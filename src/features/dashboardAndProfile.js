@@ -4135,18 +4135,18 @@ export function setupDedicatedTabsAndMoveSections() {
             <div style="display:flex; justify-content:space-between; align-items:flex-start; flex-wrap:wrap; gap:12px; margin-bottom:14px;">
               <div>
                 <div style="font-size:11.5px; font-weight:700; color:#be123c; margin-bottom:3px;">Shorthand Recovery Workspace</div>
-                <h3 style="margin:0 0 4px 0; font-size:19px; font-weight:800; color:var(--secondary);">My Weak Outlines Vault</h3>
-                <p style="margin:0; font-size:12.5px; color:var(--text-muted); max-width:680px;">Missed or misspelled words from your Dictation &amp; Typing tests are saved here automatically. Unlocked words open directly; locked batch words link to the Words &amp; Outlines tab.</p>
+                <h3 style="margin:0 0 4px 0; font-size:19px; font-weight:800; color:var(--secondary);">My Weak Outlines </h3>
+                <p style="margin:0; font-size:12.5px; color:var(--text-muted); max-width:680px;"> All Missed Or Misspelled Words From Your Dictation &amp; Typing Tests Are Saved Here Automatically.</p>
               </div>
               <div style="display:flex; gap:8px; flex-wrap:wrap;">
                 <button type="button" class="btn btn-primary btn-sm" style="background:#e11d48; border:none; font-weight:800;" onclick="if(typeof launchWeakOutlinesCustomDrill==='function') launchWeakOutlinesCustomDrill();">
-                  <i class="fa-solid fa-play"></i> Practice Weak Words Drill
+                  <i class="fa-solid fa-play"></i> Practice Weak Words
                 </button>
                 <button type="button" class="btn btn-secondary btn-sm" onclick="navigateTo('words')">
-                  <i class="fa-solid fa-book"></i> Open Words &amp; Outlines
+                  <i class="fa-solid fa-book"></i> Words &amp; Outlines
                 </button>
                 <button type="button" class="btn btn-secondary btn-sm" style="color:var(--danger);" onclick="if(typeof window.clearAllWeakOutlinesVault==='function') window.clearAllWeakOutlinesVault();">
-                  <i class="fa-solid fa-trash-can"></i> Clear Vault
+                  <i class="fa-solid fa-trash-can"></i> Clear Saved Words
                 </button>
               </div>
             </div>
@@ -4169,7 +4169,7 @@ export function setupDedicatedTabsAndMoveSections() {
 
           <div class="card" style="padding:16px; display:flex; flex-direction:column; gap:12px;">
             <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
-              <input type="text" id="weak-vault-custom-word-input" class="form-control" placeholder="Add a difficult word (e.g. Parliament, Jurisdiction)..." onkeydown="if(event.key==='Enter'){event.preventDefault(); window.addCustomWordToWeakVault();}" style="flex:1; min-width:190px; min-height:38px; font-size:12.5px;">
+              <input type="text" id="weak-vault-custom-word-input" class="form-control" placeholder="Add Custom Words (e.g. Ranjan Pathshala, RP Skill)..." onkeydown="if(event.key==='Enter'){event.preventDefault(); window.addCustomWordToWeakVault();}" style="flex:1; min-width:190px; min-height:38px; font-size:12.5px;">
               <button type="button" class="btn btn-primary btn-sm" style="min-height:38px; font-weight:800;" onclick="window.addCustomWordToWeakVault()">
                 <i class="fa-solid fa-plus"></i> Add Word
               </button>
@@ -4181,13 +4181,13 @@ export function setupDedicatedTabsAndMoveSections() {
                 <button type="button" id="weak-vault-filter-pending" class="btn btn-secondary btn-sm" onclick="window.setWeakVaultFilterMode('pending')">Needs Practice</button>
                 <button type="button" id="weak-vault-filter-mastered" class="btn btn-secondary btn-sm" onclick="window.setWeakVaultFilterMode('mastered')">Mastered</button>
               </div>
-              <input type="text" id="weak-vault-search-input" class="form-control" placeholder="Search saved words..." oninput="window.filterWeakOutlinesVaultUI()" style="width:200px; min-height:34px; font-size:12px;">
+              <input type="text" id="weak-vault-search-input" class="form-control" placeholder="Search Saved Words..." oninput="window.filterWeakOutlinesVaultUI()" style="width:200px; min-height:34px; font-size:12px;">
             </div>
 
             <div id="weak-vault-bulk-bar" style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; padding:8px 12px; border-radius:9px; background:var(--background); border:1px solid var(--border);">
               <label style="display:inline-flex; align-items:center; gap:7px; font-size:12px; font-weight:700; color:var(--secondary); cursor:pointer; margin:0;">
                 <input type="checkbox" id="weak-vault-select-all-chk" style="width:15px; height:15px;" onchange="if(typeof window.toggleSelectAllWeakVaultWords==='function') window.toggleSelectAllWeakVaultWords(this.checked)">
-                <span>Select All Visible Words</span>
+                <span>Select All Words</span>
               </label>
               <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
                 <span id="weak-vault-selected-count" class="mono-num" style="font-size:11.5px; font-weight:700; color:var(--text-muted);">0 selected</span>
