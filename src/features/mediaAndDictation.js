@@ -15,7 +15,7 @@ import { checkMaterialAccessPermissions, getUniversalUrl, handleTypingInputProgr
 import { loadLearningLesson, purgeFakeInjectedRules, renderLearningKeyboard, renderVideoCourseList, updateLearningDisplayAndKeyHighlight, updateLearningStudioCompleteRules } from './videoAndTutor.js';
 import { countMasterPassageWords, getWatermarkText, renderDailyPracticeGoalUI } from './dashboardAndProfile.js';
 import { formatSecMMSS, getActiveDictationAudioElement } from './weakVaultAndPlanner.js';
-import { extractHardWordsFromPassage } from '../utils/pitman.ts';
+import { extractHardWordsFromPassage, extractNonDirectoryWordsFromPassage } from '../utils/pitman.ts';
 import { buildProtectedMediaProxyUrl, extractGoogleDriveFileId, isGoogleDriveOrDocsUrl } from '../utils/mediaProxy.ts';
 
 const enterImmersiveFullscreenLock = (...args) => (typeof window.enterImmersiveFullscreenLock === 'function' ? window.enterImmersiveFullscreenLock(...args) : undefined);
@@ -3491,12 +3491,19 @@ export function startAudioDictationTestById(id) {
           <div id="stenoshala-exercise-hard-words-card" style="display: none; background: var(--surface); border: 1px solid rgba(16,185,129,0.4); border-radius: 14px; padding: 14px 18px;">
             <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; margin-bottom: 10px; padding-bottom: 8px; border-bottom: 1px solid var(--border);">
               <div>
-                <strong style="font-size: 13.5px; color: var(--secondary);"><i class="fa-solid fa-spell-check" style="color: #059669;"></i> Top 50 Hard &amp; Legal Words in This Passage</strong>
+                <strong style="font-size: 13.5px; color: var(--secondary);"><i class="fa-solid fa-spell-check" style="color: #059669;"></i> Top 50 Hard Words + 50 Additional Non-Directory Words</strong>
                 <span style="font-size: 11.5px; color: var(--text-muted); margin-left: 8px;">Click any word to inspect its Pitman Shorthand outline</span>
               </div>
               <button type="button" class="btn btn-sm btn-secondary" onclick="toggleExerciseHardWordsPanel(false)">Hide</button>
             </div>
             <div id="stenoshala-exercise-hard-words-chips" style="display: flex; flex-wrap: wrap; gap: 7px;"></div>
+            <div id="stenoshala-exercise-non-directory-wrap" style="display: none; margin-top: 14px; padding-top: 12px; border-top: 1px dashed var(--border);">
+              <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 6px; margin-bottom: 8px;">
+                <strong style="font-size: 12.5px; color: #0369a1;"><i class="fa-solid fa-book-medical"></i> Additional 50 Words Not in Words Directory (<span id="stenoshala-non-dir-count">0</span>)</strong>
+                <span style="font-size: 11px; color: var(--text-muted);">Words in this dictation passage not yet saved in your Words &amp; Outlines library</span>
+              </div>
+              <div id="stenoshala-exercise-non-directory-chips" style="display: flex; flex-wrap: wrap; gap: 7px;"></div>
+            </div>
           </div>
 
           <!-- MAIN CONSOLE: Balanced 2-Column Dictation Deck -->
@@ -5786,6 +5793,8 @@ window.openTranscribeExamSelector = function(sourceType = 'audio') {
         const r = activeKey ? (portalState.allEvaluationRules[activeKey] || getEvaluationRulesForTab(activeKey)) : null;
         if (!showCompleteRuleDetails) {
           preview.style.display = 'block';
+          preview.style.maxHeight = 'none';
+          preview.style.overflowY = 'visible';
           preview.innerHTML = `
             <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
               <span style="font-size:12px; color:var(--text-muted); font-weight:600;">Selected Rule: <strong style="color:var(--secondary);">${escapeHtml((r && (r.examDisplayName || r.examTitle)) || activeKey || 'None')}</strong></span>
@@ -5801,9 +5810,11 @@ window.openTranscribeExamSelector = function(sourceType = 'audio') {
           `;
         } else {
           preview.style.display = 'block';
+          preview.style.maxHeight = 'none';
+          preview.style.overflowY = 'visible';
           preview.innerHTML = `
             <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:8px; padding-bottom:6px; border-bottom:1px solid var(--border);">
-              <strong style="font-size:12px; color:var(--secondary);">${escapeHtml((r && (r.examDisplayName || r.examTitle)) || activeKey || 'Rule Parameters')}</strong>
+              <strong style="font-size:12.5px; color:var(--secondary);">${escapeHtml((r && (r.examDisplayName || r.examTitle)) || activeKey || 'Rule Parameters')}</strong>
               <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
                 <button type="button" class="btn btn-sm btn-secondary" style="font-size:11px; font-weight:700; padding:3px 9px;" onclick="window.previewSelectedTranscribeExamRule(false)">
                   <i class="fa-solid fa-eye-slash"></i> Hide Full Parameters
@@ -5813,10 +5824,13 @@ window.openTranscribeExamSelector = function(sourceType = 'audio') {
                 </button>
               </div>
             </div>
-            <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(150px, 1fr)); gap:6px 10px;">
+            <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(min(100%, 210px), 1fr)); gap:8px 12px; width:100%; box-sizing:border-box;">
               ${buildCompleteRuleDetailsGridHtml(activeKey, r)}
             </div>
           `;
+          try {
+            preview.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+          } catch (e) {}
         }
       }
     };
@@ -5857,6 +5871,9 @@ window.previewSelectedTranscribeExamRule = function(forceExpand = true) {
     const key = select.value;
     const r = key ? (portalState.allEvaluationRules[key] || getEvaluationRulesForTab(key)) : null;
     preview.style.display = 'grid';
+    preview.style.maxHeight = 'none';
+    preview.style.overflowY = 'visible';
+    preview.style.gridTemplateColumns = 'repeat(auto-fit, minmax(min(100%, 210px), 1fr))';
     preview.innerHTML = buildCompleteRuleDetailsGridHtml(key, r);
   };
 
@@ -5872,8 +5889,32 @@ export function extractTop15HardWordsFromPassage(passageText) {
   }
 window.extractTop15HardWordsFromPassage = extractTop15HardWordsFromPassage;
 
+function getWordsDirectoryTermList() {
+    const allMats = [
+      ...(portalState.globalData && Array.isArray(portalState.globalData.materials) ? portalState.globalData.materials : []),
+      ...(Array.isArray(portalState.materialsData) ? portalState.materialsData : [])
+    ];
+    return allMats
+      .filter((m) => m && String(m.Type || '').toLowerCase() === 'word')
+      .map((m) => String(m.Title || m.Word || '').trim())
+      .filter(Boolean);
+  }
+
+export function extractNonDirectory50WordsFromPassage(passageText, excludeWords = []) {
+    return extractNonDirectoryWordsFromPassage(
+      String(passageText || ''),
+      getWordsDirectoryTermList(),
+      50,
+      excludeWords
+    );
+  }
+window.extractNonDirectory50WordsFromPassage = extractNonDirectory50WordsFromPassage;
+
 export function populateExerciseHardWordsChips(passageText) {
     const chips = document.getElementById('stenoshala-exercise-hard-words-chips');
+    const nonDirWrap = document.getElementById('stenoshala-exercise-non-directory-wrap');
+    const nonDirChips = document.getElementById('stenoshala-exercise-non-directory-chips');
+    const nonDirCountEl = document.getElementById('stenoshala-non-dir-count');
     if (!chips) return [];
     const fallbackItem = portalState.pendingAudioDictationItem || window.pendingAudioDictationItem || null;
     const rawCandidate =
@@ -5886,10 +5927,14 @@ export function populateExerciseHardWordsChips(passageText) {
       (fallbackItem && !/^https?:\/\//i.test(String(fallbackItem.ContentOrUrl || '')) ? fallbackItem.ContentOrUrl : '') ||
       '';
     const topWords = extractTop50HardWordsFromPassage(rawCandidate);
-    if (topWords.length === 0) {
+    const nonDirWords = extractNonDirectory50WordsFromPassage(rawCandidate, topWords);
+
+    if (topWords.length === 0 && nonDirWords.length === 0) {
       chips.innerHTML = `<span style="font-size: 12px; color: var(--text-muted); font-weight: 600;">No passage transcript available to extract hard words for this dictation.</span>`;
+      if (nonDirWrap) nonDirWrap.style.display = 'none';
       return [];
     }
+
     chips.innerHTML = topWords.map((w, i) => {
       const safeWord = escapeHtml(String(w));
       const safeJs = String(w).replace(/\\/g, '\\\\').replace(/'/g, "\\'");
@@ -5899,7 +5944,27 @@ export function populateExerciseHardWordsChips(passageText) {
         </button>
       `;
     }).join('');
-    return topWords;
+
+    if (nonDirWrap && nonDirChips) {
+      if (nonDirWords.length > 0) {
+        nonDirWrap.style.display = 'block';
+        if (nonDirCountEl) nonDirCountEl.textContent = String(nonDirWords.length);
+        nonDirChips.innerHTML = nonDirWords.map((w, i) => {
+          const safeWord = escapeHtml(String(w));
+          const safeJs = String(w).replace(/\\/g, '\\\\').replace(/'/g, "\\'");
+          return `
+            <button type="button" onclick="inspectPitmanWordInVault('${safeJs}')" style="padding: 5px 11px; border-radius: 8px; background: rgba(2,132,199,0.12); border: 1px solid rgba(2,132,199,0.38); color: var(--secondary); font-size: 12px; font-weight: 800; cursor: pointer; display: inline-flex; align-items: center; gap: 6px;">
+              <span style="color: #0369a1; font-family: monospace;">+${i + 1}</span> ${safeWord} <i class="fa-solid fa-pen-nib" style="font-size: 10px; opacity: 0.75; color: #0369a1;"></i>
+            </button>
+          `;
+        }).join('');
+      } else {
+        nonDirWrap.style.display = 'none';
+        nonDirChips.innerHTML = '';
+      }
+    }
+
+    return [...topWords, ...nonDirWords];
   }
 window.populateExerciseHardWordsChips = populateExerciseHardWordsChips;
 
@@ -5914,7 +5979,7 @@ export function toggleExerciseHardWordsPanel(forceState) {
       const words = populateExerciseHardWordsChips();
       card.classList.remove('hidden');
       card.style.display = 'block';
-      if (btn) btn.innerHTML = `<i class="fa-solid fa-eye-slash"></i> Hide Hard Words (${words.length})`;
+      if (btn) btn.innerHTML = `<i class="fa-solid fa-eye-slash"></i> Hide Words (${words.length})`;
     } else {
       card.style.display = 'none';
       if (btn) btn.innerHTML = '<i class="fa-solid fa-eye"></i> Show 50 Hard Words';
@@ -5951,12 +6016,28 @@ window.togglePreDictationHardWordsGlossary = function(mode) {
     const topWords = (typeof window.extractTop15HardWordsFromPassage === 'function')
       ? window.extractTop15HardWordsFromPassage(sourceText)
       : [];
+    const nonDirWords = extractNonDirectory50WordsFromPassage(sourceText, topWords);
 
-    chips.innerHTML = topWords.map((w, i) => `
-      <button type="button" onclick="inspectPitmanWordInVault('${String(w).replace(/'/g, "\\'")}')" style="padding: 4px 10px; border-radius: 8px; background: rgba(16,185,129,0.2); border: 1px solid rgba(52,211,153,0.45); color: #ecfdf5; font-size: 11.5px; font-weight: 800; cursor: pointer; display: inline-flex; align-items: center; gap: 6px;">
-        <span style="color: #6ee7b7; font-family: monospace;">#${i + 1}</span> ${w} <i class="fa-solid fa-pen-nib" style="font-size: 10px; opacity: 0.8;"></i>
+    const hardHtml = topWords.map((w, i) => `
+      <button type="button" onclick="inspectPitmanWordInVault('${String(w).replace(/\\/g, '\\\\').replace(/'/g, "\\'")}')" style="padding: 4px 10px; border-radius: 8px; background: rgba(16,185,129,0.2); border: 1px solid rgba(52,211,153,0.45); color: #ecfdf5; font-size: 11.5px; font-weight: 800; cursor: pointer; display: inline-flex; align-items: center; gap: 6px;">
+        <span style="color: #6ee7b7; font-family: monospace;">#${i + 1}</span> ${escapeHtml(String(w))} <i class="fa-solid fa-pen-nib" style="font-size: 10px; opacity: 0.8;"></i>
       </button>
     `).join('');
+
+    const nonDirHtml = nonDirWords.length > 0 ? `
+      <div style="width: 100%; margin-top: 8px; padding-top: 8px; border-top: 1px dashed rgba(147,197,253,0.35); display: flex; flex-wrap: wrap; gap: 6px; align-items: center;">
+        <span style="width: 100%; font-size: 11px; font-weight: 800; color: #bae6fd;">
+          <i class="fa-solid fa-book-medical"></i> Additional ${nonDirWords.length} Words Not in Words Directory:
+        </span>
+        ${nonDirWords.map((w, i) => `
+          <button type="button" onclick="inspectPitmanWordInVault('${String(w).replace(/\\/g, '\\\\').replace(/'/g, "\\'")}')" style="padding: 4px 10px; border-radius: 8px; background: rgba(56,189,248,0.2); border: 1px solid rgba(125,211,252,0.45); color: #f0f9ff; font-size: 11.5px; font-weight: 800; cursor: pointer; display: inline-flex; align-items: center; gap: 6px;">
+            <span style="color: #7dd3fc; font-family: monospace;">+${i + 1}</span> ${escapeHtml(String(w))} <i class="fa-solid fa-pen-nib" style="font-size: 10px; opacity: 0.8;"></i>
+          </button>
+        `).join('')}
+      </div>
+    ` : '';
+
+    chips.innerHTML = hardHtml + nonDirHtml;
     box.classList.remove('hidden');
     box.style.display = 'block';
   };

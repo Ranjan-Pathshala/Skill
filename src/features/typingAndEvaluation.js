@@ -7,7 +7,7 @@
 import { portalState } from '../core/state.ts';
 import { portalHooks } from '../core/hooks.ts';
 import { buildComparisonHeatmapHtml, countMasterPassageStrokes, countMasterPassageWords, createInlineDataLoadStatusEl, getThumbnailUrl, getWatermarkText, renderDailyPracticeGoalUI, renderDashboardUI, streamRenderCardsToContainer, updateTypingWizardStepPills } from './dashboardAndProfile.js';
-import { DEFAULT_LOGO_URL, HISTORY_PER_PAGE, apiCall, getEvaluationRulesForTab, isMaterialTypeMatch, logPortalAction, mergeMaterialsByType, renderGlobalWatermark, saveFastPortalCache, showLoader, showToast } from './apiAndCore.js';
+import { DEFAULT_LOGO_URL, HISTORY_PER_PAGE, apiCall, filterRecordsForCurrentUser, getEvaluationRulesForTab, isMaterialTypeMatch, logPortalAction, mergeMaterialsByType, renderGlobalWatermark, saveFastPortalCache, showLoader, showToast } from './apiAndCore.js';
 import { escapeHtml, formatLocalDate, getLocalDateString } from '../utils/formatting.ts';
 import { isActionBlockedByUnverifiedEmail, navigateTo, sortMaterialsLatestFirst } from './authAndNavigation.js';
 import { configureActiveTestModalChrome, getActiveEvaluationRules, openPdfModal, stopExamHallSynth, triggerRuleReadingTimeBeforeTest } from './mediaAndDictation.js';
@@ -19,6 +19,143 @@ import { buildProtectedMediaProxyUrl, isGoogleDriveOrDocsUrl } from '../utils/me
 const openTranscribeExamSelector = (...args) => (typeof window.openTranscribeExamSelector === 'function' ? window.openTranscribeExamSelector(...args) : undefined);
 const enterImmersiveFullscreenLock = (...args) => (typeof window.enterImmersiveFullscreenLock === 'function' ? window.enterImmersiveFullscreenLock(...args) : undefined);
 const exitImmersiveFullscreenLock = (...args) => (typeof window.exitImmersiveFullscreenLock === 'function' ? window.exitImmersiveFullscreenLock(...args) : undefined);
+
+const TEST_TRANSCRIPT_CACHE_KEY = 'rp_test_transcript_cache_v1';
+
+const cleanCachedTranscriptValue = (v) => {
+  const s = String(v ?? '').trim();
+  if (!s || s === '-' || s === 'N/A' || s === 'undefined' || s === 'null') return '';
+  return s;
+};
+
+function buildHistoryRecordSignatureKeys(rec) {
+  if (!rec || typeof rec !== 'object') return [];
+  const keys = [];
+  const hid = cleanCachedTranscriptValue(rec.HistoryID || rec.historyId || rec.TestID || rec.testId);
+  if (hid) keys.push(`id:${hid}`);
+  const uid = String(rec.UserID || rec.userId || '').trim().toLowerCase();
+  const exam = String(rec.ExamName || rec.examName || '').trim().toLowerCase();
+  const dRaw = String(rec.Date || rec.date || rec.TypingDate || rec.typingDate || '').trim();
+  const datePart = (typeof formatLocalDate === 'function' ? formatLocalDate(dRaw) : dRaw).trim().toLowerCase();
+  const subTime = String(rec.submissionTime || rec.SubmissionTime || rec.TimeUsed || rec.timeUsed || '').trim().toLowerCase();
+  const marks = String(rec.MarksObtained ?? rec.marksObtained ?? '');
+  const typedW = String(rec.TotalTypedWords ?? rec.totalTypedWords ?? '');
+  if (exam && datePart && subTime) keys.push(`sig1:${uid}|${exam}|${datePart}|${subTime}`);
+  if (exam && datePart) keys.push(`sig2:${uid}|${exam}|${datePart}|${marks}|${typedW}`);
+  if (exam && dRaw) keys.push(`sig3:${uid}|${exam}|${dRaw.slice(0, 10)}|${marks}`);
+  return keys;
+}
+
+export function cacheTestAttemptTranscripts(rec) {
+  try {
+    if (!rec || typeof rec !== 'object') return;
+    const refText = cleanCachedTranscriptValue(rec.ReferenceText ?? rec.referenceText ?? rec.OriginalText ?? rec.originalText);
+    const userText = cleanCachedTranscriptValue(rec.UserTranscription ?? rec.userTranscription ?? rec.TypedText ?? rec.typedText);
+    if (!refText && !userText) return;
+    const keys = buildHistoryRecordSignatureKeys(rec);
+    if (keys.length === 0) return;
+
+    const cache = JSON.parse(localStorage.getItem(TEST_TRANSCRIPT_CACHE_KEY) || '{}') || {};
+    const entry = {
+      historyId: cleanCachedTranscriptValue(rec.HistoryID || rec.historyId || rec.TestID || rec.testId),
+      referenceText: refText.slice(0, 44000),
+      userTranscription: userText.slice(0, 44000),
+      passageTitle: cleanCachedTranscriptValue(rec.PassageTitle || rec.passageTitle),
+      examName: cleanCachedTranscriptValue(rec.ExamName || rec.examName),
+      savedAt: Date.now()
+    };
+    keys.forEach((k) => {
+      cache[k] = entry;
+    });
+    const allKeys = Object.keys(cache);
+    if (allKeys.length > 140) {
+      allKeys
+        .sort((a, b) => (cache[a]?.savedAt || 0) - (cache[b]?.savedAt || 0))
+        .slice(0, allKeys.length - 140)
+        .forEach((k) => delete cache[k]);
+    }
+    localStorage.setItem(TEST_TRANSCRIPT_CACHE_KEY, JSON.stringify(cache));
+  } catch (e) {}
+}
+window.cacheTestAttemptTranscripts = cacheTestAttemptTranscripts;
+
+export function hydrateRecordFromTranscriptCache(rec) {
+  if (!rec || typeof rec !== 'object') return rec;
+  try {
+    const existingRef = cleanCachedTranscriptValue(rec.ReferenceText ?? rec.referenceText ?? rec.OriginalText ?? rec.originalText);
+    const existingUser = cleanCachedTranscriptValue(rec.UserTranscription ?? rec.userTranscription ?? rec.TypedText ?? rec.typedText);
+    if (existingRef && existingUser) return rec;
+    const cache = JSON.parse(localStorage.getItem(TEST_TRANSCRIPT_CACHE_KEY) || '{}') || {};
+    const keys = buildHistoryRecordSignatureKeys(rec);
+    for (let i = 0; i < keys.length; i++) {
+      const hit = cache[keys[i]];
+      if (hit && (hit.referenceText || hit.userTranscription)) {
+        if (!existingRef && hit.referenceText) {
+          rec.ReferenceText = hit.referenceText;
+          rec.referenceText = hit.referenceText;
+        }
+        if (!existingUser && hit.userTranscription) {
+          rec.UserTranscription = hit.userTranscription;
+          rec.userTranscription = hit.userTranscription;
+        }
+        if (!rec.HistoryID && !rec.historyId && hit.historyId) {
+          rec.HistoryID = hit.historyId;
+          rec.historyId = hit.historyId;
+        }
+        if (!rec.PassageTitle && !rec.passageTitle && hit.passageTitle) {
+          rec.PassageTitle = hit.passageTitle;
+          rec.passageTitle = hit.passageTitle;
+        }
+        break;
+      }
+    }
+  } catch (e) {}
+  return rec;
+}
+
+export function mergeHistoryTranscriptsPreservingCache(incomingList, existingList = []) {
+  const existingByKey = new Map();
+  (Array.isArray(existingList) ? existingList : []).forEach((oldRec) => {
+    if (!oldRec || typeof oldRec !== 'object') return;
+    buildHistoryRecordSignatureKeys(oldRec).forEach((k) => {
+      if (!existingByKey.has(k)) existingByKey.set(k, oldRec);
+    });
+  });
+
+  return (Array.isArray(incomingList) ? incomingList : []).map((rawRec) => {
+    if (!rawRec || typeof rawRec !== 'object') return rawRec;
+    const rec = { ...rawRec };
+    const inRef = cleanCachedTranscriptValue(rec.ReferenceText ?? rec.referenceText);
+    const inUser = cleanCachedTranscriptValue(rec.UserTranscription ?? rec.userTranscription);
+    if (!inRef || !inUser) {
+      const keys = buildHistoryRecordSignatureKeys(rec);
+      for (let i = 0; i < keys.length; i++) {
+        const old = existingByKey.get(keys[i]);
+        if (old) {
+          const oldRef = cleanCachedTranscriptValue(old.ReferenceText ?? old.referenceText);
+          const oldUser = cleanCachedTranscriptValue(old.UserTranscription ?? old.userTranscription);
+          if (!inRef && oldRef) {
+            rec.ReferenceText = oldRef;
+            rec.referenceText = oldRef;
+          }
+          if (!inUser && oldUser) {
+            rec.UserTranscription = oldUser;
+            rec.userTranscription = oldUser;
+          }
+          if (!rec.HistoryID && !rec.historyId && (old.HistoryID || old.historyId)) {
+            rec.HistoryID = old.HistoryID || old.historyId;
+            rec.historyId = old.HistoryID || old.historyId;
+          }
+          break;
+        }
+      }
+      hydrateRecordFromTranscriptCache(rec);
+    } else {
+      cacheTestAttemptTranscripts(rec);
+    }
+    return rec;
+  });
+}
 
 export function filterTypingWizardPassagesDropdown() {
       const searchEl = document.getElementById('typing-passage-quick-search');
@@ -2328,7 +2465,10 @@ export async function submitStenoTest(event) {
     }
   } catch (e) {}
 
+  const generatedHistoryId = `TST-${Date.now()}-${Math.floor(100 + Math.random() * 900)}`;
   const payload = {
+    historyId: generatedHistoryId,
+    HistoryID: generatedHistoryId,
     userId: portalState.currentUser ? portalState.currentUser.userId : 'GUEST',
     userName: portalState.currentUser ? portalState.currentUser.name : 'Guest',
     examName: resolvedExamTitle,
@@ -2389,6 +2529,7 @@ export async function submitStenoTest(event) {
     checkAndTriggerHighScoreNotification(payload, false);
   }
 
+  cacheTestAttemptTranscripts(payload);
   portalState.allTestHistoryList.unshift(payload);
   if (portalState.globalData && Array.isArray(portalState.globalData.history)) {
     portalState.globalData.history.unshift(payload);
@@ -2516,6 +2657,11 @@ export async function submitStenoTest(event) {
   };
   const res = await apiCall('saveTestHistory', safeSheetPayload, true);
   if (res && res.success) {
+    if (res.historyId) {
+      payload.historyId = res.historyId;
+      payload.HistoryID = res.historyId;
+      cacheTestAttemptTranscripts(payload);
+    }
     localStorage.removeItem('steno_pending_submission');
     if (res.isNewHighScore && typeof pushAdminRealtimeNotification === 'function') {
       pushAdminRealtimeNotification({
@@ -2543,6 +2689,7 @@ export function loadTestHistory(silent = true) {
 
   if (typeof window.streamCollectionOneByOne === 'function') {
     const streamedHistory = [];
+    const previousHistorySnapshot = Array.isArray(portalState.allTestHistoryList) ? portalState.allTestHistoryList.slice() : [];
     window.streamCollectionOneByOne({
       streamKey: 'test_history_' + String(portalState.currentUser.userId || ''),
       collection: 'history',
@@ -2554,16 +2701,25 @@ export function loadTestHistory(silent = true) {
       extractFallbackItems: (res) => (res && Array.isArray(res.historyList)) ? res.historyList : [],
       onBatch: (records) => {
         if (!Array.isArray(records) || records.length === 0) return;
-        for (let i = 0; i < records.length; i++) {
-          if (records[i]) streamedHistory.push(records[i]);
+        const ownedBatch = mergeHistoryTranscriptsPreservingCache(
+          filterRecordsForCurrentUser(records, portalState.currentUser),
+          previousHistorySnapshot
+        );
+        for (let i = 0; i < ownedBatch.length; i++) {
+          if (ownedBatch[i]) streamedHistory.push(ownedBatch[i]);
         }
         portalState.allTestHistoryList = streamedHistory.slice();
         portalState.globalData.history = portalState.allTestHistoryList;
+        portalState.globalData.userHistory = portalState.allTestHistoryList;
         renderTestHistoryTable();
       },
       onDone: () => {
-        portalState.allTestHistoryList = streamedHistory.slice();
+        portalState.allTestHistoryList = mergeHistoryTranscriptsPreservingCache(
+          filterRecordsForCurrentUser(streamedHistory, portalState.currentUser),
+          previousHistorySnapshot
+        );
         portalState.globalData.history = portalState.allTestHistoryList;
+        portalState.globalData.userHistory = portalState.allTestHistoryList;
         saveFastPortalCache();
         renderTestHistoryTable();
       }
@@ -2573,8 +2729,13 @@ export function loadTestHistory(silent = true) {
 
   apiCall('getTestHistory', { userId: portalState.currentUser.userId }, silent).then(res => {
     if (res && res.success && Array.isArray(res.historyList)) {
-      portalState.allTestHistoryList = res.historyList;
-      portalState.globalData.history = res.historyList;
+      const ownedHistory = mergeHistoryTranscriptsPreservingCache(
+        filterRecordsForCurrentUser(res.historyList, portalState.currentUser),
+        portalState.allTestHistoryList
+      );
+      portalState.allTestHistoryList = ownedHistory;
+      portalState.globalData.history = ownedHistory;
+      portalState.globalData.userHistory = ownedHistory;
       saveFastPortalCache();
     }
     renderTestHistoryTable();
@@ -2595,7 +2756,10 @@ export function renderTestHistoryTable() {
   }
 
   const currentFilter = filterSelect ? filterSelect.value : 'ALL';
-  let historyList = [...portalState.allTestHistoryList];
+  let historyList = filterRecordsForCurrentUser(
+    Array.isArray(portalState.allTestHistoryList) ? portalState.allTestHistoryList : [],
+    portalState.currentUser
+  );
 
   if (currentFilter === 'typing') {
     historyList = historyList.filter(h => (h.ExamName || h.examName || '').toLowerCase().includes('typing') && !(h.ExamName || h.examName || '').toLowerCase().includes('learning'));
@@ -2793,7 +2957,7 @@ export function paginateHistory(direction) {
   renderTestHistoryTable();
 }
 
-export function openTestComparison(indexOrItem) {
+export function openTestComparison(indexOrItem, _isAsyncHydrated = false) {
   if (typeof indexOrItem === 'object' && indexOrItem !== null) {
     window._currentComparisonItem = indexOrItem;
   } else {
@@ -2810,6 +2974,11 @@ export function openTestComparison(indexOrItem) {
     showToast('Error loading test comparison details.');
     return;
   }
+  hydrateRecordFromTranscriptCache(historyItem);
+  if (!_isAsyncHydrated) {
+    window._rpComparisonHydrationToken = (window._rpComparisonHydrationToken || 0) + 1;
+  }
+  const activeHydrationToken = window._rpComparisonHydrationToken;
 
   // 👉 REQUIREMENT #3: Prevent viewing locked Live Test results before publish time
   const publishMs = Number(historyItem.liveResultPublishTimeMs || 0);
@@ -2952,8 +3121,62 @@ export function openTestComparison(indexOrItem) {
     titleEl.innerText = `Detailed Test Comparison : ${examNameVal} (${dateVal || '-'})`;
   }
 
-  const refText = String(historyItem.ReferenceText ?? historyItem.referenceText ?? historyItem.OriginalText ?? historyItem.originalText ?? '');
-  const userText = String(historyItem.UserTranscription ?? historyItem.userTranscription ?? historyItem.TypedText ?? historyItem.typedText ?? '');
+  const cleanTextField = (val) => {
+    const s = String(val ?? '').trim();
+    if (!s || s === '-' || s === 'N/A' || s === 'undefined' || s === 'null') return '';
+    return s;
+  };
+  let refText = cleanTextField(
+    historyItem.ReferenceText ?? historyItem.referenceText ??
+    historyItem.OriginalText ?? historyItem.originalText ??
+    historyItem.MasterPassage ?? historyItem.masterPassage ??
+    historyItem.PassageText ?? historyItem.passageText ??
+    historyItem.OriginalPassage ?? historyItem.MaterialText ?? historyItem.MaterialPassage ?? ''
+  );
+  const userText = cleanTextField(
+    historyItem.UserTranscription ?? historyItem.userTranscription ??
+    historyItem.TypedText ?? historyItem.typedText ??
+    historyItem.UserTyped ?? historyItem.userTyped ??
+    historyItem.Transcription ?? historyItem.transcription ??
+    historyItem.UserText ?? historyItem.userText ??
+    historyItem.TypedPassage ?? historyItem.typedPassage ?? ''
+  );
+
+  // Automatic Master Passage & Audio lookup from materials catalog when legacy Sheet rows omit ReferenceText
+  let matchedMaterialForReview = null;
+  try {
+    const allMats = [
+      ...(Array.isArray(portalState.materialsData) ? portalState.materialsData : []),
+      ...(portalState.globalData && Array.isArray(portalState.globalData.materials) ? portalState.globalData.materials : [])
+    ];
+    const candidateTitles = [
+      cleanTextField(historyItem.PassageTitle || historyItem.passageTitle || historyItem.Title),
+      cleanTextField(examNameVal).replace(/\[.*?\]/g, '').replace(/^(Audio Dictation|Pitman|Typing Test|Learning Exercise|Steno):\s*/i, '').trim(),
+      cleanTextField(examNameVal).split(' - ').slice(1).join(' - ').trim()
+    ].filter(Boolean).map(t => t.toLowerCase());
+
+    if (allMats.length > 0 && candidateTitles.length > 0) {
+      matchedMaterialForReview = allMats.find(m => {
+        const mt = String(m && m.Title || '').trim().toLowerCase();
+        return mt && candidateTitles.some(ct => mt === ct || ct.includes(mt) || mt.includes(ct));
+      }) || null;
+
+      if (!refText && matchedMaterialForReview) {
+        const mType = String(matchedMaterialForReview.Type || '').toLowerCase();
+        const thumbStr = cleanTextField(matchedMaterialForReview.ThumbnailUrl);
+        const contentStr = cleanTextField(matchedMaterialForReview.ContentOrUrl);
+        const isUrl = (v) => /^https?:\/\//i.test(v) || v.startsWith('data:') || v.startsWith('blob:');
+        if (mType === 'audio' && thumbStr && !isUrl(thumbStr)) {
+          refText = thumbStr;
+        } else if (contentStr && !isUrl(contentStr)) {
+          refText = contentStr;
+        } else if (thumbStr && !isUrl(thumbStr)) {
+          refText = thumbStr;
+        }
+      }
+    }
+  } catch (e) {}
+
   const rules = (historyItem.evaluationRules && typeof historyItem.evaluationRules === 'object')
     ? historyItem.evaluationRules
     : ((typeof getEvaluationRulesForTab === 'function' ? getEvaluationRulesForTab(typeof portalState.activeTestSubtabKey !== 'undefined' ? portalState.activeTestSubtabKey : '') : {}) || {});
@@ -2991,11 +3214,28 @@ export function openTestComparison(indexOrItem) {
   const refTokens = refText.split(/\s+/).filter(Boolean).map(parseToken);
   const userTokens = userText.split(/\s+/).filter(Boolean).map(parseToken);
 
+  const pickSheetNum = (...vals) => {
+    for (const v of vals) {
+      if (v !== undefined && v !== null && v !== '' && v !== '-') {
+        const n = Number(v);
+        if (isFinite(n)) return n;
+      }
+    }
+    return null;
+  };
   const is5StrokeRule = (historyItem.wordCountRule || rules.wordCountRule) === '5stroke';
-  const totalStrokesMaterial = refText.length;
-  const totalStrokesUser = userText.length;
-  const totalWordsMaterial = is5StrokeRule ? Math.round(totalStrokesMaterial / 5) : refTokens.length;
-  const totalWordsUser = is5StrokeRule ? Math.round(totalStrokesUser / 5) : userTokens.length;
+  const totalStrokesMaterial = refText.length > 0
+    ? refText.length
+    : (pickSheetNum(historyItem.TotalCharacter, historyItem.totalCharacter, historyItem.TotalStrokesMaterial) ?? 0);
+  const totalStrokesUser = userText.length > 0
+    ? userText.length
+    : (pickSheetNum(historyItem.TotalTypedCharacter, historyItem.totalTypedCharacter, historyItem.TotalStrokesUser) ?? 0);
+  const totalWordsMaterial = refTokens.length > 0
+    ? (is5StrokeRule ? Math.round(totalStrokesMaterial / 5) : refTokens.length)
+    : (pickSheetNum(historyItem.TotalWord, historyItem.totalWord, historyItem.TotalWordsOriginal) ?? (is5StrokeRule ? Math.round(totalStrokesMaterial / 5) : 0));
+  const totalWordsUser = userTokens.length > 0
+    ? (is5StrokeRule ? Math.round(totalStrokesUser / 5) : userTokens.length)
+    : (pickSheetNum(historyItem.TotalTypedWords, historyItem.totalTypedWords, historyItem.TypedWords) ?? (is5StrokeRule ? Math.round(totalStrokesUser / 5) : 0));
 
   const isCompSingularPluralPair = (w1, w2, s1, s2) => {
     if (!w1 || !w2 || w1 === w2) return false;
@@ -3282,28 +3522,32 @@ export function openTestComparison(indexOrItem) {
     if (Array.isArray(sectionWiseMistakeDetails[k])) sectionWiseMistakeDetails[k].reverse();
   });
 
+  const hasBothTexts = refTokens.length > 0 && userTokens.length > 0;
   const lcsScoreVal = useFastFlatDp ? dpGet(m, n) : fastMatchedCount;
-  const matchingWords = (historyItem.CorrectWords !== undefined && historyItem.CorrectWords !== '-')
-    ? historyItem.CorrectWords
-    : (historyItem.correctWords !== undefined ? historyItem.correctWords : Math.max(0, lcsScoreVal - computedVerbFormErrors - computedSingularPluralErrors));
+  const savedCorrectWords = pickSheetNum(historyItem.CorrectWords, historyItem.correctWords);
+  const matchingWords = savedCorrectWords !== null
+    ? savedCorrectWords
+    : (hasBothTexts ? Math.max(0, lcsScoreVal - computedVerbFormErrors - computedSingularPluralErrors) : 0);
 
   if (body) {
-    const accuracy = historyItem.AccuracyPercentage || historyItem.accuracyPercentage || 0;
-    const totalMarksVal = historyItem.TotalMarks || historyItem.totalMarks || rules.totalMarks || 100;
-    const marksObtainedVal = historyItem.MarksObtained || historyItem.marksObtained || '-';
+    const accuracy = pickSheetNum(historyItem.AccuracyPercentage, historyItem.accuracyPercentage, historyItem.Accuracy, historyItem.accuracy) ?? 0;
+    const totalMarksVal = pickSheetNum(historyItem.TotalMarks, historyItem.totalMarks, rules.totalMarks) ?? 100;
+    const savedMarks = pickSheetNum(historyItem.MarksObtained, historyItem.marksObtained);
+    const marksObtainedVal = savedMarks !== null ? savedMarks : '-';
     const passingCutoffPct = rules.passingAccuracy ?? rules.passingMarks ?? 85;
     const passingCutoffMarks = rules.passingMarks ?? passingCutoffPct;
     
-    const totalBackspaces = historyItem.TotalBackspace ?? historyItem.totalBackspace ?? 0;
-    const wrongWordsCount = computedWrongWords;
-    const verbFormCount = computedVerbFormErrors;
-    const singularPluralCount = computedSingularPluralErrors;
-    const wordsLeftCount = computedWordsLeft;
-    const extraWordsCount = computedExtraWords;
-    const paraNotChangedCount = historyItem.ParaNotChanged ?? historyItem.paraNotChanged ?? 0;
-    const capitalErrorCount = computedCapitalErrors;
+    const totalBackspaces = pickSheetNum(historyItem.TotalBackspace, historyItem.totalBackspace, historyItem.Backspaces) ?? 0;
+    const wrongWordsCount = hasBothTexts ? computedWrongWords : (pickSheetNum(historyItem.WrongTyped, historyItem.wrongTyped, historyItem.WrongWords, historyItem.wrongWords) ?? computedWrongWords);
+    const verbFormCount = hasBothTexts ? computedVerbFormErrors : (pickSheetNum(historyItem.VerbFormError, historyItem.verbFormError, historyItem.VerbErrors) ?? computedVerbFormErrors);
+    const singularPluralCount = hasBothTexts ? computedSingularPluralErrors : (pickSheetNum(historyItem.SingularPluralError, historyItem.singularPluralError) ?? computedSingularPluralErrors);
+    const wordsLeftCount = hasBothTexts ? computedWordsLeft : (pickSheetNum(historyItem.WordLeft, historyItem.wordLeft, historyItem.WordsLeft, historyItem.OmittedWords) ?? computedWordsLeft);
+    const extraWordsCount = hasBothTexts ? computedExtraWords : (pickSheetNum(historyItem.ExtraTyped, historyItem.extraTyped, historyItem.ExtraWords) ?? computedExtraWords);
+    const paraNotChangedCount = pickSheetNum(historyItem.ParaNotChanged, historyItem.paraNotChanged) ?? 0;
+    const capitalErrorCount = hasBothTexts ? computedCapitalErrors : (pickSheetNum(historyItem.CapitalError, historyItem.capitalError, historyItem.CapitalErrors) ?? computedCapitalErrors);
     
-    const totalPunctErrorCount = computedPunctuationErrors.extra + computedPunctuationErrors.left + computedPunctuationErrors.wrong;
+    const computedPunctTotal = computedPunctuationErrors.extra + computedPunctuationErrors.left + computedPunctuationErrors.wrong;
+    const totalPunctErrorCount = hasBothTexts ? computedPunctTotal : (pickSheetNum(historyItem.PunctuationLeft, historyItem.punctuationLeft, historyItem.PunctuationError, historyItem.PunctuationErrors) ?? computedPunctTotal);
 
     const wrongDeduction = (wrongWordsCount * deductWrong).toFixed(2);
     const verbFormDeduction = (verbFormCount * deductVerbForm).toFixed(2);
@@ -3350,10 +3594,27 @@ export function openTestComparison(indexOrItem) {
     const timeDuration = historyItem.TimeDuration || historyItem.timeDuration || (rules.timeLimit ? `${rules.timeLimit} Mins` : '10 Mins');
     const timeTaken = historyItem.TimeTaken || historyItem.timeTaken || historyItem.TimeUsed || historyItem.timeUsed || '-';
     const submittedTimeStr = historyItem.submissionTime || historyItem.SubmissionTime || (dateVal ? `${dateVal}` : '-');
-    const grossAdmin = historyItem.GrossSpeed ?? historyItem.grossSpeed ?? 0;
-    const netAdmin = historyItem.NetSpeed ?? historyItem.netSpeed ?? 0;
-    const grossUserTime = historyItem.userTimeGrossSpeed ?? historyItem.GrossSpeedUserTime ?? historyItem.grossSpeedUserTime ?? grossAdmin;
-    const netUserTime = historyItem.userTimeNetSpeed ?? historyItem.NetSpeedUserTime ?? historyItem.netSpeedUserTime ?? netAdmin;
+    const grossAdmin = pickSheetNum(historyItem.GrossSpeed, historyItem.grossSpeed) ?? 0;
+    const netAdmin = pickSheetNum(historyItem.NetSpeed, historyItem.netSpeed) ?? 0;
+    const parseDurationMinutes = (raw) => {
+      const s = String(raw || '').trim().toLowerCase();
+      if (!s || s === '-') return 0;
+      const mmss = s.match(/^(\d+):(\d{1,2})(?::(\d{1,2}))?$/);
+      if (mmss) {
+        if (mmss[3] !== undefined) return Number(mmss[1]) * 60 + Number(mmss[2]) + Number(mmss[3]) / 60;
+        return Number(mmss[1]) + Number(mmss[2]) / 60;
+      }
+      const mMatch = s.match(/(\d+(?:\.\d+)?)\s*(?:m|min|mins)/);
+      const sMatch = s.match(/(\d+(?:\.\d+)?)\s*(?:s|sec|secs)/);
+      if (mMatch || sMatch) return (mMatch ? Number(mMatch[1]) : 0) + (sMatch ? Number(sMatch[1]) / 60 : 0);
+      const plain = parseFloat(s);
+      return isFinite(plain) && plain > 0 ? plain : 0;
+    };
+    const userMins = parseDurationMinutes(timeTaken);
+    const derivedUserGross = (userMins > 0 && totalWordsUser > 0) ? Math.round((totalWordsUser / userMins) * 10) / 10 : grossAdmin;
+    const derivedUserNet = (userMins > 0 && totalWordsUser > 0) ? Math.max(0, Math.round((derivedUserGross * (parseFloat(accuracy) / 100)) * 10) / 10) : netAdmin;
+    const grossUserTime = pickSheetNum(historyItem.userTimeGrossSpeed, historyItem.GrossSpeedUserTime, historyItem.grossSpeedUserTime) ?? derivedUserGross;
+    const netUserTime = pickSheetNum(historyItem.userTimeNetSpeed, historyItem.NetSpeedUserTime, historyItem.netSpeedUserTime) ?? derivedUserNet;
     
     const errorRelaxed = historyItem.ErrorRelaxed || historyItem.errorRelaxed || `${rules.ignoreErrorPct !== undefined ? rules.ignoreErrorPct : 0}%`;
     const penaltyWord = historyItem.PenaltyWord || historyItem.penaltyWord || `${rules.penaltyValue !== undefined ? rules.penaltyValue : 1.0}`;
@@ -3433,10 +3694,13 @@ export function openTestComparison(indexOrItem) {
       ? buildComparisonHeatmapHtml(historyItem)
       : '';
 
-    const safeReviewAudioSrc = window.currentAdminAudioCloudUrl
-      ? (isGoogleDriveOrDocsUrl(window.currentAdminAudioCloudUrl)
-          ? buildProtectedMediaProxyUrl(window.currentAdminAudioCloudUrl, 'audio')
-          : window.currentAdminAudioCloudUrl)
+    const resolvedAudioUrl = (matchedMaterialForReview && String(matchedMaterialForReview.Type || '').toLowerCase() === 'audio' && /^https?:\/\//i.test(String(matchedMaterialForReview.ContentOrUrl || '')))
+      ? String(matchedMaterialForReview.ContentOrUrl)
+      : (window.currentAdminAudioCloudUrl || '');
+    const safeReviewAudioSrc = resolvedAudioUrl
+      ? (isGoogleDriveOrDocsUrl(resolvedAudioUrl)
+          ? buildProtectedMediaProxyUrl(resolvedAudioUrl, 'audio')
+          : resolvedAudioUrl)
       : '';
 
     body.scrollTop = 0;
@@ -3599,6 +3863,12 @@ export function openTestComparison(indexOrItem) {
         </div>
 
         <!-- PASSAGE COMPARISON (Master Passage vs. User Transcription — Annotated) -->
+        ${(!refText || !userText) && !_isAsyncHydrated ? `
+          <div id="comparison-transcript-loading-banner" style="padding:10px 14px; border-radius:10px; border:1px solid rgba(37,99,235,0.3); background:rgba(37,99,235,0.08); color:var(--primary); font-size:12.5px; font-weight:700; display:flex; align-items:center; gap:8px;">
+            <span class="mini-spin"></span>
+            <span>Restoring saved Master Passage &amp; User Typed Passage from server...</span>
+          </div>
+        ` : ''}
         <div id="comparison-passage-grid" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 360px), 1fr)); gap: 16px; align-items: stretch;">
           <div style="display: flex; flex-direction: column; min-width: 0;">
             <h4 style="margin: 0 0 8px 0; color: var(--secondary); font-size: 14px;">📑 Master Passage (${refTokens.length} Words • ${totalStrokesMaterial} Strokes) <small style="font-size:11px; color:var(--primary); font-weight:700;">(Click any word for Audio &amp; Outline)</small></h4>
@@ -3650,6 +3920,46 @@ export function openTestComparison(indexOrItem) {
   if (modal) {
     modal.style.display = 'flex';
     enterImmersiveFullscreenLock('comparison');
+  }
+
+  if ((!refText || !userText) && !_isAsyncHydrated && portalState.currentUser && typeof apiCall === 'function') {
+    apiCall('getTestHistoryDetail', {
+      userId: historyItem.UserID || historyItem.userId || portalState.currentUser.userId,
+      historyId: historyItem.HistoryID || historyItem.historyId || historyItem.TestID || historyItem.testId || '',
+      examName: examNameVal,
+      passageTitle: historyItem.PassageTitle || historyItem.passageTitle || '',
+      date: historyItem.Date || historyItem.date || historyItem.TypingDate || '',
+      submissionTime: historyItem.submissionTime || historyItem.SubmissionTime || ''
+    }, true).then((detailRes) => {
+      if (window._rpComparisonHydrationToken !== activeHydrationToken) return;
+      const modalNow = document.getElementById('reader-modal');
+      if (!modalNow || modalNow.style.display === 'none') return;
+      const detail = detailRes && (detailRes.detail || detailRes.record || detailRes);
+      const srvRef = cleanTextField(detail && (detail.ReferenceText ?? detail.referenceText));
+      const srvUser = cleanTextField(detail && (detail.UserTranscription ?? detail.userTranscription));
+      if (detailRes && detailRes.success && (srvRef || srvUser)) {
+        if (srvRef) {
+          historyItem.ReferenceText = srvRef;
+          historyItem.referenceText = srvRef;
+        }
+        if (srvUser) {
+          historyItem.UserTranscription = srvUser;
+          historyItem.userTranscription = srvUser;
+        }
+        if (detail.HistoryID || detail.historyId) {
+          historyItem.HistoryID = detail.HistoryID || detail.historyId;
+          historyItem.historyId = historyItem.HistoryID;
+        }
+        cacheTestAttemptTranscripts(historyItem);
+        openTestComparison(historyItem, true);
+      } else {
+        const loadingBanner = document.getElementById('comparison-transcript-loading-banner');
+        if (loadingBanner) loadingBanner.remove();
+      }
+    }).catch(() => {
+      const loadingBanner = document.getElementById('comparison-transcript-loading-banner');
+      if (loadingBanner) loadingBanner.remove();
+    });
   }
 
   try { portalHooks.emit('afterComparisonOpen', ...arguments); } catch (_hk) {}
@@ -4541,7 +4851,7 @@ export function renderTypingStep2RuleCards() {
             `;
           }).join(''))}
         </div>
-        <div id="typing-step2-selected-rule-all-details" style="background:var(--surface); border:1px solid var(--border); border-radius:12px; padding:12px 14px; font-size:11.5px; display:${showTypingCompleteRuleDetails ? 'grid' : 'none'}; grid-template-columns:repeat(auto-fit, minmax(200px, 1fr)); gap:6px 12px; margin-top:8px;">
+        <div id="typing-step2-selected-rule-all-details" style="background:var(--surface); border:1px solid var(--border); border-radius:12px; padding:12px 14px; font-size:11.5px; display:${showTypingCompleteRuleDetails ? 'grid' : 'none'}; grid-template-columns:repeat(auto-fit, minmax(min(100%, 210px), 1fr)); gap:8px 12px; margin-top:8px;">
           ${selectedEntry ? buildCompleteRuleDetailsGridHtml(selectedEntry.key, selectedEntry.rule) : buildCompleteRuleDetailsGridHtml('', null)}
         </div>
       `;
@@ -4652,7 +4962,7 @@ window.populateEphemeralPresetRulesDropdown = function() {
           }).join('')}
         </div>
         ${activeRule ? `
-          <div id="ephemeral-selected-rule-all-details" style="background:var(--surface); border:1.5px solid rgba(79,70,229,0.3); border-radius:12px; padding:12px 14px; font-size:11.5px; display:${showEphemeralCompleteRuleDetails ? 'grid' : 'none'}; grid-template-columns:repeat(auto-fit, minmax(195px, 1fr)); gap:6px 12px; margin-top:8px;">
+          <div id="ephemeral-selected-rule-all-details" style="background:var(--surface); border:1.5px solid rgba(79,70,229,0.3); border-radius:12px; padding:12px 14px; font-size:11.5px; display:${showEphemeralCompleteRuleDetails ? 'grid' : 'none'}; grid-template-columns:repeat(auto-fit, minmax(min(100%, 210px), 1fr)); gap:8px 12px; margin-top:8px;">
             ${buildCompleteRuleDetailsGridHtml(currentKey, activeRule)}
           </div>
         ` : ''}

@@ -60,29 +60,14 @@
       min-width: 210px;
       position: relative;
       cursor: pointer;
-      -webkit-transform: translateZ(0) scale(1);
-      -moz-transform: translateZ(0) scale(1);
-      -ms-transform: scale(1);
-      transform: translateZ(0) scale(1);
-      -webkit-transform-origin: center center;
-      -moz-transform-origin: center center;
-      -ms-transform-origin: center center;
+      transform: none;
       transform-origin: center center;
-      -webkit-backface-visibility: hidden;
-      backface-visibility: hidden;
-      -webkit-font-smoothing: antialiased;
-      will-change: transform, box-shadow;
-      -webkit-transition: -webkit-transform 0.18s cubic-bezier(0.16, 1, 0.3, 1), box-shadow 0.18s cubic-bezier(0.16, 1, 0.3, 1), border-color 0.18s ease !important;
-      -moz-transition: transform 0.18s cubic-bezier(0.16, 1, 0.3, 1), box-shadow 0.18s cubic-bezier(0.16, 1, 0.3, 1), border-color 0.18s ease !important;
       transition: transform 0.18s cubic-bezier(0.16, 1, 0.3, 1), box-shadow 0.18s cubic-bezier(0.16, 1, 0.3, 1), border-color 0.18s ease !important;
     }
 
 #dashboard-stats-carousel > .stat-card:hover,
     #dashboard-stats-carousel > .stat-card:focus-visible {
-      -webkit-transform: translateZ(0) scale(1.05) !important;
-      -moz-transform: translateZ(0) scale(1.05) !important;
-      -ms-transform: scale(1.05) !important;
-      transform: translateZ(0) scale(1.05) !important;
+      transform: translateY(-2px) !important;
       z-index: 15;
       box-shadow: 0 14px 28px -8px rgba(37, 99, 235, 0.24), 0 6px 12px -4px rgba(15, 23, 42, 0.08) !important;
       outline: none;

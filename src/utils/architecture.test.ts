@@ -33,9 +33,9 @@ test('all 7 modular CSS stylesheets exist and are imported by src/styles/index.c
   }
 });
 
-test('all 18 HTML views and both modal suites are extracted into src/templates/', () => {
+test('all 19 HTML views and both modal suites are extracted into src/templates/', () => {
   const viewFiles = fs.readdirSync(path.join(ROOT, 'src/templates/views')).filter((f) => f.endsWith('.html'));
-  assert.equal(viewFiles.length, 18, `Expected 18 modular HTML views, found ${viewFiles.length}`);
+  assert.equal(viewFiles.length, 19, `Expected 19 modular HTML views, found ${viewFiles.length}`);
   assert.ok(fs.existsSync(path.join(ROOT, 'src/templates/shell.html')));
   assert.ok(fs.existsSync(path.join(ROOT, 'src/templates/modals/core-modals.html')));
   assert.ok(fs.existsSync(path.join(ROOT, 'src/templates/modals/enterprise-modals.html')));
@@ -169,8 +169,8 @@ test('Turn 2 invariants: Help Desk has no search input, Dark Mode button lives i
   assert.ok(!dashJs.includes("typingtest: 'view-typingtest'"), 'typingtest stream footer must never mount on top-level view-typingtest section');
   assert.ok(!dashJs.includes("learningtyping: 'view-learningtyping'"), 'learningtyping stream footer must never mount on top-level view-learningtyping section');
 
-  const backendCode = fs.readFileSync(path.join(ROOT, 'backend/Code.gs'), 'utf8');
-  assert.ok(!backendCode.includes('UserSettingsJSON'), 'backend/Code.gs must not reference nonexistent UserSettingsJSON column');
-  assert.ok(backendCode.includes('readUserSettingsFromRow(usersList[ui], false)'), 'backend/Code.gs must use readUserSettingsFromRow in handleSendBatchDigestEmail');
+  const backendCode = fs.readFileSync(path.join(ROOT, 'public/assets/aistudio/Code__15__00061d90.gs'), 'utf8');
+  assert.ok(!backendCode.includes('UserSettingsJSON'), 'Code__15__00061d90.gs must not reference nonexistent UserSettingsJSON column');
+  assert.ok(backendCode.includes('readUserSettingsFromRow(usersList[ui], false)'), 'Code__15__00061d90.gs must use readUserSettingsFromRow in handleSendBatchDigestEmail');
 });
 

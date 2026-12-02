@@ -109,3 +109,73 @@ export function daysUntilExpiry(expiryIso: string | null | undefined, nowMs: num
   if (Number.isNaN(target)) return null;
   return Math.ceil((target - nowMs) / (1000 * 60 * 60 * 24));
 }
+
+export interface PortalCouponItem {
+  code: string;
+  discountType?: string;
+  value?: number;
+  minAmount?: number;
+  validUntil?: string;
+  appliesTo?: string;
+  maxUses?: number;
+  usedCount?: number;
+  active?: boolean;
+  [key: string]: unknown;
+}
+
+export interface EligiblePortalCoupon extends PortalCouponItem {
+  code: string;
+  minAmount: number;
+  eligibleNow: boolean;
+  estimatedDiscount: number;
+  benefitLabel: string;
+}
+
+export function filterEligibleCouponsForPlan(
+  coupons: PortalCouponItem[] | null | undefined,
+  feeType: string,
+  baseAmount: number,
+  nowMs: number = Date.now(),
+): EligiblePortalCoupon[] {
+  const amt = Math.max(0, Number(baseAmount || 0) || 0);
+  const normType = String(feeType || 'batch').toLowerCase().includes('member') ? 'MEMBER' : 'BATCH';
+  return (Array.isArray(coupons) ? coupons : [])
+    .filter((c) => {
+      if (!c || !c.code || c.active === false) return false;
+      const applies = String(c.appliesTo || 'ALL').toUpperCase();
+      if (applies !== 'ALL' && applies !== normType) return false;
+      if (c.validUntil) {
+        const exp = Date.parse(`${String(c.validUntil).trim()}T23:59:59`);
+        if (!Number.isNaN(exp) && nowMs > exp) return false;
+      }
+      if (Number(c.maxUses || 0) > 0 && Number(c.usedCount || 0) >= Number(c.maxUses || 0)) {
+        return false;
+      }
+      return true;
+    })
+    .map((c) => {
+      const code = String(c.code || '').trim().toUpperCase();
+      const minAmt = Math.max(0, Number(c.minAmount || 0) || 0);
+      const isPercent = String(c.discountType || 'FLAT').toUpperCase() === 'PERCENT';
+      const val = Math.max(0, Number(c.value || 0) || 0);
+      const eligibleNow = amt >= minAmt;
+      const estDiscount = eligibleNow
+        ? Math.max(
+            0,
+            Math.min(amt, isPercent ? Math.round((amt * Math.min(100, val)) / 100) : Math.round(val)),
+          )
+        : 0;
+      const benefitLabel = isPercent
+        ? `${Math.min(100, val)}% OFF`
+        : `₹${Math.round(val).toLocaleString('en-IN')} OFF`;
+      return {
+        ...c,
+        code,
+        minAmount: minAmt,
+        eligibleNow,
+        estimatedDiscount: estDiscount,
+        benefitLabel,
+      };
+    });
+}
+

@@ -191,6 +191,11 @@ window.adminApplyEnrollmentValidity = async function() {
         if (typeof renderAdminUsers === 'function') renderAdminUsers();
         window.checkAndRenderSubscriptionExpiryAutomation(Math.max(0, daysVal));
 
+        const resetCustomDateField = () => {
+            const dInp = document.getElementById('admin-validity-custom-date');
+            if (dInp) dInp.value = '';
+        };
+
         try {
             if (typeof apiCall === 'function') {
                 const res = await apiCall('applyEnrollmentValidity', {
@@ -200,6 +205,7 @@ window.adminApplyEnrollmentValidity = async function() {
                     autoFreeTier: autoFreeTier
                 });
                 if (res && res.success) {
+                    resetCustomDateField();
                     if (noteEl) noteEl.textContent = `✅ ${res.message || ('Applied Enrollment Validity (' + label + ')')}`;
                     if (typeof showToast === 'function') showToast(res.message || `✅ Enrollment Validity updated: ${label}`, 'success');
                     if (typeof loadAdminData === 'function') loadAdminData();
@@ -208,6 +214,7 @@ window.adminApplyEnrollmentValidity = async function() {
             }
         } catch (e) {}
 
+        resetCustomDateField();
         if (noteEl) noteEl.textContent = `✅ Applied Enrollment Validity (${label}) for ${targetVal.replace('::', ': ')}`;
         if (typeof showToast === 'function') showToast(`✅ Enrollment Validity updated: ${label}`, 'success');
     };
@@ -1444,19 +1451,203 @@ onDomReady(function() {
     });
   });
 
-window.saveAdminTelegramChannelConfig = function(silentToggle = false) {
-    const channelLink = ((document.getElementById('suite-telegram-channel-link') || {}).value || '').trim();
-    const chatId = ((document.getElementById('suite-telegram-chat-id') || {}).value || '').trim();
+window.renderSavedTelegramConfigSummary = function() {
+    const box = document.getElementById('suite-telegram-saved-config-box');
+    const badgeEl = document.getElementById('suite-telegram-auto-badge');
+    const autoEl = document.getElementById('suite-telegram-auto-send-toggle');
+    let cfg = window._rpTelegramChannelConfig || null;
+    if (!cfg) {
+      try {
+        cfg = JSON.parse(localStorage.getItem('rp_telegram_channel_config_v1') || 'null');
+      } catch (e) {}
+    }
+    if ((!cfg || (!cfg.channelLink && !cfg.chatId && !cfg.hasBotToken)) && portalState.adminData && portalState.adminData.telegramConfig) {
+      const srv = portalState.adminData.telegramConfig;
+      if (srv && (srv.channelLink || srv.chatId || srv.hasBotToken)) {
+        cfg = {
+          channelLink: String(srv.channelLink || '').trim(),
+          chatId: String(srv.chatId || '').trim(),
+          hasBotToken: Boolean(srv.hasBotToken || srv.botTokenConfigured),
+          autoSendEnabled: srv.autoSendEnabled !== false,
+          updatedAt: srv.updatedAt || ''
+        };
+        window._rpTelegramChannelConfig = cfg;
+        try { localStorage.setItem('rp_telegram_channel_config_v1', JSON.stringify(cfg)); } catch (e) {}
+      }
+    }
+
+    const autoEnabled = cfg ? (cfg.autoSendEnabled !== false) : true;
+    if (autoEl) autoEl.checked = autoEnabled;
+    if (badgeEl) {
+      badgeEl.innerText = autoEnabled ? '⚡ AUTO-DISPATCH ACTIVE' : '⏸️ AUTO-DISPATCH PAUSED';
+      badgeEl.style.background = autoEnabled ? 'rgba(16,185,129,0.15)' : 'rgba(148,163,184,0.2)';
+      badgeEl.style.color = autoEnabled ? '#059669' : 'var(--text-muted)';
+    }
+
+    if (!box) return;
+    if (!cfg || (!cfg.channelLink && !cfg.chatId && !cfg.hasBotToken)) {
+      box.innerHTML = `<div style="padding:8px 10px; border-radius:8px; border:1px dashed var(--border); font-size:11px; color:var(--text-muted);">No Telegram Channel / Bot saved yet. Enter Channel Link, Chat ID, and Bot Token above, then click <strong>Save Channel &amp; Bot</strong>.</div>`;
+      return;
+    }
+
+    const safeLink = cfg.channelLink ? escapeHtml(cfg.channelLink) : '';
+    const safeChat = cfg.chatId ? escapeHtml(cfg.chatId) : '-';
+    const tokenBadge = cfg.hasBotToken
+      ? `<span style="color:#059669; font-weight:800;">🔒 Configured on Server</span>`
+      : `<span style="color:#d97706; font-weight:700;">Not Set</span>`;
+
+    box.innerHTML = `
+      <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap; padding:8px 10px; border-radius:8px; border:1px solid rgba(2,132,199,0.3); background:rgba(2,132,199,0.06); font-size:11.5px;">
+        <div style="min-width:180px; flex:1; line-height:1.45;">
+          <div><strong>Saved Channel:</strong> ${safeLink ? `<a href="${safeLink}" target="_blank" rel="noopener noreferrer" style="color:#0284c7; text-decoration:underline; word-break:break-all;">${safeLink}</a>` : '<span style="color:var(--text-muted);">-</span>'}</div>
+          <div><strong>Chat ID:</strong> <code class="mono-num">${safeChat}</code> · <strong>Bot Token:</strong> ${tokenBadge}</div>
+        </div>
+        <div style="display:flex; gap:6px; flex-wrap:wrap;">
+          <button type="button" class="btn btn-primary btn-sm" style="padding:4px 10px; font-size:11px;" onclick="window.editAdminTelegramChannelConfig()">
+            <i class="fa-solid fa-pen-to-square"></i> Edit Telegram
+          </button>
+          <button type="button" class="btn btn-danger btn-sm" style="padding:4px 10px; font-size:11px;" onclick="window.clearAdminTelegramChannelConfig()">
+            <i class="fa-solid fa-trash-can"></i> Clear
+          </button>
+        </div>
+      </div>
+    `;
+  };
+
+window.editAdminTelegramChannelConfig = function() {
+    let cfg = window._rpTelegramChannelConfig || null;
+    if (!cfg) {
+      try { cfg = JSON.parse(localStorage.getItem('rp_telegram_channel_config_v1') || '{}'); } catch (e) { cfg = {}; }
+    }
+    const linkEl = document.getElementById('suite-telegram-channel-link');
+    const chatEl = document.getElementById('suite-telegram-chat-id');
+    const tokEl = document.getElementById('suite-telegram-bot-token');
+    const autoEl = document.getElementById('suite-telegram-auto-send-toggle');
+    const saveBtn = document.getElementById('suite-telegram-save-btn');
+    const cancelBtn = document.getElementById('suite-telegram-cancel-edit-btn');
+
+    if (linkEl) linkEl.value = cfg.channelLink || '';
+    if (chatEl) chatEl.value = cfg.chatId || '';
+    if (tokEl) {
+      tokEl.value = '';
+      tokEl.placeholder = cfg.hasBotToken
+        ? '🔒 Keep existing token (or paste new token to update)'
+        : '🤖 Telegram Bot Token (123456:ABC-DEF...)';
+    }
+    if (autoEl && typeof cfg.autoSendEnabled === 'boolean') autoEl.checked = cfg.autoSendEnabled;
+    if (saveBtn) saveBtn.innerHTML = '<i class="fa-solid fa-check"></i> Update Channel &amp; Bot';
+    if (cancelBtn) cancelBtn.style.display = 'inline-flex';
+    if (linkEl) {
+      linkEl.focus();
+      linkEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }
+    if (typeof showToast === 'function') showToast('✏️ Loaded saved Telegram config into fields. Update and click Save.');
+  };
+
+window.cancelEditAdminTelegramChannelConfig = function() {
+    const linkEl = document.getElementById('suite-telegram-channel-link');
+    const chatEl = document.getElementById('suite-telegram-chat-id');
+    const tokEl = document.getElementById('suite-telegram-bot-token');
+    const saveBtn = document.getElementById('suite-telegram-save-btn');
+    const cancelBtn = document.getElementById('suite-telegram-cancel-edit-btn');
+    if (linkEl) linkEl.value = '';
+    if (chatEl) chatEl.value = '';
+    if (tokEl) {
+      tokEl.value = '';
+      tokEl.placeholder = '🤖 Telegram Bot Token (123456:ABC-DEF...)';
+    }
+    if (saveBtn) saveBtn.innerHTML = '<i class="fa-solid fa-floppy-disk"></i> Save Channel &amp; Bot';
+    if (cancelBtn) cancelBtn.style.display = 'none';
+  };
+
+window.clearAdminTelegramChannelConfig = function(skipConfirm = false) {
+    if (!skipConfirm && typeof window.rpConfirmDelete === 'function') {
+      window.rpConfirmDelete('Clear Telegram Config?', 'Remove the saved Telegram Channel Link, Chat ID, and Bot configuration?', () => window.clearAdminTelegramChannelConfig(true));
+      return;
+    }
+    const emptyCfg = { channelLink: '', chatId: '', hasBotToken: false, autoSendEnabled: false, updatedAt: new Date().toISOString() };
+    window._rpTelegramChannelConfig = emptyCfg;
+    try { localStorage.removeItem('rp_telegram_channel_config_v1'); } catch (e) {}
+    if (typeof apiCall === 'function') {
+      apiCall('saveTelegramWebhookConfig', {
+        batchName: window.currentDashboardMonitoredBatch || 'RP-Trail',
+        botToken: '',
+        chatId: '',
+        channelLink: '',
+        autoSendEnabled: false,
+        clearConfig: true
+      }, true);
+    }
+    window.cancelEditAdminTelegramChannelConfig();
+    window.renderSavedTelegramConfigSummary();
+    if (typeof window.renderWebsiteTelegramChannelBanner === 'function') {
+      window.renderWebsiteTelegramChannelBanner();
+    }
+    const stEl = document.getElementById('suite-telegram-status');
+    if (stEl) stEl.innerHTML = '🗑️ Telegram configuration cleared.';
+    if (typeof showToast === 'function') showToast('🗑️ Saved Telegram configuration cleared.');
+  };
+
+window.hydrateTelegramConfigFromServer = function(serverCfg) {
+    try {
+      if (!serverCfg || typeof serverCfg !== 'object') return;
+      let prev = {};
+      try {
+        prev = JSON.parse(localStorage.getItem('rp_telegram_channel_config_v1') || '{}') || {};
+      } catch (e) { prev = {}; }
+      const merged = {
+        channelLink: String(serverCfg.channelLink ?? prev.channelLink ?? '').trim(),
+        chatId: String(serverCfg.chatId ?? prev.chatId ?? '').trim(),
+        hasBotToken: Boolean(serverCfg.hasBotToken ?? prev.hasBotToken),
+        autoSendEnabled: serverCfg.autoSendEnabled !== undefined
+          ? Boolean(serverCfg.autoSendEnabled)
+          : (prev.autoSendEnabled !== undefined ? Boolean(prev.autoSendEnabled) : true),
+        enabled: Boolean(serverCfg.enabled ?? (serverCfg.channelLink || serverCfg.chatId)),
+        updatedAt: serverCfg.updatedAt || prev.updatedAt || new Date().toISOString()
+      };
+      window._rpTelegramChannelConfig = merged;
+      try { localStorage.setItem('rp_telegram_channel_config_v1', JSON.stringify(merged)); } catch (e) {}
+      if (portalState.adminData) {
+        portalState.adminData.telegramConfig = { ...merged };
+      }
+      if (portalState.globalData) {
+        portalState.globalData.telegramConfig = { ...merged };
+      }
+      if (typeof window.renderSavedTelegramConfigSummary === 'function') {
+        window.renderSavedTelegramConfigSummary();
+      }
+      if (typeof window.renderWebsiteTelegramChannelBanner === 'function') {
+        window.renderWebsiteTelegramChannelBanner();
+      }
+    } catch (e) {}
+  };
+
+window.saveAdminTelegramChannelConfig = async function(silentToggle = false) {
+    const linkEl = document.getElementById('suite-telegram-channel-link');
+    const chatEl = document.getElementById('suite-telegram-chat-id');
     const botTokenEl = document.getElementById('suite-telegram-bot-token');
-    const botToken = ((botTokenEl || {}).value || '').trim();
     const autoSendEl = document.getElementById('suite-telegram-auto-send-toggle');
+    const stEl = document.getElementById('suite-telegram-status');
+
+    let prev = {};
+    try {
+      prev = JSON.parse(localStorage.getItem('rp_telegram_channel_config_v1') || '{}') || {};
+    } catch (e) { prev = {}; }
+
+    const typedLink = ((linkEl || {}).value || '').trim();
+    const typedChatId = ((chatEl || {}).value || '').trim();
+    const botToken = ((botTokenEl || {}).value || '').trim();
     const autoSendEnabled = autoSendEl ? Boolean(autoSendEl.checked) : true;
 
-    let prevHasToken = false;
-    try {
-      const prev = JSON.parse(localStorage.getItem('rp_telegram_channel_config_v1') || '{}');
-      prevHasToken = Boolean(prev.hasBotToken);
-    } catch (e) {}
+    const channelLink = silentToggle ? (typedLink || prev.channelLink || '') : (typedLink || prev.channelLink || '');
+    const chatId = silentToggle ? (typedChatId || prev.chatId || '') : (typedChatId || prev.chatId || '');
+
+    if (!silentToggle && !typedLink && !typedChatId && !botToken) {
+      if (typeof showToast === 'function') showToast('⚠️ Enter a Telegram Channel Link, Chat ID, or Bot Token to save.');
+      return;
+    }
+
+    const prevHasToken = Boolean(prev.hasBotToken);
 
     // Never persist secret botToken in browser localStorage
     const safeCfg = {
@@ -1470,16 +1661,20 @@ window.saveAdminTelegramChannelConfig = function(silentToggle = false) {
       localStorage.setItem('rp_telegram_channel_config_v1', JSON.stringify(safeCfg));
     } catch (e) {}
     window._rpTelegramChannelConfig = safeCfg;
-
-    const badgeEl = document.getElementById('suite-telegram-auto-badge');
-    if (badgeEl) {
-      badgeEl.innerText = autoSendEnabled ? '⚡ AUTO-DISPATCH ACTIVE' : '⏸️ AUTO-DISPATCH PAUSED';
-      badgeEl.style.background = autoSendEnabled ? 'rgba(16,185,129,0.15)' : 'rgba(148,163,184,0.2)';
-      badgeEl.style.color = autoSendEnabled ? '#059669' : 'var(--text-muted)';
+    if (portalState.adminData) {
+      portalState.adminData.telegramConfig = { ...safeCfg };
+    }
+    if (portalState.globalData) {
+      portalState.globalData.telegramConfig = { ...safeCfg };
     }
 
+    if (stEl && !silentToggle) {
+      stEl.innerHTML = '<span class="mini-spin"></span> Saving Telegram config to server...';
+    }
+
+    let saveRes = null;
     if (typeof apiCall === 'function') {
-      apiCall('saveTelegramWebhookConfig', {
+      saveRes = await apiCall('saveTelegramWebhookConfig', {
         batchName: window.currentDashboardMonitoredBatch || 'RP-Trail',
         botToken,
         chatId,
@@ -1488,53 +1683,68 @@ window.saveAdminTelegramChannelConfig = function(silentToggle = false) {
       }, true);
     }
 
-    if (botToken && botTokenEl) {
-      botTokenEl.value = '';
-      botTokenEl.placeholder = '🔒 Stored securely on server (leave blank to keep existing token)';
+    if (saveRes && saveRes.telegramConfig) {
+      window.hydrateTelegramConfigFromServer(saveRes.telegramConfig);
     }
 
-    const stEl = document.getElementById('suite-telegram-status');
+    // Clear input boxes cleanly after saving (unless just toggling checkbox)
+    if (!silentToggle) {
+      window.cancelEditAdminTelegramChannelConfig();
+    } else if (botToken && botTokenEl) {
+      botTokenEl.value = '';
+    }
+
+    window.renderSavedTelegramConfigSummary();
+    if (typeof window.renderWebsiteTelegramChannelBanner === 'function') {
+      window.renderWebsiteTelegramChannelBanner();
+    }
+
+    const finalCfg = window._rpTelegramChannelConfig || safeCfg;
+    if (saveRes && saveRes.success === false) {
+      const errText = saveRes.message || 'Could not save Telegram config to server.';
+      if (stEl) stEl.innerHTML = `❌ <span style="color:#dc2626; font-weight:700;">${escapeHtml(errText)}</span>`;
+      if (!silentToggle && typeof showToast === 'function') showToast('❌ ' + errText);
+      return;
+    }
+
     if (stEl) {
-      stEl.innerHTML = `✅ Telegram Config Saved (${channelLink ? '<a href="' + window.escapeHtml(channelLink) + '" target="_blank" rel="noopener noreferrer" style="color:#0284c7;text-decoration:underline;">Open Channel Link</a>' : 'Bot Webhook Ready'}) • Token: <strong>Server Script Properties</strong> • Auto-Send: <strong>${autoSendEnabled ? 'ON' : 'OFF'}</strong>`;
+      stEl.innerHTML = `✅ Telegram Config Saved (${finalCfg.channelLink ? '<a href="' + escapeHtml(finalCfg.channelLink) + '" target="_blank" rel="noopener noreferrer" style="color:#0284c7;text-decoration:underline;">Open Channel Link</a>' : 'Bot Webhook Ready'}) • Chat: <strong>${escapeHtml(finalCfg.chatId || 'Not Set')}</strong> • Token: <strong>${finalCfg.hasBotToken ? 'Server Script Properties' : 'Not Set'}</strong> • Auto-Send: <strong>${finalCfg.autoSendEnabled ? 'ON' : 'OFF'}</strong>`;
     }
     if (!silentToggle && typeof showToast === 'function') {
-      showToast('✈️ Telegram Config Saved Securely (Bot Token stored in Server Script Properties, not browser storage)!');
+      showToast('✈️ Telegram Config Saved Securely & Published on Website!');
     }
   };
 
 window.loadAdminTelegramChannelConfig = function() {
     try {
       const raw = localStorage.getItem('rp_telegram_channel_config_v1');
-      if (!raw) return;
-      const cfg = JSON.parse(raw);
-      // Purge any legacy client-stored botToken immediately
-      if (cfg.botToken) {
-        cfg.hasBotToken = true;
-        delete cfg.botToken;
-        localStorage.setItem('rp_telegram_channel_config_v1', JSON.stringify(cfg));
+      if (raw) {
+        const cfg = JSON.parse(raw);
+        // Purge any legacy client-stored botToken immediately
+        if (cfg && cfg.botToken) {
+          cfg.hasBotToken = true;
+          delete cfg.botToken;
+          localStorage.setItem('rp_telegram_channel_config_v1', JSON.stringify(cfg));
+        }
+        window._rpTelegramChannelConfig = cfg;
       }
-      window._rpTelegramChannelConfig = cfg;
-      const linkEl = document.getElementById('suite-telegram-channel-link');
-      const chatEl = document.getElementById('suite-telegram-chat-id');
-      const tokEl = document.getElementById('suite-telegram-bot-token');
-      const autoEl = document.getElementById('suite-telegram-auto-send-toggle');
-      if (linkEl && cfg.channelLink) linkEl.value = cfg.channelLink;
-      if (chatEl && cfg.chatId) chatEl.value = cfg.chatId;
-      if (tokEl && cfg.hasBotToken) {
-        tokEl.value = '';
-        tokEl.placeholder = '🔒 Stored securely on server (enter new token to rotate)';
+      // Keep input fields clean on load; display saved config in the summary box with an Edit button
+      window.cancelEditAdminTelegramChannelConfig();
+      window.renderSavedTelegramConfigSummary();
+      if (typeof window.renderWebsiteTelegramChannelBanner === 'function') {
+        window.renderWebsiteTelegramChannelBanner();
       }
-      if (autoEl && typeof cfg.autoSendEnabled === 'boolean') autoEl.checked = cfg.autoSendEnabled;
     } catch (e) {}
   };
 
-window.autoDispatchTelegramPortalData = function(eventCategory, messageText) {
+window.autoDispatchTelegramPortalData = async function(eventCategory, messageText) {
     try {
       const cfg = window._rpTelegramChannelConfig || JSON.parse(localStorage.getItem('rp_telegram_channel_config_v1') || '{}');
       if (cfg.autoSendEnabled === false) return;
       const formatted = `🏛️ [RP SKILL | ${eventCategory}] ${messageText}${cfg.channelLink ? ' • Join: ' + cfg.channelLink : ''}`;
+      let res = null;
       if (typeof apiCall === 'function') {
-        apiCall('sendTelegramBatchWebhookAlert', {
+        res = await apiCall('sendTelegramBatchWebhookAlert', {
           batchName: window.currentDashboardMonitoredBatch || 'RP-Trail',
           messageText: formatted,
           channelLink: cfg.channelLink || '',
@@ -1543,7 +1753,12 @@ window.autoDispatchTelegramPortalData = function(eventCategory, messageText) {
       }
       const stEl = document.getElementById('suite-telegram-status');
       if (stEl) {
-        stEl.innerHTML = `⚡ Auto-Dispatched to Telegram (${window.escapeHtml(new Date().toLocaleTimeString())}): <em>"${window.escapeHtml(formatted)}"</em>`;
+        if (res && res.success) {
+          stEl.innerHTML = `⚡ Auto-Dispatched to Telegram (${escapeHtml(new Date().toLocaleTimeString())}): <em>"${escapeHtml(formatted)}"</em>`;
+        } else {
+          const errMsg = (res && res.message) ? res.message : 'Auto-dispatch failed (verify Bot Token & Chat ID / channel Admin rights).';
+          stEl.innerHTML = `⚠️ <span style="color:#dc2626; font-weight:700;">${escapeHtml(errMsg)}</span>`;
+        }
       }
     } catch (e) {}
   };

@@ -1181,7 +1181,10 @@ export function submitCbtExam() {
         }
       }
 
+      const cbtHistoryId = `CBT-${Date.now()}-${Math.floor(100 + Math.random() * 900)}`;
       const cbtHistoryRecord = {
+        historyId: cbtHistoryId,
+        HistoryID: cbtHistoryId,
         userId: portalState.currentUser ? portalState.currentUser.userId : 'GUEST',
         userName: portalState.currentUser ? portalState.currentUser.name : 'Candidate',
         isCbtExam: true,
@@ -1227,6 +1230,9 @@ export function submitCbtExam() {
       };
       if (typeof checkAndTriggerHighScoreNotification === 'function') {
         checkAndTriggerHighScoreNotification(cbtHistoryRecord, true);
+      }
+      if (typeof window.cacheTestAttemptTranscripts === 'function') {
+        window.cacheTestAttemptTranscripts(cbtHistoryRecord);
       }
 
       portalState.allTestHistoryList.unshift(cbtHistoryRecord);
@@ -2303,18 +2309,18 @@ export function buildCompleteRuleDetailsGridHtml(key, r) {
           ⏱️ ${r.timeLimit || 10} Mins • 🎯 Pass Accuracy: ${r.passingAccuracy ?? 90}%
         </span>
       </div>
-      <div><strong>1. Exam Name:</strong> ${dispName}</div>
-      <div><strong>2. Duration &amp; Min Submit:</strong> ${r.timeLimit || 10} Mins (Min Submit: ${r.minSubmitTimeSec || r.minTimeSeconds || 0}s)</div>
-      <div><strong>3. Word Count Rule:</strong> ${wordMode}</div>
-      <div><strong>4. Total / Passing Marks:</strong> ${r.totalMarks ?? 100} / ${r.passingMarks ?? 40} Marks</div>
-      <div><strong>5. Passing Accuracy:</strong> ${r.passingAccuracy ?? 90}% (Ignored Error Grace: ${r.ignoredErrorPct ?? r.ignoreErrorPct ?? 0}%)</div>
-      <div><strong>6. Backspace Rule:</strong> ${bsInfo}</div>
-      <div><strong>7. Highlight &amp; Auto-Scroll:</strong> Highlight ${String(r.highlightMode || 'on').toUpperCase()} • Scroll ${String(r.autoScrollMode || 'on').toUpperCase()}</div>
-      <div><strong>8. Wrong Word / Omission:</strong> -${r.deductWrong ?? 1} / -${r.deductOmission ?? 1} (Multiplier: ${r.penaltyMultiplier ?? r.penaltyValue ?? 1}x)</div>
-      <div><strong>9. Extra / Verb / Sing-Plural:</strong> -${r.deductExtraWord ?? 0.5} / -${r.deductVerb ?? r.deductVerbForm ?? 0.5} / -${r.deductSingularPlural ?? 0.5}</div>
-      <div><strong>10. Punctuation Rule:</strong> ${punctMode} (-${r.deductPunctuation ?? 0.5})</div>
-      <div><strong>11. Capital / Para Change:</strong> -${r.deductCapital ?? 0.25} / -${r.deductParaChange ?? r.deductParaNotChanged ?? 0.5}</div>
-      <div><strong>12. Min Gross Stroke &amp; View:</strong> ${r.minGrossStrokePct ?? 0}% • ${minInitialLabel}</div>
+      <div style="min-width:0; overflow-wrap:anywhere;"><strong>1. Exam Name:</strong> ${dispName}</div>
+      <div style="min-width:0; overflow-wrap:anywhere;"><strong>2. Duration &amp; Min Submit:</strong> ${r.timeLimit || 10} Mins (Min Submit: ${r.minSubmitTimeSec || r.minTimeSeconds || 0}s)</div>
+      <div style="min-width:0; overflow-wrap:anywhere;"><strong>3. Word Count Rule:</strong> ${wordMode}</div>
+      <div style="min-width:0; overflow-wrap:anywhere;"><strong>4. Total / Passing Marks:</strong> ${r.totalMarks ?? 100} / ${r.passingMarks ?? 40} Marks</div>
+      <div style="min-width:0; overflow-wrap:anywhere;"><strong>5. Passing Accuracy:</strong> ${r.passingAccuracy ?? 90}% (Ignored Error Grace: ${r.ignoredErrorPct ?? r.ignoreErrorPct ?? 0}%)</div>
+      <div style="min-width:0; overflow-wrap:anywhere;"><strong>6. Backspace Rule:</strong> ${bsInfo}</div>
+      <div style="min-width:0; overflow-wrap:anywhere;"><strong>7. Highlight &amp; Auto-Scroll:</strong> Highlight ${String(r.highlightMode || 'on').toUpperCase()} • Scroll ${String(r.autoScrollMode || 'on').toUpperCase()}</div>
+      <div style="min-width:0; overflow-wrap:anywhere;"><strong>8. Wrong Word / Omission:</strong> -${r.deductWrong ?? 1} / -${r.deductOmission ?? 1} (Multiplier: ${r.penaltyMultiplier ?? r.penaltyValue ?? 1}x)</div>
+      <div style="min-width:0; overflow-wrap:anywhere;"><strong>9. Extra / Verb / Sing-Plural:</strong> -${r.deductExtraWord ?? 0.5} / -${r.deductVerb ?? r.deductVerbForm ?? 0.5} / -${r.deductSingularPlural ?? 0.5}</div>
+      <div style="min-width:0; overflow-wrap:anywhere;"><strong>10. Punctuation Rule:</strong> ${punctMode} (-${r.deductPunctuation ?? 0.5})</div>
+      <div style="min-width:0; overflow-wrap:anywhere;"><strong>11. Capital / Para Change:</strong> -${r.deductCapital ?? 0.25} / -${r.deductParaChange ?? r.deductParaNotChanged ?? 0.5}</div>
+      <div style="min-width:0; overflow-wrap:anywhere;"><strong>12. Min Gross Stroke &amp; View:</strong> ${r.minGrossStrokePct ?? 0}% • ${minInitialLabel}</div>
     `;
   }
 

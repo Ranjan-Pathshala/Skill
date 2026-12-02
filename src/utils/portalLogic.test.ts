@@ -7,6 +7,7 @@ import {
   formatLocalDate,
   getLocalDateString,
   parseMediaClipTimeSec,
+  normalizeMediaClipTimeValue,
   formatMediaClipSec,
   countPassageWords,
   countPassageStrokes,
@@ -29,8 +30,13 @@ import {
   computeInstallmentSchedule,
   buildUpiPaymentUri,
   daysUntilExpiry,
+  filterEligibleCouponsForPlan,
 } from './feeMath.ts';
-import { extractHardWordsFromPassage, buildPitmanStrokeSvg } from './pitman.ts';
+import {
+  extractHardWordsFromPassage,
+  extractNonDirectoryWordsFromPassage,
+  buildPitmanStrokeSvg,
+} from './pitman.ts';
 import { portalHooks } from '../core/hooks.ts';
 import { scheduleFrameTasks, cancelFrameTasks } from '../core/domReady.ts';
 import { parseCbtQuestionsPayload } from './cbtParser.ts';
@@ -60,6 +66,15 @@ test('formatting utilities escape HTML, sanitize URLs, format dates & clip times
   assert.equal(parseMediaClipTimeSec('invalid'), null);
   assert.equal(formatMediaClipSec(155), '02:35');
   assert.equal(formatMediaClipSec(3725), '01:02:05');
+
+  assert.equal(normalizeMediaClipTimeValue('02:35'), '02:35');
+  assert.equal(normalizeMediaClipTimeValue('1:5'), '01:05');
+  assert.equal(normalizeMediaClipTimeValue('90'), '01:30');
+  assert.equal(normalizeMediaClipTimeValue('-'), '');
+  assert.equal(normalizeMediaClipTimeValue('Sat Dec 30 1899 00:02:35 GMT+0000'), '02:35');
+  assert.equal(normalizeMediaClipTimeValue('Sat Dec 30 1899 01:15:00 GMT+0000'), '01:15');
+  assert.equal(normalizeMediaClipTimeValue('Sat Dec 30 1899 01:15:20 GMT+0000'), '01:15:20');
+  assert.equal(parseMediaClipTimeSec('Sat Dec 30 1899 00:02:35 GMT+0000'), 155);
 
   assert.equal(countPassageWords('  The quick   brown fox  '), 4);
   assert.equal(countPassageStrokes('hello\r\nworld'), 11);
@@ -249,15 +264,69 @@ test('feeMath computes coupon discounts, installments, UPI URI, and expiry count
     daysUntilExpiry('2026-05-20T00:00:00Z', Date.parse('2026-05-15T00:00:00Z')),
     5,
   );
+
+  const sampleCoupons = [
+    { code: 'ALL10', discountType: 'PERCENT', value: 10, appliesTo: 'ALL', active: true },
+    { code: 'BATCH50', discountType: 'FLAT', value: 50, appliesTo: 'BATCH', minAmount: 400, active: true },
+    { code: 'MEM100', discountType: 'FLAT', value: 100, appliesTo: 'MEMBER', active: true },
+    { code: 'EXPIRED', discountType: 'FLAT', value: 100, appliesTo: 'ALL', validUntil: '2025-01-01', active: true },
+    { code: 'MAXED', discountType: 'FLAT', value: 100, appliesTo: 'ALL', maxUses: 5, usedCount: 5, active: true },
+    { code: 'HIGHMIN', discountType: 'FLAT', value: 200, appliesTo: 'BATCH', minAmount: 1000, active: true },
+    { code: 'INACTIVE', discountType: 'FLAT', value: 50, appliesTo: 'ALL', active: false },
+  ];
+  const batchEligible = filterEligibleCouponsForPlan(
+    sampleCoupons,
+    'Batch Fee',
+    500,
+    Date.parse('2026-05-15T12:00:00Z'),
+  );
+  assert.deepEqual(
+    batchEligible.map((c) => c.code),
+    ['ALL10', 'BATCH50', 'HIGHMIN'],
+  );
+  assert.equal(batchEligible[0].estimatedDiscount, 50);
+  assert.equal(batchEligible[1].eligibleNow, true);
+  assert.equal(batchEligible[2].eligibleNow, false);
+
+  const memberEligible = filterEligibleCouponsForPlan(
+    sampleCoupons,
+    'Member Fee',
+    500,
+    Date.parse('2026-05-15T12:00:00Z'),
+  );
+  assert.deepEqual(
+    memberEligible.map((c) => c.code),
+    ['ALL10', 'MEM100'],
+  );
 });
 
-test('pitman extracts hard words and generates deterministic SVG outlines', () => {
+test('pitman extracts hard words, non-directory passage words, and deterministic SVG outlines', () => {
   const words = extractHardWordsFromPassage(
     'Parliamentary stenographers transcribe constitutional deliberations accurately.',
     4,
   );
   assert.equal(words.length, 4);
   assert.equal(words[0], 'constitutional');
+
+  const uniqueTokens = Array.from({ length: 65 }, (_, i) => {
+    const a = String.fromCharCode(65 + Math.floor(i / 26));
+    const b = String.fromCharCode(97 + (i % 26));
+    return `lexicon${a}${b}word`;
+  });
+  const passage = [
+    'The stenographer and committee reviewed',
+    'parliamentary constitutional jurisdiction',
+    ...uniqueTokens,
+  ].join(' ');
+  const nonDir = extractNonDirectoryWordsFromPassage(
+    passage,
+    ['stenographer', 'committee', 'lexiconAaword'],
+    50,
+    ['parliamentary'],
+  );
+  assert.equal(nonDir.length, 50);
+  assert.ok(!nonDir.some((w) => ['stenographer', 'committee', 'lexiconaaword', 'parliamentary', 'the', 'and'].includes(w.toLowerCase())));
+  assert.ok(nonDir.includes('constitutional'));
 
   const svg = buildPitmanStrokeSvg('parliament');
   assert.ok(svg.startsWith('<svg '));

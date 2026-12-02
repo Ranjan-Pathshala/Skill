@@ -7,7 +7,7 @@
  */
 
 import { resolveStandaloneBackendUrl } from '../core/config.ts';
-import { escapeHtml, rpSanitizeUrl, getLocalDateString, formatLocalDate } from '../utils/formatting.ts';
+import { escapeHtml, rpSanitizeUrl, getLocalDateString, formatLocalDate, normalizeMediaClipTimeValue } from '../utils/formatting.ts';
 import * as apiAndCoreMod from '../features/apiAndCore.js';
 import * as authAndNavigationMod from '../features/authAndNavigation.js';
 import * as dashboardAndProfileMod from '../features/dashboardAndProfile.js';
@@ -28,6 +28,7 @@ export function bindPortalGlobals(): void {
   rpSanitizeUrl,
   getLocalDateString,
   formatLocalDate,
+  normalizeMediaClipTimeValue,
   ...apiAndCoreMod,
   ...authAndNavigationMod,
   ...dashboardAndProfileMod,

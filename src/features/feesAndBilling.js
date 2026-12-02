@@ -7,9 +7,10 @@
 import { portalState } from '../core/state.ts';
 import { onDomReady } from '../core/domReady.ts';
 import { escapeHtml } from '../utils/formatting.ts';
+import { filterEligibleCouponsForPlan } from '../utils/feeMath.ts';
 import { getInstituteBatchesList, getUserAssignedBatchesList, loadAdminData, safeNotify, userHasBatchAssigned } from './adminPanel.js';
 import { closeAllDeviceNavMenu, navigateTo } from './authAndNavigation.js';
-import { apiCall, mountServerPaginationToolbar, syncPublicHeaderThemeToggle } from './apiAndCore.js';
+import { apiCall, filterRecordsForCurrentUser, mountServerPaginationToolbar, syncPublicHeaderThemeToggle } from './apiAndCore.js';
 
 
 export let _selectedStudentFeePlan = null;
@@ -364,6 +365,13 @@ export function evaluateFeeCouponLocally(cfg, rawCode, feeType, baseAmount) {
     };
   }
 
+export function getEligibleCouponsForPlan(cfg, feeType, baseAmount) {
+    const safeCfg = cfg && typeof cfg === 'object' ? cfg : getResolvedFeeConfig();
+    return filterEligibleCouponsForPlan(safeCfg.coupons, feeType, baseAmount);
+  }
+
+window.getEligibleCouponsForPlan = getEligibleCouponsForPlan;
+
 export function isZeroFeeLedgerRecord(rec) {
     if (!rec || typeof rec !== 'object') return false;
     const rawAmt = Number(rec.AmountPaid);
@@ -400,11 +408,89 @@ export function cleanFeeRemarksForDisplay(rawRemarks) {
     return s === '-' ? '' : s;
   }
 
+export const MANUAL_ZERO_INVOICE_STORAGE_KEY = 'rp_manual_zero_invoices_v1';
+
+export function getStoredManualZeroInvoices() {
+    try {
+      const raw = JSON.parse(localStorage.getItem(MANUAL_ZERO_INVOICE_STORAGE_KEY) || '[]');
+      return Array.isArray(raw) ? raw : [];
+    } catch (e) {
+      return [];
+    }
+  }
+
+export function saveStoredManualZeroInvoice(record) {
+    if (!record || typeof record !== 'object') return;
+    const list = getStoredManualZeroInvoices();
+    const recNo = String(record.ReceiptNo || record.ReceiptID || '').trim();
+    const uid = String(record.UserID || '').trim().toLowerCase();
+    const batch = String(record.Batch || '').trim().toLowerCase();
+    const todayPrefix = String(record.Timestamp || new Date().toISOString()).slice(0, 10);
+    const existsIdx = list.findIndex((r) => {
+      const rNo = String(r.ReceiptNo || r.ReceiptID || '').trim();
+      if (recNo && rNo && rNo === recNo) return true;
+      const rUid = String(r.UserID || '').trim().toLowerCase();
+      const rBatch = String(r.Batch || '').trim().toLowerCase();
+      const rDay = String(r.Timestamp || r.PaymentDate || '').slice(0, 10);
+      return Boolean(uid && batch && rUid === uid && rBatch === batch && rDay === todayPrefix && isZeroFeeLedgerRecord(r));
+    });
+    if (existsIdx >= 0) {
+      list[existsIdx] = { ...list[existsIdx], ...record };
+    } else {
+      list.unshift(record);
+    }
+    try {
+      localStorage.setItem(MANUAL_ZERO_INVOICE_STORAGE_KEY, JSON.stringify(list.slice(0, 500)));
+    } catch (e) {}
+  }
+
+export function mergeFeeReceiptListsUnique(primaryList, extraList) {
+    const out = [];
+    const seenReceipt = new Set();
+    const seenComposite = new Set();
+    const addRow = (row) => {
+      if (!row || typeof row !== 'object') return;
+      const rNo = String(row.ReceiptNo || row.ReceiptID || '').trim();
+      const utr = String(row.UTR || '').trim();
+      const uid = String(row.UserID || '').trim().toLowerCase();
+      const batch = String(row.Batch || '').trim().toLowerCase();
+      const day = String(row.Timestamp || row.PaymentDate || '').slice(0, 10);
+      if (rNo && seenReceipt.has(rNo)) return;
+      const comp = (uid && batch && utr) ? `${uid}|${batch}|${utr}` : (uid && batch && isZeroFeeLedgerRecord(row) ? `${uid}|${batch}|${day}|ZERO` : '');
+      if (comp && seenComposite.has(comp)) return;
+      if (rNo) seenReceipt.add(rNo);
+      if (comp) seenComposite.add(comp);
+      out.push(row);
+    };
+    (Array.isArray(primaryList) ? primaryList : []).forEach(addRow);
+    (Array.isArray(extraList) ? extraList : []).forEach(addRow);
+    return out;
+  }
+
+export function mergeManualZeroInvoicesForUser(rows, user) {
+    const u = user || (typeof portalState.currentUser !== 'undefined' ? portalState.currentUser : null);
+    if (!u || !u.userId) return [];
+    const ownedPrimary = filterRecordsForCurrentUser(Array.isArray(rows) ? rows : [], u);
+    const ownedLocal = filterRecordsForCurrentUser(getStoredManualZeroInvoices(), u);
+    return mergeFeeReceiptListsUnique(ownedPrimary, ownedLocal);
+  }
+
+export function mergeAllManualZeroInvoices(rows) {
+    return mergeFeeReceiptListsUnique(Array.isArray(rows) ? rows : [], getStoredManualZeroInvoices());
+  }
+
+window.saveStoredManualZeroInvoice = saveStoredManualZeroInvoice;
+window.mergeManualZeroInvoicesForUser = mergeManualZeroInvoicesForUser;
+window.mergeAllManualZeroInvoices = mergeAllManualZeroInvoices;
+
 export function computeStudentBatchInstallmentLedger(userId) {
     const map = {};
-    const rows = (portalState.globalData && Array.isArray(portalState.globalData.userFeeReceipts)) ? portalState.globalData.userFeeReceipts : [];
+    const cu = typeof portalState.currentUser !== 'undefined' ? portalState.currentUser : null;
+    const rawRows = (portalState.globalData && Array.isArray(portalState.globalData.userFeeReceipts)) ? portalState.globalData.userFeeReceipts : [];
+    const targetUser = (cu && (!userId || String(cu.userId) === String(userId))) ? cu : (userId ? { userId: String(userId) } : null);
+    const rows = targetUser ? mergeManualZeroInvoicesForUser(rawRows, targetUser) : [];
     rows.forEach((r) => {
-      if (userId && r.UserID && String(r.UserID) !== String(userId)) return;
+      if (userId && String(r.UserID || '').trim() !== String(userId).trim()) return;
       const isMem = String(r.FeeType || '').toLowerCase().includes('member');
       if (isMem) return;
       const st = normalizeFeeStatusDisplay(r.Status);
@@ -782,7 +868,7 @@ window.renderBuyPlansCatalog = async function (mountId = 'buy-plans-catalog-moun
         }
       }
       if (ledRes && ledRes.success && Array.isArray(ledRes.ledger || ledRes.rows)) {
-        portalState.globalData.userFeeReceipts = ledRes.ledger || ledRes.rows;
+        portalState.globalData.userFeeReceipts = mergeManualZeroInvoicesForUser(ledRes.ledger || ledRes.rows, cu);
       }
     }
 
@@ -1084,7 +1170,9 @@ export function renderStudentFeeHistoryRowsOnly() {
     renderStudentInstallmentTrackerBanner();
     const tbody = document.getElementById('student-fee-history-tbody');
     if (!tbody) return;
-    const rows = (portalState.globalData && Array.isArray(portalState.globalData.userFeeReceipts)) ? portalState.globalData.userFeeReceipts : [];
+    const cu = typeof portalState.currentUser !== 'undefined' ? portalState.currentUser : null;
+    const rawRows = (portalState.globalData && Array.isArray(portalState.globalData.userFeeReceipts)) ? portalState.globalData.userFeeReceipts : [];
+    const rows = mergeManualZeroInvoicesForUser(rawRows, cu);
     const filtered = rows.filter((r) => {
       if (_studentHistoryFilter === 'ALL') return true;
       const st = normalizeFeeStatusDisplay(r.Status);
@@ -1222,16 +1310,17 @@ window.renderFeePaymentHistorySubtab = async function (mountId = 'buy-plans-hist
         extractFallbackItems: (res) => (res && Array.isArray(res.ledger || res.rows)) ? (res.ledger || res.rows) : [],
         onBatch: (records) => {
           if (!Array.isArray(records) || records.length === 0) return;
-          for (let i = 0; i < records.length; i++) {
-            if (records[i]) streamedReceipts.push(records[i]);
+          const ownedBatch = filterRecordsForCurrentUser(records, cu);
+          for (let i = 0; i < ownedBatch.length; i++) {
+            if (ownedBatch[i]) streamedReceipts.push(ownedBatch[i]);
           }
           portalState.globalData = portalState.globalData || {};
-          portalState.globalData.userFeeReceipts = streamedReceipts.slice();
+          portalState.globalData.userFeeReceipts = mergeManualZeroInvoicesForUser(streamedReceipts, cu);
           renderStudentFeeHistoryRowsOnly();
         },
         onDone: () => {
           portalState.globalData = portalState.globalData || {};
-          portalState.globalData.userFeeReceipts = streamedReceipts.slice();
+          portalState.globalData.userFeeReceipts = mergeManualZeroInvoicesForUser(streamedReceipts, cu);
           renderStudentFeeHistoryRowsOnly();
         }
       });
@@ -1241,10 +1330,19 @@ window.renderFeePaymentHistorySubtab = async function (mountId = 'buy-plans-hist
 export function findFeeReceiptRecordById(receiptNo) {
     const target = String(receiptNo || '').trim();
     if (!target) return null;
-    const pools = [
+    const cu = typeof portalState.currentUser !== 'undefined' ? portalState.currentUser : null;
+    const role = String((cu && (cu.role || cu.Role)) || '').toLowerCase().trim();
+    const isAdminUser = role === 'admin' || role === 'superadmin';
+    const userReceipts = mergeManualZeroInvoicesForUser(
       (portalState.globalData && Array.isArray(portalState.globalData.userFeeReceipts)) ? portalState.globalData.userFeeReceipts : [],
-      (typeof portalState.adminData !== 'undefined' && portalState.adminData && Array.isArray(portalState.adminData.feeLedger)) ? portalState.adminData.feeLedger : []
-    ];
+      cu
+    );
+    const pools = isAdminUser
+      ? [
+          mergeAllManualZeroInvoices((typeof portalState.adminData !== 'undefined' && portalState.adminData && Array.isArray(portalState.adminData.feeLedger)) ? portalState.adminData.feeLedger : []),
+          userReceipts
+        ]
+      : [userReceipts];
     for (const pool of pools) {
       const hit = pool.find(r => String(r.ReceiptNo || r.ReceiptID || '').trim() === target);
       if (hit) return hit;
@@ -1438,11 +1536,14 @@ window.renderProfileFeesSection = async function (forceRefresh = false) {
       portalState.globalData = portalState.globalData || {};
       if (cfgRes && cfgRes.success && cfgRes.feeConfig) portalState.globalData.feeConfig = cfgRes.feeConfig;
       if (ledRes && ledRes.success && Array.isArray(ledRes.ledger || ledRes.rows)) {
-        portalState.globalData.userFeeReceipts = ledRes.ledger || ledRes.rows;
+        portalState.globalData.userFeeReceipts = mergeManualZeroInvoicesForUser(ledRes.ledger || ledRes.rows, cu);
       }
     }
 
-    const myReceipts = (portalState.globalData && Array.isArray(portalState.globalData.userFeeReceipts)) ? portalState.globalData.userFeeReceipts : [];
+    const myReceipts = mergeManualZeroInvoicesForUser(
+      (portalState.globalData && Array.isArray(portalState.globalData.userFeeReceipts)) ? portalState.globalData.userFeeReceipts : [],
+      cu
+    );
     const userBatches = typeof getUserAssignedBatchesList === 'function'
       ? getUserAssignedBatchesList(cu.userId, cu.batch || cu.Batch || '')
       : ['RP-Trail'];
@@ -1792,16 +1893,40 @@ window.openStudentUpiFeeCheckout = function (feeType, batchName, amount, planLab
           ` : ''}
 
           <!-- Promo / Discount Coupon Box (hidden if plan is already ₹0 from Admin) -->
-          ${origAmt > 0 ? `
+          ${origAmt > 0 ? (() => {
+            const activeCoupons = getEligibleCouponsForPlan(cfg, normFeeType, _selectedStudentFeePlan.amount || origAmt);
+            const activeChipsHtml = activeCoupons.length > 0 ? `
+              <div id="student-fee-available-coupons-list" style="margin-top:8px; display:flex; flex-direction:column; gap:6px;">
+                <div style="font-size:11px; font-weight:800; color:var(--text-muted); text-transform:uppercase; letter-spacing:0.04em;">Available Active Coupons (${activeCoupons.length}) — Tap to Apply</div>
+                <div style="display:flex; flex-wrap:wrap; gap:6px;">
+                  ${activeCoupons.map((cp) => {
+                    const safeCode = escapeHtml(cp.code).replace(/'/g, "\\'");
+                    const borderCol = cp.eligibleNow ? 'rgba(16,185,129,0.45)' : 'var(--border)';
+                    const bgCol = cp.eligibleNow ? 'rgba(16,185,129,0.08)' : 'var(--background)';
+                    return `
+                      <button type="button" ${cp.eligibleNow ? '' : 'disabled'} onclick="const inp=document.getElementById('student-fee-coupon-input'); if(inp){ inp.value='${safeCode}'; } window.applyStudentFeeCoupon();" style="display:inline-flex; flex-direction:column; align-items:flex-start; gap:2px; padding:6px 10px; border-radius:8px; border:1px dashed ${borderCol}; background:${bgCol}; cursor:${cp.eligibleNow ? 'pointer' : 'not-allowed'}; opacity:${cp.eligibleNow ? '1' : '0.68'}; text-align:left; font-size:11px;">
+                        <div style="display:flex; align-items:center; gap:6px;">
+                          <span class="mono-num" style="font-weight:800; color:#047857;">${escapeHtml(cp.code)}</span>
+                          <span style="font-weight:800; color:var(--primary);">${escapeHtml(cp.benefitLabel)}</span>
+                        </div>
+                        <span style="font-size:10.5px; color:var(--text-muted);">${cp.eligibleNow ? `Save ₹${cp.estimatedDiscount.toLocaleString('en-IN')}` : `Min ₹${cp.minAmount.toLocaleString('en-IN')} required`}${cp.validUntil ? ` · Till ${escapeHtml(cp.validUntil)}` : ''}</span>
+                      </button>
+                    `;
+                  }).join('')}
+                </div>
+              </div>
+            ` : `<div id="student-fee-available-coupons-list" style="font-size:11px; color:var(--text-muted); margin-top:6px;">No active coupons currently applicable for this plan.</div>`;
+            return `
             <div class="rp-coupon-box">
               <label style="font-size:11.5px; font-weight:800; color:var(--secondary); display:block; margin-bottom:5px;"><i class="fa-solid fa-tag" style="color:#047857;"></i> Have a Promo / Discount Coupon?</label>
               <div style="display:flex; gap:6px;">
                 <input type="text" id="student-fee-coupon-input" class="form-control mono-num" placeholder="Enter coupon code (e.g. SAVE100)" maxlength="32" style="text-transform:uppercase; min-height:34px; margin:0; flex:1;">
                 <button type="button" class="btn btn-secondary btn-sm" onclick="window.applyStudentFeeCoupon()" style="white-space:nowrap;">Apply</button>
               </div>
+              ${activeChipsHtml}
               <div id="student-fee-coupon-feedback" style="font-size:11.5px; margin-top:5px;"></div>
-            </div>
-          ` : ''}
+            </div>`;
+          })() : ''}
 
           <div id="checkout-zero-fee-banner" style="display:${isInitiallyZero ? 'block' : 'none'}; padding:11px 13px; border-radius:10px; background:rgba(16,185,129,0.12); border:1.5px solid rgba(16,185,129,0.4); color:#047857; font-size:12.5px; font-weight:700; line-height:1.45;">
             <i class="fa-solid fa-circle-check"></i> Total Payable Fee is <strong>₹0</strong> — No payment or UTR details required! Click below to send your enrollment request directly for Admin Approval.
@@ -1957,6 +2082,7 @@ window.submitStudentFeeUtrPayment = async function () {
 
 let _adminPublishedPlansFilter = 'all';
 let _adminEditingFocusKey = '';
+let _adminUpiConfigEditing = false;
 let _adminRenderedBatchKeys = [];
 
 async function confirmFeePlanDelete(title, message) {
@@ -2298,6 +2424,7 @@ window.addAdminCouponRow = function () {
     readAdminFeeBuilderInputsIntoState();
     _adminFeeBuilderState = _adminFeeBuilderState || { memberPlans: [], batchPlans: {}, coupons: [] };
     if (!Array.isArray(_adminFeeBuilderState.coupons)) _adminFeeBuilderState.coupons = [];
+    const newIdx = _adminFeeBuilderState.coupons.length;
     _adminFeeBuilderState.coupons.push({
       code: '',
       discountType: 'FLAT',
@@ -2310,7 +2437,12 @@ window.addAdminCouponRow = function () {
       active: true,
       note: ''
     });
+    _adminEditingFocusKey = `coupon:${newIdx}`;
     renderAdminFeeBuildersOnly();
+    setTimeout(() => {
+      const inp = document.querySelector(`#adm-coupons-list [data-cp-idx="${newIdx}"] .adm-cp-code`);
+      if (inp) inp.focus();
+    }, 40);
   };
 
 window.removeAdminCouponRow = function (idx) {
@@ -2318,7 +2450,39 @@ window.removeAdminCouponRow = function (idx) {
     if (_adminFeeBuilderState && Array.isArray(_adminFeeBuilderState.coupons)) {
       _adminFeeBuilderState.coupons.splice(idx, 1);
     }
+    if (_adminEditingFocusKey === `coupon:${idx}`) {
+      _adminEditingFocusKey = '';
+    }
     renderAdminFeeBuildersOnly();
+  };
+
+window.focusEditAdminCoupon = function (idx) {
+    readAdminFeeBuilderInputsIntoState();
+    _adminEditingFocusKey = `coupon:${idx}`;
+    renderAdminFeeBuildersOnly();
+    setTimeout(() => {
+      const card = document.querySelector(`#adm-coupons-list [data-cp-idx="${idx}"]`);
+      if (card) {
+        card.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        const inp = card.querySelector('.adm-cp-code');
+        if (inp) inp.focus();
+      }
+    }, 40);
+  };
+
+window.closeAdminFeeEditorFocus = function () {
+    readAdminFeeBuilderInputsIntoState();
+    _adminEditingFocusKey = '';
+    renderAdminFeeBuildersOnly();
+  };
+
+window.toggleAdminUpiConfigEdit = function (openState) {
+    _adminUpiConfigEditing = Boolean(openState);
+    const cfg = getResolvedFeeConfig();
+    const mount = document.getElementById('adm-upi-config-mount');
+    if (mount) {
+      mount.innerHTML = renderAdminUpiConfigInnerHtml(cfg);
+    }
   };
 
 window.filterAdminPublishedPlansDir = function (category) {
@@ -2327,8 +2491,9 @@ window.filterAdminPublishedPlansDir = function (category) {
   };
 
 window.focusEditAdminFeePlan = function (type, keyOrIdx) {
+    readAdminFeeBuilderInputsIntoState();
     _adminEditingFocusKey = `${type}:${keyOrIdx}`;
-    document.querySelectorAll('.rp-fee-plan-editor-box.is-editing-focus').forEach((el) => el.classList.remove('is-editing-focus'));
+    renderAdminFeeBuildersOnly();
     let targetEl = null;
     if (type === 'member') {
       targetEl = document.querySelector(`#adm-member-plans-list [data-mp-idx="${keyOrIdx}"]`);
@@ -2342,9 +2507,7 @@ window.focusEditAdminFeePlan = function (type, keyOrIdx) {
       targetEl.classList.add('is-editing-focus');
       targetEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
       const firstInput = targetEl.querySelector('input[type="text"], input[type="number"]');
-      if (firstInput) setTimeout(() => firstInput.focus(), 220);
-    } else {
-      safeNotify('Editor section scrolled into view below.');
+      if (firstInput) setTimeout(() => firstInput.focus(), 140);
     }
   };
 
@@ -2517,24 +2680,27 @@ export function renderAdminFeeBuildersOnly() {
 
     if (mpMount) {
       const mPlans = _adminFeeBuilderState.memberPlans || [];
-      mpMount.innerHTML = mPlans.length > 0 ? mPlans.map((mp, idx) => {
+      const activeMpPair = mPlans
+        .map((mp, idx) => ({ mp, idx }))
+        .find(({ idx }) => _adminEditingFocusKey === `member:${idx}`);
+      mpMount.innerHTML = activeMpPair ? [activeMpPair].map(({ mp, idx }) => {
         const opts = normalizeMemberBillingOptionsClient(mp, idx);
         const selectedBatchesArr = normalizeIncludedBatchesArray(mp.includedBatchesList || mp.includedBatches);
         const selectedSet = new Set(selectedBatchesArr.map((b) => b.toLowerCase()));
         const extraBatchesOnly = selectedBatchesArr.filter((b) => !allAvailableBatches.some((ab) => ab.toLowerCase() === b.toLowerCase()));
         const batchPreview = resolvePlanIncludedBatches(mp, allAvailableBatches);
-        const isFocused = _adminEditingFocusKey === `member:${idx}`;
         const showCheckboxes = mp.accessScope === 'CUSTOM_SELECTED' || mp.accessScope === 'CURRENT_AND_UPCOMING';
 
         return `
-          <div data-mp-idx="${idx}" class="rp-fee-plan-editor-box ${isFocused ? 'is-editing-focus' : ''}">
+          <div data-mp-idx="${idx}" class="rp-fee-plan-editor-box is-editing-focus">
             <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:10px; padding-bottom:8px; border-bottom:1px solid var(--border);">
               <div style="font-size:13.5px; font-weight:800; color:#7c3aed;">
-                <i class="fa-solid fa-crown"></i> Main Member Plan #${idx + 1}: <span style="color:var(--secondary);">${escapeHtml(mp.name || 'Untitled Plan')}</span>
+                <i class="fa-solid fa-crown"></i> Editing Member Plan #${idx + 1}: <span style="color:var(--secondary);">${escapeHtml(mp.name || 'Untitled Plan')}</span>
               </div>
               <div style="display:flex; gap:6px; flex-wrap:wrap;">
                 <button type="button" class="btn btn-secondary btn-sm" style="padding:4px 9px; font-size:11px; min-height:28px;" onclick="window.addAdminMemberStandardCycles(${idx})"><i class="fa-solid fa-wand-magic-sparkles"></i> + Monthly / Quarterly / Annual</button>
                 <button type="button" class="btn btn-secondary btn-sm" style="padding:4px 9px; font-size:11px; min-height:28px;" onclick="window.addAdminMemberBillingOption(${idx})"><i class="fa-solid fa-plus"></i> Add Cycle</button>
+                <button type="button" class="btn btn-secondary btn-sm" style="padding:4px 9px; font-size:11px; min-height:28px;" onclick="window.closeAdminFeeEditorFocus()"><i class="fa-solid fa-check"></i> Done Editing</button>
                 <button type="button" class="btn btn-danger btn-sm" style="padding:4px 8px; min-height:28px;" onclick="window.removeAdminMemberPlanRow(${idx})" title="Remove Member Plan"><i class="fa-solid fa-trash"></i></button>
               </div>
             </div>
@@ -2632,7 +2798,11 @@ export function renderAdminFeeBuildersOnly() {
             </div>
           </div>
         `;
-      }).join('') : `<div style="padding:14px; border-radius:8px; border:1px dashed var(--border); font-size:12px; color:var(--text-muted);">No Member Main Plans added yet. Click <strong>+ Add Member Plan</strong> to create a Main Plan with attached Monthly, Quarterly &amp; Annual billing options and batch selection.</div>`;
+      }).join('') : `<div style="padding:12px 14px; border-radius:8px; border:1px dashed var(--border); font-size:12px; color:var(--text-muted);">
+        ${mPlans.length > 0
+          ? `<strong>${mPlans.length} saved Member Plan(s)</strong> are listed in the Published Plans Directory above. Click <strong>Edit</strong> on any plan above or click <strong>+ Add Member Plan</strong> to create a new plan cleanly (input boxes stay clear after saving).`
+          : `No Member Main Plans added yet. Click <strong>+ Add Member Plan</strong> to create one.`}
+      </div>`;
     }
 
     if (bpMount) {
@@ -2643,112 +2813,170 @@ export function renderAdminFeeBuildersOnly() {
         </div>
       `;
 
-      if (allAvailableBatches.length === 0) {
-        bpMount.innerHTML = addCustomBatchBar + `<div style="padding:14px; border-radius:10px; border:1px dashed var(--border); font-size:12.5px; color:var(--text-muted);">No custom batches found yet. Type a batch name above or create a batch in <strong>Users &amp; Roles</strong>, then attach Monthly / Quarterly / Annual fees. (<strong>RP-Trail</strong> is always Free ₹0.)</div>`;
-      } else {
-        bpMount.innerHTML = addCustomBatchBar + allAvailableBatches.map((bName, bIdx) => {
-          const plans = _adminFeeBuilderState.batchPlans[bName] || [];
-          const isFocused = _adminEditingFocusKey === `batch:${bName}`;
-          return `
-            <div data-batch-card-idx="${bIdx}" class="rp-fee-plan-editor-box ${isFocused ? 'is-editing-focus' : ''}" style="margin-bottom:10px;">
-              <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:8px;">
-                <div>
-                  <strong style="font-size:13.5px; color:var(--secondary);"><i class="fa-solid fa-layer-group" style="color:var(--primary);"></i> ${escapeHtml(bName)} <span style="font-size:11px; color:var(--text-muted); font-weight:600;">(${plans.length} billing cycle${plans.length === 1 ? '' : 's'})</span></strong>
-                  <div style="font-size:11px; color:var(--text-muted);">Includes batch: <strong style="color:var(--secondary);">${escapeHtml(bName)}</strong> + RP-Trail (Free)</div>
-                </div>
-                <div style="display:flex; gap:6px; flex-wrap:wrap;">
-                  <button type="button" class="btn btn-secondary btn-sm" style="padding:4px 9px; font-size:11px; min-height:28px;" onclick="window.addAdminBatchStandardTierPresetsByIdx(${bIdx})" title="Attach Monthly (30d), Quarterly (90d), and Annual (365d) cycles"><i class="fa-solid fa-wand-magic-sparkles"></i> + Monthly / Quarterly / Annual</button>
-                  <button type="button" class="btn btn-secondary btn-sm" style="padding:4px 10px; font-size:11.5px; min-height:28px;" onclick="window.addAdminBatchPlanRowByIdx(${bIdx})"><i class="fa-solid fa-plus"></i> Add Cycle</button>
-                </div>
+      const activeBatchEntry = allAvailableBatches
+        .map((bName, bIdx) => ({ bName, bIdx }))
+        .find(({ bName }) => _adminEditingFocusKey === `batch:${bName}`);
+
+      if (activeBatchEntry) {
+        const { bName, bIdx } = activeBatchEntry;
+        const plans = _adminFeeBuilderState.batchPlans[bName] || [];
+        bpMount.innerHTML = addCustomBatchBar + `
+          <div data-batch-card-idx="${bIdx}" class="rp-fee-plan-editor-box is-editing-focus" style="margin-bottom:10px;">
+            <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:8px;">
+              <div>
+                <strong style="font-size:13.5px; color:var(--secondary);"><i class="fa-solid fa-layer-group" style="color:var(--primary);"></i> Editing Batch: ${escapeHtml(bName)} <span style="font-size:11px; color:var(--text-muted); font-weight:600;">(${plans.length} billing cycle${plans.length === 1 ? '' : 's'})</span></strong>
+                <div style="font-size:11px; color:var(--text-muted);">Includes batch: <strong style="color:var(--secondary);">${escapeHtml(bName)}</strong> + RP-Trail (Free)</div>
               </div>
-              ${plans.length > 0 ? `
-                <div class="rp-billing-cycle-grid-head">
-                  <span>Billing Cycle</span>
-                  <span>Plan Label</span>
-                  <span>Fee (₹)</span>
-                  <span>Days</span>
-                  <span>Plan Note</span>
-                  <span>2-Split</span>
-                  <span>1st %</span>
-                  <span></span>
-                </div>
-                ${plans.map((pl, idx) => `
-                  <div data-bp-batch="${escapeHtml(bName)}" data-bp-batch-idx="${bIdx}" data-bp-idx="${idx}" class="rp-billing-cycle-grid-row">
-                    <select class="form-control adm-bp-cycle" onchange="window.onAdminCyclePresetSelectChange(this)" style="min-height:32px; margin:0; font-size:12px;">
-                      ${cycleOptionsHtml(pl.cycle || inferBillingCycle('', pl.name, pl.validityDays))}
-                    </select>
-                    <input type="text" class="form-control adm-bp-name" value="${escapeHtml(pl.name)}" placeholder="e.g. Monthly Plan" style="min-height:32px; margin:0; font-size:12px;">
-                    <input type="number" min="0" class="form-control mono-num adm-bp-amt" value="${pl.amount}" placeholder="₹ Fee" style="min-height:32px; margin:0; font-size:12px;">
-                    <input type="number" min="1" class="form-control mono-num adm-bp-days" value="${pl.validityDays}" placeholder="Days" style="min-height:32px; margin:0; font-size:12px;">
-                    <input type="text" class="form-control adm-bp-note" value="${escapeHtml(pl.note || '')}" placeholder="Plan note (optional)" style="min-height:32px; margin:0; font-size:12px;">
-                    <label style="display:inline-flex; align-items:center; gap:4px; font-size:11px; font-weight:700; white-space:nowrap; margin:0; cursor:pointer;" title="Allow student to split fee into 2 installments">
-                      <input type="checkbox" class="adm-bp-inst" ${pl.allowInstallments ? 'checked' : ''}> Split
-                    </label>
-                    <input type="number" min="20" max="80" class="form-control mono-num adm-bp-inst-pct" value="${pl.firstInstallmentPercent || 50}" placeholder="1st %" title="Installment 1 percentage (20-80%)" style="min-height:32px; margin:0; font-size:11.5px;">
-                    <button type="button" class="btn btn-danger btn-sm" style="padding:4px 8px; min-height:30px;" onclick="window.removeAdminBatchPlanRowByIdx(${bIdx}, ${idx})" title="Delete Cycle"><i class="fa-solid fa-trash"></i></button>
-                  </div>
-                `).join('')}
-              ` : `<div style="font-size:11.5px; color:var(--text-muted);">No pricing cycle attached to ${escapeHtml(bName)} yet. Click <strong>+ Monthly / Quarterly / Annual</strong> to add cycles.</div>`}
+              <div style="display:flex; gap:6px; flex-wrap:wrap;">
+                <button type="button" class="btn btn-secondary btn-sm" style="padding:4px 9px; font-size:11px; min-height:28px;" onclick="window.addAdminBatchStandardTierPresetsByIdx(${bIdx})" title="Attach Monthly (30d), Quarterly (90d), and Annual (365d) cycles"><i class="fa-solid fa-wand-magic-sparkles"></i> + Monthly / Quarterly / Annual</button>
+                <button type="button" class="btn btn-secondary btn-sm" style="padding:4px 10px; font-size:11.5px; min-height:28px;" onclick="window.addAdminBatchPlanRowByIdx(${bIdx})"><i class="fa-solid fa-plus"></i> Add Cycle</button>
+                <button type="button" class="btn btn-secondary btn-sm" style="padding:4px 10px; font-size:11.5px; min-height:28px;" onclick="window.closeAdminFeeEditorFocus()"><i class="fa-solid fa-check"></i> Done Editing</button>
+              </div>
             </div>
-          `;
-        }).join('');
+            ${plans.length > 0 ? `
+              <div class="rp-billing-cycle-grid-head">
+                <span>Billing Cycle</span>
+                <span>Plan Label</span>
+                <span>Fee (₹)</span>
+                <span>Days</span>
+                <span>Plan Note</span>
+                <span>2-Split</span>
+                <span>1st %</span>
+                <span></span>
+              </div>
+              ${plans.map((pl, idx) => `
+                <div data-bp-batch="${escapeHtml(bName)}" data-bp-batch-idx="${bIdx}" data-bp-idx="${idx}" class="rp-billing-cycle-grid-row">
+                  <select class="form-control adm-bp-cycle" onchange="window.onAdminCyclePresetSelectChange(this)" style="min-height:32px; margin:0; font-size:12px;">
+                    ${cycleOptionsHtml(pl.cycle || inferBillingCycle('', pl.name, pl.validityDays))}
+                  </select>
+                  <input type="text" class="form-control adm-bp-name" value="${escapeHtml(pl.name)}" placeholder="e.g. Monthly Plan" style="min-height:32px; margin:0; font-size:12px;">
+                  <input type="number" min="0" class="form-control mono-num adm-bp-amt" value="${pl.amount}" placeholder="₹ Fee" style="min-height:32px; margin:0; font-size:12px;">
+                  <input type="number" min="1" class="form-control mono-num adm-bp-days" value="${pl.validityDays}" placeholder="Days" style="min-height:32px; margin:0; font-size:12px;">
+                  <input type="text" class="form-control adm-bp-note" value="${escapeHtml(pl.note || '')}" placeholder="Plan note (optional)" style="min-height:32px; margin:0; font-size:12px;">
+                  <label style="display:inline-flex; align-items:center; gap:4px; font-size:11px; font-weight:700; white-space:nowrap; margin:0; cursor:pointer;" title="Allow student to split fee into 2 installments">
+                    <input type="checkbox" class="adm-bp-inst" ${pl.allowInstallments ? 'checked' : ''}> Split
+                  </label>
+                  <input type="number" min="20" max="80" class="form-control mono-num adm-bp-inst-pct" value="${pl.firstInstallmentPercent || 50}" placeholder="1st %" title="Installment 1 percentage (20-80%)" style="min-height:32px; margin:0; font-size:11.5px;">
+                  <button type="button" class="btn btn-danger btn-sm" style="padding:4px 8px; min-height:30px;" onclick="window.removeAdminBatchPlanRowByIdx(${bIdx}, ${idx})" title="Delete Cycle"><i class="fa-solid fa-trash"></i></button>
+                </div>
+              `).join('')}
+            ` : `<div style="font-size:11.5px; color:var(--text-muted);">No pricing cycle attached to ${escapeHtml(bName)} yet. Click <strong>+ Monthly / Quarterly / Annual</strong> to add cycles.</div>`}
+          </div>
+        `;
+      } else if (allAvailableBatches.length === 0) {
+        bpMount.innerHTML = addCustomBatchBar + `<div style="padding:14px; border-radius:10px; border:1px dashed var(--border); font-size:12.5px; color:var(--text-muted);">No custom batches found yet. Type a batch name above or create a batch in <strong>Users &amp; Roles</strong>, then attach Monthly / Quarterly / Annual fees.</div>`;
+      } else {
+        bpMount.innerHTML = addCustomBatchBar + `
+          <div style="display:flex; flex-wrap:wrap; gap:8px; padding:10px 12px; border-radius:10px; border:1px solid var(--border); background:var(--background); align-items:center;">
+            <span style="font-size:12px; color:var(--text-muted); font-weight:700;">Configure / Edit Batch Pricing:</span>
+            ${allAvailableBatches.map((bName) => {
+              const count = (_adminFeeBuilderState.batchPlans[bName] || []).length;
+              const safeB = escapeHtml(bName).replace(/'/g, "\\'");
+              return `<button type="button" class="btn btn-secondary btn-sm" style="min-height:30px; font-size:11.5px;" onclick="window.focusEditAdminFeePlan('batch', '${safeB}')"><i class="fa-solid fa-pen-to-square"></i> ${escapeHtml(bName)} <span class="mono-num" style="opacity:0.75;">(${count})</span></button>`;
+            }).join('')}
+          </div>
+        `;
       }
     }
 
     if (cpMount) {
       const coupons = _adminFeeBuilderState.coupons || [];
-      cpMount.innerHTML = coupons.length > 0 ? coupons.map((cp, idx) => `
-        <div data-cp-idx="${idx}" style="padding:11px 12px; border-radius:10px; border:1px solid var(--border); background:var(--background); display:grid; grid-template-columns:repeat(auto-fit, minmax(120px, 1fr)); gap:8px; align-items:end;">
-          <div class="form-group" style="margin:0;">
-            <label style="font-size:11px; font-weight:700;">Coupon Code</label>
-            <input type="text" class="form-control mono-num adm-cp-code" value="${escapeHtml(cp.code)}" placeholder="e.g. RP200" maxlength="32" style="text-transform:uppercase; min-height:32px; margin:0; font-size:12px;">
-          </div>
-          <div class="form-group" style="margin:0;">
-            <label style="font-size:11px; font-weight:700;">Discount Type</label>
-            <select class="form-control adm-cp-type" style="min-height:32px; margin:0; font-size:12px;">
-              <option value="FLAT" ${cp.discountType === 'FLAT' ? 'selected' : ''}>Flat ₹ Off</option>
-              <option value="PERCENT" ${cp.discountType === 'PERCENT' ? 'selected' : ''}>Percent % Off</option>
-            </select>
-          </div>
-          <div class="form-group" style="margin:0;">
-            <label style="font-size:11px; font-weight:700;">Value (₹ / %)</label>
-            <input type="number" min="0" class="form-control mono-num adm-cp-val" value="${cp.value}" style="min-height:32px; margin:0; font-size:12px;">
-          </div>
-          <div class="form-group" style="margin:0;">
-            <label style="font-size:11px; font-weight:700;">Applies To</label>
-            <select class="form-control adm-cp-applies" style="min-height:32px; margin:0; font-size:12px;">
-              <option value="ALL" ${cp.appliesTo === 'ALL' ? 'selected' : ''}>All Plans</option>
-              <option value="BATCH" ${cp.appliesTo === 'BATCH' ? 'selected' : ''}>Batch Fees Only</option>
-              <option value="MEMBER" ${cp.appliesTo === 'MEMBER' ? 'selected' : ''}>Member Plans Only</option>
-            </select>
-          </div>
-          <div class="form-group" style="margin:0;">
-            <label style="font-size:11px; font-weight:700;">Min Fee (₹)</label>
-            <input type="number" min="0" class="form-control mono-num adm-cp-min" value="${cp.minAmount || 0}" style="min-height:32px; margin:0; font-size:12px;">
-          </div>
-          <div class="form-group" style="margin:0;">
-            <label style="font-size:11px; font-weight:700;">Expiry Date</label>
-            <input type="date" class="form-control adm-cp-exp" value="${escapeHtml(cp.validUntil || '')}" style="min-height:32px; margin:0; font-size:12px;">
-          </div>
-          <div class="form-group" style="margin:0;">
-            <label style="font-size:11px; font-weight:700;">Max Uses (0=∞)</label>
-            <input type="number" min="0" class="form-control mono-num adm-cp-max" value="${cp.maxUses || 0}" style="min-height:32px; margin:0; font-size:12px;">
-          </div>
-          <div style="display:flex; align-items:center; justify-content:space-between; gap:8px;">
-            <label style="display:inline-flex; align-items:center; gap:5px; font-size:11.5px; font-weight:700; cursor:pointer; margin:0;">
-              <input type="checkbox" class="adm-cp-active" ${cp.active !== false ? 'checked' : ''}> Active <span class="mono-num" style="color:var(--text-muted); font-size:10.5px;">(${cp.usedCount || 0} used)</span>
-            </label>
-            <button type="button" class="btn btn-danger btn-sm" style="padding:4px 8px; min-height:30px;" onclick="window.removeAdminCouponRow(${idx})" title="Delete Coupon"><i class="fa-solid fa-trash"></i></button>
-          </div>
+      const activeCpPair = coupons
+        .map((cp, idx) => ({ cp, idx }))
+        .find(({ idx }) => _adminEditingFocusKey === `coupon:${idx}`);
+
+      const savedCouponsSummaryHtml = coupons.length > 0 ? `
+        <div class="table-responsive" style="margin-bottom:8px;">
+          <table class="data-table" style="font-size:12px;">
+            <thead>
+              <tr>
+                <th>Code</th>
+                <th>Benefit</th>
+                <th>Applies To</th>
+                <th>Min Fee</th>
+                <th>Expiry / Uses</th>
+                <th>Status</th>
+                <th style="text-align:right;">Actions</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${coupons.map((cp, idx) => `
+                <tr>
+                  <td class="mono-num" style="font-weight:800; color:#047857;">${escapeHtml(cp.code || 'NEW')}</td>
+                  <td class="mono-num" style="font-weight:700;">${cp.discountType === 'PERCENT' ? `${cp.value}% OFF` : `₹${cp.value} OFF`}</td>
+                  <td>${escapeHtml(cp.appliesTo || 'ALL')}</td>
+                  <td class="mono-num">₹${cp.minAmount || 0}</td>
+                  <td class="mono-num" style="font-size:11px;">${escapeHtml(cp.validUntil || 'No Expiry')} · ${cp.usedCount || 0}/${cp.maxUses || '∞'} used</td>
+                  <td><span class="role-badge" style="background:${cp.active !== false ? 'var(--success)' : '#64748b'};">${cp.active !== false ? 'Active' : 'Paused'}</span></td>
+                  <td style="text-align:right; white-space:nowrap;">
+                    <button type="button" class="btn btn-secondary btn-sm" style="padding:3px 9px; min-height:26px;" onclick="window.focusEditAdminCoupon(${idx})"><i class="fa-solid fa-pen"></i> Edit</button>
+                    <button type="button" class="btn btn-danger btn-sm" style="padding:3px 8px; min-height:26px;" onclick="window.removeAdminCouponRow(${idx})" title="Delete Coupon"><i class="fa-solid fa-trash"></i></button>
+                  </td>
+                </tr>
+              `).join('')}
+            </tbody>
+          </table>
         </div>
-      `).join('') : `<div style="padding:12px; border-radius:8px; border:1px dashed var(--border); font-size:12px; color:var(--text-muted);">No discount coupons created yet. Click <strong>+ Add Coupon</strong> to create flat ₹ or % promo codes for students.</div>`;
+      ` : `<div style="padding:12px; border-radius:8px; border:1px dashed var(--border); font-size:12px; color:var(--text-muted);">No discount coupons created yet. Click <strong>+ Add Coupon</strong> to create flat ₹ or % promo codes for students.</div>`;
+
+      const couponEditorHtml = activeCpPair ? (() => {
+        const { cp, idx } = activeCpPair;
+        return `
+          <div data-cp-idx="${idx}" class="rp-fee-plan-editor-box is-editing-focus" style="padding:12px; border-radius:10px; border:1.5px solid var(--primary); background:var(--background); display:grid; grid-template-columns:repeat(auto-fit, minmax(120px, 1fr)); gap:8px; align-items:end;">
+            <div class="form-group" style="margin:0;">
+              <label style="font-size:11px; font-weight:700;">Coupon Code</label>
+              <input type="text" class="form-control mono-num adm-cp-code" value="${escapeHtml(cp.code)}" placeholder="e.g. RP200" maxlength="32" style="text-transform:uppercase; min-height:32px; margin:0; font-size:12px;">
+            </div>
+            <div class="form-group" style="margin:0;">
+              <label style="font-size:11px; font-weight:700;">Discount Type</label>
+              <select class="form-control adm-cp-type" style="min-height:32px; margin:0; font-size:12px;">
+                <option value="FLAT" ${cp.discountType === 'FLAT' ? 'selected' : ''}>Flat ₹ Off</option>
+                <option value="PERCENT" ${cp.discountType === 'PERCENT' ? 'selected' : ''}>Percent % Off</option>
+              </select>
+            </div>
+            <div class="form-group" style="margin:0;">
+              <label style="font-size:11px; font-weight:700;">Value (₹ / %)</label>
+              <input type="number" min="0" class="form-control mono-num adm-cp-val" value="${cp.value}" style="min-height:32px; margin:0; font-size:12px;">
+            </div>
+            <div class="form-group" style="margin:0;">
+              <label style="font-size:11px; font-weight:700;">Applies To</label>
+              <select class="form-control adm-cp-applies" style="min-height:32px; margin:0; font-size:12px;">
+                <option value="ALL" ${cp.appliesTo === 'ALL' ? 'selected' : ''}>All Plans</option>
+                <option value="BATCH" ${cp.appliesTo === 'BATCH' ? 'selected' : ''}>Batch Fees Only</option>
+                <option value="MEMBER" ${cp.appliesTo === 'MEMBER' ? 'selected' : ''}>Member Plans Only</option>
+              </select>
+            </div>
+            <div class="form-group" style="margin:0;">
+              <label style="font-size:11px; font-weight:700;">Min Fee (₹)</label>
+              <input type="number" min="0" class="form-control mono-num adm-cp-min" value="${cp.minAmount || 0}" style="min-height:32px; margin:0; font-size:12px;">
+            </div>
+            <div class="form-group" style="margin:0;">
+              <label style="font-size:11px; font-weight:700;">Expiry Date</label>
+              <input type="date" class="form-control adm-cp-exp" value="${escapeHtml(cp.validUntil || '')}" style="min-height:32px; margin:0; font-size:12px;">
+            </div>
+            <div class="form-group" style="margin:0;">
+              <label style="font-size:11px; font-weight:700;">Max Uses (0=∞)</label>
+              <input type="number" min="0" class="form-control mono-num adm-cp-max" value="${cp.maxUses || 0}" style="min-height:32px; margin:0; font-size:12px;">
+            </div>
+            <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap;">
+              <label style="display:inline-flex; align-items:center; gap:5px; font-size:11.5px; font-weight:700; cursor:pointer; margin:0;">
+                <input type="checkbox" class="adm-cp-active" ${cp.active !== false ? 'checked' : ''}> Active
+              </label>
+              <button type="button" class="btn btn-primary btn-sm" style="padding:4px 10px; min-height:28px;" onclick="window.closeAdminFeeEditorFocus()"><i class="fa-solid fa-check"></i> Done</button>
+            </div>
+          </div>
+        `;
+      })() : '';
+
+      cpMount.innerHTML = couponEditorHtml + savedCouponsSummaryHtml;
     }
   }
 
 export function renderAdminLedgerRowsOnly() {
     const tbody = document.getElementById('admin-fee-ledger-tbody');
     if (!tbody) return;
-    const ledger = (portalState.adminData && Array.isArray(portalState.adminData.feeLedger)) ? portalState.adminData.feeLedger : [];
+    const rawLedger = (portalState.adminData && Array.isArray(portalState.adminData.feeLedger)) ? portalState.adminData.feeLedger : [];
+    const ledger = mergeAllManualZeroInvoices(rawLedger);
     if (ledger.length === 0) {
       tbody.innerHTML = `<tr><td colspan="8" style="text-align:center; padding:16px; color:var(--text-muted); font-size:12.5px;">Fee ledger is empty. Student UPI submissions and verified payments will appear here and in the <code>FEE_LEDGER</code> Google Sheet.</td></tr>`;
       return;
@@ -2807,15 +3035,66 @@ window.streamAdminFeeLedgerOneByOne = async function () {
         for (let i = 0; i < records.length; i++) {
           if (records[i]) streamed.push(records[i]);
         }
-        portalState.adminData.feeLedger = streamed.slice();
+        portalState.adminData.feeLedger = mergeAllManualZeroInvoices(streamed);
         renderAdminLedgerRowsOnly();
       },
       onDone: () => {
-        portalState.adminData.feeLedger = streamed.slice();
+        portalState.adminData.feeLedger = mergeAllManualZeroInvoices(streamed);
         renderAdminLedgerRowsOnly();
       }
     });
   };
+
+function renderAdminUpiConfigInnerHtml(cfg) {
+    const qrPreviewSrc = cfg.qrImageUrl || buildQrCodeImgSrc(cfg, buildUpiPaymentLink(cfg.upiId, cfg.payeeName, 0, 'RP Skill'));
+    if (_adminUpiConfigEditing || (!cfg.upiId && !cfg.qrImageUrl)) {
+      return `
+        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px; gap:8px; flex-wrap:wrap;">
+          <h4 style="margin:0; font-size:15px; color:var(--secondary);"><i class="fa-solid fa-qrcode"></i> UPI / QR Payment Configuration</h4>
+          ${(cfg.upiId || cfg.qrImageUrl) ? `<button type="button" class="btn btn-secondary btn-sm" onclick="window.toggleAdminUpiConfigEdit(false)"><i class="fa-solid fa-xmark"></i> Cancel Edit</button>` : ''}
+        </div>
+        <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(220px, 1fr)); gap:12px; align-items:start;">
+          <div class="form-group" style="margin:0;">
+            <label style="font-size:12px; font-weight:700;">Institute UPI ID</label>
+            <input type="text" id="adm-fee-upi-id" class="form-control mono-num" value="${escapeHtml(cfg.upiId)}" placeholder="e.g. ranjanpathshala@upi">
+          </div>
+          <div class="form-group" style="margin:0;">
+            <label style="font-size:12px; font-weight:700;">Payee Display Name</label>
+            <input type="text" id="adm-fee-payee-name" class="form-control" value="${escapeHtml(cfg.payeeName)}" placeholder="Ranjan Pathshala">
+          </div>
+          <div class="form-group" style="margin:0;">
+            <label style="font-size:12px; font-weight:700;">Custom QR Code Image Link (Optional)</label>
+            <input type="url" id="adm-fee-qr-url" class="form-control" value="${escapeHtml(cfg.qrImageUrl)}" placeholder="https://... (leave blank for auto UPI QR)">
+          </div>
+          ${qrPreviewSrc ? `
+            <div style="display:flex; align-items:center; gap:10px; padding:8px; border-radius:8px; background:var(--background); border:1px solid var(--border);">
+              <img src="${escapeHtml(qrPreviewSrc)}" alt="QR Preview" style="width:54px; height:54px; object-fit:contain; background:#fff; border-radius:6px; border:1px solid var(--border); padding:2px;">
+              <div style="font-size:11px; color:var(--text-muted);">Live QR Preview<br><strong style="color:var(--secondary);">${escapeHtml(cfg.upiId || 'Custom QR')}</strong></div>
+            </div>
+          ` : ''}
+          <div class="form-group" style="margin:0; grid-column:1 / -1;">
+            <label style="font-size:12px; font-weight:700;">Student Payment Instructions</label>
+            <input type="text" id="adm-fee-instructions" class="form-control" value="${escapeHtml(cfg.paymentInstructions)}" placeholder="Instructions displayed on UPI checkout">
+          </div>
+        </div>
+      `;
+    }
+    return `
+      <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
+        <div style="display:flex; align-items:center; gap:12px; flex-wrap:wrap;">
+          ${qrPreviewSrc ? `<img src="${escapeHtml(qrPreviewSrc)}" alt="Saved QR" style="width:52px; height:52px; object-fit:contain; background:#fff; border-radius:8px; border:1px solid var(--border); padding:3px;">` : ''}
+          <div>
+            <h4 style="margin:0; font-size:14.5px; color:var(--secondary);"><i class="fa-solid fa-qrcode" style="color:var(--primary);"></i> Saved UPI / QR Payment Configuration</h4>
+            <div style="font-size:12px; color:var(--text-muted); margin-top:4px; line-height:1.5;">
+              UPI ID: <strong class="mono-num" style="color:var(--primary);">${escapeHtml(cfg.upiId || 'Custom QR Only')}</strong> · Payee: <strong style="color:var(--secondary);">${escapeHtml(cfg.payeeName || 'Ranjan Pathshala')}</strong><br>
+              Instructions: <span>${escapeHtml(cfg.paymentInstructions || '-')}</span>
+            </div>
+          </div>
+        </div>
+        <button type="button" class="btn btn-secondary btn-sm" onclick="window.toggleAdminUpiConfigEdit(true)"><i class="fa-solid fa-pen-to-square"></i> Edit UPI / QR</button>
+      </div>
+    `;
+  }
 
 window.renderAdminFeesManager = async function (forceFetch = false) {
     const mount = document.getElementById('admin-fees-manager-mount');
@@ -2852,13 +3131,13 @@ window.renderAdminFeesManager = async function (forceFetch = false) {
           }
         }
         if (ledRes && ledRes.success && Array.isArray(ledRes.ledger || ledRes.rows)) {
-          portalState.adminData.feeLedger = ledRes.ledger || ledRes.rows;
+          portalState.adminData.feeLedger = mergeAllManualZeroInvoices(ledRes.ledger || ledRes.rows);
         } else if (!Array.isArray(portalState.adminData.feeLedger)) {
-          portalState.adminData.feeLedger = [];
+          portalState.adminData.feeLedger = mergeAllManualZeroInvoices([]);
         }
       } catch (_feeErr) {
         portalState.adminData = portalState.adminData || {};
-        if (!Array.isArray(portalState.adminData.feeLedger)) portalState.adminData.feeLedger = [];
+        if (!Array.isArray(portalState.adminData.feeLedger)) portalState.adminData.feeLedger = mergeAllManualZeroInvoices([]);
       }
     }
 
@@ -2869,7 +3148,7 @@ window.renderAdminFeesManager = async function (forceFetch = false) {
       coupons: JSON.parse(JSON.stringify(cfg.coupons || []))
     };
 
-    const ledger = (portalState.adminData && Array.isArray(portalState.adminData.feeLedger)) ? portalState.adminData.feeLedger : [];
+    const ledger = mergeAllManualZeroInvoices((portalState.adminData && Array.isArray(portalState.adminData.feeLedger)) ? portalState.adminData.feeLedger : []);
     const approvedTotal = ledger
       .filter((r) => normalizeFeeStatusDisplay(r.Status) === 'Approved')
       .reduce((acc, r) => acc + getEffectiveFeeAmountPaid(r), 0);
@@ -2980,31 +3259,7 @@ window.renderAdminFeesManager = async function (forceFetch = false) {
 
         <!-- Admin Fee Management Configuration Card -->
         <div class="card" style="margin:0; border-top:3px solid var(--primary);">
-          <h4 style="margin:0 0 12px 0; font-size:15px; color:var(--secondary);"><i class="fa-solid fa-qrcode"></i> UPI / QR Payment Configuration</h4>
-          <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(220px, 1fr)); gap:12px; align-items:start;">
-            <div class="form-group" style="margin:0;">
-              <label style="font-size:12px; font-weight:700;">Institute UPI ID</label>
-              <input type="text" id="adm-fee-upi-id" class="form-control mono-num" value="${escapeHtml(cfg.upiId)}" placeholder="e.g. ranjanpathshala@upi">
-            </div>
-            <div class="form-group" style="margin:0;">
-              <label style="font-size:12px; font-weight:700;">Payee Display Name</label>
-              <input type="text" id="adm-fee-payee-name" class="form-control" value="${escapeHtml(cfg.payeeName)}" placeholder="Ranjan Pathshala">
-            </div>
-            <div class="form-group" style="margin:0;">
-              <label style="font-size:12px; font-weight:700;">Custom QR Code Image Link (Optional)</label>
-              <input type="url" id="adm-fee-qr-url" class="form-control" value="${escapeHtml(cfg.qrImageUrl)}" placeholder="https://... (leave blank for auto UPI QR)">
-            </div>
-            ${qrPreviewSrc ? `
-              <div style="display:flex; align-items:center; gap:10px; padding:8px; border-radius:8px; background:var(--background); border:1px solid var(--border);">
-                <img src="${escapeHtml(qrPreviewSrc)}" alt="QR Preview" style="width:54px; height:54px; object-fit:contain; background:#fff; border-radius:6px; border:1px solid var(--border); padding:2px;">
-                <div style="font-size:11px; color:var(--text-muted);">Live QR Preview<br><strong style="color:var(--secondary);">${escapeHtml(cfg.upiId || 'Custom QR')}</strong></div>
-              </div>
-            ` : ''}
-            <div class="form-group" style="margin:0; grid-column:1 / -1;">
-              <label style="font-size:12px; font-weight:700;">Student Payment Instructions</label>
-              <input type="text" id="adm-fee-instructions" class="form-control" value="${escapeHtml(cfg.paymentInstructions)}" placeholder="Instructions displayed on UPI checkout">
-            </div>
-          </div>
+          <div id="adm-upi-config-mount">${renderAdminUpiConfigInnerHtml(cfg)}</div>
 
           <!-- Multi-Plan Member Tiers Builder with Attached Monthly / Quarterly / Annual Cycles & Included Batches -->
           <div style="margin-top:18px; padding-top:14px; border-top:1px solid var(--border);">
@@ -3105,12 +3360,17 @@ window.renderAdminFeesManager = async function (forceFetch = false) {
 
 window.saveAdminFeeConfiguration = async function () {
     readAdminFeeBuilderInputsIntoState();
+    const existingCfg = getResolvedFeeConfig();
     const btn = document.getElementById('adm-save-fee-config-btn');
     const topBtn = document.getElementById('adm-save-fee-config-btn-top');
-    const upiId = String(document.getElementById('adm-fee-upi-id')?.value || '').trim();
-    const payeeName = String(document.getElementById('adm-fee-payee-name')?.value || 'Ranjan Pathshala').trim();
-    const qrImageUrl = String(document.getElementById('adm-fee-qr-url')?.value || '').trim();
-    const paymentInstructions = String(document.getElementById('adm-fee-instructions')?.value || '').trim();
+    const upiEl = document.getElementById('adm-fee-upi-id');
+    const payeeEl = document.getElementById('adm-fee-payee-name');
+    const qrEl = document.getElementById('adm-fee-qr-url');
+    const instrEl = document.getElementById('adm-fee-instructions');
+    const upiId = upiEl ? String(upiEl.value || '').trim() : existingCfg.upiId;
+    const payeeName = payeeEl ? String(payeeEl.value || 'Ranjan Pathshala').trim() : existingCfg.payeeName;
+    const qrImageUrl = qrEl ? String(qrEl.value || '').trim() : existingCfg.qrImageUrl;
+    const paymentInstructions = instrEl ? String(instrEl.value || '').trim() : existingCfg.paymentInstructions;
 
     const rawMemberPlans = (_adminFeeBuilderState && Array.isArray(_adminFeeBuilderState.memberPlans))
       ? _adminFeeBuilderState.memberPlans.filter((p) => String(p.name || '').trim())
@@ -3199,6 +3459,7 @@ window.saveAdminFeeConfiguration = async function () {
       const res = await apiCall('saveFeeConfig', payload);
       if (res && res.success) {
         _adminEditingFocusKey = '';
+        _adminUpiConfigEditing = false;
         portalState.adminData = portalState.adminData || {};
         portalState.globalData = portalState.globalData || {};
         portalState.adminData.feeConfig = res.feeConfig || payload;
@@ -3211,6 +3472,8 @@ window.saveAdminFeeConfiguration = async function () {
           portalState.adminData.batchMetaMap = res.batchMetaMap;
           portalState.globalData.batchMetaMap = res.batchMetaMap;
         }
+        const customBatchInp = document.getElementById('adm-fee-custom-batch-name-input');
+        if (customBatchInp) customBatchInp.value = '';
         safeNotify('✅ UPI/QR, Member Plans, Attached Billing Cycles, Batch Plans & Coupons saved to Google Sheets!');
         await window.renderAdminFeesManager(false);
       } else {

@@ -9,8 +9,8 @@ import { portalHooks } from '../core/hooks.ts';
 import { onDomReady, scheduleFrameTasks } from '../core/domReady.ts';
 import { ALL_STUDENT_PORTAL_TABS, TAB_DISPLAY_META, applyStudentPortalTabPermissions, closeAllDeviceNavMenu, ensureHelpDeskFeedbackFormVisible, getMaintenanceConfig, getUserCustomPreferences, getWorkingTabsUnderMaintenance, isUserEmailAlreadyVerified, markUserEmailVerified, markUserMobileVerified, navigateTo, openAllDeviceNavMenu, renderAuthView, renderNotificationCenterUI, sortMaterialsLatestFirst, startUserEngagementSessionTracker, switchAuthTab, syncUnverifiedEmailPortalLockUI, syncVerifiedBadgesAcrossPortal, toggleNotificationCenterDrawer, updateActiveTabHeaderBadge } from './authAndNavigation.js';
 import { applyAdminTabPermissions, getBatchMonitorsList, getBatchMonitorsMap, getInstituteBatchesList, getUserAssignedBatch, getUserAssignedBatchesList, getUserMonitorBatchesList, parseBatchListValue, populateAllBatchSelectDropdowns, renderAdminBatchDiscussionBoard, renderAdminFeedback, renderAdminLeaderboard, renderAdminLogs, renderAdminMaterialsTable, renderAdminSubtabsTable, renderAdminUsers, renderDashboardBatchMonitoringHub, userHasBatchAssigned } from './adminPanel.js';
-import { DEFAULT_LOGO_URL, SITE_NAME, apiCall, applyAppTheme, cleanupAllAuthAndSessionResources, clearAllPortalCacheOnLogout, fetchPublicFooterStats, logPortalAction, mergeMaterialsByType, normalizeMaterialRecord, renderGlobalWatermark, showToast, syncPortalDataInBackground } from './apiAndCore.js';
-import { escapeHtml, formatLocalDate, getLocalDateString } from '../utils/formatting.ts';
+import { DEFAULT_LOGO_URL, SITE_NAME, apiCall, applyAppTheme, cleanupAllAuthAndSessionResources, clearAllPortalCacheOnLogout, fetchPublicFooterStats, filterRecordsForCurrentUser, logPortalAction, mergeMaterialsByType, normalizeMaterialRecord, renderGlobalWatermark, showToast, syncPortalDataInBackground } from './apiAndCore.js';
+import { escapeHtml, formatLocalDate, getLocalDateString, rpSanitizeUrl } from '../utils/formatting.ts';
 import { initLearningTypingTutor, renderLearningUploadedExercisesGrid, renderVideoCourseView, seedRichDemoDataIfNeeded } from './videoAndTutor.js';
 import { renderAdminEvaluationRulesTable, renderLiveTestsEverywhere } from './mediaAndDictation.js';
 import { buildAlphabetBar, filterTypingWizardPassagesDropdown, getUniversalUrl, initTypingTestWizard, onTypingDateSelected, populateWordsCategoryDropdown, renderMaterialsList, renderPitmanList, renderTestHistoryTable, renderWords } from './typingAndEvaluation.js';
@@ -578,11 +578,7 @@ export function computeUserPracticeStreakAndStats() {
       const rawHistory = (portalState.globalData.userHistory && portalState.globalData.userHistory.length > 0)
         ? portalState.globalData.userHistory
         : (portalState.allTestHistoryList && portalState.allTestHistoryList.length > 0 ? portalState.allTestHistoryList : (portalState.globalData.history || []));
-      const myHistory = rawHistory.filter(h => {
-        if (!portalState.currentUser) return true;
-        return String(h.UserID || h.userId || '') === String(portalState.currentUser.userId || '') ||
-               String(h.UserName || '').toLowerCase() === String(portalState.currentUser.name || '').toLowerCase();
-      });
+      const myHistory = filterRecordsForCurrentUser(rawHistory, portalState.currentUser);
 
       const dateSet = new Set();
       let peakWpm = 0;
@@ -665,10 +661,8 @@ export function renderDailyPracticeGoalUI() {
       const rawHistory = (portalState.globalData.userHistory && portalState.globalData.userHistory.length > 0)
         ? portalState.globalData.userHistory
         : (portalState.allTestHistoryList && portalState.allTestHistoryList.length > 0 ? portalState.allTestHistoryList : (portalState.globalData.history || []));
-      const myTodayTests = rawHistory.filter(h => {
-        const isMe = !portalState.currentUser || String(h.UserID || h.userId || '') === String(portalState.currentUser.userId || '') || String(h.UserName || '').toLowerCase() === String(portalState.currentUser.name || '').toLowerCase();
-        const isToday = formatLocalDate(h.Date || h.date || h.typingDate) === todayStr;
-        return isMe && isToday;
+      const myTodayTests = filterRecordsForCurrentUser(rawHistory, portalState.currentUser).filter(h => {
+        return formatLocalDate(h.Date || h.date || h.typingDate) === todayStr;
       });
 
       let wordsTypedToday = 0;
@@ -945,8 +939,15 @@ export function renderDashboardUI() {
         else if (t === 'cbttest') cbtCount++;
       }
 
-      const allHist = (portalState.globalData && Array.isArray(portalState.globalData.history) && portalState.globalData.history.length > 0) ? portalState.globalData.history : (portalState.allTestHistoryList || []);
-      const totalTestsGivenCount = (portalState.globalData.stats && portalState.globalData.stats.totalTestsGiven) ? portalState.globalData.stats.totalTestsGiven : allHist.length;
+      const rawHist = (portalState.globalData && Array.isArray(portalState.globalData.userHistory) && portalState.globalData.userHistory.length > 0)
+        ? portalState.globalData.userHistory
+        : ((portalState.globalData && Array.isArray(portalState.globalData.history) && portalState.globalData.history.length > 0)
+            ? portalState.globalData.history
+            : (portalState.allTestHistoryList || []));
+      const myHist = filterRecordsForCurrentUser(rawHist, portalState.currentUser);
+      const totalTestsGivenCount = portalState.currentUser
+        ? myHist.length
+        : ((portalState.globalData.stats && portalState.globalData.stats.totalTestsGiven) ? portalState.globalData.stats.totalTestsGiven : rawHist.length);
 
       if (document.getElementById('stat-pdfs')) document.getElementById('stat-pdfs').innerText = (portalState.globalData.stats && portalState.globalData.stats.totalPdfs) || pdfCount || 0;
       if (document.getElementById('stat-words')) document.getElementById('stat-words').innerText = (portalState.globalData.stats && portalState.globalData.stats.totalWords) || wordCount || 0;
@@ -966,6 +967,7 @@ export function renderDashboardUI() {
       if (typeof renderDashboardFreeTierNotice === 'function') renderDashboardFreeTierNotice();
       if (typeof syncUnverifiedEmailPortalLockUI === 'function') syncUnverifiedEmailPortalLockUI(false);
       if (typeof renderDashboardCustomBanner === 'function') renderDashboardCustomBanner();
+      if (typeof renderWebsiteTelegramChannelBanner === 'function') renderWebsiteTelegramChannelBanner();
       if (typeof window.renderDashboardExpiryRenewalAlert === 'function') window.renderDashboardExpiryRenewalAlert();
       if (typeof renderLiveTestsEverywhere === 'function') renderLiveTestsEverywhere();
 
@@ -2518,8 +2520,87 @@ export async function renderHelpAdminContacts(forceServerFetch = false) {
         }
       } finally {
         _isFetchingHelpContacts = false;
+        renderWebsiteTelegramChannelBanner();
       }
     }
+
+export function renderWebsiteTelegramChannelBanner() {
+      let cfg = (portalState.globalData && portalState.globalData.telegramConfig)
+        || (portalState.adminData && portalState.adminData.telegramConfig)
+        || window._rpTelegramChannelConfig
+        || null;
+      if (!cfg) {
+        try {
+          const raw = localStorage.getItem('rp_telegram_channel_config_v1');
+          if (raw) cfg = JSON.parse(raw);
+        } catch (e) {}
+      }
+
+      const rawLink = String((cfg && cfg.channelLink) || '').trim();
+      const rawChat = String((cfg && cfg.chatId) || '').trim();
+      let href = '';
+      if (rawLink) {
+        if (rawLink.startsWith('@')) {
+          href = 'https://t.me/' + encodeURIComponent(rawLink.slice(1));
+        } else if (!/^https?:\/\//i.test(rawLink) && /^(t\.me|telegram\.me)\//i.test(rawLink)) {
+          href = 'https://' + rawLink;
+        } else {
+          href = rawLink;
+        }
+      } else if (rawChat.startsWith('@')) {
+        href = 'https://t.me/' + encodeURIComponent(rawChat.slice(1));
+      }
+
+      const safeHref = href ? rpSanitizeUrl(href) : '';
+      const displayTarget = rawLink || rawChat;
+      const targets = [
+        document.getElementById('dashboard-telegram-channel-banner'),
+        document.getElementById('help-telegram-channel-banner')
+      ].filter(Boolean);
+
+      if (targets.length === 0) return;
+
+      if (!displayTarget && !(cfg && cfg.hasBotToken)) {
+        targets.forEach((el) => {
+          el.style.display = 'none';
+          el.innerHTML = '';
+        });
+        return;
+      }
+
+      const autoOn = cfg && cfg.autoSendEnabled !== false;
+      const html = `
+        <div style="background: linear-gradient(135deg, rgba(14,165,233,0.10), rgba(37,99,235,0.06)); border: 1px solid rgba(14,165,233,0.35); border-left: 4px solid #0284c7; border-radius: 12px; padding: 12px 16px; display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px;">
+          <div style="display: flex; align-items: center; gap: 12px; min-width: 0; flex: 1;">
+            <div style="width: 38px; height: 38px; border-radius: 10px; background: linear-gradient(135deg, #0284c7, #2563eb); color: #ffffff; display: inline-flex; align-items: center; justify-content: center; font-size: 18px; flex-shrink: 0;">
+              <i class="fa-brands fa-telegram"></i>
+            </div>
+            <div style="min-width: 0;">
+              <div style="font-size: 11px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.4px; color: #0369a1;">
+                Official RP Skill Telegram Channel ${autoOn ? '• Auto-Alerts ON' : ''}
+              </div>
+              <div style="font-size: 13px; font-weight: 800; color: var(--secondary); overflow-wrap: anywhere;">
+                ${displayTarget ? escapeHtml(displayTarget) : 'Bot Notifications Configured'}
+              </div>
+              <div style="font-size: 11.5px; color: var(--text-muted);">
+                Daily dictation audio links, live tests, batch homework &amp; important announcements.
+              </div>
+            </div>
+          </div>
+          ${safeHref ? `
+            <a href="${escapeHtml(safeHref)}" target="_blank" rel="noopener noreferrer" class="btn btn-primary btn-sm" style="background: #0284c7; border-color: #0284c7; text-decoration: none; white-space: nowrap; font-weight: 800;">
+              <i class="fa-brands fa-telegram"></i> Join Telegram Channel
+            </a>
+          ` : ''}
+        </div>
+      `;
+
+      targets.forEach((el) => {
+        el.innerHTML = html;
+        el.style.display = 'block';
+      });
+    }
+window.renderWebsiteTelegramChannelBanner = renderWebsiteTelegramChannelBanner;
 
 export function renderUserPerformanceChart() {
       const canvas = document.getElementById('user-analytics-chart');

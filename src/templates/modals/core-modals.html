@@ -79,7 +79,7 @@
 
   <!-- Exam Selection Modal when clicking "Transcribe Now" (Spacious Full-Height Flex Layout with Top CTA) -->
   <div class="modal-backdrop" id="transcribe-exam-select-modal" style="background: rgba(15, 23, 42, 0.88); z-index: 6200; display: none; align-items: center; justify-content: center; padding: 8px;">
-    <div class="modal-content" style="background: var(--surface); width: 96vw; max-width: 1040px; height: 92dvh; max-height: 94dvh; display: flex; flex-direction: column; overflow: hidden; border-radius: 14px; padding: 10px 14px; box-shadow: 0 24px 60px rgba(0,0,0,0.45); border: 1px solid var(--border); gap: 8px;">
+    <div class="modal-content" style="background: var(--surface); width: 96vw; max-width: 1040px; height: 92dvh; max-height: 94dvh; display: flex; flex-direction: column; overflow-y: auto; overflow-x: hidden; border-radius: 14px; padding: 10px 14px; box-shadow: 0 24px 60px rgba(0,0,0,0.45); border: 1px solid var(--border); gap: 8px;">
       <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; border-bottom: 1px solid var(--border); padding-bottom: 8px; flex-shrink: 0; gap: 8px;">
         <div style="display: flex; align-items: center; gap: 8px; min-width: 0; flex: 1;">
           <h4 style="margin: 0; color: var(--secondary); font-size: 14px; font-weight: 800; display: flex; align-items: center; gap: 7px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">
@@ -120,10 +120,10 @@
 
       <!-- Hidden select preserved for backward compatibility -->
       <select id="transcribe-exam-dropdown" class="form-control" style="display: none;" onchange="previewSelectedTranscribeExamRule()"></select>
-      <!-- Compact Collapsible Rule Preview Bar (Pinned right above cards when inspecting) -->
-      <div id="transcribe-exam-rule-preview" style="background: var(--background); border: 1px solid var(--border); border-radius: 10px; padding: 7px 10px; font-size: 11.5px; max-height: 24vh; overflow-y: auto; flex-shrink: 0; gap: 6px 10px;"></div>
+      <!-- Expandable Rule Preview Bar (Unclamped when expanded so all 12 parameters remain visible) -->
+      <div id="transcribe-exam-rule-preview" style="background: var(--background); border: 1px solid var(--border); border-radius: 10px; padding: 8px 12px; font-size: 12px; flex-shrink: 0; gap: 6px 10px;"></div>
       <!-- Spacious Flex-1 Scrollable Rule Cards Grid -->
-      <div id="transcribe-exam-cards-grid" class="eval-rule-cards-grid rp-interactive-card-grid" style="flex: 1; min-height: 180px; overflow-y: auto; overscroll-behavior: contain; padding: 2px; align-content: start;"></div>
+      <div id="transcribe-exam-cards-grid" class="eval-rule-cards-grid rp-interactive-card-grid" style="flex: 1 0 auto; min-height: 200px; overflow-y: auto; overscroll-behavior: contain; padding: 2px; align-content: start;"></div>
     </div>
   </div>
 

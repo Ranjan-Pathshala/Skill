@@ -1618,7 +1618,7 @@ table tbody tr:hover {
 
 .rp-scroll-reveal.rp-scroll-visible {
     opacity: 1;
-    transform: translateY(0);
+    transform: none;
     will-change: auto;
   }
 

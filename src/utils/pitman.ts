@@ -39,6 +39,79 @@ export function extractHardWordsFromPassage(passage: string, limit: number = 50)
   return [...longSorted, ...medSorted].slice(0, safeLimit);
 }
 
+const NON_DIR_COMMON_WORDS = new Set([
+  ...STOP_WORDS,
+  'are', 'was', 'has', 'had', 'his', 'her', 'not', 'but', 'you', 'can', 'all',
+  'who', 'may', 'its', 'out', 'one', 'two', 'new', 'old', 'our', 'way', 'any',
+  'how', 'did', 'set', 'say', 'she', 'him', 'own', 'see', 'now', 'use', 'also',
+  'into', 'over', 'such', 'than', 'then', 'them', 'some', 'very', 'just', 'make',
+  'made', 'more', 'most', 'only', 'when', 'what', 'will', 'with', 'your', 'each',
+  'here', 'from', 'they', 'this', 'that', 'have', 'been', 'were', 'said', 'upon',
+]);
+
+/**
+ * Extracts up to `limit` unique words from a dictation passage that are NOT
+ * already present in the portal's Words & Outlines directory (`directoryWords`)
+ * or in `excludeWords` (e.g., already displayed in Top 50 Hard Words).
+ */
+export function extractNonDirectoryWordsFromPassage(
+  passage: string,
+  directoryWords: string[] = [],
+  limit: number = 50,
+  excludeWords: string[] = [],
+): string[] {
+  const safeLimit = Math.max(1, limit);
+  const directorySet = new Set<string>();
+
+  for (const entry of Array.isArray(directoryWords) ? directoryWords : []) {
+    const raw = String(entry || '').trim();
+    if (!raw) continue;
+    const normFull = raw.toLowerCase().replace(/[^a-z'-]/g, '');
+    if (normFull) directorySet.add(normFull);
+    for (const part of raw.split(/[^A-Za-z'-]+/)) {
+      const p = part.replace(/^['-]+|['-]+$/g, '').toLowerCase();
+      if (p) directorySet.add(p);
+    }
+  }
+
+  const excludeSet = new Set<string>();
+  for (const w of Array.isArray(excludeWords) ? excludeWords : []) {
+    const clean = String(w || '').replace(/^['-]+|['-]+$/g, '').toLowerCase().trim();
+    if (clean) excludeSet.add(clean);
+  }
+
+  const tokens = String(passage || '')
+    .split(/[^A-Za-z'-]+/)
+    .map((w) => w.replace(/^['-]+|['-]+$/g, '').trim())
+    .filter((w) => {
+      if (w.length < 3) return false;
+      const low = w.toLowerCase();
+      if (!/[a-z]/.test(low)) return false;
+      if (NON_DIR_COMMON_WORDS.has(low)) return false;
+      if (directorySet.has(low) || excludeSet.has(low)) return false;
+      return true;
+    });
+
+  const primarySeen = new Map<string, string>();
+  const shortSeen = new Map<string, string>();
+
+  for (const tok of tokens) {
+    const low = tok.toLowerCase();
+    if (tok.length >= 4) {
+      if (!primarySeen.has(low)) primarySeen.set(low, tok);
+    } else if (!primarySeen.has(low) && !shortSeen.has(low)) {
+      shortSeen.set(low, tok);
+    }
+  }
+
+  const primaryList = Array.from(primarySeen.values());
+  if (primaryList.length >= safeLimit) {
+    return primaryList.slice(0, safeLimit);
+  }
+  const shortList = Array.from(shortSeen.values());
+  return [...primaryList, ...shortList].slice(0, safeLimit);
+}
+
 /**
  * Generates a deterministic Pitman-style phonetic stroke preview SVG for a word.
  */

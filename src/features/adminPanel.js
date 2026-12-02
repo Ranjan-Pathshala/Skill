@@ -11,7 +11,7 @@ import { ADMIN_LEADERBOARD_PER_PAGE, ADMIN_USERS_PER_PAGE, DEFAULT_LOGO_URL, api
 import { ALL_STUDENT_PORTAL_TABS, TAB_DISPLAY_META, evaluateMaintenanceWindowClient, getMaintenanceConfig, getWorkingTabsUnderMaintenance, isTabUnderMaintenance, isUserEmailAlreadyVerified, isUserMobileAlreadyVerified, pushPortalNotification, saveMaintenanceConfigToStorage, sortMaterialsLatestFirst } from './authAndNavigation.js';
 import { getDashboardCustomBannerConfig, getDateSpecificBannersMap, renderDailyPracticeGoalUI, renderDashboardCustomBanner, renderHelpAdminContacts, renderPromoBanner, saveDashboardCustomBannerConfig, saveDateSpecificBannersMap, setupAuthenticatedUI, syncProfileTabUI } from './dashboardAndProfile.js';
 import { extractYouTubeVideoId, populateLiveTestMaterialOptions, renderAdminEvaluationRulesTable, renderAdminLiveTestsTable, saveScheduledLiveTestsList } from './mediaAndDictation.js';
-import { escapeHtml, formatLocalDate, getLocalDateString } from '../utils/formatting.ts';
+import { escapeHtml, formatLocalDate, getLocalDateString, normalizeMediaClipTimeValue } from '../utils/formatting.ts';
 import { initLearningTypingTutor } from './videoAndTutor.js';
 import { getUniversalUrl } from './typingAndEvaluation.js';
 
@@ -105,7 +105,9 @@ export async function loadAdminData() {
       if (portalState.globalData) portalState.globalData.feeConfig = res.feeConfig;
     }
     if (Array.isArray(res.feeLedger)) {
-      portalState.adminData.feeLedger = res.feeLedger;
+      portalState.adminData.feeLedger = typeof window.mergeAllManualZeroInvoices === 'function'
+        ? window.mergeAllManualZeroInvoices(res.feeLedger)
+        : res.feeLedger;
     }
     if (res.contentAutoDeletePolicy && typeof res.contentAutoDeletePolicy === 'object') {
       portalState.adminData.contentAutoDeletePolicy = res.contentAutoDeletePolicy;
@@ -113,6 +115,11 @@ export async function loadAdminData() {
         const el = document.getElementById(elId);
         if (el) delete el.dataset.userTouched;
       });
+    }
+    if (res.telegramConfig && typeof res.telegramConfig === 'object' && typeof window.hydrateTelegramConfigFromServer === 'function') {
+      try { window.hydrateTelegramConfigFromServer(res.telegramConfig); } catch (e) {}
+    } else if (typeof window.renderSavedTelegramConfigSummary === 'function') {
+      try { window.renderSavedTelegramConfigSummary(); } catch (e) {}
     }
     saveFastPortalCache();
 
@@ -1707,6 +1714,11 @@ export async function appointBatchMonitor(batchName, userId, userName = '', moni
       const curBatches = getUserAssignedBatchesList(targetUidStr, existingRecordBatch);
       if (!curBatches.includes(batchName)) {
         await saveUserMultipleBatches(targetUidStr, [...curBatches, batchName], resolvedName);
+        if (normalizeSingleBatchName(batchName).toLowerCase() !== 'rp-trail') {
+          createManualBatchZeroInvoice(targetUidStr, batchName, resolvedName, '', {
+            remarks: 'Manual Batch Assigned via Monitor Appointment [₹0_FREE]'
+          });
+        }
       }
 
       const newEntry = {
@@ -1841,7 +1853,12 @@ export async function appointMonitorFromToolbar() {
       const selectedOption = userSel.options[userSel.selectedIndex];
       const userName = selectedOption ? (selectedOption.getAttribute('data-uname') || '') : '';
       await appointBatchMonitor(batchName, userId, userName, monitorType);
-      if (userSel) userSel.value = '';
+      if (batchSel) batchSel.value = '';
+      if (userSel) {
+        userSel.value = '';
+        userSel.disabled = true;
+        userSel.innerHTML = '<option value="">-- Choose a Batch First --</option>';
+      }
     }
 
 export async function autoAssignTopPerformerAsBatchMonitor() {
@@ -3738,6 +3755,150 @@ export async function saveUserMultipleBatches(userId, batchesArray, userName = '
       apiCall('updateUserBatch', { targetUserId: userId, batchName: joinedBatchStr }, true);
     }
 
+export async function createManualBatchZeroInvoice(userId, batchName, userName = '', validityDate = '', opts = {}) {
+      const uid = String(userId || '').trim();
+      const feeType = String(opts.feeType || 'Batch Fee').trim() === 'Member Fee' ? 'Member Fee' : 'Batch Fee';
+      const normBatch = feeType === 'Member Fee'
+        ? (String(batchName || '').trim() || 'ALL_BATCHES')
+        : normalizeSingleBatchName(batchName);
+      if (!uid || !normBatch) return null;
+      if (feeType !== 'Member Fee' && normBatch.toLowerCase() === 'rp-trail') return null;
+
+      let resolvedName = String(userName || '').trim();
+      let resolvedValidUntil = String(validityDate || '').trim();
+      if (portalState.adminData && Array.isArray(portalState.adminData.users)) {
+        const uObj = portalState.adminData.users.find(u => String(u.UserID || u.userId) === uid);
+        if (uObj) {
+          if (!resolvedName) resolvedName = uObj.Name || uObj.name || uid;
+          if (!resolvedValidUntil && uObj.Validity && uObj.Validity !== '-') resolvedValidUntil = String(uObj.Validity);
+        }
+      }
+      if (!resolvedValidUntil && feeType !== 'Member Fee' && typeof window.getBatchValidityMap === 'function') {
+        const vMap = window.getBatchValidityMap() || {};
+        if (vMap[normBatch]) resolvedValidUntil = String(vMap[normBatch]);
+      }
+
+      const nowIso = new Date().toISOString();
+      const todayKey = nowIso.slice(0, 10);
+      const randSuffix = Math.floor(100 + Math.random() * 900);
+      const receiptNo = String(opts.receiptNo || `RP-MAN-${Date.now().toString().slice(-6)}-${randSuffix}`);
+      const utr = `MANUAL-FREE-${uid.replace(/[^A-Za-z0-9]/g, '').slice(-6).toUpperCase() || 'USR'}-${randSuffix}`;
+      const planName = String(opts.planName || (feeType === 'Member Fee' ? `${normBatch} (Manual Member Assignment)` : `${normBatch} (Manual Assignment)`));
+      const remarks = String(opts.remarks || (feeType === 'Member Fee' ? 'Manual Member Assigned by Admin [₹0_FREE]' : 'Manual Batch Assigned by Admin [₹0_FREE]'));
+      const installmentLabel = String(opts.installmentLabel || (feeType === 'Member Fee' ? 'Manual Member Assignment (₹0)' : 'Manual Batch Assignment (₹0)'));
+      const paymentMode = String(opts.paymentMode || 'Manual Admin Assignment (₹0)');
+
+      const existingLedger = (portalState.adminData && Array.isArray(portalState.adminData.feeLedger)) ? portalState.adminData.feeLedger : [];
+      const existingDup = existingLedger.find((r) => {
+        if (!r) return false;
+        const rUid = String(r.UserID || r.userId || '').trim();
+        const rBatch = String(r.Batch || r.batch || r.PlanName || r.planName || '').trim().toLowerCase();
+        const rType = String(r.FeeType || r.feeType || 'Batch Fee').toLowerCase().includes('member') ? 'Member Fee' : 'Batch Fee';
+        const rAmt = Number(r.AmountPaid ?? r.amountPaid ?? 0) || 0;
+        const rDate = String(r.PaymentDate || r.Timestamp || '').slice(0, 10);
+        return rUid === uid && rType === feeType && rBatch === normBatch.toLowerCase() && rAmt === 0 && rDate === todayKey;
+      });
+      if (existingDup && !opts.forceDuplicate) {
+        return existingDup;
+      }
+
+      const invoiceRec = {
+        ReceiptNo: receiptNo,
+        ReceiptID: receiptNo,
+        UserID: uid,
+        StudentName: resolvedName || uid,
+        UserName: resolvedName || uid,
+        FeeType: feeType,
+        Batch: normBatch,
+        PlanName: planName,
+        AmountPaid: 0,
+        TotalPlanFee: 0,
+        RemainingBalance: 0,
+        DiscountAmount: 0,
+        CouponCode: '',
+        InstallmentLabel: installmentLabel,
+        InstallmentNo: '1',
+        PaymentMode: paymentMode,
+        UTR: utr,
+        Status: 'Approved',
+        Timestamp: nowIso,
+        PaymentDate: todayKey,
+        ValidUntil: resolvedValidUntil || '-',
+        ValidityUntil: resolvedValidUntil || '-',
+        ValidityDays: Number(opts.validityDays || (feeType === 'Member Fee' ? 365 : 90)) || 90,
+        Remarks: remarks
+      };
+
+      if (typeof window.saveStoredManualZeroInvoice === 'function') {
+        window.saveStoredManualZeroInvoice(invoiceRec);
+      }
+
+      portalState.adminData = portalState.adminData || {};
+      if (!Array.isArray(portalState.adminData.feeLedger)) portalState.adminData.feeLedger = [];
+      if (!portalState.adminData.feeLedger.some((x) => String(x?.ReceiptNo || x?.ReceiptID || '') === receiptNo)) {
+        portalState.adminData.feeLedger.unshift(invoiceRec);
+      }
+
+      if (portalState.currentUser && String(portalState.currentUser.userId) === uid) {
+        portalState.globalData = portalState.globalData || {};
+        if (!Array.isArray(portalState.globalData.userFeeReceipts)) portalState.globalData.userFeeReceipts = [];
+        if (!portalState.globalData.userFeeReceipts.some((x) => String(x?.ReceiptNo || x?.ReceiptID || '') === receiptNo)) {
+          portalState.globalData.userFeeReceipts.unshift(invoiceRec);
+        }
+      }
+
+      if (opts.skipServerPost) {
+        return invoiceRec;
+      }
+
+      // Persist ₹0 manual invoice to Google Sheet in background & auto-approve it
+      try {
+        const basePayload = {
+          userId: uid,
+          studentName: resolvedName || uid,
+          feeType: feeType,
+          batch: normBatch,
+          planName: planName,
+          validityDays: invoiceRec.ValidityDays,
+          validUntil: resolvedValidUntil || '',
+          amountPaid: 0,
+          totalPlanFee: 0,
+          remainingBalance: 0,
+          discountAmount: 0,
+          couponCode: '',
+          installmentNo: '1',
+          installmentLabel: installmentLabel,
+          utr: utr,
+          paymentMode: paymentMode,
+          remarks: remarks,
+          status: 'Approved',
+          autoApprove: true
+        };
+        const subRes = await apiCall('submitStudentFeePayment', basePayload, true);
+        const serverReceiptNo = (subRes && (subRes.receiptNo || subRes.ReceiptNo)) ? String(subRes.receiptNo || subRes.ReceiptNo) : receiptNo;
+        if (serverReceiptNo && serverReceiptNo !== receiptNo) {
+          invoiceRec.ReceiptNo = serverReceiptNo;
+          invoiceRec.ReceiptID = serverReceiptNo;
+          if (typeof window.saveStoredManualZeroInvoice === 'function') {
+            window.saveStoredManualZeroInvoice(invoiceRec);
+          }
+        }
+        if (subRes && subRes.success && String(subRes.status || '').toLowerCase() !== 'approved') {
+          await apiCall('verifyFeePayment', {
+            receiptNo: serverReceiptNo,
+            userId: uid,
+            decision: 'approve',
+            feeType: feeType,
+            batch: normBatch,
+            planName: planName,
+            validityDays: invoiceRec.ValidityDays,
+            remarks: remarks
+          }, true);
+        }
+      } catch (e) {}
+      return invoiceRec;
+    }
+
 export async function addBatchToUser(userId, batchName, userName = '') {
       if (!batchName) return;
       const normNew = normalizeSingleBatchName(batchName);
@@ -3754,7 +3915,10 @@ export async function addBatchToUser(userId, batchName, userName = '') {
       // Put newly assigned custom batch first, keep existing custom batches, and keep RP-Trail at the end
       const nextBatches = ensureFreeBatchIncluded([normNew, ...curBatches]);
       await saveUserMultipleBatches(userId, nextBatches, userName);
-      showToast(`👥 Added Batch "${normNew}" to ${userName || userId} (RP-Trail free access kept active)!`);
+      if (normNew.toLowerCase() !== 'rp-trail') {
+        createManualBatchZeroInvoice(userId, normNew, userName);
+      }
+      showToast(`👥 Added Batch "${normNew}" to ${userName || userId} (₹0 manual invoice generated & RP-Trail kept active)!`);
     }
 
 export async function removeBatchFromUser(userId, batchName, userName = '', skipConfirm = false) {
@@ -3826,20 +3990,31 @@ export function bulkAssignFilteredUsersToBatch() {
 
       const map = getUserBatchAssignmentsMap();
       const updatedUserIds = [];
+      const newlyAssignedUsers = [];
       filtered.forEach(u => {
         const curList = getUserAssignedBatchesList(u.UserID, u.Batch || u.batch);
+        const alreadyHas = curList.some(b => b.toLowerCase() === targetBatch.toLowerCase());
         const nextList = ensureFreeBatchIncluded([targetBatch, ...curList]);
         map[String(u.UserID)] = nextList;
         u.Batch = nextList.join(', ');
-        if (u.UserID) updatedUserIds.push(String(u.UserID));
+        if (u.UserID) {
+          updatedUserIds.push(String(u.UserID));
+          if (!alreadyHas && targetBatch.toLowerCase() !== 'rp-trail') {
+            newlyAssignedUsers.push({ userId: String(u.UserID), name: u.Name || u.name || String(u.UserID), validity: u.Validity || '' });
+          }
+        }
       });
       saveUserBatchAssignmentsMap(map);
       if (updatedUserIds.length > 0) {
         apiCall('bulkUpdateUserBatches', { batch: targetBatch, batchName: targetBatch, userIds: updatedUserIds }, true);
       }
+      newlyAssignedUsers.forEach((nu) => {
+        createManualBatchZeroInvoice(nu.userId, targetBatch, nu.name, nu.validity);
+      });
+      if (inp) inp.value = '';
       populateAllBatchSelectDropdowns();
       renderAdminUsers();
-      showToast(`✅ Bulk-assigned Batch "${targetBatch}" to ${filtered.length} users (RP-Trail kept active) & synced to Google Sheets!`);
+      showToast(`✅ Bulk-assigned Batch "${targetBatch}" to ${filtered.length} users (₹0 manual invoices generated & synced)!`);
     }
 
 export function quickFilterAdminUsersByKpi(roleVal, statusVal) {
@@ -4597,12 +4772,45 @@ export async function saveAdminMemberAccessModal() {
               };
             }
           }
+          if (!pendingReceiptNo) {
+            const targetUserObj = (portalState.adminData && Array.isArray(portalState.adminData.users))
+              ? portalState.adminData.users.find(x => String(x.UserID || x.userId) === userId)
+              : null;
+            const resolvedMemberName = (targetUserObj && (targetUserObj.Name || targetUserObj.name)) || userId;
+            const memberBatchScope = accessScope === 'ALL_PAST_CURRENT_UPCOMING'
+              ? 'ALL_BATCHES'
+              : (selectedBatches[0] || 'Member Pass');
+            if (res.generatedInvoice && res.generatedInvoice.ReceiptNo) {
+              if (typeof window.saveStoredManualZeroInvoice === 'function') {
+                window.saveStoredManualZeroInvoice(res.generatedInvoice);
+              }
+              portalState.adminData = portalState.adminData || {};
+              if (!Array.isArray(portalState.adminData.feeLedger)) portalState.adminData.feeLedger = [];
+              if (!portalState.adminData.feeLedger.some((r) => String(r?.ReceiptNo || '') === String(res.generatedInvoice.ReceiptNo))) {
+                portalState.adminData.feeLedger.unshift(res.generatedInvoice);
+              }
+              if (portalState.currentUser && String(portalState.currentUser.userId) === userId) {
+                portalState.globalData = portalState.globalData || {};
+                if (!Array.isArray(portalState.globalData.userFeeReceipts)) portalState.globalData.userFeeReceipts = [];
+                portalState.globalData.userFeeReceipts.unshift(res.generatedInvoice);
+              }
+            } else {
+              await createManualBatchZeroInvoice(userId, memberBatchScope, resolvedMemberName, validUntil, {
+                feeType: 'Member Fee',
+                planName: planName || 'Member Access Pass (Manual Assignment)',
+                remarks: 'Manual Member Assigned by Admin [₹0_FREE]',
+                paymentMode: 'Manual Admin Assignment (₹0)',
+                installmentLabel: 'Manual Member Assignment (₹0)',
+                validityDays: 365
+              });
+            }
+          }
           closeAdminMemberAccessModal(false);
           renderAdminUsers();
-          if (pendingReceiptNo && typeof window.renderAdminFeesManager === 'function') {
+          if (typeof window.renderAdminFeesManager === 'function') {
             window.renderAdminFeesManager(true);
           }
-          showToast(res.message || '✅ Member role & batch access scope saved!');
+          showToast(res.message || '✅ Member role & ₹0 invoice saved!');
         } else {
           showToast((res && res.message) || 'Failed to save member batch access scope.');
         }
@@ -5642,8 +5850,8 @@ export async function handleAdminMaterialUpload() {
         autoDeleteAtVal = dt.toISOString();
       }
 
-      const mediaStartTimeVal = document.getElementById('adm-upload-media-start')?.value.trim() || '';
-      const mediaEndTimeVal = document.getElementById('adm-upload-media-end')?.value.trim() || '';
+      const mediaStartTimeVal = normalizeMediaClipTimeValue(document.getElementById('adm-upload-media-start')?.value.trim() || '');
+      const mediaEndTimeVal = normalizeMediaClipTimeValue(document.getElementById('adm-upload-media-end')?.value.trim() || '');
       const mergedAudioTracksVal = (normalizedType === 'audio' && typeof collectAdminMergedAudioTracks === 'function')
         ? collectAdminMergedAudioTracks()
         : [];
@@ -5853,8 +6061,12 @@ export function editMaterialItem(id) {
       if (document.getElementById('adm-upload-expire-at')) document.getElementById('adm-upload-expire-at').value = toLocalInput(parsedMeta.ExpireAt || item.ExpireAt);
       if (document.getElementById('adm-upload-autodelete-days')) document.getElementById('adm-upload-autodelete-days').value = parsedMeta.AutoDeleteDays || item.AutoDeleteDays || (parsedMeta.AutoDeleteAt || item.AutoDeleteAt ? 'custom' : '');
       if (document.getElementById('adm-upload-autodelete-at')) document.getElementById('adm-upload-autodelete-at').value = toLocalInput(parsedMeta.AutoDeleteAt || item.AutoDeleteAt);
-      if (document.getElementById('adm-upload-media-start')) document.getElementById('adm-upload-media-start').value = item.MediaStartTime || parsedMeta.MediaStartTime || '';
-      if (document.getElementById('adm-upload-media-end')) document.getElementById('adm-upload-media-end').value = item.MediaEndTime || parsedMeta.MediaEndTime || '';
+      if (document.getElementById('adm-upload-media-start')) {
+        document.getElementById('adm-upload-media-start').value = normalizeMediaClipTimeValue(parsedMeta.MediaStartTime) || normalizeMediaClipTimeValue(item.MediaStartTime) || '';
+      }
+      if (document.getElementById('adm-upload-media-end')) {
+        document.getElementById('adm-upload-media-end').value = normalizeMediaClipTimeValue(parsedMeta.MediaEndTime) || normalizeMediaClipTimeValue(item.MediaEndTime) || '';
+      }
       if (typeof populateAdminMergedAudioTracks === 'function') {
         const tracks = Array.isArray(item.MergedAudioTracks) ? item.MergedAudioTracks : (Array.isArray(parsedMeta.MergedAudioTracks) ? parsedMeta.MergedAudioTracks : []);
         populateAdminMergedAudioTracks(tracks);
@@ -5876,6 +6088,11 @@ export function cancelEditingMaterial() {
       if (document.getElementById('adm-upload-logo')) document.getElementById('adm-upload-logo').value = '';
       if (document.getElementById('adm-upload-category')) document.getElementById('adm-upload-category').value = '';
       if (document.getElementById('adm-upload-access')) document.getElementById('adm-upload-access').value = 'user';
+      if (document.getElementById('adm-upload-batch')) document.getElementById('adm-upload-batch').value = 'ALL_BATCHES';
+      if (document.getElementById('adm-upload-medium')) document.getElementById('adm-upload-medium').value = 'English';
+      if (document.getElementById('adm-upload-difficulty')) document.getElementById('adm-upload-difficulty').value = 'Medium';
+      if (document.getElementById('adm-upload-exam-date')) document.getElementById('adm-upload-exam-date').value = '';
+      if (document.getElementById('adm-upload-date')) document.getElementById('adm-upload-date').value = '';
       if (document.getElementById('adm-upload-time-limit')) document.getElementById('adm-upload-time-limit').value = '5';
       if (document.getElementById('adm-upload-publish-at')) document.getElementById('adm-upload-publish-at').value = '';
       if (document.getElementById('adm-upload-expire-at')) document.getElementById('adm-upload-expire-at').value = '';
@@ -5883,6 +6100,8 @@ export function cancelEditingMaterial() {
       if (document.getElementById('adm-upload-autodelete-at')) document.getElementById('adm-upload-autodelete-at').value = '';
       if (document.getElementById('adm-upload-media-start')) document.getElementById('adm-upload-media-start').value = '';
       if (document.getElementById('adm-upload-media-end')) document.getElementById('adm-upload-media-end').value = '';
+      if (document.getElementById('adm-drive-audio-file-input')) document.getElementById('adm-drive-audio-file-input').value = '';
+      if (document.getElementById('adm-drive-audio-upload-status')) document.getElementById('adm-drive-audio-upload-status').innerHTML = '';
       if (typeof populateAdminMergedAudioTracks === 'function') populateAdminMergedAudioTracks([]);
       const mergeFilesInp = document.getElementById('adm-local-audio-merge-files');
       if (mergeFilesInp) mergeFilesInp.value = '';
@@ -5892,12 +6111,13 @@ export function cancelEditingMaterial() {
       if (mergeResult) { mergeResult.style.display = 'none'; mergeResult.innerHTML = ''; }
       document.getElementById('adm-upload-submit-btn').innerText = 'Upload Item';
       adjustAdminUploadForm();
+      if (typeof autoCalculateWordsAndStrokes === 'function') autoCalculateWordsAndStrokes();
       showToast('Form reset successfully.');
     }
 
 window.parseMediaClipTimeSec = function(rawVal) {
       if (rawVal === undefined || rawVal === null) return null;
-      const str = String(rawVal).trim();
+      const str = normalizeMediaClipTimeValue(rawVal);
       if (!str || str === '-') return null;
       if (/^\d+(\.\d+)?$/.test(str)) {
         const n = parseFloat(str);
@@ -6004,8 +6224,8 @@ window.resolveMaterialMediaClipConfig = function(rawUrl, title, explicitItem) {
           try { extraMeta = JSON.parse(String(item.ExtraMetaJson)); } catch (e) {}
         }
       }
-      const rawStart = (item && item.MediaStartTime) || extraMeta.MediaStartTime || '';
-      const rawEnd = (item && item.MediaEndTime) || extraMeta.MediaEndTime || '';
+      const rawStart = normalizeMediaClipTimeValue(extraMeta.MediaStartTime) || normalizeMediaClipTimeValue(item && item.MediaStartTime) || '';
+      const rawEnd = normalizeMediaClipTimeValue(extraMeta.MediaEndTime) || normalizeMediaClipTimeValue(item && item.MediaEndTime) || '';
       const startSec = window.parseMediaClipTimeSec(rawStart);
       const endSec = window.parseMediaClipTimeSec(rawEnd);
       const rawTracks = (item && Array.isArray(item.MergedAudioTracks))
@@ -6058,8 +6278,8 @@ export function addAdminMergeAudioTrackRow(trackData) {
       row.style.cssText = 'display:grid; grid-template-columns: 1.1fr 2fr 0.75fr 0.75fr auto; gap:8px; align-items:center; background:var(--surface); border:1px solid var(--border); border-radius:8px; padding:8px 10px;';
       const tTitle = String(trackData?.title || `Part ${idx + 1}`).replace(/"/g, '&quot;');
       const tUrl = String(trackData?.url || '').replace(/"/g, '&quot;');
-      const tStart = String(trackData?.startTime || '').replace(/"/g, '&quot;');
-      const tEnd = String(trackData?.endTime || '').replace(/"/g, '&quot;');
+      const tStart = String(normalizeMediaClipTimeValue(trackData?.startTime) || '').replace(/"/g, '&quot;');
+      const tEnd = String(normalizeMediaClipTimeValue(trackData?.endTime) || '').replace(/"/g, '&quot;');
       row.innerHTML = `
         <input type="text" class="form-control adm-merge-track-title" value="${tTitle}" placeholder="Part Title" style="margin:0; font-size:12px; padding:6px 8px;">
         <input type="text" class="form-control adm-merge-track-url" value="${tUrl}" placeholder="Audio / YouTube / Drive URL to append..." style="margin:0; font-size:12px; padding:6px 8px;">
@@ -6086,8 +6306,8 @@ export function collectAdminMergedAudioTracks() {
       return rows.map((row, idx) => ({
         title: row.querySelector('.adm-merge-track-title')?.value.trim() || `Part ${idx + 2}`,
         url: row.querySelector('.adm-merge-track-url')?.value.trim() || '',
-        startTime: row.querySelector('.adm-merge-track-start')?.value.trim() || '',
-        endTime: row.querySelector('.adm-merge-track-end')?.value.trim() || ''
+        startTime: normalizeMediaClipTimeValue(row.querySelector('.adm-merge-track-start')?.value.trim() || ''),
+        endTime: normalizeMediaClipTimeValue(row.querySelector('.adm-merge-track-end')?.value.trim() || '')
       })).filter(t => Boolean(t.url));
     }
 
@@ -6847,14 +7067,16 @@ export async function handleSaveBannerSettings() {
       portalState.adminData.banner = bannerPayload;
       portalState.globalData.banner = bannerPayload;
       try { localStorage.setItem('steno_public_top_banner', JSON.stringify(bannerPayload)); } catch (e) {}
+      // Clear input boxes after saving so saved banner values don't remain stuck in the composer
+      if (startInput) startInput.value = '';
+      if (stopInput) stopInput.value = '';
+      if (textInput) textInput.value = '';
+      if (loggedOutTextInput) loggedOutTextInput.value = '';
       renderAdminBannersTable();
       renderPromoBanner();
     }
 
-export function renderAdminBannersTable() {
-      const container = document.getElementById('admin-banners-table-container');
-      if (!container) return;
-
+function getResolvedAdminActiveBanner() {
       let banner = { enabled: false, startTime: '', stopTime: '', text: '', loggedOutText: '', sameForBoth: false, bannerMode: 'different' };
       try {
         if (portalState.adminData && portalState.adminData.banner) {
@@ -6878,6 +7100,40 @@ export function renderAdminBannersTable() {
       } catch (e) {
         console.error("Error parsing banner data:", e);
       }
+      return banner;
+    }
+
+export function editActiveTopBanner() {
+      const banner = getResolvedAdminActiveBanner();
+      const enableChk = document.getElementById('banner-enable-chk');
+      const sameChk = document.getElementById('banner-same-for-both-chk');
+      const startInput = document.getElementById('banner-start-input');
+      const stopInput = document.getElementById('banner-stop-input');
+      const textInput = document.getElementById('banner-text-input');
+      const loggedOutTextInput = document.getElementById('banner-logged-out-text-input');
+      const isBannerActive = banner.enabled === true || String(banner.enabled).toLowerCase() === 'true';
+      const isSameMode = Boolean(banner.sameForBoth || banner.bannerMode === 'same');
+
+      if (enableChk) enableChk.checked = isBannerActive;
+      if (sameChk) sameChk.checked = isSameMode;
+      if (startInput) startInput.value = banner.startTime ? String(banner.startTime).substring(0, 16) : '';
+      if (stopInput) stopInput.value = banner.stopTime ? String(banner.stopTime).substring(0, 16) : '';
+      if (textInput) textInput.value = banner.text || '';
+      if (loggedOutTextInput) loggedOutTextInput.value = isSameMode ? (banner.text || '') : (banner.loggedOutText || '');
+      if (typeof window.toggleAdminBannerSameModeUI === 'function') window.toggleAdminBannerSameModeUI();
+      if (textInput) {
+        textInput.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        textInput.focus();
+      }
+      showToast('✏️ Saved Top Banner loaded into editor. Modify and click Save Banner.');
+    }
+window.editActiveTopBanner = editActiveTopBanner;
+
+export function renderAdminBannersTable() {
+      const container = document.getElementById('admin-banners-table-container');
+      if (!container) return;
+
+      const banner = getResolvedAdminActiveBanner();
 
       // 👉 Check if stopTime has passed right now!
       let isExpiredNow = false;
@@ -6891,20 +7147,11 @@ export function renderAdminBannersTable() {
 
       const enableChk = document.getElementById('banner-enable-chk');
       const sameChk = document.getElementById('banner-same-for-both-chk');
-      const startInput = document.getElementById('banner-start-input');
-      const stopInput = document.getElementById('banner-stop-input');
-      const textInput = document.getElementById('banner-text-input');
-      const loggedOutTextInput = document.getElementById('banner-logged-out-text-input');
-
       const isBannerActive = !isExpiredNow && (banner.enabled === true || String(banner.enabled).toLowerCase() === 'true');
       const isSameMode = Boolean(banner.sameForBoth || banner.bannerMode === 'same');
 
       if (enableChk) enableChk.checked = isBannerActive;
       if (sameChk) sameChk.checked = isSameMode;
-      if (startInput) startInput.value = banner.startTime ? String(banner.startTime).substring(0, 16) : '';
-      if (stopInput) stopInput.value = banner.stopTime ? String(banner.stopTime).substring(0, 16) : '';
-      if (textInput) textInput.value = banner.text || '';
-      if (loggedOutTextInput) loggedOutTextInput.value = isSameMode ? (banner.text || '') : (banner.loggedOutText || '');
       if (typeof window.toggleAdminBannerSameModeUI === 'function') window.toggleAdminBannerSameModeUI();
 
       const statusBadgeText = isExpiredNow
@@ -6928,7 +7175,12 @@ export function renderAdminBannersTable() {
             <td>${banner.stopTime || '-'}</td>
             <td>${banner.text ? escapeHtml(String(banner.text)).replace(/\r?\n|\s*\|\|\s*/g, ' &nbsp;◆&nbsp; ') : '-'}</td>
             <td>${isSameMode ? (banner.text ? escapeHtml(String(banner.text)).replace(/\r?\n|\s*\|\|\s*/g, ' &nbsp;◆&nbsp; ') : '-') : (banner.loggedOutText ? escapeHtml(String(banner.loggedOutText)).replace(/\r?\n|\s*\|\|\s*/g, ' &nbsp;◆&nbsp; ') : '-')}</td>
-            <td><button class="btn btn-danger btn-sm" onclick="deleteBannerItem('active')">Reset Banner</button></td>
+            <td>
+              <div style="display:flex; gap:6px; flex-wrap:wrap;">
+                <button type="button" class="btn btn-secondary btn-sm" onclick="editActiveTopBanner()"><i class="fa-solid fa-pen-to-square"></i> Edit</button>
+                <button type="button" class="btn btn-danger btn-sm" onclick="deleteBannerItem('active')">Reset Banner</button>
+              </div>
+            </td>
           </tr>
         </table>
       `;
@@ -6969,6 +7221,9 @@ export function handleSaveDateSpecificBanner() {
       }
 
       const map = getDateSpecificBannersMap();
+      if (window._editingDateBannerKey && window._editingDateBannerKey !== dateVal && map[window._editingDateBannerKey]) {
+        delete map[window._editingDateBannerKey];
+      }
       map[dateVal] = {
         date: dateVal,
         text: textVal,
@@ -6980,11 +7235,46 @@ export function handleSaveDateSpecificBanner() {
       if (typeof logPortalAction === 'function') {
         logPortalAction('DATE_BANNER_SAVE', `Saved Date-Specific Top Banner for ${dateVal}: "${textVal}"`);
       }
-      if (textEl) textEl.value = '';
+      cancelEditDateSpecificBanner(true);
       renderAdminDateBannersTable();
       renderPromoBanner();
       showToast(`✅ Date-Specific Top Banner saved for ${dateVal}!`);
     }
+
+export function editDateSpecificBanner(dateKey) {
+      const map = getDateSpecificBannersMap();
+      const entry = map[dateKey];
+      if (!entry) return;
+      const dateEl = document.getElementById('date-banner-date-input') || document.getElementById('banner-specific-date-input');
+      const textEl = document.getElementById('date-banner-text-input') || document.getElementById('banner-specific-text-input');
+      const saveBtn = document.getElementById('date-banner-save-btn');
+      const cancelBtn = document.getElementById('date-banner-cancel-edit-btn');
+      window._editingDateBannerKey = dateKey;
+      if (dateEl) dateEl.value = dateKey;
+      if (textEl) {
+        textEl.value = entry.text || '';
+        textEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        textEl.focus();
+      }
+      if (saveBtn) saveBtn.innerHTML = '<i class="fa-solid fa-floppy-disk"></i> Update Date Banner';
+      if (cancelBtn) cancelBtn.style.display = 'inline-flex';
+      showToast(`✏️ Editing Date-Specific Banner for ${dateKey}`);
+    }
+window.editDateSpecificBanner = editDateSpecificBanner;
+
+export function cancelEditDateSpecificBanner(silent = false) {
+      window._editingDateBannerKey = null;
+      const dateEl = document.getElementById('date-banner-date-input') || document.getElementById('banner-specific-date-input');
+      const textEl = document.getElementById('date-banner-text-input') || document.getElementById('banner-specific-text-input');
+      const saveBtn = document.getElementById('date-banner-save-btn');
+      const cancelBtn = document.getElementById('date-banner-cancel-edit-btn');
+      if (dateEl) dateEl.value = '';
+      if (textEl) textEl.value = '';
+      if (saveBtn) saveBtn.innerHTML = '<i class="fa-solid fa-plus"></i> Add Date Banner';
+      if (cancelBtn) cancelBtn.style.display = 'none';
+      if (!silent) showToast('Date banner edit cancelled.');
+    }
+window.cancelEditDateSpecificBanner = cancelEditDateSpecificBanner;
 
 export function deleteDateSpecificBanner(dateKey, skipConfirm = false) {
       if (!skipConfirm && typeof window.rpConfirmDelete === 'function') {
@@ -6994,6 +7284,7 @@ export function deleteDateSpecificBanner(dateKey, skipConfirm = false) {
       const map = getDateSpecificBannersMap();
       delete map[dateKey];
       saveDateSpecificBannersMap(map);
+      if (window._editingDateBannerKey === dateKey) cancelEditDateSpecificBanner(true);
       renderAdminDateBannersTable();
       renderPromoBanner();
       showToast(`Removed Date-Specific Banner for ${dateKey}.`);
@@ -7018,12 +7309,16 @@ export function renderAdminDateBannersTable() {
       keys.forEach(k => {
         const entry = map[k];
         const isToday = k === todayIso;
+        const safeKey = String(k).replace(/'/g, "\\'");
         html += `<tr>
-          <td><strong>${k}</strong> ${isToday ? '<span class="subtab-badge" style="background:#10b981; color:#fff;">TODAY</span>' : ''}</td>
+          <td><strong>${escapeHtml(k)}</strong> ${isToday ? '<span class="subtab-badge" style="background:#10b981; color:#fff;">TODAY</span>' : ''}</td>
           <td><span style="color:${isToday ? '#16a34a' : 'var(--primary)'}; font-weight:800;">${isToday ? '🟢 Live Today' : '📅 Scheduled'}</span></td>
-          <td>${entry.text || '-'}</td>
+          <td>${escapeHtml(entry.text || '-')}</td>
           <td>
-            <button class="btn btn-danger btn-sm" onclick="deleteDateSpecificBanner('${k}')">Delete</button>
+            <div style="display:flex; gap:6px; flex-wrap:wrap;">
+              <button type="button" class="btn btn-secondary btn-sm" onclick="editDateSpecificBanner('${safeKey}')"><i class="fa-solid fa-pen-to-square"></i> Edit</button>
+              <button type="button" class="btn btn-danger btn-sm" onclick="deleteDateSpecificBanner('${safeKey}')">Delete</button>
+            </div>
           </td>
         </tr>`;
       });
@@ -7047,6 +7342,63 @@ export function updateDashboardBannerAdminLivePreview() {
     }
 
 window._adminDashBannerSlidesDraft = window._adminDashBannerSlidesDraft || [];
+window._editingDashBannerSlideIdx = -1;
+
+export function editAdminDashBannerSlide(idx) {
+      const slides = Array.isArray(window._adminDashBannerSlidesDraft) ? window._adminDashBannerSlidesDraft : [];
+      const slide = slides[idx];
+      if (!slide) return;
+      window._editingDashBannerSlideIdx = idx;
+      const imgIn = document.getElementById('dash-banner-image-url') || document.getElementById('dash-banner-img-input');
+      const titleIn = document.getElementById('dash-banner-title-input');
+      const textIn = document.getElementById('dash-banner-text-input');
+      const ctaChk = document.getElementById('dash-banner-cta-enable');
+      const ctaTextIn = document.getElementById('dash-banner-cta-text');
+      const ctaLinkIn = document.getElementById('dash-banner-cta-link');
+      const addBtn = document.getElementById('dash-banner-add-slide-btn');
+      const cancelBtn = document.getElementById('dash-banner-cancel-slide-edit-btn');
+
+      if (imgIn) imgIn.value = slide.imageUrl || '';
+      if (titleIn) titleIn.value = slide.title || '';
+      if (textIn) textIn.value = slide.text || '';
+      const hasCta = Boolean((slide.ctaText && slide.ctaText.trim()) || (slide.ctaLink && slide.ctaLink.trim()));
+      if (ctaChk) ctaChk.checked = hasCta;
+      if (ctaTextIn) ctaTextIn.value = slide.ctaText || '';
+      if (ctaLinkIn) ctaLinkIn.value = slide.ctaLink || '';
+      if (addBtn) addBtn.innerHTML = '<i class="fa-solid fa-floppy-disk"></i> Update Slide #' + (idx + 1);
+      if (cancelBtn) cancelBtn.style.display = 'inline-flex';
+      adjustDashboardBannerFormColumns();
+      if (titleIn) titleIn.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      showToast(`✏️ Editing Slide #${idx + 1}. Modify fields and click "Update Slide #${idx + 1}".`);
+    }
+window.editAdminDashBannerSlide = editAdminDashBannerSlide;
+
+export function cancelEditAdminDashBannerSlide(silent = false) {
+      window._editingDashBannerSlideIdx = -1;
+      const imgIn = document.getElementById('dash-banner-image-url') || document.getElementById('dash-banner-img-input');
+      const fileIn = document.getElementById('dash-banner-image-file-input');
+      const titleIn = document.getElementById('dash-banner-title-input');
+      const textIn = document.getElementById('dash-banner-text-input');
+      const ctaChk = document.getElementById('dash-banner-cta-enable');
+      const ctaTextIn = document.getElementById('dash-banner-cta-text');
+      const ctaLinkIn = document.getElementById('dash-banner-cta-link');
+      const addBtn = document.getElementById('dash-banner-add-slide-btn');
+      const cancelBtn = document.getElementById('dash-banner-cancel-slide-edit-btn');
+      const previewBox = document.getElementById('dash-banner-admin-photo-preview');
+      if (imgIn) imgIn.value = '';
+      if (fileIn) fileIn.value = '';
+      if (titleIn) titleIn.value = '';
+      if (textIn) textIn.value = '';
+      if (ctaChk) ctaChk.checked = false;
+      if (ctaTextIn) ctaTextIn.value = '';
+      if (ctaLinkIn) ctaLinkIn.value = '';
+      if (previewBox) { previewBox.style.display = 'none'; previewBox.innerHTML = ''; }
+      if (addBtn) addBtn.innerHTML = '<i class="fa-solid fa-plus-circle"></i> + Add Slide to Carousel';
+      if (cancelBtn) cancelBtn.style.display = 'none';
+      adjustDashboardBannerFormColumns();
+      if (!silent) showToast('Slide edit cancelled.');
+    }
+window.cancelEditAdminDashBannerSlide = cancelEditAdminDashBannerSlide;
 
 export function renderAdminDashBannerSlidesList() {
       const listEl = document.getElementById('admin-dash-banner-slides-list');
@@ -7071,6 +7423,7 @@ export function renderAdminDashBannerSlidesList() {
               </div>
             </div>
             <div style="display:flex; align-items:center; gap:5px;">
+              <button type="button" class="btn btn-secondary btn-sm" style="padding:3px 8px;" onclick="editAdminDashBannerSlide(${idx})" title="Edit Slide"><i class="fa-solid fa-pen-to-square"></i> Edit</button>
               <button type="button" class="btn btn-secondary btn-sm" style="padding:3px 7px;" onclick="moveAdminDashBannerSlide(${idx}, -1)" ${idx === 0 ? 'disabled' : ''} title="Move Up"><i class="fa-solid fa-arrow-up"></i></button>
               <button type="button" class="btn btn-secondary btn-sm" style="padding:3px 7px;" onclick="moveAdminDashBannerSlide(${idx}, 1)" ${idx === slides.length - 1 ? 'disabled' : ''} title="Move Down"><i class="fa-solid fa-arrow-down"></i></button>
               <button type="button" class="btn btn-danger btn-sm" style="padding:3px 8px;" onclick="removeAdminDashBannerSlide(${idx})" title="Remove Slide"><i class="fa-solid fa-trash-can"></i></button>
@@ -7099,16 +7452,20 @@ export function addSlideToDashboardCarouselDraft() {
         return;
       }
       if (!Array.isArray(window._adminDashBannerSlidesDraft)) window._adminDashBannerSlidesDraft = [];
+      const editIdx = Number.isInteger(window._editingDashBannerSlideIdx) ? window._editingDashBannerSlideIdx : -1;
+      if (editIdx >= 0 && editIdx < window._adminDashBannerSlidesDraft.length) {
+        window._adminDashBannerSlidesDraft[editIdx] = { imageUrl, title, text, ctaText, ctaLink };
+        cancelEditAdminDashBannerSlide(true);
+        renderAdminDashBannerSlidesList();
+        showToast(`✅ Slide #${editIdx + 1} updated! Click "Save & Publish Carousel" to make it live.`);
+        return;
+      }
       if (window._adminDashBannerSlidesDraft.length >= 15) {
         showToast('⚠️ Maximum 15 slides allowed in the Dashboard Carousel.');
         return;
       }
       window._adminDashBannerSlidesDraft.push({ imageUrl, title, text, ctaText, ctaLink });
-      if (imgIn) imgIn.value = '';
-      if (titleIn) titleIn.value = '';
-      if (textIn) textIn.value = '';
-      const previewBox = document.getElementById('dash-banner-live-img-preview');
-      if (previewBox) { previewBox.style.display = 'none'; previewBox.innerHTML = ''; }
+      cancelEditAdminDashBannerSlide(true);
       renderAdminDashBannerSlidesList();
       showToast(`✅ Slide #${window._adminDashBannerSlidesDraft.length} added! Click "Save & Publish Carousel" to make it live.`);
     }
@@ -7232,9 +7589,14 @@ export function loadDashboardBannerIntoAdminForm() {
       if (imgIn) imgIn.value = '';
       if (titleIn) titleIn.value = '';
       if (textIn) textIn.value = '';
-      if (ctaTextIn) ctaTextIn.value = cfg.ctaText || '';
-      if (ctaLinkIn) ctaLinkIn.value = cfg.ctaLink || '';
-      if (ctaChk) ctaChk.checked = Boolean((cfg.ctaText && cfg.ctaText.trim()) || (cfg.ctaLink && cfg.ctaLink.trim()));
+      if (ctaTextIn) ctaTextIn.value = '';
+      if (ctaLinkIn) ctaLinkIn.value = '';
+      if (ctaChk) ctaChk.checked = false;
+      window._editingDashBannerSlideIdx = -1;
+      const addBtn = document.getElementById('dash-banner-add-slide-btn');
+      const cancelBtn = document.getElementById('dash-banner-cancel-slide-edit-btn');
+      if (addBtn) addBtn.innerHTML = '<i class="fa-solid fa-plus-circle"></i> + Add Slide to Carousel';
+      if (cancelBtn) cancelBtn.style.display = 'none';
 
       renderAdminDashBannerSlidesList();
       adjustDashboardBannerFormColumns();
@@ -7258,7 +7620,7 @@ export function handleSaveDashboardCustomBanner() {
       const targetDate = (scheduleType === 'specific_date' && dateIn) ? dateIn.value.trim() : '';
       const autoScrollSeconds = Math.max(2, Math.min(30, parseInt(autoSecIn ? autoSecIn.value : '4', 10) || 4));
 
-      // If admin typed into the composer fields directly without clicking "+ Add Slide", auto-append it!
+      // If admin typed into the composer fields directly without clicking "+ Add Slide", auto-append or update edited slide
       const typedImg = imgIn ? imgIn.value.trim() : '';
       const typedTitle = titleIn ? titleIn.value.trim() : '';
       const typedText = textIn ? textIn.value.trim() : '';
@@ -7267,11 +7629,13 @@ export function handleSaveDashboardCustomBanner() {
 
       let slides = Array.isArray(window._adminDashBannerSlidesDraft) ? window._adminDashBannerSlidesDraft.slice() : [];
       if (typedImg || typedTitle || typedText) {
-        slides.push({ imageUrl: typedImg, title: typedTitle, text: typedText, ctaText: typedCtaText, ctaLink: typedCtaLink });
+        const editIdx = Number.isInteger(window._editingDashBannerSlideIdx) ? window._editingDashBannerSlideIdx : -1;
+        if (editIdx >= 0 && editIdx < slides.length) {
+          slides[editIdx] = { imageUrl: typedImg, title: typedTitle, text: typedText, ctaText: typedCtaText, ctaLink: typedCtaLink };
+        } else {
+          slides.push({ imageUrl: typedImg, title: typedTitle, text: typedText, ctaText: typedCtaText, ctaLink: typedCtaLink });
+        }
         window._adminDashBannerSlidesDraft = slides;
-        if (imgIn) imgIn.value = '';
-        if (titleIn) titleIn.value = '';
-        if (textIn) textIn.value = '';
       }
 
       if (mode !== 'hidden') {
@@ -7304,6 +7668,7 @@ export function handleSaveDashboardCustomBanner() {
       if (typeof logPortalAction === 'function') {
         logPortalAction('DASHBOARD_BANNER_UPDATE', `Updated Dashboard Carousel (${slides.length} slides, ${autoScrollSeconds}s auto-scroll, Mode: ${mode})`);
       }
+      cancelEditAdminDashBannerSlide(true);
       renderAdminDashBannerSlidesList();
       renderDashboardCustomBanner();
       renderAdminDashboardBannersTable();
@@ -7559,18 +7924,39 @@ window.downloadFeeReceiptHtml = function(idx) {
     if (typeof showToast === 'function') showToast(`🧾 Downloaded Fee Receipt ${item.receiptNo}!`);
   };
 
-window.dispatchTelegramBatchAlert = function() {
-    const msg = ((document.getElementById('suite-telegram-msg') || {}).value || '📢 Live Shorthand Mock starts at 7:00 PM sharp!').trim();
-    if (typeof apiCall === 'function') {
-      apiCall('sendTelegramBatchWebhookAlert', { batchName: window.currentDashboardMonitoredBatch || 'RP-Trail', messageText: msg }, true);
-    }
+window.dispatchTelegramBatchAlert = async function() {
+    const msgEl = document.getElementById('suite-telegram-msg');
     const stEl = document.getElementById('suite-telegram-status');
-    if (stEl) stEl.innerHTML = `✅ Dispatched via Telegram Bot Webhook at ${new Date().toLocaleTimeString()}: <em>"${msg}"</em>`;
-    if (typeof showToast === 'function') showToast('✈️ Telegram Batch Webhook Alert Dispatched!');
+    const msg = ((msgEl || {}).value || '📢 Live Shorthand Mock starts at 7:00 PM sharp!').trim();
+    const cfg = window._rpTelegramChannelConfig || {};
+    if (stEl) stEl.innerHTML = '<span class="mini-spin"></span> Sending message to Telegram channel/chat...';
+    let res = null;
+    if (typeof apiCall === 'function') {
+      res = await apiCall('sendTelegramBatchWebhookAlert', {
+        batchName: window.currentDashboardMonitoredBatch || 'RP-Trail',
+        messageText: msg,
+        channelLink: cfg.channelLink || '',
+        chatId: cfg.chatId || ''
+      }, true);
+    }
+    if (res && res.success) {
+      if (msgEl) msgEl.value = '';
+      if (stEl) {
+        stEl.innerHTML = `✅ Dispatched to Telegram (${escapeHtml(String(res.targetChatId || cfg.chatId || 'Channel'))}) at ${new Date().toLocaleTimeString()}: <em>"${escapeHtml(msg)}"</em>`;
+      }
+      if (typeof showToast === 'function') showToast(res.message || '✈️ Telegram Batch Alert Delivered!');
+    } else {
+      const errMsg = (res && res.message) ? res.message : 'Telegram delivery failed. Check Bot Token & Chat ID / make bot Admin in channel.';
+      if (stEl) {
+        stEl.innerHTML = `❌ <span style="color:#dc2626; font-weight:700;">${escapeHtml(errMsg)}</span>`;
+      }
+      if (typeof showToast === 'function') showToast('❌ ' + errMsg);
+    }
   };
 
 window.runBulkCsvStudentOnboarding = async function() {
-    const csv = ((document.getElementById('suite-csv-onboard-input') || {}).value || '').trim();
+    const csvInp = document.getElementById('suite-csv-onboard-input');
+    const csv = ((csvInp || {}).value || '').trim();
     const outEl = document.getElementById('suite-csv-onboard-status');
     const requireVerification = document.getElementById('suite-csv-require-verification-chk')
       ? document.getElementById('suite-csv-require-verification-chk').checked
@@ -7624,9 +8010,20 @@ window.runBulkCsvStudentOnboarding = async function() {
         sendWelcomeEmail: sendWelcomeEmail
       });
       if (res && res.success) {
+        if (csvInp) csvInp.value = '';
+        rows.forEach((r) => {
+          const bName = String(r.batch || '').trim();
+          if (bName && bName.toLowerCase() !== 'rp-trail' && bName.toLowerCase() !== 'free tier') {
+            createManualBatchZeroInvoice(r.userId, bName, r.name || r.userId, '', {
+              remarks: 'CSV Onboarding Manual Batch Assignment [₹0_FREE]',
+              skipServerPost: true
+            });
+          }
+        });
         if (outEl) {
           outEl.innerHTML = `✅ <strong>${res.createdCount || 0}</strong> new students onboarded (${res.skippedCount || 0} duplicates skipped). ${requireVerification ? 'Email &amp; Mobile OTP verification is enforced on first login.' : 'Pre-verified.'}`;
         }
+        if (typeof window.renderAdminFeesManager === 'function') window.renderAdminFeesManager(true);
         if (typeof showToast === 'function') showToast(res.message || `🎓 Onboarded ${res.createdCount || 0} students!`);
         if (typeof loadAdminData === 'function') loadAdminData();
         return;
@@ -8307,20 +8704,26 @@ window.executeBulkAssignSelectedUsers = async function () {
       saveUserBatchAssignmentsMap(bMap);
     }
 
+    const newlyAssignedForInvoice = [];
     if (typeof portalState.adminData !== 'undefined' && portalState.adminData && Array.isArray(portalState.adminData.users)) {
       portalState.adminData.users.forEach((u) => {
         const uid = String(u.UserID || u.userId || '');
         if (!uids.includes(uid)) return;
         const curList = String(u.Batch || u.batch || '').split(',').map((b) => b.trim()).filter(Boolean);
+        const alreadyHas = curList.some(b => b.toLowerCase() === targetBatch.toLowerCase());
         const ordered = keepFreeBatchOrdered([targetBatch, ...curList]);
         u.Batch = ordered.join(', ');
         u.batch = u.Batch;
         if (batchExpiry) u.Validity = batchExpiry;
+        if (!alreadyHas && targetBatch.toLowerCase() !== 'rp-trail') {
+          newlyAssignedForInvoice.push({ userId: uid, name: u.Name || u.name || uid, validity: batchExpiry || u.Validity || '' });
+        }
       });
     }
 
+    let bulkRes = null;
     if (typeof apiCall === 'function') {
-      await apiCall('bulkUpdateUserBatches', {
+      bulkRes = await apiCall('bulkUpdateUserBatches', {
         batch: targetBatch,
         batchName: targetBatch,
         userIds: uids,
@@ -8328,9 +8731,37 @@ window.executeBulkAssignSelectedUsers = async function () {
       }, true);
     }
 
+    const serverGeneratedInvoices = (bulkRes && Array.isArray(bulkRes.generatedInvoices)) ? bulkRes.generatedInvoices : [];
+    if (serverGeneratedInvoices.length > 0) {
+      serverGeneratedInvoices.forEach((inv) => {
+        if (inv && inv.ReceiptNo) {
+          if (typeof window.saveStoredManualZeroInvoice === 'function') window.saveStoredManualZeroInvoice(inv);
+          portalState.adminData = portalState.adminData || {};
+          if (!Array.isArray(portalState.adminData.feeLedger)) portalState.adminData.feeLedger = [];
+          if (!portalState.adminData.feeLedger.some(r => String(r?.ReceiptNo || '') === String(inv.ReceiptNo))) {
+            portalState.adminData.feeLedger.unshift(inv);
+          }
+          if (portalState.currentUser && String(portalState.currentUser.userId) === String(inv.UserID || '')) {
+            portalState.globalData = portalState.globalData || {};
+            if (!Array.isArray(portalState.globalData.userFeeReceipts)) portalState.globalData.userFeeReceipts = [];
+            portalState.globalData.userFeeReceipts.unshift(inv);
+          }
+        }
+      });
+    } else {
+      newlyAssignedForInvoice.forEach((nu) => {
+        createManualBatchZeroInvoice(nu.userId, targetBatch, nu.name, nu.validity);
+      });
+    }
+
     selectedBulkUserIds.clear();
+    const bulkTargetSel = document.getElementById('admin-bulk-assign-target-batch-select');
+    const bulkSearchInp = document.getElementById('admin-bulk-assign-user-search');
+    if (bulkTargetSel) bulkTargetSel.value = '';
+    if (bulkSearchInp) bulkSearchInp.value = '';
     window.renderBulkAssignMultiUserChecklist();
     if (typeof populateAllBatchSelectDropdowns === 'function') populateAllBatchSelectDropdowns();
     if (typeof renderAdminUsers === 'function') renderAdminUsers();
-    safeNotify(`Assigned ${uids.length} selected user${uids.length === 1 ? '' : 's'} to "${targetBatch}"${batchExpiry ? ' (Valid until ' + batchExpiry + ')' : ''}!`);
+    if (typeof window.renderAdminFeesManager === 'function') window.renderAdminFeesManager(true);
+    safeNotify(`Assigned ${uids.length} selected user${uids.length === 1 ? '' : 's'} to "${targetBatch}"${batchExpiry ? ' (Valid until ' + batchExpiry + ')' : ''} & generated ₹0 manual invoices!`);
   };

@@ -13,9 +13,9 @@ import { initLearningTypingTutor, renderVideoCourseView, toggleKeystrokeLatencyH
 import { renderCbtTestCatalog, updateCbtRevisionCountsUI } from './cbtArena.js';
 import { getDateSpecificBannersMap, getWatermarkText, refreshVisibleDataLoadFooters, renderDashboardFreeTierNotice, renderDashboardUI, renderHelpAdminContacts, renderPitmanSubtabs, renderPromoBanner, renderSubtabs, saveDashboardCustomBannerConfig, saveDateSpecificBannersMap, setupAuthenticatedUI, syncProfileTabUI } from './dashboardAndProfile.js';
 import { classifyAndConvertVoiceMediaUrl, deleteEvaluationRuleByKey, populateLiveTestMaterialOptions, renderAdminEvaluationRulesTable, saveScheduledLiveTestsList } from './mediaAndDictation.js';
-import { initTypingTestWizard, renderTestHistoryTable, renderWords } from './typingAndEvaluation.js';
+import { initTypingTestWizard, mergeHistoryTranscriptsPreservingCache, renderTestHistoryTable, renderWords } from './typingAndEvaluation.js';
 import { resolveStandaloneBackendUrl } from '../core/config.ts';
-import { escapeHtml } from '../utils/formatting.ts';
+import { escapeHtml, normalizeMediaClipTimeValue } from '../utils/formatting.ts';
 
 
 try {
@@ -421,6 +421,37 @@ export function registerPwaServiceWorker() {
       }
     }
 
+export function isRecordOwnedByCurrentUser(rec, user = portalState.currentUser) {
+      if (!rec || typeof rec !== 'object' || !user) return false;
+      const cuId = String(user.userId || user.UserID || '').trim().toLowerCase();
+      const cuEmail = String(user.email || user.Email || '').trim().toLowerCase();
+      const cuMobile = String(user.mobile || user.Mobile || '').replace(/\D/g, '').slice(-10);
+      const cuName = String(user.name || user.Name || '').trim().toLowerCase();
+
+      const recUid = String(rec.UserID || rec.userId || rec.StudentID || rec.studentId || '').trim().toLowerCase();
+      if (recUid && recUid !== '-' && recUid !== 'guest') {
+        return Boolean(cuId) && recUid === cuId;
+      }
+      const recEmail = String(rec.Email || rec.email || rec.UserEmail || rec.userEmail || '').trim().toLowerCase();
+      if (recEmail && recEmail !== '-') {
+        return Boolean(cuEmail) && recEmail === cuEmail;
+      }
+      const recMobile = String(rec.Mobile || rec.mobile || rec.UserMobile || rec.userMobile || '').replace(/\D/g, '').slice(-10);
+      if (recMobile && recMobile.length >= 10) {
+        return Boolean(cuMobile) && recMobile === cuMobile;
+      }
+      const recName = String(rec.UserName || rec.userName || rec.StudentName || rec.studentName || '').trim().toLowerCase();
+      if (recName && recName !== '-') {
+        return Boolean(cuName) && recName === cuName;
+      }
+      return false;
+    }
+
+export function filterRecordsForCurrentUser(list, user = portalState.currentUser) {
+      if (!Array.isArray(list) || !user || !(user.userId || user.UserID)) return [];
+      return list.filter((rec) => isRecordOwnedByCurrentUser(rec, user));
+    }
+
 export function normalizeMaterialRecord(m) {
       if (!m || typeof m !== 'object') return m;
       const strFields = ['ID', 'id', 'Type', 'type', 'Subtab', 'Category', 'Title', 'Name', 'Word', 'ContentOrUrl', 'ThumbnailUrl', 'LogoUrl', 'AccessLevel', 'Medium', 'Difficulty', 'ExamDate', 'TargetDate', 'Details', 'Content'];
@@ -429,6 +460,44 @@ export function normalizeMaterialRecord(m) {
           m[k] = String(m[k]);
         }
       });
+      let extraMeta = null;
+      if (m.ExtraMetaJson && m.ExtraMetaJson !== '-') {
+        if (typeof m.ExtraMetaJson === 'object') {
+          extraMeta = m.ExtraMetaJson;
+        } else {
+          try { extraMeta = JSON.parse(String(m.ExtraMetaJson)); } catch (e) {}
+        }
+      }
+      const rawMetaStart = extraMeta && extraMeta.MediaStartTime !== undefined ? extraMeta.MediaStartTime : '';
+      const rawMetaEnd = extraMeta && extraMeta.MediaEndTime !== undefined ? extraMeta.MediaEndTime : '';
+      const cleanMetaStart = normalizeMediaClipTimeValue(rawMetaStart);
+      const cleanMetaEnd = normalizeMediaClipTimeValue(rawMetaEnd);
+      const cleanColStart = normalizeMediaClipTimeValue(m.MediaStartTime);
+      const cleanColEnd = normalizeMediaClipTimeValue(m.MediaEndTime);
+      if (cleanMetaStart || cleanColStart || m.MediaStartTime !== undefined) {
+        m.MediaStartTime = cleanMetaStart || cleanColStart || '';
+      }
+      if (cleanMetaEnd || cleanColEnd || m.MediaEndTime !== undefined) {
+        m.MediaEndTime = cleanMetaEnd || cleanColEnd || '';
+      }
+      if (extraMeta && typeof extraMeta === 'object') {
+        if (m.MediaStartTime) extraMeta.MediaStartTime = m.MediaStartTime;
+        if (m.MediaEndTime) extraMeta.MediaEndTime = m.MediaEndTime;
+        if (Array.isArray(extraMeta.MergedAudioTracks)) {
+          extraMeta.MergedAudioTracks = extraMeta.MergedAudioTracks.map((tr) => (
+            tr && typeof tr === 'object'
+              ? {
+                  ...tr,
+                  startTime: normalizeMediaClipTimeValue(tr.startTime),
+                  endTime: normalizeMediaClipTimeValue(tr.endTime)
+                }
+              : tr
+          ));
+        }
+        if (typeof m.ExtraMetaJson === 'string') {
+          try { m.ExtraMetaJson = JSON.stringify(extraMeta); } catch (e) {}
+        }
+      }
       return m;
     }
 
@@ -612,8 +681,13 @@ export function hydrateFastPortalCache() {
               if (portalState.globalData) portalState.globalData.subtabs = portalState.subtabsData;
             }
             if (Array.isArray(parsed.allTestHistoryList)) {
-              portalState.allTestHistoryList = parsed.allTestHistoryList;
+              portalState.allTestHistoryList = portalState.currentUser
+                ? filterRecordsForCurrentUser(parsed.allTestHistoryList, portalState.currentUser)
+                : parsed.allTestHistoryList;
               if (portalState.globalData) portalState.globalData.history = portalState.allTestHistoryList;
+            }
+            if (portalState.globalData && Array.isArray(portalState.globalData.userFeeReceipts) && portalState.currentUser) {
+              portalState.globalData.userFeeReceipts = filterRecordsForCurrentUser(portalState.globalData.userFeeReceipts, portalState.currentUser);
             }
             if (Array.isArray(parsed.adminUsers) && parsed.adminUsers.length > 0) {
               portalState.adminData = portalState.adminData || {};
@@ -1206,7 +1280,12 @@ export async function syncPortalDataInBackground(force = false) {
               portalState.globalData.feeConfig = dashRes.feeConfig;
             }
             if (Array.isArray(dashRes.userFeeReceipts)) {
-              portalState.globalData.userFeeReceipts = dashRes.userFeeReceipts;
+              const ownReceipts = portalState.currentUser
+                ? filterRecordsForCurrentUser(dashRes.userFeeReceipts, portalState.currentUser)
+                : dashRes.userFeeReceipts;
+              portalState.globalData.userFeeReceipts = typeof window.mergeManualZeroInvoicesForUser === 'function'
+                ? window.mergeManualZeroInvoicesForUser(ownReceipts, portalState.currentUser?.userId)
+                : ownReceipts;
             }
             if (dashRes.userCloudState && typeof applyUserCloudStateFromBackend === 'function') {
               applyUserCloudStateFromBackend(dashRes.userCloudState);
@@ -1254,7 +1333,19 @@ export async function syncPortalDataInBackground(force = false) {
               portalState.globalData.batchGroupMessages = dashRes.batchGroupMessages;
             }
             if (Array.isArray(dashRes.userHistory)) {
-              portalState.allTestHistoryList = dashRes.userHistory.slice().reverse();
+              const reversed = dashRes.userHistory.slice().reverse();
+              const filteredOwn = portalState.currentUser
+                ? filterRecordsForCurrentUser(reversed, portalState.currentUser)
+                : reversed;
+              portalState.allTestHistoryList = mergeHistoryTranscriptsPreservingCache(
+                filteredOwn,
+                portalState.allTestHistoryList
+              );
+              portalState.globalData.userHistory = portalState.allTestHistoryList;
+              portalState.globalData.history = portalState.allTestHistoryList;
+            }
+            if (dashRes.telegramConfig && typeof dashRes.telegramConfig === 'object' && typeof window.hydrateTelegramConfigFromServer === 'function') {
+              try { window.hydrateTelegramConfigFromServer(dashRes.telegramConfig); } catch (e) {}
             }
             if (dashRes.batchMetaMap && typeof dashRes.batchMetaMap === 'object') {
               window.rpBatchMetaMap = { ...(window.rpBatchMetaMap || {}), ...dashRes.batchMetaMap };
@@ -1470,8 +1561,15 @@ export async function fetchPublicFooterStats() {
         if (Array.isArray(res.scheduledLiveTests) && res.scheduledLiveTests.length > 0) {
           saveScheduledLiveTestsList(res.scheduledLiveTests, false);
         }
+        const tgCfg = res.telegramConfig || (res.stats && res.stats.telegramConfig);
+        if (tgCfg && typeof tgCfg === 'object' && typeof window.hydrateTelegramConfigFromServer === 'function') {
+          try { window.hydrateTelegramConfigFromServer(tgCfg); } catch (e) {}
+        }
       }
       if (typeof renderPromoBanner === 'function') renderPromoBanner();
+      if (typeof window.renderWebsiteTelegramChannelBanner === 'function') {
+        try { window.renderWebsiteTelegramChannelBanner(); } catch (e) {}
+      }
     }
 
 export const CLIENT_DEVICE_ID = (() => {
@@ -3558,22 +3656,29 @@ window.loadUserHistoryServerPage = async function (resetCursor = true) {
     }, true);
 
     if (res && res.success && Array.isArray(res.historyList)) {
+      const ownRows = mergeHistoryTranscriptsPreservingCache(
+        filterRecordsForCurrentUser(res.historyList, portalState.currentUser),
+        portalState.allTestHistoryList
+      );
       if (resetCursor) {
-        portalState.allTestHistoryList = res.historyList;
+        portalState.allTestHistoryList = ownRows;
       } else {
-        const seenIds = new Set(portalState.allTestHistoryList.map(h => String(h.TestID || h.testId || '')));
-        res.historyList.forEach(item => {
-          const tid = String(item.TestID || item.testId || '');
+        const seenIds = new Set(portalState.allTestHistoryList.map(h => String(h.HistoryID || h.historyId || h.TestID || h.testId || '')));
+        ownRows.forEach(item => {
+          const tid = String(item.HistoryID || item.historyId || item.TestID || item.testId || '');
           if (!tid || !seenIds.has(tid)) portalState.allTestHistoryList.push(item);
         });
       }
-      if (typeof portalState.globalData !== 'undefined' && portalState.globalData) portalState.globalData.history = portalState.allTestHistoryList;
+      if (typeof portalState.globalData !== 'undefined' && portalState.globalData) {
+        portalState.globalData.history = portalState.allTestHistoryList;
+        portalState.globalData.userHistory = portalState.allTestHistoryList;
+      }
       window._rpUserHistoryCursorState.nextCursor = res.nextCursor;
       window._rpUserHistoryCursorState.hasMore = Boolean(res.hasMore);
       const moreBtn = document.getElementById('btn-user-history-load-more');
       if (moreBtn) moreBtn.style.display = res.hasMore ? 'inline-flex' : 'none';
       if (typeof renderTestHistoryTable === 'function') renderTestHistoryTable();
-      safeNotify(`Loaded ${res.historyList.length} history record${res.historyList.length === 1 ? '' : 's'} from Google Sheets.`);
+      safeNotify(`Loaded ${ownRows.length} history record${ownRows.length === 1 ? '' : 's'} from Google Sheets.`);
     }
   };
 

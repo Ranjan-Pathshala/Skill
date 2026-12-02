@@ -1776,7 +1776,10 @@
             <label style="font-size: 11.5px; font-weight: 700;">Banner Message <span class="required-star">*</span></label>
             <input type="text" id="date-banner-text-input" class="form-control" placeholder="Enter message for this date...">
           </div>
-          <button type="button" class="btn btn-primary btn-sm" onclick="handleSaveDateSpecificBanner()"><i class="fa-solid fa-plus"></i> Add Date Banner</button>
+          <div style="display: flex; gap: 6px; align-items: center;">
+            <button type="button" id="date-banner-save-btn" class="btn btn-primary btn-sm" onclick="handleSaveDateSpecificBanner()"><i class="fa-solid fa-plus"></i> Add Date Banner</button>
+            <button type="button" id="date-banner-cancel-edit-btn" class="btn btn-secondary btn-sm" style="display: none;" onclick="cancelEditDateSpecificBanner()">Cancel</button>
+          </div>
         </div>
         <div id="admin-date-banners-table-container" style="overflow-x: auto; margin-bottom: 14px;"></div>
       </div>
@@ -1880,7 +1883,10 @@
         </div>
 
         <div style="display: flex; justify-content: flex-end; gap: 8px; margin-top: 12px; flex-wrap: wrap;">
-          <button type="button" class="btn btn-primary btn-sm" onclick="if(typeof addSlideToDashboardCarouselDraft==='function') addSlideToDashboardCarouselDraft()">
+          <button type="button" id="dash-banner-cancel-slide-edit-btn" class="btn btn-secondary btn-sm" style="display: none;" onclick="if(typeof cancelEditAdminDashBannerSlide==='function') cancelEditAdminDashBannerSlide()">
+            <i class="fa-solid fa-xmark"></i> Cancel Slide Edit
+          </button>
+          <button type="button" id="dash-banner-add-slide-btn" class="btn btn-primary btn-sm" onclick="if(typeof addSlideToDashboardCarouselDraft==='function') addSlideToDashboardCarouselDraft()">
             <i class="fa-solid fa-plus"></i> Add Slide to Carousel Deck
           </button>
         </div>
@@ -2257,12 +2263,16 @@
                 <input type="url" id="suite-telegram-channel-link" class="form-control" style="font-size: 11.5px;" placeholder="🔗 Telegram Channel Link (https://t.me/yourchannel)">
                 <input type="text" id="suite-telegram-chat-id" class="form-control" style="font-size: 11.5px;" placeholder="🆔 Channel/Group ID (@channel or -100...)">
               </div>
-              <div style="display: grid; grid-template-columns: 1fr auto; gap: 6px; margin-bottom: 8px; align-items: center;">
+              <div style="display: grid; grid-template-columns: 1fr auto auto; gap: 6px; margin-bottom: 8px; align-items: center;">
                 <input type="password" id="suite-telegram-bot-token" class="form-control" style="font-size: 11.5px;" placeholder="🤖 Telegram Bot Token (123456:ABC-DEF...)">
-                <button type="button" class="btn btn-primary btn-sm" style="background: #0f766e; border-color: #0f766e; white-space: nowrap;" onclick="saveAdminTelegramChannelConfig()">
+                <button type="button" id="suite-telegram-save-btn" class="btn btn-primary btn-sm" style="background: #0f766e; border-color: #0f766e; white-space: nowrap;" onclick="saveAdminTelegramChannelConfig()">
                   <i class="fa-solid fa-floppy-disk"></i> Save Channel &amp; Bot
                 </button>
+                <button type="button" id="suite-telegram-cancel-edit-btn" class="btn btn-secondary btn-sm" style="display: none; white-space: nowrap;" onclick="if(typeof window.cancelEditAdminTelegramChannelConfig==='function') window.cancelEditAdminTelegramChannelConfig()">
+                  Cancel
+                </button>
               </div>
+              <div id="suite-telegram-saved-config-box" style="margin-bottom: 8px;"></div>
               <label style="display: flex; align-items: center; gap: 6px; font-size: 11px; font-weight: 700; color: var(--secondary); margin-bottom: 8px; cursor: pointer;">
                 <input type="checkbox" id="suite-telegram-auto-send-toggle" checked onchange="saveAdminTelegramChannelConfig(true)">
                 <span>Automatically send New Study Uploads, Live Scheduled Exams, Notices, Homework &amp; Fee Receipts to Telegram Channel</span>
