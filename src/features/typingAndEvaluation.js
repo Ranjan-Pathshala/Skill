@@ -2831,23 +2831,27 @@ export function renderTestHistoryTable() {
   paginatedList.forEach((h, index) => {
     const globalIndex = startIndex + index;
     const localDateDisplay = formatLocalDate(h.Date || h.date) || '-';
+    const safeLocalDateDisplay = escapeHtml(localDateDisplay);
     const submittedTimestamp = h.submissionTime || h.submissionTimeFormatted || h.TimeUsed || h.timeUsed || '-';
+    const safeSubmittedTimestamp = escapeHtml(submittedTimestamp);
     const accuracy = parseFloat(h.AccuracyPercentage || h.accuracyPercentage || 0);
     
     const marks = h.MarksObtained ?? h.marksObtained ?? h.Marks ?? h.marks ?? '-';
     const totalMarks = h.TotalMarks ?? h.totalMarks ?? 100;
     const status = h.Status || h.status || 'FAILED';
+    const safeStatus = escapeHtml(status);
     const examName = h.ExamName || h.examName || '-';
+    const safeExamName = escapeHtml(examName);
 
     // 👉 REQUIREMENT #3: Check if this record is a Live Scheduled Test whose result is still locked until endTime / publishTime
     const publishMs = Number(h.liveResultPublishTimeMs || 0);
     const isResultLocked = publishMs > 0 && Date.now() < publishMs && portalState.currentUser?.role !== 'admin' && portalState.currentUser?.role !== 'superadmin';
     if (isResultLocked) {
-      const unlockStr = new Date(publishMs).toLocaleString([], { dateStyle: 'short', timeStyle: 'short' });
+      const unlockStr = escapeHtml(new Date(publishMs).toLocaleString([], { dateStyle: 'short', timeStyle: 'short' }));
       html += `
         <tr>
-          <td>${localDateDisplay}</td>
-          <td><strong>🔴 LIVE: ${examName}</strong></td>
+          <td>${safeLocalDateDisplay}</td>
+          <td><strong>🔴 LIVE: ${safeExamName}</strong></td>
           <td colspan="6" style="text-align:center; color:#b45309; font-weight:700; background:rgba(245,158,11,0.08);">
             🔒 Live Test Result Locked — Displays on ${unlockStr}
           </td>
@@ -2865,29 +2869,29 @@ export function renderTestHistoryTable() {
       const cbtWrong = h.wrongCount ?? h.WrongTyped ?? h.wrongTyped ?? 0;
       const cbtSkipped = h.unansweredCount ?? h.WordLeft ?? h.wordLeft ?? 0;
       const cbtTotalQ = h.TotalWord ?? h.totalWord ?? (Number(cbtCorrect) + Number(cbtWrong) + Number(cbtSkipped));
-      const cbtDurLabel = h.TimeDuration || h.timeDuration || '20 Mins';
+      const cbtDurLabel = escapeHtml(h.TimeDuration || h.timeDuration || '20 Mins');
       html += `
         <tr style="background: rgba(124, 58, 237, 0.03);">
-          <td>${localDateDisplay}</td>
+          <td>${safeLocalDateDisplay}</td>
           <td>
             <span class="subtab-badge" style="background:rgba(124,58,237,0.14); color:#7c3aed; border:1px solid rgba(124,58,237,0.3); margin-right:4px;">🖥️ CBT EXAM</span>
-            <strong>${examName}</strong>
+            <strong>${safeExamName}</strong>
           </td>
           <td>
-            <span style="color:#16a34a; font-weight:800;">✔ ${cbtCorrect} Correct</span> |
-            <span style="color:#dc2626; font-weight:800;">✖ ${cbtWrong} Wrong</span> |
-            <span style="color:var(--text-muted); font-weight:700;">⚪ ${cbtSkipped} Skipped</span>
-            <small style="display:block; color:var(--text-muted);">(${cbtTotalQ} Total Questions)</small>
+            <span style="color:#16a34a; font-weight:800;">✔ ${escapeHtml(cbtCorrect)} Correct</span> |
+            <span style="color:#dc2626; font-weight:800;">✖ ${escapeHtml(cbtWrong)} Wrong</span> |
+            <span style="color:var(--text-muted); font-weight:700;">⚪ ${escapeHtml(cbtSkipped)} Skipped</span>
+            <small style="display:block; color:var(--text-muted);">(${escapeHtml(cbtTotalQ)} Total Questions)</small>
           </td>
           <td colspan="2" style="text-align:center;">
             <span style="background:rgba(124,58,237,0.12); color:#7c3aed; padding:4px 10px; border-radius:999px; font-weight:800; font-size:11px;">
               🎯 Objective CBT Exam (${cbtDurLabel})
             </span>
           </td>
-          <td><strong>${accuracy}%</strong></td>
-          <td><strong style="color:#7c3aed;">${marks} / ${totalMarks}</strong></td>
-          <td>${submittedTimestamp}</td>
-          <td><span class="role-badge" style="background: ${status === 'PASSED' || status === 'COMPLETED' ? 'var(--success)' : 'var(--danger)'};">${status}</span></td>
+          <td><strong>${escapeHtml(accuracy)}%</strong></td>
+          <td><strong style="color:#7c3aed;">${escapeHtml(marks)} / ${escapeHtml(totalMarks)}</strong></td>
+          <td>${safeSubmittedTimestamp}</td>
+          <td><span class="role-badge" style="background: ${status === 'PASSED' || status === 'COMPLETED' ? 'var(--success)' : 'var(--danger)'};">${safeStatus}</span></td>
           <td><button class="btn btn-sm btn-primary" style="background:#7c3aed;" onclick="openTestComparison(${globalIndex})"><i class="fa-solid fa-square-poll-vertical"></i> View CBT Scorecard</button></td>
         </tr>
       `;
@@ -2918,26 +2922,26 @@ export function renderTestHistoryTable() {
     const userGross = h.userTimeGrossSpeed ?? Math.round(totalTyped / userMinutes);
     const userNet = h.userTimeNetSpeed ?? Math.round(correctWords / userMinutes);
 
-    let col3Content = `${adminGross} WPM`;
-    let col4Content = `${adminNet} WPM`;
+    let col3Content = `${escapeHtml(adminGross)} WPM`;
+    let col4Content = `${escapeHtml(adminNet)} WPM`;
 
     if (useTimeToggle) {
-      col3Content = `<span style="color: var(--primary); font-weight: 700;">${timeTakenStr || (userMinutes + ' mins')}</span>`;
-      col4Content = `Gross: ${userGross} | Net: ${userNet} WPM`;
+      col3Content = `<span style="color: var(--primary); font-weight: 700;">${escapeHtml(timeTakenStr || (userMinutes + ' mins'))}</span>`;
+      col4Content = `Gross: ${escapeHtml(userGross)} | Net: ${escapeHtml(userNet)} WPM`;
     }
 
     html += `
       <tr>
-        <td>${localDateDisplay}</td>
-        <td><strong>${examName}</strong></td>
-        <td><strong style="color: var(--success);">${correctWords}</strong> / ${totalWords || '-'}</td>
+        <td>${safeLocalDateDisplay}</td>
+        <td><strong>${safeExamName}</strong></td>
+        <td><strong style="color: var(--success);">${escapeHtml(correctWords)}</strong> / ${escapeHtml(totalWords || '-')}</td>
         <td>${col3Content}</td>
         <td>${col4Content}</td>
-        <td>${accuracy}%</td>
-        <td>${marks} / ${totalMarks}</td>
-        <td>${submittedTimestamp}</td>
-        <td><span class="role-badge" style="background: ${status === 'PASSED' ? 'var(--success)' : 'var(--danger)'};">${status}</span></td>
-        <td><button class="btn btn-sm btn-primary" onclick="openTestComparison(${globalIndex})">View Material & Typed</button></td>
+        <td>${escapeHtml(accuracy)}%</td>
+        <td>${escapeHtml(marks)} / ${escapeHtml(totalMarks)}</td>
+        <td>${safeSubmittedTimestamp}</td>
+        <td><span class="role-badge" style="background: ${status === 'PASSED' ? 'var(--success)' : 'var(--danger)'};">${safeStatus}</span></td>
+        <td><button class="btn btn-sm btn-primary" onclick="openTestComparison(${globalIndex})">View Material &amp; Typed</button></td>
       </tr>
     `;
   });
@@ -3922,7 +3926,7 @@ export function openTestComparison(indexOrItem, _isAsyncHydrated = false) {
     enterImmersiveFullscreenLock('comparison');
   }
 
-  if ((!refText || !userText) && !_isAsyncHydrated && portalState.currentUser && typeof apiCall === 'function') {
+  if ((!refText || !userText) && !_isAsyncHydrated && historyItem.HasFullTranscript !== false && portalState.currentUser && typeof apiCall === 'function') {
     apiCall('getTestHistoryDetail', {
       userId: historyItem.UserID || historyItem.userId || portalState.currentUser.userId,
       historyId: historyItem.HistoryID || historyItem.historyId || historyItem.TestID || historyItem.testId || '',

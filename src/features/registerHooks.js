@@ -457,24 +457,4 @@ export function registerPortalHooks() {
       if (typeof window.renderDedicatedCbtRevisionTab === 'function') window.renderDedicatedCbtRevisionTab();
     } catch (_e) {}
   });
-
-  // 10. Telegram Auto-Dispatch on Successful API Writes
-  portalHooks.on('afterApiSuccess', (action, payload = {}) => {
-    if (typeof window.autoDispatchTelegramPortalData !== 'function') return;
-    try {
-      if (action === 'uploadMaterial' || action === 'addMaterial' || action === 'saveMaterial') {
-        window.autoDispatchTelegramPortalData('NEW STUDY MATERIAL', `Uploaded "${payload.title || payload.Title || 'New Practice Material'}" in ${payload.type || payload.Type || 'Portal Library'}`);
-      } else if (action === 'scheduleLiveTest' || action === 'saveScheduledLiveTest') {
-        window.autoDispatchTelegramPortalData('LIVE SCHEDULED EXAM', `"${payload.title || 'Live Portal Exam'}" scheduled for ${payload.startTime || 'Upcoming Slot'}`);
-      } else if (action === 'saveAnnouncement' || action === 'addAnnouncement') {
-        window.autoDispatchTelegramPortalData('OFFICIAL NOTICE', `${payload.title || payload.message || 'New Notice Posted on Command Deck'}`);
-      } else if (action === 'saveHomework' || action === 'assignHomework') {
-        window.autoDispatchTelegramPortalData('DAILY HOMEWORK', `Assigned: ${payload.title || payload.task || 'New Daily Practice Task'}`);
-      } else if (action === 'saveFeeInstallmentRecord') {
-        window.autoDispatchTelegramPortalData('FEE RECEIPT ISSUED', `Receipt ${payload.receiptNo} generated for ${payload.studentName} (₹${payload.amountPaid})`);
-      } else if (action === 'saveTestHistory' && payload && payload.examName) {
-        window.autoDispatchTelegramPortalData('EXAM SCORECARD', `${payload.userName || 'Candidate'} completed ${payload.examName} (${payload.netSpeed || 0} WPM • ${payload.accuracyPercentage || 0}% Accuracy)`);
-      }
-    } catch (_err) {}
-  });
 }

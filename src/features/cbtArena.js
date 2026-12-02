@@ -1038,13 +1038,22 @@ export function submitCbtExam() {
           : `<span style="background:rgba(16,185,129,0.12); color:#059669; padding:2px 8px; border-radius:999px; font-size:10.5px; font-weight:800;">⚡ Optimal Pace (${qTimeSec}s vs Topper ${topperSec}s)</span>`;
 
         const shortcutNote = q.shortcutTrick || q.explanation || 'Use option elimination and core concept verification for rapid 12-second solving.';
+        const safeSection = escapeHtml(q.section || 'General');
+        const safeSubTopic = escapeHtml(subTopicTag);
+        const safeQEn = escapeHtml(q.qEn || q.q || '');
+        const safeQHi = q.qHi && q.qHi !== q.qEn ? escapeHtml(q.qHi) : '';
+        const safeCorrectOpt = escapeHtml((q.optionsEn || q.options || [])[q.correctIndex] ?? '');
+        const safeUserOpt = (userAns !== undefined && userAns !== q.correctIndex)
+          ? escapeHtml((q.optionsEn || q.options || [])[userAns] ?? '')
+          : '';
+        const safeShortcutNote = escapeHtml(shortcutNote);
 
         reviewHtml += `
           <div style="padding: 14px; border-radius: 10px; border: 1px solid ${isTimeTrap ? 'rgba(225,29,72,0.45)' : 'var(--border)'}; margin-bottom: 12px; background: var(--background);">
             <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:6px; margin-bottom:8px;">
               <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
-                <strong>Q.${idx + 1} (${q.section})</strong>
-                <span style="background:rgba(99,102,241,0.12); color:#4f46e5; padding:2px 8px; border-radius:999px; font-size:10.5px; font-weight:800;"><i class="fa-solid fa-tag"></i> ${subTopicTag}</span>
+                <strong>Q.${idx + 1} (${safeSection})</strong>
+                <span style="background:rgba(99,102,241,0.12); color:#4f46e5; padding:2px 8px; border-radius:999px; font-size:10.5px; font-weight:800;"><i class="fa-solid fa-tag"></i> ${safeSubTopic}</span>
                 ${timeTrapBadgeHtml}
               </div>
               <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
@@ -1054,17 +1063,17 @@ export function submitCbtExam() {
                 </button>
               </div>
             </div>
-            <div style="font-size:14px; font-weight:600; margin-bottom:8px;">${q.qEn || q.q}</div>
-            ${q.qHi && q.qHi !== q.qEn ? `<div style="font-size:12.5px; color:var(--text-muted); margin-bottom:8px;">🇮🇳 ${q.qHi}</div>` : ''}
-            <div style="font-size:12px; color:#16a34a; font-weight:700;">✔ Correct Option: (${String.fromCharCode(65 + q.correctIndex)}) ${(q.optionsEn || q.options || [])[q.correctIndex]}</div>
-            ${userAns !== undefined && userAns !== q.correctIndex ? `<div style="font-size:12px; color:#dc2626; font-weight:700;">✖ Your Answer: (${String.fromCharCode(65 + userAns)}) ${(q.optionsEn || q.options || [])[userAns]}</div>` : ''}
+            <div style="font-size:14px; font-weight:600; margin-bottom:8px;">${safeQEn}</div>
+            ${safeQHi ? `<div style="font-size:12.5px; color:var(--text-muted); margin-bottom:8px;">🇮🇳 ${safeQHi}</div>` : ''}
+            <div style="font-size:12px; color:#16a34a; font-weight:700;">✔ Correct Option: (${String.fromCharCode(65 + q.correctIndex)}) ${safeCorrectOpt}</div>
+            ${userAns !== undefined && userAns !== q.correctIndex ? `<div style="font-size:12px; color:#dc2626; font-weight:700;">✖ Your Answer: (${String.fromCharCode(65 + userAns)}) ${safeUserOpt}</div>` : ''}
             <div style="display:flex; gap:14px; flex-wrap:wrap; font-size:11px; font-weight:700; color:var(--secondary); background:var(--surface); padding:6px 10px; border-radius:8px; border:1px solid var(--border); margin-top:8px;">
               <span>⏱️ Your Time: <strong>${qTimeSec}s</strong></span>
               <span>👥 Batch Avg: <strong>${batchAvgSec}s</strong></span>
               <span style="color:#059669;">🏆 Topper #1 Time: <strong>${topperSec}s</strong></span>
             </div>
             <div style="font-size:12px; color:var(--text-muted); margin-top:8px; padding:8px 10px; background:rgba(79,70,229,0.05); border-left:3px solid #4f46e5; border-radius:6px;">
-              <strong>💡 Concept Solution &amp; Shortcut Trick:</strong> ${shortcutNote}
+              <strong>💡 Concept Solution &amp; Shortcut Trick:</strong> ${safeShortcutNote}
             </div>
           </div>
         `;
@@ -1124,14 +1133,15 @@ export function submitCbtExam() {
       window.activeScheduledLiveTestEndTime = null;
       window.activeScheduledLiveTestObj = null;
 
+      const safeTestTitle = escapeHtml(portalState.activeCbtTest.title || 'CBT Mock Test');
       if (resSec) {
         resSec.style.display = 'block';
         if (liveResultPublishTimeMs > 0 && Date.now() < liveResultPublishTimeMs) {
-          const pubStr = new Date(liveResultPublishTimeMs).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' });
+          const pubStr = escapeHtml(new Date(liveResultPublishTimeMs).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' }));
           resSec.innerHTML = `
             <div style="display:flex; flex-direction:column; align-items:center; justify-content:center; padding:36px 24px; text-align:center; background:var(--surface); border:2px solid var(--primary); border-radius:16px;">
               <h3 style="color:var(--primary); margin-bottom:8px;">🔴 Live CBT Exam Submitted!</h3>
-              <p style="font-size:14px; color:var(--text-muted); margin-bottom:14px;">Your responses for <strong>${portalState.activeCbtTest.title}</strong> have been saved.</p>
+              <p style="font-size:14px; color:var(--text-muted); margin-bottom:14px;">Your responses for <strong>${safeTestTitle}</strong> have been saved.</p>
               <div style="background:rgba(245,158,11,0.12); border:1px solid rgba(245,158,11,0.4); color:#b45309; padding:12px 18px; border-radius:10px; font-size:13px; font-weight:700; margin-bottom:18px;">
                 🔒 As configured by Admin Panel, the CBT Scorecard & Solutions will be displayed at: <strong>${pubStr}</strong>
               </div>
@@ -1141,7 +1151,7 @@ export function submitCbtExam() {
         } else {
           resSec.innerHTML = `
             <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px; margin-bottom:18px;">
-              <h3 style="margin:0; color:var(--primary);"><i class="fa-solid fa-square-poll-vertical"></i> Testbook CBT Scorecard: ${portalState.activeCbtTest.title}</h3>
+              <h3 style="margin:0; color:var(--primary);"><i class="fa-solid fa-square-poll-vertical"></i> Testbook CBT Scorecard: ${safeTestTitle}</h3>
               <button class="btn btn-secondary" onclick="exitCbtExam()"><i class="fa-solid fa-arrow-left"></i> Back to CBT Mock Catalog</button>
             </div>
             <div class="grid-cards" style="grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); margin-bottom: 16px;">

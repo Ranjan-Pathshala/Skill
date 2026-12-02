@@ -7,6 +7,7 @@
 import { portalState } from '../core/state.ts';
 import { onDomReady, onWindowLoad } from '../core/domReady.ts';
 import { escapeHtml, formatLocalDate, getLocalDateString } from '../utils/formatting.ts';
+import { shouldTriggerAntiScreenshotCurtain } from '../utils/permissions.ts';
 import { getBatchGroupMessagesMap, getInstituteBatchesList, getUserAssignedBatchesList, getUserMonitorBatchesList, isUserMonitorForBatch, loadAdminData, renderAdminUsers, renderDashboardBatchMonitoringHub, saveBatchGroupMessagesMap, userHasBatchAssigned } from './adminPanel.js';
 import { apiCall, showToast } from './apiAndCore.js';
 import { makeCommandDeckShowAllData, renderD3WeeklyProgressHeatmap, renderDailyPracticeGoalUI, renderDashboardUI, renderUserPerformanceChart, setupDedicatedTabsAndMoveSections, switchAdminInnerSubtab } from './dashboardAndProfile.js';
@@ -1515,6 +1516,7 @@ window.renderSavedTelegramConfigSummary = function() {
   };
 
 window.editAdminTelegramChannelConfig = function() {
+    window._isEditingTelegramConfig = true;
     let cfg = window._rpTelegramChannelConfig || null;
     if (!cfg) {
       try { cfg = JSON.parse(localStorage.getItem('rp_telegram_channel_config_v1') || '{}'); } catch (e) { cfg = {}; }
@@ -1545,6 +1547,7 @@ window.editAdminTelegramChannelConfig = function() {
   };
 
 window.cancelEditAdminTelegramChannelConfig = function() {
+    window._isEditingTelegramConfig = false;
     const linkEl = document.getElementById('suite-telegram-channel-link');
     const chatEl = document.getElementById('suite-telegram-chat-id');
     const tokEl = document.getElementById('suite-telegram-bot-token');
@@ -1565,6 +1568,7 @@ window.clearAdminTelegramChannelConfig = function(skipConfirm = false) {
       window.rpConfirmDelete('Clear Telegram Config?', 'Remove the saved Telegram Channel Link, Chat ID, and Bot configuration?', () => window.clearAdminTelegramChannelConfig(true));
       return;
     }
+    window._isEditingTelegramConfig = false;
     const emptyCfg = { channelLink: '', chatId: '', hasBotToken: false, autoSendEnabled: false, updatedAt: new Date().toISOString() };
     window._rpTelegramChannelConfig = emptyCfg;
     try { localStorage.removeItem('rp_telegram_channel_config_v1'); } catch (e) {}
@@ -1639,11 +1643,16 @@ window.saveAdminTelegramChannelConfig = async function(silentToggle = false) {
     const botToken = ((botTokenEl || {}).value || '').trim();
     const autoSendEnabled = autoSendEl ? Boolean(autoSendEl.checked) : true;
 
-    const channelLink = silentToggle ? (typedLink || prev.channelLink || '') : (typedLink || prev.channelLink || '');
-    const chatId = silentToggle ? (typedChatId || prev.chatId || '') : (typedChatId || prev.chatId || '');
+    const isExplicitEdit = Boolean(window._isEditingTelegramConfig);
+    const channelLink = silentToggle ? (prev.channelLink || '') : (isExplicitEdit ? typedLink : (typedLink || prev.channelLink || ''));
+    const chatId = silentToggle ? (prev.chatId || '') : (isExplicitEdit ? typedChatId : (typedChatId || prev.chatId || ''));
 
-    if (!silentToggle && !typedLink && !typedChatId && !botToken) {
+    if (!silentToggle && !isExplicitEdit && !typedLink && !typedChatId && !botToken) {
       if (typeof showToast === 'function') showToast('⚠️ Enter a Telegram Channel Link, Chat ID, or Bot Token to save.');
+      return;
+    }
+    if (!silentToggle && isExplicitEdit && !typedLink && !typedChatId && !botToken && !prev.hasBotToken) {
+      if (typeof showToast === 'function') showToast('⚠️ Enter a Telegram Channel Link, Chat ID, or Bot Token to save (or click Clear to remove all).');
       return;
     }
 
@@ -1814,17 +1823,33 @@ onDomReady(function() {
       document.body.classList.remove('rp-screenshot-shield-active');
     };
 
-    // 1. Block Desktop & Mobile Hardware Screenshot Keys (PrintScreen, Win+Shift+S, Cmd+Shift+3/4/5, Ctrl+P, Ctrl+S)
+    // 1. Block Desktop & Mobile Hardware Screenshot Keys (scoped so Admin / normal inputs aren't accidentally blurred on Ctrl+S)
     window.addEventListener('keydown', function(e) {
-      const key = (e.key || '').toLowerCase();
-      const isPrintScreen = e.key === 'PrintScreen' || e.keyCode === 44;
-      const isMacShot = e.metaKey && e.shiftKey && ['3', '4', '5', 's'].includes(key);
-      const isWinSnip = (e.metaKey || e.ctrlKey) && e.shiftKey && key === 's';
-      const isPrintOrSave = (e.ctrlKey || e.metaKey) && (key === 'p' || key === 's');
-      if (isPrintScreen || isMacShot || isWinSnip || isPrintOrSave) {
+      const targetEl = e.target && e.target.nodeType === 1 ? e.target : null;
+      const isEditableTarget = Boolean(targetEl && targetEl.closest('input, textarea, select, [contenteditable="true"]'));
+      const activeModalIds = ['pdf-viewer-modal', 'reference-video-modal', 'universal-media-modal', 'test-modal', 'cbt-active-interface'];
+      const inProtectedModal = activeModalIds.some((id) => {
+        const el = document.getElementById(id);
+        return Boolean(el && window.getComputedStyle(el).display !== 'none');
+      });
+      const activeView = typeof currentActiveViewName === 'function' ? currentActiveViewName() : '';
+      const decision = shouldTriggerAntiScreenshotCurtain({
+        key: e.key,
+        keyCode: e.keyCode,
+        ctrlKey: e.ctrlKey,
+        metaKey: e.metaKey,
+        shiftKey: e.shiftKey,
+        userRole: portalState.currentUser?.role || portalState.currentUser?.Role || '',
+        activeView,
+        inProtectedModal,
+        isEditableTarget,
+      });
+      if (decision.block) {
         e.preventDefault();
         e.stopPropagation();
-        window.triggerAntiScreenshotCurtain('Screenshot shortcut blocked by DRM Shield', 3200);
+        if (decision.triggerCurtain) {
+          window.triggerAntiScreenshotCurtain(decision.reason || 'Screenshot shortcut blocked by DRM Shield', 3200);
+        }
         return false;
       }
     }, true);

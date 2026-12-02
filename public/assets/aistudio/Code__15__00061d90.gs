@@ -1008,19 +1008,46 @@ function dispatchServerTelegramNotificationSafe(title, bodyText, tagLabel) {
 
 function formatAudioMmSsValue(val) {
   if (val === undefined || val === null || val === '') return '-';
-  if (val instanceof Date && !isNaN(val.getTime())) {
-    var hh = val.getHours();
-    var mm = val.getMinutes();
-    var ss = val.getSeconds();
-    if (hh > 0 && ss === 0) {
+  function formatTimePartsFromDate(d) {
+    var hh = d.getHours();
+    var mm = d.getMinutes();
+    var ss = d.getSeconds();
+    if (ss === 0) {
       return (hh < 10 ? '0' : '') + hh + ':' + (mm < 10 ? '0' : '') + mm;
+    }
+    if (hh === 0) {
+      return (mm < 10 ? '0' : '') + mm + ':' + (ss < 10 ? '0' : '') + ss;
     }
     var totalMins = (hh * 60) + mm;
     return (totalMins < 10 ? '0' : '') + totalMins + ':' + (ss < 10 ? '0' : '') + ss;
   }
+  if (val instanceof Date && !isNaN(val.getTime())) {
+    return formatTimePartsFromDate(val);
+  }
   var s = String(val).trim();
   if (!s || s === '-') return '-';
   if (s.charAt(0) === "'") s = s.slice(1).trim();
+  if (/1899-12-2[89]|1899-12-3[01]|^\d{4}-\d{2}-\d{2}[T\s]\d{2}:\d{2}|GMT|UTC|\b1899\b/i.test(s)) {
+    var isUtcIso = /T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z$/i.test(s);
+    var explicitTimeMatch = !isUtcIso ? s.match(/\b(\d{1,2}):(\d{2}):(\d{2})\b/) : null;
+    if (explicitTimeMatch) {
+      var eh = parseInt(explicitTimeMatch[1], 10);
+      var em = parseInt(explicitTimeMatch[2], 10);
+      var es = parseInt(explicitTimeMatch[3], 10);
+      if (es === 0) {
+        return (eh < 10 ? '0' : '') + eh + ':' + (em < 10 ? '0' : '') + em;
+      }
+      if (eh === 0) {
+        return (em < 10 ? '0' : '') + em + ':' + (es < 10 ? '0' : '') + es;
+      }
+      var eTotalMins = (eh * 60) + em;
+      return (eTotalMins < 10 ? '0' : '') + eTotalMins + ':' + (es < 10 ? '0' : '') + es;
+    }
+    var parsedDt = new Date(s);
+    if (!isNaN(parsedDt.getTime())) {
+      return formatTimePartsFromDate(parsedDt);
+    }
+  }
   var numOnly = Number(s);
   if (/^\d+(?:\.\d+)?$/.test(s) && !isNaN(numOnly) && numOnly >= 0) {
     var whole = Math.floor(numOnly);
@@ -1341,6 +1368,18 @@ function setRowNamedColumns(sheet, sheetName, rowIndex, colMap) {
     }
     sheet.getRange(rowIndex, idx + 1).setValue(colMap[colName]);
   }
+}
+
+function appendMappedSheetRow(sheet, sheetName, colMap) {
+  if (!sheet || !colMap) return;
+  var headers = ensureSheetHeadersCached(sheet, sheetName);
+  var rowArr = [];
+  for (var h = 0; h < headers.length; h++) {
+    var col = String(headers[h] || '').trim();
+    rowArr.push(colMap[col] !== undefined && colMap[col] !== null && colMap[col] !== '' ? colMap[col] : '-');
+  }
+  sheet.appendRow(rowArr);
+  DbConnectionManager.markDirty(sheetName);
 }
 
 function normalizeFeeStatusLabel(rawStatus) {
@@ -3739,21 +3778,21 @@ function handleUploadMaterial(payload) {
   var id = 'MAT-' + Date.now();
 
   if (normalizedType === 'homework') {
-    sheet.appendRow([
-      id, 
-      defaultDash(payload.targetDate), 
-      sanitizeInput(payload.title), 
-      sanitizeInput(payload.details || payload.contentOrUrl), 
-      new Date().toISOString(),
-      defaultDash(payload.targetBatch || 'ALL_BATCHES')
-    ]);
+    appendMappedSheetRow(sheet, 'HOMEWORK', {
+      'ID': id,
+      'TargetDate': defaultDash(payload.targetDate),
+      'Title': sanitizeInput(payload.title),
+      'Details': sanitizeInput(payload.details || payload.contentOrUrl),
+      'CreatedDate': new Date().toISOString(),
+      'TargetBatch': defaultDash(payload.targetBatch || 'ALL_BATCHES')
+    });
   } else if (normalizedType === 'announcement') {
-    sheet.appendRow([
-      id, 
-      sanitizeInput(payload.title), 
-      sanitizeInput(payload.contentOrUrl || payload.content), 
-      new Date().toISOString()
-    ]);
+    appendMappedSheetRow(sheet, 'ANNOUNCEMENTS', {
+      'ID': id,
+      'Title': sanitizeInput(payload.title),
+      'Content': sanitizeInput(payload.contentOrUrl || payload.content),
+      'PostedDate': new Date().toISOString()
+    });
   } else {
     var metaObj = {};
     if (payload.extraMetaJson && payload.extraMetaJson !== '-') {
@@ -3789,34 +3828,34 @@ function handleUploadMaterial(payload) {
     if (metaObj.HardWords) notesSummary.push('HardWords: ' + String(metaObj.HardWords).slice(0, 300));
     var additionalNotesStr = notesSummary.length ? notesSummary.join(' | ') : '-';
 
-    sheet.appendRow([
-      id,
-      defaultDash(String(payload.materialType || '').trim()),
-      sanitizeInput(payload.subtab ? String(payload.subtab).trim() : '-'),
-      sanitizeInput(payload.category || '-'),
-      sanitizeInput(payload.title || '-'),
-      safeSheetCellValue(sanitizeInput(formatDriveUrl(payload.contentOrUrl || '-')), 48500),
-      safeSheetCellValue(sanitizeInput(formatDriveUrl(payload.thumbnailUrl || '-')), 48500),
-      safeSheetCellValue(sanitizeInput(formatDriveUrl(payload.logoUrl || '-')), 48500),
-      defaultDash(payload.accessLevel || 'user'),
-      new Date().toISOString(),
-      defaultDash(payload.medium || 'English'),
-      defaultDash(payload.difficulty || 'Medium'),
-      defaultDash(payload.examDate || getScriptLocalDate()),
-      defaultDash(payload.timeLimit || 5),
-      safeSheetCellValue(finalExtraMeta, 48500),
-      defaultDash(metaObj.TargetBatch || 'ALL_BATCHES'),
-      sanitizeInput(metaObj.Description || payload.description || '-'),
-      defaultDash(metaObj.CbtEvalRuleKey || '-'),
-      metaObj.QuestionsCount !== undefined ? metaObj.QuestionsCount : '-',
-      formatAudioMmSsForSheetWrite(metaObj.MediaStartTime || '-'),
-      formatAudioMmSsForSheetWrite(metaObj.MediaEndTime || '-'),
-      safeSheetCellValue(mergedTracksReadable, 10000),
-      defaultDash(metaObj.PublishAt || '-'),
-      defaultDash(metaObj.ExpireAt || '-'),
-      defaultDash(metaObj.AutoDeleteDays || '-'),
-      safeSheetCellValue(additionalNotesStr, 10000)
-    ]);
+    appendMappedSheetRow(sheet, 'MATERIALS', {
+      'ID': id,
+      'Type': defaultDash(String(payload.materialType || '').trim()),
+      'Subtab': sanitizeInput(payload.subtab ? String(payload.subtab).trim() : '-'),
+      'Category': sanitizeInput(payload.category || '-'),
+      'Title': sanitizeInput(payload.title || '-'),
+      'ContentOrUrl': safeSheetCellValue(sanitizeInput(formatDriveUrl(payload.contentOrUrl || '-')), 48500),
+      'ThumbnailUrl': safeSheetCellValue(sanitizeInput(formatDriveUrl(payload.thumbnailUrl || '-')), 48500),
+      'LogoUrl': safeSheetCellValue(sanitizeInput(formatDriveUrl(payload.logoUrl || '-')), 48500),
+      'AccessLevel': defaultDash(payload.accessLevel || 'user'),
+      'UploadedDate': new Date().toISOString(),
+      'Medium': defaultDash(payload.medium || 'English'),
+      'Difficulty': defaultDash(payload.difficulty || 'Medium'),
+      'ExamDate': defaultDash(payload.examDate || getScriptLocalDate()),
+      'TimeLimit': defaultDash(payload.timeLimit || 5),
+      'ExtraMetaJson': safeSheetCellValue(finalExtraMeta, 48500),
+      'TargetBatch': defaultDash(metaObj.TargetBatch || 'ALL_BATCHES'),
+      'Description': sanitizeInput(metaObj.Description || payload.description || '-'),
+      'CbtEvalRule': defaultDash(metaObj.CbtEvalRuleKey || '-'),
+      'QuestionsCount': metaObj.QuestionsCount !== undefined ? metaObj.QuestionsCount : '-',
+      'AudioStartTime': formatAudioMmSsForSheetWrite(metaObj.MediaStartTime || '-'),
+      'AudioEndTime': formatAudioMmSsForSheetWrite(metaObj.MediaEndTime || '-'),
+      'MergedTracks': safeSheetCellValue(mergedTracksReadable, 10000),
+      'PublishAt': defaultDash(metaObj.PublishAt || '-'),
+      'ExpireAt': defaultDash(metaObj.ExpireAt || '-'),
+      'AutoDeleteDays': defaultDash(metaObj.AutoDeleteDays || '-'),
+      'AdditionalNotes': safeSheetCellValue(additionalNotesStr, 10000)
+    });
   }
 
   try { SpreadsheetApp.flush(); } catch (flushErr) {}
@@ -4233,15 +4272,14 @@ function handleLogActivity(payload) {
   if (payload.userRole && String(actorLabel).indexOf('(') === -1) {
     actorLabel = actorLabel + ' (' + String(payload.userRole).toUpperCase() + ')';
   }
-  sheet.appendRow([
-    logId,
-    payload.userId || 'GUEST',
-    sanitizeInput(actorLabel),
-    defaultDash(payload.activityType),
-    sanitizeInput(payload.details),
-    new Date().toISOString()
-  ]);
-  DbConnectionManager.markDirty('ACTIVITY_LOGS');
+  appendMappedSheetRow(sheet, 'ACTIVITY_LOGS', {
+    'LogID': logId,
+    'UserID': payload.userId || 'GUEST',
+    'UserName': sanitizeInput(actorLabel),
+    'ActivityType': defaultDash(payload.activityType),
+    'Details': sanitizeInput(payload.details),
+    'Timestamp': new Date().toISOString()
+  });
   invalidateSheetCache('ACTIVITY_LOGS');
   return { success: true, logId: logId };
 }
@@ -4252,8 +4290,15 @@ function handleSubmitFeedback(payload) {
   var effectiveUserId = isStaff ? (payload.userId || payload._verifiedUserId) : (payload._verifiedUserId || payload.userId);
   var sheet = getOrCreateSheet('FEEDBACK');
   var id = 'FBD-' + Date.now();
-  sheet.appendRow([id, defaultDash(effectiveUserId), sanitizeInput(payload.userName), sanitizeInput(payload.category), sanitizeInput(payload.message), new Date().toISOString(), '-']);
-  DbConnectionManager.markDirty('FEEDBACK');
+  appendMappedSheetRow(sheet, 'FEEDBACK', {
+    'ID': id,
+    'UserID': defaultDash(effectiveUserId),
+    'UserName': sanitizeInput(payload.userName),
+    'Category': sanitizeInput(payload.category),
+    'Message': sanitizeInput(payload.message),
+    'SubmittedDate': new Date().toISOString(),
+    'AdminResponse': '-'
+  });
   invalidateSheetCache('FEEDBACK');
   return { success: true, message: 'Feedback submitted successfully.' };
 }
@@ -4916,7 +4961,11 @@ function handleManageSubtab(payload) {
   var sheet = getOrCreateSheet('SUBTABS');
 
   if (action === 'add') {
-    sheet.appendRow(['STB-' + Date.now(), String(payload.type || '').trim(), sanitizeInput(String(payload.subtabName || '').trim())]);
+    appendMappedSheetRow(sheet, 'SUBTABS', {
+      'ID': 'STB-' + Date.now(),
+      'Type': String(payload.type || '').trim(),
+      'SubtabName': sanitizeInput(String(payload.subtabName || '').trim())
+    });
     invalidateSheetCache('SUBTABS');
     return { success: true, message: 'Subtab / Exam category added successfully.' };
   } else if (action === 'edit') {
@@ -5254,51 +5303,61 @@ function handleSaveTestHistory(payload) {
   if (payload.lineSkipDetected) readableNotesParts.push('LineSkip: ' + (payload.lineSkipCount || 1));
   var readableHistNotes = readableNotesParts.length ? readableNotesParts.join(' | ') : '-';
 
-  sheet.appendRow([
-    historyId,
-    defaultDash(payload.userId),
-    sanitizeInput(payload.userName),
-    sanitizeInput(payload.examName),
-    sanitizeInput(payload.passageTitle || '-'),
-    sanitizeInput(payload.timeDuration || '-'),
-    sanitizeInput(payload.typingDate || '-'),
-    sanitizeInput(payload.timeTaken || '-'),
-    sanitizeInput(payload.errorRelaxed || '-'),
-    sanitizeInput(payload.penaltyWord || '-'),
-    defaultDash(payload.date),
-    payload.grossSpeed !== undefined ? payload.grossSpeed : 0,
-    payload.netSpeed !== undefined ? payload.netSpeed : 0,
-    payload.totalWord !== undefined ? payload.totalWord : 0,
-    payload.totalCharacter !== undefined ? payload.totalCharacter : 0,
-    payload.totalTypedCharacter !== undefined ? payload.totalTypedCharacter : 0,
-    payload.totalTypedWords !== undefined ? payload.totalTypedWords : 0,
-    payload.totalBackspace !== undefined ? payload.totalBackspace : 0,
-    accuracy,
-    payload.errorPercentage !== undefined ? payload.errorPercentage : 0,
-    marksObtained,
-    totalMarks,
-    payload.wrongTyped || 0,
-    payload.wordLeft || 0,
-    payload.extraTyped || 0,
-    payload.paraNotChanged || 0,
-    payload.punctuationError || payload.punctuationLeft || 0,
-    payload.capitalError || 0,
-    defaultDash(payload.status),
-    defaultDash(payload.timeUsed),
-    safeSheetCellValue(sanitizeInput(payload.userTranscription || '-'), 45000),
-    safeSheetCellValue(sanitizeInput(payload.referenceText || '-'), 45000),
-    timestamp,
-    payload.correctWords !== undefined ? payload.correctWords : 0,
-    safeSheetCellValue(JSON.stringify(extraHistMeta), 45000),
-    examBatchLabel,
-    examRuleLabel,
-    examCategoryLabel,
-    fullMistakesVal,
-    halfMistakesVal,
-    speedUnitLabel,
-    resultGradeLabel,
-    readableHistNotes
-  ]);
+  var historyHeaders = ensureSheetHeadersCached(sheet, 'TEST_HISTORY');
+  if (!historyHeaders || !historyHeaders.length) {
+    historyHeaders = SHEET_SCHEMAS['TEST_HISTORY'];
+  }
+  var historyRowMap = {
+    'HistoryID': historyId,
+    'UserID': defaultDash(payload.userId),
+    'UserName': sanitizeInput(payload.userName),
+    'ExamName': sanitizeInput(payload.examName),
+    'PassageTitle': sanitizeInput(payload.passageTitle || '-'),
+    'TimeDuration': sanitizeInput(payload.timeDuration || '-'),
+    'TypingDate': sanitizeInput(payload.typingDate || '-'),
+    'TimeTaken': sanitizeInput(payload.timeTaken || '-'),
+    'ErrorRelaxed': sanitizeInput(payload.errorRelaxed || '-'),
+    'PenaltyWord': sanitizeInput(payload.penaltyWord || '-'),
+    'Date': defaultDash(payload.date),
+    'GrossSpeed': payload.grossSpeed !== undefined ? payload.grossSpeed : 0,
+    'NetSpeed': payload.netSpeed !== undefined ? payload.netSpeed : 0,
+    'TotalWord': payload.totalWord !== undefined ? payload.totalWord : 0,
+    'TotalCharacter': payload.totalCharacter !== undefined ? payload.totalCharacter : 0,
+    'TotalTypedCharacter': payload.totalTypedCharacter !== undefined ? payload.totalTypedCharacter : 0,
+    'TotalTypedWords': payload.totalTypedWords !== undefined ? payload.totalTypedWords : 0,
+    'TotalBackspace': payload.totalBackspace !== undefined ? payload.totalBackspace : 0,
+    'AccuracyPercentage': accuracy,
+    'ErrorPercentage': payload.errorPercentage !== undefined ? payload.errorPercentage : 0,
+    'MarksObtained': marksObtained,
+    'TotalMarks': totalMarks,
+    'WrongTyped': payload.wrongTyped || 0,
+    'WordLeft': payload.wordLeft || 0,
+    'ExtraTyped': payload.extraTyped || 0,
+    'ParaNotChanged': payload.paraNotChanged || 0,
+    'PunctuationError': payload.punctuationError || payload.punctuationLeft || 0,
+    'CapitalError': payload.capitalError || 0,
+    'Status': defaultDash(payload.status),
+    'TimeUsed': defaultDash(payload.timeUsed),
+    'UserTranscription': safeSheetCellValue(sanitizeInput(payload.userTranscription || '-'), 45000),
+    'ReferenceText': safeSheetCellValue(sanitizeInput(payload.referenceText || '-'), 45000),
+    'Timestamp': timestamp,
+    'CorrectWords': payload.correctWords !== undefined ? payload.correctWords : 0,
+    'ExtraMetaJson': safeSheetCellValue(JSON.stringify(extraHistMeta), 45000),
+    'Batch': examBatchLabel,
+    'ExamRule': examRuleLabel,
+    'ExamCategory': examCategoryLabel,
+    'FullMistakes': fullMistakesVal,
+    'HalfMistakes': halfMistakesVal,
+    'SpeedUnit': speedUnitLabel,
+    'ResultGrade': resultGradeLabel,
+    'AdditionalNotes': readableHistNotes
+  };
+  var mappedHistoryRow = [];
+  for (var hh = 0; hh < historyHeaders.length; hh++) {
+    var hCol = String(historyHeaders[hh] || '').trim();
+    mappedHistoryRow.push(historyRowMap[hCol] !== undefined ? historyRowMap[hCol] : '-');
+  }
+  sheet.appendRow(mappedHistoryRow);
   try { SpreadsheetApp.flush(); } catch (e) {}
   invalidateSheetCache('TEST_HISTORY');
 
@@ -5695,15 +5754,15 @@ function handleSubmitOutlineRequest(payload) {
 
   var fbSheet = getOrCreateSheet('FEEDBACK');
   var fbId = 'FB-OUTLINE-' + Date.now();
-  fbSheet.appendRow([
-    fbId,
-    userId,
-    userName,
-    'Outline Query',
-    'Shorthand Outline Request for Word: "' + wordRaw + '" (Batch: ' + userBatch + ')',
-    new Date().toISOString(),
-    '-'
-  ]);
+  appendMappedSheetRow(fbSheet, 'FEEDBACK', {
+    'ID': fbId,
+    'UserID': userId,
+    'UserName': userName,
+    'Category': 'Outline Query',
+    'Message': 'Shorthand Outline Request for Word: "' + wordRaw + '" (Batch: ' + userBatch + ')',
+    'SubmittedDate': new Date().toISOString(),
+    'AdminResponse': '-'
+  });
   invalidateSheetCache('FEEDBACK');
 
   handleLogActivity({
@@ -6030,18 +6089,18 @@ function handleSaveDailyGoalProgress(payload) {
   } else {
     // Append new daily goal entry
     var goalId = 'GOAL-' + Date.now();
-    sheet.appendRow([
-      goalId,
-      userId,
-      userName,
-      dateStr,
-      targetWords,
-      wordsCompleted,
-      strokesCompleted,
-      testsCount,
-      status,
-      nowIso
-    ]);
+    appendMappedSheetRow(sheet, 'DAILY_GOALS', {
+      'GoalID': goalId,
+      'UserID': userId,
+      'UserName': userName,
+      'Date': dateStr,
+      'TargetWords': targetWords,
+      'WordsCompleted': wordsCompleted,
+      'StrokesCompleted': strokesCompleted,
+      'TestsCount': testsCount,
+      'Status': status,
+      'UpdatedAt': nowIso
+    });
   }
   DbConnectionManager.markDirty('DAILY_GOALS');
   invalidateSheetCache('DAILY_GOALS');
@@ -7018,26 +7077,26 @@ function handleSaveBatchGroupMessage(payload) {
   // Also persist to dedicated BATCH_MESSAGES Google Sheet so history is never lost
   try {
     var bSheet = getOrCreateSheet('BATCH_MESSAGES');
-    bSheet.appendRow([
-      newMsg.id,
-      newMsg.batchName,
-      newMsg.authorId,
-      newMsg.authorName,
-      newMsg.authorRole,
-      newMsg.visibility,
-      newMsg.recipientMonitorId,
-      newMsg.studentUserId,
-      newMsg.studentUserName,
-      newMsg.tag,
-      newMsg.pinned ? 'TRUE' : 'FALSE',
-      safeSheetCellValue(newMsg.message, 45000),
-      defaultDash(newMsg.targetWpm),
-      defaultDash(newMsg.targetAcc),
-      defaultDash(newMsg.targetDeadline),
-      '(empty list)',
-      newMsg.status,
-      newMsg.timestamp
-    ]);
+    appendMappedSheetRow(bSheet, 'BATCH_MESSAGES', {
+      'MessageID': newMsg.id,
+      'BatchName': newMsg.batchName,
+      'AuthorID': newMsg.authorId,
+      'AuthorName': newMsg.authorName,
+      'AuthorRole': newMsg.authorRole,
+      'Visibility': newMsg.visibility,
+      'RecipientMonitorID': newMsg.recipientMonitorId,
+      'StudentUserID': newMsg.studentUserId,
+      'StudentUserName': newMsg.studentUserName,
+      'Tag': newMsg.tag,
+      'Pinned': newMsg.pinned ? 'TRUE' : 'FALSE',
+      'Message': safeSheetCellValue(newMsg.message, 45000),
+      'TargetWPM': defaultDash(newMsg.targetWpm),
+      'TargetAcc': defaultDash(newMsg.targetAcc),
+      'TargetDeadline': defaultDash(newMsg.targetDeadline),
+      'RepliesJson': '(empty list)',
+      'Status': newMsg.status,
+      'Timestamp': newMsg.timestamp
+    });
     invalidateSheetCache('BATCH_MESSAGES');
   } catch (bErr) {}
 
@@ -8376,7 +8435,17 @@ function handleRecordGranularAuditDiff(payload) {
   var summary = sanitizeInput(payload.summary || ('Modified ' + targetType + ' (' + targetKey + ')'));
   var nowIso = new Date().toISOString();
 
-  sheet.appendRow([auditId, actorId, actorName, targetType, targetKey, beforeJson, afterJson, summary, nowIso]);
+  appendMappedSheetRow(sheet, 'AUDIT_DIFF_LOGS', {
+    'AuditID': auditId,
+    'ActorID': actorId,
+    'ActorName': actorName,
+    'TargetType': targetType,
+    'TargetKey': targetKey,
+    'BeforeJson': beforeJson,
+    'AfterJson': afterJson,
+    'Summary': summary,
+    'Timestamp': nowIso
+  });
   invalidateSheetCache('AUDIT_DIFF_LOGS');
   return { success: true, auditId: auditId, message: 'Granular audit diff recorded.' };
 }
@@ -8791,23 +8860,23 @@ function handleUploadShorthandPad(payload) {
   var submittedAt = new Date().toISOString();
 
   var sheet = getOrCreateSheet('SHORTHAND_PADS');
-  sheet.appendRow([
-    padId,
-    userId,
-    userName,
-    userBatch,
-    materialId,
-    materialTitle,
-    diagnosisTag,
-    notes || '-',
-    storedImage,
-    submittedAt,
-    'Pending Review',
-    '-',
-    '-',
-    '-',
-    '-'
-  ]);
+  appendMappedSheetRow(sheet, 'SHORTHAND_PADS', {
+    'PadID': padId,
+    'UserID': userId,
+    'UserName': userName,
+    'Batch': userBatch,
+    'MaterialID': materialId,
+    'MaterialTitle': materialTitle,
+    'DiagnosisTag': diagnosisTag,
+    'Notes': notes || '-',
+    'ImageDataOrUrl': storedImage,
+    'SubmittedAt': submittedAt,
+    'ReviewStatus': 'Pending Review',
+    'ReviewedBy': '-',
+    'ReviewerRole': '-',
+    'ReviewerRemarks': '-',
+    'ReviewedAt': '-'
+  });
   try { SpreadsheetApp.flush(); } catch (flushErr) {}
   invalidateSheetCache('SHORTHAND_PADS');
 

@@ -1726,6 +1726,40 @@ export function recomputeCheckoutPayableAndQr() {
         ` : ''}
       `;
     }
+
+    const couponListEl = document.getElementById('student-fee-available-coupons-list');
+    if (couponListEl) {
+      const couponBaseAmt = plan.mode === 'balance' ? plan.remainingBalanceBase : basePlanFee;
+      couponListEl.outerHTML = buildCheckoutAvailableCouponsHtml(cfg, plan.feeType, couponBaseAmt);
+    }
+  }
+
+export function buildCheckoutAvailableCouponsHtml(cfg, feeType, couponBaseAmt) {
+    const activeCoupons = getEligibleCouponsForPlan(cfg, feeType, couponBaseAmt);
+    if (!activeCoupons.length) {
+      return `<div id="student-fee-available-coupons-list" style="font-size:11px; color:var(--text-muted); margin-top:6px;">No active coupons currently applicable for this plan.</div>`;
+    }
+    return `
+      <div id="student-fee-available-coupons-list" style="margin-top:8px; display:flex; flex-direction:column; gap:6px;">
+        <div style="font-size:11px; font-weight:800; color:var(--text-muted); text-transform:uppercase; letter-spacing:0.04em;">Available Active Coupons (${activeCoupons.length}) — Tap to Apply</div>
+        <div style="display:flex; flex-wrap:wrap; gap:6px;">
+          ${activeCoupons.map((cp) => {
+            const safeCode = escapeHtml(cp.code).replace(/'/g, "\\'");
+            const borderCol = cp.eligibleNow ? 'rgba(16,185,129,0.45)' : 'var(--border)';
+            const bgCol = cp.eligibleNow ? 'rgba(16,185,129,0.08)' : 'var(--background)';
+            return `
+              <button type="button" ${cp.eligibleNow ? '' : 'disabled'} onclick="const inp=document.getElementById('student-fee-coupon-input'); if(inp){ inp.value='${safeCode}'; } window.applyStudentFeeCoupon();" style="display:inline-flex; flex-direction:column; align-items:flex-start; gap:2px; padding:6px 10px; border-radius:8px; border:1px dashed ${borderCol}; background:${bgCol}; cursor:${cp.eligibleNow ? 'pointer' : 'not-allowed'}; opacity:${cp.eligibleNow ? '1' : '0.68'}; text-align:left; font-size:11px;">
+                <div style="display:flex; align-items:center; gap:6px;">
+                  <span class="mono-num" style="font-weight:800; color:#047857;">${escapeHtml(cp.code)}</span>
+                  <span style="font-weight:800; color:var(--primary);">${escapeHtml(cp.benefitLabel)}</span>
+                </div>
+                <span style="font-size:10.5px; color:var(--text-muted);">${cp.eligibleNow ? `Save ₹${cp.estimatedDiscount.toLocaleString('en-IN')}` : `Min ₹${cp.minAmount.toLocaleString('en-IN')} required`}${cp.validUntil ? ` · Till ${escapeHtml(cp.validUntil)}` : ''}</span>
+              </button>
+            `;
+          }).join('')}
+        </div>
+      </div>
+    `;
   }
 
 window.setStudentCheckoutInstallmentMode = function (modeVal) {
@@ -1893,40 +1927,16 @@ window.openStudentUpiFeeCheckout = function (feeType, batchName, amount, planLab
           ` : ''}
 
           <!-- Promo / Discount Coupon Box (hidden if plan is already ₹0 from Admin) -->
-          ${origAmt > 0 ? (() => {
-            const activeCoupons = getEligibleCouponsForPlan(cfg, normFeeType, _selectedStudentFeePlan.amount || origAmt);
-            const activeChipsHtml = activeCoupons.length > 0 ? `
-              <div id="student-fee-available-coupons-list" style="margin-top:8px; display:flex; flex-direction:column; gap:6px;">
-                <div style="font-size:11px; font-weight:800; color:var(--text-muted); text-transform:uppercase; letter-spacing:0.04em;">Available Active Coupons (${activeCoupons.length}) — Tap to Apply</div>
-                <div style="display:flex; flex-wrap:wrap; gap:6px;">
-                  ${activeCoupons.map((cp) => {
-                    const safeCode = escapeHtml(cp.code).replace(/'/g, "\\'");
-                    const borderCol = cp.eligibleNow ? 'rgba(16,185,129,0.45)' : 'var(--border)';
-                    const bgCol = cp.eligibleNow ? 'rgba(16,185,129,0.08)' : 'var(--background)';
-                    return `
-                      <button type="button" ${cp.eligibleNow ? '' : 'disabled'} onclick="const inp=document.getElementById('student-fee-coupon-input'); if(inp){ inp.value='${safeCode}'; } window.applyStudentFeeCoupon();" style="display:inline-flex; flex-direction:column; align-items:flex-start; gap:2px; padding:6px 10px; border-radius:8px; border:1px dashed ${borderCol}; background:${bgCol}; cursor:${cp.eligibleNow ? 'pointer' : 'not-allowed'}; opacity:${cp.eligibleNow ? '1' : '0.68'}; text-align:left; font-size:11px;">
-                        <div style="display:flex; align-items:center; gap:6px;">
-                          <span class="mono-num" style="font-weight:800; color:#047857;">${escapeHtml(cp.code)}</span>
-                          <span style="font-weight:800; color:var(--primary);">${escapeHtml(cp.benefitLabel)}</span>
-                        </div>
-                        <span style="font-size:10.5px; color:var(--text-muted);">${cp.eligibleNow ? `Save ₹${cp.estimatedDiscount.toLocaleString('en-IN')}` : `Min ₹${cp.minAmount.toLocaleString('en-IN')} required`}${cp.validUntil ? ` · Till ${escapeHtml(cp.validUntil)}` : ''}</span>
-                      </button>
-                    `;
-                  }).join('')}
-                </div>
-              </div>
-            ` : `<div id="student-fee-available-coupons-list" style="font-size:11px; color:var(--text-muted); margin-top:6px;">No active coupons currently applicable for this plan.</div>`;
-            return `
+          ${(isBalanceMode ? _selectedStudentFeePlan.remainingBalanceBase : origAmt) > 0 ? `
             <div class="rp-coupon-box">
               <label style="font-size:11.5px; font-weight:800; color:var(--secondary); display:block; margin-bottom:5px;"><i class="fa-solid fa-tag" style="color:#047857;"></i> Have a Promo / Discount Coupon?</label>
               <div style="display:flex; gap:6px;">
                 <input type="text" id="student-fee-coupon-input" class="form-control mono-num" placeholder="Enter coupon code (e.g. SAVE100)" maxlength="32" style="text-transform:uppercase; min-height:34px; margin:0; flex:1;">
                 <button type="button" class="btn btn-secondary btn-sm" onclick="window.applyStudentFeeCoupon()" style="white-space:nowrap;">Apply</button>
               </div>
-              ${activeChipsHtml}
+              ${buildCheckoutAvailableCouponsHtml(cfg, normFeeType, isBalanceMode ? _selectedStudentFeePlan.remainingBalanceBase : origAmt)}
               <div id="student-fee-coupon-feedback" style="font-size:11.5px; margin-top:5px;"></div>
-            </div>`;
-          })() : ''}
+            </div>` : ''}
 
           <div id="checkout-zero-fee-banner" style="display:${isInitiallyZero ? 'block' : 'none'}; padding:11px 13px; border-radius:10px; background:rgba(16,185,129,0.12); border:1.5px solid rgba(16,185,129,0.4); color:#047857; font-size:12.5px; font-weight:700; line-height:1.45;">
             <i class="fa-solid fa-circle-check"></i> Total Payable Fee is <strong>₹0</strong> — No payment or UTR details required! Click below to send your enrollment request directly for Admin Approval.

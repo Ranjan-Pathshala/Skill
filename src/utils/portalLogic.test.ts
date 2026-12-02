@@ -24,6 +24,7 @@ import {
   evaluateMaintenanceWindow,
   parseBooleanFlag,
   resolveAllowedStudentPortalTabs,
+  shouldTriggerAntiScreenshotCurtain,
 } from './permissions.ts';
 import {
   computeDiscountedFee,
@@ -470,6 +471,65 @@ test('mediaProxy converts Google Drive, Docs, and Googleusercontent URLs to same
   assert.equal(
     buildProtectedMediaProxyUrl('/api/media-proxy?driveId=1AbCdEfGhIjKlMnOp&kind=image', 'image'),
     '/api/media-proxy?driveId=1AbCdEfGhIjKlMnOp&kind=image',
+  );
+});
+
+test('shouldTriggerAntiScreenshotCurtain avoids blinding admins or inputs while protecting student study views', () => {
+  // Admin pressing Ctrl+S or PrintScreen in admin panel should never trigger blur curtain
+  assert.deepEqual(
+    shouldTriggerAntiScreenshotCurtain({
+      key: 's',
+      ctrlKey: true,
+      userRole: 'admin',
+      activeView: 'admin',
+    }),
+    { block: false, triggerCurtain: false, reason: '' },
+  );
+
+  // Student pressing Ctrl+S on Dashboard (non-protected view) suppresses Save dialog without blurring
+  assert.equal(
+    shouldTriggerAntiScreenshotCurtain({
+      key: 's',
+      ctrlKey: true,
+      userRole: 'user',
+      activeView: 'dashboard',
+    }).triggerCurtain,
+    false,
+  );
+
+  // Student typing in an input inside a protected modal pressing Ctrl+S does not blind typing
+  assert.equal(
+    shouldTriggerAntiScreenshotCurtain({
+      key: 's',
+      ctrlKey: true,
+      userRole: 'user',
+      activeView: 'typingtest',
+      inProtectedModal: true,
+      isEditableTarget: true,
+    }).triggerCurtain,
+    false,
+  );
+
+  // Student pressing Ctrl+P or PrintScreen on protected PDF/CBT view triggers DRM curtain
+  assert.equal(
+    shouldTriggerAntiScreenshotCurtain({
+      key: 'p',
+      ctrlKey: true,
+      userRole: 'user',
+      activeView: 'pdf',
+      inProtectedModal: true,
+      isEditableTarget: false,
+    }).triggerCurtain,
+    true,
+  );
+  assert.equal(
+    shouldTriggerAntiScreenshotCurtain({
+      key: 'PrintScreen',
+      keyCode: 44,
+      userRole: 'user',
+      activeView: 'cbttest',
+    }).triggerCurtain,
+    true,
   );
 });
 

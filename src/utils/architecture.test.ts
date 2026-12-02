@@ -172,5 +172,13 @@ test('Turn 2 invariants: Help Desk has no search input, Dark Mode button lives i
   const backendCode = fs.readFileSync(path.join(ROOT, 'public/assets/aistudio/Code__15__00061d90.gs'), 'utf8');
   assert.ok(!backendCode.includes('UserSettingsJSON'), 'Code__15__00061d90.gs must not reference nonexistent UserSettingsJSON column');
   assert.ok(backendCode.includes('readUserSettingsFromRow(usersList[ui], false)'), 'Code__15__00061d90.gs must use readUserSettingsFromRow in handleSendBatchDigestEmail');
+  assert.ok(backendCode.includes('function appendMappedSheetRow('), 'Code__15__00061d90.gs must define appendMappedSheetRow helper');
+  assert.ok(backendCode.includes("appendMappedSheetRow(sheet, 'MATERIALS'"), 'handleUploadMaterial must use header-mapped appendMappedSheetRow');
+
+  const typingJs = fs.readFileSync(path.join(ROOT, 'src/features/typingAndEvaluation.js'), 'utf8');
+  assert.ok(typingJs.includes('const safeExamName = escapeHtml(examName);'), 'renderTestHistoryTable must escape examName');
+
+  const videoJs = fs.readFileSync(path.join(ROOT, 'src/features/videoAndTutor.js'), 'utf8');
+  assert.ok(videoJs.includes('const safeTitleHtml = escapeHtml(displayTitle);'), 'renderVideoCourseList must escape displayTitle');
 });
 

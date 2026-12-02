@@ -12,6 +12,7 @@ import { cancelStenoTest, configureActiveTestModalChrome, extractYouTubeVideoId,
 import { probeYouTubeVideoDuration } from './adminPanel.js';
 import { checkMaterialAccessPermissions, preparePassageForInitialWordsRule, startTestTimer, updateLiveTypingStatusBar, updateTestSubmitMinTimeLockUI } from './typingAndEvaluation.js';
 import { buildProtectedMediaProxyUrl, isGoogleDriveOrDocsUrl } from '../utils/mediaProxy.ts';
+import { escapeHtml } from '../utils/formatting.ts';
 
 const populateEphemeralPresetRulesDropdown = (...args) => (typeof window.populateEphemeralPresetRulesDropdown === 'function' ? window.populateEphemeralPresetRulesDropdown(...args) : undefined);
 const enterImmersiveFullscreenLock = (...args) => (typeof window.enterImmersiveFullscreenLock === 'function' ? window.enterImmersiveFullscreenLock(...args) : undefined);
@@ -26,8 +27,8 @@ export function renderVideoCourseView() {
           const sName = String(s.SubtabName ?? '').trim();
           if (!sName || sName === '-') return;
           const active = String(portalState.currentSubtabFilter.videocourse) === sName ? 'active' : '';
-          const safeSubAttr = sName.replace(/'/g, "\\'");
-          html += `<button class="subtab-btn ${active}" onclick="filterVideoCourseBySubtab('${safeSubAttr}', this)">${sName}</button>`;
+          const safeSubAttr = escapeHtml(sName.replace(/\\/g, '\\\\').replace(/'/g, "\\'"));
+          html += `<button class="subtab-btn ${active}" onclick="filterVideoCourseBySubtab('${safeSubAttr}', this)">${escapeHtml(sName)}</button>`;
         });
         subtabContainer.innerHTML = html;
       }
@@ -163,8 +164,6 @@ export function renderVideoCourseList(subtab = 'ALL') {
       streamRenderCardsToContainer(container, list, (item, idx) => {
         setTimeout(() => probeVideoDurationForCard(item), 80 + (idx * 60));
         const displayTitle = String(item.Title ?? item.Name ?? '-');
-        const safeTitleAttr = displayTitle.replace(/\\/g, '\\\\').replace(/'/g, "\\'").replace(/"/g, '&quot;');
-        const safeUrlAttr = String(item.ContentOrUrl ?? '').replace(/\\/g, '\\\\').replace(/'/g, "\\'");
         const subtabLabel = (item.Subtab !== undefined && item.Subtab !== null && String(item.Subtab).trim() !== '' && String(item.Subtab).trim() !== '-')
           ? String(item.Subtab)
           : 'Course Module';
@@ -181,41 +180,50 @@ export function renderVideoCourseList(subtab = 'ALL') {
 
         const vcAccess = String(item.AccessLevel || 'user').toLowerCase();
         const vcPerms = checkMaterialAccessPermissions(vcAccess, item);
-        const vcBatchLabel = vcPerms.targetBatch ? ` • 🎯 ${vcPerms.targetBatch}` : '';
-        const vcBatchSafe = String(vcPerms.targetBatch || '').replace(/\\/g, '\\\\').replace(/'/g, "\\'");
+        const vcBatchLabel = vcPerms.targetBatch ? ` • 🎯 ${escapeHtml(vcPerms.targetBatch)}` : '';
+        const vcBatchSafe = escapeHtml(String(vcPerms.targetBatch || '').replace(/\\/g, '\\\\').replace(/'/g, "\\'"));
+        const safeSubtabHtml = escapeHtml(subtabLabel);
+        const safeTitleHtml = escapeHtml(displayTitle);
+        const safeDurationHtml = escapeHtml(effectiveDurationLabel);
+        const safeMediumHtml = escapeHtml(item.Medium || 'Bilingual');
+        const safeAccessHtml = escapeHtml(vcAccess.toUpperCase());
+        const safeRoleLabelHtml = escapeHtml(vcPerms.requiredRoleLabel || '');
+        const safeRoleLabelJs = escapeHtml(String(vcPerms.requiredRoleLabel || '').replace(/\\/g, '\\\\').replace(/'/g, "\\'"));
+        const safeTitleOnClick = escapeHtml(displayTitle.replace(/\\/g, '\\\\').replace(/'/g, "\\'"));
+        const safeUrlOnClick = escapeHtml(String(item.ContentOrUrl ?? '').replace(/\\/g, '\\\\').replace(/'/g, "\\'"));
 
         return `
           <div class="card" style="display: flex; flex-direction: column; justify-content: space-between; gap: 6px; border-top: 3px solid var(--primary);">
             <div>
-              <div class="rp-thumb-frame" style="${vcPerms.canView ? '' : 'cursor:pointer; position:relative;'}" ${vcPerms.canView ? '' : `onclick="showToast('Access Denied: Restricted to ${vcPerms.requiredRoleLabel.replace(/'/g, "\\'")}')"`}>
-                <img src="${thumbUrl}" loading="lazy" class="card-thumb" style="${vcPerms.canView ? '' : 'filter:blur(6px); opacity:0.65;'}" onerror="this.onerror=null;this.src='${DEFAULT_LOGO_URL}'">
-                ${vcPerms.canView ? '' : `<div style="position:absolute; inset:0; display:flex; align-items:center; justify-content:center; background:rgba(15,23,42,0.38);"><span style="color:#fff; font-weight:700; font-size:10.5px; background:rgba(220,38,38,0.92); padding:3px 8px; border-radius:6px;"><i class="fa-solid fa-lock"></i> ${vcPerms.requiredRoleLabel}</span></div>`}
+              <div class="rp-thumb-frame" style="${vcPerms.canView ? '' : 'cursor:pointer; position:relative;'}" ${vcPerms.canView ? '' : `onclick="showToast('Access Denied: Restricted to ${safeRoleLabelJs}')"`}>
+                <img src="${escapeHtml(thumbUrl)}" loading="lazy" class="card-thumb" style="${vcPerms.canView ? '' : 'filter:blur(6px); opacity:0.65;'}" onerror="this.onerror=null;this.src='${DEFAULT_LOGO_URL}'">
+                ${vcPerms.canView ? '' : `<div style="position:absolute; inset:0; display:flex; align-items:center; justify-content:center; background:rgba(15,23,42,0.38);"><span style="color:#fff; font-weight:700; font-size:10.5px; background:rgba(220,38,38,0.92); padding:3px 8px; border-radius:6px;"><i class="fa-solid fa-lock"></i> ${safeRoleLabelHtml}</span></div>`}
               </div>
               <div style="display: flex; justify-content: space-between; align-items: center; gap: 4px; flex-wrap: wrap; margin-bottom: 4px;">
                 <span style="background: rgba(79,70,229,0.12); color: var(--primary); padding: 2px 7px; border-radius: 10px; font-size: 10px; font-weight: 800;">
-                  📂 ${subtabLabel}
+                  📂 ${safeSubtabHtml}
                 </span>
-                <span id="vc-dur-badge-${item.ID}" style="font-size: 10px; color: var(--primary); background: rgba(37,99,235,0.08); padding: 2px 6px; border-radius: 999px; font-weight: 700;">
-                  <i class="fa-regular fa-clock"></i> ${effectiveDurationLabel}
+                <span id="vc-dur-badge-${escapeHtml(item.ID)}" style="font-size: 10px; color: var(--primary); background: rgba(37,99,235,0.08); padding: 2px 6px; border-radius: 999px; font-weight: 700;">
+                  <i class="fa-regular fa-clock"></i> ${safeDurationHtml}
                 </span>
               </div>
               <h4 style="margin: 0 0 4px 0; font-size: 13px; line-height: 1.32; font-weight: 800; color: var(--secondary); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;">
-                #${idx + 1}: ${displayTitle}
+                #${idx + 1}: ${safeTitleHtml}
               </h4>
               <p style="margin: 0; font-size: 10.5px; color: var(--text-muted);">
-                ${item.Medium || 'Bilingual'} • <strong>${vcAccess.toUpperCase()}</strong>${vcBatchLabel}
+                ${safeMediumHtml} • <strong>${safeAccessHtml}</strong>${vcBatchLabel}
               </p>
             </div>
             <div style="display: flex; gap: 5px; margin-top: 4px;">
               ${vcPerms.canView
-                ? `<button class="btn btn-primary btn-sm" style="flex: 1; font-size: 11px; padding: 5px 7px;" onclick="openReferenceVideoModal('${safeUrlAttr}', '${safeTitleAttr}')">
+                ? `<button class="btn btn-primary btn-sm" style="flex: 1; font-size: 11px; padding: 5px 7px;" onclick="openReferenceVideoModal('${safeUrlOnClick}', '${safeTitleOnClick}')">
                     <i class="fa-solid fa-circle-play"></i> Video
                   </button>
-                  <button class="btn btn-secondary btn-sm" style="font-size: 11px; padding: 5px 7px;" title="Audio-Only Mode with Interactive Timeline Seek Bar" onclick="window.openUniversalMediaViewer('${safeUrlAttr}', '${safeTitleAttr}', true)">
+                  <button class="btn btn-secondary btn-sm" style="font-size: 11px; padding: 5px 7px;" title="Audio-Only Mode with Interactive Timeline Seek Bar" onclick="window.openUniversalMediaViewer('${safeUrlOnClick}', '${safeTitleOnClick}', true)">
                     <i class="fa-solid fa-headphones"></i> Audio
                   </button>
-                  ${vcPerms.canDownload ? `<button class="btn btn-secondary btn-sm" style="font-size: 11px; padding: 5px 7px;" title="Download" onclick="downloadItem('${safeUrlAttr}', '${safeTitleAttr}', '${vcAccess}', '${vcBatchSafe}')"><i class="fa-solid fa-download"></i></button>` : ''}`
-                : `<button class="btn btn-secondary btn-sm" style="flex:1; width:100%; font-size:11px; padding:5px 7px; background:var(--border); color:var(--text-muted);" onclick="showToast('Access Denied: Restricted to ${vcPerms.requiredRoleLabel.replace(/'/g, "\\'")}')"><i class="fa-solid fa-lock"></i> Locked</button>`}
+                  ${vcPerms.canDownload ? `<button class="btn btn-secondary btn-sm" style="font-size: 11px; padding: 5px 7px;" title="Download" onclick="downloadItem('${safeUrlOnClick}', '${safeTitleOnClick}', '${escapeHtml(vcAccess)}', '${vcBatchSafe}')"><i class="fa-solid fa-download"></i></button>` : ''}`
+                : `<button class="btn btn-secondary btn-sm" style="flex:1; width:100%; font-size:11px; padding:5px 7px; background:var(--border); color:var(--text-muted);" onclick="showToast('Access Denied: Restricted to ${safeRoleLabelJs}')"><i class="fa-solid fa-lock"></i> Locked</button>`}
             </div>
           </div>
         `;

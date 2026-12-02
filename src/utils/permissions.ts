@@ -180,3 +180,74 @@ export function resolveAllowedStudentPortalTabs(
   return Array.from(allowed);
 }
 
+export interface ScreenshotShortcutContext {
+  key?: string;
+  keyCode?: number;
+  ctrlKey?: boolean;
+  metaKey?: boolean;
+  shiftKey?: boolean;
+  userRole?: string;
+  activeView?: string;
+  inProtectedModal?: boolean;
+  isEditableTarget?: boolean;
+}
+
+const DRM_PROTECTED_VIEWS = new Set([
+  'audio',
+  'pdf',
+  'words',
+  'pitman',
+  'typingtest',
+  'cbttest',
+  'videocourse',
+  'learningtyping',
+  'test',
+  'livetests',
+]);
+
+export function shouldTriggerAntiScreenshotCurtain(ctx: ScreenshotShortcutContext): {
+  block: boolean;
+  triggerCurtain: boolean;
+  reason: string;
+} {
+  const key = String(ctx.key || '').toLowerCase();
+  const isPrintScreen = key === 'printscreen' || ctx.keyCode === 44;
+  const isMacShot = Boolean(ctx.metaKey && ctx.shiftKey && ['3', '4', '5', 's'].includes(key));
+  const isWinSnip = Boolean((ctx.metaKey || ctx.ctrlKey) && ctx.shiftKey && key === 's');
+  const isPrintOrSave = Boolean((ctx.ctrlKey || ctx.metaKey) && !ctx.shiftKey && (key === 'p' || key === 's'));
+
+  if (!isPrintScreen && !isMacShot && !isWinSnip && !isPrintOrSave) {
+    return { block: false, triggerCurtain: false, reason: '' };
+  }
+
+  const role = String(ctx.userRole || '').toLowerCase().trim();
+  const view = String(ctx.activeView || '').toLowerCase().trim();
+  const isStaff = role === 'admin' || role === 'superadmin';
+
+  // Never blind Admin / Superadmin staff working in Admin or management views
+  if (isStaff || view === 'admin') {
+    return {
+      block: Boolean(ctx.inProtectedModal && isPrintOrSave),
+      triggerCurtain: false,
+      reason: '',
+    };
+  }
+
+  const isProtectedSurface = Boolean(ctx.inProtectedModal) || DRM_PROTECTED_VIEWS.has(view);
+
+  if (isPrintScreen || isMacShot || isWinSnip) {
+    return {
+      block: true,
+      triggerCurtain: isProtectedSurface || isPrintScreen || isMacShot,
+      reason: 'Screenshot shortcut blocked by DRM Shield',
+    };
+  }
+
+  // Ctrl+S / Ctrl+P: suppress browser Save/Print dialogs, but only blur screen on protected non-input surfaces
+  return {
+    block: true,
+    triggerCurtain: Boolean(isProtectedSurface && !ctx.isEditableTarget),
+    reason: key === 'p' ? 'Printing protected content is blocked by DRM Shield' : 'Saving protected content is blocked by DRM Shield',
+  };
+}
+
