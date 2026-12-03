@@ -282,7 +282,7 @@ export function toggleAppTheme() {
       if (typeof syncUserCloudStateToBackend === 'function') {
         syncUserCloudStateToBackend({ theme: next });
       }
-      showToast(next === 'dark' ? '🌙 Dark Mode enabled' : '☀️ Light Mode enabled');
+      showToast(next === 'dark' ? '🌙 Dark Mode Enabled' : '☀️ Light Mode Enabled');
     }
 
 export let deferredPwaPrompt = null;
