@@ -1497,7 +1497,7 @@ export async function triggerDirectLoginEmailVerification() {
         });
         showToast(sendRes.message || `📧 6-Digit Verification OTP sent to ${identifier}!`);
       } else {
-        showToast((sendRes && sendRes.message) || '⚠️ Could not find an account matching that Email ID / Mobile Number.');
+        showToast((sendRes && sendRes.message) || '⚠️ Could Not Find An Account Matching With This Email ID / Mobile Number.');
       }
     }
 
@@ -1590,7 +1590,7 @@ export async function handleSignupSubmit() {
           showSignupErr((res && res.message) || 'Registration failed. Please try again.');
         }
       } catch (err) {
-        showSignupErr('Registration error: ' + (err && err.message ? err.message : 'Please try again.'));
+        showSignupErr('Registration Error: ' + (err && err.message ? err.message : 'Please Try Again.'));
       } finally {
         portalState._signupInProgress = false;
         if (submitBtn) {
@@ -1940,11 +1940,11 @@ export async function handleLoginSubmit() {
       };
 
       if (!identifier) {
-        showLoginErr('Please enter your registered Email ID or 10-digit Mobile Number.', idField);
+        showLoginErr('Please Enter Your Registered Email ID Or 10-Digit Mobile Number.', idField);
         return;
       }
       if (!password) {
-        showLoginErr('Please enter your Password.', passField);
+        showLoginErr('Please Enter Your Password.', passField);
         return;
       }
 
@@ -2047,8 +2047,8 @@ export async function handleLoginSubmit() {
           recordClientLoginAttempt();
         }
         const failMsg = isNetErr
-          ? (res.message || 'Unable to reach server. Please try again.')
-          : ((res && res.message) || 'Invalid Email/Mobile or Password. Please check your credentials and try again.');
+          ? (res.message || 'Unable To Reach Server. Please Try Again.')
+          : ((res && res.message) || 'Invalid Email / Mobile / Password. Please Check Your Credentials And Try Again.');
         if (msgBox) {
           msgBox.innerText = `⚠️ ${failMsg}`;
           msgBox.style.display = 'block';
@@ -2065,7 +2065,7 @@ export async function handleLoginSubmit() {
         }
         showToast(`⚠️ ${failMsg}`);
       } catch (err) {
-        const errText = 'Login error: ' + (err && err.message ? err.message : 'Please Try Again.');
+        const errText = 'Login Error: ' + (err && err.message ? err.message : 'Please Try Again.');
         if (msgBox) {
           msgBox.innerText = `⚠️ ${errText}`;
           msgBox.style.display = 'block';
@@ -2165,7 +2165,7 @@ export async function handleMfaVerifySubmit(e) {
           showToast(failText);
         }
       } catch (err) {
-        const errText = 'Verification error: ' + (err && err.message ? err.message : 'Please try again.');
+        const errText = 'Verification Error: ' + (err && err.message ? err.message : 'Please Try Again.');
         if (errEl) { errEl.innerText = errText; errEl.style.display = 'block'; }
         showToast(errText);
       } finally {
