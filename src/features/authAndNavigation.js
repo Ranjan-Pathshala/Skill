@@ -126,7 +126,7 @@ export function toggleAllDeviceNavMenu(event) {
   if (event) event.stopPropagation();
   if (!portalState.currentUser) return;
   if (window.isCbtExamActive) {
-    showToast('🔒 Navigation is locked while a CBT Exam is in progress! Submit or Exit CBT Exam first.');
+    showToast('🔒 Navigation Is Locked When A Exam Is In Progress! Submit Or Exit Exam First.');
     return;
   }
   const navTabs = document.getElementById('main-nav-tabs');
@@ -303,7 +303,7 @@ export function getMaintenanceConfig() {
   const normalized = {
     manualEnabled: parseBooleanFlag(baseCfg && (baseCfg.manualEnabled !== undefined ? baseCfg.manualEnabled : baseCfg.enabled)),
     mode: (baseCfg && baseCfg.mode) || 'full_site',
-    message: (baseCfg && baseCfg.message) || '🚧 Our portal is currently undergoing scheduled maintenance and upgrades. Please check back shortly!',
+    message: (baseCfg && baseCfg.message) || '🚧 Our Portal Is Currently Undergoing Scheduled Maintenance And Upgrades. Please Check Back Shortly!',
     workingTabs: (baseCfg && Array.isArray(baseCfg.workingTabs)) ? baseCfg.workingTabs : ['dashboard'],
     maintenanceTabs: (baseCfg && Array.isArray(baseCfg.maintenanceTabs)) ? baseCfg.maintenanceTabs : [],
     scheduledStart: (baseCfg && baseCfg.scheduledStart) ? String(baseCfg.scheduledStart).trim() : '',
@@ -347,7 +347,7 @@ window.toggleAdminMaintenancePreview = function (enablePreview, previewTabName) 
     maintView.style.display = 'block';
     maintView.classList.add('active-view');
     if (typeof showToast === 'function') {
-      showToast('👀 Viewing Student Maintenance Preview — click "Exit Preview" anytime to return to Admin Panel.');
+      showToast('👀 Viewing Student Maintenance Preview — Click "Exit Preview" Anytime To Return To Admin Panel.');
     }
   } else {
     window._adminMaintenancePreviewDraft = null;
@@ -458,8 +458,8 @@ export function renderMaintenanceScreenForTab(blockedTabName, isAdminPreview = f
     : '';
 
   const safeMaintMsg = typeof window.escapeHtml === 'function'
-    ? window.escapeHtml(cfg.message || '🚧 Our portal is currently undergoing scheduled maintenance and upgrades. Please check back shortly!')
-    : String(cfg.message || '🚧 Our portal is currently undergoing scheduled maintenance and upgrades. Please check back shortly!');
+    ? window.escapeHtml(cfg.message || '🚧 Our Portal Is Currently Undergoing Scheduled Maintenance And Upgrades. Please Check Back Shortly!')
+    : String(cfg.message || '🚧 Our Portal Is Currently Undergoing Scheduled Maintenance And Upgrades. Please Check Back Shortly!');
 
   const scheduleMetaHtml = (cfg.scheduledStart || cfg.scheduledEnd)
     ? `<div style="margin: 12px auto 0 auto; display: inline-flex; gap: 10px; flex-wrap: wrap; justify-content: center; font-size: 12px; font-weight: 700; color: var(--text-muted); padding: 6px 12px; border-radius: 8px; background: var(--background); border: 1px solid var(--border);">
@@ -516,12 +516,12 @@ window.applyAuthPageMaintenanceUI = function() {
     banner.style.display = authMaintActive ? 'block' : 'none';
   }
   if (msgEl && authMaintActive) {
-    msgEl.textContent = cfg.message || '🚧 Our portal is currently undergoing scheduled maintenance and upgrades. Please check back shortly!';
+    msgEl.textContent = cfg.message || '🚧 Our Portal Is Currently Undergoing Scheduled Maintenance And Upgrades. Please Check Back Shortly!';
   }
   if (signupBtn) {
     signupBtn.disabled = authMaintActive;
     signupBtn.style.opacity = authMaintActive ? '0.45' : '';
-    signupBtn.title = authMaintActive ? 'New registrations are paused during Maintenance Mode' : '';
+    signupBtn.title = authMaintActive ? 'New Registrations Are Paused During Maintenance Mode' : '';
   }
   if (authMaintActive && typeof switchAuthTab === 'function') {
     const signupForm = document.getElementById('form-signup');
@@ -555,7 +555,7 @@ window.openAdminLoginFromMaintenance = function() {
   const idInput = document.getElementById('login-identifier');
   if (idInput) setTimeout(() => { try { idInput.focus(); } catch (e) {} }, 60);
   if (typeof showToast === 'function') {
-    showToast('Sign in with an Admin or Superadmin account to manage Maintenance Mode.');
+    showToast('Only Officials Can Sign In To Manage Maintenance Mode.');
   }
 };
 
@@ -608,7 +608,7 @@ export function navigateTo(tabName, pushHistory = true, fromMenu = false) {
   const __navRoleGuardStr = String(portalState.currentUser.role || 'user').toLowerCase().trim();
   const __navIsAuthorizedAdmin = (__navRoleGuardStr === 'admin' || __navRoleGuardStr === 'superadmin');
   if ((tabName === 'admin' || tabName === 'analytics') && !__navIsAuthorizedAdmin) {
-    showToast('🔒 Access Denied: Admin Panel is restricted to authorized Admins & Superadmins only.');
+    showToast('🔒 Access Denied: Admin Panel Is Restricted To Authorized Officials Only.');
     if (typeof logPortalAction === 'function') {
       logPortalAction('ADMIN_ACCESS_BLOCKED', `Blocked unauthorized attempt by role "${__navRoleGuardStr}" to open ${tabName}`);
     }
@@ -619,14 +619,14 @@ export function navigateTo(tabName, pushHistory = true, fromMenu = false) {
 
   // Enforce per-user Tab Access permissions across all 11 Student Portal Tabs
   if (!isStudentPortalTabAllowedForCurrentUser(tabName)) {
-    showToast(`🔒 Access Restricted: Your account does not currently have permission to access "${TAB_DISPLAY_META[tabName]?.label || tabName}".`);
+    showToast(`🔒 Access Restricted: Your Account Does Not Currently Have Permission To Access "${TAB_DISPLAY_META[tabName]?.label || tabName}".`);
     if (portalState.activeTab !== 'dashboard') navigateTo('dashboard', pushHistory, fromMenu);
     return;
   }
 
   // 👉 Requirement #1: If an existing user has NOT verified their email yet, allow Dashboard & Profile (so they can verify) and block other tabs
   if (!isUserEmailAlreadyVerified(portalState.currentUser) && tabName !== 'dashboard' && tabName !== 'profile') {
-    showToast('🔒 Email Verification Required: Please verify your email address on the Dashboard or Profile tab first.');
+    showToast('🔒 Email Verification Required: Please Verify Your Email ID From Profile Section First.');
     logPortalAction('UNVERIFIED_EMAIL_TAB_BLOCKED', `Blocked navigation to ${tabName} because email (${portalState.currentUser.email || '-'}) is not verified yet`);
     if (window.innerWidth < 1024) closeAllDeviceNavMenu(true);
     if (portalState.activeTab !== 'dashboard') {
@@ -639,7 +639,7 @@ export function navigateTo(tabName, pushHistory = true, fromMenu = false) {
 
   // Requirement #7: Strict CBT Tab Switch Lock
   if (window.isCbtExamActive && tabName !== 'cbttest') {
-    showToast('🔒 Tab switch is blocked during an active Testbook CBT Exam! Please Submit or click Exit CBT first.');
+    showToast('🔒 Switch Tab Is Not Allowed During Exam! Please Submit Or Exit Exam First.');
     logPortalAction('CBT_TAB_SWITCH_BLOCKED', `Blocked attempt to switch to ${tabName} during active CBT exam`);
     if (window.innerWidth < 1024) closeAllDeviceNavMenu(true);
     return;
@@ -1530,19 +1530,19 @@ export async function handleSignupSubmit() {
       const password = String(document.getElementById('signup-password')?.value || '');
 
       if (!name) {
-        showSignupErr('Please enter your Full Name.', 'signup-name');
+        showSignupErr('Please Enter Your Full Name.', 'signup-name');
         return;
       }
       if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
-        showSignupErr('Please enter a valid Email Address (e.g. name@example.com).', 'signup-email');
+        showSignupErr('Please Enter A Valid Email Address (e.g. ranjanpathshala@gmail.com).', 'signup-email');
         return;
       }
       if (mobile.length !== 10) {
-        showSignupErr('Please enter a valid 10-digit Mobile Number.', 'signup-mobile');
+        showSignupErr('Please Enter A Valid 10 - Digit Mobile Number.', 'signup-mobile');
         return;
       }
       if (password.trim().length < 4) {
-        showSignupErr('Password must be at least 4 characters long.', 'signup-password');
+        showSignupErr('Password Must Contain At Least 4 Characters.', 'signup-password');
         return;
       }
 
@@ -1585,7 +1585,7 @@ export async function handleSignupSubmit() {
                   ? `Sign-Up Verification: Account staged for ${email}, but the server could not deliver the OTP email (check Apps Script MailApp quota/permissions) and try Resend OTP.`
                   : `Sign-Up Verification: Enter the 6-digit Email OTP sent to ${email} to activate your account.`)
           });
-          showToast(res.message || `6-Digit verification OTP sent to ${email}!`);
+          showToast(res.message || `6-Digit Verification OTP Sent To ${email}!`);
         } else {
           showSignupErr((res && res.message) || 'Registration failed. Please try again.');
         }
@@ -1615,7 +1615,7 @@ export function checkClientLoginRateLimit() {
       const msgBox = document.getElementById('login-rate-limit-msg');
       if (attempts.length >= 8) {
         const waitSec = Math.ceil((60000 - (now - attempts[0])) / 1000);
-        const msg = `⚠️ Login restricted: Maximum 8 failed attempts per minute allowed. Please wait ${waitSec} seconds.`;
+        const msg = `⚠️ Login Restricted: Maximum 8 Failed Attempts Per Minute Allowed. Please Wait ${waitSec} Seconds.`;
         if (msgBox) {
           msgBox.innerText = msg;
           msgBox.dataset.locked = '1';
@@ -1647,7 +1647,7 @@ export let _pendingMfaLoginState = null;
 export function isActionBlockedByUnverifiedEmail(actionLabel = 'using portal features') {
       if (!portalState.currentUser) return false;
       if (isUserEmailAlreadyVerified(portalState.currentUser)) return false;
-      showToast(`🔒 Email Verification Required: Please verify your email (${portalState.currentUser.email || 'Registered Email'}) in the banner at the top of the Dashboard before ${actionLabel}.`);
+      showToast(`🔒 Email Verification Required: Please Verify Your Email (${portalState.currentUser.email || 'Registered Email'}) in the banner at the top of the Dashboard before ${actionLabel}.`);
       if (portalState.activeTab !== 'dashboard') {
         navigateTo('dashboard');
       } else {
@@ -1714,7 +1714,7 @@ export function syncUnverifiedEmailPortalLockUI(scrollIntoViewIfLocked = false) 
           return;
         }
         btn.style.opacity = emailVer ? '1' : '0.45';
-        btn.title = emailVer ? '' : '🔒 Verify your email on the Dashboard first to unlock this tab';
+        btn.title = emailVer ? '' : '🔒 Verify Your Email To Unlock This Tab';
       });
 
       if (!lockBanner) return;
@@ -1771,7 +1771,7 @@ export async function sendInPortalEmailVerificationOtp(silentAuto = false) {
         }
       }
       if (!silentAuto) {
-        showToast((res && res.message) ? res.message : `📧 6-digit verification OTP sent to ${targetEmail}!`);
+        showToast((res && res.message) ? res.message : `📧 6-Digit Verification OTP Sent To ${targetEmail}!`);
       }
     }
 
@@ -1784,12 +1784,12 @@ export async function verifyInPortalEmailOtpNow() {
       const mobileCode = (document.getElementById('inportal-wa-verify-otp-input')?.value || '').trim();
 
       if (!emailVer && emailCode.length !== 6) {
-        showToast('⚠️ Please enter the 6-digit Email OTP from your inbox.');
+        showToast('⚠️ Please Enter The 6-Digit Email OTP.');
         document.getElementById('inportal-email-verify-otp-input')?.focus();
         return;
       }
       if (!mobileVer && waRequired && mobileCode.length !== 6 && emailVer) {
-        showToast('⚠️ Please enter the 6-digit WhatsApp Mobile OTP.');
+        showToast('⚠️ Please Enter The 6-Digit Mobile OTP.');
         document.getElementById('inportal-wa-verify-otp-input')?.focus();
         return;
       }
@@ -1828,9 +1828,9 @@ export async function verifyInPortalEmailOtpNow() {
         if (mIn) mIn.value = '';
         syncUnverifiedEmailPortalLockUI(false);
         logPortalAction('DUAL_VERIFIED_IN_PORTAL', `Verified Email/Account for ${portalState.currentUser.email}`);
-        showToast('✅ Verification complete! Verified badges awarded.');
+        showToast('✅ Verification Complete! Verified Badges Awarded.');
       } else {
-        showToast((res && res.message) || '❌ Invalid or expired 6-digit OTP code.');
+        showToast((res && res.message) || '❌ Invalid Or Expired 6-Digit OTP.');
       }
     }
 
@@ -1899,7 +1899,7 @@ export function completePortalLoginSuccess(userObj, passwordStr, forceMarkVerifi
         setTimeout(() => { try { window.retryFailedTestSubmissionsNow(true); } catch (e) {} }, 1500);
       }
       if (!wasEmailVerified || !wasMobileVerified) {
-        showToast(`🔐 Welcome ${portalState.currentUser.name || 'Candidate'}! Please verify your Email ID from the Dashboard or Profile.`);
+        showToast(`🔐 Welcome ${portalState.currentUser.name || 'Candidate'}! Please Verify Your Email ID From Profile Section.`);
       }
     }
 
@@ -2034,7 +2034,7 @@ export async function handleLoginSubmit() {
                 ? `Account Verification: Enter the 6-digit Email OTP sent to ${userEmail} and WhatsApp OTP sent to +91-${userMobile}.`
                 : `Your Email ID (${userEmail}) is not verified yet! Please check your inbox and enter the 6-digit Email OTP below.`
             });
-            showToast('🔐 A 6-digit verification OTP has been emailed to your registered address.');
+            showToast('🔐 A 6-Digit Verification OTP Has Been emailed To Your Registered Address.');
             return;
           }
 
@@ -2065,7 +2065,7 @@ export async function handleLoginSubmit() {
         }
         showToast(`⚠️ ${failMsg}`);
       } catch (err) {
-        const errText = 'Login error: ' + (err && err.message ? err.message : 'Please try again.');
+        const errText = 'Login error: ' + (err && err.message ? err.message : 'Please Try Again.');
         if (msgBox) {
           msgBox.innerText = `⚠️ ${errText}`;
           msgBox.style.display = 'block';
@@ -2100,12 +2100,12 @@ export async function handleMfaVerifySubmit(e) {
       const mobileOtpCode = (document.getElementById('mfa-wa-otp-input')?.value || '').trim();
 
       if (needEmail && code.length < 6) {
-        const msg = 'Please enter the 6-digit Email OTP sent to your inbox.';
+        const msg = 'Please Enter The 6-Digit Email OTP.';
         if (errEl) { errEl.innerText = msg; errEl.style.display = 'block'; } else { showToast(msg); }
         return;
       }
       if (needMobile && mobileOtpCode.length < 6) {
-        const msg = 'Please enter the 6-digit WhatsApp Mobile OTP.';
+        const msg = 'Please Enter The 6-Digit Mobile OTP.';
         if (errEl) { errEl.innerText = msg; errEl.style.display = 'block'; } else { showToast(msg); }
         return;
       }
@@ -2154,10 +2154,10 @@ export async function handleMfaVerifySubmit(e) {
             logPortalAction('NEW_USER_REGISTERED', `New user verified 2FA OTP & registered: ${finalUser.name} (${finalUser.email})`, finalUser.userId, finalUser.name);
           }
           _pendingMfaLoginState = null;
-          showToast('✅ Account Verified! Redirecting to Dashboard...');
+          showToast('✅ Account Verified! Redirecting To Dashboard...');
           completePortalLoginSuccess(finalUser, '', true);
         } else {
-          const failText = (res && res.message) ? res.message : '❌ Invalid or expired 6-digit OTP code. Please check your inbox and try again.';
+          const failText = (res && res.message) ? res.message : '❌ Invalid Or Expired 6-Digit OTP. Please Check Your Inbox & Try Again.';
           if (errEl) {
             errEl.innerText = failText;
             errEl.style.display = 'block';
@@ -2194,7 +2194,7 @@ export async function resendMfaOtpCode() {
       if (res) {
         _pendingMfaLoginState.whatsappOtpRequired = Boolean(res.whatsappOtpRequired);
       }
-      showToast((res && res.message) ? res.message : 'Fresh 6-digit verification OTP sent to your email!');
+      showToast((res && res.message) ? res.message : 'New 6-Digit Verification OTP Sent To Your Email!');
     }
 
 export let _forgetPasswordOtpStepActive = false;
@@ -2230,7 +2230,7 @@ export async function handleForgetPasswordSubmit() {
       const rawMobile = document.getElementById('forget-mobile').value.trim();
       const mobile = rawMobile.replace(/\D/g, '').slice(-10);
       if (!email || mobile.length !== 10) {
-        showToast('Please enter both your Registered Email ID and valid 10-digit Mobile Number.');
+        showToast('Please Enter Both Your Registered Email ID & Valid 10-Digit Mobile Number.');
         return;
       }
 
@@ -2279,11 +2279,11 @@ export async function handleForgetPasswordSubmit() {
             logPortalAction('FORGET_PASSWORD_OTP_SENT', `Dispatched Forgot Password 2FA OTP to ${email}`);
           } else {
             if (submitBtn && origHtml) submitBtn.innerHTML = origHtml;
-            showToast((res && res.message) || 'Matching record not found for provided Email and Mobile combination.');
+            showToast((res && res.message) || 'Either Email Or Mobile No. Is Incorrect.');
           }
         } catch (err) {
           if (submitBtn && origHtml) submitBtn.innerHTML = origHtml;
-          showToast('Error sending OTP: ' + (err && err.message ? err.message : 'Please try again.'));
+          showToast('Error Sending OTP: ' + (err && err.message ? err.message : 'Please Try Again.'));
         } finally {
           portalState._forgetPasswordInProgress = false;
           if (submitBtn) submitBtn.disabled = false;
@@ -2297,17 +2297,17 @@ export async function handleForgetPasswordSubmit() {
       const enteredWaOtp = (waOtpInput ? waOtpInput.value : '').trim();
       const newPassword = (newPassInput ? newPassInput.value : '').trim();
       if (!enteredOtp || enteredOtp.length < 6) {
-        showToast('⚠️ Please enter the 6-digit Email 2FA OTP from your inbox.');
+        showToast('⚠️ Please Enter The 6-Digit Email OTP.');
         if (otpInput) otpInput.focus();
         return;
       }
       if (_forgetPasswordRequiresWaOtp && (!enteredWaOtp || enteredWaOtp.length < 6)) {
-        showToast('⚠️ Please enter the 6-digit WhatsApp Mobile OTP.');
+        showToast('⚠️ Please Enter The 6-Digit Mobile OTP.');
         if (waOtpInput) waOtpInput.focus();
         return;
       }
       if (!newPassword || newPassword.length < 4) {
-        showToast('⚠️ Please enter a new password (at least 4 characters).');
+        showToast('⚠️ Please Enter A New Password Contain At Least 4 Characters.');
         if (newPassInput) newPassInput.focus();
         return;
       }
@@ -2335,7 +2335,7 @@ export async function handleForgetPasswordSubmit() {
             const uRow = portalState.adminData.users.find(u => String(u.Email || u.email || '').toLowerCase() === email);
             if (uRow) uRow.Password = newPassword;
           }
-          showToast(res.message || `✅ Email & WhatsApp OTP Verified! Your password has been updated.`);
+          showToast(res.message || `✅ Email & Mobile OTP Verified! Your Password Has Been Updated.`);
           logPortalAction('PASSWORD_RECOVERY_VERIFIED', `Password reset verified via Dual Email + WhatsApp 2FA for ${email}`);
           document.getElementById('form-forget')?.reset();
           resetForgetPasswordFlow();
@@ -2344,11 +2344,11 @@ export async function handleForgetPasswordSubmit() {
           if (loginIdEl) loginIdEl.value = email;
         } else {
           if (submitBtn && origStep2Html) submitBtn.innerHTML = origStep2Html;
-          showToast((res && res.message) || '❌ Invalid or expired 6-digit OTP code(s). Password was not updated.');
+          showToast((res && res.message) || '❌ Invalid Or Expired 6-Digit OTP. Password Not Updated.');
         }
       } catch (err) {
         if (submitBtn && origStep2Html) submitBtn.innerHTML = origStep2Html;
-        showToast('Error resetting password: ' + (err && err.message ? err.message : 'Please try again.'));
+        showToast('Error Resetting Password: ' + (err && err.message ? err.message : 'Please Try Again.'));
       } finally {
         portalState._forgetPasswordInProgress = false;
         if (submitBtn) submitBtn.disabled = false;
@@ -2594,13 +2594,13 @@ export function markAllNotificationsRead() {
       const list = getPortalNotificationsList().map(n => ({ ...n, read: true }));
       savePortalNotificationsList(list);
       renderNotificationCenterUI();
-      showToast('All notifications marked as read.');
+      showToast('All Notifications Marked As Read.');
     }
 
 export function clearAllPortalNotifications() {
       savePortalNotificationsList([]);
       renderNotificationCenterUI();
-      showToast('Notification center cleared.');
+      showToast('Notification Center Cleared.');
     }
 
 export function getUserCustomPreferences() {
@@ -2749,7 +2749,7 @@ export function renderUserEngagementAnalyticsDashboard(showFeedbackToast = false
       if (mSessCount) mSessCount.innerText = String(Math.max(1, parseInt(data.sessionsCount, 10) || 1) + totalTests);
 
       if (showFeedbackToast) {
-        showToast('📊 Session Engagement Analytics updated!');
+        showToast('📊 Session Engagement Analytics Updated!');
       }
     }
 
