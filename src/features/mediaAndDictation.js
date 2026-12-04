@@ -1148,11 +1148,67 @@ export function startUniversalAudioTimeBarSync() {
       if (universalAudioTimeSyncInterval) clearInterval(universalAudioTimeSyncInterval);
       universalVirtualElapsedSec = 0;
       universalVirtualPlaying = true;
+      window.__rpUniversalYtCurrentSec = 0;
+      window.__rpUniversalYtDurationSec = 0;
+      window.__rpUniversalYtPlaying = true;
+
+      // Bind YouTube postMessage listener once to receive real currentTime, duration & playerState
+      if (!window.__rpUniversalYtMsgListenerBound) {
+        window.__rpUniversalYtMsgListenerBound = true;
+        window.addEventListener('message', (evt) => {
+          try {
+            if (!evt || typeof evt.data !== 'string') return;
+            if (!evt.origin || !evt.origin.includes('youtube.com')) return;
+            const parsed = JSON.parse(evt.data);
+            if (!parsed || !parsed.info) return;
+            const hiddenYt = document.getElementById('hidden-youtube-audio');
+            if (!hiddenYt) return;
+            if (typeof parsed.info.currentTime === 'number' && parsed.info.currentTime >= 0) {
+              window.__rpUniversalYtCurrentSec = parsed.info.currentTime;
+              universalVirtualElapsedSec = parsed.info.currentTime;
+            }
+            if (typeof parsed.info.duration === 'number' && parsed.info.duration > 0) {
+              window.__rpUniversalYtDurationSec = parsed.info.duration;
+              universalVirtualTotalSec = Math.floor(parsed.info.duration);
+            }
+            if (typeof parsed.info.playerState === 'number') {
+              // 1 = playing, 2 = paused, 0 = ended
+              const isNowPlaying = parsed.info.playerState === 1;
+              if (parsed.info.playerState === 1 || parsed.info.playerState === 2 || parsed.info.playerState === 0) {
+                window.__rpUniversalYtPlaying = isNowPlaying;
+                universalVirtualPlaying = isNowPlaying;
+                if (typeof window.syncUniversalAudioPlayPauseUI === 'function') {
+                  window.syncUniversalAudioPlayPauseUI(isNowPlaying);
+                }
+              }
+            }
+          } catch (_e) {}
+        });
+      }
+
+      const ytFrame = document.getElementById('hidden-youtube-audio');
+      if (ytFrame && ytFrame.contentWindow) {
+        const pingListen = () => {
+          try {
+            ytFrame.contentWindow.postMessage(JSON.stringify({ event: 'listening', id: 1, channel: 'widget' }), '*');
+          } catch (_e) {}
+        };
+        setTimeout(pingListen, 450);
+        setTimeout(pingListen, 1400);
+      }
+
       universalAudioTimeSyncInterval = setInterval(() => {
+        const modal = document.getElementById('reader-modal');
+        if (!modal || modal.style.display === 'none') {
+          clearInterval(universalAudioTimeSyncInterval);
+          universalAudioTimeSyncInterval = null;
+          return;
+        }
         const mediaEl = document.getElementById('universal-audio-player');
         const curEl = document.getElementById('universal-audio-cur-time');
         const totEl = document.getElementById('universal-audio-tot-time');
         const sliderEl = document.getElementById('universal-audio-seek-slider');
+        const fillEl = document.getElementById('universal-audio-seek-fill');
         if (!curEl || !totEl || !sliderEl) return;
 
         if (mediaEl && typeof mediaEl.currentTime === 'number') {
@@ -1160,33 +1216,94 @@ export function startUniversalAudioTimeBarSync() {
           const dur = (Number.isFinite(mediaEl.duration) && mediaEl.duration > 0) ? mediaEl.duration : 0;
           curEl.innerText = formatAudioTimeMmSs(cur);
           totEl.innerText = dur > 0 ? formatAudioTimeMmSs(dur) : '--:--';
-          if (dur > 0) {
+          if (dur > 0 && !window.__rpUniversalAudioScrubbing) {
             sliderEl.max = String(Math.floor(dur));
             sliderEl.value = String(Math.floor(cur));
+            if (fillEl) fillEl.style.width = `${Math.min(100, Math.max(0, (cur / dur) * 100))}%`;
+          }
+          if (typeof window.syncUniversalAudioPlayPauseUI === 'function') {
+            window.syncUniversalAudioPlayPauseUI(!mediaEl.paused && !mediaEl.ended);
           }
         } else {
+          const ytDur = Number(window.__rpUniversalYtDurationSec || 0);
+          const effectiveDur = ytDur > 0 ? ytDur : (universalVirtualTotalSec || 600);
           if (universalVirtualPlaying) {
-            universalVirtualElapsedSec += 0.5;
+            universalVirtualElapsedSec = Math.min(effectiveDur, universalVirtualElapsedSec + 0.5);
           }
-          curEl.innerText = formatAudioTimeMmSs(universalVirtualElapsedSec);
-          totEl.innerText = formatAudioTimeMmSs(universalVirtualTotalSec);
-          sliderEl.max = String(universalVirtualTotalSec);
-          sliderEl.value = String(Math.min(universalVirtualTotalSec, Math.floor(universalVirtualElapsedSec)));
+          const cur = universalVirtualElapsedSec;
+          curEl.innerText = formatAudioTimeMmSs(cur);
+          totEl.innerText = ytDur > 0 ? formatAudioTimeMmSs(ytDur) : formatAudioTimeMmSs(effectiveDur);
+          if (!window.__rpUniversalAudioScrubbing) {
+            sliderEl.max = String(Math.max(1, Math.floor(effectiveDur)));
+            sliderEl.value = String(Math.min(Math.floor(effectiveDur), Math.floor(cur)));
+            if (fillEl) fillEl.style.width = `${Math.min(100, Math.max(0, (cur / Math.max(1, effectiveDur)) * 100))}%`;
+          }
+          if (typeof window.syncUniversalAudioPlayPauseUI === 'function') {
+            window.syncUniversalAudioPlayPauseUI(Boolean(universalVirtualPlaying));
+          }
         }
       }, 500);
     }
 
+window.syncUniversalAudioPlayPauseUI = function(isPlaying) {
+      const btn = document.getElementById('vc-audio-play-pause-btn');
+      const eq = document.getElementById('vc-audio-eq-visualizer');
+      if (eq) eq.classList.toggle('rp-eq-paused', !isPlaying);
+      if (!btn) return;
+      if (isPlaying) {
+        btn.className = 'btn btn-warning btn-sm';
+        btn.innerHTML = '<i class="fa-solid fa-pause"></i> Pause';
+        btn.setAttribute('data-playing', '1');
+      } else {
+        btn.className = 'btn btn-success btn-sm';
+        btn.innerHTML = '<i class="fa-solid fa-play"></i> Play';
+        btn.setAttribute('data-playing', '0');
+      }
+    };
+
+window.toggleUniversalAudioModePlayPause = function() {
+      const mediaEl = document.getElementById('universal-audio-player');
+      if (mediaEl && typeof mediaEl.play === 'function') {
+        if (mediaEl.paused || mediaEl.ended) {
+          mediaEl.play().catch(() => {});
+          window.syncUniversalAudioPlayPauseUI(true);
+        } else {
+          mediaEl.pause();
+          window.syncUniversalAudioPlayPauseUI(false);
+        }
+        return;
+      }
+      const btn = document.getElementById('vc-audio-play-pause-btn');
+      const currentlyPlaying = btn ? btn.getAttribute('data-playing') === '1' : Boolean(universalVirtualPlaying);
+      if (currentlyPlaying) {
+        sendYouTubeAudioCommand('pauseVideo');
+        universalVirtualPlaying = false;
+        window.__rpUniversalYtPlaying = false;
+        window.syncUniversalAudioPlayPauseUI(false);
+      } else {
+        sendYouTubeAudioCommand('playVideo');
+        universalVirtualPlaying = true;
+        window.__rpUniversalYtPlaying = true;
+        window.syncUniversalAudioPlayPauseUI(true);
+      }
+    };
+
 export function seekUniversalAudioTimeline(targetSecValue) {
       const targetSec = Math.max(0, parseFloat(targetSecValue) || 0);
       const mediaEl = document.getElementById('universal-audio-player');
+      const sliderEl = document.getElementById('universal-audio-seek-slider');
+      const fillEl = document.getElementById('universal-audio-seek-fill');
       if (mediaEl && typeof mediaEl.currentTime === 'number') {
         try { mediaEl.currentTime = targetSec; } catch (e) {}
       } else {
         universalVirtualElapsedSec = Math.floor(targetSec);
+        window.__rpUniversalYtCurrentSec = Math.floor(targetSec);
         sendYouTubeAudioCommand('seekTo', [Math.floor(targetSec), true]);
       }
       const curEl = document.getElementById('universal-audio-cur-time');
       if (curEl) curEl.innerText = formatAudioTimeMmSs(targetSec);
+      const maxVal = sliderEl ? Math.max(1, parseFloat(sliderEl.max) || 1) : 1;
+      if (fillEl) fillEl.style.width = `${Math.min(100, Math.max(0, (targetSec / maxVal) * 100))}%`;
     }
 
 export function skipUniversalAudioSeconds(deltaSec) {
@@ -3445,6 +3562,39 @@ if (!window.__rpYtInfoMessageListenerAttached) {
       });
     }
 
+window.isStenoshalaDictationCurrentlyPlaying = function() {
+      if (window.__rpPreBeepInProgress) return true;
+      const dictAudio = document.getElementById('stenoshala-dictation-audio');
+      const ytIframe = document.getElementById('stenoshala-youtube-audio');
+      const html5Playing = Boolean(dictAudio && !dictAudio.paused && !dictAudio.ended);
+      const ttsPlaying = Boolean('speechSynthesis' in window && window.speechSynthesis.speaking && !window.speechSynthesis.paused);
+      const ytPlaying = Boolean(ytIframe && window.__rpYtDictationPlaying);
+      return html5Playing || ttsPlaying || ytPlaying;
+    };
+
+window.syncStenoshalaPlayPauseButtonUI = function(forceState) {
+      const btn = document.getElementById('stenoshala-play-pause-toggle-btn');
+      if (!btn) return;
+      const isPlaying = typeof forceState === 'boolean' ? forceState : window.isStenoshalaDictationCurrentlyPlaying();
+      if (isPlaying) {
+        btn.className = 'btn btn-warning btn-sm';
+        btn.innerHTML = '<i class="fa-solid fa-pause"></i> Pause';
+        btn.title = 'Pause dictation playback';
+      } else {
+        btn.className = 'btn btn-success btn-sm';
+        btn.innerHTML = '<i class="fa-solid fa-play"></i> Play';
+        btn.title = 'Play dictation playback';
+      }
+    };
+
+window.toggleStenoshalaDictationPlayPause = function() {
+      if (window.isStenoshalaDictationCurrentlyPlaying()) {
+        playOrVerifyStenoshalaDictationAudio('pause');
+      } else {
+        playOrVerifyStenoshalaDictationAudio('play');
+      }
+    };
+
 window.ensureDictationProgressTicker = function() {
       if (window._rpDictationProgressTicker) return;
       window._rpDictationProgressTicker = setInterval(() => {
@@ -3456,6 +3606,7 @@ window.ensureDictationProgressTicker = function() {
           return;
         }
         window.updateDictationClipDurationDisplay();
+        window.syncStenoshalaPlayPauseButtonUI();
       }, 150);
     };
 
@@ -4431,6 +4582,7 @@ export function playOrVerifyStenoshalaDictationAudio(action = 'play', options = 
           window.__rpWordPauseState.pausedAtLimit = false;
         }
         window.updateDictationClipDurationDisplay(dictAudio);
+        if (typeof window.syncStenoshalaPlayPauseButtonUI === 'function') window.syncStenoshalaPlayPauseButtonUI(false);
         if (statusBadge) {
           statusBadge.style.color = 'var(--text-muted)';
           statusBadge.innerHTML = `<i class="fa-solid fa-stop"></i> Stopped`;
@@ -4447,6 +4599,7 @@ export function playOrVerifyStenoshalaDictationAudio(action = 'play', options = 
         if ('speechSynthesis' in window && window.speechSynthesis.speaking && !window.speechSynthesis.paused) {
           window.speechSynthesis.pause();
         }
+        if (typeof window.syncStenoshalaPlayPauseButtonUI === 'function') window.syncStenoshalaPlayPauseButtonUI(false);
         if (statusBadge) {
           statusBadge.style.color = '#d97706';
           statusBadge.innerHTML = `<i class="fa-solid fa-pause"></i> Paused`;
@@ -5397,10 +5550,9 @@ export function startAudioDictationTestById(id) {
 
             <!-- Single Master Transport + Voice Source + Speed Controls -->
             <div style="display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px;">
-              <!-- ONE clean Play / Pause / Stop / Restart / -3s bar -->
+              <!-- ONE clean Play/Pause toggle + Stop / Restart / -3s bar -->
               <div style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap;">
-                <button type="button" class="btn btn-success btn-sm" style="min-width: 76px; font-weight: 800;" onclick="playOrVerifyStenoshalaDictationAudio('play')"><i class="fa-solid fa-play"></i> Play</button>
-                <button type="button" class="btn btn-warning btn-sm" style="min-width: 76px; font-weight: 800;" onclick="playOrVerifyStenoshalaDictationAudio('pause')"><i class="fa-solid fa-pause"></i> Pause</button>
+                <button type="button" id="stenoshala-play-pause-toggle-btn" class="btn btn-success btn-sm" style="min-width: 88px; font-weight: 800;" onclick="window.toggleStenoshalaDictationPlayPause()"><i class="fa-solid fa-play"></i> Play</button>
                 <button type="button" class="btn btn-danger btn-sm" style="min-width: 72px; font-weight: 800;" onclick="playOrVerifyStenoshalaDictationAudio('stop')"><i class="fa-solid fa-stop"></i> Stop</button>
                 <button type="button" class="btn btn-secondary btn-sm" onclick="playOrVerifyStenoshalaDictationAudio('replay')" title="Restart from 00:00"><i class="fa-solid fa-rotate-right"></i></button>
                 <button type="button" class="btn btn-secondary btn-sm" onclick="rewindAudioDictationByPedal(3)" title="Rewind 3s (Alt+Left / F7)">-3s</button>
@@ -5428,7 +5580,7 @@ export function startAudioDictationTestById(id) {
               ${[40, 50, 60, 65, 70, 75, 80, 85, 90, 95, 100, 105, 110, 115, 120, 125, 130, 140, 150, 160, 180, 200, 220, 250].map(w => `<option value="${w}" ${(currentDictationWpm || 80) === w ? 'selected' : ''}>${w} WPM</option>`).join('')}
             </select>
 
-            <!-- Live Moving Progress Bar (00:00 -> Total) + Inline Adjust Snap -->
+            <!-- Live Moving Progress Bar (00:00 -> Total) -->
             <div style="background: var(--background); border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; display: flex; flex-direction: column; gap: 8px;">
               <div style="display: flex; align-items: center; gap: 10px;">
                 <span id="stenoshala-clip-live-clock" class="mono-num" style="font-size: 12px; font-weight: 800; color: var(--primary); min-width: 40px;">00:00</span>
@@ -5439,33 +5591,13 @@ export function startAudioDictationTestById(id) {
                   <input type="range" id="stenoshala-trimmed-scrub-bar" min="0" max="1000" value="0" onpointerdown="window.__rpDictationScrubbing=true" onpointerup="window.__rpDictationScrubbing=false" onpointercancel="window.__rpDictationScrubbing=false" onchange="window.__rpDictationScrubbing=false; seekDictationTrimmedTimeBar(this.value)" oninput="seekDictationTrimmedTimeBar(this.value)" style="position: relative; z-index: 2; width: 100%; margin: 0; accent-color: #2563eb; cursor: pointer; background: transparent;">
                 </div>
                 <span id="stenoshala-clip-total-clock" class="mono-num" style="font-size: 12px; font-weight: 800; color: var(--text-muted); min-width: 40px; text-align: right;">--:--</span>
-                <button type="button" class="btn btn-secondary btn-sm" style="padding: 4px 9px; font-size: 11px; font-weight: 700; flex-shrink: 0;" onclick="toggleDictationSnapDrawer()" title="Adjust custom time range inside this audio">
-                  <i class="fa-solid fa-scissors"></i> Adjust Snap
-                </button>
-              </div>
-
-              <!-- Inline Collapsible Adjust Snap Drawer -->
-              <div id="stenoshala-inline-snap-drawer" style="display: none; align-items: center; gap: 6px; flex-wrap: wrap; padding-top: 8px; border-top: 1px dashed var(--border);">
-                <span style="font-size: 11px; font-weight: 800; color: var(--secondary);">Custom Time Range:</span>
-                <div style="display: inline-flex; align-items: center; gap: 3px;">
-                  <input type="text" id="stenoshala-user-clip-start" value="" placeholder="00:00" style="width: 68px; margin: 0; padding: 3px 6px; font-size: 11px; font-weight: 700; min-height: 26px;" title="Start Time (MM:SS)">
-                  <button type="button" class="btn btn-secondary btn-sm" style="padding: 2px 6px; min-height: 26px; font-size: 10px;" onclick="setUserDictationClipPointFromCurrent('start')">Now</button>
-                </div>
-                <span style="color: var(--text-muted); font-weight: 700;">to</span>
-                <div style="display: inline-flex; align-items: center; gap: 3px;">
-                  <input type="text" id="stenoshala-user-clip-end" value="" placeholder="End" style="width: 68px; margin: 0; padding: 3px 6px; font-size: 11px; font-weight: 700; min-height: 26px;" title="End Time (MM:SS)">
-                  <button type="button" class="btn btn-secondary btn-sm" style="padding: 2px 6px; min-height: 26px; font-size: 10px;" onclick="setUserDictationClipPointFromCurrent('end')">Now</button>
-                </div>
-                <button type="button" class="btn btn-primary btn-sm" style="padding: 3px 9px; min-height: 26px; font-size: 10.5px; font-weight: 800;" onclick="applyUserDictationClipSnap()"><i class="fa-solid fa-check"></i> Apply</button>
-                <button type="button" class="btn btn-secondary btn-sm" style="padding: 3px 8px; min-height: 26px; font-size: 10.5px;" onclick="resetUserDictationClipSnap()">Reset</button>
-                <span id="stenoshala-snap-range-hint" class="mono-num" style="font-size: 11px; font-weight: 700; color: var(--text-muted); margin-left: auto;"></span>
               </div>
             </div>
 
-            <!-- Collapsible Advanced Acoustics, Multi-Speaker & Loop Drawer (keeps primary view uncluttered) -->
+            <!-- Advanced Acoustics, Multi-Speaker & Loop Controls (Shown by default) -->
             <div style="display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px;">
               <button type="button" id="btn-toggle-dictation-advanced" class="btn btn-secondary btn-sm" style="padding: 4px 10px; font-size: 11.5px; font-weight: 700;" onclick="toggleDictationAdvancedDrawer()">
-                <i class="fa-solid fa-sliders"></i> Acoustics, Multi-Speaker &amp; Loop Settings
+                <i class="fa-solid fa-chevron-up"></i> Hide Acoustics &amp; Loop Settings
               </button>
               <div style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap;">
                 <button type="button" class="btn btn-sm btn-secondary" style="padding: 3px 8px; font-size: 11px;" onclick="setAudioAbLoopPoint('A')">Loop A: <span id="audio-ab-label-a" class="mono-num">--:--</span></button>
@@ -5475,7 +5607,7 @@ export function startAudioDictationTestById(id) {
               </div>
             </div>
 
-            <div id="stenoshala-advanced-acoustics-drawer" style="display: none; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 10px; padding-top: 10px; border-top: 1px dashed var(--border);">
+            <div id="stenoshala-advanced-acoustics-drawer" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 10px; padding-top: 10px; border-top: 1px dashed var(--border);">
               <div style="background: var(--background); border: 1px solid var(--border); border-radius: 10px; padding: 9px 11px; display: flex; flex-direction: column; gap: 6px;">
                 <div style="display: flex; justify-content: space-between; align-items: center; gap: 6px;">
                   <label style="display: inline-flex; align-items: center; gap: 6px; font-size: 11.5px; font-weight: 700; color: var(--secondary); cursor: pointer; margin: 0;">
@@ -8198,25 +8330,45 @@ window.openUniversalMediaViewer = function(rawUrl, title, isVideoCourseAudioMode
 
             ${ytId ? `
               <iframe id="hidden-youtube-audio" src="https://www.youtube.com/embed/${ytId}?autoplay=1&enablejsapi=1&playsinline=1&vq=tiny&controls=0${ytClipQuery}&origin=${encodeURIComponent(window.location.origin)}" style="width:1px; height:1px; opacity:0; position:absolute; pointer-events:none; border:none;" allow="autoplay; encrypted-media"></iframe>
-              <div style="display:flex; gap:8px; justify-content:center; align-items:center;">
-                <button type="button" class="btn btn-success btn-sm" style="padding:6px 16px; border-radius:10px;" onclick="sendYouTubeAudioCommand('playVideo'); document.getElementById('vc-audio-eq-visualizer')?.classList.remove('rp-eq-paused');"><i class="fa-solid fa-play"></i> Play</button>
-                <button type="button" class="btn btn-warning btn-sm" style="padding:6px 16px; border-radius:10px;" onclick="sendYouTubeAudioCommand('pauseVideo'); document.getElementById('vc-audio-eq-visualizer')?.classList.add('rp-eq-paused');"><i class="fa-solid fa-pause"></i> Pause</button>
-              </div>
             ` : `
-              <div style="width:100%; display:flex; align-items:center; gap:8px;">
-                <audio id="universal-audio-player" controls autoplay controlsList="nodownload" oncontextmenu="return false;" style="flex:1; min-width:0; height:40px; border-radius:8px;"
-                       onplay="document.getElementById('vc-audio-eq-visualizer')?.classList.remove('rp-eq-paused')"
-                       onpause="document.getElementById('vc-audio-eq-visualizer')?.classList.add('rp-eq-paused')"
-                       src="${directStreamUrl}"></audio>
-                <select onchange="const a=document.getElementById('universal-audio-player'); if(a){a.playbackRate=parseFloat(this.value)||1;}" title="Playback Speed" style="width:68px; margin:0; padding:6px 6px; border-radius:8px; background:#1e293b; color:#fff; border:1px solid #475569; font-size:11.5px; font-weight:800; flex-shrink:0;">
-                  <option value="0.75">0.75x</option>
-                  <option value="1" selected>1.0x</option>
-                  <option value="1.25">1.25x</option>
-                  <option value="1.5">1.5x</option>
-                  <option value="2">2.0x</option>
-                </select>
-              </div>
+              <audio id="universal-audio-player" autoplay controlsList="nodownload" oncontextmenu="return false;" style="display:none;"
+                     onplay="if(typeof window.syncUniversalAudioPlayPauseUI==='function') window.syncUniversalAudioPlayPauseUI(true)"
+                     onpause="if(typeof window.syncUniversalAudioPlayPauseUI==='function') window.syncUniversalAudioPlayPauseUI(false)"
+                     onended="if(typeof window.syncUniversalAudioPlayPauseUI==='function') window.syncUniversalAudioPlayPauseUI(false)"
+                     src="${directStreamUrl}"></audio>
             `}
+
+            <!-- Live Time & Progress Scrubber Bar (Matches Audio & Transcription Console) -->
+            <div style="width:100%; background:rgba(15,23,42,0.75); border:1px solid #334155; border-radius:10px; padding:10px 12px; display:flex; align-items:center; gap:10px; box-sizing:border-box;">
+              <span id="universal-audio-cur-time" class="mono-num" style="font-size:12px; font-weight:800; color:#38bdf8; min-width:42px;">00:00</span>
+              <div style="position:relative; flex:1; height:22px; display:flex; align-items:center;">
+                <div style="position:absolute; left:0; right:0; height:7px; border-radius:999px; background:rgba(148,163,184,0.28); overflow:hidden; pointer-events:none;">
+                  <div id="universal-audio-seek-fill" style="height:100%; width:0%; background:linear-gradient(90deg,#2563eb,#06b6d4); border-radius:999px; transition:width 0.14s linear;"></div>
+                </div>
+                <input type="range" id="universal-audio-seek-slider" min="0" max="600" value="0"
+                       onpointerdown="window.__rpUniversalAudioScrubbing=true"
+                       onpointerup="window.__rpUniversalAudioScrubbing=false"
+                       onpointercancel="window.__rpUniversalAudioScrubbing=false"
+                       oninput="seekUniversalAudioTimeline(this.value)"
+                       onchange="window.__rpUniversalAudioScrubbing=false; seekUniversalAudioTimeline(this.value)"
+                       style="position:relative; z-index:2; width:100%; margin:0; accent-color:#38bdf8; cursor:pointer; background:transparent;">
+              </div>
+              <span id="universal-audio-tot-time" class="mono-num" style="font-size:12px; font-weight:800; color:#94a3b8; min-width:42px; text-align:right;">--:--</span>
+            </div>
+
+            <!-- Unified Single Play/Pause Toggle + Skip & Speed Controls -->
+            <div style="display:flex; gap:8px; justify-content:center; align-items:center; flex-wrap:wrap; width:100%;">
+              <button type="button" class="btn btn-secondary btn-sm" style="padding:6px 11px; border-radius:10px; background:#1e293b; color:#e2e8f0; border:1px solid #334155;" onclick="skipUniversalAudioSeconds(-10)" title="Rewind 10 seconds"><i class="fa-solid fa-backward"></i> -10s</button>
+              <button type="button" id="vc-audio-play-pause-btn" data-playing="1" class="btn btn-warning btn-sm" style="min-width:110px; padding:7px 18px; border-radius:10px; font-weight:800;" onclick="window.toggleUniversalAudioModePlayPause()"><i class="fa-solid fa-pause"></i> Pause</button>
+              <button type="button" class="btn btn-secondary btn-sm" style="padding:6px 11px; border-radius:10px; background:#1e293b; color:#e2e8f0; border:1px solid #334155;" onclick="skipUniversalAudioSeconds(10)" title="Forward 10 seconds">+10s <i class="fa-solid fa-forward"></i></button>
+              <select onchange="const rate=parseFloat(this.value)||1; const a=document.getElementById('universal-audio-player'); if(a){a.playbackRate=rate;} else {sendYouTubeAudioCommand('setPlaybackRate',[rate]);}" title="Playback Speed" style="width:72px; margin:0; padding:6px 6px; border-radius:8px; background:#1e293b; color:#fff; border:1px solid #475569; font-size:11.5px; font-weight:800; flex-shrink:0;">
+                <option value="0.75">0.75x</option>
+                <option value="1" selected>1.0x</option>
+                <option value="1.25">1.25x</option>
+                <option value="1.5">1.5x</option>
+                <option value="2">2.0x</option>
+              </select>
+            </div>
           </div>
         </div>
       `;

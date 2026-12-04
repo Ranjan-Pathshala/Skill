@@ -122,23 +122,148 @@ window.getUserEnrollmentValidityLabel = function(userObj) {
         return 'Active Pass';
     };
 
+let _validityTargetOptionsCache = [];
+let _validityTargetActiveIdx = -1;
+
 window.populateAdminValidityTargetDropdown = function() {
         const sel = document.getElementById('admin-validity-target-select');
+        const searchInp = document.getElementById('admin-validity-target-search');
         if (!sel) return;
+        const prevVal = sel.value || 'ALL_STUDENTS';
         const batches = typeof getInstituteBatchesList === 'function' ? getInstituteBatchesList() : [];
         const users = (window.adminData && Array.isArray(window.adminData.users)) ? window.adminData.users : [];
-        let htmlOpts = '<option value="ALL_STUDENTS">🌐 All Active Students</option>';
+        const opts = [
+            { value: 'ALL_STUDENTS', label: '🌐 All Active Students', search: 'all active students everyone' }
+        ];
         batches.forEach(b => {
-            htmlOpts += `<option value="BATCH::${b}">🎓 Batch: ${b}</option>`;
+            opts.push({ value: `BATCH::${b}`, label: `🎓 Batch: ${b}`, search: `batch ${b}`.toLowerCase() });
         });
-        users.slice(0, 200).forEach(u => {
-            const uid = u.UserID || u.userId || '';
-            const uname = u.Name || u.name || uid;
-            if (uid) htmlOpts += `<option value="USER::${uid}">👤 ${uname} (${uid})</option>`;
+        users.forEach(u => {
+            const uid = String(u.UserID || u.userId || '').trim();
+            const uname = String(u.Name || u.name || uid).trim();
+            const uemail = String(u.Email || '').trim();
+            const umob = String(u.Mobile || '').trim();
+            if (uid) {
+                opts.push({
+                    value: `USER::${uid}`,
+                    label: `👤 ${uname} (${uid})`,
+                    search: `${uname} ${uid} ${uemail} ${umob}`.toLowerCase()
+                });
+            }
         });
-        sel.innerHTML = htmlOpts;
+        _validityTargetOptionsCache = opts;
+        sel.innerHTML = opts.map(o => `<option value="${escapeHtml(o.value)}">${escapeHtml(o.label)}</option>`).join('');
+        const matched = opts.find(o => o.value === prevVal) || opts[0];
+        if (matched) {
+            sel.value = matched.value;
+            if (searchInp && document.activeElement !== searchInp) {
+                searchInp.value = matched.label;
+            }
+        }
         window.syncAdminValidityDatePreview();
     };
+
+window.renderAdminValidityTargetSuggestions = function(queryStr) {
+        const dd = document.getElementById('admin-validity-target-dropdown');
+        if (!dd) return;
+        if (!_validityTargetOptionsCache.length) window.populateAdminValidityTargetDropdown();
+        const q = String(queryStr || '').trim().toLowerCase();
+        const sel = document.getElementById('admin-validity-target-select');
+        const currentVal = sel ? sel.value : 'ALL_STUDENTS';
+        const filtered = q
+            ? _validityTargetOptionsCache.filter(o => o.search.includes(q) || o.label.toLowerCase().includes(q))
+            : _validityTargetOptionsCache;
+        const shown = filtered.slice(0, 80);
+        if (shown.length === 0) {
+            dd.innerHTML = `<div style="padding:8px 10px; font-size:11.5px; color:var(--text-muted);">No matching batch or student found for "${escapeHtml(q)}".</div>`;
+            dd.style.display = 'block';
+            _validityTargetActiveIdx = -1;
+            return;
+        }
+        if (_validityTargetActiveIdx >= shown.length) _validityTargetActiveIdx = 0;
+        dd.innerHTML = shown.map((o, idx) => {
+            const isSelected = o.value === currentVal;
+            const isFocused = idx === _validityTargetActiveIdx;
+            const bg = isFocused ? 'rgba(37,99,235,0.14)' : (isSelected ? 'rgba(16,185,129,0.1)' : 'transparent');
+            const safeVal = o.value.replace(/\\/g, '\\\\').replace(/'/g, "\\'");
+            const safeLbl = o.label.replace(/\\/g, '\\\\').replace(/'/g, "\\'");
+            return `<button type="button" data-val="${escapeHtml(o.value)}" data-idx="${idx}"
+                onmousedown="event.preventDefault(); window.selectAdminValidityTarget('${safeVal}', '${safeLbl}')"
+                style="display:block; width:100%; text-align:left; border:none; background:${bg}; color:var(--secondary); font-size:12px; font-weight:${isSelected ? '800' : '600'}; padding:7px 10px; border-radius:7px; cursor:pointer;">${escapeHtml(o.label)}</button>`;
+        }).join('');
+        dd.style.display = 'block';
+    };
+
+window.openAdminValidityTargetDropdown = function() {
+        const searchInp = document.getElementById('admin-validity-target-search');
+        _validityTargetActiveIdx = 0;
+        if (searchInp) searchInp.select();
+        window.renderAdminValidityTargetSuggestions('');
+    };
+
+window.filterAdminValidityTargets = function(val) {
+        _validityTargetActiveIdx = 0;
+        window.renderAdminValidityTargetSuggestions(val);
+    };
+
+window.selectAdminValidityTarget = function(val, label) {
+        const sel = document.getElementById('admin-validity-target-select');
+        const searchInp = document.getElementById('admin-validity-target-search');
+        const dd = document.getElementById('admin-validity-target-dropdown');
+        if (sel) {
+            if (!Array.from(sel.options).some(o => o.value === val)) {
+                const opt = document.createElement('option');
+                opt.value = val;
+                opt.textContent = label || val;
+                sel.appendChild(opt);
+            }
+            sel.value = val;
+        }
+        if (searchInp) searchInp.value = label || val;
+        if (dd) dd.style.display = 'none';
+    };
+
+window.handleAdminValidityTargetKeydown = function(ev) {
+        const dd = document.getElementById('admin-validity-target-dropdown');
+        if (!dd) return;
+        const btns = Array.from(dd.querySelectorAll('button[data-val]'));
+        if (ev.key === 'Escape') {
+            dd.style.display = 'none';
+            return;
+        }
+        if (ev.key === 'ArrowDown') {
+            ev.preventDefault();
+            if (dd.style.display === 'none') {
+                window.renderAdminValidityTargetSuggestions(ev.target.value);
+                return;
+            }
+            if (btns.length) {
+                _validityTargetActiveIdx = (_validityTargetActiveIdx + 1) % btns.length;
+                window.renderAdminValidityTargetSuggestions(ev.target.value);
+            }
+        } else if (ev.key === 'ArrowUp') {
+            ev.preventDefault();
+            if (btns.length) {
+                _validityTargetActiveIdx = (_validityTargetActiveIdx - 1 + btns.length) % btns.length;
+                window.renderAdminValidityTargetSuggestions(ev.target.value);
+            }
+        } else if (ev.key === 'Enter') {
+            ev.preventDefault();
+            const pick = btns[Math.max(0, _validityTargetActiveIdx)] || btns[0];
+            if (pick) {
+                window.selectAdminValidityTarget(pick.getAttribute('data-val'), pick.textContent);
+            }
+        }
+    };
+
+document.addEventListener('click', (ev) => {
+        const dd = document.getElementById('admin-validity-target-dropdown');
+        const inp = document.getElementById('admin-validity-target-search');
+        if (!dd || dd.style.display === 'none') return;
+        if (!dd.contains(ev.target) && ev.target !== inp) {
+            dd.style.display = 'none';
+        }
+    });
 
 window.syncAdminValidityDatePreview = function() {
         const daysSel = document.getElementById('admin-validity-days-select');
@@ -223,16 +348,21 @@ window.adminApplyEnrollmentValidity = async function() {
 window.promptAdminQuickExtendUserValidity = function(userId, userName) {
         switchAdminInnerSubtab('users', 'validity');
         window.populateAdminValidityTargetDropdown();
-        const sel = document.getElementById('admin-validity-target-select');
-        if (sel) {
-            const optVal = 'USER::' + userId;
-            if (!Array.from(sel.options).some(o => o.value === optVal)) {
-                const opt = document.createElement('option');
-                opt.value = optVal;
-                opt.textContent = `👤 ${userName || userId} (${userId})`;
-                sel.appendChild(opt);
+        const optVal = 'USER::' + userId;
+        const optLabel = `👤 ${userName || userId} (${userId})`;
+        if (typeof window.selectAdminValidityTarget === 'function') {
+            window.selectAdminValidityTarget(optVal, optLabel);
+        } else {
+            const sel = document.getElementById('admin-validity-target-select');
+            if (sel) {
+                if (!Array.from(sel.options).some(o => o.value === optVal)) {
+                    const opt = document.createElement('option');
+                    opt.value = optVal;
+                    opt.textContent = optLabel;
+                    sel.appendChild(opt);
+                }
+                sel.value = optVal;
             }
-            sel.value = optVal;
         }
         const card = document.getElementById('admin-validity-and-parent-report-card');
         if (card) card.scrollIntoView({ behavior: 'smooth', block: 'center' });
@@ -1452,29 +1582,51 @@ onDomReady(function() {
     });
   });
 
+window.syncTelegramConfigInputsFromState = function(cfgObj) {
+    const cfg = cfgObj || window._rpTelegramChannelConfig || null;
+    const linkEl = document.getElementById('suite-telegram-channel-link');
+    const chatEl = document.getElementById('suite-telegram-chat-id');
+    const tokEl = document.getElementById('suite-telegram-bot-token');
+    const autoEl = document.getElementById('suite-telegram-auto-send-toggle');
+    if (linkEl && document.activeElement !== linkEl) {
+      linkEl.value = (cfg && cfg.channelLink) ? String(cfg.channelLink) : '';
+    }
+    if (chatEl && document.activeElement !== chatEl) {
+      chatEl.value = (cfg && cfg.chatId) ? String(cfg.chatId) : '';
+    }
+    if (tokEl && document.activeElement !== tokEl) {
+      tokEl.value = '';
+      tokEl.placeholder = (cfg && cfg.hasBotToken)
+        ? '🔒 Bot Token Saved on Server (paste new token only to replace)'
+        : '🤖 Telegram Bot Token (123456:ABC-DEF...)';
+    }
+    if (autoEl && cfg && typeof cfg.autoSendEnabled === 'boolean') {
+      autoEl.checked = cfg.autoSendEnabled;
+    }
+  };
+
 window.renderSavedTelegramConfigSummary = function() {
     const box = document.getElementById('suite-telegram-saved-config-box');
     const badgeEl = document.getElementById('suite-telegram-auto-badge');
     const autoEl = document.getElementById('suite-telegram-auto-send-toggle');
     let cfg = window._rpTelegramChannelConfig || null;
-    if (!cfg) {
+    const srv = (portalState.adminData && portalState.adminData.telegramConfig)
+      || (portalState.globalData && portalState.globalData.telegramConfig)
+      || null;
+    if (srv && (srv.channelLink || srv.chatId || srv.hasBotToken || srv.botTokenConfigured)) {
+      cfg = {
+        channelLink: String(srv.channelLink || (cfg && cfg.channelLink) || '').trim(),
+        chatId: String(srv.chatId || (cfg && cfg.chatId) || '').trim(),
+        hasBotToken: Boolean(srv.hasBotToken || srv.botTokenConfigured || (cfg && cfg.hasBotToken)),
+        autoSendEnabled: srv.autoSendEnabled !== undefined ? Boolean(srv.autoSendEnabled) : (cfg ? cfg.autoSendEnabled !== false : true),
+        updatedAt: srv.updatedAt || (cfg && cfg.updatedAt) || ''
+      };
+      window._rpTelegramChannelConfig = cfg;
+      try { localStorage.setItem('rp_telegram_channel_config_v1', JSON.stringify(cfg)); } catch (e) {}
+    } else if (!cfg) {
       try {
         cfg = JSON.parse(localStorage.getItem('rp_telegram_channel_config_v1') || 'null');
       } catch (e) {}
-    }
-    if ((!cfg || (!cfg.channelLink && !cfg.chatId && !cfg.hasBotToken)) && portalState.adminData && portalState.adminData.telegramConfig) {
-      const srv = portalState.adminData.telegramConfig;
-      if (srv && (srv.channelLink || srv.chatId || srv.hasBotToken)) {
-        cfg = {
-          channelLink: String(srv.channelLink || '').trim(),
-          chatId: String(srv.chatId || '').trim(),
-          hasBotToken: Boolean(srv.hasBotToken || srv.botTokenConfigured),
-          autoSendEnabled: srv.autoSendEnabled !== false,
-          updatedAt: srv.updatedAt || ''
-        };
-        window._rpTelegramChannelConfig = cfg;
-        try { localStorage.setItem('rp_telegram_channel_config_v1', JSON.stringify(cfg)); } catch (e) {}
-      }
     }
 
     const autoEnabled = cfg ? (cfg.autoSendEnabled !== false) : true;
@@ -1484,6 +1636,9 @@ window.renderSavedTelegramConfigSummary = function() {
       badgeEl.style.background = autoEnabled ? 'rgba(16,185,129,0.15)' : 'rgba(148,163,184,0.2)';
       badgeEl.style.color = autoEnabled ? '#059669' : 'var(--text-muted)';
     }
+
+    // Always keep saved Telegram Channel Link & Chat ID visible in the Admin Panel inputs
+    window.syncTelegramConfigInputsFromState(cfg);
 
     if (!box) return;
     if (!cfg || (!cfg.channelLink && !cfg.chatId && !cfg.hasBotToken)) {
@@ -1548,17 +1703,9 @@ window.editAdminTelegramChannelConfig = function() {
 
 window.cancelEditAdminTelegramChannelConfig = function() {
     window._isEditingTelegramConfig = false;
-    const linkEl = document.getElementById('suite-telegram-channel-link');
-    const chatEl = document.getElementById('suite-telegram-chat-id');
-    const tokEl = document.getElementById('suite-telegram-bot-token');
     const saveBtn = document.getElementById('suite-telegram-save-btn');
     const cancelBtn = document.getElementById('suite-telegram-cancel-edit-btn');
-    if (linkEl) linkEl.value = '';
-    if (chatEl) chatEl.value = '';
-    if (tokEl) {
-      tokEl.value = '';
-      tokEl.placeholder = '🤖 Telegram Bot Token (123456:ABC-DEF...)';
-    }
+    window.syncTelegramConfigInputsFromState(window._rpTelegramChannelConfig || null);
     if (saveBtn) saveBtn.innerHTML = '<i class="fa-solid fa-floppy-disk"></i> Save Channel &amp; Bot';
     if (cancelBtn) cancelBtn.style.display = 'none';
   };
@@ -1571,6 +1718,8 @@ window.clearAdminTelegramChannelConfig = function(skipConfirm = false) {
     window._isEditingTelegramConfig = false;
     const emptyCfg = { channelLink: '', chatId: '', hasBotToken: false, autoSendEnabled: false, updatedAt: new Date().toISOString() };
     window._rpTelegramChannelConfig = emptyCfg;
+    if (portalState.adminData) portalState.adminData.telegramConfig = { ...emptyCfg };
+    if (portalState.globalData) portalState.globalData.telegramConfig = { ...emptyCfg };
     try { localStorage.removeItem('rp_telegram_channel_config_v1'); } catch (e) {}
     if (typeof apiCall === 'function') {
       apiCall('saveTelegramWebhookConfig', {
@@ -1602,7 +1751,7 @@ window.hydrateTelegramConfigFromServer = function(serverCfg) {
       const merged = {
         channelLink: String(serverCfg.channelLink ?? prev.channelLink ?? '').trim(),
         chatId: String(serverCfg.chatId ?? prev.chatId ?? '').trim(),
-        hasBotToken: Boolean(serverCfg.hasBotToken ?? prev.hasBotToken),
+        hasBotToken: Boolean(serverCfg.hasBotToken ?? serverCfg.botTokenConfigured ?? prev.hasBotToken),
         autoSendEnabled: serverCfg.autoSendEnabled !== undefined
           ? Boolean(serverCfg.autoSendEnabled)
           : (prev.autoSendEnabled !== undefined ? Boolean(prev.autoSendEnabled) : true),
@@ -1633,10 +1782,12 @@ window.saveAdminTelegramChannelConfig = async function(silentToggle = false) {
     const autoSendEl = document.getElementById('suite-telegram-auto-send-toggle');
     const stEl = document.getElementById('suite-telegram-status');
 
-    let prev = {};
-    try {
-      prev = JSON.parse(localStorage.getItem('rp_telegram_channel_config_v1') || '{}') || {};
-    } catch (e) { prev = {}; }
+    let prev = window._rpTelegramChannelConfig || {};
+    if (!prev || (!prev.channelLink && !prev.chatId)) {
+      try {
+        prev = JSON.parse(localStorage.getItem('rp_telegram_channel_config_v1') || '{}') || {};
+      } catch (e) { prev = {}; }
+    }
 
     const typedLink = ((linkEl || {}).value || '').trim();
     const typedChatId = ((chatEl || {}).value || '').trim();
@@ -1696,12 +1847,13 @@ window.saveAdminTelegramChannelConfig = async function(silentToggle = false) {
       window.hydrateTelegramConfigFromServer(saveRes.telegramConfig);
     }
 
-    // Clear input boxes cleanly after saving (unless just toggling checkbox)
-    if (!silentToggle) {
-      window.cancelEditAdminTelegramChannelConfig();
-    } else if (botToken && botTokenEl) {
-      botTokenEl.value = '';
-    }
+    // Reset edit button state while keeping saved Channel Link & Chat ID visible
+    window._isEditingTelegramConfig = false;
+    const saveBtn = document.getElementById('suite-telegram-save-btn');
+    const cancelBtn = document.getElementById('suite-telegram-cancel-edit-btn');
+    if (saveBtn) saveBtn.innerHTML = '<i class="fa-solid fa-floppy-disk"></i> Save Channel &amp; Bot';
+    if (cancelBtn) cancelBtn.style.display = 'none';
+    if (botTokenEl) botTokenEl.value = '';
 
     window.renderSavedTelegramConfigSummary();
     if (typeof window.renderWebsiteTelegramChannelBanner === 'function') {
@@ -1726,10 +1878,16 @@ window.saveAdminTelegramChannelConfig = async function(silentToggle = false) {
 
 window.loadAdminTelegramChannelConfig = function() {
     try {
+      const srv = (portalState.adminData && portalState.adminData.telegramConfig)
+        || (portalState.globalData && portalState.globalData.telegramConfig)
+        || null;
+      if (srv && (srv.channelLink || srv.chatId || srv.hasBotToken || srv.botTokenConfigured)) {
+        window.hydrateTelegramConfigFromServer(srv);
+        return;
+      }
       const raw = localStorage.getItem('rp_telegram_channel_config_v1');
       if (raw) {
         const cfg = JSON.parse(raw);
-        // Purge any legacy client-stored botToken immediately
         if (cfg && cfg.botToken) {
           cfg.hasBotToken = true;
           delete cfg.botToken;
@@ -1737,8 +1895,6 @@ window.loadAdminTelegramChannelConfig = function() {
         }
         window._rpTelegramChannelConfig = cfg;
       }
-      // Keep input fields clean on load; display saved config in the summary box with an Edit button
-      window.cancelEditAdminTelegramChannelConfig();
       window.renderSavedTelegramConfigSummary();
       if (typeof window.renderWebsiteTelegramChannelBanner === 'function') {
         window.renderWebsiteTelegramChannelBanner();

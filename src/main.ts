@@ -95,3 +95,38 @@ function initScrollRevealAnimations(): void {
 
 initScrollRevealAnimations();
 
+function initStickyHeaderNavSync(): void {
+  if (typeof window === 'undefined' || typeof document === 'undefined') return;
+  let rafId = 0;
+
+  const syncHeaderBottom = () => {
+    rafId = 0;
+    const headerEl = document.querySelector('header');
+    if (!headerEl) return;
+    const rect = headerEl.getBoundingClientRect();
+    const bottomPx = Math.max(0, Math.round(rect.bottom));
+    document.documentElement.style.setProperty('--rp-header-bottom', `${bottomPx}px`);
+    headerEl.classList.toggle('rp-header-scrolled', window.scrollY > 4);
+  };
+
+  const scheduleSync = () => {
+    if (!rafId) rafId = window.requestAnimationFrame(syncHeaderBottom);
+  };
+
+  syncHeaderBottom();
+  window.addEventListener('scroll', scheduleSync, { passive: true });
+  window.addEventListener('resize', scheduleSync, { passive: true });
+
+  const headerEl = document.querySelector('header');
+  if (headerEl && 'ResizeObserver' in window) {
+    new ResizeObserver(scheduleSync).observe(headerEl);
+  }
+  const bannerEl = document.getElementById('announcement-banner');
+  if (bannerEl && 'MutationObserver' in window) {
+    new MutationObserver(scheduleSync).observe(bannerEl, { attributes: true, attributeFilter: ['style', 'class'] });
+  }
+}
+
+initStickyHeaderNavSync();
+
+

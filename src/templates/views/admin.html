@@ -520,65 +520,80 @@
         </div>
       </div>
 
-      <!-- Bulk Select & Multi-Delete Action Toolbar -->
-      <div id="admin-materials-bulk-bar" style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 14px; margin-bottom: 12px; border-radius: 10px; background: var(--background); border: 1px solid var(--border);">
-        <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 12px; font-weight: 700; color: var(--secondary);">
-          <i class="fa-solid fa-list-check" style="color: var(--primary);"></i>
-          <span>Selected: <strong id="admin-mat-selected-count" class="tabular-nums" style="color: var(--primary);">0</strong></span>
-          <button type="button" class="btn btn-secondary btn-sm" style="padding: 3px 9px; font-size: 11px; min-height: 30px;" onclick="toggleAdminMaterialsSelectAllPage(true)">Select Page</button>
-          <button type="button" class="btn btn-secondary btn-sm" style="padding: 3px 9px; font-size: 11px; min-height: 30px;" onclick="selectAllFilteredAdminMaterials()">Select All Filtered</button>
-          <button type="button" class="btn btn-secondary btn-sm" style="padding: 3px 9px; font-size: 11px; min-height: 30px;" onclick="clearAdminMaterialSelection()">Clear Selection</button>
-        </div>
-        <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
-          <button type="button" id="admin-mat-bulk-delete-btn" class="btn btn-danger btn-sm" style="min-height: 32px; font-weight: 700;" onclick="promptBulkDeleteSelectedMaterials()" disabled>
-            <i class="fa-solid fa-trash-can"></i> Delete Selected (<span id="admin-mat-bulk-delete-count">0</span>)
-          </button>
-        </div>
-      </div>
-      <div id="admin-materials-bulk-confirm" style="display: none; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px; padding: 10px 14px; margin-bottom: 12px; border-radius: 10px; background: rgba(220,38,38,0.08); border: 1px solid rgba(220,38,38,0.35);">
-        <span id="admin-materials-bulk-confirm-text" style="font-size: 12.5px; font-weight: 700; color: #b91c1c;"></span>
-        <div style="display: flex; gap: 8px;">
-          <button type="button" class="btn btn-danger btn-sm" onclick="confirmBulkDeleteSelectedMaterials()"><i class="fa-solid fa-check"></i> Confirm Permanent Delete</button>
-          <button type="button" class="btn btn-secondary btn-sm" onclick="document.getElementById('admin-materials-bulk-confirm').style.display='none'">Cancel</button>
-        </div>
+      <div style="display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px; margin-bottom: 12px;">
+        <button type="button" id="btn-toggle-admin-delete-tools" class="btn btn-secondary btn-sm" onclick="toggleAdminDeleteMaterialsTools()" style="font-weight: 700; display: inline-flex; align-items: center; gap: 7px;">
+          <i class="fa-solid fa-trash-can-arrow-up" style="color: #dc2626;"></i>
+          <span>Delete / Auto-Purge Existing Materials</span>
+          <i class="fa-solid fa-chevron-down" id="admin-delete-tools-chevron" style="font-size: 10px;"></i>
+        </button>
+        <span id="admin-autodelete-due-summary" style="font-size: 11.5px; font-weight: 700; color: var(--text-muted);">No auto-delete rules active</span>
       </div>
 
-      <!-- Global Content Auto-Delete Policy & Instant Purge Controls -->
-      <div id="admin-materials-autodelete-panel" style="padding: 12px 14px; margin-bottom: 14px; border-radius: 10px; background: rgba(245,158,11,0.06); border: 1px solid rgba(245,158,11,0.3);">
-        <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; margin-bottom: 10px;">
-          <strong style="font-size: 12.5px; color: var(--secondary);"><i class="fa-solid fa-clock-rotate-left" style="color: #d97706;"></i> Content Auto-Delete Policy &amp; Scheduled Purge</strong>
-          <span id="admin-autodelete-due-summary" style="font-size: 11.5px; font-weight: 700; color: var(--text-muted);">No auto-delete rules active</span>
-        </div>
-        <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 10px; align-items: end;">
-          <label style="display: flex; align-items: center; gap: 7px; font-size: 12px; font-weight: 700; color: var(--secondary); cursor: pointer; margin: 0; padding: 6px 0;">
-            <input type="checkbox" id="admin-autodelete-enable-chk" style="width: 16px; height: 16px;">
-            <span>Enable Age Auto-Delete</span>
-          </label>
-          <div>
-            <label style="font-size: 11px; font-weight: 700; display: block; margin-bottom: 3px;">Auto-Delete Older Than (Days)</label>
-            <input type="number" id="admin-autodelete-days-input" class="form-control" min="0" max="3650" placeholder="e.g. 30 (0 = Off)" style="min-height: 34px; padding: 5px 10px; font-size: 12px;">
+      <div id="admin-delete-materials-tools-drawer" style="display: none; margin-bottom: 14px;">
+        <!-- Bulk Select & Multi-Delete Action Toolbar -->
+        <div id="admin-materials-bulk-bar" style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 14px; margin-bottom: 12px; border-radius: 10px; background: var(--background); border: 1px solid var(--border);">
+          <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 12px; font-weight: 700; color: var(--secondary);">
+            <i class="fa-solid fa-list-check" style="color: var(--primary);"></i>
+            <span>Selected: <strong id="admin-mat-selected-count" class="tabular-nums" style="color: var(--primary);">0</strong></span>
+            <button type="button" class="btn btn-secondary btn-sm" style="padding: 3px 9px; font-size: 11px; min-height: 30px;" onclick="toggleAdminMaterialsSelectAllPage(true)">Select Page</button>
+            <button type="button" class="btn btn-secondary btn-sm" style="padding: 3px 9px; font-size: 11px; min-height: 30px;" onclick="selectAllFilteredAdminMaterials()">Select All Filtered</button>
+            <button type="button" class="btn btn-secondary btn-sm" style="padding: 3px 9px; font-size: 11px; min-height: 30px;" onclick="clearAdminMaterialSelection()">Clear Selection</button>
           </div>
-          <div>
-            <label style="font-size: 11px; font-weight: 700; display: block; margin-bottom: 3px;">Target Content Type</label>
-            <select id="admin-autodelete-type-select" class="form-control" style="min-height: 34px; padding: 5px 10px; font-size: 12px;">
-              <option value="all">All Material Types</option>
-              <option value="announcement">Announcements Only</option>
-              <option value="homework">Homework Only</option>
-              <option value="audio">Audio Dictations</option>
-              <option value="typingtest">Typing Tests</option>
-              <option value="pdf">PDFs</option>
-              <option value="cbttest">CBT Mock Tests</option>
-            </select>
+          <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+            <button type="button" id="admin-mat-bulk-delete-btn" class="btn btn-danger btn-sm" style="min-height: 32px; font-weight: 700;" onclick="promptBulkDeleteSelectedMaterials()" disabled>
+              <i class="fa-solid fa-trash-can"></i> Delete Selected (<span id="admin-mat-bulk-delete-count">0</span>)
+            </button>
           </div>
-          <label style="display: flex; align-items: center; gap: 7px; font-size: 12px; font-weight: 700; color: var(--secondary); cursor: pointer; margin: 0; padding: 6px 0;">
-            <input type="checkbox" id="admin-autodelete-expired-chk" style="width: 16px; height: 16px;">
-            <span>Also Delete Expired Items</span>
-          </label>
         </div>
-        <div style="display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px;">
-          <button type="button" class="btn btn-primary btn-sm" onclick="saveAdminContentAutoDeletePolicy()"><i class="fa-solid fa-floppy-disk"></i> Save Auto-Delete Policy</button>
-          <button type="button" class="btn btn-danger btn-sm" onclick="runAutoDeleteExpiredMaterialsNow()"><i class="fa-solid fa-broom"></i> Run Auto-Delete Now</button>
-          <button type="button" class="btn btn-secondary btn-sm" onclick="scheduleDailyAutoDeleteTrigger()"><i class="fa-solid fa-calendar-check"></i> Schedule Daily 1:00 AM Trigger</button>
+        <div id="admin-materials-bulk-confirm" style="display: none; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px; padding: 10px 14px; margin-bottom: 12px; border-radius: 10px; background: rgba(220,38,38,0.08); border: 1px solid rgba(220,38,38,0.35);">
+          <span id="admin-materials-bulk-confirm-text" style="font-size: 12.5px; font-weight: 700; color: #b91c1c;"></span>
+          <div style="display: flex; gap: 8px;">
+            <button type="button" class="btn btn-danger btn-sm" onclick="confirmBulkDeleteSelectedMaterials()"><i class="fa-solid fa-check"></i> Confirm Permanent Delete</button>
+            <button type="button" class="btn btn-secondary btn-sm" onclick="document.getElementById('admin-materials-bulk-confirm').style.display='none'">Cancel</button>
+          </div>
+        </div>
+
+        <!-- Global Content Auto-Delete Policy & Instant Purge Controls -->
+        <div id="admin-materials-autodelete-panel" style="padding: 12px 14px; border-radius: 10px; background: rgba(245,158,11,0.06); border: 1px solid rgba(245,158,11,0.3);">
+          <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; margin-bottom: 10px;">
+            <strong style="font-size: 12.5px; color: var(--secondary);"><i class="fa-solid fa-clock-rotate-left" style="color: #d97706;"></i> Content Auto-Delete Policy &amp; Scheduled Purge</strong>
+          </div>
+          <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 10px; align-items: end;">
+            <label style="display: flex; align-items: center; gap: 7px; font-size: 12px; font-weight: 700; color: var(--secondary); cursor: pointer; margin: 0; padding: 6px 0;">
+              <input type="checkbox" id="admin-autodelete-enable-chk" style="width: 16px; height: 16px;">
+              <span>Enable Age Auto-Delete</span>
+            </label>
+            <div>
+              <label style="font-size: 11px; font-weight: 700; display: block; margin-bottom: 3px;">Auto-Delete Older Than (Days)</label>
+              <input type="number" id="admin-autodelete-days-input" class="form-control" min="0" max="3650" placeholder="e.g. 30 (0 = Off)" style="min-height: 34px; padding: 5px 10px; font-size: 12px;">
+            </div>
+            <div>
+              <label style="font-size: 11px; font-weight: 700; display: block; margin-bottom: 3px;">Target Content Type</label>
+              <select id="admin-autodelete-type-select" class="form-control" style="min-height: 34px; padding: 5px 10px; font-size: 12px;">
+                <option value="all">All Material Types</option>
+                <option value="pdf">PDF Study Materials</option>
+                <option value="word">Word &amp; Outlines</option>
+                <option value="audio">Audio Dictations (Stenoshala Mode)</option>
+                <option value="pitman">Pitman Book Exercises</option>
+                <option value="typingtest">Typing Test Exams</option>
+                <option value="learningtyping">Learning Typing / Touch-Typing Drills</option>
+                <option value="videocourse">Video Course Lectures</option>
+                <option value="cbttest">CBT Mock Tests</option>
+                <option value="video">Reference Videos</option>
+                <option value="homework">Homework Only</option>
+                <option value="announcement">Announcements Only</option>
+              </select>
+            </div>
+            <label style="display: flex; align-items: center; gap: 7px; font-size: 12px; font-weight: 700; color: var(--secondary); cursor: pointer; margin: 0; padding: 6px 0;">
+              <input type="checkbox" id="admin-autodelete-expired-chk" style="width: 16px; height: 16px;">
+              <span>Also Delete Expired Items</span>
+            </label>
+          </div>
+          <div style="display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px;">
+            <button type="button" class="btn btn-primary btn-sm" onclick="saveAdminContentAutoDeletePolicy()"><i class="fa-solid fa-floppy-disk"></i> Save Auto-Delete Policy</button>
+            <button type="button" class="btn btn-danger btn-sm" onclick="runAutoDeleteExpiredMaterialsNow()"><i class="fa-solid fa-broom"></i> Run Auto-Delete Now</button>
+            <button type="button" class="btn btn-secondary btn-sm" onclick="scheduleDailyAutoDeleteTrigger()"><i class="fa-solid fa-calendar-check"></i> Schedule Daily 1:00 AM Trigger</button>
+          </div>
         </div>
       </div>
 
@@ -694,9 +709,14 @@
             </p>
           </div>
           <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; margin-bottom: 10px;">
-            <div>
-              <label style="font-size: 11px; font-weight: 700; color: var(--secondary); display: block; margin-bottom: 4px;">Target Scope</label>
-              <select id="admin-validity-target-select" class="form-control" style="margin: 0; font-size: 12px;">
+            <div style="position: relative;">
+              <label style="font-size: 11px; font-weight: 700; color: var(--secondary); display: block; margin-bottom: 4px;">Target Scope (Type to Search)</label>
+              <input type="text" id="admin-validity-target-search" class="form-control" autocomplete="off" placeholder="Type batch or student name..." style="margin: 0; font-size: 12px;"
+                onfocus="if(typeof window.openAdminValidityTargetDropdown==='function') window.openAdminValidityTargetDropdown()"
+                oninput="if(typeof window.filterAdminValidityTargets==='function') window.filterAdminValidityTargets(this.value)"
+                onkeydown="if(typeof window.handleAdminValidityTargetKeydown==='function') window.handleAdminValidityTargetKeydown(event)">
+              <div id="admin-validity-target-dropdown" style="display: none; position: absolute; top: calc(100% + 4px); left: 0; right: 0; max-height: 220px; overflow-y: auto; background: var(--surface); border: 1px solid var(--border); border-radius: 10px; box-shadow: 0 12px 28px rgba(15,23,42,0.16); z-index: 60; padding: 4px;"></div>
+              <select id="admin-validity-target-select" class="form-control" style="display: none;">
                 <option value="ALL_STUDENTS">All Active Students</option>
               </select>
             </div>
@@ -812,7 +832,13 @@
             <strong style="font-size: 13.5px; color: var(--secondary);"><i class="fa-solid fa-list-check" style="color: #059669;"></i> Active Batches</strong>
             <input type="text" id="admin-batch-chip-search-input" class="form-control" placeholder="Search batches..." onclick="autoResetAdminFiltersOnSearch('admin-batch-chip-search-input')" onfocus="autoResetAdminFiltersOnSearch('admin-batch-chip-search-input')" oninput="autoResetAdminFiltersOnSearch('admin-batch-chip-search-input'); populateAllBatchSelectDropdowns()" style="width: 170px; min-height: 32px; padding: 4px 10px; font-size: 12px; margin: 0;">
           </div>
-          <div style="font-size: 11.5px; color: var(--text-muted);">Click a batch name to view its enrolled students in Student Directory, or click &times; to delete a batch.</div>
+          <div style="font-size: 11.5px; color: var(--text-muted);">Click a batch name to view its enrolled students, click <i class="fa-solid fa-pen-to-square" style="color:#0284c7;"></i> to rename, or click &times; to delete a batch.</div>
+          <div id="admin-rename-batch-inline-bar" style="display: none; align-items: center; gap: 8px; flex-wrap: wrap; padding: 8px 10px; border-radius: 8px; background: rgba(2,132,199,0.08); border: 1px solid rgba(2,132,199,0.3);">
+            <span style="font-size: 11.5px; font-weight: 800; color: var(--secondary);">Rename <strong id="admin-rename-batch-old-label" style="color:#0284c7;"></strong> to:</span>
+            <input type="text" id="admin-rename-batch-new-input" class="form-control" placeholder="New batch name..." style="flex: 1; min-width: 150px; min-height: 32px; padding: 4px 10px; font-size: 12px; margin: 0;" onkeydown="if(event.key==='Enter'){event.preventDefault(); confirmRenameInstituteBatch();} else if(event.key==='Escape'){cancelRenameInstituteBatch();}">
+            <button type="button" class="btn btn-primary btn-sm" style="padding: 4px 10px; min-height: 30px; font-size: 11.5px;" onclick="confirmRenameInstituteBatch()"><i class="fa-solid fa-check"></i> Save Name</button>
+            <button type="button" class="btn btn-secondary btn-sm" style="padding: 4px 9px; min-height: 30px; font-size: 11.5px;" onclick="cancelRenameInstituteBatch()">Cancel</button>
+          </div>
           <div id="admin-batches-chips-bar" style="display: flex; gap: 8px; flex-wrap: wrap; align-items: center; min-height: 76px; max-height: 200px; overflow-y: auto; padding: 10px; background: var(--surface); border: 1px solid var(--border); border-radius: 8px;"></div>
         </div>
       </div>

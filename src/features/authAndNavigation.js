@@ -1907,6 +1907,13 @@ export function completePortalLoginSuccess(userObj, passwordStr, forceMarkVerifi
         } catch (_pwErr) {}
       }
       try {
+        const loginGoalVal = parseInt(
+          (portalState.currentUser && (portalState.currentUser.dailyGoalTarget || portalState.currentUser.DailyGoalTarget || (portalState.currentUser.preferences && portalState.currentUser.preferences.dailyGoalTarget))) || 0,
+          10
+        );
+        if (portalState.currentUser && portalState.currentUser.userId && loginGoalVal >= 50 && loginGoalVal <= 25000) {
+          localStorage.setItem(`rp_daily_goal_${portalState.currentUser.userId}`, String(loginGoalVal));
+        }
         if (portalState.currentUser.preferences && typeof applyUserCloudStateFromBackend === 'function') {
           applyUserCloudStateFromBackend(portalState.currentUser.preferences);
         }

@@ -192,7 +192,10 @@ var WRITE_ACTIONS = {
   'setupAutoDeleteMaterialsTrigger': true,
   'sendWeeklyReportToAll': true,
   'archiveOldActivityLogs': true,
-  'setupMonthlyActivityArchivalTrigger': true
+  'setupMonthlyActivityArchivalTrigger': true,
+  'renameInstituteBatch': true,
+  'saveWeeklyStudyPlanner': true,
+  'runTabularSheetMigration': true
 };
 
 function doPost(e) {
@@ -298,11 +301,14 @@ function dispatchPortalAction(action, payload) {
       'getWhatsAppGatewayConfig': true,
       'archiveOldActivityLogs': true,
       'getActivityArchivalStatus': true,
-      'setupMonthlyActivityArchivalTrigger': true
+      'setupMonthlyActivityArchivalTrigger': true,
+      'renameInstituteBatch': true,
+      'runTabularSheetMigration': true
     };
     var SELF_SCOPED_USER_ACTIONS = {
       'updateProfile': true,
       'syncUserCloudState': true,
+      'saveWeeklyStudyPlanner': true,
       'saveDailyGoalProgress': true,
       'getDailyGoalProgress': true,
       'saveTestHistory': true,
@@ -504,6 +510,15 @@ function dispatchPortalAction(action, payload) {
         break;
       case 'saveInstituteBatches':
         response = handleSaveInstituteBatches(payload);
+        break;
+      case 'renameInstituteBatch':
+        response = handleRenameInstituteBatch(payload);
+        break;
+      case 'saveWeeklyStudyPlanner':
+        response = handleSaveWeeklyStudyPlanner(payload);
+        break;
+      case 'runTabularSheetMigration':
+        response = handleRunTabularSheetMigration(payload);
         break;
       case 'updateMaintenanceSettings':
         response = handleUpdateMaintenanceSettings(payload);
@@ -945,34 +960,53 @@ function escapeTelegramHtml(str) {
 }
 
 function parseTelegramConfigSettings(settingsData) {
-  var rawCfg = {};
-  if (Array.isArray(settingsData)) {
-    for (var s = 0; s < settingsData.length; s++) {
-      if (String(settingsData[s].Key || '').toUpperCase().trim() === 'TELEGRAM_WEBHOOK_CONFIG_JSON' &&
-          settingsData[s].Value && settingsData[s].Value !== '-') {
-        rawCfg = parseReadableSheetData(settingsData[s].Value, {}) || {};
-        break;
-      }
+  var rows = Array.isArray(settingsData) ? settingsData : getSheetData('SETTINGS');
+  var kv = {};
+  var legacyCfg = null;
+  for (var s = 0; s < rows.length; s++) {
+    var k = String(rows[s].Key || '').toUpperCase().trim();
+    var v = rows[s].Value;
+    if (k === 'TELEGRAM_CHANNEL_LINK' || k === 'TELEGRAM_CHAT_ID' || k === 'TELEGRAM_ENABLED' ||
+        k === 'TELEGRAM_AUTO_SEND' || k === 'TELEGRAM_AUTO_PING_HOMEWORK' ||
+        k === 'TELEGRAM_AUTO_PING_LIVETESTS' || k === 'TELEGRAM_UPDATED_AT') {
+      kv[k] = v;
+    } else if (k === 'TELEGRAM_WEBHOOK_CONFIG_JSON' && v && v !== '-') {
+      legacyCfg = parseReadableSheetData(v, {}) || {};
     }
   }
+  var hasScalar = kv.hasOwnProperty('TELEGRAM_CHANNEL_LINK') || kv.hasOwnProperty('TELEGRAM_CHAT_ID') || kv.hasOwnProperty('TELEGRAM_ENABLED');
+  var rawCfg = legacyCfg || {};
   var secureTok = getSecureTelegramBotToken();
   if (!secureTok && rawCfg && rawCfg.botToken) {
     saveSecureTelegramBotToken(rawCfg.botToken, false);
     secureTok = getSecureTelegramBotToken();
   }
-  var chatId = normalizeTelegramChatId(rawCfg.chatId || '');
-  var channelLink = normalizeTelegramChannelLink(rawCfg.channelLink || '', chatId);
+  var cleanScalar = function(v) {
+    var st = String(v === undefined || v === null ? '' : v).trim();
+    return st === '-' ? '' : st;
+  };
+  var toBoolScalar = function(v, defVal) {
+    if (v === undefined || v === null || v === '' || v === '-') return defVal;
+    if (v === true) return true;
+    if (v === false) return false;
+    var low = String(v).toLowerCase().trim();
+    if (low === 'true' || low === 'yes' || low === '1') return true;
+    if (low === 'false' || low === 'no' || low === '0') return false;
+    return defVal;
+  };
+  var chatId = normalizeTelegramChatId(hasScalar ? cleanScalar(kv.TELEGRAM_CHAT_ID) : (rawCfg.chatId || ''));
+  var channelLink = normalizeTelegramChannelLink(hasScalar ? cleanScalar(kv.TELEGRAM_CHANNEL_LINK) : (rawCfg.channelLink || ''), chatId);
   var hasTok = Boolean(secureTok);
   var hasTarget = Boolean(chatId || channelLink);
   return {
     hasBotToken: hasTok,
     chatId: chatId,
     channelLink: channelLink,
-    enabled: rawCfg.enabled !== undefined ? Boolean(rawCfg.enabled) : hasTarget,
-    autoSendEnabled: rawCfg.autoSendEnabled !== undefined ? Boolean(rawCfg.autoSendEnabled) : true,
-    autoPingHomework: rawCfg.autoPingHomework !== undefined ? Boolean(rawCfg.autoPingHomework) : true,
-    autoPingLiveTests: rawCfg.autoPingLiveTests !== undefined ? Boolean(rawCfg.autoPingLiveTests) : true,
-    updatedAt: String(rawCfg.updatedAt || '')
+    enabled: hasScalar ? toBoolScalar(kv.TELEGRAM_ENABLED, hasTarget) : (rawCfg.enabled !== undefined ? Boolean(rawCfg.enabled) : hasTarget),
+    autoSendEnabled: hasScalar ? toBoolScalar(kv.TELEGRAM_AUTO_SEND, true) : (rawCfg.autoSendEnabled !== undefined ? Boolean(rawCfg.autoSendEnabled) : true),
+    autoPingHomework: hasScalar ? toBoolScalar(kv.TELEGRAM_AUTO_PING_HOMEWORK, true) : (rawCfg.autoPingHomework !== undefined ? Boolean(rawCfg.autoPingHomework) : true),
+    autoPingLiveTests: hasScalar ? toBoolScalar(kv.TELEGRAM_AUTO_PING_LIVETESTS, true) : (rawCfg.autoPingLiveTests !== undefined ? Boolean(rawCfg.autoPingLiveTests) : true),
+    updatedAt: hasScalar ? cleanScalar(kv.TELEGRAM_UPDATED_AT) : String(rawCfg.updatedAt || '')
   };
 }
 
@@ -1237,12 +1271,15 @@ function formatDriveUrl(url) {
 
 function initSheetsOnce() {
   var cache = DbConnectionManager.getCache();
-  if (cache && cache.get('RP_SHEETS_INIT_V36') === '1') {
+  if (cache && cache.get('RP_SHEETS_INIT_V40') === '1') {
     return;
   }
   initSheets();
+  try {
+    migrateLegacyJsonToTabularSheetsOnce_(false);
+  } catch (migErr) {}
   if (cache) {
-    cache.put('RP_SHEETS_INIT_V36', '1', 21600); // Cache schema verification for 6 hours
+    cache.put('RP_SHEETS_INIT_V40', '1', 21600);
   }
 }
 
@@ -1255,16 +1292,79 @@ var SHEET_SCHEMAS = {
     'MemberAccessScope', 'MemberIncludedBatches', 'MemberIncludeUpcoming', 'MemberJoinDate',
     'FeeStatus', 'StudentTabPermissions', 'Theme', 'HeatmapEnabled', 'MfaPin',
     'AllDevicesLocked', 'DeviceBindingStrict', 'BoundDeviceId', 'ActiveDeviceId',
-    'PreviousBatch', 'AutoSwitchedToFreeTier', 'LastLoginAt', 'OtherNotes'
+    'PreviousBatch', 'AutoSwitchedToFreeTier', 'LastLoginAt', 'OtherNotes',
+    'DailyGoalTarget', 'BestStreak'
   ],
   'USER_CLOUD_STATE': [
-    'UserID', 'Theme', 'HeatmapEnabled', 'WeakOutlines', 'SavedMcqs', 'StudyPlanner', 'ExtraCloudState', 'UpdatedAt'
+    'UserID', 'Theme', 'HeatmapEnabled', 'DailyGoalTarget', 'BestStreak', 'StudyPlannerTrack', 'UpdatedAt'
+  ],
+  'USER_STUDY_PLANNER': [
+    'RowID', 'UserID', 'Track', 'PresetLoaded', 'SelectedDayIdx', 'DayIndex', 'TaskID',
+    'TaskTitle', 'ActionView', 'IsCustom', 'IsCompleted', 'UpdatedAt'
+  ],
+  'USER_WEAK_VAULT': [
+    'RowID', 'UserID', 'Word', 'MistakeCount', 'Category', 'LastSeenAt', 'Notes', 'UpdatedAt'
+  ],
+  'USER_CBT_SAVED_MCQS': [
+    'RowID', 'UserID', 'McqID', 'ExamTitle', 'QuestionText', 'OptionA', 'OptionB', 'OptionC',
+    'OptionD', 'CorrectOption', 'Explanation', 'SavedAt'
+  ],
+  'USER_CBT_MISTAKES': [
+    'RowID', 'UserID', 'McqID', 'ExamTitle', 'QuestionText', 'SelectedOption', 'CorrectOption',
+    'Explanation', 'MistakeCount', 'UpdatedAt'
+  ],
+  'USER_PREFERENCES': [
+    'UserID', 'PrefKey', 'PrefValue', 'UpdatedAt'
+  ],
+  'INSTITUTE_BATCHES': [
+    'BatchName', 'CreatedAt', 'ValidityDate', 'Status', 'UpdatedAt'
+  ],
+  'BATCH_MONITORS': [
+    'BatchName', 'UserID', 'UserName', 'Email', 'Mobile', 'Designation', 'AppointedBy', 'AppointedAt'
+  ],
+  'DATE_BANNERS': [
+    'Date', 'Enabled', 'Mode', 'Title', 'Text', 'ImageUrl', 'CtaText', 'CtaLink', 'UpdatedAt'
+  ],
+  'DASHBOARD_BANNERS': [
+    'SlideIndex', 'Mode', 'ScheduleType', 'TargetDate', 'AutoScrollSec',
+    'Title', 'Text', 'ImageUrl', 'CtaText', 'CtaLink', 'UpdatedAt'
+  ],
+  'SCHEDULED_LIVE_TESTS': [
+    'TestID', 'Title', 'Type', 'MaterialID', 'TargetBatch', 'StartTime', 'EndTime', 'DurationMins', 'Status', 'CreatedAt'
+  ],
+  'FEE_PLANS': [
+    'PlanID', 'PlanCategory', 'BatchOrPlanName', 'OptionID', 'Cycle', 'OptionLabel',
+    'Amount', 'ValidityDays', 'AllowInstallments', 'InstallmentCount', 'FirstInstallmentPercent',
+    'AccessScope', 'IncludedBatches', 'IncludeUpcoming', 'Description', 'UpdatedAt'
+  ],
+  'FEE_COUPONS': [
+    'Code', 'DiscountType', 'Value', 'AppliesTo', 'ApplicableBatches',
+    'MinAmount', 'MaxUses', 'UsedCount', 'ValidUntil', 'Active', 'Note', 'UpdatedAt'
+  ],
+  'FRANCHISE_BRANCHES': [
+    'BranchCode', 'BranchName', 'City', 'ManagerName', 'Contact', 'ActiveStudents', 'CreatedAt'
+  ],
+  'BATCH_MESSAGE_REPLIES': [
+    'ReplyID', 'MessageID', 'BatchName', 'AuthorID', 'AuthorName', 'AuthorRole', 'Text', 'Timestamp'
+  ],
+  'BATCH_POLL_OPTIONS': [
+    'OptionID', 'MessageID', 'OptionText', 'SortOrder'
+  ],
+  'BATCH_POLL_VOTES': [
+    'VoteID', 'MessageID', 'OptionID', 'VoterID', 'VoterName', 'VotedAt'
+  ],
+  'MATERIAL_AUDIO_TRACKS': [
+    'TrackID', 'MaterialID', 'TrackOrder', 'Title', 'Url', 'StartTime', 'EndTime'
+  ],
+  'SHORTHAND_ANNOTATIONS': [
+    'PadKey', 'PadID', 'TestID', 'StudentID', 'ReviewerID', 'ReviewerName', 'ReviewerRole',
+    'OverlayUrl', 'Remarks', 'StrokesCount', 'AnnotationSummary', 'UpdatedAt'
   ],
   'MATERIALS': [
     'ID', 'Type', 'Subtab', 'Category', 'Title', 'ContentOrUrl', 'ThumbnailUrl', 'LogoUrl',
     'AccessLevel', 'UploadedDate', 'Medium', 'Difficulty', 'ExamDate', 'TimeLimit', 'ExtraMetaJson',
     'TargetBatch', 'Description', 'CbtEvalRule', 'QuestionsCount', 'AudioStartTime',
-    'AudioEndTime', 'MergedTracks', 'PublishAt', 'ExpireAt', 'AutoDeleteDays', 'AdditionalNotes'
+    'AudioEndTime', 'MergedTracks', 'PublishAt', 'ExpireAt', 'AutoDeleteDays', 'AutoDeleteAt', 'AdditionalNotes'
   ],
   'SUBTABS': ['ID', 'Type', 'SubtabName'],
   'HOMEWORK': ['ID', 'TargetDate', 'Title', 'Details', 'CreatedDate', 'TargetBatch'],
@@ -1279,12 +1379,13 @@ var SHEET_SCHEMAS = {
     'TotalBackspace', 'AccuracyPercentage', 'ErrorPercentage', 'MarksObtained', 'TotalMarks',
     'WrongTyped', 'WordLeft', 'ExtraTyped', 'ParaNotChanged', 'PunctuationError', 'CapitalError',
     'Status', 'TimeUsed', 'UserTranscription', 'ReferenceText', 'Timestamp', 'CorrectWords', 'ExtraMetaJson',
-    'Batch', 'ExamRule', 'ExamCategory', 'FullMistakes', 'HalfMistakes', 'SpeedUnit', 'ResultGrade', 'AdditionalNotes'
+    'Batch', 'ExamRule', 'ExamCategory', 'FullMistakes', 'HalfMistakes', 'SpeedUnit', 'ResultGrade', 'AdditionalNotes',
+    'IsCbtExam', 'LiveTestID', 'ProctoringScore', 'ProctoringViolations', 'LineSkipCount', 'UserTimeNetSpeed'
   ],
   'SETTINGS': ['Key', 'Value'],
   'EVALUATION_RULES': ['RuleKey', 'RuleJson'],
   'DAILY_GOALS': ['GoalID', 'UserID', 'UserName', 'Date', 'TargetWords', 'WordsCompleted', 'StrokesCompleted', 'TestsCount', 'Status', 'UpdatedAt'],
-  'BATCH_MESSAGES': ['MessageID', 'BatchName', 'AuthorID', 'AuthorName', 'AuthorRole', 'Visibility', 'RecipientMonitorID', 'StudentUserID', 'StudentUserName', 'Tag', 'Pinned', 'Message', 'TargetWPM', 'TargetAcc', 'TargetDeadline', 'RepliesJson', 'Status', 'Timestamp'],
+  'BATCH_MESSAGES': ['MessageID', 'BatchName', 'AuthorID', 'AuthorName', 'AuthorRole', 'Visibility', 'RecipientMonitorID', 'StudentUserID', 'StudentUserName', 'Tag', 'Pinned', 'Message', 'TargetWPM', 'TargetAcc', 'TargetDeadline', 'RepliesJson', 'Status', 'Timestamp', 'PollStartTime', 'PollEndTime', 'AllowMultiple'],
   'TEST_HISTORY_ARCHIVE': [
     'HistoryID', 'UserID', 'UserName', 'ExamName', 'PassageTitle', 'TimeDuration',
     'TypingDate', 'TimeTaken', 'ErrorRelaxed', 'PenaltyWord', 'Date', 'GrossSpeed',
@@ -1292,7 +1393,8 @@ var SHEET_SCHEMAS = {
     'TotalBackspace', 'AccuracyPercentage', 'ErrorPercentage', 'MarksObtained', 'TotalMarks',
     'WrongTyped', 'WordLeft', 'ExtraTyped', 'ParaNotChanged', 'PunctuationError', 'CapitalError',
     'Status', 'TimeUsed', 'UserTranscription', 'ReferenceText', 'Timestamp', 'CorrectWords', 'ExtraMetaJson',
-    'Batch', 'ExamRule', 'ExamCategory', 'FullMistakes', 'HalfMistakes', 'SpeedUnit', 'ResultGrade', 'AdditionalNotes', 'ArchivedAt'
+    'Batch', 'ExamRule', 'ExamCategory', 'FullMistakes', 'HalfMistakes', 'SpeedUnit', 'ResultGrade', 'AdditionalNotes',
+    'IsCbtExam', 'LiveTestID', 'ProctoringScore', 'ProctoringViolations', 'LineSkipCount', 'UserTimeNetSpeed', 'ArchivedAt'
   ],
   'FEE_LEDGER': [
     'ReceiptNo', 'UserID', 'StudentName', 'Batch', 'Branch', 'InstallmentNo',
@@ -1303,6 +1405,140 @@ var SHEET_SCHEMAS = {
   'AUDIT_DIFF_LOGS': ['AuditID', 'ActorID', 'ActorName', 'TargetType', 'TargetKey', 'BeforeJson', 'AfterJson', 'Summary', 'Timestamp'],
   'SHORTHAND_PADS': ['PadID', 'UserID', 'UserName', 'Batch', 'MaterialID', 'MaterialTitle', 'DiagnosisTag', 'Notes', 'ImageDataOrUrl', 'SubmittedAt', 'ReviewStatus', 'ReviewedBy', 'ReviewerRole', 'ReviewerRemarks', 'ReviewedAt']
 };
+
+// Clean 1-Value-Per-Cell Tabular Storage Helpers (Zero JSON in cells except EVALUATION_RULES)
+function upsertSettingScalar(keyName, scalarValue) {
+  var sheet = getOrCreateSheet('SETTINGS');
+  var data = sheet.getDataRange().getValues();
+  var upperKey = String(keyName || '').toUpperCase().trim();
+  if (!upperKey) return;
+  var cleanVal = (scalarValue === undefined || scalarValue === null || scalarValue === '') ? '-' : scalarValue;
+  if (typeof cleanVal === 'boolean') cleanVal = cleanVal ? 'Yes' : 'No';
+  else if (typeof cleanVal === 'object') cleanVal = String(cleanVal);
+  else cleanVal = safeSheetCellValue(String(cleanVal), 48000);
+  var foundRow = -1;
+  for (var i = 1; i < data.length; i++) {
+    if (String(data[i][0] || '').toUpperCase().trim() === upperKey) {
+      foundRow = i + 1;
+      break;
+    }
+  }
+  if (foundRow > 0) {
+    sheet.getRange(foundRow, 2).setValue(cleanVal);
+  } else {
+    sheet.appendRow([upperKey, cleanVal]);
+  }
+  DbConnectionManager.markDirty('SETTINGS');
+  invalidateSheetCache('SETTINGS');
+}
+
+function upsertSettingsScalarMap(kvMap) {
+  if (!kvMap || typeof kvMap !== 'object') return;
+  var sheet = getOrCreateSheet('SETTINGS');
+  var data = sheet.getDataRange().getValues();
+  var rowLookup = {};
+  for (var i = 1; i < data.length; i++) {
+    var ek = String(data[i][0] || '').toUpperCase().trim();
+    if (ek) rowLookup[ek] = i + 1;
+  }
+  var toAppend = [];
+  for (var k in kvMap) {
+    if (!kvMap.hasOwnProperty(k)) continue;
+    var uk = String(k || '').toUpperCase().trim();
+    if (!uk) continue;
+    var val = kvMap[k];
+    if (val === undefined || val === null || val === '') val = '-';
+    else if (typeof val === 'boolean') val = val ? 'Yes' : 'No';
+    else val = safeSheetCellValue(String(val), 48000);
+    if (rowLookup[uk]) {
+      sheet.getRange(rowLookup[uk], 2).setValue(val);
+    } else {
+      toAppend.push([uk, val]);
+    }
+  }
+  if (toAppend.length > 0) {
+    var startRow = sheet.getLastRow() + 1;
+    sheet.getRange(startRow, 1, toAppend.length, 2).setValues(toAppend);
+  }
+  DbConnectionManager.markDirty('SETTINGS');
+  invalidateSheetCache('SETTINGS');
+}
+
+function removeSettingsKey(keyName) {
+  var sheet = DbConnectionManager.getSheet('SETTINGS');
+  if (!sheet) return;
+  var upperKey = String(keyName || '').toUpperCase().trim();
+  var data = sheet.getDataRange().getValues();
+  for (var i = data.length - 1; i >= 1; i--) {
+    if (String(data[i][0] || '').toUpperCase().trim() === upperKey) {
+      sheet.deleteRow(i + 1);
+      DbConnectionManager.markDirty('SETTINGS');
+      invalidateSheetCache('SETTINGS');
+    }
+  }
+}
+
+function replaceSheetTabularRows(sheetName, rowObjects) {
+  var sheet = getOrCreateSheet(sheetName);
+  var headers = ensureSheetHeadersCached(sheet, sheetName);
+  var outRows = [headers];
+  var list = Array.isArray(rowObjects) ? rowObjects : [];
+  for (var r = 0; r < list.length; r++) {
+    var obj = list[r] || {};
+    var rowArr = [];
+    for (var c = 0; c < headers.length; c++) {
+      var col = String(headers[c] || '').trim();
+      var v = obj[col];
+      if (v === undefined || v === null || v === '') v = '-';
+      else if (typeof v === 'boolean') v = v ? 'Yes' : 'No';
+      else if (typeof v === 'number') v = isNaN(v) ? 0 : v;
+      else v = safeSheetCellValue(String(v), 48000);
+      rowArr.push(v);
+    }
+    outRows.push(rowArr);
+  }
+  sheet.clearContents();
+  sheet.getRange(1, 1, outRows.length, headers.length).setValues(outRows);
+  DbConnectionManager.markDirty(sheetName);
+  invalidateSheetCache(sheetName);
+}
+
+function replaceUserScopedRows(sheetName, userId, rowObjects) {
+  var uid = String(userId || '').trim();
+  if (!uid) return;
+  var sheet = getOrCreateSheet(sheetName);
+  var headers = ensureSheetHeadersCached(sheet, sheetName);
+  var uidColIdx = headers.indexOf('UserID');
+  if (uidColIdx === -1) uidColIdx = 0;
+  var existingData = sheet.getDataRange().getValues();
+  var keptRows = [headers];
+  for (var i = 1; i < existingData.length; i++) {
+    if (String(existingData[i][uidColIdx] || '').trim() !== uid) {
+      var padded = existingData[i].slice(0, headers.length);
+      while (padded.length < headers.length) padded.push('-');
+      keptRows.push(padded);
+    }
+  }
+  var list = Array.isArray(rowObjects) ? rowObjects : [];
+  for (var r = 0; r < list.length; r++) {
+    var obj = list[r] || {};
+    var rowArr = [];
+    for (var c = 0; c < headers.length; c++) {
+      var col = String(headers[c] || '').trim();
+      var v = obj[col];
+      if (v === undefined || v === null || v === '') v = '-';
+      else if (typeof v === 'boolean') v = v ? 'Yes' : 'No';
+      else if (typeof v === 'number') v = isNaN(v) ? 0 : v;
+      else v = safeSheetCellValue(String(v), 48000);
+      rowArr.push(v);
+    }
+    keptRows.push(rowArr);
+  }
+  sheet.clearContents();
+  sheet.getRange(1, 1, keptRows.length, headers.length).setValues(keptRows);
+  DbConnectionManager.markDirty(sheetName);
+  invalidateSheetCache(sheetName);
+}
 
 // Canonical Batch Helper: Always retains RP-Trail while keeping custom assigned batch(es) FIRST
 function normalizeUserBatchesWithFreeTier(rawVal) {
@@ -1389,16 +1625,176 @@ function normalizeFeeStatusLabel(rawStatus) {
   return 'Pending';
 }
 
+function readUserStudyPlannerTabular(userId) {
+  var uid = String(userId || '').trim();
+  if (!uid) return null;
+  try {
+    var rows = getSheetData('USER_STUDY_PLANNER');
+    var userRows = [];
+    for (var i = 0; i < rows.length; i++) {
+      if (String(rows[i].UserID || '').trim() === uid) userRows.push(rows[i]);
+    }
+    if (!userRows.length) return null;
+    var plan = {
+      track: 'ssc_80',
+      presetLoaded: false,
+      selectedDayIdx: 0,
+      customTasksByDay: {},
+      completedMap: {},
+      updatedAt: 0
+    };
+    for (var r = 0; r < userRows.length; r++) {
+      var row = userRows[r];
+      if (row.Track && row.Track !== '-') plan.track = String(row.Track).trim();
+      var plLow = String(row.PresetLoaded || '').toLowerCase().trim();
+      if (plLow === 'yes' || plLow === 'true' || plLow === '1') plan.presetLoaded = true;
+      var sDay = parseInt(row.SelectedDayIdx, 10);
+      if (!isNaN(sDay)) plan.selectedDayIdx = sDay;
+      var updMs = Date.parse(String(row.UpdatedAt || ''));
+      if (!isNaN(updMs) && updMs > plan.updatedAt) plan.updatedAt = updMs;
+      var taskId = String(row.TaskID || '').trim();
+      if (!taskId || taskId === '-' || taskId === '__META__') continue;
+      var dayIdx = parseInt(row.DayIndex, 10);
+      var dayKey = isNaN(dayIdx) ? '0' : String(dayIdx);
+      var isCustom = String(row.IsCustom || '').toLowerCase().trim() === 'yes';
+      var isCompleted = String(row.IsCompleted || '').toLowerCase().trim() === 'yes';
+      if (isCustom) {
+        if (!Array.isArray(plan.customTasksByDay[dayKey])) plan.customTasksByDay[dayKey] = [];
+        plan.customTasksByDay[dayKey].push({
+          id: taskId,
+          icon: 'fa-check-circle',
+          color: '#4f46e5',
+          title: String(row.TaskTitle || 'Custom Task'),
+          actionView: (row.ActionView && row.ActionView !== '-') ? String(row.ActionView) : 'audio',
+          isCustom: true
+        });
+      }
+      if (isCompleted) {
+        var compKey = (taskId.indexOf('_d') !== -1) ? taskId : (plan.track + '_d' + dayKey + '_' + taskId);
+        plan.completedMap[compKey] = true;
+      }
+    }
+    return plan;
+  } catch (e) {
+    return null;
+  }
+}
+
+function writeUserStudyPlannerTabular(userId, plannerObj) {
+  var uid = String(userId || '').trim();
+  if (!uid || !plannerObj || typeof plannerObj !== 'object') return;
+  var track = String(plannerObj.track || 'ssc_80').trim();
+  var presetLoaded = Boolean(plannerObj.presetLoaded) ? 'Yes' : 'No';
+  var selectedDayIdx = isNaN(parseInt(plannerObj.selectedDayIdx, 10)) ? 0 : parseInt(plannerObj.selectedDayIdx, 10);
+  var nowIso = new Date().toISOString();
+  var rowsToWrite = [];
+
+  // Always write 1 clean metadata row so Track / PresetLoaded / SelectedDayIdx persist even with 0 custom tasks
+  rowsToWrite.push({
+    'RowID': 'SP-META-' + uid,
+    'UserID': uid,
+    'Track': track,
+    'PresetLoaded': presetLoaded,
+    'SelectedDayIdx': selectedDayIdx,
+    'DayIndex': selectedDayIdx,
+    'TaskID': '__META__',
+    'TaskTitle': 'Planner Settings',
+    'ActionView': '-',
+    'IsCustom': 'No',
+    'IsCompleted': 'No',
+    'UpdatedAt': nowIso
+  });
+
+  var compMap = (plannerObj.completedMap && typeof plannerObj.completedMap === 'object') ? plannerObj.completedMap : {};
+  var writtenCompKeys = {};
+  var customByDay = (plannerObj.customTasksByDay && typeof plannerObj.customTasksByDay === 'object') ? plannerObj.customTasksByDay : {};
+  for (var dKey in customByDay) {
+    if (!customByDay.hasOwnProperty(dKey) || !Array.isArray(customByDay[dKey])) continue;
+    for (var ti = 0; ti < customByDay[dKey].length; ti++) {
+      var task = customByDay[dKey][ti];
+      if (!task || !task.title) continue;
+      var tId = String(task.id || ('custom_' + dKey + '_' + ti));
+      var cKey = track + '_d' + dKey + '_' + tId;
+      var doneFlag = Boolean(compMap[cKey]);
+      if (doneFlag) writtenCompKeys[cKey] = true;
+      rowsToWrite.push({
+        'RowID': 'SP-C-' + uid + '-' + dKey + '-' + ti,
+        'UserID': uid,
+        'Track': track,
+        'PresetLoaded': presetLoaded,
+        'SelectedDayIdx': selectedDayIdx,
+        'DayIndex': parseInt(dKey, 10) || 0,
+        'TaskID': tId,
+        'TaskTitle': sanitizeInput(String(task.title)).slice(0, 300),
+        'ActionView': String(task.actionView || 'audio'),
+        'IsCustom': 'Yes',
+        'IsCompleted': doneFlag ? 'Yes' : 'No',
+        'UpdatedAt': nowIso
+      });
+    }
+  }
+  var compIdx = 0;
+  for (var ck in compMap) {
+    if (!compMap.hasOwnProperty(ck) || !compMap[ck] || writtenCompKeys[ck]) continue;
+    var dayMatch = ck.match(/_d(\d+)_/);
+    var parsedDay = dayMatch ? parseInt(dayMatch[1], 10) : 0;
+    rowsToWrite.push({
+      'RowID': 'SP-D-' + uid + '-' + (compIdx++),
+      'UserID': uid,
+      'Track': track,
+      'PresetLoaded': presetLoaded,
+      'SelectedDayIdx': selectedDayIdx,
+      'DayIndex': parsedDay,
+      'TaskID': ck,
+      'TaskTitle': 'Completed Template Task',
+      'ActionView': '-',
+      'IsCustom': 'No',
+      'IsCompleted': 'Yes',
+      'UpdatedAt': nowIso
+    });
+  }
+  replaceUserScopedRows('USER_STUDY_PLANNER', uid, rowsToWrite);
+}
+
+function handleSaveWeeklyStudyPlanner(payload) {
+  var actorRole = String(payload._verifiedRole || '').toLowerCase().trim();
+  var isStaff = (actorRole === 'admin' || actorRole === 'superadmin');
+  var uid = String(isStaff ? (payload.userId || payload._verifiedUserId || '') : (payload._verifiedUserId || payload.userId || '')).trim();
+  if (!uid || uid === 'GUEST') {
+    return { success: false, message: 'Valid userId required to save study planner.' };
+  }
+  var planner = (payload.planner && typeof payload.planner === 'object') ? payload.planner : null;
+  if (!planner) {
+    return { success: false, message: 'Planner payload is required.' };
+  }
+  writeUserStudyPlannerTabular(uid, planner);
+  return {
+    success: true,
+    weeklyStudyPlanner: readUserStudyPlannerTabular(uid) || planner,
+    message: 'Weekly study planner saved to Google Sheet.'
+  };
+}
+
 function readUserCloudStateRow(userId) {
   var uid = String(userId || '').trim();
   if (!uid) return {};
+  var out = {};
   try {
+    // 1. Read clean scalar USER_CLOUD_STATE summary row (with legacy fallback)
     var rows = getSheetData('USER_CLOUD_STATE');
     for (var i = 0; i < rows.length; i++) {
       if (String(rows[i].UserID || '').trim() === uid) {
-        var out = {};
         if (rows[i].Theme && rows[i].Theme !== '-') out.theme = String(rows[i].Theme);
-        if (rows[i].HeatmapEnabled && rows[i].HeatmapEnabled !== '-') out.heatmapEnabled = (String(rows[i].HeatmapEnabled).toLowerCase() !== 'no');
+        if (rows[i].HeatmapEnabled && rows[i].HeatmapEnabled !== '-') out.heatmapOn = (String(rows[i].HeatmapEnabled).toLowerCase() !== 'no');
+        if (rows[i].DailyGoalTarget && rows[i].DailyGoalTarget !== '-') {
+          var dg = parseInt(rows[i].DailyGoalTarget, 10);
+          if (!isNaN(dg) && dg >= 50) out.dailyGoalTarget = dg;
+        }
+        if (rows[i].BestStreak && rows[i].BestStreak !== '-') {
+          var bs = parseInt(rows[i].BestStreak, 10);
+          if (!isNaN(bs) && bs > 0) out.bestStreak = bs;
+        }
+        // Backward-compat fallback if legacy row hasn't migrated yet
         if (rows[i].WeakOutlines && rows[i].WeakOutlines !== '-') out.weakOutlinesVault = parseReadableSheetData(rows[i].WeakOutlines, []);
         if (rows[i].SavedMcqs && rows[i].SavedMcqs !== '-') out.cbtBookmarkedMcqs = parseReadableSheetData(rows[i].SavedMcqs, []);
         if (rows[i].StudyPlanner && rows[i].StudyPlanner !== '-') out.weeklyStudyPlanner = parseReadableSheetData(rows[i].StudyPlanner, {});
@@ -1410,67 +1806,265 @@ function readUserCloudStateRow(userId) {
             }
           }
         }
-        return out;
+        break;
       }
     }
+
+    // 2. Read normalized tabular USER_STUDY_PLANNER (authoritative over legacy)
+    var tabPlanner = readUserStudyPlannerTabular(uid);
+    if (tabPlanner) out.weeklyStudyPlanner = tabPlanner;
+
+    // 3. Read normalized tabular USER_WEAK_VAULT
+    var weakRows = getSheetData('USER_WEAK_VAULT');
+    var weakList = [];
+    for (var w = 0; w < weakRows.length; w++) {
+      if (String(weakRows[w].UserID || '').trim() === uid && weakRows[w].Word && weakRows[w].Word !== '-') {
+        weakList.push({
+          word: String(weakRows[w].Word),
+          count: parseInt(weakRows[w].MistakeCount || 1, 10) || 1,
+          category: (weakRows[w].Category && weakRows[w].Category !== '-') ? String(weakRows[w].Category) : 'General',
+          lastSeenAt: (weakRows[w].LastSeenAt && weakRows[w].LastSeenAt !== '-') ? String(weakRows[w].LastSeenAt) : '',
+          notes: (weakRows[w].Notes && weakRows[w].Notes !== '-') ? String(weakRows[w].Notes) : '',
+          ownerUserId: uid.toLowerCase()
+        });
+      }
+    }
+    if (weakList.length > 0) out.weakOutlinesVault = weakList;
+
+    // 4. Read normalized tabular USER_CBT_SAVED_MCQS
+    var bmRows = getSheetData('USER_CBT_SAVED_MCQS');
+    var bmList = [];
+    for (var b = 0; b < bmRows.length; b++) {
+      if (String(bmRows[b].UserID || '').trim() === uid && bmRows[b].McqID && bmRows[b].McqID !== '-') {
+        bmList.push({
+          id: String(bmRows[b].McqID),
+          examTitle: (bmRows[b].ExamTitle && bmRows[b].ExamTitle !== '-') ? String(bmRows[b].ExamTitle) : '',
+          question: (bmRows[b].QuestionText && bmRows[b].QuestionText !== '-') ? String(bmRows[b].QuestionText) : '',
+          options: [
+            bmRows[b].OptionA && bmRows[b].OptionA !== '-' ? String(bmRows[b].OptionA) : '',
+            bmRows[b].OptionB && bmRows[b].OptionB !== '-' ? String(bmRows[b].OptionB) : '',
+            bmRows[b].OptionC && bmRows[b].OptionC !== '-' ? String(bmRows[b].OptionC) : '',
+            bmRows[b].OptionD && bmRows[b].OptionD !== '-' ? String(bmRows[b].OptionD) : ''
+          ].filter(Boolean),
+          correctOption: (bmRows[b].CorrectOption && bmRows[b].CorrectOption !== '-') ? String(bmRows[b].CorrectOption) : '',
+          explanation: (bmRows[b].Explanation && bmRows[b].Explanation !== '-') ? String(bmRows[b].Explanation) : '',
+          savedAt: (bmRows[b].SavedAt && bmRows[b].SavedAt !== '-') ? String(bmRows[b].SavedAt) : '',
+          ownerUserId: uid.toLowerCase()
+        });
+      }
+    }
+    if (bmList.length > 0) out.cbtBookmarkedMcqs = bmList;
+
+    // 5. Read normalized tabular USER_CBT_MISTAKES
+    var mbRows = getSheetData('USER_CBT_MISTAKES');
+    var mbList = [];
+    for (var m = 0; m < mbRows.length; m++) {
+      if (String(mbRows[m].UserID || '').trim() === uid && mbRows[m].McqID && mbRows[m].McqID !== '-') {
+        mbList.push({
+          id: String(mbRows[m].McqID),
+          examTitle: (mbRows[m].ExamTitle && mbRows[m].ExamTitle !== '-') ? String(mbRows[m].ExamTitle) : '',
+          question: (mbRows[m].QuestionText && mbRows[m].QuestionText !== '-') ? String(mbRows[m].QuestionText) : '',
+          selectedOption: (mbRows[m].SelectedOption && mbRows[m].SelectedOption !== '-') ? String(mbRows[m].SelectedOption) : '',
+          correctOption: (mbRows[m].CorrectOption && mbRows[m].CorrectOption !== '-') ? String(mbRows[m].CorrectOption) : '',
+          explanation: (mbRows[m].Explanation && mbRows[m].Explanation !== '-') ? String(mbRows[m].Explanation) : '',
+          count: parseInt(mbRows[m].MistakeCount || 1, 10) || 1,
+          ownerUserId: uid.toLowerCase()
+        });
+      }
+    }
+    if (mbList.length > 0) out.cbtMistakeBank = mbList;
+
+    // 6. Read normalized tabular USER_PREFERENCES (1 key & 1 scalar value per row)
+    var prefRows = getSheetData('USER_PREFERENCES');
+    var customPrefs = {};
+    var pinnedRules = [];
+    for (var p = 0; p < prefRows.length; p++) {
+      if (String(prefRows[p].UserID || '').trim() !== uid) continue;
+      var pk = String(prefRows[p].PrefKey || '').trim();
+      var pv = prefRows[p].PrefValue;
+      if (!pk || pk === '-' || pv === undefined || pv === null || pv === '-') continue;
+      if (pk === 'dailyGoalTarget') {
+        var gNum = parseInt(pv, 10);
+        if (!isNaN(gNum) && gNum >= 50) out.dailyGoalTarget = gNum;
+      } else if (pk === 'bestStreak') {
+        var sNum = parseInt(pv, 10);
+        if (!isNaN(sNum) && sNum > 0) out.bestStreak = sNum;
+      } else if (pk === 'pinnedRule' || pk.indexOf('pinnedRule::') === 0) {
+        pinnedRules.push(String(pv));
+      } else if (pk.indexOf('customPref::') === 0) {
+        var subKey = pk.slice(12);
+        if (pv === 'Yes') customPrefs[subKey] = true;
+        else if (pv === 'No') customPrefs[subKey] = false;
+        else customPrefs[subKey] = pv;
+      } else {
+        out[pk] = (pv === 'Yes') ? true : ((pv === 'No') ? false : pv);
+      }
+    }
+    if (Object.keys(customPrefs).length > 0) {
+      out.customPrefs = Object.assign(out.customPrefs || {}, customPrefs);
+    }
+    if (pinnedRules.length > 0) {
+      out.pinnedRules = pinnedRules;
+    }
   } catch (e) {}
-  return {};
+  return out;
 }
 
 function writeUserCloudStateRow(userId, cloudObj) {
   var uid = String(userId || '').trim();
   if (!uid || !cloudObj || typeof cloudObj !== 'object') return;
   try {
-    var sheet = getOrCreateSheet('USER_CLOUD_STATE');
-    var rows = getSheetData('USER_CLOUD_STATE');
-    var targetRowIdx = -1;
-    var existing = {};
-    for (var i = 0; i < rows.length; i++) {
-      if (String(rows[i].UserID || '').trim() === uid) {
-        targetRowIdx = i + 2;
-        existing = readUserCloudStateRow(uid);
-        break;
+    var nowIso = new Date().toISOString();
+
+    // 1. Write clean tabular USER_STUDY_PLANNER rows
+    if (cloudObj.weeklyStudyPlanner && typeof cloudObj.weeklyStudyPlanner === 'object') {
+      writeUserStudyPlannerTabular(uid, cloudObj.weeklyStudyPlanner);
+    }
+
+    // 2. Write clean tabular USER_WEAK_VAULT rows
+    if (Array.isArray(cloudObj.weakOutlinesVault)) {
+      var wRows = [];
+      for (var w = 0; w < Math.min(cloudObj.weakOutlinesVault.length, 250); w++) {
+        var item = cloudObj.weakOutlinesVault[w];
+        if (!item || !item.word) continue;
+        wRows.push({
+          'RowID': 'WV-' + uid + '-' + (w + 1),
+          'UserID': uid,
+          'Word': sanitizeInput(String(item.word)).slice(0, 120),
+          'MistakeCount': parseInt(item.count || item.mistakes || 1, 10) || 1,
+          'Category': sanitizeInput(String(item.category || 'General')).slice(0, 80),
+          'LastSeenAt': String(item.lastSeenAt || item.updatedAt || nowIso),
+          'Notes': sanitizeInput(String(item.notes || '-')).slice(0, 300),
+          'UpdatedAt': nowIso
+        });
       }
+      replaceUserScopedRows('USER_WEAK_VAULT', uid, wRows);
     }
-    var merged = {};
-    for (var ek in existing) {
-      if (existing.hasOwnProperty(ek)) merged[ek] = existing[ek];
+
+    // 3. Write clean tabular USER_CBT_SAVED_MCQS rows
+    if (Array.isArray(cloudObj.cbtBookmarkedMcqs)) {
+      var bRows = [];
+      for (var b = 0; b < Math.min(cloudObj.cbtBookmarkedMcqs.length, 250); b++) {
+        var bm = cloudObj.cbtBookmarkedMcqs[b];
+        if (!bm || !bm.id) continue;
+        var opts = Array.isArray(bm.options) ? bm.options : [];
+        bRows.push({
+          'RowID': 'BM-' + uid + '-' + (b + 1),
+          'UserID': uid,
+          'McqID': String(bm.id),
+          'ExamTitle': sanitizeInput(String(bm.examTitle || '-')).slice(0, 200),
+          'QuestionText': sanitizeInput(String(bm.question || bm.text || '-')).slice(0, 1000),
+          'OptionA': sanitizeInput(String(opts[0] || bm.optionA || '-')).slice(0, 300),
+          'OptionB': sanitizeInput(String(opts[1] || bm.optionB || '-')).slice(0, 300),
+          'OptionC': sanitizeInput(String(opts[2] || bm.optionC || '-')).slice(0, 300),
+          'OptionD': sanitizeInput(String(opts[3] || bm.optionD || '-')).slice(0, 300),
+          'CorrectOption': sanitizeInput(String(bm.correctOption || bm.answer || '-')).slice(0, 120),
+          'Explanation': sanitizeInput(String(bm.explanation || '-')).slice(0, 1000),
+          'SavedAt': String(bm.savedAt || nowIso)
+        });
+      }
+      replaceUserScopedRows('USER_CBT_SAVED_MCQS', uid, bRows);
     }
-    for (var nk in cloudObj) {
-      if (cloudObj.hasOwnProperty(nk)) merged[nk] = cloudObj[nk];
+
+    // 4. Write clean tabular USER_CBT_MISTAKES rows
+    if (Array.isArray(cloudObj.cbtMistakeBank)) {
+      var mRows = [];
+      for (var m = 0; m < Math.min(cloudObj.cbtMistakeBank.length, 250); m++) {
+        var mb = cloudObj.cbtMistakeBank[m];
+        if (!mb || !mb.id) continue;
+        mRows.push({
+          'RowID': 'MB-' + uid + '-' + (m + 1),
+          'UserID': uid,
+          'McqID': String(mb.id),
+          'ExamTitle': sanitizeInput(String(mb.examTitle || '-')).slice(0, 200),
+          'QuestionText': sanitizeInput(String(mb.question || mb.text || '-')).slice(0, 1000),
+          'SelectedOption': sanitizeInput(String(mb.selectedOption || '-')).slice(0, 200),
+          'CorrectOption': sanitizeInput(String(mb.correctOption || mb.answer || '-')).slice(0, 200),
+          'Explanation': sanitizeInput(String(mb.explanation || '-')).slice(0, 1000),
+          'MistakeCount': parseInt(mb.count || 1, 10) || 1,
+          'UpdatedAt': nowIso
+        });
+      }
+      replaceUserScopedRows('USER_CBT_MISTAKES', uid, mRows);
     }
-    var extra = {};
-    var scalarKeys = {
+
+    // 5. Write clean scalar key-value USER_PREFERENCES rows (1 key & 1 scalar value per row!)
+    var prefRows = [];
+    var skipPrefKeys = {
       emailVerified: true, mobileVerified: true, adminVisiblePassword: true, parentName: true,
       parentMobile: true, parentEmail: true, enrollmentValidUntil: true, membershipPlan: true,
       membershipValidUntil: true, memberAccessScope: true, memberIncludedBatches: true,
       memberIncludeUpcoming: true, memberJoinDate: true, feeStatus: true, allowedPortalTabs: true,
-      theme: true, heatmapEnabled: true, mfaPin: true, allDevicesLocked: true,
+      theme: true, heatmapEnabled: true, heatmapOn: true, mfaPin: true, allDevicesLocked: true,
       deviceBindingStrict: true, boundDeviceId: true, activeDeviceId: true, activeSessionToken: true,
       previousBatch: true, autoSwitchedToFreeTier: true, lastLoginAt: true,
-      weakOutlinesVault: true, cbtBookmarkedMcqs: true, weeklyStudyPlanner: true
+      weakOutlinesVault: true, cbtBookmarkedMcqs: true, cbtMistakeBank: true,
+      weeklyStudyPlanner: true, customPrefs: true, pinnedRules: true, ownerUserId: true,
+      updatedAtMs: true, cloudSyncedAt: true
     };
-    for (var mk in merged) {
-      if (merged.hasOwnProperty(mk) && !scalarKeys[mk]) {
-        extra[mk] = merged[mk];
+    if (cloudObj.dailyGoalTarget && parseInt(cloudObj.dailyGoalTarget, 10) >= 50) {
+      prefRows.push({ 'UserID': uid, 'PrefKey': 'dailyGoalTarget', 'PrefValue': parseInt(cloudObj.dailyGoalTarget, 10), 'UpdatedAt': nowIso });
+    }
+    if (cloudObj.bestStreak && parseInt(cloudObj.bestStreak, 10) > 0) {
+      prefRows.push({ 'UserID': uid, 'PrefKey': 'bestStreak', 'PrefValue': parseInt(cloudObj.bestStreak, 10), 'UpdatedAt': nowIso });
+    }
+    if (cloudObj.customPrefs && typeof cloudObj.customPrefs === 'object') {
+      for (var cpk in cloudObj.customPrefs) {
+        if (!cloudObj.customPrefs.hasOwnProperty(cpk)) continue;
+        var cpv = cloudObj.customPrefs[cpk];
+        if (cpv === undefined || cpv === null || typeof cpv === 'object') continue;
+        prefRows.push({ 'UserID': uid, 'PrefKey': 'customPref::' + cpk, 'PrefValue': typeof cpv === 'boolean' ? (cpv ? 'Yes' : 'No') : String(cpv), 'UpdatedAt': nowIso });
       }
     }
-    var nowIso = new Date().toISOString();
-    var rowVals = [
-      uid,
-      merged.theme ? String(merged.theme) : '-',
-      merged.heatmapEnabled === false ? 'No' : 'Yes',
-      merged.weakOutlinesVault ? formatReadableSheetData(merged.weakOutlinesVault) : '-',
-      merged.cbtBookmarkedMcqs ? formatReadableSheetData(merged.cbtBookmarkedMcqs) : '-',
-      merged.weeklyStudyPlanner ? formatReadableSheetData(merged.weeklyStudyPlanner) : '-',
-      Object.keys(extra).length ? formatReadableSheetData(extra) : '-',
-      nowIso
-    ];
-    if (targetRowIdx >= 2) {
-      sheet.getRange(targetRowIdx, 1, 1, rowVals.length).setValues([rowVals]);
-    } else {
-      sheet.appendRow(rowVals);
+    if (Array.isArray(cloudObj.pinnedRules)) {
+      for (var pr = 0; pr < cloudObj.pinnedRules.length; pr++) {
+        if (cloudObj.pinnedRules[pr]) {
+          prefRows.push({ 'UserID': uid, 'PrefKey': 'pinnedRule::' + pr, 'PrefValue': String(cloudObj.pinnedRules[pr]), 'UpdatedAt': nowIso });
+        }
+      }
     }
+    for (var mk in cloudObj) {
+      if (!cloudObj.hasOwnProperty(mk) || skipPrefKeys[mk]) continue;
+      if (mk === 'dailyGoalTarget' || mk === 'bestStreak') continue;
+      var mv = cloudObj[mk];
+      if (mv === undefined || mv === null || typeof mv === 'object') continue;
+      prefRows.push({ 'UserID': uid, 'PrefKey': mk, 'PrefValue': typeof mv === 'boolean' ? (mv ? 'Yes' : 'No') : String(mv), 'UpdatedAt': nowIso });
+    }
+    if (prefRows.length > 0) {
+      replaceUserScopedRows('USER_PREFERENCES', uid, prefRows);
+    }
+
+    // 6. Update clean scalar summary row in USER_CLOUD_STATE (zero JSON/blob columns)
+    var sheet = getOrCreateSheet('USER_CLOUD_STATE');
+    var rows = getSheetData('USER_CLOUD_STATE');
+    var targetRowIdx = -1;
+    for (var i = 0; i < rows.length; i++) {
+      if (String(rows[i].UserID || '').trim() === uid) {
+        targetRowIdx = i + 2;
+        break;
+      }
+    }
+    var summaryCols = {
+      'UserID': uid,
+      'Theme': cloudObj.theme ? String(cloudObj.theme) : '-',
+      'HeatmapEnabled': (cloudObj.heatmapEnabled === false || cloudObj.heatmapOn === false) ? 'No' : 'Yes',
+      'DailyGoalTarget': (cloudObj.dailyGoalTarget && parseInt(cloudObj.dailyGoalTarget, 10) >= 50) ? parseInt(cloudObj.dailyGoalTarget, 10) : '-',
+      'BestStreak': (cloudObj.bestStreak && parseInt(cloudObj.bestStreak, 10) > 0) ? parseInt(cloudObj.bestStreak, 10) : '-',
+      'StudyPlannerTrack': (cloudObj.weeklyStudyPlanner && cloudObj.weeklyStudyPlanner.track) ? String(cloudObj.weeklyStudyPlanner.track) : '-',
+      'UpdatedAt': nowIso
+    };
+    if (targetRowIdx >= 2) {
+      // Clear legacy blob columns if they still exist on older sheets
+      var headers = ensureSheetHeadersCached(sheet, 'USER_CLOUD_STATE');
+      if (headers.indexOf('WeakOutlines') !== -1) summaryCols['WeakOutlines'] = '-';
+      if (headers.indexOf('SavedMcqs') !== -1) summaryCols['SavedMcqs'] = '-';
+      if (headers.indexOf('StudyPlanner') !== -1) summaryCols['StudyPlanner'] = '-';
+      if (headers.indexOf('ExtraCloudState') !== -1) summaryCols['ExtraCloudState'] = '-';
+      setRowNamedColumns(sheet, 'USER_CLOUD_STATE', targetRowIdx, summaryCols);
+    } else {
+      appendMappedSheetRow(sheet, 'USER_CLOUD_STATE', summaryCols);
+    }
+    DbConnectionManager.markDirty('USER_CLOUD_STATE');
     invalidateSheetCache('USER_CLOUD_STATE');
   } catch (e) {}
 }
@@ -1520,6 +2114,14 @@ function readUserSettingsFromRow(userObj, includeCloudState) {
   if (cleanStr(u.PreviousBatch)) prefs.previousBatch = cleanStr(u.PreviousBatch);
   if (u.AutoSwitchedToFreeTier !== undefined && u.AutoSwitchedToFreeTier !== '' && u.AutoSwitchedToFreeTier !== '-') prefs.autoSwitchedToFreeTier = isYesVal(u.AutoSwitchedToFreeTier);
   if (cleanStr(u.LastLoginAt)) prefs.lastLoginAt = cleanStr(u.LastLoginAt);
+  if (u.DailyGoalTarget !== undefined && u.DailyGoalTarget !== '' && u.DailyGoalTarget !== '-') {
+    var uGoal = parseInt(u.DailyGoalTarget, 10);
+    if (!isNaN(uGoal) && uGoal >= 50) prefs.dailyGoalTarget = uGoal;
+  }
+  if (u.BestStreak !== undefined && u.BestStreak !== '' && u.BestStreak !== '-') {
+    var uStreak = parseInt(u.BestStreak, 10);
+    if (!isNaN(uStreak) && uStreak > 0) prefs.bestStreak = uStreak;
+  }
 
   if (includeCloudState && u.UserID) {
     var cloud = readUserCloudStateRow(u.UserID);
@@ -1607,11 +2209,17 @@ function syncUserReadableColumns(sheet, rowIndex, userObj, prefs) {
       'PreviousBatch': prevBatch,
       'AutoSwitchedToFreeTier': autoSw ? 'Yes' : 'No',
       'LastLoginAt': lastLog,
-      'OtherNotes': notesStr
+      'OtherNotes': notesStr,
+      'DailyGoalTarget': (p.dailyGoalTarget && parseInt(p.dailyGoalTarget, 10) >= 50)
+        ? parseInt(p.dailyGoalTarget, 10)
+        : ((u.DailyGoalTarget && u.DailyGoalTarget !== '-') ? parseInt(u.DailyGoalTarget, 10) || '-' : '-'),
+      'BestStreak': (p.bestStreak && parseInt(p.bestStreak, 10) > 0)
+        ? parseInt(p.bestStreak, 10)
+        : ((u.BestStreak && u.BestStreak !== '-') ? parseInt(u.BestStreak, 10) || '-' : '-')
     });
 
-    // Persist large student collections cleanly in USER_CLOUD_STATE (never in USERS!)
-    if (u.UserID && (p.weakOutlinesVault !== undefined || p.cbtBookmarkedMcqs !== undefined || p.weeklyStudyPlanner !== undefined)) {
+    // Persist large student collections cleanly in tabular user sheets (never JSON in USERS!)
+    if (u.UserID && (p.weakOutlinesVault !== undefined || p.cbtBookmarkedMcqs !== undefined || p.cbtMistakeBank !== undefined || p.weeklyStudyPlanner !== undefined || p.dailyGoalTarget !== undefined || p.customPrefs !== undefined)) {
       writeUserCloudStateRow(u.UserID, p);
     }
   } catch (syncErr) {}
@@ -1639,6 +2247,20 @@ function appendUserRowClean(userSheet, userObj, prefsObj) {
 }
 
 function parseInstituteBatchesMetaSettings(settingsData) {
+  var meta = {};
+  var tabRows = getSheetData('INSTITUTE_BATCHES');
+  if (tabRows && tabRows.length > 0) {
+    for (var t = 0; t < tabRows.length; t++) {
+      var bn = String(tabRows[t].BatchName || '').trim();
+      if (!bn || bn === '-') continue;
+      meta[bn] = {
+        name: bn,
+        createdAt: (tabRows[t].CreatedAt && tabRows[t].CreatedAt !== '-') ? String(tabRows[t].CreatedAt) : '',
+        validityDate: (tabRows[t].ValidityDate && tabRows[t].ValidityDate !== '-') ? String(tabRows[t].ValidityDate) : ''
+      };
+    }
+    if (Object.keys(meta).length > 0) return meta;
+  }
   var rows = settingsData || getSheetData('SETTINGS');
   for (var i = 0; i < rows.length; i++) {
     if (String(rows[i].Key || '').toUpperCase().trim() === 'INSTITUTE_BATCHES_META') {
@@ -1722,6 +2344,25 @@ function initSheets() {
 var CACHEABLE_SHEETS = {
   'USERS': true,
   'USER_CLOUD_STATE': true,
+  'USER_STUDY_PLANNER': true,
+  'USER_WEAK_VAULT': true,
+  'USER_CBT_SAVED_MCQS': true,
+  'USER_CBT_MISTAKES': true,
+  'USER_PREFERENCES': true,
+  'INSTITUTE_BATCHES': true,
+  'BATCH_MONITORS': true,
+  'DATE_BANNERS': true,
+  'DASHBOARD_BANNERS': true,
+  'SCHEDULED_LIVE_TESTS': true,
+  'FEE_PLANS': true,
+  'FEE_COUPONS': true,
+  'FRANCHISE_BRANCHES': true,
+  'BATCH_MESSAGES': true,
+  'BATCH_MESSAGE_REPLIES': true,
+  'BATCH_POLL_OPTIONS': true,
+  'BATCH_POLL_VOTES': true,
+  'SHORTHAND_ANNOTATIONS': true,
+  'MATERIAL_AUDIO_TRACKS': true,
   'MATERIALS': true,
   'SUBTABS': true,
   'ANNOUNCEMENTS': true,
@@ -1888,7 +2529,7 @@ function getSheetData(sheetName) {
       }
     }
     if (sheetName === 'MATERIALS') {
-      // Read dedicated human-readable columns first, then fallback to legacy ExtraMetaJson
+      // Read dedicated 1-value-per-cell columns first, then fallback to legacy ExtraMetaJson
       if (row.CbtEvalRule && row.CbtEvalRule !== '-' && (!row.CbtEvalRuleKey || row.CbtEvalRuleKey === '-')) {
         row.CbtEvalRuleKey = String(row.CbtEvalRule);
       }
@@ -1918,17 +2559,55 @@ function getSheetData(sheetName) {
         } catch (e) {}
       }
     }
-    if (sheetName === 'TEST_HISTORY' && row.ExtraMetaJson && row.ExtraMetaJson !== '-') {
-      try {
-        var parsedHistMeta = parseReadableSheetData(row.ExtraMetaJson, {});
-        if (parsedHistMeta && typeof parsedHistMeta === 'object' && !Array.isArray(parsedHistMeta)) {
-          for (var hk in parsedHistMeta) {
-            if (row[hk] === undefined || row[hk] === '-') row[hk] = parsedHistMeta[hk];
+    if (sheetName === 'TEST_HISTORY') {
+      if (row.IsCbtExam && row.IsCbtExam !== '-') row.isCbtExam = (String(row.IsCbtExam).toLowerCase() === 'yes' || String(row.IsCbtExam).toLowerCase() === 'true');
+      if (row.LiveTestID && row.LiveTestID !== '-') row.liveTestId = String(row.LiveTestID);
+      if (row.ProctoringScore !== undefined && row.ProctoringScore !== '' && row.ProctoringScore !== '-') row.proctoringIntegrityScore = Number(row.ProctoringScore) || 100;
+      if (row.ProctoringViolations !== undefined && row.ProctoringViolations !== '' && row.ProctoringViolations !== '-') row.proctoringViolations = Number(row.ProctoringViolations) || 0;
+      if (row.LineSkipCount !== undefined && row.LineSkipCount !== '' && row.LineSkipCount !== '-') row.lineSkipCount = Number(row.LineSkipCount) || 0;
+      if (row.UserTimeNetSpeed !== undefined && row.UserTimeNetSpeed !== '' && row.UserTimeNetSpeed !== '-') row.userTimeNetSpeed = Number(row.UserTimeNetSpeed) || 0;
+      if (row.ExtraMetaJson && row.ExtraMetaJson !== '-') {
+        try {
+          var parsedHistMeta = parseReadableSheetData(row.ExtraMetaJson, {});
+          if (parsedHistMeta && typeof parsedHistMeta === 'object' && !Array.isArray(parsedHistMeta)) {
+            for (var hk in parsedHistMeta) {
+              if (row[hk] === undefined || row[hk] === '-') row[hk] = parsedHistMeta[hk];
+            }
           }
-        }
-      } catch (e) {}
+        } catch (e) {}
+      }
     }
     rows.push(row);
+  }
+
+  // Hydrate MergedAudioTracks from clean tabular MATERIAL_AUDIO_TRACKS sheet
+  if (sheetName === 'MATERIALS' && rows.length > 0) {
+    try {
+      var trackRows = getSheetData('MATERIAL_AUDIO_TRACKS');
+      if (trackRows && trackRows.length > 0) {
+        var tracksByMat = {};
+        for (var trI = 0; trI < trackRows.length; trI++) {
+          var tr = trackRows[trI];
+          var mId = String(tr.MaterialID || '').trim();
+          if (!mId || mId === '-') continue;
+          if (!tracksByMat[mId]) tracksByMat[mId] = [];
+          tracksByMat[mId].push({
+            order: parseInt(tr.TrackOrder || (tracksByMat[mId].length + 1), 10) || (tracksByMat[mId].length + 1),
+            title: String(tr.Title && tr.Title !== '-' ? tr.Title : ('Part ' + (tracksByMat[mId].length + 1))),
+            url: String(tr.Url && tr.Url !== '-' ? tr.Url : ''),
+            startTime: String(tr.StartTime && tr.StartTime !== '-' ? tr.StartTime : ''),
+            endTime: String(tr.EndTime && tr.EndTime !== '-' ? tr.EndTime : '')
+          });
+        }
+        for (var mr = 0; mr < rows.length; mr++) {
+          var matIdKey = String(rows[mr].ID || '').trim();
+          if (tracksByMat[matIdKey] && tracksByMat[matIdKey].length > 0) {
+            tracksByMat[matIdKey].sort(function(a, b) { return a.order - b.order; });
+            rows[mr].MergedAudioTracks = tracksByMat[matIdKey];
+          }
+        }
+      }
+    } catch (trackHydrateErr) {}
   }
 
   DbConnectionManager.setRequestRows(sheetName, rows);
@@ -2381,6 +3060,45 @@ function parseMaintenanceSettings(settingsData) {
 }
 
 function parseDashboardCustomBannerSettings(settingsData) {
+  // 1. Prefer clean tabular DASHBOARD_BANNERS sheet
+  var tabRows = getSheetData('DASHBOARD_BANNERS');
+  if (tabRows && tabRows.length > 0) {
+    var first = tabRows[0];
+    var slides = [];
+    for (var ti = 0; ti < tabRows.length; ti++) {
+      var row = tabRows[ti];
+      var sImg = (row.ImageUrl && row.ImageUrl !== '-') ? String(row.ImageUrl).trim() : '';
+      var sTitle = (row.Title && row.Title !== '-') ? String(row.Title).trim() : '';
+      var sText = (row.Text && row.Text !== '-') ? String(row.Text).trim() : '';
+      if (sImg || sTitle || sText) {
+        slides.push({
+          imageUrl: sImg,
+          title: sTitle,
+          text: sText,
+          ctaText: (row.CtaText && row.CtaText !== '-') ? String(row.CtaText).trim() : '',
+          ctaLink: (row.CtaLink && row.CtaLink !== '-') ? String(row.CtaLink).trim() : ''
+        });
+      }
+    }
+    var secVal = parseInt(first.AutoScrollSec || 4, 10);
+    if (isNaN(secVal)) secVal = 4;
+    var firstSl = slides[0] || { imageUrl: '', title: '', text: '', ctaText: '', ctaLink: '' };
+    return {
+      mode: (first.Mode && first.Mode !== '-') ? String(first.Mode).trim() : 'hidden',
+      scheduleType: (first.ScheduleType && first.ScheduleType !== '-') ? String(first.ScheduleType).trim() : 'always',
+      targetDate: (first.TargetDate && first.TargetDate !== '-') ? String(first.TargetDate).trim() : '',
+      imageUrl: firstSl.imageUrl,
+      title: firstSl.title,
+      text: firstSl.text,
+      ctaText: firstSl.ctaText,
+      ctaLink: firstSl.ctaLink,
+      slides: slides,
+      autoScrollSeconds: Math.max(2, Math.min(30, secVal)),
+      updatedAt: (first.UpdatedAt && first.UpdatedAt !== '-') ? String(first.UpdatedAt) : ''
+    };
+  }
+
+  // 2. Legacy fallback from SETTINGS until migrated
   var dashBanner = null;
   if (!Array.isArray(settingsData)) return null;
   for (var s = 0; s < settingsData.length; s++) {
@@ -2844,6 +3562,10 @@ function handleLogin(payload, isInternalTrustedCall) {
 
       userPrefs.emailVerified = isEmailVerified;
       userPrefs.mobileVerified = isMobileVerified;
+      var resolvedLoginGoal = resolveUserDailyGoalTarget_(user.UserID, user, userPrefs);
+      if (resolvedLoginGoal >= 50) {
+        userPrefs.dailyGoalTarget = resolvedLoginGoal;
+      }
       return {
         success: true,
         userId: user.UserID,
@@ -2852,6 +3574,7 @@ function handleLogin(payload, isInternalTrustedCall) {
         mobile: (user.Mobile && user.Mobile !== '-') ? user.Mobile : '',
         role: roleVal,
         batch: effectiveBatch,
+        dailyGoalTarget: resolvedLoginGoal || 1000,
         enrollmentValidUntil: userPrefs.enrollmentValidUntil || '',
         autoSwitchedToFreeTier: Boolean(userPrefs.autoSwitchedToFreeTier),
         previousBatch: userPrefs.previousBatch || '',
@@ -2882,6 +3605,7 @@ function handleLogin(payload, isInternalTrustedCall) {
           mobile: (user.Mobile && user.Mobile !== '-') ? user.Mobile : '',
           role: roleVal,
           batch: effectiveBatch,
+          dailyGoalTarget: resolvedLoginGoal || 1000,
           parentName: String(userPrefs.parentName || '').trim() || String(user.Name || ''),
           parentMobile: String(userPrefs.parentMobile || '').trim() || ((user.Mobile && user.Mobile !== '-') ? String(user.Mobile) : ''),
           parentEmail: String(userPrefs.parentEmail || '').trim() || String(user.Email || ''),
@@ -3497,7 +4221,16 @@ function handleGetDashboardData(payload) {
     if (h.ReferenceText && String(h.ReferenceText).length <= 12000) clone.ReferenceText = h.ReferenceText;
     return clone;
   });
-  var lightRecentHistory = allHistory.slice(-100).map(projectLightweightHistoryRow);
+  var lightRecentHistory = allHistory.slice(-1000).map(projectLightweightHistoryRow);
+  var dailyGoalForUser = requestUserId ? (handleGetDailyGoalProgress({ userId: requestUserId }).goal || null) : null;
+  var autoWeeklyReportAll = true;
+  for (var swi = 0; swi < settings.length; swi++) {
+    if (String(settings[swi].Key || '').toUpperCase().trim() === 'AUTO_WEEKLY_REPORT_TO_ALL') {
+      var sv = String(settings[swi].Value || '').toLowerCase().trim();
+      autoWeeklyReportAll = !(sv === 'false' || sv === 'no' || sv === '0');
+      break;
+    }
+  }
 
   var totalVisitsCount = getFastTotalVisitsCount();
   var banner = parseBannerSettings(settings);
@@ -3627,7 +4360,10 @@ function handleGetDashboardData(payload) {
     subtabs: subtabs,
     evaluationRulesMap: evalRulesRes.rulesMap || {},
     history: lightRecentHistory,
+    leaderboardHistory: lightRecentHistory,
     userHistory: userHistory,
+    dailyGoal: dailyGoalForUser,
+    autoWeeklyReportAll: autoWeeklyReportAll,
     userCloudState: userCloudState,
     currentUserBatchStatus: currentUserBatchStatus,
     users: batchStudentRoster,
@@ -3915,14 +4651,12 @@ function handleUploadMaterial(payload) {
         };
       });
     }
-    var finalExtraMeta = Object.keys(metaObj).length > 0 ? safeSheetCellValue(JSON.stringify(metaObj), 48500) : '-';
     var mergedTracksReadable = Array.isArray(metaObj.MergedAudioTracks) && metaObj.MergedAudioTracks.length > 0
       ? metaObj.MergedAudioTracks.map(function(t, idx) {
           return (idx + 1) + '. ' + (t.title || ('Part ' + (idx + 1))) + (t.startTime || t.endTime ? (' [' + (t.startTime || '0') + 's-' + (t.endTime || 'end') + 's]') : '') + ' (' + t.url + ')';
         }).join(' | ')
       : '-';
     var notesSummary = [];
-    if (metaObj.AutoDeleteAt) notesSummary.push('AutoDeleteAt: ' + metaObj.AutoDeleteAt);
     if (metaObj.HardWords) notesSummary.push('HardWords: ' + String(metaObj.HardWords).slice(0, 300));
     var additionalNotesStr = notesSummary.length ? notesSummary.join(' | ') : '-';
 
@@ -3941,7 +4675,7 @@ function handleUploadMaterial(payload) {
       'Difficulty': defaultDash(payload.difficulty || 'Medium'),
       'ExamDate': defaultDash(payload.examDate || getScriptLocalDate()),
       'TimeLimit': defaultDash(payload.timeLimit || 5),
-      'ExtraMetaJson': safeSheetCellValue(finalExtraMeta, 48500),
+      'ExtraMetaJson': '-',
       'TargetBatch': defaultDash(metaObj.TargetBatch || 'ALL_BATCHES'),
       'Description': sanitizeInput(metaObj.Description || payload.description || '-'),
       'CbtEvalRule': defaultDash(metaObj.CbtEvalRuleKey || '-'),
@@ -3952,8 +4686,12 @@ function handleUploadMaterial(payload) {
       'PublishAt': defaultDash(metaObj.PublishAt || '-'),
       'ExpireAt': defaultDash(metaObj.ExpireAt || '-'),
       'AutoDeleteDays': defaultDash(metaObj.AutoDeleteDays || '-'),
+      'AutoDeleteAt': defaultDash(metaObj.AutoDeleteAt || '-'),
       'AdditionalNotes': safeSheetCellValue(additionalNotesStr, 10000)
     });
+    if (Array.isArray(metaObj.MergedAudioTracks) && metaObj.MergedAudioTracks.length > 0) {
+      saveMaterialAudioTracksTabular_(id, metaObj.MergedAudioTracks);
+    }
   }
 
   try { SpreadsheetApp.flush(); } catch (flushErr) {}
@@ -4054,15 +4792,16 @@ function handleUpdateMaterial(payload) {
                 };
               });
             }
-            var updatedMetaStr = Object.keys(existingMeta).length > 0 ? safeSheetCellValue(JSON.stringify(existingMeta), 48500) : '-';
-            sheet.getRange(rowIndex, metaColIdx).setValue(updatedMetaStr);
+            sheet.getRange(rowIndex, metaColIdx).setValue('-');
+            if (Array.isArray(existingMeta.MergedAudioTracks)) {
+              saveMaterialAudioTracksTabular_(id, existingMeta.MergedAudioTracks);
+            }
             var updMergedReadable = Array.isArray(existingMeta.MergedAudioTracks) && existingMeta.MergedAudioTracks.length > 0
               ? existingMeta.MergedAudioTracks.map(function(t, idx) {
                   return (idx + 1) + '. ' + (t.title || ('Part ' + (idx + 1))) + (t.startTime || t.endTime ? (' [' + (t.startTime || '0') + 's-' + (t.endTime || 'end') + 's]') : '') + ' (' + t.url + ')';
                 }).join(' | ')
               : '-';
             var updNotesSummary = [];
-            if (existingMeta.AutoDeleteAt) updNotesSummary.push('AutoDeleteAt: ' + existingMeta.AutoDeleteAt);
             if (existingMeta.HardWords) updNotesSummary.push('HardWords: ' + String(existingMeta.HardWords).slice(0, 300));
             setRowNamedColumns(sheet, 'MATERIALS', rowIndex, {
               'TargetBatch': defaultDash(existingMeta.TargetBatch || 'ALL_BATCHES'),
@@ -4075,6 +4814,7 @@ function handleUpdateMaterial(payload) {
               'PublishAt': defaultDash(existingMeta.PublishAt || '-'),
               'ExpireAt': defaultDash(existingMeta.ExpireAt || '-'),
               'AutoDeleteDays': defaultDash(existingMeta.AutoDeleteDays || '-'),
+              'AutoDeleteAt': defaultDash(existingMeta.AutoDeleteAt || '-'),
               'AdditionalNotes': updNotesSummary.length ? safeSheetCellValue(updNotesSummary.join(' | '), 10000) : '-'
             });
           }
@@ -4174,23 +4914,81 @@ function handleBulkDeleteMaterials(payload) {
   };
 }
 
+function saveMaterialAudioTracksTabular_(materialId, tracksArr) {
+  var mId = String(materialId || '').trim();
+  if (!mId) return;
+  var sheet = getOrCreateSheet('MATERIAL_AUDIO_TRACKS');
+  var headers = ensureSheetHeadersCached(sheet, 'MATERIAL_AUDIO_TRACKS');
+  var existing = sheet.getDataRange().getValues();
+  var kept = [headers];
+  for (var i = 1; i < existing.length; i++) {
+    if (String(existing[i][1] || '').trim() !== mId) {
+      var pad = existing[i].slice(0, headers.length);
+      while (pad.length < headers.length) pad.push('-');
+      kept.push(pad);
+    }
+  }
+  var list = Array.isArray(tracksArr) ? tracksArr : [];
+  for (var t = 0; t < list.length; t++) {
+    var tr = list[t];
+    if (!tr || !tr.url) continue;
+    kept.push([
+      'TRK-' + mId + '-' + (t + 1),
+      mId,
+      t + 1,
+      sanitizeInput(String(tr.title || ('Part ' + (t + 1))).trim()),
+      formatDriveUrl(String(tr.url || '').trim()),
+      String(tr.startTime || '-').trim() || '-',
+      String(tr.endTime || '-').trim() || '-'
+    ]);
+  }
+  sheet.clearContents();
+  sheet.getRange(1, 1, kept.length, headers.length).setValues(kept);
+  DbConnectionManager.markDirty('MATERIAL_AUDIO_TRACKS');
+  invalidateSheetCache('MATERIAL_AUDIO_TRACKS');
+}
+
 function parseContentAutoDeletePolicy(settings) {
   var def = { enabled: false, defaultDays: 0, deleteExpiredAutomatically: false, targetTypes: ['all'], updatedAt: '' };
   if (!Array.isArray(settings)) return def;
+  var kv = {};
+  var legacyRaw = '';
   for (var i = 0; i < settings.length; i++) {
-    if (String(settings[i].Key || '').toUpperCase().trim() === 'CONTENT_AUTO_DELETE_POLICY') {
-      var parsed = parseReadableSheetData(settings[i].Value, {});
-      var types = Array.isArray(parsed.targetTypes) && parsed.targetTypes.length > 0
-        ? parsed.targetTypes
-        : (typeof parsed.targetTypes === 'string' && parsed.targetTypes.trim() ? parsed.targetTypes.split(',').map(function(s) { return s.trim(); }).filter(Boolean) : ['all']);
-      return {
-        enabled: parsed.enabled === true || String(parsed.enabled).toLowerCase() === 'true' || String(parsed.enabled) === '1',
-        defaultDays: Math.max(0, parseInt(parsed.defaultDays || 0, 10) || 0),
-        deleteExpiredAutomatically: parsed.deleteExpiredAutomatically === true || String(parsed.deleteExpiredAutomatically).toLowerCase() === 'true' || String(parsed.deleteExpiredAutomatically) === '1',
-        targetTypes: types,
-        updatedAt: String(parsed.updatedAt || '')
-      };
+    var k = String(settings[i].Key || '').toUpperCase().trim();
+    var v = settings[i].Value;
+    if (k === 'AUTODELETE_ENABLED' || k === 'AUTODELETE_DEFAULT_DAYS' || k === 'AUTODELETE_EXPIRED' || k === 'AUTODELETE_TARGET_TYPES' || k === 'AUTODELETE_UPDATED_AT') {
+      kv[k] = v;
+    } else if (k === 'CONTENT_AUTO_DELETE_POLICY') {
+      legacyRaw = v;
     }
+  }
+  if (kv.AUTODELETE_ENABLED !== undefined || kv.AUTODELETE_DEFAULT_DAYS !== undefined || kv.AUTODELETE_EXPIRED !== undefined) {
+    var toBool = function(val) {
+      var s = String(val || '').toLowerCase().trim();
+      return val === true || s === 'yes' || s === 'true' || s === '1';
+    };
+    var rawTypesStr = String(kv.AUTODELETE_TARGET_TYPES || 'all').trim();
+    var typesList = (rawTypesStr && rawTypesStr !== '-') ? rawTypesStr.split(',').map(function(x) { return x.trim(); }).filter(Boolean) : ['all'];
+    return {
+      enabled: toBool(kv.AUTODELETE_ENABLED),
+      defaultDays: Math.max(0, parseInt(kv.AUTODELETE_DEFAULT_DAYS || 0, 10) || 0),
+      deleteExpiredAutomatically: toBool(kv.AUTODELETE_EXPIRED),
+      targetTypes: typesList.length ? typesList : ['all'],
+      updatedAt: (kv.AUTODELETE_UPDATED_AT && kv.AUTODELETE_UPDATED_AT !== '-') ? String(kv.AUTODELETE_UPDATED_AT) : ''
+    };
+  }
+  if (legacyRaw && legacyRaw !== '-') {
+    var parsed = parseReadableSheetData(legacyRaw, {});
+    var types = Array.isArray(parsed.targetTypes) && parsed.targetTypes.length > 0
+      ? parsed.targetTypes
+      : (typeof parsed.targetTypes === 'string' && parsed.targetTypes.trim() ? parsed.targetTypes.split(',').map(function(s) { return s.trim(); }).filter(Boolean) : ['all']);
+    return {
+      enabled: parsed.enabled === true || String(parsed.enabled).toLowerCase() === 'true' || String(parsed.enabled) === '1',
+      defaultDays: Math.max(0, parseInt(parsed.defaultDays || 0, 10) || 0),
+      deleteExpiredAutomatically: parsed.deleteExpiredAutomatically === true || String(parsed.deleteExpiredAutomatically).toLowerCase() === 'true' || String(parsed.deleteExpiredAutomatically) === '1',
+      targetTypes: types,
+      updatedAt: String(parsed.updatedAt || '')
+    };
   }
   return def;
 }
@@ -4206,23 +5004,15 @@ function handleSaveContentAutoDeletePolicy(payload) {
     targetTypes: rawTypes.length > 0 ? rawTypes : ['all'],
     updatedAt: new Date().toISOString()
   };
-  var settingsSheet = getOrCreateSheet('SETTINGS');
-  var data = settingsSheet.getDataRange().getValues();
-  var foundRow = -1;
-  for (var i = 1; i < data.length; i++) {
-    if (String(data[i][0] || '').toUpperCase().trim() === 'CONTENT_AUTO_DELETE_POLICY') {
-      foundRow = i + 1;
-      break;
-    }
-  }
-  var valStr = JSON.stringify(policy);
-  if (foundRow > 0) {
-    settingsSheet.getRange(foundRow, 2).setValue(valStr);
-  } else {
-    settingsSheet.appendRow(['CONTENT_AUTO_DELETE_POLICY', valStr]);
-  }
+  upsertSettingsScalarMap({
+    'AUTODELETE_ENABLED': policy.enabled ? 'Yes' : 'No',
+    'AUTODELETE_DEFAULT_DAYS': policy.defaultDays,
+    'AUTODELETE_EXPIRED': policy.deleteExpiredAutomatically ? 'Yes' : 'No',
+    'AUTODELETE_TARGET_TYPES': policy.targetTypes.join(', '),
+    'AUTODELETE_UPDATED_AT': policy.updatedAt
+  });
+  removeSettingsKey('CONTENT_AUTO_DELETE_POLICY');
   try { SpreadsheetApp.flush(); } catch (flushErr) {}
-  invalidateSheetCache('SETTINGS');
   handleLogActivity({
     userId: payload.actorId || payload._verifiedUserId || 'ADMIN',
     userName: payload.actorName || 'Admin/Superadmin',
@@ -4253,19 +5043,21 @@ function handlePurgeExpiredMaterials(payload) {
     var mHdr = mData.length > 0 ? mData[0].map(function(h) { return String(h || '').trim(); }) : [];
     var idxId = mHdr.indexOf('ID') !== -1 ? mHdr.indexOf('ID') : 0;
     var idxType = mHdr.indexOf('Type') !== -1 ? mHdr.indexOf('Type') : 1;
-    var idxCreated = mHdr.indexOf('CreatedAt') !== -1 ? mHdr.indexOf('CreatedAt') : 9;
-    var idxMeta = mHdr.indexOf('ExtraMetaJSON') !== -1 ? mHdr.indexOf('ExtraMetaJSON') : 14;
+    var idxCreated = mHdr.indexOf('UploadedDate') !== -1 ? mHdr.indexOf('UploadedDate') : (mHdr.indexOf('CreatedAt') !== -1 ? mHdr.indexOf('CreatedAt') : 9);
+    var idxMeta = mHdr.indexOf('ExtraMetaJson') !== -1 ? mHdr.indexOf('ExtraMetaJson') : (mHdr.indexOf('ExtraMetaJSON') !== -1 ? mHdr.indexOf('ExtraMetaJSON') : 14);
     var idxExpireCol = mHdr.indexOf('ExpireAt');
     var idxAutoDelDaysCol = mHdr.indexOf('AutoDeleteDays');
+    var idxAutoDelAtCol = mHdr.indexOf('AutoDeleteAt');
     var matDeleted = 0;
     for (var i = mData.length - 1; i >= 1; i--) {
       var rowId = String(mData[i][idxId] || '').trim();
       var rowType = String(mData[i][idxType] || '').toLowerCase().trim();
       var createdStr = String(mData[i][idxCreated] || '').trim();
       var rawMeta = String(mData[i][idxMeta] || '').trim();
-      var meta = parseReadableSheetData(rawMeta, {});
+      var meta = (rawMeta && rawMeta !== '-') ? parseReadableSheetData(rawMeta, {}) : {};
       var shouldDelete = false;
-      var autoDelStr = String(meta.AutoDeleteAt || '').trim();
+      var autoDelColVal = idxAutoDelAtCol !== -1 ? String(mData[i][idxAutoDelAtCol] || '').trim() : '';
+      var autoDelStr = (autoDelColVal && autoDelColVal !== '-') ? autoDelColVal : String(meta.AutoDeleteAt || '').trim();
       if (autoDelStr && autoDelStr !== '-') {
         var autoDelMs = new Date(autoDelStr).getTime();
         if (!isNaN(autoDelMs) && nowMs >= autoDelMs) shouldDelete = true;
@@ -5203,15 +5995,6 @@ function handleUpdateBannerSettings(payload) {
 }
 
 function handleUpdateDashboardCustomBanner(payload) {
-  var sheet = getOrCreateSheet('SETTINGS');
-  var data = sheet.getDataRange().getValues();
-  var rowIdx = 0;
-  for (var i = 1; i < data.length; i++) {
-    if (String(data[i][0]).toUpperCase().trim() === 'DASHBOARD_CUSTOM_BANNER_JSON') {
-      rowIdx = i + 1;
-      break;
-    }
-  }
   var rawSlides = Array.isArray(payload.slides) ? payload.slides : [];
   var cleanSlides = [];
   for (var j = 0; j < Math.min(rawSlides.length, 15); j++) {
@@ -5242,6 +6025,7 @@ function handleUpdateDashboardCustomBanner(payload) {
   var autoScrollSec = parseInt(payload.autoScrollSeconds || 4, 10);
   if (isNaN(autoScrollSec)) autoScrollSec = 4;
   autoScrollSec = Math.max(2, Math.min(30, autoScrollSec));
+  var nowIso = new Date().toISOString();
 
   var bannerObj = {
     mode: String(payload.mode || 'hidden'),
@@ -5254,15 +6038,42 @@ function handleUpdateDashboardCustomBanner(payload) {
     ctaLink: firstSlide.ctaLink || String(payload.ctaLink || ''),
     slides: cleanSlides,
     autoScrollSeconds: autoScrollSec,
-    updatedAt: new Date().toISOString()
+    updatedAt: nowIso
   };
-  var readableBannerStr = formatReadableSheetData(bannerObj, 48500);
-  if (rowIdx > 0) {
-    sheet.getRange(rowIdx, 2).setValue(readableBannerStr);
+  var tabRows = [];
+  if (cleanSlides.length > 0) {
+    for (var si = 0; si < cleanSlides.length; si++) {
+      tabRows.push({
+        'SlideIndex': si + 1,
+        'Mode': bannerObj.mode,
+        'ScheduleType': bannerObj.scheduleType,
+        'TargetDate': bannerObj.targetDate || '-',
+        'AutoScrollSec': autoScrollSec,
+        'Title': cleanSlides[si].title || '-',
+        'Text': cleanSlides[si].text || '-',
+        'ImageUrl': cleanSlides[si].imageUrl || '-',
+        'CtaText': cleanSlides[si].ctaText || '-',
+        'CtaLink': cleanSlides[si].ctaLink || '-',
+        'UpdatedAt': nowIso
+      });
+    }
   } else {
-    sheet.appendRow(['DASHBOARD_CUSTOM_BANNER_JSON', readableBannerStr]);
+    tabRows.push({
+      'SlideIndex': 1,
+      'Mode': bannerObj.mode,
+      'ScheduleType': bannerObj.scheduleType,
+      'TargetDate': bannerObj.targetDate || '-',
+      'AutoScrollSec': autoScrollSec,
+      'Title': '-',
+      'Text': '-',
+      'ImageUrl': '-',
+      'CtaText': '-',
+      'CtaLink': '-',
+      'UpdatedAt': nowIso
+    });
   }
-  invalidateSheetCache('SETTINGS');
+  replaceSheetTabularRows('DASHBOARD_BANNERS', tabRows);
+  removeSettingsKey('DASHBOARD_CUSTOM_BANNER_JSON');
   handleLogActivity({
     userId: payload.actorId || 'ADMIN',
     userName: payload.actorName || 'Admin/Superadmin',
@@ -5454,7 +6265,7 @@ function handleSaveTestHistory(payload) {
     'ReferenceText': safeSheetCellValue(sanitizeInput(payload.referenceText || '-'), 45000),
     'Timestamp': timestamp,
     'CorrectWords': payload.correctWords !== undefined ? payload.correctWords : 0,
-    'ExtraMetaJson': safeSheetCellValue(JSON.stringify(extraHistMeta), 45000),
+    'ExtraMetaJson': '-',
     'Batch': examBatchLabel,
     'ExamRule': examRuleLabel,
     'ExamCategory': examCategoryLabel,
@@ -5462,7 +6273,13 @@ function handleSaveTestHistory(payload) {
     'HalfMistakes': halfMistakesVal,
     'SpeedUnit': speedUnitLabel,
     'ResultGrade': resultGradeLabel,
-    'AdditionalNotes': readableHistNotes
+    'AdditionalNotes': readableHistNotes,
+    'IsCbtExam': Boolean(payload.isCbtExam) ? 'Yes' : 'No',
+    'LiveTestID': defaultDash(payload.liveTestId || '-'),
+    'ProctoringScore': payload.proctoringIntegrityScore !== undefined ? payload.proctoringIntegrityScore : 100,
+    'ProctoringViolations': payload.proctoringViolations || 0,
+    'LineSkipCount': payload.lineSkipCount || 0,
+    'UserTimeNetSpeed': payload.userTimeNetSpeed !== undefined ? payload.userTimeNetSpeed : (payload.netSpeed || 0)
   };
   var mappedHistoryRow = [];
   for (var hh = 0; hh < historyHeaders.length; hh++) {
@@ -6157,6 +6974,87 @@ function handleGetDriveFileBase64(payload) {
   }
 }
 
+function normalizeSheetDateYmd_(val) {
+  if (!val || val === '-') return '';
+  if (val instanceof Date) {
+    try { return Utilities.formatDate(val, DbConnectionManager.getTimeZone(), 'yyyy-MM-dd'); } catch (e) {}
+  }
+  var s = String(val).trim();
+  if (/^\d{4}-\d{2}-\d{2}/.test(s)) return s.slice(0, 10);
+  var d = new Date(s);
+  if (!isNaN(d.getTime())) {
+    try { return Utilities.formatDate(d, DbConnectionManager.getTimeZone(), 'yyyy-MM-dd'); } catch (e2) {}
+  }
+  return s.slice(0, 10);
+}
+
+function resolveUserDailyGoalTarget_(userId, userRow, userPrefs) {
+  var uid = String(userId || '').trim();
+  if (userRow && userRow.DailyGoalTarget !== undefined && userRow.DailyGoalTarget !== '' && userRow.DailyGoalTarget !== '-') {
+    var ug = parseInt(userRow.DailyGoalTarget, 10);
+    if (!isNaN(ug) && ug >= 50) return ug;
+  }
+  if (userPrefs && userPrefs.dailyGoalTarget !== undefined) {
+    var pg = parseInt(userPrefs.dailyGoalTarget, 10);
+    if (!isNaN(pg) && pg >= 50) return pg;
+  }
+  if (uid) {
+    try {
+      var prefRows = getSheetData('USER_PREFERENCES');
+      for (var pi = 0; pi < prefRows.length; pi++) {
+        if (String(prefRows[pi].UserID || '').trim() === uid && String(prefRows[pi].PrefKey || '').trim() === 'dailyGoalTarget') {
+          var tpg = parseInt(prefRows[pi].PrefValue, 10);
+          if (!isNaN(tpg) && tpg >= 50) return tpg;
+        }
+      }
+    } catch (e1) {}
+    try {
+      var dgSheet = DbConnectionManager.getSheet('DAILY_GOALS');
+      if (dgSheet) {
+        var dgData = dgSheet.getDataRange().getValues();
+        for (var i = dgData.length - 1; i >= 1; i--) {
+          if (String(dgData[i][1] || '').trim() === uid) {
+            var lg = parseInt(dgData[i][4], 10);
+            if (!isNaN(lg) && lg >= 50) return lg;
+          }
+        }
+      }
+    } catch (e2) {}
+  }
+  return 0;
+}
+
+function persistUserDailyGoalTargetToProfile_(userId, targetWords) {
+  var uid = String(userId || '').trim();
+  var tgt = parseInt(targetWords, 10);
+  if (!uid || isNaN(tgt) || tgt < 50) return;
+  try {
+    var userSheet = getOrCreateSheet('USERS');
+    var uData = userSheet.getDataRange().getValues();
+    for (var i = 1; i < uData.length; i++) {
+      if (String(uData[i][0] || '').trim() === uid) {
+        setRowNamedColumns(userSheet, 'USERS', i + 1, { 'DailyGoalTarget': tgt });
+        invalidateSheetCache('USERS');
+        break;
+      }
+    }
+  } catch (uErr) {}
+  try {
+    var cloudSheet = getOrCreateSheet('USER_CLOUD_STATE');
+    var cData = cloudSheet.getDataRange().getValues();
+    for (var ci = 1; ci < cData.length; ci++) {
+      if (String(cData[ci][0] || '').trim() === uid) {
+        setRowNamedColumns(cloudSheet, 'USER_CLOUD_STATE', ci + 1, {
+          'DailyGoalTarget': tgt,
+          'UpdatedAt': new Date().toISOString()
+        });
+        invalidateSheetCache('USER_CLOUD_STATE');
+        break;
+      }
+    }
+  } catch (cErr) {}
+}
+
 function handleSaveDailyGoalProgress(payload) {
   var actorRole = String(payload._verifiedRole || '').toLowerCase().trim();
   var isStaff = (actorRole === 'admin' || actorRole === 'superadmin');
@@ -6165,7 +7063,7 @@ function handleSaveDailyGoalProgress(payload) {
     return { success: false, message: 'Missing user ID.' };
   }
   var userName = sanitizeInput(payload.userName || 'Student');
-  var dateStr = String(payload.date || new Date().toISOString().slice(0, 10)).trim();
+  var dateStr = normalizeSheetDateYmd_(payload.date || getScriptLocalDate());
   var targetWords = Number(payload.targetWords || 0);
   var wordsCompleted = Number(payload.wordsCompleted || 0);
   var strokesCompleted = Number(payload.strokesCompleted || 0);
@@ -6177,20 +7075,21 @@ function handleSaveDailyGoalProgress(payload) {
   var rowIndex = -1;
 
   for (var i = 1; i < data.length; i++) {
-    if (String(data[i][1]).trim() === userId && String(data[i][3]).slice(0, 10) === dateStr.slice(0, 10)) {
+    if (String(data[i][1] || '').trim() === userId && normalizeSheetDateYmd_(data[i][3]) === dateStr) {
       rowIndex = i + 1;
       break;
     }
   }
 
   var nowIso = new Date().toISOString();
+  var effectiveTarget = targetWords;
   if (rowIndex > 1) {
-    // Update existing daily goal entry
     var currentTarget = targetWords > 0 ? targetWords : Number(data[rowIndex - 1][4] || 0);
     var currentWords = wordsCompleted > 0 ? wordsCompleted : Number(data[rowIndex - 1][5] || 0);
     var currentStrokes = strokesCompleted > 0 ? strokesCompleted : Number(data[rowIndex - 1][6] || 0);
     var currentTests = testsCount > 0 ? testsCount : Number(data[rowIndex - 1][7] || 0);
     var currentStatus = (currentWords >= currentTarget && currentTarget > 0) ? 'Achieved' : (payload.status || 'In Progress');
+    effectiveTarget = currentTarget;
 
     sheet.getRange(rowIndex, 5).setValue(currentTarget);
     sheet.getRange(rowIndex, 6).setValue(currentWords);
@@ -6199,7 +7098,6 @@ function handleSaveDailyGoalProgress(payload) {
     sheet.getRange(rowIndex, 9).setValue(currentStatus);
     sheet.getRange(rowIndex, 10).setValue(nowIso);
   } else {
-    // Append new daily goal entry
     var goalId = 'GOAL-' + Date.now();
     appendMappedSheetRow(sheet, 'DAILY_GOALS', {
       'GoalID': goalId,
@@ -6217,13 +7115,17 @@ function handleSaveDailyGoalProgress(payload) {
   DbConnectionManager.markDirty('DAILY_GOALS');
   invalidateSheetCache('DAILY_GOALS');
 
+  if (effectiveTarget >= 50) {
+    persistUserDailyGoalTargetToProfile_(userId, effectiveTarget);
+  }
+
   return {
     success: true,
     message: 'Daily goal progress synced successfully.',
     goal: {
       userId: userId,
       date: dateStr,
-      targetWords: targetWords,
+      targetWords: effectiveTarget,
       wordsCompleted: wordsCompleted,
       strokesCompleted: strokesCompleted,
       testsCount: testsCount,
@@ -6233,36 +7135,57 @@ function handleSaveDailyGoalProgress(payload) {
 }
 
 function handleGetDailyGoalProgress(payload) {
-  var userId = String(payload.userId || '').trim();
-  var dateStr = String(payload.date || new Date().toISOString().slice(0, 10)).trim();
+  var userId = String(payload.userId || payload._verifiedUserId || '').trim();
+  var dateStr = normalizeSheetDateYmd_(payload.date || getScriptLocalDate());
   if (!userId) {
     return { success: false, message: 'Missing user ID.' };
   }
 
   var sheet = getOrCreateSheet('DAILY_GOALS');
   var data = sheet.getDataRange().getValues();
-  if (data.length <= 1) {
-    return { success: true, goal: null };
+  var latestTarget = 0;
+
+  for (var i = data.length - 1; i >= 1; i--) {
+    if (String(data[i][1] || '').trim() === userId) {
+      var rowTarget = Number(data[i][4] || 0);
+      if (rowTarget >= 50 && latestTarget === 0) latestTarget = rowTarget;
+      if (normalizeSheetDateYmd_(data[i][3]) === dateStr) {
+        return {
+          success: true,
+          goal: {
+            goalId: data[i][0],
+            userId: data[i][1],
+            userName: data[i][2],
+            date: normalizeSheetDateYmd_(data[i][3]),
+            targetWords: rowTarget >= 50 ? rowTarget : (resolveUserDailyGoalTarget_(userId, null, null) || 1000),
+            wordsCompleted: Number(data[i][5] || 0),
+            strokesCompleted: Number(data[i][6] || 0),
+            testsCount: Number(data[i][7] || 0),
+            status: data[i][8],
+            updatedAt: data[i][9]
+          }
+        };
+      }
+    }
   }
 
-  for (var i = 1; i < data.length; i++) {
-    if (String(data[i][1]).trim() === userId && String(data[i][3]).slice(0, 10) === dateStr.slice(0, 10)) {
-      return {
-        success: true,
-        goal: {
-          goalId: data[i][0],
-          userId: data[i][1],
-          userName: data[i][2],
-          date: data[i][3],
-          targetWords: Number(data[i][4] || 0),
-          wordsCompleted: Number(data[i][5] || 0),
-          strokesCompleted: Number(data[i][6] || 0),
-          testsCount: Number(data[i][7] || 0),
-          status: data[i][8],
-          updatedAt: data[i][9]
-        }
-      };
-    }
+  var savedTarget = latestTarget >= 50 ? latestTarget : resolveUserDailyGoalTarget_(userId, null, null);
+  if (savedTarget >= 50) {
+    return {
+      success: true,
+      goal: {
+        goalId: '',
+        userId: userId,
+        userName: '',
+        date: dateStr,
+        targetWords: savedTarget,
+        wordsCompleted: 0,
+        strokesCompleted: 0,
+        testsCount: 0,
+        status: 'In Progress',
+        updatedAt: ''
+      }
+    };
   }
 
   return { success: true, goal: null };
@@ -6776,63 +7699,320 @@ function isUserInBatchMonitorsList(entryOrList, targetUserId) {
 }
 
 function parseBatchMonitorsSettings(settings) {
-  for (var i = 0; i < settings.length; i++) {
-    if (String(settings[i].Key).toUpperCase().trim() === 'BATCH_MONITORS_JSON') {
-      var parsed = parseReadableSheetData(settings[i].Value, {});
-      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
-        var normalizedMap = {};
-        for (var bKey in parsed) {
-          if (!parsed.hasOwnProperty(bKey)) continue;
-          var list = normalizeBatchMonitorsEntry(parsed[bKey]);
-          if (list.length > 0) {
-            normalizedMap[bKey] = list;
+  try {
+    var tabRows = getSheetData('BATCH_MONITORS');
+    if (tabRows && tabRows.length > 0) {
+      var tabMap = {};
+      for (var t = 0; t < tabRows.length; t++) {
+        var r = tabRows[t];
+        var bName = String(r.BatchName || '').trim();
+        var uid = String(r.UserID || '').trim();
+        if (!bName || bName === '-' || !uid || uid === '-') continue;
+        if (!tabMap[bName]) tabMap[bName] = [];
+        tabMap[bName].push({
+          userId: uid,
+          userName: String(r.UserName && r.UserName !== '-' ? r.UserName : uid),
+          email: String(r.Email || '-'),
+          mobile: String(r.Mobile || '-'),
+          role: 'user',
+          monitorType: String(r.Designation && r.Designation !== '-' ? r.Designation : 'Top-Performing Student Monitor'),
+          designation: String(r.Designation && r.Designation !== '-' ? r.Designation : 'Top-Performing Student Monitor'),
+          appointedBy: String(r.AppointedBy && r.AppointedBy !== '-' ? r.AppointedBy : 'Admin'),
+          appointedAt: String(r.AppointedAt && r.AppointedAt !== '-' ? r.AppointedAt : '')
+        });
+      }
+      var normalizedTabMap = {};
+      for (var tbk in tabMap) {
+        if (!tabMap.hasOwnProperty(tbk)) continue;
+        var nList = normalizeBatchMonitorsEntry(tabMap[tbk]);
+        if (nList.length > 0) normalizedTabMap[tbk] = nList;
+      }
+      if (Object.keys(normalizedTabMap).length > 0) return normalizedTabMap;
+    }
+  } catch (bmErr) {}
+  if (Array.isArray(settings)) {
+    for (var i = 0; i < settings.length; i++) {
+      if (String(settings[i].Key).toUpperCase().trim() === 'BATCH_MONITORS_JSON') {
+        var parsed = parseReadableSheetData(settings[i].Value, {});
+        if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+          var normalizedMap = {};
+          for (var bKey in parsed) {
+            if (!parsed.hasOwnProperty(bKey)) continue;
+            var list = normalizeBatchMonitorsEntry(parsed[bKey]);
+            if (list.length > 0) normalizedMap[bKey] = list;
           }
+          return normalizedMap;
         }
-        return normalizedMap;
       }
     }
   }
   return {};
 }
 
+function writeBatchMonitorsTabular_(monitorsMap) {
+  var rows = [];
+  var map = (monitorsMap && typeof monitorsMap === 'object') ? monitorsMap : {};
+  for (var bName in map) {
+    if (!map.hasOwnProperty(bName)) continue;
+    var list = normalizeBatchMonitorsEntry(map[bName]);
+    for (var i = 0; i < list.length; i++) {
+      var m = list[i];
+      rows.push({
+        'BatchName': bName,
+        'UserID': m.userId || '-',
+        'UserName': m.userName || m.userId || '-',
+        'Email': m.email || '-',
+        'Mobile': m.mobile || '-',
+        'Designation': m.designation || m.monitorType || 'Top-Performing Student Monitor',
+        'AppointedBy': m.appointedBy || 'Admin',
+        'AppointedAt': m.appointedAt || new Date().toISOString()
+      });
+    }
+  }
+  replaceSheetTabularRows('BATCH_MONITORS', rows);
+  removeSettingsKey('BATCH_MONITORS_JSON');
+}
+
 function parseBatchGroupMessagesSettings(settings) {
-  for (var i = 0; i < settings.length; i++) {
-    if (String(settings[i].Key).toUpperCase().trim() === 'BATCH_GROUP_MESSAGES_JSON') {
-      var parsed = parseReadableSheetData(settings[i].Value, []);
-      if (Array.isArray(parsed)) return parsed;
+  try {
+    var msgRows = getSheetData('BATCH_MESSAGES');
+    if (msgRows && msgRows.length > 0) {
+      var replyRows = [];
+      try { replyRows = getSheetData('BATCH_MESSAGE_REPLIES'); } catch (rErr) {}
+      var repliesByMsg = {};
+      for (var ri = 0; ri < replyRows.length; ri++) {
+        var rr = replyRows[ri];
+        var mid = String(rr.MessageID || '').trim();
+        if (!mid || mid === '-') continue;
+        if (!repliesByMsg[mid]) repliesByMsg[mid] = [];
+        repliesByMsg[mid].push({
+          replyId: String(rr.ReplyID || ('RPL-' + ri)),
+          authorId: String(rr.AuthorID && rr.AuthorID !== '-' ? rr.AuthorID : ''),
+          authorName: String(rr.AuthorName && rr.AuthorName !== '-' ? rr.AuthorName : 'Member'),
+          authorRole: String(rr.AuthorRole && rr.AuthorRole !== '-' ? rr.AuthorRole : 'Student'),
+          message: String(rr.Text && rr.Text !== '-' ? rr.Text : ''),
+          timestamp: String(rr.Timestamp && rr.Timestamp !== '-' ? rr.Timestamp : '')
+        });
+      }
+      var optRows = [];
+      var voteRows = [];
+      try { optRows = getSheetData('BATCH_POLL_OPTIONS'); } catch (oErr) {}
+      try { voteRows = getSheetData('BATCH_POLL_VOTES'); } catch (vErr) {}
+      var votesByMsgOpt = {};
+      for (var vi = 0; vi < voteRows.length; vi++) {
+        var vr = voteRows[vi];
+        var vKey = String(vr.MessageID || '').trim() + '::' + String(vr.OptionID || '').trim();
+        if (!votesByMsgOpt[vKey]) votesByMsgOpt[vKey] = [];
+        votesByMsgOpt[vKey].push({
+          userId: String(vr.VoterID || '').trim(),
+          userName: String(vr.VoterName && vr.VoterName !== '-' ? vr.VoterName : 'Student'),
+          votedAt: String(vr.VotedAt && vr.VotedAt !== '-' ? vr.VotedAt : '')
+        });
+      }
+      var optsByMsg = {};
+      for (var oi = 0; oi < optRows.length; oi++) {
+        var orw = optRows[oi];
+        var omid = String(orw.MessageID || '').trim();
+        var oid = String(orw.OptionID || '').trim();
+        if (!omid || omid === '-') continue;
+        if (!optsByMsg[omid]) optsByMsg[omid] = [];
+        optsByMsg[omid].push({
+          id: oid || ('OPT-' + (optsByMsg[omid].length + 1)),
+          text: String(orw.OptionText && orw.OptionText !== '-' ? orw.OptionText : ''),
+          order: parseInt(orw.SortOrder || (optsByMsg[omid].length + 1), 10) || (optsByMsg[omid].length + 1),
+          votes: votesByMsgOpt[omid + '::' + oid] || []
+        });
+      }
+
+      var result = [];
+      for (var m = msgRows.length - 1; m >= 0; m--) {
+        var row = msgRows[m];
+        var id = String(row.MessageID || '').trim();
+        if (!id || id === '-') continue;
+        var vis = String(row.Visibility && row.Visibility !== '-' ? row.Visibility : 'directive').toLowerCase().trim();
+        var tag = String(row.Tag && row.Tag !== '-' ? row.Tag : 'discussion');
+        var pinned = String(row.Pinned || '').toLowerCase() === 'true' || String(row.Pinned || '').toLowerCase() === 'yes';
+        var msgText = String(row.Message && row.Message !== '-' ? row.Message : '');
+        var repList = repliesByMsg[id] || [];
+        if (repList.length === 0 && row.RepliesJson && row.RepliesJson !== '-' && row.RepliesJson !== '(empty list)') {
+          var legacyRep = parseReadableSheetData(row.RepliesJson, []);
+          if (Array.isArray(legacyRep)) repList = legacyRep;
+        }
+        var pOpts = (optsByMsg[id] || []).slice().sort(function(a, b) { return a.order - b.order; }).map(function(o) {
+          return { id: o.id, text: o.text, votes: o.votes };
+        });
+        var ts = String(row.Timestamp && row.Timestamp !== '-' ? row.Timestamp : '');
+        result.push({
+          id: id,
+          batchName: String(row.BatchName && row.BatchName !== '-' ? row.BatchName : 'General Batch'),
+          authorId: String(row.AuthorID && row.AuthorID !== '-' ? row.AuthorID : ''),
+          senderId: String(row.AuthorID && row.AuthorID !== '-' ? row.AuthorID : ''),
+          authorName: String(row.AuthorName && row.AuthorName !== '-' ? row.AuthorName : 'Member'),
+          senderName: String(row.AuthorName && row.AuthorName !== '-' ? row.AuthorName : 'Member'),
+          authorRole: String(row.AuthorRole && row.AuthorRole !== '-' ? row.AuthorRole : 'Student'),
+          senderRole: String(row.AuthorRole && row.AuthorRole !== '-' ? row.AuthorRole : 'Student'),
+          visibility: vis,
+          recipientMonitorId: String(row.RecipientMonitorID && row.RecipientMonitorID !== '-' ? row.RecipientMonitorID : ''),
+          studentUserId: String(row.StudentUserID && row.StudentUserID !== '-' ? row.StudentUserID : ''),
+          studentUserName: String(row.StudentUserName && row.StudentUserName !== '-' ? row.StudentUserName : ''),
+          status: String(row.Status && row.Status !== '-' ? row.Status : (vis === 'private_monitor' ? 'open' : 'published')),
+          replies: repList,
+          message: msgText,
+          messageText: msgText,
+          tag: tag,
+          msgType: tag,
+          pinned: pinned,
+          isPinned: pinned,
+          pollQuestion: (tag === 'poll' || vis === 'poll') ? msgText : '',
+          pollOptions: pOpts,
+          pollStartTime: String(row.PollStartTime && row.PollStartTime !== '-' ? row.PollStartTime : ''),
+          pollEndTime: String(row.PollEndTime && row.PollEndTime !== '-' ? row.PollEndTime : ''),
+          allowMultiple: String(row.AllowMultiple || '').toLowerCase() === 'yes' || String(row.AllowMultiple || '').toLowerCase() === 'true',
+          targetWpm: String(row.TargetWPM && row.TargetWPM !== '-' ? row.TargetWPM : ''),
+          targetAcc: String(row.TargetAcc && row.TargetAcc !== '-' ? row.TargetAcc : ''),
+          targetDeadline: String(row.TargetDeadline && row.TargetDeadline !== '-' ? row.TargetDeadline : ''),
+          createdAt: ts,
+          timestamp: ts
+        });
+      }
+      if (result.length > 0) return result.slice(0, 150);
+    }
+  } catch (bgmErr) {}
+  if (Array.isArray(settings)) {
+    for (var i = 0; i < settings.length; i++) {
+      if (String(settings[i].Key).toUpperCase().trim() === 'BATCH_GROUP_MESSAGES_JSON') {
+        var parsed = parseReadableSheetData(settings[i].Value, []);
+        if (Array.isArray(parsed)) return parsed;
+      }
     }
   }
   return [];
 }
 
 function parseDateSpecificBannersSettings(settings) {
-  for (var i = 0; i < settings.length; i++) {
-    if (String(settings[i].Key).toUpperCase().trim() === 'DATE_SPECIFIC_BANNERS_JSON') {
-      var parsed = parseReadableSheetData(settings[i].Value, []);
-      if (Array.isArray(parsed)) return parsed;
+  try {
+    var rows = getSheetData('DATE_BANNERS');
+    if (rows && rows.length > 0) {
+      var list = [];
+      for (var r = 0; r < rows.length; r++) {
+        var row = rows[r];
+        var dt = normalizeSheetDateYmd_(row.Date);
+        if (!dt || dt === '-') continue;
+        list.push({
+          date: dt,
+          enabled: String(row.Enabled || 'Yes').toLowerCase() !== 'no' && String(row.Enabled || 'Yes').toLowerCase() !== 'false',
+          mode: String(row.Mode && row.Mode !== '-' ? row.Mode : 'image_text'),
+          title: String(row.Title && row.Title !== '-' ? row.Title : ''),
+          text: String(row.Text && row.Text !== '-' ? row.Text : ''),
+          imageUrl: String(row.ImageUrl && row.ImageUrl !== '-' ? row.ImageUrl : ''),
+          ctaText: String(row.CtaText && row.CtaText !== '-' ? row.CtaText : ''),
+          ctaLink: String(row.CtaLink && row.CtaLink !== '-' ? row.CtaLink : ''),
+          updatedAt: String(row.UpdatedAt && row.UpdatedAt !== '-' ? row.UpdatedAt : '')
+        });
+      }
+      if (list.length > 0) return list;
+    }
+  } catch (dbErr) {}
+  if (Array.isArray(settings)) {
+    for (var i = 0; i < settings.length; i++) {
+      if (String(settings[i].Key).toUpperCase().trim() === 'DATE_SPECIFIC_BANNERS_JSON') {
+        var parsed = parseReadableSheetData(settings[i].Value, []);
+        if (Array.isArray(parsed)) return parsed;
+      }
     }
   }
   return [];
 }
 
 function parseScheduledLiveTestsSettings(settings) {
-  for (var i = 0; i < settings.length; i++) {
-    if (String(settings[i].Key).toUpperCase().trim() === 'SCHEDULED_LIVE_TESTS_JSON') {
-      var parsed = parseReadableSheetData(settings[i].Value, []);
-      if (Array.isArray(parsed)) return parsed;
+  try {
+    var rows = getSheetData('SCHEDULED_LIVE_TESTS');
+    if (rows && rows.length > 0) {
+      var list = [];
+      for (var r = 0; r < rows.length; r++) {
+        var row = rows[r];
+        var tid = String(row.TestID || '').trim();
+        var title = String(row.Title || '').trim();
+        if ((!tid || tid === '-') && (!title || title === '-')) continue;
+        list.push({
+          id: tid && tid !== '-' ? tid : ('LT-' + (r + 1)),
+          title: title && title !== '-' ? title : 'Live Test',
+          type: String(row.Type && row.Type !== '-' ? row.Type : 'typing'),
+          materialId: String(row.MaterialID && row.MaterialID !== '-' ? row.MaterialID : ''),
+          targetBatch: String(row.TargetBatch && row.TargetBatch !== '-' ? row.TargetBatch : 'ALL_BATCHES'),
+          startTime: String(row.StartTime && row.StartTime !== '-' ? row.StartTime : ''),
+          endTime: String(row.EndTime && row.EndTime !== '-' ? row.EndTime : ''),
+          durationMins: parseInt(row.DurationMins || 0, 10) || 0,
+          status: String(row.Status && row.Status !== '-' ? row.Status : 'scheduled'),
+          createdAt: String(row.CreatedAt && row.CreatedAt !== '-' ? row.CreatedAt : '')
+        });
+      }
+      if (list.length > 0) return list;
+    }
+  } catch (ltErr) {}
+  if (Array.isArray(settings)) {
+    for (var i = 0; i < settings.length; i++) {
+      if (String(settings[i].Key).toUpperCase().trim() === 'SCHEDULED_LIVE_TESTS_JSON') {
+        var parsed = parseReadableSheetData(settings[i].Value, []);
+        if (Array.isArray(parsed)) return parsed;
+      }
     }
   }
   return [];
 }
 
 function parseInstituteBatchesSettings(settings) {
-  for (var i = 0; i < settings.length; i++) {
-    if (String(settings[i].Key).toUpperCase().trim() === 'INSTITUTE_BATCHES_JSON') {
-      var parsed = parseReadableSheetData(settings[i].Value, []);
-      if (Array.isArray(parsed)) return parsed;
+  try {
+    var rows = getSheetData('INSTITUTE_BATCHES');
+    if (rows && rows.length > 0) {
+      var list = [];
+      var seen = {};
+      for (var r = 0; r < rows.length; r++) {
+        var bName = String(rows[r].BatchName || '').trim();
+        if (!bName || bName === '-' || seen[bName.toLowerCase()]) continue;
+        seen[bName.toLowerCase()] = true;
+        list.push(bName);
+      }
+      if (list.length > 0) return list;
+    }
+  } catch (ibErr) {}
+  if (Array.isArray(settings)) {
+    for (var i = 0; i < settings.length; i++) {
+      if (String(settings[i].Key).toUpperCase().trim() === 'INSTITUTE_BATCHES_JSON') {
+        var parsed = parseReadableSheetData(settings[i].Value, []);
+        if (Array.isArray(parsed)) return parsed;
+      }
     }
   }
   return [];
+}
+
+function writeInstituteBatchesTabular_(batchesArr, valMap, metaMap) {
+  var list = Array.isArray(batchesArr) ? batchesArr : [];
+  var vMap = (valMap && typeof valMap === 'object') ? valMap : {};
+  var mMap = (metaMap && typeof metaMap === 'object') ? metaMap : {};
+  var todayIso = Utilities.formatDate(new Date(), DbConnectionManager.getTimeZone(), 'yyyy-MM-dd');
+  var nowIso = new Date().toISOString();
+  var seen = {};
+  var tabRows = [];
+  for (var i = 0; i < list.length; i++) {
+    var bName = String(list[i] || '').trim();
+    if (!bName || bName === '-' || seen[bName.toLowerCase()]) continue;
+    seen[bName.toLowerCase()] = true;
+    var meta = mMap[bName] || {};
+    var vDate = (vMap[bName] !== undefined && vMap[bName] !== null) ? String(vMap[bName]).trim() : String(meta.validityDate || '').trim();
+    tabRows.push({
+      'BatchName': bName,
+      'CreatedAt': String(meta.createdAt || todayIso),
+      'ValidityDate': vDate || '-',
+      'Status': 'Active',
+      'UpdatedAt': nowIso
+    });
+  }
+  replaceSheetTabularRows('INSTITUTE_BATCHES', tabRows);
+  removeSettingsKey('INSTITUTE_BATCHES_JSON');
+  removeSettingsKey('BATCH_VALIDITY_MAP_JSON');
+  removeSettingsKey('INSTITUTE_BATCHES_META');
 }
 
 function upsertSettingsJsonKey(keyName, jsonValue) {
@@ -6895,30 +8075,13 @@ function handleAppointBatchMonitor(payload) {
     return { success: false, message: 'Batch name is required.' };
   }
 
-  var sheet = getOrCreateSheet('SETTINGS');
-  var data = sheet.getDataRange().getValues();
-  var rowIdx = 0;
-  var rawMonitorsMap = {};
-  for (var i = 1; i < data.length; i++) {
-    if (String(data[i][0]).toUpperCase().trim() === 'BATCH_MONITORS_JSON') {
-      rowIdx = i + 1;
-      rawMonitorsMap = parseReadableSheetData(data[i][1], {}) || {};
-      break;
-    }
-  }
-
-  var monitorsMap = {};
-  for (var bk in rawMonitorsMap) {
-    if (!rawMonitorsMap.hasOwnProperty(bk)) continue;
-    var normArr = normalizeBatchMonitorsEntry(rawMonitorsMap[bk]);
-    if (normArr.length > 0) monitorsMap[bk] = normArr;
-  }
+  var settings = getSheetData('SETTINGS');
+  var monitorsMap = parseBatchMonitorsSettings(settings) || {};
 
   var currentList = normalizeBatchMonitorsEntry(monitorsMap[batchName]);
   var nextList = currentList.slice();
 
   if (Array.isArray(payload.monitorsList)) {
-    // Authoritative multi-monitor list sync from Admin UI (capped at MAX_BATCH_MONITORS_PER_BATCH = 3)
     var cleanPassed = [];
     for (var pIdx = 0; pIdx < payload.monitorsList.length; pIdx++) {
       var item = payload.monitorsList[pIdx];
@@ -6986,13 +8149,7 @@ function handleAppointBatchMonitor(payload) {
     delete monitorsMap[batchName];
   }
 
-  var readableStr = formatReadableSheetData(monitorsMap);
-  if (rowIdx > 0) {
-    sheet.getRange(rowIdx, 2).setValue(readableStr);
-  } else {
-    sheet.appendRow(['BATCH_MONITORS_JSON', readableStr]);
-  }
-  invalidateSheetCache('SETTINGS');
+  writeBatchMonitorsTabular_(monitorsMap);
 
   handleLogActivity({
     userId: payload.requesterId || 'ADMIN',
@@ -7038,21 +8195,9 @@ function handleSaveBatchGroupMessage(payload) {
     return { success: false, message: 'Message text cannot be empty.' };
   }
 
-  var sheet = getOrCreateSheet('SETTINGS');
-  var data = sheet.getDataRange().getValues();
-  var rowIdx = 0;
-  var messagesList = [];
-  var monitorsMap = {};
-  for (var i = 1; i < data.length; i++) {
-    var k = String(data[i][0]).toUpperCase().trim();
-    if (k === 'BATCH_GROUP_MESSAGES_JSON') {
-      rowIdx = i + 1;
-      messagesList = parseReadableSheetData(data[i][1], []);
-      if (!Array.isArray(messagesList)) messagesList = [];
-    } else if (k === 'BATCH_MONITORS_JSON') {
-      monitorsMap = parseReadableSheetData(data[i][1], {}) || {};
-    }
-  }
+  var settingsRows = getSheetData('SETTINGS');
+  var monitorsMap = parseBatchMonitorsSettings(settingsRows) || {};
+  var messagesList = parseBatchGroupMessagesSettings(settingsRows) || [];
 
   var isSuperOrAdmin = isVerifiedStaff;
   var appointedListForBatch = normalizeBatchMonitorsEntry(monitorsMap[batchName]);
@@ -7179,19 +8324,11 @@ function handleSaveBatchGroupMessage(payload) {
   };
 
   messagesList.unshift(newMsg);
-  if (messagesList.length > 120) {
-    messagesList = messagesList.slice(0, 120);
+  if (messagesList.length > 150) {
+    messagesList = messagesList.slice(0, 150);
   }
 
-  var readableMessagesStr = formatReadableSheetData(messagesList, 48500);
-  if (rowIdx > 0) {
-    sheet.getRange(rowIdx, 2).setValue(readableMessagesStr);
-  } else {
-    sheet.appendRow(['BATCH_GROUP_MESSAGES_JSON', readableMessagesStr]);
-  }
-  invalidateSheetCache('SETTINGS');
-
-  // Also persist to dedicated BATCH_MESSAGES Google Sheet so history is never lost
+  // Persist cleanly to 1-value-per-cell BATCH_MESSAGES (+ BATCH_POLL_OPTIONS if poll)
   try {
     var bSheet = getOrCreateSheet('BATCH_MESSAGES');
     appendMappedSheetRow(bSheet, 'BATCH_MESSAGES', {
@@ -7205,16 +8342,34 @@ function handleSaveBatchGroupMessage(payload) {
       'StudentUserID': newMsg.studentUserId,
       'StudentUserName': newMsg.studentUserName,
       'Tag': newMsg.tag,
-      'Pinned': newMsg.pinned ? 'TRUE' : 'FALSE',
+      'Pinned': newMsg.pinned ? 'Yes' : 'No',
       'Message': safeSheetCellValue(newMsg.message, 45000),
       'TargetWPM': defaultDash(newMsg.targetWpm),
       'TargetAcc': defaultDash(newMsg.targetAcc),
       'TargetDeadline': defaultDash(newMsg.targetDeadline),
-      'RepliesJson': '(empty list)',
+      'RepliesJson': '-',
       'Status': newMsg.status,
-      'Timestamp': newMsg.timestamp
+      'Timestamp': newMsg.timestamp,
+      'PollStartTime': defaultDash(newMsg.pollStartTime),
+      'PollEndTime': defaultDash(newMsg.pollEndTime),
+      'AllowMultiple': newMsg.allowMultiple ? 'Yes' : 'No'
     });
+    DbConnectionManager.markDirty('BATCH_MESSAGES');
     invalidateSheetCache('BATCH_MESSAGES');
+    if (pollOptionsClean.length > 0) {
+      var optSheet = getOrCreateSheet('BATCH_POLL_OPTIONS');
+      for (var poIdx = 0; poIdx < pollOptionsClean.length; poIdx++) {
+        appendMappedSheetRow(optSheet, 'BATCH_POLL_OPTIONS', {
+          'OptionID': pollOptionsClean[poIdx].id,
+          'MessageID': newMsg.id,
+          'OptionText': pollOptionsClean[poIdx].text,
+          'SortOrder': poIdx + 1
+        });
+      }
+      DbConnectionManager.markDirty('BATCH_POLL_OPTIONS');
+      invalidateSheetCache('BATCH_POLL_OPTIONS');
+    }
+    removeSettingsKey('BATCH_GROUP_MESSAGES_JSON');
   } catch (bErr) {}
 
   handleLogActivity({
@@ -7255,23 +8410,12 @@ function handleReplyBatchGroupMessage(payload) {
   if (!msgId) return { success: false, message: 'Message ID is required.' };
   if (!replyText && !newStatus) return { success: false, message: 'Reply message or status update is required.' };
 
-  var sheet = getOrCreateSheet('SETTINGS');
-  var data = sheet.getDataRange().getValues();
-  var rowIdx = 0;
-  var messagesList = [];
-  var monitorsMap = {};
-  for (var i = 1; i < data.length; i++) {
-    var k = String(data[i][0]).toUpperCase().trim();
-    if (k === 'BATCH_GROUP_MESSAGES_JSON') {
-      rowIdx = i + 1;
-      messagesList = parseReadableSheetData(data[i][1], []);
-      if (!Array.isArray(messagesList)) messagesList = [];
-    } else if (k === 'BATCH_MONITORS_JSON') {
-      monitorsMap = parseReadableSheetData(data[i][1], {}) || {};
-    }
-  }
+  var replySettings = getSheetData('SETTINGS');
+  var messagesList = parseBatchGroupMessagesSettings(replySettings) || [];
+  var monitorsMap = parseBatchMonitorsSettings(replySettings) || {};
 
   var updatedMsg = null;
+  var createdReplyObj = null;
   var nowIso = new Date().toISOString();
   for (var m = 0; m < messagesList.length; m++) {
     if (String(messagesList[m].id) === msgId) {
@@ -7317,14 +8461,15 @@ function handleReplyBatchGroupMessage(payload) {
         targetThread.replies = [];
       }
       if (replyText && replyText !== '-') {
-        targetThread.replies.push({
+        createdReplyObj = {
           replyId: 'RPL-' + Date.now() + '-' + Math.floor(100 + Math.random() * 899),
           authorId: replierId,
           authorName: replierName,
           authorRole: replierRole,
           message: replyText,
           timestamp: nowIso
-        });
+        };
+        targetThread.replies.push(createdReplyObj);
       }
       if (newStatus === 'resolved' || newStatus === 'open' || newStatus === 'replied') {
         targetThread.status = newStatus;
@@ -7342,31 +8487,38 @@ function handleReplyBatchGroupMessage(payload) {
     return { success: false, message: 'Query thread not found.' };
   }
 
-  var safeReadableMsgs = formatReadableSheetData(messagesList, 48500);
-  if (rowIdx > 0) {
-    sheet.getRange(rowIdx, 2).setValue(safeReadableMsgs);
-  } else {
-    sheet.appendRow(['BATCH_GROUP_MESSAGES_JSON', safeReadableMsgs]);
-  }
-  invalidateSheetCache('SETTINGS');
-
-  // Update BATCH_MESSAGES sheet row if present (using header-resolved columns)
+  // Persist reply as 1 clean tabular row in BATCH_MESSAGE_REPLIES & update status in BATCH_MESSAGES
   try {
-    var bSheet = DbConnectionManager.getSheet('BATCH_MESSAGES');
-    if (bSheet) {
-      var bHeaders = ensureSheetHeadersCached(bSheet, 'BATCH_MESSAGES');
-      var repliesCol = bHeaders.indexOf('RepliesJSON') + 1 || 16;
-      var statusCol = bHeaders.indexOf('Status') + 1 || 17;
-      var bData = bSheet.getDataRange().getValues();
-      for (var r = 1; r < bData.length; r++) {
-        if (String(bData[r][0]) === msgId) {
-          bSheet.getRange(r + 1, repliesCol).setValue(formatReadableSheetData(updatedMsg.replies || [], 45000));
-          bSheet.getRange(r + 1, statusCol).setValue(updatedMsg.status || 'replied');
-          invalidateSheetCache('BATCH_MESSAGES');
-          break;
-        }
+    if (createdReplyObj) {
+      var rSheet = getOrCreateSheet('BATCH_MESSAGE_REPLIES');
+      appendMappedSheetRow(rSheet, 'BATCH_MESSAGE_REPLIES', {
+        'ReplyID': createdReplyObj.replyId,
+        'MessageID': msgId,
+        'BatchName': String(updatedMsg.batchName || 'General Batch'),
+        'AuthorID': createdReplyObj.authorId,
+        'AuthorName': createdReplyObj.authorName,
+        'AuthorRole': createdReplyObj.authorRole,
+        'Text': safeSheetCellValue(createdReplyObj.message, 45000),
+        'Timestamp': createdReplyObj.timestamp
+      });
+      DbConnectionManager.markDirty('BATCH_MESSAGE_REPLIES');
+      invalidateSheetCache('BATCH_MESSAGE_REPLIES');
+    }
+    var bSheet = getOrCreateSheet('BATCH_MESSAGES');
+    var bHeaders = ensureSheetHeadersCached(bSheet, 'BATCH_MESSAGES');
+    var repliesCol = bHeaders.indexOf('RepliesJson') !== -1 ? (bHeaders.indexOf('RepliesJson') + 1) : (bHeaders.indexOf('RepliesJSON') + 1 || 16);
+    var statusCol = bHeaders.indexOf('Status') + 1 || 17;
+    var bData = bSheet.getDataRange().getValues();
+    for (var r = 1; r < bData.length; r++) {
+      if (String(bData[r][0]) === msgId) {
+        bSheet.getRange(r + 1, repliesCol).setValue('-');
+        bSheet.getRange(r + 1, statusCol).setValue(updatedMsg.status || 'replied');
+        DbConnectionManager.markDirty('BATCH_MESSAGES');
+        invalidateSheetCache('BATCH_MESSAGES');
+        break;
       }
     }
+    removeSettingsKey('BATCH_GROUP_MESSAGES_JSON');
   } catch (bErr2) {}
 
   return {
@@ -7448,7 +8600,12 @@ function handleSaveSettings(payload) {
   for (var k in payload) {
     if (!Object.prototype.hasOwnProperty.call(payload, k)) continue;
     if (k === 'actorId' || k === 'actorName' || k.indexOf('_verified') === 0) continue;
-    upsertSettingsJsonKey(k, payload[k]);
+    var val = payload[k];
+    if (val !== null && typeof val === 'object') {
+      upsertSettingsJsonKey(k, val);
+    } else {
+      upsertSettingScalar(k, val);
+    }
     updatedKeys.push(k);
   }
   return {
@@ -7466,19 +8623,7 @@ function handleDeleteBatchGroupMessage(payload) {
   var actorRole = String(payload._verifiedRole || 'user').toLowerCase().trim();
   var isStaff = (actorRole === 'admin' || actorRole === 'superadmin');
 
-  var sheet = getOrCreateSheet('SETTINGS');
-  var data = sheet.getDataRange().getValues();
-  var rowIdx = 0;
-  var messagesList = [];
-  for (var i = 1; i < data.length; i++) {
-    if (String(data[i][0]).toUpperCase().trim() === 'BATCH_GROUP_MESSAGES_JSON') {
-      rowIdx = i + 1;
-      messagesList = parseReadableSheetData(data[i][1], []);
-      if (!Array.isArray(messagesList)) messagesList = [];
-      break;
-    }
-  }
-
+  var messagesList = parseBatchGroupMessagesSettings(getSheetData('SETTINGS')) || [];
   var targetMsg = null;
   for (var t = 0; t < messagesList.length; t++) {
     if (String(messagesList[t].id) === msgId) {
@@ -7507,11 +8652,29 @@ function handleDeleteBatchGroupMessage(payload) {
     };
   }
 
+  var deleteRowsByMsgId = function(sheetName, colIdx) {
+    var sh = DbConnectionManager.getSheet(sheetName);
+    if (!sh) return;
+    var rows = sh.getDataRange().getValues();
+    var removed = 0;
+    for (var i = rows.length - 1; i >= 1; i--) {
+      if (String(rows[i][colIdx] || '').trim() === msgId) {
+        sh.deleteRow(i + 1);
+        removed++;
+      }
+    }
+    if (removed > 0) {
+      DbConnectionManager.markDirty(sheetName);
+      invalidateSheetCache(sheetName);
+    }
+  };
+  deleteRowsByMsgId('BATCH_MESSAGES', 0);
+  deleteRowsByMsgId('BATCH_MESSAGE_REPLIES', 1);
+  deleteRowsByMsgId('BATCH_POLL_OPTIONS', 1);
+  deleteRowsByMsgId('BATCH_POLL_VOTES', 1);
+  removeSettingsKey('BATCH_GROUP_MESSAGES_JSON');
+
   messagesList = messagesList.filter(function(m) { return String(m.id) !== msgId; });
-  if (rowIdx > 0) {
-    sheet.getRange(rowIdx, 2).setValue(formatReadableSheetData(messagesList, 48500));
-    invalidateSheetCache('SETTINGS');
-  }
   return {
     success: true,
     batchGroupMessages: isStaff ? messagesList : handleGetBatchGroupMessages({ _verifiedUserId: actorId, _verifiedRole: actorRole }).batchGroupMessages,
@@ -7532,19 +8695,7 @@ function handleVoteBatchPoll(payload) {
     return { success: false, message: 'Poll ID and Option ID or Option Index are required.' };
   }
 
-  var sheet = getOrCreateSheet('SETTINGS');
-  var data = sheet.getDataRange().getValues();
-  var rowIdx = 0;
-  var messagesList = [];
-  for (var i = 1; i < data.length; i++) {
-    if (String(data[i][0]).toUpperCase().trim() === 'BATCH_GROUP_MESSAGES_JSON') {
-      rowIdx = i + 1;
-      messagesList = parseReadableSheetData(data[i][1], []);
-      if (!Array.isArray(messagesList)) messagesList = [];
-      break;
-    }
-  }
-
+  var messagesList = parseBatchGroupMessagesSettings(getSheetData('SETTINGS')) || [];
   var updatedPoll = null;
   var pollWindowError = '';
   for (var m = 0; m < messagesList.length; m++) {
@@ -7611,13 +8762,37 @@ function handleVoteBatchPoll(payload) {
     return { success: false, message: 'Poll not found.' };
   }
 
-  var safeReadablePollMsgs = formatReadableSheetData(messagesList, 48500);
-  if (rowIdx > 0) {
-    sheet.getRange(rowIdx, 2).setValue(safeReadablePollMsgs);
-  } else {
-    sheet.appendRow(['BATCH_GROUP_MESSAGES_JSON', safeReadablePollMsgs]);
-  }
-  invalidateSheetCache('SETTINGS');
+  // Sync updated poll votes cleanly into 1-value-per-cell BATCH_POLL_VOTES
+  try {
+    var voteSheet = getOrCreateSheet('BATCH_POLL_VOTES');
+    var vHeaders = ensureSheetHeadersCached(voteSheet, 'BATCH_POLL_VOTES');
+    var existingVotes = voteSheet.getDataRange().getValues();
+    var keptVotes = [vHeaders];
+    for (var rv = 1; rv < existingVotes.length; rv++) {
+      if (String(existingVotes[rv][1] || '').trim() !== pollId) {
+        var vPad = existingVotes[rv].slice(0, vHeaders.length);
+        while (vPad.length < vHeaders.length) vPad.push('-');
+        keptVotes.push(vPad);
+      }
+    }
+    for (var po = 0; po < updatedPoll.pollOptions.length; po++) {
+      var pOpt = updatedPoll.pollOptions[po];
+      var pVotes = Array.isArray(pOpt.votes) ? pOpt.votes : [];
+      for (var pv = 0; pv < pVotes.length; pv++) {
+        var ve = pVotes[pv];
+        var vUidVal = typeof ve === 'string' ? ve : String(ve.userId || '');
+        var vNameVal = typeof ve === 'string' ? 'Student' : String(ve.userName || 'Student');
+        var vAtVal = typeof ve === 'string' ? new Date().toISOString() : String(ve.votedAt || new Date().toISOString());
+        if (!vUidVal) continue;
+        keptVotes.push(['VT-' + pollId + '-' + (pOpt.id || po) + '-' + pv, pollId, String(pOpt.id || ('OPT-' + (po + 1))), vUidVal, vNameVal, vAtVal]);
+      }
+    }
+    voteSheet.clearContents();
+    voteSheet.getRange(1, 1, keptVotes.length, vHeaders.length).setValues(keptVotes);
+    DbConnectionManager.markDirty('BATCH_POLL_VOTES');
+    invalidateSheetCache('BATCH_POLL_VOTES');
+    removeSettingsKey('BATCH_GROUP_MESSAGES_JSON');
+  } catch (pvErr) {}
 
   return {
     success: true,
@@ -7629,7 +8804,26 @@ function handleVoteBatchPoll(payload) {
 
 function handleUpdateDateSpecificBanners(payload) {
   var banners = Array.isArray(payload.banners) ? payload.banners : [];
-  upsertSettingsJsonKey('DATE_SPECIFIC_BANNERS_JSON', banners);
+  var nowIso = new Date().toISOString();
+  var rows = [];
+  for (var i = 0; i < banners.length; i++) {
+    var b = banners[i] || {};
+    var dt = normalizeSheetDateYmd_(b.date);
+    if (!dt) continue;
+    rows.push({
+      'Date': dt,
+      'Enabled': b.enabled !== false ? 'Yes' : 'No',
+      'Mode': String(b.mode || 'image_text'),
+      'Title': sanitizeInput(String(b.title || '-')),
+      'Text': sanitizeInput(String(b.text || '-')),
+      'ImageUrl': String(b.imageUrl || '-').trim() || '-',
+      'CtaText': sanitizeInput(String(b.ctaText || '-')),
+      'CtaLink': String(b.ctaLink || '-').trim() || '-',
+      'UpdatedAt': nowIso
+    });
+  }
+  replaceSheetTabularRows('DATE_BANNERS', rows);
+  removeSettingsKey('DATE_SPECIFIC_BANNERS_JSON');
   return {
     success: true,
     dateSpecificBanners: banners,
@@ -7645,16 +8839,34 @@ function handleSaveScheduledLiveTests(payload) {
     if (prevLiveTests[p] && prevLiveTests[p].id) prevIds[String(prevLiveTests[p].id)] = true;
   }
   var liveTests = Array.isArray(payload.liveTests) ? payload.liveTests : [];
-  upsertSettingsJsonKey('SCHEDULED_LIVE_TESTS_JSON', liveTests);
+  var nowIso = new Date().toISOString();
+  var rows = [];
+  for (var i = 0; i < liveTests.length; i++) {
+    var lt = liveTests[i] || {};
+    rows.push({
+      'TestID': String(lt.id || ('LT-' + Date.now() + '-' + i)),
+      'Title': sanitizeInput(String(lt.title || lt.examName || 'Scheduled Live Test')),
+      'Type': String(lt.type || 'typing'),
+      'MaterialID': String(lt.materialId || '-'),
+      'TargetBatch': String(lt.targetBatch || 'ALL_BATCHES'),
+      'StartTime': String(lt.startTime || '-'),
+      'EndTime': String(lt.endTime || '-'),
+      'DurationMins': parseInt(lt.durationMins || 0, 10) || 0,
+      'Status': String(lt.status || 'scheduled'),
+      'CreatedAt': String(lt.createdAt || nowIso)
+    });
+  }
+  replaceSheetTabularRows('SCHEDULED_LIVE_TESTS', rows);
+  removeSettingsKey('SCHEDULED_LIVE_TESTS_JSON');
 
   if (payload.skipTelegramPing !== true) {
     var tgCfg = parseTelegramConfigSettings(prevSettings);
     if (tgCfg.autoPingLiveTests !== false) {
       var newlyAdded = [];
       for (var n = 0; n < liveTests.length; n++) {
-        var lt = liveTests[n];
-        if (lt && (!lt.id || !prevIds[String(lt.id)])) {
-          newlyAdded.push(lt);
+        var ltItem = liveTests[n];
+        if (ltItem && (!ltItem.id || !prevIds[String(ltItem.id)])) {
+          newlyAdded.push(ltItem);
         }
       }
       if (newlyAdded.length > 0) {
@@ -7679,15 +8891,10 @@ function handleSaveScheduledLiveTests(payload) {
 
 function handleSaveInstituteBatches(payload) {
   var batches = Array.isArray(payload.batches) ? payload.batches : [];
-  upsertSettingsJsonKey('INSTITUTE_BATCHES_JSON', batches);
   var existingSettings = getSheetData('SETTINGS');
   var valMap = (payload.batchValidityMap && typeof payload.batchValidityMap === 'object')
     ? payload.batchValidityMap
     : parseBatchValidityMapSettings(existingSettings);
-  if (payload.batchValidityMap && typeof payload.batchValidityMap === 'object') {
-    upsertSettingsJsonKey('BATCH_VALIDITY_MAP_JSON', valMap);
-  }
-  // Track batch createdAt metadata so Member Past vs. Current vs. Upcoming scopes evaluate accurately
   var metaMap = parseInstituteBatchesMetaSettings(existingSettings);
   var todayIso = Utilities.formatDate(new Date(), DbConnectionManager.getTimeZone(), 'yyyy-MM-dd');
   for (var i = 0; i < batches.length; i++) {
@@ -7699,13 +8906,143 @@ function handleSaveInstituteBatches(payload) {
       metaMap[bName].validityDate = valMap[bName];
     }
   }
-  upsertSettingsJsonKey('INSTITUTE_BATCHES_META', metaMap);
+  writeInstituteBatchesTabular_(batches, valMap, metaMap);
   return {
     success: true,
     instituteBatches: batches,
     batchValidityMap: valMap,
     batchMetaMap: metaMap,
     message: 'Institute batches & validity schedules saved to Google Sheets.'
+  };
+}
+
+function handleRenameInstituteBatch(payload) {
+  payload = payload || {};
+  var oldName = String(payload.oldBatchName || payload.oldName || '').trim();
+  var newName = sanitizeInput(String(payload.newBatchName || payload.newName || '').trim());
+  if (!oldName || !newName || newName === '-') {
+    return { success: false, message: 'Both existing batch name and new batch name are required.' };
+  }
+  if (oldName.toLowerCase() === 'rp-trail') {
+    return { success: false, message: 'The default RP-Trail Free Batch cannot be renamed.' };
+  }
+  if (oldName.toLowerCase() === newName.toLowerCase() && oldName === newName) {
+    return { success: false, message: 'New batch name is identical to the current batch name.' };
+  }
+
+  var existingSettings = getSheetData('SETTINGS');
+  var batches = parseInstituteBatchesSettings(existingSettings);
+  var valMap = parseBatchValidityMapSettings(existingSettings);
+  var metaMap = parseInstituteBatchesMetaSettings(existingSettings);
+  var oldLow = oldName.toLowerCase();
+  var newLow = newName.toLowerCase();
+
+  for (var c = 0; c < batches.length; c++) {
+    if (String(batches[c]).trim().toLowerCase() === newLow && String(batches[c]).trim().toLowerCase() !== oldLow) {
+      return { success: false, message: 'A batch named "' + newName + '" already exists.' };
+    }
+  }
+
+  var nextBatches = [];
+  var replacedInList = false;
+  for (var i = 0; i < batches.length; i++) {
+    var cur = String(batches[i] || '').trim();
+    if (cur.toLowerCase() === oldLow) {
+      nextBatches.push(newName);
+      replacedInList = true;
+    } else if (cur) {
+      nextBatches.push(cur);
+    }
+  }
+  if (!replacedInList) nextBatches.push(newName);
+
+  if (valMap[oldName] !== undefined) {
+    valMap[newName] = valMap[oldName];
+    delete valMap[oldName];
+  }
+  if (metaMap[oldName]) {
+    metaMap[newName] = {
+      name: newName,
+      createdAt: metaMap[oldName].createdAt || Utilities.formatDate(new Date(), DbConnectionManager.getTimeZone(), 'yyyy-MM-dd'),
+      validityDate: valMap[newName] || metaMap[oldName].validityDate || ''
+    };
+    delete metaMap[oldName];
+  }
+  writeInstituteBatchesTabular_(nextBatches, valMap, metaMap);
+
+  var replaceCommaBatch = function(rawStr) {
+    var s = String(rawStr || '').trim();
+    if (!s || s === '-') return s;
+    var parts = s.split(',');
+    var changed = false;
+    var out = parts.map(function(p) {
+      var tr = p.trim();
+      if (tr.toLowerCase() === oldLow) { changed = true; return newName; }
+      return tr;
+    }).filter(Boolean);
+    return changed ? out.join(', ') : null;
+  };
+
+  var replaceInSheetColumn = function(sheetName, colName, isCommaList) {
+    var sh = DbConnectionManager.getSheet(sheetName);
+    if (!sh) return 0;
+    var data = sh.getDataRange().getValues();
+    if (data.length <= 1) return 0;
+    var hdrs = data[0].map(function(h) { return String(h || '').trim().toLowerCase(); });
+    var colIdx = hdrs.indexOf(String(colName).toLowerCase());
+    if (colIdx === -1) return 0;
+    var count = 0;
+    for (var r = 1; r < data.length; r++) {
+      var cellVal = String(data[r][colIdx] || '').trim();
+      if (!cellVal || cellVal === '-') continue;
+      if (isCommaList) {
+        var nextVal = replaceCommaBatch(cellVal);
+        if (nextVal !== null) {
+          sh.getRange(r + 1, colIdx + 1).setValue(nextVal);
+          count++;
+        }
+      } else if (cellVal.toLowerCase() === oldLow) {
+        sh.getRange(r + 1, colIdx + 1).setValue(newName);
+        count++;
+      }
+    }
+    if (count > 0) {
+      DbConnectionManager.markDirty(sheetName);
+      invalidateSheetCache(sheetName);
+    }
+    return count;
+  };
+
+  var updatedUsers = replaceInSheetColumn('USERS', 'Batch', true);
+  replaceInSheetColumn('USERS', 'PreviousBatch', true);
+  replaceInSheetColumn('USERS', 'MemberIncludedBatches', true);
+  var updatedMaterials = replaceInSheetColumn('MATERIALS', 'TargetBatch', true);
+  replaceInSheetColumn('HOMEWORK', 'TargetBatch', true);
+  replaceInSheetColumn('BATCH_MONITORS', 'BatchName', false);
+  replaceInSheetColumn('BATCH_MESSAGES', 'BatchName', false);
+  replaceInSheetColumn('BATCH_MESSAGE_REPLIES', 'BatchName', false);
+  replaceInSheetColumn('SCHEDULED_LIVE_TESTS', 'TargetBatch', true);
+  replaceInSheetColumn('FEE_PLANS', 'BatchOrPlanName', false);
+  replaceInSheetColumn('FEE_COUPONS', 'ApplicableBatches', true);
+  replaceInSheetColumn('FEE_LEDGER', 'Batch', false);
+
+  handleLogActivity({
+    userId: payload._verifiedUserId || payload.actorId || 'ADMIN',
+    userName: payload.actorName || 'Admin/Superadmin',
+    activityType: 'BATCH_RENAMED',
+    details: 'Renamed batch "' + oldName + '" -> "' + newName + '" (Updated ' + updatedUsers + ' user(s), ' + updatedMaterials + ' material(s))'
+  });
+
+  return {
+    success: true,
+    oldBatchName: oldName,
+    newBatchName: newName,
+    instituteBatches: nextBatches,
+    batchValidityMap: valMap,
+    batchMetaMap: metaMap,
+    updatedUsers: updatedUsers,
+    updatedMaterials: updatedMaterials,
+    message: 'Batch "' + oldName + '" renamed to "' + newName + '" across Google Sheets (' + updatedUsers + ' student(s) & ' + updatedMaterials + ' material(s) updated).'
   };
 }
 
@@ -8331,12 +9668,13 @@ function handleArchiveOldActivityLogs(payload) {
   var data = mainSheet.getDataRange().getValues();
   var nowIso = new Date().toISOString();
   if (data.length <= 1) {
-    upsertSettingsJsonKey('ACTIVITY_ARCHIVAL_META_JSON', {
-      lastRunAt: nowIso,
-      lastArchivedCount: 0,
-      retentionDays: retentionDays,
-      activeLogCount: 0
+    upsertSettingsScalarMap({
+      'ACTIVITY_ARCHIVAL_LAST_RUN': nowIso,
+      'ACTIVITY_ARCHIVAL_LAST_COUNT': 0,
+      'ACTIVITY_ARCHIVAL_RETENTION_DAYS': retentionDays,
+      'ACTIVITY_ARCHIVAL_ACTIVE_COUNT': 0
     });
+    removeSettingsKey('ACTIVITY_ARCHIVAL_META_JSON');
     return {
       success: true,
       archivedCount: 0,
@@ -8380,12 +9718,13 @@ function handleArchiveOldActivityLogs(payload) {
   }
 
   var activeRemaining = Math.max(0, keptRows.length - 1);
-  upsertSettingsJsonKey('ACTIVITY_ARCHIVAL_META_JSON', {
-    lastRunAt: nowIso,
-    lastArchivedCount: archivedCount,
-    retentionDays: retentionDays,
-    activeLogCount: activeRemaining
+  upsertSettingsScalarMap({
+    'ACTIVITY_ARCHIVAL_LAST_RUN': nowIso,
+    'ACTIVITY_ARCHIVAL_LAST_COUNT': archivedCount,
+    'ACTIVITY_ARCHIVAL_RETENTION_DAYS': retentionDays,
+    'ACTIVITY_ARCHIVAL_ACTIVE_COUNT': activeRemaining
   });
+  removeSettingsKey('ACTIVITY_ARCHIVAL_META_JSON');
 
   handleLogActivity({
     userId: payload.actorId || 'SUPERADMIN',
@@ -8420,13 +9759,16 @@ function handleGetActivityArchivalStatus(payload) {
   var activeLogs = getSheetData('ACTIVITY_LOGS');
   var settings = getSheetData('SETTINGS');
   var meta = { lastRunAt: '', lastArchivedCount: 0, retentionDays: 90 };
+  var hasScalarArch = false;
   for (var s = 0; s < settings.length; s++) {
-    if (String(settings[s].Key || '').toUpperCase().trim() === 'ACTIVITY_ARCHIVAL_META_JSON') {
-      var parsed = parseReadableSheetData(settings[s].Value, null);
-      if (parsed && typeof parsed === 'object') {
-        meta = parsed;
-      }
-      break;
+    var sk = String(settings[s].Key || '').toUpperCase().trim();
+    var sv = settings[s].Value;
+    if (sk === 'ACTIVITY_ARCHIVAL_LAST_RUN' && sv && sv !== '-') { meta.lastRunAt = String(sv); hasScalarArch = true; }
+    else if (sk === 'ACTIVITY_ARCHIVAL_LAST_COUNT' && sv !== '' && sv !== '-') { meta.lastArchivedCount = Number(sv) || 0; hasScalarArch = true; }
+    else if (sk === 'ACTIVITY_ARCHIVAL_RETENTION_DAYS' && sv !== '' && sv !== '-') { meta.retentionDays = Number(sv) || 90; hasScalarArch = true; }
+    else if (!hasScalarArch && sk === 'ACTIVITY_ARCHIVAL_META_JSON') {
+      var parsed = parseReadableSheetData(sv, null);
+      if (parsed && typeof parsed === 'object') meta = parsed;
     }
   }
 
@@ -8697,7 +10039,6 @@ function handleBulkOnboardStudentsCsv(payload) {
 // 5. Telegram Bot Webhook Integration (Bot Token stored strictly in Script Properties, never in SETTINGS sheet)
 function handleSaveTelegramWebhookConfig(payload) {
   payload = payload || {};
-  var sheet = getOrCreateSheet('SETTINGS');
   var isClear = Boolean(payload.clearConfig === true);
   var cfg = null;
   if (isClear) {
@@ -8731,27 +10072,25 @@ function handleSaveTelegramWebhookConfig(payload) {
       updatedAt: new Date().toISOString()
     };
   }
-  var data = sheet.getDataRange().getValues();
-  var foundRow = -1;
-  for (var i = 1; i < data.length; i++) {
-    if (String(data[i][0]).toUpperCase().trim() === 'TELEGRAM_WEBHOOK_CONFIG_JSON') {
-      foundRow = i + 1;
-      break;
-    }
-  }
-  if (foundRow > 0) {
-    sheet.getRange(foundRow, 2).setValue(formatReadableSheetData(cfg));
-  } else {
-    sheet.appendRow(['TELEGRAM_WEBHOOK_CONFIG_JSON', formatReadableSheetData(cfg)]);
-  }
-  invalidateSheetCache('SETTINGS');
+  upsertSettingsScalarMap({
+    'TELEGRAM_HAS_BOT_TOKEN': cfg.hasBotToken ? 'Yes' : 'No',
+    'TELEGRAM_CHAT_ID': cfg.chatId || '-',
+    'TELEGRAM_CHANNEL_LINK': cfg.channelLink || '-',
+    'TELEGRAM_AUTO_SEND': cfg.autoSendEnabled ? 'Yes' : 'No',
+    'TELEGRAM_ENABLED': cfg.enabled ? 'Yes' : 'No',
+    'TELEGRAM_AUTO_PING_HOMEWORK': cfg.autoPingHomework ? 'Yes' : 'No',
+    'TELEGRAM_AUTO_PING_LIVETESTS': cfg.autoPingLiveTests ? 'Yes' : 'No',
+    'TELEGRAM_UPDATED_AT': cfg.updatedAt
+  });
+  removeSettingsKey('TELEGRAM_WEBHOOK_CONFIG_JSON');
+  try { SpreadsheetApp.flush(); } catch (tgFlushErr) {}
   return {
     success: true,
     hasBotToken: cfg.hasBotToken,
     telegramConfig: cfg,
     message: isClear
       ? 'Telegram configuration & Bot Token cleared from server.'
-      : 'Telegram Bot Webhook configuration saved securely (Bot Token stored in Script Properties, not in Google Sheets).'
+      : 'Telegram Channel Link & Bot configuration saved cleanly to Google Sheets (Bot Token kept private in Script Properties).'
   };
 }
 
@@ -8834,26 +10173,50 @@ function handleSendTelegramBatchWebhookAlert(payload) {
 
 // 6. Multi-Branch / Franchise Center Sub-Tenant Support
 function handleSaveFranchiseBranches(payload) {
-  var sheet = getOrCreateSheet('SETTINGS');
   var branches = Array.isArray(payload.branches) ? payload.branches : [];
-  var data = sheet.getDataRange().getValues();
-  var foundRow = -1;
-  for (var i = 1; i < data.length; i++) {
-    if (String(data[i][0]).toUpperCase().trim() === 'FRANCHISE_BRANCHES_JSON') {
-      foundRow = i + 1;
-      break;
-    }
+  var nowIso = new Date().toISOString();
+  var rows = [];
+  for (var i = 0; i < branches.length; i++) {
+    var b = branches[i] || {};
+    var bCode = sanitizeInput(String(b.code || b.branchCode || ('BR-' + (i + 1))).trim());
+    var bName = sanitizeInput(String(b.name || b.branchName || '').trim());
+    if (!bName && !bCode) continue;
+    rows.push({
+      'BranchCode': bCode,
+      'BranchName': bName || bCode,
+      'City': sanitizeInput(String(b.city || b.location || '-')),
+      'ManagerName': sanitizeInput(String(b.manager || b.managerName || '-')),
+      'Contact': sanitizeInput(String(b.contact || b.mobile || '-')),
+      'ActiveStudents': parseInt(b.activeStudents || 0, 10) || 0,
+      'CreatedAt': String(b.createdAt || nowIso)
+    });
   }
-  if (foundRow > 0) {
-    sheet.getRange(foundRow, 2).setValue(formatReadableSheetData(branches));
-  } else {
-    sheet.appendRow(['FRANCHISE_BRANCHES_JSON', formatReadableSheetData(branches)]);
-  }
-  invalidateSheetCache('SETTINGS');
+  replaceSheetTabularRows('FRANCHISE_BRANCHES', rows);
+  removeSettingsKey('FRANCHISE_BRANCHES_JSON');
   return { success: true, branches: branches, message: 'Franchise Center Sub-Tenant branches saved.' };
 }
 
 function handleGetFranchiseBranches() {
+  try {
+    var rows = getSheetData('FRANCHISE_BRANCHES');
+    if (rows && rows.length > 0) {
+      var list = [];
+      for (var r = 0; r < rows.length; r++) {
+        var row = rows[r];
+        if ((!row.BranchCode || row.BranchCode === '-') && (!row.BranchName || row.BranchName === '-')) continue;
+        list.push({
+          code: String(row.BranchCode && row.BranchCode !== '-' ? row.BranchCode : ('BR-' + (r + 1))),
+          name: String(row.BranchName && row.BranchName !== '-' ? row.BranchName : ''),
+          city: String(row.City && row.City !== '-' ? row.City : ''),
+          manager: String(row.ManagerName && row.ManagerName !== '-' ? row.ManagerName : ''),
+          contact: String(row.Contact && row.Contact !== '-' ? row.Contact : ''),
+          activeStudents: parseInt(row.ActiveStudents || 0, 10) || 0,
+          createdAt: String(row.CreatedAt && row.CreatedAt !== '-' ? row.CreatedAt : '')
+        });
+      }
+      if (list.length > 0) return { success: true, branches: list };
+    }
+  } catch (fbErr) {}
   var settings = getSheetData('SETTINGS');
   for (var i = 0; i < settings.length; i++) {
     if (String(settings[i].Key || '').toUpperCase().trim() === 'FRANCHISE_BRANCHES_JSON' && settings[i].Value && settings[i].Value !== '-') {
@@ -9683,6 +11046,18 @@ function handleSendBulkVerificationReminders(payload) {
 // =========================================================================
 
 function parseBatchValidityMapSettings(settingsData) {
+  try {
+    var tabRows = getSheetData('INSTITUTE_BATCHES');
+    if (tabRows && tabRows.length > 0) {
+      var tabMap = {};
+      for (var t = 0; t < tabRows.length; t++) {
+        var bn = String(tabRows[t].BatchName || '').trim();
+        var vd = normalizeSheetDateYmd_(tabRows[t].ValidityDate);
+        if (bn && bn !== '-' && vd && vd !== '-') tabMap[bn] = vd;
+      }
+      return tabMap;
+    }
+  } catch (bvErr) {}
   var rows = settingsData || getSheetData('SETTINGS');
   for (var i = 0; i < rows.length; i++) {
     if (String(rows[i].Key || '').toUpperCase().trim() === 'BATCH_VALIDITY_MAP_JSON') {
@@ -9697,7 +11072,15 @@ function handleSaveBatchValidityMap(payload) {
   var mapObj = (payload && payload.batchValidityMap && typeof payload.batchValidityMap === 'object')
     ? payload.batchValidityMap
     : {};
-  upsertSettingsJsonKey('BATCH_VALIDITY_MAP_JSON', mapObj);
+  var settings = getSheetData('SETTINGS');
+  var batches = parseInstituteBatchesSettings(settings);
+  var metaMap = parseInstituteBatchesMetaSettings(settings);
+  for (var bk in mapObj) {
+    if (!mapObj.hasOwnProperty(bk)) continue;
+    var cleanB = String(bk || '').trim();
+    if (cleanB && batches.indexOf(cleanB) === -1) batches.push(cleanB);
+  }
+  writeInstituteBatchesTabular_(batches, mapObj, metaMap);
   return {
     success: true,
     batchValidityMap: mapObj,
@@ -9976,6 +11359,49 @@ function handleGetBatchLeaderboard(payload) {
   };
 }
 
+function readShorthandAnnotationsMap_() {
+  var map = {};
+  try {
+    var rows = getSheetData('SHORTHAND_ANNOTATIONS');
+    if (rows && rows.length > 0) {
+      for (var r = 0; r < rows.length; r++) {
+        var row = rows[r];
+        var pk = String(row.PadKey || '').trim();
+        if (!pk || pk === '-') continue;
+        var remarks = String(row.Remarks && row.Remarks !== '-' ? row.Remarks : '');
+        var revName = String(row.ReviewerName && row.ReviewerName !== '-' ? row.ReviewerName : 'Faculty');
+        map[pk] = {
+          padKey: pk,
+          padId: String(row.PadID && row.PadID !== '-' ? row.PadID : ''),
+          testId: String(row.TestID && row.TestID !== '-' ? row.TestID : ''),
+          studentId: String(row.StudentID && row.StudentID !== '-' ? row.StudentID : ''),
+          reviewerId: String(row.ReviewerID && row.ReviewerID !== '-' ? row.ReviewerID : ''),
+          reviewerName: revName,
+          AnnotatedBy: revName,
+          reviewerRole: String(row.ReviewerRole && row.ReviewerRole !== '-' ? row.ReviewerRole : 'monitor'),
+          overlayUrl: String(row.OverlayUrl && row.OverlayUrl !== '-' ? row.OverlayUrl : ''),
+          remarks: remarks,
+          FeedbackNote: remarks,
+          strokesCount: Number(row.StrokesCount || 0) || 0,
+          strokes: [],
+          annotationSummary: String(row.AnnotationSummary && row.AnnotationSummary !== '-' ? row.AnnotationSummary : ''),
+          pinNotes: [],
+          updatedAt: String(row.UpdatedAt && row.UpdatedAt !== '-' ? row.UpdatedAt : '')
+        };
+      }
+      if (Object.keys(map).length > 0) return map;
+    }
+  } catch (saErr) {}
+  var settings = getSheetData('SETTINGS');
+  for (var i = 0; i < settings.length; i++) {
+    if (String(settings[i].Key || '').toUpperCase().trim() === 'SHORTHAND_PAD_ANNOTATIONS_JSON') {
+      var leg = parseReadableSheetData(settings[i].Value, {});
+      if (leg && typeof leg === 'object' && !Array.isArray(leg)) return leg;
+    }
+  }
+  return map;
+}
+
 function handleSaveShorthandPadAnnotation(payload) {
   payload = payload || {};
   var actorId = String(payload._verifiedUserId || '').trim();
@@ -9995,25 +11421,16 @@ function handleSaveShorthandPadAnnotation(payload) {
   if (!isStaff && !isMonitor && !isOwner) {
     return { success: false, unauthorized: true, message: 'Forbidden: Only Admins, Batch Monitors, or the pad owner can annotate this shorthand pad.' };
   }
-  var settings = getSheetData('SETTINGS');
-  var map = {};
-  for (var i = 0; i < settings.length; i++) {
-    if (String(settings[i].Key || '').toUpperCase().trim() === 'SHORTHAND_PAD_ANNOTATIONS_JSON') {
-      map = parseReadableSheetData(settings[i].Value, {});
-      if (!map || typeof map !== 'object' || Array.isArray(map)) map = {};
-      break;
-    }
-  }
   var overlayUrl = '';
   if (payload.overlayDataUrl && String(payload.overlayDataUrl).indexOf('data:image/') === 0) {
     overlayUrl = saveShorthandPadImageToDriveOrSheet(payload.overlayDataUrl, 'ANN_' + padKey, actorId);
   } else if (payload.overlayUrl) {
     overlayUrl = String(payload.overlayUrl).trim();
   }
-  var notesList = Array.isArray(payload.pinNotes) ? payload.pinNotes.slice(0, 40) : [];
   var cleanRemarks = sanitizeInput(String(payload.feedbackNote || payload.remarks || '').trim()).slice(0, 1000);
   var reviewerLabel = sanitizeInput(String(payload.annotatedBy || payload.reviewerName || payload.requesterName || actorId));
-  map[padKey] = {
+  var nowIso = new Date().toISOString();
+  var savedObj = {
     padKey: padKey,
     padId: String(payload.padId || ''),
     testId: String(payload.testResultId || payload.testId || ''),
@@ -10026,15 +11443,37 @@ function handleSaveShorthandPadAnnotation(payload) {
     remarks: cleanRemarks,
     FeedbackNote: cleanRemarks,
     strokesCount: Number(payload.strokesCount || (Array.isArray(payload.strokes) ? payload.strokes.length : 0)) || 0,
-    strokes: Array.isArray(payload.strokes) ? payload.strokes.slice(0, 200) : [],
+    strokes: [],
     annotationSummary: sanitizeInput(String(payload.annotationSummary || '').trim()).slice(0, 400),
-    pinNotes: notesList,
-    updatedAt: new Date().toISOString()
+    pinNotes: [],
+    updatedAt: nowIso
   };
-  upsertSettingsJsonKey('SHORTHAND_PAD_ANNOTATIONS_JSON', map);
+  var map = readShorthandAnnotationsMap_();
+  map[padKey] = savedObj;
+  var rows = [];
+  for (var mk in map) {
+    if (!map.hasOwnProperty(mk) || !map[mk]) continue;
+    var it = map[mk];
+    rows.push({
+      'PadKey': mk,
+      'PadID': it.padId || '-',
+      'TestID': it.testId || '-',
+      'StudentID': it.studentId || '-',
+      'ReviewerID': it.reviewerId || '-',
+      'ReviewerName': it.reviewerName || it.AnnotatedBy || '-',
+      'ReviewerRole': it.reviewerRole || 'monitor',
+      'OverlayUrl': it.overlayUrl || '-',
+      'Remarks': it.remarks || it.FeedbackNote || '-',
+      'StrokesCount': Number(it.strokesCount || 0) || 0,
+      'AnnotationSummary': it.annotationSummary || '-',
+      'UpdatedAt': it.updatedAt || nowIso
+    });
+  }
+  replaceSheetTabularRows('SHORTHAND_ANNOTATIONS', rows);
+  removeSettingsKey('SHORTHAND_PAD_ANNOTATIONS_JSON');
   return {
     success: true,
-    annotation: map[padKey],
+    annotation: savedObj,
     message: 'Shorthand pad annotation & mentor notes saved to Google Sheets!'
   };
 }
@@ -10051,15 +11490,7 @@ function handleGetShorthandPadAnnotations(payload) {
     String(payload.padId || '').trim(),
     String(payload.testId || '').trim()
   ].filter(Boolean);
-  var settings = getSheetData('SETTINGS');
-  var map = {};
-  for (var i = 0; i < settings.length; i++) {
-    if (String(settings[i].Key || '').toUpperCase().trim() === 'SHORTHAND_PAD_ANNOTATIONS_JSON') {
-      map = parseReadableSheetData(settings[i].Value, {});
-      if (!map || typeof map !== 'object' || Array.isArray(map)) map = {};
-      break;
-    }
-  }
+  var map = readShorthandAnnotationsMap_();
   if (lookupKeys.length > 0) {
     var matched = null;
     for (var k = 0; k < lookupKeys.length; k++) {
@@ -10157,6 +11588,103 @@ function normalizeMemberBillingOptionsServer(mp, fallbackIdx) {
   return clean;
 }
 
+function writeFeeConfigTabular_(cfg) {
+  if (!cfg || typeof cfg !== 'object') return;
+  var nowIso = cfg.updatedAt || new Date().toISOString();
+  upsertSettingsScalarMap({
+    'FEE_UPI_ID': cfg.upiId || '-',
+    'FEE_PAYEE_NAME': cfg.payeeName || 'RP Skill | Ranjan Pathshala',
+    'FEE_QR_URL': cfg.qrImageUrl || '-',
+    'FEE_INSTRUCTIONS': cfg.paymentInstructions || '-',
+    'FEE_MEMBER_FEE': Number(cfg.memberFee || 0) || 0,
+    'FEE_MEMBER_DAYS': parseInt(cfg.memberValidityDays || 365, 10) || 365,
+    'FEE_MEMBER_DESC': cfg.memberDescription || '-',
+    'FEE_CONFIG_UPDATED_AT': nowIso
+  });
+
+  var planRows = [];
+  var batchPlansObj = (cfg.batchPlans && typeof cfg.batchPlans === 'object') ? cfg.batchPlans : {};
+  for (var bName in batchPlansObj) {
+    if (!batchPlansObj.hasOwnProperty(bName)) continue;
+    var bpList = Array.isArray(batchPlansObj[bName]) ? batchPlansObj[bName] : [];
+    for (var bi = 0; bi < bpList.length; bi++) {
+      var bp = bpList[bi] || {};
+      planRows.push({
+        'PlanID': String(bp.id || ('bp-' + bName.replace(/[^a-zA-Z0-9]/g, '') + '-' + (bi + 1))),
+        'PlanCategory': 'BATCH',
+        'BatchOrPlanName': bName,
+        'OptionID': String(bp.id || ('bp-opt-' + (bi + 1))),
+        'Cycle': String(bp.cycle || 'Monthly'),
+        'OptionLabel': String(bp.name || 'Standard Plan'),
+        'Amount': Number(bp.amount || 0) || 0,
+        'ValidityDays': parseInt(bp.validityDays || 30, 10) || 30,
+        'AllowInstallments': bp.allowInstallments ? 'Yes' : 'No',
+        'InstallmentCount': parseInt(bp.installmentCount || 2, 10) || 2,
+        'FirstInstallmentPercent': parseInt(bp.firstInstallmentPercent || 50, 10) || 50,
+        'AccessScope': 'BATCH_ONLY',
+        'IncludedBatches': bName,
+        'IncludeUpcoming': 'No',
+        'Description': String(bp.note || bp.description || '-'),
+        'UpdatedAt': nowIso
+      });
+    }
+  }
+  var memPlansArr = Array.isArray(cfg.memberPlans) ? cfg.memberPlans : [];
+  for (var mi = 0; mi < memPlansArr.length; mi++) {
+    var mp = memPlansArr[mi] || {};
+    var mOpts = Array.isArray(mp.billingOptions) && mp.billingOptions.length > 0
+      ? mp.billingOptions
+      : [{ id: 'mo-' + (mi + 1) + '-1', cycle: inferFeeBillingCycleLabel('', 'Annual', mp.validityDays || 365), label: 'Standard', amount: mp.amount || 0, validityDays: mp.validityDays || 365, note: '', allowInstallments: false, installmentCount: 2, firstInstallmentPercent: 50 }];
+    var mBatchesStr = Array.isArray(mp.includedBatches) ? mp.includedBatches.join(', ') : String(mp.includedBatches || '');
+    for (var oi = 0; oi < mOpts.length; oi++) {
+      var opt = mOpts[oi] || {};
+      planRows.push({
+        'PlanID': String(mp.id || ('mp-' + (mi + 1))),
+        'PlanCategory': 'MEMBER',
+        'BatchOrPlanName': String(mp.name || ('Member Pass ' + (mi + 1))),
+        'OptionID': String(opt.id || ('mo-' + (mi + 1) + '-' + (oi + 1))),
+        'Cycle': String(opt.cycle || 'Annual'),
+        'OptionLabel': String(opt.label || opt.cycle || 'Standard'),
+        'Amount': Number(opt.amount || 0) || 0,
+        'ValidityDays': parseInt(opt.validityDays || 365, 10) || 365,
+        'AllowInstallments': opt.allowInstallments ? 'Yes' : 'No',
+        'InstallmentCount': parseInt(opt.installmentCount || 2, 10) || 2,
+        'FirstInstallmentPercent': parseInt(opt.firstInstallmentPercent || 50, 10) || 50,
+        'AccessScope': String(mp.accessScope || 'ALL_PAST_CURRENT_UPCOMING'),
+        'IncludedBatches': mBatchesStr || '-',
+        'IncludeUpcoming': mp.includeUpcoming ? 'Yes' : 'No',
+        'Description': String(opt.note || mp.description || '-'),
+        'UpdatedAt': nowIso
+      });
+    }
+  }
+  replaceSheetTabularRows('FEE_PLANS', planRows);
+
+  var couponRows = [];
+  var couponsArr = Array.isArray(cfg.coupons) ? cfg.coupons : [];
+  for (var ci = 0; ci < couponsArr.length; ci++) {
+    var cp = couponsArr[ci] || {};
+    var cCode = String(cp.code || '').trim().toUpperCase();
+    if (!cCode) continue;
+    couponRows.push({
+      'Code': cCode,
+      'DiscountType': String(cp.discountType || 'FLAT'),
+      'Value': Number(cp.value || 0) || 0,
+      'AppliesTo': String(cp.appliesTo || 'ALL'),
+      'ApplicableBatches': Array.isArray(cp.applicableBatches) ? (cp.applicableBatches.join(', ') || '-') : (String(cp.applicableBatches || '-') || '-'),
+      'MinAmount': Number(cp.minAmount || 0) || 0,
+      'MaxUses': parseInt(cp.maxUses || 0, 10) || 0,
+      'UsedCount': parseInt(cp.usedCount || 0, 10) || 0,
+      'ValidUntil': String(cp.validUntil || '-'),
+      'Active': cp.active !== false ? 'Yes' : 'No',
+      'Note': String(cp.note || '-'),
+      'UpdatedAt': nowIso
+    });
+  }
+  replaceSheetTabularRows('FEE_COUPONS', couponRows);
+  removeSettingsKey('FEE_CONFIG_SETTINGS');
+}
+
 function parseFeeConfigSettings(settings) {
   var def = {
     upiId: '',
@@ -10171,6 +11699,132 @@ function parseFeeConfigSettings(settings) {
     memberPlans: [],
     coupons: []
   };
+  var kv = {};
+  if (Array.isArray(settings)) {
+    for (var si = 0; si < settings.length; si++) {
+      var sk = String(settings[si].Key || '').toUpperCase().trim();
+      if (sk.indexOf('FEE_') === 0) kv[sk] = settings[si].Value;
+    }
+  }
+  var tabPlanRows = [];
+  var tabCouponRows = [];
+  try { tabPlanRows = getSheetData('FEE_PLANS') || []; } catch (fpErr) {}
+  try { tabCouponRows = getSheetData('FEE_COUPONS') || []; } catch (fcErr) {}
+  var hasTabularFee = Boolean(
+    tabPlanRows.length > 0 || tabCouponRows.length > 0 ||
+    kv.FEE_UPI_ID !== undefined || kv.FEE_PAYEE_NAME !== undefined || kv.FEE_CONFIG_UPDATED_AT !== undefined
+  );
+  if (hasTabularFee) {
+    var cleanVal = function(v, fb) {
+      var s = String(v === undefined || v === null ? '' : v).trim();
+      return (s && s !== '-') ? s : fb;
+    };
+    var isYes = function(v) {
+      var s = String(v || '').toLowerCase().trim();
+      return v === true || s === 'yes' || s === 'true' || s === '1';
+    };
+    var tBatchPlans = {};
+    var tBatchFees = {};
+    var memById = {};
+    var memOrder = [];
+    for (var pr = 0; pr < tabPlanRows.length; pr++) {
+      var r = tabPlanRows[pr];
+      var cat = String(r.PlanCategory || '').toUpperCase().trim();
+      var nameKey = cleanVal(r.BatchOrPlanName, '');
+      if (!nameKey) continue;
+      if (cat === 'BATCH') {
+        if (nameKey.toLowerCase() === 'rp-trail') continue;
+        if (!tBatchPlans[nameKey]) tBatchPlans[nameKey] = [];
+        var bAmt = Math.max(0, Number(r.Amount || 0) || 0);
+        var bDays = Math.max(1, parseInt(r.ValidityDays || 30, 10) || 30);
+        var bNote = cleanVal(r.Description, '');
+        var bpItem = {
+          id: cleanVal(r.OptionID, cleanVal(r.PlanID, 'bp-' + (pr + 1))),
+          cycle: cleanVal(r.Cycle, inferFeeBillingCycleLabel('', cleanVal(r.OptionLabel, 'Standard Plan'), bDays)),
+          name: cleanVal(r.OptionLabel, 'Standard Plan'),
+          amount: bAmt,
+          validityDays: bDays,
+          note: bNote,
+          description: bNote,
+          allowInstallments: isYes(r.AllowInstallments),
+          installmentCount: Math.max(2, Math.min(4, parseInt(r.InstallmentCount || 2, 10) || 2)),
+          firstInstallmentPercent: Math.max(20, Math.min(80, parseInt(r.FirstInstallmentPercent || 50, 10) || 50))
+        };
+        tBatchPlans[nameKey].push(bpItem);
+        if (!tBatchFees[nameKey]) {
+          tBatchFees[nameKey] = {
+            amount: bpItem.amount,
+            validityDays: bpItem.validityDays,
+            note: bpItem.note,
+            description: bpItem.description,
+            allowInstallments: bpItem.allowInstallments
+          };
+        }
+      } else if (cat === 'MEMBER') {
+        var pid = cleanVal(r.PlanID, 'mp-' + nameKey);
+        if (!memById[pid]) {
+          var mScope = cleanVal(r.AccessScope, 'ALL_PAST_CURRENT_UPCOMING').toUpperCase();
+          var incB = cleanVal(r.IncludedBatches, '').split(',').map(function(x) { return x.trim(); }).filter(Boolean);
+          memById[pid] = {
+            id: pid,
+            name: nameKey,
+            amount: Math.max(0, Number(r.Amount || 0) || 0),
+            validityDays: Math.max(1, parseInt(r.ValidityDays || 365, 10) || 365),
+            billingOptions: [],
+            accessScope: mScope,
+            includedBatches: incB,
+            includeUpcoming: isYes(r.IncludeUpcoming) || mScope === 'ALL_PAST_CURRENT_UPCOMING' || mScope === 'CURRENT_AND_UPCOMING',
+            description: cleanVal(r.Description, '')
+          };
+          memOrder.push(memById[pid]);
+        }
+        memById[pid].billingOptions.push({
+          id: cleanVal(r.OptionID, 'mo-' + (pr + 1)),
+          cycle: cleanVal(r.Cycle, 'Annual'),
+          label: cleanVal(r.OptionLabel, cleanVal(r.Cycle, 'Standard')),
+          amount: Math.max(0, Number(r.Amount || 0) || 0),
+          validityDays: Math.max(1, parseInt(r.ValidityDays || 365, 10) || 365),
+          note: cleanVal(r.Description, ''),
+          allowInstallments: isYes(r.AllowInstallments),
+          installmentCount: Math.max(2, Math.min(4, parseInt(r.InstallmentCount || 2, 10) || 2)),
+          firstInstallmentPercent: Math.max(20, Math.min(80, parseInt(r.FirstInstallmentPercent || 50, 10) || 50))
+        });
+      }
+    }
+    var tCoupons = [];
+    for (var cr = 0; cr < tabCouponRows.length; cr++) {
+      var crow = tabCouponRows[cr];
+      var cCode = cleanVal(crow.Code, '').toUpperCase();
+      if (!cCode) continue;
+      tCoupons.push({
+        code: cCode,
+        discountType: cleanVal(crow.DiscountType, 'FLAT').toUpperCase() === 'PERCENT' ? 'PERCENT' : 'FLAT',
+        value: Math.max(0, Number(crow.Value || 0) || 0),
+        appliesTo: cleanVal(crow.AppliesTo, 'ALL').toUpperCase(),
+        applicableBatches: cleanVal(crow.ApplicableBatches, '').split(',').map(function(x) { return x.trim(); }).filter(Boolean),
+        minAmount: Math.max(0, Number(crow.MinAmount || 0) || 0),
+        maxUses: Math.max(0, parseInt(crow.MaxUses || 0, 10) || 0),
+        usedCount: Math.max(0, parseInt(crow.UsedCount || 0, 10) || 0),
+        validUntil: cleanVal(crow.ValidUntil, ''),
+        active: String(crow.Active || 'Yes').toLowerCase() !== 'no' && String(crow.Active || 'Yes').toLowerCase() !== 'false',
+        note: cleanVal(crow.Note, '')
+      });
+    }
+    var firstM = memOrder.length ? memOrder[0] : null;
+    return {
+      upiId: cleanVal(kv.FEE_UPI_ID, ''),
+      payeeName: cleanVal(kv.FEE_PAYEE_NAME, def.payeeName),
+      qrImageUrl: cleanVal(kv.FEE_QR_URL, ''),
+      paymentInstructions: cleanVal(kv.FEE_INSTRUCTIONS, def.paymentInstructions),
+      memberFee: firstM ? firstM.amount : (Number(kv.FEE_MEMBER_FEE || 0) || 0),
+      memberValidityDays: firstM ? firstM.validityDays : Math.max(1, parseInt(kv.FEE_MEMBER_DAYS || 365, 10) || 365),
+      memberDescription: firstM ? (firstM.description || def.memberDescription) : cleanVal(kv.FEE_MEMBER_DESC, def.memberDescription),
+      batchFees: tBatchFees,
+      batchPlans: tBatchPlans,
+      memberPlans: memOrder,
+      coupons: tCoupons
+    };
+  }
   if (!Array.isArray(settings)) return def;
   for (var i = 0; i < settings.length; i++) {
     if (String(settings[i].Key || '').toUpperCase().trim() === 'FEE_CONFIG_SETTINGS') {
@@ -10562,7 +12216,7 @@ function handleSaveFeeConfig(payload) {
     coupons: cleanCoupons,
     updatedAt: new Date().toISOString()
   };
-  upsertSettingsExactJsonKey('FEE_CONFIG_SETTINGS', cfg);
+  writeFeeConfigTabular_(cfg);
   handleLogActivity({
     userId: payload._verifiedUserId || 'ADMIN',
     userName: payload.actorName || 'Admin',
@@ -10803,7 +12457,7 @@ function handleSubmitStudentFeePayment(payload) {
         break;
       }
     }
-    if (autoCpUpdated) upsertSettingsExactJsonKey('FEE_CONFIG_SETTINGS', feeCfg);
+    if (autoCpUpdated) writeFeeConfigTabular_(feeCfg);
   }
   handleLogActivity({
     userId: userId,
@@ -10916,7 +12570,7 @@ function handleVerifyFeePayment(payload) {
           break;
         }
       }
-      if (cpUpdated) upsertSettingsExactJsonKey('FEE_CONFIG_SETTINGS', feeCfg);
+      if (cpUpdated) writeFeeConfigTabular_(feeCfg);
     }
 
     setRowNamedColumns(sheet, 'FEE_LEDGER', targetRowIdx, {
@@ -11233,4 +12887,470 @@ function handleGetTestHistoryDetail(payload) {
     return { success: false, message: 'Unauthorized.' };
   }
   return { success: true, record: matched };
+}
+
+// =========================================================================
+// SAFE IDEMPOTENT MIGRATION: EXISTING GOOGLE SHEET DATA -> 1-VALUE-PER-CELL
+// Migrates all existing JSON/packed cells into clean tabular sheets WITHOUT
+// losing any existing data. NEVER touches EVALUATION_RULES (exempt per policy).
+// =========================================================================
+function migrateLegacyJsonToTabularSheetsOnce_(forceRun) {
+  var props = null;
+  try {
+    props = PropertiesService.getScriptProperties();
+    if (!forceRun && props.getProperty('RP_TABULAR_V2_MIGRATED') === 'DONE') {
+      return { skipped: true, message: 'Tabular migration already completed.' };
+    }
+  } catch (e) {}
+
+  var migrated = [];
+  var settingsRows = [];
+  try { settingsRows = getSheetData('SETTINGS') || []; } catch (sErr) {}
+  var settingsLookup = {};
+  for (var si = 0; si < settingsRows.length; si++) {
+    var sk = String(settingsRows[si].Key || '').toUpperCase().trim();
+    if (sk && settingsRows[si].Value && settingsRows[si].Value !== '-') {
+      settingsLookup[sk] = settingsRows[si].Value;
+    }
+  }
+
+  // 1. Telegram Config -> scalar SETTINGS keys
+  if (settingsLookup['TELEGRAM_WEBHOOK_CONFIG_JSON']) {
+    try {
+      var tgCfg = parseTelegramConfigSettings(settingsRows);
+      upsertSettingsScalarMap({
+        'TELEGRAM_HAS_BOT_TOKEN': tgCfg.hasBotToken ? 'Yes' : 'No',
+        'TELEGRAM_CHAT_ID': tgCfg.chatId || '-',
+        'TELEGRAM_CHANNEL_LINK': tgCfg.channelLink || '-',
+        'TELEGRAM_AUTO_SEND': tgCfg.autoSendEnabled ? 'Yes' : 'No',
+        'TELEGRAM_ENABLED': tgCfg.enabled ? 'Yes' : 'No',
+        'TELEGRAM_AUTO_PING_HOMEWORK': tgCfg.autoPingHomework ? 'Yes' : 'No',
+        'TELEGRAM_AUTO_PING_LIVETESTS': tgCfg.autoPingLiveTests ? 'Yes' : 'No',
+        'TELEGRAM_UPDATED_AT': tgCfg.updatedAt || new Date().toISOString()
+      });
+      removeSettingsKey('TELEGRAM_WEBHOOK_CONFIG_JSON');
+      migrated.push('TELEGRAM_CONFIG');
+    } catch (e1) {}
+  }
+
+  // 2. Content Auto-Delete Policy -> scalar SETTINGS keys
+  if (settingsLookup['CONTENT_AUTO_DELETE_POLICY']) {
+    try {
+      var adPol = parseContentAutoDeletePolicy(settingsRows);
+      upsertSettingsScalarMap({
+        'AUTODELETE_ENABLED': adPol.enabled ? 'Yes' : 'No',
+        'AUTODELETE_DEFAULT_DAYS': adPol.defaultDays || 0,
+        'AUTODELETE_EXPIRED': adPol.deleteExpiredAutomatically ? 'Yes' : 'No',
+        'AUTODELETE_TARGET_TYPES': (adPol.targetTypes || ['all']).join(', '),
+        'AUTODELETE_UPDATED_AT': adPol.updatedAt || new Date().toISOString()
+      });
+      removeSettingsKey('CONTENT_AUTO_DELETE_POLICY');
+      migrated.push('CONTENT_AUTO_DELETE_POLICY');
+    } catch (e2) {}
+  }
+
+  // 3. Activity Archival Meta -> scalar SETTINGS keys
+  if (settingsLookup['ACTIVITY_ARCHIVAL_META_JSON']) {
+    try {
+      var archMeta = parseReadableSheetData(settingsLookup['ACTIVITY_ARCHIVAL_META_JSON'], {});
+      if (archMeta && typeof archMeta === 'object') {
+        upsertSettingsScalarMap({
+          'ACTIVITY_ARCHIVAL_LAST_RUN': archMeta.lastRunAt || '-',
+          'ACTIVITY_ARCHIVAL_LAST_COUNT': Number(archMeta.lastArchivedCount || 0) || 0,
+          'ACTIVITY_ARCHIVAL_RETENTION_DAYS': Number(archMeta.retentionDays || 90) || 90,
+          'ACTIVITY_ARCHIVAL_ACTIVE_COUNT': Number(archMeta.activeLogCount || 0) || 0
+        });
+      }
+      removeSettingsKey('ACTIVITY_ARCHIVAL_META_JSON');
+      migrated.push('ACTIVITY_ARCHIVAL_META');
+    } catch (e3) {}
+  }
+
+  // 4. Institute Batches + Validity + Meta -> INSTITUTE_BATCHES sheet
+  if (settingsLookup['INSTITUTE_BATCHES_JSON'] || settingsLookup['BATCH_VALIDITY_MAP_JSON'] || settingsLookup['INSTITUTE_BATCHES_META']) {
+    try {
+      var existingBatchesSheet = getSheetData('INSTITUTE_BATCHES') || [];
+      if (existingBatchesSheet.length === 0) {
+        var bList = parseReadableSheetData(settingsLookup['INSTITUTE_BATCHES_JSON'], []);
+        var vMap = parseReadableSheetData(settingsLookup['BATCH_VALIDITY_MAP_JSON'], {});
+        var mMap = parseReadableSheetData(settingsLookup['INSTITUTE_BATCHES_META'], {});
+        if (!Array.isArray(bList)) bList = [];
+        for (var bk in vMap) { if (vMap.hasOwnProperty(bk) && bList.indexOf(bk) === -1) bList.push(bk); }
+        for (var mk in mMap) { if (mMap.hasOwnProperty(mk) && bList.indexOf(mk) === -1) bList.push(mk); }
+        if (bList.length > 0) writeInstituteBatchesTabular_(bList, vMap, mMap);
+      } else {
+        removeSettingsKey('INSTITUTE_BATCHES_JSON');
+        removeSettingsKey('BATCH_VALIDITY_MAP_JSON');
+        removeSettingsKey('INSTITUTE_BATCHES_META');
+      }
+      migrated.push('INSTITUTE_BATCHES');
+    } catch (e4) {}
+  }
+
+  // 5. Batch Monitors -> BATCH_MONITORS sheet
+  if (settingsLookup['BATCH_MONITORS_JSON']) {
+    try {
+      var bmExisting = getSheetData('BATCH_MONITORS') || [];
+      if (bmExisting.length === 0) {
+        var rawBm = parseReadableSheetData(settingsLookup['BATCH_MONITORS_JSON'], {});
+        if (rawBm && typeof rawBm === 'object' && Object.keys(rawBm).length > 0) {
+          writeBatchMonitorsTabular_(rawBm);
+        }
+      } else {
+        removeSettingsKey('BATCH_MONITORS_JSON');
+      }
+      migrated.push('BATCH_MONITORS');
+    } catch (e5) {}
+  }
+
+  // 6. Date-Specific Banners -> DATE_BANNERS sheet
+  if (settingsLookup['DATE_SPECIFIC_BANNERS_JSON']) {
+    try {
+      var dbExisting = getSheetData('DATE_BANNERS') || [];
+      if (dbExisting.length === 0) {
+        var rawDb = parseReadableSheetData(settingsLookup['DATE_SPECIFIC_BANNERS_JSON'], []);
+        if (Array.isArray(rawDb) && rawDb.length > 0) {
+          handleUpdateDateSpecificBanners({ banners: rawDb });
+        }
+      } else {
+        removeSettingsKey('DATE_SPECIFIC_BANNERS_JSON');
+      }
+      migrated.push('DATE_BANNERS');
+    } catch (e6) {}
+  }
+
+  // 7. Dashboard Custom Banner -> DASHBOARD_BANNERS sheet
+  if (settingsLookup['DASHBOARD_CUSTOM_BANNER_JSON']) {
+    try {
+      var dcbExisting = getSheetData('DASHBOARD_BANNERS') || [];
+      if (dcbExisting.length === 0) {
+        var rawDcb = parseReadableSheetData(settingsLookup['DASHBOARD_CUSTOM_BANNER_JSON'], null);
+        if (rawDcb && typeof rawDcb === 'object') {
+          handleUpdateDashboardCustomBanner(rawDcb);
+        }
+      } else {
+        removeSettingsKey('DASHBOARD_CUSTOM_BANNER_JSON');
+      }
+      migrated.push('DASHBOARD_BANNERS');
+    } catch (e7) {}
+  }
+
+  // 8. Scheduled Live Tests -> SCHEDULED_LIVE_TESTS sheet
+  if (settingsLookup['SCHEDULED_LIVE_TESTS_JSON']) {
+    try {
+      var ltExisting = getSheetData('SCHEDULED_LIVE_TESTS') || [];
+      if (ltExisting.length === 0) {
+        var rawLt = parseReadableSheetData(settingsLookup['SCHEDULED_LIVE_TESTS_JSON'], []);
+        if (Array.isArray(rawLt) && rawLt.length > 0) {
+          handleSaveScheduledLiveTests({ liveTests: rawLt, skipTelegramPing: true });
+        }
+      } else {
+        removeSettingsKey('SCHEDULED_LIVE_TESTS_JSON');
+      }
+      migrated.push('SCHEDULED_LIVE_TESTS');
+    } catch (e8) {}
+  }
+
+  // 9. Fee Config -> FEE_PLANS + FEE_COUPONS + scalar FEE_* keys
+  if (settingsLookup['FEE_CONFIG_SETTINGS']) {
+    try {
+      var feeExisting = getSheetData('FEE_PLANS') || [];
+      if (feeExisting.length === 0) {
+        var parsedFee = parseFeeConfigSettings(settingsRows);
+        writeFeeConfigTabular_(parsedFee);
+      } else {
+        removeSettingsKey('FEE_CONFIG_SETTINGS');
+      }
+      migrated.push('FEE_CONFIG');
+    } catch (e9) {}
+  }
+
+  // 10. Franchise Branches -> FRANCHISE_BRANCHES sheet
+  if (settingsLookup['FRANCHISE_BRANCHES_JSON']) {
+    try {
+      var fbExisting = getSheetData('FRANCHISE_BRANCHES') || [];
+      if (fbExisting.length === 0) {
+        var rawFb = parseReadableSheetData(settingsLookup['FRANCHISE_BRANCHES_JSON'], []);
+        if (Array.isArray(rawFb) && rawFb.length > 0) {
+          handleSaveFranchiseBranches({ branches: rawFb });
+        }
+      } else {
+        removeSettingsKey('FRANCHISE_BRANCHES_JSON');
+      }
+      migrated.push('FRANCHISE_BRANCHES');
+    } catch (e10) {}
+  }
+
+  // 11. Shorthand Pad Annotations -> SHORTHAND_ANNOTATIONS sheet
+  if (settingsLookup['SHORTHAND_PAD_ANNOTATIONS_JSON']) {
+    try {
+      var saExisting = getSheetData('SHORTHAND_ANNOTATIONS') || [];
+      if (saExisting.length === 0) {
+        var rawSa = parseReadableSheetData(settingsLookup['SHORTHAND_PAD_ANNOTATIONS_JSON'], {});
+        var saRows = [];
+        if (rawSa && typeof rawSa === 'object') {
+          for (var sak in rawSa) {
+            if (!rawSa.hasOwnProperty(sak) || !rawSa[sak]) continue;
+            var sai = rawSa[sak];
+            saRows.push({
+              'PadKey': sak,
+              'PadID': sai.padId || '-',
+              'TestID': sai.testId || '-',
+              'StudentID': sai.studentId || '-',
+              'ReviewerID': sai.reviewerId || '-',
+              'ReviewerName': sai.reviewerName || sai.AnnotatedBy || '-',
+              'ReviewerRole': sai.reviewerRole || 'monitor',
+              'OverlayUrl': sai.overlayUrl || '-',
+              'Remarks': sai.remarks || sai.FeedbackNote || '-',
+              'StrokesCount': Number(sai.strokesCount || 0) || 0,
+              'AnnotationSummary': sai.annotationSummary || '-',
+              'UpdatedAt': sai.updatedAt || new Date().toISOString()
+            });
+          }
+          if (saRows.length > 0) replaceSheetTabularRows('SHORTHAND_ANNOTATIONS', saRows);
+        }
+      }
+      removeSettingsKey('SHORTHAND_PAD_ANNOTATIONS_JSON');
+      migrated.push('SHORTHAND_ANNOTATIONS');
+    } catch (e11) {}
+  }
+
+  // 12. Batch Group Messages + Replies + Polls -> BATCH_MESSAGES, BATCH_MESSAGE_REPLIES, BATCH_POLL_OPTIONS, BATCH_POLL_VOTES
+  if (settingsLookup['BATCH_GROUP_MESSAGES_JSON']) {
+    try {
+      var rawMsgs = parseReadableSheetData(settingsLookup['BATCH_GROUP_MESSAGES_JSON'], []);
+      if (Array.isArray(rawMsgs) && rawMsgs.length > 0) {
+        var bmSheet = getOrCreateSheet('BATCH_MESSAGES');
+        var bmExistingRows = getSheetData('BATCH_MESSAGES') || [];
+        var existingMsgIds = {};
+        for (var em = 0; em < bmExistingRows.length; em++) {
+          existingMsgIds[String(bmExistingRows[em].MessageID || '').trim()] = true;
+        }
+        var replySheet = getOrCreateSheet('BATCH_MESSAGE_REPLIES');
+        var optSheet = getOrCreateSheet('BATCH_POLL_OPTIONS');
+        var voteSheet = getOrCreateSheet('BATCH_POLL_VOTES');
+        for (var mi = rawMsgs.length - 1; mi >= 0; mi--) {
+          var mg = rawMsgs[mi] || {};
+          var mid = String(mg.id || ('BMSG-' + mi));
+          if (!existingMsgIds[mid]) {
+            appendMappedSheetRow(bmSheet, 'BATCH_MESSAGES', {
+              'MessageID': mid,
+              'BatchName': String(mg.batchName || mg.batch || 'General Batch'),
+              'AuthorID': String(mg.authorId || mg.senderId || '-'),
+              'AuthorName': String(mg.authorName || mg.senderName || 'Member'),
+              'AuthorRole': String(mg.authorRole || mg.senderRole || 'Student'),
+              'Visibility': String(mg.visibility || 'directive'),
+              'RecipientMonitorID': String(mg.recipientMonitorId || '-'),
+              'StudentUserID': String(mg.studentUserId || '-'),
+              'StudentUserName': String(mg.studentUserName || '-'),
+              'Tag': String(mg.tag || mg.msgType || 'discussion'),
+              'Pinned': (mg.pinned || mg.isPinned) ? 'Yes' : 'No',
+              'Message': safeSheetCellValue(String(mg.message || mg.messageText || '-'), 45000),
+              'TargetWPM': defaultDash(mg.targetWpm),
+              'TargetAcc': defaultDash(mg.targetAcc),
+              'TargetDeadline': defaultDash(mg.targetDeadline),
+              'RepliesJson': '-',
+              'Status': String(mg.status || 'published'),
+              'Timestamp': String(mg.timestamp || mg.createdAt || new Date().toISOString()),
+              'PollStartTime': defaultDash(mg.pollStartTime),
+              'PollEndTime': defaultDash(mg.pollEndTime),
+              'AllowMultiple': mg.allowMultiple ? 'Yes' : 'No'
+            });
+            if (Array.isArray(mg.replies)) {
+              for (var ri = 0; ri < mg.replies.length; ri++) {
+                var rp = mg.replies[ri] || {};
+                appendMappedSheetRow(replySheet, 'BATCH_MESSAGE_REPLIES', {
+                  'ReplyID': String(rp.replyId || ('RPL-' + mid + '-' + ri)),
+                  'MessageID': mid,
+                  'BatchName': String(mg.batchName || mg.batch || 'General Batch'),
+                  'AuthorID': String(rp.authorId || '-'),
+                  'AuthorName': String(rp.authorName || 'Member'),
+                  'AuthorRole': String(rp.authorRole || 'Student'),
+                  'Text': safeSheetCellValue(String(rp.message || '-'), 45000),
+                  'Timestamp': String(rp.timestamp || new Date().toISOString())
+                });
+              }
+            }
+            if (Array.isArray(mg.pollOptions)) {
+              for (var oi = 0; oi < mg.pollOptions.length; oi++) {
+                var po = mg.pollOptions[oi] || {};
+                var oid = String(po.id || ('OPT-' + (oi + 1)));
+                appendMappedSheetRow(optSheet, 'BATCH_POLL_OPTIONS', {
+                  'OptionID': oid,
+                  'MessageID': mid,
+                  'OptionText': String(po.text || '-'),
+                  'SortOrder': oi + 1
+                });
+                if (Array.isArray(po.votes)) {
+                  for (var vi = 0; vi < po.votes.length; vi++) {
+                    var vt = po.votes[vi];
+                    var vUid = typeof vt === 'string' ? vt : String((vt && vt.userId) || '');
+                    if (!vUid) continue;
+                    appendMappedSheetRow(voteSheet, 'BATCH_POLL_VOTES', {
+                      'VoteID': 'VT-' + mid + '-' + oid + '-' + vi,
+                      'MessageID': mid,
+                      'OptionID': oid,
+                      'VoterID': vUid,
+                      'VoterName': typeof vt === 'string' ? 'Student' : String((vt && vt.userName) || 'Student'),
+                      'VotedAt': typeof vt === 'string' ? new Date().toISOString() : String((vt && vt.votedAt) || new Date().toISOString())
+                    });
+                  }
+                }
+              }
+            }
+          }
+        }
+        invalidateSheetCache('BATCH_MESSAGES');
+        invalidateSheetCache('BATCH_MESSAGE_REPLIES');
+        invalidateSheetCache('BATCH_POLL_OPTIONS');
+        invalidateSheetCache('BATCH_POLL_VOTES');
+      }
+      removeSettingsKey('BATCH_GROUP_MESSAGES_JSON');
+      migrated.push('BATCH_MESSAGES');
+    } catch (e12) {}
+  }
+
+  // 13. Backfill USERS.VisiblePassword & USERS.DailyGoalTarget from existing data
+  try {
+    var userSheet = DbConnectionManager.getSheet('USERS');
+    if (userSheet) {
+      var uRows = getSheetData('USERS') || [];
+      var latestGoalByUid = {};
+      var dgSheet = DbConnectionManager.getSheet('DAILY_GOALS');
+      if (dgSheet) {
+        var dgData = dgSheet.getDataRange().getValues();
+        for (var di = 1; di < dgData.length; di++) {
+          var dUid = String(dgData[di][1] || '').trim();
+          var dTgt = parseInt(dgData[di][4], 10);
+          if (dUid && !isNaN(dTgt) && dTgt >= 50) latestGoalByUid[dUid] = dTgt;
+        }
+      }
+      var userPatched = 0;
+      for (var ui = 0; ui < uRows.length; ui++) {
+        var u = uRows[ui];
+        var uid = String(u.UserID || '').trim();
+        if (!uid) continue;
+        var patch = {};
+        var curVis = String(u.VisiblePassword || '').trim();
+        if (!curVis || curVis === '-') {
+          var rawP = String(u.Password || '').trim();
+          var legPrefs = (u.UserPreferencesJson && u.UserPreferencesJson !== '-') ? parseReadableSheetData(u.UserPreferencesJson, {}) : {};
+          var foundVis = (legPrefs && legPrefs.adminVisiblePassword && !isHashedPassword(legPrefs.adminVisiblePassword))
+            ? String(legPrefs.adminVisiblePassword).trim()
+            : ((rawP && rawP !== '-' && !isHashedPassword(rawP)) ? rawP : '');
+          if (foundVis) patch['VisiblePassword'] = foundVis;
+        }
+        var curGoal = parseInt(u.DailyGoalTarget || 0, 10);
+        if ((isNaN(curGoal) || curGoal < 50) && latestGoalByUid[uid]) {
+          patch['DailyGoalTarget'] = latestGoalByUid[uid];
+        }
+        if (Object.keys(patch).length > 0) {
+          setRowNamedColumns(userSheet, 'USERS', ui + 2, patch);
+          userPatched++;
+        }
+      }
+      if (userPatched > 0) invalidateSheetCache('USERS');
+      migrated.push('USERS_BACKFILL(' + userPatched + ')');
+    }
+  } catch (e13) {}
+
+  // 14. Migrate legacy USER_CLOUD_STATE packed cells -> clean 1-value-per-cell user sheets
+  try {
+    var csSheet = DbConnectionManager.getSheet('USER_CLOUD_STATE');
+    if (csSheet) {
+      var csData = csSheet.getDataRange().getValues();
+      if (csData.length > 1) {
+        var csHdrs = csData[0].map(function(h) { return String(h || '').trim(); });
+        var hasLegacyCols = csHdrs.indexOf('StudyPlannerJson') !== -1 || csHdrs.indexOf('WeakWordsJson') !== -1 || csHdrs.indexOf('OtherPrefsJson') !== -1;
+        if (hasLegacyCols) {
+          var colI = function(nm) { return csHdrs.indexOf(nm); };
+          var cUid = colI('UserID');
+          var cTheme = colI('Theme');
+          var cHeat = colI('HeatmapEnabled');
+          var cPlan = colI('StudyPlannerJson');
+          var cWeak = colI('WeakWordsJson');
+          var cSaved = colI('CbtSavedJson');
+          var cMist = colI('CbtMistakesJson');
+          var cOther = colI('OtherPrefsJson');
+          for (var r = 1; r < csData.length; r++) {
+            var rUid = String(csData[r][cUid] || '').trim();
+            if (!rUid || rUid === '-') continue;
+            var mergedCloud = {};
+            if (cTheme !== -1 && csData[r][cTheme] && csData[r][cTheme] !== '-') mergedCloud.theme = String(csData[r][cTheme]);
+            if (cHeat !== -1 && csData[r][cHeat] !== '' && csData[r][cHeat] !== '-') mergedCloud.heatmapEnabled = String(csData[r][cHeat]).toLowerCase() === 'yes' || String(csData[r][cHeat]).toLowerCase() === 'true';
+            if (cPlan !== -1 && csData[r][cPlan] && csData[r][cPlan] !== '-') mergedCloud.weeklyStudyPlanner = parseReadableSheetData(csData[r][cPlan], null);
+            if (cWeak !== -1 && csData[r][cWeak] && csData[r][cWeak] !== '-') mergedCloud.weakWordsVault = parseReadableSheetData(csData[r][cWeak], []);
+            if (cSaved !== -1 && csData[r][cSaved] && csData[r][cSaved] !== '-') mergedCloud.cbtSavedMcqs = parseReadableSheetData(csData[r][cSaved], []);
+            if (cMist !== -1 && csData[r][cMist] && csData[r][cMist] !== '-') mergedCloud.cbtMistakeBank = parseReadableSheetData(csData[r][cMist], []);
+            if (cOther !== -1 && csData[r][cOther] && csData[r][cOther] !== '-') {
+              var oth = parseReadableSheetData(csData[r][cOther], {});
+              if (oth && typeof oth === 'object') {
+                for (var ok in oth) { if (oth.hasOwnProperty(ok) && mergedCloud[ok] === undefined) mergedCloud[ok] = oth[ok]; }
+              }
+            }
+            if (Object.keys(mergedCloud).length > 0) {
+              writeUserCloudStateRow(rUid, mergedCloud);
+            }
+          }
+          migrated.push('USER_CLOUD_STATE');
+        }
+      }
+    }
+  } catch (e14) {}
+
+  // 15. Migrate legacy MATERIALS.ExtraMetaJson -> clean scalar columns & MATERIAL_AUDIO_TRACKS
+  try {
+    var matSheet = DbConnectionManager.getSheet('MATERIALS');
+    if (matSheet) {
+      var mData = matSheet.getDataRange().getValues();
+      if (mData.length > 1) {
+        var mHdrs = ensureSheetHeadersCached(matSheet, 'MATERIALS');
+        var idxMeta = mHdrs.indexOf('ExtraMetaJson');
+        var matMigrated = 0;
+        if (idxMeta !== -1) {
+          for (var mr = 1; mr < mData.length; mr++) {
+            var mId = String(mData[mr][0] || '').trim();
+            var rawMeta = String(mData[mr][idxMeta] || '').trim();
+            if (!mId || !rawMeta || rawMeta === '-') continue;
+            var metaObj = parseReadableSheetData(rawMeta, {});
+            if (metaObj && typeof metaObj === 'object' && !Array.isArray(metaObj)) {
+              var mPatch = { 'ExtraMetaJson': '-' };
+              if (metaObj.TargetBatch) mPatch['TargetBatch'] = String(metaObj.TargetBatch);
+              if (metaObj.Description) mPatch['Description'] = String(metaObj.Description);
+              if (metaObj.CbtEvalRuleKey) mPatch['CbtEvalRule'] = String(metaObj.CbtEvalRuleKey);
+              if (metaObj.QuestionsCount !== undefined) mPatch['QuestionsCount'] = metaObj.QuestionsCount;
+              if (metaObj.MediaStartTime) mPatch['AudioStartTime'] = formatAudioMmSsForSheetWrite(metaObj.MediaStartTime);
+              if (metaObj.MediaEndTime) mPatch['AudioEndTime'] = formatAudioMmSsForSheetWrite(metaObj.MediaEndTime);
+              if (metaObj.PublishAt) mPatch['PublishAt'] = String(metaObj.PublishAt);
+              if (metaObj.ExpireAt) mPatch['ExpireAt'] = String(metaObj.ExpireAt);
+              if (metaObj.AutoDeleteDays) mPatch['AutoDeleteDays'] = String(metaObj.AutoDeleteDays);
+              if (metaObj.AutoDeleteAt) mPatch['AutoDeleteAt'] = String(metaObj.AutoDeleteAt);
+              setRowNamedColumns(matSheet, 'MATERIALS', mr + 1, mPatch);
+              if (Array.isArray(metaObj.MergedAudioTracks) && metaObj.MergedAudioTracks.length > 0) {
+                saveMaterialAudioTracksTabular_(mId, metaObj.MergedAudioTracks);
+              }
+              matMigrated++;
+            }
+          }
+          if (matMigrated > 0) invalidateSheetCache('MATERIALS');
+          migrated.push('MATERIALS(' + matMigrated + ')');
+        }
+      }
+    }
+  } catch (e15) {}
+
+  try {
+    if (props) props.setProperty('RP_TABULAR_V2_MIGRATED', 'DONE');
+    SpreadsheetApp.flush();
+  } catch (eEnd) {}
+
+  return {
+    success: true,
+    migrated: migrated,
+    message: 'Migrated existing Google Sheet data to clean 1-value-per-cell tabular layout (' + (migrated.length ? migrated.join(', ') : 'Already clean') + '). EVALUATION_RULES preserved untouched.'
+  };
+}
+
+function handleRunTabularSheetMigration(payload) {
+  return migrateLegacyJsonToTabularSheetsOnce_(true);
 }

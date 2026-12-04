@@ -302,6 +302,7 @@ body.mobile-exam-focus-mode #active-test-modal #active-test-footer-bar .btn {
     #videocourse-grid,
     #audio-grid,
     #cbttest-grid,
+    #typingtest-grid,
     #learning-uploaded-exercises-grid,
     #words-grid,
     #pitman-grid,
@@ -310,15 +311,15 @@ body.mobile-exam-focus-mode #active-test-modal #active-test-footer-bar .btn {
     #dedicated-livetests-grid,
     #buy-plans-catalog-grid {
       display: grid !important;
-      grid-template-columns: repeat(auto-fill, minmax(195px, 238px)) !important;
-      gap: 12px !important;
+      grid-template-columns: repeat(auto-fill, minmax(176px, 208px)) !important;
+      gap: 11px !important;
       align-items: stretch !important;
       justify-content: start !important;
     }
 
     #batch-polls-list-container {
       display: grid !important;
-      grid-template-columns: repeat(auto-fill, minmax(255px, 320px)) !important;
+      grid-template-columns: repeat(auto-fill, minmax(240px, 300px)) !important;
       gap: 12px !important;
       align-items: stretch !important;
       justify-content: start !important;
@@ -331,6 +332,7 @@ body.mobile-exam-focus-mode #active-test-modal #active-test-footer-bar .btn {
       #videocourse-grid,
       #audio-grid,
       #cbttest-grid,
+      #typingtest-grid,
       #learning-uploaded-exercises-grid,
       #words-grid,
       #pitman-grid,
@@ -338,8 +340,8 @@ body.mobile-exam-focus-mode #active-test-modal #active-test-footer-bar .btn {
       #typing-step-4-passage-cards,
       #dedicated-livetests-grid,
       #buy-plans-catalog-grid {
-        grid-template-columns: repeat(auto-fill, minmax(168px, 1fr)) !important;
-        gap: 10px !important;
+        grid-template-columns: repeat(auto-fill, minmax(156px, 1fr)) !important;
+        gap: 9px !important;
       }
 
       #batch-polls-list-container {
@@ -354,6 +356,7 @@ body.mobile-exam-focus-mode #active-test-modal #active-test-footer-bar .btn {
       #videocourse-grid,
       #audio-grid,
       #cbttest-grid,
+      #typingtest-grid,
       #learning-uploaded-exercises-grid,
       #words-grid,
       #pitman-grid,
@@ -371,6 +374,7 @@ body.mobile-exam-focus-mode #active-test-modal #active-test-footer-bar .btn {
     #videocourse-grid > .card,
     #audio-grid > .card,
     #cbttest-grid > .card,
+    #typingtest-grid > .card,
     #learning-uploaded-exercises-grid > .card,
     #words-grid > .card,
     #pitman-grid > .card,
@@ -378,14 +382,14 @@ body.mobile-exam-focus-mode #active-test-modal #active-test-footer-bar .btn {
     #typing-step-4-passage-cards > .card,
     #dedicated-livetests-grid > .card,
     #buy-plans-catalog-grid > .card {
-      padding: 10px 11px !important;
+      padding: 9px 10px !important;
       border-radius: 10px !important;
       justify-content: space-between !important;
       gap: 6px !important;
       margin-bottom: 0 !important;
       min-width: 0 !important;
       width: 100% !important;
-      max-width: 260px !important;
+      max-width: 212px !important;
     }
 
     @media (max-width: 768px) {
@@ -395,6 +399,7 @@ body.mobile-exam-focus-mode #active-test-modal #active-test-footer-bar .btn {
       #videocourse-grid > .card,
       #audio-grid > .card,
       #cbttest-grid > .card,
+      #typingtest-grid > .card,
       #learning-uploaded-exercises-grid > .card,
       #words-grid > .card,
       #pitman-grid > .card,
@@ -402,7 +407,7 @@ body.mobile-exam-focus-mode #active-test-modal #active-test-footer-bar .btn {
       #typing-step-4-passage-cards > .card,
       #dedicated-livetests-grid > .card,
       #buy-plans-catalog-grid > .card {
-        max-width: none !important;
+        max-width: 240px !important;
       }
     }
 

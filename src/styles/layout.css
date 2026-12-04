@@ -2,33 +2,60 @@
 
 body { background-color: var(--background); color: var(--text); min-height: 100vh; display: flex; flex-direction: column; overflow-x: hidden; transition: background-color 0.25s, color 0.25s; position: relative; letter-spacing: -0.005em; }
 
-header { background-color: var(--surface); border-bottom: 1px solid var(--border); position: sticky; top: 0; z-index: 3600; box-shadow: 0 2px 10px var(--shadow); }
+#app-root {
+      min-height: 100vh;
+      width: 100%;
+      display: flex;
+      flex-direction: column;
+      flex: 1 0 auto;
+    }
+
+header {
+      background-color: var(--surface);
+      border-bottom: 1px solid var(--border);
+      position: sticky;
+      top: 0;
+      z-index: 3600;
+      box-shadow: 0 2px 10px var(--shadow);
+      transition: box-shadow 0.2s ease, background-color 0.2s ease;
+    }
+
+header.rp-header-scrolled {
+      background-color: color-mix(in srgb, var(--surface) 94%, transparent);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      box-shadow: 0 6px 20px -8px rgba(15, 23, 42, 0.16);
+    }
 
 .nav-tabs {
       position: fixed;
-      top: 62px;
-      bottom: 14px;
-      left: 14px;
-      width: 282px;
-      max-width: calc(100vw - 28px);
+      top: var(--rp-header-bottom, 58px);
+      bottom: 0;
+      left: 0;
+      width: 268px;
+      max-width: min(86vw, 290px);
       height: auto !important;
-      max-height: calc(100dvh - 76px) !important;
+      max-height: calc(100dvh - var(--rp-header-bottom, 58px)) !important;
       overflow-y: auto;
       overscroll-behavior: contain;
       -webkit-overflow-scrolling: touch;
       background: var(--surface);
-      border: 1px solid var(--border);
-      border-radius: 16px;
-      box-shadow: 0 18px 42px -12px rgba(15, 23, 42, 0.22), 0 0 0 1px rgba(15, 23, 42, 0.03);
+      border-top: none;
+      border-left: none;
+      border-bottom: none;
+      border-right: 1px solid var(--border);
+      border-radius: 0;
+      box-shadow: 6px 10px 28px -14px rgba(15, 23, 42, 0.22);
       padding: 12px 12px 24px 12px !important;
       display: none;
       flex-direction: column;
       gap: 4px;
       list-style: none;
-      z-index: 3700;
+      z-index: 3550;
       scrollbar-width: thin;
       scrollbar-color: rgba(100, 116, 139, 0.28) transparent;
-      animation: navMenuFadeIn 0.18s cubic-bezier(0.16, 1, 0.3, 1);
+      animation: navMenuFadeIn 0.16s cubic-bezier(0.16, 1, 0.3, 1);
+      transition: top 0.12s ease-out, max-height 0.12s ease-out;
     }
 
 .nav-tabs::-webkit-scrollbar {
@@ -64,22 +91,37 @@ header { background-color: var(--surface); border-bottom: 1px solid var(--border
       animation: viewSmoothTransition 0.24s ease-out;
     }
 
-main { max-width: 1200px; margin: 0 auto; padding: 16px; flex: 1; width: 100%; position: relative; z-index: 2; transition: padding-left 0.25s ease; }
-
-footer { 
-      background: var(--surface); 
-      border-top: 1px solid var(--border); 
-      padding: 12px 24px; 
-      margin-top: 30px; 
-      font-size: 12px; 
-      color: var(--text-muted); 
-      display: flex; 
-      align-items: center; 
-      justify-content: space-between; 
-      flex-wrap: wrap; 
-      gap: 12px; 
+main {
+      max-width: 1240px;
+      margin: 0 auto;
+      padding: 16px;
+      flex: 1 0 auto;
+      width: 100%;
       position: relative;
       z-index: 2;
+      transition: padding-left 0.25s ease;
+    }
+
+footer {
+      background: var(--surface);
+      border-top: 1px solid var(--border);
+      padding: 10px 24px;
+      margin-top: auto;
+      width: 100%;
+      max-width: none !important;
+      flex: 0 0 auto;
+      min-height: 0;
+      height: auto;
+      font-size: 12px;
+      color: var(--text-muted);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 10px;
+      position: relative;
+      z-index: 2;
+      box-sizing: border-box;
     }
 
 body.dark-mode .section-subtab-btn,

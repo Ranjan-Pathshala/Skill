@@ -114,19 +114,24 @@ code, pre, .mono-num { font-family: 'JetBrains Mono', monospace; font-variant-nu
 .brand-title { font-size: 17px; font-weight: 800; color: var(--secondary); background: linear-gradient(135deg, var(--primary), #1e40af); -webkit-background-clip: text; -webkit-text-fill-color: transparent; }
 
 @media (min-width: 1024px) {
-      body.laptop-menu-docked main#app-viewport,
-      body.laptop-menu-docked footer {
-        padding-left: 312px;
+      body.laptop-menu-docked main#app-viewport {
+        padding-left: 288px;
         max-width: 1520px;
         transition: padding-left 0.22s cubic-bezier(0.16, 1, 0.3, 1);
       }
+      body.laptop-menu-docked footer {
+        padding-left: 288px;
+        max-width: none !important;
+        transition: padding-left 0.22s cubic-bezier(0.16, 1, 0.3, 1);
+      }
       .nav-tabs {
-        top: 64px;
-        bottom: 14px;
-        left: 14px;
-        width: 282px;
+        top: var(--rp-header-bottom, 58px);
+        bottom: 0;
+        left: 0;
+        width: 268px;
         height: auto !important;
-        max-height: calc(100dvh - 78px) !important;
+        max-height: calc(100dvh - var(--rp-header-bottom, 58px)) !important;
+        border-radius: 0;
       }
     }
 
@@ -1043,13 +1048,13 @@ img { max-width: 100%; height: auto; }
     }
 
 .grid-cards:not([style*="grid-template-columns"]) {
-      grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)) !important;
-      gap: 12px !important;
+      grid-template-columns: repeat(auto-fill, minmax(176px, 208px)) !important;
+      gap: 11px !important;
     }
 
 .video-grid-cards {
-      grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)) !important;
-      gap: 12px !important;
+      grid-template-columns: repeat(auto-fill, minmax(176px, 208px)) !important;
+      gap: 11px !important;
     }
 
 .card-thumb {

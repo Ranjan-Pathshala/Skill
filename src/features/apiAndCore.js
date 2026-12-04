@@ -704,7 +704,12 @@ export function hydrateFastPortalCache() {
               portalState.allTestHistoryList = portalState.currentUser
                 ? filterRecordsForCurrentUser(parsed.allTestHistoryList, portalState.currentUser)
                 : parsed.allTestHistoryList;
-              if (portalState.globalData) portalState.globalData.history = portalState.allTestHistoryList;
+              if (portalState.globalData) {
+                portalState.globalData.userHistory = portalState.allTestHistoryList;
+                if (!Array.isArray(portalState.globalData.history) || portalState.globalData.history.length === 0) {
+                  portalState.globalData.history = portalState.allTestHistoryList;
+                }
+              }
             }
             if (portalState.globalData && Array.isArray(portalState.globalData.userFeeReceipts) && portalState.currentUser) {
               portalState.globalData.userFeeReceipts = filterRecordsForCurrentUser(portalState.globalData.userFeeReceipts, portalState.currentUser);
@@ -820,88 +825,148 @@ window.buildRpEmptyStateHtml = function(title, description, actionLabel, actionO
     };
 
 export let _cloudSyncDebounceTimer = null;
+let _pendingCloudPartialState = {};
 
-export function syncUserCloudStateToBackend(partialState = {}) {
+function _buildFullCloudStatePayload(extraPartial = {}) {
+      const cu = portalState.currentUser || {};
+      const uidRaw = String(cu.userId || cu.UserID || '').trim();
+      const scopeUid = String(cu.userId || cu.UserID || cu.email || cu.Email || '').trim().toLowerCase();
+      if (!uidRaw || !scopeUid || scopeUid === 'guest') return null;
+
+      const prefs = typeof getUserCustomPreferences === 'function' ? getUserCustomPreferences() : {};
+      const theme = localStorage.getItem('steno_theme') || 'light';
+      const heatmapOn = window.isKeystrokeLatencyHeatmapEnabled !== false;
+      const dailyGoalRaw = localStorage.getItem(`rp_daily_goal_${uidRaw}`);
+      const dailyGoalTarget = dailyGoalRaw ? (parseInt(dailyGoalRaw, 10) || 0) : 0;
+      const bestStreakRaw = localStorage.getItem(`rp_best_streak_${uidRaw}`);
+      const bestStreak = bestStreakRaw ? (parseInt(bestStreakRaw, 10) || 0) : 0;
+      let pinnedRules = null;
+      try {
+        const rawPins = localStorage.getItem('steno_pinned_eval_rules');
+        if (rawPins) {
+          const parsedPins = JSON.parse(rawPins);
+          if (Array.isArray(parsedPins)) pinnedRules = parsedPins.slice(0, 60);
+        }
+      } catch (e) {}
+
+      let weakOutlinesVault = null;
+      let cbtBookmarkedMcqs = null;
+      let cbtMistakeBank = null;
+      let weeklyStudyPlanner = null;
+      try {
+        const rawV = localStorage.getItem(`rp_skill_weak_outlines_vault_v1::${scopeUid}`);
+        if (rawV) {
+          const parsedV = JSON.parse(rawV);
+          if (Array.isArray(parsedV)) {
+            weakOutlinesVault = parsedV
+              .filter(item => !item?.ownerUserId || String(item.ownerUserId).toLowerCase().trim() === scopeUid)
+              .slice(0, 120);
+          }
+        }
+      } catch (e) {}
+      try {
+        const rawB = localStorage.getItem(`rp_skill_cbt_saved_mcqs_v1::${scopeUid}`);
+        if (rawB) {
+          const parsedB = JSON.parse(rawB);
+          if (Array.isArray(parsedB)) {
+            cbtBookmarkedMcqs = parsedB
+              .filter(item => !item?.ownerUserId || String(item.ownerUserId).toLowerCase().trim() === scopeUid)
+              .slice(0, 120);
+          }
+        }
+      } catch (e) {}
+      try {
+        const rawM = localStorage.getItem(`rp_skill_cbt_mistake_bank_v1::${scopeUid}`);
+        if (rawM) {
+          const parsedM = JSON.parse(rawM);
+          if (Array.isArray(parsedM)) {
+            cbtMistakeBank = parsedM
+              .filter(item => !item?.ownerUserId || String(item.ownerUserId).toLowerCase().trim() === scopeUid)
+              .slice(0, 150);
+          }
+        }
+      } catch (e) {}
+      try {
+        const rawP = localStorage.getItem(`rp_skill_weekly_study_planner_v1::${scopeUid}`);
+        if (rawP) {
+          const parsedP = JSON.parse(rawP);
+          if (parsedP && typeof parsedP === 'object') weeklyStudyPlanner = parsedP;
+        }
+      } catch (e) {}
+
+      const safePartial = (extraPartial && typeof extraPartial === 'object') ? extraPartial : {};
+      return {
+        userId: uidRaw,
+        cloudState: {
+          theme: theme,
+          heatmapOn: heatmapOn,
+          customPrefs: prefs,
+          ownerUserId: scopeUid,
+          ...(dailyGoalTarget >= 50 ? { dailyGoalTarget } : {}),
+          ...(bestStreak > 0 ? { bestStreak } : {}),
+          ...(pinnedRules !== null ? { pinnedRules } : {}),
+          ...(weakOutlinesVault !== null ? { weakOutlinesVault } : {}),
+          ...(cbtBookmarkedMcqs !== null ? { cbtBookmarkedMcqs } : {}),
+          ...(cbtMistakeBank !== null ? { cbtMistakeBank } : {}),
+          ...(weeklyStudyPlanner !== null ? { weeklyStudyPlanner } : {}),
+          updatedAtMs: Date.now(),
+          ...safePartial
+        }
+      };
+    }
+
+export function flushUserCloudStateSyncNow() {
+      if (_cloudSyncDebounceTimer) {
+        clearTimeout(_cloudSyncDebounceTimer);
+        _cloudSyncDebounceTimer = null;
+      }
+      const extra = _pendingCloudPartialState;
+      _pendingCloudPartialState = {};
+      try {
+        const req = _buildFullCloudStatePayload(extra);
+        if (!req) return null;
+        return apiCall('syncUserCloudState', req, true);
+      } catch (e) {
+        return null;
+      }
+    }
+
+export function syncUserCloudStateToBackend(partialState = {}, immediate = false) {
       if (!portalState.currentUser || !portalState.currentUser.userId || portalState.currentUser.userId === 'GUEST') return;
-      if (_cloudSyncDebounceTimer) clearTimeout(_cloudSyncDebounceTimer);
+      let isImmediate = Boolean(immediate);
+      let safeObj = {};
+      if (partialState === true) {
+        isImmediate = true;
+      } else if (partialState && typeof partialState === 'object') {
+        safeObj = partialState;
+      }
+      _pendingCloudPartialState = { ..._pendingCloudPartialState, ...safeObj };
+      if (_cloudSyncDebounceTimer) {
+        clearTimeout(_cloudSyncDebounceTimer);
+        _cloudSyncDebounceTimer = null;
+      }
+      if (isImmediate) {
+        return flushUserCloudStateSyncNow();
+      }
       _cloudSyncDebounceTimer = setTimeout(() => {
-        try {
-          const cu = portalState.currentUser || {};
-          const scopeUid = String(cu.userId || cu.UserID || cu.email || cu.Email || '').trim().toLowerCase();
-          if (!scopeUid || scopeUid === 'guest') return;
-          const prefs = typeof getUserCustomPreferences === 'function' ? getUserCustomPreferences() : {};
-          const theme = localStorage.getItem('steno_theme') || 'light';
-          const heatmapOn = window.isKeystrokeLatencyHeatmapEnabled !== false;
-          let weakOutlinesVault = null;
-          let cbtBookmarkedMcqs = null;
-          let cbtMistakeBank = null;
-          let weeklyStudyPlanner = null;
-          try {
-            const rawV = localStorage.getItem(`rp_skill_weak_outlines_vault_v1::${scopeUid}`);
-            if (rawV) {
-              const parsedV = JSON.parse(rawV);
-              if (Array.isArray(parsedV)) {
-                weakOutlinesVault = parsedV
-                  .filter(item => !item?.ownerUserId || String(item.ownerUserId).toLowerCase().trim() === scopeUid)
-                  .slice(0, 120);
-              }
-            }
-          } catch (e) {}
-          try {
-            const rawB = localStorage.getItem(`rp_skill_cbt_saved_mcqs_v1::${scopeUid}`);
-            if (rawB) {
-              const parsedB = JSON.parse(rawB);
-              if (Array.isArray(parsedB)) {
-                cbtBookmarkedMcqs = parsedB
-                  .filter(item => !item?.ownerUserId || String(item.ownerUserId).toLowerCase().trim() === scopeUid)
-                  .slice(0, 120);
-              }
-            }
-          } catch (e) {}
-          try {
-            const rawM = localStorage.getItem(`rp_skill_cbt_mistake_bank_v1::${scopeUid}`);
-            if (rawM) {
-              const parsedM = JSON.parse(rawM);
-              if (Array.isArray(parsedM)) {
-                cbtMistakeBank = parsedM
-                  .filter(item => !item?.ownerUserId || String(item.ownerUserId).toLowerCase().trim() === scopeUid)
-                  .slice(0, 150);
-              }
-            }
-          } catch (e) {}
-          try {
-            const rawP = localStorage.getItem(`rp_skill_weekly_study_planner_v1::${scopeUid}`);
-            if (rawP) {
-              const parsedP = JSON.parse(rawP);
-              if (parsedP && typeof parsedP === 'object') weeklyStudyPlanner = parsedP;
-            }
-          } catch (e) {}
+        flushUserCloudStateSyncNow();
+      }, 450);
+    }
 
-          const safePartial = (partialState && typeof partialState === 'object') ? partialState : {};
-          const cloudState = {
-            theme: theme,
-            heatmapOn: heatmapOn,
-            customPrefs: prefs,
-            ownerUserId: scopeUid,
-            ...(weakOutlinesVault !== null ? { weakOutlinesVault } : {}),
-            ...(cbtBookmarkedMcqs !== null ? { cbtBookmarkedMcqs } : {}),
-            ...(cbtMistakeBank !== null ? { cbtMistakeBank } : {}),
-            ...(weeklyStudyPlanner !== null ? { weeklyStudyPlanner } : {}),
-            updatedAtMs: Date.now(),
-            ...safePartial
-          };
-          apiCall('syncUserCloudState', {
-            userId: portalState.currentUser.userId,
-            cloudState: cloudState
-          }, true);
-        } catch (e) {}
-      }, 650);
+if (typeof window !== 'undefined' && !window.__rpCloudSyncUnloadBound) {
+      window.__rpCloudSyncUnloadBound = true;
+      window.addEventListener('pagehide', () => {
+        if (_cloudSyncDebounceTimer) {
+          flushUserCloudStateSyncNow();
+        }
+      });
     }
 
 export function applyUserCloudStateFromBackend(cloudState) {
       if (!cloudState || typeof cloudState !== 'object') return;
       try {
         const cu = portalState.currentUser || {};
+        const uidRaw = String(cu.userId || cu.UserID || '').trim();
         const scopeUid = String(cu.userId || cu.UserID || cu.email || cu.Email || '').trim().toLowerCase();
         if (cloudState.theme && (cloudState.theme === 'dark' || cloudState.theme === 'light')) {
           const currentTheme = localStorage.getItem('steno_theme');
@@ -918,9 +983,35 @@ export function applyUserCloudStateFromBackend(cloudState) {
           const merged = { ...existing, ...cloudState.customPrefs };
           localStorage.setItem('steno_user_custom_prefs', JSON.stringify(merged));
         }
+        if (Array.isArray(cloudState.pinnedRules)) {
+          try {
+            localStorage.setItem('steno_pinned_eval_rules', JSON.stringify(cloudState.pinnedRules));
+          } catch (e) {}
+        }
         if (!scopeUid || scopeUid === 'guest') return;
         // Guard against applying another user's cloud state payload
         if (cloudState.ownerUserId && String(cloudState.ownerUserId).toLowerCase().trim() !== scopeUid) return;
+
+        // Hydrate Daily Practice Goal target from Google Sheets so it persists across re-login
+        const serverDailyGoal = parseInt(
+          cloudState.dailyGoalTarget ?? cloudState.DailyGoalTarget ?? (cloudState.customPrefs && cloudState.customPrefs.dailyGoalTarget) ?? 0,
+          10
+        );
+        if (uidRaw && serverDailyGoal >= 50 && serverDailyGoal <= 25000) {
+          localStorage.setItem(`rp_daily_goal_${uidRaw}`, String(serverDailyGoal));
+          if (typeof window.renderDailyPracticeGoalUI === 'function') {
+            window.renderDailyPracticeGoalUI();
+          }
+        }
+
+        // Hydrate Best Streak from Google Sheets
+        const serverBestStreak = parseInt(cloudState.bestStreak || 0, 10);
+        if (uidRaw && serverBestStreak > 0) {
+          const localBest = parseInt(localStorage.getItem(`rp_best_streak_${uidRaw}`) || '0', 10) || 0;
+          if (serverBestStreak > localBest) {
+            localStorage.setItem(`rp_best_streak_${uidRaw}`, String(serverBestStreak));
+          }
+        }
 
         const _isLegacySeedWeak = (item) => typeof window.isLegacySeededWeakWordGlobal === 'function' ? window.isLegacySeededWeakWordGlobal(item) : false;
         const _isLegacySeedMcq = (b) => typeof window.isLegacySeededCbtMcqGlobal === 'function' ? window.isLegacySeededCbtMcqGlobal(b) : false;
@@ -985,16 +1076,41 @@ export function applyUserCloudStateFromBackend(cloudState) {
         }
         if (cloudState.weeklyStudyPlanner && typeof cloudState.weeklyStudyPlanner === 'object') {
           const planKey = `rp_skill_weekly_study_planner_v1::${scopeUid}`;
-          let localPlan = {};
-          try { localPlan = JSON.parse(localStorage.getItem(planKey) || '{}'); } catch (e) {}
-          const mergedPlan = {
-            ...cloudState.weeklyStudyPlanner,
-            ...localPlan,
-            completedMap: {
-              ...(cloudState.weeklyStudyPlanner.completedMap || {}),
-              ...(localPlan.completedMap || {})
-            }
-          };
+          const srvPlan = cloudState.weeklyStudyPlanner;
+          let localPlan = null;
+          try {
+            const rawLocal = localStorage.getItem(planKey);
+            if (rawLocal) localPlan = JSON.parse(rawLocal);
+          } catch (e) {}
+          const srvTs = Number(srvPlan.updatedAt || 0);
+          const locTs = Number(localPlan?.updatedAt || 0);
+          const preferLocal = Boolean(localPlan && locTs > srvTs);
+          const mergedCustomByDay = {};
+          const srvCustom = (srvPlan.customTasksByDay && typeof srvPlan.customTasksByDay === 'object') ? srvPlan.customTasksByDay : {};
+          const locCustom = (localPlan && localPlan.customTasksByDay && typeof localPlan.customTasksByDay === 'object') ? localPlan.customTasksByDay : {};
+          const allDays = new Set([...Object.keys(srvCustom), ...Object.keys(locCustom)]);
+          allDays.forEach(dKey => {
+            const byId = new Map();
+            (Array.isArray(srvCustom[dKey]) ? srvCustom[dKey] : []).forEach(t => { if (t && t.id) byId.set(String(t.id), t); });
+            (Array.isArray(locCustom[dKey]) ? locCustom[dKey] : []).forEach(t => { if (t && t.id) byId.set(String(t.id), t); });
+            const arr = Array.from(byId.values());
+            if (arr.length > 0) mergedCustomByDay[dKey] = arr;
+          });
+          const mergedPlan = preferLocal
+            ? {
+                ...srvPlan,
+                ...localPlan,
+                presetLoaded: Boolean(localPlan.presetLoaded || srvPlan.presetLoaded),
+                customTasksByDay: mergedCustomByDay,
+                completedMap: { ...(srvPlan.completedMap || {}), ...(localPlan.completedMap || {}) }
+              }
+            : {
+                ...(localPlan || {}),
+                ...srvPlan,
+                presetLoaded: Boolean(srvPlan.presetLoaded || (localPlan && localPlan.presetLoaded)),
+                customTasksByDay: mergedCustomByDay,
+                completedMap: { ...((localPlan && localPlan.completedMap) || {}), ...(srvPlan.completedMap || {}) }
+              };
           localStorage.setItem(planKey, JSON.stringify(mergedPlan));
           if (typeof window.renderWeeklyStudyPlanner === 'function') window.renderWeeklyStudyPlanner();
         }
@@ -1359,8 +1475,24 @@ export async function syncPortalDataInBackground(force = false) {
                 ? window.mergeManualZeroInvoicesForUser(ownReceipts, portalState.currentUser?.userId)
                 : ownReceipts;
             }
+            if (dashRes.dailyGoal && typeof dashRes.dailyGoal === 'object') {
+              const goalVal = parseInt(dashRes.dailyGoal.targetWords || dashRes.dailyGoal.TargetWords || 0, 10);
+              if (uid && goalVal >= 50 && goalVal <= 25000) {
+                try { localStorage.setItem(`rp_daily_goal_${uid}`, String(goalVal)); } catch (e) {}
+              }
+            }
+            if (typeof dashRes.autoWeeklyReportAll === 'boolean') {
+              try {
+                localStorage.setItem('rp_admin_auto_weekly_report_all', dashRes.autoWeeklyReportAll ? 'true' : 'false');
+                const wkChk = document.getElementById('admin-auto-weekly-report-all-chk');
+                if (wkChk) wkChk.checked = dashRes.autoWeeklyReportAll;
+              } catch (e) {}
+            }
             if (dashRes.userCloudState && typeof applyUserCloudStateFromBackend === 'function') {
               applyUserCloudStateFromBackend(dashRes.userCloudState);
+            }
+            if (typeof window.renderDailyPracticeGoalUI === 'function') {
+              try { window.renderDailyPracticeGoalUI(); } catch (e) {}
             }
             if (Array.isArray(dashRes.materials)) {
               const incomingMats = dashRes.materials.map(normalizeMaterialRecord);
@@ -1404,6 +1536,13 @@ export async function syncPortalDataInBackground(force = false) {
             if (Array.isArray(dashRes.batchGroupMessages)) {
               portalState.globalData.batchGroupMessages = dashRes.batchGroupMessages;
             }
+            if (Array.isArray(dashRes.leaderboardHistory) && dashRes.leaderboardHistory.length > 0) {
+              portalState.globalData.leaderboardHistory = dashRes.leaderboardHistory;
+              portalState.globalData.history = dashRes.leaderboardHistory;
+            } else if (Array.isArray(dashRes.history) && dashRes.history.length > 0) {
+              portalState.globalData.leaderboardHistory = dashRes.history;
+              portalState.globalData.history = dashRes.history;
+            }
             if (Array.isArray(dashRes.userHistory)) {
               const reversed = dashRes.userHistory.slice().reverse();
               const filteredOwn = portalState.currentUser
@@ -1414,7 +1553,9 @@ export async function syncPortalDataInBackground(force = false) {
                 portalState.allTestHistoryList
               );
               portalState.globalData.userHistory = portalState.allTestHistoryList;
-              portalState.globalData.history = portalState.allTestHistoryList;
+              if (!Array.isArray(portalState.globalData.history) || portalState.globalData.history.length === 0) {
+                portalState.globalData.history = portalState.allTestHistoryList;
+              }
             }
             if (dashRes.telegramConfig && typeof dashRes.telegramConfig === 'object' && typeof window.hydrateTelegramConfigFromServer === 'function') {
               try { window.hydrateTelegramConfigFromServer(dashRes.telegramConfig); } catch (e) {}
@@ -3797,7 +3938,6 @@ window.loadUserHistoryServerPage = async function (resetCursor = true) {
         });
       }
       if (typeof portalState.globalData !== 'undefined' && portalState.globalData) {
-        portalState.globalData.history = portalState.allTestHistoryList;
         portalState.globalData.userHistory = portalState.allTestHistoryList;
       }
       window._rpUserHistoryCursorState.nextCursor = res.nextCursor;
@@ -4035,23 +4175,7 @@ window.rpAudioCacheManager = (function () {
   })();
 
 window.syncExtendedCloudStateToSheets = function () {
-    const cu = typeof portalState.currentUser !== 'undefined' ? portalState.currentUser : null;
-    if (!cu || !cu.userId || typeof apiCall !== 'function') return;
-    const scopeUid = String(cu.userId || cu.email || '').trim().toLowerCase();
-    if (!scopeUid || scopeUid === 'guest') return;
-    try {
-      const payload = {
-        userId: cu.userId,
-        pinnedRules: window.getPinnedEvaluationRules(),
-        weakOutlinesVault: JSON.parse(localStorage.getItem(`rp_skill_weak_outlines_vault_v1::${scopeUid}`) || '[]'),
-        savedMcqs: JSON.parse(localStorage.getItem(`rp_skill_cbt_saved_mcqs_v1::${scopeUid}`) || '[]'),
-        cbtMistakeBank: JSON.parse(localStorage.getItem(`rp_skill_cbt_mistake_bank_v1::${scopeUid}`) || '[]'),
-        weeklyStudyPlanner: JSON.parse(localStorage.getItem(`rp_skill_weekly_study_planner_v1::${scopeUid}`) || '{}'),
-        customPrefs: JSON.parse(localStorage.getItem('steno_user_custom_prefs') || '{}'),
-        theme: localStorage.getItem('steno_theme') || 'light'
-      };
-      apiCall('syncUserCloudState', payload, true);
-    } catch (e) {}
+    return syncUserCloudStateToBackend({}, true);
   };
 
 window.renderStaticStreamDoneFooter = function (anchorId, count, labelSingular, onStreamRefresh) {

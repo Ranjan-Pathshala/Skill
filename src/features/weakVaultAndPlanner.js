@@ -5,7 +5,7 @@
  */
 
 import { portalState } from '../core/state.ts';
-import { showToast, syncUserCloudStateToBackend } from './apiAndCore.js';
+import { apiCall, showToast, syncUserCloudStateToBackend } from './apiAndCore.js';
 import { configureActiveTestModalChrome } from './mediaAndDictation.js';
 import { isElementVisibleInDom, startTestTimer, updateLiveTypingStatusBar } from './typingAndEvaluation.js';
 
@@ -1124,12 +1124,21 @@ export function getStudyPlannerState() {
     }
 
 export function saveStudyPlannerState(st) {
+        const stamped = { ...(st || {}), updatedAt: Date.now() };
         try {
             const scopedKey = getScopedUserKey(STUDY_PLANNER_STORAGE_KEY);
             if (!scopedKey) return;
-            localStorage.setItem(scopedKey, JSON.stringify(st));
+            localStorage.setItem(scopedKey, JSON.stringify(stamped));
         } catch (e) {}
-        if (typeof syncUserCloudStateToBackend === 'function') syncUserCloudStateToBackend();
+        if (portalState.currentUser && portalState.currentUser.userId && portalState.currentUser.userId !== 'GUEST') {
+            apiCall('saveWeeklyStudyPlanner', {
+                userId: portalState.currentUser.userId,
+                planner: stamped
+            }, true);
+        }
+        if (typeof syncUserCloudStateToBackend === 'function') {
+            syncUserCloudStateToBackend({ weeklyStudyPlanner: stamped }, true);
+        }
     }
 
 window.updateWeeklyStudyPlannerTrack = function(trackKey) {

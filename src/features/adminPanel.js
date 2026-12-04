@@ -3769,6 +3769,7 @@ export function populateAllBatchSelectDropdowns() {
                 <i class="fa-solid fa-layer-group" style="color:#4f46e5; font-size:10px;"></i>
                 <span style="cursor:pointer; max-width:260px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;" onclick="quickFilterAdminUsersByBatch('${safeB}')" title="Click to filter users in ${b}">${b}${monLabel}</span>
                 <span style="background:rgba(79,70,229,0.12); color:#4f46e5; padding:1px 6px; border-radius:999px; font-size:10px;">${count}</span>
+                ${canDelete ? `<i class="fa-solid fa-pen-to-square" style="cursor:pointer; color:#0284c7; font-size:10.5px; margin-left:2px;" title="Rename batch" onclick="openRenameInstituteBatchInline('${safeB}')"></i>` : ''}
                 ${canDelete ? `<i class="fa-solid fa-xmark" style="cursor:pointer; color:#ef4444; font-size:11px; margin-left:2px;" title="Delete batch" onclick="deleteInstituteBatch('${safeB}')"></i>` : ''}
               </span>
             `;
@@ -3940,6 +3941,125 @@ export function deleteInstituteBatch(batchName, skipConfirm = false) {
       renderAdminUsers();
       showToast(`🗑️ Removed Batch "${batchName}".`);
     }
+
+let _pendingRenameOldBatchName = '';
+
+export function openRenameInstituteBatchInline(oldBatchName) {
+      const cleanOld = String(oldBatchName || '').trim();
+      if (!cleanOld || cleanOld === 'RP-Trail') {
+        showToast('RP-Trail is the default free batch and cannot be renamed.');
+        return;
+      }
+      _pendingRenameOldBatchName = cleanOld;
+      const bar = document.getElementById('admin-rename-batch-inline-bar');
+      const label = document.getElementById('admin-rename-batch-old-label');
+      const inp = document.getElementById('admin-rename-batch-new-input');
+      if (label) label.innerText = cleanOld;
+      if (inp) inp.value = cleanOld;
+      if (bar) bar.style.display = 'flex';
+      if (inp) {
+        inp.focus();
+        inp.select();
+      }
+    }
+
+export function cancelRenameInstituteBatch() {
+      _pendingRenameOldBatchName = '';
+      const bar = document.getElementById('admin-rename-batch-inline-bar');
+      if (bar) bar.style.display = 'none';
+    }
+
+export async function confirmRenameInstituteBatch() {
+      const oldName = String(_pendingRenameOldBatchName || '').trim();
+      const inp = document.getElementById('admin-rename-batch-new-input');
+      const newName = String(inp ? inp.value : '').trim();
+      if (!oldName || oldName === 'RP-Trail') {
+        cancelRenameInstituteBatch();
+        return;
+      }
+      if (!newName) {
+        showToast('⚠️ Please enter a new batch name.');
+        return;
+      }
+      if (newName === oldName) {
+        cancelRenameInstituteBatch();
+        return;
+      }
+      if (newName.toLowerCase() === 'rp-trail' || newName.toLowerCase() === 'all') {
+        showToast('⚠️ Reserved batch name cannot be used.');
+        return;
+      }
+      const existing = getInstituteBatchesList();
+      if (existing.some(b => b.toLowerCase() === newName.toLowerCase() && b !== oldName)) {
+        showToast(`⚠️ Batch "${newName}" already exists.`);
+        return;
+      }
+
+      const updatedList = existing.map(b => (b === oldName ? newName : b));
+      saveInstituteBatchesList(updatedList);
+
+      // Update local user batch assignments map
+      const uMap = getUserBatchAssignmentsMap();
+      Object.keys(uMap).forEach(uid => {
+        const arr = parseBatchListValue(uMap[uid]);
+        if (arr.includes(oldName)) {
+          uMap[uid] = Array.from(new Set(arr.map(b => (b === oldName ? newName : b))));
+        }
+      });
+      saveUserBatchAssignmentsMap(uMap);
+
+      // Update local adminData.users
+      if (portalState.adminData && Array.isArray(portalState.adminData.users)) {
+        portalState.adminData.users.forEach(u => {
+          const arr = parseBatchListValue(u.Batch || u.batch);
+          if (arr.includes(oldName)) {
+            const nextStr = Array.from(new Set(arr.map(b => (b === oldName ? newName : b)))).join(', ');
+            u.Batch = nextStr;
+            u.batch = nextStr;
+          }
+        });
+      }
+
+      // Update local adminData.materials target batches
+      if (portalState.adminData && Array.isArray(portalState.adminData.materials)) {
+        portalState.adminData.materials.forEach(m => {
+          const tb = String(m.TargetBatch || '').trim();
+          if (tb && tb.toUpperCase() !== 'ALL') {
+            const arr = tb.split(',').map(x => x.trim()).filter(Boolean);
+            if (arr.includes(oldName)) {
+              m.TargetBatch = Array.from(new Set(arr.map(b => (b === oldName ? newName : b)))).join(', ');
+            }
+          }
+        });
+      }
+
+      // Update local monitors map
+      const monMap = getBatchMonitorsMap();
+      if (monMap[oldName]) {
+        monMap[newName] = monMap[oldName];
+        delete monMap[oldName];
+        saveBatchMonitorsMap(monMap);
+      }
+
+      cancelRenameInstituteBatch();
+      populateAllBatchSelectDropdowns();
+      renderAdminUsers();
+
+      showToast(`⏳ Renaming batch "${oldName}" → "${newName}" in Google Sheet...`);
+      try {
+        const res = await apiCall('renameInstituteBatch', { oldBatchName: oldName, newBatchName: newName });
+        if (res && res.success) {
+          showToast(res.message || `✅ Batch renamed to "${newName}" and synced to Google Sheet.`);
+          if (typeof loadAdminData === 'function') loadAdminData();
+        } else {
+          showToast(res?.message || `⚠️ Local rename applied, server sync returned a warning.`);
+        }
+      } catch (e) {
+        showToast(`⚠️ Batch renamed locally; server sync will retry on next load.`);
+      }
+    }
+
+export const renameInstituteBatch = openRenameInstituteBatchInline;
 
 export function quickFilterAdminUsersByBatch(batchName) {
       if (typeof window.switchAdminInnerSubtab === 'function') {
@@ -4517,7 +4637,6 @@ export function renderAdminUsers() {
                 ${feeStatusLabel ? `<span style="background:rgba(79,70,229,0.1); color:#4f46e5; padding:1px 6px; border-radius:4px; font-size:10px; font-weight:700;">${safeEscape(feeStatusLabel)}</span>` : ''}
               </div>
               <div style="font-size:10.5px; color:#0284c7; font-weight:600; margin-top:2px;">Tabs: ${safeEscape(uStudentPerms || 'ALL')}</div>
-              ${parentPreviewName || parentPreviewMobile ? `<div style="font-size:10.5px; color:var(--text-muted); margin-top:2px;"><i class="fa-solid fa-user-shield" style="color:#4f46e5;"></i> Parent: ${safeEscape(parentPreviewName || uName)}${parentPreviewMobile ? ' · ' + safeEscape(parentPreviewMobile) : ''}</div>` : ''}
               <div style="font-size:10.5px; color:${isAutoFreeTier ? '#d97706' : '#059669'}; font-weight:700; margin-top:2px; display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
                 <span><i class="fa-solid fa-calendar-check"></i> <strong id="user-validity-badge-${safeEscape(uId)}">${safeEscape(safeGetValidity(u))}</strong></span>
                 <button type="button" class="btn btn-sm btn-secondary" style="padding:1px 6px; font-size:9.5px; font-weight:700;" onclick="promptAdminQuickExtendUserValidity('${safeUidAttr}', '${safeNameAttr}')">Edit Validity</button>
@@ -7243,6 +7362,20 @@ export async function scheduleDailyAutoDeleteTrigger() {
       showToast(res?.message || 'Daily Auto-Delete trigger request sent.');
     }
 
+export function toggleAdminDeleteMaterialsTools() {
+      const drawer = document.getElementById('admin-delete-materials-tools-drawer');
+      const chevron = document.getElementById('admin-delete-tools-chevron');
+      if (!drawer) return;
+      const isHidden = drawer.style.display === 'none' || !drawer.style.display;
+      drawer.style.display = isHidden ? 'block' : 'none';
+      if (chevron) {
+        chevron.className = isHidden ? 'fa-solid fa-chevron-up' : 'fa-solid fa-chevron-down';
+      }
+      if (isHidden) {
+        hydrateAdminAutoDeletePolicyUI();
+      }
+    }
+
 export function renderAdminMaterialsTable() {
       const container = document.getElementById('admin-materials-table-container');
       const pageIndicator = document.getElementById('admin-materials-page-indicator');
@@ -7306,35 +7439,24 @@ export function renderAdminMaterialsTable() {
       let html = `<table border="1" borderColor="var(--border)" cellpadding="8" style="width:100%; border-collapse:collapse; font-size:12px;">
         <tr style="background:var(--background); color:var(--secondary);">
           <th style="width:36px; text-align:center;"><input type="checkbox" id="admin-mat-select-all-page" ${allPageSelected ? 'checked' : ''} onchange="toggleAdminMaterialsSelectAllPage(this.checked)" title="Select all materials on this page" style="width:16px; height:16px; cursor:pointer;"></th>
-          <th>ID</th><th>Type</th><th>Title / Master Passage</th><th>Subtab / Exam Name</th><th>Time Limit Source</th><th>Auto-Delete / Expiry</th><th>Access</th><th>Actions</th>
+          <th>ID</th><th>Type</th><th>Title / Master Passage</th><th>Subtab / Exam Name</th><th>Auto-Delete / Expiry</th><th>Access</th><th>Actions</th>
         </tr>`;
 
       paginatedList.forEach(m => {
         const mId = String(m.ID || '');
-        const mType = String(m.Type || '').toLowerCase();
         const isChecked = selectedAdminMaterialIds.has(mId);
-        let timeLabel = m.TimeLimit ? m.TimeLimit + ' Mins' : '-';
-        if (mType === 'learningtyping') {
-          timeLabel = '<span style="color:#059669; font-weight:700;">Auto (User Time)</span>';
-        } else if (['audio', 'pitman', 'typingtest', 'cbttest'].includes(mType)) {
-          const cleanSub = (m.Subtab && m.Subtab !== '-' && m.Subtab !== 'ALL') ? String(m.Subtab).toLowerCase().replace(/\s+/g, '_') : '';
-          const rObj = (cleanSub && portalState.allEvaluationRules[`${mType}_${cleanSub}`])
-            ? portalState.allEvaluationRules[`${mType}_${cleanSub}`]
-            : getEvaluationRulesForTab(mType);
-          timeLabel = `<span style="color:var(--primary); font-weight:700;">${rObj?.timeLimit || m.TimeLimit || 10} Mins (Eval Rule)</span>`;
-        } else if (mType === 'videocourse' || mType === 'video') {
-          timeLabel = `<span style="color:#7c3aed; font-weight:700;">${m.TimeLimit || 'Auto'} Mins (Video)</span>`;
-        }
         let meta = {};
         try { if (m.ExtraMetaJson && m.ExtraMetaJson !== '-') meta = JSON.parse(String(m.ExtraMetaJson)); } catch (e) {}
+        const autoDeleteAtVal = (m.AutoDeleteAt && m.AutoDeleteAt !== '-') ? m.AutoDeleteAt : meta.AutoDeleteAt;
+        const expireAtVal = (m.ExpireAt && m.ExpireAt !== '-') ? m.ExpireAt : meta.ExpireAt;
         let scheduleLabel = '<span style="color:var(--text-muted);">Permanent</span>';
-        if (meta.AutoDeleteAt) {
-          const d = new Date(meta.AutoDeleteAt);
+        if (autoDeleteAtVal) {
+          const d = new Date(autoDeleteAtVal);
           const isDue = !isNaN(d.getTime()) && Date.now() >= d.getTime();
           scheduleLabel = `<span style="color:${isDue ? '#dc2626' : '#d97706'}; font-weight:700;">${isDue ? 'Due Now' : ('Auto-Del: ' + d.toLocaleDateString())}</span>`;
-        } else if (meta.ExpireAt) {
-          const d = new Date(meta.ExpireAt);
-          scheduleLabel = `<span style="color:#64748b; font-weight:600;">Expires: ${isNaN(d.getTime()) ? meta.ExpireAt : d.toLocaleDateString()}</span>`;
+        } else if (expireAtVal) {
+          const d = new Date(expireAtVal);
+          scheduleLabel = `<span style="color:#64748b; font-weight:600;">Expires: ${isNaN(d.getTime()) ? expireAtVal : d.toLocaleDateString()}</span>`;
         }
 
         html += `<tr>
@@ -7343,7 +7465,6 @@ export function renderAdminMaterialsTable() {
           <td>${escapeHtml(m.Type || '-')}</td>
           <td>${escapeHtml(m.Title || '-')}</td>
           <td>${escapeHtml(m.Subtab || '-')}</td>
-          <td>${timeLabel}</td>
           <td>${scheduleLabel}</td>
           <td>${escapeHtml(m.AccessLevel || 'user')}</td>
           <td>
@@ -8695,6 +8816,11 @@ window.renderAdminEnterpriseOpsSubtab = function() {
     }
     if (typeof window.loadAdminWhatsAppGatewayConfig === 'function') {
       window.loadAdminWhatsAppGatewayConfig();
+    }
+    if (typeof window.loadAdminTelegramChannelConfig === 'function') {
+      window.loadAdminTelegramChannelConfig();
+    } else if (typeof window.renderSavedTelegramConfigSummary === 'function') {
+      window.renderSavedTelegramConfigSummary();
     }
   };
 

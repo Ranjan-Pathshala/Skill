@@ -9,7 +9,7 @@ import { portalHooks } from '../core/hooks.ts';
 import { onDomReady, scheduleFrameTasks } from '../core/domReady.ts';
 import { ALL_STUDENT_PORTAL_TABS, TAB_DISPLAY_META, applyStudentPortalTabPermissions, closeAllDeviceNavMenu, ensureHelpDeskFeedbackFormVisible, getMaintenanceConfig, getUserCustomPreferences, getWorkingTabsUnderMaintenance, isUserEmailAlreadyVerified, markUserEmailVerified, markUserMobileVerified, navigateTo, openAllDeviceNavMenu, renderAuthView, renderNotificationCenterUI, sortMaterialsLatestFirst, startUserEngagementSessionTracker, switchAuthTab, syncUnverifiedEmailPortalLockUI, syncVerifiedBadgesAcrossPortal, toggleNotificationCenterDrawer, updateActiveTabHeaderBadge } from './authAndNavigation.js';
 import { applyAdminTabPermissions, getBatchMonitorsList, getBatchMonitorsMap, getInstituteBatchesList, getUserAssignedBatch, getUserAssignedBatchesList, getUserMonitorBatchesList, parseBatchListValue, populateAllBatchSelectDropdowns, renderAdminBatchDiscussionBoard, renderAdminFeedback, renderAdminLeaderboard, renderAdminLogs, renderAdminMaterialsTable, renderAdminSubtabsTable, renderAdminUsers, renderDashboardBatchMonitoringHub, userHasBatchAssigned } from './adminPanel.js';
-import { DEFAULT_LOGO_URL, SITE_NAME, apiCall, applyAppTheme, cleanupAllAuthAndSessionResources, clearAllPortalCacheOnLogout, fetchPublicFooterStats, filterRecordsForCurrentUser, logPortalAction, mergeMaterialsByType, normalizeMaterialRecord, renderGlobalWatermark, showToast, syncPortalDataInBackground } from './apiAndCore.js';
+import { DEFAULT_LOGO_URL, SITE_NAME, apiCall, applyAppTheme, cleanupAllAuthAndSessionResources, clearAllPortalCacheOnLogout, fetchPublicFooterStats, filterRecordsForCurrentUser, flushUserCloudStateSyncNow, logPortalAction, mergeMaterialsByType, normalizeMaterialRecord, renderGlobalWatermark, showToast, syncPortalDataInBackground, syncUserCloudStateToBackend } from './apiAndCore.js';
 import { escapeHtml, formatLocalDate, getLocalDateString, rpSanitizeUrl } from '../utils/formatting.ts';
 import { initLearningTypingTutor, renderLearningUploadedExercisesGrid, renderVideoCourseView, seedRichDemoDataIfNeeded } from './videoAndTutor.js';
 import { renderAdminEvaluationRulesTable, renderLiveTestsEverywhere } from './mediaAndDictation.js';
@@ -529,6 +529,7 @@ export async function confirmProfileUpdateWithOtp() {
 export function executeLogout() {
       const prevUser = portalState.currentUser;
       if (prevUser) {
+        try { flushUserCloudStateSyncNow(); } catch (e) {}
         logPortalAction('LOGOUT', 'User logged out and cleared local portal cache.');
         apiCall('logout', {
           userId: prevUser.userId,
@@ -564,14 +565,16 @@ export function saveUserDailyPracticeGoal(customVal) {
       renderDailyPracticeGoalUI();
       logPortalAction('SET_DAILY_GOAL', `Set Personal Daily Practice Goal to ${val} words`);
       if (portalState.currentUser && portalState.currentUser.userId) {
+        portalState.currentUser.dailyGoalTarget = val;
         apiCall('saveDailyGoalProgress', {
           userId: portalState.currentUser.userId,
           userName: portalState.currentUser.name || 'Student',
           date: getLocalDateString(),
           targetWords: val
         }, true);
+        syncUserCloudStateToBackend({ dailyGoalTarget: val }, true);
       }
-      showToast(`🎯 Daily Practice Goal updated to ${val} words!`);
+      showToast(`🎯 Daily Practice Goal updated to ${val} words & saved to Google Sheet!`);
     }
 
 export function computeUserPracticeStreakAndStats() {
@@ -637,6 +640,9 @@ export function computeUserPracticeStreakAndStats() {
       const savedBest = parseInt(localStorage.getItem(storedBestKey) || '0') || 0;
       if (bestStreak > savedBest) {
         localStorage.setItem(storedBestKey, String(bestStreak));
+        if (portalState.currentUser && portalState.currentUser.userId) {
+          syncUserCloudStateToBackend({ bestStreak });
+        }
       } else {
         bestStreak = savedBest;
       }
@@ -1497,10 +1503,29 @@ export function startToppersCarouselAutoScroll() {
       }, 3200);
     }
 
+export function buildGlobalUniqueUserRankings(entries) {
+      const sortedAll = sortLeaderboardEntries(Array.isArray(entries) ? entries : []);
+      const seenUsers = new Set();
+      const uniqueList = [];
+      for (const item of sortedAll) {
+        if (!item) continue;
+        const uid = String(item.UserID || item.userId || '').trim().toLowerCase();
+        const uname = String(item.UserName || item.userName || '').trim().toLowerCase();
+        const key = uid || uname;
+        if (!key) continue;
+        if (seenUsers.has(key)) continue;
+        seenUsers.add(key);
+        uniqueList.push(item);
+      }
+      return uniqueList;
+    }
+
 export function renderUserDashboardLeaderboards() {
-      const baseHistory = (portalState.globalData.history && portalState.globalData.history.length > 0)
-        ? portalState.globalData.history
-        : (Array.isArray(portalState.allTestHistoryList) ? portalState.allTestHistoryList : []);
+      const baseHistory = (portalState.globalData.leaderboardHistory && portalState.globalData.leaderboardHistory.length > 0)
+        ? portalState.globalData.leaderboardHistory
+        : ((portalState.globalData.history && portalState.globalData.history.length > 0)
+            ? portalState.globalData.history
+            : (Array.isArray(portalState.allTestHistoryList) ? portalState.allTestHistoryList : []));
       const activeList = filterHistoryByTimeframe(baseHistory, currentToppersTimeframe);
 
       const discSelect = document.getElementById('toppers-discipline-filter-select');
@@ -1513,7 +1538,7 @@ export function renderUserDashboardLeaderboards() {
         ? 'Weekly (Last 7 Days)'
         : (currentToppersTimeframe === 'alltime' ? 'All-Time Hall of Fame' : "Today's Live");
 
-      // Compute ONLY the #1 Topper of each Category (Requirement #13: Show only topper of each category, no Merit Standings table, auto-scroll cards)
+      // Compute Global All-Batch #1 Topper & Current User's Global Rank (irrespective of batch) per category
       const allCatDefs = [
         { key: 'typing', icon: '⌨️', label: 'Typing Test', color: '#2563eb', bg: 'linear-gradient(135deg, rgba(37,99,235,0.08), rgba(255,255,255,0.98))' },
         { key: 'audio', icon: '🎧', label: 'Audio Dictation', color: '#d97706', bg: 'linear-gradient(135deg, rgba(245,158,11,0.10), rgba(255,255,255,0.98))' },
@@ -1531,7 +1556,7 @@ export function renderUserDashboardLeaderboards() {
       });
 
       const categoryTopperCardsHtml = visibleCatDefs.map(cd => {
-        const catPool = sortLeaderboardEntries(activeList.filter(h => classifyLeaderboardCategory(h.ExamName) === cd.key));
+        const catPool = buildGlobalUniqueUserRankings(activeList.filter(h => classifyLeaderboardCategory(h.ExamName) === cd.key));
         const topEntry = catPool[0];
         const myIdx = portalState.currentUser
           ? catPool.findIndex(item =>
@@ -1539,7 +1564,7 @@ export function renderUserDashboardLeaderboards() {
               String(item.UserName || '').toLowerCase() === String(portalState.currentUser.name || '').toLowerCase()
             )
           : -1;
-        const myRankBadge = myIdx !== -1 ? `Your Rank: #${myIdx + 1}` : `Attempts: ${catPool.length}`;
+        const myRankBadge = myIdx !== -1 ? `Your Global Rank: #${myIdx + 1}/${catPool.length}` : `Ranked Users: ${catPool.length}`;
 
         if (!topEntry) {
           return `
@@ -1549,7 +1574,7 @@ export function renderUserDashboardLeaderboards() {
                 <span style="font-size: 10px; font-weight: 800; color: var(--text-muted); background: var(--background); padding: 2px 8px; border-radius: 999px;">${tfLabel}</span>
               </div>
               <div style="font-size: 13px; font-weight: 800; color: var(--text-muted); padding: 6px 0;">No Topper Recorded Yet</div>
-              <div style="font-size: 11px; color: var(--primary); font-weight: 700;">Submit a ${cd.label} test to claim Rank #1 →</div>
+              <div style="font-size: 11px; color: var(--primary); font-weight: 700;">Submit a ${cd.label} test to claim Global Rank #1 →</div>
             </div>
           `;
         }
@@ -1557,13 +1582,12 @@ export function renderUserDashboardLeaderboards() {
         const speedOrMarks = cd.key === 'cbt'
           ? `${topEntry.MarksObtained || 0}/${topEntry.TotalMarks || 100} Marks`
           : `${topEntry.NetSpeed || 0} WPM`;
-        const userBatch = topEntry.Batch || (typeof getUserAssignedBatch === 'function' ? getUserAssignedBatch(topEntry.UserID) : 'General Batch');
 
         return `
-          <div onclick="openTodayCompleteLeaderboardModal('${cd.key}')" title="Click to open full ${cd.label} standings" style="flex: 0 0 265px; min-width: 255px; cursor: pointer; background: ${cd.bg}; border: 1.5px solid ${cd.color}; border-top: 4px solid ${cd.color}; border-radius: 12px; padding: 14px; display: flex; flex-direction: column; justify-content: space-between; gap: 6px; box-shadow: 0 4px 14px rgba(15,23,42,0.06); scroll-snap-align: start; transition: transform 0.15s ease;">
+          <div onclick="openTodayCompleteLeaderboardModal('${cd.key}')" title="Click to open full All-India / Global ${cd.label} standings" style="flex: 0 0 265px; min-width: 255px; cursor: pointer; background: ${cd.bg}; border: 1.5px solid ${cd.color}; border-top: 4px solid ${cd.color}; border-radius: 12px; padding: 14px; display: flex; flex-direction: column; justify-content: space-between; gap: 6px; box-shadow: 0 4px 14px rgba(15,23,42,0.06); scroll-snap-align: start; transition: transform 0.15s ease;">
             <div style="display: flex; justify-content: space-between; align-items: center; gap: 6px;">
               <span style="font-size: 11px; font-weight: 900; color: ${cd.color}; text-transform: uppercase;">${cd.icon} ${cd.label} TOPPER</span>
-              <span style="font-size: 10px; font-weight: 800; color: #0f172a; background: #fef3c7; border: 1px solid #f59e0b; padding: 2px 8px; border-radius: 999px;">🥇 RANK #1</span>
+              <span style="font-size: 10px; font-weight: 800; color: #0f172a; background: #fef3c7; border: 1px solid #f59e0b; padding: 2px 8px; border-radius: 999px;">🥇 GLOBAL #1</span>
             </div>
             <div style="font-size: 15px; font-weight: 900; color: #0f172a; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: 2px;">
               ${topEntry.UserName || 'Topper Student'}
@@ -1576,7 +1600,7 @@ export function renderUserDashboardLeaderboards() {
               <span style="font-weight: 900; color: ${cd.color};">⚡ ${speedOrMarks}</span>
             </div>
             <div style="display: flex; justify-content: space-between; align-items: center; font-size: 10.5px; font-weight: 700; color: #64748b; margin-top: 2px;">
-              <span style="white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 145px;">👥 ${userBatch}</span>
+              <span>🌐 All Users (Open Rank)</span>
               <span style="color: var(--primary); font-weight: 800;">${myRankBadge}</span>
             </div>
           </div>
@@ -1586,7 +1610,7 @@ export function renderUserDashboardLeaderboards() {
       podiumContainer.innerHTML = `
         <div style="position: relative; width: 100%;" onmouseenter="_isToppersAutoScrollPaused = true" onmouseleave="_isToppersAutoScrollPaused = false">
           <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; font-size: 11.5px; color: var(--text-muted); font-weight: 700; flex-wrap: wrap; gap: 6px;">
-            <span><i class="fa-solid fa-crown" style="color: #f59e0b;"></i> Showing <strong>#1 Topper of Each Category</strong> — <strong style="color: var(--secondary);">${tfLabel}</strong> (Auto-Scrolling • Hover to Pause)</span>
+            <span><i class="fa-solid fa-crown" style="color: #f59e0b;"></i> Showing <strong>Global All-User Rankings (Irrespective of Batch)</strong> — <strong style="color: var(--secondary);">${tfLabel}</strong></span>
             <div style="display: inline-flex; gap: 6px;">
               <button type="button" class="btn btn-secondary btn-sm" style="padding: 3px 9px; font-size: 11px;" onclick="scrollToppersCarouselBy(-275)" title="Scroll Left"><i class="fa-solid fa-chevron-left"></i></button>
               <button type="button" class="btn btn-secondary btn-sm" style="padding: 3px 9px; font-size: 11px;" onclick="scrollToppersCarouselBy(275)" title="Scroll Right"><i class="fa-solid fa-chevron-right"></i></button>
@@ -1644,16 +1668,18 @@ export function renderTodayFullLeaderboardModalTable(category = 'ALL', btn = nul
         btn.classList.add('btn-primary');
       }
 
-      const baseHistory = portalState.globalData.history || [];
-      const combined = baseHistory.length >= 4 ? baseHistory.concat(getRichFallbackToppersHistory()) : getRichFallbackToppersHistory().concat(baseHistory);
-      let filteredList = filterHistoryByTimeframe(combined, currentModalLbTimeframe);
-      if (filteredList.length === 0) filteredList = combined;
+      const baseHistory = (portalState.globalData.leaderboardHistory && portalState.globalData.leaderboardHistory.length > 0)
+        ? portalState.globalData.leaderboardHistory
+        : ((portalState.globalData.history && portalState.globalData.history.length > 0)
+            ? portalState.globalData.history
+            : (Array.isArray(portalState.allTestHistoryList) ? portalState.allTestHistoryList : []));
+      let filteredList = filterHistoryByTimeframe(baseHistory, currentModalLbTimeframe);
 
       if (category !== 'ALL') {
         filteredList = filteredList.filter(h => classifyLeaderboardCategory(h.ExamName) === category);
       }
 
-      const sorted = sortLeaderboardEntries(filteredList);
+      const sorted = buildGlobalUniqueUserRankings(filteredList);
       const summaryEl = document.getElementById('today-full-leaderboard-my-summary');
       const wrapEl = document.getElementById('today-full-leaderboard-table-wrap');
       const tfDisplay = currentModalLbTimeframe === 'weekly' ? 'Weekly' : (currentModalLbTimeframe === 'alltime' ? 'All-Time' : "Today's");
@@ -1665,9 +1691,9 @@ export function renderTodayFullLeaderboardModalTable(category = 'ALL', btn = nul
         );
         if (myIdx !== -1) {
           const mine = sorted[myIdx];
-          summaryEl.innerHTML = `🌟 <strong>${portalState.currentUser.name}</strong> — Your ${tfDisplay} Rank in <strong>${category.toUpperCase()}</strong>: <span style="color:var(--primary); font-size:14px;">#${myIdx + 1}</span> out of ${sorted.length} submissions (Accuracy: ${mine.AccuracyPercentage}% | Speed: ${mine.NetSpeed || 0} WPM | Marks: ${mine.MarksObtained || '-'})`;
+          summaryEl.innerHTML = `🌟 <strong>${portalState.currentUser.name}</strong> — Your Global ${tfDisplay} Rank (All Batches) in <strong>${category.toUpperCase()}</strong>: <span style="color:var(--primary); font-size:14px;">#${myIdx + 1}</span> out of ${sorted.length} ranked users (Accuracy: ${mine.AccuracyPercentage}% | Speed: ${mine.NetSpeed || 0} WPM | Marks: ${mine.MarksObtained || '-'})`;
         } else {
-          summaryEl.innerHTML = `ℹ️ Showing ${tfDisplay} Toppers Leaderboard for <strong>${category.toUpperCase()}</strong> (${sorted.length} ranked entries). Submit a test to boost your rank!`;
+          summaryEl.innerHTML = `🌐 Showing Global ${tfDisplay} Leaderboard (Irrespective of Batch) for <strong>${category.toUpperCase()}</strong> (${sorted.length} ranked users). Submit a test to appear on the rankings!`;
         }
       }
 
@@ -3986,72 +4012,10 @@ export function isCbtSectionAutoLockActive() {
 
 window.renderBatchShorthandDoubtWall = function() {
     const container = document.getElementById('batch-shorthand-doubt-wall-container');
-    if (!container || !portalState.currentUser) return;
-    const uid = String(portalState.currentUser.userId || '').trim();
-    const roleLower = String(portalState.currentUser.role || '').toLowerCase();
-    const isAdminUser = ['admin', 'superadmin', 'instructor'].includes(roleLower);
-    const monitorBatches = typeof getUserMonitorBatchesList === 'function' ? getUserMonitorBatchesList(uid) : [];
-    const userMemberBatches = typeof getUserAssignedBatchesList === 'function'
-      ? getUserAssignedBatchesList(uid, portalState.currentUser.batch || portalState.currentUser.Batch || '')
-      : [portalState.currentUser.batch || 'RP-Trail'];
-    const allowedBatches = isAdminUser
-      ? (typeof getInstituteBatchesList === 'function' ? getInstituteBatchesList() : userMemberBatches)
-      : Array.from(new Set([...monitorBatches, ...userMemberBatches])).filter(Boolean);
-
-    const activeBatch = window.currentDashboardMonitoredBatch && allowedBatches.includes(window.currentDashboardMonitoredBatch)
-      ? window.currentDashboardMonitoredBatch
-      : (monitorBatches[0] || allowedBatches[0] || 'RP-Trail');
-
-    const isMonitorForBatch = isAdminUser || monitorBatches.some(mb => String(mb).toLowerCase() === String(activeBatch).toLowerCase());
-    const cuNameLow = String(portalState.currentUser.name || '').toLowerCase().trim();
-    const allItems = (window.__enterpriseSuiteState && Array.isArray(window.__enterpriseSuiteState.doubtWallItems))
-      ? window.__enterpriseSuiteState.doubtWallItems
-      : [];
-    const filteredItems = allItems.filter(it => {
-      const b = String(it.batch || 'RP-Trail').trim();
-      const sameBatch = b.toLowerCase() === String(activeBatch).toLowerCase() &&
-        (isAdminUser || allowedBatches.some(ab => ab.toLowerCase() === b.toLowerCase()));
-      if (!sameBatch) return false;
-      if (isMonitorForBatch) return true;
-      const authorId = String(it.authorId || it.userId || '').trim();
-      const authorNameLow = String(it.author || '').toLowerCase().trim();
-      return (authorId && authorId === uid) || (cuNameLow && authorNameLow === cuNameLow);
-    });
-
-    container.innerHTML = `
-      <div style="background: var(--surface); border: 1.5px solid rgba(13, 148, 136, 0.35); border-radius: 12px; padding: 12px 14px;">
-        <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; margin-bottom: 10px;">
-          <div>
-            <div style="font-size: 13px; font-weight: 900; color: var(--secondary); display: flex; align-items: center; gap: 6px;">
-              <i class="fa-solid fa-pen-nib" style="color: #0d9488;"></i> ${isMonitorForBatch ? 'Batch Shorthand Doubt Desk' : 'My Shorthand Outline Doubts'} — <span style="color:#0d9488;">${window.escapeHtml(activeBatch)}</span>
-            </div>
-            <div style="font-size: 11px; color: var(--text-muted);">${isMonitorForBatch ? `Monitor / Admin view for all shorthand doubts in <strong>${window.escapeHtml(activeBatch)}</strong>.` : `Your personal outline doubts and Monitor replies for <strong>${window.escapeHtml(activeBatch)}</strong>.`}</div>
-          </div>
-          <div style="display: flex; gap: 6px; flex-wrap: wrap;">
-            <input type="text" id="doubt-wall-new-word" placeholder="Ask a word outline in ${window.escapeHtml(activeBatch)}..." style="padding: 6px 10px; font-size: 11.5px; border: 1px solid var(--border); border-radius: 8px; min-width: 220px; background: var(--background); color: var(--text-main);">
-            <button type="button" class="btn btn-sm" style="background: #0d9488; color: #fff; border: none; font-size: 11px; font-weight: 800; padding: 6px 12px; border-radius: 8px;" onclick="postShorthandDoubtWord()">
-              <i class="fa-solid fa-plus"></i> Post to ${window.escapeHtml(activeBatch)}
-            </button>
-          </div>
-        </div>
-        <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 10px;">
-          ${filteredItems.length === 0 ? `<div style="grid-column: 1 / -1; text-align: center; padding: 14px; font-size: 12px; color: var(--text-muted); background: var(--background); border: 1px dashed var(--border); border-radius: 10px;">No shorthand outline doubts posted in <strong>${window.escapeHtml(activeBatch)}</strong> yet.</div>` : filteredItems.map((item) => `
-            <div style="background: var(--background); border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px;">
-              <div style="display: flex; justify-content: space-between; align-items: center; gap: 6px; margin-bottom: 4px;">
-                <span style="font-size: 12px; font-weight: 900; color: #0f766e;">"${window.escapeHtml(item.word)}"</span>
-                <span style="font-size: 9.5px; font-weight: 800; padding: 2px 7px; border-radius: 999px; background: rgba(13,148,136,0.12); color: #0d9488;">${window.escapeHtml(item.batch)}</span>
-              </div>
-              <div style="font-size: 10.5px; color: var(--text-muted); margin-bottom: 6px;">Asked by <strong>${window.escapeHtml(item.author)}</strong></div>
-              ${(item.replies || []).map(r => `
-                <div style="font-size: 11px; background: var(--surface); padding: 5px 8px; border-radius: 6px; border-left: 3px solid #0d9488; margin-bottom: 4px;">
-                  <strong style="color: #0d9488;">${window.escapeHtml(r.by)}:</strong> ${window.escapeHtml(r.note)}
-                </div>
-              `).join('')}
-            </div>
-          `).join('')}
-        </div>
-      </div>
-    `;
+    if (container) {
+      container.innerHTML = '';
+      container.style.display = 'none';
+    }
   };
 
 
@@ -4261,14 +4225,14 @@ export function setupDedicatedTabsAndMoveSections() {
                 <span id="batchhub-topbar-role-badge" class="rp-batchhub-role-meta"></span>
               </div>
               <div id="batchhub-topbar-monitor-meta" class="rp-batchhub-meta-line">
-                All batch announcements, monitor chat, student progress, live polls, shorthand pads &amp; doubt wall in one unified view.
+                All batch announcements, monitor chat, student progress, live polls &amp; shorthand pads in one unified view.
               </div>
             </div>
             <div class="rp-batchhub-topbar-controls">
               <div id="batchhub-global-batch-select-slot" class="rp-batchhub-select-slot">
                 <label for="dashboard-batch-monitor-select" class="rp-batchhub-select-label">Batch</label>
               </div>
-              <button type="button" class="btn btn-secondary btn-sm rp-batchhub-sync-btn" onclick="if(typeof renderDashboardBatchMonitoringHub==='function') renderDashboardBatchMonitoringHub(); if(typeof renderBatchShorthandDoubtWall==='function') renderBatchShorthandDoubtWall(); if(typeof window.loadShorthandPadsFromServer==='function') window.loadShorthandPadsFromServer('batchhub', false); if(typeof window.renderBatchPollsWidget==='function') window.renderBatchPollsWidget(); if(typeof pollRealtimeBatchDiscussionMessages==='function') pollRealtimeBatchDiscussionMessages(true); showToast('✅ Batch Workspace synced!');">
+              <button type="button" class="btn btn-secondary btn-sm rp-batchhub-sync-btn" onclick="if(typeof renderDashboardBatchMonitoringHub==='function') renderDashboardBatchMonitoringHub(); if(typeof window.loadShorthandPadsFromServer==='function') window.loadShorthandPadsFromServer('batchhub', false); if(typeof window.renderBatchPollsWidget==='function') window.renderBatchPollsWidget(); if(typeof pollRealtimeBatchDiscussionMessages==='function') pollRealtimeBatchDiscussionMessages(true); showToast('✅ Batch Workspace synced!');">
                 <i class="fa-solid fa-rotate"></i> Sync
               </button>
             </div>
@@ -4333,7 +4297,6 @@ export function setupDedicatedTabsAndMoveSections() {
           </div>
 
           <div id="batchhub-pads-mount" style="display: flex; flex-direction: column; gap: 16px;"></div>
-          <div id="batchhub-doubt-wall-mount" style="display: flex; flex-direction: column; gap: 16px;"></div>
         </div>
       `;
       mainContainer.appendChild(batchSec);
@@ -4345,8 +4308,7 @@ export function setupDedicatedTabsAndMoveSections() {
       if (remEl) remEl.style.display = 'none';
     });
 
-    // Move Institution Batch Monitoring & Communication Card into #batchhub-dedicated-mount,
-    // Shorthand Pad Review Desk into #batchhub-pads-mount, and Shorthand Doubt Wall into #batchhub-doubt-wall-mount
+    // Move Institution Batch Monitoring & Communication Card into #batchhub-dedicated-mount and Shorthand Pad Review Desk into #batchhub-pads-mount
     const batchCard = document.getElementById('dashboard-batch-monitoring-card');
     const batchPadsCard = document.getElementById('batchhub-shorthand-pads-card');
     const batchMount = document.getElementById('batchhub-dedicated-mount');
@@ -4368,12 +4330,9 @@ export function setupDedicatedTabsAndMoveSections() {
     }
 
     const doubtWallBar = document.getElementById('batch-shorthand-doubt-wall-container') || document.getElementById('dashboard-shorthand-doubt-wall-bar');
-    const doubtMount = document.getElementById('batchhub-doubt-wall-mount');
-    if (doubtWallBar && doubtMount && !doubtMount.contains(doubtWallBar)) {
-      doubtWallBar.style.display = 'block';
-      doubtWallBar.style.marginTop = '0';
-      doubtWallBar.style.marginBottom = '0';
-      doubtMount.appendChild(doubtWallBar);
+    if (doubtWallBar) {
+      doubtWallBar.style.display = 'none';
+      doubtWallBar.innerHTML = '';
     }
 
     // Create Pinned Batch Announcements & Directives summary widget on the Dashboard (#view-dashboard)

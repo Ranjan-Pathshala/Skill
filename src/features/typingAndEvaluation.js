@@ -2980,7 +2980,6 @@ export function loadTestHistory(silent = true) {
           if (ownedBatch[i]) streamedHistory.push(ownedBatch[i]);
         }
         portalState.allTestHistoryList = streamedHistory.slice();
-        portalState.globalData.history = portalState.allTestHistoryList;
         portalState.globalData.userHistory = portalState.allTestHistoryList;
         renderTestHistoryTable();
       },
@@ -2989,7 +2988,6 @@ export function loadTestHistory(silent = true) {
           filterRecordsForCurrentUser(streamedHistory, portalState.currentUser),
           previousHistorySnapshot
         );
-        portalState.globalData.history = portalState.allTestHistoryList;
         portalState.globalData.userHistory = portalState.allTestHistoryList;
         saveFastPortalCache();
         renderTestHistoryTable();
@@ -3005,7 +3003,6 @@ export function loadTestHistory(silent = true) {
         portalState.allTestHistoryList
       );
       portalState.allTestHistoryList = ownedHistory;
-      portalState.globalData.history = ownedHistory;
       portalState.globalData.userHistory = ownedHistory;
       saveFastPortalCache();
     }
