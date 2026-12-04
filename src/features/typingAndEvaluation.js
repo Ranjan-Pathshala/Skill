@@ -271,14 +271,13 @@ export function onTypingMediumSelected() {
   try { portalHooks.emit('afterTypingMediumSelected'); } catch (_hk) {}
 }
 
-export function updateTypingDateUploadCountDisplay() {
-      const mount = document.getElementById('typing-date-upload-count-info');
-      if (!mount) return;
+let _typingCalYear = new Date().getFullYear();
+let _typingCalMonth = new Date().getMonth();
+
+function _getTypingDateUploadCountMap() {
       const selMedium = (portalState.selectedTypingMedium || 'English').toLowerCase();
       const selExam = (portalState.selectedTypingExam || '').trim();
-      const chosenDate = (document.getElementById('typing-select-date')?.value || portalState.selectedTypingDate || '').trim();
       const todayStr = getLocalDateString();
-      const isAdminOrSuper = portalState.currentUser && (portalState.currentUser.role === 'admin' || portalState.currentUser.role === 'superadmin');
 
       const matchingAllDates = (portalState.materialsData || []).filter(m => {
         if ((m.Type || '').toLowerCase() !== 'typingtest') return false;
@@ -287,47 +286,156 @@ export function updateTypingDateUploadCountDisplay() {
         const matchesSubtab = !selExam || mSub === 'ALL' || mSub === '-' || !mSub || mSub === selExam || selExam.includes(mSub) || mSub.toLowerCase().includes('general') || selExam.toLowerCase().includes('general');
         if (!matchesSubtab) return false;
         const d = formatLocalDate(m.ExamDate || m.date || '');
-        if (!isAdminOrSuper && d && d > todayStr) return false;
+        if (!d || d === '-' || d > todayStr) return false;
         return true;
       });
 
       const dateCountMap = new Map();
       matchingAllDates.forEach(m => {
         const d = formatLocalDate(m.ExamDate || m.date || '');
-        if (!d || d === '-') return;
+        if (!d || d === '-' || d > todayStr) return;
         dateCountMap.set(d, (dateCountMap.get(d) || 0) + 1);
       });
+      return { dateCountMap, totalCount: matchingAllDates.length, todayStr };
+    }
 
-      const chosenCount = chosenDate ? (dateCountMap.get(chosenDate) || 0) : 0;
-      const sortedDates = Array.from(dateCountMap.entries()).sort((a, b) => b[0].localeCompare(a[0])).slice(0, 6);
+export function renderTypingDateCalendarPopover() {
+      const pop = document.getElementById('typing-date-calendar-popover');
+      if (!pop) return;
+      const { dateCountMap, totalCount, todayStr } = _getTypingDateUploadCountMap();
+      const chosenDate = (document.getElementById('typing-select-date')?.value || portalState.selectedTypingDate || '').trim();
 
-      const summaryHtml = chosenDate
-        ? `<div style="display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:8px; padding:7px 10px; border-radius:8px; background:${chosenCount > 0 ? 'rgba(16,185,129,0.09)' : 'rgba(245,158,11,0.09)'}; border:1px solid ${chosenCount > 0 ? 'rgba(16,185,129,0.32)' : 'rgba(245,158,11,0.32)'};">
-             <span style="font-weight:800; color:${chosenCount > 0 ? '#047857' : '#b45309'};">
-               <i class="fa-solid ${chosenCount > 0 ? 'fa-file-lines' : 'fa-circle-info'}"></i>
-               ${chosenCount} ${chosenCount === 1 ? 'content' : 'contents'} uploaded on <strong>${escapeHtml(chosenDate)}</strong>
-             </span>
-             <span class="mono-num" style="font-size:11px; font-weight:700; color:var(--text-muted);">Total available: ${matchingAllDates.length}</span>
-           </div>`
-        : `<div style="display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:8px; padding:7px 10px; border-radius:8px; background:var(--background); border:1px solid var(--border);">
-             <span style="font-weight:700; color:var(--secondary);">
-               <i class="fa-solid fa-layer-group" style="color:var(--primary);"></i>
-               Total uploaded contents for this exam: <strong style="color:var(--primary);">${matchingAllDates.length}</strong>
-             </span>
-             <span style="font-size:11px; color:var(--text-muted);">Pick a date below to see passages</span>
-           </div>`;
+      const now = new Date();
+      const maxYear = now.getFullYear();
+      const maxMonth = now.getMonth();
+      if (_typingCalYear > maxYear || (_typingCalYear === maxYear && _typingCalMonth > maxMonth)) {
+        _typingCalYear = maxYear;
+        _typingCalMonth = maxMonth;
+      }
 
-      const chipsHtml = sortedDates.length > 0
-        ? `<div style="display:flex; align-items:center; flex-wrap:wrap; gap:6px;">
-             <span style="font-size:11px; font-weight:700; color:var(--text-muted);">Uploaded Dates:</span>
-             ${sortedDates.map(([dStr, cnt]) => {
-               const active = dStr === chosenDate;
-               return `<button type="button" class="btn btn-sm ${active ? 'btn-primary' : 'btn-secondary'}" style="padding:3px 9px; min-height:26px; font-size:11px; font-weight:700;" onclick="const el=document.getElementById('typing-select-date'); if(el){el.value='${escapeHtml(dStr)}'; onTypingDateSelected();}">${escapeHtml(dStr)} <span class="mono-num" style="opacity:0.9;">(${cnt})</span></button>`;
-             }).join('')}
-           </div>`
-        : '';
+      const monthNames = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+      const firstDayOfMonth = new Date(_typingCalYear, _typingCalMonth, 1).getDay();
+      const daysInMonth = new Date(_typingCalYear, _typingCalMonth + 1, 0).getDate();
+      const isAtMaxMonth = (_typingCalYear === maxYear && _typingCalMonth === maxMonth);
 
-      mount.innerHTML = summaryHtml + chipsHtml;
+      let monthUploadTotal = 0;
+      const monthPrefix = `${_typingCalYear}-${String(_typingCalMonth + 1).padStart(2, '0')}-`;
+      dateCountMap.forEach((cnt, dKey) => {
+        if (dKey.startsWith(monthPrefix)) monthUploadTotal += cnt;
+      });
+
+      const cells = [];
+      for (let e = 0; e < firstDayOfMonth; e++) {
+        cells.push('<div></div>');
+      }
+      for (let day = 1; day <= daysInMonth; day++) {
+        const dKey = `${_typingCalYear}-${String(_typingCalMonth + 1).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+        const count = dateCountMap.get(dKey) || 0;
+        const isFuture = dKey > todayStr;
+        const isSelectable = !isFuture && count > 0;
+        const isSelected = dKey === chosenDate;
+        const isToday = dKey === todayStr;
+
+        if (!isSelectable) {
+          cells.push(`
+            <button type="button" disabled title="${isFuture ? 'Future dates cannot be selected' : 'No material uploaded on this date'}" style="padding:6px 2px; border-radius:8px; border:1px solid transparent; background:var(--background); color:var(--text-muted); opacity:${isFuture ? '0.32' : '0.45'}; cursor:not-allowed; display:flex; flex-direction:column; align-items:center; justify-content:center; min-height:42px;">
+              <span class="mono-num" style="font-size:12px; font-weight:700;">${day}</span>
+              <span style="font-size:9px; opacity:0.6;">—</span>
+            </button>
+          `);
+        } else {
+          const bg = isSelected ? 'var(--primary)' : 'rgba(16,185,129,0.10)';
+          const border = isSelected ? 'var(--primary)' : (isToday ? '#2563eb' : 'rgba(16,185,129,0.38)');
+          const txtColor = isSelected ? '#ffffff' : 'var(--secondary)';
+          const badgeBg = isSelected ? 'rgba(255,255,255,0.22)' : '#059669';
+          const badgeTxt = '#ffffff';
+          cells.push(`
+            <button type="button" onclick="selectTypingCalendarDate('${dKey}')" title="${count} uploaded ${count === 1 ? 'material' : 'materials'} on ${dKey}" style="padding:5px 2px; border-radius:8px; border:1.5px solid ${border}; background:${bg}; color:${txtColor}; cursor:pointer; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:2px; min-height:42px; transition:transform 0.12s ease;">
+              <span class="mono-num" style="font-size:12px; font-weight:800; line-height:1;">${day}</span>
+              <span class="mono-num" style="font-size:9.5px; font-weight:800; padding:1px 5px; border-radius:999px; background:${badgeBg}; color:${badgeTxt}; line-height:1.2;">${count}</span>
+            </button>
+          `);
+        }
+      }
+
+      pop.innerHTML = `
+        <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; margin-bottom:10px; padding-bottom:8px; border-bottom:1px solid var(--border);">
+          <button type="button" class="btn btn-secondary btn-sm" onclick="shiftTypingCalendarMonth(-1)" style="padding:4px 10px; min-height:28px;" title="Previous Month">
+            <i class="fa-solid fa-chevron-left"></i>
+          </button>
+          <div style="text-align:center;">
+            <div style="font-size:13px; font-weight:900; color:var(--secondary);">${monthNames[_typingCalMonth]} ${_typingCalYear}</div>
+            <div style="font-size:10.5px; font-weight:700; color:#059669;">${monthUploadTotal} in this month • ${totalCount} total uploaded</div>
+          </div>
+          <button type="button" class="btn btn-secondary btn-sm" ${isAtMaxMonth ? 'disabled' : ''} onclick="shiftTypingCalendarMonth(1)" style="padding:4px 10px; min-height:28px; ${isAtMaxMonth ? 'opacity:0.4; cursor:not-allowed;' : ''}" title="${isAtMaxMonth ? 'Future months disabled' : 'Next Month'}">
+            <i class="fa-solid fa-chevron-right"></i>
+          </button>
+        </div>
+        <div style="display:grid; grid-template-columns:repeat(7, minmax(0, 1fr)); gap:4px; margin-bottom:6px; text-align:center; font-size:10px; font-weight:800; color:var(--text-muted); text-transform:uppercase;">
+          <div>Su</div><div>Mo</div><div>Tu</div><div>We</div><div>Th</div><div>Fr</div><div>Sa</div>
+        </div>
+        <div style="display:grid; grid-template-columns:repeat(7, minmax(0, 1fr)); gap:5px;">
+          ${cells.join('')}
+        </div>
+        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:6px; margin-top:10px; padding-top:8px; border-top:1px dashed var(--border); font-size:10.5px; color:var(--text-muted);">
+          <span><span style="display:inline-block; width:8px; height:8px; border-radius:50%; background:#059669; margin-right:4px;"></span>Green badge = Uploaded materials count</span>
+          <span>Disabled = No material / Future date</span>
+        </div>
+      `;
+    }
+window.renderTypingDateCalendarPopover = renderTypingDateCalendarPopover;
+
+export function toggleTypingDateCalendarPopover(forceOpen) {
+      const pop = document.getElementById('typing-date-calendar-popover');
+      if (!pop) return;
+      const shouldOpen = forceOpen !== undefined ? Boolean(forceOpen) : (pop.style.display === 'none' || !pop.style.display);
+      if (shouldOpen) {
+        renderTypingDateCalendarPopover();
+        pop.style.display = 'block';
+      } else {
+        pop.style.display = 'none';
+      }
+    }
+window.toggleTypingDateCalendarPopover = toggleTypingDateCalendarPopover;
+
+export function shiftTypingCalendarMonth(delta) {
+      let nextM = _typingCalMonth + Number(delta || 0);
+      let nextY = _typingCalYear;
+      while (nextM < 0) { nextM += 12; nextY -= 1; }
+      while (nextM > 11) { nextM -= 12; nextY += 1; }
+      const now = new Date();
+      if (nextY > now.getFullYear() || (nextY === now.getFullYear() && nextM > now.getMonth())) {
+        return;
+      }
+      _typingCalYear = nextY;
+      _typingCalMonth = nextM;
+      renderTypingDateCalendarPopover();
+    }
+window.shiftTypingCalendarMonth = shiftTypingCalendarMonth;
+
+export function selectTypingCalendarDate(dateStr) {
+      const { dateCountMap, todayStr } = _getTypingDateUploadCountMap();
+      if (!dateStr || dateStr > todayStr || !(dateCountMap.get(dateStr) > 0)) {
+        showToast('Only past/today dates with uploaded materials can be selected.');
+        return;
+      }
+      const dateInput = document.getElementById('typing-select-date');
+      if (dateInput) dateInput.value = dateStr;
+      const lbl = document.getElementById('typing-date-picker-label');
+      if (lbl) {
+        lbl.innerHTML = `<i class="fa-solid fa-calendar-check" style="color:#059669; margin-right:6px;"></i> ${escapeHtml(dateStr)}`;
+      }
+      const pop = document.getElementById('typing-date-calendar-popover');
+      if (pop) pop.style.display = 'none';
+      onTypingDateSelected();
+    }
+window.selectTypingCalendarDate = selectTypingCalendarDate;
+
+export function updateTypingDateUploadCountDisplay() {
+      const pop = document.getElementById('typing-date-calendar-popover');
+      if (pop && pop.style.display !== 'none') {
+        renderTypingDateCalendarPopover();
+      }
     }
 
 export function onTypingExamSelected() {
@@ -336,35 +444,50 @@ export function onTypingExamSelected() {
       if (!portalState.selectedTypingExam) return;
 
       const dateInput = document.getElementById('typing-select-date');
-      const todayStr = getLocalDateString();
-      
-      if (portalState.currentUser && portalState.currentUser.role !== 'admin' && portalState.currentUser.role !== 'superadmin') {
-        dateInput.max = todayStr;
+      if (dateInput) dateInput.value = '';
+      portalState.selectedTypingDate = '';
+      const lbl = document.getElementById('typing-date-picker-label');
+      if (lbl) {
+        lbl.innerHTML = `<i class="fa-regular fa-calendar" style="color: var(--primary); margin-right: 6px;"></i> Choose Date from Calendar...`;
+      }
+
+      // Position calendar to the month of the latest uploaded material (or current month if none)
+      const { dateCountMap } = _getTypingDateUploadCountMap();
+      const latestDate = Array.from(dateCountMap.keys()).sort((a, b) => b.localeCompare(a))[0];
+      if (latestDate && /^\d{4}-\d{2}-\d{2}$/.test(latestDate)) {
+        const parts = latestDate.split('-');
+        _typingCalYear = parseInt(parts[0], 10);
+        _typingCalMonth = Math.max(0, Math.min(11, parseInt(parts[1], 10) - 1));
       } else {
-        dateInput.removeAttribute('max');
+        const now = new Date();
+        _typingCalYear = now.getFullYear();
+        _typingCalMonth = now.getMonth();
       }
 
       document.getElementById('typing-step-3').style.display = 'block';
       document.getElementById('typing-step-4').style.display = 'none';
       document.getElementById('typing-step-5').style.display = 'none';
-      updateTypingDateUploadCountDisplay();
+      toggleTypingDateCalendarPopover(true);
       updateTypingWizardStepPills(3);
     }
 
 export function onTypingDateSelected() {
       const dateInput = document.getElementById('typing-select-date');
-      const chosenDate = dateInput.value;
-      const todayStr = getLocalDateString();
+      const chosenDate = dateInput ? dateInput.value : '';
+      const { dateCountMap, todayStr } = _getTypingDateUploadCountMap();
 
-      if (portalState.currentUser && portalState.currentUser.role !== 'admin' && portalState.currentUser.role !== 'superadmin' && chosenDate > todayStr) {
-        showToast('Future date test exams cannot be taken by users.');
-        dateInput.value = '';
-        updateTypingDateUploadCountDisplay();
+      if (chosenDate && chosenDate > todayStr) {
+        showToast('Future date test exams cannot be selected.');
+        if (dateInput) dateInput.value = '';
+        return;
+      }
+      if (chosenDate && !(dateCountMap.get(chosenDate) > 0)) {
+        showToast('No exam material is uploaded on this date. Please select a date with uploaded content.');
+        if (dateInput) dateInput.value = '';
         return;
       }
 
       portalState.selectedTypingDate = chosenDate;
-      updateTypingDateUploadCountDisplay();
       if (!portalState.selectedTypingDate) return;
 
       const passageSelect = document.getElementById('typing-select-passage');
@@ -670,19 +793,26 @@ export function startConfiguredTypingExam() {
   startTypingExam(portalState.selectedTypingPassage);
 }
 
-export function startTypingExam(item) {
+export function startTypingExam(item, overrideRuleKey = '') {
+      const liveRuleKey = overrideRuleKey
+        || (window.activeScheduledLiveTestObj && (window.activeScheduledLiveTestObj._resolvedEvalRuleKey || window.activeScheduledLiveTestObj.evalRuleKey))
+        || '';
       const cleanExamNameKey = portalState.selectedTypingExam ? portalState.selectedTypingExam.replace(/[^a-zA-Z0-9_]/g, '_') : 'General';
-      const evaluationKey = `typingtest_${cleanExamNameKey}`;
+      const evaluationKey = liveRuleKey || `typingtest_${cleanExamNameKey}`;
       
-      const rules = getEvaluationRulesForTab(evaluationKey) || window.currentExamRules;
+      const rules = (liveRuleKey ? getEvaluationRulesForTab(liveRuleKey) : null)
+        || getEvaluationRulesForTab(evaluationKey)
+        || window.currentExamRules;
       if (!rules) {
         showToast('No evaluation rule is there');
         return;
       }
 
-      window.lastOriginTabBeforeTest = 'typingtest';
+      window.lastOriginTabBeforeTest = window.activeScheduledLiveTestObj ? 'livetests' : 'typingtest';
       window.isCountUpTimerMode = false;
       window.currentExamRules = rules;
+      window.isBackspaceAllowed = (rules.backspaceMode !== 'off');
+      window.isCopyPasteBlocked = rules.copyPasteRestricted !== false;
       window.showingCompletePassageOverride = false;
       const cleanExamDate = item.ExamDate ? String(item.ExamDate).split('T')[0] : '';
       const cleanTitle = String(item.Title || '').split('T')[0];
@@ -2069,6 +2199,55 @@ export function playWarningBeep() {
       } catch (e) {}
     }
 
+export function showTestSubmissionProgressOverlay(stageTitle = 'Submitting Your Test...', pct = 20, subtext = 'Please wait while your response is evaluated and saved.') {
+  let overlay = document.getElementById('rp-test-submit-progress-overlay');
+  if (!overlay) {
+    overlay = document.createElement('div');
+    overlay.id = 'rp-test-submit-progress-overlay';
+    overlay.style.cssText = 'position:fixed; inset:0; z-index:2147483600; background:rgba(15,23,42,0.76); backdrop-filter:blur(6px); -webkit-backdrop-filter:blur(6px); display:flex; align-items:center; justify-content:center; padding:20px;';
+    overlay.innerHTML = `
+      <div style="width:100%; max-width:440px; background:var(--surface, #ffffff); color:var(--text, #0f172a); border:1px solid var(--border, #e2e8f0); border-radius:18px; padding:26px 24px; box-shadow:0 24px 60px rgba(2,6,23,0.45); text-align:center;">
+        <div style="width:58px; height:58px; margin:0 auto 14px auto; border-radius:16px; background:linear-gradient(135deg, #2563eb, #0284c7); color:#ffffff; display:flex; align-items:center; justify-content:center; font-size:24px; box-shadow:0 10px 24px rgba(37,99,235,0.35);">
+          <i id="rp-submit-prog-icon" class="fa-solid fa-paper-plane fa-beat-fade"></i>
+        </div>
+        <h3 id="rp-submit-prog-title" style="margin:0 0 6px 0; font-size:17px; font-weight:900; color:var(--secondary, #0f172a);">Submitting Your Test...</h3>
+        <p id="rp-submit-prog-sub" style="margin:0 0 16px 0; font-size:12.5px; color:var(--text-muted, #64748b); line-height:1.5;">Please wait while your response is evaluated and saved.</p>
+        <div style="width:100%; height:11px; border-radius:999px; background:rgba(148,163,184,0.22); overflow:hidden; margin-bottom:8px; border:1px solid rgba(148,163,184,0.25);">
+          <div id="rp-submit-prog-bar" style="height:100%; width:20%; border-radius:999px; background:linear-gradient(90deg, #2563eb, #06b6d4, #10b981); transition:width 0.35s ease;"></div>
+        </div>
+        <div style="display:flex; justify-content:space-between; align-items:center; font-size:11.5px; font-weight:800; color:var(--primary, #2563eb);">
+          <span id="rp-submit-prog-step">Processing...</span>
+          <span id="rp-submit-prog-pct">20%</span>
+        </div>
+      </div>
+    `;
+    document.body.appendChild(overlay);
+  }
+  overlay.style.display = 'flex';
+  const clampedPct = Math.max(5, Math.min(100, Math.round(Number(pct) || 0)));
+  const tEl = document.getElementById('rp-submit-prog-title');
+  const sEl = document.getElementById('rp-submit-prog-sub');
+  const bEl = document.getElementById('rp-submit-prog-bar');
+  const pEl = document.getElementById('rp-submit-prog-pct');
+  const stEl = document.getElementById('rp-submit-prog-step');
+  const icEl = document.getElementById('rp-submit-prog-icon');
+  if (tEl) tEl.innerText = stageTitle;
+  if (sEl) sEl.innerText = subtext;
+  if (bEl) bEl.style.width = clampedPct + '%';
+  if (pEl) pEl.innerText = clampedPct + '%';
+  if (stEl) stEl.innerText = clampedPct >= 100 ? 'Completed!' : (clampedPct >= 75 ? 'Finalizing result...' : 'Evaluating script...');
+  if (icEl) {
+    icEl.className = clampedPct >= 100 ? 'fa-solid fa-circle-check' : 'fa-solid fa-paper-plane fa-beat-fade';
+  }
+}
+window.showTestSubmissionProgressOverlay = showTestSubmissionProgressOverlay;
+
+export function hideTestSubmissionProgressOverlay() {
+  const overlay = document.getElementById('rp-test-submit-progress-overlay');
+  if (overlay) overlay.style.display = 'none';
+}
+window.hideTestSubmissionProgressOverlay = hideTestSubmissionProgressOverlay;
+
 export async function submitStenoTest(event) {
   try { portalHooks.emit('beforeStenoTestSubmit', ...arguments); } catch (_hk) {}
 
@@ -2089,6 +2268,9 @@ export async function submitStenoTest(event) {
     updateTestSubmitMinTimeLockUI(currentElapsedSec);
     return;
   }
+
+  showTestSubmissionProgressOverlay('Submitting Your Test...', 25, 'Locking your script and preparing commission evaluation...');
+  await new Promise((resolve) => setTimeout(resolve, 60));
 
   if (portalState.testTimerInterval) clearInterval(portalState.testTimerInterval);
   if (typeof stopExamHallSynth === 'function') stopExamHallSynth();
@@ -2715,6 +2897,7 @@ export async function submitStenoTest(event) {
     openTestComparison(payload);
   }
 
+  showTestSubmissionProgressOverlay('Saving Official Result...', 78, 'Uploading your score & transcript securely to the portal...');
   const safeSheetPayload = {
     ...payload,
     userId: payload.userId && payload.userId !== '-' ? payload.userId : (portalState.currentUser ? (portalState.currentUser.userId || portalState.currentUser.mobile || portalState.currentUser.email || 'STUDENT') : 'GUEST'),
@@ -2740,8 +2923,12 @@ export async function submitStenoTest(event) {
         timestamp: new Date().toISOString()
       });
     }
+    showTestSubmissionProgressOverlay('Test Submitted!', 100, 'Your official result & scorecard are ready.');
+    setTimeout(() => hideTestSubmissionProgressOverlay(), 480);
     showToast('✅ Test evaluated & saved!');
   } else {
+    showTestSubmissionProgressOverlay('Test Submitted!', 100, 'Evaluated locally — your scorecard is ready.');
+    setTimeout(() => hideTestSubmissionProgressOverlay(), 480);
     showToast('✅ Test evaluated locally!');
   }
 
@@ -3559,7 +3746,7 @@ export function openTestComparison(indexOrItem, _isAsyncHydrated = false) {
         sectionWiseMistakeDetails.omittedWords.push({ pos: i, userWord: '(Omitted / Not Typed)', refWord: refTokens[i - 1].raw, deduct: deductOmission });
       }
       annotatedRefHtml.push(`<span ${clickWordAttr} color: inherit; margin: 0 2px;" title="Click to hear '${leftCleanHtml}' &amp; view Shorthand Outline">${leftRaw}</span>`);
-      annotatedUserHtml.push(`<span ${clickWordAttr} color: var(--danger); font-weight: bold; margin: 0 2px;" title="Click to jump to audio timestamp &amp; view Shorthand Outline • Word Left / Omission">(Left) <s>${leftRaw}</s></span>`);
+      annotatedUserHtml.push(`<span ${clickWordAttr} background: rgba(234, 88, 12, 0.18); color: #9a3412; padding: 2px 4px; border-radius: 4px; font-weight: bold; margin: 0 2px;" title="Click to jump to audio timestamp &amp; view Shorthand Outline • Word Left / Omission">(Left) <s>${leftRaw}</s></span>`);
       i--;
     } else {
       const refT = refTokens[i - 1];
@@ -4291,8 +4478,22 @@ export function downloadOfficialEvaluatedAnswerSheetPdf() {
   <meta charset="utf-8">
   <title>Official Evaluated Answer Sheet - ${d.examNameVal}</title>
   <style>
-    * { box-sizing: border-box; -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }
+    :root {
+      --primary: #2563eb;
+      --secondary: #1e293b;
+      --accent: #0284c7;
+      --danger: #dc2626;
+      --success: #059669;
+      --warning: #d97706;
+      --text: #0f172a;
+      --text-muted: #475569;
+      --border: #cbd5e1;
+      --surface: #ffffff;
+      --background: #f8fafc;
+    }
+    * { box-sizing: border-box; -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; color-adjust: exact !important; }
     body { font-family: 'Segoe UI', system-ui, -apple-system, Arial, sans-serif; color: #0f172a; margin: 18px; line-height: 1.5; background: #ffffff; }
+    .passage-box span, .passage-box strong, .passage-box small, .passage-box s { -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; color-adjust: exact !important; }
     .header { border-bottom: 3px solid #1e40af; padding-bottom: 12px; margin-bottom: 14px; display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; flex-wrap: wrap; }
     .title { font-size: 19px; font-weight: 900; color: #1e3a8a; margin: 0; letter-spacing: -0.3px; }
     .sub { font-size: 12px; color: #334155; margin-top: 4px; font-weight: 600; }
@@ -4469,10 +4670,6 @@ export function downloadOfficialEvaluatedAnswerSheetPdf() {
       <div><strong>Skipped Lower-Value Mistakes on Same Word:</strong> <span style="color:#0d9488; font-weight:900;">${d.skippedLowerMistakesCount ?? 0} Ignored (0 Extra Deduction)</span></div>
     </div>
   </div>
-
-  <!-- SECTION 2B: SECTION-WISE MISTAKE & CORRECT WORD INSPECTOR (WRONG VS. CORRECT WORD PAIRS) -->
-  <div class="sec-title">2B. Section-Wise Mistake &amp; Correct Word Breakdown (Wrong Word Typed vs. Correct Master Word)</div>
-  <div style="margin-bottom: 14px;">${d.sectionWiseMistakePdfHtml || ''}</div>
 
   <!-- SECTION 3: COMPLETE USER TYPED PASSAGE (PLAIN TEXT) -->
   <div class="sec-title">3. Complete User Typed Passage (${d.totalWordsUser} Words • ${d.totalStrokesUser} Strokes)</div>

@@ -379,17 +379,17 @@
           </div>
 
           <div id="group-adm-audio-merger-section" style="display: none; margin-top: 14px; padding-top: 14px; border-top: 1px dashed var(--border);">
-            <!-- Multi-audio / Merge-audio controls intentionally hidden per admin workflow -->
-            <div id="group-adm-audio-multi-merge-hidden" data-hidden-feature="multi-audio-merger" style="display: none !important;">
-              <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; margin-bottom: 8px;">
+            <div style="background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 12px; margin-bottom: 12px;">
+              <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px;">
                 <div>
-                  <strong style="font-size: 13px; color: var(--secondary);"><i class="fa-solid fa-layer-group" style="color: #7c3aed;"></i> Merge 2 or More Audios</strong>
+                  <strong style="font-size: 12.5px; color: var(--secondary);"><i class="fa-solid fa-layer-group" style="color: #7c3aed;"></i> Additional Audio Links / Multi-Part Dictation (Optional)</strong>
+                  <div style="font-size: 11px; color: var(--text-muted); margin-top: 2px;">Add 2 or more audio links (Google Drive, MP3, or YouTube) to play sequentially as one dictation test.</div>
                 </div>
                 <button type="button" class="btn btn-primary btn-sm" style="background: #7c3aed; border-color: #7c3aed;" onclick="addAdminMergeAudioTrackRow()">
-                  <i class="fa-solid fa-plus"></i> Add Audio Track to Merge
+                  <i class="fa-solid fa-plus"></i> Add Another Audio Link
                 </button>
               </div>
-              <div id="adm-audio-merge-tracks-list" style="display: none;"></div>
+              <div id="adm-audio-merge-tracks-list" style="display: flex; flex-direction: column; gap: 8px; margin-top: 8px;"></div>
               <div style="display: none;">
                 <input type="file" id="adm-local-audio-merge-files" accept="audio/*" multiple class="form-control">
                 <select id="adm-local-audio-merge-gap" class="form-control"><option value="2" selected>2s</option></select>
@@ -593,12 +593,12 @@
 
   <!-- 2. Admin Users & Tab Permissions Hub (Cleanly Separated Sibling Cards — Zero Nesting Bugs or Crashes) -->
   <div id="admin-sub-users" class="admin-tab-body" style="display: none;">
-    <div class="rp-segmented-bar" id="admin-users-subtab-bar">
-      <span style="font-size: 12px; font-weight: 800; color: var(--secondary); padding: 0 8px;">User &amp; Batch Hub:</span>
-      <button type="button" class="rp-segmented-btn admin-users-sub-btn active" data-sub="directory" onclick="switchAdminInnerSubtab('users', 'directory')"><i class="fa-solid fa-users-gear"></i> 1. Users &amp; Permissions</button>
-      <button type="button" class="rp-segmented-btn admin-users-sub-btn" data-sub="validity" onclick="switchAdminInnerSubtab('users', 'validity')"><i class="fa-solid fa-calendar-check"></i> 2. Validity &amp; Auto Free-Tier</button>
-      <button type="button" class="rp-segmented-btn admin-users-sub-btn" data-sub="batches" onclick="switchAdminInnerSubtab('users', 'batches')"><i class="fa-solid fa-layer-group"></i> 3. Batches, Bulk Assign &amp; Monitors</button>
-      <button type="button" class="rp-segmented-btn admin-users-sub-btn" data-sub="all" onclick="switchAdminInnerSubtab('users', 'all')"><i class="fa-solid fa-border-all"></i> Show All</button>
+    <div class="rp-segmented-bar" id="admin-users-subtab-bar" style="gap: 6px; padding: 6px;">
+      <span style="font-size: 12px; font-weight: 800; color: var(--secondary); padding: 0 8px;">Manage:</span>
+      <button type="button" class="rp-segmented-btn admin-users-sub-btn active" data-sub="directory" onclick="switchAdminInnerSubtab('users', 'directory')"><i class="fa-solid fa-users"></i> 1. Student Directory</button>
+      <button type="button" class="rp-segmented-btn admin-users-sub-btn" data-sub="batches-create" onclick="switchAdminInnerSubtab('users', 'batches-create')"><i class="fa-solid fa-layer-group"></i> 2. Create &amp; Manage Batches</button>
+      <button type="button" class="rp-segmented-btn admin-users-sub-btn" data-sub="batches-assign" onclick="switchAdminInnerSubtab('users', 'batches-assign')"><i class="fa-solid fa-user-check"></i> 3. Bulk Assign &amp; Monitors</button>
+      <button type="button" class="rp-segmented-btn admin-users-sub-btn" data-sub="validity" onclick="switchAdminInnerSubtab('users', 'validity')"><i class="fa-solid fa-calendar-check"></i> 4. Validity &amp; Reports</button>
     </div>
 
     <!-- SIBLING CARD 1: USER ACCOUNTS, TAB PERMISSIONS & VERIFICATION DIRECTORY -->
@@ -756,119 +756,152 @@
       </div>
     </div>
 
-    <!-- SIBLING CARD 3: BATCH & MONITOR APPOINTMENT MANAGER -->
-    <div id="admin-users-batches-section" class="card" style="display: none; margin-bottom: 16px; padding: 16px 18px;">
-      <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; padding-bottom: 12px; margin-bottom: 14px; border-bottom: 1px solid var(--border);">
+    <!-- SIBLING CARD 3A: CREATE & MANAGE INSTITUTE BATCHES -->
+    <div id="admin-users-create-batches-card" class="card" style="display: none; margin-bottom: 16px; padding: 18px 20px;">
+      <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; padding-bottom: 12px; margin-bottom: 16px; border-bottom: 1px solid var(--border);">
         <div>
           <div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap;">
-            <h4 style="margin: 0; font-size: 15.5px; font-weight: 800; color: var(--secondary); display: flex; align-items: center; gap: 8px;">
-              <i class="fa-solid fa-users-rectangle" style="color: var(--primary);"></i> Batch &amp; Monitor Appointment Manager
+            <h4 style="margin: 0; font-size: 16px; font-weight: 800; color: var(--secondary); display: flex; align-items: center; gap: 8px;">
+              <i class="fa-solid fa-layer-group" style="color: var(--primary);"></i> Create &amp; Manage Institute Batches
             </h4>
-            <span id="admin-total-batches-count-badge" style="font-size: 11.5px; font-weight: 700; color: var(--primary);">1 Batch</span>
-            <span id="admin-total-monitors-count-badge" style="font-size: 11.5px; font-weight: 700; color: #b45309;">0 Monitors</span>
+            <span id="admin-total-batches-count-badge" style="font-size: 11.5px; font-weight: 800; color: var(--primary); background: rgba(37,99,235,0.08); padding: 3px 10px; border-radius: 6px;">0 Active Batches</span>
           </div>
-          <p style="margin: 2px 0 0 0; font-size: 12px; color: var(--text-muted);">
-            Create institute batches, bulk-assign filtered users, and appoint up to 3 Instructors or Top-Performing Students as Batch Monitors per batch.
+          <p style="margin: 3px 0 0 0; font-size: 12px; color: var(--text-muted);">
+            Step 1: Enter a batch name and expiry date to create a new batch. Click any existing batch below to filter its students.
           </p>
         </div>
-        <button type="button" class="btn btn-secondary btn-sm" onclick="openAdminBatchDiscussionBoard()">
-          <i class="fa-solid fa-comments"></i> Open Batch Discussion
+        <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+          <button type="button" class="btn btn-primary btn-sm" onclick="switchAdminInnerSubtab('users', 'batches-assign')">
+            <i class="fa-solid fa-user-check"></i> Assign Students / Monitors &rarr;
+          </button>
+          <button type="button" class="btn btn-secondary btn-sm" onclick="openAdminBatchDiscussionBoard()">
+            <i class="fa-solid fa-comments"></i> Batch Discussion
+          </button>
+        </div>
+      </div>
+
+      <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 360px), 1fr)); gap: 16px;">
+        <!-- Left: Add New Batch Form -->
+        <div style="background: var(--background); border: 1px solid var(--border); border-radius: 12px; padding: 16px; display: flex; flex-direction: column; gap: 12px;">
+          <strong style="font-size: 13.5px; color: var(--secondary);"><i class="fa-solid fa-plus-circle" style="color: var(--primary);"></i> Create New Batch</strong>
+          <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 10px;">
+            <div>
+              <label style="font-size: 11.5px; font-weight: 700; color: var(--secondary); display: block; margin-bottom: 4px;">Batch Name <span class="required-star">*</span></label>
+              <input type="text" id="admin-new-batch-name-input" class="form-control" placeholder="e.g. SSC Steno 80 WPM" style="min-height: 36px; padding: 6px 10px; font-size: 12.5px; margin: 0;">
+            </div>
+            <div>
+              <label style="font-size: 11.5px; font-weight: 700; color: var(--secondary); display: block; margin-bottom: 4px;">Batch Validity Until <span class="required-star">*</span></label>
+              <input type="date" id="admin-new-batch-validity-date" class="form-control" style="min-height: 36px; padding: 6px 10px; font-size: 12.5px; margin: 0;">
+            </div>
+          </div>
+          <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap;">
+            <div style="display: flex; gap: 5px; flex-wrap: wrap; align-items: center;">
+              <span style="font-size: 11px; color: var(--text-muted); font-weight: 700;">Quick Duration:</span>
+              <button type="button" class="btn btn-secondary btn-sm" style="padding: 3px 8px; font-size: 11px; min-height: 26px;" onclick="if(typeof window.setNewBatchValidityPresetDays==='function') window.setNewBatchValidityPresetDays(30)">+30d</button>
+              <button type="button" class="btn btn-secondary btn-sm" style="padding: 3px 8px; font-size: 11px; min-height: 26px;" onclick="if(typeof window.setNewBatchValidityPresetDays==='function') window.setNewBatchValidityPresetDays(90)">+90d</button>
+              <button type="button" class="btn btn-secondary btn-sm" style="padding: 3px 8px; font-size: 11px; min-height: 26px;" onclick="if(typeof window.setNewBatchValidityPresetDays==='function') window.setNewBatchValidityPresetDays(180)">+6m</button>
+              <button type="button" class="btn btn-secondary btn-sm" style="padding: 3px 8px; font-size: 11px; min-height: 26px;" onclick="if(typeof window.setNewBatchValidityPresetDays==='function') window.setNewBatchValidityPresetDays(365)">+1yr</button>
+            </div>
+            <button type="button" class="btn btn-primary btn-sm" style="padding: 7px 14px;" onclick="createNewInstituteBatch()"><i class="fa-solid fa-plus"></i> Create Batch</button>
+          </div>
+        </div>
+
+        <!-- Right: Active Batches Directory -->
+        <div style="background: var(--background); border: 1px solid var(--border); border-radius: 12px; padding: 16px; display: flex; flex-direction: column; gap: 10px;">
+          <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap;">
+            <strong style="font-size: 13.5px; color: var(--secondary);"><i class="fa-solid fa-list-check" style="color: #059669;"></i> Active Batches</strong>
+            <input type="text" id="admin-batch-chip-search-input" class="form-control" placeholder="Search batches..." onclick="autoResetAdminFiltersOnSearch('admin-batch-chip-search-input')" onfocus="autoResetAdminFiltersOnSearch('admin-batch-chip-search-input')" oninput="autoResetAdminFiltersOnSearch('admin-batch-chip-search-input'); populateAllBatchSelectDropdowns()" style="width: 170px; min-height: 32px; padding: 4px 10px; font-size: 12px; margin: 0;">
+          </div>
+          <div style="font-size: 11.5px; color: var(--text-muted);">Click a batch name to view its enrolled students in Student Directory, or click &times; to delete a batch.</div>
+          <div id="admin-batches-chips-bar" style="display: flex; gap: 8px; flex-wrap: wrap; align-items: center; min-height: 76px; max-height: 200px; overflow-y: auto; padding: 10px; background: var(--surface); border: 1px solid var(--border); border-radius: 8px;"></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- SIBLING CARD 3B: BULK ASSIGN STUDENTS & APPOINT BATCH MONITORS -->
+    <div id="admin-users-assign-monitors-card" class="card" style="display: none; margin-bottom: 16px; padding: 18px 20px;">
+      <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; padding-bottom: 12px; margin-bottom: 16px; border-bottom: 1px solid var(--border);">
+        <div>
+          <div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap;">
+            <h4 style="margin: 0; font-size: 16px; font-weight: 800; color: var(--secondary); display: flex; align-items: center; gap: 8px;">
+              <i class="fa-solid fa-user-check" style="color: #059669;"></i> Bulk Assign Students &amp; Appoint Batch Monitors
+            </h4>
+            <span id="admin-total-monitors-count-badge" style="font-size: 11.5px; font-weight: 800; color: #b45309; background: rgba(245,158,11,0.12); padding: 3px 10px; border-radius: 6px;">0 Monitors</span>
+          </div>
+          <p style="margin: 3px 0 0 0; font-size: 12px; color: var(--text-muted);">
+            Enrol multiple students into a batch in one click, or appoint up to 3 Monitors per batch.
+          </p>
+        </div>
+        <button type="button" class="btn btn-secondary btn-sm" onclick="switchAdminInnerSubtab('users', 'batches-create')">
+          <i class="fa-solid fa-arrow-left"></i> Back to Batches
         </button>
       </div>
 
-      <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 400px), 1fr)); gap: 14px; margin-bottom: 14px;">
-        <!-- Col 1: Batch Creation with Required Validity -->
-        <div style="background: var(--background); border: 1px solid var(--border); border-radius: 12px; padding: 14px; display: flex; flex-direction: column; gap: 10px;">
-          <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap;">
-            <strong style="font-size: 13px; color: var(--secondary);"><i class="fa-solid fa-layer-group" style="color: var(--primary);"></i> 1. Create Batch (with Validity)</strong>
-            <input type="text" id="admin-batch-chip-search-input" class="form-control" placeholder="Filter batches..." onclick="autoResetAdminFiltersOnSearch('admin-batch-chip-search-input')" onfocus="autoResetAdminFiltersOnSearch('admin-batch-chip-search-input')" oninput="autoResetAdminFiltersOnSearch('admin-batch-chip-search-input'); populateAllBatchSelectDropdowns()" style="width: 145px; min-height: 30px; padding: 4px 8px; font-size: 11.5px; margin: 0;">
-          </div>
-          <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 8px;">
-            <div>
-              <label style="font-size: 11px; font-weight: 700; color: var(--secondary); display: block; margin-bottom: 3px;">Batch Name <span class="required-star">*</span></label>
-              <input type="text" id="admin-new-batch-name-input" class="form-control" placeholder="e.g. SSC Steno 80 WPM" style="min-height: 34px; padding: 6px 10px; font-size: 12px; margin: 0;">
-            </div>
-            <div>
-              <label style="font-size: 11px; font-weight: 700; color: var(--secondary); display: block; margin-bottom: 3px;">Batch Validity Until <span class="required-star">*</span></label>
-              <input type="date" id="admin-new-batch-validity-date" class="form-control" style="min-height: 34px; padding: 6px 10px; font-size: 12px; margin: 0;">
-            </div>
-          </div>
-          <div style="display: flex; justify-content: space-between; align-items: center; gap: 6px; flex-wrap: wrap;">
-            <div style="display: flex; gap: 4px; flex-wrap: wrap; align-items: center;">
-              <span style="font-size: 10.5px; color: var(--text-muted); font-weight: 700;">Quick Set:</span>
-              <button type="button" class="btn btn-secondary btn-sm" style="padding: 2px 7px; font-size: 10.5px; min-height: 24px;" onclick="if(typeof window.setNewBatchValidityPresetDays==='function') window.setNewBatchValidityPresetDays(30)">+30d</button>
-              <button type="button" class="btn btn-secondary btn-sm" style="padding: 2px 7px; font-size: 10.5px; min-height: 24px;" onclick="if(typeof window.setNewBatchValidityPresetDays==='function') window.setNewBatchValidityPresetDays(90)">+90d</button>
-              <button type="button" class="btn btn-secondary btn-sm" style="padding: 2px 7px; font-size: 10.5px; min-height: 24px;" onclick="if(typeof window.setNewBatchValidityPresetDays==='function') window.setNewBatchValidityPresetDays(180)">+6m</button>
-              <button type="button" class="btn btn-secondary btn-sm" style="padding: 2px 7px; font-size: 10.5px; min-height: 24px;" onclick="if(typeof window.setNewBatchValidityPresetDays==='function') window.setNewBatchValidityPresetDays(365)">+1yr</button>
-            </div>
-            <button type="button" class="btn btn-primary btn-sm" onclick="createNewInstituteBatch()"><i class="fa-solid fa-plus"></i> Create Batch</button>
-          </div>
-          <div>
-            <div style="font-size: 11px; font-weight: 700; color: var(--text-muted); margin-bottom: 4px;">Active Batches &amp; Validity (click to filter directory):</div>
-            <div id="admin-batches-chips-bar" style="display: flex; gap: 6px; flex-wrap: wrap; align-items: center; min-height: 42px; max-height: 120px; overflow-y: auto; padding: 8px; background: var(--surface); border: 1px solid var(--border); border-radius: 8px;"></div>
-          </div>
-        </div>
-
-        <!-- Col 2: Monitor Appointment (Step 1: Choose Batch -> Step 2: Only Students in That Batch) -->
-        <div style="background: var(--background); border: 1px solid var(--border); border-radius: 12px; padding: 14px; display: flex; flex-direction: column; gap: 10px;">
-          <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap;">
-            <strong style="font-size: 13px; color: var(--secondary);"><i class="fa-solid fa-user-tie" style="color: #d97706;"></i> 2. Appoint Batch Monitors <span style="font-size: 11px; font-weight: 700; color: #b45309;">(Max 3 per Batch)</span></strong>
-            <button type="button" class="btn btn-secondary btn-sm" style="padding: 4px 10px; font-size: 11px;" onclick="autoAssignTopPerformerAsBatchMonitor()"><i class="fa-solid fa-ranking-star"></i> Auto-Pick Top Student</button>
-          </div>
-          <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 8px;">
-            <div>
-              <label style="font-size: 11px; font-weight: 700; color: var(--secondary); display: block; margin-bottom: 3px;">Step 1: Choose Batch <span class="required-star">*</span></label>
-              <select id="admin-appoint-monitor-batch-select" class="form-control" style="min-height: 34px; font-size: 12px; margin: 0;" onchange="if(typeof window.populateMonitorCandidatesForSelectedBatch==='function') window.populateMonitorCandidatesForSelectedBatch()">
-                <option value="">-- Select Batch First --</option>
-              </select>
-            </div>
-            <div>
-              <label style="font-size: 11px; font-weight: 700; color: var(--secondary); display: block; margin-bottom: 3px;">Step 2: Student in Selected Batch <span class="required-star">*</span></label>
-              <select id="admin-appoint-monitor-user-select" class="form-control" style="min-height: 34px; font-size: 12px; margin: 0;" disabled>
-                <option value="">-- Choose a Batch First --</option>
-              </select>
-            </div>
-          </div>
-          <div style="display: flex; gap: 8px; flex-wrap: wrap;">
-            <select id="admin-appoint-monitor-type-select" class="form-control" style="flex: 1; min-width: 170px; min-height: 34px; font-size: 12px; margin: 0;">
-              <option value="Top-Performing Student Monitor">Top-Performing Student Monitor</option>
-              <option value="Batch Instructor Monitor">Batch Instructor / Mentor Monitor</option>
-            </select>
-            <button type="button" class="btn btn-primary btn-sm" style="background: #d97706; border-color: #d97706;" onclick="appointMonitorFromToolbar()"><i class="fa-solid fa-award"></i> Appoint Monitor</button>
-          </div>
-          <div>
-            <div style="font-size: 11px; font-weight: 700; color: var(--text-muted); margin-bottom: 4px;">Appointed Batch Monitors:</div>
-            <div id="admin-monitors-chips-bar" style="display: flex; gap: 6px; flex-wrap: wrap; align-items: center; min-height: 42px; max-height: 120px; overflow-y: auto; padding: 8px; background: var(--surface); border: 1px solid var(--border); border-radius: 8px;"></div>
-          </div>
-        </div>
-      </div>
-
-      <!-- Full-Width Section 3: Multi-Select Bulk Assign Users to Batch -->
-      <div style="background: var(--background); border: 1px solid var(--border); border-radius: 12px; padding: 14px; display: flex; flex-direction: column; gap: 10px;">
+      <!-- Step A: Bulk Assign Multiple Students to Batch -->
+      <div style="background: var(--background); border: 1px solid var(--border); border-radius: 12px; padding: 16px; display: flex; flex-direction: column; gap: 10px; margin-bottom: 16px;">
         <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px;">
           <div>
-            <strong style="font-size: 13px; color: var(--secondary);"><i class="fa-solid fa-users-check" style="color: #059669;"></i> 3. Bulk Assign Multiple Selected Users to Batch</strong>
-            <div style="font-size: 11.5px; color: var(--text-muted);">Check any number of students below, pick the target batch, and assign them all in one action.</div>
+            <strong style="font-size: 13.5px; color: var(--secondary);"><i class="fa-solid fa-users-check" style="color: #059669;"></i> A. Assign Students to a Batch</strong>
+            <div style="font-size: 11.5px; color: var(--text-muted);">1) Choose the target batch, 2) Check the students below, 3) Click Assign.</div>
           </div>
           <span id="admin-bulk-assign-selected-count" style="font-size: 12px; font-weight: 800; color: var(--primary); font-variant-numeric: tabular-nums;">0 Selected</span>
         </div>
         <div style="display: flex; gap: 8px; flex-wrap: wrap; align-items: center;">
-          <select id="admin-bulk-assign-target-batch-select" class="form-control" style="min-width: 190px; width: auto; min-height: 34px; font-size: 12px; margin: 0;">
-            <option value="">-- Select Target Batch --</option>
+          <select id="admin-bulk-assign-target-batch-select" class="form-control" style="min-width: 210px; width: auto; min-height: 36px; font-size: 12.5px; margin: 0;">
+            <option value="">-- 1. Select Target Batch --</option>
           </select>
-          <input type="text" id="admin-bulk-assign-user-search" class="form-control" placeholder="Search students to check..." style="flex: 1; min-width: 180px; min-height: 34px; font-size: 12px; margin: 0;" oninput="if(typeof window.renderBulkAssignMultiUserChecklist==='function') window.renderBulkAssignMultiUserChecklist()">
+          <input type="text" id="admin-bulk-assign-user-search" class="form-control" placeholder="Search students by name, ID, email..." style="flex: 1; min-width: 190px; min-height: 36px; font-size: 12.5px; margin: 0;" oninput="if(typeof window.renderBulkAssignMultiUserChecklist==='function') window.renderBulkAssignMultiUserChecklist()">
           <button type="button" class="btn btn-secondary btn-sm" onclick="if(typeof window.toggleAllBulkAssignUsers==='function') window.toggleAllBulkAssignUsers(true)">Select Visible</button>
-          <button type="button" class="btn btn-secondary btn-sm" onclick="if(typeof window.toggleAllBulkAssignUsers==='function') window.toggleAllBulkAssignUsers(false)">Clear Selection</button>
+          <button type="button" class="btn btn-secondary btn-sm" onclick="if(typeof window.toggleAllBulkAssignUsers==='function') window.toggleAllBulkAssignUsers(false)">Clear</button>
         </div>
-        <div id="admin-bulk-assign-users-checklist" style="display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 6px; max-height: 220px; overflow-y: auto; padding: 10px; background: var(--surface); border: 1px solid var(--border); border-radius: 8px;"></div>
+        <div id="admin-bulk-assign-users-checklist" style="display: grid; grid-template-columns: repeat(auto-fill, minmax(235px, 1fr)); gap: 7px; max-height: 230px; overflow-y: auto; padding: 10px; background: var(--surface); border: 1px solid var(--border); border-radius: 8px;"></div>
         <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px;">
           <label style="display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 700; color: var(--secondary); cursor: pointer; margin: 0;">
             <input type="checkbox" id="admin-bulk-assign-apply-validity-chk" checked style="width: 15px; height: 15px;">
-            <span>Also apply this batch's validity expiry date to selected users</span>
+            <span>Apply this batch's expiry date to selected students</span>
           </label>
-          <button type="button" class="btn btn-primary btn-sm" style="background: #059669; border-color: #059669;" onclick="if(typeof window.executeBulkAssignSelectedUsers==='function') window.executeBulkAssignSelectedUsers()">
-            <i class="fa-solid fa-user-check"></i> Assign Selected Users to Batch
+          <button type="button" class="btn btn-primary btn-sm" style="background: #059669; border-color: #059669; padding: 7px 16px;" onclick="if(typeof window.executeBulkAssignSelectedUsers==='function') window.executeBulkAssignSelectedUsers()">
+            <i class="fa-solid fa-user-check"></i> Assign Selected Students
           </button>
+        </div>
+      </div>
+
+      <!-- Step B: Appoint Batch Monitors -->
+      <div style="background: var(--background); border: 1px solid var(--border); border-radius: 12px; padding: 16px; display: flex; flex-direction: column; gap: 12px;">
+        <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap;">
+          <div>
+            <strong style="font-size: 13.5px; color: var(--secondary);"><i class="fa-solid fa-user-tie" style="color: #d97706;"></i> B. Appoint Batch Monitors <span style="font-size: 11px; font-weight: 700; color: #b45309;">(Max 3 per Batch)</span></strong>
+            <div style="font-size: 11.5px; color: var(--text-muted);">Choose a batch first, then pick an enrolled student from that batch to appoint as Monitor.</div>
+          </div>
+          <button type="button" class="btn btn-secondary btn-sm" style="padding: 5px 11px; font-size: 11.5px;" onclick="autoAssignTopPerformerAsBatchMonitor()"><i class="fa-solid fa-ranking-star"></i> Auto-Pick Top Student</button>
+        </div>
+        <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 10px;">
+          <div>
+            <label style="font-size: 11.5px; font-weight: 700; color: var(--secondary); display: block; margin-bottom: 4px;">1. Choose Batch <span class="required-star">*</span></label>
+            <select id="admin-appoint-monitor-batch-select" class="form-control" style="min-height: 36px; font-size: 12.5px; margin: 0;" onchange="if(typeof window.populateMonitorCandidatesForSelectedBatch==='function') window.populateMonitorCandidatesForSelectedBatch()">
+              <option value="">-- Select Batch First --</option>
+            </select>
+          </div>
+          <div>
+            <label style="font-size: 11.5px; font-weight: 700; color: var(--secondary); display: block; margin-bottom: 4px;">2. Choose Student in Batch <span class="required-star">*</span></label>
+            <select id="admin-appoint-monitor-user-select" class="form-control" style="min-height: 36px; font-size: 12.5px; margin: 0;" disabled>
+              <option value="">-- Choose a Batch First --</option>
+            </select>
+          </div>
+          <div>
+            <label style="font-size: 11.5px; font-weight: 700; color: var(--secondary); display: block; margin-bottom: 4px;">3. Monitor Title</label>
+            <select id="admin-appoint-monitor-type-select" class="form-control" style="min-height: 36px; font-size: 12.5px; margin: 0;">
+              <option value="Top-Performing Student Monitor">Top-Performing Student Monitor</option>
+              <option value="Batch Instructor Monitor">Batch Instructor / Mentor Monitor</option>
+            </select>
+          </div>
+        </div>
+        <div style="display: flex; justify-content: flex-end;">
+          <button type="button" class="btn btn-primary btn-sm" style="background: #d97706; border-color: #d97706; padding: 7px 16px;" onclick="appointMonitorFromToolbar()"><i class="fa-solid fa-award"></i> Appoint Selected Monitor</button>
+        </div>
+        <div>
+          <div style="font-size: 11.5px; font-weight: 700; color: var(--text-muted); margin-bottom: 5px;">Currently Appointed Monitors:</div>
+          <div id="admin-monitors-chips-bar" style="display: flex; gap: 6px; flex-wrap: wrap; align-items: center; min-height: 46px; max-height: 140px; overflow-y: auto; padding: 8px 10px; background: var(--surface); border: 1px solid var(--border); border-radius: 8px;"></div>
         </div>
       </div>
     </div>

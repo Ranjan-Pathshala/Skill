@@ -1903,8 +1903,9 @@ window.filterWeakOutlinesVaultUI = function() {
   };
 
 window.refreshPlannerAndGoalsTab = function() {
-    if (typeof renderWeeklyStudyPlanner === 'function') renderWeeklyStudyPlanner();
+    if (typeof window.renderWeeklyStudyPlanner === 'function') window.renderWeeklyStudyPlanner();
     if (typeof renderDailyPracticeGoalUI === 'function') renderDailyPracticeGoalUI();
+    else if (typeof window.renderDailyPracticeGoalUI === 'function') window.renderDailyPracticeGoalUI();
     if (typeof window.renderStudentAttendanceMatrixView === 'function') window.renderStudentAttendanceMatrixView();
     if (typeof renderD3WeeklyProgressHeatmap === 'function') renderD3WeeklyProgressHeatmap();
     if (typeof renderUserPerformanceChart === 'function') renderUserPerformanceChart();
@@ -2752,7 +2753,7 @@ export function getCurrentUserPrimaryBatch() {
 export function computeLocalBatchLeaderboard(targetBatch, daysWindow) {
     const cutoffMs = Date.now() - (Math.max(1, Number(daysWindow) || 30) * 86400000);
     const historyPool = [];
-    const seenIds = new Set();
+    const seenKeys = new Set();
     const fallbackUid = String((portalState.currentUser && portalState.currentUser.userId) || '').trim();
 
     const parseDateMs = (raw) => {
@@ -2761,7 +2762,6 @@ export function computeLocalBatchLeaderboard(targetBatch, daysWindow) {
       const s = String(raw).trim();
       const direct = new Date(s).getTime();
       if (!isNaN(direct)) return direct;
-      // Support DD/MM/YYYY or DD-MM-YYYY formats
       const dm = s.match(/^(\d{1,2})[/-](\d{1,2})[/-](\d{2,4})/);
       if (dm) {
         const yr = dm[3].length === 2 ? Number('20' + dm[3]) : Number(dm[3]);
@@ -2771,16 +2771,29 @@ export function computeLocalBatchLeaderboard(targetBatch, daysWindow) {
       return 0;
     };
 
-    const pushRow = (r, isCurrentUserHistory = false) => {
+    const parseNumericMetric = (val) => {
+      if (val === undefined || val === null || val === '') return NaN;
+      const n = parseFloat(String(val).replace(/[%a-zA-Z,\s]+/g, ''));
+      return Number.isFinite(n) ? n : NaN;
+    };
+
+    const pushRow = (r, allowFallbackCurrentUser = false) => {
       if (!r || typeof r !== 'object') return;
-      const uid = String(r.UserID || r.userId || (isCurrentUserHistory ? fallbackUid : '')).trim();
+      const explicitUid = String(r.UserID || r.userId || '').trim();
+      const uid = explicitUid || (allowFallbackCurrentUser ? fallbackUid : '');
       if (!uid) return;
-      const dt = String(r.Date || r.date || r.TypingDate || r.Timestamp || r.timestamp || '').trim();
-      const wpmKey = r.NetWPM ?? r.netWpm ?? r.NetSpeed ?? r.netSpeed ?? r.WPM ?? r.wpm ?? '';
-      const key = `${uid}|${dt}|${r.ExamName || r.examName || ''}|${wpmKey}`;
-      if (seenIds.has(key)) return;
-      seenIds.add(key);
-      historyPool.push({ ...r, _resolvedUid: uid });
+      const uidKey = uid.toLowerCase();
+      const histId = String(r.HistoryID || r.historyId || r.id || '').trim();
+      const dt = String(r.Timestamp || r.timestamp || r.Date || r.date || r.TypingDate || '').trim();
+      const wpmKey = String(r.NetWPM ?? r.netWpm ?? r.NetSpeed ?? r.netSpeed ?? r.WPM ?? r.wpm ?? '');
+      const accKey = String(r.AccuracyPercentage ?? r.accuracyPercentage ?? r.Accuracy ?? r.accuracy ?? '');
+      const examKey = String(r.ExamName || r.examName || r.TestTitle || r.Title || '').trim().toLowerCase();
+      const key = histId
+        ? `id:${uidKey}|${histId}`
+        : `sig:${uidKey}|${dt}|${examKey}|${wpmKey}|${accKey}`;
+      if (seenKeys.has(key)) return;
+      seenKeys.add(key);
+      historyPool.push({ ...r, _resolvedUid: uid, _uidKey: uidKey });
     };
 
     if (portalState.adminData) {
@@ -2789,8 +2802,8 @@ export function computeLocalBatchLeaderboard(targetBatch, daysWindow) {
     }
     if (portalState.globalData) {
       (portalState.globalData.history || []).forEach(r => pushRow(r, false));
-      (portalState.globalData.userHistory || []).forEach(r => pushRow(r, true));
       (portalState.globalData.results || []).forEach(r => pushRow(r, false));
+      (portalState.globalData.userHistory || []).forEach(r => pushRow(r, true));
     }
     if (Array.isArray(portalState.allTestHistoryList)) {
       portalState.allTestHistoryList.forEach(r => pushRow(r, true));
@@ -2807,17 +2820,36 @@ export function computeLocalBatchLeaderboard(targetBatch, daysWindow) {
 
     const userBatchMap = {};
     const userNameMap = {};
+    const userExpiredPaidMap = {};
     const registerUser = (u) => {
       if (!u || typeof u !== 'object') return;
       const uid = String(u.UserID || u.userId || '').trim();
       if (!uid) return;
-      if (!userNameMap[uid]) userNameMap[uid] = String(u.Name || u.name || uid).trim();
+      const uidKey = uid.toLowerCase();
+      const nm = String(u.Name || u.name || '').trim();
+      if (nm && (!userNameMap[uidKey] || userNameMap[uidKey].toLowerCase() === uidKey)) {
+        userNameMap[uidKey] = nm;
+      }
+      const roleLow = String(u.Role || u.role || 'user').toLowerCase();
+      const valStatus = roleLow === 'admin' || roleLow === 'superadmin'
+        ? { expired: false }
+        : getCurrentUserBatchValidityStatus(u);
+      userExpiredPaidMap[uidKey] = Boolean(valStatus.expired);
+
       const rawBatch = String(u.Batch || u.batch || '').trim();
       const assigned = typeof getUserAssignedBatchesList === 'function'
         ? (getUserAssignedBatchesList(uid, rawBatch) || [])
         : [];
-      const merged = assigned.length > 0 ? assigned.join(', ') : rawBatch;
-      if (merged) userBatchMap[uid] = normBatch(merged);
+      const mergedList = Array.from(new Set(
+        [...assigned, ...rawBatch.split(/[,;|]/).map(s => s.trim()).filter(Boolean)]
+          .map(normBatch)
+          .filter(Boolean)
+      ));
+      if (valStatus.expired) {
+        userBatchMap[uidKey] = ['RP-Trail'];
+      } else if (mergedList.length > 0) {
+        userBatchMap[uidKey] = mergedList;
+      }
     };
     if (portalState.adminData && Array.isArray(portalState.adminData.users)) {
       portalState.adminData.users.forEach(registerUser);
@@ -2840,54 +2872,67 @@ export function computeLocalBatchLeaderboard(targetBatch, daysWindow) {
 
     historyPool.forEach((r) => {
       const uid = String(r._resolvedUid || r.UserID || r.userId || '').trim();
-      if (!uid) return;
-      const examName = String(r.ExamName || r.examName || '').toLowerCase();
-      if (examName.includes('cbt')) return; // WPM/Accuracy shorthand & typing leaderboard
+      const uidKey = uid.toLowerCase();
+      if (!uidKey) return;
+      const examName = String(r.ExamName || r.examName || r.TestType || r.type || '').toLowerCase();
+      if (examName.includes('cbt') || examName.includes('mcq')) return;
 
-      const rawDate = r.Date || r.date || r.TypingDate || r.Timestamp || r.timestamp || '';
+      const rawDate = r.Timestamp || r.timestamp || r.Date || r.date || r.TypingDate || '';
       const ts = parseDateMs(rawDate);
       if (ts > 0 && ts < cutoffMs) return;
 
-      const userBatchStr = normBatch(r.Batch || r.batch || userBatchMap[uid]);
-      const userBatches = userBatchStr.split(',').map((b) => normBatch(b)).filter(Boolean);
+      // Prefer user's active assigned batches over stale row batch so expired/moved students appear accurately
+      let userBatches = Array.isArray(userBatchMap[uidKey]) && userBatchMap[uidKey].length > 0
+        ? userBatchMap[uidKey]
+        : String(r.Batch || r.batch || 'RP-Trail').split(/[,;|]/).map(normBatch).filter(Boolean);
+      if (userBatches.length === 0) userBatches = ['RP-Trail'];
       userBatches.forEach((b) => batchesSet.add(b));
 
       if (targetBatch && targetBatch !== 'ALL') {
         const match = userBatches.some((b) => b.toLowerCase() === targetBatch.toLowerCase());
         if (!match) return;
+        // Never include expired paid-batch students on a paid batch leaderboard
+        if (targetBatch.toLowerCase() !== 'rp-trail' && userExpiredPaidMap[uidKey]) return;
       }
 
-      const netWpm = parseFloat(
-        r.NetWPM ?? r.netWpm ?? r.NetSpeed ?? r.netSpeed ?? r.GrossWPM ?? r.grossWpm ?? r.grossSpeed ?? r.WPM ?? r.wpm ?? r.speed ?? 0
-      ) || 0;
-      const acc = parseFloat(
-        r.AccuracyPercentage ?? r.accuracyPercentage ?? r.Accuracy ?? r.accuracy ?? 0
-      ) || 0;
+      const parsedNet = parseNumericMetric(
+        r.NetWPM ?? r.netWpm ?? r.NetSpeed ?? r.netSpeed ?? r.WPM ?? r.wpm ?? r.GrossWPM ?? r.grossWpm ?? r.GrossSpeed ?? r.grossSpeed ?? r.speed
+      );
+      const parsedAcc = parseNumericMetric(
+        r.AccuracyPercentage ?? r.accuracyPercentage ?? r.Accuracy ?? r.accuracy
+      );
+      const netWpm = Number.isFinite(parsedNet) ? Math.max(0, Math.min(250, parsedNet)) : 0;
+      const acc = Number.isFinite(parsedAcc) ? Math.max(0, Math.min(100, parsedAcc)) : 0;
       if (netWpm <= 0 && acc <= 0) return;
 
-      if (!agg[uid]) {
-        agg[uid] = {
+      if (!agg[uidKey]) {
+        agg[uidKey] = {
           userId: uid,
-          name: String(r.UserName || r.userName || r.Name || r.name || userNameMap[uid] || uid),
+          name: String(userNameMap[uidKey] || r.UserName || r.userName || r.Name || r.name || uid).trim(),
           batch: (targetBatch && targetBatch !== 'ALL') ? targetBatch : (userBatches[0] || 'RP-Trail'),
           testsCount: 0,
           wpmSum: 0,
           accSum: 0,
           bestWpm: 0,
-          lastTestDate: ''
+          lastTestDate: '',
+          lastTestTs: 0
         };
       }
-      const entry = agg[uid];
+      const entry = agg[uidKey];
       entry.testsCount += 1;
       entry.wpmSum += netWpm;
       entry.accSum += acc;
       if (netWpm > entry.bestWpm) entry.bestWpm = netWpm;
-      if (rawDate && String(rawDate) > entry.lastTestDate) entry.lastTestDate = String(rawDate);
+      if (ts > entry.lastTestTs || (!entry.lastTestDate && rawDate)) {
+        entry.lastTestTs = ts;
+        entry.lastTestDate = String(rawDate);
+      }
     });
 
     const rows = Object.values(agg).map((e) => {
       const avgWpm = Number((e.wpmSum / e.testsCount).toFixed(1));
       const avgAcc = Number((e.accSum / e.testsCount).toFixed(1));
+      const bestWpm = Number(Math.max(e.bestWpm, avgWpm).toFixed(1));
       const compositeScore = Number(((avgWpm * 0.65) + (avgAcc * 0.35)).toFixed(2));
       return {
         userId: e.userId,
@@ -2896,13 +2941,13 @@ export function computeLocalBatchLeaderboard(targetBatch, daysWindow) {
         testsCount: e.testsCount,
         avgWpm,
         avgAcc,
-        bestWpm: Number(e.bestWpm.toFixed(1)),
+        bestWpm,
         compositeScore,
         lastTestDate: e.lastTestDate
       };
     });
 
-    rows.sort((a, b) => (b.compositeScore - a.compositeScore) || (b.avgWpm - a.avgWpm) || (b.avgAcc - a.avgAcc));
+    rows.sort((a, b) => (b.compositeScore - a.compositeScore) || (b.avgWpm - a.avgWpm) || (b.avgAcc - a.avgAcc) || (b.testsCount - a.testsCount));
     rows.forEach((r, idx) => { r.rank = idx + 1; });
     return { rows, batches: Array.from(batchesSet).filter(Boolean) };
   }
@@ -2965,12 +3010,17 @@ window.renderBatchLeaderboardTab = async function (forceServerFetch = false) {
     }
 
     const fetchKey = `${effectiveBatch}|${daysWindow}|${isAdminOrSuper ? 'adm' : 'usr'}`;
+    const parseNum = (v) => {
+      if (v === undefined || v === null || v === '') return 0;
+      const n = parseFloat(String(v).replace(/[%a-zA-Z,\s]+/g, ''));
+      return Number.isFinite(n) ? n : 0;
+    };
     const normalizeServerRow = (r, idx) => {
-      const avgWpm = Number(parseFloat(r.avgWpm ?? r.AvgWPM ?? r.avgNetWpm ?? r.netWpm ?? r.NetWPM ?? r.wpm ?? r.WPM ?? 0).toFixed(1)) || 0;
-      const avgAcc = Number(parseFloat(r.avgAcc ?? r.AvgAcc ?? r.avgAccuracy ?? r.accuracy ?? r.Accuracy ?? 0).toFixed(1)) || 0;
-      const bestWpm = Number(parseFloat(r.bestWpm ?? r.BestWPM ?? r.peakWpm ?? avgWpm).toFixed(1)) || 0;
-      const testsCount = Number(r.testsCount ?? r.TestsCount ?? r.tests ?? r.count ?? 1) || 1;
-      const compositeScore = Number(parseFloat(r.compositeScore ?? r.CompositeScore ?? r.score ?? r.Score ?? ((avgWpm * 0.65) + (avgAcc * 0.35))).toFixed(2)) || 0;
+      const avgWpm = Number(Math.max(0, Math.min(250, parseNum(r.avgWpm ?? r.AvgWPM ?? r.avgNetWpm ?? r.netWpm ?? r.NetWPM ?? r.wpm ?? r.WPM))).toFixed(1));
+      const avgAcc = Number(Math.max(0, Math.min(100, parseNum(r.avgAcc ?? r.AvgAcc ?? r.avgAccuracy ?? r.accuracy ?? r.Accuracy))).toFixed(1));
+      const bestWpm = Number(Math.max(avgWpm, Math.min(250, parseNum(r.bestWpm ?? r.BestWPM ?? r.peakWpm ?? avgWpm))).toFixed(1));
+      const testsCount = Math.max(1, parseInt(r.testsCount ?? r.TestsCount ?? r.tests ?? r.count ?? 1, 10) || 1);
+      const compositeScore = Number(((avgWpm * 0.65) + (avgAcc * 0.35)).toFixed(2));
       return {
         rank: Number(r.rank ?? r.Rank ?? (idx + 1)) || (idx + 1),
         userId: String(r.userId ?? r.UserID ?? r.id ?? '').trim(),
@@ -3000,31 +3050,56 @@ window.renderBatchLeaderboardTab = async function (forceServerFetch = false) {
             ? (Array.isArray(res.leaderboard) ? res.leaderboard : (Array.isArray(res.rows) ? res.rows : (Array.isArray(res.data) ? res.data : null)))
             : null;
           if (Array.isArray(rawArr)) {
-            fetchedRows = rawArr.map(normalizeServerRow).filter(r => r.userId || r.name);
+            fetchedRows = rawArr
+              .map(normalizeServerRow)
+              .filter(r => (r.userId || r.name) && (r.avgWpm > 0 || r.avgAcc > 0));
             fetchedBatches = Array.isArray(res.batches) ? res.batches : [];
           }
         } catch (e) {}
       }
 
-      // Compute local fallback and use it whenever server returned empty or failed
+      // Compute accurate local aggregation and reconcile with server rows
       const local = computeLocalBatchLeaderboard(effectiveBatch, daysWindow);
-      if (fetchedRows.length > 0) {
-        cachedLeaderboardRows = fetchedRows;
-        cachedLeaderboardBatches = Array.from(new Set([...fetchedBatches, ...local.batches]));
-      } else {
-        cachedLeaderboardRows = local.rows;
-        cachedLeaderboardBatches = Array.from(new Set([...fetchedBatches, ...local.batches]));
+      const localByUid = new Map(local.rows.map((r) => [String(r.userId || '').toLowerCase(), r]));
+      const dedupMap = new Map();
+
+      const sourceRows = fetchedRows.length > 0 ? fetchedRows : local.rows;
+      sourceRows.forEach((r) => {
+        const uidKey = String(r.userId || r.name || '').toLowerCase();
+        if (!uidKey) return;
+        const existing = dedupMap.get(uidKey);
+        if (!existing || r.testsCount > existing.testsCount || r.compositeScore > existing.compositeScore) {
+          dedupMap.set(uidKey, { ...r });
+        }
+      });
+
+      // Ensure current user's fresh local test results are reflected accurately even before server cache catches up
+      const cuKey = String((portalState.currentUser && portalState.currentUser.userId) || '').trim().toLowerCase();
+      if (cuKey && localByUid.has(cuKey)) {
+        const localMe = localByUid.get(cuKey);
+        const existingMe = dedupMap.get(cuKey);
+        if (!existingMe || localMe.testsCount > existingMe.testsCount) {
+          dedupMap.set(cuKey, { ...localMe });
+        }
       }
 
-      if (!isAdminOrSuper) {
+      let finalRows = Array.from(dedupMap.values());
+
+      // Strictly enforce batch filter whenever a specific batch is selected (for BOTH admins & students)
+      if (effectiveBatch && effectiveBatch !== 'ALL') {
         const targetLower = effectiveBatch.toLowerCase();
-        cachedLeaderboardRows = (cachedLeaderboardRows || []).filter((r) => {
-          const rb = String(r.batch || effectiveBatch).split(',').map((s) => s.trim().toLowerCase());
-          return rb.includes(targetLower);
+        finalRows = finalRows.filter((r) => {
+          const rb = String(r.batch || '').split(/[,;|]/).map((s) => s.trim().toLowerCase()).filter(Boolean);
+          return rb.length === 0 || rb.includes(targetLower);
         });
-        cachedLeaderboardRows.sort((a, b) => (b.compositeScore - a.compositeScore) || (b.avgWpm - a.avgWpm) || (b.avgAcc - a.avgAcc));
-        cachedLeaderboardRows.forEach((r, idx) => { r.rank = idx + 1; });
       }
+
+      // Always sort deterministically and recompute ranks 1..N
+      finalRows.sort((a, b) => (b.compositeScore - a.compositeScore) || (b.avgWpm - a.avgWpm) || (b.avgAcc - a.avgAcc) || (b.testsCount - a.testsCount));
+      finalRows.forEach((r, idx) => { r.rank = idx + 1; });
+
+      cachedLeaderboardRows = finalRows;
+      cachedLeaderboardBatches = Array.from(new Set([...fetchedBatches, ...local.batches]));
       lastLeaderboardFetchKey = cachedLeaderboardRows.length > 0 ? fetchKey : '';
     }
 

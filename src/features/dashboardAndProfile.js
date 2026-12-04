@@ -687,6 +687,8 @@ export function renderDailyPracticeGoalUI() {
       const testsTodayEl = document.getElementById('daily-goal-tests-today');
       const strokesTodayEl = document.getElementById('daily-goal-strokes-today');
       const remainingEl = document.getElementById('daily-goal-remaining-words');
+      const activeGoalValEl = document.getElementById('daily-goal-active-saved-val');
+      const activeGoalMetaEl = document.getElementById('daily-goal-active-saved-meta');
 
       if (circleEl) {
         circleEl.style.strokeDashoffset = String(offset);
@@ -695,6 +697,8 @@ export function renderDailyPracticeGoalUI() {
       if (pctTextEl) pctTextEl.innerText = `${pct}%`;
       if (typedWordsEl) typedWordsEl.innerText = wordsTypedToday.toLocaleString();
       if (targetWordsEl) targetWordsEl.innerText = targetWords.toLocaleString();
+      if (activeGoalValEl) activeGoalValEl.innerText = `${targetWords.toLocaleString()} Words / Day`;
+      if (activeGoalMetaEl) activeGoalMetaEl.innerText = pct >= 100 ? 'Target Achieved Today!' : `${pct}% completed today`;
       if (testsTodayEl) testsTodayEl.innerText = String(myTodayTests.length);
       if (strokesTodayEl) strokesTodayEl.innerText = strokesTypedToday.toLocaleString();
       if (remainingEl) remainingEl.innerText = pct >= 100 ? 'Goal Complete! 🎉' : `${remainingWords.toLocaleString()} words`;
@@ -2525,79 +2529,16 @@ export async function renderHelpAdminContacts(forceServerFetch = false) {
     }
 
 export function renderWebsiteTelegramChannelBanner() {
-      let cfg = (portalState.globalData && portalState.globalData.telegramConfig)
-        || (portalState.adminData && portalState.adminData.telegramConfig)
-        || window._rpTelegramChannelConfig
-        || null;
-      if (!cfg) {
-        try {
-          const raw = localStorage.getItem('rp_telegram_channel_config_v1');
-          if (raw) cfg = JSON.parse(raw);
-        } catch (e) {}
-      }
-
-      const rawLink = String((cfg && cfg.channelLink) || '').trim();
-      const rawChat = String((cfg && cfg.chatId) || '').trim();
-      let href = '';
-      if (rawLink) {
-        if (rawLink.startsWith('@')) {
-          href = 'https://t.me/' + encodeURIComponent(rawLink.slice(1));
-        } else if (!/^https?:\/\//i.test(rawLink) && /^(t\.me|telegram\.me)\//i.test(rawLink)) {
-          href = 'https://' + rawLink;
-        } else {
-          href = rawLink;
-        }
-      } else if (rawChat.startsWith('@')) {
-        href = 'https://t.me/' + encodeURIComponent(rawChat.slice(1));
-      }
-
-      const safeHref = href ? rpSanitizeUrl(href) : '';
-      const displayTarget = rawLink || rawChat;
+      // Keep Admin Telegram Bot Auto-Alert broadcasting active in background,
+      // but never render public Telegram links/banners on student/website pages.
       const targets = [
         document.getElementById('dashboard-telegram-channel-banner'),
         document.getElementById('help-telegram-channel-banner')
       ].filter(Boolean);
 
-      if (targets.length === 0) return;
-
-      if (!displayTarget && !(cfg && cfg.hasBotToken)) {
-        targets.forEach((el) => {
-          el.style.display = 'none';
-          el.innerHTML = '';
-        });
-        return;
-      }
-
-      const autoOn = cfg && cfg.autoSendEnabled !== false;
-      const html = `
-        <div style="background: linear-gradient(135deg, rgba(14,165,233,0.10), rgba(37,99,235,0.06)); border: 1px solid rgba(14,165,233,0.35); border-left: 4px solid #0284c7; border-radius: 12px; padding: 12px 16px; display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px;">
-          <div style="display: flex; align-items: center; gap: 12px; min-width: 0; flex: 1;">
-            <div style="width: 38px; height: 38px; border-radius: 10px; background: linear-gradient(135deg, #0284c7, #2563eb); color: #ffffff; display: inline-flex; align-items: center; justify-content: center; font-size: 18px; flex-shrink: 0;">
-              <i class="fa-brands fa-telegram"></i>
-            </div>
-            <div style="min-width: 0;">
-              <div style="font-size: 11px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.4px; color: #0369a1;">
-                Official RP Skill Telegram Channel ${autoOn ? '• Auto-Alerts ON' : ''}
-              </div>
-              <div style="font-size: 13px; font-weight: 800; color: var(--secondary); overflow-wrap: anywhere;">
-                ${displayTarget ? escapeHtml(displayTarget) : 'Bot Notifications Configured'}
-              </div>
-              <div style="font-size: 11.5px; color: var(--text-muted);">
-                Daily dictation audio links, live tests, batch homework &amp; important announcements.
-              </div>
-            </div>
-          </div>
-          ${safeHref ? `
-            <a href="${escapeHtml(safeHref)}" target="_blank" rel="noopener noreferrer" class="btn btn-primary btn-sm" style="background: #0284c7; border-color: #0284c7; text-decoration: none; white-space: nowrap; font-weight: 800;">
-              <i class="fa-brands fa-telegram"></i> Join Telegram Channel
-            </a>
-          ` : ''}
-        </div>
-      `;
-
       targets.forEach((el) => {
-        el.innerHTML = html;
-        el.style.display = 'block';
+        el.style.display = 'none';
+        el.innerHTML = '';
       });
     }
 window.renderWebsiteTelegramChannelBanner = renderWebsiteTelegramChannelBanner;
@@ -3623,15 +3564,36 @@ export function switchAdminInnerSubtab(sectionKey, subKey) {
         if (upCard) upCard.style.display = (mode === 'all' || mode === 'upload') ? '' : 'none';
         if (catCard) catCard.style.display = (mode === 'all' || mode === 'catalog') ? '' : 'none';
       } else if (sectionKey === 'users') {
+        const normalizedUserMode = (mode === 'batches') ? 'batches-create' : mode;
+        document.querySelectorAll('.admin-users-sub-btn').forEach(btn => {
+          btn.classList.toggle('active', btn.getAttribute('data-sub') === normalizedUserMode);
+        });
         if (typeof populateAdminValidityTargetDropdown === 'function') {
           try { populateAdminValidityTargetDropdown(); } catch (e) {}
         }
+        if (typeof window.populateAllBatchSelectDropdowns === 'function') {
+          try { window.populateAllBatchSelectDropdowns(); } catch (e) {}
+        }
+        if (normalizedUserMode === 'batches-assign') {
+          if (typeof window.renderBulkAssignMultiUserChecklist === 'function') {
+            try { window.renderBulkAssignMultiUserChecklist(); } catch (e) {}
+          }
+          if (typeof window.populateMonitorCandidatesForSelectedBatch === 'function') {
+            try { window.populateMonitorCandidatesForSelectedBatch(); } catch (e) {}
+          }
+        }
         const dirCard = document.getElementById('admin-users-directory-card');
+        const createBatchesCard = document.getElementById('admin-users-create-batches-card');
+        const assignMonitorsCard = document.getElementById('admin-users-assign-monitors-card');
         const validityCard = document.getElementById('admin-validity-and-parent-report-card');
-        const batchesSec = document.getElementById('admin-users-batches-section');
-        if (dirCard) dirCard.style.display = (mode === 'all' || mode === 'directory') ? '' : 'none';
-        if (validityCard) validityCard.style.display = (mode === 'all' || mode === 'validity') ? '' : 'none';
-        if (batchesSec) batchesSec.style.display = (mode === 'all' || mode === 'batches') ? '' : 'none';
+        const legacyBatchesSec = document.getElementById('admin-users-batches-section');
+        if (dirCard) dirCard.style.display = (normalizedUserMode === 'all' || normalizedUserMode === 'directory') ? '' : 'none';
+        if (createBatchesCard) createBatchesCard.style.display = (normalizedUserMode === 'all' || normalizedUserMode === 'batches-create') ? '' : 'none';
+        if (assignMonitorsCard) assignMonitorsCard.style.display = (normalizedUserMode === 'all' || normalizedUserMode === 'batches-assign') ? '' : 'none';
+        if (validityCard) validityCard.style.display = (normalizedUserMode === 'all' || normalizedUserMode === 'validity') ? '' : 'none';
+        if (legacyBatchesSec && !createBatchesCard && !assignMonitorsCard) {
+          legacyBatchesSec.style.display = (normalizedUserMode === 'all' || normalizedUserMode === 'batches-create' || normalizedUserMode === 'batches-assign') ? '' : 'none';
+        }
       } else if (sectionKey === 'evaluation') {
         const bCard = document.getElementById('admin-eval-builder-card');
         const evalForm = document.getElementById('admin-eval-form') || (bCard ? bCard.querySelector('form') : null);
@@ -4249,12 +4211,6 @@ export function setupDedicatedTabsAndMoveSections() {
           </div>
 
           <div class="card" style="padding:16px; display:flex; flex-direction:column; gap:12px;">
-            <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
-              <input type="text" id="weak-vault-custom-word-input" class="form-control" placeholder="Add Custom Words (e.g. Ranjan Pathshala, RP Skill)..." onkeydown="if(event.key==='Enter'){event.preventDefault(); window.addCustomWordToWeakVault();}" style="flex:1; min-width:190px; min-height:38px; font-size:12.5px;">
-              <button type="button" class="btn btn-primary btn-sm" style="min-height:38px; font-weight:800;" onclick="window.addCustomWordToWeakVault()">
-                <i class="fa-solid fa-plus"></i> Add Word
-              </button>
-            </div>
 
             <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; padding-bottom:10px; border-bottom:1px solid var(--border);">
               <div style="display:flex; gap:6px; flex-wrap:wrap;">
@@ -4481,9 +4437,6 @@ export function setupDedicatedTabsAndMoveSections() {
                 <p style="margin:0; font-size:12.5px; color:var(--text-muted);">Review questions you starred, answered wrongly, or left unanswered in CBT Mock Exams. Click any option to self-test and mark questions Mastered.</p>
               </div>
               <div style="display:flex; gap:8px; flex-wrap:wrap;">
-                <button type="button" class="btn btn-secondary btn-sm" onclick="const f=document.getElementById('cbt-rev-add-custom-form'); if(f) f.style.display = f.style.display==='none' ? 'grid' : 'none';">
-                  <i class="fa-solid fa-plus"></i> Add Custom MCQ
-                </button>
                 <button type="button" class="btn btn-secondary btn-sm" style="color:var(--danger);" onclick="if(typeof window.clearCbtRevisionNotebookList==='function') window.clearCbtRevisionNotebookList();">
                   <i class="fa-solid fa-trash-can"></i> Clear List
                 </button>
@@ -4495,58 +4448,13 @@ export function setupDedicatedTabsAndMoveSections() {
 
             <!-- Simple 3-step explanation strip -->
             <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(220px, 1fr)); gap:8px; padding:10px 12px; border-radius:10px; background:var(--background); border:1px solid var(--border); margin-bottom:12px; font-size:11.5px; color:var(--text-muted);">
-              <div><strong style="color:var(--secondary);">1. Saved Bookmarks:</strong> Questions you star during CBT Mocks or add manually here.</div>
+              <div><strong style="color:var(--secondary);">1. Saved Bookmarks:</strong> Questions you star during CBT Mocks appear here automatically.</div>
               <div><strong style="color:var(--secondary);">2. Wrong &amp; Not Answered:</strong> Questions you answer wrongly or leave unanswered in CBT Mocks auto-save here.</div>
               <div><strong style="color:var(--secondary);">3. Self-Test &amp; Master:</strong> Click an option to check yourself, then click <em>Mark Mastered</em>.</div>
             </div>
 
             <!-- KPI Summary Strip -->
             <div id="cbt-revision-kpi-strip" style="display:grid; grid-template-columns:repeat(auto-fit, minmax(150px, 1fr)); gap:10px;"></div>
-
-            <!-- Add Custom MCQ Form -->
-            <div id="cbt-rev-add-custom-form" style="display:none; grid-template-columns:repeat(auto-fit, minmax(220px, 1fr)); gap:10px; padding:14px; background:var(--background); border:1px solid var(--border); border-radius:12px; margin-top:14px;">
-              <div style="grid-column: 1 / -1;">
-                <label style="font-size:11px; font-weight:800; color:var(--secondary);">Question Statement *</label>
-                <input type="text" id="custom-mcq-q" class="form-control" placeholder="Enter question text to save in your revision notebook..." style="font-size:12.5px;">
-              </div>
-              <div>
-                <label style="font-size:11px; font-weight:700; color:var(--text-muted);">Option A *</label>
-                <input type="text" id="custom-mcq-opt0" class="form-control" placeholder="Option A" style="font-size:12px;">
-              </div>
-              <div>
-                <label style="font-size:11px; font-weight:700; color:var(--text-muted);">Option B *</label>
-                <input type="text" id="custom-mcq-opt1" class="form-control" placeholder="Option B" style="font-size:12px;">
-              </div>
-              <div>
-                <label style="font-size:11px; font-weight:700; color:var(--text-muted);">Option C *</label>
-                <input type="text" id="custom-mcq-opt2" class="form-control" placeholder="Option C" style="font-size:12px;">
-              </div>
-              <div>
-                <label style="font-size:11px; font-weight:700; color:var(--text-muted);">Option D *</label>
-                <input type="text" id="custom-mcq-opt3" class="form-control" placeholder="Option D" style="font-size:12px;">
-              </div>
-              <div>
-                <label style="font-size:11px; font-weight:700; color:var(--text-muted);">Correct Option</label>
-                <select id="custom-mcq-ans" class="form-control" style="font-size:12px;">
-                  <option value="0">Option A</option>
-                  <option value="1">Option B</option>
-                  <option value="2">Option C</option>
-                  <option value="3">Option D</option>
-                </select>
-              </div>
-              <div>
-                <label style="font-size:11px; font-weight:700; color:var(--text-muted);">Subject / Topic</label>
-                <input type="text" id="custom-mcq-topic" class="form-control" placeholder="e.g. English Grammar / Pitman Rules / GK" style="font-size:12px;">
-              </div>
-              <div style="grid-column: 1 / -1;">
-                <label style="font-size:11px; font-weight:700; color:var(--text-muted);">Solution / Memory Rule Note</label>
-                <input type="text" id="custom-mcq-exp" class="form-control" placeholder="Explain why the answer is correct..." style="font-size:12px;">
-              </div>
-              <div style="grid-column: 1 / -1; display:flex; justify-content:flex-end; gap:8px;">
-                <button type="button" class="btn btn-secondary btn-sm" onclick="document.getElementById('cbt-rev-add-custom-form').style.display='none'">Cancel</button>
-                <button type="button" class="btn btn-primary btn-sm" onclick="window.addCustomMcqToRevisionNotebook()">Save Question</button>
-              </div>
-            </div>
           </div>
 
           <div class="card" style="padding:18px;">

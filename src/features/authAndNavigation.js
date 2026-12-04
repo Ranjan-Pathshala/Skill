@@ -1564,6 +1564,15 @@ export async function handleSignupSubmit() {
             batch: 'RP-Trail',
             preferences: { emailVerified: false, mobileVerified: false, mfaEnabled: true }
           };
+          try {
+            const pMap = JSON.parse(localStorage.getItem('rp_admin_saved_passwords_v1') || '{}') || {};
+            if (stagedUserObj.userId) {
+              pMap[String(stagedUserObj.userId)] = password;
+              pMap[String(stagedUserObj.userId).toLowerCase()] = password;
+            }
+            if (email) pMap[String(email).trim().toLowerCase()] = password;
+            localStorage.setItem('rp_admin_saved_passwords_v1', JSON.stringify(pMap));
+          } catch (_pe) {}
 
           openMfaVerificationScreen({
             verificationReason: 'SIGNUP_COMPULSORY_2FA',

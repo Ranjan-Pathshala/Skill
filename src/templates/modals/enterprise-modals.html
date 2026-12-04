@@ -23,13 +23,10 @@
                 </div>
             </div>
             <div style="padding: 18px 22px; display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 18px; overflow-y: auto; flex: 1;">
-                <!-- Left Column: Search / Add Word + Weak Words List -->
+                <!-- Left Column: Search Weak Words List -->
                 <div style="display: flex; flex-direction: column; gap: 10px;">
                     <div style="display: flex; gap: 8px; align-items: center;">
-                        <input type="text" id="weak-outlines-search-input" oninput="renderWeakOutlinesVaultModalList()" onkeydown="if(event.key==='Enter'){event.preventDefault();addCustomWordToWeakVault();}" placeholder="Search weak word or type any word to inspect Pitman stroke..." class="form-control" style="flex: 1; margin: 0; font-size: 12.5px; font-weight: 700;">
-                        <button type="button" onclick="addCustomWordToWeakVault()" class="btn btn-primary btn-sm" style="font-weight: 800; padding: 8px 14px;">
-                            <i class="fas fa-plus"></i> Add / Lookup
-                        </button>
+                        <input type="text" id="weak-outlines-search-input" oninput="renderWeakOutlinesVaultModalList()" placeholder="Search your saved weak words..." class="form-control" style="flex: 1; margin: 0; font-size: 12.5px; font-weight: 700;">
                     </div>
                     <div id="weak-outlines-vault-modal-list" style="display: flex; flex-direction: column; gap: 8px; max-height: 52vh; overflow-y: auto; padding-right: 4px;"></div>
                 </div>
@@ -125,15 +122,6 @@
                         <i class="fas fa-times"></i>
                     </button>
                 </div>
-            </div>
-            <!-- Quick Add Custom MCQ / Concept Note Bar -->
-            <div style="padding: 12px 22px; background: var(--background); border-bottom: 1px solid var(--border); display: flex; gap: 8px; flex-wrap: wrap; align-items: center;">
-                <input type="text" id="cbt-custom-mcq-q-input" class="form-control" placeholder="➕ Quick-save a tricky MCQ question or concept note to your Notebook..." style="flex: 2; min-width: 200px; margin: 0; padding: 7px 12px; font-size: 12.5px;">
-                <input type="text" id="cbt-custom-mcq-ans-input" class="form-control" placeholder="Correct Answer / Formula..." style="flex: 1; min-width: 140px; margin: 0; padding: 7px 12px; font-size: 12.5px;">
-                <input type="text" id="cbt-custom-mcq-exp-input" class="form-control" placeholder="Shortcut trick / explanation (optional)..." style="flex: 1.2; min-width: 150px; margin: 0; padding: 7px 12px; font-size: 12.5px;">
-                <button type="button" class="btn btn-primary btn-sm" onclick="addCustomMcqToSavedNotebook()" style="padding: 8px 14px; font-size: 12px; font-weight: 800;">
-                    <i class="fa-solid fa-plus"></i> Save to Notebook
-                </button>
             </div>
             <div id="cbt-saved-mcqs-notebook-list" style="padding: 18px 22px; overflow-y: auto; flex: 1; display: flex; flex-direction: column; gap: 12px;"></div>
         </div>

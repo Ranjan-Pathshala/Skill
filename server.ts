@@ -239,22 +239,40 @@ async function handleMediaProxy(req: Request, res: Response): Promise<void> {
     return;
   }
 
-  const cacheKey = (!rangeHeader && (kind === 'pdf' || kind === 'image'))
+  const isHead = req.method === 'HEAD';
+  const cacheKey = (kind === 'pdf' || kind === 'image')
     ? `${kind}::${rawDriveId || rawUrl}`
     : '';
   if (cacheKey) {
     const hit = getCachedMedia(cacheKey);
     if (hit) {
-      res.status(200);
+      const total = hit.buffer.byteLength;
       res.setHeader('Content-Type', hit.contentType);
       res.setHeader('Content-Disposition', 'inline');
       res.setHeader('Referrer-Policy', 'no-referrer');
       res.setHeader('X-Content-Type-Options', 'nosniff');
       res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
+      res.setHeader('Accept-Ranges', 'bytes');
       res.setHeader('Cache-Control', kind === 'image' ? 'public, max-age=3600, stale-while-revalidate=86400' : 'private, max-age=1800');
-      res.setHeader('Content-Length', String(hit.buffer.byteLength));
       res.setHeader('X-RP-Cache', 'HIT');
-      res.end(hit.buffer);
+      if (rangeHeader) {
+        const m = rangeHeader.match(/bytes=(\d*)-(\d*)/i);
+        if (m) {
+          const start = m[1] ? Math.min(total - 1, Math.max(0, Number(m[1]))) : 0;
+          const end = m[2] ? Math.min(total - 1, Number(m[2])) : total - 1;
+          if (start <= end) {
+            const slice = hit.buffer.subarray(start, end + 1);
+            res.status(206);
+            res.setHeader('Content-Range', `bytes ${start}-${end}/${total}`);
+            res.setHeader('Content-Length', String(slice.byteLength));
+            res.end(isHead ? undefined : slice);
+            return;
+          }
+        }
+      }
+      res.status(200);
+      res.setHeader('Content-Length', String(total));
+      res.end(isHead ? undefined : hit.buffer);
       return;
     }
   }
@@ -301,8 +319,22 @@ async function handleMediaProxy(req: Request, res: Response): Promise<void> {
   const contentLength = finalResp.headers.get('content-length');
   const parsedLen = contentLength ? Number(contentLength) : 0;
 
-  // Buffer & cache full PDF/image responses up to 8MB so reopening is instant
-  if (cacheKey && finalResp.status === 200 && (!parsedLen || parsedLen <= MAX_SINGLE_CACHED_BYTES)) {
+  if (isHead) {
+    res.status(finalResp.status);
+    res.setHeader('Content-Type', contentType);
+    res.setHeader('Content-Disposition', 'inline');
+    res.setHeader('Accept-Ranges', finalResp.headers.get('accept-ranges') || 'bytes');
+    if (contentLength) res.setHeader('Content-Length', contentLength);
+    const contentRange = finalResp.headers.get('content-range');
+    if (contentRange) res.setHeader('Content-Range', contentRange);
+    try { await finalResp.body.cancel(); } catch {}
+    res.end();
+    return;
+  }
+
+  // Buffer & cache full PDF/image responses up to 8MB so reopening is instant;
+  // larger PDFs (>8MB) or Range requests stream immediately without waiting for full download!
+  if (cacheKey && !rangeHeader && finalResp.status === 200 && parsedLen > 0 && parsedLen <= MAX_SINGLE_CACHED_BYTES) {
     try {
       const ab = await finalResp.arrayBuffer();
       const buf = Buffer.from(ab);
@@ -313,6 +345,7 @@ async function handleMediaProxy(req: Request, res: Response): Promise<void> {
       res.setHeader('Referrer-Policy', 'no-referrer');
       res.setHeader('X-Content-Type-Options', 'nosniff');
       res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
+      res.setHeader('Accept-Ranges', 'bytes');
       res.setHeader('Cache-Control', kind === 'image' ? 'public, max-age=3600, stale-while-revalidate=86400' : 'private, max-age=1800');
       res.setHeader('Content-Length', String(buf.byteLength));
       res.setHeader('X-RP-Cache', 'MISS');
@@ -360,7 +393,22 @@ async function startServer(): Promise<void> {
   });
 
   app.get('/favicon.ico', (_req: Request, res: Response) => {
-    res.redirect(302, '/api/media-proxy?driveId=1NuRUWqMk9uP8FsUCYGsf5Qq9ersIigv_&kind=image');
+    const prodLogo = path.resolve(__dirname, 'dist', 'logo.png');
+    const devLogo = path.resolve(__dirname, 'public', 'logo.png');
+    const logoPath = fs.existsSync(prodLogo) ? prodLogo : devLogo;
+    if (fs.existsSync(logoPath)) {
+      res.setHeader('Content-Type', 'image/png');
+      res.setHeader('Cache-Control', 'public, max-age=86400');
+      res.sendFile(logoPath);
+      return;
+    }
+    res.redirect(302, '/logo.png');
+  });
+
+  app.head('/api/media-proxy', (req: Request, res: Response) => {
+    handleMediaProxy(req, res).catch(() => {
+      if (!res.headersSent) res.status(500).end();
+    });
   });
 
   app.get('/api/media-proxy', (req: Request, res: Response) => {

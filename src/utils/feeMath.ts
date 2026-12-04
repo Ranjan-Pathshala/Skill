@@ -10,6 +10,9 @@ export interface CouponRule {
   maxDiscount?: number;
   expiresAt?: string;
   active?: boolean;
+  maxUses?: number;
+  usedCount?: number;
+  targetBatches?: string[];
 }
 
 export interface DiscountBreakdown {
@@ -20,10 +23,42 @@ export interface DiscountBreakdown {
   error?: string;
 }
 
+export function normalizeCouponTargetBatches(raw: unknown): string[] {
+  if (!raw) return [];
+  const items = Array.isArray(raw)
+    ? raw
+    : String(raw).split(/[,;|]/);
+  const cleaned = Array.from(
+    new Set(
+      items
+        .map((s) => String(s || '').trim())
+        .filter((s) => s && s.toUpperCase() !== 'ALL' && s.toUpperCase() !== 'ALL_BATCHES'),
+    ),
+  );
+  return cleaned;
+}
+
+export function isCouponEligibleForBatch(
+  targetBatches: unknown,
+  checkoutBatchName?: string | null,
+  feeType?: string,
+): boolean {
+  const restricted = normalizeCouponTargetBatches(targetBatches);
+  if (restricted.length === 0) return true;
+  const normType = String(feeType || 'batch').toLowerCase().includes('member') ? 'MEMBER' : 'BATCH';
+  const batchStr = String(checkoutBatchName || '').trim();
+  if (!batchStr || batchStr.toUpperCase() === 'ALL_BATCHES' || normType === 'MEMBER') {
+    return false;
+  }
+  const batchLower = batchStr.toLowerCase();
+  return restricted.some((b) => b.toLowerCase() === batchLower);
+}
+
 export function computeDiscountedFee(
   baseAmount: number,
   coupon: CouponRule | null | undefined,
   nowMs: number = Date.now(),
+  targetBatchName?: string | null,
 ): DiscountBreakdown {
   const safeBase = Math.max(0, Math.round(baseAmount));
   if (!coupon) {
@@ -49,6 +84,25 @@ export function computeDiscountedFee(
         error: 'Coupon has expired.',
       };
     }
+  }
+  if (Number(coupon.maxUses || 0) > 0 && Number(coupon.usedCount || 0) >= Number(coupon.maxUses || 0)) {
+    return {
+      baseAmount: safeBase,
+      discountAmount: 0,
+      finalAmount: safeBase,
+      appliedCode: null,
+      error: 'Coupon redemption limit reached.',
+    };
+  }
+  const restrictedBatches = normalizeCouponTargetBatches(coupon.targetBatches);
+  if (restrictedBatches.length > 0 && !isCouponEligibleForBatch(restrictedBatches, targetBatchName, 'batch')) {
+    return {
+      baseAmount: safeBase,
+      discountAmount: 0,
+      finalAmount: safeBase,
+      appliedCode: null,
+      error: `Coupon is valid only for batch(es): ${restrictedBatches.join(', ')}.`,
+    };
   }
   if (coupon.minAmount && safeBase < coupon.minAmount) {
     return {
@@ -117,6 +171,7 @@ export interface PortalCouponItem {
   minAmount?: number;
   validUntil?: string;
   appliesTo?: string;
+  targetBatches?: string[] | string;
   maxUses?: number;
   usedCount?: number;
   active?: boolean;
@@ -126,6 +181,7 @@ export interface PortalCouponItem {
 export interface EligiblePortalCoupon extends PortalCouponItem {
   code: string;
   minAmount: number;
+  targetBatches: string[];
   eligibleNow: boolean;
   estimatedDiscount: number;
   benefitLabel: string;
@@ -136,6 +192,7 @@ export function filterEligibleCouponsForPlan(
   feeType: string,
   baseAmount: number,
   nowMs: number = Date.now(),
+  targetBatchName?: string | null,
 ): EligiblePortalCoupon[] {
   const amt = Math.max(0, Number(baseAmount || 0) || 0);
   const normType = String(feeType || 'batch').toLowerCase().includes('member') ? 'MEMBER' : 'BATCH';
@@ -144,6 +201,7 @@ export function filterEligibleCouponsForPlan(
       if (!c || !c.code || c.active === false) return false;
       const applies = String(c.appliesTo || 'ALL').toUpperCase();
       if (applies !== 'ALL' && applies !== normType) return false;
+      if (!isCouponEligibleForBatch(c.targetBatches, targetBatchName, normType)) return false;
       if (c.validUntil) {
         const exp = Date.parse(`${String(c.validUntil).trim()}T23:59:59`);
         if (!Number.isNaN(exp) && nowMs > exp) return false;
@@ -172,6 +230,7 @@ export function filterEligibleCouponsForPlan(
         ...c,
         code,
         minAmount: minAmt,
+        targetBatches: normalizeCouponTargetBatches(c.targetBatches),
         eligibleNow,
         estimatedDiscount: estDiscount,
         benefitLabel,

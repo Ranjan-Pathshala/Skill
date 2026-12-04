@@ -514,7 +514,10 @@ export function normalizeUserRecord(u) {
       const strFields = [
         'UserID', 'userId', 'Name', 'name', 'Email', 'email', 'Mobile', 'mobile',
         'Role', 'role', 'Status', 'status', 'Batch', 'batch',
-        'Password', 'VisiblePassword', 'ParentName', 'parentName',
+        'Password', 'password', 'VisiblePassword', 'visiblePassword',
+        'PlainPassword', 'plainPassword', 'RawPassword', 'rawPassword',
+        'UserPassword', 'userPassword', 'Pass', 'pass',
+        'ParentName', 'parentName',
         'ParentMobile', 'parentMobile', 'ParentEmail', 'parentEmail',
         'BatchValidUntil', 'EnrollmentValidUntil', 'enrollmentValidUntil',
         'MembershipPlan', 'membershipPlan', 'MembershipValidUntil', 'membershipValidUntil',
@@ -528,12 +531,28 @@ export function normalizeUserRecord(u) {
           u[k] = String(u[k]);
         }
       });
-      const resolvedPass = String(u.VisiblePassword || u.Password || '').trim();
-      if (resolvedPass && !resolvedPass.includes('$') && resolvedPass.length < 60) {
-        u.Password = resolvedPass;
-        u.VisiblePassword = resolvedPass;
-      } else if (!u.Password && u.VisiblePassword) {
-        u.Password = u.VisiblePassword;
+      const isHashedPassStr = (val) => {
+        const s = String(val || '').trim();
+        if (!s) return false;
+        if (s.includes('$') && s.length >= 24) return true;
+        if (/^[a-f0-9]{64}$/i.test(s)) return true;
+        if (/^\$2[aby]\$\d{2}\$/.test(s)) return true;
+        return false;
+      };
+      const passCandidates = [
+        u.VisiblePassword, u.visiblePassword,
+        u.PlainPassword, u.plainPassword,
+        u.RawPassword, u.rawPassword,
+        u.UserPassword, u.userPassword,
+        u.Password, u.password, u.Pass, u.pass
+      ].map(v => String(v || '').trim()).filter(Boolean);
+      const readablePass = passCandidates.find(v => !isHashedPassStr(v)) || '';
+      if (readablePass) {
+        u.Password = readablePass;
+        u.VisiblePassword = readablePass;
+        u.PasswordIsHashed = false;
+      } else if (passCandidates.length > 0) {
+        u.PasswordIsHashed = true;
       }
       if (u.EmailVerified === true || u.emailVerified === true || isUserEmailAlreadyVerified(u)) {
         u.EmailVerified = true;

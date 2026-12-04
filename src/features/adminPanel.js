@@ -638,7 +638,11 @@ export function triggerAdminRenderer(subTab) {
   if (subTab === 'leaderboard') renderAdminLeaderboard();
   if (subTab === 'feedback-admin' || subTab === 'feedback') renderAdminFeedback();
   if (subTab === 'users') {
+    populateAllBatchSelectDropdowns();
     renderAdminUsers();
+    if (typeof window.renderBulkAssignMultiUserChecklist === 'function') {
+      try { window.renderBulkAssignMultiUserChecklist(); } catch (e) {}
+    }
   }
   if (subTab === 'attendance-matrix') {
     if (typeof window.renderAdminMonthlyAttendanceMatrix === 'function') window.renderAdminMonthlyAttendanceMatrix();
@@ -657,6 +661,7 @@ export function triggerAdminRenderer(subTab) {
     renderAdminEvaluationRulesTable();
   }
   if (subTab === 'content') {
+    populateAllBatchSelectDropdowns();
     populateAdminSubtabsDropdown();
     hydrateAdminAutoDeletePolicyUI();
     renderAdminMaterialsTable();
@@ -1468,19 +1473,53 @@ export const INSTITUTE_BATCHES_STORAGE_KEY = 'rp_institute_batches_v2';
 export const USER_BATCH_ASSIGNMENTS_KEY = 'rp_user_batch_map_v2';
 
 export function getInstituteBatchesList() {
+      const seenLower = new Map();
+      const addBatchCandidate = (rawVal) => {
+        String(rawVal || '').split(',').forEach(part => {
+          const clean = String(part || '').trim();
+          const low = clean.toLowerCase();
+          if (!low || low === '-' || low === 'all' || low === 'all_batches' || low === 'general batch' || low === 'free tier' || low === 'rp-trail') {
+            return;
+          }
+          if (!seenLower.has(low)) {
+            seenLower.set(low, clean);
+          }
+        });
+      };
+
       try {
         const raw = localStorage.getItem(INSTITUTE_BATCHES_STORAGE_KEY);
         if (raw) {
           const parsed = JSON.parse(raw);
-          if (Array.isArray(parsed)) {
-            return parsed.filter(b => {
-              const low = String(b || '').trim().toLowerCase();
-              return low && low !== 'general batch' && low !== 'free tier' && low !== 'rp-trail';
-            });
-          }
+          if (Array.isArray(parsed)) parsed.forEach(addBatchCandidate);
         }
       } catch (e) {}
-      return [];
+
+      try {
+        const ad = portalState.adminData || {};
+        const gd = portalState.globalData || {};
+        if (Array.isArray(ad.instituteBatches)) ad.instituteBatches.forEach(addBatchCandidate);
+        if (Array.isArray(ad.batches)) ad.batches.forEach(addBatchCandidate);
+        if (Array.isArray(gd.instituteBatches)) gd.instituteBatches.forEach(addBatchCandidate);
+        if (Array.isArray(gd.batches)) gd.batches.forEach(addBatchCandidate);
+        if (ad.batchMetaMap && typeof ad.batchMetaMap === 'object') Object.keys(ad.batchMetaMap).forEach(addBatchCandidate);
+        if (gd.batchMetaMap && typeof gd.batchMetaMap === 'object') Object.keys(gd.batchMetaMap).forEach(addBatchCandidate);
+        if (window.rpBatchMetaMap && typeof window.rpBatchMetaMap === 'object') Object.keys(window.rpBatchMetaMap).forEach(addBatchCandidate);
+        if (ad.feeConfig && ad.feeConfig.batchPlans && typeof ad.feeConfig.batchPlans === 'object') {
+          Object.keys(ad.feeConfig.batchPlans).forEach(addBatchCandidate);
+        }
+        if (gd.feeConfig && gd.feeConfig.batchPlans && typeof gd.feeConfig.batchPlans === 'object') {
+          Object.keys(gd.feeConfig.batchPlans).forEach(addBatchCandidate);
+        }
+        if (Array.isArray(ad.users)) {
+          ad.users.forEach(u => addBatchCandidate(u && (u.Batch || u.batch)));
+        }
+        if (Array.isArray(portalState.materialsData)) {
+          portalState.materialsData.forEach(m => addBatchCandidate(m && (m.TargetBatch || m.Batch)));
+        }
+      } catch (e) {}
+
+      return Array.from(seenLower.values());
     }
 
 export function saveInstituteBatchesList(list, syncToServer = true) {
@@ -3834,24 +3873,31 @@ export function populateAllBatchSelectDropdowns() {
           prevSelectedList.some(b => ['all', 'all_batches'].includes(b.toLowerCase()))
         );
         const prevLowerSet = new Set(prevSelectedList.map(b => b.toLowerCase()));
+        const selectableBatches = canUseAllBatches
+          ? ['RP-Trail', ...permittedBatches.filter(b => String(b).toLowerCase() !== 'rp-trail')]
+          : permittedBatches;
 
         let chipsHtml = '';
         if (canUseAllBatches) {
           chipsHtml += `<label style="display:inline-flex; align-items:center; gap:6px; font-size:12px; font-weight:700; cursor:pointer; padding:5px 10px; border-radius:8px; background:var(--surface); border:1px solid var(--border);"><input type="checkbox" class="adm-upload-batch-chk" value="ALL" ${prevIsAll ? 'checked' : ''} onchange="syncAdminUploadBatchCheckboxes(this)"> 🌐 All Batches (Everyone)</label>`;
         }
-        if (permittedBatches.length === 0 && !canUseAllBatches) {
+        if (selectableBatches.length === 0 && !canUseAllBatches) {
           chipsHtml += `<span style="font-size:12px; color:#dc2626; font-weight:700;"><i class="fa-solid fa-ban"></i> No upload batches permitted by Superadmin.</span>`;
         } else {
-          chipsHtml += permittedBatches.map((b, idx) => {
+          chipsHtml += selectableBatches.map((b, idx) => {
             const safeB = escapeHtml(b);
+            const isFree = String(b).toLowerCase() === 'rp-trail';
             const checked = !prevIsAll && (prevLowerSet.has(String(b).toLowerCase()) || (!canUseAllBatches && prevLowerSet.size === 0 && idx === 0));
-            return `<label style="display:inline-flex; align-items:center; gap:6px; font-size:12px; font-weight:700; cursor:pointer; padding:5px 10px; border-radius:8px; background:var(--surface); border:1px solid var(--border);"><input type="checkbox" class="adm-upload-batch-chk" value="${safeB}" ${checked ? 'checked' : ''} onchange="syncAdminUploadBatchCheckboxes(this)"> 👥 ${safeB}</label>`;
+            return `<label style="display:inline-flex; align-items:center; gap:6px; font-size:12px; font-weight:700; cursor:pointer; padding:5px 10px; border-radius:8px; background:var(--surface); border:1px solid var(--border);"><input type="checkbox" class="adm-upload-batch-chk" value="${safeB}" ${checked ? 'checked' : ''} onchange="syncAdminUploadBatchCheckboxes(this)"> ${isFree ? '🆓 RP-Trail (Free Tier)' : '👥 ' + safeB}</label>`;
           }).join('');
+          if (canUseAllBatches && permittedBatches.length === 0) {
+            chipsHtml += `<span style="font-size:11px; color:var(--text-muted); padding:4px 6px;">Create custom batches in <strong>Users &amp; Batches &rarr; Create &amp; Manage Batches</strong> to target specific paid batches.</span>`;
+          }
         }
         uploadBatchesGrid.innerHTML = chipsHtml;
         syncAdminUploadBatchCheckboxes(null);
       } else if (uploadBatchHidden && uploadBatchHidden.tagName === 'SELECT') {
-        uploadBatchHidden.innerHTML = (canUseAllBatches ? `<option value="ALL">🌐 All Batches (Available to All Students)</option>` : '') +
+        uploadBatchHidden.innerHTML = (canUseAllBatches ? `<option value="ALL">🌐 All Batches (Available to All Students)</option><option value="RP-Trail">🆓 RP-Trail (Free Tier)</option>` : '') +
           permittedBatches.map(b => `<option value="${escapeHtml(b)}">👥 ${escapeHtml(b)}</option>`).join('');
         if ([...uploadBatchHidden.options].some(o => o.value === prevUploadBatchVal)) uploadBatchHidden.value = prevUploadBatchVal;
       }
@@ -3896,6 +3942,9 @@ export function deleteInstituteBatch(batchName, skipConfirm = false) {
     }
 
 export function quickFilterAdminUsersByBatch(batchName) {
+      if (typeof window.switchAdminInnerSubtab === 'function') {
+        window.switchAdminInnerSubtab('users', 'directory');
+      }
       const batchSel = document.getElementById('admin-filter-user-batch');
       if (batchSel) {
         batchSel.value = batchName || 'ALL';
@@ -4409,7 +4458,16 @@ export function renderAdminUsers() {
             : [String(u.Batch || u.batch || 'RP-Trail')];
           const monitorBatchesForUser = typeof getUserMonitorBatchesList === 'function' ? getUserMonitorBatchesList(uId) : [];
           const canEditTarget = isAdminOrSuper && (isSuperAdmin || (uRole !== 'admin' && uRole !== 'superadmin'));
-          const visiblePass = String(window.__adminSessionPasswordCache[uId] || u.VisiblePassword || u.Password || '').trim();
+          const isHashedVal = (val) => {
+            const s = String(val || '').trim();
+            if (!s) return false;
+            return (s.includes('$') && s.length >= 24) || /^[a-f0-9]{64}$/i.test(s) || /^\$2[aby]\$\d{2}\$/.test(s);
+          };
+          const cachedSavedPass = getAdminSavedPassword(uId, uEmail);
+          const dbVisiblePass = [u.VisiblePassword, u.visiblePassword, u.PlainPassword, u.Password, u.password]
+            .map(v => String(v || '').trim())
+            .find(v => v && !isHashedVal(v)) || '';
+          const visiblePass = cachedSavedPass || dbVisiblePass || '';
           const isPassHashed = Boolean(u.PasswordIsHashed) && !visiblePass;
           const isAutoFreeTier = Boolean(u.AutoSwitchedToFreeTier || userBatchesList.every(b => String(b || '').toLowerCase() === 'rp-trail'));
           const safeUidAttr = uId.replace(/\\/g, '\\\\').replace(/'/g, "\\'").replace(/"/g, '&quot;');
@@ -4422,43 +4480,30 @@ export function renderAdminUsers() {
           const hasAllAccess = Boolean(u.IsMemberAllAccess || u.isMemberAllAccess);
 
           const assignedBadgesHtml = userBatchesList.map(b => {
-            const safeB = String(b).replace(/'/g, "\\'");
             const isMon = typeof isUserMonitorForBatch === 'function' && isUserMonitorForBatch(uId, b);
             const isFree = String(b).toLowerCase() === 'rp-trail';
             return `
-              <span style="display:inline-flex; align-items:center; gap:5px; padding:2px 8px; border-radius:6px; background:${isFree ? 'rgba(245,158,11,0.14)' : (isMon ? 'rgba(245,158,11,0.18)' : 'rgba(79,70,229,0.08)')}; border:1px solid ${isFree ? 'rgba(245,158,11,0.45)' : (isMon ? 'rgba(245,158,11,0.55)' : 'rgba(79,70,229,0.22)')}; color:${isFree ? '#b45309' : (isMon ? '#b45309' : '#4f46e5')}; font-size:10.5px; font-weight:700;">
+              <span style="display:inline-flex; align-items:center; gap:4px; padding:2px 8px; border-radius:6px; background:${isFree ? 'rgba(245,158,11,0.14)' : (isMon ? 'rgba(245,158,11,0.18)' : 'rgba(79,70,229,0.08)')}; border:1px solid ${isFree ? 'rgba(245,158,11,0.45)' : (isMon ? 'rgba(245,158,11,0.55)' : 'rgba(79,70,229,0.22)')}; color:${isFree ? '#b45309' : (isMon ? '#b45309' : '#4f46e5')}; font-size:10.5px; font-weight:700;">
                 <span>${isMon ? '🎖️' : (isFree ? '🆓' : '👥')} ${safeEscape(b)}</span>
-                ${!isFree ? `<i class="fa-solid fa-crown" style="cursor:pointer; color:${isMon ? '#d97706' : '#94a3b8'}; font-size:10px;" title="${isMon ? 'Remove Monitor role' : 'Appoint as Batch Monitor'}" onclick="toggleUserBatchMonitor('${safeUidAttr}', '${safeB}', '${safeNameAttr}')"></i>` : ''}
-                ${!isFree ? `<i class="fa-solid fa-xmark" style="cursor:pointer; color:#ef4444; font-size:10px;" title="Remove ${safeEscape(b)}" onclick="removeBatchFromUser('${safeUidAttr}', '${safeB}', '${safeNameAttr}')"></i>` : ''}
               </span>
             `;
           }).join('');
-
-          const addBatchOptionsHtml = `<option value="">+ Assign Batch / Monitor...</option>` +
-            availableBatches.map(b => `<option value="ADD::${safeEscape(b)}">${userBatchesList.includes(b) ? '✔ In Batch: ' : '+ Assign: '}${safeEscape(b)}</option>`).join('') +
-            availableBatches.map(b => {
-              const curMons = getBatchMonitorsList(b, monitorsMap);
-              const alreadyMon = curMons.some(m => String(m.userId || '').trim().toLowerCase() === uId.toLowerCase());
-              const isFull = !alreadyMon && curMons.length >= MAX_MONITORS_PER_BATCH;
-              return `<option value="MON::${safeEscape(b)}" ${isFull ? 'disabled' : ''}>🎖️ Monitor: ${safeEscape(b)} (${curMons.length}/${MAX_MONITORS_PER_BATCH}${alreadyMon ? ' ✔' : (isFull ? ' Full' : '')})</option>`;
-            }).join('');
 
           const isEmailVer = safeEmailVer(u);
           const isMobileVer = safeMobVer(u);
           const safePassAttr = visiblePass.replace(/\\/g, '\\\\').replace(/'/g, "\\'").replace(/"/g, '&quot;');
           const passwordCellHtml = visiblePass
-            ? `<div style="display:flex; flex-direction:column; gap:4px; min-width:155px;">
+            ? `<div style="display:flex; flex-direction:column; gap:4px; min-width:160px;">
                 <div style="display:flex; align-items:center; gap:4px; flex-wrap:wrap;">
                   <code id="adm-pass-val-${safeEscape(uId)}" data-plain="${safePassAttr}" data-revealed="1" class="mono-num" style="font-size:11.5px; font-weight:700; color:var(--secondary); background:var(--background); padding:2px 6px; border-radius:6px; border:1px solid var(--border); user-select:all;">${safeEscape(visiblePass)}</code>
-                  <button type="button" class="btn btn-secondary btn-sm" style="padding:2px 6px; min-height:24px; font-size:10.5px;" onclick="toggleAdminRowPasswordReveal('${safeUidAttr}', this)" title="Hide / Show Session Password"><i class="fa-solid fa-eye-slash"></i></button>
+                  <button type="button" class="btn btn-secondary btn-sm" style="padding:2px 6px; min-height:24px; font-size:10.5px;" onclick="toggleAdminRowPasswordReveal('${safeUidAttr}', this)" title="Hide / Show Password"><i class="fa-solid fa-eye-slash"></i></button>
                   <button type="button" class="btn btn-secondary btn-sm" style="padding:2px 6px; min-height:24px; font-size:10.5px;" onclick="copyAdminRowPassword('${safeUidAttr}')" title="Copy Password"><i class="fa-regular fa-copy"></i></button>
                 </div>
-                <span style="font-size:9.5px; color:var(--success); font-weight:700;">Session reset copy (hashed in DB)</span>
                 ${canEditTarget ? `<button type="button" class="btn btn-secondary btn-sm" style="padding:2px 7px; min-height:24px; font-size:10px; align-self:flex-start;" onclick="openAdminEditUserModal('${safeUidAttr}', true)"><i class="fa-solid fa-key"></i> Change</button>` : ''}
               </div>`
-            : `<div style="display:flex; flex-direction:column; gap:5px; min-width:148px;">
-                <span class="rp-pass-encrypted-badge" title="Passwords are stored using one-way salted SHA-256 encryption for account security and cannot be read back in plaintext. Click Reset Password to assign a new password."><i class="fa-solid fa-lock"></i> ${isPassHashed ? 'Encrypted (SHA-256)' : 'Protected (Hashed)'}</span>
-                ${canEditTarget ? `<button type="button" class="btn btn-secondary btn-sm" style="padding:3px 8px; min-height:26px; font-size:10.5px; align-self:flex-start;" onclick="openAdminEditUserModal('${safeUidAttr}', true)"><i class="fa-solid fa-key"></i> Reset Password</button>` : ''}
+            : `<div style="display:flex; flex-direction:column; gap:5px; min-width:155px;">
+                <span class="rp-pass-encrypted-badge" title="Existing password is stored as a one-way SHA-256 hash in the database. Click Set / Show Password to assign a new readable password."><i class="fa-solid fa-lock"></i> ${isPassHashed ? 'Encrypted in DB' : 'Hidden (Hashed)'}</span>
+                ${canEditTarget ? `<button type="button" class="btn btn-primary btn-sm" style="padding:3px 8px; min-height:26px; font-size:10.5px; align-self:flex-start;" onclick="openAdminEditUserModal('${safeUidAttr}', true)"><i class="fa-solid fa-key"></i> Set / Show Password</button>` : ''}
               </div>`;
 
           const tr = document.createElement('tr');
@@ -4488,12 +4533,12 @@ export function renderAdminUsers() {
               <div style="font-size:10px; font-weight:700; margin-top:2px; color:${isMobileVer ? '#059669' : '#d97706'};">${isMobileVer ? '✓ Mobile Verified' : '⏳ Pending Mobile'}</div>
             </td>
             <td>${passwordCellHtml}</td>
-            <td style="min-width: 195px;">
-              <div style="display:flex; flex-direction:column; gap:5px;">
+            <td style="min-width: 175px;">
+              <div style="display:flex; flex-direction:column; gap:6px; align-items:flex-start;">
                 <div style="display:flex; flex-wrap:wrap; gap:4px; max-height:64px; overflow-y:auto;">${assignedBadgesHtml}</div>
-                <select class="form-control" style="padding:3px 7px; min-height:28px; font-size:11px; font-weight:700; color:#4f46e5; background:var(--surface); border-color:rgba(79,70,229,0.28); margin:0;" onchange="if(this.value){ const v=this.value; this.value=''; if(v.startsWith('MON::')){ appointBatchMonitor(v.slice(5), '${safeUidAttr}', '${safeNameAttr}'); } else if(v.startsWith('ADD::')){ addBatchToUser('${safeUidAttr}', v.slice(5), '${safeNameAttr}'); } }">
-                  ${addBatchOptionsHtml}
-                </select>
+                <button type="button" class="btn btn-secondary btn-sm" style="padding:3px 9px; min-height:26px; font-size:11px; font-weight:700; color:#4f46e5; border-color:rgba(79,70,229,0.35);" onclick="openAdminUserBatchManagerModal('${safeUidAttr}')">
+                  <i class="fa-solid fa-layer-group"></i> Manage Batches
+                </button>
               </div>
             </td>
             <td>
@@ -4544,6 +4589,159 @@ export function renderAdminUsers() {
       if (typeof window.enhanceAdminUsersTableWithDeviceLocks === 'function') {
         try { window.enhanceAdminUsersTableWithDeviceLocks(); } catch (e) {}
       }
+    }
+
+export const ADMIN_SAVED_PASSWORDS_STORAGE_KEY = 'rp_admin_saved_passwords_v1';
+
+export function getAdminSavedPassword(userId, email = '') {
+      const uidKey = String(userId || '').trim();
+      const emailKey = String(email || '').trim().toLowerCase();
+      window.__adminSessionPasswordCache = window.__adminSessionPasswordCache || {};
+      if (uidKey && window.__adminSessionPasswordCache[uidKey]) {
+        return String(window.__adminSessionPasswordCache[uidKey]);
+      }
+      try {
+        const map = JSON.parse(localStorage.getItem(ADMIN_SAVED_PASSWORDS_STORAGE_KEY) || '{}');
+        if (map && typeof map === 'object') {
+          if (uidKey && map[uidKey]) return String(map[uidKey]);
+          if (uidKey && map[uidKey.toLowerCase()]) return String(map[uidKey.toLowerCase()]);
+          if (emailKey && map[emailKey]) return String(map[emailKey]);
+        }
+      } catch (e) {}
+      return '';
+    }
+
+export function saveAdminSavedPassword(userId, plainPassword, email = '') {
+      const uidKey = String(userId || '').trim();
+      const emailKey = String(email || '').trim().toLowerCase();
+      const pass = String(plainPassword || '').trim();
+      if (!pass) return;
+      window.__adminSessionPasswordCache = window.__adminSessionPasswordCache || {};
+      if (uidKey) window.__adminSessionPasswordCache[uidKey] = pass;
+      try {
+        const map = JSON.parse(localStorage.getItem(ADMIN_SAVED_PASSWORDS_STORAGE_KEY) || '{}') || {};
+        if (uidKey) {
+          map[uidKey] = pass;
+          map[uidKey.toLowerCase()] = pass;
+        }
+        if (emailKey) map[emailKey] = pass;
+        localStorage.setItem(ADMIN_SAVED_PASSWORDS_STORAGE_KEY, JSON.stringify(map));
+      } catch (e) {}
+    }
+
+export function openAdminUserBatchManagerModal(userId) {
+      const list = (portalState.adminData && Array.isArray(portalState.adminData.users)) ? portalState.adminData.users.map(normalizeUserRecord) : [];
+      const u = list.find(x => String(x.UserID || x.userId || '') === String(userId || ''));
+      if (!u) {
+        showToast('Student record not found. Please click Sync Users.');
+        return;
+      }
+      const uid = String(u.UserID || u.userId || '');
+      const uName = String(u.Name || u.name || uid);
+      const allBatches = getInstituteBatchesList();
+      const assignedBatches = getUserAssignedBatchesList(uid, u.Batch || u.batch);
+      const assignedLower = new Set(assignedBatches.map(b => String(b).toLowerCase()));
+      const monitorsMap = getBatchMonitorsMap();
+
+      let modal = document.getElementById('admin-user-batch-manager-modal');
+      if (!modal) {
+        modal = document.createElement('div');
+        modal.id = 'admin-user-batch-manager-modal';
+        modal.style.cssText = 'position:fixed; inset:0; z-index:999990; background:rgba(15,23,42,0.65); backdrop-filter:blur(4px); display:none; align-items:center; justify-content:center; padding:16px;';
+        document.body.appendChild(modal);
+      }
+
+      const rowsHtml = allBatches.length === 0
+        ? `<div style="padding:18px; text-align:center; font-size:12.5px; color:var(--text-muted); border:1px dashed var(--border); border-radius:10px;">No custom batches created yet. Go to <strong>2. Create &amp; Manage Batches</strong> to create one first.</div>`
+        : allBatches.map(b => {
+            const safeB = escapeHtml(b);
+            const inBatch = assignedLower.has(String(b).toLowerCase());
+            const curMons = getBatchMonitorsList(b, monitorsMap);
+            const isMon = curMons.some(m => String(m.userId || '').trim().toLowerCase() === uid.toLowerCase());
+            const isFull = !isMon && curMons.length >= MAX_MONITORS_PER_BATCH;
+            return `
+              <div style="display:flex; align-items:center; justify-content:space-between; gap:10px; padding:10px 12px; border:1px solid ${inBatch ? 'rgba(79,70,229,0.4)' : 'var(--border)'}; background:${inBatch ? 'rgba(79,70,229,0.05)' : 'var(--background)'}; border-radius:9px;">
+                <label style="display:flex; align-items:center; gap:9px; font-size:13px; font-weight:700; color:var(--secondary); cursor:pointer; margin:0; flex:1;">
+                  <input type="checkbox" class="adm-ubm-batch-chk" value="${safeB}" ${inBatch ? 'checked' : ''} style="width:16px; height:16px; accent-color:#4f46e5;">
+                  <span>👥 ${safeB}</span>
+                </label>
+                <label style="display:inline-flex; align-items:center; gap:6px; font-size:11.5px; font-weight:700; color:${isMon ? '#b45309' : (isFull ? 'var(--text-muted)' : 'var(--secondary)')}; cursor:${isFull ? 'not-allowed' : 'pointer'}; margin:0; padding:4px 9px; border-radius:6px; background:${isMon ? 'rgba(245,158,11,0.16)' : 'var(--surface)'}; border:1px solid ${isMon ? 'rgba(245,158,11,0.45)' : 'var(--border)'};">
+                  <input type="checkbox" class="adm-ubm-monitor-chk" value="${safeB}" ${isMon ? 'checked' : ''} ${isFull ? 'disabled' : ''} style="width:14px; height:14px; accent-color:#d97706;">
+                  <span>🎖️ Monitor (${curMons.length}/${MAX_MONITORS_PER_BATCH})</span>
+                </label>
+              </div>
+            `;
+          }).join('');
+
+      modal.innerHTML = `
+        <div class="card" style="max-width:520px; width:100%; border-radius:16px; padding:20px 22px; max-height:88vh; overflow-y:auto; box-shadow:0 24px 60px rgba(15,23,42,0.45);">
+          <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:10px; padding-bottom:12px; margin-bottom:14px; border-bottom:1px solid var(--border);">
+            <div>
+              <h4 style="margin:0; font-size:16px; font-weight:800; color:var(--secondary);"><i class="fa-solid fa-layer-group" style="color:#4f46e5;"></i> Manage Student Batches &amp; Monitor Role</h4>
+              <div style="font-size:12px; color:var(--text-muted); margin-top:3px;"><strong>${escapeHtml(uName)}</strong> (${escapeHtml(uid)}) · RP-Trail (Free Tier) stays included automatically.</div>
+            </div>
+            <button type="button" class="btn btn-secondary btn-sm" onclick="closeAdminUserBatchManagerModal()" style="padding:4px 9px;"><i class="fa-solid fa-xmark"></i></button>
+          </div>
+          <input type="hidden" id="adm-ubm-userid" value="${escapeHtml(uid)}">
+          <input type="hidden" id="adm-ubm-username" value="${escapeHtml(uName)}">
+          <div style="display:flex; flex-direction:column; gap:8px; margin-bottom:16px; max-height:46vh; overflow-y:auto;">
+            ${rowsHtml}
+          </div>
+          <div style="display:flex; justify-content:flex-end; gap:8px; padding-top:12px; border-top:1px solid var(--border);">
+            <button type="button" class="btn btn-secondary btn-sm" onclick="closeAdminUserBatchManagerModal()">Cancel</button>
+            <button type="button" class="btn btn-primary btn-sm" onclick="saveAdminUserBatchManagerModal()"><i class="fa-solid fa-floppy-disk"></i> Save Batch Changes</button>
+          </div>
+        </div>
+      `;
+      modal.style.display = 'flex';
+    }
+
+export function closeAdminUserBatchManagerModal() {
+      const modal = document.getElementById('admin-user-batch-manager-modal');
+      if (modal) modal.style.display = 'none';
+    }
+
+export async function saveAdminUserBatchManagerModal() {
+      const uid = String(document.getElementById('adm-ubm-userid')?.value || '').trim();
+      const uName = String(document.getElementById('adm-ubm-username')?.value || uid).trim();
+      if (!uid) return;
+
+      const selectedBatches = Array.from(document.querySelectorAll('.adm-ubm-batch-chk:checked'))
+        .map(chk => String(chk.value || '').trim())
+        .filter(Boolean);
+      const selectedMonitorBatches = new Set(
+        Array.from(document.querySelectorAll('.adm-ubm-monitor-chk:checked'))
+          .map(chk => String(chk.value || '').trim())
+          .filter(Boolean)
+      );
+
+      // Ensure any batch where student is marked Monitor is also assigned to the student
+      selectedMonitorBatches.forEach(b => {
+        if (!selectedBatches.some(x => x.toLowerCase() === b.toLowerCase())) {
+          selectedBatches.push(b);
+        }
+      });
+
+      await saveUserMultipleBatches(uid, selectedBatches, uName);
+
+      // Sync monitor appointments cleanly across all institute batches
+      const allBatches = getInstituteBatchesList();
+      const monitorsMap = getBatchMonitorsMap();
+      allBatches.forEach(b => {
+        const curList = getBatchMonitorsList(b, monitorsMap);
+        const wasMon = curList.some(m => String(m.userId || '').trim().toLowerCase() === uid.toLowerCase());
+        const wantsMon = selectedMonitorBatches.has(b);
+        if (wantsMon && !wasMon) {
+          appointBatchMonitor(b, uid, uName);
+        } else if (!wantsMon && wasMon) {
+          removeBatchMonitorAppointment(b, uid);
+        }
+      });
+
+      closeAdminUserBatchManagerModal();
+      populateAllBatchSelectDropdowns();
+      renderAdminUsers();
+      showToast(`✅ Updated batches & monitor roles for ${uName}.`);
     }
 
 export function copyAdminRowPassword(userId) {
@@ -4609,10 +4807,10 @@ export function openAdminEditUserModal(userId, focusPassword) {
           passInput.type = 'password';
         }
         if (hint) {
-          const cached = (window.__adminSessionPasswordCache && window.__adminSessionPasswordCache[u.UserID]) || u.VisiblePassword || u.Password || '';
+          const cached = getAdminSavedPassword(u.UserID, u.Email) || u.VisiblePassword || u.Password || '';
           hint.textContent = cached
             ? `Current password: ${cached} — enter a new password below to change it.`
-            : 'Current password is encrypted (Salted SHA-256). Enter a new password below to set a visible & encrypted password.';
+            : 'Current password is encrypted (Salted SHA-256) in the database. Enter a new password below to set and display it in Admin Panel.';
         }
         if (ev) {
           try { ev.checked = Boolean(u.EmailVerified === true || u.emailVerified === true || (typeof isUserEmailAlreadyVerified === 'function' && isUserEmailAlreadyVerified(u))); } catch (e) { ev.checked = false; }
@@ -4680,13 +4878,13 @@ export async function saveAdminEditedUserDetails() {
           parentMobile: parentMobile || mobile,
           parentEmail: parentEmail || email,
           newPassword: newPassword || undefined,
+          visiblePassword: newPassword || undefined,
           emailVerified,
           mobileVerified
         });
         if (res && res.success) {
           if (newPassword) {
-            window.__adminSessionPasswordCache = window.__adminSessionPasswordCache || {};
-            window.__adminSessionPasswordCache[userId] = newPassword;
+            saveAdminSavedPassword(userId, newPassword, email);
           }
           if (portalState.adminData && Array.isArray(portalState.adminData.users)) {
             const idx = portalState.adminData.users.findIndex(x => String(x.UserID || x.userId) === String(userId));
@@ -6666,6 +6864,7 @@ window.resolveMaterialMediaClipConfig = function(rawUrl, title, explicitItem) {
 export function addAdminMergeAudioTrackRow(trackData) {
       const list = document.getElementById('adm-audio-merge-tracks-list');
       if (!list) return;
+      list.style.display = 'flex';
       const idx = list.children.length + 1;
       const row = document.createElement('div');
       row.className = 'adm-merge-audio-track-row';

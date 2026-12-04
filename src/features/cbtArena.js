@@ -979,12 +979,18 @@ export function submitCbtExam() {
       let sureCorrect = 0, sureWrong = 0, guessCorrect = 0, guessWrong = 0;
       let totalTimeCorrectSec = 0, totalTimeWrongSec = 0;
       let timeTrapCount = 0;
-      if (!portalState.activeCbtTest.hasValidRule || portalState.activeCbtTest.positiveMarks === undefined || portalState.activeCbtTest.negativeMarks === undefined) {
+      if (typeof window.showTestSubmissionProgressOverlay === 'function') {
+        window.showTestSubmissionProgressOverlay('Submitting CBT Exam...', 35, 'Evaluating your responses & calculating accuracy...');
+      }
+
+      const isPracticeMode = Boolean(portalState.activeCbtTest.isPracticeSession);
+      if (!isPracticeMode && (!portalState.activeCbtTest.hasValidRule || portalState.activeCbtTest.positiveMarks === undefined || portalState.activeCbtTest.negativeMarks === undefined)) {
+        if (typeof window.hideTestSubmissionProgressOverlay === 'function') window.hideTestSubmissionProgressOverlay();
         showToast('CBT Evaluation Rule is not configured for this exam. Please configure it in Admin -> Evaluation Rules.');
         return;
       }
-      const pos = Number(portalState.activeCbtTest.positiveMarks);
-      const neg = Number(portalState.activeCbtTest.negativeMarks);
+      const pos = isPracticeMode ? (Number(portalState.activeCbtTest.positiveMarks) || 1) : Number(portalState.activeCbtTest.positiveMarks);
+      const neg = isPracticeMode ? (Number(portalState.activeCbtTest.negativeMarks) || 0) : Number(portalState.activeCbtTest.negativeMarks);
       const unattMark = portalState.activeCbtTest.unattemptedMarks !== undefined ? Number(portalState.activeCbtTest.unattemptedMarks) : 0;
 
       let reviewHtml = '';
@@ -1248,6 +1254,9 @@ export function submitCbtExam() {
       portalState.allTestHistoryList.unshift(cbtHistoryRecord);
       if (portalState.globalData && Array.isArray(portalState.globalData.history)) portalState.globalData.history.unshift(cbtHistoryRecord);
       if (portalState.globalData && Array.isArray(portalState.globalData.userHistory)) portalState.globalData.userHistory.unshift(cbtHistoryRecord);
+      if (typeof window.showTestSubmissionProgressOverlay === 'function') {
+        window.showTestSubmissionProgressOverlay('Saving CBT Scorecard...', 80, 'Recording your performance & updating review logbook...');
+      }
       apiCall('saveTestHistory', cbtHistoryRecord, true).then(res => {
         if (res && res.isNewHighScore && typeof pushAdminRealtimeNotification === 'function') {
           pushAdminRealtimeNotification({
@@ -1259,6 +1268,14 @@ export function submitCbtExam() {
             timestamp: new Date().toISOString()
           });
         }
+        if (typeof window.showTestSubmissionProgressOverlay === 'function') {
+          window.showTestSubmissionProgressOverlay('CBT Exam Submitted!', 100, `Score: ${netScore} / ${maxMarks} (${accuracy}% Accuracy)`);
+          setTimeout(() => {
+            if (typeof window.hideTestSubmissionProgressOverlay === 'function') window.hideTestSubmissionProgressOverlay();
+          }, 520);
+        }
+      }).catch(() => {
+        if (typeof window.hideTestSubmissionProgressOverlay === 'function') window.hideTestSubmissionProgressOverlay();
       });
       logPortalAction('SUBMIT_CBT_EXAM', `Submitted CBT Exam: ${portalState.activeCbtTest.title} | Score: ${netScore}/${maxMarks}`);
       renderTestHistoryTable();
@@ -2136,29 +2153,27 @@ window.launchCustomCbtMistakeMiniQuiz = function(limitCount, sourceType) {
 
         const selected = uniqueQuestions.slice(0, count);
         if (selected.length === 0) {
-            if (typeof showToast === 'function') showToast('No CBT questions found to build quiz.', 'error');
+            if (typeof showToast === 'function') showToast('No wrong or saved CBT questions found yet. Attempt a CBT Mock first to collect questions for practice.', 'info');
             return;
         }
         const customTestId = 'custom_mistake_miniquiz_' + Date.now();
-        const rCfg = typeof getCbtRuleConfigForCategory === 'function' ? getCbtRuleConfigForCategory('cbttest') : { hasValidRule: false };
-        if (!rCfg || !rCfg.hasValidRule) {
-            if (typeof showToast === 'function') showToast('⚠️ No evaluation rule is there! Admin must configure a CBT Evaluation Rule before starting a quiz.', 'error');
-            return;
-        }
+        const practiceMins = Math.max(5, Math.ceil(selected.length * 1.5));
         const customTestObj = {
             id: customTestId,
             title: sourceType === 'bookmarks'
-                ? `Saved MCQs Revision Quiz (${selected.length} Qs)`
-                : `Smart Mistake & 50-50 Recovery Mini-Quiz (${selected.length} Qs)`,
-            category: 'cbttest',
+                ? `Practice Session: Saved MCQs (${selected.length} Qs)`
+                : `Practice Session: Wrong Answers Drill (${selected.length} Qs)`,
+            category: 'Practice Session',
+            examCategory: 'Practice Session',
+            isPracticeSession: true,
             hasValidRule: true,
-            durationMins: Number(rCfg.timeLimit || Math.max(10, selected.length)),
-            durationMinutes: Number(rCfg.timeLimit || Math.max(10, selected.length)),
-            positiveMarks: Number(rCfg.positiveMarks),
-            negativeMarks: Number(rCfg.negativeMarks),
-            unattemptedMarks: Number(rCfg.unattemptedMarks || 0),
-            passingMarks: Number(rCfg.passingMarks || 0),
-            totalMarks: Number(rCfg.totalMarks || selected.length * Number(rCfg.positiveMarks)),
+            durationMins: practiceMins,
+            durationMinutes: practiceMins,
+            positiveMarks: 1,
+            negativeMarks: 0,
+            unattemptedMarks: 0,
+            passingMarks: 0,
+            totalMarks: selected.length,
             questions: selected
         };
         if (!Array.isArray(window.__customRuntimeCbtTests)) window.__customRuntimeCbtTests = [];
@@ -2171,7 +2186,7 @@ window.launchCustomCbtMistakeMiniQuiz = function(limitCount, sourceType) {
         }
         if (typeof window.startCbtMockTest === 'function') {
             window.startCbtMockTest(customTestId);
-            if (typeof showToast === 'function') showToast(`Launched ${customTestObj.title}!`, 'success');
+            if (typeof showToast === 'function') showToast(`🎯 Started ${customTestObj.title} (Practice Mode — No Negative Marking)!`, 'success');
         }
     };
 

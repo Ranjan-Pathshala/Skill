@@ -70,6 +70,10 @@
       </div>
 
       <div style="display: flex; flex-direction: column; gap: 8px; border-top: 1px solid var(--border); padding-top: 12px;">
+        <div id="daily-goal-active-saved-banner" style="display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; padding: 8px 12px; border-radius: 9px; background: rgba(16,185,129,0.09); border: 1px solid rgba(16,185,129,0.3); font-size: 12px;">
+          <span style="font-weight: 800; color: #047857;"><i class="fa-solid fa-circle-check"></i> Active Daily Goal: <strong id="daily-goal-active-saved-val">1,000 Words / Day</strong></span>
+          <span id="daily-goal-active-saved-meta" style="font-size: 11px; font-weight: 700; color: var(--text-muted);">Synced to your profile</span>
+        </div>
         <label for="daily-goal-custom-input" style="font-size: 12px; font-weight: 700; color: var(--secondary); margin: 0;">Set Daily Word Goal (50 – 25,000 Words)</label>
         <div style="display: flex; gap: 8px; flex-wrap: wrap; align-items: center;">
           <input type="number" id="daily-goal-custom-input" class="form-control" min="50" max="25000" step="50" value="1000" style="flex: 1; min-width: 130px; margin: 0; min-height: 36px; font-weight: 700;">

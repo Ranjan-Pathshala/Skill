@@ -615,6 +615,7 @@ export function renderDedicatedLiveTestsTab() {
           cbttest: { label: 'CBT Mock Exam', icon: 'fa-desktop', color: '#7c3aed' }
         }[String(lt.category || '').toLowerCase()] || { label: 'Live Test', icon: 'fa-tower-broadcast', color: '#2563eb' };
 
+        const announceState = getLiveTestResultAnnouncementState(lt);
         let statusHtml = '';
         let actionHtml = '';
         if (isLive) {
@@ -624,7 +625,9 @@ export function renderDedicatedLiveTestsTab() {
           statusHtml = `<span style="color:#dc2626; font-weight:800; font-size:12px;"><i class="fa-solid fa-circle fa-beat-fade" style="font-size:8px;"></i> LIVE NOW • ${m}:${s} left</span>`;
           actionHtml = `
             <button type="button" class="btn btn-danger btn-sm" onclick="launchScheduledLiveTest('${lt.id}')"><i class="fa-solid fa-bolt"></i> Start Live Test</button>
-            <button type="button" class="btn btn-secondary btn-sm" onclick="openLiveBatchMeritListModal('${lt.id}')"><i class="fa-solid fa-ranking-star"></i> Live Ranks</button>
+            ${announceState.announced
+              ? `<button type="button" class="btn btn-secondary btn-sm" onclick="openLiveBatchMeritListModal('${lt.id}')"><i class="fa-solid fa-ranking-star"></i> Live Test Ranks</button>`
+              : `<button type="button" class="btn btn-secondary btn-sm" style="opacity:0.75;" onclick="openLiveBatchMeritListModal('${lt.id}')" title="Ranks unlock after result announcement"><i class="fa-solid fa-lock"></i> Ranks After Result</button>`}
           `;
         } else if (isUp) {
           const minsUntil = Math.max(1, Math.ceil((sMs - nowMs) / 60000));
@@ -632,7 +635,9 @@ export function renderDedicatedLiveTestsTab() {
           actionHtml = `<button type="button" class="btn btn-primary btn-sm" style="background:#d97706; border-color:#d97706;" onclick="openLiveBatchContestLobby('${lt.id}')"><i class="fa-solid fa-hourglass-start"></i> Enter Countdown Lobby</button>`;
         } else {
           statusHtml = `<span style="color:var(--text-muted); font-weight:700; font-size:12px;">🛑 Window Closed</span>`;
-          actionHtml = `<button type="button" class="btn btn-primary btn-sm" style="background:#059669; border-color:#059669;" onclick="openLiveBatchMeritListModal('${lt.id}')"><i class="fa-solid fa-trophy"></i> View Final Ranks</button>`;
+          actionHtml = announceState.announced
+            ? `<button type="button" class="btn btn-primary btn-sm" style="background:#059669; border-color:#059669;" onclick="openLiveBatchMeritListModal('${lt.id}')"><i class="fa-solid fa-trophy"></i> View Live Test Ranks</button>`
+            : `<button type="button" class="btn btn-secondary btn-sm" onclick="openLiveBatchMeritListModal('${lt.id}')"><i class="fa-solid fa-clock"></i> Result Pending (${escapeHtml(announceState.publishTimeLabel)})</button>`;
         }
 
         const batchText = (!lt.targetBatch || lt.targetBatch === 'ALL') ? 'All-India Open' : `Batch: ${lt.targetBatch}`;
@@ -681,6 +686,7 @@ export function renderLiveTestsEverywhere() {
           const isUpcoming = nowMs < sMs;
           const isLiveNow = nowMs >= sMs && nowMs < eMs;
 
+          const announceState = getLiveTestResultAnnouncementState(lt);
           let timeBadge = '';
           let actionBtn = '';
           if (isUpcoming) {
@@ -692,10 +698,12 @@ export function renderLiveTestsEverywhere() {
             const mLeft = Math.floor(secsLeft / 60);
             const sLeft = String(secsLeft % 60).padStart(2, '0');
             timeBadge = `<span style="color:#059669; font-size:11.5px; font-weight:800;">● LIVE NOW (${mLeft}:${sLeft} left)</span>`;
-            actionBtn = `<div style="display:flex; gap:6px; flex-wrap:wrap;"><button class="btn btn-danger btn-sm" onclick="launchScheduledLiveTest('${lt.id}')"><i class="fa-solid fa-bolt"></i> Start Now</button><button class="btn btn-secondary btn-sm" onclick="openLiveBatchMeritListModal('${lt.id}')"><i class="fa-solid fa-trophy"></i> Ranks</button></div>`;
+            actionBtn = `<div style="display:flex; gap:6px; flex-wrap:wrap;"><button class="btn btn-danger btn-sm" onclick="launchScheduledLiveTest('${lt.id}')"><i class="fa-solid fa-bolt"></i> Start Now</button>${announceState.announced ? `<button class="btn btn-secondary btn-sm" onclick="openLiveBatchMeritListModal('${lt.id}')"><i class="fa-solid fa-trophy"></i> Live Ranks</button>` : ''}</div>`;
           } else {
             timeBadge = `<span style="color:var(--text-muted); font-size:11.5px; font-weight:700;">Ended (${new Date(eMs).toLocaleTimeString([], {hour:'2-digit', minute:'2-digit'})})</span>`;
-            actionBtn = `<button class="btn btn-primary btn-sm" style="background:#059669; border-color:#059669;" onclick="openLiveBatchMeritListModal('${lt.id}')"><i class="fa-solid fa-medal"></i> View Merit List</button>`;
+            actionBtn = announceState.announced
+              ? `<button class="btn btn-primary btn-sm" style="background:#059669; border-color:#059669;" onclick="openLiveBatchMeritListModal('${lt.id}')"><i class="fa-solid fa-medal"></i> View Live Test Ranks</button>`
+              : `<button class="btn btn-secondary btn-sm" onclick="openLiveBatchMeritListModal('${lt.id}')"><i class="fa-solid fa-clock"></i> Result Pending</button>`;
           }
 
           const batchText = (!lt.targetBatch || lt.targetBatch === 'ALL') ? 'All-India Open' : `Batch: ${lt.targetBatch}`;
@@ -745,6 +753,49 @@ export function renderLiveTestsEverywhere() {
       }
     }
 
+function getLiveTestResultAnnouncementState(lt) {
+      const nowMs = Date.now();
+      const sMs = lt && lt.startTime ? new Date(lt.startTime).getTime() : 0;
+      const eMs = lt && lt.endTime ? new Date(lt.endTime).getTime() : 0;
+      const mode = String((lt && lt.resultDisplayMode) || 'after_end').toLowerCase();
+      let publishMs = eMs;
+      if ((mode === 'custom_time' || mode === 'custom') && lt && lt.resultPublishTime) {
+        const customMs = new Date(lt.resultPublishTime).getTime();
+        if (!isNaN(customMs) && customMs > 0) publishMs = customMs;
+      } else if (mode === 'after_end') {
+        publishMs = eMs;
+      } else if (mode === 'immediate') {
+        // Live Test rank list unlocks only once the live test window finishes (or Admin explicitly marks announced)
+        publishMs = eMs;
+      }
+      const announced = Boolean(
+        (lt && lt.resultAnnounced === true)
+        || (publishMs > 0 && nowMs >= publishMs)
+      );
+      const publishTimeLabel = publishMs > 0
+        ? new Date(publishMs).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })
+        : 'Result Announcement';
+      return { announced, publishMs, publishTimeLabel, startMs: sMs, endMs: eMs };
+    }
+
+function resolveLiveTestEvaluationRuleKey(lt) {
+      if (!lt) return '';
+      const allRules = portalState.allEvaluationRules || {};
+      const explicitKey = String(lt.evalRuleKey || '').trim();
+      if (explicitKey && allRules[explicitKey]) return explicitKey;
+      const cat = String(lt.category || 'typingtest').toLowerCase();
+      if (typeof window.getSectionEvaluationRuleKeys === 'function') {
+        const secKeys = window.getSectionEvaluationRuleKeys(cat);
+        if (secKeys && secKeys.length > 0) return secKeys[0];
+      }
+      const fallbackKey = Object.keys(allRules).find((k) => {
+        if (k === 'default' || k === 'ephemeral_learning_once') return false;
+        const r = allRules[k] || {};
+        return String(r.tabType || '').toLowerCase() === cat || k.toLowerCase().startsWith(cat);
+      });
+      return fallbackKey || '';
+    }
+
 export function launchScheduledLiveTest(liveTestId) {
       const list = getScheduledLiveTestsList();
       const lt = list.find(x => x.id === liveTestId);
@@ -764,7 +815,8 @@ export function launchScheduledLiveTest(liveTestId) {
         return;
       }
 
-      window.activeScheduledLiveTestObj = lt;
+      const resolvedRuleKey = resolveLiveTestEvaluationRuleKey(lt);
+      window.activeScheduledLiveTestObj = { ...lt, _resolvedEvalRuleKey: resolvedRuleKey };
       window.activeScheduledLiveTestEndTime = eMs;
       const remainingMinutes = Math.max(0.5, (eMs - nowMs) / 60000);
 
@@ -786,10 +838,10 @@ export function launchScheduledLiveTest(liveTestId) {
           showToast('No Pitman Book exercise has been uploaded for this live test yet. Please upload a Pitman exercise first.', 'warning');
           return;
         }
-        if (lt.evalRuleKey && portalState.allEvaluationRules && portalState.allEvaluationRules[lt.evalRuleKey]) {
-          startPitmanTest(foundPitman, lt.evalRuleKey);
+        if (resolvedRuleKey && portalState.allEvaluationRules && portalState.allEvaluationRules[resolvedRuleKey]) {
+          startPitmanTest(foundPitman, resolvedRuleKey);
         } else {
-          startPitmanTestById(foundPitman.ID);
+          showToast('No evaluation rule is configured for this Live Pitman Test yet.', 'warning');
         }
       } else if (lt.category === 'audio') {
         window.lastOriginTabBeforeTest = portalState.activeTab === 'livetests' ? 'livetests' : 'audio';
@@ -810,7 +862,12 @@ export function launchScheduledLiveTest(liveTestId) {
           showToast('No typing passage has been uploaded for this live test yet.', 'warning');
           return;
         }
-        startTypingExam(foundPassage);
+        if (resolvedRuleKey && portalState.allEvaluationRules && portalState.allEvaluationRules[resolvedRuleKey]) {
+          const ruleObj = portalState.allEvaluationRules[resolvedRuleKey];
+          portalState.selectedTypingExam = ruleObj.examDisplayName || ruleObj.examTitle || resolvedRuleKey.replace(/^typingtest_/, '');
+          window.currentExamRules = ruleObj;
+        }
+        startTypingExam(foundPassage, resolvedRuleKey);
       }
     }
 
@@ -1712,21 +1769,50 @@ export async function openPdfModal(pdfUrl, title) {
               _storePdfBytesInCache(pdfCacheKey, bytes);
               pdfSource = { data: bytes.slice(0) };
             } else if (isHttpUrl && protectedProxyUrl.startsWith('/api/media-proxy')) {
-              // 1. Primary: fetch raw PDF bytes anonymously via our cookie-less server proxy (zero Drive footprint!)
+              // 1. Primary (Page-Wise Streaming): Stream PDF via PDF.js HTTP Range chunks so Page 1 opens immediately
+              // even for 30MB-150MB PDFs while remaining pages load lazily & in background.
+              const statusMsgEl = document.getElementById('custom-pdf-status-msg');
               try {
-                const pResp = await fetch(protectedProxyUrl, { credentials: 'same-origin' });
-                if (pResp.ok) {
-                  const ab = await pResp.arrayBuffer();
-                  if (ab && ab.byteLength > 64) {
-                    const bytes = new Uint8Array(ab);
-                    _storePdfBytesInCache(pdfCacheKey, bytes);
-                    pdfSource = { data: bytes.slice(0) };
+                const streamTask = pdfjsLib.getDocument({
+                  url: protectedProxyUrl,
+                  rangeChunkSize: 131072,
+                  disableAutoFetch: true,
+                  disableStream: false,
+                  disableRange: false,
+                  withCredentials: false,
+                  cMapUrl: 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/cmaps/',
+                  cMapPacked: true
+                });
+                streamTask.onProgress = (prog) => {
+                  if (statusMsgEl && prog && prog.total > 0) {
+                    const pct = Math.min(99, Math.round((prog.loaded / prog.total) * 100));
+                    statusMsgEl.innerHTML = `<i class="fa-solid fa-spinner fa-spin"></i> Opening Page 1 (Streaming PDF ${pct}%)...`;
                   }
-                }
-              } catch (_serverProxyErr) {}
+                };
+                customPdfDoc = await streamTask.promise;
+                _storePdfDocInCache(pdfCacheKey, customPdfDoc);
+              } catch (_streamErr) {
+                customPdfDoc = null;
+              }
 
-              // 2. Secondary fallback for Google Drive: Apps Script server-side base64 proxy (still zero client Drive cookies)
-              if (!pdfSource && isGoogleDrive) {
+              // 2. Fallback: Full server-proxy byte fetch (for upstream hosts that don't support byte-range properly)
+              if (!customPdfDoc) {
+                try {
+                  if (statusMsgEl) statusMsgEl.innerHTML = `<i class="fa-solid fa-spinner fa-spin"></i> Loading Protected PDF Document...`;
+                  const pResp = await fetch(protectedProxyUrl, { credentials: 'same-origin' });
+                  if (pResp.ok) {
+                    const ab = await pResp.arrayBuffer();
+                    if (ab && ab.byteLength > 64) {
+                      const bytes = new Uint8Array(ab);
+                      _storePdfBytesInCache(pdfCacheKey, bytes);
+                      pdfSource = { data: bytes.slice(0) };
+                    }
+                  }
+                } catch (_serverProxyErr) {}
+              }
+
+              // 3. Secondary fallback for Google Drive: Apps Script server-side base64 proxy (still zero client Drive cookies)
+              if (!customPdfDoc && !pdfSource && isGoogleDrive) {
                 try {
                   const proxyRes = await apiCall('getDriveFileBase64', { fileUrl: rawUrl, url: rawUrl }, true);
                   if (proxyRes && proxyRes.success && proxyRes.base64) {
@@ -1749,7 +1835,11 @@ export async function openPdfModal(pdfUrl, title) {
           }
 
           if (!customPdfDoc && pdfSource) {
-            const loadingTask = pdfjsLib.getDocument(pdfSource);
+            const loadingTask = pdfjsLib.getDocument({
+              ...pdfSource,
+              cMapUrl: 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/cmaps/',
+              cMapPacked: true
+            });
             customPdfDoc = await loadingTask.promise;
             _storePdfDocInCache(pdfCacheKey, customPdfDoc);
           }
@@ -1760,6 +1850,19 @@ export async function openPdfModal(pdfUrl, title) {
             const statusMsg = document.getElementById('custom-pdf-status-msg');
             if (statusMsg) statusMsg.style.display = 'none';
             await renderCustomPdfPage(customPdfPageNum);
+            // Warm up next 2 pages quietly in the background so turning pages is instant
+            if (customPdfTotalPages > 1) {
+              const docRef = customPdfDoc;
+              setTimeout(() => {
+                if (customPdfDoc !== docRef) return;
+                docRef.getPage(2).catch(() => {});
+                if (customPdfTotalPages > 2) {
+                  setTimeout(() => {
+                    if (customPdfDoc === docRef) docRef.getPage(3).catch(() => {});
+                  }, 450);
+                }
+              }, 250);
+            }
             return;
           }
         }
@@ -2021,6 +2124,9 @@ export function cancelStenoTest() {
         if (activeTestInterface) activeTestInterface.style.display = 'none';
         const completePassageBtn = document.getElementById('btn-toggle-complete-passage');
         if (completePassageBtn) completePassageBtn.style.display = 'none';
+        if (typeof window.stopLiveReadAloudChecker === 'function') {
+          window.stopLiveReadAloudChecker(false);
+        }
         window.isCountUpTimerMode = false;
         window.activeScheduledLiveTestEndTime = null;
         window.activeScheduledLiveTestObj = null;
@@ -2856,42 +2962,78 @@ function bindWordPauseToHtml5Audio(audioEl) {
       });
     }
 
-window.updateDictationClipDurationDisplay = function(audioElArg) {
-      const audioEl = audioElArg || document.getElementById('stenoshala-dictation-audio');
-      const badgeEl = document.getElementById('stenoshala-active-clip-badge');
-      const clockEl = document.getElementById('stenoshala-clip-live-clock');
-      const fmt = (s) => (typeof window.formatMediaClipSec === 'function' ? window.formatMediaClipSec(s) : `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`);
-
+function _getActiveAudioBoundsForBar(audioEl) {
       const activeTrack = (Array.isArray(window.activeDictationTrackQueue) && window.activeDictationTrackQueue[window.activeDictationTrackIndex])
         ? window.activeDictationTrackQueue[window.activeDictationTrackIndex]
         : null;
+      const orig = window.__rpOriginalDictationClip || { startSec: 0, endSec: null };
+      const rawTotal = (audioEl && isFinite(audioEl.duration) && audioEl.duration > 0) ? audioEl.duration : null;
+
+      const baseStart = Math.max(0, Number(orig.startSec || 0));
+      const baseEndRaw = (orig.endSec !== null && orig.endSec !== undefined && isFinite(Number(orig.endSec)) && Number(orig.endSec) > baseStart)
+        ? Number(orig.endSec)
+        : rawTotal;
+      const baseEnd = (baseEndRaw !== null && rawTotal !== null) ? Math.min(baseEndRaw, rawTotal) : baseEndRaw;
+      const baseDuration = (baseEnd !== null && baseEnd >= baseStart) ? Math.max(0, baseEnd - baseStart) : null;
+
       const startSec = audioEl && audioEl.dataset.clipStartSec !== undefined && audioEl.dataset.clipStartSec !== ''
         ? Math.max(0, Number(audioEl.dataset.clipStartSec) || 0)
-        : (activeTrack && activeTrack.startSec ? Math.max(0, Number(activeTrack.startSec) || 0) : 0);
+        : (activeTrack && activeTrack.startSec ? Math.max(0, Number(activeTrack.startSec) || 0) : baseStart);
       const rawEnd = audioEl && audioEl.dataset.clipEndSec !== undefined && audioEl.dataset.clipEndSec !== ''
         ? Number(audioEl.dataset.clipEndSec)
-        : (activeTrack && activeTrack.endSec !== null && activeTrack.endSec !== undefined ? Number(activeTrack.endSec) : null);
-      const totalDur = (audioEl && isFinite(audioEl.duration) && audioEl.duration > 0) ? audioEl.duration : null;
+        : (activeTrack && activeTrack.endSec !== null && activeTrack.endSec !== undefined ? Number(activeTrack.endSec) : baseEnd);
       const effectiveEnd = (rawEnd !== null && isFinite(rawEnd) && rawEnd > startSec)
-        ? (totalDur ? Math.min(rawEnd, totalDur) : rawEnd)
-        : totalDur;
+        ? (rawTotal ? Math.min(rawEnd, rawTotal) : rawEnd)
+        : rawTotal;
       const clipDuration = (effectiveEnd !== null && effectiveEnd >= startSec) ? Math.max(0, effectiveEnd - startSec) : null;
-      const hasCut = startSec > 0 || (rawEnd !== null && isFinite(rawEnd) && rawEnd > 0);
+      return { baseStart, baseEnd, baseDuration, startSec, effectiveEnd, clipDuration, rawTotal };
+    }
 
-      if (badgeEl) {
-        if (hasCut) {
-          const endLabel = rawEnd !== null && isFinite(rawEnd) && rawEnd > 0 ? fmt(rawEnd) : (totalDur ? fmt(totalDur) : 'End');
-          const durPart = clipDuration !== null ? ` · New Duration: ${fmt(clipDuration)}` : '';
-          badgeEl.textContent = `✂️ ${fmt(startSec)} – ${endLabel}${durPart}`;
-        } else {
-          badgeEl.textContent = totalDur ? `Full Track · ${fmt(totalDur)}` : 'Full Track';
+window.updateDictationClipDurationDisplay = function(audioElArg) {
+      const audioEl = audioElArg || document.getElementById('stenoshala-dictation-audio');
+      const clockEl = document.getElementById('stenoshala-clip-live-clock');
+      const totalEl = document.getElementById('stenoshala-clip-total-clock');
+      const scrubEl = document.getElementById('stenoshala-trimmed-scrub-bar');
+      const fillEl = document.getElementById('stenoshala-trimmed-scrub-fill');
+      const snapHintEl = document.getElementById('stenoshala-snap-range-hint');
+      const fmt = (s) => (typeof window.formatMediaClipSec === 'function' ? window.formatMediaClipSec(s) : `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`);
+
+      const b = _getActiveAudioBoundsForBar(audioEl);
+      const curRel = audioEl ? Math.max(0, (audioEl.currentTime || 0) - b.startSec) : 0;
+      const clampedRel = b.clipDuration !== null ? Math.min(curRel, b.clipDuration) : curRel;
+
+      if (clockEl) clockEl.textContent = fmt(clampedRel);
+      if (totalEl) totalEl.textContent = b.clipDuration !== null ? fmt(b.clipDuration) : '--:--';
+
+      if (scrubEl && b.clipDuration && b.clipDuration > 0) {
+        const pct = Math.max(0, Math.min(100, (clampedRel / b.clipDuration) * 100));
+        if (document.activeElement !== scrubEl) {
+          scrubEl.value = String(Math.round(pct * 10));
         }
+        if (fillEl) fillEl.style.width = `${pct.toFixed(2)}%`;
       }
-      if (clockEl && audioEl) {
-        const curRel = Math.max(0, (audioEl.currentTime || 0) - startSec);
-        const clampedRel = clipDuration !== null ? Math.min(curRel, clipDuration) : curRel;
-        clockEl.textContent = clipDuration !== null ? `${fmt(clampedRel)} / ${fmt(clipDuration)}` : fmt(clampedRel);
+      if (snapHintEl && b.baseDuration !== null) {
+        const relS = Math.max(0, b.startSec - b.baseStart);
+        const relE = b.effectiveEnd !== null ? Math.max(relS, b.effectiveEnd - b.baseStart) : b.baseDuration;
+        snapHintEl.textContent = `Duration: ${fmt(Math.max(0, relE - relS))}`;
       }
+    };
+
+window.seekDictationTrimmedTimeBar = function(sliderVal) {
+      const audioEl = document.getElementById('stenoshala-dictation-audio');
+      if (!audioEl) return;
+      const b = _getActiveAudioBoundsForBar(audioEl);
+      if (!b.clipDuration || b.clipDuration <= 0) return;
+      const frac = Math.max(0, Math.min(1, Number(sliderVal || 0) / 1000));
+      const targetAbs = b.startSec + frac * b.clipDuration;
+      try { audioEl.currentTime = targetAbs; } catch (e) {}
+      window.updateDictationClipDurationDisplay(audioEl);
+    };
+
+window.toggleDictationSnapDrawer = function() {
+      const drawer = document.getElementById('stenoshala-inline-snap-drawer');
+      if (!drawer) return;
+      drawer.style.display = (drawer.style.display === 'none' || !drawer.style.display) ? 'flex' : 'none';
     };
 
 window.setUserDictationClipPointFromCurrent = function(which) {
@@ -2900,12 +3042,14 @@ window.setUserDictationClipPointFromCurrent = function(which) {
         if (typeof showToast === 'function') showToast('Current-time snap is available for direct audio streams.');
         return;
       }
-      const curSec = Math.max(0, Math.floor(audioEl.currentTime || 0));
-      const fmt = typeof window.formatMediaClipSec === 'function' ? window.formatMediaClipSec(curSec) : String(curSec);
+      const b = _getActiveAudioBoundsForBar(audioEl);
+      // Use relative offset from baseStart so user never sees underlying uncut offsets
+      const curRelSec = Math.max(0, Math.floor((audioEl.currentTime || 0) - b.baseStart));
+      const fmt = typeof window.formatMediaClipSec === 'function' ? window.formatMediaClipSec(curRelSec) : String(curRelSec);
       const targetId = which === 'end' ? 'stenoshala-user-clip-end' : 'stenoshala-user-clip-start';
       const inp = document.getElementById(targetId);
       if (inp) inp.value = fmt;
-      if (typeof showToast === 'function') showToast(`Captured ${which === 'end' ? 'End' : 'Start'} snap at ${fmt}`);
+      if (typeof showToast === 'function') showToast(`Captured ${which === 'end' ? 'End' : 'Start'} point at ${fmt}`);
     };
 
 window.applyUserDictationClipSnap = function() {
@@ -2914,18 +3058,28 @@ window.applyUserDictationClipSnap = function() {
       const parseFn = typeof window.parseMediaClipTimeSec === 'function' ? window.parseMediaClipTimeSec : (v => (v ? parseInt(v, 10) : null));
       const fmtFn = typeof window.formatMediaClipSec === 'function' ? window.formatMediaClipSec : (s => String(s));
 
-      const startSec = startRaw ? parseFn(startRaw) : 0;
-      const endSec = endRaw ? parseFn(endRaw) : null;
-      if (startRaw && startSec === null) {
+      const relStart = startRaw ? parseFn(startRaw) : 0;
+      const relEnd = endRaw ? parseFn(endRaw) : null;
+      if (startRaw && relStart === null) {
         showToast('⚠️ Enter a valid Start time (e.g., 00:30 or 30).');
         return;
       }
-      if (endRaw && endSec === null) {
-        showToast('⚠️ Enter a valid End time (e.g., 05:30 or 330).');
+      if (endRaw && relEnd === null) {
+        showToast('⚠️ Enter a valid End time (e.g., 03:30 or 210).');
         return;
       }
-      if (endSec !== null && startSec !== null && endSec <= startSec) {
-        showToast('⚠️ End time snap must be greater than Start time snap.');
+      if (relEnd !== null && relStart !== null && relEnd <= relStart) {
+        showToast('⚠️ End time must be greater than Start time.');
+        return;
+      }
+
+      const audioEl = document.getElementById('stenoshala-dictation-audio');
+      const b = _getActiveAudioBoundsForBar(audioEl);
+      const absStart = b.baseStart + (relStart || 0);
+      let absEnd = relEnd !== null ? (b.baseStart + relEnd) : b.baseEnd;
+      if (b.baseEnd !== null && absEnd !== null) absEnd = Math.min(absEnd, b.baseEnd);
+      if (absEnd !== null && absEnd <= absStart) {
+        showToast('⚠️ Selected time range exceeds available audio duration.');
         return;
       }
 
@@ -2933,49 +3087,504 @@ window.applyUserDictationClipSnap = function() {
         ? window.activeDictationTrackQueue[window.activeDictationTrackIndex]
         : null;
       if (activeTrack) {
-        activeTrack.startSec = startSec || 0;
-        activeTrack.endSec = endSec;
-        activeTrack.startLabel = fmtFn(startSec || 0);
-        activeTrack.endLabel = endSec !== null ? fmtFn(endSec) : 'End';
+        activeTrack.startSec = absStart;
+        activeTrack.endSec = absEnd;
+        activeTrack.startLabel = fmtFn(relStart || 0);
+        activeTrack.endLabel = relEnd !== null ? fmtFn(relEnd) : 'End';
       }
 
-      const audioEl = document.getElementById('stenoshala-dictation-audio');
       const ytIframe = document.getElementById('stenoshala-youtube-audio');
-
       if (audioEl) {
         if (typeof window.bindHtml5MediaClipBounds === 'function') {
-          window.bindHtml5MediaClipBounds(audioEl, startSec || 0, endSec, () => {
+          window.bindHtml5MediaClipBounds(audioEl, absStart, absEnd, () => {
             if (Array.isArray(window.activeDictationTrackQueue) && window.activeDictationTrackIndex + 1 < window.activeDictationTrackQueue.length) {
               switchDictationMergedTrack(window.activeDictationTrackIndex + 1, true);
-            } else if (endSec !== null) {
-              showToast(`⏹️ Clip ended at ${fmtFn(endSec)}.`);
+            } else if (absEnd !== null) {
+              showToast(`⏹️ Reached end of selected audio range.`);
             }
           });
         }
-        try { audioEl.currentTime = startSec || 0; } catch (e) {}
+        try { audioEl.currentTime = absStart; } catch (e) {}
         window.updateDictationClipDurationDisplay(audioEl);
       } else if (ytIframe) {
         const vidId = ytIframe.getAttribute('data-yt-id') || '';
         if (vidId) {
-          const ytClipQuery = typeof window.buildYouTubeClipQueryParams === 'function' ? window.buildYouTubeClipQueryParams(startSec || 0, endSec) : '';
+          const ytClipQuery = typeof window.buildYouTubeClipQueryParams === 'function' ? window.buildYouTubeClipQueryParams(absStart, absEnd) : '';
           ytIframe.src = `https://www.youtube.com/embed/${vidId}?autoplay=0&enablejsapi=1&vq=tiny&playsinline=1&controls=0${ytClipQuery}&origin=${encodeURIComponent(window.location.origin)}`;
           window.__rpYtDictationPlaying = false;
         }
         window.updateDictationClipDurationDisplay(null);
       }
 
-      const durText = (endSec !== null && startSec !== null) ? ` (New Duration: ${fmtFn(endSec - startSec)})` : '';
-      showToast(`✂️ Time snap applied: ${fmtFn(startSec || 0)} – ${endSec !== null ? fmtFn(endSec) : 'End'}${durText}`);
+      const newDur = (absEnd !== null && absEnd > absStart) ? fmtFn(absEnd - absStart) : 'End';
+      showToast(`✅ Audio range updated (${newDur}).`);
     };
 
 window.resetUserDictationClipSnap = function() {
-      const orig = window.__rpOriginalDictationClip || { startSec: null, endSec: null };
-      const fmtFn = typeof window.formatMediaClipSec === 'function' ? window.formatMediaClipSec : (s => String(s));
       const startInp = document.getElementById('stenoshala-user-clip-start');
       const endInp = document.getElementById('stenoshala-user-clip-end');
-      if (startInp) startInp.value = orig.startSec ? fmtFn(orig.startSec) : '';
-      if (endInp) endInp.value = orig.endSec ? fmtFn(orig.endSec) : '';
+      if (startInp) startInp.value = '';
+      if (endInp) endInp.value = '';
       window.applyUserDictationClipSnap();
+    };
+
+// =========================================================================
+// REQUIREMENT #15: TRANSCRIPTION VIEWER & WORD-RANGE PLAYBACK (e.g. 100 to 150)
+// =========================================================================
+function _getActiveMasterWordsList() {
+      const raw = String(portalState.currentReferenceText || window.__originalModalRefPlainText || '').trim();
+      return raw ? raw.split(/\s+/).filter(Boolean) : [];
+    }
+
+window.toggleDictationTranscriptionBox = function(forceOpen) {
+      const body = document.getElementById('dictation-transcription-viewer-body');
+      const btn = document.getElementById('btn-toggle-dictation-transcription');
+      if (!body) return;
+      const open = forceOpen !== undefined ? Boolean(forceOpen) : (body.style.display === 'none' || !body.style.display);
+      body.style.display = open ? 'flex' : 'none';
+      if (btn) {
+        btn.innerHTML = open
+          ? '<i class="fa-solid fa-eye-slash"></i> Hide Transcription'
+          : '<i class="fa-solid fa-file-lines"></i> View Transcription';
+      }
+      if (open) window.updateDictationTranscriptionPreview();
+    };
+
+window.setDictationTranscriptionMode = function(mode) {
+      const words = _getActiveMasterWordsList();
+      const total = Math.max(1, words.length);
+      const fromInp = document.getElementById('dict-trans-from-word');
+      const toInp = document.getElementById('dict-trans-to-word');
+      if (mode === 'full') {
+        if (fromInp) fromInp.value = '1';
+        if (toInp) toInp.value = String(total);
+      } else if (mode === 'first100') {
+        if (fromInp) fromInp.value = '1';
+        if (toInp) toInp.value = String(Math.min(100, total));
+      } else if (mode === '100to150') {
+        if (fromInp) fromInp.value = String(Math.min(100, total));
+        if (toInp) toInp.value = String(Math.min(150, total));
+      }
+      window.updateDictationTranscriptionPreview();
+    };
+
+window.updateDictationTranscriptionPreview = function() {
+      const words = _getActiveMasterWordsList();
+      const total = words.length;
+      const fromInp = document.getElementById('dict-trans-from-word');
+      const toInp = document.getElementById('dict-trans-to-word');
+      const textBox = document.getElementById('dictation-transcription-preview-text');
+      const metaEl = document.getElementById('dictation-transcription-range-meta');
+      if (!textBox) return;
+      if (total === 0) {
+        textBox.innerHTML = '<span style="color:var(--text-muted);">No transcription text available for this passage.</span>';
+        return;
+      }
+      let fromW = Math.max(1, Math.min(total, parseInt(fromInp?.value || '1', 10) || 1));
+      let toW = Math.max(fromW, Math.min(total, parseInt(toInp?.value || String(total), 10) || total));
+      if (fromInp) { fromInp.max = String(total); fromInp.value = String(fromW); }
+      if (toInp) { toInp.max = String(total); toInp.value = String(toW); }
+
+      const slice = words.slice(fromW - 1, toW);
+      if (metaEl) {
+        metaEl.textContent = `Showing words ${fromW} – ${toW} (${slice.length} of ${total} words)`;
+      }
+      textBox.innerHTML = slice.map((w, idx) => {
+        const wNum = fromW + idx;
+        const showIdx = (wNum === fromW || wNum === toW || wNum % 25 === 0);
+        return `${showIdx ? `<sup style="font-size:9px; color:var(--primary); font-weight:800; margin-right:2px;">[${wNum}]</sup>` : ''}${escapeHtml(w)}`;
+      }).join(' ');
+    };
+
+window.playDictationWordRange = function() {
+      const words = _getActiveMasterWordsList();
+      const total = words.length;
+      if (total === 0) {
+        showToast('No master transcription words found for word-range playback.');
+        return;
+      }
+      const fromW = Math.max(1, Math.min(total, parseInt(document.getElementById('dict-trans-from-word')?.value || '1', 10) || 1));
+      const toW = Math.max(fromW, Math.min(total, parseInt(document.getElementById('dict-trans-to-word')?.value || String(total), 10) || total));
+      const sliceWords = words.slice(fromW - 1, toW);
+      const rangeStatusEl = document.getElementById('dictation-word-range-status');
+
+      // Stop any previous playback first to avoid mixing
+      playOrVerifyStenoshalaDictationAudio('pause');
+      stopTtsDictationSpeech();
+
+      const voiceMode = document.getElementById('tts-voice-mode-select')?.value || 'cloud_url';
+      const audioEl = document.getElementById('stenoshala-dictation-audio');
+      const canUseHtml5 = Boolean(audioEl && voiceMode === 'cloud_url' && audioEl.dataset.useTtsFallback !== 'true' && isFinite(audioEl.duration) && audioEl.duration > 1);
+
+      if (canUseHtml5) {
+        const b = _getActiveAudioBoundsForBar(audioEl);
+        const baseDur = b.baseDuration && b.baseDuration > 0 ? b.baseDuration : audioEl.duration;
+        const startFrac = (fromW - 1) / total;
+        const endFrac = toW / total;
+        const targetStart = b.baseStart + startFrac * baseDur;
+        const targetEnd = Math.min(b.baseEnd !== null ? b.baseEnd : audioEl.duration, b.baseStart + endFrac * baseDur);
+        const fmtFn = typeof window.formatMediaClipSec === 'function' ? window.formatMediaClipSec : (s => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`);
+
+        if (typeof window.bindHtml5MediaClipBounds === 'function') {
+          window.bindHtml5MediaClipBounds(audioEl, targetStart, targetEnd, () => {
+            if (rangeStatusEl) rangeStatusEl.textContent = `Stopped at Word ${toW}`;
+            showToast(`⏹️ Finished playing words ${fromW} to ${toW}.`);
+          });
+        }
+        try { audioEl.currentTime = targetStart; } catch (e) {}
+        audioEl.play().then(() => {
+          window.updateDictationClipDurationDisplay(audioEl);
+          if (rangeStatusEl) rangeStatusEl.textContent = `Playing Words ${fromW}–${toW} (${fmtFn(Math.max(0, targetEnd - targetStart))})`;
+          showToast(`▶️ Playing audio strictly from Word ${fromW} to Word ${toW}.`);
+        }).catch(() => {
+          showToast('⚠️ Click Play once to unlock browser audio, then press Play Word Range.');
+        });
+      } else {
+        // Speak strictly the selected word range via SpeechSynthesis
+        if (!('speechSynthesis' in window)) {
+          showToast('Audio playback not supported in this browser.');
+          return;
+        }
+        window.speechSynthesis.cancel();
+        const utter = new SpeechSynthesisUtterance(sliceWords.join(' '));
+        const hasDevanagari = /[\u0900-\u097F]/.test(sliceWords.join(' '));
+        utter.lang = hasDevanagari ? 'hi-IN' : 'en-IN';
+        const wpm = Math.max(40, Math.min(220, Number(currentDictationWpm || 80)));
+        utter.rate = Math.max(0.5, Math.min(2.0, wpm / 120));
+        utter.onend = () => {
+          if (rangeStatusEl) rangeStatusEl.textContent = `Stopped at Word ${toW}`;
+          showToast(`⏹️ Finished speaking words ${fromW} to ${toW}.`);
+        };
+        if (rangeStatusEl) rangeStatusEl.textContent = `Speaking Words ${fromW}–${toW} (${sliceWords.length} words)`;
+        window.speechSynthesis.speak(utter);
+        showToast(`🔊 Playing Word ${fromW} to Word ${toW} (${sliceWords.length} words).`);
+      }
+    };
+
+// =========================================================================
+// REQUIREMENT #12: LIVE READ-ALOUD ACCURACY CHECKER WITH INSTANT INSTRUCTION
+// =========================================================================
+window.__rpLiveReadAloudState = {
+      active: false,
+      recognition: null,
+      words: [],
+      cursor: 0,
+      correctCount: 0,
+      errors: [],
+      lastAlert: '',
+      voiceFeedback: true,
+      pausedForAlert: false
+    };
+
+function _normReadWord(w) {
+      return String(w || '').toLowerCase().replace(/[^a-z0-9\u0900-\u097F]/g, '').trim();
+    }
+
+function _speakReadAloudInstruction(msg, onDone) {
+      const st = window.__rpLiveReadAloudState;
+      if (!st.voiceFeedback || !('speechSynthesis' in window)) {
+        if (typeof onDone === 'function') onDone();
+        return;
+      }
+      try {
+        window.speechSynthesis.cancel();
+        const u = new SpeechSynthesisUtterance(msg);
+        u.lang = /[\u0900-\u097F]/.test(msg) ? 'hi-IN' : 'en-IN';
+        u.rate = 1.05;
+        u.onend = () => { if (typeof onDone === 'function') onDone(); };
+        u.onerror = () => { if (typeof onDone === 'function') onDone(); };
+        window.speechSynthesis.speak(u);
+      } catch (e) {
+        if (typeof onDone === 'function') onDone();
+      }
+    }
+
+window.renderLiveReadAloudStage = function() {
+      const st = window.__rpLiveReadAloudState;
+      const stageEl = document.getElementById('live-readaloud-words-stage');
+      const statsEl = document.getElementById('live-readaloud-stats-bar');
+      const alertEl = document.getElementById('live-readaloud-alert-box');
+      if (!stageEl) return;
+
+      const total = st.words.length;
+      const checked = st.cursor;
+      const errCount = st.errors.length;
+      const accPct = (checked + errCount) > 0
+        ? Math.max(0, Math.min(100, Math.round((st.correctCount / (st.correctCount + errCount)) * 100)))
+        : 100;
+
+      if (statsEl) {
+        statsEl.innerHTML = `
+          <span>Progress: <strong>${checked} / ${total}</strong> words</span>
+          <span style="color:#059669;">Correct: <strong>${st.correctCount}</strong></span>
+          <span style="color:#dc2626;">Errors: <strong>${errCount}</strong></span>
+          <span style="color:var(--primary);">Accuracy: <strong>${accPct}%</strong></span>
+        `;
+      }
+
+      if (alertEl) {
+        if (st.lastAlert) {
+          alertEl.style.display = 'flex';
+          alertEl.innerHTML = `<i class="fa-solid fa-triangle-exclamation" style="color:#dc2626; font-size:15px; flex-shrink:0;"></i><span>${st.lastAlert}</span>`;
+        } else {
+          alertEl.style.display = 'none';
+          alertEl.innerHTML = '';
+        }
+      }
+
+      // Show a focused rolling window around the current word so long passages stay crisp & readable
+      const winStart = Math.max(0, st.cursor - 12);
+      const winEnd = Math.min(total, st.cursor + 28);
+      const chips = [];
+      for (let idx = winStart; idx < winEnd; idx++) {
+        const wordTxt = escapeHtml(st.words[idx]);
+        if (idx < st.cursor) {
+          chips.push(`<span style="padding:2px 6px; border-radius:5px; background:rgba(16,185,129,0.14); color:#047857; font-weight:700;">${wordTxt}</span>`);
+        } else if (idx === st.cursor) {
+          chips.push(`<span style="padding:3px 8px; border-radius:6px; background:#2563eb; color:#ffffff; font-weight:900; box-shadow:0 3px 10px rgba(37,99,235,0.35);">${wordTxt}</span>`);
+        } else {
+          chips.push(`<span style="padding:2px 5px; color:var(--text-muted); font-weight:600; cursor:pointer;" onclick="jumpReadAloudCursor(${idx})" title="Click to start reading from word #${idx + 1}">${wordTxt}</span>`);
+        }
+      }
+      stageEl.innerHTML = chips.length > 0
+        ? chips.join(' ')
+        : '<span style="color:var(--text-muted);">No master passage words available for read-aloud checking.</span>';
+    };
+
+window.jumpReadAloudCursor = function(idx) {
+      const st = window.__rpLiveReadAloudState;
+      if (!st.words.length) return;
+      st.cursor = Math.max(0, Math.min(st.words.length - 1, Number(idx) || 0));
+      st.lastAlert = '';
+      window.renderLiveReadAloudStage();
+    };
+
+window.skipCurrentReadAloudWord = function() {
+      const st = window.__rpLiveReadAloudState;
+      if (!st.words.length || st.cursor >= st.words.length) return;
+      st.errors.push({
+        index: st.cursor + 1,
+        type: 'Omission / Skipped',
+        expected: st.words[st.cursor],
+        spoken: '(Skipped)'
+      });
+      st.cursor++;
+      st.lastAlert = '';
+      window.renderLiveReadAloudStage();
+      if (st.cursor >= st.words.length) window.stopLiveReadAloudChecker(true);
+    };
+
+window.renderLiveReadAloudResultCard = function() {
+      const st = window.__rpLiveReadAloudState;
+      const resEl = document.getElementById('live-readaloud-result-summary');
+      if (!resEl) return;
+      const misread = st.errors.filter(e => e.type === 'Misread / Wrong Word').length;
+      const omitted = st.errors.filter(e => e.type === 'Omission / Skipped').length;
+      const extra = st.errors.filter(e => e.type === 'Extra Word').length;
+      const totalErr = st.errors.length;
+      const denom = st.correctCount + totalErr;
+      const acc = denom > 0 ? ((st.correctCount / denom) * 100).toFixed(1) : '0.0';
+
+      resEl.style.display = 'block';
+      resEl.innerHTML = `
+        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:10px; padding-bottom:8px; border-bottom:1px solid var(--border);">
+          <strong style="font-size:13px; color:var(--secondary);"><i class="fa-solid fa-clipboard-check" style="color:var(--primary);"></i> Read-Aloud Evaluation Summary</strong>
+          <span class="mono-num" style="font-size:12px; font-weight:900; color:${parseFloat(acc) >= 90 ? '#059669' : '#dc2626'};">Accuracy: ${acc}%</span>
+        </div>
+        <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(110px, 1fr)); gap:8px; margin-bottom:10px; font-size:11.5px;">
+          <div style="padding:7px 9px; border-radius:8px; background:var(--surface); border:1px solid var(--border);"><div style="color:var(--text-muted); font-size:10px; font-weight:700;">CORRECT</div><strong style="font-size:15px; color:#059669;">${st.correctCount}</strong></div>
+          <div style="padding:7px 9px; border-radius:8px; background:var(--surface); border:1px solid var(--border);"><div style="color:var(--text-muted); font-size:10px; font-weight:700;">TOTAL ERRORS</div><strong style="font-size:15px; color:#dc2626;">${totalErr}</strong></div>
+          <div style="padding:7px 9px; border-radius:8px; background:var(--surface); border:1px solid var(--border);"><div style="color:var(--text-muted); font-size:10px; font-weight:700;">MISREAD</div><strong style="font-size:15px; color:#e11d48;">${misread}</strong></div>
+          <div style="padding:7px 9px; border-radius:8px; background:var(--surface); border:1px solid var(--border);"><div style="color:var(--text-muted); font-size:10px; font-weight:700;">OMITTED</div><strong style="font-size:15px; color:#ea580c;">${omitted}</strong></div>
+          <div style="padding:7px 9px; border-radius:8px; background:var(--surface); border:1px solid var(--border);"><div style="color:var(--text-muted); font-size:10px; font-weight:700;">EXTRA WORD</div><strong style="font-size:15px; color:#7c3aed;">${extra}</strong></div>
+        </div>
+        ${totalErr > 0 ? `
+          <div style="max-height:160px; overflow-y:auto; display:flex; flex-direction:column; gap:5px; font-size:11.5px;">
+            ${st.errors.map(er => `
+              <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:6px; padding:6px 9px; border-radius:7px; background:rgba(239,68,68,0.06); border:1px solid rgba(239,68,68,0.22);">
+                <span><strong>#${er.index}</strong> · <span style="color:#dc2626; font-weight:800;">${escapeHtml(er.type)}</span></span>
+                <span>Expected: <strong style="color:#059669;">${escapeHtml(er.expected)}</strong> · Spoken: <strong style="color:#dc2626;">${escapeHtml(er.spoken)}</strong></span>
+              </div>
+            `).join('')}
+          </div>
+        ` : '<div style="font-size:12px; font-weight:700; color:#059669;"><i class="fa-solid fa-trophy"></i> Perfect read-aloud with zero errors!</div>'}
+      `;
+    };
+
+function _processSpokenWordsForReadAloud(transcriptChunk) {
+      const st = window.__rpLiveReadAloudState;
+      if (!st.active || st.pausedForAlert) return;
+      const spokenTokens = String(transcriptChunk || '').trim().split(/\s+/).filter(Boolean);
+      if (spokenTokens.length === 0) return;
+
+      for (let i = 0; i < spokenTokens.length; i++) {
+        if (st.cursor >= st.words.length) {
+          window.stopLiveReadAloudChecker(true);
+          return;
+        }
+        const spokenRaw = spokenTokens[i];
+        const spokenNorm = _normReadWord(spokenRaw);
+        if (!spokenNorm) continue;
+
+        const expectedRaw = st.words[st.cursor];
+        const expectedNorm = _normReadWord(expectedRaw);
+
+        if (spokenNorm === expectedNorm) {
+          st.correctCount++;
+          st.cursor++;
+          st.lastAlert = '';
+          window.renderLiveReadAloudStage();
+          continue;
+        }
+
+        // Check if user skipped 1 word (spoken matches next master word)
+        const nextExpectedRaw = st.cursor + 1 < st.words.length ? st.words[st.cursor + 1] : '';
+        const nextExpectedNorm = _normReadWord(nextExpectedRaw);
+        // Check if user repeated the previous word (extra word)
+        const prevExpectedRaw = st.cursor > 0 ? st.words[st.cursor - 1] : '';
+        const prevExpectedNorm = _normReadWord(prevExpectedRaw);
+
+        let errorType = 'Misread / Wrong Word';
+        let voiceInstruction = `Incorrect! You said ${spokenRaw}. The correct word is ${expectedRaw}. Please continue from ${expectedRaw}.`;
+        let alertHtml = `<strong>Incorrect (Misread):</strong> You said <span style="color:#dc2626;">"${escapeHtml(spokenRaw)}"</span> instead of <strong style="color:#059669;">"${escapeHtml(expectedRaw)}"</strong>. Continue reading from <strong>"${escapeHtml(expectedRaw)}"</strong>.`;
+
+        if (nextExpectedNorm && spokenNorm === nextExpectedNorm) {
+          errorType = 'Omission / Skipped';
+          voiceInstruction = `Wait! You skipped the word ${expectedRaw}. Please read again from ${expectedRaw}.`;
+          alertHtml = `<strong>Word Omitted:</strong> You skipped <strong style="color:#059669;">"${escapeHtml(expectedRaw)}"</strong> (said "${escapeHtml(spokenRaw)}"). Please continue again from <strong>"${escapeHtml(expectedRaw)}"</strong>.`;
+        } else if (prevExpectedNorm && spokenNorm === prevExpectedNorm) {
+          errorType = 'Extra Word';
+          voiceInstruction = `Extra word ${spokenRaw}. Please continue from ${expectedRaw}.`;
+          alertHtml = `<strong>Extra Word Detected:</strong> You repeated <span style="color:#7c3aed;">"${escapeHtml(spokenRaw)}"</span>. Continue from <strong style="color:#059669;">"${escapeHtml(expectedRaw)}"</strong>.`;
+        }
+
+        st.errors.push({
+          index: st.cursor + 1,
+          type: errorType,
+          expected: expectedRaw,
+          spoken: spokenRaw
+        });
+        st.lastAlert = alertHtml;
+        st.pausedForAlert = true;
+        window.renderLiveReadAloudStage();
+        window.renderLiveReadAloudResultCard();
+
+        // Pause recognition briefly while instructing so mic doesn't capture system speech
+        try { if (st.recognition) st.recognition.stop(); } catch (e) {}
+        _speakReadAloudInstruction(voiceInstruction, () => {
+          st.pausedForAlert = false;
+          if (st.active) {
+            try { if (st.recognition) st.recognition.start(); } catch (e) {}
+          }
+        });
+        break;
+      }
+
+      if (st.cursor >= st.words.length) {
+        window.stopLiveReadAloudChecker(true);
+      }
+    }
+
+window.startLiveReadAloudChecker = function() {
+      const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
+      if (!SpeechRec) {
+        showToast('⚠️ Your browser does not support live Speech Recognition. Please use Chrome or Edge.');
+        return;
+      }
+      const st = window.__rpLiveReadAloudState;
+      const words = _getActiveMasterWordsList();
+      if (words.length === 0) {
+        showToast('No master passage found to check against.');
+        return;
+      }
+
+      // Stop dictation playback so mic only hears the student
+      playOrVerifyStenoshalaDictationAudio('pause');
+      stopTtsDictationSpeech();
+
+      if (st.words.length !== words.length || st.cursor >= words.length) {
+        st.words = words;
+        st.cursor = 0;
+        st.correctCount = 0;
+        st.errors = [];
+        st.lastAlert = '';
+      }
+      st.active = true;
+      st.pausedForAlert = false;
+
+      const rec = new SpeechRec();
+      const hasHindi = /[\u0900-\u097F]/.test(words.join(' '));
+      rec.lang = hasHindi ? 'hi-IN' : 'en-IN';
+      rec.continuous = true;
+      rec.interimResults = false;
+
+      rec.onresult = (event) => {
+        for (let r = event.resultIndex; r < event.results.length; r++) {
+          if (event.results[r].isFinal && event.results[r][0]) {
+            _processSpokenWordsForReadAloud(event.results[r][0].transcript);
+          }
+        }
+      };
+      rec.onerror = (ev) => {
+        if (ev && ev.error === 'not-allowed') {
+          showToast('🎙️ Microphone permission denied. Please allow mic access to use Live Read-Aloud Checker.');
+          window.stopLiveReadAloudChecker(false);
+        }
+      };
+      rec.onend = () => {
+        if (st.active && !st.pausedForAlert) {
+          try { rec.start(); } catch (e) {}
+        }
+      };
+
+      st.recognition = rec;
+      try { rec.start(); } catch (e) {}
+
+      const startBtn = document.getElementById('btn-live-readaloud-start');
+      const stopBtn = document.getElementById('btn-live-readaloud-stop');
+      const pill = document.getElementById('live-readaloud-status-pill');
+      if (startBtn) startBtn.disabled = true;
+      if (stopBtn) stopBtn.disabled = false;
+      if (pill) {
+        pill.style.color = '#e11d48';
+        pill.innerHTML = '<i class="fa-solid fa-microphone-lines fa-beat-fade"></i> Listening Live... Read from highlighted word';
+      }
+      window.renderLiveReadAloudStage();
+      showToast('🎙️ Live Read-Aloud Checker active! Start reading from the highlighted word.');
+    };
+
+window.stopLiveReadAloudChecker = function(completed = false) {
+      const st = window.__rpLiveReadAloudState;
+      st.active = false;
+      st.pausedForAlert = false;
+      if (st.recognition) {
+        try { st.recognition.onend = null; st.recognition.stop(); } catch (e) {}
+        st.recognition = null;
+      }
+      const startBtn = document.getElementById('btn-live-readaloud-start');
+      const stopBtn = document.getElementById('btn-live-readaloud-stop');
+      const pill = document.getElementById('live-readaloud-status-pill');
+      if (startBtn) startBtn.disabled = false;
+      if (stopBtn) stopBtn.disabled = true;
+      if (pill) {
+        pill.style.color = completed ? '#059669' : 'var(--text-muted)';
+        pill.innerHTML = completed ? '<i class="fa-solid fa-circle-check"></i> Completed!' : 'Ready';
+      }
+      window.renderLiveReadAloudStage();
+      window.renderLiveReadAloudResultCard();
+    };
+
+window.resetLiveReadAloudChecker = function() {
+      window.stopLiveReadAloudChecker(false);
+      const st = window.__rpLiveReadAloudState;
+      st.words = _getActiveMasterWordsList();
+      st.cursor = 0;
+      st.correctCount = 0;
+      st.errors = [];
+      st.lastAlert = '';
+      const resEl = document.getElementById('live-readaloud-result-summary');
+      if (resEl) { resEl.style.display = 'none'; resEl.innerHTML = ''; }
+      window.renderLiveReadAloudStage();
     };
 
 export function cancelPreAudioStartAutoBeep() {
@@ -3844,7 +4453,7 @@ export function startAudioDictationTestById(id) {
             <i class="fa-solid fa-bell"></i> <span>Get Ready — Dictation starts in 5...</span>
           </div>
 
-          <!-- TOP STUDIO BAR: Title, Word Stats, Optional Hard Words Toggle (Hidden by Default) & Step 2 CTA -->
+          <!-- TOP STUDIO BAR: Clean Title, Word Stats & Primary Step 2 CTA -->
           <div style="background: linear-gradient(135deg, #0f172a 0%, #1e293b 100%); color: #f8fafc; padding: 18px 22px; border-radius: 14px; border: 1px solid #334155; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 14px;">
             <div style="flex: 1; min-width: 240px;">
               <div style="font-size: 11.5px; font-weight: 700; color: #93c5fd; margin-bottom: 4px;">
@@ -3852,16 +4461,14 @@ export function startAudioDictationTestById(id) {
               </div>
               <h3 style="margin: 0; font-size: 18px; font-weight: 800; line-height: 1.28; color: #ffffff;">${escapeHtml(item.Title || 'Audio Dictation')}</h3>
               <div style="margin-top: 6px; font-size: 12.5px; color: #cbd5e1; display: flex; gap: 10px; flex-wrap: wrap; align-items: center;">
-                <span>Subtab: <strong style="color:#fff;">${escapeHtml(item.Subtab || 'General')}</strong></span>
+                <span>Category: <strong style="color:#fff;">${escapeHtml(item.Subtab || 'General')}</strong></span>
                 <span aria-hidden="true">·</span>
                 <span class="mono-num" style="color: #7dd3fc; font-weight: 700;">${refWordsCount} Words · ${refStrokesCount} Strokes</span>
-                ${hasClipWindow ? `<span aria-hidden="true">·</span><span class="mono-num" style="color: #34d399; font-weight: 800;">✂️ Clip: ${activeTrack.startLabel || '00:00'} – ${activeTrack.endLabel || 'End'}</span>` : ''}
-                ${hasMergedTracks ? `<span aria-hidden="true">·</span><span style="color: #c4b5fd; font-weight: 800;">🎵 ${window.activeDictationTrackQueue.length} Merged Tracks</span>` : ''}
               </div>
             </div>
             <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
               <button type="button" id="dictation-toggle-hard-words-btn" class="btn btn-secondary btn-sm" style="background: rgba(255,255,255,0.1); color: #e2e8f0; border: 1px solid rgba(255,255,255,0.22); padding: 9px 14px; font-size: 12px; font-weight: 700;" onclick="toggleExerciseHardWordsPanel()">
-                <i class="fa-solid fa-eye"></i> Show 50 Hard Words
+                <i class="fa-solid fa-eye"></i> 50 Hard Words
               </button>
               <button type="button" class="btn btn-success" style="padding: 10px 20px; font-size: 13.5px; font-weight: 800; box-shadow: 0 6px 18px rgba(16, 185, 129, 0.3);" onclick="window.openTranscribeExamSelector('audio')">
                 <i class="fa-solid fa-keyboard"></i> Step 2: Transcribe Now &rarr;
@@ -3869,7 +4476,7 @@ export function startAudioDictationTestById(id) {
             </div>
           </div>
 
-          <!-- COLLAPSIBLE HARD WORDS DRAWER (Hidden By Default — Opens Only When User Clicks "Show 50 Hard Words") -->
+          <!-- COLLAPSIBLE HARD WORDS DRAWER -->
           <div id="stenoshala-exercise-hard-words-card" style="display: none; background: var(--surface); border: 1px solid rgba(16,185,129,0.4); border-radius: 14px; padding: 14px 18px;">
             <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; margin-bottom: 10px; padding-bottom: 8px; border-bottom: 1px solid var(--border);">
               <div>
@@ -3888,80 +4495,78 @@ export function startAudioDictationTestById(id) {
             </div>
           </div>
 
-          <!-- MAIN CONSOLE: Balanced 2-Column Dictation Deck -->
+          <!-- ROW 1: CLEAN 2-COLUMN AUDIO PLAYER & VOICE/ACOUSTICS STUDIO -->
           <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 460px), 1fr)); gap: 16px; align-items: stretch;">
-            
-            <!-- LEFT CARD: Audio Stream, Playback Transport, WPM Speed & Practice Drills -->
-            <div style="background: var(--surface); padding: 18px; border-radius: 14px; border: 1px solid var(--border); display: flex; flex-direction: column; justify-content: space-between; gap: 14px;">
+
+            <!-- PANEL 1: Seamless Audio Player, Integrated Time Bar & Speed Controls -->
+            <div style="background: var(--surface); padding: 18px; border-radius: 14px; border: 1px solid var(--border); display: flex; flex-direction: column; justify-content: space-between; gap: 12px;">
               <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; padding-bottom: 10px; border-bottom: 1px solid var(--border);">
                 <span style="font-size: 13.5px; font-weight: 800; color: var(--secondary);">
-                  <i class="fa-solid fa-circle-play" style="color: var(--primary);"></i> 1. Audio Stream &amp; Speed Control
+                  <i class="fa-solid fa-headphones" style="color: var(--primary);"></i> 1. Audio Player &amp; Speed Control
                 </span>
                 <span id="stenoshala-audio-verify-status" style="font-size: 11.5px; font-weight: 700; color: #059669;">
                   ${mediaInfo.label} Ready
                 </span>
               </div>
 
-              <!-- Clip Time-Snap Readout (Shows New Duration After Cut) + Interactive User Snap Adjuster -->
-              <div id="stenoshala-merged-track-bar" style="display:flex; flex-direction:column; gap:8px; padding:10px 12px; border-radius:10px; background:rgba(79,70,229,0.06); border:1px solid rgba(79,70,229,0.24); font-size:11.5px;">
-                <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
-                  <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
-                    <strong id="stenoshala-active-track-label" style="color:var(--secondary);">
-                      ${hasMergedTracks ? `Part 1 of ${window.activeDictationTrackQueue.length}: ${escapeHtml(activeTrack.title)}` : 'Audio Clip &amp; Time Snap'}
-                    </strong>
-                    <span id="stenoshala-active-clip-badge" class="mono-num" style="color:#059669; font-weight:800;">
-                      ${hasClipWindow ? `✂️ ${activeTrack.startLabel || '00:00'} – ${activeTrack.endLabel || 'End'}${(activeTrack.endSec !== null && activeTrack.endSec > (activeTrack.startSec || 0) && typeof window.formatMediaClipSec === 'function') ? ` · New Duration: ${window.formatMediaClipSec(activeTrack.endSec - (activeTrack.startSec || 0))}` : ''}` : 'Full Track'}
-                    </span>
-                  </div>
-                  <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
-                    <span id="stenoshala-clip-live-clock" class="mono-num" style="font-size:11px; font-weight:800; color:var(--primary); background:var(--surface); border:1px solid var(--border); padding:2px 7px; border-radius:6px;">00:00</span>
-                    ${hasMergedTracks ? `
-                      <button type="button" class="btn btn-secondary btn-sm" style="padding:3px 9px; font-size:11px;" onclick="switchDictationMergedTrack(window.activeDictationTrackIndex - 1, true)"><i class="fa-solid fa-backward-step"></i> Prev</button>
-                      <button type="button" class="btn btn-primary btn-sm" style="padding:3px 9px; font-size:11px;" onclick="switchDictationMergedTrack(window.activeDictationTrackIndex + 1, true)">Next <i class="fa-solid fa-forward-step"></i></button>
-                    ` : ''}
-                  </div>
-                </div>
-                <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap; padding-top:6px; border-top:1px dashed rgba(79,70,229,0.22);">
-                  <span style="font-size:11px; font-weight:700; color:var(--text-muted);"><i class="fa-solid fa-scissors" style="color:var(--primary);"></i> Adjust Snap:</span>
-                  <div style="display:inline-flex; align-items:center; gap:3px;">
-                    <input type="text" id="stenoshala-user-clip-start" value="${activeTrack.startSec ? (activeTrack.startLabel || '') : ''}" placeholder="Start 00:00" style="width:76px; margin:0; padding:3px 6px; font-size:11px; font-weight:700; min-height:26px;" title="Clip Start Time (MM:SS or seconds)">
-                    <button type="button" class="btn btn-secondary btn-sm" style="padding:2px 6px; min-height:26px; font-size:10px;" onclick="setUserDictationClipPointFromCurrent('start')" title="Capture current playback position as Start">Now</button>
-                  </div>
-                  <span style="color:var(--text-muted); font-weight:700;">–</span>
-                  <div style="display:inline-flex; align-items:center; gap:3px;">
-                    <input type="text" id="stenoshala-user-clip-end" value="${activeTrack.endSec ? (activeTrack.endLabel || '') : ''}" placeholder="End MM:SS" style="width:76px; margin:0; padding:3px 6px; font-size:11px; font-weight:700; min-height:26px;" title="Clip End Time (MM:SS or seconds)">
-                    <button type="button" class="btn btn-secondary btn-sm" style="padding:2px 6px; min-height:26px; font-size:10px;" onclick="setUserDictationClipPointFromCurrent('end')" title="Capture current playback position as End">Now</button>
-                  </div>
-                  <button type="button" class="btn btn-primary btn-sm" style="padding:3px 9px; min-height:26px; font-size:10.5px; font-weight:800;" onclick="applyUserDictationClipSnap()"><i class="fa-solid fa-check"></i> Apply Cut</button>
-                  <button type="button" class="btn btn-secondary btn-sm" style="padding:3px 8px; min-height:26px; font-size:10.5px;" onclick="resetUserDictationClipSnap()">Reset</button>
-                </div>
-              </div>
-
+              <!-- Hidden Native Audio Engine (keeps seamless time bar free of uncut offsets) -->
               <div id="stenoshala-dynamic-media-mount" style="position:relative;">
                 ${isYouTube && ytVideoId ? `
                   <iframe id="stenoshala-youtube-audio" data-yt-id="${ytVideoId}" src="https://www.youtube.com/embed/${ytVideoId}?autoplay=0&enablejsapi=1&vq=tiny&playsinline=1&controls=0${ytClipQuery}&origin=${encodeURIComponent(window.location.origin)}" style="width:1px; height:1px; opacity:0; position:absolute; pointer-events:none; border:none;" allow="autoplay"></iframe>
-                  <div style="padding:10px 12px; border-radius:10px; background:var(--background); border:1px solid var(--border); font-size:12px; font-weight:700; color:var(--secondary); display:flex; align-items:center; justify-content:space-between; gap:8px;">
-                    <span><i class="fa-solid fa-music" style="color:#059669;"></i> MP3 Audio-Only Mode (Video Hidden)</span>
-                    <span style="font-size:11px; color:#059669;">Click Play below</span>
-                  </div>
                 ` : `
-                  <audio id="stenoshala-dictation-audio" controls preload="metadata" data-video-converted-to-audio="${mediaInfo.isVideoConverted ? 'true' : 'false'}" ${!isDirectMediaUrl ? 'data-use-tts-fallback="true"' : ''} controlsList="nodownload" oncontextmenu="return false;" style="width:100%; height:40px;">
+                  <audio id="stenoshala-dictation-audio" preload="metadata" data-video-converted-to-audio="${mediaInfo.isVideoConverted ? 'true' : 'false'}" ${!isDirectMediaUrl ? 'data-use-tts-fallback="true"' : ''} controlsList="nodownload" oncontextmenu="return false;" style="display:none;">
                     ${isDirectMediaUrl ? `<source src="${audioFileUrl}">` : ''}
                   </audio>
-                  ${mediaInfo.isVideoConverted ? `
-                    <div style="margin-top:5px; font-size:11px; font-weight:700; color:#059669;"><i class="fa-solid fa-music"></i> Video URL playing strictly in MP3 Audio-Only Mode</div>
-                  ` : ''}
                 `}
               </div>
 
-              <!-- Transport Controls + Synced WPM Pace + Auto-Pause After N Words -->
-              <div style="display: flex; flex-direction: column; gap: 10px; background: var(--background); padding: 12px; border-radius: 12px; border: 1px solid var(--border);">
-                <div style="display: flex; gap: 6px; flex-wrap: wrap; align-items: center;">
-                  <button type="button" class="btn btn-success btn-sm" style="flex: 1; min-width: 82px;" onclick="playOrVerifyStenoshalaDictationAudio('play')"><i class="fa-solid fa-play"></i> Play</button>
-                  <button type="button" class="btn btn-warning btn-sm" style="flex: 1; min-width: 82px;" onclick="playOrVerifyStenoshalaDictationAudio('pause')"><i class="fa-solid fa-pause"></i> Pause</button>
-                  <button type="button" class="btn btn-secondary btn-sm" onclick="playOrVerifyStenoshalaDictationAudio('replay')"><i class="fa-solid fa-rotate-right"></i> Replay</button>
+              <!-- Seamless Custom Time Bar (Shows 00:00 to Duration cleanly + Inline Adjust Snap toggle) -->
+              <div style="background: var(--background); border: 1px solid var(--border); border-radius: 12px; padding: 12px 14px; display: flex; flex-direction: column; gap: 10px;">
+                <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+                  <button type="button" class="btn btn-success btn-sm" style="min-width: 78px; font-weight: 800;" onclick="playOrVerifyStenoshalaDictationAudio('play')"><i class="fa-solid fa-play"></i> Play</button>
+                  <button type="button" class="btn btn-warning btn-sm" style="min-width: 78px; font-weight: 800;" onclick="playOrVerifyStenoshalaDictationAudio('pause')"><i class="fa-solid fa-pause"></i> Pause</button>
+                  <button type="button" class="btn btn-secondary btn-sm" onclick="playOrVerifyStenoshalaDictationAudio('replay')" title="Restart from 00:00"><i class="fa-solid fa-rotate-right"></i></button>
+                  <button type="button" class="btn btn-secondary btn-sm" onclick="rewindAudioDictationByPedal(3)" title="Rewind 3s (Alt+Left / F7)">-3s</button>
+                  <div style="margin-left: auto; display: flex; align-items: center; gap: 6px;">
+                    <span id="stenoshala-snap-range-hint" class="mono-num" style="font-size: 11px; font-weight: 700; color: var(--text-muted);"></span>
+                    <button type="button" class="btn btn-secondary btn-sm" style="padding: 4px 9px; font-size: 11px; font-weight: 700;" onclick="toggleDictationSnapDrawer()" title="Adjust custom playback range inside this audio">
+                      <i class="fa-solid fa-sliders"></i> Adjust Snap
+                    </button>
+                  </div>
                 </div>
-                <div style="display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; padding-top: 8px; border-top: 1px solid var(--border);">
+
+                <!-- Seamless Scrub Bar (00:00 .. Duration) -->
+                <div style="display: flex; align-items: center; gap: 10px;">
+                  <span id="stenoshala-clip-live-clock" class="mono-num" style="font-size: 11.5px; font-weight: 800; color: var(--primary); min-width: 38px;">00:00</span>
+                  <div style="position: relative; flex: 1; height: 22px; display: flex; align-items: center;">
+                    <div style="position: absolute; left: 0; right: 0; height: 6px; border-radius: 999px; background: rgba(148,163,184,0.28); overflow: hidden;">
+                      <div id="stenoshala-trimmed-scrub-fill" style="height: 100%; width: 0%; background: linear-gradient(90deg, #2563eb, #06b6d4); border-radius: 999px;"></div>
+                    </div>
+                    <input type="range" id="stenoshala-trimmed-scrub-bar" min="0" max="1000" value="0" oninput="seekDictationTrimmedTimeBar(this.value)" style="position: relative; z-index: 2; width: 100%; margin: 0; accent-color: #2563eb; cursor: pointer; background: transparent;">
+                  </div>
+                  <span id="stenoshala-clip-total-clock" class="mono-num" style="font-size: 11.5px; font-weight: 800; color: var(--text-muted); min-width: 38px; text-align: right;">--:--</span>
+                </div>
+
+                <!-- Inline Collapsible Adjust Snap Drawer inside Time Bar -->
+                <div id="stenoshala-inline-snap-drawer" style="display: none; align-items: center; gap: 6px; flex-wrap: wrap; padding-top: 8px; border-top: 1px dashed var(--border);">
+                  <span style="font-size: 11px; font-weight: 800; color: var(--secondary);">Custom Range:</span>
+                  <div style="display: inline-flex; align-items: center; gap: 3px;">
+                    <input type="text" id="stenoshala-user-clip-start" value="" placeholder="00:00" style="width: 68px; margin: 0; padding: 3px 6px; font-size: 11px; font-weight: 700; min-height: 26px;" title="Start Time (MM:SS)">
+                    <button type="button" class="btn btn-secondary btn-sm" style="padding: 2px 6px; min-height: 26px; font-size: 10px;" onclick="setUserDictationClipPointFromCurrent('start')">Now</button>
+                  </div>
+                  <span style="color: var(--text-muted); font-weight: 700;">to</span>
+                  <div style="display: inline-flex; align-items: center; gap: 3px;">
+                    <input type="text" id="stenoshala-user-clip-end" value="" placeholder="End" style="width: 68px; margin: 0; padding: 3px 6px; font-size: 11px; font-weight: 700; min-height: 26px;" title="End Time (MM:SS)">
+                    <button type="button" class="btn btn-secondary btn-sm" style="padding: 2px 6px; min-height: 26px; font-size: 10px;" onclick="setUserDictationClipPointFromCurrent('end')">Now</button>
+                  </div>
+                  <button type="button" class="btn btn-primary btn-sm" style="padding: 3px 9px; min-height: 26px; font-size: 10.5px; font-weight: 800;" onclick="applyUserDictationClipSnap()"><i class="fa-solid fa-check"></i> Apply</button>
+                  <button type="button" class="btn btn-secondary btn-sm" style="padding: 3px 8px; min-height: 26px; font-size: 10.5px;" onclick="resetUserDictationClipSnap()">Reset</button>
+                </div>
+              </div>
+
+              <!-- Speed WPM + Auto-Pause After N Words -->
+              <div style="display: flex; flex-direction: column; gap: 10px; background: var(--background); padding: 12px; border-radius: 12px; border: 1px solid var(--border);">
+                <div style="display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;">
                   <label style="display: inline-flex; align-items: center; gap: 6px; cursor: pointer; font-weight: 700; font-size: 12px; color: var(--secondary); margin: 0;">
                     <input type="checkbox" id="audio-tab-sync-wpm-toggle" ${window.isAudioSpeedSyncedWithWpm !== false ? 'checked' : ''} onchange="toggleSyncAudioSpeedWithWpm(this.checked)" style="width: 14px; height: 14px; accent-color: var(--primary); margin: 0;">
                     <span>Target WPM Pace</span>
@@ -3980,7 +4585,7 @@ export function startAudioDictationTestById(id) {
                     <label for="dictation-pause-after-words-input" style="font-size:11.5px; font-weight:700; color:var(--secondary); margin:0;">
                       <i class="fa-solid fa-hand" style="color:#d97706;"></i> Auto-Pause After
                     </label>
-                    <input type="number" id="dictation-pause-after-words-input" min="0" max="10000" step="10" placeholder="Words (e.g. 100)" value="${window.__rpWordPauseState?.targetWords > 0 ? window.__rpWordPauseState.targetWords : ''}" onchange="setDictationAutoPauseWords(this.value)" style="width:118px; margin:0; padding:4px 8px; font-size:11.5px; font-weight:700; min-height:28px;">
+                    <input type="number" id="dictation-pause-after-words-input" min="0" max="10000" step="10" placeholder="Words (e.g. 100)" value="${window.__rpWordPauseState?.targetWords > 0 ? window.__rpWordPauseState.targetWords : ''}" onchange="setDictationAutoPauseWords(this.value)" style="width:112px; margin:0; padding:4px 8px; font-size:11.5px; font-weight:700; min-height:28px;">
                     <button type="button" class="btn btn-sm btn-secondary" style="padding:2px 7px; min-height:26px; font-size:10.5px;" onclick="setDictationAutoPauseWords(50)">50w</button>
                     <button type="button" class="btn btn-sm btn-secondary" style="padding:2px 7px; min-height:26px; font-size:10.5px;" onclick="setDictationAutoPauseWords(100)">100w</button>
                     <button type="button" class="btn btn-sm btn-secondary" style="padding:2px 7px; min-height:26px; font-size:10.5px;" onclick="setDictationAutoPauseWords(200)">200w</button>
@@ -3990,22 +4595,16 @@ export function startAudioDictationTestById(id) {
                 </div>
               </div>
 
-              <!-- Practice Tools: Pedal Rewind, A-B Loop, Pyramid Ramp, Voice Check -->
-              <div style="display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 6px;">
-                <div style="display: flex; align-items: center; gap: 5px; flex-wrap: wrap;">
-                  <button type="button" class="btn btn-sm btn-secondary" style="padding: 4px 9px; font-size: 11px;" onclick="rewindAudioDictationByPedal(3)" title="Foot Pedal Rewind 3s (Alt+Left / F7)"><i class="fa-solid fa-rotate-left"></i> -3s</button>
-                  <button type="button" class="btn btn-sm btn-secondary" style="padding: 4px 9px; font-size: 11px;" onclick="setAudioAbLoopPoint('A')">A: <span id="audio-ab-label-a" class="mono-num">--:--</span></button>
-                  <button type="button" class="btn btn-sm btn-secondary" style="padding: 4px 9px; font-size: 11px;" onclick="setAudioAbLoopPoint('B')">B: <span id="audio-ab-label-b" class="mono-num">--:--</span></button>
-                  <button type="button" id="audio-ab-clear-btn" class="btn btn-sm btn-danger hidden" style="padding: 4px 8px; font-size: 10.5px;" onclick="clearAudioAbLoop()">Clear</button>
-                  <button type="button" class="btn btn-sm btn-secondary" style="padding: 4px 9px; font-size: 11px;" onclick="togglePyramidSpeedRampMode()">Pyramid: <strong id="pyramid-drill-status-label">OFF</strong></button>
-                </div>
-                <button type="button" class="btn btn-sm btn-secondary" style="padding: 4px 10px; font-size: 11px; font-weight: 700; color: #0284c7;" onclick="openVoiceReadbackSelfCheckModal('modal')">
-                  <i class="fa-solid fa-microphone-lines"></i> Voice Readback
-                </button>
+              <!-- Quick Drill Tools: A-B Loop & Pyramid Ramp -->
+              <div style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap;">
+                <button type="button" class="btn btn-sm btn-secondary" style="padding: 4px 9px; font-size: 11px;" onclick="setAudioAbLoopPoint('A')">Loop A: <span id="audio-ab-label-a" class="mono-num">--:--</span></button>
+                <button type="button" class="btn btn-sm btn-secondary" style="padding: 4px 9px; font-size: 11px;" onclick="setAudioAbLoopPoint('B')">Loop B: <span id="audio-ab-label-b" class="mono-num">--:--</span></button>
+                <button type="button" id="audio-ab-clear-btn" class="btn btn-sm btn-danger hidden" style="padding: 4px 8px; font-size: 10.5px;" onclick="clearAudioAbLoop()">Clear</button>
+                <button type="button" class="btn btn-sm btn-secondary" style="padding: 4px 9px; font-size: 11px;" onclick="togglePyramidSpeedRampMode()">Pyramid: <strong id="pyramid-drill-status-label">OFF</strong></button>
               </div>
             </div>
 
-            <!-- RIGHT CARD: Voice Synthesizer, Courtroom Acoustics & Custom Link / Recorder -->
+            <!-- PANEL 2: Voice Engine & Exam Hall Acoustics (No Custom Link, No Mic Recorder) -->
             <div style="background: var(--surface); border: 1px solid var(--border); border-radius: 14px; padding: 18px; display: flex; flex-direction: column; justify-content: space-between; gap: 12px;">
               <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; padding-bottom: 10px; border-bottom: 1px solid var(--border);">
                 <span style="font-size: 13.5px; font-weight: 800; color: var(--secondary);">
@@ -4014,12 +4613,11 @@ export function startAudioDictationTestById(id) {
                 <span id="tts-live-status-badge" style="font-size: 11px; font-weight: 700; color: #059669;">Voice Ready</span>
               </div>
 
-              <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 8px;">
+              <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 8px;">
                 <select id="tts-voice-mode-select" onchange="handlePassageSynthSourceModeChange(this.value)" style="margin: 0; font-size: 12px; font-weight: 700; padding: 7px 10px;">
-                  <option value="cloud_url" selected>Uploaded Cloud Audio (Admin Stream)</option>
+                  <option value="cloud_url" selected>Uploaded Official Audio</option>
                   <option value="human">Natural Human Voice (TTS)</option>
                   <option value="computer">Computer Precision Voice</option>
-                  <option value="record_mic">Record Custom Dictation (Mic)</option>
                 </select>
                 <select id="tts-punctuation-pause-mode-select" onchange="window.customPunctuationDictationMode=this.value; showToast('Punctuation Mode: ' + this.options[this.selectedIndex].text);" style="margin: 0; padding: 7px 10px; font-size: 12px; font-weight: 700;">
                   <option value="off" ${(!window.customPunctuationDictationMode || window.customPunctuationDictationMode === 'off') ? 'selected' : ''}>Standard Flow (No Punctuation Cues)</option>
@@ -4033,7 +4631,7 @@ export function startAudioDictationTestById(id) {
               </select>
 
               <!-- Acoustics + Multi-Speaker Grid -->
-              <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 8px;">
+              <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 8px;">
                 <div style="background: var(--background); border: 1px solid var(--border); border-radius: 10px; padding: 9px 11px; display: flex; flex-direction: column; gap: 6px;">
                   <div style="display: flex; justify-content: space-between; align-items: center; gap: 6px;">
                     <label style="display: inline-flex; align-items: center; gap: 6px; font-size: 11.5px; font-weight: 700; color: var(--secondary); cursor: pointer; margin: 0;">
@@ -4082,36 +4680,6 @@ export function startAudioDictationTestById(id) {
                 </div>
               </div>
 
-              <!-- Optional Custom Link & Mic Recorder Panels -->
-              <div id="synth-cloud-url-panel" style="display: flex; flex-direction: column; gap: 6px; background: var(--background); padding: 8px 12px; border-radius: 10px; border: 1px solid var(--border);">
-                <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px;">
-                  <span id="synth-admin-cloud-status-text" style="font-size: 11.5px; font-weight: 700; color: #059669;">
-                    ${effectiveInitialUrl ? `Admin Audio (${mediaInfo.label})` : 'Smart Voice Dictation Active'}
-                  </span>
-                  <button type="button" class="btn btn-secondary btn-sm" style="padding: 3px 9px; font-size: 11px;" onclick="toggleOptionalCustomCloudUrlBox()">
-                    <i class="fa-solid fa-link"></i> Custom Link
-                  </button>
-                </div>
-                <div id="synth-custom-url-collapsible" style="display: none; flex-direction: column; gap: 6px; padding-top: 6px; border-top: 1px dashed var(--border);">
-                  <div style="display: flex; gap: 6px; flex-wrap: wrap;">
-                    <input type="text" id="synth-cloud-media-url-input" value="${effectiveInitialUrl.replace(/"/g, '&quot;')}" placeholder="https://youtu.be/... or Drive / MP3 / MP4 URL" style="flex: 1; min-width: 160px; margin: 0; padding: 5px 8px; font-size: 11.5px;">
-                    <button type="button" class="btn btn-success btn-sm" onclick="loadAndPlayCloudMediaInSynthesizer(true, false)">Play Link</button>
-                  </div>
-                </div>
-              </div>
-
-              <div id="synth-record-mic-panel" style="display: none; flex-direction: column; gap: 6px; background: var(--background); padding: 8px 10px; border-radius: 10px; border: 1px solid var(--border);">
-                <div style="display: flex; justify-content: space-between; align-items: center; gap: 6px;">
-                  <span style="font-size: 11.5px; font-weight: 700; color: #dc2626;"><i class="fa-solid fa-microphone"></i> Voice Recorder</span>
-                  <span id="synth-mic-record-timer" class="mono-num" style="font-size: 11.5px; font-weight: 700;">00:00</span>
-                </div>
-                <div style="display: flex; gap: 6px; flex-wrap: wrap;">
-                  <button type="button" id="btn-synth-mic-start" class="btn btn-danger btn-sm" onclick="startSynthMicRecording()">Start Recording</button>
-                  <button type="button" id="btn-synth-mic-stop" class="btn btn-secondary btn-sm" onclick="stopSynthMicRecording(false)" disabled>Stop &amp; Use</button>
-                  <a id="btn-synth-mic-download" class="btn btn-secondary btn-sm" style="display: none; text-decoration: none;" download="rp-skill-dictation-recording.webm">Download</a>
-                </div>
-              </div>
-
               <div style="display: flex; gap: 6px; flex-wrap: wrap;">
                 <button type="button" class="btn btn-primary btn-sm" style="flex:1;" onclick="startTtsDictationSpeech()"><i class="fa-solid fa-play"></i> Speak Voice</button>
                 <button type="button" class="btn btn-warning btn-sm" onclick="pauseOrResumeTtsDictationSpeech()"><i class="fa-solid fa-pause"></i> Pause</button>
@@ -4120,7 +4688,84 @@ export function startAudioDictationTestById(id) {
             </div>
           </div>
 
-          <!-- SECTION 3: SHORTHAND NOTEBOOK PAD CAMERA CAPTURE & MENTOR/ADMIN UPLOAD -->
+          <!-- ROW 2: WORD-RANGE TRANSCRIPTION STUDIO (#15) + LIVE READ-ALOUD ACCURACY CHECKER (#12) -->
+          <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 460px), 1fr)); gap: 16px; align-items: start;">
+
+            <!-- MODULE 3: Transcription Viewer & Word-Range Playback (e.g. Word 100 to 150) -->
+            <div style="background: var(--surface); border: 1px solid var(--border); border-radius: 14px; padding: 16px 18px; display: flex; flex-direction: column; gap: 12px;">
+              <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; padding-bottom: 10px; border-bottom: 1px solid var(--border);">
+                <div>
+                  <div style="font-size: 13.5px; font-weight: 800; color: var(--secondary);"><i class="fa-solid fa-file-lines" style="color: #0284c7;"></i> 3. Transcription &amp; Word-Range Audio Player</div>
+                  <div style="font-size: 11.5px; color: var(--text-muted);">View full/partial transcription &amp; play audio strictly between any two word numbers (e.g. 100 to 150).</div>
+                </div>
+                <button type="button" id="btn-toggle-dictation-transcription" class="btn btn-secondary btn-sm" style="font-weight: 800;" onclick="toggleDictationTranscriptionBox()">
+                  <i class="fa-solid fa-file-lines"></i> View Transcription
+                </button>
+              </div>
+
+              <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap; background: var(--background); padding: 10px 12px; border-radius: 10px; border: 1px solid var(--border);">
+                <label style="font-size: 11.5px; font-weight: 800; color: var(--secondary); margin: 0;">Words From:</label>
+                <input type="number" id="dict-trans-from-word" min="1" max="${Math.max(1, refWordsCount)}" value="1" oninput="updateDictationTranscriptionPreview()" style="width: 74px; margin: 0; padding: 4px 7px; font-size: 12px; font-weight: 800; min-height: 30px;">
+                <label style="font-size: 11.5px; font-weight: 800; color: var(--secondary); margin: 0;">To:</label>
+                <input type="number" id="dict-trans-to-word" min="1" max="${Math.max(1, refWordsCount)}" value="${Math.min(150, Math.max(1, refWordsCount))}" oninput="updateDictationTranscriptionPreview()" style="width: 74px; margin: 0; padding: 4px 7px; font-size: 12px; font-weight: 800; min-height: 30px;">
+                <button type="button" class="btn btn-primary btn-sm" style="font-weight: 800; min-height: 30px;" onclick="playDictationWordRange()">
+                  <i class="fa-solid fa-play"></i> Play Word Range
+                </button>
+                <div style="display: flex; gap: 4px; flex-wrap: wrap;">
+                  <button type="button" class="btn btn-secondary btn-sm" style="padding: 3px 8px; min-height: 26px; font-size: 10.5px;" onclick="setDictationTranscriptionMode('first100')">1–100</button>
+                  <button type="button" class="btn btn-secondary btn-sm" style="padding: 3px 8px; min-height: 26px; font-size: 10.5px;" onclick="setDictationTranscriptionMode('100to150')">100–150</button>
+                  <button type="button" class="btn btn-secondary btn-sm" style="padding: 3px 8px; min-height: 26px; font-size: 10.5px;" onclick="setDictationTranscriptionMode('full')">Full (${refWordsCount}w)</button>
+                </div>
+                <span id="dictation-word-range-status" class="mono-num" style="font-size: 11px; font-weight: 800; color: #059669; margin-left: auto;"></span>
+              </div>
+
+              <div id="dictation-transcription-viewer-body" style="display: none; flex-direction: column; gap: 8px;">
+                <div id="dictation-transcription-range-meta" style="font-size: 11px; font-weight: 800; color: var(--primary);"></div>
+                <div id="dictation-transcription-preview-text" style="max-height: 210px; overflow-y: auto; padding: 12px; border-radius: 10px; background: var(--background); border: 1px solid var(--border); font-size: 13px; line-height: 1.75; color: var(--secondary);"></div>
+              </div>
+            </div>
+
+            <!-- MODULE 4: Live Read-Aloud Accuracy Checker with Instant Mistake Coaching -->
+            <div style="background: var(--surface); border: 1px solid var(--border); border-radius: 14px; padding: 16px 18px; display: flex; flex-direction: column; gap: 12px;">
+              <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; padding-bottom: 10px; border-bottom: 1px solid var(--border);">
+                <div>
+                  <div style="font-size: 13.5px; font-weight: 800; color: var(--secondary);"><i class="fa-solid fa-microphone-lines" style="color: #e11d48;"></i> 4. Live Read-Aloud Accuracy Checker</div>
+                  <div style="font-size: 11.5px; color: var(--text-muted);">Read aloud word-by-word. On any wrong/skipped word, the system instructs you immediately so you continue from that exact word.</div>
+                </div>
+                <span id="live-readaloud-status-pill" style="font-size: 11px; font-weight: 800; color: var(--text-muted);">Ready</span>
+              </div>
+
+              <div style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap;">
+                <button type="button" id="btn-live-readaloud-start" class="btn btn-danger btn-sm" style="font-weight: 800;" onclick="startLiveReadAloudChecker()">
+                  <i class="fa-solid fa-microphone"></i> Start Reading Aloud
+                </button>
+                <button type="button" id="btn-live-readaloud-stop" class="btn btn-primary btn-sm" disabled style="font-weight: 800;" onclick="stopLiveReadAloudChecker(false)">
+                  <i class="fa-solid fa-stop"></i> Stop &amp; Show Result
+                </button>
+                <button type="button" class="btn btn-secondary btn-sm" onclick="skipCurrentReadAloudWord()" title="Skip current word if mic mishears">
+                  <i class="fa-solid fa-forward-step"></i> Skip Word
+                </button>
+                <button type="button" class="btn btn-secondary btn-sm" onclick="resetLiveReadAloudChecker()">
+                  <i class="fa-solid fa-rotate-left"></i> Reset
+                </button>
+              </div>
+
+              <div id="live-readaloud-stats-bar" class="mono-num" style="display: flex; gap: 12px; flex-wrap: wrap; font-size: 11.5px; color: var(--secondary); background: var(--background); padding: 7px 10px; border-radius: 8px; border: 1px solid var(--border);">
+                <span>Progress: <strong>0 / ${refWordsCount}</strong> words</span>
+                <span style="color:#059669;">Correct: <strong>0</strong></span>
+                <span style="color:#dc2626;">Errors: <strong>0</strong></span>
+                <span style="color:var(--primary);">Accuracy: <strong>100%</strong></span>
+              </div>
+
+              <div id="live-readaloud-alert-box" style="display: none; align-items: center; gap: 8px; padding: 9px 12px; border-radius: 9px; background: rgba(239,68,68,0.1); border: 1px solid rgba(239,68,68,0.35); font-size: 12px; color: var(--secondary);"></div>
+
+              <div id="live-readaloud-words-stage" style="padding: 10px 12px; border-radius: 10px; background: var(--background); border: 1px solid var(--border); font-size: 13px; line-height: 2; max-height: 145px; overflow-y: auto; display: flex; flex-wrap: wrap; gap: 4px; align-items: center;"></div>
+
+              <div id="live-readaloud-result-summary" style="display: none; padding: 12px; border-radius: 10px; background: var(--background); border: 1px solid var(--border);"></div>
+            </div>
+          </div>
+
+          <!-- ROW 3: SHORTHAND NOTEBOOK PAD CAMERA CAPTURE & MENTOR/ADMIN UPLOAD -->
           <div style="background: var(--surface); border: 1px solid var(--border); border-radius: 14px; padding: 16px 18px; display: flex; flex-direction: column; gap: 12px;">
             <div style="display: flex; justify-content: space-between; align-items: flex-start; flex-wrap: wrap; gap: 12px;">
               <div style="display: flex; align-items: flex-start; gap: 11px;">
@@ -4128,7 +4773,7 @@ export function startAudioDictationTestById(id) {
                   <i class="fa-solid fa-camera-retro"></i>
                 </span>
                 <div>
-                  <div style="font-size: 13.5px; font-weight: 800; color: var(--secondary);">3. Shorthand Notebook Pad Photo Upload (For Monitor, Admin &amp; Superadmin Review)</div>
+                  <div style="font-size: 13.5px; font-weight: 800; color: var(--secondary);">5. Shorthand Notebook Pad Photo Upload (For Monitor, Admin &amp; Superadmin Review)</div>
                   <div style="font-size: 12px; color: var(--text-muted); margin-top: 2px;">Snap with your live camera or choose a photo from your device, then click <strong>Upload to Monitor &amp; Admin</strong>. Reviewers can inspect &amp; comment in Batch Hub and Admin Panel.</div>
                 </div>
               </div>
@@ -4173,6 +4818,7 @@ export function startAudioDictationTestById(id) {
 
       document.getElementById('active-test-modal').style.display = 'flex';
       if (typeof enterImmersiveFullscreenLock === 'function') enterImmersiveFullscreenLock('dictation-room');
+      window.resetLiveReadAloudChecker();
 
       if (mediaInfo.isDrive) {
         tryLoadDriveAudioIntoElement(effectiveInitialUrl, 'stenoshala-dictation-audio');
@@ -4204,6 +4850,9 @@ export function startAudioDictationTestById(id) {
           });
         }
         dictAudioEl.addEventListener('loadedmetadata', () => {
+          if (typeof window.updateDictationClipDurationDisplay === 'function') {
+            window.updateDictationClipDurationDisplay(dictAudioEl);
+          }
           if (dictAudioEl.duration && isFinite(dictAudioEl.duration) && dictAudioEl.duration > 8) {
             window.detectedSourceAudioBaseWpm = detectBaseWpmFromAudioItem(item, dictAudioEl.duration);
             if (window.isAudioSpeedSyncedWithWpm !== false) {
@@ -4211,6 +4860,11 @@ export function startAudioDictationTestById(id) {
             } else {
               updateSyncAudioWpmUI();
             }
+          }
+        });
+        dictAudioEl.addEventListener('timeupdate', () => {
+          if (typeof window.updateDictationClipDurationDisplay === 'function') {
+            window.updateDictationClipDurationDisplay(dictAudioEl);
           }
         });
         dictAudioEl.addEventListener('error', () => {
@@ -4796,9 +5450,9 @@ export function stopTtsDictationSpeech() {
       }
     }
 
-export function confirmExamAndStartTranscription() {
+export function confirmExamAndStartTranscription(overrideRuleKey = '') {
       const select = document.getElementById('transcribe-exam-dropdown') || document.getElementById('transcribe-exam-rule-dropdown');
-      const selectedRuleKey = select ? select.value : '';
+      const selectedRuleKey = String(overrideRuleKey || (select ? select.value : '') || '').trim();
       const rules = selectedRuleKey ? getEvaluationRulesForTab(selectedRuleKey) : null;
       if (!selectedRuleKey || !rules) {
         showToast('No evaluation rule is there');
@@ -5257,7 +5911,6 @@ export function openLiveBatchContestLobby(liveTestId) {
             </div>
             <div style="display: flex; justify-content: center; gap: 10px;">
               <button type="button" class="btn btn-secondary btn-sm" onclick="if(_liveLobbyIntervalId){clearInterval(_liveLobbyIntervalId);_liveLobbyIntervalId=null;} document.getElementById('live-batch-contest-lobby-modal').style.display='none';">Exit Lobby</button>
-              <button type="button" class="btn btn-primary btn-sm" onclick="openLiveBatchMeritListModal('${lt.id}')"><i class="fa-solid fa-trophy"></i> View Batch Merit List</button>
             </div>
           </div>
         `;
@@ -5271,36 +5924,8 @@ export function openLiveBatchContestLobby(liveTestId) {
 
 export function openLiveBatchMeritListModal(liveTestId) {
       const list = typeof getScheduledLiveTestsList === 'function' ? getScheduledLiveTestsList() : [];
-      const lt = list.find(item => String(item.id) === String(liveTestId)) || { title: 'Live Batch Contest', targetBatch: 'All Batches' };
-      const rawHist = [
-        ...(Array.isArray(portalState.adminData?.history) ? portalState.adminData.history : []),
-        ...(Array.isArray(portalState.allTestHistoryList) ? portalState.allTestHistoryList : [])
-      ];
-      const seenIds = new Set();
-      const allHist = rawHist.filter(h => {
-        const hid = String(h.HistoryID || h.id || `${h.UserID}_${h.Timestamp}_${h.ExamName}`);
-        if (seenIds.has(hid)) return false;
-        seenIds.add(hid);
-        return true;
-      });
-
-      const contestTitleLower = String(lt.title || '').toLowerCase().trim();
-      let matching = allHist.filter(h => {
-        if (lt.id && String(h.liveTestId || '') === String(lt.id)) return true;
-        const ex = String(h.ExamName || h.examName || '').toLowerCase();
-        return Boolean(contestTitleLower && ex.includes(contestTitleLower.slice(0, 12)));
-      });
-      if (matching.length === 0) {
-        matching = allHist;
-      }
-      matching = matching.slice(0, 25);
-
-      matching.sort((a, b) => {
-        const mA = parseFloat(a.MarksObtained ?? a.marksObtained ?? 0) || 0;
-        const mB = parseFloat(b.MarksObtained ?? b.marksObtained ?? 0) || 0;
-        if (mB !== mA) return mB - mA;
-        return (parseFloat(b.NetSpeed ?? b.netSpeed ?? 0) || 0) - (parseFloat(a.NetSpeed ?? a.netSpeed ?? 0) || 0);
-      });
+      const lt = list.find(item => String(item.id) === String(liveTestId)) || { id: liveTestId, title: 'Live Test', targetBatch: 'All Batches' };
+      const announceState = getLiveTestResultAnnouncementState(lt);
 
       let modal = document.getElementById('live-batch-merit-list-modal');
       if (!modal) {
@@ -5311,16 +5936,84 @@ export function openLiveBatchMeritListModal(liveTestId) {
         document.body.appendChild(modal);
       }
 
+      // Live Test Rank list MUST be shown ONLY after the Live Test result is announced!
+      if (!announceState.announced) {
+        modal.innerHTML = `
+          <div class="modal-content" style="max-width: 540px; width: 100%; border-radius: 16px; padding: 24px; background: var(--surface); border: 1.5px solid #f59e0b; box-shadow: 0 20px 50px rgba(0,0,0,0.4); text-align: center;">
+            <div style="width: 52px; height: 52px; border-radius: 50%; background: rgba(245,158,11,0.14); color: #d97706; display: inline-flex; align-items: center; justify-content: center; font-size: 22px; margin-bottom: 12px;">
+              <i class="fa-solid fa-hourglass-half"></i>
+            </div>
+            <h4 style="margin: 0 0 6px; color: var(--secondary); font-size: 17px; font-weight: 800;">Live Test Result Not Announced Yet</h4>
+            <p style="margin: 0 0 14px; font-size: 13px; color: var(--text-muted); line-height: 1.55;">
+              The official rank list for <strong>${escapeHtml(lt.title || 'this Live Test')}</strong> will unlock strictly after the result is announced${announceState.publishMs > 0 ? ` on <strong>${escapeHtml(announceState.publishTimeLabel)}</strong>` : ''}.
+            </p>
+            <button type="button" class="btn btn-primary btn-sm" onclick="document.getElementById('live-batch-merit-list-modal').style.display='none'">Close</button>
+          </div>
+        `;
+        modal.style.display = 'flex';
+        return;
+      }
+
+      const rawHist = [
+        ...(Array.isArray(portalState.adminData?.history) ? portalState.adminData.history : []),
+        ...(Array.isArray(portalState.globalData?.history) ? portalState.globalData.history : []),
+        ...(Array.isArray(portalState.allTestHistoryList) ? portalState.allTestHistoryList : [])
+      ];
+      const seenIds = new Set();
+      const allHist = rawHist.filter(h => {
+        if (!h || typeof h !== 'object') return false;
+        const hid = String(h.HistoryID || h.id || `${h.UserID || ''}_${h.Timestamp || h.Date || ''}_${h.ExamName || ''}`);
+        if (seenIds.has(hid)) return false;
+        seenIds.add(hid);
+        return true;
+      });
+
+      // STRICT Live-Test-only filtering (NEVER fall back to all-batch history!)
+      const contestTitleLower = String(lt.title || '').toLowerCase().trim();
+      const startWinMs = announceState.startMs > 0 ? (announceState.startMs - 5 * 60000) : 0;
+      const endWinMs = announceState.endMs > 0 ? (announceState.endMs + 180 * 60000) : 0;
+      const rawMatching = allHist.filter(h => {
+        if (lt.id && String(h.liveTestId || h.LiveTestID || '') === String(lt.id)) return true;
+        if (!contestTitleLower) return false;
+        const ex = String(h.ExamName || h.examName || h.TestTitle || '').toLowerCase();
+        const titleMatched = ex.includes(contestTitleLower);
+        if (!titleMatched) return false;
+        if (startWinMs > 0 && endWinMs > 0) {
+          const ts = new Date(h.Timestamp || h.timestamp || h.Date || h.date || '').getTime();
+          if (!isNaN(ts) && (ts < startWinMs || ts > endWinMs)) return false;
+        }
+        return true;
+      });
+
+      // Deduplicate by candidate UserID (keep each candidate's best submission for this Live Test)
+      const bestByUser = new Map();
+      rawMatching.forEach((r) => {
+        const uidKey = String(r.UserID || r.userId || r.UserName || r.userName || Math.random()).trim().toLowerCase();
+        const curMarks = parseFloat(r.MarksObtained ?? r.marksObtained ?? 0) || 0;
+        const curWpm = parseFloat(r.NetSpeed ?? r.netSpeed ?? r.NetWPM ?? 0) || 0;
+        const curAcc = parseFloat(String(r.AccuracyPercentage ?? r.accuracyPercentage ?? r.Accuracy ?? 0).replace('%', '')) || 0;
+        const prev = bestByUser.get(uidKey);
+        if (!prev || curMarks > prev._m || (curMarks === prev._m && curWpm > prev._w) || (curMarks === prev._m && curWpm === prev._w && curAcc > prev._a)) {
+          bestByUser.set(uidKey, { ...r, _m: curMarks, _w: curWpm, _a: curAcc });
+        }
+      });
+
+      const matching = Array.from(bestByUser.values()).sort((a, b) => {
+        if (b._m !== a._m) return b._m - a._m;
+        if (b._w !== a._w) return b._w - a._w;
+        return b._a - a._a;
+      });
+
       const rowsHtml = matching.length === 0
-        ? `<tr><td colspan="6" style="text-align:center; padding:16px; color:var(--text-muted);">No submissions recorded yet for this live contest window.</td></tr>`
+        ? `<tr><td colspan="6" style="text-align:center; padding:22px; color:var(--text-muted);">No candidate submissions were recorded for <strong>${escapeHtml(lt.title || 'this Live Test')}</strong>.</td></tr>`
         : matching.map((r, idx) => `
             <tr>
               <td><strong>#${idx + 1}</strong> ${idx === 0 ? '🥇' : (idx === 1 ? '🥈' : (idx === 2 ? '🥉' : ''))}</td>
-              <td><strong>${r.UserName || r.userName || (portalState.currentUser && portalState.currentUser.name) || 'Candidate'}</strong></td>
-              <td>${r.NetSpeed ?? r.netSpeed ?? 0} WPM</td>
-              <td>${r.AccuracyPercentage ?? r.accuracyPercentage ?? 0}%</td>
+              <td><strong>${escapeHtml(r.UserName || r.userName || r.UserID || 'Candidate')}</strong></td>
+              <td>${Number(r._w || 0).toFixed(1)} WPM</td>
+              <td>${Number(r._a || 0).toFixed(1)}%</td>
               <td><strong>${r.MarksObtained ?? r.marksObtained ?? '-'} / ${r.TotalMarks ?? r.totalMarks ?? 100}</strong></td>
-              <td><span class="role-badge" style="background:${(r.Status || r.status) === 'PASSED' ? 'var(--success)' : 'var(--danger)'}">${r.Status || r.status || 'EVALUATED'}</span></td>
+              <td><span class="role-badge" style="background:${(r.Status || r.status) === 'PASSED' ? 'var(--success)' : 'var(--danger)'}">${escapeHtml(r.Status || r.status || 'EVALUATED')}</span></td>
             </tr>
           `).join('');
 
@@ -5328,8 +6021,8 @@ export function openLiveBatchMeritListModal(liveTestId) {
         <div class="modal-content" style="max-width: 740px; width: 100%; border-radius: 16px; padding: 20px; background: var(--surface); border: 1px solid var(--border); box-shadow: 0 20px 50px rgba(0,0,0,0.4);">
           <div style="display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid var(--border); padding-bottom: 10px; margin-bottom: 12px;">
             <div>
-              <h4 style="margin: 0; color: var(--secondary); font-size: 16px; font-weight: 800;"><i class="fa-solid fa-trophy" style="color: #d97706;"></i> Instant Batch Merit List — ${lt.title}</h4>
-              <p style="margin: 2px 0 0 0; font-size: 11.5px; color: var(--text-muted);">Batch: <strong>${lt.targetBatch || 'All-India Open'}</strong> • Ranked by Marks Obtained &amp; Net Speed</p>
+              <h4 style="margin: 0; color: var(--secondary); font-size: 16px; font-weight: 800;"><i class="fa-solid fa-trophy" style="color: #d97706;"></i> Official Live Test Rank List — ${escapeHtml(lt.title || 'Live Test')}</h4>
+              <p style="margin: 2px 0 0 0; font-size: 11.5px; color: var(--text-muted);">Only candidates who attempted this Live Test • ${matching.length} Participant${matching.length === 1 ? '' : 's'} · Batch: <strong>${escapeHtml(lt.targetBatch || 'All-India Open')}</strong></p>
             </div>
             <button type="button" class="btn btn-secondary btn-sm" onclick="document.getElementById('live-batch-merit-list-modal').style.display='none'">✕</button>
           </div>
@@ -6053,6 +6746,15 @@ window.jumpDictationAudioToWordTimestamp = function(wordIdx, totalWords, wordTex
 window.openTranscribeExamSelector = function(sourceType = 'audio') {
     purgeFakeInjectedRules();
     pendingTranscriptionSourceType = String(sourceType || 'audio').toLowerCase().trim();
+
+    // When a Scheduled Live Test is active, NEVER re-ask the student to pick an evaluation rule — use the Live Test's pre-set rule directly!
+    if (window.activeScheduledLiveTestObj) {
+      const liveRuleKey = resolveLiveTestEvaluationRuleKey(window.activeScheduledLiveTestObj);
+      if (liveRuleKey && portalState.allEvaluationRules && portalState.allEvaluationRules[liveRuleKey]) {
+        confirmExamAndStartTranscription(liveRuleKey);
+        return;
+      }
+    }
 
     const modal = document.getElementById('transcribe-exam-select-modal');
     const select = document.getElementById('transcribe-exam-dropdown') || document.getElementById('transcribe-exam-rule-dropdown');

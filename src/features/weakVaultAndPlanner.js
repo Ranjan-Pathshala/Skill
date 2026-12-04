@@ -1242,16 +1242,39 @@ window.renderWeeklyStudyPlanner = function() {
         };
 
         const dayNames = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
-        const todayIdx = new Date().getDay();
+        const monthShort = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+        const now = new Date();
+        const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+        const todayIdx = todayStart.getDay();
+
+        // Build rolling 7 days starting from Today so dates and weekdays are always 100% accurate
+        const rollingDays = Array.from({ length: 7 }, (_, offset) => {
+            const dt = new Date(todayStart.getTime() + offset * 86400000);
+            return {
+                offset,
+                dayIdx: dt.getDay(),
+                weekday: dayNames[dt.getDay()],
+                dateNum: String(dt.getDate()).padStart(2, '0'),
+                monthStr: monthShort[dt.getMonth()],
+                fullLabel: `${dayNames[dt.getDay()]}, ${String(dt.getDate()).padStart(2, '0')} ${monthShort[dt.getMonth()]}`,
+                isToday: offset === 0
+            };
+        });
+
+        // Default to Today whenever selectedDayIdx is missing or out of bounds
+        if (typeof st.selectedDayIdx !== 'number' || st.selectedDayIdx < 0 || st.selectedDayIdx > 6) {
+            st.selectedDayIdx = todayIdx;
+        }
+        const selectedDayMeta = rollingDays.find(r => r.dayIdx === st.selectedDayIdx) || rollingDays[0];
         const safeEsc = (val) => (typeof window.escapeHtml === 'function' ? window.escapeHtml(String(val ?? '')) : String(val ?? ''));
 
         let weeklyTotalTasks = 0;
         let weeklyDoneTasks = 0;
-        for (let d = 0; d < 7; d++) {
-            const dTasks = getTasksForDay(d);
+        rollingDays.forEach((dObj) => {
+            const dTasks = getTasksForDay(dObj.dayIdx);
             weeklyTotalTasks += dTasks.length;
-            weeklyDoneTasks += dTasks.filter(t => st.completedMap[`${st.track}_d${d}_${t.id}`]).length;
-        }
+            weeklyDoneTasks += dTasks.filter(t => st.completedMap[`${st.track}_d${dObj.dayIdx}_${t.id}`]).length;
+        });
         const weeklyPct = weeklyTotalTasks > 0 ? Math.round((weeklyDoneTasks / weeklyTotalTasks) * 100) : 0;
 
         if (summaryEl) {
@@ -1266,7 +1289,7 @@ window.renderWeeklyStudyPlanner = function() {
                     </div>
                     <div class="mono-num" style="display:flex; align-items:center; gap:10px; font-weight:800; color:var(--secondary);">
                         <span>${weeklyDoneTasks}/${weeklyTotalTasks} Done (${weeklyPct}%)</span>
-                        <span style="color:var(--primary);">Viewing: ${dayNames[st.selectedDayIdx]}</span>
+                        <span style="color:var(--primary);">${selectedDayMeta.isToday ? 'Today • ' : ''}${safeEsc(selectedDayMeta.fullLabel)}</span>
                     </div>
                 `;
             } else {
@@ -1277,20 +1300,23 @@ window.renderWeeklyStudyPlanner = function() {
 
         const iconColorMap = { indigo: '#4f46e5', emerald: '#059669', amber: '#d97706', sky: '#0284c7', rose: '#e11d48', purple: '#7c3aed' };
 
-        daysBar.innerHTML = dayNames.map((dName, idx) => {
+        daysBar.innerHTML = rollingDays.map((dObj) => {
+            const idx = dObj.dayIdx;
             const dayTasks = getTasksForDay(idx);
             const doneCount = dayTasks.filter(t => st.completedMap[`${st.track}_d${idx}_${t.id}`]).length;
             const isSelected = idx === st.selectedDayIdx;
-            const isToday = idx === todayIdx;
+            const isToday = dObj.isToday;
             const allDone = dayTasks.length > 0 && doneCount === dayTasks.length;
             const btnStyle = isSelected
                 ? 'padding:8px 4px; border-radius:10px; border:1.5px solid #4f46e5; background:#4f46e5; color:#ffffff; text-align:center; cursor:pointer; box-shadow:0 4px 10px rgba(79,70,229,0.25); transition:all 0.15s ease;'
                 : `padding:8px 4px; border-radius:10px; border:1px solid ${isToday ? 'var(--primary)' : 'var(--border)'}; background:var(--background); color:var(--secondary); text-align:center; cursor:pointer; transition:all 0.15s ease;`;
             const countColor = isSelected ? '#e0e7ff' : (allDone ? '#059669' : 'var(--text-muted)');
+            const subDateColor = isSelected ? '#c7d2fe' : (isToday ? 'var(--primary)' : 'var(--text-muted)');
             return `
-                <button type="button" onclick="selectWeeklyStudyPlannerDay(${idx})" style="${btnStyle}">
-                    <div style="font-size:10.5px; font-weight:800; text-transform:uppercase; letter-spacing:0.03em;">${dName}${isToday ? ' •' : ''}</div>
-                    <div class="mono-num" style="font-size:10.5px; font-weight:700; margin-top:2px; color:${countColor};">${doneCount}/${dayTasks.length}</div>
+                <button type="button" onclick="selectWeeklyStudyPlannerDay(${idx})" style="${btnStyle}" title="${safeEsc(dObj.fullLabel)}">
+                    <div style="font-size:10.5px; font-weight:800; text-transform:uppercase; letter-spacing:0.03em;">${dObj.weekday}${isToday ? ' ★' : ''}</div>
+                    <div class="mono-num" style="font-size:10px; font-weight:700; color:${subDateColor}; margin-top:1px;">${dObj.dateNum} ${dObj.monthStr}</div>
+                    <div class="mono-num" style="font-size:10px; font-weight:800; margin-top:2px; color:${countColor};">${doneCount}/${dayTasks.length}</div>
                 </button>
             `;
         }).join('');
@@ -1298,7 +1324,7 @@ window.renderWeeklyStudyPlanner = function() {
         const activeTasks = getTasksForDay(st.selectedDayIdx);
         const addTaskBarHtml = `
             <div style="display:flex; gap:8px; flex-wrap:wrap; margin-bottom:4px; padding:10px; border-radius:10px; border:1px solid var(--border); background:var(--background);">
-                <input type="text" id="study-planner-new-task-input" class="form-control" placeholder="Add a custom study task for ${dayNames[st.selectedDayIdx]}..." style="flex:1; min-width:170px; margin:0; padding:7px 10px; font-size:12.5px;" onkeydown="if(event.key==='Enter'){event.preventDefault();addCustomStudyPlannerTask();}">
+                <input type="text" id="study-planner-new-task-input" class="form-control" placeholder="Add a custom study task for ${safeEsc(selectedDayMeta.fullLabel)}..." style="flex:1; min-width:170px; margin:0; padding:7px 10px; font-size:12.5px;" onkeydown="if(event.key==='Enter'){event.preventDefault();addCustomStudyPlannerTask();}">
                 <select id="study-planner-new-task-view" class="form-control" style="width:auto; margin:0; padding:7px 10px; font-size:12px;">
                     <option value="audio">Audio Dictation</option>
                     <option value="pitman">Pitman Book</option>
@@ -1314,7 +1340,7 @@ window.renderWeeklyStudyPlanner = function() {
             listEl.innerHTML = addTaskBarHtml + `
                 <div class="rp-saas-empty-state" style="padding:20px 16px;">
                     <div class="rp-empty-svg-badge" aria-hidden="true"><svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20"/><path d="M8 7h8"/><path d="M8 11h5"/></svg></div>
-                    <div class="rp-empty-title">No study tasks planned for ${dayNames[st.selectedDayIdx]} yet</div>
+                    <div class="rp-empty-title">No study tasks planned for ${safeEsc(selectedDayMeta.fullLabel)} yet</div>
                     <p class="rp-empty-desc">Add your own daily study item above, or activate the recommended <strong>${safeEsc(tpl.label)}</strong> 7-day plan.</p>
                     <button type="button" class="btn btn-primary btn-sm" onclick="applyWeeklyStudyPlannerPreset()"><i class="fa-solid fa-check-double"></i> Set ${safeEsc(tpl.label)} Plan</button>
                 </div>

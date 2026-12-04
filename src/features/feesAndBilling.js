@@ -7,7 +7,7 @@
 import { portalState } from '../core/state.ts';
 import { onDomReady } from '../core/domReady.ts';
 import { escapeHtml } from '../utils/formatting.ts';
-import { filterEligibleCouponsForPlan } from '../utils/feeMath.ts';
+import { filterEligibleCouponsForPlan, isCouponEligibleForBatch, normalizeCouponTargetBatches } from '../utils/feeMath.ts';
 import { getInstituteBatchesList, getUserAssignedBatchesList, loadAdminData, safeNotify, userHasBatchAssigned } from './adminPanel.js';
 import { closeAllDeviceNavMenu, navigateTo } from './authAndNavigation.js';
 import { apiCall, filterRecordsForCurrentUser, mountServerPaginationToolbar, syncPublicHeaderThemeToggle } from './apiAndCore.js';
@@ -294,22 +294,31 @@ export function getResolvedFeeConfig() {
       });
     }
 
-    // Resolve Promo / Discount Coupons
+    // Resolve Promo / Discount Coupons (including Batch-Wise targetBatches & effective usedCount)
+    const localUsageMap = getLocalCouponUsageCountMap();
+    const ledgerUsageMap = computeCouponUsageFromLedgers();
     const coupons = Array.isArray(raw.coupons)
-      ? raw.coupons.map((c) => ({
-          code: String(c.code || '').trim().toUpperCase().replace(/[^A-Z0-9_-]/g, ''),
-          discountType: String(c.discountType || 'FLAT').toUpperCase() === 'PERCENT' ? 'PERCENT' : 'FLAT',
-          value: Math.max(0, Number(c.value || 0) || 0),
-          appliesTo: ['BATCH', 'MEMBER'].includes(String(c.appliesTo || 'ALL').toUpperCase())
-            ? String(c.appliesTo).toUpperCase()
-            : 'ALL',
-          minAmount: Math.max(0, Number(c.minAmount || 0) || 0),
-          maxUses: Math.max(0, parseInt(c.maxUses || 0, 10) || 0),
-          usedCount: Math.max(0, parseInt(c.usedCount || 0, 10) || 0),
-          validUntil: String(c.validUntil || '').trim().slice(0, 10),
-          active: c.active !== false,
-          note: String(c.note || '').trim()
-        })).filter(c => c.code)
+      ? raw.coupons.map((c) => {
+          const code = String(c.code || '').trim().toUpperCase().replace(/[^A-Z0-9_-]/g, '');
+          const serverUsed = Math.max(0, parseInt(c.usedCount || 0, 10) || 0);
+          const localUsed = Math.max(0, Number(localUsageMap[code] || 0) || 0);
+          const ledgerUsed = Math.max(0, Number(ledgerUsageMap[code] || 0) || 0);
+          return {
+            code,
+            discountType: String(c.discountType || 'FLAT').toUpperCase() === 'PERCENT' ? 'PERCENT' : 'FLAT',
+            value: Math.max(0, Number(c.value || 0) || 0),
+            appliesTo: ['BATCH', 'MEMBER'].includes(String(c.appliesTo || 'ALL').toUpperCase())
+              ? String(c.appliesTo).toUpperCase()
+              : 'ALL',
+            targetBatches: normalizeCouponTargetBatches(c.targetBatches || c.batches || c.batchScope),
+            minAmount: Math.max(0, Number(c.minAmount || 0) || 0),
+            maxUses: Math.max(0, parseInt(c.maxUses || 0, 10) || 0),
+            usedCount: Math.max(serverUsed, localUsed, ledgerUsed),
+            validUntil: String(c.validUntil || '').trim().slice(0, 10),
+            active: c.active !== false,
+            note: String(c.note || '').trim()
+          };
+        }).filter(c => c.code)
       : [];
 
     return {
@@ -328,9 +337,66 @@ export function getResolvedFeeConfig() {
     };
   }
 
+const RP_COUPON_USAGE_STORAGE_KEY = 'rp_coupon_usage_counts_v1';
+
+function getLocalCouponUsageCountMap() {
+    try {
+      const parsed = JSON.parse(localStorage.getItem(RP_COUPON_USAGE_STORAGE_KEY) || '{}');
+      return (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) ? parsed : {};
+    } catch (_e) {
+      return {};
+    }
+  }
+
+function computeCouponUsageFromLedgers() {
+    const counts = {};
+    const seen = new Set();
+    const pools = [
+      (portalState.adminData && Array.isArray(portalState.adminData.feeLedger)) ? portalState.adminData.feeLedger : [],
+      (portalState.globalData && Array.isArray(portalState.globalData.userFeeReceipts)) ? portalState.globalData.userFeeReceipts : []
+    ];
+    pools.forEach((arr) => {
+      arr.forEach((r) => {
+        if (!r || typeof r !== 'object') return;
+        const st = String(r.Status || '').trim().toLowerCase();
+        if (st.includes('reject') || st.includes('cancel') || st.includes('fail')) return;
+        const code = String(r.CouponCode || r.couponCode || '').trim().toUpperCase();
+        if (!code || code === '-') return;
+        const recKey = String(r.ReceiptNo || r.ReceiptID || r.UTR || `${r.UserID}_${r.Timestamp}_${code}`);
+        if (seen.has(recKey)) return;
+        seen.add(recKey);
+        counts[code] = (counts[code] || 0) + 1;
+      });
+    });
+    return counts;
+  }
+
+function recordCouponRedemptionUsage(rawCode) {
+    const code = String(rawCode || '').trim().toUpperCase().replace(/[^A-Z0-9_-]/g, '');
+    if (!code) return;
+    try {
+      const map = getLocalCouponUsageCountMap();
+      const ledgerMap = computeCouponUsageFromLedgers();
+      const current = Math.max(Number(map[code] || 0) || 0, Number(ledgerMap[code] || 0) || 0);
+      map[code] = current + 1;
+      localStorage.setItem(RP_COUPON_USAGE_STORAGE_KEY, JSON.stringify(map));
+    } catch (_e) {}
+
+    // Also update in-memory feeConfig caches immediately so UI & subsequent checks reflect new usage count
+    [portalState.globalData?.feeConfig, portalState.adminData?.feeConfig, _adminFeeBuilderState].forEach((cfgObj) => {
+      if (cfgObj && Array.isArray(cfgObj.coupons)) {
+        cfgObj.coupons.forEach((c) => {
+          if (String(c.code || '').trim().toUpperCase() === code) {
+            c.usedCount = (Math.max(0, parseInt(c.usedCount || 0, 10) || 0)) + 1;
+          }
+        });
+      }
+    });
+  }
+
 window.getResolvedFeeConfig = getResolvedFeeConfig;
 
-export function evaluateFeeCouponLocally(cfg, rawCode, feeType, baseAmount) {
+export function evaluateFeeCouponLocally(cfg, rawCode, feeType, baseAmount, targetBatchName = '') {
     const code = String(rawCode || '').trim().toUpperCase().replace(/[^A-Z0-9_-]/g, '');
     const amt = Math.max(0, Number(baseAmount || 0) || 0);
     if (!code) return { valid: false, message: 'Enter a promo coupon code first.' };
@@ -340,14 +406,28 @@ export function evaluateFeeCouponLocally(cfg, rawCode, feeType, baseAmount) {
     if (found.appliesTo !== 'ALL' && found.appliesTo !== normType) {
       return { valid: false, message: `Coupon "${code}" applies only to ${found.appliesTo === 'MEMBER' ? 'Member Plans' : 'Batch Plans'}.` };
     }
+    const restrictedBatches = normalizeCouponTargetBatches(found.targetBatches);
+    if (restrictedBatches.length > 0 && !isCouponEligibleForBatch(restrictedBatches, targetBatchName, normType)) {
+      return {
+        valid: false,
+        message: `Coupon "${code}" is valid only for batch(es): ${restrictedBatches.join(', ')}.`
+      };
+    }
     if (found.validUntil) {
       const exp = new Date(found.validUntil + 'T23:59:59');
       if (!isNaN(exp.getTime()) && Date.now() > exp.getTime()) {
         return { valid: false, message: `Coupon "${code}" expired on ${found.validUntil}.` };
       }
     }
-    if (found.maxUses > 0 && found.usedCount >= found.maxUses) {
-      return { valid: false, message: `Coupon "${code}" has reached its redemption limit.` };
+    const localMap = getLocalCouponUsageCountMap();
+    const ledgerMap = computeCouponUsageFromLedgers();
+    const effectiveUsed = Math.max(
+      Number(found.usedCount || 0) || 0,
+      Number(localMap[code] || 0) || 0,
+      Number(ledgerMap[code] || 0) || 0
+    );
+    if (Number(found.maxUses || 0) > 0 && effectiveUsed >= Number(found.maxUses || 0)) {
+      return { valid: false, message: `Coupon "${code}" has reached its maximum usage limit (${effectiveUsed}/${found.maxUses}).` };
     }
     if (found.minAmount > 0 && amt < found.minAmount) {
       return { valid: false, message: `Minimum fee of ₹${found.minAmount.toLocaleString('en-IN')} required for "${code}".` };
@@ -365,9 +445,9 @@ export function evaluateFeeCouponLocally(cfg, rawCode, feeType, baseAmount) {
     };
   }
 
-export function getEligibleCouponsForPlan(cfg, feeType, baseAmount) {
+export function getEligibleCouponsForPlan(cfg, feeType, baseAmount, targetBatchName = '') {
     const safeCfg = cfg && typeof cfg === 'object' ? cfg : getResolvedFeeConfig();
-    return filterEligibleCouponsForPlan(safeCfg.coupons, feeType, baseAmount);
+    return filterEligibleCouponsForPlan(safeCfg.coupons, feeType, baseAmount, Date.now(), targetBatchName);
   }
 
 window.getEligibleCouponsForPlan = getEligibleCouponsForPlan;
@@ -1730,14 +1810,14 @@ export function recomputeCheckoutPayableAndQr() {
     const couponListEl = document.getElementById('student-fee-available-coupons-list');
     if (couponListEl) {
       const couponBaseAmt = plan.mode === 'balance' ? plan.remainingBalanceBase : basePlanFee;
-      couponListEl.outerHTML = buildCheckoutAvailableCouponsHtml(cfg, plan.feeType, couponBaseAmt);
+      couponListEl.outerHTML = buildCheckoutAvailableCouponsHtml(cfg, plan.feeType, couponBaseAmt, plan.batchName);
     }
   }
 
-export function buildCheckoutAvailableCouponsHtml(cfg, feeType, couponBaseAmt) {
-    const activeCoupons = getEligibleCouponsForPlan(cfg, feeType, couponBaseAmt);
+export function buildCheckoutAvailableCouponsHtml(cfg, feeType, couponBaseAmt, targetBatchName = '') {
+    const activeCoupons = getEligibleCouponsForPlan(cfg, feeType, couponBaseAmt, targetBatchName);
     if (!activeCoupons.length) {
-      return `<div id="student-fee-available-coupons-list" style="font-size:11px; color:var(--text-muted); margin-top:6px;">No active coupons currently applicable for this plan.</div>`;
+      return `<div id="student-fee-available-coupons-list" style="font-size:11px; color:var(--text-muted); margin-top:6px;">No active coupons currently applicable for this plan/batch.</div>`;
     }
     return `
       <div id="student-fee-available-coupons-list" style="margin-top:8px; display:flex; flex-direction:column; gap:6px;">
@@ -1747,13 +1827,19 @@ export function buildCheckoutAvailableCouponsHtml(cfg, feeType, couponBaseAmt) {
             const safeCode = escapeHtml(cp.code).replace(/'/g, "\\'");
             const borderCol = cp.eligibleNow ? 'rgba(16,185,129,0.45)' : 'var(--border)';
             const bgCol = cp.eligibleNow ? 'rgba(16,185,129,0.08)' : 'var(--background)';
+            const batchHint = Array.isArray(cp.targetBatches) && cp.targetBatches.length > 0
+              ? ` · ${escapeHtml(cp.targetBatches.join(', '))}`
+              : '';
+            const remUsesHint = Number(cp.maxUses || 0) > 0
+              ? ` · ${Math.max(0, Number(cp.maxUses) - Number(cp.usedCount || 0))} left`
+              : '';
             return `
               <button type="button" ${cp.eligibleNow ? '' : 'disabled'} onclick="const inp=document.getElementById('student-fee-coupon-input'); if(inp){ inp.value='${safeCode}'; } window.applyStudentFeeCoupon();" style="display:inline-flex; flex-direction:column; align-items:flex-start; gap:2px; padding:6px 10px; border-radius:8px; border:1px dashed ${borderCol}; background:${bgCol}; cursor:${cp.eligibleNow ? 'pointer' : 'not-allowed'}; opacity:${cp.eligibleNow ? '1' : '0.68'}; text-align:left; font-size:11px;">
                 <div style="display:flex; align-items:center; gap:6px;">
                   <span class="mono-num" style="font-weight:800; color:#047857;">${escapeHtml(cp.code)}</span>
                   <span style="font-weight:800; color:var(--primary);">${escapeHtml(cp.benefitLabel)}</span>
                 </div>
-                <span style="font-size:10.5px; color:var(--text-muted);">${cp.eligibleNow ? `Save ₹${cp.estimatedDiscount.toLocaleString('en-IN')}` : `Min ₹${cp.minAmount.toLocaleString('en-IN')} required`}${cp.validUntil ? ` · Till ${escapeHtml(cp.validUntil)}` : ''}</span>
+                <span style="font-size:10.5px; color:var(--text-muted);">${cp.eligibleNow ? `Save ₹${cp.estimatedDiscount.toLocaleString('en-IN')}` : `Min ₹${cp.minAmount.toLocaleString('en-IN')} required`}${batchHint}${remUsesHint}${cp.validUntil ? ` · Till ${escapeHtml(cp.validUntil)}` : ''}</span>
               </button>
             `;
           }).join('')}
@@ -1781,6 +1867,20 @@ window.applyStudentFeeCoupon = async function () {
       ? _selectedStudentFeePlan.remainingBalanceBase
       : _selectedStudentFeePlan.originalAmount;
     const cfg = getResolvedFeeConfig();
+    const targetBatch = _selectedStudentFeePlan.batchName || '';
+
+    // Always validate locally first so batch-wise restrictions & usage limits are strictly enforced
+    const localCheck = evaluateFeeCouponLocally(cfg, code, _selectedStudentFeePlan.feeType, baseAmt, targetBatch);
+    const existsInCfg = (cfg.coupons || []).some(c => String(c.code || '').toUpperCase() === code);
+    if (existsInCfg && !localCheck.valid) {
+      _selectedStudentFeePlan.couponCode = '';
+      _selectedStudentFeePlan.discountAmount = 0;
+      if (feedback) {
+        feedback.innerHTML = `<span style="color:#b91c1c; font-weight:700;"><i class="fa-solid fa-circle-xmark"></i> ${escapeHtml(localCheck.message)}</span>`;
+      }
+      recomputeCheckoutPayableAndQr();
+      return;
+    }
 
     if (feedback) feedback.innerHTML = `<span style="color:var(--primary);"><span class="mini-spin"></span> Validating coupon...</span>`;
     let res = null;
@@ -1789,6 +1889,7 @@ window.applyStudentFeeCoupon = async function () {
         res = await apiCall('validateFeeCoupon', {
           couponCode: code,
           feeType: _selectedStudentFeePlan.feeType,
+          batchName: targetBatch,
           baseAmount: baseAmt
         }, true);
       } catch (e) {
@@ -1796,7 +1897,10 @@ window.applyStudentFeeCoupon = async function () {
       }
     }
     if (!res || (res.valid === undefined && res.discountAmount === undefined)) {
-      res = evaluateFeeCouponLocally(cfg, code, _selectedStudentFeePlan.feeType, baseAmt);
+      res = localCheck;
+    } else if (existsInCfg && (res.valid || res.success) && !localCheck.valid) {
+      // Never allow server response to bypass local batch-restriction or maxUses exhaustion
+      res = localCheck;
     }
 
     if (res && (res.valid || res.success)) {
@@ -1934,7 +2038,7 @@ window.openStudentUpiFeeCheckout = function (feeType, batchName, amount, planLab
                 <input type="text" id="student-fee-coupon-input" class="form-control mono-num" placeholder="Enter coupon code (e.g. SAVE100)" maxlength="32" style="text-transform:uppercase; min-height:34px; margin:0; flex:1;">
                 <button type="button" class="btn btn-secondary btn-sm" onclick="window.applyStudentFeeCoupon()" style="white-space:nowrap;">Apply</button>
               </div>
-              ${buildCheckoutAvailableCouponsHtml(cfg, normFeeType, isBalanceMode ? _selectedStudentFeePlan.remainingBalanceBase : origAmt)}
+              ${buildCheckoutAvailableCouponsHtml(cfg, normFeeType, isBalanceMode ? _selectedStudentFeePlan.remainingBalanceBase : origAmt, _selectedStudentFeePlan.batchName)}
               <div id="student-fee-coupon-feedback" style="font-size:11.5px; margin-top:5px;"></div>
             </div>` : ''}
 
@@ -2044,6 +2148,20 @@ window.submitStudentFeeUtrPayment = async function () {
         isZeroFeeRequest: isZeroFeeRequest
       };
 
+      // Re-validate coupon usage limit & batch scope immediately prior to submitting payment
+      if (_selectedStudentFeePlan.couponCode) {
+        const freshCfg = getResolvedFeeConfig();
+        const couponBaseAmt = _selectedStudentFeePlan.mode === 'balance'
+          ? _selectedStudentFeePlan.remainingBalanceBase
+          : _selectedStudentFeePlan.originalAmount;
+        const recheck = evaluateFeeCouponLocally(freshCfg, _selectedStudentFeePlan.couponCode, _selectedStudentFeePlan.feeType, couponBaseAmt, _selectedStudentFeePlan.batchName);
+        const isTracked = (freshCfg.coupons || []).some(c => String(c.code || '').toUpperCase() === String(_selectedStudentFeePlan.couponCode).toUpperCase());
+        if (isTracked && !recheck.valid) {
+          showCheckoutErr(recheck.message || 'Applied coupon is no longer valid or has reached its usage limit.');
+          return;
+        }
+      }
+
       let res = await apiCall('submitStudentFeePayment', basePayload);
 
       // If remote Apps Script backend enforces amountPaid > 0, retry seamlessly with sentinel amount while tagged [₹0_FREE]
@@ -2067,6 +2185,9 @@ window.submitStudentFeeUtrPayment = async function () {
       }
 
       if (res && res.success) {
+        if (_selectedStudentFeePlan.couponCode) {
+          recordCouponRedemptionUsage(_selectedStudentFeePlan.couponCode);
+        }
         safeNotify(res.message || (isZeroFeeRequest
           ? '✅ ₹0 Enrollment request sent for Admin Approval! Track status & receipt in Fee Payment History.'
           : '✅ Payment UTR submitted! Track approval in Fee Payment History.'));
@@ -2184,16 +2305,21 @@ export function readAdminFeeBuilderInputsIntoState() {
       };
     });
 
-    // Capture Promo Coupon edits from DOM
+    // Capture Promo Coupon edits from DOM (including Batch-Wise targetBatches)
     document.querySelectorAll('#adm-coupons-list [data-cp-idx]').forEach((row) => {
       const idx = Number(row.getAttribute('data-cp-idx'));
       if (!_adminFeeBuilderState.coupons[idx]) return;
+      const checkedBatches = Array.from(row.querySelectorAll('.adm-cp-batch-cb:checked'))
+        .map((cb) => String(cb.value || '').trim())
+        .filter(Boolean);
+      const appliesVal = String(row.querySelector('.adm-cp-applies')?.value || 'ALL').toUpperCase();
       _adminFeeBuilderState.coupons[idx] = {
         ..._adminFeeBuilderState.coupons[idx],
         code: String(row.querySelector('.adm-cp-code')?.value || '').trim().toUpperCase().replace(/[^A-Z0-9_-]/g, ''),
         discountType: String(row.querySelector('.adm-cp-type')?.value || 'FLAT').toUpperCase() === 'PERCENT' ? 'PERCENT' : 'FLAT',
         value: Math.max(0, Number(row.querySelector('.adm-cp-val')?.value || 0) || 0),
-        appliesTo: String(row.querySelector('.adm-cp-applies')?.value || 'ALL').toUpperCase(),
+        appliesTo: checkedBatches.length > 0 ? 'BATCH' : appliesVal,
+        targetBatches: checkedBatches,
         minAmount: Math.max(0, Number(row.querySelector('.adm-cp-min')?.value || 0) || 0),
         maxUses: Math.max(0, parseInt(row.querySelector('.adm-cp-max')?.value || 0, 10) || 0),
         validUntil: String(row.querySelector('.adm-cp-exp')?.value || '').trim().slice(0, 10),
@@ -2440,6 +2566,7 @@ window.addAdminCouponRow = function () {
       discountType: 'FLAT',
       value: 100,
       appliesTo: 'ALL',
+      targetBatches: [],
       minAmount: 0,
       maxUses: 0,
       usedCount: 0,
@@ -2894,6 +3021,8 @@ export function renderAdminFeeBuildersOnly() {
       const activeCpPair = coupons
         .map((cp, idx) => ({ cp, idx }))
         .find(({ idx }) => _adminEditingFocusKey === `coupon:${idx}`);
+      const localUsageMap = getLocalCouponUsageCountMap();
+      const ledgerUsageMap = computeCouponUsageFromLedgers();
 
       const savedCouponsSummaryHtml = coupons.length > 0 ? `
         <div class="table-responsive" style="margin-bottom:8px;">
@@ -2902,77 +3031,116 @@ export function renderAdminFeeBuildersOnly() {
               <tr>
                 <th>Code</th>
                 <th>Benefit</th>
-                <th>Applies To</th>
+                <th>Plan / Batch Scope</th>
                 <th>Min Fee</th>
-                <th>Expiry / Uses</th>
+                <th>Expiry / Usage Limit</th>
                 <th>Status</th>
                 <th style="text-align:right;">Actions</th>
               </tr>
             </thead>
             <tbody>
-              ${coupons.map((cp, idx) => `
-                <tr>
-                  <td class="mono-num" style="font-weight:800; color:#047857;">${escapeHtml(cp.code || 'NEW')}</td>
-                  <td class="mono-num" style="font-weight:700;">${cp.discountType === 'PERCENT' ? `${cp.value}% OFF` : `₹${cp.value} OFF`}</td>
-                  <td>${escapeHtml(cp.appliesTo || 'ALL')}</td>
-                  <td class="mono-num">₹${cp.minAmount || 0}</td>
-                  <td class="mono-num" style="font-size:11px;">${escapeHtml(cp.validUntil || 'No Expiry')} · ${cp.usedCount || 0}/${cp.maxUses || '∞'} used</td>
-                  <td><span class="role-badge" style="background:${cp.active !== false ? 'var(--success)' : '#64748b'};">${cp.active !== false ? 'Active' : 'Paused'}</span></td>
-                  <td style="text-align:right; white-space:nowrap;">
-                    <button type="button" class="btn btn-secondary btn-sm" style="padding:3px 9px; min-height:26px;" onclick="window.focusEditAdminCoupon(${idx})"><i class="fa-solid fa-pen"></i> Edit</button>
-                    <button type="button" class="btn btn-danger btn-sm" style="padding:3px 8px; min-height:26px;" onclick="window.removeAdminCouponRow(${idx})" title="Delete Coupon"><i class="fa-solid fa-trash"></i></button>
-                  </td>
-                </tr>
-              `).join('')}
+              ${coupons.map((cp, idx) => {
+                const cpCode = String(cp.code || '').toUpperCase();
+                const effUsed = Math.max(Number(cp.usedCount || 0), Number(localUsageMap[cpCode] || 0), Number(ledgerUsageMap[cpCode] || 0));
+                const maxU = Number(cp.maxUses || 0);
+                const limitReached = maxU > 0 && effUsed >= maxU;
+                const tBatches = normalizeCouponTargetBatches(cp.targetBatches);
+                const scopeLabel = tBatches.length > 0
+                  ? `<strong style="color:var(--primary);">Batch-Wise:</strong> ${escapeHtml(tBatches.join(', '))}`
+                  : escapeHtml(cp.appliesTo === 'MEMBER' ? 'Member Plans Only' : (cp.appliesTo === 'BATCH' ? 'All Batch Fees' : 'All Plans & Batches'));
+                return `
+                  <tr>
+                    <td class="mono-num" style="font-weight:800; color:#047857;">${escapeHtml(cp.code || 'NEW')}</td>
+                    <td class="mono-num" style="font-weight:700;">${cp.discountType === 'PERCENT' ? `${cp.value}% OFF` : `₹${cp.value} OFF`}</td>
+                    <td style="font-size:11.5px;">${scopeLabel}</td>
+                    <td class="mono-num">₹${cp.minAmount || 0}</td>
+                    <td class="mono-num" style="font-size:11px;">${escapeHtml(cp.validUntil || 'No Expiry')} · <strong>${effUsed}/${maxU > 0 ? maxU : '∞'}</strong> used</td>
+                    <td>
+                      <span class="role-badge" style="background:${limitReached ? '#dc2626' : (cp.active !== false ? 'var(--success)' : '#64748b')};">
+                        ${limitReached ? 'Limit Reached' : (cp.active !== false ? 'Active' : 'Paused')}
+                      </span>
+                    </td>
+                    <td style="text-align:right; white-space:nowrap;">
+                      <button type="button" class="btn btn-secondary btn-sm" style="padding:3px 9px; min-height:26px;" onclick="window.focusEditAdminCoupon(${idx})"><i class="fa-solid fa-pen"></i> Edit</button>
+                      <button type="button" class="btn btn-danger btn-sm" style="padding:3px 8px; min-height:26px;" onclick="window.removeAdminCouponRow(${idx})" title="Delete Coupon"><i class="fa-solid fa-trash"></i></button>
+                    </td>
+                  </tr>
+                `;
+              }).join('')}
             </tbody>
           </table>
         </div>
-      ` : `<div style="padding:12px; border-radius:8px; border:1px dashed var(--border); font-size:12px; color:var(--text-muted);">No discount coupons created yet. Click <strong>+ Add Coupon</strong> to create flat ₹ or % promo codes for students.</div>`;
+      ` : `<div style="padding:12px; border-radius:8px; border:1px dashed var(--border); font-size:12px; color:var(--text-muted);">No discount coupons created yet. Click <strong>+ Add Coupon</strong> to create global or batch-wise ₹ / % promo codes with usage limits.</div>`;
 
       const couponEditorHtml = activeCpPair ? (() => {
         const { cp, idx } = activeCpPair;
+        const selectedBatchesSet = new Set(normalizeCouponTargetBatches(cp.targetBatches).map(b => b.toLowerCase()));
         return `
-          <div data-cp-idx="${idx}" class="rp-fee-plan-editor-box is-editing-focus" style="padding:12px; border-radius:10px; border:1.5px solid var(--primary); background:var(--background); display:grid; grid-template-columns:repeat(auto-fit, minmax(120px, 1fr)); gap:8px; align-items:end;">
-            <div class="form-group" style="margin:0;">
-              <label style="font-size:11px; font-weight:700;">Coupon Code</label>
-              <input type="text" class="form-control mono-num adm-cp-code" value="${escapeHtml(cp.code)}" placeholder="e.g. RP200" maxlength="32" style="text-transform:uppercase; min-height:32px; margin:0; font-size:12px;">
+          <div data-cp-idx="${idx}" class="rp-fee-plan-editor-box is-editing-focus" style="padding:14px; border-radius:10px; border:1.5px solid var(--primary); background:var(--background); display:flex; flex-direction:column; gap:10px; margin-bottom:10px;">
+            <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(125px, 1fr)); gap:8px; align-items:end;">
+              <div class="form-group" style="margin:0;">
+                <label style="font-size:11px; font-weight:700;">Coupon Code</label>
+                <input type="text" class="form-control mono-num adm-cp-code" value="${escapeHtml(cp.code)}" placeholder="e.g. SSC200" maxlength="32" style="text-transform:uppercase; min-height:32px; margin:0; font-size:12px;">
+              </div>
+              <div class="form-group" style="margin:0;">
+                <label style="font-size:11px; font-weight:700;">Discount Type</label>
+                <select class="form-control adm-cp-type" style="min-height:32px; margin:0; font-size:12px;">
+                  <option value="FLAT" ${cp.discountType === 'FLAT' ? 'selected' : ''}>Flat ₹ Off</option>
+                  <option value="PERCENT" ${cp.discountType === 'PERCENT' ? 'selected' : ''}>Percent % Off</option>
+                </select>
+              </div>
+              <div class="form-group" style="margin:0;">
+                <label style="font-size:11px; font-weight:700;">Value (₹ / %)</label>
+                <input type="number" min="0" class="form-control mono-num adm-cp-val" value="${cp.value}" style="min-height:32px; margin:0; font-size:12px;">
+              </div>
+              <div class="form-group" style="margin:0;">
+                <label style="font-size:11px; font-weight:700;">Applies To</label>
+                <select class="form-control adm-cp-applies" style="min-height:32px; margin:0; font-size:12px;">
+                  <option value="ALL" ${cp.appliesTo === 'ALL' ? 'selected' : ''}>All Plans</option>
+                  <option value="BATCH" ${cp.appliesTo === 'BATCH' ? 'selected' : ''}>Batch Fees Only</option>
+                  <option value="MEMBER" ${cp.appliesTo === 'MEMBER' ? 'selected' : ''}>Member Plans Only</option>
+                </select>
+              </div>
+              <div class="form-group" style="margin:0;">
+                <label style="font-size:11px; font-weight:700;">Min Fee (₹)</label>
+                <input type="number" min="0" class="form-control mono-num adm-cp-min" value="${cp.minAmount || 0}" style="min-height:32px; margin:0; font-size:12px;">
+              </div>
+              <div class="form-group" style="margin:0;">
+                <label style="font-size:11px; font-weight:700;">Expiry Date</label>
+                <input type="date" class="form-control adm-cp-exp" value="${escapeHtml(cp.validUntil || '')}" style="min-height:32px; margin:0; font-size:12px;">
+              </div>
+              <div class="form-group" style="margin:0;">
+                <label style="font-size:11px; font-weight:700;">Max Uses (0=∞)</label>
+                <input type="number" min="0" class="form-control mono-num adm-cp-max" value="${cp.maxUses || 0}" style="min-height:32px; margin:0; font-size:12px;">
+              </div>
+              <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap;">
+                <label style="display:inline-flex; align-items:center; gap:5px; font-size:11.5px; font-weight:700; cursor:pointer; margin:0;">
+                  <input type="checkbox" class="adm-cp-active" ${cp.active !== false ? 'checked' : ''}> Active
+                </label>
+                <button type="button" class="btn btn-primary btn-sm" style="padding:4px 10px; min-height:28px;" onclick="window.closeAdminFeeEditorFocus()"><i class="fa-solid fa-check"></i> Done</button>
+              </div>
             </div>
-            <div class="form-group" style="margin:0;">
-              <label style="font-size:11px; font-weight:700;">Discount Type</label>
-              <select class="form-control adm-cp-type" style="min-height:32px; margin:0; font-size:12px;">
-                <option value="FLAT" ${cp.discountType === 'FLAT' ? 'selected' : ''}>Flat ₹ Off</option>
-                <option value="PERCENT" ${cp.discountType === 'PERCENT' ? 'selected' : ''}>Percent % Off</option>
-              </select>
-            </div>
-            <div class="form-group" style="margin:0;">
-              <label style="font-size:11px; font-weight:700;">Value (₹ / %)</label>
-              <input type="number" min="0" class="form-control mono-num adm-cp-val" value="${cp.value}" style="min-height:32px; margin:0; font-size:12px;">
-            </div>
-            <div class="form-group" style="margin:0;">
-              <label style="font-size:11px; font-weight:700;">Applies To</label>
-              <select class="form-control adm-cp-applies" style="min-height:32px; margin:0; font-size:12px;">
-                <option value="ALL" ${cp.appliesTo === 'ALL' ? 'selected' : ''}>All Plans</option>
-                <option value="BATCH" ${cp.appliesTo === 'BATCH' ? 'selected' : ''}>Batch Fees Only</option>
-                <option value="MEMBER" ${cp.appliesTo === 'MEMBER' ? 'selected' : ''}>Member Plans Only</option>
-              </select>
-            </div>
-            <div class="form-group" style="margin:0;">
-              <label style="font-size:11px; font-weight:700;">Min Fee (₹)</label>
-              <input type="number" min="0" class="form-control mono-num adm-cp-min" value="${cp.minAmount || 0}" style="min-height:32px; margin:0; font-size:12px;">
-            </div>
-            <div class="form-group" style="margin:0;">
-              <label style="font-size:11px; font-weight:700;">Expiry Date</label>
-              <input type="date" class="form-control adm-cp-exp" value="${escapeHtml(cp.validUntil || '')}" style="min-height:32px; margin:0; font-size:12px;">
-            </div>
-            <div class="form-group" style="margin:0;">
-              <label style="font-size:11px; font-weight:700;">Max Uses (0=∞)</label>
-              <input type="number" min="0" class="form-control mono-num adm-cp-max" value="${cp.maxUses || 0}" style="min-height:32px; margin:0; font-size:12px;">
-            </div>
-            <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap;">
-              <label style="display:inline-flex; align-items:center; gap:5px; font-size:11.5px; font-weight:700; cursor:pointer; margin:0;">
-                <input type="checkbox" class="adm-cp-active" ${cp.active !== false ? 'checked' : ''}> Active
-              </label>
-              <button type="button" class="btn btn-primary btn-sm" style="padding:4px 10px; min-height:28px;" onclick="window.closeAdminFeeEditorFocus()"><i class="fa-solid fa-check"></i> Done</button>
+
+            <!-- Batch-Wise Coupon Scope Selector -->
+            <div style="padding:9px 11px; border-radius:8px; background:var(--surface); border:1px solid var(--border);">
+              <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:6px; margin-bottom:6px;">
+                <div style="font-size:11.5px; font-weight:800; color:var(--secondary);">
+                  <i class="fa-solid fa-layer-group" style="color:var(--primary);"></i> Batch-Wise Coupon Restriction <span style="font-weight:500; color:var(--text-muted);">(Leave all unchecked for global / all batches; check specific batches to make this a Batch-Wise Coupon)</span>
+                </div>
+              </div>
+              ${allAvailableBatches.length > 0 ? `
+                <div class="rp-batch-checklist-grid">
+                  ${allAvailableBatches.map((bName) => {
+                    const checked = selectedBatchesSet.has(bName.toLowerCase());
+                    return `
+                      <label class="rp-batch-check-item ${checked ? 'is-checked' : ''}">
+                        <input type="checkbox" class="adm-cp-batch-cb" value="${escapeHtml(bName)}" ${checked ? 'checked' : ''} onchange="this.closest('label').classList.toggle('is-checked', this.checked)">
+                        <span>${escapeHtml(bName)}</span>
+                      </label>
+                    `;
+                  }).join('')}
+                </div>
+              ` : `<div style="font-size:11px; color:var(--text-muted);">No custom batches added yet — coupon applies to all plans.</div>`}
             </div>
           </div>
         `;

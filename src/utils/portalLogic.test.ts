@@ -582,6 +582,83 @@ test('admin upload permissions encode/parse cleanly and enforce material type an
   assert.equal(matchesMultiBatchTarget('RP-Trail', 'ALL'), true);
 });
 
+test('feeMath enforces batch-wise coupon restrictions and coupon usage limits strictly', () => {
+  const coupons = [
+    {
+      code: 'SSC100',
+      type: 'flat' as const,
+      discountType: 'FLAT',
+      value: 100,
+      appliesTo: 'BATCH',
+      targetBatches: ['SSC 80 WPM', 'SSC 100 WPM'],
+      maxUses: 2,
+      usedCount: 1,
+      active: true,
+    },
+    {
+      code: 'SSC_FULL',
+      type: 'flat' as const,
+      discountType: 'FLAT',
+      value: 150,
+      appliesTo: 'BATCH',
+      targetBatches: ['SSC 80 WPM'],
+      maxUses: 2,
+      usedCount: 2,
+      active: true,
+    },
+    {
+      code: 'GLOBAL10',
+      type: 'percent' as const,
+      discountType: 'PERCENT',
+      value: 10,
+      appliesTo: 'ALL',
+      targetBatches: [],
+      maxUses: 0,
+      usedCount: 10,
+      active: true,
+    },
+  ];
+
+  // Eligible for SSC 80 WPM (SSC_FULL excluded due to maxUses reached)
+  const sscEligible = filterEligibleCouponsForPlan(
+    coupons,
+    'Batch Fee',
+    1000,
+    Date.parse('2026-05-15T12:00:00Z'),
+    'SSC 80 WPM',
+  );
+  assert.deepEqual(
+    sscEligible.map((c) => c.code),
+    ['SSC100', 'GLOBAL10'],
+  );
+
+  // Different batch only gets GLOBAL10
+  const courtEligible = filterEligibleCouponsForPlan(
+    coupons,
+    'Batch Fee',
+    1000,
+    Date.parse('2026-05-15T12:00:00Z'),
+    'High Court',
+  );
+  assert.deepEqual(
+    courtEligible.map((c) => c.code),
+    ['GLOBAL10'],
+  );
+
+  // Direct computeDiscountedFee rejects wrong batch and exhausted usage limit
+  const wrongBatchRes = computeDiscountedFee(1000, coupons[0], Date.parse('2026-05-15T12:00:00Z'), 'High Court');
+  assert.equal(wrongBatchRes.discountAmount, 0);
+  assert.ok(wrongBatchRes.error);
+
+  const limitReachedRes = computeDiscountedFee(1000, coupons[1], Date.parse('2026-05-15T12:00:00Z'), 'SSC 80 WPM');
+  assert.equal(limitReachedRes.discountAmount, 0);
+  assert.ok(limitReachedRes.error);
+
+  const validRes = computeDiscountedFee(1000, coupons[0], Date.parse('2026-05-15T12:00:00Z'), 'SSC 80 WPM');
+  assert.equal(validRes.discountAmount, 100);
+  assert.equal(validRes.finalAmount, 900);
+});
+
 
 
 
