@@ -10,7 +10,7 @@ import { apiCall, getEvaluationRulesForTab, loadSelectedEvaluationRulesIntoForm,
 import { isActionBlockedByUnverifiedEmail, navigateTo, sortMaterialsLatestFirst } from './authAndNavigation.js';
 import { buildCompleteRuleDetailsGridHtml, getAllAvailableCbtTests, startCbtMockTest } from './cbtArena.js';
 import { PAD_ANNOTATIONS_KEY, getInstituteBatchesList, getUserAssignedBatch, populateAllBatchSelectDropdowns, probeYouTubeVideoDuration, safeNotify } from './adminPanel.js';
-import { escapeHtml, getLocalDateString } from '../utils/formatting.ts';
+import { escapeHtml, formatLiveTestCountdown, getLocalDateString } from '../utils/formatting.ts';
 import { checkMaterialAccessPermissions, getUniversalUrl, handleTypingInputProgress, isElementVisibleInDom, preparePassageForInitialWordsRule, renderMaterialsList, renderPitmanList, renderWords, startPitmanTest, startPitmanTestById, startTestTimer, startTypingExam, toggleMobileExamFocusMode, updateLiveTypingStatusBar, updateTestSubmitMinTimeLockUI } from './typingAndEvaluation.js';
 import { loadLearningLesson, purgeFakeInjectedRules, renderLearningKeyboard, renderVideoCourseList, updateLearningDisplayAndKeyHighlight, updateLearningStudioCompleteRules } from './videoAndTutor.js';
 import { countMasterPassageWords, getWatermarkText, renderDailyPracticeGoalUI } from './dashboardAndProfile.js';
@@ -620,9 +620,8 @@ export function renderDedicatedLiveTestsTab() {
         let actionHtml = '';
         if (isLive) {
           const secsLeft = Math.max(0, Math.floor((eMs - nowMs) / 1000));
-          const m = Math.floor(secsLeft / 60);
-          const s = String(secsLeft % 60).padStart(2, '0');
-          statusHtml = `<span style="color:#dc2626; font-weight:800; font-size:12px;"><i class="fa-solid fa-circle fa-beat-fade" style="font-size:8px;"></i> LIVE NOW • ${m}:${s} left</span>`;
+          const leftLabel = formatLiveTestCountdown(secsLeft);
+          statusHtml = `<span class="mono-num" style="color:#dc2626; font-weight:800; font-size:12px;"><i class="fa-solid fa-circle fa-beat-fade" style="font-size:8px;"></i> LIVE NOW • ${leftLabel} left</span>`;
           actionHtml = `
             <button type="button" class="btn btn-danger btn-sm" onclick="launchScheduledLiveTest('${lt.id}')"><i class="fa-solid fa-bolt"></i> Start Live Test</button>
             ${announceState.announced
@@ -630,8 +629,9 @@ export function renderDedicatedLiveTestsTab() {
               : `<button type="button" class="btn btn-secondary btn-sm" style="opacity:0.75;" onclick="openLiveBatchMeritListModal('${lt.id}')" title="Ranks unlock after result announcement"><i class="fa-solid fa-lock"></i> Ranks After Result</button>`}
           `;
         } else if (isUp) {
-          const minsUntil = Math.max(1, Math.ceil((sMs - nowMs) / 60000));
-          statusHtml = `<span style="color:#d97706; font-weight:700; font-size:12px;">⏳ Starts in ${minsUntil} min</span>`;
+          const secsUntil = Math.max(1, Math.floor((sMs - nowMs) / 1000));
+          const untilLabel = formatLiveTestCountdown(secsUntil);
+          statusHtml = `<span class="mono-num" style="color:#d97706; font-weight:700; font-size:12px;">⏳ Starts in ${untilLabel}</span>`;
           actionHtml = `<button type="button" class="btn btn-primary btn-sm" style="background:#d97706; border-color:#d97706;" onclick="openLiveBatchContestLobby('${lt.id}')"><i class="fa-solid fa-hourglass-start"></i> Enter Countdown Lobby</button>`;
         } else {
           statusHtml = `<span style="color:var(--text-muted); font-weight:700; font-size:12px;">🛑 Window Closed</span>`;
@@ -690,14 +690,12 @@ export function renderLiveTestsEverywhere() {
           let timeBadge = '';
           let actionBtn = '';
           if (isUpcoming) {
-            const minsUntil = Math.max(1, Math.ceil((sMs - nowMs) / 60000));
-            timeBadge = `<span style="color:#b45309; font-size:11.5px; font-weight:700;">⏳ Starts in ${minsUntil} min</span>`;
+            const secsUntil = Math.max(1, Math.floor((sMs - nowMs) / 1000));
+            timeBadge = `<span class="mono-num" style="color:#b45309; font-size:11.5px; font-weight:700;">⏳ Starts in ${formatLiveTestCountdown(secsUntil)}</span>`;
             actionBtn = `<button class="btn btn-primary btn-sm" style="background:#d97706; border-color:#d97706;" onclick="openLiveBatchContestLobby('${lt.id}')"><i class="fa-solid fa-hourglass-start"></i> Enter Lobby</button>`;
           } else if (isLiveNow) {
             const secsLeft = Math.max(0, Math.floor((eMs - nowMs) / 1000));
-            const mLeft = Math.floor(secsLeft / 60);
-            const sLeft = String(secsLeft % 60).padStart(2, '0');
-            timeBadge = `<span style="color:#059669; font-size:11.5px; font-weight:800;">● LIVE NOW (${mLeft}:${sLeft} left)</span>`;
+            timeBadge = `<span class="mono-num" style="color:#059669; font-size:11.5px; font-weight:800;">● LIVE NOW (${formatLiveTestCountdown(secsLeft)} left)</span>`;
             actionBtn = `<div style="display:flex; gap:6px; flex-wrap:wrap;"><button class="btn btn-danger btn-sm" onclick="launchScheduledLiveTest('${lt.id}')"><i class="fa-solid fa-bolt"></i> Start Now</button>${announceState.announced ? `<button class="btn btn-secondary btn-sm" onclick="openLiveBatchMeritListModal('${lt.id}')"><i class="fa-solid fa-trophy"></i> Live Ranks</button>` : ''}</div>`;
           } else {
             timeBadge = `<span style="color:var(--text-muted); font-size:11.5px; font-weight:700;">Ended (${new Date(eMs).toLocaleTimeString([], {hour:'2-digit', minute:'2-digit'})})</span>`;
@@ -750,6 +748,25 @@ export function renderLiveTestsEverywhere() {
 
       if (portalState.activeTab === 'livetests') {
         renderDedicatedLiveTestsTab();
+      }
+
+      // Keep Live Test countdown timers ticking live every 1 second whenever an active or upcoming test exists
+      const hasTickingTest = list.some(lt => {
+        const eMs = new Date(lt.endTime).getTime();
+        return !isNaN(eMs) && nowMs < eMs;
+      });
+      if (hasTickingTest && !window._rpLiveTestSecondTicker) {
+        window._rpLiveTestSecondTicker = setInterval(() => {
+          const activeTabs = ['dashboard', 'livetests', 'audio', 'pitman', 'typingtest', 'cbttest'];
+          if (!portalState.currentUser || !activeTabs.includes(portalState.activeTab)) return;
+          if (document.hidden) return;
+          const modal = document.getElementById('active-test-modal');
+          if (modal && modal.style.display === 'flex') return;
+          renderLiveTestsEverywhere();
+        }, 1000);
+      } else if (!hasTickingTest && window._rpLiveTestSecondTicker) {
+        clearInterval(window._rpLiveTestSecondTicker);
+        window._rpLiveTestSecondTicker = null;
       }
     }
 
@@ -1769,13 +1786,15 @@ export async function openPdfModal(pdfUrl, title) {
               _storePdfBytesInCache(pdfCacheKey, bytes);
               pdfSource = { data: bytes.slice(0) };
             } else if (isHttpUrl && protectedProxyUrl.startsWith('/api/media-proxy')) {
-              // 1. Primary (Page-Wise Streaming): Stream PDF via PDF.js HTTP Range chunks so Page 1 opens immediately
-              // even for 30MB-150MB PDFs while remaining pages load lazily & in background.
+              // 1. Primary (Page-Wise Streaming): Stream PDF via PDF.js HTTP Range/Stream chunks so Page 1 opens fast
+              // even for 10MB-100MB+ PDFs while remaining pages load lazily & cache on disk on the server.
               const statusMsgEl = document.getElementById('custom-pdf-status-msg');
+              const formatMb = (bytes) => (Number(bytes || 0) / (1024 * 1024)).toFixed(1);
+              let knownByteLength = 0;
               try {
                 const streamTask = pdfjsLib.getDocument({
                   url: protectedProxyUrl,
-                  rangeChunkSize: 131072,
+                  rangeChunkSize: 262144,
                   disableAutoFetch: true,
                   disableStream: false,
                   disableRange: false,
@@ -1784,9 +1803,14 @@ export async function openPdfModal(pdfUrl, title) {
                   cMapPacked: true
                 });
                 streamTask.onProgress = (prog) => {
-                  if (statusMsgEl && prog && prog.total > 0) {
-                    const pct = Math.min(99, Math.round((prog.loaded / prog.total) * 100));
-                    statusMsgEl.innerHTML = `<i class="fa-solid fa-spinner fa-spin"></i> Opening Page 1 (Streaming PDF ${pct}%)...`;
+                  if (statusMsgEl && prog) {
+                    if (prog.total > 0) {
+                      knownByteLength = prog.total;
+                      const pct = Math.min(99, Math.round((prog.loaded / prog.total) * 100));
+                      statusMsgEl.innerHTML = `<i class="fa-solid fa-spinner fa-spin"></i> Loading Page 1 (${formatMb(prog.loaded)} / ${formatMb(prog.total)} MB • ${pct}%)...`;
+                    } else if (prog.loaded > 0) {
+                      statusMsgEl.innerHTML = `<i class="fa-solid fa-spinner fa-spin"></i> Streaming PDF (${formatMb(prog.loaded)} MB received)...`;
+                    }
                   }
                 };
                 customPdfDoc = await streamTask.promise;
@@ -1795,25 +1819,63 @@ export async function openPdfModal(pdfUrl, title) {
                 customPdfDoc = null;
               }
 
-              // 2. Fallback: Full server-proxy byte fetch (for upstream hosts that don't support byte-range properly)
+              // 2. Fallback: Single-pass streaming fetch (with live MB progress & AbortController timeout)
+              // Server tees full 200 downloads to disk cache so reopening is instant (<5ms) even for 50MB PDFs!
               if (!customPdfDoc) {
                 try {
-                  if (statusMsgEl) statusMsgEl.innerHTML = `<i class="fa-solid fa-spinner fa-spin"></i> Loading Protected PDF Document...`;
-                  const pResp = await fetch(protectedProxyUrl, { credentials: 'same-origin' });
+                  if (statusMsgEl) statusMsgEl.innerHTML = `<i class="fa-solid fa-spinner fa-spin"></i> Downloading Large PDF (Single-Pass Stream)...`;
+                  const pdfCtrl = new AbortController();
+                  const pdfTimer = setTimeout(() => pdfCtrl.abort(), 90000);
+                  const pResp = await fetch(protectedProxyUrl, { credentials: 'same-origin', signal: pdfCtrl.signal });
                   if (pResp.ok) {
-                    const ab = await pResp.arrayBuffer();
-                    if (ab && ab.byteLength > 64) {
-                      const bytes = new Uint8Array(ab);
-                      _storePdfBytesInCache(pdfCacheKey, bytes);
-                      pdfSource = { data: bytes.slice(0) };
+                    const totalBytes = Number(pResp.headers.get('content-length') || 0);
+                    knownByteLength = totalBytes || knownByteLength;
+                    let bytes = null;
+                    if (pResp.body && typeof pResp.body.getReader === 'function') {
+                      const reader = pResp.body.getReader();
+                      const chunks = [];
+                      let received = 0;
+                      while (true) {
+                        const { done, value } = await reader.read();
+                        if (done) break;
+                        if (value) {
+                          chunks.push(value);
+                          received += value.byteLength;
+                          if (statusMsgEl) {
+                            statusMsgEl.innerHTML = totalBytes > 0
+                              ? `<i class="fa-solid fa-spinner fa-spin"></i> Opening PDF (${formatMb(received)} / ${formatMb(totalBytes)} MB • ${Math.min(99, Math.round((received / totalBytes) * 100))}%)...`
+                              : `<i class="fa-solid fa-spinner fa-spin"></i> Opening PDF (${formatMb(received)} MB received)...`;
+                          }
+                        }
+                      }
+                      const merged = new Uint8Array(received);
+                      let offset = 0;
+                      for (const c of chunks) {
+                        merged.set(c, offset);
+                        offset += c.byteLength;
+                      }
+                      bytes = merged;
+                    } else {
+                      const ab = await pResp.arrayBuffer();
+                      if (ab && ab.byteLength > 64) bytes = new Uint8Array(ab);
                     }
+                    clearTimeout(pdfTimer);
+                    if (bytes && bytes.byteLength > 64) {
+                      if (bytes.byteLength <= 18 * 1024 * 1024) {
+                        _storePdfBytesInCache(pdfCacheKey, bytes);
+                      }
+                      pdfSource = { data: bytes };
+                    }
+                  } else {
+                    clearTimeout(pdfTimer);
                   }
                 } catch (_serverProxyErr) {}
               }
 
-              // 3. Secondary fallback for Google Drive: Apps Script server-side base64 proxy (still zero client Drive cookies)
-              if (!customPdfDoc && !pdfSource && isGoogleDrive) {
+              // 3. Secondary fallback for small Google Drive PDFs ONLY (<9MB; Apps Script JSON cap is ~10MB)
+              if (!customPdfDoc && !pdfSource && isGoogleDrive && (!knownByteLength || knownByteLength < 9 * 1024 * 1024)) {
                 try {
+                  if (statusMsgEl) statusMsgEl.innerHTML = `<i class="fa-solid fa-spinner fa-spin"></i> Fetching via Cloud Relay...`;
                   const proxyRes = await apiCall('getDriveFileBase64', { fileUrl: rawUrl, url: rawUrl }, true);
                   if (proxyRes && proxyRes.success && proxyRes.base64) {
                     const binStr = atob(proxyRes.base64);
@@ -1868,6 +1930,26 @@ export async function openPdfModal(pdfUrl, title) {
         }
       } catch (err) {
         console.warn('PDF Canvas fallback activated:', err);
+      }
+
+      // Ultimate fallback for huge (>20MB) or non-standard PDFs: render directly inside native browser PDF viewer via same-origin proxy
+      if (isHttpUrl && protectedProxyUrl.startsWith('/api/media-proxy')) {
+        const statusMsg = document.getElementById('custom-pdf-status-msg');
+        const canvasEl = document.getElementById('custom-pdf-canvas');
+        const containerEl = canvasEl ? canvasEl.parentElement : null;
+        if (containerEl) {
+          if (statusMsg) statusMsg.style.display = 'none';
+          if (canvasEl) canvasEl.style.display = 'none';
+          const prevNative = document.getElementById('rp-native-pdf-fallback');
+          if (prevNative) prevNative.remove();
+          const obj = document.createElement('object');
+          obj.id = 'rp-native-pdf-fallback';
+          obj.type = 'application/pdf';
+          obj.data = `${protectedProxyUrl}#toolbar=0&navpanes=0&view=FitH`;
+          obj.style.cssText = 'width:100%; height:78vh; min-height:520px; border:none; border-radius:8px; background:#fff;';
+          containerEl.appendChild(obj);
+          return;
+        }
       }
 
       const statusMsg = document.getElementById('custom-pdf-status-msg');
@@ -2989,8 +3071,88 @@ function _getActiveAudioBoundsForBar(audioEl) {
       return { baseStart, baseEnd, baseDuration, startSec, effectiveEnd, clipDuration, rawTotal };
     }
 
+window.__rpDictationScrubbing = false;
+window.__rpDictationVirtualProgress = {
+      mode: 'html5',
+      elapsedSec: 0,
+      totalSec: 0,
+      lastTickMs: 0,
+      ytCurrentSec: 0,
+      ytDurationSec: 0
+    };
+
+if (!window.__rpYtInfoMessageListenerAttached) {
+      window.__rpYtInfoMessageListenerAttached = true;
+      window.addEventListener('message', (ev) => {
+        try {
+          if (!ev || typeof ev.data !== 'string') return;
+          if (!ev.origin || !/youtube\.com|youtube-nocookie\.com/i.test(ev.origin)) return;
+          const parsed = JSON.parse(ev.data);
+          if (parsed && parsed.event === 'infoDelivery' && parsed.info) {
+            const vp = window.__rpDictationVirtualProgress;
+            if (typeof parsed.info.currentTime === 'number' && isFinite(parsed.info.currentTime)) {
+              vp.ytCurrentSec = parsed.info.currentTime;
+            }
+            if (typeof parsed.info.duration === 'number' && isFinite(parsed.info.duration) && parsed.info.duration > 0) {
+              vp.ytDurationSec = parsed.info.duration;
+            }
+            if (parsed.info.playerState === 1) {
+              window.__rpYtDictationPlaying = true;
+            } else if (parsed.info.playerState === 2 || parsed.info.playerState === 0) {
+              window.__rpYtDictationPlaying = false;
+            }
+          }
+        } catch (_ytMsgErr) {}
+      });
+    }
+
+window.ensureDictationProgressTicker = function() {
+      if (window._rpDictationProgressTicker) return;
+      window._rpDictationProgressTicker = setInterval(() => {
+        const scrubEl = document.getElementById('stenoshala-trimmed-scrub-bar');
+        const modal = document.getElementById('active-test-modal');
+        if (!scrubEl || !modal || modal.style.display === 'none') {
+          clearInterval(window._rpDictationProgressTicker);
+          window._rpDictationProgressTicker = null;
+          return;
+        }
+        window.updateDictationClipDurationDisplay();
+      }, 150);
+    };
+
+window.toggleDictationAdvancedDrawer = function() {
+      const box = document.getElementById('stenoshala-advanced-acoustics-drawer');
+      const btn = document.getElementById('btn-toggle-dictation-advanced');
+      if (!box) return;
+      const opening = (box.style.display === 'none' || !box.style.display);
+      box.style.display = opening ? 'grid' : 'none';
+      if (btn) {
+        btn.innerHTML = opening
+          ? '<i class="fa-solid fa-chevron-up"></i> Hide Acoustics &amp; Loop Settings'
+          : '<i class="fa-solid fa-sliders"></i> Acoustics, Multi-Speaker &amp; Loop Settings';
+      }
+    };
+
+window.switchDictationWordControlMode = function(mode) {
+      const m = mode === 'range' ? 'range' : 'autopause';
+      window.__rpDictationWordControlMode = m;
+      const paneAuto = document.getElementById('dict-word-pane-autopause');
+      const paneRange = document.getElementById('dict-word-pane-range');
+      const btnAuto = document.getElementById('btn-word-mode-autopause');
+      const btnRange = document.getElementById('btn-word-mode-range');
+      if (paneAuto) paneAuto.style.display = m === 'autopause' ? 'flex' : 'none';
+      if (paneRange) paneRange.style.display = m === 'range' ? 'flex' : 'none';
+      if (btnAuto) {
+        btnAuto.className = m === 'autopause' ? 'btn btn-primary btn-sm' : 'btn btn-secondary btn-sm';
+      }
+      if (btnRange) {
+        btnRange.className = m === 'range' ? 'btn btn-primary btn-sm' : 'btn btn-secondary btn-sm';
+      }
+    };
+
 window.updateDictationClipDurationDisplay = function(audioElArg) {
       const audioEl = audioElArg || document.getElementById('stenoshala-dictation-audio');
+      const ytIframe = document.getElementById('stenoshala-youtube-audio');
       const clockEl = document.getElementById('stenoshala-clip-live-clock');
       const totalEl = document.getElementById('stenoshala-clip-total-clock');
       const scrubEl = document.getElementById('stenoshala-trimmed-scrub-bar');
@@ -2998,36 +3160,94 @@ window.updateDictationClipDurationDisplay = function(audioElArg) {
       const snapHintEl = document.getElementById('stenoshala-snap-range-hint');
       const fmt = (s) => (typeof window.formatMediaClipSec === 'function' ? window.formatMediaClipSec(s) : `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`);
 
-      const b = _getActiveAudioBoundsForBar(audioEl);
-      const curRel = audioEl ? Math.max(0, (audioEl.currentTime || 0) - b.startSec) : 0;
-      const clampedRel = b.clipDuration !== null ? Math.min(curRel, b.clipDuration) : curRel;
+      const voiceMode = document.getElementById('tts-voice-mode-select')?.value || 'cloud_url';
+      const isTtsActive = Boolean(('speechSynthesis' in window) && (window.speechSynthesis.speaking || voiceMode === 'human' || voiceMode === 'computer'));
+      const vp = window.__rpDictationVirtualProgress;
+      const nowMs = Date.now();
+      const dtSec = vp.lastTickMs > 0 ? Math.min(1.0, Math.max(0, (nowMs - vp.lastTickMs) / 1000)) : 0;
+      vp.lastTickMs = nowMs;
 
+      const wordsLen = Math.max(1, (portalState.currentReferenceText || '').trim().split(/\s+/).filter(Boolean).length);
+      const activeWpm = Math.max(40, Math.min(250, Number(currentDictationWpm || 80)));
+      const estimatedTotalSec = Math.max(10, (wordsLen / activeWpm) * 60);
+
+      let curRel = 0;
+      let totalDur = null;
+
+      if (isTtsActive && (!audioEl || audioEl.paused)) {
+        vp.mode = 'tts';
+        if (!vp.totalSec || vp.totalSec < 5) vp.totalSec = estimatedTotalSec;
+        if ('speechSynthesis' in window && window.speechSynthesis.speaking && !window.speechSynthesis.paused) {
+          vp.elapsedSec = Math.min(vp.totalSec, (vp.elapsedSec || 0) + dtSec);
+        }
+        curRel = vp.elapsedSec || 0;
+        totalDur = vp.totalSec;
+      } else if (ytIframe && !audioEl) {
+        vp.mode = 'youtube';
+        const b = _getActiveAudioBoundsForBar(null);
+        const ytDur = vp.ytDurationSec > 0 ? vp.ytDurationSec : (b.clipDuration || estimatedTotalSec);
+        totalDur = b.clipDuration !== null ? b.clipDuration : ytDur;
+        if (vp.ytCurrentSec > 0) {
+          curRel = Math.max(0, vp.ytCurrentSec - b.startSec);
+          vp.elapsedSec = curRel;
+        } else {
+          if (window.__rpYtDictationPlaying) {
+            vp.elapsedSec = Math.min(totalDur, (vp.elapsedSec || 0) + dtSec);
+          }
+          curRel = vp.elapsedSec || 0;
+        }
+      } else {
+        vp.mode = 'html5';
+        const b = _getActiveAudioBoundsForBar(audioEl);
+        curRel = audioEl ? Math.max(0, (audioEl.currentTime || 0) - b.startSec) : 0;
+        totalDur = b.clipDuration;
+        if ((!totalDur || !isFinite(totalDur)) && audioEl && !audioEl.paused && curRel > 0) {
+          totalDur = Math.max(estimatedTotalSec, curRel + 5);
+        }
+        if (snapHintEl && b.baseDuration !== null) {
+          const relS = Math.max(0, b.startSec - b.baseStart);
+          const relE = b.effectiveEnd !== null ? Math.max(relS, b.effectiveEnd - b.baseStart) : b.baseDuration;
+          snapHintEl.textContent = `Duration: ${fmt(Math.max(0, relE - relS))}`;
+        }
+      }
+
+      const clampedRel = (totalDur !== null && isFinite(totalDur)) ? Math.min(curRel, totalDur) : curRel;
       if (clockEl) clockEl.textContent = fmt(clampedRel);
-      if (totalEl) totalEl.textContent = b.clipDuration !== null ? fmt(b.clipDuration) : '--:--';
+      if (totalEl) totalEl.textContent = (totalDur !== null && isFinite(totalDur) && totalDur > 0) ? fmt(totalDur) : '--:--';
 
-      if (scrubEl && b.clipDuration && b.clipDuration > 0) {
-        const pct = Math.max(0, Math.min(100, (clampedRel / b.clipDuration) * 100));
-        if (document.activeElement !== scrubEl) {
+      if (scrubEl && totalDur && isFinite(totalDur) && totalDur > 0) {
+        const pct = Math.max(0, Math.min(100, (clampedRel / totalDur) * 100));
+        if (!window.__rpDictationScrubbing) {
           scrubEl.value = String(Math.round(pct * 10));
         }
         if (fillEl) fillEl.style.width = `${pct.toFixed(2)}%`;
       }
-      if (snapHintEl && b.baseDuration !== null) {
-        const relS = Math.max(0, b.startSec - b.baseStart);
-        const relE = b.effectiveEnd !== null ? Math.max(relS, b.effectiveEnd - b.baseStart) : b.baseDuration;
-        snapHintEl.textContent = `Duration: ${fmt(Math.max(0, relE - relS))}`;
-      }
     };
 
 window.seekDictationTrimmedTimeBar = function(sliderVal) {
-      const audioEl = document.getElementById('stenoshala-dictation-audio');
-      if (!audioEl) return;
-      const b = _getActiveAudioBoundsForBar(audioEl);
-      if (!b.clipDuration || b.clipDuration <= 0) return;
       const frac = Math.max(0, Math.min(1, Number(sliderVal || 0) / 1000));
-      const targetAbs = b.startSec + frac * b.clipDuration;
-      try { audioEl.currentTime = targetAbs; } catch (e) {}
-      window.updateDictationClipDurationDisplay(audioEl);
+      const audioEl = document.getElementById('stenoshala-dictation-audio');
+      const ytIframe = document.getElementById('stenoshala-youtube-audio');
+      if (audioEl && !audioEl.dataset.useTtsFallback) {
+        const b = _getActiveAudioBoundsForBar(audioEl);
+        if (!b.clipDuration || b.clipDuration <= 0) return;
+        const targetAbs = b.startSec + frac * b.clipDuration;
+        try { audioEl.currentTime = targetAbs; } catch (e) {}
+        window.updateDictationClipDurationDisplay(audioEl);
+        return;
+      }
+      if (ytIframe) {
+        const b = _getActiveAudioBoundsForBar(null);
+        const vp = window.__rpDictationVirtualProgress;
+        const dur = b.clipDuration || vp.ytDurationSec || vp.totalSec || 0;
+        if (dur > 0) {
+          const targetAbs = b.startSec + frac * dur;
+          vp.elapsedSec = frac * dur;
+          vp.ytCurrentSec = targetAbs;
+          sendYouTubeAudioCommand('seekTo', [targetAbs, true]);
+          window.updateDictationClipDurationDisplay();
+        }
+      }
     };
 
 window.toggleDictationSnapDrawer = function() {
@@ -3625,6 +3845,39 @@ export function playOrVerifyStenoshalaDictationAudio(action = 'play', options = 
       const statusBadge = document.getElementById('stenoshala-audio-verify-status');
       const dictAudio = document.getElementById('stenoshala-dictation-audio');
       const ytIframe = document.getElementById('stenoshala-youtube-audio');
+      const voiceMode = document.getElementById('tts-voice-mode-select')?.value || 'cloud_url';
+
+      if (action === 'stop') {
+        cancelPreAudioStartAutoBeep();
+        stopWordPauseYouTubeTimer();
+        window.__rpYtDictationPlaying = false;
+        if (dictAudio) {
+          try { dictAudio.pause(); } catch (e) {}
+          const clipStart = Number(dictAudio.dataset.clipStartSec || 0) || 0;
+          try { dictAudio.currentTime = clipStart; } catch (e) {}
+        }
+        if (ytIframe) {
+          sendYouTubeAudioCommand('stopVideo');
+        }
+        if ('speechSynthesis' in window) {
+          try { window.speechSynthesis.cancel(); } catch (e) {}
+        }
+        if (window.__rpDictationVirtualProgress) {
+          window.__rpDictationVirtualProgress.elapsedSec = 0;
+          window.__rpDictationVirtualProgress.ytCurrentSec = 0;
+        }
+        if (window.__rpWordPauseState) {
+          window.__rpWordPauseState.wordsElapsed = 0;
+          window.__rpWordPauseState.ttsWordsSpoken = 0;
+          window.__rpWordPauseState.pausedAtLimit = false;
+        }
+        window.updateDictationClipDurationDisplay(dictAudio);
+        if (statusBadge) {
+          statusBadge.style.color = 'var(--text-muted)';
+          statusBadge.innerHTML = `<i class="fa-solid fa-stop"></i> Stopped`;
+        }
+        return;
+      }
 
       if (action === 'pause') {
         cancelPreAudioStartAutoBeep();
@@ -3637,7 +3890,7 @@ export function playOrVerifyStenoshalaDictationAudio(action = 'play', options = 
         }
         if (statusBadge) {
           statusBadge.style.color = '#d97706';
-          statusBadge.innerHTML = `<i class="fa-solid fa-pause"></i> Audio Paused`;
+          statusBadge.innerHTML = `<i class="fa-solid fa-pause"></i> Paused`;
         }
         return;
       }
@@ -3656,10 +3909,40 @@ export function playOrVerifyStenoshalaDictationAudio(action = 'play', options = 
         if (html5Playing || ttsPlaying || ytPlaying) {
           if (statusBadge) {
             statusBadge.style.color = '#16a34a';
-            statusBadge.innerHTML = `<i class="fa-solid fa-volume-high"></i> Already Playing (${currentDictationWpm || 80} WPM)`;
+            statusBadge.innerHTML = `<i class="fa-solid fa-volume-high"></i> Playing (${currentDictationWpm || 80} WPM)`;
           }
           return;
         }
+      }
+
+      // If Human or Computer Voice (TTS) is selected in the unified Voice Source selector, route directly to TTS
+      if (voiceMode === 'human' || voiceMode === 'computer') {
+        if (action === 'play' && 'speechSynthesis' in window && window.speechSynthesis.paused) {
+          window.speechSynthesis.resume();
+          window.ensureDictationProgressTicker();
+          if (statusBadge) {
+            statusBadge.style.color = '#16a34a';
+            statusBadge.innerHTML = `<i class="fa-solid fa-volume-high"></i> Speaking (${currentDictationWpm || 80} WPM)`;
+          }
+          return;
+        }
+        if (action === 'replay' && window.__rpDictationVirtualProgress) {
+          window.__rpDictationVirtualProgress.elapsedSec = 0;
+        }
+        if (!skipAutoBeep) {
+          stopOtherDictationSources('none');
+          playPreAudioStartAutoBeep(() => {
+            playOrVerifyStenoshalaDictationAudio(action, { skipAutoBeep: true });
+          });
+          return;
+        }
+        if (window.__rpDictationVirtualProgress) {
+          window.__rpDictationVirtualProgress.elapsedSec = 0;
+          window.__rpDictationVirtualProgress.lastTickMs = Date.now();
+        }
+        window.ensureDictationProgressTicker();
+        startTtsDictationSpeech({ forceSpeechSynthesis: true, skipAutoBeep: true });
+        return;
       }
 
       if (!skipAutoBeep && (action === 'play' || action === 'replay')) {
@@ -3672,11 +3955,18 @@ export function playOrVerifyStenoshalaDictationAudio(action = 'play', options = 
         return;
       }
 
+      window.ensureDictationProgressTicker();
+
       if (action === 'replay') {
         if (window.__rpWordPauseState) {
           window.__rpWordPauseState.wordsElapsed = 0;
           window.__rpWordPauseState.ttsWordsSpoken = 0;
           window.__rpWordPauseState.pausedAtLimit = false;
+        }
+        if (window.__rpDictationVirtualProgress) {
+          window.__rpDictationVirtualProgress.elapsedSec = 0;
+          window.__rpDictationVirtualProgress.ytCurrentSec = 0;
+          window.__rpDictationVirtualProgress.lastTickMs = Date.now();
         }
         if (ytIframe) {
           stopOtherDictationSources('youtube');
@@ -3684,12 +3974,13 @@ export function playOrVerifyStenoshalaDictationAudio(action = 'play', options = 
           if (vidId) {
             restartYouTubeAudio(vidId);
             sendYouTubeAudioCommand('setPlaybackQuality', ['tiny']);
+            try { ytIframe.contentWindow.postMessage(JSON.stringify({ event: 'listening' }), '*'); } catch (_e) {}
             window.__rpYtDictationPlaying = true;
             startWordPauseYouTubeTimer();
           }
           if (statusBadge) {
             statusBadge.style.color = '#16a34a';
-            statusBadge.innerHTML = `<i class="fa-solid fa-bolt"></i> Low-Bitrate Audio Stream Replaying (${currentDictationWpm || 80} WPM)`;
+            statusBadge.innerHTML = `<i class="fa-solid fa-bolt"></i> Audio Replaying (${currentDictationWpm || 80} WPM)`;
           }
           return;
         }
@@ -3702,7 +3993,7 @@ export function playOrVerifyStenoshalaDictationAudio(action = 'play', options = 
           dictAudio.play().then(() => {
             if (statusBadge) {
               statusBadge.style.color = '#16a34a';
-              statusBadge.innerHTML = `<i class="fa-solid fa-volume-high"></i> Voice Stream Playing (${currentDictationWpm || 80} WPM • Low-Bitrate Mode)`;
+              statusBadge.innerHTML = `<i class="fa-solid fa-volume-high"></i> Playing (${currentDictationWpm || 80} WPM)`;
             }
           }).catch(() => {
             startTtsDictationSpeech({ forceSpeechSynthesis: true, skipAutoBeep: true });
@@ -3717,11 +4008,15 @@ export function playOrVerifyStenoshalaDictationAudio(action = 'play', options = 
         stopOtherDictationSources('youtube');
         sendYouTubeAudioCommand('setPlaybackQuality', ['tiny']);
         sendYouTubeAudioCommand('playVideo');
+        try { ytIframe.contentWindow.postMessage(JSON.stringify({ event: 'listening' }), '*'); } catch (_e) {}
+        if (window.__rpDictationVirtualProgress) {
+          window.__rpDictationVirtualProgress.lastTickMs = Date.now();
+        }
         window.__rpYtDictationPlaying = true;
         startWordPauseYouTubeTimer();
         if (statusBadge) {
           statusBadge.style.color = '#16a34a';
-          statusBadge.innerHTML = `<i class="fa-brands fa-youtube"></i> Video-to-Audio Low-Bitrate (144p/0fps Audio-Only) Playing (${currentDictationWpm || 80} WPM)`;
+          statusBadge.innerHTML = `<i class="fa-brands fa-youtube"></i> Audio Playing (${currentDictationWpm || 80} WPM)`;
         }
         return;
       }
@@ -4495,221 +4790,217 @@ export function startAudioDictationTestById(id) {
             </div>
           </div>
 
-          <!-- ROW 1: CLEAN 2-COLUMN AUDIO PLAYER & VOICE/ACOUSTICS STUDIO -->
-          <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 460px), 1fr)); gap: 16px; align-items: stretch;">
-
-            <!-- PANEL 1: Seamless Audio Player, Integrated Time Bar & Speed Controls -->
-            <div style="background: var(--surface); padding: 18px; border-radius: 14px; border: 1px solid var(--border); display: flex; flex-direction: column; justify-content: space-between; gap: 12px;">
-              <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; padding-bottom: 10px; border-bottom: 1px solid var(--border);">
-                <span style="font-size: 13.5px; font-weight: 800; color: var(--secondary);">
-                  <i class="fa-solid fa-headphones" style="color: var(--primary);"></i> 1. Audio Player &amp; Speed Control
-                </span>
+          <!-- BLOCK 1: UNIFIED MASTER DICTATION CONSOLE (Single Transport, Live Moving Progress Bar, Speed & Voice Source) -->
+          <div style="background: var(--surface); padding: 16px 18px; border-radius: 14px; border: 1px solid var(--border); display: flex; flex-direction: column; gap: 12px;">
+            <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; padding-bottom: 10px; border-bottom: 1px solid var(--border);">
+              <span style="font-size: 13.5px; font-weight: 800; color: var(--secondary);">
+                <i class="fa-solid fa-headphones" style="color: var(--primary);"></i> 1. Dictation Player &amp; Speed Control
+              </span>
+              <div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap;">
                 <span id="stenoshala-audio-verify-status" style="font-size: 11.5px; font-weight: 700; color: #059669;">
                   ${mediaInfo.label} Ready
                 </span>
-              </div>
-
-              <!-- Hidden Native Audio Engine (keeps seamless time bar free of uncut offsets) -->
-              <div id="stenoshala-dynamic-media-mount" style="position:relative;">
-                ${isYouTube && ytVideoId ? `
-                  <iframe id="stenoshala-youtube-audio" data-yt-id="${ytVideoId}" src="https://www.youtube.com/embed/${ytVideoId}?autoplay=0&enablejsapi=1&vq=tiny&playsinline=1&controls=0${ytClipQuery}&origin=${encodeURIComponent(window.location.origin)}" style="width:1px; height:1px; opacity:0; position:absolute; pointer-events:none; border:none;" allow="autoplay"></iframe>
-                ` : `
-                  <audio id="stenoshala-dictation-audio" preload="metadata" data-video-converted-to-audio="${mediaInfo.isVideoConverted ? 'true' : 'false'}" ${!isDirectMediaUrl ? 'data-use-tts-fallback="true"' : ''} controlsList="nodownload" oncontextmenu="return false;" style="display:none;">
-                    ${isDirectMediaUrl ? `<source src="${audioFileUrl}">` : ''}
-                  </audio>
-                `}
-              </div>
-
-              <!-- Seamless Custom Time Bar (Shows 00:00 to Duration cleanly + Inline Adjust Snap toggle) -->
-              <div style="background: var(--background); border: 1px solid var(--border); border-radius: 12px; padding: 12px 14px; display: flex; flex-direction: column; gap: 10px;">
-                <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
-                  <button type="button" class="btn btn-success btn-sm" style="min-width: 78px; font-weight: 800;" onclick="playOrVerifyStenoshalaDictationAudio('play')"><i class="fa-solid fa-play"></i> Play</button>
-                  <button type="button" class="btn btn-warning btn-sm" style="min-width: 78px; font-weight: 800;" onclick="playOrVerifyStenoshalaDictationAudio('pause')"><i class="fa-solid fa-pause"></i> Pause</button>
-                  <button type="button" class="btn btn-secondary btn-sm" onclick="playOrVerifyStenoshalaDictationAudio('replay')" title="Restart from 00:00"><i class="fa-solid fa-rotate-right"></i></button>
-                  <button type="button" class="btn btn-secondary btn-sm" onclick="rewindAudioDictationByPedal(3)" title="Rewind 3s (Alt+Left / F7)">-3s</button>
-                  <div style="margin-left: auto; display: flex; align-items: center; gap: 6px;">
-                    <span id="stenoshala-snap-range-hint" class="mono-num" style="font-size: 11px; font-weight: 700; color: var(--text-muted);"></span>
-                    <button type="button" class="btn btn-secondary btn-sm" style="padding: 4px 9px; font-size: 11px; font-weight: 700;" onclick="toggleDictationSnapDrawer()" title="Adjust custom playback range inside this audio">
-                      <i class="fa-solid fa-sliders"></i> Adjust Snap
-                    </button>
-                  </div>
-                </div>
-
-                <!-- Seamless Scrub Bar (00:00 .. Duration) -->
-                <div style="display: flex; align-items: center; gap: 10px;">
-                  <span id="stenoshala-clip-live-clock" class="mono-num" style="font-size: 11.5px; font-weight: 800; color: var(--primary); min-width: 38px;">00:00</span>
-                  <div style="position: relative; flex: 1; height: 22px; display: flex; align-items: center;">
-                    <div style="position: absolute; left: 0; right: 0; height: 6px; border-radius: 999px; background: rgba(148,163,184,0.28); overflow: hidden;">
-                      <div id="stenoshala-trimmed-scrub-fill" style="height: 100%; width: 0%; background: linear-gradient(90deg, #2563eb, #06b6d4); border-radius: 999px;"></div>
-                    </div>
-                    <input type="range" id="stenoshala-trimmed-scrub-bar" min="0" max="1000" value="0" oninput="seekDictationTrimmedTimeBar(this.value)" style="position: relative; z-index: 2; width: 100%; margin: 0; accent-color: #2563eb; cursor: pointer; background: transparent;">
-                  </div>
-                  <span id="stenoshala-clip-total-clock" class="mono-num" style="font-size: 11.5px; font-weight: 800; color: var(--text-muted); min-width: 38px; text-align: right;">--:--</span>
-                </div>
-
-                <!-- Inline Collapsible Adjust Snap Drawer inside Time Bar -->
-                <div id="stenoshala-inline-snap-drawer" style="display: none; align-items: center; gap: 6px; flex-wrap: wrap; padding-top: 8px; border-top: 1px dashed var(--border);">
-                  <span style="font-size: 11px; font-weight: 800; color: var(--secondary);">Custom Range:</span>
-                  <div style="display: inline-flex; align-items: center; gap: 3px;">
-                    <input type="text" id="stenoshala-user-clip-start" value="" placeholder="00:00" style="width: 68px; margin: 0; padding: 3px 6px; font-size: 11px; font-weight: 700; min-height: 26px;" title="Start Time (MM:SS)">
-                    <button type="button" class="btn btn-secondary btn-sm" style="padding: 2px 6px; min-height: 26px; font-size: 10px;" onclick="setUserDictationClipPointFromCurrent('start')">Now</button>
-                  </div>
-                  <span style="color: var(--text-muted); font-weight: 700;">to</span>
-                  <div style="display: inline-flex; align-items: center; gap: 3px;">
-                    <input type="text" id="stenoshala-user-clip-end" value="" placeholder="End" style="width: 68px; margin: 0; padding: 3px 6px; font-size: 11px; font-weight: 700; min-height: 26px;" title="End Time (MM:SS)">
-                    <button type="button" class="btn btn-secondary btn-sm" style="padding: 2px 6px; min-height: 26px; font-size: 10px;" onclick="setUserDictationClipPointFromCurrent('end')">Now</button>
-                  </div>
-                  <button type="button" class="btn btn-primary btn-sm" style="padding: 3px 9px; min-height: 26px; font-size: 10.5px; font-weight: 800;" onclick="applyUserDictationClipSnap()"><i class="fa-solid fa-check"></i> Apply</button>
-                  <button type="button" class="btn btn-secondary btn-sm" style="padding: 3px 8px; min-height: 26px; font-size: 10.5px;" onclick="resetUserDictationClipSnap()">Reset</button>
-                </div>
-              </div>
-
-              <!-- Speed WPM + Auto-Pause After N Words -->
-              <div style="display: flex; flex-direction: column; gap: 10px; background: var(--background); padding: 12px; border-radius: 12px; border: 1px solid var(--border);">
-                <div style="display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;">
-                  <label style="display: inline-flex; align-items: center; gap: 6px; cursor: pointer; font-weight: 700; font-size: 12px; color: var(--secondary); margin: 0;">
-                    <input type="checkbox" id="audio-tab-sync-wpm-toggle" ${window.isAudioSpeedSyncedWithWpm !== false ? 'checked' : ''} onchange="toggleSyncAudioSpeedWithWpm(this.checked)" style="width: 14px; height: 14px; accent-color: var(--primary); margin: 0;">
-                    <span>Target WPM Pace</span>
-                  </label>
-                  <div style="display: flex; align-items: center; gap: 5px;">
-                    <button type="button" class="btn btn-sm btn-secondary" onclick="stepDictationWpmBy5(-5)" style="padding: 4px 9px; font-size: 11px; font-weight: 800;">-5</button>
-                    <select id="audio-tab-target-wpm-select" onchange="setSyncedTargetWpmPace(this.value)" style="width: 108px; margin: 0; padding: 5px 8px; font-size: 12px; font-weight: 800;">
-                      ${[40, 50, 60, 65, 70, 75, 80, 85, 90, 95, 100, 105, 110, 115, 120, 125, 130, 140, 150, 160, 180, 200, 220, 250].map(w => `<option value="${w}" ${(currentDictationWpm || 80) === w ? 'selected' : ''}>${w} WPM</option>`).join('')}
-                    </select>
-                    <button type="button" class="btn btn-sm btn-secondary" onclick="stepDictationWpmBy5(5)" style="padding: 4px 9px; font-size: 11px; font-weight: 800;">+5</button>
-                    <span id="audio-wpm-sync-status-pill" class="mono-num" style="font-size: 11px; font-weight: 800; color: var(--primary); min-width: 56px; text-align: right;">${currentDictationWpm || 80} WPM</span>
-                  </div>
-                </div>
-                <div style="display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; padding-top: 8px; border-top: 1px dashed var(--border);">
-                  <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
-                    <label for="dictation-pause-after-words-input" style="font-size:11.5px; font-weight:700; color:var(--secondary); margin:0;">
-                      <i class="fa-solid fa-hand" style="color:#d97706;"></i> Auto-Pause After
-                    </label>
-                    <input type="number" id="dictation-pause-after-words-input" min="0" max="10000" step="10" placeholder="Words (e.g. 100)" value="${window.__rpWordPauseState?.targetWords > 0 ? window.__rpWordPauseState.targetWords : ''}" onchange="setDictationAutoPauseWords(this.value)" style="width:112px; margin:0; padding:4px 8px; font-size:11.5px; font-weight:700; min-height:28px;">
-                    <button type="button" class="btn btn-sm btn-secondary" style="padding:2px 7px; min-height:26px; font-size:10.5px;" onclick="setDictationAutoPauseWords(50)">50w</button>
-                    <button type="button" class="btn btn-sm btn-secondary" style="padding:2px 7px; min-height:26px; font-size:10.5px;" onclick="setDictationAutoPauseWords(100)">100w</button>
-                    <button type="button" class="btn btn-sm btn-secondary" style="padding:2px 7px; min-height:26px; font-size:10.5px;" onclick="setDictationAutoPauseWords(200)">200w</button>
-                    <button type="button" class="btn btn-sm btn-secondary" style="padding:2px 7px; min-height:26px; font-size:10.5px;" onclick="setDictationAutoPauseWords(0)">Off</button>
-                  </div>
-                  <span id="dictation-word-pause-status" class="mono-num" style="font-size:11px; font-weight:800; color:var(--text-muted);">${window.__rpWordPauseState?.targetWords > 0 ? `0 / ${window.__rpWordPauseState.targetWords} words` : 'Off'}</span>
-                </div>
-              </div>
-
-              <!-- Quick Drill Tools: A-B Loop & Pyramid Ramp -->
-              <div style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap;">
-                <button type="button" class="btn btn-sm btn-secondary" style="padding: 4px 9px; font-size: 11px;" onclick="setAudioAbLoopPoint('A')">Loop A: <span id="audio-ab-label-a" class="mono-num">--:--</span></button>
-                <button type="button" class="btn btn-sm btn-secondary" style="padding: 4px 9px; font-size: 11px;" onclick="setAudioAbLoopPoint('B')">Loop B: <span id="audio-ab-label-b" class="mono-num">--:--</span></button>
-                <button type="button" id="audio-ab-clear-btn" class="btn btn-sm btn-danger hidden" style="padding: 4px 8px; font-size: 10.5px;" onclick="clearAudioAbLoop()">Clear</button>
-                <button type="button" class="btn btn-sm btn-secondary" style="padding: 4px 9px; font-size: 11px;" onclick="togglePyramidSpeedRampMode()">Pyramid: <strong id="pyramid-drill-status-label">OFF</strong></button>
+                <span id="tts-live-status-badge" style="display: none;">Voice Ready</span>
               </div>
             </div>
 
-            <!-- PANEL 2: Voice Engine & Exam Hall Acoustics (No Custom Link, No Mic Recorder) -->
-            <div style="background: var(--surface); border: 1px solid var(--border); border-radius: 14px; padding: 18px; display: flex; flex-direction: column; justify-content: space-between; gap: 12px;">
-              <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; padding-bottom: 10px; border-bottom: 1px solid var(--border);">
-                <span style="font-size: 13.5px; font-weight: 800; color: var(--secondary);">
-                  <i class="fa-solid fa-sliders" style="color: var(--primary);"></i> 2. Voice Engine &amp; Hall Acoustics
-                </span>
-                <span id="tts-live-status-badge" style="font-size: 11px; font-weight: 700; color: #059669;">Voice Ready</span>
+            <!-- Hidden Native Audio Engine (keeps seamless custom time bar clean) -->
+            <div id="stenoshala-dynamic-media-mount" style="position:relative;">
+              ${isYouTube && ytVideoId ? `
+                <iframe id="stenoshala-youtube-audio" data-yt-id="${ytVideoId}" src="https://www.youtube.com/embed/${ytVideoId}?autoplay=0&enablejsapi=1&vq=tiny&playsinline=1&controls=0${ytClipQuery}&origin=${encodeURIComponent(window.location.origin)}" style="width:1px; height:1px; opacity:0; position:absolute; pointer-events:none; border:none;" allow="autoplay"></iframe>
+              ` : `
+                <audio id="stenoshala-dictation-audio" preload="metadata" data-video-converted-to-audio="${mediaInfo.isVideoConverted ? 'true' : 'false'}" ${!isDirectMediaUrl ? 'data-use-tts-fallback="true"' : ''} controlsList="nodownload" oncontextmenu="return false;" style="display:none;">
+                  ${isDirectMediaUrl ? `<source src="${audioFileUrl}">` : ''}
+                </audio>
+              `}
+            </div>
+
+            <!-- Single Master Transport + Voice Source + Speed Controls -->
+            <div style="display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px;">
+              <!-- ONE clean Play / Pause / Stop / Restart / -3s bar -->
+              <div style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap;">
+                <button type="button" class="btn btn-success btn-sm" style="min-width: 76px; font-weight: 800;" onclick="playOrVerifyStenoshalaDictationAudio('play')"><i class="fa-solid fa-play"></i> Play</button>
+                <button type="button" class="btn btn-warning btn-sm" style="min-width: 76px; font-weight: 800;" onclick="playOrVerifyStenoshalaDictationAudio('pause')"><i class="fa-solid fa-pause"></i> Pause</button>
+                <button type="button" class="btn btn-danger btn-sm" style="min-width: 72px; font-weight: 800;" onclick="playOrVerifyStenoshalaDictationAudio('stop')"><i class="fa-solid fa-stop"></i> Stop</button>
+                <button type="button" class="btn btn-secondary btn-sm" onclick="playOrVerifyStenoshalaDictationAudio('replay')" title="Restart from 00:00"><i class="fa-solid fa-rotate-right"></i></button>
+                <button type="button" class="btn btn-secondary btn-sm" onclick="rewindAudioDictationByPedal(3)" title="Rewind 3s (Alt+Left / F7)">-3s</button>
               </div>
 
-              <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 8px;">
-                <select id="tts-voice-mode-select" onchange="handlePassageSynthSourceModeChange(this.value)" style="margin: 0; font-size: 12px; font-weight: 700; padding: 7px 10px;">
-                  <option value="cloud_url" selected>Uploaded Official Audio</option>
-                  <option value="human">Natural Human Voice (TTS)</option>
-                  <option value="computer">Computer Precision Voice</option>
+              <!-- Voice Source & Target WPM Pace right beside transport -->
+              <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+                <select id="tts-voice-mode-select" onchange="handlePassageSynthSourceModeChange(this.value)" style="margin: 0; font-size: 12px; font-weight: 700; padding: 5px 10px; min-height: 32px; width: auto;" title="Select Dictation Voice Source">
+                  <option value="cloud_url" selected>Official Audio</option>
+                  <option value="human">Human Voice (TTS)</option>
+                  <option value="computer">Computer Voice (TTS)</option>
                 </select>
-                <select id="tts-punctuation-pause-mode-select" onchange="window.customPunctuationDictationMode=this.value; showToast('Punctuation Mode: ' + this.options[this.selectedIndex].text);" style="margin: 0; padding: 7px 10px; font-size: 12px; font-weight: 700;">
+                <div style="display: inline-flex; align-items: center; gap: 4px; background: var(--background); padding: 3px 8px; border-radius: 8px; border: 1px solid var(--border);">
+                  <input type="checkbox" id="audio-tab-sync-wpm-toggle" ${window.isAudioSpeedSyncedWithWpm !== false ? 'checked' : ''} onchange="toggleSyncAudioSpeedWithWpm(this.checked)" style="width: 14px; height: 14px; accent-color: var(--primary); margin: 0;" title="Sync playback speed to Target WPM">
+                  <button type="button" class="btn btn-sm btn-secondary" onclick="stepDictationWpmBy5(-5)" style="padding: 2px 7px; min-height: 24px; font-size: 11px; font-weight: 800;">-5</button>
+                  <select id="audio-tab-target-wpm-select" onchange="setSyncedTargetWpmPace(this.value)" style="width: 96px; margin: 0; padding: 3px 6px; min-height: 26px; font-size: 11.5px; font-weight: 800;">
+                    ${[40, 50, 60, 65, 70, 75, 80, 85, 90, 95, 100, 105, 110, 115, 120, 125, 130, 140, 150, 160, 180, 200, 220, 250].map(w => `<option value="${w}" ${(currentDictationWpm || 80) === w ? 'selected' : ''}>${w} WPM</option>`).join('')}
+                  </select>
+                  <button type="button" class="btn btn-sm btn-secondary" onclick="stepDictationWpmBy5(5)" style="padding: 2px 7px; min-height: 24px; font-size: 11px; font-weight: 800;">+5</button>
+                  <span id="audio-wpm-sync-status-pill" class="mono-num" style="font-size: 11px; font-weight: 800; color: var(--primary); min-width: 50px; text-align: right;">${currentDictationWpm || 80} WPM</span>
+                </div>
+              </div>
+            </div>
+            <select id="tts-wpm-speed-select" style="display: none;" onchange="setSyncedTargetWpmPace(this.value)">
+              ${[40, 50, 60, 65, 70, 75, 80, 85, 90, 95, 100, 105, 110, 115, 120, 125, 130, 140, 150, 160, 180, 200, 220, 250].map(w => `<option value="${w}" ${(currentDictationWpm || 80) === w ? 'selected' : ''}>${w} WPM</option>`).join('')}
+            </select>
+
+            <!-- Live Moving Progress Bar (00:00 -> Total) + Inline Adjust Snap -->
+            <div style="background: var(--background); border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; display: flex; flex-direction: column; gap: 8px;">
+              <div style="display: flex; align-items: center; gap: 10px;">
+                <span id="stenoshala-clip-live-clock" class="mono-num" style="font-size: 12px; font-weight: 800; color: var(--primary); min-width: 40px;">00:00</span>
+                <div style="position: relative; flex: 1; height: 22px; display: flex; align-items: center;">
+                  <div style="position: absolute; left: 0; right: 0; height: 7px; border-radius: 999px; background: rgba(148,163,184,0.28); overflow: hidden; pointer-events: none;">
+                    <div id="stenoshala-trimmed-scrub-fill" style="height: 100%; width: 0%; background: linear-gradient(90deg, #2563eb, #06b6d4); border-radius: 999px; transition: width 0.14s linear;"></div>
+                  </div>
+                  <input type="range" id="stenoshala-trimmed-scrub-bar" min="0" max="1000" value="0" onpointerdown="window.__rpDictationScrubbing=true" onpointerup="window.__rpDictationScrubbing=false" onpointercancel="window.__rpDictationScrubbing=false" onchange="window.__rpDictationScrubbing=false; seekDictationTrimmedTimeBar(this.value)" oninput="seekDictationTrimmedTimeBar(this.value)" style="position: relative; z-index: 2; width: 100%; margin: 0; accent-color: #2563eb; cursor: pointer; background: transparent;">
+                </div>
+                <span id="stenoshala-clip-total-clock" class="mono-num" style="font-size: 12px; font-weight: 800; color: var(--text-muted); min-width: 40px; text-align: right;">--:--</span>
+                <button type="button" class="btn btn-secondary btn-sm" style="padding: 4px 9px; font-size: 11px; font-weight: 700; flex-shrink: 0;" onclick="toggleDictationSnapDrawer()" title="Adjust custom time range inside this audio">
+                  <i class="fa-solid fa-scissors"></i> Adjust Snap
+                </button>
+              </div>
+
+              <!-- Inline Collapsible Adjust Snap Drawer -->
+              <div id="stenoshala-inline-snap-drawer" style="display: none; align-items: center; gap: 6px; flex-wrap: wrap; padding-top: 8px; border-top: 1px dashed var(--border);">
+                <span style="font-size: 11px; font-weight: 800; color: var(--secondary);">Custom Time Range:</span>
+                <div style="display: inline-flex; align-items: center; gap: 3px;">
+                  <input type="text" id="stenoshala-user-clip-start" value="" placeholder="00:00" style="width: 68px; margin: 0; padding: 3px 6px; font-size: 11px; font-weight: 700; min-height: 26px;" title="Start Time (MM:SS)">
+                  <button type="button" class="btn btn-secondary btn-sm" style="padding: 2px 6px; min-height: 26px; font-size: 10px;" onclick="setUserDictationClipPointFromCurrent('start')">Now</button>
+                </div>
+                <span style="color: var(--text-muted); font-weight: 700;">to</span>
+                <div style="display: inline-flex; align-items: center; gap: 3px;">
+                  <input type="text" id="stenoshala-user-clip-end" value="" placeholder="End" style="width: 68px; margin: 0; padding: 3px 6px; font-size: 11px; font-weight: 700; min-height: 26px;" title="End Time (MM:SS)">
+                  <button type="button" class="btn btn-secondary btn-sm" style="padding: 2px 6px; min-height: 26px; font-size: 10px;" onclick="setUserDictationClipPointFromCurrent('end')">Now</button>
+                </div>
+                <button type="button" class="btn btn-primary btn-sm" style="padding: 3px 9px; min-height: 26px; font-size: 10.5px; font-weight: 800;" onclick="applyUserDictationClipSnap()"><i class="fa-solid fa-check"></i> Apply</button>
+                <button type="button" class="btn btn-secondary btn-sm" style="padding: 3px 8px; min-height: 26px; font-size: 10.5px;" onclick="resetUserDictationClipSnap()">Reset</button>
+                <span id="stenoshala-snap-range-hint" class="mono-num" style="font-size: 11px; font-weight: 700; color: var(--text-muted); margin-left: auto;"></span>
+              </div>
+            </div>
+
+            <!-- Collapsible Advanced Acoustics, Multi-Speaker & Loop Drawer (keeps primary view uncluttered) -->
+            <div style="display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px;">
+              <button type="button" id="btn-toggle-dictation-advanced" class="btn btn-secondary btn-sm" style="padding: 4px 10px; font-size: 11.5px; font-weight: 700;" onclick="toggleDictationAdvancedDrawer()">
+                <i class="fa-solid fa-sliders"></i> Acoustics, Multi-Speaker &amp; Loop Settings
+              </button>
+              <div style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap;">
+                <button type="button" class="btn btn-sm btn-secondary" style="padding: 3px 8px; font-size: 11px;" onclick="setAudioAbLoopPoint('A')">Loop A: <span id="audio-ab-label-a" class="mono-num">--:--</span></button>
+                <button type="button" class="btn btn-sm btn-secondary" style="padding: 3px 8px; font-size: 11px;" onclick="setAudioAbLoopPoint('B')">Loop B: <span id="audio-ab-label-b" class="mono-num">--:--</span></button>
+                <button type="button" id="audio-ab-clear-btn" class="btn btn-sm btn-danger hidden" style="padding: 3px 8px; font-size: 10.5px;" onclick="clearAudioAbLoop()">Clear</button>
+                <button type="button" class="btn btn-sm btn-secondary" style="padding: 3px 8px; font-size: 11px;" onclick="togglePyramidSpeedRampMode()">Pyramid: <strong id="pyramid-drill-status-label">OFF</strong></button>
+              </div>
+            </div>
+
+            <div id="stenoshala-advanced-acoustics-drawer" style="display: none; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 10px; padding-top: 10px; border-top: 1px dashed var(--border);">
+              <div style="background: var(--background); border: 1px solid var(--border); border-radius: 10px; padding: 9px 11px; display: flex; flex-direction: column; gap: 6px;">
+                <div style="display: flex; justify-content: space-between; align-items: center; gap: 6px;">
+                  <label style="display: inline-flex; align-items: center; gap: 6px; font-size: 11.5px; font-weight: 700; color: var(--secondary); cursor: pointer; margin: 0;">
+                    <input type="checkbox" id="exam-hall-noise-toggle" class="exam-hall-sound-chk" ${portalState.isExamHallSoundActive ? 'checked' : ''} onchange="toggleAudioExamHallNoiseMaster(this.checked)" style="width: 14px; height: 14px; accent-color: #d97706; margin: 0;">
+                    <span>Exam Hall Noise</span>
+                  </label>
+                  <select id="exam-hall-noise-volume-select" onchange="changeExamHallNoiseVolume(this.value)" style="margin: 0; padding: 2px 6px; font-size: 11px; width: 78px;">
+                    <option value="0.4" ${window.examHallNoiseVolume === 0.4 ? 'selected' : ''}>Low Vol</option>
+                    <option value="0.8" ${(!window.examHallNoiseVolume || window.examHallNoiseVolume === 0.8) ? 'selected' : ''}>Med Vol</option>
+                    <option value="1.35" ${window.examHallNoiseVolume === 1.35 ? 'selected' : ''}>High Vol</option>
+                  </select>
+                </div>
+                <select id="exam-hall-noise-profile-select" onchange="changeExamHallNoiseProfile(this.value)" style="margin: 0; padding: 4px 6px; font-size: 11px; width: 100%;">
+                  <option value="full_mix" ${(window.examHallNoiseProfile || 'full_mix') === 'full_mix' ? 'selected' : ''}>Full Exam Hall Mix</option>
+                  <option value="keys_only" ${window.examHallNoiseProfile === 'keys_only' ? 'selected' : ''}>Keyboards Clatter Only</option>
+                  <option value="fan_hum" ${window.examHallNoiseProfile === 'fan_hum' ? 'selected' : ''}>Ceiling Fan &amp; AC</option>
+                  <option value="cough_rustle" ${window.examHallNoiseProfile === 'cough_rustle' ? 'selected' : ''}>Footsteps &amp; Paper Rustle</option>
+                </select>
+              </div>
+
+              <div style="background: var(--background); border: 1px solid var(--border); border-radius: 10px; padding: 9px 11px; display: flex; flex-direction: column; gap: 6px;">
+                <div style="display: flex; justify-content: space-between; align-items: center; gap: 6px; flex-wrap: wrap;">
+                  <label style="display: inline-flex; align-items: center; gap: 5px; font-size: 11.5px; font-weight: 700; color: var(--secondary); cursor: pointer; margin: 0;">
+                    <input type="checkbox" ${window.isMultiSpeakerDictationEnabled ? 'checked' : ''} onchange="toggleMultiSpeakerDictationMode(this.checked)" style="width: 14px; height: 14px; accent-color: #0284c7; margin: 0;">
+                    <span>Multi-Speaker</span>
+                  </label>
+                  <label style="display: inline-flex; align-items: center; gap: 5px; font-size: 11.5px; font-weight: 700; color: var(--secondary); cursor: pointer; margin: 0;">
+                    <input type="checkbox" ${window.isVariableSpeedDictationEnabled ? 'checked' : ''} onchange="toggleVariableSpeedDictationMode(this.checked)" style="width: 14px; height: 14px; accent-color: #4f46e5; margin: 0;">
+                    <span>±WPM Surge</span>
+                  </label>
+                  <span id="var-speed-live-readout-badge" style="font-size: 10px; font-weight: 700; color: var(--text-muted);">STEADY</span>
+                </div>
+                <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 5px;">
+                  <select id="var-speed-speaker-mode" onchange="window.varSpeedSpeakerMode=this.value; window.isMultiSpeakerDictationEnabled=(this.value!=='single'); updateVariableSpeedDictationConfig();" style="margin: 0; padding: 4px 6px; font-size: 11px;">
+                    <option value="multi" ${(window.varSpeedSpeakerMode || 'multi') === 'multi' ? 'selected' : ''}>Parliament Dual</option>
+                    <option value="dual_examiner" ${window.varSpeedSpeakerMode === 'dual_examiner' ? 'selected' : ''}>Indian English</option>
+                    <option value="hindi_parliament" ${window.varSpeedSpeakerMode === 'hindi_parliament' ? 'selected' : ''}>Hindi / Bilingual</option>
+                    <option value="single" ${window.varSpeedSpeakerMode === 'single' ? 'selected' : ''}>1-Speaker Steady</option>
+                  </select>
+                  <select id="var-speed-fluctuation-profile" onchange="updateVariableSpeedDictationConfig()" style="margin: 0; padding: 4px 6px; font-size: 11px;">
+                    <option value="realistic_5" ${(window.varSpeedFluctuationProfile || 'realistic_5') === 'realistic_5' ? 'selected' : ''}>±5 WPM Hall</option>
+                    <option value="court_10" ${window.varSpeedFluctuationProfile === 'court_10' ? 'selected' : ''}>±10 WPM Court</option>
+                    <option value="progressive_ramp" ${window.varSpeedFluctuationProfile === 'progressive_ramp' ? 'selected' : ''}>+15 WPM Ramp</option>
+                  </select>
+                </div>
+              </div>
+
+              <div style="background: var(--background); border: 1px solid var(--border); border-radius: 10px; padding: 9px 11px; display: flex; flex-direction: column; gap: 6px;">
+                <span style="font-size: 11.5px; font-weight: 700; color: var(--secondary);">TTS Punctuation Cues</span>
+                <select id="tts-punctuation-pause-mode-select" onchange="window.customPunctuationDictationMode=this.value; showToast('Punctuation Mode: ' + this.options[this.selectedIndex].text);" style="margin: 0; padding: 5px 8px; font-size: 11.5px; font-weight: 700;">
                   <option value="off" ${(!window.customPunctuationDictationMode || window.customPunctuationDictationMode === 'off') ? 'selected' : ''}>Standard Flow (No Punctuation Cues)</option>
                   <option value="speak_punct" ${window.customPunctuationDictationMode === 'speak_punct' ? 'selected' : ''}>Speak Punctuation ("Comma", "Full Stop")</option>
                   <option value="pause_only" ${window.customPunctuationDictationMode === 'pause_only' ? 'selected' : ''}>Extra Clause Pauses</option>
                   <option value="speak_and_pause" ${window.customPunctuationDictationMode === 'speak_and_pause' ? 'selected' : ''}>Speak Punctuation + Clause Pauses</option>
                 </select>
               </div>
-              <select id="tts-wpm-speed-select" style="display: none;" onchange="setSyncedTargetWpmPace(this.value)">
-                ${[40, 50, 60, 65, 70, 75, 80, 85, 90, 95, 100, 105, 110, 115, 120, 125, 130, 140, 150, 160, 180, 200, 220, 250].map(w => `<option value="${w}" ${(currentDictationWpm || 80) === w ? 'selected' : ''}>${w} WPM</option>`).join('')}
-              </select>
-
-              <!-- Acoustics + Multi-Speaker Grid -->
-              <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 8px;">
-                <div style="background: var(--background); border: 1px solid var(--border); border-radius: 10px; padding: 9px 11px; display: flex; flex-direction: column; gap: 6px;">
-                  <div style="display: flex; justify-content: space-between; align-items: center; gap: 6px;">
-                    <label style="display: inline-flex; align-items: center; gap: 6px; font-size: 11.5px; font-weight: 700; color: var(--secondary); cursor: pointer; margin: 0;">
-                      <input type="checkbox" id="exam-hall-noise-toggle" class="exam-hall-sound-chk" ${portalState.isExamHallSoundActive ? 'checked' : ''} onchange="toggleAudioExamHallNoiseMaster(this.checked)" style="width: 14px; height: 14px; accent-color: #d97706; margin: 0;">
-                      <span>Hall Noise</span>
-                    </label>
-                    <select id="exam-hall-noise-volume-select" onchange="changeExamHallNoiseVolume(this.value)" style="margin: 0; padding: 2px 6px; font-size: 11px; width: 78px;">
-                      <option value="0.4" ${window.examHallNoiseVolume === 0.4 ? 'selected' : ''}>Low Vol</option>
-                      <option value="0.8" ${(!window.examHallNoiseVolume || window.examHallNoiseVolume === 0.8) ? 'selected' : ''}>Med Vol</option>
-                      <option value="1.35" ${window.examHallNoiseVolume === 1.35 ? 'selected' : ''}>High Vol</option>
-                    </select>
-                  </div>
-                  <select id="exam-hall-noise-profile-select" onchange="changeExamHallNoiseProfile(this.value)" style="margin: 0; padding: 4px 6px; font-size: 11px; width: 100%;">
-                    <option value="full_mix" ${(window.examHallNoiseProfile || 'full_mix') === 'full_mix' ? 'selected' : ''}>Full Exam Hall Mix</option>
-                    <option value="keys_only" ${window.examHallNoiseProfile === 'keys_only' ? 'selected' : ''}>Keyboards Clatter Only</option>
-                    <option value="fan_hum" ${window.examHallNoiseProfile === 'fan_hum' ? 'selected' : ''}>Ceiling Fan &amp; AC</option>
-                    <option value="cough_rustle" ${window.examHallNoiseProfile === 'cough_rustle' ? 'selected' : ''}>Footsteps &amp; Paper Rustle</option>
-                  </select>
-                </div>
-
-                <div style="background: var(--background); border: 1px solid var(--border); border-radius: 10px; padding: 9px 11px; display: flex; flex-direction: column; gap: 6px;">
-                  <div style="display: flex; justify-content: space-between; align-items: center; gap: 6px; flex-wrap: wrap;">
-                    <label style="display: inline-flex; align-items: center; gap: 5px; font-size: 11.5px; font-weight: 700; color: var(--secondary); cursor: pointer; margin: 0;">
-                      <input type="checkbox" ${window.isMultiSpeakerDictationEnabled ? 'checked' : ''} onchange="toggleMultiSpeakerDictationMode(this.checked)" style="width: 14px; height: 14px; accent-color: #0284c7; margin: 0;">
-                      <span>Multi-Speaker</span>
-                    </label>
-                    <label style="display: inline-flex; align-items: center; gap: 5px; font-size: 11.5px; font-weight: 700; color: var(--secondary); cursor: pointer; margin: 0;">
-                      <input type="checkbox" ${window.isVariableSpeedDictationEnabled ? 'checked' : ''} onchange="toggleVariableSpeedDictationMode(this.checked)" style="width: 14px; height: 14px; accent-color: #4f46e5; margin: 0;">
-                      <span>±WPM Surge</span>
-                    </label>
-                    <span id="var-speed-live-readout-badge" style="font-size: 10px; font-weight: 700; color: var(--text-muted);">STEADY</span>
-                  </div>
-                  <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 5px;">
-                    <select id="var-speed-speaker-mode" onchange="window.varSpeedSpeakerMode=this.value; window.isMultiSpeakerDictationEnabled=(this.value!=='single'); updateVariableSpeedDictationConfig();" style="margin: 0; padding: 4px 6px; font-size: 11px;">
-                      <option value="multi" ${(window.varSpeedSpeakerMode || 'multi') === 'multi' ? 'selected' : ''}>Parliament Dual</option>
-                      <option value="dual_examiner" ${window.varSpeedSpeakerMode === 'dual_examiner' ? 'selected' : ''}>Indian English</option>
-                      <option value="hindi_parliament" ${window.varSpeedSpeakerMode === 'hindi_parliament' ? 'selected' : ''}>Hindi / Bilingual</option>
-                      <option value="single" ${window.varSpeedSpeakerMode === 'single' ? 'selected' : ''}>1-Speaker Steady</option>
-                    </select>
-                    <select id="var-speed-fluctuation-profile" onchange="updateVariableSpeedDictationConfig()" style="margin: 0; padding: 4px 6px; font-size: 11px;">
-                      <option value="realistic_5" ${(window.varSpeedFluctuationProfile || 'realistic_5') === 'realistic_5' ? 'selected' : ''}>±5 WPM Hall</option>
-                      <option value="court_10" ${window.varSpeedFluctuationProfile === 'court_10' ? 'selected' : ''}>±10 WPM Court</option>
-                      <option value="progressive_ramp" ${window.varSpeedFluctuationProfile === 'progressive_ramp' ? 'selected' : ''}>+15 WPM Ramp</option>
-                    </select>
-                  </div>
-                </div>
-              </div>
-
-              <div style="display: flex; gap: 6px; flex-wrap: wrap;">
-                <button type="button" class="btn btn-primary btn-sm" style="flex:1;" onclick="startTtsDictationSpeech()"><i class="fa-solid fa-play"></i> Speak Voice</button>
-                <button type="button" class="btn btn-warning btn-sm" onclick="pauseOrResumeTtsDictationSpeech()"><i class="fa-solid fa-pause"></i> Pause</button>
-                <button type="button" class="btn btn-danger btn-sm" onclick="stopTtsDictationSpeech()"><i class="fa-solid fa-stop"></i> Stop</button>
-              </div>
             </div>
           </div>
 
-          <!-- ROW 2: WORD-RANGE TRANSCRIPTION STUDIO (#15) + LIVE READ-ALOUD ACCURACY CHECKER (#12) -->
-          <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 460px), 1fr)); gap: 16px; align-items: start;">
+          <!-- BLOCK 2: UNIFIED WORD CONTROL & TRANSCRIPTION + LIVE READ-ALOUD ACCURACY CHECKER -->
+          <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 440px), 1fr)); gap: 16px; align-items: start;">
 
-            <!-- MODULE 3: Transcription Viewer & Word-Range Playback (e.g. Word 100 to 150) -->
+            <!-- MODULE 2: Unified Word Control (Auto-Pause OR Word Range X-Y) & Transcription Viewer -->
             <div style="background: var(--surface); border: 1px solid var(--border); border-radius: 14px; padding: 16px 18px; display: flex; flex-direction: column; gap: 12px;">
               <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; padding-bottom: 10px; border-bottom: 1px solid var(--border);">
                 <div>
-                  <div style="font-size: 13.5px; font-weight: 800; color: var(--secondary);"><i class="fa-solid fa-file-lines" style="color: #0284c7;"></i> 3. Transcription &amp; Word-Range Audio Player</div>
-                  <div style="font-size: 11.5px; color: var(--text-muted);">View full/partial transcription &amp; play audio strictly between any two word numbers (e.g. 100 to 150).</div>
+                  <div style="font-size: 13.5px; font-weight: 800; color: var(--secondary);"><i class="fa-solid fa-file-lines" style="color: #0284c7;"></i> 2. Word Control &amp; Transcription</div>
+                  <div style="font-size: 11.5px; color: var(--text-muted);">Choose either Auto-Pause every N words OR play a specific word range (e.g. 100 to 150).</div>
                 </div>
                 <button type="button" id="btn-toggle-dictation-transcription" class="btn btn-secondary btn-sm" style="font-weight: 800;" onclick="toggleDictationTranscriptionBox()">
                   <i class="fa-solid fa-file-lines"></i> View Transcription
                 </button>
               </div>
 
-              <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap; background: var(--background); padding: 10px 12px; border-radius: 10px; border: 1px solid var(--border);">
-                <label style="font-size: 11.5px; font-weight: 800; color: var(--secondary); margin: 0;">Words From:</label>
-                <input type="number" id="dict-trans-from-word" min="1" max="${Math.max(1, refWordsCount)}" value="1" oninput="updateDictationTranscriptionPreview()" style="width: 74px; margin: 0; padding: 4px 7px; font-size: 12px; font-weight: 800; min-height: 30px;">
+              <!-- Single Clear 2-Mode Switcher (Eliminates Duplicate Word Boxes) -->
+              <div style="display: flex; gap: 6px; flex-wrap: wrap;">
+                <button type="button" id="btn-word-mode-autopause" class="btn btn-primary btn-sm" style="font-weight: 700; font-size: 11.5px;" onclick="switchDictationWordControlMode('autopause')">
+                  <i class="fa-solid fa-hand"></i> Auto-Pause Every N Words
+                </button>
+                <button type="button" id="btn-word-mode-range" class="btn btn-secondary btn-sm" style="font-weight: 700; font-size: 11.5px;" onclick="switchDictationWordControlMode('range')">
+                  <i class="fa-solid fa-arrows-left-right-to-line"></i> Play Specific Range (X – Y)
+                </button>
+              </div>
+
+              <!-- Pane A: Auto-Pause After N Words -->
+              <div id="dict-word-pane-autopause" style="display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; background: var(--background); padding: 10px 12px; border-radius: 10px; border: 1px solid var(--border);">
+                <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
+                  <label for="dictation-pause-after-words-input" style="font-size:11.5px; font-weight:700; color:var(--secondary); margin:0;">Pause Every:</label>
+                  <input type="number" id="dictation-pause-after-words-input" min="0" max="10000" step="10" placeholder="e.g. 100" value="${window.__rpWordPauseState?.targetWords > 0 ? window.__rpWordPauseState.targetWords : ''}" onchange="setDictationAutoPauseWords(this.value)" style="width:92px; margin:0; padding:4px 8px; font-size:12px; font-weight:700; min-height:30px;">
+                  <button type="button" class="btn btn-sm btn-secondary" style="padding:3px 8px; min-height:26px; font-size:10.5px;" onclick="setDictationAutoPauseWords(50)">50w</button>
+                  <button type="button" class="btn btn-sm btn-secondary" style="padding:3px 8px; min-height:26px; font-size:10.5px;" onclick="setDictationAutoPauseWords(100)">100w</button>
+                  <button type="button" class="btn btn-sm btn-secondary" style="padding:3px 8px; min-height:26px; font-size:10.5px;" onclick="setDictationAutoPauseWords(200)">200w</button>
+                  <button type="button" class="btn btn-sm btn-secondary" style="padding:3px 8px; min-height:26px; font-size:10.5px;" onclick="setDictationAutoPauseWords(0)">Off</button>
+                </div>
+                <span id="dictation-word-pause-status" class="mono-num" style="font-size:11px; font-weight:800; color:var(--text-muted);">${window.__rpWordPauseState?.targetWords > 0 ? `0 / ${window.__rpWordPauseState.targetWords} words` : 'Off'}</span>
+              </div>
+
+              <!-- Pane B: Play Word Range X to Y -->
+              <div id="dict-word-pane-range" style="display: none; align-items: center; gap: 8px; flex-wrap: wrap; background: var(--background); padding: 10px 12px; border-radius: 10px; border: 1px solid var(--border);">
+                <label style="font-size: 11.5px; font-weight: 800; color: var(--secondary); margin: 0;">From:</label>
+                <input type="number" id="dict-trans-from-word" min="1" max="${Math.max(1, refWordsCount)}" value="1" oninput="updateDictationTranscriptionPreview()" style="width: 72px; margin: 0; padding: 4px 7px; font-size: 12px; font-weight: 800; min-height: 30px;">
                 <label style="font-size: 11.5px; font-weight: 800; color: var(--secondary); margin: 0;">To:</label>
-                <input type="number" id="dict-trans-to-word" min="1" max="${Math.max(1, refWordsCount)}" value="${Math.min(150, Math.max(1, refWordsCount))}" oninput="updateDictationTranscriptionPreview()" style="width: 74px; margin: 0; padding: 4px 7px; font-size: 12px; font-weight: 800; min-height: 30px;">
+                <input type="number" id="dict-trans-to-word" min="1" max="${Math.max(1, refWordsCount)}" value="${Math.min(150, Math.max(1, refWordsCount))}" oninput="updateDictationTranscriptionPreview()" style="width: 72px; margin: 0; padding: 4px 7px; font-size: 12px; font-weight: 800; min-height: 30px;">
                 <button type="button" class="btn btn-primary btn-sm" style="font-weight: 800; min-height: 30px;" onclick="playDictationWordRange()">
-                  <i class="fa-solid fa-play"></i> Play Word Range
+                  <i class="fa-solid fa-play"></i> Play Range
                 </button>
                 <div style="display: flex; gap: 4px; flex-wrap: wrap;">
                   <button type="button" class="btn btn-secondary btn-sm" style="padding: 3px 8px; min-height: 26px; font-size: 10.5px;" onclick="setDictationTranscriptionMode('first100')">1–100</button>
@@ -4725,12 +5016,12 @@ export function startAudioDictationTestById(id) {
               </div>
             </div>
 
-            <!-- MODULE 4: Live Read-Aloud Accuracy Checker with Instant Mistake Coaching -->
+            <!-- MODULE 3: Live Read-Aloud Accuracy Checker with Instant Mistake Coaching -->
             <div style="background: var(--surface); border: 1px solid var(--border); border-radius: 14px; padding: 16px 18px; display: flex; flex-direction: column; gap: 12px;">
               <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; padding-bottom: 10px; border-bottom: 1px solid var(--border);">
                 <div>
-                  <div style="font-size: 13.5px; font-weight: 800; color: var(--secondary);"><i class="fa-solid fa-microphone-lines" style="color: #e11d48;"></i> 4. Live Read-Aloud Accuracy Checker</div>
-                  <div style="font-size: 11.5px; color: var(--text-muted);">Read aloud word-by-word. On any wrong/skipped word, the system instructs you immediately so you continue from that exact word.</div>
+                  <div style="font-size: 13.5px; font-weight: 800; color: var(--secondary);"><i class="fa-solid fa-microphone-lines" style="color: #e11d48;"></i> 3. Live Read-Aloud Accuracy Checker</div>
+                  <div style="font-size: 11.5px; color: var(--text-muted);">Read aloud word-by-word. On any wrong/skipped word, the system alerts you immediately so you continue from that exact word.</div>
                 </div>
                 <span id="live-readaloud-status-pill" style="font-size: 11px; font-weight: 800; color: var(--text-muted);">Ready</span>
               </div>
@@ -4740,10 +5031,10 @@ export function startAudioDictationTestById(id) {
                   <i class="fa-solid fa-microphone"></i> Start Reading Aloud
                 </button>
                 <button type="button" id="btn-live-readaloud-stop" class="btn btn-primary btn-sm" disabled style="font-weight: 800;" onclick="stopLiveReadAloudChecker(false)">
-                  <i class="fa-solid fa-stop"></i> Stop &amp; Show Result
+                  <i class="fa-solid fa-stop"></i> Stop &amp; Result
                 </button>
                 <button type="button" class="btn btn-secondary btn-sm" onclick="skipCurrentReadAloudWord()" title="Skip current word if mic mishears">
-                  <i class="fa-solid fa-forward-step"></i> Skip Word
+                  <i class="fa-solid fa-forward-step"></i> Skip
                 </button>
                 <button type="button" class="btn btn-secondary btn-sm" onclick="resetLiveReadAloudChecker()">
                   <i class="fa-solid fa-rotate-left"></i> Reset
@@ -4773,7 +5064,7 @@ export function startAudioDictationTestById(id) {
                   <i class="fa-solid fa-camera-retro"></i>
                 </span>
                 <div>
-                  <div style="font-size: 13.5px; font-weight: 800; color: var(--secondary);">5. Shorthand Notebook Pad Photo Upload (For Monitor, Admin &amp; Superadmin Review)</div>
+                  <div style="font-size: 13.5px; font-weight: 800; color: var(--secondary);">4. Shorthand Notebook Pad Photo Upload (For Monitor, Admin &amp; Superadmin Review)</div>
                   <div style="font-size: 12px; color: var(--text-muted); margin-top: 2px;">Snap with your live camera or choose a photo from your device, then click <strong>Upload to Monitor &amp; Admin</strong>. Reviewers can inspect &amp; comment in Batch Hub and Admin Panel.</div>
                 </div>
               </div>
@@ -4830,6 +5121,14 @@ export function startAudioDictationTestById(id) {
 
       window.__rpOriginalDictationClip = { startSec: activeTrack.startSec || null, endSec: activeTrack.endSec || null };
       window.__rpYtDictationPlaying = false;
+      window.__rpDictationScrubbing = false;
+      if (window.__rpDictationVirtualProgress) {
+        window.__rpDictationVirtualProgress.elapsedSec = 0;
+        window.__rpDictationVirtualProgress.totalSec = 0;
+        window.__rpDictationVirtualProgress.ytCurrentSec = 0;
+        window.__rpDictationVirtualProgress.ytDurationSec = 0;
+        window.__rpDictationVirtualProgress.lastTickMs = Date.now();
+      }
       stopWordPauseYouTubeTimer();
       if (window.__rpWordPauseState) {
         window.__rpWordPauseState.wordsElapsed = 0;
@@ -4849,7 +5148,7 @@ export function startAudioDictationTestById(id) {
             }
           });
         }
-        dictAudioEl.addEventListener('loadedmetadata', () => {
+        const onMetaOrDur = () => {
           if (typeof window.updateDictationClipDurationDisplay === 'function') {
             window.updateDictationClipDurationDisplay(dictAudioEl);
           }
@@ -4861,6 +5160,13 @@ export function startAudioDictationTestById(id) {
               updateSyncAudioWpmUI();
             }
           }
+        };
+        dictAudioEl.addEventListener('loadedmetadata', onMetaOrDur);
+        dictAudioEl.addEventListener('durationchange', onMetaOrDur);
+        dictAudioEl.addEventListener('canplay', onMetaOrDur);
+        dictAudioEl.addEventListener('playing', () => {
+          window.ensureDictationProgressTicker();
+          window.updateDictationClipDurationDisplay(dictAudioEl);
         });
         dictAudioEl.addEventListener('timeupdate', () => {
           if (typeof window.updateDictationClipDurationDisplay === 'function') {
@@ -4880,6 +5186,8 @@ export function startAudioDictationTestById(id) {
           }
         });
       }
+      window.ensureDictationProgressTicker();
+      window.updateDictationClipDurationDisplay(dictAudioEl);
       if (window.isAudioSpeedSyncedWithWpm !== false) {
         setSyncedTargetWpmPace(currentDictationWpm || 80);
       }
@@ -4920,14 +5228,17 @@ window.switchDictationMergedTrack = function(nextIdx, autoPlayNow = true) {
           `;
         } else {
           mount.innerHTML = `
-            <audio id="stenoshala-dictation-audio" controls preload="metadata" data-video-converted-to-audio="${mediaInfo.isVideoConverted ? 'true' : 'false'}" controlsList="nodownload" style="width:100%; height:40px;">
+            <audio id="stenoshala-dictation-audio" preload="metadata" data-video-converted-to-audio="${mediaInfo.isVideoConverted ? 'true' : 'false'}" controlsList="nodownload" oncontextmenu="return false;" style="display:none;">
               <source src="${mediaInfo.streamUrl}">
             </audio>
-            ${mediaInfo.isVideoConverted ? `<div style="margin-top:5px; font-size:11px; font-weight:700; color:#059669;"><i class="fa-solid fa-music"></i> Video URL playing in MP3 Audio-Only Mode</div>` : ''}
           `;
           if (mediaInfo.isDrive) tryLoadDriveAudioIntoElement(tr.url, 'stenoshala-dictation-audio');
           const el = document.getElementById('stenoshala-dictation-audio');
           if (el) {
+            bindWordPauseToHtml5Audio(el);
+            el.addEventListener('loadedmetadata', () => window.updateDictationClipDurationDisplay(el));
+            el.addEventListener('durationchange', () => window.updateDictationClipDurationDisplay(el));
+            el.addEventListener('timeupdate', () => window.updateDictationClipDurationDisplay(el));
             if (typeof window.bindHtml5MediaClipBounds === 'function') {
               window.bindHtml5MediaClipBounds(el, tr.startSec, tr.endSec, () => {
                 if (window.activeDictationTrackIndex + 1 < queue.length) {
@@ -4937,6 +5248,7 @@ window.switchDictationMergedTrack = function(nextIdx, autoPlayNow = true) {
                 }
               });
             }
+            window.ensureDictationProgressTicker();
             if (window.isAudioSpeedSyncedWithWpm !== false) setSyncedTargetWpmPace(currentDictationWpm || 80);
             if (autoPlayNow) el.play().catch(() => {});
           }
@@ -5054,17 +5366,18 @@ export function loadAndPlayCloudMediaInSynthesizer(autoPlayNow = true, preferAdm
           if (autoPlayNow) startWordPauseYouTubeTimer();
         } else {
           mount.innerHTML = `
-            <audio id="stenoshala-dictation-audio" controls preload="metadata" data-video-converted-to-audio="${mediaInfo.isVideoConverted ? 'true' : 'false'}" controlsList="nodownload" oncontextmenu="return false;" style="width:100%; height:38px;" src="${mediaInfo.streamUrl}"></audio>
-            ${mediaInfo.isVideoConverted ? `
-              <div style="margin-top:5px; font-size:11px; font-weight:700; color:#059669;"><i class="fa-solid fa-music"></i> Video URL playing strictly in MP3 Audio-Only Mode</div>
-            ` : ''}
+            <audio id="stenoshala-dictation-audio" preload="metadata" data-video-converted-to-audio="${mediaInfo.isVideoConverted ? 'true' : 'false'}" controlsList="nodownload" oncontextmenu="return false;" style="display:none;" src="${mediaInfo.streamUrl}"></audio>
           `;
           const audioEl = document.getElementById('stenoshala-dictation-audio');
           if (audioEl) {
             bindWordPauseToHtml5Audio(audioEl);
+            audioEl.addEventListener('loadedmetadata', () => window.updateDictationClipDurationDisplay(audioEl));
+            audioEl.addEventListener('durationchange', () => window.updateDictationClipDurationDisplay(audioEl));
+            audioEl.addEventListener('timeupdate', () => window.updateDictationClipDurationDisplay(audioEl));
             audioEl.onerror = () => {
               if (mediaInfo.isDrive) tryLoadDriveAudioIntoElement(rawUrl, 'stenoshala-dictation-audio');
             };
+            window.ensureDictationProgressTicker();
             if (window.isAudioSpeedSyncedWithWpm !== false) {
               setSyncedTargetWpmPace(currentDictationWpm || 80);
             }
@@ -5881,8 +6194,7 @@ export function openLiveBatchContestLobby(liveTestId) {
         const nowMs = Date.now();
         const sMs = new Date(lt.startTime).getTime();
         const diffSec = Math.max(0, Math.floor((sMs - nowMs) / 1000));
-        const mins = String(Math.floor(diffSec / 60)).padStart(2, '0');
-        const secs = String(diffSec % 60).padStart(2, '0');
+        const countdownLabel = formatLiveTestCountdown(diffSec);
 
         if (diffSec <= 0) {
           if (_liveLobbyIntervalId) {
@@ -5903,11 +6215,11 @@ export function openLiveBatchContestLobby(liveTestId) {
             <p style="margin: 0 0 16px 0; font-size: 12.5px; color: var(--text-muted);">
               Target Batch: <strong>${lt.targetBatch || 'All-India Open'}</strong> • Category: <strong>${(lt.category || 'Exam').toUpperCase()}</strong>
             </p>
-            <div style="font-family: 'JetBrains Mono', monospace; font-size: 38px; font-weight: 900; color: #ea580c; background: var(--background); padding: 16px; border-radius: 14px; border: 1px dashed #f59e0b; margin-bottom: 14px;">
-              ${mins}:${secs}
+            <div style="font-family: 'JetBrains Mono', monospace; font-size: clamp(26px, 5vw, 38px); font-weight: 900; color: #ea580c; background: var(--background); padding: 16px; border-radius: 14px; border: 1px dashed #f59e0b; margin-bottom: 14px;">
+              ${countdownLabel}
             </div>
             <div style="font-size: 12px; color: var(--secondary); font-weight: 700; margin-bottom: 18px;">
-              Keep your keyboard &amp; shorthand pad ready — the exam will launch automatically when the countdown hits 00:00!
+              Keep your keyboard &amp; shorthand pad ready — the exam will launch automatically when the countdown reaches 0m 00s!
             </div>
             <div style="display: flex; justify-content: center; gap: 10px;">
               <button type="button" class="btn btn-secondary btn-sm" onclick="if(_liveLobbyIntervalId){clearInterval(_liveLobbyIntervalId);_liveLobbyIntervalId=null;} document.getElementById('live-batch-contest-lobby-modal').style.display='none';">Exit Lobby</button>

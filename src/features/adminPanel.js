@@ -4463,10 +4463,10 @@ export function renderAdminUsers() {
             if (!s) return false;
             return (s.includes('$') && s.length >= 24) || /^[a-f0-9]{64}$/i.test(s) || /^\$2[aby]\$\d{2}\$/.test(s);
           };
-          const cachedSavedPass = getAdminSavedPassword(uId, uEmail);
+          const cachedSavedPass = getAdminSavedPassword(uId, uEmail, uMob);
           const dbVisiblePass = [u.VisiblePassword, u.visiblePassword, u.PlainPassword, u.Password, u.password]
             .map(v => String(v || '').trim())
-            .find(v => v && !isHashedVal(v)) || '';
+            .find(v => v && v !== '-' && !isHashedVal(v)) || '';
           const visiblePass = cachedSavedPass || dbVisiblePass || '';
           const isPassHashed = Boolean(u.PasswordIsHashed) && !visiblePass;
           const isAutoFreeTier = Boolean(u.AutoSwitchedToFreeTier || userBatchesList.every(b => String(b || '').toLowerCase() === 'rp-trail'));
@@ -4593,9 +4593,10 @@ export function renderAdminUsers() {
 
 export const ADMIN_SAVED_PASSWORDS_STORAGE_KEY = 'rp_admin_saved_passwords_v1';
 
-export function getAdminSavedPassword(userId, email = '') {
+export function getAdminSavedPassword(userId, email = '', mobile = '') {
       const uidKey = String(userId || '').trim();
       const emailKey = String(email || '').trim().toLowerCase();
+      const mobKey = String(mobile || '').replace(/\D/g, '').slice(-10);
       window.__adminSessionPasswordCache = window.__adminSessionPasswordCache || {};
       if (uidKey && window.__adminSessionPasswordCache[uidKey]) {
         return String(window.__adminSessionPasswordCache[uidKey]);
@@ -4606,14 +4607,16 @@ export function getAdminSavedPassword(userId, email = '') {
           if (uidKey && map[uidKey]) return String(map[uidKey]);
           if (uidKey && map[uidKey.toLowerCase()]) return String(map[uidKey.toLowerCase()]);
           if (emailKey && map[emailKey]) return String(map[emailKey]);
+          if (mobKey && map[mobKey]) return String(map[mobKey]);
         }
       } catch (e) {}
       return '';
     }
 
-export function saveAdminSavedPassword(userId, plainPassword, email = '') {
+export function saveAdminSavedPassword(userId, plainPassword, email = '', mobile = '') {
       const uidKey = String(userId || '').trim();
       const emailKey = String(email || '').trim().toLowerCase();
+      const mobKey = String(mobile || '').replace(/\D/g, '').slice(-10);
       const pass = String(plainPassword || '').trim();
       if (!pass) return;
       window.__adminSessionPasswordCache = window.__adminSessionPasswordCache || {};
@@ -4625,6 +4628,7 @@ export function saveAdminSavedPassword(userId, plainPassword, email = '') {
           map[uidKey.toLowerCase()] = pass;
         }
         if (emailKey) map[emailKey] = pass;
+        if (mobKey) map[mobKey] = pass;
         localStorage.setItem(ADMIN_SAVED_PASSWORDS_STORAGE_KEY, JSON.stringify(map));
       } catch (e) {}
     }
@@ -4807,7 +4811,9 @@ export function openAdminEditUserModal(userId, focusPassword) {
           passInput.type = 'password';
         }
         if (hint) {
-          const cached = getAdminSavedPassword(u.UserID, u.Email) || u.VisiblePassword || u.Password || '';
+          const rawVis = String(u.VisiblePassword || u.Password || '').trim();
+          const cleanVis = (rawVis && rawVis !== '-') ? rawVis : '';
+          const cached = getAdminSavedPassword(u.UserID, u.Email, u.Mobile) || cleanVis;
           hint.textContent = cached
             ? `Current password: ${cached} — enter a new password below to change it.`
             : 'Current password is encrypted (Salted SHA-256) in the database. Enter a new password below to set and display it in Admin Panel.';
@@ -4884,7 +4890,7 @@ export async function saveAdminEditedUserDetails() {
         });
         if (res && res.success) {
           if (newPassword) {
-            saveAdminSavedPassword(userId, newPassword, email);
+            saveAdminSavedPassword(userId, newPassword, email, mobile);
           }
           if (portalState.adminData && Array.isArray(portalState.adminData.users)) {
             const idx = portalState.adminData.users.findIndex(x => String(x.UserID || x.userId) === String(userId));

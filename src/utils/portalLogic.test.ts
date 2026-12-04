@@ -9,6 +9,7 @@ import {
   parseMediaClipTimeSec,
   normalizeMediaClipTimeValue,
   formatMediaClipSec,
+  formatLiveTestCountdown,
   countPassageWords,
   countPassageStrokes,
 } from './formatting.ts';
@@ -71,6 +72,14 @@ test('formatting utilities escape HTML, sanitize URLs, format dates & clip times
   assert.equal(parseMediaClipTimeSec('invalid'), null);
   assert.equal(formatMediaClipSec(155), '02:35');
   assert.equal(formatMediaClipSec(3725), '01:02:05');
+
+  assert.equal(formatLiveTestCountdown(0), '0m 00s');
+  assert.equal(formatLiveTestCountdown(-15), '0m 00s');
+  assert.equal(formatLiveTestCountdown(45), '0m 45s');
+  assert.equal(formatLiveTestCountdown(125), '2m 05s');
+  assert.equal(formatLiveTestCountdown(3665), '1h 01m 05s');
+  assert.equal(formatLiveTestCountdown(90061), '1d 01h 01m 01s');
+  assert.equal(formatLiveTestCountdown(2 * 86400 + 5), '2d 00h 00m 05s');
 
   assert.equal(normalizeMediaClipTimeValue('02:35'), '02:35');
   assert.equal(normalizeMediaClipTimeValue('1:5'), '01:05');

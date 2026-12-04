@@ -295,7 +295,7 @@ body.mobile-exam-focus-mode #active-test-modal #active-test-footer-bar .btn {
       min-width: 85px !important;
     }
 
-/* Responsive Catalog Grid & Fitted Thumbnail System Everywhere (wide enough so buttons never clip) */
+/* Responsive Catalog Grid & Compact Professional Card System Everywhere */
     .grid-cards:not([style*="grid-template-columns"]),
     .video-grid-cards,
     #pdf-grid,
@@ -306,15 +306,25 @@ body.mobile-exam-focus-mode #active-test-modal #active-test-footer-bar .btn {
     #words-grid,
     #pitman-grid,
     #video-grid,
-    #typing-step-4-passage-cards {
+    #typing-step-4-passage-cards,
+    #dedicated-livetests-grid,
+    #buy-plans-catalog-grid {
       display: grid !important;
-      grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)) !important;
+      grid-template-columns: repeat(auto-fill, minmax(195px, 238px)) !important;
       gap: 12px !important;
       align-items: stretch !important;
       justify-content: start !important;
     }
 
-    @media (max-width: 640px) {
+    #batch-polls-list-container {
+      display: grid !important;
+      grid-template-columns: repeat(auto-fill, minmax(255px, 320px)) !important;
+      gap: 12px !important;
+      align-items: stretch !important;
+      justify-content: start !important;
+    }
+
+    @media (max-width: 768px) {
       .grid-cards:not([style*="grid-template-columns"]),
       .video-grid-cards,
       #pdf-grid,
@@ -325,9 +335,15 @@ body.mobile-exam-focus-mode #active-test-modal #active-test-footer-bar .btn {
       #words-grid,
       #pitman-grid,
       #video-grid,
-      #typing-step-4-passage-cards {
-        grid-template-columns: repeat(auto-fill, minmax(165px, 1fr)) !important;
+      #typing-step-4-passage-cards,
+      #dedicated-livetests-grid,
+      #buy-plans-catalog-grid {
+        grid-template-columns: repeat(auto-fill, minmax(168px, 1fr)) !important;
         gap: 10px !important;
+      }
+
+      #batch-polls-list-container {
+        grid-template-columns: 1fr !important;
       }
     }
 
@@ -342,7 +358,9 @@ body.mobile-exam-focus-mode #active-test-modal #active-test-footer-bar .btn {
       #words-grid,
       #pitman-grid,
       #video-grid,
-      #typing-step-4-passage-cards {
+      #typing-step-4-passage-cards,
+      #dedicated-livetests-grid,
+      #buy-plans-catalog-grid {
         grid-template-columns: 1fr !important;
       }
     }
@@ -357,13 +375,35 @@ body.mobile-exam-focus-mode #active-test-modal #active-test-footer-bar .btn {
     #words-grid > .card,
     #pitman-grid > .card,
     #video-grid > .card,
-    #typing-step-4-passage-cards > .card {
+    #typing-step-4-passage-cards > .card,
+    #dedicated-livetests-grid > .card,
+    #buy-plans-catalog-grid > .card {
       padding: 10px 11px !important;
       border-radius: 10px !important;
       justify-content: space-between !important;
       gap: 6px !important;
       margin-bottom: 0 !important;
       min-width: 0 !important;
+      width: 100% !important;
+      max-width: 260px !important;
+    }
+
+    @media (max-width: 768px) {
+      .grid-cards > .card,
+      .video-grid-cards > .card,
+      #pdf-grid > .card,
+      #videocourse-grid > .card,
+      #audio-grid > .card,
+      #cbttest-grid > .card,
+      #learning-uploaded-exercises-grid > .card,
+      #words-grid > .card,
+      #pitman-grid > .card,
+      #video-grid > .card,
+      #typing-step-4-passage-cards > .card,
+      #dedicated-livetests-grid > .card,
+      #buy-plans-catalog-grid > .card {
+        max-width: none !important;
+      }
     }
 
 /* Fullscreen Exclusive Animated Reading Time Lock (Requirement #3: Nothing else shown) */

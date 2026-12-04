@@ -150,6 +150,38 @@ export function formatMediaClipSec(totalSeconds: number | null | undefined): str
   return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
 }
 
+/**
+ * Formats a Live Test countdown duration dynamically:
+ * - Includes days only when >= 1 day
+ * - Includes hours when >= 1 hour (or when days > 0)
+ * - Always displays minutes and seconds (e.g. "2d 04h 15m 09s", "3h 12m 45s", "14m 08s")
+ */
+export function formatLiveTestCountdown(totalSeconds: number | null | undefined): string {
+  if (totalSeconds === null || totalSeconds === undefined || !Number.isFinite(totalSeconds) || totalSeconds <= 0) {
+    return '0m 00s';
+  }
+  const sec = Math.floor(totalSeconds);
+  const days = Math.floor(sec / 86400);
+  const hours = Math.floor((sec % 86400) / 3600);
+  const mins = Math.floor((sec % 3600) / 60);
+  const secs = sec % 60;
+  const parts: string[] = [];
+  if (days > 0) {
+    parts.push(`${days}d`);
+    parts.push(`${String(hours).padStart(2, '0')}h`);
+    parts.push(`${String(mins).padStart(2, '0')}m`);
+    parts.push(`${String(secs).padStart(2, '0')}s`);
+    return parts.join(' ');
+  }
+  if (hours > 0) {
+    parts.push(`${hours}h`);
+    parts.push(`${String(mins).padStart(2, '0')}m`);
+    parts.push(`${String(secs).padStart(2, '0')}s`);
+    return parts.join(' ');
+  }
+  return `${mins}m ${String(secs).padStart(2, '0')}s`;
+}
+
 export function countPassageWords(text: string): number {
   const trimmed = String(text || '').trim();
   if (!trimmed) return 0;

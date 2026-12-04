@@ -133,8 +133,9 @@
 
 .auth-features-showcase-grid {
       display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(265px, 1fr));
-      gap: 14px;
+      grid-template-columns: repeat(auto-fill, minmax(215px, 260px));
+      gap: 12px;
+      justify-content: center;
     }
 
 .auth-user-feature-card {
@@ -227,8 +228,8 @@ body.dark-mode #profile-popup label,
        ========================================================================= */
     .rp-saas-kpi-grid {
       display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
-      gap: 12px;
+      grid-template-columns: repeat(auto-fill, minmax(185px, 235px));
+      gap: 11px;
       margin-bottom: 14px;
     }
 
@@ -236,11 +237,11 @@ body.dark-mode #profile-popup label,
       background: var(--surface);
       border: 1px solid var(--border);
       border-radius: 12px;
-      padding: 14px 16px;
+      padding: 12px 14px;
       display: flex;
       align-items: center;
       justify-content: space-between;
-      gap: 12px;
+      gap: 10px;
       box-shadow: 0 1px 3px rgba(15, 23, 42, 0.04);
       transition: border-color 0.2s ease, transform 0.18s ease;
     }

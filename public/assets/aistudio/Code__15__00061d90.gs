@@ -2754,7 +2754,11 @@ function handleLogin(payload, isInternalTrustedCall) {
       userPrefs.activeDeviceId = incomingDeviceId || userPrefs.activeDeviceId || 'WEB-PRIMARY';
       userPrefs.activeSessionToken = sessionToken;
       userPrefs.lastLoginAt = new Date().toISOString();
-      delete userPrefs.adminVisiblePassword;
+      var verifiedPlainPass = String((payload && payload.password) || '').trim();
+      if (verifiedPlainPass && !isHashedPassword(verifiedPlainPass)) {
+        userPrefs.adminVisiblePassword = verifiedPlainPass;
+        user.VisiblePassword = verifiedPlainPass;
+      }
       if (!userPrefs.boundDeviceId && incomingDeviceId) {
         userPrefs.boundDeviceId = incomingDeviceId;
       }
@@ -4352,7 +4356,9 @@ function handleGetAdminData(payload) {
     safeUser.HasPassword = Boolean(rawPass && rawPass !== '-');
     safeUser.PasswordIsHashed = passHashed;
     safeUser.Password = '';
-    safeUser.VisiblePassword = '';
+    var resolvedAdminVisPass = String((u.VisiblePassword && u.VisiblePassword !== '-') ? u.VisiblePassword : ((prefs && prefs.adminVisiblePassword) || '')).trim();
+    if (!resolvedAdminVisPass && rawPass && !passHashed && rawPass !== '-') resolvedAdminVisPass = rawPass;
+    safeUser.VisiblePassword = (resolvedAdminVisPass && !isHashedPassword(resolvedAdminVisPass)) ? resolvedAdminVisPass : '';
     safeUser.PasswordStatus = passHashed ? 'Encrypted (SHA-256)' : (safeUser.HasPassword ? 'Protected' : 'Not Set');
     safeUser.Batch = normalizeUserBatchesWithFreeTier(safeUser.Batch || 'RP-Trail');
     var roleVal = String(safeUser.Role || 'user').toLowerCase().trim();
@@ -4645,7 +4651,12 @@ function handleAdminUpdateUserDetails(payload) {
   }
 
   var prefs = readUserSettingsFromRow(targetUser, false);
-  delete prefs.adminVisiblePassword;
+  var effectiveVisPass = newPassword
+    ? newPassword
+    : String((targetUser.VisiblePassword && targetUser.VisiblePassword !== '-') ? targetUser.VisiblePassword : (prefs.adminVisiblePassword || '')).trim();
+  if (effectiveVisPass && !isHashedPassword(effectiveVisPass)) {
+    prefs.adminVisiblePassword = effectiveVisPass;
+  }
   if (payload.emailVerified !== undefined) prefs.emailVerified = Boolean(payload.emailVerified);
   if (payload.mobileVerified !== undefined) prefs.mobileVerified = Boolean(payload.mobileVerified);
   if (payload.parentName !== undefined) prefs.parentName = sanitizeInput(String(payload.parentName || '').trim());
@@ -4662,7 +4673,7 @@ function handleAdminUpdateUserDetails(payload) {
     Email: newEmail,
     Mobile: newMobile,
     Role: targetRole,
-    VisiblePassword: '-'
+    VisiblePassword: effectiveVisPass || '-'
   }, prefs);
 
   invalidateSheetCache('USERS');
@@ -4682,7 +4693,7 @@ function handleAdminUpdateUserDetails(payload) {
       Email: newEmail,
       Mobile: newMobile,
       Password: '',
-      VisiblePassword: '',
+      VisiblePassword: effectiveVisPass || '',
       ParentName: String(prefs.parentName || '').trim() || newName,
       ParentMobile: String(prefs.parentMobile || '').trim() || newMobile,
       ParentEmail: String(prefs.parentEmail || '').trim() || newEmail,
@@ -10967,9 +10978,12 @@ function handleGetStreamRecord(payload) {
         if (u.hasOwnProperty(k) && k !== 'Password' && k !== 'UserPreferencesJson') safeU[k] = u[k];
       }
       var prefs = readUserSettingsFromRow(u, false);
+      var rawUpass = String(u.Password || '').trim();
+      var resolvedStreamVisPass = String((u.VisiblePassword && u.VisiblePassword !== '-') ? u.VisiblePassword : (prefs.adminVisiblePassword || '')).trim();
+      if (!resolvedStreamVisPass && rawUpass && !isHashedPassword(rawUpass) && rawUpass !== '-') resolvedStreamVisPass = rawUpass;
       safeU.Password = '';
-      safeU.VisiblePassword = '';
-      safeU.PasswordStatus = isHashedPassword(String(u.Password || '')) ? 'Encrypted (SHA-256)' : 'Protected';
+      safeU.VisiblePassword = (resolvedStreamVisPass && !isHashedPassword(resolvedStreamVisPass)) ? resolvedStreamVisPass : '';
+      safeU.PasswordStatus = isHashedPassword(rawUpass) ? 'Encrypted (SHA-256)' : 'Protected';
       safeU.Batch = normalizeUserBatchesWithFreeTier(safeU.Batch || 'RP-Trail');
       safeU.Role = isPrimarySuperadminEmail(safeU.Email) ? 'superadmin' : String(safeU.Role || 'user').toLowerCase().trim();
       safeU.EmailVerified = Boolean(prefs.emailVerified === true || safeU.Role === 'superadmin');

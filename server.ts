@@ -1,6 +1,8 @@
 import express from 'express';
 import type { Request, Response } from 'express';
+import crypto from 'node:crypto';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { Readable } from 'node:stream';
 import { fileURLToPath } from 'node:url';
@@ -11,14 +13,25 @@ const PORT = Number(process.env.PORT || 3000);
 const IS_PROD = process.env.NODE_ENV === 'production';
 
 const DRIVE_ID_RE = /^[a-zA-Z0-9_-]{10,120}$/;
+const DEFAULT_GAS_ENDPOINT =
+  'https://script.google.com/macros/s/AKfycbwl78VM_WN1YNH8uq2rq2AH1_Ys5O_aWC0tXwqXM9qF9ZCYVNUvT2MhXRffUPIckFMmCQ/exec';
 
+function resolveGasEndpoint(): string {
+  const envUrl = String(process.env.VITE_APPS_SCRIPT_URL || '').trim();
+  if (/^https?:\/\//i.test(envUrl)) return envUrl;
+  return DEFAULT_GAS_ENDPOINT;
+}
+
+// ============================================================================
+// IN-MEMORY SMALL MEDIA CACHE (images & small PDFs <= 8MB)
+// ============================================================================
 interface CachedMediaEntry {
   buffer: Buffer;
   contentType: string;
   cachedAt: number;
 }
 const MEDIA_PROXY_CACHE = new Map<string, CachedMediaEntry>();
-const MEDIA_CACHE_TTL_MS = 10 * 60 * 1000;
+const MEDIA_CACHE_TTL_MS = 15 * 60 * 1000;
 const MAX_SINGLE_CACHED_BYTES = 8 * 1024 * 1024;
 const MAX_TOTAL_CACHED_BYTES = 24 * 1024 * 1024;
 let totalCachedMediaBytes = 0;
@@ -31,7 +44,6 @@ function getCachedMedia(cacheKey: string): CachedMediaEntry | null {
     totalCachedMediaBytes = Math.max(0, totalCachedMediaBytes - entry.buffer.byteLength);
     return null;
   }
-  // Refresh LRU recency
   MEDIA_PROXY_CACHE.delete(cacheKey);
   MEDIA_PROXY_CACHE.set(cacheKey, entry);
   return entry;
@@ -53,6 +65,133 @@ function putCachedMedia(cacheKey: string, buffer: Buffer, contentType: string): 
   }
   MEDIA_PROXY_CACHE.set(cacheKey, { buffer, contentType, cachedAt: Date.now() });
   totalCachedMediaBytes += buffer.byteLength;
+}
+
+// ============================================================================
+// BOUNDED TEMP DISK CACHE FOR LARGE PDFs (10MB - 100MB+) WITH TRUE HTTP 206
+// ============================================================================
+interface DiskCacheEntry {
+  filePath: string;
+  size: number;
+  contentType: string;
+  cachedAt: number;
+}
+const DISK_CACHE_DIR = path.join(os.tmpdir(), 'rp-portal-pdf-cache');
+const DISK_CACHE_INDEX = new Map<string, DiskCacheEntry>();
+const DISK_CACHE_TTL_MS = 30 * 60 * 1000;
+const MAX_DISK_SINGLE_BYTES = 100 * 1024 * 1024;
+const MAX_DISK_TOTAL_BYTES = 220 * 1024 * 1024;
+let totalDiskCacheBytes = 0;
+
+function ensureDiskCacheDir(): void {
+  try {
+    if (!fs.existsSync(DISK_CACHE_DIR)) {
+      fs.mkdirSync(DISK_CACHE_DIR, { recursive: true });
+    }
+  } catch {
+    // Ignore disk cache init errors
+  }
+}
+
+function hashCacheKey(cacheKey: string): string {
+  return crypto.createHash('sha1').update(cacheKey).digest('hex');
+}
+
+function removeDiskCacheEntry(cacheKey: string): void {
+  const existing = DISK_CACHE_INDEX.get(cacheKey);
+  if (!existing) return;
+  DISK_CACHE_INDEX.delete(cacheKey);
+  totalDiskCacheBytes = Math.max(0, totalDiskCacheBytes - existing.size);
+  try {
+    if (fs.existsSync(existing.filePath)) fs.unlinkSync(existing.filePath);
+  } catch {
+    // ignore unlink error
+  }
+}
+
+function getDiskCachedMedia(cacheKey: string): DiskCacheEntry | null {
+  const entry = DISK_CACHE_INDEX.get(cacheKey);
+  if (!entry) return null;
+  if (Date.now() - entry.cachedAt > DISK_CACHE_TTL_MS || !fs.existsSync(entry.filePath)) {
+    removeDiskCacheEntry(cacheKey);
+    return null;
+  }
+  DISK_CACHE_INDEX.delete(cacheKey);
+  DISK_CACHE_INDEX.set(cacheKey, entry);
+  return entry;
+}
+
+function registerDiskCacheFile(cacheKey: string, filePath: string, size: number, contentType: string): void {
+  if (size <= 0 || size > MAX_DISK_SINGLE_BYTES) {
+    try { fs.unlinkSync(filePath); } catch {}
+    return;
+  }
+  removeDiskCacheEntry(cacheKey);
+  while (totalDiskCacheBytes + size > MAX_DISK_TOTAL_BYTES && DISK_CACHE_INDEX.size > 0) {
+    const oldestKey = DISK_CACHE_INDEX.keys().next().value;
+    if (!oldestKey) break;
+    removeDiskCacheEntry(oldestKey);
+  }
+  DISK_CACHE_INDEX.set(cacheKey, { filePath, size, contentType, cachedAt: Date.now() });
+  totalDiskCacheBytes += size;
+}
+
+function serveDiskCacheEntry(
+  entry: DiskCacheEntry,
+  req: Request,
+  res: Response,
+  kind: string,
+  isHead: boolean,
+  rangeHeader?: string
+): void {
+  const total = entry.size;
+  res.setHeader('Content-Type', entry.contentType);
+  res.setHeader('Content-Disposition', 'inline');
+  res.setHeader('Referrer-Policy', 'no-referrer');
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
+  res.setHeader('Accept-Ranges', 'bytes');
+  res.setHeader('Cache-Control', kind === 'image' ? 'public, max-age=3600' : 'private, max-age=1800');
+  res.setHeader('X-RP-Cache', 'DISK-HIT');
+
+  if (rangeHeader) {
+    const m = rangeHeader.match(/bytes=(\d*)-(\d*)/i);
+    if (m) {
+      const start = m[1] ? Math.min(total - 1, Math.max(0, Number(m[1]))) : 0;
+      const end = m[2] ? Math.min(total - 1, Number(m[2])) : total - 1;
+      if (start <= end) {
+        res.status(206);
+        res.setHeader('Content-Range', `bytes ${start}-${end}/${total}`);
+        res.setHeader('Content-Length', String(end - start + 1));
+        if (isHead) {
+          res.end();
+          return;
+        }
+        const rs = fs.createReadStream(entry.filePath, { start, end });
+        rs.on('error', () => {
+          if (!res.headersSent) res.status(500).end();
+          else res.end();
+        });
+        res.on('close', () => rs.destroy());
+        rs.pipe(res);
+        return;
+      }
+    }
+  }
+
+  res.status(200);
+  res.setHeader('Content-Length', String(total));
+  if (isHead) {
+    res.end();
+    return;
+  }
+  const rs = fs.createReadStream(entry.filePath);
+  rs.on('error', () => {
+    if (!res.headersSent) res.status(500).end();
+    else res.end();
+  });
+  res.on('close', () => rs.destroy());
+  rs.pipe(res);
 }
 
 function isPrivateOrBlockedHost(hostname: string): boolean {
@@ -129,7 +268,7 @@ function extractDriveConfirmUrlFromHtml(html: string, driveId: string): string |
   return u.toString();
 }
 
-async function fetchAnonymously(targetUrl: string, rangeHeader?: string): Promise<globalThis.Response> {
+async function fetchAnonymously(targetUrl: string, rangeHeader?: string, signal?: AbortSignal): Promise<globalThis.Response> {
   const headers: Record<string, string> = {
     'User-Agent': 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
     Accept: '*/*',
@@ -143,6 +282,7 @@ async function fetchAnonymously(targetUrl: string, rangeHeader?: string): Promis
     headers,
     redirect: 'follow',
     referrerPolicy: 'no-referrer',
+    signal,
   });
 }
 
@@ -169,7 +309,6 @@ function inferContentType(upstreamType: string | null, kind: string, targetUrl: 
 }
 
 async function handleMediaProxy(req: Request, res: Response): Promise<void> {
-  // Block direct top-level browser tab navigation so materials cannot be opened in a separate tab
   const fetchMode = String(req.headers['sec-fetch-mode'] || '').toLowerCase();
   const fetchDest = String(req.headers['sec-fetch-dest'] || '').toLowerCase();
   if (fetchMode === 'navigate' && fetchDest === 'document') {
@@ -192,12 +331,14 @@ async function handleMediaProxy(req: Request, res: Response): Promise<void> {
   const rangeHeader = typeof req.headers.range === 'string' ? req.headers.range : undefined;
 
   const candidateUrls: string[] = [];
+  let effectiveDriveId = '';
 
   if (rawDriveId) {
     if (!DRIVE_ID_RE.test(rawDriveId)) {
       res.status(400).json({ error: 'Invalid driveId parameter' });
       return;
     }
+    effectiveDriveId = rawDriveId;
     candidateUrls.push(...buildDriveCandidateUrls(rawDriveId, kind));
   } else if (rawUrl) {
     let parsed: URL;
@@ -215,10 +356,10 @@ async function handleMediaProxy(req: Request, res: Response): Promise<void> {
       res.status(403).json({ error: 'Blocked host' });
       return;
     }
-    // If a Google Drive/Docs URL was passed via ?url=..., extract its ID and handle anonymously
     if (parsed.hostname.includes('drive.google.com') || parsed.hostname.includes('docs.google.com') || parsed.hostname.includes('googleusercontent.com')) {
       const idMatch = rawUrl.match(/\/d\/([a-zA-Z0-9_-]+)/) || rawUrl.match(/[?&]id=([a-zA-Z0-9_-]+)/);
       if (idMatch && idMatch[1] && DRIVE_ID_RE.test(idMatch[1])) {
+        effectiveDriveId = idMatch[1];
         let inferredKind = kind;
         if (rawUrl.includes('docs.google.com/document/')) inferredKind = 'doc';
         else if (rawUrl.includes('docs.google.com/presentation/')) inferredKind = 'slides';
@@ -240,9 +381,12 @@ async function handleMediaProxy(req: Request, res: Response): Promise<void> {
   }
 
   const isHead = req.method === 'HEAD';
-  const cacheKey = (kind === 'pdf' || kind === 'image')
-    ? `${kind}::${rawDriveId || rawUrl}`
+  const isPdfLike = kind === 'pdf' || kind === 'doc' || kind === 'slides' || kind === 'sheets';
+  const cacheKey = (isPdfLike || kind === 'image')
+    ? `${kind}::${effectiveDriveId || rawUrl}`
     : '';
+
+  // 1. Check in-memory fast cache (small PDFs <= 8MB & images)
   if (cacheKey) {
     const hit = getCachedMedia(cacheKey);
     if (hit) {
@@ -254,7 +398,7 @@ async function handleMediaProxy(req: Request, res: Response): Promise<void> {
       res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
       res.setHeader('Accept-Ranges', 'bytes');
       res.setHeader('Cache-Control', kind === 'image' ? 'public, max-age=3600, stale-while-revalidate=86400' : 'private, max-age=1800');
-      res.setHeader('X-RP-Cache', 'HIT');
+      res.setHeader('X-RP-Cache', 'MEM-HIT');
       if (rangeHeader) {
         const m = rangeHeader.match(/bytes=(\d*)-(\d*)/i);
         if (m) {
@@ -275,6 +419,13 @@ async function handleMediaProxy(req: Request, res: Response): Promise<void> {
       res.end(isHead ? undefined : hit.buffer);
       return;
     }
+
+    // 2. Check temp disk cache (large 10MB - 100MB PDFs: instant HTTP 206 byte ranges!)
+    const diskHit = getDiskCachedMedia(cacheKey);
+    if (diskHit) {
+      serveDiskCacheEntry(diskHit, req, res, kind, isHead, rangeHeader);
+      return;
+    }
   }
 
   let finalResp: globalThis.Response | null = null;
@@ -285,22 +436,21 @@ async function handleMediaProxy(req: Request, res: Response): Promise<void> {
       let resp = await fetchAnonymously(candidate, rangeHeader);
       const cType = String(resp.headers.get('content-type') || '').toLowerCase();
 
-      // Handle Google Drive virus-scan confirmation interstitial HTML automatically on server
-      if (resp.ok && cType.includes('text/html') && rawDriveId && kind !== 'file') {
+      // Handle Google Drive virus-scan confirmation interstitial HTML (for BOTH ?driveId= and ?url= Drive links!)
+      if (resp.ok && cType.includes('text/html') && effectiveDriveId && kind !== 'file') {
         const htmlText = await resp.text();
-        if (/download-form|confirm=|uc-download-link|virus scan/i.test(htmlText)) {
-          const confirmUrl = extractDriveConfirmUrlFromHtml(htmlText, rawDriveId);
+        if (/download-form|confirm=|uc-download-link|virus scan|google drive can't scan/i.test(htmlText)) {
+          const confirmUrl = extractDriveConfirmUrlFromHtml(htmlText, effectiveDriveId);
           if (confirmUrl) {
             resp = await fetchAnonymously(confirmUrl, rangeHeader);
           }
         } else {
-          // Not the actual media binary — try next candidate URL
           continue;
         }
       }
 
       const finalCt = String(resp.headers.get('content-type') || '').toLowerCase();
-      if ((resp.ok || resp.status === 206) && !(finalCt.includes('text/html') && (kind === 'pdf' || kind === 'image' || kind === 'audio' || kind === 'video'))) {
+      if ((resp.ok || resp.status === 206) && !(finalCt.includes('text/html') && (isPdfLike || kind === 'image' || kind === 'audio' || kind === 'video'))) {
         finalResp = resp;
         finalUrl = candidate;
         break;
@@ -318,12 +468,16 @@ async function handleMediaProxy(req: Request, res: Response): Promise<void> {
   const contentType = inferContentType(finalResp.headers.get('content-type'), kind, finalUrl);
   const contentLength = finalResp.headers.get('content-length');
   const parsedLen = contentLength ? Number(contentLength) : 0;
+  const upstreamAcceptRanges = String(finalResp.headers.get('accept-ranges') || '').toLowerCase();
+  const upstreamActuallySupportsRange =
+    finalResp.status === 206 ||
+    (!rangeHeader && upstreamAcceptRanges === 'bytes');
 
   if (isHead) {
     res.status(finalResp.status);
     res.setHeader('Content-Type', contentType);
     res.setHeader('Content-Disposition', 'inline');
-    res.setHeader('Accept-Ranges', finalResp.headers.get('accept-ranges') || 'bytes');
+    res.setHeader('Accept-Ranges', upstreamActuallySupportsRange ? 'bytes' : 'none');
     if (contentLength) res.setHeader('Content-Length', contentLength);
     const contentRange = finalResp.headers.get('content-range');
     if (contentRange) res.setHeader('Content-Range', contentRange);
@@ -332,8 +486,7 @@ async function handleMediaProxy(req: Request, res: Response): Promise<void> {
     return;
   }
 
-  // Buffer & cache full PDF/image responses up to 8MB so reopening is instant;
-  // larger PDFs (>8MB) or Range requests stream immediately without waiting for full download!
+  // Fast memory cache for small PDFs/images <= 8MB
   if (cacheKey && !rangeHeader && finalResp.status === 200 && parsedLen > 0 && parsedLen <= MAX_SINGLE_CACHED_BYTES) {
     try {
       const ab = await finalResp.arrayBuffer();
@@ -348,7 +501,7 @@ async function handleMediaProxy(req: Request, res: Response): Promise<void> {
       res.setHeader('Accept-Ranges', 'bytes');
       res.setHeader('Cache-Control', kind === 'image' ? 'public, max-age=3600, stale-while-revalidate=86400' : 'private, max-age=1800');
       res.setHeader('Content-Length', String(buf.byteLength));
-      res.setHeader('X-RP-Cache', 'MISS');
+      res.setHeader('X-RP-Cache', 'MEM-MISS');
       res.end(buf);
       return;
     } catch {
@@ -357,6 +510,16 @@ async function handleMediaProxy(req: Request, res: Response): Promise<void> {
     }
   }
 
+  // Stream response immediately to client!
+  // For large PDFs (10MB - 100MB) arriving as full HTTP 200, ALSO tee-write to temp disk cache so
+  // subsequent range/page requests & reopens finish in <2ms with genuine HTTP 206 Partial Content!
+  const shouldTeeToDisk = Boolean(
+    cacheKey &&
+    isPdfLike &&
+    finalResp.status === 200 &&
+    (parsedLen === 0 || parsedLen <= MAX_DISK_SINGLE_BYTES)
+  );
+
   res.status(finalResp.status);
   res.setHeader('Content-Type', contentType);
   res.setHeader('Content-Disposition', 'inline');
@@ -364,24 +527,132 @@ async function handleMediaProxy(req: Request, res: Response): Promise<void> {
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
   res.setHeader('Cache-Control', kind === 'image' ? 'public, max-age=3600' : 'private, max-age=900');
-  res.setHeader('Accept-Ranges', finalResp.headers.get('accept-ranges') || 'bytes');
+  // CRITICAL: Never lie about Accept-Ranges if upstream ignored a Range request and returned 200!
+  res.setHeader('Accept-Ranges', upstreamActuallySupportsRange ? 'bytes' : 'none');
 
   if (contentLength) res.setHeader('Content-Length', contentLength);
   const contentRange = finalResp.headers.get('content-range');
   if (contentRange) res.setHeader('Content-Range', contentRange);
 
   const nodeStream = Readable.fromWeb(finalResp.body as Parameters<typeof Readable.fromWeb>[0]);
+
+  let diskWriteStream: fs.WriteStream | null = null;
+  let tmpFilePath = '';
+  let finalFilePath = '';
+  let writtenBytes = 0;
+  let diskAborted = false;
+
+  if (shouldTeeToDisk) {
+    try {
+      ensureDiskCacheDir();
+      const keyHash = hashCacheKey(cacheKey);
+      tmpFilePath = path.join(DISK_CACHE_DIR, `${keyHash}-${Date.now()}.part`);
+      finalFilePath = path.join(DISK_CACHE_DIR, `${keyHash}.bin`);
+      diskWriteStream = fs.createWriteStream(tmpFilePath);
+      diskWriteStream.on('error', () => {
+        diskAborted = true;
+        try { if (tmpFilePath && fs.existsSync(tmpFilePath)) fs.unlinkSync(tmpFilePath); } catch {}
+      });
+    } catch {
+      diskWriteStream = null;
+    }
+  }
+
+  const abortDiskWrite = () => {
+    diskAborted = true;
+    if (diskWriteStream) {
+      try { diskWriteStream.destroy(); } catch {}
+      diskWriteStream = null;
+    }
+    if (tmpFilePath) {
+      try { if (fs.existsSync(tmpFilePath)) fs.unlinkSync(tmpFilePath); } catch {}
+    }
+  };
+
+  nodeStream.on('data', (chunk: Buffer) => {
+    if (diskWriteStream && !diskAborted) {
+      writtenBytes += chunk.byteLength;
+      if (writtenBytes > MAX_DISK_SINGLE_BYTES) {
+        abortDiskWrite();
+      } else {
+        diskWriteStream.write(chunk);
+      }
+    }
+  });
+
+  nodeStream.on('end', () => {
+    if (diskWriteStream && !diskAborted && writtenBytes > 64) {
+      const ws = diskWriteStream;
+      diskWriteStream = null;
+      ws.end(() => {
+        try {
+          if (fs.existsSync(tmpFilePath)) {
+            fs.renameSync(tmpFilePath, finalFilePath);
+            registerDiskCacheFile(cacheKey, finalFilePath, writtenBytes, contentType);
+          }
+        } catch {
+          try { if (fs.existsSync(tmpFilePath)) fs.unlinkSync(tmpFilePath); } catch {}
+        }
+      });
+    } else if (diskWriteStream) {
+      abortDiskWrite();
+    }
+  });
+
   nodeStream.on('error', () => {
+    abortDiskWrite();
     if (!res.headersSent) {
       res.status(502).end();
     } else {
       res.end();
     }
   });
+
   res.on('close', () => {
+    if (!res.writableEnded) {
+      abortDiskWrite();
+    }
     nodeStream.destroy();
   });
+
   nodeStream.pipe(res);
+}
+
+async function handleGasProxy(req: Request, res: Response): Promise<void> {
+  const gasUrl = resolveGasEndpoint();
+  if (!gasUrl) {
+    res.status(404).json({ success: false, message: 'Apps Script endpoint not configured.' });
+    return;
+  }
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 28000);
+  try {
+    const rawBody = typeof req.body === 'string' ? req.body : JSON.stringify(req.body || {});
+    const upstream = await fetch(gasUrl, {
+      method: 'POST',
+      redirect: 'follow',
+      headers: {
+        'Content-Type': 'text/plain;charset=utf-8',
+        Accept: 'application/json, text/plain, */*',
+      },
+      body: rawBody,
+      signal: controller.signal,
+    });
+    const text = await upstream.text();
+    clearTimeout(timeout);
+    res.status(upstream.status);
+    res.setHeader('Content-Type', upstream.headers.get('content-type') || 'application/json; charset=utf-8');
+    res.setHeader('Cache-Control', 'no-store');
+    res.send(text);
+  } catch (err) {
+    clearTimeout(timeout);
+    const isAbort = err instanceof Error && err.name === 'AbortError';
+    res.status(isAbort ? 504 : 502).json({
+      success: false,
+      networkError: true,
+      message: isAbort ? 'Backend request timed out.' : 'Unable to reach Apps Script backend.',
+    });
+  }
 }
 
 async function startServer(): Promise<void> {
@@ -390,6 +661,33 @@ async function startServer(): Promise<void> {
 
   app.get('/api/health', (_req: Request, res: Response) => {
     res.json({ ok: true, status: 'ok' });
+  });
+
+  // Fast server-side Apps Script proxy & warm-up route (reuses server HTTP connections & avoids CORS/redirect overhead)
+  app.post(
+    '/api/gas-proxy',
+    express.json({ limit: '15mb' }),
+    express.text({ limit: '15mb', type: 'text/*' }),
+    (req: Request, res: Response) => {
+      handleGasProxy(req, res).catch(() => {
+        if (!res.headersSent) {
+          res.status(502).json({ success: false, networkError: true, message: 'Gas proxy error' });
+        }
+      });
+    }
+  );
+
+  app.get('/api/gas-warm', (_req: Request, res: Response) => {
+    const gasUrl = resolveGasEndpoint();
+    if (gasUrl) {
+      fetch(gasUrl, {
+        method: 'POST',
+        redirect: 'follow',
+        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+        body: JSON.stringify({ action: 'getPublicStats', payload: {} }),
+      }).catch(() => {});
+    }
+    res.json({ ok: true });
   });
 
   app.get('/favicon.ico', (_req: Request, res: Response) => {

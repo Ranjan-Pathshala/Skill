@@ -945,6 +945,10 @@ function resetTransientViewStateOnTabSwitch(previousTab, nextTab) {
 }
 
 export function renderAuthView() {
+      if (!window._rpGasWarmSent && window.location && /^https?:$/i.test(window.location.protocol)) {
+        window._rpGasWarmSent = true;
+        fetch('/api/gas-warm', { credentials: 'same-origin' }).catch(() => {});
+      }
   const navTabs = document.getElementById('main-nav-tabs');
   const authTabsList = document.getElementById('menu-authenticated-tabs-list');
   const headerControls = document.getElementById('header-user-controls');
@@ -1892,20 +1896,33 @@ export function completePortalLoginSuccess(userObj, passwordStr, forceMarkVerifi
       registerSingleDeviceSession(portalState.currentUser);
       ensureSessionVerifyLoopRunning();
       try { localStorage.setItem('steno_user', JSON.stringify(portalState.currentUser)); } catch (e) {}
+      if (passwordStr && String(passwordStr).trim()) {
+        try {
+          const pMap = JSON.parse(localStorage.getItem('rp_admin_saved_passwords_v1') || '{}') || {};
+          const pVal = String(passwordStr).trim();
+          if (portalState.currentUser.userId) pMap[String(portalState.currentUser.userId)] = pVal;
+          if (portalState.currentUser.email) pMap[String(portalState.currentUser.email).trim().toLowerCase()] = pVal;
+          if (portalState.currentUser.mobile) pMap[String(portalState.currentUser.mobile).replace(/\D/g, '').slice(-10)] = pVal;
+          localStorage.setItem('rp_admin_saved_passwords_v1', JSON.stringify(pMap));
+        } catch (_pwErr) {}
+      }
       try {
         if (portalState.currentUser.preferences && typeof applyUserCloudStateFromBackend === 'function') {
           applyUserCloudStateFromBackend(portalState.currentUser.preferences);
         }
       } catch (e) {}
-      try { logPortalAction('LOGIN', `User logged in on device ${CLIENT_DEVICE_ID} (Email Verified: ${wasEmailVerified}, Mobile Verified: ${wasMobileVerified})`); } catch (e) {}
-      try { pushPortalNotification('🔐 Secure Session Active', `Welcome back, ${portalState.currentUser.name || 'Candidate'}! Single-device & live block protection active.`, 'security'); } catch (e) {}
       try { seedRichDemoDataIfNeeded(); } catch (e) {}
       setupAuthenticatedUI();
       navigateTo('dashboard');
-      try { syncUnverifiedEmailPortalLockUI(!wasEmailVerified || !wasMobileVerified); } catch (e) {}
-      try { renderUnsyncedTestRetryBanner(); } catch (e) {}
+      // Defer non-critical audit & notification calls so Dashboard loads instantaneously without Apps Script lock contention
+      setTimeout(() => {
+        try { logPortalAction('LOGIN', `User logged in on device ${CLIENT_DEVICE_ID} (Email Verified: ${wasEmailVerified}, Mobile Verified: ${wasMobileVerified})`); } catch (e) {}
+        try { pushPortalNotification('🔐 Secure Session Active', `Welcome back, ${portalState.currentUser.name || 'Candidate'}! Single-device & live block protection active.`, 'security'); } catch (e) {}
+        try { syncUnverifiedEmailPortalLockUI(!wasEmailVerified || !wasMobileVerified); } catch (e) {}
+        try { renderUnsyncedTestRetryBanner(); } catch (e) {}
+      }, 1200);
       if (typeof window.retryFailedTestSubmissionsNow === 'function') {
-        setTimeout(() => { try { window.retryFailedTestSubmissionsNow(true); } catch (e) {} }, 1500);
+        setTimeout(() => { try { window.retryFailedTestSubmissionsNow(true); } catch (e) {} }, 2500);
       }
       if (!wasEmailVerified || !wasMobileVerified) {
         showToast(`🔐 Welcome ${portalState.currentUser.name || 'Candidate'}! Please Verify Your Email ID From Profile Section.`);
@@ -1970,7 +1987,8 @@ export async function handleLoginSubmit() {
       }
 
       try {
-        const res = await apiCall('login', { identifier, password, deviceId: CLIENT_DEVICE_ID, requireMfa: false, mfaVerified: false }, false, 0);
+        // Use silent=true so inline button spinner stays snappy without full-screen blocking loader delay
+        const res = await apiCall('login', { identifier, password, deviceId: CLIENT_DEVICE_ID, requireMfa: false, mfaVerified: false }, true, 0);
 
         if (res && (res.success || res.mfaRequired)) {
           const baseUser = (res.user && typeof res.user === 'object') ? { ...res.user } : {
@@ -2047,7 +2065,7 @@ export async function handleLoginSubmit() {
             return;
           }
 
-          completePortalLoginSuccess(candidateUser, '', true);
+          completePortalLoginSuccess(candidateUser, password, true);
           return;
         }
 

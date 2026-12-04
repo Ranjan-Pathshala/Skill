@@ -1989,18 +1989,39 @@ export const BATCH_POLLS_STORAGE_KEY = 'rp_batch_polls_v1';
 
 window.getBatchPollsList = function() {
     const mapById = new Map();
+    const normalizeVoterIds = (rawArr) => {
+      if (!Array.isArray(rawArr)) return [];
+      const seen = new Set();
+      const out = [];
+      rawArr.forEach(v => {
+        const idStr = typeof v === 'string'
+          ? v.trim()
+          : (v && typeof v === 'object' ? String(v.userId || v.voterId || v.id || '').trim() : '');
+        if (idStr && !seen.has(idStr)) {
+          seen.add(idStr);
+          out.push(idStr);
+        }
+      });
+      return out;
+    };
     const hydrateFromMsgArray = (arr, fallbackBatch = '') => {
       if (!Array.isArray(arr)) return;
       arr.forEach(m => {
         if (!m || !m.id) return;
-        const isPoll = String(m.channelType || m.msgType || '').toLowerCase() === 'poll' || Array.isArray(m.pollOptions);
+        const isPoll = String(m.channelType || m.msgType || '').toLowerCase() === 'poll' || Array.isArray(m.pollOptions) || Array.isArray(m.options);
         if (!isPoll || m.id === 'POLL-DEFAULT-1') return;
         const rawOpts = Array.isArray(m.pollOptions) ? m.pollOptions : (Array.isArray(m.options) ? m.options : []);
-        const normOpts = rawOpts.map(o => ({
-          text: String(o.text || o.label || ''),
-          voters: Array.isArray(o.voters) ? o.voters : (Array.isArray(o.votes) ? o.votes : []),
-          votes: Array.isArray(o.votes) ? o.votes.length : (Array.isArray(o.voters) ? o.voters.length : (Number(o.votes) || 0))
-        }));
+        if (rawOpts.length === 0) return;
+        const normOpts = rawOpts.map((o, idx) => {
+          const voters = normalizeVoterIds(Array.isArray(o.voters) ? o.voters : (Array.isArray(o.votes) ? o.votes : []));
+          const count = voters.length > 0 ? voters.length : (typeof o.votes === 'number' ? o.votes : 0);
+          return {
+            id: String(o.id || ('OPT-' + (idx + 1))),
+            text: String(o.text || o.label || ''),
+            voters: voters,
+            votes: count
+          };
+        });
         mapById.set(String(m.id), {
           id: String(m.id),
           batchName: m.batchName || m.batch || fallbackBatch || 'RP-Trail',
@@ -2025,12 +2046,65 @@ window.getBatchPollsList = function() {
       if (typeof portalState.adminData !== 'undefined' && portalState.adminData && Array.isArray(portalState.adminData.batchGroupMessages)) {
         hydrateFromMsgArray(portalState.adminData.batchGroupMessages);
       }
+      // Always merge locally cached polls & fresh votes so newly submitted polls/votes never vanish before next server sync
+      const localPolls = JSON.parse(localStorage.getItem(BATCH_POLLS_STORAGE_KEY) || '[]');
+      if (Array.isArray(localPolls)) {
+        hydrateFromMsgArray(localPolls);
+      }
     } catch (e) {}
     return Array.from(mapById.values());
   };
 
+function _syncPollIntoBatchStores(pollObj) {
+    if (!pollObj || !pollObj.id) return;
+    const pollMsg = {
+      id: pollObj.id,
+      batchName: pollObj.batchName || 'RP-Trail',
+      senderId: portalState.currentUser ? portalState.currentUser.userId : 'USER',
+      senderName: pollObj.createdBy || (portalState.currentUser ? portalState.currentUser.name : 'Monitor'),
+      senderRole: portalState.currentUser ? portalState.currentUser.role : 'monitor',
+      channelType: 'poll',
+      msgType: 'poll',
+      isPinned: Boolean(pollObj.isPinned),
+      pollStartTime: pollObj.pollStartTime || '',
+      pollEndTime: pollObj.pollEndTime || '',
+      question: pollObj.question || '',
+      message: `📊 POLL: ${pollObj.question || ''}`,
+      timestamp: pollObj.createdAt || new Date().toISOString(),
+      pollOptions: (pollObj.options || []).map((o, idx) => ({
+        id: o.id || ('OPT-' + (idx + 1)),
+        text: o.text || '',
+        voters: Array.isArray(o.voters) ? [...o.voters] : [],
+        votes: Array.isArray(o.voters) ? [...o.voters] : []
+      }))
+    };
+
+    try {
+      if (typeof getBatchGroupMessagesMap === 'function' && typeof saveBatchGroupMessagesMap === 'function') {
+        const msgMap = getBatchGroupMessagesMap() || {};
+        const bKey = pollMsg.batchName || 'RP-Trail';
+        if (!Array.isArray(msgMap[bKey])) msgMap[bKey] = [];
+        const existingIdx = msgMap[bKey].findIndex(m => m && String(m.id) === String(pollMsg.id));
+        if (existingIdx !== -1) msgMap[bKey][existingIdx] = { ...msgMap[bKey][existingIdx], ...pollMsg };
+        else msgMap[bKey].unshift(pollMsg);
+        saveBatchGroupMessagesMap(msgMap);
+      }
+    } catch (_e1) {}
+
+    [portalState.globalData, portalState.adminData].forEach(store => {
+      if (!store) return;
+      if (!Array.isArray(store.batchGroupMessages)) store.batchGroupMessages = [];
+      const idx = store.batchGroupMessages.findIndex(m => m && String(m.id) === String(pollMsg.id));
+      if (idx !== -1) store.batchGroupMessages[idx] = { ...store.batchGroupMessages[idx], ...pollMsg };
+      else store.batchGroupMessages.unshift(pollMsg);
+    });
+  }
+
 window.createNewBatchPoll = async function() {
-    const activeBatch = document.getElementById('batch-hub-active-batch-select')?.value || (portalState.currentUser && portalState.currentUser.batch && portalState.currentUser.batch !== '-' ? String(portalState.currentUser.batch).split(',')[0].trim() : 'RP-Trail');
+    const activeBatch =
+      document.getElementById('dashboard-batch-monitor-select')?.value ||
+      document.getElementById('batch-hub-active-batch-select')?.value ||
+      (portalState.currentUser && portalState.currentUser.batch && portalState.currentUser.batch !== '-' ? String(portalState.currentUser.batch).split(',')[0].trim() : 'RP-Trail');
     if (!window.canCurrentUserCreateBatchPoll(activeBatch)) {
       showToast('Permission Denied: Only Batch Monitors, Admins, and Superadmins can create polls.');
       return;
@@ -2054,7 +2128,7 @@ window.createNewBatchPoll = async function() {
       return;
     }
 
-    const opts = [o1, o2, o3, o4].filter(Boolean).map(t => ({ text: t, votes: 0, voters: [] }));
+    const opts = [o1, o2, o3, o4].filter(Boolean).map((t, i) => ({ id: 'OPT-' + (i + 1), text: t, votes: 0, voters: [] }));
     const newPoll = {
       id: 'POLL-' + Date.now(),
       batchName: activeBatch,
@@ -2067,58 +2141,78 @@ window.createNewBatchPoll = async function() {
       options: opts
     };
 
-    const serverRes = await apiCall('saveBatchGroupMessage', {
-      id: newPoll.id,
-      batchName: activeBatch,
-      senderId: portalState.currentUser ? portalState.currentUser.userId : 'USER',
-      senderName: portalState.currentUser ? portalState.currentUser.name : 'Monitor',
-      senderRole: portalState.currentUser ? portalState.currentUser.role : 'monitor',
-      channelType: 'poll',
-      msgType: 'poll',
-      isPinned: pinToDash,
-      pollStartTime: pollStartTime,
-      pollEndTime: pollEndTime,
-      message: `📊 POLL: ${q}`,
-      pollOptions: opts.map((o, i) => ({ id: 'OPT-' + (i + 1), text: o.text, votes: [] }))
-    }, true);
-
-    if (serverRes && serverRes.success === false && String(serverRes.message || '').toLowerCase().includes('only')) {
-      showToast(serverRes.message);
-      return;
+    const formEl = document.getElementById('new-batch-poll-form');
+    const submitBtn = formEl ? formEl.querySelector('button.btn-primary') : null;
+    const prevBtnHtml = submitBtn ? submitBtn.innerHTML : '';
+    if (submitBtn) {
+      submitBtn.disabled = true;
+      submitBtn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Publishing...';
     }
 
-    const polls = window.getBatchPollsList();
-    polls.unshift(newPoll);
-    try { localStorage.setItem(BATCH_POLLS_STORAGE_KEY, JSON.stringify(polls)); } catch (e) {}
-
-    if (pinToDash && typeof getBatchGroupMessagesMap === 'function' && typeof saveBatchGroupMessagesMap === 'function') {
-      const msgMap = getBatchGroupMessagesMap() || {};
-      if (!Array.isArray(msgMap[activeBatch])) msgMap[activeBatch] = [];
-      msgMap[activeBatch].unshift({
-        id: 'BGM-POLL-' + Date.now(),
+    try {
+      const serverRes = await apiCall('saveBatchGroupMessage', {
+        id: newPoll.id,
         batchName: activeBatch,
         senderId: portalState.currentUser ? portalState.currentUser.userId : 'USER',
-        senderName: portalState.currentUser ? portalState.currentUser.name : 'Batch Coordinator',
+        senderName: portalState.currentUser ? portalState.currentUser.name : 'Monitor',
         senderRole: portalState.currentUser ? portalState.currentUser.role : 'monitor',
-        channelType: 'directive',
-        isPinned: true,
-        pinned: true,
-        message: `📌 [LIVE BATCH POLL] ${q} — Cast your vote in the Batch Monitor & Communication tab!`,
-        timestamp: new Date().toISOString(),
-        replies: []
-      });
-      saveBatchGroupMessagesMap(msgMap);
-      window.renderDashboardPinnedDirectivesOnly();
-    }
+        channelType: 'poll',
+        msgType: 'poll',
+        isPinned: pinToDash,
+        pollStartTime: pollStartTime,
+        pollEndTime: pollEndTime,
+        message: `📊 POLL: ${q}`,
+        pollOptions: opts.map((o, i) => ({ id: 'OPT-' + (i + 1), text: o.text, votes: [] }))
+      }, true);
 
-    ['poll-question-input', 'poll-opt-1', 'poll-opt-2', 'poll-opt-3', 'poll-opt-4', 'poll-start-time', 'poll-end-time'].forEach(id => {
-      const el = document.getElementById(id);
-      if (el) el.value = '';
-    });
-    const form = document.getElementById('new-batch-poll-form');
-    if (form) form.style.display = 'none';
-    window.renderBatchPollsWidget();
-    showToast('Batch Poll saved & synced to Google Sheets!');
+      if (serverRes && serverRes.success === false && String(serverRes.message || '').toLowerCase().includes('only')) {
+        showToast(serverRes.message);
+        return;
+      }
+      if (serverRes && serverRes.savedMessage && serverRes.savedMessage.id) {
+        newPoll.id = String(serverRes.savedMessage.id);
+      }
+
+      const polls = window.getBatchPollsList().filter(p => String(p.id) !== String(newPoll.id));
+      polls.unshift(newPoll);
+      try { localStorage.setItem(BATCH_POLLS_STORAGE_KEY, JSON.stringify(polls)); } catch (e) {}
+      _syncPollIntoBatchStores(newPoll);
+
+      if (pinToDash && typeof getBatchGroupMessagesMap === 'function' && typeof saveBatchGroupMessagesMap === 'function') {
+        const msgMap = getBatchGroupMessagesMap() || {};
+        if (!Array.isArray(msgMap[activeBatch])) msgMap[activeBatch] = [];
+        msgMap[activeBatch].unshift({
+          id: 'BGM-POLL-' + Date.now(),
+          batchName: activeBatch,
+          senderId: portalState.currentUser ? portalState.currentUser.userId : 'USER',
+          senderName: portalState.currentUser ? portalState.currentUser.name : 'Batch Coordinator',
+          senderRole: portalState.currentUser ? portalState.currentUser.role : 'monitor',
+          channelType: 'directive',
+          isPinned: true,
+          pinned: true,
+          message: `📌 [LIVE BATCH POLL] ${q} — Cast your vote in the Batch Monitor & Communication tab!`,
+          timestamp: new Date().toISOString(),
+          replies: []
+        });
+        saveBatchGroupMessagesMap(msgMap);
+        window.renderDashboardPinnedDirectivesOnly();
+      }
+
+      ['poll-question-input', 'poll-opt-1', 'poll-opt-2', 'poll-opt-3', 'poll-opt-4', 'poll-start-time', 'poll-end-time'].forEach(id => {
+        const el = document.getElementById(id);
+        if (el) el.value = '';
+      });
+      if (formEl) formEl.style.display = 'none';
+      window.renderBatchPollsWidget();
+      showToast('✅ Batch Poll published successfully!');
+    } catch (_err) {
+      showToast('⚠️ Could not publish poll right now. Please try again.');
+    } finally {
+      if (submitBtn) {
+        submitBtn.disabled = false;
+        submitBtn.innerHTML = prevBtnHtml || '<i class="fa-solid fa-paper-plane"></i> Publish Live Poll';
+      }
+    }
   };
 
 window.getBatchPollTimeStatus = function(poll) {
@@ -2137,11 +2231,15 @@ window.getBatchPollTimeStatus = function(poll) {
     return { state: 'live', label: 'Live · Open for Voting', canVote: true, color: '#059669' };
   };
 
-window.voteInBatchPoll = function(pollId, optIdx) {
+window.voteInBatchPoll = async function(pollId, optIdx) {
     const uid = (portalState.currentUser && portalState.currentUser.userId) ? String(portalState.currentUser.userId) : 'GUEST-USER';
+    const uName = (portalState.currentUser && portalState.currentUser.name) ? String(portalState.currentUser.name) : 'Student';
     const polls = window.getBatchPollsList();
-    const poll = polls.find(p => p.id === pollId);
-    if (!poll || !Array.isArray(poll.options)) return;
+    const poll = polls.find(p => String(p.id) === String(pollId));
+    if (!poll || !Array.isArray(poll.options)) {
+      showToast('Poll not found. Please refresh and try again.');
+      return;
+    }
 
     const status = window.getBatchPollTimeStatus(poll);
     if (!status.canVote) {
@@ -2149,23 +2247,35 @@ window.voteInBatchPoll = function(pollId, optIdx) {
       return;
     }
 
+    let chosenOptionId = 'OPT-' + (Number(optIdx) + 1);
     poll.options.forEach((opt, idx) => {
       if (!Array.isArray(opt.voters)) opt.voters = [];
       const existingPos = opt.voters.indexOf(uid);
       if (existingPos !== -1) {
         opt.voters.splice(existingPos, 1);
-        opt.votes = Math.max(0, (Number(opt.votes) || 1) - 1);
       }
-      if (idx === optIdx) {
+      if (idx === Number(optIdx)) {
         opt.voters.push(uid);
-        opt.votes = (Number(opt.votes) || 0) + 1;
+        chosenOptionId = opt.id || ('OPT-' + (idx + 1));
       }
+      opt.votes = opt.voters.length;
     });
 
     try { localStorage.setItem(BATCH_POLLS_STORAGE_KEY, JSON.stringify(polls)); } catch (e) {}
-    apiCall('voteBatchPoll', { pollId, optionIndex: optIdx, userId: uid }, true);
+    _syncPollIntoBatchStores(poll);
     window.renderBatchPollsWidget();
-    showToast('Your vote has been recorded!');
+    showToast('✅ Your vote has been submitted!');
+
+    try {
+      await apiCall('voteBatchPoll', {
+        pollId: poll.id,
+        optionId: chosenOptionId,
+        optionIndex: Number(optIdx),
+        userId: uid,
+        voterId: uid,
+        voterName: uName
+      }, true);
+    } catch (_voteErr) {}
   };
 
 window.renderBatchPollsWidget = function() {
@@ -2173,7 +2283,10 @@ window.renderBatchPollsWidget = function() {
     const createBtn = document.getElementById('btn-toggle-new-batch-poll');
     const createForm = document.getElementById('new-batch-poll-form');
     const roleNote = document.getElementById('batch-poll-role-note');
-    const activeBatch = document.getElementById('batch-hub-active-batch-select')?.value || (portalState.currentUser && portalState.currentUser.batch ? String(portalState.currentUser.batch).split(',')[0].trim() : '');
+    const activeBatch =
+      document.getElementById('dashboard-batch-monitor-select')?.value ||
+      document.getElementById('batch-hub-active-batch-select')?.value ||
+      (portalState.currentUser && portalState.currentUser.batch ? String(portalState.currentUser.batch).split(',')[0].trim() : '');
     const canCreate = window.canCurrentUserCreateBatchPoll(activeBatch);
 
     if (createBtn) createBtn.style.display = canCreate ? 'inline-flex' : 'none';

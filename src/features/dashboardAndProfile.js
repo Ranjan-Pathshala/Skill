@@ -4329,7 +4329,7 @@ export function setupDedicatedTabsAndMoveSections() {
               </div>
             </div>
 
-            <div id="batch-polls-list-container" style="display:grid; grid-template-columns:repeat(auto-fit, minmax(290px, 1fr)); gap:12px;"></div>
+            <div id="batch-polls-list-container"></div>
           </div>
 
           <div id="batchhub-pads-mount" style="display: flex; flex-direction: column; gap: 16px;"></div>

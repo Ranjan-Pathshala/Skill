@@ -2366,8 +2366,14 @@ export async function _coreApiCall(action, payload = {}, silent = false, retries
           } else {
             const standaloneUrl = typeof resolveStandaloneBackendUrl === 'function' ? resolveStandaloneBackendUrl() : '';
             const isFileProtocol = Boolean(window.location && window.location.protocol === 'file:');
-            const preferProxy = !isFileProtocol && (
-              (window.location && window.location.search && window.location.search.indexOf('rp_proxy=1') !== -1) ||
+            const isLocalOrHostedOrigin = Boolean(
+              !isFileProtocol &&
+              window.location &&
+              /^https?:$/i.test(window.location.protocol) &&
+              !window._rpGasProxyUnavailable
+            );
+            const preferProxy = isLocalOrHostedOrigin && (
+              (window.location.search && window.location.search.indexOf('rp_proxy=1') !== -1) ||
               !standaloneUrl
             );
             const primaryEndpoint = preferProxy ? '/api/gas-proxy' : (standaloneUrl || '/api/gas-proxy');
@@ -2390,7 +2396,15 @@ export async function _coreApiCall(action, payload = {}, silent = false, retries
                 }
                 const requestId = 'rp_px_' + Date.now() + '_' + Math.random().toString(36).slice(2, 9);
                 let settled = false;
+                const relayTimeout = setTimeout(() => {
+                  if (!settled) {
+                    settled = true;
+                    cleanup();
+                    reject(new Error('Parent proxy timeout'));
+                  }
+                }, 4000);
                 const cleanup = () => {
+                  clearTimeout(relayTimeout);
                   window.removeEventListener('message', onMsg);
                   if (abortSignal) abortSignal.removeEventListener('abort', onAbort);
                 };
@@ -2490,17 +2504,6 @@ export async function _coreApiCall(action, payload = {}, silent = false, retries
               };
             };
 
-            let replyObj = null;
-            let directErr = null;
-            try {
-              replyObj = await executeHttpPost(primaryEndpoint);
-              if (primaryEndpoint === '/api/gas-proxy' && (replyObj.status === 404 || replyObj.status === 405) && standaloneUrl) {
-                replyObj = await executeHttpPost(standaloneUrl);
-              }
-            } catch (fetchErr) {
-              directErr = fetchErr;
-            }
-
             const parseJsonSafe = (txt) => {
               const s = String(txt || '').trim();
               if (!s) return null;
@@ -2512,7 +2515,31 @@ export async function _coreApiCall(action, payload = {}, silent = false, retries
               }
             };
 
-            let parsedJson = replyObj ? parseJsonSafe(replyObj.rawText) : null;
+            let replyObj = null;
+            let directErr = null;
+            let parsedJson = null;
+            try {
+              replyObj = await executeHttpPost(primaryEndpoint);
+              parsedJson = replyObj ? parseJsonSafe(replyObj.rawText) : null;
+              if (!parsedJson && primaryEndpoint === '/api/gas-proxy' && standaloneUrl) {
+                if (replyObj.status === 404 || replyObj.status === 405 || String(replyObj.contentType || '').toLowerCase().includes('text/html')) {
+                  window._rpGasProxyUnavailable = true;
+                }
+                replyObj = await executeHttpPost(standaloneUrl);
+                parsedJson = replyObj ? parseJsonSafe(replyObj.rawText) : null;
+              }
+            } catch (fetchErr) {
+              directErr = fetchErr;
+              // If direct standalone fetch failed due to CORS/network, quickly fall back to same-origin /api/gas-proxy
+              if (primaryEndpoint !== '/api/gas-proxy' && isLocalOrHostedOrigin && !(fetchErr && fetchErr.name === 'AbortError')) {
+                try {
+                  replyObj = await executeHttpPost('/api/gas-proxy');
+                  parsedJson = replyObj ? parseJsonSafe(replyObj.rawText) : null;
+                  if (parsedJson) directErr = null;
+                } catch (_proxyFallbackErr) {}
+              }
+            }
+
             const canUseParentRelay = Boolean(
               primaryEndpoint === '/api/gas-proxy' &&
               window.parent &&
