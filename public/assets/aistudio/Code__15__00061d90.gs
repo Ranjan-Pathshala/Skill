@@ -198,7 +198,7 @@ var WRITE_ACTIONS = {
 function doPost(e) {
   try {
     if (!e || !e.postData || !e.postData.contents) {
-      return ContentService.createTextOutput(JSON.stringify({ success: false, message: 'Invalid payload received.' }))
+      return ContentService.createTextOutput(JSON.stringify({ success: false, message: 'Invalid Payload Received.' }))
         .setMimeType(ContentService.MimeType.JSON);
     }
 
@@ -224,7 +224,7 @@ function dispatchPortalAction(action, payload) {
     if (WRITE_ACTIONS[action]) {
       lock = LockService.getScriptLock();
       if (!lock.tryLock(20000)) {
-        return { success: false, message: 'Server busy saving data. Please try again shortly.' };
+        return { success: false, message: 'Server Busy Now... Please Try Again Shortly.' };
       }
     }
 
@@ -334,7 +334,7 @@ function dispatchPortalAction(action, payload) {
           valid: false,
           sessionInvalid: true,
           unauthorized: true,
-          message: 'Authentication required. Please sign in to access this feature.'
+          message: 'Authentication Required. Please Sign In To Access This Feature.'
         };
       }
       var lockCheck = handleVerifySessionToken({
@@ -348,7 +348,7 @@ function dispatchPortalAction(action, payload) {
           success: false,
           valid: false,
           sessionInvalid: true,
-          message: 'Invalid or expired session. Please sign in again.'
+          message: 'Invalid Or Expired Session. Please Sign In Again.'
         };
       }
       var verifiedRole = String(lockCheck.userRole || 'user').toLowerCase().trim();
@@ -368,7 +368,7 @@ function dispatchPortalAction(action, payload) {
         return {
           success: false,
           unauthorized: true,
-          message: 'Forbidden: Administrator authorization is required for this operation.'
+          message: 'Forbidden: Administrator Authorization Is Required For This Operation.'
         };
       }
 
@@ -687,7 +687,7 @@ function dispatchPortalAction(action, payload) {
         response = handleSetupMonthlyActivityArchivalTrigger(payload);
         break;
       default:
-        response = { success: false, message: 'Invalid server action.' };
+        response = { success: false, message: 'Invalid Server Action.' };
     }
 
     return response;
@@ -2357,7 +2357,7 @@ function parseMaintenanceSettings(settingsData) {
   var maintenance = {
     enabled: false,
     mode: 'full_site', // 'full_site' | 'only_selected_tabs_work' | 'selected_tabs_under_maintenance'
-    message: '🚧 Our portal is currently undergoing scheduled maintenance and upgrades. Please check back shortly!',
+    message: '🚧 Our Portal Is Currently Undergoing Scheduled Maintenance And Upgrades. Please Check Back Shortly!',
     workingTabs: ['dashboard'],
     maintenanceTabs: []
   };
@@ -5284,7 +5284,7 @@ function handleUpdateMaintenanceSettings(payload) {
   var mode = payload.mode ? String(payload.mode).trim() : 'full_site';
   var message = (payload.message && String(payload.message).trim() !== '')
     ? sanitizeInput(String(payload.message).trim())
-    : '🚧 Our portal is currently undergoing scheduled maintenance and upgrades. Please check back shortly!';
+    : '🚧 Our Portal Is Currently Undergoing Scheduled Maintenance And Upgrades. Please Check Back Shortly!';
   var workingTabs = Array.isArray(payload.workingTabs) ? payload.workingTabs.join(', ') : (payload.workingTabs || 'dashboard');
   var maintenanceTabs = Array.isArray(payload.maintenanceTabs) ? payload.maintenanceTabs.join(', ') : (payload.maintenanceTabs || '');
 
