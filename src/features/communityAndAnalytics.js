@@ -2267,7 +2267,7 @@ window.voteInBatchPoll = async function(pollId, optIdx) {
     showToast('✅ Your vote has been submitted!');
 
     try {
-      await apiCall('voteBatchPoll', {
+      const voteRes = await apiCall('voteBatchPoll', {
         pollId: poll.id,
         optionId: chosenOptionId,
         optionIndex: Number(optIdx),
@@ -2275,6 +2275,13 @@ window.voteInBatchPoll = async function(pollId, optIdx) {
         voterId: uid,
         voterName: uName
       }, true);
+      if (voteRes && voteRes.success === false && voteRes.message) {
+        showToast(voteRes.message);
+      } else if (voteRes && Array.isArray(voteRes.batchGroupMessages)) {
+        try {
+          localStorage.setItem('rp_batch_group_messages_v1', JSON.stringify(voteRes.batchGroupMessages));
+        } catch (_lsErr) {}
+      }
     } catch (_voteErr) {}
   };
 

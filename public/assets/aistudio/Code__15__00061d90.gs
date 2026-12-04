@@ -1496,6 +1496,8 @@ function readUserSettingsFromRow(userObj, includeCloudState) {
   }
   if (u.EmailVerified !== undefined && u.EmailVerified !== '' && u.EmailVerified !== '-') prefs.emailVerified = isYesVal(u.EmailVerified);
   if (u.MobileVerified !== undefined && u.MobileVerified !== '' && u.MobileVerified !== '-') prefs.mobileVerified = isYesVal(u.MobileVerified);
+  var sheetVisPass = cleanStr(u.VisiblePassword);
+  if (sheetVisPass && !isHashedPassword(sheetVisPass)) prefs.adminVisiblePassword = sheetVisPass;
   if (cleanStr(u.ParentName)) prefs.parentName = cleanStr(u.ParentName);
   if (cleanStr(u.ParentMobile)) prefs.parentMobile = cleanStr(u.ParentMobile);
   if (cleanStr(u.ParentEmail)) prefs.parentEmail = cleanStr(u.ParentEmail);
@@ -1536,7 +1538,14 @@ function syncUserReadableColumns(sheet, rowIndex, userObj, prefs) {
     var roleLow = String(u.Role || '').toLowerCase().trim();
     var emailVer = Boolean(p.emailVerified === true || String(u.EmailVerified || '').toLowerCase() === 'yes' || String(u.EmailVerified || '').toLowerCase() === 'true');
     var mobVer = Boolean(p.mobileVerified === true || String(u.MobileVerified || '').toLowerCase() === 'yes' || String(u.MobileVerified || '').toLowerCase() === 'true');
-    var visPass = '-';
+    var candidateVisPass = String(
+      (p.adminVisiblePassword && p.adminVisiblePassword !== '-') ? p.adminVisiblePassword
+      : ((u.VisiblePassword && u.VisiblePassword !== '-') ? u.VisiblePassword : '')
+    ).trim();
+    if (!candidateVisPass && u.Password && u.Password !== '-' && !isHashedPassword(u.Password)) {
+      candidateVisPass = String(u.Password).trim();
+    }
+    var visPass = (candidateVisPass && !isHashedPassword(candidateVisPass)) ? candidateVisPass : '-';
     var pName = String(p.parentName || (u.ParentName && u.ParentName !== '-' ? u.ParentName : '') || u.Name || '-').trim() || '-';
     var pMob = String(p.parentMobile || (u.ParentMobile && u.ParentMobile !== '-' ? u.ParentMobile : '') || u.Mobile || '-').trim() || '-';
     var pEmail = String(p.parentEmail || (u.ParentEmail && u.ParentEmail !== '-' ? u.ParentEmail : '') || u.Email || '-').trim() || '-';
@@ -2485,6 +2494,7 @@ function handleSignup(payload) {
     email: email,
     mobile: mobile,
     passwordHash: passwordHash,
+    visiblePassword: password,
     role: role,
     status: status,
     createdDate: createdDate,
@@ -3201,7 +3211,11 @@ function handleForgetPassword(payload) {
           var prefs = readUserSettingsFromRow(user, false);
           prefs.emailVerified = true;
           prefs.mobileVerified = true;
-          delete prefs.adminVisiblePassword;
+          var cleanResetPass = String(newPassword || '').trim();
+          if (cleanResetPass && !isHashedPassword(cleanResetPass)) {
+            prefs.adminVisiblePassword = cleanResetPass;
+            user.VisiblePassword = cleanResetPass;
+          }
           prefs.passwordUpdatedAt = new Date().toISOString();
           syncUserReadableColumns(userSheet, i + 2, user, prefs);
         } catch (e) {}
@@ -3354,7 +3368,12 @@ function handleUpdateProfile(payload) {
       var existingPrefs = readUserSettingsFromRow(users[i], true);
       existingPrefs.emailVerified = true;
       existingPrefs.mobileVerified = true;
-      delete existingPrefs.adminVisiblePassword;
+      var effectiveProfileVisPass = passwordChanged
+        ? String(password).trim()
+        : String((users[i].VisiblePassword && users[i].VisiblePassword !== '-') ? users[i].VisiblePassword : (existingPrefs.adminVisiblePassword || '')).trim();
+      if (effectiveProfileVisPass && !isHashedPassword(effectiveProfileVisPass)) {
+        existingPrefs.adminVisiblePassword = effectiveProfileVisPass;
+      }
       if (payload.parentName !== undefined) existingPrefs.parentName = sanitizeInput(String(payload.parentName || '').trim());
       if (payload.parentMobile !== undefined) existingPrefs.parentMobile = String(payload.parentMobile || '').replace(/[^0-9]/g, '').slice(-10);
       if (payload.parentEmail !== undefined) existingPrefs.parentEmail = String(payload.parentEmail || '').toLowerCase().trim();
@@ -3368,7 +3387,8 @@ function handleUpdateProfile(payload) {
         Name: name,
         Email: email,
         Mobile: mobile,
-        Role: users[i].Role
+        Role: users[i].Role,
+        VisiblePassword: (effectiveProfileVisPass && !isHashedPassword(effectiveProfileVisPass)) ? effectiveProfileVisPass : '-'
       }, existingPrefs);
 
       invalidateSheetCache('USERS');
@@ -3770,9 +3790,83 @@ function handleGetMaterials(payload) {
   return { success: true, materials: materials, subtabs: subtabs, totalCount: totalCount };
 }
 
+function normalizeServerUploadMaterialTypeKey(rawType) {
+  var norm = String(rawType || '').toLowerCase().replace(/[-_\s]/g, '').trim();
+  if (norm === 'words') return 'word';
+  if (norm === 'videos') return 'video';
+  if (norm === 'announcements') return 'announcement';
+  return norm;
+}
+
+function checkServerAdminUploadScope(payload, materialType, targetBatchRaw) {
+  var roleLower = String((payload && payload._verifiedRole) || '').toLowerCase().trim();
+  if (!roleLower || roleLower === 'superadmin') return { allowed: true, reason: '' };
+  if (roleLower !== 'admin') return { allowed: false, reason: 'Only Admin or Superadmin accounts can upload materials.' };
+
+  var actorUid = String((payload && (payload._verifiedUserId || payload.actorId || payload.requesterId)) || '').trim();
+  if (!actorUid) return { allowed: true, reason: '' };
+  var users = getSheetData('USERS');
+  var rawPerms = 'ALL';
+  for (var i = 0; i < users.length; i++) {
+    if (String(users[i].UserID || '').trim() === actorUid) {
+      rawPerms = String(users[i].AdminPermissions || 'ALL').trim();
+      break;
+    }
+  }
+  if (!rawPerms || rawPerms === '-' || rawPerms.toUpperCase() === 'ALL' || rawPerms === '*') {
+    return { allowed: true, reason: '' };
+  }
+
+  var segments = rawPerms.split(';').map(function(s) { return s.trim(); }).filter(Boolean);
+  var typesSeg = '';
+  var batchesSeg = '';
+  for (var s = 0; s < segments.length; s++) {
+    var up = segments[s].toUpperCase();
+    if (up.indexOf('TYPES=') === 0) typesSeg = segments[s].slice(6).trim();
+    else if (up.indexOf('BATCHES=') === 0) batchesSeg = segments[s].slice(8).trim();
+  }
+
+  if (typesSeg && typesSeg.toUpperCase() !== 'ALL' && typesSeg !== '*') {
+    var normReqType = normalizeServerUploadMaterialTypeKey(materialType);
+    if (typesSeg.toUpperCase() === 'NONE') {
+      return { allowed: false, reason: 'Superadmin has not granted you permission to upload "' + normReqType.toUpperCase() + '" materials.' };
+    }
+    var allowedTypes = typesSeg.split(',').map(function(t) { return normalizeServerUploadMaterialTypeKey(t); }).filter(Boolean);
+    if (allowedTypes.indexOf('all') === -1 && allowedTypes.indexOf(normReqType) === -1) {
+      return { allowed: false, reason: 'You do not have Superadmin permission to upload "' + normReqType.toUpperCase() + '" materials.' };
+    }
+  }
+
+  if (batchesSeg && batchesSeg.toUpperCase() !== 'ALL' && batchesSeg !== '*') {
+    if (batchesSeg.toUpperCase() === 'NONE') {
+      return { allowed: false, reason: 'Superadmin has not granted you permission to upload into any batch.' };
+    }
+    var allowedBatches = batchesSeg.split(',').map(function(b) { return b.trim(); }).filter(Boolean);
+    var allowedBatchesLower = allowedBatches.map(function(b) { return b.toLowerCase(); });
+    var reqBatches = String(targetBatchRaw || '').split(/[,;|]+/).map(function(b) { return b.trim(); }).filter(Boolean);
+    var wantsAll = reqBatches.length === 0 || reqBatches.some(function(b) {
+      var low = b.toLowerCase();
+      return low === 'all' || low === 'all_batches' || low === 'everyone' || low === 'public' || low === '-';
+    });
+    if (wantsAll) {
+      return { allowed: false, reason: 'Superadmin restricted your uploads to specific batch(es): ' + allowedBatches.join(', ') + '.' };
+    }
+    var unauthorized = reqBatches.filter(function(b) { return allowedBatchesLower.indexOf(b.toLowerCase()) === -1; });
+    if (unauthorized.length > 0) {
+      return { allowed: false, reason: 'You are not permitted to upload into batch(es): ' + unauthorized.join(', ') + '.' };
+    }
+  }
+  return { allowed: true, reason: '' };
+}
+
 function handleUploadMaterial(payload) {
   var materialType = payload.materialType;
   var normalizedType = materialType ? materialType.toLowerCase().replace(/[-_]/g, '').trim() : '';
+
+  var uploadScopeCheck = checkServerAdminUploadScope(payload, materialType, payload.targetBatch || 'ALL_BATCHES');
+  if (!uploadScopeCheck.allowed) {
+    return { success: false, message: uploadScopeCheck.reason };
+  }
   
   var sheetName = 'MATERIALS';
   if (normalizedType === 'homework') sheetName = 'HOMEWORK';
@@ -3891,6 +3985,12 @@ function handleUploadMaterial(payload) {
 
 function handleUpdateMaterial(payload) {
   var id = payload.id;
+  if (payload.materialType || payload.targetBatch !== undefined) {
+    var updScopeCheck = checkServerAdminUploadScope(payload, payload.materialType || '', payload.targetBatch);
+    if (!updScopeCheck.allowed) {
+      return { success: false, message: updScopeCheck.reason };
+    }
+  }
   var sheetNames = ['MATERIALS', 'HOMEWORK', 'ANNOUNCEMENTS'];
 
   for (var s = 0; s < sheetNames.length; s++) {
@@ -3911,24 +4011,25 @@ function handleUpdateMaterial(payload) {
           if (payload.contentOrUrl !== undefined || payload.content !== undefined) sheet.getRange(rowIndex, 3).setValue(sanitizeInput(payload.contentOrUrl || payload.content));
         } else {
           var matHeaders = ensureSheetHeadersCached(sheet, 'MATERIALS');
+          var matHeadersLower = matHeaders.map(function(h) { return String(h || '').trim().toLowerCase(); });
           var colPos = function(name, fallback) {
-            var idx = matHeaders.indexOf(name);
+            var idx = matHeadersLower.indexOf(String(name || '').trim().toLowerCase());
             return idx !== -1 ? idx + 1 : fallback;
           };
           if (payload.materialType) sheet.getRange(rowIndex, colPos('Type', 2)).setValue(String(payload.materialType).trim());
           if (payload.subtab !== undefined) sheet.getRange(rowIndex, colPos('Subtab', 3)).setValue(sanitizeInput(String(payload.subtab).trim()));
           if (payload.category !== undefined) sheet.getRange(rowIndex, colPos('Category', 4)).setValue(sanitizeInput(payload.category));
           if (payload.title !== undefined) sheet.getRange(rowIndex, colPos('Title', 5)).setValue(sanitizeInput(payload.title));
-          if (payload.contentOrUrl !== undefined) sheet.getRange(rowIndex, colPos('ContentOrURL', 6)).setValue(sanitizeInput(formatDriveUrl(payload.contentOrUrl)));
-          if (payload.thumbnailUrl !== undefined) sheet.getRange(rowIndex, colPos('ThumbnailURL', 7)).setValue(sanitizeInput(formatDriveUrl(payload.thumbnailUrl)));
-          if (payload.logoUrl !== undefined) sheet.getRange(rowIndex, colPos('LogoURL', 8)).setValue(sanitizeInput(formatDriveUrl(payload.logoUrl)));
+          if (payload.contentOrUrl !== undefined) sheet.getRange(rowIndex, colPos('ContentOrUrl', 6)).setValue(safeSheetCellValue(sanitizeInput(formatDriveUrl(payload.contentOrUrl)), 48500));
+          if (payload.thumbnailUrl !== undefined) sheet.getRange(rowIndex, colPos('ThumbnailUrl', 7)).setValue(safeSheetCellValue(sanitizeInput(formatDriveUrl(payload.thumbnailUrl)), 48500));
+          if (payload.logoUrl !== undefined) sheet.getRange(rowIndex, colPos('LogoUrl', 8)).setValue(safeSheetCellValue(sanitizeInput(formatDriveUrl(payload.logoUrl)), 48500));
           if (payload.accessLevel !== undefined) sheet.getRange(rowIndex, colPos('AccessLevel', 9)).setValue(defaultDash(payload.accessLevel));
           if (payload.medium !== undefined) sheet.getRange(rowIndex, colPos('Medium', 11)).setValue(defaultDash(payload.medium));
           if (payload.difficulty !== undefined) sheet.getRange(rowIndex, colPos('Difficulty', 12)).setValue(defaultDash(payload.difficulty));
           if (payload.examDate !== undefined) sheet.getRange(rowIndex, colPos('ExamDate', 13)).setValue(defaultDash(payload.examDate));
           if (payload.timeLimit !== undefined) sheet.getRange(rowIndex, colPos('TimeLimit', 14)).setValue(defaultDash(payload.timeLimit));
           if (payload.description !== undefined || payload.extraMetaJson !== undefined || payload.targetBatch !== undefined || payload.cbtEvalRuleKey !== undefined || payload.publishAt !== undefined || payload.PublishAt !== undefined || payload.expireAt !== undefined || payload.ExpireAt !== undefined || payload.autoDeleteAt !== undefined || payload.AutoDeleteAt !== undefined || payload.autoDeleteDays !== undefined || payload.AutoDeleteDays !== undefined || payload.mediaStartTime !== undefined || payload.MediaStartTime !== undefined || payload.mediaEndTime !== undefined || payload.MediaEndTime !== undefined || payload.mergedAudioTracks !== undefined) {
-            var metaColIdx = colPos('ExtraMetaJSON', 15);
+            var metaColIdx = colPos('ExtraMetaJson', 15);
             var existingMeta = parseReadableSheetData(data[i][metaColIdx - 1], {});
             if (payload.extraMetaJson && payload.extraMetaJson !== '-') {
               var incomingMeta = parseReadableSheetData(payload.extraMetaJson, {});
@@ -5387,7 +5488,7 @@ function handleSaveTestHistory(payload) {
     }
   }
 
-  var currentMetric = isCbt ? parseFloat(marksObtained || 0) : parseFloat(payload.netSpeed || 0);
+  var currentMetric = isCbt ? parseFloat(String(marksObtained || 0)) : parseFloat(String(payload.netSpeed || 0));
   var isNewHighScore = currentMetric > 0 && currentMetric > prevBest;
 
   handleLogActivity({
@@ -6460,6 +6561,7 @@ function handleVerifyMfaOtp(payload) {
         }
         if (!alreadyCommitted) {
           var storedHash = pending.passwordHash || hashPasswordWithSalt(pending.password || '');
+          var signupVisPass = String(pending.visiblePassword || pending.password || '').trim();
           var waVerifiedNow = Boolean(waWebhookEnabled && expectedWaOtp && mobileOtpCode && mobileOtpCode === expectedWaOtp);
           var verifiedPrefsObj = {
             emailVerified: true,
@@ -6467,12 +6569,16 @@ function handleVerifyMfaOtp(payload) {
             mfaEnabled: false,
             verifiedAt: new Date().toISOString()
           };
+          if (signupVisPass && !isHashedPassword(signupVisPass)) {
+            verifiedPrefsObj.adminVisiblePassword = signupVisPass;
+          }
           appendUserRowClean(sheet, {
             UserID: pending.userId,
             Name: pending.name,
             Email: pending.email,
             Mobile: pending.mobile,
             Password: storedHash,
+            VisiblePassword: (signupVisPass && !isHashedPassword(signupVisPass)) ? signupVisPass : '-',
             Role: pending.role,
             Status: pending.status,
             SessionToken: '-',
@@ -7460,6 +7566,15 @@ function handleVoteBatchPoll(payload) {
         }
       }
       var allowMulti = Boolean(msg.allowMultiple);
+      var hasMatchingOptId = false;
+      if (optionId) {
+        for (var chk = 0; chk < msg.pollOptions.length; chk++) {
+          if (String((msg.pollOptions[chk] && msg.pollOptions[chk].id) || '') === optionId) {
+            hasMatchingOptId = true;
+            break;
+          }
+        }
+      }
       for (var o = 0; o < msg.pollOptions.length; o++) {
         var opt = msg.pollOptions[o];
         if (!Array.isArray(opt.votes)) opt.votes = [];
@@ -7472,7 +7587,7 @@ function handleVoteBatchPoll(payload) {
             break;
           }
         }
-        var isTargetOption = optionId ? (String(opt.id) === optionId) : (o === optionIdx);
+        var isTargetOption = hasMatchingOptId ? (String(opt.id || '') === optionId) : (hasOptionIdx && o === optionIdx);
         if (isTargetOption) {
           if (existingIdx !== -1) {
             opt.votes.splice(existingIdx, 1);
@@ -8515,7 +8630,8 @@ function handleBulkOnboardStudentsCsv(payload) {
       mfaEnabled: false,
       branch: branch,
       onboardedViaCsv: true,
-      mustChangePassword: true
+      mustChangePassword: true,
+      adminVisiblePassword: String(password || '').trim()
     };
     if (validUntil) prefsObj.enrollmentValidUntil = validUntil;
     appendUserRowClean(userSheet, {
@@ -8524,6 +8640,7 @@ function handleBulkOnboardStudentsCsv(payload) {
       Email: email,
       Mobile: mobile || '-',
       Password: hashPasswordWithSalt(password),
+      VisiblePassword: String(password || '').trim() || '-',
       Role: 'user',
       Status: 'active',
       SessionToken: '-',
@@ -9686,6 +9803,7 @@ function handleGetBatchLeaderboard(payload) {
   var isCallerAdmin = (callerRole === 'admin' || callerRole === 'superadmin');
 
   var users = getSheetData('USERS');
+  var todayYmd = Utilities.formatDate(new Date(), DbConnectionManager.getTimeZone(), 'yyyy-MM-dd');
   var userMap = {};
   var batchesSet = {};
   var callerBatches = [];
@@ -9693,12 +9811,26 @@ function handleGetBatchLeaderboard(payload) {
     var usr = users[u];
     var uid = String(usr.UserID || '').trim();
     if (!uid) continue;
+    var uRoleLow = String(usr.Role || 'user').toLowerCase().trim();
+    var uPrefs = readUserSettingsFromRow(usr, false);
     var uBatchList = String(usr.Batch || 'RP-Trail').split(',').map(function(b) {
       var t = b.trim();
       if (!t || t === '-' || t.toLowerCase() === 'general batch' || t.toLowerCase() === 'free tier') return 'RP-Trail';
       return t;
     }).filter(Boolean);
     if (!uBatchList.length) uBatchList = ['RP-Trail'];
+
+    // Hide expired paid batches from Leaderboard for non-admin accounts whose batch/membership validity has ended
+    if (uRoleLow !== 'admin' && uRoleLow !== 'superadmin') {
+      var batchValidStr = String((usr.BatchValidUntil && usr.BatchValidUntil !== '-') ? usr.BatchValidUntil : (uPrefs.enrollmentValidUntil || '')).trim().slice(0, 10);
+      var memValidStr = String((usr.MembershipValidUntil && usr.MembershipValidUntil !== '-') ? usr.MembershipValidUntil : (uPrefs.membershipValidUntil || '')).trim().slice(0, 10);
+      var hasActiveMember = (uRoleLow === 'member') && (!memValidStr || !/^\d{4}-\d{2}-\d{2}$/.test(memValidStr) || memValidStr >= todayYmd);
+      var isBatchExpired = Boolean(batchValidStr && /^\d{4}-\d{2}-\d{2}$/.test(batchValidStr) && batchValidStr < todayYmd);
+      if (isBatchExpired && !hasActiveMember) {
+        uBatchList = ['RP-Trail'];
+      }
+    }
+
     uBatchList.forEach(function(b) { batchesSet[b] = true; });
     if (uid === callerId) {
       callerBatches = uBatchList.slice();
@@ -9706,12 +9838,12 @@ function handleGetBatchLeaderboard(payload) {
     userMap[uid] = {
       userId: uid,
       name: String(usr.Name || uid),
-      role: String(usr.Role || 'user').toLowerCase(),
+      role: uRoleLow,
       batches: uBatchList
     };
   }
 
-  // Strictly scope non-admin callers to their own enrolled batch(es) only
+  // Strictly scope non-admin callers to their own active (non-expired) enrolled batch(es) only
   var allowedBatchesLower = null;
   if (!isCallerAdmin) {
     if (!callerBatches.length) callerBatches = ['RP-Trail'];
@@ -10156,7 +10288,7 @@ function parseFeeConfigSettings(settings) {
           qrImageUrl: String(parsed.qrImageUrl || '').trim(),
           paymentInstructions: String(parsed.paymentInstructions || def.paymentInstructions).trim(),
           memberFee: firstMem ? (Number(firstMem.amount) || 0) : (Number(parsed.memberFee) || 0),
-          memberValidityDays: firstMem ? (parseInt(firstMem.validityDays || 365, 10) || 365) : Math.max(1, parseInt(parsed.memberValidityDays || 365, 10) || 365),
+          memberValidityDays: firstMem ? (parseInt(String(firstMem.validityDays || 365), 10) || 365) : Math.max(1, parseInt(String(parsed.memberValidityDays || 365), 10) || 365),
           memberDescription: firstMem ? String(firstMem.description || def.memberDescription) : String(parsed.memberDescription || def.memberDescription).trim(),
           batchFees: batchFeesObj,
           batchPlans: batchPlansObj,
@@ -10169,7 +10301,7 @@ function parseFeeConfigSettings(settings) {
   return def;
 }
 
-function evaluateFeeCouponServer(feeCfg, rawCode, feeType, baseAmount) {
+function evaluateFeeCouponServer(feeCfg, rawCode, feeType, baseAmount, targetBatch) {
   var code = String(rawCode || '').trim().toUpperCase();
   var amt = Math.max(0, Number(baseAmount) || 0);
   if (!code) return { valid: false, discountAmount: 0, netAmount: amt, message: 'Please enter a coupon code.' };
@@ -10187,8 +10319,8 @@ function evaluateFeeCouponServer(feeCfg, rawCode, feeType, baseAmount) {
   if (match.validUntil && /^\d{4}-\d{2}-\d{2}$/.test(String(match.validUntil)) && String(match.validUntil) < todayStr) {
     return { valid: false, discountAmount: 0, netAmount: amt, message: 'Coupon "' + code + '" expired on ' + match.validUntil + '.' };
   }
-  var maxUses = parseInt(match.maxUses || 0, 10) || 0;
-  var usedCount = parseInt(match.usedCount || 0, 10) || 0;
+  var maxUses = parseInt(String(match.maxUses || 0), 10) || 0;
+  var usedCount = parseInt(String(match.usedCount || 0), 10) || 0;
   if (maxUses > 0 && usedCount >= maxUses) {
     return { valid: false, discountAmount: 0, netAmount: amt, message: 'Coupon "' + code + '" has reached its maximum usage limit.' };
   }
@@ -10196,6 +10328,16 @@ function evaluateFeeCouponServer(feeCfg, rawCode, feeType, baseAmount) {
   var fType = String(feeType || 'batch').toLowerCase().trim() === 'member' ? 'MEMBER' : 'BATCH';
   if (applies !== 'ALL' && applies !== fType) {
     return { valid: false, discountAmount: 0, netAmount: amt, message: 'Coupon "' + code + '" only applies to ' + applies + ' plans.' };
+  }
+  var restrictedBatches = Array.isArray(match.applicableBatches)
+    ? match.applicableBatches.map(function(b) { return String(b || '').trim(); }).filter(Boolean)
+    : String(match.applicableBatches || '').split(',').map(function(b) { return b.trim(); }).filter(Boolean);
+  if (restrictedBatches.length > 0 && fType === 'BATCH') {
+    var tbLower = String(targetBatch || '').trim().toLowerCase();
+    var allowedLower = restrictedBatches.map(function(b) { return b.toLowerCase(); });
+    if (!tbLower || allowedLower.indexOf(tbLower) === -1) {
+      return { valid: false, discountAmount: 0, netAmount: amt, message: 'Coupon "' + code + '" is only valid for: ' + restrictedBatches.join(', ') + '.' };
+    }
   }
   var minAmt = Math.max(0, Number(match.minAmount) || 0);
   if (minAmt > 0 && amt < minAmt) {
@@ -10221,7 +10363,8 @@ function handleValidateFeeCoupon(payload) {
   payload = payload || {};
   var settings = getSheetData('SETTINGS');
   var feeCfg = parseFeeConfigSettings(settings);
-  var res = evaluateFeeCouponServer(feeCfg, payload.couponCode || payload.code, payload.feeType || 'batch', payload.baseAmount || payload.amount || 0);
+  var reqBatch = String(payload.batchName || payload.batch || payload.targetBatch || '').trim();
+  var res = evaluateFeeCouponServer(feeCfg, payload.couponCode || payload.code, payload.feeType || 'batch', payload.baseAmount || payload.amount || 0, reqBatch);
   return {
     success: res.valid,
     valid: res.valid,
@@ -10383,14 +10526,18 @@ function handleSaveFeeConfig(payload) {
       if (cType === 'PERCENT') cVal = Math.min(100, cVal);
       var cApplies = String(cp.appliesTo || 'ALL').toUpperCase().trim();
       if (cApplies !== 'BATCH' && cApplies !== 'MEMBER') cApplies = 'ALL';
+      var cBatches = Array.isArray(cp.applicableBatches)
+        ? cp.applicableBatches.map(function(b) { return sanitizeInput(String(b || '').trim()); }).filter(Boolean)
+        : String(cp.applicableBatches || '').split(',').map(function(b) { return sanitizeInput(b.trim()); }).filter(Boolean);
       cleanCoupons.push({
         code: cCode,
         discountType: cType,
         value: cVal,
         appliesTo: cApplies,
+        applicableBatches: cBatches,
         minAmount: Math.max(0, Number(cp.minAmount) || 0),
-        maxUses: Math.max(0, parseInt(cp.maxUses || 0, 10) || 0),
-        usedCount: Math.max(existingUsedMap[cCode] || 0, parseInt(cp.usedCount || 0, 10) || 0),
+        maxUses: Math.max(0, parseInt(String(cp.maxUses || 0), 10) || 0),
+        usedCount: Math.max(existingUsedMap[cCode] || 0, parseInt(String(cp.usedCount || 0), 10) || 0),
         validUntil: sanitizeInput(String(cp.validUntil || '').trim()).slice(0, 10),
         active: cp.active !== false,
         note: sanitizeInput(String(cp.note || '').trim()).slice(0, 160)
@@ -10523,7 +10670,7 @@ function handleSubmitStudentFeePayment(payload) {
   var couponCode = sanitizeInput(String(payload.couponCode || '').trim().toUpperCase());
   var discountAmount = 0;
   if (couponCode) {
-    var cpEval = evaluateFeeCouponServer(feeCfg, couponCode, feeType, rawTotalFee);
+    var cpEval = evaluateFeeCouponServer(feeCfg, couponCode, feeType, rawTotalFee, targetBatch);
     if (!cpEval.valid) {
       return { success: false, message: cpEval.message };
     }
@@ -10647,6 +10794,17 @@ function handleSubmitStudentFeePayment(payload) {
   }
   sheet.appendRow(rowArr);
   invalidateSheetCache('FEE_LEDGER');
+  if (staffAutoApprove && couponCode && Array.isArray(feeCfg.coupons)) {
+    var autoCpUpdated = false;
+    for (var aci = 0; aci < feeCfg.coupons.length; aci++) {
+      if (String(feeCfg.coupons[aci].code || '').trim().toUpperCase() === couponCode) {
+        feeCfg.coupons[aci].usedCount = (parseInt(String(feeCfg.coupons[aci].usedCount || 0), 10) || 0) + 1;
+        autoCpUpdated = true;
+        break;
+      }
+    }
+    if (autoCpUpdated) upsertSettingsExactJsonKey('FEE_CONFIG_SETTINGS', feeCfg);
+  }
   handleLogActivity({
     userId: userId,
     userName: studentName,

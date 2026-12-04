@@ -552,8 +552,28 @@ export function updateCbtConfidenceButtonsUI() {
 export async function startCbtMockTest(testId, overrideLiveMinutes = null) {
       if (typeof isActionBlockedByUnverifiedEmail === 'function' && isActionBlockedByUnverifiedEmail('starting a CBT Mock Exam')) return;
       const tests = getAllAvailableCbtTests();
-      const found = tests.find(t => t.id === testId || t.ID === testId) || tests[0];
-      if (!found) return;
+      const foundRaw = tests.find(t => t.id === testId || t.ID === testId) || tests[0];
+      if (!foundRaw) return;
+      const found = { ...foundRaw };
+      // When launched from a Scheduled Live Test with an explicit Evaluation Rule, apply that rule's exact timer & scoring settings
+      const activeLiveObj = window.activeScheduledLiveTestObj || null;
+      const liveRuleKey = activeLiveObj ? String(activeLiveObj._resolvedEvalRuleKey || activeLiveObj.evalRuleKey || '').trim() : '';
+      if (liveRuleKey && typeof getCbtRuleConfigForCategory === 'function') {
+        const liveRuleCfg = getCbtRuleConfigForCategory(found.examCategory || '', liveRuleKey);
+        if (liveRuleCfg && liveRuleCfg.hasValidRule !== false) {
+          found.cbtEvalRuleKey = liveRuleKey;
+          found.hasValidRule = true;
+          if (liveRuleCfg.durationMinutes > 0) found.durationMinutes = liveRuleCfg.durationMinutes;
+          if (liveRuleCfg.cbtTimerMode) found.cbtTimerMode = liveRuleCfg.cbtTimerMode;
+          if (liveRuleCfg.cbtPerSectionTiming !== undefined) found.cbtPerSectionTiming = liveRuleCfg.cbtPerSectionTiming;
+          if (liveRuleCfg.cbtDefaultSectionTime !== undefined) found.cbtDefaultSectionTime = liveRuleCfg.cbtDefaultSectionTime;
+          if (liveRuleCfg.positiveMarks !== undefined) found.positiveMarks = liveRuleCfg.positiveMarks;
+          if (liveRuleCfg.negativeMarks !== undefined) found.negativeMarks = liveRuleCfg.negativeMarks;
+          if (Array.isArray(found.questions) && found.questions.length > 0 && typeof applyCbtSectionArrangementToQuestions === 'function') {
+            found.questions = applyCbtSectionArrangementToQuestions(found.questions, liveRuleCfg);
+          }
+        }
+      }
       const cbtStartPerms = checkMaterialAccessPermissions(found.AccessLevel || found.accessLevel || 'public', found);
       if (!cbtStartPerms.canView) {
         showToast(`Access Denied: Restricted to ${cbtStartPerms.requiredRoleLabel}.`);
@@ -746,12 +766,23 @@ export async function startCbtMockTest(testId, overrideLiveMinutes = null) {
       activeCbtSectionName = sections[0] || 'General';
       cbtSectionTimersMap = {};
 
+      const liveWindowRemMins = (window.activeScheduledLiveTestEndTime && Date.now() < window.activeScheduledLiveTestEndTime)
+        ? Math.max(0.5, (window.activeScheduledLiveTestEndTime - Date.now()) / 60000)
+        : null;
+
       const resolveSafeFullMinutes = () => {
-        const raw = Number(overrideLiveMinutes || found.durationMinutes || getCbtDurationFromEvaluationRules(found.examCategory, found.cbtEvalRuleKey) || 0);
-        return (isFinite(raw) && raw > 0) ? Math.max(1, raw) : 30;
+        const ruleMins = Number(found.durationMinutes || getCbtDurationFromEvaluationRules(found.examCategory, found.cbtEvalRuleKey) || 0);
+        let baseMins = (isFinite(ruleMins) && ruleMins > 0) ? Math.max(1, ruleMins) : 30;
+        if (overrideLiveMinutes && isFinite(Number(overrideLiveMinutes)) && Number(overrideLiveMinutes) > 0) {
+          baseMins = Math.min(baseMins, Number(overrideLiveMinutes));
+        }
+        if (liveWindowRemMins !== null && liveWindowRemMins < baseMins) {
+          baseMins = Math.max(0.5, liveWindowRemMins);
+        }
+        return baseMins;
       };
 
-      if (found.cbtTimerMode === 'sectional' && !overrideLiveMinutes) {
+      if (found.cbtTimerMode === 'sectional') {
         const fallbackPerSec = Number(found.cbtPerSectionTiming || found.cbtDefaultSectionTime || 0);
         sections.forEach(sec => {
           const sampleQ = found.questions.find(q => (q.section || 'General') === sec);
@@ -764,15 +795,15 @@ export async function startCbtMockTest(testId, overrideLiveMinutes = null) {
           const safeMins = resolveSafeFullMinutes();
           portalState.activeCbtTest.cbtTimerMode = 'full';
           portalState.activeCbtTest.durationMinutes = Math.round(safeMins);
-          cbtSecondsLeft = Math.max(60, Math.round(safeMins * 60));
+          cbtSecondsLeft = Math.max(30, Math.round(safeMins * 60));
         } else {
-          cbtSecondsLeft = firstSecSeconds;
+          cbtSecondsLeft = liveWindowRemMins !== null ? Math.min(firstSecSeconds, Math.max(30, Math.round(liveWindowRemMins * 60))) : firstSecSeconds;
           portalState.activeCbtTest.durationMinutes = Math.max(1, Math.round(totalSecSeconds / 60));
         }
       } else {
         const safeMins = resolveSafeFullMinutes();
         portalState.activeCbtTest.durationMinutes = Math.round(safeMins);
-        cbtSecondsLeft = Math.max(60, Math.round(safeMins * 60));
+        cbtSecondsLeft = Math.max(30, Math.round(safeMins * 60));
       }
 
       // Immediately paint initial timer before first 1-second interval tick
@@ -802,7 +833,7 @@ export async function startCbtMockTest(testId, overrideLiveMinutes = null) {
           return;
         }
 
-        if (portalState.activeCbtTest && portalState.activeCbtTest.cbtTimerMode === 'sectional' && !overrideLiveMinutes) {
+        if (portalState.activeCbtTest && portalState.activeCbtTest.cbtTimerMode === 'sectional') {
           const curSec = portalState.activeCbtTest.questions[activeCbtQIndex]?.section || activeCbtSectionName;
           if (cbtSectionTimersMap[curSec] !== undefined) {
             cbtSectionTimersMap[curSec] = Math.max(0, cbtSectionTimersMap[curSec] - 1);

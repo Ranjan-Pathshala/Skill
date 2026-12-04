@@ -4463,11 +4463,11 @@ export function renderAdminUsers() {
             if (!s) return false;
             return (s.includes('$') && s.length >= 24) || /^[a-f0-9]{64}$/i.test(s) || /^\$2[aby]\$\d{2}\$/.test(s);
           };
-          const cachedSavedPass = getAdminSavedPassword(uId, uEmail, uMob);
+          const cachedSavedPass = getAdminSavedPassword(uId, uEmail, uMobile);
           const dbVisiblePass = [u.VisiblePassword, u.visiblePassword, u.PlainPassword, u.Password, u.password]
             .map(v => String(v || '').trim())
             .find(v => v && v !== '-' && !isHashedVal(v)) || '';
-          const visiblePass = cachedSavedPass || dbVisiblePass || '';
+          const visiblePass = dbVisiblePass || cachedSavedPass || '';
           const isPassHashed = Boolean(u.PasswordIsHashed) && !visiblePass;
           const isAutoFreeTier = Boolean(u.AutoSwitchedToFreeTier || userBatchesList.every(b => String(b || '').toLowerCase() === 'rp-trail'));
           const safeUidAttr = uId.replace(/\\/g, '\\\\').replace(/'/g, "\\'").replace(/"/g, '&quot;');
@@ -4811,9 +4811,15 @@ export function openAdminEditUserModal(userId, focusPassword) {
           passInput.type = 'password';
         }
         if (hint) {
-          const rawVis = String(u.VisiblePassword || u.Password || '').trim();
-          const cleanVis = (rawVis && rawVis !== '-') ? rawVis : '';
-          const cached = getAdminSavedPassword(u.UserID, u.Email, u.Mobile) || cleanVis;
+          const isHashedEditVal = (val) => {
+            const s = String(val || '').trim();
+            if (!s) return false;
+            return (s.includes('$') && s.length >= 24) || /^[a-f0-9]{64}$/i.test(s) || /^\$2[aby]\$\d{2}\$/.test(s);
+          };
+          const cleanVis = [u.VisiblePassword, u.visiblePassword, u.PlainPassword, u.Password, u.password]
+            .map(v => String(v || '').trim())
+            .find(v => v && v !== '-' && !isHashedEditVal(v)) || '';
+          const cached = cleanVis || getAdminSavedPassword(u.UserID, u.Email, u.Mobile);
           hint.textContent = cached
             ? `Current password: ${cached} — enter a new password below to change it.`
             : 'Current password is encrypted (Salted SHA-256) in the database. Enter a new password below to set and display it in Admin Panel.';
@@ -4904,12 +4910,12 @@ export async function saveAdminEditedUserDetails() {
                 ParentMobile: parentMobile || mobile,
                 ParentEmail: parentEmail || email,
                 Password: newPassword || portalState.adminData.users[idx].Password || '',
-                VisiblePassword: newPassword || portalState.adminData.users[idx].VisiblePassword || portalState.adminData.users[idx].Password || '',
+                VisiblePassword: newPassword || (res?.updatedUser?.VisiblePassword && res.updatedUser.VisiblePassword !== '-' ? res.updatedUser.VisiblePassword : '') || (portalState.adminData.users[idx].VisiblePassword && portalState.adminData.users[idx].VisiblePassword !== '-' ? portalState.adminData.users[idx].VisiblePassword : ''),
                 EmailVerified: emailVerified,
                 emailVerified: emailVerified,
                 MobileVerified: mobileVerified,
                 mobileVerified: mobileVerified,
-                PasswordIsHashed: newPassword ? true : portalState.adminData.users[idx].PasswordIsHashed
+                PasswordIsHashed: newPassword ? false : portalState.adminData.users[idx].PasswordIsHashed
               };
             }
           }

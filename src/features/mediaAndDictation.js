@@ -842,7 +842,7 @@ export function launchScheduledLiveTest(liveTestId) {
         navigateTo('cbttest', false, true);
         const cbtList = typeof getAllAvailableCbtTests === 'function' ? getAllAvailableCbtTests() : [];
         if (cbtList.length > 0) {
-          startCbtMockTest(lt.materialId, remainingMinutes);
+          startCbtMockTest(lt.materialId, null);
         } else {
           showToast('No CBT exam material has been uploaded for this live test yet.', 'warning');
         }
@@ -1656,7 +1656,83 @@ function _storePdfBytesInCache(key, bytes) {
       }
     }
 
+let _rpPdfOpenSessionId = 0;
+let _rpActivePdfProbeController = null;
+let _rpActivePdfRangeTransport = null;
+
+export function abortActivePdfLoading() {
+      _rpPdfOpenSessionId += 1;
+      if (_rpActivePdfProbeController) {
+        try { _rpActivePdfProbeController.abort(); } catch (e) {}
+        _rpActivePdfProbeController = null;
+      }
+      if (_rpActivePdfRangeTransport && typeof _rpActivePdfRangeTransport.abortInflightOnly === 'function') {
+        try { _rpActivePdfRangeTransport.abortInflightOnly(); } catch (e) {}
+      }
+    }
+
+function _createPdfRangeTransport(totalBytes, initialData, proxyUrl) {
+      if (typeof pdfjsLib === 'undefined' || typeof pdfjsLib.PDFDataRangeTransport !== 'function') return null;
+      class RpPdfRangeTransport extends pdfjsLib.PDFDataRangeTransport {
+        constructor(length, initBytes) {
+          super(length, initBytes);
+          this._proxyUrl = proxyUrl;
+          this._destroyed = false;
+          this._controllers = new Set();
+        }
+        requestDataRange(begin, end) {
+          if (this._destroyed) return;
+          const safeEnd = Math.max(begin, Math.min(this.length - 1, end - 1));
+          const fetchChunk = (attempt) => {
+            if (this._destroyed) return;
+            const ctrl = new AbortController();
+            this._controllers.add(ctrl);
+            fetch(this._proxyUrl, {
+              credentials: 'same-origin',
+              headers: { Range: `bytes=${begin}-${safeEnd}` },
+              signal: ctrl.signal
+            })
+              .then(async (resp) => {
+                if (!resp.ok && resp.status !== 206) {
+                  throw new Error(`HTTP ${resp.status}`);
+                }
+                const ab = await resp.arrayBuffer();
+                if (!this._destroyed) {
+                  this.onDataRange(begin, new Uint8Array(ab));
+                }
+              })
+              .catch((err) => {
+                if (this._destroyed || (err && err.name === 'AbortError')) return;
+                if (attempt < 1) {
+                  setTimeout(() => fetchChunk(attempt + 1), 300);
+                } else {
+                  console.warn('PDF range chunk fetch failed:', begin, safeEnd, err);
+                }
+              })
+              .finally(() => {
+                this._controllers.delete(ctrl);
+              });
+          };
+          fetchChunk(0);
+        }
+        abortInflightOnly() {
+          for (const c of this._controllers) {
+            try { c.abort(); } catch (e) {}
+          }
+          this._controllers.clear();
+        }
+        abort() {
+          this._destroyed = true;
+          this.abortInflightOnly();
+        }
+      }
+      return new RpPdfRangeTransport(totalBytes, initialData);
+    }
+
 export async function openPdfModal(pdfUrl, title) {
+      abortActivePdfLoading();
+      const mySessionId = _rpPdfOpenSessionId;
+
       const modal = document.getElementById('reader-modal');
       const body = document.getElementById('modal-viewport');
       const titleEl = document.getElementById('modal-title');
@@ -1668,17 +1744,27 @@ export async function openPdfModal(pdfUrl, title) {
       customPdfTotalPages = 1;
 
       let rawUrl = String(pdfUrl || '').trim();
+      if (/^(drive\.google\.com|docs\.google\.com|www\.)/i.test(rawUrl)) {
+        rawUrl = `https://${rawUrl}`;
+      }
       const isHttpUrl = /^https?:\/\//i.test(rawUrl) || rawUrl.startsWith('/api/media-proxy');
       const isGoogleDrive = isGoogleDriveOrDocsUrl(rawUrl);
       const protectedProxyUrl = isHttpUrl ? buildProtectedMediaProxyUrl(rawUrl, 'pdf') : rawUrl;
       customPdfRawEmbedUrl = protectedProxyUrl;
       const pdfCacheKey = String(protectedProxyUrl || rawUrl).trim();
+      if (window.__rpActivePdfBlobUrl) {
+        try { URL.revokeObjectURL(window.__rpActivePdfBlobUrl); } catch (e) {}
+        window.__rpActivePdfBlobUrl = '';
+      }
 
       const inlineControls = document.getElementById('reader-modal-inline-controls');
       if (inlineControls) {
         inlineControls.innerHTML = `
           <button type="button" class="rp-viewer-ico-btn" id="pdf-prev-page-btn" onclick="changeCustomPdfPage(-1)" title="Previous Page" aria-label="Previous Page"><i class="fa-solid fa-chevron-left"></i></button>
-          <span id="custom-pdf-page-indicator" class="mono-num" style="font-size: 11px; font-weight: 800; color: var(--secondary); padding: 2px 7px; background: var(--background); border: 1px solid var(--border); border-radius: 6px; white-space: nowrap;">1/1 · 100%</span>
+          <span class="mono-num" style="display:inline-flex; align-items:center; gap:3px; font-size:11px; font-weight:800; color:var(--secondary); padding:1px 6px; background:var(--background); border:1px solid var(--border); border-radius:6px; white-space:nowrap;">
+            <input type="number" id="custom-pdf-page-input" min="1" value="1" aria-label="Jump to page" onchange="jumpToCustomPdfPage(this.value)" onkeydown="if(event.key==='Enter'){jumpToCustomPdfPage(this.value);this.blur();}" style="width:42px; border:none; background:transparent; text-align:center; font-weight:800; font-size:11px; color:var(--secondary); outline:none; padding:1px 0;">
+            <span id="custom-pdf-page-indicator">/ 1 · 100%</span>
+          </span>
           <button type="button" class="rp-viewer-ico-btn" id="pdf-next-page-btn" onclick="changeCustomPdfPage(1)" title="Next Page" aria-label="Next Page"><i class="fa-solid fa-chevron-right"></i></button>
           <button type="button" class="rp-viewer-ico-btn" onclick="adjustPdfZoom(-0.2)" title="Zoom Out" aria-label="Zoom Out"><i class="fa-solid fa-magnifying-glass-minus"></i></button>
           <button type="button" class="rp-viewer-ico-btn" onclick="adjustPdfZoom(0.2)" title="Zoom In" aria-label="Zoom In"><i class="fa-solid fa-magnifying-glass-plus"></i></button>
@@ -1704,7 +1790,7 @@ export async function openPdfModal(pdfUrl, title) {
               <div id="pdf-zoomable-wrapper" style="background: #ffffff; box-shadow: 0 4px 18px rgba(15, 23, 42, 0.12); border: 1px solid #cbd5e1; border-radius: 4px; display: inline-block; margin: 0 auto; position: relative; vertical-align: top;">
                 <canvas id="custom-pdf-canvas" style="display: block; background: #ffffff;"></canvas>
               </div>
-              <div id="custom-pdf-fallback-frame" style="display: none; width: 100%; height: calc(100dvh - 52px); margin: 0 auto; background: #ffffff; border-radius: 4px; overflow: hidden; box-shadow: 0 4px 18px rgba(15,23,42,0.1); vertical-align: top;"></div>
+              <div id="custom-pdf-fallback-frame" style="display: none; width: 100%; height: calc(100dvh - 56px); min-height: 480px; margin: 0 auto; background: #ffffff; border-radius: 6px; overflow: hidden; box-shadow: 0 4px 18px rgba(15,23,42,0.1); vertical-align: top;"></div>
             </div>
           </div>
         `;
@@ -1719,29 +1805,45 @@ export async function openPdfModal(pdfUrl, title) {
       enterImmersiveFullscreenLock('pdf-modal');
       renderGlobalWatermark();
 
+      let lastServerPdfErrorMsg = '';
+      let fetchedPdfBytesForBlobFallback = null;
+
       // Strictly same-origin protected fallback (NEVER uses drive.google.com/preview or docs.google.com/viewer)
-      const buildFallbackEmbedHtml = (safeProxyUrl) => {
+      const buildFallbackEmbedHtml = (safeProxyUrl, customErrMsg = '') => {
+        if (customErrMsg) {
+          return `
+            <div style="display:flex; flex-direction:column; align-items:center; justify-content:center; height:100%; padding:28px; text-align:center; color:#334155; gap:10px;">
+              <i class="fa-solid fa-triangle-exclamation" style="font-size:30px; color:#d97706;"></i>
+              <strong style="font-size:15px;">Unable to Open PDF</strong>
+              <span style="font-size:13px; color:#475569; max-width:460px; line-height:1.55;">${escapeHtml(customErrMsg)}</span>
+            </div>
+          `;
+        }
         if (!safeProxyUrl || (!safeProxyUrl.startsWith('/api/media-proxy') && !safeProxyUrl.startsWith('blob:'))) {
           return `
             <div style="display:flex; flex-direction:column; align-items:center; justify-content:center; height:100%; padding:28px; text-align:center; color:#334155; gap:10px;">
               <i class="fa-solid fa-shield-halved" style="font-size:28px; color:var(--primary);"></i>
               <strong>Protected PDF could not be streamed</strong>
-              <span style="font-size:12.5px; color:#64748b; max-width:420px;">Verify that the source PDF link is publicly accessible to the portal server ("Anyone with the link"). Direct Google Drive pop-outs are disabled for security.</span>
+              <span style="font-size:12.5px; color:#64748b; max-width:420px;">Verify that the source PDF link is publicly accessible ("Anyone with the link").</span>
             </div>
           `;
         }
-        const fitUrl = safeProxyUrl.includes('#') ? safeProxyUrl : `${safeProxyUrl}#toolbar=0&navpanes=0&view=Fit`;
+        const fitUrl = safeProxyUrl.includes('#') ? safeProxyUrl : `${safeProxyUrl}#toolbar=0&navpanes=0&view=FitH`;
         return `
           <div style="position:relative; width:100%; height:100%; background:#ffffff;" oncontextmenu="return false;">
-            <object data="${fitUrl}" type="application/pdf" style="width:100%; height:100%; border:none;">
-              <div style="display:flex; flex-direction:column; align-items:center; justify-content:center; height:100%; padding:28px; text-align:center; color:#334155; gap:8px;">
-                <i class="fa-solid fa-file-shield" style="font-size:26px; color:var(--primary);"></i>
-                <strong>Protected PDF Viewer</strong>
-                <span style="font-size:12.5px; color:#64748b;">Please reload if the PDF canvas did not initialize.</span>
-              </div>
-            </object>
+            <iframe id="custom-pdf-embed-iframe" src="${fitUrl}" title="Protected PDF Viewer" style="width:100%; height:100%; border:none; display:block; background:#ffffff;"></iframe>
           </div>
         `;
+      };
+
+      const isPdfMagicHeader = (arr) => {
+        if (!arr || arr.byteLength < 5) return false;
+        // Look for %PDF- within first 1024 bytes (some PDFs have leading whitespace/BOM)
+        const lim = Math.min(arr.byteLength - 4, 1024);
+        for (let i = 0; i <= lim; i++) {
+          if (arr[i] === 0x25 && arr[i + 1] === 0x50 && arr[i + 2] === 0x44 && arr[i + 3] === 0x46) return true;
+        }
+        return false;
       };
 
       try {
@@ -1754,7 +1856,6 @@ export async function openPdfModal(pdfUrl, title) {
           const cachedDocEntry = _rpPdfDocCache.get(pdfCacheKey);
           if (cachedDocEntry && cachedDocEntry.doc && cachedDocEntry.doc.numPages > 0) {
             try {
-              // Verify document worker is still alive before reusing
               await cachedDocEntry.doc.getPage(1);
               customPdfDoc = cachedDocEntry.doc;
               _rpPdfDocCache.delete(pdfCacheKey);
@@ -1771,6 +1872,7 @@ export async function openPdfModal(pdfUrl, title) {
           if (!customPdfDoc) {
             const cachedBytesEntry = _rpPdfBytesCache.get(pdfCacheKey);
             if (cachedBytesEntry && cachedBytesEntry.bytes && cachedBytesEntry.bytes.byteLength > 64) {
+              fetchedPdfBytesForBlobFallback = cachedBytesEntry.bytes;
               pdfSource = { data: cachedBytesEntry.bytes.slice(0) };
               _rpPdfBytesCache.delete(pdfCacheKey);
               _rpPdfBytesCache.set(pdfCacheKey, { bytes: cachedBytesEntry.bytes, cachedAt: Date.now() });
@@ -1784,105 +1886,193 @@ export async function openPdfModal(pdfUrl, title) {
               const bytes = new Uint8Array(binStr.length);
               for (let i = 0; i < binStr.length; i++) bytes[i] = binStr.charCodeAt(i);
               _storePdfBytesInCache(pdfCacheKey, bytes);
+              fetchedPdfBytesForBlobFallback = bytes;
               pdfSource = { data: bytes.slice(0) };
             } else if (isHttpUrl && protectedProxyUrl.startsWith('/api/media-proxy')) {
-              // 1. Primary (Page-Wise Streaming): Stream PDF via PDF.js HTTP Range/Stream chunks so Page 1 opens fast
-              // even for 10MB-100MB+ PDFs while remaining pages load lazily & cache on disk on the server.
               const statusMsgEl = document.getElementById('custom-pdf-status-msg');
               const formatMb = (bytes) => (Number(bytes || 0) / (1024 * 1024)).toFixed(1);
               let knownByteLength = 0;
-              try {
-                const streamTask = pdfjsLib.getDocument({
-                  url: protectedProxyUrl,
-                  rangeChunkSize: 262144,
-                  disableAutoFetch: true,
-                  disableStream: false,
-                  disableRange: false,
-                  withCredentials: false,
-                  cMapUrl: 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/cmaps/',
-                  cMapPacked: true
-                });
-                streamTask.onProgress = (prog) => {
-                  if (statusMsgEl && prog) {
-                    if (prog.total > 0) {
-                      knownByteLength = prog.total;
-                      const pct = Math.min(99, Math.round((prog.loaded / prog.total) * 100));
-                      statusMsgEl.innerHTML = `<i class="fa-solid fa-spinner fa-spin"></i> Loading Page 1 (${formatMb(prog.loaded)} / ${formatMb(prog.total)} MB • ${pct}%)...`;
-                    } else if (prog.loaded > 0) {
-                      statusMsgEl.innerHTML = `<i class="fa-solid fa-spinner fa-spin"></i> Streaming PDF (${formatMb(prog.loaded)} MB received)...`;
-                    }
-                  }
-                };
-                customPdfDoc = await streamTask.promise;
-                _storePdfDocInCache(pdfCacheKey, customPdfDoc);
-              } catch (_streamErr) {
-                customPdfDoc = null;
-              }
+              let activeRangeTransport = null;
 
-              // 2. Fallback: Single-pass streaming fetch (with live MB progress & AbortController timeout)
-              // Server tees full 200 downloads to disk cache so reopening is instant (<5ms) even for 50MB PDFs!
-              if (!customPdfDoc) {
+              const runRangeProbeOnce = async () => {
+                const probeCtrl = new AbortController();
+                _rpActivePdfProbeController = probeCtrl;
+                const probeTimer = setTimeout(() => probeCtrl.abort(), 90000);
                 try {
-                  if (statusMsgEl) statusMsgEl.innerHTML = `<i class="fa-solid fa-spinner fa-spin"></i> Downloading Large PDF (Single-Pass Stream)...`;
-                  const pdfCtrl = new AbortController();
-                  const pdfTimer = setTimeout(() => pdfCtrl.abort(), 90000);
-                  const pResp = await fetch(protectedProxyUrl, { credentials: 'same-origin', signal: pdfCtrl.signal });
-                  if (pResp.ok) {
-                    const totalBytes = Number(pResp.headers.get('content-length') || 0);
-                    knownByteLength = totalBytes || knownByteLength;
+                  return await fetch(protectedProxyUrl, {
+                    credentials: 'same-origin',
+                    headers: { Range: 'bytes=0-65535', 'X-RP-Range-Probe': '1' },
+                    signal: probeCtrl.signal
+                  });
+                } finally {
+                  clearTimeout(probeTimer);
+                  if (_rpActivePdfProbeController === probeCtrl) _rpActivePdfProbeController = null;
+                }
+              };
+
+              // 1. Primary: 64KB Range Probe — opens 10MB to 400MB+ PDFs page-by-page via HTTP 206 without downloading whole file into browser RAM!
+              try {
+                if (statusMsgEl) statusMsgEl.innerHTML = `<i class="fa-solid fa-spinner fa-spin" style="color:var(--primary); margin-right:6px;"></i> Connecting to Protected PDF Stream...`;
+                let pResp = await runRangeProbeOnce();
+                if (_rpPdfOpenSessionId !== mySessionId) return;
+
+                // Handle 202 Accepted: upstream refused HTTP Range on a >25MB PDF, so server is preparing a local /tmp cache for instant 206 paging
+                if (pResp.status === 202) {
+                  let info = {};
+                  try { info = await pResp.json(); } catch (_e) {}
+                  knownByteLength = Number(info.totalBytes || 0);
+                  const statusUrl = `${protectedProxyUrl}${protectedProxyUrl.includes('?') ? '&' : '?'}status=1`;
+                  const deadline = Date.now() + 240000;
+                  let cacheReady = false;
+                  while (Date.now() < deadline && _rpPdfOpenSessionId === mySessionId) {
+                    await new Promise((r) => setTimeout(r, 700));
+                    if (_rpPdfOpenSessionId !== mySessionId) return;
+                    try {
+                      const sResp = await fetch(statusUrl, { credentials: 'same-origin' });
+                      const sJson = await sResp.json();
+                      if (sJson.status === 'ready') {
+                        cacheReady = true;
+                        break;
+                      }
+                      if (sJson.status === 'error') {
+                        lastServerPdfErrorMsg = String(sJson.error || 'Could not prepare large PDF on server.');
+                        break;
+                      }
+                      if (statusMsgEl) {
+                        const rec = Number(sJson.receivedBytes || 0);
+                        const tot = Number(sJson.totalBytes || knownByteLength || 0);
+                        statusMsgEl.innerHTML = tot > 0
+                          ? `<i class="fa-solid fa-spinner fa-spin" style="color:var(--primary); margin-right:6px;"></i> Preparing Large PDF (${formatMb(rec)} / ${formatMb(tot)} MB · ${Math.min(99, Math.round((rec / tot) * 100))}%)...`
+                          : `<i class="fa-solid fa-spinner fa-spin" style="color:var(--primary); margin-right:6px;"></i> Preparing Large PDF (${formatMb(rec)} MB received)...`;
+                      }
+                    } catch (_pollErr) {}
+                  }
+                  if (_rpPdfOpenSessionId !== mySessionId) return;
+                  if (cacheReady) {
+                    pResp = await runRangeProbeOnce();
+                    if (_rpPdfOpenSessionId !== mySessionId) return;
+                  }
+                }
+
+                if (pResp.status === 206) {
+                  const cr = String(pResp.headers.get('content-range') || '');
+                  const crMatch = cr.match(/bytes\s+\d+-\d+\/(\d+)/i);
+                  const totalBytes = crMatch ? Number(crMatch[1]) : 0;
+                  knownByteLength = totalBytes || knownByteLength;
+                  const ab = await pResp.arrayBuffer();
+                  if (_rpPdfOpenSessionId !== mySessionId) return;
+                  const firstChunk = new Uint8Array(ab);
+                  if (firstChunk.byteLength > 16 && isPdfMagicHeader(firstChunk)) {
+                    if (totalBytes > 0 && firstChunk.byteLength >= totalBytes) {
+                      fetchedPdfBytesForBlobFallback = firstChunk;
+                      _storePdfBytesInCache(pdfCacheKey, firstChunk);
+                      pdfSource = { data: firstChunk.slice(0) };
+                    } else if (totalBytes > 0) {
+                      activeRangeTransport = _createPdfRangeTransport(totalBytes, firstChunk, protectedProxyUrl);
+                      if (activeRangeTransport) {
+                        _rpActivePdfRangeTransport = activeRangeTransport;
+                        if (statusMsgEl) {
+                          statusMsgEl.innerHTML = `<i class="fa-solid fa-spinner fa-spin" style="color:var(--primary); margin-right:6px;"></i> Streaming Page 1 (${formatMb(totalBytes)} MB PDF · On-Demand Mode)...`;
+                        }
+                        pdfSource = {
+                          range: activeRangeTransport,
+                          length: totalBytes,
+                          rangeChunkSize: 262144,
+                          disableAutoFetch: true,
+                          disableStream: true
+                        };
+                      }
+                    }
+                  } else if (firstChunk.byteLength > 0) {
+                    lastServerPdfErrorMsg = 'The link did not return a valid PDF file. Please verify the PDF link is publicly accessible ("Anyone with the link").';
+                  }
+                } else if (pResp.ok && pResp.status === 200) {
+                  const totalBytes = Number(pResp.headers.get('content-length') || 0);
+                  knownByteLength = totalBytes || knownByteLength;
+                  // Guard browser RAM: never buffer >35MB into a JS Uint8Array — fall back to native streaming viewer!
+                  if (totalBytes > 35 * 1024 * 1024) {
+                    try { await pResp.body?.cancel(); } catch (_c) {}
+                  } else {
                     let bytes = null;
                     if (pResp.body && typeof pResp.body.getReader === 'function') {
                       const reader = pResp.body.getReader();
                       const chunks = [];
                       let received = 0;
+                      let lastUiUpdate = 0;
+                      let overflowed = false;
                       while (true) {
                         const { done, value } = await reader.read();
                         if (done) break;
+                        if (_rpPdfOpenSessionId !== mySessionId) {
+                          try { await reader.cancel(); } catch (_rc) {}
+                          return;
+                        }
                         if (value) {
-                          chunks.push(value);
                           received += value.byteLength;
-                          if (statusMsgEl) {
+                          if (received > 35 * 1024 * 1024) {
+                            overflowed = true;
+                            try { await reader.cancel(); } catch (_rc) {}
+                            break;
+                          }
+                          chunks.push(value);
+                          const nowTs = Date.now();
+                          if (statusMsgEl && (nowTs - lastUiUpdate > 140 || (totalBytes > 0 && received >= totalBytes))) {
+                            lastUiUpdate = nowTs;
                             statusMsgEl.innerHTML = totalBytes > 0
-                              ? `<i class="fa-solid fa-spinner fa-spin"></i> Opening PDF (${formatMb(received)} / ${formatMb(totalBytes)} MB • ${Math.min(99, Math.round((received / totalBytes) * 100))}%)...`
-                              : `<i class="fa-solid fa-spinner fa-spin"></i> Opening PDF (${formatMb(received)} MB received)...`;
+                              ? `<i class="fa-solid fa-spinner fa-spin" style="color:var(--primary); margin-right:6px;"></i> Loading PDF (${formatMb(received)} / ${formatMb(totalBytes)} MB · ${Math.min(99, Math.round((received / totalBytes) * 100))}%)...`
+                              : `<i class="fa-solid fa-spinner fa-spin" style="color:var(--primary); margin-right:6px;"></i> Loading PDF (${formatMb(received)} MB received)...`;
                           }
                         }
                       }
-                      const merged = new Uint8Array(received);
-                      let offset = 0;
-                      for (const c of chunks) {
-                        merged.set(c, offset);
-                        offset += c.byteLength;
+                      if (!overflowed) {
+                        const merged = new Uint8Array(received);
+                        let offset = 0;
+                        for (const c of chunks) {
+                          merged.set(c, offset);
+                          offset += c.byteLength;
+                        }
+                        bytes = merged;
                       }
-                      bytes = merged;
                     } else {
                       const ab = await pResp.arrayBuffer();
                       if (ab && ab.byteLength > 64) bytes = new Uint8Array(ab);
                     }
-                    clearTimeout(pdfTimer);
-                    if (bytes && bytes.byteLength > 64) {
-                      if (bytes.byteLength <= 18 * 1024 * 1024) {
+                    if (bytes && bytes.byteLength > 64 && isPdfMagicHeader(bytes)) {
+                      fetchedPdfBytesForBlobFallback = bytes;
+                      if (bytes.byteLength <= 20 * 1024 * 1024) {
                         _storePdfBytesInCache(pdfCacheKey, bytes);
                       }
-                      pdfSource = { data: bytes };
+                      pdfSource = { data: bytes.slice(0) };
+                    } else if (bytes && bytes.byteLength > 0) {
+                      lastServerPdfErrorMsg = 'The link did not return a valid PDF file. Please verify the PDF link is publicly accessible ("Anyone with the link").';
                     }
-                  } else {
-                    clearTimeout(pdfTimer);
                   }
-                } catch (_serverProxyErr) {}
-              }
+                } else if (pResp.status !== 202) {
+                  try {
+                    const errJson = await pResp.json();
+                    if (errJson && errJson.error) lastServerPdfErrorMsg = String(errJson.error);
+                  } catch (_e) {}
+                }
+              } catch (_serverProxyErr) {}
 
-              // 3. Secondary fallback for small Google Drive PDFs ONLY (<9MB; Apps Script JSON cap is ~10MB)
-              if (!customPdfDoc && !pdfSource && isGoogleDrive && (!knownByteLength || knownByteLength < 9 * 1024 * 1024)) {
+              if (_rpPdfOpenSessionId !== mySessionId) return;
+
+              // 2. Fallback for small Google Drive PDFs (<9MB) via Cloud Relay if server proxy could not reach upstream
+              if (!customPdfDoc && !pdfSource && !lastServerPdfErrorMsg && isGoogleDrive && (!knownByteLength || knownByteLength < 9 * 1024 * 1024)) {
                 try {
-                  if (statusMsgEl) statusMsgEl.innerHTML = `<i class="fa-solid fa-spinner fa-spin"></i> Fetching via Cloud Relay...`;
+                  if (statusMsgEl) statusMsgEl.innerHTML = `<i class="fa-solid fa-spinner fa-spin" style="color:var(--primary); margin-right:6px;"></i> Fetching via Cloud Relay...`;
                   const proxyRes = await apiCall('getDriveFileBase64', { fileUrl: rawUrl, url: rawUrl }, true);
+                  if (_rpPdfOpenSessionId !== mySessionId) return;
                   if (proxyRes && proxyRes.success && proxyRes.base64) {
                     const binStr = atob(proxyRes.base64);
                     const bytes = new Uint8Array(binStr.length);
                     for (let i = 0; i < binStr.length; i++) bytes[i] = binStr.charCodeAt(i);
-                    _storePdfBytesInCache(pdfCacheKey, bytes);
-                    pdfSource = { data: bytes.slice(0) };
+                    if (isPdfMagicHeader(bytes)) {
+                      lastServerPdfErrorMsg = '';
+                      fetchedPdfBytesForBlobFallback = bytes;
+                      _storePdfBytesInCache(pdfCacheKey, bytes);
+                      pdfSource = { data: bytes.slice(0) };
+                    }
                   }
                 } catch (_gasErr) {}
               }
@@ -1890,19 +2080,28 @@ export async function openPdfModal(pdfUrl, title) {
               // Raw text / passage content (NOT an external HTTP URL): synthesize multi-page interactive PDF
               const synthBytes = await buildInteractiveStudyPdfBytes(title || 'Protected Study Material', rawUrl);
               if (synthBytes) {
+                fetchedPdfBytesForBlobFallback = synthBytes;
                 _storePdfBytesInCache(pdfCacheKey, synthBytes);
                 pdfSource = { data: synthBytes.slice(0) };
               }
             }
           }
 
+          if (_rpPdfOpenSessionId !== mySessionId) return;
+
           if (!customPdfDoc && pdfSource) {
+            const statusMsgEl = document.getElementById('custom-pdf-status-msg');
+            if (statusMsgEl) statusMsgEl.innerHTML = `<i class="fa-solid fa-spinner fa-spin" style="color:var(--primary); margin-right:6px;"></i> Rendering Page 1...`;
             const loadingTask = pdfjsLib.getDocument({
               ...pdfSource,
               cMapUrl: 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/cmaps/',
               cMapPacked: true
             });
+            if (pdfSource.range && typeof pdfSource.range.transportReady === 'function') {
+              pdfSource.range.transportReady();
+            }
             customPdfDoc = await loadingTask.promise;
+            if (_rpPdfOpenSessionId !== mySessionId) return;
             _storePdfDocInCache(pdfCacheKey, customPdfDoc);
           }
 
@@ -1912,18 +2111,12 @@ export async function openPdfModal(pdfUrl, title) {
             const statusMsg = document.getElementById('custom-pdf-status-msg');
             if (statusMsg) statusMsg.style.display = 'none';
             await renderCustomPdfPage(customPdfPageNum);
-            // Warm up next 2 pages quietly in the background so turning pages is instant
             if (customPdfTotalPages > 1) {
               const docRef = customPdfDoc;
               setTimeout(() => {
-                if (customPdfDoc !== docRef) return;
+                if (customPdfDoc !== docRef || _rpPdfOpenSessionId !== mySessionId) return;
                 docRef.getPage(2).catch(() => {});
-                if (customPdfTotalPages > 2) {
-                  setTimeout(() => {
-                    if (customPdfDoc === docRef) docRef.getPage(3).catch(() => {});
-                  }, 450);
-                }
-              }, 250);
+              }, 350);
             }
             return;
           }
@@ -1931,35 +2124,28 @@ export async function openPdfModal(pdfUrl, title) {
       } catch (err) {
         console.warn('PDF Canvas fallback activated:', err);
       }
+      if (_rpPdfOpenSessionId !== mySessionId) return;
 
-      // Ultimate fallback for huge (>20MB) or non-standard PDFs: render directly inside native browser PDF viewer via same-origin proxy
-      if (isHttpUrl && protectedProxyUrl.startsWith('/api/media-proxy')) {
-        const statusMsg = document.getElementById('custom-pdf-status-msg');
-        const canvasEl = document.getElementById('custom-pdf-canvas');
-        const containerEl = canvasEl ? canvasEl.parentElement : null;
-        if (containerEl) {
-          if (statusMsg) statusMsg.style.display = 'none';
-          if (canvasEl) canvasEl.style.display = 'none';
-          const prevNative = document.getElementById('rp-native-pdf-fallback');
-          if (prevNative) prevNative.remove();
-          const obj = document.createElement('object');
-          obj.id = 'rp-native-pdf-fallback';
-          obj.type = 'application/pdf';
-          obj.data = `${protectedProxyUrl}#toolbar=0&navpanes=0&view=FitH`;
-          obj.style.cssText = 'width:100%; height:78vh; min-height:520px; border:none; border-radius:8px; background:#fff;';
-          containerEl.appendChild(obj);
-          return;
-        }
-      }
-
+      // Full-viewport fallback inside #custom-pdf-fallback-frame (never inside 0px inline-block canvas wrapper!)
       const statusMsg = document.getElementById('custom-pdf-status-msg');
       const canvasWrap = document.getElementById('pdf-zoomable-wrapper');
       const fallbackEl = document.getElementById('custom-pdf-fallback-frame');
       if (statusMsg) statusMsg.style.display = 'none';
       if (canvasWrap) canvasWrap.style.display = 'none';
+
+      let embedTargetUrl = protectedProxyUrl;
+      if (fetchedPdfBytesForBlobFallback && fetchedPdfBytesForBlobFallback.byteLength > 64) {
+        try {
+          const blob = new Blob([fetchedPdfBytesForBlobFallback], { type: 'application/pdf' });
+          window.__rpActivePdfBlobUrl = URL.createObjectURL(blob);
+          embedTargetUrl = window.__rpActivePdfBlobUrl;
+          lastServerPdfErrorMsg = '';
+        } catch (_blobErr) {}
+      }
+
       if (fallbackEl) {
-        fallbackEl.style.display = 'inline-block';
-        fallbackEl.innerHTML = buildFallbackEmbedHtml(protectedProxyUrl);
+        fallbackEl.style.display = 'block';
+        fallbackEl.innerHTML = buildFallbackEmbedHtml(embedTargetUrl, lastServerPdfErrorMsg);
         applyFallbackPdfZoomLayout();
       }
       customPdfTotalPages = 1;
@@ -1968,14 +2154,37 @@ export async function openPdfModal(pdfUrl, title) {
     }
 
 export function updateCustomPdfIndicatorOnly() {
+      const pageInput = document.getElementById('custom-pdf-page-input');
+      if (pageInput) {
+        pageInput.max = String(customPdfTotalPages || 1);
+        pageInput.value = String(customPdfPageNum || 1);
+      }
       const indicator = document.getElementById('custom-pdf-page-indicator');
       if (indicator) {
-        indicator.innerText = `${customPdfPageNum}/${customPdfTotalPages} · ${Math.round(pdfZoomLevel * 100)}%`;
+        indicator.innerText = `/ ${customPdfTotalPages} · ${Math.round(pdfZoomLevel * 100)}%`;
       }
       const prevBtn = document.getElementById('pdf-prev-page-btn');
       const nextBtn = document.getElementById('pdf-next-page-btn');
       if (prevBtn) prevBtn.disabled = customPdfPageNum <= 1;
       if (nextBtn) nextBtn.disabled = customPdfPageNum >= customPdfTotalPages;
+    }
+
+export function jumpToCustomPdfPage(rawPage) {
+      const total = customPdfDoc ? (customPdfDoc.numPages || 1) : (customPdfTotalPages || 1);
+      customPdfTotalPages = total;
+      const target = Math.max(1, Math.min(total, parseInt(String(rawPage || '1'), 10) || 1));
+      customPdfPageNum = target;
+      if (customPdfDoc) {
+        renderCustomPdfPage(customPdfPageNum);
+      } else {
+        const iframe = document.getElementById('custom-pdf-embed-iframe');
+        if (iframe && customPdfRawEmbedUrl) {
+          iframe.src = `${customPdfRawEmbedUrl}#page=${customPdfPageNum}`;
+        }
+        updateCustomPdfIndicatorOnly();
+      }
+      const scrollContainer = document.getElementById('custom-pdf-scroll-container');
+      if (scrollContainer) scrollContainer.scrollTo({ top: 0, behavior: 'smooth' });
     }
 
 let _customPdfPendingPage = null;
@@ -2915,12 +3124,54 @@ export function stopOtherDictationSources(activeKind = 'none') {
 
 window.__rpWordPauseState = {
       targetWords: 0,
+      fromWord: 1,
+      toWord: 0,
+      startAtSec: null,
+      stopAtSec: null,
       wordsElapsed: 0,
       lastAudioTime: null,
       pausedAtLimit: false,
       ytTimer: null,
       ttsWordsSpoken: 0
     };
+
+function _computeWordRangeAudioWindow(audioEl, fromW, toW, totalWords) {
+      if (!audioEl || !isFinite(audioEl.duration) || audioEl.duration <= 0.5 || !totalWords || totalWords <= 0) {
+        return null;
+      }
+      const b = _getActiveAudioBoundsForBar(audioEl);
+      const baseStart = b.baseStart || 0;
+      const baseEnd = (b.baseEnd !== null && isFinite(b.baseEnd) && b.baseEnd > baseStart) ? b.baseEnd : audioEl.duration;
+      const baseDur = Math.max(0.5, baseEnd - baseStart);
+      const safeFrom = Math.max(1, Math.min(totalWords, fromW));
+      const safeTo = Math.max(safeFrom, Math.min(totalWords, toW));
+      const startSec = baseStart + ((safeFrom - 1) / totalWords) * baseDur;
+      const endSec = Math.min(baseEnd, baseStart + (safeTo / totalWords) * baseDur);
+      return { baseStart, baseEnd, baseDur, startSec, endSec, safeFrom, safeTo };
+    }
+
+function _getWordControlBounds() {
+      const words = _getActiveMasterWordsList();
+      const total = words.length;
+      const fromInp = document.getElementById('dict-trans-from-word');
+      const toInp = document.getElementById('dict-trans-to-word');
+      const countInp = document.getElementById('dictation-pause-after-words-input');
+      const rawCount = parseInt(String(countInp?.value || window.__rpWordPauseState?.targetWords || '0'), 10) || 0;
+      const count = Math.max(0, Math.min(10000, rawCount));
+      if (total <= 0) {
+        return { words: [], total: 0, fromW: 1, toW: count, count, hasRangeRestriction: count > 0 };
+      }
+      let fromW = parseInt(String(fromInp?.value || window.__rpWordPauseState?.fromWord || '1'), 10);
+      if (!isFinite(fromW) || fromW < 1) fromW = 1;
+      if (fromW > total) fromW = total;
+      let toW = parseInt(String(toInp?.value || window.__rpWordPauseState?.toWord || String(total)), 10);
+      if (!isFinite(toW) || toW < fromW) {
+        toW = count > 0 ? Math.min(total, fromW + count - 1) : total;
+      }
+      if (toW > total) toW = total;
+      const hasRangeRestriction = (fromW > 1) || (toW < total) || (count > 0 && (toW - fromW + 1) < total);
+      return { words, total, fromW, toW, count, hasRangeRestriction };
+    }
 
 function stopWordPauseYouTubeTimer() {
       const st = window.__rpWordPauseState;
@@ -2932,63 +3183,106 @@ function stopWordPauseYouTubeTimer() {
 
 export function updateDictationWordPauseStatusUI(customMsg = null, isPausedNotice = false) {
       const statusEl = document.getElementById('dictation-word-pause-status');
-      const st = window.__rpWordPauseState || { targetWords: 0, wordsElapsed: 0 };
-      if (!statusEl) return;
+      const rangeStatusEl = document.getElementById('dictation-word-range-status');
+      const st = window.__rpWordPauseState || { targetWords: 0, fromWord: 1, toWord: 0, wordsElapsed: 0 };
+      const applyText = (text, color) => {
+        if (statusEl) {
+          statusEl.textContent = text;
+          statusEl.style.color = color;
+        }
+        if (rangeStatusEl && rangeStatusEl !== statusEl) {
+          rangeStatusEl.textContent = '';
+        }
+      };
       if (customMsg) {
-        statusEl.textContent = customMsg;
-        statusEl.style.color = isPausedNotice ? '#d97706' : 'var(--primary)';
+        applyText(customMsg, isPausedNotice ? '#d97706' : 'var(--primary)');
+        return;
+      }
+      const total = _getActiveMasterWordsList().length;
+      if (st.toWord > 0 && total > 0 && (st.fromWord > 1 || st.toWord < total || st.targetWords > 0)) {
+        const span = Math.max(1, st.toWord - st.fromWord + 1);
+        const done = Math.min(span, Math.floor(st.wordsElapsed || 0));
+        if (done > 0) {
+          applyText(`Words ${st.fromWord}–${st.toWord} (${done}/${span}w)`, 'var(--primary)');
+        } else {
+          applyText(`Range: Words ${st.fromWord}–${st.toWord} (${span}w)`, '#059669');
+        }
         return;
       }
       if (!st.targetWords || st.targetWords <= 0) {
-        statusEl.textContent = 'Off';
-        statusEl.style.color = 'var(--text-muted)';
+        applyText(total > 0 ? `Full Passage (${total} words · Continuous)` : 'Continuous (Auto-Pause Off)', 'var(--text-muted)');
         return;
       }
       const spoken = Math.min(st.targetWords, Math.floor(st.wordsElapsed || 0));
-      statusEl.textContent = `${spoken} / ${st.targetWords} words`;
-      statusEl.style.color = 'var(--primary)';
+      applyText(`${spoken} / ${st.targetWords} words`, 'var(--primary)');
     }
 
 window.setDictationAutoPauseWords = function(rawVal) {
       const n = Math.max(0, Math.min(10000, parseInt(String(rawVal || '0'), 10) || 0));
+      const total = _getActiveMasterWordsList().length;
       const st = window.__rpWordPauseState;
+      const fromInp = document.getElementById('dict-trans-from-word');
+      const toInp = document.getElementById('dict-trans-to-word');
+      const countInp = document.getElementById('dictation-pause-after-words-input');
+      const curFrom = Math.max(1, Math.min(Math.max(1, total), parseInt(String(fromInp?.value || st.fromWord || '1'), 10) || 1));
+
       st.targetWords = n;
+      st.fromWord = curFrom;
+      st.toWord = n > 0 ? (total > 0 ? Math.min(total, curFrom + n - 1) : curFrom + n - 1) : total;
       st.wordsElapsed = 0;
       st.ttsWordsSpoken = 0;
       st.pausedAtLimit = false;
+      st.startAtSec = null;
+      st.stopAtSec = null;
+
+      if (countInp) countInp.value = n > 0 ? String(n) : '';
+      if (fromInp) fromInp.value = String(st.fromWord);
+      if (toInp && total > 0) toInp.value = String(st.toWord);
+
       const dictAudio = document.getElementById('stenoshala-dictation-audio');
       st.lastAudioTime = dictAudio ? dictAudio.currentTime : null;
-      const inp = document.getElementById('dictation-pause-after-words-input');
-      if (inp && String(inp.value) !== (n > 0 ? String(n) : '')) {
-        inp.value = n > 0 ? String(n) : '';
+      if (dictAudio && n > 0 && total > 0) {
+        const win = _computeWordRangeAudioWindow(dictAudio, st.fromWord, st.toWord, total);
+        if (win) {
+          st.startAtSec = win.startSec;
+          st.stopAtSec = win.endSec;
+        }
       }
       updateDictationWordPauseStatusUI();
+      window.updateDictationTranscriptionPreview(true);
       if (typeof showToast === 'function') {
-        showToast(n > 0 ? `⏸️ Audio will auto-pause after every ${n} words.` : 'Auto-pause after words turned OFF.');
+        showToast(n > 0
+          ? `⏸️ Word Control set: Words ${st.fromWord}–${st.toWord} (auto-pauses every ${n} words).`
+          : 'Auto-pause turned OFF (full continuous playback).');
       }
     };
 
 function startWordPauseYouTubeTimer() {
       stopWordPauseYouTubeTimer();
       const st = window.__rpWordPauseState;
-      if (!st || !st.targetWords || st.targetWords <= 0) return;
+      const bounds = _getWordControlBounds();
+      const chunkWords = st.targetWords > 0
+        ? st.targetWords
+        : (bounds.hasRangeRestriction ? Math.max(1, bounds.toW - bounds.fromW + 1) : 0);
+      if (!st || chunkWords <= 0) return;
       st.wordsElapsed = 0;
       st.pausedAtLimit = false;
       updateDictationWordPauseStatusUI();
       st.ytTimer = setInterval(() => {
-        if (!window.__rpYtDictationPlaying || !st.targetWords || st.targetWords <= 0) {
+        if (!window.__rpYtDictationPlaying) {
           stopWordPauseYouTubeTimer();
           return;
         }
         const activeWpm = Math.max(40, Math.min(250, Number(currentDictationWpm || 80)));
         st.wordsElapsed += (0.25 * activeWpm) / 60;
-        if (st.wordsElapsed >= st.targetWords) {
-          st.wordsElapsed = 0;
+        if (st.wordsElapsed >= chunkWords) {
+          st.wordsElapsed = chunkWords;
           st.pausedAtLimit = true;
           stopWordPauseYouTubeTimer();
           playOrVerifyStenoshalaDictationAudio('pause');
-          updateDictationWordPauseStatusUI(`⏸ Paused at ${st.targetWords}w — click Play`, true);
-          if (typeof showToast === 'function') showToast(`⏸️ Auto-paused after ${st.targetWords} words. Click Play to continue.`);
+          const endW = st.toWord || chunkWords;
+          updateDictationWordPauseStatusUI(`⏸ Paused at Word ${endW} — click Play for next`, true);
+          if (typeof showToast === 'function') showToast(`⏸️ Auto-paused at Word ${endW}. Click Play to continue.`);
         } else {
           updateDictationWordPauseStatusUI();
         }
@@ -3001,11 +3295,16 @@ function bindWordPauseToHtml5Audio(audioEl) {
       audioEl.addEventListener('play', () => {
         const st = window.__rpWordPauseState;
         if (!st) return;
-        if (st.pausedAtLimit) {
-          st.wordsElapsed = 0;
-          st.pausedAtLimit = false;
-        }
         st.lastAudioTime = audioEl.currentTime;
+        const total = _getActiveMasterWordsList().length;
+        if ((st.targetWords > 0 || (st.toWord > 0 && st.toWord < total)) && total > 0 && st.stopAtSec === null) {
+          const toW = st.toWord > 0 ? st.toWord : Math.min(total, (st.fromWord || 1) + Math.max(1, st.targetWords) - 1);
+          const win = _computeWordRangeAudioWindow(audioEl, st.fromWord || 1, toW, total);
+          if (win) {
+            st.startAtSec = win.startSec;
+            st.stopAtSec = win.endSec;
+          }
+        }
         updateDictationWordPauseStatusUI();
       });
       audioEl.addEventListener('seeked', () => {
@@ -3014,8 +3313,48 @@ function bindWordPauseToHtml5Audio(audioEl) {
       });
       audioEl.addEventListener('timeupdate', () => {
         const st = window.__rpWordPauseState;
-        if (!st || !st.targetWords || st.targetWords <= 0 || audioEl.paused) return;
+        if (!st || audioEl.paused) return;
         const cur = audioEl.currentTime;
+
+        // Path A: Exact passage-to-audio timestamp stop (used whenever passage text + audio duration exist)
+        if (st.stopAtSec !== null && isFinite(st.stopAtSec) && st.stopAtSec > 0) {
+          const startRef = (st.startAtSec !== null && isFinite(st.startAtSec)) ? st.startAtSec : 0;
+          const segDur = Math.max(0.25, st.stopAtSec - startRef);
+          const spanWords = Math.max(1, (st.toWord || st.targetWords || 1) - (st.fromWord || 1) + 1);
+          const progressFrac = Math.max(0, Math.min(1, (cur - startRef) / segDur));
+          st.wordsElapsed = progressFrac * spanWords;
+
+          if (cur >= st.stopAtSec - 0.08) {
+            st.wordsElapsed = spanWords;
+            st.pausedAtLimit = true;
+            try { audioEl.pause(); } catch (e) {}
+            const total = _getActiveMasterWordsList().length;
+            const nextStep = st.targetWords > 0 ? st.targetWords : spanWords;
+            const hasMore = total > 0 && st.toWord > 0 && st.toWord < total;
+            const nextFrom = hasMore ? st.toWord + 1 : 1;
+            const nextTo = hasMore ? Math.min(total, nextFrom + nextStep - 1) : st.toWord;
+            const statusBadge = document.getElementById('stenoshala-audio-verify-status');
+            if (statusBadge) {
+              statusBadge.style.color = '#d97706';
+              statusBadge.innerHTML = `<i class="fa-solid fa-pause"></i> Paused at Word ${st.toWord}`;
+            }
+            updateDictationWordPauseStatusUI(
+              hasMore ? `⏸ Paused at Word ${st.toWord} — click Play for ${nextFrom}–${nextTo}` : `✅ Finished Words ${st.fromWord}–${st.toWord}`,
+              true
+            );
+            if (typeof showToast === 'function') {
+              showToast(hasMore
+                ? `⏸️ Auto-paused at Word ${st.toWord}. Click Play to continue (${nextFrom}–${nextTo}).`
+                : `✅ Finished playing Words ${st.fromWord}–${st.toWord}.`);
+            }
+          } else {
+            updateDictationWordPauseStatusUI();
+          }
+          return;
+        }
+
+        // Path B: WPM-based fallback (when audio has no master passage text)
+        if (!st.targetWords || st.targetWords <= 0) return;
         if (st.lastAudioTime === null || st.lastAudioTime === undefined) {
           st.lastAudioTime = cur;
           return;
@@ -3037,7 +3376,7 @@ function bindWordPauseToHtml5Audio(audioEl) {
             statusBadge.innerHTML = `<i class="fa-solid fa-pause"></i> Auto-Paused after ${st.targetWords} words`;
           }
           updateDictationWordPauseStatusUI(`⏸ Paused at ${st.targetWords}w — click Play`, true);
-          if (typeof showToast === 'function') showToast(`⏸️ Audio auto-paused after ${st.targetWords} words. Click Play for next ${st.targetWords} words.`);
+          if (typeof showToast === 'function') showToast(`⏸️ Audio auto-paused after ${st.targetWords} words. Click Play to continue.`);
         } else {
           updateDictationWordPauseStatusUI();
         }
@@ -3370,25 +3709,157 @@ window.toggleDictationTranscriptionBox = function(forceOpen) {
       if (open) window.updateDictationTranscriptionPreview();
     };
 
+window.onDictationWordControlInput = function(changedField) {
+      const words = _getActiveMasterWordsList();
+      const total = words.length;
+      const fromInp = document.getElementById('dict-trans-from-word');
+      const toInp = document.getElementById('dict-trans-to-word');
+      const countInp = document.getElementById('dictation-pause-after-words-input');
+      const st = window.__rpWordPauseState;
+
+      // Never overwrite the field the user is actively typing into!
+      const rawFrom = parseInt(String(fromInp?.value || ''), 10);
+      const rawTo = parseInt(String(toInp?.value || ''), 10);
+      const rawCount = parseInt(String(countInp?.value || ''), 10);
+
+      let fromW = (isFinite(rawFrom) && rawFrom >= 1) ? (total > 0 ? Math.min(total, rawFrom) : rawFrom) : 1;
+      let count = (isFinite(rawCount) && rawCount > 0) ? Math.min(10000, rawCount) : 0;
+      let toW = (isFinite(rawTo) && rawTo >= 1) ? (total > 0 ? Math.min(total, rawTo) : rawTo) : total;
+
+      if (changedField === 'count') {
+        if (count > 0) {
+          toW = total > 0 ? Math.min(total, fromW + count - 1) : (fromW + count - 1);
+          if (toInp) toInp.value = String(toW);
+        } else {
+          toW = total;
+          if (toInp && total > 0) toInp.value = String(total);
+        }
+      } else if (changedField === 'from') {
+        if (count > 0) {
+          toW = total > 0 ? Math.min(total, fromW + count - 1) : (fromW + count - 1);
+          if (toInp) toInp.value = String(toW);
+        } else if (isFinite(rawTo) && rawTo >= fromW) {
+          toW = total > 0 ? Math.min(total, rawTo) : rawTo;
+        }
+      } else if (changedField === 'to') {
+        if (isFinite(rawTo) && rawTo >= fromW) {
+          toW = total > 0 ? Math.min(total, rawTo) : rawTo;
+          const span = toW - fromW + 1;
+          count = (fromW === 1 && total > 0 && toW >= total) ? 0 : span;
+          if (countInp) countInp.value = count > 0 ? String(count) : '';
+        }
+      }
+
+      if (st) {
+        st.fromWord = fromW;
+        st.toWord = Math.max(fromW, toW || total || 0);
+        st.targetWords = count;
+        st.wordsElapsed = 0;
+        st.pausedAtLimit = false;
+        st.startAtSec = null;
+        st.stopAtSec = null;
+      }
+      updateDictationWordPauseStatusUI();
+      window.updateDictationTranscriptionPreview(true);
+    };
+
+window.normalizeDictationWordInputs = function() {
+      const total = _getActiveMasterWordsList().length;
+      const fromInp = document.getElementById('dict-trans-from-word');
+      const toInp = document.getElementById('dict-trans-to-word');
+      const countInp = document.getElementById('dictation-pause-after-words-input');
+      const st = window.__rpWordPauseState;
+      if (total <= 0) {
+        const c = Math.max(0, Math.min(10000, parseInt(String(countInp?.value || '0'), 10) || 0));
+        if (st) { st.targetWords = c; st.fromWord = 1; st.toWord = c; }
+        updateDictationWordPauseStatusUI();
+        return;
+      }
+      let fromW = Math.max(1, Math.min(total, parseInt(String(fromInp?.value || '1'), 10) || 1));
+      let toW = Math.max(fromW, Math.min(total, parseInt(String(toInp?.value || String(total)), 10) || total));
+      const count = (fromW === 1 && toW >= total) ? 0 : Math.max(1, toW - fromW + 1);
+      if (fromInp) { fromInp.max = String(total); fromInp.value = String(fromW); }
+      if (toInp) { toInp.max = String(total); toInp.value = String(toW); }
+      if (countInp) { countInp.value = count > 0 ? String(count) : ''; }
+      if (st) {
+        st.fromWord = fromW;
+        st.toWord = toW;
+        st.targetWords = count;
+      }
+      updateDictationWordPauseStatusUI();
+      window.updateDictationTranscriptionPreview(true);
+    };
+
+window.applyDictationWordPreset = function(chunkSize) {
+      const total = _getActiveMasterWordsList().length;
+      const fromInp = document.getElementById('dict-trans-from-word');
+      const toInp = document.getElementById('dict-trans-to-word');
+      const countInp = document.getElementById('dictation-pause-after-words-input');
+      const st = window.__rpWordPauseState;
+      const n = Math.max(0, parseInt(String(chunkSize || '0'), 10) || 0);
+
+      if (n === 0) {
+        if (fromInp) fromInp.value = '1';
+        if (toInp) toInp.value = String(Math.max(1, total));
+        if (countInp) countInp.value = '';
+        if (st) {
+          st.fromWord = 1;
+          st.toWord = total;
+          st.targetWords = 0;
+          st.startAtSec = null;
+          st.stopAtSec = null;
+          st.wordsElapsed = 0;
+          st.pausedAtLimit = false;
+        }
+        updateDictationWordPauseStatusUI();
+        window.updateDictationTranscriptionPreview(true);
+        showToast('Continuous full playback enabled (auto-pause off).');
+        return;
+      }
+
+      const curFrom = Math.max(1, Math.min(Math.max(1, total), parseInt(String(fromInp?.value || '1'), 10) || 1));
+      const newTo = total > 0 ? Math.min(total, curFrom + n - 1) : (curFrom + n - 1);
+      if (fromInp) fromInp.value = String(curFrom);
+      if (toInp) toInp.value = String(newTo);
+      if (countInp) countInp.value = String(n);
+      if (st) {
+        st.fromWord = curFrom;
+        st.toWord = newTo;
+        st.targetWords = n;
+        st.startAtSec = null;
+        st.stopAtSec = null;
+        st.wordsElapsed = 0;
+        st.pausedAtLimit = false;
+      }
+      updateDictationWordPauseStatusUI();
+      window.updateDictationTranscriptionPreview(true);
+      showToast(`⏸️ Set Words ${curFrom}–${newTo} (auto-pauses every ${n} words). Press Play to start.`);
+    };
+
 window.setDictationTranscriptionMode = function(mode) {
       const words = _getActiveMasterWordsList();
       const total = Math.max(1, words.length);
       const fromInp = document.getElementById('dict-trans-from-word');
       const toInp = document.getElementById('dict-trans-to-word');
+      const countInp = document.getElementById('dictation-pause-after-words-input');
       if (mode === 'full') {
-        if (fromInp) fromInp.value = '1';
-        if (toInp) toInp.value = String(total);
+        window.applyDictationWordPreset(0);
+        return;
       } else if (mode === 'first100') {
         if (fromInp) fromInp.value = '1';
         if (toInp) toInp.value = String(Math.min(100, total));
+        if (countInp) countInp.value = String(Math.min(100, total));
       } else if (mode === '100to150') {
-        if (fromInp) fromInp.value = String(Math.min(100, total));
-        if (toInp) toInp.value = String(Math.min(150, total));
+        const f = Math.min(100, total);
+        const t = Math.min(150, total);
+        if (fromInp) fromInp.value = String(f);
+        if (toInp) toInp.value = String(t);
+        if (countInp) countInp.value = String(Math.max(1, t - f + 1));
       }
-      window.updateDictationTranscriptionPreview();
+      window.normalizeDictationWordInputs();
     };
 
-window.updateDictationTranscriptionPreview = function() {
+window.updateDictationTranscriptionPreview = function(skipInputRewrite = false) {
       const words = _getActiveMasterWordsList();
       const total = words.length;
       const fromInp = document.getElementById('dict-trans-from-word');
@@ -3400,10 +3871,12 @@ window.updateDictationTranscriptionPreview = function() {
         textBox.innerHTML = '<span style="color:var(--text-muted);">No transcription text available for this passage.</span>';
         return;
       }
-      let fromW = Math.max(1, Math.min(total, parseInt(fromInp?.value || '1', 10) || 1));
-      let toW = Math.max(fromW, Math.min(total, parseInt(toInp?.value || String(total), 10) || total));
-      if (fromInp) { fromInp.max = String(total); fromInp.value = String(fromW); }
-      if (toInp) { toInp.max = String(total); toInp.value = String(toW); }
+      const fromW = Math.max(1, Math.min(total, parseInt(fromInp?.value || '1', 10) || 1));
+      const toW = Math.max(fromW, Math.min(total, parseInt(toInp?.value || String(total), 10) || total));
+      if (!skipInputRewrite) {
+        if (fromInp) { fromInp.max = String(total); fromInp.value = String(fromW); }
+        if (toInp) { toInp.max = String(total); toInp.value = String(toW); }
+      }
 
       const slice = words.slice(fromW - 1, toW);
       if (metaEl) {
@@ -3416,17 +3889,55 @@ window.updateDictationTranscriptionPreview = function() {
       }).join(' ');
     };
 
-window.playDictationWordRange = function() {
+window.playDictationWordRange = function(advanceToNextChunk = false) {
+      const st = window.__rpWordPauseState;
       const words = _getActiveMasterWordsList();
       const total = words.length;
+      const fromInp = document.getElementById('dict-trans-from-word');
+      const toInp = document.getElementById('dict-trans-to-word');
+      const countInp = document.getElementById('dictation-pause-after-words-input');
+
       if (total === 0) {
-        showToast('No master transcription words found for word-range playback.');
+        // Fallback when audio has no master passage text: honor word-count auto-pause via main player
+        const n = Math.max(0, parseInt(String(countInp?.value || st.targetWords || '0'), 10) || 0);
+        st.targetWords = n;
+        st.stopAtSec = null;
+        st.startAtSec = null;
+        st.wordsElapsed = 0;
+        st.pausedAtLimit = false;
+        playOrVerifyStenoshalaDictationAudio('play', { skipAutoBeep: true, fromWordEngine: true });
         return;
       }
-      const fromW = Math.max(1, Math.min(total, parseInt(document.getElementById('dict-trans-from-word')?.value || '1', 10) || 1));
-      const toW = Math.max(fromW, Math.min(total, parseInt(document.getElementById('dict-trans-to-word')?.value || String(total), 10) || total));
+
+      let fromW = Math.max(1, Math.min(total, parseInt(String(fromInp?.value || st.fromWord || '1'), 10) || 1));
+      let toW = Math.max(fromW, Math.min(total, parseInt(String(toInp?.value || st.toWord || String(total)), 10) || total));
+      let chunkSize = Math.max(0, parseInt(String(countInp?.value || st.targetWords || '0'), 10) || 0);
+      if (chunkSize === 0 && (fromW > 1 || toW < total)) {
+        chunkSize = Math.max(1, toW - fromW + 1);
+      }
+
+      // If continuing after auto-pause (or clicking Next Chunk), automatically step to the next N words!
+      if ((advanceToNextChunk || st.pausedAtLimit) && chunkSize > 0) {
+        if (toW < total) {
+          fromW = toW + 1;
+          toW = Math.min(total, fromW + chunkSize - 1);
+        } else {
+          fromW = 1;
+          toW = Math.min(total, chunkSize);
+        }
+        if (fromInp) fromInp.value = String(fromW);
+        if (toInp) toInp.value = String(toW);
+      }
+
+      st.fromWord = fromW;
+      st.toWord = toW;
+      st.targetWords = (fromW === 1 && toW >= total) ? 0 : Math.max(1, chunkSize || (toW - fromW + 1));
+      st.wordsElapsed = 0;
+      st.pausedAtLimit = false;
+      window.updateDictationTranscriptionPreview(true);
+
       const sliceWords = words.slice(fromW - 1, toW);
-      const rangeStatusEl = document.getElementById('dictation-word-range-status');
+      const isPartialRange = (fromW > 1) || (toW < total);
 
       // Stop any previous playback first to avoid mixing
       playOrVerifyStenoshalaDictationAudio('pause');
@@ -3434,33 +3945,72 @@ window.playDictationWordRange = function() {
 
       const voiceMode = document.getElementById('tts-voice-mode-select')?.value || 'cloud_url';
       const audioEl = document.getElementById('stenoshala-dictation-audio');
-      const canUseHtml5 = Boolean(audioEl && voiceMode === 'cloud_url' && audioEl.dataset.useTtsFallback !== 'true' && isFinite(audioEl.duration) && audioEl.duration > 1);
+      const ytIframe = document.getElementById('stenoshala-youtube-audio');
+      const canUseHtml5 = Boolean(audioEl && voiceMode === 'cloud_url' && audioEl.dataset.useTtsFallback !== 'true' && audioEl.src);
 
       if (canUseHtml5) {
-        const b = _getActiveAudioBoundsForBar(audioEl);
-        const baseDur = b.baseDuration && b.baseDuration > 0 ? b.baseDuration : audioEl.duration;
-        const startFrac = (fromW - 1) / total;
-        const endFrac = toW / total;
-        const targetStart = b.baseStart + startFrac * baseDur;
-        const targetEnd = Math.min(b.baseEnd !== null ? b.baseEnd : audioEl.duration, b.baseStart + endFrac * baseDur);
-        const fmtFn = typeof window.formatMediaClipSec === 'function' ? window.formatMediaClipSec : (s => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`);
-
-        if (typeof window.bindHtml5MediaClipBounds === 'function') {
-          window.bindHtml5MediaClipBounds(audioEl, targetStart, targetEnd, () => {
-            if (rangeStatusEl) rangeStatusEl.textContent = `Stopped at Word ${toW}`;
-            showToast(`⏹️ Finished playing words ${fromW} to ${toW}.`);
+        const launchHtml5Range = () => {
+          const win = _computeWordRangeAudioWindow(audioEl, fromW, toW, total);
+          if (!win) {
+            st.startAtSec = null;
+            st.stopAtSec = null;
+            audioEl.play().catch(() => {});
+            return;
+          }
+          st.startAtSec = win.startSec;
+          st.stopAtSec = isPartialRange ? win.endSec : null;
+          st.lastAudioTime = win.startSec;
+          bindWordPauseToHtml5Audio(audioEl);
+          try { audioEl.currentTime = win.startSec; } catch (e) {}
+          const statusBadge = document.getElementById('stenoshala-audio-verify-status');
+          audioEl.play().then(() => {
+            window.ensureDictationProgressTicker();
+            window.updateDictationClipDurationDisplay(audioEl);
+            if (statusBadge) {
+              statusBadge.style.color = '#16a34a';
+              statusBadge.innerHTML = `<i class="fa-solid fa-volume-high"></i> Playing Words ${fromW}–${toW}`;
+            }
+            updateDictationWordPauseStatusUI(`Playing Words ${fromW}–${toW} (${sliceWords.length}w)`);
+            showToast(`▶️ Playing Words ${fromW} to ${toW}${isPartialRange ? ' (auto-pauses at ' + toW + ')' : ''}.`);
+          }).catch(() => {
+            showToast('⚠️ Click Play once to unlock browser audio, then press Play.');
           });
+        };
+
+        if (isFinite(audioEl.duration) && audioEl.duration > 0.5) {
+          launchHtml5Range();
+        } else {
+          // Wait once for audio metadata if audio hasn't loaded duration yet
+          let done = false;
+          const onMeta = () => {
+            if (done) return;
+            done = true;
+            launchHtml5Range();
+          };
+          audioEl.addEventListener('loadedmetadata', onMeta, { once: true });
+          try { audioEl.load(); } catch (e) {}
+          setTimeout(() => { if (!done) { done = true; launchHtml5Range(); } }, 2500);
         }
-        try { audioEl.currentTime = targetStart; } catch (e) {}
-        audioEl.play().then(() => {
-          window.updateDictationClipDurationDisplay(audioEl);
-          if (rangeStatusEl) rangeStatusEl.textContent = `Playing Words ${fromW}–${toW} (${fmtFn(Math.max(0, targetEnd - targetStart))})`;
-          showToast(`▶️ Playing audio strictly from Word ${fromW} to Word ${toW}.`);
-        }).catch(() => {
-          showToast('⚠️ Click Play once to unlock browser audio, then press Play Word Range.');
-        });
+      } else if (ytIframe && voiceMode === 'cloud_url') {
+        const vp = window.__rpDictationVirtualProgress;
+        const estTotalSec = (vp && vp.ytDurationSec > 1)
+          ? vp.ytDurationSec
+          : Math.max(10, Math.round((total / Math.max(40, Number(currentDictationWpm || 80))) * 60));
+        const startSec = Math.floor(((fromW - 1) / total) * estTotalSec);
+        try {
+          ytIframe.contentWindow.postMessage(JSON.stringify({ event: 'command', func: 'seekTo', args: [startSec, true] }), '*');
+        } catch (e) {}
+        sendYouTubeAudioCommand('playVideo');
+        window.__rpYtDictationPlaying = true;
+        if (vp) {
+          vp.elapsedSec = startSec;
+          vp.lastTickMs = Date.now();
+        }
+        window.ensureDictationProgressTicker();
+        startWordPauseYouTubeTimer();
+        updateDictationWordPauseStatusUI(`Playing Words ${fromW}–${toW} (${sliceWords.length}w)`);
+        showToast(`▶️ Playing Words ${fromW} to ${toW}.`);
       } else {
-        // Speak strictly the selected word range via SpeechSynthesis
         if (!('speechSynthesis' in window)) {
           showToast('Audio playback not supported in this browser.');
           return;
@@ -3472,12 +4022,21 @@ window.playDictationWordRange = function() {
         const wpm = Math.max(40, Math.min(220, Number(currentDictationWpm || 80)));
         utter.rate = Math.max(0.5, Math.min(2.0, wpm / 120));
         utter.onend = () => {
-          if (rangeStatusEl) rangeStatusEl.textContent = `Stopped at Word ${toW}`;
-          showToast(`⏹️ Finished speaking words ${fromW} to ${toW}.`);
+          st.pausedAtLimit = isPartialRange;
+          const hasMore = toW < total;
+          const nextFrom = hasMore ? toW + 1 : 1;
+          const nextTo = hasMore ? Math.min(total, nextFrom + Math.max(1, st.targetWords || sliceWords.length) - 1) : toW;
+          updateDictationWordPauseStatusUI(
+            hasMore ? `⏸ Paused at Word ${toW} — click Play for ${nextFrom}–${nextTo}` : `✅ Finished Words ${fromW}–${toW}`,
+            true
+          );
+          showToast(hasMore
+            ? `⏸️ Auto-paused at Word ${toW}. Click Play for ${nextFrom}–${nextTo}.`
+            : `✅ Finished speaking Words ${fromW} to ${toW}.`);
         };
-        if (rangeStatusEl) rangeStatusEl.textContent = `Speaking Words ${fromW}–${toW} (${sliceWords.length} words)`;
+        updateDictationWordPauseStatusUI(`Speaking Words ${fromW}–${toW} (${sliceWords.length}w)`);
         window.speechSynthesis.speak(utter);
-        showToast(`🔊 Playing Word ${fromW} to Word ${toW} (${sliceWords.length} words).`);
+        showToast(`🔊 Playing Words ${fromW} to ${toW} (${sliceWords.length} words).`);
       }
     };
 
@@ -3896,6 +4455,7 @@ export function playOrVerifyStenoshalaDictationAudio(action = 'play', options = 
       }
 
       const skipAutoBeep = Boolean(options && options.skipAutoBeep);
+      const fromWordEngine = Boolean(options && options.fromWordEngine);
 
       // Strict anti-mixing guard: if Play is clicked while already playing or counting down, never start a second stream!
       if (action === 'play' && !skipAutoBeep) {
@@ -3912,6 +4472,26 @@ export function playOrVerifyStenoshalaDictationAudio(action = 'play', options = 
             statusBadge.innerHTML = `<i class="fa-solid fa-volume-high"></i> Playing (${currentDictationWpm || 80} WPM)`;
           }
           return;
+        }
+      }
+
+      // Unified Word Range / Auto-Pause integration:
+      // If paused at a word boundary OR a custom word range/auto-pause is active, route main Play cleanly through playDictationWordRange!
+      if (action === 'play' && !fromWordEngine && window.__rpWordPauseState) {
+        const wBounds = _getWordControlBounds();
+        if (wBounds.total > 0 && (window.__rpWordPauseState.pausedAtLimit || wBounds.hasRangeRestriction)) {
+          const isMidPauseResume = Boolean(
+            !window.__rpWordPauseState.pausedAtLimit &&
+            dictAudio &&
+            dictAudio.paused &&
+            dictAudio.currentTime > (window.__rpWordPauseState.startAtSec || 0) + 0.5 &&
+            window.__rpWordPauseState.stopAtSec !== null &&
+            dictAudio.currentTime < window.__rpWordPauseState.stopAtSec - 0.5
+          );
+          if (!isMidPauseResume) {
+            window.playDictationWordRange(Boolean(window.__rpWordPauseState.pausedAtLimit));
+            return;
+          }
         }
       }
 
@@ -4958,56 +5538,46 @@ export function startAudioDictationTestById(id) {
           <!-- BLOCK 2: UNIFIED WORD CONTROL & TRANSCRIPTION + LIVE READ-ALOUD ACCURACY CHECKER -->
           <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 440px), 1fr)); gap: 16px; align-items: start;">
 
-            <!-- MODULE 2: Unified Word Control (Auto-Pause OR Word Range X-Y) & Transcription Viewer -->
+            <!-- MODULE 2: Merged Word Range + Auto-Pause & Transcription Viewer -->
             <div style="background: var(--surface); border: 1px solid var(--border); border-radius: 14px; padding: 16px 18px; display: flex; flex-direction: column; gap: 12px;">
               <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; padding-bottom: 10px; border-bottom: 1px solid var(--border);">
                 <div>
-                  <div style="font-size: 13.5px; font-weight: 800; color: var(--secondary);"><i class="fa-solid fa-file-lines" style="color: #0284c7;"></i> 2. Word Control &amp; Transcription</div>
-                  <div style="font-size: 11.5px; color: var(--text-muted);">Choose either Auto-Pause every N words OR play a specific word range (e.g. 100 to 150).</div>
+                  <div style="font-size: 13.5px; font-weight: 800; color: var(--secondary);"><i class="fa-solid fa-sliders" style="color: #0284c7;"></i> 2. Word Range, Auto-Pause &amp; Transcription</div>
+                  <div style="font-size: 11.5px; color: var(--text-muted);">Set a start word and word count (or end word) — plays cleanly from start and auto-pauses at the limit. Click Play again to continue to the next chunk.</div>
                 </div>
                 <button type="button" id="btn-toggle-dictation-transcription" class="btn btn-secondary btn-sm" style="font-weight: 800;" onclick="toggleDictationTranscriptionBox()">
                   <i class="fa-solid fa-file-lines"></i> View Transcription
                 </button>
               </div>
 
-              <!-- Single Clear 2-Mode Switcher (Eliminates Duplicate Word Boxes) -->
-              <div style="display: flex; gap: 6px; flex-wrap: wrap;">
-                <button type="button" id="btn-word-mode-autopause" class="btn btn-primary btn-sm" style="font-weight: 700; font-size: 11.5px;" onclick="switchDictationWordControlMode('autopause')">
-                  <i class="fa-solid fa-hand"></i> Auto-Pause Every N Words
-                </button>
-                <button type="button" id="btn-word-mode-range" class="btn btn-secondary btn-sm" style="font-weight: 700; font-size: 11.5px;" onclick="switchDictationWordControlMode('range')">
-                  <i class="fa-solid fa-arrows-left-right-to-line"></i> Play Specific Range (X – Y)
-                </button>
-              </div>
+              <!-- Single Merged Word Control Bar -->
+              <div style="display: flex; flex-direction: column; gap: 10px; background: var(--background); padding: 12px; border-radius: 10px; border: 1px solid var(--border);">
+                <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+                  <label for="dict-trans-from-word" style="font-size: 11.5px; font-weight: 800; color: var(--secondary); margin: 0;">Start Word:</label>
+                  <input type="number" id="dict-trans-from-word" min="1" max="${Math.max(1, refWordsCount)}" value="1" oninput="onDictationWordControlInput('from')" onblur="normalizeDictationWordInputs()" style="width: 74px; margin: 0; padding: 4px 8px; font-size: 12px; font-weight: 800; min-height: 30px;">
 
-              <!-- Pane A: Auto-Pause After N Words -->
-              <div id="dict-word-pane-autopause" style="display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; background: var(--background); padding: 10px 12px; border-radius: 10px; border: 1px solid var(--border);">
-                <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
-                  <label for="dictation-pause-after-words-input" style="font-size:11.5px; font-weight:700; color:var(--secondary); margin:0;">Pause Every:</label>
-                  <input type="number" id="dictation-pause-after-words-input" min="0" max="10000" step="10" placeholder="e.g. 100" value="${window.__rpWordPauseState?.targetWords > 0 ? window.__rpWordPauseState.targetWords : ''}" onchange="setDictationAutoPauseWords(this.value)" style="width:92px; margin:0; padding:4px 8px; font-size:12px; font-weight:700; min-height:30px;">
-                  <button type="button" class="btn btn-sm btn-secondary" style="padding:3px 8px; min-height:26px; font-size:10.5px;" onclick="setDictationAutoPauseWords(50)">50w</button>
-                  <button type="button" class="btn btn-sm btn-secondary" style="padding:3px 8px; min-height:26px; font-size:10.5px;" onclick="setDictationAutoPauseWords(100)">100w</button>
-                  <button type="button" class="btn btn-sm btn-secondary" style="padding:3px 8px; min-height:26px; font-size:10.5px;" onclick="setDictationAutoPauseWords(200)">200w</button>
-                  <button type="button" class="btn btn-sm btn-secondary" style="padding:3px 8px; min-height:26px; font-size:10.5px;" onclick="setDictationAutoPauseWords(0)">Off</button>
-                </div>
-                <span id="dictation-word-pause-status" class="mono-num" style="font-size:11px; font-weight:800; color:var(--text-muted);">${window.__rpWordPauseState?.targetWords > 0 ? `0 / ${window.__rpWordPauseState.targetWords} words` : 'Off'}</span>
-              </div>
+                  <label for="dictation-pause-after-words-input" style="font-size: 11.5px; font-weight: 800; color: var(--secondary); margin: 0;">Words / Auto-Pause:</label>
+                  <input type="number" id="dictation-pause-after-words-input" min="0" max="10000" placeholder="Off" value="${window.__rpWordPauseState?.targetWords > 0 ? window.__rpWordPauseState.targetWords : ''}" oninput="onDictationWordControlInput('count')" onblur="normalizeDictationWordInputs()" style="width: 78px; margin: 0; padding: 4px 8px; font-size: 12px; font-weight: 800; min-height: 30px;">
 
-              <!-- Pane B: Play Word Range X to Y -->
-              <div id="dict-word-pane-range" style="display: none; align-items: center; gap: 8px; flex-wrap: wrap; background: var(--background); padding: 10px 12px; border-radius: 10px; border: 1px solid var(--border);">
-                <label style="font-size: 11.5px; font-weight: 800; color: var(--secondary); margin: 0;">From:</label>
-                <input type="number" id="dict-trans-from-word" min="1" max="${Math.max(1, refWordsCount)}" value="1" oninput="updateDictationTranscriptionPreview()" style="width: 72px; margin: 0; padding: 4px 7px; font-size: 12px; font-weight: 800; min-height: 30px;">
-                <label style="font-size: 11.5px; font-weight: 800; color: var(--secondary); margin: 0;">To:</label>
-                <input type="number" id="dict-trans-to-word" min="1" max="${Math.max(1, refWordsCount)}" value="${Math.min(150, Math.max(1, refWordsCount))}" oninput="updateDictationTranscriptionPreview()" style="width: 72px; margin: 0; padding: 4px 7px; font-size: 12px; font-weight: 800; min-height: 30px;">
-                <button type="button" class="btn btn-primary btn-sm" style="font-weight: 800; min-height: 30px;" onclick="playDictationWordRange()">
-                  <i class="fa-solid fa-play"></i> Play Range
-                </button>
-                <div style="display: flex; gap: 4px; flex-wrap: wrap;">
-                  <button type="button" class="btn btn-secondary btn-sm" style="padding: 3px 8px; min-height: 26px; font-size: 10.5px;" onclick="setDictationTranscriptionMode('first100')">1–100</button>
-                  <button type="button" class="btn btn-secondary btn-sm" style="padding: 3px 8px; min-height: 26px; font-size: 10.5px;" onclick="setDictationTranscriptionMode('100to150')">100–150</button>
-                  <button type="button" class="btn btn-secondary btn-sm" style="padding: 3px 8px; min-height: 26px; font-size: 10.5px;" onclick="setDictationTranscriptionMode('full')">Full (${refWordsCount}w)</button>
+                  <label for="dict-trans-to-word" style="font-size: 11.5px; font-weight: 800; color: var(--secondary); margin: 0;">Stop At Word:</label>
+                  <input type="number" id="dict-trans-to-word" min="1" max="${Math.max(1, refWordsCount)}" value="${Math.max(1, refWordsCount)}" oninput="onDictationWordControlInput('to')" onblur="normalizeDictationWordInputs()" style="width: 74px; margin: 0; padding: 4px 8px; font-size: 12px; font-weight: 800; min-height: 30px;">
+
+                  <button type="button" class="btn btn-primary btn-sm" style="font-weight: 800; min-height: 30px;" onclick="playDictationWordRange(false)">
+                    <i class="fa-solid fa-play"></i> Play Range
+                  </button>
                 </div>
-                <span id="dictation-word-range-status" class="mono-num" style="font-size: 11px; font-weight: 800; color: #059669; margin-left: auto;"></span>
+
+                <div style="display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;">
+                  <div style="display: flex; align-items: center; gap: 5px; flex-wrap: wrap;">
+                    <span style="font-size: 10.5px; font-weight: 700; color: var(--text-muted);">Quick:</span>
+                    <button type="button" class="btn btn-sm btn-secondary" style="padding: 3px 8px; min-height: 25px; font-size: 10.5px;" onclick="applyDictationWordPreset(50)">50w</button>
+                    <button type="button" class="btn btn-sm btn-secondary" style="padding: 3px 8px; min-height: 25px; font-size: 10.5px;" onclick="applyDictationWordPreset(100)">100w</button>
+                    <button type="button" class="btn btn-sm btn-secondary" style="padding: 3px 8px; min-height: 25px; font-size: 10.5px;" onclick="applyDictationWordPreset(200)">200w</button>
+                    <button type="button" class="btn btn-sm btn-secondary" style="padding: 3px 8px; min-height: 25px; font-size: 10.5px;" onclick="setDictationTranscriptionMode('100to150')">100–150</button>
+                    <button type="button" class="btn btn-sm btn-secondary" style="padding: 3px 8px; min-height: 25px; font-size: 10.5px;" onclick="applyDictationWordPreset(0)">Full (${refWordsCount}w · Off)</button>
+                  </div>
+                  <span id="dictation-word-pause-status" class="mono-num" style="font-size: 11px; font-weight: 800; color: var(--text-muted);">${refWordsCount > 0 ? `Full Passage (${refWordsCount} words · Continuous)` : 'Continuous (Auto-Pause Off)'}</span>
+                </div>
               </div>
 
               <div id="dictation-transcription-viewer-body" style="display: none; flex-direction: column; gap: 8px;">
@@ -5131,6 +5701,11 @@ export function startAudioDictationTestById(id) {
       }
       stopWordPauseYouTubeTimer();
       if (window.__rpWordPauseState) {
+        window.__rpWordPauseState.fromWord = 1;
+        window.__rpWordPauseState.toWord = refWordsCount || 0;
+        window.__rpWordPauseState.targetWords = 0;
+        window.__rpWordPauseState.startAtSec = null;
+        window.__rpWordPauseState.stopAtSec = null;
         window.__rpWordPauseState.wordsElapsed = 0;
         window.__rpWordPauseState.ttsWordsSpoken = 0;
         window.__rpWordPauseState.pausedAtLimit = false;
@@ -5800,9 +6375,13 @@ export function confirmExamAndStartTranscription(overrideRuleKey = '') {
       window.currentActiveExamRuleTitle = ruleDisplay;
       window.currentActivePassageTitle = baseTitle;
       portalState.currentExamName = `${prefixLabel}: ${baseTitle} [${ruleDisplay}]`;
-      portalState.testDurationMinutes = parseInt(rules.timeLimit) || 10;
+      const ruleDurationMins = Math.max(1, parseFloat(rules.timeLimit) || 10);
+      portalState.testDurationMinutes = ruleDurationMins;
       if (window.activeScheduledLiveTestEndTime && Date.now() < window.activeScheduledLiveTestEndTime) {
-        portalState.testDurationMinutes = Math.max(1, Math.round((window.activeScheduledLiveTestEndTime - Date.now()) / 60000));
+        const windowRemMins = (window.activeScheduledLiveTestEndTime - Date.now()) / 60000;
+        if (windowRemMins > 0 && windowRemMins < ruleDurationMins) {
+          portalState.testDurationMinutes = Math.max(0.5, Number(windowRemMins.toFixed(2)));
+        }
       }
       portalState.testBackspaces = 0;
       portalState.testStartTime = Date.now();
@@ -5812,7 +6391,10 @@ export function confirmExamAndStartTranscription(overrideRuleKey = '') {
       const titleEl = document.getElementById('test-modal-title');
       if (titleEl) titleEl.innerText = portalState.currentExamName;
       const timerEl = document.getElementById('test-timer') || document.getElementById('test-timer-display');
-      if (timerEl) timerEl.innerText = `${String(portalState.testDurationMinutes).padStart(2, '0')}:00`;
+      if (timerEl) {
+        const initSec = Math.max(1, Math.round(portalState.testDurationMinutes * 60));
+        timerEl.innerText = `${String(Math.floor(initSec / 60)).padStart(2, '0')}:${String(initSec % 60).padStart(2, '0')}`;
+      }
 
       configureActiveTestModalChrome(pendingTranscriptionSourceType === 'pitman' ? 'pitman_transcription' : 'audio_transcription');
 

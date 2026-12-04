@@ -545,14 +545,15 @@ export function normalizeUserRecord(u) {
         u.RawPassword, u.rawPassword,
         u.UserPassword, u.userPassword,
         u.Password, u.password, u.Pass, u.pass
-      ].map(v => String(v || '').trim()).filter(Boolean);
+      ].map(v => String(v || '').trim()).filter(v => v && v !== '-');
       const readablePass = passCandidates.find(v => !isHashedPassStr(v)) || '';
       if (readablePass) {
         u.Password = readablePass;
         u.VisiblePassword = readablePass;
         u.PasswordIsHashed = false;
-      } else if (passCandidates.length > 0) {
-        u.PasswordIsHashed = true;
+      } else {
+        if (String(u.VisiblePassword || '').trim() === '-') u.VisiblePassword = '';
+        if (passCandidates.length > 0) u.PasswordIsHashed = true;
       }
       if (u.EmailVerified === true || u.emailVerified === true || isUserEmailAlreadyVerified(u)) {
         u.EmailVerified = true;

@@ -822,9 +822,13 @@ export function startTypingExam(item, overrideRuleKey = '') {
       window.currentActivePassageTitle = cleanTitle || 'Typing Passage';
       portalState.currentExamName = `Typing Test: ${window.currentActiveExamRuleTitle}`;
       
-      portalState.testDurationMinutes = parseInt(rules.timeLimit) || 10;
+      const ruleDurationMins = Math.max(1, parseFloat(rules.timeLimit) || 10);
+      portalState.testDurationMinutes = ruleDurationMins;
       if (window.activeScheduledLiveTestEndTime && Date.now() < window.activeScheduledLiveTestEndTime) {
-        portalState.testDurationMinutes = Math.max(1, Math.round((window.activeScheduledLiveTestEndTime - Date.now()) / 60000));
+        const windowRemMins = (window.activeScheduledLiveTestEndTime - Date.now()) / 60000;
+        if (windowRemMins > 0 && windowRemMins < ruleDurationMins) {
+          portalState.testDurationMinutes = Math.max(0.5, Number(windowRemMins.toFixed(2)));
+        }
       }
       portalState.testBackspaces = 0;
       portalState.testStartTime = 0;
@@ -846,7 +850,10 @@ export function startTypingExam(item, overrideRuleKey = '') {
       const titleElem = document.getElementById('test-modal-title');
       if (titleElem) titleElem.innerText = `${portalState.currentExamName}${cleanExamDate ? ' (' + cleanExamDate + ')' : ''}`;
       const timerEl = document.getElementById('test-timer');
-      if (timerEl) timerEl.innerText = `${String(portalState.testDurationMinutes).padStart(2, '0')}:00`;
+      if (timerEl) {
+        const initSec = Math.max(1, Math.round(portalState.testDurationMinutes * 60));
+        timerEl.innerText = `${String(Math.floor(initSec / 60)).padStart(2, '0')}:${String(initSec % 60).padStart(2, '0')}`;
+      }
       const footerBar = document.getElementById('active-test-footer-bar');
       if (footerBar) footerBar.style.display = 'flex';
       updateTestSubmitMinTimeLockUI(0);
@@ -1305,7 +1312,14 @@ export function startPitmanTest(item, overrideRuleKey) {
       window.currentActiveExamRuleTitle = rules.examDisplayName || portalState.activeTestSubtabKey || 'Pitman Shorthand Test';
       window.currentActivePassageTitle = String(item.Title || 'Pitman Exercise');
       portalState.currentExamName = `Pitman Test: ${window.currentActiveExamRuleTitle}`;
-      portalState.testDurationMinutes = parseInt(rules.timeLimit) || 15;
+      const pitmanRuleMins = Math.max(1, parseFloat(rules.timeLimit) || 15);
+      portalState.testDurationMinutes = pitmanRuleMins;
+      if (window.activeScheduledLiveTestEndTime && Date.now() < window.activeScheduledLiveTestEndTime) {
+        const windowRemMins = (window.activeScheduledLiveTestEndTime - Date.now()) / 60000;
+        if (windowRemMins > 0 && windowRemMins < pitmanRuleMins) {
+          portalState.testDurationMinutes = Math.max(0.5, Number(windowRemMins.toFixed(2)));
+        }
+      }
       portalState.testBackspaces = 0;
       portalState.testStartTime = Date.now();
       if (typeof window.resetActiveTestKeystrokeTelemetry === 'function') {
@@ -1985,6 +1999,9 @@ export function getUniversalUrl(url, type = 'default') {
   }
 
 export function closeModal() {
+    if (typeof window.abortActivePdfLoading === 'function') {
+      try { window.abortActivePdfLoading(); } catch (e) {}
+    }
     const modal = document.getElementById('reader-modal');
     if (modal) {
       modal.querySelectorAll('audio, video').forEach(el => {
