@@ -609,7 +609,7 @@ window.renderScheduledLiveMockWindowBanner = function() {
                     </div>
                 </div>
                 <div style="display: flex; align-items: center; gap: 8px;">
-                    <button type="button" onclick="if(typeof startScheduledLiveTest==='function'){startScheduledLiveTest('${String(activeLive.id || '').replace(/'/g, "\\'")}');}else{startCbtMockTest('${safeId}');}" class="btn btn-sm btn-primary" style="font-weight: 800; font-size: 12px;">
+                    <button type="button" onclick="if(typeof launchScheduledLiveTest==='function'){launchScheduledLiveTest('${String(activeLive.id || '').replace(/'/g, "\\'")}');}else{startCbtMockTest('${safeId}');}" class="btn btn-sm btn-primary" style="font-weight: 800; font-size: 12px;">
                         <i class="fa-solid fa-play"></i> Enter Live Mock Window
                     </button>
                 </div>

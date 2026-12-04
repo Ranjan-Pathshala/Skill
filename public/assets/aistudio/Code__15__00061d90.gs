@@ -1303,14 +1303,15 @@ var SHEET_SCHEMAS = {
     'TaskTitle', 'ActionView', 'IsCustom', 'IsCompleted', 'UpdatedAt'
   ],
   'USER_WEAK_VAULT': [
-    'RowID', 'UserID', 'Word', 'MistakeCount', 'Category', 'LastSeenAt', 'Notes', 'UpdatedAt'
+    'RowID', 'UserID', 'Word', 'TypedWord', 'MistakeCount', 'CorrectCount', 'Category', 'LastSeenAt', 'Mastered', 'Notes', 'UpdatedAt'
   ],
   'USER_CBT_SAVED_MCQS': [
-    'RowID', 'UserID', 'McqID', 'ExamTitle', 'QuestionText', 'OptionA', 'OptionB', 'OptionC',
+    'RowID', 'UserID', 'McqID', 'ExamTitle', 'Section', 'SubTopic', 'QuestionText', 'OptionA', 'OptionB', 'OptionC',
     'OptionD', 'CorrectOption', 'Explanation', 'SavedAt'
   ],
   'USER_CBT_MISTAKES': [
-    'RowID', 'UserID', 'McqID', 'ExamTitle', 'QuestionText', 'SelectedOption', 'CorrectOption',
+    'RowID', 'UserID', 'McqID', 'ExamTitle', 'Section', 'SubTopic', 'MistakeType', 'QuestionText',
+    'OptionA', 'OptionB', 'OptionC', 'OptionD', 'SelectedOption', 'CorrectOption',
     'Explanation', 'MistakeCount', 'UpdatedAt'
   ],
   'USER_PREFERENCES': [
@@ -1819,11 +1820,19 @@ function readUserCloudStateRow(userId) {
     var weakList = [];
     for (var w = 0; w < weakRows.length; w++) {
       if (String(weakRows[w].UserID || '').trim() === uid && weakRows[w].Word && weakRows[w].Word !== '-') {
+        var wWrong = parseInt(weakRows[w].MistakeCount || 1, 10) || 1;
+        var wCorrect = parseInt(weakRows[w].CorrectCount || 0, 10) || 0;
+        var wLast = (weakRows[w].LastSeenAt && weakRows[w].LastSeenAt !== '-') ? String(weakRows[w].LastSeenAt) : '';
         weakList.push({
           word: String(weakRows[w].Word),
-          count: parseInt(weakRows[w].MistakeCount || 1, 10) || 1,
+          typed: (weakRows[w].TypedWord && weakRows[w].TypedWord !== '-') ? String(weakRows[w].TypedWord) : 'Omitted',
+          count: wWrong,
+          wrongCount: wWrong,
+          correctCount: wCorrect,
           category: (weakRows[w].Category && weakRows[w].Category !== '-') ? String(weakRows[w].Category) : 'General',
-          lastSeenAt: (weakRows[w].LastSeenAt && weakRows[w].LastSeenAt !== '-') ? String(weakRows[w].LastSeenAt) : '',
+          lastSeen: wLast,
+          lastSeenAt: wLast,
+          mastered: String(weakRows[w].Mastered || '').toLowerCase().trim() === 'yes',
           notes: (weakRows[w].Notes && weakRows[w].Notes !== '-') ? String(weakRows[w].Notes) : '',
           ownerUserId: uid.toLowerCase()
         });
@@ -1835,18 +1844,31 @@ function readUserCloudStateRow(userId) {
     var bmRows = getSheetData('USER_CBT_SAVED_MCQS');
     var bmList = [];
     for (var b = 0; b < bmRows.length; b++) {
-      if (String(bmRows[b].UserID || '').trim() === uid && bmRows[b].McqID && bmRows[b].McqID !== '-') {
+      if (String(bmRows[b].UserID || '').trim() === uid && bmRows[b].QuestionText && bmRows[b].QuestionText !== '-') {
+        var bmQ = String(bmRows[b].QuestionText);
+        var bmExam = (bmRows[b].ExamTitle && bmRows[b].ExamTitle !== '-') ? String(bmRows[b].ExamTitle) : 'CBT Mock';
+        var bmRawAns = bmRows[b].CorrectOption;
+        var bmAnsIdx = (bmRawAns !== undefined && bmRawAns !== null && bmRawAns !== '' && bmRawAns !== '-' && !isNaN(Number(bmRawAns))) ? Number(bmRawAns) : 0;
+        var bmOpts = [
+          bmRows[b].OptionA && bmRows[b].OptionA !== '-' ? String(bmRows[b].OptionA) : '',
+          bmRows[b].OptionB && bmRows[b].OptionB !== '-' ? String(bmRows[b].OptionB) : '',
+          bmRows[b].OptionC && bmRows[b].OptionC !== '-' ? String(bmRows[b].OptionC) : '',
+          bmRows[b].OptionD && bmRows[b].OptionD !== '-' ? String(bmRows[b].OptionD) : ''
+        ].filter(Boolean);
         bmList.push({
-          id: String(bmRows[b].McqID),
-          examTitle: (bmRows[b].ExamTitle && bmRows[b].ExamTitle !== '-') ? String(bmRows[b].ExamTitle) : '',
-          question: (bmRows[b].QuestionText && bmRows[b].QuestionText !== '-') ? String(bmRows[b].QuestionText) : '',
-          options: [
-            bmRows[b].OptionA && bmRows[b].OptionA !== '-' ? String(bmRows[b].OptionA) : '',
-            bmRows[b].OptionB && bmRows[b].OptionB !== '-' ? String(bmRows[b].OptionB) : '',
-            bmRows[b].OptionC && bmRows[b].OptionC !== '-' ? String(bmRows[b].OptionC) : '',
-            bmRows[b].OptionD && bmRows[b].OptionD !== '-' ? String(bmRows[b].OptionD) : ''
-          ].filter(Boolean),
-          correctOption: (bmRows[b].CorrectOption && bmRows[b].CorrectOption !== '-') ? String(bmRows[b].CorrectOption) : '',
+          id: (bmRows[b].McqID && bmRows[b].McqID !== '-') ? String(bmRows[b].McqID) : ('bm_' + (b + 1)),
+          q: bmQ,
+          qEn: bmQ,
+          question: bmQ,
+          testTitle: bmExam,
+          examTitle: bmExam,
+          section: (bmRows[b].Section && bmRows[b].Section !== '-') ? String(bmRows[b].Section) : 'General',
+          subTopic: (bmRows[b].SubTopic && bmRows[b].SubTopic !== '-') ? String(bmRows[b].SubTopic) : 'General',
+          options: bmOpts,
+          optionsEn: bmOpts,
+          answer: bmAnsIdx,
+          correctIndex: bmAnsIdx,
+          correctOption: String(bmAnsIdx),
           explanation: (bmRows[b].Explanation && bmRows[b].Explanation !== '-') ? String(bmRows[b].Explanation) : '',
           savedAt: (bmRows[b].SavedAt && bmRows[b].SavedAt !== '-') ? String(bmRows[b].SavedAt) : '',
           ownerUserId: uid.toLowerCase()
@@ -1859,15 +1881,40 @@ function readUserCloudStateRow(userId) {
     var mbRows = getSheetData('USER_CBT_MISTAKES');
     var mbList = [];
     for (var m = 0; m < mbRows.length; m++) {
-      if (String(mbRows[m].UserID || '').trim() === uid && mbRows[m].McqID && mbRows[m].McqID !== '-') {
+      if (String(mbRows[m].UserID || '').trim() === uid && mbRows[m].QuestionText && mbRows[m].QuestionText !== '-') {
+        var mbQ = String(mbRows[m].QuestionText);
+        var mbExam = (mbRows[m].ExamTitle && mbRows[m].ExamTitle !== '-') ? String(mbRows[m].ExamTitle) : 'CBT Mock';
+        var mbRawAns = mbRows[m].CorrectOption;
+        var mbAnsIdx = (mbRawAns !== undefined && mbRawAns !== null && mbRawAns !== '' && mbRawAns !== '-' && !isNaN(Number(mbRawAns))) ? Number(mbRawAns) : 0;
+        var mbRawPicked = mbRows[m].SelectedOption;
+        var mbPicked = (mbRawPicked !== undefined && mbRawPicked !== null && mbRawPicked !== '' && mbRawPicked !== '-' && !isNaN(Number(mbRawPicked))) ? Number(mbRawPicked) : -1;
+        var mbWrongCnt = parseInt(mbRows[m].MistakeCount || 1, 10) || 1;
+        var mbOpts = [
+          mbRows[m].OptionA && mbRows[m].OptionA !== '-' ? String(mbRows[m].OptionA) : '',
+          mbRows[m].OptionB && mbRows[m].OptionB !== '-' ? String(mbRows[m].OptionB) : '',
+          mbRows[m].OptionC && mbRows[m].OptionC !== '-' ? String(mbRows[m].OptionC) : '',
+          mbRows[m].OptionD && mbRows[m].OptionD !== '-' ? String(mbRows[m].OptionD) : ''
+        ].filter(Boolean);
         mbList.push({
-          id: String(mbRows[m].McqID),
-          examTitle: (mbRows[m].ExamTitle && mbRows[m].ExamTitle !== '-') ? String(mbRows[m].ExamTitle) : '',
-          question: (mbRows[m].QuestionText && mbRows[m].QuestionText !== '-') ? String(mbRows[m].QuestionText) : '',
-          selectedOption: (mbRows[m].SelectedOption && mbRows[m].SelectedOption !== '-') ? String(mbRows[m].SelectedOption) : '',
-          correctOption: (mbRows[m].CorrectOption && mbRows[m].CorrectOption !== '-') ? String(mbRows[m].CorrectOption) : '',
+          id: (mbRows[m].McqID && mbRows[m].McqID !== '-') ? String(mbRows[m].McqID) : ('mb_' + (m + 1)),
+          q: mbQ,
+          qEn: mbQ,
+          question: mbQ,
+          testTitle: mbExam,
+          examTitle: mbExam,
+          section: (mbRows[m].Section && mbRows[m].Section !== '-') ? String(mbRows[m].Section) : 'General',
+          subTopic: (mbRows[m].SubTopic && mbRows[m].SubTopic !== '-') ? String(mbRows[m].SubTopic) : 'General',
+          mistakeType: (mbRows[m].MistakeType && mbRows[m].MistakeType !== '-') ? String(mbRows[m].MistakeType) : 'wrong',
+          options: mbOpts,
+          optionsEn: mbOpts,
+          userPicked: mbPicked,
+          selectedOption: mbPicked >= 0 ? String(mbPicked) : '',
+          answer: mbAnsIdx,
+          correctIndex: mbAnsIdx,
+          correctOption: String(mbAnsIdx),
           explanation: (mbRows[m].Explanation && mbRows[m].Explanation !== '-') ? String(mbRows[m].Explanation) : '',
-          count: parseInt(mbRows[m].MistakeCount || 1, 10) || 1,
+          count: mbWrongCnt,
+          wrongCount: mbWrongCnt,
           ownerUserId: uid.toLowerCase()
         });
       }
@@ -1931,9 +1978,12 @@ function writeUserCloudStateRow(userId, cloudObj) {
           'RowID': 'WV-' + uid + '-' + (w + 1),
           'UserID': uid,
           'Word': sanitizeInput(String(item.word)).slice(0, 120),
-          'MistakeCount': parseInt(item.count || item.mistakes || 1, 10) || 1,
+          'TypedWord': sanitizeInput(String(item.typed || 'Omitted')).slice(0, 120),
+          'MistakeCount': parseInt(item.wrongCount !== undefined ? item.wrongCount : (item.count || item.mistakes || 1), 10) || 1,
+          'CorrectCount': parseInt(item.correctCount || 0, 10) || 0,
           'Category': sanitizeInput(String(item.category || 'General')).slice(0, 80),
-          'LastSeenAt': String(item.lastSeenAt || item.updatedAt || nowIso),
+          'LastSeenAt': String(item.lastSeen || item.lastSeenAt || item.updatedAt || nowIso),
+          'Mastered': item.mastered ? 'Yes' : 'No',
           'Notes': sanitizeInput(String(item.notes || '-')).slice(0, 300),
           'UpdatedAt': nowIso
         });
@@ -1946,19 +1996,28 @@ function writeUserCloudStateRow(userId, cloudObj) {
       var bRows = [];
       for (var b = 0; b < Math.min(cloudObj.cbtBookmarkedMcqs.length, 250); b++) {
         var bm = cloudObj.cbtBookmarkedMcqs[b];
-        if (!bm || !bm.id) continue;
-        var opts = Array.isArray(bm.options) ? bm.options : [];
+        if (!bm || typeof bm !== 'object') continue;
+        var bmQText = String(bm.q || bm.qEn || bm.question || bm.text || '').trim();
+        if (!bmQText && !bm.id) continue;
+        var opts = Array.isArray(bm.options) ? bm.options : (Array.isArray(bm.optionsEn) ? bm.optionsEn : []);
+        var bmCorrectVal = (bm.answer !== undefined && bm.answer !== null && bm.answer !== '')
+          ? String(bm.answer)
+          : ((bm.correctIndex !== undefined && bm.correctIndex !== null && bm.correctIndex !== '')
+            ? String(bm.correctIndex)
+            : ((bm.correctOption !== undefined && bm.correctOption !== null && bm.correctOption !== '') ? String(bm.correctOption) : '0'));
         bRows.push({
           'RowID': 'BM-' + uid + '-' + (b + 1),
           'UserID': uid,
-          'McqID': String(bm.id),
-          'ExamTitle': sanitizeInput(String(bm.examTitle || '-')).slice(0, 200),
-          'QuestionText': sanitizeInput(String(bm.question || bm.text || '-')).slice(0, 1000),
-          'OptionA': sanitizeInput(String(opts[0] || bm.optionA || '-')).slice(0, 300),
-          'OptionB': sanitizeInput(String(opts[1] || bm.optionB || '-')).slice(0, 300),
-          'OptionC': sanitizeInput(String(opts[2] || bm.optionC || '-')).slice(0, 300),
-          'OptionD': sanitizeInput(String(opts[3] || bm.optionD || '-')).slice(0, 300),
-          'CorrectOption': sanitizeInput(String(bm.correctOption || bm.answer || '-')).slice(0, 120),
+          'McqID': String(bm.id || ('BM-' + (b + 1))),
+          'ExamTitle': sanitizeInput(String(bm.testTitle || bm.examTitle || 'CBT Mock')).slice(0, 200),
+          'Section': sanitizeInput(String(bm.section || 'General')).slice(0, 120),
+          'SubTopic': sanitizeInput(String(bm.subTopic || 'General')).slice(0, 120),
+          'QuestionText': sanitizeInput(bmQText || '-').slice(0, 1000),
+          'OptionA': sanitizeInput(String(opts[0] !== undefined ? opts[0] : (bm.optionA || '-'))).slice(0, 300),
+          'OptionB': sanitizeInput(String(opts[1] !== undefined ? opts[1] : (bm.optionB || '-'))).slice(0, 300),
+          'OptionC': sanitizeInput(String(opts[2] !== undefined ? opts[2] : (bm.optionC || '-'))).slice(0, 300),
+          'OptionD': sanitizeInput(String(opts[3] !== undefined ? opts[3] : (bm.optionD || '-'))).slice(0, 300),
+          'CorrectOption': sanitizeInput(bmCorrectVal).slice(0, 120),
           'Explanation': sanitizeInput(String(bm.explanation || '-')).slice(0, 1000),
           'SavedAt': String(bm.savedAt || nowIso)
         });
@@ -1971,17 +2030,35 @@ function writeUserCloudStateRow(userId, cloudObj) {
       var mRows = [];
       for (var m = 0; m < Math.min(cloudObj.cbtMistakeBank.length, 250); m++) {
         var mb = cloudObj.cbtMistakeBank[m];
-        if (!mb || !mb.id) continue;
+        if (!mb || typeof mb !== 'object') continue;
+        var mbQText = String(mb.q || mb.qEn || mb.question || mb.text || '').trim();
+        if (!mbQText && !mb.id) continue;
+        var mbOpts = Array.isArray(mb.options) ? mb.options : (Array.isArray(mb.optionsEn) ? mb.optionsEn : []);
+        var mbPickedVal = (mb.userPicked !== undefined && mb.userPicked !== null && mb.userPicked !== '')
+          ? String(mb.userPicked)
+          : ((mb.selectedOption !== undefined && mb.selectedOption !== null && mb.selectedOption !== '') ? String(mb.selectedOption) : '-');
+        var mbCorrectVal = (mb.answer !== undefined && mb.answer !== null && mb.answer !== '')
+          ? String(mb.answer)
+          : ((mb.correctIndex !== undefined && mb.correctIndex !== null && mb.correctIndex !== '')
+            ? String(mb.correctIndex)
+            : ((mb.correctOption !== undefined && mb.correctOption !== null && mb.correctOption !== '') ? String(mb.correctOption) : '0'));
         mRows.push({
           'RowID': 'MB-' + uid + '-' + (m + 1),
           'UserID': uid,
-          'McqID': String(mb.id),
-          'ExamTitle': sanitizeInput(String(mb.examTitle || '-')).slice(0, 200),
-          'QuestionText': sanitizeInput(String(mb.question || mb.text || '-')).slice(0, 1000),
-          'SelectedOption': sanitizeInput(String(mb.selectedOption || '-')).slice(0, 200),
-          'CorrectOption': sanitizeInput(String(mb.correctOption || mb.answer || '-')).slice(0, 200),
+          'McqID': String(mb.id || ('MB-' + (m + 1))),
+          'ExamTitle': sanitizeInput(String(mb.testTitle || mb.examTitle || 'CBT Mock')).slice(0, 200),
+          'Section': sanitizeInput(String(mb.section || 'General')).slice(0, 120),
+          'SubTopic': sanitizeInput(String(mb.subTopic || 'General')).slice(0, 120),
+          'MistakeType': sanitizeInput(String(mb.mistakeType || 'wrong')).slice(0, 40),
+          'QuestionText': sanitizeInput(mbQText || '-').slice(0, 1000),
+          'OptionA': sanitizeInput(String(mbOpts[0] !== undefined ? mbOpts[0] : (mb.optionA || '-'))).slice(0, 300),
+          'OptionB': sanitizeInput(String(mbOpts[1] !== undefined ? mbOpts[1] : (mb.optionB || '-'))).slice(0, 300),
+          'OptionC': sanitizeInput(String(mbOpts[2] !== undefined ? mbOpts[2] : (mb.optionC || '-'))).slice(0, 300),
+          'OptionD': sanitizeInput(String(mbOpts[3] !== undefined ? mbOpts[3] : (mb.optionD || '-'))).slice(0, 300),
+          'SelectedOption': sanitizeInput(mbPickedVal).slice(0, 200),
+          'CorrectOption': sanitizeInput(mbCorrectVal).slice(0, 200),
           'Explanation': sanitizeInput(String(mb.explanation || '-')).slice(0, 1000),
-          'MistakeCount': parseInt(mb.count || 1, 10) || 1,
+          'MistakeCount': parseInt(mb.wrongCount !== undefined ? mb.wrongCount : (mb.count || 1), 10) || 1,
           'UpdatedAt': nowIso
         });
       }
@@ -7082,14 +7159,24 @@ function handleSaveDailyGoalProgress(payload) {
   }
 
   var nowIso = new Date().toISOString();
-  var effectiveTarget = targetWords;
+  var effectiveTarget = targetWords >= 50 ? targetWords : (resolveUserDailyGoalTarget_(userId, null, null) || 1000);
+  var persistedWords = wordsCompleted;
+  var persistedStrokes = strokesCompleted;
+  var persistedTests = testsCount;
+  var persistedStatus = (persistedWords >= effectiveTarget && effectiveTarget > 0) ? 'Achieved' : (payload.status || 'In Progress');
+
   if (rowIndex > 1) {
-    var currentTarget = targetWords > 0 ? targetWords : Number(data[rowIndex - 1][4] || 0);
+    var existingRowTarget = Number(data[rowIndex - 1][4] || 0);
+    var currentTarget = targetWords >= 50 ? targetWords : (existingRowTarget >= 50 ? existingRowTarget : effectiveTarget);
     var currentWords = wordsCompleted > 0 ? wordsCompleted : Number(data[rowIndex - 1][5] || 0);
     var currentStrokes = strokesCompleted > 0 ? strokesCompleted : Number(data[rowIndex - 1][6] || 0);
     var currentTests = testsCount > 0 ? testsCount : Number(data[rowIndex - 1][7] || 0);
     var currentStatus = (currentWords >= currentTarget && currentTarget > 0) ? 'Achieved' : (payload.status || 'In Progress');
     effectiveTarget = currentTarget;
+    persistedWords = currentWords;
+    persistedStrokes = currentStrokes;
+    persistedTests = currentTests;
+    persistedStatus = currentStatus;
 
     sheet.getRange(rowIndex, 5).setValue(currentTarget);
     sheet.getRange(rowIndex, 6).setValue(currentWords);
@@ -7104,11 +7191,11 @@ function handleSaveDailyGoalProgress(payload) {
       'UserID': userId,
       'UserName': userName,
       'Date': dateStr,
-      'TargetWords': targetWords,
-      'WordsCompleted': wordsCompleted,
-      'StrokesCompleted': strokesCompleted,
-      'TestsCount': testsCount,
-      'Status': status,
+      'TargetWords': effectiveTarget,
+      'WordsCompleted': persistedWords,
+      'StrokesCompleted': persistedStrokes,
+      'TestsCount': persistedTests,
+      'Status': persistedStatus,
       'UpdatedAt': nowIso
     });
   }
@@ -7126,10 +7213,10 @@ function handleSaveDailyGoalProgress(payload) {
       userId: userId,
       date: dateStr,
       targetWords: effectiveTarget,
-      wordsCompleted: wordsCompleted,
-      strokesCompleted: strokesCompleted,
-      testsCount: testsCount,
-      status: status
+      wordsCompleted: persistedWords,
+      strokesCompleted: persistedStrokes,
+      testsCount: persistedTests,
+      status: persistedStatus
     }
   };
 }

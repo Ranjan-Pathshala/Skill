@@ -6562,7 +6562,7 @@ export function confirmExamAndStartTranscription(overrideRuleKey = '') {
             <span style="font-size: 11.5px; font-weight: 700; color: var(--secondary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0;">
               <i class="fa-solid fa-scale-balanced" style="color: var(--primary);"></i> ${ruleDisplay} · ${refWordsTotal}w · ${portalState.testDurationMinutes}m · BS: ${bsRuleBadge}
             </span>
-            <button type="button" class="btn btn-secondary btn-sm" style="padding: 2px 8px; font-size: 11px; min-height: 24px; white-space: nowrap; flex-shrink: 0;" onclick="if(pendingAudioDictationItem) startAudioDictationTestById(pendingAudioDictationItem.ID || pendingAudioDictationItem.id)">
+            <button type="button" class="btn btn-secondary btn-sm" style="padding: 2px 8px; font-size: 11px; min-height: 24px; white-space: nowrap; flex-shrink: 0;" onclick="returnToAudioDictationRoom()">
               <i class="fa-solid fa-arrow-left"></i> Audio Room
             </button>
           </div>
@@ -6936,7 +6936,7 @@ export function openLiveBatchContestLobby(liveTestId) {
               Keep your keyboard &amp; shorthand pad ready — the exam will launch automatically when the countdown reaches 0m 00s!
             </div>
             <div style="display: flex; justify-content: center; gap: 10px;">
-              <button type="button" class="btn btn-secondary btn-sm" onclick="if(_liveLobbyIntervalId){clearInterval(_liveLobbyIntervalId);_liveLobbyIntervalId=null;} document.getElementById('live-batch-contest-lobby-modal').style.display='none';">Exit Lobby</button>
+              <button type="button" class="btn btn-secondary btn-sm" onclick="closeLiveBatchContestLobbyModal()">Exit Lobby</button>
             </div>
           </div>
         `;
@@ -6946,6 +6946,22 @@ export function openLiveBatchContestLobby(liveTestId) {
       renderLobbyTick();
       modal.style.display = 'flex';
       _liveLobbyIntervalId = setInterval(renderLobbyTick, 1000);
+    }
+
+export function closeLiveBatchContestLobbyModal() {
+      if (_liveLobbyIntervalId) {
+        clearInterval(_liveLobbyIntervalId);
+        _liveLobbyIntervalId = null;
+      }
+      const modal = document.getElementById('live-batch-contest-lobby-modal');
+      if (modal) modal.style.display = 'none';
+    }
+
+export function returnToAudioDictationRoom() {
+      const item = portalState.pendingAudioDictationItem || window.pendingAudioDictationItem;
+      if (item && (item.ID || item.id)) {
+        startAudioDictationTestById(item.ID || item.id);
+      }
     }
 
 export function openLiveBatchMeritListModal(liveTestId) {
@@ -7436,7 +7452,7 @@ window.uploadShorthandPadToServer = async function() {
         const statusBadge = document.getElementById('shorthand-pad-upload-status');
         const diagEl = document.getElementById('shorthand-pad-diagnosis-tag');
         const noteEl = document.getElementById('shorthand-pad-student-note');
-        const item = window.pendingAudioDictationItem || {};
+        const item = portalState.pendingAudioDictationItem || window.pendingAudioDictationItem || {};
 
         if (btn) {
             btn.disabled = true;
@@ -8194,11 +8210,13 @@ window.togglePreDictationHardWordsGlossary = function(mode) {
       return;
     }
 
+    const activePendingItem = portalState.pendingAudioDictationItem || window.pendingAudioDictationItem || null;
     const sourceText =
+      portalState.currentReferenceText ||
       window.currentReferenceText ||
       window.fullMasterPassageText ||
       document.getElementById('test-reference-text')?.textContent ||
-      (window.pendingAudioDictationItem && (window.pendingAudioDictationItem.ThumbnailUrl || window.pendingAudioDictationItem.ContentOrUrl)) ||
+      (activePendingItem && (activePendingItem.ThumbnailUrl || activePendingItem.ContentOrUrl)) ||
       '';
 
     const topWords = (typeof window.extractTop15HardWordsFromPassage === 'function')

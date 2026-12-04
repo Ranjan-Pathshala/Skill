@@ -80,6 +80,7 @@ export interface PortalState {
   deferredPwaPrompt: unknown;
   isLaptopMenuUserHidden: boolean;
   editingMaterialId: string | null;
+  pendingAudioDictationItem: unknown;
   activeCbtTest: unknown;
   activeCbtQIndex: number;
   activeCbtLang: string;
@@ -169,6 +170,7 @@ export const portalState: PortalState = {
   deferredPwaPrompt: null,
   isLaptopMenuUserHidden: false,
   editingMaterialId: null,
+  pendingAudioDictationItem: null,
   activeCbtTest: null,
   activeCbtQIndex: 0,
   activeCbtLang: 'EN',
@@ -200,6 +202,19 @@ export function bindStateToWindow(): void {
     ['allTestHistoryList', 'allTestHistoryList'],
     ['userTestHistory', 'allTestHistoryList'],
     ['allEvaluationRules', 'allEvaluationRules'],
+    ['currentHistoryPage', 'currentHistoryPage'],
+    ['currentAdminFeedbackPage', 'currentAdminFeedbackPage'],
+    ['currentAdminLeaderboardPage', 'currentAdminLeaderboardPage'],
+    ['currentAdminUserPage', 'currentAdminUserPage'],
+    ['currentAdminMaterialPage', 'currentAdminMaterialPage'],
+    ['currentAdminSubtabPage', 'currentAdminSubtabPage'],
+    ['currentFeedbackPage', 'currentFeedbackPage'],
+    ['currentEvalRulesPage', 'currentEvalRulesPage'],
+    ['announcementPage', 'announcementPage'],
+    ['logsPage', 'logsPage'],
+    ['currentReferenceText', 'currentReferenceText'],
+    ['pendingAudioDictationItem', 'pendingAudioDictationItem'],
+    ['activeCbtTest', 'activeCbtTest'],
   ];
   for (const [winKey, stateKey] of props) {
     try {

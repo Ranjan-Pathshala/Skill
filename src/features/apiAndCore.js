@@ -1051,9 +1051,36 @@ export function applyUserCloudStateFromBackend(cloudState) {
             !_isLegacySeedMcq(b) && (!b?.ownerUserId || String(b.ownerUserId).toLowerCase().trim() === scopeUid)
           );
           if (cleanCloudBm.length !== rawCloudBmCount) _needsCloudCleanSync = true;
+          const normalizeMcqKey = (item) => {
+            if (!item || typeof item !== 'object') return '';
+            const qStr = String(item.q || item.qEn || item.question || item.qHi || '').trim().toLowerCase();
+            if (qStr) return `q::${qStr}`;
+            const idStr = String(item.id || '').trim().toLowerCase();
+            return idStr ? `id::${idStr}` : '';
+          };
+          const normalizeMcqShape = (item) => {
+            const qText = String(item.q || item.qEn || item.question || item.qHi || '').trim();
+            const rawAns = item.answer !== undefined ? item.answer : (item.correctIndex !== undefined ? item.correctIndex : item.correctOption);
+            const parsedAns = (rawAns !== undefined && rawAns !== null && rawAns !== '' && Number.isFinite(Number(rawAns))) ? Number(rawAns) : 0;
+            return {
+              ...item,
+              q: qText,
+              qEn: item.qEn || qText,
+              testTitle: item.testTitle || item.examTitle || 'CBT Mock',
+              answer: parsedAns,
+              correctIndex: parsedAns,
+              ownerUserId: scopeUid
+            };
+          };
           const bmMap = new Map();
-          cleanCloudBm.forEach(b => { if (b && b.id) bmMap.set(String(b.id), { ...b, ownerUserId: scopeUid }); });
-          (Array.isArray(localBm) ? localBm : []).filter(b => !_isLegacySeedMcq(b)).forEach(b => { if (b && b.id) bmMap.set(String(b.id), { ...b, ownerUserId: scopeUid }); });
+          cleanCloudBm.forEach(b => {
+            const k = normalizeMcqKey(b);
+            if (k) bmMap.set(k, normalizeMcqShape(b));
+          });
+          (Array.isArray(localBm) ? localBm : []).filter(b => !_isLegacySeedMcq(b)).forEach(b => {
+            const k = normalizeMcqKey(b);
+            if (k) bmMap.set(k, { ...(bmMap.get(k) || {}), ...normalizeMcqShape(b) });
+          });
           localStorage.setItem(bmKey, JSON.stringify(Array.from(bmMap.values()).slice(0, 300)));
           if (typeof updateCbtRevisionCountsUI === 'function') updateCbtRevisionCountsUI();
         }
@@ -1061,12 +1088,38 @@ export function applyUserCloudStateFromBackend(cloudState) {
           const mbKey = `rp_skill_cbt_mistake_bank_v1::${scopeUid}`;
           let localMb = [];
           try { localMb = JSON.parse(localStorage.getItem(mbKey) || '[]'); } catch (e) {}
+          const normalizeMbKey = (item) => {
+            if (!item || typeof item !== 'object') return '';
+            const qStr = String(item.q || item.qEn || item.question || item.qHi || '').trim().toLowerCase();
+            if (qStr) return `q::${qStr}`;
+            const idStr = String(item.id || '').trim().toLowerCase();
+            return idStr ? `id::${idStr}` : '';
+          };
+          const normalizeMbShape = (item) => {
+            const qText = String(item.q || item.qEn || item.question || item.qHi || '').trim();
+            const rawAns = item.answer !== undefined ? item.answer : (item.correctIndex !== undefined ? item.correctIndex : item.correctOption);
+            const parsedAns = (rawAns !== undefined && rawAns !== null && rawAns !== '' && Number.isFinite(Number(rawAns))) ? Number(rawAns) : 0;
+            return {
+              ...item,
+              q: qText,
+              qEn: item.qEn || qText,
+              testTitle: item.testTitle || item.examTitle || 'CBT Mock',
+              answer: parsedAns,
+              correctIndex: parsedAns,
+              wrongCount: Number(item.wrongCount ?? item.count ?? 1) || 1,
+              ownerUserId: scopeUid
+            };
+          };
           const mbMap = new Map();
           cloudState.cbtMistakeBank
-            .filter(m => m && m.id && (!m.ownerUserId || String(m.ownerUserId).toLowerCase().trim() === scopeUid))
-            .forEach(m => mbMap.set(String(m.id), { ...m, ownerUserId: scopeUid }));
+            .filter(m => m && (!m.ownerUserId || String(m.ownerUserId).toLowerCase().trim() === scopeUid))
+            .forEach(m => {
+              const k = normalizeMbKey(m);
+              if (k) mbMap.set(k, normalizeMbShape(m));
+            });
           (Array.isArray(localMb) ? localMb : []).forEach(m => {
-            if (m && m.id) mbMap.set(String(m.id), { ...m, ownerUserId: scopeUid });
+            const k = normalizeMbKey(m);
+            if (k) mbMap.set(k, { ...(mbMap.get(k) || {}), ...normalizeMbShape(m) });
           });
           localStorage.setItem(mbKey, JSON.stringify(Array.from(mbMap.values()).slice(0, 300)));
           if (typeof updateCbtRevisionCountsUI === 'function') updateCbtRevisionCountsUI();
