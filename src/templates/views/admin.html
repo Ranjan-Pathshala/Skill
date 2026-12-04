@@ -258,6 +258,7 @@
             <option value="homework">Homework</option>
             <option value="announcement">Announcement</option>
           </select>
+          <div id="admin-upload-scope-notice" style="display: none; margin-top: 6px; padding: 8px 10px; border-radius: 8px; background: rgba(37,99,235,0.08); border: 1px solid rgba(37,99,235,0.28); font-size: 11.5px; color: var(--secondary); font-weight: 700; line-height: 1.45;"></div>
         </div>
         <div class="form-group" id="group-adm-subtab">
           <label id="adm-subtab-label">Subtab / Course / Exam <span class="required-star">*</span></label>
@@ -378,21 +379,29 @@
           </div>
 
           <div id="group-adm-audio-merger-section" style="display: none; margin-top: 14px; padding-top: 14px; border-top: 1px dashed var(--border);">
-            <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; margin-bottom: 8px;">
-              <div>
-                <strong style="font-size: 13px; color: var(--secondary);"><i class="fa-solid fa-layer-group" style="color: #7c3aed;"></i> Merge 2 or More Audios (Sequential Tracks or Combine Local Files)</strong>
-                <div style="font-size: 11px; color: var(--text-muted); margin-top: 2px;">Add extra audio URLs with individual Start/End times to play back-to-back automatically, OR merge local audio files into a single WAV file.</div>
+            <!-- Multi-audio / Merge-audio controls intentionally hidden per admin workflow -->
+            <div id="group-adm-audio-multi-merge-hidden" data-hidden-feature="multi-audio-merger" style="display: none !important;">
+              <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; margin-bottom: 8px;">
+                <div>
+                  <strong style="font-size: 13px; color: var(--secondary);"><i class="fa-solid fa-layer-group" style="color: #7c3aed;"></i> Merge 2 or More Audios</strong>
+                </div>
+                <button type="button" class="btn btn-primary btn-sm" style="background: #7c3aed; border-color: #7c3aed;" onclick="addAdminMergeAudioTrackRow()">
+                  <i class="fa-solid fa-plus"></i> Add Audio Track to Merge
+                </button>
               </div>
-              <button type="button" class="btn btn-primary btn-sm" style="background: #7c3aed; border-color: #7c3aed;" onclick="addAdminMergeAudioTrackRow()">
-                <i class="fa-solid fa-plus"></i> Add Audio Track to Merge
-              </button>
+              <div id="adm-audio-merge-tracks-list" style="display: none;"></div>
+              <div style="display: none;">
+                <input type="file" id="adm-local-audio-merge-files" accept="audio/*" multiple class="form-control">
+                <select id="adm-local-audio-merge-gap" class="form-control"><option value="2" selected>2s</option></select>
+                <button type="button" id="adm-local-audio-merge-btn" class="btn btn-success btn-sm" onclick="mergeSelectedLocalAudioFiles()">Merge</button>
+                <div id="adm-local-audio-merge-status"></div>
+                <div id="adm-local-audio-merge-result"></div>
+              </div>
             </div>
 
-            <div id="adm-audio-merge-tracks-list" style="display: flex; flex-direction: column; gap: 8px; margin-bottom: 12px;"></div>
-
-            <div style="background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 12px; display: flex; flex-direction: column; gap: 8px; margin-bottom: 10px;">
+            <div style="background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 12px; display: flex; flex-direction: column; gap: 8px;">
               <div style="font-size: 12px; font-weight: 800; color: var(--secondary);"><i class="fa-brands fa-google-drive" style="color: #2563eb;"></i> Direct Google Drive Audio Vault Upload (Fast Streaming Link)</div>
-              <div style="font-size: 11px; color: var(--text-muted);">Uploads dictation audio directly into <code>RP_Skill_Media_Vault/Dictation_Audio</code> on Google Drive and auto-fills the direct streaming URL above (never bloats Google Sheets cells).</div>
+              <div style="font-size: 11px; color: var(--text-muted);">Uploads single dictation audio directly into <code>RP_Skill_Media_Vault/Dictation_Audio</code> on Google Drive and auto-fills the direct streaming URL above.</div>
               <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
                 <input type="file" id="adm-drive-audio-file-input" accept="audio/*" class="form-control" style="flex: 1; min-width: 220px; margin: 0; padding: 6px;">
                 <button type="button" id="adm-drive-audio-upload-btn" class="btn btn-primary btn-sm" onclick="if(typeof window.uploadSelectedAudioToDriveVault==='function') window.uploadSelectedAudioToDriveVault()">
@@ -400,24 +409,6 @@
                 </button>
               </div>
               <div id="adm-drive-audio-upload-status" style="font-size: 11.5px; color: var(--text-muted);"></div>
-            </div>
-
-            <div style="background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 12px; display: flex; flex-direction: column; gap: 8px;">
-              <div style="font-size: 12px; font-weight: 800; color: var(--secondary);"><i class="fa-solid fa-file-audio" style="color: #059669;"></i> Local Audio File Merger (Combine 2+ MP3 / WAV / M4A / OGG Files &rarr; 1 WAV)</div>
-              <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
-                <input type="file" id="adm-local-audio-merge-files" accept="audio/*" multiple class="form-control" style="flex: 1; min-width: 220px; margin: 0; padding: 6px;">
-                <select id="adm-local-audio-merge-gap" class="form-control" style="width: auto; min-width: 120px; margin: 0;">
-                  <option value="0">0s Gap</option>
-                  <option value="2" selected>2s Silence Gap</option>
-                  <option value="3">3s Silence Gap</option>
-                  <option value="5">5s Silence Gap</option>
-                </select>
-                <button type="button" id="adm-local-audio-merge-btn" class="btn btn-success btn-sm" onclick="mergeSelectedLocalAudioFiles()">
-                  <i class="fa-solid fa-wand-magic-sparkles"></i> Merge Selected Files
-                </button>
-              </div>
-              <div id="adm-local-audio-merge-status" style="font-size: 11.5px; color: var(--text-muted);"></div>
-              <div id="adm-local-audio-merge-result" style="display: none; flex-direction: column; gap: 8px; padding-top: 6px; border-top: 1px solid var(--border);"></div>
             </div>
           </div>
         </div>
@@ -452,11 +443,15 @@
             <option value="superadmin">Superadmin Only (View & Download by Superadmin Only)</option>
           </select>
         </div>
-        <div class="form-group" id="group-adm-target-batch">
-          <label><i class="fa-solid fa-users-rectangle" style="color: var(--primary);"></i> Assign to Batch / Group</label>
-          <select id="adm-upload-batch" class="form-control">
-            <option value="ALL" selected>🌐 All Batches (Everyone)</option>
-          </select>
+        <div class="form-group" id="group-adm-target-batch" style="grid-column: 1 / -1;">
+          <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; margin-bottom: 6px;">
+            <label style="margin: 0;"><i class="fa-solid fa-users-rectangle" style="color: var(--primary);"></i> Assign to Batch(es) / Group(s) <span style="font-weight: 600; color: var(--text-muted); font-size: 11px;">(Select one, multiple, or All Batches)</span></label>
+            <span id="adm-upload-batches-count-badge" style="font-size: 11px; font-weight: 800; color: var(--primary); background: rgba(37,99,235,0.1); border: 1px solid rgba(37,99,235,0.25); padding: 2px 9px; border-radius: 6px;">🌐 All Batches</span>
+          </div>
+          <input type="hidden" id="adm-upload-batch" value="ALL">
+          <div id="adm-upload-batches-checkbox-grid" style="display: flex; flex-wrap: wrap; gap: 8px; padding: 10px 12px; border-radius: 10px; background: var(--background); border: 1.5px solid var(--border);">
+            <label style="display:inline-flex; align-items:center; gap:6px; font-size:12px; font-weight:700; cursor:pointer; padding:4px 10px; border-radius:8px; background:var(--surface); border:1px solid var(--border);"><input type="checkbox" class="adm-upload-batch-chk" value="ALL" checked onchange="syncAdminUploadBatchCheckboxes(this)"> 🌐 All Batches (Everyone)</label>
+          </div>
         </div>
         <div class="form-group" id="group-adm-target-date" style="display: none;">
           <label>Target Homework Date <span class="required-star">*</span></label>

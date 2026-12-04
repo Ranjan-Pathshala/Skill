@@ -3591,7 +3591,7 @@ export function initRpHeaderAndSpotlightEffects() {
           rafPending = false;
           if (!lastEvent) return;
           const card = lastEvent.target && lastEvent.target.closest
-            ? lastEvent.target.closest('.card, .material-card, .eval-rule-select-card')
+            ? lastEvent.target.closest('.card, .material-card')
             : null;
           if (!card) return;
           card.classList.add('rp-spotlight-card');

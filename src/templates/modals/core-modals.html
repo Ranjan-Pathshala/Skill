@@ -468,9 +468,46 @@
         </div>
       </div>
 
+      <!-- SECTION 3: Granular Material Types Permission for Admin Uploads -->
+      <div id="superadmin-admin-upload-types-perm-box" style="margin-bottom: 14px; background: var(--background); padding: 12px 14px; border-radius: 10px; border: 1px solid var(--border);">
+        <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; margin-bottom: 8px;">
+          <strong style="font-size: 12.5px; color: var(--secondary);"><i class="fa-solid fa-file-arrow-up" style="color: #059669;"></i> 3. Allowed Material Types for Upload (Admin Scope)</strong>
+          <div style="display: flex; gap: 6px;">
+            <button type="button" class="btn btn-sm btn-secondary" style="padding: 2px 8px; font-size: 11px;" onclick="document.querySelectorAll('#superadmin-permissions-modal .admin-upload-type-chk').forEach(c => c.checked = true)">All Material Types</button>
+            <button type="button" class="btn btn-sm btn-secondary" style="padding: 2px 8px; font-size: 11px;" onclick="document.querySelectorAll('#superadmin-permissions-modal .admin-upload-type-chk').forEach(c => c.checked = false)">Clear All</button>
+          </div>
+        </div>
+        <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(195px, 1fr)); gap: 8px;">
+          <label style="display:flex; align-items:center; gap:8px; font-size:12.5px; font-weight:600; cursor:pointer;"><input type="checkbox" class="admin-upload-type-chk" value="pdf" checked> PDF / Editorial</label>
+          <label style="display:flex; align-items:center; gap:8px; font-size:12.5px; font-weight:600; cursor:pointer;"><input type="checkbox" class="admin-upload-type-chk" value="word" checked> Word &amp; Outlines</label>
+          <label style="display:flex; align-items:center; gap:8px; font-size:12.5px; font-weight:600; cursor:pointer;"><input type="checkbox" class="admin-upload-type-chk" value="audio" checked> Audio Dictation</label>
+          <label style="display:flex; align-items:center; gap:8px; font-size:12.5px; font-weight:600; cursor:pointer;"><input type="checkbox" class="admin-upload-type-chk" value="pitman" checked> Pitman Shorthand</label>
+          <label style="display:flex; align-items:center; gap:8px; font-size:12.5px; font-weight:600; cursor:pointer;"><input type="checkbox" class="admin-upload-type-chk" value="typingtest" checked> Skill Typing Test</label>
+          <label style="display:flex; align-items:center; gap:8px; font-size:12.5px; font-weight:600; cursor:pointer;"><input type="checkbox" class="admin-upload-type-chk" value="learningtyping" checked> Touch-Typing Studio</label>
+          <label style="display:flex; align-items:center; gap:8px; font-size:12.5px; font-weight:600; cursor:pointer;"><input type="checkbox" class="admin-upload-type-chk" value="videocourse" checked> Video Course Lecture</label>
+          <label style="display:flex; align-items:center; gap:8px; font-size:12.5px; font-weight:600; cursor:pointer;"><input type="checkbox" class="admin-upload-type-chk" value="cbttest" checked> CBT Mock Test</label>
+          <label style="display:flex; align-items:center; gap:8px; font-size:12.5px; font-weight:600; cursor:pointer;"><input type="checkbox" class="admin-upload-type-chk" value="video" checked> Reference Video</label>
+          <label style="display:flex; align-items:center; gap:8px; font-size:12.5px; font-weight:600; cursor:pointer;"><input type="checkbox" class="admin-upload-type-chk" value="homework" checked> Homework</label>
+          <label style="display:flex; align-items:center; gap:8px; font-size:12.5px; font-weight:600; cursor:pointer;"><input type="checkbox" class="admin-upload-type-chk" value="announcement" checked> Announcement</label>
+        </div>
+      </div>
+
+      <!-- SECTION 4: Granular Batch Permission for Admin Uploads -->
+      <div id="superadmin-admin-upload-batches-perm-box" style="margin-bottom: 14px; background: var(--background); padding: 12px 14px; border-radius: 10px; border: 1px solid var(--border);">
+        <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; margin-bottom: 8px;">
+          <strong style="font-size: 12.5px; color: var(--secondary);"><i class="fa-solid fa-users-rectangle" style="color: #7c3aed;"></i> 4. Allowed Batches for Material Upload (Admin Scope)</strong>
+          <div style="display: flex; gap: 6px;">
+            <button type="button" class="btn btn-sm btn-secondary" style="padding: 2px 8px; font-size: 11px;" onclick="selectAllSuperadminPermUploadBatches(true)">All Batches</button>
+            <button type="button" class="btn btn-sm btn-secondary" style="padding: 2px 8px; font-size: 11px;" onclick="selectAllSuperadminPermUploadBatches(false)">Clear Batches</button>
+          </div>
+        </div>
+        <div style="font-size: 11px; color: var(--text-muted); margin-bottom: 8px;">Choose whether this Admin can upload content to <strong>All Batches</strong> or only to specific batches below.</div>
+        <div id="superadmin-perm-upload-batches-grid" style="display: flex; flex-wrap: wrap; gap: 8px;"></div>
+      </div>
+
       <div style="display: flex; justify-content: flex-end; gap: 10px;">
         <button class="btn btn-secondary" onclick="document.getElementById('superadmin-permissions-modal').style.display='none'">Cancel</button>
-        <button class="btn btn-primary" onclick="saveSuperadminPermissionsModal()"><i class="fa-solid fa-floppy-disk"></i> Save All Tab Permissions</button>
+        <button class="btn btn-primary" onclick="saveSuperadminPermissionsModal()"><i class="fa-solid fa-floppy-disk"></i> Save All Tab &amp; Upload Permissions</button>
       </div>
     </div>
   </div>

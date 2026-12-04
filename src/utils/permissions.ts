@@ -251,3 +251,177 @@ export function shouldTriggerAntiScreenshotCurtain(ctx: ScreenshotShortcutContex
   };
 }
 
+export const ALL_ADMIN_UPLOAD_TYPES = [
+  'pdf',
+  'word',
+  'audio',
+  'pitman',
+  'typingtest',
+  'learningtyping',
+  'videocourse',
+  'cbttest',
+  'video',
+  'homework',
+  'announcement',
+] as const;
+
+export interface ParsedAdminPermissionConfig {
+  subtabs: 'ALL' | string[];
+  uploadTypes: 'ALL' | string[];
+  uploadBatches: 'ALL' | string[];
+}
+
+export function normalizeUploadMaterialTypeKey(rawType: unknown): string {
+  const norm = String(rawType || '').toLowerCase().replace(/[-_\s]/g, '').trim();
+  if (norm === 'words') return 'word';
+  if (norm === 'videos') return 'video';
+  if (norm === 'announcements') return 'announcement';
+  return norm;
+}
+
+export function parseAdminPermissionConfig(rawPermsStr: unknown): ParsedAdminPermissionConfig {
+  const raw = String(rawPermsStr ?? '').trim();
+  if (!raw || raw.toUpperCase() === 'ALL' || raw === '*') {
+    return { subtabs: 'ALL', uploadTypes: 'ALL', uploadBatches: 'ALL' };
+  }
+
+  const segments = raw.split(';').map((s) => s.trim()).filter(Boolean);
+  let subtabsSegment = '';
+  let typesSegment = '';
+  let batchesSegment = '';
+
+  for (const seg of segments) {
+    const upper = seg.toUpperCase();
+    if (upper.startsWith('TYPES=')) {
+      typesSegment = seg.slice(6).trim();
+    } else if (upper.startsWith('BATCHES=')) {
+      batchesSegment = seg.slice(8).trim();
+    } else if (!subtabsSegment) {
+      subtabsSegment = seg;
+    }
+  }
+
+  const parseListOrAll = (val: string, lowerNormalize = true): 'ALL' | string[] => {
+    const trimmed = String(val || '').trim();
+    if (!trimmed || trimmed.toUpperCase() === 'ALL' || trimmed === '*') return 'ALL';
+    if (trimmed.toUpperCase() === 'NONE') return [];
+    const items = trimmed
+      .split(',')
+      .map((s) => (lowerNormalize ? s.trim().toLowerCase() : s.trim()))
+      .filter((s) => s && s.toLowerCase() !== 'analytics');
+    if (items.some((s) => s.toUpperCase() === 'ALL' || s === '*')) return 'ALL';
+    return items;
+  };
+
+  const subtabs = parseListOrAll(subtabsSegment || 'ALL', true);
+  const uploadTypesRaw = parseListOrAll(typesSegment || 'ALL', true);
+  const uploadTypes =
+    uploadTypesRaw === 'ALL'
+      ? 'ALL'
+      : uploadTypesRaw.map((t) => normalizeUploadMaterialTypeKey(t)).filter(Boolean);
+  const uploadBatches = parseListOrAll(batchesSegment || 'ALL', false);
+
+  return { subtabs, uploadTypes, uploadBatches };
+}
+
+export function encodeAdminPermissionConfig(
+  subtabs: 'ALL' | string[],
+  uploadTypes: 'ALL' | string[] = 'ALL',
+  uploadBatches: 'ALL' | string[] = 'ALL',
+): string {
+  const subPart =
+    subtabs === 'ALL'
+      ? 'ALL'
+      : Array.isArray(subtabs) && subtabs.length > 0
+        ? subtabs.map((s) => String(s).trim().toLowerCase()).filter(Boolean).join(',')
+        : 'NONE';
+
+  const typePart =
+    uploadTypes === 'ALL'
+      ? ''
+      : Array.isArray(uploadTypes) && uploadTypes.length > 0
+        ? `TYPES=${uploadTypes.map((t) => normalizeUploadMaterialTypeKey(t)).filter(Boolean).join(',')}`
+        : 'TYPES=NONE';
+
+  const batchPart =
+    uploadBatches === 'ALL'
+      ? ''
+      : Array.isArray(uploadBatches) && uploadBatches.length > 0
+        ? `BATCHES=${uploadBatches.map((b) => String(b).trim()).filter(Boolean).join(',')}`
+        : 'BATCHES=NONE';
+
+  return [subPart, typePart, batchPart].filter(Boolean).join(';');
+}
+
+export function canAdminUploadMaterialScope(
+  rawPermsStr: unknown,
+  materialType: unknown,
+  targetBatches: unknown,
+  role: unknown = 'admin',
+): { allowed: boolean; reason: string } {
+  const roleLower = String(role || '').toLowerCase().trim();
+  if (roleLower === 'superadmin') return { allowed: true, reason: '' };
+  if (roleLower !== 'admin') {
+    return { allowed: false, reason: 'Only Admin or Superadmin accounts can upload materials.' };
+  }
+
+  const parsed = parseAdminPermissionConfig(rawPermsStr);
+  const normType = normalizeUploadMaterialTypeKey(materialType);
+
+  if (parsed.uploadTypes !== 'ALL') {
+    if (parsed.uploadTypes.length === 0 || !parsed.uploadTypes.includes(normType)) {
+      return {
+        allowed: false,
+        reason: `You do not have Superadmin permission to upload "${normType.toUpperCase()}" materials.`,
+      };
+    }
+  }
+
+  if (parsed.uploadBatches !== 'ALL') {
+    const allowedBatchSet = new Set(parsed.uploadBatches.map((b) => b.toLowerCase()));
+    const requestedBatches = normalizeBatchList(targetBatches);
+    const wantsAllBatches =
+      requestedBatches.length === 0 ||
+      requestedBatches.some((b) => ['all', 'all_batches', 'everyone', 'public'].includes(b.toLowerCase()));
+
+    if (allowedBatchSet.size === 0) {
+      return {
+        allowed: false,
+        reason: 'You do not have Superadmin permission to upload into any batch.',
+      };
+    }
+    if (wantsAllBatches) {
+      return {
+        allowed: false,
+        reason: `Superadmin restricted your uploads to specific batch(es): ${parsed.uploadBatches.join(', ')}. Please select only permitted batch(es).`,
+      };
+    }
+    const unauthorized = requestedBatches.filter((b) => !allowedBatchSet.has(b.toLowerCase()));
+    if (unauthorized.length > 0) {
+      return {
+        allowed: false,
+        reason: `You are not permitted to upload into batch(es): ${unauthorized.join(', ')}.`,
+      };
+    }
+  }
+
+  return { allowed: true, reason: '' };
+}
+
+export function matchesMultiBatchTarget(userBatches: unknown, rawTargetBatch: unknown): boolean {
+  const targetList = normalizeBatchList(rawTargetBatch);
+  if (
+    targetList.length === 0 ||
+    targetList.some((b) => ['all', 'all_batches', 'public', 'everyone', 'global', '-', 'none'].includes(b.toLowerCase()))
+  ) {
+    return true;
+  }
+  const userList = normalizeBatchList(userBatches);
+  if (userList.some((b) => ['all', 'all_batches'].includes(b.toLowerCase()))) {
+    return true;
+  }
+  const userSet = new Set(userList.map((b) => b.toLowerCase()));
+  return targetList.some((tb) => userSet.has(tb.toLowerCase()));
+}
+
+

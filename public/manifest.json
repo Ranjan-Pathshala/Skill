@@ -1,16 +1,24 @@
 {
-  "name": "RP Skill | Ranjan Pathshala",
+  "name": "RP Skill | Ranjan Pathshala — Stenography, Typing & CBT Portal",
   "short_name": "RP Skill",
-  "description": "Stenography, Pitman Shorthand, Dictation, Typing & CBT Examination Portal",
+  "description": "Stenography, Pitman Shorthand, Keystroke Rhythm & Finger-Latency Heatmap, Touch-Typing, and CBT Examination Portal.",
   "start_url": "./",
+  "scope": "./",
   "display": "standalone",
+  "orientation": "any",
   "background_color": "#f8fafc",
   "theme_color": "#2563eb",
   "icons": [
     {
-      "src": "./icon.svg",
-      "sizes": "any",
-      "type": "image/svg+xml",
+      "src": "/api/media-proxy?driveId=1NuRUWqMk9uP8FsUCYGsf5Qq9ersIigv_&kind=image",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "https://lh3.googleusercontent.com/d/1NuRUWqMk9uP8FsUCYGsf5Qq9ersIigv_=s512",
+      "sizes": "512x512",
+      "type": "image/png",
       "purpose": "any maskable"
     }
   ]

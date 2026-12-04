@@ -15,6 +15,7 @@ import { checkAndTriggerHighScoreNotification, pushAdminRealtimeNotification, us
 import { applySavedRuleToEphemeralModal, purgeFakeInjectedRules } from './videoAndTutor.js';
 import { buildCompleteRuleDetailsGridHtml } from './cbtArena.js';
 import { buildProtectedMediaProxyUrl, isGoogleDriveOrDocsUrl } from '../utils/mediaProxy.ts';
+import { normalizeBatchList } from '../utils/permissions.ts';
 
 const openTranscribeExamSelector = (...args) => (typeof window.openTranscribeExamSelector === 'function' ? window.openTranscribeExamSelector(...args) : undefined);
 const enterImmersiveFullscreenLock = (...args) => (typeof window.enterImmersiveFullscreenLock === 'function' ? window.enterImmersiveFullscreenLock(...args) : undefined);
@@ -270,6 +271,65 @@ export function onTypingMediumSelected() {
   try { portalHooks.emit('afterTypingMediumSelected'); } catch (_hk) {}
 }
 
+export function updateTypingDateUploadCountDisplay() {
+      const mount = document.getElementById('typing-date-upload-count-info');
+      if (!mount) return;
+      const selMedium = (portalState.selectedTypingMedium || 'English').toLowerCase();
+      const selExam = (portalState.selectedTypingExam || '').trim();
+      const chosenDate = (document.getElementById('typing-select-date')?.value || portalState.selectedTypingDate || '').trim();
+      const todayStr = getLocalDateString();
+      const isAdminOrSuper = portalState.currentUser && (portalState.currentUser.role === 'admin' || portalState.currentUser.role === 'superadmin');
+
+      const matchingAllDates = (portalState.materialsData || []).filter(m => {
+        if ((m.Type || '').toLowerCase() !== 'typingtest') return false;
+        if (((m.Medium || 'English').toLowerCase()) !== selMedium) return false;
+        const mSub = (m.Subtab || 'General').trim();
+        const matchesSubtab = !selExam || mSub === 'ALL' || mSub === '-' || !mSub || mSub === selExam || selExam.includes(mSub) || mSub.toLowerCase().includes('general') || selExam.toLowerCase().includes('general');
+        if (!matchesSubtab) return false;
+        const d = formatLocalDate(m.ExamDate || m.date || '');
+        if (!isAdminOrSuper && d && d > todayStr) return false;
+        return true;
+      });
+
+      const dateCountMap = new Map();
+      matchingAllDates.forEach(m => {
+        const d = formatLocalDate(m.ExamDate || m.date || '');
+        if (!d || d === '-') return;
+        dateCountMap.set(d, (dateCountMap.get(d) || 0) + 1);
+      });
+
+      const chosenCount = chosenDate ? (dateCountMap.get(chosenDate) || 0) : 0;
+      const sortedDates = Array.from(dateCountMap.entries()).sort((a, b) => b[0].localeCompare(a[0])).slice(0, 6);
+
+      const summaryHtml = chosenDate
+        ? `<div style="display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:8px; padding:7px 10px; border-radius:8px; background:${chosenCount > 0 ? 'rgba(16,185,129,0.09)' : 'rgba(245,158,11,0.09)'}; border:1px solid ${chosenCount > 0 ? 'rgba(16,185,129,0.32)' : 'rgba(245,158,11,0.32)'};">
+             <span style="font-weight:800; color:${chosenCount > 0 ? '#047857' : '#b45309'};">
+               <i class="fa-solid ${chosenCount > 0 ? 'fa-file-lines' : 'fa-circle-info'}"></i>
+               ${chosenCount} ${chosenCount === 1 ? 'content' : 'contents'} uploaded on <strong>${escapeHtml(chosenDate)}</strong>
+             </span>
+             <span class="mono-num" style="font-size:11px; font-weight:700; color:var(--text-muted);">Total available: ${matchingAllDates.length}</span>
+           </div>`
+        : `<div style="display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:8px; padding:7px 10px; border-radius:8px; background:var(--background); border:1px solid var(--border);">
+             <span style="font-weight:700; color:var(--secondary);">
+               <i class="fa-solid fa-layer-group" style="color:var(--primary);"></i>
+               Total uploaded contents for this exam: <strong style="color:var(--primary);">${matchingAllDates.length}</strong>
+             </span>
+             <span style="font-size:11px; color:var(--text-muted);">Pick a date below to see passages</span>
+           </div>`;
+
+      const chipsHtml = sortedDates.length > 0
+        ? `<div style="display:flex; align-items:center; flex-wrap:wrap; gap:6px;">
+             <span style="font-size:11px; font-weight:700; color:var(--text-muted);">Uploaded Dates:</span>
+             ${sortedDates.map(([dStr, cnt]) => {
+               const active = dStr === chosenDate;
+               return `<button type="button" class="btn btn-sm ${active ? 'btn-primary' : 'btn-secondary'}" style="padding:3px 9px; min-height:26px; font-size:11px; font-weight:700;" onclick="const el=document.getElementById('typing-select-date'); if(el){el.value='${escapeHtml(dStr)}'; onTypingDateSelected();}">${escapeHtml(dStr)} <span class="mono-num" style="opacity:0.9;">(${cnt})</span></button>`;
+             }).join('')}
+           </div>`
+        : '';
+
+      mount.innerHTML = summaryHtml + chipsHtml;
+    }
+
 export function onTypingExamSelected() {
       const examSelect = document.getElementById('typing-select-exam');
       portalState.selectedTypingExam = examSelect.value;
@@ -287,6 +347,7 @@ export function onTypingExamSelected() {
       document.getElementById('typing-step-3').style.display = 'block';
       document.getElementById('typing-step-4').style.display = 'none';
       document.getElementById('typing-step-5').style.display = 'none';
+      updateTypingDateUploadCountDisplay();
       updateTypingWizardStepPills(3);
     }
 
@@ -298,10 +359,12 @@ export function onTypingDateSelected() {
       if (portalState.currentUser && portalState.currentUser.role !== 'admin' && portalState.currentUser.role !== 'superadmin' && chosenDate > todayStr) {
         showToast('Future date test exams cannot be taken by users.');
         dateInput.value = '';
+        updateTypingDateUploadCountDisplay();
         return;
       }
 
       portalState.selectedTypingDate = chosenDate;
+      updateTypingDateUploadCountDisplay();
       if (!portalState.selectedTypingDate) return;
 
       const passageSelect = document.getElementById('typing-select-passage');
@@ -1359,24 +1422,28 @@ export function checkMaterialAccessPermissions(accessLevelRaw, itemOrTargetBatch
     } else if (typeof itemOrTargetBatch === 'string') {
       rawTargetBatch = itemOrTargetBatch.trim();
     }
-    const normalizedBatch = rawTargetBatch.toUpperCase();
-    const isBatchRestricted = Boolean(rawTargetBatch && normalizedBatch !== 'ALL' && normalizedBatch !== 'ALL_BATCHES' && normalizedBatch !== '-' && normalizedBatch !== 'NONE' && normalizedBatch !== 'PUBLIC');
+    const targetBatchesList = normalizeBatchList(rawTargetBatch);
+    const isAllBatchesTarget =
+      targetBatchesList.length === 0 ||
+      targetBatchesList.some(b => ['all', 'all_batches', '-', 'none', 'public', 'everyone', 'global'].includes(b.toLowerCase()));
+    const isBatchRestricted = !isAllBatchesTarget;
 
-    // Check if logged-in user is allotted to targetBatch (without granting any monitor override)
+    // Check if logged-in user is allotted to ANY of the material's target batches (supports multi-batch uploads)
     let isInAllottedBatch = false;
     if (isBatchRestricted && isLoggedIn) {
-      const targetLower = rawTargetBatch.toLowerCase();
-      const directBatches = String(portalState.currentUser.batch || portalState.currentUser.Batch || '').split(',').map(b => b.trim().toLowerCase()).filter(Boolean);
-      if (directBatches.includes(targetLower)) {
+      const directBatches = normalizeBatchList(portalState.currentUser.batch || portalState.currentUser.Batch || '').map(b => b.toLowerCase());
+      if (targetBatchesList.some(tb => directBatches.includes(tb.toLowerCase()))) {
         isInAllottedBatch = true;
       } else if (typeof userHasBatchAssigned === 'function' && portalState.currentUser.userId) {
         try {
-          isInAllottedBatch = Boolean(userHasBatchAssigned(portalState.currentUser.userId, rawTargetBatch, portalState.currentUser.batch || ''));
+          isInAllottedBatch = targetBatchesList.some(tb =>
+            Boolean(userHasBatchAssigned(portalState.currentUser.userId, tb, portalState.currentUser.batch || ''))
+          );
         } catch (e) {}
       }
     }
 
-    const batchTag = isBatchRestricted ? rawTargetBatch : '';
+    const batchTag = isBatchRestricted ? targetBatchesList.join(', ') : '';
 
     // 1. SUPERADMIN GLOBAL OVERRIDE: Can view AND download ALL materials regardless of access level or target batch
     if (role === 'superadmin') {

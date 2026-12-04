@@ -12,6 +12,49 @@ const IS_PROD = process.env.NODE_ENV === 'production';
 
 const DRIVE_ID_RE = /^[a-zA-Z0-9_-]{10,120}$/;
 
+interface CachedMediaEntry {
+  buffer: Buffer;
+  contentType: string;
+  cachedAt: number;
+}
+const MEDIA_PROXY_CACHE = new Map<string, CachedMediaEntry>();
+const MEDIA_CACHE_TTL_MS = 10 * 60 * 1000;
+const MAX_SINGLE_CACHED_BYTES = 8 * 1024 * 1024;
+const MAX_TOTAL_CACHED_BYTES = 24 * 1024 * 1024;
+let totalCachedMediaBytes = 0;
+
+function getCachedMedia(cacheKey: string): CachedMediaEntry | null {
+  const entry = MEDIA_PROXY_CACHE.get(cacheKey);
+  if (!entry) return null;
+  if (Date.now() - entry.cachedAt > MEDIA_CACHE_TTL_MS) {
+    MEDIA_PROXY_CACHE.delete(cacheKey);
+    totalCachedMediaBytes = Math.max(0, totalCachedMediaBytes - entry.buffer.byteLength);
+    return null;
+  }
+  // Refresh LRU recency
+  MEDIA_PROXY_CACHE.delete(cacheKey);
+  MEDIA_PROXY_CACHE.set(cacheKey, entry);
+  return entry;
+}
+
+function putCachedMedia(cacheKey: string, buffer: Buffer, contentType: string): void {
+  if (!buffer || buffer.byteLength === 0 || buffer.byteLength > MAX_SINGLE_CACHED_BYTES) return;
+  const existing = MEDIA_PROXY_CACHE.get(cacheKey);
+  if (existing) {
+    totalCachedMediaBytes = Math.max(0, totalCachedMediaBytes - existing.buffer.byteLength);
+    MEDIA_PROXY_CACHE.delete(cacheKey);
+  }
+  while (totalCachedMediaBytes + buffer.byteLength > MAX_TOTAL_CACHED_BYTES && MEDIA_PROXY_CACHE.size > 0) {
+    const oldestKey = MEDIA_PROXY_CACHE.keys().next().value;
+    if (!oldestKey) break;
+    const oldest = MEDIA_PROXY_CACHE.get(oldestKey);
+    if (oldest) totalCachedMediaBytes = Math.max(0, totalCachedMediaBytes - oldest.buffer.byteLength);
+    MEDIA_PROXY_CACHE.delete(oldestKey);
+  }
+  MEDIA_PROXY_CACHE.set(cacheKey, { buffer, contentType, cachedAt: Date.now() });
+  totalCachedMediaBytes += buffer.byteLength;
+}
+
 function isPrivateOrBlockedHost(hostname: string): boolean {
   const h = hostname.trim().toLowerCase();
   if (!h) return true;
@@ -196,6 +239,26 @@ async function handleMediaProxy(req: Request, res: Response): Promise<void> {
     return;
   }
 
+  const cacheKey = (!rangeHeader && (kind === 'pdf' || kind === 'image'))
+    ? `${kind}::${rawDriveId || rawUrl}`
+    : '';
+  if (cacheKey) {
+    const hit = getCachedMedia(cacheKey);
+    if (hit) {
+      res.status(200);
+      res.setHeader('Content-Type', hit.contentType);
+      res.setHeader('Content-Disposition', 'inline');
+      res.setHeader('Referrer-Policy', 'no-referrer');
+      res.setHeader('X-Content-Type-Options', 'nosniff');
+      res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
+      res.setHeader('Cache-Control', kind === 'image' ? 'public, max-age=3600, stale-while-revalidate=86400' : 'private, max-age=1800');
+      res.setHeader('Content-Length', String(hit.buffer.byteLength));
+      res.setHeader('X-RP-Cache', 'HIT');
+      res.end(hit.buffer);
+      return;
+    }
+  }
+
   let finalResp: globalThis.Response | null = null;
   let finalUrl = candidateUrls[0] || '';
 
@@ -235,16 +298,41 @@ async function handleMediaProxy(req: Request, res: Response): Promise<void> {
   }
 
   const contentType = inferContentType(finalResp.headers.get('content-type'), kind, finalUrl);
+  const contentLength = finalResp.headers.get('content-length');
+  const parsedLen = contentLength ? Number(contentLength) : 0;
+
+  // Buffer & cache full PDF/image responses up to 8MB so reopening is instant
+  if (cacheKey && finalResp.status === 200 && (!parsedLen || parsedLen <= MAX_SINGLE_CACHED_BYTES)) {
+    try {
+      const ab = await finalResp.arrayBuffer();
+      const buf = Buffer.from(ab);
+      putCachedMedia(cacheKey, buf, contentType);
+      res.status(200);
+      res.setHeader('Content-Type', contentType);
+      res.setHeader('Content-Disposition', 'inline');
+      res.setHeader('Referrer-Policy', 'no-referrer');
+      res.setHeader('X-Content-Type-Options', 'nosniff');
+      res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
+      res.setHeader('Cache-Control', kind === 'image' ? 'public, max-age=3600, stale-while-revalidate=86400' : 'private, max-age=1800');
+      res.setHeader('Content-Length', String(buf.byteLength));
+      res.setHeader('X-RP-Cache', 'MISS');
+      res.end(buf);
+      return;
+    } catch {
+      if (!res.headersSent) res.status(502).end();
+      return;
+    }
+  }
+
   res.status(finalResp.status);
   res.setHeader('Content-Type', contentType);
   res.setHeader('Content-Disposition', 'inline');
   res.setHeader('Referrer-Policy', 'no-referrer');
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
-  res.setHeader('Cache-Control', 'private, max-age=300');
+  res.setHeader('Cache-Control', kind === 'image' ? 'public, max-age=3600' : 'private, max-age=900');
   res.setHeader('Accept-Ranges', finalResp.headers.get('accept-ranges') || 'bytes');
 
-  const contentLength = finalResp.headers.get('content-length');
   if (contentLength) res.setHeader('Content-Length', contentLength);
   const contentRange = finalResp.headers.get('content-range');
   if (contentRange) res.setHeader('Content-Range', contentRange);
@@ -268,7 +356,11 @@ async function startServer(): Promise<void> {
   app.disable('x-powered-by');
 
   app.get('/api/health', (_req: Request, res: Response) => {
-    res.json({ ok: true });
+    res.json({ ok: true, status: 'ok' });
+  });
+
+  app.get('/favicon.ico', (_req: Request, res: Response) => {
+    res.redirect(302, '/api/media-proxy?driveId=1NuRUWqMk9uP8FsUCYGsf5Qq9ersIigv_&kind=image');
   });
 
   app.get('/api/media-proxy', (req: Request, res: Response) => {

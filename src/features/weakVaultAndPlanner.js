@@ -96,6 +96,19 @@ export function replayPostDictationFromCurrentWord() {
 
 export const WEAK_VAULT_STORAGE_KEY = 'rp_skill_weak_outlines_vault_v1';
 
+export function getCurrentLoggedInUserStorageUid() {
+        const cu = portalState.currentUser || (typeof window !== 'undefined' ? window.currentUser : null);
+        if (!cu) return '';
+        const uid = String(cu.userId || cu.UserID || cu.email || cu.Email || '').trim().toLowerCase();
+        if (!uid || uid === 'guest') return '';
+        return uid;
+    }
+
+export function getScopedUserKey(baseKey) {
+        const uid = getCurrentLoggedInUserStorageUid();
+        return uid ? `${baseKey}::${uid}` : '';
+    }
+
 export function isLegacySeededWeakWordEntry(item) {
         if (typeof window.isLegacySeededWeakWordGlobal === 'function') {
             return window.isLegacySeededWeakWordGlobal(item);
@@ -110,12 +123,19 @@ export function isLegacySeededWeakWordEntry(item) {
 
 window.getWeakOutlinesVault = function() {
         try {
-            const raw = localStorage.getItem(WEAK_VAULT_STORAGE_KEY);
+            const uid = getCurrentLoggedInUserStorageUid();
+            if (!uid) return [];
+            const scopedKey = `${WEAK_VAULT_STORAGE_KEY}::${uid}`;
+            const raw = localStorage.getItem(scopedKey);
             const parsed = raw ? JSON.parse(raw) : [];
             if (Array.isArray(parsed)) {
-                const cleaned = parsed.filter(v => !isLegacySeededWeakWordEntry(v));
+                const cleaned = parsed.filter(v => {
+                    if (isLegacySeededWeakWordEntry(v)) return false;
+                    if (v && v.ownerUserId && String(v.ownerUserId).toLowerCase().trim() !== uid) return false;
+                    return true;
+                });
                 if (cleaned.length !== parsed.length) {
-                    try { localStorage.setItem(WEAK_VAULT_STORAGE_KEY, JSON.stringify(cleaned)); } catch (e) {}
+                    try { localStorage.setItem(scopedKey, JSON.stringify(cleaned)); } catch (e) {}
                     if (typeof syncUserCloudStateToBackend === 'function') syncUserCloudStateToBackend();
                 }
                 return cleaned;
@@ -128,7 +148,11 @@ export let _weakVaultClearArmUntil = 0;
 
 window.saveWeakOutlinesVault = function(list) {
         try {
-            localStorage.setItem(WEAK_VAULT_STORAGE_KEY, JSON.stringify((list || []).slice(0, 1000)));
+            const uid = getCurrentLoggedInUserStorageUid();
+            if (!uid) return;
+            const scopedKey = `${WEAK_VAULT_STORAGE_KEY}::${uid}`;
+            const tagged = (list || []).slice(0, 1000).map(item => (item && typeof item === 'object' ? { ...item, ownerUserId: uid } : item));
+            localStorage.setItem(scopedKey, JSON.stringify(tagged));
         } catch (e) {}
         window.renderDashboardWeakOutlinesVault();
         if (typeof syncUserCloudStateToBackend === 'function') syncUserCloudStateToBackend();
@@ -136,6 +160,8 @@ window.saveWeakOutlinesVault = function(list) {
 
 window.recordWordsIntoWeakOutlinesVault = function(mistakeItems, sourceLabel) {
         if (!Array.isArray(mistakeItems) || mistakeItems.length === 0) return;
+        const uid = getCurrentLoggedInUserStorageUid();
+        if (!uid) return;
         const vault = window.getWeakOutlinesVault();
         const todayStr = new Date().toLocaleDateString('en-IN', { day: '2-digit', month: 'short' });
 
@@ -152,6 +178,7 @@ window.recordWordsIntoWeakOutlinesVault = function(mistakeItems, sourceLabel) {
                 existing.category = item.category || sourceLabel || existing.category;
                 existing.lastSeen = item.lastSeen || todayStr;
                 existing.mastered = false;
+                existing.ownerUserId = uid;
             } else {
                 vault.unshift({
                     word: cleanWord,
@@ -161,7 +188,8 @@ window.recordWordsIntoWeakOutlinesVault = function(mistakeItems, sourceLabel) {
                     wrongCount: 1,
                     correctCount: 0,
                     lastSeen: item.lastSeen || todayStr,
-                    mastered: false
+                    mastered: false,
+                    ownerUserId: uid
                 });
             }
         });
@@ -277,33 +305,51 @@ const WEAK_VAULT_SYNCED_HISTORY_KEY = 'rp_skill_weak_vault_synced_history_v2';
 
 window.syncWeakVaultFromAudioAndPitmanHistory = function() {
         try {
-            const historySources = [
-                ...(Array.isArray(portalState.allTestHistoryList) ? portalState.allTestHistoryList : []),
-                ...(Array.isArray(portalState.globalData && portalState.globalData.userHistory) ? portalState.globalData.userHistory : []),
-                ...(Array.isArray(portalState.globalData && portalState.globalData.history) ? portalState.globalData.history : [])
-            ];
-            if (historySources.length === 0) return window.getWeakOutlinesVault();
+            const currentUid = getCurrentLoggedInUserStorageUid();
+            if (!currentUid) return [];
+            const cu = portalState.currentUser || {};
+            const myIdLow = String(cu.userId || cu.UserID || '').toLowerCase().trim();
+            const myEmailLow = String(cu.email || cu.Email || '').toLowerCase().trim();
+            const myMobileDigits = String(cu.mobile || cu.Mobile || '').replace(/\D/g, '').slice(-10);
 
+            const isOwnedByLoggedInUser = (rec, fromOwnUserHistory = false) => {
+                if (!rec || typeof rec !== 'object') return false;
+                const rUid = String(rec.UserID || rec.userId || '').toLowerCase().trim();
+                const rEmail = String(rec.Email || rec.email || '').toLowerCase().trim();
+                const rMobile = String(rec.Mobile || rec.mobile || '').replace(/\D/g, '').slice(-10);
+                if (myIdLow && rUid) return rUid === myIdLow;
+                if (myEmailLow && rEmail) return rEmail === myEmailLow;
+                if (myMobileDigits && rMobile) return rMobile === myMobileDigits;
+                // Only trust rows without an explicit owner ID if they came directly from userHistory
+                return Boolean(fromOwnUserHistory && !rUid && !rEmail);
+            };
+
+            const ownPool = [
+                ...(Array.isArray(portalState.globalData && portalState.globalData.userHistory)
+                    ? portalState.globalData.userHistory.filter(r => isOwnedByLoggedInUser(r, true))
+                    : []),
+                ...(Array.isArray(portalState.allTestHistoryList)
+                    ? portalState.allTestHistoryList.filter(r => isOwnedByLoggedInUser(r, false))
+                    : [])
+            ];
+            if (ownPool.length === 0) return window.getWeakOutlinesVault();
+
+            const scopedSyncedKey = `${WEAK_VAULT_SYNCED_HISTORY_KEY}::${currentUid}`;
             let syncedKeys = [];
             try {
-                const rawSynced = localStorage.getItem(WEAK_VAULT_SYNCED_HISTORY_KEY);
+                const rawSynced = localStorage.getItem(scopedSyncedKey);
                 if (rawSynced) syncedKeys = JSON.parse(rawSynced);
             } catch (e) {}
             const syncedSet = new Set(Array.isArray(syncedKeys) ? syncedKeys : []);
-            const currentUserId = String(portalState.currentUser?.userId || portalState.currentUser?.email || '').toLowerCase().trim();
             const vault = window.getWeakOutlinesVault();
             const normWord = (w) => String(w || '').replace(/[^a-zA-Z0-9'-]/g, '').trim();
             let vaultChanged = false;
             let keysChanged = false;
 
             const seenRecKey = new Set();
-            for (let i = 0; i < historySources.length; i++) {
-                const rec = historySources[i];
+            for (let i = 0; i < ownPool.length; i++) {
+                const rec = ownPool[i];
                 if (!rec || typeof rec !== 'object') continue;
-
-                // Filter to current user if history pool contains multi-user rows
-                const recUid = String(rec.UserID || rec.userId || rec.Email || rec.email || '').toLowerCase().trim();
-                if (currentUserId && recUid && recUid !== currentUserId) continue;
 
                 const refText = String(rec.referenceText || rec.ReferenceText || '').trim();
                 const userText = String(rec.userTranscription || rec.UserTranscription || '').trim();
@@ -384,12 +430,14 @@ window.syncWeakVaultFromAudioAndPitmanHistory = function() {
 
             if (keysChanged) {
                 try {
-                    localStorage.setItem(WEAK_VAULT_SYNCED_HISTORY_KEY, JSON.stringify(Array.from(syncedSet).slice(-400)));
+                    localStorage.setItem(scopedSyncedKey, JSON.stringify(Array.from(syncedSet).slice(-400)));
                 } catch (e) {}
             }
             if (vaultChanged) {
                 try {
-                    localStorage.setItem(WEAK_VAULT_STORAGE_KEY, JSON.stringify(vault.slice(0, 1000)));
+                    const scopedVaultKey = `${WEAK_VAULT_STORAGE_KEY}::${currentUid}`;
+                    const taggedVault = vault.slice(0, 1000).map(item => (item && typeof item === 'object' ? { ...item, ownerUserId: currentUid } : item));
+                    localStorage.setItem(scopedVaultKey, JSON.stringify(taggedVault));
                 } catch (e) {}
             }
             return vault;
@@ -399,7 +447,9 @@ window.syncWeakVaultFromAudioAndPitmanHistory = function() {
     };
 
 window.seedWeakVaultFromHistoryOrMaterials = function() {
-        // Auto-populate all real Audio Test & Pitman Test errors from test history without any fake/seeded sample words.
+        // Auto-populate all real Audio Test & Pitman Test errors from logged-in user's test history without any fake/seeded sample words.
+        const currentUid = getCurrentLoggedInUserStorageUid();
+        if (!currentUid) return [];
         let vault = window.getWeakOutlinesVault();
         const legacySeeds = ['jurisprudence', 'appropriation', 'notwithstanding', 'administration', 'infrastructure', 'constitutional'];
         if (
@@ -408,7 +458,7 @@ window.seedWeakVaultFromHistoryOrMaterials = function() {
             legacySeeds.every(k => vault.some(v => String(v.word || '').toLowerCase() === k && String(v.typed || '') === 'Outline Drill'))
         ) {
             vault = [];
-            try { localStorage.setItem(WEAK_VAULT_STORAGE_KEY, '[]'); } catch (e) {}
+            try { localStorage.setItem(`${WEAK_VAULT_STORAGE_KEY}::${currentUid}`, '[]'); } catch (e) {}
         }
         return window.syncWeakVaultFromAudioAndPitmanHistory();
     };
@@ -1044,7 +1094,17 @@ export const STUDY_PLAN_TEMPLATES = {
 
 export function getStudyPlannerState() {
         try {
-            const raw = localStorage.getItem(STUDY_PLANNER_STORAGE_KEY);
+            const scopedKey = getScopedUserKey(STUDY_PLANNER_STORAGE_KEY);
+            if (!scopedKey) {
+                return {
+                    track: 'ssc_80',
+                    presetLoaded: false,
+                    selectedDayIdx: new Date().getDay(),
+                    customTasksByDay: {},
+                    completedMap: {}
+                };
+            }
+            const raw = localStorage.getItem(scopedKey);
             if (raw) {
                 const parsed = JSON.parse(raw);
                 if (parsed && typeof parsed === 'object') {
@@ -1065,7 +1125,9 @@ export function getStudyPlannerState() {
 
 export function saveStudyPlannerState(st) {
         try {
-            localStorage.setItem(STUDY_PLANNER_STORAGE_KEY, JSON.stringify(st));
+            const scopedKey = getScopedUserKey(STUDY_PLANNER_STORAGE_KEY);
+            if (!scopedKey) return;
+            localStorage.setItem(scopedKey, JSON.stringify(st));
         } catch (e) {}
         if (typeof syncUserCloudStateToBackend === 'function') syncUserCloudStateToBackend();
     }
@@ -1076,14 +1138,19 @@ window.updateWeeklyStudyPlannerTrack = function(trackKey) {
         st.presetLoaded = true;
         saveStudyPlannerState(st);
         window.renderWeeklyStudyPlanner();
+        if (typeof showToast === 'function') showToast(`7-Day Study Plan set to ${STUDY_PLAN_TEMPLATES[st.track].label}.`);
     };
 
 window.applyWeeklyStudyPlannerPreset = function() {
+        const selectEl = document.getElementById('study-planner-track-select');
         const st = getStudyPlannerState();
+        if (selectEl && STUDY_PLAN_TEMPLATES[selectEl.value]) {
+            st.track = selectEl.value;
+        }
         st.presetLoaded = true;
         saveStudyPlannerState(st);
         window.renderWeeklyStudyPlanner();
-        if (typeof showToast === 'function') showToast('Recommended track schedule loaded into your 7-Day Planner.', 'success');
+        if (typeof showToast === 'function') showToast(`✅ 7-Day Plan set: ${(STUDY_PLAN_TEMPLATES[st.track] || STUDY_PLAN_TEMPLATES.ssc_80).label}`);
     };
 
 window.addCustomStudyPlannerTask = function() {
@@ -1091,7 +1158,7 @@ window.addCustomStudyPlannerTask = function() {
         const viewSel = document.getElementById('study-planner-new-task-view');
         const title = inp ? inp.value.trim() : '';
         if (!title) {
-            if (typeof showToast === 'function') showToast('Enter a study task title first.', 'warning');
+            if (typeof showToast === 'function') showToast('Enter a study task title first.');
             if (inp) inp.focus();
             return;
         }
@@ -1101,7 +1168,7 @@ window.addCustomStudyPlannerTask = function() {
         st.customTasksByDay[dayKey].push({
             id: 'custom_' + Date.now(),
             icon: 'fa-check-circle',
-            color: 'indigo',
+            color: '#4f46e5',
             title: title,
             actionView: viewSel ? viewSel.value : 'audio',
             isCustom: true
@@ -1146,7 +1213,7 @@ window.regenerateWeeklyStudyPlanner = function(resetChecks) {
         st.selectedDayIdx = new Date().getDay();
         saveStudyPlannerState(st);
         window.renderWeeklyStudyPlanner();
-        if (typeof showToast === 'function') showToast(resetChecks ? 'Study planner cleared to empty state.' : 'Weekly 7-Day Study Planner refreshed!', 'info');
+        if (typeof showToast === 'function') showToast(resetChecks ? 'Study planner cleared to empty state.' : 'Weekly 7-Day Study Planner refreshed!');
     };
 
 window.renderWeeklyStudyPlanner = function() {
@@ -1154,11 +1221,18 @@ window.renderWeeklyStudyPlanner = function() {
         const listEl = document.getElementById('weekly-study-planner-checklist');
         const badgeEl = document.getElementById('study-planner-benchmark-badge');
         const selectEl = document.getElementById('study-planner-track-select');
+        const summaryEl = document.getElementById('weekly-study-planner-active-summary');
         if (!daysBar || !listEl) return;
 
         const st = getStudyPlannerState();
         const tpl = STUDY_PLAN_TEMPLATES[st.track] || STUDY_PLAN_TEMPLATES.ssc_80;
-        if (badgeEl) badgeEl.textContent = st.presetLoaded ? tpl.label : 'Custom Empty Plan';
+        const customTotal = Object.values(st.customTasksByDay || {}).reduce((acc, arr) => acc + (Array.isArray(arr) ? arr.length : 0), 0);
+        const hasAnyPlan = Boolean(st.presetLoaded || customTotal > 0);
+        if (badgeEl) {
+            badgeEl.textContent = st.presetLoaded
+                ? `Active Plan: ${tpl.label}`
+                : (customTotal > 0 ? `Active Custom Plan (${customTotal} Tasks)` : 'No Plan Set Yet');
+        }
         if (selectEl && selectEl.value !== st.track) selectEl.value = st.track;
 
         const getTasksForDay = (idx) => {
@@ -1169,24 +1243,62 @@ window.renderWeeklyStudyPlanner = function() {
 
         const dayNames = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
         const todayIdx = new Date().getDay();
+        const safeEsc = (val) => (typeof window.escapeHtml === 'function' ? window.escapeHtml(String(val ?? '')) : String(val ?? ''));
+
+        let weeklyTotalTasks = 0;
+        let weeklyDoneTasks = 0;
+        for (let d = 0; d < 7; d++) {
+            const dTasks = getTasksForDay(d);
+            weeklyTotalTasks += dTasks.length;
+            weeklyDoneTasks += dTasks.filter(t => st.completedMap[`${st.track}_d${d}_${t.id}`]).length;
+        }
+        const weeklyPct = weeklyTotalTasks > 0 ? Math.round((weeklyDoneTasks / weeklyTotalTasks) * 100) : 0;
+
+        if (summaryEl) {
+            if (hasAnyPlan) {
+                summaryEl.style.display = 'flex';
+                summaryEl.style.cssText = 'display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; padding:10px 14px; border-radius:10px; background:rgba(79,70,229,0.08); border:1px solid rgba(79,70,229,0.28); font-size:12px;';
+                summaryEl.innerHTML = `
+                    <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+                        <i class="fa-solid fa-circle-check" style="color:#059669; font-size:14px;"></i>
+                        <strong style="color:var(--secondary);">Active 7-Day Plan:</strong>
+                        <span style="color:var(--primary); font-weight:800;">${safeEsc(st.presetLoaded ? tpl.label : 'Custom Study Schedule')}</span>
+                    </div>
+                    <div class="mono-num" style="display:flex; align-items:center; gap:10px; font-weight:800; color:var(--secondary);">
+                        <span>${weeklyDoneTasks}/${weeklyTotalTasks} Done (${weeklyPct}%)</span>
+                        <span style="color:var(--primary);">Viewing: ${dayNames[st.selectedDayIdx]}</span>
+                    </div>
+                `;
+            } else {
+                summaryEl.style.display = 'none';
+                summaryEl.innerHTML = '';
+            }
+        }
+
+        const iconColorMap = { indigo: '#4f46e5', emerald: '#059669', amber: '#d97706', sky: '#0284c7', rose: '#e11d48', purple: '#7c3aed' };
 
         daysBar.innerHTML = dayNames.map((dName, idx) => {
             const dayTasks = getTasksForDay(idx);
             const doneCount = dayTasks.filter(t => st.completedMap[`${st.track}_d${idx}_${t.id}`]).length;
             const isSelected = idx === st.selectedDayIdx;
             const isToday = idx === todayIdx;
+            const allDone = dayTasks.length > 0 && doneCount === dayTasks.length;
+            const btnStyle = isSelected
+                ? 'padding:8px 4px; border-radius:10px; border:1.5px solid #4f46e5; background:#4f46e5; color:#ffffff; text-align:center; cursor:pointer; box-shadow:0 4px 10px rgba(79,70,229,0.25); transition:all 0.15s ease;'
+                : `padding:8px 4px; border-radius:10px; border:1px solid ${isToday ? 'var(--primary)' : 'var(--border)'}; background:var(--background); color:var(--secondary); text-align:center; cursor:pointer; transition:all 0.15s ease;`;
+            const countColor = isSelected ? '#e0e7ff' : (allDone ? '#059669' : 'var(--text-muted)');
             return `
-                <button type="button" onclick="selectWeeklyStudyPlannerDay(${idx})" class="p-1.5 rounded-xl border text-center transition ${isSelected ? 'bg-indigo-600 text-white border-indigo-600 shadow-sm' : 'bg-slate-50 dark:bg-slate-900/70 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:border-indigo-400'}">
-                    <div class="text-[10px] font-extrabold uppercase">${dName}${isToday ? ' •' : ''}</div>
-                    <div class="text-[10px] font-bold mt-0.5 tabular-nums ${isSelected ? 'text-indigo-100' : (dayTasks.length > 0 && doneCount === dayTasks.length) ? 'text-emerald-600' : 'text-slate-400'}">${doneCount}/${dayTasks.length}</div>
+                <button type="button" onclick="selectWeeklyStudyPlannerDay(${idx})" style="${btnStyle}">
+                    <div style="font-size:10.5px; font-weight:800; text-transform:uppercase; letter-spacing:0.03em;">${dName}${isToday ? ' •' : ''}</div>
+                    <div class="mono-num" style="font-size:10.5px; font-weight:700; margin-top:2px; color:${countColor};">${doneCount}/${dayTasks.length}</div>
                 </button>
             `;
         }).join('');
 
         const activeTasks = getTasksForDay(st.selectedDayIdx);
         const addTaskBarHtml = `
-            <div style="display:flex; gap:8px; flex-wrap:wrap; margin-bottom:10px; padding:10px; border-radius:10px; border:1px solid var(--border); background:var(--background);">
-                <input type="text" id="study-planner-new-task-input" class="form-control" placeholder="Add a study task for ${dayNames[st.selectedDayIdx]}..." style="flex:1; min-width:170px; margin:0; padding:7px 10px; font-size:12.5px;" onkeydown="if(event.key==='Enter'){event.preventDefault();addCustomStudyPlannerTask();}">
+            <div style="display:flex; gap:8px; flex-wrap:wrap; margin-bottom:4px; padding:10px; border-radius:10px; border:1px solid var(--border); background:var(--background);">
+                <input type="text" id="study-planner-new-task-input" class="form-control" placeholder="Add a custom study task for ${dayNames[st.selectedDayIdx]}..." style="flex:1; min-width:170px; margin:0; padding:7px 10px; font-size:12.5px;" onkeydown="if(event.key==='Enter'){event.preventDefault();addCustomStudyPlannerTask();}">
                 <select id="study-planner-new-task-view" class="form-control" style="width:auto; margin:0; padding:7px 10px; font-size:12px;">
                     <option value="audio">Audio Dictation</option>
                     <option value="pitman">Pitman Book</option>
@@ -1203,8 +1315,8 @@ window.renderWeeklyStudyPlanner = function() {
                 <div class="rp-saas-empty-state" style="padding:20px 16px;">
                     <div class="rp-empty-svg-badge" aria-hidden="true"><svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20"/><path d="M8 7h8"/><path d="M8 11h5"/></svg></div>
                     <div class="rp-empty-title">No study tasks planned for ${dayNames[st.selectedDayIdx]} yet</div>
-                    <p class="rp-empty-desc">Add your own daily study item above, or apply the recommended <strong>${window.escapeHtml(tpl.label)}</strong> preset schedule.</p>
-                    <button type="button" class="btn btn-secondary btn-sm" onclick="applyWeeklyStudyPlannerPreset()">Load Recommended Track Preset</button>
+                    <p class="rp-empty-desc">Add your own daily study item above, or activate the recommended <strong>${safeEsc(tpl.label)}</strong> 7-day plan.</p>
+                    <button type="button" class="btn btn-primary btn-sm" onclick="applyWeeklyStudyPlannerPreset()"><i class="fa-solid fa-check-double"></i> Set ${safeEsc(tpl.label)} Plan</button>
                 </div>
             `;
             return;
@@ -1213,19 +1325,22 @@ window.renderWeeklyStudyPlanner = function() {
         listEl.innerHTML = addTaskBarHtml + activeTasks.map(t => {
             const key = `${st.track}_d${st.selectedDayIdx}_${t.id}`;
             const checked = !!st.completedMap[key];
-            const safeTitle = typeof window.escapeHtml === 'function' ? window.escapeHtml(t.title) : t.title;
+            const safeTitle = safeEsc(t.title);
+            const iconHex = iconColorMap[t.color] || t.color || '#4f46e5';
+            const rowBg = checked ? 'rgba(16,185,129,0.08)' : 'var(--background)';
+            const rowBorder = checked ? 'rgba(16,185,129,0.35)' : 'var(--border)';
             return `
-                <div class="flex items-center justify-between gap-2 p-2.5 rounded-xl border ${checked ? 'bg-emerald-50/50 dark:bg-emerald-950/20 border-emerald-200 dark:border-emerald-800/50' : 'bg-slate-50 dark:bg-slate-900/60 border-slate-200/80 dark:border-slate-700'}">
-                    <label class="flex items-center gap-2.5 cursor-pointer flex-1 min-w-0">
-                        <input type="checkbox" ${checked ? 'checked' : ''} onchange="toggleWeeklyStudyPlannerTask(${st.selectedDayIdx}, '${t.id}')" class="w-4 h-4 rounded text-indigo-600 focus:ring-indigo-500">
-                        <i class="fas ${t.icon} text-xs text-${t.color}-500 shrink-0"></i>
-                        <span class="text-xs font-bold ${checked ? 'line-through text-slate-400' : 'text-slate-700 dark:text-slate-200'} truncate">${safeTitle}</span>
+                <div style="display:flex; align-items:center; justify-content:space-between; gap:10px; padding:10px 12px; border-radius:10px; border:1px solid ${rowBorder}; background:${rowBg};">
+                    <label style="display:flex; align-items:center; gap:10px; cursor:pointer; flex:1; min-width:0; margin:0;">
+                        <input type="checkbox" ${checked ? 'checked' : ''} onchange="toggleWeeklyStudyPlannerTask(${st.selectedDayIdx}, '${t.id}')" style="width:16px; height:16px; accent-color:#4f46e5; flex-shrink:0; margin:0;">
+                        <i class="fas ${t.icon || 'fa-check-circle'}" style="font-size:13px; color:${iconHex}; flex-shrink:0;"></i>
+                        <span style="font-size:12.5px; font-weight:700; color:${checked ? 'var(--text-muted)' : 'var(--secondary)'}; text-decoration:${checked ? 'line-through' : 'none'}; line-height:1.35;">${safeTitle}</span>
                     </label>
-                    <div class="flex items-center gap-1.5 shrink-0">
-                        <button type="button" onclick="(function(v){var map={audiodictation:'audio',learning:'learningtyping',typing:'typingtest'};var target=map[v]||v;if(typeof navigateTo==='function'){navigateTo(target,true,true);}})('${t.actionView}')" class="px-2.5 py-1 rounded-lg bg-white dark:bg-slate-800 hover:bg-indigo-50 border border-slate-200 dark:border-slate-700 text-[10px] font-extrabold text-indigo-600 dark:text-indigo-400 shrink-0">
-                            Go <i class="fas fa-arrow-right ml-0.5"></i>
+                    <div style="display:flex; align-items:center; gap:6px; flex-shrink:0;">
+                        <button type="button" class="btn btn-secondary btn-sm" style="padding:4px 10px; min-height:28px; font-size:11px; font-weight:700;" onclick="(function(v){var map={audiodictation:'audio',learning:'learningtyping',typing:'typingtest'};var target=map[v]||v;if(typeof navigateTo==='function'){navigateTo(target,true,true);}})('${t.actionView}')">
+                            Go <i class="fas fa-arrow-right" style="margin-left:3px;"></i>
                         </button>
-                        ${t.isCustom ? `<button type="button" onclick="removeCustomStudyPlannerTask(${st.selectedDayIdx}, '${t.id}')" title="Remove task" class="px-2 py-1 rounded-lg border border-slate-200 dark:border-slate-700 text-[10px] text-rose-500 hover:bg-rose-50">✕</button>` : ''}
+                        ${t.isCustom ? `<button type="button" class="btn btn-secondary btn-sm" onclick="removeCustomStudyPlannerTask(${st.selectedDayIdx}, '${t.id}')" title="Remove task" style="padding:4px 8px; min-height:28px; font-size:11px; color:var(--danger);">✕</button>` : ''}
                     </div>
                 </div>
             `;

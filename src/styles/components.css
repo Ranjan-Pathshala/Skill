@@ -1287,23 +1287,14 @@ input, textarea, [contenteditable="true"], #complete-user-typed-passage-panel {
   }
 
 .eval-rule-select-card.selected {
-    border-color: #4f46e5 !important;
-    background: linear-gradient(135deg, rgba(79, 70, 229, 0.09), rgba(14, 165, 233, 0.05)) !important;
-    box-shadow: 0 10px 25px -5px rgba(79, 70, 229, 0.25) !important;
+    border: 2px solid var(--primary, #2563eb) !important;
+    background: color-mix(in srgb, var(--primary, #2563eb) 8%, var(--surface, #ffffff)) !important;
+    box-shadow: 0 6px 18px -6px rgba(37, 99, 235, 0.24) !important;
   }
 
 .eval-rule-select-card.selected::after {
-    content: "✓ SELECTED";
-    position: absolute;
-    top: 10px;
-    right: 10px;
-    background: linear-gradient(135deg, #4f46e5, #2563eb);
-    color: #fff;
-    font-size: 9.5px;
-    font-weight: 900;
-    padding: 2px 8px;
-    border-radius: 999px;
-    letter-spacing: 0.04em;
+    content: none !important;
+    display: none !important;
   }
 
 .master-passage-size-toolbar {

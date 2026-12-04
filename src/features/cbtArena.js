@@ -1618,18 +1618,32 @@ window.recordWrongCbtQuestionsToLogbook = function(testObj, responsesMap, confid
         return changedCount;
     };
 
+function getCbtCurrentUserScopeUid() {
+        const cu = portalState.currentUser || (typeof window !== 'undefined' ? window.currentUser : null);
+        if (!cu) return '';
+        const uid = String(cu.userId || cu.UserID || cu.email || cu.Email || '').trim().toLowerCase();
+        return (uid && uid !== 'guest') ? uid : '';
+    }
+
 window.getCbtBookmarkedMcqs = function() {
         try {
-            const raw = localStorage.getItem(CBT_BOOKMARKS_STORAGE_KEY);
+            const uid = getCbtCurrentUserScopeUid();
+            if (!uid) return [];
+            const scopedKey = `${CBT_BOOKMARKS_STORAGE_KEY}::${uid}`;
+            const raw = localStorage.getItem(scopedKey);
             if (!raw) return [];
             const parsed = JSON.parse(raw);
             if (!Array.isArray(parsed)) return [];
             const cleaned = parsed
                 .filter(item => !isLegacySeededCbtMcqEntry(item))
-                .map(item => normalizeCbtRevisionItem(item, false))
+                .filter(item => !item.ownerUserId || String(item.ownerUserId).toLowerCase().trim() === uid)
+                .map(item => {
+                    const norm = normalizeCbtRevisionItem(item, false);
+                    return norm ? { ...norm, ownerUserId: uid } : null;
+                })
                 .filter(Boolean);
             if (cleaned.length !== parsed.length) {
-                try { localStorage.setItem(CBT_BOOKMARKS_STORAGE_KEY, JSON.stringify(cleaned)); } catch (e) {}
+                try { localStorage.setItem(scopedKey, JSON.stringify(cleaned)); } catch (e) {}
                 if (typeof syncUserCloudStateToBackend === 'function') syncUserCloudStateToBackend();
             }
             return cleaned;
@@ -1638,12 +1652,18 @@ window.getCbtBookmarkedMcqs = function() {
 
 window.saveCbtBookmarkedMcqs = function(list) {
         try {
+            const uid = getCbtCurrentUserScopeUid();
+            if (!uid) return;
+            const scopedKey = `${CBT_BOOKMARKS_STORAGE_KEY}::${uid}`;
             const cleaned = (Array.isArray(list) ? list : [])
                 .filter(item => !isLegacySeededCbtMcqEntry(item))
-                .map(item => normalizeCbtRevisionItem(item, false))
+                .map(item => {
+                    const norm = normalizeCbtRevisionItem(item, false);
+                    return norm ? { ...norm, ownerUserId: uid } : null;
+                })
                 .filter(Boolean)
                 .slice(0, 300);
-            localStorage.setItem(CBT_BOOKMARKS_STORAGE_KEY, JSON.stringify(cleaned));
+            localStorage.setItem(scopedKey, JSON.stringify(cleaned));
         } catch (e) {}
         updateCbtRevisionCountsUI();
         if (typeof syncUserCloudStateToBackend === 'function') syncUserCloudStateToBackend();
@@ -1651,7 +1671,10 @@ window.saveCbtBookmarkedMcqs = function(list) {
 
 window.getCbtMistakeHistoryBank = function() {
         try {
-            const raw = localStorage.getItem(CBT_MISTAKES_STORAGE_KEY);
+            const uid = getCbtCurrentUserScopeUid();
+            if (!uid) return [];
+            const scopedKey = `${CBT_MISTAKES_STORAGE_KEY}::${uid}`;
+            const raw = localStorage.getItem(scopedKey);
             if (!raw) return [];
             const parsed = JSON.parse(raw);
             if (!Array.isArray(parsed)) return [];
@@ -1662,15 +1685,19 @@ window.getCbtMistakeHistoryBank = function() {
                     needsRepair = true;
                     return;
                 }
+                if (item && item.ownerUserId && String(item.ownerUserId).toLowerCase().trim() !== uid) {
+                    needsRepair = true;
+                    return;
+                }
                 if (!item.q || !Array.isArray(item.options) || item.answer === undefined) {
                     needsRepair = true;
                 }
                 const norm = normalizeCbtRevisionItem(item, true);
-                if (norm) cleaned.push(norm);
+                if (norm) cleaned.push({ ...norm, ownerUserId: uid });
                 else needsRepair = true;
             });
             if (needsRepair) {
-                try { localStorage.setItem(CBT_MISTAKES_STORAGE_KEY, JSON.stringify(cleaned)); } catch (e) {}
+                try { localStorage.setItem(scopedKey, JSON.stringify(cleaned)); } catch (e) {}
             }
             return cleaned;
         } catch (e) { return []; }
@@ -1678,12 +1705,18 @@ window.getCbtMistakeHistoryBank = function() {
 
 window.saveCbtMistakeHistoryBank = function(list) {
         try {
+            const uid = getCbtCurrentUserScopeUid();
+            if (!uid) return;
+            const scopedKey = `${CBT_MISTAKES_STORAGE_KEY}::${uid}`;
             const cleaned = (Array.isArray(list) ? list : [])
                 .filter(item => !isLegacySeededCbtMcqEntry(item))
-                .map(item => normalizeCbtRevisionItem(item, true))
+                .map(item => {
+                    const norm = normalizeCbtRevisionItem(item, true);
+                    return norm ? { ...norm, ownerUserId: uid } : null;
+                })
                 .filter(Boolean)
                 .slice(0, 400);
-            localStorage.setItem(CBT_MISTAKES_STORAGE_KEY, JSON.stringify(cleaned));
+            localStorage.setItem(scopedKey, JSON.stringify(cleaned));
         } catch (e) {}
         updateCbtRevisionCountsUI();
         if (typeof syncUserCloudStateToBackend === 'function') syncUserCloudStateToBackend();

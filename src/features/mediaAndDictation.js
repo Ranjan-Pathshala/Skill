@@ -1552,6 +1552,36 @@ export async function buildInteractiveStudyPdfBytes(docTitle, sourceUrl) {
       return await pdfDoc.save();
     }
 
+const _rpPdfDocCache = new Map();
+const _rpPdfBytesCache = new Map();
+const RP_MAX_CACHED_PDF_DOCS = 6;
+const RP_MAX_CACHED_PDF_BYTES = 10;
+
+function _storePdfDocInCache(key, doc) {
+      if (!key || !doc) return;
+      if (_rpPdfDocCache.has(key)) _rpPdfDocCache.delete(key);
+      _rpPdfDocCache.set(key, { doc, cachedAt: Date.now() });
+      while (_rpPdfDocCache.size > RP_MAX_CACHED_PDF_DOCS) {
+        const oldestKey = _rpPdfDocCache.keys().next().value;
+        if (!oldestKey) break;
+        const oldEntry = _rpPdfDocCache.get(oldestKey);
+        _rpPdfDocCache.delete(oldestKey);
+        try { if (oldEntry && oldEntry.doc && oldEntry.doc !== customPdfDoc && typeof oldEntry.doc.destroy === 'function') oldEntry.doc.destroy(); } catch (e) {}
+      }
+    }
+
+function _storePdfBytesInCache(key, bytes) {
+      if (!key || !bytes || !bytes.byteLength) return;
+      if (_rpPdfBytesCache.has(key)) _rpPdfBytesCache.delete(key);
+      // Store an independent copy because pdf.js worker transfers/detaches the ArrayBuffer it receives
+      _rpPdfBytesCache.set(key, { bytes: bytes.slice(0), cachedAt: Date.now() });
+      while (_rpPdfBytesCache.size > RP_MAX_CACHED_PDF_BYTES) {
+        const oldestKey = _rpPdfBytesCache.keys().next().value;
+        if (!oldestKey) break;
+        _rpPdfBytesCache.delete(oldestKey);
+      }
+    }
+
 export async function openPdfModal(pdfUrl, title) {
       const modal = document.getElementById('reader-modal');
       const body = document.getElementById('modal-viewport');
@@ -1568,6 +1598,7 @@ export async function openPdfModal(pdfUrl, title) {
       const isGoogleDrive = isGoogleDriveOrDocsUrl(rawUrl);
       const protectedProxyUrl = isHttpUrl ? buildProtectedMediaProxyUrl(rawUrl, 'pdf') : rawUrl;
       customPdfRawEmbedUrl = protectedProxyUrl;
+      const pdfCacheKey = String(protectedProxyUrl || rawUrl).trim();
 
       const inlineControls = document.getElementById('reader-modal-inline-controls');
       if (inlineControls) {
@@ -1644,49 +1675,83 @@ export async function openPdfModal(pdfUrl, title) {
           if (pdfjsLib.GlobalWorkerOptions && !pdfjsLib.GlobalWorkerOptions.workerSrc) {
             pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
           }
+
+          // Instant reopen path 1: reuse already-parsed PDFDocumentProxy from LRU cache
+          const cachedDocEntry = _rpPdfDocCache.get(pdfCacheKey);
+          if (cachedDocEntry && cachedDocEntry.doc && cachedDocEntry.doc.numPages > 0) {
+            try {
+              // Verify document worker is still alive before reusing
+              await cachedDocEntry.doc.getPage(1);
+              customPdfDoc = cachedDocEntry.doc;
+              _rpPdfDocCache.delete(pdfCacheKey);
+              _rpPdfDocCache.set(pdfCacheKey, { doc: customPdfDoc, cachedAt: Date.now() });
+            } catch (_staleDocErr) {
+              _rpPdfDocCache.delete(pdfCacheKey);
+              customPdfDoc = null;
+            }
+          }
+
           let pdfSource = null;
 
-          if (rawUrl.startsWith('data:application/pdf;base64,')) {
-            const b64 = rawUrl.split(',')[1] || '';
-            const binStr = atob(b64);
-            const bytes = new Uint8Array(binStr.length);
-            for (let i = 0; i < binStr.length; i++) bytes[i] = binStr.charCodeAt(i);
-            pdfSource = { data: bytes };
-          } else if (isHttpUrl && protectedProxyUrl.startsWith('/api/media-proxy')) {
-            // 1. Primary: fetch raw PDF bytes anonymously via our cookie-less server proxy (zero Drive footprint!)
-            try {
-              const pResp = await fetch(protectedProxyUrl, { credentials: 'same-origin' });
-              if (pResp.ok) {
-                const ab = await pResp.arrayBuffer();
-                if (ab && ab.byteLength > 64) {
-                  pdfSource = { data: new Uint8Array(ab) };
-                }
-              }
-            } catch (_serverProxyErr) {}
-
-            // 2. Secondary fallback for Google Drive: Apps Script server-side base64 proxy (still zero client Drive cookies)
-            if (!pdfSource && isGoogleDrive) {
-              try {
-                const proxyRes = await apiCall('getDriveFileBase64', { fileUrl: rawUrl, url: rawUrl }, true);
-                if (proxyRes && proxyRes.success && proxyRes.base64) {
-                  const binStr = atob(proxyRes.base64);
-                  const bytes = new Uint8Array(binStr.length);
-                  for (let i = 0; i < binStr.length; i++) bytes[i] = binStr.charCodeAt(i);
-                  pdfSource = { data: bytes };
-                }
-              } catch (_gasErr) {}
+          // Instant reopen path 2: reuse cached PDF bytes without any network call
+          if (!customPdfDoc) {
+            const cachedBytesEntry = _rpPdfBytesCache.get(pdfCacheKey);
+            if (cachedBytesEntry && cachedBytesEntry.bytes && cachedBytesEntry.bytes.byteLength > 64) {
+              pdfSource = { data: cachedBytesEntry.bytes.slice(0) };
+              _rpPdfBytesCache.delete(pdfCacheKey);
+              _rpPdfBytesCache.set(pdfCacheKey, { bytes: cachedBytesEntry.bytes, cachedAt: Date.now() });
             }
-          } else {
-            // Raw text / passage content (NOT an external HTTP URL): synthesize multi-page interactive PDF
-            const synthBytes = await buildInteractiveStudyPdfBytes(title || 'Protected Study Material', rawUrl);
-            if (synthBytes) {
-              pdfSource = { data: synthBytes };
+          }
+
+          if (!customPdfDoc && !pdfSource) {
+            if (rawUrl.startsWith('data:application/pdf;base64,')) {
+              const b64 = rawUrl.split(',')[1] || '';
+              const binStr = atob(b64);
+              const bytes = new Uint8Array(binStr.length);
+              for (let i = 0; i < binStr.length; i++) bytes[i] = binStr.charCodeAt(i);
+              _storePdfBytesInCache(pdfCacheKey, bytes);
+              pdfSource = { data: bytes.slice(0) };
+            } else if (isHttpUrl && protectedProxyUrl.startsWith('/api/media-proxy')) {
+              // 1. Primary: fetch raw PDF bytes anonymously via our cookie-less server proxy (zero Drive footprint!)
+              try {
+                const pResp = await fetch(protectedProxyUrl, { credentials: 'same-origin' });
+                if (pResp.ok) {
+                  const ab = await pResp.arrayBuffer();
+                  if (ab && ab.byteLength > 64) {
+                    const bytes = new Uint8Array(ab);
+                    _storePdfBytesInCache(pdfCacheKey, bytes);
+                    pdfSource = { data: bytes.slice(0) };
+                  }
+                }
+              } catch (_serverProxyErr) {}
+
+              // 2. Secondary fallback for Google Drive: Apps Script server-side base64 proxy (still zero client Drive cookies)
+              if (!pdfSource && isGoogleDrive) {
+                try {
+                  const proxyRes = await apiCall('getDriveFileBase64', { fileUrl: rawUrl, url: rawUrl }, true);
+                  if (proxyRes && proxyRes.success && proxyRes.base64) {
+                    const binStr = atob(proxyRes.base64);
+                    const bytes = new Uint8Array(binStr.length);
+                    for (let i = 0; i < binStr.length; i++) bytes[i] = binStr.charCodeAt(i);
+                    _storePdfBytesInCache(pdfCacheKey, bytes);
+                    pdfSource = { data: bytes.slice(0) };
+                  }
+                } catch (_gasErr) {}
+              }
+            } else {
+              // Raw text / passage content (NOT an external HTTP URL): synthesize multi-page interactive PDF
+              const synthBytes = await buildInteractiveStudyPdfBytes(title || 'Protected Study Material', rawUrl);
+              if (synthBytes) {
+                _storePdfBytesInCache(pdfCacheKey, synthBytes);
+                pdfSource = { data: synthBytes.slice(0) };
+              }
             }
           }
 
           if (!customPdfDoc && pdfSource) {
             const loadingTask = pdfjsLib.getDocument(pdfSource);
             customPdfDoc = await loadingTask.promise;
+            _storePdfDocInCache(pdfCacheKey, customPdfDoc);
           }
 
           if (customPdfDoc) {
@@ -2642,7 +2707,279 @@ portalState.pendingAudioDictationItem = null;
 
 export let activePreAudioBeepTimeout = null;
 
+export function stopOtherDictationSources(activeKind = 'none') {
+      const dictAudio = document.getElementById('stenoshala-dictation-audio');
+      const ytIframe = document.getElementById('stenoshala-youtube-audio');
+      if (activeKind !== 'html5' && dictAudio) {
+        try { dictAudio.pause(); } catch (e) {}
+      }
+      if (activeKind !== 'youtube') {
+        if (ytIframe) {
+          try { sendYouTubeAudioCommand('pauseVideo'); } catch (e) {}
+        }
+        window.__rpYtDictationPlaying = false;
+        stopWordPauseYouTubeTimer();
+      }
+      if (activeKind !== 'tts' && 'speechSynthesis' in window) {
+        try { window.speechSynthesis.cancel(); } catch (e) {}
+      }
+    }
+
+window.__rpWordPauseState = {
+      targetWords: 0,
+      wordsElapsed: 0,
+      lastAudioTime: null,
+      pausedAtLimit: false,
+      ytTimer: null,
+      ttsWordsSpoken: 0
+    };
+
+function stopWordPauseYouTubeTimer() {
+      const st = window.__rpWordPauseState;
+      if (st && st.ytTimer) {
+        clearInterval(st.ytTimer);
+        st.ytTimer = null;
+      }
+    }
+
+export function updateDictationWordPauseStatusUI(customMsg = null, isPausedNotice = false) {
+      const statusEl = document.getElementById('dictation-word-pause-status');
+      const st = window.__rpWordPauseState || { targetWords: 0, wordsElapsed: 0 };
+      if (!statusEl) return;
+      if (customMsg) {
+        statusEl.textContent = customMsg;
+        statusEl.style.color = isPausedNotice ? '#d97706' : 'var(--primary)';
+        return;
+      }
+      if (!st.targetWords || st.targetWords <= 0) {
+        statusEl.textContent = 'Off';
+        statusEl.style.color = 'var(--text-muted)';
+        return;
+      }
+      const spoken = Math.min(st.targetWords, Math.floor(st.wordsElapsed || 0));
+      statusEl.textContent = `${spoken} / ${st.targetWords} words`;
+      statusEl.style.color = 'var(--primary)';
+    }
+
+window.setDictationAutoPauseWords = function(rawVal) {
+      const n = Math.max(0, Math.min(10000, parseInt(String(rawVal || '0'), 10) || 0));
+      const st = window.__rpWordPauseState;
+      st.targetWords = n;
+      st.wordsElapsed = 0;
+      st.ttsWordsSpoken = 0;
+      st.pausedAtLimit = false;
+      const dictAudio = document.getElementById('stenoshala-dictation-audio');
+      st.lastAudioTime = dictAudio ? dictAudio.currentTime : null;
+      const inp = document.getElementById('dictation-pause-after-words-input');
+      if (inp && String(inp.value) !== (n > 0 ? String(n) : '')) {
+        inp.value = n > 0 ? String(n) : '';
+      }
+      updateDictationWordPauseStatusUI();
+      if (typeof showToast === 'function') {
+        showToast(n > 0 ? `⏸️ Audio will auto-pause after every ${n} words.` : 'Auto-pause after words turned OFF.');
+      }
+    };
+
+function startWordPauseYouTubeTimer() {
+      stopWordPauseYouTubeTimer();
+      const st = window.__rpWordPauseState;
+      if (!st || !st.targetWords || st.targetWords <= 0) return;
+      st.wordsElapsed = 0;
+      st.pausedAtLimit = false;
+      updateDictationWordPauseStatusUI();
+      st.ytTimer = setInterval(() => {
+        if (!window.__rpYtDictationPlaying || !st.targetWords || st.targetWords <= 0) {
+          stopWordPauseYouTubeTimer();
+          return;
+        }
+        const activeWpm = Math.max(40, Math.min(250, Number(currentDictationWpm || 80)));
+        st.wordsElapsed += (0.25 * activeWpm) / 60;
+        if (st.wordsElapsed >= st.targetWords) {
+          st.wordsElapsed = 0;
+          st.pausedAtLimit = true;
+          stopWordPauseYouTubeTimer();
+          playOrVerifyStenoshalaDictationAudio('pause');
+          updateDictationWordPauseStatusUI(`⏸ Paused at ${st.targetWords}w — click Play`, true);
+          if (typeof showToast === 'function') showToast(`⏸️ Auto-paused after ${st.targetWords} words. Click Play to continue.`);
+        } else {
+          updateDictationWordPauseStatusUI();
+        }
+      }, 250);
+    }
+
+function bindWordPauseToHtml5Audio(audioEl) {
+      if (!audioEl || audioEl.dataset.rpWordPauseBound === 'true') return;
+      audioEl.dataset.rpWordPauseBound = 'true';
+      audioEl.addEventListener('play', () => {
+        const st = window.__rpWordPauseState;
+        if (!st) return;
+        if (st.pausedAtLimit) {
+          st.wordsElapsed = 0;
+          st.pausedAtLimit = false;
+        }
+        st.lastAudioTime = audioEl.currentTime;
+        updateDictationWordPauseStatusUI();
+      });
+      audioEl.addEventListener('seeked', () => {
+        const st = window.__rpWordPauseState;
+        if (st) st.lastAudioTime = audioEl.currentTime;
+      });
+      audioEl.addEventListener('timeupdate', () => {
+        const st = window.__rpWordPauseState;
+        if (!st || !st.targetWords || st.targetWords <= 0 || audioEl.paused) return;
+        const cur = audioEl.currentTime;
+        if (st.lastAudioTime === null || st.lastAudioTime === undefined) {
+          st.lastAudioTime = cur;
+          return;
+        }
+        const dt = cur - st.lastAudioTime;
+        st.lastAudioTime = cur;
+        if (dt <= 0 || dt > 3.0) return;
+        const rate = Math.max(0.25, Number(audioEl.playbackRate || 1));
+        const realDt = dt / rate;
+        const activeWpm = Math.max(40, Math.min(250, Number(currentDictationWpm || 80)));
+        st.wordsElapsed += realDt * (activeWpm / 60);
+        if (st.wordsElapsed >= st.targetWords) {
+          st.wordsElapsed = 0;
+          st.pausedAtLimit = true;
+          try { audioEl.pause(); } catch (e) {}
+          const statusBadge = document.getElementById('stenoshala-audio-verify-status');
+          if (statusBadge) {
+            statusBadge.style.color = '#d97706';
+            statusBadge.innerHTML = `<i class="fa-solid fa-pause"></i> Auto-Paused after ${st.targetWords} words`;
+          }
+          updateDictationWordPauseStatusUI(`⏸ Paused at ${st.targetWords}w — click Play`, true);
+          if (typeof showToast === 'function') showToast(`⏸️ Audio auto-paused after ${st.targetWords} words. Click Play for next ${st.targetWords} words.`);
+        } else {
+          updateDictationWordPauseStatusUI();
+        }
+      });
+    }
+
+window.updateDictationClipDurationDisplay = function(audioElArg) {
+      const audioEl = audioElArg || document.getElementById('stenoshala-dictation-audio');
+      const badgeEl = document.getElementById('stenoshala-active-clip-badge');
+      const clockEl = document.getElementById('stenoshala-clip-live-clock');
+      const fmt = (s) => (typeof window.formatMediaClipSec === 'function' ? window.formatMediaClipSec(s) : `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`);
+
+      const activeTrack = (Array.isArray(window.activeDictationTrackQueue) && window.activeDictationTrackQueue[window.activeDictationTrackIndex])
+        ? window.activeDictationTrackQueue[window.activeDictationTrackIndex]
+        : null;
+      const startSec = audioEl && audioEl.dataset.clipStartSec !== undefined && audioEl.dataset.clipStartSec !== ''
+        ? Math.max(0, Number(audioEl.dataset.clipStartSec) || 0)
+        : (activeTrack && activeTrack.startSec ? Math.max(0, Number(activeTrack.startSec) || 0) : 0);
+      const rawEnd = audioEl && audioEl.dataset.clipEndSec !== undefined && audioEl.dataset.clipEndSec !== ''
+        ? Number(audioEl.dataset.clipEndSec)
+        : (activeTrack && activeTrack.endSec !== null && activeTrack.endSec !== undefined ? Number(activeTrack.endSec) : null);
+      const totalDur = (audioEl && isFinite(audioEl.duration) && audioEl.duration > 0) ? audioEl.duration : null;
+      const effectiveEnd = (rawEnd !== null && isFinite(rawEnd) && rawEnd > startSec)
+        ? (totalDur ? Math.min(rawEnd, totalDur) : rawEnd)
+        : totalDur;
+      const clipDuration = (effectiveEnd !== null && effectiveEnd >= startSec) ? Math.max(0, effectiveEnd - startSec) : null;
+      const hasCut = startSec > 0 || (rawEnd !== null && isFinite(rawEnd) && rawEnd > 0);
+
+      if (badgeEl) {
+        if (hasCut) {
+          const endLabel = rawEnd !== null && isFinite(rawEnd) && rawEnd > 0 ? fmt(rawEnd) : (totalDur ? fmt(totalDur) : 'End');
+          const durPart = clipDuration !== null ? ` · New Duration: ${fmt(clipDuration)}` : '';
+          badgeEl.textContent = `✂️ ${fmt(startSec)} – ${endLabel}${durPart}`;
+        } else {
+          badgeEl.textContent = totalDur ? `Full Track · ${fmt(totalDur)}` : 'Full Track';
+        }
+      }
+      if (clockEl && audioEl) {
+        const curRel = Math.max(0, (audioEl.currentTime || 0) - startSec);
+        const clampedRel = clipDuration !== null ? Math.min(curRel, clipDuration) : curRel;
+        clockEl.textContent = clipDuration !== null ? `${fmt(clampedRel)} / ${fmt(clipDuration)}` : fmt(clampedRel);
+      }
+    };
+
+window.setUserDictationClipPointFromCurrent = function(which) {
+      const audioEl = document.getElementById('stenoshala-dictation-audio');
+      if (!audioEl) {
+        if (typeof showToast === 'function') showToast('Current-time snap is available for direct audio streams.');
+        return;
+      }
+      const curSec = Math.max(0, Math.floor(audioEl.currentTime || 0));
+      const fmt = typeof window.formatMediaClipSec === 'function' ? window.formatMediaClipSec(curSec) : String(curSec);
+      const targetId = which === 'end' ? 'stenoshala-user-clip-end' : 'stenoshala-user-clip-start';
+      const inp = document.getElementById(targetId);
+      if (inp) inp.value = fmt;
+      if (typeof showToast === 'function') showToast(`Captured ${which === 'end' ? 'End' : 'Start'} snap at ${fmt}`);
+    };
+
+window.applyUserDictationClipSnap = function() {
+      const startRaw = document.getElementById('stenoshala-user-clip-start')?.value.trim() || '';
+      const endRaw = document.getElementById('stenoshala-user-clip-end')?.value.trim() || '';
+      const parseFn = typeof window.parseMediaClipTimeSec === 'function' ? window.parseMediaClipTimeSec : (v => (v ? parseInt(v, 10) : null));
+      const fmtFn = typeof window.formatMediaClipSec === 'function' ? window.formatMediaClipSec : (s => String(s));
+
+      const startSec = startRaw ? parseFn(startRaw) : 0;
+      const endSec = endRaw ? parseFn(endRaw) : null;
+      if (startRaw && startSec === null) {
+        showToast('⚠️ Enter a valid Start time (e.g., 00:30 or 30).');
+        return;
+      }
+      if (endRaw && endSec === null) {
+        showToast('⚠️ Enter a valid End time (e.g., 05:30 or 330).');
+        return;
+      }
+      if (endSec !== null && startSec !== null && endSec <= startSec) {
+        showToast('⚠️ End time snap must be greater than Start time snap.');
+        return;
+      }
+
+      const activeTrack = (Array.isArray(window.activeDictationTrackQueue) && window.activeDictationTrackQueue[window.activeDictationTrackIndex])
+        ? window.activeDictationTrackQueue[window.activeDictationTrackIndex]
+        : null;
+      if (activeTrack) {
+        activeTrack.startSec = startSec || 0;
+        activeTrack.endSec = endSec;
+        activeTrack.startLabel = fmtFn(startSec || 0);
+        activeTrack.endLabel = endSec !== null ? fmtFn(endSec) : 'End';
+      }
+
+      const audioEl = document.getElementById('stenoshala-dictation-audio');
+      const ytIframe = document.getElementById('stenoshala-youtube-audio');
+
+      if (audioEl) {
+        if (typeof window.bindHtml5MediaClipBounds === 'function') {
+          window.bindHtml5MediaClipBounds(audioEl, startSec || 0, endSec, () => {
+            if (Array.isArray(window.activeDictationTrackQueue) && window.activeDictationTrackIndex + 1 < window.activeDictationTrackQueue.length) {
+              switchDictationMergedTrack(window.activeDictationTrackIndex + 1, true);
+            } else if (endSec !== null) {
+              showToast(`⏹️ Clip ended at ${fmtFn(endSec)}.`);
+            }
+          });
+        }
+        try { audioEl.currentTime = startSec || 0; } catch (e) {}
+        window.updateDictationClipDurationDisplay(audioEl);
+      } else if (ytIframe) {
+        const vidId = ytIframe.getAttribute('data-yt-id') || '';
+        if (vidId) {
+          const ytClipQuery = typeof window.buildYouTubeClipQueryParams === 'function' ? window.buildYouTubeClipQueryParams(startSec || 0, endSec) : '';
+          ytIframe.src = `https://www.youtube.com/embed/${vidId}?autoplay=0&enablejsapi=1&vq=tiny&playsinline=1&controls=0${ytClipQuery}&origin=${encodeURIComponent(window.location.origin)}`;
+          window.__rpYtDictationPlaying = false;
+        }
+        window.updateDictationClipDurationDisplay(null);
+      }
+
+      const durText = (endSec !== null && startSec !== null) ? ` (New Duration: ${fmtFn(endSec - startSec)})` : '';
+      showToast(`✂️ Time snap applied: ${fmtFn(startSec || 0)} – ${endSec !== null ? fmtFn(endSec) : 'End'}${durText}`);
+    };
+
+window.resetUserDictationClipSnap = function() {
+      const orig = window.__rpOriginalDictationClip || { startSec: null, endSec: null };
+      const fmtFn = typeof window.formatMediaClipSec === 'function' ? window.formatMediaClipSec : (s => String(s));
+      const startInp = document.getElementById('stenoshala-user-clip-start');
+      const endInp = document.getElementById('stenoshala-user-clip-end');
+      if (startInp) startInp.value = orig.startSec ? fmtFn(orig.startSec) : '';
+      if (endInp) endInp.value = orig.endSec ? fmtFn(orig.endSec) : '';
+      window.applyUserDictationClipSnap();
+    };
+
 export function cancelPreAudioStartAutoBeep() {
+      window.__rpPreBeepInProgress = false;
       if (activePreAudioBeepTimeout) {
         clearTimeout(activePreAudioBeepTimeout);
         activePreAudioBeepTimeout = null;
@@ -2663,12 +3000,14 @@ export function cancelPreAudioStartAutoBeep() {
 
 export function playPreAudioStartAutoBeep(onAfterBeep) {
       cancelPreAudioStartAutoBeep();
+      window.__rpPreBeepInProgress = true;
       const statusBadge = document.getElementById('stenoshala-audio-verify-status');
       if (statusBadge) {
         statusBadge.style.color = '#d97706';
         statusBadge.innerHTML = `<i class="fa-solid fa-bell"></i> 5-Second Beep Countdown... Get ready!`;
       }
       runFiveSecondBeepCountdown(() => {
+        window.__rpPreBeepInProgress = false;
         if (typeof onAfterBeep === 'function') onAfterBeep();
       });
     }
@@ -2680,6 +3019,8 @@ export function playOrVerifyStenoshalaDictationAudio(action = 'play', options = 
 
       if (action === 'pause') {
         cancelPreAudioStartAutoBeep();
+        stopWordPauseYouTubeTimer();
+        window.__rpYtDictationPlaying = false;
         if (dictAudio) dictAudio.pause();
         if (ytIframe) sendYouTubeAudioCommand('pauseVideo');
         if ('speechSynthesis' in window && window.speechSynthesis.speaking && !window.speechSynthesis.paused) {
@@ -2692,13 +3033,30 @@ export function playOrVerifyStenoshalaDictationAudio(action = 'play', options = 
         return;
       }
 
-      // Auto-beep before starting audio on play / replay (unless already beeped)
       const skipAutoBeep = Boolean(options && options.skipAutoBeep);
-      const isAlreadyPlaying = Boolean(
-        (dictAudio && !dictAudio.paused && !dictAudio.ended && action === 'play') ||
-        ('speechSynthesis' in window && window.speechSynthesis.speaking && !window.speechSynthesis.paused && action === 'play')
-      );
-      if (!skipAutoBeep && !isAlreadyPlaying && (action === 'play' || action === 'replay')) {
+
+      // Strict anti-mixing guard: if Play is clicked while already playing or counting down, never start a second stream!
+      if (action === 'play' && !skipAutoBeep) {
+        if (window.__rpPreBeepInProgress) {
+          if (typeof showToast === 'function') showToast('⏳ 5-Second countdown is already running...');
+          return;
+        }
+        const html5Playing = Boolean(dictAudio && !dictAudio.paused && !dictAudio.ended);
+        const ttsPlaying = Boolean('speechSynthesis' in window && window.speechSynthesis.speaking && !window.speechSynthesis.paused);
+        const ytPlaying = Boolean(ytIframe && window.__rpYtDictationPlaying);
+        if (html5Playing || ttsPlaying || ytPlaying) {
+          if (statusBadge) {
+            statusBadge.style.color = '#16a34a';
+            statusBadge.innerHTML = `<i class="fa-solid fa-volume-high"></i> Already Playing (${currentDictationWpm || 80} WPM)`;
+          }
+          return;
+        }
+      }
+
+      if (!skipAutoBeep && (action === 'play' || action === 'replay')) {
+        if (action === 'replay') {
+          stopOtherDictationSources('none');
+        }
         playPreAudioStartAutoBeep(() => {
           playOrVerifyStenoshalaDictationAudio(action, { skipAutoBeep: true });
         });
@@ -2706,11 +3064,19 @@ export function playOrVerifyStenoshalaDictationAudio(action = 'play', options = 
       }
 
       if (action === 'replay') {
+        if (window.__rpWordPauseState) {
+          window.__rpWordPauseState.wordsElapsed = 0;
+          window.__rpWordPauseState.ttsWordsSpoken = 0;
+          window.__rpWordPauseState.pausedAtLimit = false;
+        }
         if (ytIframe) {
+          stopOtherDictationSources('youtube');
           const vidId = ytIframe.getAttribute('data-yt-id') || '';
           if (vidId) {
             restartYouTubeAudio(vidId);
             sendYouTubeAudioCommand('setPlaybackQuality', ['tiny']);
+            window.__rpYtDictationPlaying = true;
+            startWordPauseYouTubeTimer();
           }
           if (statusBadge) {
             statusBadge.style.color = '#16a34a';
@@ -2719,6 +3085,8 @@ export function playOrVerifyStenoshalaDictationAudio(action = 'play', options = 
           return;
         }
         if (dictAudio && (dictAudio.getAttribute('src') || dictAudio.querySelector('source')) && !dictAudio.dataset.useTtsFallback) {
+          stopOtherDictationSources('html5');
+          bindWordPauseToHtml5Audio(dictAudio);
           const clipStart = Number(dictAudio.dataset.clipStartSec || 0) || 0;
           dictAudio.currentTime = clipStart;
           dictAudio.dataset.skipNextAutoBeep = 'true';
@@ -2737,8 +3105,11 @@ export function playOrVerifyStenoshalaDictationAudio(action = 'play', options = 
       }
 
       if (ytIframe) {
+        stopOtherDictationSources('youtube');
         sendYouTubeAudioCommand('setPlaybackQuality', ['tiny']);
         sendYouTubeAudioCommand('playVideo');
+        window.__rpYtDictationPlaying = true;
+        startWordPauseYouTubeTimer();
         if (statusBadge) {
           statusBadge.style.color = '#16a34a';
           statusBadge.innerHTML = `<i class="fa-brands fa-youtube"></i> Video-to-Audio Low-Bitrate (144p/0fps Audio-Only) Playing (${currentDictationWpm || 80} WPM)`;
@@ -2751,7 +3122,8 @@ export function playOrVerifyStenoshalaDictationAudio(action = 'play', options = 
         const srcUrl = (srcEl ? srcEl.getAttribute('src') : dictAudio.getAttribute('src')) || '';
         const isPlayableUrl = /^https?:\/\//i.test(srcUrl) || srcUrl.startsWith('data:audio') || srcUrl.startsWith('blob:') || srcUrl.startsWith('/');
         if (isPlayableUrl) {
-          // Enforce lowest framerate & audio-only track if source is a video container
+          stopOtherDictationSources('html5');
+          bindWordPauseToHtml5Audio(dictAudio);
           try {
             if (dictAudio.videoTracks && dictAudio.videoTracks.length > 0) {
               for (let vt = 0; vt < dictAudio.videoTracks.length; vt++) {
@@ -2781,6 +3153,11 @@ export function playOrVerifyStenoshalaDictationAudio(action = 'play', options = 
       }
 
       if ('speechSynthesis' in window && window.speechSynthesis.paused) {
+        stopOtherDictationSources('tts');
+        if (window.__rpWordPauseState) {
+          window.__rpWordPauseState.ttsWordsSpoken = 0;
+          window.__rpWordPauseState.pausedAtLimit = false;
+        }
         window.speechSynthesis.resume();
         if (statusBadge) {
           statusBadge.style.color = '#16a34a';
@@ -2802,11 +3179,16 @@ if (!window.__stenoshalaNativeAudioAutoBeepBound) {
       document.addEventListener('play', (ev) => {
         const target = ev && ev.target;
         if (!target || target.id !== 'stenoshala-dictation-audio') return;
+        stopOtherDictationSources('html5');
+        bindWordPauseToHtml5Audio(target);
         if (target.dataset.skipNextAutoBeep === 'true') {
           delete target.dataset.skipNextAutoBeep;
           return;
         }
-        if (target.dataset.autoBeepInProgress === 'true') return;
+        if (target.dataset.autoBeepInProgress === 'true' || window.__rpPreBeepInProgress) {
+          try { target.pause(); } catch (e) {}
+          return;
+        }
         target.dataset.autoBeepInProgress = 'true';
         try { target.pause(); } catch (e) {}
         playPreAudioStartAutoBeep(() => {
@@ -3520,24 +3902,40 @@ export function startAudioDictationTestById(id) {
                 </span>
               </div>
 
-              ${(hasMergedTracks || hasClipWindow) ? `
-                <div id="stenoshala-merged-track-bar" style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; padding:8px 12px; border-radius:10px; background:rgba(124,58,237,0.08); border:1px solid rgba(124,58,237,0.3); font-size:11.5px;">
+              <!-- Clip Time-Snap Readout (Shows New Duration After Cut) + Interactive User Snap Adjuster -->
+              <div id="stenoshala-merged-track-bar" style="display:flex; flex-direction:column; gap:8px; padding:10px 12px; border-radius:10px; background:rgba(79,70,229,0.06); border:1px solid rgba(79,70,229,0.24); font-size:11.5px;">
+                <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
                   <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
                     <strong id="stenoshala-active-track-label" style="color:var(--secondary);">
-                      ${hasMergedTracks ? `Part 1 of ${window.activeDictationTrackQueue.length}: ${escapeHtml(activeTrack.title)}` : 'Active Audio Clip'}
+                      ${hasMergedTracks ? `Part 1 of ${window.activeDictationTrackQueue.length}: ${escapeHtml(activeTrack.title)}` : 'Audio Clip &amp; Time Snap'}
                     </strong>
                     <span id="stenoshala-active-clip-badge" class="mono-num" style="color:#059669; font-weight:800;">
-                      ${hasClipWindow ? `✂️ ${activeTrack.startLabel || '00:00'} – ${activeTrack.endLabel || 'End'}` : 'Full Track'}
+                      ${hasClipWindow ? `✂️ ${activeTrack.startLabel || '00:00'} – ${activeTrack.endLabel || 'End'}${(activeTrack.endSec !== null && activeTrack.endSec > (activeTrack.startSec || 0) && typeof window.formatMediaClipSec === 'function') ? ` · New Duration: ${window.formatMediaClipSec(activeTrack.endSec - (activeTrack.startSec || 0))}` : ''}` : 'Full Track'}
                     </span>
                   </div>
-                  ${hasMergedTracks ? `
-                    <div style="display:flex; gap:6px; align-items:center;">
+                  <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
+                    <span id="stenoshala-clip-live-clock" class="mono-num" style="font-size:11px; font-weight:800; color:var(--primary); background:var(--surface); border:1px solid var(--border); padding:2px 7px; border-radius:6px;">00:00</span>
+                    ${hasMergedTracks ? `
                       <button type="button" class="btn btn-secondary btn-sm" style="padding:3px 9px; font-size:11px;" onclick="switchDictationMergedTrack(window.activeDictationTrackIndex - 1, true)"><i class="fa-solid fa-backward-step"></i> Prev</button>
                       <button type="button" class="btn btn-primary btn-sm" style="padding:3px 9px; font-size:11px;" onclick="switchDictationMergedTrack(window.activeDictationTrackIndex + 1, true)">Next <i class="fa-solid fa-forward-step"></i></button>
-                    </div>
-                  ` : ''}
+                    ` : ''}
+                  </div>
                 </div>
-              ` : ''}
+                <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap; padding-top:6px; border-top:1px dashed rgba(79,70,229,0.22);">
+                  <span style="font-size:11px; font-weight:700; color:var(--text-muted);"><i class="fa-solid fa-scissors" style="color:var(--primary);"></i> Adjust Snap:</span>
+                  <div style="display:inline-flex; align-items:center; gap:3px;">
+                    <input type="text" id="stenoshala-user-clip-start" value="${activeTrack.startSec ? (activeTrack.startLabel || '') : ''}" placeholder="Start 00:00" style="width:76px; margin:0; padding:3px 6px; font-size:11px; font-weight:700; min-height:26px;" title="Clip Start Time (MM:SS or seconds)">
+                    <button type="button" class="btn btn-secondary btn-sm" style="padding:2px 6px; min-height:26px; font-size:10px;" onclick="setUserDictationClipPointFromCurrent('start')" title="Capture current playback position as Start">Now</button>
+                  </div>
+                  <span style="color:var(--text-muted); font-weight:700;">–</span>
+                  <div style="display:inline-flex; align-items:center; gap:3px;">
+                    <input type="text" id="stenoshala-user-clip-end" value="${activeTrack.endSec ? (activeTrack.endLabel || '') : ''}" placeholder="End MM:SS" style="width:76px; margin:0; padding:3px 6px; font-size:11px; font-weight:700; min-height:26px;" title="Clip End Time (MM:SS or seconds)">
+                    <button type="button" class="btn btn-secondary btn-sm" style="padding:2px 6px; min-height:26px; font-size:10px;" onclick="setUserDictationClipPointFromCurrent('end')" title="Capture current playback position as End">Now</button>
+                  </div>
+                  <button type="button" class="btn btn-primary btn-sm" style="padding:3px 9px; min-height:26px; font-size:10.5px; font-weight:800;" onclick="applyUserDictationClipSnap()"><i class="fa-solid fa-check"></i> Apply Cut</button>
+                  <button type="button" class="btn btn-secondary btn-sm" style="padding:3px 8px; min-height:26px; font-size:10.5px;" onclick="resetUserDictationClipSnap()">Reset</button>
+                </div>
+              </div>
 
               <div id="stenoshala-dynamic-media-mount" style="position:relative;">
                 ${isYouTube && ytVideoId ? `
@@ -3556,7 +3954,7 @@ export function startAudioDictationTestById(id) {
                 `}
               </div>
 
-              <!-- Transport Controls + Synced WPM Pace -->
+              <!-- Transport Controls + Synced WPM Pace + Auto-Pause After N Words -->
               <div style="display: flex; flex-direction: column; gap: 10px; background: var(--background); padding: 12px; border-radius: 12px; border: 1px solid var(--border);">
                 <div style="display: flex; gap: 6px; flex-wrap: wrap; align-items: center;">
                   <button type="button" class="btn btn-success btn-sm" style="flex: 1; min-width: 82px;" onclick="playOrVerifyStenoshalaDictationAudio('play')"><i class="fa-solid fa-play"></i> Play</button>
@@ -3576,6 +3974,19 @@ export function startAudioDictationTestById(id) {
                     <button type="button" class="btn btn-sm btn-secondary" onclick="stepDictationWpmBy5(5)" style="padding: 4px 9px; font-size: 11px; font-weight: 800;">+5</button>
                     <span id="audio-wpm-sync-status-pill" class="mono-num" style="font-size: 11px; font-weight: 800; color: var(--primary); min-width: 56px; text-align: right;">${currentDictationWpm || 80} WPM</span>
                   </div>
+                </div>
+                <div style="display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; padding-top: 8px; border-top: 1px dashed var(--border);">
+                  <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
+                    <label for="dictation-pause-after-words-input" style="font-size:11.5px; font-weight:700; color:var(--secondary); margin:0;">
+                      <i class="fa-solid fa-hand" style="color:#d97706;"></i> Auto-Pause After
+                    </label>
+                    <input type="number" id="dictation-pause-after-words-input" min="0" max="10000" step="10" placeholder="Words (e.g. 100)" value="${window.__rpWordPauseState?.targetWords > 0 ? window.__rpWordPauseState.targetWords : ''}" onchange="setDictationAutoPauseWords(this.value)" style="width:118px; margin:0; padding:4px 8px; font-size:11.5px; font-weight:700; min-height:28px;">
+                    <button type="button" class="btn btn-sm btn-secondary" style="padding:2px 7px; min-height:26px; font-size:10.5px;" onclick="setDictationAutoPauseWords(50)">50w</button>
+                    <button type="button" class="btn btn-sm btn-secondary" style="padding:2px 7px; min-height:26px; font-size:10.5px;" onclick="setDictationAutoPauseWords(100)">100w</button>
+                    <button type="button" class="btn btn-sm btn-secondary" style="padding:2px 7px; min-height:26px; font-size:10.5px;" onclick="setDictationAutoPauseWords(200)">200w</button>
+                    <button type="button" class="btn btn-sm btn-secondary" style="padding:2px 7px; min-height:26px; font-size:10.5px;" onclick="setDictationAutoPauseWords(0)">Off</button>
+                  </div>
+                  <span id="dictation-word-pause-status" class="mono-num" style="font-size:11px; font-weight:800; color:var(--text-muted);">${window.__rpWordPauseState?.targetWords > 0 ? `0 / ${window.__rpWordPauseState.targetWords} words` : 'Off'}</span>
                 </div>
               </div>
 
@@ -3771,8 +4182,18 @@ export function startAudioDictationTestById(id) {
         window.rpAudioCacheManager.prepareAndPrebuffer(item, audioFileUrl, window.activeDictationTrackQueue, window.activeDictationTrackIndex);
       }
 
+      window.__rpOriginalDictationClip = { startSec: activeTrack.startSec || null, endSec: activeTrack.endSec || null };
+      window.__rpYtDictationPlaying = false;
+      stopWordPauseYouTubeTimer();
+      if (window.__rpWordPauseState) {
+        window.__rpWordPauseState.wordsElapsed = 0;
+        window.__rpWordPauseState.ttsWordsSpoken = 0;
+        window.__rpWordPauseState.pausedAtLimit = false;
+      }
+
       const dictAudioEl = document.getElementById('stenoshala-dictation-audio');
       if (dictAudioEl) {
+        bindWordPauseToHtml5Audio(dictAudioEl);
         if (typeof window.bindHtml5MediaClipBounds === 'function') {
           window.bindHtml5MediaClipBounds(dictAudioEl, activeTrack.startSec, activeTrack.endSec, () => {
             if (Array.isArray(window.activeDictationTrackQueue) && window.activeDictationTrackIndex + 1 < window.activeDictationTrackQueue.length) {
@@ -3966,6 +4387,7 @@ export function loadAndPlayCloudMediaInSynthesizer(autoPlayNow = true, preferAdm
       }
 
       if (mount) {
+        stopOtherDictationSources('none');
         if (mediaInfo.isYouTube && mediaInfo.ytVideoId) {
           mount.innerHTML = `
             <iframe id="stenoshala-youtube-audio" data-yt-id="${mediaInfo.ytVideoId}" src="https://www.youtube.com/embed/${mediaInfo.ytVideoId}?autoplay=${autoPlayNow ? '1' : '0'}&enablejsapi=1&vq=tiny&playsinline=1&controls=0&origin=${encodeURIComponent(window.location.origin)}" style="width:1px; height:1px; opacity:0; position:absolute; pointer-events:none; border:none;" allow="autoplay"></iframe>
@@ -3974,6 +4396,8 @@ export function loadAndPlayCloudMediaInSynthesizer(autoPlayNow = true, preferAdm
               <span style="font-size:11px; color:#059669; font-weight:800;">${autoPlayNow ? 'Playing Audio Now' : 'Ready — Click Play'}</span>
             </div>
           `;
+          window.__rpYtDictationPlaying = Boolean(autoPlayNow);
+          if (autoPlayNow) startWordPauseYouTubeTimer();
         } else {
           mount.innerHTML = `
             <audio id="stenoshala-dictation-audio" controls preload="metadata" data-video-converted-to-audio="${mediaInfo.isVideoConverted ? 'true' : 'false'}" controlsList="nodownload" oncontextmenu="return false;" style="width:100%; height:38px;" src="${mediaInfo.streamUrl}"></audio>
@@ -3983,6 +4407,7 @@ export function loadAndPlayCloudMediaInSynthesizer(autoPlayNow = true, preferAdm
           `;
           const audioEl = document.getElementById('stenoshala-dictation-audio');
           if (audioEl) {
+            bindWordPauseToHtml5Audio(audioEl);
             audioEl.onerror = () => {
               if (mediaInfo.isDrive) tryLoadDriveAudioIntoElement(rawUrl, 'stenoshala-dictation-audio');
             };
@@ -3990,6 +4415,7 @@ export function loadAndPlayCloudMediaInSynthesizer(autoPlayNow = true, preferAdm
               setSyncedTargetWpmPace(currentDictationWpm || 80);
             }
             if (autoPlayNow) {
+              audioEl.dataset.skipNextAutoBeep = 'true';
               audioEl.play().catch(() => {});
             }
           }
@@ -4113,6 +4539,14 @@ export function startTtsDictationSpeech(options = {}) {
       currentDictationWpm = targetWpm;
 
       if (!skipAutoBeep) {
+        if (window.__rpPreBeepInProgress) return;
+        const dictAudioNow = document.getElementById('stenoshala-dictation-audio');
+        if (voiceMode === 'cloud_url' && !forceSpeechSynthesis && dictAudioNow && !dictAudioNow.paused && !dictAudioNow.ended) {
+          return;
+        }
+        if ((voiceMode === 'human' || voiceMode === 'computer' || forceSpeechSynthesis) && 'speechSynthesis' in window && window.speechSynthesis.speaking && !window.speechSynthesis.paused) {
+          return;
+        }
         playPreAudioStartAutoBeep(() => {
           startTtsDictationSpeech({ forceSpeechSynthesis, skipAutoBeep: true });
         });
@@ -4128,7 +4562,7 @@ export function startTtsDictationSpeech(options = {}) {
           window.lastRecordedSynthAudioBlobUrl
         );
         if (hasCloudMediaUrl) {
-          if ('speechSynthesis' in window) window.speechSynthesis.cancel();
+          stopOtherDictationSources('html5');
           loadAndPlayCloudMediaInSynthesizer(true);
           return;
         }
@@ -4136,11 +4570,13 @@ export function startTtsDictationSpeech(options = {}) {
 
       // Mode 4: Recorded Mic Audio
       if (voiceMode === 'record_mic') {
-        if ('speechSynthesis' in window) window.speechSynthesis.cancel();
+        stopOtherDictationSources('html5');
         if (window.lastRecordedSynthAudioBlobUrl) {
           const audioEl = document.getElementById('stenoshala-dictation-audio');
           if (audioEl) {
+            bindWordPauseToHtml5Audio(audioEl);
             setSyncedTargetWpmPace(targetWpm);
+            audioEl.dataset.skipNextAutoBeep = 'true';
             audioEl.play().catch(() => {});
             if (statusBadge) {
               statusBadge.style.color = '#10b981';
@@ -4163,7 +4599,13 @@ export function startTtsDictationSpeech(options = {}) {
         showToast('No master passage text found for auto-generating voice dictation.');
         return;
       }
+      stopOtherDictationSources('tts');
       window.speechSynthesis.cancel();
+      if (window.__rpWordPauseState) {
+        window.__rpWordPauseState.ttsWordsSpoken = 0;
+        window.__rpWordPauseState.wordsElapsed = 0;
+        window.__rpWordPauseState.pausedAtLimit = false;
+      }
 
       const punctModeSel = document.getElementById('tts-punctuation-pause-mode-select');
       const punctPauseMode = punctModeSel ? punctModeSel.value : (window.customPunctuationDictationMode || 'off');
@@ -4259,6 +4701,24 @@ export function startTtsDictationSpeech(options = {}) {
       }
 
       utterance.rate = Math.max(0.45, Math.min(3.15, Number((targetWpm / 80).toFixed(2))));
+
+      utterance.onboundary = (ev) => {
+        if (ev && ev.name && ev.name !== 'word') return;
+        const st = window.__rpWordPauseState;
+        if (!st || !st.targetWords || st.targetWords <= 0) return;
+        st.ttsWordsSpoken = (st.ttsWordsSpoken || 0) + 1;
+        st.wordsElapsed = st.ttsWordsSpoken;
+        if (st.ttsWordsSpoken >= st.targetWords) {
+          st.ttsWordsSpoken = 0;
+          st.wordsElapsed = 0;
+          st.pausedAtLimit = true;
+          try { window.speechSynthesis.pause(); } catch (e) {}
+          updateDictationWordPauseStatusUI(`⏸ Paused at ${st.targetWords}w — click Play`, true);
+          if (typeof showToast === 'function') showToast(`⏸️ Voice paused after ${st.targetWords} words. Click Play to continue.`);
+        } else {
+          updateDictationWordPauseStatusUI();
+        }
+      };
 
       utterance.onstart = () => {
         if (statusBadge) {

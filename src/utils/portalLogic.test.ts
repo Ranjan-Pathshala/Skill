@@ -25,6 +25,10 @@ import {
   parseBooleanFlag,
   resolveAllowedStudentPortalTabs,
   shouldTriggerAntiScreenshotCurtain,
+  parseAdminPermissionConfig,
+  encodeAdminPermissionConfig,
+  canAdminUploadMaterialScope,
+  matchesMultiBatchTarget,
 } from './permissions.ts';
 import {
   computeDiscountedFee,
@@ -532,6 +536,52 @@ test('shouldTriggerAntiScreenshotCurtain avoids blinding admins or inputs while 
     true,
   );
 });
+
+test('admin upload permissions encode/parse cleanly and enforce material type and batch upload scopes', () => {
+  const encoded = encodeAdminPermissionConfig(
+    ['content', 'livetests'],
+    ['pdf', 'audio'],
+    ['SSC 80 WPM', 'High Court 100 WPM'],
+  );
+  assert.equal(encoded, 'content,livetests;TYPES=pdf,audio;BATCHES=SSC 80 WPM,High Court 100 WPM');
+
+  const parsed = parseAdminPermissionConfig(encoded);
+  assert.deepEqual(parsed.subtabs, ['content', 'livetests']);
+  assert.deepEqual(parsed.uploadTypes, ['pdf', 'audio']);
+  assert.deepEqual(parsed.uploadBatches, ['SSC 80 WPM', 'High Court 100 WPM']);
+
+  // Allowed upload within permitted type & permitted multi-batch
+  assert.equal(
+    canAdminUploadMaterialScope(encoded, 'pdf', 'SSC 80 WPM, High Court 100 WPM', 'admin').allowed,
+    true,
+  );
+  // Blocked upload for disallowed material type
+  assert.equal(
+    canAdminUploadMaterialScope(encoded, 'cbttest', 'SSC 80 WPM', 'admin').allowed,
+    false,
+  );
+  // Blocked upload for ALL batches when restricted to specific batches
+  assert.equal(
+    canAdminUploadMaterialScope(encoded, 'audio', 'ALL', 'admin').allowed,
+    false,
+  );
+  // Blocked upload when one batch in a multi-batch target is outside scope
+  assert.equal(
+    canAdminUploadMaterialScope(encoded, 'audio', 'SSC 80 WPM, Unauthorized Batch', 'admin').allowed,
+    false,
+  );
+  // Superadmin always bypasses upload restrictions
+  assert.equal(
+    canAdminUploadMaterialScope(encoded, 'cbttest', 'ALL', 'superadmin').allowed,
+    true,
+  );
+
+  // Multi-batch material target matching
+  assert.equal(matchesMultiBatchTarget('SSC 80 WPM', 'High Court 100 WPM, SSC 80 WPM'), true);
+  assert.equal(matchesMultiBatchTarget('RP-Trail', 'High Court 100 WPM, SSC 80 WPM'), false);
+  assert.equal(matchesMultiBatchTarget('RP-Trail', 'ALL'), true);
+});
+
 
 
 

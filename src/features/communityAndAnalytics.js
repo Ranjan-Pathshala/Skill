@@ -2668,21 +2668,81 @@ export let cachedLeaderboardBatches = [];
 
 export let lastLeaderboardFetchKey = '';
 
-export function getCurrentUserAssignedBatchesList() {
+export function getCurrentUserBatchValidityStatus(cuArg) {
+    const cu = cuArg || window.currentUser || (typeof portalState.currentUser !== 'undefined' ? portalState.currentUser : null);
+    if (!cu) return { expired: false, validUntil: '' };
+    const roleLow = String(cu.role || cu.Role || '').toLowerCase().trim();
+    if (roleLow === 'admin' || roleLow === 'superadmin') return { expired: false, validUntil: '' };
+    const todayIso = (typeof getLocalDateString === 'function') ? getLocalDateString() : new Date().toISOString().slice(0, 10);
+
+    const checkDateExpired = (rawStr) => {
+      const s = String(rawStr || '').trim();
+      if (!s || s === '-') return { expired: false, iso: '' };
+      if (/^\d{4}-\d{2}-\d{2}/.test(s)) {
+        const iso = s.slice(0, 10);
+        return { expired: iso < todayIso, iso };
+      }
+      const d = new Date(s);
+      if (!isNaN(d.getTime())) {
+        const iso = d.toISOString().slice(0, 10);
+        return { expired: iso < todayIso, iso };
+      }
+      return { expired: false, iso: '' };
+    };
+
+    const enrollCandidate = cu.enrollmentValidUntil || cu.EnrollmentValidUntil || cu.BatchValidUntil || (cu.preferences && (cu.preferences.enrollmentValidUntil || cu.preferences.validityUntil)) || '';
+    const enrollChk = checkDateExpired(enrollCandidate);
+    if (enrollChk.expired) return { expired: true, validUntil: enrollChk.iso };
+
+    if (cu.autoSwitchedToFreeTier || cu.AutoSwitchedToFreeTier) {
+      return { expired: true, validUntil: enrollChk.iso || '' };
+    }
+
+    const uid = String(cu.userId || cu.UserID || '').trim();
+    if (uid) {
+      try {
+        const adminValMap = JSON.parse(localStorage.getItem('rp_admin_user_validity_map_v1') || '{}');
+        const label = String(adminValMap[uid] || '');
+        if (/expired/i.test(label)) {
+          const m = label.match(/(\d{4}-\d{2}-\d{2})/);
+          return { expired: true, validUntil: m ? m[1] : '' };
+        }
+      } catch (e) {}
+    }
+
+    if (roleLow === 'member') {
+      const memChk = checkDateExpired(cu.membershipValidUntil || cu.MembershipValidUntil || '');
+      if (memChk.expired) return { expired: true, validUntil: memChk.iso };
+    }
+    return { expired: false, validUntil: enrollChk.iso || '' };
+  }
+
+export function getCurrentUserAssignedBatchesList(includeExpiredPaidBatches = false) {
     const cu = window.currentUser || (typeof portalState.currentUser !== 'undefined' ? portalState.currentUser : null);
     if (!cu) return ['RP-Trail'];
     const uid = String(cu.userId || '').trim();
     const raw = String(cu.batch || cu.Batch || '').trim();
+    const roleLow = String(cu.role || cu.Role || '').toLowerCase().trim();
+    const isAdminOrSuper = roleLow === 'admin' || roleLow === 'superadmin';
     let list = [];
     if (typeof getUserAssignedBatchesList === 'function') {
       list = getUserAssignedBatchesList(uid, raw) || [];
     } else {
       list = raw.split(',').map((s) => s.trim()).filter((s) => s && s !== '-');
     }
-    const normalized = list
-      .map((b) => (!b || b === '-' || b.toLowerCase() === 'general batch' || b.toLowerCase() === 'free tier') ? 'RP-Trail' : b)
-      .filter(Boolean);
-    return normalized.length > 0 ? Array.from(new Set(normalized)) : ['RP-Trail'];
+    const normalized = Array.from(new Set(
+      list
+        .map((b) => (!b || b === '-' || b.toLowerCase() === 'general batch' || b.toLowerCase() === 'free tier') ? 'RP-Trail' : b)
+        .filter(Boolean)
+    ));
+    if (!isAdminOrSuper && !includeExpiredPaidBatches) {
+      const valStatus = getCurrentUserBatchValidityStatus(cu);
+      if (valStatus.expired) {
+        // Paid batch validity has ended — strip all expired paid batches so expired batch details are never shown
+        return ['RP-Trail'];
+      }
+    }
+    return normalized.length > 0 ? normalized : ['RP-Trail'];
   }
 
 export function getCurrentUserPrimaryBatch() {
@@ -2860,14 +2920,43 @@ window.renderBatchLeaderboardTab = async function (forceServerFetch = false) {
 
     const cuRole = (typeof portalState.currentUser !== 'undefined' && portalState.currentUser) ? String(portalState.currentUser.role || '').toLowerCase() : 'user';
     const isAdminOrSuper = cuRole === 'admin' || cuRole === 'superadmin';
-    const myBatches = getCurrentUserAssignedBatchesList();
+    const validityStatus = getCurrentUserBatchValidityStatus(portalState.currentUser);
+    const allAssignedIncludingExpired = getCurrentUserAssignedBatchesList(true);
+    const hadPaidBatch = allAssignedIncludingExpired.some(b => b.toLowerCase() !== 'rp-trail');
+
+    // If user's paid batch validity has ended, block expired paid batch leaderboard details immediately
+    if (!isAdminOrSuper && validityStatus.expired && hadPaidBatch) {
+      if (batchSel) {
+        batchSel.innerHTML = '<option value="EXPIRED">Batch Validity Expired</option>';
+        batchSel.value = 'EXPIRED';
+      }
+      if (kpiStrip) kpiStrip.innerHTML = '';
+      if (podiumEl) podiumEl.innerHTML = '';
+      if (headingEl) headingEl.textContent = 'Batch Leaderboard Locked (Validity Ended)';
+      if (metaEl) metaEl.textContent = validityStatus.validUntil ? `Expired on ${validityStatus.validUntil}` : 'Validity ended';
+      tableMount.innerHTML = `
+        <div style="padding: 28px 20px; text-align: center; border-radius: 12px; border: 1px dashed #f59e0b; background: rgba(245,158,11,0.08); display: flex; flex-direction: column; align-items: center; gap: 10px;">
+          <i class="fa-solid fa-lock" style="font-size: 26px; color: #d97706;"></i>
+          <div style="font-size: 15px; font-weight: 800; color: var(--secondary);">Your Batch Validity Has Ended${validityStatus.validUntil ? ` (${escapeHtml(validityStatus.validUntil)})` : ''}</div>
+          <p style="margin: 0; font-size: 12.5px; color: var(--text-muted); max-width: 460px; line-height: 1.5;">
+            Expired batch details and peer leaderboard standings are hidden once validity ends. Renew your batch pass to restore full access to your batch leaderboard.
+          </p>
+          <button type="button" class="btn btn-primary btn-sm" onclick="navigateTo('buy-plans')">
+            <i class="fa-solid fa-crown"></i> Renew Batch / View Plans
+          </button>
+        </div>
+      `;
+      return;
+    }
+
+    const myBatches = getCurrentUserAssignedBatchesList(false);
     const myBatch = myBatches[0] || 'RP-Trail';
 
     const daysWindow = Number(winSel ? winSel.value : 30) || 30;
     let selectedBatch = batchSel ? batchSel.value : 'MY_BATCH';
     let effectiveBatch = selectedBatch === 'MY_BATCH' ? myBatch : selectedBatch;
 
-    // Strict Batch Isolation (#6): Non-admin users can ONLY view batches they are enrolled in
+    // Strict Batch Isolation (#6): Non-admin users can ONLY view active valid batches they are enrolled in
     if (!isAdminOrSuper) {
       const allowedLower = myBatches.map((b) => b.toLowerCase());
       if (!effectiveBatch || effectiveBatch === 'ALL' || !allowedLower.includes(effectiveBatch.toLowerCase())) {

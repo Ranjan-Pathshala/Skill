@@ -12,6 +12,7 @@ import { ALL_STUDENT_PORTAL_TABS, TAB_DISPLAY_META, evaluateMaintenanceWindowCli
 import { getDashboardCustomBannerConfig, getDateSpecificBannersMap, renderDailyPracticeGoalUI, renderDashboardCustomBanner, renderHelpAdminContacts, renderPromoBanner, saveDashboardCustomBannerConfig, saveDateSpecificBannersMap, setupAuthenticatedUI, syncProfileTabUI } from './dashboardAndProfile.js';
 import { extractYouTubeVideoId, populateLiveTestMaterialOptions, renderAdminEvaluationRulesTable, renderAdminLiveTestsTable, saveScheduledLiveTestsList } from './mediaAndDictation.js';
 import { escapeHtml, formatLocalDate, getLocalDateString, normalizeMediaClipTimeValue } from '../utils/formatting.ts';
+import { ALL_ADMIN_UPLOAD_TYPES, canAdminUploadMaterialScope, encodeAdminPermissionConfig, normalizeBatchList, normalizeUploadMaterialTypeKey, parseAdminPermissionConfig } from '../utils/permissions.ts';
 import { initLearningTypingTutor } from './videoAndTutor.js';
 import { getUniversalUrl } from './typingAndEvaluation.js';
 
@@ -208,6 +209,89 @@ window.streamAdminCollectionOneByOne = async function (collection) {
   });
 };
 
+const ADMIN_UPLOAD_PERMS_MAP_KEY = 'rp_admin_upload_perms_map_v1';
+
+export function getSavedAdminUploadPermsMap() {
+  try {
+    const raw = localStorage.getItem(ADMIN_UPLOAD_PERMS_MAP_KEY);
+    const parsed = raw ? JSON.parse(raw) : {};
+    return (parsed && typeof parsed === 'object') ? parsed : {};
+  } catch (e) {
+    return {};
+  }
+}
+
+export function saveAdminUploadPermsForUser(userId, encodedAdminPerms, uploadTypes = 'ALL', uploadBatches = 'ALL') {
+  try {
+    if (!userId) return;
+    const map = getSavedAdminUploadPermsMap();
+    map[String(userId).trim()] = {
+      encoded: String(encodedAdminPerms || 'ALL'),
+      uploadTypes: uploadTypes,
+      uploadBatches: uploadBatches,
+      updatedAt: Date.now()
+    };
+    localStorage.setItem(ADMIN_UPLOAD_PERMS_MAP_KEY, JSON.stringify(map));
+  } catch (e) {}
+}
+
+export function getEffectiveAdminRawPermissionsString(userObj = null) {
+  const u = userObj || portalState.currentUser;
+  if (!u) return 'ALL';
+  const uid = String(u.userId || u.UserID || '').trim();
+  const baseRaw = String(u.adminPermissions ?? u.AdminPermissions ?? '').trim();
+  const hasExplicitUploadScope = /;(TYPES|BATCHES)=/i.test(baseRaw);
+  if (hasExplicitUploadScope) return baseRaw;
+
+  // Merge explicit separate fields if backend returns them
+  const explicitTypes = u.adminUploadTypes ?? u.AdminUploadTypes;
+  const explicitBatches = u.adminUploadBatches ?? u.AdminUploadBatches;
+  if (explicitTypes || explicitBatches) {
+    const parsedBase = parseAdminPermissionConfig(baseRaw || 'ALL');
+    const typesVal = (!explicitTypes || String(explicitTypes).toUpperCase() === 'ALL')
+      ? 'ALL'
+      : String(explicitTypes).split(',').map(s => s.trim()).filter(Boolean);
+    const batchesVal = (!explicitBatches || String(explicitBatches).toUpperCase() === 'ALL')
+      ? 'ALL'
+      : String(explicitBatches).split(',').map(s => s.trim()).filter(Boolean);
+    return encodeAdminPermissionConfig(parsedBase.subtabs, typesVal, batchesVal);
+  }
+
+  // Fallback to locally stored Superadmin granular upload scope for this userId
+  if (uid) {
+    const map = getSavedAdminUploadPermsMap();
+    const saved = map[uid];
+    if (saved && saved.encoded) {
+      const parsedBase = parseAdminPermissionConfig(baseRaw || saved.encoded);
+      const parsedSaved = parseAdminPermissionConfig(saved.encoded);
+      return encodeAdminPermissionConfig(
+        baseRaw ? parsedBase.subtabs : parsedSaved.subtabs,
+        parsedSaved.uploadTypes,
+        parsedSaved.uploadBatches
+      );
+    }
+  }
+  return baseRaw || 'ALL';
+}
+
+export function getAllowedAdminUploadTypesForCurrentUser() {
+  if (!portalState.currentUser) return [];
+  const role = String(portalState.currentUser.role || '').toLowerCase();
+  if (role === 'superadmin') return 'ALL';
+  if (role !== 'admin') return [];
+  const parsed = parseAdminPermissionConfig(getEffectiveAdminRawPermissionsString(portalState.currentUser));
+  return parsed.uploadTypes;
+}
+
+export function getAllowedAdminUploadBatchesForCurrentUser() {
+  if (!portalState.currentUser) return [];
+  const role = String(portalState.currentUser.role || '').toLowerCase();
+  if (role === 'superadmin') return 'ALL';
+  if (role !== 'admin') return [];
+  const parsed = parseAdminPermissionConfig(getEffectiveAdminRawPermissionsString(portalState.currentUser));
+  return parsed.uploadBatches;
+}
+
 export function getAllowedAdminSubtabsForCurrentUser() {
   if (!portalState.currentUser) return [];
   const role = String(portalState.currentUser.role || '').toLowerCase();
@@ -215,14 +299,65 @@ export function getAllowedAdminSubtabsForCurrentUser() {
   if (role === 'superadmin') return allTabs;
   if (role !== 'admin') return [];
 
-  const rawPerms = String(portalState.currentUser.adminPermissions ?? portalState.currentUser.AdminPermissions ?? 'ALL').trim();
-  if (!rawPerms || rawPerms.toUpperCase() === 'ALL' || rawPerms === '*') return allTabs;
-  const parsed = rawPerms.split(',').map(s => s.trim()).filter(p => p && p !== 'analytics');
-  if (parsed.some(p => p.toUpperCase() === 'ALL' || p === '*')) return allTabs;
+  const parsedCfg = parseAdminPermissionConfig(getEffectiveAdminRawPermissionsString(portalState.currentUser));
+  if (parsedCfg.subtabs === 'ALL') return allTabs;
+  const parsed = [...parsedCfg.subtabs];
   if ((parsed.includes('users') || parsed.includes('content')) && !parsed.includes('fees')) {
     parsed.push('fees');
   }
   return parsed;
+}
+
+export function applyAdminUploadScopeRestrictions() {
+  if (!portalState.currentUser) return;
+  const role = String(portalState.currentUser.role || '').toLowerCase();
+  const typeSelect = document.getElementById('adm-upload-type');
+  const noticeEl = document.getElementById('admin-upload-scope-notice');
+  const submitBtn = document.getElementById('adm-upload-submit-btn');
+
+  const allowedTypes = getAllowedAdminUploadTypesForCurrentUser();
+  const allowedBatches = getAllowedAdminUploadBatchesForCurrentUser();
+
+  if (typeSelect) {
+    let firstAllowedVal = '';
+    let currentAllowed = false;
+    Array.from(typeSelect.options).forEach(opt => {
+      const optNorm = normalizeUploadMaterialTypeKey(opt.value);
+      const isPermitted = role === 'superadmin' || allowedTypes === 'ALL' || (Array.isArray(allowedTypes) && allowedTypes.includes(optNorm));
+      opt.disabled = !isPermitted;
+      opt.hidden = !isPermitted;
+      opt.style.display = isPermitted ? '' : 'none';
+      if (isPermitted) {
+        if (!firstAllowedVal) firstAllowedVal = opt.value;
+        if (opt.value === typeSelect.value) currentAllowed = true;
+      }
+    });
+    if (!currentAllowed && firstAllowedVal) {
+      typeSelect.value = firstAllowedVal;
+    }
+  }
+
+  const noTypeAccess = role === 'admin' && Array.isArray(allowedTypes) && allowedTypes.length === 0;
+  const noBatchAccess = role === 'admin' && Array.isArray(allowedBatches) && allowedBatches.length === 0;
+  if (submitBtn) {
+    submitBtn.disabled = Boolean(noTypeAccess || noBatchAccess);
+  }
+
+  if (noticeEl) {
+    if (role === 'admin' && (allowedTypes !== 'ALL' || allowedBatches !== 'ALL')) {
+      const typesLabel = allowedTypes === 'ALL'
+        ? 'All Material Types'
+        : (allowedTypes.length > 0 ? allowedTypes.map(t => t.toUpperCase()).join(', ') : 'None');
+      const batchesLabel = allowedBatches === 'ALL'
+        ? 'All Batches'
+        : (allowedBatches.length > 0 ? allowedBatches.join(', ') : 'None');
+      noticeEl.style.display = 'block';
+      noticeEl.innerHTML = `<i class="fa-solid fa-user-lock" style="color: var(--primary);"></i> <strong>Upload Scope (Assigned by Superadmin):</strong> Material Types: <code>${escapeHtml(typesLabel)}</code> &bull; Batches: <code>${escapeHtml(batchesLabel)}</code>`;
+    } else {
+      noticeEl.style.display = 'none';
+      noticeEl.innerHTML = '';
+    }
+  }
 }
 
 export function applyAdminTabPermissions() {
@@ -232,6 +367,12 @@ export function applyAdminTabPermissions() {
 
   const role = String(portalState.currentUser.role || '').toLowerCase();
   const allowed = getAllowedAdminSubtabsForCurrentUser();
+  const allowedTypes = getAllowedAdminUploadTypesForCurrentUser();
+  const allowedBatches = getAllowedAdminUploadBatchesForCurrentUser();
+
+  const uploadScopeSuffix = role === 'admin' && (allowedTypes !== 'ALL' || allowedBatches !== 'ALL')
+    ? ` &bull; Upload Types: <code>${escapeHtml(allowedTypes === 'ALL' ? 'ALL' : (allowedTypes.join(', ').toUpperCase() || 'NONE'))}</code> &bull; Upload Batches: <code>${escapeHtml(allowedBatches === 'ALL' ? 'ALL' : (allowedBatches.join(', ') || 'NONE'))}</code>`
+    : '';
 
   if (banner) {
     banner.style.display = 'flex';
@@ -242,19 +383,20 @@ export function applyAdminTabPermissions() {
         badgeEl.style.background = '#7c3aed';
         badgeEl.style.color = '#ffffff';
         badgeEl.innerText = '👑 SUPERADMIN';
-        summaryEl.innerHTML = 'Full Administrative Access (Can manage Admins & Subtab Permissions)';
+        summaryEl.innerHTML = 'Full Administrative Access (Can manage Admins, Subtabs & Granular Upload Permissions)';
       } else {
         badgeEl.style.background = '#0284c7';
         badgeEl.style.color = '#ffffff';
         badgeEl.innerText = '🛡️ ADMIN';
-        summaryEl.innerHTML = `Permitted Subtabs: <code>${allowed.join(', ').toUpperCase()}</code> (Assigned by Superadmin)`;
+        summaryEl.innerHTML = `Permitted Subtabs: <code>${allowed.join(', ').toUpperCase()}</code>${uploadScopeSuffix} (Assigned by Superadmin)`;
       }
     } else if (role === 'superadmin') {
-      banner.innerHTML = `<i class="fa-solid fa-crown" style="color:#f59e0b;"></i> <strong>SUPERADMIN ACCESS:</strong> You have full access to all Admin tabs and can assign Admin roles & granular subtab permissions under <strong>Manage Users</strong>.`;
+      banner.innerHTML = `<i class="fa-solid fa-crown" style="color:#f59e0b;"></i> <strong>SUPERADMIN ACCESS:</strong> You have full access to all Admin tabs and can assign Admin roles & granular subtab/upload permissions under <strong>Manage Users</strong>.`;
     } else {
-      banner.innerHTML = `<i class="fa-solid fa-user-shield"></i> <strong>ADMIN ACCESS:</strong> Permitted Admin Subtabs: <code>${allowed.join(', ').toUpperCase()}</code> (Assigned by Superadmin)`;
+      banner.innerHTML = `<i class="fa-solid fa-user-shield"></i> <strong>ADMIN ACCESS:</strong> Permitted Admin Subtabs: <code>${allowed.join(', ').toUpperCase()}</code>${uploadScopeSuffix} (Assigned by Superadmin)`;
     }
   }
+  applyAdminUploadScopeRestrictions();
 
   let firstAllowedTab = null;
   let firstAllowedBtn = null;
@@ -1469,21 +1611,27 @@ export function evaluateClientMemberBatchAccess(userObj, targetBatch) {
     }
 
 export function userHasBatchAssigned(userId, targetBatch, fallbackFromRecord = '') {
-      if (!targetBatch || targetBatch === 'ALL' || targetBatch === 'ALL_BATCHES') return true;
-      // Evaluate granular Member Batch Access Scope (Past / Current / Upcoming / Custom)
-      if (portalState.currentUser && String(portalState.currentUser.userId) === String(userId)) {
-        if (evaluateClientMemberBatchAccess(portalState.currentUser, targetBatch)) {
-          return true;
-        }
-      } else if (portalState.adminData && Array.isArray(portalState.adminData.users)) {
-        const matchedUser = portalState.adminData.users.find(u => String(u.UserID || u.userId) === String(userId));
-        if (matchedUser && evaluateClientMemberBatchAccess(matchedUser, targetBatch)) {
-          return true;
-        }
+      const targetList = normalizeBatchList(targetBatch);
+      if (
+        targetList.length === 0 ||
+        targetList.some(tb => ['all', 'all_batches', 'public', 'everyone', '-', 'none'].includes(tb.toLowerCase()))
+      ) {
+        return true;
+      }
+      // Evaluate granular Member Batch Access Scope (Past / Current / Upcoming / Custom) across ANY of the target batches
+      const matchedUser = (portalState.currentUser && String(portalState.currentUser.userId) === String(userId))
+        ? portalState.currentUser
+        : ((portalState.adminData && Array.isArray(portalState.adminData.users))
+            ? portalState.adminData.users.find(u => String(u.UserID || u.userId) === String(userId))
+            : null);
+
+      if (matchedUser && targetList.some(tb => evaluateClientMemberBatchAccess(matchedUser, tb))) {
+        return true;
       }
       const list = getUserAssignedBatchesList(userId, fallbackFromRecord);
       if (list.includes('ALL_BATCHES')) return true;
-      return list.some(b => b.toLowerCase() === String(targetBatch).trim().toLowerCase());
+      const userSet = new Set(list.map(b => b.toLowerCase()));
+      return targetList.some(tb => userSet.has(tb.toLowerCase()));
     }
 
 export function filterAdminBatchChipsBar() {
@@ -3670,12 +3818,42 @@ export function populateAllBatchSelectDropdowns() {
         if ([...userFilterSel.options].some(o => o.value === prevVal)) userFilterSel.value = prevVal;
       }
 
-      const uploadBatchSel = document.getElementById('adm-upload-batch');
-      if (uploadBatchSel) {
-        const prevVal = uploadBatchSel.value || 'ALL';
-        uploadBatchSel.innerHTML = `<option value="ALL">🌐 All Batches (Available to All Students)</option>` +
-          batches.map(b => `<option value="${b}">👥 ${b}</option>`).join('');
-        if ([...uploadBatchSel.options].some(o => o.value === prevVal)) uploadBatchSel.value = prevVal;
+      const uploadBatchHidden = document.getElementById('adm-upload-batch');
+      const uploadBatchesGrid = document.getElementById('adm-upload-batches-checkbox-grid');
+      const prevUploadBatchVal = uploadBatchHidden ? (uploadBatchHidden.value || 'ALL') : 'ALL';
+      const allowedUploadBatches = getAllowedAdminUploadBatchesForCurrentUser();
+      const canUseAllBatches = allowedUploadBatches === 'ALL';
+      const permittedBatches = canUseAllBatches
+        ? batches
+        : batches.filter(b => Array.isArray(allowedUploadBatches) && allowedUploadBatches.some(ab => ab.toLowerCase() === String(b).toLowerCase()));
+
+      if (uploadBatchesGrid) {
+        const prevSelectedList = normalizeBatchList(prevUploadBatchVal);
+        const prevIsAll = canUseAllBatches && (
+          prevSelectedList.length === 0 ||
+          prevSelectedList.some(b => ['all', 'all_batches'].includes(b.toLowerCase()))
+        );
+        const prevLowerSet = new Set(prevSelectedList.map(b => b.toLowerCase()));
+
+        let chipsHtml = '';
+        if (canUseAllBatches) {
+          chipsHtml += `<label style="display:inline-flex; align-items:center; gap:6px; font-size:12px; font-weight:700; cursor:pointer; padding:5px 10px; border-radius:8px; background:var(--surface); border:1px solid var(--border);"><input type="checkbox" class="adm-upload-batch-chk" value="ALL" ${prevIsAll ? 'checked' : ''} onchange="syncAdminUploadBatchCheckboxes(this)"> 🌐 All Batches (Everyone)</label>`;
+        }
+        if (permittedBatches.length === 0 && !canUseAllBatches) {
+          chipsHtml += `<span style="font-size:12px; color:#dc2626; font-weight:700;"><i class="fa-solid fa-ban"></i> No upload batches permitted by Superadmin.</span>`;
+        } else {
+          chipsHtml += permittedBatches.map((b, idx) => {
+            const safeB = escapeHtml(b);
+            const checked = !prevIsAll && (prevLowerSet.has(String(b).toLowerCase()) || (!canUseAllBatches && prevLowerSet.size === 0 && idx === 0));
+            return `<label style="display:inline-flex; align-items:center; gap:6px; font-size:12px; font-weight:700; cursor:pointer; padding:5px 10px; border-radius:8px; background:var(--surface); border:1px solid var(--border);"><input type="checkbox" class="adm-upload-batch-chk" value="${safeB}" ${checked ? 'checked' : ''} onchange="syncAdminUploadBatchCheckboxes(this)"> 👥 ${safeB}</label>`;
+          }).join('');
+        }
+        uploadBatchesGrid.innerHTML = chipsHtml;
+        syncAdminUploadBatchCheckboxes(null);
+      } else if (uploadBatchHidden && uploadBatchHidden.tagName === 'SELECT') {
+        uploadBatchHidden.innerHTML = (canUseAllBatches ? `<option value="ALL">🌐 All Batches (Available to All Students)</option>` : '') +
+          permittedBatches.map(b => `<option value="${escapeHtml(b)}">👥 ${escapeHtml(b)}</option>`).join('');
+        if ([...uploadBatchHidden.options].some(o => o.value === prevUploadBatchVal)) uploadBatchHidden.value = prevUploadBatchVal;
       }
 
       const liveBatchSel = document.getElementById('live-test-target-batch');
@@ -4235,6 +4413,9 @@ export function renderAdminUsers() {
           const isPassHashed = Boolean(u.PasswordIsHashed) && !visiblePass;
           const isAutoFreeTier = Boolean(u.AutoSwitchedToFreeTier || userBatchesList.every(b => String(b || '').toLowerCase() === 'rp-trail'));
           const safeUidAttr = uId.replace(/\\/g, '\\\\').replace(/'/g, "\\'").replace(/"/g, '&quot;');
+          const safePermsAttr = String(uPerms || 'ALL').replace(/\\/g, '\\\\').replace(/'/g, "\\'").replace(/"/g, '&quot;');
+          const safeStudentPermsAttr = String(uStudentPerms || 'ALL').replace(/\\/g, '\\\\').replace(/'/g, "\\'").replace(/"/g, '&quot;');
+          const parsedRowAdminPerms = uRole === 'admin' ? parseAdminPermissionConfig(getEffectiveAdminRawPermissionsString(u)) : null;
           const parentPreviewName = String(u.ParentName || u.parentName || '').trim();
           const parentPreviewMobile = String(u.ParentMobile || u.parentMobile || '').trim();
           const feeStatusLabel = String(u.FeeStatus || u.feeStatus || '').trim();
@@ -4296,7 +4477,7 @@ export function renderAdminUsers() {
                 <span><i class="fa-solid fa-calendar-check"></i> <strong id="user-validity-badge-${safeEscape(uId)}">${safeEscape(safeGetValidity(u))}</strong></span>
                 <button type="button" class="btn btn-sm btn-secondary" style="padding:1px 6px; font-size:9.5px; font-weight:700;" onclick="promptAdminQuickExtendUserValidity('${safeUidAttr}', '${safeNameAttr}')">Edit Validity</button>
               </div>
-              ${uRole === 'admin' ? `<div style="font-size:10px; color:var(--primary); font-weight:700; margin-top:1px;">Admin: ${safeEscape(uPerms || 'ALL')}</div>` : ''}
+              ${uRole === 'admin' && parsedRowAdminPerms ? `<div style="font-size:10px; color:var(--primary); font-weight:700; margin-top:1px;">Admin Subtabs: ${safeEscape(parsedRowAdminPerms.subtabs === 'ALL' ? 'ALL' : parsedRowAdminPerms.subtabs.join(', '))} &bull; Upload Types: ${safeEscape(parsedRowAdminPerms.uploadTypes === 'ALL' ? 'ALL' : (parsedRowAdminPerms.uploadTypes.join(', ').toUpperCase() || 'NONE'))} &bull; Batches: ${safeEscape(parsedRowAdminPerms.uploadBatches === 'ALL' ? 'ALL' : (parsedRowAdminPerms.uploadBatches.join(', ') || 'NONE'))}</div>` : ''}
             </td>
             <td style="word-break:break-all;">
               <div>${safeEscape(uEmail)}</div>
@@ -4316,7 +4497,7 @@ export function renderAdminUsers() {
               </div>
             </td>
             <td>
-              <select class="form-control" style="padding:4px 8px; min-height:30px; font-size:12px; font-weight:700; margin:0;" onchange="handleUserRoleSelectChange('${safeUidAttr}', this.value, '${uStatus}', '${safeNameAttr}', '${uPerms}', '${uStudentPerms}')" ${(!isSuperAdmin && (uRole === 'admin' || uRole === 'superadmin')) ? 'disabled title="Only Superadmin can modify Admin/Superadmin roles"' : ''}>
+              <select class="form-control" style="padding:4px 8px; min-height:30px; font-size:12px; font-weight:700; margin:0;" onchange="handleUserRoleSelectChange('${safeUidAttr}', this.value, '${uStatus}', '${safeNameAttr}', '${safePermsAttr}', '${safeStudentPermsAttr}')" ${(!isSuperAdmin && (uRole === 'admin' || uRole === 'superadmin')) ? 'disabled title="Only Superadmin can modify Admin/Superadmin roles"' : ''}>
                 <option value="user" ${uRole==='user'?'selected':''}>User</option>
                 <option value="member" ${uRole==='member'?'selected':''}>Member</option>
                 <option value="admin" ${uRole==='admin'?'selected':''}>Admin</option>
@@ -4337,7 +4518,7 @@ export function renderAdminUsers() {
               })() : ''}
             </td>
             <td>
-              <select class="form-control" style="padding:4px 8px; min-height:30px; font-size:12px; font-weight:700; margin:0; color:${uStatus==='blocked'?'var(--danger)':'#059669'};" onchange="updateUserRole('${safeUidAttr}', '${uRole}', this.value, '${uPerms}', '${uStudentPerms}')">
+              <select class="form-control" style="padding:4px 8px; min-height:30px; font-size:12px; font-weight:700; margin:0; color:${uStatus==='blocked'?'var(--danger)':'#059669'};" onchange="updateUserRole('${safeUidAttr}', '${uRole}', this.value, '${safePermsAttr}', '${safeStudentPermsAttr}')">
                 <option value="active" ${uStatus==='active'?'selected':''}>Active</option>
                 <option value="blocked" ${uStatus==='blocked'?'selected':''}>Blocked</option>
               </select>
@@ -4346,11 +4527,11 @@ export function renderAdminUsers() {
               <div style="display:flex; gap:5px; flex-wrap:wrap; align-items:center;">
                 ${canEditTarget ? `
                   <button type="button" class="btn btn-secondary btn-sm" onclick="openAdminEditUserModal('${safeUidAttr}', false)" title="Edit Name, Email, Mobile, Parent Details & Password"><i class="fa-solid fa-user-pen"></i> Edit</button>
-                  <button type="button" class="btn btn-primary btn-sm" onclick="openSuperadminPermissionsModal('${safeUidAttr}', '${safeNameAttr}', '${uRole}', '${uStatus}', '${uPerms}', '${uStudentPerms}')" title="Configure Portal Tabs & Admin Subtab Access"><i class="fa-solid fa-key"></i> Tabs</button>
+                  <button type="button" class="btn btn-primary btn-sm" onclick="openSuperadminPermissionsModal('${safeUidAttr}', '${safeNameAttr}', '${uRole}', '${uStatus}', '${safePermsAttr}', '${safeStudentPermsAttr}')" title="Configure Portal Tabs, Admin Subtabs & Material Upload Scope"><i class="fa-solid fa-key"></i> Tabs</button>
                 ` : ''}
                 ${uStatus === 'blocked'
-                  ? `<button type="button" class="btn btn-success btn-sm" onclick="updateUserRole('${safeUidAttr}', '${uRole}', 'active', '${uPerms}', '${uStudentPerms}')"><i class="fa-solid fa-unlock"></i> Unblock</button>`
-                  : `<button type="button" class="btn btn-danger btn-sm" onclick="updateUserRole('${safeUidAttr}', '${uRole}', 'blocked', '${uPerms}', '${uStudentPerms}')"><i class="fa-solid fa-ban"></i> Block</button>`
+                  ? `<button type="button" class="btn btn-success btn-sm" onclick="updateUserRole('${safeUidAttr}', '${uRole}', 'active', '${safePermsAttr}', '${safeStudentPermsAttr}')"><i class="fa-solid fa-unlock"></i> Unblock</button>`
+                  : `<button type="button" class="btn btn-danger btn-sm" onclick="updateUserRole('${safeUidAttr}', '${uRole}', 'blocked', '${safePermsAttr}', '${safeStudentPermsAttr}')"><i class="fa-solid fa-ban"></i> Block</button>`
                 }
               </div>
             </td>
@@ -4829,6 +5010,120 @@ window.onAdminMemberPlanPresetChange = onAdminMemberPlanPresetChange;
 
 window.saveAdminMemberAccessModal = saveAdminMemberAccessModal;
 
+export function syncAdminUploadBatchCheckboxes(changedChk = null) {
+      const grid = document.getElementById('adm-upload-batches-checkbox-grid');
+      const hiddenInp = document.getElementById('adm-upload-batch');
+      const badgeEl = document.getElementById('adm-upload-batches-count-badge');
+      if (!grid) return;
+
+      const allChk = grid.querySelector('.adm-upload-batch-chk[value="ALL"]');
+      const batchChks = Array.from(grid.querySelectorAll('.adm-upload-batch-chk')).filter(c => c.value !== 'ALL');
+
+      if (changedChk && changedChk.value === 'ALL' && changedChk.checked) {
+        batchChks.forEach(c => { c.checked = false; });
+      } else if (changedChk && changedChk.value !== 'ALL' && changedChk.checked && allChk) {
+        allChk.checked = false;
+      }
+
+      const selectedBatches = batchChks.filter(c => c.checked).map(c => c.value);
+      let finalVal = 'ALL';
+      if (selectedBatches.length > 0) {
+        finalVal = selectedBatches.join(', ');
+      } else if (allChk) {
+        allChk.checked = true;
+        finalVal = 'ALL';
+      } else if (batchChks.length > 0) {
+        batchChks[0].checked = true;
+        finalVal = batchChks[0].value;
+      } else {
+        finalVal = '';
+      }
+
+      if (hiddenInp) hiddenInp.value = finalVal;
+      if (badgeEl) {
+        if (finalVal === 'ALL') {
+          badgeEl.innerText = '🌐 All Batches';
+        } else if (!finalVal) {
+          badgeEl.innerText = 'No Batch Selected';
+        } else {
+          const count = selectedBatches.length || 1;
+          badgeEl.innerText = count === 1 ? `👥 1 Batch: ${finalVal}` : `👥 ${count} Batches Selected`;
+        }
+      }
+    }
+
+export function setAdminUploadSelectedBatches(rawBatchStr = 'ALL') {
+      const grid = document.getElementById('adm-upload-batches-checkbox-grid');
+      const hiddenInp = document.getElementById('adm-upload-batch');
+      const cleanRaw = String(rawBatchStr || 'ALL').trim();
+      if (hiddenInp) hiddenInp.value = cleanRaw || 'ALL';
+      if (!grid) return;
+
+      const allChk = grid.querySelector('.adm-upload-batch-chk[value="ALL"]');
+      const batchChks = Array.from(grid.querySelectorAll('.adm-upload-batch-chk')).filter(c => c.value !== 'ALL');
+      const targets = normalizeBatchList(cleanRaw);
+      const isAll = targets.length === 0 || targets.some(b => ['all', 'all_batches'].includes(b.toLowerCase()));
+      const targetLowerSet = new Set(targets.map(b => b.toLowerCase()));
+
+      if (isAll && allChk) {
+        allChk.checked = true;
+        batchChks.forEach(c => { c.checked = false; });
+      } else {
+        if (allChk) allChk.checked = false;
+        let matchedAny = false;
+        batchChks.forEach(c => {
+          const hit = targetLowerSet.has(c.value.toLowerCase());
+          c.checked = hit;
+          if (hit) matchedAny = true;
+        });
+        if (!matchedAny) {
+          if (allChk) allChk.checked = true;
+          else if (batchChks.length > 0) batchChks[0].checked = true;
+        }
+      }
+      syncAdminUploadBatchCheckboxes(null);
+    }
+
+export function getAdminUploadSelectedBatchesValue() {
+      const grid = document.getElementById('adm-upload-batches-checkbox-grid');
+      if (grid) {
+        const allChk = grid.querySelector('.adm-upload-batch-chk[value="ALL"]');
+        const selected = Array.from(grid.querySelectorAll('.adm-upload-batch-chk'))
+          .filter(c => c.value !== 'ALL' && c.checked)
+          .map(c => c.value);
+        if (selected.length > 0) return selected.join(', ');
+        if (allChk && allChk.checked) return 'ALL';
+        return '';
+      }
+      return document.getElementById('adm-upload-batch')?.value || 'ALL';
+    }
+
+export function selectAllSuperadminPermUploadBatches(selectAll = true) {
+      const grid = document.getElementById('superadmin-perm-upload-batches-grid');
+      if (!grid) return;
+      const allChk = grid.querySelector('.admin-upload-batch-perm-chk[value="ALL"]');
+      const batchChks = Array.from(grid.querySelectorAll('.admin-upload-batch-perm-chk')).filter(c => c.value !== 'ALL');
+      if (selectAll) {
+        if (allChk) allChk.checked = true;
+        batchChks.forEach(c => { c.checked = false; });
+      } else {
+        if (allChk) allChk.checked = false;
+        batchChks.forEach(c => { c.checked = false; });
+      }
+    }
+
+export function syncSuperadminPermUploadBatchChk(changedChk = null) {
+      const grid = document.getElementById('superadmin-perm-upload-batches-grid');
+      if (!grid || !changedChk) return;
+      const allChk = grid.querySelector('.admin-upload-batch-perm-chk[value="ALL"]');
+      const batchChks = Array.from(grid.querySelectorAll('.admin-upload-batch-perm-chk')).filter(c => c.value !== 'ALL');
+      if (changedChk.value === 'ALL' && changedChk.checked) {
+        batchChks.forEach(c => { c.checked = false; });
+      } else if (changedChk.value !== 'ALL' && changedChk.checked && allChk) {
+        allChk.checked = false;
+      }
+    }
+
 export function openSuperadminPermissionsModal(userId, userName, role, status, permsStr = 'ALL', studentPermsStr = 'ALL') {
       const modal = document.getElementById('superadmin-permissions-modal');
       if (!modal) return;
@@ -4839,7 +5134,7 @@ export function openSuperadminPermissionsModal(userId, userName, role, status, p
       const roleLower = String(role || 'user').toLowerCase();
       const label = document.getElementById('superadmin-perm-user-label');
       if (label) {
-        label.innerText = `Configure All Portal Navigation Tabs & Admin Panel Subtab Permissions for: ${userName || userId} (${roleLower.toUpperCase()})`;
+        label.innerText = `Configure Portal Tabs, Admin Subtabs & Material Upload Scope for: ${userName || userId} (${roleLower.toUpperCase()})`;
       }
 
       // 1. Populate all Student / Portal Navigation Tabs
@@ -4853,22 +5148,55 @@ export function openSuperadminPermissionsModal(userId, userName, role, status, p
         chk.checked = studentList.includes(chk.value.toLowerCase());
       });
 
-      // 2. Populate all 15 Admin Panel Subtabs
+      // Merge local saved granular upload permissions if present for this user
+      const matchedUserRec = (portalState.adminData && Array.isArray(portalState.adminData.users))
+        ? portalState.adminData.users.find(u => String(u.UserID || u.userId) === String(userId))
+        : null;
+      const mergedRawPerms = getEffectiveAdminRawPermissionsString({
+        userId,
+        adminPermissions: permsStr,
+        adminUploadTypes: matchedUserRec?.AdminUploadTypes || matchedUserRec?.adminUploadTypes,
+        adminUploadBatches: matchedUserRec?.AdminUploadBatches || matchedUserRec?.adminUploadBatches
+      });
+      const parsedPerms = parseAdminPermissionConfig(mergedRawPerms);
+
+      // 2. Populate all Admin Panel Subtabs
       const allAdminTabs = ['analytics', 'batch-discussion', 'content', 'livetests', 'users', 'fees', 'attendance-matrix', 'outline-replies', 'logs', 'subtabs', 'evaluation', 'banner', 'leaderboard', 'feedback-admin', 'enterprise-ops'];
-      const isAdminAll = !permsStr || String(permsStr).toUpperCase() === 'ALL';
-      const adminList = isAdminAll
-        ? allAdminTabs
-        : String(permsStr).split(',').map(s => s.trim().toLowerCase()).filter(Boolean);
+      const adminList = parsedPerms.subtabs === 'ALL' ? allAdminTabs : parsedPerms.subtabs;
 
       const isAdminRole = roleLower === 'admin' || roleLower === 'superadmin';
-      const adminSec = document.getElementById('superadmin-perm-admin-subtabs-section');
-      if (adminSec) {
-        adminSec.style.opacity = isAdminRole ? '1' : '0.65';
-      }
+      ['superadmin-admin-subtabs-perm-box', 'superadmin-admin-upload-types-perm-box', 'superadmin-admin-upload-batches-perm-box'].forEach(boxId => {
+        const box = document.getElementById(boxId);
+        if (box) box.style.opacity = isAdminRole ? '1' : '0.55';
+      });
 
       document.querySelectorAll('.admin-perm-chk').forEach(chk => {
         chk.checked = isAdminRole ? adminList.includes(chk.value.toLowerCase()) : false;
       });
+
+      // 3. Populate Allowed Material Types for Upload
+      const allowedTypesList = parsedPerms.uploadTypes === 'ALL' ? Array.from(ALL_ADMIN_UPLOAD_TYPES) : parsedPerms.uploadTypes;
+      document.querySelectorAll('.admin-upload-type-chk').forEach(chk => {
+        const normVal = normalizeUploadMaterialTypeKey(chk.value);
+        chk.checked = isAdminRole ? allowedTypesList.includes(normVal) : false;
+      });
+
+      // 4. Populate Allowed Batches for Material Upload
+      const batchesGrid = document.getElementById('superadmin-perm-upload-batches-grid');
+      if (batchesGrid) {
+        const instituteBatches = typeof getInstituteBatchesList === 'function' ? getInstituteBatchesList() : [];
+        const isAllBatchesAllowed = parsedPerms.uploadBatches === 'ALL';
+        const allowedBatchLowerSet = new Set(
+          Array.isArray(parsedPerms.uploadBatches) ? parsedPerms.uploadBatches.map(b => b.toLowerCase()) : []
+        );
+        const allChip = `<label style="display:inline-flex; align-items:center; gap:6px; font-size:12px; font-weight:700; cursor:pointer; padding:4px 10px; border-radius:8px; background:var(--surface); border:1px solid var(--border);"><input type="checkbox" class="admin-upload-batch-perm-chk" value="ALL" ${isAdminRole && isAllBatchesAllowed ? 'checked' : ''} onchange="syncSuperadminPermUploadBatchChk(this)"> 🌐 All Batches (Unrestricted)</label>`;
+        const batchChips = instituteBatches.map(b => {
+          const safeB = escapeHtml(b);
+          const isChecked = isAdminRole && !isAllBatchesAllowed && allowedBatchLowerSet.has(String(b).toLowerCase());
+          return `<label style="display:inline-flex; align-items:center; gap:6px; font-size:12px; font-weight:600; cursor:pointer; padding:4px 10px; border-radius:8px; background:var(--surface); border:1px solid var(--border);"><input type="checkbox" class="admin-upload-batch-perm-chk" value="${safeB}" ${isChecked ? 'checked' : ''} onchange="syncSuperadminPermUploadBatchChk(this)"> 👥 ${safeB}</label>`;
+        }).join('');
+        batchesGrid.innerHTML = allChip + batchChips;
+      }
 
       modal.style.display = 'flex';
     }
@@ -4880,7 +5208,7 @@ export async function saveSuperadminPermissionsModal() {
       const roleLower = String(role || 'user').toLowerCase();
 
       const selectedStudentTabs = [];
-      const totalStudentCheckboxes = document.querySelectorAll('.student-portal-tab-chk').length || 11;
+      const totalStudentCheckboxes = document.querySelectorAll('.student-portal-tab-chk').length || 14;
       document.querySelectorAll('.student-portal-tab-chk').forEach(chk => {
         if (chk.checked) selectedStudentTabs.push(chk.value);
       });
@@ -4891,7 +5219,7 @@ export async function saveSuperadminPermissionsModal() {
       }
 
       const selectedAdminSubtabs = [];
-      const totalAdminCheckboxes = document.querySelectorAll('.admin-perm-chk').length || 11;
+      const totalAdminCheckboxes = document.querySelectorAll('.admin-perm-chk').length || 14;
       document.querySelectorAll('.admin-perm-chk').forEach(chk => {
         if (chk.checked) selectedAdminSubtabs.push(chk.value);
       });
@@ -4901,13 +5229,42 @@ export async function saveSuperadminPermissionsModal() {
         return;
       }
 
+      // Collect granular upload material type permissions
+      const typeChks = Array.from(document.querySelectorAll('.admin-upload-type-chk'));
+      const selectedUploadTypes = typeChks.filter(c => c.checked).map(c => c.value);
+      const uploadTypesArg = (roleLower === 'superadmin' || selectedUploadTypes.length >= typeChks.length)
+        ? 'ALL'
+        : selectedUploadTypes;
+
+      // Collect granular upload batch permissions
+      const batchPermAllChk = document.querySelector('#superadmin-perm-upload-batches-grid .admin-upload-batch-perm-chk[value="ALL"]');
+      const selectedUploadBatches = Array.from(document.querySelectorAll('#superadmin-perm-upload-batches-grid .admin-upload-batch-perm-chk'))
+        .filter(c => c.value !== 'ALL' && c.checked)
+        .map(c => c.value);
+      const uploadBatchesArg = (roleLower === 'superadmin' || (batchPermAllChk && batchPermAllChk.checked))
+        ? 'ALL'
+        : selectedUploadBatches;
+
+      if (roleLower === 'admin' && selectedAdminSubtabs.includes('content') && Array.isArray(uploadTypesArg) && uploadTypesArg.length === 0) {
+        showToast('⚠️ Please select at least one Material Type this Admin is allowed to upload (or uncheck Content Uploaded subtab).');
+        return;
+      }
+      if (roleLower === 'admin' && selectedAdminSubtabs.includes('content') && Array.isArray(uploadBatchesArg) && uploadBatchesArg.length === 0) {
+        showToast('⚠️ Please select All Batches or at least one specific Batch this Admin can upload into.');
+        return;
+      }
+
       const studentPermsStr = selectedStudentTabs.length >= totalStudentCheckboxes ? 'ALL' : selectedStudentTabs.join(',');
+      const subtabsArg = selectedAdminSubtabs.length >= totalAdminCheckboxes ? 'ALL' : selectedAdminSubtabs;
       const adminPermsStr = (roleLower === 'admin' || roleLower === 'superadmin')
-        ? (selectedAdminSubtabs.length >= totalAdminCheckboxes ? 'ALL' : selectedAdminSubtabs.join(','))
+        ? encodeAdminPermissionConfig(subtabsArg, uploadTypesArg, uploadBatchesArg)
         : (selectedAdminSubtabs.length > 0 ? selectedAdminSubtabs.join(',') : '');
 
+      const uploadTypesStr = uploadTypesArg === 'ALL' ? 'ALL' : (uploadTypesArg.join(',') || 'NONE');
+      const uploadBatchesStr = uploadBatchesArg === 'ALL' ? 'ALL' : (uploadBatchesArg.join(',') || 'NONE');
+
       document.getElementById('superadmin-permissions-modal').style.display = 'none';
-      await updateUserRole(userId, role, status, adminPermsStr, studentPermsStr);
+      await updateUserRole(userId, role, status, adminPermsStr, studentPermsStr, uploadTypesStr, uploadBatchesStr);
     }
 
 export function paginateAdminUsers(direction) {
@@ -4952,7 +5309,17 @@ export function paginateAdminUsers(direction) {
       renderAdminUsers();
     }
 
-export async function updateUserRole(userId, role, status, adminPermissions = 'ALL', studentTabPermissions = 'ALL') {
+export async function updateUserRole(userId, role, status, adminPermissions = 'ALL', studentTabPermissions = 'ALL', adminUploadTypes = null, adminUploadBatches = null) {
+      const parsedScope = parseAdminPermissionConfig(adminPermissions);
+      const resolvedUploadTypes = adminUploadTypes !== null
+        ? adminUploadTypes
+        : (parsedScope.uploadTypes === 'ALL' ? 'ALL' : (parsedScope.uploadTypes.join(',') || 'NONE'));
+      const resolvedUploadBatches = adminUploadBatches !== null
+        ? adminUploadBatches
+        : (parsedScope.uploadBatches === 'ALL' ? 'ALL' : (parsedScope.uploadBatches.join(',') || 'NONE'));
+
+      saveAdminUploadPermsForUser(userId, adminPermissions, resolvedUploadTypes, resolvedUploadBatches);
+
       if (typeof logPortalAction === 'function') {
         logPortalAction('USER_PERMISSION_CHANGE', `Updated User ${userId} -> Role: ${role.toUpperCase()}, Status: ${status.toUpperCase()}, AdminTabs: ${adminPermissions || 'ALL'}, PortalTabs: ${studentTabPermissions || 'ALL'}`);
       }
@@ -4962,6 +5329,8 @@ export async function updateUserRole(userId, role, status, adminPermissions = 'A
           target.Role = role;
           target.Status = status;
           target.AdminPermissions = adminPermissions;
+          target.AdminUploadTypes = resolvedUploadTypes;
+          target.AdminUploadBatches = resolvedUploadBatches;
           target.StudentTabPermissions = studentTabPermissions;
           target.studentTabPermissions = studentTabPermissions;
         }
@@ -4969,6 +5338,8 @@ export async function updateUserRole(userId, role, status, adminPermissions = 'A
       if (portalState.currentUser && String(portalState.currentUser.userId) === String(userId)) {
         portalState.currentUser.role = role;
         portalState.currentUser.adminPermissions = adminPermissions;
+        portalState.currentUser.adminUploadTypes = resolvedUploadTypes;
+        portalState.currentUser.adminUploadBatches = resolvedUploadBatches;
         portalState.currentUser.studentTabPermissions = studentTabPermissions;
         portalState.currentUser.StudentTabPermissions = studentTabPermissions;
         localStorage.setItem('steno_user', JSON.stringify(portalState.currentUser));
@@ -5002,6 +5373,8 @@ export async function updateUserRole(userId, role, status, adminPermissions = 'A
         newRole: role,
         newStatus: status,
         adminPermissions: adminPermissions,
+        adminUploadTypes: resolvedUploadTypes,
+        adminUploadBatches: resolvedUploadBatches,
         studentTabPermissions: studentTabPermissions
       });
       showToast(String(status).toLowerCase() === 'blocked'
@@ -5433,6 +5806,7 @@ export function previewUploadSelectedCbtEvalRule(ruleKey) {
     }
 
 export function adjustAdminUploadForm() {
+      applyAdminUploadScopeRestrictions();
       const typeElem = document.getElementById('adm-upload-type');
       if (!typeElem) return;
 
@@ -5831,7 +6205,18 @@ export async function handleAdminMaterialUpload() {
       const nowIso = new Date().toISOString();
       const nowMs = Date.now();
 
-      const targetBatchVal = document.getElementById('adm-upload-batch')?.value || 'ALL_BATCHES';
+      const targetBatchVal = getAdminUploadSelectedBatchesValue() || 'ALL';
+      const uploadScopeCheck = canAdminUploadMaterialScope(
+        getEffectiveAdminRawPermissionsString(portalState.currentUser),
+        type,
+        targetBatchVal,
+        portalState.currentUser ? portalState.currentUser.role : ''
+      );
+      if (!uploadScopeCheck.allowed) {
+        showToast(`🚫 ${uploadScopeCheck.reason}`);
+        return;
+      }
+
       const learningFingerZone = document.getElementById('adm-upload-finger-row-focus')?.value || 'Full Keyboard Speed & Rhythm';
       const rawTargetSec = document.getElementById('adm-upload-learning-target-sec')?.value || 'both';
       const learningTargetSec = rawTargetSec === 'studio' ? 'studio_only' : (rawTargetSec === 'passages' ? 'passages_only' : 'studio_and_passages');
@@ -5852,9 +6237,8 @@ export async function handleAdminMaterialUpload() {
 
       const mediaStartTimeVal = normalizeMediaClipTimeValue(document.getElementById('adm-upload-media-start')?.value.trim() || '');
       const mediaEndTimeVal = normalizeMediaClipTimeValue(document.getElementById('adm-upload-media-end')?.value.trim() || '');
-      const mergedAudioTracksVal = (normalizedType === 'audio' && typeof collectAdminMergedAudioTracks === 'function')
-        ? collectAdminMergedAudioTracks()
-        : [];
+      // Multi-audio / merge-audio upload is hidden; keep mergedAudioTracks empty on new uploads
+      const mergedAudioTracksVal = [];
       const parsedStartCheck = typeof window.parseMediaClipTimeSec === 'function' ? window.parseMediaClipTimeSec(mediaStartTimeVal) : null;
       const parsedEndCheck = typeof window.parseMediaClipTimeSec === 'function' ? window.parseMediaClipTimeSec(mediaEndTimeVal) : null;
       if (parsedStartCheck !== null && parsedEndCheck !== null && parsedEndCheck <= parsedStartCheck) {
@@ -6032,7 +6416,7 @@ export function editMaterialItem(id) {
         const savedCbtRule = item.CbtEvalRuleKey || item.cbtEvalRuleKey || (String(item.Category || '').startsWith('cbttest') ? item.Category : '');
         populateUploadCbtEvalRulesDropdown(savedCbtRule);
       }
-      if (document.getElementById('adm-upload-batch')) document.getElementById('adm-upload-batch').value = item.TargetBatch || item.targetBatch || 'ALL_BATCHES';
+      setAdminUploadSelectedBatches(item.TargetBatch || item.targetBatch || 'ALL');
       
       const normalizedType = item.Type ? item.Type.toLowerCase().replace(/[-_\s]/g, '').trim() : '';
       const isAccessHidden = ['homework', 'announcement', 'announcements', 'video', 'videos'].includes(normalizedType);
@@ -6088,7 +6472,7 @@ export function cancelEditingMaterial() {
       if (document.getElementById('adm-upload-logo')) document.getElementById('adm-upload-logo').value = '';
       if (document.getElementById('adm-upload-category')) document.getElementById('adm-upload-category').value = '';
       if (document.getElementById('adm-upload-access')) document.getElementById('adm-upload-access').value = 'user';
-      if (document.getElementById('adm-upload-batch')) document.getElementById('adm-upload-batch').value = 'ALL_BATCHES';
+      setAdminUploadSelectedBatches('ALL');
       if (document.getElementById('adm-upload-medium')) document.getElementById('adm-upload-medium').value = 'English';
       if (document.getElementById('adm-upload-difficulty')) document.getElementById('adm-upload-difficulty').value = 'Medium';
       if (document.getElementById('adm-upload-exam-date')) document.getElementById('adm-upload-exam-date').value = '';
@@ -6164,19 +6548,28 @@ window.bindHtml5MediaClipBounds = function(mediaEl, startSec, endSec, onClipComp
           }
         } catch (e) {}
       };
+      const syncClipHud = () => {
+        if (mediaEl.id === 'stenoshala-dictation-audio' && typeof window.updateDictationClipDurationDisplay === 'function') {
+          window.updateDictationClipDurationDisplay(mediaEl);
+        }
+      };
       const onLoaded = () => {
         clipEndedTriggered = false;
         seekToStartIfNeeded();
+        syncClipHud();
       };
       const onPlay = () => {
         clipEndedTriggered = false;
         seekToStartIfNeeded();
+        syncClipHud();
       };
       const onTimeUpdate = () => {
+        syncClipHud();
         if (hasEnd && mediaEl.currentTime >= endSec && !clipEndedTriggered) {
           clipEndedTriggered = true;
           mediaEl.pause();
           try { mediaEl.currentTime = endSec; } catch (e) {}
+          syncClipHud();
           if (typeof onClipComplete === 'function') {
             onClipComplete();
           } else if (typeof showToast === 'function') {
@@ -6198,6 +6591,7 @@ window.bindHtml5MediaClipBounds = function(mediaEl, startSec, endSec, onClipComp
       mediaEl.dataset.clipStartSec = hasStart ? String(startSec) : '0';
       mediaEl.dataset.clipEndSec = hasEnd ? String(endSec) : '';
       if (mediaEl.readyState >= 1) seekToStartIfNeeded();
+      syncClipHud();
 
       mediaEl._cleanupClipBounds = () => {
         mediaEl.removeEventListener('loadedmetadata', onLoaded);

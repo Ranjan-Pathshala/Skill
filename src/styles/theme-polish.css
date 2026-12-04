@@ -343,6 +343,11 @@
   .rp-spotlight-card:hover::after {
     opacity: 1;
   }
+  .eval-rule-select-card::after,
+  .eval-rule-select-card.rp-spotlight-card::after {
+    content: none !important;
+    display: none !important;
+  }
 
   /* Tactile Primary Button Polish & Micro-Press (overflow: visible prevents half-clipped labels) */
   .btn {
