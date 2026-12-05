@@ -30,11 +30,11 @@ header.rp-header-scrolled {
 .nav-tabs {
       position: fixed;
       top: var(--rp-header-bottom, 58px);
-      bottom: 0;
+      bottom: 0 !important;
       left: 0;
       width: 268px;
       max-width: min(86vw, 290px);
-      height: auto !important;
+      height: calc(100dvh - var(--rp-header-bottom, 58px)) !important;
       max-height: calc(100dvh - var(--rp-header-bottom, 58px)) !important;
       overflow-y: auto;
       overscroll-behavior: contain;
@@ -55,7 +55,6 @@ header.rp-header-scrolled {
       scrollbar-width: thin;
       scrollbar-color: rgba(100, 116, 139, 0.28) transparent;
       animation: navMenuFadeIn 0.16s cubic-bezier(0.16, 1, 0.3, 1);
-      transition: top 0.12s ease-out, max-height 0.12s ease-out;
     }
 
 .nav-tabs::-webkit-scrollbar {
@@ -158,9 +157,11 @@ html.rp-scroll-locked,
 html:has(body.immersive-fullscreen-lock),
 html:has(body.rp-media-viewer-open),
 html:has(body.cbt-exam-fullscreen-lock),
+html:has(body.rp-learning-practice-active),
 body.immersive-fullscreen-lock,
 body.rp-media-viewer-open,
-body.cbt-exam-fullscreen-lock {
+body.cbt-exam-fullscreen-lock,
+body.rp-learning-practice-active {
       overflow: hidden !important;
       height: 100dvh !important;
       max-height: 100dvh !important;
@@ -173,7 +174,16 @@ body.cbt-exam-fullscreen-lock {
       overscroll-behavior: contain !important;
     }
 
-body.immersive-fullscreen-lock > header,
+body.immersive-fullscreen-lock main,
+    body.cbt-exam-fullscreen-lock main,
+    body.rp-learning-practice-active main {
+      position: static !important;
+      z-index: auto !important;
+      padding-left: 0 !important;
+      max-width: 100% !important;
+    }
+
+body.immersive-fullscreen-lock header,
     body.immersive-fullscreen-lock #main-nav-tabs,
     body.immersive-fullscreen-lock #all-device-menu-btn,
     body.immersive-fullscreen-lock #nav-menu-backdrop,
@@ -191,7 +201,22 @@ body.immersive-fullscreen-lock > header,
     body.immersive-fullscreen-lock #pwa-install-banner,
     body.immersive-fullscreen-lock #center-toast,
     body.rp-media-viewer-open #center-toast,
-    body.cbt-exam-fullscreen-lock > header,
+    body.rp-learning-practice-active header,
+    body.rp-learning-practice-active #main-nav-tabs,
+    body.rp-learning-practice-active #all-device-menu-btn,
+    body.rp-learning-practice-active #nav-menu-backdrop,
+    body.rp-learning-practice-active footer,
+    body.rp-learning-practice-active #announcement-banner,
+    body.rp-learning-practice-active #floating-whatsapp-help-btn,
+    body.rp-learning-practice-active #bg-sync-status-pill,
+    body.rp-learning-practice-active #top-sync-progress-bar,
+    body.rp-learning-practice-active #pwa-install-banner,
+    body.rp-learning-practice-active #notification-center-drawer,
+    body.rp-learning-practice-active #profile-popup,
+    body.cbt-exam-fullscreen-lock header,
+    body.cbt-exam-fullscreen-lock #main-nav-tabs,
+    body.cbt-exam-fullscreen-lock #all-device-menu-btn,
+    body.cbt-exam-fullscreen-lock #nav-menu-backdrop,
     body.cbt-exam-fullscreen-lock #announcement-banner,
     body.cbt-exam-fullscreen-lock footer,
     body.cbt-exam-fullscreen-lock #center-toast,
@@ -274,11 +299,8 @@ body.immersive-fullscreen-lock #view-learningtyping.app-view {
       overflow: visible !important;
     }
 
-body.rp-learning-practice-active #center-toast {
-      display: block !important;
-      visibility: visible !important;
-      pointer-events: auto !important;
-      z-index: 2147483605 !important;
+body.rp-learning-practice-active #view-learningtyping > .card:first-child {
+      display: none !important;
     }
 
 #learning-studio-screen-practice.rp-practice-fs-on,

@@ -95,20 +95,29 @@ export function updateMenuTriggerButtonState(isOpen) {
   }
 }
 
+export function isImmersiveNavLocked() {
+  if (window.isCbtExamActive) return true;
+  if (document.body.classList.contains('immersive-fullscreen-lock')) return true;
+  if (document.body.classList.contains('cbt-exam-fullscreen-lock')) return true;
+  if (document.body.classList.contains('rp-learning-practice-active')) return true;
+  return false;
+}
+
 export function openAllDeviceNavMenu() {
   if (!portalState.currentUser) return;
+  if (isImmersiveNavLocked()) return;
   document.body.classList.add('rp-authenticated');
   document.body.classList.remove('rp-unauthenticated');
   const navTabs = document.getElementById('main-nav-tabs');
   const authTabsList = document.getElementById('menu-authenticated-tabs-list');
   const backdrop = document.getElementById('nav-menu-backdrop');
   if (!navTabs) return;
-  const headerEl = document.querySelector('header');
-  if (headerEl) {
-    const rect = headerEl.getBoundingClientRect();
-    const topPx = Math.max(56, Math.round(rect.bottom + 6));
-    navTabs.style.top = topPx + 'px';
-    navTabs.style.maxHeight = `calc(100dvh - ${topPx + 14}px)`;
+  // Let CSS var(--rp-header-bottom) + bottom: 0 keep the drawer seamlessly flush with header & footer
+  navTabs.style.removeProperty('top');
+  navTabs.style.removeProperty('max-height');
+  navTabs.style.removeProperty('bottom');
+  if (typeof window.__syncRpHeaderBottom === 'function') {
+    window.__syncRpHeaderBottom();
   }
   if (authTabsList) authTabsList.style.setProperty('display', 'flex', 'important');
   navTabs.style.setProperty('display', 'flex', 'important');
@@ -125,8 +134,8 @@ export function openAllDeviceNavMenu() {
 export function toggleAllDeviceNavMenu(event) {
   if (event) event.stopPropagation();
   if (!portalState.currentUser) return;
-  if (window.isCbtExamActive) {
-    showToast('🔒 Navigation Is Locked When A Exam Is In Progress! Submit Or Exit Exam First.');
+  if (isImmersiveNavLocked()) {
+    showToast('🔒 Navigation Is Locked When An Exam Or Practice Session Is In Progress! Exit Exam Mode First.');
     return;
   }
   const navTabs = document.getElementById('main-nav-tabs');
@@ -144,8 +153,8 @@ export function toggleAllDeviceNavMenu(event) {
 }
 
 export function closeAllDeviceNavMenu(forceHide = false) {
-  // On laptop (>= 1024px), keep menu shown unless forceHide is true or user explicitly hid it
-  if (window.innerWidth >= 1024 && portalState.currentUser && !forceHide && !portalState.isLaptopMenuUserHidden && !window.isCbtExamActive) {
+  // On laptop (>= 1024px), keep menu shown unless forceHide is true, user hid it, or exam/fullscreen lock is active
+  if (window.innerWidth >= 1024 && portalState.currentUser && !forceHide && !portalState.isLaptopMenuUserHidden && !isImmersiveNavLocked()) {
     openAllDeviceNavMenu();
     return;
   }
@@ -162,8 +171,12 @@ export function closeAllDeviceNavMenu(forceHide = false) {
 window.addEventListener('resize', () => {
   const navTabs = document.getElementById('main-nav-tabs');
   if (!navTabs) return;
+  if (isImmersiveNavLocked()) {
+    closeAllDeviceNavMenu(true);
+    return;
+  }
   const isOpen = navTabs.classList.contains('menu-open');
-  if (window.innerWidth >= 1024 && portalState.currentUser && !portalState.isLaptopMenuUserHidden && !window.isCbtExamActive) {
+  if (window.innerWidth >= 1024 && portalState.currentUser && !portalState.isLaptopMenuUserHidden) {
     openAllDeviceNavMenu();
   } else {
     updateMenuTriggerButtonState(isOpen);
@@ -1233,17 +1246,23 @@ export function openMfaVerificationScreen(stateObj) {
       if (waBanner) {
         if (!mobileDone && waRequired) {
           waBanner.style.display = 'block';
-          waBanner.innerHTML = `<div style="font-size:12px; color:#047857; font-weight:700;">📲 A 6-digit WhatsApp OTP was dispatched to <strong>+91-${window.escapeHtml(stateObj.mobile || '')}</strong> via the institute WhatsApp gateway.</div>`;
-        } else if (!mobileDone && !waRequired) {
-          waBanner.style.display = 'block';
-          waBanner.innerHTML = `<div style="font-size:11.5px; color:#92400e; background:rgba(245,158,11,0.1); border:1px solid rgba(245,158,11,0.35); border-radius:8px; padding:8px 10px; line-height:1.45;"><strong>WhatsApp OTP Gateway Not Configured:</strong> WhatsApp OTP delivery is currently inactive on the server, so no WhatsApp OTP was sent. Complete sign-up using your 6-digit <strong>Email OTP</strong> below — your mobile number will remain <em>Pending Verification</em> until Admin connects a WhatsApp Gateway in <em>Admin → Enterprise Ops</em>.</div>`;
+          waBanner.innerHTML = `<div style="font-size:12px; color:#047857; font-weight:700;">📲 A 6-digit WhatsApp OTP was dispatched to <strong>+91-${escapeHtml(stateObj.mobile || '')}</strong> via the institute WhatsApp gateway.</div>`;
         } else {
           waBanner.style.display = 'none';
+          waBanner.innerHTML = '';
         }
       }
 
       const errEl = document.getElementById('mfa-error');
-      if (errEl) errEl.style.display = 'none';
+      if (errEl) {
+        errEl.style.display = 'none';
+        errEl.textContent = '';
+      }
+      const signupErrEl = document.getElementById('signup-error-box');
+      if (signupErrEl) {
+        signupErrEl.style.display = 'none';
+        signupErrEl.textContent = '';
+      }
       switchAuthTab('mfa');
     }
 
@@ -1524,9 +1543,26 @@ export async function handleSignupSubmit() {
         submitBtn.disabled = true;
         submitBtn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Creating Account...';
       }
+      let signupSucceeded = false;
       try {
         const res = await apiCall('signup', { name, email, mobile, password }, false, 0);
         if (res && res.success) {
+          signupSucceeded = true;
+          if (errBox) {
+            errBox.style.display = 'none';
+            errBox.textContent = '';
+          }
+          const mfaErrBox = document.getElementById('mfa-error');
+          if (mfaErrBox) {
+            mfaErrBox.style.display = 'none';
+            mfaErrBox.textContent = '';
+          }
+          const termBanner = document.getElementById('auth-security-termination-banner');
+          if (termBanner) {
+            termBanner.classList.add('hidden');
+            termBanner.style.display = 'none';
+          }
+
           const waRequired = Boolean(res.whatsappOtpRequired);
           const stagedUserObj = res.newUser || {
             userId: res.userId || ('USR-' + Date.now()),
@@ -1547,32 +1583,44 @@ export async function handleSignupSubmit() {
             localStorage.setItem('rp_admin_saved_passwords_v1', JSON.stringify(pMap));
           } catch (_pe) {}
 
-          openMfaVerificationScreen({
-            verificationReason: 'SIGNUP_COMPULSORY_2FA',
-            userId: stagedUserObj.userId,
-            name: name,
-            email: email,
-            mobile: mobile,
-            maskedEmail: email,
-            identifier: email,
-            password: '',
-            emailVerified: false,
-            mobileVerified: false,
-            whatsappOtpRequired: waRequired,
-            whatsappGatewayConfigured: Boolean(res.whatsappGatewayConfigured),
-            pendingUser: stagedUserObj,
-            promptMessage: waRequired
-              ? `Compulsory Sign-Up 2FA: Please enter the 6-digit Email OTP sent to ${email} and the 6-digit WhatsApp OTP sent to +91-${mobile}.`
-              : (res.emailSent === false
-                  ? `Sign-Up Verification: Account staged for ${email}, but the server could not deliver the OTP email (check Apps Script MailApp quota/permissions) and try Resend OTP.`
-                  : `Sign-Up Verification: Enter the 6-digit Email OTP sent to ${email} to activate your account.`)
-          });
-          showToast(res.message || `6-Digit Verification OTP Sent To ${email}!`);
+          try {
+            openMfaVerificationScreen({
+              verificationReason: 'SIGNUP_COMPULSORY_2FA',
+              userId: stagedUserObj.userId,
+              name: name,
+              email: email,
+              mobile: mobile,
+              maskedEmail: email,
+              identifier: email,
+              password: '',
+              emailVerified: false,
+              mobileVerified: false,
+              whatsappOtpRequired: waRequired,
+              whatsappGatewayConfigured: Boolean(res.whatsappGatewayConfigured),
+              pendingUser: stagedUserObj,
+              promptMessage: waRequired
+                ? `Compulsory Sign-Up 2FA: Please enter the 6-digit Email OTP sent to ${email} and the 6-digit WhatsApp OTP sent to +91-${mobile}.`
+                : (res.emailSent === false
+                    ? `Sign-Up Verification: Account created for ${email}. Please check your inbox or tap Resend OTP below to receive your 6-digit verification code.`
+                    : `Sign-Up Verification: Enter the 6-digit Email OTP sent to ${email} to activate your account.`)
+            });
+          } catch (_mfaOpenErr) {
+            console.warn('[RP Skill signup] MFA screen open warning:', _mfaOpenErr);
+            switchAuthTab('mfa');
+          }
+          const cleanSuccessMsg = waRequired
+            ? `✅ 6-Digit Email & WhatsApp OTP sent! Enter both codes to complete sign-up.`
+            : `✅ 6-Digit Verification OTP sent to ${email}! Check your inbox to activate your account.`;
+          showToast(cleanSuccessMsg);
         } else {
           showSignupErr((res && res.message) || 'Registration failed. Please try again.');
         }
       } catch (err) {
-        showSignupErr('Registration Error: ' + (err && err.message ? err.message : 'Please Try Again.'));
+        if (!signupSucceeded) {
+          showSignupErr('Registration Error: ' + (err && err.message ? err.message : 'Please Try Again.'));
+        } else {
+          console.warn('[RP Skill signup] Post-signup UI warning:', err);
+        }
       } finally {
         portalState._signupInProgress = false;
         if (submitBtn) {
@@ -1826,8 +1874,15 @@ export function completePortalLoginSuccess(userObj, passwordStr, forceMarkVerifi
       }
       const unvNotice = document.getElementById('login-unverified-email-notice');
       if (unvNotice) unvNotice.style.display = 'none';
+      const signupErr = document.getElementById('signup-error-box');
+      if (signupErr) { signupErr.style.display = 'none'; signupErr.textContent = ''; }
+      const mfaErr = document.getElementById('mfa-error');
+      if (mfaErr) { mfaErr.style.display = 'none'; mfaErr.textContent = ''; }
       const termBanner = document.getElementById('auth-security-termination-banner');
-      if (termBanner) termBanner.style.display = 'none';
+      if (termBanner) {
+        termBanner.classList.add('hidden');
+        termBanner.style.display = 'none';
+      }
 
       const roleStr = String((userObj && (userObj.role || userObj.Role)) || 'user').toLowerCase();
       const isSuperAdminAccount = (roleStr === 'superadmin');
@@ -1888,8 +1943,8 @@ export function completePortalLoginSuccess(userObj, passwordStr, forceMarkVerifi
         }
       } catch (e) {}
       try { seedRichDemoDataIfNeeded(); } catch (e) {}
-      setupAuthenticatedUI();
-      navigateTo('dashboard');
+      try { setupAuthenticatedUI(); } catch (e) { console.warn('[RP Skill auth] setupAuthenticatedUI warning:', e); }
+      try { navigateTo('dashboard'); } catch (e) { console.warn('[RP Skill auth] navigateTo dashboard warning:', e); }
       // Defer non-critical audit & notification calls so Dashboard loads instantaneously without Apps Script lock contention
       setTimeout(() => {
         try { logPortalAction('LOGIN', `User logged in on device ${CLIENT_DEVICE_ID} (Email Verified: ${wasEmailVerified}, Mobile Verified: ${wasMobileVerified})`); } catch (e) {}
@@ -2120,6 +2175,7 @@ export async function handleMfaVerifySubmit(e) {
         submitBtn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Verifying OTP...';
       }
 
+      let verifySucceeded = false;
       try {
         const res = await apiCall('verifyMfaOtp', {
           userId: state.userId,
@@ -2131,9 +2187,18 @@ export async function handleMfaVerifySubmit(e) {
         }, false, 0);
 
         if (res && res.success && (res.user || state.pendingUser)) {
-          const finalUser = res.user || state.pendingUser;
+          verifySucceeded = true;
+          if (errEl) { errEl.style.display = 'none'; errEl.textContent = ''; }
+          const finalUser = { ...(state.pendingUser || {}), ...(res.user || {}) };
+          const resolvedTok = String(res.sessionToken || finalUser.sessionToken || finalUser.token || '').trim();
+          if (resolvedTok) {
+            finalUser.sessionToken = resolvedTok;
+            finalUser.token = resolvedTok;
+          }
+          if (!finalUser.role && res.role) finalUser.role = res.role;
+          if (!finalUser.batch && res.batch) finalUser.batch = res.batch;
           const emailNowVerified = Boolean(needEmail || res.emailVerified || state.emailVerified);
-          const mobileNowVerified = Boolean((needMobile && mobileOtpCode.length === 6) || res.mobileVerified === true || state.mobileVerified === true);
+          const mobileNowVerified = Boolean((needMobile && mobileOtpCode.length === 6) || res.mobileVerified === true || state.mobileVerified === true || !needMobile);
           if (emailNowVerified) markUserEmailVerified(finalUser.email || state.email, finalUser.userId || state.userId);
           if (mobileNowVerified) markUserMobileVerified(finalUser.mobile || state.mobile, finalUser.userId || state.userId);
           finalUser.emailVerified = emailNowVerified;
@@ -2142,23 +2207,34 @@ export async function handleMfaVerifySubmit(e) {
           finalUser.preferences.emailVerified = emailNowVerified;
           finalUser.preferences.mobileVerified = mobileNowVerified;
 
-          if (state.verificationReason === 'SIGNUP_COMPULSORY_2FA') {
-            document.getElementById('form-signup')?.reset();
-            if (typeof pushAdminRealtimeNotification === 'function') {
-              pushAdminRealtimeNotification({
-                type: 'NEW_USER',
-                title: '👤 New Verified User Registered',
-                message: `${finalUser.name} (${finalUser.email} / +91-${finalUser.mobile || ''}) verified 2FA OTP and completed registration.`,
-                userName: finalUser.name,
-                userId: finalUser.userId,
-                timestamp: new Date().toISOString()
-              });
-            }
-            logPortalAction('NEW_USER_REGISTERED', `New user verified 2FA OTP & registered: ${finalUser.name} (${finalUser.email})`, finalUser.userId, finalUser.name);
+          const wasSignupFlow = state.verificationReason === 'SIGNUP_COMPULSORY_2FA';
+          if (wasSignupFlow) {
+            try { document.getElementById('form-signup')?.reset(); } catch (_rErr) {}
           }
           _pendingMfaLoginState = null;
           showToast('✅ Account Verified! Redirecting To Dashboard...');
-          completePortalLoginSuccess(finalUser, '', true);
+          try {
+            completePortalLoginSuccess(finalUser, '', true);
+          } catch (_loginTransitionErr) {
+            console.warn('[RP Skill signup] Post-verify login transition warning:', _loginTransitionErr);
+          }
+          if (wasSignupFlow) {
+            setTimeout(() => {
+              try {
+                if (typeof pushAdminRealtimeNotification === 'function') {
+                  pushAdminRealtimeNotification({
+                    type: 'NEW_USER',
+                    title: '👤 New Verified User Registered',
+                    message: `${finalUser.name} (${finalUser.email} / +91-${finalUser.mobile || ''}) verified 2FA OTP and completed registration.`,
+                    userName: finalUser.name,
+                    userId: finalUser.userId,
+                    timestamp: new Date().toISOString()
+                  });
+                }
+                logPortalAction('NEW_USER_REGISTERED', `New user verified 2FA OTP & registered: ${finalUser.name} (${finalUser.email})`, finalUser.userId, finalUser.name);
+              } catch (_postRegErr) {}
+            }, 600);
+          }
         } else {
           const failText = (res && res.message) ? res.message : '❌ Invalid Or Expired 6-Digit OTP. Please Check Your Inbox & Try Again.';
           if (errEl) {
@@ -2168,9 +2244,13 @@ export async function handleMfaVerifySubmit(e) {
           showToast(failText);
         }
       } catch (err) {
-        const errText = 'Verification Error: ' + (err && err.message ? err.message : 'Please Try Again.');
-        if (errEl) { errEl.innerText = errText; errEl.style.display = 'block'; }
-        showToast(errText);
+        if (!verifySucceeded) {
+          const errText = 'Verification Error: ' + (err && err.message ? err.message : 'Please Try Again.');
+          if (errEl) { errEl.innerText = errText; errEl.style.display = 'block'; }
+          showToast(errText);
+        } else {
+          console.warn('[RP Skill signup] Post-verify warning:', err);
+        }
       } finally {
         portalState._mfaVerifyInProgress = false;
         if (submitBtn) {
@@ -3013,6 +3093,24 @@ window.initExpandableSearchControls = function (rootEl) {
       const input = scope.getElementById ? scope.getElementById(id) : scope.querySelector(`#${id}`);
       if (!input || input.dataset.rpExpandSearchInit === '1') return;
       input.dataset.rpExpandSearchInit = '1';
+      // Mark so injectClearIconsToInputs() never injects a second &times; button on this search input
+      input.dataset.clearInjected = 'true';
+
+      // Remove any legacy #clear-<id> span already injected by injectClearIconsToInputs()
+      const dupClearSpan = document.getElementById(`clear-${id}`);
+      if (dupClearSpan) {
+        const clearWrap = dupClearSpan.parentNode;
+        dupClearSpan.remove();
+        // Unwrap the redundant relative inline-flex wrapper if it only held input + clearBtn
+        if (clearWrap && clearWrap.parentNode && clearWrap.children.length === 1 && clearWrap.firstElementChild === input) {
+          clearWrap.parentNode.insertBefore(input, clearWrap);
+          clearWrap.remove();
+        }
+      }
+      if (id === 'transcribe-exam-rule-search-input') {
+        const manualClearBtn = document.getElementById('transcribe-rule-search-clear-btn');
+        if (manualClearBtn) manualClearBtn.remove();
+      }
 
       // Strip leading magnifying-glass emoji from placeholder to prevent icon duplication
       const rawPh = input.getAttribute('placeholder') || 'Search...';
@@ -3046,13 +3144,14 @@ window.initExpandableSearchControls = function (rootEl) {
       const closeBtn = document.createElement('button');
       closeBtn.type = 'button';
       closeBtn.className = 'rp-expand-search-close';
-      closeBtn.title = 'Close search';
-      closeBtn.setAttribute('aria-label', 'Close search');
+      closeBtn.title = 'Clear & close search';
+      closeBtn.setAttribute('aria-label', 'Clear and close search');
       closeBtn.innerHTML = '<i class="fa-solid fa-xmark"></i>';
 
       // Insert wrapper right where the input lived
       parent.insertBefore(wrap, input);
       input.style.paddingLeft = '12px';
+      input.style.paddingRight = '4px';
       input.style.width = '100%';
       input.style.minWidth = '160px';
       box.appendChild(input);

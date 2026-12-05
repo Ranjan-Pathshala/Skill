@@ -104,10 +104,13 @@ function initStickyHeaderNavSync(): void {
     const headerEl = document.querySelector('header');
     if (!headerEl) return;
     const rect = headerEl.getBoundingClientRect();
-    const bottomPx = Math.max(0, Math.round(rect.bottom));
+    // Floor rect.bottom so sub-pixel rounding never opens a hairline gap between header and sidebar
+    const bottomPx = Math.max(0, Math.floor(rect.bottom));
     document.documentElement.style.setProperty('--rp-header-bottom', `${bottomPx}px`);
     headerEl.classList.toggle('rp-header-scrolled', window.scrollY > 4);
   };
+
+  (window as unknown as Record<string, unknown>).__syncRpHeaderBottom = syncHeaderBottom;
 
   const scheduleSync = () => {
     if (!rafId) rafId = window.requestAnimationFrame(syncHeaderBottom);
@@ -116,14 +119,35 @@ function initStickyHeaderNavSync(): void {
   syncHeaderBottom();
   window.addEventListener('scroll', scheduleSync, { passive: true });
   window.addEventListener('resize', scheduleSync, { passive: true });
+  window.addEventListener('load', scheduleSync, { passive: true });
+  document.addEventListener('DOMContentLoaded', scheduleSync, { passive: true });
+
+  if (window.visualViewport) {
+    window.visualViewport.addEventListener('resize', scheduleSync, { passive: true });
+    window.visualViewport.addEventListener('scroll', scheduleSync, { passive: true });
+  }
 
   const headerEl = document.querySelector('header');
   if (headerEl && 'ResizeObserver' in window) {
     new ResizeObserver(scheduleSync).observe(headerEl);
   }
-  const bannerEl = document.getElementById('announcement-banner');
-  if (bannerEl && 'MutationObserver' in window) {
-    new MutationObserver(scheduleSync).observe(bannerEl, { attributes: true, attributeFilter: ['style', 'class'] });
+
+  const topBannerIds = [
+    'announcement-banner',
+    'unverified-email-lock-banner',
+    'batch-subscription-expiry-banner',
+    'rp-load-retry-banner'
+  ];
+  if ('MutationObserver' in window) {
+    topBannerIds.forEach((id) => {
+      const el = document.getElementById(id);
+      if (el) {
+        new MutationObserver(scheduleSync).observe(el, {
+          attributes: true,
+          attributeFilter: ['style', 'class', 'hidden']
+        });
+      }
+    });
   }
 }
 

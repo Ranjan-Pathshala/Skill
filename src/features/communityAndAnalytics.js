@@ -1444,6 +1444,18 @@ window.exitImmersiveFullscreenLock = function(sourceKey = 'modal') {
         if (document.fullscreenElement && document.exitFullscreen) {
           document.exitFullscreen().catch(() => {});
         }
+        if (typeof window.__syncRpHeaderBottom === 'function') {
+          requestAnimationFrame(() => window.__syncRpHeaderBottom());
+        }
+        if (
+          window.innerWidth >= 1024 &&
+          portalState.currentUser &&
+          !portalState.isLaptopMenuUserHidden &&
+          !window.isCbtExamActive &&
+          typeof window.openAllDeviceNavMenu === 'function'
+        ) {
+          requestAnimationFrame(() => window.openAllDeviceNavMenu());
+        }
       }
     } catch (e) {}
   };

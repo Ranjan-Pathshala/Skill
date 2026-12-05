@@ -3188,23 +3188,74 @@ export async function submitStenoTest(event) {
   try { portalHooks.emit('afterStenoTestSubmit', ...arguments); } catch (_hk) {}
 }
 
+let _loadedHistoryUid = '';
+let _lastHistoryCheckedAt = 0;
+let _inFlightHistoryCheck = null;
+
+function buildHistoryListSignature(list) {
+  return (Array.isArray(list) ? list : [])
+    .map(h => `${h.TestID || h.testId || ''}|${h.Date || h.date || ''}|${h.ExamName || h.examName || ''}|${h.Accuracy || h.accuracy || ''}|${h.NetWPM || h.netWpm || h.score || ''}`)
+    .join('||');
+}
+
 export function loadTestHistory(silent = true) {
   const container = document.getElementById('test-history-container');
   if (!container || !portalState.currentUser) return;
 
-  renderTestHistoryTable();
+  const curUid = String(portalState.currentUser.userId || '').trim();
+  const existingOwned = filterRecordsForCurrentUser(
+    Array.isArray(portalState.allTestHistoryList) ? portalState.allTestHistoryList : [],
+    portalState.currentUser
+  );
+  const alreadyLoaded = (_loadedHistoryUid === curUid) || existingOwned.length > 0;
+  const domHasContent = Boolean(container.querySelector('table, .history-card, [data-end-of-list="true"]'));
+
+  if (!domHasContent || _loadedHistoryUid !== curUid) {
+    renderTestHistoryTable();
+  }
+
+  // Once loaded, keep history rendered and silently check for newly added/updated records
+  if (alreadyLoaded) {
+    if (silent && _loadedHistoryUid === curUid && (Date.now() - _lastHistoryCheckedAt) < 10000) {
+      return;
+    }
+    if (_inFlightHistoryCheck) return _inFlightHistoryCheck;
+    const prevSig = buildHistoryListSignature(existingOwned);
+    _inFlightHistoryCheck = apiCall('getTestHistory', { userId: curUid }, true)
+      .then(res => {
+        _loadedHistoryUid = curUid;
+        _lastHistoryCheckedAt = Date.now();
+        if (res && res.success && Array.isArray(res.historyList)) {
+          const ownedHistory = mergeHistoryTranscriptsPreservingCache(
+            filterRecordsForCurrentUser(res.historyList, portalState.currentUser),
+            portalState.allTestHistoryList
+          );
+          const nextSig = buildHistoryListSignature(ownedHistory);
+          if (nextSig !== prevSig) {
+            portalState.allTestHistoryList = ownedHistory;
+            portalState.globalData.userHistory = ownedHistory;
+            saveFastPortalCache();
+            renderTestHistoryTable();
+          }
+        }
+      })
+      .finally(() => {
+        _inFlightHistoryCheck = null;
+      });
+    return _inFlightHistoryCheck;
+  }
 
   if (typeof window.streamCollectionOneByOne === 'function') {
     const streamedHistory = [];
     const previousHistorySnapshot = Array.isArray(portalState.allTestHistoryList) ? portalState.allTestHistoryList.slice() : [];
     window.streamCollectionOneByOne({
-      streamKey: 'test_history_' + String(portalState.currentUser.userId || ''),
+      streamKey: 'test_history_' + curUid,
       collection: 'history',
-      extraParams: { userId: portalState.currentUser.userId },
+      extraParams: { userId: curUid },
       anchorId: 'test-history-container',
       labelSingular: 'test record',
       fallbackAction: 'getTestHistory',
-      fallbackParams: { userId: portalState.currentUser.userId },
+      fallbackParams: { userId: curUid },
       extractFallbackItems: (res) => (res && Array.isArray(res.historyList)) ? res.historyList : [],
       onBatch: (records) => {
         if (!Array.isArray(records) || records.length === 0) return;
@@ -3225,6 +3276,8 @@ export function loadTestHistory(silent = true) {
           previousHistorySnapshot
         );
         portalState.globalData.userHistory = portalState.allTestHistoryList;
+        _loadedHistoryUid = curUid;
+        _lastHistoryCheckedAt = Date.now();
         saveFastPortalCache();
         renderTestHistoryTable();
       }
@@ -3232,7 +3285,9 @@ export function loadTestHistory(silent = true) {
     return;
   }
 
-  apiCall('getTestHistory', { userId: portalState.currentUser.userId }, silent).then(res => {
+  apiCall('getTestHistory', { userId: curUid }, silent).then(res => {
+    _loadedHistoryUid = curUid;
+    _lastHistoryCheckedAt = Date.now();
     if (res && res.success && Array.isArray(res.historyList)) {
       const ownedHistory = mergeHistoryTranscriptsPreservingCache(
         filterRecordsForCurrentUser(res.historyList, portalState.currentUser),

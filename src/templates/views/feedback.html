@@ -17,14 +17,12 @@
               </div>
             </div>
             <div style="display: flex; gap: 8px; flex-wrap: wrap;">
-              <button type="button" id="help-desk-single-refresh-btn" class="btn btn-secondary btn-sm" onclick="loadUserFeedback(); if(typeof renderHelpAdminContacts==='function') renderHelpAdminContacts(true);">
+              <button type="button" id="help-desk-single-refresh-btn" class="btn btn-secondary btn-sm" onclick="loadUserFeedback(true); if(typeof renderHelpAdminContacts==='function') renderHelpAdminContacts(true);">
                 <i class="fa-solid fa-rotate"></i> Refresh 
               </button>
             </div>
           </div>
         </div>
-
-        <div id="help-telegram-channel-banner" style="display: none; margin-bottom: 16px;"></div>
 
         <div id="help-no-tab-selected-prompt" style="display: none;"></div>
 

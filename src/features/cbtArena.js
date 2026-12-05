@@ -101,7 +101,7 @@ export function getCbtRuleConfigForCategory(examCategoryName, explicitEvalRuleKe
         cbtSectionTimingOption: secTimingOpt,
         cbtTimerMode: effectiveTimerMode,
         cbtDefaultSectionTime: secTimingOpt === 'no_section_timing' ? 0 : (parseInt(ruleObj.cbtDefaultSectionTime) || 0),
-        cbtSectionLockMode: secTimingOpt === 'no_section_timing' ? 'free' : (ruleObj.cbtSectionLockMode || 'free'),
+        cbtSectionLockMode: secTimingOpt === 'no_section_timing' ? 'free' : (ruleObj.cbtSectionLockMode || 'locked'),
         cbtNumSections: parseInt(ruleObj.cbtNumSections) || 0,
         cbtQuestionsPerSection: parseInt(ruleObj.cbtQuestionsPerSection) || 0,
         cbtPerSectionTiming: secTimingOpt === 'no_section_timing' ? 0 : (parseInt(ruleObj.cbtPerSectionTiming) || parseInt(ruleObj.cbtDefaultSectionTime) || 0),
@@ -497,12 +497,14 @@ export function toggleCbtStrictSectionalLockSimulation() {
         portalState.activeCbtTest.cbtTimerMode = 'sectional';
         portalState.activeCbtTest.cbtSectionLockMode = 'locked';
         portalState.activeCbtTest.cbtDefaultSectionTime = configuredSecTime;
+        const sections = [...new Set(portalState.activeCbtTest.questions.map(q => q.section || 'General'))];
         sections.forEach(sec => {
           if (!cbtSectionTimersMap[sec] || cbtSectionTimersMap[sec] <= 0) {
             cbtSectionTimersMap[sec] = configuredSecTime * 60;
           }
         });
-        const curSec = portalState.activeCbtTest.questions[activeCbtQIndex]?.section || sections[0];
+        const curSec = portalState.activeCbtTest.questions[activeCbtQIndex]?.section || sections[0] || 'General';
+        activeCbtSectionName = curSec;
         cbtSecondsLeft = cbtSectionTimersMap[curSec] || (configuredSecTime * 60);
         showToast(`Strict Sectional Time-Lock ENABLED (${configuredSecTime}m/Section • Auto-advances on expiry)`);
       } else {
@@ -515,7 +517,7 @@ export function toggleCbtStrictSectionalLockSimulation() {
           ? 'Sectional Lock: STRICT ON'
           : 'Sectional Lock: FREE';
       }
-      renderCbtSectionsBar();
+      renderCbtQuestion();
     }
 
 export function recordCurrentCbtQuestionTimeElapsed() {
@@ -693,7 +695,9 @@ export async function startCbtMockTest(testId, overrideLiveMinutes = null, _skip
           found.cbtEvalRuleKey = liveRuleKey;
           found.hasValidRule = true;
           if (liveRuleCfg.durationMinutes > 0) found.durationMinutes = liveRuleCfg.durationMinutes;
+          if (liveRuleCfg.cbtSectionTimingOption) found.cbtSectionTimingOption = liveRuleCfg.cbtSectionTimingOption;
           if (liveRuleCfg.cbtTimerMode) found.cbtTimerMode = liveRuleCfg.cbtTimerMode;
+          if (liveRuleCfg.cbtSectionLockMode) found.cbtSectionLockMode = liveRuleCfg.cbtSectionLockMode;
           if (liveRuleCfg.cbtPerSectionTiming !== undefined) found.cbtPerSectionTiming = liveRuleCfg.cbtPerSectionTiming;
           if (liveRuleCfg.cbtDefaultSectionTime !== undefined) found.cbtDefaultSectionTime = liveRuleCfg.cbtDefaultSectionTime;
           if (liveRuleCfg.positiveMarks !== undefined) found.positiveMarks = liveRuleCfg.positiveMarks;
@@ -779,6 +783,10 @@ export async function startCbtMockTest(testId, overrideLiveMinutes = null, _skip
       }
 
       try {
+        // Clear any stale offline-pause latch if browser is online so CBT timer never starts stuck
+        if (typeof navigator === 'undefined' || navigator.onLine !== false) {
+          window.__examOfflinePaused = false;
+        }
         // Set active exam flag BEFORE navigateTo so renderCbtTestCatalog() never hides #cbt-active-interface
         window.isCbtExamActive = true;
         window.cbtExamStartedAtMs = Date.now();
@@ -934,7 +942,9 @@ export async function startCbtMockTest(testId, overrideLiveMinutes = null, _skip
           portalState.activeCbtTest.durationMinutes = Math.round(safeMins);
           cbtSecondsLeft = Math.max(30, Math.round(safeMins * 60));
         } else {
-          cbtSecondsLeft = liveWindowRemMins !== null ? Math.min(firstSecSeconds, Math.max(30, Math.round(liveWindowRemMins * 60))) : firstSecSeconds;
+          const cappedFirst = liveWindowRemMins !== null ? Math.min(firstSecSeconds, Math.max(30, Math.round(liveWindowRemMins * 60))) : firstSecSeconds;
+          cbtSectionTimersMap[activeCbtSectionName] = cappedFirst;
+          cbtSecondsLeft = cappedFirst;
           portalState.activeCbtTest.durationMinutes = Math.max(1, Math.round(totalSecSeconds / 60));
         }
       } else {
@@ -943,69 +953,104 @@ export async function startCbtMockTest(testId, overrideLiveMinutes = null, _skip
         cbtSecondsLeft = Math.max(30, Math.round(safeMins * 60));
       }
 
+      const paintCbtTimerDisplay = (secsVal, isSectionalMode) => {
+        const safeSecs = Math.max(0, Math.floor(Number(secsVal) || 0));
+        const tEl = document.getElementById('cbt-timer-display');
+        if (!tEl) return;
+        if (isSectionalMode) {
+          const m = Math.floor(safeSecs / 60);
+          const s = safeSecs % 60;
+          tEl.innerText = `Sec: ${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+        } else {
+          const h = Math.floor(safeSecs / 3600);
+          const m = Math.floor((safeSecs % 3600) / 60);
+          const s = safeSecs % 60;
+          tEl.innerText = `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+        }
+      };
+
       // Immediately paint initial timer before first 1-second interval tick
-      const initTimerEl = document.getElementById('cbt-timer-display');
-      if (initTimerEl) {
-        const ih = Math.floor(cbtSecondsLeft / 3600);
-        const im = Math.floor((cbtSecondsLeft % 3600) / 60);
-        const is = cbtSecondsLeft % 60;
-        initTimerEl.innerText = portalState.activeCbtTest.cbtTimerMode === 'sectional'
-          ? `Sec: ${String(Math.floor(cbtSecondsLeft / 60)).padStart(2, '0')}:${String(is).padStart(2, '0')}`
-          : `${String(ih).padStart(2, '0')}:${String(im).padStart(2, '0')}:${String(is).padStart(2, '0')}`;
-      }
+      paintCbtTimerDisplay(cbtSecondsLeft, portalState.activeCbtTest.cbtTimerMode === 'sectional');
 
       if (portalState.cbtTimerInterval) clearInterval(portalState.cbtTimerInterval);
+      let lastTickWallMs = Date.now();
       portalState.cbtTimerInterval = setInterval(() => {
-        if (window.__examOfflinePaused) return;
-        if (window.isCbtExamActive && portalState.activeCbtTest) {
-          const liveDeltaSec = portalState.cbtCurrentQuestionEnteredAtMs > 0 ? Math.max(0, Math.round((Date.now() - portalState.cbtCurrentQuestionEnteredAtMs) / 1000)) : 0;
+        try {
+          if (!window.isCbtExamActive || !portalState.activeCbtTest) {
+            clearInterval(portalState.cbtTimerInterval);
+            portalState.cbtTimerInterval = null;
+            return;
+          }
+          if (window.__examOfflinePaused) {
+            lastTickWallMs = Date.now();
+            return;
+          }
+
+          const nowMs = Date.now();
+          const elapsedSec = Math.max(1, Math.floor((nowMs - lastTickWallMs) / 1000));
+          lastTickWallMs = nowMs;
+
+          const liveDeltaSec = portalState.cbtCurrentQuestionEnteredAtMs > 0 ? Math.max(0, Math.round((nowMs - portalState.cbtCurrentQuestionEnteredAtMs) / 1000)) : 0;
           const totalOnQ = (cbtQuestionTimeSpentSecMap[activeCbtQIndex] || 0) + liveDeltaSec;
           const qTimeBadge = document.getElementById('cbt-q-time-spent-badge');
           if (qTimeBadge) qTimeBadge.innerText = `Time on Q: ${totalOnQ}s`;
-        }
-        if (window.activeScheduledLiveTestEndTime && Date.now() >= window.activeScheduledLiveTestEndTime) {
-          clearInterval(portalState.cbtTimerInterval);
-          showToast('⏰ Scheduled Live CBT Exam End Time Reached! Auto-submitting...');
-          submitCbtExam();
-          return;
-        }
 
-        if (portalState.activeCbtTest && portalState.activeCbtTest.cbtTimerMode === 'sectional') {
-          const curSec = portalState.activeCbtTest.questions[activeCbtQIndex]?.section || activeCbtSectionName;
-          if (cbtSectionTimersMap[curSec] !== undefined) {
-            cbtSectionTimersMap[curSec] = Math.max(0, cbtSectionTimersMap[curSec] - 1);
-            cbtSecondsLeft = cbtSectionTimersMap[curSec];
+          if (window.activeScheduledLiveTestEndTime && nowMs >= window.activeScheduledLiveTestEndTime) {
+            clearInterval(portalState.cbtTimerInterval);
+            portalState.cbtTimerInterval = null;
+            showToast('⏰ Scheduled Live CBT Exam End Time Reached! Auto-submitting...');
+            submitCbtExam();
+            return;
           }
-          const m = Math.floor(cbtSecondsLeft / 60);
-          const s = cbtSecondsLeft % 60;
-          const tEl = document.getElementById('cbt-timer-display');
-          if (tEl) tEl.innerText = `Sec: ${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
 
-          if (cbtSecondsLeft <= 0) {
-            const allSecs = [...new Set(portalState.activeCbtTest.questions.map(q => q.section))];
-            const nextSec = allSecs.find(sec => (cbtSectionTimersMap[sec] || 0) > 0);
-            if (nextSec) {
-              recordCurrentCbtQuestionTimeElapsed();
-              const nextIdx = portalState.activeCbtTest.questions.findIndex(q => q.section === nextSec);
-              activeCbtSectionName = nextSec;
-              activeCbtQIndex = nextIdx >= 0 ? nextIdx : 0;
-              showToast(`⏰ Section time up! Auto-switched to next section: ${nextSec}`);
-              renderCbtQuestion();
-            } else {
+          if (portalState.activeCbtTest.cbtTimerMode === 'sectional') {
+            const curSec = portalState.activeCbtTest.questions[activeCbtQIndex]?.section || activeCbtSectionName || 'General';
+            if (typeof cbtSectionTimersMap[curSec] !== 'number' || !Number.isFinite(cbtSectionTimersMap[curSec])) {
+              cbtSectionTimersMap[curSec] = Math.max(0, Math.floor(Number(cbtSecondsLeft) || 0));
+            }
+            cbtSectionTimersMap[curSec] = Math.max(0, cbtSectionTimersMap[curSec] - elapsedSec);
+            cbtSecondsLeft = cbtSectionTimersMap[curSec];
+            paintCbtTimerDisplay(cbtSecondsLeft, true);
+
+            // Live-update the active section's countdown badge inside the section tabs bar
+            const secTabBadges = document.querySelectorAll('#cbt-section-tabs [data-cbt-sec-timer]');
+            secTabBadges.forEach((badgeEl) => {
+              if (badgeEl.getAttribute('data-cbt-sec-timer') === curSec) {
+                const mm = String(Math.floor(cbtSecondsLeft / 60)).padStart(2, '0');
+                const ss = String(cbtSecondsLeft % 60).padStart(2, '0');
+                badgeEl.textContent = `(${mm}:${ss})`;
+              }
+            });
+
+            if (cbtSecondsLeft <= 0) {
+              const allSecs = [...new Set(portalState.activeCbtTest.questions.map(q => q.section || 'General'))];
+              const nextSec = allSecs.find(sec => sec !== curSec && (cbtSectionTimersMap[sec] || 0) > 0);
+              if (nextSec) {
+                recordCurrentCbtQuestionTimeElapsed();
+                const nextIdx = portalState.activeCbtTest.questions.findIndex(q => (q.section || 'General') === nextSec);
+                activeCbtSectionName = nextSec;
+                activeCbtQIndex = nextIdx >= 0 ? nextIdx : 0;
+                cbtSecondsLeft = cbtSectionTimersMap[nextSec] || 0;
+                paintCbtTimerDisplay(cbtSecondsLeft, true);
+                showToast(`⏰ Section time up! Auto-switched to next section: ${nextSec}`);
+                renderCbtQuestion();
+              } else {
+                clearInterval(portalState.cbtTimerInterval);
+                portalState.cbtTimerInterval = null;
+                submitCbtExam();
+              }
+            }
+          } else {
+            cbtSecondsLeft = Math.max(0, (Number(cbtSecondsLeft) || 0) - elapsedSec);
+            paintCbtTimerDisplay(cbtSecondsLeft, false);
+            if (cbtSecondsLeft <= 0) {
               clearInterval(portalState.cbtTimerInterval);
+              portalState.cbtTimerInterval = null;
               submitCbtExam();
             }
           }
-        } else {
-          cbtSecondsLeft--;
-          const m = Math.floor(cbtSecondsLeft / 60);
-          const s = cbtSecondsLeft % 60;
-          const tEl = document.getElementById('cbt-timer-display');
-          if (tEl) tEl.innerText = `00:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
-          if (cbtSecondsLeft <= 0) {
-            clearInterval(portalState.cbtTimerInterval);
-            submitCbtExam();
-          }
+        } catch (tickErr) {
+          console.warn('CBT timer tick warning:', tickErr);
         }
       }, 1000);
 
@@ -1096,11 +1141,12 @@ export function renderCbtQuestion() {
       // Show "Submit Section →" button whenever sectional lock is active and another section remains
       const submitSecBtn = document.getElementById('cbt-submit-section-btn');
       if (submitSecBtn) {
+        const lockModeRaw = String(portalState.activeCbtTest.cbtSectionLockMode || '').toLowerCase().trim();
         const isLockedSectional = portalState.activeCbtTest.cbtTimerMode === 'sectional' &&
-          portalState.activeCbtTest.cbtSectionLockMode === 'locked';
+          (lockModeRaw === 'locked' || lockModeRaw === 'strict' || lockModeRaw === 'auto_lock' || (typeof isCbtSectionAutoLockActive === 'function' && isCbtSectionAutoLockActive() && lockModeRaw !== 'free'));
         const allSecs = [...new Set(portalState.activeCbtTest.questions.map(item => item.section || 'General'))];
-        const curSecName = q.section || activeCbtSectionName;
-        const hasRemainingNextSec = allSecs.some(sec => sec !== curSecName && (cbtSectionTimersMap[sec] || 0) > 0);
+        const curSecName = q.section || activeCbtSectionName || 'General';
+        const hasRemainingNextSec = allSecs.length > 1 && allSecs.some(sec => sec !== curSecName && (cbtSectionTimersMap[sec] || 0) > 0);
         submitSecBtn.style.display = (isLockedSectional && hasRemainingNextSec) ? 'inline-flex' : 'none';
       }
 
@@ -2365,13 +2411,14 @@ window.parseBulkMcqImport = function() {
 window.renderCbtSectionsBar = function() {
     const bar = document.getElementById('cbt-section-tabs');
     if (!bar || !portalState.activeCbtTest) return;
-    const sections = [...new Set(portalState.activeCbtTest.questions.map(q => q.section))];
-    const currentSec = portalState.activeCbtTest.questions[activeCbtQIndex]?.section;
-    activeCbtSectionName = currentSec || sections[0] || 'General';
-    const strictLock = isCbtSectionAutoLockActive() && portalState.activeCbtTest.cbtSectionLockMode === 'locked';
+    const sections = [...new Set(portalState.activeCbtTest.questions.map(q => q.section || 'General'))];
+    const currentSec = portalState.activeCbtTest.questions[activeCbtQIndex]?.section || sections[0] || 'General';
+    activeCbtSectionName = currentSec;
+    const lockModeRaw = String(portalState.activeCbtTest.cbtSectionLockMode || '').toLowerCase().trim();
+    const strictLock = portalState.activeCbtTest.cbtTimerMode === 'sectional' && sections.length > 1 && (lockModeRaw === 'locked' || lockModeRaw === 'strict' || lockModeRaw === 'auto_lock');
 
     bar.innerHTML = sections.map(sec => {
-      const firstIdx = portalState.activeCbtTest.questions.findIndex(q => q.section === sec);
+      const firstIdx = portalState.activeCbtTest.questions.findIndex(q => (q.section || 'General') === sec);
       const isActive = sec === currentSec;
       const remSec = cbtSectionTimersMap[sec];
       const isExpired = portalState.activeCbtTest.cbtTimerMode === 'sectional' && remSec !== undefined && remSec <= 0;
@@ -2379,12 +2426,13 @@ window.renderCbtSectionsBar = function() {
 
       let secTimerBadge = '';
       if (portalState.activeCbtTest.cbtTimerMode === 'sectional' && remSec !== undefined) {
-        const mm = String(Math.floor(remSec / 60)).padStart(2, '0');
-        const ss = String(remSec % 60).padStart(2, '0');
-        secTimerBadge = ` <span style="font-size:10px; opacity:0.92;">(${mm}:${ss})</span>`;
+        const safeRem = Math.max(0, Math.floor(Number(remSec) || 0));
+        const mm = String(Math.floor(safeRem / 60)).padStart(2, '0');
+        const ss = String(safeRem % 60).padStart(2, '0');
+        secTimerBadge = ` <span data-cbt-sec-timer="${escapeHtml(sec)}" style="font-size:10px; opacity:0.92;">(${mm}:${ss})</span>`;
       }
       const lockIcon = isExpired ? '🔒 Done ' : (isLockedOther ? '🔒 ' : '');
-      return `<button type="button" class="btn btn-sm ${isActive ? 'btn-primary' : 'btn-secondary'}" style="${isLockedOther ? 'opacity:0.65; cursor:not-allowed;' : ''}" onclick="jumpToCbtQuestion(${firstIdx})">${lockIcon}${sec}${secTimerBadge}</button>`;
+      return `<button type="button" class="btn btn-sm ${isActive ? 'btn-primary' : 'btn-secondary'}" style="${isLockedOther ? 'opacity:0.65; cursor:not-allowed;' : ''}" onclick="jumpToCbtQuestion(${firstIdx})">${lockIcon}${escapeHtml(sec)}${secTimerBadge}</button>`;
     }).join('');
   };
 
@@ -2393,8 +2441,9 @@ window.renderCbtPalette = function() {
     if (!grid || !portalState.activeCbtTest) return;
 
     let countAns = 0, countNotAns = 0, countNotVis = 0, countRev = 0;
-    const curSec = portalState.activeCbtTest.questions[activeCbtQIndex]?.section;
-    const strictLock = isCbtSectionAutoLockActive() && portalState.activeCbtTest.cbtSectionLockMode === 'locked';
+    const curSec = portalState.activeCbtTest.questions[activeCbtQIndex]?.section || activeCbtSectionName || 'General';
+    const lockModeRaw = String(portalState.activeCbtTest.cbtSectionLockMode || '').toLowerCase().trim();
+    const strictLock = portalState.activeCbtTest.cbtTimerMode === 'sectional' && (lockModeRaw === 'locked' || lockModeRaw === 'strict' || lockModeRaw === 'auto_lock');
 
     grid.innerHTML = portalState.activeCbtTest.questions.map((qObj, idx) => {
       const st = cbtQuestionStatus[idx] || 'not_visited';
@@ -2404,11 +2453,12 @@ window.renderCbtPalette = function() {
       else if (st === 'review' || st === 'answered_review') { bg = '#7c3aed'; countRev++; }
       else { countNotVis++; }
 
-      const isOtherSecLocked = strictLock && qObj.section !== curSec && ((cbtSectionTimersMap[curSec] || 0) > 0 || (cbtSectionTimersMap[qObj.section] !== undefined && cbtSectionTimersMap[qObj.section] <= 0));
+      const qSec = qObj.section || 'General';
+      const isOtherSecLocked = strictLock && qSec !== curSec && ((cbtSectionTimersMap[curSec] || 0) > 0 || (cbtSectionTimersMap[qSec] !== undefined && cbtSectionTimersMap[qSec] <= 0));
       const confTag = cbtQuestionConfidenceMap[idx];
       const confDot = isOtherSecLocked ? '🔒' : (confTag === 'guess' ? '🤔' : (confTag === 'sure' ? '✓' : ''));
       const border = idx === activeCbtQIndex ? '3px solid var(--primary)' : 'none';
-      return `<button type="button" onclick="jumpToCbtQuestion(${idx})" title="Q${idx + 1} (${qObj.section})" style="height: 36px; border-radius: 6px; background: ${bg}; color: #fff; font-weight: 800; font-size: 12px; border: ${border}; cursor: ${isOtherSecLocked ? 'not-allowed' : 'pointer'}; opacity: ${isOtherSecLocked ? '0.45' : '1'}; position: relative;">${idx + 1}<sup style="font-size:8px;">${confDot}</sup></button>`;
+      return `<button type="button" onclick="jumpToCbtQuestion(${idx})" title="Q${idx + 1} (${escapeHtml(qSec)})" style="height: 36px; border-radius: 6px; background: ${bg}; color: #fff; font-weight: 800; font-size: 12px; border: ${border}; cursor: ${isOtherSecLocked ? 'not-allowed' : 'pointer'}; opacity: ${isOtherSecLocked ? '0.45' : '1'}; position: relative;">${idx + 1}<sup style="font-size:8px;">${confDot}</sup></button>`;
     }).join('');
 
     const elAns = document.getElementById('cbt-count-answered');
@@ -2424,18 +2474,19 @@ window.renderCbtPalette = function() {
 
 window.jumpToCbtQuestion = function(idx) {
     if (!portalState.activeCbtTest || !portalState.activeCbtTest.questions[idx]) return;
-    const targetSec = portalState.activeCbtTest.questions[idx].section;
-    const curSec = portalState.activeCbtTest.questions[activeCbtQIndex]?.section;
+    const targetSec = portalState.activeCbtTest.questions[idx].section || 'General';
+    const curSec = portalState.activeCbtTest.questions[activeCbtQIndex]?.section || activeCbtSectionName || 'General';
     if (portalState.activeCbtTest.cbtTimerMode === 'sectional' && targetSec !== curSec) {
       if (cbtSectionTimersMap[targetSec] !== undefined && cbtSectionTimersMap[targetSec] <= 0) {
         showToast('🔒 Section "' + targetSec + '" timer has already expired and is locked!');
         return;
       }
-      if (portalState.activeCbtTest.cbtSectionLockMode === 'locked' && (cbtSectionTimersMap[curSec] || 0) > 0) {
+      const lockModeRaw = String(portalState.activeCbtTest.cbtSectionLockMode || '').toLowerCase().trim();
+      if ((lockModeRaw === 'locked' || lockModeRaw === 'strict' || lockModeRaw === 'auto_lock') && (cbtSectionTimersMap[curSec] || 0) > 0) {
         const rem = cbtSectionTimersMap[curSec] || 0;
         const mm = String(Math.floor(rem / 60)).padStart(2, '0');
         const ss = String(rem % 60).padStart(2, '0');
-        showToast('🔒 Section Auto-Lock Active: Next section "' + targetSec + '" cannot be opened until "' + curSec + '" timer (' + mm + ':' + ss + ') finishes!');
+        showToast('🔒 Section Locked: Use "Submit Section →" to move early, or wait for "' + curSec + '" (' + mm + ':' + ss + ') to finish.');
         return;
       }
       activeCbtSectionName = targetSec;
@@ -2454,17 +2505,18 @@ window.cbtSaveAndNext = function() {
     } else {
       cbtQuestionStatus[activeCbtQIndex] = 'not_answered';
     }
-    const curSec = portalState.activeCbtTest.questions[activeCbtQIndex]?.section;
+    const curSec = portalState.activeCbtTest.questions[activeCbtQIndex]?.section || activeCbtSectionName || 'General';
     const nextIdx = activeCbtQIndex + 1;
     if (nextIdx < portalState.activeCbtTest.questions.length) {
-      const nextSec = portalState.activeCbtTest.questions[nextIdx]?.section;
-      if (portalState.activeCbtTest.cbtTimerMode === 'sectional' && portalState.activeCbtTest.cbtSectionLockMode === 'locked' && nextSec !== curSec && (cbtSectionTimersMap[curSec] || 0) > 0) {
-        const firstIdxOfCurSec = portalState.activeCbtTest.questions.findIndex(q => q.section === curSec);
+      const nextSec = portalState.activeCbtTest.questions[nextIdx]?.section || 'General';
+      const lockModeRaw = String(portalState.activeCbtTest.cbtSectionLockMode || '').toLowerCase().trim();
+      if (portalState.activeCbtTest.cbtTimerMode === 'sectional' && (lockModeRaw === 'locked' || lockModeRaw === 'strict' || lockModeRaw === 'auto_lock') && nextSec !== curSec && (cbtSectionTimersMap[curSec] || 0) > 0) {
+        const firstIdxOfCurSec = portalState.activeCbtTest.questions.findIndex(q => (q.section || 'General') === curSec);
         recordCurrentCbtQuestionTimeElapsed();
         activeCbtQIndex = firstIdxOfCurSec >= 0 ? firstIdxOfCurSec : activeCbtQIndex;
         syncGlobalCbtWindowState();
         renderCbtQuestion();
-        showToast('🔒 End of "' + curSec + '" reached! Next section "' + nextSec + '" will unlock automatically when this section timer finishes.');
+        showToast('🔒 End of "' + curSec + '" reached! Click "Submit Section →" to proceed to "' + nextSec + '", or review your answers.');
         return;
       }
       window.jumpToCbtQuestion(nextIdx);
@@ -2477,17 +2529,18 @@ window.cbtSaveAndNext = function() {
 window.cbtMarkForReviewAndNext = function() {
     if (!portalState.activeCbtTest) return;
     cbtQuestionStatus[activeCbtQIndex] = cbtUserResponses[activeCbtQIndex] !== undefined ? 'answered_review' : 'review';
-    const curSec = portalState.activeCbtTest.questions[activeCbtQIndex]?.section;
+    const curSec = portalState.activeCbtTest.questions[activeCbtQIndex]?.section || activeCbtSectionName || 'General';
     const nextIdx = activeCbtQIndex + 1;
     if (nextIdx < portalState.activeCbtTest.questions.length) {
-      const nextSec = portalState.activeCbtTest.questions[nextIdx]?.section;
-      if (portalState.activeCbtTest.cbtTimerMode === 'sectional' && portalState.activeCbtTest.cbtSectionLockMode === 'locked' && nextSec !== curSec && (cbtSectionTimersMap[curSec] || 0) > 0) {
-        const firstIdxOfCurSec = portalState.activeCbtTest.questions.findIndex(q => q.section === curSec);
+      const nextSec = portalState.activeCbtTest.questions[nextIdx]?.section || 'General';
+      const lockModeRaw = String(portalState.activeCbtTest.cbtSectionLockMode || '').toLowerCase().trim();
+      if (portalState.activeCbtTest.cbtTimerMode === 'sectional' && (lockModeRaw === 'locked' || lockModeRaw === 'strict' || lockModeRaw === 'auto_lock') && nextSec !== curSec && (cbtSectionTimersMap[curSec] || 0) > 0) {
+        const firstIdxOfCurSec = portalState.activeCbtTest.questions.findIndex(q => (q.section || 'General') === curSec);
         recordCurrentCbtQuestionTimeElapsed();
         activeCbtQIndex = firstIdxOfCurSec >= 0 ? firstIdxOfCurSec : activeCbtQIndex;
         syncGlobalCbtWindowState();
         renderCbtQuestion();
-        showToast('🔒 Marked for Review! Next section "' + nextSec + '" unlocks automatically when this section timer finishes.');
+        showToast('🔒 Marked for Review! Click "Submit Section →" when ready to move to "' + nextSec + '".');
         return;
       }
       window.jumpToCbtQuestion(nextIdx);
@@ -2499,7 +2552,7 @@ window.cbtMarkForReviewAndNext = function() {
 
 window.submitCurrentCbtSection = function() {
     if (!portalState.activeCbtTest) return;
-    const curSec = portalState.activeCbtTest.questions[activeCbtQIndex]?.section || activeCbtSectionName;
+    const curSec = portalState.activeCbtTest.questions[activeCbtQIndex]?.section || activeCbtSectionName || 'General';
     const allSecs = [...new Set(portalState.activeCbtTest.questions.map(q => q.section || 'General'))];
     const nextSec = allSecs.find(sec => sec !== curSec && (cbtSectionTimersMap[sec] || 0) > 0);
     if (!nextSec) {
@@ -2513,6 +2566,12 @@ window.submitCurrentCbtSection = function() {
       activeCbtSectionName = nextSec;
       activeCbtQIndex = nextIdx >= 0 ? nextIdx : 0;
       cbtSecondsLeft = cbtSectionTimersMap[nextSec] || 0;
+      const tEl = document.getElementById('cbt-timer-display');
+      if (tEl) {
+        const mm = String(Math.floor(cbtSecondsLeft / 60)).padStart(2, '0');
+        const ss = String(cbtSecondsLeft % 60).padStart(2, '0');
+        tEl.innerText = `Sec: ${mm}:${ss}`;
+      }
       syncGlobalCbtWindowState();
       renderCbtQuestion();
       showToast(`✅ Section "${curSec}" submitted! Switched to "${nextSec}".`);

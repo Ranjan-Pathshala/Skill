@@ -161,12 +161,12 @@
   }
 
 /* Guaranteed Menu Visibility & Upgraded Responsive Admin Panel Layout */
-  body.rp-authenticated #main-nav-tabs.menu-open {
+  body.rp-authenticated:not(.immersive-fullscreen-lock):not(.cbt-exam-fullscreen-lock):not(.rp-learning-practice-active):not(.reading-time-fullscreen-lock) #main-nav-tabs.menu-open {
     display: flex !important;
     visibility: visible !important;
     opacity: 1 !important;
     pointer-events: auto !important;
-    z-index: 3700 !important;
+    z-index: 3550 !important;
   }
 
 #view-admin {

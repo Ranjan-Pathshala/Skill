@@ -5114,6 +5114,8 @@ export function openLearningStudioPracticeScreen() {
         practiceScreen.scrollTop = 0;
       }
       document.body.classList.add('rp-learning-practice-active');
+      document.body.classList.remove('laptop-menu-docked');
+      if (typeof window.closeAllDeviceNavMenu === 'function') window.closeAllDeviceNavMenu(true);
       const fsBtn = document.getElementById('btn-learning-practice-fs');
       if (fsBtn) fsBtn.innerHTML = '<i class="fa-solid fa-compress"></i> Exit Exam Mode';
       if (typeof enterImmersiveFullscreenLock === 'function') enterImmersiveFullscreenLock('learning-practice');
@@ -5144,6 +5146,8 @@ export function toggleLearningPracticeFullscreen() {
       const isNowFs = practiceScreen.classList.toggle('rp-practice-fs-on');
       document.body.classList.toggle('rp-learning-practice-active', isNowFs);
       if (isNowFs) {
+        document.body.classList.remove('laptop-menu-docked');
+        if (typeof window.closeAllDeviceNavMenu === 'function') window.closeAllDeviceNavMenu(true);
         if (typeof enterImmersiveFullscreenLock === 'function') enterImmersiveFullscreenLock('learning-practice');
         if (fsBtn) fsBtn.innerHTML = '<i class="fa-solid fa-compress"></i> Exit Exam Mode';
       } else {

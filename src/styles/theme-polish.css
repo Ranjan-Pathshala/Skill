@@ -1315,7 +1315,7 @@
     }
 
     .grid-cards:not([style*="grid-template-columns"]) {
-      grid-template-columns: repeat(auto-fill, minmax(165px, 1fr)) !important;
+      grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)) !important;
     }
 
     .modal-backdrop:not(#active-test-modal):not(#reader-modal):not(#embedded-image-modal):not(#reference-video-modal) > .modal-content {

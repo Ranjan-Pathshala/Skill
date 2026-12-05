@@ -2494,81 +2494,14 @@ export async function renderHelpAdminContacts(forceServerFetch = false) {
     }
 
 export function renderWebsiteTelegramChannelBanner() {
-      const targets = [
+      // Telegram channel join banners removed from Dashboard and Help Desk & Contact tab
+      [
         document.getElementById('dashboard-telegram-channel-banner'),
         document.getElementById('help-telegram-channel-banner')
-      ].filter(Boolean);
-      if (targets.length === 0) return;
-
-      const cfg = window._rpTelegramChannelConfig
-        || (portalState.globalData && portalState.globalData.telegramConfig)
-        || (portalState.adminData && portalState.adminData.telegramConfig)
-        || null;
-
-      const commonLink = cfg && cfg.channelLink ? String(cfg.channelLink).trim() : '';
-      const allBatchChannels = (cfg && Array.isArray(cfg.batchChannels))
-        ? cfg.batchChannels.filter(c => c && c.enabled !== false && String(c.channelLink || '').trim())
-        : [];
-
-      const curUser = portalState.currentUser;
-      const roleLower = curUser ? String(curUser.role || '').toLowerCase() : '';
-      const isStaff = roleLower === 'admin' || roleLower === 'superadmin' || roleLower === 'instructor';
-      let userBatches = [];
-      if (curUser && !isStaff) {
-        if (typeof getUserAssignedBatchesList === 'function') {
-          userBatches = getUserAssignedBatchesList(curUser.userId, curUser.batch || '');
-        } else if (curUser.batch) {
-          userBatches = String(curUser.batch).split(',').map(s => s.trim()).filter(Boolean);
-        }
-      }
-      const userBatchSet = new Set(userBatches.map(b => b.toLowerCase()));
-      const visibleBatchChannels = isStaff
-        ? allBatchChannels
-        : allBatchChannels.filter(c => userBatchSet.has(String(c.batchName || '').trim().toLowerCase()));
-
-      if (!commonLink && visibleBatchChannels.length === 0) {
-        targets.forEach((el) => {
-          el.style.display = 'none';
-          el.innerHTML = '';
-        });
-        return;
-      }
-
-      const buttonsHtml = [
-        commonLink ? `
-          <a href="${escapeHtml(commonLink)}" target="_blank" rel="noopener noreferrer"
-             style="display:inline-flex; align-items:center; gap:7px; padding:8px 14px; border-radius:10px; background:linear-gradient(135deg, #0284c7, #0f766e); color:#fff; font-weight:800; font-size:12px; text-decoration:none; box-shadow:0 4px 12px rgba(2,132,199,0.28);">
-            <i class="fa-brands fa-telegram" style="font-size:15px;"></i> Join Common Channel
-          </a>
-        ` : '',
-        ...visibleBatchChannels.map(ch => `
-          <a href="${escapeHtml(String(ch.channelLink).trim())}" target="_blank" rel="noopener noreferrer"
-             style="display:inline-flex; align-items:center; gap:7px; padding:8px 14px; border-radius:10px; background:linear-gradient(135deg, #4f46e5, #0f766e); color:#fff; font-weight:800; font-size:12px; text-decoration:none; box-shadow:0 4px 12px rgba(79,70,229,0.25);">
-            <i class="fa-brands fa-telegram" style="font-size:15px;"></i> ${escapeHtml(String(ch.batchName || 'Batch'))} Channel
-          </a>
-        `)
-      ].filter(Boolean).join('');
-
-      const bannerMarkup = `
-        <div style="display:flex; justify-content:space-between; align-items:center; gap:12px; flex-wrap:wrap; padding:12px 16px; border-radius:14px; border:1px solid rgba(2,132,199,0.3); background:linear-gradient(135deg, rgba(30,27,75,0.06), rgba(15,118,110,0.09));">
-          <div style="display:flex; align-items:center; gap:10px; min-width:200px; flex:1;">
-            <div style="width:38px; height:38px; border-radius:11px; background:linear-gradient(135deg, #0284c7, #4f46e5); color:#fff; display:flex; align-items:center; justify-content:center; font-size:19px; flex-shrink:0;">
-              <i class="fa-brands fa-telegram"></i>
-            </div>
-            <div>
-              <div style="font-size:13px; font-weight:900; color:var(--secondary);">Official Telegram Alert Channels</div>
-              <div style="font-size:11.5px; color:var(--text-muted); font-weight:600;">Instant dictation alerts, live mock schedules &amp; batch updates.</div>
-            </div>
-          </div>
-          <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
-            ${buttonsHtml}
-          </div>
-        </div>
-      `;
-
-      targets.forEach((el) => {
-        el.innerHTML = bannerMarkup;
-        el.style.display = 'block';
+      ].forEach((el) => {
+        if (!el) return;
+        el.style.display = 'none';
+        el.innerHTML = '';
       });
     }
 window.renderWebsiteTelegramChannelBanner = renderWebsiteTelegramChannelBanner;
@@ -3053,6 +2986,21 @@ export function getStreamMountTargetForMaterialType(type) {
       return map[String(type || '').toLowerCase()] || '';
     }
 
+const _loadedMaterialTabsState = {};
+const _inFlightMaterialChecks = {};
+
+function buildMaterialsTypeSignature(normType, matsList, subtabsList) {
+      const mArr = (Array.isArray(matsList) ? matsList : [])
+        .filter(m => m && (typeof isMaterialTypeMatch === 'function' ? isMaterialTypeMatch(m.Type || m.type, normType) : String(m.Type || m.type || '').toLowerCase().trim() === normType))
+        .map(m => `${m.ID || m.MaterialID || ''}|${m.Title || ''}|${m.Subtab || ''}|${m.Category || ''}|${m.AccessLevel || ''}|${m.ContentOrUrl || ''}|${m.ThumbnailUrl || ''}`)
+        .sort();
+      const sArr = (Array.isArray(subtabsList) ? subtabsList : [])
+        .filter(s => s && (!s.Type || String(s.Type).toLowerCase().trim() === normType))
+        .map(s => `${s.ID || ''}|${s.SubtabName || ''}`)
+        .sort();
+      return `${mArr.length}::${mArr.join('||')}##${sArr.length}::${sArr.join('||')}`;
+    }
+
 export async function loadMaterials(type, silent = true) {
       const normType = String(type || '').toLowerCase().trim();
       const renderByType = () => {
@@ -3075,12 +3023,54 @@ export async function loadMaterials(type, silent = true) {
         }
       };
 
-      // Render immediately from any cached records (0ms)
-      renderByType();
+      const targetId = getStreamMountTargetForMaterialType(normType);
+      const targetEl = targetId ? document.getElementById(targetId) : null;
+      const existingForType = (Array.isArray(portalState.materialsData) ? portalState.materialsData : [])
+        .filter(m => m && (typeof isMaterialTypeMatch === 'function' ? isMaterialTypeMatch(m.Type || m.type, normType) : String(m.Type || m.type || '').toLowerCase().trim() === normType));
+      const tabState = _loadedMaterialTabsState[normType];
+      const alreadyHasLoadedData = Boolean(tabState) || existingForType.length > 0;
+      const domHasRenderedContent = Boolean(targetEl && targetEl.querySelector('.card, .word-card, .video-card, [data-end-of-list="true"]'));
 
-      // Progressive chunked streaming — merges & renders once per chunk (never blocks mobile UI)
+      // Render immediately ONLY if not yet rendered into DOM (keeps already-loaded tabs completely stable with zero reload flicker)
+      if (!domHasRenderedContent || !tabState) {
+        renderByType();
+      }
+
+      // If this tab's data is already loaded, keep it as-is and silently check for newly updated records
+      if (alreadyHasLoadedData) {
+        const now = Date.now();
+        if (silent && tabState && (now - tabState.checkedAt) < 10000) {
+          return;
+        }
+        if (_inFlightMaterialChecks[normType]) {
+          return _inFlightMaterialChecks[normType];
+        }
+        const prevSig = buildMaterialsTypeSignature(normType, portalState.materialsData, portalState.subtabsData);
+        _inFlightMaterialChecks[normType] = (async () => {
+          try {
+            const res = await apiCall('getMaterials', { type: normType }, true);
+            if (res && res.success) {
+              const incomingMats = Array.isArray(res.materials)
+                ? res.materials.map(r => (typeof normalizeMaterialRecord === 'function' ? normalizeMaterialRecord(r) : r))
+                : [];
+              const incomingSubtabs = Array.isArray(res.subtabs) ? res.subtabs : portalState.subtabsData;
+              const nextSig = buildMaterialsTypeSignature(normType, incomingMats, incomingSubtabs);
+              _loadedMaterialTabsState[normType] = { checkedAt: Date.now(), sig: nextSig };
+              if (nextSig !== prevSig) {
+                mergeMaterialsByType(normType, incomingMats, res.subtabs);
+                renderByType();
+              }
+            }
+          } finally {
+            delete _inFlightMaterialChecks[normType];
+          }
+        })();
+        return _inFlightMaterialChecks[normType];
+      }
+
+      // First-time load for an empty tab: stream progressively so items appear fast
       if (typeof window.streamCollectionOneByOne === 'function') {
-        const footerAnchorId = getStreamMountTargetForMaterialType(normType);
+        const footerAnchorId = targetId;
         const streamedForType = [];
         const seenIds = new Set();
         let streamedSubtabs = null;
@@ -3125,6 +3115,10 @@ export async function loadMaterials(type, silent = true) {
           },
           onDone: () => {
             mergeMaterialsByType(normType, streamedForType, streamedSubtabs);
+            _loadedMaterialTabsState[normType] = {
+              checkedAt: Date.now(),
+              sig: buildMaterialsTypeSignature(normType, portalState.materialsData, portalState.subtabsData)
+            };
             renderByType();
             if (normType === 'cbttest' && streamedForType.length === 0 && typeof syncPortalDataInBackground === 'function') {
               syncPortalDataInBackground(false);
@@ -3137,6 +3131,10 @@ export async function loadMaterials(type, silent = true) {
       const res = await apiCall('getMaterials', { type: normType }, silent);
       if (res && res.success) {
         mergeMaterialsByType(normType, res.materials, res.subtabs);
+        _loadedMaterialTabsState[normType] = {
+          checkedAt: Date.now(),
+          sig: buildMaterialsTypeSignature(normType, portalState.materialsData, portalState.subtabsData)
+        };
         renderByType();
       }
     }
@@ -3294,14 +3292,19 @@ export async function handleFeedbackSubmit() {
 
         showToast(res.message || '✅ Your feedback/query has been saved to the Support Desk!');
         currentFeedbackPage = 1;
-        loadUserFeedback();
+        loadUserFeedback(true);
       } finally {
         // Requirement #1: Always clear textbox on success OR failure
         if (msgEl) msgEl.value = '';
       }
     }
 
-export async function loadUserFeedback() {
+let _cachedUserFeedbackUid = '';
+let _cachedUserFeedbackList = null;
+let _lastUserFeedbackCheckedAt = 0;
+let _lastUserFeedbackSig = '';
+
+export async function loadUserFeedback(forceRefresh = false) {
       const container = document.getElementById('feedback-history-container');
       const totalBadge = document.getElementById('fb-user-total-badge');
       if (!container || !portalState.currentUser || !portalState.currentUser.userId) return;
@@ -3314,6 +3317,10 @@ export async function loadUserFeedback() {
         ];
         return pool.filter(item => String(item.UserID || item.userId || '').trim().toLowerCase() === curUid.toLowerCase());
       };
+
+      const buildFeedbackSig = (list) => (Array.isArray(list) ? list : [])
+        .map(it => `${it.FeedbackID || it.ID || ''}|${it.Category || ''}|${it.Message || ''}|${it.AdminResponse || ''}|${it.SubmittedDate || it.submittedDate || ''}`)
+        .join('||');
 
       const renderFeedbackList = (rawList) => {
         let sortedList = [...rawList].sort((a, b) => new Date(b.SubmittedDate || b.submittedDate || 0) - new Date(a.SubmittedDate || a.submittedDate || 0));
@@ -3341,7 +3348,7 @@ export async function loadUserFeedback() {
           const hasReply = item.AdminResponse && String(item.AdminResponse).trim() !== '' && String(item.AdminResponse).trim() !== '-';
           const isUrgent = String(item.Category || '').toLowerCase().includes('urgent') || String(item.Category || '').toLowerCase().includes('high');
           return `
-          <div class="feedback-card rp-stream-card-in" style="background: var(--background); border: 1px solid var(--border); border-left: 4px solid ${hasReply ? '#10b981' : (isUrgent ? '#ef4444' : 'var(--primary)')}; padding: 14px; margin-bottom: 12px; border-radius: 10px;">
+          <div class="feedback-card" style="background: var(--background); border: 1px solid var(--border); border-left: 4px solid ${hasReply ? '#10b981' : (isUrgent ? '#ef4444' : 'var(--primary)')}; padding: 14px; margin-bottom: 12px; border-radius: 10px;">
             <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 6px; flex-wrap: wrap;">
               <span style="font-size: 11.5px; font-weight: 800; color: ${isUrgent ? '#dc2626' : 'var(--primary)'}; background: ${isUrgent ? 'rgba(239,68,68,0.12)' : 'rgba(37,99,235,0.1)'}; padding: 2px 9px; border-radius: 999px;">${escapeHtml(item.Category || 'Query')}</span>
               <span style="font-size: 10.5px; font-weight: 800; padding: 2px 8px; border-radius: 999px; background: ${hasReply ? 'rgba(16,185,129,0.15)' : 'rgba(245,158,11,0.15)'}; color: ${hasReply ? '#059669' : '#d97706'};">
@@ -3373,25 +3380,42 @@ export async function loadUserFeedback() {
         container.innerHTML = htmlContent;
       };
 
+      const hasCachedForUser = _cachedUserFeedbackUid === curUid && Array.isArray(_cachedUserFeedbackList);
+      if (hasCachedForUser) {
+        renderFeedbackList(_cachedUserFeedbackList);
+        if (!forceRefresh && (Date.now() - _lastUserFeedbackCheckedAt) < 10000) {
+          return;
+        }
+      }
+
       try {
         const res = await apiCall('getFeedbackHistory', { userId: curUid }, true);
         const serverList = (res && res.success)
           ? (Array.isArray(res.feedbackList) ? res.feedbackList : (Array.isArray(res.feedbacks) ? res.feedbacks : (Array.isArray(res.data) ? res.data : [])))
           : getSyncedFallbackFeedback();
-        renderFeedbackList(serverList);
+        const nextSig = buildFeedbackSig(serverList);
+        _cachedUserFeedbackUid = curUid;
+        _cachedUserFeedbackList = serverList;
+        _lastUserFeedbackCheckedAt = Date.now();
+        if (!hasCachedForUser || forceRefresh || nextSig !== _lastUserFeedbackSig) {
+          _lastUserFeedbackSig = nextSig;
+          renderFeedbackList(serverList);
+        }
       } catch (error) {
-        const fallback = getSyncedFallbackFeedback();
-        if (fallback.length > 0) {
-          renderFeedbackList(fallback);
-        } else {
-          container.innerHTML = '<p style="color: var(--danger); font-size: 13px;">Failed to load feedback history.</p>';
+        if (!hasCachedForUser) {
+          const fallback = getSyncedFallbackFeedback();
+          if (fallback.length > 0) {
+            renderFeedbackList(fallback);
+          } else {
+            container.innerHTML = '<p style="color: var(--danger); font-size: 13px;">Failed to load feedback history.</p>';
+          }
         }
       }
     }
 
 export function changeFeedbackPage(direction) {
       currentFeedbackPage += direction;
-      loadUserFeedback();
+      loadUserFeedback(false);
     }
 
 export function buildComparisonHeatmapHtml(snapshotObj) {

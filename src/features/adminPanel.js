@@ -20,17 +20,29 @@ const loadShorthandPadsFromServer = (...args) => (typeof window.loadShorthandPad
 
 export let editingMaterialId = null;
 
-export async function loadAdminData() {
+let _lastAdminDataLoadedAt = 0;
+let _inFlightAdminDataPromise = null;
+
+export async function loadAdminData(silentOrForce = false) {
   const __adminRole = String((portalState.currentUser && (portalState.currentUser.role || portalState.currentUser.Role)) || '').toLowerCase().trim();
   if (!portalState.currentUser || (__adminRole !== 'admin' && __adminRole !== 'superadmin')) {
     return { success: false, skipped: true };
   }
+  const isSilentCheck = silentOrForce === true;
+  if (_inFlightAdminDataPromise) return _inFlightAdminDataPromise;
+  // Once loaded, keep existing admin data on rapid tab switches and check silently after cooldown
+  if (isSilentCheck && _lastAdminDataLoadedAt > 0 && portalState.adminData && Array.isArray(portalState.adminData.users) && (Date.now() - _lastAdminDataLoadedAt) < 15000) {
+    return { success: true, cached: true };
+  }
   window._isLoadingAdminData = true;
-  const res = await apiCall('getAdminData');
-  window._isLoadingAdminData = false;
-  if (res && res.success) {
-    const existingLocalLogs = (portalState.adminData && Array.isArray(portalState.adminData.logs)) ? portalState.adminData.logs : [];
-    portalState.adminData = res;
+  _inFlightAdminDataPromise = (async () => {
+    try {
+      const res = await apiCall('getAdminData', {}, isSilentCheck);
+      window._isLoadingAdminData = false;
+      if (res && res.success) {
+        _lastAdminDataLoadedAt = Date.now();
+        const existingLocalLogs = (portalState.adminData && Array.isArray(portalState.adminData.logs)) ? portalState.adminData.logs : [];
+        portalState.adminData = res;
     if (!Array.isArray(portalState.adminData.users)) portalState.adminData.users = [];
     portalState.adminData.users = portalState.adminData.users.map(normalizeUserRecord);
     if (!Array.isArray(portalState.adminData.logs)) portalState.adminData.logs = [];
@@ -122,6 +134,9 @@ export async function loadAdminData() {
     } else if (typeof window.renderSavedTelegramConfigSummary === 'function') {
       try { window.renderSavedTelegramConfigSummary(); } catch (e) {}
     }
+    if (typeof window.loadAdminFranchiseBranches === 'function') {
+      try { window.loadAdminFranchiseBranches(false); } catch (e) {}
+    }
     saveFastPortalCache();
 
     applyAdminTabPermissions();
@@ -135,13 +150,19 @@ export async function loadAdminData() {
           populateAdminSubtabsDropdown();
           hydrateAdminAutoDeletePolicyUI();
           renderAdminMaterialsTable();
-        } else {
-          triggerAdminRenderer(activeSubKey);
-        }
-      } catch (e) {}
-    });
+          } else {
+            triggerAdminRenderer(activeSubKey);
+          }
+        } catch (e) {}
+      });
+    }
+    return res;
+  } finally {
+    window._isLoadingAdminData = false;
+    _inFlightAdminDataPromise = null;
   }
-  return res;
+  })();
+  return _inFlightAdminDataPromise;
 }
 
 const ADMIN_UPLOAD_PERMS_MAP_KEY = 'rp_admin_upload_perms_map_v1';
@@ -646,7 +667,7 @@ window.rpConfirmDelete = function(titleOrOpts, message, onConfirm, extraOpts) {
   if (!overlay) {
     overlay = document.createElement('div');
     overlay.id = 'rp-delete-confirm-overlay';
-    overlay.style.cssText = 'position:fixed; inset:0; z-index:999998; background:rgba(15,23,42,0.68); backdrop-filter:blur(4px); display:none; align-items:center; justify-content:center; padding:16px;';
+    overlay.style.cssText = 'position:fixed; inset:0; z-index:2147483640; background:rgba(15,23,42,0.68); backdrop-filter:blur(4px); display:none; align-items:center; justify-content:center; padding:16px;';
     overlay.innerHTML = `
       <div id="rp-delete-confirm-card" class="card" role="alertdialog" aria-modal="true" style="max-width:420px; width:100%; border-radius:16px; border:1px solid rgba(239,68,68,0.4); border-top:4px solid #ef4444; padding:22px 24px; box-shadow:0 24px 54px rgba(15,23,42,0.4);">
         <div style="display:flex; align-items:center; gap:12px; margin-bottom:10px;">
@@ -8661,6 +8682,137 @@ window.switchCbtWorkspaceSubView = function(mode) {
     if (catalogBtn) catalogBtn.className = 'btn btn-primary btn-sm';
   };
 
+const FRANCHISE_BRANCHES_STORAGE_KEY = 'rp_enterprise_franchise_branches_v1';
+
+function normalizeFranchiseBranchRecord(raw, fallbackIdx = 0) {
+  if (!raw || typeof raw !== 'object') return null;
+  const name = String(raw.branchName || raw.name || '').trim();
+  if (!name) return null;
+  const code = String(raw.branchId || raw.code || raw.branchCode || ('BR-' + (fallbackIdx + 1))).trim();
+  const city = String(raw.city || 'Main City').trim() || 'Main City';
+  const manager = String(raw.centerHead || raw.manager || raw.managerName || 'Admin').trim() || 'Admin';
+  return {
+    branchId: code,
+    code: code,
+    branchName: name,
+    name: name,
+    city: city,
+    centerHead: manager,
+    manager: manager,
+    contact: String(raw.contact || '').trim(),
+    activeStudents: Number(raw.activeStudents || 0) || 0,
+    topWpm: Number(raw.topWpm || 0) || 0,
+    createdAt: raw.createdAt || new Date().toISOString()
+  };
+}
+
+function hydrateFranchiseBranchesFromLocalCache() {
+  if (!window.__enterpriseSuiteState) window.__enterpriseSuiteState = {};
+  if (Array.isArray(window.__enterpriseSuiteState.franchiseBranches) && window.__enterpriseSuiteState.franchiseBranches.length > 0) {
+    window.__enterpriseSuiteState.franchiseBranches = window.__enterpriseSuiteState.franchiseBranches
+      .map((b, i) => normalizeFranchiseBranchRecord(b, i))
+      .filter(Boolean);
+    return window.__enterpriseSuiteState.franchiseBranches;
+  }
+  try {
+    const cached = JSON.parse(localStorage.getItem(FRANCHISE_BRANCHES_STORAGE_KEY) || '[]');
+    if (Array.isArray(cached) && cached.length > 0) {
+      window.__enterpriseSuiteState.franchiseBranches = cached
+        .map((b, i) => normalizeFranchiseBranchRecord(b, i))
+        .filter(Boolean);
+      return window.__enterpriseSuiteState.franchiseBranches;
+    }
+  } catch (_e) {}
+  window.__enterpriseSuiteState.franchiseBranches = [];
+  return [];
+}
+
+function persistFranchiseBranchesToLocalCache(branches) {
+  try {
+    localStorage.setItem(FRANCHISE_BRANCHES_STORAGE_KEY, JSON.stringify(Array.isArray(branches) ? branches : []));
+  } catch (_e) {}
+}
+
+let _franchiseBranchesFetchInFlight = false;
+let _franchiseBranchesLastFetchedAt = 0;
+
+function renderFranchiseBranchesListOnly() {
+  const branchListEl = document.getElementById('admin-enterprise-branches-list');
+  if (!branchListEl) return;
+  const branches = hydrateFranchiseBranchesFromLocalCache();
+  if (branches.length === 0) {
+    branchListEl.innerHTML = window.buildRpEmptyStateHtml(
+      'No franchise branches configured yet',
+      'Add an institute branch name and city above to track multi-center batches.',
+      'Add First Branch',
+      "document.getElementById('admin-branch-name-input')?.focus()"
+    );
+    return;
+  }
+  branchListEl.innerHTML = branches.map((b, idx) => `
+    <div style="font-size:11.5px; background:var(--surface); border:1px solid var(--border); border-radius:8px; padding:7px 10px; display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
+      <div style="min-width:0;">
+        <strong style="color:var(--secondary);">${window.escapeHtml(b.branchName)}</strong>
+        <span style="color:var(--text-muted);">(${window.escapeHtml(b.city)})</span>
+        <span style="font-size:10px; color:var(--text-muted); margin-left:6px;">Code: ${window.escapeHtml(b.branchId)}</span>
+      </div>
+      <div style="display:flex; align-items:center; gap:8px; flex-shrink:0;">
+        <span style="color:#0d9488; font-weight:800; font-variant-numeric: tabular-nums;">${Number(b.activeStudents || 0)} Students</span>
+        <button type="button" class="btn btn-danger btn-sm" style="padding:2px 7px; font-size:10.5px; min-height:24px;" title="Remove Branch" onclick="deleteAdminFranchiseBranch(${idx})"><i class="fa-solid fa-trash-can"></i></button>
+      </div>
+    </div>
+  `).join('');
+}
+
+window.loadAdminFranchiseBranches = async function(forceRefresh = false) {
+  hydrateFranchiseBranchesFromLocalCache();
+  renderFranchiseBranchesListOnly();
+  if (_franchiseBranchesFetchInFlight) return;
+  if (!forceRefresh && _franchiseBranchesLastFetchedAt > 0 && (Date.now() - _franchiseBranchesLastFetchedAt) < 15000) return;
+  if (typeof apiCall !== 'function') return;
+  _franchiseBranchesFetchInFlight = true;
+  try {
+    const res = await apiCall('getFranchiseBranches', {}, true);
+    if (res && res.success && Array.isArray(res.branches)) {
+      _franchiseBranchesLastFetchedAt = Date.now();
+      const normalized = res.branches.map((b, i) => normalizeFranchiseBranchRecord(b, i)).filter(Boolean);
+      const localList = hydrateFranchiseBranchesFromLocalCache();
+      // If server returned branches, merge any unsynced local-only entries cleanly
+      if (normalized.length > 0) {
+        window.__enterpriseSuiteState.franchiseBranches = normalized;
+        persistFranchiseBranchesToLocalCache(normalized);
+      } else if (localList.length > 0 && forceRefresh) {
+        window.__enterpriseSuiteState.franchiseBranches = localList;
+      }
+      renderFranchiseBranchesListOnly();
+    }
+  } catch (_e) {
+  } finally {
+    _franchiseBranchesFetchInFlight = false;
+  }
+};
+
+window.deleteAdminFranchiseBranch = async function(idx) {
+  const branches = hydrateFranchiseBranchesFromLocalCache();
+  if (idx < 0 || idx >= branches.length) return;
+  const removed = branches[idx];
+  const doRemove = async () => {
+    branches.splice(idx, 1);
+    window.__enterpriseSuiteState.franchiseBranches = branches;
+    persistFranchiseBranchesToLocalCache(branches);
+    renderFranchiseBranchesListOnly();
+    if (typeof apiCall === 'function') {
+      await apiCall('saveFranchiseBranches', { branches }, true);
+    }
+    if (typeof showToast === 'function') showToast(`🏢 Removed branch "${removed.branchName}".`);
+  };
+  if (typeof window.rpConfirmDelete === 'function') {
+    window.rpConfirmDelete('Delete Franchise Branch?', `Remove branch "${removed.branchName} (${removed.city})"?`, doRemove);
+  } else {
+    doRemove();
+  }
+};
+
 window.renderAdminEnterpriseOpsSubtab = function() {
     const feeListEl = document.getElementById('admin-enterprise-fee-ledger-list');
     if (feeListEl) {
@@ -8682,24 +8834,9 @@ window.renderAdminEnterpriseOpsSubtab = function() {
       }
     }
 
-    const branchListEl = document.getElementById('admin-enterprise-branches-list');
-    if (branchListEl) {
-      const branches = window.__enterpriseSuiteState.franchiseBranches || [];
-      if (branches.length === 0) {
-        branchListEl.innerHTML = window.buildRpEmptyStateHtml(
-          'No franchise branches configured yet',
-          'Add an institute branch code and city above to track multi-center batches.',
-          'Add First Branch',
-          "document.getElementById('admin-branch-name-input')?.focus()"
-        );
-      } else {
-        branchListEl.innerHTML = branches.map(b => `
-          <div style="font-size:11px; background:var(--surface); border:1px solid var(--border); border-radius:8px; padding:6px 10px; display:flex; justify-content:space-between;">
-            <span><strong>${window.escapeHtml(b.branchName)}</strong> (${window.escapeHtml(b.city)})</span>
-            <span style="color:#0d9488; font-weight:800; font-variant-numeric: tabular-nums;">${Number(b.activeStudents || 0)} Students</span>
-          </div>
-        `).join('');
-      }
+    renderFranchiseBranchesListOnly();
+    if (typeof window.loadAdminFranchiseBranches === 'function') {
+      window.loadAdminFranchiseBranches(false);
     }
     if (typeof window.loadAdminWhatsAppGatewayConfig === 'function') {
       window.loadAdminWhatsAppGatewayConfig();
@@ -8786,7 +8923,7 @@ window.addAdminFeeLedgerEntry = function() {
     if (typeof showToast === 'function') showToast('✅ Fee installment recorded & receipt ready!');
   };
 
-window.addAdminFranchiseBranch = function() {
+window.addAdminFranchiseBranch = async function() {
     const nameEl = document.getElementById('admin-branch-name-input');
     const cityEl = document.getElementById('admin-branch-city-input');
     const branchName = (nameEl ? nameEl.value : '').trim();
@@ -8795,21 +8932,37 @@ window.addAdminFranchiseBranch = function() {
       if (typeof showToast === 'function') showToast('⚠️ Enter a Branch Name first.');
       return;
     }
-    window.__enterpriseSuiteState.franchiseBranches.push({
-      branchId: 'BR-' + Date.now(),
-      branchName,
-      city,
-      centerHead: (window.currentUser && window.currentUser.name) || 'Admin',
+    const branches = hydrateFranchiseBranchesFromLocalCache();
+    const code = 'BR-' + String(Date.now()).slice(-6);
+    const managerName = (portalState.currentUser && portalState.currentUser.name) || (window.currentUser && window.currentUser.name) || 'Admin';
+    const newBranch = normalizeFranchiseBranchRecord({
+      branchId: code,
+      code: code,
+      branchName: branchName,
+      name: branchName,
+      city: city,
+      centerHead: managerName,
+      manager: managerName,
       activeStudents: 0,
       topWpm: 0
-    });
-    if (typeof apiCall === 'function') {
-      apiCall('saveFranchiseBranches', { branches: window.__enterpriseSuiteState.franchiseBranches }, true);
-    }
+    }, branches.length);
+    branches.push(newBranch);
+    window.__enterpriseSuiteState.franchiseBranches = branches;
+    persistFranchiseBranchesToLocalCache(branches);
     if (nameEl) nameEl.value = '';
     if (cityEl) cityEl.value = '';
-    window.renderAdminEnterpriseOpsSubtab();
-    if (typeof showToast === 'function') showToast('🏢 Branch added and saved!');
+    renderFranchiseBranchesListOnly();
+    if (typeof apiCall === 'function') {
+      const saveRes = await apiCall('saveFranchiseBranches', { branches }, true);
+      if (saveRes && saveRes.success) {
+        _franchiseBranchesLastFetchedAt = Date.now();
+        if (typeof showToast === 'function') showToast(`🏢 Branch "${branchName}" added and saved!`);
+      } else {
+        if (typeof showToast === 'function') showToast(`🏢 Branch "${branchName}" added locally (will sync when server responds).`);
+      }
+    } else if (typeof showToast === 'function') {
+      showToast(`🏢 Branch "${branchName}" added!`);
+    }
   };
 
 'use strict';

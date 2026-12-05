@@ -1546,12 +1546,34 @@ export async function syncPortalDataInBackground(force = false) {
       if (_inFlightDashboardSyncPromise) {
         return _inFlightDashboardSyncPromise;
       }
-      if (!force && _lastDashboardSyncOkTs > 0 && (Date.now() - _lastDashboardSyncOkTs) < 5000) {
+      if (!force && _lastDashboardSyncOkTs > 0 && (Date.now() - _lastDashboardSyncOkTs) < 15000) {
         return null;
       }
 
+      const buildQuickListSig = (list, keyPicker) => {
+        if (!Array.isArray(list)) return '0';
+        const len = list.length;
+        if (len === 0) return '0';
+        let parts = [];
+        for (let i = 0; i < len; i++) {
+          const item = list[i];
+          if (!item) continue;
+          parts.push(keyPicker(item));
+        }
+        return `${len}|${parts.join('~')}`;
+      };
+
+      const prevMatsSig = buildQuickListSig(portalState.materialsData, m => `${m.ID || ''}:${m.Type || ''}:${m.Title || ''}:${m.Subtab || ''}:${m.AccessLevel || ''}:${m.ContentOrUrl || ''}`);
+      const prevSubtabsSig = buildQuickListSig(portalState.subtabsData, s => `${s.ID || ''}:${s.Type || ''}:${s.SubtabName || ''}`);
+      const prevUserHistSig = buildQuickListSig(portalState.allTestHistoryList, h => `${h.TestID || h.testId || ''}:${h.Date || h.date || ''}:${h.Accuracy || h.accuracy || ''}:${h.NetWPM || h.netWpm || h.score || ''}`);
+      const prevGlobalHistSig = buildQuickListSig(portalState.globalData?.leaderboardHistory || portalState.globalData?.history, h => `${h.TestID || h.testId || ''}:${h.UserID || h.userId || ''}:${h.Accuracy || h.accuracy || ''}`);
+      const prevLiveSig = JSON.stringify((portalState.globalData?.scheduledLiveTests || []).map(t => `${t.id || t.ID || ''}:${t.title || ''}:${t.startTime || ''}:${t.endTime || ''}`));
+      const prevAnnSig = buildQuickListSig(portalState.globalData?.announcements, a => `${a.ID || a.id || ''}:${a.Title || a.title || ''}:${a.Message || a.message || ''}`);
+      const prevReceiptsSig = buildQuickListSig(portalState.globalData?.userFeeReceipts, r => `${r.ReceiptID || r.receiptId || ''}:${r.Amount || r.amount || ''}:${r.Status || r.status || ''}`);
+      const prevBatchStr = String(portalState.currentUser?.batch || '') + '|' + String(portalState.currentUser?.membershipPlan || '') + '|' + String(portalState.currentUser?.feeStatus || '');
+
       _inFlightDashboardSyncPromise = (async () => {
-        setBackgroundSyncIndicator(true, 'Syncing latest portal data from Google Sheets...');
+        setBackgroundSyncIndicator(true, 'Checking for latest portal updates...');
         try {
           if (typeof flushPendingCloudWrites === 'function') {
             flushPendingCloudWrites();
@@ -1703,56 +1725,83 @@ export async function syncPortalDataInBackground(force = false) {
             if (typeof window.populateAllBatchSelectDropdowns === 'function') {
               try { window.populateAllBatchSelectDropdowns(); } catch (_bErr) {}
             }
+
+            // Compute post-sync signatures so already-loaded tabs only re-render when new/updated data arrives
+            const nextMatsSig = buildQuickListSig(portalState.materialsData, m => `${m.ID || ''}:${m.Type || ''}:${m.Title || ''}:${m.Subtab || ''}:${m.AccessLevel || ''}:${m.ContentOrUrl || ''}`);
+            const nextSubtabsSig = buildQuickListSig(portalState.subtabsData, s => `${s.ID || ''}:${s.Type || ''}:${s.SubtabName || ''}`);
+            const nextUserHistSig = buildQuickListSig(portalState.allTestHistoryList, h => `${h.TestID || h.testId || ''}:${h.Date || h.date || ''}:${h.Accuracy || h.accuracy || ''}:${h.NetWPM || h.netWpm || h.score || ''}`);
+            const nextGlobalHistSig = buildQuickListSig(portalState.globalData?.leaderboardHistory || portalState.globalData?.history, h => `${h.TestID || h.testId || ''}:${h.UserID || h.userId || ''}:${h.Accuracy || h.accuracy || ''}`);
+            const nextLiveSig = JSON.stringify((portalState.globalData?.scheduledLiveTests || []).map(t => `${t.id || t.ID || ''}:${t.title || ''}:${t.startTime || ''}:${t.endTime || ''}`));
+            const nextAnnSig = buildQuickListSig(portalState.globalData?.announcements, a => `${a.ID || a.id || ''}:${a.Title || a.title || ''}:${a.Message || a.message || ''}`);
+            const nextReceiptsSig = buildQuickListSig(portalState.globalData?.userFeeReceipts, r => `${r.ReceiptID || r.receiptId || ''}:${r.Amount || r.amount || ''}:${r.Status || r.status || ''}`);
+            const nextBatchStr = String(portalState.currentUser?.batch || '') + '|' + String(portalState.currentUser?.membershipPlan || '') + '|' + String(portalState.currentUser?.feeStatus || '');
+
+            const materialsChanged = force || nextMatsSig !== prevMatsSig || nextSubtabsSig !== prevSubtabsSig;
+            const userHistoryChanged = force || nextUserHistSig !== prevUserHistSig;
+            const globalHistoryChanged = force || nextGlobalHistSig !== prevGlobalHistSig;
+            const liveChanged = force || nextLiveSig !== prevLiveSig;
+            const dashChanged = force || materialsChanged || userHistoryChanged || nextAnnSig !== prevAnnSig || nextBatchStr !== prevBatchStr;
+            const profileChanged = force || nextBatchStr !== prevBatchStr || nextReceiptsSig !== prevReceiptsSig;
+
             if (portalState.activeTab === 'dashboard') {
-              renderDashboardUI();
+              if (dashChanged) renderDashboardUI();
             } else if (portalState.activeTab === 'profile') {
-              if (typeof syncProfileTabUI === 'function') syncProfileTabUI();
-              if (typeof window.renderProfileFeesSection === 'function') window.renderProfileFeesSection(false);
-              if (typeof window.refreshBuyPlansView === 'function') window.refreshBuyPlansView(false);
+              if (profileChanged) {
+                if (typeof syncProfileTabUI === 'function') syncProfileTabUI();
+                if (typeof window.renderProfileFeesSection === 'function') window.renderProfileFeesSection(false);
+                if (typeof window.refreshBuyPlansView === 'function') window.refreshBuyPlansView(false);
+              }
             } else if (portalState.activeTab === 'buy-plans') {
-              if (typeof window.refreshBuyPlansView === 'function') window.refreshBuyPlansView(false);
+              if (profileChanged && typeof window.refreshBuyPlansView === 'function') window.refreshBuyPlansView(false);
             } else if (portalState.activeTab === 'videocourse') {
-              if (typeof renderVideoCourseView === 'function') renderVideoCourseView();
+              if (materialsChanged && typeof renderVideoCourseView === 'function') renderVideoCourseView();
             } else if (portalState.activeTab === 'pdf') {
-              renderSubtabs('pdf');
-              if (typeof window.renderMaterialsList === 'function') window.renderMaterialsList('pdf');
+              if (materialsChanged) {
+                renderSubtabs('pdf');
+              }
             } else if (portalState.activeTab === 'pitman') {
-              renderPitmanSubtabs();
-              if (typeof window.renderPitmanList === 'function') window.renderPitmanList();
+              if (materialsChanged) {
+                renderPitmanSubtabs();
+              }
             } else if (portalState.activeTab === 'words') {
-              renderWords();
+              if (materialsChanged) renderWords();
             } else if (portalState.activeTab === 'audio') {
-              renderSubtabs('audio');
-              if (typeof window.renderMaterialsList === 'function') window.renderMaterialsList('audio');
+              if (materialsChanged) {
+                renderSubtabs('audio');
+              }
             } else if (portalState.activeTab === 'learningtyping') {
-              if (typeof initLearningTypingTutor === 'function') initLearningTypingTutor();
+              if (materialsChanged && typeof initLearningTypingTutor === 'function') initLearningTypingTutor();
             } else if (portalState.activeTab === 'typingtest') {
-              if (typeof initTypingTestWizard === 'function') initTypingTestWizard();
+              if (materialsChanged && typeof initTypingTestWizard === 'function') initTypingTestWizard();
             } else if (portalState.activeTab === 'cbttest') {
-              if (!window.isCbtExamActive && typeof renderCbtTestCatalog === 'function') renderCbtTestCatalog();
+              if (materialsChanged && !window.isCbtExamActive && typeof renderCbtTestCatalog === 'function') renderCbtTestCatalog();
             } else if (portalState.activeTab === 'livetests') {
-              if (typeof window.renderLiveTestsHub === 'function') window.renderLiveTestsHub();
+              if ((liveChanged || materialsChanged) && typeof window.renderLiveTestsHub === 'function') window.renderLiveTestsHub();
             } else if (portalState.activeTab === 'test') {
-              if (typeof window.renderTestHistory === 'function') window.renderTestHistory();
+              if (userHistoryChanged && typeof window.renderTestHistory === 'function') window.renderTestHistory();
             } else if (portalState.activeTab === 'weak-vault') {
-              if (typeof window.renderWeakWordsVaultTab === 'function') window.renderWeakWordsVaultTab();
+              if (userHistoryChanged && typeof window.renderWeakWordsVaultTab === 'function') window.renderWeakWordsVaultTab();
             } else if (portalState.activeTab === 'cbt-revision') {
-              if (typeof window.renderCbtSmartRevisionTab === 'function') window.renderCbtSmartRevisionTab();
+              if (userHistoryChanged && typeof window.renderCbtSmartRevisionTab === 'function') window.renderCbtSmartRevisionTab();
             } else if (portalState.activeTab === 'attendance-matrix') {
-              if (typeof window.renderAttendanceMatrixTab === 'function') window.renderAttendanceMatrixTab();
+              if (userHistoryChanged && typeof window.renderAttendanceMatrixTab === 'function') window.renderAttendanceMatrixTab();
             } else if (portalState.activeTab === 'planner-goals') {
-              if (typeof window.renderPlannerGoalsTab === 'function') window.renderPlannerGoalsTab();
+              if (userHistoryChanged && typeof window.renderPlannerGoalsTab === 'function') window.renderPlannerGoalsTab();
             } else if (portalState.activeTab === 'batch-leaderboard') {
-              if (typeof window.renderBatchLeaderboardTab === 'function') window.renderBatchLeaderboardTab(false);
+              if (globalHistoryChanged && typeof window.renderBatchLeaderboardTab === 'function') window.renderBatchLeaderboardTab(false);
             } else if (portalState.activeTab === 'batchhub') {
-              if (typeof window.renderDashboardBatchMonitoringHub === 'function') window.renderDashboardBatchMonitoringHub();
-              if (typeof window.renderBatchPollsWidget === 'function') window.renderBatchPollsWidget();
-              if (typeof window.renderBatchShorthandDoubtWall === 'function') window.renderBatchShorthandDoubtWall();
+              if (dashChanged) {
+                if (typeof window.renderDashboardBatchMonitoringHub === 'function') window.renderDashboardBatchMonitoringHub();
+                if (typeof window.renderBatchPollsWidget === 'function') window.renderBatchPollsWidget();
+                if (typeof window.renderBatchShorthandDoubtWall === 'function') window.renderBatchShorthandDoubtWall();
+              }
             } else if (portalState.activeTab === 'feedback' && typeof renderHelpAdminContacts === 'function') {
-              renderHelpAdminContacts();
+              if (dashChanged) renderHelpAdminContacts();
             } else if (portalState.activeTab === 'admin') {
-              renderAdminMaterialsTable();
-              if (typeof window.renderAdminSubtabsTable === 'function') window.renderAdminSubtabsTable();
+              if (materialsChanged) {
+                renderAdminMaterialsTable();
+                if (typeof window.renderAdminSubtabsTable === 'function') window.renderAdminSubtabsTable();
+              }
             }
             return dashRes;
           } else if (dashRes && dashRes.networkError && !dashRes.aborted) {
@@ -2911,7 +2960,7 @@ window.cancelGlobalLoaderAndRequests = function() {
       portalState._mfaVerifyInProgress = false;
       portalState._forgetPasswordInProgress = false;
       const signupBtn = document.getElementById('btn-signup-submit');
-      if (signupBtn) { signupBtn.disabled = false; signupBtn.innerHTML = 'Sign Up'; }
+      if (signupBtn) { signupBtn.disabled = false; signupBtn.innerHTML = '<i class="fa-solid fa-user-plus"></i> Sign Up'; }
       const loginBtn = document.getElementById('btn-login-submit');
       if (loginBtn) { loginBtn.disabled = false; loginBtn.innerHTML = '<i class="fa-solid fa-right-to-bracket"></i> Log In'; }
       const mfaBtn = document.getElementById('btn-mfa-verify-submit');
@@ -2946,10 +2995,54 @@ export function showToast(msg) {
   }, 3500);
 }
 
+const SKIP_LEGACY_CLEAR_ICON_IDS = new Set([
+  'words-search',
+  'pdf-search-input',
+  'audio-search-input',
+  'pitman-search-input',
+  'typing-passage-search-input',
+  'typing-rule-search-input',
+  'typing-step4-search-input',
+  'transcribe-exam-rule-search-input',
+  'cbt-search-input',
+  'cbttest-search-input',
+  'videocourse-search-input',
+  'learning-search-input',
+  'livetests-search-input',
+  'history-search-input',
+  'weak-vault-search-input',
+  'cbt-revision-search-input',
+  'leaderboard-search-input',
+  'admin-mat-search-input',
+  'admin-materials-search-input',
+  'admin-user-search-input',
+  'admin-users-search',
+  'admin-feedback-search-input',
+  'admin-fee-search-input',
+  'admin-batch-search-input',
+  'admin-eval-search-input',
+  'admin-livetest-search-input',
+  'admin-subtab-search-input',
+  'admin-logs-search-input'
+]);
+
 export function injectClearIconsToInputs() {
   const inputs = document.querySelectorAll('input[type="text"], input[type="email"], input[type="url"]');
   inputs.forEach(input => {
     if (!input.id || input.dataset.clearInjected) return;
+    // Skip inputs managed by expandable search controls (which already provide a dedicated close/clear cross button)
+    if (
+      SKIP_LEGACY_CLEAR_ICON_IDS.has(input.id) ||
+      input.dataset.expandSearchInit === 'true' ||
+      input.closest('.rp-expand-search-wrap') ||
+      input.closest('.rp-expand-search-box') ||
+      /search/i.test(input.id)
+    ) {
+      input.dataset.clearInjected = "true";
+      const strayClear = document.getElementById(`clear-${input.id}`);
+      if (strayClear) strayClear.remove();
+      return;
+    }
     input.dataset.clearInjected = "true";
 
     const origWidth = input.style.width;
