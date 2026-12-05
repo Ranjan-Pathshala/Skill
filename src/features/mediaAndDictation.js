@@ -1966,7 +1966,7 @@ export async function openPdfModal(pdfUrl, title, accessLevel = 'public', target
           fallbackEl.style.display = 'block';
           fallbackEl.innerHTML = `
             <div style="position:relative; width:100%; height:100%; display:flex; flex-direction:column; background:#ffffff;">
-              <iframe id="custom-pdf-embed-iframe" src="${officeViewerUrl}" title="${escapeHtml(docTitle)}" style="width:100%; flex:1; border:none; display:block; background:#ffffff;"></iframe>
+              <iframe id="custom-pdf-embed-iframe" src="${escapeHtml(officeViewerUrl)}" title="${escapeHtml(docTitle)}" style="width:100%; flex:1; border:none; display:block; background:#ffffff;"></iframe>
             </div>
           `;
         }
@@ -1990,9 +1990,12 @@ export async function openPdfModal(pdfUrl, title, accessLevel = 'public', target
           const viewerFrameSrc = protectedProxyUrl.startsWith('/api/media-proxy')
             ? protectedProxyUrl
             : rawUrl;
+          const htmlFrameSandbox = viewerFrameSrc.startsWith('/api/media-proxy')
+            ? 'allow-forms'
+            : 'allow-scripts allow-forms';
           return `
             <div style="position:relative; width:100%; height:100%; display:flex; flex-direction:column; background:#ffffff;">
-              <iframe id="custom-pdf-embed-iframe" src="${escapeHtml(viewerFrameSrc)}" title="${escapeHtml(docTitle)}" sandbox="allow-same-origin allow-scripts allow-forms" style="width:100%; flex:1; border:none; display:block; background:#ffffff;"></iframe>
+              <iframe id="custom-pdf-embed-iframe" src="${escapeHtml(viewerFrameSrc)}" title="${escapeHtml(docTitle)}" sandbox="${htmlFrameSandbox}" style="width:100%; flex:1; border:none; display:block; background:#ffffff;"></iframe>
             </div>
           `;
         }
@@ -2001,7 +2004,7 @@ export async function openPdfModal(pdfUrl, title, accessLevel = 'public', target
           const fitUrl = safeProxyUrl.includes('#') ? safeProxyUrl : `${safeProxyUrl}#toolbar=0&navpanes=0&view=FitH`;
           return `
             <div style="position:relative; width:100%; height:100%; background:#ffffff;" oncontextmenu="return false;">
-              <iframe id="custom-pdf-embed-iframe" src="${fitUrl}" title="Protected PDF Viewer" style="width:100%; height:100%; border:none; display:block; background:#ffffff;"></iframe>
+              <iframe id="custom-pdf-embed-iframe" src="${escapeHtml(fitUrl)}" title="Protected PDF Viewer" style="width:100%; height:100%; border:none; display:block; background:#ffffff;"></iframe>
             </div>
           `;
         }
@@ -2029,7 +2032,7 @@ export async function openPdfModal(pdfUrl, title, accessLevel = 'public', target
           const gviewUrl = `https://docs.google.com/gview?embedded=true&url=${encodeURIComponent(rawUrl)}`;
           return `
             <div style="position:relative; width:100%; height:100%; background:#ffffff;">
-              <iframe id="custom-pdf-embed-iframe" src="${gviewUrl}" title="${escapeHtml(docTitle)}" style="width:100%; height:100%; border:none; display:block; background:#ffffff;"></iframe>
+              <iframe id="custom-pdf-embed-iframe" src="${escapeHtml(gviewUrl)}" title="${escapeHtml(docTitle)}" style="width:100%; height:100%; border:none; display:block; background:#ffffff;"></iframe>
             </div>
           `;
         }
@@ -5444,7 +5447,7 @@ export function startAudioDictationTestById(id) {
                 <iframe id="stenoshala-youtube-audio" data-yt-id="${ytVideoId}" src="https://www.youtube.com/embed/${ytVideoId}?autoplay=0&enablejsapi=1&vq=tiny&playsinline=1&controls=0${ytClipQuery}&origin=${encodeURIComponent(window.location.origin)}" style="width:1px; height:1px; opacity:0; position:absolute; pointer-events:none; border:none;" allow="autoplay"></iframe>
               ` : `
                 <audio id="stenoshala-dictation-audio" preload="metadata" data-video-converted-to-audio="${mediaInfo.isVideoConverted ? 'true' : 'false'}" ${!isDirectMediaUrl ? 'data-use-tts-fallback="true"' : ''} controlsList="nodownload" oncontextmenu="return false;" style="display:none;">
-                  ${isDirectMediaUrl ? `<source src="${audioFileUrl}">` : ''}
+                  ${isDirectMediaUrl ? `<source src="${escapeHtml(audioFileUrl)}">` : ''}
                 </audio>
               `}
             </div>
@@ -5837,7 +5840,7 @@ window.switchDictationMergedTrack = function(nextIdx, autoPlayNow = true) {
         } else {
           mount.innerHTML = `
             <audio id="stenoshala-dictation-audio" preload="metadata" data-video-converted-to-audio="${mediaInfo.isVideoConverted ? 'true' : 'false'}" controlsList="nodownload" oncontextmenu="return false;" style="display:none;">
-              <source src="${mediaInfo.streamUrl}">
+              <source src="${escapeHtml(mediaInfo.streamUrl)}">
             </audio>
           `;
           if (mediaInfo.isDrive) tryLoadDriveAudioIntoElement(tr.url, 'stenoshala-dictation-audio');
@@ -5967,7 +5970,7 @@ export function loadAndPlayCloudMediaInSynthesizer(autoPlayNow = true, preferAdm
           if (autoPlayNow) startWordPauseYouTubeTimer();
         } else {
           mount.innerHTML = `
-            <audio id="stenoshala-dictation-audio" preload="metadata" data-video-converted-to-audio="${mediaInfo.isVideoConverted ? 'true' : 'false'}" controlsList="nodownload" oncontextmenu="return false;" style="display:none;" src="${mediaInfo.streamUrl}"></audio>
+            <audio id="stenoshala-dictation-audio" preload="metadata" data-video-converted-to-audio="${mediaInfo.isVideoConverted ? 'true' : 'false'}" controlsList="nodownload" oncontextmenu="return false;" style="display:none;" src="${escapeHtml(mediaInfo.streamUrl)}"></audio>
           `;
           const audioEl = document.getElementById('stenoshala-dictation-audio');
           if (audioEl) {
@@ -7959,7 +7962,7 @@ window.openUniversalMediaViewer = function(rawUrl, title, isVideoCourseAudioMode
                      onplay="if(typeof window.syncUniversalAudioPlayPauseUI==='function') window.syncUniversalAudioPlayPauseUI(true)"
                      onpause="if(typeof window.syncUniversalAudioPlayPauseUI==='function') window.syncUniversalAudioPlayPauseUI(false)"
                      onended="if(typeof window.syncUniversalAudioPlayPauseUI==='function') window.syncUniversalAudioPlayPauseUI(false)"
-                     src="${directStreamUrl}"></audio>
+                     src="${escapeHtml(directStreamUrl)}"></audio>
             `}
 
             <!-- Live Time & Progress Scrubber Bar (Matches Audio & Transcription Console) -->

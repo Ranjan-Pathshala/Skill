@@ -11,15 +11,28 @@ export type ProtectedMediaKind = 'pdf' | 'image' | 'audio' | 'video' | 'file' | 
 
 const DRIVE_ID_PATTERN = /^[a-zA-Z0-9_-]{10,120}$/;
 
+function isHostOrSubdomain(hostname: string, domain: string): boolean {
+  const h = String(hostname || '').toLowerCase().replace(/\.$/, '');
+  const d = String(domain || '').toLowerCase();
+  return h === d || h.endsWith(`.${d}`);
+}
+
 export function isGoogleDriveOrDocsUrl(rawUrl: string): boolean {
-  const s = String(rawUrl || '').trim().toLowerCase();
+  const s = String(rawUrl || '').trim();
   if (!s) return false;
-  return (
-    s.includes('drive.google.com') ||
-    s.includes('docs.google.com') ||
-    s.includes('drive.usercontent.google.com') ||
-    s.includes('googleusercontent.com/d/')
-  );
+  try {
+    const withProto = /^https?:\/\//i.test(s) ? s : `https://${s}`;
+    const parsed = new URL(withProto);
+    const host = parsed.hostname.toLowerCase();
+    return (
+      isHostOrSubdomain(host, 'drive.google.com') ||
+      isHostOrSubdomain(host, 'docs.google.com') ||
+      isHostOrSubdomain(host, 'drive.usercontent.google.com') ||
+      (isHostOrSubdomain(host, 'googleusercontent.com') && parsed.pathname.includes('/d/'))
+    );
+  } catch {
+    return false;
+  }
 }
 
 export function extractGoogleDriveFileId(rawUrl: string): string {
@@ -117,17 +130,25 @@ export function buildProtectedMediaProxyUrl(rawUrl: string, kind: ProtectedMedia
   }
 
   let normalized = s;
-  if (normalized.includes('github.com') && normalized.includes('/blob/')) {
-    normalized = normalized.replace('github.com', 'raw.githubusercontent.com').replace('/blob/', '/');
-  } else if (normalized.includes('github.com') && normalized.includes('/raw/')) {
-    normalized = normalized.replace('github.com', 'raw.githubusercontent.com').replace('/raw/', '/');
-  }
-
   if (/^https?:\/\//i.test(normalized)) {
-    const low = normalized.toLowerCase();
-    // Leave YouTube URLs untouched so YouTube player handles them
-    if (low.includes('youtube.com') || low.includes('youtu.be') || low.includes('img.youtube.com')) {
-      return normalized;
+    try {
+      const parsed = new URL(normalized);
+      const host = parsed.hostname.toLowerCase();
+      if (host === 'github.com' || host === 'www.github.com') {
+        const ghMatch = parsed.pathname.match(/^\/([^/]+)\/([^/]+)\/(?:blob|raw)\/(.+)$/);
+        if (ghMatch) {
+          normalized = `https://raw.githubusercontent.com/${ghMatch[1]}/${ghMatch[2]}/${ghMatch[3]}`;
+        }
+      }
+      // Leave YouTube URLs untouched so YouTube player handles them
+      if (
+        isHostOrSubdomain(host, 'youtube.com') ||
+        isHostOrSubdomain(host, 'youtu.be')
+      ) {
+        return normalized;
+      }
+    } catch {
+      return '';
     }
     if (proxyUnavailable && kind === 'image') {
       return normalized;

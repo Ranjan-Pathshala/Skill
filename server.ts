@@ -140,6 +140,37 @@ function putCachedRangeChunk(rangeKey: string, buffer: Buffer, contentRange: str
   totalRangeCacheBytes += buffer.byteLength;
 }
 
+const MAX_TRACKED_PROGRESS_ENTRIES = 200;
+const MAX_RESOLVED_UPSTREAM_ENTRIES = 200;
+
+function setDiskDownloadProgress(cacheKey: string, progress: DiskDownloadProgress): void {
+  DISK_DOWNLOAD_PROGRESS.delete(cacheKey);
+  if (DISK_DOWNLOAD_PROGRESS.size >= MAX_TRACKED_PROGRESS_ENTRIES) {
+    const now = Date.now();
+    for (const [k, v] of DISK_DOWNLOAD_PROGRESS) {
+      if (now - v.updatedAt > DISK_CACHE_TTL_MS || DISK_DOWNLOAD_PROGRESS.size >= MAX_TRACKED_PROGRESS_ENTRIES) {
+        DISK_DOWNLOAD_PROGRESS.delete(k);
+        if (DISK_DOWNLOAD_PROGRESS.size < MAX_TRACKED_PROGRESS_ENTRIES) break;
+      }
+    }
+  }
+  DISK_DOWNLOAD_PROGRESS.set(cacheKey, progress);
+}
+
+function setResolvedUpstream(cacheKey: string, entry: ResolvedUpstreamEntry): void {
+  RESOLVED_UPSTREAM_CACHE.delete(cacheKey);
+  if (RESOLVED_UPSTREAM_CACHE.size >= MAX_RESOLVED_UPSTREAM_ENTRIES) {
+    const now = Date.now();
+    for (const [k, v] of RESOLVED_UPSTREAM_CACHE) {
+      if (now - v.resolvedAt > RESOLVED_UPSTREAM_TTL_MS || RESOLVED_UPSTREAM_CACHE.size >= MAX_RESOLVED_UPSTREAM_ENTRIES) {
+        RESOLVED_UPSTREAM_CACHE.delete(k);
+        if (RESOLVED_UPSTREAM_CACHE.size < MAX_RESOLVED_UPSTREAM_ENTRIES) break;
+      }
+    }
+  }
+  RESOLVED_UPSTREAM_CACHE.set(cacheKey, entry);
+}
+
 function getResolvedUpstream(cacheKey: string): ResolvedUpstreamEntry | null {
   const entry = RESOLVED_UPSTREAM_CACHE.get(cacheKey);
   if (!entry) return null;
@@ -148,6 +179,53 @@ function getResolvedUpstream(cacheKey: string): ResolvedUpstreamEntry | null {
     return null;
   }
   return entry;
+}
+
+function isHostOrSubdomain(hostname: string, domain: string): boolean {
+  const h = String(hostname || '').toLowerCase().replace(/\.$/, '');
+  const d = String(domain || '').toLowerCase();
+  return h === d || h.endsWith(`.${d}`);
+}
+
+function isActiveScriptableContentType(contentType: string): boolean {
+  const ct = String(contentType || '').toLowerCase().split(';')[0].trim();
+  return (
+    ct === 'text/html' ||
+    ct === 'application/xhtml+xml' ||
+    ct === 'image/svg+xml' ||
+    ct === 'text/xml' ||
+    ct === 'application/xml' ||
+    ct === 'text/javascript' ||
+    ct === 'application/javascript' ||
+    ct === 'application/ecmascript'
+  );
+}
+
+function applyProxySandboxHeaderIfNeeded(res: Response, contentType: string): void {
+  if (isActiveScriptableContentType(contentType)) {
+    res.setHeader('Content-Security-Policy', "default-src 'none'; sandbox");
+  }
+}
+
+function parseByteRange(rangeHeader: string, total: number): { start: number; end: number } | 'unsatisfiable' | null {
+  if (total <= 0) return 'unsatisfiable';
+  const m = rangeHeader.match(/bytes=(\d*)-(\d*)/i);
+  if (!m) return null;
+  const startRaw = m[1];
+  const endRaw = m[2];
+  if (!startRaw && !endRaw) return null;
+  if (!startRaw && endRaw) {
+    const suffixLen = Number(endRaw);
+    if (!Number.isFinite(suffixLen) || suffixLen <= 0) return 'unsatisfiable';
+    const start = Math.max(0, total - suffixLen);
+    return { start, end: total - 1 };
+  }
+  const start = Number(startRaw);
+  const end = endRaw ? Math.min(total - 1, Number(endRaw)) : total - 1;
+  if (!Number.isFinite(start) || !Number.isFinite(end) || start < 0 || start >= total || start > end) {
+    return 'unsatisfiable';
+  }
+  return { start, end };
 }
 
 function ensureDiskCacheDir(): void {
@@ -218,32 +296,36 @@ function serveDiskCacheEntry(
   res.setHeader('Referrer-Policy', 'no-referrer');
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
+  applyProxySandboxHeaderIfNeeded(res, entry.contentType);
   res.setHeader('Accept-Ranges', 'bytes');
   res.setHeader('Cache-Control', kind === 'image' ? 'public, max-age=3600' : 'private, max-age=1800');
   res.setHeader('X-RP-Cache', 'DISK-HIT');
 
   if (rangeHeader) {
-    const m = rangeHeader.match(/bytes=(\d*)-(\d*)/i);
-    if (m) {
-      const start = m[1] ? Math.min(total - 1, Math.max(0, Number(m[1]))) : 0;
-      const end = m[2] ? Math.min(total - 1, Number(m[2])) : total - 1;
-      if (start <= end) {
-        res.status(206);
-        res.setHeader('Content-Range', `bytes ${start}-${end}/${total}`);
-        res.setHeader('Content-Length', String(end - start + 1));
-        if (isHead) {
-          res.end();
-          return;
-        }
-        const rs = fs.createReadStream(entry.filePath, { start, end });
-        rs.on('error', () => {
-          if (!res.headersSent) res.status(500).end();
-          else res.end();
-        });
-        res.on('close', () => rs.destroy());
-        rs.pipe(res);
+    const parsedRange = parseByteRange(rangeHeader, total);
+    if (parsedRange === 'unsatisfiable') {
+      res.status(416);
+      res.setHeader('Content-Range', `bytes */${total}`);
+      res.end();
+      return;
+    }
+    if (parsedRange) {
+      const { start, end } = parsedRange;
+      res.status(206);
+      res.setHeader('Content-Range', `bytes ${start}-${end}/${total}`);
+      res.setHeader('Content-Length', String(end - start + 1));
+      if (isHead) {
+        res.end();
         return;
       }
+      const rs = fs.createReadStream(entry.filePath, { start, end });
+      rs.on('error', () => {
+        if (!res.headersSent) res.status(500).end();
+        else res.end();
+      });
+      res.on('close', () => rs.destroy());
+      rs.pipe(res);
+      return;
     }
   }
 
@@ -700,24 +782,32 @@ async function handleMediaProxy(req: Request, res: Response): Promise<void> {
       res.status(403).json({ error: 'Blocked host' });
       return;
     }
-    if (parsed.hostname.includes('drive.google.com') || parsed.hostname.includes('docs.google.com') || parsed.hostname.includes('googleusercontent.com')) {
+    if (
+      isHostOrSubdomain(parsed.hostname, 'drive.google.com') ||
+      isHostOrSubdomain(parsed.hostname, 'docs.google.com') ||
+      isHostOrSubdomain(parsed.hostname, 'googleusercontent.com')
+    ) {
       const idMatch = rawUrl.match(/\/d\/([a-zA-Z0-9_-]+)/) || rawUrl.match(/[?&]id=([a-zA-Z0-9_-]+)/);
       if (idMatch && idMatch[1] && DRIVE_ID_RE.test(idMatch[1])) {
         effectiveDriveId = idMatch[1];
         let inferredKind = kind;
-        if (rawUrl.includes('docs.google.com/document/')) inferredKind = 'doc';
-        else if (rawUrl.includes('docs.google.com/presentation/')) inferredKind = 'slides';
-        else if (rawUrl.includes('docs.google.com/spreadsheets/')) inferredKind = 'sheets';
+        if (isHostOrSubdomain(parsed.hostname, 'docs.google.com')) {
+          if (parsed.pathname.startsWith('/document/')) inferredKind = 'doc';
+          else if (parsed.pathname.startsWith('/presentation/')) inferredKind = 'slides';
+          else if (parsed.pathname.startsWith('/spreadsheets/')) inferredKind = 'sheets';
+        }
         candidateUrls.push(...buildDriveCandidateUrls(idMatch[1], inferredKind, isDownloadMode));
       } else {
         candidateUrls.push(parsed.toString());
       }
     } else {
       let normalized = parsed.toString();
-      if (normalized.includes('github.com') && normalized.includes('/blob/')) {
-        normalized = normalized.replace('github.com', 'raw.githubusercontent.com').replace('/blob/', '/');
-      } else if (normalized.includes('github.com') && normalized.includes('/raw/')) {
-        normalized = normalized.replace('github.com', 'raw.githubusercontent.com').replace('/raw/', '/');
+      const hostLower = parsed.hostname.toLowerCase();
+      if (hostLower === 'github.com' || hostLower === 'www.github.com') {
+        const ghPathMatch = parsed.pathname.match(/^\/([^/]+)\/([^/]+)\/(?:blob|raw)\/(.+)$/);
+        if (ghPathMatch) {
+          normalized = `https://raw.githubusercontent.com/${ghPathMatch[1]}/${ghPathMatch[2]}/${ghPathMatch[3]}`;
+        }
       }
       candidateUrls.push(normalized);
     }
@@ -764,22 +854,26 @@ async function handleMediaProxy(req: Request, res: Response): Promise<void> {
       res.setHeader('Referrer-Policy', 'no-referrer');
       res.setHeader('X-Content-Type-Options', 'nosniff');
       res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
+      applyProxySandboxHeaderIfNeeded(res, hit.contentType);
       res.setHeader('Accept-Ranges', 'bytes');
       res.setHeader('Cache-Control', kind === 'image' ? 'public, max-age=3600, stale-while-revalidate=86400' : 'private, max-age=1800');
       res.setHeader('X-RP-Cache', 'MEM-HIT');
       if (rangeHeader) {
-        const m = rangeHeader.match(/bytes=(\d*)-(\d*)/i);
-        if (m) {
-          const start = m[1] ? Math.min(total - 1, Math.max(0, Number(m[1]))) : 0;
-          const end = m[2] ? Math.min(total - 1, Math.max(0, Number(m[2]))) : total - 1;
-          if (start <= end) {
-            const slice = hit.buffer.subarray(start, end + 1);
-            res.status(206);
-            res.setHeader('Content-Range', `bytes ${start}-${end}/${total}`);
-            res.setHeader('Content-Length', String(slice.byteLength));
-            res.end(isHead ? undefined : slice);
-            return;
-          }
+        const parsedRange = parseByteRange(rangeHeader, total);
+        if (parsedRange === 'unsatisfiable') {
+          res.status(416);
+          res.setHeader('Content-Range', `bytes */${total}`);
+          res.end();
+          return;
+        }
+        if (parsedRange) {
+          const { start, end } = parsedRange;
+          const slice = hit.buffer.subarray(start, end + 1);
+          res.status(206);
+          res.setHeader('Content-Range', `bytes ${start}-${end}/${total}`);
+          res.setHeader('Content-Length', String(slice.byteLength));
+          res.end(isHead ? undefined : slice);
+          return;
         }
       }
       res.status(200);
@@ -1017,7 +1111,7 @@ async function handleMediaProxy(req: Request, res: Response): Promise<void> {
         });
         return;
       }
-      RESOLVED_UPSTREAM_CACHE.set(cacheKey, {
+      setResolvedUpstream(cacheKey, {
         resolvedUrl: finalUrl,
         cookies: finalCookies,
         totalSize: totalSizeFromRange || buf.byteLength,
@@ -1054,7 +1148,7 @@ async function handleMediaProxy(req: Request, res: Response): Promise<void> {
     const keyHash = hashCacheKey(cacheKey);
     const bgTmpPath = path.join(DISK_CACHE_DIR, `${keyHash}-${Date.now()}.part`);
     const bgFinalPath = path.join(DISK_CACHE_DIR, `${keyHash}.bin`);
-    DISK_DOWNLOAD_PROGRESS.set(cacheKey, {
+    setDiskDownloadProgress(cacheKey, {
       receivedBytes: 0,
       totalBytes: parsedLen,
       status: 'downloading',
@@ -1066,13 +1160,14 @@ async function handleMediaProxy(req: Request, res: Response): Promise<void> {
       let written = 0;
       let checkedFirst = false;
       let failed = false;
+      let bgResolvedCt = contentType;
       const failBg = (errMsg: string) => {
         if (failed) return;
         failed = true;
         try { ws?.destroy(); } catch {}
         try { bgStream.destroy(); } catch {}
         try { if (fs.existsSync(bgTmpPath)) fs.unlinkSync(bgTmpPath); } catch {}
-        DISK_DOWNLOAD_PROGRESS.set(cacheKey, { receivedBytes: written, totalBytes: parsedLen, status: 'error', error: errMsg, updatedAt: Date.now() });
+        setDiskDownloadProgress(cacheKey, { receivedBytes: written, totalBytes: parsedLen, status: 'error', error: errMsg, updatedAt: Date.now() });
         INFLIGHT_DISK_DOWNLOADS.delete(cacheKey);
         resolve(null);
       };
@@ -1091,13 +1186,14 @@ async function handleMediaProxy(req: Request, res: Response): Promise<void> {
             failBg('Upstream returned an HTML page instead of a PDF file.');
             return;
           }
+          bgResolvedCt = sniffContentTypeFromBuffer(chunk) || contentType;
         }
         written += chunk.byteLength;
         if (written > MAX_DISK_SINGLE_BYTES) {
           failBg('PDF exceeds 550 MB server cache limit.');
           return;
         }
-        DISK_DOWNLOAD_PROGRESS.set(cacheKey, { receivedBytes: written, totalBytes: parsedLen, status: 'downloading', updatedAt: Date.now() });
+        setDiskDownloadProgress(cacheKey, { receivedBytes: written, totalBytes: parsedLen, status: 'downloading', updatedAt: Date.now() });
         if (ws && !ws.write(chunk)) {
           bgStream.pause();
           ws.once('drain', () => {
@@ -1111,8 +1207,8 @@ async function handleMediaProxy(req: Request, res: Response): Promise<void> {
           try {
             if (written > 64 && fs.existsSync(bgTmpPath)) {
               fs.renameSync(bgTmpPath, bgFinalPath);
-              registerDiskCacheFile(cacheKey, bgFinalPath, written, contentType);
-              DISK_DOWNLOAD_PROGRESS.set(cacheKey, { receivedBytes: written, totalBytes: written, status: 'ready', updatedAt: Date.now() });
+              registerDiskCacheFile(cacheKey, bgFinalPath, written, bgResolvedCt);
+              setDiskDownloadProgress(cacheKey, { receivedBytes: written, totalBytes: written, status: 'ready', updatedAt: Date.now() });
               INFLIGHT_DISK_DOWNLOADS.delete(cacheKey);
               resolve(DISK_CACHE_INDEX.get(cacheKey) || null);
             } else {
@@ -1167,6 +1263,7 @@ async function handleMediaProxy(req: Request, res: Response): Promise<void> {
       res.setHeader('Referrer-Policy', 'no-referrer');
       res.setHeader('X-Content-Type-Options', 'nosniff');
       res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
+      applyProxySandboxHeaderIfNeeded(res, resolvedCt);
       res.setHeader('Accept-Ranges', 'bytes');
       res.setHeader('Cache-Control', kind === 'image' ? 'public, max-age=3600, stale-while-revalidate=86400' : 'private, max-age=1800');
       res.setHeader('Content-Length', String(buf.byteLength));
@@ -1245,16 +1342,19 @@ async function handleMediaProxy(req: Request, res: Response): Promise<void> {
     finishInflight(null);
   };
 
+  let resolvedStreamContentType = contentType;
   const writeResponseHeadersOnce = (sniffedCt?: string | null) => {
     if (headersWritten || res.headersSent) return;
     headersWritten = true;
     const finalHeaderCt = sniffedCt || contentType;
+    resolvedStreamContentType = finalHeaderCt;
     res.status(finalResp!.status);
     res.setHeader('Content-Type', finalHeaderCt);
     res.setHeader('Content-Disposition', isDownloadMode ? buildSafeAttachmentHeader(requestedFilename, finalHeaderCt) : 'inline');
     res.setHeader('Referrer-Policy', 'no-referrer');
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
+    applyProxySandboxHeaderIfNeeded(res, finalHeaderCt);
     res.setHeader('Cache-Control', kind === 'image' ? 'public, max-age=3600' : 'private, max-age=900');
     res.setHeader('Accept-Ranges', upstreamActuallySupportsRange ? 'bytes' : 'none');
     if (contentLength) res.setHeader('Content-Length', contentLength);
@@ -1313,7 +1413,7 @@ async function handleMediaProxy(req: Request, res: Response): Promise<void> {
         try {
           if (fs.existsSync(tmpFilePath)) {
             fs.renameSync(tmpFilePath, finalFilePath);
-            registerDiskCacheFile(cacheKey, finalFilePath, writtenBytes, contentType);
+            registerDiskCacheFile(cacheKey, finalFilePath, writtenBytes, resolvedStreamContentType);
             finishInflight(DISK_CACHE_INDEX.get(cacheKey) || null);
           } else {
             finishInflight(null);
@@ -1371,9 +1471,20 @@ async function handleGasProxy(req: Request, res: Response): Promise<void> {
     });
     const text = await upstream.text();
     clearTimeout(timeout);
-    res.status(upstream.status);
-    res.setHeader('Content-Type', upstream.headers.get('content-type') || 'application/json; charset=utf-8');
     res.setHeader('Cache-Control', 'no-store');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    const trimmed = text.trim();
+    const looksJson = trimmed.startsWith('{') || trimmed.startsWith('[');
+    if (!looksJson) {
+      res.status(upstream.ok ? 502 : upstream.status).json({
+        success: false,
+        networkError: true,
+        message: 'Apps Script backend returned an unexpected non-JSON response.',
+      });
+      return;
+    }
+    res.status(upstream.status);
+    res.setHeader('Content-Type', 'application/json; charset=utf-8');
     res.send(text);
   } catch (err) {
     clearTimeout(timeout);
@@ -1389,6 +1500,11 @@ async function handleGasProxy(req: Request, res: Response): Promise<void> {
 async function startServer(): Promise<void> {
   const app = express();
   app.disable('x-powered-by');
+  app.use((_req: Request, res: Response, next) => {
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+    next();
+  });
 
   app.get('/api/health', (_req: Request, res: Response) => {
     res.json({ ok: true, status: 'ok' });
@@ -1467,6 +1583,23 @@ async function startServer(): Promise<void> {
       }
     });
   }
+
+  // Safe error middleware so malformed JSON or body-size errors return clean JSON without stack traces
+  app.use((err: { status?: number; type?: string } | null, _req: Request, res: Response, next: (e?: unknown) => void) => {
+    if (!err) {
+      next();
+      return;
+    }
+    if (res.headersSent) {
+      next(err);
+      return;
+    }
+    const status = typeof err.status === 'number' && err.status >= 400 && err.status < 600 ? err.status : 400;
+    res.status(status).json({
+      success: false,
+      message: err.type === 'entity.too.large' ? 'Request payload too large.' : 'Invalid request payload.',
+    });
+  });
 
   app.listen(PORT, '0.0.0.0', () => {
     console.log(`RP Skill Portal server listening on http://0.0.0.0:${PORT}`);

@@ -65,7 +65,14 @@ test('formatting utilities escape HTML, sanitize URLs, format dates & clip times
   assert.equal(rpSanitizeUrl('https://ranjanpathshala.in/file.pdf'), 'https://ranjanpathshala.in/file.pdf');
   assert.equal(rpSanitizeUrl('upi://pay?pa=test@upi'), 'upi://pay?pa=test@upi');
   assert.equal(rpSanitizeUrl('javascript:alert(1)'), '');
+  assert.equal(rpSanitizeUrl('java\tscript:alert(1)'), '');
   assert.equal(rpSanitizeUrl('data:text/html,<script>alert(1)</script>'), '');
+  assert.equal(rpSanitizeUrl('data:image/svg+xml,<svg onload=alert(1)>'), '');
+  assert.equal(rpSanitizeUrl('//evil.example/phish'), '');
+  assert.equal(rpSanitizeUrl('/api/media-proxy?driveId=abc12345678'), '/api/media-proxy?driveId=abc12345678');
+  assert.equal(rpSanitizeUrl('data:image/png;base64,iVBORw0KGgo='), 'data:image/png;base64,iVBORw0KGgo=');
+  assert.equal(isGoogleDriveOrDocsUrl('https://drive.google.com.evil.example/file/d/12345678901/view'), false);
+  assert.equal(isGoogleDriveOrDocsUrl('https://drive.google.com/file/d/12345678901/view'), true);
 
   assert.equal(formatLocalDate('2026-05-14T10:22:00.000Z'), '2026-05-14');
   assert.equal(formatLocalDate('2026-05-14 08:30:00'), '2026-05-14');

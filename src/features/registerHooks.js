@@ -310,10 +310,13 @@ export function registerPortalHooks() {
                             return `<span onmouseenter="showShorthandHoverTooltip(event, '${safeJsWord}', ${wIdx}, ${oTokens.length})" onmouseleave="hideShorthandHoverTooltip()" onclick="jumpDictationAudioToWordTimestamp(${wIdx}, ${oTokens.length}, '${safeJsWord}')" style="display:inline-block; padding:3px 8px; border-radius:7px; font-size:12px; cursor:pointer; transition:all 0.15s; ${tokenStyle}" title="Hover for Pitman/Gregg Outline • Click for Synchronized Audio Replay">${escDiag(word)}</span>`;
                         }).join(' ');
 
-                        const padPhotoUrl = item.shorthandPadPhoto || window.__uploadedShorthandPadPhotoDataUrl || '';
+                        const rawPadPhotoUrl = item.shorthandPadPhoto || window.__uploadedShorthandPadPhotoDataUrl || '';
+                        const padPhotoUrl = (typeof window.rpSanitizeUrl === 'function')
+                            ? window.rpSanitizeUrl(rawPadPhotoUrl)
+                            : (/^(https?:\/\/|\/(?!\/)|blob:|data:image\/(?:png|jpe?g|gif|webp|avif);)/i.test(String(rawPadPhotoUrl).trim()) ? String(rawPadPhotoUrl).trim() : '');
                         const padReviewBlock = padPhotoUrl ? `
                             <div style="background:var(--surface); padding:14px 16px; border-radius:12px; border:1px solid #f59e0b; display:flex; flex-wrap:wrap; align-items:center; gap:14px;">
-                                <img src="${padPhotoUrl}" alt="Shorthand Pad Upload" style="width:110px; height:78px; object-fit:cover; border-radius:8px; border:1px solid var(--border);" />
+                                <img src="${escDiag(padPhotoUrl)}" alt="Shorthand Pad Upload" style="width:110px; height:78px; object-fit:cover; border-radius:8px; border:1px solid var(--border);" />
                                 <div style="flex:1; min-width:200px;">
                                     <div style="font-size:12px; font-weight:900; text-transform:uppercase; color:#d97706;"><i class="fa-solid fa-camera-retro"></i> Attached Shorthand Pad Notebook Page (Peer / Faculty Review)</div>
                                     <p style="font-size:11.5px; color:var(--text-muted); margin:4px 0 0 0; line-height:1.5;">Inspect physical Pitman/Gregg stroke proportions and vowel placement side-by-side with mistyped tokens to distinguish outline formation errors from transcription misreads.</p>

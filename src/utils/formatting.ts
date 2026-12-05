@@ -13,10 +13,11 @@ export function escapeHtml(value: unknown): string {
 }
 
 export function rpSanitizeUrl(url: unknown): string {
-  const raw = String(url ?? '').trim();
+  const raw = String(url ?? '').replace(/[\u0000-\u001F\u007F]/g, '').trim();
   if (!raw) return '';
-  if (/^(javascript|data:text\/html|vbscript):/i.test(raw)) return '';
-  if (/^(https?:\/\/|\/|#|mailto:|tel:|upi:\/\/|blob:|data:image\/|data:audio\/|data:application\/pdf)/i.test(raw)) {
+  if (/^(javascript|data:text\/html|data:image\/svg|vbscript):/i.test(raw)) return '';
+  if (raw.startsWith('//')) return '';
+  if (/^(https?:\/\/|\/(?!\/)|#|mailto:|tel:|upi:\/\/|blob:|data:image\/(?:png|jpe?g|gif|webp|avif|bmp|x-icon|vnd\.microsoft\.icon);|data:audio\/|data:application\/pdf)/i.test(raw)) {
     return raw;
   }
   return '';
