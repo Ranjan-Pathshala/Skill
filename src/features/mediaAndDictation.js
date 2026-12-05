@@ -6,15 +6,15 @@
 
 import { portalState } from '../core/state.ts';
 import { portalHooks } from '../core/hooks.ts';
-import { apiCall, getEvaluationRulesForTab, loadSelectedEvaluationRulesIntoForm, logPortalAction, populateSavedRulesQuickDropdown, renderGlobalWatermark, showToast, syncUserCloudStateToBackend } from './apiAndCore.js';
+import { apiCall, getEvaluationRulesForTab, loadSelectedEvaluationRulesIntoForm, logPortalAction, populateSavedRulesQuickDropdown, renderGlobalWatermark, showToast } from './apiAndCore.js';
 import { isActionBlockedByUnverifiedEmail, navigateTo, sortMaterialsLatestFirst } from './authAndNavigation.js';
 import { buildCompleteRuleDetailsGridHtml, getAllAvailableCbtTests, startCbtMockTest } from './cbtArena.js';
 import { PAD_ANNOTATIONS_KEY, getInstituteBatchesList, getUserAssignedBatch, populateAllBatchSelectDropdowns, probeYouTubeVideoDuration, safeNotify } from './adminPanel.js';
 import { escapeHtml, formatLiveTestCountdown, getLocalDateString } from '../utils/formatting.ts';
-import { checkMaterialAccessPermissions, getUniversalUrl, handleTypingInputProgress, isElementVisibleInDom, preparePassageForInitialWordsRule, renderMaterialsList, renderPitmanList, renderWords, startPitmanTest, startPitmanTestById, startTestTimer, startTypingExam, toggleMobileExamFocusMode, updateLiveTypingStatusBar, updateTestSubmitMinTimeLockUI } from './typingAndEvaluation.js';
+import { checkMaterialAccessPermissions, getUniversalUrl, handleTypingInputProgress, isElementVisibleInDom, preparePassageForInitialWordsRule, renderMaterialsList, renderPitmanList, renderWords, startPitmanTest, startTestTimer, startTypingExam, toggleMobileExamFocusMode, updateLiveTypingStatusBar, updateTestSubmitMinTimeLockUI } from './typingAndEvaluation.js';
 import { loadLearningLesson, purgeFakeInjectedRules, renderLearningKeyboard, renderVideoCourseList, updateLearningDisplayAndKeyHighlight, updateLearningStudioCompleteRules } from './videoAndTutor.js';
 import { countMasterPassageWords, getWatermarkText, renderDailyPracticeGoalUI } from './dashboardAndProfile.js';
-import { formatSecMMSS, getActiveDictationAudioElement } from './weakVaultAndPlanner.js';
+import { getActiveDictationAudioElement } from './weakVaultAndPlanner.js';
 import { extractHardWordsFromPassage, extractNonDirectoryWordsFromPassage } from '../utils/pitman.ts';
 import { buildProtectedMediaProxyUrl, extractGoogleDriveFileId, isGoogleDriveOrDocsUrl } from '../utils/mediaProxy.ts';
 
@@ -1119,31 +1119,6 @@ export function formatAudioTimeMmSs(secVal) {
       return String(m).padStart(2, '0') + ':' + String(rem).padStart(2, '0');
     }
 
-export function renderUniversalAudioTimeSeekBarHtml() {
-      return `
-        <div id="universal-audio-time-bar-container" style="margin-top: 8px; width: 100%; max-width: 620px; background: rgba(15, 23, 42, 0.85); border: 1.5px solid rgba(56, 189, 248, 0.35); border-radius: 12px; padding: 12px 16px; text-align: left; color: #f8fafc; box-shadow: 0 6px 18px rgba(0,0,0,0.28);">
-          <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; font-size: 12px; font-weight: 800; color: #e2e8f0;">
-            <span><i class="fa-solid fa-wave-square" style="color: #38bdf8;"></i> Audio Progress &amp; Timeline Seek Bar</span>
-            <span style="font-family: monospace; font-size: 12.5px; color: #38bdf8; background: rgba(56,189,248,0.14); padding: 2px 10px; border-radius: 999px; border: 1px solid rgba(56,189,248,0.3);">
-              <span id="universal-audio-cur-time">00:00</span> / <span id="universal-audio-tot-time">00:00</span>
-            </span>
-          </div>
-          <input type="range" id="universal-audio-seek-slider" min="0" max="100" value="0" step="0.5"
-            style="width: 100%; accent-color: #38bdf8; cursor: pointer; height: 6px; margin: 6px 0;"
-            oninput="seekUniversalAudioTimeline(this.value)" />
-          <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-top: 6px;">
-            <button type="button" class="btn btn-secondary btn-sm" style="padding: 4px 10px; font-size: 11px;" onclick="skipUniversalAudioSeconds(-10)">
-              <i class="fa-solid fa-backward-step"></i> -10s
-            </button>
-            <span style="font-size: 11px; color: #94a3b8; font-weight: 600;">Drag timeline bar to seek audio position</span>
-            <button type="button" class="btn btn-secondary btn-sm" style="padding: 4px 10px; font-size: 11px;" onclick="skipUniversalAudioSeconds(10)">
-              +10s <i class="fa-solid fa-forward-step"></i>
-            </button>
-          </div>
-        </div>
-      `;
-    }
-
 export function startUniversalAudioTimeBarSync() {
       if (universalAudioTimeSyncInterval) clearInterval(universalAudioTimeSyncInterval);
       universalVirtualElapsedSec = 0;
@@ -1323,52 +1298,6 @@ export function stepDictationWpmBy5(delta = 5) {
       setSyncedTargetWpmPace(nextWpm);
     }
 
-export function renderWpmSpeedButtonsHtml(lightTheme = false) {
-      const wpmPresets = [60, 65, 70, 75, 80, 85, 90, 95, 100, 105, 110, 115, 120, 130, 140, 160];
-      const bgStyle = lightTheme
-        ? 'background: var(--background); border: 1px solid var(--border); color: var(--secondary);'
-        : 'background: rgba(255,255,255,0.06); border: 1px solid rgba(255,255,255,0.16); color: #fff;';
-      const isSyncOn = window.isAudioSpeedSyncedWithWpm !== false;
-      const baseWpm = window.detectedSourceAudioBaseWpm || 80;
-      const activeTargetWpm = typeof currentDictationWpm !== 'undefined' && currentDictationWpm ? currentDictationWpm : 80;
-      return `
-        <div class="wpm-control-panel" style="display: flex; flex-direction: column; gap: 10px; align-items: center; justify-content: center; ${bgStyle} padding: 12px 16px; border-radius: 12px; width: 100%; max-width: 920px;">
-          <!-- Sync Audio Speed with WPM Toggle + Real-Time Pitch-Preserved ±5 WPM Shifter -->
-          <div style="width: 100%; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; padding-bottom: 8px; border-bottom: 1px solid rgba(148,163,184,0.25);">
-            <label style="display: inline-flex; align-items: center; gap: 8px; cursor: pointer; font-size: 12px; font-weight: 800; margin: 0;">
-              <input type="checkbox" class="modal-sync-wpm-toggle" ${isSyncOn ? 'checked' : ''} onchange="toggleSyncAudioSpeedWithWpm(this.checked, this)" style="width: 16px; height: 16px; accent-color: var(--primary); cursor: pointer; margin: 0;">
-              <span><i class="fa-solid fa-wave-square" style="color: var(--primary);"></i> Pitch-Preserved WPM Speed Shifter (5 WPM Steps)</span>
-              <span class="modal-sync-wpm-pill" style="background: ${isSyncOn ? '#10b981' : '#64748b'}; color: #fff; font-size: 9.5px; font-weight: 800; padding: 2px 7px; border-radius: 999px;">${isSyncOn ? 'PITCH NORMALIZED' : 'MANUAL'}</span>
-            </label>
-            <div style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap;">
-              <button type="button" class="btn btn-sm btn-secondary" onclick="stepDictationWpmBy5(-5)" style="padding: 3px 9px; font-size: 11px; font-weight: 900;">-5 WPM</button>
-              <span class="custom-wpm-readout" style="font-size: 11.5px; font-weight: 900; background: var(--primary); color: #fff; padding: 3px 10px; border-radius: 999px;">${activeTargetWpm} WPM</span>
-              <button type="button" class="btn btn-sm btn-secondary" onclick="stepDictationWpmBy5(5)" style="padding: 3px 9px; font-size: 11px; font-weight: 900;">+5 WPM</button>
-              <span class="modal-source-base-wpm-info" style="font-size: 11px; font-weight: 700; opacity: 0.85;">
-                Base: <strong>${baseWpm} WPM</strong> (${(activeTargetWpm / baseWpm).toFixed(2)}x Pitch-Preserved)
-              </span>
-            </div>
-          </div>
-          <div style="display: flex; gap: 5px; align-items: center; flex-wrap: wrap; justify-content: center;">
-            <span style="font-size: 11.5px; font-weight: 800; margin-right: 4px;"><i class="fa-solid fa-gauge-high" style="color: var(--primary);"></i> 5-WPM Presets:</span>
-            ${wpmPresets.map(wpm => {
-              const rate = Number((wpm / baseWpm).toFixed(4));
-              const isDefault = wpm === activeTargetWpm;
-              return `<button type="button" class="btn btn-sm ${isDefault ? 'btn-primary' : 'btn-secondary'} speed-btn" data-wpm="${wpm}" onclick="setAudioSpeed(${rate}, this, ${wpm})" style="${isDefault ? 'background: var(--primary);' : ''} padding: 4px 8px; font-size: 11px;">${wpm} WPM</button>`;
-            }).join('')}
-          </div>
-          <div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap; justify-content: center; width: 100%; max-width: 720px; padding-top: 6px; border-top: 1px dashed rgba(148,163,184,0.28);">
-            <span style="font-size: 11px; font-weight: 800; color: var(--primary);"><i class="fa-solid fa-sliders"></i> Fine 5-WPM Slider (60–140 WPM):</span>
-            <input type="range" class="modal-quick-60-140-slider" min="60" max="140" step="5" value="${Math.max(60, Math.min(140, activeTargetWpm))}" oninput="handleAudioCustom60To140Slider(this.value, this)" style="flex: 1; min-width: 150px; accent-color: var(--primary); cursor: pointer; margin: 0;">
-          </div>
-          <div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap; justify-content: center; width: 100%; max-width: 620px; padding-top: 4px;">
-            <span style="font-size: 10.5px; font-weight: 700; opacity: 0.85;">Full Range (40–250 WPM • 5 WPM Step):</span>
-            <input type="range" min="40" max="250" step="5" value="${activeTargetWpm}" oninput="setCustomWpmSpeedFromSlider(this.value, this)" style="flex: 1; min-width: 120px; accent-color: #6366f1; cursor: pointer; margin: 0;">
-          </div>
-        </div>
-      `;
-    }
-
 window.isAudioSpeedSyncedWithWpm = true;
 
 window.detectedSourceAudioBaseWpm = 80;
@@ -1480,26 +1409,6 @@ export function setSyncedTargetWpmPace(wpmVal) {
         : Number((targetWpm / 80).toFixed(4));
       setAudioSpeed(rate, null, targetWpm);
       updateSyncAudioWpmUI();
-    }
-
-export function handleAudioCustom60To140Slider(wpmVal, sliderEl = null) {
-      const wpm = Math.max(60, Math.min(140, Math.round((parseInt(wpmVal, 10) || 80) / 5) * 5));
-      const badge = document.getElementById('audio-custom-wpm-slider-badge');
-      if (badge) badge.innerText = `${wpm} WPM`;
-      const mainSlider = document.getElementById('audio-custom-wpm-slider-60-140');
-      if (mainSlider && mainSlider !== sliderEl) mainSlider.value = String(wpm);
-      setCustomWpmSpeedFromSlider(wpm, sliderEl);
-    }
-
-export function setCustomWpmSpeedFromSlider(wpmVal, sliderEl) {
-      const wpm = Math.max(40, Math.min(250, parseInt(wpmVal) || 80));
-      const baseWpm = (window.isAudioSpeedSyncedWithWpm !== false && window.detectedSourceAudioBaseWpm) ? window.detectedSourceAudioBaseWpm : 80;
-      const rate = Number((wpm / baseWpm).toFixed(4));
-      if (sliderEl && sliderEl.parentElement) {
-        const readout = sliderEl.parentElement.querySelector('.custom-wpm-readout');
-        if (readout) readout.innerText = `${wpm} WPM`;
-      }
-      setAudioSpeed(rate, null, wpm);
     }
 
 export function sendYouTubeAudioCommand(funcName, argsArray = []) {
@@ -1617,17 +1526,37 @@ export function closeUniversalMediaModal() {
 
 export let customImageZoomLevel = 1;
 
-export function openEmbeddedImageModal(imgUrl, title) {
+export function openEmbeddedImageModal(imgUrl, title, accessLevel = 'public', targetBatch = '') {
       const modal = document.getElementById('embedded-image-modal');
       const imgElem = document.getElementById('embedded-modal-img');
       const titleElem = document.getElementById('embedded-image-title');
-      
-      if (titleElem) titleElem.innerText = title || 'Outline Viewer';
-      if (imgElem) imgElem.src = getUniversalUrl(imgUrl, 'image');
+      const dlBtn = document.getElementById('embedded-image-download-btn');
+      const rawImgUrl = String(imgUrl || '').trim();
+      const safeTitle = String(title || 'Outline Viewer').trim();
+
+      window.__activeEmbeddedImageMeta = {
+        url: rawImgUrl,
+        title: safeTitle,
+        accessLevel: accessLevel || 'public',
+        targetBatch: targetBatch || ''
+      };
+
+      if (dlBtn) {
+        let canDownload = true;
+        try {
+          if (typeof checkMaterialAccessPermissions === 'function') {
+            canDownload = checkMaterialAccessPermissions(accessLevel || 'public', targetBatch || '').canDownload;
+          }
+        } catch (_e) {}
+        dlBtn.style.display = canDownload && rawImgUrl ? 'inline-flex' : 'none';
+      }
+
+      if (titleElem) titleElem.innerText = safeTitle;
+      if (imgElem) imgElem.src = getUniversalUrl(rawImgUrl, 'image');
       if (typeof window.toggleCompactViewerChrome === 'function') {
         window.toggleCompactViewerChrome('embedded-image', false);
       }
-      
+
       customImageZoomLevel = 1;
       customImageRotationDeg = 0;
       updateImageTransform();
@@ -1636,6 +1565,28 @@ export function openEmbeddedImageModal(imgUrl, title) {
       if (modal) modal.style.display = 'flex';
       enterImmersiveFullscreenLock('image-modal');
       renderGlobalWatermark();
+    }
+
+export function downloadActiveEmbeddedImage() {
+      const meta = window.__activeEmbeddedImageMeta || {};
+      const imgElem = document.getElementById('embedded-modal-img');
+      const targetUrl = String(meta.url || (imgElem ? imgElem.src : '') || '').trim();
+      if (!targetUrl) {
+        showToast('No active image to download.');
+        return;
+      }
+      if (typeof window.downloadItem === 'function') {
+        window.downloadItem(
+          targetUrl,
+          meta.title || 'Outline_Image',
+          meta.accessLevel || 'public',
+          meta.targetBatch || '',
+          'image'
+        );
+      }
+    }
+    if (typeof window !== 'undefined') {
+      window.downloadActiveEmbeddedImage = downloadActiveEmbeddedImage;
     }
 
 export function closeEmbeddedImageModal() {
@@ -1846,33 +1797,87 @@ function _createPdfRangeTransport(totalBytes, initialData, proxyUrl) {
       return new RpPdfRangeTransport(totalBytes, initialData);
     }
 
-export async function openPdfModal(pdfUrl, title) {
+function _normalizeExternalDocUrlForReader(rawUrl) {
+      let clean = String(rawUrl || '').trim();
+      if (!clean) return '';
+      if (/^(drive\.google\.com|docs\.google\.com|github\.com|raw\.githubusercontent\.com|www\.)/i.test(clean)) {
+        clean = `https://${clean}`;
+      }
+      const ghMatch = clean.match(/^https?:\/\/github\.com\/([^/]+)\/([^/]+)\/(?:blob|raw)\/(.+)$/i);
+      if (ghMatch) {
+        clean = `https://raw.githubusercontent.com/${ghMatch[1]}/${ghMatch[2]}/${ghMatch[3]}`;
+      }
+      return clean;
+    }
+
+function _detectImageMagicBytes(arr) {
+      if (!arr || arr.byteLength < 8) return '';
+      if (arr[0] === 0x89 && arr[1] === 0x50 && arr[2] === 0x4e && arr[3] === 0x47) return 'image/png';
+      if (arr[0] === 0xff && arr[1] === 0xd8 && arr[2] === 0xff) return 'image/jpeg';
+      if (arr[0] === 0x47 && arr[1] === 0x49 && arr[2] === 0x46) return 'image/gif';
+      if (arr[0] === 0x52 && arr[1] === 0x49 && arr[2] === 0x46 && arr[3] === 0x46 &&
+          arr.byteLength >= 12 && arr[8] === 0x57 && arr[9] === 0x45 && arr[10] === 0x42 && arr[11] === 0x50) return 'image/webp';
+      return '';
+    }
+
+export async function openPdfModal(pdfUrl, title, accessLevel = 'public', targetBatch = '') {
       abortActivePdfLoading();
       const mySessionId = _rpPdfOpenSessionId;
 
       const modal = document.getElementById('reader-modal');
       const body = document.getElementById('modal-viewport');
       const titleEl = document.getElementById('modal-title');
-      
-      if (titleEl) titleEl.innerText = title || 'Protected PDF Document';
+      const docTitle = String(title || 'Protected Study Document').trim();
+
+      if (titleEl) titleEl.innerText = docTitle;
       pdfZoomLevel = 1.0;
       customPdfDoc = null;
       customPdfPageNum = 1;
       customPdfTotalPages = 1;
 
-      let rawUrl = String(pdfUrl || '').trim();
-      if (/^(drive\.google\.com|docs\.google\.com|www\.)/i.test(rawUrl)) {
-        rawUrl = `https://${rawUrl}`;
-      }
+      const rawUrl = _normalizeExternalDocUrlForReader(pdfUrl);
       const isHttpUrl = /^https?:\/\//i.test(rawUrl) || rawUrl.startsWith('/api/media-proxy');
       const isGoogleDrive = isGoogleDriveOrDocsUrl(rawUrl);
-      const protectedProxyUrl = isHttpUrl ? buildProtectedMediaProxyUrl(rawUrl, 'pdf') : rawUrl;
+      const isImageUrl = /^data:image\//i.test(rawUrl) ||
+        /\.(png|jpe?g|webp|gif|bmp|svg)(\?.*)?$/i.test(rawUrl) ||
+        /^https?:\/\/lh\d\.googleusercontent\.com\//i.test(rawUrl);
+      const isOfficeUrl = /\.(docx?|xlsx?|pptx?|odt|ods|odp)(\?.*)?$/i.test(rawUrl);
+      const isGoogleWorkspaceDoc = /docs\.google\.com\/(document|spreadsheets|presentation)\/d\/[a-zA-Z0-9_-]+/i.test(rawUrl);
+
+      let canDownloadDoc = false;
+      try {
+        if (typeof checkMaterialAccessPermissions === 'function') {
+          canDownloadDoc = checkMaterialAccessPermissions(accessLevel || 'public', targetBatch || '').canDownload;
+        }
+      } catch (_e) {}
+
+      window.__activeReaderDocMeta = {
+        url: rawUrl,
+        title: docTitle,
+        accessLevel: accessLevel || 'public',
+        targetBatch: targetBatch || '',
+        kind: isImageUrl ? 'image' : (isOfficeUrl ? 'file' : 'pdf')
+      };
+      window.downloadActiveReaderDoc = () => {
+        const m = window.__activeReaderDocMeta || {};
+        if (m.url && typeof window.downloadItem === 'function') {
+          window.downloadItem(m.url, m.title || 'Document', m.accessLevel || 'public', m.targetBatch || '', m.kind || '');
+        }
+      };
+
+      const protectedProxyUrl = isHttpUrl
+        ? buildProtectedMediaProxyUrl(rawUrl, isImageUrl ? 'image' : (isOfficeUrl ? 'file' : 'pdf'))
+        : rawUrl;
       customPdfRawEmbedUrl = protectedProxyUrl;
       const pdfCacheKey = String(protectedProxyUrl || rawUrl).trim();
       if (window.__rpActivePdfBlobUrl) {
         try { URL.revokeObjectURL(window.__rpActivePdfBlobUrl); } catch (e) {}
         window.__rpActivePdfBlobUrl = '';
       }
+
+      const downloadBtnHtml = canDownloadDoc && rawUrl
+        ? `<button type="button" class="rp-viewer-ico-btn" onclick="window.downloadActiveReaderDoc && window.downloadActiveReaderDoc()" title="Download Material" aria-label="Download Material"><i class="fa-solid fa-download"></i></button>`
+        : '';
 
       const inlineControls = document.getElementById('reader-modal-inline-controls');
       if (inlineControls) {
@@ -1886,6 +1891,7 @@ export async function openPdfModal(pdfUrl, title) {
           <button type="button" class="rp-viewer-ico-btn" onclick="adjustPdfZoom(-0.2)" title="Zoom Out" aria-label="Zoom Out"><i class="fa-solid fa-magnifying-glass-minus"></i></button>
           <button type="button" class="rp-viewer-ico-btn" onclick="adjustPdfZoom(0.2)" title="Zoom In" aria-label="Zoom In"><i class="fa-solid fa-magnifying-glass-plus"></i></button>
           <button type="button" class="rp-viewer-ico-btn" onclick="resetPdfZoom()" title="Reset Zoom (100%)" aria-label="Reset Zoom"><i class="fa-solid fa-compress"></i></button>
+          ${downloadBtnHtml}
         `;
       }
       if (typeof window.toggleCompactViewerChrome === 'function') {
@@ -1899,10 +1905,9 @@ export async function openPdfModal(pdfUrl, title) {
         body.innerHTML = `
           <div class="watermark-text-container" style="position: relative; width: 100%; height: 100%; min-height: 0; background: #ffffff !important; color-scheme: light !important; display: flex; flex-direction: column; overflow: hidden; flex: 1;">
             <div class="global-watermark-layer" style="opacity: 0.12; z-index: 10; pointer-events: none;"></div>
-            <!-- Pure White Full-Viewport Scrollable Canvas (Zero Google Drive Footprint) -->
             <div id="custom-pdf-scroll-container" oncontextmenu="return false;" style="width: 100%; flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; touch-action: pan-x pan-y; background: #f1f5f9 !important; display: block; text-align: center; padding: 6px; position: relative; z-index: 5; -webkit-overflow-scrolling: touch;">
               <div id="custom-pdf-status-msg" style="display: inline-block; padding: 10px 16px; background: #ffffff; border: 1px solid #e2e8f0; border-radius: 10px; color: #334155; font-weight: 700; font-size: 12.5px; margin: 12px auto; box-shadow: 0 4px 12px rgba(0,0,0,0.05);">
-                <i class="fa-solid fa-spinner fa-spin" style="color: var(--primary); margin-right: 6px;"></i> Loading Protected PDF Document...
+                <i class="fa-solid fa-spinner fa-spin" style="color: var(--primary); margin-right: 6px;"></i> Loading Study Material...
               </div>
               <div id="pdf-zoomable-wrapper" style="background: #ffffff; box-shadow: 0 4px 18px rgba(15, 23, 42, 0.12); border: 1px solid #cbd5e1; border-radius: 4px; display: inline-block; margin: 0 auto; position: relative; vertical-align: top;">
                 <canvas id="custom-pdf-canvas" style="display: block; background: #ffffff;"></canvas>
@@ -1915,47 +1920,132 @@ export async function openPdfModal(pdfUrl, title) {
 
       if (modal) {
         modal.style.display = 'flex';
-        modal.style.background = '#ffffff'; 
+        modal.style.background = '#ffffff';
         modal.style.setProperty('background-color', '#ffffff', 'important');
         modal.style.setProperty('color-scheme', 'light', 'important');
       }
       enterImmersiveFullscreenLock('pdf-modal');
       renderGlobalWatermark();
 
+      const showInlineImageInReader = (imgSrc) => {
+        const statusMsg = document.getElementById('custom-pdf-status-msg');
+        const canvasWrap = document.getElementById('pdf-zoomable-wrapper');
+        const fallbackEl = document.getElementById('custom-pdf-fallback-frame');
+        if (statusMsg) statusMsg.style.display = 'none';
+        if (canvasWrap) canvasWrap.style.display = 'none';
+        if (fallbackEl) {
+          fallbackEl.style.display = 'flex';
+          fallbackEl.style.alignItems = 'center';
+          fallbackEl.style.justifyContent = 'center';
+          fallbackEl.style.overflow = 'auto';
+          fallbackEl.style.background = '#f8fafc';
+          fallbackEl.innerHTML = `
+            <img src="${escapeHtml(imgSrc)}" alt="${escapeHtml(docTitle)}" referrerpolicy="no-referrer" style="max-width: 100%; max-height: calc(100dvh - 80px); object-fit: contain; border-radius: 6px; box-shadow: 0 8px 24px rgba(15,23,42,0.12); background: #ffffff; padding: 6px;" onerror="this.outerHTML='<div style=\\'padding:24px;color:#475569;\\'>Unable to preview this image. Use the Download button above to save it.</div>'" />
+          `;
+        }
+        customPdfTotalPages = 1;
+        customPdfPageNum = 1;
+        updateCustomPdfIndicatorOnly();
+      };
+
+      // Fast path A: Direct Image material opened in PDF/Material viewer
+      if (isImageUrl) {
+        showInlineImageInReader(getUniversalUrl(rawUrl, 'image'));
+        return;
+      }
+
+      // Fast path B: Office documents (.docx/.xlsx/.pptx) — render inside Office/Docs viewer + Download button
+      if (isOfficeUrl && /^https?:\/\//i.test(rawUrl)) {
+        const statusMsg = document.getElementById('custom-pdf-status-msg');
+        const canvasWrap = document.getElementById('pdf-zoomable-wrapper');
+        const fallbackEl = document.getElementById('custom-pdf-fallback-frame');
+        if (statusMsg) statusMsg.style.display = 'none';
+        if (canvasWrap) canvasWrap.style.display = 'none';
+        const officeViewerUrl = `https://view.officeapps.live.com/op/embed.aspx?src=${encodeURIComponent(rawUrl)}`;
+        if (fallbackEl) {
+          fallbackEl.style.display = 'block';
+          fallbackEl.innerHTML = `
+            <div style="position:relative; width:100%; height:100%; display:flex; flex-direction:column; background:#ffffff;">
+              <iframe id="custom-pdf-embed-iframe" src="${officeViewerUrl}" title="${escapeHtml(docTitle)}" style="width:100%; flex:1; border:none; display:block; background:#ffffff;"></iframe>
+            </div>
+          `;
+        }
+        customPdfTotalPages = 1;
+        customPdfPageNum = 1;
+        updateCustomPdfIndicatorOnly();
+        return;
+      }
+
       let lastServerPdfErrorMsg = '';
       let fetchedPdfBytesForBlobFallback = null;
+      let nonPdfFallbackType = ''; // 'html' | 'office' | 'external'
+      let proxyLargeStreamReady = false;
 
-      // Strictly same-origin protected fallback (NEVER uses drive.google.com/preview or docs.google.com/viewer)
       const buildFallbackEmbedHtml = (safeProxyUrl, customErrMsg = '') => {
-        if (customErrMsg) {
+        const dlActionHtml = canDownloadDoc
+          ? `<button type="button" class="btn btn-primary btn-sm" onclick="window.downloadActiveReaderDoc && window.downloadActiveReaderDoc()" style="margin-top:6px;"><i class="fa-solid fa-download"></i> Download Material</button>`
+          : '';
+
+        if (nonPdfFallbackType === 'html' && /^https?:\/\//i.test(rawUrl)) {
+          const viewerFrameSrc = protectedProxyUrl.startsWith('/api/media-proxy')
+            ? protectedProxyUrl
+            : rawUrl;
           return `
-            <div style="display:flex; flex-direction:column; align-items:center; justify-content:center; height:100%; padding:28px; text-align:center; color:#334155; gap:10px;">
-              <i class="fa-solid fa-triangle-exclamation" style="font-size:30px; color:#d97706;"></i>
-              <strong style="font-size:15px;">Unable to Open PDF</strong>
-              <span style="font-size:13px; color:#475569; max-width:460px; line-height:1.55;">${escapeHtml(customErrMsg)}</span>
+            <div style="position:relative; width:100%; height:100%; display:flex; flex-direction:column; background:#ffffff;">
+              <iframe id="custom-pdf-embed-iframe" src="${escapeHtml(viewerFrameSrc)}" title="${escapeHtml(docTitle)}" sandbox="allow-same-origin allow-scripts allow-forms" style="width:100%; flex:1; border:none; display:block; background:#ffffff;"></iframe>
             </div>
           `;
         }
-        if (!safeProxyUrl || (!safeProxyUrl.startsWith('/api/media-proxy') && !safeProxyUrl.startsWith('blob:'))) {
+
+        if (safeProxyUrl && (safeProxyUrl.startsWith('/api/media-proxy') || safeProxyUrl.startsWith('blob:'))) {
+          const fitUrl = safeProxyUrl.includes('#') ? safeProxyUrl : `${safeProxyUrl}#toolbar=0&navpanes=0&view=FitH`;
           return `
-            <div style="display:flex; flex-direction:column; align-items:center; justify-content:center; height:100%; padding:28px; text-align:center; color:#334155; gap:10px;">
-              <i class="fa-solid fa-shield-halved" style="font-size:28px; color:var(--primary);"></i>
-              <strong>Protected PDF could not be streamed</strong>
-              <span style="font-size:12.5px; color:#64748b; max-width:420px;">Verify that the source PDF link is publicly accessible ("Anyone with the link").</span>
+            <div style="position:relative; width:100%; height:100%; background:#ffffff;" oncontextmenu="return false;">
+              <iframe id="custom-pdf-embed-iframe" src="${fitUrl}" title="Protected PDF Viewer" style="width:100%; height:100%; border:none; display:block; background:#ffffff;"></iframe>
             </div>
           `;
         }
-        const fitUrl = safeProxyUrl.includes('#') ? safeProxyUrl : `${safeProxyUrl}#toolbar=0&navpanes=0&view=FitH`;
+
+        // Static deploy / proxy-unavailable fallback for Google Drive, GitHub, or Govt docs
+        if (isGoogleWorkspaceDoc) {
+          const gwsPreview = rawUrl.replace(/\/(edit|view|copy).*$/i, '/preview');
+          return `
+            <div style="position:relative; width:100%; height:100%; background:#ffffff;">
+              <iframe id="custom-pdf-embed-iframe" src="${escapeHtml(gwsPreview)}" title="${escapeHtml(docTitle)}" style="width:100%; height:100%; border:none; display:block; background:#ffffff;"></iframe>
+            </div>
+          `;
+        }
+        if (isGoogleDrive) {
+          const driveId = extractGoogleDriveFileId(rawUrl);
+          if (driveId) {
+            return `
+              <div style="position:relative; width:100%; height:100%; background:#ffffff;">
+                <iframe id="custom-pdf-embed-iframe" src="https://drive.google.com/file/d/${encodeURIComponent(driveId)}/preview" title="${escapeHtml(docTitle)}" style="width:100%; height:100%; border:none; display:block; background:#ffffff;"></iframe>
+              </div>
+            `;
+          }
+        }
+        if (/^https?:\/\//i.test(rawUrl) && !customErrMsg) {
+          const gviewUrl = `https://docs.google.com/gview?embedded=true&url=${encodeURIComponent(rawUrl)}`;
+          return `
+            <div style="position:relative; width:100%; height:100%; background:#ffffff;">
+              <iframe id="custom-pdf-embed-iframe" src="${gviewUrl}" title="${escapeHtml(docTitle)}" style="width:100%; height:100%; border:none; display:block; background:#ffffff;"></iframe>
+            </div>
+          `;
+        }
+
         return `
-          <div style="position:relative; width:100%; height:100%; background:#ffffff;" oncontextmenu="return false;">
-            <iframe id="custom-pdf-embed-iframe" src="${fitUrl}" title="Protected PDF Viewer" style="width:100%; height:100%; border:none; display:block; background:#ffffff;"></iframe>
+          <div style="display:flex; flex-direction:column; align-items:center; justify-content:center; height:100%; padding:28px; text-align:center; color:#334155; gap:10px;">
+            <i class="fa-solid fa-file-circle-exclamation" style="font-size:32px; color:#d97706;"></i>
+            <strong style="font-size:15px;">Unable to Render Inline Preview</strong>
+            <span style="font-size:13px; color:#475569; max-width:480px; line-height:1.55;">${escapeHtml(customErrMsg || 'This document source restricts inline embedding or requires public "Anyone with the link" access.')}</span>
+            ${dlActionHtml}
           </div>
         `;
       };
 
       const isPdfMagicHeader = (arr) => {
         if (!arr || arr.byteLength < 5) return false;
-        // Look for %PDF- within first 1024 bytes (some PDFs have leading whitespace/BOM)
         const lim = Math.min(arr.byteLength - 4, 1024);
         for (let i = 0; i <= lim; i++) {
           if (arr[i] === 0x25 && arr[i + 1] === 0x50 && arr[i + 2] === 0x44 && arr[i + 3] === 0x46) return true;
@@ -2011,14 +2101,14 @@ export async function openPdfModal(pdfUrl, title) {
               let knownByteLength = 0;
               let activeRangeTransport = null;
 
-              const runRangeProbeOnce = async () => {
+              const runProxyFetchOnce = async (useRange) => {
                 const probeCtrl = new AbortController();
                 _rpActivePdfProbeController = probeCtrl;
                 const probeTimer = setTimeout(() => probeCtrl.abort(), 90000);
                 try {
                   return await fetch(protectedProxyUrl, {
                     credentials: 'same-origin',
-                    headers: { Range: 'bytes=0-65535', 'X-RP-Range-Probe': '1' },
+                    headers: useRange ? { Range: 'bytes=0-65535', 'X-RP-Range-Probe': '1' } : {},
                     signal: probeCtrl.signal
                   });
                 } finally {
@@ -2027,13 +2117,22 @@ export async function openPdfModal(pdfUrl, title) {
                 }
               };
 
-              // 1. Primary: 64KB Range Probe — opens 10MB to 400MB+ PDFs page-by-page via HTTP 206 without downloading whole file into browser RAM!
+              // 1. Primary: 64KB Range Probe — with automatic plain-GET retry for strict govt/external servers
               try {
-                if (statusMsgEl) statusMsgEl.innerHTML = `<i class="fa-solid fa-spinner fa-spin" style="color:var(--primary); margin-right:6px;"></i> Connecting to Protected PDF Stream...`;
-                let pResp = await runRangeProbeOnce();
+                if (statusMsgEl) statusMsgEl.innerHTML = `<i class="fa-solid fa-spinner fa-spin" style="color:var(--primary); margin-right:6px;"></i> Connecting to Protected Document Stream...`;
+                let pResp = await runProxyFetchOnce(true);
                 if (_rpPdfOpenSessionId !== mySessionId) return;
 
-                // Handle 202 Accepted: upstream refused HTTP Range on a >25MB PDF, so server is preparing a local /tmp cache for instant 206 paging
+                // Retry without Range header if upstream rejected Range (common on .gov.in / .nic.in servers)
+                if (!pResp.ok && pResp.status !== 202 && pResp.status !== 206 && pResp.status !== 404) {
+                  try {
+                    const plainResp = await runProxyFetchOnce(false);
+                    if (_rpPdfOpenSessionId !== mySessionId) return;
+                    if (plainResp.ok || plainResp.status === 206) pResp = plainResp;
+                  } catch (_plainErr) {}
+                }
+
+                // Handle 202 Accepted: server is preparing local cache for large PDF
                 if (pResp.status === 202) {
                   let info = {};
                   try { info = await pResp.json(); } catch (_e) {}
@@ -2066,10 +2165,12 @@ export async function openPdfModal(pdfUrl, title) {
                   }
                   if (_rpPdfOpenSessionId !== mySessionId) return;
                   if (cacheReady) {
-                    pResp = await runRangeProbeOnce();
+                    pResp = await runProxyFetchOnce(true);
                     if (_rpPdfOpenSessionId !== mySessionId) return;
                   }
                 }
+
+                const respContentType = String(pResp.headers.get('content-type') || '').toLowerCase();
 
                 if (pResp.status === 206) {
                   const cr = String(pResp.headers.get('content-range') || '');
@@ -2079,6 +2180,11 @@ export async function openPdfModal(pdfUrl, title) {
                   const ab = await pResp.arrayBuffer();
                   if (_rpPdfOpenSessionId !== mySessionId) return;
                   const firstChunk = new Uint8Array(ab);
+                  const detectedImgMime = respContentType.startsWith('image/') ? respContentType : _detectImageMagicBytes(firstChunk);
+                  if (detectedImgMime) {
+                    showInlineImageInReader(buildProtectedMediaProxyUrl(rawUrl, 'image'));
+                    return;
+                  }
                   if (firstChunk.byteLength > 16 && isPdfMagicHeader(firstChunk)) {
                     if (totalBytes > 0 && firstChunk.byteLength >= totalBytes) {
                       fetchedPdfBytesForBlobFallback = firstChunk;
@@ -2100,14 +2206,18 @@ export async function openPdfModal(pdfUrl, title) {
                         };
                       }
                     }
-                  } else if (firstChunk.byteLength > 0) {
-                    lastServerPdfErrorMsg = 'The link did not return a valid PDF file. Please verify the PDF link is publicly accessible ("Anyone with the link").';
+                  } else if (respContentType.includes('text/html')) {
+                    nonPdfFallbackType = 'html';
                   }
                 } else if (pResp.ok && pResp.status === 200) {
+                  if (respContentType.startsWith('image/')) {
+                    showInlineImageInReader(buildProtectedMediaProxyUrl(rawUrl, 'image'));
+                    return;
+                  }
                   const totalBytes = Number(pResp.headers.get('content-length') || 0);
                   knownByteLength = totalBytes || knownByteLength;
-                  // Guard browser RAM: never buffer >35MB into a JS Uint8Array — fall back to native streaming viewer!
                   if (totalBytes > 35 * 1024 * 1024) {
+                    proxyLargeStreamReady = true;
                     try { await pResp.body?.cancel(); } catch (_c) {}
                   } else {
                     let bytes = null;
@@ -2152,19 +2262,28 @@ export async function openPdfModal(pdfUrl, title) {
                       }
                     } else {
                       const ab = await pResp.arrayBuffer();
-                      if (ab && ab.byteLength > 64) bytes = new Uint8Array(ab);
+                      if (ab && ab.byteLength > 16) bytes = new Uint8Array(ab);
                     }
-                    if (bytes && bytes.byteLength > 64 && isPdfMagicHeader(bytes)) {
-                      fetchedPdfBytesForBlobFallback = bytes;
-                      if (bytes.byteLength <= 20 * 1024 * 1024) {
-                        _storePdfBytesInCache(pdfCacheKey, bytes);
+                    if (bytes && bytes.byteLength > 16) {
+                      const imgMime = _detectImageMagicBytes(bytes);
+                      if (imgMime) {
+                        const imgBlob = new Blob([bytes], { type: imgMime });
+                        window.__rpActivePdfBlobUrl = URL.createObjectURL(imgBlob);
+                        showInlineImageInReader(window.__rpActivePdfBlobUrl);
+                        return;
                       }
-                      pdfSource = { data: bytes.slice(0) };
-                    } else if (bytes && bytes.byteLength > 0) {
-                      lastServerPdfErrorMsg = 'The link did not return a valid PDF file. Please verify the PDF link is publicly accessible ("Anyone with the link").';
+                      if (isPdfMagicHeader(bytes)) {
+                        fetchedPdfBytesForBlobFallback = bytes;
+                        if (bytes.byteLength <= 20 * 1024 * 1024) {
+                          _storePdfBytesInCache(pdfCacheKey, bytes);
+                        }
+                        pdfSource = { data: bytes.slice(0) };
+                      } else if (respContentType.includes('text/html') && !isGoogleDrive) {
+                        nonPdfFallbackType = 'html';
+                      }
                     }
                   }
-                } else if (pResp.status !== 202) {
+                } else if (pResp.status !== 202 && pResp.status !== 404) {
                   try {
                     const errJson = await pResp.json();
                     if (errJson && errJson.error) lastServerPdfErrorMsg = String(errJson.error);
@@ -2174,8 +2293,33 @@ export async function openPdfModal(pdfUrl, title) {
 
               if (_rpPdfOpenSessionId !== mySessionId) return;
 
-              // 2. Fallback for small Google Drive PDFs (<9MB) via Cloud Relay if server proxy could not reach upstream
-              if (!customPdfDoc && !pdfSource && !lastServerPdfErrorMsg && isGoogleDrive && (!knownByteLength || knownByteLength < 9 * 1024 * 1024)) {
+              // 2. Direct CORS fetch fallback (works immediately for GitHub raw, jsDelivr, and CORS-enabled public PDFs on static hosts)
+              if (!customPdfDoc && !pdfSource && !nonPdfFallbackType && /^https?:\/\//i.test(rawUrl) && !isGoogleDrive) {
+                try {
+                  const directResp = await fetch(rawUrl, { mode: 'cors' });
+                  if (_rpPdfOpenSessionId !== mySessionId) return;
+                  if (directResp.ok) {
+                    const ab = await directResp.arrayBuffer();
+                    const bytes = new Uint8Array(ab);
+                    const imgMime = _detectImageMagicBytes(bytes);
+                    if (imgMime) {
+                      const imgBlob = new Blob([bytes], { type: imgMime });
+                      window.__rpActivePdfBlobUrl = URL.createObjectURL(imgBlob);
+                      showInlineImageInReader(window.__rpActivePdfBlobUrl);
+                      return;
+                    }
+                    if (isPdfMagicHeader(bytes)) {
+                      lastServerPdfErrorMsg = '';
+                      fetchedPdfBytesForBlobFallback = bytes;
+                      if (bytes.byteLength <= 20 * 1024 * 1024) _storePdfBytesInCache(pdfCacheKey, bytes);
+                      pdfSource = { data: bytes.slice(0) };
+                    }
+                  }
+                } catch (_corsErr) {}
+              }
+
+              // 3. Google Drive Cloud Relay fallback for Drive PDFs/images when server proxy is unavailable
+              if (!customPdfDoc && !pdfSource && isGoogleDrive && (!knownByteLength || knownByteLength < 10 * 1024 * 1024)) {
                 try {
                   if (statusMsgEl) statusMsgEl.innerHTML = `<i class="fa-solid fa-spinner fa-spin" style="color:var(--primary); margin-right:6px;"></i> Fetching via Cloud Relay...`;
                   const proxyRes = await apiCall('getDriveFileBase64', { fileUrl: rawUrl, url: rawUrl }, true);
@@ -2184,6 +2328,13 @@ export async function openPdfModal(pdfUrl, title) {
                     const binStr = atob(proxyRes.base64);
                     const bytes = new Uint8Array(binStr.length);
                     for (let i = 0; i < binStr.length; i++) bytes[i] = binStr.charCodeAt(i);
+                    const imgMime = _detectImageMagicBytes(bytes);
+                    if (imgMime) {
+                      const imgBlob = new Blob([bytes], { type: imgMime });
+                      window.__rpActivePdfBlobUrl = URL.createObjectURL(imgBlob);
+                      showInlineImageInReader(window.__rpActivePdfBlobUrl);
+                      return;
+                    }
                     if (isPdfMagicHeader(bytes)) {
                       lastServerPdfErrorMsg = '';
                       fetchedPdfBytesForBlobFallback = bytes;
@@ -2195,7 +2346,7 @@ export async function openPdfModal(pdfUrl, title) {
               }
             } else {
               // Raw text / passage content (NOT an external HTTP URL): synthesize multi-page interactive PDF
-              const synthBytes = await buildInteractiveStudyPdfBytes(title || 'Protected Study Material', rawUrl);
+              const synthBytes = await buildInteractiveStudyPdfBytes(docTitle, rawUrl);
               if (synthBytes) {
                 fetchedPdfBytesForBlobFallback = synthBytes;
                 _storePdfBytesInCache(pdfCacheKey, synthBytes);
@@ -2243,14 +2394,14 @@ export async function openPdfModal(pdfUrl, title) {
       }
       if (_rpPdfOpenSessionId !== mySessionId) return;
 
-      // Full-viewport fallback inside #custom-pdf-fallback-frame (never inside 0px inline-block canvas wrapper!)
+      // Full-viewport fallback inside #custom-pdf-fallback-frame
       const statusMsg = document.getElementById('custom-pdf-status-msg');
       const canvasWrap = document.getElementById('pdf-zoomable-wrapper');
       const fallbackEl = document.getElementById('custom-pdf-fallback-frame');
       if (statusMsg) statusMsg.style.display = 'none';
       if (canvasWrap) canvasWrap.style.display = 'none';
 
-      let embedTargetUrl = protectedProxyUrl;
+      let embedTargetUrl = '';
       if (fetchedPdfBytesForBlobFallback && fetchedPdfBytesForBlobFallback.byteLength > 64) {
         try {
           const blob = new Blob([fetchedPdfBytesForBlobFallback], { type: 'application/pdf' });
@@ -2258,6 +2409,8 @@ export async function openPdfModal(pdfUrl, title) {
           embedTargetUrl = window.__rpActivePdfBlobUrl;
           lastServerPdfErrorMsg = '';
         } catch (_blobErr) {}
+      } else if (proxyLargeStreamReady && protectedProxyUrl.startsWith('/api/media-proxy')) {
+        embedTargetUrl = protectedProxyUrl;
       }
 
       if (fallbackEl) {
@@ -2400,12 +2553,10 @@ export async function renderCustomPdfPage(pageNum) {
         await page.render({ canvasContext: ctx, viewport: viewport }).promise;
 
         ctx.save();
-        ctx.font = 'bold 18px Inter, sans-serif';
-        ctx.fillStyle = 'rgba(79, 70, 229, 0.10)';
-        ctx.translate(viewport.width / 2, viewport.height / 2);
-        ctx.rotate(-Math.PI / 6);
+        ctx.font = 'bold 12px Inter, sans-serif';
+        ctx.fillStyle = 'rgba(217, 26, 26, 0.72)';
         ctx.textAlign = 'center';
-        ctx.fillText(getWatermarkText(), 0, 0);
+        ctx.fillText(getWatermarkText(), viewport.width / 2, 18);
         ctx.restore();
 
         updateCustomPdfIndicatorOnly();
@@ -3178,28 +3329,6 @@ export function runFiveSecondBeepCountdown(onCompleteCallback) {
       }, 1000);
     }
 
-export function triggerFiveSecondBeepCountdownPreview(restartActiveDictation = false) {
-      const dictAudio = document.getElementById('stenoshala-dictation-audio');
-      if (restartActiveDictation && dictAudio) {
-        dictAudio.pause();
-        dictAudio.currentTime = 0;
-      }
-      runFiveSecondBeepCountdown(() => {
-        if (restartActiveDictation) {
-          const a = document.getElementById('stenoshala-dictation-audio');
-          if (a) {
-            a.currentTime = 0;
-            a.play().catch(() => {});
-          } else {
-            sendYouTubeAudioCommand('seekTo', [0, true]);
-            sendYouTubeAudioCommand('playVideo');
-          }
-        } else {
-          showToast('🔔 5-Second Exam Beep Countdown Complete!');
-        }
-      });
-    }
-
 document.addEventListener("change", function (event) {
       if (event.target && (event.target.id === "exam-hall-sound-toggle" || event.target.classList.contains("exam-hall-sound-chk"))) {
         if (event.target.checked) {
@@ -3333,46 +3462,6 @@ export function updateDictationWordPauseStatusUI(customMsg = null, isPausedNotic
       const spoken = Math.min(st.targetWords, Math.floor(st.wordsElapsed || 0));
       applyText(`${spoken} / ${st.targetWords} words`, 'var(--primary)');
     }
-
-window.setDictationAutoPauseWords = function(rawVal) {
-      const n = Math.max(0, Math.min(10000, parseInt(String(rawVal || '0'), 10) || 0));
-      const total = _getActiveMasterWordsList().length;
-      const st = window.__rpWordPauseState;
-      const fromInp = document.getElementById('dict-trans-from-word');
-      const toInp = document.getElementById('dict-trans-to-word');
-      const countInp = document.getElementById('dictation-pause-after-words-input');
-      const curFrom = Math.max(1, Math.min(Math.max(1, total), parseInt(String(fromInp?.value || st.fromWord || '1'), 10) || 1));
-
-      st.targetWords = n;
-      st.fromWord = curFrom;
-      st.toWord = n > 0 ? (total > 0 ? Math.min(total, curFrom + n - 1) : curFrom + n - 1) : total;
-      st.wordsElapsed = 0;
-      st.ttsWordsSpoken = 0;
-      st.pausedAtLimit = false;
-      st.startAtSec = null;
-      st.stopAtSec = null;
-
-      if (countInp) countInp.value = n > 0 ? String(n) : '';
-      if (fromInp) fromInp.value = String(st.fromWord);
-      if (toInp && total > 0) toInp.value = String(st.toWord);
-
-      const dictAudio = document.getElementById('stenoshala-dictation-audio');
-      st.lastAudioTime = dictAudio ? dictAudio.currentTime : null;
-      if (dictAudio && n > 0 && total > 0) {
-        const win = _computeWordRangeAudioWindow(dictAudio, st.fromWord, st.toWord, total);
-        if (win) {
-          st.startAtSec = win.startSec;
-          st.stopAtSec = win.endSec;
-        }
-      }
-      updateDictationWordPauseStatusUI();
-      window.updateDictationTranscriptionPreview(true);
-      if (typeof showToast === 'function') {
-        showToast(n > 0
-          ? `⏸️ Word Control set: Words ${st.fromWord}–${st.toWord} (auto-pauses every ${n} words).`
-          : 'Auto-pause turned OFF (full continuous playback).');
-      }
-    };
 
 function startWordPauseYouTubeTimer() {
       stopWordPauseYouTubeTimer();
@@ -3623,23 +3712,6 @@ window.toggleDictationAdvancedDrawer = function() {
       }
     };
 
-window.switchDictationWordControlMode = function(mode) {
-      const m = mode === 'range' ? 'range' : 'autopause';
-      window.__rpDictationWordControlMode = m;
-      const paneAuto = document.getElementById('dict-word-pane-autopause');
-      const paneRange = document.getElementById('dict-word-pane-range');
-      const btnAuto = document.getElementById('btn-word-mode-autopause');
-      const btnRange = document.getElementById('btn-word-mode-range');
-      if (paneAuto) paneAuto.style.display = m === 'autopause' ? 'flex' : 'none';
-      if (paneRange) paneRange.style.display = m === 'range' ? 'flex' : 'none';
-      if (btnAuto) {
-        btnAuto.className = m === 'autopause' ? 'btn btn-primary btn-sm' : 'btn btn-secondary btn-sm';
-      }
-      if (btnRange) {
-        btnRange.className = m === 'range' ? 'btn btn-primary btn-sm' : 'btn btn-secondary btn-sm';
-      }
-    };
-
 window.updateDictationClipDurationDisplay = function(audioElArg) {
       const audioEl = audioElArg || document.getElementById('stenoshala-dictation-audio');
       const ytIframe = document.getElementById('stenoshala-youtube-audio');
@@ -3738,104 +3810,6 @@ window.seekDictationTrimmedTimeBar = function(sliderVal) {
           window.updateDictationClipDurationDisplay();
         }
       }
-    };
-
-window.toggleDictationSnapDrawer = function() {
-      const drawer = document.getElementById('stenoshala-inline-snap-drawer');
-      if (!drawer) return;
-      drawer.style.display = (drawer.style.display === 'none' || !drawer.style.display) ? 'flex' : 'none';
-    };
-
-window.setUserDictationClipPointFromCurrent = function(which) {
-      const audioEl = document.getElementById('stenoshala-dictation-audio');
-      if (!audioEl) {
-        if (typeof showToast === 'function') showToast('Current-time snap is available for direct audio streams.');
-        return;
-      }
-      const b = _getActiveAudioBoundsForBar(audioEl);
-      // Use relative offset from baseStart so user never sees underlying uncut offsets
-      const curRelSec = Math.max(0, Math.floor((audioEl.currentTime || 0) - b.baseStart));
-      const fmt = typeof window.formatMediaClipSec === 'function' ? window.formatMediaClipSec(curRelSec) : String(curRelSec);
-      const targetId = which === 'end' ? 'stenoshala-user-clip-end' : 'stenoshala-user-clip-start';
-      const inp = document.getElementById(targetId);
-      if (inp) inp.value = fmt;
-      if (typeof showToast === 'function') showToast(`Captured ${which === 'end' ? 'End' : 'Start'} point at ${fmt}`);
-    };
-
-window.applyUserDictationClipSnap = function() {
-      const startRaw = document.getElementById('stenoshala-user-clip-start')?.value.trim() || '';
-      const endRaw = document.getElementById('stenoshala-user-clip-end')?.value.trim() || '';
-      const parseFn = typeof window.parseMediaClipTimeSec === 'function' ? window.parseMediaClipTimeSec : (v => (v ? parseInt(v, 10) : null));
-      const fmtFn = typeof window.formatMediaClipSec === 'function' ? window.formatMediaClipSec : (s => String(s));
-
-      const relStart = startRaw ? parseFn(startRaw) : 0;
-      const relEnd = endRaw ? parseFn(endRaw) : null;
-      if (startRaw && relStart === null) {
-        showToast('⚠️ Enter a valid Start time (e.g., 00:30 or 30).');
-        return;
-      }
-      if (endRaw && relEnd === null) {
-        showToast('⚠️ Enter a valid End time (e.g., 03:30 or 210).');
-        return;
-      }
-      if (relEnd !== null && relStart !== null && relEnd <= relStart) {
-        showToast('⚠️ End time must be greater than Start time.');
-        return;
-      }
-
-      const audioEl = document.getElementById('stenoshala-dictation-audio');
-      const b = _getActiveAudioBoundsForBar(audioEl);
-      const absStart = b.baseStart + (relStart || 0);
-      let absEnd = relEnd !== null ? (b.baseStart + relEnd) : b.baseEnd;
-      if (b.baseEnd !== null && absEnd !== null) absEnd = Math.min(absEnd, b.baseEnd);
-      if (absEnd !== null && absEnd <= absStart) {
-        showToast('⚠️ Selected time range exceeds available audio duration.');
-        return;
-      }
-
-      const activeTrack = (Array.isArray(window.activeDictationTrackQueue) && window.activeDictationTrackQueue[window.activeDictationTrackIndex])
-        ? window.activeDictationTrackQueue[window.activeDictationTrackIndex]
-        : null;
-      if (activeTrack) {
-        activeTrack.startSec = absStart;
-        activeTrack.endSec = absEnd;
-        activeTrack.startLabel = fmtFn(relStart || 0);
-        activeTrack.endLabel = relEnd !== null ? fmtFn(relEnd) : 'End';
-      }
-
-      const ytIframe = document.getElementById('stenoshala-youtube-audio');
-      if (audioEl) {
-        if (typeof window.bindHtml5MediaClipBounds === 'function') {
-          window.bindHtml5MediaClipBounds(audioEl, absStart, absEnd, () => {
-            if (Array.isArray(window.activeDictationTrackQueue) && window.activeDictationTrackIndex + 1 < window.activeDictationTrackQueue.length) {
-              switchDictationMergedTrack(window.activeDictationTrackIndex + 1, true);
-            } else if (absEnd !== null) {
-              showToast(`⏹️ Reached end of selected audio range.`);
-            }
-          });
-        }
-        try { audioEl.currentTime = absStart; } catch (e) {}
-        window.updateDictationClipDurationDisplay(audioEl);
-      } else if (ytIframe) {
-        const vidId = ytIframe.getAttribute('data-yt-id') || '';
-        if (vidId) {
-          const ytClipQuery = typeof window.buildYouTubeClipQueryParams === 'function' ? window.buildYouTubeClipQueryParams(absStart, absEnd) : '';
-          ytIframe.src = `https://www.youtube.com/embed/${vidId}?autoplay=0&enablejsapi=1&vq=tiny&playsinline=1&controls=0${ytClipQuery}&origin=${encodeURIComponent(window.location.origin)}`;
-          window.__rpYtDictationPlaying = false;
-        }
-        window.updateDictationClipDurationDisplay(null);
-      }
-
-      const newDur = (absEnd !== null && absEnd > absStart) ? fmtFn(absEnd - absStart) : 'End';
-      showToast(`✅ Audio range updated (${newDur}).`);
-    };
-
-window.resetUserDictationClipSnap = function() {
-      const startInp = document.getElementById('stenoshala-user-clip-start');
-      const endInp = document.getElementById('stenoshala-user-clip-end');
-      if (startInp) startInp.value = '';
-      if (endInp) endInp.value = '';
-      window.applyUserDictationClipSnap();
     };
 
 // =========================================================================
@@ -4918,95 +4892,6 @@ export function classifyAndConvertVoiceMediaUrl(rawInputUrl) {
       };
     }
 
-export function playCustomUserVoiceUrlInTab(tabType = 'audio') {
-      const isPdfTab = tabType === 'pdf';
-      const inputId = isPdfTab ? 'pdf-tab-custom-voice-url' : 'audio-tab-custom-voice-url';
-      const mountId = isPdfTab ? 'pdf-tab-custom-voice-player-mount' : 'audio-tab-custom-voice-player-mount';
-      const inp = document.getElementById(inputId);
-      const rawUrl = inp ? inp.value.trim() : '';
-      if (!rawUrl) {
-        showToast('Please paste a Voice, Audio, or Video URL first.');
-        return;
-      }
-      window.customUserDictationVoiceUrl = rawUrl;
-      try {
-        localStorage.setItem('steno_user_custom_voice_url', rawUrl);
-      } catch (e) {}
-      if (typeof syncUserCloudStateToBackend === 'function') {
-        syncUserCloudStateToBackend({ customVoiceUrl: rawUrl });
-      }
-
-      const info = classifyAndConvertVoiceMediaUrl(rawUrl);
-      if (!info.isValidMedia) {
-        showToast('Invalid URL. Please paste a valid https:// Audio, Video, YouTube, or Google Drive URL.');
-        return;
-      }
-
-      let mount = document.getElementById(mountId);
-      if (!mount && inp && inp.parentElement) {
-        mount = document.createElement('div');
-        mount.id = mountId;
-        mount.style.cssText = 'display:block; margin-top:8px; width:100%;';
-        inp.parentElement.parentElement.appendChild(mount);
-      }
-      if (!mount) {
-        openUniversalMediaViewer(rawUrl, 'Custom User Voice / Audio Stream', true);
-        return;
-      }
-
-      const audioElId = `tab-custom-voice-audio-${tabType}`;
-      const safeRawUrl = rawUrl.replace(/\\/g, '\\\\').replace(/'/g, "\\'");
-      mount.style.display = 'block';
-
-      if (info.isYouTube && info.ytVideoId) {
-        const ytFrameId = `tab-custom-yt-mp3-${tabType}`;
-        mount.innerHTML = `
-          <div style="background:var(--surface); border:1px solid var(--border); border-radius:10px; padding:8px 10px; display:flex; flex-direction:column; gap:6px; position:relative;">
-            <iframe id="${ytFrameId}" src="https://www.youtube.com/embed/${info.ytVideoId}?autoplay=1&enablejsapi=1&vq=tiny&playsinline=1&controls=0&origin=${encodeURIComponent(window.location.origin)}" style="width:1px; height:1px; opacity:0; position:absolute; pointer-events:none; border:none;" allow="autoplay; encrypted-media"></iframe>
-            <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:6px;">
-              <span style="font-size:12px; font-weight:800; color:#059669;"><i class="fa-solid fa-music"></i> ${info.label}</span>
-              <div style="display:flex; gap:5px; align-items:center;">
-                <button type="button" class="btn btn-sm btn-success" style="padding:3px 9px; font-size:11px;" onclick="document.getElementById('${ytFrameId}')?.contentWindow?.postMessage(JSON.stringify({event:'command',func:'playVideo',args:[]}),'*')"><i class="fa-solid fa-play"></i> Play</button>
-                <button type="button" class="btn btn-sm btn-warning" style="padding:3px 9px; font-size:11px;" onclick="document.getElementById('${ytFrameId}')?.contentWindow?.postMessage(JSON.stringify({event:'command',func:'pauseVideo',args:[]}),'*')"><i class="fa-solid fa-pause"></i> Pause</button>
-                <button type="button" class="btn btn-sm btn-danger" style="padding:3px 8px; font-size:11px;" onclick="document.getElementById('${mountId}').style.display='none'; document.getElementById('${mountId}').innerHTML='';"><i class="fa-solid fa-xmark"></i></button>
-              </div>
-            </div>
-          </div>
-        `;
-      } else {
-        mount.innerHTML = `
-          <div style="background:var(--surface); border:1px solid var(--border); border-radius:10px; padding:8px 10px; display:flex; flex-direction:column; gap:6px;">
-            <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:6px;">
-              <span style="font-size:12px; font-weight:800; color:#059669;"><i class="fa-solid fa-music"></i> ${info.label}</span>
-              <div style="display:flex; gap:5px; align-items:center;">
-                <select onchange="const a=document.getElementById('${audioElId}'); if(a) a.playbackRate=parseFloat(this.value)||1;" style="margin:0; padding:2px 6px; font-size:11px; font-weight:700; width:auto;">
-                  <option value="0.75">0.75x (~60 WPM)</option>
-                  <option value="0.88">0.88x (~70 WPM)</option>
-                  <option value="1" selected>1.0x (80 WPM)</option>
-                  <option value="1.12">1.12x (~90 WPM)</option>
-                  <option value="1.25">1.25x (100 WPM)</option>
-                  <option value="1.5">1.5x (120 WPM)</option>
-                  <option value="1.75">1.75x (140 WPM)</option>
-                  <option value="2">2.0x (160 WPM)</option>
-                </select>
-                <button type="button" class="btn btn-sm btn-secondary" style="padding:3px 8px; font-size:11px;" onclick="openUniversalMediaViewer('${safeRawUrl}', 'Custom Audio Stream', true)"><i class="fa-solid fa-headphones"></i> Player</button>
-                <button type="button" class="btn btn-sm btn-danger" style="padding:3px 8px; font-size:11px;" onclick="document.getElementById('${mountId}').style.display='none'; document.getElementById('${mountId}').innerHTML='';"><i class="fa-solid fa-xmark"></i></button>
-              </div>
-            </div>
-            <audio id="${audioElId}" controls autoplay preload="auto" controlsList="nodownload" oncontextmenu="return false;" style="width:100%; height:36px;" src="${info.streamUrl}"></audio>
-          </div>
-        `;
-        const audioEl = document.getElementById(audioElId);
-        if (audioEl) {
-          audioEl.onerror = () => {
-            if (info.isDrive) tryLoadDriveAudioIntoElement(rawUrl, audioElId);
-          };
-          audioEl.play().catch(() => {});
-        }
-      }
-      showToast('🔊 Playing in MP3 Audio-Only Mode!');
-    }
-
 export let __activeReadingPhaseInterval = null;
 
 export let __pendingReadingUnlockCallback = null;
@@ -5211,18 +5096,27 @@ export function openLearningStudioPracticeScreen() {
       const practiceScreen = document.getElementById('learning-studio-screen-practice');
       const customInp = document.getElementById('learning-custom-text-input');
       if (customInp && customInp.value.trim()) {
-        window.currentLearningTargetText = customInp.value.trim();
+        window.currentLearningTargetText = customInp.value.replace(/\s+/g, ' ').trim();
       }
       if (!window.currentLearningTargetText || !window.currentLearningTargetText.trim()) {
         const select = document.getElementById('learning-drill-select');
-        loadLearningLesson(select && select.value ? select.value : 'ergo_home_row');
+        const preferred = (select && select.value) ? select.value : '';
+        if (preferred) loadLearningLesson(preferred);
+      }
+      if (!window.currentLearningTargetText || !window.currentLearningTargetText.trim()) {
+        showToast('⚠️ No touch-typing lesson uploaded yet. Paste your own practice text or select an uploaded lesson first.');
+        return;
       }
       if (setupScreen) setupScreen.style.display = 'none';
       if (practiceScreen) {
-        practiceScreen.classList.remove('rp-practice-fs-on');
+        practiceScreen.classList.add('rp-practice-fs-on');
         practiceScreen.style.display = 'flex';
+        practiceScreen.scrollTop = 0;
       }
-      if (typeof exitImmersiveFullscreenLock === 'function') exitImmersiveFullscreenLock('learning-practice');
+      document.body.classList.add('rp-learning-practice-active');
+      const fsBtn = document.getElementById('btn-learning-practice-fs');
+      if (fsBtn) fsBtn.innerHTML = '<i class="fa-solid fa-compress"></i> Exit Exam Mode';
+      if (typeof enterImmersiveFullscreenLock === 'function') enterImmersiveFullscreenLock('learning-practice');
       renderLearningKeyboard();
       updateLearningStudioCompleteRules();
       const input = document.getElementById('learning-user-input');
@@ -5236,6 +5130,7 @@ export function openLearningStudioSetupScreen() {
         practiceScreen.classList.remove('rp-practice-fs-on');
         practiceScreen.style.display = 'none';
       }
+      document.body.classList.remove('rp-learning-practice-active');
       if (setupScreen) setupScreen.style.display = 'flex';
       const fsBtn = document.getElementById('btn-learning-practice-fs');
       if (fsBtn) fsBtn.innerHTML = '<i class="fa-solid fa-expand"></i> Full Screen';
@@ -5247,9 +5142,10 @@ export function toggleLearningPracticeFullscreen() {
       const fsBtn = document.getElementById('btn-learning-practice-fs');
       if (!practiceScreen) return;
       const isNowFs = practiceScreen.classList.toggle('rp-practice-fs-on');
+      document.body.classList.toggle('rp-learning-practice-active', isNowFs);
       if (isNowFs) {
         if (typeof enterImmersiveFullscreenLock === 'function') enterImmersiveFullscreenLock('learning-practice');
-        if (fsBtn) fsBtn.innerHTML = '<i class="fa-solid fa-compress"></i> Exit Full Screen';
+        if (fsBtn) fsBtn.innerHTML = '<i class="fa-solid fa-compress"></i> Exit Exam Mode';
       } else {
         if (typeof exitImmersiveFullscreenLock === 'function') exitImmersiveFullscreenLock('learning-practice');
         if (fsBtn) fsBtn.innerHTML = '<i class="fa-solid fa-expand"></i> Full Screen';
@@ -5409,6 +5305,7 @@ export function startAudioDictationTestById(id) {
       window.fullMasterPassageText = portalState.currentReferenceText;
       window.showingCompletePassageOverride = false;
       window.__originalModalRefPlainText = portalState.currentReferenceText;
+      window.__originalFullAudioPassageText = portalState.currentReferenceText;
 
       portalState.isTestPaused = false;
       portalState.isTypingTimerStarted = false;
@@ -5977,13 +5874,6 @@ export let synthRecordSeconds = 0;
 
 window.lastRecordedSynthAudioBlobUrl = '';
 
-export function toggleOptionalCustomCloudUrlBox() {
-      const box = document.getElementById('synth-custom-url-collapsible');
-      if (!box) return;
-      const isHidden = box.style.display === 'none' || !box.style.display;
-      box.style.display = isHidden ? 'flex' : 'none';
-    }
-
 export function handlePassageSynthSourceModeChange(mode) {
       const cloudPanel = document.getElementById('synth-cloud-url-panel');
       const micPanel = document.getElementById('synth-record-mic-panel');
@@ -6097,80 +5987,6 @@ export function loadAndPlayCloudMediaInSynthesizer(autoPlayNow = true, preferAdm
       }
 
       showToast(autoPlayNow ? `🔊 Playing ${mediaInfo.label}` : `✅ Loaded ${mediaInfo.label} — Click Play to start!`);
-    }
-
-export async function startSynthMicRecording() {
-      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-        showToast('⚠️ Microphone recording is not supported in this browser.');
-        return;
-      }
-      try {
-        stopSynthMicRecording(true);
-        const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-        synthRecordedChunks = [];
-        synthMediaRecorder = new MediaRecorder(stream);
-        synthMediaRecorder.ondataavailable = e => {
-          if (e.data && e.data.size > 0) synthRecordedChunks.push(e.data);
-        };
-        synthMediaRecorder.onstop = () => {
-          stream.getTracks().forEach(t => t.stop());
-          if (synthRecordedChunks.length === 0) return;
-          const blob = new Blob(synthRecordedChunks, { type: 'audio/webm' });
-          if (window.lastRecordedSynthAudioBlobUrl) {
-            try { URL.revokeObjectURL(window.lastRecordedSynthAudioBlobUrl); } catch (e) {}
-          }
-          const blobUrl = URL.createObjectURL(blob);
-          window.lastRecordedSynthAudioBlobUrl = blobUrl;
-
-          const dlBtn = document.getElementById('btn-synth-mic-download');
-          if (dlBtn) {
-            dlBtn.href = blobUrl;
-            dlBtn.style.display = 'inline-flex';
-          }
-          const urlInp = document.getElementById('synth-cloud-media-url-input');
-          if (urlInp) urlInp.value = blobUrl;
-
-          const mount = document.getElementById('stenoshala-dynamic-media-mount');
-          if (mount) {
-            mount.innerHTML = `
-              <audio id="stenoshala-dictation-audio" controls preload="metadata" style="width:100%; height:38px;">
-                <source src="${blobUrl}" type="audio/webm">
-              </audio>
-            `;
-          }
-          const statusBadge = document.getElementById('tts-live-status-badge');
-          if (statusBadge) {
-            statusBadge.style.color = '#059669';
-            statusBadge.innerText = '🎙️ Recorded Audio Ready';
-          }
-          showToast('🎙️ Recording saved! Click Play to listen or Download to upload to YouTube/Drive/GitHub/Supabase.');
-        };
-
-        synthMediaRecorder.start();
-        synthRecordSeconds = 0;
-        const timerEl = document.getElementById('synth-mic-record-timer');
-        if (timerEl) timerEl.innerText = '00:00';
-        if (synthRecordInterval) clearInterval(synthRecordInterval);
-        synthRecordInterval = setInterval(() => {
-          synthRecordSeconds++;
-          const m = String(Math.floor(synthRecordSeconds / 60)).padStart(2, '0');
-          const s = String(synthRecordSeconds % 60).padStart(2, '0');
-          if (timerEl) timerEl.innerText = `${m}:${s}`;
-        }, 1000);
-
-        const startBtn = document.getElementById('btn-synth-mic-start');
-        const stopBtn = document.getElementById('btn-synth-mic-stop');
-        if (startBtn) startBtn.disabled = true;
-        if (stopBtn) stopBtn.disabled = false;
-        const statusBadge = document.getElementById('tts-live-status-badge');
-        if (statusBadge) {
-          statusBadge.style.color = '#dc2626';
-          statusBadge.innerText = '🔴 Recording Mic...';
-        }
-        showToast('🎙️ Microphone recording started...');
-      } catch (err) {
-        showToast('⚠️ Could not access microphone. Please allow mic permissions.');
-      }
     }
 
 export function stopSynthMicRecording(silentAbort = false) {
@@ -6419,38 +6235,6 @@ export function startTtsDictationSpeech(options = {}) {
       showToast(`🎙️ Speaking passage in ${voiceMode === 'human' ? 'Natural Human' : 'Computer'} Voice at ${targetWpm} WPM`);
     }
 
-export function pauseOrResumeTtsDictationSpeech() {
-      const modeSelect = document.getElementById('tts-voice-mode-select');
-      const voiceMode = modeSelect ? modeSelect.value : 'human';
-      if (voiceMode === 'cloud_url' || voiceMode === 'record_mic') {
-        const audioEl = document.getElementById('stenoshala-dictation-audio');
-        if (audioEl) {
-          if (audioEl.paused) {
-            audioEl.play().catch(() => {});
-          } else {
-            audioEl.pause();
-          }
-          return;
-        }
-      }
-
-      if (!('speechSynthesis' in window)) return;
-      const statusBadge = document.getElementById('tts-live-status-badge');
-      if (window.speechSynthesis.speaking) {
-        if (window.speechSynthesis.paused) {
-          window.speechSynthesis.resume();
-          if (statusBadge) statusBadge.innerText = `🔊 Resumed (${currentDictationWpm} WPM)`;
-          showToast('▶️ Voice Dictation Resumed');
-        } else {
-          window.speechSynthesis.pause();
-          if (statusBadge) statusBadge.innerText = '⏸️ Paused';
-          showToast('⏸️ Voice Dictation Paused');
-        }
-      } else {
-        startTtsDictationSpeech();
-      }
-    }
-
 export function stopTtsDictationSpeech() {
       if ('speechSynthesis' in window) {
         window.speechSynthesis.cancel();
@@ -6530,6 +6314,35 @@ export function confirmExamAndStartTranscription(overrideRuleKey = '') {
 
       configureActiveTestModalChrome(pendingTranscriptionSourceType === 'pitman' ? 'pitman_transcription' : 'audio_transcription');
 
+      // Treat entered Audio word count / word range as the official Master Passage everywhere during transcription & evaluation
+      let activeWordRangeBadgeHtml = '';
+      if (pendingTranscriptionSourceType !== 'pitman' && portalState.currentReferenceText) {
+        const baseFullPassage = String(window.__originalFullAudioPassageText || portalState.currentReferenceText || '').trim();
+        window.__originalFullAudioPassageText = baseFullPassage;
+        const allWordsArr = baseFullPassage.split(/\s+/).filter(Boolean);
+        const totalMasterWords = allWordsArr.length;
+        const wpState = window.__rpWordPauseState || {};
+        const fromInpVal = parseInt(String(document.getElementById('audio-word-range-from')?.value || wpState.fromWord || '1'), 10) || 1;
+        const toInpVal = parseInt(String(document.getElementById('audio-word-range-to')?.value || wpState.toWord || '0'), 10) || 0;
+        const countInpVal = parseInt(String(document.getElementById('audio-word-pause-count')?.value || wpState.targetWords || '0'), 10) || 0;
+
+        let effectiveFrom = Math.max(1, Math.min(totalMasterWords || 1, fromInpVal));
+        let effectiveTo = toInpVal > 0
+          ? Math.max(effectiveFrom, Math.min(totalMasterWords, toInpVal))
+          : (countInpVal > 0 ? Math.min(totalMasterWords, effectiveFrom + countInpVal - 1) : totalMasterWords);
+
+        const isCustomRangeActive = totalMasterWords > 0 && (effectiveFrom > 1 || effectiveTo < totalMasterWords);
+        if (isCustomRangeActive) {
+          const slicedMaster = allWordsArr.slice(effectiveFrom - 1, effectiveTo).join(' ');
+          portalState.currentReferenceText = slicedMaster;
+          window.fullMasterPassageText = slicedMaster;
+          activeWordRangeBadgeHtml = ` · <span style="color:#059669; font-weight:900;">Master Range: Words ${effectiveFrom}–${effectiveTo} (${effectiveTo - effectiveFrom + 1}w)</span>`;
+        } else {
+          portalState.currentReferenceText = baseFullPassage;
+          window.fullMasterPassageText = baseFullPassage;
+        }
+      }
+
       if (portalState.currentReferenceText) {
         portalState.currentReferenceText = preparePassageForInitialWordsRule(portalState.currentReferenceText, rules);
       }
@@ -6560,7 +6373,7 @@ export function confirmExamAndStartTranscription(overrideRuleKey = '') {
         <div style="display: flex; flex-direction: column; gap: 6px; width: 100%; max-width: 1280px; margin: 0 auto; flex: 1; min-height: 0;">
           <div id="step2-transcription-meta-banner" style="background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 5px 10px; display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: nowrap; flex-shrink: 0;">
             <span style="font-size: 11.5px; font-weight: 700; color: var(--secondary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0;">
-              <i class="fa-solid fa-scale-balanced" style="color: var(--primary);"></i> ${ruleDisplay} · ${refWordsTotal}w · ${portalState.testDurationMinutes}m · BS: ${bsRuleBadge}
+              <i class="fa-solid fa-scale-balanced" style="color: var(--primary);"></i> ${ruleDisplay} · ${refWordsTotal}w${activeWordRangeBadgeHtml} · ${portalState.testDurationMinutes}m · BS: ${bsRuleBadge}
             </span>
             <button type="button" class="btn btn-secondary btn-sm" style="padding: 2px 8px; font-size: 11px; min-height: 24px; white-space: nowrap; flex-shrink: 0;" onclick="returnToAudioDictationRoom()">
               <i class="fa-solid fa-arrow-left"></i> Audio Room
@@ -6660,14 +6473,6 @@ export function adjustTestFontSize(amount) {
 
 portalState.currentPassageFontSize = 15;
 
-export function adjustPassageZoom(amount) {
-      adjustTestFontSize(amount);
-    }
-
-export function resetPassageZoom() {
-      adjustTestFontSize(0);
-    }
-
 portalState.variableSpeedIntervalId = null;
 
 window.isVariableSpeedDictationEnabled = false;
@@ -6675,109 +6480,6 @@ window.isVariableSpeedDictationEnabled = false;
 window.varSpeedFluctuationProfile = 'realistic_5';
 
 window.varSpeedSpeakerMode = 'multi';
-
-export function toggleExamHallNoiseSimulator(isChecked) {
-      const badge = document.getElementById('exam-hall-noise-status-badge');
-      if (isChecked) {
-        updateExamHallNoiseSettings();
-        const ok = startExamHallSynth();
-        if (badge) {
-          badge.innerText = ok ? 'ACTIVE' : 'OFF';
-          badge.style.background = ok ? '#10b981' : 'var(--background)';
-          badge.style.color = ok ? '#fff' : 'var(--text-muted)';
-        }
-        if (ok) showToast('🔊 Courtroom & Exam-Hall Multi-Speaker Audio Simulator ON');
-      } else {
-        stopExamHallSynth();
-        if (badge) {
-          badge.innerText = 'OFF';
-          badge.style.background = 'var(--background)';
-          badge.style.color = 'var(--text-muted)';
-        }
-        showToast('🔇 Courtroom & Exam-Hall Audio Simulator OFF');
-      }
-    }
-
-export function updateExamHallNoiseSettings() {
-      const profSel = document.getElementById('exam-hall-noise-profile-select');
-      const volSel = document.getElementById('exam-hall-noise-volume-select');
-      if (profSel) {
-        const val = profSel.value;
-        if (val === 'court_room' || val === 'cross_exam') {
-          window.examHallNoiseProfile = 'cough_rustle';
-        } else if (val === 'typing_only') {
-          window.examHallNoiseProfile = 'keys_only';
-        } else {
-          window.examHallNoiseProfile = 'full_mix';
-        }
-        window.courtroomAcousticPreset = val;
-      }
-      if (volSel) {
-        const vFloat = parseFloat(volSel.value) || 0.7;
-        window.examHallNoiseVolumePct = Math.round(Math.min(100, Math.max(10, vFloat * 75)));
-      }
-      if (portalState.isExamHallSoundActive) {
-        startExamHallSynth();
-      }
-    }
-
-export function previewCourtroomExamHallSimulation() {
-      updateExamHallNoiseSettings();
-      updateVariableSpeedDictationConfig();
-      const profSel = document.getElementById('exam-hall-noise-profile-select');
-      const spkSel = document.getElementById('var-speed-speaker-mode');
-      const envVal = profSel ? profSel.value : 'ssc_hall';
-      const spkVal = spkSel ? spkSel.value : 'multi';
-
-      const ok = startExamHallSynth();
-      if (ok && portalState.examHallAudioCtx) {
-        for (let i = 0; i < 6; i++) {
-          setTimeout(() => {
-            if (portalState.examHallAudioCtx) triggerExamHallKeyClick(portalState.examHallAudioCtx, 0.9 + Math.random() * 0.35);
-          }, i * 160);
-        }
-        if (envVal === 'court_room' || envVal === 'cross_exam' || envVal === 'parliament_floor') {
-          setTimeout(() => {
-            if (portalState.examHallAudioCtx && typeof window.triggerExamHallPaperRustle === 'function') {
-              window.triggerExamHallPaperRustle(portalState.examHallAudioCtx, 1.0);
-            }
-          }, 300);
-        }
-      }
-
-      if ('speechSynthesis' in window) {
-        try {
-          window.speechSynthesis.cancel();
-          const lines = spkVal === 'multi'
-            ? [
-                { text: 'Speaker channel one audio calibration check.', pitch: 0.9, rate: 0.98 },
-                { text: 'Speaker channel two audio calibration check.', pitch: 1.06, rate: 1.02 }
-              ]
-            : (spkVal === 'dual_examiner'
-              ? [
-                  { text: 'Examiner voice one calibration check.', pitch: 0.94, rate: 0.98 },
-                  { text: 'Examiner voice two calibration check.', pitch: 1.06, rate: 1.02 }
-                ]
-              : [
-                  { text: 'Audio playback calibration check is ready.', pitch: 1.0, rate: 1.0 }
-                ]);
-          lines.forEach((seg) => {
-            const utter = new SpeechSynthesisUtterance(seg.text);
-            utter.pitch = seg.pitch;
-            utter.rate = seg.rate;
-            window.speechSynthesis.speak(utter);
-          });
-        } catch (e) {}
-      }
-
-      setTimeout(() => {
-        const chk = document.getElementById('exam-hall-noise-toggle');
-        if (!chk || !chk.checked) {
-          stopExamHallSynth();
-        }
-      }, 4500);
-      showToast(`🎧 Previewing ${envVal.replace(/_/g, ' ').toUpperCase()} (${spkVal.toUpperCase()} Voice Mode)...`);
-    }
 
 export function toggleVariableSpeedDictationMode(isChecked) {
       window.isVariableSpeedDictationEnabled = Boolean(isChecked);
@@ -7122,45 +6824,6 @@ document.addEventListener('keydown', (e) => {
 
 export let __mandatoryReadingInterval = null;
 
-window.startMandatoryReadingPhase = function() {
-        const banner = document.getElementById('mandatory-reading-phase-banner');
-        const timerEl = document.getElementById('mandatory-reading-timer-display');
-        const selectEl = document.getElementById('mandatory-reading-duration-select');
-        const startTransBtn = document.getElementById('start-transcription-btn');
-        const box = document.getElementById('audio-transcription-box');
-        if (!banner || !timerEl) return;
-
-        const totalSec = Math.max(1, Number(selectEl?.value || 120));
-        let remaining = totalSec;
-        document.body.classList.add('reading-time-fullscreen-lock');
-        banner.classList.remove('hidden');
-        banner.classList.add('reading-fullscreen-active');
-        banner.style.display = 'flex';
-        if (box) box.disabled = true;
-        if (startTransBtn) startTransBtn.disabled = true;
-
-        if (__mandatoryReadingInterval) clearInterval(__mandatoryReadingInterval);
-        const progressCircle = document.getElementById('mandatory-reading-progress-circle');
-        const renderClock = () => {
-            timerEl.textContent = formatSecMMSS(remaining);
-            if (progressCircle) {
-                const pct = Math.min(1, Math.max(0, (totalSec - remaining) / totalSec));
-                progressCircle.style.strokeDashoffset = String(Math.round(578 * pct));
-            }
-        };
-        renderClock();
-
-        __mandatoryReadingInterval = setInterval(() => {
-            remaining--;
-            renderClock();
-            if (remaining <= 0) {
-                clearInterval(__mandatoryReadingInterval);
-                __mandatoryReadingInterval = null;
-                window.skipMandatoryReadingPhaseAndUnlock();
-            }
-        }, 1000);
-    };
-
 window.skipMandatoryReadingPhaseAndUnlock = function() {
         if (__mandatoryReadingInterval) {
             clearInterval(__mandatoryReadingInterval);
@@ -7501,6 +7164,7 @@ window.uploadShorthandPadToServer = async function() {
             }
             if (typeof showToast === 'function') showToast('Could not upload shorthand pad: ' + (err.message || err), true);
         } finally {
+            if (noteEl) noteEl.value = '';
             if (btn) {
                 btn.disabled = false;
                 btn.innerHTML = '<i class="fa-solid fa-cloud-arrow-up"></i> Upload to Monitor &amp; Admin';
@@ -8088,11 +7752,6 @@ export function extractTop50HardWordsFromPassage(passageText) {
   }
 window.extractTop50HardWordsFromPassage = extractTop50HardWordsFromPassage;
 
-export function extractTop15HardWordsFromPassage(passageText) {
-    return extractHardWordsFromPassage(String(passageText || ''), 50);
-  }
-window.extractTop15HardWordsFromPassage = extractTop15HardWordsFromPassage;
-
 function getWordsDirectoryTermList() {
     const allMats = [
       ...(portalState.globalData && Array.isArray(portalState.globalData.materials) ? portalState.globalData.materials : []),
@@ -8190,63 +7849,6 @@ export function toggleExerciseHardWordsPanel(forceState) {
     }
   }
 window.toggleExerciseHardWordsPanel = toggleExerciseHardWordsPanel;
-
-window.togglePreDictationHardWordsGlossary = function(mode) {
-    if (mode === 'modal' && typeof window.toggleExerciseHardWordsPanel === 'function') {
-      window.toggleExerciseHardWordsPanel();
-      return;
-    }
-    const isModal = mode === 'modal';
-    const boxId = isModal ? 'modal-hard-words-glossary-box' : 'audio-hard-words-glossary-box';
-    const chipsId = isModal ? 'modal-hard-words-chips' : 'audio-hard-words-chips';
-    const box = document.getElementById(boxId);
-    const chips = document.getElementById(chipsId);
-    if (!box || !chips) return;
-
-    const isCurrentlyHidden = box.classList.contains('hidden') || box.style.display === 'none';
-    if (!isCurrentlyHidden) {
-      box.classList.add('hidden');
-      box.style.display = 'none';
-      return;
-    }
-
-    const activePendingItem = portalState.pendingAudioDictationItem || window.pendingAudioDictationItem || null;
-    const sourceText =
-      portalState.currentReferenceText ||
-      window.currentReferenceText ||
-      window.fullMasterPassageText ||
-      document.getElementById('test-reference-text')?.textContent ||
-      (activePendingItem && (activePendingItem.ThumbnailUrl || activePendingItem.ContentOrUrl)) ||
-      '';
-
-    const topWords = (typeof window.extractTop15HardWordsFromPassage === 'function')
-      ? window.extractTop15HardWordsFromPassage(sourceText)
-      : [];
-    const nonDirWords = extractNonDirectory50WordsFromPassage(sourceText, topWords);
-
-    const hardHtml = topWords.map((w, i) => `
-      <button type="button" onclick="inspectPitmanWordInVault('${String(w).replace(/\\/g, '\\\\').replace(/'/g, "\\'")}')" style="padding: 4px 10px; border-radius: 8px; background: rgba(16,185,129,0.2); border: 1px solid rgba(52,211,153,0.45); color: #ecfdf5; font-size: 11.5px; font-weight: 800; cursor: pointer; display: inline-flex; align-items: center; gap: 6px;">
-        <span style="color: #6ee7b7; font-family: monospace;">#${i + 1}</span> ${escapeHtml(String(w))} <i class="fa-solid fa-pen-nib" style="font-size: 10px; opacity: 0.8;"></i>
-      </button>
-    `).join('');
-
-    const nonDirHtml = nonDirWords.length > 0 ? `
-      <div style="width: 100%; margin-top: 8px; padding-top: 8px; border-top: 1px dashed rgba(147,197,253,0.35); display: flex; flex-wrap: wrap; gap: 6px; align-items: center;">
-        <span style="width: 100%; font-size: 11px; font-weight: 800; color: #bae6fd;">
-          <i class="fa-solid fa-book-medical"></i> Additional ${nonDirWords.length} Words Not in Words Directory:
-        </span>
-        ${nonDirWords.map((w, i) => `
-          <button type="button" onclick="inspectPitmanWordInVault('${String(w).replace(/\\/g, '\\\\').replace(/'/g, "\\'")}')" style="padding: 4px 10px; border-radius: 8px; background: rgba(56,189,248,0.2); border: 1px solid rgba(125,211,252,0.45); color: #f0f9ff; font-size: 11.5px; font-weight: 800; cursor: pointer; display: inline-flex; align-items: center; gap: 6px;">
-            <span style="color: #7dd3fc; font-family: monospace;">+${i + 1}</span> ${escapeHtml(String(w))} <i class="fa-solid fa-pen-nib" style="font-size: 10px; opacity: 0.8;"></i>
-          </button>
-        `).join('')}
-      </div>
-    ` : '';
-
-    chips.innerHTML = hardHtml + nonDirHtml;
-    box.classList.remove('hidden');
-    box.style.display = 'block';
-  };
 
 
 
@@ -8412,52 +8014,6 @@ window.openUniversalMediaViewer = function(rawUrl, title, isVideoCourseAudioMode
     }
   };
 
-window.adjustMasterPassageFontSize = function(delta) {
-    const root = document.documentElement;
-    const current = parseInt(getComputedStyle(root).getPropertyValue('--master-passage-font-size') || '17', 10) || 17;
-    const next = delta === 0 ? 17 : Math.min(30, Math.max(13, current + delta));
-    root.style.setProperty('--master-passage-font-size', next + 'px');
-    document.querySelectorAll('.rp-master-font-label').forEach(el => {
-      el.textContent = next + 'px';
-    });
-  };
-
-export function injectMasterPassageFontToolbars() {
-    [
-      { id: 'typing-passage-preview-box', label: 'Master Passage Size' },
-      { id: 'learning-section-studio-card', label: 'Drill Passage Size' }
-    ].forEach(t => {
-      const container = document.getElementById(t.id);
-      if (!container || container.querySelector('.master-passage-size-toolbar')) return;
-      const bar = document.createElement('div');
-      bar.className = 'master-passage-size-toolbar';
-      bar.style.marginBottom = '8px';
-      bar.innerHTML = `
-        <span>🔍 ${t.label}: <strong class="rp-master-font-label">17px</strong></span>
-        <button type="button" onclick="window.adjustMasterPassageFontSize(-2)">A-</button>
-        <button type="button" onclick="window.adjustMasterPassageFontSize(2)">A+</button>
-        <button type="button" onclick="window.adjustMasterPassageFontSize(0)">Reset</button>
-      `;
-      container.insertBefore(bar, container.firstChild);
-    });
-  }
-
-window.toggleLearningStudioFullscreen = function() {
-    const card = document.getElementById('learning-section-studio-card') || document.getElementById('view-learningtyping');
-    if (!card) return;
-    const isFull = card.classList.toggle('rp-studio-fullscreen-active');
-    const btn = document.getElementById('rp-studio-fullscreen-btn');
-    if (btn) {
-      btn.innerHTML = isFull ? '🗗 Exit Full Screen (ESC)' : '⛶ Open Studio in Full Screen Mode';
-      btn.style.background = isFull ? '#dc2626' : 'linear-gradient(135deg,#4f46e5,#0ea5e9)';
-    }
-    if (isFull && card.requestFullscreen) {
-      card.requestFullscreen().catch(() => {});
-    } else if (!isFull && document.fullscreenElement && document.exitFullscreen) {
-      document.exitFullscreen().catch(() => {});
-    }
-  };
-
 window.parseTimeInputToSeconds = function(rawStr) {
     const str = String(rawStr || '').trim();
     if (!str) return null;
@@ -8550,24 +8106,6 @@ window.seekActiveMediaPlayerToInput = function(inputId) {
     }
     window.seekActiveMediaPlayerToSeconds(sec);
   };
-
-export function setupInteractiveTouchTypingStudio() {
-    // Remove any legacy duplicate fullscreen button bar so only the single practice top-bar fullscreen toggle exists
-    const oldFsBtn = document.getElementById('rp-studio-fullscreen-btn');
-    if (oldFsBtn) {
-      const p = oldFsBtn.parentElement;
-      if (p && p.children.length === 1) p.remove();
-      else oldFsBtn.remove();
-    }
-    const studioCard = document.getElementById('learning-section-studio-card');
-    if (studioCard) studioCard.classList.remove('rp-studio-fullscreen-active');
-    if (typeof window.initLearningTypingTutor === 'function') {
-      window.initLearningTypingTutor();
-    }
-    if (typeof window.renderKeystrokeRhythmHeatmap === 'function') {
-      window.renderKeystrokeRhythmHeatmap();
-    }
-  }
 
 window.uploadSelectedAudioToDriveVault = async function (customBlob, customFileName) {
     const fileInput = document.getElementById('adm-drive-audio-file-input');

@@ -14,6 +14,7 @@ import { escapeHtml, getLocalDateString } from '../utils/formatting.ts';
 import { parseCbtQuestionsPayload } from '../utils/cbtParser.ts';
 import { autoCalculateWordsAndStrokes, checkAndTriggerHighScoreNotification, pushAdminRealtimeNotification } from './adminPanel.js';
 import { CBT_BOOKMARKS_STORAGE_KEY, CBT_MISTAKES_STORAGE_KEY } from './weakVaultAndPlanner.js';
+import { getPunctRuleModeLabel } from '../utils/evaluationEngine.ts';
 
 const renderCbtSectionsBar = (...args) => (typeof window.renderCbtSectionsBar === 'function' ? window.renderCbtSectionsBar(...args) : undefined);
 const renderCbtPalette = (...args) => (typeof window.renderCbtPalette === 'function' ? window.renderCbtPalette(...args) : undefined);
@@ -446,9 +447,32 @@ export function syncGlobalCbtWindowState() {
         currentIndex: activeCbtQIndex,
         responses: cbtUserResponses,
         guessTags: cbtQuestionConfidenceMap,
-        timeSpentPerQ: cbtQuestionTimeSpentSecMap
+        timeSpentPerQ: cbtQuestionTimeSpentSecMap,
+        timeLeftSec: cbtSecondsLeft
       };
     }
+
+window.applyCbtCrashRecoveryDraft = function(savedResponses, savedIdx) {
+      if (!portalState.activeCbtTest || !Array.isArray(portalState.activeCbtTest.questions)) return false;
+      const totalQ = portalState.activeCbtTest.questions.length;
+      if (savedResponses && typeof savedResponses === 'object') {
+        Object.keys(savedResponses).forEach((k) => {
+          const qi = Number(k);
+          const ansVal = savedResponses[k];
+          if (Number.isInteger(qi) && qi >= 0 && qi < totalQ && ansVal !== undefined && ansVal !== null && ansVal !== '') {
+            cbtUserResponses[qi] = ansVal;
+            cbtQuestionStatus[qi] = 'answered';
+          }
+        });
+      }
+      if (typeof savedIdx === 'number' && Number.isFinite(savedIdx) && savedIdx >= 0 && savedIdx < totalQ) {
+        activeCbtQIndex = Math.floor(savedIdx);
+      }
+      syncGlobalCbtWindowState();
+      renderCbtQuestion();
+      if (typeof window.renderCbtPalette === 'function') window.renderCbtPalette();
+      return true;
+    };
 
 export function toggleSingleCbtQuestionLanguage() {
       if (!portalState.activeCbtTest) return;
@@ -549,7 +573,112 @@ export function updateCbtConfidenceButtonsUI() {
       }
     }
 
-export async function startCbtMockTest(testId, overrideLiveMinutes = null) {
+function _openCbtSscInstructionsModal(found, testId, overrideLiveMinutes) {
+      let overlay = document.getElementById('rp-cbt-ssc-instructions-overlay');
+      if (overlay) overlay.remove();
+
+      const totalQ = Array.isArray(found.questions) ? found.questions.length : 0;
+      const mins = Number(found.durationMinutes || 30);
+      const posMarks = found.positiveMarks ?? 1;
+      const negMarks = found.negativeMarks ?? 0.25;
+      const sections = [...new Set((found.questions || []).map(q => q.section || 'General'))];
+      const isSectionalLock = found.cbtTimerMode === 'sectional' && found.cbtSectionLockMode === 'locked';
+
+      overlay = document.createElement('div');
+      overlay.id = 'rp-cbt-ssc-instructions-overlay';
+      overlay.style.cssText = 'position:fixed; inset:0; z-index:10050; background:rgba(15,23,42,0.78); backdrop-filter:blur(4px); display:flex; align-items:center; justify-content:center; padding:14px; overflow:auto;';
+      overlay.innerHTML = `
+        <div style="background:var(--surface); color:var(--text); border:1px solid var(--border); border-radius:16px; width:100%; max-width:760px; max-height:92dvh; display:flex; flex-direction:column; overflow:hidden; box-shadow:0 24px 60px rgba(0,0,0,0.38);">
+          <div style="background:linear-gradient(135deg, #1e1b4b 0%, #312e81 55%, #0f766e 100%); color:#fff; padding:16px 20px; display:flex; justify-content:space-between; align-items:center; gap:10px;">
+            <div>
+              <div style="font-size:10.5px; font-weight:800; letter-spacing:0.7px; text-transform:uppercase; color:#a5f3fc;">SSC / Commission Computer-Based Test</div>
+              <h3 style="margin:3px 0 0 0; font-size:16.5px; font-weight:800; color:#fff;">${escapeHtml(found.title || 'CBT Examination')} — General Instructions</h3>
+            </div>
+            <button type="button" id="rp-cbt-inst-close-btn" style="background:rgba(255,255,255,0.18); color:#fff; border:none; width:32px; height:32px; border-radius:8px; cursor:pointer; font-size:15px; font-weight:800;">✕</button>
+          </div>
+          <div style="padding:18px 20px; overflow-y:auto; flex:1; display:flex; flex-direction:column; gap:14px; font-size:13px; line-height:1.6;">
+            <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(145px, 1fr)); gap:8px;">
+              <div style="background:var(--background); border:1px solid var(--border); border-radius:10px; padding:9px 12px;"><div style="font-size:10.5px; color:var(--text-muted); font-weight:700;">Total Questions</div><strong style="font-size:15px; color:var(--primary);">${totalQ} MCQs</strong></div>
+              <div style="background:var(--background); border:1px solid var(--border); border-radius:10px; padding:9px 12px;"><div style="font-size:10.5px; color:var(--text-muted); font-weight:700;">Duration</div><strong style="font-size:15px; color:var(--secondary);">${mins} Minutes</strong></div>
+              <div style="background:var(--background); border:1px solid var(--border); border-radius:10px; padding:9px 12px;"><div style="font-size:10.5px; color:var(--text-muted); font-weight:700;">Marking Scheme</div><strong style="font-size:14px; color:#059669;">+${posMarks}</strong> / <strong style="color:#dc2626;">-${negMarks}</strong></div>
+              <div style="background:var(--background); border:1px solid var(--border); border-radius:10px; padding:9px 12px;"><div style="font-size:10.5px; color:var(--text-muted); font-weight:700;">Sections (${sections.length})</div><strong style="font-size:12.5px; color:var(--secondary);">${escapeHtml(sections.slice(0, 3).join(', '))}${sections.length > 3 ? ' +' + (sections.length - 3) : ''}</strong></div>
+            </div>
+
+            <div style="background:var(--background); border:1px solid var(--border); border-radius:12px; padding:12px 14px;">
+              <strong style="display:block; margin-bottom:6px; color:var(--secondary);"><i class="fa-solid fa-list-check" style="color:var(--primary);"></i> Please read the SSC Examination Guidelines carefully:</strong>
+              <ol style="margin:0; padding-left:18px; display:flex; flex-direction:column; gap:5px; color:var(--text);">
+                <li>The clock is set at the server. The countdown timer in the top-right corner displays remaining time. When the timer reaches zero, the exam auto-submits.</li>
+                <li>Each correct answer awards <strong>+${posMarks} mark(s)</strong> and each wrong answer deducts <strong>-${negMarks} mark(s)</strong>. Unattempted questions carry <strong>0</strong> marks.</li>
+                <li>Use <strong>Save &amp; Next</strong> to save your response and move ahead, <strong>Clear</strong> to deselect an option, and <strong>Review</strong> to revisit a question later.</li>
+                ${isSectionalLock ? '<li><strong>Sectional Lock Active:</strong> Sections are timed individually. You can complete a section early using the <strong>Submit Section →</strong> button to proceed to the next section.</li>' : ''}
+                <li>You can switch the language of any individual question anytime during the exam using the <strong>EN⇄हिं</strong> button.</li>
+              </ol>
+            </div>
+
+            <div style="background:var(--background); border:1px solid var(--border); border-radius:12px; padding:10px 14px;">
+              <strong style="display:block; margin-bottom:7px; font-size:12px; color:var(--secondary);">Question Palette Colour Legend:</strong>
+              <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(150px, 1fr)); gap:7px; font-size:12px; font-weight:700;">
+                <span style="display:inline-flex; align-items:center; gap:6px;"><span style="width:18px; height:18px; border-radius:4px; background:#94a3b8; display:inline-block;"></span> Not Visited</span>
+                <span style="display:inline-flex; align-items:center; gap:6px;"><span style="width:18px; height:18px; border-radius:4px; background:#ef4444; display:inline-block;"></span> Not Answered</span>
+                <span style="display:inline-flex; align-items:center; gap:6px;"><span style="width:18px; height:18px; border-radius:4px; background:#10b981; display:inline-block;"></span> Answered</span>
+                <span style="display:inline-flex; align-items:center; gap:6px;"><span style="width:18px; height:18px; border-radius:50%; background:#7c3aed; display:inline-block;"></span> Marked for Review</span>
+              </div>
+            </div>
+
+            <div style="background:rgba(79,70,229,0.08); border:1.5px solid rgba(79,70,229,0.3); border-radius:12px; padding:12px 14px; display:flex; flex-direction:column; gap:10px;">
+              <div style="display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:10px;">
+                <label for="rp-cbt-default-lang-picker" style="margin:0; font-weight:800; color:var(--secondary); font-size:13px;">
+                  <i class="fa-solid fa-language" style="color:var(--primary);"></i> Choose Your Default Exam Language: <span style="color:#ef4444;">*</span>
+                </label>
+                <select id="rp-cbt-default-lang-picker" class="form-control" style="max-width:220px; min-height:36px; font-weight:800;">
+                  <option value="EN">🇬🇧 English</option>
+                  <option value="HI">🇮🇳 Hindi / हिंदी</option>
+                </select>
+              </div>
+              <label style="display:flex; align-items:flex-start; gap:8px; cursor:pointer; font-size:12.5px; font-weight:700; color:var(--secondary); margin:0;">
+                <input type="checkbox" id="rp-cbt-inst-confirm-chk" style="width:17px; height:17px; margin-top:2px; flex-shrink:0; cursor:pointer;">
+                <span>I have read and understood all the instructions. All computer hardware allotted to me is in proper working condition, and I agree to abide by the examination rules.</span>
+              </label>
+            </div>
+          </div>
+          <div style="padding:12px 20px; border-top:1px solid var(--border); background:var(--background); display:flex; justify-content:flex-end; align-items:center; gap:10px; flex-wrap:wrap;">
+            <button type="button" id="rp-cbt-inst-cancel-btn" class="btn btn-secondary">Cancel</button>
+            <button type="button" id="rp-cbt-inst-begin-btn" class="btn btn-primary" disabled style="opacity:0.55; cursor:not-allowed; font-weight:800; padding:9px 20px;">
+              <i class="fa-solid fa-play"></i> I am ready to begin
+            </button>
+          </div>
+        </div>
+      `;
+      document.body.appendChild(overlay);
+
+      const closeOverlay = () => overlay.remove();
+      overlay.querySelector('#rp-cbt-inst-close-btn')?.addEventListener('click', closeOverlay);
+      overlay.querySelector('#rp-cbt-inst-cancel-btn')?.addEventListener('click', closeOverlay);
+
+      const chk = overlay.querySelector('#rp-cbt-inst-confirm-chk');
+      const beginBtn = overlay.querySelector('#rp-cbt-inst-begin-btn');
+      const langPicker = overlay.querySelector('#rp-cbt-default-lang-picker');
+      if (langPicker) langPicker.value = activeCbtLang === 'HI' ? 'HI' : 'EN';
+
+      chk?.addEventListener('change', () => {
+        if (!beginBtn) return;
+        const ok = Boolean(chk.checked);
+        beginBtn.disabled = !ok;
+        beginBtn.style.opacity = ok ? '1' : '0.55';
+        beginBtn.style.cursor = ok ? 'pointer' : 'not-allowed';
+      });
+
+      beginBtn?.addEventListener('click', () => {
+        const chosen = langPicker && langPicker.value === 'HI' ? 'HI' : 'EN';
+        activeCbtLang = chosen;
+        const headerLangSel = document.getElementById('cbt-lang-select');
+        if (headerLangSel) headerLangSel.value = chosen === 'HI' ? 'hi' : 'en';
+        closeOverlay();
+        startCbtMockTest(testId, overrideLiveMinutes, true);
+      });
+    }
+
+export async function startCbtMockTest(testId, overrideLiveMinutes = null, _skipInstructions = false) {
       if (typeof isActionBlockedByUnverifiedEmail === 'function' && isActionBlockedByUnverifiedEmail('starting a CBT Mock Exam')) return;
       const tests = getAllAvailableCbtTests();
       const foundRaw = tests.find(t => t.id === testId || t.ID === testId) || tests[0];
@@ -610,7 +739,9 @@ export async function startCbtMockTest(testId, overrideLiveMinutes = null) {
             if (!remoteText) {
               const proxyRes = await apiCall('getDriveFileBase64', { fileUrl: rUrl, url: rUrl }, true);
               if (proxyRes && proxyRes.success && proxyRes.base64) {
-                remoteText = decodeURIComponent(escape(atob(proxyRes.base64)));
+                const binStr = atob(proxyRes.base64);
+                const bytes = Uint8Array.from(binStr, (c) => c.charCodeAt(0));
+                remoteText = new TextDecoder('utf-8').decode(bytes);
               }
             }
           } else {
@@ -638,6 +769,12 @@ export async function startCbtMockTest(testId, overrideLiveMinutes = null) {
       if (!Array.isArray(found.questions) || found.questions.length === 0) {
         if (typeof window.exitExamNativeFullscreen === 'function') window.exitExamNativeFullscreen();
         showToast('⚠️ This CBT test has no valid MCQ JSON questions configured yet. Please check the material content in Admin Panel.');
+        return;
+      }
+
+      // Show SSC-style Pre-Exam Instructions & Language Picker before launching the timer
+      if (!_skipInstructions) {
+        _openCbtSscInstructionsModal(found, testId, overrideLiveMinutes);
         return;
       }
 
@@ -956,6 +1093,17 @@ export function renderCbtQuestion() {
         }).join('');
       }
 
+      // Show "Submit Section →" button whenever sectional lock is active and another section remains
+      const submitSecBtn = document.getElementById('cbt-submit-section-btn');
+      if (submitSecBtn) {
+        const isLockedSectional = portalState.activeCbtTest.cbtTimerMode === 'sectional' &&
+          portalState.activeCbtTest.cbtSectionLockMode === 'locked';
+        const allSecs = [...new Set(portalState.activeCbtTest.questions.map(item => item.section || 'General'))];
+        const curSecName = q.section || activeCbtSectionName;
+        const hasRemainingNextSec = allSecs.some(sec => sec !== curSecName && (cbtSectionTimersMap[sec] || 0) > 0);
+        submitSecBtn.style.display = (isLockedSectional && hasRemainingNextSec) ? 'inline-flex' : 'none';
+      }
+
       try { updateCbtConfidenceButtonsUI(); } catch (_uErr) {}
       try { renderCbtSectionsBar(); } catch (_sErr) {}
       try { renderCbtPalette(); } catch (_pErr) {}
@@ -984,15 +1132,6 @@ export function cbtClearResponse() {
       delete cbtQuestionConfidenceMap[activeCbtQIndex];
       cbtQuestionStatus[activeCbtQIndex] = 'not_answered';
       syncGlobalCbtWindowState();
-      renderCbtQuestion();
-    }
-
-export function toggleCbtLanguage() {
-      activeCbtLang = activeCbtLang === 'EN' ? 'HI' : 'EN';
-      const langSel = document.getElementById('cbt-lang-select');
-      if (langSel) langSel.value = activeCbtLang;
-      const btn = document.getElementById('cbt-lang-btn');
-      if (btn) btn.innerText = activeCbtLang === 'EN' ? 'Language: English / हिंदी' : 'भाषा: हिंदी / English';
       renderCbtQuestion();
     }
 
@@ -1085,8 +1224,9 @@ export function submitCbtExam() {
           : '';
         const safeShortcutNote = escapeHtml(shortcutNote);
 
+        const qStatusKey = userAns === undefined ? 'unattempted' : (userAns === q.correctIndex ? 'correct' : 'wrong');
         reviewHtml += `
-          <div style="padding: 14px; border-radius: 10px; border: 1px solid ${isTimeTrap ? 'rgba(225,29,72,0.45)' : 'var(--border)'}; margin-bottom: 12px; background: var(--background);">
+          <div class="rp-cbt-scorecard-q-card" data-q-status="${qStatusKey}" data-q-section="${safeSection}" style="padding: 14px; border-radius: 10px; border: 1px solid ${isTimeTrap ? 'rgba(225,29,72,0.45)' : 'var(--border)'}; margin-bottom: 12px; background: var(--background);">
             <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:6px; margin-bottom:8px;">
               <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
                 <strong>Q.${idx + 1} (${safeSection})</strong>
@@ -1222,9 +1362,32 @@ export function submitCbtExam() {
                 </div>
               </div>
             </div>
-            <h4 style="margin-bottom:12px;">Detailed Question-by-Question Solutions &amp; Time Breakdown</h4>
-            ${reviewHtml}
+            <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:12px;">
+              <h4 style="margin:0;">All ${portalState.activeCbtTest.questions.length} Questions — Detailed Solutions &amp; Time Breakdown</h4>
+              <div id="rp-cbt-scorecard-filter-bar" style="display:flex; gap:6px; flex-wrap:wrap;">
+                <button type="button" class="btn btn-sm btn-primary" onclick="filterCbtScorecardQuestions('all', this)">All (${portalState.activeCbtTest.questions.length})</button>
+                <button type="button" class="btn btn-sm btn-secondary" onclick="filterCbtScorecardQuestions('correct', this)">✔ Correct (${correct})</button>
+                <button type="button" class="btn btn-sm btn-secondary" onclick="filterCbtScorecardQuestions('wrong', this)">✖ Wrong (${wrong})</button>
+                <button type="button" class="btn btn-sm btn-secondary" onclick="filterCbtScorecardQuestions('unattempted', this)">⚪ Unattempted (${unattempted})</button>
+              </div>
+            </div>
+            <div id="rp-cbt-scorecard-review-list">
+              ${reviewHtml}
+            </div>
           `;
+          window.filterCbtScorecardQuestions = function(mode, btnEl) {
+            const listWrap = document.getElementById('rp-cbt-scorecard-review-list');
+            if (!listWrap) return;
+            listWrap.querySelectorAll('.rp-cbt-scorecard-q-card').forEach(card => {
+              const st = card.getAttribute('data-q-status') || 'all';
+              card.style.display = (mode === 'all' || st === mode) ? 'block' : 'none';
+            });
+            const bar = document.getElementById('rp-cbt-scorecard-filter-bar');
+            if (bar && btnEl) {
+              bar.querySelectorAll('button').forEach(b => { b.className = 'btn btn-sm btn-secondary'; });
+              btnEl.className = 'btn btn-sm btn-primary';
+            }
+          };
         }
       }
 
@@ -1911,44 +2074,6 @@ window.switchCbtNotebookMode = function(mode) {
         window.renderCbtSavedMcqsNotebookList();
     };
 
-window.addCustomMcqToSavedNotebook = function() {
-        const qInput = document.getElementById('cbt-custom-mcq-q-input') || document.getElementById('cbt-nb-custom-q');
-        const ansInput = document.getElementById('cbt-custom-mcq-ans-input') || document.getElementById('cbt-nb-custom-ans');
-        const topicInput = document.getElementById('cbt-nb-custom-topic') || document.getElementById('cbt-notebook-topic-filter');
-        const expInput = document.getElementById('cbt-custom-mcq-exp-input') || document.getElementById('cbt-nb-custom-exp');
-        const qText = String(qInput?.value || '').trim();
-        const ansText = String(ansInput?.value || '').trim();
-        if (!qText || !ansText) {
-            if (typeof showToast === 'function') showToast('Please enter both Question / Concept and Correct Answer!', 'error');
-            return;
-        }
-        const rawTopic = topicInput?.value;
-        const subTopic = (rawTopic && rawTopic !== 'ALL') ? rawTopic : 'General Awareness & Reasoning';
-        const explanation = String(expInput?.value || '').trim() || `Core revision note for ${subTopic}.`;
-        const list = window.getCbtBookmarkedMcqs();
-        list.unshift({
-            q: qText,
-            qHi: qText,
-            options: [ansText, 'None of the above', 'Context dependent', 'Requires elimination'],
-            optionsHi: [ansText, 'उपरोक्त में से कोई नहीं', 'संदर्भ पर निर्भर', 'विकल्प उन्मूलन आवश्यक'],
-            answer: 0,
-            explanation,
-            section: subTopic,
-            subTopic,
-            testTitle: 'Custom Revision Note',
-            savedAt: new Date().toLocaleDateString('en-IN'),
-            srsIntervalDays: 1,
-            nextReviewTs: Date.now()
-        });
-        window.saveCbtBookmarkedMcqs(list);
-        if (qInput) qInput.value = '';
-        if (ansInput) ansInput.value = '';
-        if (expInput) expInput.value = '';
-        document.getElementById('cbt-notebook-add-form')?.classList.add('hidden');
-        window.renderCbtSavedMcqsNotebookList();
-        if (typeof showToast === 'function') showToast('Custom MCQ / Concept added to your Saved Notebook!', 'success');
-    };
-
 window.scheduleSpacedRepetitionMcq = function(sourceMode, idx, days) {
         const d = Number(days) || 1;
         const list = sourceMode === 'flashcards' ? window.getCbtMistakeHistoryBank() : window.getCbtBookmarkedMcqs();
@@ -2372,6 +2497,39 @@ window.cbtMarkForReviewAndNext = function() {
     }
   };
 
+window.submitCurrentCbtSection = function() {
+    if (!portalState.activeCbtTest) return;
+    const curSec = portalState.activeCbtTest.questions[activeCbtQIndex]?.section || activeCbtSectionName;
+    const allSecs = [...new Set(portalState.activeCbtTest.questions.map(q => q.section || 'General'))];
+    const nextSec = allSecs.find(sec => sec !== curSec && (cbtSectionTimersMap[sec] || 0) > 0);
+    if (!nextSec) {
+      submitCbtExam();
+      return;
+    }
+    const doAdvance = () => {
+      recordCurrentCbtQuestionTimeElapsed();
+      cbtSectionTimersMap[curSec] = 0;
+      const nextIdx = portalState.activeCbtTest.questions.findIndex(q => (q.section || 'General') === nextSec);
+      activeCbtSectionName = nextSec;
+      activeCbtQIndex = nextIdx >= 0 ? nextIdx : 0;
+      cbtSecondsLeft = cbtSectionTimersMap[nextSec] || 0;
+      syncGlobalCbtWindowState();
+      renderCbtQuestion();
+      showToast(`✅ Section "${curSec}" submitted! Switched to "${nextSec}".`);
+    };
+    if (typeof window.rpConfirmDelete === 'function') {
+      window.rpConfirmDelete({
+        title: 'Submit Current Section?',
+        message: `Once you submit "${curSec}", you cannot return to it. Proceed to "${nextSec}"?`,
+        confirmText: 'Submit Section',
+        variant: 'primary',
+        onConfirm: doAdvance
+      });
+    } else {
+      doAdvance();
+    }
+  };
+
 export function buildCompleteRuleDetailsGridHtml(key, r) {
     if (!r) {
       return '<div style="grid-column:1/-1; padding:14px; color:#dc2626; font-weight:800; text-align:center; background:rgba(239,68,68,0.08); border:1px solid rgba(239,68,68,0.25); border-radius:10px;">⚠️ No evaluation rule is uploaded for this section yet. Admin can upload/save a rule for this section in Admin → Evaluation Rules.</div>';
@@ -2381,9 +2539,7 @@ export function buildCompleteRuleDetailsGridHtml(key, r) {
       ? 'Limited (' + (r.backspaceLimit || 20) + ' Max)'
       : (r.backspaceMode === 'until_space' ? 'Current Word Only (Until Space)' : String(r.backspaceMode || 'on').toUpperCase());
     const wordMode = r.wordCountRule === '5stroke' ? '5 Strokes = 1 Word (SSC Standard)' : '1 Space = 1 Word (Actual Words)';
-    const punctMode = r.punctRuleMode === 'fullstop_only'
-      ? 'Full Stop (.) Only'
-      : (r.punctRuleMode === 'ignore' ? 'Ignored (0 Deduction)' : 'All Punctuation Marks');
+    const punctMode = getPunctRuleModeLabel(r.punctRuleMode, false);
     const minInitialVal = parseInt(r.minInitialWordsShown || r.initialWords, 10) || 0;
     const minInitialUnit = r.wordCountRule === '5stroke' ? 'Strokes' : 'Words';
     const minInitialLabel = minInitialVal > 0 ? ('First ' + minInitialVal + ' ' + minInitialUnit) : 'Complete Passage';
@@ -2412,43 +2568,6 @@ export function buildCompleteRuleDetailsGridHtml(key, r) {
       <div style="min-width:0; overflow-wrap:anywhere;"><strong>12. Min Gross Stroke &amp; View:</strong> ${r.minGrossStrokePct ?? 0}% • ${minInitialLabel}</div>
     `;
   }
-
-window.addCustomMcqToRevisionNotebook = function() {
-    const q = (document.getElementById('custom-mcq-q')?.value || '').trim();
-    const o0 = (document.getElementById('custom-mcq-opt0')?.value || '').trim();
-    const o1 = (document.getElementById('custom-mcq-opt1')?.value || '').trim();
-    const o2 = (document.getElementById('custom-mcq-opt2')?.value || '').trim() || 'None of the above';
-    const o3 = (document.getElementById('custom-mcq-opt3')?.value || '').trim() || 'All of the above';
-    const ans = parseInt(document.getElementById('custom-mcq-ans')?.value || '0', 10) || 0;
-    const topic = (document.getElementById('custom-mcq-topic')?.value || 'Custom Revision').trim();
-    const exp = (document.getElementById('custom-mcq-exp')?.value || 'Key concept saved for revision.').trim();
-    if (!q || !o0 || !o1) {
-      showToast('Please enter the question and at least Option A and Option B.');
-      return;
-    }
-    const list = typeof window.getCbtBookmarkedMcqs === 'function' ? window.getCbtBookmarkedMcqs() : [];
-    list.unshift({
-      q,
-      options: [o0, o1, o2, o3],
-      answer: ans,
-      explanation: exp,
-      section: topic,
-      subTopic: topic,
-      testTitle: 'Personal Revision Note',
-      savedAt: new Date().toLocaleDateString('en-IN'),
-      srsIntervalDays: 1,
-      nextReviewTs: Date.now()
-    });
-    if (typeof window.saveCbtBookmarkedMcqs === 'function') window.saveCbtBookmarkedMcqs(list);
-    ['custom-mcq-q', 'custom-mcq-opt0', 'custom-mcq-opt1', 'custom-mcq-opt2', 'custom-mcq-opt3', 'custom-mcq-exp'].forEach(id => {
-      const el = document.getElementById(id);
-      if (el) el.value = '';
-    });
-    const form = document.getElementById('cbt-rev-add-custom-form');
-    if (form) form.style.display = 'none';
-    window.renderDedicatedCbtRevisionTab();
-    showToast('Custom MCQ saved to your Saved Bookmarks.');
-  };
 
 window.toggleRevisionItemMastered = function(src, idx) {
     const isBm = src === 'bm';
@@ -2714,27 +2833,6 @@ window.checkRevisionMcqOption = function(cardDomId, chosenIdx, correctIdx, src, 
         }
       }
     }
-  };
-
-window.updateRevisionItemSrs = function(src, idx, days) {
-    const nextTs = Date.now() + days * 86400000;
-    if (src === 'bm') {
-      const list = typeof window.getCbtBookmarkedMcqs === 'function' ? window.getCbtBookmarkedMcqs() : [];
-      if (list[idx]) {
-        list[idx].srsIntervalDays = days;
-        list[idx].nextReviewTs = nextTs;
-        window.saveCbtBookmarkedMcqs(list);
-      }
-    } else {
-      const list = typeof window.getCbtMistakeHistoryBank === 'function' ? window.getCbtMistakeHistoryBank() : [];
-      if (list[idx]) {
-        list[idx].srsIntervalDays = days;
-        list[idx].nextReviewTs = nextTs;
-        window.saveCbtMistakeHistoryBank(list);
-      }
-    }
-    window.renderDedicatedCbtRevisionTab();
-    showToast(`Updated review schedule to ${days} day(s).`);
   };
 
 window.syncCbtRevisionBulkBar = function() {

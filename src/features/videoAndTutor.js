@@ -6,9 +6,9 @@
 
 import { portalState } from '../core/state.ts';
 import { DEFAULT_LOGO_URL, getEvaluationRulesForTab, isMaterialTypeMatch, showToast, syncUserCloudStateToBackend } from './apiAndCore.js';
-import { navigateTo, sortMaterialsLatestFirst } from './authAndNavigation.js';
+import { sortMaterialsLatestFirst } from './authAndNavigation.js';
 import { countMasterPassageStrokes, countMasterPassageWords, createInlineDataLoadStatusEl, getThumbnailUrl, streamRenderCardsToContainer } from './dashboardAndProfile.js';
-import { cancelStenoTest, configureActiveTestModalChrome, extractYouTubeVideoId, openLearningStudioSetupScreen, triggerExamHallKeyClick } from './mediaAndDictation.js';
+import { configureActiveTestModalChrome, extractYouTubeVideoId, openLearningStudioSetupScreen, triggerExamHallKeyClick } from './mediaAndDictation.js';
 import { probeYouTubeVideoDuration } from './adminPanel.js';
 import { checkMaterialAccessPermissions, preparePassageForInitialWordsRule, startTestTimer, updateLiveTypingStatusBar, updateTestSubmitMinTimeLockUI } from './typingAndEvaluation.js';
 import { buildProtectedMediaProxyUrl, isGoogleDriveOrDocsUrl } from '../utils/mediaProxy.ts';
@@ -239,16 +239,29 @@ portalState.learningBackspaces = 0;
 portalState.learningTimerInterval = null;
 
 export const FINGER_MAP = {
-      'Q': 'Left Pinky', 'A': 'Left Pinky', 'Z': 'Left Pinky', '1': 'Left Pinky', '`': 'Left Pinky',
-      'W': 'Left Ring', 'S': 'Left Ring', 'X': 'Left Ring', '2': 'Left Ring',
-      'E': 'Left Middle', 'D': 'Left Middle', 'C': 'Left Middle', '3': 'Left Middle',
-      'R': 'Left Index', 'F': 'Left Index', 'V': 'Left Index', 'T': 'Left Index', 'G': 'Left Index', 'B': 'Left Index', '4': 'Left Index', '5': 'Left Index',
-      'Y': 'Right Index', 'H': 'Right Index', 'N': 'Right Index', 'U': 'Right Index', 'J': 'Right Index', 'M': 'Right Index', '6': 'Right Index', '7': 'Right Index',
-      'I': 'Right Middle', 'K': 'Right Middle', ',': 'Right Middle', '8': 'Right Middle',
-      'O': 'Right Ring', 'L': 'Right Ring', '.': 'Right Ring', '9': 'Right Ring',
-      'P': 'Right Pinky', ';': 'Right Pinky', '/': 'Right Pinky', '0': 'Right Pinky', '-': 'Right Pinky', '=': 'Right Pinky', '[': 'Right Pinky', ']': 'Right Pinky', "'": 'Right Pinky',
+      'Q': 'Left Pinky', 'A': 'Left Pinky', 'Z': 'Left Pinky', '1': 'Left Pinky', '!': 'Left Pinky', '`': 'Left Pinky', '~': 'Left Pinky',
+      'W': 'Left Ring', 'S': 'Left Ring', 'X': 'Left Ring', '2': 'Left Ring', '@': 'Left Ring',
+      'E': 'Left Middle', 'D': 'Left Middle', 'C': 'Left Middle', '3': 'Left Middle', '#': 'Left Middle',
+      'R': 'Left Index', 'F': 'Left Index', 'V': 'Left Index', 'T': 'Left Index', 'G': 'Left Index', 'B': 'Left Index', '4': 'Left Index', '$': 'Left Index', '5': 'Left Index', '%': 'Left Index',
+      'Y': 'Right Index', 'H': 'Right Index', 'N': 'Right Index', 'U': 'Right Index', 'J': 'Right Index', 'M': 'Right Index', '6': 'Right Index', '^': 'Right Index', '7': 'Right Index', '&': 'Right Index',
+      'I': 'Right Middle', 'K': 'Right Middle', ',': 'Right Middle', '<': 'Right Middle', '8': 'Right Middle', '*': 'Right Middle',
+      'O': 'Right Ring', 'L': 'Right Ring', '.': 'Right Ring', '>': 'Right Ring', '9': 'Right Ring', '(': 'Right Ring',
+      'P': 'Right Pinky', ';': 'Right Pinky', ':': 'Right Pinky', '/': 'Right Pinky', '?': 'Right Pinky', '0': 'Right Pinky', ')': 'Right Pinky', '-': 'Right Pinky', '_': 'Right Pinky', '=': 'Right Pinky', '+': 'Right Pinky', '[': 'Right Pinky', '{': 'Right Pinky', ']': 'Right Pinky', '}': 'Right Pinky', "'": 'Right Pinky', '"': 'Right Pinky', '\\': 'Right Pinky', '|': 'Right Pinky',
       ' ': 'Thumbs (Spacebar)'
     };
+
+export const ERGONOMIC_STUDIO_DRILLS = {};
+
+function isTouchTypingStudioMaterial(m) {
+      if (!m) return false;
+      const cat = String(m.Category || '').toLowerCase();
+      const sub = String(m.Subtab || m.subtab || '').trim().toLowerCase();
+      if (cat.includes('studio_only')) return true;
+      if (sub === 'touch-typing studio & finger guide' || sub.includes('touch-typing studio') || sub.includes('finger guide')) {
+        return true;
+      }
+      return false;
+    }
 
 portalState.pendingEphemeralLearningItem = null;
 
@@ -308,10 +321,7 @@ export function initLearningTypingTutor() {
         const cat = String(c.Category || '').toLowerCase();
         return !cat.includes('passages_only');
       });
-      const passageCustomLessons = customLessons.filter(c => {
-        const cat = String(c.Category || '').toLowerCase();
-        return !cat.includes('studio_only');
-      });
+      const passageCustomLessons = customLessons.filter(c => !isTouchTypingStudioMaterial(c));
       const countBadge = document.getElementById('learning-passages-count-badge') || document.getElementById('learning-uploaded-count-badge');
       if (countBadge) {
         countBadge.innerText = `${passageCustomLessons.length} Passage${passageCustomLessons.length === 1 ? '' : 's'}`;
@@ -323,23 +333,36 @@ export function initLearningTypingTutor() {
           const wCount = countMasterPassageWords(c.ContentOrUrl);
           const sCount = countMasterPassageStrokes(c.ContentOrUrl);
           const rawCat = String(c.Category || '');
-          const isStudioUpload = String(c.Subtab || '').includes('Touch-Typing Studio') || rawCat.includes('studio_');
+          const isStudioUpload = isTouchTypingStudioMaterial(c) || rawCat.includes('studio_');
           const parts = rawCat.split('::');
           const zoneLabel = parts[1] || (rawCat.includes('home_row') ? 'Home Row' : (rawCat.includes('top_row') ? 'Top Row' : (rawCat.includes('bottom_row') ? 'Bottom Row' : 'Full Keyboard')));
-          return `<option value="custom_${c.ID}">${isStudioUpload ? '[Studio Drill • ' + zoneLabel + ']' : '[Uploaded Passage]'} ${window.escapeHtml(c.Title || 'Lesson')} (${wCount} Words • ${sCount} Strokes)</option>`;
+          return `<option value="custom_${escapeHtml(String(c.ID || c.id || ''))}">${isStudioUpload ? '[Studio Drill • ' + escapeHtml(zoneLabel) + ']' : '[Uploaded Passage]'} ${escapeHtml(c.Title || 'Lesson')} (${wCount} Words • ${sCount} Strokes)</option>`;
         }).join('');
         select.innerHTML = uploadedOpts
-          ? `<option value="">-- Select Uploaded Typing Drill (${studioCustomDrills.length}) --</option><optgroup label="Uploaded Portal Lessons">${uploadedOpts}</optgroup>`
-          : `<option value="">No typing drills uploaded yet — upload in Admin Panel or paste custom text</option>`;
-        if (prevVal && Array.from(select.options).some(o => o.value === prevVal)) {
+          ? `<optgroup label="Uploaded Portal Drills (${studioCustomDrills.length})">${uploadedOpts}</optgroup>`
+          : `<option value="">-- No Touch-Typing Studio Lessons Uploaded Yet --</option>`;
+        if (prevVal && Array.from(select.options).some(o => o.value === prevVal && o.value !== '')) {
           select.value = prevVal;
+        } else if (studioCustomDrills.length > 0) {
+          select.value = `custom_${studioCustomDrills[0].ID || studioCustomDrills[0].id || ''}`;
+        } else {
+          select.value = '';
         }
       }
       renderLearningUploadedExercisesGrid();
       renderLearningKeyboard();
-      if (!window.currentLearningTargetText || !window.currentLearningTargetText.trim()) {
-        loadLearningLesson(select && select.value ? select.value : '');
+      const selectedVal = select ? select.value : '';
+      if (selectedVal) {
+        if (!window.currentLearningTargetText || !window.currentLearningTargetText.trim()) {
+          loadLearningLesson(selectedVal);
+        } else {
+          updateLearningDisplayAndKeyHighlight();
+        }
       } else {
+        const customInp = document.getElementById('learning-custom-text-input');
+        if (!customInp || !customInp.value.trim()) {
+          window.currentLearningTargetText = '';
+        }
         updateLearningDisplayAndKeyHighlight();
       }
     }
@@ -351,13 +374,61 @@ export function renderLearningUploadedExercisesGrid() {
       const searchEl = document.getElementById('learning-passages-search-input') || document.getElementById('learning-uploaded-search-input');
       const q = searchEl ? searchEl.value.toLowerCase().trim() : '';
 
-      let exercises = sortMaterialsLatestFirst(
+      // Strictly exclude Touch-Typing Studio drills so Section 2 only shows Uploaded Learning Passages
+      const allExercises = sortMaterialsLatestFirst(
         (portalState.materialsData || []).filter(m => {
           if (String(m.Type || '').toLowerCase() !== 'learningtyping') return false;
-          const cat = String(m.Category || '').toLowerCase();
-          return !cat.includes('studio_only');
+          return !isTouchTypingStudioMaterial(m);
         })
       );
+
+      // Build subtabs strictly from subtabs that actually have uploaded passages (never un-uploaded/empty or Studio subtabs)
+      const subtabBar = document.getElementById('learning-passages-subtabs');
+      if (subtabBar) {
+        const subtabMap = new Map();
+        allExercises.forEach(ex => {
+          const stName = String(ex.Subtab || ex.subtab || '').trim();
+          const stLower = stName.toLowerCase();
+          if (!stName || stName === '-' || stLower === 'all' || stLower.includes('touch-typing studio') || stLower.includes('finger guide')) {
+            return;
+          }
+          if (!subtabMap.has(stLower)) {
+            subtabMap.set(stLower, stName);
+          }
+        });
+        const subtabList = ['ALL', ...Array.from(subtabMap.values())];
+        if (!window.__activeLearningPassagesSubtab || !subtabList.includes(window.__activeLearningPassagesSubtab)) {
+          window.__activeLearningPassagesSubtab = 'ALL';
+        }
+        const activeSt = window.__activeLearningPassagesSubtab;
+        subtabBar.innerHTML = '';
+        if (subtabList.length > 1) {
+          subtabBar.style.display = 'flex';
+          subtabList.forEach(stName => {
+            const btn = document.createElement('button');
+            btn.type = 'button';
+            btn.className = `subtab-btn ${activeSt === stName ? 'active' : ''}`;
+            const countInSt = stName === 'ALL'
+              ? allExercises.length
+              : allExercises.filter(ex => String(ex.Subtab || ex.subtab || '').trim().toLowerCase() === stName.toLowerCase()).length;
+            btn.innerHTML = `${stName === 'ALL' ? 'All Passages' : escapeHtml(stName)} <span style="opacity:0.75; font-size:10px; margin-left:3px;">(${countInSt})</span>`;
+            btn.onclick = () => {
+              window.__activeLearningPassagesSubtab = stName;
+              renderLearningUploadedExercisesGrid();
+            };
+            subtabBar.appendChild(btn);
+          });
+        } else {
+          subtabBar.style.display = 'none';
+        }
+      }
+
+      const activeStFilter = String(window.__activeLearningPassagesSubtab || 'ALL');
+      let exercises = allExercises;
+      if (activeStFilter !== 'ALL') {
+        exercises = exercises.filter(ex => String(ex.Subtab || ex.subtab || 'General').trim().toLowerCase() === activeStFilter.toLowerCase());
+      }
+
       const countBadge = document.getElementById('learning-passages-count-badge') || document.getElementById('learning-uploaded-count-badge');
       if (countBadge) {
         countBadge.innerText = `${exercises.length} Passage${exercises.length === 1 ? '' : 's'}`;
@@ -382,6 +453,7 @@ export function renderLearningUploadedExercisesGrid() {
         const text = String(ex.ContentOrUrl || '').trim();
         const wordsCount = countMasterPassageWords(text);
         const strokesCount = countMasterPassageStrokes(text);
+        const subtabLabel = String(ex.Subtab || ex.subtab || 'General').trim() || 'General';
         const rawThumb = getThumbnailUrl(ex);
         const thumbUrl = (rawThumb && (String(rawThumb).startsWith('http') || String(rawThumb).startsWith('/') || String(rawThumb).startsWith('data:'))) ? rawThumb : DEFAULT_LOGO_URL;
         return `
@@ -396,6 +468,7 @@ export function renderLearningUploadedExercisesGrid() {
                   ${wordsCount}W • ${strokesCount}S
                 </span>
               </div>
+              <span class="subtab-badge" style="font-size:10px; padding:2px 7px; margin-bottom:4px; display:inline-block;">📂 ${subtabLabel}</span>
               <h4 style="margin:0 0 3px 0; font-size:13px; line-height:1.32; font-weight:800; color:var(--secondary); display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden;">${ex.Title || 'Practice Exercise'}</h4>
               <p style="margin:0; font-size:11px; color:var(--text-muted); display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden;">
                 ${text}
@@ -561,8 +634,8 @@ export function launchLearningEphemeralExercise() {
       const deductSingularPlural = numOrZero(getElVal('ephemeral-deduct-singular-plural'));
       const rawPunctMode = getElVal('ephemeral-punct-mode') || 'all';
       const punctMode = (rawPunctMode === 'ignore' || rawPunctMode === 'ignore_all')
-        ? 'ignore_all'
-        : (rawPunctMode === 'fullstop_only' ? 'fullstop_only' : 'all_punct');
+        ? 'ignore'
+        : (rawPunctMode === 'fullstop_only' ? 'fullstop_only' : 'all');
       const deductPunct = numOrZero(getElVal('ephemeral-deduct-punct'));
       const deductCapital = numOrZero(getElVal('ephemeral-deduct-capital'));
       const deductPara = numOrZero(getElVal('ephemeral-deduct-para'));
@@ -609,7 +682,7 @@ export function launchLearningEphemeralExercise() {
         deductVerb: isNaN(deductVerb) ? 0 : deductVerb,
         deductSingularPlural: isNaN(deductSingularPlural) ? 0 : deductSingularPlural,
         punctRuleMode: punctMode,
-        deductPunctuation: punctMode === 'ignore_all' ? 0 : (isNaN(deductPunct) ? 0 : deductPunct),
+        deductPunctuation: punctMode === 'ignore' ? 0 : (isNaN(deductPunct) ? 0 : deductPunct),
         deductCapital: isNaN(deductCapital) ? 0 : deductCapital,
         deductParaNotChanged: isNaN(deductPara) ? 0 : deductPara,
         deductParaChange: isNaN(deductPara) ? 0 : deductPara,
@@ -683,10 +756,20 @@ export function launchLearningEphemeralExercise() {
 
 export function getVisualKeyDomId(rawKey) {
       if (rawKey === ' ' || rawKey === 'SPACE') return 'vkey-SPACE';
-      const k = String(rawKey || '').toUpperCase();
+      const k = rawKey === ' ' ? 'SPACE' : String(rawKey || '').toUpperCase();
       const map = {
-        '-': 'MINUS', '=': 'EQUAL', '[': 'LBRACKET', ']': 'RBRACKET',
-        ';': 'SEMICOLON', "'": 'QUOTE', ',': 'COMMA', '.': 'PERIOD', '/': 'SLASH'
+        '-': 'MINUS', '_': 'MINUS',
+        '=': 'EQUAL', '+': 'EQUAL',
+        '[': 'LBRACKET', '{': 'LBRACKET',
+        ']': 'RBRACKET', '}': 'RBRACKET',
+        ';': 'SEMICOLON', ':': 'SEMICOLON',
+        "'": 'QUOTE', '"': 'QUOTE',
+        ',': 'COMMA', '<': 'COMMA',
+        '.': 'PERIOD', '>': 'PERIOD',
+        '/': 'SLASH', '?': 'SLASH',
+        '!': '1', '@': '2', '#': '3', '$': '4', '%': '5',
+        '^': '6', '&': '7', '*': '8', '(': '9', ')': '0',
+        'SPACE': 'SPACE'
       };
       return 'vkey-' + (map[k] || k.replace(/[^A-Z0-9]/g, 'OTHER'));
     }
@@ -710,14 +793,14 @@ export function renderLearningKeyboard() {
         return '#8b5cf6';
       };
       kb.innerHTML = rows.map(r => `
-        <div style="display: flex; gap: 5px; justify-content: center; flex-wrap: nowrap;">
+        <div style="display: flex; gap: 5px; justify-content: center; flex-wrap: nowrap; width: max-content; max-width: 100%;">
           ${r.map(k => {
             const isSpace = k === 'SPACE';
             const isHomeKey = ['F', 'J'].includes(k);
             const accent = getFingerColor(k);
             const domId = getVisualKeyDomId(k);
-            return `<div id="${domId}" style="min-width: ${isSpace ? '240px' : '36px'}; height: 36px; padding: 0 7px; border-radius: 7px; background: var(--surface); border: 1px solid var(--border); border-bottom: 3px solid ${accent}; display: flex; flex-direction: column; align-items: center; justify-content: center; font-weight: 800; font-size: 12px; color: var(--secondary); box-shadow: 0 2px 4px rgba(15,23,42,0.06); transition: all 0.12s ease; position: relative; flex-shrink: 0;">
-              <span>${isSpace ? 'SPACEBAR' : window.escapeHtml(k)}</span>
+            return `<div id="${domId}" style="min-width: ${isSpace ? '220px' : '36px'}; height: 36px; padding: 0 7px; border-radius: 7px; background: var(--surface); border: 1px solid var(--border); border-bottom: 3px solid ${accent}; display: flex; flex-direction: column; align-items: center; justify-content: center; font-weight: 800; font-size: 12px; color: var(--secondary); box-shadow: 0 2px 4px rgba(15,23,42,0.06); transition: all 0.12s ease; position: relative; flex-shrink: 0;">
+              <span>${isSpace ? 'SPACEBAR' : escapeHtml(k)}</span>
               ${isHomeKey ? `<span style="width:10px; height:2px; background:${accent}; border-radius:2px; position:absolute; bottom:3px;"></span>` : ''}
             </div>`;
           }).join('')}
@@ -732,6 +815,8 @@ export function loadLearningLesson(val) {
         const id = keyStr.replace('custom_', '');
         const custom = (portalState.materialsData || []).find(m => String(m.ID || m.id) === id);
         lessonText = custom ? (custom.ContentOrUrl || '') : '';
+      } else if (keyStr && ERGONOMIC_STUDIO_DRILLS[keyStr]) {
+        lessonText = ERGONOMIC_STUDIO_DRILLS[keyStr].text;
       }
 
       window.currentLearningTargetText = (lessonText || '').replace(/\s+/g, ' ').trim();
@@ -904,7 +989,7 @@ export function updateLearningDisplayAndKeyHighlight() {
       let html = '';
       const escChar = (c) => c === '&' ? '&amp;' : (c === '<' ? '&lt;' : (c === '>' ? '&gt;' : c));
       if (!target) {
-        html = `<span style="color:var(--text-muted); font-size:15px;">Choose a key drill or paste custom text on the setup screen to start practicing.</span>`;
+        html = `<span style="color:var(--text-muted); font-size:15px;">No uploaded touch-typing lesson selected yet. Wait for admin to upload a lesson or paste your own custom text on the setup screen.</span>`;
       } else {
         for (let i = 0; i < target.length; i++) {
           const ch = target[i];
@@ -1150,12 +1235,6 @@ function _commitMeasuredKeystrokeSample(normKey, deltaMs) {
       }
     }
 
-export function resetKeystrokeLatencyHeatmapData() {
-      resetActiveTestKeystrokeTelemetry();
-      renderKeystrokeLatencyHeatmap();
-      showToast('🧹 Reset Keystroke Rhythm & Finger-Latency Heatmap statistics.');
-    }
-
 export function recordKeystrokeLatencyForHeatmap(event, source = 'learning') {
       if (!event || !event.key) return;
       if (event.repeat || event.ctrlKey || event.metaKey || event.altKey) return;
@@ -1372,69 +1451,6 @@ export const WORD_BANK_BY_LETTER = {
       Z: ['zonal', 'zeroed', 'zealously', 'zenith', 'organization']
     };
 
-export function generateAdaptiveLatencyDrillText() {
-      const entries = Object.entries(window.keystrokeLatencyStatsMap || {})
-        .map(([k, v]) => ({ key: k, avgMs: Math.round(v.totalMs / Math.max(1, v.count)), count: v.count }))
-        .filter(e => e.key && e.key.length === 1 && /[A-Z]/.test(e.key))
-        .sort((a, b) => b.avgMs - a.avgMs);
-
-      const topSlowKeys = entries.length >= 3
-        ? entries.slice(0, 5).map(e => e.key)
-        : ['Q', 'P', 'Z', 'X', 'B'];
-
-      const bigramPairs = [];
-      for (let i = 0; i < topSlowKeys.length; i++) {
-        const k1 = topSlowKeys[i].toLowerCase();
-        const k2 = topSlowKeys[(i + 1) % topSlowKeys.length].toLowerCase();
-        bigramPairs.push(`${k1}${k2}${k1} ${k2}${k1}${k2}`);
-      }
-
-      const targetedWords = [];
-      topSlowKeys.forEach(letter => {
-        const pool = WORD_BANK_BY_LETTER[letter] || ['practice', 'precision', 'rhythm'];
-        targetedWords.push(...pool.slice(0, 4));
-      });
-
-      const warmupLine = `Warmup Bigram Sprint (${topSlowKeys.join('-')}): ${bigramPairs.join(' ')} ${bigramPairs.join(' ')}.`;
-      const precisionLine = `Targeted Finger-Zone Drill: ${targetedWords.join(' ')}.`;
-      const masteryLine = `Rhythm & Speed Mastery: The committee reviewed ${targetedWords.slice(0, 8).join(', ')} to improve keystroke latency across ${topSlowKeys.join(', ')}.`;
-
-      return {
-        keys: topSlowKeys,
-        passage: `${warmupLine} ${precisionLine} ${masteryLine}`
-      };
-    }
-
-export function launchAdaptiveLatencyDrill(source = 'learning') {
-      const generated = generateAdaptiveLatencyDrillText();
-
-      if (source === 'modal' && document.getElementById('active-test-modal')?.style.display === 'flex') {
-        cancelStenoTest();
-      }
-
-      navigateTo('learningtyping');
-      setTimeout(() => {
-        window._activeLearningSectionMode = 'none';
-        switchLearningTypingSection('studio', document.getElementById('learning-tab-btn-studio'));
-        window.currentLearningTargetText = generated.passage;
-        portalState.learningStartTime = null;
-        portalState.learningBackspaces = 0;
-        if (portalState.learningTimerInterval) {
-          clearInterval(portalState.learningTimerInterval);
-          portalState.learningTimerInterval = null;
-        }
-        const elapsedEl = document.getElementById('learn-elapsed-time');
-        if (elapsedEl) elapsedEl.innerText = '00:00';
-        const inp = document.getElementById('learning-user-input');
-        if (inp) {
-          inp.value = '';
-          inp.focus();
-        }
-        updateLearningDisplayAndKeyHighlight();
-        showToast(`🎯 Generated 2-Minute Adaptive Drill targeting your slowest keys: ${generated.keys.join(', ')}`);
-      }, 120);
-    }
-
 window.currentHindiKeymapLayout = 'inscript';
 
 export const HINDI_KEYMAP_LAYOUTS = {
@@ -1516,31 +1532,6 @@ export function toggleHindiKeymapOverlay(context = 'learning') {
     }
 
 'use strict';
-
-window.playCardSelectChime = function() {
-    try {
-      const AudioCtx = window.AudioContext || window.webkitAudioContext;
-      if (!AudioCtx) return;
-      if (!window.__rpCardAudioCtx) {
-        window.__rpCardAudioCtx = new AudioCtx();
-      }
-      const ctx = window.__rpCardAudioCtx;
-      if (ctx.state === 'suspended') {
-        ctx.resume().catch(() => {});
-      }
-      const osc = ctx.createOscillator();
-      const gain = ctx.createGain();
-      osc.type = 'sine';
-      osc.frequency.setValueAtTime(587.33, ctx.currentTime);
-      osc.frequency.exponentialRampToValueAtTime(880, ctx.currentTime + 0.08);
-      gain.gain.setValueAtTime(0.04, ctx.currentTime);
-      gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.1);
-      osc.connect(gain);
-      gain.connect(ctx.destination);
-      osc.start();
-      osc.stop(ctx.currentTime + 0.1);
-    } catch (e) {}
-  };
 
 window.__keystrokeLatencyStatsMap = {};
 
@@ -1629,33 +1620,3 @@ export function purgeFakeInjectedRules() {
     }
   }
 
-window.addCustomWordToWeakVault = async function() {
-    const tabInput = document.getElementById('weak-vault-custom-word-input');
-    const modalInput = document.getElementById('weak-outlines-search-input');
-    const input = (tabInput && tabInput.value.trim()) ? tabInput : ((modalInput && modalInput.value.trim()) ? modalInput : (tabInput || modalInput));
-    const raw = (input ? input.value : '').trim();
-    if (!raw || raw.length < 2) {
-      showToast('Please type a word or phrase (at least 2 letters) to add to your Weak Outlines Vault.');
-      return;
-    }
-    const wordStatus = typeof window.getWeakVaultWordTabStatus === 'function'
-      ? window.getWeakVaultWordTabStatus(raw)
-      : { exists: Boolean(typeof window.findExistingWordInWordsTabData === 'function' && window.findExistingWordInWordsTabData(raw)), unlocked: true, requiredRoleLabel: '' };
-
-    if (typeof window.recordWordsIntoWeakOutlinesVault === 'function') {
-      window.recordWordsIntoWeakOutlinesVault([{ word: raw, typed: 'Manual Lookup', category: 'Custom Outline' }], 'Custom');
-    }
-    if (input) input.value = '';
-    if (typeof window.renderDashboardWeakOutlinesVault === 'function') window.renderDashboardWeakOutlinesVault(true);
-    if (typeof window.renderWeakOutlinesVaultModalList === 'function') window.renderWeakOutlinesVaultModalList();
-
-    if (wordStatus.exists && !wordStatus.unlocked) {
-      showToast(`"${raw}" is available in the Words tab (${wordStatus.requiredRoleLabel || 'locked for your current plan/batch'}).`);
-    } else if (wordStatus.exists) {
-      showToast(`Added "${raw}" to your Weak Outlines Vault.`);
-    } else if (typeof window.checkAndSubmitWordOutlineRequest === 'function') {
-      await window.checkAndSubmitWordOutlineRequest(raw, 'My Weak Outlines Vault');
-    } else {
-      showToast(`Added "${raw}" to your Weak Outlines Vault.`);
-    }
-  };

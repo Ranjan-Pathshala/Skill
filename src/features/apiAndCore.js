@@ -8,7 +8,7 @@ import { portalState } from '../core/state.ts';
 import { portalHooks } from '../core/hooks.ts';
 import { onDomReady, yieldToMainFrame } from '../core/domReady.ts';
 import { _activeStreamTokens, carouselAutoTimers, getOrCreateStreamFooterEl, getUserCustomPreferences, isUserEmailAlreadyVerified, navigateTo, pruneExpiredNotifications24h, pushPortalNotification, pushPortalNotificationsBatch, renderAuthView, saveMaintenanceConfigToStorage, switchAuthTab, updateNavTabsMaintenanceBadges } from './authAndNavigation.js';
-import { ensureFreeBatchIncluded, getBatchMonitorsMap, getUserBatchAssignmentsMap, loadAdminData, mergeBatchMonitorsMaps, parseBatchListValue, populateUploadCbtEvalRulesDropdown, renderAdminLogs, renderAdminMaterialsTable, renderAdminPerformanceDashboard, safeNotify, saveBatchMonitorsMap, saveInstituteBatchesList, saveUserBatchAssignmentsMap } from './adminPanel.js';
+import { ensureFreeBatchIncluded, getBatchMonitorsMap, getUserBatchAssignmentsMap, mergeBatchMonitorsMaps, parseBatchListValue, populateUploadCbtEvalRulesDropdown, renderAdminLogs, renderAdminMaterialsTable, renderAdminPerformanceDashboard, safeNotify, saveBatchMonitorsMap, saveInstituteBatchesList, saveUserBatchAssignmentsMap } from './adminPanel.js';
 import { initLearningTypingTutor, renderVideoCourseView, toggleKeystrokeLatencyHeatmap } from './videoAndTutor.js';
 import { renderCbtTestCatalog, updateCbtRevisionCountsUI } from './cbtArena.js';
 import { getDateSpecificBannersMap, getWatermarkText, refreshVisibleDataLoadFooters, renderDashboardFreeTierNotice, renderDashboardUI, renderHelpAdminContacts, renderPitmanSubtabs, renderPromoBanner, renderSubtabs, saveDashboardCustomBannerConfig, saveDateSpecificBannersMap, setupAuthenticatedUI, syncProfileTabUI } from './dashboardAndProfile.js';
@@ -16,6 +16,98 @@ import { classifyAndConvertVoiceMediaUrl, deleteEvaluationRuleByKey, populateLiv
 import { initTypingTestWizard, mergeHistoryTranscriptsPreservingCache, renderTestHistoryTable, renderWords } from './typingAndEvaluation.js';
 import { resolveStandaloneBackendUrl } from '../core/config.ts';
 import { escapeHtml, normalizeMediaClipTimeValue } from '../utils/formatting.ts';
+import { normalizePunctRuleMode } from '../utils/evaluationEngine.ts';
+
+export const READ_ONLY_ACTIONS = {
+  'getDashboardData': true,
+  'getPublicStats': true,
+  'getMaterials': true,
+  'getFeedbackHistory': true,
+  'getAdminData': true,
+  'getTestHistory': true,
+  'getUserHistory': true,
+  'getTestHistoryDetail': true,
+  'getEvaluationRules': true,
+  'getBatchGroupMessages': true,
+  'getHelpContacts': true,
+  'getDailyGoalProgress': true,
+  'getFeeConfig': true,
+  'getFeeLedger': true,
+  'getStreamRecord': true,
+  'getOutlineRequests': true,
+  'getWordOutlineRequests': true,
+  'getActivityArchivalStatus': true,
+  'getDriveFileBase64': true,
+  'getVideoCourses': true,
+  'getLiveTests': true,
+  'getBatchLeaderboard': true,
+  'validateFeeCoupon': true,
+  'logActivity': true,
+  'verifySessionToken': true,
+  'getFranchiseBranches': true,
+  'getWhatsAppGatewayConfig': true,
+  'getAdminLiveTestRanks': true,
+  'getShorthandPads': true,
+  'getShorthandPadAnnotations': true,
+  'getFeeInstallmentLedger': true,
+  'getGranularAuditDiffs': true
+};
+
+export const NON_CACHEABLE_READ_ACTIONS = {
+  'getStreamRecord': true,
+  'logActivity': true,
+  'verifySessionToken': true,
+  'getBatchGroupMessages': true,
+  'validateFeeCoupon': true
+};
+
+export const AUTH_NON_RETRY_ACTIONS = {
+  'signup': true,
+  'login': true,
+  'verifyMfaOtp': true,
+  'forgetPassword': true
+};
+
+export const _inFlightReadRequests = new Map();
+export const _shortReadCache = new Map();
+export const SHORT_READ_CACHE_TTL_MS = 30000;
+
+export const QUEUEABLE_WRITE_ACTIONS = {
+  'uploadMaterial': true,
+  'updateMaterial': true,
+  'deleteMaterial': true,
+  'bulkDeleteMaterials': true,
+  'purgeExpiredMaterials': true,
+  'saveContentAutoDeletePolicy': true,
+  'adminUpdateUserDetails': true,
+  'saveParentDetails': true,
+  'saveFeeConfig': true,
+  'submitStudentFeePayment': true,
+  'verifyFeePayment': true,
+  'updateMemberAccessScope': true,
+  'replyWordOutlineRequest': true,
+  'resolveOutlineRequest': true,
+  'saveTestHistory': true,
+  'saveEvaluationRules': true,
+  'saveDailyGoalProgress': true,
+  'saveBatchGroupMessage': true,
+  'replyBatchGroupMessage': true,
+  'deleteBatchGroupMessage': true,
+  'appointBatchMonitor': true,
+  'updateUserRoleStatus': true,
+  'updateUserBatch': true,
+  'bulkUpdateUserBatches': true,
+  'manageSubtab': true,
+  'updateBannerSettings': true,
+  'updateDashboardCustomBanner': true,
+  'updateDateSpecificBanners': true,
+  'saveScheduledLiveTests': true,
+  'saveInstituteBatches': true,
+  'updateMaintenanceSettings': true,
+  'submitFeedback': true,
+  'adminReplyFeedback': true,
+  'syncUserCloudState': true
+};
 
 
 try {
@@ -634,50 +726,6 @@ export function runOneTimeZeroSeedPurge() {
           localStorage.setItem('steno_clean_zero_seed_v8', 'true');
         }
       } catch (e) {}
-    }
-
-export function clearTransientDataCachesOnRefresh(forceWipeFastCache = false) {
-      runOneTimeZeroSeedPurge();
-      if (forceWipeFastCache) {
-        cancelPendingFastPortalCacheSave();
-        try {
-          localStorage.removeItem(FAST_CACHE_KEY);
-          if ('caches' in window && window.caches && typeof window.caches.keys === 'function') {
-            window.caches.keys().then(names => {
-              names.forEach(name => { try { window.caches.delete(name); } catch (e) {} });
-            }).catch(() => {});
-          }
-        } catch (e) {}
-        portalState.materialsData = [];
-        portalState.subtabsData = [];
-        portalState.allTestHistoryList = [];
-        portalState.globalData = {
-          stats: { activeUsers: 0, materialsCount: 0, testsTaken: 0 },
-          homework: [],
-          announcements: [],
-          materials: [],
-          subtabs: [],
-          leaderboard: [],
-          userHistory: [],
-          banner: { enabled: false, text: '', startTime: '', stopTime: '' },
-          dashboardBanner: { mode: 'hidden', imageUrl: '', title: '', text: '' }
-        };
-      }
-    }
-
-export async function forceRefreshAndClearPortalCache() {
-      clearTransientDataCachesOnRefresh(true);
-      if (typeof pruneExpiredNotifications24h === 'function') {
-        pruneExpiredNotifications24h();
-      }
-      showToast('🔄 Cache cleared! Reloading latest data from cloud...');
-      await syncPortalDataInBackground(true);
-      if (typeof fetchPublicFooterStats === 'function') {
-        fetchPublicFooterStats();
-      }
-      if (portalState.activeTab === 'admin' && typeof loadAdminData === 'function') {
-        loadAdminData();
-      }
     }
 
 export function hydrateFastPortalCache() {
@@ -1498,7 +1546,7 @@ export async function syncPortalDataInBackground(force = false) {
       if (_inFlightDashboardSyncPromise) {
         return _inFlightDashboardSyncPromise;
       }
-      if (!force && _lastDashboardSyncOkTs > 0 && (Date.now() - _lastDashboardSyncOkTs) < 12000) {
+      if (!force && _lastDashboardSyncOkTs > 0 && (Date.now() - _lastDashboardSyncOkTs) < 5000) {
         return null;
       }
 
@@ -1652,6 +1700,9 @@ export async function syncPortalDataInBackground(force = false) {
             }
             saveFastPortalCache();
             updateNavTabsMaintenanceBadges();
+            if (typeof window.populateAllBatchSelectDropdowns === 'function') {
+              try { window.populateAllBatchSelectDropdowns(); } catch (_bErr) {}
+            }
             if (portalState.activeTab === 'dashboard') {
               renderDashboardUI();
             } else if (portalState.activeTab === 'profile') {
@@ -1664,18 +1715,33 @@ export async function syncPortalDataInBackground(force = false) {
               if (typeof renderVideoCourseView === 'function') renderVideoCourseView();
             } else if (portalState.activeTab === 'pdf') {
               renderSubtabs('pdf');
+              if (typeof window.renderMaterialsList === 'function') window.renderMaterialsList('pdf');
             } else if (portalState.activeTab === 'pitman') {
               renderPitmanSubtabs();
+              if (typeof window.renderPitmanList === 'function') window.renderPitmanList();
             } else if (portalState.activeTab === 'words') {
               renderWords();
             } else if (portalState.activeTab === 'audio') {
               renderSubtabs('audio');
+              if (typeof window.renderMaterialsList === 'function') window.renderMaterialsList('audio');
             } else if (portalState.activeTab === 'learningtyping') {
               if (typeof initLearningTypingTutor === 'function') initLearningTypingTutor();
             } else if (portalState.activeTab === 'typingtest') {
               if (typeof initTypingTestWizard === 'function') initTypingTestWizard();
             } else if (portalState.activeTab === 'cbttest') {
-              if (typeof renderCbtTestCatalog === 'function') renderCbtTestCatalog();
+              if (!window.isCbtExamActive && typeof renderCbtTestCatalog === 'function') renderCbtTestCatalog();
+            } else if (portalState.activeTab === 'livetests') {
+              if (typeof window.renderLiveTestsHub === 'function') window.renderLiveTestsHub();
+            } else if (portalState.activeTab === 'test') {
+              if (typeof window.renderTestHistory === 'function') window.renderTestHistory();
+            } else if (portalState.activeTab === 'weak-vault') {
+              if (typeof window.renderWeakWordsVaultTab === 'function') window.renderWeakWordsVaultTab();
+            } else if (portalState.activeTab === 'cbt-revision') {
+              if (typeof window.renderCbtSmartRevisionTab === 'function') window.renderCbtSmartRevisionTab();
+            } else if (portalState.activeTab === 'attendance-matrix') {
+              if (typeof window.renderAttendanceMatrixTab === 'function') window.renderAttendanceMatrixTab();
+            } else if (portalState.activeTab === 'planner-goals') {
+              if (typeof window.renderPlannerGoalsTab === 'function') window.renderPlannerGoalsTab();
             } else if (portalState.activeTab === 'batch-leaderboard') {
               if (typeof window.renderBatchLeaderboardTab === 'function') window.renderBatchLeaderboardTab(false);
             } else if (portalState.activeTab === 'batchhub') {
@@ -1686,6 +1752,7 @@ export async function syncPortalDataInBackground(force = false) {
               renderHelpAdminContacts();
             } else if (portalState.activeTab === 'admin') {
               renderAdminMaterialsTable();
+              if (typeof window.renderAdminSubtabsTable === 'function') window.renderAdminSubtabsTable();
             }
             return dashRes;
           } else if (dashRes && dashRes.networkError && !dashRes.aborted) {
@@ -2211,48 +2278,6 @@ export function logPortalAction(activityType, details, overrideUserId = null, ov
       }
     }
 
-export const READ_ONLY_ACTIONS = {
-      'getDashboardData': true,
-      'getPublicStats': true,
-      'getMaterials': true,
-      'getFeedbackHistory': true,
-      'getAdminData': true,
-      'getTestHistory': true,
-      'getUserHistory': true,
-      'getTestHistoryDetail': true,
-      'getEvaluationRules': true,
-      'getBatchGroupMessages': true,
-      'getHelpContacts': true,
-      'getDailyGoalProgress': true,
-      'getFeeConfig': true,
-      'getFeeLedger': true,
-      'getStreamRecord': true,
-      'getOutlineRequests': true,
-      'getWordOutlineRequests': true,
-      'getActivityArchivalStatus': true,
-      'getDriveFileBase64': true,
-      'getVideoCourses': true,
-      'getLiveTests': true,
-      'getBatchLeaderboard': true,
-      'validateFeeCoupon': true,
-      'logActivity': true,
-      'verifySessionToken': true
-    };
-
-export const NON_CACHEABLE_READ_ACTIONS = {
-      'getStreamRecord': true,
-      'logActivity': true,
-      'verifySessionToken': true,
-      'getBatchGroupMessages': true,
-      'validateFeeCoupon': true
-    };
-
-export const _inFlightReadRequests = new Map();
-
-export const _shortReadCache = new Map();
-
-export const SHORT_READ_CACHE_TTL_MS = 30000;
-
 export function buildReadCacheKey(action, payload) {
       try {
         const clean = {};
@@ -2273,43 +2298,6 @@ export function clearShortReadApiCache() {
     }
 
 window.clearShortReadApiCache = clearShortReadApiCache;
-
-export const QUEUEABLE_WRITE_ACTIONS = {
-      'uploadMaterial': true,
-      'updateMaterial': true,
-      'deleteMaterial': true,
-      'bulkDeleteMaterials': true,
-      'purgeExpiredMaterials': true,
-      'saveContentAutoDeletePolicy': true,
-      'adminUpdateUserDetails': true,
-      'saveParentDetails': true,
-      'saveFeeConfig': true,
-      'submitStudentFeePayment': true,
-      'verifyFeePayment': true,
-      'updateMemberAccessScope': true,
-      'replyWordOutlineRequest': true,
-      'resolveOutlineRequest': true,
-      'saveTestHistory': true,
-      'saveEvaluationRules': true,
-      'saveDailyGoalProgress': true,
-      'saveBatchGroupMessage': true,
-      'replyBatchGroupMessage': true,
-      'deleteBatchGroupMessage': true,
-      'appointBatchMonitor': true,
-      'updateUserRoleStatus': true,
-      'updateUserBatch': true,
-      'bulkUpdateUserBatches': true,
-      'manageSubtab': true,
-      'updateBannerSettings': true,
-      'updateDashboardCustomBanner': true,
-      'updateDateSpecificBanners': true,
-      'saveScheduledLiveTests': true,
-      'saveInstituteBatches': true,
-      'updateMaintenanceSettings': true,
-      'submitFeedback': true,
-      'adminReplyFeedback': true,
-      'syncUserCloudState': true
-    };
 
 export const PENDING_CLOUD_WRITES_KEY = 'rp_pending_cloud_writes_v1';
 
@@ -2462,13 +2450,6 @@ onDomReady(() => {
       renderUnsyncedTestRetryBanner();
     });
 
-export const AUTH_NON_RETRY_ACTIONS = {
-      'signup': true,
-      'login': true,
-      'verifyMfaOtp': true,
-      'forgetPassword': true
-    };
-
 export async function _coreApiCall(action, payload = {}, silent = false, retries = null, delay = 750, skipQueue = false) {
       const isReadAction = !!READ_ONLY_ACTIONS[action];
       if (!isReadAction) {
@@ -2493,7 +2474,7 @@ export async function _coreApiCall(action, payload = {}, silent = false, retries
       const useSilent = silent || isReadAction;
       if (!useSilent) {
         showLoader(true);
-      } else if (action !== 'logActivity' && action !== 'verifySessionToken' && action !== 'getBatchGroupMessages' && action !== 'getStreamRecord') {
+      } else if (portalState.currentUser && action !== 'logActivity' && action !== 'verifySessionToken' && action !== 'getBatchGroupMessages' && action !== 'getStreamRecord') {
         setBackgroundSyncIndicator(true, 'Syncing with Google Sheets...');
       }
 
@@ -2966,7 +2947,7 @@ export function showToast(msg) {
 }
 
 export function injectClearIconsToInputs() {
-  const inputs = document.querySelectorAll('input[type="text"], input[type="email"], input[type="url"], input[type="date"]');
+  const inputs = document.querySelectorAll('input[type="text"], input[type="email"], input[type="url"]');
   inputs.forEach(input => {
     if (!input.id || input.dataset.clearInjected) return;
     input.dataset.clearInjected = "true";
@@ -3598,7 +3579,7 @@ export function loadSelectedEvaluationRulesIntoForm() {
   setVal('eval-repeat-passage', rules.repeatPassage, 'yes');
   setVal('eval-default-text-size', rules.defaultTextSize, '');
   setVal('eval-deduct-punctuation', rules.deductPunctuation, '');
-  setVal('eval-punct-rule-mode', rules.punctRuleMode, 'fullstop_only');
+  setVal('eval-punct-rule-mode', normalizePunctRuleMode(rules.punctRuleMode, true), 'fullstop_only');
   setVal('eval-deduct-capital', rules.deductCapital, '');
   setVal('eval-deduct-omission', rules.deductOmission, '');
   setVal('eval-deduct-wrong', rules.deductWrong, '');
@@ -3751,7 +3732,7 @@ export async function saveEvaluationRulesSettings() {
     repeatPassage: document.getElementById('eval-repeat-passage')?.value || 'yes',
     defaultTextSize: getNumVal('eval-default-text-size', 15),
     deductPunctuation: getNumVal('eval-deduct-punctuation', 0),
-    punctRuleMode: document.getElementById('eval-punct-rule-mode')?.value || 'fullstop_only',
+    punctRuleMode: normalizePunctRuleMode(document.getElementById('eval-punct-rule-mode')?.value, true),
     deductCapital: getNumVal('eval-deduct-capital', 0),
     deductWrong: getNumVal('eval-deduct-wrong', 0),
     deductOmission: getNumVal('eval-deduct-omission', 0),

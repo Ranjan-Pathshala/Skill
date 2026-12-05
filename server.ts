@@ -1,7 +1,9 @@
 import express from 'express';
 import type { Request, Response } from 'express';
 import crypto from 'node:crypto';
+import dns from 'node:dns/promises';
 import fs from 'node:fs';
+import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { Readable } from 'node:stream';
@@ -207,11 +209,12 @@ function serveDiskCacheEntry(
   res: Response,
   kind: string,
   isHead: boolean,
-  rangeHeader?: string
+  rangeHeader?: string,
+  downloadDisposition?: string
 ): void {
   const total = entry.size;
   res.setHeader('Content-Type', entry.contentType);
-  res.setHeader('Content-Disposition', 'inline');
+  res.setHeader('Content-Disposition', downloadDisposition || 'inline');
   res.setHeader('Referrer-Policy', 'no-referrer');
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
@@ -259,33 +262,123 @@ function serveDiskCacheEntry(
   rs.pipe(res);
 }
 
-function isPrivateOrBlockedHost(hostname: string): boolean {
-  const h = hostname.trim().toLowerCase();
-  if (!h) return true;
-  if (h === 'localhost' || h.endsWith('.localhost') || h.endsWith('.local') || h.endsWith('.internal')) {
-    return true;
+function isPrivateIpv4(ip: string): boolean {
+  const m = ip.match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);
+  if (!m) return false;
+  const a = Number(m[1]);
+  const b = Number(m[2]);
+  const c = Number(m[3]);
+  const d = Number(m[4]);
+  if (a > 255 || b > 255 || c > 255 || d > 255) return true;
+  if (a === 0 || a === 10 || a === 127) return true;
+  if (a === 169 && b === 254) return true;
+  if (a === 192 && b === 168) return true;
+  if (a === 172 && b >= 16 && b <= 31) return true;
+  if (a === 100 && b >= 64 && b <= 127) return true;
+  if (a >= 224) return true;
+  return false;
+}
+
+function isPrivateIpAddress(rawIp: string): boolean {
+  const ip = String(rawIp || '').trim().toLowerCase().replace(/^\[|\]$/g, '');
+  if (!ip) return true;
+  if (net.isIPv4(ip)) {
+    return isPrivateIpv4(ip);
   }
-  if (h === '::1' || h === '[::1]' || h.startsWith('fe80:') || h.startsWith('fc') || h.startsWith('fd')) {
-    return true;
-  }
-  const ipv4Match = h.match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);
-  if (ipv4Match) {
-    const a = Number(ipv4Match[1]);
-    const b = Number(ipv4Match[2]);
-    if (a === 0 || a === 10 || a === 127) return true;
-    if (a === 169 && b === 254) return true;
-    if (a === 192 && b === 168) return true;
-    if (a === 172 && b >= 16 && b <= 31) return true;
-    if (a === 100 && b >= 64 && b <= 127) return true;
+  if (net.isIPv6(ip)) {
+    if (ip === '::' || ip === '::1') return true;
+    // IPv4-mapped IPv6 in dotted form (e.g., ::ffff:127.0.0.1)
+    if (ip.startsWith('::ffff:')) {
+      const mapped = ip.slice(7);
+      if (net.isIPv4(mapped)) return isPrivateIpv4(mapped);
+      // IPv4-mapped IPv6 in hex-pair form (e.g., ::ffff:7f00:1)
+      const hexPair = mapped.match(/^([0-9a-f]{1,4}):([0-9a-f]{1,4})$/);
+      if (hexPair) {
+        const hi = parseInt(hexPair[1], 16);
+        const lo = parseInt(hexPair[2], 16);
+        const dotted = `${(hi >> 8) & 0xff}.${hi & 0xff}.${(lo >> 8) & 0xff}.${lo & 0xff}`;
+        return isPrivateIpv4(dotted);
+      }
+      return true;
+    }
+    if (/^fe[89ab][0-9a-f]:/.test(ip)) return true; // link-local fe80::/10
+    if (/^f[cd][0-9a-f]{2}:/.test(ip)) return true; // unique-local fc00::/7
+    if (/^ff[0-9a-f]{2}:/.test(ip)) return true; // multicast ff00::/8
+    return false;
   }
   return false;
 }
 
-function buildDriveCandidateUrls(driveId: string, kind: string): string[] {
+function isPrivateOrBlockedHost(hostname: string): boolean {
+  const h = String(hostname || '').trim().toLowerCase().replace(/^\[|\]$/g, '').replace(/\.$/, '');
+  if (!h) return true;
+  if (
+    h === 'localhost' ||
+    h === 'metadata' ||
+    h === 'metadata.google.internal' ||
+    h.endsWith('.localhost') ||
+    h.endsWith('.local') ||
+    h.endsWith('.internal')
+  ) {
+    return true;
+  }
+  // Reject obfuscated single-integer, hex, octal, or shorthand IPv4 hostnames
+  if (
+    /^\d+$/.test(h) ||
+    /^0x[0-9a-f]+$/.test(h) ||
+    /^0[0-7]+(\.[0-7]+){1,3}$/.test(h) ||
+    /^\d+\.\d+(\.\d+)?$/.test(h)
+  ) {
+    return true;
+  }
+  if (net.isIP(h)) {
+    return isPrivateIpAddress(h);
+  }
+  return false;
+}
+
+async function assertPublicReachableUrl(rawUrl: string): Promise<URL> {
+  let parsed: URL;
+  try {
+    parsed = new URL(rawUrl);
+  } catch {
+    throw new Error('Blocked invalid target URL.');
+  }
+  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+    throw new Error('Only HTTP/HTTPS URLs are permitted.');
+  }
+  const host = parsed.hostname.replace(/^\[|\]$/g, '');
+  if (isPrivateOrBlockedHost(host)) {
+    throw new Error('Target host is not permitted.');
+  }
+  if (!net.isIP(host)) {
+    const records = await dns.lookup(host, { all: true });
+    if (!records || records.length === 0) {
+      throw new Error('Unable to resolve target host.');
+    }
+    for (const rec of records) {
+      if (isPrivateIpAddress(rec.address)) {
+        throw new Error('Target resolved to a restricted network address.');
+      }
+    }
+  }
+  return parsed;
+}
+
+function buildDriveCandidateUrls(driveId: string, kind: string, isDownloadMode = false): string[] {
   const encId = encodeURIComponent(driveId);
   if (kind === 'image') {
+    if (isDownloadMode) {
+      return [
+        `https://drive.usercontent.google.com/download?id=${encId}&export=download&confirm=t`,
+        `https://lh3.googleusercontent.com/d/${encId}=s0`,
+        `https://lh3.googleusercontent.com/d/${encId}=s1600`,
+        `https://drive.google.com/uc?export=download&confirm=t&id=${encId}`,
+      ];
+    }
     return [
       `https://lh3.googleusercontent.com/d/${encId}=s1600`,
+      `https://lh3.googleusercontent.com/d/${encId}=s0`,
       `https://drive.usercontent.google.com/download?id=${encId}&export=view`,
       `https://drive.google.com/uc?export=view&id=${encId}`,
     ];
@@ -313,6 +406,35 @@ function buildDriveCandidateUrls(driveId: string, kind: string): string[] {
     `https://drive.google.com/uc?export=download&confirm=t&id=${encId}`,
     `https://docs.google.com/uc?export=download&id=${encId}`,
   ];
+}
+
+function sniffContentTypeFromBuffer(buf: Buffer): string | null {
+  if (!buf || buf.byteLength < 4) return null;
+  const lim = Math.min(buf.byteLength - 4, 1024);
+  for (let i = 0; i <= lim; i++) {
+    if (buf[i] === 0x25 && buf[i + 1] === 0x50 && buf[i + 2] === 0x44 && buf[i + 3] === 0x46) {
+      return 'application/pdf';
+    }
+  }
+  if (buf[0] === 0x89 && buf[1] === 0x50 && buf[2] === 0x4e && buf[3] === 0x47) return 'image/png';
+  if (buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff) return 'image/jpeg';
+  if (buf[0] === 0x47 && buf[1] === 0x49 && buf[2] === 0x46) return 'image/gif';
+  if (buf[0] === 0x52 && buf[1] === 0x49 && buf[2] === 0x46 && buf[3] === 0x46 && buf.byteLength >= 12) {
+    if (buf[8] === 0x57 && buf[9] === 0x45 && buf[10] === 0x42 && buf[11] === 0x50) return 'image/webp';
+    if (buf[8] === 0x57 && buf[9] === 0x41 && buf[10] === 0x56 && buf[11] === 0x45) return 'audio/wav';
+  }
+  if ((buf[0] === 0x49 && buf[1] === 0x44 && buf[2] === 0x33) || (buf[0] === 0xff && (buf[1] & 0xe0) === 0xe0)) {
+    return 'audio/mpeg';
+  }
+  if (buf[0] === 0x4f && buf[1] === 0x67 && buf[2] === 0x67 && buf[3] === 0x53) return 'audio/ogg';
+  if (buf.byteLength >= 12 && buf[4] === 0x66 && buf[5] === 0x74 && buf[6] === 0x79 && buf[7] === 0x70) {
+    return 'video/mp4';
+  }
+  const headStr = buf.subarray(0, Math.min(buf.byteLength, 256)).toString('utf8').trimStart().toLowerCase();
+  if (headStr.startsWith('<svg') || (headStr.startsWith('<?xml') && headStr.includes('<svg'))) {
+    return 'image/svg+xml';
+  }
+  return null;
 }
 
 const INFLIGHT_DISK_DOWNLOADS = new Map<string, Promise<DiskCacheEntry | null>>();
@@ -390,30 +512,68 @@ function extractCookieHeader(resp: globalThis.Response): string {
   }
 }
 
+function isGoogleDownloadHost(hostname: string): boolean {
+  const h = String(hostname || '').toLowerCase();
+  return h === 'google.com' || h.endsWith('.google.com') || h.endsWith('.googleusercontent.com');
+}
+
 async function fetchAnonymously(
   targetUrl: string,
   rangeHeader?: string,
   signal?: AbortSignal,
   cookieHeader?: string
 ): Promise<globalThis.Response> {
-  const headers: Record<string, string> = {
-    'User-Agent': 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
-    Accept: '*/*',
-    'Accept-Language': 'en-US,en;q=0.9',
-  };
-  if (rangeHeader) {
-    headers.Range = rangeHeader;
+  const maxRedirects = 8;
+  let currentUrl = targetUrl;
+  let currentCookies = cookieHeader || '';
+  let prevHost = '';
+
+  for (let hop = 0; hop <= maxRedirects; hop++) {
+    const parsed = await assertPublicReachableUrl(currentUrl);
+    const curHost = parsed.hostname.toLowerCase();
+    // Only carry cookies on the initial request or across same-origin / Google Drive download hops
+    if (hop > 0 && currentCookies) {
+      const sameOrigin = curHost === prevHost;
+      const bothGoogle = isGoogleDownloadHost(prevHost) && isGoogleDownloadHost(curHost);
+      if (!sameOrigin && !bothGoogle) {
+        currentCookies = '';
+      }
+    }
+    const headers: Record<string, string> = {
+      'User-Agent': 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
+      Accept: '*/*',
+      'Accept-Language': 'en-US,en;q=0.9',
+    };
+    if (rangeHeader) {
+      headers.Range = rangeHeader;
+    }
+    if (currentCookies) {
+      headers.Cookie = currentCookies;
+    }
+
+    const resp = await fetch(parsed.toString(), {
+      method: 'GET',
+      headers,
+      redirect: 'manual',
+      referrerPolicy: 'no-referrer',
+      signal,
+    });
+
+    if (resp.status >= 300 && resp.status < 400) {
+      const location = resp.headers.get('location');
+      if (!location) return resp;
+      const hopCookies = extractCookieHeader(resp);
+      if (hopCookies) {
+        currentCookies = currentCookies ? `${currentCookies}; ${hopCookies}` : hopCookies;
+      }
+      try { await resp.body?.cancel(); } catch {}
+      prevHost = curHost;
+      currentUrl = new URL(location, parsed).toString();
+      continue;
+    }
+    return resp;
   }
-  if (cookieHeader) {
-    headers.Cookie = cookieHeader;
-  }
-  return fetch(targetUrl, {
-    method: 'GET',
-    headers,
-    redirect: 'follow',
-    referrerPolicy: 'no-referrer',
-    signal,
-  });
+  throw new Error('Too many redirects while fetching remote media.');
 }
 
 function inferContentType(upstreamType: string | null, kind: string, targetUrl: string): string {
@@ -421,21 +581,68 @@ function inferContentType(upstreamType: string | null, kind: string, targetUrl: 
   if (ct && ct !== 'application/octet-stream' && ct !== 'binary/octet-stream' && ct !== 'text/plain') {
     return ct;
   }
-  if (kind === 'pdf' || kind === 'doc' || kind === 'slides' || kind === 'sheets' || /\.pdf(\?|$)/i.test(targetUrl)) {
+  const lowUrl = String(targetUrl || '').toLowerCase();
+  if (/\.png(\?|$)/i.test(lowUrl)) return 'image/png';
+  if (/\.jpe?g(\?|$)/i.test(lowUrl)) return 'image/jpeg';
+  if (/\.webp(\?|$)/i.test(lowUrl)) return 'image/webp';
+  if (/\.gif(\?|$)/i.test(lowUrl)) return 'image/gif';
+  if (/\.svg(\?|$)/i.test(lowUrl)) return 'image/svg+xml';
+  if (/\.docx(\?|$)/i.test(lowUrl)) return 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+  if (/\.doc(\?|$)/i.test(lowUrl)) return 'application/msword';
+  if (/\.xlsx(\?|$)/i.test(lowUrl)) return 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+  if (/\.xls(\?|$)/i.test(lowUrl)) return 'application/vnd.ms-excel';
+  if (/\.pptx(\?|$)/i.test(lowUrl)) return 'application/vnd.openxmlformats-officedocument.presentationml.presentation';
+  if (/\.ppt(\?|$)/i.test(lowUrl)) return 'application/vnd.ms-powerpoint';
+  if (/\.zip(\?|$)/i.test(lowUrl)) return 'application/zip';
+  if (/\.json(\?|$)/i.test(lowUrl)) return 'application/json';
+  if (/\.csv(\?|$)/i.test(lowUrl)) return 'text/csv; charset=utf-8';
+  if (/\.txt(\?|$)/i.test(lowUrl)) return 'text/plain; charset=utf-8';
+  if (kind === 'pdf' || kind === 'doc' || kind === 'slides' || kind === 'sheets' || /\.pdf(\?|$)/i.test(lowUrl)) {
     return 'application/pdf';
   }
   if (kind === 'image') return 'image/jpeg';
   if (kind === 'audio') {
-    if (/\.wav(\?|$)/i.test(targetUrl)) return 'audio/wav';
-    if (/\.ogg(\?|$)/i.test(targetUrl)) return 'audio/ogg';
-    if (/\.m4a(\?|$)/i.test(targetUrl)) return 'audio/mp4';
+    if (/\.wav(\?|$)/i.test(lowUrl)) return 'audio/wav';
+    if (/\.ogg(\?|$)/i.test(lowUrl)) return 'audio/ogg';
+    if (/\.m4a(\?|$)/i.test(lowUrl)) return 'audio/mp4';
     return 'audio/mpeg';
   }
   if (kind === 'video') {
-    if (/\.webm(\?|$)/i.test(targetUrl)) return 'video/webm';
+    if (/\.webm(\?|$)/i.test(lowUrl)) return 'video/webm';
     return 'video/mp4';
   }
   return ct || 'application/octet-stream';
+}
+
+function buildSafeAttachmentHeader(rawName: string, contentType: string): string {
+  const cleaned = String(rawName || 'RP_Skill_Material')
+    .replace(/[\r\n"\\/:*?<>|]+/g, '_')
+    .replace(/\s+/g, '_')
+    .replace(/^_+|_+$/g, '')
+    .slice(0, 120) || 'RP_Skill_Material';
+  const hasExt = /\.[a-z0-9]{2,5}$/i.test(cleaned);
+  let ext = '';
+  if (!hasExt) {
+    const ct = String(contentType || '').toLowerCase();
+    if (ct.includes('pdf')) ext = '.pdf';
+    else if (ct.includes('png')) ext = '.png';
+    else if (ct.includes('webp')) ext = '.webp';
+    else if (ct.includes('gif')) ext = '.gif';
+    else if (ct.includes('svg')) ext = '.svg';
+    else if (ct.includes('image/')) ext = '.jpg';
+    else if (ct.includes('audio/wav')) ext = '.wav';
+    else if (ct.includes('audio/ogg')) ext = '.ogg';
+    else if (ct.includes('audio/')) ext = '.mp3';
+    else if (ct.includes('video/')) ext = '.mp4';
+    else if (ct.includes('wordprocessingml')) ext = '.docx';
+    else if (ct.includes('spreadsheetml')) ext = '.xlsx';
+    else if (ct.includes('presentationml')) ext = '.pptx';
+    else if (ct.includes('zip')) ext = '.zip';
+    else if (ct.includes('json')) ext = '.json';
+    else if (ct.includes('text/plain')) ext = '.txt';
+  }
+  const finalName = `${cleaned}${ext}`;
+  return `attachment; filename="${finalName}"; filename*=UTF-8''${encodeURIComponent(finalName)}`;
 }
 
 function looksLikeHtmlPrefix(buf: Buffer): boolean {
@@ -444,9 +651,11 @@ function looksLikeHtmlPrefix(buf: Buffer): boolean {
 }
 
 async function handleMediaProxy(req: Request, res: Response): Promise<void> {
+  const isDownloadMode = String(req.query.download || '') === '1' || String(req.query.download || '').toLowerCase() === 'true';
+  const requestedFilename = String(req.query.filename || '').trim();
   const fetchMode = String(req.headers['sec-fetch-mode'] || '').toLowerCase();
   const fetchDest = String(req.headers['sec-fetch-dest'] || '').toLowerCase();
-  if (fetchMode === 'navigate' && fetchDest === 'document') {
+  if (!isDownloadMode && fetchMode === 'navigate' && fetchDest === 'document') {
     res.status(403).setHeader('Content-Type', 'text/html; charset=utf-8').send(`<!doctype html>
 <html lang="en">
 <head><meta charset="utf-8"><title>Protected Portal Material</title></head>
@@ -463,7 +672,7 @@ async function handleMediaProxy(req: Request, res: Response): Promise<void> {
   const rawDriveId = String(req.query.driveId || '').trim();
   const rawUrl = String(req.query.url || '').trim();
   const kind = String(req.query.kind || 'file').trim().toLowerCase();
-  const rangeHeader = typeof req.headers.range === 'string' ? req.headers.range : undefined;
+  const rangeHeader = !isDownloadMode && typeof req.headers.range === 'string' ? req.headers.range : undefined;
 
   const candidateUrls: string[] = [];
   let effectiveDriveId = '';
@@ -474,7 +683,7 @@ async function handleMediaProxy(req: Request, res: Response): Promise<void> {
       return;
     }
     effectiveDriveId = rawDriveId;
-    candidateUrls.push(...buildDriveCandidateUrls(rawDriveId, kind));
+    candidateUrls.push(...buildDriveCandidateUrls(rawDriveId, kind, isDownloadMode));
   } else if (rawUrl) {
     let parsed: URL;
     try {
@@ -499,7 +708,7 @@ async function handleMediaProxy(req: Request, res: Response): Promise<void> {
         if (rawUrl.includes('docs.google.com/document/')) inferredKind = 'doc';
         else if (rawUrl.includes('docs.google.com/presentation/')) inferredKind = 'slides';
         else if (rawUrl.includes('docs.google.com/spreadsheets/')) inferredKind = 'sheets';
-        candidateUrls.push(...buildDriveCandidateUrls(idMatch[1], inferredKind));
+        candidateUrls.push(...buildDriveCandidateUrls(idMatch[1], inferredKind, isDownloadMode));
       } else {
         candidateUrls.push(parsed.toString());
       }
@@ -507,6 +716,8 @@ async function handleMediaProxy(req: Request, res: Response): Promise<void> {
       let normalized = parsed.toString();
       if (normalized.includes('github.com') && normalized.includes('/blob/')) {
         normalized = normalized.replace('github.com', 'raw.githubusercontent.com').replace('/blob/', '/');
+      } else if (normalized.includes('github.com') && normalized.includes('/raw/')) {
+        normalized = normalized.replace('github.com', 'raw.githubusercontent.com').replace('/raw/', '/');
       }
       candidateUrls.push(normalized);
     }
@@ -520,7 +731,7 @@ async function handleMediaProxy(req: Request, res: Response): Promise<void> {
   const isStatusPoll = String(req.query.status || '') === '1';
   const isRangeProbe = String(req.headers['x-rp-range-probe'] || '') === '1';
   const cacheKey = (isPdfLike || kind === 'image')
-    ? `${kind}::${effectiveDriveId || rawUrl}`
+    ? `${kind === 'image' && isDownloadMode ? 'image-dl' : kind}::${effectiveDriveId || rawUrl}`
     : '';
 
   if (isStatusPoll && cacheKey) {
@@ -549,7 +760,7 @@ async function handleMediaProxy(req: Request, res: Response): Promise<void> {
     if (hit) {
       const total = hit.buffer.byteLength;
       res.setHeader('Content-Type', hit.contentType);
-      res.setHeader('Content-Disposition', 'inline');
+      res.setHeader('Content-Disposition', isDownloadMode ? buildSafeAttachmentHeader(requestedFilename, hit.contentType) : 'inline');
       res.setHeader('Referrer-Policy', 'no-referrer');
       res.setHeader('X-Content-Type-Options', 'nosniff');
       res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
@@ -560,7 +771,7 @@ async function handleMediaProxy(req: Request, res: Response): Promise<void> {
         const m = rangeHeader.match(/bytes=(\d*)-(\d*)/i);
         if (m) {
           const start = m[1] ? Math.min(total - 1, Math.max(0, Number(m[1]))) : 0;
-          const end = m[2] ? Math.min(total - 1, Number(m[2])) : total - 1;
+          const end = m[2] ? Math.min(total - 1, Math.max(0, Number(m[2]))) : total - 1;
           if (start <= end) {
             const slice = hit.buffer.subarray(start, end + 1);
             res.status(206);
@@ -580,7 +791,15 @@ async function handleMediaProxy(req: Request, res: Response): Promise<void> {
     // 2. Check temp disk cache (large PDFs up to 550MB: instant HTTP 206 byte ranges!)
     const diskHit = getDiskCachedMedia(cacheKey);
     if (diskHit) {
-      serveDiskCacheEntry(diskHit, req, res, kind, isHead, rangeHeader);
+      serveDiskCacheEntry(
+        diskHit,
+        req,
+        res,
+        kind,
+        isHead,
+        rangeHeader,
+        isDownloadMode ? buildSafeAttachmentHeader(requestedFilename, diskHit.contentType) : undefined
+      );
       return;
     }
 
@@ -689,14 +908,18 @@ async function handleMediaProxy(req: Request, res: Response): Promise<void> {
     const reqCtrl = new AbortController();
     const reqTimer = setTimeout(() => reqCtrl.abort(), 60000);
     try {
-      // First contact without Range only if Drive needs virus-scan HTML, OR send Range directly (Drive still returns 200 HTML for >100MB virus scan, and 206 for direct files!)
+      // First contact with Range if requested; if strict govt/external servers reject Range (400/403/405/416/500/501), automatically retry without Range!
       let resp = await fetchAnonymously(candidate, upstreamRangeHeader, reqCtrl.signal);
+      if (upstreamRangeHeader && !resp.ok && resp.status !== 206 && [400, 403, 405, 416, 500, 501].includes(resp.status)) {
+        try { await resp.body?.cancel(); } catch {}
+        resp = await fetchAnonymously(candidate, undefined, reqCtrl.signal);
+      }
       let activeUrl = resp.url || candidate;
       let activeCookies = extractCookieHeader(resp);
       const cType = String(resp.headers.get('content-type') || '').toLowerCase();
 
-      // Handle Google Drive virus-scan confirmation interstitial HTML (always triggered for files >100MB, including 400MB PDFs!)
-      if (resp.ok && cType.includes('text/html') && effectiveDriveId && kind !== 'file') {
+      // Handle Google Drive virus-scan confirmation interstitial HTML (triggered for files >100MB or download links)
+      if (resp.ok && cType.includes('text/html') && effectiveDriveId) {
         const htmlText = await resp.text();
         if (/quota exceeded|too many users have viewed or downloaded/i.test(htmlText)) {
           sawDriveQuotaHtml = true;
@@ -724,7 +947,8 @@ async function handleMediaProxy(req: Request, res: Response): Promise<void> {
 
       clearTimeout(reqTimer);
       const finalCt = String(resp.headers.get('content-type') || '').toLowerCase();
-      if ((resp.ok || resp.status === 206) && !(finalCt.includes('text/html') && (isPdfLike || kind === 'image' || kind === 'audio' || kind === 'video'))) {
+      const rejectHtml = Boolean(effectiveDriveId || isDownloadMode || isPdfLike || kind === 'image' || kind === 'audio' || kind === 'video');
+      if ((resp.ok || resp.status === 206) && !(finalCt.includes('text/html') && rejectHtml)) {
         finalResp = resp;
         finalUrl = activeUrl;
         finalCookies = activeCookies;
@@ -928,17 +1152,18 @@ async function handleMediaProxy(req: Request, res: Response): Promise<void> {
     try {
       const ab = await finalResp.arrayBuffer();
       const buf = Buffer.from(ab);
-      if (isPdfLike && looksLikeHtmlPrefix(buf)) {
+      if ((isPdfLike || isDownloadMode || Boolean(effectiveDriveId) || kind === 'image') && looksLikeHtmlPrefix(buf)) {
         res.status(502).json({
-          error: 'Upstream returned an HTML page instead of a PDF document. Check that the link is public.',
+          error: 'Upstream returned an HTML page instead of the requested file. Check that the link is public.',
           reason: 'upstream_html',
         });
         return;
       }
-      putCachedMedia(cacheKey, buf, contentType);
+      const resolvedCt = sniffContentTypeFromBuffer(buf) || contentType;
+      putCachedMedia(cacheKey, buf, resolvedCt);
       res.status(200);
-      res.setHeader('Content-Type', contentType);
-      res.setHeader('Content-Disposition', 'inline');
+      res.setHeader('Content-Type', resolvedCt);
+      res.setHeader('Content-Disposition', isDownloadMode ? buildSafeAttachmentHeader(requestedFilename, resolvedCt) : 'inline');
       res.setHeader('Referrer-Policy', 'no-referrer');
       res.setHeader('X-Content-Type-Options', 'nosniff');
       res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
@@ -1020,12 +1245,13 @@ async function handleMediaProxy(req: Request, res: Response): Promise<void> {
     finishInflight(null);
   };
 
-  const writeResponseHeadersOnce = () => {
+  const writeResponseHeadersOnce = (sniffedCt?: string | null) => {
     if (headersWritten || res.headersSent) return;
     headersWritten = true;
+    const finalHeaderCt = sniffedCt || contentType;
     res.status(finalResp!.status);
-    res.setHeader('Content-Type', contentType);
-    res.setHeader('Content-Disposition', 'inline');
+    res.setHeader('Content-Type', finalHeaderCt);
+    res.setHeader('Content-Disposition', isDownloadMode ? buildSafeAttachmentHeader(requestedFilename, finalHeaderCt) : 'inline');
     res.setHeader('Referrer-Policy', 'no-referrer');
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
@@ -1037,20 +1263,20 @@ async function handleMediaProxy(req: Request, res: Response): Promise<void> {
   };
 
   nodeStream.on('data', (chunk: Buffer) => {
-    // Validate first chunk of PDF stream so an HTML error/login page is never streamed or cached as a PDF
+    // Validate first chunk so an HTML error/login page is never streamed or cached as a file
     if (!headersWritten) {
-      if (isPdfLike && looksLikeHtmlPrefix(chunk)) {
+      if ((isPdfLike || isDownloadMode || Boolean(effectiveDriveId) || kind === 'image') && looksLikeHtmlPrefix(chunk)) {
         abortDiskWrite();
         nodeStream.destroy();
         if (!res.headersSent) {
           res.status(502).json({
-            error: 'Upstream returned an HTML page instead of a PDF document. Check that the link is public.',
+            error: 'Upstream returned an HTML page instead of the requested file. Check that the link is public.',
             reason: 'upstream_html',
           });
         }
         return;
       }
-      writeResponseHeadersOnce();
+      writeResponseHeadersOnce(sniffContentTypeFromBuffer(chunk));
     }
 
     if (diskWriteStream && !diskAborted) {

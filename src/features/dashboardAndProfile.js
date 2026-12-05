@@ -8,12 +8,12 @@ import { portalState } from '../core/state.ts';
 import { portalHooks } from '../core/hooks.ts';
 import { onDomReady, scheduleFrameTasks } from '../core/domReady.ts';
 import { ALL_STUDENT_PORTAL_TABS, TAB_DISPLAY_META, applyStudentPortalTabPermissions, closeAllDeviceNavMenu, ensureHelpDeskFeedbackFormVisible, getMaintenanceConfig, getUserCustomPreferences, getWorkingTabsUnderMaintenance, isUserEmailAlreadyVerified, markUserEmailVerified, markUserMobileVerified, navigateTo, openAllDeviceNavMenu, renderAuthView, renderNotificationCenterUI, sortMaterialsLatestFirst, startUserEngagementSessionTracker, switchAuthTab, syncUnverifiedEmailPortalLockUI, syncVerifiedBadgesAcrossPortal, toggleNotificationCenterDrawer, updateActiveTabHeaderBadge } from './authAndNavigation.js';
-import { applyAdminTabPermissions, getBatchMonitorsList, getBatchMonitorsMap, getInstituteBatchesList, getUserAssignedBatch, getUserAssignedBatchesList, getUserMonitorBatchesList, parseBatchListValue, populateAllBatchSelectDropdowns, renderAdminBatchDiscussionBoard, renderAdminFeedback, renderAdminLeaderboard, renderAdminLogs, renderAdminMaterialsTable, renderAdminSubtabsTable, renderAdminUsers, renderDashboardBatchMonitoringHub, userHasBatchAssigned } from './adminPanel.js';
+import { applyAdminTabPermissions, getBatchMonitorsList, getBatchMonitorsMap, getUserAssignedBatch, getUserAssignedBatchesList, getUserMonitorBatchesList, parseBatchListValue, populateAllBatchSelectDropdowns, renderAdminBatchDiscussionBoard, renderAdminFeedback, renderAdminLeaderboard, renderAdminLogs, renderAdminMaterialsTable, renderAdminSubtabsTable, renderAdminUsers, renderDashboardBatchMonitoringHub, userHasBatchAssigned } from './adminPanel.js';
 import { DEFAULT_LOGO_URL, SITE_NAME, apiCall, applyAppTheme, cleanupAllAuthAndSessionResources, clearAllPortalCacheOnLogout, fetchPublicFooterStats, filterRecordsForCurrentUser, flushUserCloudStateSyncNow, logPortalAction, mergeMaterialsByType, normalizeMaterialRecord, renderGlobalWatermark, showToast, syncPortalDataInBackground, syncUserCloudStateToBackend } from './apiAndCore.js';
 import { escapeHtml, formatLocalDate, getLocalDateString, rpSanitizeUrl } from '../utils/formatting.ts';
-import { initLearningTypingTutor, renderLearningUploadedExercisesGrid, renderVideoCourseView, seedRichDemoDataIfNeeded } from './videoAndTutor.js';
+import { initLearningTypingTutor, renderVideoCourseView, seedRichDemoDataIfNeeded } from './videoAndTutor.js';
 import { renderAdminEvaluationRulesTable, renderLiveTestsEverywhere } from './mediaAndDictation.js';
-import { buildAlphabetBar, filterTypingWizardPassagesDropdown, getUniversalUrl, initTypingTestWizard, onTypingDateSelected, populateWordsCategoryDropdown, renderMaterialsList, renderPitmanList, renderTestHistoryTable, renderWords } from './typingAndEvaluation.js';
+import { buildAlphabetBar, getUniversalUrl, initTypingTestWizard, populateWordsCategoryDropdown, renderMaterialsList, renderPitmanList, renderWords } from './typingAndEvaluation.js';
 import { renderCbtTestCatalog } from './cbtArena.js';
 import { isGoogleDriveOrDocsUrl } from '../utils/mediaProxy.ts';
 
@@ -63,9 +63,11 @@ export function setupAuthenticatedUI() {
       }
       
       const userName = portalState.currentUser.name || 'Learner';
-      document.getElementById('header-user-name').innerText = userName;
+      const headerUserNameEl = document.getElementById('header-user-name');
+      if (headerUserNameEl) headerUserNameEl.innerText = userName;
       const roleStr = String(portalState.currentUser.role || 'user').toLowerCase();
-      document.getElementById('header-user-role').innerText = roleStr === 'superadmin' ? 'SUPERADMIN' : roleStr.toUpperCase();
+      const headerUserRoleEl = document.getElementById('header-user-role');
+      if (headerUserRoleEl) headerUserRoleEl.innerText = roleStr === 'superadmin' ? 'SUPERADMIN' : roleStr.toUpperCase();
 
       if (document.getElementById('dash-user-name')) {
         document.getElementById('dash-user-name').innerText = userName;
@@ -77,7 +79,8 @@ export function setupAuthenticatedUI() {
       const isAdminOrSuper = (roleStr === 'admin' || roleStr === 'superadmin');
       const adminDivider = document.getElementById('admin-nav-category-divider');
       if (adminDivider) adminDivider.style.display = isAdminOrSuper ? 'flex' : 'none';
-      document.getElementById('admin-nav-item').style.display = isAdminOrSuper ? 'flex' : 'none';
+      const adminNavItem = document.getElementById('admin-nav-item');
+      if (adminNavItem) adminNavItem.style.display = isAdminOrSuper ? 'flex' : 'none';
       const analyticsNav = document.getElementById('analytics-nav-item');
       if (analyticsNav) analyticsNav.style.display = isAdminOrSuper ? 'flex' : 'none';
       const logoutBtn = document.getElementById('menu-logout-btn');
@@ -351,16 +354,6 @@ export function toggleProfileCard() {
         window.switchProfileSubtab('details');
       }
     }
-
-window.openProfileFeesSection = function() {
-      navigateTo('profile', true, true);
-      if (typeof window.switchProfileSubtab === 'function') {
-        window.switchProfileSubtab('enrolled');
-      }
-      setTimeout(() => {
-        document.getElementById('profile-fees-card')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-      }, 150);
-    };
 
 export let _pendingProfileUpdatePayload = null;
 
@@ -747,26 +740,6 @@ export function renderDailyPracticeGoalUI() {
       }
 
 
-    }
-
-export function openOfficialCertificateModal() {
-      const modal = document.getElementById('official-certificate-modal');
-      if (!modal) return;
-      const stats = computeUserPracticeStreakAndStats();
-      const nameIn = document.getElementById('cert-candidate-name-input');
-      const speedIn = document.getElementById('cert-speed-score-input');
-      const accIn = document.getElementById('cert-acc-streak-input');
-      if (nameIn && !nameIn.value.trim()) {
-        nameIn.value = (portalState.currentUser && portalState.currentUser.name) ? portalState.currentUser.name : 'RP Skill Scholar';
-      }
-      if (speedIn && !speedIn.value.trim()) {
-        speedIn.value = `${stats.peakWpm > 0 ? stats.peakWpm : 85} WPM`;
-      }
-      if (accIn && !accIn.value.trim()) {
-        accIn.value = `${stats.bestAccuracy > 0 ? stats.bestAccuracy : 97.4}% | 🔥 ${stats.bestStreak}d Streak`;
-      }
-      modal.style.display = 'flex';
-      renderOfficialCertificatePreview();
     }
 
 export function renderOfficialCertificatePreview() {
@@ -1256,10 +1229,6 @@ export function stepDashboardCarousel(delta) {
       goToDashboardCarouselSlide(_dashBannerActiveSlide + Number(delta || 1));
     }
 
-export function switchDashboardBannerSlide(slideIdx) {
-      goToDashboardCarouselSlide(slideIdx);
-    }
-
 export function pauseDashboardCarouselAutoScroll() {
       if (_dashBannerCycleTimer) {
         clearInterval(_dashBannerCycleTimer);
@@ -1432,11 +1401,6 @@ export let currentModalLbCategory = 'ALL';
 export let _toppersAutoScrollTimer = null;
 
 export let _isToppersAutoScrollPaused = false;
-
-export function getRichFallbackToppersHistory() {
-      // Requirement #18: No pre-existing demo/seed data before Admin/User submits real tests
-      return [];
-    }
 
 export function filterHistoryByTimeframe(rawList, timeframe) {
       const todayStr = getLocalDateString();
@@ -1750,31 +1714,6 @@ export function renderTodayFullLeaderboardModalTable(category = 'ALL', btn = nul
       `;
     }
 
-export function handleHeatmapDatePickerChange(dateVal) {
-      if (!dateVal) return;
-      const parts = String(dateVal).split('-');
-      if (parts.length !== 3) return;
-      const yr = parseInt(parts[0], 10);
-      const mo = parseInt(parts[1], 10) - 1;
-      const yearSelect = document.getElementById('heatmap-year-select');
-      const monthSelect = document.getElementById('heatmap-month-select');
-      if (yearSelect && !isNaN(yr)) {
-        if (![...yearSelect.options].some(o => Number(o.value) === yr)) {
-          const opt = document.createElement('option');
-          opt.value = String(yr);
-          opt.innerText = `📅 ${yr}`;
-          yearSelect.appendChild(opt);
-        }
-        yearSelect.value = String(yr);
-      }
-      if (monthSelect && !isNaN(mo) && mo >= 0 && mo <= 11) {
-        monthSelect.value = String(mo);
-        monthSelect.dataset.initializedOnce = 'true';
-      }
-      window.__selectedHeatmapDateStr = dateVal;
-      renderD3WeeklyProgressHeatmap();
-    }
-
 export function resetHeatmapToTodayCalendar() {
       const now = new Date();
       const todayIso = getLocalDateString();
@@ -1930,7 +1869,7 @@ export function renderD3WeeklyProgressHeatmap() {
         const isTodayFocus = focusKey === todayKey;
         todaySummaryEl.innerHTML = isTodayFocus
           ? `<i class="fa-solid fa-calendar-day"></i> <strong>Today (${todayKey}):</strong> ${focusCount} Session(s) • Peak: ${focusSpeed} WPM${focusAcc ? ` (${focusAcc}% Acc)` : ''} • <span style="opacity:0.9;">Change Month or Date above to view Full Year</span>`
-          : `<i class="fa-solid fa-calendar-check"></i> <strong>Selected (${focusKey}):</strong> ${focusCount} Session(s) • Peak: ${focusSpeed} WPM${focusAcc ? ` (${focusAcc}% Acc)` : ''} • <a href="javascript:void(0)" onclick="resetHeatmapToTodayCalendar()" style="text-decoration:underline; font-weight:800;">Back to Today</a>`;
+          : `<i class="fa-solid fa-calendar-check"></i> <strong>Selected (${focusKey}):</strong> ${focusCount} Session(s) • Peak: ${focusSpeed} WPM${focusAcc ? ` (${focusAcc}% Acc)` : ''} • <button type="button" onclick="resetHeatmapToTodayCalendar()" style="background:none; border:none; padding:0; color:inherit; cursor:pointer; text-decoration:underline; font-weight:800; font-size:inherit;">Back to Today</button>`;
       }
 
       const filteredMonths = selectedMonthFilter === 'ALL'
@@ -2414,9 +2353,9 @@ export async function renderHelpAdminContacts(forceServerFetch = false) {
         const dispMob = escapeHtml(c.mobile);
         const dispDesig = escapeHtml(c.monitorDesignation);
         const dispDept = escapeHtml(c.department);
-        const rawEmail = String(c.email || '').replace(/'/g, "\\'");
-        const rawMob = String(c.mobile || '').replace(/'/g, "\\'");
-        const rawName = String(c.name || '').replace(/'/g, "\\'");
+        const rawEmail = escapeHtml(String(c.email || '').replace(/\\/g, '\\\\').replace(/'/g, "\\'"));
+        const rawMob = escapeHtml(String(c.mobile || '').replace(/\\/g, '\\\\').replace(/'/g, "\\'"));
+        const rawName = escapeHtml(String(c.name || '').replace(/\\/g, '\\\\').replace(/'/g, "\\'"));
         const cleanDigits = String(c.mobile || '').replace(/[^0-9]/g, '');
 
         const card = document.createElement('div');
@@ -2555,16 +2494,81 @@ export async function renderHelpAdminContacts(forceServerFetch = false) {
     }
 
 export function renderWebsiteTelegramChannelBanner() {
-      // Keep Admin Telegram Bot Auto-Alert broadcasting active in background,
-      // but never render public Telegram links/banners on student/website pages.
       const targets = [
         document.getElementById('dashboard-telegram-channel-banner'),
         document.getElementById('help-telegram-channel-banner')
       ].filter(Boolean);
+      if (targets.length === 0) return;
+
+      const cfg = window._rpTelegramChannelConfig
+        || (portalState.globalData && portalState.globalData.telegramConfig)
+        || (portalState.adminData && portalState.adminData.telegramConfig)
+        || null;
+
+      const commonLink = cfg && cfg.channelLink ? String(cfg.channelLink).trim() : '';
+      const allBatchChannels = (cfg && Array.isArray(cfg.batchChannels))
+        ? cfg.batchChannels.filter(c => c && c.enabled !== false && String(c.channelLink || '').trim())
+        : [];
+
+      const curUser = portalState.currentUser;
+      const roleLower = curUser ? String(curUser.role || '').toLowerCase() : '';
+      const isStaff = roleLower === 'admin' || roleLower === 'superadmin' || roleLower === 'instructor';
+      let userBatches = [];
+      if (curUser && !isStaff) {
+        if (typeof getUserAssignedBatchesList === 'function') {
+          userBatches = getUserAssignedBatchesList(curUser.userId, curUser.batch || '');
+        } else if (curUser.batch) {
+          userBatches = String(curUser.batch).split(',').map(s => s.trim()).filter(Boolean);
+        }
+      }
+      const userBatchSet = new Set(userBatches.map(b => b.toLowerCase()));
+      const visibleBatchChannels = isStaff
+        ? allBatchChannels
+        : allBatchChannels.filter(c => userBatchSet.has(String(c.batchName || '').trim().toLowerCase()));
+
+      if (!commonLink && visibleBatchChannels.length === 0) {
+        targets.forEach((el) => {
+          el.style.display = 'none';
+          el.innerHTML = '';
+        });
+        return;
+      }
+
+      const buttonsHtml = [
+        commonLink ? `
+          <a href="${escapeHtml(commonLink)}" target="_blank" rel="noopener noreferrer"
+             style="display:inline-flex; align-items:center; gap:7px; padding:8px 14px; border-radius:10px; background:linear-gradient(135deg, #0284c7, #0f766e); color:#fff; font-weight:800; font-size:12px; text-decoration:none; box-shadow:0 4px 12px rgba(2,132,199,0.28);">
+            <i class="fa-brands fa-telegram" style="font-size:15px;"></i> Join Common Channel
+          </a>
+        ` : '',
+        ...visibleBatchChannels.map(ch => `
+          <a href="${escapeHtml(String(ch.channelLink).trim())}" target="_blank" rel="noopener noreferrer"
+             style="display:inline-flex; align-items:center; gap:7px; padding:8px 14px; border-radius:10px; background:linear-gradient(135deg, #4f46e5, #0f766e); color:#fff; font-weight:800; font-size:12px; text-decoration:none; box-shadow:0 4px 12px rgba(79,70,229,0.25);">
+            <i class="fa-brands fa-telegram" style="font-size:15px;"></i> ${escapeHtml(String(ch.batchName || 'Batch'))} Channel
+          </a>
+        `)
+      ].filter(Boolean).join('');
+
+      const bannerMarkup = `
+        <div style="display:flex; justify-content:space-between; align-items:center; gap:12px; flex-wrap:wrap; padding:12px 16px; border-radius:14px; border:1px solid rgba(2,132,199,0.3); background:linear-gradient(135deg, rgba(30,27,75,0.06), rgba(15,118,110,0.09));">
+          <div style="display:flex; align-items:center; gap:10px; min-width:200px; flex:1;">
+            <div style="width:38px; height:38px; border-radius:11px; background:linear-gradient(135deg, #0284c7, #4f46e5); color:#fff; display:flex; align-items:center; justify-content:center; font-size:19px; flex-shrink:0;">
+              <i class="fa-brands fa-telegram"></i>
+            </div>
+            <div>
+              <div style="font-size:13px; font-weight:900; color:var(--secondary);">Official Telegram Alert Channels</div>
+              <div style="font-size:11.5px; color:var(--text-muted); font-weight:600;">Instant dictation alerts, live mock schedules &amp; batch updates.</div>
+            </div>
+          </div>
+          <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
+            ${buttonsHtml}
+          </div>
+        </div>
+      `;
 
       targets.forEach((el) => {
-        el.style.display = 'none';
-        el.innerHTML = '';
+        el.innerHTML = bannerMarkup;
+        el.style.display = 'block';
       });
     }
 window.renderWebsiteTelegramChannelBanner = renderWebsiteTelegramChannelBanner;
@@ -2595,6 +2599,7 @@ export function renderUserPerformanceChart() {
       const accuracyData = sortedHistory.map(h => parseFloat(h.AccuracyPercentage || h.accuracyPercentage || 0));
       const speedData = sortedHistory.map(h => parseFloat(h.NetSpeed || h.netSpeed || 0));
 
+      if (typeof Chart === 'undefined') return;
       if (window.myPerformanceChart instanceof Chart) {
         window.myPerformanceChart.destroy();
       }
@@ -2841,11 +2846,7 @@ export function renderAnnouncements() {
         
         let dateOnly = '';
         if (rawDate) {
-          try {
-            dateOnly = new Date(rawDate).toISOString().split('T')[0];
-          } catch (e) {
-            dateOnly = String(rawDate).split('T')[0];
-          }
+          dateOnly = formatLocalDate(rawDate) || String(rawDate).split('T')[0];
         }
 
         const formattedContent = formatTextWithUrlButtons(content);
@@ -3260,13 +3261,6 @@ export function updateTypingWizardStepPills(activeStep = 1) {
       }
     }
 
-export function setTypingExamDateToday() {
-      const dateInput = document.getElementById('typing-select-date');
-      if (!dateInput) return;
-      dateInput.value = getLocalDateString();
-      onTypingDateSelected();
-    }
-
 export let currentFeedbackPage = 1;
 
 export const ITEMS_PER_PAGE = 2;
@@ -3284,23 +3278,27 @@ export async function handleFeedbackSubmit() {
       const formattedCategory = priority && priority !== 'Normal' ? `${category} [${priority}]` : category;
       const message = rawMessage.trim();
 
-      const res = await apiCall('submitFeedback', {
-        userId: portalState.currentUser ? portalState.currentUser.userId : 'GUEST',
-        userName: portalState.currentUser ? portalState.currentUser.name : 'User',
-        category: formattedCategory,
-        message: message
-      });
-
-      if (!res || !res.success) {
-        showToast((res && res.message) || 'Could not save feedback to Google Sheets. Please try again.');
-        return;
-      }
-
-      showToast(res.message || '✅ Your feedback/query has been saved to the Support Desk!');
       const msgEl = document.getElementById('fb-message');
-      if (msgEl) msgEl.value = '';
-      currentFeedbackPage = 1;
-      loadUserFeedback();
+      try {
+        const res = await apiCall('submitFeedback', {
+          userId: portalState.currentUser ? portalState.currentUser.userId : 'GUEST',
+          userName: portalState.currentUser ? portalState.currentUser.name : 'User',
+          category: formattedCategory,
+          message: message
+        });
+
+        if (!res || !res.success) {
+          showToast((res && res.message) || 'Could not save feedback to Google Sheets. Please try again.');
+          return;
+        }
+
+        showToast(res.message || '✅ Your feedback/query has been saved to the Support Desk!');
+        currentFeedbackPage = 1;
+        loadUserFeedback();
+      } finally {
+        // Requirement #1: Always clear textbox on success OR failure
+        if (msgEl) msgEl.value = '';
+      }
     }
 
 export async function loadUserFeedback() {
@@ -3772,146 +3770,6 @@ export function autoResetAdminFiltersOnSearch(inputId) {
           break;
         }
       }
-    }
-
-export function resetAllFiltersForSearchInput(inputId) {
-      const inp = document.getElementById(inputId);
-      if (inp) inp.value = '';
-
-      switch (inputId) {
-        case 'pdf-search-input':
-          portalState.currentSubtabFilter.pdf = 'ALL';
-          window.currentPdfPage = 1;
-          if (typeof renderSubtabs === 'function') renderSubtabs('pdf');
-          if (typeof renderMaterialsList === 'function') renderMaterialsList('pdf', 'ALL');
-          break;
-        case 'pitman-search-input':
-          portalState.currentSubtabFilter.pitman = 'ALL';
-          window.currentPitmanPage = 1;
-          if (typeof renderPitmanSubtabs === 'function') renderPitmanSubtabs();
-          if (typeof renderPitmanList === 'function') renderPitmanList('ALL');
-          break;
-        case 'audio-search-input':
-          portalState.currentSubtabFilter.audio = 'ALL';
-          window.currentAudioPage = 1;
-          if (typeof renderSubtabs === 'function') renderSubtabs('audio');
-          if (typeof renderMaterialsList === 'function') renderMaterialsList('audio', 'ALL');
-          break;
-        case 'words-search':
-        case 'words-search-input': {
-          const wInp = document.getElementById('words-search');
-          if (wInp) wInp.value = '';
-          if (typeof portalState.selectedAlphabet !== 'undefined') portalState.selectedAlphabet = 'ALL';
-          window.currentWordLetter = 'ALL';
-          window.currentWordsPage = 1;
-          if (typeof buildAlphabetBar === 'function') buildAlphabetBar();
-          if (typeof renderWords === 'function') renderWords();
-          break;
-        }
-        case 'typingtest-search-input':
-          portalState.currentSubtabFilter.typingtest = 'ALL';
-          window.currentTypingTestPage = 1;
-          if (typeof filterTypingWizardPassagesDropdown === 'function') filterTypingWizardPassagesDropdown();
-          break;
-        case 'learning-exercise-search-input':
-          portalState.currentSubtabFilter.learningtyping = 'ALL';
-          window.currentLearningExercisePage = 1;
-          if (typeof renderLearningUploadedExercisesGrid === 'function') renderLearningUploadedExercisesGrid();
-          break;
-        case 'cbttest-search-input':
-          portalState.currentSubtabFilter.cbttest = 'ALL';
-          window.currentCbtTestPage = 1;
-          if (typeof renderCbtTestCatalog === 'function') renderCbtTestCatalog();
-          break;
-        case 'videocourse-search-input':
-          portalState.currentSubtabFilter.videocourse = 'ALL';
-          window.currentVideoCoursePage = 1;
-          if (typeof renderVideoCourseView === 'function') renderVideoCourseView();
-          break;
-        case 'history-search-input':
-        case 'user-history-search': {
-          const hInp = document.getElementById('history-search-input');
-          if (hInp) hInp.value = '';
-          const catEl = document.getElementById('history-type-filter') || document.getElementById('history-category-filter');
-          if (catEl) catEl.value = 'ALL';
-          portalState.currentHistoryPage = 1;
-          window.currentTestHistoryPage = 1;
-          if (typeof renderTestHistoryTable === 'function') renderTestHistoryTable();
-          break;
-        }
-        case 'admin-search-users':
-        case 'admin-user-search-input': {
-          const uInp = document.getElementById('admin-search-users');
-          if (uInp) uInp.value = '';
-          autoResetAdminFiltersOnSearch('admin-search-users');
-          portalState.currentAdminUserPage = 1;
-          renderAdminUsers();
-          break;
-        }
-        case 'admin-batch-chip-search-input': {
-          autoResetAdminFiltersOnSearch('admin-batch-chip-search-input');
-          populateAllBatchSelectDropdowns();
-          renderAdminUsers();
-          break;
-        }
-        case 'admin-search-materials':
-        case 'admin-materials-search': {
-          const mInp = document.getElementById('admin-search-materials');
-          if (mInp) mInp.value = '';
-          autoResetAdminFiltersOnSearch('admin-search-materials');
-          portalState.currentAdminMaterialPage = 1;
-          renderAdminMaterialsTable();
-          break;
-        }
-        case 'admin-search-subtabs':
-        case 'admin-subtabs-search': {
-          const sInp = document.getElementById('admin-search-subtabs');
-          if (sInp) sInp.value = '';
-          autoResetAdminFiltersOnSearch('admin-search-subtabs');
-          portalState.currentAdminSubtabPage = 1;
-          renderAdminSubtabsTable();
-          break;
-        }
-        case 'admin-search-eval-rules': {
-          autoResetAdminFiltersOnSearch('admin-search-eval-rules');
-          portalState.currentEvalRulesPage = 1;
-          renderAdminEvaluationRulesTable();
-          break;
-        }
-        case 'admin-search-leaderboard':
-        case 'admin-leaderboard-search': {
-          const lbInp = document.getElementById('admin-search-leaderboard');
-          if (lbInp) lbInp.value = '';
-          autoResetAdminFiltersOnSearch('admin-search-leaderboard');
-          portalState.currentAdminLeaderboardPage = 1;
-          renderAdminLeaderboard();
-          break;
-        }
-        case 'admin-search-logs':
-        case 'admin-logs-search': {
-          const lgInp = document.getElementById('admin-search-logs');
-          if (lgInp) lgInp.value = '';
-          autoResetAdminFiltersOnSearch('admin-search-logs');
-          portalState.logsPage = 1;
-          renderAdminLogs();
-          break;
-        }
-        case 'admin-search-feedback':
-        case 'admin-feedback-search': {
-          const fbInp = document.getElementById('admin-search-feedback');
-          if (fbInp) fbInp.value = '';
-          autoResetAdminFiltersOnSearch('admin-search-feedback');
-          portalState.currentAdminFeedbackPage = 1;
-          renderAdminFeedback();
-          break;
-        }
-        case 'admin-batch-discussion-search': {
-          autoResetAdminFiltersOnSearch('admin-batch-discussion-search');
-          renderAdminBatchDiscussionBoard();
-          break;
-        }
-      }
-      showToast('🔄 All filters reset to ALL — searching across 100% of records.');
     }
 
 export function bindUniversalSearchIconResetButtons() {

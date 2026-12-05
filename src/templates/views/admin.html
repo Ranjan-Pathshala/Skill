@@ -2303,36 +2303,76 @@
               </div>
             </div>
 
-            <!-- 2. Telegram Channel Link Setup, Auto-Data Bot Broadcaster & 90-Day Sheet Archival -->
+            <!-- 2. Telegram Channels (Common + Per-Batch) & Auto-Data Broadcaster -->
             <div id="admin-enterprise-webhook-panel" style="background: var(--background); border: 1px solid var(--border); border-radius: 12px; padding: 14px;">
-              <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 8px;">
+              <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 10px;">
                 <div style="font-size: 13.5px; font-weight: 900; color: var(--secondary);">
-                  <i class="fa-brands fa-telegram" style="color: #0284c7;"></i> 2. Official Telegram Channel Link &amp; Auto-Data Broadcaster
+                  <i class="fa-brands fa-telegram" style="color: #0284c7;"></i> 2. Official Telegram Channels (Common + Per-Batch) &amp; Auto-Broadcaster
                 </div>
                 <span id="suite-telegram-auto-badge" style="font-size: 10px; font-weight: 900; padding: 2px 8px; border-radius: 999px; background: rgba(16,185,129,0.15); color: #059669; border: 1px solid rgba(16,185,129,0.35);">
                   ⚡ AUTO-DISPATCH ACTIVE
                 </span>
               </div>
-              <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-bottom: 6px;">
-                <input type="url" id="suite-telegram-channel-link" class="form-control" style="font-size: 11.5px;" placeholder="🔗 Telegram Channel Link (https://t.me/yourchannel)">
-                <input type="text" id="suite-telegram-chat-id" class="form-control" style="font-size: 11.5px;" placeholder="🆔 Channel/Group ID (@channel or -100...)">
+
+              <!-- Common Channel + Bot Token Config -->
+              <div style="background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 10px; margin-bottom: 10px;">
+                <div style="font-size: 11.5px; font-weight: 800; color: #0284c7; margin-bottom: 6px;">
+                  <i class="fa-solid fa-globe"></i> Common Telegram Channel (All Students &amp; General Alerts)
+                </div>
+                <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 6px; margin-bottom: 6px;">
+                  <input type="url" id="suite-telegram-channel-link" class="form-control" style="font-size: 11.5px;" placeholder="🔗 Common Channel Link (https://t.me/yourchannel)">
+                  <input type="text" id="suite-telegram-chat-id" class="form-control" style="font-size: 11.5px;" placeholder="🆔 Channel/Group ID (@channel or -100...)">
+                </div>
+                <div style="display: flex; gap: 6px; flex-wrap: wrap; align-items: center;">
+                  <input type="password" id="suite-telegram-bot-token" class="form-control" style="flex: 1; min-width: 180px; font-size: 11.5px;" placeholder="🤖 Telegram Bot Token (123456:ABC-DEF...)">
+                  <button type="button" id="suite-telegram-save-btn" class="btn btn-primary btn-sm" style="background: #0f766e; border-color: #0f766e; white-space: nowrap;" onclick="saveAdminTelegramChannelConfig()">
+                    <i class="fa-solid fa-floppy-disk"></i> Save Common &amp; Bot
+                  </button>
+                  <button type="button" id="suite-telegram-cancel-edit-btn" class="btn btn-secondary btn-sm" style="display: none; white-space: nowrap;" onclick="if(typeof window.cancelEditAdminTelegramChannelConfig==='function') window.cancelEditAdminTelegramChannelConfig()">
+                    Cancel
+                  </button>
+                </div>
+                <div id="suite-telegram-saved-config-box" style="margin-top: 8px;"></div>
               </div>
-              <div style="display: grid; grid-template-columns: 1fr auto auto; gap: 6px; margin-bottom: 8px; align-items: center;">
-                <input type="password" id="suite-telegram-bot-token" class="form-control" style="font-size: 11.5px;" placeholder="🤖 Telegram Bot Token (123456:ABC-DEF...)">
-                <button type="button" id="suite-telegram-save-btn" class="btn btn-primary btn-sm" style="background: #0f766e; border-color: #0f766e; white-space: nowrap;" onclick="saveAdminTelegramChannelConfig()">
-                  <i class="fa-solid fa-floppy-disk"></i> Save Channel &amp; Bot
-                </button>
-                <button type="button" id="suite-telegram-cancel-edit-btn" class="btn btn-secondary btn-sm" style="display: none; white-space: nowrap;" onclick="if(typeof window.cancelEditAdminTelegramChannelConfig==='function') window.cancelEditAdminTelegramChannelConfig()">
-                  Cancel
-                </button>
+
+              <!-- Per-Batch Telegram Channels Config -->
+              <div style="background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 10px; margin-bottom: 10px;">
+                <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 6px;">
+                  <span style="font-size: 11.5px; font-weight: 800; color: #4f46e5;">
+                    <i class="fa-solid fa-layer-group"></i> Batch-Specific Telegram Channels (Separate Channel Per Batch)
+                  </span>
+                  <span style="font-size: 10.5px; color: var(--text-muted); font-weight: 600;">Batch uploads &amp; notices auto-route to each batch's own channel</span>
+                </div>
+                <input type="hidden" id="suite-telegram-batch-edit-id" value="">
+                <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(155px, 1fr)); gap: 6px; margin-bottom: 6px;">
+                  <select id="suite-telegram-batch-select" class="form-control" style="font-size: 11.5px; font-weight: 700;">
+                    <option value="">-- Select Batch --</option>
+                  </select>
+                  <input type="url" id="suite-telegram-batch-link" class="form-control" style="font-size: 11.5px;" placeholder="🔗 Batch Channel Link (https://t.me/...)">
+                  <input type="text" id="suite-telegram-batch-chat-id" class="form-control" style="font-size: 11.5px;" placeholder="🆔 Chat ID (@batch or -100...)">
+                </div>
+                <div style="display: flex; gap: 6px; flex-wrap: wrap; align-items: center;">
+                  <button type="button" id="suite-telegram-batch-save-btn" class="btn btn-primary btn-sm" style="background: #4f46e5; border-color: #4f46e5; white-space: nowrap;" onclick="saveAdminBatchTelegramChannel()">
+                    <i class="fa-solid fa-plus"></i> Save Batch Channel
+                  </button>
+                  <button type="button" id="suite-telegram-batch-cancel-btn" class="btn btn-secondary btn-sm" style="display: none; white-space: nowrap;" onclick="cancelEditAdminBatchTelegramChannel()">
+                    Cancel
+                  </button>
+                </div>
+                <div id="suite-telegram-batch-channels-list" style="margin-top: 8px; display: flex; flex-direction: column; gap: 6px;"></div>
               </div>
-              <div id="suite-telegram-saved-config-box" style="margin-bottom: 8px;"></div>
+
               <label style="display: flex; align-items: center; gap: 6px; font-size: 11px; font-weight: 700; color: var(--secondary); margin-bottom: 8px; cursor: pointer;">
                 <input type="checkbox" id="suite-telegram-auto-send-toggle" checked onchange="saveAdminTelegramChannelConfig(true)">
-                <span>Automatically send New Study Uploads, Live Scheduled Exams, Notices, Homework &amp; Fee Receipts to Telegram Channel</span>
+                <span>Automatically send New Study Uploads, Live Scheduled Exams, Notices, Homework &amp; Fee Receipts to Telegram Channels</span>
               </label>
+
               <div style="display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 8px;">
-                <input type="text" id="suite-telegram-msg" class="form-control" style="flex: 1; font-size: 12px; padding: 6px 10px;" placeholder="📢 Live Shorthand Dictation starts at 7:00 PM!">
+                <select id="suite-telegram-broadcast-target" class="form-control" style="max-width: 210px; font-size: 11.5px; font-weight: 700;">
+                  <option value="COMMON">🌐 Common Channel</option>
+                  <option value="ALL_CHANNELS">📡 All Channels (Common + Batches)</option>
+                </select>
+                <input type="text" id="suite-telegram-msg" class="form-control" style="flex: 1; min-width: 180px; font-size: 12px; padding: 6px 10px;" placeholder="📢 Live Shorthand Dictation starts at 7:00 PM!">
                 <button type="button" class="btn btn-primary btn-sm" style="background: #0284c7; border-color: #0284c7; white-space: nowrap;" onclick="dispatchTelegramBatchAlert()">
                   <i class="fa-solid fa-paper-plane"></i> Broadcast Now
                 </button>

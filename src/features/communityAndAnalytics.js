@@ -272,18 +272,18 @@ window.syncAdminValidityDatePreview = function() {
         const days = parseInt(daysSel.value, 10);
         if (!isNaN(days) && days > 0) {
             const d = new Date(Date.now() + days * 86400000);
-            dateInp.value = d.toISOString().slice(0, 10);
+            dateInp.value = getLocalDateString(d);
         } else if (days === 0) {
-            dateInp.value = new Date(Date.now() - 86400000).toISOString().slice(0, 10);
+            dateInp.value = getLocalDateString(new Date(Date.now() - 86400000));
         }
     };
 
 window.adminApplyEnrollmentValidity = async function() {
         const targetVal = document.getElementById('admin-validity-target-select')?.value || 'ALL_STUDENTS';
         const daysVal = parseInt(document.getElementById('admin-validity-days-select')?.value || '90', 10);
-        const customDate = document.getElementById('admin-validity-custom-date')?.value || new Date(Date.now() + Math.max(0, daysVal) * 86400000).toISOString().slice(0, 10);
+        const customDate = document.getElementById('admin-validity-custom-date')?.value || getLocalDateString(new Date(Date.now() + Math.max(0, daysVal) * 86400000));
         const autoFreeTier = document.getElementById('admin-validity-auto-freetier-chk') ? document.getElementById('admin-validity-auto-freetier-chk').checked : true;
-        const todayIso = (typeof getLocalDateString === 'function') ? getLocalDateString() : new Date().toISOString().slice(0, 10);
+        const todayIso = getLocalDateString();
         const isExpiredNow = daysVal === 0 || (customDate && customDate < todayIso);
         const label = isExpiredNow ? `Expired (${customDate}) → RP-Trail` : `Valid till ${customDate} (+${daysVal}d)`;
 
@@ -401,18 +401,6 @@ window.triggerAdminSendWeeklyReportToAllNow = async function() {
         } catch (e) {}
         if (statusEl) statusEl.innerHTML = '<span style="color:#059669; font-weight:800;">✅ Weekly Progress Reports queued &amp; dispatched to all students/parents!</span>';
         if (typeof showToast === 'function') showToast('📤 Weekly Progress Reports dispatched to all students & parents!', 'success');
-    };
-
-window.openSubscriptionEnrollmentManagerModal = function() {
-        window.checkAndRenderSubscriptionExpiryAutomation();
-        const banner = document.getElementById('subscription-expiry-reminder-banner') || document.getElementById('subscription-expiry-automation-banner');
-        if (banner) {
-            banner.style.display = 'flex';
-            banner.scrollIntoView({ behavior: 'smooth', block: 'center' });
-        }
-        if (typeof showToast === 'function') {
-            showToast('🎓 Active Batch Enrollment Valid — Weekly Progress & Exam Access Verified!', 'success');
-        }
     };
 
 window.closeParentWeeklySummaryModal = function() {
@@ -1078,57 +1066,6 @@ window.exportAdminMonthlyAttendanceMatrixCSV = function() {
         URL.revokeObjectURL(url);
     };
 
-window.triggerOneClickGoogleDriveBackup = async function() {
-        const btn = document.getElementById('btn-gdrive-snapshot-backup');
-        if (btn) {
-            btn.disabled = true;
-            btn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Creating Drive Snapshot...';
-        }
-        try {
-            if (typeof window.apiCall === 'function') {
-                const res = await window.apiCall('createSpreadsheetBackup', {});
-                if (res && res.success) {
-                    if (typeof showToast === 'function') showToast(`Backup created: ${res.backupName || 'RP_Skill_Backup'}`, 'success');
-                } else {
-                    if (typeof showToast === 'function') showToast((res && res.message) || 'Snapshot request sent to Cloud Server', 'info');
-                }
-            }
-        } catch (err) {
-            if (typeof showToast === 'function') showToast('Triggered Google Drive Snapshot Backup on Cloud Server', 'info');
-        } finally {
-            if (btn) {
-                btn.disabled = false;
-                btn.innerHTML = '<i class="fab fa-google-drive"></i> 1-Click Drive Snapshot Backup';
-            }
-        }
-    };
-
-window.triggerAdminBatchDigestEmailNow = async function(period) {
-        try {
-            if (typeof window.apiCall === 'function') {
-                const res = await window.apiCall('sendBatchDigestEmail', { period: period || 'daily' });
-                if (typeof showToast === 'function') {
-                    showToast((res && res.message) || `Dispatched ${period || 'daily'} batch progress digest email!`, res && res.success ? 'success' : 'info');
-                }
-            }
-        } catch (err) {
-            if (typeof showToast === 'function') showToast('Batch Progress Digest Email request dispatched to Cloud Server', 'info');
-        }
-    };
-
-window.configureAutomatedDailyDigestTrigger = async function() {
-        try {
-            if (typeof window.apiCall === 'function') {
-                const res = await window.apiCall('setupDailyDigestTrigger', { hour: 0, minute: 0, second: 1, timeLabel: '00:00:01 AM', period: 'daily' });
-                if (typeof showToast === 'function') {
-                    showToast((res && res.message) || 'Scheduled daily 00:00:01 AM Batch Progress Digest Trigger for Admin, Superadmin & Batch Monitors!', 'success');
-                }
-            }
-        } catch (err) {
-            if (typeof showToast === 'function') showToast('Daily 00:00:01 AM Trigger configured on Cloud Server', 'info');
-        }
-    };
-
 onWindowLoad(() => {
         setTimeout(() => {
             window.renderWeeklyStudyPlanner();
@@ -1408,42 +1345,6 @@ window.submitInlineOutlineRequestAnswer = async function(requestId) {
     }
   };
 
-window.postShorthandDoubtWord = async function() {
-    const inp = document.getElementById('doubt-wall-new-word');
-    const val = inp ? inp.value.trim() : '';
-    if (!val) {
-      if (typeof showToast === 'function') showToast('⚠️ Enter a word or phrase to post on the Shorthand Doubt Wall.');
-      return;
-    }
-    const checkResult = await window.checkAndSubmitWordOutlineRequest(val, 'Batch Shorthand Doubt Wall');
-    if (checkResult && checkResult.exists) {
-      return;
-    }
-    const uName = (window.currentUser && (window.currentUser.name || window.currentUser.userId)) || 'Batch Student';
-    const bName = window.currentDashboardMonitoredBatch || (window.currentUser && window.currentUser.batch) || 'Active Batch';
-    window.__enterpriseSuiteState.doubtWallItems.unshift({
-      id: 'dw-' + Date.now(),
-      word: val,
-      author: uName,
-      batch: bName,
-      replies: [{ by: 'Server Outline Request Logged', note: 'Word verified not in Words & Outlines library and forwarded to Faculty/Server.' }]
-    });
-    if (inp) inp.value = '';
-    window.renderBatchShorthandDoubtWall();
-  };
-
-window.replyShorthandDoubtWord = function(idx) {
-    const inp = document.getElementById('doubt-reply-input-' + idx);
-    const val = inp ? inp.value.trim() : '';
-    if (!val) return;
-    const item = window.__enterpriseSuiteState.doubtWallItems[idx];
-    if (!item) return;
-    const uName = (window.currentUser && (window.currentUser.name || window.currentUser.userId)) || 'Batch Monitor';
-    item.replies.push({ by: uName, note: val });
-    window.renderBatchShorthandDoubtWall();
-    if (typeof showToast === 'function') showToast('✅ Pitman stroke solution added!');
-  };
-
 window._activeImmersiveLocks = new Set();
 
 const MEDIA_VIEWER_LOCK_KEYS = new Set(['pdf-modal', 'image-modal', 'reference-video', 'universal-media', 'reader-modal']);
@@ -1584,15 +1485,14 @@ onDomReady(function() {
 
 window.syncTelegramConfigInputsFromState = function(cfgObj) {
     const cfg = cfgObj || window._rpTelegramChannelConfig || null;
-    const linkEl = document.getElementById('suite-telegram-channel-link');
-    const chatEl = document.getElementById('suite-telegram-chat-id');
     const tokEl = document.getElementById('suite-telegram-bot-token');
     const autoEl = document.getElementById('suite-telegram-auto-send-toggle');
-    if (linkEl && document.activeElement !== linkEl) {
-      linkEl.value = (cfg && cfg.channelLink) ? String(cfg.channelLink) : '';
-    }
-    if (chatEl && document.activeElement !== chatEl) {
-      chatEl.value = (cfg && cfg.chatId) ? String(cfg.chatId) : '';
+    // Never auto-refill typed link/chat inputs unless explicitly editing (#1)
+    if (!window._isEditingTelegramConfig) {
+      const linkEl = document.getElementById('suite-telegram-channel-link');
+      const chatEl = document.getElementById('suite-telegram-chat-id');
+      if (linkEl && document.activeElement !== linkEl) linkEl.value = '';
+      if (chatEl && document.activeElement !== chatEl) chatEl.value = '';
     }
     if (tokEl && document.activeElement !== tokEl) {
       tokEl.value = '';
@@ -1605,20 +1505,51 @@ window.syncTelegramConfigInputsFromState = function(cfgObj) {
     }
   };
 
+window.populateTelegramBatchDropdowns = function() {
+    const cfg = window._rpTelegramChannelConfig || {};
+    const batchChannels = Array.isArray(cfg.batchChannels) ? cfg.batchChannels : [];
+    const batches = typeof getInstituteBatchesList === 'function' ? getInstituteBatchesList() : ['RP-Trail'];
+
+    const batchSel = document.getElementById('suite-telegram-batch-select');
+    if (batchSel) {
+      const prev = batchSel.value || '';
+      const allBatchNames = Array.from(new Set([...batches, ...batchChannels.map(c => c.batchName).filter(Boolean)]));
+      batchSel.innerHTML = `<option value="">-- Select Batch --</option>` +
+        allBatchNames.map(b => `<option value="${escapeHtml(b)}">👥 ${escapeHtml(b)}</option>`).join('');
+      if ([...batchSel.options].some(o => o.value === prev)) batchSel.value = prev;
+    }
+
+    const targetSel = document.getElementById('suite-telegram-broadcast-target');
+    if (targetSel) {
+      const prevT = targetSel.value || 'COMMON';
+      const batchOpts = batchChannels
+        .filter(c => c && c.batchName && (c.chatId || c.channelLink))
+        .map(c => `<option value="BATCH:${escapeHtml(c.batchName)}">🎯 Batch: ${escapeHtml(c.batchName)}</option>`)
+        .join('');
+      targetSel.innerHTML =
+        `<option value="COMMON">🌐 Common Channel</option>` +
+        `<option value="ALL_CHANNELS">📡 All Channels (Common + Batches)</option>` +
+        batchOpts;
+      if ([...targetSel.options].some(o => o.value === prevT)) targetSel.value = prevT;
+    }
+  };
+
 window.renderSavedTelegramConfigSummary = function() {
     const box = document.getElementById('suite-telegram-saved-config-box');
+    const batchListBox = document.getElementById('suite-telegram-batch-channels-list');
     const badgeEl = document.getElementById('suite-telegram-auto-badge');
     const autoEl = document.getElementById('suite-telegram-auto-send-toggle');
     let cfg = window._rpTelegramChannelConfig || null;
     const srv = (portalState.adminData && portalState.adminData.telegramConfig)
       || (portalState.globalData && portalState.globalData.telegramConfig)
       || null;
-    if (srv && (srv.channelLink || srv.chatId || srv.hasBotToken || srv.botTokenConfigured)) {
+    if (srv && (srv.channelLink || srv.chatId || srv.hasBotToken || srv.botTokenConfigured || (Array.isArray(srv.batchChannels) && srv.batchChannels.length > 0))) {
       cfg = {
-        channelLink: String(srv.channelLink || (cfg && cfg.channelLink) || '').trim(),
-        chatId: String(srv.chatId || (cfg && cfg.chatId) || '').trim(),
+        channelLink: String(srv.channelLink ?? (cfg && cfg.channelLink) ?? '').trim(),
+        chatId: String(srv.chatId ?? (cfg && cfg.chatId) ?? '').trim(),
         hasBotToken: Boolean(srv.hasBotToken || srv.botTokenConfigured || (cfg && cfg.hasBotToken)),
         autoSendEnabled: srv.autoSendEnabled !== undefined ? Boolean(srv.autoSendEnabled) : (cfg ? cfg.autoSendEnabled !== false : true),
+        batchChannels: Array.isArray(srv.batchChannels) ? srv.batchChannels : (cfg && Array.isArray(cfg.batchChannels) ? cfg.batchChannels : []),
         updatedAt: srv.updatedAt || (cfg && cfg.updatedAt) || ''
       };
       window._rpTelegramChannelConfig = cfg;
@@ -1637,37 +1568,74 @@ window.renderSavedTelegramConfigSummary = function() {
       badgeEl.style.color = autoEnabled ? '#059669' : 'var(--text-muted)';
     }
 
-    // Always keep saved Telegram Channel Link & Chat ID visible in the Admin Panel inputs
     window.syncTelegramConfigInputsFromState(cfg);
+    window.populateTelegramBatchDropdowns();
 
-    if (!box) return;
-    if (!cfg || (!cfg.channelLink && !cfg.chatId && !cfg.hasBotToken)) {
-      box.innerHTML = `<div style="padding:8px 10px; border-radius:8px; border:1px dashed var(--border); font-size:11px; color:var(--text-muted);">No Telegram Channel / Bot saved yet. Enter Channel Link, Chat ID, and Bot Token above, then click <strong>Save Channel &amp; Bot</strong>.</div>`;
-      return;
+    if (box) {
+      if (!cfg || (!cfg.channelLink && !cfg.chatId && !cfg.hasBotToken)) {
+        box.innerHTML = `<div style="padding:10px 12px; border-radius:10px; border:1px dashed var(--border); font-size:11.5px; color:var(--text-muted); background:var(--bg);">No Common Telegram Channel saved yet. Enter Channel Link, Chat ID, and Bot Token above, then click <strong>Save Common &amp; Bot</strong>.</div>`;
+      } else {
+        const safeLink = cfg.channelLink ? escapeHtml(cfg.channelLink) : '';
+        const safeChat = cfg.chatId ? escapeHtml(cfg.chatId) : '-';
+        const tokenBadge = cfg.hasBotToken
+          ? `<span style="color:#059669; font-weight:800; background:rgba(16,185,129,0.12); padding:2px 7px; border-radius:999px; font-size:10.5px;">🔒 Bot Active</span>`
+          : `<span style="color:#d97706; font-weight:800; background:rgba(245,158,11,0.14); padding:2px 7px; border-radius:999px; font-size:10.5px;">⚠️ Bot Token Missing</span>`;
+
+        box.innerHTML = `
+          <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap; padding:10px 12px; border-radius:10px; border:1px solid rgba(2,132,199,0.35); background:linear-gradient(135deg, rgba(2,132,199,0.08), rgba(15,118,110,0.06)); font-size:11.5px;">
+            <div style="min-width:200px; flex:1; line-height:1.55;">
+              <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap; margin-bottom:2px;">
+                <span style="font-weight:900; color:#0284c7;"><i class="fa-solid fa-globe"></i> Common Channel</span>
+                ${tokenBadge}
+              </div>
+              <div style="word-break:break-all;"><strong>Link:</strong> ${safeLink ? `<a href="${safeLink}" target="_blank" rel="noopener noreferrer" style="color:#0284c7; font-weight:700; text-decoration:underline;">${safeLink}</a>` : '<span style="color:var(--text-muted);">Not set</span>'}</div>
+              <div><strong>Chat ID:</strong> <code class="mono-num" style="background:var(--surface); padding:1px 6px; border-radius:5px; border:1px solid var(--border);">${safeChat}</code></div>
+            </div>
+            <div style="display:flex; gap:6px; flex-wrap:wrap; align-items:center;">
+              <button type="button" class="btn btn-primary btn-sm" style="padding:5px 11px; font-size:11px; background:#0284c7; border-color:#0284c7;" onclick="window.editAdminTelegramChannelConfig()">
+                <i class="fa-solid fa-pen-to-square"></i> Edit
+              </button>
+              <button type="button" class="btn btn-danger btn-sm" style="padding:5px 11px; font-size:11px;" onclick="window.clearAdminTelegramChannelConfig()">
+                <i class="fa-solid fa-trash-can"></i> Delete
+              </button>
+            </div>
+          </div>
+        `;
+      }
     }
 
-    const safeLink = cfg.channelLink ? escapeHtml(cfg.channelLink) : '';
-    const safeChat = cfg.chatId ? escapeHtml(cfg.chatId) : '-';
-    const tokenBadge = cfg.hasBotToken
-      ? `<span style="color:#059669; font-weight:800;">🔒 Configured on Server</span>`
-      : `<span style="color:#d97706; font-weight:700;">Not Set</span>`;
-
-    box.innerHTML = `
-      <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap; padding:8px 10px; border-radius:8px; border:1px solid rgba(2,132,199,0.3); background:rgba(2,132,199,0.06); font-size:11.5px;">
-        <div style="min-width:180px; flex:1; line-height:1.45;">
-          <div><strong>Saved Channel:</strong> ${safeLink ? `<a href="${safeLink}" target="_blank" rel="noopener noreferrer" style="color:#0284c7; text-decoration:underline; word-break:break-all;">${safeLink}</a>` : '<span style="color:var(--text-muted);">-</span>'}</div>
-          <div><strong>Chat ID:</strong> <code class="mono-num">${safeChat}</code> · <strong>Bot Token:</strong> ${tokenBadge}</div>
-        </div>
-        <div style="display:flex; gap:6px; flex-wrap:wrap;">
-          <button type="button" class="btn btn-primary btn-sm" style="padding:4px 10px; font-size:11px;" onclick="window.editAdminTelegramChannelConfig()">
-            <i class="fa-solid fa-pen-to-square"></i> Edit Telegram
-          </button>
-          <button type="button" class="btn btn-danger btn-sm" style="padding:4px 10px; font-size:11px;" onclick="window.clearAdminTelegramChannelConfig()">
-            <i class="fa-solid fa-trash-can"></i> Clear
-          </button>
-        </div>
-      </div>
-    `;
+    if (batchListBox) {
+      const batchChannels = (cfg && Array.isArray(cfg.batchChannels)) ? cfg.batchChannels : [];
+      if (batchChannels.length === 0) {
+        batchListBox.innerHTML = `<div style="padding:9px 12px; border-radius:10px; border:1px dashed var(--border); font-size:11px; color:var(--text-muted); background:var(--bg);">No batch-specific Telegram channels configured yet. Select a batch above to link its dedicated Telegram channel or group.</div>`;
+      } else {
+        batchListBox.innerHTML = batchChannels.map(ch => {
+          const cid = escapeHtml(String(ch.id || ''));
+          const safeIdJs = String(ch.id || '').replace(/'/g, "\\'");
+          const bName = escapeHtml(String(ch.batchName || 'Batch'));
+          const link = String(ch.channelLink || '').trim();
+          const safeLink = escapeHtml(link);
+          const chatId = escapeHtml(String(ch.chatId || '-'));
+          return `
+            <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap; padding:9px 12px; border-radius:10px; border:1px solid rgba(79,70,229,0.28); background:linear-gradient(135deg, rgba(79,70,229,0.06), rgba(13,148,136,0.05)); font-size:11.5px;">
+              <div style="min-width:190px; flex:1; line-height:1.5;">
+                <div style="font-weight:900; color:#4f46e5;"><i class="fa-solid fa-layer-group"></i> ${bName}</div>
+                <div style="word-break:break-all;"><strong>Link:</strong> ${safeLink ? `<a href="${safeLink}" target="_blank" rel="noopener noreferrer" style="color:#0284c7; font-weight:700; text-decoration:underline;">${safeLink}</a>` : '<span style="color:var(--text-muted);">-</span>'}</div>
+                <div><strong>Chat ID:</strong> <code class="mono-num" style="background:var(--surface); padding:1px 6px; border-radius:5px; border:1px solid var(--border);">${chatId}</code></div>
+              </div>
+              <div style="display:flex; gap:6px; flex-wrap:wrap; align-items:center;">
+                <button type="button" class="btn btn-primary btn-sm" style="padding:4px 10px; font-size:11px; background:#4f46e5; border-color:#4f46e5;" onclick="window.editAdminBatchTelegramChannel('${safeIdJs}')">
+                  <i class="fa-solid fa-pen-to-square"></i> Edit
+                </button>
+                <button type="button" class="btn btn-danger btn-sm" style="padding:4px 10px; font-size:11px;" onclick="window.deleteAdminBatchTelegramChannel('${safeIdJs}')">
+                  <i class="fa-solid fa-trash-can"></i> Delete
+                </button>
+              </div>
+            </div>
+          `;
+        }).join('');
+      }
+    }
   };
 
 window.editAdminTelegramChannelConfig = function() {
@@ -1692,44 +1660,58 @@ window.editAdminTelegramChannelConfig = function() {
         : '🤖 Telegram Bot Token (123456:ABC-DEF...)';
     }
     if (autoEl && typeof cfg.autoSendEnabled === 'boolean') autoEl.checked = cfg.autoSendEnabled;
-    if (saveBtn) saveBtn.innerHTML = '<i class="fa-solid fa-check"></i> Update Channel &amp; Bot';
+    if (saveBtn) saveBtn.innerHTML = '<i class="fa-solid fa-check"></i> Update Common &amp; Bot';
     if (cancelBtn) cancelBtn.style.display = 'inline-flex';
     if (linkEl) {
       linkEl.focus();
       linkEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
     }
-    if (typeof showToast === 'function') showToast('✏️ Loaded saved Telegram config into fields. Update and click Save.');
+    if (typeof showToast === 'function') showToast('✏️ Loaded Common Telegram config into fields. Update and click Save.');
   };
 
 window.cancelEditAdminTelegramChannelConfig = function() {
     window._isEditingTelegramConfig = false;
+    const linkEl = document.getElementById('suite-telegram-channel-link');
+    const chatEl = document.getElementById('suite-telegram-chat-id');
+    const tokEl = document.getElementById('suite-telegram-bot-token');
     const saveBtn = document.getElementById('suite-telegram-save-btn');
     const cancelBtn = document.getElementById('suite-telegram-cancel-edit-btn');
+    if (linkEl) linkEl.value = '';
+    if (chatEl) chatEl.value = '';
+    if (tokEl) tokEl.value = '';
     window.syncTelegramConfigInputsFromState(window._rpTelegramChannelConfig || null);
-    if (saveBtn) saveBtn.innerHTML = '<i class="fa-solid fa-floppy-disk"></i> Save Channel &amp; Bot';
+    if (saveBtn) saveBtn.innerHTML = '<i class="fa-solid fa-floppy-disk"></i> Save Common &amp; Bot';
     if (cancelBtn) cancelBtn.style.display = 'none';
   };
 
 window.clearAdminTelegramChannelConfig = function(skipConfirm = false) {
     if (!skipConfirm && typeof window.rpConfirmDelete === 'function') {
-      window.rpConfirmDelete('Clear Telegram Config?', 'Remove the saved Telegram Channel Link, Chat ID, and Bot configuration?', () => window.clearAdminTelegramChannelConfig(true));
+      window.rpConfirmDelete('Delete Common Telegram Channel?', 'Remove the saved Common Telegram Channel Link and Chat ID? (Batch channels remain preserved unless deleted separately.)', () => window.clearAdminTelegramChannelConfig(true));
       return;
     }
     window._isEditingTelegramConfig = false;
-    const emptyCfg = { channelLink: '', chatId: '', hasBotToken: false, autoSendEnabled: false, updatedAt: new Date().toISOString() };
-    window._rpTelegramChannelConfig = emptyCfg;
-    if (portalState.adminData) portalState.adminData.telegramConfig = { ...emptyCfg };
-    if (portalState.globalData) portalState.globalData.telegramConfig = { ...emptyCfg };
-    try { localStorage.removeItem('rp_telegram_channel_config_v1'); } catch (e) {}
+    const prev = window._rpTelegramChannelConfig || {};
+    const nextCfg = {
+      channelLink: '',
+      chatId: '',
+      hasBotToken: Boolean(prev.hasBotToken),
+      autoSendEnabled: prev.autoSendEnabled !== false,
+      batchChannels: Array.isArray(prev.batchChannels) ? prev.batchChannels : [],
+      updatedAt: new Date().toISOString()
+    };
+    window._rpTelegramChannelConfig = nextCfg;
+    if (portalState.adminData) portalState.adminData.telegramConfig = { ...nextCfg };
+    if (portalState.globalData) portalState.globalData.telegramConfig = { ...nextCfg };
+    try { localStorage.setItem('rp_telegram_channel_config_v1', JSON.stringify(nextCfg)); } catch (e) {}
     if (typeof apiCall === 'function') {
       apiCall('saveTelegramWebhookConfig', {
-        batchName: window.currentDashboardMonitoredBatch || 'RP-Trail',
-        botToken: '',
-        chatId: '',
+        deleteCommonChannel: true,
         channelLink: '',
-        autoSendEnabled: false,
-        clearConfig: true
-      }, true);
+        chatId: '',
+        autoSendEnabled: nextCfg.autoSendEnabled
+      }, true).then((res) => {
+        if (res && res.telegramConfig) window.hydrateTelegramConfigFromServer(res.telegramConfig);
+      });
     }
     window.cancelEditAdminTelegramChannelConfig();
     window.renderSavedTelegramConfigSummary();
@@ -1737,8 +1719,138 @@ window.clearAdminTelegramChannelConfig = function(skipConfirm = false) {
       window.renderWebsiteTelegramChannelBanner();
     }
     const stEl = document.getElementById('suite-telegram-status');
-    if (stEl) stEl.innerHTML = '🗑️ Telegram configuration cleared.';
-    if (typeof showToast === 'function') showToast('🗑️ Saved Telegram configuration cleared.');
+    if (stEl) stEl.innerHTML = '🗑️ Common Telegram channel removed.';
+    if (typeof showToast === 'function') showToast('🗑️ Common Telegram channel deleted.');
+  };
+
+window.saveAdminBatchTelegramChannel = async function() {
+    const editIdEl = document.getElementById('suite-telegram-batch-edit-id');
+    const batchSel = document.getElementById('suite-telegram-batch-select');
+    const linkEl = document.getElementById('suite-telegram-batch-link');
+    const chatEl = document.getElementById('suite-telegram-batch-chat-id');
+    const stEl = document.getElementById('suite-telegram-status');
+
+    const editId = ((editIdEl || {}).value || '').trim();
+    const batchName = ((batchSel || {}).value || '').trim();
+    const channelLink = ((linkEl || {}).value || '').trim();
+    const chatId = ((chatEl || {}).value || '').trim();
+
+    if (!batchName) {
+      if (typeof showToast === 'function') showToast('⚠️ Please select a batch first.');
+      return;
+    }
+    if (!channelLink && !chatId) {
+      if (typeof showToast === 'function') showToast('⚠️ Enter the Batch Telegram Channel Link or Chat ID.');
+      return;
+    }
+
+    if (stEl) stEl.innerHTML = '<span class="mini-spin"></span> Saving batch Telegram channel...';
+    let res = null;
+    try {
+      if (typeof apiCall === 'function') {
+        res = await apiCall('saveTelegramWebhookConfig', {
+          upsertBatchChannel: {
+            id: editId || ('TGCH-' + Date.now()),
+            batchName,
+            label: batchName,
+            channelLink,
+            chatId,
+            enabled: true
+          }
+        }, true);
+      }
+      if (res && res.telegramConfig) {
+        window.hydrateTelegramConfigFromServer(res.telegramConfig);
+      } else {
+        const cur = window._rpTelegramChannelConfig || { channelLink: '', chatId: '', hasBotToken: false, autoSendEnabled: true, batchChannels: [] };
+        const list = Array.isArray(cur.batchChannels) ? cur.batchChannels.slice() : [];
+        const entry = { id: editId || ('TGCH-' + Date.now()), batchName, label: batchName, channelLink, chatId, enabled: true };
+        const idx = list.findIndex(c => (editId && String(c.id) === String(editId)) || String(c.batchName || '').toLowerCase() === batchName.toLowerCase());
+        if (idx >= 0) list[idx] = entry;
+        else list.push(entry);
+        cur.batchChannels = list;
+        window.hydrateTelegramConfigFromServer(cur);
+      }
+      if (res && res.success === false) {
+        const err = res.message || 'Could not save batch Telegram channel.';
+        if (stEl) stEl.innerHTML = `❌ <span style="color:#dc2626; font-weight:700;">${escapeHtml(err)}</span>`;
+        if (typeof showToast === 'function') showToast('❌ ' + err);
+      } else {
+        if (stEl) stEl.innerHTML = `✅ Saved Telegram channel for batch <strong>${escapeHtml(batchName)}</strong>.`;
+        if (typeof showToast === 'function') showToast(`✅ Saved Telegram channel for ${batchName}!`);
+      }
+    } catch (_err) {
+      if (stEl) stEl.innerHTML = '❌ <span style="color:#dc2626; font-weight:700;">Network error saving batch Telegram channel.</span>';
+      if (typeof showToast === 'function') showToast('❌ Could not save batch channel.');
+    } finally {
+      // Requirement #1: Always clear form inputs after save/post (success or failure)
+      window.cancelEditAdminBatchTelegramChannel();
+    }
+  };
+
+window.editAdminBatchTelegramChannel = function(channelId) {
+    const cfg = window._rpTelegramChannelConfig || {};
+    const list = Array.isArray(cfg.batchChannels) ? cfg.batchChannels : [];
+    const target = list.find(c => String(c.id) === String(channelId));
+    if (!target) return;
+    window.populateTelegramBatchDropdowns();
+    const editIdEl = document.getElementById('suite-telegram-batch-edit-id');
+    const batchSel = document.getElementById('suite-telegram-batch-select');
+    const linkEl = document.getElementById('suite-telegram-batch-link');
+    const chatEl = document.getElementById('suite-telegram-batch-chat-id');
+    const saveBtn = document.getElementById('suite-telegram-batch-save-btn');
+    const cancelBtn = document.getElementById('suite-telegram-batch-cancel-btn');
+    if (editIdEl) editIdEl.value = String(target.id || '');
+    if (batchSel) batchSel.value = String(target.batchName || '');
+    if (linkEl) linkEl.value = String(target.channelLink || '');
+    if (chatEl) chatEl.value = String(target.chatId || '');
+    if (saveBtn) saveBtn.innerHTML = '<i class="fa-solid fa-check"></i> Update Batch Channel';
+    if (cancelBtn) cancelBtn.style.display = 'inline-flex';
+    if (linkEl) {
+      linkEl.focus();
+      linkEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }
+    if (typeof showToast === 'function') showToast(`✏️ Editing Telegram channel for ${target.batchName}.`);
+  };
+
+window.cancelEditAdminBatchTelegramChannel = function() {
+    const editIdEl = document.getElementById('suite-telegram-batch-edit-id');
+    const batchSel = document.getElementById('suite-telegram-batch-select');
+    const linkEl = document.getElementById('suite-telegram-batch-link');
+    const chatEl = document.getElementById('suite-telegram-batch-chat-id');
+    const saveBtn = document.getElementById('suite-telegram-batch-save-btn');
+    const cancelBtn = document.getElementById('suite-telegram-batch-cancel-btn');
+    if (editIdEl) editIdEl.value = '';
+    if (batchSel) batchSel.value = '';
+    if (linkEl) linkEl.value = '';
+    if (chatEl) chatEl.value = '';
+    if (saveBtn) saveBtn.innerHTML = '<i class="fa-solid fa-plus"></i> Save Batch Channel';
+    if (cancelBtn) cancelBtn.style.display = 'none';
+  };
+
+window.deleteAdminBatchTelegramChannel = async function(channelId, skipConfirm = false) {
+    if (!channelId) return;
+    if (!skipConfirm && typeof window.rpConfirmDelete === 'function') {
+      window.rpConfirmDelete('Delete Batch Telegram Channel?', 'Remove this batch Telegram channel mapping?', () => window.deleteAdminBatchTelegramChannel(channelId, true));
+      return;
+    }
+    const cur = window._rpTelegramChannelConfig || {};
+    const remaining = (Array.isArray(cur.batchChannels) ? cur.batchChannels : []).filter(c => String(c.id) !== String(channelId));
+    cur.batchChannels = remaining;
+    window._rpTelegramChannelConfig = cur;
+    try { localStorage.setItem('rp_telegram_channel_config_v1', JSON.stringify(cur)); } catch (e) {}
+    if (typeof apiCall === 'function') {
+      const res = await apiCall('saveTelegramWebhookConfig', { deleteBatchChannelId: channelId }, true);
+      if (res && res.telegramConfig) {
+        window.hydrateTelegramConfigFromServer(res.telegramConfig);
+      }
+    }
+    window.cancelEditAdminBatchTelegramChannel();
+    window.renderSavedTelegramConfigSummary();
+    if (typeof window.renderWebsiteTelegramChannelBanner === 'function') {
+      window.renderWebsiteTelegramChannelBanner();
+    }
+    if (typeof showToast === 'function') showToast('🗑️ Batch Telegram channel deleted.');
   };
 
 window.hydrateTelegramConfigFromServer = function(serverCfg) {
@@ -1756,6 +1868,9 @@ window.hydrateTelegramConfigFromServer = function(serverCfg) {
           ? Boolean(serverCfg.autoSendEnabled)
           : (prev.autoSendEnabled !== undefined ? Boolean(prev.autoSendEnabled) : true),
         enabled: Boolean(serverCfg.enabled ?? (serverCfg.channelLink || serverCfg.chatId)),
+        batchChannels: Array.isArray(serverCfg.batchChannels)
+          ? serverCfg.batchChannels
+          : (Array.isArray(prev.batchChannels) ? prev.batchChannels : []),
         updatedAt: serverCfg.updatedAt || prev.updatedAt || new Date().toISOString()
       };
       window._rpTelegramChannelConfig = merged;
@@ -1783,7 +1898,7 @@ window.saveAdminTelegramChannelConfig = async function(silentToggle = false) {
     const stEl = document.getElementById('suite-telegram-status');
 
     let prev = window._rpTelegramChannelConfig || {};
-    if (!prev || (!prev.channelLink && !prev.chatId)) {
+    if (!prev || (!prev.channelLink && !prev.chatId && !Array.isArray(prev.batchChannels))) {
       try {
         prev = JSON.parse(localStorage.getItem('rp_telegram_channel_config_v1') || '{}') || {};
       } catch (e) { prev = {}; }
@@ -1803,76 +1918,76 @@ window.saveAdminTelegramChannelConfig = async function(silentToggle = false) {
       return;
     }
     if (!silentToggle && isExplicitEdit && !typedLink && !typedChatId && !botToken && !prev.hasBotToken) {
-      if (typeof showToast === 'function') showToast('⚠️ Enter a Telegram Channel Link, Chat ID, or Bot Token to save (or click Clear to remove all).');
+      if (typeof showToast === 'function') showToast('⚠️ Enter a Telegram Channel Link, Chat ID, or Bot Token to save (or click Delete to remove).');
       return;
     }
 
     const prevHasToken = Boolean(prev.hasBotToken);
 
-    // Never persist secret botToken in browser localStorage
     const safeCfg = {
       channelLink,
       chatId,
       hasBotToken: Boolean(botToken || prevHasToken),
       autoSendEnabled,
+      batchChannels: Array.isArray(prev.batchChannels) ? prev.batchChannels : [],
       updatedAt: new Date().toISOString()
     };
-    try {
-      localStorage.setItem('rp_telegram_channel_config_v1', JSON.stringify(safeCfg));
-    } catch (e) {}
-    window._rpTelegramChannelConfig = safeCfg;
-    if (portalState.adminData) {
-      portalState.adminData.telegramConfig = { ...safeCfg };
-    }
-    if (portalState.globalData) {
-      portalState.globalData.telegramConfig = { ...safeCfg };
-    }
 
     if (stEl && !silentToggle) {
       stEl.innerHTML = '<span class="mini-spin"></span> Saving Telegram config to server...';
     }
 
     let saveRes = null;
-    if (typeof apiCall === 'function') {
-      saveRes = await apiCall('saveTelegramWebhookConfig', {
-        batchName: window.currentDashboardMonitoredBatch || 'RP-Trail',
-        botToken,
-        chatId,
-        channelLink,
-        autoSendEnabled
-      }, true);
-    }
+    try {
+      if (typeof apiCall === 'function') {
+        saveRes = await apiCall('saveTelegramWebhookConfig', {
+          batchName: 'COMMON',
+          botToken,
+          chatId,
+          channelLink,
+          autoSendEnabled
+        }, true);
+      }
 
-    if (saveRes && saveRes.telegramConfig) {
-      window.hydrateTelegramConfigFromServer(saveRes.telegramConfig);
-    }
+      if (saveRes && saveRes.telegramConfig) {
+        window.hydrateTelegramConfigFromServer(saveRes.telegramConfig);
+      } else if (!saveRes || saveRes.success !== false) {
+        try { localStorage.setItem('rp_telegram_channel_config_v1', JSON.stringify(safeCfg)); } catch (e) {}
+        window._rpTelegramChannelConfig = safeCfg;
+        if (portalState.adminData) portalState.adminData.telegramConfig = { ...safeCfg };
+        if (portalState.globalData) portalState.globalData.telegramConfig = { ...safeCfg };
+      }
 
-    // Reset edit button state while keeping saved Channel Link & Chat ID visible
-    window._isEditingTelegramConfig = false;
-    const saveBtn = document.getElementById('suite-telegram-save-btn');
-    const cancelBtn = document.getElementById('suite-telegram-cancel-edit-btn');
-    if (saveBtn) saveBtn.innerHTML = '<i class="fa-solid fa-floppy-disk"></i> Save Channel &amp; Bot';
-    if (cancelBtn) cancelBtn.style.display = 'none';
-    if (botTokenEl) botTokenEl.value = '';
-
-    window.renderSavedTelegramConfigSummary();
-    if (typeof window.renderWebsiteTelegramChannelBanner === 'function') {
-      window.renderWebsiteTelegramChannelBanner();
-    }
-
-    const finalCfg = window._rpTelegramChannelConfig || safeCfg;
-    if (saveRes && saveRes.success === false) {
-      const errText = saveRes.message || 'Could not save Telegram config to server.';
-      if (stEl) stEl.innerHTML = `❌ <span style="color:#dc2626; font-weight:700;">${escapeHtml(errText)}</span>`;
-      if (!silentToggle && typeof showToast === 'function') showToast('❌ ' + errText);
-      return;
-    }
-
-    if (stEl) {
-      stEl.innerHTML = `✅ Telegram Config Saved (${finalCfg.channelLink ? '<a href="' + escapeHtml(finalCfg.channelLink) + '" target="_blank" rel="noopener noreferrer" style="color:#0284c7;text-decoration:underline;">Open Channel Link</a>' : 'Bot Webhook Ready'}) • Chat: <strong>${escapeHtml(finalCfg.chatId || 'Not Set')}</strong> • Token: <strong>${finalCfg.hasBotToken ? 'Server Script Properties' : 'Not Set'}</strong> • Auto-Send: <strong>${finalCfg.autoSendEnabled ? 'ON' : 'OFF'}</strong>`;
-    }
-    if (!silentToggle && typeof showToast === 'function') {
-      showToast('✈️ Telegram Config Saved Securely & Published on Website!');
+      const finalCfg = window._rpTelegramChannelConfig || safeCfg;
+      if (saveRes && saveRes.success === false) {
+        const errText = saveRes.message || 'Could not save Telegram config to server.';
+        if (stEl) stEl.innerHTML = `❌ <span style="color:#dc2626; font-weight:700;">${escapeHtml(errText)}</span>`;
+        if (!silentToggle && typeof showToast === 'function') showToast('❌ ' + errText);
+      } else {
+        if (stEl) {
+          stEl.innerHTML = `✅ Common Channel &amp; Bot Saved (${finalCfg.channelLink ? '<a href="' + escapeHtml(finalCfg.channelLink) + '" target="_blank" rel="noopener noreferrer" style="color:#0284c7;text-decoration:underline;">Open Link</a>' : 'Bot Webhook Ready'}) • Chat: <strong>${escapeHtml(finalCfg.chatId || 'Not Set')}</strong> • Token: <strong>${finalCfg.hasBotToken ? 'Saved on Server' : 'Not Set'}</strong> • Auto-Send: <strong>${finalCfg.autoSendEnabled ? 'ON' : 'OFF'}</strong>`;
+        }
+        if (!silentToggle && typeof showToast === 'function') {
+          showToast('✈️ Telegram Common Channel & Bot Saved!');
+        }
+      }
+    } catch (_err) {
+      if (stEl) stEl.innerHTML = '❌ <span style="color:#dc2626; font-weight:700;">Network error saving Telegram config.</span>';
+      if (!silentToggle && typeof showToast === 'function') showToast('❌ Network error saving Telegram config.');
+    } finally {
+      // Requirement #1: Always clear inputs after save (success OR failure)
+      window._isEditingTelegramConfig = false;
+      if (linkEl) linkEl.value = '';
+      if (chatEl) chatEl.value = '';
+      if (botTokenEl) botTokenEl.value = '';
+      const saveBtn = document.getElementById('suite-telegram-save-btn');
+      const cancelBtn = document.getElementById('suite-telegram-cancel-edit-btn');
+      if (saveBtn) saveBtn.innerHTML = '<i class="fa-solid fa-floppy-disk"></i> Save Common &amp; Bot';
+      if (cancelBtn) cancelBtn.style.display = 'none';
+      window.renderSavedTelegramConfigSummary();
+      if (typeof window.renderWebsiteTelegramChannelBanner === 'function') {
+        window.renderWebsiteTelegramChannelBanner();
+      }
     }
   };
 
@@ -1881,7 +1996,7 @@ window.loadAdminTelegramChannelConfig = function() {
       const srv = (portalState.adminData && portalState.adminData.telegramConfig)
         || (portalState.globalData && portalState.globalData.telegramConfig)
         || null;
-      if (srv && (srv.channelLink || srv.chatId || srv.hasBotToken || srv.botTokenConfigured)) {
+      if (srv && (srv.channelLink || srv.chatId || srv.hasBotToken || srv.botTokenConfigured || (Array.isArray(srv.batchChannels) && srv.batchChannels.length > 0))) {
         window.hydrateTelegramConfigFromServer(srv);
         return;
       }
@@ -1902,15 +2017,18 @@ window.loadAdminTelegramChannelConfig = function() {
     } catch (e) {}
   };
 
-window.autoDispatchTelegramPortalData = async function(eventCategory, messageText) {
+window.autoDispatchTelegramPortalData = async function(eventCategory, messageText, targetBatch = '') {
     try {
       const cfg = window._rpTelegramChannelConfig || JSON.parse(localStorage.getItem('rp_telegram_channel_config_v1') || '{}');
       if (cfg.autoSendEnabled === false) return;
-      const formatted = `🏛️ [RP SKILL | ${eventCategory}] ${messageText}${cfg.channelLink ? ' • Join: ' + cfg.channelLink : ''}`;
+      const cleanBatch = String(targetBatch || '').trim();
+      const useBatchScope = cleanBatch && cleanBatch.toUpperCase() !== 'ALL' && cleanBatch.toUpperCase() !== 'COMMON';
+      const formatted = `🏛️ [RP SKILL | ${eventCategory}] ${messageText}`;
       let res = null;
       if (typeof apiCall === 'function') {
         res = await apiCall('sendTelegramBatchWebhookAlert', {
-          batchName: window.currentDashboardMonitoredBatch || 'RP-Trail',
+          targetScope: useBatchScope ? 'BATCH' : 'COMMON',
+          batchName: useBatchScope ? cleanBatch : 'COMMON',
           messageText: formatted,
           channelLink: cfg.channelLink || '',
           chatId: cfg.chatId || ''
@@ -1921,7 +2039,7 @@ window.autoDispatchTelegramPortalData = async function(eventCategory, messageTex
         if (res && res.success) {
           stEl.innerHTML = `⚡ Auto-Dispatched to Telegram (${escapeHtml(new Date().toLocaleTimeString())}): <em>"${escapeHtml(formatted)}"</em>`;
         } else {
-          const errMsg = (res && res.message) ? res.message : 'Auto-dispatch failed (verify Bot Token & Chat ID / channel Admin rights).';
+          const errMsg = (res && res.message) ? res.message : 'Auto-dispatch failed (verify Bot Token & Chat ID / make Bot Admin in channel).';
           stEl.innerHTML = `⚠️ <span style="color:#dc2626; font-weight:700;">${escapeHtml(errMsg)}</span>`;
         }
       }
@@ -2354,16 +2472,17 @@ window.createNewBatchPoll = async function() {
         window.renderDashboardPinnedDirectivesOnly();
       }
 
-      ['poll-question-input', 'poll-opt-1', 'poll-opt-2', 'poll-opt-3', 'poll-opt-4', 'poll-start-time', 'poll-end-time'].forEach(id => {
-        const el = document.getElementById(id);
-        if (el) el.value = '';
-      });
       if (formEl) formEl.style.display = 'none';
       window.renderBatchPollsWidget();
       showToast('✅ Batch Poll published successfully!');
     } catch (_err) {
       showToast('⚠️ Could not publish poll right now. Please try again.');
     } finally {
+      // Requirement #1: Always clear poll inputs on success or failure
+      ['poll-question-input', 'poll-opt-1', 'poll-opt-2', 'poll-opt-3', 'poll-opt-4', 'poll-start-time', 'poll-end-time'].forEach(id => {
+        const el = document.getElementById(id);
+        if (el) el.value = '';
+      });
       if (submitBtn) {
         submitBtn.disabled = false;
         submitBtn.innerHTML = prevBtnHtml || '<i class="fa-solid fa-paper-plane"></i> Publish Live Poll';
@@ -2525,9 +2644,18 @@ window.renderBatchPollsWidget = function() {
     }).join('');
   };
 
+function readGlobalDeviceLocksSafe() {
+    try {
+      const parsed = JSON.parse(localStorage.getItem('rp_global_device_locks_v1') || '{}');
+      return (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) ? parsed : {};
+    } catch (_e) {
+      return {};
+    }
+  }
+
 window.lockUserAcrossAllDevices = async function(targetUserId, lockMode = 'LOCK_ALL') {
     if (!targetUserId) return;
-    const locks = JSON.parse(localStorage.getItem('rp_global_device_locks_v1') || '{}');
+    const locks = readGlobalDeviceLocksSafe();
     if (lockMode === 'UNLOCK') {
       delete locks[targetUserId];
       showToast(`🔓 Unlocked cross-device access for User ID: ${targetUserId}`);
@@ -2540,7 +2668,7 @@ window.lockUserAcrossAllDevices = async function(targetUserId, lockMode = 'LOCK_
       };
       showToast(`🔒 User ${targetUserId} is now locked across ALL devices and active sessions terminated!`);
     }
-    localStorage.setItem('rp_global_device_locks_v1', JSON.stringify(locks));
+    try { localStorage.setItem('rp_global_device_locks_v1', JSON.stringify(locks)); } catch (_e) {}
     await apiCall('lockUserDevices', {
       userId: targetUserId,
       lockMode: lockMode === 'UNLOCK' ? 'UNLOCK' : 'LOCK_ALL'
@@ -2552,7 +2680,7 @@ window.lockUserAcrossAllDevices = async function(targetUserId, lockMode = 'LOCK_
 window.enhanceAdminUsersTableWithDeviceLocks = function() {
     const tbody = document.getElementById('admin-users-tbody');
     if (!tbody) return;
-    const locks = JSON.parse(localStorage.getItem('rp_global_device_locks_v1') || '{}');
+    const locks = readGlobalDeviceLocksSafe();
     Array.from(tbody.querySelectorAll('tr')).forEach(tr => {
       if (tr.querySelector('.rp-cross-device-lock-btn')) return;
       const firstCell = tr.querySelector('td');
@@ -2635,30 +2763,6 @@ window.adjustMobileActiveTestFontSize = function(delta) {
     document.querySelectorAll('.rp-mobile-test-font-badge').forEach(el => {
       el.textContent = next + 'px';
     });
-  };
-
-window.toggleMobileActiveTestPassageHeight = function() {
-    const root = document.documentElement;
-    const cur = getComputedStyle(root).getPropertyValue('--mobile-test-ref-max-h').trim();
-    const isExpanded = cur === '50vh';
-    const next = isExpanded ? '32vh' : '50vh';
-    root.style.setProperty('--mobile-test-ref-max-h', next);
-    showToast(isExpanded ? 'Balanced 32% Passage / 68% Typing Split Active' : 'Expanded Reference Passage Height (50% Screen)');
-  };
-
-window.toggleMobileCbtPaletteDrawer = function(forceOpen) {
-    if (typeof window.toggleCbtPaletteDrawer === 'function') {
-      window.toggleCbtPaletteDrawer(forceOpen);
-      return;
-    }
-    const aside = document.getElementById('cbt-palette-aside');
-    const cbtIface = document.getElementById('cbt-active-interface');
-    if (!aside) return;
-    const currentlyHidden = aside.classList.contains('is-collapsed') || aside.classList.contains('rp-mobile-palette-collapsed');
-    const nextOpen = typeof forceOpen === 'boolean' ? forceOpen : currentlyHidden;
-    aside.classList.toggle('is-collapsed', !nextOpen);
-    aside.classList.toggle('rp-mobile-palette-collapsed', !nextOpen);
-    if (cbtIface) cbtIface.classList.toggle('rp-cbt-palette-hidden', !nextOpen);
   };
 
 export function injectMobileActiveTestComfortToolbars() {
@@ -2776,15 +2880,16 @@ export function captureActiveExamAutosave() {
       const cbtScreen = document.getElementById('cbt-active-interface');
       const cbtOpen = Boolean(cbtScreen && !cbtScreen.classList.contains('hidden') && cbtScreen.style.display !== 'none');
       if (cbtSt && cbtSt.activeTest && cbtOpen) {
-        const answers = cbtSt.answers || {};
-        if (Object.keys(answers).length > 0) {
+        const answers = cbtSt.responses || cbtSt.answers || {};
+        const answeredCount = Object.keys(answers).filter((k) => answers[k] !== undefined && answers[k] !== null && answers[k] !== '').length;
+        if (answeredCount > 0) {
           localStorage.setItem(AUTOSAVE_CBT_KEY, JSON.stringify({
             userId: uid,
             testId: cbtSt.activeTest.ID || cbtSt.activeTest.id || '',
             title: cbtSt.activeTest.Title || cbtSt.activeTest.title || 'CBT Mock Exam',
             answers: answers,
-            answeredCount: Object.keys(answers).length,
-            currentIdx: Number(cbtSt.currentIdx || 0),
+            answeredCount: answeredCount,
+            currentIdx: Number(cbtSt.currentIndex ?? cbtSt.currentIdx ?? 0),
             timeLeftSec: Number(cbtSt.timeLeftSec || 0),
             updatedAt: Date.now()
           }));
@@ -2834,10 +2939,14 @@ window.restoreExamCrashRecoveryDraft = function(kind) {
         if (!raw) return;
         const draft = JSON.parse(raw);
         if (window.cbtState && window.cbtState.activeTest) {
-          window.cbtState.answers = { ...(window.cbtState.answers || {}), ...(draft.answers || {}) };
-          if (typeof draft.currentIdx === 'number') window.cbtState.currentIdx = draft.currentIdx;
-          if (typeof renderCbtQuestion === 'function') renderCbtQuestion();
-          if (typeof window.renderCbtPalette === 'function') window.renderCbtPalette();
+          if (typeof window.applyCbtCrashRecoveryDraft === 'function') {
+            window.applyCbtCrashRecoveryDraft(draft.answers || {}, draft.currentIdx);
+          } else {
+            window.cbtState.responses = { ...(window.cbtState.responses || {}), ...(draft.answers || {}) };
+            if (typeof draft.currentIdx === 'number') window.cbtState.currentIndex = draft.currentIdx;
+            if (typeof renderCbtQuestion === 'function') renderCbtQuestion();
+            if (typeof window.renderCbtPalette === 'function') window.renderCbtPalette();
+          }
           if (typeof showToast === 'function') showToast(`✅ Restored ${draft.answeredCount || 0} saved CBT answer(s)!`);
           window.clearExamCrashRecoveryDraft('cbt');
         } else {
@@ -2955,13 +3064,8 @@ export function getCurrentUserBatchValidityStatus(cuArg) {
     const checkDateExpired = (rawStr) => {
       const s = String(rawStr || '').trim();
       if (!s || s === '-') return { expired: false, iso: '' };
-      if (/^\d{4}-\d{2}-\d{2}/.test(s)) {
-        const iso = s.slice(0, 10);
-        return { expired: iso < todayIso, iso };
-      }
-      const d = new Date(s);
-      if (!isNaN(d.getTime())) {
-        const iso = d.toISOString().slice(0, 10);
+      const iso = formatLocalDate(s);
+      if (iso && /^\d{4}-\d{2}-\d{2}$/.test(iso)) {
         return { expired: iso < todayIso, iso };
       }
       return { expired: false, iso: '' };
@@ -3020,10 +3124,6 @@ export function getCurrentUserAssignedBatchesList(includeExpiredPaidBatches = fa
       }
     }
     return normalized.length > 0 ? normalized : ['RP-Trail'];
-  }
-
-export function getCurrentUserPrimaryBatch() {
-    return getCurrentUserAssignedBatchesList()[0] || 'RP-Trail';
   }
 
 export function computeLocalBatchLeaderboard(targetBatch, daysWindow) {
@@ -3206,8 +3306,9 @@ export function computeLocalBatchLeaderboard(targetBatch, daysWindow) {
     });
 
     const rows = Object.values(agg).map((e) => {
-      const avgWpm = Number((e.wpmSum / e.testsCount).toFixed(1));
-      const avgAcc = Number((e.accSum / e.testsCount).toFixed(1));
+      const safeTestsCount = Math.max(1, Number(e.testsCount || 0));
+      const avgWpm = Number((e.wpmSum / safeTestsCount).toFixed(1));
+      const avgAcc = Number((e.accSum / safeTestsCount).toFixed(1));
       const bestWpm = Number(Math.max(e.bestWpm, avgWpm).toFixed(1));
       const compositeScore = Number(((avgWpm * 0.65) + (avgAcc * 0.35)).toFixed(2));
       return {

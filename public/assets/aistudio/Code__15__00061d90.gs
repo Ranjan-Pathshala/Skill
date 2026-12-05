@@ -175,6 +175,7 @@ var WRITE_ACTIONS = {
   'replyWordOutlineRequest': true,
   'saveWhatsAppGatewayConfig': true,
   'uploadAudioToDrive': true,
+  'uploadImageToDrive': true,
   'uploadShorthandPad': true,
   'reviewShorthandPad': true,
   'deleteShorthandPad': true,
@@ -296,6 +297,7 @@ function dispatchPortalAction(action, payload) {
       'getAdminLiveTestRanks': true,
       'sendBulkVerificationReminders': true,
       'uploadAudioToDrive': true,
+      'uploadImageToDrive': true,
       'saveBatchValidityMap': true,
       'saveWhatsAppGatewayConfig': true,
       'getWhatsAppGatewayConfig': true,
@@ -650,6 +652,9 @@ function dispatchPortalAction(action, payload) {
       case 'uploadAudioToDrive':
         response = handleUploadAudioToDrive(payload);
         break;
+      case 'uploadImageToDrive':
+        response = handleUploadImageToDrive(payload);
+        break;
       case 'saveShorthandPadAnnotation':
         response = handleSaveShorthandPadAnnotation(payload);
         break;
@@ -799,20 +804,37 @@ function handleGetWhatsAppGatewayConfig(payload) {
 function isSafeExternalFetchUrl(rawUrl) {
   var u = String(rawUrl || '').trim();
   if (!u || !/^https?:\/\//i.test(u)) return false;
-  var hostMatch = u.match(/^https?:\/\/([^\/:?#]+)/i);
+  var hostMatch = u.match(/^https?:\/\/(?:[^\/@?#]+@)?(\[[^\]]+\]|[^\/:?#]+)/i);
   if (!hostMatch || !hostMatch[1]) return false;
-  var host = hostMatch[1].toLowerCase().replace(/^\[|\]$/g, '');
+  var host = hostMatch[1].toLowerCase().replace(/^\[|\]$/g, '').replace(/\.$/, '');
+  if (!host) return false;
   if (
     host === 'localhost' ||
+    host === 'metadata' ||
+    host === 'metadata.google.internal' ||
     host === '127.0.0.1' ||
     host === '0.0.0.0' ||
+    host === '::' ||
     host === '::1' ||
+    /\.localhost$/i.test(host) ||
     /\.local$/i.test(host) ||
     /\.internal$/i.test(host) ||
+    /^0\./.test(host) ||
     /^10\./.test(host) ||
+    /^127\./.test(host) ||
     /^192\.168\./.test(host) ||
     /^169\.254\./.test(host) ||
-    /^172\.(1[6-9]|2\d|3[01])\./.test(host)
+    /^100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\./.test(host) ||
+    /^172\.(1[6-9]|2\d|3[01])\./.test(host) ||
+    /^(22[4-9]|23\d|24\d|25[0-5])\./.test(host) ||
+    /^::ffff:/i.test(host) ||
+    /^fe[89ab][0-9a-f]:/i.test(host) ||
+    /^f[cd][0-9a-f]{2}:/i.test(host) ||
+    /^ff[0-9a-f]{2}:/i.test(host) ||
+    /^\d+$/.test(host) ||
+    /^0x[0-9a-f]+$/i.test(host) ||
+    /^0[0-7]+(\.[0-7]+){1,3}$/.test(host) ||
+    /^\d+\.\d+(\.\d+)?$/.test(host)
   ) {
     return false;
   }
@@ -925,13 +947,26 @@ function saveSecureTelegramBotToken(token, clearIfEmpty) {
   } catch (e) {}
 }
 
-function normalizeTelegramChatId(rawChatId) {
+function normalizeTelegramChatId(rawChatId, fallbackLink) {
   var s = String(rawChatId || '').trim();
+  if (!s || s === '-') s = String(fallbackLink || '').trim();
   if (!s || s === '-') return '';
+  // Handle private supergroup/channel invite-style numeric URLs like https://t.me/c/1234567890/12
+  var privMatch = s.match(/^(?:https?:\/\/)?(?:t\.me|telegram\.me)\/c\/(\d+)(?:\/.*)?$/i);
+  if (privMatch && privMatch[1]) {
+    return '-100' + privMatch[1];
+  }
+  // Ignore private invite links (+hash or joinchat/hash) — cannot be used as chat_id directly
+  if (/^(?:https?:\/\/)?(?:t\.me|telegram\.me)\/(?:\+|joinchat\/)/i.test(s)) {
+    return '';
+  }
   var tmeMatch = s.match(/^(?:https?:\/\/)?(?:t\.me|telegram\.me)\/([A-Za-z0-9_]{3,})(?:\/.*)?$/i);
   if (tmeMatch && tmeMatch[1]) {
     return '@' + tmeMatch[1];
   }
+  if (/^-\d{5,}$/.test(s)) return s;
+  if (/^100\d{7,}$/.test(s)) return '-' + s;
+  if (/^[A-Za-z][A-Za-z0-9_]{2,}$/.test(s)) return '@' + s;
   return s;
 }
 
@@ -957,6 +992,66 @@ function escapeTelegramHtml(str) {
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;');
+}
+
+function readTelegramBatchChannelsTabular_() {
+  var rows = [];
+  try { rows = getSheetData('TELEGRAM_CHANNELS') || []; } catch (e) { return []; }
+  var list = [];
+  var seen = {};
+  for (var i = 0; i < rows.length; i++) {
+    var r = rows[i] || {};
+    var batchName = String(r.BatchName || '').trim();
+    if (!batchName || batchName === '-') continue;
+    var link = normalizeTelegramChannelLink(r.ChannelLink || '', r.ChatID || '');
+    var chatId = normalizeTelegramChatId(r.ChatID || '', link);
+    if (!link && !chatId) continue;
+    var id = String(r.ChannelID || '').trim();
+    if (!id || id === '-') id = 'TGCH-' + (i + 1);
+    var dedupeKey = batchName.toLowerCase() + '::' + (chatId || link).toLowerCase();
+    if (seen[dedupeKey]) continue;
+    seen[dedupeKey] = true;
+    var enStr = String(r.Enabled === undefined ? 'Yes' : r.Enabled).toLowerCase().trim();
+    list.push({
+      id: id,
+      batchName: batchName,
+      label: String(r.ChannelLabel || '').trim() === '-' ? '' : String(r.ChannelLabel || '').trim(),
+      channelLink: link,
+      chatId: chatId,
+      enabled: !(enStr === 'no' || enStr === 'false' || enStr === '0'),
+      updatedAt: String(r.UpdatedAt || '').trim() === '-' ? '' : String(r.UpdatedAt || '').trim()
+    });
+  }
+  return list;
+}
+
+function writeTelegramBatchChannelsTabular_(channelsList) {
+  var arr = Array.isArray(channelsList) ? channelsList : [];
+  var nowIso = new Date().toISOString();
+  var out = [];
+  var seen = {};
+  for (var i = 0; i < arr.length; i++) {
+    var c = arr[i] || {};
+    var batchName = sanitizeInput(String(c.batchName || c.BatchName || '').trim());
+    if (!batchName || batchName === '-') continue;
+    var link = normalizeTelegramChannelLink(c.channelLink || c.ChannelLink || '', c.chatId || c.ChatID || '');
+    var chatId = normalizeTelegramChatId(c.chatId || c.ChatID || '', link);
+    if (!link && !chatId) continue;
+    var dedupeKey = batchName.toLowerCase();
+    if (seen[dedupeKey]) continue;
+    seen[dedupeKey] = true;
+    out.push({
+      'ChannelID': String(c.id || c.ChannelID || ('TGCH-' + Date.now() + '-' + (i + 1))).trim(),
+      'BatchName': batchName,
+      'ChannelLabel': sanitizeInput(String(c.label || c.ChannelLabel || (batchName + ' Channel')).trim()),
+      'ChannelLink': link || '-',
+      'ChatID': chatId || '-',
+      'Enabled': c.enabled === false ? 'No' : 'Yes',
+      'UpdatedAt': nowIso
+    });
+  }
+  replaceSheetTabularRows('TELEGRAM_CHANNELS', out);
+  return readTelegramBatchChannelsTabular_();
 }
 
 function parseTelegramConfigSettings(settingsData) {
@@ -994,14 +1089,18 @@ function parseTelegramConfigSettings(settingsData) {
     if (low === 'false' || low === 'no' || low === '0') return false;
     return defVal;
   };
-  var chatId = normalizeTelegramChatId(hasScalar ? cleanScalar(kv.TELEGRAM_CHAT_ID) : (rawCfg.chatId || ''));
-  var channelLink = normalizeTelegramChannelLink(hasScalar ? cleanScalar(kv.TELEGRAM_CHANNEL_LINK) : (rawCfg.channelLink || ''), chatId);
+  var rawLinkVal = hasScalar ? cleanScalar(kv.TELEGRAM_CHANNEL_LINK) : (rawCfg.channelLink || '');
+  var rawChatVal = hasScalar ? cleanScalar(kv.TELEGRAM_CHAT_ID) : (rawCfg.chatId || '');
+  var chatId = normalizeTelegramChatId(rawChatVal, rawLinkVal);
+  var channelLink = normalizeTelegramChannelLink(rawLinkVal, chatId);
+  var batchChannels = readTelegramBatchChannelsTabular_();
   var hasTok = Boolean(secureTok);
-  var hasTarget = Boolean(chatId || channelLink);
+  var hasTarget = Boolean(chatId || channelLink || batchChannels.length > 0);
   return {
     hasBotToken: hasTok,
     chatId: chatId,
     channelLink: channelLink,
+    batchChannels: batchChannels,
     enabled: hasScalar ? toBoolScalar(kv.TELEGRAM_ENABLED, hasTarget) : (rawCfg.enabled !== undefined ? Boolean(rawCfg.enabled) : hasTarget),
     autoSendEnabled: hasScalar ? toBoolScalar(kv.TELEGRAM_AUTO_SEND, true) : (rawCfg.autoSendEnabled !== undefined ? Boolean(rawCfg.autoSendEnabled) : true),
     autoPingHomework: hasScalar ? toBoolScalar(kv.TELEGRAM_AUTO_PING_HOMEWORK, true) : (rawCfg.autoPingHomework !== undefined ? Boolean(rawCfg.autoPingHomework) : true),
@@ -1010,31 +1109,94 @@ function parseTelegramConfigSettings(settingsData) {
   };
 }
 
-function dispatchServerTelegramNotificationSafe(title, bodyText, tagLabel) {
+function resolveTelegramTargetsForBatch_(tgCfg, targetBatchRaw) {
+  var targets = [];
+  var seenChat = {};
+  var addTarget = function(chatId, link, label) {
+    var cid = normalizeTelegramChatId(chatId, link);
+    if (!cid) return;
+    var key = cid.toLowerCase();
+    if (seenChat[key]) return;
+    seenChat[key] = true;
+    targets.push({ chatId: cid, channelLink: normalizeTelegramChannelLink(link, cid), label: label || 'Common Channel' });
+  };
+
+  var rawBatch = String(targetBatchRaw || '').trim();
+  var lowBatch = rawBatch.toLowerCase();
+  var isCommonOrAll = (!rawBatch || rawBatch === '-' || lowBatch === 'all' || lowBatch === 'all_batches' || lowBatch === 'common' || lowBatch === 'announcement' || lowBatch === 'everyone' || lowBatch === 'public');
+  var batchChannels = Array.isArray(tgCfg.batchChannels) ? tgCfg.batchChannels : [];
+
+  if (isCommonOrAll) {
+    if (tgCfg.chatId || tgCfg.channelLink) {
+      addTarget(tgCfg.chatId, tgCfg.channelLink, 'Common Channel');
+    }
+    if (lowBatch === 'all_with_batches' || (!targets.length && batchChannels.length > 0)) {
+      for (var i = 0; i < batchChannels.length; i++) {
+        if (batchChannels[i].enabled !== false) {
+          addTarget(batchChannels[i].chatId, batchChannels[i].channelLink, batchChannels[i].batchName);
+        }
+      }
+    }
+  } else {
+    var reqBatches = rawBatch.split(/[,;|]+/).map(function(b) { return b.trim().toLowerCase(); }).filter(Boolean);
+    for (var j = 0; j < batchChannels.length; j++) {
+      var bc = batchChannels[j];
+      if (!bc || bc.enabled === false) continue;
+      var bcLow = String(bc.batchName || '').trim().toLowerCase();
+      if (reqBatches.indexOf(bcLow) !== -1) {
+        addTarget(bc.chatId, bc.channelLink, bc.batchName);
+      }
+    }
+    // Always fall back to Common Channel if the targeted batch has no dedicated channel configured
+    if (targets.length === 0 && (tgCfg.chatId || tgCfg.channelLink)) {
+      addTarget(tgCfg.chatId, tgCfg.channelLink, 'Common Channel');
+    }
+  }
+  return targets;
+}
+
+function dispatchServerTelegramNotificationSafe(title, bodyText, tagLabel, targetBatch) {
   try {
     var settings = getSheetData('SETTINGS');
     var tgCfg = parseTelegramConfigSettings(settings);
-    if (!tgCfg.enabled || !tgCfg.autoSendEnabled) {
+    if (!tgCfg.autoSendEnabled) {
       return { skipped: true, reason: 'Telegram auto-send disabled.' };
     }
     var botToken = getSecureTelegramBotToken();
-    if (!botToken || !tgCfg.chatId) {
-      return { skipped: true, reason: 'Telegram bot token or chatId missing.' };
+    if (!botToken) {
+      return { skipped: true, reason: 'Telegram bot token missing.' };
+    }
+    var effectiveBatch = targetBatch !== undefined ? targetBatch : tagLabel;
+    var targets = resolveTelegramTargetsForBatch_(tgCfg, effectiveBatch);
+    if (!targets.length) {
+      return { skipped: true, reason: 'No Telegram channel chat ID configured for target batch.' };
     }
     var cleanTitle = String(title || 'RP Skill Portal Update').trim();
     var cleanBody = String(bodyText || '').trim();
     if (cleanBody.length > 700) cleanBody = cleanBody.slice(0, 700) + '...';
     var cleanTag = String(tagLabel || '').trim();
-    var msgParts = [];
-    if (cleanTag) msgParts.push('<b>[' + escapeTelegramHtml(cleanTag) + ']</b>');
-    msgParts.push('<b>' + escapeTelegramHtml(cleanTitle) + '</b>');
-    if (cleanBody && cleanBody !== '-') msgParts.push(escapeTelegramHtml(cleanBody));
-    if (tgCfg.channelLink) msgParts.push('🔗 <a href="' + escapeTelegramHtml(tgCfg.channelLink) + '">Join Official Channel</a>');
-    return handleSendTelegramBatchWebhookAlert({
-      chatId: tgCfg.chatId,
-      text: msgParts.join('\n\n'),
-      _skipLog: false
-    });
+    var sentCount = 0;
+    var lastRes = null;
+    for (var t = 0; t < targets.length; t++) {
+      var tgt = targets[t];
+      var msgParts = [];
+      if (cleanTag) msgParts.push('<b>[' + escapeTelegramHtml(cleanTag) + ']</b>');
+      msgParts.push('<b>' + escapeTelegramHtml(cleanTitle) + '</b>');
+      if (cleanBody && cleanBody !== '-') msgParts.push(escapeTelegramHtml(cleanBody));
+      if (tgt.channelLink) msgParts.push('🔗 <a href="' + escapeTelegramHtml(tgt.channelLink) + '">Join ' + escapeTelegramHtml(tgt.label || 'Official Channel') + '</a>');
+      lastRes = handleSendTelegramBatchWebhookAlert({
+        chatId: tgt.chatId,
+        text: msgParts.join('\n\n'),
+        _skipLog: false
+      });
+      if (lastRes && lastRes.success) sentCount++;
+    }
+    return {
+      success: sentCount > 0,
+      sentCount: sentCount,
+      totalTargets: targets.length,
+      message: sentCount > 0 ? ('Delivered to ' + sentCount + '/' + targets.length + ' Telegram channel(s).') : ((lastRes && lastRes.message) || 'Telegram dispatch failed.')
+    };
   } catch (tgErr) {
     return { success: false, message: 'Telegram auto-dispatch error: ' + tgErr.toString() };
   }
@@ -1404,7 +1566,10 @@ var SHEET_SCHEMAS = {
     'CouponCode', 'DiscountAmount', 'TotalPlanFee', 'InstallmentLabel', 'RemainingBalance'
   ],
   'AUDIT_DIFF_LOGS': ['AuditID', 'ActorID', 'ActorName', 'TargetType', 'TargetKey', 'BeforeJson', 'AfterJson', 'Summary', 'Timestamp'],
-  'SHORTHAND_PADS': ['PadID', 'UserID', 'UserName', 'Batch', 'MaterialID', 'MaterialTitle', 'DiagnosisTag', 'Notes', 'ImageDataOrUrl', 'SubmittedAt', 'ReviewStatus', 'ReviewedBy', 'ReviewerRole', 'ReviewerRemarks', 'ReviewedAt']
+  'SHORTHAND_PADS': ['PadID', 'UserID', 'UserName', 'Batch', 'MaterialID', 'MaterialTitle', 'DiagnosisTag', 'Notes', 'ImageDataOrUrl', 'SubmittedAt', 'ReviewStatus', 'ReviewedBy', 'ReviewerRole', 'ReviewerRemarks', 'ReviewedAt'],
+  'TELEGRAM_CHANNELS': ['ChannelID', 'BatchName', 'ChannelLabel', 'ChannelLink', 'ChatID', 'Enabled', 'UpdatedAt'],
+  'CBT_QUESTIONS': ['MaterialID', 'QuestionNo', 'Section', 'SubTopic', 'QuestionEn', 'QuestionHi', 'OptionA_En', 'OptionB_En', 'OptionC_En', 'OptionD_En', 'OptionA_Hi', 'OptionB_Hi', 'OptionC_Hi', 'OptionD_Hi', 'CorrectIndex', 'Explanation', 'ShortcutTrick'],
+  'CBT_REVIEW_LOG': ['HistoryID', 'QuestionNo', 'Section', 'SubTopic', 'QuestionText', 'OptionA', 'OptionB', 'OptionC', 'OptionD', 'CorrectIndex', 'UserChoice', 'TimeSpentSec', 'ConfidenceTag', 'Explanation']
 };
 
 // Clean 1-Value-Per-Cell Tabular Storage Helpers (Zero JSON in cells except EVALUATION_RULES)
@@ -1417,15 +1582,18 @@ function upsertSettingScalar(keyName, scalarValue) {
   if (typeof cleanVal === 'boolean') cleanVal = cleanVal ? 'Yes' : 'No';
   else if (typeof cleanVal === 'object') cleanVal = String(cleanVal);
   else cleanVal = safeSheetCellValue(String(cleanVal), 48000);
-  var foundRow = -1;
+  var matchingRows = [];
   for (var i = 1; i < data.length; i++) {
     if (String(data[i][0] || '').toUpperCase().trim() === upperKey) {
-      foundRow = i + 1;
-      break;
+      matchingRows.push(i + 1);
     }
   }
-  if (foundRow > 0) {
-    sheet.getRange(foundRow, 2).setValue(cleanVal);
+  if (matchingRows.length > 0) {
+    sheet.getRange(matchingRows[0], 2).setValue(cleanVal);
+    // Clean any duplicate key rows bottom-up so SETTINGS stays 100% deduplicated
+    for (var d = matchingRows.length - 1; d >= 1; d--) {
+      sheet.deleteRow(matchingRows[d]);
+    }
   } else {
     sheet.appendRow([upperKey, cleanVal]);
   }
@@ -1438,9 +1606,15 @@ function upsertSettingsScalarMap(kvMap) {
   var sheet = getOrCreateSheet('SETTINGS');
   var data = sheet.getDataRange().getValues();
   var rowLookup = {};
+  var dupRowsToDelete = [];
   for (var i = 1; i < data.length; i++) {
     var ek = String(data[i][0] || '').toUpperCase().trim();
-    if (ek) rowLookup[ek] = i + 1;
+    if (!ek) continue;
+    if (!rowLookup[ek]) {
+      rowLookup[ek] = i + 1;
+    } else {
+      dupRowsToDelete.push(i + 1);
+    }
   }
   var toAppend = [];
   for (var k in kvMap) {
@@ -1460,6 +1634,9 @@ function upsertSettingsScalarMap(kvMap) {
   if (toAppend.length > 0) {
     var startRow = sheet.getLastRow() + 1;
     sheet.getRange(startRow, 1, toAppend.length, 2).setValues(toAppend);
+  }
+  for (var dr = dupRowsToDelete.length - 1; dr >= 0; dr--) {
+    sheet.deleteRow(dupRowsToDelete[dr]);
   }
   DbConnectionManager.markDirty('SETTINGS');
   invalidateSheetCache('SETTINGS');
@@ -1617,6 +1794,201 @@ function appendMappedSheetRow(sheet, sheetName, colMap) {
   }
   sheet.appendRow(rowArr);
   DbConnectionManager.markDirty(sheetName);
+}
+
+// Auto-offload any incoming data:image/... base64 string to Google Drive so ZERO base64 is ever stored in Sheets
+function offloadBase64ImageToDrive_(rawVal, subFolderName, filePrefix) {
+  var s = String(rawVal || '').trim();
+  if (!s || s.indexOf('data:image/') !== 0) return s;
+  if (typeof DriveApp === 'undefined') return '';
+  try {
+    var match = s.match(/^data:(image\/[a-zA-Z0-9.+-]+);base64,(.+)$/);
+    if (!match) return '';
+    var mimeType = match[1] || 'image/jpeg';
+    var ext = mimeType.indexOf('png') !== -1 ? 'png' : (mimeType.indexOf('webp') !== -1 ? 'webp' : (mimeType.indexOf('gif') !== -1 ? 'gif' : 'jpg'));
+    var bytes = Utilities.base64Decode(match[2]);
+    var safePrefix = String(filePrefix || 'Image').replace(/[^a-zA-Z0-9_-]/g, '_');
+    var fileName = safePrefix + '_' + Date.now() + '.' + ext;
+    var blob = Utilities.newBlob(bytes, mimeType, fileName);
+    var folder = getOrCreateDriveMediaSubfolder(subFolderName || 'Portal_Images');
+    var file = folder.createFile(blob);
+    try {
+      file.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW);
+    } catch (shareErr) {}
+    var fileId = file.getId();
+    return 'https://lh3.googleusercontent.com/d/' + fileId + '=s1600';
+  } catch (err) {
+    return '';
+  }
+}
+
+// Clean Tabular Storage for CBT Questions (Zero JSON stored inside MATERIALS sheet)
+function parseIncomingCbtQuestionsArray_(rawContent) {
+  var str = String(rawContent || '').trim();
+  if (!str) return null;
+  if (str.charAt(0) !== '[' && str.charAt(0) !== '{') return null;
+  try {
+    var parsed = JSON.parse(str);
+    var arr = Array.isArray(parsed) ? parsed : (parsed && Array.isArray(parsed.questions) ? parsed.questions : null);
+    if (!arr || !arr.length) return null;
+    return arr;
+  } catch (e) {
+    return null;
+  }
+}
+
+function saveCbtQuestionsTabular_(materialId, questionsArr) {
+  var mid = String(materialId || '').trim();
+  if (!mid || !Array.isArray(questionsArr) || !questionsArr.length) return 0;
+  var sheet = getOrCreateSheet('CBT_QUESTIONS');
+  var headers = ensureSheetHeadersCached(sheet, 'CBT_QUESTIONS');
+  var existing = getSheetData('CBT_QUESTIONS');
+  var kept = [];
+  for (var i = 0; i < existing.length; i++) {
+    if (String(existing[i].MaterialID || '').trim() !== mid) {
+      kept.push(existing[i]);
+    }
+  }
+  for (var qIdx = 0; qIdx < questionsArr.length; qIdx++) {
+    var q = questionsArr[qIdx] || {};
+    var optsEn = Array.isArray(q.optionsEn) ? q.optionsEn : (Array.isArray(q.options) ? q.options : []);
+    var optsHi = Array.isArray(q.optionsHi) ? q.optionsHi : optsEn;
+    var ansIdx = q.correctIndex !== undefined ? Number(q.correctIndex) : (q.answer !== undefined ? Number(q.answer) : 0);
+    if (isNaN(ansIdx)) ansIdx = 0;
+    kept.push({
+      'MaterialID': mid,
+      'QuestionNo': qIdx + 1,
+      'Section': sanitizeInput(String(q.section || 'General').trim()),
+      'SubTopic': sanitizeInput(String(q.subTopic || q.section || 'General').trim()),
+      'QuestionEn': sanitizeInput(String(q.qEn || q.q || q.question || '').trim()),
+      'QuestionHi': sanitizeInput(String(q.qHi || q.qEn || q.q || '').trim()),
+      'OptionA_En': sanitizeInput(String(optsEn[0] !== undefined ? optsEn[0] : '').trim()),
+      'OptionB_En': sanitizeInput(String(optsEn[1] !== undefined ? optsEn[1] : '').trim()),
+      'OptionC_En': sanitizeInput(String(optsEn[2] !== undefined ? optsEn[2] : '').trim()),
+      'OptionD_En': sanitizeInput(String(optsEn[3] !== undefined ? optsEn[3] : '').trim()),
+      'OptionA_Hi': sanitizeInput(String(optsHi[0] !== undefined ? optsHi[0] : (optsEn[0] || '')).trim()),
+      'OptionB_Hi': sanitizeInput(String(optsHi[1] !== undefined ? optsHi[1] : (optsEn[1] || '')).trim()),
+      'OptionC_Hi': sanitizeInput(String(optsHi[2] !== undefined ? optsHi[2] : (optsEn[2] || '')).trim()),
+      'OptionD_Hi': sanitizeInput(String(optsHi[3] !== undefined ? optsHi[3] : (optsEn[3] || '')).trim()),
+      'CorrectIndex': ansIdx,
+      'Explanation': sanitizeInput(String(q.explanation || '').trim()),
+      'ShortcutTrick': sanitizeInput(String(q.shortcutTrick || '').trim())
+    });
+  }
+  replaceSheetTabularRows('CBT_QUESTIONS', kept);
+  return questionsArr.length;
+}
+
+function hydrateCbtMaterialsWithQuestions_(materialsList) {
+  if (!Array.isArray(materialsList) || !materialsList.length) return materialsList;
+  var needsHydrate = false;
+  for (var i = 0; i < materialsList.length; i++) {
+    var cu = String((materialsList[i] && materialsList[i].ContentOrUrl) || '').trim();
+    if (cu.indexOf('CBT_SHEET:') === 0) {
+      needsHydrate = true;
+      break;
+    }
+  }
+  if (!needsHydrate) return materialsList;
+  var qRows = [];
+  try { qRows = getSheetData('CBT_QUESTIONS') || []; } catch (e) { return materialsList; }
+  var byMat = {};
+  for (var r = 0; r < qRows.length; r++) {
+    var row = qRows[r];
+    var mid = String(row.MaterialID || '').trim();
+    if (!mid || mid === '-') continue;
+    if (!byMat[mid]) byMat[mid] = [];
+    var cleanCell = function(v) { var s = String(v === undefined || v === null ? '' : v).trim(); return s === '-' ? '' : s; };
+    var oEn = [cleanCell(row.OptionA_En), cleanCell(row.OptionB_En), cleanCell(row.OptionC_En), cleanCell(row.OptionD_En)];
+    var oHi = [cleanCell(row.OptionA_Hi) || oEn[0], cleanCell(row.OptionB_Hi) || oEn[1], cleanCell(row.OptionC_Hi) || oEn[2], cleanCell(row.OptionD_Hi) || oEn[3]];
+    byMat[mid].push({
+      qNo: Number(row.QuestionNo) || (byMat[mid].length + 1),
+      section: cleanCell(row.Section) || 'General',
+      subTopic: cleanCell(row.SubTopic) || cleanCell(row.Section) || 'General',
+      qEn: cleanCell(row.QuestionEn),
+      qHi: cleanCell(row.QuestionHi) || cleanCell(row.QuestionEn),
+      optionsEn: oEn,
+      optionsHi: oHi,
+      correctIndex: Number(row.CorrectIndex) || 0,
+      explanation: cleanCell(row.Explanation),
+      shortcutTrick: cleanCell(row.ShortcutTrick)
+    });
+  }
+  return materialsList.map(function(m) {
+    if (!m) return m;
+    var cu = String(m.ContentOrUrl || '').trim();
+    if (cu.indexOf('CBT_SHEET:') !== 0) return m;
+    var keyId = cu.slice(10).trim() || String(m.ID || '').trim();
+    var qList = byMat[keyId];
+    if (!qList || !qList.length) return m;
+    qList.sort(function(a, b) { return (a.qNo || 0) - (b.qNo || 0); });
+    var clone = {};
+    for (var k in m) clone[k] = m[k];
+    clone.ContentOrUrl = JSON.stringify(qList);
+    clone.QuestionsCount = qList.length;
+    return clone;
+  });
+}
+
+function saveCbtReviewLogTabular_(historyId, reviewArr) {
+  var hid = String(historyId || '').trim();
+  if (!hid || !Array.isArray(reviewArr) || !reviewArr.length) return;
+  var sheet = getOrCreateSheet('CBT_REVIEW_LOG');
+  var headers = ensureSheetHeadersCached(sheet, 'CBT_REVIEW_LOG');
+  var rowsToAppend = [];
+  for (var i = 0; i < reviewArr.length; i++) {
+    var q = reviewArr[i] || {};
+    var opts = Array.isArray(q.options) ? q.options : [];
+    rowsToAppend.push([
+      hid,
+      i + 1,
+      sanitizeInput(String(q.section || 'General').trim()),
+      sanitizeInput(String(q.subTopic || q.section || 'General').trim()),
+      safeSheetCellValue(sanitizeInput(String(q.q || q.qEn || '').trim()), 2000),
+      safeSheetCellValue(sanitizeInput(String(opts[0] !== undefined ? opts[0] : '-').trim()), 800),
+      safeSheetCellValue(sanitizeInput(String(opts[1] !== undefined ? opts[1] : '-').trim()), 800),
+      safeSheetCellValue(sanitizeInput(String(opts[2] !== undefined ? opts[2] : '-').trim()), 800),
+      safeSheetCellValue(sanitizeInput(String(opts[3] !== undefined ? opts[3] : '-').trim()), 800),
+      q.correctAnswer !== undefined ? Number(q.correctAnswer) : 0,
+      q.userChoice !== undefined ? Number(q.userChoice) : -1,
+      q.timeSpentSec !== undefined ? Number(q.timeSpentSec) : 0,
+      sanitizeInput(String(q.confidenceTag || 'none').trim()),
+      safeSheetCellValue(sanitizeInput(String(q.explanation || '-').trim()), 1500)
+    ]);
+  }
+  if (rowsToAppend.length > 0) {
+    var startRow = sheet.getLastRow() + 1;
+    sheet.getRange(startRow, 1, rowsToAppend.length, headers.length).setValues(rowsToAppend);
+    DbConnectionManager.markDirty('CBT_REVIEW_LOG');
+    invalidateSheetCache('CBT_REVIEW_LOG');
+  }
+}
+
+function readCbtReviewLogForHistoryId_(historyId) {
+  var hid = String(historyId || '').trim();
+  if (!hid) return [];
+  var rows = [];
+  try { rows = getSheetData('CBT_REVIEW_LOG') || []; } catch (e) { return []; }
+  var out = [];
+  var cleanCell = function(v) { var s = String(v === undefined || v === null ? '' : v).trim(); return s === '-' ? '' : s; };
+  for (var i = 0; i < rows.length; i++) {
+    var r = rows[i];
+    if (String(r.HistoryID || '').trim() !== hid) continue;
+    out.push({
+      qNo: Number(r.QuestionNo) || (out.length + 1),
+      section: cleanCell(r.Section) || 'General',
+      subTopic: cleanCell(r.SubTopic) || cleanCell(r.Section) || 'General',
+      q: cleanCell(r.QuestionText),
+      options: [cleanCell(r.OptionA), cleanCell(r.OptionB), cleanCell(r.OptionC), cleanCell(r.OptionD)],
+      correctAnswer: Number(r.CorrectIndex) || 0,
+      userChoice: r.UserChoice !== undefined && r.UserChoice !== '' && r.UserChoice !== '-' ? Number(r.UserChoice) : -1,
+      timeSpentSec: Number(r.TimeSpentSec) || 0,
+      confidenceTag: cleanCell(r.ConfidenceTag) || 'none',
+      explanation: cleanCell(r.Explanation)
+    });
+  }
+  out.sort(function(a, b) { return (a.qNo || 0) - (b.qNo || 0); });
+  return out;
 }
 
 function normalizeFeeStatusLabel(rawStatus) {
@@ -2240,7 +2612,7 @@ function syncUserReadableColumns(sheet, rowIndex, userObj, prefs) {
     var memIncludeUpc = (p.memberIncludeUpcoming !== undefined)
       ? Boolean(p.memberIncludeUpcoming)
       : (String(u.MemberIncludeUpcoming || '').toLowerCase() === 'yes' || memScope === 'ALL_PAST_CURRENT_UPCOMING' || memScope === 'CURRENT_AND_UPCOMING');
-    var memJoin = String(p.memberJoinDate || (u.MemberJoinDate && u.MemberJoinDate !== '-' ? u.MemberJoinDate : '') || (roleLow === 'member' ? new Date().toISOString().slice(0, 10) : '-')).trim() || '-';
+    var memJoin = String(p.memberJoinDate || (u.MemberJoinDate && u.MemberJoinDate !== '-' ? u.MemberJoinDate : '') || (roleLow === 'member' ? getScriptLocalDate() : '-')).trim() || '-';
     var feeSt = String(p.feeStatus || (u.FeeStatus && u.FeeStatus !== '-' ? u.FeeStatus : '') || 'Free (RP-Trail)').trim();
     var tabPerms = String(p.allowedPortalTabs || (u.StudentTabPermissions && u.StudentTabPermissions !== '-' ? u.StudentTabPermissions : '') || 'ALL').trim();
     var themeVal = String(p.theme || (u.Theme && u.Theme !== '-' ? u.Theme : '') || 'light').trim();
@@ -2356,38 +2728,6 @@ function isMemberAllAccessActive(roleVal, prefs, rowObj) {
   var expMs = new Date(validStr + (validStr.length === 10 ? 'T23:59:59' : '')).getTime();
   if (isNaN(expMs)) return true;
   return Date.now() <= expMs;
-}
-
-function evaluateMemberBatchAccess(roleVal, prefs, rowObj, targetBatch, batchMetaMap) {
-  var bClean = String(targetBatch || '').trim();
-  if (!bClean || bClean.toLowerCase() === 'rp-trail' || bClean.toLowerCase() === 'all' || bClean.toLowerCase() === 'public') return true;
-  if (!isMemberAllAccessActive(roleVal, prefs, rowObj)) return false;
-  var scope = String((prefs && prefs.memberAccessScope) || (rowObj && rowObj.MemberAccessScope) || 'ALL_PAST_CURRENT_UPCOMING').toUpperCase().trim();
-  if (scope === 'ALL_PAST_CURRENT_UPCOMING' || scope === '-' || !scope) return true;
-
-  var joinStr = String((prefs && prefs.memberJoinDate) || (rowObj && rowObj.MemberJoinDate) || (rowObj && rowObj.CreatedDate) || '').trim().slice(0, 10);
-  var meta = (batchMetaMap && batchMetaMap[bClean]) ? batchMetaMap[bClean] : null;
-  var batchCreatedStr = (meta && meta.createdAt) ? String(meta.createdAt).slice(0, 10) : '';
-
-  if (scope === 'ALL_EXISTING_ONLY') {
-    if (!joinStr || !batchCreatedStr) return true;
-    return batchCreatedStr <= joinStr;
-  }
-  if (scope === 'CURRENT_AND_UPCOMING') {
-    if (!joinStr || !batchCreatedStr) return true;
-    return batchCreatedStr >= joinStr;
-  }
-  if (scope === 'CUSTOM_SELECTED') {
-    var incRaw = (prefs && prefs.memberIncludedBatches !== undefined) ? prefs.memberIncludedBatches : (rowObj && rowObj.MemberIncludedBatches ? rowObj.MemberIncludedBatches : '');
-    var incList = Array.isArray(incRaw)
-      ? incRaw.map(function(x) { return String(x || '').trim().toLowerCase(); })
-      : String(incRaw || '').split(',').map(function(x) { return x.trim().toLowerCase(); }).filter(Boolean);
-    if (incList.indexOf(bClean.toLowerCase()) !== -1) return true;
-    var incUpcoming = Boolean((prefs && prefs.memberIncludeUpcoming === true) || String((rowObj && rowObj.MemberIncludeUpcoming) || '').toLowerCase() === 'yes');
-    if (incUpcoming && joinStr && batchCreatedStr && batchCreatedStr >= joinStr) return true;
-    return false;
-  }
-  return true;
 }
 
 function getOrCreateSheet(sheetName, skipHeaderCheck) {
@@ -2581,18 +2921,34 @@ function getSheetData(sheetName) {
     'ReceiptNo': true, 'UTR': true, 'FeeType': true
   };
 
+  var DATE_ONLY_HEADERS = {
+    'TargetDate': true, 'ExamDate': true, 'Date': true, 'TypingDate': true,
+    'ValidityDate': true, 'ValidUntil': true, 'MembershipValidUntil': true,
+    'BatchValidUntil': true, 'EnrollmentValidUntil': true, 'MemberJoinDate': true,
+    'BannerDate': true, 'DueDate': true, 'StartDate': true, 'EndDate': true
+  };
+
   for (var i = 1; i < data.length; i++) {
     var row = {};
     for (var j = 0; j < headers.length; j++) {
       var colName = headers[j];
       if (!colName) continue;
       var val = data[i][j];
-      if ((sheetName === 'HOMEWORK' || sheetName === 'MATERIALS' || sheetName === 'TEST_HISTORY') &&
-          (colName === 'TargetDate' || colName === 'ExamDate' || colName === 'Date')) {
-        if (val instanceof Date) {
+      if (DATE_ONLY_HEADERS[colName]) {
+        if (val instanceof Date && !isNaN(val.getTime())) {
           val = Utilities.formatDate(val, tz, 'yyyy-MM-dd');
         } else if (val) {
-          val = String(val).split('T')[0];
+          var sVal = String(val).trim();
+          if (/^\d{4}-\d{2}-\d{2}$/.test(sVal)) {
+            val = sVal;
+          } else if (/^\d{4}-\d{2}-\d{2}T.*(?:Z|[+-]\d{2}:?\d{2})$/i.test(sVal)) {
+            var parsedDt = new Date(sVal);
+            val = !isNaN(parsedDt.getTime()) ? Utilities.formatDate(parsedDt, tz, 'yyyy-MM-dd') : sVal.split('T')[0];
+          } else if (sVal.indexOf('T') !== -1) {
+            val = sVal.split('T')[0];
+          } else {
+            val = sVal;
+          }
         }
       } else if (sheetName === 'MATERIALS' && (colName === 'AudioStartTime' || colName === 'AudioEndTime')) {
         val = formatAudioMmSsValue(val);
@@ -4270,7 +4626,7 @@ function projectLightweightHistoryRow(h) {
 function handleGetDashboardData(payload) {
   var announcements = getSheetData('ANNOUNCEMENTS').slice().reverse();
   var homework = getSheetData('HOMEWORK');
-  var materials = getSheetData('MATERIALS');
+  var materials = hydrateCbtMaterialsWithQuestions_(getSheetData('MATERIALS'));
   var subtabs = getSheetData('SUBTABS');
   var settings = getSheetData('SETTINGS');
   var allHistory = getSheetData('TEST_HISTORY');
@@ -4562,7 +4918,7 @@ function handleGetMaterials(payload) {
   payload = payload || {};
   var type = String(payload.type || '').toLowerCase().trim();
   var includeScheduled = Boolean(payload.includeScheduled);
-  var allMats = getSheetData('MATERIALS');
+  var allMats = hydrateCbtMaterialsWithQuestions_(getSheetData('MATERIALS'));
   if (!includeScheduled) {
     allMats = allMats.filter(isMaterialWithinScheduleWindow);
   }
@@ -4687,6 +5043,30 @@ function handleUploadMaterial(payload) {
 
   var sheet = getOrCreateSheet(sheetName);
   var id = 'MAT-' + Date.now();
+  var nowMs = Date.now();
+
+  // Deduplication guard: prevent accidental double-submit / retry from creating duplicate rows in Google Sheets
+  try {
+    var existingRows = getSheetData(sheetName) || [];
+    var normTitleIn = sanitizeInput(String(payload.title || '').trim()).toLowerCase();
+    var normSubIn = sanitizeInput(String(payload.subtab || '-').trim()).toLowerCase();
+    for (var dupI = existingRows.length - 1; dupI >= Math.max(0, existingRows.length - 40); dupI--) {
+      var er = existingRows[dupI] || {};
+      var rowTime = new Date(er.UploadedDate || er.CreatedDate || er.PostedDate || 0).getTime();
+      if (!isNaN(rowTime) && (nowMs - rowTime) <= 120000) {
+        var erTitle = String(er.Title || '').trim().toLowerCase();
+        var erType = String(er.Type || '').toLowerCase().replace(/[-_]/g, '').trim();
+        var erSub = String(er.Subtab || '-').trim().toLowerCase();
+        if (sheetName === 'MATERIALS') {
+          if (erTitle === normTitleIn && erType === normalizedType && erSub === normSubIn) {
+            return { success: true, id: er.ID, materialId: er.ID, deduplicated: true, message: 'Material already saved (duplicate prevented).' };
+          }
+        } else if (erTitle && erTitle === normTitleIn) {
+          return { success: true, id: er.ID, materialId: er.ID, deduplicated: true, message: 'Entry already saved (duplicate prevented).' };
+        }
+      }
+    }
+  } catch (dupErr) {}
 
   if (normalizedType === 'homework') {
     appendMappedSheetRow(sheet, 'HOMEWORK', {
@@ -4737,15 +5117,40 @@ function handleUploadMaterial(payload) {
     if (metaObj.HardWords) notesSummary.push('HardWords: ' + String(metaObj.HardWords).slice(0, 300));
     var additionalNotesStr = notesSummary.length ? notesSummary.join(' | ') : '-';
 
+    // Auto-offload any base64 images to Google Drive so zero base64 ever touches Google Sheets
+    var rawContentVal = String(payload.contentOrUrl || '-');
+    var rawThumbVal = String(payload.thumbnailUrl || '-');
+    var rawLogoVal = String(payload.logoUrl || '-');
+    if (rawContentVal.indexOf('data:image/') === 0) {
+      rawContentVal = offloadBase64ImageToDrive_(rawContentVal, 'Material_Images', 'MatContent') || '-';
+    }
+    if (rawThumbVal.indexOf('data:image/') === 0) {
+      rawThumbVal = offloadBase64ImageToDrive_(rawThumbVal, 'Material_Thumbnails', 'MatThumb') || '-';
+    }
+    if (rawLogoVal.indexOf('data:image/') === 0) {
+      rawLogoVal = offloadBase64ImageToDrive_(rawLogoVal, 'Material_Logos', 'MatLogo') || '-';
+    }
+
+    // Store CBT JSON array in dedicated clean tabular CBT_QUESTIONS sheet (ZERO JSON in MATERIALS sheet!)
+    var storedContentOrUrl = formatDriveUrl(rawContentVal);
+    if (normalizedType === 'cbttest') {
+      var parsedCbtQs = parseIncomingCbtQuestionsArray_(rawContentVal);
+      if (parsedCbtQs && parsedCbtQs.length > 0) {
+        var savedCount = saveCbtQuestionsTabular_(id, parsedCbtQs);
+        storedContentOrUrl = 'CBT_SHEET:' + id;
+        metaObj.QuestionsCount = savedCount;
+      }
+    }
+
     appendMappedSheetRow(sheet, 'MATERIALS', {
       'ID': id,
       'Type': defaultDash(String(payload.materialType || '').trim()),
       'Subtab': sanitizeInput(payload.subtab ? String(payload.subtab).trim() : '-'),
       'Category': sanitizeInput(payload.category || '-'),
       'Title': sanitizeInput(payload.title || '-'),
-      'ContentOrUrl': safeSheetCellValue(sanitizeInput(formatDriveUrl(payload.contentOrUrl || '-')), 48500),
-      'ThumbnailUrl': safeSheetCellValue(sanitizeInput(formatDriveUrl(payload.thumbnailUrl || '-')), 48500),
-      'LogoUrl': safeSheetCellValue(sanitizeInput(formatDriveUrl(payload.logoUrl || '-')), 48500),
+      'ContentOrUrl': safeSheetCellValue(sanitizeInput(storedContentOrUrl), 48500),
+      'ThumbnailUrl': safeSheetCellValue(sanitizeInput(formatDriveUrl(rawThumbVal)), 48500),
+      'LogoUrl': safeSheetCellValue(sanitizeInput(formatDriveUrl(rawLogoVal)), 48500),
       'AccessLevel': defaultDash(payload.accessLevel || 'user'),
       'UploadedDate': new Date().toISOString(),
       'Medium': defaultDash(payload.medium || 'English'),
@@ -4781,17 +5186,24 @@ function handleUploadMaterial(payload) {
   });
 
   if (payload.skipTelegramPing !== true) {
+    var targetBatchForTg = String(payload.targetBatch || 'ALL_BATCHES').trim() || 'ALL_BATCHES';
     if (normalizedType === 'announcement') {
-      dispatchServerTelegramNotificationSafe('📢 New Official Announcement: ' + (payload.title || 'Notice'), payload.contentOrUrl || payload.content || '', 'ANNOUNCEMENT');
+      dispatchServerTelegramNotificationSafe('📢 New Official Announcement: ' + (payload.title || 'Notice'), payload.contentOrUrl || payload.content || '', 'ANNOUNCEMENT', targetBatchForTg);
     } else if (normalizedType === 'homework') {
       var hwSettings = getSheetData('SETTINGS');
       var hwTg = parseTelegramConfigSettings(hwSettings);
       if (hwTg.autoPingHomework !== false) {
-        dispatchServerTelegramNotificationSafe('📝 New Daily Homework (' + defaultDash(payload.targetDate) + '): ' + (payload.title || 'Homework'), payload.details || payload.contentOrUrl || '', defaultDash(payload.targetBatch || 'ALL_BATCHES'));
+        dispatchServerTelegramNotificationSafe('📝 New Daily Homework (' + defaultDash(payload.targetDate) + '): ' + (payload.title || 'Homework'), payload.details || payload.contentOrUrl || '', 'HOMEWORK • ' + targetBatchForTg, targetBatchForTg);
       }
-    } else if (normalizedType === 'audio' || normalizedType === 'typingtest' || normalizedType === 'cbttest' || normalizedType === 'pitman') {
-      var matTypeLabel = normalizedType === 'audio' ? 'AUDIO DICTATION' : (normalizedType === 'cbttest' ? 'CBT EXAM' : (normalizedType === 'typingtest' ? 'TYPING TEST' : 'PITMAN SHORTHAND'));
-      dispatchServerTelegramNotificationSafe('📚 New ' + matTypeLabel + ' Uploaded: ' + (payload.title || 'Material'), (payload.category ? ('Category: ' + payload.category + ' | ') : '') + 'Subtab: ' + (payload.subtab || '-'), String(payload.targetBatch || 'ALL_BATCHES'));
+    } else if (normalizedType === 'audio' || normalizedType === 'typingtest' || normalizedType === 'cbttest' || normalizedType === 'pitman' || normalizedType === 'pdf' || normalizedType === 'video' || normalizedType === 'learningtyping' || normalizedType === 'word') {
+      var matTypeLabel = normalizedType === 'audio' ? 'AUDIO DICTATION'
+        : (normalizedType === 'cbttest' ? 'CBT EXAM'
+        : (normalizedType === 'typingtest' ? 'TYPING TEST'
+        : (normalizedType === 'pitman' ? 'PITMAN SHORTHAND'
+        : (normalizedType === 'pdf' ? 'PDF / E-BOOK'
+        : (normalizedType === 'video' ? 'VIDEO LECTURE'
+        : (normalizedType === 'learningtyping' ? 'LEARNING PASSAGE' : 'OUTLINES / VOCAB'))))));
+      dispatchServerTelegramNotificationSafe('📚 New ' + matTypeLabel + ' Uploaded: ' + (payload.title || 'Material'), (payload.category ? ('Category: ' + payload.category + ' | ') : '') + 'Subtab: ' + (payload.subtab || '-'), targetBatchForTg, targetBatchForTg);
     }
   }
 
@@ -4835,9 +5247,36 @@ function handleUpdateMaterial(payload) {
           if (payload.subtab !== undefined) sheet.getRange(rowIndex, colPos('Subtab', 3)).setValue(sanitizeInput(String(payload.subtab).trim()));
           if (payload.category !== undefined) sheet.getRange(rowIndex, colPos('Category', 4)).setValue(sanitizeInput(payload.category));
           if (payload.title !== undefined) sheet.getRange(rowIndex, colPos('Title', 5)).setValue(sanitizeInput(payload.title));
-          if (payload.contentOrUrl !== undefined) sheet.getRange(rowIndex, colPos('ContentOrUrl', 6)).setValue(safeSheetCellValue(sanitizeInput(formatDriveUrl(payload.contentOrUrl)), 48500));
-          if (payload.thumbnailUrl !== undefined) sheet.getRange(rowIndex, colPos('ThumbnailUrl', 7)).setValue(safeSheetCellValue(sanitizeInput(formatDriveUrl(payload.thumbnailUrl)), 48500));
-          if (payload.logoUrl !== undefined) sheet.getRange(rowIndex, colPos('LogoUrl', 8)).setValue(safeSheetCellValue(sanitizeInput(formatDriveUrl(payload.logoUrl)), 48500));
+          if (payload.contentOrUrl !== undefined) {
+            var updContentRaw = String(payload.contentOrUrl || '');
+            if (updContentRaw.indexOf('data:image/') === 0) {
+              updContentRaw = offloadBase64ImageToDrive_(updContentRaw, 'Material_Images', 'MatContent') || '-';
+            }
+            var updMatTypeNorm = String(payload.materialType || data[i][colPos('Type', 2) - 1] || '').toLowerCase().replace(/[-_]/g, '').trim();
+            if (updMatTypeNorm === 'cbttest') {
+              var updParsedCbt = parseIncomingCbtQuestionsArray_(updContentRaw);
+              if (updParsedCbt && updParsedCbt.length > 0) {
+                var updQCount = saveCbtQuestionsTabular_(id, updParsedCbt);
+                updContentRaw = 'CBT_SHEET:' + id;
+                sheet.getRange(rowIndex, colPos('QuestionsCount', 19)).setValue(updQCount);
+              }
+            }
+            sheet.getRange(rowIndex, colPos('ContentOrUrl', 6)).setValue(safeSheetCellValue(sanitizeInput(formatDriveUrl(updContentRaw)), 48500));
+          }
+          if (payload.thumbnailUrl !== undefined) {
+            var updThumbRaw = String(payload.thumbnailUrl || '');
+            if (updThumbRaw.indexOf('data:image/') === 0) {
+              updThumbRaw = offloadBase64ImageToDrive_(updThumbRaw, 'Material_Thumbnails', 'MatThumb') || '-';
+            }
+            sheet.getRange(rowIndex, colPos('ThumbnailUrl', 7)).setValue(safeSheetCellValue(sanitizeInput(formatDriveUrl(updThumbRaw)), 48500));
+          }
+          if (payload.logoUrl !== undefined) {
+            var updLogoRaw = String(payload.logoUrl || '');
+            if (updLogoRaw.indexOf('data:image/') === 0) {
+              updLogoRaw = offloadBase64ImageToDrive_(updLogoRaw, 'Material_Logos', 'MatLogo') || '-';
+            }
+            sheet.getRange(rowIndex, colPos('LogoUrl', 8)).setValue(safeSheetCellValue(sanitizeInput(formatDriveUrl(updLogoRaw)), 48500));
+          }
           if (payload.accessLevel !== undefined) sheet.getRange(rowIndex, colPos('AccessLevel', 9)).setValue(defaultDash(payload.accessLevel));
           if (payload.medium !== undefined) sheet.getRange(rowIndex, colPos('Medium', 11)).setValue(defaultDash(payload.medium));
           if (payload.difficulty !== undefined) sheet.getRange(rowIndex, colPos('Difficulty', 12)).setValue(defaultDash(payload.difficulty));
@@ -5391,7 +5830,7 @@ function handleGetAdminData(payload) {
   var logs = allLogs.slice(logsStart, logsStart + logsLimit);
 
   var feedback = getSheetData('FEEDBACK').slice().reverse();
-  var materials = getSheetData('MATERIALS');
+  var materials = hydrateCbtMaterialsWithQuestions_(getSheetData('MATERIALS'));
 
   var allHistory = getSheetData('TEST_HISTORY').slice().reverse();
   if (cutoffMs > 0) {
@@ -5942,10 +6381,19 @@ function handleManageSubtab(payload) {
   var sheet = getOrCreateSheet('SUBTABS');
 
   if (action === 'add') {
+    var cleanType = String(payload.type || '').trim();
+    var cleanSub = sanitizeInput(String(payload.subtabName || '').trim());
+    var existingSubs = sheet.getDataRange().getValues();
+    for (var si = 1; si < existingSubs.length; si++) {
+      if (String(existingSubs[si][1] || '').trim().toLowerCase() === cleanType.toLowerCase() &&
+          String(existingSubs[si][2] || '').trim().toLowerCase() === cleanSub.toLowerCase()) {
+        return { success: true, deduplicated: true, message: 'Subtab "' + cleanSub + '" already exists.' };
+      }
+    }
     appendMappedSheetRow(sheet, 'SUBTABS', {
       'ID': 'STB-' + Date.now(),
-      'Type': String(payload.type || '').trim(),
-      'SubtabName': sanitizeInput(String(payload.subtabName || '').trim())
+      'Type': cleanType,
+      'SubtabName': cleanSub
     });
     invalidateSheetCache('SUBTABS');
     return { success: true, message: 'Subtab / Exam category added successfully.' };
@@ -6077,6 +6525,9 @@ function handleUpdateDashboardCustomBanner(payload) {
   for (var j = 0; j < Math.min(rawSlides.length, 15); j++) {
     var sl = rawSlides[j] || {};
     var sImg = String(sl.imageUrl || '').trim();
+    if (sImg.indexOf('data:image/') === 0) {
+      sImg = offloadBase64ImageToDrive_(sImg, 'Dashboard_Banners', 'DashBannerSlide_' + (j + 1)) || '';
+    }
     var sTitle = String(sl.title || '').trim();
     var sText = String(sl.text || '').trim();
     if (sImg || sTitle || sText) {
@@ -6090,8 +6541,12 @@ function handleUpdateDashboardCustomBanner(payload) {
     }
   }
   if (cleanSlides.length === 0 && (payload.imageUrl || payload.title || payload.text)) {
+    var rootImg = String(payload.imageUrl || '').trim();
+    if (rootImg.indexOf('data:image/') === 0) {
+      rootImg = offloadBase64ImageToDrive_(rootImg, 'Dashboard_Banners', 'DashBanner') || '';
+    }
     cleanSlides.push({
-      imageUrl: String(payload.imageUrl || '').trim(),
+      imageUrl: rootImg,
       title: String(payload.title || '').trim(),
       text: String(payload.text || '').trim(),
       ctaText: String(payload.ctaText || '').trim(),
@@ -6363,7 +6818,24 @@ function handleSaveTestHistory(payload) {
     var hCol = String(historyHeaders[hh] || '').trim();
     mappedHistoryRow.push(historyRowMap[hCol] !== undefined ? historyRowMap[hCol] : '-');
   }
+  // Deduplication guard: prevent duplicate HistoryID rows on network retry
+  for (var dupH = existingHistory.length - 1; dupH >= Math.max(0, existingHistory.length - 80); dupH--) {
+    if (String(existingHistory[dupH].HistoryID || '').trim() === String(historyId).trim()) {
+      return {
+        success: true,
+        historyId: historyId,
+        deduplicated: true,
+        message: 'Test history already recorded.'
+      };
+    }
+  }
   sheet.appendRow(mappedHistoryRow);
+  // Persist full CBT question-by-question review in clean tabular CBT_REVIEW_LOG (zero truncation!)
+  if (Boolean(payload.isCbtExam) && Array.isArray(payload.cbtQuestionsReview) && payload.cbtQuestionsReview.length > 0) {
+    try {
+      saveCbtReviewLogTabular_(historyId, payload.cbtQuestionsReview);
+    } catch (cbtRevErr) {}
+  }
   try { SpreadsheetApp.flush(); } catch (e) {}
   invalidateSheetCache('TEST_HISTORY');
 
@@ -6434,7 +6906,20 @@ function handleGetTestHistory(payload) {
   var page = Math.max(1, parseInt(payload.page || 1, 10) || 1);
   var limit = Math.min(1000, Math.max(20, parseInt(payload.limit || payload.pageSize || 200, 10) || 200));
   var start = (page - 1) * limit;
-  var pagedHistory = userHistory.slice(start, start + limit);
+  var pagedHistory = userHistory.slice(start, start + limit).map(function(h) {
+    var isCbtRec = String(h.IsCbtExam || '').toLowerCase() === 'yes' || String(h.ExamName || '').toLowerCase().indexOf('cbt') !== -1;
+    if (isCbtRec && h.HistoryID) {
+      var rev = readCbtReviewLogForHistoryId_(h.HistoryID);
+      if (rev && rev.length > 0) {
+        var c = {};
+        for (var hk in h) c[hk] = h[hk];
+        c.cbtQuestionsReview = rev;
+        c.isCbtExam = true;
+        return c;
+      }
+    }
+    return h;
+  });
 
   return {
     success: true,
@@ -6920,7 +7405,7 @@ function handleResolveOutlineRequest(payload) {
       var matSheet = getOrCreateSheet('MATERIALS');
       ensureSheetHeadersCached(matSheet, 'MATERIALS');
       publishedMaterialId = 'WORD-' + Date.now();
-      var todayStr = new Date().toISOString().slice(0, 10);
+      var todayStr = getScriptLocalDate();
       var matHeaders = matSheet.getLastColumn() > 0
         ? matSheet.getRange(1, 1, 1, matSheet.getLastColumn()).getValues()[0]
         : SHEET_SCHEMAS['MATERIALS'];
@@ -6993,9 +7478,16 @@ function handleGetDriveFileBase64(payload) {
   if (fileId) {
     try {
       var file = DriveApp.getFileById(fileId);
-      var bytes = file.getBlob().getBytes();
+      var rawMime = String(file.getMimeType() || 'application/octet-stream');
+      var fileBlob = rawMime.indexOf('application/vnd.google-apps.') === 0
+        ? file.getAs('application/pdf')
+        : file.getBlob();
+      var bytes = fileBlob.getBytes();
+      if (bytes.length > 15 * 1024 * 1024) {
+        return { success: false, message: 'File exceeds the 15MB direct Apps Script proxy limit. Please stream via the media proxy.' };
+      }
       var base64Data = Utilities.base64Encode(bytes);
-      var mimeType = file.getMimeType() || 'application/octet-stream';
+      var mimeType = fileBlob.getContentType() || rawMime || 'application/octet-stream';
       return {
         success: true,
         base64: base64Data,
@@ -7008,27 +7500,54 @@ function handleGetDriveFileBase64(payload) {
     }
   }
 
-  // 2. Fallback to UrlFetchApp for public Drive links or direct external PDF URLs
+  // 2. Fallback to UrlFetchApp for public Drive links, GitHub files, or direct external URLs
   try {
-    var fetchTargetUrl = fileId
-      ? ('https://drive.usercontent.google.com/download?id=' + fileId + '&export=download&confirm=t')
-      : rawUrl;
-    if (!fetchTargetUrl || !isSafeExternalFetchUrl(fetchTargetUrl)) {
+    var normalizedRaw = rawUrl;
+    if (normalizedRaw.indexOf('github.com/') !== -1 && normalizedRaw.indexOf('/blob/') !== -1) {
+      normalizedRaw = normalizedRaw.replace('github.com/', 'raw.githubusercontent.com/').replace('/blob/', '/');
+    } else if (normalizedRaw.indexOf('github.com/') !== -1 && normalizedRaw.indexOf('/raw/') !== -1) {
+      normalizedRaw = normalizedRaw.replace('github.com/', 'raw.githubusercontent.com/').replace('/raw/', '/');
+    }
+
+    var candidateUrls = [];
+    if (fileId) {
+      if (rawUrl.indexOf('docs.google.com/document/') !== -1) {
+        candidateUrls.push('https://docs.google.com/document/d/' + fileId + '/export?format=pdf');
+      } else if (rawUrl.indexOf('docs.google.com/presentation/') !== -1) {
+        candidateUrls.push('https://docs.google.com/presentation/d/' + fileId + '/export/pdf');
+      } else if (rawUrl.indexOf('docs.google.com/spreadsheets/') !== -1) {
+        candidateUrls.push('https://docs.google.com/spreadsheets/d/' + fileId + '/export?format=pdf');
+      }
+      candidateUrls.push('https://drive.usercontent.google.com/download?id=' + fileId + '&export=download&confirm=t');
+      candidateUrls.push('https://drive.google.com/uc?export=download&confirm=t&id=' + fileId);
+      candidateUrls.push('https://lh3.googleusercontent.com/d/' + fileId + '=s0');
+    } else if (normalizedRaw && isSafeExternalFetchUrl(normalizedRaw)) {
+      candidateUrls.push(normalizedRaw);
+    }
+
+    if (candidateUrls.length === 0) {
       return { success: false, message: 'Missing valid public Drive File ID or HTTPS document URL.' };
     }
-    var resp = UrlFetchApp.fetch(fetchTargetUrl, {
-      followRedirects: true,
-      muteHttpExceptions: true
-    });
-    if (fileId && (!resp || resp.getResponseCode() >= 400 || String(resp.getBlob().getContentType() || '').toLowerCase().indexOf('text/html') !== -1)) {
-      resp = UrlFetchApp.fetch('https://drive.google.com/uc?export=download&id=' + fileId, {
-        followRedirects: true,
-        muteHttpExceptions: true
-      });
+
+    var resp = null;
+    for (var ci = 0; ci < candidateUrls.length; ci++) {
+      var tryUrl = candidateUrls[ci];
+      if (!isSafeExternalFetchUrl(tryUrl)) continue;
+      try {
+        var r = UrlFetchApp.fetch(tryUrl, { followRedirects: true, muteHttpExceptions: true });
+        if (r && r.getResponseCode() >= 200 && r.getResponseCode() < 300) {
+          var ctLow = String(r.getBlob().getContentType() || '').toLowerCase();
+          if (ctLow.indexOf('text/html') === -1) {
+            resp = r;
+            break;
+          }
+        }
+      } catch (fetchStepErr) {}
     }
+
     if (resp && resp.getResponseCode() >= 200 && resp.getResponseCode() < 300) {
       var blob = resp.getBlob();
-      var fetchedMime = String(blob.getContentType() || 'application/pdf').toLowerCase();
+      var fetchedMime = String(blob.getContentType() || 'application/octet-stream').toLowerCase();
       if (fetchedMime.indexOf('text/html') !== -1) {
         return {
           success: false,
@@ -7036,6 +7555,9 @@ function handleGetDriveFileBase64(payload) {
         };
       }
       var fetchedBytes = blob.getBytes();
+      if (fetchedBytes.length > 15 * 1024 * 1024) {
+        return { success: false, message: 'Remote file exceeds the 15MB direct proxy limit.' };
+      }
       var fetchedB64 = Utilities.base64Encode(fetchedBytes);
       return {
         success: true,
@@ -8119,35 +8641,6 @@ function upsertSettingsJsonKey(keyName, jsonValue) {
   } else {
     sheet.appendRow([upperKey, safeReadable]);
   }
-  invalidateSheetCache('SETTINGS');
-}
-
-function upsertSettingsExactJsonKey(keyName, jsonValue) {
-  var sheet = getOrCreateSheet('SETTINGS');
-  var data = sheet.getDataRange().getValues();
-  var rowIdx = 0;
-  var upperKey = String(keyName).toUpperCase().trim();
-  for (var i = 1; i < data.length; i++) {
-    if (String(data[i][0]).toUpperCase().trim() === upperKey) {
-      rowIdx = i + 1;
-      break;
-    }
-  }
-  var serialized = '';
-  try {
-    serialized = JSON.stringify(jsonValue);
-  } catch (err) {
-    serialized = formatReadableSheetData(jsonValue, 48500);
-  }
-  if (serialized.length > 49500) {
-    serialized = serialized.substring(0, 49500);
-  }
-  if (rowIdx > 0) {
-    sheet.getRange(rowIdx, 2).setValue(serialized);
-  } else {
-    sheet.appendRow([upperKey, serialized]);
-  }
-  try { SpreadsheetApp.flush(); } catch (flushErr) {}
   invalidateSheetCache('SETTINGS');
 }
 
@@ -10123,17 +10616,19 @@ function handleBulkOnboardStudentsCsv(payload) {
   };
 }
 
-// 5. Telegram Bot Webhook Integration (Bot Token stored strictly in Script Properties, never in SETTINGS sheet)
+// 5. Telegram Bot Webhook Integration (Common Channel + Per-Batch Channels; Bot Token strictly in Script Properties)
 function handleSaveTelegramWebhookConfig(payload) {
   payload = payload || {};
   var isClear = Boolean(payload.clearConfig === true);
   var cfg = null;
   if (isClear) {
     saveSecureTelegramBotToken('', true);
+    writeTelegramBatchChannelsTabular_([]);
     cfg = {
       hasBotToken: false,
       chatId: '',
       channelLink: '',
+      batchChannels: [],
       autoSendEnabled: false,
       enabled: false,
       autoPingHomework: true,
@@ -10141,21 +10636,70 @@ function handleSaveTelegramWebhookConfig(payload) {
       updatedAt: new Date().toISOString()
     };
   } else {
-    var incomingBotToken = String(payload.botToken || '').trim();
+    var existingCfg = parseTelegramConfigSettings(getSheetData('SETTINGS'));
+    var incomingBotToken = String(payload.botToken || '').replace(/\s+/g, '').trim();
     if (incomingBotToken) {
       saveSecureTelegramBotToken(incomingBotToken, false);
     }
     var hasToken = Boolean(getSecureTelegramBotToken());
-    var normChatId = normalizeTelegramChatId(payload.chatId || '');
-    var normLink = normalizeTelegramChannelLink(payload.channelLink || '', normChatId);
+
+    var rawLinkIn = payload.deleteCommonChannel ? '' : (payload.channelLink !== undefined ? payload.channelLink : existingCfg.channelLink);
+    var rawChatIn = payload.deleteCommonChannel ? '' : (payload.chatId !== undefined ? payload.chatId : existingCfg.chatId);
+    var normLink = normalizeTelegramChannelLink(rawLinkIn, rawChatIn);
+    var normChatId = normalizeTelegramChatId(rawChatIn, normLink);
+    normLink = normalizeTelegramChannelLink(normLink, normChatId);
+
+    // Handle per-batch Telegram channels (full array OR single upsert / single delete)
+    var updatedBatchChannels = Array.isArray(existingCfg.batchChannels) ? existingCfg.batchChannels.slice() : [];
+    if (Array.isArray(payload.batchChannels)) {
+      updatedBatchChannels = writeTelegramBatchChannelsTabular_(payload.batchChannels);
+    } else if (payload.deleteBatchChannelId || payload.deleteBatchName) {
+      var delId = String(payload.deleteBatchChannelId || '').trim().toLowerCase();
+      var delBatch = String(payload.deleteBatchName || '').trim().toLowerCase();
+      updatedBatchChannels = updatedBatchChannels.filter(function(c) {
+        if (delId && String(c.id || '').trim().toLowerCase() === delId) return false;
+        if (delBatch && String(c.batchName || '').trim().toLowerCase() === delBatch) return false;
+        return true;
+      });
+      updatedBatchChannels = writeTelegramBatchChannelsTabular_(updatedBatchChannels);
+    } else if (payload.upsertBatchChannel && typeof payload.upsertBatchChannel === 'object') {
+      var up = payload.upsertBatchChannel;
+      var upBatch = String(up.batchName || '').trim();
+      var upLink = normalizeTelegramChannelLink(up.channelLink || '', up.chatId || '');
+      var upChat = normalizeTelegramChatId(up.chatId || '', upLink);
+      if (upBatch && (upLink || upChat)) {
+        var foundIdx = -1;
+        for (var bi = 0; bi < updatedBatchChannels.length; bi++) {
+          if ((up.id && String(updatedBatchChannels[bi].id) === String(up.id)) ||
+              String(updatedBatchChannels[bi].batchName || '').toLowerCase() === upBatch.toLowerCase()) {
+            foundIdx = bi;
+            break;
+          }
+        }
+        var rec = {
+          id: (foundIdx >= 0 && updatedBatchChannels[foundIdx].id) ? updatedBatchChannels[foundIdx].id : ('TGCH-' + Date.now()),
+          batchName: upBatch,
+          label: String(up.label || (upBatch + ' Channel')).trim(),
+          channelLink: upLink,
+          chatId: upChat,
+          enabled: up.enabled !== false
+        };
+        if (foundIdx >= 0) updatedBatchChannels[foundIdx] = rec;
+        else updatedBatchChannels.push(rec);
+        updatedBatchChannels = writeTelegramBatchChannelsTabular_(updatedBatchChannels);
+      }
+    }
+
+    var hasAnyTarget = Boolean(normChatId || normLink || updatedBatchChannels.length > 0);
     cfg = {
       hasBotToken: hasToken,
       chatId: normChatId,
       channelLink: normLink,
-      autoSendEnabled: Boolean(payload.autoSendEnabled !== false),
-      enabled: payload.enabled !== undefined ? Boolean(payload.enabled) : Boolean(normChatId || normLink),
-      autoPingHomework: Boolean(payload.autoPingHomework !== false),
-      autoPingLiveTests: Boolean(payload.autoPingLiveTests !== false),
+      batchChannels: updatedBatchChannels,
+      autoSendEnabled: payload.autoSendEnabled !== undefined ? Boolean(payload.autoSendEnabled) : existingCfg.autoSendEnabled,
+      enabled: payload.enabled !== undefined ? Boolean(payload.enabled) : hasAnyTarget,
+      autoPingHomework: payload.autoPingHomework !== undefined ? Boolean(payload.autoPingHomework) : existingCfg.autoPingHomework,
+      autoPingLiveTests: payload.autoPingLiveTests !== undefined ? Boolean(payload.autoPingLiveTests) : existingCfg.autoPingLiveTests,
       updatedAt: new Date().toISOString()
     };
   }
@@ -10177,7 +10721,7 @@ function handleSaveTelegramWebhookConfig(payload) {
     telegramConfig: cfg,
     message: isClear
       ? 'Telegram configuration & Bot Token cleared from server.'
-      : 'Telegram Channel Link & Bot configuration saved cleanly to Google Sheets (Bot Token kept private in Script Properties).'
+      : 'Telegram Channel & Bot configuration saved cleanly to Google Sheets.'
   };
 }
 
@@ -10186,76 +10730,120 @@ function handleSendTelegramBatchWebhookAlert(payload) {
   var settings = getSheetData('SETTINGS');
   var savedCfg = parseTelegramConfigSettings(settings);
   var secureToken = getSecureTelegramBotToken();
-  var botToken = String(payload.botToken || secureToken || '').trim();
-  var chatId = normalizeTelegramChatId(payload.chatId || savedCfg.chatId || '');
+  var botToken = String(payload.botToken || secureToken || '').replace(/\s+/g, '').trim();
   var alertText = String((payload.text || payload.messageText) || '📢 New Live Test / Homework Alert on RP Skill | Ranjan Pathshala!').trim();
 
-  if (!botToken || !chatId) {
+  if (!botToken) {
     return {
       success: false,
       simulated: true,
-      message: !botToken
-        ? 'Telegram Bot Token is missing in server Script Properties.'
-        : 'Telegram Channel Chat ID (@channelusername or -100...) is not configured.'
+      message: 'Telegram Bot Token is missing in server Script Properties. Save your Bot Token first.'
     };
   }
-  try {
-    var tgUrl = 'https://api.telegram.org/bot' + encodeURIComponent(botToken) + '/sendMessage';
-    var res = UrlFetchApp.fetch(tgUrl, {
-      method: 'post',
-      contentType: 'application/json',
-      payload: JSON.stringify({
-        chat_id: chatId,
-        text: alertText,
-        parse_mode: 'HTML',
-        disable_web_page_preview: true
-      }),
-      muteHttpExceptions: true
-    });
-    var code = res.getResponseCode();
-    var bodyText = res.getContentText() || '';
-    var parsedTg = {};
-    try { parsedTg = JSON.parse(bodyText); } catch (je) {}
-    if ((code < 200 || code >= 300 || parsedTg.ok === false) &&
-        parsedTg.description && String(parsedTg.description).toLowerCase().indexOf('parse entities') !== -1) {
-      // Retry cleanly without HTML parse_mode if message had unescaped symbols
-      res = UrlFetchApp.fetch(tgUrl, {
+  // IMPORTANT: Telegram Bot API URL requires the raw colon in "<bot_id>:<secret>" — NEVER encodeURIComponent(botToken)!
+  if (!/^\d{5,}:[A-Za-z0-9_-]{15,}$/.test(botToken)) {
+    return {
+      success: false,
+      message: 'Invalid Telegram Bot Token format. Expected format from @BotFather: 123456789:ABCdef...'
+    };
+  }
+
+  var targetChats = [];
+  if (payload.chatId) {
+    var singleChat = normalizeTelegramChatId(payload.chatId, payload.channelLink || '');
+    if (singleChat) targetChats.push({ chatId: singleChat, label: payload.targetBatch || singleChat });
+  } else if (payload.targetBatch) {
+    targetChats = resolveTelegramTargetsForBatch_(savedCfg, payload.targetBatch);
+  } else {
+    var fallbackChat = normalizeTelegramChatId(savedCfg.chatId, savedCfg.channelLink);
+    if (fallbackChat) targetChats.push({ chatId: fallbackChat, label: 'Common Channel' });
+  }
+
+  if (!targetChats.length) {
+    return {
+      success: false,
+      simulated: true,
+      message: 'Telegram Channel Chat ID (@channelusername or -100...) is not configured. For private channels, enter numeric Chat ID starting with -100.'
+    };
+  }
+
+  var tgUrl = 'https://api.telegram.org/bot' + botToken + '/sendMessage';
+  var sentList = [];
+  var failList = [];
+  var lastCode = 200;
+  var lastDesc = '';
+  var lastMsgId = undefined;
+
+  for (var idx = 0; idx < targetChats.length; idx++) {
+    var chatId = targetChats[idx].chatId;
+    try {
+      var res = UrlFetchApp.fetch(tgUrl, {
         method: 'post',
         contentType: 'application/json',
         payload: JSON.stringify({
           chat_id: chatId,
-          text: alertText.replace(/<[^>]+>/g, ''),
+          text: alertText,
+          parse_mode: 'HTML',
           disable_web_page_preview: true
         }),
         muteHttpExceptions: true
       });
-      code = res.getResponseCode();
-      bodyText = res.getContentText() || '';
-      try { parsedTg = JSON.parse(bodyText); } catch (je2) {}
-    }
-    var ok = (code >= 200 && code < 300 && parsedTg.ok !== false);
-    if (!payload._skipLog) {
-      try {
-        handleLogActivity({
-          userId: payload.actorId || 'SYSTEM',
-          userName: payload.actorName || 'Telegram Bot',
-          activityType: ok ? 'TELEGRAM_BROADCAST_SENT' : 'TELEGRAM_BROADCAST_FAILED',
-          details: (ok ? 'Sent to ' : 'Failed for ') + chatId + ': ' + (parsedTg.description || ('HTTP ' + code)) + ' | ' + alertText.replace(/<[^>]+>/g, '').slice(0, 90)
+      var code = res.getResponseCode();
+      var bodyText = res.getContentText() || '';
+      var parsedTg = {};
+      try { parsedTg = JSON.parse(bodyText); } catch (je) {}
+      if ((code < 200 || code >= 300 || parsedTg.ok === false) &&
+          parsedTg.description && String(parsedTg.description).toLowerCase().indexOf('parse entities') !== -1) {
+        res = UrlFetchApp.fetch(tgUrl, {
+          method: 'post',
+          contentType: 'application/json',
+          payload: JSON.stringify({
+            chat_id: chatId,
+            text: alertText.replace(/<[^>]+>/g, ''),
+            disable_web_page_preview: true
+          }),
+          muteHttpExceptions: true
         });
-      } catch (logErr) {}
+        code = res.getResponseCode();
+        bodyText = res.getContentText() || '';
+        try { parsedTg = JSON.parse(bodyText); } catch (je2) {}
+      }
+      lastCode = code;
+      lastDesc = parsedTg.description || '';
+      var ok = (code >= 200 && code < 300 && parsedTg.ok !== false);
+      if (ok) {
+        sentList.push(chatId);
+        if (parsedTg.result && parsedTg.result.message_id) lastMsgId = parsedTg.result.message_id;
+      } else {
+        failList.push(chatId + ' (' + (parsedTg.description || ('HTTP ' + code)) + ')');
+      }
+      if (!payload._skipLog) {
+        try {
+          handleLogActivity({
+            userId: payload.actorId || 'SYSTEM',
+            userName: payload.actorName || 'Telegram Bot',
+            activityType: ok ? 'TELEGRAM_BROADCAST_SENT' : 'TELEGRAM_BROADCAST_FAILED',
+            details: (ok ? 'Sent to ' : 'Failed for ') + chatId + ': ' + (parsedTg.description || ('HTTP ' + code)) + ' | ' + alertText.replace(/<[^>]+>/g, '').slice(0, 90)
+          });
+        } catch (logErr) {}
+      }
+    } catch (err) {
+      failList.push(chatId + ' (' + err.toString() + ')');
     }
-    return {
-      success: ok,
-      statusCode: code,
-      description: parsedTg.description || '',
-      messageId: (parsedTg.result && parsedTg.result.message_id) ? parsedTg.result.message_id : undefined,
-      message: ok
-        ? ('Telegram alert broadcast to channel ' + chatId + '!')
-        : ('Telegram API Error (' + code + '): ' + (parsedTg.description || 'Verify Bot is Channel Admin & Chat ID starts with @ or -100.'))
-    };
-  } catch (err) {
-    return { success: false, message: 'Telegram webhook error: ' + err.toString() };
   }
+
+  var overallOk = sentList.length > 0;
+  return {
+    success: overallOk,
+    statusCode: lastCode,
+    description: lastDesc,
+    sentChannels: sentList,
+    failedChannels: failList,
+    messageId: lastMsgId,
+    message: overallOk
+      ? ('Telegram alert sent to ' + sentList.join(', ') + (failList.length ? (' | Failed: ' + failList.join('; ')) : '!'))
+      : ('Telegram API Error: ' + (failList.join('; ') || lastDesc || 'Verify Bot is Admin in the channel/group and Chat ID starts with @ or -100.'))
+  };
 }
 
 // 6. Multi-Branch / Franchise Center Sub-Tenant Support
@@ -11222,6 +11810,54 @@ function handleUploadAudioToDrive(payload) {
   }
 }
 
+function handleUploadImageToDrive(payload) {
+  payload = payload || {};
+  var rawData = String(payload.imageDataUrl || payload.base64Data || '').trim();
+  var folderName = sanitizeInput(String(payload.folderName || 'Dashboard_Banners').trim()).replace(/[^a-zA-Z0-9_-]/g, '_') || 'Dashboard_Banners';
+  var fileName = sanitizeInput(String(payload.fileName || ('Banner_' + Date.now() + '.jpg')).trim()).replace(/[^a-zA-Z0-9._-]/g, '_');
+  if (!rawData) {
+    return { success: false, message: 'Image data is required for Google Drive upload.' };
+  }
+  if (typeof DriveApp === 'undefined') {
+    return { success: false, message: 'Google Drive service is not authorized for this Apps Script deployment.' };
+  }
+  try {
+    var mimeType = String(payload.mimeType || 'image/jpeg').trim();
+    var base64Body = rawData;
+    var match = rawData.match(/^data:([^;]+);base64,(.+)$/);
+    if (match) {
+      mimeType = match[1];
+      base64Body = match[2];
+    }
+    var bytes = Utilities.base64Decode(base64Body);
+    var blob = Utilities.newBlob(bytes, mimeType, fileName);
+    var folder = getOrCreateDriveMediaSubfolder(folderName);
+    var file = folder.createFile(blob);
+    try {
+      file.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW);
+    } catch (shareErr) {}
+    var fileId = file.getId();
+    var imageUrl = 'https://lh3.googleusercontent.com/d/' + fileId + '=s1600';
+    var viewUrl = 'https://drive.google.com/file/d/' + fileId + '/view';
+    handleLogActivity({
+      userId: String(payload._verifiedUserId || 'ADMIN'),
+      userName: String(payload.requesterName || 'Administrator'),
+      activityType: 'DRIVE_IMAGE_UPLOAD',
+      details: 'Uploaded image "' + fileName + '" to Google Drive (' + folderName + ', File ID: ' + fileId + ').'
+    });
+    return {
+      success: true,
+      fileId: fileId,
+      fileName: fileName,
+      imageUrl: imageUrl,
+      viewUrl: viewUrl,
+      message: 'Photo uploaded cleanly to Google Drive!'
+    };
+  } catch (err) {
+    return { success: false, message: 'Google Drive image upload failed: ' + err.toString() };
+  }
+}
+
 function handleSaveParentDetails(payload) {
   payload = payload || {};
   var actorId = String(payload._verifiedUserId || payload.userId || '').trim();
@@ -11498,15 +12134,46 @@ function handleSaveShorthandPadAnnotation(payload) {
   if (!padKey) {
     return { success: false, message: 'Pad or Test ID is required to save annotations.' };
   }
-  var targetStudentId = String(payload.studentId || '').trim();
-  var isOwner = Boolean(actorId && targetStudentId && actorId === targetStudentId);
+  // Resolve authoritative owner & batch from stored records instead of trusting client-supplied studentId
+  var resolvedOwnerId = '';
+  var resolvedBatchesLower = [];
+  try {
+    var padsRows = getSheetData('SHORTHAND_PADS') || [];
+    for (var pi = 0; pi < padsRows.length; pi++) {
+      var pRow = padsRows[pi];
+      var pId = String(pRow.PadID || pRow.padId || '').trim();
+      var pTestId = String(pRow.TestID || pRow.testId || '').trim();
+      if ((pId && pId === padKey) || (pTestId && pTestId === padKey) || (payload.padId && pId === String(payload.padId).trim())) {
+        resolvedOwnerId = String(pRow.UserID || pRow.userId || '').trim();
+        resolvedBatchesLower = String(pRow.Batch || pRow.batch || '').split(',').map(function(b) { return b.trim().toLowerCase(); }).filter(Boolean);
+        break;
+      }
+    }
+    if (!resolvedOwnerId) {
+      var histRows = getSheetData('TEST_HISTORY') || [];
+      for (var hi = 0; hi < histRows.length; hi++) {
+        var hRow = histRows[hi];
+        var hId = String(hRow.ID || hRow.TestID || '').trim();
+        if (hId && (hId === padKey || (payload.testResultId && hId === String(payload.testResultId).trim()))) {
+          resolvedOwnerId = String(hRow.UserID || hRow.userId || '').trim();
+          resolvedBatchesLower = String(hRow.Batch || hRow.batch || '').split(',').map(function(b) { return b.trim().toLowerCase(); }).filter(Boolean);
+          break;
+        }
+      }
+    }
+  } catch (lookupErr) {}
+
+  var targetStudentId = resolvedOwnerId || (isStaff ? String(payload.studentId || '').trim() : '');
+  var isOwner = Boolean(actorId && resolvedOwnerId && actorId === resolvedOwnerId);
   var isMonitor = false;
   if (!isStaff && !isOwner && actorId) {
-    var monitoredList = getMonitoredBatchesForUserId(actorId);
-    isMonitor = monitoredList.length > 0;
+    var monitoredList = getMonitoredBatchesForUserId(actorId).map(function(b) { return String(b || '').trim().toLowerCase(); }).filter(Boolean);
+    if (monitoredList.length > 0 && resolvedBatchesLower.length > 0) {
+      isMonitor = resolvedBatchesLower.some(function(b) { return monitoredList.indexOf(b) !== -1; });
+    }
   }
   if (!isStaff && !isMonitor && !isOwner) {
-    return { success: false, unauthorized: true, message: 'Forbidden: Only Admins, Batch Monitors, or the pad owner can annotate this shorthand pad.' };
+    return { success: false, unauthorized: true, message: 'Forbidden: Only Admins, the assigned Batch Monitor, or the verified pad owner can annotate this shorthand pad.' };
   }
   var overlayUrl = '';
   if (payload.overlayDataUrl && String(payload.overlayDataUrl).indexOf('data:image/') === 0) {
@@ -12844,7 +13511,7 @@ function handleGetStreamRecord(payload) {
   if (collection === 'materials') {
     var type = String(payload.type || '').toLowerCase().trim();
     var includeScheduled = Boolean(payload.includeScheduled && isAdmin);
-    var allMats = getSheetData('MATERIALS');
+    var allMats = hydrateCbtMaterialsWithQuestions_(getSheetData('MATERIALS'));
     if (!includeScheduled) {
       allMats = allMats.filter(isMaterialWithinScheduleWindow);
     }
@@ -12904,7 +13571,7 @@ function handleGetStreamRecord(payload) {
   } else if (collection === 'admin_feedback') {
     list = getSheetData('FEEDBACK').slice().reverse();
   } else if (collection === 'admin_materials') {
-    var mats = getSheetData('MATERIALS');
+    var mats = hydrateCbtMaterialsWithQuestions_(getSheetData('MATERIALS'));
     var hws = getSheetData('HOMEWORK').map(function(h) {
       return { ID: h.ID, Type: 'homework', Title: h.Title, Subtab: h.TargetDate || '-', ContentOrUrl: h.Details || '-', AccessLevel: 'public' };
     });
@@ -12973,7 +13640,17 @@ function handleGetTestHistoryDetail(payload) {
   if (!isStaff && uid && String(matched.UserID || '').trim() !== uid) {
     return { success: false, message: 'Unauthorized.' };
   }
-  return { success: true, record: matched };
+  var recordClone = {};
+  for (var rk in matched) recordClone[rk] = matched[rk];
+  var isCbtRec = String(recordClone.IsCbtExam || '').toLowerCase() === 'yes' || String(recordClone.ExamName || '').toLowerCase().indexOf('cbt') !== -1;
+  if (isCbtRec && recordClone.HistoryID) {
+    var reviewRows = readCbtReviewLogForHistoryId_(recordClone.HistoryID);
+    if (reviewRows && reviewRows.length > 0) {
+      recordClone.cbtQuestionsReview = reviewRows;
+      recordClone.isCbtExam = true;
+    }
+  }
+  return { success: true, record: recordClone };
 }
 
 // =========================================================================

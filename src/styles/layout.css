@@ -256,6 +256,32 @@ body.immersive-fullscreen-lock #reference-video-modal #reference-video-body,
       overflow-y: auto !important;
     }
 
+#learning-section-studio-card,
+#learning-section-studio-card:hover {
+      transform: none !important;
+      overflow: visible !important;
+      filter: none !important;
+      backdrop-filter: none !important;
+      -webkit-backdrop-filter: none !important;
+    }
+
+body.rp-learning-practice-active #view-learningtyping,
+body.rp-learning-practice-active #view-learningtyping.app-view,
+body.immersive-fullscreen-lock #view-learningtyping,
+body.immersive-fullscreen-lock #view-learningtyping.app-view {
+      transform: none !important;
+      animation: none !important;
+      overflow: visible !important;
+    }
+
+body.rp-learning-practice-active #center-toast {
+      display: block !important;
+      visibility: visible !important;
+      pointer-events: auto !important;
+      z-index: 2147483605 !important;
+    }
+
+#learning-studio-screen-practice.rp-practice-fs-on,
 body.immersive-fullscreen-lock #learning-studio-screen-practice.rp-practice-fs-on {
       position: fixed !important;
       inset: 0 !important;
@@ -265,10 +291,12 @@ body.immersive-fullscreen-lock #learning-studio-screen-practice.rp-practice-fs-o
       max-height: 100dvh !important;
       z-index: 99992 !important;
       background: var(--background) !important;
-      padding: 14px 18px !important;
+      padding: 16px 20px !important;
       margin: 0 !important;
       overflow-y: auto !important;
+      overflow-x: hidden !important;
       box-sizing: border-box !important;
+      border-radius: 0 !important;
     }
 
 body.rp-screenshot-shield-active #rp-anti-screenshot-curtain {

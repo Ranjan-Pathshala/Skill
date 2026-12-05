@@ -9,7 +9,7 @@ import { portalHooks } from '../core/hooks.ts';
 import { onDomReady } from '../core/domReady.ts';
 import { adjustAdminUploadForm, applyAdminTabPermissions, loadAdminData, pushAdminRealtimeNotification, renderAdminMaterialsTable, renderAdminUsers, safeNotify, switchAdminTab } from './adminPanel.js';
 import { autoResetAdminFiltersOnSearch, loadMaterials, loadUserFeedback, renderDashboardUI, renderHelpAdminContacts, renderPitmanSubtabs, renderPromoBanner, renderSubtabs, setupAuthenticatedUI, syncProfileTabUI } from './dashboardAndProfile.js';
-import { escapeHtml } from '../utils/formatting.ts';
+import { escapeHtml, getLocalDateString } from '../utils/formatting.ts';
 import { CLIENT_DEVICE_ID, NOTIFICATION_TTL_24H_MS, apiCall, applyUserCloudStateFromBackend, ensureSessionVerifyLoopRunning, logPortalAction, registerSingleDeviceSession, renderUnsyncedTestRetryBanner, showLoader, showToast, syncPortalDataInBackground, syncUserCloudStateToBackend } from './apiAndCore.js';
 import { renderDedicatedLiveTestsTab, renderLiveTestsEverywhere } from './mediaAndDictation.js';
 import { FAKE_INJECTED_RULE_KEYS, initLearningTypingTutor, purgeFakeInjectedRules, renderVideoCourseView, seedRichDemoDataIfNeeded, switchLearningTypingSection } from './videoAndTutor.js';
@@ -1474,37 +1474,6 @@ export function skipLoginEmailVerifyToDashboardLock() {
       completePortalLoginSuccess(st.pendingUser, '', false);
     }
 
-export async function triggerDirectLoginEmailVerification() {
-      const identifier = (document.getElementById('login-identifier')?.value || '').trim();
-      const password = document.getElementById('login-password')?.value || '';
-      if (!identifier) {
-        showToast('⚠️ Please enter your Registered Email ID or Mobile Number first, then click Verify Email ID.');
-        document.getElementById('login-identifier')?.focus();
-        return;
-      }
-      const sendRes = await apiCall('sendMfaOtp', {
-        email: identifier,
-        identifier: identifier
-      });
-      if (sendRes && sendRes.success) {
-        openMfaVerificationScreen({
-          verificationReason: 'LOGIN_EMAIL_VERIFY',
-          userId: '',
-          email: identifier,
-          identifier: identifier,
-          password: password,
-          emailVerified: false,
-          mobileVerified: !Boolean(sendRes.whatsappOtpRequired),
-          whatsappOtpRequired: Boolean(sendRes.whatsappOtpRequired),
-          pendingUser: null,
-          promptMessage: `A 6-digit verification OTP has been sent to your registered email (${identifier}). Enter the OTP from your inbox below to verify your Email ID and log in:`
-        });
-        showToast(sendRes.message || `📧 6-Digit Verification OTP sent to ${identifier}!`);
-      } else {
-        showToast((sendRes && sendRes.message) || '⚠️ Could Not Find An Account Matching With This Email ID / Mobile Number.');
-      }
-    }
-
 portalState._signupInProgress = false;
 
 export async function handleSignupSubmit() {
@@ -2631,12 +2600,6 @@ export function markAllNotificationsRead() {
       showToast('All Notifications Marked As Read.');
     }
 
-export function clearAllPortalNotifications() {
-      savePortalNotificationsList([]);
-      renderNotificationCenterUI();
-      showToast('Notification Center Cleared.');
-    }
-
 export function getUserCustomPreferences() {
       try {
         if (portalState.currentUser && portalState.currentUser.preferences && typeof portalState.currentUser.preferences === 'object') {
@@ -2674,7 +2637,7 @@ export function getEngagementAnalyticsState() {
           pdf: 0,
           dashboard: 0
         },
-        lastUpdatedDate: new Date().toISOString().split('T')[0]
+        lastUpdatedDate: getLocalDateString()
       };
     }
 
@@ -2892,18 +2855,6 @@ export function syncAuthHeaderAndMenuVisibility() {
       }
     }
   }
-
-window.handleBrandLogoClick = function() {
-    if (!isUserAuthenticated()) {
-      syncAuthHeaderAndMenuVisibility();
-      if (typeof switchAuthTab === 'function') switchAuthTab('login');
-      if (typeof showToast === 'function') showToast('🔒 Please Log In / Sign Up');
-      return;
-    }
-    if (typeof navigateTo === 'function') {
-      navigateTo('dashboard');
-    }
-  };
 
 document.addEventListener('click', function(e) {
     const brandEl = e.target && e.target.closest ? e.target.closest('.brand') : null;

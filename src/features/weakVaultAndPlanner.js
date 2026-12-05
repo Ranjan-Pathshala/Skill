@@ -7,7 +7,7 @@
 import { portalState } from '../core/state.ts';
 import { apiCall, showToast, syncUserCloudStateToBackend } from './apiAndCore.js';
 import { configureActiveTestModalChrome } from './mediaAndDictation.js';
-import { isElementVisibleInDom, startTestTimer, updateLiveTypingStatusBar } from './typingAndEvaluation.js';
+import { startTestTimer, updateLiveTypingStatusBar } from './typingAndEvaluation.js';
 
 const currentActiveViewName = (...args) => (typeof window.currentActiveViewName === 'function' ? window.currentActiveViewName(...args) : undefined);
 
@@ -1465,47 +1465,6 @@ window.togglePyramidSpeedRampMode = function() {
         }
     };
 
-window.toggleModalGhostPacer = function(enabled) {
-        if (portalState.__modalGhostInterval) {
-            clearInterval(portalState.__modalGhostInterval);
-            portalState.__modalGhostInterval = null;
-        }
-        const refEl = document.getElementById('test-material-passage-text') || document.getElementById('test-reference-display') || document.getElementById('test-reference-text');
-        if (!enabled) {
-            if (refEl && window.__originalModalRefPlainText) {
-                refEl.textContent = window.__originalModalRefPlainText;
-            }
-            return;
-        }
-        if (!refEl) return;
-        const plain = window.__originalModalRefPlainText || refEl.textContent || '';
-        window.__originalModalRefPlainText = plain;
-        const words = plain.split(/\s+/).filter(Boolean);
-        if (!words.length) return;
-        const wpm = Number(document.getElementById('modal-ghost-pacer-wpm')?.value || 35);
-        const wordsPerSec = wpm / 60;
-        const startTs = Date.now();
-
-        portalState.__modalGhostInterval = setInterval(() => {
-            const modalHidden = !isElementVisibleInDom(document.getElementById('active-test-modal'));
-            if (modalHidden) {
-                clearInterval(portalState.__modalGhostInterval);
-                portalState.__modalGhostInterval = null;
-                return;
-            }
-            const ghostWordIdx = Math.min(words.length - 1, Math.floor(((Date.now() - startTs) / 1000) * wordsPerSec));
-            refEl.innerHTML = words.map((w, idx) => idx === ghostWordIdx
-                ? `<mark class="bg-amber-300 dark:bg-amber-500 text-slate-950 px-1 rounded font-bold shadow-sm" title="Ghost Pacer (${wpm} WPM)">${w}</mark>`
-                : w
-            ).join(' ');
-        }, 350);
-    };
-
-window.updateModalGhostPacerWpm = function() {
-        const toggle = document.getElementById('modal-ghost-pacer-toggle');
-        if (toggle && toggle.checked) window.toggleModalGhostPacer(true);
-    };
-
 export let __speechRec = null;
 
 export let __speechRecActive = false;
@@ -1524,35 +1483,6 @@ window.loadSamplePassageIntoVoiceReadback = function() {
         }
         masterBox.value = String(passage).trim();
         if (typeof showToast === 'function') showToast('Loaded reference passage for Voice Read-Back Self-Check!');
-    };
-
-window.openVoiceReadbackSelfCheckModal = function(context) {
-        const modal = document.getElementById('voice-readback-selfcheck-modal');
-        const masterBox = document.getElementById('voice-readback-master-text');
-        const spokenBox = document.getElementById('voice-readback-spoken-text');
-        const diffBox = document.getElementById('voice-readback-diff-result');
-        if (!modal) return;
-
-        let masterText = '';
-        if (context === 'modal') {
-            masterText = window.fullMasterPassageText || portalState.currentReferenceText || window.__originalModalRefPlainText || document.getElementById('test-material-passage-text')?.textContent || '';
-        } else {
-            masterText = window.currentAudioOriginalText || window.fullMasterPassageText || portalState.currentReferenceText || '';
-        }
-        if (!masterText && Array.isArray(window.materialsData)) {
-            const firstMat = window.materialsData.find(m => m.ContentOrUrl && !String(m.ContentOrUrl).startsWith('http'));
-            if (firstMat) masterText = firstMat.ContentOrUrl;
-        }
-        if (masterBox && (!masterBox.value.trim() || masterText)) {
-            masterBox.value = String(masterText || '').trim();
-        }
-        if (spokenBox && !spokenBox.value) spokenBox.value = '';
-        if (diffBox) {
-            diffBox.classList.add('hidden');
-            diffBox.style.display = 'none';
-        }
-        modal.classList.remove('hidden');
-        modal.style.display = 'flex';
     };
 
 window.closeVoiceReadbackSelfCheckModal = function() {
@@ -1685,11 +1615,6 @@ window.startBatchmateGhostRace = function(opponentName, opponentWpm, testTitle) 
         if (oppLabel) oppLabel.textContent = `You vs. ${name} (${wpm} WPM Pace)`;
         if (oppWpmEl) oppWpmEl.textContent = String(wpm);
         if (typeof showToast === 'function') showToast(`Head-to-Head Ghost Race started against ${name} (${wpm} WPM)!`, 'success');
-    };
-
-window.stopBatchmateGhostRace = function() {
-        window.__ghostRaceState.active = false;
-        document.getElementById('ghost-race-live-banner')?.classList.add('hidden');
     };
 
 window.__tickBatchmateGhostRace = function() {

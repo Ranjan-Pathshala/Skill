@@ -144,71 +144,6 @@ export async function loadAdminData() {
   return res;
 }
 
-window.streamAdminCollectionOneByOne = async function (collection) {
-  if (typeof window.streamCollectionOneByOne !== 'function') return;
-  const cfgMap = {
-    admin_users: {
-      anchorId: 'admin-users-tbody',
-      labelSingular: 'user',
-      onStart: () => { portalState.adminData = portalState.adminData || {}; portalState.adminData.users = []; renderAdminUsers(); },
-      onBatch: (records) => {
-        portalState.adminData.users = portalState.adminData.users || [];
-        for (let i = 0; i < records.length; i++) {
-          if (records[i]) portalState.adminData.users.push(normalizeUserRecord(records[i]));
-        }
-        renderAdminUsers();
-      }
-    },
-    admin_materials: {
-      anchorId: 'admin-materials-table-container',
-      labelSingular: 'material',
-      onStart: () => { portalState.adminData = portalState.adminData || {}; portalState.adminData.materials = []; renderAdminMaterialsTable(); },
-      onBatch: (records) => {
-        portalState.adminData.materials = portalState.adminData.materials || [];
-        for (let i = 0; i < records.length; i++) {
-          if (records[i]) portalState.adminData.materials.push(normalizeMaterialRecord(records[i]));
-        }
-        portalState.materialsData = portalState.adminData.materials;
-        renderAdminMaterialsTable();
-      }
-    },
-    admin_logs: {
-      anchorId: 'admin-logs-tbody',
-      labelSingular: 'log entry',
-      onStart: () => { portalState.adminData = portalState.adminData || {}; portalState.adminData.logs = []; renderAdminLogs(); },
-      onBatch: (records) => {
-        portalState.adminData.logs = portalState.adminData.logs || [];
-        for (let i = 0; i < records.length; i++) {
-          if (records[i]) portalState.adminData.logs.push(records[i]);
-        }
-        renderAdminLogs();
-      }
-    },
-    admin_feedback: {
-      anchorId: 'admin-feedback-tbody',
-      labelSingular: 'ticket',
-      onStart: () => { portalState.adminData = portalState.adminData || {}; portalState.adminData.feedback = []; renderAdminFeedback(); },
-      onBatch: (records) => {
-        portalState.adminData.feedback = portalState.adminData.feedback || [];
-        for (let i = 0; i < records.length; i++) {
-          if (records[i]) portalState.adminData.feedback.push(records[i]);
-        }
-        renderAdminFeedback();
-      }
-    }
-  };
-  const cfg = cfgMap[collection];
-  if (!cfg) return;
-  cfg.onStart();
-  await window.streamCollectionOneByOne({
-    streamKey: 'adm_' + collection,
-    collection: collection,
-    anchorId: cfg.anchorId,
-    labelSingular: cfg.labelSingular,
-    onBatch: cfg.onBatch
-  });
-};
-
 const ADMIN_UPLOAD_PERMS_MAP_KEY = 'rp_admin_upload_perms_map_v1';
 
 export function getSavedAdminUploadPermsMap() {
@@ -692,16 +627,30 @@ window.appendAnotherBannerLine = function(textareaId) {
   showToast('Added a new line — type the next scrolling banner message.');
 };
 
-window.rpConfirmDelete = function(title, message, onConfirm) {
+window.rpConfirmDelete = function(titleOrOpts, message, onConfirm, extraOpts) {
+  const isOptsObj = Boolean(titleOrOpts && typeof titleOrOpts === 'object');
+  const opts = isOptsObj ? titleOrOpts : (extraOpts && typeof extraOpts === 'object' ? extraOpts : {});
+  const title = isOptsObj ? (opts.title || 'Confirm Action') : (titleOrOpts || 'Confirm Deletion');
+  const msgText = isOptsObj
+    ? (opts.message || 'Are you sure you want to proceed? This action cannot be undone.')
+    : (message || 'Are you sure you want to permanently delete this item? This action cannot be undone.');
+  const callbackFn = isOptsObj
+    ? (typeof opts.onConfirm === 'function' ? opts.onConfirm : (typeof message === 'function' ? message : null))
+    : (typeof onConfirm === 'function' ? onConfirm : null);
+  const confirmText = String(opts.confirmText || 'Delete').trim() || 'Delete';
+  const cancelText = String(opts.cancelText || 'Cancel').trim() || 'Cancel';
+  const variant = String(opts.variant || 'danger').toLowerCase().trim();
+  const isPrimary = variant === 'primary' || variant === 'info' || variant === 'success';
+
   let overlay = document.getElementById('rp-delete-confirm-overlay');
   if (!overlay) {
     overlay = document.createElement('div');
     overlay.id = 'rp-delete-confirm-overlay';
     overlay.style.cssText = 'position:fixed; inset:0; z-index:999998; background:rgba(15,23,42,0.68); backdrop-filter:blur(4px); display:none; align-items:center; justify-content:center; padding:16px;';
     overlay.innerHTML = `
-      <div class="card" role="alertdialog" aria-modal="true" style="max-width:420px; width:100%; border-radius:16px; border:1px solid rgba(239,68,68,0.4); border-top:4px solid #ef4444; padding:22px 24px; box-shadow:0 24px 54px rgba(15,23,42,0.4);">
+      <div id="rp-delete-confirm-card" class="card" role="alertdialog" aria-modal="true" style="max-width:420px; width:100%; border-radius:16px; border:1px solid rgba(239,68,68,0.4); border-top:4px solid #ef4444; padding:22px 24px; box-shadow:0 24px 54px rgba(15,23,42,0.4);">
         <div style="display:flex; align-items:center; gap:12px; margin-bottom:10px;">
-          <span style="width:40px; height:40px; border-radius:12px; background:rgba(239,68,68,0.12); color:#dc2626; display:inline-flex; align-items:center; justify-content:center; font-size:18px; flex-shrink:0;">
+          <span id="rp-delete-confirm-icon" style="width:40px; height:40px; border-radius:12px; background:rgba(239,68,68,0.12); color:#dc2626; display:inline-flex; align-items:center; justify-content:center; font-size:18px; flex-shrink:0;">
             <i class="fa-solid fa-triangle-exclamation"></i>
           </span>
           <h4 id="rp-delete-confirm-title" style="margin:0; font-size:16px; font-weight:800; color:var(--secondary);">Confirm Deletion</h4>
@@ -715,29 +664,57 @@ window.rpConfirmDelete = function(title, message, onConfirm) {
     `;
     document.body.appendChild(overlay);
   }
+  const cardEl = document.getElementById('rp-delete-confirm-card');
+  const iconEl = document.getElementById('rp-delete-confirm-icon');
   const titleEl = document.getElementById('rp-delete-confirm-title');
   const msgEl = document.getElementById('rp-delete-confirm-msg');
   const cancelBtn = document.getElementById('rp-delete-confirm-cancel');
   const okBtn = document.getElementById('rp-delete-confirm-ok');
-  if (titleEl) titleEl.textContent = title || 'Confirm Deletion';
-  if (msgEl) msgEl.textContent = message || 'Are you sure you want to permanently delete this item? This action cannot be undone.';
 
-  const close = () => {
-    overlay.style.display = 'none';
-    document.removeEventListener('keydown', onEsc);
-  };
-  const onEsc = (e) => { if (e.key === 'Escape') close(); };
-  document.addEventListener('keydown', onEsc);
-  overlay.onclick = (e) => { if (e.target === overlay) close(); };
-  if (cancelBtn) cancelBtn.onclick = close;
-  if (okBtn) {
-    okBtn.onclick = () => {
-      close();
-      if (typeof onConfirm === 'function') onConfirm();
-    };
+  if (titleEl) titleEl.textContent = String(title);
+  if (msgEl) msgEl.textContent = String(msgText);
+  if (cancelBtn) cancelBtn.textContent = cancelText;
+  if (cardEl) {
+    cardEl.style.borderColor = isPrimary ? 'rgba(37,99,235,0.4)' : 'rgba(239,68,68,0.4)';
+    cardEl.style.borderTopColor = isPrimary ? '#2563eb' : '#ef4444';
   }
-  overlay.style.display = 'flex';
-  if (okBtn) setTimeout(() => okBtn.focus(), 20);
+  if (iconEl) {
+    iconEl.style.background = isPrimary ? 'rgba(37,99,235,0.12)' : 'rgba(239,68,68,0.12)';
+    iconEl.style.color = isPrimary ? '#2563eb' : '#dc2626';
+    iconEl.innerHTML = isPrimary ? '<i class="fa-solid fa-circle-question"></i>' : '<i class="fa-solid fa-triangle-exclamation"></i>';
+  }
+  if (okBtn) {
+    okBtn.style.background = isPrimary ? '#2563eb' : '#dc2626';
+    okBtn.innerHTML = '';
+    const ic = document.createElement('i');
+    ic.className = isPrimary ? 'fa-solid fa-check' : 'fa-solid fa-trash-can';
+    okBtn.appendChild(ic);
+    okBtn.appendChild(document.createTextNode(' ' + confirmText));
+  }
+
+  return new Promise((resolve) => {
+    let settled = false;
+    const finish = (confirmed) => {
+      if (settled) return;
+      settled = true;
+      overlay.style.display = 'none';
+      document.removeEventListener('keydown', onEsc);
+      overlay.onclick = null;
+      if (cancelBtn) cancelBtn.onclick = null;
+      if (okBtn) okBtn.onclick = null;
+      resolve(Boolean(confirmed));
+      if (confirmed && callbackFn) {
+        try { callbackFn(); } catch (cbErr) { console.error('Confirm callback failed:', cbErr); }
+      }
+    };
+    const onEsc = (e) => { if (e.key === 'Escape') finish(false); };
+    document.addEventListener('keydown', onEsc);
+    overlay.onclick = (e) => { if (e.target === overlay) finish(false); };
+    if (cancelBtn) cancelBtn.onclick = () => finish(false);
+    if (okBtn) okBtn.onclick = () => finish(true);
+    overlay.style.display = 'flex';
+    if (okBtn) setTimeout(() => okBtn.focus(), 20);
+  });
 };
 
 export function renderAdminPerformanceDashboard() {
@@ -850,7 +827,7 @@ export function renderAdminPerformanceDashboard() {
   const days = [];
   for (let i = 6; i >= 0; i--) {
     const d = new Date(Date.now() - i * 86400000);
-    const iso = formatLocalDate(d.toISOString());
+    const iso = getLocalDateString(d);
     const label = d.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' });
     days.push({ iso, label, activeUsers: new Set(), speeds: [], testsCount: 0 });
   }
@@ -1224,19 +1201,6 @@ export function renderAdminRealtimeNotifications() {
       </div>
     `;
   }).join('');
-}
-
-export function markAllAdminNotificationsRead() {
-  const list = getAdminRealtimeNotifications().map(n => ({ ...n, unread: false }));
-  saveAdminRealtimeNotifications(list);
-  renderAdminRealtimeNotifications();
-  showToast('✅ All admin notifications marked as read.');
-}
-
-export function clearAllAdminRealtimeNotifications() {
-  saveAdminRealtimeNotifications([]);
-  renderAdminRealtimeNotifications();
-  showToast('Cleared admin notification feed.');
 }
 
 export function getFilteredAdminLeaderboardList() {
@@ -1673,10 +1637,6 @@ export function userHasBatchAssigned(userId, targetBatch, fallbackFromRecord = '
       return targetList.some(tb => userSet.has(tb.toLowerCase()));
     }
 
-export function filterAdminBatchChipsBar() {
-      populateAllBatchSelectDropdowns();
-    }
-
 export const BATCH_MONITORS_STORAGE_KEY = 'rp_skill_batch_monitors_v1';
 export const MAX_MONITORS_PER_BATCH = 3;
 
@@ -2011,15 +1971,6 @@ export async function removeBatchMonitorAppointment(batchName, targetUserIdOrSki
         }, true);
       });
       showToast(`🗑️ Removed ${labelTarget} from "${batchName}" (${remaining.length}/${MAX_MONITORS_PER_BATCH} Monitors remaining).`);
-    }
-
-export async function toggleUserBatchMonitor(userId, batchName, userName = '') {
-      if (!userId || !batchName) return;
-      if (isUserMonitorForBatch(userId, batchName)) {
-        await removeBatchMonitorAppointment(batchName, userId);
-      } else {
-        await appointBatchMonitor(batchName, userId, userName);
-      }
     }
 
 export async function appointMonitorFromToolbar() {
@@ -2798,7 +2749,7 @@ export function renderDashboardBatchMonitoringHub() {
         ? computeStudyTargetDeadlineWindowInfo(deadlineLabelStr)
         : { isWithin4Hours: false, remainingLabel: 'No Active Deadline' };
 
-      const todayIso = new Date().toISOString().slice(0, 10);
+      const todayIso = getLocalDateString();
       let activeTodayCount = 0;
       let batchWpmSum = 0;
       let batchAccSum = 0;
@@ -2816,7 +2767,7 @@ export function renderDashboardBatchMonitoringHub() {
         const avgAcc = stuTests.length > 0
           ? (stuTests.reduce((s, r) => s + (parseFloat(r.Accuracy || r.accuracy || r.AccuracyPercentage) || 0), 0) / stuTests.length)
           : 0;
-        const todayTests = stuTests.filter(r => String(r.Timestamp || r.timestamp || r.Date || '').slice(0, 10) === todayIso);
+        const todayTests = stuTests.filter(r => formatLocalDate(r.Timestamp || r.timestamp || r.Date || '') === todayIso);
         const practicedToday = todayTests.length > 0;
         const completedDailyTarget = !latestTargetDirective ? practicedToday : (practicedToday && todayTests.some(r => {
           const w = parseFloat(r.WPM || r.wpm || r.NetSpeed || r.netSpeed) || 0;
@@ -3403,7 +3354,7 @@ export function sendBulkAutoNudgeToAllPendingStudents() {
         const allHistoryPool = (portalState.adminData && Array.isArray(portalState.adminData.results) && portalState.adminData.results.length > 0)
           ? portalState.adminData.results
           : ((portalState.globalData && Array.isArray(portalState.globalData.history) && portalState.globalData.history.length > 0) ? portalState.globalData.history : (portalState.allTestHistoryList || []));
-        const todayIso = new Date().toISOString().slice(0, 10);
+        const todayIso = getLocalDateString();
 
         allUsersPool.forEach(u => {
           const sId = String(u.UserID || u.userId || '').trim();
@@ -3412,7 +3363,7 @@ export function sendBulkAutoNudgeToAllPendingStudents() {
           if (!uBatches.includes(activeBatch)) return;
           const practicedToday = allHistoryPool.some(h =>
             String(h.UserID || h.userId || '').trim() === sId &&
-            String(h.Timestamp || h.timestamp || h.Date || '').slice(0, 10) === todayIso
+            formatLocalDate(h.Timestamp || h.timestamp || h.Date || '') === todayIso
           );
           if (!practicedToday) {
             sendSingleClickPrivateAutoNudge(sId, String(u.Name || u.name || sId), true);
@@ -3427,10 +3378,6 @@ export function sendBulkAutoNudgeToAllPendingStudents() {
       } else {
         showToast(`✅ All students in ${activeBatch} have already practiced today!`);
       }
-    }
-
-export function nudgeStudentInBatchComms(studentId, studentName) {
-      sendSingleClickPrivateAutoNudge(studentId, studentName, false);
     }
 
 export function togglePinBatchGroupMessage(messageId, explicitBatch = '') {
@@ -3914,6 +3861,9 @@ export function populateAllBatchSelectDropdowns() {
       if (typeof renderAdminBatchDiscussionBoard === 'function') {
         renderAdminBatchDiscussionBoard();
       }
+      if (typeof window.populateTelegramBatchDropdowns === 'function') {
+        window.populateTelegramBatchDropdowns();
+      }
     
   try { portalHooks.emit('afterBatchDropdownsPopulated'); } catch (_hk) {}
 }
@@ -4244,124 +4194,6 @@ export async function createManualBatchZeroInvoice(userId, batchName, userName =
         }
       } catch (e) {}
       return invoiceRec;
-    }
-
-export async function addBatchToUser(userId, batchName, userName = '') {
-      if (!batchName) return;
-      const normNew = normalizeSingleBatchName(batchName);
-      let existingRecordBatch = '';
-      if (portalState.adminData && Array.isArray(portalState.adminData.users)) {
-        const uObj = portalState.adminData.users.find(u => String(u.UserID || u.userId) === String(userId));
-        if (uObj) existingRecordBatch = uObj.Batch || uObj.batch || '';
-      }
-      const curBatches = getUserAssignedBatchesList(userId, existingRecordBatch);
-      if (curBatches.some(b => b.toLowerCase() === normNew.toLowerCase())) {
-        showToast(`ℹ️ ${userName || userId} is already assigned to "${normNew}".`);
-        return;
-      }
-      // Put newly assigned custom batch first, keep existing custom batches, and keep RP-Trail at the end
-      const nextBatches = ensureFreeBatchIncluded([normNew, ...curBatches]);
-      await saveUserMultipleBatches(userId, nextBatches, userName);
-      if (normNew.toLowerCase() !== 'rp-trail') {
-        createManualBatchZeroInvoice(userId, normNew, userName);
-      }
-      showToast(`👥 Added Batch "${normNew}" to ${userName || userId} (₹0 manual invoice generated & RP-Trail kept active)!`);
-    }
-
-export async function removeBatchFromUser(userId, batchName, userName = '', skipConfirm = false) {
-      if (String(batchName || '').trim().toLowerCase() === 'rp-trail') {
-        showToast('ℹ️ RP-Trail is the permanent free batch for all users and cannot be removed.');
-        return;
-      }
-      if (!skipConfirm && typeof window.rpConfirmDelete === 'function') {
-        window.rpConfirmDelete('Remove Student Batch?', `Remove "${batchName}" from ${userName || userId}?`, () => removeBatchFromUser(userId, batchName, userName, true));
-        return;
-      }
-      let existingRecordBatch = '';
-      if (portalState.adminData && Array.isArray(portalState.adminData.users)) {
-        const uObj = portalState.adminData.users.find(u => String(u.UserID || u.userId) === String(userId));
-        if (uObj) existingRecordBatch = uObj.Batch || uObj.batch || '';
-      }
-      const curBatches = getUserAssignedBatchesList(userId, existingRecordBatch).filter(b => b.toLowerCase() !== String(batchName || '').toLowerCase());
-      const nextBatches = ensureFreeBatchIncluded(curBatches);
-      await saveUserMultipleBatches(userId, nextBatches, userName);
-      showToast(`🗑️ Removed Batch "${batchName}" from ${userName || userId}.`);
-    }
-
-export async function assignUserToBatch(userId, batchName, userName = '') {
-      await addBatchToUser(userId, batchName || 'RP-Trail', userName);
-    }
-
-export function bulkAssignFilteredUsersToBatch() {
-      const inp = document.getElementById('admin-new-batch-name-input');
-      const batchFilterSel = document.getElementById('admin-filter-user-batch');
-      const targetBatch = (inp && inp.value.trim())
-        ? inp.value.trim()
-        : ((batchFilterSel && batchFilterSel.value !== 'ALL' && batchFilterSel.value !== 'MONITORS_ONLY') ? batchFilterSel.value : '');
-
-      if (!targetBatch) {
-        showToast('⚠️ Please type a Batch Name in the input box or select a Batch in the filter dropdown to bulk-assign.');
-        return;
-      }
-
-      const list = getInstituteBatchesList();
-      if (!list.includes(targetBatch) && targetBatch.toLowerCase() !== 'rp-trail') {
-        list.push(targetBatch);
-        saveInstituteBatchesList(list);
-      }
-
-      const allUsersRaw = (portalState.adminData && Array.isArray(portalState.adminData.users)) ? portalState.adminData.users.map(normalizeUserRecord) : [];
-      const searchInput = document.getElementById('admin-search-users');
-      const roleFilterSelect = document.getElementById('admin-filter-user-role');
-      const statusFilterSelect = document.getElementById('admin-filter-user-status');
-      const search = searchInput ? searchInput.value.toLowerCase().trim() : '';
-      const activeRole = roleFilterSelect ? roleFilterSelect.value : 'ALL';
-      const activeStatus = statusFilterSelect ? statusFilterSelect.value : 'ALL';
-
-      let filtered = [...allUsersRaw];
-      if (search) {
-        filtered = filtered.filter(u =>
-          String(u.Name ?? '').toLowerCase().includes(search) ||
-          String(u.Email ?? '').toLowerCase().includes(search) ||
-          String(u.Mobile ?? '').toLowerCase().includes(search) ||
-          String(u.UserID ?? '').toLowerCase().includes(search)
-        );
-      }
-      if (activeRole !== 'ALL') filtered = filtered.filter(u => String(u.Role ?? '').toLowerCase() === activeRole.toLowerCase());
-      if (activeStatus !== 'ALL') filtered = filtered.filter(u => String(u.Status ?? '').toLowerCase() === activeStatus.toLowerCase());
-
-      if (filtered.length === 0) {
-        showToast('⚠️ No matching users in current filter to bulk-assign.');
-        return;
-      }
-
-      const map = getUserBatchAssignmentsMap();
-      const updatedUserIds = [];
-      const newlyAssignedUsers = [];
-      filtered.forEach(u => {
-        const curList = getUserAssignedBatchesList(u.UserID, u.Batch || u.batch);
-        const alreadyHas = curList.some(b => b.toLowerCase() === targetBatch.toLowerCase());
-        const nextList = ensureFreeBatchIncluded([targetBatch, ...curList]);
-        map[String(u.UserID)] = nextList;
-        u.Batch = nextList.join(', ');
-        if (u.UserID) {
-          updatedUserIds.push(String(u.UserID));
-          if (!alreadyHas && targetBatch.toLowerCase() !== 'rp-trail') {
-            newlyAssignedUsers.push({ userId: String(u.UserID), name: u.Name || u.name || String(u.UserID), validity: u.Validity || '' });
-          }
-        }
-      });
-      saveUserBatchAssignmentsMap(map);
-      if (updatedUserIds.length > 0) {
-        apiCall('bulkUpdateUserBatches', { batch: targetBatch, batchName: targetBatch, userIds: updatedUserIds }, true);
-      }
-      newlyAssignedUsers.forEach((nu) => {
-        createManualBatchZeroInvoice(nu.userId, targetBatch, nu.name, nu.validity);
-      });
-      if (inp) inp.value = '';
-      populateAllBatchSelectDropdowns();
-      renderAdminUsers();
-      showToast(`✅ Bulk-assigned Batch "${targetBatch}" to ${filtered.length} users (₹0 manual invoices generated & synced)!`);
     }
 
 export function quickFilterAdminUsersByKpi(roleVal, statusVal) {
@@ -5124,12 +4956,12 @@ export function openAdminMemberAccessModal(userId, userName, opts = {}) {
 
       // Default validity date
       const defaultDays = Number(opts.validityDays || 365) || 365;
-      let existingValid = String(u.MembershipValidUntil || u.membershipValidUntil || '').trim();
+      let existingValid = formatLocalDate(u.MembershipValidUntil || u.membershipValidUntil || '');
       if (!existingValid || opts.pendingReceiptNo) {
         const dt = new Date(Date.now() + defaultDays * 86400000);
-        existingValid = dt.toISOString().slice(0, 10);
+        existingValid = getLocalDateString(dt);
       }
-      if (validInput) validInput.value = existingValid.slice(0, 10);
+      if (validInput) validInput.value = existingValid;
 
       // Populate custom batches checklist
       const allBatches = (typeof getInstituteBatchesList === 'function' ? getInstituteBatchesList() : [])
@@ -5182,7 +5014,7 @@ export function onAdminMemberPlanPresetChange() {
       const validInput = document.getElementById('admin-member-valid-until');
       if (validInput) {
         const dt = new Date(Date.now() + days * 86400000);
-        validInput.value = dt.toISOString().slice(0, 10);
+        validInput.value = getLocalDateString(dt);
       }
       document.querySelectorAll('input[name="admin-member-scope-mode"]').forEach(r => {
         r.checked = (r.value === scope);
@@ -6025,19 +5857,24 @@ export async function submitAdminFeedbackInlineReply() {
         return;
       }
 
-      const res = await apiCall('adminReplyFeedback', {
-        feedbackId: feedbackId,
-        adminResponse: replyText
-      });
+      try {
+        const res = await apiCall('adminReplyFeedback', {
+          feedbackId: feedbackId,
+          adminResponse: replyText
+        });
 
-      if (portalState.adminData && Array.isArray(portalState.adminData.feedback)) {
-        const found = portalState.adminData.feedback.find(f => String(f.ID || f.id) === String(feedbackId));
-        if (found) found.AdminResponse = replyText;
+        if (portalState.adminData && Array.isArray(portalState.adminData.feedback)) {
+          const found = portalState.adminData.feedback.find(f => String(f.ID || f.id) === String(feedbackId));
+          if (found) found.AdminResponse = replyText;
+        }
+        if (drawer) drawer.style.display = 'none';
+        renderAdminFeedback();
+        showToast((res && res.message) || '✅ Official reply saved and published to student!');
+        if (res && res.success) loadAdminData();
+      } finally {
+        if (inputEl) inputEl.value = '';
+        if (targetIdEl) targetIdEl.value = '';
       }
-      if (drawer) drawer.style.display = 'none';
-      renderAdminFeedback();
-      showToast(res.message || '✅ Official reply saved and published to student!');
-      if (res.success) loadAdminData();
     }
 
 export function exportAdminFeedbacksCSV() {
@@ -6475,15 +6312,17 @@ export async function handleAdminMaterialUpload() {
         subtabVal = document.getElementById('adm-upload-subtab')?.value || 'ALL';
       } else if (normalizedType === 'learningtyping') {
         const studioTargetSec = document.getElementById('adm-upload-learning-target-sec')?.value || 'both';
-        const explicitSub = document.getElementById('adm-upload-subtab')?.value;
+        const explicitSub = String(document.getElementById('adm-upload-subtab')?.value || '').trim();
+        const explicitLower = explicitSub.toLowerCase();
+        const isGenericOrStudioSub = !explicitSub || explicitSub === '-' || explicitLower === 'all' || explicitLower.includes('touch-typing studio') || explicitLower.includes('finger guide');
         if (studioTargetSec === 'studio') {
           subtabVal = 'Touch-Typing Studio & Finger Guide';
         } else if (studioTargetSec === 'passages') {
-          subtabVal = 'Uploaded Learning Passages';
-        } else if (explicitSub && explicitSub !== '-') {
+          subtabVal = isGenericOrStudioSub ? 'Uploaded Learning Passages' : explicitSub;
+        } else if (!isGenericOrStudioSub) {
           subtabVal = explicitSub;
         } else {
-          subtabVal = 'Touch-Typing Studio & Finger Guide';
+          subtabVal = 'Uploaded Learning Passages';
         }
       } else {
         subtabVal = document.getElementById('adm-upload-subtab').value || '-';
@@ -6627,98 +6466,111 @@ export async function handleAdminMaterialUpload() {
       };
 
       const action = editingMaterialId ? 'updateMaterial' : 'uploadMaterial';
-      let res = await apiCall(action, payload);
-      if (editingMaterialId && res && !res.success && String(res.message || '').toLowerCase().includes('not found')) {
-        res = await apiCall('uploadMaterial', payload);
-      }
-      showToast(res.message || (res.success ? 'Material saved to Google Sheets!' : 'Saved locally.'));
-      
-      if (res.success) {
-        const resolvedMatId = res.id || res.materialId || editingMaterialId || ('MAT-' + nowMs);
-        const newMatObj = {
-          ID: resolvedMatId,
-          Type: type,
-          Title: payload.title,
-          Subtab: payload.subtab,
-          Category: payload.category,
-          CbtEvalRuleKey: selectedCbtEvalRuleKey || '',
-          ContentOrUrl: payload.contentOrUrl,
-          ThumbnailUrl: payload.thumbnailUrl,
-          LogoUrl: payload.logoUrl,
-          AccessLevel: payload.accessLevel,
-          TargetBatch: payload.targetBatch,
-          TimeLimit: payload.timeLimit,
-          TargetDate: payload.targetDate,
-          Medium: payload.medium,
-          Difficulty: payload.difficulty,
-          ExamDate: payload.examDate,
-          MediaStartTime: mediaStartTimeVal,
-          MediaEndTime: mediaEndTimeVal,
-          MergedAudioTracks: mergedAudioTracksVal,
-          ExtraMetaJson: JSON.stringify({
-            TargetBatch: payload.targetBatch,
+      let res = null;
+      try {
+        res = await apiCall(action, payload);
+        if (editingMaterialId && res && !res.success && String(res.message || '').toLowerCase().includes('not found')) {
+          res = await apiCall('uploadMaterial', payload);
+        }
+        showToast((res && res.message) || (res && res.success ? 'Material saved to Google Sheets!' : 'Could not save material. Please try again.'));
+
+        if (res && res.success) {
+          const resolvedMatId = res.id || res.materialId || editingMaterialId || ('MAT-' + nowMs);
+          const finalContentUrl = res.contentOrUrl || payload.contentOrUrl;
+          const finalThumbUrl = res.thumbnailUrl || payload.thumbnailUrl;
+          const newMatObj = {
+            ID: resolvedMatId,
+            Type: type,
+            Title: payload.title,
+            Subtab: payload.subtab,
+            Category: payload.category,
             CbtEvalRuleKey: selectedCbtEvalRuleKey || '',
-            PublishAt: publishAtVal,
-            ExpireAt: expireAtVal,
-            AutoDeleteDays: autoDeleteDaysVal,
-            AutoDeleteAt: autoDeleteAtVal,
+            ContentOrUrl: finalContentUrl,
+            ThumbnailUrl: finalThumbUrl,
+            LogoUrl: payload.logoUrl,
+            AccessLevel: payload.accessLevel,
+            TargetBatch: payload.targetBatch,
+            TimeLimit: payload.timeLimit,
+            TargetDate: payload.targetDate,
+            Medium: payload.medium,
+            Difficulty: payload.difficulty,
+            ExamDate: payload.examDate,
             MediaStartTime: mediaStartTimeVal,
             MediaEndTime: mediaEndTimeVal,
-            MergedAudioTracks: mergedAudioTracksVal
-          }),
-          CreatedAt: nowIso,
-          _uploadTimestamp: nowMs
-        };
-        if (editingMaterialId) {
-          const replaceInArr = (arr) => {
-            if (!Array.isArray(arr)) return;
-            const idx = arr.findIndex(x => String(x.ID) === String(editingMaterialId));
-            if (idx !== -1) arr[idx] = { ...arr[idx], ...newMatObj };
-            else arr.unshift(newMatObj);
+            MergedAudioTracks: mergedAudioTracksVal,
+            ExtraMetaJson: JSON.stringify({
+              TargetBatch: payload.targetBatch,
+              CbtEvalRuleKey: selectedCbtEvalRuleKey || '',
+              PublishAt: publishAtVal,
+              ExpireAt: expireAtVal,
+              AutoDeleteDays: autoDeleteDaysVal,
+              AutoDeleteAt: autoDeleteAtVal,
+              MediaStartTime: mediaStartTimeVal,
+              MediaEndTime: mediaEndTimeVal,
+              MergedAudioTracks: mergedAudioTracksVal
+            }),
+            CreatedAt: nowIso,
+            _uploadTimestamp: nowMs
           };
-          replaceInArr(portalState.materialsData);
-          if (portalState.globalData) replaceInArr(portalState.globalData.materials);
-          if (portalState.adminData) replaceInArr(portalState.adminData.materials);
-        } else {
-          if (Array.isArray(portalState.materialsData)) portalState.materialsData.unshift(newMatObj);
-          if (portalState.globalData && Array.isArray(portalState.globalData.materials)) portalState.globalData.materials.unshift(newMatObj);
-          if (portalState.adminData && Array.isArray(portalState.adminData.materials)) portalState.adminData.materials.unshift(newMatObj);
+          if (editingMaterialId) {
+            const replaceInArr = (arr) => {
+              if (!Array.isArray(arr)) return;
+              const idx = arr.findIndex(x => String(x.ID) === String(editingMaterialId));
+              if (idx !== -1) arr[idx] = { ...arr[idx], ...newMatObj };
+              else arr.unshift(newMatObj);
+            };
+            replaceInArr(portalState.materialsData);
+            if (portalState.globalData) replaceInArr(portalState.globalData.materials);
+            if (portalState.adminData) replaceInArr(portalState.adminData.materials);
+          } else {
+            if (Array.isArray(portalState.materialsData)) portalState.materialsData.unshift(newMatObj);
+            if (portalState.globalData && Array.isArray(portalState.globalData.materials)) portalState.globalData.materials.unshift(newMatObj);
+            if (portalState.adminData && Array.isArray(portalState.adminData.materials)) portalState.adminData.materials.unshift(newMatObj);
+          }
+          saveFastPortalCache();
+          if (typeof pushPortalNotification === 'function') {
+            const tabRouteMap = {
+              pdf: 'pdf',
+              audio: 'audio',
+              pitman: 'pitman',
+              word: 'words',
+              words: 'words',
+              typingtest: 'typingtest',
+              learningtyping: 'learningtyping',
+              cbttest: 'cbttest',
+              video: 'videocourse',
+              videos: 'videocourse',
+              homework: 'dashboard',
+              announcement: 'dashboard',
+              announcements: 'dashboard'
+            };
+            const targetTab = tabRouteMap[normalizedType] || 'dashboard';
+            pushPortalNotification({
+              id: `upload_${newMatObj.ID}_${nowMs}`,
+              type: 'upload',
+              icon: 'fa-cloud-arrow-up',
+              color: '#2563eb',
+              title: editingMaterialId ? `🔄 Updated (${type.toUpperCase()}): ${payload.title}` : `📤 New Upload (${type.toUpperCase()}): ${payload.title}`,
+              body: `Subtab: ${payload.subtab || 'General'} • Medium: ${payload.medium || 'English'} • Click to open`,
+              targetTab: targetTab,
+              createdAtMs: nowMs
+            });
+          }
+          if (normalizedType === 'learningtyping' && typeof initLearningTypingTutor === 'function') {
+            initLearningTypingTutor();
+          }
+          if (typeof window.autoDispatchTelegramPortalData === 'function' && !editingMaterialId) {
+            window.autoDispatchTelegramPortalData(
+              `NEW ${type.toUpperCase()}`,
+              `${payload.title} (${payload.subtab || 'General'} · ${payload.medium || 'English'})`,
+              payload.targetBatch || ''
+            );
+          }
+          loadAdminData();
         }
-        saveFastPortalCache();
-        // 👉 Requirement #13: Trigger Bell Icon Notification on Upload (auto-removes after 24 hrs)
-        if (typeof pushPortalNotification === 'function') {
-          const tabRouteMap = {
-            pdf: 'pdf',
-            audio: 'audio',
-            pitman: 'pitman',
-            word: 'words',
-            words: 'words',
-            typingtest: 'typingtest',
-            learningtyping: 'learningtyping',
-            cbttest: 'cbttest',
-            video: 'videocourse',
-            videos: 'videocourse',
-            homework: 'dashboard',
-            announcement: 'dashboard',
-            announcements: 'dashboard'
-          };
-          const targetTab = tabRouteMap[normalizedType] || 'dashboard';
-          pushPortalNotification({
-            id: `upload_${newMatObj.ID}_${nowMs}`,
-            type: 'upload',
-            icon: 'fa-cloud-arrow-up',
-            color: '#2563eb',
-            title: editingMaterialId ? `🔄 Updated (${type.toUpperCase()}): ${payload.title}` : `📤 New Upload (${type.toUpperCase()}): ${payload.title}`,
-            body: `Subtab: ${payload.subtab || 'General'} • Medium: ${payload.medium || 'English'} • Click to open`,
-            targetTab: targetTab,
-            createdAtMs: nowMs
-          });
-        }
-        if (normalizedType === 'learningtyping' && typeof initLearningTypingTutor === 'function') {
-          initLearningTypingTutor();
-        }
+      } finally {
+        // Requirement #1: Always clear form textboxes after posting/uploading (success OR failure)
         cancelEditingMaterial();
-        loadAdminData();
       }
     }
 
@@ -6757,7 +6609,8 @@ export function editMaterialItem(id) {
       if (document.getElementById('adm-upload-time-limit')) document.getElementById('adm-upload-time-limit').value = item.TimeLimit || '5';
       if (document.getElementById('adm-upload-medium')) document.getElementById('adm-upload-medium').value = item.Medium || 'English';
       if (document.getElementById('adm-upload-difficulty')) document.getElementById('adm-upload-difficulty').value = item.Difficulty || 'Medium';
-      if (document.getElementById('adm-upload-exam-date')) document.getElementById('adm-upload-exam-date').value = item.ExamDate || '';
+      if (document.getElementById('adm-upload-exam-date')) document.getElementById('adm-upload-exam-date').value = formatLocalDate(item.ExamDate) || '';
+      if (document.getElementById('adm-upload-date')) document.getElementById('adm-upload-date').value = formatLocalDate(item.TargetDate) || '';
       let parsedMeta = {};
       try {
         if (item.ExtraMetaJson && item.ExtraMetaJson !== '-') parsedMeta = JSON.parse(String(item.ExtraMetaJson));
@@ -7021,18 +6874,6 @@ export function populateAdminMergedAudioTracks(tracks) {
       if (Array.isArray(tracks) && tracks.length > 0) {
         tracks.forEach(tr => addAdminMergeAudioTrackRow(tr));
       }
-    }
-
-export function collectAdminMergedAudioTracks() {
-      const list = document.getElementById('adm-audio-merge-tracks-list');
-      if (!list) return [];
-      const rows = Array.from(list.querySelectorAll('.adm-merge-audio-track-row'));
-      return rows.map((row, idx) => ({
-        title: row.querySelector('.adm-merge-track-title')?.value.trim() || `Part ${idx + 2}`,
-        url: row.querySelector('.adm-merge-track-url')?.value.trim() || '',
-        startTime: normalizeMediaClipTimeValue(row.querySelector('.adm-merge-track-start')?.value.trim() || ''),
-        endTime: normalizeMediaClipTimeValue(row.querySelector('.adm-merge-track-end')?.value.trim() || '')
-      })).filter(t => Boolean(t.url));
     }
 
 export function encodeAudioBufferToWavBlob(audioBuffer) {
@@ -7537,11 +7378,16 @@ export async function handleAddSubtab() {
         return;
       }
 
-      const res = await apiCall('manageSubtab', { subAction: 'add', type: type, subtabName: name });
-      showToast(res.message);
-      if (res.success) {
-        resetSubtabForm();
-        loadAdminData();
+      try {
+        const res = await apiCall('manageSubtab', { subAction: 'add', type: type, subtabName: name });
+        showToast((res && res.message) || 'Subtab processed.');
+        if (res && res.success) {
+          loadAdminData();
+        }
+      } finally {
+        // Requirement #1: Always clear textbox on success OR failure
+        const nameEl = document.getElementById('new-subtab-name');
+        if (nameEl) nameEl.value = '';
       }
     }
 
@@ -8197,24 +8043,47 @@ export function addSlideToDashboardCarouselDraft() {
     }
 
 export function handleDashboardBannerFileUpload(event) {
-      const file = event && event.target && event.target.files && event.target.files[0];
+      const fileInput = event && event.target ? event.target : null;
+      const file = fileInput && fileInput.files && fileInput.files[0];
       if (!file) return;
+      showToast('☁️ Uploading banner photo to Google Drive (no base64 saved)...');
       const reader = new FileReader();
       reader.onload = function(ev) {
         const img = new Image();
-        img.onload = function() {
-          const maxW = 1200;
-          const scale = img.width > maxW ? (maxW / img.width) : 1;
-          const canvas = document.createElement('canvas');
-          canvas.width = Math.round(img.width * scale);
-          canvas.height = Math.round(img.height * scale);
-          const ctx = canvas.getContext('2d');
-          ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-          const dataUrl = canvas.toDataURL('image/jpeg', 0.8);
-          const imgIn = document.getElementById('dash-banner-image-url');
-          if (imgIn) imgIn.value = dataUrl;
-          updateDashboardBannerAdminLivePreview();
-          showToast('🖼️ Image loaded! Click "+ Add Slide to Carousel" to append it.');
+        img.onload = async function() {
+          try {
+            const maxW = 1280;
+            const scale = img.width > maxW ? (maxW / img.width) : 1;
+            const canvas = document.createElement('canvas');
+            canvas.width = Math.round(img.width * scale);
+            canvas.height = Math.round(img.height * scale);
+            const ctx = canvas.getContext('2d');
+            ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+            const dataUrl = canvas.toDataURL('image/jpeg', 0.84);
+
+            // Requirement #4 & #10: Upload to Google Drive via Apps Script — NEVER store base64 in HTML or Google Sheets
+            const upRes = await apiCall('uploadImageToDrive', {
+              imageDataUrl: dataUrl,
+              fileName: file.name || ('banner_' + Date.now() + '.jpg'),
+              folderName: 'Dashboard_Banners'
+            });
+            if (upRes && upRes.success && upRes.imageUrl) {
+              const imgIn = document.getElementById('dash-banner-image-url');
+              if (imgIn) imgIn.value = upRes.imageUrl;
+              updateDashboardBannerAdminLivePreview();
+              showToast('✅ Banner photo saved to Google Drive! Click "+ Add Slide to Carousel" to include it.');
+            } else {
+              showToast('❌ ' + ((upRes && upRes.message) || 'Google Drive upload failed. Please paste a Google Drive / direct image URL instead.'));
+            }
+          } catch (_err) {
+            showToast('❌ Could not upload image to Google Drive. Please paste a direct Google Drive image link.');
+          } finally {
+            if (fileInput) fileInput.value = '';
+          }
+        };
+        img.onerror = function() {
+          if (fileInput) fileInput.value = '';
+          showToast('❌ Invalid image file selected.');
         };
         img.src = ev.target.result;
       };
@@ -8294,7 +8163,7 @@ export function loadDashboardBannerIntoAdminForm() {
 
       if (modeSel) modeSel.value = resolvedMode;
       if (schedSel) schedSel.value = resolvedSched;
-      if (dateIn) dateIn.value = cfg.targetDate || '';
+      if (dateIn) dateIn.value = formatLocalDate(cfg.targetDate) || '';
       if (autoSecIn) autoSecIn.value = String(cfg.autoScrollSeconds || 4);
 
       // Hydrate draft slides list from cfg.slides or legacy top-level fields
@@ -8637,7 +8506,7 @@ window.runTestHistoryMonthlyArchival = function() {
 window.downloadFeeReceiptHtml = function(idx) {
     const item = window.__enterpriseSuiteState.feeLedgerItems[idx] || window.__enterpriseSuiteState.feeLedgerItems[0];
     if (!item) return;
-    const htmlDoc = `<!doctype html><html><head><meta charset="utf-8"><title>Fee Receipt ${item.receiptNo}</title><style>body{font-family:Arial,sans-serif;padding:32px;color:#0f172a}.box{border:2px solid #0d9488;border-radius:12px;padding:24px;max-width:640px;margin:0 auto}</style></head><body><div class="box"><h2>🏛️ RP SKILL | RANJAN PATHSHALA — OFFICIAL FEE RECEIPT</h2><p><strong>Receipt No:</strong> ${item.receiptNo} | <strong>Date:</strong> ${new Date().toISOString().slice(0,10)}</p><hr><p><strong>Student:</strong> ${item.studentName} (${item.studentId})</p><p><strong>Batch:</strong> ${item.batchName} | <strong>Installment:</strong> #${item.installmentNo}</p><p><strong>Amount Paid:</strong> ₹${item.amountPaid} (${item.paymentMode}) | <strong>Balance Due:</strong> ₹${item.balanceDue}</p><p><strong>Account Validity Extended Until:</strong> ${item.validUntil}</p></div></body></html>`;
+    const htmlDoc = `<!doctype html><html><head><meta charset="utf-8"><title>Fee Receipt ${item.receiptNo}</title><style>body{font-family:Arial,sans-serif;padding:32px;color:#0f172a}.box{border:2px solid #0d9488;border-radius:12px;padding:24px;max-width:640px;margin:0 auto}</style></head><body><div class="box"><h2>🏛️ RP SKILL | RANJAN PATHSHALA — OFFICIAL FEE RECEIPT</h2><p><strong>Receipt No:</strong> ${item.receiptNo} | <strong>Date:</strong> ${getLocalDateString()}</p><hr><p><strong>Student:</strong> ${item.studentName} (${item.studentId})</p><p><strong>Batch:</strong> ${item.batchName} | <strong>Installment:</strong> #${item.installmentNo}</p><p><strong>Amount Paid:</strong> ₹${item.amountPaid} (${item.paymentMode}) | <strong>Balance Due:</strong> ₹${item.balanceDue}</p><p><strong>Account Validity Extended Until:</strong> ${item.validUntil}</p></div></body></html>`;
     const blob = new Blob([htmlDoc], { type: 'text/html' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
@@ -8652,31 +8521,49 @@ window.downloadFeeReceiptHtml = function(idx) {
 
 window.dispatchTelegramBatchAlert = async function() {
     const msgEl = document.getElementById('suite-telegram-msg');
+    const targetSel = document.getElementById('suite-telegram-broadcast-target');
     const stEl = document.getElementById('suite-telegram-status');
-    const msg = ((msgEl || {}).value || '📢 Live Shorthand Mock starts at 7:00 PM sharp!').trim();
-    const cfg = window._rpTelegramChannelConfig || {};
-    if (stEl) stEl.innerHTML = '<span class="mini-spin"></span> Sending message to Telegram channel/chat...';
-    let res = null;
-    if (typeof apiCall === 'function') {
-      res = await apiCall('sendTelegramBatchWebhookAlert', {
-        batchName: window.currentDashboardMonitoredBatch || 'RP-Trail',
-        messageText: msg,
-        channelLink: cfg.channelLink || '',
-        chatId: cfg.chatId || ''
-      }, true);
+    const rawMsg = ((msgEl || {}).value || '').trim();
+    if (!rawMsg) {
+      if (typeof showToast === 'function') showToast('⚠️ Please type a message to broadcast on Telegram.');
+      return;
     }
-    if (res && res.success) {
+    const targetVal = targetSel ? String(targetSel.value || 'COMMON') : 'COMMON';
+    const isBatchTarget = targetVal.startsWith('BATCH:');
+    const targetScope = isBatchTarget ? 'BATCH' : (targetVal === 'ALL_CHANNELS' ? 'ALL_CHANNELS' : 'COMMON');
+    const targetBatchName = isBatchTarget ? targetVal.slice(6) : 'COMMON';
+
+    const cfg = window._rpTelegramChannelConfig || {};
+    if (stEl) stEl.innerHTML = '<span class="mini-spin"></span> Sending message to Telegram channel(s)...';
+    let res = null;
+    try {
+      if (typeof apiCall === 'function') {
+        res = await apiCall('sendTelegramBatchWebhookAlert', {
+          targetScope,
+          batchName: targetBatchName,
+          messageText: rawMsg,
+          channelLink: cfg.channelLink || '',
+          chatId: cfg.chatId || ''
+        }, true);
+      }
+      if (res && res.success) {
+        if (stEl) {
+          stEl.innerHTML = `✅ Dispatched to Telegram (${escapeHtml(String(res.targetChatId || (isBatchTarget ? targetBatchName : targetScope)))}) at ${new Date().toLocaleTimeString()}: <em>"${escapeHtml(rawMsg)}"</em>`;
+        }
+        if (typeof showToast === 'function') showToast(res.message || '✈️ Telegram Alert Delivered!');
+      } else {
+        const errMsg = (res && res.message) ? res.message : 'Telegram delivery failed. Verify Bot Token, Chat ID & ensure Bot is Admin in channel/group.';
+        if (stEl) {
+          stEl.innerHTML = `❌ <span style="color:#dc2626; font-weight:700;">${escapeHtml(errMsg)}</span>`;
+        }
+        if (typeof showToast === 'function') showToast('❌ ' + errMsg);
+      }
+    } catch (_err) {
+      if (stEl) stEl.innerHTML = '❌ <span style="color:#dc2626; font-weight:700;">Network error dispatching Telegram alert.</span>';
+      if (typeof showToast === 'function') showToast('❌ Telegram broadcast error.');
+    } finally {
+      // Requirement #1: Always clear broadcast textbox on success OR failure
       if (msgEl) msgEl.value = '';
-      if (stEl) {
-        stEl.innerHTML = `✅ Dispatched to Telegram (${escapeHtml(String(res.targetChatId || cfg.chatId || 'Channel'))}) at ${new Date().toLocaleTimeString()}: <em>"${escapeHtml(msg)}"</em>`;
-      }
-      if (typeof showToast === 'function') showToast(res.message || '✈️ Telegram Batch Alert Delivered!');
-    } else {
-      const errMsg = (res && res.message) ? res.message : 'Telegram delivery failed. Check Bot Token & Chat ID / make bot Admin in channel.';
-      if (stEl) {
-        stEl.innerHTML = `❌ <span style="color:#dc2626; font-weight:700;">${escapeHtml(errMsg)}</span>`;
-      }
-      if (typeof showToast === 'function') showToast('❌ ' + errMsg);
     }
   };
 
@@ -8886,7 +8773,7 @@ window.addAdminFeeLedgerEntry = function() {
       amountPaid,
       balanceDue: 0,
       paymentMode: amountPaid === 0 ? 'Free / ₹0 Fee' : 'UPI',
-      validUntil: new Date(Date.now() + 90 * 86400000).toISOString().slice(0, 10)
+      validUntil: getLocalDateString(new Date(Date.now() + 90 * 86400000))
     };
     window.__enterpriseSuiteState.feeLedgerItems.unshift(entry);
     if (typeof apiCall === 'function') {
@@ -9020,14 +8907,6 @@ window.toggleBannerPromoCardSelection = function (cardKey) {
     bannerSelectedCards.clear();
     if (!wasSelected) {
       bannerSelectedCards.add(cardKey);
-    }
-    renderBannerPromoCardSelectionState();
-  };
-
-window.selectAllBannerPromoCards = function (selectKey) {
-    bannerSelectedCards.clear();
-    if (typeof selectKey === 'string' && ['dashpromo', 'topbanner', 'maintenance'].includes(selectKey)) {
-      bannerSelectedCards.add(selectKey);
     }
     renderBannerPromoCardSelectionState();
   };

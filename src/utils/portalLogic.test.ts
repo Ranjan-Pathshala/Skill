@@ -18,6 +18,11 @@ import {
   computeWordDiff,
   detectHomophoneErrors,
   calculateTypingMetrics,
+  stripTokenEdgePunctuation,
+  stripAllTokenPunctuation,
+  extractTokenPunctuation,
+  normalizePunctRuleMode,
+  getPunctRuleModeLabel,
 } from './evaluationEngine.ts';
 import {
   normalizeBatchList,
@@ -50,6 +55,7 @@ import {
   isGoogleDriveOrDocsUrl,
   extractGoogleDriveFileId,
   buildProtectedMediaProxyUrl,
+  unwrapProxyAndNormalizeDownloadUrl,
 } from './mediaProxy.ts';
 
 test('formatting utilities escape HTML, sanitize URLs, format dates & clip timestamps', () => {
@@ -666,6 +672,75 @@ test('feeMath enforces batch-wise coupon restrictions and coupon usage limits st
   const validRes = computeDiscountedFee(1000, coupons[0], Date.parse('2026-05-15T12:00:00Z'), 'SSC 80 WPM');
   assert.equal(validRes.discountAmount, 100);
   assert.equal(validRes.finalAmount, 900);
+});
+
+test('evaluationEngine handles ALL English punctuation signs across every rule mode', () => {
+  assert.equal(stripTokenEdgePunctuation('("Hello—world!"),'), 'Hello—world');
+  assert.equal(stripTokenEdgePunctuation('“constitutional”…'), 'constitutional');
+  assert.equal(stripTokenEdgePunctuation('[Rs.500/-]'), 'Rs.500');
+
+  assert.equal(extractTokenPunctuation('("Hello"),', 'all'), '(""),');
+  assert.equal(extractTokenPunctuation('section-4/5:done;', 'all'), '-/:;');
+  assert.equal(extractTokenPunctuation('cost@100%+$50#1&2*3?', 'all'), '@%+$#&*?');
+  assert.equal(extractTokenPunctuation('well—known…', 'all_punct'), '—…');
+  assert.equal(extractTokenPunctuation('₹500/€40±5°=ok!', 'all'), '₹/€±°=!');
+  assert.equal(stripAllTokenPunctuation('co-operate'), 'cooperate');
+  assert.equal(stripAllTokenPunctuation('10,000.50'), '1000050');
+  assert.equal(stripAllTokenPunctuation('₹500/-'), '500');
+  assert.equal(stripAllTokenPunctuation('&'), '');
+
+  assert.equal(normalizePunctRuleMode('all', true), 'all');
+  assert.equal(normalizePunctRuleMode('all_punct', true), 'all');
+  assert.equal(normalizePunctRuleMode('ignore_all', true), 'ignore');
+  assert.equal(normalizePunctRuleMode('fullstop_only', false), 'fullstop_only');
+  assert.equal(getPunctRuleModeLabel('all', true), 'All Punctuation Marks & Symbols');
+  assert.equal(getPunctRuleModeLabel('all_punct', true), 'All Punctuation Marks & Symbols');
+  assert.equal(getPunctRuleModeLabel('ignore', false), 'Ignored (0 Deduction)');
+  assert.equal(getPunctRuleModeLabel('fullstop_only', false), 'Full Stop (.) Only');
+
+  assert.equal(extractTokenPunctuation('Hello, world! Really?', 'fullstop_only'), '');
+  assert.equal(extractTokenPunctuation('End.', 'fullstop_only'), '.');
+  assert.equal(extractTokenPunctuation('Really, yes?!', 'fullstop_question'), '?!');
+  assert.equal(extractTokenPunctuation('("Everything!?")', 'ignore_all'), '');
+});
+
+test('mediaProxy normalizes GitHub blob/raw URLs and government PDF links cleanly', () => {
+  const ghBlob = buildProtectedMediaProxyUrl('https://github.com/user/repo/blob/main/docs/syllabus.pdf', 'pdf');
+  assert.equal(
+    ghBlob,
+    '/api/media-proxy?url=https%3A%2F%2Fraw.githubusercontent.com%2Fuser%2Frepo%2Fmain%2Fdocs%2Fsyllabus.pdf&kind=pdf',
+  );
+  const ghRaw = buildProtectedMediaProxyUrl('https://github.com/user/repo/raw/main/img/outline.png', 'image');
+  assert.equal(
+    ghRaw,
+    '/api/media-proxy?url=https%3A%2F%2Fraw.githubusercontent.com%2Fuser%2Frepo%2Fmain%2Fimg%2Foutline.png&kind=image',
+  );
+  const govPdf = buildProtectedMediaProxyUrl('https://ssc.gov.in/api/attachment/uploads/notice.pdf', 'pdf');
+  assert.equal(
+    govPdf,
+    '/api/media-proxy?url=https%3A%2F%2Fssc.gov.in%2Fapi%2Fattachment%2Fuploads%2Fnotice.pdf&kind=pdf',
+  );
+
+  // Unwrapping proxy URLs with driveId= (Words/Outlines images & Google Docs) or url=
+  assert.equal(
+    unwrapProxyAndNormalizeDownloadUrl('/api/media-proxy?driveId=1AbCdEfGhIjKlMnOp&kind=image'),
+    'https://drive.google.com/file/d/1AbCdEfGhIjKlMnOp/view',
+  );
+  assert.equal(
+    unwrapProxyAndNormalizeDownloadUrl('/api/media-proxy?driveId=1DocId1234567890&kind=doc'),
+    'https://docs.google.com/document/d/1DocId1234567890/edit',
+  );
+  assert.equal(
+    unwrapProxyAndNormalizeDownloadUrl('/api/media-proxy?url=https%3A%2F%2Fgithub.com%2Fu%2Fr%2Fblob%2Fmain%2Fa.png&kind=image'),
+    'https://raw.githubusercontent.com/u/r/main/a.png',
+  );
+
+  // formatLocalDate preserves pure YYYY-MM-DD and converts Date objects using local calendar day
+  const localMidnight = new Date(2026, 11, 5, 0, 0, 0);
+  assert.equal(formatLocalDate(localMidnight), '2026-12-05');
+  assert.equal(formatLocalDate(localMidnight.toISOString()), '2026-12-05');
+  assert.equal(formatLocalDate('2026-12-05'), '2026-12-05');
+  assert.equal(formatLocalDate('2026-12-05 00:00:00'), '2026-12-05');
 });
 
 

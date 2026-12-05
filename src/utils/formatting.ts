@@ -33,19 +33,26 @@ export function formatLocalDate(dateInput: unknown): string {
   if (!dateInput) return '';
   if (typeof dateInput === 'string') {
     const cleanStr = dateInput.trim();
-    if (!cleanStr) return '';
-    if (cleanStr.includes('T')) return cleanStr.split('T')[0];
-    if (cleanStr.includes(' ')) return cleanStr.split(' ')[0];
+    if (!cleanStr || cleanStr === '-') return '';
     if (/^\d{4}-\d{2}-\d{2}$/.test(cleanStr)) return cleanStr;
+    // Timezone-free local datetime (e.g. "2026-12-05 14:30:00" or "2026-12-05T14:30:00" without Z/offset)
+    if (/^\d{4}-\d{2}-\d{2}[T\s]\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?$/.test(cleanStr)) {
+      return cleanStr.slice(0, 10);
+    }
+    // ISO timestamp with UTC "Z" or explicit timezone offset (e.g. Google Sheets midnight IST -> "2026-12-04T18:30:00.000Z")
+    const parsed = new Date(cleanStr);
+    if (!Number.isNaN(parsed.getTime())) {
+      return getLocalDateString(parsed);
+    }
+    const isoMatch = cleanStr.match(/(\d{4}-\d{2}-\d{2})/);
+    if (isoMatch) return isoMatch[1];
+    return cleanStr.split('T')[0];
   }
   const d = new Date(dateInput as string | number | Date);
   if (Number.isNaN(d.getTime())) {
     return String(dateInput).split('T')[0];
   }
-  const year = d.getUTCFullYear();
-  const month = String(d.getUTCMonth() + 1).padStart(2, '0');
-  const day = String(d.getUTCDate()).padStart(2, '0');
-  return `${year}-${month}-${day}`;
+  return getLocalDateString(d);
 }
 
 /**

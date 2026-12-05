@@ -136,6 +136,14 @@
           </div>
           <div id="typing-rules-summary" style="font-size: 12.5px; line-height: 1.65; display: flex; flex-direction: column; gap: 8px;"></div>
 
+          <div id="typing-manual-limit-box" style="margin-top: 12px; padding: 11px 13px; border-radius: 10px; background: var(--surface); border: 1.5px solid rgba(79,70,229,0.28); display: flex; flex-direction: column; gap: 6px;">
+            <label for="typing-manual-target-limit" id="typing-manual-limit-label" style="margin: 0; font-size: 12px; font-weight: 800; color: var(--secondary); display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;">
+              <span><i class="fa-solid fa-sliders" style="color: var(--primary);"></i> Custom Target Words / Strokes (Optional)</span>
+              <span id="typing-manual-limit-max-hint" style="font-size: 10.5px; font-weight: 700; color: var(--primary);">Leave blank for rule default</span>
+            </label>
+            <input type="number" id="typing-manual-target-limit" class="form-control" min="10" step="1" placeholder="e.g., 1750 strokes or 350 words (optional)" style="min-height: 36px; font-weight: 700; font-size: 12.5px;">
+          </div>
+
           <button class="btn btn-primary" style="width: 100%; margin-top: 14px; padding: 12px 18px; font-size: 14px; font-weight: 800; box-shadow: 0 6px 16px rgba(37,99,235,0.3);" onclick="startConfiguredTypingExam()">
             <i class="fa-solid fa-play"></i> Launch Official Typing Skill Test Now
           </button>

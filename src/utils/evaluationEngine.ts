@@ -54,6 +54,71 @@ for (const group of HOMOPHONE_GROUPS) {
   }
 }
 
+/**
+ * Complete English & Unicode punctuation + symbol matcher:
+ * Matches every punctuation mark (\p{P}) and symbol (\p{S}) including:
+ * . , ; : ! ? ' " ’ ‘ “ ” - – — ( ) [ ] { } / \ & @ # $ % ^ * + = _ ~ | < > … ` । ॥ ₹ £ € ¥ ° ± × ÷ § ¶ © ® ™ • · « » ¿ ¡
+ */
+export const ENGLISH_ALL_PUNCTUATION_CLASS = `[\\p{P}\\p{S}]`;
+export const ENGLISH_ALL_PUNCTUATION_REGEX = /[\p{P}\p{S}]/gu;
+export const ENGLISH_EDGE_PUNCTUATION_REGEX = /^[\p{P}\p{S}]+|[\p{P}\p{S}]+$/gu;
+
+export type NormalizedPunctRuleMode = 'all' | 'fullstop_only' | 'fullstop_question' | 'ignore';
+
+export function normalizePunctRuleMode(
+  punctMode?: string | null,
+  isStenoExam = false,
+): NormalizedPunctRuleMode {
+  const raw = String(punctMode ?? '').trim().toLowerCase();
+  if (!raw) {
+    return isStenoExam ? 'fullstop_only' : 'all';
+  }
+  if (raw === 'ignore' || raw === 'ignore_all' || raw === 'none' || raw === 'off') {
+    return 'ignore';
+  }
+  if (raw === 'fullstop_only' || raw === 'fullstop') {
+    return 'fullstop_only';
+  }
+  if (raw === 'fullstop_question' || raw === 'fullstop_and_question') {
+    return 'fullstop_question';
+  }
+  if (raw === 'all' || raw === 'all_punct' || raw === 'all_punctuation' || raw === 'error' || raw === 'strict') {
+    return 'all';
+  }
+  return isStenoExam ? 'fullstop_only' : 'all';
+}
+
+export function getPunctRuleModeLabel(punctMode?: string | null, isStenoExam = false): string {
+  const mode = normalizePunctRuleMode(punctMode, isStenoExam);
+  if (mode === 'ignore') return 'Ignored (0 Deduction)';
+  if (mode === 'fullstop_only') return 'Full Stop (.) Only';
+  if (mode === 'fullstop_question') return 'Full Stop (.) & Question Mark (?)';
+  return 'All Punctuation Marks & Symbols';
+}
+
+export function stripTokenEdgePunctuation(token: string): string {
+  return String(token || '').replace(ENGLISH_EDGE_PUNCTUATION_REGEX, '');
+}
+
+export function stripAllTokenPunctuation(token: string): string {
+  return String(token || '').replace(ENGLISH_ALL_PUNCTUATION_REGEX, '');
+}
+
+export function extractTokenPunctuation(token: string, punctMode = 'all'): string {
+  const raw = String(token || '');
+  const mode = normalizePunctRuleMode(punctMode, false);
+  if (mode === 'ignore') {
+    return '';
+  }
+  if (mode === 'fullstop_only') {
+    return (raw.match(/[.।]/g) || []).join('');
+  }
+  if (mode === 'fullstop_question') {
+    return (raw.match(/[.?!।]/g) || []).join('');
+  }
+  return (raw.match(ENGLISH_ALL_PUNCTUATION_REGEX) || []).join('');
+}
+
 export function normalizeWordToken(word: string): string {
   return String(word || '')
     .toLowerCase()

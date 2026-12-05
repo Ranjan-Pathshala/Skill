@@ -59,6 +59,39 @@ export function extractDriveIdFromProxyOrUrl(rawUrl: string): string {
   return extractGoogleDriveFileId(s);
 }
 
+export function unwrapProxyAndNormalizeDownloadUrl(rawInput: string): string {
+  let clean = String(rawInput || '').trim();
+  if (!clean) return '';
+  if (clean.startsWith('/api/media-proxy') || clean.startsWith('./api/media-proxy')) {
+    try {
+      const origin = typeof window !== 'undefined' && window.location ? window.location.origin : 'https://localhost';
+      const parsed = new URL(clean, origin);
+      const innerUrl = parsed.searchParams.get('url');
+      const driveId = parsed.searchParams.get('driveId');
+      const kind = String(parsed.searchParams.get('kind') || '').toLowerCase();
+      if (innerUrl) {
+        clean = innerUrl.trim();
+      } else if (driveId && DRIVE_ID_PATTERN.test(driveId.trim())) {
+        const cleanId = encodeURIComponent(driveId.trim());
+        if (kind === 'doc') clean = `https://docs.google.com/document/d/${cleanId}/edit`;
+        else if (kind === 'slides') clean = `https://docs.google.com/presentation/d/${cleanId}/edit`;
+        else if (kind === 'sheets') clean = `https://docs.google.com/spreadsheets/d/${cleanId}/edit`;
+        else clean = `https://drive.google.com/file/d/${cleanId}/view`;
+      }
+    } catch {
+      // keep clean as-is
+    }
+  }
+  if (/^(drive\.google\.com|docs\.google\.com|github\.com|raw\.githubusercontent\.com|lh\d\.googleusercontent\.com|www\.)/i.test(clean)) {
+    clean = `https://${clean}`;
+  }
+  const ghMatch = clean.match(/^https?:\/\/github\.com\/([^/]+)\/([^/]+)\/(?:blob|raw)\/(.+)$/i);
+  if (ghMatch) {
+    clean = `https://raw.githubusercontent.com/${ghMatch[1]}/${ghMatch[2]}/${ghMatch[3]}`;
+  }
+  return clean;
+}
+
 export function buildProtectedMediaProxyUrl(rawUrl: string, kind: ProtectedMediaKind = 'file'): string {
   const s = String(rawUrl || '').trim();
   if (!s || s === '-') return '';
@@ -86,6 +119,8 @@ export function buildProtectedMediaProxyUrl(rawUrl: string, kind: ProtectedMedia
   let normalized = s;
   if (normalized.includes('github.com') && normalized.includes('/blob/')) {
     normalized = normalized.replace('github.com', 'raw.githubusercontent.com').replace('/blob/', '/');
+  } else if (normalized.includes('github.com') && normalized.includes('/raw/')) {
+    normalized = normalized.replace('github.com', 'raw.githubusercontent.com').replace('/raw/', '/');
   }
 
   if (/^https?:\/\//i.test(normalized)) {
