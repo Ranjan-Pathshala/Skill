@@ -1676,6 +1676,9 @@ window.renderSavedTelegramConfigSummary = function() {
 
 window.editAdminTelegramChannelConfig = function() {
     window._isEditingTelegramConfig = true;
+    if (typeof window.switchAdminInnerSubtab === 'function') {
+      window.switchAdminInnerSubtab('enterprise', 'community');
+    }
     let cfg = window._rpTelegramChannelConfig || null;
     if (!cfg) {
       try { cfg = JSON.parse(localStorage.getItem('rp_telegram_channel_config_v1') || '{}'); } catch (e) { cfg = {}; }
@@ -1829,6 +1832,9 @@ window.editAdminBatchTelegramChannel = function(channelId) {
     const list = Array.isArray(cfg.batchChannels) ? cfg.batchChannels : [];
     const target = list.find(c => String(c.id) === String(channelId));
     if (!target) return;
+    if (typeof window.switchAdminInnerSubtab === 'function') {
+      window.switchAdminInnerSubtab('enterprise', 'community');
+    }
     window.populateTelegramBatchDropdowns();
     const editIdEl = document.getElementById('suite-telegram-batch-edit-id');
     const batchSel = document.getElementById('suite-telegram-batch-select');
@@ -1837,7 +1843,16 @@ window.editAdminBatchTelegramChannel = function(channelId) {
     const saveBtn = document.getElementById('suite-telegram-batch-save-btn');
     const cancelBtn = document.getElementById('suite-telegram-batch-cancel-btn');
     if (editIdEl) editIdEl.value = String(target.id || '');
-    if (batchSel) batchSel.value = String(target.batchName || '');
+    if (batchSel) {
+      const targetBatch = String(target.batchName || '').trim();
+      if (targetBatch && !Array.from(batchSel.options).some(o => o.value === targetBatch)) {
+        const opt = document.createElement('option');
+        opt.value = targetBatch;
+        opt.textContent = targetBatch;
+        batchSel.appendChild(opt);
+      }
+      batchSel.value = targetBatch;
+    }
     if (linkEl) linkEl.value = String(target.channelLink || '');
     if (chatEl) chatEl.value = String(target.chatId || '');
     if (saveBtn) saveBtn.innerHTML = '<i class="fa-solid fa-check"></i> Update Batch Channel';
@@ -2276,6 +2291,9 @@ window.autoDispatchTelegramPortalData = async function(eventCategory, messageTex
   };
 
   window.editAdminBatchWhatsAppGroup = function(groupId) {
+    if (typeof window.switchAdminInnerSubtab === 'function') {
+      window.switchAdminInnerSubtab('enterprise', 'community');
+    }
     const cfg = window.getWhatsAppGroupConfig();
     const target = (cfg.batchGroups || []).find(g => String(g.id) === String(groupId));
     if (!target) return;
@@ -2286,8 +2304,22 @@ window.autoDispatchTelegramPortalData = async function(eventCategory, messageTex
     const saveBtn = document.getElementById('suite-whatsapp-batch-save-btn');
     const cancelBtn = document.getElementById('suite-whatsapp-batch-cancel-btn');
     if (editIdEl) editIdEl.value = String(target.id || '');
-    if (batchSel) batchSel.value = String(target.batchName || '');
-    if (linkEl) { linkEl.value = String(target.groupLink || ''); linkEl.focus(); }
+    if (batchSel) {
+      const bVal = String(target.batchName || '').trim();
+      if (bVal && !Array.from(batchSel.options).some(o => String(o.value).toLowerCase() === bVal.toLowerCase())) {
+        const opt = document.createElement('option');
+        opt.value = bVal;
+        opt.textContent = bVal;
+        batchSel.appendChild(opt);
+      }
+      const matched = Array.from(batchSel.options).find(o => String(o.value).toLowerCase() === bVal.toLowerCase());
+      batchSel.value = matched ? matched.value : bVal;
+    }
+    if (linkEl) {
+      linkEl.value = String(target.groupLink || '');
+      linkEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      linkEl.focus();
+    }
     if (saveBtn) saveBtn.innerHTML = '<i class="fa-solid fa-check"></i> Update Batch WhatsApp';
     if (cancelBtn) cancelBtn.style.display = 'inline-flex';
   };

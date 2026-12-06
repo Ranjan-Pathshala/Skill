@@ -6470,8 +6470,6 @@ export async function handleAdminMaterialUpload() {
 
       const mediaStartTimeVal = normalizeMediaClipTimeValue(document.getElementById('adm-upload-media-start')?.value.trim() || '');
       const mediaEndTimeVal = normalizeMediaClipTimeValue(document.getElementById('adm-upload-media-end')?.value.trim() || '');
-      // Multi-audio / merge-audio upload is hidden; keep mergedAudioTracks empty on new uploads
-      const mergedAudioTracksVal = [];
       const parsedStartCheck = typeof window.parseMediaClipTimeSec === 'function' ? window.parseMediaClipTimeSec(mediaStartTimeVal) : null;
       const parsedEndCheck = typeof window.parseMediaClipTimeSec === 'function' ? window.parseMediaClipTimeSec(mediaEndTimeVal) : null;
       if (parsedStartCheck !== null && parsedEndCheck !== null && parsedEndCheck <= parsedStartCheck) {
@@ -6503,6 +6501,24 @@ export async function handleAdminMaterialUpload() {
       }
 
       const editIdSnapshot = editingMaterialId ? String(editingMaterialId).trim() : '';
+      let preservedMergedTracks = [];
+      if (editIdSnapshot) {
+        const editPools = [
+          ...(Array.isArray(portalState.adminData?.materials) ? portalState.adminData.materials : []),
+          ...(Array.isArray(portalState.materialsData) ? portalState.materialsData : [])
+        ];
+        const prevEditMat = editPools.find(m => String(m.ID || m.id || '').trim() === editIdSnapshot);
+        if (prevEditMat) {
+          if (Array.isArray(prevEditMat.MergedAudioTracks)) preservedMergedTracks = prevEditMat.MergedAudioTracks;
+          else {
+            try {
+              const pm = prevEditMat.ExtraMetaJson && prevEditMat.ExtraMetaJson !== '-' ? JSON.parse(String(prevEditMat.ExtraMetaJson)) : {};
+              if (Array.isArray(pm.MergedAudioTracks)) preservedMergedTracks = pm.MergedAudioTracks;
+            } catch (_e) {}
+          }
+        }
+      }
+      const mergedAudioTracksVal = Array.isArray(preservedMergedTracks) ? preservedMergedTracks : [];
       const payload = {
         id: editIdSnapshot || undefined,
         materialType: type,
@@ -6677,28 +6693,35 @@ export function editMaterialItem(id) {
       }
       adjustAdminUploadForm();
 
+      const normalizedType = item.Type ? item.Type.toLowerCase().replace(/[-_\s]/g, '').trim() : '';
       const titleEl = document.getElementById('adm-upload-title');
       const urlEl = document.getElementById('adm-upload-url');
       if (titleEl) titleEl.value = item.Title || '';
-      if (urlEl) urlEl.value = item.ContentOrUrl || '';
+      if (urlEl) {
+        let loadedContent = item.ContentOrUrl || '';
+        if (normalizedType === 'cbttest' && Array.isArray(item.CbtQuestions) && item.CbtQuestions.length > 0 && (!loadedContent || String(loadedContent).startsWith('CBT_SHEET:'))) {
+          loadedContent = JSON.stringify(item.CbtQuestions, null, 2);
+        }
+        urlEl.value = loadedContent === '-' ? '' : loadedContent;
+      }
 
-      const isAudioType = String(item.Type || '').toLowerCase() === 'audio';
+      const isAudioType = normalizedType === 'audio';
       if (document.getElementById('adm-upload-thumb')) document.getElementById('adm-upload-thumb').value = isAudioType ? '' : (item.ThumbnailUrl && item.ThumbnailUrl !== '-' ? item.ThumbnailUrl : '');
-      if (document.getElementById('adm-upload-audio-passage')) document.getElementById('adm-upload-audio-passage').value = isAudioType ? (item.ThumbnailUrl || '') : '';
+      if (document.getElementById('adm-upload-audio-passage')) document.getElementById('adm-upload-audio-passage').value = isAudioType ? (item.ThumbnailUrl && item.ThumbnailUrl !== '-' ? item.ThumbnailUrl : '') : '';
       if (document.getElementById('adm-upload-logo')) document.getElementById('adm-upload-logo').value = (item.LogoUrl && item.LogoUrl !== '-') ? item.LogoUrl : '';
 
       const subtabEl = document.getElementById('adm-upload-subtab');
       if (subtabEl) {
         const savedSub = String(item.Subtab || '').trim();
         if (savedSub && savedSub !== '-') {
-          const hasOpt = Array.from(subtabEl.options).some(o => o.value === savedSub);
-          if (!hasOpt) {
-            const opt = document.createElement('option');
-            opt.value = savedSub;
-            opt.textContent = savedSub;
-            subtabEl.appendChild(opt);
+          let matchSubOpt = Array.from(subtabEl.options).find(o => o.value === savedSub || o.value.toLowerCase() === savedSub.toLowerCase());
+          if (!matchSubOpt) {
+            matchSubOpt = document.createElement('option');
+            matchSubOpt.value = savedSub;
+            matchSubOpt.textContent = savedSub;
+            subtabEl.appendChild(matchSubOpt);
           }
-          subtabEl.value = savedSub;
+          subtabEl.value = matchSubOpt.value;
         } else {
           subtabEl.value = '';
         }
@@ -6706,7 +6729,6 @@ export function editMaterialItem(id) {
 
       if (document.getElementById('adm-upload-category')) document.getElementById('adm-upload-category').value = (item.Category && item.Category !== '-') ? item.Category : '';
 
-      const normalizedType = item.Type ? item.Type.toLowerCase().replace(/[-_\s]/g, '').trim() : '';
       if (normalizedType === 'learningtyping') {
         const rawCat = String(item.Category || '');
         const [secPart, zonePart] = rawCat.split('::');
@@ -6717,7 +6739,15 @@ export function editMaterialItem(id) {
           else targetSecEl.value = 'both';
         }
         const focusEl = document.getElementById('adm-upload-finger-row-focus');
-        if (focusEl && zonePart) focusEl.value = zonePart;
+        if (focusEl && zonePart) {
+          if (!Array.from(focusEl.options).some(o => o.value === zonePart)) {
+            const zOpt = document.createElement('option');
+            zOpt.value = zonePart;
+            zOpt.textContent = zonePart;
+            focusEl.appendChild(zOpt);
+          }
+          focusEl.value = zonePart;
+        }
       }
 
       if (normalizedType === 'cbttest') {
@@ -6731,26 +6761,32 @@ export function editMaterialItem(id) {
         document.getElementById('adm-upload-access').value = isAccessHidden ? 'public' : (item.AccessLevel || 'user');
       }
 
-      if (document.getElementById('adm-upload-time-limit')) document.getElementById('adm-upload-time-limit').value = item.TimeLimit || '';
-      if (document.getElementById('adm-upload-medium')) document.getElementById('adm-upload-medium').value = item.Medium || 'English';
-      if (document.getElementById('adm-upload-difficulty')) document.getElementById('adm-upload-difficulty').value = item.Difficulty || 'Medium';
+      if (document.getElementById('adm-upload-time-limit')) document.getElementById('adm-upload-time-limit').value = item.TimeLimit && item.TimeLimit !== '-' ? item.TimeLimit : '';
+      if (document.getElementById('adm-upload-medium')) document.getElementById('adm-upload-medium').value = (item.Medium && item.Medium !== '-') ? item.Medium : 'English';
+      if (document.getElementById('adm-upload-difficulty')) document.getElementById('adm-upload-difficulty').value = (item.Difficulty && item.Difficulty !== '-') ? item.Difficulty : 'Medium';
       if (document.getElementById('adm-upload-exam-date')) document.getElementById('adm-upload-exam-date').value = formatLocalDate(item.ExamDate) || '';
-      if (document.getElementById('adm-upload-date')) document.getElementById('adm-upload-date').value = formatLocalDate(item.TargetDate) || '';
+      if (document.getElementById('adm-upload-date')) {
+        const hwDateSource = (item.TargetDate && item.TargetDate !== '-') ? item.TargetDate : (normalizedType === 'homework' ? item.Subtab : '');
+        document.getElementById('adm-upload-date').value = formatLocalDate(hwDateSource) || '';
+      }
       let parsedMeta = {};
       try {
         if (item.ExtraMetaJson && item.ExtraMetaJson !== '-') parsedMeta = JSON.parse(String(item.ExtraMetaJson));
       } catch (e) {}
       const toLocalInput = (val) => {
         if (!val || val === '-') return '';
-        if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(String(val))) return String(val).slice(0, 16);
-        const d = new Date(val);
+        const s = String(val).trim();
+        const hasTz = /([Zz]|[+-]\d{2}:?\d{2})$/.test(s);
+        const isoLike = !hasTz && s.match(/^(\d{4}-\d{2}-\d{2})[T ](\d{2}:\d{2})/);
+        if (isoLike) return `${isoLike[1]}T${isoLike[2]}`;
+        const d = new Date(s);
         if (isNaN(d.getTime())) return '';
         const pad = n => String(n).padStart(2, '0');
         return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
       };
       if (document.getElementById('adm-upload-publish-at')) document.getElementById('adm-upload-publish-at').value = toLocalInput(parsedMeta.PublishAt || item.PublishAt);
       if (document.getElementById('adm-upload-expire-at')) document.getElementById('adm-upload-expire-at').value = toLocalInput(parsedMeta.ExpireAt || item.ExpireAt);
-      if (document.getElementById('adm-upload-autodelete-days')) document.getElementById('adm-upload-autodelete-days').value = parsedMeta.AutoDeleteDays || item.AutoDeleteDays || (parsedMeta.AutoDeleteAt || item.AutoDeleteAt ? 'custom' : '');
+      if (document.getElementById('adm-upload-autodelete-days')) document.getElementById('adm-upload-autodelete-days').value = (parsedMeta.AutoDeleteDays && parsedMeta.AutoDeleteDays !== '-') ? parsedMeta.AutoDeleteDays : ((item.AutoDeleteDays && item.AutoDeleteDays !== '-') ? item.AutoDeleteDays : (parsedMeta.AutoDeleteAt || item.AutoDeleteAt ? 'custom' : ''));
       if (document.getElementById('adm-upload-autodelete-at')) document.getElementById('adm-upload-autodelete-at').value = toLocalInput(parsedMeta.AutoDeleteAt || item.AutoDeleteAt);
       if (document.getElementById('adm-upload-media-start')) {
         document.getElementById('adm-upload-media-start').value = normalizeMediaClipTimeValue(parsedMeta.MediaStartTime) || normalizeMediaClipTimeValue(item.MediaStartTime) || '';
@@ -7616,7 +7652,7 @@ export function promptEditSubtabByIndex(idx) {
         showToast('Subtab record not found. Please refresh the list.');
         return;
       }
-      promptEditSubtab(stb.Type, stb.SubtabName);
+      promptEditSubtab(stb.Type, stb.SubtabName, stb.ID || '');
     }
 window.promptEditSubtabByIndex = promptEditSubtabByIndex;
 
@@ -7663,7 +7699,7 @@ export function paginateAdminSubtabs(direction) {
       renderAdminSubtabsTable();
     }
 
-export function promptEditSubtab(oldType, oldSubtabName) {
+export function promptEditSubtab(oldType, oldSubtabName, oldId = '') {
       let modal = document.getElementById('inline-edit-subtab-modal');
       if (!modal) {
         modal = document.createElement('div');
@@ -7674,7 +7710,8 @@ export function promptEditSubtab(oldType, oldSubtabName) {
       }
       const rawType = String(oldType || '');
       const rawOld = String(oldSubtabName || '');
-      window._editingSubtabTarget = { oldType: rawType, oldSubtabName: rawOld };
+      const rawId = String(oldId || '').trim();
+      window._editingSubtabTarget = { id: rawId, oldType: rawType, oldSubtabName: rawOld };
       modal.innerHTML = `
         <div class="modal-content" style="max-width: 440px; width: 100%; border-radius: 14px; padding: 20px; background: var(--surface); border: 1px solid var(--border); box-shadow: 0 20px 45px rgba(0,0,0,0.35);">
           <h4 style="margin: 0 0 8px 0; font-size: 15px; font-weight: 800; color: var(--secondary);"><i class="fa-solid fa-pen-to-square" style="color: var(--primary);"></i> Edit Subtab Name [${escapeHtml(rawType)}]</h4>
@@ -7709,6 +7746,7 @@ export async function confirmInlineEditSubtab(oldTypeArg, oldSubtabNameArg) {
       const target = window._editingSubtabTarget || {};
       const oldType = (oldTypeArg !== undefined && oldTypeArg !== null) ? String(oldTypeArg) : String(target.oldType || '');
       const oldSubtabName = (oldSubtabNameArg !== undefined && oldSubtabNameArg !== null) ? String(oldSubtabNameArg) : String(target.oldSubtabName || '');
+      const subtabId = String(target.id || '').trim();
       const inp = document.getElementById('inline-edit-subtab-input');
       const newName = inp ? inp.value.trim() : '';
       if (!newName) {
@@ -7720,6 +7758,7 @@ export async function confirmInlineEditSubtab(oldTypeArg, oldSubtabNameArg) {
       if (modal) modal.style.display = 'none';
       const res = await apiCall('manageSubtab', {
         subAction: 'edit',
+        id: subtabId || undefined,
         type: oldType,
         oldSubtabName: oldSubtabName,
         newSubtabName: newName
@@ -7865,6 +7904,11 @@ function getResolvedAdminActiveBanner() {
     }
 
 export function editActiveTopBanner() {
+      if (!bannerSelectedCards.has('topbanner')) {
+        bannerSelectedCards.clear();
+        bannerSelectedCards.add('topbanner');
+        renderBannerPromoCardSelectionState();
+      }
       const banner = getResolvedAdminActiveBanner();
       const enableChk = document.getElementById('banner-enable-chk');
       const sameChk = document.getElementById('banner-same-for-both-chk');
@@ -7875,13 +7919,27 @@ export function editActiveTopBanner() {
       const cancelBtn = document.getElementById('top-banner-cancel-edit-btn');
       const isBannerActive = banner.enabled === true || String(banner.enabled).toLowerCase() === 'true';
       const isSameMode = Boolean(banner.sameForBoth || banner.bannerMode === 'same');
+      const toLocalDT = (v) => {
+        if (!v || v === '-') return '';
+        const s = String(v).trim();
+        const hasTz = /([Zz]|[+-]\d{2}:?\d{2})$/.test(s);
+        const isoLike = !hasTz && s.match(/^(\d{4}-\d{2}-\d{2})[T ](\d{2}:\d{2})/);
+        if (isoLike) return `${isoLike[1]}T${isoLike[2]}`;
+        const d = new Date(s);
+        if (isNaN(d.getTime())) return '';
+        const pad = (n) => String(n).padStart(2, '0');
+        return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+      };
 
       if (enableChk) enableChk.checked = isBannerActive;
       if (sameChk) sameChk.checked = isSameMode;
-      if (startInput) startInput.value = banner.startTime ? String(banner.startTime).substring(0, 16) : '';
-      if (stopInput) stopInput.value = banner.stopTime ? String(banner.stopTime).substring(0, 16) : '';
-      if (textInput) textInput.value = banner.text || '';
-      if (loggedOutTextInput) loggedOutTextInput.value = isSameMode ? (banner.text || '') : (banner.loggedOutText || '');
+      if (startInput) startInput.value = toLocalDT(banner.startTime);
+      if (stopInput) stopInput.value = toLocalDT(banner.stopTime);
+      if (textInput) textInput.value = (banner.text && banner.text !== '-') ? banner.text : '';
+      if (loggedOutTextInput) {
+        const rawOut = isSameMode ? banner.text : banner.loggedOutText;
+        loggedOutTextInput.value = (rawOut && rawOut !== '-') ? rawOut : '';
+      }
       if (cancelBtn) cancelBtn.style.display = 'inline-flex';
       if (typeof window.toggleAdminBannerSameModeUI === 'function') window.toggleAdminBannerSameModeUI();
       if (textInput) {
@@ -8021,6 +8079,11 @@ export function handleSaveDateSpecificBanner() {
     }
 
 export function editDateSpecificBanner(dateKey) {
+      if (!bannerSelectedCards.has('topbanner')) {
+        bannerSelectedCards.clear();
+        bannerSelectedCards.add('topbanner');
+        renderBannerPromoCardSelectionState();
+      }
       const map = getDateSpecificBannersMap();
       const entry = map[dateKey];
       if (!entry) return;
@@ -8124,6 +8187,11 @@ window._adminDashBannerSlidesDraft = window._adminDashBannerSlidesDraft || [];
 window._editingDashBannerSlideIdx = -1;
 
 export function editAdminDashBannerSlide(idx) {
+      if (!bannerSelectedCards.has('dashpromo')) {
+        bannerSelectedCards.clear();
+        bannerSelectedCards.add('dashpromo');
+        renderBannerPromoCardSelectionState();
+      }
       const slides = Array.isArray(window._adminDashBannerSlidesDraft) ? window._adminDashBannerSlidesDraft : [];
       const slide = slides[idx];
       if (!slide) return;
@@ -8172,7 +8240,7 @@ export function cancelEditAdminDashBannerSlide(silent = false) {
       if (ctaTextIn) ctaTextIn.value = '';
       if (ctaLinkIn) ctaLinkIn.value = '';
       if (previewBox) { previewBox.style.display = 'none'; previewBox.innerHTML = ''; }
-      if (addBtn) addBtn.innerHTML = '<i class="fa-solid fa-plus-circle"></i> + Add Slide to Carousel';
+      if (addBtn) addBtn.innerHTML = '<i class="fa-solid fa-plus-circle"></i> Add Slide to Carousel';
       if (cancelBtn) cancelBtn.style.display = 'none';
       adjustDashboardBannerFormColumns();
       if (!silent) showToast('Slide edit cancelled.');
@@ -8480,6 +8548,11 @@ export function handleSaveDashboardCustomBanner() {
     }
 
 export function editDashboardCustomBanner() {
+      if (!bannerSelectedCards.has('dashpromo')) {
+        bannerSelectedCards.clear();
+        bannerSelectedCards.add('dashpromo');
+        renderBannerPromoCardSelectionState();
+      }
       loadDashboardBannerIntoAdminForm();
       const dashCancelBtn = document.getElementById('dash-banner-cancel-edit-btn');
       if (dashCancelBtn) dashCancelBtn.style.display = 'inline-flex';
@@ -8574,9 +8647,12 @@ export function setAllMaintenanceTabCheckboxes(checked) {
     }
 
 export function formatIsoForDatetimeLocal(isoStr) {
-      if (!isoStr) return '';
+      if (!isoStr || isoStr === '-') return '';
       const raw = String(isoStr).trim();
-      if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(raw)) return raw.slice(0, 16);
+      const hasTz = /([Zz]|[+-]\d{2}:?\d{2})$/.test(raw);
+      if (!hasTz && /^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}/.test(raw)) {
+        return raw.slice(0, 16).replace(' ', 'T');
+      }
       const d = new Date(raw);
       if (isNaN(d.getTime())) return '';
       const pad = (n) => String(n).padStart(2, '0');
@@ -9172,6 +9248,9 @@ window.filterAdminFranchiseBranches = function() {
 };
 
 window.editAdminFranchiseBranch = function(idx) {
+  if (typeof window.switchAdminInnerSubtab === 'function') {
+    window.switchAdminInnerSubtab('enterprise', 'branches');
+  }
   const branches = hydrateFranchiseBranchesFromLocalCache();
   const b = branches[idx];
   if (!b) return;
@@ -9188,7 +9267,11 @@ window.editAdminFranchiseBranch = function(idx) {
   const cancelBtn = document.getElementById('admin-branch-cancel-edit-btn');
   if (saveBtn) saveBtn.innerHTML = '<i class="fa-solid fa-check"></i> Update Branch';
   if (cancelBtn) cancelBtn.style.display = 'inline-flex';
-  document.getElementById('admin-branch-name-input')?.focus();
+  const nameIn = document.getElementById('admin-branch-name-input');
+  if (nameIn) {
+    nameIn.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    nameIn.focus();
+  }
 };
 
 window.cancelEditAdminFranchiseBranch = function() {

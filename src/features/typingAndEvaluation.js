@@ -104,7 +104,7 @@ export function hydrateRecordFromTranscriptCache(rec) {
           rec.HistoryID = hit.historyId;
           rec.historyId = hit.historyId;
         }
-        if (!rec.PassageTitle && !rec.passageTitle && hit.passageTitle) {
+        if ((!rec.PassageTitle || rec.PassageTitle === '-') && (!rec.passageTitle || rec.passageTitle === '-') && hit.passageTitle && hit.passageTitle !== '-') {
           rec.PassageTitle = hit.passageTitle;
           rec.passageTitle = hit.passageTitle;
         }
@@ -144,6 +144,11 @@ export function mergeHistoryTranscriptsPreservingCache(incomingList, existingLis
             rec.UserTranscription = oldUser;
             rec.userTranscription = oldUser;
           }
+          const oldPassage = cleanCachedTranscriptValue(old.PassageTitle ?? old.passageTitle);
+          if ((!rec.PassageTitle || rec.PassageTitle === '-') && (!rec.passageTitle || rec.passageTitle === '-') && oldPassage) {
+            rec.PassageTitle = oldPassage;
+            rec.passageTitle = oldPassage;
+          }
           if (!rec.HistoryID && !rec.historyId && (old.HistoryID || old.historyId)) {
             rec.HistoryID = old.HistoryID || old.historyId;
             rec.historyId = old.HistoryID || old.historyId;
@@ -153,6 +158,19 @@ export function mergeHistoryTranscriptsPreservingCache(incomingList, existingLis
       }
       hydrateRecordFromTranscriptCache(rec);
     } else {
+      const hasPassageNow = cleanCachedTranscriptValue(rec.PassageTitle ?? rec.passageTitle);
+      if (!hasPassageNow) {
+        const keys = buildHistoryRecordSignatureKeys(rec);
+        for (let i = 0; i < keys.length; i++) {
+          const old = existingByKey.get(keys[i]);
+          const oldPassage = old ? cleanCachedTranscriptValue(old.PassageTitle ?? old.passageTitle) : '';
+          if (oldPassage) {
+            rec.PassageTitle = oldPassage;
+            rec.passageTitle = oldPassage;
+            break;
+          }
+        }
+      }
       cacheTestAttemptTranscripts(rec);
     }
     return rec;
@@ -848,7 +866,7 @@ export function startTypingExam(item, overrideRuleKey = '', overrideRuleObj = nu
         }));
       } catch (_preErr) {}
       const cleanExamDate = item.ExamDate ? String(item.ExamDate).split('T')[0] : '';
-      const cleanTitle = String(item.Title || '').split('T')[0];
+      const cleanTitle = String(item.Title || '').trim();
 
       // 👉 Requirement #5: Keep Exam Title (Exam Pattern / Rule Name) distinct from Passage Title (Material Title)
       window.currentActiveExamRuleTitle = rules.examDisplayName || portalState.selectedTypingExam || 'Typing Skill Test';
@@ -3128,7 +3146,9 @@ export async function submitStenoTest(event) {
     userId: portalState.currentUser ? portalState.currentUser.userId : 'GUEST',
     userName: portalState.currentUser ? portalState.currentUser.name : 'Guest',
     examName: resolvedExamTitle,
+    ExamName: resolvedExamTitle,
     passageTitle: resolvedPassageTitle,
+    PassageTitle: resolvedPassageTitle,
     timeDuration: isLearningCountUp ? `Auto (${timeUsedMinutes} Mins User Time)` : `${portalState.testDurationMinutes} Mins`,
     typingDate: getLocalDateString(),
     timeTaken: `${timeUsedMinutes} mins`,
@@ -3345,7 +3365,7 @@ let _inFlightHistoryCheck = null;
 
 function buildHistoryListSignature(list) {
   return (Array.isArray(list) ? list : [])
-    .map(h => `${h.TestID || h.testId || ''}|${h.Date || h.date || ''}|${h.ExamName || h.examName || ''}|${h.Accuracy || h.accuracy || ''}|${h.NetWPM || h.netWpm || h.score || ''}`)
+    .map(h => `${h.HistoryID || h.historyId || h.TestID || h.testId || ''}|${h.Date || h.date || ''}|${h.ExamName || h.examName || ''}|${h.PassageTitle || h.passageTitle || ''}|${h.AccuracyPercentage || h.accuracyPercentage || h.Accuracy || h.accuracy || ''}|${h.NetSpeed || h.netSpeed || h.NetWPM || h.netWpm || h.score || ''}`)
     .join('||');
 }
 
@@ -3483,15 +3503,55 @@ export function renderTestHistoryTable() {
     historyList = historyList.filter(h => (h.ExamName || h.examName || '').toLowerCase().includes('cbt'));
   }
 
+  const resolveHistoryExerciseName = (h, examNameVal) => {
+    const rawP = String(h.PassageTitle || h.passageTitle || h.Title || '').trim();
+    const examStr = String(examNameVal || '').trim();
+    const isPlaceholder = !rawP || rawP === '-' || rawP === 'N/A' || rawP === 'undefined' || rawP === 'null' ||
+      rawP === 'Typing Passage' || rawP === 'Master Practice Passage' || rawP.toLowerCase() === examStr.toLowerCase();
+    if (!isPlaceholder) return rawP;
+
+    const allMats = [
+      ...(Array.isArray(portalState.materialsData) ? portalState.materialsData : []),
+      ...(portalState.globalData && Array.isArray(portalState.globalData.materials) ? portalState.globalData.materials : [])
+    ];
+    const cleanedFromExam = examStr
+      .replace(/\[.*?\]/g, '')
+      .replace(/^(Audio Dictation|Pitman Test|Pitman|Typing Test|Learning Exercise|CBT Exam|Steno):\s*/i, '')
+      .trim();
+    if (allMats.length > 0) {
+      const refSnippet = String(h.ReferenceText || h.referenceText || '').replace(/\s+/g, ' ').trim().slice(0, 80).toLowerCase();
+      const matMatch = allMats.find(m => {
+        const mt = String(m && m.Title || '').trim();
+        if (!mt) return false;
+        const mtLow = mt.toLowerCase();
+        if (cleanedFromExam && (mtLow === cleanedFromExam.toLowerCase() || cleanedFromExam.toLowerCase().includes(mtLow))) return true;
+        if (refSnippet && refSnippet.length >= 25) {
+          const contentLow = String(m.ContentOrUrl || m.ThumbnailUrl || '').replace(/\s+/g, ' ').trim().toLowerCase();
+          if (contentLow && contentLow.includes(refSnippet)) return true;
+        }
+        return false;
+      });
+      if (matMatch && matMatch.Title) return String(matMatch.Title).trim();
+    }
+    if (examStr.includes(' - ')) {
+      const parts = examStr.split(' - ').slice(1).join(' - ').trim();
+      if (parts) return parts;
+    }
+    if (cleanedFromExam && cleanedFromExam.toLowerCase() !== examStr.toLowerCase()) return cleanedFromExam;
+    return (rawP && rawP !== '-' && rawP !== 'N/A') ? rawP : (cleanedFromExam || examStr || '-');
+  };
+
   if (searchQuery) {
     historyList = historyList.filter(h => {
       const exam = (h.ExamName || h.examName || '').toLowerCase();
+      const passage = (h.PassageTitle || h.passageTitle || h.Title || '').toLowerCase();
       const user = (h.UserName || h.userName || '').toLowerCase();
       const status = (h.Status || h.status || '').toLowerCase();
       const rawDate = (h.Date || h.date || '');
       const formattedDate = formatLocalDate(rawDate).toLowerCase();
 
       return exam.includes(searchQuery) ||
+             passage.includes(searchQuery) ||
              user.includes(searchQuery) ||
              status.includes(searchQuery) ||
              rawDate.toLowerCase().includes(searchQuery) ||
@@ -3528,12 +3588,11 @@ export function renderTestHistoryTable() {
       <thead>
         <tr>
           <th>Date</th>
-          <th>Exam / Exercise</th>
+          <th>Exam / Exercise Name</th>
           <th>Correct / Total Words</th>
           <th>${useTimeToggle ? 'Time Used' : 'Gross Spd (Admin Time)'}</th>
           <th>${useTimeToggle ? 'Speed View (User Time)' : 'Net Spd (Admin Time)'}</th>
           <th>Accuracy</th>
-          <th>Marks Obtained</th>
           <th>Time Submitted</th>
           <th>Status</th>
           <th>Action</th>
@@ -3549,13 +3608,15 @@ export function renderTestHistoryTable() {
     const submittedTimestamp = h.submissionTime || h.submissionTimeFormatted || h.TimeUsed || h.timeUsed || '-';
     const safeSubmittedTimestamp = escapeHtml(submittedTimestamp);
     const accuracy = parseFloat(h.AccuracyPercentage || h.accuracyPercentage || 0);
-    
-    const marks = h.MarksObtained ?? h.marksObtained ?? h.Marks ?? h.marks ?? '-';
-    const totalMarks = h.TotalMarks ?? h.totalMarks ?? 100;
     const status = h.Status || h.status || 'FAILED';
     const safeStatus = escapeHtml(status);
     const examName = h.ExamName || h.examName || '-';
     const safeExamName = escapeHtml(examName);
+    const exerciseName = resolveHistoryExerciseName(h, examName);
+    const safeExerciseName = escapeHtml(exerciseName);
+    const exerciseSubLine = (exerciseName && exerciseName !== '-' && exerciseName.toLowerCase() !== String(examName).trim().toLowerCase())
+      ? `<div style="font-size:11.5px; color:var(--primary); font-weight:700; margin-top:2px;"><i class="fa-solid fa-file-lines" style="opacity:0.8;"></i> ${safeExerciseName}</div>`
+      : '';
 
     const publishMs = Number(h.liveResultPublishTimeMs || 0);
     const isResultLocked = publishMs > 0 && Date.now() < publishMs && portalState.currentUser?.role !== 'admin' && portalState.currentUser?.role !== 'superadmin';
@@ -3564,8 +3625,11 @@ export function renderTestHistoryTable() {
       html += `
         <tr>
           <td>${safeLocalDateDisplay}</td>
-          <td><strong>🔴 LIVE: ${safeExamName}</strong></td>
-          <td colspan="6" style="text-align:center; color:#b45309; font-weight:700; background:rgba(245,158,11,0.08);">
+          <td>
+            <strong>🔴 LIVE: ${safeExamName}</strong>
+            ${exerciseSubLine}
+          </td>
+          <td colspan="5" style="text-align:center; color:#b45309; font-weight:700; background:rgba(245,158,11,0.08);">
             🔒 Live Test Result Locked — Announces on ${unlockStr}
           </td>
           <td><span class="role-badge" style="background:#f59e0b;">⏳ SCHEDULED</span></td>
@@ -3589,6 +3653,7 @@ export function renderTestHistoryTable() {
           <td>
             <span class="subtab-badge" style="background:rgba(124,58,237,0.14); color:#7c3aed; border:1px solid rgba(124,58,237,0.3); margin-right:4px;">CBT EXAM</span>
             <strong>${safeExamName}</strong>
+            ${exerciseSubLine}
           </td>
           <td>
             <span style="color:#16a34a; font-weight:800;">✔ ${escapeHtml(cbtCorrect)} Correct</span> |
@@ -3602,7 +3667,6 @@ export function renderTestHistoryTable() {
             </span>
           </td>
           <td><strong>${escapeHtml(accuracy)}%</strong></td>
-          <td><strong style="color:#7c3aed;">${escapeHtml(marks)} / ${escapeHtml(totalMarks)}</strong></td>
           <td>${safeSubmittedTimestamp}</td>
           <td><span class="role-badge" style="background: ${statusBg};">${safeStatus}</span></td>
           <td><button class="btn btn-sm btn-primary" style="background:#7c3aed;" onclick="openTestComparison(${globalIndex})"><i class="fa-solid fa-square-poll-vertical"></i> View CBT Scorecard</button></td>
@@ -3647,12 +3711,14 @@ export function renderTestHistoryTable() {
     html += `
       <tr>
         <td>${safeLocalDateDisplay}</td>
-        <td><strong>${safeExamName}</strong></td>
+        <td>
+          <strong>${safeExamName}</strong>
+          ${exerciseSubLine}
+        </td>
         <td><strong style="color: var(--success);">${escapeHtml(correctWords)}</strong> / ${escapeHtml(totalWords || '-')}</td>
         <td>${col3Content}</td>
         <td>${col4Content}</td>
         <td>${escapeHtml(accuracy)}%</td>
-        <td>${escapeHtml(marks)} / ${escapeHtml(totalMarks)}</td>
         <td>${safeSubmittedTimestamp}</td>
         <td><span class="role-badge" style="background: ${stBg};">${safeStatus}</span></td>
         <td><button class="btn btn-sm btn-primary" onclick="openTestComparison(${globalIndex})">View Material &amp; Typed</button></td>
@@ -3733,15 +3799,14 @@ export function openTestComparison(indexOrItem, _isAsyncHydrated = false) {
   // 👉 REQUIREMENT #9: Dedicated CBT Exam Scorecard & Question-by-Question Review Modal (Not Typing Result!)
   const isCbtExamRecord = Boolean(historyItem.isCbtExam) || examNameVal.toLowerCase().includes('cbt');
   if (isCbtExamRecord) {
+    const rawCbtPassage = String(historyItem.PassageTitle || historyItem.passageTitle || historyItem.Title || '').trim();
+    const passageTitle = (rawCbtPassage && rawCbtPassage !== '-') ? rawCbtPassage : 'SSC / General CBT Mock Exam';
     if (titleEl) {
-      titleEl.innerText = `🖥️ CBT Exam Scorecard & Question Review : ${examNameVal} (${dateVal || '-'})`;
+      titleEl.innerText = `🖥️ CBT Scorecard : ${examNameVal}${passageTitle && passageTitle !== examNameVal ? ' — ' + passageTitle : ''} (${dateVal || '-'})`;
     }
-    const passageTitle = historyItem.PassageTitle || historyItem.passageTitle || 'SSC / General CBT Mock Exam';
     const timeDuration = historyItem.TimeDuration || historyItem.timeDuration || '20 Mins';
     const submittedTimeStr = historyItem.submissionTime || historyItem.TimeUsed || historyItem.timeUsed || '-';
     const accuracy = historyItem.AccuracyPercentage ?? historyItem.accuracyPercentage ?? 0;
-    const totalMarksVal = historyItem.TotalMarks ?? historyItem.totalMarks ?? 100;
-    const marksObtainedVal = historyItem.MarksObtained ?? historyItem.marksObtained ?? 0;
     const status = historyItem.Status || historyItem.status || 'COMPLETED';
     const cbtCorrect = historyItem.correctCount ?? historyItem.CorrectWords ?? historyItem.correctWords ?? 0;
     const cbtWrong = historyItem.wrongCount ?? historyItem.WrongTyped ?? historyItem.wrongTyped ?? 0;
@@ -3754,8 +3819,13 @@ export function openTestComparison(indexOrItem, _isAsyncHydrated = false) {
       apiCall('getTestHistoryDetail', { historyId: historyIdForCbt }, true)
         .then((res) => {
           if (activeHydrationToken !== window._rpComparisonHydrationToken) return;
-          if (res && res.success && res.detail && Array.isArray(res.detail.cbtQuestionsReview) && res.detail.cbtQuestionsReview.length > 0) {
-            historyItem.cbtQuestionsReview = res.detail.cbtQuestionsReview;
+          const detailRec = res && (res.detail || res.record || res);
+          if (res && res.success && detailRec && Array.isArray(detailRec.cbtQuestionsReview) && detailRec.cbtQuestionsReview.length > 0) {
+            historyItem.cbtQuestionsReview = detailRec.cbtQuestionsReview;
+            if ((!historyItem.PassageTitle || historyItem.PassageTitle === '-') && detailRec.PassageTitle) {
+              historyItem.PassageTitle = detailRec.PassageTitle;
+              historyItem.passageTitle = detailRec.PassageTitle;
+            }
             openTestComparison(historyItem, true);
           }
         })
@@ -3790,19 +3860,20 @@ export function openTestComparison(indexOrItem, _isAsyncHydrated = false) {
           <div style="background: var(--surface); border: 1px solid var(--border); border-left: 5px solid #7c3aed; padding: 18px; border-radius: var(--radius); box-shadow: 0 4px 12px var(--shadow);">
             <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; margin-bottom: 14px;">
               <h4 style="color: var(--secondary); margin: 0; display: flex; align-items: center; gap: 8px;">
-                <i class="fa-solid fa-computer" style="color: #7c3aed;"></i> CBT Objective Examination Scorecard — ${examNameVal}
+                <i class="fa-solid fa-computer" style="color: #7c3aed;"></i> CBT Objective Examination Scorecard — ${escapeHtml(examNameVal)}
               </h4>
-              <span class="role-badge" style="background: ${status === 'PASSED' || status === 'COMPLETED' ? 'var(--success)' : 'var(--danger)'}; font-size: 12px; padding: 5px 14px;">${status}</span>
+              <span class="role-badge" style="background: ${status === 'PASSED' || status === 'COMPLETED' ? 'var(--success)' : 'var(--danger)'}; font-size: 12px; padding: 5px 14px;">${escapeHtml(status)}</span>
             </div>
             <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 10px; font-size: 13px;">
-              <div style="background: var(--border); padding: 10px; border-radius: 6px;"><strong>Exam Category:</strong> ${passageTitle}</div>
-              <div style="background: var(--border); padding: 10px; border-radius: 6px;"><strong>Exam Date:</strong> ${dateVal}</div>
-              <div style="background: var(--border); padding: 10px; border-radius: 6px;"><strong>Allotted Duration:</strong> ${timeDuration}</div>
-              <div style="background: var(--border); padding: 10px; border-radius: 6px;"><strong>Submitted At:</strong> ${submittedTimeStr}</div>
-              <div style="background: rgba(16, 185, 129, 0.14); color: #059669; padding: 10px; border-radius: 6px; font-weight: 800;">✔ Correct Answers: ${cbtCorrect} / ${cbtTotalQ}</div>
-              <div style="background: rgba(239, 68, 68, 0.14); color: #dc2626; padding: 10px; border-radius: 6px; font-weight: 800;">✖ Wrong Answers: ${cbtWrong}</div>
-              <div style="background: rgba(100, 116, 139, 0.14); color: var(--text-muted); padding: 10px; border-radius: 6px; font-weight: 800;">⚪ Unanswered / Skipped: ${cbtSkipped}</div>
-              <div style="background: rgba(124, 58, 237, 0.14); color: #7c3aed; padding: 10px; border-radius: 6px; font-weight: 800;">🏆 Final CBT Marks: ${marksObtainedVal} / ${totalMarksVal} (${accuracy}%)</div>
+              <div style="background: var(--border); padding: 10px; border-radius: 6px;"><strong>Exercise / Exam Set:</strong> ${escapeHtml(examNameVal)}</div>
+              <div style="background: var(--border); padding: 10px; border-radius: 6px;"><strong>Exam Category:</strong> ${escapeHtml(passageTitle)}</div>
+              <div style="background: var(--border); padding: 10px; border-radius: 6px;"><strong>Exam Date:</strong> ${escapeHtml(dateVal)}</div>
+              <div style="background: var(--border); padding: 10px; border-radius: 6px;"><strong>Allotted Duration:</strong> ${escapeHtml(timeDuration)}</div>
+              <div style="background: var(--border); padding: 10px; border-radius: 6px;"><strong>Submitted At:</strong> ${escapeHtml(submittedTimeStr)}</div>
+              <div style="background: rgba(16, 185, 129, 0.14); color: #059669; padding: 10px; border-radius: 6px; font-weight: 800;">✔ Correct Answers: ${escapeHtml(cbtCorrect)} / ${escapeHtml(cbtTotalQ)}</div>
+              <div style="background: rgba(239, 68, 68, 0.14); color: #dc2626; padding: 10px; border-radius: 6px; font-weight: 800;">✖ Wrong Answers: ${escapeHtml(cbtWrong)}</div>
+              <div style="background: rgba(100, 116, 139, 0.14); color: var(--text-muted); padding: 10px; border-radius: 6px; font-weight: 800;">⚪ Unanswered / Skipped: ${escapeHtml(cbtSkipped)}</div>
+              <div style="background: rgba(124, 58, 237, 0.14); color: #7c3aed; padding: 10px; border-radius: 6px; font-weight: 800;">🎯 Final CBT Accuracy: ${escapeHtml(accuracy)}% (${escapeHtml(cbtCorrect)} / ${escapeHtml(cbtTotalQ)} Correct)</div>
             </div>
           </div>
 
@@ -4333,14 +4404,17 @@ export function openTestComparison(indexOrItem, _isAsyncHydrated = false) {
     ).toFixed(2);
     const correctStrokesUser = Math.max(0, Math.round(totalStrokesUser * (parseFloat(accuracy) / 100)));
 
-    // 👉 Requirement #5: Ensure Exam Title and Passage Title are always distinct even for legacy history entries
+    // 👉 Requirement #5: Ensure Exam Title and Exercise / Passage Name are always distinct even for legacy or sheet-trimmed history entries
     let displayExamTitle = examNameVal;
-    let passageTitle = historyItem.PassageTitle || historyItem.passageTitle || historyItem.Title || '-';
-    if (passageTitle === displayExamTitle || passageTitle === '-') {
-      if (displayExamTitle.includes('[')) {
+    let passageTitle = cleanTextField(historyItem.PassageTitle || historyItem.passageTitle || historyItem.Title);
+    const genericPassageNames = new Set(['', '-', 'typing passage', 'master practice passage', 'custom rule practice passage']);
+    if (genericPassageNames.has(passageTitle.toLowerCase()) || passageTitle === displayExamTitle) {
+      if (matchedMaterialForReview && matchedMaterialForReview.Title) {
+        passageTitle = String(matchedMaterialForReview.Title).trim();
+      } else if (displayExamTitle.includes('[')) {
         const bracketMatch = displayExamTitle.match(/\[(.*?)\]/);
         const extractedRule = bracketMatch ? bracketMatch[1] : (rules.examDisplayName || 'Standard Evaluation Rule');
-        const extractedPassage = displayExamTitle.replace(/\[.*?\]/g, '').replace(/^(Audio Dictation|Pitman|Typing Test|Learning Exercise):\s*/i, '').trim();
+        const extractedPassage = displayExamTitle.replace(/\[.*?\]/g, '').replace(/^(Audio Dictation|Pitman Test|Pitman|Typing Test|Learning Exercise):\s*/i, '').trim();
         displayExamTitle = extractedRule;
         passageTitle = extractedPassage || 'Master Practice Passage';
       } else if (displayExamTitle.includes(' - ')) {
@@ -4348,11 +4422,15 @@ export function openTestComparison(indexOrItem, _isAsyncHydrated = false) {
         displayExamTitle = parts[0].trim();
         passageTitle = parts.slice(1).join(' - ').trim();
       } else if (rules.examDisplayName && rules.examDisplayName !== displayExamTitle) {
-        passageTitle = displayExamTitle.replace(/^(Audio Dictation|Pitman|Typing Test|Learning Exercise):\s*/i, '').trim();
+        passageTitle = displayExamTitle.replace(/^(Audio Dictation|Pitman Test|Pitman|Typing Test|Learning Exercise):\s*/i, '').trim();
         displayExamTitle = rules.examDisplayName;
       } else {
-        passageTitle = `${displayExamTitle} — Master Passage`;
+        const strippedFromExam = displayExamTitle.replace(/^(Audio Dictation|Pitman Test|Pitman|Typing Test|Learning Exercise):\s*/i, '').trim();
+        passageTitle = strippedFromExam || `${displayExamTitle} — Master Passage`;
       }
+    }
+    if (titleEl) {
+      titleEl.innerText = `Detailed Scorecard : ${displayExamTitle}${passageTitle && passageTitle !== displayExamTitle ? ' — ' + passageTitle : ''} (${dateVal || '-'})`;
     }
 
     const timeDuration = historyItem.TimeDuration || historyItem.timeDuration || (rules.timeLimit ? `${rules.timeLimit} Mins` : '10 Mins');
@@ -4486,17 +4564,16 @@ export function openTestComparison(indexOrItem, _isAsyncHydrated = false) {
             </div>
           </div>
           <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 10px; font-size: 12.5px;" id="modal-summary-metrics-grid">
-            <div style="background: var(--border); padding: 10px; border-radius: 6px;"><strong>Exam Title:</strong> ${displayExamTitle}</div>
-            <div style="background: var(--border); padding: 10px; border-radius: 6px;"><strong>Passage Title:</strong> ${passageTitle}</div>
+            <div style="background: var(--border); padding: 10px; border-radius: 6px;"><strong>Exam Title:</strong> ${escapeHtml(displayExamTitle)}</div>
+            <div style="background: var(--border); padding: 10px; border-radius: 6px;"><strong>Exercise / Passage Name:</strong> ${escapeHtml(passageTitle)}</div>
             <div style="background: var(--border); padding: 10px; border-radius: 6px;"><strong>Exam Date:</strong> ${dateVal || '-'}</div>
             <div style="background: var(--border); padding: 10px; border-radius: 6px;" id="comp-metric-duration"><strong>Allotted Duration:</strong> ${timeDuration}</div>
             <div style="background: var(--border); padding: 10px; border-radius: 6px;" id="comp-metric-timetaken"><strong>Actual Time Taken:</strong> ${timeTaken}</div>
             <div style="background: var(--border); padding: 10px; border-radius: 6px;"><strong>Submitted At:</strong> ${submittedTimeStr}</div>
             <div style="background: var(--border); padding: 10px; border-radius: 6px;"><strong>Word Count Formula:</strong> ${is5StrokeRule ? '5 Strokes = 1 Word' : '1 Space = 1 Word'}</div>
             <div style="background: var(--border); padding: 10px; border-radius: 6px;"><strong>Error Relaxed / Penalty:</strong> ${errorRelaxed} (x${penaltyWord})</div>
-            <div style="background: var(--border); padding: 10px; border-radius: 6px;"><strong>Passing Cutoff:</strong> ${passingCutoffPct}% (${passingCutoffMarks} Marks)</div>
+            <div style="background: var(--border); padding: 10px; border-radius: 6px;"><strong>Passing Cutoff:</strong> ${passingCutoffPct}% Accuracy</div>
             <div style="background: var(--border); padding: 10px; border-radius: 6px;"><strong>Accuracy Achieved:</strong> ${accuracy}%</div>
-            <div style="background: var(--border); padding: 10px; border-radius: 6px;"><strong>Marks Obtained:</strong> ${marksObtainedVal} / ${totalMarksVal} <span style="color:#ef4444; font-weight:700;">(-${totalPointsDeducted} Deducted)</span></div>
             <div style="background: var(--border); padding: 10px; border-radius: 6px;"><strong>Final Result:</strong> <span class="role-badge" style="background: ${status === 'PASSED' ? 'var(--success)' : 'var(--danger)'};">${status}</span></div>
             <div style="background: var(--border); padding: 10px; border-radius: 6px;" id="comp-metric-gross"><strong>Gross Speed (Admin Time):</strong> ${grossAdmin} WPM</div>
             <div style="background: var(--border); padding: 10px; border-radius: 6px;" id="comp-metric-net"><strong>Net Speed (Admin Time):</strong> ${netAdmin} WPM</div>
@@ -4713,6 +4790,10 @@ export function openTestComparison(indexOrItem, _isAsyncHydrated = false) {
         if (detail.HistoryID || detail.historyId) {
           historyItem.HistoryID = detail.HistoryID || detail.historyId;
           historyItem.historyId = historyItem.HistoryID;
+        }
+        if ((!historyItem.PassageTitle || historyItem.PassageTitle === '-') && (detail.PassageTitle || detail.passageTitle)) {
+          historyItem.PassageTitle = detail.PassageTitle || detail.passageTitle;
+          historyItem.passageTitle = historyItem.PassageTitle;
         }
         cacheTestAttemptTranscripts(historyItem);
         openTestComparison(historyItem, true);
@@ -5060,7 +5141,6 @@ export function downloadOfficialEvaluatedAnswerSheetPdf() {
     </div>
     <div style="text-align: right;">
       <span class="badge">${d.status} • ${d.accuracy}% Accuracy</span>
-      <div style="font-size: 11px; color: #475569; margin-top: 4px; font-weight: 700;">Marks: ${d.marksObtainedVal} / ${d.totalMarksVal} (-${d.totalPointsDeducted} Deducted)</div>
     </div>
   </div>
 
@@ -5077,20 +5157,19 @@ export function downloadOfficialEvaluatedAnswerSheetPdf() {
     <span class="legend-pill" style="background: rgba(37,99,235,0.15); color: #1e40af; border: 1px solid #3b82f6;">.,! Punctuation Error</span>
   </div>
 
-  <!-- SECTION 1: ALL 16 SUMMARY METRICS -->
-  <div class="sec-title">1. Official Exam &amp; Speed Summary (Complete 16-Point Commission Metrics)</div>
+  <!-- SECTION 1: ALL SUMMARY METRICS -->
+  <div class="sec-title">1. Official Exam &amp; Speed Summary</div>
   <div class="summary-grid">
     <div class="sum-cell"><span class="sum-label">Exam Title (Rule)</span><span class="sum-val" style="color:#1d4ed8;">${d.examNameVal}</span></div>
-    <div class="sum-cell"><span class="sum-label">Passage Title</span><span class="sum-val" style="color:#0284c7;">${d.passageTitle || '-'}</span></div>
+    <div class="sum-cell"><span class="sum-label">Exercise / Passage Name</span><span class="sum-val" style="color:#0284c7;">${d.passageTitle || '-'}</span></div>
     <div class="sum-cell"><span class="sum-label">Exam Date</span><span class="sum-val">${d.dateVal}</span></div>
     <div class="sum-cell"><span class="sum-label">Submitted At</span><span class="sum-val">${d.submittedTimeStr || d.dateVal}</span></div>
     <div class="sum-cell"><span class="sum-label">Allotted Duration (Admin)</span><span class="sum-val">${d.timeDuration}</span></div>
     <div class="sum-cell"><span class="sum-label">Actual Time Taken (User)</span><span class="sum-val" style="color:#2563eb;">${d.timeTaken}</span></div>
     <div class="sum-cell"><span class="sum-label">Word Count Formula</span><span class="sum-val">${d.wordCountFormula}</span></div>
     <div class="sum-cell"><span class="sum-label">Error Relaxed / Penalty</span><span class="sum-val">${d.errorRelaxed} / -${d.penaltyWord}</span></div>
-    <div class="sum-cell"><span class="sum-label">Passing Cutoff</span><span class="sum-val" style="color:#d97706;">${d.passingCutoffPct}% (${d.passingCutoffMarks} Marks)</span></div>
+    <div class="sum-cell"><span class="sum-label">Passing Cutoff</span><span class="sum-val" style="color:#d97706;">${d.passingCutoffPct}% Accuracy</span></div>
     <div class="sum-cell"><span class="sum-label">Accuracy Achieved</span><span class="sum-val" style="color:#059669;">${d.accuracy}%</span></div>
-    <div class="sum-cell"><span class="sum-label">Marks Obtained</span><span class="sum-val" style="color:#1d4ed8;">${d.marksObtainedVal} / ${d.totalMarksVal} (-${d.totalPointsDeducted})</span></div>
     <div class="sum-cell"><span class="sum-label">Final Result Status</span><span class="sum-val" style="color:${d.status === 'PASSED' ? '#059669' : '#dc2626'};">${d.status}</span></div>
     <div class="sum-cell"><span class="sum-label">Gross Speed (Admin Time)</span><span class="sum-val">${d.grossAdmin} WPM</span></div>
     <div class="sum-cell"><span class="sum-label">Net Speed (Admin Time)</span><span class="sum-val" style="color:#059669;">${d.netAdmin} WPM</span></div>

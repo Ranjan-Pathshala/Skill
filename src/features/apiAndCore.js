@@ -3204,37 +3204,52 @@ export function populateSavedRulesQuickDropdown() {
 }
 
 export function loadSpecificSavedRule(ruleKey) {
-  if (!ruleKey || !portalState.allEvaluationRules[ruleKey]) return;
+  if (!ruleKey || !portalState.allEvaluationRules[ruleKey]) {
+    showToast('Saved evaluation rule not found. Refreshing list...');
+    return;
+  }
+
+  if (typeof window.switchAdminInnerSubtab === 'function') {
+    window.switchAdminInnerSubtab('evaluation', 'builder');
+  }
+  if (typeof window.toggleAdminEvalFullParameters === 'function') {
+    window.toggleAdminEvalFullParameters(true);
+  }
 
   const customExamInput = document.getElementById('eval-custom-exam-name');
-  if (customExamInput) customExamInput.value = '';
+  if (customExamInput) {
+    delete customExamInput.dataset.createNewMode;
+    customExamInput.value = '';
+  }
 
   const ruleObj = portalState.allEvaluationRules[ruleKey] || {};
-  let cat = ruleObj.tabType || (ruleKey.includes('_') ? ruleKey.split('_')[0] : ruleKey);
+  let cat = String(ruleObj.tabType || (ruleKey.includes('_') ? ruleKey.split('_')[0] : ruleKey) || 'audio').toLowerCase().trim();
   if (cat === 'exam') cat = 'audio';
+  if (cat === 'cbt') cat = 'cbttest';
+  if (cat === 'typing') cat = 'typingtest';
 
   const catSelect = document.getElementById('eval-category-select');
   if (catSelect) {
-    catSelect.value = cat;
+    const matchedCatOpt = Array.from(catSelect.options).find(o => String(o.value).toLowerCase() === cat);
+    if (matchedCatOpt) catSelect.value = matchedCatOpt.value;
     handleEvalCategoryChange();
-    
-    setTimeout(() => {
-      const subtabSelect = document.getElementById('eval-subtab-select');
-      if (subtabSelect) {
-        let exists = Array.from(subtabSelect.options).some(o => o.value === ruleKey);
-        if (!exists) {
-          const opt = document.createElement('option');
-          opt.value = ruleKey;
-          opt.innerText = ruleObj.examDisplayName || ruleKey;
-          subtabSelect.appendChild(opt);
-        }
-        subtabSelect.value = ruleKey;
+
+    const subtabSelect = document.getElementById('eval-subtab-select');
+    if (subtabSelect) {
+      let existingOpt = Array.from(subtabSelect.options).find(o => o.value === ruleKey || o.value.toLowerCase() === String(ruleKey).toLowerCase());
+      if (!existingOpt) {
+        existingOpt = document.createElement('option');
+        existingOpt.value = ruleKey;
+        existingOpt.innerText = ruleObj.examDisplayName || ruleObj.examTitle || ruleKey;
+        subtabSelect.appendChild(existingOpt);
       }
-      loadSelectedEvaluationRulesIntoForm();
-    }, 40);
+      subtabSelect.value = existingOpt.value;
+    }
   }
   loadSelectedEvaluationRulesIntoForm();
-  showToast(`Loaded rule for: ${ruleKey} ready for editing.`);
+  const builderCard = document.getElementById('admin-eval-builder-card');
+  if (builderCard) builderCard.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  showToast(`Loaded rule "${ruleObj.examDisplayName || ruleKey}" ready for editing.`);
 }
 
 export function handleEvalCategoryChange() {

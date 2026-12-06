@@ -2738,6 +2738,9 @@ window.removeAdminCouponRow = function (idx) {
   };
 
 window.focusEditAdminCoupon = function (idx) {
+    if (typeof window.switchAdminInnerSubtab === 'function') {
+      window.switchAdminInnerSubtab('enterprise', 'branches');
+    }
     readAdminFeeBuilderInputsIntoState();
     try {
       _adminFeeBuilderPreEditSnapshot = _adminFeeBuilderState ? JSON.stringify(_adminFeeBuilderState) : null;
@@ -2792,6 +2795,9 @@ window.filterAdminPublishedPlansDir = function (category) {
   };
 
 window.focusEditAdminFeePlan = function (type, keyOrIdx) {
+    if (typeof window.switchAdminInnerSubtab === 'function') {
+      window.switchAdminInnerSubtab('enterprise', 'branches');
+    }
     readAdminFeeBuilderInputsIntoState();
     try {
       _adminFeeBuilderPreEditSnapshot = _adminFeeBuilderState ? JSON.stringify(_adminFeeBuilderState) : null;

@@ -3032,6 +3032,11 @@ function getSheetData(sheetName) {
     'BannerDate': true, 'DueDate': true, 'StartDate': true, 'EndDate': true
   };
 
+  var DATE_TIME_LOCAL_HEADERS = {
+    'StartTime': true, 'EndTime': true, 'ResultPublishTime': true,
+    'PublishAt': true, 'ExpireAt': true, 'AutoDeleteAt': true
+  };
+
   for (var i = 1; i < data.length; i++) {
     var row = {};
     for (var j = 0; j < headers.length; j++) {
@@ -3053,6 +3058,12 @@ function getSheetData(sheetName) {
           } else {
             val = sVal;
           }
+        }
+      } else if (DATE_TIME_LOCAL_HEADERS[colName]) {
+        if (val instanceof Date && !isNaN(val.getTime())) {
+          val = Utilities.formatDate(val, tz, "yyyy-MM-dd'T'HH:mm");
+        } else if (val) {
+          val = String(val).trim();
         }
       } else if (sheetName === 'MATERIALS' && (colName === 'AudioStartTime' || colName === 'AudioEndTime')) {
         val = formatAudioMmSsValue(val);
@@ -3521,9 +3532,17 @@ function parseBannerSettings(settingsData) {
         banner.bannerMode = modeStr;
       }
     } else if (key === 'BANNER_START_TIME') {
-      banner.startTime = (val !== undefined && val !== null && String(val).trim() !== '') ? String(val) : '-';
+      if (val instanceof Date && !isNaN(val.getTime())) {
+        banner.startTime = Utilities.formatDate(val, DbConnectionManager.getTimeZone(), "yyyy-MM-dd'T'HH:mm");
+      } else {
+        banner.startTime = (val !== undefined && val !== null && String(val).trim() !== '') ? String(val).trim() : '-';
+      }
     } else if (key === 'BANNER_STOP_TIME') {
-      banner.stopTime = (val !== undefined && val !== null && String(val).trim() !== '') ? String(val) : '-';
+      if (val instanceof Date && !isNaN(val.getTime())) {
+        banner.stopTime = Utilities.formatDate(val, DbConnectionManager.getTimeZone(), "yyyy-MM-dd'T'HH:mm");
+      } else {
+        banner.stopTime = (val !== undefined && val !== null && String(val).trim() !== '') ? String(val).trim() : '-';
+      }
     }
   }
 
@@ -6003,7 +6022,17 @@ function handleGetAdminData(payload) {
   var history = allHistory.slice(historyStart, historyStart + historyLimit).map(projectLightweightHistoryRow);
 
   var homework = getSheetData('HOMEWORK').map(function(h) {
-    return { ID: h.ID, Type: 'homework', Title: h.Title, Subtab: h.TargetDate || '-', ContentOrUrl: h.Details || '-', AccessLevel: 'public' };
+    return {
+      ID: h.ID,
+      Type: 'homework',
+      Title: h.Title,
+      Subtab: h.TargetDate || '-',
+      TargetDate: h.TargetDate || '-',
+      TargetBatch: h.TargetBatch || 'ALL_BATCHES',
+      ContentOrUrl: h.Details || '-',
+      AccessLevel: 'public',
+      UploadedDate: h.CreatedDate || '-'
+    };
   });
 
   var announcements = getSheetData('ANNOUNCEMENTS').map(function(a) {
@@ -6520,12 +6549,14 @@ function updateMaterialsSubtabName(oldType, oldSubtabName, newType, newSubtabNam
   var matSheet = DbConnectionManager.getSheet('MATERIALS');
   if (!matSheet) return;
 
+  var normOldType = String(oldType || '').trim().toLowerCase();
+  var normOldSub = String(oldSubtabName || '').trim().toLowerCase();
   var data = matSheet.getDataRange().getValues();
   for (var i = 1; i < data.length; i++) {
     var rowType = String(data[i][1] || '').trim();
     var rowSubtab = String(data[i][2] || '').trim();
 
-    if (rowType.toLowerCase() === oldType.toLowerCase() && rowSubtab.toLowerCase() === oldSubtabName.toLowerCase()) {
+    if (rowType.toLowerCase() === normOldType && rowSubtab.toLowerCase() === normOldSub) {
       matSheet.getRange(i + 1, 2).setValue(newType);
       matSheet.getRange(i + 1, 3).setValue(sanitizeInput(newSubtabName));
     }
@@ -6556,24 +6587,29 @@ function handleManageSubtab(payload) {
     return { success: true, message: 'Subtab / Exam category added successfully.' };
   } else if (action === 'edit') {
     var data = sheet.getDataRange().getValues();
+    var targetId = String(payload.id || '').trim();
+    var normTargetType = String(payload.type || '').trim().toLowerCase();
+    var normTargetOldName = String(payload.oldSubtabName || '').trim().toLowerCase();
     for (var i = 1; i < data.length; i++) {
-      var matchId = payload.id && String(data[i][0]) === String(payload.id);
-      var matchTypeAndName = String(data[i][1]).toLowerCase() === String(payload.type || '').toLowerCase() && 
-                             String(data[i][2]).toLowerCase() === String(payload.oldSubtabName || '').toLowerCase();
+      var matchId = Boolean(targetId && String(data[i][0] || '').trim() === targetId);
+      var matchTypeAndName = String(data[i][1] || '').trim().toLowerCase() === normTargetType && 
+                             String(data[i][2] || '').trim().toLowerCase() === normTargetOldName;
 
       if (matchId || matchTypeAndName) {
-        var oldSubtabName = String(data[i][2]).trim();
-        var oldType = String(data[i][1]).trim();
+        var oldSubtabName = String(data[i][2] || '').trim();
+        var oldType = String(data[i][1] || '').trim();
 
-        if (payload.newSubtabName) {
-          sheet.getRange(i + 1, 3).setValue(sanitizeInput(String(payload.newSubtabName).trim()));
+        var incomingNewName = payload.newSubtabName !== undefined ? String(payload.newSubtabName).trim() : '';
+        var incomingNewType = payload.newType !== undefined ? String(payload.newType).trim() : '';
+        if (incomingNewName) {
+          sheet.getRange(i + 1, 3).setValue(sanitizeInput(incomingNewName));
         }
-        if (payload.newType) {
-          sheet.getRange(i + 1, 2).setValue(String(payload.newType).trim());
+        if (incomingNewType) {
+          sheet.getRange(i + 1, 2).setValue(incomingNewType);
         }
 
-        var newSubtabName = payload.newSubtabName ? String(payload.newSubtabName).trim() : oldSubtabName;
-        var newType = payload.newType ? String(payload.newType).trim() : oldType;
+        var newSubtabName = incomingNewName || oldSubtabName;
+        var newType = incomingNewType || oldType;
 
         if (newSubtabName !== oldSubtabName || newType !== oldType) {
           updateMaterialsSubtabName(oldType, oldSubtabName, newType, newSubtabName);
@@ -6586,10 +6622,13 @@ function handleManageSubtab(payload) {
     return { success: false, message: 'Subtab record not found for update.' };
   } else if (action === 'delete') {
     var data = sheet.getDataRange().getValues();
+    var delTargetId = String(payload.id || '').trim();
+    var delTargetType = String(payload.type || '').trim().toLowerCase();
+    var delTargetSub = String(payload.subtabName || '').trim().toLowerCase();
     for (var i = 1; i < data.length; i++) {
-      var matchId = String(data[i][0]) === String(payload.id);
-      var matchTypeAndName = String(data[i][1]).toLowerCase() === String(payload.type || '').toLowerCase() && 
-                             String(data[i][2]).toLowerCase() === String(payload.subtabName || '').toLowerCase();
+      var matchId = Boolean(delTargetId && String(data[i][0] || '').trim() === delTargetId);
+      var matchTypeAndName = String(data[i][1] || '').trim().toLowerCase() === delTargetType && 
+                             String(data[i][2] || '').trim().toLowerCase() === delTargetSub;
       
       if (matchId || matchTypeAndName) {
         sheet.deleteRow(i + 1);

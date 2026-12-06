@@ -1457,15 +1457,19 @@ export function submitCbtExam() {
             </div>
           `;
         } else {
+          const safeCatTitle = escapeHtml(portalState.activeCbtTest.examCategory || 'SSC CBT Mock');
           resSec.innerHTML = `
             <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px; margin-bottom:18px;">
-              <h3 style="margin:0; color:var(--primary);"><i class="fa-solid fa-square-poll-vertical"></i> RP Skill CBT Scorecard: ${safeTestTitle}</h3>
+              <div>
+                <h3 style="margin:0; color:var(--primary);"><i class="fa-solid fa-square-poll-vertical"></i> RP Skill CBT Scorecard: ${safeTestTitle}</h3>
+                <div style="font-size:12px; font-weight:700; color:var(--text-muted); margin-top:3px;">Exercise / Category: <strong style="color:var(--secondary);">${safeCatTitle}</strong></div>
+              </div>
               <button class="btn btn-secondary" onclick="exitCbtExam()"><i class="fa-solid fa-arrow-left"></i> Back to CBT Mock Catalog</button>
             </div>
             <div class="grid-cards rp-cbt-scorecard-kpi-grid" style="grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); margin-bottom: 16px;">
-              <div class="stat-card"><div class="stat-label">Net Marks (Pass: ${passingThreshold})</div><div class="stat-value" style="color:var(--primary);">${netScore} / ${maxMarks}</div></div>
-              <div class="stat-card"><div class="stat-label">Correct (+${pos})</div><div class="stat-value" style="color:#16a34a;">${correct}</div></div>
-              <div class="stat-card"><div class="stat-label">Wrong (-${neg})</div><div class="stat-value" style="color:#dc2626;">${wrong}</div></div>
+              <div class="stat-card"><div class="stat-label">Attempted Questions</div><div class="stat-value" style="color:var(--primary);">${attempted} / ${portalState.activeCbtTest.questions.length}</div></div>
+              <div class="stat-card"><div class="stat-label">Correct</div><div class="stat-value" style="color:#16a34a;">${correct}</div></div>
+              <div class="stat-card"><div class="stat-label">Wrong</div><div class="stat-value" style="color:#dc2626;">${wrong}</div></div>
               <div class="stat-card"><div class="stat-label">Unattempted</div><div class="stat-value">${unattempted}</div></div>
               <div class="stat-card"><div class="stat-label">CBT Accuracy / Status</div><div class="stat-value" style="color:${isPassedCbt ? '#16a34a' : '#f59e0b'};">${accuracy}% (${isPassedCbt ? 'PASSED' : 'COMPLETED'})</div></div>
             </div>
@@ -1481,7 +1485,7 @@ export function submitCbtExam() {
                 </div>
                 <div style="background: var(--surface); padding: 10px 12px; border-radius: 8px; border: 1px solid var(--border);">
                   <strong>🤔 50-50 Guesses Outcome:</strong><br>
-                  <span style="color: #10b981; font-weight: 800;">${guessCorrect} Hit</span> / <span style="color: #ef4444; font-weight: 800;">${guessWrong} Miss</span> (Net: <strong>${Number(guessNetMarksImpact) >= 0 ? '+' : ''}${guessNetMarksImpact} Marks</strong>)
+                  <span style="color: #10b981; font-weight: 800;">${guessCorrect} Hit</span> / <span style="color: #ef4444; font-weight: 800;">${guessWrong} Miss</span>
                 </div>
                 <div style="background: var(--surface); padding: 10px 12px; border-radius: 8px; border: 1px solid var(--border);">
                   <strong>⏱️ Avg Time per Correct Q:</strong><br>

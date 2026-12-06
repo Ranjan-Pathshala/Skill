@@ -395,6 +395,18 @@ export function editScheduledLiveTest(id) {
       const btnSaveText = document.getElementById('btn-save-live-test-text');
       const btnCancel = document.getElementById('btn-cancel-edit-live-test');
 
+      const toDatetimeLocalInput = (rawVal) => {
+        if (!rawVal || rawVal === '-') return '';
+        const str = String(rawVal).trim();
+        const hasTz = /([Zz]|[+-]\d{2}:?\d{2})$/.test(str);
+        const isoLike = !hasTz && str.match(/^(\d{4}-\d{2}-\d{2})[T ](\d{2}:\d{2})/);
+        if (isoLike) return `${isoLike[1]}T${isoLike[2]}`;
+        const parsed = new Date(str);
+        if (isNaN(parsed.getTime())) return '';
+        const pad = (n) => String(n).padStart(2, '0');
+        return `${parsed.getFullYear()}-${pad(parsed.getMonth() + 1)}-${pad(parsed.getDate())}T${pad(parsed.getHours())}:${pad(parsed.getMinutes())}`;
+      };
+
       if (editIdEl) editIdEl.value = item.id;
       const normCat = normalizeLiveTestCategoryKey(item.category || item.type, item) || 'typingtest';
       if (catEl) {
@@ -419,8 +431,28 @@ export function editScheduledLiveTest(id) {
         }
         ruleEl.value = item.evalRuleKey;
       }
-      if (batchEl) batchEl.value = item.targetBatch || 'ALL';
-      if (disappearEl && item.disappearAfterMinutes) disappearEl.value = String(item.disappearAfterMinutes);
+      if (batchEl) {
+        const savedBatch = String(item.targetBatch || 'ALL').trim() || 'ALL';
+        if (savedBatch !== 'ALL' && !Array.from(batchEl.options).some(o => String(o.value).toLowerCase() === savedBatch.toLowerCase())) {
+          const bOpt = document.createElement('option');
+          bOpt.value = savedBatch;
+          bOpt.textContent = savedBatch;
+          batchEl.appendChild(bOpt);
+        }
+        const matchedBOpt = Array.from(batchEl.options).find(o => String(o.value).toLowerCase() === savedBatch.toLowerCase());
+        batchEl.value = matchedBOpt ? matchedBOpt.value : 'ALL';
+      }
+      if (disappearEl) {
+        disappearEl.value = (item.disappearAfterMinutes !== undefined && item.disappearAfterMinutes !== null && String(item.disappearAfterMinutes) !== '')
+          ? String(item.disappearAfterMinutes)
+          : '60';
+      }
+
+      // Reset stale override inputs from previous edits before loading baseline material/rule and customOverrides
+      ['live-test-custom-speed-wpm', 'live-test-custom-reading-time', 'live-test-custom-word-from', 'live-test-custom-word-to', 'live-test-custom-pitman-image-url', 'live-test-custom-passage'].forEach((idToClear) => {
+        const el = document.getElementById(idToClear);
+        if (el) el.value = '';
+      });
 
       // Load original material/rule details first synchronously, then apply saved customOverrides on top!
       if (typeof window.loadSelectedMaterialAndRuleIntoLiveOverrides === 'function') {
@@ -431,15 +463,15 @@ export function editScheduledLiveTest(id) {
       const setVal = (elId, v) => { const el = document.getElementById(elId); if (el && v !== undefined && v !== null && String(v) !== '') el.value = String(v); };
       if (typeof window.updateLiveTestUploadFieldsByType === 'function') window.updateLiveTestUploadFieldsByType();
       setVal('live-test-custom-voice-mode', ov.voiceMode || 'cloud_url');
-      setVal('live-test-custom-speed-wpm', ov.speedWpm || '');
+      if (ov.speedWpm !== undefined && ov.speedWpm !== null && String(ov.speedWpm) !== '') setVal('live-test-custom-speed-wpm', ov.speedWpm);
       setVal('live-test-custom-fluctuation', ov.fluctuationMode || 'off');
-      if (ov.readingTimeMinutes !== undefined && ov.readingTimeMinutes !== null) {
+      if (ov.readingTimeMinutes !== undefined && ov.readingTimeMinutes !== null && String(ov.readingTimeMinutes) !== '') {
         const rtEl = document.getElementById('live-test-custom-reading-time');
         if (rtEl) rtEl.value = String(ov.readingTimeMinutes);
       }
-      setVal('live-test-custom-word-from', ov.wordFrom || '');
-      setVal('live-test-custom-word-to', ov.wordTo || '');
-      setVal('live-test-custom-pitman-image-url', ov.pitmanImageUrl || '');
+      if (ov.wordFrom !== undefined && ov.wordFrom !== null && String(ov.wordFrom) !== '') setVal('live-test-custom-word-from', ov.wordFrom);
+      if (ov.wordTo !== undefined && ov.wordTo !== null && String(ov.wordTo) !== '') setVal('live-test-custom-word-to', ov.wordTo);
+      if (ov.pitmanImageUrl) setVal('live-test-custom-pitman-image-url', ov.pitmanImageUrl);
       if (ov.passageText && String(ov.passageText).trim()) {
         setVal('live-test-custom-passage', ov.passageText);
       }
@@ -447,8 +479,8 @@ export function editScheduledLiveTest(id) {
       if (typeof window.updateLiveTestAdjustedPassagePreview === 'function') window.updateLiveTestAdjustedPassagePreview();
 
       if (titleEl) titleEl.value = item.title || '';
-      if (startEl) startEl.value = item.startTime ? item.startTime.substring(0, 16) : '';
-      if (endEl) endEl.value = item.endTime ? item.endTime.substring(0, 16) : '';
+      if (startEl) startEl.value = toDatetimeLocalInput(item.startTime);
+      if (endEl) endEl.value = toDatetimeLocalInput(item.endTime);
       const remEl = document.getElementById('live-test-auto-reminder-mins');
       if (remEl) {
         remEl.value = item.autoReminderMinutes !== undefined && item.autoReminderMinutes !== null
@@ -459,7 +491,7 @@ export function editScheduledLiveTest(id) {
         modeEl.value = item.resultDisplayMode || 'immediate';
         if (grpPub) grpPub.style.display = (modeEl.value === 'custom_time' || modeEl.value === 'custom') ? 'block' : 'none';
       }
-      if (pubEl) pubEl.value = item.resultPublishTime ? item.resultPublishTime.substring(0, 16) : '';
+      if (pubEl) pubEl.value = toDatetimeLocalInput(item.resultPublishTime);
       if (btnSaveText) btnSaveText.innerText = 'Update Scheduled Live Test';
       if (btnCancel) btnCancel.style.display = 'inline-flex';
 
@@ -1422,8 +1454,6 @@ export function renderDedicatedLiveTestsTab() {
           statusHtml = `<span style="color:#059669; font-weight:800; font-size:11.5px;"><i class="fa-solid fa-circle-check"></i> Submitted (1/1 Attempt Used)</span>`;
           if (announceState.announced) {
             const ur = attemptStatus.userRecord || {};
-            const myMarks = ur.MarksObtained ?? ur.marksObtained ?? '-';
-            const myTotal = ur.TotalMarks ?? ur.totalMarks ?? meta.totalMarks ?? 100;
             const myAcc = Number(ur._a ?? ur.AccuracyPercentage ?? ur.accuracyPercentage ?? 0).toFixed(1);
             const myWpm = Number(ur._w ?? ur.NetSpeed ?? ur.netSpeed ?? 0).toFixed(1);
             const rankBadgeText = attemptStatus.userRank > 0
@@ -1433,7 +1463,7 @@ export function renderDedicatedLiveTestsTab() {
               <div style="margin-top:8px; padding:8px 10px; border-radius:9px; background:rgba(5,150,105,0.09); border:1px solid rgba(5,150,105,0.3); font-size:11.5px; color:var(--secondary); display:flex; flex-direction:column; gap:3px;">
                 <div class="mono-num" style="font-weight:800; color:#059669;"><i class="fa-solid fa-trophy"></i> ${escapeHtml(rankBadgeText)}</div>
                 <div class="mono-num" style="font-weight:700; color:var(--text-muted);">
-                  Score: <strong style="color:var(--secondary);">${escapeHtml(myMarks)}/${escapeHtml(myTotal)}</strong>${catLow !== 'cbttest' ? ` · Net: <strong>${escapeHtml(myWpm)} WPM</strong>` : ''} · Acc: <strong>${escapeHtml(myAcc)}%</strong>
+                  ${catLow !== 'cbttest' ? `Net: <strong style="color:var(--secondary);">${escapeHtml(myWpm)} WPM</strong> · ` : ''}Accuracy: <strong style="color:var(--secondary);">${escapeHtml(myAcc)}%</strong>
                 </div>
               </div>
             `;
@@ -1549,10 +1579,9 @@ export function renderLiveTestsEverywhere() {
           if (attemptStatus.attempted) {
             if (announceState.announced) {
               const ur = attemptStatus.userRecord || {};
-              const myMarks = ur.MarksObtained ?? ur.marksObtained ?? '-';
-              const myTotal = ur.TotalMarks ?? ur.totalMarks ?? meta.totalMarks ?? 100;
+              const myAcc = Number(ur._a ?? ur.AccuracyPercentage ?? ur.accuracyPercentage ?? 0).toFixed(1);
               const rankText = attemptStatus.userRank > 0 ? `Rank #${attemptStatus.userRank}/${attemptStatus.totalParticipants}` : 'Evaluated';
-              timeBadge = `<span class="mono-num" style="color:#059669; font-size:11.5px; font-weight:800;"><i class="fa-solid fa-circle-check"></i> Submitted · ${escapeHtml(rankText)} · ${escapeHtml(myMarks)}/${escapeHtml(myTotal)}</span>`;
+              timeBadge = `<span class="mono-num" style="color:#059669; font-size:11.5px; font-weight:800;"><i class="fa-solid fa-circle-check"></i> Submitted · ${escapeHtml(rankText)} · ${escapeHtml(myAcc)}% Acc</span>`;
               actionBtn = `<div style="display:flex; gap:6px; flex-wrap:wrap;"><button class="btn btn-primary btn-sm" style="background:#059669; border-color:#059669;" onclick="openLiveBatchMeritListModal('${lt.id}')"><i class="fa-solid fa-trophy"></i> Live Result &amp; Rank</button>${ur && !ur._localOnly ? `<button class="btn btn-secondary btn-sm" onclick="openMyLiveTestScorecard('${lt.id}')">Scorecard</button>` : ''}</div>`;
             } else {
               timeBadge = `<span style="color:#b45309; font-size:11.5px; font-weight:800;"><i class="fa-solid fa-circle-check"></i> Submitted · Result Announces: ${escapeHtml(announceState.publishTimeLabel)}</span>`;
@@ -8531,7 +8560,6 @@ export function openLiveBatchMeritListModal(liveTestId) {
         const ur = status.userRecord;
         const myStatusText = String(ur.Status || ur.status || 'EVALUATED').toUpperCase();
         const myStatusColor = myStatusText.includes('PASS') || myStatusText.includes('QUALIF') ? '#059669' : '#dc2626';
-        const myMarksText = `${ur.MarksObtained ?? ur.marksObtained ?? ur._m ?? '-'} / ${ur.TotalMarks ?? ur.totalMarks ?? 100}`;
         const canOpenScorecard = !ur._localOnly;
         mySummaryCardHtml = `
           <div style="margin-bottom: 14px; padding: 14px 16px; border-radius: 12px; background: linear-gradient(135deg, rgba(5,150,105,0.11), rgba(37,99,235,0.08)); border: 1.5px solid rgba(5,150,105,0.35);">
@@ -8545,10 +8573,6 @@ export function openLiveBatchMeritListModal(liveTestId) {
               <div style="background: var(--surface); border: 1px solid var(--border); border-radius: 9px; padding: 8px 10px;">
                 <div style="font-size: 10.5px; font-weight: 700; color: var(--text-muted); text-transform: uppercase;">Live Rank</div>
                 <div style="font-size: 17px; font-weight: 900; color: #b45309; font-family: 'JetBrains Mono', monospace;">#${status.userRank} <span style="font-size: 11px; color: var(--text-muted); font-weight: 700;">/ ${status.totalParticipants}</span></div>
-              </div>
-              <div style="background: var(--surface); border: 1px solid var(--border); border-radius: 9px; padding: 8px 10px;">
-                <div style="font-size: 10.5px; font-weight: 700; color: var(--text-muted); text-transform: uppercase;">Marks</div>
-                <div style="font-size: 16px; font-weight: 900; color: var(--secondary); font-family: 'JetBrains Mono', monospace;">${escapeHtml(myMarksText)}</div>
               </div>
               ${!isCbtContest ? `
               <div style="background: var(--surface); border: 1px solid var(--border); border-radius: 9px; padding: 8px 10px;">
@@ -8569,7 +8593,7 @@ export function openLiveBatchMeritListModal(liveTestId) {
       }
 
       const rowsHtml = matching.length === 0
-        ? `<tr><td colspan="${isCbtContest ? 5 : 6}" style="text-align:center; padding:22px; color:var(--text-muted);">No candidate submissions were recorded for <strong>${escapeHtml(lt.title || 'this Live Test')}</strong>.</td></tr>`
+        ? `<tr><td colspan="${isCbtContest ? 4 : 5}" style="text-align:center; padding:22px; color:var(--text-muted);">No candidate submissions were recorded for <strong>${escapeHtml(lt.title || 'this Live Test')}</strong>.</td></tr>`
         : matching.map((r, idx) => {
             const rowBg = r._isMe ? 'background: rgba(5, 150, 105, 0.12);' : '';
             const youTag = r._isMe ? ' <span style="display:inline-block; padding:1px 6px; border-radius:999px; background:#059669; color:#fff; font-size:10px; font-weight:800; margin-left:4px;">YOU</span>' : '';
@@ -8579,7 +8603,6 @@ export function openLiveBatchMeritListModal(liveTestId) {
                 <td><strong>${escapeHtml(r.UserName || r.userName || r.UserID || 'Candidate')}</strong>${youTag}</td>
                 ${!isCbtContest ? `<td>${Number(r._w || 0).toFixed(1)} WPM</td>` : ''}
                 <td>${Number(r._a || 0).toFixed(1)}%</td>
-                <td><strong>${escapeHtml(String(r.MarksObtained ?? r.marksObtained ?? r._m ?? '-'))} / ${escapeHtml(String(r.TotalMarks ?? r.totalMarks ?? 100))}</strong></td>
                 <td><span class="role-badge" style="background:${String(r.Status || r.status || '').toUpperCase().includes('PASS') || String(r.Status || r.status || '').toUpperCase().includes('QUALIF') ? 'var(--success)' : 'var(--danger)'}">${escapeHtml(r.Status || r.status || 'EVALUATED')}</span></td>
               </tr>
             `;
@@ -8599,7 +8622,7 @@ export function openLiveBatchMeritListModal(liveTestId) {
             <table border="1" borderColor="var(--border)" cellpadding="8" style="width: 100%; border-collapse: collapse; font-size: 12px;">
               <thead>
                 <tr style="background: var(--background); text-align: left;">
-                  <th>Rank</th><th>Candidate</th>${!isCbtContest ? '<th>Net Speed</th>' : ''}<th>Accuracy</th><th>Marks</th><th>Result</th>
+                  <th>Rank</th><th>Candidate</th>${!isCbtContest ? '<th>Net Speed</th>' : ''}<th>Accuracy</th><th>Result</th>
                 </tr>
               </thead>
               <tbody>${rowsHtml}</tbody>
