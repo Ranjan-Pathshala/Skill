@@ -8,6 +8,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { Readable } from 'node:stream';
 import { fileURLToPath } from 'node:url';
+import zlib from 'node:zlib';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -1449,45 +1450,246 @@ async function handleMediaProxy(req: Request, res: Response): Promise<void> {
   });
 }
 
+interface GasProxyCacheEntry {
+  status: number;
+  text: string;
+  cachedAt: number;
+  ttlMs: number;
+}
+
+const GAS_PUBLIC_CACHE_TTL_MS: Record<string, number> = {
+  getPublicStats: 30000,
+  getHelpContacts: 30000,
+  getEvaluationRules: 30000,
+  getFeeConfig: 30000,
+  getFranchiseBranches: 30000,
+};
+
+const GAS_USER_CACHE_TTL_MS: Record<string, number> = {
+  getDashboardData: 12000,
+  getMaterials: 15000,
+  getBatchGroupMessages: 10000,
+};
+
+const GAS_PROXY_READ_CACHE = new Map<string, GasProxyCacheEntry>();
+const GAS_PROXY_INFLIGHT = new Map<string, Promise<{ status: number; text: string; isJson: boolean }>>();
+const GAS_PROXY_CACHE_MAX_ENTRIES = 80;
+let lastGasWarmTs = 0;
+
+function buildGasProxyCacheInfo(rawBody: string): {
+  action: string;
+  cacheKey: string | null;
+  ttlMs: number;
+  isMutation: boolean;
+} {
+  try {
+    const parsed = JSON.parse(rawBody);
+    const action = typeof parsed?.action === 'string' ? parsed.action.trim() : '';
+    const payload = (parsed?.payload && typeof parsed.payload === 'object' && !Array.isArray(parsed.payload))
+      ? (parsed.payload as Record<string, unknown>)
+      : {};
+    if (!action) return { action: '', cacheKey: null, ttlMs: 0, isMutation: false };
+
+    const pubTtl = GAS_PUBLIC_CACHE_TTL_MS[action];
+    if (pubTtl) {
+      const cleanPayload: Record<string, unknown> = {};
+      for (const k of Object.keys(payload).sort()) {
+        if (k === 'authSessionToken' || k === 'sessionToken' || k === 'authDeviceId' || k === 'deviceId') continue;
+        cleanPayload[k] = payload[k];
+      }
+      return {
+        action,
+        cacheKey: `pub::${action}::${JSON.stringify(cleanPayload)}`,
+        ttlMs: pubTtl,
+        isMutation: false,
+      };
+    }
+
+    const userTtl = GAS_USER_CACHE_TTL_MS[action];
+    if (userTtl) {
+      const tok = String(payload.authSessionToken || payload.sessionToken || '').trim();
+      if (!tok) return { action, cacheKey: null, ttlMs: 0, isMutation: false };
+      const tokHash = crypto.createHash('sha256').update(tok).digest('hex').slice(0, 24);
+      const cleanPayload: Record<string, unknown> = {};
+      for (const k of Object.keys(payload).sort()) {
+        if (k === 'authSessionToken' || k === 'sessionToken' || k === 'authDeviceId' || k === 'deviceId') continue;
+        cleanPayload[k] = payload[k];
+      }
+      return {
+        action,
+        cacheKey: `usr::${tokHash}::${action}::${JSON.stringify(cleanPayload)}`,
+        ttlMs: userTtl,
+        isMutation: false,
+      };
+    }
+
+    const isReadOnlyNonCached =
+      action === 'verifySessionToken' ||
+      action === 'verifySession' ||
+      action === 'getStreamRecord' ||
+      action === 'getAdminData' ||
+      action === 'getTestHistory' ||
+      action === 'getUserHistory' ||
+      action === 'getTestHistoryDetail' ||
+      action === 'getFeedbackHistory' ||
+      action === 'getDailyGoalProgress' ||
+      action === 'getFeeLedger' ||
+      action === 'getOutlineRequests' ||
+      action === 'getWordOutlineRequests' ||
+      action === 'getBatchLeaderboard' ||
+      action === 'getAdminLiveTestRanks' ||
+      action === 'getShorthandPads' ||
+      action === 'getShorthandPadAnnotations' ||
+      action === 'getDriveFileBase64' ||
+      action === 'logActivity';
+
+    return {
+      action,
+      cacheKey: null,
+      ttlMs: 0,
+      isMutation: !isReadOnlyNonCached,
+    };
+  } catch {
+    return { action: '', cacheKey: null, ttlMs: 0, isMutation: false };
+  }
+}
+
+function sendJsonWithOptionalGzip(req: Request, res: Response, status: number, text: string): void {
+  res.setHeader('Cache-Control', 'no-store');
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('Vary', 'Accept-Encoding');
+  res.setHeader('Content-Type', 'application/json; charset=utf-8');
+  const acceptEnc = String(req.headers['accept-encoding'] || '').toLowerCase();
+  if (text.length > 1024 && acceptEnc.includes('gzip')) {
+    zlib.gzip(Buffer.from(text, 'utf8'), { level: 6 }, (err, gzBuf) => {
+      if (err || res.headersSent) {
+        if (!res.headersSent) res.status(status).send(text);
+        return;
+      }
+      res.status(status);
+      res.setHeader('Content-Encoding', 'gzip');
+      res.setHeader('Content-Length', String(gzBuf.length));
+      res.end(gzBuf);
+    });
+    return;
+  }
+  res.status(status).send(text);
+}
+
 async function handleGasProxy(req: Request, res: Response): Promise<void> {
   const gasUrl = resolveGasEndpoint();
   if (!gasUrl) {
     res.status(404).json({ success: false, message: 'Apps Script endpoint not configured.' });
     return;
   }
-  const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), 28000);
+
+  const rawBody = typeof req.body === 'string' ? req.body : JSON.stringify(req.body || {});
+  const cacheInfo = buildGasProxyCacheInfo(rawBody);
+
+  // Serve cached read immediately when fresh (public or strictly scoped to caller's session token hash)
+  if (cacheInfo.cacheKey) {
+    const cached = GAS_PROXY_READ_CACHE.get(cacheInfo.cacheKey);
+    if (cached && (Date.now() - cached.cachedAt) < cached.ttlMs) {
+      sendJsonWithOptionalGzip(req, res, cached.status, cached.text);
+      return;
+    }
+    if (cached) GAS_PROXY_READ_CACHE.delete(cacheInfo.cacheKey);
+  }
+
+  // Coalesce identical concurrent read requests so GAS only runs once
+  if (cacheInfo.cacheKey && GAS_PROXY_INFLIGHT.has(cacheInfo.cacheKey)) {
+    try {
+      const shared = await GAS_PROXY_INFLIGHT.get(cacheInfo.cacheKey)!;
+      if (!shared.isJson) {
+        res.status(shared.status >= 200 && shared.status < 300 ? 502 : shared.status).json({
+          success: false,
+          networkError: true,
+          message: 'Apps Script backend returned an unexpected non-JSON response.',
+        });
+        return;
+      }
+      sendJsonWithOptionalGzip(req, res, shared.status, shared.text);
+      return;
+    } catch (err) {
+      const isAbort = err instanceof Error && err.name === 'AbortError';
+      res.status(isAbort ? 504 : 502).json({
+        success: false,
+        networkError: true,
+        message: isAbort ? 'Backend request timed out.' : 'Unable to reach Apps Script backend.',
+      });
+      return;
+    }
+  }
+
+  const fetchUpstream = async (): Promise<{ status: number; text: string; isJson: boolean }> => {
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 28000);
+    try {
+      const upstream = await fetch(gasUrl, {
+        method: 'POST',
+        redirect: 'follow',
+        headers: {
+          'Content-Type': 'text/plain;charset=utf-8',
+          Accept: 'application/json, text/plain, */*',
+        },
+        body: rawBody,
+        signal: controller.signal,
+      });
+      const text = await upstream.text();
+      clearTimeout(timeout);
+      const trimmed = text.trim();
+      const isJson = trimmed.startsWith('{') || trimmed.startsWith('[');
+      return { status: upstream.status, text, isJson };
+    } catch (err) {
+      clearTimeout(timeout);
+      throw err;
+    }
+  };
+
+  const upstreamPromise = fetchUpstream();
+  if (cacheInfo.cacheKey) {
+    GAS_PROXY_INFLIGHT.set(cacheInfo.cacheKey, upstreamPromise);
+  }
+
   try {
-    const rawBody = typeof req.body === 'string' ? req.body : JSON.stringify(req.body || {});
-    const upstream = await fetch(gasUrl, {
-      method: 'POST',
-      redirect: 'follow',
-      headers: {
-        'Content-Type': 'text/plain;charset=utf-8',
-        Accept: 'application/json, text/plain, */*',
-      },
-      body: rawBody,
-      signal: controller.signal,
-    });
-    const text = await upstream.text();
-    clearTimeout(timeout);
-    res.setHeader('Cache-Control', 'no-store');
-    res.setHeader('X-Content-Type-Options', 'nosniff');
-    const trimmed = text.trim();
-    const looksJson = trimmed.startsWith('{') || trimmed.startsWith('[');
-    if (!looksJson) {
-      res.status(upstream.ok ? 502 : upstream.status).json({
+    const result = await upstreamPromise;
+    if (cacheInfo.cacheKey) GAS_PROXY_INFLIGHT.delete(cacheInfo.cacheKey);
+
+    if (!result.isJson) {
+      res.status(result.status >= 200 && result.status < 300 ? 502 : result.status).json({
         success: false,
         networkError: true,
         message: 'Apps Script backend returned an unexpected non-JSON response.',
       });
       return;
     }
-    res.status(upstream.status);
-    res.setHeader('Content-Type', 'application/json; charset=utf-8');
-    res.send(text);
+
+    // Any write or auth mutation clears server read cache so subsequent reads see fresh data
+    if (cacheInfo.isMutation) {
+      GAS_PROXY_READ_CACHE.clear();
+    } else if (cacheInfo.cacheKey && result.status >= 200 && result.status < 300) {
+      try {
+        const parsedRes = JSON.parse(result.text);
+        if (parsedRes && parsedRes.success === true && !parsedRes.sessionInvalid) {
+          GAS_PROXY_READ_CACHE.set(cacheInfo.cacheKey, {
+            status: result.status,
+            text: result.text,
+            cachedAt: Date.now(),
+            ttlMs: cacheInfo.ttlMs,
+          });
+          if (GAS_PROXY_READ_CACHE.size > GAS_PROXY_CACHE_MAX_ENTRIES) {
+            const oldestKey = GAS_PROXY_READ_CACHE.keys().next().value;
+            if (oldestKey) GAS_PROXY_READ_CACHE.delete(oldestKey);
+          }
+        }
+      } catch {
+        // Skip caching if body cannot be parsed cleanly
+      }
+    }
+
+    sendJsonWithOptionalGzip(req, res, result.status, result.text);
   } catch (err) {
-    clearTimeout(timeout);
+    if (cacheInfo.cacheKey) GAS_PROXY_INFLIGHT.delete(cacheInfo.cacheKey);
     const isAbort = err instanceof Error && err.name === 'AbortError';
     res.status(isAbort ? 504 : 502).json({
       success: false,
@@ -1510,7 +1712,7 @@ async function startServer(): Promise<void> {
     res.json({ ok: true, status: 'ok' });
   });
 
-  // Fast server-side Apps Script proxy & warm-up route (reuses server HTTP connections & avoids CORS/redirect overhead)
+  // Fast server-side Apps Script proxy & warm-up route (reuses server HTTP connections, caches safe reads & gzips JSON)
   app.post(
     '/api/gas-proxy',
     express.json({ limit: '15mb' }),
@@ -1526,15 +1728,33 @@ async function startServer(): Promise<void> {
 
   app.get('/api/gas-warm', (_req: Request, res: Response) => {
     const gasUrl = resolveGasEndpoint();
-    if (gasUrl) {
+    const now = Date.now();
+    if (gasUrl && now - lastGasWarmTs > 45000) {
+      lastGasWarmTs = now;
       fetch(gasUrl, {
         method: 'POST',
         redirect: 'follow',
         headers: { 'Content-Type': 'text/plain;charset=utf-8' },
         body: JSON.stringify({ action: 'getPublicStats', payload: {} }),
-      }).catch(() => {});
+      })
+        .then(async (upstream) => {
+          const text = await upstream.text();
+          const trimmed = text.trim();
+          if (upstream.ok && trimmed.startsWith('{')) {
+            const parsed = JSON.parse(trimmed);
+            if (parsed && parsed.success === true) {
+              GAS_PROXY_READ_CACHE.set('pub::getPublicStats::{}', {
+                status: upstream.status,
+                text,
+                cachedAt: Date.now(),
+                ttlMs: GAS_PUBLIC_CACHE_TTL_MS.getPublicStats,
+              });
+            }
+          }
+        })
+        .catch(() => {});
     }
-    res.json({ ok: true });
+    res.json({ ok: true, proxyReady: Boolean(gasUrl) });
   });
 
   // =========================================================================

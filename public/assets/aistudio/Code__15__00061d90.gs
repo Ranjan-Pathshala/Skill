@@ -2673,7 +2673,7 @@ function readUserSettingsFromRow(userObj, includeCloudState) {
   return prefs;
 }
 
-function syncUserReadableColumns(sheet, rowIndex, userObj, prefs) {
+function syncUserReadableColumns(sheet, rowIndex, userObj, prefs, skipCloudStateWrite, extraCols) {
   try {
     if (!sheet || !rowIndex) return;
     var p = (prefs && typeof prefs === 'object' && !Array.isArray(prefs)) ? prefs : {};
@@ -2724,7 +2724,7 @@ function syncUserReadableColumns(sheet, rowIndex, userObj, prefs) {
     if (p.branch) noteParts.push('Branch: ' + p.branch);
     var notesStr = noteParts.length ? noteParts.join(' | ') : '-';
 
-    setRowNamedColumns(sheet, 'USERS', rowIndex, {
+    var colPayload = {
       'EmailVerified': emailVer ? 'Yes' : 'No',
       'MobileVerified': mobVer ? 'Yes' : 'No',
       'VisiblePassword': visPass || '-',
@@ -2757,10 +2757,17 @@ function syncUserReadableColumns(sheet, rowIndex, userObj, prefs) {
       'BestStreak': (p.bestStreak && parseInt(p.bestStreak, 10) > 0)
         ? parseInt(p.bestStreak, 10)
         : ((u.BestStreak && u.BestStreak !== '-') ? parseInt(u.BestStreak, 10) || '-' : '-')
-    });
+    };
+    if (extraCols && typeof extraCols === 'object') {
+      for (var ek in extraCols) {
+        if (extraCols.hasOwnProperty(ek)) colPayload[ek] = extraCols[ek];
+      }
+    }
 
-    // Persist large student collections cleanly in tabular user sheets (never JSON in USERS!)
-    if (u.UserID && (p.weakOutlinesVault !== undefined || p.cbtBookmarkedMcqs !== undefined || p.cbtMistakeBank !== undefined || p.weeklyStudyPlanner !== undefined || p.dailyGoalTarget !== undefined || p.customPrefs !== undefined)) {
+    setRowNamedColumns(sheet, 'USERS', rowIndex, colPayload);
+
+    // Persist large student collections cleanly in tabular user sheets (skip during login when unchanged!)
+    if (!skipCloudStateWrite && u.UserID && (p.weakOutlinesVault !== undefined || p.cbtBookmarkedMcqs !== undefined || p.cbtMistakeBank !== undefined || p.weeklyStudyPlanner !== undefined || p.dailyGoalTarget !== undefined || p.customPrefs !== undefined)) {
       writeUserCloudStateRow(u.UserID, p);
     }
   } catch (syncErr) {}
@@ -3975,22 +3982,17 @@ function handleLogin(payload, isInternalTrustedCall) {
       }
 
       var rowIndex = i + 2;
+      var extraLoginCols = {};
       // Transparently upgrade legacy plaintext password to salted SHA-256 hash on login
       if (!trustedInternal && password && !isHashedPassword(user.Password)) {
         try {
-          var passHeaders = userSheet.getRange(1, 1, 1, Math.max(10, userSheet.getLastColumn())).getValues()[0];
-          var pColIdx = passHeaders.indexOf('Password') + 1 || 5;
-          userSheet.getRange(rowIndex, pColIdx).setValue(hashPasswordWithSalt(password));
+          extraLoginCols['Password'] = hashPasswordWithSalt(password);
         } catch (hashMigErr) {}
       }
 
       var prevToken = String(user.SessionToken || '-');
       var sessionToken = 'SESS-' + Math.random().toString(36).substring(2, 15) + '-' + Date.now();
-      var loginHeaders = ensureSheetHeadersCached(userSheet, 'USERS');
-      var loginSessCol = loginHeaders.indexOf('SessionToken') + 1 || 8;
-      userSheet.getRange(rowIndex, loginSessCol).setValue(sessionToken);
-      try { SpreadsheetApp.flush(); } catch (flushLoginErr) {}
-      invalidateSheetCache('USERS');
+      extraLoginCols['SessionToken'] = sessionToken;
       if (cache) {
         cache.put('ACTIVE_SESS_' + user.UserID, sessionToken, 21600);
         if (incomingDeviceId) {
@@ -4001,9 +4003,8 @@ function handleLogin(payload, isInternalTrustedCall) {
       var roleVal = String(user.Role || 'user').toLowerCase().trim();
       if (isPrimarySuperadminEmail(userEmail) && roleVal !== 'superadmin') {
         roleVal = 'superadmin';
-        var loginRoleCol = loginHeaders.indexOf('Role') + 1 || 6;
-        userSheet.getRange(rowIndex, loginRoleCol).setValue('superadmin');
-        invalidateSheetCache('USERS');
+        user.Role = 'superadmin';
+        extraLoginCols['Role'] = 'superadmin';
       }
       var adminPerms = (user.AdminPermissions && user.AdminPermissions !== '-')
         ? String(user.AdminPermissions)
@@ -4036,9 +4037,17 @@ function handleLogin(payload, isInternalTrustedCall) {
         loginCache.remove('LOCKED_USER_' + user.UserID);
       }
       try {
-        syncUserReadableColumns(userSheet, rowIndex, user, userPrefs);
+        // Batch SessionToken + Role + Password migration + readable columns in ONE Sheets write (skip unchanged USER_CLOUD_STATE write)
+        syncUserReadableColumns(userSheet, rowIndex, user, userPrefs, true, extraLoginCols);
         invalidateSheetCache('USERS');
-      } catch (prefSaveErr) {}
+      } catch (prefSaveErr) {
+        try {
+          var fallbackHeaders = ensureSheetHeadersCached(userSheet, 'USERS');
+          var fallbackSessCol = fallbackHeaders.indexOf('SessionToken') + 1 || 8;
+          userSheet.getRange(rowIndex, fallbackSessCol).setValue(sessionToken);
+          invalidateSheetCache('USERS');
+        } catch (_sfErr) {}
+      }
       if (!isSilentVerify) {
         incrementFastTotalVisitsCount();
       }
@@ -4074,19 +4083,14 @@ function handleLogin(payload, isInternalTrustedCall) {
 
       if (!isSilentVerify) {
         var deviceInfo = payload.deviceId ? (' [Device: ' + payload.deviceId + ']') : '';
-        if (prevToken && prevToken !== '-' && prevToken !== payload.previousToken) {
-          handleLogActivity({
-            userId: user.UserID,
-            userName: user.Name + ' (' + roleVal.toUpperCase() + ')',
-            activityType: 'SINGLE_DEVICE_ENFORCED',
-            details: 'New login displaced previous active session.' + deviceInfo
-          });
-        }
+        var displacedNote = (prevToken && prevToken !== '-' && prevToken !== payload.previousToken)
+          ? ' | Single-Device: Displaced previous session'
+          : '';
         handleLogActivity({
           userId: user.UserID,
           userName: user.Name + ' (' + roleVal.toUpperCase() + ')',
           activityType: 'LOGIN',
-          details: 'User logged in successfully (Single-Device Session Active | Email Verified: ' + (isEmailVerified ? 'YES' : 'NO') + ' | Batch: ' + effectiveBatch + ').' + deviceInfo
+          details: 'User logged in successfully (Email Verified: ' + (isEmailVerified ? 'YES' : 'NO') + ' | Batch: ' + effectiveBatch + displacedNote + ').' + deviceInfo
         });
       }
 
@@ -4790,9 +4794,13 @@ function handleGetDashboardData(payload) {
     var rowBatch = normalizeUserBatchesWithFreeTier(uRow.Batch || 'RP-Trail');
     var memberAllAccess = isMemberAllAccessActive(uRole, uPrefs, uRow);
     if (isCurrentUserRow) {
-      if (!initUserSheet) initUserSheet = getOrCreateSheet('USERS', true);
-      var initValRes = enforceBatchValidityAutoFreeTierForRow(uRow, uIdx + 2, initUserSheet, uPrefs);
-      rowBatch = normalizeUserBatchesWithFreeTier(initValRes.batch || rowBatch);
+      var rawValidUntilStr = String(uPrefs.enrollmentValidUntil || (uRow.BatchValidUntil && uRow.BatchValidUntil !== '-' ? uRow.BatchValidUntil : '') || '').trim();
+      var needsValidityCheck = Boolean(rawValidUntilStr && rawValidUntilStr !== '-' && uRole !== 'admin' && uRole !== 'superadmin' && !memberAllAccess);
+      if (needsValidityCheck) {
+        if (!initUserSheet) initUserSheet = getOrCreateSheet('USERS', true);
+        var initValRes = enforceBatchValidityAutoFreeTierForRow(uRow, uIdx + 2, initUserSheet, uPrefs);
+        rowBatch = normalizeUserBatchesWithFreeTier(initValRes.batch || rowBatch);
+      }
       // Never leak adminVisiblePassword back into client cloudState
       var cleanCloud = {};
       for (var ck in uPrefs) {
@@ -8682,18 +8690,58 @@ function parseDateSpecificBannersSettings(settings) {
   return [];
 }
 
-function normalizeLiveTestCategoryKey_(rawVal) {
-  var c = String(rawVal || '').toLowerCase().replace(/[-_\s]/g, '').trim();
-  if (c === 'cbt' || c === 'cbttest' || c === 'cbtmock' || c === 'mcq') return 'cbttest';
-  if (c === 'pitman' || c === 'shorthand' || c === 'pitmanbook') return 'pitman';
-  if (c === 'audio' || c === 'dictation' || c === 'audiodictation') return 'audio';
-  return 'typingtest';
+function _matchLiveTestCategoryToken_(rawVal) {
+  var c = String(rawVal || '').toLowerCase().replace(/[^a-z0-9]/g, '').trim();
+  if (!c || c === 'live' || c === 'livetest' || c === 'scheduled' || c === 'all' || c === 'test' || c === 'exam') return '';
+  if (c === 'cbt' || c === 'cbttest' || c === 'cbtmock' || c === 'mcq' || c.indexOf('cbttest') !== -1 || c.indexOf('cbtmock') !== -1 || c.indexOf('mcq') !== -1 || c.indexOf('cbt') === 0) return 'cbttest';
+  if (c === 'pitman' || c === 'shorthand' || c === 'pitmanbook' || c.indexOf('pitman') !== -1 || c.indexOf('shorthand') !== -1) return 'pitman';
+  if (c === 'audio' || c === 'dictation' || c === 'audiodictation' || c.indexOf('audio') !== -1 || c.indexOf('dictation') !== -1) return 'audio';
+  if (c === 'typing' || c === 'typingtest' || c === 'skilltyping' || c.indexOf('typing') !== -1) return 'typingtest';
+  return '';
+}
+
+function normalizeLiveTestCategoryKey_(rawVal, rowHint, materialsTypeById) {
+  var direct = _matchLiveTestCategoryToken_(rawVal);
+  if (direct) return direct;
+  if (rowHint && typeof rowHint === 'object') {
+    var alt = _matchLiveTestCategoryToken_(rowHint.Category || rowHint.category || rowHint.testType || rowHint.Type || rowHint.type);
+    if (alt) return alt;
+    var rk = String(rowHint.EvalRuleKey || rowHint.evalRuleKey || '').trim();
+    if (rk) {
+      var fromRk = _matchLiveTestCategoryToken_(rk.split('_')[0] || rk);
+      if (fromRk) return fromRk;
+    }
+    var mid = String(rowHint.MaterialID || rowHint.materialId || '').trim();
+    if (mid && materialsTypeById && materialsTypeById[mid]) {
+      var fromMat = _matchLiveTestCategoryToken_(materialsTypeById[mid]);
+      if (fromMat) return fromMat;
+    }
+    var ov = rowHint.customOverrides || rowHint;
+    if (ov.PitmanImageUrl || ov.pitmanImageUrl) return 'pitman';
+    if (ov.VoiceMode || ov.voiceMode || ov.SpeedWpm || ov.speedWpm || ov.FluctuationMode || ov.fluctuationMode) return 'audio';
+    var fromTitle = _matchLiveTestCategoryToken_(rowHint.Title || rowHint.title || rowHint.examName);
+    if (fromTitle) return fromTitle;
+  }
+  return '';
 }
 
 function parseScheduledLiveTestsSettings(settings) {
   try {
     var rows = getSheetData('SCHEDULED_LIVE_TESTS');
     if (rows && rows.length > 0) {
+      var materialsTypeById = null;
+      var getMaterialsTypeMap = function() {
+        if (materialsTypeById !== null) return materialsTypeById;
+        materialsTypeById = {};
+        try {
+          var mats = getSheetData('MATERIALS');
+          for (var m = 0; m < mats.length; m++) {
+            var idStr = String(mats[m].ID || '').trim();
+            if (idStr) materialsTypeById[idStr] = String(mats[m].Type || '').trim();
+          }
+        } catch (_mErr) {}
+        return materialsTypeById;
+      };
       var list = [];
       for (var r = 0; r < rows.length; r++) {
         var row = rows[r];
@@ -8713,7 +8761,8 @@ function parseScheduledLiveTestsSettings(settings) {
           return allowZero ? (n >= 0 ? n : null) : (n > 0 ? n : null);
         };
 
-        var resolvedCat = normalizeLiveTestCategoryKey_(cleanStr(row.Category, '') || cleanStr(row.Type, 'typingtest'));
+        var directCat = _matchLiveTestCategoryToken_(cleanStr(row.Category, '') || cleanStr(row.Type, ''));
+        var resolvedCat = directCat || normalizeLiveTestCategoryKey_(cleanStr(row.Category, '') || cleanStr(row.Type, ''), row, getMaterialsTypeMap());
         var targetBatchVal = cleanStr(row.TargetBatch, 'ALL');
         if (targetBatchVal.toUpperCase() === 'ALL_BATCHES') targetBatchVal = 'ALL';
 
@@ -8773,7 +8822,7 @@ function parseScheduledLiveTestsSettings(settings) {
           return parsed.map(function(item) {
             var copy = {};
             for (var k in item) { if (item.hasOwnProperty(k)) copy[k] = item[k]; }
-            var cKey = normalizeLiveTestCategoryKey_(copy.category || copy.type || 'typingtest');
+            var cKey = normalizeLiveTestCategoryKey_(copy.category || copy.type, copy, null);
             copy.category = cKey;
             copy.type = cKey;
             return copy;
@@ -9639,7 +9688,7 @@ function handleSaveScheduledLiveTests(payload) {
   var normalizedOut = [];
   for (var i = 0; i < liveTests.length; i++) {
     var lt = liveTests[i] || {};
-    var normCat = normalizeLiveTestCategoryKey_(lt.category || lt.type || 'typingtest');
+    var normCat = normalizeLiveTestCategoryKey_(lt.category || lt.type, lt, null);
     var ov = (lt.customOverrides && typeof lt.customOverrides === 'object') ? lt.customOverrides : {};
     var pitImgUrl = String(ov.pitmanImageUrl || '').trim();
     if (pitImgUrl.indexOf('data:image/') === 0) {

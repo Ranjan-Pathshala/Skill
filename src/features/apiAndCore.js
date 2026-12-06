@@ -71,7 +71,7 @@ export const AUTH_NON_RETRY_ACTIONS = {
 
 export const _inFlightReadRequests = new Map();
 export const _shortReadCache = new Map();
-export const SHORT_READ_CACHE_TTL_MS = 30000;
+export const SHORT_READ_CACHE_TTL_MS = 45000;
 
 export const QUEUEABLE_WRITE_ACTIONS = {
   'uploadMaterial': true,
@@ -1549,7 +1549,7 @@ export async function syncPortalDataInBackground(force = false) {
       if (_inFlightDashboardSyncPromise) {
         return _inFlightDashboardSyncPromise;
       }
-      if (!force && _lastDashboardSyncOkTs > 0 && (Date.now() - _lastDashboardSyncOkTs) < 15000) {
+      if (!force && _lastDashboardSyncOkTs > 0 && (Date.now() - _lastDashboardSyncOkTs) < 45000) {
         return null;
       }
 
@@ -1570,7 +1570,7 @@ export async function syncPortalDataInBackground(force = false) {
       const prevSubtabsSig = buildQuickListSig(portalState.subtabsData, s => `${s.ID || ''}:${s.Type || ''}:${s.SubtabName || ''}`);
       const prevUserHistSig = buildQuickListSig(portalState.allTestHistoryList, h => `${h.TestID || h.testId || ''}:${h.Date || h.date || ''}:${h.Accuracy || h.accuracy || ''}:${h.NetWPM || h.netWpm || h.score || ''}`);
       const prevGlobalHistSig = buildQuickListSig(portalState.globalData?.leaderboardHistory || portalState.globalData?.history, h => `${h.TestID || h.testId || ''}:${h.UserID || h.userId || ''}:${h.Accuracy || h.accuracy || ''}`);
-      const prevLiveSig = JSON.stringify((portalState.globalData?.scheduledLiveTests || []).map(t => `${t.id || t.ID || ''}:${t.title || ''}:${t.startTime || ''}:${t.endTime || ''}`));
+      const prevLiveSig = JSON.stringify((portalState.globalData?.scheduledLiveTests || []).map(t => `${t.id || t.ID || ''}:${t.category || t.type || ''}:${t.title || ''}:${t.materialId || ''}:${t.evalRuleKey || ''}:${t.targetBatch || ''}:${t.startTime || ''}:${t.endTime || ''}:${t.resultAnnounced ? 1 : 0}:${t.customOverrides ? JSON.stringify(t.customOverrides) : ''}`));
       const prevAnnSig = buildQuickListSig(portalState.globalData?.announcements, a => `${a.ID || a.id || ''}:${a.Title || a.title || ''}:${a.Message || a.message || ''}`);
       const prevReceiptsSig = buildQuickListSig(portalState.globalData?.userFeeReceipts, r => `${r.ReceiptID || r.receiptId || ''}:${r.Amount || r.amount || ''}:${r.Status || r.status || ''}`);
       const prevBatchStr = String(portalState.currentUser?.batch || '') + '|' + String(portalState.currentUser?.membershipPlan || '') + '|' + String(portalState.currentUser?.feeStatus || '');
@@ -1734,7 +1734,7 @@ export async function syncPortalDataInBackground(force = false) {
             const nextSubtabsSig = buildQuickListSig(portalState.subtabsData, s => `${s.ID || ''}:${s.Type || ''}:${s.SubtabName || ''}`);
             const nextUserHistSig = buildQuickListSig(portalState.allTestHistoryList, h => `${h.TestID || h.testId || ''}:${h.Date || h.date || ''}:${h.Accuracy || h.accuracy || ''}:${h.NetWPM || h.netWpm || h.score || ''}`);
             const nextGlobalHistSig = buildQuickListSig(portalState.globalData?.leaderboardHistory || portalState.globalData?.history, h => `${h.TestID || h.testId || ''}:${h.UserID || h.userId || ''}:${h.Accuracy || h.accuracy || ''}`);
-            const nextLiveSig = JSON.stringify((portalState.globalData?.scheduledLiveTests || []).map(t => `${t.id || t.ID || ''}:${t.title || ''}:${t.startTime || ''}:${t.endTime || ''}`));
+            const nextLiveSig = JSON.stringify((portalState.globalData?.scheduledLiveTests || []).map(t => `${t.id || t.ID || ''}:${t.category || t.type || ''}:${t.title || ''}:${t.materialId || ''}:${t.evalRuleKey || ''}:${t.targetBatch || ''}:${t.startTime || ''}:${t.endTime || ''}:${t.resultAnnounced ? 1 : 0}:${t.customOverrides ? JSON.stringify(t.customOverrides) : ''}`));
             const nextAnnSig = buildQuickListSig(portalState.globalData?.announcements, a => `${a.ID || a.id || ''}:${a.Title || a.title || ''}:${a.Message || a.message || ''}`);
             const nextReceiptsSig = buildQuickListSig(portalState.globalData?.userFeeReceipts, r => `${r.ReceiptID || r.receiptId || ''}:${r.Amount || r.amount || ''}:${r.Status || r.status || ''}`);
             const nextBatchStr = String(portalState.currentUser?.batch || '') + '|' + String(portalState.currentUser?.membershipPlan || '') + '|' + String(portalState.currentUser?.feeStatus || '');
@@ -1827,6 +1827,17 @@ document.addEventListener('visibilitychange', () => {
     });
 
 export async function initApp() {
+      // Probe & warm server-side GAS proxy on http(s) origins (auto-detects static hosts like GitHub Pages)
+      if (!window._rpGasWarmSent && window.location && /^https?:$/i.test(window.location.protocol)) {
+        window._rpGasWarmSent = true;
+        fetch('/api/gas-warm', { credentials: 'same-origin' })
+          .then(r => (r.ok ? r.json() : null))
+          .then(d => {
+            if (d && d.ok && d.proxyReady) window._rpGasProxyReady = true;
+            else window._rpGasProxyUnavailable = true;
+          })
+          .catch(() => { window._rpGasProxyUnavailable = true; });
+      }
       // Stale-while-revalidate: hydrate warm cache once for instant non-blocking UI, then sync fresh data from Google Sheets
       if (!window.__rpFastCacheHydratedOnce) {
         window.__rpFastCacheHydratedOnce = true;
@@ -2277,7 +2288,7 @@ export function ensureSessionVerifyLoopRunning() {
         if (portalState.currentUser && portalState.currentUser.userId && !document.hidden) {
           verifyUserSession();
         }
-      }, 6000);
+      }, 45000);
     }
 
 ensureSessionVerifyLoopRunning();
@@ -2292,6 +2303,13 @@ window.addEventListener('storage', (ev) => {
         verifyUserSession();
       }
     });
+
+const LOCAL_ONLY_NOISY_ACTIVITY_TYPES = {
+      TAB_SWITCH: true,
+      VIEW_TAB: true,
+      NAVIGATE: true,
+      SEARCH_FILTER: true
+    };
 
 export function logPortalAction(activityType, details, overrideUserId = null, overrideUserName = null) {
       const uid = overrideUserId || (portalState.currentUser ? portalState.currentUser.userId : 'GUEST');
@@ -2320,7 +2338,13 @@ export function logPortalAction(activityType, details, overrideUserId = null, ov
       if (typeof renderAdminPerformanceDashboard === 'function' && portalState.activeTab === 'admin') {
         renderAdminPerformanceDashboard();
       }
-      if (portalState.currentUser && portalState.currentUser.userId && (portalState.currentUser.sessionToken || portalState.currentUser.token)) {
+      const normType = String(activityType || '').toUpperCase().trim();
+      if (
+        !LOCAL_ONLY_NOISY_ACTIVITY_TYPES[normType] &&
+        portalState.currentUser &&
+        portalState.currentUser.userId &&
+        (portalState.currentUser.sessionToken || portalState.currentUser.token)
+      ) {
         apiCall('logActivity', {
           userId: uid,
           userName: uname,
@@ -2600,7 +2624,15 @@ export async function _coreApiCall(action, payload = {}, silent = false, retries
               /^https?:$/i.test(window.location.protocol) &&
               !window._rpGasProxyUnavailable
             );
+            const hostLow = String((window.location && window.location.hostname) || '').toLowerCase();
+            const isKnownExpressHost = Boolean(
+              window._rpGasProxyReady === true ||
+              hostLow === 'localhost' ||
+              hostLow === '127.0.0.1' ||
+              hostLow.endsWith('.run.app')
+            );
             const preferProxy = isLocalOrHostedOrigin && (
+              isKnownExpressHost ||
               (window.location.search && window.location.search.indexOf('rp_proxy=1') !== -1) ||
               !standaloneUrl
             );

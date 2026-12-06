@@ -2258,10 +2258,14 @@ export async function pollRealtimeBatchDiscussionMessages(manualSync = false) {
 if (window._batchCommsRealtimePollId) clearInterval(window._batchCommsRealtimePollId);
 
 window._batchCommsRealtimePollId = setInterval(() => {
-      if (portalState.currentUser && !document.hidden && (portalState.activeTab === 'dashboard' || portalState.activeTab === 'batchhub' || portalState.activeTab === 'admin')) {
+      if (!portalState.currentUser || document.hidden) return;
+      const onBatchHub = portalState.activeTab === 'batchhub';
+      const adminDiscussPane = portalState.activeTab === 'admin' ? document.getElementById('admin-tab-batch-discussion') : null;
+      const onAdminDiscuss = Boolean(adminDiscussPane && adminDiscussPane.style.display !== 'none');
+      if (onBatchHub || onAdminDiscuss) {
         pollRealtimeBatchDiscussionMessages(false);
       }
-    }, 10000);
+    }, 30000);
 
 export function switchDashboardMonitoredBatch(batchName) {
       window.currentDashboardMonitoredBatch = String(batchName || '').trim();

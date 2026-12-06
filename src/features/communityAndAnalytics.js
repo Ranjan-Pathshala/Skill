@@ -587,39 +587,9 @@ window.renewStudentBatchSubscriptionNow = function() {
     };
 
 window.renderScheduledLiveMockWindowBanner = function() {
-        const strip = document.getElementById('cbttest-live-tests-strip');
-        if (!strip) return;
-        const liveList = (typeof getScheduledLiveTestsList === 'function') ? getScheduledLiveTestsList() : [];
-        const cbtLiveTests = Array.isArray(liveList)
-            ? liveList.filter(t => String(t.testType || t.type || '').toLowerCase() === 'cbttest')
-            : [];
-        if (cbtLiveTests.length === 0) {
-            strip.style.display = 'none';
-            strip.innerHTML = '';
-            return;
+        if (typeof window.renderLiveTestsEverywhere === 'function') {
+            window.renderLiveTestsEverywhere();
         }
-        const activeLive = cbtLiveTests[0];
-        const safeTitle = typeof window.escapeHtml === 'function' ? window.escapeHtml(activeLive.title || 'Scheduled Live CBT Exam') : (activeLive.title || 'Scheduled Live CBT Exam');
-        const safeId = String(activeLive.materialId || activeLive.id || '').replace(/'/g, "\\'");
-        const startLabel = activeLive.startTime ? new Date(activeLive.startTime).toLocaleString() : 'Live Now';
-        const endLabel = activeLive.endTime ? new Date(activeLive.endTime).toLocaleString() : '';
-        strip.style.display = 'block';
-        strip.innerHTML = `
-            <div style="background: linear-gradient(135deg, #0f172a, #1e293b); color: #f8fafc; border-radius: 12px; padding: 14px 18px; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px; border: 1px solid rgba(59,130,246,0.35);">
-                <div style="display: flex; align-items: center; gap: 12px; flex-wrap: wrap;">
-                    <span style="background: rgba(16,185,129,0.18); color: #34d399; border: 1px solid rgba(16,185,129,0.4); font-size: 10.5px; font-weight: 800; padding: 4px 10px; border-radius: 6px; letter-spacing: 0.04em;"><i class="fa-solid fa-satellite-dish"></i> LIVE CBT WINDOW</span>
-                    <div>
-                        <div style="font-size: 13.5px; font-weight: 800; color: #f8fafc;">${safeTitle}</div>
-                        <div style="font-size: 11.5px; color: #cbd5e1;">Window: ${startLabel}${endLabel ? ' — ' + endLabel : ''}</div>
-                    </div>
-                </div>
-                <div style="display: flex; align-items: center; gap: 8px;">
-                    <button type="button" onclick="if(typeof launchScheduledLiveTest==='function'){launchScheduledLiveTest('${String(activeLive.id || '').replace(/'/g, "\\'")}');}else{startCbtMockTest('${safeId}');}" class="btn btn-sm btn-primary" style="font-weight: 800; font-size: 12px;">
-                        <i class="fa-solid fa-play"></i> Enter Live Mock Window
-                    </button>
-                </div>
-            </div>
-        `;
     };
 
 window.updateAdminTelemetryKpiStrip = function() {
@@ -3603,7 +3573,12 @@ export function initAllPortalFixes() {
     window.syncFooterActiveAndTotalUsers();
     window.renderKeystrokeRhythmHeatmap();
     initExamCrashRecoveryHooks();
-    setInterval(window.syncFooterActiveAndTotalUsers, 8000);
+    if (window._rpFooterSyncIntervalId) clearInterval(window._rpFooterSyncIntervalId);
+    window._rpFooterSyncIntervalId = setInterval(() => {
+      if (!document.hidden && typeof window.syncFooterActiveAndTotalUsers === 'function') {
+        window.syncFooterActiveAndTotalUsers();
+      }
+    }, 30000);
   }
 
 if (document.readyState === 'loading') {

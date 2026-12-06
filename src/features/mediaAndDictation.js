@@ -28,17 +28,79 @@ const currentActiveViewName = (...args) => (typeof window.currentActiveViewName 
 
 export const LIVE_SCHEDULED_TESTS_STORAGE_KEY = 'steno_scheduled_live_tests_v1';
 
-function normalizeLiveTestCategoryKey(rawVal) {
-      const c = String(rawVal || '').toLowerCase().replace(/[-_\s]/g, '').trim();
-      if (c === 'cbt' || c === 'cbttest' || c === 'cbtmock' || c === 'mcq') return 'cbttest';
-      if (c === 'pitman' || c === 'shorthand' || c === 'pitmanbook') return 'pitman';
-      if (c === 'audio' || c === 'dictation' || c === 'audiodictation') return 'audio';
-      return 'typingtest';
+function _matchLiveTestCategoryToken(rawVal) {
+      const c = String(rawVal || '').toLowerCase().replace(/[^a-z0-9]/g, '').trim();
+      if (!c || c === 'live' || c === 'livetest' || c === 'scheduled' || c === 'all' || c === 'test' || c === 'exam') return '';
+      if (c === 'cbt' || c === 'cbttest' || c === 'cbtmock' || c === 'mcq' || c.includes('cbttest') || c.includes('cbtmock') || c.includes('mcq') || c.startsWith('cbt')) return 'cbttest';
+      if (c === 'pitman' || c === 'shorthand' || c === 'pitmanbook' || c.includes('pitman') || c.includes('shorthand')) return 'pitman';
+      if (c === 'audio' || c === 'dictation' || c === 'audiodictation' || c.includes('audio') || c.includes('dictation')) return 'audio';
+      if (c === 'typing' || c === 'typingtest' || c === 'skilltyping' || c.includes('typing')) return 'typingtest';
+      return '';
+    }
+
+function _lookupLiveTestMaterialType(materialId) {
+      const mid = String(materialId || '').trim();
+      if (!mid || mid === '-') return '';
+      const pools = [
+        portalState.materialsData,
+        portalState.globalData && portalState.globalData.materials,
+        portalState.adminData && portalState.adminData.materials
+      ];
+      for (let i = 0; i < pools.length; i++) {
+        const arr = pools[i];
+        if (!Array.isArray(arr)) continue;
+        for (let j = 0; j < arr.length; j++) {
+          const m = arr[j];
+          if (m && String(m.ID || m.id || '').trim() === mid) {
+            return _matchLiveTestCategoryToken(m.Type || m.type || '');
+          }
+        }
+      }
+      if (typeof getAllAvailableCbtTests === 'function') {
+        try {
+          const cbtList = getAllAvailableCbtTests();
+          if (Array.isArray(cbtList) && cbtList.some(t => String(t.ID || t.id || '').trim() === mid)) {
+            return 'cbttest';
+          }
+        } catch (_e) {}
+      }
+      return '';
+    }
+
+function normalizeLiveTestCategoryKey(rawVal, itemHint = null) {
+      const direct = _matchLiveTestCategoryToken(rawVal);
+      if (direct) return direct;
+      if (itemHint && typeof itemHint === 'object') {
+        const fromAlt = _matchLiveTestCategoryToken(itemHint.testType || itemHint.examCategory || itemHint.category || itemHint.type);
+        if (fromAlt) return fromAlt;
+        const ruleKey = String(itemHint.evalRuleKey || itemHint.EvalRuleKey || '').trim();
+        if (ruleKey) {
+          const fromRuleKey = _matchLiveTestCategoryToken(ruleKey.split('_')[0] || ruleKey);
+          if (fromRuleKey) return fromRuleKey;
+          const ruleObj = portalState.allEvaluationRules && portalState.allEvaluationRules[ruleKey];
+          if (ruleObj && ruleObj.tabType) {
+            const fromRuleTab = _matchLiveTestCategoryToken(ruleObj.tabType);
+            if (fromRuleTab) return fromRuleTab;
+          }
+        }
+        const fromMat = _lookupLiveTestMaterialType(itemHint.materialId || itemHint.MaterialID);
+        if (fromMat) return fromMat;
+        const ov = itemHint.customOverrides;
+        if (ov && typeof ov === 'object') {
+          if (ov.pitmanImageUrl) return 'pitman';
+          if (ov.voiceMode || ov.speedWpm || ov.fluctuationMode || (ov.readingTimeMinutes !== undefined && ov.readingTimeMinutes !== null && String(ov.readingTimeMinutes) !== '')) {
+            return 'audio';
+          }
+        }
+        const fromTitle = _matchLiveTestCategoryToken(itemHint.title || itemHint.Title || itemHint.examName);
+        if (fromTitle) return fromTitle;
+      }
+      return '';
     }
 
 function normalizeScheduledLiveTestRecord(lt) {
       if (!lt || typeof lt !== 'object') return null;
-      const category = normalizeLiveTestCategoryKey(lt.category || lt.type || 'typingtest');
+      const category = normalizeLiveTestCategoryKey(lt.category || lt.type || lt.testType, lt);
       const rawBatch = String(lt.targetBatch || 'ALL').trim();
       const targetBatch = (!rawBatch || rawBatch === '-' || rawBatch.toUpperCase() === 'ALL_BATCHES') ? 'ALL' : rawBatch;
       const ov = (lt.customOverrides && typeof lt.customOverrides === 'object') ? { ...lt.customOverrides } : null;
@@ -332,7 +394,7 @@ export function editScheduledLiveTest(id) {
       const btnCancel = document.getElementById('btn-cancel-edit-live-test');
 
       if (editIdEl) editIdEl.value = item.id;
-      const normCat = normalizeLiveTestCategoryKey(item.category || item.type || 'typingtest');
+      const normCat = normalizeLiveTestCategoryKey(item.category || item.type, item) || 'typingtest';
       if (catEl) {
         catEl.value = normCat;
         populateLiveTestMaterialOptions(true);
@@ -1157,7 +1219,7 @@ export function renderDedicatedLiveTestsTab() {
         const eMs = new Date(lt.endTime).getTime();
         const isLive = nowMs >= sMs && nowMs < eMs;
         const isUp = nowMs < sMs;
-        const catLow = normalizeLiveTestCategoryKey(lt.category || lt.type);
+        const catLow = normalizeLiveTestCategoryKey(lt.category || lt.type, lt);
         const catMeta = {
           audio: { label: 'Audio Dictation', icon: 'fa-microphone-lines', color: '#4f46e5', bg: 'linear-gradient(135deg,#312e81,#0284c7)' },
           pitman: { label: 'Pitman Book', icon: 'fa-feather-pointed', color: '#0d9488', bg: 'linear-gradient(135deg,#134e4a,#7c3aed)' },
@@ -1259,7 +1321,7 @@ export function renderLiveTestsEverywhere() {
           const isUpcoming = nowMs < sMs;
           const isLiveNow = nowMs >= sMs && nowMs < eMs;
           const meta = _resolveLiveTestCardMeta(lt);
-          const catLow = normalizeLiveTestCategoryKey(lt.category || lt.type);
+          const catLow = normalizeLiveTestCategoryKey(lt.category || lt.type, lt);
 
           const announceState = getLiveTestResultAnnouncementState(lt);
           let timeBadge = '';
@@ -1283,13 +1345,14 @@ export function renderLiveTestsEverywhere() {
           const statSummary = catLow === 'cbttest'
             ? `${meta.questionCount > 0 ? `${meta.questionCount} Qs` : 'CBT Set'} · ${meta.totalMarks} Marks`
             : `${meta.wordCount.toLocaleString()} Words · ${meta.strokeCount.toLocaleString()} Strokes`;
+          const catBadgeLabel = catLow === 'pitman' ? 'PITMAN' : (catLow === 'typingtest' ? 'TYPING' : (catLow ? catLow.toUpperCase() : 'LIVE TEST'));
           return `
             <div style="background:var(--surface); border:1px solid ${isLiveNow ? 'rgba(220,38,38,0.45)' : 'var(--border)'}; border-left:4px solid ${isLiveNow ? '#dc2626' : (isUpcoming ? '#d97706' : '#64748b')}; border-radius:10px; padding:10px 12px; display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:10px;">
               <div style="display:flex; align-items:center; gap:10px; min-width:0; flex:1;">
                 <img src="${escapeHtml(meta.thumbUrl)}" alt="${escapeHtml(lt.title)}" referrerpolicy="no-referrer" style="width:46px; height:46px; border-radius:8px; object-fit:cover; border:1px solid var(--border); flex-shrink:0; background:#fff;" onerror="this.onerror=null; this.src='./logo.png';">
                 <div style="display:flex; flex-direction:column; gap:3px; min-width:0;">
                   <div style="display:flex; align-items:center; gap:7px; flex-wrap:wrap;">
-                    <span class="subtab-badge">${escapeHtml((catLow === 'pitman' ? 'PITMAN' : catLow).toUpperCase())}</span>
+                    <span class="subtab-badge">${escapeHtml(catBadgeLabel)}</span>
                     <strong style="font-size:13.5px; color:var(--secondary);">${escapeHtml(lt.title)}</strong>
                     ${timeBadge}
                   </div>
@@ -1331,7 +1394,7 @@ export function renderLiveTestsEverywhere() {
 
       ['audio', 'pitman', 'typingtest', 'cbttest'].forEach(cat => {
         const el = document.getElementById(`${cat}-live-tests-strip`);
-        const catItems = list.filter(item => normalizeLiveTestCategoryKey(item.category || item.type) === cat);
+        const catItems = list.filter(item => normalizeLiveTestCategoryKey(item.category || item.type, item) === cat);
         renderStripWithoutBlink(el, catItems, `strip:${cat}`);
       });
 
@@ -1723,7 +1786,7 @@ export async function launchScheduledLiveTest(liveTestId) {
         return;
       }
 
-      const ltCat = normalizeLiveTestCategoryKey(lt.category || lt.type);
+      const ltCat = normalizeLiveTestCategoryKey(lt.category || lt.type, lt) || 'typingtest';
       const allKnownMats = () => {
         const map = new Map();
         [...(portalState.materialsData || []), ...((portalState.adminData && portalState.adminData.materials) || [])].forEach(m => {
@@ -1775,7 +1838,7 @@ export async function launchScheduledLiveTest(liveTestId) {
       const cloneMaterialWithOverrides = (origMat, catKind = 'typingtest') => {
         if (!origMat) return null;
         const cloned = { ...origMat };
-        const normKind = normalizeLiveTestCategoryKey(catKind || origMat.Type || 'typingtest');
+        const normKind = normalizeLiveTestCategoryKey(catKind || origMat.Type, lt) || 'typingtest';
         if (lt.title) cloned.Title = lt.title;
         if (normKind === 'pitman' && ov.pitmanImageUrl && String(ov.pitmanImageUrl).trim()) {
           cloned.ThumbnailUrl = String(ov.pitmanImageUrl).trim();

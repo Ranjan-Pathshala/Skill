@@ -591,10 +591,6 @@ export function navigateTo(tabName, pushHistory = true, fromMenu = false) {
     if (typeof window.switchProfileSubtab === 'function') window.switchProfileSubtab('buy-plans');
     return;
   }
-  if (tabName === 'analytics') {
-    navigateTo('dashboard', pushHistory, fromMenu);
-    return;
-  }
   if (tabName === 'planner-goals') {
     setTimeout(() => {
       if (typeof window.refreshPlannerAndGoalsTab === 'function') window.refreshPlannerAndGoalsTab();
@@ -962,7 +958,13 @@ function resetTransientViewStateOnTabSwitch(previousTab, nextTab) {
 export function renderAuthView() {
       if (!window._rpGasWarmSent && window.location && /^https?:$/i.test(window.location.protocol)) {
         window._rpGasWarmSent = true;
-        fetch('/api/gas-warm', { credentials: 'same-origin' }).catch(() => {});
+        fetch('/api/gas-warm', { credentials: 'same-origin' })
+          .then(r => (r.ok ? r.json() : null))
+          .then(d => {
+            if (d && d.ok && d.proxyReady) window._rpGasProxyReady = true;
+            else window._rpGasProxyUnavailable = true;
+          })
+          .catch(() => { window._rpGasProxyUnavailable = true; });
       }
   const navTabs = document.getElementById('main-nav-tabs');
   const authTabsList = document.getElementById('menu-authenticated-tabs-list');
