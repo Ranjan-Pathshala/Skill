@@ -2625,10 +2625,6 @@
   }
 
   [data-theme="dark"] #dashboard-live-tests-strip > div > div,
-  [data-theme="dark"] #audio-live-tests-strip > div > div,
-  [data-theme="dark"] #pitman-live-tests-strip > div > div,
-  [data-theme="dark"] #typingtest-live-tests-strip > div > div,
-  [data-theme="dark"] #cbttest-live-tests-strip > div > div,
   body.dark-mode #dashboard-live-tests-strip > div > div {
     background: var(--surface) !important;
     color: #f8fafc !important;
@@ -2757,3 +2753,345 @@
       transform: none !important;
     }
   }
+
+  /* ==========================================================================
+     FORENSIC ERROR DIAGNOSTICS — PRODUCTION REDESIGN (LIGHT & DARK PARITY)
+     ========================================================================== */
+  .rp-forensic-card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-top: 3px solid transparent;
+    background-image:
+      linear-gradient(var(--surface), var(--surface)),
+      linear-gradient(90deg, #4f46e5 0%, #8b5cf6 35%, #0ea5e9 70%, #10b981 100%);
+    background-origin: border-box;
+    background-clip: padding-box, border-box;
+    border-radius: 14px;
+    padding: 16px;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    min-width: 0;
+    box-shadow: var(--shadow-sm);
+  }
+
+  .rp-forensic-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    flex-wrap: wrap;
+  }
+
+  .rp-forensic-title-wrap {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-width: 0;
+  }
+
+  .rp-forensic-icon {
+    width: 36px;
+    height: 36px;
+    border-radius: 10px;
+    background: linear-gradient(135deg, #6366f1 0%, #8b5cf6 100%);
+    color: #ffffff;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 15px;
+    flex-shrink: 0;
+    box-shadow: 0 4px 12px rgba(99, 102, 241, 0.28);
+  }
+
+  .rp-forensic-title {
+    font-size: 13.5px;
+    font-weight: 800;
+    color: var(--secondary);
+    letter-spacing: 0.2px;
+    line-height: 1.25;
+  }
+
+  .rp-forensic-subtitle {
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--text-muted);
+    margin-top: 1px;
+  }
+
+  .rp-forensic-integrity {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    line-height: 1.15;
+    flex-shrink: 0;
+  }
+
+  .rp-forensic-integrity-label {
+    font-size: 10px;
+    font-weight: 800;
+    text-transform: uppercase;
+    letter-spacing: 0.4px;
+  }
+
+  .rp-forensic-integrity-score {
+    font-size: 18px;
+    font-weight: 900;
+  }
+
+  .rp-forensic-integrity.is-high { color: #059669; }
+  .rp-forensic-integrity.is-mid { color: #d97706; }
+  .rp-forensic-integrity.is-low { color: #dc2626; }
+  [data-theme="dark"] .rp-forensic-integrity.is-high, body.dark-mode .rp-forensic-integrity.is-high { color: #34d399; }
+  [data-theme="dark"] .rp-forensic-integrity.is-mid, body.dark-mode .rp-forensic-integrity.is-mid { color: #fbbf24; }
+  [data-theme="dark"] .rp-forensic-integrity.is-low, body.dark-mode .rp-forensic-integrity.is-low { color: #f87171; }
+
+  .rp-forensic-integrity-bar-wrap {
+    width: 100%;
+    height: 6px;
+    border-radius: 999px;
+    background: var(--surface-subtle, #e2e8f0);
+    overflow: hidden;
+  }
+
+  .rp-forensic-integrity-bar-fill {
+    height: 100%;
+    border-radius: 999px;
+    transition: width 0.35s ease;
+  }
+  .rp-forensic-integrity-bar-fill.is-high { background: linear-gradient(90deg, #10b981, #0d9488); }
+  .rp-forensic-integrity-bar-fill.is-mid { background: linear-gradient(90deg, #f59e0b, #ea580c); }
+  .rp-forensic-integrity-bar-fill.is-low { background: linear-gradient(90deg, #e11d48, #dc2626); }
+
+  .rp-forensic-kpi-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(112px, 1fr));
+    gap: 8px;
+  }
+
+  .rp-forensic-kpi {
+    background: var(--background);
+    border: 1px solid var(--border);
+    border-top-width: 3px;
+    border-radius: 10px;
+    padding: 9px 10px;
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    min-width: 0;
+  }
+
+  .rp-forensic-kpi.kpi-amber { border-top-color: #f59e0b; }
+  .rp-forensic-kpi.kpi-violet { border-top-color: #8b5cf6; }
+  .rp-forensic-kpi.kpi-rose { border-top-color: #e11d48; }
+  .rp-forensic-kpi.kpi-teal { border-top-color: #0d9488; }
+
+  .rp-forensic-kpi-head {
+    font-size: 10.5px;
+    font-weight: 800;
+    color: var(--text-muted);
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    white-space: nowrap;
+  }
+
+  .rp-forensic-kpi.kpi-amber .rp-forensic-kpi-head i,
+  .rp-forensic-kpi.kpi-amber .rp-forensic-kpi-val { color: #d97706; }
+  .rp-forensic-kpi.kpi-violet .rp-forensic-kpi-head i,
+  .rp-forensic-kpi.kpi-violet .rp-forensic-kpi-val { color: #7c3aed; }
+  .rp-forensic-kpi.kpi-rose .rp-forensic-kpi-head i,
+  .rp-forensic-kpi.kpi-rose .rp-forensic-kpi-val { color: #e11d48; }
+  .rp-forensic-kpi.kpi-teal .rp-forensic-kpi-head i,
+  .rp-forensic-kpi.kpi-teal .rp-forensic-kpi-val { color: #0f766e; }
+
+  [data-theme="dark"] .rp-forensic-kpi.kpi-amber .rp-forensic-kpi-val, body.dark-mode .rp-forensic-kpi.kpi-amber .rp-forensic-kpi-val { color: #fbbf24; }
+  [data-theme="dark"] .rp-forensic-kpi.kpi-violet .rp-forensic-kpi-val, body.dark-mode .rp-forensic-kpi.kpi-violet .rp-forensic-kpi-val { color: #a78bfa; }
+  [data-theme="dark"] .rp-forensic-kpi.kpi-rose .rp-forensic-kpi-val, body.dark-mode .rp-forensic-kpi.kpi-rose .rp-forensic-kpi-val { color: #fb7185; }
+  [data-theme="dark"] .rp-forensic-kpi.kpi-teal .rp-forensic-kpi-val, body.dark-mode .rp-forensic-kpi.kpi-teal .rp-forensic-kpi-val { color: #2dd4bf; }
+
+  .rp-forensic-kpi-val {
+    font-size: 17px;
+    font-weight: 900;
+    line-height: 1.15;
+  }
+
+  .rp-forensic-kpi-meta {
+    font-size: 10px;
+    font-weight: 600;
+    color: var(--text-muted);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .rp-forensic-findings {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding: 10px 12px;
+    border-radius: 10px;
+    background: var(--background);
+    border: 1px solid var(--border);
+  }
+
+  .rp-forensic-finding-row {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 10px;
+    flex-wrap: wrap;
+    font-size: 11.5px;
+    line-height: 1.45;
+    padding-bottom: 5px;
+    border-bottom: 1px dashed var(--border);
+  }
+
+  .rp-forensic-finding-row:last-child {
+    padding-bottom: 0;
+    border-bottom: none;
+  }
+
+  .rp-forensic-finding-key {
+    font-weight: 800;
+    color: var(--secondary);
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    flex-shrink: 0;
+  }
+
+  .rp-forensic-finding-val {
+    color: var(--text-muted);
+    font-weight: 600;
+    overflow-wrap: anywhere;
+    text-align: right;
+    flex: 1;
+    min-width: 150px;
+  }
+
+  .rp-forensic-footer {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    flex-wrap: wrap;
+    padding-top: 8px;
+    border-top: 1px solid var(--border);
+  }
+
+  .rp-forensic-footer-note {
+    font-size: 11px;
+    font-weight: 700;
+    color: var(--text-muted);
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+  }
+
+  .rp-forensic-race-btn {
+    background: linear-gradient(135deg, #4f46e5 0%, #7c3aed 55%, #0ea5e9 100%) !important;
+    border: none !important;
+    color: #ffffff !important;
+    font-weight: 800 !important;
+    box-shadow: 0 6px 14px rgba(79, 70, 229, 0.25);
+  }
+
+  /* ==========================================================================
+     MULTI-COLOR VIBRANT POLISH & ACTIVE EXAM DRAGGABLE SCROLLBARS
+     ========================================================================== */
+  .rp-visible-scrollbar {
+    overflow-y: scroll !important;
+    scrollbar-width: auto !important;
+    scrollbar-color: #6366f1 var(--surface-subtle, #e2e8f0);
+  }
+  .rp-visible-scrollbar::-webkit-scrollbar {
+    width: 11px;
+    height: 11px;
+  }
+  .rp-visible-scrollbar::-webkit-scrollbar-track {
+    background: var(--surface-subtle, #e2e8f0);
+    border-radius: 999px;
+  }
+  .rp-visible-scrollbar::-webkit-scrollbar-thumb {
+    background: linear-gradient(180deg, #4f46e5, #0ea5e9);
+    border-radius: 999px;
+    border: 2px solid var(--surface-subtle, #e2e8f0);
+  }
+  .rp-visible-scrollbar::-webkit-scrollbar-thumb:hover {
+    background: linear-gradient(180deg, #4338ca, #0284c7);
+  }
+
+  /* Vibrant Multi-Color Active Subtab & Navigation Highlights */
+  .subtab-bar .subtab-btn.active {
+    background: linear-gradient(135deg, #2563eb 0%, #6366f1 55%, #0891b2 100%) !important;
+    color: #ffffff !important;
+    border-color: transparent !important;
+    box-shadow: 0 6px 16px rgba(37, 99, 235, 0.26);
+  }
+
+  #view-pitman .subtab-bar .subtab-btn.active {
+    background: linear-gradient(135deg, #7c3aed 0%, #6366f1 60%, #ec4899 100%) !important;
+    box-shadow: 0 6px 16px rgba(124, 58, 237, 0.26);
+  }
+
+  #view-audio .subtab-bar .subtab-btn.active {
+    background: linear-gradient(135deg, #0284c7 0%, #2563eb 55%, #0d9488 100%) !important;
+    box-shadow: 0 6px 16px rgba(2, 132, 199, 0.26);
+  }
+
+  #view-learningtyping .subtab-bar .subtab-btn.active {
+    background: linear-gradient(135deg, #059669 0%, #0d9488 55%, #2563eb 100%) !important;
+    box-shadow: 0 6px 16px rgba(5, 150, 105, 0.26);
+  }
+
+  #view-livetests .subtab-bar .subtab-btn.active {
+    background: linear-gradient(135deg, #e11d48 0%, #f97316 100%) !important;
+    box-shadow: 0 6px 16px rgba(225, 29, 72, 0.26);
+  }
+
+  #view-admin #admin-main-subtab-bar .subtab-btn.active {
+    background: linear-gradient(135deg, #4f46e5 0%, #7c3aed 55%, #e11d48 100%) !important;
+    box-shadow: 0 6px 16px rgba(79, 70, 229, 0.28);
+  }
+
+  /* Vibrant Multi-Color View Header Accents */
+  #view-audio > .card:first-child { border-top: 3px solid #0284c7 !important; }
+  #view-pitman > .card:first-child { border-top: 3px solid #8b5cf6 !important; }
+  #view-typingtest #typing-wizard-card-container { border-top: 3px solid #4f46e5 !important; }
+  #view-cbttest #cbt-catalog-container > .card:first-child { border-top: 3px solid #f59e0b !important; }
+  #view-livetests > .card:first-child { border-top: 3px solid #e11d48 !important; }
+  #view-learningtyping > .card:first-child { border-top: 3px solid #10b981 !important; }
+  #view-words > .card:first-child { border-top: 3px solid #0d9488 !important; }
+  #view-pdf > .card:first-child { border-top: 3px solid #0ea5e9 !important; }
+  #view-videocourse > .card:first-child { border-top: 3px solid #ec4899 !important; }
+
+  /* Subtle Multi-Color Hover Polish for Cards & Buttons + Zero-Overlap Guard */
+  .card, .material-card {
+    position: relative;
+    transition: border-color 0.2s ease, box-shadow 0.2s ease, transform 0.2s ease;
+  }
+
+  .app-view {
+    overflow-x: clip;
+  }
+
+  .app-view .card > *,
+  .modal-content > * {
+    min-width: 0;
+  }
+
+  [data-theme="dark"] .rp-diag-panel-card,
+  body.dark-mode .rp-diag-panel-card {
+    background: var(--surface) !important;
+    border-color: var(--border-strong) !important;
+  }
+
+  /* Ensure Searchable Dropdown Overlay Never Gets Covered by Neighboring Cards */
+  .rp-searchable-select-wrap.is-open {
+    z-index: 650 !important;
+  }
+  .rp-searchable-select-panel {
+    z-index: 660 !important;
+  }
+

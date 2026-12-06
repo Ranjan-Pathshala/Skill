@@ -258,30 +258,37 @@ export function registerPortalHooks() {
                     const origText = String(item.ReferenceText || item.referenceText || item.OriginalText || item.originalText || '').trim();
                     const typedText = String(item.UserTranscription || item.userTranscription || item.TypedText || item.typedText || '').trim();
 
-                    // Guard against double-counting Weak Outlines whenever a student re-opens View Material & Typed on the same history item
+                    // Guard against double-counting or replacing Weak Outlines whenever a student re-opens View Material & Typed
                     window.__weakVaultCapturedComparisonKeys = window.__weakVaultCapturedComparisonKeys || new Set();
-                    const compCaptureKey = String(item.ID || item.id || `${item.ExamName || item.examName || ''}|${item.Date || item.date || ''}|${origText.slice(0, 30)}`);
-                    if (origText && typedText && !window.__weakVaultCapturedComparisonKeys.has(compCaptureKey)) {
+                    const compCaptureKey = typeof window.getCanonicalWeakVaultHistoryKey === 'function'
+                        ? window.getCanonicalWeakVaultHistoryKey(item)
+                        : String(item.HistoryID || item.historyId || item.ID || item.id || `${item.ExamName || item.examName || ''}|${item.Date || item.date || ''}|${origText.slice(0, 30)}`);
+                    if (origText && typedText && compCaptureKey && !window.__weakVaultCapturedComparisonKeys.has(compCaptureKey)) {
                         window.__weakVaultCapturedComparisonKeys.add(compCaptureKey);
                         const existingVault = typeof window.getWeakOutlinesVault === 'function' ? window.getWeakOutlinesVault() : [];
                         const existingLowerSet = new Set(existingVault.map(v => String(v.word || '').toLowerCase()));
-                        const oWords = origText.split(/\s+/);
-                        const tWords = typedText.split(/\s+/);
-                        const tSet = new Set(tWords.map(w => w.toLowerCase().replace(/[^a-z0-9]/g, '')));
-                        const missedNewOnly = [];
                         const histLabel = String(item.ExamName || item.examName || item.TestType || 'Steno');
                         const histLow = histLabel.toLowerCase();
                         const histSrcType = histLow.includes('pitman')
                             ? 'pitman'
                             : ((histLow.includes('typing') || histLow.includes('learning')) && !histLow.includes('dictation') && !histLow.includes('audio') ? 'typing' : 'audio');
-                        oWords.forEach((ow, idx) => {
-                            const clean = ow.replace(/[^a-zA-Z0-9'-]/g, '');
-                            if (clean.length >= 3 && !tSet.has(clean.toLowerCase()) && !existingLowerSet.has(clean.toLowerCase())) {
-                                missedNewOnly.push({ word: clean, typed: tWords[idx] || 'Omitted', category: histLabel, sourceType: histSrcType });
+                        const diffRes = typeof window.extractAccurateWeakWordsFromDiff === 'function'
+                            ? window.extractAccurateWeakWordsFromDiff(origText, typedText)
+                            : { missed: [] };
+                        const missedNewOnly = [];
+                        const seenNew = new Set();
+                        (diffRes.missed || []).forEach(m => {
+                            const low = String(m.word || '').toLowerCase();
+                            if (m.word && m.word.length >= 2 && !existingLowerSet.has(low) && !seenNew.has(low)) {
+                                seenNew.add(low);
+                                missedNewOnly.push({ word: m.word, typed: m.typed || 'Omitted', category: histLabel, sourceType: histSrcType });
                             }
                         });
+                        if (typeof window.markWeakVaultHistoryRecordSynced === 'function') {
+                            window.markWeakVaultHistoryRecordSynced(item);
+                        }
                         if (missedNewOnly.length > 0 && typeof window.recordWordsIntoWeakOutlinesVault === 'function') {
-                            window.recordWordsIntoWeakOutlinesVault(missedNewOnly.slice(0, 20), histLabel, histSrcType);
+                            window.recordWordsIntoWeakOutlinesVault(missedNewOnly.slice(0, 40), histLabel, histSrcType);
                         }
                     }
 
@@ -366,24 +373,40 @@ export function registerPortalHooks() {
 
                         const swaps = [];
                         const homophones = [];
+                        const casePunctSamples = [];
                         let maxOmittedStreak = 0;
-                        for (let i = 0; i < Math.min(oTokens.length, tTokens.length); i++) {
+                        const minLen = Math.min(oTokens.length, tTokens.length);
+                        for (let i = 0; i < minLen; i++) {
                             const o1 = oTokens[i], t1 = tTokens[i];
-                            if (i + 1 < Math.min(oTokens.length, tTokens.length)) {
+                            const oLow = o1.toLowerCase(), tLow = t1.toLowerCase();
+                            if (i + 1 < minLen) {
                                 const o2 = oTokens[i + 1], t2 = tTokens[i + 1];
-                                if (o1.toLowerCase() === t2.toLowerCase() && o2.toLowerCase() === t1.toLowerCase() && o1.toLowerCase() !== o2.toLowerCase()) {
+                                if (oLow === t2.toLowerCase() && o2.toLowerCase() === tLow && oLow !== o2.toLowerCase()) {
                                     swaps.push(`${o1} ${o2} ↔ ${t1} ${t2}`);
                                 }
                             }
                             if (typeof window.isHomophoneConfusionPair === 'function' && window.isHomophoneConfusionPair(o1, t1)) {
                                 homophones.push(`${o1} → ${t1}`);
                             }
+                            if (o1 !== t1) {
+                                const oAlpha = o1.replace(/[^a-zA-Z0-9\u0900-\u097F]/g, '').toLowerCase();
+                                const tAlpha = t1.replace(/[^a-zA-Z0-9\u0900-\u097F]/g, '').toLowerCase();
+                                if (oAlpha && oAlpha === tAlpha) {
+                                    casePunctSamples.push(`${o1} → ${t1}`);
+                                }
+                            }
                         }
                         if (oTokens.length - tTokens.length >= 7) {
                             maxOmittedStreak = oTokens.length - tTokens.length;
                         }
                         const proctorRep = typeof window.getProctoringSummaryReport === 'function' ? window.getProctoringSummaryReport() : {};
-                        const integrityScore = item.proctoringIntegrityScore ?? proctorRep.integrityScore ?? 100;
+                        const integrityScore = Math.max(0, Math.min(100, Math.round(Number(item.proctoringIntegrityScore ?? proctorRep.integrityScore ?? 100) || 100)));
+                        const integrityLevel = integrityScore >= 90 ? 'high' : (integrityScore >= 70 ? 'mid' : 'low');
+                        const integrityLabel = integrityScore >= 90 ? 'Verified Clean' : (integrityScore >= 70 ? 'Moderate Alert' : 'Needs Review');
+                        const safePaceExamName = String(item.ExamName || item.examName || item.TestTitle || 'Skill Test')
+                            .replace(/\\/g, '\\\\')
+                            .replace(/'/g, "\\'")
+                            .replace(/"/g, '&quot;');
 
                         const baseWpm = Math.max(15, parseFloat(item.WPM || item.wpm || item.NetSpeed || item.netSpeed || 40));
                         const rawSlices = (Array.isArray(item.minuteByMinuteSlices) && item.minuteByMinuteSlices.length > 1)
@@ -434,8 +457,8 @@ export function registerPortalHooks() {
                         diagPanel.innerHTML = `
                             ${shorthandHoverCardHtml}
                             ${padReviewBlock}
-                            <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(min(100%, 360px), 1fr)); gap:14px;">
-                                <div style="background:var(--surface); padding:16px; border-radius:14px; border:1px solid var(--border); display:flex; flex-direction:column; gap:10px;">
+                            <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(min(100%, 360px), 1fr)); gap:14px; align-items:stretch;">
+                                <div class="rp-diag-panel-card" style="background:var(--surface); padding:16px; border-radius:14px; border:1px solid var(--border); display:flex; flex-direction:column; gap:10px; min-width:0;">
                                     <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap;">
                                         <span style="font-size:12.5px; font-weight:900; text-transform:uppercase; letter-spacing:0.4px; color:var(--primary);"><i class="fas fa-chart-area"></i> Minute-by-Minute WPM &amp; Fatigue Curve</span>
                                         <div style="display:flex; align-items:center; gap:10px; font-size:11px; font-weight:700; color:var(--text-muted);">
@@ -497,29 +520,64 @@ export function registerPortalHooks() {
                                         <span>Errors Logged Across Intervals: <strong>${totalSliceErrs}</strong></span>
                                     </div>
                                 </div>
-                                <div style="background:var(--surface); padding:16px; border-radius:14px; border:1px solid var(--border); display:flex; flex-direction:column; gap:10px;">
-                                    <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap;">
-                                        <span style="font-size:12px; font-weight:900; text-transform:uppercase; letter-spacing:0.4px; color:var(--secondary);"><i class="fas fa-microscope" style="color:#7c3aed;"></i> Forensic Error Diagnostics</span>
-                                        <span style="padding:3px 10px; border-radius:999px; font-size:11px; font-weight:800; background:rgba(16,185,129,0.14); color:#059669;">Proctoring Integrity: ${integrityScore}%</span>
-                                    </div>
-                                    <div style="display:grid; grid-template-columns:repeat(3, 1fr); gap:8px; text-align:center;">
-                                        <div style="padding:8px; border-radius:8px; background:rgba(245,158,11,0.1); border:1px solid rgba(245,158,11,0.3);">
-                                            <div style="font-size:10.5px; font-weight:700; color:#b45309;">Word-Swaps</div>
-                                            <div style="font-size:15px; font-weight:900; color:#d97706;">${swaps.length}</div>
+                                <div class="rp-forensic-card">
+                                    <div class="rp-forensic-header">
+                                        <div class="rp-forensic-title-wrap">
+                                            <div class="rp-forensic-icon"><i class="fas fa-microscope"></i></div>
+                                            <div>
+                                                <div class="rp-forensic-title">Forensic Error Diagnostics</div>
+                                                <div class="rp-forensic-subtitle">Automated mistake pattern &amp; proctoring integrity audit</div>
+                                            </div>
                                         </div>
-                                        <div style="padding:8px; border-radius:8px; background:rgba(124,58,237,0.1); border:1px solid rgba(124,58,237,0.3);">
-                                            <div style="font-size:10.5px; font-weight:700; color:#6d28d9;">Homophones</div>
-                                            <div style="font-size:15px; font-weight:900; color:#7c3aed;">${homophones.length}</div>
-                                        </div>
-                                        <div style="padding:8px; border-radius:8px; background:rgba(225,29,72,0.1); border:1px solid rgba(225,29,72,0.3);">
-                                            <div style="font-size:10.5px; font-weight:700; color:#be123c;">Line-Skip</div>
-                                            <div style="font-size:14px; font-weight:900; color:#e11d48;">${maxOmittedStreak >= 7 ? 'Detected (' + maxOmittedStreak + 'w)' : 'None'}</div>
+                                        <div class="rp-forensic-integrity is-${integrityLevel}">
+                                            <div class="rp-forensic-integrity-label">${integrityLabel}</div>
+                                            <div class="rp-forensic-integrity-score mono-num">${integrityScore}%</div>
                                         </div>
                                     </div>
-                                    <div style="font-size:11.5px; color:var(--text-muted); display:flex; flex-direction:column; gap:5px; line-height:1.5;">
-                                        <div><strong style="color:var(--secondary);">Transpositions (0.5 Penalty):</strong> ${swaps.length ? escDiag(swaps.slice(0, 3).join(', ')) : '0 adjacent word swaps'}</div>
-                                        <div><strong style="color:var(--secondary);">Homophone Confusions:</strong> ${homophones.length ? escDiag(homophones.slice(0, 3).join(', ')) : '0 homophone mix-ups'}</div>
-                                        <div><strong style="color:var(--secondary);">Head-to-Head Challenge:</strong> <button type="button" onclick="if(typeof closeModal==='function') closeModal(); startBatchmateGhostRace('Your Past Attempt', ${Math.round(baseWpm)}, '${String(item.ExamName || item.examName || item.TestTitle || 'Skill Test').replace(/\\/g, '\\\\').replace(/'/g, "\\'")}')" style="background:none; border:none; padding:0; color:var(--primary); font-weight:800; cursor:pointer; text-decoration:underline;"><i class="fas fa-flag-checkered"></i> Race Against This Pace (${Math.round(baseWpm)} WPM)</button></div>
+                                    <div class="rp-forensic-integrity-bar-wrap" aria-label="Proctoring Integrity ${integrityScore}%">
+                                        <div class="rp-forensic-integrity-bar-fill is-${integrityLevel}" style="width:${integrityScore}%;"></div>
+                                    </div>
+                                    <div class="rp-forensic-kpi-grid">
+                                        <div class="rp-forensic-kpi kpi-amber">
+                                            <div class="rp-forensic-kpi-head"><i class="fa-solid fa-right-left"></i> Word-Swaps</div>
+                                            <div class="rp-forensic-kpi-val mono-num">${swaps.length}</div>
+                                            <div class="rp-forensic-kpi-meta">0.5 penalty each</div>
+                                        </div>
+                                        <div class="rp-forensic-kpi kpi-violet">
+                                            <div class="rp-forensic-kpi-head"><i class="fa-solid fa-ear-listen"></i> Homophones</div>
+                                            <div class="rp-forensic-kpi-val mono-num">${homophones.length}</div>
+                                            <div class="rp-forensic-kpi-meta">Sound-alike pairs</div>
+                                        </div>
+                                        <div class="rp-forensic-kpi kpi-rose">
+                                            <div class="rp-forensic-kpi-head"><i class="fa-solid fa-scissors"></i> Line-Skip</div>
+                                            <div class="rp-forensic-kpi-val mono-num">${maxOmittedStreak >= 7 ? maxOmittedStreak + 'w' : 'None'}</div>
+                                            <div class="rp-forensic-kpi-meta">${maxOmittedStreak >= 7 ? 'Omission streak' : 'Clean continuity'}</div>
+                                        </div>
+                                        <div class="rp-forensic-kpi kpi-teal">
+                                            <div class="rp-forensic-kpi-head"><i class="fa-solid fa-spell-check"></i> Case / Punct.</div>
+                                            <div class="rp-forensic-kpi-val mono-num">${casePunctSamples.length}</div>
+                                            <div class="rp-forensic-kpi-meta">Formatting slips</div>
+                                        </div>
+                                    </div>
+                                    <div class="rp-forensic-findings">
+                                        <div class="rp-forensic-finding-row">
+                                            <span class="rp-forensic-finding-key"><i class="fa-solid fa-right-left" style="color:var(--accent-amber);"></i> Transpositions</span>
+                                            <span class="rp-forensic-finding-val">${swaps.length ? escDiag(swaps.slice(0, 4).join(' · ')) : 'No adjacent word swaps detected'}</span>
+                                        </div>
+                                        <div class="rp-forensic-finding-row">
+                                            <span class="rp-forensic-finding-key"><i class="fa-solid fa-ear-listen" style="color:var(--accent-violet);"></i> Homophones</span>
+                                            <span class="rp-forensic-finding-val">${homophones.length ? escDiag(homophones.slice(0, 4).join(' · ')) : 'Zero sound-alike word mix-ups'}</span>
+                                        </div>
+                                        <div class="rp-forensic-finding-row">
+                                            <span class="rp-forensic-finding-key"><i class="fa-solid fa-spell-check" style="color:var(--accent-teal);"></i> Case &amp; Punct.</span>
+                                            <span class="rp-forensic-finding-val">${casePunctSamples.length ? escDiag(casePunctSamples.slice(0, 4).join(' · ')) : 'Consistent capitalization &amp; punctuation'}</span>
+                                        </div>
+                                    </div>
+                                    <div class="rp-forensic-footer">
+                                        <div class="rp-forensic-footer-note"><i class="fa-solid fa-bolt" style="color:var(--accent-indigo);"></i> Beat your recorded speed in ghost-pacer mode</div>
+                                        <button type="button" class="btn btn-primary btn-sm rp-forensic-race-btn" onclick="if(typeof closeModal==='function') closeModal(); startBatchmateGhostRace('Your Past Attempt', ${Math.round(baseWpm)}, '${safePaceExamName}')">
+                                            <i class="fas fa-flag-checkered"></i> Race Against ${Math.round(baseWpm)} WPM
+                                        </button>
                                     </div>
                                 </div>
                             </div>

@@ -186,6 +186,166 @@ window.classifyWeakWordSources = function(item) {
         return Array.from(set);
     };
 
+export function normalizeWeakVaultWord(raw) {
+        const str = String(raw || '').trim();
+        if (!str) return '';
+        // Preserve English letters, digits, apostrophes/hyphens, and Devanagari/Unicode scripts (Hindi steno)
+        return str
+            .replace(/^[^\p{L}\p{N}\u0900-\u097F]+|[^\p{L}\p{N}\u0900-\u097F]+$/gu, '')
+            .replace(/[^\p{L}\p{N}\u0900-\u097F'\-]/gu, '')
+            .trim();
+    }
+
+function _isGenericWeakTypedLabel(val) {
+        const s = String(val || '').trim().toLowerCase();
+        return !s || s === '-' || s === 'omitted' || s === 'omitted / wrong' || s === 'missed' || s === 'skipped';
+    }
+
+window.extractAccurateWeakWordsFromDiff = function(refText, typedText) {
+        const refRaw = String(refText || '').trim();
+        if (!refRaw || refRaw === '-') return { missed: [], correct: [] };
+        const typedRaw = String(typedText || '').trim();
+        const refTokens = refRaw.split(/\s+/).filter(Boolean).map(w => normalizeWeakVaultWord(w)).filter(w => w.length >= 2);
+        const typTokens = (typedRaw && typedRaw !== '-')
+            ? typedRaw.split(/\s+/).filter(Boolean).map(w => normalizeWeakVaultWord(w)).filter(w => w.length >= 1)
+            : [];
+
+        if (refTokens.length === 0) return { missed: [], correct: [] };
+        if (typTokens.length === 0) {
+            return {
+                missed: refTokens.map(w => ({ word: w, typed: 'Omitted' })),
+                correct: []
+            };
+        }
+
+        const refLow = refTokens.map(w => w.toLowerCase());
+        const typLow = typTokens.map(w => w.toLowerCase());
+        const n = refLow.length;
+        const m = typLow.length;
+
+        // Exact LCS alignment for normal passages; chunked anchored alignment for very large passages
+        const pairs = [];
+        const alignChunk = (rStart, rEnd, tStart, tEnd) => {
+            const rn = rEnd - rStart;
+            const tn = tEnd - tStart;
+            if (rn <= 0) return;
+            if (tn <= 0) {
+                for (let i = rStart; i < rEnd; i++) pairs.push({ rIdx: i, tIdx: -1, matched: false });
+                return;
+            }
+            const stride = tn + 1;
+            const dp = new Uint16Array((rn + 1) * stride);
+            for (let i = rn - 1; i >= 0; i--) {
+                const rw = refLow[rStart + i];
+                const rowOff = i * stride;
+                const nextOff = (i + 1) * stride;
+                for (let j = tn - 1; j >= 0; j--) {
+                    if (rw === typLow[tStart + j]) {
+                        dp[rowOff + j] = dp[nextOff + j + 1] + 1;
+                    } else {
+                        const a = dp[nextOff + j];
+                        const b = dp[rowOff + j + 1];
+                        dp[rowOff + j] = a >= b ? a : b;
+                    }
+                }
+            }
+            let i = 0;
+            let j = 0;
+            while (i < rn || j < tn) {
+                if (i < rn && j < tn && refLow[rStart + i] === typLow[tStart + j]) {
+                    pairs.push({ rIdx: rStart + i, tIdx: tStart + j, matched: true });
+                    i++;
+                    j++;
+                } else {
+                    // Collect contiguous unmatched gap on both sides to pair true substitutions 1:1
+                    const rGap = [];
+                    const tGap = [];
+                    while (i < rn || j < tn) {
+                        if (i < rn && j < tn && refLow[rStart + i] === typLow[tStart + j]) break;
+                        const moveR = i < rn && (j >= tn || dp[(i + 1) * stride + j] >= dp[i * stride + j + 1]);
+                        if (moveR) {
+                            rGap.push(rStart + i);
+                            i++;
+                        } else if (j < tn) {
+                            tGap.push(tStart + j);
+                            j++;
+                        } else {
+                            break;
+                        }
+                    }
+                    // Pair words within the SAME local gap only (prevents shifted unrelated words!)
+                    for (let g = 0; g < rGap.length; g++) {
+                        const mappedT = g < tGap.length ? tGap[g] : -1;
+                        pairs.push({ rIdx: rGap[g], tIdx: mappedT, matched: false });
+                    }
+                }
+            }
+        };
+
+        if (n * m <= 250000) {
+            alignChunk(0, n, 0, m);
+        } else {
+            const CHUNK = 350;
+            let ri = 0;
+            let ti = 0;
+            while (ri < n) {
+                const rNext = Math.min(n, ri + CHUNK);
+                const estT = Math.min(m, ti + Math.round((rNext - ri) * (m / Math.max(1, n))) + 40);
+                alignChunk(ri, rNext, ti, estT);
+                ri = rNext;
+                ti = Math.min(m, Math.round((ri / Math.max(1, n)) * m));
+            }
+        }
+
+        const missed = [];
+        const correct = [];
+        pairs.forEach(p => {
+            const w = refTokens[p.rIdx];
+            if (!w || w.length < 2) return;
+            if (p.matched) {
+                correct.push(w);
+            } else {
+                const candidateTyped = (p.tIdx >= 0 && typTokens[p.tIdx]) ? typTokens[p.tIdx] : '';
+                const isRealSub = candidateTyped && candidateTyped.toLowerCase() !== w.toLowerCase();
+                missed.push({
+                    word: w,
+                    typed: isRealSub ? candidateTyped : 'Omitted'
+                });
+            }
+        });
+        return { missed, correct };
+    };
+
+window.getCanonicalWeakVaultHistoryKey = function(rec) {
+        if (!rec || typeof rec !== 'object') return '';
+        const explicitId = String(rec.HistoryID || rec.historyId || rec.ID || rec.id || '').trim();
+        if (explicitId && explicitId !== '-') return `id::${explicitId}`;
+        const exam = String(rec.ExamName || rec.examName || rec.Title || '').trim().toLowerCase();
+        const dateStr = String(rec.Date || rec.date || rec.Timestamp || rec.timestamp || '').trim().slice(0, 19);
+        const subTime = String(rec.submissionTime || rec.submissionTimeFormatted || rec.TimeUsed || rec.timeUsed || '').trim().slice(0, 24);
+        const refLen = String(rec.ReferenceText || rec.referenceText || '').trim().length;
+        const usrLen = String(rec.UserTranscription || rec.userTranscription || '').trim().length;
+        return `sig::${exam}|${dateStr}|${subTime}|${refLen}|${usrLen}`;
+    };
+
+window.markWeakVaultHistoryRecordSynced = function(rec) {
+        try {
+            const currentUid = getCurrentLoggedInUserStorageUid();
+            if (!currentUid || !rec) return;
+            const key = window.getCanonicalWeakVaultHistoryKey(rec);
+            if (!key) return;
+            const scopedSyncedKey = `${WEAK_VAULT_SYNCED_HISTORY_KEY}::${currentUid}`;
+            let syncedKeys = [];
+            try {
+                const raw = localStorage.getItem(scopedSyncedKey);
+                if (raw) syncedKeys = JSON.parse(raw);
+            } catch (e) {}
+            const set = new Set(Array.isArray(syncedKeys) ? syncedKeys : []);
+            set.add(key);
+            localStorage.setItem(scopedSyncedKey, JSON.stringify(Array.from(set).slice(-500)));
+        } catch (e) {}
+    };
+
 window.recordWordsIntoWeakOutlinesVault = function(mistakeItems, sourceLabel, explicitSourceType = '') {
         if (!Array.isArray(mistakeItems) || mistakeItems.length === 0) return;
         const uid = getCurrentLoggedInUserStorageUid();
@@ -203,17 +363,24 @@ window.recordWordsIntoWeakOutlinesVault = function(mistakeItems, sourceLabel, ex
         const nowIso = new Date(nowMs).toISOString();
 
         mistakeItems.forEach(item => {
-            const cleanWord = String(item.word || '').replace(/[^a-zA-Z0-9'-]/g, '').trim();
+            const cleanWord = normalizeWeakVaultWord(item.word);
             if (!cleanWord || cleanWord.length < 2) return;
             const srcTag = resolveSrc(item);
+            const cleanTyped = item.typed ? String(item.typed).trim() : '';
+            const incomingTyped = cleanTyped && cleanTyped.toLowerCase() !== cleanWord.toLowerCase() ? cleanTyped : 'Omitted';
             const existing = vault.find(v => String(v.word || '').toLowerCase() === cleanWord.toLowerCase());
             if (existing) {
                 const nextWrong = (Number(existing.wrongCount ?? existing.count) || 0) + 1;
                 existing.count = nextWrong;
                 existing.wrongCount = nextWrong;
                 existing.correctCount = Number(existing.correctCount) || 0;
-                existing.typed = item.typed || existing.typed || 'Omitted';
-                existing.category = item.category || sourceLabel || existing.category;
+                // Never overwrite a specific mistyped word with generic 'Omitted'
+                if (!_isGenericWeakTypedLabel(incomingTyped) || _isGenericWeakTypedLabel(existing.typed)) {
+                    existing.typed = incomingTyped;
+                }
+                if (!existing.category || existing.category === 'General' || existing.category === 'Steno') {
+                    existing.category = item.category || sourceLabel || existing.category;
+                }
                 const mergedSources = new Set(window.classifyWeakWordSources(existing));
                 mergedSources.add(srcTag);
                 existing.sourceType = srcTag;
@@ -226,7 +393,7 @@ window.recordWordsIntoWeakOutlinesVault = function(mistakeItems, sourceLabel, ex
             } else {
                 vault.unshift({
                     word: cleanWord,
-                    typed: item.typed || 'Omitted',
+                    typed: incomingTyped,
                     category: item.category || sourceLabel || (srcTag === 'pitman' ? 'Pitman Shorthand' : (srcTag === 'typing' ? 'Typing Test' : 'Audio Dictation')),
                     sourceType: srcTag,
                     sourceTypes: [srcTag],
@@ -574,7 +741,7 @@ window.recordCorrectWordsInWeakOutlinesVault = function(correctWordsList) {
         const todayStr = new Date().toLocaleDateString('en-IN', { day: '2-digit', month: 'short' });
         const uniqueLower = new Set(
             correctWordsList
-                .map(w => String(w || '').replace(/[^a-zA-Z0-9'-]/g, '').trim().toLowerCase())
+                .map(w => normalizeWeakVaultWord(w).toLowerCase())
                 .filter(w => w.length >= 2)
         );
         let changed = false;
@@ -672,7 +839,7 @@ window.describePitmanShorthandOutline = function(word) {
         return { word: w, position, svg, rules };
     };
 
-const WEAK_VAULT_SYNCED_HISTORY_KEY = 'rp_skill_weak_vault_synced_history_v2';
+const WEAK_VAULT_SYNCED_HISTORY_KEY = 'rp_skill_weak_vault_synced_history_v3';
 
 window.syncWeakVaultFromAudioAndPitmanHistory = function() {
         try {
@@ -691,7 +858,6 @@ window.syncWeakVaultFromAudioAndPitmanHistory = function() {
                 if (myIdLow && rUid) return rUid === myIdLow;
                 if (myEmailLow && rEmail) return rEmail === myEmailLow;
                 if (myMobileDigits && rMobile) return rMobile === myMobileDigits;
-                // Only trust rows without an explicit owner ID if they came directly from userHistory
                 return Boolean(fromOwnUserHistory && !rUid && !rEmail);
             };
 
@@ -713,7 +879,6 @@ window.syncWeakVaultFromAudioAndPitmanHistory = function() {
             } catch (e) {}
             const syncedSet = new Set(Array.isArray(syncedKeys) ? syncedKeys : []);
             const vault = window.getWeakOutlinesVault();
-            const normWord = (w) => String(w || '').replace(/[^a-zA-Z0-9'-]/g, '').trim();
             let vaultChanged = false;
             let keysChanged = false;
 
@@ -729,79 +894,70 @@ window.syncWeakVaultFromAudioAndPitmanHistory = function() {
                 const examName = String(rec.examName || rec.ExamName || rec.Title || '').trim();
                 const examLow = examName.toLowerCase();
                 const ruleTabLow = String(rec.evaluationRules?.tabType || rec.Type || rec.type || '').toLowerCase();
-                const isCbt = examLow.includes('cbt') || ruleTabLow === 'cbttest';
+                const isCbt = Boolean(rec.isCbtExam) || examLow.includes('cbt') || ruleTabLow === 'cbttest';
                 if (isCbt) continue;
 
                 const isPitman = examLow.includes('pitman') || ruleTabLow.includes('pitman');
-                const isAudio = !isPitman && (
-                    examLow.includes('audio') ||
-                    examLow.includes('dictation') ||
-                    examLow.includes('steno') ||
-                    examLow.includes('shorthand') ||
-                    examLow.includes('transcription') ||
-                    ruleTabLow.includes('audio') ||
-                    (!examLow.includes('typing') && !examLow.includes('learning'))
-                );
-                if (!isPitman && !isAudio) continue;
+                const isTyping = !isPitman && (examLow.includes('typing') || examLow.includes('learning') || ruleTabLow.includes('typing'));
+                const isAudio = !isPitman && !isTyping;
+                const srcTag = isPitman ? 'pitman' : (isTyping ? 'typing' : 'audio');
 
-                const recKey = String(
-                    rec.ID || rec.id || `${examName}|${rec.date || rec.Date || rec.Timestamp || ''}|${userText.length}|${refText.length}`
-                );
-                if (seenRecKey.has(recKey) || syncedSet.has(recKey)) continue;
+                const recKey = window.getCanonicalWeakVaultHistoryKey(rec);
+                if (!recKey || seenRecKey.has(recKey) || syncedSet.has(recKey)) continue;
                 seenRecKey.add(recKey);
                 syncedSet.add(recKey);
                 keysChanged = true;
 
-                const sourcePrefix = isPitman ? 'Pitman Test' : 'Audio Test';
+                const sourcePrefix = isPitman ? 'Pitman Test' : (isTyping ? 'Typing Test' : 'Audio Test');
                 const sourceLabel = examName ? `${sourcePrefix} · ${examName}` : sourcePrefix;
                 const dateLabel = String(rec.date || rec.Date || '').slice(0, 12) || new Date().toLocaleDateString('en-IN', { day: '2-digit', month: 'short' });
 
-                const refW = refText.split(/\s+/).filter(Boolean);
-                const typW = (userText && userText !== '-') ? userText.split(/\s+/).filter(Boolean) : [];
-                const typFreq = new Map();
-                typW.forEach(w => {
-                    const k = normWord(w).toLowerCase();
-                    if (k) typFreq.set(k, (typFreq.get(k) || 0) + 1);
-                });
-
-                refW.forEach((rw, idx) => {
-                    const clean = normWord(rw);
+                const { missed } = window.extractAccurateWeakWordsFromDiff(refText, userText);
+                missed.forEach(m => {
+                    const clean = normalizeWeakVaultWord(m.word);
                     const low = clean.toLowerCase();
-                    if (clean.length < 2) return;
-                    const rem = typFreq.get(low) || 0;
-                    if (rem > 0) {
-                        typFreq.set(low, rem - 1);
-                    } else {
-                        const typedAtPos = typW[idx] ? normWord(typW[idx]) : '';
-                        const existing = vault.find(v => String(v.word || '').toLowerCase() === low);
-                        if (existing) {
-                            const nextWrong = (Number(existing.wrongCount ?? existing.count) || 0) + 1;
-                            existing.count = nextWrong;
-                            existing.wrongCount = nextWrong;
-                            existing.typed = (typedAtPos && typedAtPos.toLowerCase() !== low) ? typedAtPos : (existing.typed || 'Omitted / Wrong');
-                            existing.category = sourceLabel;
-                            existing.lastSeen = dateLabel;
-                            existing.mastered = false;
-                        } else {
-                            vault.unshift({
-                                word: clean,
-                                typed: (typedAtPos && typedAtPos.toLowerCase() !== low) ? typedAtPos : 'Omitted / Wrong',
-                                category: sourceLabel,
-                                count: 1,
-                                wrongCount: 1,
-                                correctCount: 0,
-                                lastSeen: dateLabel,
-                                mastered: false
-                            });
+                    if (!clean || clean.length < 2) return;
+                    const incomingTyped = m.typed && m.typed.toLowerCase() !== low ? m.typed : 'Omitted';
+                    const existing = vault.find(v => String(v.word || '').toLowerCase() === low);
+                    if (existing) {
+                        const nextWrong = (Number(existing.wrongCount ?? existing.count) || 0) + 1;
+                        existing.count = nextWrong;
+                        existing.wrongCount = nextWrong;
+                        if (!_isGenericWeakTypedLabel(incomingTyped) || _isGenericWeakTypedLabel(existing.typed)) {
+                            existing.typed = incomingTyped;
                         }
-                        vaultChanged = true;
+                        const mergedSources = new Set(window.classifyWeakWordSources(existing));
+                        mergedSources.add(srcTag);
+                        existing.sourceType = srcTag;
+                        existing.sourceTypes = Array.from(mergedSources);
+                        if (!existing.category || existing.category === 'General' || existing.category === 'Steno') {
+                            existing.category = sourceLabel;
+                        }
+                        existing.lastSeen = dateLabel;
+                        existing.mastered = false;
+                        existing.ownerUserId = currentUid;
+                    } else {
+                        vault.unshift({
+                            word: clean,
+                            typed: incomingTyped,
+                            category: sourceLabel,
+                            sourceType: srcTag,
+                            sourceTypes: [srcTag],
+                            count: 1,
+                            wrongCount: 1,
+                            correctCount: 0,
+                            lastSeen: dateLabel,
+                            mastered: false,
+                            ownerUserId: currentUid
+                        });
                     }
+                    vaultChanged = true;
                 });
             }
 
             if (keysChanged) {
                 try {
-                    localStorage.setItem(scopedSyncedKey, JSON.stringify(Array.from(syncedSet).slice(-400)));
+                    localStorage.setItem(scopedSyncedKey, JSON.stringify(Array.from(syncedSet).slice(-500)));
                 } catch (e) {}
             }
             if (vaultChanged) {
@@ -809,6 +965,7 @@ window.syncWeakVaultFromAudioAndPitmanHistory = function() {
                     const scopedVaultKey = `${WEAK_VAULT_STORAGE_KEY}::${currentUid}`;
                     const taggedVault = vault.slice(0, 1000).map(item => (item && typeof item === 'object' ? { ...item, ownerUserId: currentUid } : item));
                     localStorage.setItem(scopedVaultKey, JSON.stringify(taggedVault));
+                    if (typeof syncUserCloudStateToBackend === 'function') syncUserCloudStateToBackend();
                 } catch (e) {}
             }
             return vault;

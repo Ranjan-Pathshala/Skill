@@ -11781,7 +11781,8 @@ function handleGetAdminLiveTestRanks(payload) {
     var examName = String(row.ExamName || '').toLowerCase().trim();
     var matched = false;
     if (selectedTest) {
-      if (liveTestId && examName.indexOf(liveTestId.toLowerCase()) !== -1) matched = true;
+      if (liveTestId && String(row.LiveTestID || '').trim() === liveTestId) matched = true;
+      else if (liveTestId && examName.indexOf(liveTestId.toLowerCase()) !== -1) matched = true;
       else if (targetTitle && examName.indexOf(targetTitle) !== -1) matched = true;
       else if (targetMatTitle && examName.indexOf(targetMatTitle) !== -1) {
         if (!startMs || isNaN(startMs)) {

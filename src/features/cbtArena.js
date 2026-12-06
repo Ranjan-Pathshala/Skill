@@ -1397,9 +1397,11 @@ export function submitCbtExam() {
       if (activeLiveTestObj) {
         liveResultDisplayMode = activeLiveTestObj.resultDisplayMode || 'immediate';
         if (liveResultDisplayMode === 'after_end' && activeLiveTestObj.endTime) {
-          liveResultPublishTimeMs = new Date(activeLiveTestObj.endTime).getTime();
+          const parsedEndMs = new Date(activeLiveTestObj.endTime).getTime();
+          liveResultPublishTimeMs = Number.isFinite(parsedEndMs) ? parsedEndMs : 0;
         } else if (liveResultDisplayMode === 'custom_time' && activeLiveTestObj.resultPublishTime) {
-          liveResultPublishTimeMs = new Date(activeLiveTestObj.resultPublishTime).getTime();
+          const parsedPubMs = new Date(activeLiveTestObj.resultPublishTime).getTime();
+          liveResultPublishTimeMs = Number.isFinite(parsedPubMs) ? parsedPubMs : 0;
         }
       }
 
@@ -1577,6 +1579,11 @@ export function submitCbtExam() {
       portalState.allTestHistoryList.unshift(cbtHistoryRecord);
       if (portalState.globalData && Array.isArray(portalState.globalData.history)) portalState.globalData.history.unshift(cbtHistoryRecord);
       if (portalState.globalData && Array.isArray(portalState.globalData.userHistory)) portalState.globalData.userHistory.unshift(cbtHistoryRecord);
+      if (activeLiveTestObj && typeof window.recordUserLiveTestAttempt === 'function') {
+        window.recordUserLiveTestAttempt(activeLiveTestObj, cbtHistoryRecord);
+        if (typeof window.renderLiveTestsEverywhere === 'function') window.renderLiveTestsEverywhere();
+        if (typeof window.renderDedicatedLiveTestsTab === 'function') window.renderDedicatedLiveTestsTab();
+      }
       if (typeof window.showTestSubmissionProgressOverlay === 'function') {
         window.showTestSubmissionProgressOverlay('Saving CBT Scorecard...', 80, 'Recording your performance & updating review logbook...');
       }

@@ -30,7 +30,6 @@ body.cbt-exam-fullscreen-lock header,
       body.cbt-exam-fullscreen-lock #cbt-result-container,
       body.cbt-exam-fullscreen-lock #cbttest-subview-switcher-bar,
       body.cbt-exam-fullscreen-lock #cbttest-header-banner,
-      body.cbt-exam-fullscreen-lock #cbttest-live-tests-strip,
       body.cbt-exam-fullscreen-lock #cbttest-catalog-section,
       body.cbt-exam-fullscreen-lock #cbt-scorecard-interface,
       body.cbt-exam-fullscreen-lock #batch-subscription-expiry-banner {
@@ -435,14 +434,12 @@ body.mobile-exam-focus-mode #active-test-modal #active-test-footer-bar .btn {
         font-size: 14px !important;
       }
 
-      /* Compact Mobile Test History: hide wide 10-column table, show 2-column compact card grid */
+      /* Always keep Test History in clean horizontally-scrollable table format on all viewports */
       .rp-history-desktop-table {
-        display: none !important;
-      }
-      .rp-history-mobile-grid {
-        display: grid !important;
-        grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
-        gap: 8px !important;
+        display: block !important;
+        width: 100%;
+        overflow-x: auto;
+        -webkit-overflow-scrolling: touch;
       }
 
       #batch-polls-list-container {
@@ -450,8 +447,43 @@ body.mobile-exam-focus-mode #active-test-modal #active-test-footer-bar .btn {
       }
     }
 
-    .rp-history-mobile-grid {
-      display: none;
+    .rp-history-desktop-table {
+      display: block;
+      width: 100%;
+      overflow-x: auto;
+      -webkit-overflow-scrolling: touch;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      background: var(--surface);
+    }
+    .rp-history-desktop-table table {
+      width: 100%;
+      min-width: 780px;
+      border-collapse: collapse;
+      font-size: 12.5px;
+      font-variant-numeric: tabular-nums;
+    }
+    .rp-history-desktop-table th {
+      text-align: left;
+      font-weight: 800;
+      font-size: 11.5px;
+      color: var(--secondary);
+      background: var(--background);
+      border-bottom: 1.5px solid var(--border);
+      padding: 10px 10px;
+      white-space: nowrap;
+    }
+    .rp-history-desktop-table td {
+      padding: 9px 10px;
+      border-bottom: 1px solid var(--border);
+      vertical-align: middle;
+      color: var(--text);
+    }
+    .rp-history-desktop-table tbody tr:last-child td {
+      border-bottom: none;
+    }
+    .rp-history-desktop-table tbody tr:hover {
+      background: rgba(37, 99, 235, 0.04);
     }
 
 .grid-cards > .card,

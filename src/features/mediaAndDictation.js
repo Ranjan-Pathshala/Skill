@@ -262,7 +262,9 @@ function _extractLiveMaterialDetails(foundMat, cat) {
       }
       const thumbUrl = _isLiveMediaUrlString(rawLogo)
         ? rawLogo
-        : (_isLiveMediaUrlString(rawThumb) ? rawThumb : (typeof getThumbnailUrl === 'function' ? getThumbnailUrl(foundMat) : ''));
+        : (c === 'pitman'
+            ? ''
+            : (_isLiveMediaUrlString(rawThumb) ? rawThumb : (typeof getThumbnailUrl === 'function' ? getThumbnailUrl(foundMat) : '')));
       return { passage, pitmanImageUrl, thumbUrl };
     }
 
@@ -1077,8 +1079,14 @@ function _resolveLiveTestCardMeta(lt) {
       const evalDuration = (ruleObj && (ruleObj.timeLimit || ruleObj.durationMinutes)) || (cat === 'cbttest' ? 60 : 10);
 
       let thumbUrl = '';
-      if (cat === 'pitman' && ov.pitmanImageUrl && _isLiveMediaUrlString(ov.pitmanImageUrl)) {
-        thumbUrl = typeof getUniversalUrl === 'function' ? getUniversalUrl(ov.pitmanImageUrl, 'image') : ov.pitmanImageUrl;
+      if (cat === 'pitman') {
+        // Pitman Live Test cards must show the uploaded Cover Logo / Portal Logo — NEVER expose the Pitman material shorthand plate photo!
+        const pitmanLogoCandidate = (lt && (lt.logoUrl || lt.LogoUrl))
+          || (foundMat && (foundMat.LogoUrl || foundMat.logoUrl))
+          || '';
+        if (pitmanLogoCandidate && _isLiveMediaUrlString(pitmanLogoCandidate)) {
+          thumbUrl = typeof getUniversalUrl === 'function' ? getUniversalUrl(pitmanLogoCandidate, 'image') : pitmanLogoCandidate;
+        }
       } else if (foundMat) {
         const ext = _extractLiveMaterialDetails(foundMat, cat);
         const rawThumbCandidate = foundMat.LogoUrl || foundMat.logoUrl || foundMat.thumbnailUrl || ext.thumbUrl || '';
@@ -1086,6 +1094,7 @@ function _resolveLiveTestCardMeta(lt) {
           ? (typeof getUniversalUrl === 'function' ? getUniversalUrl(rawThumbCandidate, 'image') : rawThumbCandidate)
           : (typeof getThumbnailUrl === 'function' ? getThumbnailUrl(foundMat) : '');
       }
+      const isDefaultLogo = !thumbUrl || thumbUrl === './logo.png';
       if (!thumbUrl) thumbUrl = './logo.png';
 
       let activePassage = '';
@@ -1111,7 +1120,7 @@ function _resolveLiveTestCardMeta(lt) {
         : 0;
       const totalMarks = (ruleObj && ruleObj.totalMarks) || (foundMat && foundMat.totalMarks) || 100;
 
-      return { thumbUrl, wordCount, strokeCount, questionCount, totalMarks, evalRuleName, evalDuration };
+      return { thumbUrl, isDefaultLogo, wordCount, strokeCount, questionCount, totalMarks, evalRuleName, evalDuration };
     }
 
 function _updateLiveTestCountdownsInPlace(rootEl, nowMs) {
@@ -1132,14 +1141,189 @@ function _updateLiveTestCountdownsInPlace(rootEl, nowMs) {
       });
     }
 
+const _RP_LIVE_TEST_ATTEMPTS_KEY = 'rp_live_test_attempts_v1';
+
+function _getLiveAttemptUserScopeKey() {
+      const cu = portalState.currentUser || {};
+      const uid = String(cu.userId || cu.UserID || cu.email || cu.Email || '').trim().toLowerCase();
+      return uid && uid !== 'guest' ? uid : '';
+    }
+
+function _readLocalLiveTestAttemptsMap() {
+      const scope = _getLiveAttemptUserScopeKey();
+      if (!scope) return {};
+      try {
+        const raw = localStorage.getItem(`${_RP_LIVE_TEST_ATTEMPTS_KEY}::${scope}`);
+        const parsed = raw ? JSON.parse(raw) : {};
+        return (parsed && typeof parsed === 'object') ? parsed : {};
+      } catch (e) {
+        return {};
+      }
+    }
+
+export function recordUserLiveTestAttempt(liveTestObj, recordPayload) {
+      if (!liveTestObj || !liveTestObj.id) return;
+      const scope = _getLiveAttemptUserScopeKey();
+      if (!scope) return;
+      try {
+        const map = _readLocalLiveTestAttemptsMap();
+        const ltId = String(liveTestObj.id).trim();
+        map[ltId] = {
+          liveTestId: ltId,
+          title: String(liveTestObj.title || recordPayload?.examName || recordPayload?.ExamName || 'Live Test'),
+          historyId: String(recordPayload?.historyId || recordPayload?.HistoryID || recordPayload?.ID || recordPayload?.id || ''),
+          marksObtained: recordPayload?.marksObtained ?? recordPayload?.MarksObtained ?? 0,
+          totalMarks: recordPayload?.totalMarks ?? recordPayload?.TotalMarks ?? 100,
+          netSpeed: recordPayload?.netSpeed ?? recordPayload?.NetSpeed ?? 0,
+          accuracyPercentage: recordPayload?.accuracyPercentage ?? recordPayload?.AccuracyPercentage ?? 0,
+          status: String(recordPayload?.status || recordPayload?.Status || 'SUBMITTED'),
+          isCbtExam: Boolean(recordPayload?.isCbtExam || String(liveTestObj.category || '').toLowerCase() === 'cbttest'),
+          submittedAtMs: Date.now()
+        };
+        localStorage.setItem(`${_RP_LIVE_TEST_ATTEMPTS_KEY}::${scope}`, JSON.stringify(map));
+      } catch (e) {}
+      try {
+        const dashStrip = document.getElementById('dashboard-live-tests-strip');
+        if (dashStrip) delete dashStrip.dataset.rpRenderSig;
+        const tabGrid = document.getElementById('dedicated-livetests-grid');
+        if (tabGrid) delete tabGrid.dataset.rpRenderSig;
+        renderLiveTestsEverywhere();
+      } catch (e) {}
+    }
+
+window.recordUserLiveTestAttempt = recordUserLiveTestAttempt;
+
+function _collectLiveTestParticipantsAndUserStatus(lt) {
+      if (!lt || !lt.id) return { attempted: false, userRecord: null, userRank: 0, totalParticipants: 0, participants: [] };
+      const cu = portalState.currentUser || {};
+      const myUid = String(cu.userId || cu.UserID || '').trim().toLowerCase();
+      const myEmail = String(cu.email || cu.Email || '').trim().toLowerCase();
+      const myName = String(cu.name || cu.Name || '').trim().toLowerCase();
+      const isCurrentUserRecord = (r) => {
+        if (!r || typeof r !== 'object') return false;
+        const rUid = String(r.UserID || r.userId || '').trim().toLowerCase();
+        const rEmail = String(r.Email || r.email || '').trim().toLowerCase();
+        const rName = String(r.UserName || r.userName || '').trim().toLowerCase();
+        if (myUid && rUid && rUid === myUid) return true;
+        if (myEmail && rEmail && rEmail === myEmail) return true;
+        if (myUid && !rUid && myName && rName && rName === myName) return true;
+        return false;
+      };
+
+      const rawHist = [
+        ...(Array.isArray(portalState.adminData?.history) ? portalState.adminData.history : []),
+        ...(Array.isArray(portalState.globalData?.history) ? portalState.globalData.history : []),
+        ...(Array.isArray(portalState.globalData?.userHistory) ? portalState.globalData.userHistory : []),
+        ...(Array.isArray(portalState.allTestHistoryList) ? portalState.allTestHistoryList : [])
+      ];
+      const seenIds = new Set();
+      const allHist = rawHist.filter(h => {
+        if (!h || typeof h !== 'object') return false;
+        const hid = String(h.HistoryID || h.historyId || h.ID || h.id || `${h.UserID || h.userId || ''}_${h.Timestamp || h.Date || h.date || ''}_${h.ExamName || h.examName || ''}`);
+        if (seenIds.has(hid)) return false;
+        seenIds.add(hid);
+        return true;
+      });
+
+      const sMs = lt.startTime ? new Date(lt.startTime).getTime() : 0;
+      const eMs = lt.endTime ? new Date(lt.endTime).getTime() : 0;
+      const startWinMs = sMs > 0 ? (sMs - 5 * 60000) : 0;
+      const endWinMs = eMs > 0 ? (eMs + 180 * 60000) : 0;
+      const contestTitleLower = String(lt.title || '').toLowerCase().trim();
+
+      const rawMatching = allHist.filter(h => {
+        if (lt.id && String(h.liveTestId || h.LiveTestID || '').trim() === String(lt.id).trim()) return true;
+        if (!contestTitleLower) return false;
+        const ex = String(h.ExamName || h.examName || h.TestTitle || h.passageTitle || '').toLowerCase();
+        if (!ex.includes(contestTitleLower)) return false;
+        if (startWinMs > 0 && endWinMs > 0) {
+          const ts = new Date(h.Timestamp || h.timestamp || h.Date || h.date || '').getTime();
+          if (!isNaN(ts) && (ts < startWinMs || ts > endWinMs)) return false;
+        }
+        return true;
+      });
+
+      const bestByUser = new Map();
+      rawMatching.forEach((r) => {
+        const uidKey = String(r.UserID || r.userId || r.Email || r.email || r.UserName || r.userName || Math.random()).trim().toLowerCase();
+        const curMarks = parseFloat(r.MarksObtained ?? r.marksObtained ?? 0) || 0;
+        const curWpm = parseFloat(r.NetSpeed ?? r.netSpeed ?? r.NetWPM ?? 0) || 0;
+        const curAcc = parseFloat(String(r.AccuracyPercentage ?? r.accuracyPercentage ?? r.Accuracy ?? 0).replace('%', '')) || 0;
+        const prev = bestByUser.get(uidKey);
+        if (!prev || curMarks > prev._m || (curMarks === prev._m && curWpm > prev._w) || (curMarks === prev._m && curWpm === prev._w && curAcc > prev._a)) {
+          bestByUser.set(uidKey, { ...r, _m: curMarks, _w: curWpm, _a: curAcc, _isMe: isCurrentUserRecord(r) });
+        }
+      });
+
+      // Merge local recorded attempt if not yet present in cloud/memory history
+      const localMap = _readLocalLiveTestAttemptsMap();
+      const localAttempt = localMap[String(lt.id).trim()] || null;
+      const hasMeInPool = Array.from(bestByUser.values()).some(v => v._isMe);
+      if (localAttempt && !hasMeInPool) {
+        const myKey = myUid || myEmail || 'me_local';
+        bestByUser.set(myKey, {
+          HistoryID: localAttempt.historyId,
+          UserID: cu.userId || cu.UserID || myKey,
+          UserName: cu.name || cu.Name || 'You',
+          ExamName: localAttempt.title || lt.title,
+          MarksObtained: localAttempt.marksObtained,
+          TotalMarks: localAttempt.totalMarks,
+          NetSpeed: localAttempt.netSpeed,
+          AccuracyPercentage: localAttempt.accuracyPercentage,
+          Status: localAttempt.status,
+          isCbtExam: localAttempt.isCbtExam,
+          liveTestId: lt.id,
+          _m: parseFloat(localAttempt.marksObtained || 0) || 0,
+          _w: parseFloat(localAttempt.netSpeed || 0) || 0,
+          _a: parseFloat(localAttempt.accuracyPercentage || 0) || 0,
+          _isMe: true,
+          _localOnly: true
+        });
+      }
+
+      const participants = Array.from(bestByUser.values()).sort((a, b) => {
+        if (b._m !== a._m) return b._m - a._m;
+        if (b._w !== a._w) return b._w - a._w;
+        return b._a - a._a;
+      });
+
+      const myIdx = participants.findIndex(p => p._isMe);
+      const userRecord = myIdx >= 0 ? participants[myIdx] : null;
+      return {
+        attempted: Boolean(userRecord || localAttempt),
+        userRecord,
+        userRank: myIdx >= 0 ? (myIdx + 1) : 0,
+        totalParticipants: participants.length,
+        participants
+      };
+    }
+
+window.openMyLiveTestScorecard = function(liveTestId) {
+      const list = getScheduledLiveTestsList();
+      const lt = list.find(x => String(x.id) === String(liveTestId));
+      if (!lt) return;
+      const ann = getLiveTestResultAnnouncementState(lt);
+      if (!ann.announced) {
+        showToast(`🔒 Result will be announced on ${ann.publishTimeLabel}.`);
+        return;
+      }
+      const status = _collectLiveTestParticipantsAndUserStatus(lt);
+      if (status.userRecord && !status.userRecord._localOnly && typeof window.openTestComparison === 'function') {
+        window.openTestComparison(status.userRecord);
+        return;
+      }
+      openLiveBatchMeritListModal(liveTestId);
+    };
+
 function _buildLiveTestListStructuralSig(items, nowMs, extraPrefix = '') {
       return extraPrefix + '|' + (items || []).map(lt => {
         const sMs = new Date(lt.startTime).getTime();
         const eMs = new Date(lt.endTime).getTime();
         const phase = nowMs < sMs ? 'up' : (nowMs < eMs ? 'live' : 'end');
         const ann = getLiveTestResultAnnouncementState(lt);
+        const stInfo = _collectLiveTestParticipantsAndUserStatus(lt);
         const ovSig = lt.customOverrides ? `${lt.customOverrides.wordFrom || ''}-${lt.customOverrides.wordTo || ''}-${(lt.customOverrides.passageText || '').length}` : '';
-        return `${lt.id}:${phase}:${ann.announced ? 1 : 0}:${lt.category}:${lt.title}:${lt.targetBatch}:${lt.evalRuleKey || ''}:${lt.materialId || ''}:${ovSig}`;
+        return `${lt.id}:${phase}:${ann.announced ? 1 : 0}:${stInfo.attempted ? 1 : 0}:${stInfo.userRank}/${stInfo.totalParticipants}:${lt.category}:${lt.title}:${lt.targetBatch}:${lt.evalRuleKey || ''}:${lt.materialId || ''}:${ovSig}`;
       }).join('||');
     }
 
@@ -1229,9 +1413,43 @@ export function renderDedicatedLiveTestsTab() {
 
         const meta = _resolveLiveTestCardMeta(lt);
         const announceState = getLiveTestResultAnnouncementState(lt);
+        const attemptStatus = _collectLiveTestParticipantsAndUserStatus(lt);
         let statusHtml = '';
+        let attemptResultBannerHtml = '';
         let actionHtml = '';
-        if (isLive) {
+
+        if (attemptStatus.attempted) {
+          statusHtml = `<span style="color:#059669; font-weight:800; font-size:11.5px;"><i class="fa-solid fa-circle-check"></i> Submitted (1/1 Attempt Used)</span>`;
+          if (announceState.announced) {
+            const ur = attemptStatus.userRecord || {};
+            const myMarks = ur.MarksObtained ?? ur.marksObtained ?? '-';
+            const myTotal = ur.TotalMarks ?? ur.totalMarks ?? meta.totalMarks ?? 100;
+            const myAcc = Number(ur._a ?? ur.AccuracyPercentage ?? ur.accuracyPercentage ?? 0).toFixed(1);
+            const myWpm = Number(ur._w ?? ur.NetSpeed ?? ur.netSpeed ?? 0).toFixed(1);
+            const rankBadgeText = attemptStatus.userRank > 0
+              ? `Live Rank #${attemptStatus.userRank} of ${attemptStatus.totalParticipants}`
+              : 'Evaluated';
+            attemptResultBannerHtml = `
+              <div style="margin-top:8px; padding:8px 10px; border-radius:9px; background:rgba(5,150,105,0.09); border:1px solid rgba(5,150,105,0.3); font-size:11.5px; color:var(--secondary); display:flex; flex-direction:column; gap:3px;">
+                <div class="mono-num" style="font-weight:800; color:#059669;"><i class="fa-solid fa-trophy"></i> ${escapeHtml(rankBadgeText)}</div>
+                <div class="mono-num" style="font-weight:700; color:var(--text-muted);">
+                  Score: <strong style="color:var(--secondary);">${escapeHtml(myMarks)}/${escapeHtml(myTotal)}</strong>${catLow !== 'cbttest' ? ` · Net: <strong>${escapeHtml(myWpm)} WPM</strong>` : ''} · Acc: <strong>${escapeHtml(myAcc)}%</strong>
+                </div>
+              </div>
+            `;
+            actionHtml = `
+              <button type="button" class="btn btn-primary btn-sm" style="background:#059669; border-color:#059669;" onclick="openLiveBatchMeritListModal('${lt.id}')"><i class="fa-solid fa-ranking-star"></i> View Live Result &amp; Rank</button>
+              ${ur && !ur._localOnly ? `<button type="button" class="btn btn-secondary btn-sm" onclick="openMyLiveTestScorecard('${lt.id}')"><i class="fa-solid fa-file-lines"></i> Scorecard</button>` : ''}
+            `;
+          } else {
+            attemptResultBannerHtml = `
+              <div style="margin-top:8px; padding:8px 10px; border-radius:9px; background:rgba(245,158,11,0.1); border:1px solid rgba(245,158,11,0.35); font-size:11.5px; color:#b45309; font-weight:700;">
+                <i class="fa-solid fa-calendar-check"></i> Result Announces On: <strong>${escapeHtml(announceState.publishTimeLabel)}</strong>
+              </div>
+            `;
+            actionHtml = `<button type="button" class="btn btn-secondary btn-sm" onclick="openLiveBatchMeritListModal('${lt.id}')"><i class="fa-solid fa-clock"></i> Result on ${escapeHtml(announceState.publishTimeLabel)}</button>`;
+          }
+        } else if (isLive) {
           const secsLeft = Math.max(0, Math.floor((eMs - nowMs) / 1000));
           const leftLabel = formatLiveTestCountdown(secsLeft);
           statusHtml = `<span class="mono-num" style="color:#dc2626; font-weight:800; font-size:11.5px;"><i class="fa-solid fa-circle" style="font-size:8px; margin-right:3px;"></i><span data-lt-countdown="${escapeHtml(lt.id)}" data-lt-mode="live" data-lt-target-ms="${eMs}" data-lt-prefix="LIVE • " data-lt-suffix="">LIVE • ${leftLabel}</span></span>`;
@@ -1239,7 +1457,7 @@ export function renderDedicatedLiveTestsTab() {
             <button type="button" class="btn btn-danger btn-sm" onclick="launchScheduledLiveTest('${lt.id}')"><i class="fa-solid fa-bolt"></i> Start Live Test</button>
             ${announceState.announced
               ? `<button type="button" class="btn btn-secondary btn-sm" onclick="openLiveBatchMeritListModal('${lt.id}')"><i class="fa-solid fa-ranking-star"></i> Live Test Ranks</button>`
-              : `<button type="button" class="btn btn-secondary btn-sm" style="opacity:0.75;" onclick="openLiveBatchMeritListModal('${lt.id}')" title="Ranks unlock after result announcement"><i class="fa-solid fa-lock"></i> Ranks After Result</button>`}
+              : `<button type="button" class="btn btn-secondary btn-sm" style="opacity:0.8;" onclick="openLiveBatchMeritListModal('${lt.id}')" title="Result announces on ${escapeHtml(announceState.publishTimeLabel)}"><i class="fa-solid fa-clock"></i> Result: ${escapeHtml(announceState.publishTimeLabel)}</button>`}
           `;
         } else if (isUp) {
           const secsUntil = Math.max(1, Math.floor((sMs - nowMs) / 1000));
@@ -1250,7 +1468,7 @@ export function renderDedicatedLiveTestsTab() {
           statusHtml = `<span style="color:var(--text-muted); font-weight:700; font-size:11.5px;">🛑 Window Closed</span>`;
           actionHtml = announceState.announced
             ? `<button type="button" class="btn btn-primary btn-sm" style="background:#059669; border-color:#059669;" onclick="openLiveBatchMeritListModal('${lt.id}')"><i class="fa-solid fa-trophy"></i> View Live Test Ranks</button>`
-            : `<button type="button" class="btn btn-secondary btn-sm" onclick="openLiveBatchMeritListModal('${lt.id}')"><i class="fa-solid fa-clock"></i> Result Pending (${escapeHtml(announceState.publishTimeLabel)})</button>`;
+            : `<button type="button" class="btn btn-secondary btn-sm" onclick="openLiveBatchMeritListModal('${lt.id}')"><i class="fa-solid fa-clock"></i> Result Announces ${escapeHtml(announceState.publishTimeLabel)}</button>`;
         }
 
         const batchText = (!lt.targetBatch || lt.targetBatch === 'ALL') ? 'All-India Open' : `Batch: ${lt.targetBatch}`;
@@ -1265,10 +1483,10 @@ export function renderDedicatedLiveTestsTab() {
           `;
 
         return `
-          <div style="background:var(--surface); border:1px solid ${isLive ? 'rgba(220,38,38,0.45)' : 'var(--border)'}; border-top:3px solid ${isLive ? '#dc2626' : catMeta.color}; border-radius:14px; overflow:hidden; display:flex; flex-direction:column; justify-content:space-between; box-shadow:var(--shadow-sm);">
+          <div style="background:var(--surface); border:1px solid ${attemptStatus.attempted ? 'rgba(5,150,105,0.45)' : (isLive ? 'rgba(220,38,38,0.45)' : 'var(--border)')}; border-top:3px solid ${attemptStatus.attempted ? '#059669' : (isLive ? '#dc2626' : catMeta.color)}; border-radius:14px; overflow:hidden; display:flex; flex-direction:column; justify-content:space-between; box-shadow:var(--shadow-sm);">
             <div>
               <div style="position:relative; height:118px; width:100%; background:${catMeta.bg}; overflow:hidden; border-bottom:1px solid var(--border);">
-                <img src="${escapeHtml(meta.thumbUrl)}" alt="${escapeHtml(lt.title)}" referrerpolicy="no-referrer" style="width:100%; height:100%; object-fit:cover; display:block;" onerror="this.onerror=null; this.src='./logo.png'; this.style.objectFit='contain'; this.style.padding='16px';">
+                <img src="${escapeHtml(meta.thumbUrl)}" alt="${escapeHtml(lt.title)}" referrerpolicy="no-referrer" style="width:100%; height:100%; object-fit:${meta.isDefaultLogo ? 'contain' : 'cover'}; ${meta.isDefaultLogo ? 'padding:14px;' : ''} display:block;" onerror="this.onerror=null; this.src='./logo.png'; this.style.objectFit='contain'; this.style.padding='16px';">
                 <span style="position:absolute; top:8px; left:8px; background:rgba(15,23,42,0.82); color:#fff; font-size:10.5px; font-weight:800; padding:3px 8px; border-radius:7px; backdrop-filter:blur(4px);"><i class="fa-solid ${catMeta.icon}"></i> ${catMeta.label}</span>
                 <span style="position:absolute; bottom:8px; right:8px; background:rgba(15,23,42,0.84); color:#fde68a; font-size:10.5px; font-weight:800; padding:3px 8px; border-radius:7px; backdrop-filter:blur(4px); max-width:85%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;"><i class="fa-solid fa-scale-balanced"></i> ${escapeHtml(meta.evalRuleName)}</span>
               </div>
@@ -1285,6 +1503,7 @@ export function renderDedicatedLiveTestsTab() {
                 <div style="font-size:11.5px; color:var(--text-muted); display:flex; align-items:center; gap:6px;">
                   <i class="fa-regular fa-clock"></i> ${new Date(sMs).toLocaleString([], { month:'short', day:'numeric', hour:'2-digit', minute:'2-digit' })} → ${new Date(eMs).toLocaleTimeString([], { hour:'2-digit', minute:'2-digit' })}
                 </div>
+                ${attemptResultBannerHtml}
               </div>
             </div>
             <div style="display:flex; gap:8px; flex-wrap:wrap; padding:10px 14px; border-top:1px solid var(--border); background:var(--background);">${actionHtml}</div>
@@ -1324,9 +1543,22 @@ export function renderLiveTestsEverywhere() {
           const catLow = normalizeLiveTestCategoryKey(lt.category || lt.type, lt);
 
           const announceState = getLiveTestResultAnnouncementState(lt);
+          const attemptStatus = _collectLiveTestParticipantsAndUserStatus(lt);
           let timeBadge = '';
           let actionBtn = '';
-          if (isUpcoming) {
+          if (attemptStatus.attempted) {
+            if (announceState.announced) {
+              const ur = attemptStatus.userRecord || {};
+              const myMarks = ur.MarksObtained ?? ur.marksObtained ?? '-';
+              const myTotal = ur.TotalMarks ?? ur.totalMarks ?? meta.totalMarks ?? 100;
+              const rankText = attemptStatus.userRank > 0 ? `Rank #${attemptStatus.userRank}/${attemptStatus.totalParticipants}` : 'Evaluated';
+              timeBadge = `<span class="mono-num" style="color:#059669; font-size:11.5px; font-weight:800;"><i class="fa-solid fa-circle-check"></i> Submitted · ${escapeHtml(rankText)} · ${escapeHtml(myMarks)}/${escapeHtml(myTotal)}</span>`;
+              actionBtn = `<div style="display:flex; gap:6px; flex-wrap:wrap;"><button class="btn btn-primary btn-sm" style="background:#059669; border-color:#059669;" onclick="openLiveBatchMeritListModal('${lt.id}')"><i class="fa-solid fa-trophy"></i> Live Result &amp; Rank</button>${ur && !ur._localOnly ? `<button class="btn btn-secondary btn-sm" onclick="openMyLiveTestScorecard('${lt.id}')">Scorecard</button>` : ''}</div>`;
+            } else {
+              timeBadge = `<span style="color:#b45309; font-size:11.5px; font-weight:800;"><i class="fa-solid fa-circle-check"></i> Submitted · Result Announces: ${escapeHtml(announceState.publishTimeLabel)}</span>`;
+              actionBtn = `<button class="btn btn-secondary btn-sm" onclick="openLiveBatchMeritListModal('${lt.id}')"><i class="fa-solid fa-calendar-check"></i> Result Date</button>`;
+            }
+          } else if (isUpcoming) {
             const secsUntil = Math.max(1, Math.floor((sMs - nowMs) / 1000));
             timeBadge = `<span class="mono-num" style="color:#b45309; font-size:11.5px; font-weight:700;" data-lt-countdown="${escapeHtml(lt.id)}" data-lt-mode="upcoming" data-lt-target-ms="${sMs}" data-lt-prefix="⏳ Starts in " data-lt-suffix="">⏳ Starts in ${formatLiveTestCountdown(secsUntil)}</span>`;
             actionBtn = `<button class="btn btn-primary btn-sm" style="background:#d97706; border-color:#d97706;" onclick="openLiveBatchContestLobby('${lt.id}')"><i class="fa-solid fa-hourglass-start"></i> Enter Lobby</button>`;
@@ -1338,7 +1570,7 @@ export function renderLiveTestsEverywhere() {
             timeBadge = `<span style="color:var(--text-muted); font-size:11.5px; font-weight:700;">Ended (${new Date(eMs).toLocaleTimeString([], {hour:'2-digit', minute:'2-digit'})})</span>`;
             actionBtn = announceState.announced
               ? `<button class="btn btn-primary btn-sm" style="background:#059669; border-color:#059669;" onclick="openLiveBatchMeritListModal('${lt.id}')"><i class="fa-solid fa-medal"></i> View Live Test Ranks</button>`
-              : `<button class="btn btn-secondary btn-sm" onclick="openLiveBatchMeritListModal('${lt.id}')"><i class="fa-solid fa-clock"></i> Result Pending</button>`;
+              : `<button class="btn btn-secondary btn-sm" onclick="openLiveBatchMeritListModal('${lt.id}')"><i class="fa-solid fa-clock"></i> Result: ${escapeHtml(announceState.publishTimeLabel)}</button>`;
           }
 
           const batchText = (!lt.targetBatch || lt.targetBatch === 'ALL') ? 'All-India Open' : `Batch: ${lt.targetBatch}`;
@@ -1347,9 +1579,9 @@ export function renderLiveTestsEverywhere() {
             : `${meta.wordCount.toLocaleString()} Words · ${meta.strokeCount.toLocaleString()} Strokes`;
           const catBadgeLabel = catLow === 'pitman' ? 'PITMAN' : (catLow === 'typingtest' ? 'TYPING' : (catLow ? catLow.toUpperCase() : 'LIVE TEST'));
           return `
-            <div style="background:var(--surface); border:1px solid ${isLiveNow ? 'rgba(220,38,38,0.45)' : 'var(--border)'}; border-left:4px solid ${isLiveNow ? '#dc2626' : (isUpcoming ? '#d97706' : '#64748b')}; border-radius:10px; padding:10px 12px; display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:10px;">
+            <div style="background:var(--surface); border:1px solid ${attemptStatus.attempted ? 'rgba(5,150,105,0.45)' : (isLiveNow ? 'rgba(220,38,38,0.45)' : 'var(--border)')}; border-left:4px solid ${attemptStatus.attempted ? '#059669' : (isLiveNow ? '#dc2626' : (isUpcoming ? '#d97706' : '#64748b'))}; border-radius:10px; padding:10px 12px; display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:10px;">
               <div style="display:flex; align-items:center; gap:10px; min-width:0; flex:1;">
-                <img src="${escapeHtml(meta.thumbUrl)}" alt="${escapeHtml(lt.title)}" referrerpolicy="no-referrer" style="width:46px; height:46px; border-radius:8px; object-fit:cover; border:1px solid var(--border); flex-shrink:0; background:#fff;" onerror="this.onerror=null; this.src='./logo.png';">
+                <img src="${escapeHtml(meta.thumbUrl)}" alt="${escapeHtml(lt.title)}" referrerpolicy="no-referrer" style="width:46px; height:46px; border-radius:8px; object-fit:${meta.isDefaultLogo ? 'contain' : 'cover'}; ${meta.isDefaultLogo ? 'padding:4px;' : ''} border:1px solid var(--border); flex-shrink:0; background:#fff;" onerror="this.onerror=null; this.src='./logo.png';">
                 <div style="display:flex; flex-direction:column; gap:3px; min-width:0;">
                   <div style="display:flex; align-items:center; gap:7px; flex-wrap:wrap;">
                     <span class="subtab-badge">${escapeHtml(catBadgeLabel)}</span>
@@ -1392,12 +1624,6 @@ export function renderLiveTestsEverywhere() {
 
       renderStripWithoutBlink(document.getElementById('dashboard-live-tests-strip'), list, 'dash');
 
-      ['audio', 'pitman', 'typingtest', 'cbttest'].forEach(cat => {
-        const el = document.getElementById(`${cat}-live-tests-strip`);
-        const catItems = list.filter(item => normalizeLiveTestCategoryKey(item.category || item.type, item) === cat);
-        renderStripWithoutBlink(el, catItems, `strip:${cat}`);
-      });
-
       if (portalState.activeTab === 'livetests') {
         renderDedicatedLiveTestsTab();
       }
@@ -1430,7 +1656,7 @@ export function renderLiveTestsEverywhere() {
             }
             return;
           }
-          const activeTabs = ['dashboard', 'livetests', 'audio', 'pitman', 'typingtest', 'cbttest'];
+          const activeTabs = ['dashboard', 'livetests'];
           if (activeTabs.includes(portalState.activeTab)) {
             renderLiveTestsEverywhere();
           } else {
@@ -1536,6 +1762,8 @@ export function checkAndRenderLiveTestAutoReminders(preFilteredList = null) {
   for (let i = 0; i < eligible.length; i++) {
     const lt = eligible[i];
     if (!lt || !lt.id || !lt.startTime || !lt.endTime) continue;
+    // Do not show "Start Exam Now" reminder if user already submitted this Live Test
+    if (_collectLiveTestParticipantsAndUserStatus(lt).attempted) continue;
     const remMins = lt.autoReminderMinutes !== undefined && lt.autoReminderMinutes !== null
       ? Number(lt.autoReminderMinutes)
       : 15;
@@ -1727,25 +1955,27 @@ function getLiveTestResultAnnouncementState(lt) {
       const nowMs = Date.now();
       const sMs = lt && lt.startTime ? new Date(lt.startTime).getTime() : 0;
       const eMs = lt && lt.endTime ? new Date(lt.endTime).getTime() : 0;
-      const mode = String((lt && lt.resultDisplayMode) || 'after_end').toLowerCase();
+      const mode = String((lt && lt.resultDisplayMode) || 'immediate').toLowerCase();
       let publishMs = eMs;
+      let isImmediate = false;
       if ((mode === 'custom_time' || mode === 'custom') && lt && lt.resultPublishTime) {
         const customMs = new Date(lt.resultPublishTime).getTime();
         if (!isNaN(customMs) && customMs > 0) publishMs = customMs;
       } else if (mode === 'after_end') {
         publishMs = eMs;
       } else if (mode === 'immediate') {
-        // Live Test rank list unlocks only once the live test window finishes (or Admin explicitly marks announced)
-        publishMs = eMs;
+        isImmediate = true;
+        publishMs = sMs > 0 ? sMs : 0;
       }
       const announced = Boolean(
-        (lt && lt.resultAnnounced === true)
+        isImmediate
+        || (lt && lt.resultAnnounced === true)
         || (publishMs > 0 && nowMs >= publishMs)
       );
       const publishTimeLabel = publishMs > 0
-        ? new Date(publishMs).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })
-        : 'Result Announcement';
-      return { announced, publishMs, publishTimeLabel, startMs: sMs, endMs: eMs };
+        ? new Date(publishMs).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })
+        : 'Immediately After Submission';
+      return { announced, isImmediate, publishMs, publishTimeLabel, startMs: sMs, endMs: eMs };
     }
 
 function resolveLiveTestEvaluationRuleKey(lt) {
@@ -1772,6 +2002,18 @@ export async function launchScheduledLiveTest(liveTestId) {
       const lt = normalizeScheduledLiveTestRecord(rawLt);
       if (!lt) {
         showToast('Scheduled Live Test not found.');
+        return;
+      }
+      // Strict single-attempt enforcement: once submitted, user cannot take this Live Test again!
+      const existingAttempt = _collectLiveTestParticipantsAndUserStatus(lt);
+      if (existingAttempt.attempted) {
+        const ann = getLiveTestResultAnnouncementState(lt);
+        if (ann.announced) {
+          showToast('✅ You have already submitted this Live Test. Showing your Live Result & Rank.');
+        } else {
+          showToast(`✅ You have already submitted this Live Test. Result announces on ${ann.publishTimeLabel}.`);
+        }
+        openLiveBatchMeritListModal(lt.id);
         return;
       }
       const nowMs = Date.now();
@@ -1936,7 +2178,7 @@ export async function launchScheduledLiveTest(liveTestId) {
 if (window._liveTestsRefreshIntervalId) clearInterval(window._liveTestsRefreshIntervalId);
 
 window._liveTestsRefreshIntervalId = setInterval(() => {
-      if (portalState.currentUser && !document.hidden && !window._rpLiveTestSecondTicker && ['dashboard', 'livetests', 'audio', 'pitman', 'typingtest', 'cbttest', 'admin'].includes(portalState.activeTab)) {
+      if (portalState.currentUser && !document.hidden && !window._rpLiveTestSecondTicker && ['dashboard', 'livetests', 'admin'].includes(portalState.activeTab)) {
         renderLiveTestsEverywhere();
       }
     }, 5000);
@@ -4455,18 +4697,25 @@ window.__rpWordPauseState = {
     };
 
 function _computeWordRangeAudioWindow(audioEl, fromW, toW, totalWords) {
-      if (!audioEl || !isFinite(audioEl.duration) || audioEl.duration <= 0.5 || !totalWords || totalWords <= 0) {
-        return null;
-      }
+      if (!totalWords || totalWords <= 0) return null;
+      const safeFrom = Math.max(1, Math.min(totalWords, Number(fromW) || 1));
+      const safeTo = Math.max(safeFrom, Math.min(totalWords, Number(toW) || totalWords));
       const b = _getActiveAudioBoundsForBar(audioEl);
       const baseStart = b.baseStart || 0;
+      const hasRealDur = Boolean(audioEl && isFinite(audioEl.duration) && audioEl.duration > 0.5);
+      if (!hasRealDur) {
+        // Fallback estimate when audio metadata duration is still unavailable (never default to 0 when safeFrom > 1!)
+        const refWpm = Math.max(40, Math.min(240, Number(window.detectedSourceAudioBaseWpm || currentDictationWpm || 80)));
+        const estBaseDur = Math.max(5, (totalWords / refWpm) * 60);
+        const startSec = baseStart + ((safeFrom - 1) / totalWords) * estBaseDur;
+        const endSec = baseStart + (safeTo / totalWords) * estBaseDur;
+        return { baseStart, baseEnd: baseStart + estBaseDur, baseDur: estBaseDur, startSec, endSec, safeFrom, safeTo, isEstimated: true };
+      }
       const baseEnd = (b.baseEnd !== null && isFinite(b.baseEnd) && b.baseEnd > baseStart) ? b.baseEnd : audioEl.duration;
       const baseDur = Math.max(0.5, baseEnd - baseStart);
-      const safeFrom = Math.max(1, Math.min(totalWords, fromW));
-      const safeTo = Math.max(safeFrom, Math.min(totalWords, toW));
       const startSec = baseStart + ((safeFrom - 1) / totalWords) * baseDur;
       const endSec = Math.min(baseEnd, baseStart + (safeTo / totalWords) * baseDur);
-      return { baseStart, baseEnd, baseDur, startSec, endSec, safeFrom, safeTo };
+      return { baseStart, baseEnd, baseDur, startSec, endSec, safeFrom, safeTo, isEstimated: false };
     }
 
 function _getWordControlBounds() {
@@ -4571,20 +4820,36 @@ function startWordPauseYouTubeTimer() {
 function bindWordPauseToHtml5Audio(audioEl) {
       if (!audioEl || audioEl.dataset.rpWordPauseBound === 'true') return;
       audioEl.dataset.rpWordPauseBound = 'true';
+      const enforceWordRangeSeekOnElement = (forceIfBeforeStart = true) => {
+        const st = window.__rpWordPauseState;
+        if (!st) return;
+        const total = _getActiveMasterWordsList().length;
+        const fromW = Math.max(1, Number(st.fromWord || 1));
+        const toW = st.toWord > 0 ? Math.min(total || st.toWord, st.toWord) : (st.targetWords > 0 ? Math.min(total, fromW + Math.max(1, st.targetWords) - 1) : total);
+        const isPartial = total > 0 && (fromW > 1 || (toW > 0 && toW < total));
+        if (isPartial && total > 0) {
+          const win = _computeWordRangeAudioWindow(audioEl, fromW, toW, total);
+          if (win) {
+            st.startAtSec = win.startSec;
+            st.stopAtSec = win.endSec;
+            if (forceIfBeforeStart && win.startSec > 0.2 && audioEl.readyState >= 1 && (audioEl.currentTime < win.startSec - 0.35 || audioEl.currentTime > win.endSec + 0.35)) {
+              try { audioEl.currentTime = win.startSec; } catch (_seekErr) {}
+            }
+            st.lastAudioTime = audioEl.currentTime;
+          }
+        }
+      };
+      audioEl.addEventListener('loadedmetadata', () => enforceWordRangeSeekOnElement(true));
+      audioEl.addEventListener('canplay', () => enforceWordRangeSeekOnElement(true));
       audioEl.addEventListener('play', () => {
         const st = window.__rpWordPauseState;
         if (!st) return;
         st.lastAudioTime = audioEl.currentTime;
-        const total = _getActiveMasterWordsList().length;
-        if ((st.targetWords > 0 || (st.toWord > 0 && st.toWord < total)) && total > 0 && st.stopAtSec === null) {
-          const toW = st.toWord > 0 ? st.toWord : Math.min(total, (st.fromWord || 1) + Math.max(1, st.targetWords) - 1);
-          const win = _computeWordRangeAudioWindow(audioEl, st.fromWord || 1, toW, total);
-          if (win) {
-            st.startAtSec = win.startSec;
-            st.stopAtSec = win.endSec;
-          }
-        }
+        enforceWordRangeSeekOnElement(true);
         updateDictationWordPauseStatusUI();
+      });
+      audioEl.addEventListener('playing', () => {
+        enforceWordRangeSeekOnElement(true);
       });
       audioEl.addEventListener('seeked', () => {
         const st = window.__rpWordPauseState;
@@ -4593,7 +4858,17 @@ function bindWordPauseToHtml5Audio(audioEl) {
       audioEl.addEventListener('timeupdate', () => {
         const st = window.__rpWordPauseState;
         if (!st || audioEl.paused) return;
-        const cur = audioEl.currentTime;
+        let cur = audioEl.currentTime;
+
+        // Re-compute window if duration just became available and enforce startAtSec before playing from 00:00
+        if (st.fromWord > 1 && (st.startAtSec === null || !isFinite(st.startAtSec))) {
+          enforceWordRangeSeekOnElement(true);
+          cur = audioEl.currentTime;
+        }
+        if (st.startAtSec !== null && isFinite(st.startAtSec) && st.startAtSec > 0.5 && cur < st.startAtSec - 0.5) {
+          try { audioEl.currentTime = st.startAtSec; } catch (_e) {}
+          return;
+        }
 
         // Path A: Exact passage-to-audio timestamp stop (used whenever passage text + audio duration exist)
         if (st.stopAtSec !== null && isFinite(st.stopAtSec) && st.stopAtSec > 0) {
@@ -4793,10 +5068,13 @@ window.updateDictationClipDurationDisplay = function(audioElArg) {
       const scrubEl = document.getElementById('stenoshala-trimmed-scrub-bar');
       const fillEl = document.getElementById('stenoshala-trimmed-scrub-fill');
       const snapHintEl = document.getElementById('stenoshala-snap-range-hint');
+      const statePillEl = document.getElementById('rp-dictation-player-state-pill');
+      const liveSpeedReadoutEl = document.getElementById('rp-live-locked-speed-badge');
       const fmt = (s) => (typeof window.formatMediaClipSec === 'function' ? window.formatMediaClipSec(s) : `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`);
 
       const voiceMode = document.getElementById('tts-voice-mode-select')?.value || 'cloud_url';
-      const isTtsActive = Boolean(('speechSynthesis' in window) && (window.speechSynthesis.speaking || voiceMode === 'human' || voiceMode === 'computer'));
+      const usingTtsFallback = Boolean(audioEl && audioEl.dataset.useTtsFallback === 'true');
+      const isTtsActive = Boolean(('speechSynthesis' in window) && (window.speechSynthesis.speaking || voiceMode === 'human' || voiceMode === 'computer' || usingTtsFallback));
       const vp = window.__rpDictationVirtualProgress;
       const nowMs = Date.now();
       const dtSec = vp.lastTickMs > 0 ? Math.min(1.0, Math.max(0, (nowMs - vp.lastTickMs) / 1000)) : 0;
@@ -4808,7 +5086,7 @@ window.updateDictationClipDurationDisplay = function(audioElArg) {
         : (portalState.currentReferenceText || '').trim().split(/\s+/).filter(Boolean).length);
       const baseWpm = Math.max(40, Number(window.detectedSourceAudioBaseWpm || 80));
       const activeWpm = Math.max(40, Math.min(250, Number(currentDictationWpm || 80)));
-      const effectiveRate = (audioEl && Number(audioEl.playbackRate) > 0.2)
+      const effectiveRate = (audioEl && !usingTtsFallback && Number(audioEl.playbackRate) > 0.2)
         ? Number(audioEl.playbackRate)
         : Math.max(0.35, Math.min(3.5, activeWpm / baseWpm));
       const estimatedTotalSec = Math.max(5, (wordsLen / activeWpm) * 60);
@@ -4817,13 +5095,24 @@ window.updateDictationClipDurationDisplay = function(audioElArg) {
       let totalDur = null;
       let displayCur = 0;
       let displayTotal = null;
+      let playerStateLabel = 'Ready';
+      let playerStateColor = '#64748b';
 
-      if (isTtsActive && (!audioEl || audioEl.paused)) {
+      if (isTtsActive && (!audioEl || audioEl.paused || usingTtsFallback)) {
         vp.mode = 'tts';
-        // Dynamically re-adjust total duration whenever WPM or word range changes
         vp.totalSec = estimatedTotalSec;
-        if ('speechSynthesis' in window && window.speechSynthesis.speaking && !window.speechSynthesis.paused) {
+        const ttsSpeaking = Boolean('speechSynthesis' in window && window.speechSynthesis.speaking);
+        const ttsPaused = Boolean('speechSynthesis' in window && window.speechSynthesis.paused);
+        if (ttsSpeaking && !ttsPaused) {
           vp.elapsedSec = Math.min(vp.totalSec, (vp.elapsedSec || 0) + dtSec);
+          playerStateLabel = 'Playing';
+          playerStateColor = '#16a34a';
+        } else if (ttsPaused) {
+          playerStateLabel = 'Paused';
+          playerStateColor = '#d97706';
+        } else if ((vp.elapsedSec || 0) >= vp.totalSec - 0.5 && vp.elapsedSec > 0) {
+          playerStateLabel = 'Completed';
+          playerStateColor = '#2563eb';
         }
         curRel = vp.elapsedSec || 0;
         totalDur = vp.totalSec;
@@ -4850,7 +5139,8 @@ window.updateDictationClipDurationDisplay = function(audioElArg) {
           }
           curRel = vp.elapsedSec || 0;
         }
-        // Adjust visible elapsed & total time snap according to playback speed rate
+        playerStateLabel = window.__rpYtDictationPlaying ? 'Playing' : ((curRel > 0.5) ? 'Paused' : 'Ready');
+        playerStateColor = window.__rpYtDictationPlaying ? '#16a34a' : ((curRel > 0.5) ? '#d97706' : '#64748b');
         displayCur = curRel / ytRate;
         displayTotal = totalDur !== null ? (totalDur / ytRate) : null;
       } else {
@@ -4858,7 +5148,7 @@ window.updateDictationClipDurationDisplay = function(audioElArg) {
         const b = _getActiveAudioBoundsForBar(audioEl);
         let rangeStartRaw = b.startSec;
         let rangeSpanRaw = b.clipDuration;
-        if (rangeInfo && rangeInfo.isPartialRange && rangeInfo.total > 0 && audioEl && isFinite(audioEl.duration) && audioEl.duration > 0.5) {
+        if (rangeInfo && rangeInfo.isPartialRange && rangeInfo.total > 0) {
           const win = _computeWordRangeAudioWindow(audioEl, rangeInfo.fromW, rangeInfo.toW, rangeInfo.total);
           if (win) {
             rangeStartRaw = win.startSec;
@@ -4867,12 +5157,32 @@ window.updateDictationClipDurationDisplay = function(audioElArg) {
         }
         curRel = audioEl ? Math.max(0, (audioEl.currentTime || 0) - rangeStartRaw) : 0;
         totalDur = rangeSpanRaw;
-        if ((!totalDur || !isFinite(totalDur)) && audioEl && !audioEl.paused && curRel > 0) {
-          totalDur = Math.max(estimatedTotalSec * effectiveRate, curRel + 5);
+        if (!totalDur || !isFinite(totalDur) || totalDur <= 0) {
+          totalDur = Math.max(estimatedTotalSec * effectiveRate, curRel + 1);
         }
-        // Adjust visible elapsed & total time snap proportionally to current playback speed!
+        if (audioEl) {
+          if (!audioEl.paused && !audioEl.ended) {
+            playerStateLabel = audioEl.readyState < 3 ? 'Buffering...' : 'Playing';
+            playerStateColor = audioEl.readyState < 3 ? '#0284c7' : '#16a34a';
+          } else if (audioEl.ended || (window.__rpWordPauseState && window.__rpWordPauseState.pausedAtLimit)) {
+            playerStateLabel = 'Completed';
+            playerStateColor = '#2563eb';
+          } else if (curRel > 0.5) {
+            playerStateLabel = 'Paused';
+            playerStateColor = '#d97706';
+          }
+        }
         displayCur = curRel / effectiveRate;
-        displayTotal = (totalDur !== null && isFinite(totalDur) && totalDur > 0) ? (totalDur / effectiveRate) : null;
+        displayTotal = (totalDur !== null && isFinite(totalDur) && totalDur > 0) ? (totalDur / effectiveRate) : estimatedTotalSec;
+      }
+
+      if (window.__rpPreBeepInProgress) {
+        playerStateLabel = 'Starting...';
+        playerStateColor = '#d97706';
+      }
+
+      if (liveSpeedReadoutEl) {
+        liveSpeedReadoutEl.textContent = `Speed: ${activeWpm} WPM`;
       }
 
       if (snapHintEl) {
@@ -4884,20 +5194,28 @@ window.updateDictationClipDurationDisplay = function(audioElArg) {
         }
       }
 
-      const clampedDisplayRel = (displayTotal !== null && isFinite(displayTotal)) ? Math.min(displayCur, displayTotal) : displayCur;
+      const effDisplayTotal = (displayTotal !== null && isFinite(displayTotal) && displayTotal > 0) ? displayTotal : estimatedTotalSec;
+      const clampedDisplayRel = Math.min(Math.max(0, displayCur), effDisplayTotal);
       if (clockEl) clockEl.textContent = fmt(clampedDisplayRel);
-      if (totalEl) totalEl.textContent = (displayTotal !== null && isFinite(displayTotal) && displayTotal > 0) ? fmt(displayTotal) : fmt(estimatedTotalSec);
+      if (totalEl) totalEl.textContent = fmt(effDisplayTotal);
 
-      if (scrubEl && totalDur && isFinite(totalDur) && totalDur > 0) {
-        const pct = Math.max(0, Math.min(100, (Math.min(curRel, totalDur) / totalDur) * 100));
+      const effTotalDur = (totalDur && isFinite(totalDur) && totalDur > 0) ? totalDur : effDisplayTotal;
+      const pct = effTotalDur > 0 ? Math.max(0, Math.min(100, (Math.min(curRel, effTotalDur) / effTotalDur) * 100)) : 0;
+      if (scrubEl) {
         if (!window.__rpDictationScrubbing) {
           scrubEl.value = String(Math.round(pct * 10));
         }
-        if (fillEl) fillEl.style.width = `${pct.toFixed(2)}%`;
+      }
+      if (fillEl) fillEl.style.width = `${pct.toFixed(2)}%`;
+
+      if (statePillEl) {
+        statePillEl.style.color = playerStateColor;
+        statePillEl.textContent = `${playerStateLabel} · ${Math.round(pct)}%`;
       }
     };
 
 window.seekDictationTrimmedTimeBar = function(sliderVal) {
+      if (window.activeScheduledLiveTestObj) return; // Read-only progress bar during Live Test
       const frac = Math.max(0, Math.min(1, Number(sliderVal || 0) / 1000));
       const audioEl = document.getElementById('stenoshala-dictation-audio');
       const ytIframe = document.getElementById('stenoshala-youtube-audio');
@@ -5240,7 +5558,8 @@ window.playDictationWordRange = function(advanceToNextChunk = false) {
       const voiceMode = document.getElementById('tts-voice-mode-select')?.value || 'cloud_url';
       const audioEl = document.getElementById('stenoshala-dictation-audio');
       const ytIframe = document.getElementById('stenoshala-youtube-audio');
-      const canUseHtml5 = Boolean(audioEl && voiceMode === 'cloud_url' && audioEl.dataset.useTtsFallback !== 'true' && audioEl.src);
+      const canUseHtml5 = Boolean(audioEl && voiceMode === 'cloud_url' && audioEl.dataset.useTtsFallback !== 'true' && (audioEl.src || audioEl.querySelector('source')));
+      const isLiveModeNow = Boolean(window.activeScheduledLiveTestObj);
 
       if (canUseHtml5) {
         const launchHtml5Range = () => {
@@ -5248,6 +5567,7 @@ window.playDictationWordRange = function(advanceToNextChunk = false) {
           if (!win) {
             st.startAtSec = null;
             st.stopAtSec = null;
+            audioEl.dataset.skipNextAutoBeep = 'true';
             audioEl.play().catch(() => {});
             return;
           }
@@ -5255,26 +5575,65 @@ window.playDictationWordRange = function(advanceToNextChunk = false) {
           st.stopAtSec = isPartialRange ? win.endSec : null;
           st.lastAudioTime = win.startSec;
           bindWordPauseToHtml5Audio(audioEl);
-          try { audioEl.currentTime = win.startSec; } catch (e) {}
-          const statusBadge = document.getElementById('stenoshala-audio-verify-status');
-          audioEl.play().then(() => {
-            window.ensureDictationProgressTicker();
-            window.updateDictationClipDurationDisplay(audioEl);
-            if (statusBadge) {
-              statusBadge.style.color = '#16a34a';
-              statusBadge.innerHTML = `<i class="fa-solid fa-volume-high"></i> Playing Words ${fromW}–${toW}`;
-            }
-            updateDictationWordPauseStatusUI(`Playing Words ${fromW}–${toW} (${sliceWords.length}w)`);
-            showToast(`▶️ Playing Words ${fromW} to ${toW}${isPartialRange ? ' (auto-pauses at ' + toW + ')' : ''}.`);
-          }).catch(() => {
-            showToast('⚠️ Click Play once to unlock browser audio, then press Play.');
-          });
+
+          const startAtExactOffset = () => {
+            try {
+              if (win.startSec > 0 && Math.abs((audioEl.currentTime || 0) - win.startSec) > 0.25) {
+                audioEl.currentTime = win.startSec;
+              }
+            } catch (e) {}
+            const statusBadge = document.getElementById('stenoshala-audio-verify-status');
+            audioEl.dataset.skipNextAutoBeep = 'true';
+            audioEl.play().then(() => {
+              if (win.startSec > 0.2 && audioEl.currentTime < win.startSec - 0.5) {
+                try { audioEl.currentTime = win.startSec; } catch (_e2) {}
+              }
+              window.ensureDictationProgressTicker();
+              window.updateDictationClipDurationDisplay(audioEl);
+              if (statusBadge) {
+                statusBadge.style.color = '#16a34a';
+                statusBadge.innerHTML = isLiveModeNow
+                  ? `<i class="fa-solid fa-volume-high"></i> Playing (${currentDictationWpm || 80} WPM)`
+                  : `<i class="fa-solid fa-volume-high"></i> Playing Words ${fromW}–${toW}`;
+              }
+              updateDictationWordPauseStatusUI(`Playing Words ${fromW}–${toW} (${sliceWords.length}w)`);
+              if (!isLiveModeNow) {
+                showToast(`▶️ Playing Words ${fromW} to ${toW}${isPartialRange ? ' (auto-pauses at ' + toW + ')' : ''}.`);
+              }
+            }).catch(() => {
+              showToast('⚠️ Click Play once to unlock browser audio, then press Play.');
+            });
+          };
+
+          if (audioEl.readyState >= 1) {
+            startAtExactOffset();
+          } else {
+            let sought = false;
+            const onReady = () => {
+              if (sought) return;
+              sought = true;
+              const freshWin = _computeWordRangeAudioWindow(audioEl, fromW, toW, total);
+              if (freshWin) {
+                st.startAtSec = freshWin.startSec;
+                st.stopAtSec = isPartialRange ? freshWin.endSec : null;
+                win.startSec = freshWin.startSec;
+                win.endSec = freshWin.endSec;
+              }
+              startAtExactOffset();
+            };
+            audioEl.addEventListener('loadedmetadata', onReady, { once: true });
+            audioEl.addEventListener('canplay', onReady, { once: true });
+          }
         };
 
-        if (isFinite(audioEl.duration) && audioEl.duration > 0.5) {
+        if (isFinite(audioEl.duration) && audioEl.duration > 0.5 && audioEl.readyState >= 1) {
           launchHtml5Range();
         } else {
-          // Wait once for audio metadata if audio hasn't loaded duration yet
+          const statusBadge = document.getElementById('stenoshala-audio-verify-status');
+          if (statusBadge) {
+            statusBadge.style.color = '#0284c7';
+            statusBadge.innerHTML = `<i class="fa-solid fa-spinner fa-spin"></i> Loading audio segment...`;
+          }
           let done = false;
           const onMeta = () => {
             if (done) return;
@@ -5282,8 +5641,11 @@ window.playDictationWordRange = function(advanceToNextChunk = false) {
             launchHtml5Range();
           };
           audioEl.addEventListener('loadedmetadata', onMeta, { once: true });
-          try { audioEl.load(); } catch (e) {}
-          setTimeout(() => { if (!done) { done = true; launchHtml5Range(); } }, 2500);
+          audioEl.addEventListener('canplay', onMeta, { once: true });
+          if (audioEl.readyState === 0) {
+            try { audioEl.load(); } catch (e) {}
+          }
+          setTimeout(() => { if (!done) { done = true; launchHtml5Range(); } }, 4500);
         }
       } else if (ytIframe && voiceMode === 'cloud_url') {
         const vp = window.__rpDictationVirtualProgress;
@@ -5297,26 +5659,57 @@ window.playDictationWordRange = function(advanceToNextChunk = false) {
         sendYouTubeAudioCommand('playVideo');
         window.__rpYtDictationPlaying = true;
         if (vp) {
-          vp.elapsedSec = startSec;
+          vp.elapsedSec = 0;
+          vp.ytCurrentSec = startSec;
           vp.lastTickMs = Date.now();
         }
         window.ensureDictationProgressTicker();
+        window.updateDictationClipDurationDisplay();
         startWordPauseYouTubeTimer();
         updateDictationWordPauseStatusUI(`Playing Words ${fromW}–${toW} (${sliceWords.length}w)`);
-        showToast(`▶️ Playing Words ${fromW} to ${toW}.`);
+        if (!isLiveModeNow) showToast(`▶️ Playing Words ${fromW} to ${toW}.`);
       } else {
         if (!('speechSynthesis' in window)) {
           showToast('Audio playback not supported in this browser.');
           return;
         }
         window.speechSynthesis.cancel();
-        const utter = new SpeechSynthesisUtterance(sliceWords.join(' '));
-        const hasDevanagari = /[\u0900-\u097F]/.test(sliceWords.join(' '));
+        const sliceTextStr = sliceWords.join(' ');
+        const utter = new SpeechSynthesisUtterance(sliceTextStr);
+        const hasDevanagari = /[\u0900-\u097F]/.test(sliceTextStr);
         utter.lang = hasDevanagari ? 'hi-IN' : 'en-IN';
         const wpm = Math.max(40, Math.min(220, Number(currentDictationWpm || 80)));
         utter.rate = Math.max(0.5, Math.min(2.0, wpm / 120));
+        const vp = window.__rpDictationVirtualProgress;
+        const estSec = Math.max(4, (sliceWords.length / wpm) * 60);
+        if (vp) {
+          vp.mode = 'tts';
+          vp.elapsedSec = 0;
+          vp.totalSec = estSec;
+          vp.lastTickMs = Date.now();
+        }
+        utter.onboundary = (ev) => {
+          if (ev && typeof ev.charIndex === 'number' && sliceTextStr.length > 0 && vp) {
+            const ratio = Math.max(0, Math.min(1, ev.charIndex / sliceTextStr.length));
+            vp.elapsedSec = ratio * (vp.totalSec || estSec);
+            vp.lastTickMs = Date.now();
+            window.updateDictationClipDurationDisplay();
+          }
+        };
+        utter.onstart = () => {
+          if (vp) vp.lastTickMs = Date.now();
+          window.ensureDictationProgressTicker();
+          window.updateDictationClipDurationDisplay();
+          const statusBadge = document.getElementById('stenoshala-audio-verify-status');
+          if (statusBadge) {
+            statusBadge.style.color = '#16a34a';
+            statusBadge.innerHTML = `<i class="fa-solid fa-volume-high"></i> Speaking (${wpm} WPM)`;
+          }
+        };
         utter.onend = () => {
           st.pausedAtLimit = isPartialRange;
+          if (vp) vp.elapsedSec = vp.totalSec || estSec;
+          window.updateDictationClipDurationDisplay();
           const hasMore = toW < total;
           const nextFrom = hasMore ? toW + 1 : 1;
           const nextTo = hasMore ? Math.min(total, nextFrom + Math.max(1, st.targetWords || sliceWords.length) - 1) : toW;
@@ -5324,13 +5717,18 @@ window.playDictationWordRange = function(advanceToNextChunk = false) {
             hasMore ? `⏸ Paused at Word ${toW} — click Play for ${nextFrom}–${nextTo}` : `✅ Finished Words ${fromW}–${toW}`,
             true
           );
-          showToast(hasMore
-            ? `⏸️ Auto-paused at Word ${toW}. Click Play for ${nextFrom}–${nextTo}.`
-            : `✅ Finished speaking Words ${fromW} to ${toW}.`);
+          if (typeof window.syncStenoshalaPlayPauseButtonUI === 'function') window.syncStenoshalaPlayPauseButtonUI(false);
+          if (!isLiveModeNow) {
+            showToast(hasMore
+              ? `⏸️ Auto-paused at Word ${toW}. Click Play for ${nextFrom}–${nextTo}.`
+              : `✅ Finished speaking Words ${fromW} to ${toW}.`);
+          }
         };
         updateDictationWordPauseStatusUI(`Speaking Words ${fromW}–${toW} (${sliceWords.length}w)`);
+        window.ensureDictationProgressTicker();
         window.speechSynthesis.speak(utter);
-        showToast(`🔊 Playing Words ${fromW} to ${toW} (${sliceWords.length} words).`);
+        window.updateDictationClipDurationDisplay();
+        if (!isLiveModeNow) showToast(`🔊 Playing Words ${fromW} to ${toW} (${sliceWords.length} words).`);
       }
     };
 
@@ -5774,11 +6172,12 @@ export function playOrVerifyStenoshalaDictationAudio(action = 'play', options = 
       }
 
       // Unified Word Range / Auto-Pause integration:
-      // If paused at a word boundary OR a custom word range/auto-pause is active, route main Play cleanly through playDictationWordRange!
-      if (action === 'play' && !fromWordEngine && window.__rpWordPauseState) {
+      // Route BOTH Play and Replay cleanly through playDictationWordRange when a word range is active (never start at 00:00!)
+      if ((action === 'play' || action === 'replay') && !fromWordEngine && window.__rpWordPauseState) {
         const wBounds = _getWordControlBounds();
         if (wBounds.total > 0 && (window.__rpWordPauseState.pausedAtLimit || wBounds.hasRangeRestriction)) {
           const isMidPauseResume = Boolean(
+            action === 'play' &&
             !window.__rpWordPauseState.pausedAtLimit &&
             dictAudio &&
             dictAudio.paused &&
@@ -5787,7 +6186,15 @@ export function playOrVerifyStenoshalaDictationAudio(action = 'play', options = 
             dictAudio.currentTime < window.__rpWordPauseState.stopAtSec - 0.5
           );
           if (!isMidPauseResume) {
-            window.playDictationWordRange(Boolean(window.__rpWordPauseState.pausedAtLimit));
+            const shouldAdvance = action === 'play' && Boolean(window.__rpWordPauseState.pausedAtLimit);
+            if (!skipAutoBeep) {
+              stopOtherDictationSources('none');
+              playPreAudioStartAutoBeep(() => {
+                window.playDictationWordRange(shouldAdvance);
+              });
+              return;
+            }
+            window.playDictationWordRange(shouldAdvance);
             return;
           }
         }
@@ -5865,8 +6272,10 @@ export function playOrVerifyStenoshalaDictationAudio(action = 'play', options = 
         if (dictAudio && (dictAudio.getAttribute('src') || dictAudio.querySelector('source')) && !dictAudio.dataset.useTtsFallback) {
           stopOtherDictationSources('html5');
           bindWordPauseToHtml5Audio(dictAudio);
-          const clipStart = Number(dictAudio.dataset.clipStartSec || 0) || 0;
-          dictAudio.currentTime = clipStart;
+          const rangeStartSec = (window.__rpWordPauseState && isFinite(window.__rpWordPauseState.startAtSec) && window.__rpWordPauseState.startAtSec > 0)
+            ? window.__rpWordPauseState.startAtSec
+            : (Number(dictAudio.dataset.clipStartSec || 0) || 0);
+          try { dictAudio.currentTime = rangeStartSec; } catch (_rsErr) {}
           dictAudio.dataset.skipNextAutoBeep = 'true';
           dictAudio.play().then(() => {
             if (statusBadge) {
@@ -5993,8 +6402,34 @@ export async function tryLoadDriveAudioIntoElement(rawUrl, audioElementId) {
         if (res && res.success && res.dataUrl) {
           const audioEl = document.getElementById(audioElementId);
           if (audioEl) {
+            const wasPlaying = !audioEl.paused && !audioEl.ended;
+            const prevTime = audioEl.currentTime || 0;
             audioEl.src = res.dataUrl;
             delete audioEl.dataset.useTtsFallback;
+            const restoreSeek = () => {
+              const st = window.__rpWordPauseState;
+              const total = typeof _getActiveMasterWordsList === 'function' ? _getActiveMasterWordsList().length : 0;
+              let targetSec = prevTime;
+              if (audioElementId === 'stenoshala-dictation-audio' && st && total > 0 && (st.fromWord > 1 || (st.toWord > 0 && st.toWord < total))) {
+                const win = _computeWordRangeAudioWindow(audioEl, st.fromWord, st.toWord || total, total);
+                if (win) {
+                  st.startAtSec = win.startSec;
+                  st.stopAtSec = win.endSec;
+                  targetSec = Math.max(win.startSec, Math.min(win.endSec - 0.2, prevTime >= win.startSec ? prevTime : win.startSec));
+                }
+              }
+              if (targetSec > 0.1) {
+                try { audioEl.currentTime = targetSec; } catch (_se) {}
+              }
+              if (typeof window.updateDictationClipDurationDisplay === 'function') {
+                window.updateDictationClipDurationDisplay(audioEl);
+              }
+              if (wasPlaying) {
+                audioEl.dataset.skipNextAutoBeep = 'true';
+                audioEl.play().catch(() => {});
+              }
+            };
+            audioEl.addEventListener('loadedmetadata', restoreSeek, { once: true });
             audioEl.load();
             return true;
           }
@@ -6653,17 +7088,21 @@ export function startAudioDictationTestById(id, overrideItemObj = null) {
               ${[40, 50, 60, 65, 70, 75, 80, 85, 90, 95, 100, 105, 110, 115, 120, 125, 130, 140, 150, 160, 180, 200, 220, 250].map(w => `<option value="${w}" ${(currentDictationWpm || 80) === w ? 'selected' : ''}>${w} WPM</option>`).join('')}
             </select>
 
-            <!-- Live Moving Progress Bar (00:00 -> Total) -->
-            <div style="background: var(--background); border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; display: flex; flex-direction: column; gap: 6px;">
+            <!-- Live Moving Progress Bar (00:00 -> Total) + Status & Locked Live Speed Readout -->
+            <div style="background: var(--background); border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; display: flex; flex-direction: column; gap: 7px;">
+              <div style="display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;">
+                <span id="rp-dictation-player-state-pill" class="mono-num" style="font-size: 11.5px; font-weight: 800; color: #64748b;">Ready · 0%</span>
+                <span id="rp-live-locked-speed-badge" class="mono-num" style="display: none; font-size: 11.5px; font-weight: 800; color: #1d4ed8; background: rgba(37,99,235,0.1); border: 1px solid rgba(37,99,235,0.28); padding: 2px 9px; border-radius: 7px;">Speed: ${currentDictationWpm || 80} WPM</span>
+              </div>
               <div style="display: flex; align-items: center; gap: 10px;">
-                <span id="stenoshala-clip-live-clock" class="mono-num" style="font-size: 12px; font-weight: 800; color: var(--primary); min-width: 40px;">00:00</span>
+                <span id="stenoshala-clip-live-clock" class="mono-num" style="font-size: 12px; font-weight: 800; color: var(--primary); min-width: 42px;">00:00</span>
                 <div style="position: relative; flex: 1; height: 22px; display: flex; align-items: center;">
-                  <div style="position: absolute; left: 0; right: 0; height: 7px; border-radius: 999px; background: rgba(148,163,184,0.28); overflow: hidden; pointer-events: none;">
+                  <div style="position: absolute; left: 0; right: 0; height: 8px; border-radius: 999px; background: rgba(148,163,184,0.28); overflow: hidden; pointer-events: none;">
                     <div id="stenoshala-trimmed-scrub-fill" style="height: 100%; width: 0%; background: linear-gradient(90deg, #2563eb, #06b6d4); border-radius: 999px; transition: width 0.14s linear;"></div>
                   </div>
                   <input type="range" id="stenoshala-trimmed-scrub-bar" min="0" max="1000" value="0" onpointerdown="window.__rpDictationScrubbing=true" onpointerup="window.__rpDictationScrubbing=false" onpointercancel="window.__rpDictationScrubbing=false" onchange="window.__rpDictationScrubbing=false; seekDictationTrimmedTimeBar(this.value)" oninput="seekDictationTrimmedTimeBar(this.value)" style="position: relative; z-index: 2; width: 100%; margin: 0; accent-color: #2563eb; cursor: pointer; background: transparent;">
                 </div>
-                <span id="stenoshala-clip-total-clock" class="mono-num" style="font-size: 12px; font-weight: 800; color: var(--text-muted); min-width: 40px; text-align: right;">--:--</span>
+                <span id="stenoshala-clip-total-clock" class="mono-num" style="font-size: 12px; font-weight: 800; color: var(--text-muted); min-width: 42px; text-align: right;">--:--</span>
               </div>
               <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap;">
                 <span id="stenoshala-snap-range-hint" class="mono-num" style="font-size: 11px; font-weight: 700; color: var(--text-muted);">Time Snap: --:-- @ ${currentDictationWpm || 80} WPM</span>
@@ -6953,13 +7392,28 @@ export function startAudioDictationTestById(id, overrideItemObj = null) {
       // while KEEPING Exam Hall Ambient Noise & Upload Shorthand Pad Photo fully usable!
       if (window.activeScheduledLiveTestObj) {
         const liveOv = window.activeScheduledLiveTestObj.customOverrides || {};
-        // 1. Apply Admin pre-chosen Audio Voice Mode (Official Audio / Human Voice / Computer Voice)
-        const targetVoiceMode = liveOv.voiceMode || 'cloud_url';
-        const voiceSel = document.getElementById('tts-voice-mode-select');
-        if (voiceSel) {
-          voiceSel.value = targetVoiceMode;
-          if (typeof handlePassageSynthSourceModeChange === 'function') {
-            try { handlePassageSynthSourceModeChange(targetVoiceMode); } catch (_vmErr) {}
+        // 1. Apply Admin pre-chosen Word Range FIRST so initial auto-play / voice mode strictly respects the configured word slice!
+        if ((liveOv.wordFrom || liveOv.wordTo) && refWordsCount > 0) {
+          const fW = Math.max(1, Math.min(refWordsCount, Number(liveOv.wordFrom) || 1));
+          const tW = Math.max(fW, Math.min(refWordsCount, Number(liveOv.wordTo) || refWordsCount));
+          const fInp = document.getElementById('dict-trans-from-word');
+          const tInp = document.getElementById('dict-trans-to-word');
+          if (fInp) fInp.value = String(fW);
+          if (tInp) tInp.value = String(tW);
+          if (window.__rpWordPauseState) {
+            window.__rpWordPauseState.fromWord = fW;
+            window.__rpWordPauseState.toWord = tW;
+            window.__rpWordPauseState.targetWords = (fW > 1 || tW < refWordsCount) ? (tW - fW + 1) : 0;
+            window.__rpWordPauseState.startAtSec = null;
+            window.__rpWordPauseState.stopAtSec = null;
+          }
+          window.normalizeDictationWordInputs();
+          const rangeInfoLive = _getSelectedDictationRangeInfo();
+          const statsBadge = document.getElementById('dictation-studio-word-stroke-stats');
+          if (statsBadge && rangeInfoLive && rangeInfoLive.sliceText) {
+            const activeW = rangeInfoLive.sliceWords.length;
+            const activeS = rangeInfoLive.sliceText.length;
+            statsBadge.textContent = `Words ${rangeInfoLive.fromW}–${rangeInfoLive.toW} · ${activeW} Words · ${activeS} Strokes`;
           }
         }
         // 2. Apply Admin pre-chosen WPM Speed (silently — WPM speed UI is hidden from student!)
@@ -6995,29 +7449,17 @@ export function startAudioDictationTestById(id, overrideItemObj = null) {
         }
         // 4. Disable Pyramid during Live Exam
         if (window.__pyramidDrillState) window.__pyramidDrillState.active = false;
-        // 5. Apply Admin pre-chosen Word Range silently & update displayed active word/stroke stats
-        if ((liveOv.wordFrom || liveOv.wordTo) && refWordsCount > 0) {
-          const fW = Math.max(1, Math.min(refWordsCount, Number(liveOv.wordFrom) || 1));
-          const tW = Math.max(fW, Math.min(refWordsCount, Number(liveOv.wordTo) || refWordsCount));
-          const fInp = document.getElementById('dict-trans-from-word');
-          const tInp = document.getElementById('dict-trans-to-word');
-          if (fInp) fInp.value = String(fW);
-          if (tInp) tInp.value = String(tW);
-          if (window.__rpWordPauseState) {
-            window.__rpWordPauseState.fromWord = fW;
-            window.__rpWordPauseState.toWord = tW;
-            window.__rpWordPauseState.targetWords = (fW > 1 || tW < refWordsCount) ? (tW - fW + 1) : 0;
-          }
-          window.normalizeDictationWordInputs();
-          const rangeInfoLive = _getSelectedDictationRangeInfo();
-          const statsBadge = document.getElementById('dictation-studio-word-stroke-stats');
-          if (statsBadge && rangeInfoLive && rangeInfoLive.sliceText) {
-            const activeW = rangeInfoLive.sliceWords.length;
-            const activeS = rangeInfoLive.sliceText.length;
-            statsBadge.textContent = `Words ${rangeInfoLive.fromW}–${rangeInfoLive.toW} · ${activeW} Words · ${activeS} Strokes`;
+        // 5. Apply Admin pre-chosen Audio Voice Mode WITHOUT triggering un-ranged auto-play from 00:00
+        const targetVoiceMode = liveOv.voiceMode || 'cloud_url';
+        const voiceSel = document.getElementById('tts-voice-mode-select');
+        if (voiceSel) {
+          voiceSel.value = targetVoiceMode;
+          if (typeof handlePassageSynthSourceModeChange === 'function') {
+            try { handlePassageSynthSourceModeChange(targetVoiceMode, { skipAutoPlay: true }); } catch (_vmErr) {}
           }
         }
-        // 6. Strictly HIDE Hard Words, Speed/WPM, Voice Mode, Acoustics/Loop, Pyramid, Fluctuation, Word Range, View Transcription, Live Read-Aloud, and Rewind
+        // 6. Strictly HIDE Hard Words, Speed Switcher/Stepper, Voice Mode Switcher, Acoustics/Loop, Pyramid, Fluctuation, Word Range, View Transcription, Live Read-Aloud, and Rewind
+        // KEEP the Live Moving Progress Bar, Elapsed/Total Time, Player Status Pill, and READ-ONLY Set Speed Badge clearly visible!
         const hideSelectors = [
           '#dictation-toggle-hard-words-btn',
           '#stenoshala-exercise-hard-words-card',
@@ -7039,6 +7481,21 @@ export function startAudioDictationTestById(id, overrideItemObj = null) {
           const el = document.querySelector(sel);
           if (el) el.style.display = 'none';
         });
+
+        // Show ONLY the configured WPM speed badge (read-only) & make the live progress bar read-only visual status
+        const lockedSpeedEl = document.getElementById('rp-live-locked-speed-badge');
+        if (lockedSpeedEl) {
+          lockedSpeedEl.style.display = 'inline-flex';
+          lockedSpeedEl.textContent = `Speed: ${currentDictationWpm || 80} WPM`;
+        }
+        const liveScrubInput = document.getElementById('stenoshala-trimmed-scrub-bar');
+        if (liveScrubInput) {
+          liveScrubInput.disabled = true;
+          liveScrubInput.style.pointerEvents = 'none';
+          liveScrubInput.style.cursor = 'default';
+          liveScrubInput.title = 'Live dictation progress (read-only)';
+        }
+
         // Keep Exam Hall Ambient Noise (#rp-dictation-exam-hall-noise-card) & Upload Shorthand Pad Photo (#rp-dictation-shorthand-pad-card) VISIBLE & ACTIVE!
         const examNoiseCard = document.getElementById('rp-dictation-exam-hall-noise-card');
         if (examNoiseCard) examNoiseCard.style.display = 'flex';
@@ -7050,7 +7507,7 @@ export function startAudioDictationTestById(id, overrideItemObj = null) {
           const lockBanner = document.createElement('div');
           lockBanner.id = 'rp-live-exam-strict-lock-banner';
           lockBanner.style.cssText = 'background:rgba(220,38,38,0.1); border:1px solid rgba(220,38,38,0.45); color:#dc2626; padding:9px 14px; border-radius:10px; font-size:12px; font-weight:800; display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap;';
-          lockBanner.innerHTML = `<span><i class="fa-solid fa-lock"></i> LIVE EXAM MODE — Dictation Speed, Voice Mode, Fluctuation, Reading Time &amp; Evaluation Rule Are Pre-Locked By Admin.</span><span style="font-size:11px; color:var(--text-muted);">Exam Hall Ambient Noise &amp; Shorthand Pad Photo Upload Available</span>`;
+          lockBanner.innerHTML = `<span><i class="fa-solid fa-lock"></i> LIVE EXAM MODE — Set Speed: <strong>${currentDictationWpm || 80} WPM</strong> (Locked by Admin)</span><span style="font-size:11px; color:var(--text-muted);">Live Progress Bar, Exam Hall Noise &amp; Shorthand Pad Upload Active</span>`;
           const firstChild = mainWrap.firstElementChild;
           if (firstChild) firstChild.insertBefore(lockBanner, firstChild.firstChild);
         }
@@ -7190,7 +7647,8 @@ export let synthRecordSeconds = 0;
 
 window.lastRecordedSynthAudioBlobUrl = '';
 
-export function handlePassageSynthSourceModeChange(mode) {
+export function handlePassageSynthSourceModeChange(mode, options = {}) {
+      const skipAutoPlay = Boolean(options && options.skipAutoPlay);
       const cloudPanel = document.getElementById('synth-cloud-url-panel');
       const micPanel = document.getElementById('synth-record-mic-panel');
       if (cloudPanel) cloudPanel.style.display = mode === 'cloud_url' ? 'flex' : 'none';
@@ -7200,15 +7658,15 @@ export function handlePassageSynthSourceModeChange(mode) {
         const labels = {
           human: 'Human Voice Ready',
           computer: 'Computer Voice Ready',
-          cloud_url: 'Playing Admin Cloud Audio',
+          cloud_url: skipAutoPlay ? 'Admin Cloud Audio Ready' : 'Playing Admin Cloud Audio',
           record_mic: 'Mic Recorder Ready'
         };
         statusBadge.innerText = labels[mode] || 'Ready';
       }
-      // When user selects Uploaded Cloud Audio, immediately play the Admin's pasted link without asking to paste
+      // When user manually selects Uploaded Cloud Audio, load it and play respecting any configured word range
       if (mode === 'cloud_url') {
         if ('speechSynthesis' in window) window.speechSynthesis.cancel();
-        loadAndPlayCloudMediaInSynthesizer(true, true);
+        loadAndPlayCloudMediaInSynthesizer(!skipAutoPlay, true);
       }
     }
 
@@ -7295,8 +7753,13 @@ export function loadAndPlayCloudMediaInSynthesizer(autoPlayNow = true, preferAdm
               setSyncedTargetWpmPace(currentDictationWpm || 80);
             }
             if (autoPlayNow) {
-              audioEl.dataset.skipNextAutoBeep = 'true';
-              audioEl.play().catch(() => {});
+              const wBoundsNow = _getWordControlBounds();
+              if (wBoundsNow && wBoundsNow.hasRangeRestriction && typeof window.playDictationWordRange === 'function') {
+                window.playDictationWordRange(false);
+              } else {
+                audioEl.dataset.skipNextAutoBeep = 'true';
+                audioEl.play().catch(() => {});
+              }
             }
           }
         }
@@ -7400,10 +7863,17 @@ export function startTtsDictationSpeech(options = {}) {
         showToast('Speech Synthesis is not supported in this browser.');
         return;
       }
-      const rawPassage = (portalState.currentReferenceText || '').trim();
+      let rawPassage = (portalState.currentReferenceText || '').trim();
       if (!rawPassage) {
         showToast('No master passage text found for auto-generating voice dictation.');
         return;
+      }
+      // Respect configured word range (e.g., Live Test wordFrom–wordTo or student Word Range)
+      const ttsBounds = _getWordControlBounds();
+      if (ttsBounds && ttsBounds.hasRangeRestriction && ttsBounds.total > 0) {
+        const allTtsWords = _getActiveMasterWordsList();
+        const slicedTts = allTtsWords.slice(Math.max(0, ttsBounds.fromW - 1), ttsBounds.toW).join(' ').trim();
+        if (slicedTts) rawPassage = slicedTts;
       }
       stopOtherDictationSources('tts');
       window.speechSynthesis.cancel();
@@ -7729,6 +8199,9 @@ export function confirmExamAndStartTranscription(overrideRuleKey = '') {
       document.documentElement.style.setProperty('--mobile-test-font-size', initTransFontSize + 'px');
       const initTransInput = document.getElementById('test-user-input');
       if (initTransInput) initTransInput.style.setProperty('font-size', initTransFontSize + 'px', 'important');
+      if (typeof window.enableActiveExamScrollbarOnlyMode === 'function') {
+        window.enableActiveExamScrollbarOnlyMode([initTransInput]);
+      }
 
       const fontSizeBadge = document.getElementById('test-header-font-size-badge');
       if (fontSizeBadge) fontSizeBadge.textContent = initTransFontSize + 'px';
@@ -7924,6 +8397,18 @@ export function openLiveBatchContestLobby(liveTestId) {
         return;
       }
 
+      const existingAttempt = _collectLiveTestParticipantsAndUserStatus(lt);
+      if (existingAttempt.attempted) {
+        const announceState = getLiveTestResultAnnouncementState(lt);
+        if (announceState.announced) {
+          showToast('✅ You have already submitted this Live Test. Showing your live result and rank.');
+        } else {
+          showToast(`✅ You have already submitted this Live Test. Result announces on ${announceState.publishTimeLabel}.`);
+        }
+        openLiveBatchMeritListModal(lt.id);
+        return;
+      }
+
       let modal = document.getElementById('live-batch-contest-lobby-modal');
       if (!modal) {
         modal = document.createElement('div');
@@ -7954,9 +8439,9 @@ export function openLiveBatchContestLobby(liveTestId) {
             <div style="display: inline-flex; align-items: center; gap: 6px; padding: 4px 12px; border-radius: 999px; background: rgba(245,158,11,0.16); color: #b45309; font-size: 11px; font-weight: 800; margin-bottom: 10px;">
               <i class="fa-solid fa-satellite-dish"></i> SIMULTANEOUS BATCH EXAM COUNTDOWN LOBBY
             </div>
-            <h3 style="margin: 0 0 6px 0; color: var(--secondary); font-size: 18px; font-weight: 800;">${lt.title}</h3>
+            <h3 style="margin: 0 0 6px 0; color: var(--secondary); font-size: 18px; font-weight: 800;">${escapeHtml(lt.title || 'Live Test')}</h3>
             <p style="margin: 0 0 16px 0; font-size: 12.5px; color: var(--text-muted);">
-              Target Batch: <strong>${lt.targetBatch || 'All-India Open'}</strong> • Category: <strong>${(lt.category || 'Exam').toUpperCase()}</strong>
+              Target Batch: <strong>${escapeHtml(lt.targetBatch || 'All-India Open')}</strong> • Category: <strong>${escapeHtml((lt.category || 'Exam').toUpperCase())}</strong>
             </p>
             <div style="font-family: 'JetBrains Mono', monospace; font-size: clamp(26px, 5vw, 38px); font-weight: 900; color: #ea580c; background: var(--background); padding: 16px; border-radius: 14px; border: 1px dashed #f59e0b; margin-bottom: 14px;">
               ${countdownLabel}
@@ -7997,6 +8482,7 @@ export function openLiveBatchMeritListModal(liveTestId) {
       const list = typeof getScheduledLiveTestsList === 'function' ? getScheduledLiveTestsList() : [];
       const lt = list.find(item => String(item.id) === String(liveTestId)) || { id: liveTestId, title: 'Live Test', targetBatch: 'All Batches' };
       const announceState = getLiveTestResultAnnouncementState(lt);
+      const status = _collectLiveTestParticipantsAndUserStatus(lt);
 
       let modal = document.getElementById('live-batch-merit-list-modal');
       if (!modal) {
@@ -8007,101 +8493,113 @@ export function openLiveBatchMeritListModal(liveTestId) {
         document.body.appendChild(modal);
       }
 
-      // Live Test Rank list MUST be shown ONLY after the Live Test result is announced!
+      // Live Test Result & Rank list MUST be shown ONLY after the Live Test result is announced!
       if (!announceState.announced) {
+        const submittedBanner = status.attempted
+          ? `<div style="margin: 0 0 12px; padding: 10px 12px; border-radius: 10px; background: rgba(5,150,105,0.1); border: 1px solid rgba(5,150,105,0.3); color: #047857; font-size: 12.5px; font-weight: 700;">
+              <i class="fa-solid fa-circle-check"></i> Your attempt has been recorded! Re-attempting this Live Test is locked.
+            </div>`
+          : '';
         modal.innerHTML = `
           <div class="modal-content" style="max-width: 540px; width: 100%; border-radius: 16px; padding: 24px; background: var(--surface); border: 1.5px solid #f59e0b; box-shadow: 0 20px 50px rgba(0,0,0,0.4); text-align: center;">
             <div style="width: 52px; height: 52px; border-radius: 50%; background: rgba(245,158,11,0.14); color: #d97706; display: inline-flex; align-items: center; justify-content: center; font-size: 22px; margin-bottom: 12px;">
-              <i class="fa-solid fa-hourglass-half"></i>
+              <i class="fa-solid fa-calendar-check"></i>
             </div>
-            <h4 style="margin: 0 0 6px; color: var(--secondary); font-size: 17px; font-weight: 800;">Live Test Result Not Announced Yet</h4>
-            <p style="margin: 0 0 14px; font-size: 13px; color: var(--text-muted); line-height: 1.55;">
-              The official rank list for <strong>${escapeHtml(lt.title || 'this Live Test')}</strong> will unlock strictly after the result is announced${announceState.publishMs > 0 ? ` on <strong>${escapeHtml(announceState.publishTimeLabel)}</strong>` : ''}.
+            <h4 style="margin: 0 0 8px; color: var(--secondary); font-size: 17px; font-weight: 800;">Result Announcement Scheduled</h4>
+            ${submittedBanner}
+            <p style="margin: 0 0 12px; font-size: 13px; color: var(--text-muted); line-height: 1.55;">
+              Your score, scorecard, and official live rank for <strong>${escapeHtml(lt.title || 'this Live Test')}</strong> will be declared on:
             </p>
-            <button type="button" class="btn btn-primary btn-sm" onclick="document.getElementById('live-batch-merit-list-modal').style.display='none'">Close</button>
+            <div style="margin: 0 auto 16px; padding: 10px 14px; border-radius: 10px; background: rgba(245,158,11,0.12); border: 1px dashed #d97706; color: #b45309; font-weight: 800; font-size: 14px; display: inline-flex; align-items: center; gap: 8px;">
+              <i class="fa-solid fa-clock"></i> ${escapeHtml(announceState.publishTimeLabel || 'Scheduled by Admin')}
+            </div>
+            <div>
+              <button type="button" class="btn btn-primary btn-sm" onclick="document.getElementById('live-batch-merit-list-modal').style.display='none'">Close</button>
+            </div>
           </div>
         `;
         modal.style.display = 'flex';
         return;
       }
 
-      const rawHist = [
-        ...(Array.isArray(portalState.adminData?.history) ? portalState.adminData.history : []),
-        ...(Array.isArray(portalState.globalData?.history) ? portalState.globalData.history : []),
-        ...(Array.isArray(portalState.allTestHistoryList) ? portalState.allTestHistoryList : [])
-      ];
-      const seenIds = new Set();
-      const allHist = rawHist.filter(h => {
-        if (!h || typeof h !== 'object') return false;
-        const hid = String(h.HistoryID || h.id || `${h.UserID || ''}_${h.Timestamp || h.Date || ''}_${h.ExamName || ''}`);
-        if (seenIds.has(hid)) return false;
-        seenIds.add(hid);
-        return true;
-      });
+      const matching = status.participants || [];
+      const isCbtContest = String(lt.category || '').toLowerCase() === 'cbttest';
+      const safeLiveIdAttr = String(lt.id || '').replace(/'/g, "\\'");
 
-      // STRICT Live-Test-only filtering (NEVER fall back to all-batch history!)
-      const contestTitleLower = String(lt.title || '').toLowerCase().trim();
-      const startWinMs = announceState.startMs > 0 ? (announceState.startMs - 5 * 60000) : 0;
-      const endWinMs = announceState.endMs > 0 ? (announceState.endMs + 180 * 60000) : 0;
-      const rawMatching = allHist.filter(h => {
-        if (lt.id && String(h.liveTestId || h.LiveTestID || '') === String(lt.id)) return true;
-        if (!contestTitleLower) return false;
-        const ex = String(h.ExamName || h.examName || h.TestTitle || '').toLowerCase();
-        const titleMatched = ex.includes(contestTitleLower);
-        if (!titleMatched) return false;
-        if (startWinMs > 0 && endWinMs > 0) {
-          const ts = new Date(h.Timestamp || h.timestamp || h.Date || h.date || '').getTime();
-          if (!isNaN(ts) && (ts < startWinMs || ts > endWinMs)) return false;
-        }
-        return true;
-      });
-
-      // Deduplicate by candidate UserID (keep each candidate's best submission for this Live Test)
-      const bestByUser = new Map();
-      rawMatching.forEach((r) => {
-        const uidKey = String(r.UserID || r.userId || r.UserName || r.userName || Math.random()).trim().toLowerCase();
-        const curMarks = parseFloat(r.MarksObtained ?? r.marksObtained ?? 0) || 0;
-        const curWpm = parseFloat(r.NetSpeed ?? r.netSpeed ?? r.NetWPM ?? 0) || 0;
-        const curAcc = parseFloat(String(r.AccuracyPercentage ?? r.accuracyPercentage ?? r.Accuracy ?? 0).replace('%', '')) || 0;
-        const prev = bestByUser.get(uidKey);
-        if (!prev || curMarks > prev._m || (curMarks === prev._m && curWpm > prev._w) || (curMarks === prev._m && curWpm === prev._w && curAcc > prev._a)) {
-          bestByUser.set(uidKey, { ...r, _m: curMarks, _w: curWpm, _a: curAcc });
-        }
-      });
-
-      const matching = Array.from(bestByUser.values()).sort((a, b) => {
-        if (b._m !== a._m) return b._m - a._m;
-        if (b._w !== a._w) return b._w - a._w;
-        return b._a - a._a;
-      });
+      let mySummaryCardHtml = '';
+      if (status.attempted && status.userRecord) {
+        const ur = status.userRecord;
+        const myStatusText = String(ur.Status || ur.status || 'EVALUATED').toUpperCase();
+        const myStatusColor = myStatusText.includes('PASS') || myStatusText.includes('QUALIF') ? '#059669' : '#dc2626';
+        const myMarksText = `${ur.MarksObtained ?? ur.marksObtained ?? ur._m ?? '-'} / ${ur.TotalMarks ?? ur.totalMarks ?? 100}`;
+        const canOpenScorecard = !ur._localOnly;
+        mySummaryCardHtml = `
+          <div style="margin-bottom: 14px; padding: 14px 16px; border-radius: 12px; background: linear-gradient(135deg, rgba(5,150,105,0.11), rgba(37,99,235,0.08)); border: 1.5px solid rgba(5,150,105,0.35);">
+            <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; margin-bottom: 10px;">
+              <div style="font-size: 12.5px; font-weight: 800; color: #047857; display: inline-flex; align-items: center; gap: 6px;">
+                <i class="fa-solid fa-award"></i> YOUR LIVE RESULT &amp; RANK (SINGLE ATTEMPT SUBMITTED)
+              </div>
+              ${canOpenScorecard ? `<button type="button" class="btn btn-primary btn-sm" style="background:#059669; border-color:#059669;" onclick="document.getElementById('live-batch-merit-list-modal').style.display='none'; openMyLiveTestScorecard('${safeLiveIdAttr}')"><i class="fa-solid fa-file-lines"></i> View Full Scorecard</button>` : ''}
+            </div>
+            <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(115px, 1fr)); gap: 8px;">
+              <div style="background: var(--surface); border: 1px solid var(--border); border-radius: 9px; padding: 8px 10px;">
+                <div style="font-size: 10.5px; font-weight: 700; color: var(--text-muted); text-transform: uppercase;">Live Rank</div>
+                <div style="font-size: 17px; font-weight: 900; color: #b45309; font-family: 'JetBrains Mono', monospace;">#${status.userRank} <span style="font-size: 11px; color: var(--text-muted); font-weight: 700;">/ ${status.totalParticipants}</span></div>
+              </div>
+              <div style="background: var(--surface); border: 1px solid var(--border); border-radius: 9px; padding: 8px 10px;">
+                <div style="font-size: 10.5px; font-weight: 700; color: var(--text-muted); text-transform: uppercase;">Marks</div>
+                <div style="font-size: 16px; font-weight: 900; color: var(--secondary); font-family: 'JetBrains Mono', monospace;">${escapeHtml(myMarksText)}</div>
+              </div>
+              ${!isCbtContest ? `
+              <div style="background: var(--surface); border: 1px solid var(--border); border-radius: 9px; padding: 8px 10px;">
+                <div style="font-size: 10.5px; font-weight: 700; color: var(--text-muted); text-transform: uppercase;">Net Speed</div>
+                <div style="font-size: 16px; font-weight: 900; color: var(--primary); font-family: 'JetBrains Mono', monospace;">${Number(ur._w || 0).toFixed(1)} WPM</div>
+              </div>` : ''}
+              <div style="background: var(--surface); border: 1px solid var(--border); border-radius: 9px; padding: 8px 10px;">
+                <div style="font-size: 10.5px; font-weight: 700; color: var(--text-muted); text-transform: uppercase;">Accuracy</div>
+                <div style="font-size: 16px; font-weight: 900; color: var(--secondary); font-family: 'JetBrains Mono', monospace;">${Number(ur._a || 0).toFixed(1)}%</div>
+              </div>
+              <div style="background: var(--surface); border: 1px solid var(--border); border-radius: 9px; padding: 8px 10px;">
+                <div style="font-size: 10.5px; font-weight: 700; color: var(--text-muted); text-transform: uppercase;">Result</div>
+                <div style="font-size: 13px; font-weight: 900; color: ${myStatusColor}; margin-top: 2px;">${escapeHtml(myStatusText)}</div>
+              </div>
+            </div>
+          </div>
+        `;
+      }
 
       const rowsHtml = matching.length === 0
-        ? `<tr><td colspan="6" style="text-align:center; padding:22px; color:var(--text-muted);">No candidate submissions were recorded for <strong>${escapeHtml(lt.title || 'this Live Test')}</strong>.</td></tr>`
-        : matching.map((r, idx) => `
-            <tr>
-              <td><strong>#${idx + 1}</strong> ${idx === 0 ? '🥇' : (idx === 1 ? '🥈' : (idx === 2 ? '🥉' : ''))}</td>
-              <td><strong>${escapeHtml(r.UserName || r.userName || r.UserID || 'Candidate')}</strong></td>
-              <td>${Number(r._w || 0).toFixed(1)} WPM</td>
-              <td>${Number(r._a || 0).toFixed(1)}%</td>
-              <td><strong>${r.MarksObtained ?? r.marksObtained ?? '-'} / ${r.TotalMarks ?? r.totalMarks ?? 100}</strong></td>
-              <td><span class="role-badge" style="background:${(r.Status || r.status) === 'PASSED' ? 'var(--success)' : 'var(--danger)'}">${escapeHtml(r.Status || r.status || 'EVALUATED')}</span></td>
-            </tr>
-          `).join('');
+        ? `<tr><td colspan="${isCbtContest ? 5 : 6}" style="text-align:center; padding:22px; color:var(--text-muted);">No candidate submissions were recorded for <strong>${escapeHtml(lt.title || 'this Live Test')}</strong>.</td></tr>`
+        : matching.map((r, idx) => {
+            const rowBg = r._isMe ? 'background: rgba(5, 150, 105, 0.12);' : '';
+            const youTag = r._isMe ? ' <span style="display:inline-block; padding:1px 6px; border-radius:999px; background:#059669; color:#fff; font-size:10px; font-weight:800; margin-left:4px;">YOU</span>' : '';
+            return `
+              <tr style="${rowBg}">
+                <td><strong>#${idx + 1}</strong> ${idx === 0 ? '🥇' : (idx === 1 ? '🥈' : (idx === 2 ? '🥉' : ''))}</td>
+                <td><strong>${escapeHtml(r.UserName || r.userName || r.UserID || 'Candidate')}</strong>${youTag}</td>
+                ${!isCbtContest ? `<td>${Number(r._w || 0).toFixed(1)} WPM</td>` : ''}
+                <td>${Number(r._a || 0).toFixed(1)}%</td>
+                <td><strong>${escapeHtml(String(r.MarksObtained ?? r.marksObtained ?? r._m ?? '-'))} / ${escapeHtml(String(r.TotalMarks ?? r.totalMarks ?? 100))}</strong></td>
+                <td><span class="role-badge" style="background:${String(r.Status || r.status || '').toUpperCase().includes('PASS') || String(r.Status || r.status || '').toUpperCase().includes('QUALIF') ? 'var(--success)' : 'var(--danger)'}">${escapeHtml(r.Status || r.status || 'EVALUATED')}</span></td>
+              </tr>
+            `;
+          }).join('');
 
       modal.innerHTML = `
-        <div class="modal-content" style="max-width: 740px; width: 100%; border-radius: 16px; padding: 20px; background: var(--surface); border: 1px solid var(--border); box-shadow: 0 20px 50px rgba(0,0,0,0.4);">
+        <div class="modal-content" style="max-width: 760px; width: 100%; border-radius: 16px; padding: 20px; background: var(--surface); border: 1px solid var(--border); box-shadow: 0 20px 50px rgba(0,0,0,0.4);">
           <div style="display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid var(--border); padding-bottom: 10px; margin-bottom: 12px;">
             <div>
               <h4 style="margin: 0; color: var(--secondary); font-size: 16px; font-weight: 800;"><i class="fa-solid fa-trophy" style="color: #d97706;"></i> Official Live Test Rank List — ${escapeHtml(lt.title || 'Live Test')}</h4>
-              <p style="margin: 2px 0 0 0; font-size: 11.5px; color: var(--text-muted);">Only candidates who attempted this Live Test • ${matching.length} Participant${matching.length === 1 ? '' : 's'} · Batch: <strong>${escapeHtml(lt.targetBatch || 'All-India Open')}</strong></p>
+              <p style="margin: 2px 0 0 0; font-size: 11.5px; color: var(--text-muted);">Live Leaderboard • ${matching.length} Participant${matching.length === 1 ? '' : 's'} · Batch: <strong>${escapeHtml(lt.targetBatch || 'All-India Open')}</strong></p>
             </div>
             <button type="button" class="btn btn-secondary btn-sm" onclick="document.getElementById('live-batch-merit-list-modal').style.display='none'">✕</button>
           </div>
-          <div style="overflow-x: auto; max-height: 55vh;">
+          ${mySummaryCardHtml}
+          <div style="overflow-x: auto; max-height: 52vh;">
             <table border="1" borderColor="var(--border)" cellpadding="8" style="width: 100%; border-collapse: collapse; font-size: 12px;">
               <thead>
                 <tr style="background: var(--background); text-align: left;">
-                  <th>Rank</th><th>Candidate</th><th>Net Speed</th><th>Accuracy</th><th>Marks</th><th>Result</th>
+                  <th>Rank</th><th>Candidate</th>${!isCbtContest ? '<th>Net Speed</th>' : ''}<th>Accuracy</th><th>Marks</th><th>Result</th>
                 </tr>
               </thead>
               <tbody>${rowsHtml}</tbody>

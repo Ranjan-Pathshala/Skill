@@ -2356,6 +2356,7 @@ window.submitStudentFeeUtrPayment = async function () {
 
 let _adminPublishedPlansFilter = 'all';
 let _adminEditingFocusKey = '';
+let _adminFeeBuilderPreEditSnapshot = null;
 let _adminUpiConfigEditing = false;
 let _adminRenderedBatchKeys = [];
 
@@ -2738,6 +2739,11 @@ window.removeAdminCouponRow = function (idx) {
 
 window.focusEditAdminCoupon = function (idx) {
     readAdminFeeBuilderInputsIntoState();
+    try {
+      _adminFeeBuilderPreEditSnapshot = _adminFeeBuilderState ? JSON.stringify(_adminFeeBuilderState) : null;
+    } catch (_) {
+      _adminFeeBuilderPreEditSnapshot = null;
+    }
     _adminEditingFocusKey = `coupon:${idx}`;
     renderAdminFeeBuildersOnly();
     setTimeout(() => {
@@ -2753,7 +2759,22 @@ window.focusEditAdminCoupon = function (idx) {
 window.closeAdminFeeEditorFocus = function () {
     readAdminFeeBuilderInputsIntoState();
     _adminEditingFocusKey = '';
+    _adminFeeBuilderPreEditSnapshot = null;
     renderAdminFeeBuildersOnly();
+  };
+
+window.cancelAdminFeeEditorFocus = function () {
+    if (_adminFeeBuilderPreEditSnapshot) {
+      try {
+        _adminFeeBuilderState = JSON.parse(_adminFeeBuilderPreEditSnapshot);
+      } catch (_) {}
+    }
+    _adminFeeBuilderPreEditSnapshot = null;
+    _adminEditingFocusKey = '';
+    renderAdminFeeBuildersOnly();
+    if (typeof showToast === 'function') {
+      showToast('Edit cancelled — unsaved changes discarded.');
+    }
   };
 
 window.toggleAdminUpiConfigEdit = function (openState) {
@@ -2772,6 +2793,11 @@ window.filterAdminPublishedPlansDir = function (category) {
 
 window.focusEditAdminFeePlan = function (type, keyOrIdx) {
     readAdminFeeBuilderInputsIntoState();
+    try {
+      _adminFeeBuilderPreEditSnapshot = _adminFeeBuilderState ? JSON.stringify(_adminFeeBuilderState) : null;
+    } catch (_) {
+      _adminFeeBuilderPreEditSnapshot = null;
+    }
     _adminEditingFocusKey = `${type}:${keyOrIdx}`;
     renderAdminFeeBuildersOnly();
     let targetEl = null;
@@ -2980,7 +3006,8 @@ export function renderAdminFeeBuildersOnly() {
               <div style="display:flex; gap:6px; flex-wrap:wrap;">
                 <button type="button" class="btn btn-secondary btn-sm" style="padding:4px 9px; font-size:11px; min-height:28px;" onclick="window.addAdminMemberStandardCycles(${idx})"><i class="fa-solid fa-wand-magic-sparkles"></i> + Monthly / Quarterly / Annual</button>
                 <button type="button" class="btn btn-secondary btn-sm" style="padding:4px 9px; font-size:11px; min-height:28px;" onclick="window.addAdminMemberBillingOption(${idx})"><i class="fa-solid fa-plus"></i> Add Cycle</button>
-                <button type="button" class="btn btn-secondary btn-sm" style="padding:4px 9px; font-size:11px; min-height:28px;" onclick="window.closeAdminFeeEditorFocus()"><i class="fa-solid fa-check"></i> Done Editing</button>
+                <button type="button" class="btn btn-primary btn-sm" style="padding:4px 9px; font-size:11px; min-height:28px;" onclick="window.closeAdminFeeEditorFocus()"><i class="fa-solid fa-check"></i> Done Editing</button>
+                <button type="button" class="btn btn-secondary btn-sm" style="padding:4px 9px; font-size:11px; min-height:28px;" onclick="window.cancelAdminFeeEditorFocus()"><i class="fa-solid fa-xmark"></i> Cancel Edit</button>
                 <button type="button" class="btn btn-danger btn-sm" style="padding:4px 8px; min-height:28px;" onclick="window.removeAdminMemberPlanRow(${idx})" title="Remove Member Plan"><i class="fa-solid fa-trash"></i></button>
               </div>
             </div>
@@ -3110,7 +3137,8 @@ export function renderAdminFeeBuildersOnly() {
               <div style="display:flex; gap:6px; flex-wrap:wrap;">
                 <button type="button" class="btn btn-secondary btn-sm" style="padding:4px 9px; font-size:11px; min-height:28px;" onclick="window.addAdminBatchStandardTierPresetsByIdx(${bIdx})" title="Attach Monthly (30d), Quarterly (90d), and Annual (365d) cycles"><i class="fa-solid fa-wand-magic-sparkles"></i> + Monthly / Quarterly / Annual</button>
                 <button type="button" class="btn btn-secondary btn-sm" style="padding:4px 10px; font-size:11.5px; min-height:28px;" onclick="window.addAdminBatchPlanRowByIdx(${bIdx})"><i class="fa-solid fa-plus"></i> Add Cycle</button>
-                <button type="button" class="btn btn-secondary btn-sm" style="padding:4px 10px; font-size:11.5px; min-height:28px;" onclick="window.closeAdminFeeEditorFocus()"><i class="fa-solid fa-check"></i> Done Editing</button>
+                <button type="button" class="btn btn-primary btn-sm" style="padding:4px 10px; font-size:11.5px; min-height:28px;" onclick="window.closeAdminFeeEditorFocus()"><i class="fa-solid fa-check"></i> Done Editing</button>
+                <button type="button" class="btn btn-secondary btn-sm" style="padding:4px 10px; font-size:11.5px; min-height:28px;" onclick="window.cancelAdminFeeEditorFocus()"><i class="fa-solid fa-xmark"></i> Cancel Edit</button>
               </div>
             </div>
             ${plans.length > 0 ? `
@@ -3260,7 +3288,10 @@ export function renderAdminFeeBuildersOnly() {
                 <label style="display:inline-flex; align-items:center; gap:5px; font-size:11.5px; font-weight:700; cursor:pointer; margin:0;">
                   <input type="checkbox" class="adm-cp-active" ${cp.active !== false ? 'checked' : ''}> Active
                 </label>
-                <button type="button" class="btn btn-primary btn-sm" style="padding:4px 10px; min-height:28px;" onclick="window.closeAdminFeeEditorFocus()"><i class="fa-solid fa-check"></i> Done</button>
+                <div style="display:flex; gap:6px; align-items:center;">
+                  <button type="button" class="btn btn-primary btn-sm" style="padding:4px 10px; min-height:28px;" onclick="window.closeAdminFeeEditorFocus()"><i class="fa-solid fa-check"></i> Done</button>
+                  <button type="button" class="btn btn-secondary btn-sm" style="padding:4px 9px; min-height:28px;" onclick="window.cancelAdminFeeEditorFocus()"><i class="fa-solid fa-xmark"></i> Cancel Edit</button>
+                </div>
               </div>
             </div>
 

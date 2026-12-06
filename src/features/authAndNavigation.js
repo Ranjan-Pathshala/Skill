@@ -769,11 +769,9 @@ export function navigateTo(tabName, pushHistory = true, fromMenu = false) {
         loadMaterials('pdf', true);
       } else if (tabName === 'audio') {
         renderSubtabs('audio');
-        if (typeof renderLiveTestsEverywhere === 'function') renderLiveTestsEverywhere();
         loadMaterials('audio', true);
       } else if (tabName === 'pitman') {
         renderPitmanSubtabs();
-        if (typeof renderLiveTestsEverywhere === 'function') renderLiveTestsEverywhere();
         loadMaterials('pitman', true);
       } else if (tabName === 'learningtyping') {
         if (typeof initLearningTypingTutor === 'function') initLearningTypingTutor();
@@ -781,11 +779,9 @@ export function navigateTo(tabName, pushHistory = true, fromMenu = false) {
         loadMaterials('learningtyping', true);
       } else if (tabName === 'typingtest') {
         initTypingTestWizard();
-        if (typeof renderLiveTestsEverywhere === 'function') renderLiveTestsEverywhere();
         loadMaterials('typingtest', true);
       } else if (tabName === 'cbttest') {
         if (typeof renderCbtTestCatalog === 'function') renderCbtTestCatalog();
-        if (typeof renderLiveTestsEverywhere === 'function') renderLiveTestsEverywhere();
         loadMaterials('cbttest', true);
       } else if (tabName === 'test') {
         renderTestHistoryTable();

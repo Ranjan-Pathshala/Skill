@@ -26,16 +26,26 @@ export function renderVideoCourseView() {
         });
         const sourceSubtabs = (portalState.subtabsData && portalState.subtabsData.length > 0) ? portalState.subtabsData : (portalState.globalData.subtabs || []);
         const subtabs = sourceSubtabs.filter(s => isMaterialTypeMatch(s.Type || s.type, 'videocourse'));
-        let html = `<button class="subtab-btn ${portalState.currentSubtabFilter.videocourse === 'ALL' ? 'active' : ''}" onclick="filterVideoCourseBySubtab('ALL', this)">All Courses (${allVids.length})</button>`;
+        subtabContainer.innerHTML = '';
+        const allBtn = document.createElement('button');
+        allBtn.type = 'button';
+        allBtn.className = `subtab-btn ${portalState.currentSubtabFilter.videocourse === 'ALL' ? 'active' : ''}`;
+        allBtn.textContent = `All Courses (${allVids.length})`;
+        allBtn.onclick = () => filterVideoCourseBySubtab('ALL', allBtn);
+        subtabContainer.appendChild(allBtn);
+
         subtabs.forEach(s => {
           const sName = String(s.SubtabName ?? '').trim();
           if (!sName || sName === '-') return;
           const active = String(portalState.currentSubtabFilter.videocourse) === sName ? 'active' : '';
-          const safeSubAttr = escapeHtml(sName.replace(/\\/g, '\\\\').replace(/'/g, "\\'"));
           const subCount = allVids.filter(v => String(v.Subtab || v.subtab || '').trim().toLowerCase() === sName.toLowerCase()).length;
-          html += `<button class="subtab-btn ${active}" onclick="filterVideoCourseBySubtab('${safeSubAttr}', this)">${escapeHtml(sName)} (${subCount})</button>`;
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = `subtab-btn ${active}`;
+          btn.textContent = `${sName} (${subCount})`;
+          btn.onclick = () => filterVideoCourseBySubtab(sName, btn);
+          subtabContainer.appendChild(btn);
         });
-        subtabContainer.innerHTML = html;
       }
       renderVideoCourseList(portalState.currentSubtabFilter.videocourse || 'ALL');
     }
@@ -750,6 +760,9 @@ export function launchLearningEphemeralExercise() {
       if (learningInput) learningInput.style.setProperty('font-size', fontSize + 'px', 'important');
       const learningPassage = document.getElementById('test-material-passage-text');
       if (learningPassage) learningPassage.style.setProperty('font-size', fontSize + 'px', 'important');
+      if (typeof window.enableActiveExamScrollbarOnlyMode === 'function') {
+        window.enableActiveExamScrollbarOnlyMode([learningPassage, learningInput]);
+      }
       const rBanner = document.getElementById('mandatory-reading-phase-banner');
       if (rBanner) { rBanner.classList.add('hidden'); rBanner.style.display = 'none'; }
       document.getElementById('active-test-modal').style.display = 'flex'; if (typeof enterImmersiveFullscreenLock === 'function') enterImmersiveFullscreenLock('active-test-modal');
@@ -1098,6 +1111,24 @@ export function handleLearningTypingInput() {
         portalState.learningStartTime = Date.now();
         if (portalState.learningTimerInterval) clearInterval(portalState.learningTimerInterval);
         portalState.learningTimerInterval = setInterval(updateLearningElapsedClockUI, 1000);
+        // Disable mouse-wheel scrolling once studio typing starts, preserving visible draggable scrollbars
+        const lDisp = document.getElementById('learning-target-display');
+        const lInp = document.getElementById('learning-user-input') || document.getElementById('learning-typing-input');
+        [lDisp, lInp].forEach((el) => {
+          if (!el) return;
+          el.style.setProperty('overflow-y', 'scroll', 'important');
+          el.style.scrollbarWidth = 'auto';
+          el.classList.add('rp-visible-scrollbar');
+          if (!el.dataset.rpLearningWheelGuard) {
+            el.dataset.rpLearningWheelGuard = '1';
+            el.addEventListener('wheel', (ev) => {
+              if (portalState.learningStartTime > 0) {
+                ev.preventDefault();
+                ev.stopPropagation();
+              }
+            }, { passive: false, capture: true });
+          }
+        });
       }
       updateLearningElapsedClockUI();
       const statusBadge = document.getElementById('learn-status-badge');
@@ -1426,35 +1457,6 @@ export function seedRichDemoDataIfNeeded() {
         if (!Array.isArray(portalState.adminData.history)) portalState.adminData.history = portalState.allTestHistoryList;
       }
     }
-
-export const WORD_BANK_BY_LETTER = {
-      A: ['administration', 'authority', 'amendment', 'allocation', 'accountability'],
-      B: ['bureaucracy', 'beneficiary', 'benchmark', 'bilateral', 'budgetary'],
-      C: ['commission', 'constitution', 'compliance', 'committee', 'consolidation'],
-      D: ['department', 'directorate', 'deliberation', 'disbursement', 'documentary'],
-      E: ['establishment', 'expenditure', 'enforcement', 'evaluation', 'efficiency'],
-      F: ['formulation', 'federation', 'financial', 'framework', 'fundamental'],
-      G: ['governance', 'gazette', 'guideline', 'grievance', 'government'],
-      H: ['headquarters', 'harmonization', 'honourable', 'hierarchy', 'humanitarian'],
-      I: ['implementation', 'infrastructure', 'institutional', 'investigation', 'initiative'],
-      J: ['jurisdiction', 'judiciary', 'justification', 'jointly', 'judgment'],
-      K: ['knowledge', 'keystroke', 'keeping', 'kilometer', 'kindness'],
-      L: ['legislation', 'legitimate', 'litigation', 'livelihood', 'leadership'],
-      M: ['memorandum', 'management', 'ministry', 'municipality', 'modernization'],
-      N: ['notification', 'nomination', 'negotiation', 'national', 'necessary'],
-      O: ['organization', 'ordinance', 'observation', 'operational', 'obligation'],
-      P: ['parliamentary', 'proceedings', 'provisional', 'procurement', 'perspective'],
-      Q: ['qualification', 'quantitative', 'questionnaire', 'quarterly', 'quorum'],
-      R: ['recommendation', 'regulation', 'rehabilitation', 'representation', 'resolution'],
-      S: ['secretariat', 'stenography', 'subordinate', 'supervision', 'statute'],
-      T: ['transcription', 'tribunal', 'transparency', 'territorial', 'technology'],
-      U: ['undertaking', 'utilization', 'unanimous', 'universally', 'upgradation'],
-      V: ['verification', 'vigilance', 'vocabulary', 'validation', 'voluntary'],
-      W: ['welfare', 'witness', 'workforce', 'withdrawal', 'whereabouts'],
-      X: ['examination', 'executive', 'exemption', 'excellence', 'extraordinary'],
-      Y: ['yesterday', 'yearly', 'yielding', 'youthful', 'yardstick'],
-      Z: ['zonal', 'zeroed', 'zealously', 'zenith', 'organization']
-    };
 
 window.currentHindiKeymapLayout = 'inscript';
 

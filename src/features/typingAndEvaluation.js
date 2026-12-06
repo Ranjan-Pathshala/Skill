@@ -959,18 +959,8 @@ export function startTypingExam(item, overrideRuleKey = '', overrideRuleObj = nu
       const fontSizeBadgeTop = document.getElementById('test-header-font-size-badge');
       if (fontSizeBadgeTop) fontSizeBadgeTop.textContent = initTypingFontSize + 'px';
 
-      // Requirement #6: Once Typing Test is started, stop mouse-wheel scrolling and use the visible draggable scrollbar
-      window._rpTypingScrollbarOnlyActive = true;
-      const modalRootEl = document.getElementById('active-test-modal');
-      if (modalRootEl && !modalRootEl.dataset.wheelGuardBound) {
-        modalRootEl.dataset.wheelGuardBound = '1';
-        modalRootEl.addEventListener('wheel', (ev) => {
-          if (window._rpTypingScrollbarOnlyActive && portalState.isTypingTimerStarted) {
-            ev.preventDefault();
-            ev.stopPropagation();
-          }
-        }, { passive: false, capture: true });
-      }
+      // Unified active-exam scrollbar-only mode: disables mouse-wheel scrolling once exam starts, preserving draggable scrollbar
+      enableActiveExamScrollbarOnlyMode([userInputElem, passageBoxEl]);
       if (typeof configureActiveTestModalChrome === 'function') {
         configureActiveTestModalChrome('typing_exam');
       }
@@ -979,6 +969,37 @@ export function startTypingExam(item, overrideRuleKey = '', overrideRuleObj = nu
       if (typeof enterImmersiveFullscreenLock === 'function') enterImmersiveFullscreenLock('active-test-modal');
       updateLiveTypingStatusBar('Ready - Press any key');
     }
+
+export function enableActiveExamScrollbarOnlyMode(scrollTargets = []) {
+      window._rpTypingScrollbarOnlyActive = true;
+      (Array.isArray(scrollTargets) ? scrollTargets : []).forEach((el) => {
+        if (!el) return;
+        el.style.setProperty('overflow-y', 'scroll', 'important');
+        el.style.scrollbarWidth = 'auto';
+        el.classList.add('rp-visible-scrollbar');
+      });
+      const modalRootEl = document.getElementById('active-test-modal');
+      if (modalRootEl && !modalRootEl.dataset.wheelGuardBound) {
+        modalRootEl.dataset.wheelGuardBound = '1';
+        modalRootEl.addEventListener('wheel', (ev) => {
+          if (!window._rpTypingScrollbarOnlyActive) return;
+          if (modalRootEl.style.display === 'none') return;
+          // Allow wheel scrolling only inside the Audio Dictation playback room (before transcription typing starts)
+          const isAudioPlaybackRoom = Boolean(document.getElementById('stenoshala-dictation-audio') || document.getElementById('stenoshala-youtube-audio')) && !document.getElementById('test-user-input');
+          if (isAudioPlaybackRoom) return;
+          const examStarted = Boolean(
+            portalState.isTypingTimerStarted ||
+            portalState.testTimerInterval ||
+            (portalState.testStartTime > 0 && !portalState.isReadingPhaseActive)
+          );
+          if (examStarted) {
+            ev.preventDefault();
+            ev.stopPropagation();
+          }
+        }, { passive: false, capture: true });
+      }
+    }
+window.enableActiveExamScrollbarOnlyMode = enableActiveExamScrollbarOnlyMode;
 
 export let typingStatusIdleTimeout = null;
 
@@ -1463,7 +1484,9 @@ export function startPitmanTest(item, overrideRuleKey) {
       document.documentElement.style.setProperty('--test-active-font-size', initPitmanFontSize + 'px');
       document.documentElement.style.setProperty('--mobile-test-font-size', initPitmanFontSize + 'px');
       const pitmanInputEl = document.getElementById('test-user-input');
+      const pitmanStageEl = document.getElementById('test-photo-stage');
       if (pitmanInputEl) pitmanInputEl.style.setProperty('font-size', initPitmanFontSize + 'px', 'important');
+      enableActiveExamScrollbarOnlyMode([pitmanStageEl, pitmanInputEl]);
       const fontSizeBadge = document.getElementById('test-header-font-size-badge');
       if (fontSizeBadge) fontSizeBadge.textContent = initPitmanFontSize + 'px';
       document.getElementById('active-test-modal').style.display = 'flex'; if (typeof enterImmersiveFullscreenLock === 'function') enterImmersiveFullscreenLock('active-test-modal');
@@ -3053,9 +3076,11 @@ export async function submitStenoTest(event) {
   if (activeLiveTestObj) {
     liveResultDisplayMode = activeLiveTestObj.resultDisplayMode || 'immediate';
     if (liveResultDisplayMode === 'after_end' && activeLiveTestObj.endTime) {
-      liveResultPublishTimeMs = new Date(activeLiveTestObj.endTime).getTime();
+      const parsedEndMs = new Date(activeLiveTestObj.endTime).getTime();
+      liveResultPublishTimeMs = Number.isFinite(parsedEndMs) ? parsedEndMs : 0;
     } else if (liveResultDisplayMode === 'custom_time' && activeLiveTestObj.resultPublishTime) {
-      liveResultPublishTimeMs = new Date(activeLiveTestObj.resultPublishTime).getTime();
+      const parsedPubMs = new Date(activeLiveTestObj.resultPublishTime).getTime();
+      liveResultPublishTimeMs = Number.isFinite(parsedPubMs) ? parsedPubMs : 0;
     }
   }
 
@@ -3170,10 +3195,9 @@ export async function submitStenoTest(event) {
   }
   localStorage.setItem('steno_pending_submission', JSON.stringify(payload));
 
-  // Auto-capture ALL omitted/mistyped words from Audio & Pitman (and all skill tests) into Weak Outlines Vault
+  // Auto-capture ALL omitted/mistyped words accurately via LCS alignment into Weak Outlines Vault (never shifted positional words)
   try {
     if (referenceText) {
-      const normWord = (w) => String(w || '').replace(/[^a-zA-Z0-9'-]/g, '').trim();
       const subKeyLow = String(portalState.activeTestSubtabKey || '').toLowerCase();
       const examNameLow = String(portalState.currentExamName || '').toLowerCase();
       const isPitmanTest = subKeyLow.includes('pitman') || examNameLow.includes('pitman') || Boolean(document.getElementById('test-pitman-img'));
@@ -3184,33 +3208,21 @@ export async function submitStenoTest(event) {
         ? `${sourcePrefix} · ${portalState.currentExamName}`
         : sourcePrefix;
 
-      const refW = referenceText.split(/\s+/).filter(Boolean);
-      const typW = String(typedText || '').split(/\s+/).filter(Boolean);
-      const typFreq = new Map();
-      typW.forEach(w => {
-        const k = normWord(w).toLowerCase();
-        if (k) typFreq.set(k, (typFreq.get(k) || 0) + 1);
-      });
-      const autoCaptured = [];
-      const correctWords = [];
-      refW.forEach((rw, idx) => {
-        const clean = normWord(rw);
-        const low = clean.toLowerCase();
-        if (clean.length < 2) return;
-        const remaining = typFreq.get(low) || 0;
-        if (remaining > 0) {
-          typFreq.set(low, remaining - 1);
-          correctWords.push(clean);
-        } else {
-          const typedAtPos = typW[idx] ? normWord(typW[idx]) : '';
-          autoCaptured.push({
-            word: clean,
-            typed: (typedAtPos && typedAtPos.toLowerCase() !== low) ? typedAtPos : 'Omitted / Wrong',
-            category: sourceLabel,
-            sourceType: weakSourceType
-          });
-        }
-      });
+      const diffResult = typeof window.extractAccurateWeakWordsFromDiff === 'function'
+        ? window.extractAccurateWeakWordsFromDiff(referenceText, typedText)
+        : { missed: [], correct: [] };
+
+      const autoCaptured = (diffResult.missed || []).map(m => ({
+        word: m.word,
+        typed: m.typed || 'Omitted',
+        category: sourceLabel,
+        sourceType: weakSourceType
+      }));
+      const correctWords = diffResult.correct || [];
+
+      if (typeof window.markWeakVaultHistoryRecordSynced === 'function') {
+        window.markWeakVaultHistoryRecordSynced(payload);
+      }
       if (autoCaptured.length > 0 && typeof window.recordWordsIntoWeakOutlinesVault === 'function') {
         window.recordWordsIntoWeakOutlinesVault(autoCaptured, sourceLabel, weakSourceType);
       }
@@ -3241,6 +3253,9 @@ export async function submitStenoTest(event) {
     window.exitExamNativeFullscreen();
   }
 
+  if (activeLiveTestObj && typeof window.recordUserLiveTestAttempt === 'function') {
+    window.recordUserLiveTestAttempt(activeLiveTestObj, payload);
+  }
   window.isCountUpTimerMode = false;
   window._rpTypingScrollbarOnlyActive = false;
   window.activeScheduledLiveTestEndTime = null;
@@ -3249,6 +3264,10 @@ export async function submitStenoTest(event) {
   const originTab = window.lastOriginTabBeforeTest || window.currentActiveViewName || portalState.activeTab || 'dashboard';
   navigateTo(originTab, false, true);
   renderTestHistoryTable();
+  if (activeLiveTestObj) {
+    if (typeof window.renderLiveTestsEverywhere === 'function') window.renderLiveTestsEverywhere();
+    if (typeof window.renderDedicatedLiveTestsTab === 'function') window.renderDedicatedLiveTestsTab();
+  }
 
   if (liveResultPublishTimeMs > 0 && Date.now() < liveResultPublishTimeMs) {
     const pubStr = new Date(liveResultPublishTimeMs).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' });
@@ -3265,8 +3284,8 @@ export async function submitStenoTest(event) {
           </div>
           <h3 style="color:var(--secondary); margin-bottom:8px;">Your Live Test Response Has Been Recorded!</h3>
           <p style="font-size:14px; color:var(--text-muted); line-height:1.6; margin-bottom:16px;">
-            Exam: <strong>${payload.examName}</strong><br>
-            Submitted At: <strong>${submissionTimeFormatted}</strong>
+            Exam: <strong>${escapeHtml(payload.examName || 'Live Test')}</strong><br>
+            Submitted At: <strong>${escapeHtml(submissionTimeFormatted)}</strong>
           </p>
           <div style="background:rgba(245,158,11,0.12); border:1px solid rgba(245,158,11,0.4); color:#b45309; padding:12px 18px; border-radius:10px; font-size:13px; font-weight:700; margin-bottom:20px;">
             🔒 As configured by Admin Panel, your detailed scorecard for this Live Test will be displayed on:<br>
@@ -3505,21 +3524,23 @@ export function renderTestHistoryTable() {
 
   let html = `
     <div class="rp-history-desktop-table">
-    <table border="1" borderColor="var(--border)" cellpadding="8" style="width:100%; border-collapse:collapse; font-size:12px;">
-      <tr style="background: var(--border);">
-        <th>Date</th>
-        <th>Exam / Exercise</th>
-        <th>Correct / Total Words</th>
-        <th>${useTimeToggle ? 'Time Used' : 'Gross Spd (Admin Time)'}</th>
-        <th>${useTimeToggle ? 'Speed View (User Time)' : 'Net Spd (Admin Time)'}</th>
-        <th>Accuracy</th>
-        <th>Marks Obtained</th>
-        <th>Time Submitted</th>
-        <th>Status</th>
-        <th>Action</th>
-      </tr>
+    <table>
+      <thead>
+        <tr>
+          <th>Date</th>
+          <th>Exam / Exercise</th>
+          <th>Correct / Total Words</th>
+          <th>${useTimeToggle ? 'Time Used' : 'Gross Spd (Admin Time)'}</th>
+          <th>${useTimeToggle ? 'Speed View (User Time)' : 'Net Spd (Admin Time)'}</th>
+          <th>Accuracy</th>
+          <th>Marks Obtained</th>
+          <th>Time Submitted</th>
+          <th>Status</th>
+          <th>Action</th>
+        </tr>
+      </thead>
+      <tbody>
   `;
-  let mobileCardsHtml = `<div class="rp-history-mobile-grid">`;
 
   paginatedList.forEach((h, index) => {
     const globalIndex = startIndex + index;
@@ -3545,18 +3566,11 @@ export function renderTestHistoryTable() {
           <td>${safeLocalDateDisplay}</td>
           <td><strong>🔴 LIVE: ${safeExamName}</strong></td>
           <td colspan="6" style="text-align:center; color:#b45309; font-weight:700; background:rgba(245,158,11,0.08);">
-            🔒 Live Test Result Locked — Displays on ${unlockStr}
+            🔒 Live Test Result Locked — Announces on ${unlockStr}
           </td>
           <td><span class="role-badge" style="background:#f59e0b;">⏳ SCHEDULED</span></td>
           <td><button class="btn btn-sm btn-secondary" disabled>🔒 Locked</button></td>
         </tr>
-      `;
-      mobileCardsHtml += `
-        <div class="card" style="padding:8px; border-left:3px solid #f59e0b; gap:4px;">
-          <div style="font-size:10px; color:var(--text-muted);">${safeLocalDateDisplay}</div>
-          <div style="font-size:11.5px; font-weight:800; color:var(--secondary); line-height:1.25;">🔴 ${safeExamName}</div>
-          <div style="font-size:10px; color:#b45309; font-weight:700;">🔒 Unlocks ${unlockStr}</div>
-        </div>
       `;
       return;
     }
@@ -3573,7 +3587,7 @@ export function renderTestHistoryTable() {
         <tr style="background: rgba(124, 58, 237, 0.03);">
           <td>${safeLocalDateDisplay}</td>
           <td>
-            <span class="subtab-badge" style="background:rgba(124,58,237,0.14); color:#7c3aed; border:1px solid rgba(124,58,237,0.3); margin-right:4px;">🖥️ CBT EXAM</span>
+            <span class="subtab-badge" style="background:rgba(124,58,237,0.14); color:#7c3aed; border:1px solid rgba(124,58,237,0.3); margin-right:4px;">CBT EXAM</span>
             <strong>${safeExamName}</strong>
           </td>
           <td>
@@ -3583,8 +3597,8 @@ export function renderTestHistoryTable() {
             <small style="display:block; color:var(--text-muted);">(${escapeHtml(cbtTotalQ)} Total Questions)</small>
           </td>
           <td colspan="2" style="text-align:center;">
-            <span style="background:rgba(124,58,237,0.12); color:#7c3aed; padding:4px 10px; border-radius:999px; font-weight:800; font-size:11px;">
-              🎯 Objective CBT Exam (${cbtDurLabel})
+            <span style="background:rgba(124,58,237,0.12); color:#7c3aed; padding:4px 10px; border-radius:8px; font-weight:800; font-size:11px;">
+              Objective CBT Exam (${cbtDurLabel})
             </span>
           </td>
           <td><strong>${escapeHtml(accuracy)}%</strong></td>
@@ -3593,22 +3607,6 @@ export function renderTestHistoryTable() {
           <td><span class="role-badge" style="background: ${statusBg};">${safeStatus}</span></td>
           <td><button class="btn btn-sm btn-primary" style="background:#7c3aed;" onclick="openTestComparison(${globalIndex})"><i class="fa-solid fa-square-poll-vertical"></i> View CBT Scorecard</button></td>
         </tr>
-      `;
-      mobileCardsHtml += `
-        <div class="card" style="padding:8px; border-left:3px solid #7c3aed; gap:5px; justify-content:space-between;">
-          <div>
-            <div style="display:flex; justify-content:space-between; align-items:center; gap:4px; margin-bottom:2px;">
-              <span style="font-size:9.5px; color:var(--text-muted); font-weight:700;">${safeLocalDateDisplay}</span>
-              <span class="role-badge" style="background:${statusBg}; font-size:9px; padding:1px 5px;">${safeStatus}</span>
-            </div>
-            <div style="font-size:11.5px; font-weight:800; color:var(--secondary); line-height:1.25; margin-bottom:4px; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden;">${safeExamName}</div>
-            <div class="mono-num" style="font-size:10.5px; color:var(--text-muted); display:flex; justify-content:space-between; gap:4px;">
-              <strong style="color:#7c3aed;">${escapeHtml(marks)}/${escapeHtml(totalMarks)}</strong>
-              <span>Acc ${escapeHtml(accuracy)}%</span>
-            </div>
-          </div>
-          <button class="btn btn-sm btn-primary" style="background:#7c3aed; width:100%; font-size:10.5px; padding:4px 6px; min-height:26px;" onclick="openTestComparison(${globalIndex})">View Scorecard</button>
-        </div>
       `;
       return;
     }
@@ -3660,27 +3658,10 @@ export function renderTestHistoryTable() {
         <td><button class="btn btn-sm btn-primary" onclick="openTestComparison(${globalIndex})">View Material &amp; Typed</button></td>
       </tr>
     `;
-    mobileCardsHtml += `
-      <div class="card" style="padding:8px; border-left:3px solid ${stBg}; gap:5px; justify-content:space-between;">
-        <div>
-          <div style="display:flex; justify-content:space-between; align-items:center; gap:4px; margin-bottom:2px;">
-            <span style="font-size:9.5px; color:var(--text-muted); font-weight:700;">${safeLocalDateDisplay}</span>
-            <span class="role-badge" style="background:${stBg}; font-size:9px; padding:1px 5px;">${safeStatus}</span>
-          </div>
-          <div style="font-size:11.5px; font-weight:800; color:var(--secondary); line-height:1.25; margin-bottom:4px; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden;">${safeExamName}</div>
-          <div class="mono-num" style="font-size:10.5px; color:var(--text-muted); display:flex; justify-content:space-between; gap:4px;">
-            <strong style="color:var(--primary);">${escapeHtml(useTimeToggle ? userNet : adminNet)} WPM</strong>
-            <span>${escapeHtml(accuracy)}%</span>
-          </div>
-        </div>
-        <button class="btn btn-sm btn-primary" style="width:100%; font-size:10.5px; padding:4px 6px; min-height:26px;" onclick="openTestComparison(${globalIndex})">View Result</button>
-      </div>
-    `;
   });
 
-  html += `</table></div>`;
-  mobileCardsHtml += `</div>`;
-  container.innerHTML = html + mobileCardsHtml;
+  html += `</tbody></table></div>`;
+  container.innerHTML = html;
   container.appendChild(createInlineDataLoadStatusEl(false));
 }
 
@@ -5665,7 +5646,7 @@ window.populateEphemeralPresetRulesDropdown = function() {
       loaderSel.parentNode.appendChild(cardWrap);
     }
 
-    let currentKey = loaderSel.value || typingKeys[0] || '';
+    let currentKey = loaderSel.value || '';
 
     let showEphemeralCompleteRuleDetails = false;
 

@@ -909,7 +909,7 @@ function _buildFullCloudStatePayload(extraPartial = {}) {
           if (Array.isArray(parsedV)) {
             weakOutlinesVault = parsedV
               .filter(item => !item?.ownerUserId || String(item.ownerUserId).toLowerCase().trim() === scopeUid)
-              .slice(0, 120);
+              .slice(0, 250);
           }
         }
       } catch (e) {}
@@ -1077,16 +1077,44 @@ export function applyUserCloudStateFromBackend(cloudState) {
             !_isLegacySeedWeak(x) && (!x?.ownerUserId || String(x.ownerUserId).toLowerCase().trim() === scopeUid)
           );
           if (cleanCloudWeak.length !== rawCloudCount) _needsCloudCleanSync = true;
+          const isGenericTyped = (t) => {
+            const s = String(t || '').trim().toLowerCase();
+            return !s || s === '-' || s === 'omitted' || s === 'omitted / wrong';
+          };
           const mergedMap = new Map();
           cleanCloudWeak.forEach(item => {
-            if (item && item.word) mergedMap.set(String(item.word).toLowerCase(), { ...item, ownerUserId: scopeUid });
+            if (item && item.word) {
+              const k = String(item.word).trim().toLowerCase();
+              const wCount = Number(item.wrongCount ?? item.count) || 1;
+              const cCount = Number(item.correctCount) || 0;
+              mergedMap.set(k, { ...item, count: wCount, wrongCount: wCount, correctCount: cCount, ownerUserId: scopeUid });
+            }
           });
           (Array.isArray(localVault) ? localVault : []).filter(x => !_isLegacySeedWeak(x)).forEach(item => {
             if (item && item.word) {
-              const k = String(item.word).toLowerCase();
+              const k = String(item.word).trim().toLowerCase();
               const prev = mergedMap.get(k);
-              if (!prev || (Number(item.count || 0) >= Number(prev.count || 0))) {
-                mergedMap.set(k, { ...(prev || {}), ...item, ownerUserId: scopeUid });
+              if (!prev) {
+                const wCount = Number(item.wrongCount ?? item.count) || 1;
+                mergedMap.set(k, { ...item, count: wCount, wrongCount: wCount, correctCount: Number(item.correctCount) || 0, ownerUserId: scopeUid });
+              } else {
+                const maxWrong = Math.max(Number(prev.wrongCount ?? prev.count) || 1, Number(item.wrongCount ?? item.count) || 1);
+                const maxCorrect = Math.max(Number(prev.correctCount) || 0, Number(item.correctCount) || 0);
+                const mergedSources = Array.from(new Set([
+                  ...(Array.isArray(prev.sourceTypes) ? prev.sourceTypes : (prev.sourceType ? [prev.sourceType] : [])),
+                  ...(Array.isArray(item.sourceTypes) ? item.sourceTypes : (item.sourceType ? [item.sourceType] : []))
+                ]));
+                const bestTyped = !isGenericTyped(item.typed) ? item.typed : (!isGenericTyped(prev.typed) ? prev.typed : (item.typed || prev.typed || 'Omitted'));
+                mergedMap.set(k, {
+                  ...prev,
+                  ...item,
+                  count: maxWrong,
+                  wrongCount: maxWrong,
+                  correctCount: maxCorrect,
+                  typed: bestTyped,
+                  ...(mergedSources.length > 0 ? { sourceTypes: mergedSources } : {}),
+                  ownerUserId: scopeUid
+                });
               }
             }
           });
@@ -3312,16 +3340,19 @@ export function handleEvalCategoryChange() {
           : `📂 CBT Subtab: ${sName} (Configure Fixed Subtab Rule)`
       );
     });
-    addRuleOption('cbttest', '🌟 Default CBT Master Subtab Rule (cbttest)');
+    if (portalState.allEvaluationRules && portalState.allEvaluationRules['cbttest']) {
+      const cbtMaster = portalState.allEvaluationRules['cbttest'];
+      addRuleOption('cbttest', `⚙️ ${cbtMaster.examDisplayName || 'CBT Master Rule'} (cbttest)`);
+    }
   } else {
-    // 1. Default base rule key for the selected Target Tab
+    // 1. Include base rule key ONLY if Admin has actually saved one for this Target Tab (zero default/pre-loaded rules)
     const baseExisting = portalState.allEvaluationRules && portalState.allEvaluationRules[cat];
-    addRuleOption(
-      cat,
-      baseExisting && baseExisting.examDisplayName
-        ? `🌟 ${baseExisting.examDisplayName} (${cat})`
-        : `🌟 Default ${tabTitles[cat] || cat.toUpperCase()} Rule (${cat})`
-    );
+    if (baseExisting) {
+      addRuleOption(
+        cat,
+        `⚙️ ${baseExisting.examDisplayName || (tabTitles[cat] || cat.toUpperCase())} (${cat})`
+      );
+    }
 
     // 2. Include all saved rules matching ONLY this Target Tab (Requirement #15)
     Object.keys(portalState.allEvaluationRules || {}).forEach(k => {
@@ -3454,6 +3485,10 @@ window.resetEvaluationRuleFormBlank = function(keepNewMode = false) {
     }
     subtabSelect.value = '';
   }
+  const cancelBtn = document.getElementById('eval-rule-cancel-edit-btn');
+  if (cancelBtn) {
+    cancelBtn.style.display = keepNewMode ? 'inline-flex' : 'none';
+  }
 };
 
 window.startNewEvaluationRuleDraft = function() {
@@ -3485,8 +3520,27 @@ window.startNewEvaluationRuleDraft = function() {
     newBtn.className = 'btn btn-primary btn-sm';
     newBtn.innerHTML = '<i class="fa-solid fa-sparkles"></i> Creating New';
   }
+  const cancelBtn = document.getElementById('eval-rule-cancel-edit-btn');
+  if (cancelBtn) {
+    cancelBtn.style.display = 'inline-flex';
+  }
   showToast('Creating New Evaluation Rule — Enter Rule Name & Parameters below, then click Save.');
 };
+
+export function cancelEditEvaluationRule(silent = false) {
+  const newBtn = document.getElementById('btn-eval-create-new-rule');
+  if (newBtn) {
+    newBtn.className = 'btn btn-secondary btn-sm';
+    newBtn.innerHTML = '<i class="fa-solid fa-plus"></i> New Rule';
+  }
+  if (typeof window.resetEvaluationRuleFormBlank === 'function') {
+    window.resetEvaluationRuleFormBlank(false);
+  }
+  const cancelBtn = document.getElementById('eval-rule-cancel-edit-btn');
+  if (cancelBtn) cancelBtn.style.display = 'none';
+  if (!silent) showToast('Evaluation rule edit cancelled — no changes were saved or deleted.');
+}
+window.cancelEditEvaluationRule = cancelEditEvaluationRule;
 
 export const fallbackEvaluationRule = null;
 
@@ -3785,7 +3839,16 @@ export function loadSelectedEvaluationRulesIntoForm() {
     newBtn.className = 'btn btn-secondary btn-sm';
     newBtn.innerHTML = '<i class="fa-solid fa-plus"></i> New Rule';
   }
-  const key = selectedDropdownKey || getSelectedEvalKey();
+  const cancelEditBtn = document.getElementById('eval-rule-cancel-edit-btn');
+  if (!selectedDropdownKey) {
+    if (typeof window.resetEvaluationRuleFormBlank === 'function') {
+      window.resetEvaluationRuleFormBlank(false);
+    }
+    if (cancelEditBtn) cancelEditBtn.style.display = 'none';
+    return;
+  }
+  if (cancelEditBtn) cancelEditBtn.style.display = 'inline-flex';
+  const key = selectedDropdownKey;
   if (!key) return;
 
   const existingRule = getEvaluationRulesForTab(key);

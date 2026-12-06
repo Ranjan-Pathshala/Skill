@@ -59,10 +59,9 @@ export async function loadAdminData(silentOrForce = false) {
     const violationElem = document.getElementById('admin-violation-count');
     if (violationElem) violationElem.innerText = res.violationCount || 0;
     
-    if (res.evaluationRulesMap && Object.keys(res.evaluationRulesMap).length > 0) {
-      for (var rKey in res.evaluationRulesMap) {
-        portalState.allEvaluationRules[rKey] = res.evaluationRulesMap[rKey];
-      }
+    if (res.evaluationRulesMap && typeof res.evaluationRulesMap === 'object') {
+      portalState.allEvaluationRules = { ...res.evaluationRulesMap };
+      if (typeof window.purgeFakeInjectedRules === 'function') window.purgeFakeInjectedRules();
       localStorage.setItem('steno_all_eval_rules', JSON.stringify(portalState.allEvaluationRules));
     }
 
@@ -6766,6 +6765,8 @@ export function editMaterialItem(id) {
 
       const submitBtn = document.getElementById('adm-upload-submit-btn');
       if (submitBtn) submitBtn.innerText = 'Update Material';
+      const cancelBtn = document.getElementById('adm-upload-cancel-btn');
+      if (cancelBtn) cancelBtn.innerHTML = '<i class="fa-solid fa-xmark"></i> Cancel Edit';
       autoCalculateWordsAndStrokes();
       if (isAudioType && typeof autoCalculateAudioWordsAndStrokes === 'function') autoCalculateAudioWordsAndStrokes();
       document.getElementById('admin-content-upload-card')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -6785,7 +6786,7 @@ export function cancelEditingMaterial(silent = false) {
       if (document.getElementById('adm-upload-logo')) document.getElementById('adm-upload-logo').value = '';
       if (document.getElementById('adm-upload-category')) document.getElementById('adm-upload-category').value = '';
       if (document.getElementById('adm-upload-cbt-eval-rule')) document.getElementById('adm-upload-cbt-eval-rule').value = '';
-      if (document.getElementById('adm-upload-access')) document.getElementById('adm-upload-access').value = '';
+      if (document.getElementById('adm-upload-access')) document.getElementById('adm-upload-access').value = 'user';
       setAdminUploadSelectedBatches('ALL');
       if (document.getElementById('adm-upload-medium')) document.getElementById('adm-upload-medium').value = '';
       if (document.getElementById('adm-upload-difficulty')) document.getElementById('adm-upload-difficulty').value = '';
@@ -6813,9 +6814,11 @@ export function cancelEditingMaterial(silent = false) {
       if (mergeResult) { mergeResult.style.display = 'none'; mergeResult.innerHTML = ''; }
       const submitBtn = document.getElementById('adm-upload-submit-btn');
       if (submitBtn) submitBtn.innerText = 'Upload Item';
+      const cancelBtn = document.getElementById('adm-upload-cancel-btn');
+      if (cancelBtn) cancelBtn.innerText = 'Clear / Reset';
       adjustAdminUploadForm();
       if (typeof autoCalculateWordsAndStrokes === 'function') autoCalculateWordsAndStrokes();
-      if (!silent) showToast('Form reset successfully.');
+      if (!silent) showToast('Edit cancelled / form reset successfully.');
     }
 
 window.parseMediaClipTimeSec = function(rawVal) {
@@ -7583,25 +7586,50 @@ export function renderAdminSubtabsTable() {
       }
 
       if (paginatedList.length === 0) {
-        container.innerHTML = `<div style="text-align:center; padding: 20px; color: var(--text-muted);">No matching subtabs found${search ? ' for search: ' + search : ''}.</div>`;
+        container.innerHTML = `<div style="text-align:center; padding: 20px; color: var(--text-muted);">No matching subtabs found${search ? ' for search: ' + escapeHtml(search) : ''}.</div>`;
         return;
       }
 
+      window._adminPaginatedSubtabsRef = paginatedList;
       let html = `<table border="1" borderColor="var(--border)" cellpadding="8" style="width:100%; border-collapse:collapse; font-size:12px;">
         <tr style="background:var(--border);"><th>Type</th><th>Subtab Name</th><th>Actions</th></tr>`;
 
-      paginatedList.forEach((stb) => {
+      paginatedList.forEach((stb, idx) => {
         html += `<tr>
-          <td>${stb.Type || '-'}</td><td>${stb.SubtabName || '-'}</td>
+          <td>${escapeHtml(stb.Type || '-')}</td><td>${escapeHtml(stb.SubtabName || '-')}</td>
           <td>
-            <button class="btn btn-primary btn-sm" onclick="promptEditSubtab('${stb.Type}', '${stb.SubtabName}')">Edit</button>
-            <button class="btn btn-danger btn-sm" onclick="deleteSubtabItem('${stb.Type}', '${stb.SubtabName}')">Delete</button>
+            <div style="display:flex; gap:6px; flex-wrap:wrap;">
+              <button type="button" class="btn btn-primary btn-sm" onclick="promptEditSubtabByIndex(${idx})">Edit</button>
+              <button type="button" class="btn btn-danger btn-sm" onclick="deleteSubtabByIndex(${idx})">Delete</button>
+            </div>
           </td>
         </tr>`;
       });
       html += `</table>`;
       container.innerHTML = html;
     }
+
+export function promptEditSubtabByIndex(idx) {
+      const list = Array.isArray(window._adminPaginatedSubtabsRef) ? window._adminPaginatedSubtabsRef : [];
+      const stb = list[idx];
+      if (!stb) {
+        showToast('Subtab record not found. Please refresh the list.');
+        return;
+      }
+      promptEditSubtab(stb.Type, stb.SubtabName);
+    }
+window.promptEditSubtabByIndex = promptEditSubtabByIndex;
+
+export function deleteSubtabByIndex(idx) {
+      const list = Array.isArray(window._adminPaginatedSubtabsRef) ? window._adminPaginatedSubtabsRef : [];
+      const stb = list[idx];
+      if (!stb) {
+        showToast('Subtab record not found. Please refresh the list.');
+        return;
+      }
+      deleteSubtabItem(stb.Type, stb.SubtabName);
+    }
+window.deleteSubtabByIndex = deleteSubtabByIndex;
 
 export function paginateAdminSubtabs(direction) {
       const searchInput = document.getElementById('admin-search-subtabs');
@@ -7644,30 +7672,50 @@ export function promptEditSubtab(oldType, oldSubtabName) {
         modal.style.cssText = 'z-index: 9500; display: flex; align-items: center; justify-content: center; padding: 16px; background: rgba(15,23,42,0.75);';
         document.body.appendChild(modal);
       }
-      const safeType = String(oldType || '').replace(/'/g, "\\'");
-      const safeOld = String(oldSubtabName || '').replace(/'/g, "\\'");
+      const rawType = String(oldType || '');
+      const rawOld = String(oldSubtabName || '');
+      window._editingSubtabTarget = { oldType: rawType, oldSubtabName: rawOld };
       modal.innerHTML = `
         <div class="modal-content" style="max-width: 440px; width: 100%; border-radius: 14px; padding: 20px; background: var(--surface); border: 1px solid var(--border); box-shadow: 0 20px 45px rgba(0,0,0,0.35);">
-          <h4 style="margin: 0 0 8px 0; font-size: 15px; font-weight: 800; color: var(--secondary);"><i class="fa-solid fa-pen-to-square" style="color: var(--primary);"></i> Edit Subtab Name [${oldType}]</h4>
-          <p style="margin: 0 0 10px 0; font-size: 12px; color: var(--text-muted);">Renaming this subtab will also update materials assigned to "${oldSubtabName}".</p>
-          <input type="text" id="inline-edit-subtab-input" class="form-control" value="${String(oldSubtabName || '').replace(/"/g, '&quot;')}" style="margin-bottom: 14px;">
+          <h4 style="margin: 0 0 8px 0; font-size: 15px; font-weight: 800; color: var(--secondary);"><i class="fa-solid fa-pen-to-square" style="color: var(--primary);"></i> Edit Subtab Name [${escapeHtml(rawType)}]</h4>
+          <p style="margin: 0 0 10px 0; font-size: 12px; color: var(--text-muted);">Renaming this subtab will also update materials assigned to "${escapeHtml(rawOld)}".</p>
+          <input type="text" id="inline-edit-subtab-input" class="form-control" style="margin-bottom: 14px;">
           <div style="display: flex; justify-content: flex-end; gap: 8px;">
-            <button type="button" class="btn btn-secondary btn-sm" onclick="document.getElementById('inline-edit-subtab-modal').style.display='none'">Cancel</button>
-            <button type="button" class="btn btn-primary btn-sm" onclick="confirmInlineEditSubtab('${safeType}', '${safeOld}')"><i class="fa-solid fa-check"></i> Save Subtab</button>
+            <button type="button" class="btn btn-secondary btn-sm" onclick="cancelInlineEditSubtab()">Cancel</button>
+            <button type="button" class="btn btn-primary btn-sm" onclick="confirmInlineEditSubtab()"><i class="fa-solid fa-check"></i> Save Subtab</button>
           </div>
         </div>
       `;
       modal.style.display = 'flex';
-      setTimeout(() => document.getElementById('inline-edit-subtab-input')?.focus(), 50);
+      const inpEl = document.getElementById('inline-edit-subtab-input');
+      if (inpEl) {
+        inpEl.value = rawOld;
+        inpEl.onkeydown = (ev) => {
+          if (ev.key === 'Enter') { ev.preventDefault(); confirmInlineEditSubtab(); }
+          else if (ev.key === 'Escape') { ev.preventDefault(); cancelInlineEditSubtab(); }
+        };
+        setTimeout(() => inpEl.focus(), 50);
+      }
     }
 
-export async function confirmInlineEditSubtab(oldType, oldSubtabName) {
+export function cancelInlineEditSubtab() {
+      window._editingSubtabTarget = null;
+      const modal = document.getElementById('inline-edit-subtab-modal');
+      if (modal) modal.style.display = 'none';
+    }
+window.cancelInlineEditSubtab = cancelInlineEditSubtab;
+
+export async function confirmInlineEditSubtab(oldTypeArg, oldSubtabNameArg) {
+      const target = window._editingSubtabTarget || {};
+      const oldType = (oldTypeArg !== undefined && oldTypeArg !== null) ? String(oldTypeArg) : String(target.oldType || '');
+      const oldSubtabName = (oldSubtabNameArg !== undefined && oldSubtabNameArg !== null) ? String(oldSubtabNameArg) : String(target.oldSubtabName || '');
       const inp = document.getElementById('inline-edit-subtab-input');
       const newName = inp ? inp.value.trim() : '';
       if (!newName) {
         showToast('Please enter a valid subtab name.');
         return;
       }
+      window._editingSubtabTarget = null;
       const modal = document.getElementById('inline-edit-subtab-modal');
       if (modal) modal.style.display = 'none';
       const res = await apiCall('manageSubtab', {
@@ -7783,6 +7831,8 @@ export async function handleSaveBannerSettings() {
       if (stopInput) stopInput.value = '';
       if (textInput) textInput.value = '';
       if (loggedOutTextInput) loggedOutTextInput.value = '';
+      const cancelTopBtn = document.getElementById('top-banner-cancel-edit-btn');
+      if (cancelTopBtn) cancelTopBtn.style.display = 'none';
       renderAdminBannersTable();
       renderPromoBanner();
     }
@@ -7822,6 +7872,7 @@ export function editActiveTopBanner() {
       const stopInput = document.getElementById('banner-stop-input');
       const textInput = document.getElementById('banner-text-input');
       const loggedOutTextInput = document.getElementById('banner-logged-out-text-input');
+      const cancelBtn = document.getElementById('top-banner-cancel-edit-btn');
       const isBannerActive = banner.enabled === true || String(banner.enabled).toLowerCase() === 'true';
       const isSameMode = Boolean(banner.sameForBoth || banner.bannerMode === 'same');
 
@@ -7831,14 +7882,31 @@ export function editActiveTopBanner() {
       if (stopInput) stopInput.value = banner.stopTime ? String(banner.stopTime).substring(0, 16) : '';
       if (textInput) textInput.value = banner.text || '';
       if (loggedOutTextInput) loggedOutTextInput.value = isSameMode ? (banner.text || '') : (banner.loggedOutText || '');
+      if (cancelBtn) cancelBtn.style.display = 'inline-flex';
       if (typeof window.toggleAdminBannerSameModeUI === 'function') window.toggleAdminBannerSameModeUI();
       if (textInput) {
         textInput.scrollIntoView({ behavior: 'smooth', block: 'center' });
         textInput.focus();
       }
-      showToast('✏️ Saved Top Banner loaded into editor. Modify and click Save Banner.');
+      showToast('Saved Top Banner loaded into editor. Modify and click Save, or click Cancel Edit.');
     }
 window.editActiveTopBanner = editActiveTopBanner;
+
+export function cancelEditActiveTopBanner(silent = false) {
+      const startInput = document.getElementById('banner-start-input');
+      const stopInput = document.getElementById('banner-stop-input');
+      const textInput = document.getElementById('banner-text-input');
+      const loggedOutTextInput = document.getElementById('banner-logged-out-text-input');
+      const cancelBtn = document.getElementById('top-banner-cancel-edit-btn');
+      if (startInput) startInput.value = '';
+      if (stopInput) stopInput.value = '';
+      if (textInput) textInput.value = '';
+      if (loggedOutTextInput) loggedOutTextInput.value = '';
+      if (cancelBtn) cancelBtn.style.display = 'none';
+      renderAdminBannersTable();
+      if (!silent) showToast('Top Banner edit cancelled.');
+    }
+window.cancelEditActiveTopBanner = cancelEditActiveTopBanner;
 
 export function renderAdminBannersTable() {
       const container = document.getElementById('admin-banners-table-container');
@@ -8403,6 +8471,8 @@ export function handleSaveDashboardCustomBanner() {
         logPortalAction('DASHBOARD_BANNER_UPDATE', `Updated Dashboard Carousel (${slides.length} slides, ${autoScrollSeconds}s auto-scroll, Mode: ${mode})`);
       }
       cancelEditAdminDashBannerSlide(true);
+      const dashCancelBtn = document.getElementById('dash-banner-cancel-edit-btn');
+      if (dashCancelBtn) dashCancelBtn.style.display = 'none';
       renderAdminDashBannerSlidesList();
       renderDashboardCustomBanner();
       renderAdminDashboardBannersTable();
@@ -8411,13 +8481,26 @@ export function handleSaveDashboardCustomBanner() {
 
 export function editDashboardCustomBanner() {
       loadDashboardBannerIntoAdminForm();
+      const dashCancelBtn = document.getElementById('dash-banner-cancel-edit-btn');
+      if (dashCancelBtn) dashCancelBtn.style.display = 'inline-flex';
       const formCard = document.getElementById('dash-banner-mode-select');
       if (formCard) formCard.scrollIntoView({ behavior: 'smooth', block: 'center' });
-      showToast('✏️ Loaded Dashboard Carousel into editor.');
+      showToast('✏️ Loaded Dashboard Carousel into editor. Click Save or Cancel Edit.');
     }
+
+export function cancelEditDashboardCustomBanner(silent = false) {
+      cancelEditAdminDashBannerSlide(true);
+      loadDashboardBannerIntoAdminForm();
+      const dashCancelBtn = document.getElementById('dash-banner-cancel-edit-btn');
+      if (dashCancelBtn) dashCancelBtn.style.display = 'none';
+      if (!silent) showToast('Dashboard Carousel edit cancelled — saved slides restored.');
+    }
+window.cancelEditDashboardCustomBanner = cancelEditDashboardCustomBanner;
 
 export function resetDashboardCustomBanner() {
       window._adminDashBannerSlidesDraft = [];
+      const dashCancelBtn = document.getElementById('dash-banner-cancel-edit-btn');
+      if (dashCancelBtn) dashCancelBtn.style.display = 'none';
       const emptyCfg = { mode: 'hidden', scheduleType: 'always', targetDate: '', autoScrollSeconds: 4, slides: [], title: '', text: '', imageUrl: '', ctaText: '', ctaLink: '' };
       saveDashboardCustomBannerConfig(emptyCfg);
       apiCall('updateDashboardCustomBanner', emptyCfg, true);

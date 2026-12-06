@@ -3035,22 +3035,22 @@ export function getThumbnailUrl(item) {
         return true;
       };
 
-      // Audio items store reference passage in ThumbnailUrl, so check distinct LogoUrl first
-      if (itemType === 'audio') {
+      // Audio & Pitman items store passage/exercise plate in ThumbnailUrl, so check distinct LogoUrl first and never expose plate image as card cover
+      if (itemType === 'audio' || itemType === 'pitman') {
         if (isDistinctValidImageThumb(logoRaw)) {
           return getUniversalUrl(logoRaw, 'image');
         }
         return DEFAULT_LOGO_URL;
       }
 
-      // For image-native items (word / pitman), allow ContentOrUrl as thumbnail fallback if no separate cover was set
+      // For image-native word outline items, allow ContentOrUrl as thumbnail fallback if no separate cover was set
       if (isDistinctValidImageThumb(thumbRaw)) {
         return getUniversalUrl(thumbRaw, 'image');
       }
       if (isDistinctValidImageThumb(logoRaw)) {
         return getUniversalUrl(logoRaw, 'image');
       }
-      if ((itemType === 'word' || itemType === 'pitman') && contentUrl && contentUrl !== '-' && /^https?:\/\/|^data:image\/|^\/|^\./i.test(contentUrl) && !isVideoOrMediaContentUrl(contentUrl)) {
+      if (itemType === 'word' && contentUrl && contentUrl !== '-' && /^https?:\/\/|^data:image\/|^\/|^\./i.test(contentUrl) && !isVideoOrMediaContentUrl(contentUrl)) {
         return getUniversalUrl(contentUrl, 'image');
       }
       return DEFAULT_LOGO_URL;

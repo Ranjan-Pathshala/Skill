@@ -453,9 +453,9 @@
         <div class="form-group" id="group-adm-access">
           <label>Access Level <span class="required-star">*</span></label>
           <select id="adm-upload-access" class="form-control">
-            <option value="" selected>-- Select Access Level --</option>
+            <option value="">-- Select Access Level --</option>
             <option value="public">Public (View & Download by All Users)</option>
-            <option value="user">User Viewable (View by All, Download by Superadmin Only)</option>
+            <option value="user" selected>User Viewable (View by All, Download by Superadmin Only)</option>
             <option value="member">Member Viewable (View by Member/Admin/Superadmin, No Download)</option>
             <option value="admin">Admin Only (View by Admin/Superadmin, Download by Superadmin Only)</option>
             <option value="superadmin">Superadmin Only (View & Download by Superadmin Only)</option>
@@ -1555,6 +1555,7 @@
 
         <div style="display: flex; gap: 10px; flex-wrap: wrap; margin-top: 6px;">
           <button type="submit" class="btn btn-primary" style="flex: 1.5; min-width: 210px;"><i class="fa-solid fa-floppy-disk"></i> Save / Upload Evaluation Rule</button>
+          <button type="button" id="eval-rule-cancel-edit-btn" class="btn btn-secondary" style="display: none;" onclick="cancelEditEvaluationRule()"><i class="fa-solid fa-xmark"></i> Cancel Edit</button>
           <button type="button" class="btn btn-danger" onclick="deleteSelectedEvaluationRules()"><i class="fa-solid fa-trash-can"></i> Delete / Reset Rule</button>
         </div>
         </div>
@@ -1954,8 +1955,9 @@
           <small style="display: block; margin-top: 4px; font-size: 10.5px; color: var(--text-muted);">Leave blank or check "Use Same Banner for Both" above to reuse Logged-In banners.</small>
         </div>
       </div>
-      <div style="display: flex; gap: 8px; margin-bottom: 18px;">
+      <div style="display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 18px;">
         <button type="button" class="btn btn-primary btn-sm" onclick="handleSaveBannerSettings()"><i class="fa-solid fa-floppy-disk"></i> Save Logged-In &amp; Logged-Out Banners</button>
+        <button type="button" id="top-banner-cancel-edit-btn" class="btn btn-secondary btn-sm" style="display: none;" onclick="cancelEditActiveTopBanner()"><i class="fa-solid fa-xmark"></i> Cancel Edit</button>
         <button type="button" class="btn btn-secondary btn-sm" onclick="deleteBannerItem('active')">Reset Banners</button>
       </div>
 
@@ -2101,6 +2103,7 @@
 
       <div style="display: flex; gap: 8px; flex-wrap: wrap; padding-top: 10px; border-top: 1px solid var(--border);">
         <button type="button" class="btn btn-primary" onclick="handleSaveDashboardCustomBanner()"><i class="fa-solid fa-floppy-disk"></i> Save &amp; Publish Carousel Banner</button>
+        <button type="button" id="dash-banner-cancel-edit-btn" class="btn btn-secondary" style="display: none;" onclick="cancelEditDashboardCustomBanner()"><i class="fa-solid fa-xmark"></i> Cancel Edit</button>
         <button type="button" class="btn btn-secondary" onclick="resetDashboardCustomBanner()"><i class="fa-solid fa-trash-can"></i> Disable / Clear All Slides</button>
       </div>
       <div id="admin-dashboard-banners-table-container" style="overflow-x: auto; margin-top: 12px;"></div>
