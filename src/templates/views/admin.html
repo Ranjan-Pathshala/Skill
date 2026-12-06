@@ -1600,11 +1600,11 @@
         </div>
         <div class="form-group">
           <label>2. Select Uploaded Material / Exercise <span class="required-star">*</span></label>
-          <select id="live-test-material-id" class="form-control" required></select>
+          <select id="live-test-material-id" class="form-control" onchange="window.loadSelectedMaterialAndRuleIntoLiveOverrides && window.loadSelectedMaterialAndRuleIntoLiveOverrides(true)" required></select>
         </div>
         <div class="form-group">
           <label>3. Select Evaluation Rule / Exam Name <span class="required-star">*</span></label>
-          <select id="live-test-eval-rule" class="form-control" required></select>
+          <select id="live-test-eval-rule" class="form-control" onchange="window.loadSelectedMaterialAndRuleIntoLiveOverrides && window.loadSelectedMaterialAndRuleIntoLiveOverrides(true)" required></select>
         </div>
         <div class="form-group">
           <label>4. Live Test Display Title <span class="required-star">*</span></label>
@@ -1649,65 +1649,145 @@
           <input type="datetime-local" id="live-test-publish-time" class="form-control">
         </div>
 
-        <!-- LIVE TEST ONLY CUSTOM OVERRIDES (Original Material & Main Evaluation Rule Remain Untouched) -->
-        <div id="live-test-custom-overrides-panel" style="grid-column: 1 / -1; background: var(--background); border: 1px dashed rgba(220,38,38,0.45); border-radius: 12px; padding: 14px; display: flex; flex-direction: column; gap: 10px;">
-          <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px;">
+        <!-- LIVE TEST ONLY ISOLATED COPIED MATERIAL & EVALUATION RULE PANEL (Originals Are Never Edited) -->
+        <div id="live-test-custom-overrides-panel" style="grid-column: 1 / -1; background: var(--background); border: 1.5px solid rgba(220,38,38,0.35); border-radius: 14px; padding: 14px 16px; display: flex; flex-direction: column; gap: 12px;">
+          <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; padding-bottom: 10px; border-bottom: 1px dashed var(--border);">
             <div>
-              <strong style="font-size: 13px; color: #b91c1c;"><i class="fa-solid fa-sliders"></i> Live Test Custom Overrides (Isolated — Original Material &amp; Main Rule Are Never Edited)</strong>
-              <div style="font-size: 11px; color: var(--text-muted);">Optional: Override passage text, dictation WPM speed, word range, or evaluation rule conditions ONLY for this Live Test. Students will be strictly locked to these conditions.</div>
+              <strong style="font-size: 13.5px; color: #dc2626;"><i class="fa-solid fa-sliders"></i> Live Test Copied Material &amp; Evaluation Rule Studio (Isolated Copy)</strong>
+              <div id="live-test-mode-helper-desc" style="font-size: 11.5px; color: var(--text-muted); margin-top: 2px;">All details from the selected Material and Evaluation Rule are copied below so you can fine-tune them strictly for this Live Test without modifying the originals.</div>
             </div>
             <button type="button" class="btn btn-secondary btn-sm" onclick="window.loadSelectedMaterialAndRuleIntoLiveOverrides && window.loadSelectedMaterialAndRuleIntoLiveOverrides(true)">
-              <i class="fa-solid fa-copy"></i> Copy Current Passage &amp; Rule Values
+              <i class="fa-solid fa-copy"></i> Re-Copy Original Values
             </button>
           </div>
-          <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(165px, 1fr)); gap: 10px;">
-            <div class="form-group" style="margin: 0;">
-              <label style="font-size: 11.5px;">Override Speed (WPM)</label>
-              <input type="number" id="live-test-custom-speed-wpm" class="form-control" min="40" max="250" placeholder="Default">
+
+          <!-- PART A: COPIED MATERIAL DETAILS (Exam-Type-Specific) -->
+          <div id="live-test-copied-material-card" style="background: var(--surface); border: 1px solid var(--border); border-radius: 11px; padding: 12px; display: flex; flex-direction: column; gap: 10px;">
+            <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 6px;">
+              <span style="font-size: 12px; font-weight: 800; color: #2563eb;"><i class="fa-solid fa-file-lines"></i> A. Copied Material Details (Original Material Stays Unchanged)</span>
+              <span id="live-test-copied-mat-summary" style="font-size: 11px; font-weight: 700; color: var(--text-muted);">Select a material above to auto-load its details</span>
             </div>
-            <div class="form-group" style="margin: 0;">
-              <label style="font-size: 11.5px;">Word Range From</label>
-              <input type="number" id="live-test-custom-word-from" class="form-control" min="1" placeholder="1">
+
+            <!-- Audio & Pitman Locked Playback & Dictation Parameters -->
+            <div class="live-type-field-group" data-live-types="audio,pitman" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(165px, 1fr)); gap: 9px;">
+              <div class="form-group" style="margin: 0;">
+                <label style="font-size: 11.5px;">Audio Playback Mode <span class="required-star">*</span></label>
+                <select id="live-test-custom-voice-mode" class="form-control" style="font-size: 12px; font-weight: 700;">
+                  <option value="cloud_url">Official Audio (Uploaded)</option>
+                  <option value="human">Human Voice (Natural TTS)</option>
+                  <option value="computer">Computer Voice (TTS)</option>
+                </select>
+              </div>
+              <div class="form-group" style="margin: 0;">
+                <label style="font-size: 11.5px;">Dictation Speed (WPM) <span class="required-star">*</span></label>
+                <input type="number" id="live-test-custom-speed-wpm" class="form-control" min="40" max="250" placeholder="e.g. 80 or 100">
+              </div>
+              <div class="form-group" style="margin: 0;">
+                <label style="font-size: 11.5px;">Speed Fluctuation Profile</label>
+                <select id="live-test-custom-fluctuation" class="form-control" style="font-size: 12px; font-weight: 700;">
+                  <option value="off">Steady (No Fluctuation)</option>
+                  <option value="realistic_5">Exam Hall (±5 WPM Surge)</option>
+                  <option value="court_10">Court Exam (±10 WPM Surge)</option>
+                  <option value="progressive_ramp">Progressive (+15 WPM Ramp)</option>
+                </select>
+              </div>
+              <div class="form-group" style="margin: 0;">
+                <label style="font-size: 11.5px;">Pre-Set Reading Time (Mins)</label>
+                <input type="number" id="live-test-custom-reading-time" class="form-control" min="0" max="60" step="0.5" placeholder="e.g. 5">
+              </div>
+              <div class="form-group" style="margin: 0;">
+                <label style="font-size: 11.5px;">Word Range From</label>
+                <input type="number" id="live-test-custom-word-from" class="form-control" min="1" placeholder="1">
+              </div>
+              <div class="form-group" style="margin: 0;">
+                <label style="font-size: 11.5px;">Word Range To</label>
+                <input type="number" id="live-test-custom-word-to" class="form-control" min="1" placeholder="All Words">
+              </div>
             </div>
-            <div class="form-group" style="margin: 0;">
-              <label style="font-size: 11.5px;">Word Range To</label>
-              <input type="number" id="live-test-custom-word-to" class="form-control" min="1" placeholder="All Words">
-            </div>
-            <div class="form-group" style="margin: 0;">
-              <label style="font-size: 11.5px;">Override Time Limit (Mins)</label>
-              <input type="number" id="live-test-custom-time-limit" class="form-control" min="1" max="180" step="0.5" placeholder="Use Rule Default">
-            </div>
-            <div class="form-group" style="margin: 0;">
-              <label style="font-size: 11.5px;">Override Word Limit (Max Words)</label>
-              <input type="number" id="live-test-custom-word-limit" class="form-control" min="0" max="10000" placeholder="Use Rule Default">
-            </div>
-            <div class="form-group" style="margin: 0;">
-              <label style="font-size: 11.5px;">Override Passing Accuracy (%)</label>
-              <input type="number" id="live-test-custom-pass-acc" class="form-control" min="1" max="100" step="0.5" placeholder="Use Rule Default">
-            </div>
-            <div class="form-group" style="margin: 0;">
-              <label style="font-size: 11.5px;">Override Backspace Mode</label>
-              <select id="live-test-custom-backspace" class="form-control">
-                <option value="">Use Rule Default</option>
-                <option value="on">Allowed (ON)</option>
-                <option value="off">Disabled (OFF)</option>
-                <option value="until_space">Until Spacebar Only</option>
-                <option value="limited">Limited Backspaces</option>
-              </select>
-            </div>
-            <div class="form-group" style="margin: 0;">
-              <label style="font-size: 11.5px;">Override Highlighting</label>
-              <select id="live-test-custom-highlight" class="form-control">
-                <option value="">Use Rule Default</option>
-                <option value="none">No Highlighting (Strict)</option>
-                <option value="word">Word Highlighting</option>
-                <option value="char">Character Highlighting</option>
-              </select>
+
+            <!-- Copied Passage Text (Audio, Pitman, Typing Test — Hidden for CBT) -->
+            <div class="form-group live-type-field-group" data-live-types="audio,pitman,typingtest" style="margin: 0;">
+              <label style="font-size: 11.5px;">Copied Passage Text (Editable Strictly For This Live Test)</label>
+              <textarea id="live-test-custom-passage" class="form-control" rows="3" placeholder="Auto-copied from the selected material. Edit here only if you want a modified passage strictly for this Live Test..."></textarea>
             </div>
           </div>
-          <div class="form-group" style="margin: 0;">
-            <label style="font-size: 11.5px;">Custom Passage Text Override (Leave Blank To Use Original Material Passage Unchanged)</label>
-            <textarea id="live-test-custom-passage" class="form-control" rows="3" placeholder="Optional: Edit or paste custom passage text strictly for this Live Test (Main material passage will NOT be modified)..."></textarea>
+
+          <!-- PART B: COPIED EVALUATION RULE DETAILS (Exam-Type-Specific) -->
+          <div id="live-test-copied-rule-card" style="background: var(--surface); border: 1px solid var(--border); border-radius: 11px; padding: 12px; display: flex; flex-direction: column; gap: 10px;">
+            <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 6px;">
+              <span style="font-size: 12px; font-weight: 800; color: #7c3aed;"><i class="fa-solid fa-scale-balanced"></i> B. Copied Evaluation Rule Parameters (Original Rule Stays Unchanged)</span>
+              <span id="live-test-copied-rule-summary" style="font-size: 11px; font-weight: 700; color: var(--text-muted);">Select an evaluation rule above to auto-load its parameters</span>
+            </div>
+
+            <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(155px, 1fr)); gap: 9px;">
+              <div class="form-group" style="margin: 0;">
+                <label style="font-size: 11.5px;">Exam / Transcription Time (Mins)</label>
+                <input type="number" id="live-test-custom-time-limit" class="form-control" min="1" max="240" step="0.5" placeholder="From Rule">
+              </div>
+
+              <!-- CBT-Only Copied Rule Fields -->
+              <div class="form-group live-type-field-group" data-live-types="cbttest" style="margin: 0;">
+                <label style="font-size: 11.5px;">Positive Marks (+)</label>
+                <input type="number" id="live-test-custom-cbt-pos" class="form-control" min="0.25" max="10" step="0.25" placeholder="e.g. 1">
+              </div>
+              <div class="form-group live-type-field-group" data-live-types="cbttest" style="margin: 0;">
+                <label style="font-size: 11.5px;">Negative Marks (-)</label>
+                <input type="number" id="live-test-custom-cbt-neg" class="form-control" min="0" max="5" step="0.05" placeholder="e.g. 0.25">
+              </div>
+              <div class="form-group live-type-field-group" data-live-types="cbttest" style="margin: 0;">
+                <label style="font-size: 11.5px;">CBT Timer Mode</label>
+                <select id="live-test-custom-cbt-timer-mode" class="form-control">
+                  <option value="">Use Rule Default</option>
+                  <option value="overall">Overall Exam Timer</option>
+                  <option value="sectional">Sectional Timer</option>
+                </select>
+              </div>
+
+              <!-- Skill Test (Typing, Audio, Pitman) Copied Rule Fields -->
+              <div class="form-group live-type-field-group" data-live-types="typingtest,audio,pitman" style="margin: 0;">
+                <label style="font-size: 11.5px;">Passing Accuracy (%)</label>
+                <input type="number" id="live-test-custom-pass-acc" class="form-control" min="1" max="100" step="0.5" placeholder="From Rule">
+              </div>
+              <div class="form-group live-type-field-group" data-live-types="typingtest" style="margin: 0;">
+                <label style="font-size: 11.5px;">Word / Stroke Limit</label>
+                <input type="number" id="live-test-custom-word-limit" class="form-control" min="0" max="20000" placeholder="From Rule">
+              </div>
+              <div class="form-group live-type-field-group" data-live-types="typingtest" style="margin: 0;">
+                <label style="font-size: 11.5px;">Counting Rule</label>
+                <select id="live-test-custom-word-count-rule" class="form-control">
+                  <option value="">Use Rule Default</option>
+                  <option value="actual">Actual Words</option>
+                  <option value="5stroke">5-Keystroke = 1 Word</option>
+                </select>
+              </div>
+              <div class="form-group live-type-field-group" data-live-types="typingtest,audio,pitman" style="margin: 0;">
+                <label style="font-size: 11.5px;">Backspace Mode</label>
+                <select id="live-test-custom-backspace" class="form-control">
+                  <option value="">Use Rule Default</option>
+                  <option value="on">Allowed (ON)</option>
+                  <option value="off">Disabled (OFF)</option>
+                  <option value="until_space">Until Spacebar Only</option>
+                  <option value="limited">Limited Backspaces</option>
+                </select>
+              </div>
+              <div class="form-group live-type-field-group" data-live-types="typingtest" style="margin: 0;">
+                <label style="font-size: 11.5px;">Highlighting Mode</label>
+                <select id="live-test-custom-highlight" class="form-control">
+                  <option value="">Use Rule Default</option>
+                  <option value="none">No Highlighting (Strict)</option>
+                  <option value="word">Word Highlighting</option>
+                  <option value="char">Character Highlighting</option>
+                </select>
+              </div>
+              <div class="form-group live-type-field-group" data-live-types="audio,pitman" style="margin: 0;">
+                <label style="font-size: 11.5px;">Full Mistake Weight</label>
+                <input type="number" id="live-test-custom-full-weight" class="form-control" min="0" max="5" step="0.25" placeholder="e.g. 1">
+              </div>
+              <div class="form-group live-type-field-group" data-live-types="audio,pitman" style="margin: 0;">
+                <label style="font-size: 11.5px;">Half Mistake Weight</label>
+                <input type="number" id="live-test-custom-half-weight" class="form-control" min="0" max="5" step="0.25" placeholder="e.g. 0.5">
+              </div>
+            </div>
           </div>
         </div>
 
@@ -2322,27 +2402,29 @@
     </div>
   </div>
 
-      <!-- ADMIN SUBTAB 12: ENTERPRISE, FEE LEDGER, MULTI-BRANCH & CLOUD OPS (Organized into Clean Sub-Tabs) -->
+      <!-- ADMIN SUBTAB 12: ENTERPRISE, FEE LEDGER, MULTI-BRANCH & CLOUD OPS (Organized into Clean Focused Sub-Tabs) -->
       <div id="admin-sub-enterprise-ops" class="admin-tab-body" style="display: none;">
         <div class="section-subtab-bar" id="admin-enterprise-subtab-bar">
-          <span class="subtab-title-label">🏢 Enterprise Operations:</span>
-          <button type="button" class="section-subtab-btn admin-enterprise-sub-btn active" data-sub="onboarding" onclick="switchAdminInnerSubtab('enterprise', 'onboarding')">🎓 1. Bulk Student Onboarding &amp; Webhook</button>
-          <button type="button" class="section-subtab-btn admin-enterprise-sub-btn" data-sub="branches" onclick="switchAdminInnerSubtab('enterprise', 'branches')">🏛️ 2. Fee Ledger &amp; Multi-Branch Hub</button>
+          <span class="subtab-title-label">🏢 Enterprise &amp; Branch Ops:</span>
+          <button type="button" class="section-subtab-btn admin-enterprise-sub-btn active" data-sub="branches" onclick="switchAdminInnerSubtab('enterprise', 'branches')">🏛️ 1. Multi-Branch &amp; Fee Ledger</button>
+          <button type="button" class="section-subtab-btn admin-enterprise-sub-btn" data-sub="onboarding" onclick="switchAdminInnerSubtab('enterprise', 'onboarding')">🎓 2. Bulk CSV Onboarding</button>
+          <button type="button" class="section-subtab-btn admin-enterprise-sub-btn" data-sub="community" onclick="switchAdminInnerSubtab('enterprise', 'community')">✈️ 3. Telegram &amp; WhatsApp Invites</button>
+          <button type="button" class="section-subtab-btn admin-enterprise-sub-btn" data-sub="maintenance" onclick="switchAdminInnerSubtab('enterprise', 'maintenance')">📦 4. Cloud Archival</button>
           <button type="button" class="section-subtab-btn admin-enterprise-sub-btn" data-sub="all" onclick="switchAdminInnerSubtab('enterprise', 'all')">🌐 Show All</button>
         </div>
-        <div class="card" style="border-top: 4px solid #0d9488;">
+        <div class="card" style="border-top: 4px solid #0d9488; padding: 18px;">
           <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px; margin-bottom: 16px; padding-bottom: 12px; border-bottom: 1px solid var(--border);">
             <div>
               <h4 style="margin: 0; color: var(--secondary); font-size: 17px; font-weight: 900; display: flex; align-items: center; gap: 8px;">
-                <i class="fa-solid fa-building-shield" style="color: #0d9488;"></i> Enterprise Operations, Fee Ledger, Bulk Onboarding &amp; Multi-Branch Hub
+                <i class="fa-solid fa-building-shield" style="color: #0d9488;"></i> Enterprise Operations &amp; Multi-Branch Command Center
               </h4>
               <p style="margin: 4px 0 0 0; font-size: 12.5px; color: var(--text-muted);">
-                Dedicated administrative workspace for Fee Installment Receipts, Multi-Branch Centers, Bulk CSV Student Onboarding, Telegram Webhook Alerts, and 90-Day Sheet Archival.
+                Switch cleanly between Multi-Branch Centers, Bulk CSV Student Onboarding, Automatic Telegram &amp; WhatsApp Join Invites, and 90-Day Cloud Sheet Archival.
               </p>
             </div>
           </div>
 
-          <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 16px;">
+          <div id="admin-enterprise-ops-grid" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(360px, 1fr)); gap: 16px; align-items: start;">
             <!-- 1. Enhanced Bulk Student CSV Onboarding & First-Login Email + Mobile Verification -->
             <div id="admin-enterprise-onboarding-panel" style="background: var(--background); border: 1px solid var(--border); border-radius: 12px; padding: 14px;">
               <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 6px;">
@@ -2462,10 +2544,61 @@
                 <div id="suite-telegram-batch-channels-list" style="margin-top: 8px; display: flex; flex-direction: column; gap: 6px;"></div>
               </div>
 
-              <label style="display: flex; align-items: center; gap: 6px; font-size: 11px; font-weight: 700; color: var(--secondary); margin-bottom: 8px; cursor: pointer;">
+              <label style="display: flex; align-items: center; gap: 6px; font-size: 11px; font-weight: 700; color: var(--secondary); margin-bottom: 6px; cursor: pointer;">
                 <input type="checkbox" id="suite-telegram-auto-send-toggle" checked onchange="saveAdminTelegramChannelConfig(true)">
                 <span>Automatically send New Study Uploads, Live Scheduled Exams, Notices, Homework &amp; Fee Receipts to Telegram Channels</span>
               </label>
+
+              <div style="display: flex; flex-direction: column; gap: 5px; margin-bottom: 10px; padding: 8px 10px; border-radius: 9px; background: rgba(2,132,199,0.06); border: 1px solid rgba(2,132,199,0.2);">
+                <label style="display: flex; align-items: center; gap: 6px; font-size: 11px; font-weight: 700; color: var(--secondary); cursor: pointer;">
+                  <input type="checkbox" id="suite-auto-invite-new-user-chk" checked onchange="if(typeof window.saveAdminWhatsAppGroupConfig==='function') window.saveAdminWhatsAppGroupConfig(true)" style="accent-color: #0284c7;">
+                  <span>Automatically send Telegram &amp; WhatsApp join invite requests to every new user upon registration</span>
+                </label>
+                <label style="display: flex; align-items: center; gap: 6px; font-size: 11px; font-weight: 700; color: var(--secondary); cursor: pointer;">
+                  <input type="checkbox" id="suite-auto-invite-batch-join-chk" checked onchange="if(typeof window.saveAdminWhatsAppGroupConfig==='function') window.saveAdminWhatsAppGroupConfig(true)" style="accent-color: #059669;">
+                  <span>Automatically send Batch Telegram &amp; Batch WhatsApp group invite links whenever a student joins / is added to a batch</span>
+                </label>
+              </div>
+
+              <!-- Official WhatsApp Group Auto-Invite Links (Common + Per-Batch) -->
+              <div style="background: var(--surface); border: 1px solid rgba(16,185,129,0.3); border-radius: 10px; padding: 10px; margin-bottom: 10px;">
+                <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 6px;">
+                  <span style="font-size: 11.5px; font-weight: 800; color: #059669;">
+                    <i class="fa-brands fa-whatsapp"></i> Official WhatsApp Group Invite Links (Common + Per-Batch Auto-Invite)
+                  </span>
+                  <span style="font-size: 10.5px; color: var(--text-muted); font-weight: 600;">Auto-sent to new users &amp; batch joiners</span>
+                </div>
+                <div style="display: flex; gap: 6px; flex-wrap: wrap; align-items: center; margin-bottom: 6px;">
+                  <input type="url" id="suite-whatsapp-common-link" class="form-control" style="flex: 1; min-width: 190px; font-size: 11.5px; margin: 0;" placeholder="💬 Common WhatsApp Group Link (https://chat.whatsapp.com/...)">
+                  <button type="button" id="suite-whatsapp-common-save-btn" class="btn btn-primary btn-sm" style="background: #059669; border-color: #059669; white-space: nowrap;" onclick="if(typeof window.saveAdminWhatsAppGroupConfig==='function') window.saveAdminWhatsAppGroupConfig()">
+                    <i class="fa-solid fa-floppy-disk"></i> Save Common WA
+                  </button>
+                </div>
+                <div id="suite-whatsapp-saved-config-box" style="margin-bottom: 8px;"></div>
+
+                <div style="border-top: 1px dashed var(--border); padding-top: 8px; margin-top: 4px;">
+                  <div style="font-size: 11px; font-weight: 800; color: #047857; margin-bottom: 5px;">
+                    <i class="fa-solid fa-users-between-lines"></i> Per-Batch WhatsApp Group Links
+                  </div>
+                  <input type="hidden" id="suite-whatsapp-batch-edit-id" value="">
+                  <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(155px, 1fr)); gap: 6px; margin-bottom: 6px;">
+                    <select id="suite-whatsapp-batch-select" class="form-control" style="font-size: 11.5px; font-weight: 700; margin: 0;">
+                      <option value="">-- Select Batch --</option>
+                    </select>
+                    <input type="url" id="suite-whatsapp-batch-link" class="form-control" style="font-size: 11.5px; margin: 0;" placeholder="🔗 Batch WhatsApp Group Link (https://chat.whatsapp.com/...)">
+                  </div>
+                  <div style="display: flex; gap: 6px; flex-wrap: wrap; align-items: center;">
+                    <button type="button" id="suite-whatsapp-batch-save-btn" class="btn btn-primary btn-sm" style="background: #10b981; border-color: #10b981; white-space: nowrap;" onclick="if(typeof window.saveAdminBatchWhatsAppGroup==='function') window.saveAdminBatchWhatsAppGroup()">
+                      <i class="fa-solid fa-plus"></i> Save Batch WhatsApp
+                    </button>
+                    <button type="button" id="suite-whatsapp-batch-cancel-btn" class="btn btn-secondary btn-sm" style="display: none; white-space: nowrap;" onclick="if(typeof window.cancelEditAdminBatchWhatsAppGroup==='function') window.cancelEditAdminBatchWhatsAppGroup()">
+                      Cancel
+                    </button>
+                  </div>
+                  <div id="suite-whatsapp-batch-groups-list" style="margin-top: 8px; display: flex; flex-direction: column; gap: 6px;"></div>
+                </div>
+                <div id="suite-whatsapp-group-status" style="font-size: 11px; color: #059669; font-weight: 700; margin-top: 6px;"></div>
+              </div>
 
               <div style="display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 8px;">
                 <select id="suite-telegram-broadcast-target" class="form-control" style="max-width: 210px; font-size: 11.5px; font-weight: 700;">

@@ -585,10 +585,63 @@ function _openCbtSscInstructionsModal(found, testId, overrideLiveMinutes) {
       const negMarks = found.negativeMarks ?? 0.25;
       const sections = [...new Set((found.questions || []).map(q => q.section || 'General'))];
       const isSectionalLock = found.cbtTimerMode === 'sectional' && found.cbtSectionLockMode === 'locked';
+      const isLiveCbtDirect = Boolean(window.activeScheduledLiveTestObj);
 
       overlay = document.createElement('div');
       overlay.id = 'rp-cbt-ssc-instructions-overlay';
       overlay.style.cssText = 'position:fixed; inset:0; z-index:10050; background:rgba(15,23,42,0.78); backdrop-filter:blur(4px); display:flex; align-items:center; justify-content:center; padding:14px; overflow:auto;';
+
+      if (isLiveCbtDirect) {
+        overlay.innerHTML = `
+          <div style="background:var(--surface); color:var(--text); border:1px solid var(--border); border-radius:16px; width:100%; max-width:500px; display:flex; flex-direction:column; overflow:hidden; box-shadow:0 24px 60px rgba(0,0,0,0.4);">
+            <div style="background:linear-gradient(135deg, #1e1b4b 0%, #4338ca 60%, #0f766e 100%); color:#fff; padding:16px 20px; display:flex; justify-content:space-between; align-items:center; gap:10px;">
+              <div>
+                <div style="font-size:10.5px; font-weight:800; letter-spacing:0.7px; text-transform:uppercase; color:#a5f3fc;">Live CBT Examination</div>
+                <h3 style="margin:3px 0 0 0; font-size:16.5px; font-weight:800; color:#fff;">${escapeHtml(found.title || 'Live CBT Exam')}</h3>
+              </div>
+              <button type="button" id="rp-cbt-inst-close-btn" style="background:rgba(255,255,255,0.18); color:#fff; border:none; width:32px; height:32px; border-radius:8px; cursor:pointer; font-size:15px; font-weight:800;">✕</button>
+            </div>
+            <div style="padding:18px 20px; display:flex; flex-direction:column; gap:14px;">
+              <div style="display:grid; grid-template-columns:repeat(3, 1fr); gap:8px; text-align:center;">
+                <div style="background:var(--background); border:1px solid var(--border); border-radius:10px; padding:8px;"><div style="font-size:10px; color:var(--text-muted); font-weight:700;">Questions</div><strong class="mono-num" style="font-size:15px; color:var(--primary);">${totalQ}</strong></div>
+                <div style="background:var(--background); border:1px solid var(--border); border-radius:10px; padding:8px;"><div style="font-size:10px; color:var(--text-muted); font-weight:700;">Duration</div><strong class="mono-num" style="font-size:15px; color:var(--secondary);">${mins}m</strong></div>
+                <div style="background:var(--background); border:1px solid var(--border); border-radius:10px; padding:8px;"><div style="font-size:10px; color:var(--text-muted); font-weight:700;">Marks</div><strong class="mono-num" style="font-size:13.5px; color:#059669;">+${posMarks}/-${negMarks}</strong></div>
+              </div>
+              <div style="background:rgba(79,70,229,0.08); border:1.5px solid rgba(79,70,229,0.3); border-radius:12px; padding:14px;">
+                <label for="rp-cbt-default-lang-picker" style="display:block; margin:0 0 8px 0; font-weight:800; color:var(--secondary); font-size:13.5px;">
+                  <i class="fa-solid fa-language" style="color:var(--primary);"></i> Choose Examination Medium <span style="color:#ef4444;">*</span>
+                </label>
+                <select id="rp-cbt-default-lang-picker" class="form-control" style="width:100%; min-height:42px; font-weight:800; font-size:14px;">
+                  <option value="EN">🇬🇧 English Medium</option>
+                  <option value="HI">🇮🇳 Hindi Medium / हिंदी माध्यम</option>
+                </select>
+              </div>
+            </div>
+            <div style="padding:12px 20px; border-top:1px solid var(--border); background:var(--background); display:flex; justify-content:flex-end; align-items:center; gap:10px;">
+              <button type="button" id="rp-cbt-inst-cancel-btn" class="btn btn-secondary">Cancel</button>
+              <button type="button" id="rp-cbt-inst-begin-btn" class="btn btn-primary" style="font-weight:800; padding:10px 22px;">
+                <i class="fa-solid fa-play"></i> Start Live Exam Now
+              </button>
+            </div>
+          </div>
+        `;
+        document.body.appendChild(overlay);
+        const closeOverlay = () => overlay.remove();
+        overlay.querySelector('#rp-cbt-inst-close-btn')?.addEventListener('click', closeOverlay);
+        overlay.querySelector('#rp-cbt-inst-cancel-btn')?.addEventListener('click', closeOverlay);
+        const langPicker = overlay.querySelector('#rp-cbt-default-lang-picker');
+        if (langPicker) langPicker.value = activeCbtLang === 'HI' ? 'HI' : 'EN';
+        overlay.querySelector('#rp-cbt-inst-begin-btn')?.addEventListener('click', () => {
+          const chosen = langPicker && langPicker.value === 'HI' ? 'HI' : 'EN';
+          activeCbtLang = chosen;
+          const headerLangSel = document.getElementById('cbt-lang-select');
+          if (headerLangSel) headerLangSel.value = chosen === 'HI' ? 'hi' : 'en';
+          closeOverlay();
+          startCbtMockTest(testId, overrideLiveMinutes, true);
+        });
+        return;
+      }
+
       overlay.innerHTML = `
         <div style="background:var(--surface); color:var(--text); border:1px solid var(--border); border-radius:16px; width:100%; max-width:760px; max-height:92dvh; display:flex; flex-direction:column; overflow:hidden; box-shadow:0 24px 60px rgba(0,0,0,0.38);">
           <div style="background:linear-gradient(135deg, #1e1b4b 0%, #312e81 55%, #0f766e 100%); color:#fff; padding:16px 20px; display:flex; justify-content:space-between; align-items:center; gap:10px;">
@@ -706,6 +759,14 @@ export async function startCbtMockTest(testId, overrideLiveMinutes = null, _skip
             found.questions = applyCbtSectionArrangementToQuestions(found.questions, liveRuleCfg);
           }
         }
+      }
+      // Apply isolated Live Test copied CBT overrides (without mutating original CBT material or rule)
+      if (activeLiveObj && activeLiveObj.customOverrides) {
+        const cOv = activeLiveObj.customOverrides;
+        if (cOv.timeLimit && Number(cOv.timeLimit) > 0) found.durationMinutes = Number(cOv.timeLimit);
+        if (cOv.cbtPositiveMarks && Number(cOv.cbtPositiveMarks) > 0) found.positiveMarks = Number(cOv.cbtPositiveMarks);
+        if (cOv.cbtNegativeMarks !== null && cOv.cbtNegativeMarks !== undefined && Number(cOv.cbtNegativeMarks) >= 0) found.negativeMarks = Number(cOv.cbtNegativeMarks);
+        if (cOv.cbtTimerMode) found.cbtTimerMode = cOv.cbtTimerMode;
       }
       const cbtStartPerms = checkMaterialAccessPermissions(found.AccessLevel || found.accessLevel || 'public', found);
       if (!cbtStartPerms.canView) {

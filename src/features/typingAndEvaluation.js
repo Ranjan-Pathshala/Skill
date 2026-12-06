@@ -898,6 +898,12 @@ export function startTypingExam(item, overrideRuleKey = '', overrideRuleObj = nu
       if (mainBody) {
         mainBody.classList.add('rp-typing-exam-body');
         mainBody.innerHTML = `
+          ${window.activeScheduledLiveTestObj ? `
+            <div style="background:rgba(220,38,38,0.1); border:1px solid rgba(220,38,38,0.42); color:#dc2626; padding:7px 12px; border-radius:9px; font-size:11.5px; font-weight:800; display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap; margin-bottom:6px; flex-shrink:0;">
+              <span><i class="fa-solid fa-lock"></i> LIVE TYPING EXAM — Passage &amp; Evaluation Rule Locked By Admin</span>
+              <span style="font-size:11px; color:var(--text-muted);">No Manual Settings Allowed</span>
+            </div>
+          ` : ''}
           <div class="${splitClass}">
             <div id="test-reference-display">
               <div style="font-weight: 700; font-size: 12px; color: var(--secondary); border-bottom: 1px solid var(--border); padding-bottom: 5px; display: flex; justify-content: space-between; align-items: center; gap: 6px; flex-shrink: 0;">
@@ -1346,7 +1352,9 @@ export function startPitmanTest(item, overrideRuleKey) {
             ? `pitman_${cleanPitmanSubtab}`
             : '');
 
-      const rules = portalState.activeTestSubtabKey ? getEvaluationRulesForTab(portalState.activeTestSubtabKey) : null;
+      const basePitmanRules = (window.activeScheduledLiveTestObj && window.activeScheduledLiveTestObj._clonedRule)
+        || (portalState.activeTestSubtabKey ? getEvaluationRulesForTab(portalState.activeTestSubtabKey) : null);
+      const rules = basePitmanRules ? { ...basePitmanRules } : null;
       if (!rules) {
         showToast('No evaluation rule is there');
         return;
@@ -1471,45 +1479,94 @@ export function startPitmanTest(item, overrideRuleKey) {
       });
     }
 
+let _rpWordsCacheStamp = '';
+let _rpWordsSortedCache = [];
+let _rpWordsCategoriesCache = [];
+let _rpWordsRenderDebounceTimer = null;
+
+function _getMemoizedSortedWords() {
+    const mats = Array.isArray(portalState.materialsData) ? portalState.materialsData : [];
+    const firstId = mats.length > 0 ? String(mats[0]?.ID || mats[0]?.Title || '') : '';
+    const lastId = mats.length > 1 ? String(mats[mats.length - 1]?.ID || mats[mats.length - 1]?.Title || '') : '';
+    const stamp = `${mats.length}|${firstId}|${lastId}`;
+    if (stamp !== _rpWordsCacheStamp) {
+      const onlyWords = [];
+      const catSet = new Set();
+      for (let i = 0; i < mats.length; i++) {
+        const m = mats[i];
+        if (!m || String(m.Type || '').toLowerCase() !== 'word') continue;
+        onlyWords.push(m);
+        catSet.add(m.Category || 'General');
+      }
+      _rpWordsSortedCache = sortMaterialsLatestFirst(onlyWords);
+      _rpWordsCategoriesCache = Array.from(catSet).filter(Boolean);
+      _rpWordsCacheStamp = stamp;
+    }
+    return _rpWordsSortedCache;
+  }
+
 export function buildAlphabetBar() {
     const bar = document.getElementById('alphabet-bar');
     if (!bar) return;
-    bar.innerHTML = '';
-
+    if (bar.dataset.built === 'true' && bar.children.length >= 28) {
+      bar.querySelectorAll('.alpha-btn').forEach((btn) => {
+        btn.classList.toggle('active', btn.dataset.alpha === (portalState.selectedAlphabet || 'ALL'));
+      });
+      return;
+    }
+    const frag = document.createDocumentFragment();
     const alphabets = ['ALL', '0-9', '#', ...'ABCDEFGHIJKLMNOPQRSTUVWXYZ'.split('')];
     alphabets.forEach(letter => {
       const btn = document.createElement('button');
-      btn.className = `alpha-btn ${portalState.selectedAlphabet === letter ? 'active' : ''}`;
+      btn.type = 'button';
+      btn.dataset.alpha = letter;
+      btn.className = `alpha-btn ${(portalState.selectedAlphabet || 'ALL') === letter ? 'active' : ''}`;
       btn.innerText = letter;
       if (letter === '0-9') btn.title = 'Filter words starting with Numbers (0-9)';
       if (letter === '#') btn.title = 'Filter words starting with Special Characters / Symbols';
       btn.onclick = () => {
         portalState.selectedAlphabet = letter;
-        document.querySelectorAll('.alpha-btn').forEach(b => b.classList.remove('active'));
+        bar.querySelectorAll('.alpha-btn').forEach(b => b.classList.remove('active'));
         btn.classList.add('active');
         renderWords();
       };
-      bar.appendChild(btn);
+      frag.appendChild(btn);
     });
+    bar.replaceChildren(frag);
+    bar.dataset.built = 'true';
   }
 
 export function populateWordsCategoryDropdown() {
     const select = document.getElementById('words-category-filter');
     if (!select) return;
-
-    const categories = [...new Set(portalState.materialsData.filter(m => (m.Type || '').toLowerCase() === 'word').map(m => m.Category || 'General'))].filter(Boolean);
-    
-    select.innerHTML = '<option value="ALL">All Categories</option>';
-    categories.forEach(cat => {
+    _getMemoizedSortedWords();
+    const sig = _rpWordsCategoriesCache.join('|');
+    if (select.dataset.catSig === sig) {
+      select.value = portalState.selectedCategoryFilter || 'ALL';
+      return;
+    }
+    const frag = document.createDocumentFragment();
+    const allOpt = document.createElement('option');
+    allOpt.value = 'ALL';
+    allOpt.innerText = 'All Categories';
+    frag.appendChild(allOpt);
+    _rpWordsCategoriesCache.forEach(cat => {
       const opt = document.createElement('option');
       opt.value = cat;
       opt.innerText = cat;
-      select.appendChild(opt);
+      frag.appendChild(opt);
     });
-    select.value = portalState.selectedCategoryFilter;
+    select.replaceChildren(frag);
+    select.dataset.catSig = sig;
+    select.value = portalState.selectedCategoryFilter || 'ALL';
   }
 
-export function renderWords() {
+export function renderWords(debounced = false) {
+    if (debounced) {
+      clearTimeout(_rpWordsRenderDebounceTimer);
+      _rpWordsRenderDebounceTimer = setTimeout(() => renderWords(false), 110);
+      return;
+    }
     const grid = document.getElementById('words-grid');
     if (!grid) return;
 
@@ -1519,32 +1576,34 @@ export function renderWords() {
     const search = searchInput ? searchInput.value.toLowerCase().trim() : '';
     portalState.selectedCategoryFilter = catSelect ? catSelect.value : 'ALL';
 
-    let words = portalState.materialsData.filter(m => (m.Type || '').toLowerCase() === 'word');
+    let words = _getMemoizedSortedWords();
+    const alpha = portalState.selectedAlphabet || 'ALL';
+    const catFilter = portalState.selectedCategoryFilter && portalState.selectedCategoryFilter !== 'ALL'
+      ? portalState.selectedCategoryFilter.toLowerCase()
+      : '';
 
-    if (portalState.selectedAlphabet && portalState.selectedAlphabet !== 'ALL') {
-      if (portalState.selectedAlphabet === '0-9') {
-        words = words.filter(w => /^[0-9]/.test(String(w.Title || w.Word || '').trim()));
-      } else if (portalState.selectedAlphabet === '#') {
-        words = words.filter(w => {
-          const t = String(w.Title || w.Word || '').trim();
-          return t.length > 0 && /^[^A-Za-z0-9]/.test(t);
-        });
-      } else {
-        words = words.filter(w => (w.Title || w.Word || '').trim().toUpperCase().startsWith(portalState.selectedAlphabet));
+    if (alpha !== 'ALL' || catFilter || search) {
+      const filtered = [];
+      for (let i = 0; i < words.length; i++) {
+        const w = words[i];
+        const titleRaw = String(w.Title || w.Word || '').trim();
+        if (alpha !== 'ALL') {
+          if (alpha === '0-9') {
+            if (!/^[0-9]/.test(titleRaw)) continue;
+          } else if (alpha === '#') {
+            if (!titleRaw || !/^[^A-Za-z0-9]/.test(titleRaw)) continue;
+          } else if (!titleRaw.toUpperCase().startsWith(alpha)) {
+            continue;
+          }
+        }
+        if (catFilter && String(w.Category || 'General').toLowerCase() !== catFilter) continue;
+        if (search && !titleRaw.toLowerCase().includes(search)) continue;
+        filtered.push(w);
       }
+      words = filtered;
     }
 
-    if (portalState.selectedCategoryFilter && portalState.selectedCategoryFilter !== 'ALL') {
-      words = words.filter(w => (w.Category || 'General').toLowerCase() === portalState.selectedCategoryFilter.toLowerCase());
-    }
-
-    if (search) {
-      words = words.filter(w => (w.Title || w.Word || '').trim().toLowerCase().includes(search));
-    }
-
-    words = sortMaterialsLatestFirst(words);
-
-    // 👉 Requirement #7: Stream cards progressively so large Word & Outline lists never freeze the UI
+    // Stream cards progressively in lightweight chunks (16 initially, bottom-loaded via IntersectionObserver)
     streamRenderCardsToContainer(grid, words, (w, index) => {
       const card = document.createElement('div');
       card.className = 'card';
@@ -3113,7 +3172,8 @@ export async function submitStenoTest(event) {
       const examNameLow = String(portalState.currentExamName || '').toLowerCase();
       const isPitmanTest = subKeyLow.includes('pitman') || examNameLow.includes('pitman') || Boolean(document.getElementById('test-pitman-img'));
       const isAudioTest = !isPitmanTest && (subKeyLow.includes('audio') || examNameLow.includes('audio') || examNameLow.includes('dictation') || examNameLow.includes('transcription') || Boolean(portalState.pendingAudioDictationItem));
-      const sourcePrefix = isPitmanTest ? 'Pitman Test' : (isAudioTest ? 'Audio Test' : 'Skill Test');
+      const weakSourceType = isPitmanTest ? 'pitman' : (isAudioTest ? 'audio' : 'typing');
+      const sourcePrefix = isPitmanTest ? 'Pitman Test' : (isAudioTest ? 'Audio Test' : 'Typing Test');
       const sourceLabel = portalState.currentExamName
         ? `${sourcePrefix} · ${portalState.currentExamName}`
         : sourcePrefix;
@@ -3140,12 +3200,13 @@ export async function submitStenoTest(event) {
           autoCaptured.push({
             word: clean,
             typed: (typedAtPos && typedAtPos.toLowerCase() !== low) ? typedAtPos : 'Omitted / Wrong',
-            category: sourceLabel
+            category: sourceLabel,
+            sourceType: weakSourceType
           });
         }
       });
       if (autoCaptured.length > 0 && typeof window.recordWordsIntoWeakOutlinesVault === 'function') {
-        window.recordWordsIntoWeakOutlinesVault(autoCaptured, sourceLabel);
+        window.recordWordsIntoWeakOutlinesVault(autoCaptured, sourceLabel, weakSourceType);
       }
       if (correctWords.length > 0 && typeof window.recordCorrectWordsInWeakOutlinesVault === 'function') {
         window.recordCorrectWordsInWeakOutlinesVault(correctWords);

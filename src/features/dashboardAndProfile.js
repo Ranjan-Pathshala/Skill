@@ -147,6 +147,10 @@ export function applyParentInputsLockState(isDifferent) {
       const pm = document.getElementById('prof-parent-mobile');
       const pe = document.getElementById('prof-parent-email');
       const badge = document.getElementById('prof-parent-fallback-badge');
+      const fieldsWrap = document.getElementById('prof-parent-fields-wrap');
+      const tickBox = document.getElementById('prof-parent-same-tick-box');
+      if (fieldsWrap) fieldsWrap.style.display = isDifferent ? 'flex' : 'none';
+      if (tickBox) tickBox.style.display = isDifferent ? 'none' : 'flex';
       [pn, pm, pe].forEach((inp) => {
         if (!inp) return;
         inp.readOnly = !isDifferent;
@@ -155,8 +159,10 @@ export function applyParentInputsLockState(isDifferent) {
         inp.style.cursor = isDifferent ? '' : 'not-allowed';
       });
       if (badge) {
-        badge.textContent = isDifferent ? 'Different Parent Details' : 'Same as Student Details';
-        badge.style.color = isDifferent ? '#059669' : '#0284c7';
+        badge.innerHTML = isDifferent
+          ? '<i class="fa-solid fa-user-check"></i> Different Parent Details'
+          : '<i class="fa-solid fa-circle-check"></i> Same as Student';
+        badge.style.color = isDifferent ? '#0284c7' : '#059669';
       }
     }
 
@@ -2494,7 +2500,7 @@ export async function renderHelpAdminContacts(forceServerFetch = false) {
     }
 
 export function renderWebsiteTelegramChannelBanner() {
-      // Telegram channel join banners removed from Dashboard and Help Desk & Contact tab
+      // Legacy static banners stay hidden; surface dynamic Auto Telegram & WhatsApp Join Invites
       [
         document.getElementById('dashboard-telegram-channel-banner'),
         document.getElementById('help-telegram-channel-banner')
@@ -2503,6 +2509,9 @@ export function renderWebsiteTelegramChannelBanner() {
         el.style.display = 'none';
         el.innerHTML = '';
       });
+      if (typeof window.renderStudentCommunityInviteBanner === 'function') {
+        window.renderStudentCommunityInviteBanner();
+      }
     }
 window.renderWebsiteTelegramChannelBanner = renderWebsiteTelegramChannelBanner;
 
@@ -2666,10 +2675,26 @@ export function streamRenderCardsToContainer(container, items, buildCardElementF
       }
 
       const safeItems = Array.isArray(items) ? items : [];
-      const itemIds = safeItems.map((it, idx) => String(it?.ID || it?.id || it?.Title || it?.title || idx));
-      const newSig = itemIds.join('|');
+      // Compact O(1) fingerprint so 2,000+ Word Outlines never block the main thread building huge joined strings
+      const pickKey = (it, idx) => String(it?.ID || it?.id || it?.Title || it?.title || idx);
+      const len = safeItems.length;
+      let newSig = '';
+      if (len > 0) {
+        const sampleParts = [String(len)];
+        const headEnd = Math.min(len, 16);
+        for (let i = 0; i < headEnd; i++) sampleParts.push(pickKey(safeItems[i], i));
+        if (len > 32) {
+          const mid = Math.floor(len / 2);
+          sampleParts.push('M', pickKey(safeItems[mid - 1], mid - 1), pickKey(safeItems[mid], mid));
+        }
+        const tailStart = Math.max(headEnd, len - 12);
+        for (let i = tailStart; i < len; i++) sampleParts.push(pickKey(safeItems[i], i));
+        newSig = sampleParts.join('|');
+      }
       const prevSig = container.dataset.renderedSig || '';
       const prevCount = parseInt(container.dataset.renderedCount || '0', 10) || 0;
+      const prevFirstKey = container.dataset.renderedFirstKey || '';
+      const currFirstKey = len > 0 ? pickKey(safeItems[0], 0) : '';
 
       const buildNodeFromItem = (item, index) => {
         let cardEl = null;
@@ -2719,7 +2744,7 @@ export function streamRenderCardsToContainer(container, items, buildCardElementF
         prevSig &&
         prevCount > 0 &&
         safeItems.length > prevCount &&
-        newSig.startsWith(prevSig + '|') &&
+        prevFirstKey && prevFirstKey === currFirstKey &&
         container.children.length >= prevCount
       );
 
@@ -2748,6 +2773,7 @@ export function streamRenderCardsToContainer(container, items, buildCardElementF
       }
 
       container.dataset.renderedSig = newSig;
+      container.dataset.renderedFirstKey = currFirstKey;
       container.dataset.renderedCount = String(cursor);
 
       const updateBottomStatus = () => {
@@ -3748,10 +3774,13 @@ export function switchAdminInnerSubtab(sectionKey, subKey) {
         const pWebhook = document.getElementById('admin-enterprise-webhook-panel');
         const pFee = document.getElementById('admin-enterprise-fee-panel');
         const pBranches = document.getElementById('admin-enterprise-branches-panel');
-        if (pOnboard) pOnboard.style.display = (mode === 'all' || mode === 'onboarding') ? '' : 'none';
-        if (pWebhook) pWebhook.style.display = (mode === 'all' || mode === 'onboarding') ? '' : 'none';
-        if (pFee) pFee.style.display = (mode === 'all' || mode === 'branches') ? '' : 'none';
-        if (pBranches) pBranches.style.display = (mode === 'all' || mode === 'branches') ? '' : 'none';
+        const pArchival = document.getElementById('admin-enterprise-archival-panel');
+        const isAll = mode === 'all';
+        if (pBranches) pBranches.style.display = (isAll || mode === 'branches') ? '' : 'none';
+        if (pFee) pFee.style.display = (isAll || mode === 'branches') ? '' : 'none';
+        if (pOnboard) pOnboard.style.display = (isAll || mode === 'onboarding') ? '' : 'none';
+        if (pWebhook) pWebhook.style.display = (isAll || mode === 'community') ? '' : 'none';
+        if (pArchival) pArchival.style.display = (isAll || mode === 'maintenance') ? '' : 'none';
       }
     }
 
@@ -3764,7 +3793,7 @@ onDomReady(() => {
         if (typeof window.resetBannerPromoCardSelection === 'function') {
           window.resetBannerPromoCardSelection();
         }
-        switchAdminInnerSubtab('enterprise', 'all');
+        switchAdminInnerSubtab('enterprise', 'branches');
         switchAdminBatchDiscussionSection('board', null);
       } catch (e) {}
     });
@@ -4145,13 +4174,28 @@ export function setupDedicatedTabsAndMoveSections() {
 
           <div class="card" style="padding:16px; display:flex; flex-direction:column; gap:12px;">
 
+            <div id="weak-vault-source-tabs" class="rp-segmented-bar" style="display:flex; flex-wrap:wrap; gap:6px; padding:6px; border-radius:11px; background:var(--background); border:1px solid var(--border);">
+              <button type="button" id="weak-vault-src-all" class="rp-segmented-btn active" onclick="window.setWeakVaultSourceTab('all')" style="flex:1; min-width:110px; justify-content:center;">
+                <i class="fa-solid fa-layer-group"></i> All Sources <span id="weak-vault-src-count-all" class="mono-num" style="margin-left:4px; font-weight:800;">(0)</span>
+              </button>
+              <button type="button" id="weak-vault-src-audio" class="rp-segmented-btn" onclick="window.setWeakVaultSourceTab('audio')" style="flex:1; min-width:120px; justify-content:center;">
+                <i class="fa-solid fa-headphones" style="color:#0284c7;"></i> Audio Dictation <span id="weak-vault-src-count-audio" class="mono-num" style="margin-left:4px; font-weight:800;">(0)</span>
+              </button>
+              <button type="button" id="weak-vault-src-pitman" class="rp-segmented-btn" onclick="window.setWeakVaultSourceTab('pitman')" style="flex:1; min-width:120px; justify-content:center;">
+                <i class="fa-solid fa-feather-pointed" style="color:#7c3aed;"></i> Pitman Shorthand <span id="weak-vault-src-count-pitman" class="mono-num" style="margin-left:4px; font-weight:800;">(0)</span>
+              </button>
+              <button type="button" id="weak-vault-src-typing" class="rp-segmented-btn" onclick="window.setWeakVaultSourceTab('typing')" style="flex:1; min-width:120px; justify-content:center;">
+                <i class="fa-solid fa-keyboard" style="color:#059669;"></i> Typing Test <span id="weak-vault-src-count-typing" class="mono-num" style="margin-left:4px; font-weight:800;">(0)</span>
+              </button>
+            </div>
+
             <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; padding-bottom:10px; border-bottom:1px solid var(--border);">
               <div style="display:flex; gap:6px; flex-wrap:wrap;">
                 <button type="button" id="weak-vault-filter-all" class="btn btn-primary btn-sm" onclick="window.setWeakVaultFilterMode('all')">All</button>
                 <button type="button" id="weak-vault-filter-pending" class="btn btn-secondary btn-sm" onclick="window.setWeakVaultFilterMode('pending')">Needs Practice</button>
                 <button type="button" id="weak-vault-filter-mastered" class="btn btn-secondary btn-sm" onclick="window.setWeakVaultFilterMode('mastered')">Mastered</button>
               </div>
-              <input type="text" id="weak-vault-search-input" class="form-control" placeholder="Search Saved Words..." oninput="window.filterWeakOutlinesVaultUI()" style="width:200px; min-height:34px; font-size:12px;">
+              <input type="text" id="weak-vault-search-input" class="form-control" placeholder="Search Saved Words..." oninput="window.filterWeakOutlinesVaultUI()" style="width:240px; max-width:100%; min-height:36px; font-size:12.5px; margin:0;">
             </div>
 
             <div id="weak-vault-bulk-bar" style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; padding:8px 12px; border-radius:9px; background:var(--background); border:1px solid var(--border);">

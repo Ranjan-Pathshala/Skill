@@ -1541,12 +1541,25 @@ window.populateTelegramBatchDropdowns = function() {
     const batches = typeof getInstituteBatchesList === 'function' ? getInstituteBatchesList() : ['RP-Trail'];
 
     const batchSel = document.getElementById('suite-telegram-batch-select');
+    const waBatchSel = document.getElementById('suite-whatsapp-batch-select');
+    const waCfg = typeof window.getWhatsAppGroupConfig === 'function' ? window.getWhatsAppGroupConfig() : { batchGroups: [] };
+    const waGroups = Array.isArray(waCfg.batchGroups) ? waCfg.batchGroups : [];
+    const allBatchNames = Array.from(new Set([
+      ...batches,
+      ...batchChannels.map(c => c.batchName).filter(Boolean),
+      ...waGroups.map(g => g.batchName).filter(Boolean)
+    ]));
     if (batchSel) {
       const prev = batchSel.value || '';
-      const allBatchNames = Array.from(new Set([...batches, ...batchChannels.map(c => c.batchName).filter(Boolean)]));
       batchSel.innerHTML = `<option value="">-- Select Batch --</option>` +
         allBatchNames.map(b => `<option value="${escapeHtml(b)}">👥 ${escapeHtml(b)}</option>`).join('');
       if ([...batchSel.options].some(o => o.value === prev)) batchSel.value = prev;
+    }
+    if (waBatchSel) {
+      const prevWa = waBatchSel.value || '';
+      waBatchSel.innerHTML = `<option value="">-- Select Batch --</option>` +
+        allBatchNames.map(b => `<option value="${escapeHtml(b)}">👥 ${escapeHtml(b)}</option>`).join('');
+      if ([...waBatchSel.options].some(o => o.value === prevWa)) waBatchSel.value = prevWa;
     }
 
     const targetSel = document.getElementById('suite-telegram-broadcast-target');
@@ -1911,6 +1924,19 @@ window.hydrateTelegramConfigFromServer = function(serverCfg) {
       if (portalState.globalData) {
         portalState.globalData.telegramConfig = { ...merged };
       }
+      if (serverCfg.whatsappCommonLink !== undefined || Array.isArray(serverCfg.whatsappBatchGroups)) {
+        const prevWa = typeof window.getWhatsAppGroupConfig === 'function' ? window.getWhatsAppGroupConfig() : {};
+        const nextWa = {
+          commonLink: String(serverCfg.whatsappCommonLink ?? prevWa.commonLink ?? '').trim(),
+          batchGroups: Array.isArray(serverCfg.whatsappBatchGroups) ? serverCfg.whatsappBatchGroups : (Array.isArray(prevWa.batchGroups) ? prevWa.batchGroups : []),
+          autoInviteNewUsers: serverCfg.autoInviteNewUsers !== undefined ? Boolean(serverCfg.autoInviteNewUsers) : (prevWa.autoInviteNewUsers !== false),
+          autoInviteBatchJoin: serverCfg.autoInviteBatchJoin !== undefined ? Boolean(serverCfg.autoInviteBatchJoin) : (prevWa.autoInviteBatchJoin !== false),
+          updatedAt: serverCfg.updatedAt || new Date().toISOString()
+        };
+        window._rpWhatsAppGroupConfig = nextWa;
+        try { localStorage.setItem('rp_whatsapp_group_config_v1', JSON.stringify(nextWa)); } catch (_e) {}
+        if (typeof window.renderSavedWhatsAppGroupConfigSummary === 'function') window.renderSavedWhatsAppGroupConfigSummary();
+      }
       if (typeof window.renderSavedTelegramConfigSummary === 'function') {
         window.renderSavedTelegramConfigSummary();
       }
@@ -2076,8 +2102,493 @@ window.autoDispatchTelegramPortalData = async function(eventCategory, messageTex
     } catch (e) {}
   };
 
+  const WA_GROUP_CONFIG_KEY = 'rp_whatsapp_group_config_v1';
+  const COMMUNITY_INVITE_QUEUE_KEY = 'rp_community_invite_queue_v1';
+
+  window.getWhatsAppGroupConfig = function() {
+    let cfg = window._rpWhatsAppGroupConfig || null;
+    const srv = (portalState.adminData && (portalState.adminData.whatsappGroupConfig || portalState.adminData.telegramConfig))
+      || (portalState.globalData && (portalState.globalData.whatsappGroupConfig || portalState.globalData.telegramConfig))
+      || null;
+    if (!cfg) {
+      try { cfg = JSON.parse(localStorage.getItem(WA_GROUP_CONFIG_KEY) || 'null'); } catch (_e) { cfg = null; }
+    }
+    const base = {
+      commonLink: String((cfg && cfg.commonLink) || (srv && srv.whatsappCommonLink) || '').trim(),
+      batchGroups: Array.isArray(cfg && cfg.batchGroups) ? cfg.batchGroups
+        : (Array.isArray(srv && srv.whatsappBatchGroups) ? srv.whatsappBatchGroups : []),
+      autoInviteNewUsers: (cfg && cfg.autoInviteNewUsers !== undefined) ? Boolean(cfg.autoInviteNewUsers)
+        : ((srv && srv.autoInviteNewUsers !== undefined) ? Boolean(srv.autoInviteNewUsers) : true),
+      autoInviteBatchJoin: (cfg && cfg.autoInviteBatchJoin !== undefined) ? Boolean(cfg.autoInviteBatchJoin)
+        : ((srv && srv.autoInviteBatchJoin !== undefined) ? Boolean(srv.autoInviteBatchJoin) : true),
+      updatedAt: (cfg && cfg.updatedAt) || ''
+    };
+    window._rpWhatsAppGroupConfig = base;
+    return base;
+  };
+
+  function _persistWhatsAppGroupConfig(nextCfg, syncServer = true) {
+    window._rpWhatsAppGroupConfig = nextCfg;
+    try { localStorage.setItem(WA_GROUP_CONFIG_KEY, JSON.stringify(nextCfg)); } catch (_e) {}
+    if (portalState.adminData) portalState.adminData.whatsappGroupConfig = { ...nextCfg };
+    if (portalState.globalData) portalState.globalData.whatsappGroupConfig = { ...nextCfg };
+    if (syncServer && typeof apiCall === 'function') {
+      apiCall('saveTelegramWebhookConfig', {
+        whatsappCommonLink: nextCfg.commonLink,
+        whatsappBatchGroups: nextCfg.batchGroups,
+        autoInviteNewUsers: nextCfg.autoInviteNewUsers,
+        autoInviteBatchJoin: nextCfg.autoInviteBatchJoin
+      }, true).catch(() => {});
+    }
+    window.renderSavedWhatsAppGroupConfigSummary();
+    if (typeof window.renderStudentCommunityInviteBanner === 'function') {
+      window.renderStudentCommunityInviteBanner();
+    }
+  }
+
+  window.renderSavedWhatsAppGroupConfigSummary = function() {
+    const cfg = window.getWhatsAppGroupConfig();
+    const newUserChk = document.getElementById('suite-auto-invite-new-user-chk');
+    const batchJoinChk = document.getElementById('suite-auto-invite-batch-join-chk');
+    if (newUserChk) newUserChk.checked = cfg.autoInviteNewUsers !== false;
+    if (batchJoinChk) batchJoinChk.checked = cfg.autoInviteBatchJoin !== false;
+
+    const savedBox = document.getElementById('suite-whatsapp-saved-config-box');
+    if (savedBox) {
+      if (!cfg.commonLink) {
+        savedBox.innerHTML = `<div style="padding:8px 10px; border-radius:8px; border:1px dashed var(--border); font-size:11px; color:var(--text-muted); background:var(--bg);">No Common WhatsApp Group Link saved yet. Paste your official WhatsApp invite link above so new students receive it automatically.</div>`;
+      } else {
+        const safeLink = escapeHtml(cfg.commonLink);
+        savedBox.innerHTML = `
+          <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap; padding:8px 10px; border-radius:9px; border:1px solid rgba(16,185,129,0.35); background:rgba(16,185,129,0.08); font-size:11.5px;">
+            <div style="flex:1; min-width:180px; word-break:break-all;">
+              <strong style="color:#059669;"><i class="fa-brands fa-whatsapp"></i> Common WhatsApp Group:</strong>
+              <a href="${safeLink}" target="_blank" rel="noopener noreferrer" style="color:#047857; font-weight:700; text-decoration:underline; margin-left:4px;">${safeLink}</a>
+            </div>
+            <button type="button" class="btn btn-danger btn-sm" style="padding:3px 9px; font-size:10.5px;" onclick="window.clearAdminWhatsAppCommonLink()">
+              <i class="fa-solid fa-trash-can"></i> Remove
+            </button>
+          </div>
+        `;
+      }
+    }
+
+    const batchListBox = document.getElementById('suite-whatsapp-batch-groups-list');
+    if (batchListBox) {
+      const groups = Array.isArray(cfg.batchGroups) ? cfg.batchGroups : [];
+      if (groups.length === 0) {
+        batchListBox.innerHTML = `<div style="padding:8px 10px; border-radius:8px; border:1px dashed var(--border); font-size:11px; color:var(--text-muted); background:var(--bg);">No batch-specific WhatsApp group links configured yet.</div>`;
+      } else {
+        batchListBox.innerHTML = groups.map((g) => {
+          const safeIdJs = String(g.id || '').replace(/'/g, "\\'");
+          const safeBatch = escapeHtml(String(g.batchName || 'Batch'));
+          const safeUrl = escapeHtml(String(g.groupLink || ''));
+          return `
+            <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap; padding:8px 10px; border-radius:9px; border:1px solid rgba(16,185,129,0.28); background:rgba(16,185,129,0.05); font-size:11.5px;">
+              <div style="flex:1; min-width:170px; line-height:1.45; word-break:break-all;">
+                <div style="font-weight:900; color:#047857;"><i class="fa-solid fa-layer-group"></i> ${safeBatch}</div>
+                <a href="${safeUrl}" target="_blank" rel="noopener noreferrer" style="color:#059669; font-weight:700; text-decoration:underline;">${safeUrl}</a>
+              </div>
+              <div style="display:flex; gap:5px; align-items:center;">
+                <button type="button" class="btn btn-secondary btn-sm" style="padding:3px 9px; font-size:10.5px;" onclick="window.editAdminBatchWhatsAppGroup('${safeIdJs}')">
+                  <i class="fa-solid fa-pen-to-square"></i> Edit
+                </button>
+                <button type="button" class="btn btn-danger btn-sm" style="padding:3px 9px; font-size:10.5px;" onclick="window.deleteAdminBatchWhatsAppGroup('${safeIdJs}')">
+                  <i class="fa-solid fa-trash-can"></i> Delete
+                </button>
+              </div>
+            </div>
+          `;
+        }).join('');
+      }
+    }
+  };
+
+  window.saveAdminWhatsAppGroupConfig = function(toggleOnly = false) {
+    const prev = window.getWhatsAppGroupConfig();
+    const linkEl = document.getElementById('suite-whatsapp-common-link');
+    const newUserChk = document.getElementById('suite-auto-invite-new-user-chk');
+    const batchJoinChk = document.getElementById('suite-auto-invite-batch-join-chk');
+    const stEl = document.getElementById('suite-whatsapp-group-status');
+
+    const typedLink = String(linkEl?.value || '').trim();
+    if (!toggleOnly && !typedLink) {
+      if (typeof showToast === 'function') showToast('⚠️ Please Enter A Valid WhatsApp Group Invite Link First.');
+      return;
+    }
+    if (!toggleOnly && typedLink && !/^https?:\/\//i.test(typedLink)) {
+      if (typeof showToast === 'function') showToast('⚠️ WhatsApp Invite Link Must Start With https://');
+      return;
+    }
+    const nextCfg = {
+      commonLink: toggleOnly ? prev.commonLink : typedLink,
+      batchGroups: Array.isArray(prev.batchGroups) ? prev.batchGroups : [],
+      autoInviteNewUsers: newUserChk ? Boolean(newUserChk.checked) : prev.autoInviteNewUsers !== false,
+      autoInviteBatchJoin: batchJoinChk ? Boolean(batchJoinChk.checked) : prev.autoInviteBatchJoin !== false,
+      updatedAt: new Date().toISOString()
+    };
+    _persistWhatsAppGroupConfig(nextCfg, true);
+    if (!toggleOnly && linkEl) linkEl.value = '';
+    if (stEl) {
+      stEl.innerHTML = toggleOnly
+        ? '✅ Auto-Invite Preferences Updated.'
+        : '✅ Common WhatsApp Group Invite Link Saved &amp; Ready For Auto-Dispatch.';
+    }
+    if (!toggleOnly && typeof showToast === 'function') {
+      showToast('💬 Common WhatsApp Group Invite Link Saved!');
+    }
+  };
+
+  window.clearAdminWhatsAppCommonLink = function() {
+    const prev = window.getWhatsAppGroupConfig();
+    _persistWhatsAppGroupConfig({ ...prev, commonLink: '', updatedAt: new Date().toISOString() }, true);
+    if (typeof showToast === 'function') showToast('🗑️ Common WhatsApp Group Link Removed.');
+  };
+
+  window.saveAdminBatchWhatsAppGroup = function() {
+    const editIdEl = document.getElementById('suite-whatsapp-batch-edit-id');
+    const batchSel = document.getElementById('suite-whatsapp-batch-select');
+    const linkEl = document.getElementById('suite-whatsapp-batch-link');
+    const stEl = document.getElementById('suite-whatsapp-group-status');
+
+    const editId = String(editIdEl?.value || '').trim();
+    const batchName = String(batchSel?.value || '').trim();
+    const groupLink = String(linkEl?.value || '').trim();
+
+    if (!batchName) {
+      if (typeof showToast === 'function') showToast('⚠️ Please Select A Batch First.');
+      return;
+    }
+    if (!groupLink || !/^https?:\/\//i.test(groupLink)) {
+      if (typeof showToast === 'function') showToast('⚠️ Please Enter A Valid Batch WhatsApp Group Link (https://chat.whatsapp.com/...).');
+      return;
+    }
+
+    const prev = window.getWhatsAppGroupConfig();
+    const list = Array.isArray(prev.batchGroups) ? prev.batchGroups.slice() : [];
+    const entry = {
+      id: editId || ('WAGRP-' + Date.now()),
+      batchName,
+      groupLink,
+      updatedAt: new Date().toISOString()
+    };
+    const idx = list.findIndex(g => (editId && String(g.id) === editId) || String(g.batchName || '').toLowerCase() === batchName.toLowerCase());
+    if (idx >= 0) list[idx] = entry;
+    else list.push(entry);
+
+    _persistWhatsAppGroupConfig({ ...prev, batchGroups: list, updatedAt: new Date().toISOString() }, true);
+    window.cancelEditAdminBatchWhatsAppGroup();
+    if (stEl) stEl.innerHTML = `✅ Saved WhatsApp Group Link For Batch <strong>${escapeHtml(batchName)}</strong>.`;
+    if (typeof showToast === 'function') showToast(`💬 Saved WhatsApp Group Link For ${batchName}!`);
+  };
+
+  window.editAdminBatchWhatsAppGroup = function(groupId) {
+    const cfg = window.getWhatsAppGroupConfig();
+    const target = (cfg.batchGroups || []).find(g => String(g.id) === String(groupId));
+    if (!target) return;
+    window.populateTelegramBatchDropdowns();
+    const editIdEl = document.getElementById('suite-whatsapp-batch-edit-id');
+    const batchSel = document.getElementById('suite-whatsapp-batch-select');
+    const linkEl = document.getElementById('suite-whatsapp-batch-link');
+    const saveBtn = document.getElementById('suite-whatsapp-batch-save-btn');
+    const cancelBtn = document.getElementById('suite-whatsapp-batch-cancel-btn');
+    if (editIdEl) editIdEl.value = String(target.id || '');
+    if (batchSel) batchSel.value = String(target.batchName || '');
+    if (linkEl) { linkEl.value = String(target.groupLink || ''); linkEl.focus(); }
+    if (saveBtn) saveBtn.innerHTML = '<i class="fa-solid fa-check"></i> Update Batch WhatsApp';
+    if (cancelBtn) cancelBtn.style.display = 'inline-flex';
+  };
+
+  window.cancelEditAdminBatchWhatsAppGroup = function() {
+    const editIdEl = document.getElementById('suite-whatsapp-batch-edit-id');
+    const batchSel = document.getElementById('suite-whatsapp-batch-select');
+    const linkEl = document.getElementById('suite-whatsapp-batch-link');
+    const saveBtn = document.getElementById('suite-whatsapp-batch-save-btn');
+    const cancelBtn = document.getElementById('suite-whatsapp-batch-cancel-btn');
+    if (editIdEl) editIdEl.value = '';
+    if (batchSel) batchSel.value = '';
+    if (linkEl) linkEl.value = '';
+    if (saveBtn) saveBtn.innerHTML = '<i class="fa-solid fa-plus"></i> Save Batch WhatsApp';
+    if (cancelBtn) cancelBtn.style.display = 'none';
+  };
+
+  window.deleteAdminBatchWhatsAppGroup = function(groupId) {
+    const prev = window.getWhatsAppGroupConfig();
+    const remaining = (prev.batchGroups || []).filter(g => String(g.id) !== String(groupId));
+    _persistWhatsAppGroupConfig({ ...prev, batchGroups: remaining, updatedAt: new Date().toISOString() }, true);
+    window.cancelEditAdminBatchWhatsAppGroup();
+    if (typeof showToast === 'function') showToast('🗑️ Batch WhatsApp Group Link Deleted.');
+  };
+
+  function _readCommunityInviteQueue() {
+    try {
+      const parsed = JSON.parse(localStorage.getItem(COMMUNITY_INVITE_QUEUE_KEY) || '[]');
+      return Array.isArray(parsed) ? parsed : [];
+    } catch (_e) { return []; }
+  }
+
+  function _saveCommunityInviteQueue(list) {
+    try { localStorage.setItem(COMMUNITY_INVITE_QUEUE_KEY, JSON.stringify((list || []).slice(-120))); } catch (_e) {}
+  }
+
+  function _getDismissedInvitesKey() {
+    const uid = String(portalState.currentUser?.userId || portalState.currentUser?.email || 'guest').trim().toLowerCase();
+    return `rp_dismissed_community_invites_v1::${uid}`;
+  }
+
+  window.dispatchAutoCommunityJoinInvites = async function(opts = {}) {
+    try {
+      const reason = String(opts.reason || 'new_user');
+      const userId = String(opts.userId || '').trim();
+      const userName = String(opts.userName || 'Student').trim();
+      const email = String(opts.email || '').trim();
+      const mobile = String(opts.mobile || '').trim();
+      const batches = (Array.isArray(opts.batches) ? opts.batches : [opts.batch])
+        .map(b => String(b || '').trim())
+        .filter(b => b && b.toLowerCase() !== 'rp-trail' && b.toLowerCase() !== 'free tier' && b.toLowerCase() !== 'all');
+
+      const tgCfg = window._rpTelegramChannelConfig || JSON.parse(localStorage.getItem('rp_telegram_channel_config_v1') || '{}') || {};
+      const waCfg = window.getWhatsAppGroupConfig();
+
+      if (reason === 'new_user' && waCfg.autoInviteNewUsers === false) return { dispatched: 0 };
+      if (reason === 'batch_added' && waCfg.autoInviteBatchJoin === false) return { dispatched: 0 };
+
+      const invites = [];
+      const nowIso = new Date().toISOString();
+
+      // 1. Common Welcome Invites for New Users
+      if (reason === 'new_user') {
+        if (tgCfg.channelLink) {
+          invites.push({
+            key: `TG:COMMON`,
+            platform: 'telegram',
+            scope: 'Common Official Channel',
+            batchName: '',
+            link: String(tgCfg.channelLink).trim(),
+            reason: 'new_user',
+            createdAt: nowIso
+          });
+        }
+        if (waCfg.commonLink) {
+          invites.push({
+            key: `WA:COMMON`,
+            platform: 'whatsapp',
+            scope: 'Common Official WhatsApp Group',
+            batchName: '',
+            link: String(waCfg.commonLink).trim(),
+            reason: 'new_user',
+            createdAt: nowIso
+          });
+        }
+      }
+
+      // 2. Batch-Specific Invites (for batch_added OR new_user enrolled into a batch)
+      const tgBatches = Array.isArray(tgCfg.batchChannels) ? tgCfg.batchChannels : [];
+      const waBatches = Array.isArray(waCfg.batchGroups) ? waCfg.batchGroups : [];
+      batches.forEach((bName) => {
+        const bLc = bName.toLowerCase();
+        const tgMatch = tgBatches.find(c => String(c.batchName || '').trim().toLowerCase() === bLc && String(c.channelLink || '').trim());
+        if (tgMatch) {
+          invites.push({
+            key: `TG:BATCH:${bLc}`,
+            platform: 'telegram',
+            scope: `${bName} Batch Telegram`,
+            batchName: bName,
+            link: String(tgMatch.channelLink).trim(),
+            reason: 'batch_added',
+            createdAt: nowIso
+          });
+        }
+        const waMatch = waBatches.find(g => String(g.batchName || '').trim().toLowerCase() === bLc && String(g.groupLink || '').trim());
+        if (waMatch) {
+          invites.push({
+            key: `WA:BATCH:${bLc}`,
+            platform: 'whatsapp',
+            scope: `${bName} Batch WhatsApp Group`,
+            batchName: bName,
+            link: String(waMatch.groupLink).trim(),
+            reason: 'batch_added',
+            createdAt: nowIso
+          });
+        }
+      });
+
+      if (invites.length === 0) return { dispatched: 0 };
+
+      // Persist in local invite delivery queue so the student immediately gets the join request banner
+      const queue = _readCommunityInviteQueue();
+      invites.forEach((inv) => {
+        const existsIdx = queue.findIndex(q =>
+          q.key === inv.key &&
+          ((userId && String(q.userId || '').toLowerCase() === userId.toLowerCase()) ||
+           (email && String(q.email || '').toLowerCase() === email.toLowerCase()))
+        );
+        const record = { ...inv, userId, userName, email, mobile };
+        if (existsIdx >= 0) queue[existsIdx] = record;
+        else queue.push(record);
+      });
+      _saveCommunityInviteQueue(queue);
+
+      // Best-effort backend dispatch (email / WhatsApp gateway / Telegram invite delivery)
+      if (typeof apiCall === 'function') {
+        apiCall('sendCommunityJoinInvites', {
+          reason,
+          userId,
+          userName,
+          email,
+          mobile,
+          batches,
+          invites: invites.map(i => ({ platform: i.platform, scope: i.scope, batchName: i.batchName, link: i.link }))
+        }, true).catch(() => {});
+      }
+
+      // If this dispatch is for the currently logged-in student, refresh their invite banner immediately
+      const cu = portalState.currentUser;
+      if (cu && (
+        (userId && String(cu.userId || '').toLowerCase() === userId.toLowerCase()) ||
+        (email && String(cu.email || '').toLowerCase() === email.toLowerCase())
+      )) {
+        window.renderStudentCommunityInviteBanner();
+      }
+      return { dispatched: invites.length, invites };
+    } catch (_e) {
+      return { dispatched: 0 };
+    }
+  };
+
+  window.dismissStudentCommunityInvite = function(inviteKey) {
+    if (!inviteKey) return;
+    try {
+      const storageKey = _getDismissedInvitesKey();
+      const prev = JSON.parse(localStorage.getItem(storageKey) || '[]');
+      const set = new Set(Array.isArray(prev) ? prev : []);
+      set.add(String(inviteKey));
+      localStorage.setItem(storageKey, JSON.stringify([...set]));
+    } catch (_e) {}
+    window.renderStudentCommunityInviteBanner();
+  };
+
+  window.renderStudentCommunityInviteBanner = function() {
+    const container = document.getElementById('dashboard-community-invites-banner');
+    if (!container) return;
+    const cu = portalState.currentUser;
+    if (!cu) {
+      container.style.display = 'none';
+      container.innerHTML = '';
+      return;
+    }
+
+    let dismissed = new Set();
+    try {
+      const arr = JSON.parse(localStorage.getItem(_getDismissedInvitesKey()) || '[]');
+      if (Array.isArray(arr)) dismissed = new Set(arr.map(String));
+    } catch (_e) {}
+
+    const uidLc = String(cu.userId || '').trim().toLowerCase();
+    const emailLc = String(cu.email || '').trim().toLowerCase();
+    const tgCfg = window._rpTelegramChannelConfig || JSON.parse(localStorage.getItem('rp_telegram_channel_config_v1') || '{}') || {};
+    const waCfg = window.getWhatsAppGroupConfig();
+
+    const activeMap = new Map();
+    const pushInvite = (inv) => {
+      if (!inv || !inv.key || !inv.link || dismissed.has(inv.key)) return;
+      if (!activeMap.has(inv.key)) activeMap.set(inv.key, inv);
+    };
+
+    // 1. Queued explicit auto-invites for this user
+    _readCommunityInviteQueue().forEach((q) => {
+      const matchUser = (uidLc && String(q.userId || '').trim().toLowerCase() === uidLc)
+        || (emailLc && String(q.email || '').trim().toLowerCase() === emailLc);
+      if (matchUser) pushInvite(q);
+    });
+
+    // 2. Auto-reconcile Common links (if auto-invite enabled) + Student's active batch links
+    if (waCfg.autoInviteNewUsers !== false) {
+      if (tgCfg.channelLink) {
+        pushInvite({ key: 'TG:COMMON', platform: 'telegram', scope: 'Official Telegram Channel', batchName: '', link: String(tgCfg.channelLink).trim(), reason: 'new_user' });
+      }
+      if (waCfg.commonLink) {
+        pushInvite({ key: 'WA:COMMON', platform: 'whatsapp', scope: 'Official WhatsApp Group', batchName: '', link: String(waCfg.commonLink).trim(), reason: 'new_user' });
+      }
+    }
+    if (waCfg.autoInviteBatchJoin !== false) {
+      const myBatches = String(cu.batch || cu.Batch || '').split(',').map(b => b.trim()).filter(Boolean);
+      const tgBatches = Array.isArray(tgCfg.batchChannels) ? tgCfg.batchChannels : [];
+      const waBatches = Array.isArray(waCfg.batchGroups) ? waCfg.batchGroups : [];
+      myBatches.forEach((bName) => {
+        const bLc = bName.toLowerCase();
+        if (bLc === 'rp-trail' || bLc === 'free tier') return;
+        const tgMatch = tgBatches.find(c => String(c.batchName || '').trim().toLowerCase() === bLc && String(c.channelLink || '').trim());
+        if (tgMatch) {
+          pushInvite({ key: `TG:BATCH:${bLc}`, platform: 'telegram', scope: `${bName} · Batch Telegram`, batchName: bName, link: String(tgMatch.channelLink).trim(), reason: 'batch_added' });
+        }
+        const waMatch = waBatches.find(g => String(g.batchName || '').trim().toLowerCase() === bLc && String(g.groupLink || '').trim());
+        if (waMatch) {
+          pushInvite({ key: `WA:BATCH:${bLc}`, platform: 'whatsapp', scope: `${bName} · Batch WhatsApp`, batchName: bName, link: String(waMatch.groupLink).trim(), reason: 'batch_added' });
+        }
+      });
+    }
+
+    const invites = Array.from(activeMap.values());
+    if (invites.length === 0) {
+      container.style.display = 'none';
+      container.innerHTML = '';
+      return;
+    }
+
+    container.style.display = 'block';
+    container.innerHTML = `
+      <div class="rp-community-invite-card" style="padding:14px 16px; border-radius:14px; border:1px solid rgba(14,165,233,0.32); background:linear-gradient(135deg, rgba(14,165,233,0.08), rgba(16,185,129,0.08)); box-shadow:0 6px 18px rgba(15,23,42,0.06);">
+        <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap; margin-bottom:10px;">
+          <div style="display:flex; align-items:center; gap:8px;">
+            <span style="width:30px; height:30px; border-radius:9px; display:inline-flex; align-items:center; justify-content:center; background:linear-gradient(135deg,#0284c7,#059669); color:#fff; font-size:14px;">
+              <i class="fa-solid fa-paper-plane"></i>
+            </span>
+            <div>
+              <div style="font-size:13.5px; font-weight:900; color:var(--secondary);">Official Telegram &amp; WhatsApp Joining Invitations</div>
+              <div style="font-size:11.5px; color:var(--text-muted); font-weight:600;">Automatic join links for your account &amp; enrolled batches — tap to join and receive live alerts.</div>
+            </div>
+          </div>
+        </div>
+        <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(230px, 1fr)); gap:8px;">
+          ${invites.map((inv) => {
+            const isTg = inv.platform === 'telegram';
+            const safeUrl = typeof window.rpSanitizeUrl === 'function' ? window.rpSanitizeUrl(inv.link) : escapeHtml(inv.link);
+            const safeKeyJs = String(inv.key).replace(/'/g, "\\'");
+            const accent = isTg ? '#0284c7' : '#059669';
+            const icon = isTg ? 'fa-brands fa-telegram' : 'fa-brands fa-whatsapp';
+            const btnLabel = isTg ? 'Request / Join Telegram' : 'Join WhatsApp Group';
+            return `
+              <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; padding:10px 12px; border-radius:11px; background:var(--surface); border:1px solid var(--border);">
+                <div style="min-width:0; flex:1;">
+                  <div style="font-size:12px; font-weight:800; color:var(--secondary); white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">
+                    <i class="${icon}" style="color:${accent}; margin-right:4px;"></i> ${escapeHtml(inv.scope)}
+                  </div>
+                  <div style="font-size:10.5px; color:var(--text-muted); font-weight:600; margin-top:2px;">
+                    ${inv.batchName ? `Batch Auto-Invite (${escapeHtml(inv.batchName)})` : 'Welcome Community Invite'}
+                  </div>
+                </div>
+                <div style="display:flex; align-items:center; gap:5px; flex-shrink:0;">
+                  <a href="${safeUrl}" target="_blank" rel="noopener noreferrer" class="btn btn-primary btn-sm" style="background:${accent}; border-color:${accent}; padding:5px 10px; font-size:11px; font-weight:800; text-decoration:none; white-space:nowrap;">
+                    <i class="${icon}"></i> ${btnLabel}
+                  </a>
+                  <button type="button" class="btn btn-secondary btn-sm" style="padding:5px 8px; font-size:11px;" title="Mark as Joined / Dismiss" onclick="window.dismissStudentCommunityInvite('${safeKeyJs}')">
+                    <i class="fa-solid fa-check"></i>
+                  </button>
+                </div>
+              </div>
+            `;
+          }).join('')}
+        </div>
+      </div>
+    `;
+  };
+
 onDomReady(function() {
     window.loadAdminTelegramChannelConfig();
+    if (typeof window.renderSavedWhatsAppGroupConfigSummary === 'function') {
+      window.renderSavedWhatsAppGroupConfigSummary();
+    }
   });
 
 (function initComprehensiveAntiScreenshotShield() {

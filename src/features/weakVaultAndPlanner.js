@@ -158,16 +158,45 @@ window.saveWeakOutlinesVault = function(list) {
         if (typeof syncUserCloudStateToBackend === 'function') syncUserCloudStateToBackend();
     };
 
-window.recordWordsIntoWeakOutlinesVault = function(mistakeItems, sourceLabel) {
+window.classifyWeakWordSources = function(item) {
+        const set = new Set();
+        const addNorm = (val) => {
+            const s = String(val || '').toLowerCase().trim();
+            if (!s) return;
+            if (s === 'pitman' || s.includes('pitman') || s.includes('shorthand exercise') || s.includes('stroke lookup')) {
+                set.add('pitman');
+            } else if (s === 'typing' || s.includes('typing') || s.includes('skill typing') || s.includes('learning') || s.includes('keystroke') || s.includes('wpm drill')) {
+                set.add('typing');
+            } else if (s === 'audio' || s.includes('audio') || s.includes('dictation') || s.includes('transcription') || s.includes('steno')) {
+                set.add('audio');
+            }
+        };
+        if (item && Array.isArray(item.sourceTypes)) {
+            item.sourceTypes.forEach(addNorm);
+        }
+        if (item && item.sourceType) addNorm(item.sourceType);
+        if (item && item.category) addNorm(item.category);
+        if (set.size === 0) set.add('audio');
+        return Array.from(set);
+    };
+
+window.recordWordsIntoWeakOutlinesVault = function(mistakeItems, sourceLabel, explicitSourceType = '') {
         if (!Array.isArray(mistakeItems) || mistakeItems.length === 0) return;
         const uid = getCurrentLoggedInUserStorageUid();
         if (!uid) return;
         const vault = window.getWeakOutlinesVault();
         const todayStr = new Date().toLocaleDateString('en-IN', { day: '2-digit', month: 'short' });
 
+        const resolveSrc = (item) => {
+            const raw = String(item.sourceType || explicitSourceType || '').toLowerCase().trim();
+            if (raw === 'audio' || raw === 'pitman' || raw === 'typing') return raw;
+            return window.classifyWeakWordSources({ category: item.category || sourceLabel || '' })[0] || 'audio';
+        };
+
         mistakeItems.forEach(item => {
             const cleanWord = String(item.word || '').replace(/[^a-zA-Z0-9'-]/g, '').trim();
             if (!cleanWord || cleanWord.length < 2) return;
+            const srcTag = resolveSrc(item);
             const existing = vault.find(v => String(v.word || '').toLowerCase() === cleanWord.toLowerCase());
             if (existing) {
                 const nextWrong = (Number(existing.wrongCount ?? existing.count) || 0) + 1;
@@ -176,6 +205,10 @@ window.recordWordsIntoWeakOutlinesVault = function(mistakeItems, sourceLabel) {
                 existing.correctCount = Number(existing.correctCount) || 0;
                 existing.typed = item.typed || existing.typed || 'Omitted';
                 existing.category = item.category || sourceLabel || existing.category;
+                const mergedSources = new Set(window.classifyWeakWordSources(existing));
+                mergedSources.add(srcTag);
+                existing.sourceType = srcTag;
+                existing.sourceTypes = Array.from(mergedSources);
                 existing.lastSeen = item.lastSeen || todayStr;
                 existing.mastered = false;
                 existing.ownerUserId = uid;
@@ -183,7 +216,9 @@ window.recordWordsIntoWeakOutlinesVault = function(mistakeItems, sourceLabel) {
                 vault.unshift({
                     word: cleanWord,
                     typed: item.typed || 'Omitted',
-                    category: item.category || sourceLabel || 'Audio / Pitman Test',
+                    category: item.category || sourceLabel || (srcTag === 'pitman' ? 'Pitman Shorthand' : (srcTag === 'typing' ? 'Typing Test' : 'Audio Dictation')),
+                    sourceType: srcTag,
+                    sourceTypes: [srcTag],
                     count: 1,
                     wrongCount: 1,
                     correctCount: 0,
@@ -787,6 +822,16 @@ window.checkPitmanInspectorPracticeInput = function(inputEl) {
     };
 
 window.__weakVaultFilterMode = window.__weakVaultFilterMode || 'all';
+window.__weakVaultSourceTab = window.__weakVaultSourceTab || 'all';
+
+window.setWeakVaultSourceTab = function(srcTab) {
+        window.__weakVaultSourceTab = (srcTab === 'audio' || srcTab === 'pitman' || srcTab === 'typing') ? srcTab : 'all';
+        ['all', 'audio', 'pitman', 'typing'].forEach(t => {
+            const btn = document.getElementById(`weak-vault-src-${t}`);
+            if (btn) btn.classList.toggle('active', window.__weakVaultSourceTab === t);
+        });
+        window.renderDashboardWeakOutlinesVault(true);
+    };
 
 window.setWeakVaultFilterMode = function(mode) {
         window.__weakVaultFilterMode = mode || 'all';
@@ -799,25 +844,43 @@ window.setWeakVaultFilterMode = function(mode) {
 
 window.renderDashboardWeakOutlinesVault = function(skipAutoInspect = false) {
         const vault = window.seedWeakVaultFromHistoryOrMaterials();
-        const pendingCount = vault.filter(v => !v.mastered).length;
-        const masteredCount = vault.filter(v => v.mastered).length;
+        const activeSrc = window.__weakVaultSourceTab || 'all';
+        const srcCounts = { all: vault.length, audio: 0, pitman: 0, typing: 0 };
+        vault.forEach(item => {
+            const srcs = window.classifyWeakWordSources(item);
+            if (srcs.includes('audio')) srcCounts.audio++;
+            if (srcs.includes('pitman')) srcCounts.pitman++;
+            if (srcs.includes('typing')) srcCounts.typing++;
+        });
+        ['all', 'audio', 'pitman', 'typing'].forEach(t => {
+            const cntEl = document.getElementById(`weak-vault-src-count-${t}`);
+            if (cntEl) cntEl.textContent = `(${srcCounts[t]})`;
+            const tabBtn = document.getElementById(`weak-vault-src-${t}`);
+            if (tabBtn) tabBtn.classList.toggle('active', activeSrc === t);
+        });
+
+        const srcScopedVault = activeSrc === 'all'
+            ? vault
+            : vault.filter(item => window.classifyWeakWordSources(item).includes(activeSrc));
+        const pendingCount = srcScopedVault.filter(v => !v.mastered).length;
+        const masteredCount = srcScopedVault.filter(v => v.mastered).length;
 
         // Update KPI counters in #view-weak-vault
         const totalKpi = document.getElementById('weak-vault-kpi-total');
         const pendingKpi = document.getElementById('weak-vault-kpi-pending');
         const masteredKpi = document.getElementById('weak-vault-kpi-mastered');
         const badgeEl = document.getElementById('weak-outlines-count-badge');
-        if (totalKpi) totalKpi.textContent = String(vault.length);
+        if (totalKpi) totalKpi.textContent = String(srcScopedVault.length);
         if (pendingKpi) pendingKpi.textContent = String(pendingCount);
         if (masteredKpi) masteredKpi.textContent = String(masteredCount);
-        if (badgeEl) badgeEl.textContent = `${pendingCount} Needs Practice`;
+        if (badgeEl) badgeEl.textContent = `${vault.filter(v => !v.mastered).length} Needs Practice`;
 
         // Render clean inline list inside #view-weak-vault
         const inlineListEl = document.getElementById('weak-vault-inline-list');
         if (inlineListEl) {
             const q = String(document.getElementById('weak-vault-search-input')?.value || '').toLowerCase().trim();
             const mode = window.__weakVaultFilterMode || 'all';
-            let filtered = vault.filter(item => {
+            let filtered = srcScopedVault.filter(item => {
                 if (mode === 'pending' && item.mastered) return false;
                 if (mode === 'mastered' && !item.mastered) return false;
                 if (q) {
@@ -827,14 +890,17 @@ window.renderDashboardWeakOutlinesVault = function(skipAutoInspect = false) {
                 return true;
             });
 
-            if (vault.length === 0) {
+            if (srcScopedVault.length === 0) {
                 window.__lastFilteredWeakVaultWords = [];
                 if (window.__selectedWeakVaultWords) window.__selectedWeakVaultWords.clear();
+                const tabFriendly = activeSrc === 'audio' ? 'Audio Dictation' : (activeSrc === 'pitman' ? 'Pitman Shorthand' : (activeSrc === 'typing' ? 'Typing Test' : 'Weak Outlines Vault'));
                 inlineListEl.innerHTML = window.buildRpEmptyStateHtml(
-                    'Your Weak Outlines Vault is empty',
-                    'Words you miss or misspell in Dictation & Typing tests appear here automatically. You can also add any difficult word above.',
-                    'Focus Add Word Box',
-                    "document.getElementById('weak-vault-custom-word-input')?.focus()"
+                    `No saved wrong words in ${tabFriendly}`,
+                    activeSrc === 'all'
+                        ? 'Words you miss or misspell in Audio Dictation, Pitman Shorthand, and Typing tests appear here automatically.'
+                        : `Complete a ${tabFriendly} test — any missed or misspelled words will automatically appear in this dedicated tab.`,
+                    activeSrc === 'all' ? 'Go to Audio Dictation' : 'View All Sources',
+                    activeSrc === 'all' ? "navigateTo('audio')" : "window.setWeakVaultSourceTab('all')"
                 );
                 window.syncWeakVaultBulkBar();
             } else if (filtered.length === 0) {
@@ -881,6 +947,8 @@ window.renderDashboardWeakOutlinesVault = function(skipAutoInspect = false) {
                                 <div style="min-width:0; flex:1;">
                                     <div style="font-size:13.5px; font-weight:800; color:var(--secondary); overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${safeWord}</div>
                                     <div style="font-size:11px; color:var(--text-muted); display:flex; align-items:center; gap:6px; flex-wrap:wrap; margin-top:2px; font-variant-numeric:tabular-nums;">
+                                        <span style="font-weight:800; color:${window.classifyWeakWordSources(item).includes('pitman') ? '#7c3aed' : (window.classifyWeakWordSources(item).includes('typing') ? '#059669' : '#0284c7')};">${window.classifyWeakWordSources(item).map(s => s === 'pitman' ? 'Pitman' : (s === 'typing' ? 'Typing' : 'Audio')).join(' / ')}</span>
+                                        <span>&middot;</span>
                                         <span style="color:#dc2626; font-weight:800;">Wrong: ${wrongTimes}x</span>
                                         <span>&middot;</span>
                                         <span style="color:#059669; font-weight:800;">Correct: ${correctTimes}x</span>
@@ -980,11 +1048,13 @@ window.clearMasteredWeakOutlines = function() {
 
 window.launchWeakOutlinesCustomDrill = function() {
         window.closeWeakOutlinesVaultModal();
+        const activeSrc = window.__weakVaultSourceTab || 'all';
         const seededVault = window.seedWeakVaultFromHistoryOrMaterials();
-        const unmastered = seededVault.filter(v => !v.mastered);
-        const words = (unmastered.length > 0 ? unmastered : seededVault).map(v => v.word);
+        const scoped = activeSrc === 'all' ? seededVault : seededVault.filter(v => window.classifyWeakWordSources(v).includes(activeSrc));
+        const unmastered = scoped.filter(v => !v.mastered);
+        const words = (unmastered.length > 0 ? unmastered : scoped).map(v => v.word);
         if (words.length === 0) {
-            if (typeof showToast === 'function') showToast('Add at least 1 weak word to your Vault (or finish a test) before starting a Weak Words Drill.');
+            if (typeof showToast === 'function') showToast('Add at least 1 weak word to this tab (or finish a test) before starting a Weak Words Drill.');
             return;
         }
 
@@ -1384,16 +1454,81 @@ window.renderWeeklyStudyPlanner = function() {
 
 window.__audioAbLoop = { a: null, b: null, active: false };
 
+function _loadSavedPyramidConfig() {
+        try {
+            const raw = localStorage.getItem('rp_pyramid_config_v1');
+            if (raw) {
+                const parsed = JSON.parse(raw);
+                return {
+                    maxWpm: Math.max(50, Math.min(250, parseInt(parsed.maxWpm, 10) || 120)),
+                    stepIntervalSec: Math.max(10, Math.min(600, parseInt(parsed.stepIntervalSec, 10) || 60)),
+                    stepIncrementWpm: Math.max(2, Math.min(50, parseInt(parsed.stepIncrementWpm, 10) || 10))
+                };
+            }
+        } catch (_e) {}
+        return { maxWpm: 120, stepIntervalSec: 60, stepIncrementWpm: 10 };
+    }
+
+const _initPyrCfg = _loadSavedPyramidConfig();
+
 window.__pyramidDrillState = {
         active: false,
         stepIndex: 0,
         elapsedPlaySec: 0,
         lastTickPerfMs: 0,
-        stepIntervalSec: 60,
+        stepIntervalSec: _initPyrCfg.stepIntervalSec,
+        stepIncrementWpm: _initPyrCfg.stepIncrementWpm,
+        maxWpm: _initPyrCfg.maxWpm,
         baseWpm: 80,
-        wpmSteps: [80, 90, 100, 110],
-        steps: [1.0, 1.125, 1.25, 1.375],
-        labels: ['80 WPM (1/4)', '90 WPM (2/4)', '100 WPM (3/4)', '110 WPM (4/4)']
+        wpmSteps: [80, 90, 100, 110, 120],
+        steps: [1.0, 1.125, 1.25, 1.375, 1.5],
+        labels: ['80 WPM (1/5)', '90 WPM (2/5)', '100 WPM (3/5)', '110 WPM (4/5)', '120 WPM (5/5)']
+    };
+
+function _buildPyramidWpmLadder(startWpm, maxWpm, stepInc) {
+        const s = Math.max(40, Math.min(220, parseInt(startWpm, 10) || 80));
+        const inc = Math.max(2, Math.min(50, parseInt(stepInc, 10) || 10));
+        const target = Math.max(s + inc, Math.min(250, parseInt(maxWpm, 10) || (s + 30)));
+        const steps = [s];
+        let cur = s;
+        while (cur < target && steps.length < 25) {
+            cur = Math.min(target, cur + inc);
+            if (cur > steps[steps.length - 1]) steps.push(cur);
+            else break;
+        }
+        return steps;
+    }
+
+window.updatePyramidConfigFromInputs = function() {
+        const st = window.__pyramidDrillState;
+        const maxEl = document.getElementById('pyramid-target-max-wpm');
+        const intEl = document.getElementById('pyramid-interval-sec');
+        const incEl = document.getElementById('pyramid-step-wpm');
+        const wpmSelect = document.getElementById('audio-tab-target-wpm-select');
+        const startWpm = Math.max(40, Math.min(220, parseInt(wpmSelect?.value || String(st.baseWpm || window.detectedSourceAudioBaseWpm || 80), 10) || 80));
+
+        const maxWpm = Math.max(startWpm + 2, Math.min(250, parseInt(maxEl?.value || String(st.maxWpm || 120), 10) || 120));
+        const stepIntervalSec = Math.max(10, Math.min(600, parseInt(intEl?.value || String(st.stepIntervalSec || 60), 10) || 60));
+        const stepIncrementWpm = Math.max(2, Math.min(50, parseInt(incEl?.value || String(st.stepIncrementWpm || 10), 10) || 10));
+
+        st.maxWpm = maxWpm;
+        st.stepIntervalSec = stepIntervalSec;
+        st.stepIncrementWpm = stepIncrementWpm;
+        try {
+            localStorage.setItem('rp_pyramid_config_v1', JSON.stringify({ maxWpm, stepIntervalSec, stepIncrementWpm }));
+        } catch (_e) {}
+
+        const ladder = _buildPyramidWpmLadder(st.active ? st.baseWpm : startWpm, maxWpm, stepIncrementWpm);
+        if (st.active) {
+            st.wpmSteps = ladder;
+            st.steps = ladder.map(w => Number((w / (st.baseWpm || startWpm)).toFixed(4)));
+            st.labels = ladder.map((w, idx) => `${w} WPM (${idx + 1}/${ladder.length})`);
+            st.stepIndex = Math.min(st.stepIndex, ladder.length - 1);
+        }
+        const previewEl = document.getElementById('pyramid-ladder-preview-text');
+        if (previewEl) {
+            previewEl.textContent = `${ladder.join(' → ')} WPM (+${stepIncrementWpm} every ${stepIntervalSec}s)`;
+        }
     };
 
 export function getActiveDictationAudioElement() {
@@ -1461,6 +1596,9 @@ window.clearAudioAbLoop = function() {
 
 window.togglePyramidSpeedRampMode = function() {
         const st = window.__pyramidDrillState;
+        if (typeof window.updatePyramidConfigFromInputs === 'function') {
+            window.updatePyramidConfigFromInputs();
+        }
         st.active = !st.active;
         st.stepIndex = 0;
         st.elapsedPlaySec = 0;
@@ -1469,27 +1607,36 @@ window.togglePyramidSpeedRampMode = function() {
         const btn = document.getElementById('pyramid-drill-toggle-btn');
         const audio = getActiveDictationAudioElement();
         const wpmSelect = document.getElementById('audio-tab-target-wpm-select');
-        const startWpm = Math.max(40, Math.min(180, parseInt(wpmSelect?.value || String(window.detectedSourceAudioBaseWpm || 80), 10) || 80));
+        const startWpm = Math.max(40, Math.min(220, parseInt(wpmSelect?.value || String(window.detectedSourceAudioBaseWpm || 80), 10) || 80));
 
         if (st.active) {
             st.baseWpm = startWpm;
-            st.wpmSteps = [startWpm, Math.min(220, startWpm + 10), Math.min(220, startWpm + 20), Math.min(220, startWpm + 30)];
+            const targetMax = Math.max(startWpm + (st.stepIncrementWpm || 10), Number(st.maxWpm || (startWpm + 30)));
+            const stepInc = Math.max(2, Math.min(50, Number(st.stepIncrementWpm || 10)));
+            const intervalSec = Math.max(10, Math.min(600, Number(st.stepIntervalSec || 60)));
+            st.maxWpm = targetMax;
+            st.stepIncrementWpm = stepInc;
+            st.stepIntervalSec = intervalSec;
+            st.wpmSteps = _buildPyramidWpmLadder(startWpm, targetMax, stepInc);
             st.steps = st.wpmSteps.map(w => Number((w / startWpm).toFixed(4)));
             st.labels = st.wpmSteps.map((w, idx) => `${w} WPM (${idx + 1}/${st.wpmSteps.length})`);
-            st.stepIntervalSec = 60;
 
+            const previewEl = document.getElementById('pyramid-ladder-preview-text');
+            if (previewEl) {
+                previewEl.textContent = `${st.wpmSteps.join(' → ')} WPM (+${stepInc} every ${intervalSec}s)`;
+            }
             if (typeof window.setSyncedTargetWpmPace === 'function') {
                 window.setSyncedTargetWpmPace(st.wpmSteps[0]);
             } else if (audio) {
                 audio.playbackRate = st.steps[0];
             }
-            if (lbl) lbl.textContent = `${st.wpmSteps[0]} WPM (1/4 · +10 in 60s)`;
+            if (lbl) lbl.textContent = `${st.wpmSteps[0]} WPM (1/${st.wpmSteps.length} · +${stepInc} in ${intervalSec}s)`;
             if (btn) {
                 btn.classList.remove('btn-secondary');
                 btn.classList.add('btn-primary');
             }
             if (typeof showToast === 'function') {
-                showToast(`Pyramid Speed-Ramp ON: ${st.wpmSteps.join(' → ')} WPM auto-stepping every 60s!`, 'success');
+                showToast(`Pyramid Speed-Ramp ON: ${st.wpmSteps.join(' → ')} WPM (+${stepInc} WPM every ${intervalSec}s)!`, 'success');
             }
         } else {
             if (typeof window.setSyncedTargetWpmPace === 'function') {

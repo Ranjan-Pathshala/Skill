@@ -224,25 +224,57 @@ body.dark-mode #unverified-email-lock-banner div,
     --rp-font-display: 'Bricolage Grotesque', 'Plus Jakarta Sans', sans-serif;
     --rp-font-body: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif;
     --rp-font-mono: 'JetBrains Mono', ui-monospace, monospace;
-    --background: #f8fafc;
+    --background: #f4f7fb;
     --surface: #ffffff;
-    --border: #e2e8f0;
-    --primary: #1d4ed8;
-    --primary-dark: #1e40af;
+    --surface-subtle: #eef2f9;
+    --border: #dfe7f2;
+    --border-strong: #c4d1e3;
+    --primary: #2563eb;
+    --primary-dark: #1d4ed8;
     --secondary: #0f172a;
-    --text: #334155;
-    --text-muted: #64748b;
+    --text: #1e293b;
+    --text-main: #0f172a;
+    --text-muted: #52627a;
+    --accent-indigo: #4f46e5;
+    --accent-teal: #0d9488;
+    --accent-emerald: #059669;
+    --accent-amber: #d97706;
+    --accent-rose: #e11d48;
+    --accent-violet: #7c3aed;
+    --accent-sky: #0284c7;
+    --tint-indigo: rgba(79, 70, 229, 0.08);
+    --tint-teal: rgba(13, 148, 136, 0.08);
+    --tint-emerald: rgba(5, 150, 105, 0.09);
+    --tint-amber: rgba(217, 119, 6, 0.10);
+    --tint-rose: rgba(225, 29, 72, 0.08);
+    --tint-violet: rgba(124, 58, 237, 0.09);
   }
 
 [data-theme="dark"], body.dark-mode {
-    --background: #0b1120;
-    --surface: #111827;
-    --border: #1e293b;
-    --primary: #3b82f6;
-    --primary-dark: #2563eb;
+    --background: #090f1d;
+    --surface: #111a2e;
+    --surface-subtle: #192540;
+    --border: #243352;
+    --border-strong: #374b73;
+    --primary: #60a5fa;
+    --primary-dark: #3b82f6;
     --secondary: #f8fafc;
     --text: #e2e8f0;
-    --text-muted: #94a3b8;
+    --text-main: #f8fafc;
+    --text-muted: #9fb0c9;
+    --accent-indigo: #818cf8;
+    --accent-teal: #2dd4bf;
+    --accent-emerald: #34d399;
+    --accent-amber: #fbbf24;
+    --accent-rose: #fb7185;
+    --accent-violet: #a78bfa;
+    --accent-sky: #38bdf8;
+    --tint-indigo: rgba(129, 140, 248, 0.16);
+    --tint-teal: rgba(45, 212, 191, 0.14);
+    --tint-emerald: rgba(52, 211, 153, 0.15);
+    --tint-amber: rgba(251, 191, 36, 0.15);
+    --tint-rose: rgba(251, 113, 133, 0.15);
+    --tint-violet: rgba(167, 139, 250, 0.16);
   }
 
 /* Hardware-Accelerated View & Modal Entry */

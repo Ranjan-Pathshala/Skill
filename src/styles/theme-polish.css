@@ -1672,6 +1672,276 @@
     color: #f1f5f9;
   }
 
+  /* ==========================================================================
+     MULTI-COLOR PROFESSIONAL THEME POLISH & LIGHT/DARK VISIBILITY PARITY (#13)
+     ========================================================================== */
+
+  /* Subtle ambient backdrop sheen in Light & Dark modes */
+  body {
+    background-image:
+      radial-gradient(circle at 8% 0%, var(--tint-indigo) 0%, transparent 42%),
+      radial-gradient(circle at 92% 12%, var(--tint-teal) 0%, transparent 38%);
+    background-attachment: fixed;
+  }
+
+  /* Section-specific multi-color top accent identities so each module feels distinct yet unified */
+  #view-audio .card:not(.rp-no-accent-bar) {
+    background:
+      linear-gradient(var(--surface), var(--surface)) padding-box,
+      linear-gradient(90deg, var(--accent-indigo) 0%, var(--accent-sky) 55%, var(--accent-teal) 100%) border-box;
+  }
+
+  #view-pitman .card:not(.rp-no-accent-bar) {
+    background:
+      linear-gradient(var(--surface), var(--surface)) padding-box,
+      linear-gradient(90deg, var(--accent-violet) 0%, var(--accent-indigo) 55%, var(--accent-teal) 100%) border-box;
+  }
+
+  #view-typingtest .card:not(.rp-no-accent-bar),
+  #view-learningtyping .card:not(.rp-no-accent-bar) {
+    background:
+      linear-gradient(var(--surface), var(--surface)) padding-box,
+      linear-gradient(90deg, var(--accent-emerald) 0%, var(--accent-teal) 55%, var(--accent-sky) 100%) border-box;
+  }
+
+  #view-cbttest .card:not(.rp-no-accent-bar) {
+    background:
+      linear-gradient(var(--surface), var(--surface)) padding-box,
+      linear-gradient(90deg, var(--accent-amber) 0%, var(--accent-rose) 55%, var(--accent-violet) 100%) border-box;
+  }
+
+  #view-livetests .card:not(.rp-no-accent-bar) {
+    background:
+      linear-gradient(var(--surface), var(--surface)) padding-box,
+      linear-gradient(90deg, var(--accent-rose) 0%, var(--accent-indigo) 55%, var(--accent-amber) 100%) border-box;
+  }
+
+  #view-buy-plans .card:not(.rp-no-accent-bar) {
+    background:
+      linear-gradient(var(--surface), var(--surface)) padding-box,
+      linear-gradient(90deg, var(--accent-emerald) 0%, var(--accent-amber) 55%, var(--accent-indigo) 100%) border-box;
+  }
+
+  #view-weak-vault .card:not(.rp-no-accent-bar),
+  #view-words .card:not(.rp-no-accent-bar) {
+    background:
+      linear-gradient(var(--surface), var(--surface)) padding-box,
+      linear-gradient(90deg, var(--accent-rose) 0%, var(--accent-violet) 55%, var(--accent-sky) 100%) border-box;
+  }
+
+  /* Stat cards alternating semantic accent strips */
+  #dashboard-stats-carousel > .stat-card:nth-child(4n + 1) {
+    background:
+      linear-gradient(var(--surface), var(--surface)) padding-box,
+      linear-gradient(90deg, var(--accent-indigo), var(--accent-sky)) border-box !important;
+  }
+  #dashboard-stats-carousel > .stat-card:nth-child(4n + 2) {
+    background:
+      linear-gradient(var(--surface), var(--surface)) padding-box,
+      linear-gradient(90deg, var(--accent-emerald), var(--accent-teal)) border-box !important;
+  }
+  #dashboard-stats-carousel > .stat-card:nth-child(4n + 3) {
+    background:
+      linear-gradient(var(--surface), var(--surface)) padding-box,
+      linear-gradient(90deg, var(--accent-amber), var(--accent-rose)) border-box !important;
+  }
+  #dashboard-stats-carousel > .stat-card:nth-child(4n + 4) {
+    background:
+      linear-gradient(var(--surface), var(--surface)) padding-box,
+      linear-gradient(90deg, var(--accent-violet), var(--accent-indigo)) border-box !important;
+  }
+
+  /* Weak Vault dedicated source tab pills */
+  #weak-vault-source-tabs {
+    background: var(--surface-subtle);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 6px;
+  }
+
+  #weak-vault-source-tabs .subtab-btn[data-source="audio"].active {
+    background: linear-gradient(135deg, #4f46e5, #0284c7) !important;
+  }
+
+  #weak-vault-source-tabs .subtab-btn[data-source="pitman"].active {
+    background: linear-gradient(135deg, #7c3aed, #0d9488) !important;
+  }
+
+  #weak-vault-source-tabs .subtab-btn[data-source="typing"].active {
+    background: linear-gradient(135deg, #059669, #0891b2) !important;
+  }
+
+  /* Community Auto-Invite Cards (Telegram + WhatsApp) Light & Dark Parity */
+  .rp-community-invite-card {
+    background: linear-gradient(135deg, rgba(16, 185, 129, 0.08), rgba(14, 165, 233, 0.08));
+    border: 1px solid rgba(16, 185, 129, 0.35);
+    border-radius: 14px;
+    padding: 14px 16px;
+    margin-bottom: 12px;
+    color: var(--text-main);
+  }
+
+  [data-theme="dark"] .rp-community-invite-card,
+  body.dark-mode .rp-community-invite-card {
+    background: linear-gradient(135deg, rgba(16, 185, 129, 0.16), rgba(14, 165, 233, 0.14)) !important;
+    border-color: rgba(52, 211, 153, 0.42) !important;
+    color: #f8fafc !important;
+  }
+
+  [data-theme="dark"] .rp-community-invite-card .rp-invite-subtext,
+  body.dark-mode .rp-community-invite-card .rp-invite-subtext {
+    color: #cbd5e1 !important;
+  }
+
+  /* Live Test Copied Material & Rule Studio + Strict Exam Lock Banner Light & Dark Parity */
+  #live-test-custom-overrides-panel {
+    background: var(--surface-subtle) !important;
+    border-color: var(--border-strong) !important;
+    color: var(--text-main) !important;
+  }
+
+  [data-theme="dark"] #live-test-custom-overrides-panel,
+  body.dark-mode #live-test-custom-overrides-panel {
+    background: rgba(17, 26, 46, 0.92) !important;
+    border-color: rgba(129, 140, 248, 0.42) !important;
+  }
+
+  [data-theme="dark"] #live-test-custom-overrides-panel > div,
+  body.dark-mode #live-test-custom-overrides-panel > div {
+    background: rgba(15, 23, 42, 0.88) !important;
+    border-color: rgba(148, 163, 184, 0.25) !important;
+    color: #e2e8f0 !important;
+  }
+
+  [data-theme="dark"] #live-test-custom-overrides-panel label,
+  body.dark-mode #live-test-custom-overrides-panel label {
+    color: #cbd5e1 !important;
+  }
+
+  [data-theme="dark"] #rp-live-exam-strict-lock-banner,
+  body.dark-mode #rp-live-exam-strict-lock-banner {
+    background: linear-gradient(135deg, rgba(127, 29, 29, 0.45), rgba(120, 53, 15, 0.42)) !important;
+    border-color: rgba(251, 191, 36, 0.55) !important;
+    color: #fef3c7 !important;
+  }
+
+  /* Parent Same-As-Student Green Tick Box Light & Dark Parity */
+  [data-theme="dark"] #prof-parent-same-tick-box,
+  body.dark-mode #prof-parent-same-tick-box {
+    background: rgba(16, 185, 129, 0.16) !important;
+    border-color: rgba(52, 211, 153, 0.45) !important;
+    color: #a7f3d0 !important;
+  }
+
+  [data-theme="dark"] #prof-parent-same-tick-box div,
+  [data-theme="dark"] #prof-parent-same-tick-box span,
+  body.dark-mode #prof-parent-same-tick-box div,
+  body.dark-mode #prof-parent-same-tick-box span {
+    color: #d1fae5 !important;
+  }
+
+  /* Pending Batch Purchase Card & Fee Workspace Light & Dark Parity */
+  .rp-plan-card.is-pending-request {
+    border-color: rgba(217, 119, 6, 0.58) !important;
+    box-shadow: 0 10px 24px -14px rgba(217, 119, 6, 0.35) !important;
+  }
+
+  [data-theme="dark"] .rp-plan-card.is-pending-request,
+  body.dark-mode .rp-plan-card.is-pending-request {
+    border-color: rgba(251, 191, 36, 0.55) !important;
+  }
+
+  [data-theme="dark"] .rp-pending-fee-notice,
+  body.dark-mode .rp-pending-fee-notice {
+    background: rgba(245, 158, 11, 0.18) !important;
+    border-color: rgba(251, 191, 36, 0.45) !important;
+    color: #fde68a !important;
+  }
+
+  [data-theme="dark"] #student-fee-status-banner,
+  body.dark-mode #student-fee-status-banner {
+    background: linear-gradient(135deg, rgba(17, 26, 46, 0.96), rgba(30, 41, 59, 0.92)) !important;
+    border-color: rgba(96, 165, 250, 0.32) !important;
+    color: #f1f5f9 !important;
+  }
+
+  /* Pyramid Speed-Ramp & Step 1 of 2 Studio Light & Dark Parity */
+  [data-theme="dark"] #stenoshala-pyramid-settings-box,
+  body.dark-mode #stenoshala-pyramid-settings-box {
+    background: rgba(124, 58, 237, 0.16) !important;
+    border-color: rgba(167, 139, 250, 0.42) !important;
+    color: #ede9fe !important;
+  }
+
+  [data-theme="dark"] #stenoshala-pyramid-settings-box label,
+  body.dark-mode #stenoshala-pyramid-settings-box label {
+    color: #ddd6fe !important;
+  }
+
+  /* Inline Search Inputs — Crisp Contrast in Both Themes */
+  .rp-expand-search-box .rp-expand-search-input {
+    background: var(--surface) !important;
+    color: var(--text-main) !important;
+    border: 1.5px solid var(--border-strong) !important;
+  }
+
+  .rp-expand-search-box .rp-expand-search-input::placeholder {
+    color: var(--text-muted) !important;
+    opacity: 0.9;
+  }
+
+  [data-theme="dark"] .rp-expand-search-box .rp-expand-search-input,
+  body.dark-mode .rp-expand-search-box .rp-expand-search-input {
+    background: #0f172a !important;
+    color: #f8fafc !important;
+    border-color: #374b73 !important;
+  }
+
+  /* Universal Dark Mode Safety for Inline Light-Tinted Boxes & Badges */
+  [data-theme="dark"] .btn-outline,
+  body.dark-mode .btn-outline {
+    background: rgba(25, 37, 64, 0.72);
+    color: #e2e8f0;
+    border-color: #374b73;
+  }
+
+  [data-theme="dark"] .btn-outline:hover:not(:disabled),
+  body.dark-mode .btn-outline:hover:not(:disabled) {
+    background: rgba(59, 130, 246, 0.18);
+    border-color: #60a5fa;
+    color: #ffffff;
+  }
+
+  [data-theme="dark"] .badge,
+  body.dark-mode .badge {
+    border: 1px solid rgba(148, 163, 184, 0.2);
+  }
+
+  /* Universal Date Input Visibility (Mobile + Desktop, Light + Dark) */
+  input[type="date"],
+  input[type="datetime-local"],
+  input[type="time"] {
+    min-width: 145px;
+    min-height: 40px;
+    color: var(--text-main);
+    background-color: var(--surface);
+    -webkit-text-fill-color: var(--text-main);
+    color-scheme: light;
+  }
+
+  [data-theme="dark"] input[type="date"],
+  [data-theme="dark"] input[type="datetime-local"],
+  [data-theme="dark"] input[type="time"],
+  body.dark-mode input[type="date"],
+  body.dark-mode input[type="datetime-local"],
+  body.dark-mode input[type="time"] {
+    color: #f8fafc !important;
+    background-color: #0f172a !important;
+    -webkit-text-fill-color: #f8fafc !important;
+    color-scheme: dark !important;
+    border-color: #374b73 !important;
+  }
+
   /* Reduced motion accessibility */
   @media (prefers-reduced-motion: reduce) {
     *, *::before, *::after {

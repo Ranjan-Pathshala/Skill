@@ -764,9 +764,9 @@ export function navigateTo(tabName, pushHistory = true, fromMenu = false) {
         if (typeof renderVideoCourseView === 'function') renderVideoCourseView();
         loadMaterials('videocourse', true);
       } else if (tabName === 'words') {
+        // Single lightweight pass: build alphabet bar once, populate cached categories, and let loadMaterials render once without double work
         buildAlphabetBar();
         populateWordsCategoryDropdown();
-        renderWords();
         loadMaterials('word', true);
       } else if (tabName === 'pdf') {
         renderSubtabs('pdf');
@@ -882,6 +882,8 @@ function resetTransientViewStateOnTabSwitch(previousTab, nextTab) {
       clearInput('words-category-filter', 'ALL');
       clearInput('words-tab-outline-request-input');
       portalState.currentAlphaFilter = 'ALL';
+      portalState.selectedAlphabet = 'ALL';
+      portalState.selectedCategoryFilter = 'ALL';
       const reqStatus = document.getElementById('words-tab-outline-request-status');
       if (reqStatus) { reqStatus.style.display = 'none'; reqStatus.textContent = ''; }
       if (typeof window.switchWordsSubtab === 'function') window.switchWordsSubtab('dictionary');
@@ -2232,6 +2234,16 @@ export async function handleMfaVerifySubmit(e) {
                   });
                 }
                 logPortalAction('NEW_USER_REGISTERED', `New user verified 2FA OTP & registered: ${finalUser.name} (${finalUser.email})`, finalUser.userId, finalUser.name);
+                if (typeof window.dispatchAutoCommunityJoinInvites === 'function') {
+                  window.dispatchAutoCommunityJoinInvites({
+                    reason: 'new_user',
+                    userId: finalUser.userId,
+                    userName: finalUser.name,
+                    email: finalUser.email,
+                    mobile: finalUser.mobile,
+                    batches: String(finalUser.batch || 'RP-Trail').split(',').map(b => b.trim()).filter(Boolean)
+                  });
+                }
               } catch (_postRegErr) {}
             }, 600);
           }
@@ -3128,45 +3140,37 @@ window.initExpandableSearchControls = function (rootEl) {
       });
 
       const wrap = document.createElement('div');
-      wrap.className = 'rp-expand-search-wrap';
-      if (input.value && input.value.trim()) wrap.classList.add('is-open');
-
-      const triggerBtn = document.createElement('button');
-      triggerBtn.type = 'button';
-      triggerBtn.className = 'rp-expand-search-trigger';
-      triggerBtn.title = input.placeholder || 'Search';
-      triggerBtn.setAttribute('aria-label', input.placeholder || 'Open search');
-      triggerBtn.innerHTML = '<i class="fa-solid fa-magnifying-glass"></i>';
+      wrap.className = 'rp-expand-search-wrap is-open';
 
       const box = document.createElement('div');
       box.className = 'rp-expand-search-box';
 
+      const leadIcon = document.createElement('span');
+      leadIcon.className = 'rp-expand-search-lead-icon';
+      leadIcon.setAttribute('aria-hidden', 'true');
+      leadIcon.innerHTML = '<i class="fa-solid fa-magnifying-glass"></i>';
+
       const closeBtn = document.createElement('button');
       closeBtn.type = 'button';
       closeBtn.className = 'rp-expand-search-close';
-      closeBtn.title = 'Clear & close search';
-      closeBtn.setAttribute('aria-label', 'Clear and close search');
+      closeBtn.title = 'Clear search';
+      closeBtn.setAttribute('aria-label', 'Clear search');
       closeBtn.innerHTML = '<i class="fa-solid fa-xmark"></i>';
+      closeBtn.style.display = (input.value && input.value.trim()) ? 'inline-flex' : 'none';
 
       // Insert wrapper right where the input lived
       parent.insertBefore(wrap, input);
-      input.style.paddingLeft = '12px';
+      input.style.paddingLeft = '6px';
       input.style.paddingRight = '4px';
       input.style.width = '100%';
-      input.style.minWidth = '160px';
+      input.style.minWidth = '0';
+      box.appendChild(leadIcon);
       box.appendChild(input);
       box.appendChild(closeBtn);
-      wrap.appendChild(triggerBtn);
       wrap.appendChild(box);
 
-      const openSearch = () => {
-        wrap.classList.add('is-open');
-        if (typeof autoResetAdminFiltersOnSearch === 'function') {
-          try { autoResetAdminFiltersOnSearch(id); } catch (e) {}
-        }
-        setTimeout(() => {
-          try { input.focus(); } catch (e) {}
-        }, 30);
+      const syncClearVis = () => {
+        closeBtn.style.display = (input.value && input.value.trim().length > 0) ? 'inline-flex' : 'none';
       };
 
       const closeSearch = (clearValue) => {
@@ -3175,25 +3179,30 @@ window.initExpandableSearchControls = function (rootEl) {
           input.dispatchEvent(new Event('input', { bubbles: true }));
           input.dispatchEvent(new Event('change', { bubbles: true }));
         }
-        if (!input.value.trim()) {
-          wrap.classList.remove('is-open');
-        }
+        syncClearVis();
       };
 
-      triggerBtn.addEventListener('click', openSearch);
-      closeBtn.addEventListener('click', () => closeSearch(true));
+      input.addEventListener('focus', () => {
+        wrap.classList.add('is-focused');
+        if (typeof autoResetAdminFiltersOnSearch === 'function') {
+          try { autoResetAdminFiltersOnSearch(id); } catch (e) {}
+        }
+      });
+      input.addEventListener('blur', () => {
+        wrap.classList.remove('is-focused');
+      });
+      input.addEventListener('input', syncClearVis);
+      closeBtn.addEventListener('click', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        closeSearch(true);
+        try { input.focus(); } catch (_f) {}
+      });
       input.addEventListener('keydown', (ev) => {
         if (ev.key === 'Escape') {
           closeSearch(true);
           input.blur();
         }
-      });
-      input.addEventListener('blur', () => {
-        setTimeout(() => {
-          if (!wrap.contains(document.activeElement) && !input.value.trim()) {
-            wrap.classList.remove('is-open');
-          }
-        }, 120);
       });
     });
   };

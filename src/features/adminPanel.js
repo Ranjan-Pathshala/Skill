@@ -4050,22 +4050,45 @@ export async function saveUserMultipleBatches(userId, batchesArray, userName = '
       const joinedBatchStr = finalArr.join(', ');
 
       const map = getUserBatchAssignmentsMap();
+      const prevBatchesArr = Array.isArray(map[String(userId)]) ? map[String(userId)] : [];
+      const prevSet = new Set(prevBatchesArr.map(b => String(b || '').trim().toLowerCase()));
+      const newlyAddedBatches = finalArr.filter(b => {
+        const lc = String(b || '').trim().toLowerCase();
+        return lc && lc !== 'rp-trail' && lc !== 'free tier' && !prevSet.has(lc);
+      });
       map[String(userId)] = finalArr;
       saveUserBatchAssignmentsMap(map);
 
+      let matchedEmail = '';
+      let matchedMobile = '';
       if (portalState.adminData && Array.isArray(portalState.adminData.users)) {
         const uObj = portalState.adminData.users.find(u => String(u.UserID || u.userId) === String(userId));
         if (uObj) {
           uObj.Batch = joinedBatchStr;
           uObj.batch = joinedBatchStr;
+          matchedEmail = String(uObj.Email || uObj.email || '');
+          matchedMobile = String(uObj.Mobile || uObj.mobile || '');
         }
       }
       if (portalState.currentUser && String(portalState.currentUser.userId) === String(userId)) {
         portalState.currentUser.batch = joinedBatchStr;
         portalState.currentUser.Batch = joinedBatchStr;
+        if (!matchedEmail) matchedEmail = String(portalState.currentUser.email || '');
+        if (!matchedMobile) matchedMobile = String(portalState.currentUser.mobile || '');
         localStorage.setItem('steno_user', JSON.stringify(portalState.currentUser));
         renderDailyPracticeGoalUI();
         if (typeof syncProfileTabUI === 'function') syncProfileTabUI();
+      }
+
+      if (newlyAddedBatches.length > 0 && typeof window.dispatchAutoCommunityJoinInvites === 'function') {
+        window.dispatchAutoCommunityJoinInvites({
+          reason: 'batch_added',
+          userId: String(userId),
+          userName: userName || String(userId),
+          email: matchedEmail,
+          mobile: matchedMobile,
+          batches: newlyAddedBatches
+        });
       }
 
       populateAllBatchSelectDropdowns();
@@ -4495,6 +4518,23 @@ export function renderAdminUsers() {
                 <span><i class="fa-solid fa-calendar-check"></i> <strong id="user-validity-badge-${safeEscape(uId)}">${safeEscape(safeGetValidity(u))}</strong></span>
                 <button type="button" class="btn btn-sm btn-secondary" style="padding:1px 6px; font-size:9.5px; font-weight:700;" onclick="promptAdminQuickExtendUserValidity('${safeUidAttr}', '${safeNameAttr}')">Edit Validity</button>
               </div>
+              ${(() => {
+                const pNameLow = parentPreviewName.toLowerCase();
+                const sNameLow = String(uName || '').trim().toLowerCase();
+                const pMob10 = parentPreviewMobile.replace(/\D/g, '').slice(-10);
+                const sMob10 = String(uMobile || '').replace(/\D/g, '').slice(-10);
+                const pEmailLow = String(u.ParentEmail || u.parentEmail || '').trim().toLowerCase();
+                const sEmailLow = String(uEmail || '').trim().toLowerCase();
+                const hasDiffParent = Boolean(
+                  (pNameLow && pNameLow !== sNameLow) ||
+                  (pMob10 && pMob10 !== sMob10) ||
+                  (pEmailLow && pEmailLow !== sEmailLow)
+                );
+                if (!hasDiffParent) {
+                  return `<div style="font-size:10px; color:#059669; font-weight:700; margin-top:2px;" title="Parent details match student details"><i class="fa-solid fa-circle-check"></i> Parent: ✓ Same</div>`;
+                }
+                return `<div style="font-size:10px; color:var(--text-muted); font-weight:600; margin-top:2px;">Parent: <strong style="color:var(--secondary);">${safeEscape(parentPreviewName || '-')}</strong>${pMob10 ? ` · ${safeEscape(pMob10)}` : ''}</div>`;
+              })()}
               ${uRole === 'admin' && parsedRowAdminPerms ? `<div style="font-size:10px; color:var(--primary); font-weight:700; margin-top:1px;">Admin Subtabs: ${safeEscape(parsedRowAdminPerms.subtabs === 'ALL' ? 'ALL' : parsedRowAdminPerms.subtabs.join(', '))} &bull; Upload Types: ${safeEscape(parsedRowAdminPerms.uploadTypes === 'ALL' ? 'ALL' : (parsedRowAdminPerms.uploadTypes.join(', ').toUpperCase() || 'NONE'))} &bull; Batches: ${safeEscape(parsedRowAdminPerms.uploadBatches === 'ALL' ? 'ALL' : (parsedRowAdminPerms.uploadBatches.join(', ') || 'NONE'))}</div>` : ''}
             </td>
             <td style="word-break:break-all;">
@@ -8773,6 +8813,16 @@ window.runBulkCsvStudentOnboarding = async function() {
             createManualBatchZeroInvoice(r.userId, bName, r.name || r.userId, '', {
               remarks: 'CSV Onboarding Manual Batch Assignment [₹0_FREE]',
               skipServerPost: true
+            });
+          }
+          if (typeof window.dispatchAutoCommunityJoinInvites === 'function') {
+            window.dispatchAutoCommunityJoinInvites({
+              reason: 'new_user',
+              userId: r.userId,
+              userName: r.name,
+              email: r.email,
+              mobile: r.mobile,
+              batches: bName ? [bName] : []
             });
           }
         });

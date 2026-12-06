@@ -4214,8 +4214,8 @@ export function mountServerPaginationToolbar() {
           <option value="365">Last 1 Year</option>
           <option value="0">All Dates</option>
         </select>
-        <input type="date" id="rp-admin-server-start-date" class="form-control" title="Custom Start Date" style="width: 132px; min-height: 30px; font-size: 11px; margin: 0; padding: 3px 6px;" onchange="window.loadPaginatedAdminSheetWindow(0)">
-        <input type="date" id="rp-admin-server-end-date" class="form-control" title="Custom End Date" style="width: 132px; min-height: 30px; font-size: 11px; margin: 0; padding: 3px 6px;" onchange="window.loadPaginatedAdminSheetWindow(0)">
+        <input type="date" id="rp-admin-server-start-date" class="form-control" title="Custom Start Date" style="min-width: 152px; width: auto; min-height: 36px; font-size: 12.5px; margin: 0; padding: 5px 8px;" onchange="window.loadPaginatedAdminSheetWindow(0)">
+        <input type="date" id="rp-admin-server-end-date" class="form-control" title="Custom End Date" style="min-width: 152px; width: auto; min-height: 36px; font-size: 12.5px; margin: 0; padding: 5px 8px;" onchange="window.loadPaginatedAdminSheetWindow(0)">
         <button type="button" class="btn btn-secondary btn-sm" onclick="window.loadPaginatedAdminSheetWindow(-1)">Prev Page</button>
         <span id="rp-admin-server-page-label" style="font-weight: 800; color: var(--primary); font-variant-numeric: tabular-nums;">Page 1 · 90d window</span>
         <button type="button" class="btn btn-secondary btn-sm" onclick="window.loadPaginatedAdminSheetWindow(1)">Next Page</button>

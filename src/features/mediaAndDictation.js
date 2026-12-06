@@ -114,7 +114,34 @@ export function populateLiveTestMaterialOptions() {
           ruleSel.innerHTML = `<option value="">No evaluation rule is there</option>`;
         }
       }
+      if (typeof window.updateLiveTestUploadFieldsByType === 'function') {
+        window.updateLiveTestUploadFieldsByType();
+      }
+      if (typeof window.loadSelectedMaterialAndRuleIntoLiveOverrides === 'function') {
+        window.loadSelectedMaterialAndRuleIntoLiveOverrides(true, true);
+      }
     }
+
+window.updateLiveTestUploadFieldsByType = function() {
+      const cat = String(document.getElementById('live-test-category')?.value || 'typingtest').toLowerCase();
+      const panel = document.getElementById('live-test-custom-overrides-panel');
+      if (!panel) return;
+      panel.querySelectorAll('.live-type-field-group[data-live-types]').forEach((el) => {
+        const types = String(el.getAttribute('data-live-types') || '').split(',').map(s => s.trim().toLowerCase());
+        const show = types.includes(cat);
+        el.style.display = show ? '' : 'none';
+      });
+      const helperEl = document.getElementById('live-test-mode-helper-desc');
+      if (helperEl) {
+        if (cat === 'cbttest') {
+          helperEl.innerText = 'CBT Live Exam: Only CBT Material & CBT Evaluation Rule (Duration, +Marks, -Marks, Timer Mode) are required. Students directly pick Exam Medium (English/Hindi) and begin.';
+        } else if (cat === 'typingtest') {
+          helperEl.innerText = 'Typing Live Exam: Passage & Typing Rule are copied below for Live-Test-only tuning. Students cannot edit settings or enter desired strokes/words.';
+        } else {
+          helperEl.innerText = 'Audio & Pitman Live Exam: Pre-set Audio Mode (Official / Human / Computer), WPM Speed, Fluctuation, Reading Time & Copied Rule below. Students will only see Exam Hall Ambient Noise & Shorthand Pad Photo upload.';
+        }
+      }
+    };
 
 export function setLiveTestQuickNow(durationMinutes = 15) {
       const startIn = document.getElementById('live-test-start-time') || document.getElementById('livetest-start-input');
@@ -166,15 +193,27 @@ export function editScheduledLiveTest(id) {
 
       const ov = item.customOverrides || {};
       const setVal = (id, v) => { const el = document.getElementById(id); if (el) el.value = (v !== undefined && v !== null) ? String(v) : ''; };
-      setVal('live-test-custom-speed-wpm', ov.speedWpm || '');
-      setVal('live-test-custom-word-from', ov.wordFrom || '');
-      setVal('live-test-custom-word-to', ov.wordTo || '');
-      setVal('live-test-custom-time-limit', ov.timeLimit || '');
-      setVal('live-test-custom-word-limit', ov.initialWords || '');
-      setVal('live-test-custom-pass-acc', ov.passingAccuracy || '');
-      setVal('live-test-custom-backspace', ov.backspaceMode || '');
-      setVal('live-test-custom-highlight', ov.highlightMode || '');
-      setVal('live-test-custom-passage', ov.passageText || '');
+      setTimeout(() => {
+        if (typeof window.updateLiveTestUploadFieldsByType === 'function') window.updateLiveTestUploadFieldsByType();
+        setVal('live-test-custom-voice-mode', ov.voiceMode || 'cloud_url');
+        setVal('live-test-custom-speed-wpm', ov.speedWpm || '');
+        setVal('live-test-custom-fluctuation', ov.fluctuationMode || 'off');
+        setVal('live-test-custom-reading-time', ov.readingTimeMinutes !== undefined && ov.readingTimeMinutes !== null ? ov.readingTimeMinutes : '');
+        setVal('live-test-custom-word-from', ov.wordFrom || '');
+        setVal('live-test-custom-word-to', ov.wordTo || '');
+        setVal('live-test-custom-time-limit', ov.timeLimit || '');
+        setVal('live-test-custom-cbt-pos', ov.cbtPositiveMarks ?? '');
+        setVal('live-test-custom-cbt-neg', ov.cbtNegativeMarks ?? '');
+        setVal('live-test-custom-cbt-timer-mode', ov.cbtTimerMode || '');
+        setVal('live-test-custom-word-limit', ov.initialWords || '');
+        setVal('live-test-custom-word-count-rule', ov.wordCountRule || '');
+        setVal('live-test-custom-pass-acc', ov.passingAccuracy || '');
+        setVal('live-test-custom-backspace', ov.backspaceMode || '');
+        setVal('live-test-custom-highlight', ov.highlightMode || '');
+        setVal('live-test-custom-full-weight', ov.fullMistakeWeight ?? '');
+        setVal('live-test-custom-half-weight', ov.halfMistakeWeight ?? '');
+        setVal('live-test-custom-passage', ov.passageText || '');
+      }, 80);
 
       if (titleEl) titleEl.value = item.title || '';
       if (startEl) startEl.value = item.startTime ? item.startTime.substring(0, 16) : '';
@@ -192,14 +231,20 @@ export function editScheduledLiveTest(id) {
       showToast(`✏️ Editing Live Test "${item.title}" — Update details and save.`);
     }
 
-window.loadSelectedMaterialAndRuleIntoLiveOverrides = function(forceOverwrite = true) {
-      const cat = document.getElementById('live-test-category')?.value || 'typingtest';
+window.loadSelectedMaterialAndRuleIntoLiveOverrides = function(forceOverwrite = true, silent = false) {
+      if (typeof window.updateLiveTestUploadFieldsByType === 'function') {
+        window.updateLiveTestUploadFieldsByType();
+      }
+      const cat = String(document.getElementById('live-test-category')?.value || 'typingtest').toLowerCase();
       const matId = document.getElementById('live-test-material-id')?.value || '';
       const ruleKey = document.getElementById('live-test-eval-rule')?.value || '';
       const allMats = (portalState.adminData && Array.isArray(portalState.adminData.materials) && portalState.adminData.materials.length > 0)
         ? portalState.adminData.materials
         : (portalState.materialsData || []);
-      const foundMat = allMats.find(m => String(m.ID || m.id) === String(matId));
+      const cbtList = (cat === 'cbttest' && typeof getAllAvailableCbtTests === 'function') ? getAllAvailableCbtTests() : [];
+      const foundMat = cat === 'cbttest'
+        ? cbtList.find(m => String(m.ID || m.id) === String(matId))
+        : allMats.find(m => String(m.ID || m.id) === String(matId));
       const foundRule = ruleKey && portalState.allEvaluationRules ? portalState.allEvaluationRules[ruleKey] : null;
 
       const setIf = (id, val) => {
@@ -210,38 +255,117 @@ window.loadSelectedMaterialAndRuleIntoLiveOverrides = function(forceOverwrite = 
         }
       };
 
-      if (foundMat && cat !== 'cbttest') {
-        const rawPassage = (foundMat.ThumbnailUrl && foundMat.ThumbnailUrl !== '-' && !String(foundMat.ThumbnailUrl).startsWith('http'))
-          ? foundMat.ThumbnailUrl
-          : (foundMat.ContentOrUrl && !String(foundMat.ContentOrUrl).startsWith('http') ? foundMat.ContentOrUrl : '');
-        if (rawPassage) setIf('live-test-custom-passage', rawPassage);
+      const matSummaryEl = document.getElementById('live-test-copied-mat-summary');
+      const ruleSummaryEl = document.getElementById('live-test-copied-rule-summary');
+
+      if (foundMat) {
+        if (cat === 'cbttest') {
+          const qCount = Array.isArray(foundMat.questions) ? foundMat.questions.length : 0;
+          if (matSummaryEl) {
+            matSummaryEl.innerHTML = `✅ Copied CBT: <strong>${escapeHtml(foundMat.Title || foundMat.title || 'CBT Mock')}</strong> · ${qCount > 0 ? `${qCount} Questions` : 'Cloud MCQ Set'} · ${escapeHtml(foundMat.Subtab || foundMat.examCategory || 'CBT')}`;
+          }
+          setIf('live-test-custom-passage', '');
+        } else {
+          const rawPassage = (foundMat.ThumbnailUrl && foundMat.ThumbnailUrl !== '-' && !String(foundMat.ThumbnailUrl).startsWith('http'))
+            ? foundMat.ThumbnailUrl
+            : (foundMat.ContentOrUrl && !String(foundMat.ContentOrUrl).startsWith('http') ? foundMat.ContentOrUrl : '');
+          const wCount = rawPassage ? rawPassage.trim().split(/\s+/).filter(Boolean).length : 0;
+          const sCount = rawPassage ? rawPassage.trim().length : 0;
+          setIf('live-test-custom-passage', rawPassage);
+          if (cat === 'audio' || cat === 'pitman') {
+            const hasAudioUrl = Boolean(foundMat.ContentOrUrl && /^https?:\/\//i.test(String(foundMat.ContentOrUrl)));
+            setIf('live-test-custom-voice-mode', hasAudioUrl ? 'cloud_url' : 'human');
+            setIf('live-test-custom-speed-wpm', Number(foundMat.BaseWpm || foundMat.baseWpm || foundMat.Speed || 80) || 80);
+            setIf('live-test-custom-fluctuation', 'off');
+            setIf('live-test-custom-word-from', 1);
+            setIf('live-test-custom-word-to', wCount > 0 ? wCount : '');
+          }
+          if (matSummaryEl) {
+            matSummaryEl.innerHTML = `✅ Copied: <strong>${escapeHtml(foundMat.Title || 'Material')}</strong> · ${wCount} Words (${sCount} Strokes)`;
+          }
+        }
+      } else if (matSummaryEl) {
+        matSummaryEl.textContent = 'Select a material above to auto-load its details';
       }
+
       if (foundRule) {
-        setIf('live-test-custom-time-limit', foundRule.timeLimit || '');
-        setIf('live-test-custom-word-limit', foundRule.initialWords || '');
-        setIf('live-test-custom-pass-acc', foundRule.passingAccuracy ?? '');
-        setIf('live-test-custom-backspace', foundRule.backspaceMode || '');
-        setIf('live-test-custom-highlight', foundRule.highlightMode || '');
+        setIf('live-test-custom-time-limit', foundRule.timeLimit || foundRule.durationMinutes || '');
+        if (cat === 'cbttest') {
+          setIf('live-test-custom-cbt-pos', foundRule.positiveMarks ?? 1);
+          setIf('live-test-custom-cbt-neg', foundRule.negativeMarks ?? 0.25);
+          setIf('live-test-custom-cbt-timer-mode', foundRule.cbtTimerMode || '');
+        } else {
+          setIf('live-test-custom-word-limit', foundRule.initialWords || '');
+          setIf('live-test-custom-word-count-rule', foundRule.wordCountRule || '');
+          setIf('live-test-custom-pass-acc', foundRule.passingAccuracy ?? '');
+          setIf('live-test-custom-backspace', foundRule.backspaceMode || '');
+          setIf('live-test-custom-highlight', foundRule.highlightMode || '');
+          setIf('live-test-custom-reading-time', foundRule.readingTimeMinutes !== undefined ? foundRule.readingTimeMinutes : 2);
+          setIf('live-test-custom-full-weight', foundRule.fullMistakeWeight ?? 1);
+          setIf('live-test-custom-half-weight', foundRule.halfMistakeWeight ?? 0.5);
+        }
+        if (ruleSummaryEl) {
+          ruleSummaryEl.innerHTML = `✅ Copied Rule: <strong>${escapeHtml(foundRule.examDisplayName || ruleKey)}</strong> · ${foundRule.timeLimit || 10}m`;
+        }
+      } else if (ruleSummaryEl) {
+        ruleSummaryEl.textContent = 'Select an evaluation rule above to auto-load its parameters';
       }
-      showToast('Copied Current Passage & Rule Values Into Live Test Overrides (Originals Stay Untouched).');
+
+      if (!silent) {
+        showToast('Copied Original Material & Evaluation Rule Details Into Live Test Studio (Originals Stay Untouched).');
+      }
     };
 
 function _readLiveTestCustomOverridesFromForm() {
+      const cat = String(document.getElementById('live-test-category')?.value || 'typingtest').toLowerCase();
       const val = (id) => String(document.getElementById(id)?.value || '').trim();
       const numOrNull = (id) => {
-        const v = parseFloat(val(id));
+        const raw = val(id);
+        if (raw === '') return null;
+        const v = parseFloat(raw);
         return Number.isFinite(v) && v > 0 ? v : null;
       };
+      const numZeroOk = (id) => {
+        const raw = val(id);
+        if (raw === '') return null;
+        const v = parseFloat(raw);
+        return Number.isFinite(v) && v >= 0 ? v : null;
+      };
+      if (cat === 'cbttest') {
+        const overrides = {
+          timeLimit: numOrNull('live-test-custom-time-limit'),
+          cbtPositiveMarks: numOrNull('live-test-custom-cbt-pos'),
+          cbtNegativeMarks: numZeroOk('live-test-custom-cbt-neg'),
+          cbtTimerMode: val('live-test-custom-cbt-timer-mode')
+        };
+        return Object.values(overrides).some(v => v !== null && v !== '') ? overrides : null;
+      }
+      if (cat === 'typingtest') {
+        const overrides = {
+          passageText: val('live-test-custom-passage'),
+          timeLimit: numOrNull('live-test-custom-time-limit'),
+          initialWords: numOrNull('live-test-custom-word-limit'),
+          wordCountRule: val('live-test-custom-word-count-rule'),
+          passingAccuracy: numOrNull('live-test-custom-pass-acc'),
+          backspaceMode: val('live-test-custom-backspace'),
+          highlightMode: val('live-test-custom-highlight')
+        };
+        return Object.values(overrides).some(v => v !== null && v !== '') ? overrides : null;
+      }
+      // Audio & Pitman
       const overrides = {
         passageText: val('live-test-custom-passage'),
+        voiceMode: val('live-test-custom-voice-mode') || 'cloud_url',
         speedWpm: numOrNull('live-test-custom-speed-wpm'),
+        fluctuationMode: val('live-test-custom-fluctuation') || 'off',
+        readingTimeMinutes: numZeroOk('live-test-custom-reading-time'),
         wordFrom: numOrNull('live-test-custom-word-from'),
         wordTo: numOrNull('live-test-custom-word-to'),
         timeLimit: numOrNull('live-test-custom-time-limit'),
-        initialWords: numOrNull('live-test-custom-word-limit'),
         passingAccuracy: numOrNull('live-test-custom-pass-acc'),
         backspaceMode: val('live-test-custom-backspace'),
-        highlightMode: val('live-test-custom-highlight')
+        fullMistakeWeight: numZeroOk('live-test-custom-full-weight'),
+        halfMistakeWeight: numZeroOk('live-test-custom-half-weight')
       };
       const hasAny = Object.values(overrides).some(v => v !== null && v !== '');
       return hasAny ? overrides : null;
@@ -249,9 +373,12 @@ function _readLiveTestCustomOverridesFromForm() {
 
 function _clearLiveTestCustomOverridesForm() {
       [
-        'live-test-custom-speed-wpm', 'live-test-custom-word-from', 'live-test-custom-word-to',
-        'live-test-custom-time-limit', 'live-test-custom-word-limit', 'live-test-custom-pass-acc',
-        'live-test-custom-backspace', 'live-test-custom-highlight', 'live-test-custom-passage'
+        'live-test-custom-voice-mode', 'live-test-custom-speed-wpm', 'live-test-custom-fluctuation',
+        'live-test-custom-reading-time', 'live-test-custom-word-from', 'live-test-custom-word-to',
+        'live-test-custom-time-limit', 'live-test-custom-cbt-pos', 'live-test-custom-cbt-neg',
+        'live-test-custom-cbt-timer-mode', 'live-test-custom-word-limit', 'live-test-custom-word-count-rule',
+        'live-test-custom-pass-acc', 'live-test-custom-backspace', 'live-test-custom-highlight',
+        'live-test-custom-full-weight', 'live-test-custom-half-weight', 'live-test-custom-passage'
       ].forEach(id => {
         const el = document.getElementById(id);
         if (el) el.value = '';
@@ -923,11 +1050,18 @@ export function launchScheduledLiveTest(liveTestId) {
       // Clone evaluation rule strictly for this Live Test — NEVER mutates portalState.allEvaluationRules!
       const clonedRule = baseRuleObj ? {
         ...baseRuleObj,
-        ...(ov.timeLimit ? { timeLimit: Number(ov.timeLimit) } : {}),
-        ...(ov.initialWords ? { initialWords: Number(ov.initialWords) } : {}),
+        ...(ov.timeLimit ? { timeLimit: Number(ov.timeLimit), durationMinutes: Number(ov.timeLimit) } : {}),
+        ...(ov.initialWords ? { initialWords: Number(ov.initialWords), initialWordsMode: 'custom' } : {}),
+        ...(ov.wordCountRule ? { wordCountRule: ov.wordCountRule } : {}),
         ...(ov.passingAccuracy ? { passingAccuracy: Number(ov.passingAccuracy) } : {}),
         ...(ov.backspaceMode ? { backspaceMode: ov.backspaceMode } : {}),
-        ...(ov.highlightMode ? { highlightMode: ov.highlightMode } : {})
+        ...(ov.highlightMode ? { highlightMode: ov.highlightMode } : {}),
+        ...(ov.readingTimeMinutes !== null && ov.readingTimeMinutes !== undefined ? { readingTimeMinutes: Number(ov.readingTimeMinutes) } : {}),
+        ...(ov.fullMistakeWeight !== null && ov.fullMistakeWeight !== undefined ? { fullMistakeWeight: Number(ov.fullMistakeWeight) } : {}),
+        ...(ov.halfMistakeWeight !== null && ov.halfMistakeWeight !== undefined ? { halfMistakeWeight: Number(ov.halfMistakeWeight) } : {}),
+        ...(ov.cbtPositiveMarks ? { positiveMarks: Number(ov.cbtPositiveMarks) } : {}),
+        ...(ov.cbtNegativeMarks !== null && ov.cbtNegativeMarks !== undefined ? { negativeMarks: Number(ov.cbtNegativeMarks) } : {}),
+        ...(ov.cbtTimerMode ? { cbtTimerMode: ov.cbtTimerMode } : {})
       } : null;
 
       const cloneMaterialWithOverrides = (origMat, isAudioMat = false) => {
@@ -3177,7 +3311,7 @@ export function activateAllSubtabs(type) {
             });
           }
         }
-        renderWords();
+        renderWords(true);
       }
     }
 
@@ -5682,23 +5816,23 @@ export function startAudioDictationTestById(id, overrideItemObj = null) {
             <div style="display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px;">
               <!-- ONE clean Play/Pause toggle + Stop / Restart / -3s bar -->
               <div style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap;">
-                <button type="button" id="stenoshala-play-pause-toggle-btn" class="btn btn-success btn-sm" style="min-width: 88px; font-weight: 800;" onclick="window.toggleStenoshalaDictationPlayPause()"><i class="fa-solid fa-play"></i> Play</button>
-                <button type="button" class="btn btn-danger btn-sm" style="min-width: 72px; font-weight: 800;" onclick="playOrVerifyStenoshalaDictationAudio('stop')"><i class="fa-solid fa-stop"></i> Stop</button>
+                <button type="button" id="stenoshala-play-pause-toggle-btn" class="btn btn-success btn-sm" style="min-width: 92px; font-weight: 800;" onclick="window.toggleStenoshalaDictationPlayPause()"><i class="fa-solid fa-play"></i> Play</button>
+                <button type="button" class="btn btn-danger btn-sm" style="min-width: 74px; font-weight: 800;" onclick="playOrVerifyStenoshalaDictationAudio('stop')"><i class="fa-solid fa-stop"></i> Stop</button>
                 <button type="button" class="btn btn-secondary btn-sm" onclick="playOrVerifyStenoshalaDictationAudio('replay')" title="Restart from 00:00"><i class="fa-solid fa-rotate-right"></i></button>
-                <button type="button" class="btn btn-secondary btn-sm" onclick="rewindAudioDictationByPedal(3)" title="Rewind 3s (Alt+Left / F7)">-3s</button>
+                <button type="button" id="stenoshala-rewind-3s-btn" class="btn btn-secondary btn-sm" onclick="rewindAudioDictationByPedal(3)" title="Rewind 3s (Alt+Left / F7)">-3s</button>
               </div>
 
               <!-- Voice Source & Target WPM Pace right beside transport -->
-              <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
-                <select id="tts-voice-mode-select" onchange="handlePassageSynthSourceModeChange(this.value)" style="margin: 0; font-size: 12px; font-weight: 700; padding: 5px 10px; min-height: 32px; width: auto;" title="Select Dictation Voice Source">
+              <div id="rp-dictation-speed-voice-controls" style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+                <select id="tts-voice-mode-select" onchange="handlePassageSynthSourceModeChange(this.value)" style="margin: 0; font-size: 12px; font-weight: 700; padding: 5px 10px; min-height: 34px; width: auto;" title="Select Dictation Voice Source">
                   <option value="cloud_url" selected>Official Audio</option>
                   <option value="human">Human Voice (TTS)</option>
                   <option value="computer">Computer Voice (TTS)</option>
                 </select>
-                <div style="display: inline-flex; align-items: center; gap: 4px; background: var(--background); padding: 3px 8px; border-radius: 8px; border: 1px solid var(--border);">
+                <div id="rp-dictation-wpm-stepper-box" style="display: inline-flex; align-items: center; gap: 4px; background: var(--background); padding: 3px 8px; border-radius: 8px; border: 1px solid var(--border);">
                   <input type="checkbox" id="audio-tab-sync-wpm-toggle" ${window.isAudioSpeedSyncedWithWpm !== false ? 'checked' : ''} onchange="toggleSyncAudioSpeedWithWpm(this.checked)" style="width: 14px; height: 14px; accent-color: var(--primary); margin: 0;" title="Sync playback speed to Target WPM">
                   <button type="button" class="btn btn-sm btn-secondary" onclick="stepDictationWpmBy5(-5)" style="padding: 2px 7px; min-height: 24px; font-size: 11px; font-weight: 800;">-5</button>
-                  <select id="audio-tab-target-wpm-select" onchange="setSyncedTargetWpmPace(this.value)" style="width: 96px; margin: 0; padding: 3px 6px; min-height: 26px; font-size: 11.5px; font-weight: 800;">
+                  <select id="audio-tab-target-wpm-select" onchange="setSyncedTargetWpmPace(this.value); if(typeof window.updatePyramidConfigFromInputs==='function') window.updatePyramidConfigFromInputs();" style="width: 96px; margin: 0; padding: 3px 6px; min-height: 26px; font-size: 11.5px; font-weight: 800;">
                     ${[40, 50, 60, 65, 70, 75, 80, 85, 90, 95, 100, 105, 110, 115, 120, 125, 130, 140, 150, 160, 180, 200, 220, 250].map(w => `<option value="${w}" ${(currentDictationWpm || 80) === w ? 'selected' : ''}>${w} WPM</option>`).join('')}
                   </select>
                   <button type="button" class="btn btn-sm btn-secondary" onclick="stepDictationWpmBy5(5)" style="padding: 2px 7px; min-height: 24px; font-size: 11px; font-weight: 800;">+5</button>
@@ -5727,60 +5861,87 @@ export function startAudioDictationTestById(id, overrideItemObj = null) {
               </div>
             </div>
 
-            <!-- Advanced Acoustics, Multi-Speaker & Loop Controls (Shown by default) -->
-            <div style="display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px;">
-              <button type="button" id="btn-toggle-dictation-advanced" class="btn btn-secondary btn-sm" style="padding: 4px 10px; font-size: 11.5px; font-weight: 700;" onclick="toggleDictationAdvancedDrawer()">
-                <i class="fa-solid fa-chevron-up"></i> Hide Acoustics &amp; Loop Settings
-              </button>
-              <div style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap;">
-                <button type="button" class="btn btn-sm btn-secondary" style="padding: 3px 8px; font-size: 11px;" onclick="setAudioAbLoopPoint('A')">Loop A: <span id="audio-ab-label-a" class="mono-num">--:--</span></button>
-                <button type="button" class="btn btn-sm btn-secondary" style="padding: 3px 8px; font-size: 11px;" onclick="setAudioAbLoopPoint('B')">Loop B: <span id="audio-ab-label-b" class="mono-num">--:--</span></button>
-                <button type="button" id="audio-ab-clear-btn" class="btn btn-sm btn-danger hidden" style="padding: 3px 8px; font-size: 10.5px;" onclick="clearAudioAbLoop()">Clear</button>
-                <button type="button" id="pyramid-drill-toggle-btn" class="btn btn-sm btn-secondary" style="padding: 3px 8px; font-size: 11px;" onclick="togglePyramidSpeedRampMode()">Pyramid: <strong id="pyramid-drill-status-label">OFF</strong></button>
-              </div>
-            </div>
-
-            <div id="stenoshala-advanced-acoustics-drawer" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 10px; padding-top: 10px; border-top: 1px dashed var(--border);">
-              <div style="background: var(--background); border: 1px solid var(--border); border-radius: 10px; padding: 9px 11px; display: flex; flex-direction: column; gap: 6px;">
-                <div style="display: flex; justify-content: space-between; align-items: center; gap: 6px;">
-                  <label style="display: inline-flex; align-items: center; gap: 6px; font-size: 11.5px; font-weight: 700; color: var(--secondary); cursor: pointer; margin: 0;">
-                    <input type="checkbox" id="exam-hall-noise-toggle" class="exam-hall-sound-chk" ${portalState.isExamHallSoundActive ? 'checked' : ''} onchange="toggleAudioExamHallNoiseMaster(this.checked)" style="width: 14px; height: 14px; accent-color: #d97706; margin: 0;">
-                    <span>Exam Hall Noise</span>
-                  </label>
-                  <select id="exam-hall-noise-volume-select" onchange="changeExamHallNoiseVolume(this.value)" style="margin: 0; padding: 2px 6px; font-size: 11px; width: 78px;">
-                    <option value="0.4" ${window.examHallNoiseVolume === 0.4 ? 'selected' : ''}>Low Vol</option>
-                    <option value="0.8" ${(!window.examHallNoiseVolume || window.examHallNoiseVolume === 0.8) ? 'selected' : ''}>Med Vol</option>
-                    <option value="1.35" ${window.examHallNoiseVolume === 1.35 ? 'selected' : ''}>High Vol</option>
-                  </select>
-                </div>
-                <select id="exam-hall-noise-profile-select" onchange="changeExamHallNoiseProfile(this.value)" style="margin: 0; padding: 4px 6px; font-size: 11px; width: 100%;">
+            <!-- Exam Hall Ambient Noise Bar (Standalone so it stays available even in Live Exam Mode) -->
+            <div id="rp-dictation-exam-hall-noise-card" style="background: var(--background); border: 1px solid var(--border); border-radius: 10px; padding: 9px 12px; display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px;">
+              <label style="display: inline-flex; align-items: center; gap: 7px; font-size: 12px; font-weight: 800; color: var(--secondary); cursor: pointer; margin: 0;">
+                <input type="checkbox" id="exam-hall-noise-toggle" class="exam-hall-sound-chk" ${portalState.isExamHallSoundActive ? 'checked' : ''} onchange="toggleAudioExamHallNoiseMaster(this.checked)" style="width: 15px; height: 15px; accent-color: #d97706; margin: 0;">
+                <i class="fa-solid fa-volume-high" style="color: #d97706;"></i>
+                <span>Exam Hall Ambient Noise</span>
+              </label>
+              <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+                <select id="exam-hall-noise-profile-select" onchange="changeExamHallNoiseProfile(this.value)" style="margin: 0; padding: 4px 8px; font-size: 11.5px; width: auto; min-height: 30px;">
                   <option value="full_mix" ${(window.examHallNoiseProfile || 'full_mix') === 'full_mix' ? 'selected' : ''}>Full Exam Hall Mix</option>
                   <option value="keys_only" ${window.examHallNoiseProfile === 'keys_only' ? 'selected' : ''}>Keyboards Clatter Only</option>
                   <option value="fan_hum" ${window.examHallNoiseProfile === 'fan_hum' ? 'selected' : ''}>Ceiling Fan &amp; AC</option>
                   <option value="cough_rustle" ${window.examHallNoiseProfile === 'cough_rustle' ? 'selected' : ''}>Footsteps &amp; Paper Rustle</option>
                 </select>
+                <select id="exam-hall-noise-volume-select" onchange="changeExamHallNoiseVolume(this.value)" style="margin: 0; padding: 4px 8px; font-size: 11.5px; width: auto; min-height: 30px;">
+                  <option value="0.4" ${window.examHallNoiseVolume === 0.4 ? 'selected' : ''}>Low Vol</option>
+                  <option value="0.8" ${(!window.examHallNoiseVolume || window.examHallNoiseVolume === 0.8) ? 'selected' : ''}>Med Vol</option>
+                  <option value="1.35" ${window.examHallNoiseVolume === 1.35 ? 'selected' : ''}>High Vol</option>
+                </select>
+              </div>
+            </div>
+
+            <!-- Advanced Acoustics, Pyramid Ramp & A-B Loop Controls -->
+            <div id="rp-dictation-acoustics-loop-bar" style="display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; padding-top: 4px;">
+              <button type="button" id="btn-toggle-dictation-advanced" class="btn btn-secondary btn-sm" style="padding: 5px 11px; font-size: 11.5px; font-weight: 700;" onclick="toggleDictationAdvancedDrawer()">
+                <i class="fa-solid fa-chevron-up"></i> Hide Pyramid, Acoustics &amp; Loop Settings
+              </button>
+              <div style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap;">
+                <button type="button" class="btn btn-sm btn-secondary" style="padding: 4px 9px; font-size: 11px;" onclick="setAudioAbLoopPoint('A')">Loop A: <span id="audio-ab-label-a" class="mono-num">--:--</span></button>
+                <button type="button" class="btn btn-sm btn-secondary" style="padding: 4px 9px; font-size: 11px;" onclick="setAudioAbLoopPoint('B')">Loop B: <span id="audio-ab-label-b" class="mono-num">--:--</span></button>
+                <button type="button" id="audio-ab-clear-btn" class="btn btn-sm btn-danger hidden" style="padding: 4px 9px; font-size: 10.5px;" onclick="clearAudioAbLoop()">Clear</button>
+              </div>
+            </div>
+
+            <div id="stenoshala-advanced-acoustics-drawer" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 12px; padding-top: 10px; border-top: 1px dashed var(--border);">
+              <!-- Pyramid Speed-Ramp Custom Config Card -->
+              <div id="rp-pyramid-config-card" style="background: var(--background); border: 1px solid var(--border); border-radius: 10px; padding: 11px 12px; display: flex; flex-direction: column; gap: 8px;">
+                <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap;">
+                  <span style="font-size: 12px; font-weight: 800; color: var(--secondary);"><i class="fa-solid fa-arrow-trend-up" style="color: #7c3aed;"></i> Pyramid Speed Ramp</span>
+                  <button type="button" id="pyramid-drill-toggle-btn" class="btn btn-sm btn-secondary" style="padding: 4px 10px; font-size: 11px; font-weight: 800;" onclick="togglePyramidSpeedRampMode()">Pyramid: <strong id="pyramid-drill-status-label">OFF</strong></button>
+                </div>
+                <div style="display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px;">
+                  <div>
+                    <label for="pyramid-target-max-wpm" style="display: block; font-size: 10px; font-weight: 700; color: var(--text-muted); margin-bottom: 2px;">Target WPM</label>
+                    <input type="number" id="pyramid-target-max-wpm" min="50" max="250" step="5" value="${window.__pyramidDrillState?.maxWpm || 120}" oninput="window.updatePyramidConfigFromInputs && window.updatePyramidConfigFromInputs()" style="width: 100%; margin: 0; padding: 4px 6px; font-size: 12px; font-weight: 800; min-height: 30px;">
+                  </div>
+                  <div>
+                    <label for="pyramid-interval-sec" style="display: block; font-size: 10px; font-weight: 700; color: var(--text-muted); margin-bottom: 2px;">Every (Sec)</label>
+                    <input type="number" id="pyramid-interval-sec" min="10" max="600" step="5" value="${window.__pyramidDrillState?.stepIntervalSec || 60}" oninput="window.updatePyramidConfigFromInputs && window.updatePyramidConfigFromInputs()" style="width: 100%; margin: 0; padding: 4px 6px; font-size: 12px; font-weight: 800; min-height: 30px;">
+                  </div>
+                  <div>
+                    <label for="pyramid-step-wpm" style="display: block; font-size: 10px; font-weight: 700; color: var(--text-muted); margin-bottom: 2px;">Step (+WPM)</label>
+                    <input type="number" id="pyramid-step-wpm" min="2" max="50" step="2" value="${window.__pyramidDrillState?.stepIncrementWpm || 10}" oninput="window.updatePyramidConfigFromInputs && window.updatePyramidConfigFromInputs()" style="width: 100%; margin: 0; padding: 4px 6px; font-size: 12px; font-weight: 800; min-height: 30px;">
+                  </div>
+                </div>
+                <div id="pyramid-ladder-preview-text" class="mono-num" style="font-size: 10.5px; font-weight: 700; color: #7c3aed; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">
+                  ${(currentDictationWpm || 80)} → ${Math.max((currentDictationWpm || 80) + 10, window.__pyramidDrillState?.maxWpm || 120)} WPM (+${window.__pyramidDrillState?.stepIncrementWpm || 10} every ${window.__pyramidDrillState?.stepIntervalSec || 60}s)
+                </div>
               </div>
 
-              <div style="background: var(--background); border: 1px solid var(--border); border-radius: 10px; padding: 9px 11px; display: flex; flex-direction: column; gap: 6px;">
+              <!-- Multi-Speaker & Fluctuation Card -->
+              <div id="rp-dictation-fluctuation-card" style="background: var(--background); border: 1px solid var(--border); border-radius: 10px; padding: 11px 12px; display: flex; flex-direction: column; gap: 8px;">
                 <div style="display: flex; justify-content: space-between; align-items: center; gap: 6px; flex-wrap: wrap;">
                   <label style="display: inline-flex; align-items: center; gap: 5px; font-size: 11.5px; font-weight: 700; color: var(--secondary); cursor: pointer; margin: 0;">
-                    <input type="checkbox" ${window.isMultiSpeakerDictationEnabled ? 'checked' : ''} onchange="toggleMultiSpeakerDictationMode(this.checked)" style="width: 14px; height: 14px; accent-color: #0284c7; margin: 0;">
+                    <input type="checkbox" id="dict-multi-speaker-chk" ${window.isMultiSpeakerDictationEnabled ? 'checked' : ''} onchange="toggleMultiSpeakerDictationMode(this.checked)" style="width: 14px; height: 14px; accent-color: #0284c7; margin: 0;">
                     <span>Multi-Speaker</span>
                   </label>
                   <label style="display: inline-flex; align-items: center; gap: 5px; font-size: 11.5px; font-weight: 700; color: var(--secondary); cursor: pointer; margin: 0;">
-                    <input type="checkbox" ${window.isVariableSpeedDictationEnabled ? 'checked' : ''} onchange="toggleVariableSpeedDictationMode(this.checked)" style="width: 14px; height: 14px; accent-color: #4f46e5; margin: 0;">
+                    <input type="checkbox" id="dict-var-speed-chk" ${window.isVariableSpeedDictationEnabled ? 'checked' : ''} onchange="toggleVariableSpeedDictationMode(this.checked)" style="width: 14px; height: 14px; accent-color: #4f46e5; margin: 0;">
                     <span>±WPM Surge</span>
                   </label>
                   <span id="var-speed-live-readout-badge" style="font-size: 10px; font-weight: 700; color: var(--text-muted);">STEADY</span>
                 </div>
-                <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 5px;">
-                  <select id="var-speed-speaker-mode" onchange="window.varSpeedSpeakerMode=this.value; window.isMultiSpeakerDictationEnabled=(this.value!=='single'); updateVariableSpeedDictationConfig();" style="margin: 0; padding: 4px 6px; font-size: 11px;">
+                <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 6px;">
+                  <select id="var-speed-speaker-mode" onchange="window.varSpeedSpeakerMode=this.value; window.isMultiSpeakerDictationEnabled=(this.value!=='single'); updateVariableSpeedDictationConfig();" style="margin: 0; padding: 5px 6px; font-size: 11px; min-height: 30px;">
                     <option value="multi" ${(window.varSpeedSpeakerMode || 'multi') === 'multi' ? 'selected' : ''}>Parliament Dual</option>
                     <option value="dual_examiner" ${window.varSpeedSpeakerMode === 'dual_examiner' ? 'selected' : ''}>Indian English</option>
                     <option value="hindi_parliament" ${window.varSpeedSpeakerMode === 'hindi_parliament' ? 'selected' : ''}>Hindi / Bilingual</option>
                     <option value="single" ${window.varSpeedSpeakerMode === 'single' ? 'selected' : ''}>1-Speaker Steady</option>
                   </select>
-                  <select id="var-speed-fluctuation-profile" onchange="updateVariableSpeedDictationConfig()" style="margin: 0; padding: 4px 6px; font-size: 11px;">
+                  <select id="var-speed-fluctuation-profile" onchange="updateVariableSpeedDictationConfig()" style="margin: 0; padding: 5px 6px; font-size: 11px; min-height: 30px;">
                     <option value="realistic_5" ${(window.varSpeedFluctuationProfile || 'realistic_5') === 'realistic_5' ? 'selected' : ''}>±5 WPM Hall</option>
                     <option value="court_10" ${window.varSpeedFluctuationProfile === 'court_10' ? 'selected' : ''}>±10 WPM Court</option>
                     <option value="progressive_ramp" ${window.varSpeedFluctuationProfile === 'progressive_ramp' ? 'selected' : ''}>+15 WPM Ramp</option>
@@ -5788,23 +5949,25 @@ export function startAudioDictationTestById(id, overrideItemObj = null) {
                 </div>
               </div>
 
-              <div style="background: var(--background); border: 1px solid var(--border); border-radius: 10px; padding: 9px 11px; display: flex; flex-direction: column; gap: 6px;">
-                <span style="font-size: 11.5px; font-weight: 700; color: var(--secondary);">TTS Punctuation Cues</span>
-                <select id="tts-punctuation-pause-mode-select" onchange="window.customPunctuationDictationMode=this.value; showToast('Punctuation Mode: ' + this.options[this.selectedIndex].text);" style="margin: 0; padding: 5px 8px; font-size: 11.5px; font-weight: 700;">
+              <!-- TTS Punctuation Cues Card -->
+              <div id="rp-dictation-tts-punct-card" style="background: var(--background); border: 1px solid var(--border); border-radius: 10px; padding: 11px 12px; display: flex; flex-direction: column; gap: 8px;">
+                <span style="font-size: 12px; font-weight: 800; color: var(--secondary);"><i class="fa-solid fa-comment-dots" style="color: #0284c7;"></i> TTS Punctuation Cues</span>
+                <select id="tts-punctuation-pause-mode-select" onchange="window.customPunctuationDictationMode=this.value; showToast('Punctuation Mode: ' + this.options[this.selectedIndex].text);" style="margin: 0; padding: 5px 8px; font-size: 11.5px; font-weight: 700; min-height: 32px;">
                   <option value="off" ${(!window.customPunctuationDictationMode || window.customPunctuationDictationMode === 'off') ? 'selected' : ''}>Standard Flow (No Punctuation Cues)</option>
                   <option value="speak_punct" ${window.customPunctuationDictationMode === 'speak_punct' ? 'selected' : ''}>Speak Punctuation ("Comma", "Full Stop")</option>
                   <option value="pause_only" ${window.customPunctuationDictationMode === 'pause_only' ? 'selected' : ''}>Extra Clause Pauses</option>
                   <option value="speak_and_pause" ${window.customPunctuationDictationMode === 'speak_and_pause' ? 'selected' : ''}>Speak Punctuation + Clause Pauses</option>
                 </select>
+                <div style="font-size: 10.5px; color: var(--text-muted); line-height: 1.4;">Applies when using Human Voice or Computer Voice TTS mode.</div>
               </div>
             </div>
           </div>
 
           <!-- BLOCK 2: UNIFIED WORD CONTROL & TRANSCRIPTION + LIVE READ-ALOUD ACCURACY CHECKER -->
-          <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 440px), 1fr)); gap: 16px; align-items: start;">
+          <div id="rp-dictation-practice-tools-grid" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 440px), 1fr)); gap: 16px; align-items: start;">
 
             <!-- MODULE 2: Merged Word Range + Auto-Pause & Transcription Viewer -->
-            <div style="background: var(--surface); border: 1px solid var(--border); border-radius: 14px; padding: 16px 18px; display: flex; flex-direction: column; gap: 12px;">
+            <div id="rp-dictation-word-range-card" style="background: var(--surface); border: 1px solid var(--border); border-radius: 14px; padding: 16px 18px; display: flex; flex-direction: column; gap: 12px;">
               <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; padding-bottom: 10px; border-bottom: 1px solid var(--border);">
                 <div>
                   <div style="font-size: 13.5px; font-weight: 800; color: var(--secondary);"><i class="fa-solid fa-sliders" style="color: #0284c7;"></i> 2. Word Range, Auto-Pause &amp; Transcription</div>
@@ -5976,9 +6139,21 @@ export function startAudioDictationTestById(id, overrideItemObj = null) {
         window.__rpWordPauseState.pausedAtLimit = false;
       }
 
-      // Requirement #10: When a Live Test is active, apply Admin custom overrides (speed, word range) & strictly LOCK all adjustable student controls!
+      // Requirement #11: When a Live Test is active, apply Admin pre-set Audio Mode, WPM Speed, Fluctuation, Word Range & Reading Time,
+      // strictly HIDE Hard Words, Word Range, View Transcription, Live Read-Aloud, Acoustics/Loop, Pyramid & WPM speed display,
+      // while KEEPING Exam Hall Ambient Noise & Upload Shorthand Pad Photo fully usable!
       if (window.activeScheduledLiveTestObj) {
         const liveOv = window.activeScheduledLiveTestObj.customOverrides || {};
+        // 1. Apply Admin pre-chosen Audio Voice Mode (Official Audio / Human Voice / Computer Voice)
+        const targetVoiceMode = liveOv.voiceMode || 'cloud_url';
+        const voiceSel = document.getElementById('tts-voice-mode-select');
+        if (voiceSel) {
+          voiceSel.value = targetVoiceMode;
+          if (typeof handlePassageSynthSourceModeChange === 'function') {
+            try { handlePassageSynthSourceModeChange(targetVoiceMode); } catch (_vmErr) {}
+          }
+        }
+        // 2. Apply Admin pre-chosen WPM Speed (silently — WPM speed UI is hidden from student!)
         if (liveOv.speedWpm && Number(liveOv.speedWpm) >= 40) {
           currentDictationWpm = Number(liveOv.speedWpm);
           const wpmSel = document.getElementById('audio-tab-target-wpm-select');
@@ -5993,6 +6168,25 @@ export function startAudioDictationTestById(id, overrideItemObj = null) {
           }
           setSyncedTargetWpmPace(currentDictationWpm);
         }
+        // 3. Apply Admin pre-chosen Fluctuation profile
+        const targetFluct = liveOv.fluctuationMode || 'off';
+        const fluctChk = document.getElementById('dict-var-speed-chk');
+        const fluctProf = document.getElementById('var-speed-fluctuation-profile');
+        if (targetFluct && targetFluct !== 'off') {
+          window.isVariableSpeedDictationEnabled = true;
+          window.varSpeedFluctuationProfile = targetFluct;
+          if (fluctChk) fluctChk.checked = true;
+          if (fluctProf) fluctProf.value = targetFluct;
+        } else {
+          window.isVariableSpeedDictationEnabled = false;
+          if (fluctChk) fluctChk.checked = false;
+        }
+        if (typeof updateVariableSpeedDictationConfig === 'function') {
+          try { updateVariableSpeedDictationConfig(); } catch (_flErr) {}
+        }
+        // 4. Disable Pyramid during Live Exam
+        if (window.__pyramidDrillState) window.__pyramidDrillState.active = false;
+        // 5. Apply Admin pre-chosen Word Range silently
         if ((liveOv.wordFrom || liveOv.wordTo) && refWordsCount > 0) {
           const fW = Math.max(1, Math.min(refWordsCount, Number(liveOv.wordFrom) || 1));
           const tW = Math.max(fW, Math.min(refWordsCount, Number(liveOv.wordTo) || refWordsCount));
@@ -6007,51 +6201,40 @@ export function startAudioDictationTestById(id, overrideItemObj = null) {
           }
           window.normalizeDictationWordInputs();
         }
-        // Strictly hide/disable student adjustment controls during Live Test
-        const lockSelectors = [
+        // 6. Strictly HIDE Hard Words, Speed/WPM, Voice Mode, Acoustics/Loop, Pyramid, Fluctuation, Word Range, View Transcription, Live Read-Aloud, and Rewind
+        const hideSelectors = [
           '#dictation-toggle-hard-words-btn',
           '#stenoshala-exercise-hard-words-card',
+          '#rp-dictation-speed-voice-controls',
+          '#rp-dictation-wpm-stepper-box',
+          '#stenoshala-snap-range-hint',
+          '#rp-dictation-acoustics-loop-bar',
           '#btn-toggle-dictation-advanced',
           '#stenoshala-advanced-acoustics-drawer',
+          '#rp-dictation-practice-tools-grid',
+          '#rp-dictation-word-range-card',
           '#btn-toggle-dictation-transcription',
           '#dictation-transcription-viewer-body',
           '#pyramid-drill-toggle-btn',
-          '#audio-ab-clear-btn'
+          '#audio-ab-clear-btn',
+          '#stenoshala-rewind-3s-btn'
         ];
-        lockSelectors.forEach(sel => {
+        hideSelectors.forEach(sel => {
           const el = document.querySelector(sel);
           if (el) el.style.display = 'none';
         });
-        [
-          '#tts-voice-mode-select',
-          '#audio-tab-sync-wpm-toggle',
-          '#audio-tab-target-wpm-select',
-          '#dict-trans-from-word',
-          '#dictation-pause-after-words-input',
-          '#dict-trans-to-word'
-        ].forEach(sel => {
-          const el = document.querySelector(sel);
-          if (el) {
-            el.disabled = true;
-            el.style.opacity = '0.7';
-            el.style.pointerEvents = 'none';
-          }
-        });
-        // Disable -5 / +5 WPM buttons, Loop A/B buttons, and hide Word Range / Read-Aloud editable cards
+        // Keep Exam Hall Ambient Noise (#rp-dictation-exam-hall-noise-card) & Upload Shorthand Pad Photo (#rp-dictation-shorthand-pad-card) VISIBLE & ACTIVE!
+        const examNoiseCard = document.getElementById('rp-dictation-exam-hall-noise-card');
+        if (examNoiseCard) examNoiseCard.style.display = 'flex';
+        const padCard = document.getElementById('rp-dictation-shorthand-pad-card');
+        if (padCard) padCard.style.display = 'flex';
+
         const mainWrap = document.getElementById('test-main-body-container');
         if (mainWrap) {
-          mainWrap.querySelectorAll('button[onclick*="stepDictationWpmBy5"], button[onclick*="setAudioAbLoopPoint"], button[onclick*="applyDictationWordPreset"], button[onclick*="setDictationTranscriptionMode"], button[onclick*="playDictationWordRange"]').forEach(b => {
-            b.style.display = 'none';
-          });
-          // Hide Live Read-Aloud & Word Range block completely so student only plays official audio & transcribes
-          const transBtn = document.getElementById('btn-toggle-dictation-transcription');
-          const block2Grid = transBtn ? transBtn.closest('div[style*="grid-template-columns"]') : null;
-          if (block2Grid) block2Grid.style.display = 'none';
-
           const lockBanner = document.createElement('div');
           lockBanner.id = 'rp-live-exam-strict-lock-banner';
-          lockBanner.style.cssText = 'background:rgba(220,38,38,0.1); border:1px solid rgba(220,38,38,0.45); color:#b91c1c; padding:8px 14px; border-radius:10px; font-size:12px; font-weight:800; display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap;';
-          lockBanner.innerHTML = `<span><i class="fa-solid fa-lock"></i> LIVE EXAM MODE LOCKED — Speed (${currentDictationWpm || 80} WPM), Passage Range &amp; Evaluation Rule Are Fixed By Admin.</span><span style="font-size:11px; color:var(--text-muted);">No Settings Can Be Modified During Live Exam</span>`;
+          lockBanner.style.cssText = 'background:rgba(220,38,38,0.1); border:1px solid rgba(220,38,38,0.45); color:#dc2626; padding:9px 14px; border-radius:10px; font-size:12px; font-weight:800; display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap;';
+          lockBanner.innerHTML = `<span><i class="fa-solid fa-lock"></i> LIVE EXAM MODE — Dictation Speed, Voice Mode, Fluctuation, Reading Time &amp; Evaluation Rule Are Pre-Locked By Admin.</span><span style="font-size:11px; color:var(--text-muted);">Exam Hall Ambient Noise &amp; Shorthand Pad Photo Upload Available</span>`;
           const firstChild = mainWrap.firstElementChild;
           if (firstChild) firstChild.insertBefore(lockBanner, firstChild.firstChild);
         }
@@ -7138,7 +7321,8 @@ setInterval(() => {
             st.lastTickPerfMs = 0;
         }
 
-        const stepIntervalSec = Math.max(15, Number(st.stepIntervalSec || 60));
+        const stepIntervalSec = Math.max(10, Number(st.stepIntervalSec || 60));
+        const stepInc = Math.max(2, Number(st.stepIncrementWpm || 10));
         const wpmSteps = Array.isArray(st.wpmSteps) && st.wpmSteps.length > 0 ? st.wpmSteps : [80, 90, 100, 110];
         const stageIdx = Math.min(wpmSteps.length - 1, Math.floor((st.elapsedPlaySec || 0) / stepIntervalSec));
         const lbl = document.getElementById('pyramid-drill-status-label');
@@ -7161,7 +7345,7 @@ setInterval(() => {
         if (lbl) {
             const curWpm = wpmSteps[st.stepIndex] || wpmSteps[0];
             lbl.textContent = nextStepIn > 0
-                ? `${curWpm} WPM (${st.stepIndex + 1}/${wpmSteps.length} · +10 in ${nextStepIn}s)`
+                ? `${curWpm} WPM (${st.stepIndex + 1}/${wpmSteps.length} · +${stepInc} in ${nextStepIn}s)`
                 : `${curWpm} WPM (Peak ${wpmSteps.length}/${wpmSteps.length})`;
         }
     }, 250);

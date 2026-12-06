@@ -269,14 +269,19 @@ export function registerPortalHooks() {
                         const tWords = typedText.split(/\s+/);
                         const tSet = new Set(tWords.map(w => w.toLowerCase().replace(/[^a-z0-9]/g, '')));
                         const missedNewOnly = [];
+                        const histLabel = String(item.ExamName || item.examName || item.TestType || 'Steno');
+                        const histLow = histLabel.toLowerCase();
+                        const histSrcType = histLow.includes('pitman')
+                            ? 'pitman'
+                            : ((histLow.includes('typing') || histLow.includes('learning')) && !histLow.includes('dictation') && !histLow.includes('audio') ? 'typing' : 'audio');
                         oWords.forEach((ow, idx) => {
                             const clean = ow.replace(/[^a-zA-Z0-9'-]/g, '');
                             if (clean.length >= 3 && !tSet.has(clean.toLowerCase()) && !existingLowerSet.has(clean.toLowerCase())) {
-                                missedNewOnly.push({ word: clean, typed: tWords[idx] || 'Omitted', category: item.ExamName || item.examName || item.TestType || 'Skill Test' });
+                                missedNewOnly.push({ word: clean, typed: tWords[idx] || 'Omitted', category: histLabel, sourceType: histSrcType });
                             }
                         });
                         if (missedNewOnly.length > 0 && typeof window.recordWordsIntoWeakOutlinesVault === 'function') {
-                            window.recordWordsIntoWeakOutlinesVault(missedNewOnly.slice(0, 20), item.ExamName || item.examName || item.TestType || 'Steno');
+                            window.recordWordsIntoWeakOutlinesVault(missedNewOnly.slice(0, 20), histLabel, histSrcType);
                         }
                     }
 

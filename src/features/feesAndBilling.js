@@ -866,6 +866,12 @@ window.selectMemberPlanChip = function (memberIdx, optIdx) {
       instBadgeEl.style.display = (opt.allowInstallments && !isZeroFreePlan) ? 'inline-flex' : 'none';
     }
     if (payBtn) {
+      if (payBtn.getAttribute('data-pending-blocked') === '1') {
+        payBtn.disabled = true;
+        payBtn.innerHTML = '<i class="fa-solid fa-hourglass-half"></i> Request Pending';
+        payBtn.onclick = null;
+        return;
+      }
       payBtn.innerHTML = isZeroFreePlan
         ? '<i class="fa-solid fa-paper-plane"></i> Request Free (₹0)'
         : '<i class="fa-solid fa-qrcode"></i> Buy Member Plan';
@@ -911,6 +917,12 @@ window.selectBatchPlanChip = function (batchIdx, planIdx) {
       instBadgeEl.style.display = allowInst && amt > 0 ? 'inline-flex' : 'none';
     }
     if (payBtn) {
+      if (payBtn.getAttribute('data-pending-blocked') === '1') {
+        payBtn.disabled = true;
+        payBtn.innerHTML = '<i class="fa-solid fa-hourglass-half"></i> Request Pending';
+        payBtn.onclick = null;
+        return;
+      }
       payBtn.disabled = false;
       const alreadyEnrolled = card.classList.contains('is-enrolled');
       payBtn.innerHTML = isZeroFreePlan
@@ -923,6 +935,78 @@ window.selectBatchPlanChip = function (batchIdx, planIdx) {
       });
     }
   };
+
+function _getPendingCacheKey(uid) {
+  return `rp_local_pending_fee_reqs_v1::${String(uid || 'guest').trim().toLowerCase()}`;
+}
+
+function _recordLocalPendingFeeRequest(uid, rec) {
+  try {
+    if (!uid || !rec) return;
+    const key = _getPendingCacheKey(uid);
+    const prev = JSON.parse(localStorage.getItem(key) || '[]');
+    const arr = Array.isArray(prev) ? prev : [];
+    arr.push({ ...rec, Status: 'Pending', createdAt: new Date().toISOString() });
+    localStorage.setItem(key, JSON.stringify(arr.slice(-30)));
+  } catch (_e) {}
+}
+
+function _getMergedUserFeeReceiptsForCurrentUser() {
+  const cu = portalState.currentUser;
+  if (!cu || !cu.userId) return [];
+  const serverRows = (portalState.globalData && Array.isArray(portalState.globalData.userFeeReceipts))
+    ? portalState.globalData.userFeeReceipts
+    : [];
+  // Prune any local pending cache entries that are now resolved (Approved/Rejected) on server
+  let localRows = [];
+  try {
+    const raw = JSON.parse(localStorage.getItem(_getPendingCacheKey(cu.userId)) || '[]');
+    if (Array.isArray(raw)) {
+      localRows = raw.filter((lr) => {
+        const lrUtr = String(lr.UTR || '').trim().toUpperCase();
+        const lrBatch = String(lr.Batch || '').trim().toLowerCase();
+        const matchedSrv = serverRows.find((sr) => {
+          const sUtr = String(sr.UTR || '').trim().toUpperCase();
+          const sBatch = String(sr.Batch || '').trim().toLowerCase();
+          return (lrUtr && sUtr && lrUtr === sUtr) || (lrBatch && sBatch && lrBatch === sBatch && normalizeFeeStatusDisplay(sr.Status) !== 'Pending');
+        });
+        return !matchedSrv;
+      });
+      localStorage.setItem(_getPendingCacheKey(cu.userId), JSON.stringify(localRows));
+    }
+  } catch (_e) {}
+  return [...serverRows, ...localRows];
+}
+
+window.getPendingFeeRequestForTarget = function (feeType, batchName, mainPlanName = '') {
+  const cu = portalState.currentUser;
+  if (!cu || !cu.userId) return null;
+  const rows = _getMergedUserFeeReceiptsForCurrentUser();
+  const isMember = String(feeType || '').toLowerCase().includes('member');
+  const targetBatchLc = String(batchName || '').trim().toLowerCase();
+  const targetPlanLc = String(mainPlanName || '').trim().toLowerCase();
+
+  return rows.find((r) => {
+    if (!r) return false;
+    if (normalizeFeeStatusDisplay(r.Status) !== 'Pending') return false;
+    const rUid = String(r.UserID || r.userId || cu.userId || '').trim().toLowerCase();
+    if (rUid && rUid !== String(cu.userId).trim().toLowerCase()) return false;
+    const rFeeType = String(r.FeeType || r.feeType || '').toLowerCase();
+    const rBatchLc = String(r.Batch || r.batch || '').trim().toLowerCase();
+    const rPlanLc = String(r.PlanName || r.planName || '').trim().toLowerCase();
+
+    if (isMember) {
+      const rowIsMember = rFeeType.includes('member') || rBatchLc === 'all_batches';
+      if (!rowIsMember) return false;
+      if (!targetPlanLc) return true;
+      return rPlanLc === targetPlanLc || rPlanLc.startsWith(targetPlanLc + ' —') || rPlanLc.startsWith(targetPlanLc + ' -') || targetPlanLc.startsWith(rPlanLc);
+    } else {
+      if (!targetBatchLc) return false;
+      if (rBatchLc === targetBatchLc) return true;
+      return rPlanLc.startsWith(targetBatchLc + ' —') || rPlanLc.startsWith(targetBatchLc + ' -');
+    }
+  }) || null;
+};
 
 window.renderBuyPlansCatalog = async function (mountId = 'buy-plans-catalog-mount', forceFetch = false) {
     const mount = document.getElementById(mountId);
@@ -972,20 +1056,30 @@ window.renderBuyPlansCatalog = async function (mountId = 'buy-plans-catalog-moun
       return true;
     }).length;
 
+    const mergedUserReceipts = _getMergedUserFeeReceiptsForCurrentUser();
+    const pendingRequestsCount = mergedUserReceipts.filter(r => normalizeFeeStatusDisplay(r.Status) === 'Pending').length;
+
     const statusBannerHtml = `
-      <div class="card" style="margin-bottom:14px; border:1px solid var(--border); padding:12px 16px;">
-        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
-          <div>
+      <div class="card rp-fee-status-overview-card" style="margin-bottom:14px; border:1px solid var(--border); padding:14px 16px;">
+        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px;">
+          <div style="flex:1; min-width:220px;">
             ${isActiveMember
-              ? `<div style="font-size:13px; font-weight:800; color:#047857;"><i class="fa-solid fa-crown"></i> Active Member: ${escapeHtml(cu.membershipPlan || 'Member Pass')}${cu.membershipValidUntil ? ` · Valid till ${escapeHtml(cu.membershipValidUntil)}` : ''}</div>
+              ? `<div style="font-size:13.5px; font-weight:800; color:#059669;"><i class="fa-solid fa-crown"></i> Active Member: ${escapeHtml(cu.membershipPlan || 'Member Pass')}${cu.membershipValidUntil ? ` · Valid till ${escapeHtml(cu.membershipValidUntil)}` : ''}</div>
                  <div style="font-size:12px; color:var(--text-muted); margin-top:2px;">Included Batches Scope: <strong style="color:var(--secondary);">${escapeHtml(memberScopeText)}</strong></div>`
-              : `<div style="font-size:13px; font-weight:800; color:var(--secondary);">Your Current Batches: <span style="color:var(--primary);">${escapeHtml(userBatches.join(', '))}</span>${cu.enrollmentValidUntil ? ` · Valid till ${escapeHtml(cu.enrollmentValidUntil)}` : ''}</div>
-                 <div style="font-size:12px; color:var(--text-muted); margin-top:2px;">Permanent Free Batch <strong>RP-Trail (₹0)</strong> always stays active alongside any paid batch or membership.${activeCouponsCount > 0 ? ` · <strong style="color:#047857;"><i class="fa-solid fa-tag"></i> Promo coupons available at checkout</strong>` : ''}</div>`
+              : `<div style="font-size:13.5px; font-weight:800; color:var(--secondary);">Your Current Batches: <span style="color:var(--primary);">${escapeHtml(userBatches.join(', '))}</span>${cu.enrollmentValidUntil ? ` · Valid till ${escapeHtml(cu.enrollmentValidUntil)}` : ''}</div>
+                 <div style="font-size:12px; color:var(--text-muted); margin-top:2px;">Permanent Free Batch <strong>RP-Trail (₹0)</strong> always stays active alongside any paid batch or membership.${activeCouponsCount > 0 ? ` · <strong style="color:#059669;"><i class="fa-solid fa-tag"></i> ${activeCouponsCount} Promo Coupon${activeCouponsCount === 1 ? '' : 's'} Available</strong>` : ''}</div>`
             }
           </div>
-          <button type="button" class="btn btn-secondary btn-sm" style="white-space:nowrap;" onclick="window.switchBuyPlansSubtab('history')">
-            <i class="fa-solid fa-receipt"></i> Fee Payment History
-          </button>
+          <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+            ${pendingRequestsCount > 0 ? `
+              <button type="button" class="btn btn-sm" style="background:rgba(245,158,11,0.14); color:#d97706; border:1px solid rgba(245,158,11,0.38); font-weight:800; white-space:nowrap;" onclick="window.switchBuyPlansSubtab('history')">
+                <i class="fa-solid fa-hourglass-half"></i> ${pendingRequestsCount} Pending Approval
+              </button>
+            ` : ''}
+            <button type="button" class="btn btn-secondary btn-sm" style="white-space:nowrap;" onclick="window.switchBuyPlansSubtab('history')">
+              <i class="fa-solid fa-receipt"></i> Fee Payment History
+            </button>
+          </div>
         </div>
       </div>
     `;
@@ -1043,15 +1137,26 @@ window.renderBuyPlansCatalog = async function (mountId = 'buy-plans-catalog-moun
               <i class="fa-solid fa-layer-group"></i> 2-Part Split Installments Available
             </div>
             <p class="rp-member-active-note" style="margin:8px 0 0 0; font-size:12px; color:var(--text-muted); line-height:1.45;">${escapeHtml(firstOpt.note || mp.description || '')}</p>
+            ${(() => {
+              const pendingMemberReq = window.getPendingFeeRequestForTarget('member', 'ALL_BATCHES', mp.name);
+              if (!pendingMemberReq) return '';
+              return `
+                <div style="margin-top:8px; padding:8px 10px; border-radius:9px; background:rgba(245,158,11,0.14); border:1px solid rgba(245,158,11,0.4); font-size:11.5px; color:var(--secondary); font-weight:700;">
+                  <i class="fa-solid fa-hourglass-half" style="color:#d97706;"></i> Approval Pending${pendingMemberReq.ReceiptNo ? ` · Ref #${escapeHtml(pendingMemberReq.ReceiptNo)}` : ''}. Duplicate request is disabled until reviewed.
+                </div>
+              `;
+            })()}
           </div>
           <div style="display:flex; justify-content:space-between; align-items:flex-end; gap:10px; padding-top:12px; margin-top:12px; border-top:1px dashed rgba(124,58,237,0.25); flex-wrap:wrap;">
             <div>
               <div class="mono-num rp-member-active-price rp-plan-price-highlight">${firstOpt.amount > 0 ? '₹' + firstOpt.amount.toLocaleString('en-IN') : '₹0 (Free)'}</div>
               <div class="rp-member-active-days" style="font-size:11.5px; color:var(--text-muted); font-weight:700; margin-top:2px;">${escapeHtml(firstOpt.label || firstOpt.cycle)} · ${firstOpt.validityDays} days validity</div>
             </div>
-            <button type="button" class="btn btn-sm rp-plan-cta-vibrant rp-member-pay-cta" onclick="window.openStudentUpiFeeCheckout('member', 'ALL_BATCHES', ${Math.max(0, Number(firstOpt.amount || 0))}, '${safeFullTitle}', ${firstOpt.validityDays}, '${safeFullTitle}', 'buy-plans-upi-checkout-panel', { mainPlanName: '${safeMainName}', billingCycle: '${safeCycle}', accessScope: '${safeScope}', includedBatches: '${safeIncBatches}', includeUpcoming: ${mp.includeUpcoming ? 'true' : 'false'}, allowInstallments: ${firstOpt.allowInstallments && firstOpt.amount > 0 ? 'true' : 'false'}, firstInstallmentPercent: ${firstOpt.firstInstallmentPercent || 50} })">
-              ${firstOpt.amount > 0 ? '<i class="fa-solid fa-qrcode"></i> Buy Member Plan' : '<i class="fa-solid fa-paper-plane"></i> Request Free (₹0)'}
-            </button>
+            ${window.getPendingFeeRequestForTarget('member', 'ALL_BATCHES', mp.name)
+              ? `<button type="button" class="btn btn-secondary btn-sm rp-member-pay-cta" data-pending-blocked="1" disabled style="opacity:0.85; cursor:not-allowed; font-weight:800; color:#d97706; border-color:rgba(245,158,11,0.45);"><i class="fa-solid fa-hourglass-half"></i> Request Pending</button>`
+              : `<button type="button" class="btn btn-sm rp-plan-cta-vibrant rp-member-pay-cta" onclick="window.openStudentUpiFeeCheckout('member', 'ALL_BATCHES', ${Math.max(0, Number(firstOpt.amount || 0))}, '${safeFullTitle}', ${firstOpt.validityDays}, '${safeFullTitle}', 'buy-plans-upi-checkout-panel', { mainPlanName: '${safeMainName}', billingCycle: '${safeCycle}', accessScope: '${safeScope}', includedBatches: '${safeIncBatches}', includeUpcoming: ${mp.includeUpcoming ? 'true' : 'false'}, allowInstallments: ${firstOpt.allowInstallments && firstOpt.amount > 0 ? 'true' : 'false'}, firstInstallmentPercent: ${firstOpt.firstInstallmentPercent || 50} })">
+                  ${firstOpt.amount > 0 ? '<i class="fa-solid fa-qrcode"></i> Buy Member Plan' : '<i class="fa-solid fa-paper-plane"></i> Request Free (₹0)'}
+                </button>`}
           </div>
         </div>
       `;
@@ -1068,6 +1173,7 @@ window.renderBuyPlansCatalog = async function (mountId = 'buy-plans-catalog-moun
         : userBatches.some((ub) => ub.toLowerCase() === bName.toLowerCase());
       const balInfo = installmentMap[bName];
       const hasPendingBalance = Boolean(balInfo && balInfo.remainingBalance > 0);
+      const pendingBatchReq = window.getPendingFeeRequestForTarget('batch', bName);
       const safeB = escapeHtml(bName).replace(/'/g, "\\'");
       const safeFirstPlan = escapeHtml(firstPlan.name).replace(/'/g, "\\'");
       const safeFirstCycle = escapeHtml(firstPlan.cycle || firstPlan.name).replace(/'/g, "\\'");
@@ -1075,13 +1181,15 @@ window.renderBuyPlansCatalog = async function (mountId = 'buy-plans-catalog-moun
       const theme = batchColorThemes[bIdx % batchColorThemes.length];
 
       return `
-        <div class="rp-plan-card ${alreadyEnrolled ? 'is-enrolled' : ''}" data-plan-category="batch" data-buy-batch-card="${bIdx}" data-batch-name="${escapeHtml(bName)}" style="--plan-accent:${theme.accent}; --plan-border:${alreadyEnrolled ? 'rgba(16, 185, 129, 0.5)' : theme.border}; --plan-gradient:${theme.gradient}; --plan-bg:${theme.bg};">
+        <div class="rp-plan-card ${alreadyEnrolled ? 'is-enrolled' : ''} ${pendingBatchReq ? 'is-pending-request' : ''}" data-plan-category="batch" data-buy-batch-card="${bIdx}" data-batch-name="${escapeHtml(bName)}" style="--plan-accent:${theme.accent}; --plan-border:${pendingBatchReq ? 'rgba(245, 158, 11, 0.55)' : (alreadyEnrolled ? 'rgba(16, 185, 129, 0.5)' : theme.border)}; --plan-gradient:${theme.gradient}; --plan-bg:${theme.bg};">
           <div>
             <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:8px; flex-wrap:wrap;">
               <span class="rp-plan-type-badge"><i class="fa-solid ${theme.icon}"></i> Batch Plan</span>
-              ${alreadyEnrolled
-                ? '<span style="font-size:11px; font-weight:800; color:#047857;"><i class="fa-solid fa-circle-check"></i> Unlocked</span>'
-                : (plans.length > 0 ? `<span style="font-size:11px; font-weight:700; color:var(--text-muted);">${plans.length} Cycle${plans.length === 1 ? '' : 's'}</span>` : '')}
+              ${pendingBatchReq
+                ? '<span style="font-size:11px; font-weight:800; color:#d97706;"><i class="fa-solid fa-hourglass-half"></i> Approval Pending</span>'
+                : (alreadyEnrolled
+                    ? '<span style="font-size:11px; font-weight:800; color:#059669;"><i class="fa-solid fa-circle-check"></i> Unlocked</span>'
+                    : (plans.length > 0 ? `<span style="font-size:11px; font-weight:700; color:var(--text-muted);">${plans.length} Cycle${plans.length === 1 ? '' : 's'}</span>` : ''))}
             </div>
             <div style="font-size:16.5px; font-weight:900; color:var(--secondary); line-height:1.25;">${escapeHtml(bName)}</div>
             ${plans.length > 1 ? `
@@ -1096,11 +1204,16 @@ window.renderBuyPlansCatalog = async function (mountId = 'buy-plans-catalog-moun
             <div class="rp-plan-included-batches-box">
               <strong>Included Batch:</strong> <span style="color:var(--secondary); font-weight:700;">${escapeHtml(bName)}</span> + RP-Trail (Free)
             </div>
-            <div class="rp-batch-inst-badge" style="display:${firstPlan.allowInstallments && firstPlan.amount > 0 ? 'inline-flex' : 'none'}; align-items:center; gap:5px; margin-top:7px; font-size:11px; font-weight:700; color:#0369a1;">
+            <div class="rp-batch-inst-badge" style="display:${firstPlan.allowInstallments && firstPlan.amount > 0 ? 'inline-flex' : 'none'}; align-items:center; gap:5px; margin-top:7px; font-size:11px; font-weight:700; color:#0284c7;">
               <i class="fa-solid fa-layer-group"></i> 2-Part Split Installments Available
             </div>
-            ${hasPendingBalance ? `
-              <div style="margin-top:8px; padding:8px 10px; border-radius:8px; background:rgba(245,158,11,0.12); border:1px solid rgba(245,158,11,0.36); font-size:11.5px; color:#92400e;">
+            ${pendingBatchReq ? `
+              <div style="margin-top:8px; padding:8px 10px; border-radius:9px; background:rgba(245,158,11,0.14); border:1px solid rgba(245,158,11,0.42); font-size:11.5px; color:var(--secondary); font-weight:700; line-height:1.45;">
+                <i class="fa-solid fa-clock" style="color:#d97706;"></i> Purchase Request Already Pending${pendingBatchReq.ReceiptNo ? ` (Ref: <strong>${escapeHtml(pendingBatchReq.ReceiptNo)}</strong>)` : ''}. You cannot apply again for this batch while approval is pending.
+              </div>
+            ` : ''}
+            ${hasPendingBalance && !pendingBatchReq ? `
+              <div style="margin-top:8px; padding:8px 10px; border-radius:8px; background:rgba(245,158,11,0.12); border:1px solid rgba(245,158,11,0.36); font-size:11.5px; color:var(--secondary);">
                 <strong>Installment Balance Due:</strong> Paid ₹${balInfo.totalPaid.toLocaleString('en-IN')} of ₹${balInfo.totalPlanFee.toLocaleString('en-IN')} · <strong class="mono-num">Balance ₹${balInfo.remainingBalance.toLocaleString('en-IN')}</strong>
               </div>
             ` : ''}
@@ -1114,12 +1227,14 @@ window.renderBuyPlansCatalog = async function (mountId = 'buy-plans-catalog-moun
               <div class="rp-batch-active-days" style="font-size:11.5px; color:var(--text-muted); font-weight:700; margin-top:2px;">${escapeHtml(firstPlan.name)} · ${firstPlan.validityDays} days validity</div>
             </div>
             <div style="display:flex; gap:6px; flex-wrap:wrap;">
-              ${hasPendingBalance
-                ? `<button type="button" class="btn btn-sm btn-warning" style="background:linear-gradient(135deg,#f59e0b,#ea580c); color:#fff; border:none; border-radius:10px; font-weight:800;" onclick="window.openStudentUpiFeeCheckout('batch', '${safeB}', ${balInfo.totalPlanFee}, '${safeB} — Installment 2 / Balance', ${balInfo.validityDays}, '${safeBalPlan}', 'buy-plans-upi-checkout-panel', { mode: 'balance', remainingBalance: ${balInfo.remainingBalance}, priorPaid: ${balInfo.totalPaid}, totalPlanFee: ${balInfo.totalPlanFee} })"><i class="fa-solid fa-wallet"></i> Pay Balance ₹${balInfo.remainingBalance.toLocaleString('en-IN')}</button>`
-                : ''}
-              ${plans.length > 0
-                ? `<button type="button" class="btn btn-sm rp-plan-cta-vibrant rp-batch-pay-cta" onclick="window.openStudentUpiFeeCheckout('batch', '${safeB}', ${Math.max(0, Number(firstPlan.amount || 0))}, '${safeB} — ${safeFirstPlan}', ${firstPlan.validityDays}, '${safeFirstPlan}', 'buy-plans-upi-checkout-panel', { allowInstallments: ${firstPlan.allowInstallments && firstPlan.amount > 0 ? 'true' : 'false'}, firstInstallmentPercent: ${firstPlan.firstInstallmentPercent || 50}, billingCycle: '${safeFirstCycle}' })">${firstPlan.amount > 0 ? `<i class="fa-solid fa-indian-rupee-sign"></i> ${alreadyEnrolled ? 'Renew Plan' : 'Buy Batch'}` : `<i class="fa-solid fa-paper-plane"></i> Request Free (₹0)`}</button>`
-                : `<span style="font-size:11px; color:var(--text-muted); font-weight:700;">Not Priced Yet</span>`}
+              ${pendingBatchReq
+                ? `<button type="button" class="btn btn-secondary btn-sm rp-batch-pay-cta" data-pending-blocked="1" disabled style="opacity:0.88; cursor:not-allowed; font-weight:800; color:#d97706; border-color:rgba(245,158,11,0.45);"><i class="fa-solid fa-hourglass-half"></i> Request Pending</button>`
+                : `${hasPendingBalance
+                    ? `<button type="button" class="btn btn-sm btn-warning" style="background:linear-gradient(135deg,#f59e0b,#ea580c); color:#fff; border:none; border-radius:10px; font-weight:800;" onclick="window.openStudentUpiFeeCheckout('batch', '${safeB}', ${balInfo.totalPlanFee}, '${safeB} — Installment 2 / Balance', ${balInfo.validityDays}, '${safeBalPlan}', 'buy-plans-upi-checkout-panel', { mode: 'balance', remainingBalance: ${balInfo.remainingBalance}, priorPaid: ${balInfo.totalPaid}, totalPlanFee: ${balInfo.totalPlanFee} })"><i class="fa-solid fa-wallet"></i> Pay Balance ₹${balInfo.remainingBalance.toLocaleString('en-IN')}</button>`
+                    : ''}
+                  ${plans.length > 0
+                    ? `<button type="button" class="btn btn-sm rp-plan-cta-vibrant rp-batch-pay-cta" onclick="window.openStudentUpiFeeCheckout('batch', '${safeB}', ${Math.max(0, Number(firstPlan.amount || 0))}, '${safeB} — ${safeFirstPlan}', ${firstPlan.validityDays}, '${safeFirstPlan}', 'buy-plans-upi-checkout-panel', { allowInstallments: ${firstPlan.allowInstallments && firstPlan.amount > 0 ? 'true' : 'false'}, firstInstallmentPercent: ${firstPlan.firstInstallmentPercent || 50}, billingCycle: '${safeFirstCycle}' })">${firstPlan.amount > 0 ? `<i class="fa-solid fa-indian-rupee-sign"></i> ${alreadyEnrolled ? 'Renew Plan' : 'Buy Batch'}` : `<i class="fa-solid fa-paper-plane"></i> Request Free (₹0)`}</button>`
+                    : `<span style="font-size:11px; color:var(--text-muted); font-weight:700;">Not Priced Yet</span>`}`}
             </div>
           </div>
         </div>
@@ -1933,11 +2048,19 @@ window.clearStudentFeeCoupon = function () {
 
 window.openStudentUpiFeeCheckout = function (feeType, batchName, amount, planLabel, validityDays, planName, panelId, opts) {
     const options = opts || {};
+    const normFeeType = String(feeType || '').toLowerCase().includes('member') ? 'member' : 'batch';
+    const existingPending = typeof window.getPendingFeeRequestForTarget === 'function'
+      ? window.getPendingFeeRequestForTarget(normFeeType, batchName, options.mainPlanName || planName || planLabel)
+      : null;
+    if (existingPending) {
+      const targetName = normFeeType === 'member' ? (options.mainPlanName || planName || 'Member Plan') : batchName;
+      safeNotify(`⏳ Request Already Pending For "${targetName}"${existingPending.ReceiptNo ? ` (Ref: ${existingPending.ReceiptNo})` : ''}. Wait For Admin Review Before Applying Again.`);
+      return;
+    }
     const targetPanelId = panelId || (document.getElementById('buy-plans-upi-checkout-panel') ? 'buy-plans-upi-checkout-panel' : 'profile-upi-checkout-panel');
     const panel = document.getElementById(targetPanelId);
     if (!panel) return;
     const cfg = getResolvedFeeConfig();
-    const normFeeType = String(feeType || '').toLowerCase().includes('member') ? 'member' : 'batch';
 
     const origAmt = Math.max(0, Number(options.totalPlanFee || amount || 0) || 0);
     const isBalanceMode = options.mode === 'balance' && Number(options.remainingBalance || 0) > 0;
@@ -2090,6 +2213,17 @@ window.submitStudentFeeUtrPayment = async function () {
       safeNotify(msg);
     };
 
+    const existingPendingSubmit = typeof window.getPendingFeeRequestForTarget === 'function'
+      ? window.getPendingFeeRequestForTarget(_selectedStudentFeePlan.feeType, _selectedStudentFeePlan.batchName, _selectedStudentFeePlan.mainPlanName || _selectedStudentFeePlan.planName)
+      : null;
+    if (existingPendingSubmit) {
+      const targetName = _selectedStudentFeePlan.feeType === 'member'
+        ? (_selectedStudentFeePlan.mainPlanName || _selectedStudentFeePlan.planName)
+        : _selectedStudentFeePlan.batchName;
+      showCheckoutErr(`A Pending Request Already Exists For "${targetName}"${existingPendingSubmit.ReceiptNo ? ` (Receipt ${existingPendingSubmit.ReceiptNo})` : ''}. You Cannot Apply Again Until Admin Reviews It.`);
+      return;
+    }
+
     const isZeroFeeRequest = Number(_selectedStudentFeePlan.amount || 0) <= 0;
     const remarks = String(document.getElementById('student-fee-remarks-input')?.value || '').trim();
     let utr = '';
@@ -2188,9 +2322,18 @@ window.submitStudentFeeUtrPayment = async function () {
         if (_selectedStudentFeePlan.couponCode) {
           recordCouponRedemptionUsage(_selectedStudentFeePlan.couponCode);
         }
+        _recordLocalPendingFeeRequest(portalState.currentUser.userId, {
+          ReceiptNo: res.receiptNo || res.ReceiptNo || ('REQ-' + Date.now().toString().slice(-5)),
+          UserID: portalState.currentUser.userId,
+          FeeType: _selectedStudentFeePlan.feeType === 'member' ? 'Member Fee' : 'Batch Fee',
+          Batch: _selectedStudentFeePlan.batchName,
+          PlanName: _selectedStudentFeePlan.planName,
+          AmountPaid: basePayload.amountPaid,
+          UTR: utr
+        });
         safeNotify(res.message || (isZeroFeeRequest
-          ? '✅ ₹0 Enrollment request sent for Admin Approval! Track status & receipt in Fee Payment History.'
-          : '✅ Payment UTR submitted! Track approval in Fee Payment History.'));
+          ? '✅ ₹0 Enrollment Request Sent For Admin Approval! Track Status & Receipt In Fee Payment History.'
+          : '✅ Payment UTR Submitted! Track Approval In Fee Payment History.'));
         const panel = document.getElementById(_selectedStudentFeePlan.panelId || 'buy-plans-upi-checkout-panel');
         if (panel) panel.style.display = 'none';
         if (typeof window.switchBuyPlansSubtab === 'function' && document.getElementById('buy-plans-history-mount')) {
@@ -3394,12 +3537,51 @@ window.renderAdminFeesManager = async function (forceFetch = false) {
 
     const qrPreviewSrc = cfg.qrImageUrl || buildQrCodeImgSrc(cfg, buildUpiPaymentLink(cfg.upiId, cfg.payeeName, 0, 'RP Skill'));
 
+    window.switchAdminFeeSectionTab = function (sectionKey) {
+      window._adminFeeActiveSubtab = sectionKey || 'approvals';
+      document.querySelectorAll('#admin-fee-inner-subtab-bar .section-subtab-btn').forEach((btn) => {
+        btn.classList.toggle('active', btn.getAttribute('data-fee-sub') === window._adminFeeActiveSubtab);
+      });
+      const showAll = window._adminFeeActiveSubtab === 'all';
+      const map = {
+        'admin-fee-sec-approvals': showAll || window._adminFeeActiveSubtab === 'approvals',
+        'admin-fee-sec-directory': showAll || window._adminFeeActiveSubtab === 'approvals' || window._adminFeeActiveSubtab === 'plans',
+        'admin-fee-sec-config': showAll || window._adminFeeActiveSubtab === 'plans' || window._adminFeeActiveSubtab === 'upi',
+        'admin-fee-sec-ledger': showAll || window._adminFeeActiveSubtab === 'ledger'
+      };
+      Object.entries(map).forEach(([id, vis]) => {
+        const el = document.getElementById(id);
+        if (el) el.style.display = vis ? '' : 'none';
+      });
+      const upiBlock = document.getElementById('adm-upi-config-mount');
+      const memberBlock = document.getElementById('adm-fee-member-plans-block');
+      const batchBlock = document.getElementById('adm-fee-batch-plans-block');
+      const couponBlock = document.getElementById('adm-fee-coupons-block');
+      if (window._adminFeeActiveSubtab === 'plans') {
+        if (upiBlock) upiBlock.style.display = 'none';
+        if (memberBlock) memberBlock.style.display = '';
+        if (batchBlock) batchBlock.style.display = '';
+        if (couponBlock) couponBlock.style.display = 'none';
+      } else if (window._adminFeeActiveSubtab === 'upi') {
+        if (upiBlock) upiBlock.style.display = '';
+        if (memberBlock) memberBlock.style.display = 'none';
+        if (batchBlock) batchBlock.style.display = 'none';
+        if (couponBlock) couponBlock.style.display = '';
+      } else {
+        if (upiBlock) upiBlock.style.display = '';
+        if (memberBlock) memberBlock.style.display = '';
+        if (batchBlock) batchBlock.style.display = '';
+        if (couponBlock) couponBlock.style.display = '';
+      }
+    };
+    const activeFeeTab = window._adminFeeActiveSubtab || 'approvals';
+
     mount.innerHTML = `
-      <div id="admin-fee-management-card" style="display:flex; flex-direction:column; gap:18px;">
-        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
+      <div id="admin-fee-management-card" style="display:flex; flex-direction:column; gap:16px;">
+        <div class="card" style="margin:0; padding:16px 18px; border-top:3px solid var(--primary); display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px;">
           <div>
-            <h3 style="margin:0; font-size:18px; color:var(--secondary);"><i class="fa-solid fa-indian-rupee-sign" style="color:var(--primary);"></i> Batch &amp; Member Fee Management</h3>
-            <p style="margin:3px 0 0 0; font-size:12.5px; color:var(--text-muted);">View and edit published plans, attach Monthly / Quarterly / Annual billing cycles, map included batches per plan, configure UPI/QR &amp; coupons, and verify payments.</p>
+            <h3 style="margin:0; font-size:18px; font-weight:900; color:var(--secondary);"><i class="fa-solid fa-indian-rupee-sign" style="color:var(--primary);"></i> Batch &amp; Member Fee Management</h3>
+            <p style="margin:3px 0 0 0; font-size:12.5px; color:var(--text-muted);">Manage published Member &amp; Batch fee plans, billing cycles, UPI/QR settings, promo coupons, and student payment approvals.</p>
           </div>
           <div style="display:flex; gap:8px; flex-wrap:wrap;">
             <button type="button" class="btn btn-secondary btn-sm" onclick="window.renderAdminFeesManager(true)"><i class="fa-solid fa-arrows-rotate"></i> Refresh Fee Data</button>
@@ -3408,83 +3590,39 @@ window.renderAdminFeesManager = async function (forceFetch = false) {
         </div>
 
         <div class="rp-saas-kpi-grid" style="margin:0;">
-          <div class="rp-saas-kpi-card">
+          <div class="rp-saas-kpi-card" style="border-top:3px solid #2563eb;">
             <span class="rp-saas-kpi-label">Published Plans</span>
-            <span id="adm-kpi-published-plans-count" class="rp-saas-kpi-val mono-num" style="color:var(--primary);">${initialPublishedPlansCount}</span>
+            <span id="adm-kpi-published-plans-count" class="rp-saas-kpi-val mono-num" style="color:#2563eb;">${initialPublishedPlansCount}</span>
           </div>
-          <div class="rp-saas-kpi-card">
+          <div class="rp-saas-kpi-card" style="border-top:3px solid #059669;">
             <span class="rp-saas-kpi-label">Approved Revenue</span>
             <span class="rp-saas-kpi-val mono-num" style="color:#059669;">₹${approvedTotal.toLocaleString('en-IN')}</span>
           </div>
-          <div class="rp-saas-kpi-card">
+          <div class="rp-saas-kpi-card" style="border-top:3px solid #d97706;">
             <span class="rp-saas-kpi-label">Pending Approvals</span>
             <span class="rp-saas-kpi-val mono-num" style="color:${pendingRows.length > 0 ? '#d97706' : 'var(--secondary)'};">${pendingRows.length}</span>
           </div>
-          <div class="rp-saas-kpi-card">
+          <div class="rp-saas-kpi-card" style="border-top:3px solid #7c3aed;">
             <span class="rp-saas-kpi-label">Active Members</span>
             <span class="rp-saas-kpi-val mono-num" style="color:#7c3aed;">${activeMembersCount}</span>
           </div>
-          <div class="rp-saas-kpi-card">
+          <div class="rp-saas-kpi-card" style="border-top:3px solid #0284c7;">
             <span class="rp-saas-kpi-label">Active Coupons</span>
-            <span class="rp-saas-kpi-val mono-num" style="color:#0369a1;">${(cfg.coupons || []).filter(c => c.active).length}</span>
+            <span class="rp-saas-kpi-val mono-num" style="color:#0284c7;">${(cfg.coupons || []).filter(c => c.active).length}</span>
           </div>
         </div>
 
-        <!-- Uploaded / Published Plans Directory (Edit / Delete / Included Batches / Attached Cycles) -->
-        <div class="card" style="margin:0; border-top:3px solid #7c3aed;">
-          <div id="adm-published-plans-directory-mount"></div>
-        </div>
-
-        <!-- Admin Fee Management Configuration Card -->
-        <div class="card" style="margin:0; border-top:3px solid var(--primary);">
-          <div id="adm-upi-config-mount">${renderAdminUpiConfigInnerHtml(cfg)}</div>
-
-          <!-- Multi-Plan Member Tiers Builder with Attached Monthly / Quarterly / Annual Cycles & Included Batches -->
-          <div style="margin-top:18px; padding-top:14px; border-top:1px solid var(--border);">
-            <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:10px;">
-              <div>
-                <div style="font-size:13.5px; font-weight:800; color:#7c3aed;"><i class="fa-solid fa-crown"></i> Member Main Plans (Attached Monthly / Quarterly / Annual Cycles &amp; Included Batches)</div>
-                <div style="font-size:11.5px; color:var(--text-muted);">Each Main Member Plan can attach multiple billing cycles (Monthly, Quarterly, Half-Yearly, Annual) and explicitly map which batches it unlocks.</div>
-              </div>
-              <button type="button" class="btn btn-primary btn-sm" onclick="window.addAdminMemberPlanRow()"><i class="fa-solid fa-plus"></i> Add Member Plan</button>
-            </div>
-            <div id="adm-member-plans-list" style="display:flex; flex-direction:column; gap:10px;"></div>
-          </div>
-
-          <!-- Multi-Plan Per-Batch Pricing Builder (with Monthly/Quarterly/Annual Presets & Installments Toggle) -->
-          <div style="margin-top:18px; padding-top:14px; border-top:1px solid var(--border);">
-            <div style="margin-bottom:10px;">
-              <div style="font-size:13.5px; font-weight:800; color:var(--secondary);"><i class="fa-solid fa-layer-group" style="color:var(--primary);"></i> Per-Batch Pricing Plans (Monthly / Quarterly / Annual Tiers &amp; 2-Part Installments)</div>
-              <div style="font-size:11.5px; color:var(--text-muted);">Configure one or more billing cycles per batch (or set ₹0 for Free batches). Each batch plan automatically unlocks its own batch plus RP-Trail.</div>
-            </div>
-            <div style="padding:10px 14px; border-radius:8px; background:rgba(16,185,129,0.06); border:1px solid rgba(16,185,129,0.28); font-size:12px; margin-bottom:10px; display:flex; justify-content:space-between; flex-wrap:wrap; gap:6px;">
-              <span><strong style="color:#047857;">RP-Trail</strong> (Permanent Free Batch)</span>
-              <span class="mono-num" style="font-weight:800; color:#047857;">₹0 · Lifetime Free Access for Every Student</span>
-            </div>
-            <div id="adm-batch-plans-builder"></div>
-          </div>
-
-          <!-- Promo & Discount Coupons Builder -->
-          <div style="margin-top:18px; padding-top:14px; border-top:1px solid var(--border);">
-            <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:10px;">
-              <div>
-                <div style="font-size:13.5px; font-weight:800; color:#047857;"><i class="fa-solid fa-tags"></i> Promo &amp; Discount Coupons</div>
-                <div style="font-size:11.5px; color:var(--text-muted);">Create limited-time flat ₹ off or percentage % off coupon codes that students can apply before generating their UPI QR amount.</div>
-              </div>
-              <button type="button" class="btn btn-secondary btn-sm" onclick="window.addAdminCouponRow()"><i class="fa-solid fa-plus"></i> Add Coupon</button>
-            </div>
-            <div id="adm-coupons-list" style="display:flex; flex-direction:column; gap:8px;"></div>
-          </div>
-
-          <div style="display:flex; justify-content:flex-end; margin-top:16px;">
-            <button type="button" id="adm-save-fee-config-btn" class="btn btn-primary" onclick="window.saveAdminFeeConfiguration()">
-              <i class="fa-solid fa-floppy-disk"></i> Save UPI, Plans &amp; Coupons to Google Sheets
-            </button>
-          </div>
+        <div class="section-subtab-bar" id="admin-fee-inner-subtab-bar" style="margin:0;">
+          <span class="subtab-title-label">💳 Fee Workspace:</span>
+          <button type="button" class="section-subtab-btn ${activeFeeTab === 'approvals' ? 'active' : ''}" data-fee-sub="approvals" onclick="window.switchAdminFeeSectionTab('approvals')">⏳ Approvals &amp; Published (${pendingRows.length})</button>
+          <button type="button" class="section-subtab-btn ${activeFeeTab === 'plans' ? 'active' : ''}" data-fee-sub="plans" onclick="window.switchAdminFeeSectionTab('plans')">👑 Member &amp; Batch Plans</button>
+          <button type="button" class="section-subtab-btn ${activeFeeTab === 'upi' ? 'active' : ''}" data-fee-sub="upi" onclick="window.switchAdminFeeSectionTab('upi')">📲 UPI QR &amp; Promo Coupons</button>
+          <button type="button" class="section-subtab-btn ${activeFeeTab === 'ledger' ? 'active' : ''}" data-fee-sub="ledger" onclick="window.switchAdminFeeSectionTab('ledger')">🧾 Complete Fee Ledger</button>
+          <button type="button" class="section-subtab-btn ${activeFeeTab === 'all' ? 'active' : ''}" data-fee-sub="all" onclick="window.switchAdminFeeSectionTab('all')">🌐 Show All</button>
         </div>
 
         <!-- Pending Student Payment Queue -->
-        <div class="card" style="margin:0; border-top:3px solid #f59e0b;">
+        <div id="admin-fee-sec-approvals" class="card" style="margin:0; border-top:3px solid #f59e0b;">
           <h4 style="margin:0 0 10px 0; font-size:15px; color:var(--secondary);"><i class="fa-solid fa-clock-rotate-left" style="color:#d97706;"></i> Pending Student Payment Approvals (${pendingRows.length})</h4>
           <div class="table-responsive">
             <table class="data-table">
@@ -3504,8 +3642,61 @@ window.renderAdminFeesManager = async function (forceFetch = false) {
           </div>
         </div>
 
+        <!-- Uploaded / Published Plans Directory (Edit / Delete / Included Batches / Attached Cycles) -->
+        <div id="admin-fee-sec-directory" class="card" style="margin:0; border-top:3px solid #7c3aed;">
+          <div id="adm-published-plans-directory-mount"></div>
+        </div>
+
+        <!-- Admin Fee Management Configuration Card -->
+        <div id="admin-fee-sec-config" class="card" style="margin:0; border-top:3px solid var(--primary);">
+          <div id="adm-upi-config-mount">${renderAdminUpiConfigInnerHtml(cfg)}</div>
+
+          <!-- Multi-Plan Member Tiers Builder with Attached Monthly / Quarterly / Annual Cycles & Included Batches -->
+          <div id="adm-fee-member-plans-block" style="margin-top:18px; padding-top:14px; border-top:1px solid var(--border);">
+            <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:10px;">
+              <div>
+                <div style="font-size:13.5px; font-weight:800; color:#7c3aed;"><i class="fa-solid fa-crown"></i> Member Main Plans (Attached Monthly / Quarterly / Annual Cycles &amp; Included Batches)</div>
+                <div style="font-size:11.5px; color:var(--text-muted);">Each Main Member Plan can attach multiple billing cycles (Monthly, Quarterly, Half-Yearly, Annual) and explicitly map which batches it unlocks.</div>
+              </div>
+              <button type="button" class="btn btn-primary btn-sm" onclick="window.addAdminMemberPlanRow()"><i class="fa-solid fa-plus"></i> Add Member Plan</button>
+            </div>
+            <div id="adm-member-plans-list" style="display:flex; flex-direction:column; gap:10px;"></div>
+          </div>
+
+          <!-- Multi-Plan Per-Batch Pricing Builder (with Monthly/Quarterly/Annual Presets & Installments Toggle) -->
+          <div id="adm-fee-batch-plans-block" style="margin-top:18px; padding-top:14px; border-top:1px solid var(--border);">
+            <div style="margin-bottom:10px;">
+              <div style="font-size:13.5px; font-weight:800; color:var(--secondary);"><i class="fa-solid fa-layer-group" style="color:var(--primary);"></i> Per-Batch Pricing Plans (Monthly / Quarterly / Annual Tiers &amp; 2-Part Installments)</div>
+              <div style="font-size:11.5px; color:var(--text-muted);">Configure one or more billing cycles per batch (or set ₹0 for Free batches). Each batch plan automatically unlocks its own batch plus RP-Trail.</div>
+            </div>
+            <div style="padding:10px 14px; border-radius:8px; background:rgba(16,185,129,0.08); border:1px solid rgba(16,185,129,0.28); font-size:12px; margin-bottom:10px; display:flex; justify-content:space-between; flex-wrap:wrap; gap:6px;">
+              <span><strong style="color:#059669;">RP-Trail</strong> (Permanent Free Batch)</span>
+              <span class="mono-num" style="font-weight:800; color:#059669;">₹0 · Lifetime Free Access for Every Student</span>
+            </div>
+            <div id="adm-batch-plans-builder"></div>
+          </div>
+
+          <!-- Promo & Discount Coupons Builder -->
+          <div id="adm-fee-coupons-block" style="margin-top:18px; padding-top:14px; border-top:1px solid var(--border);">
+            <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:10px;">
+              <div>
+                <div style="font-size:13.5px; font-weight:800; color:#059669;"><i class="fa-solid fa-tags"></i> Promo &amp; Discount Coupons</div>
+                <div style="font-size:11.5px; color:var(--text-muted);">Create limited-time flat ₹ off or percentage % off coupon codes that students can apply before generating their UPI QR amount.</div>
+              </div>
+              <button type="button" class="btn btn-secondary btn-sm" onclick="window.addAdminCouponRow()"><i class="fa-solid fa-plus"></i> Add Coupon</button>
+            </div>
+            <div id="adm-coupons-list" style="display:flex; flex-direction:column; gap:8px;"></div>
+          </div>
+
+          <div style="display:flex; justify-content:flex-end; margin-top:16px;">
+            <button type="button" id="adm-save-fee-config-btn" class="btn btn-primary" onclick="window.saveAdminFeeConfiguration()">
+              <i class="fa-solid fa-floppy-disk"></i> Save UPI, Plans &amp; Coupons to Google Sheets
+            </button>
+          </div>
+        </div>
+
         <!-- Complete Fee Ledger (with 1-by-1 Stream Refresh & Receipts) -->
-        <div class="card" style="margin:0;">
+        <div id="admin-fee-sec-ledger" class="card" style="margin:0;">
           <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:10px;">
             <h4 style="margin:0; font-size:15px; color:var(--secondary);"><i class="fa-solid fa-receipt"></i> Complete Fee Ledger (Synced with <code>FEE_LEDGER</code> Sheet)</h4>
             <button type="button" class="btn btn-secondary btn-sm" onclick="window.streamAdminFeeLedgerOneByOne()"><i class="fa-solid fa-stream"></i> Stream Ledger 1-by-1</button>
@@ -3534,6 +3725,7 @@ window.renderAdminFeesManager = async function (forceFetch = false) {
     renderAdminFeeBuildersOnly();
     renderAdminLedgerRowsOnly();
     window.renderStaticStreamDoneFooter('admin-fee-ledger-tbody', ledger.length, 'fee record', window.streamAdminFeeLedgerOneByOne);
+    window.switchAdminFeeSectionTab(activeFeeTab);
   };
 
 window.saveAdminFeeConfiguration = async function () {
@@ -3702,11 +3894,34 @@ window.adminVerifyFeePayment = async function (receiptNo, decision, reasonInputI
       remarks
     });
     if (res && res.success) {
-      safeNotify(res.message || (isApprove ? '✅ Payment Approved & access activated!' : 'Payment marked Rejected.'));
+      if (isApprove && typeof window.dispatchAutoCommunityJoinInvites === 'function') {
+        try {
+          const ledger = (portalState.adminData && Array.isArray(portalState.adminData.feeLedger)) ? portalState.adminData.feeLedger : [];
+          const rec = ledger.find(r => String(r.ReceiptNo || r.receiptNo || '') === String(receiptNo));
+          if (rec) {
+            const bName = String(rec.Batch || rec.batch || '').trim();
+            const uid = String(rec.UserID || rec.userId || '').trim();
+            const uObj = (portalState.adminData && Array.isArray(portalState.adminData.users))
+              ? portalState.adminData.users.find(u => String(u.UserID || u.userId || '') === uid)
+              : null;
+            if (bName && uid) {
+              window.dispatchAutoCommunityJoinInvites({
+                reason: 'batch_added',
+                userId: uid,
+                userName: String(rec.StudentName || rec.studentName || (uObj && (uObj.Name || uObj.name)) || uid),
+                email: String((uObj && (uObj.Email || uObj.email)) || ''),
+                mobile: String((uObj && (uObj.Mobile || uObj.mobile)) || ''),
+                batches: bName.split(',').map(s => s.trim()).filter(Boolean)
+              });
+            }
+          }
+        } catch (_invErr) {}
+      }
+      safeNotify(res.message || (isApprove ? '✅ Payment Approved & Access Activated!' : 'Payment Marked Rejected.'));
       await window.renderAdminFeesManager(true);
       if (typeof loadAdminData === 'function') loadAdminData();
     } else {
-      safeNotify((res && res.message) || 'Failed to update fee verification status.');
+      safeNotify((res && res.message) || 'Failed To Update Fee Verification Status.');
     }
   };
 
