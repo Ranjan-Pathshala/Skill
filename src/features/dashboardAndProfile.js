@@ -962,6 +962,7 @@ export function renderDashboardUI() {
 
       // Heavy below-the-fold widgets render across animation frames to keep scrolling responsive (Planner & Analytics removed)
       scheduleFrameTasks('dashboard-render', [
+        () => { if (typeof window.renderDashboardWeeklyErrorTrendSummary === 'function') window.renderDashboardWeeklyErrorTrendSummary(); },
         () => { if (typeof renderDashboardBatchMonitoringHub === 'function') renderDashboardBatchMonitoringHub(); },
         () => renderAnnouncements(),
         () => renderHomework(),
@@ -2622,9 +2623,9 @@ export function formatTextWithUrlButtons(text) {
 
 export function getInlineDataLoadStatusHtml(forceStreaming = false) {
       if (forceStreaming || window.isPortalDataLoading) {
-        return `<span class="mini-spin"></span> <span>Loading data...</span>`;
+        return `<span class="mini-spin"></span> <span>Loading...</span>`;
       }
-      return `<i class="fa-solid fa-circle-check" style="color:var(--text-muted);"></i> <span>No more data</span>`;
+      return `<i class="fa-solid fa-circle-check" style="color:var(--success);"></i> <span>All Material Loaded</span>`;
     }
 
 export function createInlineDataLoadStatusEl(spanFullGrid = false, forceStreaming = false) {
@@ -2731,7 +2732,7 @@ export function streamRenderCardsToContainer(container, items, buildCardElementF
           delete existingStatus.dataset.cardStreaming;
           existingStatus.dataset.endOfList = 'true';
           existingStatus.className = 'inline-data-load-status done';
-          existingStatus.innerHTML = `<i class="fa-solid fa-circle-check" style="color:var(--text-muted);"></i> <span>Showing All ${safeItems.length} Items</span>`;
+          existingStatus.innerHTML = `<i class="fa-solid fa-circle-check" style="color:var(--success);"></i> <span>All Material Loaded</span>`;
         }
         return;
       }
@@ -2781,16 +2782,16 @@ export function streamRenderCardsToContainer(container, items, buildCardElementF
         if (cursor < safeItems.length) {
           statusEl.dataset.cardStreaming = 'true';
           statusEl.className = 'inline-data-load-status loading';
-          statusEl.innerHTML = `<span class="mini-spin"></span> <span>Loading More From Bottom (${cursor} of ${safeItems.length})...</span>`;
+          statusEl.innerHTML = `<span class="mini-spin"></span> <span>Loading...</span>`;
         } else {
           delete statusEl.dataset.cardStreaming;
           if (window.isPortalDataLoading) {
             statusEl.className = 'inline-data-load-status loading';
-            statusEl.innerHTML = `<span class="mini-spin"></span> <span>Checking For More Data (${safeItems.length} loaded)...</span>`;
+            statusEl.innerHTML = `<span class="mini-spin"></span> <span>Loading...</span>`;
           } else {
             statusEl.dataset.endOfList = 'true';
             statusEl.className = 'inline-data-load-status done';
-            statusEl.innerHTML = `<i class="fa-solid fa-circle-check" style="color:var(--text-muted);"></i> <span>Showing All ${safeItems.length} Items</span>`;
+            statusEl.innerHTML = `<i class="fa-solid fa-circle-check" style="color:var(--success);"></i> <span>All Material Loaded</span>`;
           }
         }
       };
@@ -3257,8 +3258,18 @@ export function renderSubtabs(type) {
   if (!container) return;
   container.innerHTML = '';
 
+  const normType = String(type || '').toLowerCase().trim();
+  const typeMats = (Array.isArray(portalState.materialsData) ? portalState.materialsData : []).filter(m =>
+    String(m.Type || m.type || '').toLowerCase().trim() === normType
+  );
+  const countBySub = {};
+  typeMats.forEach(m => {
+    const sKey = String(m.Subtab || m.subtab || '').trim().toLowerCase();
+    if (sKey) countBySub[sKey] = (countBySub[sKey] || 0) + 1;
+  });
+
   const matchingSubtabs = (Array.isArray(portalState.subtabsData) ? portalState.subtabsData : []).filter(stb =>
-    !stb.Type || String(stb.Type).toLowerCase().trim() === String(type).toLowerCase().trim()
+    !stb.Type || String(stb.Type).toLowerCase().trim() === normType
   );
 
   const savedRaw = String((portalState.currentSubtabFilter && portalState.currentSubtabFilter[type]) || 'ALL').trim();
@@ -3275,7 +3286,7 @@ export function renderSubtabs(type) {
 
   const allBtn = document.createElement('button');
   allBtn.className = activeFilter === 'ALL' ? 'subtab-btn active' : 'subtab-btn';
-  allBtn.innerText = 'All Subtabs';
+  allBtn.innerText = typeMats.length > 0 ? `All Subtabs (${typeMats.length})` : 'All Subtabs';
   allBtn.onclick = () => {
     container.querySelectorAll('.subtab-btn').forEach(b => b.classList.remove('active'));
     allBtn.classList.add('active');
@@ -3288,7 +3299,8 @@ export function renderSubtabs(type) {
     const btn = document.createElement('button');
     const isSel = activeFilter !== 'ALL' && String(stb.SubtabName || '').trim().toLowerCase() === String(activeFilter).trim().toLowerCase();
     btn.className = isSel ? 'subtab-btn active' : 'subtab-btn';
-    btn.innerText = stb.SubtabName;
+    const subCount = countBySub[String(stb.SubtabName || '').trim().toLowerCase()] || 0;
+    btn.innerText = `${stb.SubtabName} (${subCount})`;
     btn.onclick = () => {
       container.querySelectorAll('.subtab-btn').forEach(b => b.classList.remove('active'));
       btn.classList.add('active');
@@ -3305,6 +3317,15 @@ export function renderPitmanSubtabs() {
       const container = document.getElementById('pitman-subtabs');
       if (!container) return;
       container.innerHTML = '';
+
+      const pitmanMats = (Array.isArray(portalState.materialsData) ? portalState.materialsData : []).filter(m =>
+        String(m.Type || m.type || '').toLowerCase().trim() === 'pitman'
+      );
+      const countBySub = {};
+      pitmanMats.forEach(m => {
+        const sKey = String(m.Subtab || m.subtab || '').trim().toLowerCase();
+        if (sKey) countBySub[sKey] = (countBySub[sKey] || 0) + 1;
+      });
 
       const matchingSubtabs = (Array.isArray(portalState.subtabsData) ? portalState.subtabsData : []).filter(stb =>
         !stb.Type || String(stb.Type).toLowerCase().trim() === 'pitman'
@@ -3323,7 +3344,7 @@ export function renderPitmanSubtabs() {
 
       const allBtn = document.createElement('button');
       allBtn.className = activeFilter === 'ALL' ? 'subtab-btn active' : 'subtab-btn';
-      allBtn.innerText = 'All Exercises';
+      allBtn.innerText = pitmanMats.length > 0 ? `All Exercises (${pitmanMats.length})` : 'All Exercises';
       allBtn.onclick = () => {
         container.querySelectorAll('.subtab-btn').forEach(b => b.classList.remove('active'));
         allBtn.classList.add('active');
@@ -3336,7 +3357,8 @@ export function renderPitmanSubtabs() {
         const btn = document.createElement('button');
         const isSel = activeFilter !== 'ALL' && String(stb.SubtabName || '').trim().toLowerCase() === String(activeFilter).trim().toLowerCase();
         btn.className = isSel ? 'subtab-btn active' : 'subtab-btn';
-        btn.innerText = stb.SubtabName;
+        const subCount = countBySub[String(stb.SubtabName || '').trim().toLowerCase()] || 0;
+        btn.innerText = `${stb.SubtabName} (${subCount})`;
         btn.onclick = () => {
           container.querySelectorAll('.subtab-btn').forEach(b => b.classList.remove('active'));
           btn.classList.add('active');
@@ -3487,7 +3509,7 @@ export async function loadUserFeedback(forceRefresh = false) {
             </div>
           `;
         } else {
-          htmlContent += `<div class="inline-data-load-status done" data-end-of-list="true"><i class="fa-solid fa-circle-check" style="color:var(--text-muted);"></i> <span>No more data</span></div>`;
+          htmlContent += `<div class="inline-data-load-status done" data-end-of-list="true"><i class="fa-solid fa-circle-check" style="color:var(--success);"></i> <span>All Material Loaded</span></div>`;
         }
 
         container.innerHTML = htmlContent;

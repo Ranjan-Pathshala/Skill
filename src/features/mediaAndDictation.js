@@ -13,7 +13,7 @@ import { PAD_ANNOTATIONS_KEY, getInstituteBatchesList, getUserAssignedBatch, pop
 import { escapeHtml, formatLiveTestCountdown, getLocalDateString } from '../utils/formatting.ts';
 import { checkMaterialAccessPermissions, getUniversalUrl, handleTypingInputProgress, isElementVisibleInDom, preparePassageForInitialWordsRule, renderMaterialsList, renderPitmanList, renderWords, startPitmanTest, startTestTimer, startTypingExam, toggleMobileExamFocusMode, updateLiveTypingStatusBar, updateTestSubmitMinTimeLockUI } from './typingAndEvaluation.js';
 import { loadLearningLesson, purgeFakeInjectedRules, renderLearningKeyboard, renderVideoCourseList, updateLearningDisplayAndKeyHighlight, updateLearningStudioCompleteRules } from './videoAndTutor.js';
-import { countMasterPassageWords, getWatermarkText, renderDailyPracticeGoalUI } from './dashboardAndProfile.js';
+import { countMasterPassageStrokes, countMasterPassageWords, getThumbnailUrl, getWatermarkText, renderDailyPracticeGoalUI } from './dashboardAndProfile.js';
 import { getActiveDictationAudioElement } from './weakVaultAndPlanner.js';
 import { extractHardWordsFromPassage, extractNonDirectoryWordsFromPassage } from '../utils/pitman.ts';
 import { buildProtectedMediaProxyUrl, extractGoogleDriveFileId, isGoogleDriveOrDocsUrl } from '../utils/mediaProxy.ts';
@@ -122,25 +122,129 @@ export function populateLiveTestMaterialOptions() {
       }
     }
 
+function _isLiveMediaUrlString(val) {
+      const s = String(val || '').trim();
+      if (!s || s === '-') return false;
+      return /^(https?:\/\/|data:image\/|blob:|\/|\.\.?\/)/i.test(s) || /\.(png|jpe?g|webp|gif|svg|pdf|mp3|wav|m4a|ogg)(\?.*)?$/i.test(s);
+    }
+
+function _extractLiveMaterialDetails(foundMat, cat) {
+      if (!foundMat) return { passage: '', pitmanImageUrl: '', thumbUrl: '' };
+      const c = String(cat || foundMat.Type || '').toLowerCase();
+      const rawContent = String(foundMat.ContentOrUrl || '').trim();
+      const rawThumb = String(foundMat.ThumbnailUrl || '').trim();
+      const rawLogo = String(foundMat.LogoUrl || '').trim();
+      let passage = '';
+      let pitmanImageUrl = '';
+      if (c === 'audio') {
+        passage = (rawThumb && rawThumb !== '-' && !_isLiveMediaUrlString(rawThumb))
+          ? rawThumb
+          : (rawContent && rawContent !== '-' && !_isLiveMediaUrlString(rawContent) ? rawContent : '');
+      } else {
+        // Typing Test & Pitman Book store passage text in ContentOrUrl
+        passage = (rawContent && rawContent !== '-' && !_isLiveMediaUrlString(rawContent))
+          ? rawContent
+          : (rawThumb && rawThumb !== '-' && !_isLiveMediaUrlString(rawThumb) ? rawThumb : '');
+      }
+      if (c === 'pitman') {
+        pitmanImageUrl = _isLiveMediaUrlString(rawThumb)
+          ? rawThumb
+          : (_isLiveMediaUrlString(rawLogo) ? rawLogo : (_isLiveMediaUrlString(rawContent) ? rawContent : ''));
+      }
+      const thumbUrl = _isLiveMediaUrlString(rawLogo)
+        ? rawLogo
+        : (_isLiveMediaUrlString(rawThumb) ? rawThumb : (typeof getThumbnailUrl === 'function' ? getThumbnailUrl(foundMat) : ''));
+      return { passage, pitmanImageUrl, thumbUrl };
+    }
+
+window.updateLiveTestPitmanImagePreview = function() {
+      const urlInput = document.getElementById('live-test-custom-pitman-image-url');
+      const wrap = document.getElementById('live-test-custom-pitman-image-preview-wrap');
+      const img = document.getElementById('live-test-custom-pitman-image-preview');
+      if (!wrap || !img) return;
+      const rawUrl = String(urlInput?.value || '').trim();
+      if (!rawUrl || !_isLiveMediaUrlString(rawUrl)) {
+        wrap.style.display = 'none';
+        img.src = '';
+        return;
+      }
+      const resolved = typeof getUniversalUrl === 'function' ? getUniversalUrl(rawUrl, 'image') : rawUrl;
+      img.src = resolved;
+      wrap.style.display = 'flex';
+    };
+
+window.updateLiveTestAdjustedPassagePreview = function() {
+      const cat = String(document.getElementById('live-test-category')?.value || 'typingtest').toLowerCase();
+      const rawPassage = String(document.getElementById('live-test-custom-passage')?.value || '').trim();
+      const metricsBadge = document.getElementById('live-test-passage-metrics-badge');
+      const totalWords = countMasterPassageWords(rawPassage);
+      const totalStrokes = countMasterPassageStrokes(rawPassage);
+      if (metricsBadge) {
+        metricsBadge.textContent = `${totalWords.toLocaleString()} Words · ${totalStrokes.toLocaleString()} Strokes`;
+      }
+
+      const adjBox = document.getElementById('live-test-adjusted-passage-box');
+      const adjMeta = document.getElementById('live-test-adjusted-passage-meta');
+      const adjPreview = document.getElementById('live-test-adjusted-passage-preview');
+      if (!adjBox || !adjPreview) return;
+
+      if (cat !== 'audio' || !rawPassage) {
+        adjBox.style.display = 'none';
+        return;
+      }
+
+      const fromRaw = String(document.getElementById('live-test-custom-word-from')?.value || '').trim();
+      const toRaw = String(document.getElementById('live-test-custom-word-to')?.value || '').trim();
+      const wordsArr = rawPassage.split(/\s+/).filter(Boolean);
+      if (wordsArr.length === 0 || (!fromRaw && !toRaw)) {
+        adjBox.style.display = 'none';
+        return;
+      }
+
+      const fW = Math.max(1, Math.min(wordsArr.length, parseInt(fromRaw, 10) || 1));
+      const tW = Math.max(fW, Math.min(wordsArr.length, parseInt(toRaw, 10) || wordsArr.length));
+      const slicedText = wordsArr.slice(fW - 1, tW).join(' ');
+      const activeWords = countMasterPassageWords(slicedText);
+      const activeStrokes = countMasterPassageStrokes(slicedText);
+
+      adjBox.style.display = 'block';
+      if (adjMeta) {
+        adjMeta.textContent = `Words ${fW} → ${tW} · ${activeWords.toLocaleString()} Active Words · ${activeStrokes.toLocaleString()} Strokes`;
+      }
+      adjPreview.textContent = slicedText;
+    };
+
 window.updateLiveTestUploadFieldsByType = function() {
       const cat = String(document.getElementById('live-test-category')?.value || 'typingtest').toLowerCase();
       const panel = document.getElementById('live-test-custom-overrides-panel');
       if (!panel) return;
+      // Requirement #1: Hide isolated material/override studio completely for CBT Mock Exam
+      if (cat === 'cbttest') {
+        panel.style.display = 'none';
+        return;
+      }
+      panel.style.display = 'flex';
       panel.querySelectorAll('.live-type-field-group[data-live-types]').forEach((el) => {
         const types = String(el.getAttribute('data-live-types') || '').split(',').map(s => s.trim().toLowerCase());
         const show = types.includes(cat);
-        el.style.display = show ? '' : 'none';
+        if (el.id === 'live-test-adjusted-passage-box') {
+          if (!show) el.style.display = 'none';
+        } else {
+          el.style.display = show ? '' : 'none';
+        }
       });
       const helperEl = document.getElementById('live-test-mode-helper-desc');
       if (helperEl) {
-        if (cat === 'cbttest') {
-          helperEl.innerText = 'CBT Live Exam: Only CBT Material & CBT Evaluation Rule (Duration, +Marks, -Marks, Timer Mode) are required. Students directly pick Exam Medium (English/Hindi) and begin.';
-        } else if (cat === 'typingtest') {
-          helperEl.innerText = 'Typing Live Exam: Passage & Typing Rule are copied below for Live-Test-only tuning. Students cannot edit settings or enter desired strokes/words.';
+        if (cat === 'typingtest') {
+          helperEl.innerText = 'Typing Live Exam: Review or fine-tune the copied passage strictly for this Live Test. Time limit, backspace, highlighting, counting rule & accuracy strictly follow the Selected Evaluation Rule above.';
+        } else if (cat === 'pitman') {
+          helperEl.innerText = 'Pitman Book Live Exam: Verify the Pitman Shorthand Plate Image Link & copied master transcription text below. Time limit, mistake weights & backspace strictly follow the Selected Evaluation Rule above.';
         } else {
-          helperEl.innerText = 'Audio & Pitman Live Exam: Pre-set Audio Mode (Official / Human / Computer), WPM Speed, Fluctuation, Reading Time & Copied Rule below. Students will only see Exam Hall Ambient Noise & Shorthand Pad Photo upload.';
+          helperEl.innerText = 'Audio Dictation Live Exam: Pre-set Audio Mode, Dictation WPM Speed, Fluctuation, Pre-Set Reading Time & Word Range below (with live Adjusted Passage preview). All evaluation rule parameters strictly follow the Selected Evaluation Rule above.';
         }
       }
+      if (typeof window.updateLiveTestPitmanImagePreview === 'function') window.updateLiveTestPitmanImagePreview();
+      if (typeof window.updateLiveTestAdjustedPassagePreview === 'function') window.updateLiveTestAdjustedPassagePreview();
     };
 
 export function setLiveTestQuickNow(durationMinutes = 15) {
@@ -189,35 +293,39 @@ export function editScheduledLiveTest(id) {
         if (matEl && item.materialId) matEl.value = item.materialId;
         if (ruleEl && item.evalRuleKey) ruleEl.value = item.evalRuleKey;
         if (batchEl) batchEl.value = item.targetBatch || 'ALL';
+        if (typeof window.loadSelectedMaterialAndRuleIntoLiveOverrides === 'function') {
+          window.loadSelectedMaterialAndRuleIntoLiveOverrides(true, true);
+        }
       }, 50);
 
       const ov = item.customOverrides || {};
-      const setVal = (id, v) => { const el = document.getElementById(id); if (el) el.value = (v !== undefined && v !== null) ? String(v) : ''; };
+      const setVal = (elId, v) => { const el = document.getElementById(elId); if (el && v !== undefined && v !== null && String(v) !== '') el.value = String(v); };
       setTimeout(() => {
         if (typeof window.updateLiveTestUploadFieldsByType === 'function') window.updateLiveTestUploadFieldsByType();
         setVal('live-test-custom-voice-mode', ov.voiceMode || 'cloud_url');
         setVal('live-test-custom-speed-wpm', ov.speedWpm || '');
         setVal('live-test-custom-fluctuation', ov.fluctuationMode || 'off');
-        setVal('live-test-custom-reading-time', ov.readingTimeMinutes !== undefined && ov.readingTimeMinutes !== null ? ov.readingTimeMinutes : '');
+        if (ov.readingTimeMinutes !== undefined && ov.readingTimeMinutes !== null) {
+          const rtEl = document.getElementById('live-test-custom-reading-time');
+          if (rtEl) rtEl.value = String(ov.readingTimeMinutes);
+        }
         setVal('live-test-custom-word-from', ov.wordFrom || '');
         setVal('live-test-custom-word-to', ov.wordTo || '');
-        setVal('live-test-custom-time-limit', ov.timeLimit || '');
-        setVal('live-test-custom-cbt-pos', ov.cbtPositiveMarks ?? '');
-        setVal('live-test-custom-cbt-neg', ov.cbtNegativeMarks ?? '');
-        setVal('live-test-custom-cbt-timer-mode', ov.cbtTimerMode || '');
-        setVal('live-test-custom-word-limit', ov.initialWords || '');
-        setVal('live-test-custom-word-count-rule', ov.wordCountRule || '');
-        setVal('live-test-custom-pass-acc', ov.passingAccuracy || '');
-        setVal('live-test-custom-backspace', ov.backspaceMode || '');
-        setVal('live-test-custom-highlight', ov.highlightMode || '');
-        setVal('live-test-custom-full-weight', ov.fullMistakeWeight ?? '');
-        setVal('live-test-custom-half-weight', ov.halfMistakeWeight ?? '');
+        setVal('live-test-custom-pitman-image-url', ov.pitmanImageUrl || '');
         setVal('live-test-custom-passage', ov.passageText || '');
-      }, 80);
+        if (typeof window.updateLiveTestPitmanImagePreview === 'function') window.updateLiveTestPitmanImagePreview();
+        if (typeof window.updateLiveTestAdjustedPassagePreview === 'function') window.updateLiveTestAdjustedPassagePreview();
+      }, 110);
 
       if (titleEl) titleEl.value = item.title || '';
       if (startEl) startEl.value = item.startTime ? item.startTime.substring(0, 16) : '';
       if (endEl) endEl.value = item.endTime ? item.endTime.substring(0, 16) : '';
+      const remEl = document.getElementById('live-test-auto-reminder-mins');
+      if (remEl) {
+        remEl.value = item.autoReminderMinutes !== undefined && item.autoReminderMinutes !== null
+          ? String(item.autoReminderMinutes)
+          : '15';
+      }
       if (modeEl) {
         modeEl.value = item.resultDisplayMode || 'immediate';
         if (grpPub) grpPub.style.display = (modeEl.value === 'custom_time' || modeEl.value === 'custom') ? 'block' : 'none';
@@ -257,62 +365,75 @@ window.loadSelectedMaterialAndRuleIntoLiveOverrides = function(forceOverwrite = 
 
       const matSummaryEl = document.getElementById('live-test-copied-mat-summary');
       const ruleSummaryEl = document.getElementById('live-test-copied-rule-summary');
+      const ruleCompleteGridEl = document.getElementById('live-test-selected-rule-complete-grid');
 
-      if (foundMat) {
-        if (cat === 'cbttest') {
-          const qCount = Array.isArray(foundMat.questions) ? foundMat.questions.length : 0;
-          if (matSummaryEl) {
-            matSummaryEl.innerHTML = `✅ Copied CBT: <strong>${escapeHtml(foundMat.Title || foundMat.title || 'CBT Mock')}</strong> · ${qCount > 0 ? `${qCount} Questions` : 'Cloud MCQ Set'} · ${escapeHtml(foundMat.Subtab || foundMat.examCategory || 'CBT')}`;
-          }
-          setIf('live-test-custom-passage', '');
-        } else {
-          const rawPassage = (foundMat.ThumbnailUrl && foundMat.ThumbnailUrl !== '-' && !String(foundMat.ThumbnailUrl).startsWith('http'))
-            ? foundMat.ThumbnailUrl
-            : (foundMat.ContentOrUrl && !String(foundMat.ContentOrUrl).startsWith('http') ? foundMat.ContentOrUrl : '');
-          const wCount = rawPassage ? rawPassage.trim().split(/\s+/).filter(Boolean).length : 0;
-          const sCount = rawPassage ? rawPassage.trim().length : 0;
-          setIf('live-test-custom-passage', rawPassage);
-          if (cat === 'audio' || cat === 'pitman') {
-            const hasAudioUrl = Boolean(foundMat.ContentOrUrl && /^https?:\/\//i.test(String(foundMat.ContentOrUrl)));
-            setIf('live-test-custom-voice-mode', hasAudioUrl ? 'cloud_url' : 'human');
-            setIf('live-test-custom-speed-wpm', Number(foundMat.BaseWpm || foundMat.baseWpm || foundMat.Speed || 80) || 80);
-            setIf('live-test-custom-fluctuation', 'off');
-            setIf('live-test-custom-word-from', 1);
-            setIf('live-test-custom-word-to', wCount > 0 ? wCount : '');
-          }
-          if (matSummaryEl) {
-            matSummaryEl.innerHTML = `✅ Copied: <strong>${escapeHtml(foundMat.Title || 'Material')}</strong> · ${wCount} Words (${sCount} Strokes)`;
-          }
+      // Always display the COMPLETE Selected Evaluation Rule for ALL 4 categories (#5)
+      if (foundRule) {
+        if (ruleSummaryEl) {
+          ruleSummaryEl.innerHTML = `✅ Active Rule: <strong>${escapeHtml(foundRule.examDisplayName || foundRule.examTitle || ruleKey)}</strong> · ${foundRule.timeLimit || foundRule.durationMinutes || 10}m`;
         }
-      } else if (matSummaryEl) {
-        matSummaryEl.textContent = 'Select a material above to auto-load its details';
+        if (ruleCompleteGridEl && typeof buildCompleteRuleDetailsGridHtml === 'function') {
+          ruleCompleteGridEl.innerHTML = buildCompleteRuleDetailsGridHtml(ruleKey, foundRule);
+        }
+      } else {
+        if (ruleSummaryEl) ruleSummaryEl.textContent = 'Select an evaluation rule above to inspect all parameters';
+        if (ruleCompleteGridEl && typeof buildCompleteRuleDetailsGridHtml === 'function') {
+          ruleCompleteGridEl.innerHTML = buildCompleteRuleDetailsGridHtml('', null);
+        }
       }
 
-      if (foundRule) {
-        setIf('live-test-custom-time-limit', foundRule.timeLimit || foundRule.durationMinutes || '');
-        if (cat === 'cbttest') {
-          setIf('live-test-custom-cbt-pos', foundRule.positiveMarks ?? 1);
-          setIf('live-test-custom-cbt-neg', foundRule.negativeMarks ?? 0.25);
-          setIf('live-test-custom-cbt-timer-mode', foundRule.cbtTimerMode || '');
+      if (cat === 'cbttest') {
+        // CBT needs no isolated material/override copy studio (#1)
+        if (!silent) showToast('Selected CBT Material & Complete Evaluation Rule Loaded.');
+        return;
+      }
+
+      if (foundMat) {
+        const extracted = _extractLiveMaterialDetails(foundMat, cat);
+        const rawPassage = extracted.passage;
+        const wCount = countMasterPassageWords(rawPassage);
+        const sCount = countMasterPassageStrokes(rawPassage);
+        setIf('live-test-custom-passage', rawPassage);
+
+        if (cat === 'pitman') {
+          setIf('live-test-custom-pitman-image-url', extracted.pitmanImageUrl);
+          if (typeof window.updateLiveTestPitmanImagePreview === 'function') {
+            window.updateLiveTestPitmanImagePreview();
+          }
+          if (matSummaryEl) {
+            matSummaryEl.innerHTML = `✅ Copied Pitman: <strong>${escapeHtml(foundMat.Title || 'Pitman Exercise')}</strong> · ${wCount.toLocaleString()} Words · ${sCount.toLocaleString()} Strokes`;
+          }
+        } else if (cat === 'audio') {
+          const hasAudioUrl = Boolean(foundMat.ContentOrUrl && /^https?:\/\//i.test(String(foundMat.ContentOrUrl)));
+          setIf('live-test-custom-voice-mode', hasAudioUrl ? 'cloud_url' : 'human');
+          setIf('live-test-custom-speed-wpm', Number(foundMat.BaseWpm || foundMat.baseWpm || foundMat.Speed || 80) || 80);
+          setIf('live-test-custom-fluctuation', 'off');
+          setIf('live-test-custom-reading-time', foundRule && foundRule.readingTimeMinutes !== undefined ? foundRule.readingTimeMinutes : 2);
+          setIf('live-test-custom-word-from', 1);
+          setIf('live-test-custom-word-to', wCount > 0 ? wCount : '');
+          if (matSummaryEl) {
+            matSummaryEl.innerHTML = `✅ Copied Audio: <strong>${escapeHtml(foundMat.Title || 'Audio Dictation')}</strong> · ${wCount.toLocaleString()} Words · ${sCount.toLocaleString()} Strokes`;
+          }
         } else {
-          setIf('live-test-custom-word-limit', foundRule.initialWords || '');
-          setIf('live-test-custom-word-count-rule', foundRule.wordCountRule || '');
-          setIf('live-test-custom-pass-acc', foundRule.passingAccuracy ?? '');
-          setIf('live-test-custom-backspace', foundRule.backspaceMode || '');
-          setIf('live-test-custom-highlight', foundRule.highlightMode || '');
-          setIf('live-test-custom-reading-time', foundRule.readingTimeMinutes !== undefined ? foundRule.readingTimeMinutes : 2);
-          setIf('live-test-custom-full-weight', foundRule.fullMistakeWeight ?? 1);
-          setIf('live-test-custom-half-weight', foundRule.halfMistakeWeight ?? 0.5);
+          // Typing Test (#2): True passage from ContentOrUrl
+          if (matSummaryEl) {
+            matSummaryEl.innerHTML = `✅ Copied Typing Passage: <strong>${escapeHtml(foundMat.Title || 'Typing Passage')}</strong> · ${wCount.toLocaleString()} Words · ${sCount.toLocaleString()} Strokes`;
+          }
         }
-        if (ruleSummaryEl) {
-          ruleSummaryEl.innerHTML = `✅ Copied Rule: <strong>${escapeHtml(foundRule.examDisplayName || ruleKey)}</strong> · ${foundRule.timeLimit || 10}m`;
+      } else {
+        setIf('live-test-custom-passage', '');
+        setIf('live-test-custom-pitman-image-url', '');
+        if (matSummaryEl) {
+          matSummaryEl.textContent = 'Select a material above to auto-load its details';
         }
-      } else if (ruleSummaryEl) {
-        ruleSummaryEl.textContent = 'Select an evaluation rule above to auto-load its parameters';
+      }
+
+      if (typeof window.updateLiveTestAdjustedPassagePreview === 'function') {
+        window.updateLiveTestAdjustedPassagePreview();
       }
 
       if (!silent) {
-        showToast('Copied Original Material & Evaluation Rule Details Into Live Test Studio (Originals Stay Untouched).');
+        showToast('Copied Original Material Details Into Live Test Studio (Original Stays Untouched).');
       }
     };
 
@@ -331,28 +452,22 @@ function _readLiveTestCustomOverridesFromForm() {
         const v = parseFloat(raw);
         return Number.isFinite(v) && v >= 0 ? v : null;
       };
-      if (cat === 'cbttest') {
-        const overrides = {
-          timeLimit: numOrNull('live-test-custom-time-limit'),
-          cbtPositiveMarks: numOrNull('live-test-custom-cbt-pos'),
-          cbtNegativeMarks: numZeroOk('live-test-custom-cbt-neg'),
-          cbtTimerMode: val('live-test-custom-cbt-timer-mode')
-        };
-        return Object.values(overrides).some(v => v !== null && v !== '') ? overrides : null;
-      }
+      // CBT strictly follows Selected Material & Selected Evaluation Rule (#1, #4)
+      if (cat === 'cbttest') return null;
+      // Typing Test strictly follows Selected Evaluation Rule; only isolated Passage Copy is stored (#2, #4)
       if (cat === 'typingtest') {
+        const passageText = val('live-test-custom-passage');
+        return passageText ? { passageText } : null;
+      }
+      // Pitman Book strictly follows Selected Evaluation Rule; only Pitman Plate Image Link & Passage Copy are stored (#3, #4)
+      if (cat === 'pitman') {
         const overrides = {
-          passageText: val('live-test-custom-passage'),
-          timeLimit: numOrNull('live-test-custom-time-limit'),
-          initialWords: numOrNull('live-test-custom-word-limit'),
-          wordCountRule: val('live-test-custom-word-count-rule'),
-          passingAccuracy: numOrNull('live-test-custom-pass-acc'),
-          backspaceMode: val('live-test-custom-backspace'),
-          highlightMode: val('live-test-custom-highlight')
+          pitmanImageUrl: val('live-test-custom-pitman-image-url'),
+          passageText: val('live-test-custom-passage')
         };
         return Object.values(overrides).some(v => v !== null && v !== '') ? overrides : null;
       }
-      // Audio & Pitman
+      // Audio Dictation: ONLY Live Dictation Playback & Range controls + Passage Copy; all evaluation rule parameters follow Selected Rule (#4)
       const overrides = {
         passageText: val('live-test-custom-passage'),
         voiceMode: val('live-test-custom-voice-mode') || 'cloud_url',
@@ -360,12 +475,7 @@ function _readLiveTestCustomOverridesFromForm() {
         fluctuationMode: val('live-test-custom-fluctuation') || 'off',
         readingTimeMinutes: numZeroOk('live-test-custom-reading-time'),
         wordFrom: numOrNull('live-test-custom-word-from'),
-        wordTo: numOrNull('live-test-custom-word-to'),
-        timeLimit: numOrNull('live-test-custom-time-limit'),
-        passingAccuracy: numOrNull('live-test-custom-pass-acc'),
-        backspaceMode: val('live-test-custom-backspace'),
-        fullMistakeWeight: numZeroOk('live-test-custom-full-weight'),
-        halfMistakeWeight: numZeroOk('live-test-custom-half-weight')
+        wordTo: numOrNull('live-test-custom-word-to')
       };
       const hasAny = Object.values(overrides).some(v => v !== null && v !== '');
       return hasAny ? overrides : null;
@@ -375,14 +485,15 @@ function _clearLiveTestCustomOverridesForm() {
       [
         'live-test-custom-voice-mode', 'live-test-custom-speed-wpm', 'live-test-custom-fluctuation',
         'live-test-custom-reading-time', 'live-test-custom-word-from', 'live-test-custom-word-to',
-        'live-test-custom-time-limit', 'live-test-custom-cbt-pos', 'live-test-custom-cbt-neg',
-        'live-test-custom-cbt-timer-mode', 'live-test-custom-word-limit', 'live-test-custom-word-count-rule',
-        'live-test-custom-pass-acc', 'live-test-custom-backspace', 'live-test-custom-highlight',
-        'live-test-custom-full-weight', 'live-test-custom-half-weight', 'live-test-custom-passage'
+        'live-test-custom-pitman-image-url', 'live-test-custom-passage'
       ].forEach(id => {
         const el = document.getElementById(id);
         if (el) el.value = '';
       });
+      const pitWrap = document.getElementById('live-test-custom-pitman-image-preview-wrap');
+      if (pitWrap) pitWrap.style.display = 'none';
+      const adjBox = document.getElementById('live-test-adjusted-passage-box');
+      if (adjBox) adjBox.style.display = 'none';
     }
 
 export function cancelEditScheduledLiveTest() {
@@ -409,6 +520,7 @@ export function handleSaveScheduledLiveTest() {
       const pubEl = document.getElementById('live-test-publish-time') || document.getElementById('livetest-publish-input');
       const batchEl = document.getElementById('live-test-target-batch');
       const disappearEl = document.getElementById('live-test-disappear-mins');
+      const reminderEl = document.getElementById('live-test-auto-reminder-mins');
       const editIdEl = document.getElementById('live-test-editing-id');
 
       const cat = catEl ? catEl.value : 'typingtest';
@@ -421,6 +533,8 @@ export function handleSaveScheduledLiveTest() {
       const resultPublishTime = (resultDisplayMode === 'custom_time' && pubEl) ? pubEl.value : '';
       const targetBatch = batchEl ? (batchEl.value || 'ALL') : 'ALL';
       const disappearAfterMinutes = disappearEl ? (parseInt(disappearEl.value, 10) || 60) : 60;
+      const parsedRemMins = reminderEl ? parseInt(reminderEl.value, 10) : 15;
+      const autoReminderMinutes = Number.isFinite(parsedRemMins) && parsedRemMins >= 0 ? parsedRemMins : 15;
       const editingId = editIdEl ? editIdEl.value.trim() : '';
       const customOverrides = _readLiveTestCustomOverridesFromForm();
 
@@ -449,6 +563,7 @@ export function handleSaveScheduledLiveTest() {
             resultPublishTime: resultPublishTime,
             targetBatch: targetBatch,
             disappearAfterMinutes: disappearAfterMinutes,
+            autoReminderMinutes: autoReminderMinutes,
             customOverrides: customOverrides,
             updatedAt: new Date().toISOString()
           };
@@ -471,6 +586,7 @@ export function handleSaveScheduledLiveTest() {
           resultPublishTime: resultPublishTime,
           targetBatch: targetBatch,
           disappearAfterMinutes: disappearAfterMinutes,
+          autoReminderMinutes: autoReminderMinutes,
           customOverrides: customOverrides,
           createdAt: new Date().toISOString()
         };
@@ -519,7 +635,7 @@ export function renderAdminLiveTestsTable() {
       const nowMs = Date.now();
       let html = `<div class="table-responsive"><table class="rp-admin-clean-table">
         <thead><tr>
-          <th>Category</th><th>Live Test Title</th><th>Target Batch</th><th>Window</th><th>Status</th><th>Result Mode</th><th>Actions</th>
+          <th>Category</th><th>Live Test Title &amp; Rule</th><th>Words / Strokes</th><th>Target Batch</th><th>Window</th><th>Status</th><th>Result Mode</th><th>Actions</th>
         </tr></thead><tbody>`;
       list.forEach(lt => {
         const sMs = new Date(lt.startTime).getTime();
@@ -540,9 +656,17 @@ export function renderAdminLiveTestsTable() {
           : ((lt.resultDisplayMode === 'custom_time' || lt.resultDisplayMode === 'custom') ? `${lt.resultPublishTime || '-'}` : 'Immediate');
         const batchLabel = (!lt.targetBatch || lt.targetBatch === 'ALL') ? 'All-India Open' : lt.targetBatch;
         const catLabel = lt.category === 'pitman' ? 'PITMAN BOOK' : (lt.category || 'TEST').toUpperCase();
+        const meta = _resolveLiveTestCardMeta(lt);
+        const metricText = String(lt.category || '').toLowerCase() === 'cbttest'
+          ? `${meta.questionCount > 0 ? `${meta.questionCount} Qs` : 'CBT Set'} · ${meta.totalMarks || 100}M`
+          : `${meta.wordCount.toLocaleString()} W · ${meta.strokeCount.toLocaleString()} Str`;
         html += `<tr>
           <td><span class="subtab-badge">${escapeHtml(catLabel)}</span></td>
-          <td><strong>${escapeHtml(lt.title)}</strong></td>
+          <td>
+            <strong>${escapeHtml(lt.title)}</strong>
+            <div style="font-size:10.5px; color:#4f46e5; font-weight:700; margin-top:2px;"><i class="fa-solid fa-scale-balanced"></i> ${escapeHtml(meta.evalRuleName)}</div>
+          </td>
+          <td class="mono-num" style="font-size:11.5px; font-weight:700;">${escapeHtml(metricText)}</td>
           <td>${escapeHtml(batchLabel)}</td>
           <td style="font-size:11.5px;">${new Date(lt.startTime).toLocaleString([], { month:'short', day:'numeric', hour:'2-digit', minute:'2-digit' })} → ${new Date(lt.endTime).toLocaleTimeString([], { hour:'2-digit', minute:'2-digit' })}</td>
           <td>${statusBadge}</td>
@@ -753,6 +877,60 @@ export function setDedicatedLiveTestsStatusFilter(status, btnEl) {
       renderDedicatedLiveTestsTab();
     }
 
+function _resolveLiveTestCardMeta(lt) {
+      const cat = String((lt && lt.category) || 'typingtest').toLowerCase();
+      const ov = (lt && lt.customOverrides) || {};
+      const allMats = (portalState.materialsData && portalState.materialsData.length > 0)
+        ? portalState.materialsData
+        : ((portalState.adminData && Array.isArray(portalState.adminData.materials)) ? portalState.adminData.materials : []);
+      const cbtList = (cat === 'cbttest' && typeof getAllAvailableCbtTests === 'function') ? getAllAvailableCbtTests() : [];
+      const foundMat = cat === 'cbttest'
+        ? cbtList.find(m => String(m.ID || m.id) === String(lt.materialId))
+        : allMats.find(m => String(m.ID || m.id) === String(lt.materialId));
+
+      const ruleKey = resolveLiveTestEvaluationRuleKey(lt);
+      const ruleObj = (ruleKey && portalState.allEvaluationRules && portalState.allEvaluationRules[ruleKey]) ? portalState.allEvaluationRules[ruleKey] : null;
+      const evalRuleName = (ruleObj && (ruleObj.examDisplayName || ruleObj.examTitle)) || (lt && lt.evalRuleKey) || 'Standard Exam Rule';
+      const evalDuration = (ruleObj && (ruleObj.timeLimit || ruleObj.durationMinutes)) || (cat === 'cbttest' ? 60 : 10);
+
+      let thumbUrl = '';
+      if (cat === 'pitman' && ov.pitmanImageUrl && _isLiveMediaUrlString(ov.pitmanImageUrl)) {
+        thumbUrl = typeof getUniversalUrl === 'function' ? getUniversalUrl(ov.pitmanImageUrl, 'image') : ov.pitmanImageUrl;
+      } else if (foundMat) {
+        const ext = _extractLiveMaterialDetails(foundMat, cat);
+        const rawThumbCandidate = foundMat.LogoUrl || foundMat.logoUrl || foundMat.thumbnailUrl || ext.thumbUrl || '';
+        thumbUrl = rawThumbCandidate
+          ? (typeof getUniversalUrl === 'function' ? getUniversalUrl(rawThumbCandidate, 'image') : rawThumbCandidate)
+          : (typeof getThumbnailUrl === 'function' ? getThumbnailUrl(foundMat) : '');
+      }
+      if (!thumbUrl) thumbUrl = './logo.png';
+
+      let activePassage = '';
+      if (cat !== 'cbttest') {
+        const basePassage = (ov.passageText && String(ov.passageText).trim())
+          ? String(ov.passageText).trim()
+          : (foundMat ? _extractLiveMaterialDetails(foundMat, cat).passage : '');
+        activePassage = basePassage;
+        if (cat === 'audio' && activePassage && (ov.wordFrom || ov.wordTo)) {
+          const allW = activePassage.split(/\s+/).filter(Boolean);
+          if (allW.length > 0) {
+            const fW = Math.max(1, Math.min(allW.length, Number(ov.wordFrom) || 1));
+            const tW = Math.max(fW, Math.min(allW.length, Number(ov.wordTo) || allW.length));
+            activePassage = allW.slice(fW - 1, tW).join(' ');
+          }
+        }
+      }
+
+      const wordCount = countMasterPassageWords(activePassage);
+      const strokeCount = countMasterPassageStrokes(activePassage);
+      const questionCount = (cat === 'cbttest' && foundMat)
+        ? (Array.isArray(foundMat.questions) ? foundMat.questions.length : (Number(foundMat.questionCount || foundMat.TotalQuestions || 0) || 0))
+        : 0;
+      const totalMarks = (ruleObj && ruleObj.totalMarks) || (foundMat && foundMat.totalMarks) || 100;
+
+      return { thumbUrl, wordCount, strokeCount, questionCount, totalMarks, evalRuleName, evalDuration };
+    }
+
 export function renderDedicatedLiveTestsTab() {
       const grid = document.getElementById('dedicated-livetests-grid');
       if (!grid) return;
@@ -799,7 +977,11 @@ export function renderDedicatedLiveTestsTab() {
         if (statusFilter === 'UPCOMING' && !isUp) return false;
         if (statusFilter === 'ENDED' && !isEnded) return false;
         if (catFilter !== 'ALL' && String(lt.category || '').toLowerCase() !== catFilter.toLowerCase()) return false;
-        if (searchQ && !String(lt.title || '').toLowerCase().includes(searchQ) && !String(lt.category || '').toLowerCase().includes(searchQ) && !String(lt.targetBatch || '').toLowerCase().includes(searchQ)) return false;
+        if (searchQ) {
+          const meta = _resolveLiveTestCardMeta(lt);
+          const hay = `${lt.title || ''} ${lt.category || ''} ${lt.targetBatch || ''} ${meta.evalRuleName || ''}`.toLowerCase();
+          if (!hay.includes(searchQ)) return false;
+        }
         return true;
       });
 
@@ -818,20 +1000,22 @@ export function renderDedicatedLiveTestsTab() {
         const eMs = new Date(lt.endTime).getTime();
         const isLive = nowMs >= sMs && nowMs < eMs;
         const isUp = nowMs < sMs;
+        const catLow = String(lt.category || '').toLowerCase();
         const catMeta = {
-          audio: { label: 'Audio Dictation', icon: 'fa-microphone-lines', color: '#4f46e5' },
-          pitman: { label: 'Pitman Book', icon: 'fa-feather-pointed', color: '#0d9488' },
-          typingtest: { label: 'Skill Typing', icon: 'fa-keyboard', color: '#0284c7' },
-          cbttest: { label: 'CBT Mock Exam', icon: 'fa-desktop', color: '#7c3aed' }
-        }[String(lt.category || '').toLowerCase()] || { label: 'Live Test', icon: 'fa-tower-broadcast', color: '#2563eb' };
+          audio: { label: 'Audio Dictation', icon: 'fa-microphone-lines', color: '#4f46e5', bg: 'linear-gradient(135deg,#312e81,#0284c7)' },
+          pitman: { label: 'Pitman Book', icon: 'fa-feather-pointed', color: '#0d9488', bg: 'linear-gradient(135deg,#134e4a,#7c3aed)' },
+          typingtest: { label: 'Skill Typing', icon: 'fa-keyboard', color: '#059669', bg: 'linear-gradient(135deg,#065f46,#0284c7)' },
+          cbttest: { label: 'CBT Mock Exam', icon: 'fa-desktop', color: '#7c3aed', bg: 'linear-gradient(135deg,#4c1d95,#e11d48)' }
+        }[catLow] || { label: 'Live Test', icon: 'fa-tower-broadcast', color: '#2563eb', bg: 'linear-gradient(135deg,#1e3a8a,#0d9488)' };
 
+        const meta = _resolveLiveTestCardMeta(lt);
         const announceState = getLiveTestResultAnnouncementState(lt);
         let statusHtml = '';
         let actionHtml = '';
         if (isLive) {
           const secsLeft = Math.max(0, Math.floor((eMs - nowMs) / 1000));
           const leftLabel = formatLiveTestCountdown(secsLeft);
-          statusHtml = `<span class="mono-num" style="color:#dc2626; font-weight:800; font-size:12px;"><i class="fa-solid fa-circle fa-beat-fade" style="font-size:8px;"></i> LIVE NOW • ${leftLabel} left</span>`;
+          statusHtml = `<span class="mono-num" style="color:#dc2626; font-weight:800; font-size:11.5px;"><i class="fa-solid fa-circle fa-beat-fade" style="font-size:8px;"></i> LIVE • ${leftLabel}</span>`;
           actionHtml = `
             <button type="button" class="btn btn-danger btn-sm" onclick="launchScheduledLiveTest('${lt.id}')"><i class="fa-solid fa-bolt"></i> Start Live Test</button>
             ${announceState.announced
@@ -841,30 +1025,50 @@ export function renderDedicatedLiveTestsTab() {
         } else if (isUp) {
           const secsUntil = Math.max(1, Math.floor((sMs - nowMs) / 1000));
           const untilLabel = formatLiveTestCountdown(secsUntil);
-          statusHtml = `<span class="mono-num" style="color:#d97706; font-weight:700; font-size:12px;">⏳ Starts in ${untilLabel}</span>`;
+          statusHtml = `<span class="mono-num" style="color:#d97706; font-weight:700; font-size:11.5px;">⏳ Starts in ${untilLabel}</span>`;
           actionHtml = `<button type="button" class="btn btn-primary btn-sm" style="background:#d97706; border-color:#d97706;" onclick="openLiveBatchContestLobby('${lt.id}')"><i class="fa-solid fa-hourglass-start"></i> Enter Countdown Lobby</button>`;
         } else {
-          statusHtml = `<span style="color:var(--text-muted); font-weight:700; font-size:12px;">🛑 Window Closed</span>`;
+          statusHtml = `<span style="color:var(--text-muted); font-weight:700; font-size:11.5px;">🛑 Window Closed</span>`;
           actionHtml = announceState.announced
             ? `<button type="button" class="btn btn-primary btn-sm" style="background:#059669; border-color:#059669;" onclick="openLiveBatchMeritListModal('${lt.id}')"><i class="fa-solid fa-trophy"></i> View Live Test Ranks</button>`
             : `<button type="button" class="btn btn-secondary btn-sm" onclick="openLiveBatchMeritListModal('${lt.id}')"><i class="fa-solid fa-clock"></i> Result Pending (${escapeHtml(announceState.publishTimeLabel)})</button>`;
         }
 
         const batchText = (!lt.targetBatch || lt.targetBatch === 'ALL') ? 'All-India Open' : `Batch: ${lt.targetBatch}`;
+        const metricsHtml = catLow === 'cbttest'
+          ? `
+            <span class="mono-num" style="display:inline-flex; align-items:center; gap:4px; padding:3px 8px; border-radius:7px; background:rgba(124,58,237,0.1); color:#7c3aed; font-size:11px; font-weight:800;"><i class="fa-solid fa-list-ol"></i> ${meta.questionCount > 0 ? `${meta.questionCount} Questions` : 'CBT MCQ Set'}</span>
+            <span class="mono-num" style="display:inline-flex; align-items:center; gap:4px; padding:3px 8px; border-radius:7px; background:rgba(5,150,105,0.1); color:#059669; font-size:11px; font-weight:800;"><i class="fa-solid fa-award"></i> ${meta.totalMarks} Marks · ${meta.evalDuration}m</span>
+          `
+          : `
+            <span class="mono-num" style="display:inline-flex; align-items:center; gap:4px; padding:3px 8px; border-radius:7px; background:rgba(37,99,235,0.1); color:#2563eb; font-size:11px; font-weight:800;"><i class="fa-solid fa-file-word"></i> ${meta.wordCount.toLocaleString()} Words</span>
+            <span class="mono-num" style="display:inline-flex; align-items:center; gap:4px; padding:3px 8px; border-radius:7px; background:rgba(13,148,136,0.1); color:#0d9488; font-size:11px; font-weight:800;"><i class="fa-solid fa-keyboard"></i> ${meta.strokeCount.toLocaleString()} Strokes</span>
+          `;
+
         return `
-          <div style="background:var(--surface); border:1px solid ${isLive ? 'rgba(220,38,38,0.45)' : 'var(--border)'}; border-top:3px solid ${isLive ? '#dc2626' : catMeta.color}; border-radius:12px; padding:16px; display:flex; flex-direction:column; gap:10px; justify-content:space-between;">
+          <div style="background:var(--surface); border:1px solid ${isLive ? 'rgba(220,38,38,0.45)' : 'var(--border)'}; border-top:3px solid ${isLive ? '#dc2626' : catMeta.color}; border-radius:14px; overflow:hidden; display:flex; flex-direction:column; justify-content:space-between; box-shadow:var(--shadow-sm);">
             <div>
-              <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:8px;">
-                <span style="font-size:11px; font-weight:800; color:${catMeta.color}; text-transform:uppercase; letter-spacing:0.04em;"><i class="fa-solid ${catMeta.icon}"></i> ${catMeta.label}</span>
-                ${statusHtml}
+              <div style="position:relative; height:118px; width:100%; background:${catMeta.bg}; overflow:hidden; border-bottom:1px solid var(--border);">
+                <img src="${escapeHtml(meta.thumbUrl)}" alt="${escapeHtml(lt.title)}" referrerpolicy="no-referrer" style="width:100%; height:100%; object-fit:cover; display:block;" onerror="this.onerror=null; this.src='./logo.png'; this.style.objectFit='contain'; this.style.padding='16px';">
+                <span style="position:absolute; top:8px; left:8px; background:rgba(15,23,42,0.82); color:#fff; font-size:10.5px; font-weight:800; padding:3px 8px; border-radius:7px; backdrop-filter:blur(4px);"><i class="fa-solid ${catMeta.icon}"></i> ${catMeta.label}</span>
+                <span style="position:absolute; bottom:8px; right:8px; background:rgba(15,23,42,0.84); color:#fde68a; font-size:10.5px; font-weight:800; padding:3px 8px; border-radius:7px; backdrop-filter:blur(4px); max-width:85%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;"><i class="fa-solid fa-scale-balanced"></i> ${escapeHtml(meta.evalRuleName)}</span>
               </div>
-              <h3 style="margin:0 0 6px; font-size:15px; font-weight:800; color:var(--secondary); line-height:1.35;">${escapeHtml(lt.title)}</h3>
-              <div style="font-size:12px; color:var(--text-muted); display:flex; flex-direction:column; gap:3px;">
-                <span><i class="fa-solid fa-users" style="width:15px;"></i> ${escapeHtml(batchText)}</span>
-                <span><i class="fa-regular fa-clock" style="width:15px;"></i> ${new Date(sMs).toLocaleString([], { month:'short', day:'numeric', hour:'2-digit', minute:'2-digit' })} → ${new Date(eMs).toLocaleTimeString([], { hour:'2-digit', minute:'2-digit' })}</span>
+              <div style="padding:13px 14px 10px;">
+                <div style="display:flex; justify-content:space-between; align-items:center; gap:6px; margin-bottom:6px; flex-wrap:wrap;">
+                  ${statusHtml}
+                  <span style="font-size:11px; color:var(--text-muted); font-weight:700;"><i class="fa-solid fa-users"></i> ${escapeHtml(batchText)}</span>
+                </div>
+                <h3 style="margin:0 0 8px; font-size:14.5px; font-weight:800; color:var(--secondary); line-height:1.35;">${escapeHtml(lt.title)}</h3>
+                <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap; margin-bottom:8px;">
+                  <span style="display:inline-flex; align-items:center; gap:4px; padding:3px 8px; border-radius:7px; background:rgba(79,70,229,0.1); color:#4f46e5; font-size:11px; font-weight:800;"><i class="fa-solid fa-gavel"></i> Exam: ${escapeHtml(meta.evalRuleName)}</span>
+                  ${metricsHtml}
+                </div>
+                <div style="font-size:11.5px; color:var(--text-muted); display:flex; align-items:center; gap:6px;">
+                  <i class="fa-regular fa-clock"></i> ${new Date(sMs).toLocaleString([], { month:'short', day:'numeric', hour:'2-digit', minute:'2-digit' })} → ${new Date(eMs).toLocaleTimeString([], { hour:'2-digit', minute:'2-digit' })}
+                </div>
               </div>
             </div>
-            <div style="display:flex; gap:8px; flex-wrap:wrap; padding-top:8px; border-top:1px solid var(--border);">${actionHtml}</div>
+            <div style="display:flex; gap:8px; flex-wrap:wrap; padding:10px 14px; border-top:1px solid var(--border); background:var(--background);">${actionHtml}</div>
           </div>
         `;
       }).join('');
@@ -878,14 +1082,16 @@ export function renderLiveTestsEverywhere() {
         ? getUserAssignedBatch(portalState.currentUser.userId || portalState.currentUser.mobile, portalState.currentUser.batch || portalState.currentUser.Batch)
         : 'RP-Trail';
 
+      const myBatchSet = new Set(String(myBatch || 'RP-Trail').split(/[,;|]/).map(b => b.trim().toLowerCase()).filter(Boolean));
       const list = rawList.filter(lt => {
         const eMs = new Date(lt.endTime).getTime();
         const disMins = Number(lt.disappearAfterMinutes || 60);
         const disMs = eMs + (disMins * 60000);
         if (!isNaN(disMs) && nowMs > disMs) return false;
         if (isAdmin) return true;
-        if (!lt.targetBatch || lt.targetBatch === 'ALL') return true;
-        return lt.targetBatch === myBatch;
+        const tb = String(lt.targetBatch || 'ALL').trim();
+        if (!tb || tb.toUpperCase() === 'ALL') return true;
+        return myBatchSet.has(tb.toLowerCase());
       });
 
       const buildStripHtml = (items) => {
@@ -895,6 +1101,8 @@ export function renderLiveTestsEverywhere() {
           const eMs = new Date(lt.endTime).getTime();
           const isUpcoming = nowMs < sMs;
           const isLiveNow = nowMs >= sMs && nowMs < eMs;
+          const meta = _resolveLiveTestCardMeta(lt);
+          const catLow = String(lt.category || '').toLowerCase();
 
           const announceState = getLiveTestResultAnnouncementState(lt);
           let timeBadge = '';
@@ -915,15 +1123,25 @@ export function renderLiveTestsEverywhere() {
           }
 
           const batchText = (!lt.targetBatch || lt.targetBatch === 'ALL') ? 'All-India Open' : `Batch: ${lt.targetBatch}`;
+          const statSummary = catLow === 'cbttest'
+            ? `${meta.questionCount > 0 ? `${meta.questionCount} Qs` : 'CBT Set'} · ${meta.totalMarks} Marks`
+            : `${meta.wordCount.toLocaleString()} Words · ${meta.strokeCount.toLocaleString()} Strokes`;
           return `
-            <div style="background:var(--surface); border:1px solid ${isLiveNow ? 'rgba(220,38,38,0.45)' : 'var(--border)'}; border-left:4px solid ${isLiveNow ? '#dc2626' : (isUpcoming ? '#d97706' : '#64748b')}; border-radius:10px; padding:11px 14px; display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:10px;">
-              <div style="display:flex; flex-direction:column; gap:3px;">
-                <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
-                  <span class="subtab-badge">${escapeHtml((lt.category === 'pitman' ? 'PITMAN' : (lt.category || 'TEST')).toUpperCase())}</span>
-                  <strong style="font-size:13.5px; color:var(--secondary);">${escapeHtml(lt.title)}</strong>
-                  ${timeBadge}
+            <div style="background:var(--surface); border:1px solid ${isLiveNow ? 'rgba(220,38,38,0.45)' : 'var(--border)'}; border-left:4px solid ${isLiveNow ? '#dc2626' : (isUpcoming ? '#d97706' : '#64748b')}; border-radius:10px; padding:10px 12px; display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:10px;">
+              <div style="display:flex; align-items:center; gap:10px; min-width:0; flex:1;">
+                <img src="${escapeHtml(meta.thumbUrl)}" alt="${escapeHtml(lt.title)}" referrerpolicy="no-referrer" style="width:46px; height:46px; border-radius:8px; object-fit:cover; border:1px solid var(--border); flex-shrink:0; background:#fff;" onerror="this.onerror=null; this.src='./logo.png';">
+                <div style="display:flex; flex-direction:column; gap:3px; min-width:0;">
+                  <div style="display:flex; align-items:center; gap:7px; flex-wrap:wrap;">
+                    <span class="subtab-badge">${escapeHtml((lt.category === 'pitman' ? 'PITMAN' : (lt.category || 'TEST')).toUpperCase())}</span>
+                    <strong style="font-size:13.5px; color:var(--secondary);">${escapeHtml(lt.title)}</strong>
+                    ${timeBadge}
+                  </div>
+                  <div style="font-size:11.5px; color:var(--text-muted); display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+                    <span style="color:#4f46e5; font-weight:700;"><i class="fa-solid fa-scale-balanced"></i> ${escapeHtml(meta.evalRuleName)}</span>
+                    <span class="mono-num" style="font-weight:700;">• ${escapeHtml(statSummary)}</span>
+                    <span>• ${escapeHtml(batchText)} • ${new Date(sMs).toLocaleTimeString([], {hour:'2-digit', minute:'2-digit'})} → ${new Date(eMs).toLocaleTimeString([], {hour:'2-digit', minute:'2-digit'})}</span>
+                  </div>
                 </div>
-                <div style="font-size:11.5px; color:var(--text-muted);">${escapeHtml(batchText)} • ${new Date(sMs).toLocaleTimeString([], {hour:'2-digit', minute:'2-digit'})} → ${new Date(eMs).toLocaleTimeString([], {hour:'2-digit', minute:'2-digit'})}</div>
               </div>
               <div>${actionBtn}</div>
             </div>
@@ -960,25 +1178,302 @@ export function renderLiveTestsEverywhere() {
         renderDedicatedLiveTestsTab();
       }
 
-      // Keep Live Test countdown timers ticking live every 1 second whenever an active or upcoming test exists
+      // Run Automatic Pre-Exam Live Test Reminder Alerts (Dashboard + Global Floating Alert + Backend Sync)
+      try {
+        checkAndRenderLiveTestAutoReminders(list);
+      } catch (remErr) {}
+
+      // Keep Live Test countdown timers & pre-exam auto-reminders ticking every 1 second whenever an active or upcoming test exists
       const hasTickingTest = list.some(lt => {
         const eMs = new Date(lt.endTime).getTime();
         return !isNaN(eMs) && nowMs < eMs;
       });
       if (hasTickingTest && !window._rpLiveTestSecondTicker) {
         window._rpLiveTestSecondTicker = setInterval(() => {
-          const activeTabs = ['dashboard', 'livetests', 'audio', 'pitman', 'typingtest', 'cbttest'];
-          if (!portalState.currentUser || !activeTabs.includes(portalState.activeTab)) return;
+          const floatToast = document.getElementById('global-live-test-reminder-toast');
+          if (!portalState.currentUser) {
+            if (floatToast) { floatToast.style.display = 'none'; floatToast.innerHTML = ''; }
+            return;
+          }
           if (document.hidden) return;
           const modal = document.getElementById('active-test-modal');
-          if (modal && modal.style.display === 'flex') return;
-          renderLiveTestsEverywhere();
+          if (modal && modal.style.display === 'flex') {
+            if (floatToast && floatToast.style.display !== 'none') {
+              floatToast.style.display = 'none';
+            }
+            return;
+          }
+          const activeTabs = ['dashboard', 'livetests', 'audio', 'pitman', 'typingtest', 'cbttest'];
+          if (activeTabs.includes(portalState.activeTab)) {
+            renderLiveTestsEverywhere();
+          } else {
+            try { checkAndRenderLiveTestAutoReminders(); } catch (e) {}
+          }
         }, 1000);
       } else if (!hasTickingTest && window._rpLiveTestSecondTicker) {
         clearInterval(window._rpLiveTestSecondTicker);
         window._rpLiveTestSecondTicker = null;
       }
     }
+
+const _RP_DISMISSED_REMINDER_SESSION_KEY = 'rp_dismissed_live_reminders_v1';
+const _RP_TRIGGERED_REMINDER_LOCAL_KEY = 'rp_triggered_live_reminders_v1';
+const _RP_SERVER_DISPATCHED_REMINDERS = new Set();
+
+function _readJsonSetSafe(storage, key) {
+  try {
+    const raw = storage ? storage.getItem(key) : '';
+    const arr = raw ? JSON.parse(raw) : [];
+    return new Set(Array.isArray(arr) ? arr : []);
+  } catch (e) {
+    return new Set();
+  }
+}
+
+function _writeJsonSetSafe(storage, key, setObj, maxItems = 80) {
+  try {
+    if (!storage) return;
+    const arr = Array.from(setObj).slice(-maxItems);
+    storage.setItem(key, JSON.stringify(arr));
+  } catch (e) {}
+}
+
+export function playLiveTestReminderChime() {
+  try {
+    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+    if (!AudioCtx) return;
+    const ctx = new AudioCtx();
+    const now = ctx.currentTime;
+    [660, 880].forEach((freq, idx) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(freq, now + idx * 0.16);
+      gain.gain.setValueAtTime(0.0001, now + idx * 0.16);
+      gain.gain.exponentialRampToValueAtTime(0.11, now + idx * 0.16 + 0.03);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + idx * 0.16 + 0.24);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(now + idx * 0.16);
+      osc.stop(now + idx * 0.16 + 0.26);
+    });
+    setTimeout(() => { try { ctx.close(); } catch (e) {} }, 900);
+  } catch (e) {}
+}
+
+export function dismissLiveTestReminder(liveTestId, phase = 'upcoming') {
+  const cleanId = String(liveTestId || '').trim();
+  if (!cleanId) return;
+  const dismissed = _readJsonSetSafe(window.sessionStorage, _RP_DISMISSED_REMINDER_SESSION_KEY);
+  dismissed.add(`${cleanId}::${phase}`);
+  _writeJsonSetSafe(window.sessionStorage, _RP_DISMISSED_REMINDER_SESSION_KEY, dismissed);
+  try { checkAndRenderLiveTestAutoReminders(); } catch (e) {}
+}
+
+export function checkAndRenderLiveTestAutoReminders(preFilteredList = null) {
+  const dashBanner = document.getElementById('dashboard-live-test-reminder-banner');
+  const floatToast = document.getElementById('global-live-test-reminder-toast');
+  if (!portalState.currentUser) {
+    if (dashBanner) { dashBanner.style.display = 'none'; dashBanner.innerHTML = ''; }
+    if (floatToast) { floatToast.style.display = 'none'; floatToast.innerHTML = ''; }
+    return;
+  }
+
+  const nowMs = Date.now();
+  const isAdmin = ['admin', 'superadmin'].includes(String(portalState.currentUser.role || '').toLowerCase());
+  const uid = String(portalState.currentUser.userId || portalState.currentUser.email || '').trim();
+  const sessionToken = String(portalState.currentUser.sessionToken || '').trim();
+
+  let eligible = Array.isArray(preFilteredList) ? preFilteredList : null;
+  if (!eligible) {
+    const rawList = getScheduledLiveTestsList();
+    const myBatch = typeof getUserAssignedBatch === 'function'
+      ? getUserAssignedBatch(portalState.currentUser.userId || portalState.currentUser.mobile, portalState.currentUser.batch || portalState.currentUser.Batch)
+      : 'RP-Trail';
+    const myBatchSet = new Set(String(myBatch || 'RP-Trail').split(/[,;|]/).map(b => b.trim().toLowerCase()).filter(Boolean));
+    eligible = rawList.filter(lt => {
+      if (!lt || !lt.startTime || !lt.endTime) return false;
+      const eMs = new Date(lt.endTime).getTime();
+      if (isNaN(eMs) || nowMs >= eMs) return false;
+      if (isAdmin) return true;
+      const tb = String(lt.targetBatch || 'ALL').trim();
+      if (!tb || tb.toUpperCase() === 'ALL') return true;
+      return myBatchSet.has(tb.toLowerCase());
+    });
+  }
+
+  const dismissedSet = _readJsonSetSafe(window.sessionStorage, _RP_DISMISSED_REMINDER_SESSION_KEY);
+  const triggeredSet = _readJsonSetSafe(window.localStorage, _RP_TRIGGERED_REMINDER_LOCAL_KEY);
+
+  const urgentAlerts = [];
+  for (let i = 0; i < eligible.length; i++) {
+    const lt = eligible[i];
+    if (!lt || !lt.id || !lt.startTime || !lt.endTime) continue;
+    const remMins = lt.autoReminderMinutes !== undefined && lt.autoReminderMinutes !== null
+      ? Number(lt.autoReminderMinutes)
+      : 15;
+    if (!Number.isFinite(remMins) || remMins <= 0) continue;
+
+    const sMs = new Date(lt.startTime).getTime();
+    const eMs = new Date(lt.endTime).getTime();
+    if (isNaN(sMs) || isNaN(eMs) || nowMs >= eMs) continue;
+
+    const msUntilStart = sMs - nowMs;
+    const isWithinUpcomingWindow = msUntilStart > 0 && msUntilStart <= remMins * 60000;
+    const isJustStartedLive = msUntilStart <= 0 && (nowMs - sMs) <= 5 * 60000;
+    if (!isWithinUpcomingWindow && !isJustStartedLive) continue;
+
+    const phase = isJustStartedLive ? 'live_now' : 'upcoming';
+    const dismissKey = `${lt.id}::${phase}`;
+    const triggerKey = `${uid.toLowerCase()}::${lt.id}::${phase}`;
+
+    // Fire one-time alert toast + audio chime + optional browser Notification + backend dispatch
+    if (!triggeredSet.has(triggerKey)) {
+      triggeredSet.add(triggerKey);
+      _writeJsonSetSafe(window.localStorage, _RP_TRIGGERED_REMINDER_LOCAL_KEY, triggeredSet);
+      playLiveTestReminderChime();
+      const minsLeftLabel = Math.max(1, Math.ceil(msUntilStart / 60000));
+      if (phase === 'live_now') {
+        showToast(`🔴 Live Test Started: "${lt.title}" — Join Now!`);
+      } else {
+        showToast(`⏰ Live Test Reminder: "${lt.title}" starts in ${minsLeftLabel} min!`);
+      }
+      try {
+        if (typeof Notification !== 'undefined' && Notification.permission === 'granted') {
+          new Notification(phase === 'live_now' ? 'Live Test Started Now!' : 'Upcoming Live Test Reminder', {
+            body: phase === 'live_now'
+              ? `${lt.title} is LIVE now. Open RP Skill Portal to begin.`
+              : `${lt.title} starts in ${minsLeftLabel} minute(s). Enter the Countdown Lobby.`,
+            icon: './logo.png'
+          });
+        }
+      } catch (notifErr) {}
+
+      // Sync reminder dispatch cleanly with backend (Admin triggers optional batch Telegram alert once)
+      const serverKey = `${lt.id}::${remMins}m`;
+      if (!_RP_SERVER_DISPATCHED_REMINDERS.has(serverKey) && phase === 'upcoming') {
+        _RP_SERVER_DISPATCHED_REMINDERS.add(serverKey);
+        fetch('/api/live-test-reminders', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            ...(uid ? { 'x-rp-user-id': uid } : {}),
+            ...(sessionToken ? { 'x-rp-session-token': sessionToken } : {})
+          },
+          body: JSON.stringify({
+            liveTestId: lt.id,
+            title: lt.title,
+            category: lt.category,
+            targetBatch: lt.targetBatch || 'ALL',
+            minutesBefore: remMins,
+            startTime: new Date(sMs).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' }),
+            authUserId: uid,
+            authSessionToken: sessionToken,
+            dispatchTelegram: isAdmin
+          })
+        }).catch(() => {});
+      }
+    }
+
+    if (!dismissedSet.has(dismissKey)) {
+      urgentAlerts.push({
+        lt,
+        phase,
+        sMs,
+        eMs,
+        remMins,
+        secsUntilStart: Math.max(0, Math.floor(msUntilStart / 1000)),
+        secsLeftInExam: Math.max(0, Math.floor((eMs - nowMs) / 1000))
+      });
+    }
+  }
+
+  if (urgentAlerts.length === 0) {
+    if (dashBanner) { dashBanner.style.display = 'none'; dashBanner.innerHTML = ''; }
+    if (floatToast) { floatToast.style.display = 'none'; floatToast.innerHTML = ''; }
+    return;
+  }
+
+  urgentAlerts.sort((a, b) => {
+    if (a.phase !== b.phase) return a.phase === 'live_now' ? -1 : 1;
+    return a.sMs - b.sMs;
+  });
+
+  const buildAlertCardHtml = (alertObj, compact = false) => {
+    const { lt, phase, sMs, secsUntilStart, secsLeftInExam } = alertObj;
+    const isLive = phase === 'live_now';
+    const safeId = escapeHtml(lt.id).replace(/'/g, "\\'");
+    const safeTitle = escapeHtml(lt.title || 'Live Test');
+    const safeCat = escapeHtml((lt.category === 'pitman' ? 'PITMAN' : (lt.category || 'LIVE TEST')).toUpperCase());
+    const meta = typeof _resolveLiveTestCardMeta === 'function' ? _resolveLiveTestCardMeta(lt) : { evalRuleName: '' };
+    const safeRule = meta && meta.evalRuleName ? escapeHtml(meta.evalRuleName) : '';
+    const countdownText = isLive
+      ? `LIVE NOW · ${formatLiveTestCountdown(secsLeftInExam)} left`
+      : `Starts in ${formatLiveTestCountdown(secsUntilStart)}`;
+    const startClock = new Date(sMs).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    const primaryBtn = isLive
+      ? `<button type="button" class="btn btn-danger btn-sm rp-reminder-cta-btn" onclick="launchScheduledLiveTest('${safeId}')"><i class="fa-solid fa-bolt"></i> Start Exam Now</button>`
+      : `<button type="button" class="btn btn-primary btn-sm rp-reminder-cta-btn" onclick="openLiveBatchContestLobby('${safeId}')"><i class="fa-solid fa-hourglass-start"></i> Enter Countdown Lobby</button>`;
+
+    return `
+      <div class="rp-live-reminder-card ${isLive ? 'is-live-now' : 'is-upcoming'} ${compact ? 'is-compact' : ''}">
+        <div class="rp-live-reminder-left">
+          <span class="rp-live-reminder-bell" aria-hidden="true">
+            <i class="fa-solid ${isLive ? 'fa-tower-broadcast' : 'fa-bell'}"></i>
+          </span>
+          <div class="rp-live-reminder-copy">
+            <div class="rp-live-reminder-eyebrow">
+              <span class="rp-live-reminder-status-tag">${isLive ? 'LIVE EXAM STARTED' : 'AUTO-REMINDER ALERT'}</span>
+              <span class="rp-live-reminder-cat-tag">${safeCat}</span>
+              <span class="rp-live-reminder-timer mono-num">${countdownText}</span>
+            </div>
+            <div class="rp-live-reminder-title">${safeTitle}</div>
+            <div class="rp-live-reminder-meta">
+              ${safeRule ? `<span><i class="fa-solid fa-scale-balanced"></i> ${safeRule}</span><span>&middot;</span>` : ''}
+              <span>Starts at ${escapeHtml(startClock)}</span>
+            </div>
+          </div>
+        </div>
+        <div class="rp-live-reminder-actions">
+          ${primaryBtn}
+          <button type="button" class="btn btn-secondary btn-sm rp-reminder-dismiss-btn" onclick="dismissLiveTestReminder('${safeId}', '${phase}')" title="Dismiss Reminder" aria-label="Dismiss Reminder">
+            <i class="fa-solid fa-xmark"></i>
+          </button>
+        </div>
+      </div>
+    `;
+  };
+
+  if (dashBanner) {
+    dashBanner.style.display = 'flex';
+    dashBanner.style.flexDirection = 'column';
+    dashBanner.style.gap = '8px';
+    dashBanner.innerHTML = urgentAlerts.map(a => buildAlertCardHtml(a, false)).join('');
+  }
+
+  const activeModal = document.getElementById('active-test-modal');
+  const examInProgress = Boolean(activeModal && activeModal.style.display === 'flex');
+  const showFloating = Boolean(
+    floatToast &&
+    !examInProgress &&
+    portalState.activeTab !== 'dashboard' &&
+    portalState.activeTab !== 'livetests'
+  );
+  if (floatToast) {
+    if (showFloating) {
+      floatToast.style.display = 'block';
+      floatToast.innerHTML = buildAlertCardHtml(urgentAlerts[0], true);
+    } else {
+      floatToast.style.display = 'none';
+      floatToast.innerHTML = '';
+    }
+  }
+}
+
+window.dismissLiveTestReminder = dismissLiveTestReminder;
+window.checkAndRenderLiveTestAutoReminders = checkAndRenderLiveTestAutoReminders;
+window.playLiveTestReminderChime = playLiveTestReminderChime;
+
 
 function getLiveTestResultAnnouncementState(lt) {
       const nowMs = Date.now();
@@ -1047,31 +1542,28 @@ export function launchScheduledLiveTest(liveTestId) {
       const baseRuleObj = (resolvedRuleKey && portalState.allEvaluationRules && portalState.allEvaluationRules[resolvedRuleKey])
         ? portalState.allEvaluationRules[resolvedRuleKey]
         : null;
-      // Clone evaluation rule strictly for this Live Test — NEVER mutates portalState.allEvaluationRules!
+      // Requirement #4: Strictly enforce ALL parameters from the Selected Evaluation Rule!
+      // Only Audio Pre-Set Reading Time (when configured on the Live Test page) adjusts readingTimeMinutes.
+      const isAudioLiveCat = String(lt.category || '').toLowerCase() === 'audio';
       const clonedRule = baseRuleObj ? {
         ...baseRuleObj,
-        ...(ov.timeLimit ? { timeLimit: Number(ov.timeLimit), durationMinutes: Number(ov.timeLimit) } : {}),
-        ...(ov.initialWords ? { initialWords: Number(ov.initialWords), initialWordsMode: 'custom' } : {}),
-        ...(ov.wordCountRule ? { wordCountRule: ov.wordCountRule } : {}),
-        ...(ov.passingAccuracy ? { passingAccuracy: Number(ov.passingAccuracy) } : {}),
-        ...(ov.backspaceMode ? { backspaceMode: ov.backspaceMode } : {}),
-        ...(ov.highlightMode ? { highlightMode: ov.highlightMode } : {}),
-        ...(ov.readingTimeMinutes !== null && ov.readingTimeMinutes !== undefined ? { readingTimeMinutes: Number(ov.readingTimeMinutes) } : {}),
-        ...(ov.fullMistakeWeight !== null && ov.fullMistakeWeight !== undefined ? { fullMistakeWeight: Number(ov.fullMistakeWeight) } : {}),
-        ...(ov.halfMistakeWeight !== null && ov.halfMistakeWeight !== undefined ? { halfMistakeWeight: Number(ov.halfMistakeWeight) } : {}),
-        ...(ov.cbtPositiveMarks ? { positiveMarks: Number(ov.cbtPositiveMarks) } : {}),
-        ...(ov.cbtNegativeMarks !== null && ov.cbtNegativeMarks !== undefined ? { negativeMarks: Number(ov.cbtNegativeMarks) } : {}),
-        ...(ov.cbtTimerMode ? { cbtTimerMode: ov.cbtTimerMode } : {})
+        ...(isAudioLiveCat && ov.readingTimeMinutes !== null && ov.readingTimeMinutes !== undefined && String(ov.readingTimeMinutes) !== ''
+          ? { readingTimeMinutes: Number(ov.readingTimeMinutes) }
+          : {})
       } : null;
 
-      const cloneMaterialWithOverrides = (origMat, isAudioMat = false) => {
+      const cloneMaterialWithOverrides = (origMat, catKind = 'typingtest') => {
         if (!origMat) return null;
         const cloned = { ...origMat };
+        const normKind = String(catKind || origMat.Type || '').toLowerCase();
+        if (normKind === 'pitman' && ov.pitmanImageUrl && String(ov.pitmanImageUrl).trim()) {
+          cloned.ThumbnailUrl = String(ov.pitmanImageUrl).trim();
+        }
         if (ov.passageText && String(ov.passageText).trim()) {
-          if (isAudioMat) {
-            if (cloned.ThumbnailUrl && !String(cloned.ThumbnailUrl).startsWith('http')) {
+          if (normKind === 'audio') {
+            if (cloned.ThumbnailUrl && !_isLiveMediaUrlString(cloned.ThumbnailUrl)) {
               cloned.ThumbnailUrl = ov.passageText;
-            } else if (!String(cloned.ContentOrUrl || '').startsWith('http')) {
+            } else if (!_isLiveMediaUrlString(cloned.ContentOrUrl)) {
               cloned.ContentOrUrl = ov.passageText;
             } else {
               cloned.ThumbnailUrl = ov.passageText;
@@ -1079,13 +1571,6 @@ export function launchScheduledLiveTest(liveTestId) {
           } else {
             cloned.ContentOrUrl = ov.passageText;
           }
-        }
-        // Apply Word Range slice to cloned typing/pitman material if configured
-        if (!isAudioMat && (ov.wordFrom || ov.wordTo) && cloned.ContentOrUrl && !String(cloned.ContentOrUrl).startsWith('http')) {
-          const allW = String(cloned.ContentOrUrl).trim().split(/\s+/).filter(Boolean);
-          const fW = Math.max(1, Math.min(allW.length || 1, Number(ov.wordFrom) || 1));
-          const tW = Math.max(fW, Math.min(allW.length || fW, Number(ov.wordTo) || allW.length));
-          cloned.ContentOrUrl = allW.slice(fW - 1, tW).join(' ');
         }
         return cloned;
       };
@@ -1113,7 +1598,7 @@ export function launchScheduledLiveTest(liveTestId) {
         }
         if (resolvedRuleKey && clonedRule) {
           window.currentExamRules = clonedRule;
-          startPitmanTest(cloneMaterialWithOverrides(foundPitman, false), resolvedRuleKey);
+          startPitmanTest(cloneMaterialWithOverrides(foundPitman, 'pitman'), resolvedRuleKey);
         } else {
           showToast('No evaluation rule is configured for this Live Pitman Test yet.', 'warning');
         }
@@ -1126,7 +1611,7 @@ export function launchScheduledLiveTest(liveTestId) {
           showToast('No audio dictation material has been uploaded for this live test yet.', 'warning');
           return;
         }
-        const liveAudioClone = cloneMaterialWithOverrides(foundAudio, true);
+        const liveAudioClone = cloneMaterialWithOverrides(foundAudio, 'audio');
         startAudioDictationTestById(foundAudio.ID, liveAudioClone);
       } else {
         window.lastOriginTabBeforeTest = portalState.activeTab === 'livetests' ? 'livetests' : 'typingtest';
@@ -1141,7 +1626,7 @@ export function launchScheduledLiveTest(liveTestId) {
           portalState.selectedTypingExam = clonedRule.examDisplayName || clonedRule.examTitle || resolvedRuleKey.replace(/^typingtest_/, '');
           window.currentExamRules = clonedRule;
         }
-        startTypingExam(cloneMaterialWithOverrides(foundPassage, false), resolvedRuleKey, clonedRule);
+        startTypingExam(cloneMaterialWithOverrides(foundPassage, 'typingtest'), resolvedRuleKey, clonedRule);
       }
     }
 
@@ -3177,16 +3662,31 @@ export function renderAdminEvaluationRulesTable() {
           ? (Array.isArray(rule.cbtSectionGroups) && rule.cbtSectionGroups.length > 0 ? `${rule.cbtSectionGroups.length} Sec Group(s)` : 'Standard Sections')
           : `-${rule.deductVerbForm !== undefined ? rule.deductVerbForm : (rule.deductVerb !== undefined ? rule.deductVerb : 0.5)}`;
 
+        const safeRowId = `adm-eval-full-row-${String(key || '').replace(/[^a-zA-Z0-9_-]/g, '_')}`;
+        const safeKeyArg = String(key || '').replace(/\\/g, '\\\\').replace(/'/g, "\\'");
+        const fullDetailsHtml = typeof buildCompleteRuleDetailsGridHtml === 'function'
+          ? buildCompleteRuleDetailsGridHtml(key, rule)
+          : '';
         html += `<tr>
-          <td><strong>${key || '-'}</strong>${rule.examDisplayName ? `<div style="font-size:10.5px;color:var(--text-muted);">${rule.examDisplayName}</div>` : ''}</td>
+          <td><strong>${escapeHtml(key || '-')}</strong>${rule.examDisplayName ? `<div style="font-size:10.5px;color:var(--text-muted);">${escapeHtml(rule.examDisplayName)}</div>` : ''}</td>
           <td>${wordRuleDisplay}</td>
           <td>${minTimeSec}s / ${initWordsLabel}</td>
           <td>${rule.totalMarks || 100} / <strong>${unifiedPass}%</strong> (Pass: ${rule.passingMarks ?? unifiedPass})</td>
           <td>${verbDed}</td>
           <td><span class="role-badge" style="background:${isCbtRule ? '#0284c7' : (rule.backspaceMode === 'off' ? 'var(--danger)' : (rule.backspaceMode === 'limited' || rule.backspaceMode === 'until_space' ? '#f59e0b' : 'var(--success)'))}">${bsDisplay}</span></td>
           <td>
-            <button class="btn btn-primary btn-sm" onclick="loadSpecificSavedRule('${key}')">Edit</button>
-            <button class="btn btn-danger btn-sm" onclick="deleteEvaluationRuleByKey('${key}')">Delete</button>
+            <div style="display:flex; gap:5px; flex-wrap:wrap;">
+              <button type="button" class="btn btn-secondary btn-sm" onclick="window.toggleAdminEvalRulePreviewRow && window.toggleAdminEvalRulePreviewRow('${safeRowId}')"><i class="fa-solid fa-eye"></i> Full Rule</button>
+              <button type="button" class="btn btn-primary btn-sm" onclick="loadSpecificSavedRule('${safeKeyArg}')">Edit</button>
+              <button type="button" class="btn btn-danger btn-sm" onclick="deleteEvaluationRuleByKey('${safeKeyArg}')">Delete</button>
+            </div>
+          </td>
+        </tr>
+        <tr id="${safeRowId}" style="display:none; background:var(--background);">
+          <td colspan="7" style="padding:12px;">
+            <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(210px, 1fr)); gap:7px 14px; font-size:11.5px; color:var(--text); line-height:1.45;">
+              ${fullDetailsHtml}
+            </div>
           </td>
         </tr>`;
       });
@@ -3194,6 +3694,12 @@ export function renderAdminEvaluationRulesTable() {
       html += `</table>`;
       container.innerHTML = html;
     }
+
+window.toggleAdminEvalRulePreviewRow = function(rowId) {
+      const row = document.getElementById(rowId);
+      if (!row) return;
+      row.style.display = (row.style.display === 'none' || !row.style.display) ? 'table-row' : 'none';
+    };
 
 export function paginateEvalRules(direction) {
       const searchInput = document.getElementById('admin-search-eval-rules');
@@ -6787,7 +7293,7 @@ export function confirmExamAndStartTranscription(overrideRuleKey = '') {
       const item = portalState.pendingAudioDictationItem;
       const baseTitle = item ? item.Title : portalState.currentExamName;
       const prefixLabel = pendingTranscriptionSourceType === 'pitman' ? 'Pitman' : 'Audio Dictation';
-      window.lastOriginTabBeforeTest = pendingTranscriptionSourceType === 'pitman' ? 'pitman' : 'audio';
+      window.lastOriginTabBeforeTest = window.activeScheduledLiveTestObj ? 'livetests' : (pendingTranscriptionSourceType === 'pitman' ? 'pitman' : 'audio');
       window.isCountUpTimerMode = false;
       // 👉 REQUIREMENT #5: Store distinct Exam Rule Title and Passage Title
       window.currentActiveExamRuleTitle = ruleDisplay;

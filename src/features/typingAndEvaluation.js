@@ -1336,12 +1336,12 @@ export function startPitmanTestById(id) {
 
 export function startPitmanTest(item, overrideRuleKey) {
       const perms = checkMaterialAccessPermissions(item.AccessLevel, item);
-      if (!perms.canView) {
+      if (!perms.canView && !window.activeScheduledLiveTestObj) {
         showToast(`Access Denied: Restricted to ${perms.requiredRoleLabel}.`);
         return;
       }
 
-      window.lastOriginTabBeforeTest = 'pitman';
+      window.lastOriginTabBeforeTest = window.activeScheduledLiveTestObj ? 'livetests' : 'pitman';
       window.isCountUpTimerMode = false;
       window.showingCompletePassageOverride = false;
       portalState.pendingAudioDictationItem = item;

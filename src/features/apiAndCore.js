@@ -4138,7 +4138,7 @@ window.loadUserHistoryServerPage = async function (resetCursor = true) {
       const moreBtn = document.getElementById('btn-user-history-load-more');
       if (moreBtn) moreBtn.style.display = res.hasMore ? 'inline-flex' : 'none';
       if (typeof renderTestHistoryTable === 'function') renderTestHistoryTable();
-      safeNotify(`Loaded ${ownRows.length} history record${ownRows.length === 1 ? '' : 's'} from Google Sheets.`);
+      safeNotify('All Material Loaded');
     }
   };
 
@@ -4386,11 +4386,10 @@ window.renderStaticStreamDoneFooter = function (anchorId, count, labelSingular, 
       footer.innerHTML = '';
       return;
     }
-    const unit = n === 1 ? (labelSingular || 'record') : ((labelSingular || 'record') + 's');
     footer.style.display = 'flex';
     footer.className = 'rp-stream-status-footer is-done';
     footer.innerHTML = `
-      <span class="rp-stream-status-text"><i class="fa-solid fa-circle-check" style="color:var(--success);"></i> <span class="mono-num">${n} ${escapeHtml(unit)} loaded</span></span>
+      <span class="rp-stream-status-text"><i class="fa-solid fa-circle-check" style="color:var(--success);"></i> <span>All Material Loaded</span></span>
       ${typeof onStreamRefresh === 'function' ? `<button type="button" class="btn btn-secondary btn-sm rp-stream-retry-btn" style="padding:3px 9px; font-size:11px; min-height:26px;"><i class="fa-solid fa-arrows-rotate"></i> Refresh</button>` : ''}
     `;
     if (typeof onStreamRefresh === 'function') {
@@ -4420,16 +4419,14 @@ window.streamCollectionOneByOne = async function (opts) {
     _activeStreamTokens[key] = token;
 
     const footer = anchorId ? getOrCreateStreamFooterEl(anchorId, key) : null;
-    const setFooterLoading = (nextIndex, loadedCount, totalHint) => {
+    const setFooterLoading = (_nextIndex, _loadedCount, _totalHint) => {
       if (!footer || _activeStreamTokens[key] !== token) return;
       footer.style.display = 'flex';
       footer.className = 'rp-stream-status-footer is-loading';
-      const totalPart = (typeof totalHint === 'number' && totalHint > 0) ? ` of ${totalHint}` : '';
       footer.innerHTML = `
         <span class="rp-stream-status-text">
           <span class="mini-spin" style="display:inline-block; vertical-align:middle; margin-right:6px;"></span>
-          Loading ${escapeHtml(labelSingular)} <strong class="mono-num">${nextIndex}${totalPart}</strong>...
-          ${loadedCount > 0 ? `<span style="opacity:0.75; margin-left:6px;">(${loadedCount} shown)</span>` : ''}
+          Loading...
         </span>
       `;
     };
@@ -4437,18 +4434,16 @@ window.streamCollectionOneByOne = async function (opts) {
       if (!footer || _activeStreamTokens[key] !== token) return;
       const n = Number(loadedCount) || 0;
       if (n <= 0) {
-        // Container itself displays a clean empty state — never show duplicate "No more data (0 loaded)" banners
         footer.style.display = 'none';
         footer.innerHTML = '';
         return;
       }
       footer.style.display = 'flex';
       footer.className = 'rp-stream-status-footer is-done';
-      const unit = n === 1 ? labelSingular : (labelSingular + 's');
       footer.innerHTML = `
         <span class="rp-stream-status-text">
           <i class="fa-solid fa-circle-check" style="color:var(--success);"></i>
-          <span class="mono-num">${n} ${escapeHtml(unit)} loaded</span>
+          <span>All Material Loaded</span>
         </span>
       `;
     };
@@ -4458,10 +4453,10 @@ window.streamCollectionOneByOne = async function (opts) {
       footer.className = 'rp-stream-status-footer is-error';
       footer.innerHTML = `
         <span class="rp-stream-status-text" style="color:var(--danger);">
-          <i class="fa-solid fa-triangle-exclamation"></i> ${escapeHtml(msg || 'Could not load next record.')}
+          <i class="fa-solid fa-triangle-exclamation"></i> ${escapeHtml(msg || 'Could not load material.')}
         </span>
         <button type="button" class="btn btn-primary btn-sm rp-stream-retry-btn" style="padding:3px 10px; font-size:11px; min-height:26px;">
-          <i class="fa-solid fa-rotate-right"></i> Retry from #${resumeOffset + 1}
+          <i class="fa-solid fa-rotate-right"></i> Retry
         </button>
       `;
       const btn = footer.querySelector('.rp-stream-retry-btn');

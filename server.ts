@@ -1537,6 +1537,280 @@ async function startServer(): Promise<void> {
     res.json({ ok: true });
   });
 
+  // =========================================================================
+  // LIVE TEST AUTO-REMINDER & WEEKLY ERROR-TREND API ROUTES (CRASH-SAFE)
+  // =========================================================================
+  interface LiveTestReminderRecord {
+    key: string;
+    liveTestId: string;
+    title: string;
+    category: string;
+    targetBatch: string;
+    minutesBefore: number;
+    startTime: string;
+    dispatchedTelegram: boolean;
+    sentAtMs: number;
+    sentAt: string;
+  }
+
+  interface WeeklyErrorWordEntry {
+    word: string;
+    typed: string;
+    category: string;
+    sources: Array<'audio' | 'pitman' | 'typing'>;
+    weeklyCount: number;
+    lastMissedAtMs: number;
+    withinLast7Days: boolean;
+    mastered: boolean;
+  }
+
+  const LIVE_TEST_REMINDER_STORE = new Map<string, LiveTestReminderRecord>();
+  const WEEKLY_ERROR_TREND_STORE = new Map<string, { updatedAt: string; updatedAtMs: number; entries: WeeklyErrorWordEntry[] }>();
+  const MAX_REMINDER_RECORDS = 200;
+  const MAX_TREND_USERS = 400;
+
+  const sanitizeShortText = (val: unknown, maxLen: number): string =>
+    String(val ?? '').replace(/[<>]/g, '').replace(/[\u0000-\u001F\u007F]/g, '').trim().slice(0, maxLen);
+
+  const sanitizeTrendEntries = (raw: unknown): WeeklyErrorWordEntry[] => {
+    if (!Array.isArray(raw)) return [];
+    const nowMs = Date.now();
+    const sevenDaysMs = 7 * 24 * 60 * 60 * 1000;
+    const merged = new Map<string, WeeklyErrorWordEntry>();
+    for (let i = 0; i < raw.length && i < 200; i++) {
+      const item = raw[i] as Record<string, unknown> | null;
+      if (!item || typeof item !== 'object') continue;
+      const word = String(item.word ?? '').replace(/[^a-zA-Z0-9'\- ]/g, '').trim().slice(0, 48);
+      if (word.length < 2) continue;
+      const key = word.toLowerCase();
+      const countRaw = Number(item.weeklyCount ?? item.wrongCount ?? item.count ?? 1);
+      const weeklyCount = Number.isFinite(countRaw) ? Math.max(1, Math.min(9999, Math.round(countRaw))) : 1;
+      let lastMs = Number(item.lastMissedAtMs ?? item.updatedAtMs ?? 0);
+      if (!Number.isFinite(lastMs) || lastMs <= 0) {
+        const parsed = item.lastMissedAt ? Date.parse(String(item.lastMissedAt)) : NaN;
+        lastMs = Number.isFinite(parsed) && parsed > 0 ? parsed : nowMs;
+      }
+      const rawSrc = Array.isArray(item.sources)
+        ? item.sources
+        : (Array.isArray(item.sourceTypes) ? item.sourceTypes : [item.sourceType ?? 'audio']);
+      const srcSet = new Set<'audio' | 'pitman' | 'typing'>();
+      for (const s of rawSrc) {
+        const low = String(s ?? '').toLowerCase().trim();
+        if (low === 'audio' || low === 'pitman' || low === 'typing') srcSet.add(low);
+      }
+      if (srcSet.size === 0) srcSet.add('audio');
+      const existing = merged.get(key);
+      if (existing) {
+        existing.weeklyCount = Math.min(9999, existing.weeklyCount + weeklyCount);
+        existing.lastMissedAtMs = Math.max(existing.lastMissedAtMs, lastMs);
+        existing.withinLast7Days = (nowMs - existing.lastMissedAtMs) <= sevenDaysMs;
+        for (const s of srcSet) {
+          if (!existing.sources.includes(s)) existing.sources.push(s);
+        }
+        existing.mastered = Boolean(item.mastered);
+      } else {
+        merged.set(key, {
+          word,
+          typed: sanitizeShortText(item.typed, 48),
+          category: sanitizeShortText(item.category, 48),
+          sources: Array.from(srcSet),
+          weeklyCount,
+          lastMissedAtMs: lastMs,
+          withinLast7Days: (nowMs - lastMs) <= sevenDaysMs,
+          mastered: Boolean(item.mastered),
+        });
+      }
+    }
+    return Array.from(merged.values())
+      .sort((a, b) => {
+        if (a.withinLast7Days !== b.withinLast7Days) return a.withinLast7Days ? -1 : 1;
+        if (b.weeklyCount !== a.weeklyCount) return b.weeklyCount - a.weeklyCount;
+        return b.lastMissedAtMs - a.lastMissedAtMs;
+      })
+      .slice(0, 80);
+  };
+
+  const buildScopedUserKey = (userId: string, sessionToken: string): string => {
+    const cleanUid = userId.toLowerCase().trim();
+    const tokenHash = crypto.createHash('sha256').update(`${cleanUid}::${sessionToken}`).digest('hex').slice(0, 16);
+    return `${cleanUid}::${tokenHash}`;
+  };
+
+  const forwardGasActionSafe = async (action: string, payload: Record<string, unknown>): Promise<Record<string, unknown> | null> => {
+    const gasUrl = resolveGasEndpoint();
+    if (!gasUrl) return null;
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 14000);
+    try {
+      const resp = await fetch(gasUrl, {
+        method: 'POST',
+        redirect: 'follow',
+        headers: { 'Content-Type': 'text/plain;charset=utf-8', Accept: 'application/json' },
+        body: JSON.stringify({ action, payload }),
+        signal: controller.signal,
+      });
+      const text = await resp.text();
+      clearTimeout(timer);
+      const trimmed = text.trim();
+      if (!trimmed.startsWith('{')) return null;
+      return JSON.parse(trimmed) as Record<string, unknown>;
+    } catch {
+      clearTimeout(timer);
+      return null;
+    }
+  };
+
+  app.get('/api/live-test-reminders', (_req: Request, res: Response) => {
+    const nowMs = Date.now();
+    const maxAgeMs = 24 * 60 * 60 * 1000;
+    const active: LiveTestReminderRecord[] = [];
+    for (const [k, rec] of LIVE_TEST_REMINDER_STORE.entries()) {
+      if ((nowMs - rec.sentAtMs) > maxAgeMs) {
+        LIVE_TEST_REMINDER_STORE.delete(k);
+      } else {
+        active.push(rec);
+      }
+    }
+    active.sort((a, b) => b.sentAtMs - a.sentAtMs);
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({ success: true, reminders: active.slice(0, 60) });
+  });
+
+  app.post('/api/live-test-reminders', express.json({ limit: '128kb' }), async (req: Request, res: Response) => {
+    try {
+      const body = (req.body && typeof req.body === 'object') ? (req.body as Record<string, unknown>) : {};
+      const liveTestId = String(body.liveTestId ?? '').replace(/[^a-zA-Z0-9_.:-]/g, '').trim().slice(0, 80);
+      if (!liveTestId) {
+        res.status(400).json({ success: false, message: 'Valid liveTestId is required.' });
+        return;
+      }
+      const minutesBeforeRaw = Number(body.minutesBefore ?? 15);
+      const minutesBefore = Number.isFinite(minutesBeforeRaw) ? Math.max(1, Math.min(120, Math.round(minutesBeforeRaw))) : 15;
+      const key = `${liveTestId}::${minutesBefore}m`;
+      const existing = LIVE_TEST_REMINDER_STORE.get(key);
+      if (existing) {
+        res.json({ success: true, alreadySent: true, reminder: existing });
+        return;
+      }
+      const title = sanitizeShortText(body.title || 'Scheduled Live Test', 140);
+      const category = sanitizeShortText(body.category || 'LIVE TEST', 30).toUpperCase();
+      const targetBatch = sanitizeShortText(body.targetBatch || 'ALL', 80);
+      const startTime = sanitizeShortText(body.startTime || '', 64);
+      const authUserId = sanitizeShortText(body.authUserId || req.header('x-rp-user-id') || '', 80);
+      const authSessionToken = sanitizeShortText(body.authSessionToken || req.header('x-rp-session-token') || '', 180);
+
+      let dispatchedTelegram = false;
+      if (authUserId && authSessionToken && body.dispatchTelegram === true) {
+        const gasRes = await forwardGasActionSafe('dispatchLiveTestAutoReminder', {
+          authUserId,
+          authSessionToken,
+          liveTestId,
+          title,
+          category,
+          targetBatch,
+          minutesBefore,
+          startTime,
+        });
+        dispatchedTelegram = Boolean(gasRes && gasRes.dispatchedTelegram);
+      }
+
+      const record: LiveTestReminderRecord = {
+        key,
+        liveTestId,
+        title,
+        category,
+        targetBatch,
+        minutesBefore,
+        startTime,
+        dispatchedTelegram,
+        sentAtMs: Date.now(),
+        sentAt: new Date().toISOString(),
+      };
+      if (LIVE_TEST_REMINDER_STORE.size >= MAX_REMINDER_RECORDS) {
+        const oldestKey = LIVE_TEST_REMINDER_STORE.keys().next().value;
+        if (oldestKey) LIVE_TEST_REMINDER_STORE.delete(oldestKey);
+      }
+      LIVE_TEST_REMINDER_STORE.set(key, record);
+      res.setHeader('Cache-Control', 'no-store');
+      res.json({ success: true, alreadySent: false, dispatchedTelegram, reminder: record });
+    } catch {
+      res.status(500).json({ success: false, message: 'Unable to record live test reminder.' });
+    }
+  });
+
+  app.get('/api/weekly-error-trend', async (req: Request, res: Response) => {
+    try {
+      const userId = sanitizeShortText(req.header('x-rp-user-id') || req.query.userId || '', 80);
+      const sessionToken = sanitizeShortText(req.header('x-rp-session-token') || '', 180);
+      if (!userId || !sessionToken || userId.toUpperCase() === 'GUEST') {
+        res.status(401).json({ success: false, message: 'Authentication required.' });
+        return;
+      }
+      const scopedKey = buildScopedUserKey(userId, sessionToken);
+      const cached = WEEKLY_ERROR_TREND_STORE.get(scopedKey);
+      if (cached) {
+        res.setHeader('Cache-Control', 'no-store');
+        res.json({ success: true, weeklyErrorTrend: { userId, ...cached } });
+        return;
+      }
+      const gasRes = await forwardGasActionSafe('getWeeklyErrorTrend', {
+        userId,
+        authUserId: userId,
+        authSessionToken: sessionToken,
+      });
+      if (gasRes && gasRes.success && gasRes.weeklyErrorTrend && typeof gasRes.weeklyErrorTrend === 'object') {
+        const trendObj = gasRes.weeklyErrorTrend as { updatedAt?: string; entries?: unknown };
+        const cleanEntries = sanitizeTrendEntries(trendObj.entries);
+        const snap = { updatedAt: String(trendObj.updatedAt || new Date().toISOString()), updatedAtMs: Date.now(), entries: cleanEntries };
+        if (WEEKLY_ERROR_TREND_STORE.size >= MAX_TREND_USERS) {
+          const oldest = WEEKLY_ERROR_TREND_STORE.keys().next().value;
+          if (oldest) WEEKLY_ERROR_TREND_STORE.delete(oldest);
+        }
+        WEEKLY_ERROR_TREND_STORE.set(scopedKey, snap);
+        res.setHeader('Cache-Control', 'no-store');
+        res.json({ success: true, weeklyErrorTrend: { userId, ...snap } });
+        return;
+      }
+      res.setHeader('Cache-Control', 'no-store');
+      res.json({ success: true, weeklyErrorTrend: { userId, updatedAt: new Date().toISOString(), entries: [] } });
+    } catch {
+      res.status(500).json({ success: false, message: 'Unable to fetch weekly error trend.' });
+    }
+  });
+
+  app.post('/api/weekly-error-trend', express.json({ limit: '256kb' }), async (req: Request, res: Response) => {
+    try {
+      const body = (req.body && typeof req.body === 'object') ? (req.body as Record<string, unknown>) : {};
+      const userId = sanitizeShortText(req.header('x-rp-user-id') || body.userId || body.authUserId || '', 80);
+      const sessionToken = sanitizeShortText(req.header('x-rp-session-token') || body.authSessionToken || '', 180);
+      if (!userId || !sessionToken || userId.toUpperCase() === 'GUEST') {
+        res.status(401).json({ success: false, message: 'Authentication required.' });
+        return;
+      }
+      const entries = sanitizeTrendEntries(body.entries ?? body.words ?? []);
+      const snap = { updatedAt: new Date().toISOString(), updatedAtMs: Date.now(), entries };
+      const scopedKey = buildScopedUserKey(userId, sessionToken);
+      if (WEEKLY_ERROR_TREND_STORE.size >= MAX_TREND_USERS) {
+        const oldest = WEEKLY_ERROR_TREND_STORE.keys().next().value;
+        if (oldest) WEEKLY_ERROR_TREND_STORE.delete(oldest);
+      }
+      WEEKLY_ERROR_TREND_STORE.set(scopedKey, snap);
+
+      // Fire-and-forget cloud persistence to Apps Script so response is instant and non-blocking
+      forwardGasActionSafe('saveWeeklyErrorTrend', {
+        userId,
+        authUserId: userId,
+        authSessionToken: sessionToken,
+        entries,
+      }).catch(() => {});
+
+      res.setHeader('Cache-Control', 'no-store');
+      res.json({ success: true, weeklyErrorTrend: { userId, ...snap } });
+    } catch {
+      res.status(500).json({ success: false, message: 'Unable to save weekly error trend.' });
+    }
+  });
+
   app.get('/favicon.ico', (_req: Request, res: Response) => {
     const prodLogo = path.resolve(__dirname, 'dist', 'logo.png');
     const devLogo = path.resolve(__dirname, 'public', 'logo.png');

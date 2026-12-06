@@ -50,6 +50,8 @@
 
       <div id="dashboard-community-invites-banner" style="display: none; margin-bottom: 16px;"></div>
 
+      <div id="dashboard-live-test-reminder-banner" style="display: none; margin-bottom: 14px;" role="alert" aria-live="polite"></div>
+
       <div id="dashboard-live-tests-strip" style="display: none; margin-bottom: 18px;"></div>
 
       <div class="dashboard-welcome rp-saas-dash-hero">
@@ -187,9 +189,39 @@
         </div>
       </div>
 
-      <!-- SECTION 02: DAILY HOMEWORK & OFFICIAL NOTICE BOARD -->
+      <!-- SECTION 01B: WEEKLY ERROR-TREND SUMMARY (TOP REPEATED MISTAKE WORDS THIS WEEK) -->
       <div class="rp-dash-section-head">
-        <span class="rp-dash-section-kicker"><span class="rp-dash-section-num">02</span> Daily Homework &amp; Official Notice Board</span>
+        <span class="rp-dash-section-kicker"><span class="rp-dash-section-num">02</span> Weekly Error-Trend Summary &amp; Mistake Focus</span>
+        <span id="weekly-error-trend-sync-badge" class="rp-trend-window-tag"><i class="fa-regular fa-clock"></i> Last 7 Days</span>
+      </div>
+
+      <div class="card rp-weekly-trend-card" id="dashboard-weekly-error-trend-card" style="margin-bottom: 18px;">
+        <div class="rp-weekly-trend-head">
+          <div style="display: flex; align-items: center; gap: 11px; min-width: 0;">
+            <span class="rp-weekly-trend-ico" aria-hidden="true"><i class="fa-solid fa-chart-simple"></i></span>
+            <div style="min-width: 0;">
+              <h4 class="rp-weekly-trend-title">Top Repeated Mistake Words This Week</h4>
+              <p class="rp-weekly-trend-sub">Automatically tracks your most repeated errors across Audio Dictation, Pitman Shorthand &amp; Typing tests.</p>
+            </div>
+          </div>
+          <div class="rp-weekly-trend-actions">
+            <div class="rp-weekly-trend-filters" role="tablist" aria-label="Filter weekly mistake stream">
+              <button type="button" class="rp-trend-filter-btn active" data-stream="all" onclick="setWeeklyErrorTrendStream('all')">All</button>
+              <button type="button" class="rp-trend-filter-btn" data-stream="audio" onclick="setWeeklyErrorTrendStream('audio')">Audio</button>
+              <button type="button" class="rp-trend-filter-btn" data-stream="pitman" onclick="setWeeklyErrorTrendStream('pitman')">Pitman</button>
+              <button type="button" class="rp-trend-filter-btn" data-stream="typing" onclick="setWeeklyErrorTrendStream('typing')">Typing</button>
+            </div>
+            <button type="button" class="btn btn-primary btn-sm" style="white-space: nowrap;" onclick="launchWeeklyErrorTrendDrill()">
+              <i class="fa-solid fa-bolt"></i> Practice Weak Words
+            </button>
+          </div>
+        </div>
+        <div id="dashboard-weekly-error-trend-body"></div>
+      </div>
+
+      <!-- SECTION 03: DAILY HOMEWORK & OFFICIAL NOTICE BOARD -->
+      <div class="rp-dash-section-head">
+        <span class="rp-dash-section-kicker"><span class="rp-dash-section-num">03</span> Daily Homework &amp; Official Notice Board</span>
       </div>
 
       <div id="dashboard-homework-announcements-row" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr)); gap: 16px; margin-bottom: 18px; align-items: stretch;">

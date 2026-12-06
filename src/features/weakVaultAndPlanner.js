@@ -155,6 +155,12 @@ window.saveWeakOutlinesVault = function(list) {
             localStorage.setItem(scopedKey, JSON.stringify(tagged));
         } catch (e) {}
         window.renderDashboardWeakOutlinesVault();
+        if (typeof window.renderDashboardWeeklyErrorTrendSummary === 'function') {
+            window.renderDashboardWeeklyErrorTrendSummary();
+        }
+        if (typeof window.syncWeeklyErrorTrendToBackend === 'function') {
+            window.syncWeeklyErrorTrendToBackend(list);
+        }
         if (typeof syncUserCloudStateToBackend === 'function') syncUserCloudStateToBackend();
     };
 
@@ -193,6 +199,9 @@ window.recordWordsIntoWeakOutlinesVault = function(mistakeItems, sourceLabel, ex
             return window.classifyWeakWordSources({ category: item.category || sourceLabel || '' })[0] || 'audio';
         };
 
+        const nowMs = Date.now();
+        const nowIso = new Date(nowMs).toISOString();
+
         mistakeItems.forEach(item => {
             const cleanWord = String(item.word || '').replace(/[^a-zA-Z0-9'-]/g, '').trim();
             if (!cleanWord || cleanWord.length < 2) return;
@@ -210,6 +219,8 @@ window.recordWordsIntoWeakOutlinesVault = function(mistakeItems, sourceLabel, ex
                 existing.sourceType = srcTag;
                 existing.sourceTypes = Array.from(mergedSources);
                 existing.lastSeen = item.lastSeen || todayStr;
+                existing.lastMissedAt = nowIso;
+                existing.lastMissedAtMs = nowMs;
                 existing.mastered = false;
                 existing.ownerUserId = uid;
             } else {
@@ -223,6 +234,8 @@ window.recordWordsIntoWeakOutlinesVault = function(mistakeItems, sourceLabel, ex
                     wrongCount: 1,
                     correctCount: 0,
                     lastSeen: item.lastSeen || todayStr,
+                    lastMissedAt: nowIso,
+                    lastMissedAtMs: nowMs,
                     mastered: false,
                     ownerUserId: uid
                 });
@@ -230,6 +243,329 @@ window.recordWordsIntoWeakOutlinesVault = function(mistakeItems, sourceLabel, ex
         });
         window.saveWeakOutlinesVault(vault);
     };
+
+// ============================================================================
+// WEEKLY ERROR-TREND SUMMARY (FRONTEND + BACKEND SYNC FOR STUDENT DASHBOARD)
+// ============================================================================
+
+let _weeklyTrendSyncTimer = null;
+let _weeklyTrendFetchedUid = '';
+let _weeklyTrendServerEntries = [];
+let _weeklyTrendActiveStream = 'all';
+
+function _parseItemTimestampMs(item) {
+    if (!item || typeof item !== 'object') return 0;
+    const direct = Number(item.lastMissedAtMs || item.updatedAtMs || 0);
+    if (Number.isFinite(direct) && direct > 0) return direct;
+    if (item.lastMissedAt) {
+        const parsed = Date.parse(String(item.lastMissedAt));
+        if (Number.isFinite(parsed) && parsed > 0) return parsed;
+    }
+    return 0;
+}
+
+window.syncWeeklyErrorTrendToBackend = function(vaultList) {
+    try {
+        const cu = portalState.currentUser || window.currentUser;
+        if (!cu) return;
+        const uid = String(cu.userId || cu.email || '').trim();
+        const sessionToken = String(cu.sessionToken || '').trim();
+        if (!uid || !sessionToken || uid.toUpperCase() === 'GUEST') return;
+        const items = Array.isArray(vaultList) ? vaultList : window.getWeakOutlinesVault();
+        const payloadEntries = items.slice(0, 80).map(item => ({
+            word: String(item.word || '').trim(),
+            typed: String(item.typed || '').trim(),
+            category: String(item.category || '').trim(),
+            sources: window.classifyWeakWordSources(item),
+            weeklyCount: Math.max(1, Number(item.wrongCount ?? item.count) || 1),
+            lastMissedAtMs: _parseItemTimestampMs(item) || Date.now(),
+            mastered: Boolean(item.mastered)
+        })).filter(e => e.word.length >= 2);
+
+        if (_weeklyTrendSyncTimer) clearTimeout(_weeklyTrendSyncTimer);
+        _weeklyTrendSyncTimer = setTimeout(() => {
+            _weeklyTrendSyncTimer = null;
+            fetch('/api/weekly-error-trend', {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'x-rp-user-id': uid,
+                    'x-rp-session-token': sessionToken
+                },
+                body: JSON.stringify({
+                    userId: uid,
+                    authUserId: uid,
+                    authSessionToken: sessionToken,
+                    entries: payloadEntries
+                })
+            }).catch(() => {});
+        }, 900);
+    } catch (e) {}
+};
+
+window.fetchWeeklyErrorTrendFromBackendOnce = function() {
+    try {
+        const cu = portalState.currentUser || window.currentUser;
+        if (!cu) {
+            _weeklyTrendFetchedUid = '';
+            _weeklyTrendServerEntries = [];
+            return;
+        }
+        const uid = String(cu.userId || cu.email || '').trim();
+        const sessionToken = String(cu.sessionToken || '').trim();
+        if (!uid || !sessionToken || uid.toUpperCase() === 'GUEST') {
+            _weeklyTrendFetchedUid = '';
+            _weeklyTrendServerEntries = [];
+            return;
+        }
+        const lowerUid = uid.toLowerCase();
+        if (_weeklyTrendFetchedUid === lowerUid) return;
+        _weeklyTrendFetchedUid = lowerUid;
+        _weeklyTrendServerEntries = [];
+
+        fetch(`/api/weekly-error-trend?userId=${encodeURIComponent(uid)}`, {
+            method: 'GET',
+            headers: {
+                'x-rp-user-id': uid,
+                'x-rp-session-token': sessionToken
+            }
+        })
+            .then(r => (r.ok ? r.json() : null))
+            .then(data => {
+                if (_weeklyTrendFetchedUid !== lowerUid) return;
+                if (data && data.success && data.weeklyErrorTrend && Array.isArray(data.weeklyErrorTrend.entries)) {
+                    _weeklyTrendServerEntries = data.weeklyErrorTrend.entries;
+                    if (typeof window.renderDashboardWeeklyErrorTrendSummary === 'function') {
+                        window.renderDashboardWeeklyErrorTrendSummary(true);
+                    }
+                }
+            })
+            .catch(() => {});
+    } catch (e) {}
+};
+
+export function setWeeklyErrorTrendStream(stream) {
+    const allowed = ['all', 'audio', 'pitman', 'typing'];
+    _weeklyTrendActiveStream = allowed.includes(stream) ? stream : 'all';
+    document.querySelectorAll('#dashboard-weekly-error-trend-card .rp-trend-filter-btn').forEach(btn => {
+        btn.classList.toggle('active', btn.getAttribute('data-stream') === _weeklyTrendActiveStream);
+    });
+    renderDashboardWeeklyErrorTrendSummary(true);
+}
+
+export function launchWeeklyErrorTrendDrill(focusWord = '') {
+    const cleanFocus = String(focusWord || '').trim();
+    if (cleanFocus) {
+        if (typeof window.navigateTo === 'function') {
+            window.navigateTo('weak-vault', true, true);
+        }
+        setTimeout(() => {
+            if (typeof window.setWeakVaultSourceTab === 'function') {
+                window.setWeakVaultSourceTab(_weeklyTrendActiveStream || 'all');
+            }
+            const searchEl = document.getElementById('weak-vault-search-input');
+            if (searchEl) {
+                searchEl.value = cleanFocus;
+                if (typeof window.renderDashboardWeakOutlinesVault === 'function') {
+                    window.renderDashboardWeakOutlinesVault(true);
+                }
+            }
+        }, 120);
+        return;
+    }
+
+    if (typeof window.setWeakVaultSourceTab === 'function') {
+        window.__weakVaultSourceTab = _weeklyTrendActiveStream || 'all';
+    }
+    const vault = typeof window.getWeakOutlinesVault === 'function' ? window.getWeakOutlinesVault() : [];
+    const eligible = _weeklyTrendActiveStream === 'all'
+        ? vault
+        : vault.filter(v => window.classifyWeakWordSources(v).includes(_weeklyTrendActiveStream));
+    if (eligible.length > 0 && typeof window.launchWeakOutlinesCustomDrill === 'function') {
+        window.launchWeakOutlinesCustomDrill();
+        return;
+    }
+    if (typeof window.navigateTo === 'function') {
+        window.navigateTo('weak-vault', true, true);
+    }
+}
+
+export function renderDashboardWeeklyErrorTrendSummary(skipRemoteFetch = false) {
+    const bodyEl = document.getElementById('dashboard-weekly-error-trend-body');
+    if (!bodyEl) return;
+
+    if (!skipRemoteFetch && typeof window.fetchWeeklyErrorTrendFromBackendOnce === 'function') {
+        window.fetchWeeklyErrorTrendFromBackendOnce();
+    }
+
+    const esc = (s) => (typeof window.escapeHtml === 'function'
+        ? window.escapeHtml(String(s ?? ''))
+        : String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'));
+
+    const localVault = typeof window.seedWeakVaultFromHistoryOrMaterials === 'function'
+        ? window.seedWeakVaultFromHistoryOrMaterials()
+        : (typeof window.getWeakOutlinesVault === 'function' ? window.getWeakOutlinesVault() : []);
+
+    const nowMs = Date.now();
+    const sevenDaysMs = 7 * 24 * 60 * 60 * 1000;
+    const mergedMap = new Map();
+
+    const absorb = (item, fromServer = false) => {
+        if (!item || typeof item !== 'object') return;
+        const rawWord = String(item.word || '').trim();
+        if (rawWord.length < 2) return;
+        const key = rawWord.toLowerCase();
+        const count = Math.max(1, Number(item.weeklyCount ?? item.wrongCount ?? item.count) || 1);
+        const sources = Array.isArray(item.sources) && item.sources.length
+            ? item.sources
+            : window.classifyWeakWordSources(item);
+        const tsMs = _parseItemTimestampMs(item);
+        const within7 = tsMs > 0 ? ((nowMs - tsMs) <= sevenDaysMs) : Boolean(item.withinLast7Days);
+
+        const prev = mergedMap.get(key);
+        if (prev) {
+            prev.count = Math.max(prev.count, count);
+            prev.tsMs = Math.max(prev.tsMs, tsMs);
+            prev.within7 = prev.within7 || within7;
+            sources.forEach(s => { if (!prev.sources.includes(s)) prev.sources.push(s); });
+            if (!fromServer) {
+                prev.mastered = Boolean(item.mastered);
+                prev.typed = item.typed || prev.typed;
+                prev.category = item.category || prev.category;
+            }
+        } else {
+            mergedMap.set(key, {
+                word: rawWord,
+                typed: String(item.typed || ''),
+                category: String(item.category || ''),
+                sources: Array.from(new Set(sources)),
+                count,
+                tsMs,
+                within7,
+                mastered: Boolean(item.mastered)
+            });
+        }
+    };
+
+    localVault.forEach(item => absorb(item, false));
+    if (Array.isArray(_weeklyTrendServerEntries)) {
+        _weeklyTrendServerEntries.forEach(item => absorb(item, true));
+    }
+
+    const allMerged = Array.from(mergedMap.values());
+    const streamFiltered = _weeklyTrendActiveStream === 'all'
+        ? allMerged
+        : allMerged.filter(item => item.sources.includes(_weeklyTrendActiveStream));
+
+    const weeklyOnly = streamFiltered.filter(item => item.within7 && !item.mastered);
+    const activePool = weeklyOnly.length > 0
+        ? weeklyOnly
+        : streamFiltered.filter(item => !item.mastered);
+    const usingFallbackAllTime = weeklyOnly.length === 0 && activePool.length > 0;
+
+    const syncBadge = document.getElementById('weekly-error-trend-sync-badge');
+    if (syncBadge) {
+        syncBadge.innerHTML = usingFallbackAllTime
+            ? '<i class="fa-solid fa-layer-group"></i> Top Vault Focus'
+            : '<i class="fa-regular fa-clock"></i> Last 7 Days';
+    }
+
+    if (activePool.length === 0) {
+        const streamLabel = _weeklyTrendActiveStream === 'all'
+            ? 'any exam stream'
+            : (_weeklyTrendActiveStream === 'audio' ? 'Audio Dictation' : (_weeklyTrendActiveStream === 'pitman' ? 'Pitman Shorthand' : 'Skill Typing'));
+        bodyEl.innerHTML = `
+          <div class="rp-weekly-trend-empty">
+            <div class="rp-weekly-trend-empty-ico"><i class="fa-solid fa-award"></i></div>
+            <div style="flex: 1; min-width: 200px;">
+              <div class="rp-weekly-trend-empty-title">No Repeated Mistakes Logged Yet (${esc(streamLabel)})</div>
+              <div class="rp-weekly-trend-empty-desc">Complete an Audio Dictation, Pitman Shorthand, or Skill Typing test — your repeated mistake words will automatically chart here so you can fix weak outlines fast.</div>
+            </div>
+            <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+              <button type="button" class="btn btn-primary btn-sm" onclick="navigateTo('audio', true, true)"><i class="fa-solid fa-headphones"></i> Audio Test</button>
+              <button type="button" class="btn btn-secondary btn-sm" onclick="navigateTo('typingtest', true, true)"><i class="fa-solid fa-keyboard"></i> Typing Test</button>
+            </div>
+          </div>
+        `;
+        return;
+    }
+
+    activePool.sort((a, b) => {
+        if (b.count !== a.count) return b.count - a.count;
+        return (b.tsMs || 0) - (a.tsMs || 0);
+    });
+
+    const topWords = activePool.slice(0, 8);
+    const maxCount = Math.max(1, topWords[0].count);
+    const totalMistakes = activePool.reduce((sum, x) => sum + x.count, 0);
+    const masteredCount = streamFiltered.filter(x => x.mastered).length;
+    const streamTotals = { audio: 0, pitman: 0, typing: 0 };
+    allMerged.filter(x => !x.mastered).forEach(item => {
+        if (item.sources.includes('audio')) streamTotals.audio += item.count;
+        if (item.sources.includes('pitman')) streamTotals.pitman += item.count;
+        if (item.sources.includes('typing')) streamTotals.typing += item.count;
+    });
+    const topStreamKey = Object.entries(streamTotals).sort((a, b) => b[1] - a[1])[0]?.[0] || 'audio';
+    const topStreamName = topStreamKey === 'pitman' ? 'Pitman Shorthand' : (topStreamKey === 'typing' ? 'Skill Typing' : 'Audio Dictation');
+
+    const rowsHtml = topWords.map((item, idx) => {
+        const pct = Math.max(16, Math.round((item.count / maxCount) * 100));
+        const safeWord = esc(item.word);
+        const safeJsWord = safeWord.replace(/'/g, "\\'");
+        const primarySrc = item.sources[0] || 'audio';
+        const srcClass = primarySrc === 'pitman' ? 'is-pitman' : (primarySrc === 'typing' ? 'is-typing' : 'is-audio');
+        const srcBadges = item.sources.map(s => {
+            const label = s === 'pitman' ? 'Pitman' : (s === 'typing' ? 'Typing' : 'Audio');
+            return `<span class="rp-trend-src-chip is-${s}">${label}</span>`;
+        }).join('');
+        return `
+          <div class="rp-trend-word-row">
+            <span class="rp-trend-rank-num mono-num">#${idx + 1}</span>
+            <div class="rp-trend-word-main">
+              <div class="rp-trend-word-top">
+                <strong class="rp-trend-word-text">${safeWord}</strong>
+                <div class="rp-trend-src-wrap">${srcBadges}</div>
+              </div>
+              <div class="rp-trend-bar-track">
+                <div class="rp-trend-bar-fill ${srcClass}" style="width: ${pct}%;"></div>
+              </div>
+            </div>
+            <div class="rp-trend-word-right">
+              <span class="rp-trend-count-pill mono-num" title="Repeated ${item.count} time(s)">${item.count}x</span>
+              <button type="button" class="btn btn-secondary btn-sm rp-trend-practice-btn" onclick="launchWeeklyErrorTrendDrill('${safeJsWord}')" title="Review &amp; practice ${safeWord}">
+                <i class="fa-solid fa-pen-nib"></i> Fix
+              </button>
+            </div>
+          </div>
+        `;
+    }).join('');
+
+    bodyEl.innerHTML = `
+      <div class="rp-trend-kpi-strip">
+        <div class="rp-trend-kpi is-rose">
+          <span class="rp-trend-kpi-label">${usingFallbackAllTime ? 'Repeated Mistakes' : 'Mistakes This Week'}</span>
+          <strong class="rp-trend-kpi-val mono-num">${totalMistakes}</strong>
+        </div>
+        <div class="rp-trend-kpi is-indigo">
+          <span class="rp-trend-kpi-label">Unique Weak Words</span>
+          <strong class="rp-trend-kpi-val mono-num">${activePool.length}</strong>
+        </div>
+        <div class="rp-trend-kpi is-amber">
+          <span class="rp-trend-kpi-label">Needs Most Focus</span>
+          <strong class="rp-trend-kpi-val">${esc(topStreamName)}</strong>
+        </div>
+        <div class="rp-trend-kpi is-emerald">
+          <span class="rp-trend-kpi-label">Mastered Outlines</span>
+          <strong class="rp-trend-kpi-val mono-num">${masteredCount}</strong>
+        </div>
+      </div>
+      <div class="rp-trend-words-grid">${rowsHtml}</div>
+    `;
+}
+
+window.setWeeklyErrorTrendStream = setWeeklyErrorTrendStream;
+window.launchWeeklyErrorTrendDrill = launchWeeklyErrorTrendDrill;
+window.renderDashboardWeeklyErrorTrendSummary = renderDashboardWeeklyErrorTrendSummary;
 
 window.recordCorrectWordsInWeakOutlinesVault = function(correctWordsList) {
         if (!Array.isArray(correctWordsList) || correctWordsList.length === 0) return;

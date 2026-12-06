@@ -199,6 +199,8 @@ var WRITE_ACTIONS = {
   'setupMonthlyActivityArchivalTrigger': true,
   'renameInstituteBatch': true,
   'saveWeeklyStudyPlanner': true,
+  'dispatchLiveTestAutoReminder': true,
+  'saveWeeklyErrorTrend': true,
   'runTabularSheetMigration': true
 };
 
@@ -308,6 +310,7 @@ function dispatchPortalAction(action, payload) {
       'getActivityArchivalStatus': true,
       'setupMonthlyActivityArchivalTrigger': true,
       'renameInstituteBatch': true,
+      'dispatchLiveTestAutoReminder': true,
       'runTabularSheetMigration': true
     };
     var SELF_SCOPED_USER_ACTIONS = {
@@ -332,7 +335,10 @@ function dispatchPortalAction(action, payload) {
       'getFeeLedger': true,
       'getStreamRecord': true,
       'submitFeedback': true,
-      'voteBatchPoll': true
+      'voteBatchPoll': true,
+      'getLiveTestReminders': true,
+      'saveWeeklyErrorTrend': true,
+      'getWeeklyErrorTrend': true
     };
 
     var isGuestSafeStream = (action === 'getStreamRecord' && String((payload && payload.collection) || '').toLowerCase().trim() === 'materials');
@@ -521,6 +527,18 @@ function dispatchPortalAction(action, payload) {
         break;
       case 'saveWeeklyStudyPlanner':
         response = handleSaveWeeklyStudyPlanner(payload);
+        break;
+      case 'dispatchLiveTestAutoReminder':
+        response = handleDispatchLiveTestAutoReminder(payload);
+        break;
+      case 'getLiveTestReminders':
+        response = handleGetLiveTestReminders(payload);
+        break;
+      case 'saveWeeklyErrorTrend':
+        response = handleSaveWeeklyErrorTrend(payload);
+        break;
+      case 'getWeeklyErrorTrend':
+        response = handleGetWeeklyErrorTrend(payload);
         break;
       case 'runTabularSheetMigration':
         response = handleRunTabularSheetMigration(payload);
@@ -14121,3 +14139,257 @@ function migrateLegacyJsonToTabularSheetsOnce_(forceRun) {
 function handleRunTabularSheetMigration(payload) {
   return migrateLegacyJsonToTabularSheetsOnce_(true);
 }
+
+// ============================================================================
+// LIVE TEST AUTO-REMINDER & WEEKLY ERROR-TREND BACKEND HANDLERS
+// ============================================================================
+
+function _readLiveTestReminderRegistry_() {
+  try {
+    var props = PropertiesService.getScriptProperties();
+    var raw = props ? props.getProperty('RP_LIVE_TEST_REMINDERS_V1') : '';
+    var parsed = raw ? JSON.parse(raw) : {};
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {};
+    var nowMs = Date.now();
+    var maxAgeMs = 7 * 24 * 60 * 60 * 1000;
+    var cleaned = {};
+    var keys = Object.keys(parsed);
+    for (var i = 0; i < keys.length; i++) {
+      var k = keys[i];
+      var item = parsed[k];
+      if (!item || typeof item !== 'object') continue;
+      var ts = Number(item.sentAtMs || 0);
+      if (ts > 0 && (nowMs - ts) > maxAgeMs) continue;
+      cleaned[k] = item;
+    }
+    return cleaned;
+  } catch (e) {
+    return {};
+  }
+}
+
+function _writeLiveTestReminderRegistry_(registryObj) {
+  try {
+    var props = PropertiesService.getScriptProperties();
+    if (!props) return;
+    var keys = Object.keys(registryObj || {});
+    if (keys.length > 180) {
+      keys.sort(function(a, b) {
+        return Number((registryObj[b] && registryObj[b].sentAtMs) || 0) - Number((registryObj[a] && registryObj[a].sentAtMs) || 0);
+      });
+      var trimmed = {};
+      for (var i = 0; i < 180; i++) trimmed[keys[i]] = registryObj[keys[i]];
+      registryObj = trimmed;
+    }
+    props.setProperty('RP_LIVE_TEST_REMINDERS_V1', JSON.stringify(registryObj));
+  } catch (e) {}
+}
+
+function handleDispatchLiveTestAutoReminder(payload) {
+  payload = payload || {};
+  var ltId = String(payload.liveTestId || '').replace(/[^a-zA-Z0-9_.:-]/g, '').trim().slice(0, 80);
+  if (!ltId) {
+    return { success: false, message: 'Valid liveTestId is required.' };
+  }
+  var title = String(payload.title || 'Scheduled Live Test').replace(/[<>]/g, '').trim().slice(0, 140);
+  var targetBatch = String(payload.targetBatch || 'ALL').replace(/[<>]/g, '').trim().slice(0, 80);
+  var category = String(payload.category || 'LIVE TEST').replace(/[<>]/g, '').trim().toUpperCase().slice(0, 30);
+  var minutesBefore = Math.max(1, Math.min(120, parseInt(payload.minutesBefore, 10) || 15));
+  var startTime = String(payload.startTime || '').trim().slice(0, 64);
+  var windowKey = ltId + '::' + minutesBefore + 'm';
+
+  var registry = _readLiveTestReminderRegistry_();
+  if (registry[windowKey]) {
+    return {
+      success: true,
+      alreadySent: true,
+      dispatchedTelegram: Boolean(registry[windowKey].dispatchedTelegram),
+      reminder: registry[windowKey],
+      message: 'Live Test auto-reminder already dispatched for this window.'
+    };
+  }
+
+  var tgDispatched = false;
+  try {
+    var msgText = '⏰ <b>LIVE TEST REMINDER (' + minutesBefore + ' MIN BEFORE START)</b>\n'
+      + '📌 <b>' + title + '</b> (' + category + ')\n'
+      + '🎯 Target: <b>' + (targetBatch === 'ALL' ? 'All-India Open' : targetBatch) + '</b>\n'
+      + (startTime ? ('🕒 Starts At: ' + startTime + '\n') : '')
+      + '🚀 Open the RP Skill Portal now and enter the Live Countdown Lobby!';
+    var tgRes = handleSendTelegramBatchWebhookAlert({
+      targetBatch: targetBatch === 'ALL' ? '' : targetBatch,
+      text: msgText
+    });
+    tgDispatched = Boolean(tgRes && tgRes.success);
+  } catch (tgErr) {
+    tgDispatched = false;
+  }
+
+  var record = {
+    key: windowKey,
+    liveTestId: ltId,
+    title: title,
+    category: category,
+    targetBatch: targetBatch,
+    minutesBefore: minutesBefore,
+    startTime: startTime,
+    dispatchedTelegram: tgDispatched,
+    sentAtMs: Date.now(),
+    sentAt: new Date().toISOString()
+  };
+  registry[windowKey] = record;
+  _writeLiveTestReminderRegistry_(registry);
+
+  return {
+    success: true,
+    alreadySent: false,
+    dispatchedTelegram: tgDispatched,
+    reminder: record,
+    message: tgDispatched
+      ? 'Live Test auto-reminder recorded and Telegram batch alert sent.'
+      : 'Live Test auto-reminder recorded.'
+  };
+}
+
+function handleGetLiveTestReminders(payload) {
+  var registry = _readLiveTestReminderRegistry_();
+  var list = [];
+  var keys = Object.keys(registry);
+  for (var i = 0; i < keys.length; i++) {
+    list.push(registry[keys[i]]);
+  }
+  list.sort(function(a, b) {
+    return Number(b.sentAtMs || 0) - Number(a.sentAtMs || 0);
+  });
+  return {
+    success: true,
+    reminders: list.slice(0, 60)
+  };
+}
+
+function _normalizeWeeklyErrorTrendEntries_(rawEntries) {
+  if (!Array.isArray(rawEntries)) return [];
+  var nowMs = Date.now();
+  var cutoffMs = nowMs - (7 * 24 * 60 * 60 * 1000);
+  var map = {};
+  for (var i = 0; i < rawEntries.length && i < 200; i++) {
+    var item = rawEntries[i];
+    if (!item || typeof item !== 'object') continue;
+    var word = String(item.word || '').replace(/[^a-zA-Z0-9'\- ]/g, '').trim().slice(0, 48);
+    if (!word || word.length < 2) continue;
+    var key = word.toLowerCase();
+    var wrongCount = Math.max(1, Math.min(9999, parseInt(item.weeklyCount || item.wrongCount || item.count, 10) || 1));
+    var lastMs = Number(item.lastMissedAtMs || item.updatedAtMs || 0);
+    if (!lastMs && item.lastMissedAt) {
+      var parsedDate = new Date(item.lastMissedAt).getTime();
+      if (!isNaN(parsedDate)) lastMs = parsedDate;
+    }
+    if (!lastMs) lastMs = nowMs;
+    var rawSrcs = Array.isArray(item.sources) ? item.sources : (Array.isArray(item.sourceTypes) ? item.sourceTypes : [item.sourceType || 'audio']);
+    var cleanSrcs = [];
+    for (var s = 0; s < rawSrcs.length; s++) {
+      var st = String(rawSrcs[s] || '').toLowerCase().trim();
+      if ((st === 'audio' || st === 'pitman' || st === 'typing') && cleanSrcs.indexOf(st) === -1) {
+        cleanSrcs.push(st);
+      }
+    }
+    if (!cleanSrcs.length) cleanSrcs.push('audio');
+    if (map[key]) {
+      map[key].weeklyCount = Math.min(9999, map[key].weeklyCount + wrongCount);
+      map[key].lastMissedAtMs = Math.max(map[key].lastMissedAtMs, lastMs);
+      for (var c = 0; c < cleanSrcs.length; c++) {
+        if (map[key].sources.indexOf(cleanSrcs[c]) === -1) map[key].sources.push(cleanSrcs[c]);
+      }
+      map[key].mastered = Boolean(item.mastered);
+    } else {
+      map[key] = {
+        word: word,
+        typed: String(item.typed || '').replace(/[<>]/g, '').trim().slice(0, 48),
+        category: String(item.category || '').replace(/[<>]/g, '').trim().slice(0, 48),
+        sources: cleanSrcs,
+        weeklyCount: wrongCount,
+        lastMissedAtMs: lastMs,
+        withinLast7Days: lastMs >= cutoffMs,
+        mastered: Boolean(item.mastered)
+      };
+    }
+  }
+  var out = [];
+  var keys = Object.keys(map);
+  for (var k = 0; k < keys.length; k++) out.push(map[keys[k]]);
+  out.sort(function(a, b) {
+    if (a.withinLast7Days !== b.withinLast7Days) return a.withinLast7Days ? -1 : 1;
+    if (b.weeklyCount !== a.weeklyCount) return b.weeklyCount - a.weeklyCount;
+    return Number(b.lastMissedAtMs || 0) - Number(a.lastMissedAtMs || 0);
+  });
+  return out.slice(0, 80);
+}
+
+function handleSaveWeeklyErrorTrend(payload) {
+  payload = payload || {};
+  var actorRole = String(payload._verifiedRole || '').toLowerCase().trim();
+  var isStaff = (actorRole === 'admin' || actorRole === 'superadmin');
+  var uid = String(isStaff ? (payload.userId || payload._verifiedUserId || '') : (payload._verifiedUserId || payload.userId || '')).trim();
+  if (!uid || uid === 'GUEST') {
+    return { success: false, message: 'Valid userId required to save weekly error trend.' };
+  }
+  var entries = _normalizeWeeklyErrorTrendEntries_(payload.entries || payload.words || []);
+  var summary = {
+    userId: uid,
+    updatedAt: new Date().toISOString(),
+    updatedAtMs: Date.now(),
+    entries: entries
+  };
+  try {
+    var props = PropertiesService.getScriptProperties();
+    if (props) {
+      props.setProperty('RP_WEEKLY_ERR_V1::' + uid.toLowerCase(), JSON.stringify(summary));
+    }
+  } catch (e) {}
+  return {
+    success: true,
+    weeklyErrorTrend: summary,
+    message: 'Weekly error trend synced.'
+  };
+}
+
+function handleGetWeeklyErrorTrend(payload) {
+  payload = payload || {};
+  var actorRole = String(payload._verifiedRole || '').toLowerCase().trim();
+  var isStaff = (actorRole === 'admin' || actorRole === 'superadmin');
+  var uid = String(isStaff ? (payload.userId || payload._verifiedUserId || '') : (payload._verifiedUserId || payload.userId || '')).trim();
+  if (!uid || uid === 'GUEST') {
+    return { success: false, message: 'Valid userId required to load weekly error trend.' };
+  }
+  var saved = null;
+  try {
+    var props = PropertiesService.getScriptProperties();
+    var raw = props ? props.getProperty('RP_WEEKLY_ERR_V1::' + uid.toLowerCase()) : '';
+    if (raw) saved = JSON.parse(raw);
+  } catch (e) {}
+
+  if (!saved || !Array.isArray(saved.entries) || saved.entries.length === 0) {
+    try {
+      var cloud = readUserCloudStateRow(uid);
+      if (cloud && Array.isArray(cloud.weakOutlinesVault) && cloud.weakOutlinesVault.length > 0) {
+        saved = {
+          userId: uid,
+          updatedAt: new Date().toISOString(),
+          updatedAtMs: Date.now(),
+          entries: _normalizeWeeklyErrorTrendEntries_(cloud.weakOutlinesVault)
+        };
+      }
+    } catch (e2) {}
+  }
+
+  var finalEntries = (saved && Array.isArray(saved.entries)) ? _normalizeWeeklyErrorTrendEntries_(saved.entries) : [];
+  return {
+    success: true,
+    weeklyErrorTrend: {
+      userId: uid,
+      updatedAt: (saved && saved.updatedAt) || new Date().toISOString(),
+      entries: finalEntries
+    }
+  };
+}
+

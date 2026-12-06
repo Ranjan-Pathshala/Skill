@@ -1644,32 +1644,50 @@
             <option value="1440">24 Hours (1 Day) After End</option>
           </select>
         </div>
+        <div class="form-group">
+          <label>10. Auto-Reminder Alert Before Start <span class="required-star">*</span></label>
+          <select id="live-test-auto-reminder-mins" class="form-control">
+            <option value="15" selected>15 Mins Before Start (Recommended)</option>
+            <option value="30">30 Mins Before Start</option>
+            <option value="10">10 Mins Before Start</option>
+            <option value="5">5 Mins Before Start</option>
+            <option value="0">Off (No Pre-Exam Alert)</option>
+          </select>
+        </div>
         <div class="form-group" id="group-live-custom-publish-time" style="display: none; grid-column: 1 / -1;">
           <label>Custom Result Publish Date &amp; Time</label>
           <input type="datetime-local" id="live-test-publish-time" class="form-control">
         </div>
 
-        <!-- LIVE TEST ONLY ISOLATED COPIED MATERIAL & EVALUATION RULE PANEL (Originals Are Never Edited) -->
+        <!-- ALWAYS-VISIBLE COMPLETE SELECTED EVALUATION RULE PREVIEW (ALL 4 EXAM TYPES: Audio, Pitman, Typing, CBT) -->
+        <div id="live-test-selected-rule-preview-card" style="grid-column: 1 / -1; background: var(--surface); border: 1.5px solid rgba(79,70,229,0.32); border-radius: 13px; padding: 12px 14px; display: flex; flex-direction: column; gap: 8px;">
+          <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 6px;">
+            <span style="font-size: 12.5px; font-weight: 800; color: #4f46e5;"><i class="fa-solid fa-scale-balanced"></i> Selected Evaluation Rule — Complete Specification (Strictly Enforced in Live Exam)</span>
+            <span id="live-test-copied-rule-summary" style="font-size: 11px; font-weight: 700; color: var(--text-muted);">Select an evaluation rule above to inspect all parameters</span>
+          </div>
+          <div id="live-test-selected-rule-complete-grid" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 7px 14px; font-size: 11.5px; color: var(--text); line-height: 1.45;"></div>
+        </div>
+
+        <!-- LIVE TEST MATERIAL STUDIO (Hidden for CBT Mock Exam; Exam-Type-Specific for Audio, Pitman, Typing; Originals Never Modified) -->
         <div id="live-test-custom-overrides-panel" style="grid-column: 1 / -1; background: var(--background); border: 1.5px solid rgba(220,38,38,0.35); border-radius: 14px; padding: 14px 16px; display: flex; flex-direction: column; gap: 12px;">
           <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; padding-bottom: 10px; border-bottom: 1px dashed var(--border);">
             <div>
-              <strong style="font-size: 13.5px; color: #dc2626;"><i class="fa-solid fa-sliders"></i> Live Test Copied Material &amp; Evaluation Rule Studio (Isolated Copy)</strong>
-              <div id="live-test-mode-helper-desc" style="font-size: 11.5px; color: var(--text-muted); margin-top: 2px;">All details from the selected Material and Evaluation Rule are copied below so you can fine-tune them strictly for this Live Test without modifying the originals.</div>
+              <strong style="font-size: 13.5px; color: #dc2626;"><i class="fa-solid fa-sliders"></i> Live Test Isolated Material Studio (Original Material Stays Unchanged)</strong>
+              <div id="live-test-mode-helper-desc" style="font-size: 11.5px; color: var(--text-muted); margin-top: 2px;">All evaluation rule settings strictly follow the Selected Evaluation Rule above. Adjust only the Live Test material parameters below.</div>
             </div>
             <button type="button" class="btn btn-secondary btn-sm" onclick="window.loadSelectedMaterialAndRuleIntoLiveOverrides && window.loadSelectedMaterialAndRuleIntoLiveOverrides(true)">
-              <i class="fa-solid fa-copy"></i> Re-Copy Original Values
+              <i class="fa-solid fa-copy"></i> Re-Copy Original Material
             </button>
           </div>
 
-          <!-- PART A: COPIED MATERIAL DETAILS (Exam-Type-Specific) -->
           <div id="live-test-copied-material-card" style="background: var(--surface); border: 1px solid var(--border); border-radius: 11px; padding: 12px; display: flex; flex-direction: column; gap: 10px;">
             <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 6px;">
-              <span style="font-size: 12px; font-weight: 800; color: #2563eb;"><i class="fa-solid fa-file-lines"></i> A. Copied Material Details (Original Material Stays Unchanged)</span>
+              <span style="font-size: 12px; font-weight: 800; color: #2563eb;"><i class="fa-solid fa-file-lines"></i> Copied Material Details (Isolated Strictly For This Live Test)</span>
               <span id="live-test-copied-mat-summary" style="font-size: 11px; font-weight: 700; color: var(--text-muted);">Select a material above to auto-load its details</span>
             </div>
 
-            <!-- Audio & Pitman Locked Playback & Dictation Parameters -->
-            <div class="live-type-field-group" data-live-types="audio,pitman" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(165px, 1fr)); gap: 9px;">
+            <!-- AUDIO-ONLY Dictation Controls (Hidden for Pitman, Typing, CBT) -->
+            <div class="live-type-field-group" data-live-types="audio" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(165px, 1fr)); gap: 9px;">
               <div class="form-group" style="margin: 0;">
                 <label style="font-size: 11.5px;">Audio Playback Mode <span class="required-star">*</span></label>
                 <select id="live-test-custom-voice-mode" class="form-control" style="font-size: 12px; font-weight: 700;">
@@ -1697,96 +1715,45 @@
               </div>
               <div class="form-group" style="margin: 0;">
                 <label style="font-size: 11.5px;">Word Range From</label>
-                <input type="number" id="live-test-custom-word-from" class="form-control" min="1" placeholder="1">
+                <input type="number" id="live-test-custom-word-from" class="form-control" min="1" placeholder="1" oninput="window.updateLiveTestAdjustedPassagePreview && window.updateLiveTestAdjustedPassagePreview()">
               </div>
               <div class="form-group" style="margin: 0;">
                 <label style="font-size: 11.5px;">Word Range To</label>
-                <input type="number" id="live-test-custom-word-to" class="form-control" min="1" placeholder="All Words">
+                <input type="number" id="live-test-custom-word-to" class="form-control" min="1" placeholder="All Words" oninput="window.updateLiveTestAdjustedPassagePreview && window.updateLiveTestAdjustedPassagePreview()">
               </div>
             </div>
 
-            <!-- Copied Passage Text (Audio, Pitman, Typing Test — Hidden for CBT) -->
-            <div class="form-group live-type-field-group" data-live-types="audio,pitman,typingtest" style="margin: 0;">
-              <label style="font-size: 11.5px;">Copied Passage Text (Editable Strictly For This Live Test)</label>
-              <textarea id="live-test-custom-passage" class="form-control" rows="3" placeholder="Auto-copied from the selected material. Edit here only if you want a modified passage strictly for this Live Test..."></textarea>
-            </div>
-          </div>
-
-          <!-- PART B: COPIED EVALUATION RULE DETAILS (Exam-Type-Specific) -->
-          <div id="live-test-copied-rule-card" style="background: var(--surface); border: 1px solid var(--border); border-radius: 11px; padding: 12px; display: flex; flex-direction: column; gap: 10px;">
-            <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 6px;">
-              <span style="font-size: 12px; font-weight: 800; color: #7c3aed;"><i class="fa-solid fa-scale-balanced"></i> B. Copied Evaluation Rule Parameters (Original Rule Stays Unchanged)</span>
-              <span id="live-test-copied-rule-summary" style="font-size: 11px; font-weight: 700; color: var(--text-muted);">Select an evaluation rule above to auto-load its parameters</span>
-            </div>
-
-            <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(155px, 1fr)); gap: 9px;">
+            <!-- PITMAN-ONLY Image Link + Live Thumbnail Preview -->
+            <div class="live-type-field-group" data-live-types="pitman" style="display: flex; flex-direction: column; gap: 8px;">
               <div class="form-group" style="margin: 0;">
-                <label style="font-size: 11.5px;">Exam / Transcription Time (Mins)</label>
-                <input type="number" id="live-test-custom-time-limit" class="form-control" min="1" max="240" step="0.5" placeholder="From Rule">
+                <label style="font-size: 11.5px;"><i class="fa-solid fa-image" style="color: #0d9488;"></i> Pitman Shorthand Plate / Book Image Link (Isolated Copy)</label>
+                <input type="url" id="live-test-custom-pitman-image-url" class="form-control" placeholder="Auto-copied from Pitman Exercise Image URL (Google Drive / Direct Image Link)..." oninput="window.updateLiveTestPitmanImagePreview && window.updateLiveTestPitmanImagePreview()">
               </div>
+              <div id="live-test-custom-pitman-image-preview-wrap" style="display: none; align-items: center; gap: 12px; padding: 8px 10px; border-radius: 9px; background: var(--background); border: 1px dashed var(--border);">
+                <img id="live-test-custom-pitman-image-preview" src="" alt="Pitman Plate Preview" referrerpolicy="no-referrer" style="width: 84px; height: 64px; object-fit: cover; border-radius: 7px; border: 1px solid var(--border); background: #fff;">
+                <div style="font-size: 11.5px; color: var(--text-muted); line-height: 1.4;">
+                  <strong style="color: var(--secondary); display: block;">Pitman Shorthand Plate Preview</strong>
+                  <span>Students will see this plate image side-by-side during the Live Pitman Transcription Exam.</span>
+                </div>
+              </div>
+            </div>
 
-              <!-- CBT-Only Copied Rule Fields -->
-              <div class="form-group live-type-field-group" data-live-types="cbttest" style="margin: 0;">
-                <label style="font-size: 11.5px;">Positive Marks (+)</label>
-                <input type="number" id="live-test-custom-cbt-pos" class="form-control" min="0.25" max="10" step="0.25" placeholder="e.g. 1">
+            <!-- Copied Passage Text (Audio, Pitman, Typing Test) -->
+            <div class="form-group live-type-field-group" data-live-types="audio,pitman,typingtest" style="margin: 0;">
+              <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 6px; margin-bottom: 4px;">
+                <label style="font-size: 11.5px; margin: 0;">Copied Passage Text (Editable Strictly For This Live Test)</label>
+                <span id="live-test-passage-metrics-badge" class="mono-num" style="font-size: 11px; font-weight: 800; color: #059669;">0 Words · 0 Strokes</span>
               </div>
-              <div class="form-group live-type-field-group" data-live-types="cbttest" style="margin: 0;">
-                <label style="font-size: 11.5px;">Negative Marks (-)</label>
-                <input type="number" id="live-test-custom-cbt-neg" class="form-control" min="0" max="5" step="0.05" placeholder="e.g. 0.25">
-              </div>
-              <div class="form-group live-type-field-group" data-live-types="cbttest" style="margin: 0;">
-                <label style="font-size: 11.5px;">CBT Timer Mode</label>
-                <select id="live-test-custom-cbt-timer-mode" class="form-control">
-                  <option value="">Use Rule Default</option>
-                  <option value="overall">Overall Exam Timer</option>
-                  <option value="sectional">Sectional Timer</option>
-                </select>
-              </div>
+              <textarea id="live-test-custom-passage" class="form-control" rows="4" placeholder="Auto-copied from the selected material. Edit here only if you want a modified passage strictly for this Live Test..." oninput="window.updateLiveTestAdjustedPassagePreview && window.updateLiveTestAdjustedPassagePreview()"></textarea>
+            </div>
 
-              <!-- Skill Test (Typing, Audio, Pitman) Copied Rule Fields -->
-              <div class="form-group live-type-field-group" data-live-types="typingtest,audio,pitman" style="margin: 0;">
-                <label style="font-size: 11.5px;">Passing Accuracy (%)</label>
-                <input type="number" id="live-test-custom-pass-acc" class="form-control" min="1" max="100" step="0.5" placeholder="From Rule">
+            <!-- AUDIO-ONLY Live Adjusted Passage Preview (Shows Sliced Master Passage when Word Range From/To is Entered) -->
+            <div id="live-test-adjusted-passage-box" class="live-type-field-group" data-live-types="audio" style="display: none; background: rgba(79,70,229,0.06); border: 1px solid rgba(79,70,229,0.28); border-radius: 10px; padding: 10px 12px;">
+              <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 6px; margin-bottom: 6px;">
+                <strong style="font-size: 11.5px; color: #4f46e5;"><i class="fa-solid fa-scissors"></i> Adjusted Active Passage (Based on Word Range From → To)</strong>
+                <span id="live-test-adjusted-passage-meta" class="mono-num" style="font-size: 11px; font-weight: 800; color: #0d9488;"></span>
               </div>
-              <div class="form-group live-type-field-group" data-live-types="typingtest" style="margin: 0;">
-                <label style="font-size: 11.5px;">Word / Stroke Limit</label>
-                <input type="number" id="live-test-custom-word-limit" class="form-control" min="0" max="20000" placeholder="From Rule">
-              </div>
-              <div class="form-group live-type-field-group" data-live-types="typingtest" style="margin: 0;">
-                <label style="font-size: 11.5px;">Counting Rule</label>
-                <select id="live-test-custom-word-count-rule" class="form-control">
-                  <option value="">Use Rule Default</option>
-                  <option value="actual">Actual Words</option>
-                  <option value="5stroke">5-Keystroke = 1 Word</option>
-                </select>
-              </div>
-              <div class="form-group live-type-field-group" data-live-types="typingtest,audio,pitman" style="margin: 0;">
-                <label style="font-size: 11.5px;">Backspace Mode</label>
-                <select id="live-test-custom-backspace" class="form-control">
-                  <option value="">Use Rule Default</option>
-                  <option value="on">Allowed (ON)</option>
-                  <option value="off">Disabled (OFF)</option>
-                  <option value="until_space">Until Spacebar Only</option>
-                  <option value="limited">Limited Backspaces</option>
-                </select>
-              </div>
-              <div class="form-group live-type-field-group" data-live-types="typingtest" style="margin: 0;">
-                <label style="font-size: 11.5px;">Highlighting Mode</label>
-                <select id="live-test-custom-highlight" class="form-control">
-                  <option value="">Use Rule Default</option>
-                  <option value="none">No Highlighting (Strict)</option>
-                  <option value="word">Word Highlighting</option>
-                  <option value="char">Character Highlighting</option>
-                </select>
-              </div>
-              <div class="form-group live-type-field-group" data-live-types="audio,pitman" style="margin: 0;">
-                <label style="font-size: 11.5px;">Full Mistake Weight</label>
-                <input type="number" id="live-test-custom-full-weight" class="form-control" min="0" max="5" step="0.25" placeholder="e.g. 1">
-              </div>
-              <div class="form-group live-type-field-group" data-live-types="audio,pitman" style="margin: 0;">
-                <label style="font-size: 11.5px;">Half Mistake Weight</label>
-                <input type="number" id="live-test-custom-half-weight" class="form-control" min="0" max="5" step="0.25" placeholder="e.g. 0.5">
-              </div>
+              <div id="live-test-adjusted-passage-preview" style="font-size: 12px; line-height: 1.6; color: var(--text); max-height: 150px; overflow-y: auto; white-space: pre-wrap; word-break: break-word; background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px;"></div>
             </div>
           </div>
         </div>

@@ -332,11 +332,13 @@ export function renderCbtTestCatalog() {
       if (subtabBar) {
         subtabBar.style.display = 'flex';
         const activeLow = String(activeCbtCategoryFilter || 'ALL').toLowerCase().trim();
-        subtabBar.innerHTML = `<button type="button" class="subtab-btn ${activeCbtCategoryFilter === 'ALL' ? 'active' : ''}" onclick="filterCbtCatalogByCategory('ALL', this)">All CBT Exams</button>` +
+        subtabBar.innerHTML = `<button type="button" class="subtab-btn ${activeCbtCategoryFilter === 'ALL' ? 'active' : ''}" onclick="filterCbtCatalogByCategory('ALL', this)">All CBT Exams (${allTests.length})</button>` +
           categories.map(cat => {
             const safeJs = cat.replace(/\\/g, '\\\\').replace(/'/g, "\\'");
-            const isActive = activeLow === cat.toLowerCase().trim();
-            return `<button type="button" class="subtab-btn ${isActive ? 'active' : ''}" onclick="filterCbtCatalogByCategory('${safeJs}', this)">${escapeHtml(cat)}</button>`;
+            const catLow = cat.toLowerCase().trim();
+            const isActive = activeLow === catLow;
+            const catCount = allTests.filter(t => String(t.examCategory || '').toLowerCase().trim() === catLow).length;
+            return `<button type="button" class="subtab-btn ${isActive ? 'active' : ''}" onclick="filterCbtCatalogByCategory('${safeJs}', this)">${escapeHtml(cat)} (${catCount})</button>`;
           }).join('');
       }
 
@@ -739,7 +741,7 @@ export async function startCbtMockTest(testId, overrideLiveMinutes = null, _skip
       const foundRaw = tests.find(t => t.id === testId || t.ID === testId) || tests[0];
       if (!foundRaw) return;
       const found = { ...foundRaw };
-      // When launched from a Scheduled Live Test with an explicit Evaluation Rule, apply that rule's exact timer & scoring settings
+      // When launched from a Scheduled Live Test with an explicit Evaluation Rule, strictly enforce that rule's exact timer & scoring settings
       const activeLiveObj = window.activeScheduledLiveTestObj || null;
       const liveRuleKey = activeLiveObj ? String(activeLiveObj._resolvedEvalRuleKey || activeLiveObj.evalRuleKey || '').trim() : '';
       if (liveRuleKey && typeof getCbtRuleConfigForCategory === 'function') {
@@ -755,21 +757,15 @@ export async function startCbtMockTest(testId, overrideLiveMinutes = null, _skip
           if (liveRuleCfg.cbtDefaultSectionTime !== undefined) found.cbtDefaultSectionTime = liveRuleCfg.cbtDefaultSectionTime;
           if (liveRuleCfg.positiveMarks !== undefined) found.positiveMarks = liveRuleCfg.positiveMarks;
           if (liveRuleCfg.negativeMarks !== undefined) found.negativeMarks = liveRuleCfg.negativeMarks;
+          if (liveRuleCfg.passingMarks !== undefined) found.passingMarks = liveRuleCfg.passingMarks;
+          if (liveRuleCfg.totalMarks !== undefined) found.totalMarks = liveRuleCfg.totalMarks;
           if (Array.isArray(found.questions) && found.questions.length > 0 && typeof applyCbtSectionArrangementToQuestions === 'function') {
             found.questions = applyCbtSectionArrangementToQuestions(found.questions, liveRuleCfg);
           }
         }
       }
-      // Apply isolated Live Test copied CBT overrides (without mutating original CBT material or rule)
-      if (activeLiveObj && activeLiveObj.customOverrides) {
-        const cOv = activeLiveObj.customOverrides;
-        if (cOv.timeLimit && Number(cOv.timeLimit) > 0) found.durationMinutes = Number(cOv.timeLimit);
-        if (cOv.cbtPositiveMarks && Number(cOv.cbtPositiveMarks) > 0) found.positiveMarks = Number(cOv.cbtPositiveMarks);
-        if (cOv.cbtNegativeMarks !== null && cOv.cbtNegativeMarks !== undefined && Number(cOv.cbtNegativeMarks) >= 0) found.negativeMarks = Number(cOv.cbtNegativeMarks);
-        if (cOv.cbtTimerMode) found.cbtTimerMode = cOv.cbtTimerMode;
-      }
       const cbtStartPerms = checkMaterialAccessPermissions(found.AccessLevel || found.accessLevel || 'public', found);
-      if (!cbtStartPerms.canView) {
+      if (!cbtStartPerms.canView && !activeLiveObj) {
         showToast(`Access Denied: Restricted to ${cbtStartPerms.requiredRoleLabel}.`);
         return;
       }
@@ -2711,7 +2707,41 @@ export function buildCompleteRuleDetailsGridHtml(key, r) {
     if (!r) {
       return '<div style="grid-column:1/-1; padding:14px; color:#dc2626; font-weight:800; text-align:center; background:rgba(239,68,68,0.08); border:1px solid rgba(239,68,68,0.25); border-radius:10px;">⚠️ No evaluation rule is uploaded for this section yet. Admin can upload/save a rule for this section in Admin → Evaluation Rules.</div>';
     }
-    const dispName = r.examDisplayName || r.examTitle || key;
+    const dispName = escapeHtml(r.examDisplayName || r.examTitle || key || 'Evaluation Rule');
+    const isCbt = String(r.tabType || '').toLowerCase() === 'cbttest' || String(key || '').toLowerCase().startsWith('cbttest');
+    if (isCbt) {
+      const posMarks = r.cbtCorrectMarks ?? r.positiveMarks ?? 1;
+      const negMarks = r.cbtWrongMarks ?? r.negativeMarks ?? 0.25;
+      const totalM = r.totalMarks ?? 100;
+      const passM = r.cbtPassingMarks ?? r.passingMarks ?? 40;
+      const timerMode = r.cbtTimerMode === 'sectional'
+        ? `Sectional Timer (${r.cbtPerSectionTiming || r.cbtDefaultSectionTime || 15}m/Sec)`
+        : `Overall Exam Timer (${r.timeLimit || r.durationMinutes || 60} Mins)`;
+      const lockMode = r.cbtSectionLockMode === 'locked' ? 'Locked (Auto-Advance)' : 'Free Section Switching';
+      const secGroups = Array.isArray(r.cbtSectionGroups) ? r.cbtSectionGroups : [];
+      const secSummary = secGroups.length > 0
+        ? secGroups.map((g, i) => `${i + 1}. ${escapeHtml(g.displayName || g.sec1 || 'Section')}${g.sec2 ? ` + ${escapeHtml(g.sec2)}` : ''} (${g.questionCount || r.cbtQuestionsPerSection || 25}Q · ${g.timeMinutes || r.cbtPerSectionTiming || 15}m)`).join(' | ')
+        : `${r.cbtNumSections || 4} Sections × ${r.cbtQuestionsPerSection || 25} Qs (${r.cbtPerSectionTiming || r.cbtDefaultSectionTime || 15}m/Sec)`;
+      return `
+        <div style="grid-column: 1 / -1; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; border-bottom:1px solid rgba(79,70,229,0.25); padding-bottom:8px; margin-bottom:4px;">
+          <div>
+            <span style="background:#7c3aed; color:#fff; font-size:10px; font-weight:800; padding:2px 8px; border-radius:999px;">COMPLETE CBT EVALUATION RULE</span>
+            <div style="font-size:14px; font-weight:900; color:var(--secondary); margin-top:3px;">⚖️ ${dispName}</div>
+          </div>
+          <span style="background:rgba(16,185,129,0.14); color:#059669; font-weight:800; font-size:11.5px; padding:4px 10px; border-radius:8px;">
+            ⏱️ ${r.timeLimit || r.durationMinutes || 60} Mins • +${posMarks} / -${negMarks} Marks
+          </span>
+        </div>
+        <div style="min-width:0; overflow-wrap:anywhere;"><strong>1. Exam / Rule Name:</strong> ${dispName}</div>
+        <div style="min-width:0; overflow-wrap:anywhere;"><strong>2. Timer Mode:</strong> ${timerMode}</div>
+        <div style="min-width:0; overflow-wrap:anywhere;"><strong>3. Marking Scheme:</strong> +${posMarks} Correct / -${negMarks} Wrong</div>
+        <div style="min-width:0; overflow-wrap:anywhere;"><strong>4. Total / Passing Marks:</strong> ${totalM} / ${passM} Marks</div>
+        <div style="min-width:0; overflow-wrap:anywhere;"><strong>5. Section Lock Mode:</strong> ${lockMode}</div>
+        <div style="min-width:0; overflow-wrap:anywhere;"><strong>6. Min Submit Time:</strong> ${r.minSubmitTimeSec || r.minTimeSeconds || 0}s</div>
+        <div style="grid-column: 1 / -1; min-width:0; overflow-wrap:anywhere;"><strong>7. Section Arrangement:</strong> ${secSummary}</div>
+      `;
+    }
+
     const bsInfo = r.backspaceMode === 'limited'
       ? 'Limited (' + (r.backspaceLimit || 20) + ' Max)'
       : (r.backspaceMode === 'until_space' ? 'Current Word Only (Until Space)' : String(r.backspaceMode || 'on').toUpperCase());
@@ -2724,7 +2754,7 @@ export function buildCompleteRuleDetailsGridHtml(key, r) {
     return `
       <div style="grid-column: 1 / -1; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; border-bottom:1px solid rgba(79,70,229,0.25); padding-bottom:8px; margin-bottom:4px;">
         <div>
-          <span style="background:#4f46e5; color:#fff; font-size:10px; font-weight:800; padding:2px 8px; border-radius:999px;">SELECTED EVALUATION RULE DETAILS (ALL 12 PARAMETERS)</span>
+          <span style="background:#4f46e5; color:#fff; font-size:10px; font-weight:800; padding:2px 8px; border-radius:999px;">SELECTED EVALUATION RULE DETAILS (COMPLETE PARAMETERS)</span>
           <div style="font-size:14.5px; font-weight:900; color:var(--secondary); margin-top:3px;">⚖️ ${dispName}</div>
         </div>
         <span style="background:rgba(16,185,129,0.14); color:#059669; font-weight:800; font-size:11.5px; padding:4px 10px; border-radius:8px;">
@@ -2738,7 +2768,7 @@ export function buildCompleteRuleDetailsGridHtml(key, r) {
       <div style="min-width:0; overflow-wrap:anywhere;"><strong>5. Passing Accuracy:</strong> ${r.passingAccuracy ?? 90}% (Ignored Error Grace: ${r.ignoredErrorPct ?? r.ignoreErrorPct ?? 0}%)</div>
       <div style="min-width:0; overflow-wrap:anywhere;"><strong>6. Backspace Rule:</strong> ${bsInfo}</div>
       <div style="min-width:0; overflow-wrap:anywhere;"><strong>7. Highlight &amp; Auto-Scroll:</strong> Highlight ${String(r.highlightMode || 'on').toUpperCase()} • Scroll ${String(r.autoScrollMode || 'on').toUpperCase()}</div>
-      <div style="min-width:0; overflow-wrap:anywhere;"><strong>8. Wrong Word / Omission:</strong> -${r.deductWrong ?? 1} / -${r.deductOmission ?? 1} (Multiplier: ${r.penaltyMultiplier ?? r.penaltyValue ?? 1}x)</div>
+      <div style="min-width:0; overflow-wrap:anywhere;"><strong>8. Full / Half Mistake Weight:</strong> Full ${r.fullMistakeWeight ?? 1} / Half ${r.halfMistakeWeight ?? 0.5} (Wrong -${r.deductWrong ?? 1}, Omit -${r.deductOmission ?? 1})</div>
       <div style="min-width:0; overflow-wrap:anywhere;"><strong>9. Extra / Verb / Sing-Plural:</strong> -${r.deductExtraWord ?? 0.5} / -${r.deductVerb ?? r.deductVerbForm ?? 0.5} / -${r.deductSingularPlural ?? 0.5}</div>
       <div style="min-width:0; overflow-wrap:anywhere;"><strong>10. Punctuation Rule:</strong> ${punctMode} (-${r.deductPunctuation ?? 0.5})</div>
       <div style="min-width:0; overflow-wrap:anywhere;"><strong>11. Capital / Para Change:</strong> -${r.deductCapital ?? 0.25} / -${r.deductParaChange ?? r.deductParaNotChanged ?? 0.5}</div>

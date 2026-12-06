@@ -20,15 +20,20 @@ const enterImmersiveFullscreenLock = (...args) => (typeof window.enterImmersiveF
 export function renderVideoCourseView() {
       const subtabContainer = document.getElementById('videocourse-subtabs');
       if (subtabContainer) {
+        const allVids = (portalState.materialsData || []).filter(m => {
+          const rawT = String(m.Type || m.type || '').toLowerCase().replace(/[-_\s]/g, '');
+          return rawT === 'videocourse' || rawT === 'videocourses';
+        });
         const sourceSubtabs = (portalState.subtabsData && portalState.subtabsData.length > 0) ? portalState.subtabsData : (portalState.globalData.subtabs || []);
         const subtabs = sourceSubtabs.filter(s => isMaterialTypeMatch(s.Type || s.type, 'videocourse'));
-        let html = `<button class="subtab-btn ${portalState.currentSubtabFilter.videocourse === 'ALL' ? 'active' : ''}" onclick="filterVideoCourseBySubtab('ALL', this)">All Courses</button>`;
+        let html = `<button class="subtab-btn ${portalState.currentSubtabFilter.videocourse === 'ALL' ? 'active' : ''}" onclick="filterVideoCourseBySubtab('ALL', this)">All Courses (${allVids.length})</button>`;
         subtabs.forEach(s => {
           const sName = String(s.SubtabName ?? '').trim();
           if (!sName || sName === '-') return;
           const active = String(portalState.currentSubtabFilter.videocourse) === sName ? 'active' : '';
           const safeSubAttr = escapeHtml(sName.replace(/\\/g, '\\\\').replace(/'/g, "\\'"));
-          html += `<button class="subtab-btn ${active}" onclick="filterVideoCourseBySubtab('${safeSubAttr}', this)">${escapeHtml(sName)}</button>`;
+          const subCount = allVids.filter(v => String(v.Subtab || v.subtab || '').trim().toLowerCase() === sName.toLowerCase()).length;
+          html += `<button class="subtab-btn ${active}" onclick="filterVideoCourseBySubtab('${safeSubAttr}', this)">${escapeHtml(sName)} (${subCount})</button>`;
         });
         subtabContainer.innerHTML = html;
       }
