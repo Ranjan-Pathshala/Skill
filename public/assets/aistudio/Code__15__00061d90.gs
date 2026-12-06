@@ -1,3 +1,6 @@
+function authorizeTelegram() {
+  UrlFetchApp.fetch("https://api.telegram.org");
+}
 /**
  * Ranjan Pathshala Skill BACKEND ENGINE (Google Apps Script)
  * High-Speed API Version 3.9 (Pooled DbConnectionManager + Instant CacheService RAM Layer + Lock-Free Concurrent Reads)
