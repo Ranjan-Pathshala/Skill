@@ -28,46 +28,96 @@ const currentActiveViewName = (...args) => (typeof window.currentActiveViewName 
 
 export const LIVE_SCHEDULED_TESTS_STORAGE_KEY = 'steno_scheduled_live_tests_v1';
 
+function normalizeLiveTestCategoryKey(rawVal) {
+      const c = String(rawVal || '').toLowerCase().replace(/[-_\s]/g, '').trim();
+      if (c === 'cbt' || c === 'cbttest' || c === 'cbtmock' || c === 'mcq') return 'cbttest';
+      if (c === 'pitman' || c === 'shorthand' || c === 'pitmanbook') return 'pitman';
+      if (c === 'audio' || c === 'dictation' || c === 'audiodictation') return 'audio';
+      return 'typingtest';
+    }
+
+function normalizeScheduledLiveTestRecord(lt) {
+      if (!lt || typeof lt !== 'object') return null;
+      const category = normalizeLiveTestCategoryKey(lt.category || lt.type || 'typingtest');
+      const rawBatch = String(lt.targetBatch || 'ALL').trim();
+      const targetBatch = (!rawBatch || rawBatch === '-' || rawBatch.toUpperCase() === 'ALL_BATCHES') ? 'ALL' : rawBatch;
+      const ov = (lt.customOverrides && typeof lt.customOverrides === 'object') ? { ...lt.customOverrides } : null;
+      return {
+        ...lt,
+        id: String(lt.id || lt.TestID || ('LIVE-' + Date.now())).trim(),
+        title: String(lt.title || lt.Title || lt.examName || 'Scheduled Live Test').trim(),
+        category,
+        type: category,
+        materialId: String(lt.materialId || lt.MaterialID || '').trim(),
+        evalRuleKey: String(lt.evalRuleKey || lt.EvalRuleKey || '').trim(),
+        targetBatch,
+        startTime: String(lt.startTime || lt.StartTime || '').trim(),
+        endTime: String(lt.endTime || lt.EndTime || '').trim(),
+        resultDisplayMode: String(lt.resultDisplayMode || 'immediate').trim(),
+        resultPublishTime: String(lt.resultPublishTime || '').trim(),
+        disappearAfterMinutes: Number(lt.disappearAfterMinutes) > 0 ? Number(lt.disappearAfterMinutes) : 60,
+        autoReminderMinutes: (lt.autoReminderMinutes !== undefined && lt.autoReminderMinutes !== null && Number.isFinite(Number(lt.autoReminderMinutes)))
+          ? Number(lt.autoReminderMinutes)
+          : 15,
+        resultAnnounced: Boolean(lt.resultAnnounced),
+        customOverrides: ov && Object.keys(ov).length > 0 ? ov : null
+      };
+    }
+
 export function getScheduledLiveTestsList() {
       try {
         const raw = localStorage.getItem(LIVE_SCHEDULED_TESTS_STORAGE_KEY);
         if (raw) {
           const parsed = JSON.parse(raw);
-          if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+          if (Array.isArray(parsed) && parsed.length > 0) {
+            return parsed.map(normalizeScheduledLiveTestRecord).filter(Boolean);
+          }
         }
       } catch (e) {}
       if (typeof portalState.globalData !== 'undefined' && portalState.globalData && Array.isArray(portalState.globalData.scheduledLiveTests) && portalState.globalData.scheduledLiveTests.length > 0) {
-        return portalState.globalData.scheduledLiveTests;
+        return portalState.globalData.scheduledLiveTests.map(normalizeScheduledLiveTestRecord).filter(Boolean);
       }
       return [];
     }
 
 export function saveScheduledLiveTestsList(list, syncToServer = true) {
-      const normalized = Array.isArray(list) ? list : [];
+      const normalized = (Array.isArray(list) ? list : []).map(normalizeScheduledLiveTestRecord).filter(Boolean);
       try {
         localStorage.setItem(LIVE_SCHEDULED_TESTS_STORAGE_KEY, JSON.stringify(normalized));
       } catch (e) {}
       if (typeof portalState.globalData !== 'undefined' && portalState.globalData) {
         portalState.globalData.scheduledLiveTests = normalized;
       }
-      if (syncToServer) {
-        apiCall('saveScheduledLiveTests', { liveTests: normalized }, true);
+      if (typeof portalState.adminData !== 'undefined' && portalState.adminData) {
+        portalState.adminData.scheduledLiveTests = normalized;
       }
+      if (syncToServer) {
+        return apiCall('saveScheduledLiveTests', { liveTests: normalized }, true).then((res) => {
+          if (res && res.success && Array.isArray(res.scheduledLiveTests)) {
+            const serverNorm = res.scheduledLiveTests.map(normalizeScheduledLiveTestRecord).filter(Boolean);
+            try { localStorage.setItem(LIVE_SCHEDULED_TESTS_STORAGE_KEY, JSON.stringify(serverNorm)); } catch (_e) {}
+            if (portalState.globalData) portalState.globalData.scheduledLiveTests = serverNorm;
+            if (portalState.adminData) portalState.adminData.scheduledLiveTests = serverNorm;
+          }
+          return res;
+        }).catch(() => null);
+      }
+      return Promise.resolve({ success: true, scheduledLiveTests: normalized });
     }
 
-export function populateLiveTestMaterialOptions() {
+export function populateLiveTestMaterialOptions(skipAutoCopy = false) {
       const catSel = document.getElementById('live-test-category') || document.getElementById('livetest-category-select');
       const matSel = document.getElementById('live-test-material-id') || document.getElementById('livetest-material-select');
       const ruleSel = document.getElementById('live-test-eval-rule');
       if (!catSel || !matSel) return;
-      const cat = catSel.value || 'typingtest';
+      const cat = String(catSel.value || '').trim();
       const allMats = sortMaterialsLatestFirst(
         (portalState.adminData && Array.isArray(portalState.adminData.materials) && portalState.adminData.materials.length > 0)
           ? portalState.adminData.materials
           : (portalState.materialsData || [])
       );
 
-      matSel.innerHTML = '';
+      matSel.innerHTML = '<option value="">-- Select Material / Exercise --</option>';
       if (cat === 'cbttest') {
         const cbtList = typeof getAllAvailableCbtTests === 'function' ? getAllAvailableCbtTests() : [];
         cbtList.forEach(t => {
@@ -76,7 +126,7 @@ export function populateLiveTestMaterialOptions() {
           opt.innerText = `[CBT] ${t.Title || t.title} (${t.Subtab || t.examCategory || 'CBT'})`;
           matSel.appendChild(opt);
         });
-      } else {
+      } else if (cat) {
         const filtered = allMats.filter(m => String(m.Type || '').toLowerCase() === cat.toLowerCase());
         filtered.forEach(m => {
           const opt = document.createElement('option');
@@ -85,39 +135,36 @@ export function populateLiveTestMaterialOptions() {
           matSel.appendChild(opt);
         });
       }
-      if (matSel.options.length === 0) {
-        const opt = document.createElement('option');
-        opt.value = 'DEFAULT_LIVE';
-        opt.innerText = `Default ${cat.toUpperCase()} Live Test Exercise`;
-        matSel.appendChild(opt);
-      }
 
       if (ruleSel) {
-        const allKeys = Object.keys(portalState.allEvaluationRules || {}).filter(k => k !== 'default' && k !== 'ephemeral_learning_once');
-        // 👉 REQUIREMENT #15: Strictly show ONLY evaluation rules belonging to the selected material category tab
-        const matchingKeys = allKeys.filter(k => {
-          const r = portalState.allEvaluationRules[k] || {};
-          const rTab = String(r.tabType || '').toLowerCase();
-          const lowK = k.toLowerCase();
-          if (cat === 'pitman') return rTab === 'pitman' || lowK === 'pitman' || lowK.startsWith('pitman_');
-          if (cat === 'audio') return rTab === 'audio' || lowK === 'audio' || lowK.startsWith('audio_') || (lowK.startsWith('exam_') && !rTab);
-          if (cat === 'typingtest') return rTab === 'typingtest' || lowK === 'typingtest' || lowK.startsWith('typing_') || lowK.startsWith('typingtest_');
-          if (cat === 'cbttest') return rTab === 'cbttest' || lowK === 'cbttest' || lowK.startsWith('cbttest_');
-          return rTab === cat.toLowerCase() || lowK.startsWith(cat.toLowerCase());
-        });
-        if (matchingKeys.length > 0) {
-          ruleSel.innerHTML = matchingKeys.map(k => {
-            const r = portalState.allEvaluationRules[k] || {};
-            return `<option value="${k}">${r.examDisplayName || k} (${r.timeLimit || 10}m)</option>`;
-          }).join('');
+        if (!cat) {
+          ruleSel.innerHTML = '<option value="">-- Select Evaluation Rule --</option>';
         } else {
-          ruleSel.innerHTML = `<option value="">No evaluation rule is there</option>`;
+          const allKeys = Object.keys(portalState.allEvaluationRules || {}).filter(k => k !== 'default' && k !== 'ephemeral_learning_once');
+          const matchingKeys = allKeys.filter(k => {
+            const r = portalState.allEvaluationRules[k] || {};
+            const rTab = String(r.tabType || '').toLowerCase();
+            const lowK = k.toLowerCase();
+            if (cat === 'pitman') return rTab === 'pitman' || lowK === 'pitman' || lowK.startsWith('pitman_');
+            if (cat === 'audio') return rTab === 'audio' || lowK === 'audio' || lowK.startsWith('audio_') || (lowK.startsWith('exam_') && !rTab);
+            if (cat === 'typingtest') return rTab === 'typingtest' || lowK === 'typingtest' || lowK.startsWith('typing_') || lowK.startsWith('typingtest_');
+            if (cat === 'cbttest') return rTab === 'cbttest' || lowK === 'cbttest' || lowK.startsWith('cbttest_');
+            return rTab === cat.toLowerCase() || lowK.startsWith(cat.toLowerCase());
+          });
+          if (matchingKeys.length > 0) {
+            ruleSel.innerHTML = '<option value="">-- Select Evaluation Rule --</option>' + matchingKeys.map(k => {
+              const r = portalState.allEvaluationRules[k] || {};
+              return `<option value="${k}">${r.examDisplayName || k} (${r.timeLimit || 10}m)</option>`;
+            }).join('');
+          } else {
+            ruleSel.innerHTML = `<option value="">No evaluation rule is there</option>`;
+          }
         }
       }
       if (typeof window.updateLiveTestUploadFieldsByType === 'function') {
         window.updateLiveTestUploadFieldsByType();
       }
-      if (typeof window.loadSelectedMaterialAndRuleIntoLiveOverrides === 'function') {
+      if (!skipAutoCopy && typeof window.loadSelectedMaterialAndRuleIntoLiveOverrides === 'function') {
         window.loadSelectedMaterialAndRuleIntoLiveOverrides(true, true);
       }
     }
@@ -174,7 +221,7 @@ window.updateLiveTestPitmanImagePreview = function() {
     };
 
 window.updateLiveTestAdjustedPassagePreview = function() {
-      const cat = String(document.getElementById('live-test-category')?.value || 'typingtest').toLowerCase();
+      const cat = String(document.getElementById('live-test-category')?.value || '').toLowerCase();
       const rawPassage = String(document.getElementById('live-test-custom-passage')?.value || '').trim();
       const metricsBadge = document.getElementById('live-test-passage-metrics-badge');
       const totalWords = countMasterPassageWords(rawPassage);
@@ -188,7 +235,7 @@ window.updateLiveTestAdjustedPassagePreview = function() {
       const adjPreview = document.getElementById('live-test-adjusted-passage-preview');
       if (!adjBox || !adjPreview) return;
 
-      if (cat !== 'audio' || !rawPassage) {
+      if (!cat || cat === 'cbttest' || !rawPassage) {
         adjBox.style.display = 'none';
         return;
       }
@@ -215,11 +262,10 @@ window.updateLiveTestAdjustedPassagePreview = function() {
     };
 
 window.updateLiveTestUploadFieldsByType = function() {
-      const cat = String(document.getElementById('live-test-category')?.value || 'typingtest').toLowerCase();
+      const cat = String(document.getElementById('live-test-category')?.value || '').toLowerCase();
       const panel = document.getElementById('live-test-custom-overrides-panel');
       if (!panel) return;
-      // Requirement #1: Hide isolated material/override studio completely for CBT Mock Exam
-      if (cat === 'cbttest') {
+      if (!cat || cat === 'cbttest') {
         panel.style.display = 'none';
         return;
       }
@@ -236,9 +282,9 @@ window.updateLiveTestUploadFieldsByType = function() {
       const helperEl = document.getElementById('live-test-mode-helper-desc');
       if (helperEl) {
         if (cat === 'typingtest') {
-          helperEl.innerText = 'Typing Live Exam: Review or fine-tune the copied passage strictly for this Live Test. Time limit, backspace, highlighting, counting rule & accuracy strictly follow the Selected Evaluation Rule above.';
+          helperEl.innerText = 'Typing Live Exam: Review, edit, or slice by Word Range strictly for this Live Test. All evaluation rule parameters strictly follow the Selected Evaluation Rule above.';
         } else if (cat === 'pitman') {
-          helperEl.innerText = 'Pitman Book Live Exam: Verify the Pitman Shorthand Plate Image Link & copied master transcription text below. Time limit, mistake weights & backspace strictly follow the Selected Evaluation Rule above.';
+          helperEl.innerText = 'Pitman Book Live Exam: Verify the Pitman Shorthand Plate Image Link & copied master transcription text below (word range supported). Time limit, mistake weights & backspace strictly follow the Selected Evaluation Rule above.';
         } else {
           helperEl.innerText = 'Audio Dictation Live Exam: Pre-set Audio Mode, Dictation WPM Speed, Fluctuation, Pre-Set Reading Time & Word Range below (with live Adjusted Passage preview). All evaluation rule parameters strictly follow the Selected Evaluation Rule above.';
         }
@@ -279,43 +325,62 @@ export function editScheduledLiveTest(id) {
       const modeEl = document.getElementById('live-test-result-mode') || document.getElementById('livetest-result-mode-select');
       const pubEl = document.getElementById('live-test-publish-time') || document.getElementById('livetest-publish-input');
       const batchEl = document.getElementById('live-test-target-batch');
+      const disappearEl = document.getElementById('live-test-disappear-mins');
       const grpPub = document.getElementById('group-live-custom-publish-time') || document.getElementById('group-livetest-custom-publish');
       const editIdEl = document.getElementById('live-test-editing-id');
       const btnSaveText = document.getElementById('btn-save-live-test-text');
       const btnCancel = document.getElementById('btn-cancel-edit-live-test');
 
       if (editIdEl) editIdEl.value = item.id;
+      const normCat = normalizeLiveTestCategoryKey(item.category || item.type || 'typingtest');
       if (catEl) {
-        catEl.value = item.category || 'typingtest';
-        populateLiveTestMaterialOptions();
+        catEl.value = normCat;
+        populateLiveTestMaterialOptions(true);
       }
-      setTimeout(() => {
-        if (matEl && item.materialId) matEl.value = item.materialId;
-        if (ruleEl && item.evalRuleKey) ruleEl.value = item.evalRuleKey;
-        if (batchEl) batchEl.value = item.targetBatch || 'ALL';
-        if (typeof window.loadSelectedMaterialAndRuleIntoLiveOverrides === 'function') {
-          window.loadSelectedMaterialAndRuleIntoLiveOverrides(true, true);
+      if (matEl && item.materialId) {
+        if (!Array.from(matEl.options).some(o => String(o.value) === String(item.materialId))) {
+          const opt = document.createElement('option');
+          opt.value = item.materialId;
+          opt.textContent = `Material (${item.materialId})`;
+          matEl.appendChild(opt);
         }
-      }, 50);
+        matEl.value = item.materialId;
+      }
+      if (ruleEl && item.evalRuleKey) {
+        if (!Array.from(ruleEl.options).some(o => String(o.value) === String(item.evalRuleKey))) {
+          const opt = document.createElement('option');
+          opt.value = item.evalRuleKey;
+          opt.textContent = item.evalRuleKey;
+          ruleEl.appendChild(opt);
+        }
+        ruleEl.value = item.evalRuleKey;
+      }
+      if (batchEl) batchEl.value = item.targetBatch || 'ALL';
+      if (disappearEl && item.disappearAfterMinutes) disappearEl.value = String(item.disappearAfterMinutes);
+
+      // Load original material/rule details first synchronously, then apply saved customOverrides on top!
+      if (typeof window.loadSelectedMaterialAndRuleIntoLiveOverrides === 'function') {
+        window.loadSelectedMaterialAndRuleIntoLiveOverrides(true, true);
+      }
 
       const ov = item.customOverrides || {};
       const setVal = (elId, v) => { const el = document.getElementById(elId); if (el && v !== undefined && v !== null && String(v) !== '') el.value = String(v); };
-      setTimeout(() => {
-        if (typeof window.updateLiveTestUploadFieldsByType === 'function') window.updateLiveTestUploadFieldsByType();
-        setVal('live-test-custom-voice-mode', ov.voiceMode || 'cloud_url');
-        setVal('live-test-custom-speed-wpm', ov.speedWpm || '');
-        setVal('live-test-custom-fluctuation', ov.fluctuationMode || 'off');
-        if (ov.readingTimeMinutes !== undefined && ov.readingTimeMinutes !== null) {
-          const rtEl = document.getElementById('live-test-custom-reading-time');
-          if (rtEl) rtEl.value = String(ov.readingTimeMinutes);
-        }
-        setVal('live-test-custom-word-from', ov.wordFrom || '');
-        setVal('live-test-custom-word-to', ov.wordTo || '');
-        setVal('live-test-custom-pitman-image-url', ov.pitmanImageUrl || '');
-        setVal('live-test-custom-passage', ov.passageText || '');
-        if (typeof window.updateLiveTestPitmanImagePreview === 'function') window.updateLiveTestPitmanImagePreview();
-        if (typeof window.updateLiveTestAdjustedPassagePreview === 'function') window.updateLiveTestAdjustedPassagePreview();
-      }, 110);
+      if (typeof window.updateLiveTestUploadFieldsByType === 'function') window.updateLiveTestUploadFieldsByType();
+      setVal('live-test-custom-voice-mode', ov.voiceMode || 'cloud_url');
+      setVal('live-test-custom-speed-wpm', ov.speedWpm || '');
+      setVal('live-test-custom-fluctuation', ov.fluctuationMode || 'off');
+      if (ov.readingTimeMinutes !== undefined && ov.readingTimeMinutes !== null) {
+        const rtEl = document.getElementById('live-test-custom-reading-time');
+        if (rtEl) rtEl.value = String(ov.readingTimeMinutes);
+      }
+      setVal('live-test-custom-word-from', ov.wordFrom || '');
+      setVal('live-test-custom-word-to', ov.wordTo || '');
+      setVal('live-test-custom-pitman-image-url', ov.pitmanImageUrl || '');
+      if (ov.passageText && String(ov.passageText).trim()) {
+        setVal('live-test-custom-passage', ov.passageText);
+      }
+      if (typeof window.updateLiveTestPitmanImagePreview === 'function') window.updateLiveTestPitmanImagePreview();
+      if (typeof window.updateLiveTestAdjustedPassagePreview === 'function') window.updateLiveTestAdjustedPassagePreview();
 
       if (titleEl) titleEl.value = item.title || '';
       if (startEl) startEl.value = item.startTime ? item.startTime.substring(0, 16) : '';
@@ -438,7 +503,7 @@ window.loadSelectedMaterialAndRuleIntoLiveOverrides = function(forceOverwrite = 
     };
 
 function _readLiveTestCustomOverridesFromForm() {
-      const cat = String(document.getElementById('live-test-category')?.value || 'typingtest').toLowerCase();
+      const cat = String(document.getElementById('live-test-category')?.value || '').toLowerCase();
       const val = (id) => String(document.getElementById(id)?.value || '').trim();
       const numOrNull = (id) => {
         const raw = val(id);
@@ -452,22 +517,24 @@ function _readLiveTestCustomOverridesFromForm() {
         const v = parseFloat(raw);
         return Number.isFinite(v) && v >= 0 ? v : null;
       };
-      // CBT strictly follows Selected Material & Selected Evaluation Rule (#1, #4)
-      if (cat === 'cbttest') return null;
-      // Typing Test strictly follows Selected Evaluation Rule; only isolated Passage Copy is stored (#2, #4)
+      if (!cat || cat === 'cbttest') return null;
       if (cat === 'typingtest') {
-        const passageText = val('live-test-custom-passage');
-        return passageText ? { passageText } : null;
-      }
-      // Pitman Book strictly follows Selected Evaluation Rule; only Pitman Plate Image Link & Passage Copy are stored (#3, #4)
-      if (cat === 'pitman') {
         const overrides = {
-          pitmanImageUrl: val('live-test-custom-pitman-image-url'),
-          passageText: val('live-test-custom-passage')
+          passageText: val('live-test-custom-passage'),
+          wordFrom: numOrNull('live-test-custom-word-from'),
+          wordTo: numOrNull('live-test-custom-word-to')
         };
         return Object.values(overrides).some(v => v !== null && v !== '') ? overrides : null;
       }
-      // Audio Dictation: ONLY Live Dictation Playback & Range controls + Passage Copy; all evaluation rule parameters follow Selected Rule (#4)
+      if (cat === 'pitman') {
+        const overrides = {
+          pitmanImageUrl: val('live-test-custom-pitman-image-url'),
+          passageText: val('live-test-custom-passage'),
+          wordFrom: numOrNull('live-test-custom-word-from'),
+          wordTo: numOrNull('live-test-custom-word-to')
+        };
+        return Object.values(overrides).some(v => v !== null && v !== '') ? overrides : null;
+      }
       const overrides = {
         passageText: val('live-test-custom-passage'),
         voiceMode: val('live-test-custom-voice-mode') || 'cloud_url',
@@ -494,22 +561,58 @@ function _clearLiveTestCustomOverridesForm() {
       if (pitWrap) pitWrap.style.display = 'none';
       const adjBox = document.getElementById('live-test-adjusted-passage-box');
       if (adjBox) adjBox.style.display = 'none';
+      const matSum = document.getElementById('live-test-copied-mat-summary');
+      if (matSum) matSum.textContent = 'Select a material above to auto-load its details';
+      const ruleSum = document.getElementById('live-test-copied-rule-summary');
+      if (ruleSum) ruleSum.textContent = 'Select an evaluation rule above to inspect all parameters';
+      const ruleGrid = document.getElementById('live-test-selected-rule-complete-grid');
+      if (ruleGrid) ruleGrid.innerHTML = '';
+      const metricsBadge = document.getElementById('live-test-passage-metrics-badge');
+      if (metricsBadge) metricsBadge.textContent = '0 Words · 0 Strokes';
     }
 
-export function cancelEditScheduledLiveTest() {
-      const editIdEl = document.getElementById('live-test-editing-id');
+function resetScheduledLiveTestFormBlank() {
+      const catEl = document.getElementById('live-test-category') || document.getElementById('livetest-category-select');
+      const matEl = document.getElementById('live-test-material-id') || document.getElementById('livetest-material-select');
+      const ruleEl = document.getElementById('live-test-eval-rule');
       const titleEl = document.getElementById('live-test-title') || document.getElementById('livetest-title-input');
+      const startEl = document.getElementById('live-test-start-time') || document.getElementById('livetest-start-input');
+      const endEl = document.getElementById('live-test-end-time') || document.getElementById('livetest-end-input');
+      const modeEl = document.getElementById('live-test-result-mode') || document.getElementById('livetest-result-mode-select');
+      const pubEl = document.getElementById('live-test-publish-time') || document.getElementById('livetest-publish-input');
+      const batchEl = document.getElementById('live-test-target-batch');
+      const disappearEl = document.getElementById('live-test-disappear-mins');
+      const reminderEl = document.getElementById('live-test-auto-reminder-mins');
+      const grpPub = document.getElementById('group-live-custom-publish-time') || document.getElementById('group-livetest-custom-publish');
+      const editIdEl = document.getElementById('live-test-editing-id');
       const btnSaveText = document.getElementById('btn-save-live-test-text');
       const btnCancel = document.getElementById('btn-cancel-edit-live-test');
+
       if (editIdEl) editIdEl.value = '';
+      if (catEl) catEl.value = '';
+      if (matEl) matEl.innerHTML = '<option value="">-- Select Material / Exercise --</option>';
+      if (ruleEl) ruleEl.innerHTML = '<option value="">-- Select Evaluation Rule --</option>';
       if (titleEl) titleEl.value = '';
+      if (startEl) startEl.value = '';
+      if (endEl) endEl.value = '';
+      if (batchEl) batchEl.value = '';
+      if (modeEl) modeEl.value = '';
+      if (pubEl) pubEl.value = '';
+      if (disappearEl) disappearEl.value = '';
+      if (reminderEl) reminderEl.value = '';
+      if (grpPub) grpPub.style.display = 'none';
       _clearLiveTestCustomOverridesForm();
+      if (typeof window.updateLiveTestUploadFieldsByType === 'function') window.updateLiveTestUploadFieldsByType();
       if (btnSaveText) btnSaveText.innerText = 'Schedule / Save Live Test';
       if (btnCancel) btnCancel.style.display = 'none';
-      showToast('Edit cancelled.');
     }
 
-export function handleSaveScheduledLiveTest() {
+export function cancelEditScheduledLiveTest(silent = false) {
+      resetScheduledLiveTestFormBlank();
+      if (!silent) showToast('Form cleared.');
+    }
+
+export async function handleSaveScheduledLiveTest() {
       const catEl = document.getElementById('live-test-category') || document.getElementById('livetest-category-select');
       const matEl = document.getElementById('live-test-material-id') || document.getElementById('livetest-material-select');
       const ruleEl = document.getElementById('live-test-eval-rule');
@@ -523,85 +626,103 @@ export function handleSaveScheduledLiveTest() {
       const reminderEl = document.getElementById('live-test-auto-reminder-mins');
       const editIdEl = document.getElementById('live-test-editing-id');
 
-      const cat = catEl ? catEl.value : 'typingtest';
-      const matId = matEl ? matEl.value : '';
-      const evalRuleKey = ruleEl ? ruleEl.value : '';
+      const rawCat = catEl ? String(catEl.value || '').trim() : '';
+      const cat = rawCat ? normalizeLiveTestCategoryKey(rawCat) : '';
+      const matId = matEl ? String(matEl.value || '').trim() : '';
+      const evalRuleKey = ruleEl ? String(ruleEl.value || '').trim() : '';
       const customTitle = titleEl ? titleEl.value.trim() : '';
       const startTime = startEl ? startEl.value : '';
       const endTime = endEl ? endEl.value : '';
-      const resultDisplayMode = modeEl ? modeEl.value : 'immediate';
+      const resultDisplayMode = (modeEl && modeEl.value) ? modeEl.value : 'immediate';
       const resultPublishTime = (resultDisplayMode === 'custom_time' && pubEl) ? pubEl.value : '';
-      const targetBatch = batchEl ? (batchEl.value || 'ALL') : 'ALL';
-      const disappearAfterMinutes = disappearEl ? (parseInt(disappearEl.value, 10) || 60) : 60;
-      const parsedRemMins = reminderEl ? parseInt(reminderEl.value, 10) : 15;
+      const targetBatch = (batchEl && batchEl.value) ? batchEl.value : 'ALL';
+      const disappearAfterMinutes = (disappearEl && disappearEl.value) ? (parseInt(disappearEl.value, 10) || 60) : 60;
+      const parsedRemMins = (reminderEl && reminderEl.value !== '') ? parseInt(reminderEl.value, 10) : 15;
       const autoReminderMinutes = Number.isFinite(parsedRemMins) && parsedRemMins >= 0 ? parsedRemMins : 15;
       const editingId = editIdEl ? editIdEl.value.trim() : '';
       const customOverrides = _readLiveTestCustomOverridesFromForm();
 
-      if (!customTitle || !startTime || !endTime) {
-        showToast('Please fill in Title, Start Date/Time, and End Date/Time (*).');
-        return;
-      }
-      if (new Date(endTime).getTime() <= new Date(startTime).getTime()) {
-        showToast('End Time must be after Start Time.');
-        return;
-      }
+      try {
+        if (!cat) {
+          showToast('Please select a Live Test Category (*).');
+          return;
+        }
+        if (!customTitle || !startTime || !endTime) {
+          showToast('Please fill in Title, Start Date/Time, and End Date/Time (*).');
+          return;
+        }
+        if (new Date(endTime).getTime() <= new Date(startTime).getTime()) {
+          showToast('End Time must be after Start Time.');
+          return;
+        }
 
-      let list = getScheduledLiveTestsList();
-      if (editingId) {
-        const idx = list.findIndex(item => item.id === editingId);
-        if (idx !== -1) {
-          list[idx] = {
-            ...list[idx],
+        const list = getScheduledLiveTestsList();
+        const durMins = Math.max(1, Math.round((new Date(endTime).getTime() - new Date(startTime).getTime()) / 60000));
+        if (editingId) {
+          const idx = list.findIndex(item => item.id === editingId);
+          if (idx !== -1) {
+            list[idx] = normalizeScheduledLiveTestRecord({
+              ...list[idx],
+              category: cat,
+              type: cat,
+              materialId: matId,
+              evalRuleKey: evalRuleKey,
+              title: customTitle,
+              startTime: startTime,
+              endTime: endTime,
+              durationMins: durMins,
+              resultDisplayMode: resultDisplayMode,
+              resultPublishTime: resultPublishTime,
+              targetBatch: targetBatch,
+              disappearAfterMinutes: disappearAfterMinutes,
+              autoReminderMinutes: autoReminderMinutes,
+              customOverrides: customOverrides,
+              updatedAt: new Date().toISOString()
+            });
+            if (typeof logPortalAction === 'function') {
+              logPortalAction('UPDATE_LIVE_TEST', `Updated Live Test "${customTitle}" (${cat.toUpperCase()} | Batch: ${targetBatch})`);
+            }
+          }
+        } else {
+          const newEntry = normalizeScheduledLiveTestRecord({
+            id: 'LIVE-' + Date.now(),
             category: cat,
+            type: cat,
             materialId: matId,
             evalRuleKey: evalRuleKey,
             title: customTitle,
             startTime: startTime,
             endTime: endTime,
+            durationMins: durMins,
             resultDisplayMode: resultDisplayMode,
             resultPublishTime: resultPublishTime,
             targetBatch: targetBatch,
             disappearAfterMinutes: disappearAfterMinutes,
             autoReminderMinutes: autoReminderMinutes,
             customOverrides: customOverrides,
+            createdAt: new Date().toISOString(),
             updatedAt: new Date().toISOString()
-          };
+          });
+          list.unshift(newEntry);
           if (typeof logPortalAction === 'function') {
-            logPortalAction('UPDATE_LIVE_TEST', `Updated Live Test "${customTitle}" (${cat.toUpperCase()} | Batch: ${targetBatch})`);
+            logPortalAction('SCHEDULE_LIVE_TEST', `Scheduled Live Test "${customTitle}" (${cat.toUpperCase()} | Batch: ${targetBatch}) from ${startTime} to ${endTime}`);
           }
-          showToast(`✅ Live Test "${customTitle}" updated successfully!`);
         }
-        cancelEditScheduledLiveTest();
-      } else {
-        const newEntry = {
-          id: 'LIVE-' + Date.now(),
-          category: cat,
-          materialId: matId,
-          evalRuleKey: evalRuleKey,
-          title: customTitle,
-          startTime: startTime,
-          endTime: endTime,
-          resultDisplayMode: resultDisplayMode,
-          resultPublishTime: resultPublishTime,
-          targetBatch: targetBatch,
-          disappearAfterMinutes: disappearAfterMinutes,
-          autoReminderMinutes: autoReminderMinutes,
-          customOverrides: customOverrides,
-          createdAt: new Date().toISOString()
-        };
-        list.unshift(newEntry);
-        if (typeof logPortalAction === 'function') {
-          logPortalAction('SCHEDULE_LIVE_TEST', `Scheduled Live Test "${customTitle}" (${cat.toUpperCase()} | Batch: ${targetBatch}) from ${startTime} to ${endTime}`);
-        }
-        if (titleEl) titleEl.value = '';
-        _clearLiveTestCustomOverridesForm();
-        showToast(`✅ Scheduled Live Test "${customTitle}" is now saved & active!`);
-      }
 
-      saveScheduledLiveTestsList(list);
-      renderAdminLiveTestsTable();
-      renderLiveTestsEverywhere();
+        const syncRes = await saveScheduledLiveTestsList(list, true);
+        renderAdminLiveTestsTable();
+        renderLiveTestsEverywhere();
+        if (syncRes && syncRes.success) {
+          showToast(editingId
+            ? `✅ Live Test "${customTitle}" updated & saved to Google Sheets!`
+            : `✅ Scheduled Live Test "${customTitle}" saved & synced to Google Sheets!`);
+        } else {
+          showToast(`⚠️ Saved "${customTitle}" locally (Google Sheets sync could not be confirmed).`);
+        }
+      } finally {
+        // Requirement #1: Always clear form to blank after upload/save (success or failure)
+        resetScheduledLiveTestFormBlank();
+      }
     }
 
 export function deleteScheduledLiveTest(id, skipConfirm = false) {
@@ -931,6 +1052,35 @@ function _resolveLiveTestCardMeta(lt) {
       return { thumbUrl, wordCount, strokeCount, questionCount, totalMarks, evalRuleName, evalDuration };
     }
 
+function _updateLiveTestCountdownsInPlace(rootEl, nowMs) {
+      if (!rootEl) return;
+      rootEl.querySelectorAll('[data-lt-countdown]').forEach((span) => {
+        const mode = span.getAttribute('data-lt-mode') || '';
+        const targetMs = Number(span.getAttribute('data-lt-target-ms') || '0');
+        const prefix = span.getAttribute('data-lt-prefix') || '';
+        const suffix = span.getAttribute('data-lt-suffix') || '';
+        if (!targetMs || isNaN(targetMs)) return;
+        const secs = mode === 'upcoming'
+          ? Math.max(1, Math.floor((targetMs - nowMs) / 1000))
+          : Math.max(0, Math.floor((targetMs - nowMs) / 1000));
+        const nextText = `${prefix}${formatLiveTestCountdown(secs)}${suffix}`;
+        if (span.textContent !== nextText) {
+          span.textContent = nextText;
+        }
+      });
+    }
+
+function _buildLiveTestListStructuralSig(items, nowMs, extraPrefix = '') {
+      return extraPrefix + '|' + (items || []).map(lt => {
+        const sMs = new Date(lt.startTime).getTime();
+        const eMs = new Date(lt.endTime).getTime();
+        const phase = nowMs < sMs ? 'up' : (nowMs < eMs ? 'live' : 'end');
+        const ann = getLiveTestResultAnnouncementState(lt);
+        const ovSig = lt.customOverrides ? `${lt.customOverrides.wordFrom || ''}-${lt.customOverrides.wordTo || ''}-${(lt.customOverrides.passageText || '').length}` : '';
+        return `${lt.id}:${phase}:${ann.announced ? 1 : 0}:${lt.category}:${lt.title}:${lt.targetBatch}:${lt.evalRuleKey || ''}:${lt.materialId || ''}:${ovSig}`;
+      }).join('||');
+    }
+
 export function renderDedicatedLiveTestsTab() {
       const grid = document.getElementById('dedicated-livetests-grid');
       if (!grid) return;
@@ -953,7 +1103,7 @@ export function renderDedicatedLiveTestsTab() {
       const upcomingCount = eligible.filter(lt => nowMs < new Date(lt.startTime).getTime()).length;
       const endedCount = eligible.filter(lt => nowMs >= new Date(lt.endTime).getTime()).length;
 
-      const setTxt = (id, v) => { const el = document.getElementById(id); if (el) el.textContent = String(v); };
+      const setTxt = (id, v) => { const el = document.getElementById(id); if (el && el.textContent !== String(v)) el.textContent = String(v); };
       setTxt('lt-count-all', eligible.length);
       setTxt('lt-count-live', liveCount);
       setTxt('lt-count-upcoming', upcomingCount);
@@ -985,6 +1135,13 @@ export function renderDedicatedLiveTestsTab() {
         return true;
       });
 
+      const nextSig = _buildLiveTestListStructuralSig(filtered, nowMs, `tab:${statusFilter}:${catFilter}:${searchQ}`);
+      if (grid.dataset.rpRenderSig === nextSig) {
+        _updateLiveTestCountdownsInPlace(grid, nowMs);
+        return;
+      }
+      grid.dataset.rpRenderSig = nextSig;
+
       if (filtered.length === 0) {
         grid.innerHTML = window.buildRpEmptyStateHtml(
           'No Live Tests match this filter',
@@ -1000,7 +1157,7 @@ export function renderDedicatedLiveTestsTab() {
         const eMs = new Date(lt.endTime).getTime();
         const isLive = nowMs >= sMs && nowMs < eMs;
         const isUp = nowMs < sMs;
-        const catLow = String(lt.category || '').toLowerCase();
+        const catLow = normalizeLiveTestCategoryKey(lt.category || lt.type);
         const catMeta = {
           audio: { label: 'Audio Dictation', icon: 'fa-microphone-lines', color: '#4f46e5', bg: 'linear-gradient(135deg,#312e81,#0284c7)' },
           pitman: { label: 'Pitman Book', icon: 'fa-feather-pointed', color: '#0d9488', bg: 'linear-gradient(135deg,#134e4a,#7c3aed)' },
@@ -1015,7 +1172,7 @@ export function renderDedicatedLiveTestsTab() {
         if (isLive) {
           const secsLeft = Math.max(0, Math.floor((eMs - nowMs) / 1000));
           const leftLabel = formatLiveTestCountdown(secsLeft);
-          statusHtml = `<span class="mono-num" style="color:#dc2626; font-weight:800; font-size:11.5px;"><i class="fa-solid fa-circle fa-beat-fade" style="font-size:8px;"></i> LIVE • ${leftLabel}</span>`;
+          statusHtml = `<span class="mono-num" style="color:#dc2626; font-weight:800; font-size:11.5px;"><i class="fa-solid fa-circle" style="font-size:8px; margin-right:3px;"></i><span data-lt-countdown="${escapeHtml(lt.id)}" data-lt-mode="live" data-lt-target-ms="${eMs}" data-lt-prefix="LIVE • " data-lt-suffix="">LIVE • ${leftLabel}</span></span>`;
           actionHtml = `
             <button type="button" class="btn btn-danger btn-sm" onclick="launchScheduledLiveTest('${lt.id}')"><i class="fa-solid fa-bolt"></i> Start Live Test</button>
             ${announceState.announced
@@ -1025,7 +1182,7 @@ export function renderDedicatedLiveTestsTab() {
         } else if (isUp) {
           const secsUntil = Math.max(1, Math.floor((sMs - nowMs) / 1000));
           const untilLabel = formatLiveTestCountdown(secsUntil);
-          statusHtml = `<span class="mono-num" style="color:#d97706; font-weight:700; font-size:11.5px;">⏳ Starts in ${untilLabel}</span>`;
+          statusHtml = `<span class="mono-num" style="color:#d97706; font-weight:700; font-size:11.5px;" data-lt-countdown="${escapeHtml(lt.id)}" data-lt-mode="upcoming" data-lt-target-ms="${sMs}" data-lt-prefix="⏳ Starts in " data-lt-suffix="">⏳ Starts in ${untilLabel}</span>`;
           actionHtml = `<button type="button" class="btn btn-primary btn-sm" style="background:#d97706; border-color:#d97706;" onclick="openLiveBatchContestLobby('${lt.id}')"><i class="fa-solid fa-hourglass-start"></i> Enter Countdown Lobby</button>`;
         } else {
           statusHtml = `<span style="color:var(--text-muted); font-weight:700; font-size:11.5px;">🛑 Window Closed</span>`;
@@ -1102,18 +1259,18 @@ export function renderLiveTestsEverywhere() {
           const isUpcoming = nowMs < sMs;
           const isLiveNow = nowMs >= sMs && nowMs < eMs;
           const meta = _resolveLiveTestCardMeta(lt);
-          const catLow = String(lt.category || '').toLowerCase();
+          const catLow = normalizeLiveTestCategoryKey(lt.category || lt.type);
 
           const announceState = getLiveTestResultAnnouncementState(lt);
           let timeBadge = '';
           let actionBtn = '';
           if (isUpcoming) {
             const secsUntil = Math.max(1, Math.floor((sMs - nowMs) / 1000));
-            timeBadge = `<span class="mono-num" style="color:#b45309; font-size:11.5px; font-weight:700;">⏳ Starts in ${formatLiveTestCountdown(secsUntil)}</span>`;
+            timeBadge = `<span class="mono-num" style="color:#b45309; font-size:11.5px; font-weight:700;" data-lt-countdown="${escapeHtml(lt.id)}" data-lt-mode="upcoming" data-lt-target-ms="${sMs}" data-lt-prefix="⏳ Starts in " data-lt-suffix="">⏳ Starts in ${formatLiveTestCountdown(secsUntil)}</span>`;
             actionBtn = `<button class="btn btn-primary btn-sm" style="background:#d97706; border-color:#d97706;" onclick="openLiveBatchContestLobby('${lt.id}')"><i class="fa-solid fa-hourglass-start"></i> Enter Lobby</button>`;
           } else if (isLiveNow) {
             const secsLeft = Math.max(0, Math.floor((eMs - nowMs) / 1000));
-            timeBadge = `<span class="mono-num" style="color:#059669; font-size:11.5px; font-weight:800;">● LIVE NOW (${formatLiveTestCountdown(secsLeft)} left)</span>`;
+            timeBadge = `<span class="mono-num" style="color:#059669; font-size:11.5px; font-weight:800;" data-lt-countdown="${escapeHtml(lt.id)}" data-lt-mode="live" data-lt-target-ms="${eMs}" data-lt-prefix="● LIVE NOW (" data-lt-suffix=" left)">● LIVE NOW (${formatLiveTestCountdown(secsLeft)} left)</span>`;
             actionBtn = `<div style="display:flex; gap:6px; flex-wrap:wrap;"><button class="btn btn-danger btn-sm" onclick="launchScheduledLiveTest('${lt.id}')"><i class="fa-solid fa-bolt"></i> Start Now</button>${announceState.announced ? `<button class="btn btn-secondary btn-sm" onclick="openLiveBatchMeritListModal('${lt.id}')"><i class="fa-solid fa-trophy"></i> Live Ranks</button>` : ''}</div>`;
           } else {
             timeBadge = `<span style="color:var(--text-muted); font-size:11.5px; font-weight:700;">Ended (${new Date(eMs).toLocaleTimeString([], {hour:'2-digit', minute:'2-digit'})})</span>`;
@@ -1132,7 +1289,7 @@ export function renderLiveTestsEverywhere() {
                 <img src="${escapeHtml(meta.thumbUrl)}" alt="${escapeHtml(lt.title)}" referrerpolicy="no-referrer" style="width:46px; height:46px; border-radius:8px; object-fit:cover; border:1px solid var(--border); flex-shrink:0; background:#fff;" onerror="this.onerror=null; this.src='./logo.png';">
                 <div style="display:flex; flex-direction:column; gap:3px; min-width:0;">
                   <div style="display:flex; align-items:center; gap:7px; flex-wrap:wrap;">
-                    <span class="subtab-badge">${escapeHtml((lt.category === 'pitman' ? 'PITMAN' : (lt.category || 'TEST')).toUpperCase())}</span>
+                    <span class="subtab-badge">${escapeHtml((catLow === 'pitman' ? 'PITMAN' : catLow).toUpperCase())}</span>
                     <strong style="font-size:13.5px; color:var(--secondary);">${escapeHtml(lt.title)}</strong>
                     ${timeBadge}
                   </div>
@@ -1150,40 +1307,43 @@ export function renderLiveTestsEverywhere() {
         return `<div style="display:flex; flex-direction:column; gap:8px;">${cardsHtml}</div>`;
       };
 
-      const dashStrip = document.getElementById('dashboard-live-tests-strip');
-      if (dashStrip) {
-        if (list.length > 0) {
-          dashStrip.style.display = 'block';
-          dashStrip.innerHTML = buildStripHtml(list);
+      const renderStripWithoutBlink = (el, items, keyPrefix) => {
+        if (!el) return;
+        if (items.length > 0) {
+          el.style.display = 'block';
+          const sig = _buildLiveTestListStructuralSig(items, nowMs, keyPrefix);
+          if (el.dataset.rpRenderSig === sig) {
+            _updateLiveTestCountdownsInPlace(el, nowMs);
+          } else {
+            el.dataset.rpRenderSig = sig;
+            el.innerHTML = buildStripHtml(items);
+          }
         } else {
-          dashStrip.style.display = 'none';
-          dashStrip.innerHTML = '';
+          if (el.dataset.rpRenderSig !== 'EMPTY') {
+            el.dataset.rpRenderSig = 'EMPTY';
+            el.style.display = 'none';
+            el.innerHTML = '';
+          }
         }
-      }
+      };
+
+      renderStripWithoutBlink(document.getElementById('dashboard-live-tests-strip'), list, 'dash');
 
       ['audio', 'pitman', 'typingtest', 'cbttest'].forEach(cat => {
         const el = document.getElementById(`${cat}-live-tests-strip`);
-        if (!el) return;
-        const catItems = list.filter(item => item.category === cat);
-        if (catItems.length > 0) {
-          el.style.display = 'block';
-          el.innerHTML = buildStripHtml(catItems);
-        } else {
-          el.style.display = 'none';
-          el.innerHTML = '';
-        }
+        const catItems = list.filter(item => normalizeLiveTestCategoryKey(item.category || item.type) === cat);
+        renderStripWithoutBlink(el, catItems, `strip:${cat}`);
       });
 
       if (portalState.activeTab === 'livetests') {
         renderDedicatedLiveTestsTab();
       }
 
-      // Run Automatic Pre-Exam Live Test Reminder Alerts (Dashboard + Global Floating Alert + Backend Sync)
       try {
         checkAndRenderLiveTestAutoReminders(list);
       } catch (remErr) {}
 
-      // Keep Live Test countdown timers & pre-exam auto-reminders ticking every 1 second whenever an active or upcoming test exists
+      // Keep Live Test countdown timers ticking every 1 second IN PLACE (zero DOM rebuild / zero blink)
       const hasTickingTest = list.some(lt => {
         const eMs = new Date(lt.endTime).getTime();
         return !isNaN(eMs) && nowMs < eMs;
@@ -1192,7 +1352,11 @@ export function renderLiveTestsEverywhere() {
         window._rpLiveTestSecondTicker = setInterval(() => {
           const floatToast = document.getElementById('global-live-test-reminder-toast');
           if (!portalState.currentUser) {
-            if (floatToast) { floatToast.style.display = 'none'; floatToast.innerHTML = ''; }
+            if (floatToast && floatToast.dataset.rpRenderSig !== 'EMPTY') {
+              floatToast.dataset.rpRenderSig = 'EMPTY';
+              floatToast.style.display = 'none';
+              floatToast.innerHTML = '';
+            }
             return;
           }
           if (document.hidden) return;
@@ -1389,8 +1553,16 @@ export function checkAndRenderLiveTestAutoReminders(preFilteredList = null) {
   }
 
   if (urgentAlerts.length === 0) {
-    if (dashBanner) { dashBanner.style.display = 'none'; dashBanner.innerHTML = ''; }
-    if (floatToast) { floatToast.style.display = 'none'; floatToast.innerHTML = ''; }
+    if (dashBanner && dashBanner.dataset.rpRenderSig !== 'EMPTY') {
+      dashBanner.dataset.rpRenderSig = 'EMPTY';
+      dashBanner.style.display = 'none';
+      dashBanner.innerHTML = '';
+    }
+    if (floatToast && floatToast.dataset.rpRenderSig !== 'EMPTY') {
+      floatToast.dataset.rpRenderSig = 'EMPTY';
+      floatToast.style.display = 'none';
+      floatToast.innerHTML = '';
+    }
     return;
   }
 
@@ -1400,7 +1572,7 @@ export function checkAndRenderLiveTestAutoReminders(preFilteredList = null) {
   });
 
   const buildAlertCardHtml = (alertObj, compact = false) => {
-    const { lt, phase, sMs, secsUntilStart, secsLeftInExam } = alertObj;
+    const { lt, phase, sMs, eMs, secsUntilStart, secsLeftInExam } = alertObj;
     const isLive = phase === 'live_now';
     const safeId = escapeHtml(lt.id).replace(/'/g, "\\'");
     const safeTitle = escapeHtml(lt.title || 'Live Test');
@@ -1425,7 +1597,7 @@ export function checkAndRenderLiveTestAutoReminders(preFilteredList = null) {
             <div class="rp-live-reminder-eyebrow">
               <span class="rp-live-reminder-status-tag">${isLive ? 'LIVE EXAM STARTED' : 'AUTO-REMINDER ALERT'}</span>
               <span class="rp-live-reminder-cat-tag">${safeCat}</span>
-              <span class="rp-live-reminder-timer mono-num">${countdownText}</span>
+              <span class="rp-live-reminder-timer mono-num" data-lt-countdown="${escapeHtml(lt.id)}" data-lt-mode="${isLive ? 'live' : 'upcoming'}" data-lt-target-ms="${isLive ? eMs : sMs}" data-lt-prefix="${isLive ? 'LIVE NOW · ' : 'Starts in '}" data-lt-suffix="${isLive ? ' left' : ''}">${countdownText}</span>
             </div>
             <div class="rp-live-reminder-title">${safeTitle}</div>
             <div class="rp-live-reminder-meta">
@@ -1444,11 +1616,17 @@ export function checkAndRenderLiveTestAutoReminders(preFilteredList = null) {
     `;
   };
 
+  const alertsSig = urgentAlerts.map(a => `${a.lt.id}:${a.phase}:${a.lt.title}`).join('||');
   if (dashBanner) {
     dashBanner.style.display = 'flex';
     dashBanner.style.flexDirection = 'column';
     dashBanner.style.gap = '8px';
-    dashBanner.innerHTML = urgentAlerts.map(a => buildAlertCardHtml(a, false)).join('');
+    if (dashBanner.dataset.rpRenderSig === alertsSig) {
+      _updateLiveTestCountdownsInPlace(dashBanner, nowMs);
+    } else {
+      dashBanner.dataset.rpRenderSig = alertsSig;
+      dashBanner.innerHTML = urgentAlerts.map(a => buildAlertCardHtml(a, false)).join('');
+    }
   }
 
   const activeModal = document.getElementById('active-test-modal');
@@ -1462,8 +1640,15 @@ export function checkAndRenderLiveTestAutoReminders(preFilteredList = null) {
   if (floatToast) {
     if (showFloating) {
       floatToast.style.display = 'block';
-      floatToast.innerHTML = buildAlertCardHtml(urgentAlerts[0], true);
-    } else {
+      const floatSig = `${urgentAlerts[0].lt.id}:${urgentAlerts[0].phase}:${urgentAlerts[0].lt.title}`;
+      if (floatToast.dataset.rpRenderSig === floatSig) {
+        _updateLiveTestCountdownsInPlace(floatToast, nowMs);
+      } else {
+        floatToast.dataset.rpRenderSig = floatSig;
+        floatToast.innerHTML = buildAlertCardHtml(urgentAlerts[0], true);
+      }
+    } else if (floatToast.dataset.rpRenderSig !== 'EMPTY') {
+      floatToast.dataset.rpRenderSig = 'EMPTY';
       floatToast.style.display = 'none';
       floatToast.innerHTML = '';
     }
@@ -1518,9 +1703,10 @@ function resolveLiveTestEvaluationRuleKey(lt) {
       return fallbackKey || '';
     }
 
-export function launchScheduledLiveTest(liveTestId) {
+export async function launchScheduledLiveTest(liveTestId) {
       const list = getScheduledLiveTestsList();
-      const lt = list.find(x => x.id === liveTestId);
+      const rawLt = list.find(x => x.id === liveTestId);
+      const lt = normalizeScheduledLiveTestRecord(rawLt);
       if (!lt) {
         showToast('Scheduled Live Test not found.');
         return;
@@ -1537,14 +1723,35 @@ export function launchScheduledLiveTest(liveTestId) {
         return;
       }
 
+      const ltCat = normalizeLiveTestCategoryKey(lt.category || lt.type);
+      const allKnownMats = () => {
+        const map = new Map();
+        [...(portalState.materialsData || []), ...((portalState.adminData && portalState.adminData.materials) || [])].forEach(m => {
+          if (m && (m.ID || m.id)) map.set(String(m.ID || m.id), m);
+        });
+        return Array.from(map.values());
+      };
+
+      // If target material is not yet cached locally, pull fresh materials from Google Sheets before launching!
+      if (lt.materialId && !allKnownMats().some(m => String(m.ID || m.id) === String(lt.materialId))) {
+        try {
+          const matRes = await apiCall('getMaterials', { type: 'all', includeScheduled: true }, true);
+          if (matRes && matRes.success && Array.isArray(matRes.materials) && matRes.materials.length > 0) {
+            const byId = new Map();
+            [...(portalState.materialsData || []), ...matRes.materials].forEach(m => {
+              if (m && (m.ID || m.id)) byId.set(String(m.ID || m.id), m);
+            });
+            portalState.materialsData = Array.from(byId.values());
+          }
+        } catch (_fetchErr) {}
+      }
+
       const resolvedRuleKey = resolveLiveTestEvaluationRuleKey(lt);
       const ov = lt.customOverrides || {};
       const baseRuleObj = (resolvedRuleKey && portalState.allEvaluationRules && portalState.allEvaluationRules[resolvedRuleKey])
         ? portalState.allEvaluationRules[resolvedRuleKey]
         : null;
-      // Requirement #4: Strictly enforce ALL parameters from the Selected Evaluation Rule!
-      // Only Audio Pre-Set Reading Time (when configured on the Live Test page) adjusts readingTimeMinutes.
-      const isAudioLiveCat = String(lt.category || '').toLowerCase() === 'audio';
+      const isAudioLiveCat = ltCat === 'audio';
       const clonedRule = baseRuleObj ? {
         ...baseRuleObj,
         ...(isAudioLiveCat && ov.readingTimeMinutes !== null && ov.readingTimeMinutes !== undefined && String(ov.readingTimeMinutes) !== ''
@@ -1552,46 +1759,73 @@ export function launchScheduledLiveTest(liveTestId) {
           : {})
       } : null;
 
+      const slicePassageByWordRange = (text, wordFrom, wordTo) => {
+        const clean = String(text || '').trim();
+        if (!clean) return '';
+        const fRaw = parseInt(String(wordFrom || ''), 10);
+        const tRaw = parseInt(String(wordTo || ''), 10);
+        if (!Number.isFinite(fRaw) && !Number.isFinite(tRaw)) return clean;
+        const wordsArr = clean.split(/\s+/).filter(Boolean);
+        if (wordsArr.length === 0) return clean;
+        const fW = (Number.isFinite(fRaw) && fRaw >= 1) ? Math.min(wordsArr.length, fRaw) : 1;
+        const tW = (Number.isFinite(tRaw) && tRaw >= fW) ? Math.min(wordsArr.length, tRaw) : wordsArr.length;
+        return wordsArr.slice(fW - 1, tW).join(' ');
+      };
+
       const cloneMaterialWithOverrides = (origMat, catKind = 'typingtest') => {
         if (!origMat) return null;
         const cloned = { ...origMat };
-        const normKind = String(catKind || origMat.Type || '').toLowerCase();
+        const normKind = normalizeLiveTestCategoryKey(catKind || origMat.Type || 'typingtest');
+        if (lt.title) cloned.Title = lt.title;
         if (normKind === 'pitman' && ov.pitmanImageUrl && String(ov.pitmanImageUrl).trim()) {
           cloned.ThumbnailUrl = String(ov.pitmanImageUrl).trim();
         }
-        if (ov.passageText && String(ov.passageText).trim()) {
+        const extractedOrig = _extractLiveMaterialDetails(cloned, normKind);
+        const effectiveBasePassage = (ov.passageText && String(ov.passageText).trim())
+          ? String(ov.passageText).trim()
+          : extractedOrig.passage;
+
+        if (effectiveBasePassage) {
           if (normKind === 'audio') {
+            // Audio keeps full edited passage so wordFrom/wordTo syncs audio time-snap, TTS, AND transcription
             if (cloned.ThumbnailUrl && !_isLiveMediaUrlString(cloned.ThumbnailUrl)) {
-              cloned.ThumbnailUrl = ov.passageText;
+              cloned.ThumbnailUrl = effectiveBasePassage;
             } else if (!_isLiveMediaUrlString(cloned.ContentOrUrl)) {
-              cloned.ContentOrUrl = ov.passageText;
+              cloned.ContentOrUrl = effectiveBasePassage;
             } else {
-              cloned.ThumbnailUrl = ov.passageText;
+              cloned.ThumbnailUrl = effectiveBasePassage;
             }
           } else {
-            cloned.ContentOrUrl = ov.passageText;
+            // Typing & Pitman immediately slice by wordFrom/wordTo if specified!
+            const finalText = slicePassageByWordRange(effectiveBasePassage, ov.wordFrom, ov.wordTo);
+            cloned.ContentOrUrl = finalText;
           }
         }
         return cloned;
       };
 
-      window.activeScheduledLiveTestObj = { ...lt, _resolvedEvalRuleKey: resolvedRuleKey, _clonedRule: clonedRule };
+      window.activeScheduledLiveTestObj = { ...lt, category: ltCat, type: ltCat, _resolvedEvalRuleKey: resolvedRuleKey, _clonedRule: clonedRule };
       window.activeScheduledLiveTestEndTime = eMs;
+      const matsPool = allKnownMats();
 
-      if (lt.category === 'cbttest') {
+      if (ltCat === 'cbttest') {
         window.lastOriginTabBeforeTest = portalState.activeTab === 'livetests' ? 'livetests' : 'cbttest';
         navigateTo('cbttest', false, true);
         const cbtList = typeof getAllAvailableCbtTests === 'function' ? getAllAvailableCbtTests() : [];
-        if (cbtList.length > 0) {
-          startCbtMockTest(lt.materialId, null);
+        const targetCbt = cbtList.find(t => String(t.ID || t.id) === String(lt.materialId)) || cbtList[0];
+        if (targetCbt) {
+          startCbtMockTest(targetCbt.ID || targetCbt.id, resolvedRuleKey || null);
         } else {
           showToast('No CBT exam material has been uploaded for this live test yet.', 'warning');
         }
-      } else if (lt.category === 'pitman') {
+      } else if (ltCat === 'pitman') {
         window.lastOriginTabBeforeTest = portalState.activeTab === 'livetests' ? 'livetests' : 'pitman';
         navigateTo('pitman', false, true);
-        let foundPitman = (portalState.materialsData || []).find(m => String(m.ID) === String(lt.materialId))
-          || (portalState.materialsData || []).find(m => String(m.Type || '').toLowerCase() === 'pitman');
+        let foundPitman = matsPool.find(m => String(m.ID || m.id) === String(lt.materialId))
+          || matsPool.find(m => String(m.Type || '').toLowerCase() === 'pitman');
+        if (!foundPitman && ov.passageText) {
+          foundPitman = { ID: lt.materialId || lt.id, Type: 'pitman', Title: lt.title, ContentOrUrl: ov.passageText, ThumbnailUrl: ov.pitmanImageUrl || '', AccessLevel: 'public' };
+        }
         if (!foundPitman) {
           showToast('No Pitman Book exercise has been uploaded for this live test yet. Please upload a Pitman exercise first.', 'warning');
           return;
@@ -1602,22 +1836,28 @@ export function launchScheduledLiveTest(liveTestId) {
         } else {
           showToast('No evaluation rule is configured for this Live Pitman Test yet.', 'warning');
         }
-      } else if (lt.category === 'audio') {
+      } else if (ltCat === 'audio') {
         window.lastOriginTabBeforeTest = portalState.activeTab === 'livetests' ? 'livetests' : 'audio';
         navigateTo('audio', false, true);
-        let foundAudio = (portalState.materialsData || []).find(m => String(m.ID) === String(lt.materialId))
-          || (portalState.materialsData || []).find(m => String(m.Type || '').toLowerCase() === 'audio');
+        let foundAudio = matsPool.find(m => String(m.ID || m.id) === String(lt.materialId))
+          || matsPool.find(m => String(m.Type || '').toLowerCase() === 'audio');
+        if (!foundAudio && ov.passageText) {
+          foundAudio = { ID: lt.materialId || lt.id, Type: 'audio', Title: lt.title, ContentOrUrl: '', ThumbnailUrl: ov.passageText, AccessLevel: 'public' };
+        }
         if (!foundAudio) {
           showToast('No audio dictation material has been uploaded for this live test yet.', 'warning');
           return;
         }
         const liveAudioClone = cloneMaterialWithOverrides(foundAudio, 'audio');
-        startAudioDictationTestById(foundAudio.ID, liveAudioClone);
+        startAudioDictationTestById(foundAudio.ID || foundAudio.id, liveAudioClone);
       } else {
         window.lastOriginTabBeforeTest = portalState.activeTab === 'livetests' ? 'livetests' : 'typingtest';
         navigateTo('typingtest', false, true);
-        let foundPassage = (portalState.materialsData || []).find(m => String(m.ID) === String(lt.materialId))
-          || (portalState.materialsData || []).find(m => String(m.Type || '').toLowerCase() === 'typingtest');
+        let foundPassage = matsPool.find(m => String(m.ID || m.id) === String(lt.materialId))
+          || matsPool.find(m => String(m.Type || '').toLowerCase() === 'typingtest');
+        if (!foundPassage && ov.passageText) {
+          foundPassage = { ID: lt.materialId || lt.id, Type: 'typingtest', Title: lt.title, ContentOrUrl: ov.passageText, AccessLevel: 'public' };
+        }
         if (!foundPassage) {
           showToast('No typing passage has been uploaded for this live test yet.', 'warning');
           return;
@@ -1633,7 +1873,7 @@ export function launchScheduledLiveTest(liveTestId) {
 if (window._liveTestsRefreshIntervalId) clearInterval(window._liveTestsRefreshIntervalId);
 
 window._liveTestsRefreshIntervalId = setInterval(() => {
-      if (portalState.currentUser && !document.hidden && ['dashboard', 'livetests', 'audio', 'pitman', 'typingtest', 'cbttest', 'admin'].includes(portalState.activeTab)) {
+      if (portalState.currentUser && !document.hidden && !window._rpLiveTestSecondTicker && ['dashboard', 'livetests', 'audio', 'pitman', 'typingtest', 'cbttest', 'admin'].includes(portalState.activeTab)) {
         renderLiveTestsEverywhere();
       }
     }, 5000);
@@ -6261,7 +6501,7 @@ export function startAudioDictationTestById(id, overrideItemObj = null) {
               <div style="margin-top: 6px; font-size: 12.5px; color: #cbd5e1; display: flex; gap: 10px; flex-wrap: wrap; align-items: center;">
                 <span>Category: <strong style="color:#fff;">${escapeHtml(item.Subtab || 'General')}</strong></span>
                 <span aria-hidden="true">·</span>
-                <span class="mono-num" style="color: #7dd3fc; font-weight: 700;">${refWordsCount} Words · ${refStrokesCount} Strokes</span>
+                <span id="dictation-studio-word-stroke-stats" class="mono-num" style="color: #7dd3fc; font-weight: 700;">${refWordsCount} Words · ${refStrokesCount} Strokes</span>
               </div>
             </div>
             <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
@@ -6692,7 +6932,7 @@ export function startAudioDictationTestById(id, overrideItemObj = null) {
         }
         // 4. Disable Pyramid during Live Exam
         if (window.__pyramidDrillState) window.__pyramidDrillState.active = false;
-        // 5. Apply Admin pre-chosen Word Range silently
+        // 5. Apply Admin pre-chosen Word Range silently & update displayed active word/stroke stats
         if ((liveOv.wordFrom || liveOv.wordTo) && refWordsCount > 0) {
           const fW = Math.max(1, Math.min(refWordsCount, Number(liveOv.wordFrom) || 1));
           const tW = Math.max(fW, Math.min(refWordsCount, Number(liveOv.wordTo) || refWordsCount));
@@ -6706,6 +6946,13 @@ export function startAudioDictationTestById(id, overrideItemObj = null) {
             window.__rpWordPauseState.targetWords = (fW > 1 || tW < refWordsCount) ? (tW - fW + 1) : 0;
           }
           window.normalizeDictationWordInputs();
+          const rangeInfoLive = _getSelectedDictationRangeInfo();
+          const statsBadge = document.getElementById('dictation-studio-word-stroke-stats');
+          if (statsBadge && rangeInfoLive && rangeInfoLive.sliceText) {
+            const activeW = rangeInfoLive.sliceWords.length;
+            const activeS = rangeInfoLive.sliceText.length;
+            statsBadge.textContent = `Words ${rangeInfoLive.fromW}–${rangeInfoLive.toW} · ${activeW} Words · ${activeS} Strokes`;
+          }
         }
         // 6. Strictly HIDE Hard Words, Speed/WPM, Voice Mode, Acoustics/Loop, Pyramid, Fluctuation, Word Range, View Transcription, Live Read-Aloud, and Rewind
         const hideSelectors = [
@@ -8215,7 +8462,19 @@ window.uploadShorthandPadToServer = async function() {
             }
             if (typeof showToast === 'function') showToast('Could not upload shorthand pad: ' + (err.message || err), true);
         } finally {
+            window.__uploadedShorthandPadDataUrl = '';
+            window.__uploadedShorthandPadPhotoDataUrl = '';
             if (noteEl) noteEl.value = '';
+            if (diagEl) diagEl.selectedIndex = 0;
+            const padFileInp = document.getElementById('shorthand-pad-file-input');
+            if (padFileInp) padFileInp.value = '';
+            const padCameraInp = document.getElementById('shorthand-pad-camera-input');
+            if (padCameraInp) padCameraInp.value = '';
+            const padPreview = document.getElementById('shorthand-pad-preview-img');
+            if (padPreview) {
+                padPreview.src = '';
+                padPreview.style.display = 'none';
+            }
             if (btn) {
                 btn.disabled = false;
                 btn.innerHTML = '<i class="fa-solid fa-cloud-arrow-up"></i> Upload to Monitor &amp; Admin';
@@ -9231,6 +9490,63 @@ window.uploadSelectedAudioToDriveVault = async function (customBlob, customFileN
       safeNotify('Google Drive audio upload failed: ' + (err.message || err));
     } finally {
       if (btn) btn.disabled = false;
+      if (fileInput) fileInput.value = '';
+    }
+  };
+
+window.uploadFileToDriveVault = async function (fileInputId, targetUrlInputId, statusElId, folderName = 'Portal_Materials') {
+    const fileInput = document.getElementById(fileInputId);
+    const targetField = document.getElementById(targetUrlInputId);
+    const statusEl = document.getElementById(statusElId);
+    const fileObj = fileInput && fileInput.files && fileInput.files[0];
+    if (!fileObj) {
+      safeNotify('Please select a file first.');
+      return;
+    }
+    const maxBytes = 24 * 1024 * 1024;
+    if (fileObj.size > maxBytes) {
+      safeNotify('File exceeds 24 MB Apps Script upload limit. Please compress or paste a Google Drive link.');
+      if (fileInput) fileInput.value = '';
+      return;
+    }
+    const fileName = fileObj.name || `material_${Date.now()}`;
+    const mimeType = fileObj.type || 'application/octet-stream';
+    if (statusEl) {
+      statusEl.innerHTML = `<span style="color: var(--primary); font-weight: 700;"><i class="fa-solid fa-spinner fa-spin"></i> Uploading "${escapeHtml(fileName)}" to Google Drive Vault...</span>`;
+    }
+    try {
+      const base64Data = await new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(String(reader.result || ''));
+        reader.onerror = () => reject(new Error('Failed to read selected file'));
+        reader.readAsDataURL(fileObj);
+      });
+      const res = await apiCall('uploadFileToDrive', {
+        fileDataUrl: base64Data,
+        fileName: fileName,
+        mimeType: mimeType,
+        folderName: folderName
+      }, true);
+      if (res && res.success && (res.url || res.previewUrl || res.imageUrl || res.streamUrl)) {
+        const resolved = res.url || res.imageUrl || res.streamUrl || res.previewUrl;
+        if (targetField) {
+          targetField.value = resolved;
+          targetField.dispatchEvent(new Event('input', { bubbles: true }));
+        }
+        if (statusEl) {
+          statusEl.innerHTML = `<span style="color: #059669; font-weight: 700;"><i class="fa-solid fa-circle-check"></i> Saved to Google Drive (<code>RP_Skill_Media_Vault/${escapeHtml(folderName)}</code>) — link filled!</span>`;
+        }
+        safeNotify(`Uploaded "${fileName}" to Google Drive!`);
+      } else {
+        throw new Error((res && res.message) || 'Google Drive upload failed');
+      }
+    } catch (err) {
+      if (statusEl) {
+        statusEl.innerHTML = `<span style="color: #dc2626; font-weight: 700;">Upload failed: ${escapeHtml(err.message || err)}</span>`;
+      }
+      safeNotify('Google Drive upload failed: ' + (err.message || err));
+    } finally {
+      if (fileInput) fileInput.value = '';
     }
   };
 

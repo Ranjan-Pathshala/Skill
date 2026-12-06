@@ -977,7 +977,14 @@ window.renderAdminMonthlyAttendanceMatrix = function() {
                     <div class="rp-att-kpi-val" style="color:#d97706;">${topStreakOverall} Days</div>
                 </div>
             </div>
-            <div style="overflow-x:auto; border:1px solid var(--border); border-radius:10px;">
+            <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:8px;">
+                <span style="font-size:11.5px; font-weight:700; color:var(--text-muted);"><i class="fa-solid fa-arrows-left-right" style="color:var(--primary);"></i> Scroll right or drag bottom scrollbar to inspect all days (1–${daysInMonth})</span>
+                <div style="display:inline-flex; gap:6px;">
+                    <button type="button" class="btn btn-secondary btn-sm" style="padding:4px 10px; font-size:11.5px;" onclick="window.scrollAttendanceContainerHorizontally('admin-att-matrix-scroll-wrap', -320)"><i class="fa-solid fa-arrow-left"></i> Scroll Left</button>
+                    <button type="button" class="btn btn-secondary btn-sm" style="padding:4px 10px; font-size:11.5px;" onclick="window.scrollAttendanceContainerHorizontally('admin-att-matrix-scroll-wrap', 320)">Scroll Right <i class="fa-solid fa-arrow-right"></i></button>
+                </div>
+            </div>
+            <div id="admin-att-matrix-scroll-wrap" class="rp-att-scroll-wrap rp-visible-scrollbar" style="overflow-x:scroll; overflow-y:auto; max-height:480px; width:100%; border:1px solid var(--border); border-radius:10px; -webkit-overflow-scrolling:touch;">
                 <table class="rp-att-matrix-table">
                     <thead>
                         <tr>
@@ -993,6 +1000,22 @@ window.renderAdminMonthlyAttendanceMatrix = function() {
                 </table>
             </div>
         `;
+        const scrollWrap = document.getElementById('admin-att-matrix-scroll-wrap');
+        if (scrollWrap && !scrollWrap.dataset.hWheelBound) {
+            scrollWrap.dataset.hWheelBound = '1';
+            scrollWrap.addEventListener('wheel', (ev) => {
+                if (ev.shiftKey || (Math.abs(ev.deltaY) > 0 && scrollWrap.scrollHeight <= scrollWrap.clientHeight + 2 && scrollWrap.scrollWidth > scrollWrap.clientWidth)) {
+                    ev.preventDefault();
+                    scrollWrap.scrollLeft += ev.deltaY;
+                }
+            }, { passive: false });
+        }
+    };
+
+window.scrollAttendanceContainerHorizontally = function(containerId, deltaPx) {
+        const el = document.getElementById(containerId);
+        if (!el) return;
+        el.scrollBy({ left: Number(deltaPx) || 280, behavior: 'smooth' });
     };
 
 window.exportAdminMonthlyAttendanceMatrixCSV = function() {
@@ -4364,17 +4387,23 @@ window.renderStudentAttendanceMatrixView = function () {
           <button type="button" class="btn btn-secondary btn-sm" style="padding: 4px 10px; min-height: 30px;" onclick="window.shiftStudentAttendanceMonth(1)" title="Next Month" aria-label="Next Month"><i class="fa-solid fa-chevron-right"></i></button>
           <button type="button" class="btn btn-secondary btn-sm" style="padding: 4px 10px; min-height: 30px; font-size: 11px;" onclick="window.resetStudentAttendanceMonthToToday()">Today</button>
         </div>
-        <div style="display: inline-flex; align-items: center; gap: 6px; font-size: 11px; font-weight: 700; color: var(--text-muted);">
-          <span>Less</span>
-          <span style="width: 13px; height: 13px; border-radius: 4px; border: 1px solid var(--border); background: ${heatBg(0)}; display: inline-block;" title="0 tests"></span>
-          <span style="width: 13px; height: 13px; border-radius: 4px; border: 1px solid rgba(16,185,129,0.4); background: ${heatBg(1)}; display: inline-block;" title="1 test"></span>
-          <span style="width: 13px; height: 13px; border-radius: 4px; border: 1px solid rgba(16,185,129,0.5); background: ${heatBg(2)}; display: inline-block;" title="2-3 tests"></span>
-          <span style="width: 13px; height: 13px; border-radius: 4px; border: 1px solid rgba(16,185,129,0.7); background: ${heatBg(4)}; display: inline-block;" title="4+ tests"></span>
-          <span>More</span>
+        <div style="display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap;">
+          <button type="button" class="btn btn-secondary btn-sm" style="padding: 4px 9px; min-height: 28px; font-size: 11px;" onclick="window.scrollAttendanceContainerHorizontally('student-att-calendar-scroll-wrap', -260)"><i class="fa-solid fa-arrow-left"></i> Left</button>
+          <button type="button" class="btn btn-secondary btn-sm" style="padding: 4px 9px; min-height: 28px; font-size: 11px;" onclick="window.scrollAttendanceContainerHorizontally('student-att-calendar-scroll-wrap', 260)">Right <i class="fa-solid fa-arrow-right"></i></button>
+          <div style="display: inline-flex; align-items: center; gap: 5px; font-size: 11px; font-weight: 700; color: var(--text-muted); margin-left: 4px;">
+            <span>Less</span>
+            <span style="width: 13px; height: 13px; border-radius: 4px; border: 1px solid var(--border); background: ${heatBg(0)}; display: inline-block;" title="0 tests"></span>
+            <span style="width: 13px; height: 13px; border-radius: 4px; border: 1px solid rgba(16,185,129,0.4); background: ${heatBg(1)}; display: inline-block;" title="1 test"></span>
+            <span style="width: 13px; height: 13px; border-radius: 4px; border: 1px solid rgba(16,185,129,0.5); background: ${heatBg(2)}; display: inline-block;" title="2-3 tests"></span>
+            <span style="width: 13px; height: 13px; border-radius: 4px; border: 1px solid rgba(16,185,129,0.7); background: ${heatBg(4)}; display: inline-block;" title="4+ tests"></span>
+            <span>More</span>
+          </div>
         </div>
       </div>
-      <div role="grid" aria-label="Attendance and consistency calendar for ${monthLabel}. Use Arrow keys, Home, End, PageUp, and PageDown to navigate dates." style="display: grid; grid-template-columns: repeat(7, minmax(64px, 1fr)); gap: 6px;">
-        ${cellsHtml}
+      <div id="student-att-calendar-scroll-wrap" class="rp-att-scroll-wrap rp-visible-scrollbar" style="overflow-x: auto; width: 100%; padding-bottom: 8px; -webkit-overflow-scrolling: touch;">
+        <div role="grid" aria-label="Attendance and consistency calendar for ${monthLabel}. Use Arrow keys, Home, End, PageUp, and PageDown to navigate dates." style="display: grid; grid-template-columns: repeat(7, minmax(92px, 1fr)); min-width: 680px; gap: 6px;">
+          ${cellsHtml}
+        </div>
       </div>
       <div id="student-attendance-day-detail" aria-live="polite" style="margin-top: 12px; padding: 9px 12px; border-radius: 10px; background: var(--background); border: 1px solid var(--border); font-size: 12px; font-weight: 600; color: var(--text-muted); display: flex; align-items: center; gap: 8px;">
         <i class="fa-solid fa-calendar-day" style="color: var(--primary);"></i>

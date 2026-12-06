@@ -19,12 +19,14 @@ import { bindStateToWindow } from './core/state.ts';
 import { bindPortalGlobals } from './bridge/globals.ts';
 import { registerPortalHooks } from './features/registerHooks.js';
 import { installAntiNewTabMaterialGuards } from './utils/mediaProxy.ts';
+import { initUniversalSearchableSelects } from './utils/searchableSelect.ts';
 
 mountPortalShell();
 bindStateToWindow();
 bindPortalGlobals();
 registerPortalHooks();
 installAntiNewTabMaterialGuards();
+initUniversalSearchableSelects();
 
 function initScrollRevealAnimations(): void {
   if (typeof window === 'undefined' || !('IntersectionObserver' in window)) return;

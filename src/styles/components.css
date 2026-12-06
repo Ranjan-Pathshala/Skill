@@ -1849,7 +1849,8 @@ input[type="search"]::-ms-reveal {
 }
 
 .rp-att-matrix-table {
-  width: 100%;
+  width: max-content;
+  min-width: 100%;
   border-collapse: collapse;
   font-size: 12px;
   color: var(--secondary);
@@ -2475,14 +2476,90 @@ input[type="search"]::-ms-reveal {
   color: #64748b;
 }
 
-/* Hide all visible scrollbars while keeping mouse-wheel, trackpad & touch scrolling fully functional */
+/* Hide scrollbars only on top-level chrome strips; preserve visible scrollbars on exam passages, tables & matrices */
 html,
 body,
-*,
-*::before,
-*::after {
+.nav-tabs,
+.single-row-carousel,
+.footer-left {
   scrollbar-width: none !important;
   -ms-overflow-style: none !important;
+}
+
+/* Always-visible, high-contrast draggable scrollbars for Typing Master Passage, Input, Attendance Matrices & Tables */
+#test-material-passage-text,
+#test-user-input,
+#typing-passage-preview-text,
+#learning-target-display,
+#learning-passage-display,
+#transcribe-original-preview,
+#live-test-adjusted-passage-preview,
+#admin-monthly-attendance-matrix-container,
+#student-attendance-calendar-grid,
+.rp-att-scroll-wrap,
+.rp-visible-scrollbar,
+.table-responsive {
+  scrollbar-width: auto !important;
+  -ms-overflow-style: auto !important;
+  scrollbar-color: #64748b var(--background, #f1f5f9) !important;
+}
+
+#test-material-passage-text::-webkit-scrollbar,
+#test-user-input::-webkit-scrollbar,
+#typing-passage-preview-text::-webkit-scrollbar,
+#learning-target-display::-webkit-scrollbar,
+#learning-passage-display::-webkit-scrollbar,
+#transcribe-original-preview::-webkit-scrollbar,
+#live-test-adjusted-passage-preview::-webkit-scrollbar,
+#admin-monthly-attendance-matrix-container::-webkit-scrollbar,
+#student-attendance-calendar-grid::-webkit-scrollbar,
+.rp-att-scroll-wrap::-webkit-scrollbar,
+.rp-visible-scrollbar::-webkit-scrollbar,
+.table-responsive::-webkit-scrollbar {
+  display: block !important;
+  width: 12px !important;
+  height: 12px !important;
+  background: var(--background, #f1f5f9) !important;
+}
+
+#test-material-passage-text::-webkit-scrollbar-track,
+#test-user-input::-webkit-scrollbar-track,
+#typing-passage-preview-text::-webkit-scrollbar-track,
+#learning-target-display::-webkit-scrollbar-track,
+#learning-passage-display::-webkit-scrollbar-track,
+#transcribe-original-preview::-webkit-scrollbar-track,
+#live-test-adjusted-passage-preview::-webkit-scrollbar-track,
+#admin-monthly-attendance-matrix-container::-webkit-scrollbar-track,
+#student-attendance-calendar-grid::-webkit-scrollbar-track,
+.rp-att-scroll-wrap::-webkit-scrollbar-track,
+.rp-visible-scrollbar::-webkit-scrollbar-track,
+.table-responsive::-webkit-scrollbar-track {
+  background: var(--background, #f1f5f9) !important;
+  border-radius: 999px;
+}
+
+#test-material-passage-text::-webkit-scrollbar-thumb,
+#test-user-input::-webkit-scrollbar-thumb,
+#typing-passage-preview-text::-webkit-scrollbar-thumb,
+#learning-target-display::-webkit-scrollbar-thumb,
+#learning-passage-display::-webkit-scrollbar-thumb,
+#transcribe-original-preview::-webkit-scrollbar-thumb,
+#live-test-adjusted-passage-preview::-webkit-scrollbar-thumb,
+#admin-monthly-attendance-matrix-container::-webkit-scrollbar-thumb,
+#student-attendance-calendar-grid::-webkit-scrollbar-thumb,
+.rp-att-scroll-wrap::-webkit-scrollbar-thumb,
+.rp-visible-scrollbar::-webkit-scrollbar-thumb,
+.table-responsive::-webkit-scrollbar-thumb {
+  background: #64748b !important;
+  border-radius: 999px;
+  border: 2px solid var(--background, #f1f5f9);
+}
+
+#test-material-passage-text::-webkit-scrollbar-thumb:hover,
+#test-user-input::-webkit-scrollbar-thumb:hover,
+.rp-att-scroll-wrap::-webkit-scrollbar-thumb:hover,
+.rp-visible-scrollbar::-webkit-scrollbar-thumb:hover {
+  background: var(--primary, #2563eb) !important;
 }
 
 .rp-nav-collapse-btn {

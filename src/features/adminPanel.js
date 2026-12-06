@@ -6499,8 +6499,9 @@ export async function handleAdminMaterialUpload() {
         return;
       }
 
+      const editIdSnapshot = editingMaterialId ? String(editingMaterialId).trim() : '';
       const payload = {
-        id: editingMaterialId || undefined,
+        id: editIdSnapshot || undefined,
         materialType: type,
         title: title,
         subtab: subtabVal,
@@ -6527,17 +6528,17 @@ export async function handleAdminMaterialUpload() {
         _uploadTimestamp: nowMs
       };
 
-      const action = editingMaterialId ? 'updateMaterial' : 'uploadMaterial';
+      const action = editIdSnapshot ? 'updateMaterial' : 'uploadMaterial';
       let res = null;
       try {
         res = await apiCall(action, payload);
-        if (editingMaterialId && res && !res.success && String(res.message || '').toLowerCase().includes('not found')) {
+        if (editIdSnapshot && res && !res.success && String(res.message || '').toLowerCase().includes('not found')) {
           res = await apiCall('uploadMaterial', payload);
         }
-        showToast((res && res.message) || (res && res.success ? 'Material saved to Google Sheets!' : 'Could not save material. Please try again.'));
+        showToast((res && res.message) || (res && res.success ? (editIdSnapshot ? 'Material updated in Google Sheets!' : 'Material saved to Google Sheets!') : 'Could not save material. Please try again.'));
 
         if (res && res.success) {
-          const resolvedMatId = res.id || res.materialId || editingMaterialId || ('MAT-' + nowMs);
+          const resolvedMatId = String(res.id || res.materialId || editIdSnapshot || ('MAT-' + nowMs)).trim();
           const finalContentUrl = res.contentOrUrl || payload.contentOrUrl;
           const finalThumbUrl = res.thumbnailUrl || payload.thumbnailUrl;
           const newMatObj = {
@@ -6549,7 +6550,7 @@ export async function handleAdminMaterialUpload() {
             CbtEvalRuleKey: selectedCbtEvalRuleKey || '',
             ContentOrUrl: finalContentUrl,
             ThumbnailUrl: finalThumbUrl,
-            LogoUrl: payload.logoUrl,
+            LogoUrl: res.logoUrl || payload.logoUrl,
             AccessLevel: payload.accessLevel,
             TargetBatch: payload.targetBatch,
             TimeLimit: payload.timeLimit,
@@ -6574,10 +6575,10 @@ export async function handleAdminMaterialUpload() {
             CreatedAt: nowIso,
             _uploadTimestamp: nowMs
           };
-          if (editingMaterialId) {
+          if (editIdSnapshot) {
             const replaceInArr = (arr) => {
               if (!Array.isArray(arr)) return;
-              const idx = arr.findIndex(x => String(x.ID) === String(editingMaterialId));
+              const idx = arr.findIndex(x => String(x.ID || x.id || '').trim() === editIdSnapshot || String(x.ID || x.id || '').trim() === resolvedMatId);
               if (idx !== -1) arr[idx] = { ...arr[idx], ...newMatObj };
               else arr.unshift(newMatObj);
             };
@@ -6590,6 +6591,15 @@ export async function handleAdminMaterialUpload() {
             if (portalState.adminData && Array.isArray(portalState.adminData.materials)) portalState.adminData.materials.unshift(newMatObj);
           }
           saveFastPortalCache();
+          if (typeof renderAdminMaterialsTable === 'function') renderAdminMaterialsTable();
+          if (typeof populateLiveTestMaterialOptions === 'function') populateLiveTestMaterialOptions();
+          if (typeof renderMaterialsList === 'function') {
+            ['pdf', 'audio', 'typingtest', 'cbttest'].forEach(t => { try { renderMaterialsList(t); } catch (e) {} });
+          }
+          if (typeof renderPitmanList === 'function') { try { renderPitmanList(); } catch (e) {} }
+          if (typeof renderWords === 'function') { try { renderWords(); } catch (e) {} }
+          if (typeof renderVideoCourseList === 'function') { try { renderVideoCourseList(); } catch (e) {} }
+
           if (typeof pushPortalNotification === 'function') {
             const tabRouteMap = {
               pdf: 'pdf',
@@ -6612,7 +6622,7 @@ export async function handleAdminMaterialUpload() {
               type: 'upload',
               icon: 'fa-cloud-arrow-up',
               color: '#2563eb',
-              title: editingMaterialId ? `🔄 Updated (${type.toUpperCase()}): ${payload.title}` : `📤 New Upload (${type.toUpperCase()}): ${payload.title}`,
+              title: editIdSnapshot ? `🔄 Updated (${type.toUpperCase()}): ${payload.title}` : `📤 New Upload (${type.toUpperCase()}): ${payload.title}`,
               body: `Subtab: ${payload.subtab || 'General'} • Medium: ${payload.medium || 'English'} • Click to open`,
               targetTab: targetTab,
               createdAtMs: nowMs
@@ -6621,7 +6631,7 @@ export async function handleAdminMaterialUpload() {
           if (normalizedType === 'learningtyping' && typeof initLearningTypingTutor === 'function') {
             initLearningTypingTutor();
           }
-          if (typeof window.autoDispatchTelegramPortalData === 'function' && !editingMaterialId) {
+          if (typeof window.autoDispatchTelegramPortalData === 'function' && !editIdSnapshot) {
             window.autoDispatchTelegramPortalData(
               `NEW ${type.toUpperCase()}`,
               `${payload.title} (${payload.subtab || 'General'} · ${payload.medium || 'English'})`,
@@ -6631,44 +6641,94 @@ export async function handleAdminMaterialUpload() {
           loadAdminData();
         }
       } finally {
-        // Requirement #1: Always clear form textboxes after posting/uploading (success OR failure)
-        cancelEditingMaterial();
+        // Requirement #1: Always clear ALL form fields & selections after posting/uploading (success OR failure)
+        cancelEditingMaterial(true);
       }
     }
 
 export function editMaterialItem(id) {
-      const item = (portalState.adminData.materials || []).find(m => String(m.ID) === String(id));
-      if (!item) return;
+      const targetId = String(id || '').trim();
+      const pools = [
+        ...(Array.isArray(portalState.adminData?.materials) ? portalState.adminData.materials : []),
+        ...(Array.isArray(portalState.materialsData) ? portalState.materialsData : []),
+        ...(Array.isArray(portalState.globalData?.materials) ? portalState.globalData.materials : [])
+      ];
+      const item = pools.find(m => String(m.ID || m.id || '').trim() === targetId);
+      if (!item) {
+        showToast('Could not locate this material for editing. Refreshing catalog...');
+        loadAdminData();
+        return;
+      }
 
-      editingMaterialId = item.ID;
-      document.getElementById('adm-upload-type').value = item.Type || 'pdf';
+      // Ensure the Upload / Edit Material Studio panel is visible when clicking Edit from Existing Materials Directory
+      if (typeof window.switchAdminInnerSubtab === 'function') {
+        window.switchAdminInnerSubtab('content', 'upload');
+      }
+
+      editingMaterialId = String(item.ID || item.id || targetId).trim();
+      const typeSelect = document.getElementById('adm-upload-type');
+      if (typeSelect) {
+        const rawItemType = String(item.Type || 'pdf').trim();
+        const matchOpt = Array.from(typeSelect.options).find(o => o.value.toLowerCase() === rawItemType.toLowerCase());
+        typeSelect.value = matchOpt ? matchOpt.value : rawItemType;
+      }
       adjustAdminUploadForm();
 
-      document.getElementById('adm-upload-title').value = item.Title || '';
-      document.getElementById('adm-upload-url').value = item.ContentOrUrl || '';
-      
-      if (document.getElementById('adm-upload-thumb')) document.getElementById('adm-upload-thumb').value = item.ThumbnailUrl || '';
-      if (document.getElementById('adm-upload-audio-passage')) document.getElementById('adm-upload-audio-passage').value = (item.Type === 'audio') ? (item.ThumbnailUrl || '') : '';
-      if (document.getElementById('adm-upload-logo')) document.getElementById('adm-upload-logo').value = item.LogoUrl || '';
+      const titleEl = document.getElementById('adm-upload-title');
+      const urlEl = document.getElementById('adm-upload-url');
+      if (titleEl) titleEl.value = item.Title || '';
+      if (urlEl) urlEl.value = item.ContentOrUrl || '';
 
-      if (document.getElementById('adm-upload-subtab') && item.Type !== 'typingtest') {
-        document.getElementById('adm-upload-subtab').value = item.Subtab || '';
+      const isAudioType = String(item.Type || '').toLowerCase() === 'audio';
+      if (document.getElementById('adm-upload-thumb')) document.getElementById('adm-upload-thumb').value = isAudioType ? '' : (item.ThumbnailUrl && item.ThumbnailUrl !== '-' ? item.ThumbnailUrl : '');
+      if (document.getElementById('adm-upload-audio-passage')) document.getElementById('adm-upload-audio-passage').value = isAudioType ? (item.ThumbnailUrl || '') : '';
+      if (document.getElementById('adm-upload-logo')) document.getElementById('adm-upload-logo').value = (item.LogoUrl && item.LogoUrl !== '-') ? item.LogoUrl : '';
+
+      const subtabEl = document.getElementById('adm-upload-subtab');
+      if (subtabEl) {
+        const savedSub = String(item.Subtab || '').trim();
+        if (savedSub && savedSub !== '-') {
+          const hasOpt = Array.from(subtabEl.options).some(o => o.value === savedSub);
+          if (!hasOpt) {
+            const opt = document.createElement('option');
+            opt.value = savedSub;
+            opt.textContent = savedSub;
+            subtabEl.appendChild(opt);
+          }
+          subtabEl.value = savedSub;
+        } else {
+          subtabEl.value = '';
+        }
       }
-      if (document.getElementById('adm-upload-category')) document.getElementById('adm-upload-category').value = item.Category || '';
-      if (String(item.Type || '').toLowerCase() === 'cbttest') {
+
+      if (document.getElementById('adm-upload-category')) document.getElementById('adm-upload-category').value = (item.Category && item.Category !== '-') ? item.Category : '';
+
+      const normalizedType = item.Type ? item.Type.toLowerCase().replace(/[-_\s]/g, '').trim() : '';
+      if (normalizedType === 'learningtyping') {
+        const rawCat = String(item.Category || '');
+        const [secPart, zonePart] = rawCat.split('::');
+        const targetSecEl = document.getElementById('adm-upload-learning-target-sec');
+        if (targetSecEl) {
+          if (secPart === 'studio_only') targetSecEl.value = 'studio';
+          else if (secPart === 'passages_only') targetSecEl.value = 'passages';
+          else targetSecEl.value = 'both';
+        }
+        const focusEl = document.getElementById('adm-upload-finger-row-focus');
+        if (focusEl && zonePart) focusEl.value = zonePart;
+      }
+
+      if (normalizedType === 'cbttest') {
         const savedCbtRule = item.CbtEvalRuleKey || item.cbtEvalRuleKey || (String(item.Category || '').startsWith('cbttest') ? item.Category : '');
         populateUploadCbtEvalRulesDropdown(savedCbtRule);
       }
       setAdminUploadSelectedBatches(item.TargetBatch || item.targetBatch || 'ALL');
-      
-      const normalizedType = item.Type ? item.Type.toLowerCase().replace(/[-_\s]/g, '').trim() : '';
-      const isAccessHidden = ['homework', 'announcement', 'announcements', 'video', 'videos'].includes(normalizedType);
 
+      const isAccessHidden = ['homework', 'announcement', 'announcements', 'video', 'videos'].includes(normalizedType);
       if (document.getElementById('adm-upload-access')) {
         document.getElementById('adm-upload-access').value = isAccessHidden ? 'public' : (item.AccessLevel || 'user');
       }
-      
-      if (document.getElementById('adm-upload-time-limit')) document.getElementById('adm-upload-time-limit').value = item.TimeLimit || '5';
+
+      if (document.getElementById('adm-upload-time-limit')) document.getElementById('adm-upload-time-limit').value = item.TimeLimit || '';
       if (document.getElementById('adm-upload-medium')) document.getElementById('adm-upload-medium').value = item.Medium || 'English';
       if (document.getElementById('adm-upload-difficulty')) document.getElementById('adm-upload-difficulty').value = item.Difficulty || 'Medium';
       if (document.getElementById('adm-upload-exam-date')) document.getElementById('adm-upload-exam-date').value = formatLocalDate(item.ExamDate) || '';
@@ -6700,28 +6760,34 @@ export function editMaterialItem(id) {
         populateAdminMergedAudioTracks(tracks);
       }
 
-      document.getElementById('adm-upload-submit-btn').innerText = 'Update Material';
+      const submitBtn = document.getElementById('adm-upload-submit-btn');
+      if (submitBtn) submitBtn.innerText = 'Update Material';
       autoCalculateWordsAndStrokes();
+      if (isAudioType && typeof autoCalculateAudioWordsAndStrokes === 'function') autoCalculateAudioWordsAndStrokes();
       document.getElementById('admin-content-upload-card')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-      showToast(`Editing Material ID: ${item.ID}`);
+      showToast(`Editing Material: ${item.Title || item.ID}`);
     }
 
-export function cancelEditingMaterial() {
+export function cancelEditingMaterial(silent = false) {
       editingMaterialId = null;
-      document.getElementById('adm-upload-type').selectedIndex = 0;
-      document.getElementById('adm-upload-title').value = '';
-      document.getElementById('adm-upload-url').value = '';
+      const typeSel = document.getElementById('adm-upload-type');
+      if (typeSel) typeSel.selectedIndex = 0;
+      const subtabSel = document.getElementById('adm-upload-subtab');
+      if (subtabSel) subtabSel.value = '';
+      if (document.getElementById('adm-upload-title')) document.getElementById('adm-upload-title').value = '';
+      if (document.getElementById('adm-upload-url')) document.getElementById('adm-upload-url').value = '';
       if (document.getElementById('adm-upload-thumb')) document.getElementById('adm-upload-thumb').value = '';
       if (document.getElementById('adm-upload-audio-passage')) document.getElementById('adm-upload-audio-passage').value = '';
       if (document.getElementById('adm-upload-logo')) document.getElementById('adm-upload-logo').value = '';
       if (document.getElementById('adm-upload-category')) document.getElementById('adm-upload-category').value = '';
-      if (document.getElementById('adm-upload-access')) document.getElementById('adm-upload-access').value = 'user';
+      if (document.getElementById('adm-upload-cbt-eval-rule')) document.getElementById('adm-upload-cbt-eval-rule').value = '';
+      if (document.getElementById('adm-upload-access')) document.getElementById('adm-upload-access').value = '';
       setAdminUploadSelectedBatches('ALL');
-      if (document.getElementById('adm-upload-medium')) document.getElementById('adm-upload-medium').value = 'English';
-      if (document.getElementById('adm-upload-difficulty')) document.getElementById('adm-upload-difficulty').value = 'Medium';
+      if (document.getElementById('adm-upload-medium')) document.getElementById('adm-upload-medium').value = '';
+      if (document.getElementById('adm-upload-difficulty')) document.getElementById('adm-upload-difficulty').value = '';
       if (document.getElementById('adm-upload-exam-date')) document.getElementById('adm-upload-exam-date').value = '';
       if (document.getElementById('adm-upload-date')) document.getElementById('adm-upload-date').value = '';
-      if (document.getElementById('adm-upload-time-limit')) document.getElementById('adm-upload-time-limit').value = '5';
+      if (document.getElementById('adm-upload-time-limit')) document.getElementById('adm-upload-time-limit').value = '';
       if (document.getElementById('adm-upload-publish-at')) document.getElementById('adm-upload-publish-at').value = '';
       if (document.getElementById('adm-upload-expire-at')) document.getElementById('adm-upload-expire-at').value = '';
       if (document.getElementById('adm-upload-autodelete-days')) document.getElementById('adm-upload-autodelete-days').value = '';
@@ -6730,6 +6796,10 @@ export function cancelEditingMaterial() {
       if (document.getElementById('adm-upload-media-end')) document.getElementById('adm-upload-media-end').value = '';
       if (document.getElementById('adm-drive-audio-file-input')) document.getElementById('adm-drive-audio-file-input').value = '';
       if (document.getElementById('adm-drive-audio-upload-status')) document.getElementById('adm-drive-audio-upload-status').innerHTML = '';
+      if (document.getElementById('adm-drive-content-file-input')) document.getElementById('adm-drive-content-file-input').value = '';
+      if (document.getElementById('adm-drive-content-upload-status')) document.getElementById('adm-drive-content-upload-status').innerHTML = '';
+      if (document.getElementById('adm-drive-thumb-file-input')) document.getElementById('adm-drive-thumb-file-input').value = '';
+      if (document.getElementById('adm-drive-thumb-upload-status')) document.getElementById('adm-drive-thumb-upload-status').innerHTML = '';
       if (typeof populateAdminMergedAudioTracks === 'function') populateAdminMergedAudioTracks([]);
       const mergeFilesInp = document.getElementById('adm-local-audio-merge-files');
       if (mergeFilesInp) mergeFilesInp.value = '';
@@ -6737,10 +6807,11 @@ export function cancelEditingMaterial() {
       if (mergeStatus) mergeStatus.textContent = '';
       const mergeResult = document.getElementById('adm-local-audio-merge-result');
       if (mergeResult) { mergeResult.style.display = 'none'; mergeResult.innerHTML = ''; }
-      document.getElementById('adm-upload-submit-btn').innerText = 'Upload Item';
+      const submitBtn = document.getElementById('adm-upload-submit-btn');
+      if (submitBtn) submitBtn.innerText = 'Upload Item';
       adjustAdminUploadForm();
       if (typeof autoCalculateWordsAndStrokes === 'function') autoCalculateWordsAndStrokes();
-      showToast('Form reset successfully.');
+      if (!silent) showToast('Form reset successfully.');
     }
 
 window.parseMediaClipTimeSec = function(rawVal) {
@@ -7447,9 +7518,11 @@ export async function handleAddSubtab() {
           loadAdminData();
         }
       } finally {
-        // Requirement #1: Always clear textbox on success OR failure
+        // Requirement #1: Always clear textbox & dropdown selection on success OR failure
         const nameEl = document.getElementById('new-subtab-name');
         if (nameEl) nameEl.value = '';
+        const typeEl = document.getElementById('new-subtab-type');
+        if (typeEl) typeEl.selectedIndex = 0;
       }
     }
 

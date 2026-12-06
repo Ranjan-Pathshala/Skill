@@ -3209,9 +3209,10 @@ export function handleEvalCategoryChange() {
   if (bsModeCol) bsModeCol.style.display = isCbt ? 'none' : 'block';
   if (passAccGrp) passAccGrp.style.display = isCbt ? 'none' : 'block';
 
-  // 👉 Requirement #16: When CBT Exam Tab is selected, Step 1B shows ONLY CBT Subtab Names (CBT rule is fixed with Subtab); for other tabs, user can choose/create named rules
+  // Keep custom rule name input visible when creating a new rule (including CBT), or for non-CBT tabs
   if (customExamInput) {
-    if (isCbt) {
+    const isCreatingNewNow = customExamInput.dataset.createNewMode === 'true';
+    if (isCbt && !isCreatingNewNow) {
       customExamInput.value = '';
       customExamInput.style.display = 'none';
     } else {
@@ -3338,7 +3339,8 @@ export function getSelectedEvalKey() {
   const subtabSelect = document.getElementById('eval-subtab-select');
   const selectedDropdownKey = (subtabSelect && subtabSelect.value) ? subtabSelect.value : '';
 
-  if (isCreatingNew && customExam) {
+  if (isCreatingNew) {
+    if (!customExam) return '';
     const safeCustom = customExam.replace(/[^a-zA-Z0-9_]/g, '_');
     return `${cat}_${safeCustom}`;
   }
@@ -3352,13 +3354,98 @@ export function getSelectedEvalKey() {
   return selectedDropdownKey || cat;
 }
 
-window.startNewEvaluationRuleDraft = function() {
+window.resetEvaluationRuleFormBlank = function(keepNewMode = false) {
+  const numericAndTextIds = [
+    'eval-time-limit', 'eval-total-marks', 'eval-passing-accuracy', 'eval-passing-marks',
+    'eval-min-gross-stroke-pct', 'eval-min-time', 'eval-reading-time-mins',
+    'eval-backspace-limit', 'eval-default-text-size', 'eval-initial-words',
+    'eval-ignore-error-pct', 'eval-penalty-value',
+    'eval-deduct-wrong', 'eval-deduct-omission', 'eval-deduct-extra-word',
+    'eval-deduct-verb-form', 'eval-deduct-singular-plural', 'eval-deduct-punctuation',
+    'eval-deduct-capital', 'eval-deduct-para-not-changed',
+    'eval-cbt-correct-marks', 'eval-cbt-wrong-marks', 'eval-cbt-unattempted-marks',
+    'eval-cbt-passing-marks', 'eval-cbt-default-sec-time', 'eval-cbt-num-sections',
+    'eval-cbt-questions-per-section', 'eval-cbt-per-section-timing'
+  ];
+  numericAndTextIds.forEach((id) => {
+    const el = document.getElementById(id);
+    if (el) el.value = '';
+  });
+  const resetSelectDefaults = {
+    'eval-backspace-mode': 'on',
+    'eval-copypaste-mode': 'yes',
+    'eval-func-keys-mode': 'yes',
+    'eval-word-count-rule': '1word',
+    'eval-autoscroll-mode': 'on',
+    'eval-autoscroll-behavior': 'line',
+    'eval-highlight-mode': 'on',
+    'eval-layout-position': 'top',
+    'eval-initial-words-mode': 'all',
+    'eval-ignore-paragraph-change': 'yes',
+    'eval-repeat-passage': 'yes',
+    'eval-punct-rule-mode': 'fullstop_only',
+    'eval-cbt-timer-mode': 'full',
+    'eval-cbt-section-lock-mode': 'locked',
+    'eval-cbt-section-timing-option': 'no_section_timing'
+  };
+  Object.entries(resetSelectDefaults).forEach(([id, val]) => {
+    const el = document.getElementById(id);
+    if (el) el.value = val;
+  });
+  const bsLimitGrp = document.getElementById('group-eval-backspace-limit');
+  if (bsLimitGrp) bsLimitGrp.style.display = 'none';
+  if (typeof syncInitialWordsOrStrokesFieldUI === 'function') syncInitialWordsOrStrokesFieldUI();
+  if (typeof toggleCbtSectionalTimerConfigUI === 'function') toggleCbtSectionalTimerConfigUI();
+  if (typeof toggleCbtPerSectionTimingField === 'function') toggleCbtPerSectionTimingField();
+  if (typeof renderCbtSectionArrangementRows === 'function') renderCbtSectionArrangementRows([]);
+
   const customInput = document.getElementById('eval-custom-exam-name');
   if (customInput) {
+    customInput.value = '';
+    delete customInput.dataset.editingRuleKey;
+    if (keepNewMode) {
+      customInput.dataset.createNewMode = 'true';
+    } else {
+      delete customInput.dataset.createNewMode;
+    }
+  }
+  const subtabSelect = document.getElementById('eval-subtab-select');
+  if (subtabSelect) {
+    let blankOpt = Array.from(subtabSelect.options).find(o => o.value === '');
+    if (!blankOpt) {
+      blankOpt = document.createElement('option');
+      blankOpt.value = '';
+      blankOpt.textContent = keepNewMode ? '-- Creating Brand-New Rule --' : '-- Select Saved Rule or Click + New Rule --';
+      subtabSelect.insertBefore(blankOpt, subtabSelect.firstChild);
+    } else {
+      blankOpt.textContent = keepNewMode ? '-- Creating Brand-New Rule --' : '-- Select Saved Rule or Click + New Rule --';
+    }
+    subtabSelect.value = '';
+  }
+};
+
+window.startNewEvaluationRuleDraft = function() {
+  if (typeof window.switchAdminInnerSubtab === 'function') {
+    const builderCard = document.getElementById('admin-eval-builder-card');
+    if (builderCard && builderCard.style.display === 'none') {
+      window.switchAdminInnerSubtab('evaluation', 'builder');
+    }
+  }
+  if (typeof window.toggleAdminEvalFullParameters === 'function') {
+    window.toggleAdminEvalFullParameters(true);
+  }
+  if (typeof window.resetEvaluationRuleFormBlank === 'function') {
+    window.resetEvaluationRuleFormBlank(true);
+  }
+
+  const customInput = document.getElementById('eval-custom-exam-name');
+  if (customInput) {
+    customInput.style.display = 'block';
     customInput.dataset.createNewMode = 'true';
     delete customInput.dataset.editingRuleKey;
     customInput.value = '';
-    customInput.placeholder = 'Enter brand-new Evaluation Rule Name...';
+    customInput.placeholder = 'Enter brand-new Evaluation Rule Name (e.g. SSC Steno 2026)...';
+    customInput.scrollIntoView({ behavior: 'smooth', block: 'center' });
     customInput.focus();
   }
   const newBtn = document.getElementById('btn-eval-create-new-rule');
@@ -3366,7 +3453,7 @@ window.startNewEvaluationRuleDraft = function() {
     newBtn.className = 'btn btn-primary btn-sm';
     newBtn.innerHTML = '<i class="fa-solid fa-sparkles"></i> Creating New';
   }
-  showToast('Creating New Evaluation Rule — Enter New Name And Parameters, Then Save.');
+  showToast('Creating New Evaluation Rule — Enter Rule Name & Parameters below, then click Save.');
 };
 
 export const fallbackEvaluationRule = null;
@@ -3769,15 +3856,31 @@ export function loadSelectedEvaluationRulesIntoForm() {
 }
 
 export async function saveEvaluationRulesSettings() {
-  let key = getSelectedEvalKey();
-  if (!key) {
-    showToast('Please select a Target Tab and Exam Name.');
-    return;
-  }
-
   const selectedTabType = document.getElementById('eval-category-select')?.value || 'audio';
   const customExamInput = document.getElementById('eval-custom-exam-name');
   const customDisplayName = customExamInput?.value.trim() || '';
+  const isCreatingNew = Boolean(customExamInput && customExamInput.dataset.createNewMode === 'true');
+
+  if (isCreatingNew && !customDisplayName) {
+    if (typeof window.toggleAdminEvalFullParameters === 'function') window.toggleAdminEvalFullParameters(true);
+    showToast('Please enter a New Evaluation Rule Name before saving.');
+    if (customExamInput) {
+      customExamInput.style.display = 'block';
+      customExamInput.focus();
+    }
+    return;
+  }
+
+  let key = getSelectedEvalKey();
+  if (!key) {
+    if (typeof window.toggleAdminEvalFullParameters === 'function') window.toggleAdminEvalFullParameters(true);
+    showToast('Please select a Target Tab and enter a Rule Name.');
+    if (customExamInput) {
+      customExamInput.style.display = 'block';
+      customExamInput.focus();
+    }
+    return;
+  }
 
   if (key.includes('_')) {
     const parts = key.split('_');
@@ -3796,6 +3899,15 @@ export async function saveEvaluationRulesSettings() {
     const n = getOptionalNumVal(id);
     return n !== null ? n : zeroFallback;
   };
+  const focusInvalidField = (id, message) => {
+    if (typeof window.toggleAdminEvalFullParameters === 'function') window.toggleAdminEvalFullParameters(true);
+    showToast(message);
+    const el = document.getElementById(id);
+    if (el) {
+      el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      el.focus();
+    }
+  };
 
   syncUnifiedPassingAccuracyAndMarks();
   const isCbtRule = selectedTabType === 'cbttest';
@@ -3804,13 +3916,11 @@ export async function saveEvaluationRulesSettings() {
   const cbtSecTimingOpt = document.getElementById('eval-cbt-section-timing-option')?.value || 'no_section_timing';
 
   if (timeLimitRaw === null || timeLimitRaw <= 0) {
-    showToast('Please enter a valid Exam Time Limit (Minutes) before saving this rule.');
-    document.getElementById('eval-time-limit')?.focus();
+    focusInvalidField('eval-time-limit', 'Please enter a valid Exam Time Limit (Minutes) before saving this rule.');
     return;
   }
   if (totalMarksRaw === null || totalMarksRaw <= 0) {
-    showToast('Please enter valid Total Marks before saving this rule.');
-    document.getElementById('eval-total-marks')?.focus();
+    focusInvalidField('eval-total-marks', 'Please enter valid Total Marks before saving this rule.');
     return;
   }
 
@@ -3819,33 +3929,28 @@ export async function saveEvaluationRulesSettings() {
     const cbtWrongRaw = getOptionalNumVal('eval-cbt-wrong-marks');
     const cbtPassRaw = getOptionalNumVal('eval-cbt-passing-marks');
     if (cbtCorrectRaw === null || cbtCorrectRaw <= 0) {
-      showToast('Please enter Marks for Correct Answer (+) for this CBT evaluation rule.');
-      document.getElementById('eval-cbt-correct-marks')?.focus();
+      focusInvalidField('eval-cbt-correct-marks', 'Please enter Marks for Correct Answer (+) for this CBT evaluation rule.');
       return;
     }
     if (cbtWrongRaw === null || cbtWrongRaw < 0) {
-      showToast('Please enter Marks Deducted for Wrong Answer (0 or higher) for this CBT rule.');
-      document.getElementById('eval-cbt-wrong-marks')?.focus();
+      focusInvalidField('eval-cbt-wrong-marks', 'Please enter Marks Deducted for Wrong Answer (0 or higher) for this CBT rule.');
       return;
     }
     if (cbtPassRaw === null || cbtPassRaw < 0) {
-      showToast('Please enter CBT Passing Marks before saving this CBT evaluation rule.');
-      document.getElementById('eval-cbt-passing-marks')?.focus();
+      focusInvalidField('eval-cbt-passing-marks', 'Please enter CBT Passing Marks before saving this CBT evaluation rule.');
       return;
     }
     if (cbtSecTimingOpt === 'with_section_timing') {
       const perSecTimeRaw = getOptionalNumVal('eval-cbt-per-section-timing') ?? getOptionalNumVal('eval-cbt-default-sec-time');
       if (perSecTimeRaw === null || perSecTimeRaw <= 0) {
-        showToast('Please enter Timing per Section (Minutes) when Sectional Timing is enabled.');
-        document.getElementById('eval-cbt-per-section-timing')?.focus();
+        focusInvalidField('eval-cbt-per-section-timing', 'Please enter Timing per Section (Minutes) when Sectional Timing is enabled.');
         return;
       }
     }
   } else {
     const passAccRaw = getOptionalNumVal('eval-passing-accuracy');
     if (passAccRaw === null || passAccRaw <= 0) {
-      showToast('Please enter Passing Accuracy (%) before saving this evaluation rule.');
-      document.getElementById('eval-passing-accuracy')?.focus();
+      focusInvalidField('eval-passing-accuracy', 'Please enter Passing Accuracy (%) before saving this evaluation rule.');
       return;
     }
   }
@@ -3912,47 +4017,46 @@ export async function saveEvaluationRulesSettings() {
     cbtSectionGroups: cbtSectionGroups
   };
 
-  portalState.allEvaluationRules[key] = ruleData;
-  localStorage.setItem('steno_all_eval_rules', JSON.stringify(portalState.allEvaluationRules));
-  if (customExamInput) {
-    delete customExamInput.dataset.createNewMode;
-    customExamInput.dataset.editingRuleKey = key;
-    customExamInput.value = ruleData.examDisplayName || '';
-  }
-  const newBtnAfterSave = document.getElementById('btn-eval-create-new-rule');
-  if (newBtnAfterSave) {
-    newBtnAfterSave.className = 'btn btn-secondary btn-sm';
-    newBtnAfterSave.innerHTML = '<i class="fa-solid fa-plus"></i> New Rule';
-  }
+  try {
+    portalState.allEvaluationRules[key] = ruleData;
+    localStorage.setItem('steno_all_eval_rules', JSON.stringify(portalState.allEvaluationRules));
 
-  handleEvalCategoryChange();
-  const subtabSelAfterSave = document.getElementById('eval-subtab-select');
-  if (subtabSelAfterSave && Array.from(subtabSelAfterSave.options).some(o => o.value === key)) {
-    subtabSelAfterSave.value = key;
-    loadSelectedEvaluationRulesIntoForm();
-  }
-  if (typeof populateSavedRulesQuickDropdown === 'function') {
-    populateSavedRulesQuickDropdown();
-  }
-  if (typeof renderAdminEvaluationRulesTable === 'function') {
-    renderAdminEvaluationRulesTable();
-  }
-  if (typeof populateLiveTestMaterialOptions === 'function') {
-    populateLiveTestMaterialOptions();
-  }
-  if (typeof populateUploadCbtEvalRulesDropdown === 'function') {
-    populateUploadCbtEvalRulesDropdown();
-  }
+    const res = await apiCall('saveEvaluationRules', {
+      ruleKey: key,
+      ruleJson: JSON.stringify(ruleData)
+    });
 
-  const res = await apiCall('saveEvaluationRules', {
-    ruleKey: key,
-    ruleJson: JSON.stringify(ruleData)
-  });
-
-  if (res.success) {
-    showToast(`Saved "${ruleData.examDisplayName}" under ${selectedTabType.toUpperCase()} tab rules!`);
-  } else {
-    showToast(`Saved "${ruleData.examDisplayName}" under ${selectedTabType.toUpperCase()} tab rules locally!`);
+    if (res && res.success) {
+      showToast(`✅ Saved "${ruleData.examDisplayName}" under ${selectedTabType.toUpperCase()} tab rules!`);
+    } else {
+      showToast(`⚠️ Saved "${ruleData.examDisplayName}" locally (cloud sync failed — retry when online).`);
+    }
+  } finally {
+    const newBtnAfterSave = document.getElementById('btn-eval-create-new-rule');
+    if (newBtnAfterSave) {
+      newBtnAfterSave.className = 'btn btn-secondary btn-sm';
+      newBtnAfterSave.innerHTML = '<i class="fa-solid fa-plus"></i> New Rule';
+    }
+    if (customExamInput) {
+      delete customExamInput.dataset.createNewMode;
+      delete customExamInput.dataset.editingRuleKey;
+    }
+    handleEvalCategoryChange();
+    if (typeof window.resetEvaluationRuleFormBlank === 'function') {
+      window.resetEvaluationRuleFormBlank(false);
+    }
+    if (typeof populateSavedRulesQuickDropdown === 'function') {
+      populateSavedRulesQuickDropdown();
+    }
+    if (typeof renderAdminEvaluationRulesTable === 'function') {
+      renderAdminEvaluationRulesTable();
+    }
+    if (typeof populateLiveTestMaterialOptions === 'function') {
+      populateLiveTestMaterialOptions();
+    }
+    if (typeof populateUploadCbtEvalRulesDropdown === 'function') {
+      populateUploadCbtEvalRulesDropdown();
+    }
   }
 }
 

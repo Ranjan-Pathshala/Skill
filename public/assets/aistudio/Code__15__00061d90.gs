@@ -179,6 +179,7 @@ var WRITE_ACTIONS = {
   'saveWhatsAppGatewayConfig': true,
   'uploadAudioToDrive': true,
   'uploadImageToDrive': true,
+  'uploadFileToDrive': true,
   'uploadShorthandPad': true,
   'reviewShorthandPad': true,
   'deleteShorthandPad': true,
@@ -303,6 +304,7 @@ function dispatchPortalAction(action, payload) {
       'sendBulkVerificationReminders': true,
       'uploadAudioToDrive': true,
       'uploadImageToDrive': true,
+      'uploadFileToDrive': true,
       'saveBatchValidityMap': true,
       'saveWhatsAppGatewayConfig': true,
       'getWhatsAppGatewayConfig': true,
@@ -675,6 +677,9 @@ function dispatchPortalAction(action, payload) {
         break;
       case 'uploadImageToDrive':
         response = handleUploadImageToDrive(payload);
+        break;
+      case 'uploadFileToDrive':
+        response = handleUploadFileToDrive(payload);
         break;
       case 'saveShorthandPadAnnotation':
         response = handleSaveShorthandPadAnnotation(payload);
@@ -1396,16 +1401,17 @@ function safeSheetCellValue(val, maxChars) {
   var limit = maxChars || 48500;
   if (val === undefined || val === null) return '-';
   if (typeof val !== 'string') return val;
-  if (val.length > limit) {
-    return val.substring(0, limit);
+  var cleaned = val.replace(/\t+/g, ' ');
+  if (cleaned.length > limit) {
+    return cleaned.substring(0, limit);
   }
-  return val;
+  return cleaned;
 }
 
 function sanitizeInput(str) {
   if (str === undefined || str === null || String(str).trim() === '') return '-';
   if (typeof str !== 'string') return str;
-  var trimmed = str.trim();
+  var trimmed = str.replace(/\t+/g, ' ').trim();
   if (trimmed.length > 48500) {
     trimmed = trimmed.substring(0, 48500);
   }
@@ -1417,7 +1423,11 @@ function sanitizeInput(str) {
 
 function defaultDash(val) {
   if (val === undefined || val === null || String(val).trim() === '') return '-';
-  if (typeof val === 'string' && val.length > 48500) return val.substring(0, 48500);
+  if (typeof val === 'string') {
+    var cleaned = val.replace(/\t+/g, ' ');
+    if (cleaned.length > 48500) return cleaned.substring(0, 48500);
+    return cleaned;
+  }
   return val;
 }
 
@@ -1454,7 +1464,7 @@ function formatDriveUrl(url) {
 
 function initSheetsOnce() {
   var cache = DbConnectionManager.getCache();
-  if (cache && cache.get('RP_SHEETS_INIT_V40') === '1') {
+  if (cache && cache.get('RP_SHEETS_INIT_V41') === '1') {
     return;
   }
   initSheets();
@@ -1462,7 +1472,7 @@ function initSheetsOnce() {
     migrateLegacyJsonToTabularSheetsOnce_(false);
   } catch (migErr) {}
   if (cache) {
-    cache.put('RP_SHEETS_INIT_V40', '1', 21600);
+    cache.put('RP_SHEETS_INIT_V41', '1', 21600);
   }
 }
 
@@ -1514,7 +1524,12 @@ var SHEET_SCHEMAS = {
     'Title', 'Text', 'ImageUrl', 'CtaText', 'CtaLink', 'UpdatedAt'
   ],
   'SCHEDULED_LIVE_TESTS': [
-    'TestID', 'Title', 'Type', 'MaterialID', 'TargetBatch', 'StartTime', 'EndTime', 'DurationMins', 'Status', 'CreatedAt'
+    'TestID', 'Title', 'Category', 'Type', 'MaterialID', 'EvalRuleKey', 'TargetBatch',
+    'StartTime', 'EndTime', 'DurationMins', 'ResultDisplayMode', 'ResultPublishTime',
+    'DisappearAfterMinutes', 'AutoReminderMinutes', 'ResultAnnounced',
+    'VoiceMode', 'SpeedWpm', 'FluctuationMode', 'ReadingTimeMins',
+    'WordFrom', 'WordTo', 'PitmanImageUrl', 'CustomPassage',
+    'Status', 'CreatedAt', 'UpdatedAt'
   ],
   'FEE_PLANS': [
     'PlanID', 'PlanCategory', 'BatchOrPlanName', 'OptionID', 'Cycle', 'OptionLabel',
@@ -1677,6 +1692,20 @@ function removeSettingsKey(keyName) {
   }
 }
 
+function enforceCleanSheetCellFormatting_(range) {
+  if (!range) return;
+  try {
+    if (typeof range.isPartOfMerge === 'function' && range.isPartOfMerge()) {
+      range.breakApart();
+    }
+  } catch (mergeErr) {}
+  try {
+    if (typeof SpreadsheetApp !== 'undefined' && SpreadsheetApp.WrapStrategy && typeof range.setWrapStrategy === 'function') {
+      range.setWrapStrategy(SpreadsheetApp.WrapStrategy.CLIP);
+    }
+  } catch (wrapErr) {}
+}
+
 function replaceSheetTabularRows(sheetName, rowObjects) {
   var sheet = getOrCreateSheet(sheetName);
   var headers = ensureSheetHeadersCached(sheet, sheetName);
@@ -1684,10 +1713,14 @@ function replaceSheetTabularRows(sheetName, rowObjects) {
   var list = Array.isArray(rowObjects) ? rowObjects : [];
   for (var r = 0; r < list.length; r++) {
     var obj = list[r] || {};
+    var lowerObj = {};
+    for (var ok in obj) {
+      if (obj.hasOwnProperty(ok)) lowerObj[String(ok || '').trim().toLowerCase()] = obj[ok];
+    }
     var rowArr = [];
     for (var c = 0; c < headers.length; c++) {
       var col = String(headers[c] || '').trim();
-      var v = obj[col];
+      var v = obj.hasOwnProperty(col) ? obj[col] : lowerObj[col.toLowerCase()];
       if (v === undefined || v === null || v === '') v = '-';
       else if (typeof v === 'boolean') v = v ? 'Yes' : 'No';
       else if (typeof v === 'number') v = isNaN(v) ? 0 : v;
@@ -1697,7 +1730,9 @@ function replaceSheetTabularRows(sheetName, rowObjects) {
     outRows.push(rowArr);
   }
   sheet.clearContents();
-  sheet.getRange(1, 1, outRows.length, headers.length).setValues(outRows);
+  var targetRange = sheet.getRange(1, 1, outRows.length, headers.length);
+  enforceCleanSheetCellFormatting_(targetRange);
+  targetRange.setValues(outRows);
   DbConnectionManager.markDirty(sheetName);
   invalidateSheetCache(sheetName);
 }
@@ -1721,10 +1756,14 @@ function replaceUserScopedRows(sheetName, userId, rowObjects) {
   var list = Array.isArray(rowObjects) ? rowObjects : [];
   for (var r = 0; r < list.length; r++) {
     var obj = list[r] || {};
+    var lowerObj = {};
+    for (var ok in obj) {
+      if (obj.hasOwnProperty(ok)) lowerObj[String(ok || '').trim().toLowerCase()] = obj[ok];
+    }
     var rowArr = [];
     for (var c = 0; c < headers.length; c++) {
       var col = String(headers[c] || '').trim();
-      var v = obj[col];
+      var v = obj.hasOwnProperty(col) ? obj[col] : lowerObj[col.toLowerCase()];
       if (v === undefined || v === null || v === '') v = '-';
       else if (typeof v === 'boolean') v = v ? 'Yes' : 'No';
       else if (typeof v === 'number') v = isNaN(v) ? 0 : v;
@@ -1734,7 +1773,9 @@ function replaceUserScopedRows(sheetName, userId, rowObjects) {
     keptRows.push(rowArr);
   }
   sheet.clearContents();
-  sheet.getRange(1, 1, keptRows.length, headers.length).setValues(keptRows);
+  var targetRange = sheet.getRange(1, 1, keptRows.length, headers.length);
+  enforceCleanSheetCellFormatting_(targetRange);
+  targetRange.setValues(keptRows);
   DbConnectionManager.markDirty(sheetName);
   invalidateSheetCache(sheetName);
 }
@@ -1772,18 +1813,30 @@ function ensureSheetHeadersCached(sheet, sheetName) {
   var lastCol = sheet.getLastColumn();
   if (lastCol === 0) {
     sheet.appendRow(expectedHeaders);
+    enforceCleanSheetCellFormatting_(sheet.getRange(1, 1, 1, expectedHeaders.length));
     DbConnectionManager.markDirty(sheetName);
     return expectedHeaders.slice();
   }
-  var existingHeaders = sheet.getRange(1, 1, 1, lastCol).getValues()[0];
+  var existingHeadersRaw = sheet.getRange(1, 1, 1, lastCol).getValues()[0];
+  var existingHeaders = [];
+  var existingLowerMap = {};
+  for (var eh = 0; eh < existingHeadersRaw.length; eh++) {
+    var cleanH = String(existingHeadersRaw[eh] || '').trim();
+    existingHeaders.push(cleanH);
+    if (cleanH) existingLowerMap[cleanH.toLowerCase()] = true;
+  }
   var missing = [];
   for (var h = 0; h < expectedHeaders.length; h++) {
-    if (existingHeaders.indexOf(expectedHeaders[h]) === -1) {
-      missing.push(expectedHeaders[h]);
+    var expH = String(expectedHeaders[h] || '').trim();
+    if (expH && !existingLowerMap[expH.toLowerCase()]) {
+      missing.push(expH);
+      existingLowerMap[expH.toLowerCase()] = true;
     }
   }
   if (missing.length > 0) {
-    sheet.getRange(1, lastCol + 1, 1, missing.length).setValues([missing]);
+    var newHdrRange = sheet.getRange(1, lastCol + 1, 1, missing.length);
+    enforceCleanSheetCellFormatting_(newHdrRange);
+    newHdrRange.setValues([missing]);
     existingHeaders = existingHeaders.concat(missing);
     DbConnectionManager.markDirty(sheetName);
   }
@@ -1793,27 +1846,45 @@ function ensureSheetHeadersCached(sheet, sheetName) {
 function setRowNamedColumns(sheet, sheetName, rowIndex, colMap) {
   if (!sheet || !rowIndex || !colMap) return;
   var headers = ensureSheetHeadersCached(sheet, sheetName);
+  var headersLower = headers.map(function(h) { return String(h || '').trim().toLowerCase(); });
   for (var colName in colMap) {
     if (!colMap.hasOwnProperty(colName)) continue;
-    var idx = headers.indexOf(colName);
+    var cleanName = String(colName || '').trim();
+    var idx = headersLower.indexOf(cleanName.toLowerCase());
     if (idx === -1) {
-      headers.push(colName);
-      sheet.getRange(1, headers.length).setValue(colName);
+      headers.push(cleanName);
+      headersLower.push(cleanName.toLowerCase());
+      var hdrCell = sheet.getRange(1, headers.length);
+      enforceCleanSheetCellFormatting_(hdrCell);
+      hdrCell.setValue(cleanName);
       idx = headers.length - 1;
     }
-    sheet.getRange(rowIndex, idx + 1).setValue(colMap[colName]);
+    var cell = sheet.getRange(rowIndex, idx + 1);
+    enforceCleanSheetCellFormatting_(cell);
+    var v = colMap[colName];
+    cell.setValue(typeof v === 'string' ? safeSheetCellValue(v, 48500) : v);
   }
 }
 
 function appendMappedSheetRow(sheet, sheetName, colMap) {
   if (!sheet || !colMap) return;
   var headers = ensureSheetHeadersCached(sheet, sheetName);
+  var lowerMap = {};
+  for (var k in colMap) {
+    if (colMap.hasOwnProperty(k)) lowerMap[String(k || '').trim().toLowerCase()] = colMap[k];
+  }
   var rowArr = [];
   for (var h = 0; h < headers.length; h++) {
     var col = String(headers[h] || '').trim();
-    rowArr.push(colMap[col] !== undefined && colMap[col] !== null && colMap[col] !== '' ? colMap[col] : '-');
+    var val = colMap.hasOwnProperty(col) ? colMap[col] : lowerMap[col.toLowerCase()];
+    if (val === undefined || val === null || val === '') val = '-';
+    else if (typeof val === 'string') val = safeSheetCellValue(val, 48500);
+    rowArr.push(val);
   }
-  sheet.appendRow(rowArr);
+  var nextRowIdx = Math.max(2, sheet.getLastRow() + 1);
+  var rowRange = sheet.getRange(nextRowIdx, 1, 1, headers.length);
+  enforceCleanSheetCellFormatting_(rowRange);
+  rowRange.setValues([rowArr]);
   DbConnectionManager.markDirty(sheetName);
 }
 
@@ -2775,7 +2846,12 @@ function getOrCreateSheet(sheetName, skipHeaderCheck) {
 
 function initSheets() {
   for (var sheetName in SHEET_SCHEMAS) {
-    getOrCreateSheet(sheetName);
+    var sh = getOrCreateSheet(sheetName);
+    try {
+      if (sh && sh.getLastRow() > 0 && sh.getLastColumn() > 0) {
+        enforceCleanSheetCellFormatting_(sh.getRange(1, 1, sh.getLastRow(), sh.getLastColumn()));
+      }
+    } catch (fmtErr) {}
   }
 }
 
@@ -5232,7 +5308,10 @@ function handleUploadMaterial(payload) {
 }
 
 function handleUpdateMaterial(payload) {
-  var id = payload.id;
+  var id = String(payload.id || payload.materialId || '').trim();
+  if (!id) {
+    return { success: false, message: 'Material ID is required for update.' };
+  }
   if (payload.materialType || payload.targetBatch !== undefined) {
     var updScopeCheck = checkServerAdminUploadScope(payload, payload.materialType || '', payload.targetBatch);
     if (!updScopeCheck.allowed) {
@@ -5246,17 +5325,32 @@ function handleUpdateMaterial(payload) {
     if (!sheet) continue;
     var data = sheet.getDataRange().getValues();
     for (var i = 1; i < data.length; i++) {
-      if (String(data[i][0]) === String(id)) {
+      if (String(data[i][0] || '').trim() === id) {
         var rowIndex = i + 1;
-        
+        var finalContentOut = '';
+        var finalThumbOut = '';
+        var finalLogoOut = '';
+
         if (sheetNames[s] === 'HOMEWORK') {
-          if (payload.targetDate !== undefined) sheet.getRange(rowIndex, 2).setValue(defaultDash(payload.targetDate));
-          if (payload.title !== undefined) sheet.getRange(rowIndex, 3).setValue(sanitizeInput(payload.title));
-          if (payload.details !== undefined || payload.contentOrUrl !== undefined) sheet.getRange(rowIndex, 4).setValue(sanitizeInput(payload.details || payload.contentOrUrl));
-          if (payload.targetBatch !== undefined) sheet.getRange(rowIndex, 6).setValue(defaultDash(payload.targetBatch));
+          ensureSheetHeadersCached(sheet, 'HOMEWORK');
+          var hwUpdates = {};
+          if (payload.targetDate !== undefined) hwUpdates['TargetDate'] = defaultDash(payload.targetDate);
+          if (payload.title !== undefined) hwUpdates['Title'] = sanitizeInput(payload.title);
+          if (payload.details !== undefined || payload.contentOrUrl !== undefined) {
+            finalContentOut = sanitizeInput(payload.details !== undefined ? payload.details : payload.contentOrUrl);
+            hwUpdates['Details'] = finalContentOut;
+          }
+          if (payload.targetBatch !== undefined) hwUpdates['TargetBatch'] = defaultDash(payload.targetBatch);
+          setRowNamedColumns(sheet, 'HOMEWORK', rowIndex, hwUpdates);
         } else if (sheetNames[s] === 'ANNOUNCEMENTS') {
-          if (payload.title !== undefined) sheet.getRange(rowIndex, 2).setValue(sanitizeInput(payload.title));
-          if (payload.contentOrUrl !== undefined || payload.content !== undefined) sheet.getRange(rowIndex, 3).setValue(sanitizeInput(payload.contentOrUrl || payload.content));
+          ensureSheetHeadersCached(sheet, 'ANNOUNCEMENTS');
+          var annUpdates = {};
+          if (payload.title !== undefined) annUpdates['Title'] = sanitizeInput(payload.title);
+          if (payload.contentOrUrl !== undefined || payload.content !== undefined) {
+            finalContentOut = sanitizeInput(payload.contentOrUrl !== undefined ? payload.contentOrUrl : payload.content);
+            annUpdates['Content'] = finalContentOut;
+          }
+          setRowNamedColumns(sheet, 'ANNOUNCEMENTS', rowIndex, annUpdates);
         } else {
           var matHeaders = ensureSheetHeadersCached(sheet, 'MATERIALS');
           var matHeadersLower = matHeaders.map(function(h) { return String(h || '').trim().toLowerCase(); });
@@ -5264,99 +5358,125 @@ function handleUpdateMaterial(payload) {
             var idx = matHeadersLower.indexOf(String(name || '').trim().toLowerCase());
             return idx !== -1 ? idx + 1 : fallback;
           };
-          if (payload.materialType) sheet.getRange(rowIndex, colPos('Type', 2)).setValue(String(payload.materialType).trim());
-          if (payload.subtab !== undefined) sheet.getRange(rowIndex, colPos('Subtab', 3)).setValue(sanitizeInput(String(payload.subtab).trim()));
-          if (payload.category !== undefined) sheet.getRange(rowIndex, colPos('Category', 4)).setValue(sanitizeInput(payload.category));
-          if (payload.title !== undefined) sheet.getRange(rowIndex, colPos('Title', 5)).setValue(sanitizeInput(payload.title));
+          var readRowCol = function(name) {
+            var idx = matHeadersLower.indexOf(String(name || '').trim().toLowerCase());
+            if (idx === -1 || idx >= data[i].length) return '';
+            var val = String(data[i][idx] || '').trim();
+            return val === '-' ? '' : val;
+          };
+
+          var matUpdates = {};
+          if (payload.materialType) matUpdates['Type'] = String(payload.materialType).trim();
+          if (payload.subtab !== undefined) matUpdates['Subtab'] = sanitizeInput(String(payload.subtab).trim());
+          if (payload.category !== undefined) matUpdates['Category'] = sanitizeInput(payload.category);
+          if (payload.title !== undefined) matUpdates['Title'] = sanitizeInput(payload.title);
           if (payload.contentOrUrl !== undefined) {
             var updContentRaw = String(payload.contentOrUrl || '');
             if (updContentRaw.indexOf('data:image/') === 0) {
               updContentRaw = offloadBase64ImageToDrive_(updContentRaw, 'Material_Images', 'MatContent') || '-';
             }
-            var updMatTypeNorm = String(payload.materialType || data[i][colPos('Type', 2) - 1] || '').toLowerCase().replace(/[-_]/g, '').trim();
+            var updMatTypeNorm = String(payload.materialType || readRowCol('Type') || '').toLowerCase().replace(/[-_]/g, '').trim();
             if (updMatTypeNorm === 'cbttest') {
               var updParsedCbt = parseIncomingCbtQuestionsArray_(updContentRaw);
               if (updParsedCbt && updParsedCbt.length > 0) {
                 var updQCount = saveCbtQuestionsTabular_(id, updParsedCbt);
                 updContentRaw = 'CBT_SHEET:' + id;
-                sheet.getRange(rowIndex, colPos('QuestionsCount', 19)).setValue(updQCount);
+                matUpdates['QuestionsCount'] = updQCount;
               }
             }
-            sheet.getRange(rowIndex, colPos('ContentOrUrl', 6)).setValue(safeSheetCellValue(sanitizeInput(formatDriveUrl(updContentRaw)), 48500));
+            finalContentOut = safeSheetCellValue(sanitizeInput(formatDriveUrl(updContentRaw)), 48500);
+            matUpdates['ContentOrUrl'] = finalContentOut;
           }
           if (payload.thumbnailUrl !== undefined) {
             var updThumbRaw = String(payload.thumbnailUrl || '');
             if (updThumbRaw.indexOf('data:image/') === 0) {
               updThumbRaw = offloadBase64ImageToDrive_(updThumbRaw, 'Material_Thumbnails', 'MatThumb') || '-';
             }
-            sheet.getRange(rowIndex, colPos('ThumbnailUrl', 7)).setValue(safeSheetCellValue(sanitizeInput(formatDriveUrl(updThumbRaw)), 48500));
+            finalThumbOut = safeSheetCellValue(sanitizeInput(formatDriveUrl(updThumbRaw)), 48500);
+            matUpdates['ThumbnailUrl'] = finalThumbOut;
           }
           if (payload.logoUrl !== undefined) {
             var updLogoRaw = String(payload.logoUrl || '');
             if (updLogoRaw.indexOf('data:image/') === 0) {
               updLogoRaw = offloadBase64ImageToDrive_(updLogoRaw, 'Material_Logos', 'MatLogo') || '-';
             }
-            sheet.getRange(rowIndex, colPos('LogoUrl', 8)).setValue(safeSheetCellValue(sanitizeInput(formatDriveUrl(updLogoRaw)), 48500));
+            finalLogoOut = safeSheetCellValue(sanitizeInput(formatDriveUrl(updLogoRaw)), 48500);
+            matUpdates['LogoUrl'] = finalLogoOut;
           }
-          if (payload.accessLevel !== undefined) sheet.getRange(rowIndex, colPos('AccessLevel', 9)).setValue(defaultDash(payload.accessLevel));
-          if (payload.medium !== undefined) sheet.getRange(rowIndex, colPos('Medium', 11)).setValue(defaultDash(payload.medium));
-          if (payload.difficulty !== undefined) sheet.getRange(rowIndex, colPos('Difficulty', 12)).setValue(defaultDash(payload.difficulty));
-          if (payload.examDate !== undefined) sheet.getRange(rowIndex, colPos('ExamDate', 13)).setValue(defaultDash(payload.examDate));
-          if (payload.timeLimit !== undefined) sheet.getRange(rowIndex, colPos('TimeLimit', 14)).setValue(defaultDash(payload.timeLimit));
-          if (payload.description !== undefined || payload.extraMetaJson !== undefined || payload.targetBatch !== undefined || payload.cbtEvalRuleKey !== undefined || payload.publishAt !== undefined || payload.PublishAt !== undefined || payload.expireAt !== undefined || payload.ExpireAt !== undefined || payload.autoDeleteAt !== undefined || payload.AutoDeleteAt !== undefined || payload.autoDeleteDays !== undefined || payload.AutoDeleteDays !== undefined || payload.mediaStartTime !== undefined || payload.MediaStartTime !== undefined || payload.mediaEndTime !== undefined || payload.MediaEndTime !== undefined || payload.mergedAudioTracks !== undefined) {
-            var metaColIdx = colPos('ExtraMetaJson', 15);
-            var existingMeta = parseReadableSheetData(data[i][metaColIdx - 1], {});
-            if (payload.extraMetaJson && payload.extraMetaJson !== '-') {
-              var incomingMeta = parseReadableSheetData(payload.extraMetaJson, {});
-              for (var mk in incomingMeta) existingMeta[mk] = incomingMeta[mk];
+          if (payload.accessLevel !== undefined) matUpdates['AccessLevel'] = defaultDash(payload.accessLevel);
+          if (payload.medium !== undefined) matUpdates['Medium'] = defaultDash(payload.medium);
+          if (payload.difficulty !== undefined) matUpdates['Difficulty'] = defaultDash(payload.difficulty);
+          if (payload.examDate !== undefined) matUpdates['ExamDate'] = defaultDash(payload.examDate);
+          if (payload.timeLimit !== undefined) matUpdates['TimeLimit'] = defaultDash(payload.timeLimit);
+
+          var metaColIdx = colPos('ExtraMetaJson', 15);
+          var existingMeta = parseReadableSheetData((metaColIdx - 1 < data[i].length) ? data[i][metaColIdx - 1] : '', {});
+          // Preserve existing tabular columns so partial updates never wipe existing metadata!
+          if (!existingMeta.TargetBatch && readRowCol('TargetBatch')) existingMeta.TargetBatch = readRowCol('TargetBatch');
+          if (!existingMeta.Description && readRowCol('Description')) existingMeta.Description = readRowCol('Description');
+          if (!existingMeta.CbtEvalRuleKey && readRowCol('CbtEvalRule')) existingMeta.CbtEvalRuleKey = readRowCol('CbtEvalRule');
+          if (existingMeta.QuestionsCount === undefined && readRowCol('QuestionsCount')) existingMeta.QuestionsCount = readRowCol('QuestionsCount');
+          if (!existingMeta.MediaStartTime && readRowCol('AudioStartTime')) existingMeta.MediaStartTime = readRowCol('AudioStartTime');
+          if (!existingMeta.MediaEndTime && readRowCol('AudioEndTime')) existingMeta.MediaEndTime = readRowCol('AudioEndTime');
+          if (!existingMeta.PublishAt && readRowCol('PublishAt')) existingMeta.PublishAt = readRowCol('PublishAt');
+          if (!existingMeta.ExpireAt && readRowCol('ExpireAt')) existingMeta.ExpireAt = readRowCol('ExpireAt');
+          if (!existingMeta.AutoDeleteDays && readRowCol('AutoDeleteDays')) existingMeta.AutoDeleteDays = readRowCol('AutoDeleteDays');
+          if (!existingMeta.AutoDeleteAt && readRowCol('AutoDeleteAt')) existingMeta.AutoDeleteAt = readRowCol('AutoDeleteAt');
+
+          if (payload.extraMetaJson && payload.extraMetaJson !== '-') {
+            var incomingMeta = parseReadableSheetData(payload.extraMetaJson, {});
+            for (var mk in incomingMeta) {
+              if (incomingMeta.hasOwnProperty(mk)) existingMeta[mk] = incomingMeta[mk];
             }
-            if (payload.description !== undefined) existingMeta.Description = sanitizeInput(String(payload.description || '').trim());
-            if (payload.targetBatch !== undefined) existingMeta.TargetBatch = String(payload.targetBatch).trim();
-            if (payload.cbtEvalRuleKey !== undefined) existingMeta.CbtEvalRuleKey = String(payload.cbtEvalRuleKey).trim();
-            if (payload.publishAt !== undefined || payload.PublishAt !== undefined) existingMeta.PublishAt = String(payload.publishAt || payload.PublishAt || '').trim();
-            if (payload.expireAt !== undefined || payload.ExpireAt !== undefined) existingMeta.ExpireAt = String(payload.expireAt || payload.ExpireAt || '').trim();
-            if (payload.autoDeleteAt !== undefined || payload.AutoDeleteAt !== undefined) existingMeta.AutoDeleteAt = String(payload.autoDeleteAt || payload.AutoDeleteAt || '').trim();
-            if (payload.autoDeleteDays !== undefined || payload.AutoDeleteDays !== undefined) existingMeta.AutoDeleteDays = String(payload.autoDeleteDays || payload.AutoDeleteDays || '').trim();
-            if (payload.mediaStartTime !== undefined || payload.MediaStartTime !== undefined) existingMeta.MediaStartTime = String(payload.mediaStartTime !== undefined ? payload.mediaStartTime : payload.MediaStartTime).trim();
-            if (payload.mediaEndTime !== undefined || payload.MediaEndTime !== undefined) existingMeta.MediaEndTime = String(payload.mediaEndTime !== undefined ? payload.mediaEndTime : payload.MediaEndTime).trim();
-            if (Array.isArray(payload.mergedAudioTracks)) {
-              existingMeta.MergedAudioTracks = payload.mergedAudioTracks.filter(function(t) { return t && t.url; }).map(function(t, idx) {
-                return {
-                  title: String(t.title || ('Part ' + (idx + 1))).trim(),
-                  url: formatDriveUrl(String(t.url || '').trim()),
-                  startTime: String(t.startTime || '').trim(),
-                  endTime: String(t.endTime || '').trim()
-                };
-              });
-            }
-            sheet.getRange(rowIndex, metaColIdx).setValue('-');
-            if (Array.isArray(existingMeta.MergedAudioTracks)) {
-              saveMaterialAudioTracksTabular_(id, existingMeta.MergedAudioTracks);
-            }
-            var updMergedReadable = Array.isArray(existingMeta.MergedAudioTracks) && existingMeta.MergedAudioTracks.length > 0
+          }
+          if (payload.description !== undefined) existingMeta.Description = sanitizeInput(String(payload.description || '').trim());
+          if (payload.targetBatch !== undefined) existingMeta.TargetBatch = String(payload.targetBatch).trim();
+          if (payload.cbtEvalRuleKey !== undefined) existingMeta.CbtEvalRuleKey = String(payload.cbtEvalRuleKey).trim();
+          if (payload.publishAt !== undefined || payload.PublishAt !== undefined) existingMeta.PublishAt = String(payload.publishAt !== undefined ? payload.publishAt : payload.PublishAt).trim();
+          if (payload.expireAt !== undefined || payload.ExpireAt !== undefined) existingMeta.ExpireAt = String(payload.expireAt !== undefined ? payload.expireAt : payload.ExpireAt).trim();
+          if (payload.autoDeleteAt !== undefined || payload.AutoDeleteAt !== undefined) existingMeta.AutoDeleteAt = String(payload.autoDeleteAt !== undefined ? payload.autoDeleteAt : payload.AutoDeleteAt).trim();
+          if (payload.autoDeleteDays !== undefined || payload.AutoDeleteDays !== undefined) existingMeta.AutoDeleteDays = String(payload.autoDeleteDays !== undefined ? payload.autoDeleteDays : payload.AutoDeleteDays).trim();
+          if (payload.mediaStartTime !== undefined || payload.MediaStartTime !== undefined) existingMeta.MediaStartTime = String(payload.mediaStartTime !== undefined ? payload.mediaStartTime : payload.MediaStartTime).trim();
+          if (payload.mediaEndTime !== undefined || payload.MediaEndTime !== undefined) existingMeta.MediaEndTime = String(payload.mediaEndTime !== undefined ? payload.mediaEndTime : payload.MediaEndTime).trim();
+          if (Array.isArray(payload.mergedAudioTracks)) {
+            existingMeta.MergedAudioTracks = payload.mergedAudioTracks.filter(function(t) { return t && t.url; }).map(function(t, idx) {
+              return {
+                title: String(t.title || ('Part ' + (idx + 1))).trim(),
+                url: formatDriveUrl(String(t.url || '').trim()),
+                startTime: String(t.startTime || '').trim(),
+                endTime: String(t.endTime || '').trim()
+              };
+            });
+            saveMaterialAudioTracksTabular_(id, existingMeta.MergedAudioTracks);
+            var updMergedReadable = existingMeta.MergedAudioTracks.length > 0
               ? existingMeta.MergedAudioTracks.map(function(t, idx) {
                   return (idx + 1) + '. ' + (t.title || ('Part ' + (idx + 1))) + (t.startTime || t.endTime ? (' [' + (t.startTime || '0') + 's-' + (t.endTime || 'end') + 's]') : '') + ' (' + t.url + ')';
                 }).join(' | ')
               : '-';
-            var updNotesSummary = [];
-            if (existingMeta.HardWords) updNotesSummary.push('HardWords: ' + String(existingMeta.HardWords).slice(0, 300));
-            setRowNamedColumns(sheet, 'MATERIALS', rowIndex, {
-              'TargetBatch': defaultDash(existingMeta.TargetBatch || 'ALL_BATCHES'),
-              'Description': sanitizeInput(existingMeta.Description || payload.description || '-'),
-              'CbtEvalRule': defaultDash(existingMeta.CbtEvalRuleKey || '-'),
-              'QuestionsCount': existingMeta.QuestionsCount !== undefined ? existingMeta.QuestionsCount : '-',
-              'AudioStartTime': formatAudioMmSsForSheetWrite(existingMeta.MediaStartTime || '-'),
-              'AudioEndTime': formatAudioMmSsForSheetWrite(existingMeta.MediaEndTime || '-'),
-              'MergedTracks': safeSheetCellValue(updMergedReadable, 10000),
-              'PublishAt': defaultDash(existingMeta.PublishAt || '-'),
-              'ExpireAt': defaultDash(existingMeta.ExpireAt || '-'),
-              'AutoDeleteDays': defaultDash(existingMeta.AutoDeleteDays || '-'),
-              'AutoDeleteAt': defaultDash(existingMeta.AutoDeleteAt || '-'),
-              'AdditionalNotes': updNotesSummary.length ? safeSheetCellValue(updNotesSummary.join(' | '), 10000) : '-'
-            });
+            matUpdates['MergedTracks'] = safeSheetCellValue(updMergedReadable, 10000);
           }
+
+          matUpdates['ExtraMetaJson'] = '-';
+          matUpdates['TargetBatch'] = defaultDash(existingMeta.TargetBatch || 'ALL_BATCHES');
+          matUpdates['Description'] = sanitizeInput(existingMeta.Description || payload.description || '-');
+          matUpdates['CbtEvalRule'] = defaultDash(existingMeta.CbtEvalRuleKey || '-');
+          if (matUpdates['QuestionsCount'] === undefined && existingMeta.QuestionsCount !== undefined && existingMeta.QuestionsCount !== '') {
+            matUpdates['QuestionsCount'] = existingMeta.QuestionsCount;
+          }
+          matUpdates['AudioStartTime'] = formatAudioMmSsForSheetWrite(existingMeta.MediaStartTime || '-');
+          matUpdates['AudioEndTime'] = formatAudioMmSsForSheetWrite(existingMeta.MediaEndTime || '-');
+          matUpdates['PublishAt'] = defaultDash(existingMeta.PublishAt || '-');
+          matUpdates['ExpireAt'] = defaultDash(existingMeta.ExpireAt || '-');
+          matUpdates['AutoDeleteDays'] = defaultDash(existingMeta.AutoDeleteDays || '-');
+          matUpdates['AutoDeleteAt'] = defaultDash(existingMeta.AutoDeleteAt || '-');
+          if (existingMeta.HardWords) {
+            matUpdates['AdditionalNotes'] = safeSheetCellValue('HardWords: ' + String(existingMeta.HardWords).slice(0, 300), 10000);
+          }
+
+          setRowNamedColumns(sheet, 'MATERIALS', rowIndex, matUpdates);
         }
 
+        DbConnectionManager.markDirty(sheetNames[s]);
         try { SpreadsheetApp.flush(); } catch (flushErr) {}
         invalidateSheetCache(sheetNames[s]);
         handleLogActivity({
@@ -5365,7 +5485,15 @@ function handleUpdateMaterial(payload) {
           activityType: 'MATERIAL_UPDATE',
           details: 'Updated item ID ' + id + ' ("' + (payload.title || '-') + '", Access: ' + (payload.accessLevel || '-') + ')'
         });
-        return { success: true, message: 'Item updated successfully.' };
+        return {
+          success: true,
+          id: id,
+          materialId: id,
+          contentOrUrl: finalContentOut || payload.contentOrUrl,
+          thumbnailUrl: finalThumbOut || payload.thumbnailUrl,
+          logoUrl: finalLogoOut || payload.logoUrl,
+          message: 'Material updated successfully.'
+        };
       }
     }
   }
@@ -8554,6 +8682,14 @@ function parseDateSpecificBannersSettings(settings) {
   return [];
 }
 
+function normalizeLiveTestCategoryKey_(rawVal) {
+  var c = String(rawVal || '').toLowerCase().replace(/[-_\s]/g, '').trim();
+  if (c === 'cbt' || c === 'cbttest' || c === 'cbtmock' || c === 'mcq') return 'cbttest';
+  if (c === 'pitman' || c === 'shorthand' || c === 'pitmanbook') return 'pitman';
+  if (c === 'audio' || c === 'dictation' || c === 'audiodictation') return 'audio';
+  return 'typingtest';
+}
+
 function parseScheduledLiveTestsSettings(settings) {
   try {
     var rows = getSheetData('SCHEDULED_LIVE_TESTS');
@@ -8564,17 +8700,66 @@ function parseScheduledLiveTestsSettings(settings) {
         var tid = String(row.TestID || '').trim();
         var title = String(row.Title || '').trim();
         if ((!tid || tid === '-') && (!title || title === '-')) continue;
+
+        var cleanStr = function(v, fb) {
+          var s = String(v !== undefined && v !== null ? v : '').trim();
+          return (!s || s === '-') ? (fb !== undefined ? fb : '') : s;
+        };
+        var cleanNum = function(v, allowZero) {
+          var s = cleanStr(v, '');
+          if (s === '') return null;
+          var n = Number(s);
+          if (isNaN(n)) return null;
+          return allowZero ? (n >= 0 ? n : null) : (n > 0 ? n : null);
+        };
+
+        var resolvedCat = normalizeLiveTestCategoryKey_(cleanStr(row.Category, '') || cleanStr(row.Type, 'typingtest'));
+        var targetBatchVal = cleanStr(row.TargetBatch, 'ALL');
+        if (targetBatchVal.toUpperCase() === 'ALL_BATCHES') targetBatchVal = 'ALL';
+
+        var customOverrides = {};
+        var vMode = cleanStr(row.VoiceMode, '');
+        var spd = cleanNum(row.SpeedWpm, false);
+        var fluct = cleanStr(row.FluctuationMode, '');
+        var readMins = cleanNum(row.ReadingTimeMins, true);
+        var wFrom = cleanNum(row.WordFrom, false);
+        var wTo = cleanNum(row.WordTo, false);
+        var pitImg = cleanStr(row.PitmanImageUrl, '');
+        var customPass = cleanStr(row.CustomPassage, '');
+        if (vMode) customOverrides.voiceMode = vMode;
+        if (spd !== null) customOverrides.speedWpm = spd;
+        if (fluct) customOverrides.fluctuationMode = fluct;
+        if (readMins !== null) customOverrides.readingTimeMinutes = readMins;
+        if (wFrom !== null) customOverrides.wordFrom = wFrom;
+        if (wTo !== null) customOverrides.wordTo = wTo;
+        if (pitImg) customOverrides.pitmanImageUrl = pitImg;
+        if (customPass) customOverrides.passageText = customPass;
+        var hasCustomOverrides = Object.keys(customOverrides).length > 0;
+
+        var disMins = cleanNum(row.DisappearAfterMinutes, false);
+        var remMins = cleanNum(row.AutoReminderMinutes, true);
+        var announcedRaw = cleanStr(row.ResultAnnounced, '').toLowerCase();
+
         list.push({
           id: tid && tid !== '-' ? tid : ('LT-' + (r + 1)),
           title: title && title !== '-' ? title : 'Live Test',
-          type: String(row.Type && row.Type !== '-' ? row.Type : 'typing'),
-          materialId: String(row.MaterialID && row.MaterialID !== '-' ? row.MaterialID : ''),
-          targetBatch: String(row.TargetBatch && row.TargetBatch !== '-' ? row.TargetBatch : 'ALL_BATCHES'),
-          startTime: String(row.StartTime && row.StartTime !== '-' ? row.StartTime : ''),
-          endTime: String(row.EndTime && row.EndTime !== '-' ? row.EndTime : ''),
+          category: resolvedCat,
+          type: resolvedCat,
+          materialId: cleanStr(row.MaterialID, ''),
+          evalRuleKey: cleanStr(row.EvalRuleKey, ''),
+          targetBatch: targetBatchVal || 'ALL',
+          startTime: cleanStr(row.StartTime, ''),
+          endTime: cleanStr(row.EndTime, ''),
           durationMins: parseInt(row.DurationMins || 0, 10) || 0,
-          status: String(row.Status && row.Status !== '-' ? row.Status : 'scheduled'),
-          createdAt: String(row.CreatedAt && row.CreatedAt !== '-' ? row.CreatedAt : '')
+          resultDisplayMode: cleanStr(row.ResultDisplayMode, 'immediate'),
+          resultPublishTime: cleanStr(row.ResultPublishTime, ''),
+          disappearAfterMinutes: disMins !== null ? disMins : 60,
+          autoReminderMinutes: remMins !== null ? remMins : 15,
+          resultAnnounced: announcedRaw === 'yes' || announcedRaw === 'true' || announcedRaw === '1',
+          customOverrides: hasCustomOverrides ? customOverrides : null,
+          status: cleanStr(row.Status, 'scheduled'),
+          createdAt: cleanStr(row.CreatedAt, ''),
+          updatedAt: cleanStr(row.UpdatedAt, '')
         });
       }
       if (list.length > 0) return list;
@@ -8584,7 +8769,16 @@ function parseScheduledLiveTestsSettings(settings) {
     for (var i = 0; i < settings.length; i++) {
       if (String(settings[i].Key).toUpperCase().trim() === 'SCHEDULED_LIVE_TESTS_JSON') {
         var parsed = parseReadableSheetData(settings[i].Value, []);
-        if (Array.isArray(parsed)) return parsed;
+        if (Array.isArray(parsed)) {
+          return parsed.map(function(item) {
+            var copy = {};
+            for (var k in item) { if (item.hasOwnProperty(k)) copy[k] = item[k]; }
+            var cKey = normalizeLiveTestCategoryKey_(copy.category || copy.type || 'typingtest');
+            copy.category = cKey;
+            copy.type = cKey;
+            return copy;
+          });
+        }
       }
     }
   }
@@ -9442,39 +9636,106 @@ function handleSaveScheduledLiveTests(payload) {
   var liveTests = Array.isArray(payload.liveTests) ? payload.liveTests : [];
   var nowIso = new Date().toISOString();
   var rows = [];
+  var normalizedOut = [];
   for (var i = 0; i < liveTests.length; i++) {
     var lt = liveTests[i] || {};
+    var normCat = normalizeLiveTestCategoryKey_(lt.category || lt.type || 'typingtest');
+    var ov = (lt.customOverrides && typeof lt.customOverrides === 'object') ? lt.customOverrides : {};
+    var pitImgUrl = String(ov.pitmanImageUrl || '').trim();
+    if (pitImgUrl.indexOf('data:image/') === 0) {
+      pitImgUrl = offloadBase64ImageToDrive_(pitImgUrl, 'LiveTest_Pitman_Plates', 'LivePitman') || '';
+    }
+    var customPassageVal = String(ov.passageText || '').trim();
+    var targetBatchClean = String(lt.targetBatch || 'ALL').trim() || 'ALL';
+    var disMinsVal = (lt.disappearAfterMinutes !== undefined && lt.disappearAfterMinutes !== null && String(lt.disappearAfterMinutes) !== '')
+      ? (parseInt(lt.disappearAfterMinutes, 10) || 60)
+      : 60;
+    var remMinsVal = (lt.autoReminderMinutes !== undefined && lt.autoReminderMinutes !== null && String(lt.autoReminderMinutes) !== '')
+      ? parseInt(lt.autoReminderMinutes, 10)
+      : 15;
+    if (isNaN(remMinsVal) || remMinsVal < 0) remMinsVal = 15;
+
+    var testId = String(lt.id || ('LIVE-' + Date.now() + '-' + i)).trim();
+    var outOverrides = {};
+    if (ov.voiceMode) outOverrides.voiceMode = String(ov.voiceMode).trim();
+    if (ov.speedWpm !== undefined && ov.speedWpm !== null && String(ov.speedWpm) !== '') outOverrides.speedWpm = Number(ov.speedWpm);
+    if (ov.fluctuationMode) outOverrides.fluctuationMode = String(ov.fluctuationMode).trim();
+    if (ov.readingTimeMinutes !== undefined && ov.readingTimeMinutes !== null && String(ov.readingTimeMinutes) !== '') outOverrides.readingTimeMinutes = Number(ov.readingTimeMinutes);
+    if (ov.wordFrom !== undefined && ov.wordFrom !== null && String(ov.wordFrom) !== '') outOverrides.wordFrom = Number(ov.wordFrom);
+    if (ov.wordTo !== undefined && ov.wordTo !== null && String(ov.wordTo) !== '') outOverrides.wordTo = Number(ov.wordTo);
+    if (pitImgUrl) outOverrides.pitmanImageUrl = formatDriveUrl(pitImgUrl);
+    if (customPassageVal) outOverrides.passageText = customPassageVal;
+
     rows.push({
-      'TestID': String(lt.id || ('LT-' + Date.now() + '-' + i)),
+      'TestID': testId,
       'Title': sanitizeInput(String(lt.title || lt.examName || 'Scheduled Live Test')),
-      'Type': String(lt.type || 'typing'),
+      'Category': normCat,
+      'Type': normCat,
       'MaterialID': String(lt.materialId || '-'),
-      'TargetBatch': String(lt.targetBatch || 'ALL_BATCHES'),
+      'EvalRuleKey': String(lt.evalRuleKey || '-'),
+      'TargetBatch': targetBatchClean,
       'StartTime': String(lt.startTime || '-'),
       'EndTime': String(lt.endTime || '-'),
       'DurationMins': parseInt(lt.durationMins || 0, 10) || 0,
+      'ResultDisplayMode': String(lt.resultDisplayMode || 'immediate'),
+      'ResultPublishTime': String(lt.resultPublishTime || '-'),
+      'DisappearAfterMinutes': disMinsVal,
+      'AutoReminderMinutes': remMinsVal,
+      'ResultAnnounced': lt.resultAnnounced ? 'Yes' : 'No',
+      'VoiceMode': outOverrides.voiceMode || '-',
+      'SpeedWpm': outOverrides.speedWpm !== undefined ? outOverrides.speedWpm : '-',
+      'FluctuationMode': outOverrides.fluctuationMode || '-',
+      'ReadingTimeMins': outOverrides.readingTimeMinutes !== undefined ? outOverrides.readingTimeMinutes : '-',
+      'WordFrom': outOverrides.wordFrom !== undefined ? outOverrides.wordFrom : '-',
+      'WordTo': outOverrides.wordTo !== undefined ? outOverrides.wordTo : '-',
+      'PitmanImageUrl': outOverrides.pitmanImageUrl ? safeSheetCellValue(outOverrides.pitmanImageUrl, 48000) : '-',
+      'CustomPassage': outOverrides.passageText ? safeSheetCellValue(sanitizeInput(outOverrides.passageText), 48000) : '-',
       'Status': String(lt.status || 'scheduled'),
-      'CreatedAt': String(lt.createdAt || nowIso)
+      'CreatedAt': String(lt.createdAt || nowIso),
+      'UpdatedAt': String(lt.updatedAt || nowIso)
+    });
+
+    normalizedOut.push({
+      id: testId,
+      title: String(lt.title || lt.examName || 'Scheduled Live Test'),
+      category: normCat,
+      type: normCat,
+      materialId: String(lt.materialId || ''),
+      evalRuleKey: String(lt.evalRuleKey || ''),
+      targetBatch: targetBatchClean,
+      startTime: String(lt.startTime || ''),
+      endTime: String(lt.endTime || ''),
+      durationMins: parseInt(lt.durationMins || 0, 10) || 0,
+      resultDisplayMode: String(lt.resultDisplayMode || 'immediate'),
+      resultPublishTime: String(lt.resultPublishTime || ''),
+      disappearAfterMinutes: disMinsVal,
+      autoReminderMinutes: remMinsVal,
+      resultAnnounced: Boolean(lt.resultAnnounced),
+      customOverrides: Object.keys(outOverrides).length > 0 ? outOverrides : null,
+      status: String(lt.status || 'scheduled'),
+      createdAt: String(lt.createdAt || nowIso),
+      updatedAt: String(lt.updatedAt || nowIso)
     });
   }
   replaceSheetTabularRows('SCHEDULED_LIVE_TESTS', rows);
   removeSettingsKey('SCHEDULED_LIVE_TESTS_JSON');
+  try { SpreadsheetApp.flush(); } catch (flushErr) {}
 
   if (payload.skipTelegramPing !== true) {
     var tgCfg = parseTelegramConfigSettings(prevSettings);
     if (tgCfg.autoPingLiveTests !== false) {
       var newlyAdded = [];
-      for (var n = 0; n < liveTests.length; n++) {
-        var ltItem = liveTests[n];
+      for (var n = 0; n < normalizedOut.length; n++) {
+        var ltItem = normalizedOut[n];
         if (ltItem && (!ltItem.id || !prevIds[String(ltItem.id)])) {
           newlyAdded.push(ltItem);
         }
       }
       if (newlyAdded.length > 0) {
         var latestTest = newlyAdded[0];
-        var testTitle = String(latestTest.title || latestTest.examName || 'Scheduled Live Test');
+        var testTitle = String(latestTest.title || 'Scheduled Live Test');
         var testSchedule = [
-          latestTest.type ? ('Type: ' + latestTest.type) : '',
+          latestTest.category ? ('Type: ' + latestTest.category.toUpperCase()) : '',
           latestTest.targetBatch ? ('Batch: ' + latestTest.targetBatch) : '',
           latestTest.startTime ? ('Starts: ' + latestTest.startTime) : ''
         ].filter(Boolean).join(' | ');
@@ -9485,7 +9746,7 @@ function handleSaveScheduledLiveTests(payload) {
 
   return {
     success: true,
-    scheduledLiveTests: liveTests,
+    scheduledLiveTests: normalizedOut,
     message: 'Scheduled Live Tests synced to Google Sheets.'
   };
 }
@@ -11876,6 +12137,63 @@ function handleUploadImageToDrive(payload) {
     };
   } catch (err) {
     return { success: false, message: 'Google Drive image upload failed: ' + err.toString() };
+  }
+}
+
+function handleUploadFileToDrive(payload) {
+  payload = payload || {};
+  var rawData = String(payload.fileDataUrl || payload.base64Data || payload.imageDataUrl || payload.audioDataUrl || '').trim();
+  var folderName = sanitizeInput(String(payload.folderName || 'Portal_Materials').trim()).replace(/[^a-zA-Z0-9_-]/g, '_') || 'Portal_Materials';
+  var fileName = sanitizeInput(String(payload.fileName || ('Material_' + Date.now())).trim()).replace(/[^a-zA-Z0-9._-]/g, '_');
+  if (!rawData) {
+    return { success: false, message: 'File data is required for Google Drive upload.' };
+  }
+  if (typeof DriveApp === 'undefined') {
+    return { success: false, message: 'Google Drive service is not authorized for this Apps Script deployment.' };
+  }
+  try {
+    var mimeType = String(payload.mimeType || 'application/octet-stream').trim();
+    var base64Body = rawData;
+    var match = rawData.match(/^data:([^;]+);base64,(.+)$/);
+    if (match) {
+      mimeType = match[1];
+      base64Body = match[2];
+    }
+    var bytes = Utilities.base64Decode(base64Body);
+    var blob = Utilities.newBlob(bytes, mimeType, fileName);
+    var folder = getOrCreateDriveMediaSubfolder(folderName);
+    var file = folder.createFile(blob);
+    try {
+      file.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW);
+    } catch (shareErr) {}
+    var fileId = file.getId();
+    var isImg = mimeType.toLowerCase().indexOf('image/') === 0;
+    var isAud = mimeType.toLowerCase().indexOf('audio/') === 0;
+    var previewUrl = 'https://drive.google.com/file/d/' + fileId + '/preview';
+    var viewUrl = 'https://drive.google.com/file/d/' + fileId + '/view';
+    var streamUrl = 'https://docs.google.com/uc?export=download&id=' + fileId;
+    var imageUrl = 'https://lh3.googleusercontent.com/d/' + fileId + '=s1600';
+    var resolvedUrl = isImg ? imageUrl : (isAud ? streamUrl : previewUrl);
+    handleLogActivity({
+      userId: String(payload._verifiedUserId || 'ADMIN'),
+      userName: String(payload.requesterName || 'Administrator'),
+      activityType: 'DRIVE_FILE_UPLOAD',
+      details: 'Uploaded file "' + fileName + '" (' + mimeType + ') to Google Drive Vault (' + folderName + ', File ID: ' + fileId + ').'
+    });
+    return {
+      success: true,
+      fileId: fileId,
+      fileName: fileName,
+      mimeType: mimeType,
+      url: resolvedUrl,
+      previewUrl: previewUrl,
+      viewUrl: viewUrl,
+      streamUrl: streamUrl,
+      imageUrl: imageUrl,
+      message: 'File uploaded to Google Drive Vault (RP_Skill_Media_Vault/' + folderName + ')!'
+    };
+  } catch (err) {
+    return { success: false, message: 'Google Drive file upload failed: ' + err.toString() };
   }
 }
 

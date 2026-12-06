@@ -217,9 +217,10 @@ body.cbt-exam-fullscreen-lock #cbt-active-interface .cbt-palette-aside {
         flex: 1 1 0% !important;
         min-height: 0 !important;
         max-height: none !important;
-        overflow-y: auto !important;
+        overflow-y: scroll !important;
+        scrollbar-gutter: stable !important;
         overscroll-behavior: contain !important;
-        padding-right: 4px !important;
+        padding-right: 8px !important;
       }
 
 .rp-typing-equal-split #test-user-input {
@@ -229,7 +230,8 @@ body.cbt-exam-fullscreen-lock #cbt-active-interface .cbt-palette-aside {
         min-height: 0 !important;
         max-height: none !important;
         resize: none !important;
-        overflow-y: auto !important;
+        overflow-y: scroll !important;
+        scrollbar-gutter: stable !important;
         overscroll-behavior: contain !important;
         padding: 10px 12px !important;
         box-sizing: border-box !important;

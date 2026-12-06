@@ -944,22 +944,28 @@ export function startTypingExam(item, overrideRuleKey = '', overrideRuleObj = nu
       const userInputElem = document.getElementById('test-user-input');
       if (userInputElem) {
         userInputElem.style.setProperty('font-size', initTypingFontSize + 'px', 'important');
+        userInputElem.style.setProperty('overflow-y', 'scroll', 'important');
         userInputElem.style.scrollbarWidth = 'auto';
+        userInputElem.classList.add('rp-visible-scrollbar');
       }
       const refDispElem = document.getElementById('test-reference-display');
       if (refDispElem) refDispElem.style.setProperty('font-size', initTypingFontSize + 'px', 'important');
       const passageBoxEl = document.getElementById('test-material-passage-text');
-      if (passageBoxEl) passageBoxEl.style.scrollbarWidth = 'auto';
+      if (passageBoxEl) {
+        passageBoxEl.style.setProperty('overflow-y', 'scroll', 'important');
+        passageBoxEl.style.scrollbarWidth = 'auto';
+        passageBoxEl.classList.add('rp-visible-scrollbar');
+      }
       const fontSizeBadgeTop = document.getElementById('test-header-font-size-badge');
       if (fontSizeBadgeTop) fontSizeBadgeTop.textContent = initTypingFontSize + 'px';
 
-      // Requirement #25: Disable mouse-wheel scrolling in Typing Test so scrolling happens ONLY when dragging the scrollbar
+      // Requirement #6: Once Typing Test is started, stop mouse-wheel scrolling and use the visible draggable scrollbar
       window._rpTypingScrollbarOnlyActive = true;
       const modalRootEl = document.getElementById('active-test-modal');
       if (modalRootEl && !modalRootEl.dataset.wheelGuardBound) {
         modalRootEl.dataset.wheelGuardBound = '1';
         modalRootEl.addEventListener('wheel', (ev) => {
-          if (window._rpTypingScrollbarOnlyActive) {
+          if (window._rpTypingScrollbarOnlyActive && portalState.isTypingTimerStarted) {
             ev.preventDefault();
             ev.stopPropagation();
           }

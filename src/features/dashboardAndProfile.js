@@ -3429,8 +3429,12 @@ export async function handleFeedbackSubmit() {
         currentFeedbackPage = 1;
         loadUserFeedback(true);
       } finally {
-        // Requirement #1: Always clear textbox on success OR failure
+        // Requirement #1: Always clear textbox & selections on success OR failure
         if (msgEl) msgEl.value = '';
+        const catEl = document.getElementById('fb-category');
+        if (catEl) catEl.selectedIndex = 0;
+        const prioEl = document.getElementById('fb-priority');
+        if (prioEl) prioEl.selectedIndex = 0;
       }
     }
 

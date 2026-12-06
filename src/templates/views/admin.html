@@ -331,6 +331,7 @@
         <div class="form-group" id="group-adm-medium" style="display: none;">
           <label>Language Medium <span class="required-star">*</span></label>
           <select id="adm-upload-medium" class="form-control">
+            <option value="" selected>-- Select Medium --</option>
             <option value="English">English</option>
             <option value="Hindi">Hindi</option>
           </select>
@@ -338,8 +339,9 @@
         <div class="form-group" id="group-adm-difficulty" style="display: none;">
           <label>Difficulty Level <span class="required-star">*</span></label>
           <select id="adm-upload-difficulty" class="form-control">
+            <option value="" selected>-- Select Difficulty --</option>
             <option value="Easy">Easy</option>
-            <option value="Medium" selected>Medium</option>
+            <option value="Medium">Medium</option>
             <option value="Hard">Hard</option>
             <option value="Advanced">Advanced</option>
           </select>
@@ -353,6 +355,14 @@
           <label id="adm-url-label">Material Passage / Audio Link / URL <span class="required-star">*</span></label>
           <textarea id="adm-upload-url" class="form-control" rows="3" placeholder="Paste full typing passage, audio/video URL, or CBT JSON questions here..." oninput="autoCalculateWordsAndStrokes()"></textarea>
           <div id="adm-auto-stats" style="font-size: 11px; color: var(--primary); font-weight: 600; margin-top: 4px;"></div>
+          <div style="margin-top: 8px; padding: 8px 10px; border-radius: 9px; background: var(--background); border: 1px dashed rgba(37,99,235,0.35); display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+            <span style="font-size: 11.5px; font-weight: 800; color: var(--secondary);"><i class="fa-brands fa-google-drive" style="color: #2563eb;"></i> Direct Google Drive File Upload (PDF / Audio / Image):</span>
+            <input type="file" id="adm-drive-content-file-input" class="form-control" style="flex: 1; min-width: 190px; margin: 0; padding: 4px 8px; font-size: 11.5px;">
+            <button type="button" class="btn btn-primary btn-sm" onclick="if(typeof window.uploadFileToDriveVault==='function') window.uploadFileToDriveVault('adm-drive-content-file-input','adm-upload-url','adm-drive-content-upload-status','Portal_Materials')">
+              <i class="fa-solid fa-cloud-arrow-up"></i> Upload to Drive
+            </button>
+            <span id="adm-drive-content-upload-status" style="font-size: 11px; color: var(--text-muted); width: 100%;"></span>
+          </div>
         </div>
 
         <div class="form-group" id="group-adm-audio-passage" style="display: none; grid-column: 1 / -1;">
@@ -421,12 +431,19 @@
         <div class="form-group" id="group-adm-thumb">
           <label>Thumbnail / Pitman Book Photo URL</label>
           <input type="text" id="adm-upload-thumb" class="form-control" placeholder="Exercise Picture / Thumbnail URL">
+          <div style="margin-top: 6px; display: flex; align-items: center; gap: 6px; flex-wrap: wrap;">
+            <input type="file" id="adm-drive-thumb-file-input" accept="image/*" class="form-control" style="flex: 1; min-width: 150px; margin: 0; padding: 4px 6px; font-size: 11px;">
+            <button type="button" class="btn btn-secondary btn-sm" style="font-size: 11px;" onclick="if(typeof window.uploadFileToDriveVault==='function') window.uploadFileToDriveVault('adm-drive-thumb-file-input','adm-upload-thumb','adm-drive-thumb-upload-status','Material_Thumbnails')">
+              <i class="fa-brands fa-google-drive"></i> Drive Photo
+            </button>
+          </div>
+          <div id="adm-drive-thumb-upload-status" style="font-size: 11px; color: var(--text-muted); margin-top: 3px;"></div>
         </div>
         
         <div class="form-group" id="group-adm-time-limit" style="display: none;">
           <label id="adm-time-limit-label">Video Duration (Minutes — Auto-Fetched from Video) <span class="required-star">*</span></label>
           <div style="display: flex; gap: 6px; align-items: center;">
-            <input type="number" id="adm-upload-time-limit" class="form-control" value="5" min="1" max="300" step="1">
+            <input type="number" id="adm-upload-time-limit" class="form-control" value="" placeholder="Auto-fetched (Mins)" min="1" max="300" step="1">
             <button type="button" class="btn btn-secondary btn-sm" id="adm-auto-fetch-video-dur-btn" onclick="autoDetectVideoDurationFromUrl(true)" title="Auto-fetch duration from Video URL"><i class="fa-solid fa-wand-magic-sparkles"></i> Auto-Fetch</button>
           </div>
           <small id="adm-video-duration-status" style="font-size: 11px; color: #10b981; font-weight: 700; display: block; margin-top: 3px;"></small>
@@ -436,8 +453,9 @@
         <div class="form-group" id="group-adm-access">
           <label>Access Level <span class="required-star">*</span></label>
           <select id="adm-upload-access" class="form-control">
+            <option value="" selected>-- Select Access Level --</option>
             <option value="public">Public (View & Download by All Users)</option>
-            <option value="user" selected>User Viewable (View by All, Download by Superadmin Only)</option>
+            <option value="user">User Viewable (View by All, Download by Superadmin Only)</option>
             <option value="member">Member Viewable (View by Member/Admin/Superadmin, No Download)</option>
             <option value="admin">Admin Only (View by Admin/Superadmin, Download by Superadmin Only)</option>
             <option value="superadmin">Superadmin Only (View & Download by Superadmin Only)</option>
@@ -956,7 +974,7 @@
           </button>
         </div>
       </div>
-      <div id="admin-monthly-attendance-matrix-container" style="overflow-x: auto; max-height: 540px;"></div>
+      <div id="admin-monthly-attendance-matrix-container" style="overflow: visible; width: 100%;"></div>
     </div>
   </div>
 
@@ -1592,6 +1610,7 @@
         <div class="form-group">
           <label>1. Live Test Category <span class="required-star">*</span></label>
           <select id="live-test-category" class="form-control" onchange="populateLiveTestMaterialOptions()" required>
+            <option value="" selected>-- Select Exam Category --</option>
             <option value="audio">Audio &amp; Pad Dictation</option>
             <option value="pitman">Pitman Book / Shorthand</option>
             <option value="typingtest">Typing Test Exam</option>
@@ -1621,12 +1640,14 @@
         <div class="form-group">
           <label>7. Target Batch / Group</label>
           <select id="live-test-target-batch" class="form-control">
-            <option value="ALL" selected>All Batches (Open Mock)</option>
+            <option value="" selected>-- Select Target Batch --</option>
+            <option value="ALL">All Batches (Open Mock)</option>
           </select>
         </div>
         <div class="form-group">
           <label>8. Result Display Timing Mode <span class="required-star">*</span></label>
-          <select id="live-test-result-mode" class="form-control" onchange="document.getElementById('group-live-custom-publish-time').style.display = (this.value === 'custom_time') ? 'block' : 'none';">
+          <select id="live-test-result-mode" class="form-control" onchange="document.getElementById('group-live-custom-publish-time').style.display = (this.value === 'custom_time') ? 'block' : 'none';" required>
+            <option value="" selected>-- Select Result Timing --</option>
             <option value="immediate">Display Result Immediately at Submission</option>
             <option value="after_end">Display Result After Live Test Ends</option>
             <option value="custom_time">Display Result at Custom Date &amp; Time</option>
@@ -1634,10 +1655,11 @@
         </div>
         <div class="form-group">
           <label>9. Auto-Hide Live Test After End Time <span class="required-star">*</span></label>
-          <select id="live-test-disappear-mins" class="form-control">
+          <select id="live-test-disappear-mins" class="form-control" required>
+            <option value="" selected>-- Select Auto-Hide Duration --</option>
             <option value="15">15 Mins After End</option>
             <option value="30">30 Mins After End</option>
-            <option value="60" selected>60 Mins (1 Hr) After End</option>
+            <option value="60">60 Mins (1 Hr) After End</option>
             <option value="180">3 Hours After End</option>
             <option value="360">6 Hours After End</option>
             <option value="720">12 Hours After End</option>
@@ -1646,8 +1668,9 @@
         </div>
         <div class="form-group">
           <label>10. Auto-Reminder Alert Before Start <span class="required-star">*</span></label>
-          <select id="live-test-auto-reminder-mins" class="form-control">
-            <option value="15" selected>15 Mins Before Start (Recommended)</option>
+          <select id="live-test-auto-reminder-mins" class="form-control" required>
+            <option value="" selected>-- Select Reminder Lead Time --</option>
+            <option value="15">15 Mins Before Start (Recommended)</option>
             <option value="30">30 Mins Before Start</option>
             <option value="10">10 Mins Before Start</option>
             <option value="5">5 Mins Before Start</option>
@@ -1713,12 +1736,16 @@
                 <label style="font-size: 11.5px;">Pre-Set Reading Time (Mins)</label>
                 <input type="number" id="live-test-custom-reading-time" class="form-control" min="0" max="60" step="0.5" placeholder="e.g. 5">
               </div>
+            </div>
+
+            <!-- WORD RANGE CONTROLS (Available for Audio, Pitman, AND Typing Live Tests) -->
+            <div class="live-type-field-group" data-live-types="audio,pitman,typingtest" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 9px;">
               <div class="form-group" style="margin: 0;">
-                <label style="font-size: 11.5px;">Word Range From</label>
+                <label style="font-size: 11.5px;">Word Range From (Optional Slice)</label>
                 <input type="number" id="live-test-custom-word-from" class="form-control" min="1" placeholder="1" oninput="window.updateLiveTestAdjustedPassagePreview && window.updateLiveTestAdjustedPassagePreview()">
               </div>
               <div class="form-group" style="margin: 0;">
-                <label style="font-size: 11.5px;">Word Range To</label>
+                <label style="font-size: 11.5px;">Word Range To (Optional Slice)</label>
                 <input type="number" id="live-test-custom-word-to" class="form-control" min="1" placeholder="All Words" oninput="window.updateLiveTestAdjustedPassagePreview && window.updateLiveTestAdjustedPassagePreview()">
               </div>
             </div>
@@ -1747,8 +1774,8 @@
               <textarea id="live-test-custom-passage" class="form-control" rows="4" placeholder="Auto-copied from the selected material. Edit here only if you want a modified passage strictly for this Live Test..." oninput="window.updateLiveTestAdjustedPassagePreview && window.updateLiveTestAdjustedPassagePreview()"></textarea>
             </div>
 
-            <!-- AUDIO-ONLY Live Adjusted Passage Preview (Shows Sliced Master Passage when Word Range From/To is Entered) -->
-            <div id="live-test-adjusted-passage-box" class="live-type-field-group" data-live-types="audio" style="display: none; background: rgba(79,70,229,0.06); border: 1px solid rgba(79,70,229,0.28); border-radius: 10px; padding: 10px 12px;">
+            <!-- Live Adjusted Passage Preview (Shows Sliced Master Passage when Word Range From/To is Entered — Audio, Pitman, Typing) -->
+            <div id="live-test-adjusted-passage-box" class="live-type-field-group" data-live-types="audio,pitman,typingtest" style="display: none; background: rgba(79,70,229,0.06); border: 1px solid rgba(79,70,229,0.28); border-radius: 10px; padding: 10px 12px;">
               <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 6px; margin-bottom: 6px;">
                 <strong style="font-size: 11.5px; color: #4f46e5;"><i class="fa-solid fa-scissors"></i> Adjusted Active Passage (Based on Word Range From → To)</strong>
                 <span id="live-test-adjusted-passage-meta" class="mono-num" style="font-size: 11px; font-weight: 800; color: #0d9488;"></span>
