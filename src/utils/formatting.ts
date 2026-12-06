@@ -199,3 +199,31 @@ export function countPassageWords(text: string): number {
 export function countPassageStrokes(text: string): number {
   return String(text || '').replace(/\r\n/g, '\n').length;
 }
+
+/**
+ * Capitalizes the first alphabetic letter of every word in an alert/toast message
+ * while preserving URLs, emails, all-caps acronyms (WPM, CBT, OTP, PDF, CSV, SSC, etc.),
+ * emojis, numbers, and unit suffixes (e.g. "10s", "5m", "100%").
+ */
+export function formatAlertTitleCase(message: unknown): string {
+  const raw = String(message ?? '');
+  if (!raw.trim()) return raw;
+  return raw
+    .split(/(\s+)/)
+    .map((segment) => {
+      if (!segment || /^\s+$/.test(segment)) return segment;
+      // Preserve URLs and email addresses verbatim
+      if (/^(https?:\/\/|www\.|mailto:|tel:|upi:\/\/)/i.test(segment) || /[^\s@]+@[^\s@]+\.[^\s@]+/.test(segment)) {
+        return segment;
+      }
+      // Preserve numbers with short unit suffixes like 10s, 5m, 1st, 2nd, 3rd, 4th, 100px
+      if (/^[^a-zA-Z]*\d+(?:[.,:]\d+)*(?:s|ms|m|h|d|w|px|x|st|nd|rd|th|%)?[^a-zA-Z]*$/i.test(segment)) {
+        return segment;
+      }
+      // Capitalize first letter after any leading punctuation/emoji/quote/slash/hyphen
+      return segment.replace(/(^|[/(\[{"'“‘—–-])([a-z])/g, (_m, lead: string, ch: string) => lead + ch.toUpperCase())
+        .replace(/^([^a-zA-Z\d]*?)([a-z])/, (_m, lead: string, ch: string) => lead + ch.toUpperCase());
+    })
+    .join('');
+}
+

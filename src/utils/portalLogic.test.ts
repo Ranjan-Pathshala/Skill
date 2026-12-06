@@ -12,6 +12,7 @@ import {
   formatLiveTestCountdown,
   countPassageWords,
   countPassageStrokes,
+  formatAlertTitleCase,
 } from './formatting.ts';
 import {
   areHomophones,
@@ -23,6 +24,8 @@ import {
   extractTokenPunctuation,
   normalizePunctRuleMode,
   getPunctRuleModeLabel,
+  buildEvaluationTokens,
+  areStenoEquivalentExpressions,
 } from './evaluationEngine.ts';
 import {
   normalizeBatchList,
@@ -748,6 +751,65 @@ test('mediaProxy normalizes GitHub blob/raw URLs and government PDF links cleanl
   assert.equal(formatLocalDate(localMidnight.toISOString()), '2026-12-05');
   assert.equal(formatLocalDate('2026-12-05'), '2026-12-05');
   assert.equal(formatLocalDate('2026-12-05 00:00:00'), '2026-12-05');
+});
+
+test('evaluationEngine matches abbreviations, number words vs digits, and per cent vs % ONLY in Audio & Pitman steno mode', () => {
+  // Abbreviations / short vs long forms (Audio & Pitman mode)
+  assert.equal(areStenoEquivalentExpressions('Govt.', 'Government'), true);
+  assert.equal(areStenoEquivalentExpressions('PM', 'Prime Minister'), true);
+  assert.equal(areStenoEquivalentExpressions('Dr.', 'Doctor'), true);
+  assert.equal(areStenoEquivalentExpressions('Mr.', 'Mister'), true);
+  assert.equal(areStenoEquivalentExpressions('Rs.', 'Rupees'), true);
+  assert.equal(areStenoEquivalentExpressions('Dept.', 'Department'), true);
+
+  // Number words <-> digits (Audio & Pitman mode)
+  assert.equal(areStenoEquivalentExpressions('100', 'hundred'), true);
+  assert.equal(areStenoEquivalentExpressions('100', 'one hundred'), true);
+  assert.equal(areStenoEquivalentExpressions('250', 'two hundred and fifty'), true);
+  assert.equal(areStenoEquivalentExpressions('21st', 'twenty-first'), true);
+  assert.equal(areStenoEquivalentExpressions('5.5', 'five point five'), true);
+  assert.equal(areStenoEquivalentExpressions('100', 'two hundred'), false);
+
+  // Per cent / percent <-> % (Audio & Pitman mode)
+  assert.equal(areStenoEquivalentExpressions('50%', '50 per cent'), true);
+  assert.equal(areStenoEquivalentExpressions('50%', 'fifty percent'), true);
+  assert.equal(areStenoEquivalentExpressions('fifty per cent', '50%'), true);
+  assert.equal(areStenoEquivalentExpressions('%', 'per cent'), true);
+  assert.equal(areStenoEquivalentExpressions('%', 'percent'), true);
+
+  // Full sentence parity in Audio & Pitman steno mode
+  const stenoRef = buildEvaluationTokens('The Govt. gave 100 per cent support to the PM.', 'all', true);
+  const stenoTyped = buildEvaluationTokens('The Government gave hundred % support to the Prime Minister.', 'all', true);
+  assert.equal(stenoRef.length, stenoTyped.length);
+  assert.deepEqual(
+    stenoRef.map((t) => t.word),
+    stenoTyped.map((t) => t.word),
+  );
+
+  // Strict Typing Test mode (enableStenoEquivalence = false) MUST keep them distinct
+  const typingRef = buildEvaluationTokens('Govt. gave 100%', 'all', false);
+  const typingTyped = buildEvaluationTokens('Government gave hundred per cent', 'all', false);
+  assert.notEqual(typingRef.length, typingTyped.length);
+  assert.notEqual(typingRef[0].word, typingTyped[0].word);
+});
+
+test('formatAlertTitleCase capitalizes every word while preserving URLs, emails, acronyms, emojis, and units', () => {
+  assert.equal(
+    formatAlertTitleCase('✅ test saved successfully in offline cache!'),
+    '✅ Test Saved Successfully In Offline Cache!',
+  );
+  assert.equal(
+    formatAlertTitleCase('visit https://ranjanpathshala.in or email support@rp.in within 10s'),
+    'Visit https://ranjanpathshala.in Or Email support@rp.in Within 10s',
+  );
+  assert.equal(
+    formatAlertTitleCase('wpm target set to 80 wpm (1st attempt) — auto-saved'),
+    'Wpm Target Set To 80 Wpm (1st Attempt) — Auto-Saved',
+  );
+  assert.equal(
+    formatAlertTitleCase('CBT exam PDF & CSV ready at 100%'),
+    'CBT Exam PDF & CSV Ready At 100%',
+  );
 });
 
 

@@ -3253,83 +3253,49 @@ export function hideOfflineExamPauseOverlay() {
   }
 
 window.pauseActiveExamForOffline = function () {
-    if (window.__examOfflinePaused) return;
     if (!isAnyExamCurrentlyActive()) return;
-
-    window.__examOfflinePaused = true;
-    offlinePauseStartMs = Date.now();
-    pausedAudioElements = [];
-    pausedReadOnlyTargets = [];
-    speechWasSpeaking = false;
-
-    // Pause any playing HTML5 audio/video elements
-    document.querySelectorAll('audio, video').forEach((mediaEl) => {
-      try {
-        if (!mediaEl.paused && !mediaEl.ended) {
-          mediaEl.pause();
-          pausedAudioElements.push(mediaEl);
-        }
-      } catch (e) {}
-    });
-
-    // Pause Web Speech dictation if active
-    try {
-      if (window.speechSynthesis && window.speechSynthesis.speaking && !window.speechSynthesis.paused) {
-        window.speechSynthesis.pause();
-        speechWasSpeaking = true;
-      }
-    } catch (e) {}
-
-    // Lock typing inputs readOnly so timer & WPM stay fair while offline
-    ['transcribe-input', 'learning-user-input'].forEach((id) => {
-      const inp = document.getElementById(id);
-      if (inp && !inp.readOnly) {
-        inp.readOnly = true;
-        pausedReadOnlyTargets.push(inp);
-      }
-    });
-
-    showOfflineExamPauseOverlay();
-    safeNotify('Connection lost — Exam & Timer paused automatically.');
+    window.__rpExamRunningOffline = true;
+    // Never freeze the exam timer or lock typing inputs when exam data is already preloaded locally!
+    // Keep the exam smoothly playable offline and queue submission for auto-sync once internet returns.
+    window.__examOfflinePaused = false;
+    hideOfflineExamPauseOverlay();
+    safeNotify('Offline Mode Active — Exam Continues Locally Without Interruption And Will Auto-Sync When Online.');
   };
 
 window.resumeActiveExamAfterOnline = function () {
-    if (!window.__examOfflinePaused) return;
-    const pausedMs = offlinePauseStartMs > 0 ? Math.max(0, Date.now() - offlinePauseStartMs) : 0;
-    offlinePauseStartMs = 0;
-
-    if (typeof window.__shiftActiveExamStartTimers === 'function' && pausedMs > 0) {
-      window.__shiftActiveExamStartTimers(pausedMs);
+    const wasOffline = Boolean(window.__rpExamRunningOffline || window.__examOfflinePaused);
+    window.__rpExamRunningOffline = false;
+    if (window.__examOfflinePaused) {
+      const pausedMs = offlinePauseStartMs > 0 ? Math.max(0, Date.now() - offlinePauseStartMs) : 0;
+      offlinePauseStartMs = 0;
+      if (typeof window.__shiftActiveExamStartTimers === 'function' && pausedMs > 0) {
+        window.__shiftActiveExamStartTimers(pausedMs);
+      }
+      window.__examOfflinePaused = false;
+      pausedReadOnlyTargets.forEach((inp) => {
+        try { inp.readOnly = false; } catch (e) {}
+      });
+      pausedReadOnlyTargets = [];
+      pausedAudioElements.forEach((mediaEl) => {
+        try {
+          const p = mediaEl.play();
+          if (p && typeof p.catch === 'function') p.catch(() => {});
+        } catch (e) {}
+      });
+      pausedAudioElements = [];
+      if (speechWasSpeaking) {
+        try {
+          if (window.speechSynthesis && window.speechSynthesis.paused) {
+            window.speechSynthesis.resume();
+          }
+        } catch (e) {}
+        speechWasSpeaking = false;
+      }
+      hideOfflineExamPauseOverlay();
     }
-
-    window.__examOfflinePaused = false;
-
-    // Unlock typing inputs
-    pausedReadOnlyTargets.forEach((inp) => {
-      try { inp.readOnly = false; } catch (e) {}
-    });
-    pausedReadOnlyTargets = [];
-
-    // Resume audio/video that was playing before disconnect
-    pausedAudioElements.forEach((mediaEl) => {
-      try {
-        const p = mediaEl.play();
-        if (p && typeof p.catch === 'function') p.catch(() => {});
-      } catch (e) {}
-    });
-    pausedAudioElements = [];
-
-    if (speechWasSpeaking) {
-      try {
-        if (window.speechSynthesis && window.speechSynthesis.paused) {
-          window.speechSynthesis.resume();
-        }
-      } catch (e) {}
-      speechWasSpeaking = false;
+    if (wasOffline) {
+      safeNotify('Internet Restored — Syncing Saved Exam Progress Automatically.');
     }
-
-    hideOfflineExamPauseOverlay();
-    safeNotify('Connection restored — Exam & Timer resumed from exact paused second!');
   };
 
 window.addEventListener('offline', () => {

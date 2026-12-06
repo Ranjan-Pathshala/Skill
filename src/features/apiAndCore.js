@@ -15,8 +15,9 @@ import { getDateSpecificBannersMap, getWatermarkText, refreshVisibleDataLoadFoot
 import { classifyAndConvertVoiceMediaUrl, deleteEvaluationRuleByKey, populateLiveTestMaterialOptions, renderAdminEvaluationRulesTable, saveScheduledLiveTestsList } from './mediaAndDictation.js';
 import { initTypingTestWizard, mergeHistoryTranscriptsPreservingCache, renderTestHistoryTable, renderWords } from './typingAndEvaluation.js';
 import { resolveStandaloneBackendUrl } from '../core/config.ts';
-import { escapeHtml, normalizeMediaClipTimeValue } from '../utils/formatting.ts';
+import { escapeHtml, formatAlertTitleCase, normalizeMediaClipTimeValue } from '../utils/formatting.ts';
 import { normalizePunctRuleMode } from '../utils/evaluationEngine.ts';
+if (typeof window !== 'undefined') window.formatAlertTitleCase = formatAlertTitleCase;
 
 export const READ_ONLY_ACTIONS = {
   'getDashboardData': true,
@@ -890,7 +891,7 @@ function _buildFullCloudStatePayload(extraPartial = {}) {
       const bestStreak = bestStreakRaw ? (parseInt(bestStreakRaw, 10) || 0) : 0;
       let pinnedRules = null;
       try {
-        const rawPins = localStorage.getItem('steno_pinned_eval_rules');
+        const rawPins = localStorage.getItem('rp_pinned_eval_rules_v1') || localStorage.getItem('steno_pinned_eval_rules');
         if (rawPins) {
           const parsedPins = JSON.parse(rawPins);
           if (Array.isArray(parsedPins)) pinnedRules = parsedPins.slice(0, 60);
@@ -1033,7 +1034,9 @@ export function applyUserCloudStateFromBackend(cloudState) {
         }
         if (Array.isArray(cloudState.pinnedRules)) {
           try {
-            localStorage.setItem('steno_pinned_eval_rules', JSON.stringify(cloudState.pinnedRules));
+            const jsonPins = JSON.stringify(cloudState.pinnedRules);
+            localStorage.setItem('steno_pinned_eval_rules', jsonPins);
+            localStorage.setItem('rp_pinned_eval_rules_v1', jsonPins);
           } catch (e) {}
         }
         if (!scopeUid || scopeUid === 'guest') return;
@@ -2986,7 +2989,7 @@ export function showToast(msg) {
     toast.style.display = "none";
     return;
   }
-  toast.innerText = msg;
+  toast.innerText = formatAlertTitleCase(msg);
   toast.style.display = "block";
   if (_toastHideTimer) clearTimeout(_toastHideTimer);
   _toastHideTimer = setTimeout(() => {
@@ -3328,14 +3331,43 @@ export function handleEvalCategoryChange() {
 export function getSelectedEvalKey() {
   const catSelect = document.getElementById('eval-category-select');
   const cat = (catSelect && catSelect.value) ? catSelect.value : 'audio';
-  const customExam = document.getElementById('eval-custom-exam-name')?.value.trim();
-  if (customExam) {
+  const customInput = document.getElementById('eval-custom-exam-name');
+  const customExam = customInput?.value.trim() || '';
+  const isCreatingNew = Boolean(customInput && customInput.dataset.createNewMode === 'true');
+  const editingExistingKey = customInput ? String(customInput.dataset.editingRuleKey || '').trim() : '';
+  const subtabSelect = document.getElementById('eval-subtab-select');
+  const selectedDropdownKey = (subtabSelect && subtabSelect.value) ? subtabSelect.value : '';
+
+  if (isCreatingNew && customExam) {
     const safeCustom = customExam.replace(/[^a-zA-Z0-9_]/g, '_');
     return `${cat}_${safeCustom}`;
   }
-  const subtabSelect = document.getElementById('eval-subtab-select');
-  return (subtabSelect && subtabSelect.value) ? subtabSelect.value : cat;
+  if (editingExistingKey && selectedDropdownKey && editingExistingKey === selectedDropdownKey) {
+    return editingExistingKey;
+  }
+  if (!selectedDropdownKey && customExam) {
+    const safeCustom = customExam.replace(/[^a-zA-Z0-9_]/g, '_');
+    return `${cat}_${safeCustom}`;
+  }
+  return selectedDropdownKey || cat;
 }
+
+window.startNewEvaluationRuleDraft = function() {
+  const customInput = document.getElementById('eval-custom-exam-name');
+  if (customInput) {
+    customInput.dataset.createNewMode = 'true';
+    delete customInput.dataset.editingRuleKey;
+    customInput.value = '';
+    customInput.placeholder = 'Enter brand-new Evaluation Rule Name...';
+    customInput.focus();
+  }
+  const newBtn = document.getElementById('btn-eval-create-new-rule');
+  if (newBtn) {
+    newBtn.className = 'btn btn-primary btn-sm';
+    newBtn.innerHTML = '<i class="fa-solid fa-sparkles"></i> Creating New';
+  }
+  showToast('Creating New Evaluation Rule — Enter New Name And Parameters, Then Save.');
+};
 
 export const fallbackEvaluationRule = null;
 
@@ -3622,7 +3654,19 @@ export function getEvaluationRulesForTab(subtabKey) {
 }
 
 export function loadSelectedEvaluationRulesIntoForm() {
-  const key = getSelectedEvalKey();
+  const subtabSelect = document.getElementById('eval-subtab-select');
+  const customInput = document.getElementById('eval-custom-exam-name');
+  const newBtn = document.getElementById('btn-eval-create-new-rule');
+  const selectedDropdownKey = (subtabSelect && subtabSelect.value) ? subtabSelect.value : '';
+  if (customInput) {
+    delete customInput.dataset.createNewMode;
+    customInput.placeholder = 'Rule Display Name (edit to rename selected rule, or type new name)...';
+  }
+  if (newBtn) {
+    newBtn.className = 'btn btn-secondary btn-sm';
+    newBtn.innerHTML = '<i class="fa-solid fa-plus"></i> New Rule';
+  }
+  const key = selectedDropdownKey || getSelectedEvalKey();
   if (!key) return;
 
   const existingRule = getEvaluationRulesForTab(key);
@@ -3639,6 +3683,10 @@ export function loadSelectedEvaluationRulesIntoForm() {
     'eval-cbt-questions-per-section', 'eval-cbt-per-section-timing'
   ];
   if (!existingRule) {
+    if (customInput) {
+      customInput.dataset.editingRuleKey = key;
+      customInput.value = key.replace(/^(exam|audio|pitman|typingtest|cbttest)_/, '').replace(/_/g, ' ');
+    }
     allNumericRuleIds.forEach(id => {
       const el = document.getElementById(id);
       if (el) el.value = '';
@@ -3647,6 +3695,10 @@ export function loadSelectedEvaluationRulesIntoForm() {
     return;
   }
   const rules = existingRule;
+  if (customInput) {
+    customInput.dataset.editingRuleKey = key;
+    customInput.value = rules.examDisplayName || rules.examTitle || key.replace(/^(exam|audio|pitman|typingtest|cbttest)_/, '').replace(/_/g, ' ');
+  }
 
   const setVal = (id, val, fallback = '') => {
     const elem = document.getElementById(id);
@@ -3862,9 +3914,23 @@ export async function saveEvaluationRulesSettings() {
 
   portalState.allEvaluationRules[key] = ruleData;
   localStorage.setItem('steno_all_eval_rules', JSON.stringify(portalState.allEvaluationRules));
-  if (customExamInput) customExamInput.value = '';
-  
+  if (customExamInput) {
+    delete customExamInput.dataset.createNewMode;
+    customExamInput.dataset.editingRuleKey = key;
+    customExamInput.value = ruleData.examDisplayName || '';
+  }
+  const newBtnAfterSave = document.getElementById('btn-eval-create-new-rule');
+  if (newBtnAfterSave) {
+    newBtnAfterSave.className = 'btn btn-secondary btn-sm';
+    newBtnAfterSave.innerHTML = '<i class="fa-solid fa-plus"></i> New Rule';
+  }
+
   handleEvalCategoryChange();
+  const subtabSelAfterSave = document.getElementById('eval-subtab-select');
+  if (subtabSelAfterSave && Array.from(subtabSelAfterSave.options).some(o => o.value === key)) {
+    subtabSelAfterSave.value = key;
+    loadSelectedEvaluationRulesIntoForm();
+  }
   if (typeof populateSavedRulesQuickDropdown === 'function') {
     populateSavedRulesQuickDropdown();
   }

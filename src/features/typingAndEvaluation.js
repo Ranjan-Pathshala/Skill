@@ -16,7 +16,7 @@ import { applySavedRuleToEphemeralModal, purgeFakeInjectedRules } from './videoA
 import { buildCompleteRuleDetailsGridHtml } from './cbtArena.js';
 import { buildDriveImageCdnUrl, buildProtectedMediaProxyUrl, extractGoogleDriveFileId, isGoogleDriveOrDocsUrl, unwrapProxyAndNormalizeDownloadUrl } from '../utils/mediaProxy.ts';
 import { normalizeBatchList } from '../utils/permissions.ts';
-import { extractTokenPunctuation, getPunctRuleModeLabel, normalizePunctRuleMode, stripAllTokenPunctuation, stripTokenEdgePunctuation } from '../utils/evaluationEngine.ts';
+import { buildEvaluationTokens, extractTokenPunctuation, getPunctRuleModeLabel, normalizePunctRuleMode, stripAllTokenPunctuation, stripTokenEdgePunctuation } from '../utils/evaluationEngine.ts';
 
 const openTranscribeExamSelector = (...args) => (typeof window.openTranscribeExamSelector === 'function' ? window.openTranscribeExamSelector(...args) : undefined);
 const enterImmersiveFullscreenLock = (...args) => (typeof window.enterImmersiveFullscreenLock === 'function' ? window.enterImmersiveFullscreenLock(...args) : undefined);
@@ -599,23 +599,34 @@ export function onTypingPassageSelected() {
         `;
       }
 
-      // Sync manual Target Words / Strokes input with active rule's word-count mode
+      // Sync manual Target Words / Strokes input with active rule's word-count mode & minimum floor
       const manualLbl = document.getElementById('typing-manual-limit-label');
       const manualHint = document.getElementById('typing-manual-limit-max-hint');
       const manualInp = document.getElementById('typing-manual-target-limit');
       if (manualLbl && manualInp) {
         const unitName = is5StrokeRule ? 'Strokes' : 'Words';
         const maxAvailable = is5StrokeRule ? text.length : totalWords;
+        const pctFloor = Number(rules.minGrossStrokePct) > 0
+          ? Math.ceil((maxAvailable * Number(rules.minGrossStrokePct)) / 100)
+          : 0;
+        const ruleInitFloor = (rules.initialWordsMode === 'custom' && Number(rules.initialWords) > 0)
+          ? Number(rules.initialWords)
+          : 0;
+        const minAllowed = Math.min(Math.max(1, maxAvailable), Math.max(10, pctFloor, ruleInitFloor));
         const lblSpan = manualLbl.querySelector('span:first-child');
         if (lblSpan) {
           lblSpan.innerHTML = `<i class="fa-solid fa-sliders" style="color: var(--primary);"></i> Enter Manual Target ${unitName} (Per Rule: ${is5StrokeRule ? '5 Strokes = 1 Word' : '1 Space = 1 Word'})`;
         }
         if (manualHint) {
-          manualHint.innerText = `Max available: ${maxAvailable} ${unitName} (blank = default)`;
+          manualHint.innerText = `Min limit: ${minAllowed} · Max available: ${maxAvailable} ${unitName} (blank = default)`;
         }
         manualInp.value = '';
-        manualInp.max = String(Math.max(10, maxAvailable));
-        manualInp.placeholder = `Enter desired ${unitName.toLowerCase()} (10 – ${maxAvailable}) or leave blank`;
+        manualInp.min = String(minAllowed);
+        manualInp.max = String(Math.max(minAllowed, maxAvailable));
+        manualInp.dataset.minAllowed = String(minAllowed);
+        manualInp.dataset.maxAvailable = String(maxAvailable);
+        manualInp.dataset.unitName = unitName;
+        manualInp.placeholder = `Enter desired ${unitName.toLowerCase()} (${minAllowed} – ${maxAvailable}) or leave blank`;
       }
 
       const step5 = document.getElementById('typing-step-5');
@@ -756,22 +767,42 @@ export function startConfiguredTypingExam() {
   const effectiveRules = { ...rules };
   let passageToLaunch = { ...portalState.selectedTypingPassage };
   const manualInp = document.getElementById('typing-manual-target-limit');
-  const manualVal = manualInp ? parseInt(String(manualInp.value || '').trim(), 10) : 0;
-  if (manualVal > 0 && isFinite(manualVal)) {
+  const rawManualStr = manualInp ? String(manualInp.value || '').trim() : '';
+  const manualVal = rawManualStr !== '' ? parseInt(rawManualStr, 10) : 0;
+  if (rawManualStr !== '') {
     const rawFull = String(passageToLaunch.ContentOrUrl || '').trim();
-    if (effectiveRules.wordCountRule === '5stroke') {
-      if (rawFull.length > manualVal) {
-        passageToLaunch.ContentOrUrl = rawFull.slice(0, manualVal).trim();
+    const is5Stroke = effectiveRules.wordCountRule === '5stroke';
+    const unitName = is5Stroke ? 'Strokes' : 'Words';
+    const maxAvail = is5Stroke ? rawFull.length : rawFull.split(/\s+/).filter(Boolean).length;
+    const pctFloor = Number(effectiveRules.minGrossStrokePct) > 0
+      ? Math.ceil((maxAvail * Number(effectiveRules.minGrossStrokePct)) / 100)
+      : 0;
+    const ruleInitFloor = (effectiveRules.initialWordsMode === 'custom' && Number(effectiveRules.initialWords) > 0)
+      ? Number(effectiveRules.initialWords)
+      : 0;
+    const minAllowed = Math.min(Math.max(1, maxAvail), Math.max(10, pctFloor, ruleInitFloor, parseInt(manualInp?.dataset?.minAllowed || '0', 10) || 0));
+    if (!Number.isFinite(manualVal) || manualVal < minAllowed) {
+      showToast(`Desired ${unitName} Cannot Be Less Than Set Minimum Limit (${minAllowed} ${unitName}).`);
+      if (manualInp) {
+        manualInp.value = String(minAllowed);
+        manualInp.focus();
+      }
+      return;
+    }
+    const clampedManualVal = Math.min(manualVal, Math.max(minAllowed, maxAvail));
+    if (is5Stroke) {
+      if (rawFull.length > clampedManualVal) {
+        passageToLaunch.ContentOrUrl = rawFull.slice(0, clampedManualVal).trim();
       }
     } else {
       const wordsList = rawFull.split(/\s+/).filter(Boolean);
-      if (wordsList.length > manualVal) {
-        passageToLaunch.ContentOrUrl = wordsList.slice(0, manualVal).join(' ');
+      if (wordsList.length > clampedManualVal) {
+        passageToLaunch.ContentOrUrl = wordsList.slice(0, clampedManualVal).join(' ');
       }
     }
     effectiveRules.initialWordsMode = 'custom';
-    effectiveRules.initialWords = manualVal;
-    effectiveRules._manualUserLimitApplied = manualVal;
+    effectiveRules.initialWords = clampedManualVal;
+    effectiveRules._manualUserLimitApplied = clampedManualVal;
     if (manualInp) manualInp.value = '';
   }
 
@@ -782,20 +813,23 @@ export function startConfiguredTypingExam() {
   startTypingExam(passageToLaunch);
 }
 
-export function startTypingExam(item, overrideRuleKey = '') {
+export function startTypingExam(item, overrideRuleKey = '', overrideRuleObj = null) {
       const liveRuleKey = overrideRuleKey
         || (window.activeScheduledLiveTestObj && (window.activeScheduledLiveTestObj._resolvedEvalRuleKey || window.activeScheduledLiveTestObj.evalRuleKey))
         || '';
       const cleanExamNameKey = portalState.selectedTypingExam ? portalState.selectedTypingExam.replace(/[^a-zA-Z0-9_]/g, '_') : 'General';
       const evaluationKey = liveRuleKey || `typingtest_${cleanExamNameKey}`;
       
-      const rules = (liveRuleKey ? getEvaluationRulesForTab(liveRuleKey) : null)
+      const baseRules = overrideRuleObj
+        || (window.activeScheduledLiveTestObj && window.activeScheduledLiveTestObj._clonedRule)
+        || (liveRuleKey ? getEvaluationRulesForTab(liveRuleKey) : null)
         || getEvaluationRulesForTab(evaluationKey)
         || window.currentExamRules;
-      if (!rules) {
+      if (!baseRules) {
         showToast('No evaluation rule is there');
         return;
       }
+      const rules = { ...baseRules };
 
       window.lastOriginTabBeforeTest = window.activeScheduledLiveTestObj ? 'livetests' : 'typingtest';
       window.isCountUpTimerMode = false;
@@ -803,6 +837,16 @@ export function startTypingExam(item, overrideRuleKey = '') {
       window.isBackspaceAllowed = (rules.backspaceMode !== 'off');
       window.isCopyPasteBlocked = rules.copyPasteRestricted !== false;
       window.showingCompletePassageOverride = false;
+      // Preload & cache active test snapshot locally so the test completes reliably even offline
+      try {
+        localStorage.setItem('rp_active_typing_offline_bundle_v1', JSON.stringify({
+          title: item?.Title || '',
+          referenceText: item?.ContentOrUrl || '',
+          ruleName: rules.examDisplayName || evaluationKey,
+          timeLimit: rules.timeLimit || 10,
+          savedAt: Date.now()
+        }));
+      } catch (_preErr) {}
       const cleanExamDate = item.ExamDate ? String(item.ExamDate).split('T')[0] : '';
       const cleanTitle = String(item.Title || '').split('T')[0];
 
@@ -892,11 +936,29 @@ export function startTypingExam(item, overrideRuleKey = '') {
       document.documentElement.style.setProperty('--test-active-font-size', initTypingFontSize + 'px');
       document.documentElement.style.setProperty('--mobile-test-font-size', initTypingFontSize + 'px');
       const userInputElem = document.getElementById('test-user-input');
-      if (userInputElem) userInputElem.style.setProperty('font-size', initTypingFontSize + 'px', 'important');
+      if (userInputElem) {
+        userInputElem.style.setProperty('font-size', initTypingFontSize + 'px', 'important');
+        userInputElem.style.scrollbarWidth = 'auto';
+      }
       const refDispElem = document.getElementById('test-reference-display');
       if (refDispElem) refDispElem.style.setProperty('font-size', initTypingFontSize + 'px', 'important');
+      const passageBoxEl = document.getElementById('test-material-passage-text');
+      if (passageBoxEl) passageBoxEl.style.scrollbarWidth = 'auto';
       const fontSizeBadgeTop = document.getElementById('test-header-font-size-badge');
       if (fontSizeBadgeTop) fontSizeBadgeTop.textContent = initTypingFontSize + 'px';
+
+      // Requirement #25: Disable mouse-wheel scrolling in Typing Test so scrolling happens ONLY when dragging the scrollbar
+      window._rpTypingScrollbarOnlyActive = true;
+      const modalRootEl = document.getElementById('active-test-modal');
+      if (modalRootEl && !modalRootEl.dataset.wheelGuardBound) {
+        modalRootEl.dataset.wheelGuardBound = '1';
+        modalRootEl.addEventListener('wheel', (ev) => {
+          if (window._rpTypingScrollbarOnlyActive) {
+            ev.preventDefault();
+            ev.stopPropagation();
+          }
+        }, { passive: false, capture: true });
+      }
       if (typeof configureActiveTestModalChrome === 'function') {
         configureActiveTestModalChrome('typing_exam');
       }
@@ -2344,38 +2406,57 @@ export function startTestTimer(secondsRemaining) {
       const isCountUp = Boolean(window.isCountUpTimerMode);
       const totalInitialSeconds = Math.max(0, Math.round(Number(secondsRemaining) || 0));
       portalState.secondsRemainingGlobal = totalInitialSeconds;
-      let elapsedCountUpSeconds = 0;
       timerWarningTriggered = false;
       updateTestSubmitMinTimeLockUI(0);
 
       // Immediately render the starting countdown state on #test-timer and visual progress bar
       updateVisualTimerDisplayAndProgressBar(isCountUp ? 0 : portalState.secondsRemainingGlobal, totalInitialSeconds || 1, isCountUp);
 
-      portalState.testTimerInterval = setInterval(() => {
-        if (portalState.isTestPaused || window.__examOfflinePaused) return;
+      // Monotonic performance.now() timer: completely immune to OS clock/NTP time changes and offline transitions!
+      const getMonotonicMs = () => (typeof performance !== 'undefined' && typeof performance.now === 'function') ? performance.now() : Date.now();
+      const timerStartPerfMs = getMonotonicMs();
+      let pausedAccumulatedMs = 0;
+      let pauseStartedPerfMs = 0;
+      let lastRenderedSec = -1;
+      const liveEndRemainingAtStartMs = (window.activeScheduledLiveTestEndTime && window.activeScheduledLiveTestEndTime > Date.now())
+        ? (window.activeScheduledLiveTestEndTime - Date.now())
+        : null;
 
-        if (window.activeScheduledLiveTestEndTime && Date.now() >= window.activeScheduledLiveTestEndTime) {
+      portalState.testTimerInterval = setInterval(() => {
+        const nowPerf = getMonotonicMs();
+        if (portalState.isTestPaused) {
+          if (pauseStartedPerfMs === 0) pauseStartedPerfMs = nowPerf;
+          return;
+        }
+        if (pauseStartedPerfMs > 0) {
+          pausedAccumulatedMs += Math.max(0, nowPerf - pauseStartedPerfMs);
+          pauseStartedPerfMs = 0;
+        }
+
+        const activeElapsedMs = Math.max(0, nowPerf - timerStartPerfMs - pausedAccumulatedMs);
+        const activeElapsedSec = Math.floor(activeElapsedMs / 1000);
+
+        if (liveEndRemainingAtStartMs !== null && (nowPerf - timerStartPerfMs) >= liveEndRemainingAtStartMs) {
           clearInterval(portalState.testTimerInterval);
           portalState.testTimerInterval = null;
+          portalState.secondsRemainingGlobal = 0;
           updateVisualTimerDisplayAndProgressBar(0, totalInitialSeconds || 1, false);
           showToast('⏰ Scheduled Live Test End Time Reached! Submitting test automatically.');
           submitStenoTest();
           return;
         }
 
+        if (activeElapsedSec === lastRenderedSec) return;
+        lastRenderedSec = activeElapsedSec;
+
         if (isCountUp) {
-          elapsedCountUpSeconds++;
-          updateTestSubmitMinTimeLockUI(elapsedCountUpSeconds);
-          updateVisualTimerDisplayAndProgressBar(elapsedCountUpSeconds, totalInitialSeconds || 1, true);
+          updateTestSubmitMinTimeLockUI(activeElapsedSec);
+          updateVisualTimerDisplayAndProgressBar(activeElapsedSec, totalInitialSeconds || 1, true);
           return;
         }
 
-        portalState.secondsRemainingGlobal = Math.max(0, portalState.secondsRemainingGlobal - 1);
-
-        const elapsedSecNow = portalState.testStartTime > 0
-          ? Math.max(0, Math.floor((Date.now() - portalState.testStartTime) / 1000))
-          : Math.max(0, totalInitialSeconds - portalState.secondsRemainingGlobal);
-        updateTestSubmitMinTimeLockUI(elapsedSecNow);
+        portalState.secondsRemainingGlobal = Math.max(0, totalInitialSeconds - activeElapsedSec);
+        updateTestSubmitMinTimeLockUI(activeElapsedSec);
 
         checkTimerWarning(portalState.secondsRemainingGlobal);
         updateVisualTimerDisplayAndProgressBar(portalState.secondsRemainingGlobal, totalInitialSeconds || 1, false);
@@ -2386,7 +2467,7 @@ export function startTestTimer(secondsRemaining) {
           showToast('⏰ Time is up! Submitting test automatically.');
           submitStenoTest();
         }
-      }, 1000);
+      }, 250);
     
   try { portalHooks.emit('afterTestTimerStart', ...arguments); } catch (_hk) {}
 }
@@ -2620,30 +2701,10 @@ export async function submitStenoTest(event) {
   }
   const getVerbRoot = window.getVerbRoot;
 
-  const parseToken = (token) => {
-    const cleanRaw = stripAllTokenPunctuation(token);
-    const punct = extractTokenPunctuation(token, punctMode);
-    const isStandalonePunct = !cleanRaw;
-    if (isStandalonePunct && !punct) return null;
-
-    let lower = isStandalonePunct ? `__PUNCT__${punct}` : cleanRaw.toLowerCase();
-    let stem = lower;
-    if (!isStandalonePunct) {
-      if (lower.endsWith('ies') && lower.length > 3) {
-        stem = lower.slice(0, -3) + 'y';
-      } else if (lower.endsWith('es') && lower.length > 3) {
-        stem = lower.slice(0, -2);
-      } else if (lower.endsWith('s') && !lower.endsWith('ss') && lower.length > 2) {
-        stem = lower.slice(0, -1);
-      }
-    }
-    const verbRoot = isStandalonePunct ? '' : getVerbRoot(lower);
-
-    return { raw: token, cleanRaw: isStandalonePunct ? punct : cleanRaw, word: lower, stem: stem, verbRoot: verbRoot, punct: punct, isStandalonePunct: isStandalonePunct };
-  };
-
-  const refTokens = refTextEval.split(/\s+/).filter(Boolean).map(parseToken).filter(Boolean);
-  const userTokens = userTextEval.split(/\s+/).filter(Boolean).map(parseToken).filter(Boolean);
+  // Audio & Pitman tabs apply shorthand equivalence (abbreviations/long forms, numbers/words, per cent/%).
+  // Typing Test stays strictly literal (enableStenoEquivalence = false).
+  const refTokens = buildEvaluationTokens(refTextEval, punctMode, isStenoExam, getVerbRoot);
+  const userTokens = buildEvaluationTokens(userTextEval, punctMode, isStenoExam, getVerbRoot);
   
   const totalCharacter = refTextEval.length;
   const totalTypedCharacter = userTextEval.length;
@@ -2798,10 +2859,13 @@ export async function submitStenoTest(event) {
             wordMistakes.push({ type: 'verb', deduct: deductVerbForm });
           }
         }
-        if (rTok.cleanRaw.toLowerCase() === uTok.cleanRaw.toLowerCase() && rTok.cleanRaw !== uTok.cleanRaw) {
-          wordMistakes.push({ type: 'capital', deduct: deductCapital });
-        } else if (rTok.word !== uTok.word && rTok.cleanRaw[0] && uTok.cleanRaw[0] && (rTok.cleanRaw[0] === rTok.cleanRaw[0].toUpperCase()) !== (uTok.cleanRaw[0] === uTok.cleanRaw[0].toUpperCase())) {
-          wordMistakes.push({ type: 'capital', deduct: deductCapital });
+        const isEquivMatch = Boolean(rTok.isStenoEquivNormalized || uTok.isStenoEquivNormalized);
+        if (!isEquivMatch) {
+          if (rTok.cleanRaw.toLowerCase() === uTok.cleanRaw.toLowerCase() && rTok.cleanRaw !== uTok.cleanRaw) {
+            wordMistakes.push({ type: 'capital', deduct: deductCapital });
+          } else if (rTok.word !== uTok.word && rTok.cleanRaw[0] && uTok.cleanRaw[0] && (rTok.cleanRaw[0] === rTok.cleanRaw[0].toUpperCase()) !== (uTok.cleanRaw[0] === uTok.cleanRaw[0].toUpperCase())) {
+            wordMistakes.push({ type: 'capital', deduct: deductCapital });
+          }
         }
       }
       if (rTok.punct !== uTok.punct) {
@@ -3111,6 +3175,7 @@ export async function submitStenoTest(event) {
   }
 
   window.isCountUpTimerMode = false;
+  window._rpTypingScrollbarOnlyActive = false;
   window.activeScheduledLiveTestEndTime = null;
   window.activeScheduledLiveTestObj = null;
 
@@ -3372,6 +3437,7 @@ export function renderTestHistoryTable() {
   }
 
   let html = `
+    <div class="rp-history-desktop-table">
     <table border="1" borderColor="var(--border)" cellpadding="8" style="width:100%; border-collapse:collapse; font-size:12px;">
       <tr style="background: var(--border);">
         <th>Date</th>
@@ -3386,6 +3452,7 @@ export function renderTestHistoryTable() {
         <th>Action</th>
       </tr>
   `;
+  let mobileCardsHtml = `<div class="rp-history-mobile-grid">`;
 
   paginatedList.forEach((h, index) => {
     const globalIndex = startIndex + index;
@@ -3402,7 +3469,6 @@ export function renderTestHistoryTable() {
     const examName = h.ExamName || h.examName || '-';
     const safeExamName = escapeHtml(examName);
 
-    // 👉 REQUIREMENT #3: Check if this record is a Live Scheduled Test whose result is still locked until endTime / publishTime
     const publishMs = Number(h.liveResultPublishTimeMs || 0);
     const isResultLocked = publishMs > 0 && Date.now() < publishMs && portalState.currentUser?.role !== 'admin' && portalState.currentUser?.role !== 'superadmin';
     if (isResultLocked) {
@@ -3418,10 +3484,16 @@ export function renderTestHistoryTable() {
           <td><button class="btn btn-sm btn-secondary" disabled>🔒 Locked</button></td>
         </tr>
       `;
+      mobileCardsHtml += `
+        <div class="card" style="padding:8px; border-left:3px solid #f59e0b; gap:4px;">
+          <div style="font-size:10px; color:var(--text-muted);">${safeLocalDateDisplay}</div>
+          <div style="font-size:11.5px; font-weight:800; color:var(--secondary); line-height:1.25;">🔴 ${safeExamName}</div>
+          <div style="font-size:10px; color:#b45309; font-weight:700;">🔒 Unlocks ${unlockStr}</div>
+        </div>
+      `;
       return;
     }
 
-    // 👉 REQUIREMENT #9: In History Tab, CBT Exam results MUST show as CBT Objective Results (Correct / Wrong / Skipped & CBT Marks), NOT Typing WPM!
     const isCbtRecord = Boolean(h.isCbtExam) || String(examName).toLowerCase().includes('cbt');
     if (isCbtRecord) {
       const cbtCorrect = h.correctCount ?? h.CorrectWords ?? h.correctWords ?? 0;
@@ -3429,6 +3501,7 @@ export function renderTestHistoryTable() {
       const cbtSkipped = h.unansweredCount ?? h.WordLeft ?? h.wordLeft ?? 0;
       const cbtTotalQ = h.TotalWord ?? h.totalWord ?? (Number(cbtCorrect) + Number(cbtWrong) + Number(cbtSkipped));
       const cbtDurLabel = escapeHtml(h.TimeDuration || h.timeDuration || '20 Mins');
+      const statusBg = (status === 'PASSED' || status === 'COMPLETED') ? 'var(--success)' : 'var(--danger)';
       html += `
         <tr style="background: rgba(124, 58, 237, 0.03);">
           <td>${safeLocalDateDisplay}</td>
@@ -3450,9 +3523,25 @@ export function renderTestHistoryTable() {
           <td><strong>${escapeHtml(accuracy)}%</strong></td>
           <td><strong style="color:#7c3aed;">${escapeHtml(marks)} / ${escapeHtml(totalMarks)}</strong></td>
           <td>${safeSubmittedTimestamp}</td>
-          <td><span class="role-badge" style="background: ${status === 'PASSED' || status === 'COMPLETED' ? 'var(--success)' : 'var(--danger)'};">${safeStatus}</span></td>
+          <td><span class="role-badge" style="background: ${statusBg};">${safeStatus}</span></td>
           <td><button class="btn btn-sm btn-primary" style="background:#7c3aed;" onclick="openTestComparison(${globalIndex})"><i class="fa-solid fa-square-poll-vertical"></i> View CBT Scorecard</button></td>
         </tr>
+      `;
+      mobileCardsHtml += `
+        <div class="card" style="padding:8px; border-left:3px solid #7c3aed; gap:5px; justify-content:space-between;">
+          <div>
+            <div style="display:flex; justify-content:space-between; align-items:center; gap:4px; margin-bottom:2px;">
+              <span style="font-size:9.5px; color:var(--text-muted); font-weight:700;">${safeLocalDateDisplay}</span>
+              <span class="role-badge" style="background:${statusBg}; font-size:9px; padding:1px 5px;">${safeStatus}</span>
+            </div>
+            <div style="font-size:11.5px; font-weight:800; color:var(--secondary); line-height:1.25; margin-bottom:4px; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden;">${safeExamName}</div>
+            <div class="mono-num" style="font-size:10.5px; color:var(--text-muted); display:flex; justify-content:space-between; gap:4px;">
+              <strong style="color:#7c3aed;">${escapeHtml(marks)}/${escapeHtml(totalMarks)}</strong>
+              <span>Acc ${escapeHtml(accuracy)}%</span>
+            </div>
+          </div>
+          <button class="btn btn-sm btn-primary" style="background:#7c3aed; width:100%; font-size:10.5px; padding:4px 6px; min-height:26px;" onclick="openTestComparison(${globalIndex})">View Scorecard</button>
+        </div>
       `;
       return;
     }
@@ -3489,6 +3578,7 @@ export function renderTestHistoryTable() {
       col4Content = `Gross: ${escapeHtml(userGross)} | Net: ${escapeHtml(userNet)} WPM`;
     }
 
+    const stBg = status === 'PASSED' ? 'var(--success)' : 'var(--danger)';
     html += `
       <tr>
         <td>${safeLocalDateDisplay}</td>
@@ -3499,14 +3589,31 @@ export function renderTestHistoryTable() {
         <td>${escapeHtml(accuracy)}%</td>
         <td>${escapeHtml(marks)} / ${escapeHtml(totalMarks)}</td>
         <td>${safeSubmittedTimestamp}</td>
-        <td><span class="role-badge" style="background: ${status === 'PASSED' ? 'var(--success)' : 'var(--danger)'};">${safeStatus}</span></td>
+        <td><span class="role-badge" style="background: ${stBg};">${safeStatus}</span></td>
         <td><button class="btn btn-sm btn-primary" onclick="openTestComparison(${globalIndex})">View Material &amp; Typed</button></td>
       </tr>
     `;
+    mobileCardsHtml += `
+      <div class="card" style="padding:8px; border-left:3px solid ${stBg}; gap:5px; justify-content:space-between;">
+        <div>
+          <div style="display:flex; justify-content:space-between; align-items:center; gap:4px; margin-bottom:2px;">
+            <span style="font-size:9.5px; color:var(--text-muted); font-weight:700;">${safeLocalDateDisplay}</span>
+            <span class="role-badge" style="background:${stBg}; font-size:9px; padding:1px 5px;">${safeStatus}</span>
+          </div>
+          <div style="font-size:11.5px; font-weight:800; color:var(--secondary); line-height:1.25; margin-bottom:4px; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden;">${safeExamName}</div>
+          <div class="mono-num" style="font-size:10.5px; color:var(--text-muted); display:flex; justify-content:space-between; gap:4px;">
+            <strong style="color:var(--primary);">${escapeHtml(useTimeToggle ? userNet : adminNet)} WPM</strong>
+            <span>${escapeHtml(accuracy)}%</span>
+          </div>
+        </div>
+        <button class="btn btn-sm btn-primary" style="width:100%; font-size:10.5px; padding:4px 6px; min-height:26px;" onclick="openTestComparison(${globalIndex})">View Result</button>
+      </div>
+    `;
   });
 
-  html += `</table>`;
-  container.innerHTML = html;
+  html += `</table></div>`;
+  mobileCardsHtml += `</div>`;
+  container.innerHTML = html + mobileCardsHtml;
   container.appendChild(createInlineDataLoadStatusEl(false));
 }
 
@@ -3794,30 +3901,8 @@ export function openTestComparison(indexOrItem, _isAsyncHydrated = false) {
                       examNameVal.toLowerCase().includes('pitman');
   const punctMode = normalizePunctRuleMode(historyItem.punctRuleMode || rules.punctRuleMode, isStenoExam);
 
-  const parseToken = (token) => {
-    const cleanRaw = stripAllTokenPunctuation(token);
-    const punct = extractTokenPunctuation(token, punctMode);
-    const isStandalonePunct = !cleanRaw;
-    if (isStandalonePunct && !punct) return null;
-
-    let lower = isStandalonePunct ? `__PUNCT__${punct}` : cleanRaw.toLowerCase();
-    let stem = lower;
-    if (!isStandalonePunct) {
-      if (lower.endsWith('ies') && lower.length > 3) {
-        stem = lower.slice(0, -3) + 'y';
-      } else if (lower.endsWith('es') && lower.length > 3) {
-        stem = lower.slice(0, -2);
-      } else if (lower.endsWith('s') && !lower.endsWith('ss') && lower.length > 2) {
-        stem = lower.slice(0, -1);
-      }
-    }
-    let verbRoot = isStandalonePunct ? '' : (typeof window.getVerbRoot === 'function' ? window.getVerbRoot(lower) : lower);
-
-    return { raw: token, cleanRaw: isStandalonePunct ? punct : cleanRaw, word: lower, stem: stem, verbRoot: verbRoot, punct: punct, isStandalonePunct: isStandalonePunct };
-  };
-
-  const refTokens = refText.split(/\s+/).filter(Boolean).map(parseToken).filter(Boolean);
-  const userTokens = userText.split(/\s+/).filter(Boolean).map(parseToken).filter(Boolean);
+  const refTokens = buildEvaluationTokens(refText, punctMode, isStenoExam, typeof window.getVerbRoot === 'function' ? window.getVerbRoot : undefined);
+  const userTokens = buildEvaluationTokens(userText, punctMode, isStenoExam, typeof window.getVerbRoot === 'function' ? window.getVerbRoot : undefined);
 
   const pickSheetNum = (...vals) => {
     for (const v of vals) {
@@ -3979,7 +4064,8 @@ export function openTestComparison(indexOrItem, _isAsyncHydrated = false) {
       const safeUserRaw = escCompHtml(userT.raw);
       const safeRefClean = escCompHtml(refT.cleanRaw);
       const isWordDiff = !refT.isStandalonePunct && !userT.isStandalonePunct && (refT.word !== userT.word);
-      const isCapErr = !refT.isStandalonePunct && !userT.isStandalonePunct && (
+      const isEquivMatchComp = Boolean(refT.isStenoEquivNormalized || userT.isStenoEquivNormalized);
+      const isCapErr = !isEquivMatchComp && !refT.isStandalonePunct && !userT.isStandalonePunct && (
         (refT.cleanRaw.toLowerCase() === userT.cleanRaw.toLowerCase() && refT.cleanRaw !== userT.cleanRaw) ||
         (isWordDiff && refT.cleanRaw[0] && userT.cleanRaw[0] && (refT.cleanRaw[0] === refT.cleanRaw[0].toUpperCase()) !== (userT.cleanRaw[0] === userT.cleanRaw[0].toUpperCase()))
       );
@@ -4371,7 +4457,7 @@ export function openTestComparison(indexOrItem, _isAsyncHydrated = false) {
           </div>
         </div>
 
-        <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 12px;">
+        <div class="rp-scorecard-breakdown-grid" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 12px;">
           <div class="card" style="border-left: 4px solid var(--info, #3b82f6); padding: 14px;">
             <h5 style="color: var(--info, #3b82f6); margin-bottom: 6px;"><i class="fa-solid fa-file-lines"></i> Master Passage Stats</h5>
             <p style="font-size: 12.5px; color: var(--text-muted); margin: 0; line-height: 1.5;">
@@ -5337,10 +5423,20 @@ export function renderTypingStep2RuleCards() {
     examSelect.style.display = 'none';
 
     const typingKeys = window.getSectionEvaluationRuleKeys('typingtest');
+    const initialPinnedList = typeof window.getPinnedEvaluationRules === 'function' ? window.getPinnedEvaluationRules() : [];
     const typingRuleEntries = typingKeys.map(k => {
       const r = portalState.allEvaluationRules[k] || {};
       const disp = (r.examDisplayName || r.examTitle || k.replace(/^typingtest_/, '').replace(/_/g, ' ')).trim() || k;
       return { key: k, name: disp, rule: r };
+    }).sort((a, b) => {
+      const idxA = initialPinnedList.indexOf(a.key);
+      const idxB = initialPinnedList.indexOf(b.key);
+      if (idxA !== -1 || idxB !== -1) {
+        if (idxA === -1) return 1;
+        if (idxB === -1) return -1;
+        return idxA - idxB;
+      }
+      return a.name.localeCompare(b.name);
     });
 
     examSelect.innerHTML = '<option value="" disabled>-- Select Typing Evaluation Rule --</option>' +
@@ -5353,9 +5449,12 @@ export function renderTypingStep2RuleCards() {
       examSelect.parentNode.appendChild(mount);
     }
 
-    let selectedEntry = typingRuleEntries.find(e => e.name === examSelect.value) || typingRuleEntries[0] || null;
-    if (selectedEntry && !examSelect.value) {
+    // Auto-select first pinned rule if available, otherwise fall back to current selection or first entry
+    const firstPinnedEntry = typingRuleEntries.find(e => initialPinnedList.includes(e.key)) || null;
+    let selectedEntry = firstPinnedEntry || typingRuleEntries.find(e => e.name === examSelect.value) || typingRuleEntries[0] || null;
+    if (selectedEntry) {
       examSelect.value = selectedEntry.name;
+      portalState.selectedTypingExam = selectedEntry.name;
     }
 
     let showTypingCompleteRuleDetails = false;
@@ -5369,9 +5468,13 @@ export function renderTypingStep2RuleCards() {
         const r = e.rule || {};
         return `${e.name} ${e.key} ${r.timeLimit || 10}m ${r.passingAccuracy ?? 90}%`.toLowerCase().includes(q);
       }).sort((a, b) => {
-        const pa = pinnedList.includes(a.key) ? 0 : 1;
-        const pb = pinnedList.includes(b.key) ? 0 : 1;
-        if (pa !== pb) return pa - pb;
+        const idxA = pinnedList.indexOf(a.key);
+        const idxB = pinnedList.indexOf(b.key);
+        if (idxA !== -1 || idxB !== -1) {
+          if (idxA === -1) return 1;
+          if (idxB === -1) return -1;
+          return idxA - idxB;
+        }
         return a.name.localeCompare(b.name);
       });
 

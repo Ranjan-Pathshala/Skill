@@ -329,7 +329,9 @@ body.mobile-exam-focus-mode #active-test-modal #active-test-footer-bar .btn {
 
     @media (max-width: 768px) {
       .grid-cards:not([style*="grid-template-columns"]),
+      .grid-cards.rp-cbt-scorecard-kpi-grid,
       .video-grid-cards,
+      .eval-rule-cards-grid,
       #pdf-grid,
       #videocourse-grid,
       #audio-grid,
@@ -342,8 +344,103 @@ body.mobile-exam-focus-mode #active-test-modal #active-test-footer-bar .btn {
       #typing-step-4-passage-cards,
       #dedicated-livetests-grid,
       #buy-plans-catalog-grid {
-        grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)) !important;
+        grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+        gap: 8px !important;
+      }
+
+      .grid-cards > .card,
+      .video-grid-cards > .card,
+      #pdf-grid > .card,
+      #videocourse-grid > .card,
+      #audio-grid > .card,
+      #cbttest-grid > .card,
+      #typingtest-grid > .card,
+      #learning-uploaded-exercises-grid > .card,
+      #words-grid > .card,
+      #pitman-grid > .card,
+      #video-grid > .card,
+      #typing-step-4-passage-cards > .card,
+      #dedicated-livetests-grid > .card,
+      #buy-plans-catalog-grid > .card {
+        padding: 8px 8px !important;
+        gap: 4px !important;
+      }
+
+      .grid-cards > .card h4,
+      .grid-cards > .card h5,
+      #audio-grid > .card h4,
+      #typingtest-grid > .card h4,
+      #pitman-grid > .card h4,
+      #pdf-grid > .card h4,
+      #cbttest-grid > .card h4 {
+        font-size: 12px !important;
+        line-height: 1.25 !important;
+      }
+
+      .grid-cards > .card .btn,
+      #audio-grid > .card .btn,
+      #typingtest-grid > .card .btn,
+      #pitman-grid > .card .btn,
+      #pdf-grid > .card .btn,
+      #cbttest-grid > .card .btn {
+        font-size: 10.5px !important;
+        padding: 5px 7px !important;
+        min-height: 28px !important;
+      }
+
+      /* Compact Mobile Scorecard & Evaluation Summary (Item #16) */
+      .rp-comparison-inner-shell {
+        padding: 10px 10px 24px !important;
         gap: 10px !important;
+      }
+      .rp-comparison-inner-shell > div {
+        padding: 10px !important;
+      }
+      .rp-comparison-inner-shell h4 {
+        font-size: 13px !important;
+      }
+      #modal-summary-metrics-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+        gap: 6px !important;
+        font-size: 11px !important;
+      }
+      #modal-summary-metrics-grid > div {
+        padding: 6px 7px !important;
+        line-height: 1.3 !important;
+      }
+      .rp-scorecard-breakdown-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+        gap: 6px !important;
+      }
+      .rp-scorecard-breakdown-grid > .card {
+        padding: 8px !important;
+      }
+      .rp-scorecard-breakdown-grid > .card h5 {
+        font-size: 11px !important;
+        margin-bottom: 3px !important;
+      }
+      .rp-scorecard-breakdown-grid > .card p {
+        font-size: 10.5px !important;
+        line-height: 1.35 !important;
+      }
+      .rp-cbt-scorecard-kpi-grid .stat-card {
+        padding: 7px 8px !important;
+      }
+      .rp-cbt-scorecard-kpi-grid .stat-label {
+        font-size: 10px !important;
+      }
+      .rp-cbt-scorecard-kpi-grid .stat-value {
+        font-size: 14px !important;
+      }
+
+      /* Compact Mobile Test History: hide wide 10-column table, show 2-column compact card grid */
+      .rp-history-desktop-table {
+        display: none !important;
+      }
+      .rp-history-mobile-grid {
+        display: grid !important;
+        grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+        gap: 8px !important;
       }
 
       #batch-polls-list-container {
@@ -351,23 +448,8 @@ body.mobile-exam-focus-mode #active-test-modal #active-test-footer-bar .btn {
       }
     }
 
-    @media (max-width: 360px) {
-      .grid-cards:not([style*="grid-template-columns"]),
-      .video-grid-cards,
-      #pdf-grid,
-      #videocourse-grid,
-      #audio-grid,
-      #cbttest-grid,
-      #typingtest-grid,
-      #learning-uploaded-exercises-grid,
-      #words-grid,
-      #pitman-grid,
-      #video-grid,
-      #typing-step-4-passage-cards,
-      #dedicated-livetests-grid,
-      #buy-plans-catalog-grid {
-        grid-template-columns: 1fr !important;
-      }
+    .rp-history-mobile-grid {
+      display: none;
     }
 
 .grid-cards > .card,

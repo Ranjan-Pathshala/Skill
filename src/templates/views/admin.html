@@ -248,7 +248,7 @@
             <option value="" disabled selected>-- Select Material Type --</option>
             <option value="pdf">PDF</option>
             <option value="word">Word &amp; Outline</option>
-            <option value="audio">Audio Dictation (Stenoshala Mode)</option>
+            <option value="audio">Audio Dictation (RP Skill Mode)</option>
             <option value="pitman">Pitman Book Exercise</option>
             <option value="typingtest">Typing Test Exam</option>
             <option value="learningtyping">🎓 Touch-Typing Studio, Finger Guide &amp; Learning Drills</option>
@@ -573,7 +573,7 @@
                 <option value="all">All Material Types</option>
                 <option value="pdf">PDF Study Materials</option>
                 <option value="word">Word &amp; Outlines</option>
-                <option value="audio">Audio Dictations (Stenoshala Mode)</option>
+                <option value="audio">Audio Dictations (RP Skill Mode)</option>
                 <option value="pitman">Pitman Book Exercises</option>
                 <option value="typingtest">Typing Test Exams</option>
                 <option value="learningtyping">Learning Typing / Touch-Typing Drills</option>
@@ -711,7 +711,8 @@
           <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; margin-bottom: 10px;">
             <div style="position: relative;">
               <label style="font-size: 11px; font-weight: 700; color: var(--secondary); display: block; margin-bottom: 4px;">Target Scope (Type to Search)</label>
-              <input type="text" id="admin-validity-target-search" class="form-control" autocomplete="off" placeholder="Type batch or student name..." style="margin: 0; font-size: 12px;"
+              <input type="text" id="admin-validity-target-search" class="form-control" autocomplete="off" placeholder="Click to search batch or student..." style="margin: 0; font-size: 12px;"
+                onclick="if(typeof window.openAdminValidityTargetDropdown==='function') window.openAdminValidityTargetDropdown()"
                 onfocus="if(typeof window.openAdminValidityTargetDropdown==='function') window.openAdminValidityTargetDropdown()"
                 oninput="if(typeof window.filterAdminValidityTargets==='function') window.filterAdminValidityTargets(this.value)"
                 onkeydown="if(typeof window.handleAdminValidityTargetKeydown==='function') window.handleAdminValidityTargetKeydown(event)">
@@ -1180,13 +1181,16 @@
           </select>
         </div>
         <div class="form-group" id="group-eval-subtab" style="margin-bottom: 0;">
-          <label id="label-eval-step-1b" style="color: var(--primary); font-weight: 800;">Step 1B. Select Existing Rule or Type New Exam Pattern Name <span class="required-star">*</span></label>
-          <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+          <label id="label-eval-step-1b" style="color: var(--primary); font-weight: 800;">Step 1B. Select Existing Rule &amp; Edit Rule Name (Or Create New) <span class="required-star">*</span></label>
+          <div style="display: flex; gap: 8px; flex-wrap: wrap; align-items: center;">
             <select id="eval-subtab-select" class="form-control" onchange="loadSelectedEvaluationRulesIntoForm()" style="flex: 1.1; min-width: 170px;"></select>
-            <input type="text" id="eval-custom-exam-name" class="form-control" placeholder="Or type new Exam Name (e.g. SSC Steno Grade C)..." style="flex: 1; min-width: 170px;">
+            <input type="text" id="eval-custom-exam-name" class="form-control" placeholder="Rule Display Name (edit to rename selected rule, or type new name)..." style="flex: 1.2; min-width: 185px;">
+            <button type="button" id="btn-eval-create-new-rule" class="btn btn-secondary btn-sm" style="white-space: nowrap; min-height: 36px; font-weight: 800;" onclick="if(typeof window.startNewEvaluationRuleDraft==='function') window.startNewEvaluationRuleDraft()" title="Start a brand-new evaluation rule instead of renaming the currently selected rule">
+              <i class="fa-solid fa-plus"></i> New Rule
+            </button>
           </div>
           <small id="eval-step-1b-helper-note" style="display: block; margin-top: 4px; font-size: 11px; color: var(--text-muted); font-weight: 600;">
-            In Audio, Pitman &amp; Typing tabs, candidates choose from saved rules for that tab. In CBT tab, the rule is fixed directly with the CBT Subtab Name.
+            Select a saved rule to edit its name or parameters, or click <strong>+ New Rule</strong> to create a new exam pattern.
           </small>
         </div>
       </div>
@@ -1644,6 +1648,69 @@
           <label>Custom Result Publish Date &amp; Time</label>
           <input type="datetime-local" id="live-test-publish-time" class="form-control">
         </div>
+
+        <!-- LIVE TEST ONLY CUSTOM OVERRIDES (Original Material & Main Evaluation Rule Remain Untouched) -->
+        <div id="live-test-custom-overrides-panel" style="grid-column: 1 / -1; background: var(--background); border: 1px dashed rgba(220,38,38,0.45); border-radius: 12px; padding: 14px; display: flex; flex-direction: column; gap: 10px;">
+          <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px;">
+            <div>
+              <strong style="font-size: 13px; color: #b91c1c;"><i class="fa-solid fa-sliders"></i> Live Test Custom Overrides (Isolated — Original Material &amp; Main Rule Are Never Edited)</strong>
+              <div style="font-size: 11px; color: var(--text-muted);">Optional: Override passage text, dictation WPM speed, word range, or evaluation rule conditions ONLY for this Live Test. Students will be strictly locked to these conditions.</div>
+            </div>
+            <button type="button" class="btn btn-secondary btn-sm" onclick="window.loadSelectedMaterialAndRuleIntoLiveOverrides && window.loadSelectedMaterialAndRuleIntoLiveOverrides(true)">
+              <i class="fa-solid fa-copy"></i> Copy Current Passage &amp; Rule Values
+            </button>
+          </div>
+          <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(165px, 1fr)); gap: 10px;">
+            <div class="form-group" style="margin: 0;">
+              <label style="font-size: 11.5px;">Override Speed (WPM)</label>
+              <input type="number" id="live-test-custom-speed-wpm" class="form-control" min="40" max="250" placeholder="Default">
+            </div>
+            <div class="form-group" style="margin: 0;">
+              <label style="font-size: 11.5px;">Word Range From</label>
+              <input type="number" id="live-test-custom-word-from" class="form-control" min="1" placeholder="1">
+            </div>
+            <div class="form-group" style="margin: 0;">
+              <label style="font-size: 11.5px;">Word Range To</label>
+              <input type="number" id="live-test-custom-word-to" class="form-control" min="1" placeholder="All Words">
+            </div>
+            <div class="form-group" style="margin: 0;">
+              <label style="font-size: 11.5px;">Override Time Limit (Mins)</label>
+              <input type="number" id="live-test-custom-time-limit" class="form-control" min="1" max="180" step="0.5" placeholder="Use Rule Default">
+            </div>
+            <div class="form-group" style="margin: 0;">
+              <label style="font-size: 11.5px;">Override Word Limit (Max Words)</label>
+              <input type="number" id="live-test-custom-word-limit" class="form-control" min="0" max="10000" placeholder="Use Rule Default">
+            </div>
+            <div class="form-group" style="margin: 0;">
+              <label style="font-size: 11.5px;">Override Passing Accuracy (%)</label>
+              <input type="number" id="live-test-custom-pass-acc" class="form-control" min="1" max="100" step="0.5" placeholder="Use Rule Default">
+            </div>
+            <div class="form-group" style="margin: 0;">
+              <label style="font-size: 11.5px;">Override Backspace Mode</label>
+              <select id="live-test-custom-backspace" class="form-control">
+                <option value="">Use Rule Default</option>
+                <option value="on">Allowed (ON)</option>
+                <option value="off">Disabled (OFF)</option>
+                <option value="until_space">Until Spacebar Only</option>
+                <option value="limited">Limited Backspaces</option>
+              </select>
+            </div>
+            <div class="form-group" style="margin: 0;">
+              <label style="font-size: 11.5px;">Override Highlighting</label>
+              <select id="live-test-custom-highlight" class="form-control">
+                <option value="">Use Rule Default</option>
+                <option value="none">No Highlighting (Strict)</option>
+                <option value="word">Word Highlighting</option>
+                <option value="char">Character Highlighting</option>
+              </select>
+            </div>
+          </div>
+          <div class="form-group" style="margin: 0;">
+            <label style="font-size: 11.5px;">Custom Passage Text Override (Leave Blank To Use Original Material Passage Unchanged)</label>
+            <textarea id="live-test-custom-passage" class="form-control" rows="3" placeholder="Optional: Edit or paste custom passage text strictly for this Live Test (Main material passage will NOT be modified)..."></textarea>
+          </div>
+        </div>
+
         <input type="hidden" id="live-test-editing-id" value="">
         <div style="grid-column: 1 / -1; display: flex; gap: 10px; flex-wrap: wrap; align-items: center;">
           <button type="submit" id="btn-save-live-test" class="btn btn-primary" style="background: #dc2626; border-color: #dc2626;"><i class="fa-solid fa-satellite-dish"></i> <span id="btn-save-live-test-text">Schedule / Save Live Test</span></button>
@@ -2276,15 +2343,39 @@
           </div>
 
           <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 16px;">
-            <!-- 1. Bulk Student CSV Onboarding & First-Login Email + Mobile Verification -->
+            <!-- 1. Enhanced Bulk Student CSV Onboarding & First-Login Email + Mobile Verification -->
             <div id="admin-enterprise-onboarding-panel" style="background: var(--background); border: 1px solid var(--border); border-radius: 12px; padding: 14px;">
-              <div style="font-size: 13.5px; font-weight: 800; color: var(--secondary); margin-bottom: 6px;">
-                <i class="fa-solid fa-users-gear" style="color: #059669;"></i> 1. Bulk CSV Student Onboarding &amp; Verification Setup
+              <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 6px;">
+                <div style="font-size: 13.5px; font-weight: 800; color: var(--secondary);">
+                  <i class="fa-solid fa-users-gear" style="color: #059669;"></i> 1. Bulk CSV Student Onboarding &amp; Verification Setup
+                </div>
+                <div style="display: flex; gap: 6px; flex-wrap: wrap;">
+                  <label class="btn btn-secondary btn-sm" style="margin: 0; cursor: pointer; font-size: 11px; padding: 3px 9px;">
+                    <i class="fa-solid fa-file-csv"></i> Upload .CSV File
+                    <input type="file" id="suite-csv-file-input" accept=".csv,.txt" style="display: none;" onchange="if(typeof window.handleBulkCsvFileUpload==='function') window.handleBulkCsvFileUpload(this)">
+                  </label>
+                  <button type="button" class="btn btn-secondary btn-sm" style="font-size: 11px; padding: 3px 9px;" onclick="if(typeof window.downloadBulkStudentSampleCsv==='function') window.downloadBulkStudentSampleCsv()">
+                    <i class="fa-solid fa-download"></i> Sample CSV
+                  </button>
+                </div>
               </div>
               <p style="font-size: 11.5px; color: var(--text-muted); margin: 0 0 8px 0;">
-                Format per line: <code>Full Name, Email, Mobile (10-digit), BatchName, Password (optional)</code>
+                Columns: <code>Full Name, Email, Mobile (10-digit), BatchName (optional), Branch (optional), Password (optional)</code>
               </p>
-              <textarea id="suite-csv-onboard-input" class="form-control" rows="3" style="font-size: 11.5px; margin-bottom: 8px;" placeholder="Amit Kumar, amit@example.com, 9876543210, General Batch"></textarea>
+              <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(145px, 1fr)); gap: 8px; margin-bottom: 8px;">
+                <div>
+                  <label style="font-size: 10.5px; font-weight: 700; color: var(--secondary); display: block; margin-bottom: 2px;">Default Batch (If Blank)</label>
+                  <input type="text" id="suite-csv-default-batch" class="form-control" style="font-size: 11.5px; padding: 4px 8px; min-height: 30px; margin: 0;" value="RP-Trail" placeholder="e.g. SSC Steno 2026" oninput="if(typeof window.previewBulkCsvStudents==='function') window.previewBulkCsvStudents()">
+                </div>
+                <div>
+                  <label style="font-size: 10.5px; font-weight: 700; color: var(--secondary); display: block; margin-bottom: 2px;">Default Branch (Optional)</label>
+                  <select id="suite-csv-default-branch" class="form-control" style="font-size: 11.5px; padding: 4px 8px; min-height: 30px; margin: 0;" onchange="if(typeof window.previewBulkCsvStudents==='function') window.previewBulkCsvStudents()">
+                    <option value="">Main Campus (Default)</option>
+                  </select>
+                </div>
+              </div>
+              <textarea id="suite-csv-onboard-input" class="form-control" rows="4" style="font-size: 11.5px; margin-bottom: 8px; font-family: monospace;" placeholder="Amit Kumar, amit@example.com, 9876543210, General Batch, Main Campus&#10;Priya Singh, priya@example.com, 9876501234, SSC Steno, Patna Center" oninput="if(typeof window.previewBulkCsvStudents==='function') window.previewBulkCsvStudents()"></textarea>
+              <div id="suite-csv-preview-box" style="display: none; background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; margin-bottom: 8px; font-size: 11px;"></div>
               <div style="display: flex; flex-direction: column; gap: 5px; margin-bottom: 10px;">
                 <label style="display: flex; align-items: center; gap: 6px; font-size: 11.5px; font-weight: 700; color: var(--secondary); cursor: pointer;">
                   <input type="checkbox" id="suite-csv-require-verification-chk" checked style="width: 14px; height: 14px; accent-color: #059669;">
@@ -2294,11 +2385,20 @@
                   <input type="checkbox" id="suite-csv-send-welcome-chk" checked style="width: 14px; height: 14px; accent-color: #2563eb;">
                   <span>Email temporary login credentials &amp; verification steps automatically</span>
                 </label>
+                <label style="display: flex; align-items: center; gap: 6px; font-size: 11.5px; font-weight: 700; color: var(--secondary); cursor: pointer;">
+                  <input type="checkbox" id="suite-csv-skip-duplicates-chk" checked style="width: 14px; height: 14px; accent-color: #7c3aed;">
+                  <span>Automatically detect &amp; skip duplicate Emails / Mobiles before uploading</span>
+                </label>
               </div>
               <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap;">
-                <button type="button" class="btn btn-primary btn-sm" style="background: #059669; border-color: #059669;" onclick="runBulkCsvStudentOnboarding()">
-                  <i class="fa-solid fa-file-import"></i> Bulk Onboard CSV
-                </button>
+                <div style="display: flex; gap: 6px; flex-wrap: wrap;">
+                  <button type="button" class="btn btn-primary btn-sm" style="background: #059669; border-color: #059669;" onclick="runBulkCsvStudentOnboarding()">
+                    <i class="fa-solid fa-file-import"></i> Validate &amp; Bulk Onboard CSV
+                  </button>
+                  <button type="button" class="btn btn-secondary btn-sm" onclick="document.getElementById('suite-csv-onboard-input').value=''; if(typeof window.previewBulkCsvStudents==='function') window.previewBulkCsvStudents();">
+                    Clear
+                  </button>
+                </div>
                 <span id="suite-csv-onboard-status" style="font-size: 11px; color: #059669; font-weight: 700;"></span>
               </div>
             </div>
@@ -2421,17 +2521,33 @@
               </div>
             </div>
 
-            <!-- 4. Multi-Branch Franchise Center Sub-Tenants & Bulk MCQ Parser -->
+            <!-- 4. Enhanced Multi-Branch Franchise Center Hub & Bulk MCQ Parser -->
             <div id="admin-enterprise-branches-panel" style="background: var(--background); border: 1px solid var(--border); border-radius: 12px; padding: 14px;">
-              <div style="font-size: 13.5px; font-weight: 900; color: var(--secondary); margin-bottom: 6px;">
-                <i class="fa-solid fa-sitemap" style="color: #7c3aed;"></i> 4. Multi-Branch Centers &amp; Bulk MCQ Importer
+              <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; margin-bottom: 8px;">
+                <div style="font-size: 13.5px; font-weight: 900; color: var(--secondary);">
+                  <i class="fa-solid fa-sitemap" style="color: #7c3aed;"></i> 4. Multi-Branch Center Hub &amp; Bulk MCQ Importer
+                </div>
+                <span id="admin-branch-kpi-pill" style="font-size: 10.5px; font-weight: 800; color: #7c3aed; background: rgba(124,58,237,0.1); border: 1px solid rgba(124,58,237,0.28); border-radius: 999px; padding: 2px 9px;">0 Branches · 0 Students</span>
               </div>
-              <div style="display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 8px;">
-                <input type="text" id="admin-branch-name-input" class="form-control" style="flex: 1; font-size: 11.5px; padding: 5px 8px;" placeholder="Branch Name (e.g., Main Campus)">
-                <input type="text" id="admin-branch-city-input" class="form-control" style="width: 110px; font-size: 11.5px; padding: 5px 8px;" placeholder="City">
-                <button type="button" class="btn btn-primary btn-sm" style="background: #7c3aed; border-color: #7c3aed;" onclick="addAdminFranchiseBranch()">+ Add Branch</button>
+              <input type="hidden" id="admin-branch-edit-idx" value="">
+              <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(135px, 1fr)); gap: 6px; margin-bottom: 6px;">
+                <input type="text" id="admin-branch-name-input" class="form-control" style="font-size: 11.5px; padding: 5px 8px; margin: 0;" placeholder="Branch Name * (e.g. Main Campus)">
+                <input type="text" id="admin-branch-city-input" class="form-control" style="font-size: 11.5px; padding: 5px 8px; margin: 0;" placeholder="City / Location *">
+                <input type="text" id="admin-branch-head-input" class="form-control" style="font-size: 11.5px; padding: 5px 8px; margin: 0;" placeholder="Center Head / Manager">
+                <input type="text" id="admin-branch-contact-input" class="form-control" style="font-size: 11.5px; padding: 5px 8px; margin: 0;" placeholder="Contact Phone / Email">
+                <input type="text" id="admin-branch-batches-input" class="form-control" style="font-size: 11.5px; padding: 5px 8px; margin: 0;" placeholder="Assigned Batches (comma-sep)">
+                <select id="admin-branch-status-select" class="form-control" style="font-size: 11.5px; padding: 5px 8px; margin: 0;">
+                  <option value="Active">Active Center</option>
+                  <option value="Inactive">Inactive / Paused</option>
+                </select>
               </div>
-              <div id="admin-enterprise-branches-list" style="display: flex; flex-direction: column; gap: 5px; margin-bottom: 10px;">
+              <div style="display: flex; gap: 6px; flex-wrap: wrap; align-items: center; margin-bottom: 8px;">
+                <input type="text" id="admin-branch-address-input" class="form-control" style="flex: 1; min-width: 170px; font-size: 11.5px; padding: 5px 8px; margin: 0;" placeholder="Full Center Address (Optional)">
+                <button type="button" id="admin-branch-save-btn" class="btn btn-primary btn-sm" style="background: #7c3aed; border-color: #7c3aed;" onclick="addAdminFranchiseBranch()"><i class="fa-solid fa-plus"></i> Add Branch</button>
+                <button type="button" id="admin-branch-cancel-edit-btn" class="btn btn-secondary btn-sm" style="display: none;" onclick="cancelEditAdminFranchiseBranch()">Cancel</button>
+              </div>
+              <input type="text" id="admin-branch-search-input" class="form-control" style="font-size: 11.5px; padding: 4px 9px; min-height: 30px; margin-bottom: 8px;" placeholder="🔍 Filter branches by name, city, head or batch..." oninput="if(typeof window.filterAdminFranchiseBranches==='function') window.filterAdminFranchiseBranches()">
+              <div id="admin-enterprise-branches-list" style="display: flex; flex-direction: column; gap: 6px; margin-bottom: 10px; max-height: 240px; overflow-y: auto;">
                 <div style="font-size: 11.5px; color: var(--text-muted); padding: 6px; text-align: center;">No franchise branches configured yet.</div>
               </div>
               <div style="padding-top: 8px; border-top: 1px dashed var(--border);">

@@ -197,7 +197,14 @@ window.renderAdminValidityTargetSuggestions = function(queryStr) {
 window.openAdminValidityTargetDropdown = function() {
         const searchInp = document.getElementById('admin-validity-target-search');
         _validityTargetActiveIdx = 0;
-        if (searchInp) searchInp.select();
+        if (searchInp) {
+            const curText = String(searchInp.value || '').trim();
+            if (curText) {
+                searchInp.dataset.prevLabel = curText;
+            }
+            // Clear pre-filled label (e.g. "🌐 All Active Students") immediately so user sees the full list and can type right away
+            searchInp.value = '';
+        }
         window.renderAdminValidityTargetSuggestions('');
     };
 
@@ -219,7 +226,10 @@ window.selectAdminValidityTarget = function(val, label) {
             }
             sel.value = val;
         }
-        if (searchInp) searchInp.value = label || val;
+        if (searchInp) {
+            searchInp.value = label || val;
+            searchInp.dataset.prevLabel = label || val;
+        }
         if (dd) dd.style.display = 'none';
     };
 
@@ -229,6 +239,10 @@ window.handleAdminValidityTargetKeydown = function(ev) {
         const btns = Array.from(dd.querySelectorAll('button[data-val]'));
         if (ev.key === 'Escape') {
             dd.style.display = 'none';
+            const inp = document.getElementById('admin-validity-target-search');
+            if (inp && !inp.value.trim() && inp.dataset.prevLabel) {
+                inp.value = inp.dataset.prevLabel;
+            }
             return;
         }
         if (ev.key === 'ArrowDown') {
@@ -262,6 +276,9 @@ document.addEventListener('click', (ev) => {
         if (!dd || dd.style.display === 'none') return;
         if (!dd.contains(ev.target) && ev.target !== inp) {
             dd.style.display = 'none';
+            if (inp && !inp.value.trim() && inp.dataset.prevLabel) {
+                inp.value = inp.dataset.prevLabel;
+            }
         }
     });
 
@@ -1464,6 +1481,7 @@ onDomReady(function() {
     const mediaIds = ['reader-modal', 'embedded-image-modal', 'reference-video-modal', 'universal-media-modal'];
     const watchedIds = [
       'active-test-modal',
+      'cbt-active-interface',
       ...mediaIds
     ];
     const syncImmersiveState = () => {

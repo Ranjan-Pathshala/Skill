@@ -692,9 +692,10 @@ window.rpConfirmDelete = function(titleOrOpts, message, onConfirm, extraOpts) {
   const cancelBtn = document.getElementById('rp-delete-confirm-cancel');
   const okBtn = document.getElementById('rp-delete-confirm-ok');
 
-  if (titleEl) titleEl.textContent = String(title);
-  if (msgEl) msgEl.textContent = String(msgText);
-  if (cancelBtn) cancelBtn.textContent = cancelText;
+  const fmtTitleCase = (s) => (typeof window.formatAlertTitleCase === 'function' ? window.formatAlertTitleCase(s) : String(s));
+  if (titleEl) titleEl.textContent = fmtTitleCase(title);
+  if (msgEl) msgEl.textContent = fmtTitleCase(msgText);
+  if (cancelBtn) cancelBtn.textContent = fmtTitleCase(cancelText);
   if (cardEl) {
     cardEl.style.borderColor = isPrimary ? 'rgba(37,99,235,0.4)' : 'rgba(239,68,68,0.4)';
     cardEl.style.borderTopColor = isPrimary ? '#2563eb' : '#ef4444';
@@ -8588,6 +8589,133 @@ window.dispatchTelegramBatchAlert = async function() {
     }
   };
 
+function _parseAndValidateBulkCsvRows(rawCsvText) {
+    const defaultBatch = (document.getElementById('suite-csv-default-batch')?.value || 'RP-Trail').trim() || 'RP-Trail';
+    const defaultBranch = (document.getElementById('suite-csv-default-branch')?.value || '').trim();
+    const existingUsers = (portalState.adminData && Array.isArray(portalState.adminData.users)) ? portalState.adminData.users : [];
+    const existingEmails = new Set(existingUsers.map(u => String(u.Email || u.email || '').trim().toLowerCase()).filter(Boolean));
+    const existingMobiles = new Set(existingUsers.map(u => String(u.Mobile || u.mobile || '').replace(/\D/g, '').slice(-10)).filter(m => m.length === 10));
+    const seenEmails = new Set();
+    const seenMobiles = new Set();
+
+    const lines = String(rawCsvText || '').split(/\r?\n/).map(l => l.trim()).filter(Boolean);
+    const parsed = [];
+    lines.forEach((line, idx) => {
+      // Skip header row automatically
+      if (idx === 0 && /full\s*name|student\s*name|email/i.test(line) && !line.includes('@')) return;
+      const p = line.split(',').map(x => x.trim().replace(/^["']|["']$/g, ''));
+      let row;
+      if (p[2] && p[2].includes('@') && !(p[1] && p[1].includes('@'))) {
+        row = {
+          userId: p[0],
+          name: p[1],
+          email: p[2],
+          mobile: p[4] ? p[4].replace(/\D/g, '').slice(-10) : '',
+          batch: p[3] || defaultBatch,
+          branch: defaultBranch,
+          password: p[5] || ''
+        };
+      } else {
+        row = {
+          userId: 'STU-' + String(Date.now() + idx).slice(-6),
+          name: p[0] || '',
+          email: p[1] || '',
+          mobile: (p[2] || '').replace(/\D/g, '').slice(-10),
+          batch: p[3] || defaultBatch,
+          branch: p[4] || defaultBranch,
+          password: p[5] || ''
+        };
+      }
+      const emailLow = row.email.toLowerCase();
+      const emailOk = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(emailLow);
+      const mobileOk = !row.mobile || /^\d{10}$/.test(row.mobile);
+      const issues = [];
+      if (!row.name) issues.push('Missing Name');
+      if (!emailOk) issues.push('Invalid Email');
+      if (!mobileOk) issues.push('Mobile Must Be 10 Digits');
+      const isDuplicate = Boolean(
+        (emailOk && (existingEmails.has(emailLow) || seenEmails.has(emailLow))) ||
+        (row.mobile.length === 10 && (existingMobiles.has(row.mobile) || seenMobiles.has(row.mobile)))
+      );
+      if (emailOk) seenEmails.add(emailLow);
+      if (row.mobile.length === 10) seenMobiles.add(row.mobile);
+      parsed.push({
+        ...row,
+        status: issues.length > 0 ? 'invalid' : (isDuplicate ? 'duplicate' : 'valid'),
+        issues
+      });
+    });
+    return parsed;
+  }
+
+window.downloadBulkStudentSampleCsv = function() {
+    const sample = [
+      'Full Name,Email,Mobile,BatchName,Branch,Password',
+      'Amit Kumar,amit.kumar@example.com,9876543210,SSC Steno 2026,Main Campus,',
+      'Priya Singh,priya.singh@example.com,9876501234,General Batch,Main Campus,Pass@123'
+    ].join('\n');
+    const blob = new Blob([sample], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'RP_Skill_Bulk_Student_Sample.csv';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    if (typeof showToast === 'function') showToast('Sample CSV Template Downloaded.');
+  };
+
+window.handleBulkCsvFileUpload = function(inputEl) {
+    const file = inputEl && inputEl.files && inputEl.files[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = (ev) => {
+      const txt = String(ev?.target?.result || '');
+      const csvInp = document.getElementById('suite-csv-onboard-input');
+      if (csvInp) csvInp.value = txt.trim();
+      window.previewBulkCsvStudents();
+      if (typeof showToast === 'function') showToast(`Loaded CSV File "${file.name}" For Validation Preview.`);
+    };
+    reader.readAsText(file);
+    inputEl.value = '';
+  };
+
+window.previewBulkCsvStudents = function() {
+    const csvInp = document.getElementById('suite-csv-onboard-input');
+    const box = document.getElementById('suite-csv-preview-box');
+    if (!box) return;
+    const raw = ((csvInp || {}).value || '').trim();
+    if (!raw) {
+      box.style.display = 'none';
+      box.innerHTML = '';
+      return;
+    }
+    const parsed = _parseAndValidateBulkCsvRows(raw);
+    const valid = parsed.filter(r => r.status === 'valid');
+    const dupes = parsed.filter(r => r.status === 'duplicate');
+    const invalid = parsed.filter(r => r.status === 'invalid');
+    box.style.display = 'block';
+    const previewRows = parsed.slice(0, 6).map(r => {
+      const color = r.status === 'valid' ? '#059669' : (r.status === 'duplicate' ? '#d97706' : '#dc2626');
+      const badge = r.status === 'valid' ? 'READY' : (r.status === 'duplicate' ? 'DUPLICATE' : r.issues.join(', '));
+      return `<div style="display:flex; justify-content:space-between; align-items:center; gap:6px; padding:3px 0; border-top:1px dashed var(--border);">
+        <span style="overflow:hidden; text-overflow:ellipsis; white-space:nowrap;"><strong>${window.escapeHtml(r.name || '(No Name)')}</strong> · ${window.escapeHtml(r.email || '-')} · ${window.escapeHtml(r.batch)}${r.branch ? ' (' + window.escapeHtml(r.branch) + ')' : ''}</span>
+        <span style="color:${color}; font-weight:800; font-size:10px; white-space:nowrap;">${window.escapeHtml(badge)}</span>
+      </div>`;
+    }).join('');
+    box.innerHTML = `
+      <div style="display:flex; gap:10px; flex-wrap:wrap; margin-bottom:5px; font-weight:800;">
+        <span style="color:#059669;">✔ ${valid.length} Valid</span>
+        <span style="color:#d97706;">⚠ ${dupes.length} Duplicate</span>
+        <span style="color:#dc2626;">✖ ${invalid.length} Invalid</span>
+        <span style="color:var(--text-muted); margin-left:auto;">Total: ${parsed.length} rows</span>
+      </div>
+      ${previewRows}
+      ${parsed.length > 6 ? `<div style="font-size:10px; color:var(--text-muted); margin-top:4px;">+ ${parsed.length - 6} more row(s)...</div>` : ''}
+    `;
+  };
+
 window.runBulkCsvStudentOnboarding = async function() {
     const csvInp = document.getElementById('suite-csv-onboard-input');
     const csv = ((csvInp || {}).value || '').trim();
@@ -8598,44 +8726,37 @@ window.runBulkCsvStudentOnboarding = async function() {
     const sendWelcomeEmail = document.getElementById('suite-csv-send-welcome-chk')
       ? document.getElementById('suite-csv-send-welcome-chk').checked
       : true;
+    const skipDuplicates = document.getElementById('suite-csv-skip-duplicates-chk')
+      ? document.getElementById('suite-csv-skip-duplicates-chk').checked
+      : true;
 
-    const lines = csv.split(/\r?\n/).map(l => l.trim()).filter(Boolean);
-    if (lines.length === 0) {
-      if (typeof showToast === 'function') showToast('⚠️ Paste at least one student CSV line first.');
+    if (!csv) {
+      if (typeof showToast === 'function') showToast('⚠️ Paste CSV lines or upload a .CSV file first.');
       return;
     }
 
-    const rows = lines.map((l, idx) => {
-      const p = l.split(',').map(x => x.trim());
-      // Support both formats:
-      // 1) Full Name, Email, Mobile(10-digit), BatchName, Password(optional)
-      // 2) StudentID, Name, Email, BatchName (legacy 4-col where col[2] contains '@')
-      if (p[2] && p[2].includes('@') && !(p[1] && p[1].includes('@'))) {
-        return {
-          userId: p[0],
-          name: p[1],
-          email: p[2],
-          mobile: p[4] && /^\d{10}$/.test(p[4].replace(/\D/g, '')) ? p[4].replace(/\D/g, '') : '',
-          batch: p[3] || 'RP-Trail',
-          password: p[5] || ''
-        };
-      }
-      return {
-        userId: 'STU-' + String(Date.now() + idx).slice(-6),
-        name: p[0] || '',
-        email: p[1] || '',
-        mobile: (p[2] || '').replace(/\D/g, ''),
-        batch: p[3] || 'RP-Trail',
-        password: p[4] || ''
-      };
-    }).filter(r => r.name || r.email);
+    const parsed = _parseAndValidateBulkCsvRows(csv);
+    const invalidCount = parsed.filter(r => r.status === 'invalid').length;
+    const dupCount = parsed.filter(r => r.status === 'duplicate').length;
+    const rows = parsed
+      .filter(r => r.status === 'valid' || (!skipDuplicates && r.status === 'duplicate'))
+      .map(r => ({
+        userId: r.userId,
+        name: r.name,
+        email: r.email,
+        mobile: r.mobile,
+        batch: r.batch,
+        branch: r.branch,
+        password: r.password
+      }));
 
     if (rows.length === 0) {
-      if (typeof showToast === 'function') showToast('⚠️ No valid student rows found. Format: Full Name, Email, Mobile, Batch');
+      if (typeof showToast === 'function') showToast(`⚠️ No Valid New Students To Onboard (${dupCount} Duplicates, ${invalidCount} Invalid).`);
+      window.previewBulkCsvStudents();
       return;
     }
 
-    if (outEl) outEl.innerHTML = `<span class="mini-spin"></span> Onboarding <strong>${rows.length}</strong> students &amp; queuing verification workflow...`;
+    if (outEl) outEl.innerHTML = `<span class="mini-spin"></span> Onboarding <strong>${rows.length}</strong> validated students...`;
 
     if (typeof apiCall === 'function') {
       const res = await apiCall('bulkOnboardStudentsCsv', {
@@ -8645,6 +8766,7 @@ window.runBulkCsvStudentOnboarding = async function() {
       });
       if (res && res.success) {
         if (csvInp) csvInp.value = '';
+        window.previewBulkCsvStudents();
         rows.forEach((r) => {
           const bName = String(r.batch || '').trim();
           if (bName && bName.toLowerCase() !== 'rp-trail' && bName.toLowerCase() !== 'free tier') {
@@ -8654,11 +8776,12 @@ window.runBulkCsvStudentOnboarding = async function() {
             });
           }
         });
+        const totalSkipped = Number(res.skippedCount || 0) + (skipDuplicates ? dupCount : 0) + invalidCount;
         if (outEl) {
-          outEl.innerHTML = `✅ <strong>${res.createdCount || 0}</strong> new students onboarded (${res.skippedCount || 0} duplicates skipped). ${requireVerification ? 'Email &amp; Mobile OTP verification is enforced on first login.' : 'Pre-verified.'}`;
+          outEl.innerHTML = `✅ <strong>${res.createdCount || rows.length}</strong> onboarded · ${totalSkipped} skipped (${invalidCount} invalid). ${requireVerification ? 'OTP Verification Enforced On First Login.' : 'Pre-Verified.'}`;
         }
         if (typeof window.renderAdminFeesManager === 'function') window.renderAdminFeesManager(true);
-        if (typeof showToast === 'function') showToast(res.message || `🎓 Onboarded ${res.createdCount || 0} students!`);
+        if (typeof showToast === 'function') showToast(res.message || `🎓 Onboarded ${res.createdCount || rows.length} Students Successfully!`);
         if (typeof loadAdminData === 'function') loadAdminData();
         return;
       }
@@ -8700,6 +8823,9 @@ function normalizeFranchiseBranchRecord(raw, fallbackIdx = 0) {
     centerHead: manager,
     manager: manager,
     contact: String(raw.contact || '').trim(),
+    address: String(raw.address || '').trim(),
+    assignedBatches: String(raw.assignedBatches || '').trim(),
+    status: String(raw.status || 'Active').trim() || 'Active',
     activeStudents: Number(raw.activeStudents || 0) || 0,
     topWpm: Number(raw.topWpm || 0) || 0,
     createdAt: raw.createdAt || new Date().toISOString()
@@ -8736,33 +8862,137 @@ function persistFranchiseBranchesToLocalCache(branches) {
 let _franchiseBranchesFetchInFlight = false;
 let _franchiseBranchesLastFetchedAt = 0;
 
+function _computeBranchLiveStudentCount(branchObj) {
+  const allUsers = (portalState.adminData && Array.isArray(portalState.adminData.users)) ? portalState.adminData.users : [];
+  if (allUsers.length === 0) return Number(branchObj.activeStudents || 0) || 0;
+  const bNameLow = String(branchObj.branchName || '').toLowerCase();
+  const bBatches = String(branchObj.assignedBatches || '').split(',').map(s => s.trim().toLowerCase()).filter(Boolean);
+  const matched = allUsers.filter(u => {
+    const uBranch = String(u.Branch || u.branch || '').trim().toLowerCase();
+    const uBatch = String(u.Batch || u.batch || '').trim().toLowerCase();
+    if (uBranch && bNameLow && uBranch === bNameLow) return true;
+    if (bBatches.length > 0 && uBatch && bBatches.some(bb => uBatch.includes(bb))) return true;
+    return false;
+  }).length;
+  return Math.max(matched, Number(branchObj.activeStudents || 0) || 0);
+}
+
 function renderFranchiseBranchesListOnly() {
   const branchListEl = document.getElementById('admin-enterprise-branches-list');
-  if (!branchListEl) return;
+  const kpiPill = document.getElementById('admin-branch-kpi-pill');
+  const csvBranchSel = document.getElementById('suite-csv-default-branch');
+  const searchQuery = String(document.getElementById('admin-branch-search-input')?.value || '').trim().toLowerCase();
   const branches = hydrateFranchiseBranchesFromLocalCache();
+
+  // Keep CSV default branch dropdown synced with configured branches
+  if (csvBranchSel) {
+    const prevSel = csvBranchSel.value;
+    csvBranchSel.innerHTML = `<option value="">Main Campus (Default)</option>` + branches.map(b =>
+      `<option value="${window.escapeHtml(b.branchName)}">${window.escapeHtml(b.branchName)} (${window.escapeHtml(b.city)})</option>`
+    ).join('');
+    if (prevSel && Array.from(csvBranchSel.options).some(o => o.value === prevSel)) {
+      csvBranchSel.value = prevSel;
+    }
+  }
+
+  let totalStudentsAcrossBranches = 0;
+  let activeBranchCount = 0;
+  const enriched = branches.map((b, idx) => {
+    const stuCount = _computeBranchLiveStudentCount(b);
+    totalStudentsAcrossBranches += stuCount;
+    if (String(b.status || 'Active').toLowerCase() !== 'inactive') activeBranchCount++;
+    return { ...b, _idx: idx, _liveStudents: stuCount };
+  });
+
+  if (kpiPill) {
+    kpiPill.textContent = `${activeBranchCount}/${branches.length} Active Centers · ${totalStudentsAcrossBranches} Students`;
+  }
+
+  if (!branchListEl) return;
   if (branches.length === 0) {
     branchListEl.innerHTML = window.buildRpEmptyStateHtml(
-      'No franchise branches configured yet',
-      'Add an institute branch name and city above to track multi-center batches.',
+      'No multi-branch centers configured yet',
+      'Add a branch name, city, center head, and assigned batches above to manage multiple institute locations.',
       'Add First Branch',
       "document.getElementById('admin-branch-name-input')?.focus()"
     );
     return;
   }
-  branchListEl.innerHTML = branches.map((b, idx) => `
-    <div style="font-size:11.5px; background:var(--surface); border:1px solid var(--border); border-radius:8px; padding:7px 10px; display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
-      <div style="min-width:0;">
-        <strong style="color:var(--secondary);">${window.escapeHtml(b.branchName)}</strong>
-        <span style="color:var(--text-muted);">(${window.escapeHtml(b.city)})</span>
-        <span style="font-size:10px; color:var(--text-muted); margin-left:6px;">Code: ${window.escapeHtml(b.branchId)}</span>
+
+  const visible = searchQuery
+    ? enriched.filter(b => `${b.branchName} ${b.city} ${b.centerHead} ${b.contact} ${b.assignedBatches} ${b.branchId}`.toLowerCase().includes(searchQuery))
+    : enriched;
+
+  if (visible.length === 0) {
+    branchListEl.innerHTML = `<div style="font-size:11.5px; color:var(--text-muted); padding:10px; text-align:center;">No branches match "${window.escapeHtml(searchQuery)}".</div>`;
+    return;
+  }
+
+  branchListEl.innerHTML = visible.map((b) => {
+    const isInactive = String(b.status || 'Active').toLowerCase() === 'inactive';
+    const statusColor = isInactive ? '#dc2626' : '#059669';
+    return `
+      <div style="font-size:11.5px; background:var(--surface); border:1px solid var(--border); border-left:3px solid ${isInactive ? '#dc2626' : '#7c3aed'}; border-radius:8px; padding:8px 10px; display:flex; justify-content:space-between; align-items:flex-start; gap:8px; flex-wrap:wrap;">
+        <div style="min-width:0; flex:1;">
+          <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
+            <strong style="color:var(--secondary); font-size:12.5px;">${window.escapeHtml(b.branchName)}</strong>
+            <span style="color:var(--text-muted); font-weight:600;">(${window.escapeHtml(b.city)})</span>
+            <span style="font-size:10px; font-weight:800; color:${statusColor}; background:${isInactive ? 'rgba(220,38,38,0.1)' : 'rgba(5,150,105,0.1)'}; padding:1px 6px; border-radius:999px;">${window.escapeHtml(b.status || 'Active')}</span>
+            <span style="font-size:10px; color:var(--text-muted);">Code: ${window.escapeHtml(b.branchId)}</span>
+          </div>
+          <div style="font-size:10.5px; color:var(--text-muted); margin-top:3px; display:flex; flex-wrap:wrap; gap:8px;">
+            <span><i class="fa-solid fa-user-tie"></i> ${window.escapeHtml(b.centerHead || 'Admin')}</span>
+            ${b.contact ? `<span><i class="fa-solid fa-phone"></i> ${window.escapeHtml(b.contact)}</span>` : ''}
+            ${b.assignedBatches ? `<span><i class="fa-solid fa-layer-group"></i> ${window.escapeHtml(b.assignedBatches)}</span>` : ''}
+          </div>
+          ${b.address ? `<div style="font-size:10.5px; color:var(--text-muted); margin-top:2px;"><i class="fa-solid fa-location-dot"></i> ${window.escapeHtml(b.address)}</div>` : ''}
+        </div>
+        <div style="display:flex; align-items:center; gap:6px; flex-shrink:0;">
+          <span style="color:#0d9488; font-weight:800; font-variant-numeric: tabular-nums; font-size:11px;">${b._liveStudents} Students</span>
+          <button type="button" class="btn btn-secondary btn-sm" style="padding:2px 7px; font-size:10.5px; min-height:24px;" title="Edit Branch" onclick="editAdminFranchiseBranch(${b._idx})"><i class="fa-solid fa-pen"></i></button>
+          <button type="button" class="btn btn-danger btn-sm" style="padding:2px 7px; font-size:10.5px; min-height:24px;" title="Remove Branch" onclick="deleteAdminFranchiseBranch(${b._idx})"><i class="fa-solid fa-trash-can"></i></button>
+        </div>
       </div>
-      <div style="display:flex; align-items:center; gap:8px; flex-shrink:0;">
-        <span style="color:#0d9488; font-weight:800; font-variant-numeric: tabular-nums;">${Number(b.activeStudents || 0)} Students</span>
-        <button type="button" class="btn btn-danger btn-sm" style="padding:2px 7px; font-size:10.5px; min-height:24px;" title="Remove Branch" onclick="deleteAdminFranchiseBranch(${idx})"><i class="fa-solid fa-trash-can"></i></button>
-      </div>
-    </div>
-  `).join('');
+    `;
+  }).join('');
 }
+
+window.filterAdminFranchiseBranches = function() {
+  renderFranchiseBranchesListOnly();
+};
+
+window.editAdminFranchiseBranch = function(idx) {
+  const branches = hydrateFranchiseBranchesFromLocalCache();
+  const b = branches[idx];
+  if (!b) return;
+  const setV = (id, v) => { const el = document.getElementById(id); if (el) el.value = v || ''; };
+  setV('admin-branch-edit-idx', String(idx));
+  setV('admin-branch-name-input', b.branchName);
+  setV('admin-branch-city-input', b.city);
+  setV('admin-branch-head-input', b.centerHead);
+  setV('admin-branch-contact-input', b.contact);
+  setV('admin-branch-batches-input', b.assignedBatches);
+  setV('admin-branch-address-input', b.address);
+  setV('admin-branch-status-select', b.status || 'Active');
+  const saveBtn = document.getElementById('admin-branch-save-btn');
+  const cancelBtn = document.getElementById('admin-branch-cancel-edit-btn');
+  if (saveBtn) saveBtn.innerHTML = '<i class="fa-solid fa-check"></i> Update Branch';
+  if (cancelBtn) cancelBtn.style.display = 'inline-flex';
+  document.getElementById('admin-branch-name-input')?.focus();
+};
+
+window.cancelEditAdminFranchiseBranch = function() {
+  ['admin-branch-edit-idx', 'admin-branch-name-input', 'admin-branch-city-input', 'admin-branch-head-input', 'admin-branch-contact-input', 'admin-branch-batches-input', 'admin-branch-address-input'].forEach(id => {
+    const el = document.getElementById(id);
+    if (el) el.value = '';
+  });
+  const stSel = document.getElementById('admin-branch-status-select');
+  if (stSel) stSel.value = 'Active';
+  const saveBtn = document.getElementById('admin-branch-save-btn');
+  const cancelBtn = document.getElementById('admin-branch-cancel-edit-btn');
+  if (saveBtn) saveBtn.innerHTML = '<i class="fa-solid fa-plus"></i> Add Branch';
+  if (cancelBtn) cancelBtn.style.display = 'none';
+};
 
 window.loadAdminFranchiseBranches = async function(forceRefresh = false) {
   hydrateFranchiseBranchesFromLocalCache();
@@ -8924,44 +9154,76 @@ window.addAdminFeeLedgerEntry = function() {
   };
 
 window.addAdminFranchiseBranch = async function() {
-    const nameEl = document.getElementById('admin-branch-name-input');
-    const cityEl = document.getElementById('admin-branch-city-input');
-    const branchName = (nameEl ? nameEl.value : '').trim();
-    const city = (cityEl ? cityEl.value : '').trim() || 'Main City';
+    const editIdxStr = String(document.getElementById('admin-branch-edit-idx')?.value || '').trim();
+    const isEditing = editIdxStr !== '' && !Number.isNaN(Number(editIdxStr));
+    const branchName = String(document.getElementById('admin-branch-name-input')?.value || '').trim();
+    const city = String(document.getElementById('admin-branch-city-input')?.value || '').trim() || 'Main City';
+    const centerHead = String(document.getElementById('admin-branch-head-input')?.value || '').trim()
+      || (portalState.currentUser && portalState.currentUser.name)
+      || (window.currentUser && window.currentUser.name)
+      || 'Admin';
+    const contact = String(document.getElementById('admin-branch-contact-input')?.value || '').trim();
+    const assignedBatches = String(document.getElementById('admin-branch-batches-input')?.value || '').trim();
+    const address = String(document.getElementById('admin-branch-address-input')?.value || '').trim();
+    const status = String(document.getElementById('admin-branch-status-select')?.value || 'Active').trim();
+
     if (!branchName) {
       if (typeof showToast === 'function') showToast('⚠️ Enter a Branch Name first.');
       return;
     }
     const branches = hydrateFranchiseBranchesFromLocalCache();
-    const code = 'BR-' + String(Date.now()).slice(-6);
-    const managerName = (portalState.currentUser && portalState.currentUser.name) || (window.currentUser && window.currentUser.name) || 'Admin';
-    const newBranch = normalizeFranchiseBranchRecord({
-      branchId: code,
-      code: code,
-      branchName: branchName,
-      name: branchName,
-      city: city,
-      centerHead: managerName,
-      manager: managerName,
-      activeStudents: 0,
-      topWpm: 0
-    }, branches.length);
-    branches.push(newBranch);
+    if (isEditing) {
+      const idx = Number(editIdxStr);
+      if (branches[idx]) {
+        branches[idx] = normalizeFranchiseBranchRecord({
+          ...branches[idx],
+          branchName,
+          name: branchName,
+          city,
+          centerHead,
+          manager: centerHead,
+          contact,
+          assignedBatches,
+          address,
+          status
+        }, idx);
+      }
+    } else {
+      const code = 'BR-' + String(Date.now()).slice(-6);
+      const newBranch = normalizeFranchiseBranchRecord({
+        branchId: code,
+        code: code,
+        branchName,
+        name: branchName,
+        city,
+        centerHead,
+        manager: centerHead,
+        contact,
+        assignedBatches,
+        address,
+        status,
+        activeStudents: 0,
+        topWpm: 0
+      }, branches.length);
+      branches.push(newBranch);
+    }
+
     window.__enterpriseSuiteState.franchiseBranches = branches;
     persistFranchiseBranchesToLocalCache(branches);
-    if (nameEl) nameEl.value = '';
-    if (cityEl) cityEl.value = '';
+    window.cancelEditAdminFranchiseBranch();
     renderFranchiseBranchesListOnly();
+
+    const actionWord = isEditing ? 'updated' : 'added';
     if (typeof apiCall === 'function') {
       const saveRes = await apiCall('saveFranchiseBranches', { branches }, true);
       if (saveRes && saveRes.success) {
         _franchiseBranchesLastFetchedAt = Date.now();
-        if (typeof showToast === 'function') showToast(`🏢 Branch "${branchName}" added and saved!`);
+        if (typeof showToast === 'function') showToast(`🏢 Branch "${branchName}" ${actionWord} and synced!`);
       } else {
-        if (typeof showToast === 'function') showToast(`🏢 Branch "${branchName}" added locally (will sync when server responds).`);
+        if (typeof showToast === 'function') showToast(`🏢 Branch "${branchName}" ${actionWord} locally (will sync when server responds).`);
       }
     } else if (typeof showToast === 'function') {
-      showToast(`🏢 Branch "${branchName}" added!`);
+      showToast(`🏢 Branch "${branchName}" ${actionWord}!`);
     }
   };
 
@@ -8987,8 +9249,10 @@ window.toggleAutoScrollBehaviorField = function () {
 
 window.getPinnedEvaluationRules = function () {
     try {
-      const raw = JSON.parse(localStorage.getItem(PINNED_RULES_KEY) || '[]');
-      return Array.isArray(raw) ? raw.filter(Boolean).slice(0, 3) : [];
+      const rawV1 = localStorage.getItem(PINNED_RULES_KEY);
+      const rawLegacy = localStorage.getItem('steno_pinned_eval_rules');
+      const parsed = JSON.parse(rawV1 || rawLegacy || '[]');
+      return Array.isArray(parsed) ? parsed.filter(Boolean).slice(0, 3) : [];
     } catch (e) {
       return [];
     }
@@ -9010,8 +9274,12 @@ window.togglePinEvaluationRule = function (ruleKey) {
       list.unshift(cleanKey);
       safeNotify('Pinned evaluation rule to top of selector.');
     }
-    try { localStorage.setItem(PINNED_RULES_KEY, JSON.stringify(list)); } catch (e) {}
-    window.syncExtendedCloudStateToSheets();
+    try {
+      const serialized = JSON.stringify(list);
+      localStorage.setItem(PINNED_RULES_KEY, serialized);
+      localStorage.setItem('steno_pinned_eval_rules', serialized);
+    } catch (e) {}
+    if (typeof window.syncExtendedCloudStateToSheets === 'function') window.syncExtendedCloudStateToSheets();
     return list;
   };
 

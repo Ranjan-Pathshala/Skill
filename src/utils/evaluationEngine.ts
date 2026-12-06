@@ -262,3 +262,607 @@ export function calculateTypingMetrics(input: TypingMetricsInput): TypingMetrics
     accuracyPercent,
   };
 }
+
+/**
+ * ============================================================================
+ * AUDIO & PITMAN STENOGRAPHY EQUIVALENCE ENGINE
+ * (Applies strictly to Audio Dictation & Pitman tabs — NEVER Typing Test):
+ *  1. Abbreviations / Short Forms <-> Long Forms (single-word & multi-word)
+ *  2. Number Digits <-> Number Words (cardinal & ordinal, Indian & International)
+ *  3. "%" <-> "percent" <-> "per cent" (standalone and attached to numbers)
+ * ============================================================================
+ */
+
+const STENO_ABBREVIATION_PHRASE_GROUPS: readonly (readonly string[])[] = [
+  ['mr', 'mister'],
+  ['mrs', 'mistress', 'misses'],
+  ['ms', 'miss'],
+  ['dr', 'doctor'],
+  ['prof', 'professor'],
+  ['govt', 'gov', 'government'],
+  ['dept', 'deptt', 'department'],
+  ['hon', 'honble', 'honourable', 'honorable'],
+  ['sh', 'shri'],
+  ['smt', 'shrimati'],
+  ['pm', 'prime minister'],
+  ['cm', 'chief minister'],
+  ['mp', 'member of parliament'],
+  ['mla', 'member of legislative assembly'],
+  ['mlc', 'member of legislative council'],
+  ['rs', 'inr', 'rupee', 'rupees'],
+  ['no', 'num', 'number'],
+  ['nos', 'numbers'],
+  ['etc', 'et cetera'],
+  ['eg', 'for example'],
+  ['ie', 'that is'],
+  ['vs', 'v', 'versus'],
+  ['ltd', 'limited'],
+  ['pvt', 'private'],
+  ['co', 'company'],
+  ['corp', 'corporation'],
+  ['inc', 'incorporated'],
+  ['st', 'saint', 'street'],
+  ['rd', 'road'],
+  ['approx', 'approximately'],
+  ['min', 'minimum', 'minute', 'minutes'],
+  ['max', 'maximum'],
+  ['avg', 'average'],
+  ['jan', 'january'],
+  ['feb', 'february'],
+  ['mar', 'march'],
+  ['apr', 'april'],
+  ['jun', 'june'],
+  ['jul', 'july'],
+  ['aug', 'august'],
+  ['sep', 'sept', 'september'],
+  ['oct', 'october'],
+  ['nov', 'november'],
+  ['dec', 'december'],
+  ['mon', 'monday'],
+  ['tue', 'tues', 'tuesday'],
+  ['wed', 'wednesday'],
+  ['thu', 'thur', 'thurs', 'thursday'],
+  ['fri', 'friday'],
+  ['sat', 'saturday'],
+  ['sun', 'sunday'],
+  ['yr', 'year'],
+  ['yrs', 'years'],
+  ['km', 'kms', 'kilometer', 'kilometre', 'kilometers', 'kilometres'],
+  ['kg', 'kgs', 'kilogram', 'kilograms'],
+  ['gm', 'gms', 'gram', 'grams', 'gramme', 'grammes'],
+  ['cm', 'cms', 'centimeter', 'centimetre', 'centimeters', 'centimetres'],
+  ['mm', 'millimeter', 'millimetre', 'millimeters', 'millimetres'],
+  ['sec', 'secs', 'second', 'seconds'],
+  ['hr', 'hrs', 'hour', 'hours'],
+  ['tel', 'telephone'],
+  ['info', 'information'],
+  ['fig', 'figs', 'figure', 'figures'],
+  ['ref', 'reference'],
+  ['para', 'paragraph'],
+  ['paras', 'paragraphs'],
+  ['dist', 'distt', 'district'],
+  ['gen', 'general'],
+  ['col', 'colonel'],
+  ['capt', 'captain'],
+  ['maj', 'major'],
+  ['lt', 'lieutenant'],
+  ['supt', 'supdt', 'superintendent'],
+  ['asst', 'assistant'],
+  ['dy', 'dep', 'deputy'],
+  ['jt', 'joint'],
+  ['addl', 'additional'],
+  ['secy', 'secretary'],
+  ['commr', 'commissioner'],
+  ['dir', 'director'],
+  ['mgr', 'manager'],
+  ['eng', 'engg', 'engineering'],
+  ['univ', 'university'],
+  ['assoc', 'association'],
+  ['inst', 'institute', 'institution'],
+  ['natl', 'national'],
+  ['intl', 'international'],
+  ['admin', 'administration', 'administrative'],
+  ['estd', 'established'],
+  ['wef', 'with effect from'],
+  ['viz', 'namely'],
+  ['ok', 'okay'],
+  ['us', 'usa', 'united states', 'united states of america'],
+  ['uk', 'united kingdom'],
+  ['un', 'uno', 'united nations'],
+  ['rbi', 'reserve bank of india'],
+  ['it', 'information technology'],
+  ['gst', 'goods and services tax'],
+  ['gdp', 'gross domestic product'],
+  ['sc', 'supreme court'],
+  ['hc', 'high court'],
+  ['adv', 'advocate'],
+  ['art', 'article'],
+  ['cl', 'clause'],
+  ['ch', 'chap', 'chapter'],
+  ['vol', 'volume'],
+  ['sub', 'subject'],
+  ['reg', 'regarding'],
+  ['recd', 'received'],
+  ['attn', 'attention'],
+  ['temp', 'temporary'],
+  ['perm', 'permanent'],
+  ['std', 'standard'],
+  ['est', 'estimated'],
+  ['asap', 'as soon as possible'],
+  ['aka', 'also known as'],
+  ['dob', 'date of birth'],
+  ['id', 'identification'],
+  ['misc', 'miscellaneous'],
+  ['contd', 'continued'],
+  ['ed', 'edition', 'editor'],
+  ['ex', 'example'],
+  ['hq', 'headquarters'],
+  ['intl', 'international'],
+  ['mg', 'milligram', 'milligrams'],
+  ['ml', 'milliliter', 'millilitre', 'milliliters', 'millilitres'],
+  ['ft', 'foot', 'feet'],
+  ['sq', 'square'],
+  ['sr', 'senior'],
+  ['jr', 'junior'],
+  ['rev', 'reverend'],
+  ['steno', 'stenographer', 'stenography'],
+  ['parl', 'parliament', 'parliamentary'],
+  ['const', 'constitution', 'constitutional'],
+  ['p.m.', 'pm'],
+  ['a.m.', 'am'],
+];
+
+const STENO_SINGLE_ABBR_CANONICAL = new Map<string, string>();
+const STENO_MULTI_ABBR_PHRASES: Array<{ words: string[]; canonical: string }> = [];
+
+for (const group of STENO_ABBREVIATION_PHRASE_GROUPS) {
+  const canonicalId = `__ABBR__${group[group.length - 1].replace(/[^a-z0-9]+/g, '_')}`;
+  for (const variant of group) {
+    const cleaned = variant.toLowerCase().replace(/[^a-z0-9\s]/g, '').replace(/\s+/g, ' ').trim();
+    if (!cleaned) continue;
+    const parts = cleaned.split(' ');
+    if (parts.length > 1) {
+      STENO_MULTI_ABBR_PHRASES.push({ words: parts, canonical: canonicalId });
+    } else if (!STENO_SINGLE_ABBR_CANONICAL.has(parts[0])) {
+      STENO_SINGLE_ABBR_CANONICAL.set(parts[0], canonicalId);
+    }
+  }
+}
+// Match longest multi-word phrases first
+STENO_MULTI_ABBR_PHRASES.sort((a, b) => b.words.length - a.words.length);
+
+const NUMBER_UNITS: Record<string, number> = {
+  zero: 0, nil: 0, oh: 0,
+  one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9,
+  ten: 10, eleven: 11, twelve: 12, thirteen: 13, fourteen: 14, fifteen: 15,
+  sixteen: 16, seventeen: 17, eighteen: 18, nineteen: 19,
+};
+const NUMBER_TENS: Record<string, number> = {
+  twenty: 20, thirty: 30, forty: 40, fourty: 40, fifty: 50,
+  sixty: 60, seventy: 70, eighty: 80, ninety: 90,
+};
+const NUMBER_SCALES: Record<string, number> = {
+  hundred: 100,
+  hundreds: 100,
+  thousand: 1000,
+  thousands: 1000,
+  lakh: 100000,
+  lakhs: 100000,
+  lac: 100000,
+  lacs: 100000,
+  million: 1000000,
+  millions: 1000000,
+  crore: 10000000,
+  crores: 10000000,
+  billion: 1000000000,
+  billions: 1000000000,
+};
+const ORDINAL_WORDS: Record<string, number> = {
+  first: 1, second: 2, third: 3, fourth: 4, fifth: 5, sixth: 6, seventh: 7, eighth: 8, ninth: 9,
+  tenth: 10, eleventh: 11, twelfth: 12, thirteenth: 13, fourteenth: 14, fifteenth: 15,
+  sixteenth: 16, seventeenth: 17, eighteenth: 18, nineteenth: 19,
+  twentieth: 20, thirtieth: 30, fortieth: 40, fiftieth: 50, sixtieth: 60, seventieth: 70, eightieth: 80, ninetieth: 90,
+  hundredth: 100, thousandth: 1000,
+};
+
+function cleanStenoLookupWord(raw: string): string {
+  return String(raw || '')
+    .toLowerCase()
+    .replace(/[\u2018\u2019'`]/g, '')
+    .replace(/^[\p{P}\p{S}]+|[\p{P}\p{S}]+$/gu, '')
+    .replace(/\./g, '')
+    .trim();
+}
+
+function parseNumericDigitsToken(raw: string): { value: string; isOrdinal: boolean; hasPercent: boolean } | null {
+  const trimmed = String(raw || '').trim();
+  const core = trimmed.replace(/^[(\[{"'“‘]+|[)\].,;:!?"'”’]+$/g, '');
+  if (!core) return null;
+  // e.g. "50%", "12.5%", "1,000%"
+  const pctMatch = core.match(/^(\d{1,3}(?:,\d{2,3})*|\d+)(?:\.(\d+))?%$/);
+  if (pctMatch) {
+    const intPart = pctMatch[1].replace(/,/g, '');
+    const decPart = pctMatch[2] ? `.${pctMatch[2].replace(/0+$/, '')}` : '';
+    const normNum = String(Number(intPart)) + (decPart === '.' ? '' : decPart);
+    return { value: normNum, isOrdinal: false, hasPercent: true };
+  }
+  // e.g. "1st", "2nd", "3rd", "21st"
+  const ordMatch = core.match(/^(\d+)(?:st|nd|rd|th)$/i);
+  if (ordMatch) {
+    return { value: String(Number(ordMatch[1])), isOrdinal: true, hasPercent: false };
+  }
+  // e.g. "100", "1,00,000", "12.50"
+  const numMatch = core.match(/^(\d{1,3}(?:,\d{2,3})*|\d+)(?:\.(\d+))?$/);
+  if (numMatch) {
+    const intPart = numMatch[1].replace(/,/g, '');
+    const decPart = numMatch[2] ? `.${numMatch[2].replace(/0+$/, '')}` : '';
+    const normNum = String(Number(intPart)) + (decPart === '.' ? '' : decPart);
+    return { value: normNum, isOrdinal: false, hasPercent: false };
+  }
+  return null;
+}
+
+function isPureNumberWordPart(w: string): boolean {
+  return (
+    Object.prototype.hasOwnProperty.call(NUMBER_UNITS, w) ||
+    Object.prototype.hasOwnProperty.call(NUMBER_TENS, w) ||
+    Object.prototype.hasOwnProperty.call(NUMBER_SCALES, w) ||
+    Object.prototype.hasOwnProperty.call(ORDINAL_WORDS, w)
+  );
+}
+
+/**
+ * Parses a sequence of English number words starting at `startIdx` inside `rawTokens`.
+ * Supports:
+ * - "hundred" / "one hundred" -> 100
+ * - "twenty-five" / "twenty five" -> 25
+ * - "two thousand twenty four" / "two thousand and twenty-four" -> 2024
+ * - "five point five" -> 5.5
+ * - "first" / "twenty-first" -> ordinal 1 / 21
+ * - "25 lakh" / "5 hundred" (mixed digit + scale word) -> 2500000 / 500
+ */
+function consumeNumberSequence(
+  rawTokens: string[],
+  startIdx: number,
+): { consumed: number; value: string; isOrdinal: boolean; hasPercent: boolean } | null {
+  // Expand hyphenated words inside each token when evaluating number words
+  const firstRaw = rawTokens[startIdx] || '';
+  const firstDigit = parseNumericDigitsToken(firstRaw);
+  if (firstDigit) {
+    // Check if followed by a scale word like "5 hundred", "2 lakh", "10 crore"
+    if (!firstDigit.isOrdinal && !firstDigit.hasPercent && startIdx + 1 < rawTokens.length) {
+      const nextWord = cleanStenoLookupWord(rawTokens[startIdx + 1]);
+      const scaleVal = NUMBER_SCALES[nextWord];
+      if (scaleVal && !firstDigit.value.includes('.')) {
+        const combinedVal = Number(firstDigit.value) * scaleVal;
+        return { consumed: 2, value: String(combinedVal), isOrdinal: false, hasPercent: false };
+      }
+    }
+    return { consumed: 1, ...firstDigit };
+  }
+
+  // Try parsing English number words starting at startIdx
+  let idx = startIdx;
+  let total = 0;
+  let current = 0;
+  let consumed = 0;
+  let sawNumber = false;
+  let isOrdinal = false;
+  let decimalPart = '';
+
+  while (idx < rawTokens.length) {
+    const rawTok = rawTokens[idx];
+    const cleaned = cleanStenoLookupWord(rawTok);
+    if (!cleaned) break;
+
+    // Allow "and" only in the middle of a number phrase (e.g. "one hundred and five")
+    if (cleaned === 'and' && sawNumber && idx + 1 < rawTokens.length) {
+      const peekParts = cleanStenoLookupWord(rawTokens[idx + 1]).split('-').filter(Boolean);
+      if (peekParts.length > 0 && peekParts.every(isPureNumberWordPart)) {
+        idx++;
+        continue;
+      }
+      break;
+    }
+
+    // Handle "point" for decimals (e.g. "five point two five")
+    if (cleaned === 'point' && sawNumber && !decimalPart && idx + 1 < rawTokens.length) {
+      let decIdx = idx + 1;
+      let decDigits = '';
+      while (decIdx < rawTokens.length) {
+        const dw = cleanStenoLookupWord(rawTokens[decIdx]);
+        if (Object.prototype.hasOwnProperty.call(NUMBER_UNITS, dw) && NUMBER_UNITS[dw] < 10) {
+          decDigits += String(NUMBER_UNITS[dw]);
+          decIdx++;
+        } else if (/^\d+$/.test(dw)) {
+          decDigits += dw;
+          decIdx++;
+        } else {
+          break;
+        }
+      }
+      if (decDigits) {
+        decimalPart = '.' + decDigits.replace(/0+$/, '');
+        if (decimalPart === '.') decimalPart = '';
+        consumed = decIdx - startIdx;
+        idx = decIdx;
+        break;
+      }
+      break;
+    }
+
+    const subParts = cleaned.split('-').filter(Boolean);
+    if (subParts.length === 0 || !subParts.every(isPureNumberWordPart)) {
+      break;
+    }
+
+    // Avoid merging two independent adjacent unit numbers like "one two" unless part of a compound
+    // (e.g., after a scale or tens is fine, e.g., "twenty five", "two hundred five", "two thousand twenty four")
+    let localAccepted = false;
+    for (const part of subParts) {
+      if (Object.prototype.hasOwnProperty.call(ORDINAL_WORDS, part)) {
+        const ordVal = ORDINAL_WORDS[part];
+        if (ordVal === 100 || ordVal === 1000) {
+          current = (current || 1) * ordVal;
+        } else {
+          current += ordVal;
+        }
+        isOrdinal = true;
+        sawNumber = true;
+        localAccepted = true;
+      } else if (Object.prototype.hasOwnProperty.call(NUMBER_UNITS, part)) {
+        // Don't swallow "a" or separate adjacent small numbers like "five six"
+        if (sawNumber && current > 0 && current < 20) {
+          return { consumed, value: String(total + current) + decimalPart, isOrdinal, hasPercent: false };
+        }
+        current += NUMBER_UNITS[part];
+        sawNumber = true;
+        localAccepted = true;
+      } else if (Object.prototype.hasOwnProperty.call(NUMBER_TENS, part)) {
+        if (sawNumber && current > 0 && current < 100) {
+          return { consumed, value: String(total + current) + decimalPart, isOrdinal, hasPercent: false };
+        }
+        current += NUMBER_TENS[part];
+        sawNumber = true;
+        localAccepted = true;
+      } else if (Object.prototype.hasOwnProperty.call(NUMBER_SCALES, part)) {
+        const scale = NUMBER_SCALES[part];
+        if (scale === 100) {
+          current = (current || 1) * 100;
+        } else {
+          total += (current || 1) * scale;
+          current = 0;
+        }
+        sawNumber = true;
+        localAccepted = true;
+      }
+    }
+
+    if (!localAccepted) break;
+    idx++;
+    consumed = idx - startIdx;
+    // Stop immediately after an ordinal word ("twenty-first") or terminal punctuation on this token
+    if (isOrdinal || /[.,;:!?)]$/.test(rawTok.trim())) break;
+  }
+
+  if (!sawNumber || consumed === 0) return null;
+  return {
+    consumed,
+    value: String(total + current) + decimalPart,
+    isOrdinal,
+    hasPercent: false,
+  };
+}
+
+function isPercentSequenceAt(rawTokens: string[], idx: number): number {
+  if (idx >= rawTokens.length) return 0;
+  const t1Raw = String(rawTokens[idx] || '').trim();
+  const t1Clean = cleanStenoLookupWord(t1Raw);
+  if (t1Raw === '%' || /^[(\[{"']*%(?:[)\].,;:!?"'”’]*)$/.test(t1Raw)) return 1;
+  if (t1Clean === 'percent') return 1;
+  if (t1Clean === 'per' && idx + 1 < rawTokens.length) {
+    const t2Clean = cleanStenoLookupWord(rawTokens[idx + 1]);
+    if (t2Clean === 'cent') return 2;
+  }
+  return 0;
+}
+
+export interface StenoNormalizedToken {
+  raw: string;
+  cleanRaw: string;
+  word: string;
+  stem: string;
+  verbRoot: string;
+  punct: string;
+  isStandalonePunct: boolean;
+  isStenoEquivNormalized?: boolean;
+}
+
+/**
+ * Converts a raw whitespace-separated token array into evaluation tokens.
+ * When `enableStenoEquivalence` is TRUE (Audio & Pitman tabs ONLY):
+ *  - Collapses "per cent" / "percent" / "%" (standalone or attached to numbers like "50%" vs "fifty per cent")
+ *  - Normalizes numbers written as words <-> digits ("100" <-> "hundred" / "one hundred", "1st" <-> "first")
+ *  - Normalizes abbreviations/short forms <-> long forms ("Govt." <-> "Government", "PM" <-> "Prime Minister", "Dr." <-> "Doctor")
+ * When `enableStenoEquivalence` is FALSE (Typing Test), behaves identically to standard strict token parsing.
+ */
+export function buildEvaluationTokens(
+  text: string,
+  punctMode: string,
+  enableStenoEquivalence: boolean,
+  getVerbRootFn?: (w: string) => string,
+): StenoNormalizedToken[] {
+  const rawTokens = String(text || '').trim().split(/\s+/).filter(Boolean);
+  const out: StenoNormalizedToken[] = [];
+
+  const makeStem = (lower: string): string => {
+    if (lower.endsWith('ies') && lower.length > 3) return lower.slice(0, -3) + 'y';
+    if (lower.endsWith('es') && lower.length > 3) return lower.slice(0, -2);
+    if (lower.endsWith('s') && !lower.endsWith('ss') && lower.length > 2) return lower.slice(0, -1);
+    return lower;
+  };
+
+  const extractNonPercentPunct = (rawStr: string, stripPct: boolean): string => {
+    const p = extractTokenPunctuation(rawStr, punctMode);
+    return stripPct ? p.replace(/%/g, '') : p;
+  };
+
+  let idx = 0;
+  while (idx < rawTokens.length) {
+    if (enableStenoEquivalence) {
+      // 1. Check multi-word abbreviation phrases first (e.g. "prime minister" -> "__ABBR__prime_minister")
+      let matchedMultiAbbr: { len: number; canonical: string } | null = null;
+      for (const phrase of STENO_MULTI_ABBR_PHRASES) {
+        if (idx + phrase.words.length > rawTokens.length) continue;
+        let allMatch = true;
+        for (let k = 0; k < phrase.words.length; k++) {
+          if (cleanStenoLookupWord(rawTokens[idx + k]) !== phrase.words[k]) {
+            allMatch = false;
+            break;
+          }
+          // Don't merge across sentence-ending punctuation before the final word of phrase
+          if (k < phrase.words.length - 1 && /[.?!;]$/.test(rawTokens[idx + k].trim())) {
+            allMatch = false;
+            break;
+          }
+        }
+        if (allMatch) {
+          matchedMultiAbbr = { len: phrase.words.length, canonical: phrase.canonical };
+          break;
+        }
+      }
+      if (matchedMultiAbbr) {
+        const slice = rawTokens.slice(idx, idx + matchedMultiAbbr.len);
+        const joinedRaw = slice.join(' ');
+        const lastRaw = slice[slice.length - 1];
+        const punct = extractTokenPunctuation(lastRaw, punctMode);
+        out.push({
+          raw: joinedRaw,
+          cleanRaw: joinedRaw,
+          word: matchedMultiAbbr.canonical,
+          stem: matchedMultiAbbr.canonical,
+          verbRoot: '',
+          punct,
+          isStandalonePunct: false,
+          isStenoEquivNormalized: true,
+        });
+        idx += matchedMultiAbbr.len;
+        continue;
+      }
+
+      // 2. Check number sequence (digits or words) + optional trailing "%" / "percent" / "per cent"
+      const numSeq = consumeNumberSequence(rawTokens, idx);
+      if (numSeq) {
+        let totalConsumed = numSeq.consumed;
+        let hasPct = numSeq.hasPercent;
+        if (!hasPct) {
+          const pctConsumed = isPercentSequenceAt(rawTokens, idx + totalConsumed);
+          if (pctConsumed > 0) {
+            hasPct = true;
+            totalConsumed += pctConsumed;
+          }
+        }
+        const slice = rawTokens.slice(idx, idx + totalConsumed);
+        const joinedRaw = slice.join(' ');
+        const lastRaw = slice[slice.length - 1];
+        const punct = extractNonPercentPunct(lastRaw, hasPct);
+        const canonical = hasPct
+          ? `__NUMPCT__${numSeq.value}`
+          : (numSeq.isOrdinal ? `__ORD__${numSeq.value}` : `__NUM__${numSeq.value}`);
+        out.push({
+          raw: joinedRaw,
+          cleanRaw: joinedRaw,
+          word: canonical,
+          stem: canonical,
+          verbRoot: '',
+          punct,
+          isStandalonePunct: false,
+          isStenoEquivNormalized: true,
+        });
+        idx += totalConsumed;
+        continue;
+      }
+
+      // 3. Check standalone "%" / "percent" / "per cent"
+      const standalonePct = isPercentSequenceAt(rawTokens, idx);
+      if (standalonePct > 0) {
+        const slice = rawTokens.slice(idx, idx + standalonePct);
+        const joinedRaw = slice.join(' ');
+        const lastRaw = slice[slice.length - 1];
+        const punct = extractNonPercentPunct(lastRaw, true);
+        out.push({
+          raw: joinedRaw,
+          cleanRaw: joinedRaw,
+          word: '__PERCENT__',
+          stem: '__PERCENT__',
+          verbRoot: '',
+          punct,
+          isStandalonePunct: false,
+          isStenoEquivNormalized: true,
+        });
+        idx += standalonePct;
+        continue;
+      }
+
+      // 4. Check single-word abbreviation / long-form canonicalization (e.g. "govt." <-> "government", "mr." <-> "mister")
+      const singleTok = rawTokens[idx];
+      const cleanedSingle = cleanStenoLookupWord(singleTok);
+      const singleAbbrCanon = cleanedSingle ? STENO_SINGLE_ABBR_CANONICAL.get(cleanedSingle) : undefined;
+      if (singleAbbrCanon) {
+        // Ignore abbreviation period (e.g. "Mr.", "Dr.", "Govt.", "Rs.", "No.", "Ltd.") when comparing against long form
+        const trailingOnly = singleTok.replace(/^[(\[{"'“‘]+/, '');
+        const hasInternalOrAbbrDot = /^[A-Za-z]{1,6}\.$/.test(trailingOnly) || /^([A-Za-z]\.){2,}$/.test(trailingOnly);
+        const rawForPunct = hasInternalOrAbbrDot ? '' : singleTok;
+        const punct = extractTokenPunctuation(rawForPunct, punctMode);
+        out.push({
+          raw: singleTok,
+          cleanRaw: stripAllTokenPunctuation(singleTok) || singleTok,
+          word: singleAbbrCanon,
+          stem: singleAbbrCanon,
+          verbRoot: '',
+          punct,
+          isStandalonePunct: false,
+          isStenoEquivNormalized: true,
+        });
+        idx += 1;
+        continue;
+      }
+    }
+
+    // Standard strict token parsing (Typing Test or non-special tokens)
+    const token = rawTokens[idx];
+    idx += 1;
+    const cleanRaw = stripAllTokenPunctuation(token);
+    const punct = extractTokenPunctuation(token, punctMode);
+    const isStandalonePunct = !cleanRaw;
+    if (isStandalonePunct && !punct) continue;
+
+    const lower = isStandalonePunct ? `__PUNCT__${punct}` : cleanRaw.toLowerCase();
+    const stem = isStandalonePunct ? lower : makeStem(lower);
+    const verbRoot = isStandalonePunct ? '' : (getVerbRootFn ? getVerbRootFn(lower) : lower);
+
+    out.push({
+      raw: token,
+      cleanRaw: isStandalonePunct ? punct : cleanRaw,
+      word: lower,
+      stem,
+      verbRoot,
+      punct,
+      isStandalonePunct,
+    });
+  }
+
+  return out;
+}
+
+/**
+ * Checks whether two short snippets/words are considered equivalent under Audio & Pitman steno rules
+ * (abbreviations/short-long forms, number words vs digits, per cent vs %).
+ */
+export function areStenoEquivalentExpressions(expectedExpr: string, typedExpr: string): boolean {
+  const a = buildEvaluationTokens(expectedExpr, 'ignore', true);
+  const b = buildEvaluationTokens(typedExpr, 'ignore', true);
+  if (a.length === 0 || a.length !== b.length) return false;
+  return a.every((tok, idx) => tok.word === b[idx].word);
+}
+

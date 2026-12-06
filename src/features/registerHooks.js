@@ -299,8 +299,27 @@ export function registerPortalHooks() {
                         const tTokens = typedText ? typedText.split(/\s+/).filter(Boolean) : [];
                         const tLowerSet = new Set(tTokens.map(w => w.toLowerCase().replace(/[^a-z0-9]/g, '')));
 
-                        // Build Interactive Shorthand Outline Hover Dictionary + Synchronized Audio-to-Word Karaoke Replay strip
-                        const interactiveWordsHtml = oTokens.slice(0, 90).map((word, wIdx) => {
+                        const examLabelLower = String(item.ExamName || item.examName || item.TestTitle || item.Category || item.Type || '').toLowerCase();
+                        const ruleTabLower = String(item.evaluationRules?.tabType || item.tabType || '').toLowerCase();
+                        const isTypingComparison = (
+                            ruleTabLower === 'typingtest' ||
+                            ruleTabLower === 'learningtyping' ||
+                            examLabelLower.includes('typing') ||
+                            examLabelLower.includes('touch-typing') ||
+                            examLabelLower.includes('learning')
+                        ) && !examLabelLower.includes('audio') && !examLabelLower.includes('transcrib') && !examLabelLower.includes('dictation');
+                        const isAudioOrTranscribeComparison = !isTypingComparison && (
+                            ruleTabLower === 'audio' ||
+                            ruleTabLower === 'pitman' ||
+                            examLabelLower.includes('audio') ||
+                            examLabelLower.includes('dictation') ||
+                            examLabelLower.includes('transcrib') ||
+                            examLabelLower.includes('steno') ||
+                            examLabelLower.includes('pitman')
+                        );
+
+                        // Build Interactive Shorthand Outline Hover Dictionary + Synchronized Audio-to-Word Karaoke Replay strip (Audio/Transcribe ONLY)
+                        const interactiveWordsHtml = isAudioOrTranscribeComparison ? oTokens.slice(0, 90).map((word, wIdx) => {
                             const cleanW = word.replace(/[^a-zA-Z0-9\u0900-\u097F'-]/g, '');
                             const safeJsWord = cleanW.replace(/\\/g, '\\\\').replace(/'/g, "\\'");
                             const isMistypedOrOmitted = cleanW && !tLowerSet.has(cleanW.toLowerCase());
@@ -308,13 +327,29 @@ export function registerPortalHooks() {
                                 ? 'background:rgba(225,29,72,0.14); color:#e11d48; border:1px solid rgba(225,29,72,0.4); font-weight:800;'
                                 : 'background:var(--background); color:var(--secondary); border:1px solid var(--border); font-weight:600;';
                             return `<span onmouseenter="showShorthandHoverTooltip(event, '${safeJsWord}', ${wIdx}, ${oTokens.length})" onmouseleave="hideShorthandHoverTooltip()" onclick="jumpDictationAudioToWordTimestamp(${wIdx}, ${oTokens.length}, '${safeJsWord}')" style="display:inline-block; padding:3px 8px; border-radius:7px; font-size:12px; cursor:pointer; transition:all 0.15s; ${tokenStyle}" title="Hover for Pitman/Gregg Outline • Click for Synchronized Audio Replay">${escDiag(word)}</span>`;
-                        }).join(' ');
+                        }).join(' ') : '';
 
-                        const rawPadPhotoUrl = item.shorthandPadPhoto || window.__uploadedShorthandPadPhotoDataUrl || '';
-                        const padPhotoUrl = (typeof window.rpSanitizeUrl === 'function')
+                        const shorthandHoverCardHtml = isAudioOrTranscribeComparison ? `
+                            <div style="background:var(--surface); padding:16px; border-radius:14px; border:1px solid var(--border); display:flex; flex-direction:column; gap:10px;">
+                                <div style="display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px;">
+                                    <span style="font-size:12.5px; font-weight:900; text-transform:uppercase; letter-spacing:0.4px; color:var(--primary);">
+                                        <i class="fa-solid fa-wand-magic-sparkles"></i> Interactive Shorthand Outline Hover Dictionary &amp; Karaoke Audio Replay
+                                    </span>
+                                    <span style="font-size:11px; font-weight:700; color:#059669; background:rgba(16,185,129,0.12); padding:3px 10px; border-radius:999px;">
+                                        Hover any word for Pitman/Gregg SVG • Click any red/missed word to jump Dictation Audio
+                                    </span>
+                                </div>
+                                <div style="display:flex; flex-wrap:wrap; gap:6px; max-height:150px; overflow-y:auto; padding:10px; border-radius:10px; background:var(--background); border:1px solid var(--border);">
+                                    ${interactiveWordsHtml}
+                                </div>
+                            </div>
+                        ` : '';
+
+                        const rawPadPhotoUrl = isAudioOrTranscribeComparison ? (item.shorthandPadPhoto || window.__uploadedShorthandPadPhotoDataUrl || '') : '';
+                        const padPhotoUrl = (rawPadPhotoUrl && typeof window.rpSanitizeUrl === 'function')
                             ? window.rpSanitizeUrl(rawPadPhotoUrl)
                             : (/^(https?:\/\/|\/(?!\/)|blob:|data:image\/(?:png|jpe?g|gif|webp|avif);)/i.test(String(rawPadPhotoUrl).trim()) ? String(rawPadPhotoUrl).trim() : '');
-                        const padReviewBlock = padPhotoUrl ? `
+                        const padReviewBlock = (isAudioOrTranscribeComparison && padPhotoUrl) ? `
                             <div style="background:var(--surface); padding:14px 16px; border-radius:12px; border:1px solid #f59e0b; display:flex; flex-wrap:wrap; align-items:center; gap:14px;">
                                 <img src="${escDiag(padPhotoUrl)}" alt="Shorthand Pad Upload" style="width:110px; height:78px; object-fit:cover; border-radius:8px; border:1px solid var(--border);" />
                                 <div style="flex:1; min-width:200px;">
@@ -346,7 +381,7 @@ export function registerPortalHooks() {
                         const integrityScore = item.proctoringIntegrityScore ?? proctorRep.integrityScore ?? 100;
 
                         const baseWpm = Math.max(15, parseFloat(item.WPM || item.wpm || item.NetSpeed || item.netSpeed || 40));
-                        const slices = (Array.isArray(item.minuteByMinuteSlices) && item.minuteByMinuteSlices.length > 1)
+                        const rawSlices = (Array.isArray(item.minuteByMinuteSlices) && item.minuteByMinuteSlices.length > 1)
                             ? item.minuteByMinuteSlices
                             : (window.__activeTestMinuteSlices && window.__activeTestMinuteSlices.length > 1)
                                 ? window.__activeTestMinuteSlices
@@ -357,47 +392,105 @@ export function registerPortalHooks() {
                                     { minute: 4, wpm: Math.round(baseWpm * 0.94), errors: 3 },
                                     { minute: 5, wpm: Math.round(baseWpm * 0.98), errors: 2 }
                                 ];
+                        const slices = rawSlices.map((s, idx) => ({
+                            minute: Number(s.minute || idx + 1),
+                            wpm: Math.max(0, Math.round(Number(s.wpm) || 0)),
+                            errors: Math.max(0, Math.round(Number(s.errors) || 0))
+                        }));
+                        const peakWpm = Math.max(...slices.map(s => s.wpm), 1);
+                        const minWpmVal = Math.min(...slices.map(s => s.wpm));
+                        const avgWpmVal = Math.round(slices.reduce((acc, s) => acc + s.wpm, 0) / Math.max(1, slices.length));
+                        const totalSliceErrs = slices.reduce((acc, s) => acc + s.errors, 0);
+                        const fatigueDropPct = peakWpm > 0 ? Math.max(0, Math.round(((peakWpm - slices[slices.length - 1].wpm) / peakWpm) * 100)) : 0;
 
-                        const maxWpm = Math.max(60, ...slices.map(s => s.wpm || 0));
+                        // High-clarity responsive SVG coordinate space (640 x 240)
+                        const svgW = 640, svgH = 240;
+                        const padL = 54, padR = 28, padT = 32, padB = 54;
+                        const plotW = svgW - padL - padR;
+                        const plotH = svgH - padT - padB;
+                        const yCeil = Math.max(20, Math.ceil((peakWpm * 1.18) / 10) * 10);
+                        const yTicks = [0, 0.25, 0.5, 0.75, 1].map(f => ({
+                            val: Math.round(yCeil * f),
+                            y: Math.round(padT + plotH - f * plotH)
+                        }));
                         const pts = slices.map((s, idx) => {
-                            const x = 40 + (idx * (420 / Math.max(1, slices.length - 1)));
-                            const y = 110 - Math.min(90, Math.round(((s.wpm || 0) / maxWpm) * 85));
+                            const x = slices.length === 1
+                                ? padL + plotW / 2
+                                : Math.round(padL + (idx * (plotW / (slices.length - 1))));
+                            const y = Math.round(padT + plotH - Math.min(1, s.wpm / yCeil) * plotH);
                             return { x, y, ...s };
                         });
                         const polyPoints = pts.map(p => `${p.x},${p.y}`).join(' ');
+                        const areaPath = pts.length > 0
+                            ? `M ${pts[0].x},${padT + plotH} L ${pts.map(p => `${p.x},${p.y}`).join(' L ')} L ${pts[pts.length - 1].x},${padT + plotH} Z`
+                            : '';
+                        const labelStep = slices.length > 10 ? Math.ceil(slices.length / 8) : 1;
 
                         diagPanel.innerHTML = `
-                            <div style="background:var(--surface); padding:16px; border-radius:14px; border:1px solid var(--border); display:flex; flex-direction:column; gap:10px;">
-                                <div style="display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px;">
-                                    <span style="font-size:12.5px; font-weight:900; text-transform:uppercase; letter-spacing:0.4px; color:var(--primary);">
-                                        <i class="fa-solid fa-wand-magic-sparkles"></i> Interactive Shorthand Outline Hover Dictionary &amp; Karaoke Audio Replay
-                                    </span>
-                                    <span style="font-size:11px; font-weight:700; color:#059669; background:rgba(16,185,129,0.12); padding:3px 10px; border-radius:999px;">
-                                        Hover any word for Pitman/Gregg SVG • Click any red/missed word to jump Dictation Audio
-                                    </span>
-                                </div>
-                                <div style="display:flex; flex-wrap:wrap; gap:6px; max-height:150px; overflow-y:auto; padding:10px; border-radius:10px; background:var(--background); border:1px solid var(--border);">
-                                    ${interactiveWordsHtml}
-                                </div>
-                            </div>
+                            ${shorthandHoverCardHtml}
                             ${padReviewBlock}
-                            <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(min(100%, 340px), 1fr)); gap:14px;">
-                                <div style="background:var(--surface); padding:16px; border-radius:14px; border:1px solid var(--border);">
-                                    <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; margin-bottom:8px;">
-                                        <span style="font-size:12px; font-weight:900; text-transform:uppercase; letter-spacing:0.4px; color:var(--primary);"><i class="fas fa-chart-area"></i> Minute-by-Minute WPM &amp; Fatigue Curve</span>
-                                        <span style="font-size:11px; font-weight:700; color:var(--text-muted);">Speed &amp; Error Spike Telemetry</span>
+                            <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(min(100%, 360px), 1fr)); gap:14px;">
+                                <div style="background:var(--surface); padding:16px; border-radius:14px; border:1px solid var(--border); display:flex; flex-direction:column; gap:10px;">
+                                    <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap;">
+                                        <span style="font-size:12.5px; font-weight:900; text-transform:uppercase; letter-spacing:0.4px; color:var(--primary);"><i class="fas fa-chart-area"></i> Minute-by-Minute WPM &amp; Fatigue Curve</span>
+                                        <div style="display:flex; align-items:center; gap:10px; font-size:11px; font-weight:700; color:var(--text-muted);">
+                                            <span style="display:inline-flex; align-items:center; gap:4px;"><span style="width:9px; height:9px; border-radius:50%; background:#4f46e5; display:inline-block;"></span> WPM Pace</span>
+                                            <span style="display:inline-flex; align-items:center; gap:4px;"><span style="width:9px; height:9px; border-radius:50%; background:#e11d48; display:inline-block;"></span> Error Spike (≥3)</span>
+                                        </div>
                                     </div>
-                                    <svg viewBox="0 0 500 135" style="width:100%; height:140px; display:block;">
-                                        <line x1="35" y1="25" x2="470" y2="25" stroke="var(--border)" stroke-width="1"/>
-                                        <line x1="35" y1="68" x2="470" y2="68" stroke="var(--border)" stroke-width="1"/>
-                                        <line x1="35" y1="110" x2="470" y2="110" stroke="#94a3b8" stroke-width="1.5"/>
-                                        <polyline fill="none" stroke="#4f46e5" stroke-width="3" points="${polyPoints}"/>
-                                        ${pts.map(p => `
-                                            <circle cx="${p.x}" cy="${p.y}" r="4.5" fill="${(p.errors || 0) >= 3 ? '#e11d48' : '#4f46e5'}"/>
-                                            <text x="${p.x}" y="${p.y - 8}" text-anchor="middle" font-size="9.5" font-weight="bold" fill="currentColor">${p.wpm} WPM</text>
-                                            <text x="${p.x}" y="126" text-anchor="middle" font-size="9" fill="#64748b">Min ${p.minute}</text>
-                                        `).join('')}
-                                    </svg>
+                                    <div style="display:grid; grid-template-columns:repeat(4, minmax(0, 1fr)); gap:6px; text-align:center;">
+                                        <div style="background:var(--background); border:1px solid var(--border); border-radius:8px; padding:6px 4px;">
+                                            <div style="font-size:10px; color:var(--text-muted); font-weight:700;">Peak WPM</div>
+                                            <div class="mono-num" style="font-size:13.5px; font-weight:900; color:#10b981;">${peakWpm}</div>
+                                        </div>
+                                        <div style="background:var(--background); border:1px solid var(--border); border-radius:8px; padding:6px 4px;">
+                                            <div style="font-size:10px; color:var(--text-muted); font-weight:700;">Avg WPM</div>
+                                            <div class="mono-num" style="font-size:13.5px; font-weight:900; color:#4f46e5;">${avgWpmVal}</div>
+                                        </div>
+                                        <div style="background:var(--background); border:1px solid var(--border); border-radius:8px; padding:6px 4px;">
+                                            <div style="font-size:10px; color:var(--text-muted); font-weight:700;">Min WPM</div>
+                                            <div class="mono-num" style="font-size:13.5px; font-weight:900; color:#f59e0b;">${minWpmVal}</div>
+                                        </div>
+                                        <div style="background:var(--background); border:1px solid var(--border); border-radius:8px; padding:6px 4px;">
+                                            <div style="font-size:10px; color:var(--text-muted); font-weight:700;">Fatigue Drop</div>
+                                            <div class="mono-num" style="font-size:13.5px; font-weight:900; color:${fatigueDropPct > 15 ? '#e11d48' : '#0284c7'};">${fatigueDropPct}%</div>
+                                        </div>
+                                    </div>
+                                    <div style="width:100%; overflow-x:auto; background:var(--background); border:1px solid var(--border); border-radius:10px; padding:6px 4px;">
+                                        <svg viewBox="0 0 ${svgW} ${svgH}" style="width:100%; min-width:300px; height:auto; min-height:200px; display:block;" role="img" aria-label="Minute by minute WPM and fatigue curve">
+                                            <defs>
+                                                <linearGradient id="rpWpmAreaGrad" x1="0" y1="0" x2="0" y2="1">
+                                                    <stop offset="0%" stop-color="#4f46e5" stop-opacity="0.32"/>
+                                                    <stop offset="100%" stop-color="#4f46e5" stop-opacity="0.02"/>
+                                                </linearGradient>
+                                            </defs>
+                                            ${yTicks.map(t => `
+                                                <line x1="${padL}" y1="${t.y}" x2="${svgW - padR}" y2="${t.y}" stroke="${t.val === 0 ? '#94a3b8' : 'var(--border)'}" stroke-width="${t.val === 0 ? '1.5' : '1'}" stroke-dasharray="${t.val === 0 ? '' : '4,4'}"/>
+                                                <text x="${padL - 8}" y="${t.y + 4}" text-anchor="end" font-size="11" font-weight="700" fill="#64748b">${t.val}</text>
+                                            `).join('')}
+                                            <text x="14" y="${padT + plotH / 2}" text-anchor="middle" font-size="10.5" font-weight="800" fill="#64748b" transform="rotate(-90 14 ${padT + plotH / 2})">WPM</text>
+                                            ${areaPath ? `<path d="${areaPath}" fill="url(#rpWpmAreaGrad)"/>` : ''}
+                                            <polyline fill="none" stroke="#4f46e5" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round" points="${polyPoints}"/>
+                                            ${pts.map((p, idx) => {
+                                                const showLbl = (idx % labelStep === 0) || idx === pts.length - 1;
+                                                const isSpike = (p.errors || 0) >= 3;
+                                                const dotColor = isSpike ? '#e11d48' : '#4f46e5';
+                                                const lblY = p.y <= padT + 18 ? p.y + 18 : p.y - 11;
+                                                return `
+                                                    <circle cx="${p.x}" cy="${p.y}" r="5.5" fill="${dotColor}" stroke="#ffffff" stroke-width="2">
+                                                        <title>Minute ${p.minute}: ${p.wpm} WPM · ${p.errors} error(s)</title>
+                                                    </circle>
+                                                    ${showLbl ? `<text x="${p.x}" y="${lblY}" text-anchor="middle" font-size="11.5" font-weight="800" fill="var(--secondary)">${p.wpm}</text>` : ''}
+                                                    ${showLbl ? `<text x="${p.x}" y="${padT + plotH + 18}" text-anchor="middle" font-size="11" font-weight="700" fill="#64748b">M${p.minute}</text>` : ''}
+                                                    ${showLbl ? `<text x="${p.x}" y="${padT + plotH + 34}" text-anchor="middle" font-size="10" font-weight="800" fill="${isSpike ? '#e11d48' : '#94a3b8'}">${p.errors} err</text>` : ''}
+                                                `;
+                                            }).join('')}
+                                        </svg>
+                                    </div>
+                                    <div style="font-size:11px; color:var(--text-muted); display:flex; justify-content:space-between; flex-wrap:wrap; gap:6px;">
+                                        <span>Total Tracked Intervals: <strong>${slices.length} min</strong></span>
+                                        <span>Errors Logged Across Intervals: <strong>${totalSliceErrs}</strong></span>
+                                    </div>
                                 </div>
                                 <div style="background:var(--surface); padding:16px; border-radius:14px; border:1px solid var(--border); display:flex; flex-direction:column; gap:10px;">
                                     <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap;">
@@ -432,8 +525,22 @@ export function registerPortalHooks() {
       console.warn('[afterComparisonOpen] diagnostics hook warning:', err);
     }
     setTimeout(() => {
-      if (window._currentComparisonItem && typeof injectSideBySideShorthandAnnotationStudio === 'function') {
-        injectSideBySideShorthandAnnotationStudio(window._currentComparisonItem);
+      const compItem = window._currentComparisonItem;
+      const existingPadStudio = document.getElementById('rp-pad-annotation-studio-card');
+      const examStr = String(compItem?.ExamName || compItem?.examName || compItem?.TestTitle || compItem?.Category || compItem?.Type || '').toLowerCase();
+      const tabStr = String(compItem?.evaluationRules?.tabType || compItem?.tabType || '').toLowerCase();
+      const isAudioTranscribeOnly = (
+        tabStr === 'audio' ||
+        examStr.includes('audio') ||
+        examStr.includes('dictation') ||
+        examStr.includes('transcrib')
+      ) && !examStr.includes('typing') && tabStr !== 'typingtest' && tabStr !== 'learningtyping';
+      if (!isAudioTranscribeOnly) {
+        if (existingPadStudio) existingPadStudio.remove();
+        return;
+      }
+      if (compItem && typeof injectSideBySideShorthandAnnotationStudio === 'function') {
+        injectSideBySideShorthandAnnotationStudio(compItem);
       }
     }, 60);
   });

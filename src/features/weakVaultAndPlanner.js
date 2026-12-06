@@ -1384,7 +1384,17 @@ window.renderWeeklyStudyPlanner = function() {
 
 window.__audioAbLoop = { a: null, b: null, active: false };
 
-window.__pyramidDrillState = { active: false, stepIndex: 0, steps: [1.0, 1.125, 1.25, 1.375], labels: ['80 WPM (1.0x)', '90 WPM (1.125x)', '100 WPM (1.25x)', '110 WPM (1.375x)'] };
+window.__pyramidDrillState = {
+        active: false,
+        stepIndex: 0,
+        elapsedPlaySec: 0,
+        lastTickPerfMs: 0,
+        stepIntervalSec: 60,
+        baseWpm: 80,
+        wpmSteps: [80, 90, 100, 110],
+        steps: [1.0, 1.125, 1.25, 1.375],
+        labels: ['80 WPM (1/4)', '90 WPM (2/4)', '100 WPM (3/4)', '110 WPM (4/4)']
+    };
 
 export function getActiveDictationAudioElement() {
         return document.getElementById('stenoshala-dictation-audio')
@@ -1453,15 +1463,46 @@ window.togglePyramidSpeedRampMode = function() {
         const st = window.__pyramidDrillState;
         st.active = !st.active;
         st.stepIndex = 0;
+        st.elapsedPlaySec = 0;
+        st.lastTickPerfMs = 0;
         const lbl = document.getElementById('pyramid-drill-status-label');
+        const btn = document.getElementById('pyramid-drill-toggle-btn');
         const audio = getActiveDictationAudioElement();
+        const wpmSelect = document.getElementById('audio-tab-target-wpm-select');
+        const startWpm = Math.max(40, Math.min(180, parseInt(wpmSelect?.value || String(window.detectedSourceAudioBaseWpm || 80), 10) || 80));
+
         if (st.active) {
-            if (audio) audio.playbackRate = st.steps[0];
-            if (lbl) lbl.textContent = st.labels[0];
-            if (typeof showToast === 'function') showToast('Pyramid Speed-Ramp ON: 80 → 90 → 100 → 110 WPM auto-stepping every 60s!', 'success');
+            st.baseWpm = startWpm;
+            st.wpmSteps = [startWpm, Math.min(220, startWpm + 10), Math.min(220, startWpm + 20), Math.min(220, startWpm + 30)];
+            st.steps = st.wpmSteps.map(w => Number((w / startWpm).toFixed(4)));
+            st.labels = st.wpmSteps.map((w, idx) => `${w} WPM (${idx + 1}/${st.wpmSteps.length})`);
+            st.stepIntervalSec = 60;
+
+            if (typeof window.setSyncedTargetWpmPace === 'function') {
+                window.setSyncedTargetWpmPace(st.wpmSteps[0]);
+            } else if (audio) {
+                audio.playbackRate = st.steps[0];
+            }
+            if (lbl) lbl.textContent = `${st.wpmSteps[0]} WPM (1/4 · +10 in 60s)`;
+            if (btn) {
+                btn.classList.remove('btn-secondary');
+                btn.classList.add('btn-primary');
+            }
+            if (typeof showToast === 'function') {
+                showToast(`Pyramid Speed-Ramp ON: ${st.wpmSteps.join(' → ')} WPM auto-stepping every 60s!`, 'success');
+            }
         } else {
-            if (audio) audio.playbackRate = 1.0;
+            if (typeof window.setSyncedTargetWpmPace === 'function') {
+                window.setSyncedTargetWpmPace(st.baseWpm || 80);
+            } else if (audio) {
+                audio.playbackRate = 1.0;
+            }
             if (lbl) lbl.textContent = 'OFF';
+            if (btn) {
+                btn.classList.remove('btn-primary');
+                btn.classList.add('btn-secondary');
+            }
+            if (typeof showToast === 'function') showToast('Pyramid Speed-Ramp OFF — Speed Restored To Base Pace.', 'info');
         }
     };
 

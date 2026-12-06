@@ -2656,82 +2656,169 @@ export function countMasterPassageStrokes(rawText) {
       return str.length;
     }
 
-export function streamRenderCardsToContainer(container, items, buildCardElementFn, _batchSize = 1) {
+export function streamRenderCardsToContainer(container, items, buildCardElementFn, _batchSize = 16) {
       if (!container) return;
-      const streamToken = String(Date.now()) + '_' + Math.random().toString(36).slice(2, 7);
-      container.dataset.streamToken = streamToken;
-      container.innerHTML = '';
 
-      if (!items || items.length === 0) {
-        container.appendChild(createInlineDataLoadStatusEl(true, false));
+      // Disconnect any previous bottom-load observer on this container
+      if (container._rpBottomObserver) {
+        try { container._rpBottomObserver.disconnect(); } catch (_obsErr) {}
+        container._rpBottomObserver = null;
+      }
+
+      const safeItems = Array.isArray(items) ? items : [];
+      const itemIds = safeItems.map((it, idx) => String(it?.ID || it?.id || it?.Title || it?.title || idx));
+      const newSig = itemIds.join('|');
+      const prevSig = container.dataset.renderedSig || '';
+      const prevCount = parseInt(container.dataset.renderedCount || '0', 10) || 0;
+
+      const buildNodeFromItem = (item, index) => {
+        let cardEl = null;
+        try {
+          cardEl = buildCardElementFn(item, index);
+        } catch (cardErr) {
+          console.error('Error building card for item:', item, cardErr);
+        }
+        if (!cardEl) return null;
+        if (typeof cardEl === 'string') {
+          const tempWrapper = document.createElement('div');
+          tempWrapper.innerHTML = cardEl.trim();
+          const frag = document.createDocumentFragment();
+          while (tempWrapper.firstElementChild) {
+            frag.appendChild(tempWrapper.firstElementChild);
+          }
+          return frag;
+        }
+        return (cardEl instanceof Node) ? cardEl : null;
+      };
+
+      if (safeItems.length === 0) {
+        container.dataset.renderedSig = '';
+        container.dataset.renderedCount = '0';
+        const emptyEl = createInlineDataLoadStatusEl(true, false);
+        container.replaceChildren(emptyEl);
         return;
       }
 
-      const statusEl = createInlineDataLoadStatusEl(true, true);
-      statusEl.dataset.cardStreaming = 'true';
-      statusEl.innerHTML = `<span class="mini-spin"></span> <span>Loading data (0 of ${items.length})...</span>`;
-      container.appendChild(statusEl);
+      // Anti-flicker #1: If exact same list is already rendered, keep DOM completely untouched!
+      if (prevSig && prevSig === newSig && prevCount >= safeItems.length && container.children.length > 0) {
+        const existingStatus = container.querySelector('.inline-data-load-status');
+        if (existingStatus && !window.isPortalDataLoading) {
+          delete existingStatus.dataset.cardStreaming;
+          existingStatus.dataset.endOfList = 'true';
+          existingStatus.className = 'inline-data-load-status done';
+          existingStatus.innerHTML = `<i class="fa-solid fa-circle-check" style="color:var(--text-muted);"></i> <span>Showing All ${safeItems.length} Items</span>`;
+        }
+        return;
+      }
+
+      const streamToken = String(Date.now()) + '_' + Math.random().toString(36).slice(2, 7);
+      container.dataset.streamToken = streamToken;
+
+      // Anti-flicker #2: If new items were simply appended at the bottom of the existing prefix, append ONLY new items without clearing the screen!
+      const isPrefixAppend = Boolean(
+        prevSig &&
+        prevCount > 0 &&
+        safeItems.length > prevCount &&
+        newSig.startsWith(prevSig + '|') &&
+        container.children.length >= prevCount
+      );
 
       let cursor = 0;
-      const renderNextCard = () => {
-        if (container.dataset.streamToken !== streamToken) return;
+      let statusEl = null;
 
-        // Render strictly 1 card at a time for the first 25 cards so each card visibly streams in one-by-one;
-        // for very large catalogs (>40 items), step up slightly after 25 cards so 200+ items finish smoothly without lag.
-        const stepCount = (items.length > 40 && cursor >= 25) ? 3 : 1;
-        const frag = document.createDocumentFragment();
+      if (isPrefixAppend) {
+        cursor = prevCount;
+        statusEl = container.querySelector('.inline-data-load-status');
+        if (!statusEl) {
+          statusEl = createInlineDataLoadStatusEl(true, true);
+          container.appendChild(statusEl);
+        }
+      } else {
+        // Atomic initial batch swap (zero blank-screen flicker!)
+        const initialChunkSize = Math.max(12, Math.min(20, Number(_batchSize) || 16));
+        const initFrag = document.createDocumentFragment();
+        const initEnd = Math.min(safeItems.length, initialChunkSize);
+        for (let i = 0; i < initEnd; i++) {
+          const node = buildNodeFromItem(safeItems[i], i);
+          if (node) initFrag.appendChild(node);
+        }
+        cursor = initEnd;
+        statusEl = createInlineDataLoadStatusEl(true, cursor < safeItems.length);
+        container.replaceChildren(initFrag, statusEl);
+      }
 
-        for (let s = 0; s < stepCount && cursor < items.length; s++) {
-          const i = cursor++;
-          let cardEl = null;
-          try {
-            cardEl = buildCardElementFn(items[i], i);
-          } catch (cardErr) {
-            console.error('Error building card for item:', items[i], cardErr);
-          }
-          if (cardEl) {
-            if (typeof cardEl === 'string') {
-              const tempWrapper = document.createElement('div');
-              tempWrapper.innerHTML = cardEl.trim();
-              while (tempWrapper.firstElementChild) {
-                const elChild = tempWrapper.firstElementChild;
-                elChild.classList.add('rp-stream-card-in');
-                frag.appendChild(elChild);
-              }
-            } else if (cardEl instanceof Node) {
-              if (cardEl.nodeType === 1 && cardEl.classList) {
-                cardEl.classList.add('rp-stream-card-in');
-              }
-              frag.appendChild(cardEl);
-            }
+      container.dataset.renderedSig = newSig;
+      container.dataset.renderedCount = String(cursor);
+
+      const updateBottomStatus = () => {
+        if (!statusEl) return;
+        if (cursor < safeItems.length) {
+          statusEl.dataset.cardStreaming = 'true';
+          statusEl.className = 'inline-data-load-status loading';
+          statusEl.innerHTML = `<span class="mini-spin"></span> <span>Loading More From Bottom (${cursor} of ${safeItems.length})...</span>`;
+        } else {
+          delete statusEl.dataset.cardStreaming;
+          if (window.isPortalDataLoading) {
+            statusEl.className = 'inline-data-load-status loading';
+            statusEl.innerHTML = `<span class="mini-spin"></span> <span>Checking For More Data (${safeItems.length} loaded)...</span>`;
+          } else {
+            statusEl.dataset.endOfList = 'true';
+            statusEl.className = 'inline-data-load-status done';
+            statusEl.innerHTML = `<i class="fa-solid fa-circle-check" style="color:var(--text-muted);"></i> <span>Showing All ${safeItems.length} Items</span>`;
           }
         }
+      };
 
+      const appendBottomBatch = (batchCount = 16) => {
+        if (container.dataset.streamToken !== streamToken) return;
+        if (cursor >= safeItems.length) {
+          updateBottomStatus();
+          return;
+        }
+        const frag = document.createDocumentFragment();
+        const end = Math.min(safeItems.length, cursor + batchCount);
+        for (let i = cursor; i < end; i++) {
+          const node = buildNodeFromItem(safeItems[i], i);
+          if (node) frag.appendChild(node);
+        }
+        cursor = end;
+        container.dataset.renderedCount = String(cursor);
         if (statusEl && statusEl.parentNode === container) {
           container.insertBefore(frag, statusEl);
         } else {
           container.appendChild(frag);
         }
-
-        if (cursor < items.length) {
-          statusEl.dataset.cardStreaming = 'true';
-          statusEl.className = 'inline-data-load-status loading';
-          statusEl.innerHTML = `<span class="mini-spin"></span> <span>Loading data (${cursor} of ${items.length})...</span>`;
-          requestAnimationFrame(renderNextCard);
-        } else {
-          delete statusEl.dataset.cardStreaming;
-          if (window.isPortalDataLoading) {
-            statusEl.className = 'inline-data-load-status loading';
-            statusEl.innerHTML = `<span class="mini-spin"></span> <span>Loading more data (${items.length} loaded)...</span>`;
-          } else {
-            statusEl.dataset.endOfList = 'true';
-            statusEl.className = 'inline-data-load-status done';
-            statusEl.innerHTML = `<i class="fa-solid fa-circle-check" style="color:var(--text-muted);"></i> <span>No more data</span>`;
-          }
+        updateBottomStatus();
+        if (cursor >= safeItems.length && container._rpBottomObserver) {
+          try { container._rpBottomObserver.disconnect(); } catch (_e) {}
+          container._rpBottomObserver = null;
         }
       };
 
-      requestAnimationFrame(renderNextCard);
+      updateBottomStatus();
+
+      if (cursor < safeItems.length) {
+        if (typeof IntersectionObserver !== 'undefined' && statusEl) {
+          const observer = new IntersectionObserver((entries) => {
+            if (container.dataset.streamToken !== streamToken) {
+              observer.disconnect();
+              return;
+            }
+            if (entries.some(en => en.isIntersecting)) {
+              appendBottomBatch(16);
+            }
+          }, { rootMargin: '280px 0px' });
+          observer.observe(statusEl);
+          container._rpBottomObserver = observer;
+        } else {
+          const fallbackStep = () => {
+            if (container.dataset.streamToken !== streamToken || cursor >= safeItems.length) return;
+            appendBottomBatch(16);
+            if (cursor < safeItems.length) setTimeout(fallbackStep, 60);
+          };
+          setTimeout(fallbackStep, 60);
+        }
+      }
     }
 
 export function renderAnnouncements() {

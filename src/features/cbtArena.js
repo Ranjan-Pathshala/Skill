@@ -481,7 +481,7 @@ export function toggleSingleCbtQuestionLanguage() {
       const nextLang = curOverride === 'HI' ? 'EN' : 'HI';
       window.cbtPerQuestionLangOverride[activeCbtQIndex] = nextLang;
       renderCbtQuestion();
-      showToast(`🌐 TCS iON Instant Switcher: Question #${activeCbtQIndex + 1} switched to ${nextLang === 'HI' ? 'Hindi (हिंदी)' : 'English'}`);
+      showToast(`🌐 Instant Language Switcher: Question #${activeCbtQIndex + 1} switched to ${nextLang === 'HI' ? 'Hindi (हिंदी)' : 'English'}`);
     }
 
 export function toggleCbtStrictSectionalLockSimulation() {
@@ -973,7 +973,24 @@ export async function startCbtMockTest(testId, overrideLiveMinutes = null, _skip
       paintCbtTimerDisplay(cbtSecondsLeft, portalState.activeCbtTest.cbtTimerMode === 'sectional');
 
       if (portalState.cbtTimerInterval) clearInterval(portalState.cbtTimerInterval);
-      let lastTickWallMs = Date.now();
+      // Preload & cache active CBT exam locally so the exam succeeds completely offline without clock hangs
+      try {
+        localStorage.setItem('rp_active_cbt_offline_bundle_v1', JSON.stringify({
+          testId: portalState.activeCbtTest?.id || '',
+          title: portalState.activeCbtTest?.title || '',
+          savedAt: Date.now(),
+          questionsCount: Array.isArray(portalState.activeCbtTest?.questions) ? portalState.activeCbtTest.questions.length : 0
+        }));
+      } catch (_cbtCacheErr) {}
+
+      const getMonotonicMs = () => (typeof performance !== 'undefined' && typeof performance.now === 'function') ? performance.now() : Date.now();
+      let lastTickPerfMs = getMonotonicMs();
+      let cbtRemainderMs = 0;
+      const liveEndRemainingAtStartMs = (window.activeScheduledLiveTestEndTime && window.activeScheduledLiveTestEndTime > Date.now())
+        ? (window.activeScheduledLiveTestEndTime - Date.now())
+        : null;
+      const cbtStartPerfMs = lastTickPerfMs;
+
       portalState.cbtTimerInterval = setInterval(() => {
         try {
           if (!window.isCbtExamActive || !portalState.activeCbtTest) {
@@ -981,21 +998,24 @@ export async function startCbtMockTest(testId, overrideLiveMinutes = null, _skip
             portalState.cbtTimerInterval = null;
             return;
           }
-          if (window.__examOfflinePaused) {
-            lastTickWallMs = Date.now();
-            return;
-          }
+
+          const nowPerf = getMonotonicMs();
+          // Strictly monotonic delta immune to OS clock/NTP time changes and offline transitions
+          const deltaMs = Math.max(0, Math.min(5000, nowPerf - lastTickPerfMs));
+          lastTickPerfMs = nowPerf;
+          cbtRemainderMs += deltaMs;
+          if (cbtRemainderMs < 1000) return;
+
+          const elapsedSec = Math.floor(cbtRemainderMs / 1000);
+          cbtRemainderMs -= elapsedSec * 1000;
 
           const nowMs = Date.now();
-          const elapsedSec = Math.max(1, Math.floor((nowMs - lastTickWallMs) / 1000));
-          lastTickWallMs = nowMs;
-
           const liveDeltaSec = portalState.cbtCurrentQuestionEnteredAtMs > 0 ? Math.max(0, Math.round((nowMs - portalState.cbtCurrentQuestionEnteredAtMs) / 1000)) : 0;
           const totalOnQ = (cbtQuestionTimeSpentSecMap[activeCbtQIndex] || 0) + liveDeltaSec;
           const qTimeBadge = document.getElementById('cbt-q-time-spent-badge');
           if (qTimeBadge) qTimeBadge.innerText = `Time on Q: ${totalOnQ}s`;
 
-          if (window.activeScheduledLiveTestEndTime && nowMs >= window.activeScheduledLiveTestEndTime) {
+          if (liveEndRemainingAtStartMs !== null && (nowPerf - cbtStartPerfMs) >= liveEndRemainingAtStartMs) {
             clearInterval(portalState.cbtTimerInterval);
             portalState.cbtTimerInterval = null;
             showToast('⏰ Scheduled Live CBT Exam End Time Reached! Auto-submitting...');
@@ -1012,7 +1032,6 @@ export async function startCbtMockTest(testId, overrideLiveMinutes = null, _skip
             cbtSecondsLeft = cbtSectionTimersMap[curSec];
             paintCbtTimerDisplay(cbtSecondsLeft, true);
 
-            // Live-update the active section's countdown badge inside the section tabs bar
             const secTabBadges = document.querySelectorAll('#cbt-section-tabs [data-cbt-sec-timer]');
             secTabBadges.forEach((badgeEl) => {
               if (badgeEl.getAttribute('data-cbt-sec-timer') === curSec) {
@@ -1052,7 +1071,7 @@ export async function startCbtMockTest(testId, overrideLiveMinutes = null, _skip
         } catch (tickErr) {
           console.warn('CBT timer tick warning:', tickErr);
         }
-      }, 1000);
+      }, 250);
 
       renderCbtSectionsBar();
       renderCbtQuestion();
@@ -1339,15 +1358,7 @@ export function submitCbtExam() {
 
       const examSec = document.getElementById('cbt-active-interface') || document.getElementById('cbt-exam-interface');
       const resSec = document.getElementById('cbt-result-container') || document.getElementById('cbt-result-section');
-      document.body.classList.remove('cbt-exam-fullscreen-lock');
-      if (typeof window.exitImmersiveFullscreenLock === 'function') {
-        window.exitImmersiveFullscreenLock('cbt-exam');
-      }
-      if (typeof window.exitExamNativeFullscreen === 'function') {
-        window.exitExamNativeFullscreen();
-      } else if (document.fullscreenElement && document.exitFullscreen) {
-        document.exitFullscreen().catch(() => {});
-      }
+      // Hide CBT interface FIRST so exitImmersiveFullscreenLock sees stillActive === false and cleanly restores scroll/chrome!
       if (examSec) {
         examSec.style.display = 'none';
         examSec.classList.remove('cbt-fullscreen-active');
@@ -1355,6 +1366,21 @@ export function submitCbtExam() {
       window.isCbtExamActive = false;
       window.activeScheduledLiveTestEndTime = null;
       window.activeScheduledLiveTestObj = null;
+      if (typeof window.stopExamProctoringMonitor === 'function') {
+        try { window.stopExamProctoringMonitor(); } catch (_p) {}
+      }
+      document.body.classList.remove('cbt-exam-fullscreen-lock');
+      if (typeof window.exitImmersiveFullscreenLock === 'function') {
+        window.exitImmersiveFullscreenLock('cbt-exam');
+      }
+      document.documentElement.classList.remove('rp-scroll-locked');
+      document.documentElement.style.overflow = '';
+      document.body.classList.remove('immersive-fullscreen-lock');
+      if (typeof window.exitExamNativeFullscreen === 'function') {
+        window.exitExamNativeFullscreen();
+      } else if (document.fullscreenElement && document.exitFullscreen) {
+        document.exitFullscreen().catch(() => {});
+      }
 
       const safeTestTitle = escapeHtml(portalState.activeCbtTest.title || 'CBT Mock Test');
       if (resSec) {
@@ -1374,10 +1400,10 @@ export function submitCbtExam() {
         } else {
           resSec.innerHTML = `
             <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px; margin-bottom:18px;">
-              <h3 style="margin:0; color:var(--primary);"><i class="fa-solid fa-square-poll-vertical"></i> Testbook CBT Scorecard: ${safeTestTitle}</h3>
+              <h3 style="margin:0; color:var(--primary);"><i class="fa-solid fa-square-poll-vertical"></i> RP Skill CBT Scorecard: ${safeTestTitle}</h3>
               <button class="btn btn-secondary" onclick="exitCbtExam()"><i class="fa-solid fa-arrow-left"></i> Back to CBT Mock Catalog</button>
             </div>
-            <div class="grid-cards" style="grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); margin-bottom: 16px;">
+            <div class="grid-cards rp-cbt-scorecard-kpi-grid" style="grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); margin-bottom: 16px;">
               <div class="stat-card"><div class="stat-label">Net Marks (Pass: ${passingThreshold})</div><div class="stat-value" style="color:var(--primary);">${netScore} / ${maxMarks}</div></div>
               <div class="stat-card"><div class="stat-label">Correct (+${pos})</div><div class="stat-value" style="color:#16a34a;">${correct}</div></div>
               <div class="stat-card"><div class="stat-label">Wrong (-${neg})</div><div class="stat-value" style="color:#dc2626;">${wrong}</div></div>
@@ -1535,34 +1561,65 @@ export function confirmAndExitCbtExam() {
     }
 
 export function exitCbtExam() {
-      if (portalState.cbtTimerInterval) clearInterval(portalState.cbtTimerInterval);
-      if (typeof window.stopExamHallSynth === 'function') window.stopExamHallSynth();
-      window.isCbtExamActive = false;
-      window.activeScheduledLiveTestEndTime = null;
-      window.activeScheduledLiveTestObj = null;
-      document.body.classList.remove('cbt-exam-fullscreen-lock');
-      if (typeof window.exitImmersiveFullscreenLock === 'function') {
-        window.exitImmersiveFullscreenLock('cbt-exam');
-      }
-      if (typeof window.exitExamNativeFullscreen === 'function') {
-        window.exitExamNativeFullscreen();
-      } else if (document.fullscreenElement && document.exitFullscreen) {
-        document.exitFullscreen().catch(() => {});
-      }
-      const examSec = document.getElementById('cbt-active-interface') || document.getElementById('cbt-exam-interface');
-      const resSec = document.getElementById('cbt-result-container') || document.getElementById('cbt-result-section');
-      const catSec = document.getElementById('cbt-catalog-container') || document.getElementById('cbt-catalog-section');
-      if (examSec) {
-        examSec.style.display = 'none';
-        examSec.classList.remove('cbt-fullscreen-active');
-      }
-      if (resSec) resSec.style.display = 'none';
-      if (catSec) catSec.style.display = 'block';
-      logPortalAction('EXIT_CBT_EXAM', 'Exited CBT Exam to CBT Catalog');
-      renderCbtTestCatalog();
-      // Ensure we remain on the CBT Exam tab (Requirement #5)
-      if (portalState.activeTab !== 'cbttest') {
-        navigateTo('cbttest', false, true);
+      try {
+        if (portalState.cbtTimerInterval) {
+          clearInterval(portalState.cbtTimerInterval);
+          portalState.cbtTimerInterval = null;
+        }
+        if (typeof window.stopExamHallSynth === 'function') window.stopExamHallSynth();
+        if (typeof window.stopExamProctoringMonitor === 'function') window.stopExamProctoringMonitor();
+        if (typeof window.clearExamCrashRecoveryDraft === 'function') window.clearExamCrashRecoveryDraft('cbt');
+
+        const instrOverlay = document.getElementById('rp-cbt-ssc-instructions-overlay');
+        if (instrOverlay) instrOverlay.remove();
+
+        // Hide CBT active interface BEFORE releasing immersive fullscreen lock so stillActive evaluates to false!
+        const examSec = document.getElementById('cbt-active-interface') || document.getElementById('cbt-exam-interface');
+        const resSec = document.getElementById('cbt-result-container') || document.getElementById('cbt-result-section');
+        const catSec = document.getElementById('cbt-catalog-container') || document.getElementById('cbt-catalog-section');
+        if (examSec) {
+          examSec.style.display = 'none';
+          examSec.classList.remove('cbt-fullscreen-active');
+        }
+        if (resSec) resSec.style.display = 'none';
+        if (catSec) catSec.style.display = 'block';
+
+        window.isCbtExamActive = false;
+        portalState.activeCbtTest = null;
+        window.activeScheduledLiveTestEndTime = null;
+        window.activeScheduledLiveTestObj = null;
+
+        document.body.classList.remove('cbt-exam-fullscreen-lock');
+        document.body.classList.remove('immersive-fullscreen-lock');
+        document.documentElement.classList.remove('rp-scroll-locked');
+        document.documentElement.style.overflow = '';
+        if (typeof window.exitImmersiveFullscreenLock === 'function') {
+          window.exitImmersiveFullscreenLock('cbt-exam');
+        }
+        if (typeof window.exitExamNativeFullscreen === 'function') {
+          window.exitExamNativeFullscreen();
+        } else if (document.fullscreenElement && document.exitFullscreen) {
+          document.exitFullscreen().catch(() => {});
+        }
+
+        if (typeof logPortalAction === 'function') {
+          logPortalAction('EXIT_CBT_EXAM', 'Exited CBT Exam to CBT Catalog');
+        }
+        try {
+          if (typeof renderCbtTestCatalog === 'function') renderCbtTestCatalog();
+        } catch (catErr) {
+          console.warn('CBT catalog render warning on exit:', catErr);
+        }
+        if (portalState.activeTab !== 'cbttest' && typeof navigateTo === 'function') {
+          navigateTo('cbttest', false, true);
+        }
+      } catch (exitErr) {
+        console.error('CBT exit recovery fallback:', exitErr);
+        window.isCbtExamActive = false;
+        portalState.activeCbtTest = null;
+        document.body.classList.remove('cbt-exam-fullscreen-lock', 'immersive-fullscreen-lock');
+        document.documentElement.classList.remove('rp-scroll-locked');
+        document.documentElement.style.overflow = '';
       }
     }
 
@@ -2346,7 +2403,7 @@ window.launchCustomCbtMistakeMiniQuiz = function(limitCount, sourceType) {
                     optionsHi: optsHi,
                     answer: correctIdx,
                     correctIndex: correctIdx,
-                    explanation: q.explanation || 'Review core concept, rule of elimination, and SSC TCS iON time-saving trick.',
+                    explanation: q.explanation || 'Review core concept, rule of elimination, and RP Skill exam time-saving strategy.',
                     section: q.section || subTopic,
                     subTopic
                 });
