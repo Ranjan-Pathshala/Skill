@@ -874,6 +874,10 @@ export function toggleTypingSplitLayoutMode() {
 }
 
 export function startTypingExam(item, overrideRuleKey = '', overrideRuleObj = null) {
+      if (!item || typeof item !== 'object') {
+        if (typeof showToast === 'function') showToast('Typing passage not found.');
+        return;
+      }
       const liveRuleKey = overrideRuleKey
         || (window.activeScheduledLiveTestObj && (window.activeScheduledLiveTestObj._resolvedEvalRuleKey || window.activeScheduledLiveTestObj.evalRuleKey))
         || '';
@@ -1088,24 +1092,10 @@ export function enableActiveExamScrollbarOnlyMode(scrollTargets = []) {
     }
 window.enableActiveExamScrollbarOnlyMode = enableActiveExamScrollbarOnlyMode;
 
-window.toggleWordsFullscreenMode = function(forceState) {
+window.toggleWordsFullscreenMode = function() {
       const wordsView = document.getElementById('view-words');
-      const btn = document.getElementById('btn-words-fullscreen-toggle');
-      if (!wordsView) return;
-      const shouldEnable = typeof forceState === 'boolean' ? forceState : !wordsView.classList.contains('rp-view-fs-on');
-      wordsView.classList.toggle('rp-view-fs-on', shouldEnable);
-      document.body.classList.toggle('rp-words-fullscreen-active', shouldEnable);
-      if (btn) {
-        btn.innerHTML = shouldEnable
-          ? '<i class="fa-solid fa-compress"></i> Exit Full Screen'
-          : '<i class="fa-solid fa-expand"></i> Full Screen';
-      }
-      if (shouldEnable) {
-        if (typeof window.requestExamNativeFullscreen === 'function') window.requestExamNativeFullscreen(true);
-        if (typeof enterImmersiveFullscreenLock === 'function') enterImmersiveFullscreenLock('words-fullscreen');
-      } else {
-        if (typeof exitImmersiveFullscreenLock === 'function') exitImmersiveFullscreenLock('words-fullscreen');
-      }
+      if (wordsView) wordsView.classList.remove('rp-view-fs-on');
+      document.body.classList.remove('rp-words-fullscreen-active');
     };
 
 export let typingStatusIdleTimeout = null;
@@ -1473,6 +1463,10 @@ export function startPitmanTestById(id) {
     }
 
 export function startPitmanTest(item, overrideRuleKey) {
+      if (!item || typeof item !== 'object') {
+        if (typeof showToast === 'function') showToast('Pitman exercise not found.');
+        return;
+      }
       const perms = checkMaterialAccessPermissions(item.AccessLevel, item);
       if (!perms.canView && !window.activeScheduledLiveTestObj) {
         showToast(`Access Denied: Restricted to ${perms.requiredRoleLabel}.`);
@@ -1531,11 +1525,13 @@ export function startPitmanTest(item, overrideRuleKey) {
       portalState.isTestPaused = false;
       portalState.isTypingTimerStarted = true;
 
-      document.getElementById('test-modal-title').innerText = portalState.currentExamName;
+      const titleEl = document.getElementById('test-modal-title');
+      if (titleEl) titleEl.innerText = portalState.currentExamName;
       configureActiveTestModalChrome('pitman_transcription');
       updateTestSubmitMinTimeLockUI(0);
       
       const mainBody = document.getElementById('test-main-body-container');
+      if (!mainBody) return;
       portalState.testPhotoZoom = 1;
 
       const isUrlStr = (v) => Boolean(v && v !== '-' && (/^https?:\/\/|^data:image\/|^\/|^\./i.test(String(v).trim())));
@@ -1600,7 +1596,9 @@ export function startPitmanTest(item, overrideRuleKey) {
       enableActiveExamScrollbarOnlyMode([pitmanStageEl, pitmanInputEl]);
       const fontSizeBadge = document.getElementById('test-header-font-size-badge');
       if (fontSizeBadge) fontSizeBadge.textContent = initPitmanFontSize + 'px';
-      document.getElementById('active-test-modal').style.display = 'flex'; if (typeof enterImmersiveFullscreenLock === 'function') enterImmersiveFullscreenLock('active-test-modal');
+      const pitmanModalEl = document.getElementById('active-test-modal');
+      if (pitmanModalEl) pitmanModalEl.style.display = 'flex';
+      if (typeof enterImmersiveFullscreenLock === 'function') enterImmersiveFullscreenLock('active-test-modal');
       updateLiveTypingStatusBar('Ready to Type');
       if (typeof renderGlobalWatermark === 'function') {
         renderGlobalWatermark();
@@ -2693,10 +2691,8 @@ export function closeModal() {
   }
 
 export function toggleFullscreen() {
-    if (!document.fullscreenElement) {
-      document.documentElement.requestFullscreen().catch(() => {});
-    } else {
-      if (document.exitFullscreen) document.exitFullscreen().catch(() => {});
+    if (document.fullscreenElement && document.exitFullscreen) {
+      document.exitFullscreen().catch(() => {});
     }
   }
 
@@ -5861,12 +5857,6 @@ window.addEventListener('blur', () => {
         recordProctoringViolation('focus', 'Browser window lost focus');
     });
 
-document.addEventListener('fullscreenchange', () => {
-        if (!document.fullscreenElement) {
-            recordProctoringViolation('fullscreen', 'Exited fullscreen exam mode');
-        }
-    });
-
 window.__activeTestMinuteSlices = [];
 
 export let __minuteSliceInterval = null;
@@ -5915,18 +5905,10 @@ window.startMinuteByMinuteTelemetryTracker = function(getInputTextFn, getMasterT
         }, 15000);
     };
 
-window.toggleElementFullScreenMode = function(elemId, btnEl) {
+window.toggleElementFullScreenMode = function(elemId) {
     const el = document.getElementById(elemId);
-    if (!el) return;
-    const isFull = el.classList.toggle('rp-eval-fullscreen-active');
-    if (btnEl) {
-      btnEl.innerHTML = isFull ? '🗗 Exit Full Screen' : '⛶ Open Evaluation Rule in Full Screen';
-      btnEl.style.background = isFull ? '#dc2626' : 'linear-gradient(135deg, #4f46e5, #0ea5e9)';
-      btnEl.style.color = '#fff';
-    }
-    if (isFull && document.documentElement.requestFullscreen && !document.fullscreenElement) {
-      document.documentElement.requestFullscreen().catch(() => {});
-    } else if (!isFull && document.fullscreenElement && document.exitFullscreen) {
+    if (el) el.classList.remove('rp-eval-fullscreen-active');
+    if (document.fullscreenElement && document.exitFullscreen) {
       document.exitFullscreen().catch(() => {});
     }
   };

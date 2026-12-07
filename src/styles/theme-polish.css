@@ -4473,9 +4473,9 @@
   }
 
   @media (min-width: 769px) {
-    body:not(.rp-native-fs-active) #active-test-modal #active-test-footer-bar,
-    body:not(.rp-native-fs-active) .rp-cbt-bottom-bar {
-      padding-bottom: max(14px, var(--rp-taskbar-safe-bottom, 58px)) !important;
+    #active-test-modal #active-test-footer-bar,
+    .rp-cbt-bottom-bar {
+      padding-bottom: max(10px, env(safe-area-inset-bottom, 0px)) !important;
     }
   }
 

@@ -51,15 +51,14 @@ body.cbt-exam-fullscreen-lock main,
 
 body.cbt-exam-fullscreen-lock #cbt-active-interface {
         position: fixed !important;
-        inset: 0 !important;
-        top: 0 !important;
+        top: var(--rp-vv-top, 0px) !important;
         left: 0 !important;
         right: 0 !important;
-        bottom: 0 !important;
+        bottom: auto !important;
         width: 100% !important;
-        height: 100% !important;
+        height: var(--rp-vvh, 100%) !important;
         max-width: 100% !important;
-        max-height: 100% !important;
+        max-height: var(--rp-vvh, 100%) !important;
         z-index: 99998 !important;
         margin: 0 !important;
         padding: 0 !important;
@@ -95,9 +94,24 @@ body.cbt-exam-fullscreen-lock #cbt-active-interface .cbt-question-stage {
 body.cbt-exam-fullscreen-lock #cbt-active-interface .cbt-question-scroll-body {
         flex: 1 1 0% !important;
         min-height: 0 !important;
+        min-width: 0 !important;
         overflow-y: auto !important;
+        overflow-x: hidden !important;
         overscroll-behavior: contain !important;
         padding-right: 4px !important;
+      }
+
+#cbt-question-text,
+#cbt-options-list {
+        min-width: 0;
+        max-width: 100%;
+        overflow-wrap: anywhere;
+      }
+
+#cbt-question-text img,
+#cbt-options-list img {
+        max-width: 100% !important;
+        height: auto !important;
       }
 
 body.cbt-exam-fullscreen-lock #cbt-active-interface .cbt-palette-aside {
@@ -212,17 +226,11 @@ body.cbt-exam-fullscreen-lock #cbt-active-interface .cbt-palette-aside {
         align-items: center !important;
         gap: 10px !important;
         border-top: 1px solid var(--border) !important;
-        padding: 10px 4px max(8px, env(safe-area-inset-bottom, 0px)) 4px !important;
+        padding: 10px 8px max(10px, env(safe-area-inset-bottom, 0px)) 8px !important;
         margin-top: 6px !important;
         flex-shrink: 0 !important;
         background: var(--surface) !important;
         flex-wrap: wrap !important;
-      }
-
-@media (min-width: 769px) {
-        body:not(.rp-native-fs-active) .rp-cbt-bottom-bar {
-          padding-bottom: max(12px, var(--rp-taskbar-safe-bottom, 54px)) !important;
-        }
       }
 
 .rp-cbt-bar-secondary,
@@ -272,9 +280,9 @@ body.cbt-exam-fullscreen-lock #cbt-active-interface .cbt-palette-aside {
 @media (max-width: 1023px) {
         body.cbt-exam-fullscreen-lock #cbt-active-interface .cbt-palette-aside {
           position: fixed !important;
-          top: 44px !important;
+          top: 0 !important;
           right: 0 !important;
-          bottom: 0 !important;
+          bottom: env(safe-area-inset-bottom, 0px) !important;
           width: min(310px, 86vw) !important;
           max-width: 86vw !important;
           flex: none !important;
@@ -386,7 +394,7 @@ body.cbt-exam-fullscreen-lock #cbt-active-interface .cbt-palette-aside {
         margin: 0 auto !important;
         flex: 1 1 0% !important;
         min-height: 0 !important;
-        height: 100% !important;
+        height: auto !important;
         overflow: hidden !important;
       }
 
@@ -399,6 +407,7 @@ body.cbt-exam-fullscreen-lock #cbt-active-interface .cbt-palette-aside {
 .rp-typing-equal-split > .rp-typing-input-pane {
         height: 100% !important;
         min-height: 0 !important;
+        min-width: 0 !important;
         max-height: none !important;
         overflow: hidden !important;
         display: flex !important;
@@ -409,6 +418,11 @@ body.cbt-exam-fullscreen-lock #cbt-active-interface .cbt-palette-aside {
         padding: 8px 12px !important;
         gap: 6px !important;
         box-sizing: border-box !important;
+      }
+
+.rp-typing-equal-split .rp-typing-pane-head {
+        min-width: 0 !important;
+        max-width: 100% !important;
       }
 
 .rp-typing-equal-split #test-material-passage-text {
@@ -440,13 +454,7 @@ body.cbt-exam-fullscreen-lock #cbt-active-interface .cbt-palette-aside {
         bottom: auto !important;
         flex-shrink: 0 !important;
         z-index: 60 !important;
-        padding-bottom: max(6px, env(safe-area-inset-bottom, 0px)) !important;
-      }
-
-@media (min-width: 769px) {
-        body:not(.rp-native-fs-active) #active-test-modal #active-test-footer-bar {
-          padding-bottom: max(12px, var(--rp-taskbar-safe-bottom, 54px)) !important;
-        }
+        padding-bottom: max(10px, env(safe-area-inset-bottom, 0px)) !important;
       }
 
 @media (max-width: 768px) and (orientation: portrait) {
@@ -520,14 +528,16 @@ body.cbt-exam-fullscreen-lock #cbt-active-interface .cbt-palette-aside {
           grid-template-columns: minmax(0, 1fr) !important;
           grid-template-rows: minmax(0, 1fr) minmax(0, 1fr) !important;
           gap: 6px !important;
-          height: 100% !important;
+          flex: 1 1 0% !important;
+          height: auto !important;
           min-height: 0 !important;
         }
         .rp-typing-equal-split.rp-typing-split-side {
           grid-template-columns: minmax(0, 1.05fr) minmax(0, 0.95fr) !important;
           grid-template-rows: minmax(0, 1fr) !important;
           gap: 8px !important;
-          height: 100% !important;
+          flex: 1 1 0% !important;
+          height: auto !important;
           min-height: 0 !important;
         }
         .rp-typing-equal-split > #test-reference-display,
@@ -1244,13 +1254,14 @@ body.reading-time-fullscreen-lock header,
   .rp-studio-fullscreen-active {
     position: fixed !important;
     inset: 0 !important;
-    width: 100vw !important;
-    height: 100dvh !important;
-    max-width: 100vw !important;
-    max-height: 100dvh !important;
+    width: 100% !important;
+    height: 100% !important;
+    max-width: 100% !important;
+    max-height: 100% !important;
     z-index: 99995 !important;
     background: var(--surface, #ffffff) !important;
     overflow-y: auto !important;
+    overflow-x: hidden !important;
     padding: 20px 28px !important;
     margin: 0 !important;
     border-radius: 0 !important;

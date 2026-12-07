@@ -1129,6 +1129,7 @@ export function applyUserCloudStateFromBackend(cloudState) {
           });
           localStorage.setItem(weakKey, JSON.stringify(Array.from(mergedMap.values()).slice(0, 250)));
           if (typeof window.renderDashboardWeakOutlinesVault === 'function') window.renderDashboardWeakOutlinesVault();
+          if (typeof window.renderDashboardWeeklyErrorTrendSummary === 'function') window.renderDashboardWeeklyErrorTrendSummary(true);
         }
         if (Array.isArray(cloudState.cbtBookmarkedMcqs)) {
           const bmKey = `rp_skill_cbt_saved_mcqs_v1::${scopeUid}`;
@@ -1553,12 +1554,6 @@ onDomReady(() => {
         if (typeof window.__syncRpTaskbarSafePadding === 'function') {
           window.__syncRpTaskbarSafePadding();
         }
-        const fsBtn = document.getElementById('test-fullscreen-toggle-btn');
-        if (fsBtn) {
-          fsBtn.innerHTML = isFs
-            ? '<i class="fa-solid fa-compress"></i> Exit Full Screen'
-            : '<i class="fa-solid fa-expand"></i> Full Screen';
-        }
       };
       document.addEventListener('fullscreenchange', syncFsStatusAndTaskbar);
       document.addEventListener('webkitfullscreenchange', syncFsStatusAndTaskbar);
@@ -1826,7 +1821,19 @@ export async function syncPortalDataInBackground(force = false) {
                 portalState.globalData.history = portalState.allTestHistoryList;
               }
             }
+            if (dashRes.weeklyErrorTrend && typeof dashRes.weeklyErrorTrend === 'object') {
+              portalState.globalData.weeklyErrorTrend = dashRes.weeklyErrorTrend;
+            }
+            if (Array.isArray(dashRes.overallTopWords)) {
+              portalState.globalData.overallTopWords = dashRes.overallTopWords;
+            }
             portalState.globalData._dashboardDataLoadedAtMs = Date.now();
+            if (typeof window.seedWeakVaultFromHistoryOrMaterials === 'function') {
+              try { window.seedWeakVaultFromHistoryOrMaterials(); } catch (e) {}
+            }
+            if (typeof window.renderDashboardWeeklyErrorTrendSummary === 'function') {
+              try { window.renderDashboardWeeklyErrorTrendSummary(); } catch (e) {}
+            }
             if (dashRes.telegramConfig && typeof dashRes.telegramConfig === 'object' && typeof window.hydrateTelegramConfigFromServer === 'function') {
               try { window.hydrateTelegramConfigFromServer(dashRes.telegramConfig); } catch (e) {}
             }

@@ -708,7 +708,8 @@ export function launchLearningEphemeralExercise() {
       const deductCapital = numOrZero(getElVal('ephemeral-deduct-capital'));
       const deductPara = numOrZero(getElVal('ephemeral-deduct-para'));
 
-      document.getElementById('learning-ephemeral-rule-modal').style.display = 'none';
+      const epRuleModalEl = document.getElementById('learning-ephemeral-rule-modal');
+      if (epRuleModalEl) epRuleModalEl.style.display = 'none';
 
       const isCountUp = timerMode === 'countup';
       window.lastOriginTabBeforeTest = 'learningtyping';
@@ -785,7 +786,8 @@ export function launchLearningEphemeralExercise() {
       portalState.isTypingTimerStarted = false;
       portalState.currentPassageFontSize = fontSize;
 
-      document.getElementById('test-modal-title').innerText = portalState.currentExamName;
+      const learningTitleEl = document.getElementById('test-modal-title');
+      if (learningTitleEl) learningTitleEl.innerText = portalState.currentExamName;
       const timerEl = document.getElementById('test-timer');
       if (timerEl) {
         timerEl.innerText = isCountUp ? '⏱️ 00:00 (User Time)' : `${String(portalState.testDurationMinutes).padStart(2, '0')}:00`;
@@ -799,6 +801,7 @@ export function launchLearningEphemeralExercise() {
       portalState.pendingAudioDictationItem = null;
       const isSideLayout = layoutPos === 'left';
       const mainBody = document.getElementById('test-main-body-container');
+      if (!mainBody) return;
       mainBody.classList.add('rp-typing-exam-body');
       mainBody.innerHTML = `
         <div class="rp-typing-equal-split${isSideLayout ? ' rp-typing-split-side' : ''}">
@@ -859,7 +862,9 @@ export function launchLearningEphemeralExercise() {
       }
       const rBanner = document.getElementById('mandatory-reading-phase-banner');
       if (rBanner) { rBanner.classList.add('hidden'); rBanner.style.display = 'none'; }
-      document.getElementById('active-test-modal').style.display = 'flex'; if (typeof enterImmersiveFullscreenLock === 'function') enterImmersiveFullscreenLock('active-test-modal');
+      const learningModalEl = document.getElementById('active-test-modal');
+      if (learningModalEl) learningModalEl.style.display = 'flex';
+      if (typeof enterImmersiveFullscreenLock === 'function') enterImmersiveFullscreenLock('active-test-modal');
       updateLiveTypingStatusBar('Ready - Custom Rule Practice Mode');
       if (isCountUp) {
         startTestTimer(0);

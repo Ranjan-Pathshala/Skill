@@ -507,16 +507,21 @@ window.recordWordsIntoWeakOutlinesVault = function(mistakeItems, sourceLabel, ex
 
 let _weeklyTrendSyncTimer = null;
 let _weeklyTrendFetchedUid = '';
+let _weeklyTrendLastFetchAtMs = 0;
+let _weeklyTrendFetchInFlight = false;
 let _weeklyTrendServerEntries = [];
 let _weeklyTrendActiveStream = 'all';
 
 function _parseItemTimestampMs(item) {
     if (!item || typeof item !== 'object') return 0;
+    const minValidMs = Date.UTC(2020, 0, 1);
     const direct = Number(item.lastMissedAtMs || item.updatedAtMs || 0);
-    if (Number.isFinite(direct) && direct > 0) return direct;
-    if (item.lastMissedAt) {
-        const parsed = Date.parse(String(item.lastMissedAt));
-        if (Number.isFinite(parsed) && parsed > 0) return parsed;
+    if (Number.isFinite(direct) && direct >= minValidMs) return direct;
+    const candidates = [item.lastMissedAt, item.lastSeenAt, item.updatedAt];
+    for (let i = 0; i < candidates.length; i++) {
+        if (!candidates[i]) continue;
+        const parsed = Date.parse(String(candidates[i]));
+        if (Number.isFinite(parsed) && parsed >= minValidMs) return parsed;
     }
     return 0;
 }
@@ -559,6 +564,8 @@ window.resetWeeklyErrorTrendMemoryState = function() {
         _weeklyTrendSyncTimer = null;
     }
     _weeklyTrendFetchedUid = '';
+    _weeklyTrendLastFetchAtMs = 0;
+    _weeklyTrendFetchInFlight = false;
     _weeklyTrendScrubbedEmptyUid = '';
     _weeklyTrendServerEntries = [];
     _weeklyTrendOverallEntries = [];
@@ -641,6 +648,8 @@ window.fetchWeeklyErrorTrendFromBackendOnce = function() {
         const cu = portalState.currentUser || window.currentUser;
         if (!cu) {
             _weeklyTrendFetchedUid = '';
+            _weeklyTrendLastFetchAtMs = 0;
+            _weeklyTrendFetchInFlight = false;
             _weeklyTrendServerEntries = [];
             _weeklyTrendOverallEntries = [];
             return;
@@ -649,37 +658,61 @@ window.fetchWeeklyErrorTrendFromBackendOnce = function() {
         const sessionToken = String(cu.sessionToken || cu.token || '').trim();
         if (!uid || !sessionToken || uid.toUpperCase() === 'GUEST') {
             _weeklyTrendFetchedUid = '';
+            _weeklyTrendLastFetchAtMs = 0;
+            _weeklyTrendFetchInFlight = false;
             _weeklyTrendServerEntries = [];
             _weeklyTrendOverallEntries = [];
             return;
         }
         const lowerUid = uid.toLowerCase();
-        if (_weeklyTrendFetchedUid === lowerUid) return;
+        const nowTs = Date.now();
+        if (_weeklyTrendFetchedUid === lowerUid) {
+            if (_weeklyTrendFetchInFlight) return;
+            const cacheAge = nowTs - _weeklyTrendLastFetchAtMs;
+            const hasOverall = Array.isArray(_weeklyTrendOverallEntries) && _weeklyTrendOverallEntries.length > 0;
+            if ((hasOverall && cacheAge < 60000) || (!hasOverall && cacheAge < 10000)) {
+                return;
+            }
+        } else {
+            _weeklyTrendServerEntries = [];
+            _weeklyTrendOverallEntries = [];
+        }
         _weeklyTrendFetchedUid = lowerUid;
-        _weeklyTrendServerEntries = [];
-        _weeklyTrendOverallEntries = [];
+        _weeklyTrendLastFetchAtMs = nowTs;
+        _weeklyTrendFetchInFlight = true;
+
+        const allowedOwnIds = new Set(
+            [cu.userId, cu.UserID, cu.email, cu.Email]
+                .map(v => String(v || '').trim().toLowerCase())
+                .filter(Boolean)
+        );
 
         const applyTrendData = (data) => {
-            if (_weeklyTrendFetchedUid !== lowerUid || !data || !data.success) return;
+            if (_weeklyTrendFetchedUid !== lowerUid || !data || !data.success) return false;
+            let updated = false;
             const returnedUid = String(data.weeklyErrorTrend?.userId || '').trim().toLowerCase();
-            if (!returnedUid || returnedUid !== lowerUid) return;
-            if (data.weeklyErrorTrend && Array.isArray(data.weeklyErrorTrend.entries)) {
+            if ((!returnedUid || allowedOwnIds.has(returnedUid)) && data.weeklyErrorTrend && Array.isArray(data.weeklyErrorTrend.entries)) {
                 _weeklyTrendServerEntries = data.weeklyErrorTrend.entries;
+                updated = true;
             }
-            if (Array.isArray(data.overallTopWords)) {
-                _weeklyTrendOverallEntries = data.overallTopWords;
+            const incomingOverall = Array.isArray(data.overallTopWords)
+                ? data.overallTopWords
+                : (Array.isArray(data.weeklyErrorTrend?.overallTopWords) ? data.weeklyErrorTrend.overallTopWords : null);
+            if (Array.isArray(incomingOverall) && incomingOverall.length > 0) {
+                _weeklyTrendOverallEntries = incomingOverall;
+                updated = true;
             }
-            if (typeof window.renderDashboardWeeklyErrorTrendSummary === 'function') {
+            if (updated && typeof window.renderDashboardWeeklyErrorTrendSummary === 'function') {
                 window.renderDashboardWeeklyErrorTrendSummary(true);
             }
+            return Boolean(Array.isArray(incomingOverall) && incomingOverall.length > 0);
         };
 
-        if (typeof apiCall === 'function') {
-            apiCall('getWeeklyErrorTrend', { userId: uid, includeOverall: true, _bypassCache: true }, true)
-                .then(applyTrendData)
-                .catch(() => {});
-        } else {
-            fetch(`/api/weekly-error-trend?userId=${encodeURIComponent(uid)}&includeOverall=true&refresh=1`, {
+        const fetchExpressFallback = () => {
+            if (!window.location || !/^https?:$/i.test(window.location.protocol)) {
+                return Promise.resolve(false);
+            }
+            return fetch(`/api/weekly-error-trend?userId=${encodeURIComponent(uid)}&includeOverall=true&refresh=1`, {
                 method: 'GET',
                 headers: {
                     'x-rp-user-id': uid,
@@ -687,10 +720,29 @@ window.fetchWeeklyErrorTrendFromBackendOnce = function() {
                 }
             })
                 .then(r => (r.ok ? r.json() : null))
-                .then(applyTrendData)
-                .catch(() => {});
+                .then(resData => applyTrendData(resData))
+                .catch(() => false);
+        };
+
+        const done = () => {
+            _weeklyTrendFetchInFlight = false;
+        };
+
+        if (typeof apiCall === 'function') {
+            apiCall('getWeeklyErrorTrend', { userId: uid, includeOverall: true, _bypassCache: true }, true)
+                .then(data => {
+                    const gotOverall = applyTrendData(data);
+                    if (!gotOverall) return fetchExpressFallback();
+                    return true;
+                })
+                .catch(() => fetchExpressFallback())
+                .finally(done);
+        } else {
+            fetchExpressFallback().finally(done);
         }
-    } catch (e) {}
+    } catch (e) {
+        _weeklyTrendFetchInFlight = false;
+    }
 };
 
 export function setWeeklyErrorTrendScope(scope) {
@@ -840,7 +892,63 @@ export function renderDashboardWeeklyErrorTrendSummary(skipRemoteFetch = false) 
         }
     };
 
+    // Hydrate any embedded weeklyErrorTrend / overallTopWords delivered inside getDashboardData
+    const gd = portalState.globalData || {};
+    if (gd.weeklyErrorTrend && typeof gd.weeklyErrorTrend === 'object') {
+        const gdUid = String(gd.weeklyErrorTrend.userId || '').trim().toLowerCase();
+        if ((!gdUid || gdUid === currentUid || gdUid === myIdLow) && Array.isArray(gd.weeklyErrorTrend.entries) && gd.weeklyErrorTrend.entries.length > 0) {
+            if (_weeklyTrendFetchedUid !== currentUid || !Array.isArray(_weeklyTrendServerEntries) || _weeklyTrendServerEntries.length === 0) {
+                _weeklyTrendFetchedUid = currentUid;
+                _weeklyTrendServerEntries = gd.weeklyErrorTrend.entries;
+            }
+        }
+    }
+    if (Array.isArray(gd.overallTopWords) && gd.overallTopWords.length > 0) {
+        if (!Array.isArray(_weeklyTrendOverallEntries) || _weeklyTrendOverallEntries.length === 0) {
+            _weeklyTrendFetchedUid = currentUid;
+            _weeklyTrendOverallEntries = gd.overallTopWords;
+        }
+    }
+
     localVault.forEach(item => absorbInto(myMergedMap, item, false, false));
+
+    // Direct personal history transcript fallback if localVault is still empty
+    if (myMergedMap.size === 0 && combinedOwnHistory.length > 0 && typeof window.extractAccurateWeakWordsFromDiff === 'function') {
+        combinedOwnHistory.forEach(rec => {
+            let refText = String(rec.referenceText || rec.ReferenceText || rec.OriginalText || '').trim();
+            let userText = String(rec.userTranscription || rec.UserTranscription || rec.TypedText || '').trim();
+            if ((!refText || refText === '-') && typeof window.getCachedTestAttemptTranscripts === 'function') {
+                try {
+                    const cachedT = window.getCachedTestAttemptTranscripts(rec);
+                    if (cachedT) {
+                        if (!refText || refText === '-') refText = String(cachedT.referenceText || '').trim();
+                        if (!userText || userText === '-') userText = String(cachedT.userTranscription || '').trim();
+                    }
+                } catch (_ce) {}
+            }
+            if (!refText || refText === '-') return;
+            const examLow = String(rec.examName || rec.ExamName || rec.Title || '').toLowerCase();
+            const ruleLow = String(rec.evaluationRules?.tabType || rec.TabType || rec.TestType || rec.Type || '').toLowerCase();
+            const srcTag = (ruleLow.includes('pitman') || examLow.includes('pitman'))
+                ? 'pitman'
+                : ((ruleLow.includes('audio') || ruleLow.includes('dictation') || examLow.includes('audio') || examLow.includes('dictation')) ? 'audio' : 'typing');
+            const recMs = Date.parse(String(rec.date || rec.Date || rec.timestamp || rec.Timestamp || '')) || 0;
+            const { missed } = window.extractAccurateWeakWordsFromDiff(refText, userText);
+            missed.forEach(m => {
+                const clean = normalizeWeakVaultWord(m.word);
+                if (!clean || clean.length < 2) return;
+                absorbInto(myMergedMap, {
+                    word: clean,
+                    count: 1,
+                    sources: [srcTag],
+                    lastMissedAtMs: recMs,
+                    withinLast7Days: recMs > 0 ? ((nowMs - recMs) <= sevenDaysMs) : false,
+                    mastered: false
+                }, false, false);
+            });
+        });
+    }
+
     if (confirmedNoOwnData) {
         if (_weeklyTrendFetchedUid === currentUid && Array.isArray(_weeklyTrendServerEntries) && _weeklyTrendServerEntries.length > 0 && _weeklyTrendScrubbedEmptyUid !== currentUid) {
             _weeklyTrendScrubbedEmptyUid = currentUid;
@@ -850,13 +958,133 @@ export function renderDashboardWeeklyErrorTrendSummary(skipRemoteFetch = false) 
             }
         }
     } else if (_weeklyTrendFetchedUid === currentUid && Array.isArray(_weeklyTrendServerEntries)) {
-        // Server personal trend entries only supplement when Weak Outlines Vault OR own test history exists
-        if (localVault.length > 0 || combinedOwnHistory.length > 0) {
+        if (localVault.length > 0 || combinedOwnHistory.length > 0 || _weeklyTrendServerEntries.length > 0) {
             _weeklyTrendServerEntries.forEach(item => absorbInto(myMergedMap, item, true, false));
         }
     }
-    if (_weeklyTrendFetchedUid === currentUid && Array.isArray(_weeklyTrendOverallEntries)) {
+
+    if (Array.isArray(_weeklyTrendOverallEntries) && _weeklyTrendOverallEntries.length > 0) {
         _weeklyTrendOverallEntries.forEach(item => absorbInto(overallMergedMap, item, true, true));
+    }
+
+    // Client-side student cohort fallback: scan available non-staff student history transcripts and non-staff local student entries
+    const isStaffViewer = isCurrentUserStaffOrMonitor();
+    if (!isStaffViewer && myMergedMap.size > 0) {
+        myMergedMap.forEach(item => {
+            if (!item.mastered) {
+                absorbInto(overallMergedMap, {
+                    word: item.word,
+                    count: item.count,
+                    userCount: 1,
+                    sources: item.sources,
+                    lastMissedAtMs: item.tsMs,
+                    withinLast7Days: item.within7,
+                    isStaffOrMonitor: false
+                }, false, true);
+            }
+        });
+    }
+
+    if (overallMergedMap.size === 0 && typeof window.extractAccurateWeakWordsFromDiff === 'function') {
+        const knownStaffIds = new Set(['admin', 'superadmin', 'guest', '-']);
+        if (isStaffViewer) {
+            if (myIdLow) knownStaffIds.add(myIdLow);
+            if (myEmailLow) knownStaffIds.add(myEmailLow);
+            if (currentUid) knownStaffIds.add(currentUid);
+        }
+        const adminUsersList = Array.isArray(portalState.adminData && portalState.adminData.users) ? portalState.adminData.users : [];
+        adminUsersList.forEach(u => {
+            if (!u || typeof u !== 'object') return;
+            const roleLow = String(u.Role || u.role || '').toLowerCase().trim();
+            const monBatch = String(u.MonitorBatch || u.monitorBatch || '').trim();
+            if (roleLow === 'admin' || roleLow === 'superadmin' || roleLow === 'monitor' || (monBatch && monBatch !== '-')) {
+                const uId = String(u.UserID || u.userId || '').toLowerCase().trim();
+                const uEm = String(u.Email || u.email || '').toLowerCase().trim();
+                if (uId) knownStaffIds.add(uId);
+                if (uEm) knownStaffIds.add(uEm);
+            }
+        });
+
+        const studentHistPool = [
+            ...(Array.isArray(gd.history) ? gd.history : []),
+            ...(Array.isArray(gd.leaderboardHistory) ? gd.leaderboardHistory : []),
+            ...(Array.isArray(portalState.adminData && portalState.adminData.testHistory) ? portalState.adminData.testHistory : [])
+        ];
+        const perStudentFallback = new Map();
+        const seenHistIds = new Set();
+        studentHistPool.forEach(rec => {
+            if (!rec || typeof rec !== 'object') return;
+            const hid = String(rec.HistoryID || rec.historyId || rec.ID || rec.id || '').trim();
+            if (hid && seenHistIds.has(hid)) return;
+            if (hid) seenHistIds.add(hid);
+
+            const rUid = String(rec.UserID || rec.userId || rec.StudentID || rec.studentId || '').toLowerCase().trim();
+            const rRole = String(rec.Role || rec.role || '').toLowerCase().trim();
+            if (!rUid || knownStaffIds.has(rUid) || rRole === 'admin' || rRole === 'superadmin' || rRole === 'monitor') return;
+
+            const rawCbt = rec.isCbtExam ?? rec.IsCbtExam;
+            const examLow = String(rec.examName || rec.ExamName || rec.Title || '').toLowerCase();
+            const isCbt = rawCbt === true || ['true', 'yes', '1'].includes(String(rawCbt || '').trim().toLowerCase()) || examLow.includes('cbt');
+            if (isCbt) return;
+
+            let refText = String(rec.referenceText || rec.ReferenceText || rec.OriginalText || '').trim();
+            let userText = String(rec.userTranscription || rec.UserTranscription || rec.TypedText || '').trim();
+            if ((!refText || refText === '-') && typeof window.getCachedTestAttemptTranscripts === 'function') {
+                try {
+                    const cachedT = window.getCachedTestAttemptTranscripts(rec);
+                    if (cachedT) {
+                        if (!refText || refText === '-') refText = String(cachedT.referenceText || '').trim();
+                        if (!userText || userText === '-') userText = String(cachedT.userTranscription || '').trim();
+                    }
+                } catch (_ce) {}
+            }
+            if (!refText || refText === '-') return;
+
+            const ruleLow = String(rec.evaluationRules?.tabType || rec.TabType || rec.TestType || rec.Type || '').toLowerCase();
+            const srcTag = (ruleLow.includes('pitman') || examLow.includes('pitman'))
+                ? 'pitman'
+                : ((ruleLow.includes('audio') || ruleLow.includes('dictation') || examLow.includes('audio') || examLow.includes('dictation')) ? 'audio' : 'typing');
+            const recMs = Date.parse(String(rec.date || rec.Date || rec.timestamp || rec.Timestamp || '')) || 0;
+            const { missed } = window.extractAccurateWeakWordsFromDiff(refText, userText);
+            if (!perStudentFallback.has(rUid)) perStudentFallback.set(rUid, new Map());
+            const sMap = perStudentFallback.get(rUid);
+            missed.forEach(m => {
+                const clean = normalizeWeakVaultWord(m.word);
+                if (!clean || clean.length < 2) return;
+                const wKey = clean.toLowerCase();
+                const prev = sMap.get(wKey);
+                if (prev) {
+                    prev.count += 1;
+                    prev.tsMs = Math.max(prev.tsMs, recMs);
+                    if (!prev.sources.includes(srcTag)) prev.sources.push(srcTag);
+                } else {
+                    sMap.set(wKey, { word: clean, count: 1, sources: [srcTag], tsMs: recMs });
+                }
+            });
+        });
+
+        const rolledUp = new Map();
+        perStudentFallback.forEach((sMap) => {
+            sMap.forEach((entry, wKey) => {
+                const agg = rolledUp.get(wKey);
+                if (agg) {
+                    agg.count += entry.count;
+                    agg.userCount += 1;
+                    agg.tsMs = Math.max(agg.tsMs, entry.tsMs);
+                    entry.sources.forEach(s => { if (!agg.sources.includes(s)) agg.sources.push(s); });
+                } else {
+                    rolledUp.set(wKey, {
+                        word: entry.word,
+                        count: entry.count,
+                        userCount: 1,
+                        sources: [...entry.sources],
+                        lastMissedAtMs: entry.tsMs,
+                        withinLast7Days: entry.tsMs > 0 ? ((nowMs - entry.tsMs) <= sevenDaysMs) : false
+                    });
+                }
+            });
+        });
+        rolledUp.forEach(item => absorbInto(overallMergedMap, item, false, true));
     }
 
     const filterByStream = (arr) => {
@@ -864,8 +1092,9 @@ export function renderDashboardWeeklyErrorTrendSummary(skipRemoteFetch = false) 
             ? arr
             : arr.filter(item => item.sources.includes(_weeklyTrendActiveStream));
         const unmastered = streamFiltered.filter(x => !x.mastered);
-        const recent = unmastered.filter(x => x.within7);
-        const pool = recent.length > 0 ? recent : unmastered;
+        const baseCandidates = unmastered.length > 0 ? unmastered : streamFiltered;
+        const recent = baseCandidates.filter(x => x.within7);
+        const pool = recent.length > 0 ? recent : baseCandidates;
         pool.sort((a, b) => (b.count - a.count) || ((b.userCount || 0) - (a.userCount || 0)) || ((b.tsMs || 0) - (a.tsMs || 0)));
         return { pool, allStream: streamFiltered, usedFallback: recent.length === 0 && pool.length > 0 };
     };
@@ -877,7 +1106,8 @@ export function renderDashboardWeeklyErrorTrendSummary(skipRemoteFetch = false) 
     if (syncBadge) {
         const myTot = myStats.pool.reduce((s, x) => s + x.count, 0);
         const allWordsCount = overallStats.pool.length;
-        syncBadge.innerHTML = `<i class="fa-solid fa-user-check"></i> Mine: ${myTot} (${myStats.pool.length}w) · Overall: ${allWordsCount}w`;
+        const windowLabel = (myStats.usedFallback || overallStats.usedFallback) ? '7d + All-Time' : 'Last 7d';
+        syncBadge.innerHTML = `<i class="fa-solid fa-user-check"></i> Mine: ${myTot} (${myStats.pool.length}w) · Overall: ${allWordsCount}w · ${windowLabel}`;
     }
 
     const buildRowsHtml = (list, isOverallCol) => {
@@ -917,13 +1147,18 @@ export function renderDashboardWeeklyErrorTrendSummary(skipRemoteFetch = false) 
 
     const myTotalErrs = myStats.pool.reduce((s, x) => s + x.count, 0);
     const overallTotalErrs = overallStats.pool.reduce((s, x) => s + x.count, 0);
-    const isStaffViewer = isCurrentUserStaffOrMonitor();
+    const myWindowBadge = myStats.pool.length > 0
+        ? (myStats.usedFallback ? ' · All-Time' : ' · 7d')
+        : '';
+    const overallWindowBadge = overallStats.pool.length > 0
+        ? (overallStats.usedFallback ? ' · All-Time' : ' · 7d')
+        : '';
 
     const myColumnHtml = `
       <div class="rp-trend-col is-mine">
         <div class="rp-trend-col-head">
           <span><i class="fa-solid fa-user-pen"></i> My Repeated Mistakes</span>
-          <span class="rp-trend-col-meta mono-num">${myStats.pool.length} words · ${myTotalErrs}x</span>
+          <span class="rp-trend-col-meta mono-num">${myStats.pool.length} words · ${myTotalErrs}x${myWindowBadge}</span>
         </div>
         ${myStats.pool.length > 0
             ? `<div class="rp-trend-words-list rp-trend-words-grid">${buildRowsHtml(myStats.pool, false)}</div>`
@@ -936,7 +1171,7 @@ export function renderDashboardWeeklyErrorTrendSummary(skipRemoteFetch = false) 
       <div class="rp-trend-col is-overall">
         <div class="rp-trend-col-head">
           <span><i class="fa-solid fa-users-line"></i> Overall Students Top Mistakes</span>
-          <span class="rp-trend-col-meta mono-num">${overallStats.pool.length} words · ${overallTotalErrs}x</span>
+          <span class="rp-trend-col-meta mono-num">${overallStats.pool.length} words · ${overallTotalErrs}x${overallWindowBadge}</span>
         </div>
         ${overallStats.pool.length > 0
             ? `<div class="rp-trend-words-list rp-trend-words-grid">${buildRowsHtml(overallStats.pool, true)}</div>`
@@ -1121,6 +1356,10 @@ window.syncWeakVaultFromAudioAndPitmanHistory = function() {
             const vault = window.getWeakOutlinesVault();
             let vaultChanged = false;
             let keysChanged = false;
+            if (vault.length === 0 && syncedSet.size > 0) {
+                syncedSet.clear();
+                keysChanged = true;
+            }
 
             const seenRecKey = new Set();
             for (let i = 0; i < ownPool.length; i++) {

@@ -727,7 +727,6 @@ function _openCbtSscInstructionsModal(found, testId, overrideLiveMinutes) {
       });
 
       beginBtn?.addEventListener('click', () => {
-        if (typeof window.requestExamNativeFullscreen === 'function') window.requestExamNativeFullscreen(false);
         const chosen = langPicker && langPicker.value === 'HI' ? 'HI' : 'EN';
         activeCbtLang = chosen;
         const headerLangSel = document.getElementById('cbt-lang-select');
@@ -742,7 +741,6 @@ export async function startCbtMockTest(testId, overrideLiveMinutes = null, _skip
       const tests = getAllAvailableCbtTests();
       const foundRaw = tests.find(t => t.id === testId || t.ID === testId) || tests[0];
       if (!foundRaw) return;
-      if (typeof window.requestExamNativeFullscreen === 'function') window.requestExamNativeFullscreen(false);
       const found = { ...foundRaw };
       // When launched from a Scheduled Live Test with an explicit Evaluation Rule, strictly enforce that rule's exact timer & scoring settings
       const activeLiveObj = window.activeScheduledLiveTestObj || null;
@@ -904,29 +902,10 @@ export async function startCbtMockTest(testId, overrideLiveMinutes = null, _skip
         examSec.classList.add('cbt-fullscreen-active');
       }
       window.toggleCbtFullScreen = function() {
-        if (typeof closeAllDeviceNavMenu === 'function') closeAllDeviceNavMenu(true);
-        document.body.classList.add('cbt-exam-fullscreen-lock');
-        const btn = document.getElementById('cbt-fullscreen-toggle-btn');
-        if (!document.fullscreenElement && document.documentElement.requestFullscreen) {
-          document.documentElement.requestFullscreen().then(() => {
-            if (btn) btn.innerHTML = '<i class="fa-solid fa-compress"></i> Exit Full';
-          }).catch(() => {});
-        } else if (document.fullscreenElement && document.exitFullscreen) {
-          document.exitFullscreen().then(() => {
-            if (btn) btn.innerHTML = '<i class="fa-solid fa-expand"></i> Full Screen';
-          }).catch(() => {});
+        if (document.fullscreenElement && document.exitFullscreen) {
+          document.exitFullscreen().catch(() => {});
         }
       };
-      if (!window.__cbtFsSyncBound) {
-        window.__cbtFsSyncBound = true;
-        document.addEventListener('fullscreenchange', () => {
-          const btn = document.getElementById('cbt-fullscreen-toggle-btn');
-          if (!btn) return;
-          btn.innerHTML = document.fullscreenElement
-            ? '<i class="fa-solid fa-compress"></i> Exit Full'
-            : '<i class="fa-solid fa-expand"></i> Full Screen';
-        });
-      }
       window.toggleCbtHeaderToolsBar = function(forceShow) {
         const drawer = document.getElementById('cbt-header-tools-drawer');
         const btn = document.getElementById('cbt-header-tools-toggle-btn');

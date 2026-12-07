@@ -2260,9 +2260,6 @@ export async function launchScheduledLiveTest(liveTestId) {
         showToast('🛑 This Live Test window has already ended.');
         return;
       }
-      if (typeof window.requestExamNativeFullscreen === 'function') {
-        window.requestExamNativeFullscreen(false);
-      }
 
       const ltCat = normalizeLiveTestCategoryKey(lt.category || lt.type, lt) || 'typingtest';
       const allKnownMats = () => {
@@ -2505,9 +2502,6 @@ export function openReferenceVideoModal(rawUrl, title) {
 
       if (titleElem) titleElem.innerText = (cleanTitle || 'Reference Video') + clipLabelText;
       if (!modal || !viewport) return;
-      if (typeof window.requestExamNativeFullscreen === 'function') {
-        window.requestExamNativeFullscreen(false);
-      }
 
       let url = cleanRawUrl;
       let mediaHtml = '';
@@ -2655,7 +2649,7 @@ window.toggleCompactViewerChrome = function(viewerType, hideBar) {
         if (pill) pill.style.display = hideBar ? 'flex' : 'none';
         const img = document.getElementById('embedded-modal-img');
         if (img && customImageZoomLevel === 1) {
-          img.style.maxHeight = hideBar ? 'calc(100dvh - 14px)' : 'calc(100dvh - 54px)';
+          img.style.maxHeight = hideBar ? 'calc(100% - 8px)' : 'calc(100% - 8px)';
         }
       } else if (viewerType === 'reader') {
         const bar = document.getElementById('reader-modal-top-bar');
@@ -3119,6 +3113,7 @@ export let customImageZoomLevel = 1;
 export function openEmbeddedImageModal(imgUrl, title, accessLevel = 'public', targetBatch = '') {
       const modal = document.getElementById('embedded-image-modal');
       const imgElem = document.getElementById('embedded-modal-img');
+      if (!modal || !imgElem) return;
       const titleElem = document.getElementById('embedded-image-title');
       const dlBtn = document.getElementById('embedded-image-download-btn');
       const rawImgUrl = String(imgUrl || '').trim();
@@ -3153,7 +3148,6 @@ export function openEmbeddedImageModal(imgUrl, title, accessLevel = 'public', ta
       initImageDragAndPan();
 
       if (modal) modal.style.display = 'flex';
-      if (typeof window.requestExamNativeFullscreen === 'function') window.requestExamNativeFullscreen(false);
       enterImmersiveFullscreenLock('image-modal');
       renderGlobalWatermark();
     }
@@ -3412,14 +3406,12 @@ function _detectImageMagicBytes(arr) {
     }
 
 export async function openPdfModal(pdfUrl, title, accessLevel = 'public', targetBatch = '') {
-      if (typeof window.requestExamNativeFullscreen === 'function') {
-        window.requestExamNativeFullscreen(false);
-      }
       abortActivePdfLoading();
       const mySessionId = _rpPdfOpenSessionId;
 
       const modal = document.getElementById('reader-modal');
       const body = document.getElementById('modal-viewport');
+      if (!modal || !body) return;
       const titleEl = document.getElementById('modal-title');
       const docTitle = String(title || 'Protected Study Document').trim();
 
@@ -3529,7 +3521,7 @@ export async function openPdfModal(pdfUrl, title, accessLevel = 'public', target
               <div id="pdf-zoomable-wrapper" style="background: #ffffff; box-shadow: 0 8px 26px rgba(15, 23, 42, 0.12); border: 1px solid #cbd5e1; border-radius: 6px; display: inline-block; margin: 0 auto; position: relative; vertical-align: top;">
                 <canvas id="custom-pdf-canvas" style="display: block; background: #ffffff;"></canvas>
               </div>
-              <div id="custom-pdf-fallback-frame" style="display: none; width: 100%; height: calc(100dvh - 56px); min-height: 480px; margin: 0 auto; background: #ffffff; border-radius: 6px; overflow: hidden; box-shadow: 0 8px 26px rgba(15,23,42,0.1); vertical-align: top;"></div>
+              <div id="custom-pdf-fallback-frame" style="display: none; width: 100%; height: 100%; min-height: 180px; margin: 0 auto; background: #ffffff; border-radius: 6px; overflow: hidden; box-shadow: 0 8px 26px rgba(15,23,42,0.1); vertical-align: top;"></div>
             </div>
           </div>
         `;
@@ -3557,7 +3549,7 @@ export async function openPdfModal(pdfUrl, title, accessLevel = 'public', target
           fallbackEl.style.overflow = 'auto';
           fallbackEl.style.background = '#f8fafc';
           fallbackEl.innerHTML = `
-            <img src="${escapeHtml(imgSrc)}" alt="${escapeHtml(docTitle)}" referrerpolicy="no-referrer" style="max-width: 100%; max-height: calc(100dvh - 80px); object-fit: contain; border-radius: 6px; box-shadow: 0 8px 24px rgba(15,23,42,0.12); background: #ffffff; padding: 6px;" onerror="this.outerHTML='<div style=\\'padding:24px;color:#475569;\\'>Unable to preview this image. Use the Download button above to save it.</div>'" />
+            <img src="${escapeHtml(imgSrc)}" alt="${escapeHtml(docTitle)}" referrerpolicy="no-referrer" style="max-width: 100%; max-height: calc(100% - 12px); object-fit: contain; border-radius: 6px; box-shadow: 0 8px 24px rgba(15,23,42,0.12); background: #ffffff; padding: 6px;" onerror="this.outerHTML='<div style=\\'padding:24px;color:#475569;\\'>Unable to preview this image. Use the Download button above to save it.</div>'" />
           `;
         }
         customPdfTotalPages = 1;
@@ -4095,7 +4087,7 @@ let _customPdfResizeTimer = null;
 
 if (typeof window !== 'undefined' && !window.__rpPdfResizeBound) {
       window.__rpPdfResizeBound = true;
-      window.addEventListener('resize', () => {
+      const schedulePdfViewportRelayout = () => {
         const modal = document.getElementById('reader-modal');
         if (!modal || modal.style.display === 'none') return;
         const pdfWrap = document.getElementById('custom-pdf-scroll-container');
@@ -4108,7 +4100,10 @@ if (typeof window !== 'undefined' && !window.__rpPdfResizeBound) {
             applyFallbackPdfZoomLayout();
           }
         }, 140);
-      });
+      };
+      window.addEventListener('resize', schedulePdfViewportRelayout);
+      document.addEventListener('fullscreenchange', schedulePdfViewportRelayout);
+      document.addEventListener('webkitfullscreenchange', schedulePdfViewportRelayout);
     }
 
 function applyFallbackPdfZoomLayout() {
@@ -4120,7 +4115,7 @@ function applyFallbackPdfZoomLayout() {
       const containerW = (scrollContainer && scrollContainer.clientWidth > 120) ? scrollContainer.clientWidth : (window.innerWidth || 360);
       const containerH = (scrollContainer && scrollContainer.clientHeight > 120) ? scrollContainer.clientHeight : ((window.innerHeight || 640) - topBarH);
       const baseWidth = Math.max(240, containerW - 14);
-      const baseHeight = Math.max(260, containerH - 14);
+      const baseHeight = Math.max(180, containerH - 14);
       const zoomedWidth = Math.round(baseWidth * pdfZoomLevel);
       const zoomedHeight = Math.round(baseHeight * pdfZoomLevel);
 
@@ -7557,7 +7552,6 @@ export function configureActiveTestModalChrome(mode) {
       const timerWrap = document.getElementById('test-timer-pill-wrap');
       const inlineWords = document.getElementById('test-header-inline-words');
       const toolsToggleBtn = document.getElementById('test-tools-drawer-toggle-btn');
-      const fsBtn = document.getElementById('test-fullscreen-toggle-btn');
       const statusBar = document.getElementById('live-typing-status-bar');
       const footerBar = document.getElementById('active-test-footer-bar');
       const hallSoundStatusWrap = document.getElementById('live-status-hall-sound-wrap');
@@ -7590,7 +7584,6 @@ export function configureActiveTestModalChrome(mode) {
           readingBanner.style.display = 'none';
         }
         if (exitBtn) exitBtn.style.display = 'inline-flex';
-        if (fsBtn) fsBtn.style.display = 'none';
       } else {
         // Active Transcription / Pitman / Typing / Learning Test Started:
         // Hide top-header Exit so Submit, Pause & Exit appear ONLY once in the unified bottom bar
@@ -7605,7 +7598,6 @@ export function configureActiveTestModalChrome(mode) {
         if (inlineWords) inlineWords.style.display = 'inline-flex';
         if (toolsToggleBtn) toolsToggleBtn.style.display = 'inline-flex';
         if (layoutToggleBtn) layoutToggleBtn.style.display = isSplitTypingMode ? 'inline-flex' : 'none';
-        if (fsBtn) fsBtn.style.display = 'inline-flex';
         if (footerBar) footerBar.style.display = 'flex';
         if (typeof window.toggleActiveTestToolsBar === 'function') {
           window.toggleActiveTestToolsBar(!isCompactStartMode);
@@ -7743,19 +7735,13 @@ export function openLearningStudioPracticeScreen() {
         showToast('⚠️ No touch-typing lesson uploaded yet. Paste your own practice text or select an uploaded lesson first.');
         return;
       }
-      if (typeof window.requestExamNativeFullscreen === 'function') window.requestExamNativeFullscreen(false);
       if (setupScreen) setupScreen.style.display = 'none';
       if (practiceScreen) {
-        practiceScreen.classList.add('rp-practice-fs-on');
+        practiceScreen.classList.remove('rp-practice-fs-on');
         practiceScreen.style.display = 'flex';
         practiceScreen.scrollTop = 0;
       }
-      document.body.classList.add('rp-learning-practice-active');
-      document.body.classList.remove('laptop-menu-docked');
-      if (typeof window.closeAllDeviceNavMenu === 'function') window.closeAllDeviceNavMenu(true);
-      const fsBtn = document.getElementById('btn-learning-practice-fs');
-      if (fsBtn) fsBtn.innerHTML = '<i class="fa-solid fa-compress"></i> Exit Exam Mode';
-      if (typeof enterImmersiveFullscreenLock === 'function') enterImmersiveFullscreenLock('learning-practice');
+      document.body.classList.remove('rp-learning-practice-active');
       renderLearningKeyboard();
       updateLearningStudioCompleteRules();
       const input = document.getElementById('learning-user-input');
@@ -7771,26 +7757,12 @@ export function openLearningStudioSetupScreen() {
       }
       document.body.classList.remove('rp-learning-practice-active');
       if (setupScreen) setupScreen.style.display = 'flex';
-      const fsBtn = document.getElementById('btn-learning-practice-fs');
-      if (fsBtn) fsBtn.innerHTML = '<i class="fa-solid fa-expand"></i> Full Screen';
-      if (typeof exitImmersiveFullscreenLock === 'function') exitImmersiveFullscreenLock('learning-practice');
     }
 
 export function toggleLearningPracticeFullscreen() {
       const practiceScreen = document.getElementById('learning-studio-screen-practice');
-      const fsBtn = document.getElementById('btn-learning-practice-fs');
-      if (!practiceScreen) return;
-      const isNowFs = practiceScreen.classList.toggle('rp-practice-fs-on');
-      document.body.classList.toggle('rp-learning-practice-active', isNowFs);
-      if (isNowFs) {
-        document.body.classList.remove('laptop-menu-docked');
-        if (typeof window.closeAllDeviceNavMenu === 'function') window.closeAllDeviceNavMenu(true);
-        if (typeof enterImmersiveFullscreenLock === 'function') enterImmersiveFullscreenLock('learning-practice');
-        if (fsBtn) fsBtn.innerHTML = '<i class="fa-solid fa-compress"></i> Exit Exam Mode';
-      } else {
-        if (typeof exitImmersiveFullscreenLock === 'function') exitImmersiveFullscreenLock('learning-practice');
-        if (fsBtn) fsBtn.innerHTML = '<i class="fa-solid fa-expand"></i> Full Screen';
-      }
+      if (practiceScreen) practiceScreen.classList.remove('rp-practice-fs-on');
+      document.body.classList.remove('rp-learning-practice-active');
     }
 
 export function applyCustomTextToLearningStudio() {
@@ -7932,7 +7904,6 @@ export function startAudioDictationTestById(id, overrideItemObj = null) {
         showToast(`Access Denied: Restricted to ${perms.requiredRoleLabel}.`);
         return;
       }
-      if (typeof window.requestExamNativeFullscreen === 'function') window.requestExamNativeFullscreen(false);
       stopAllPortalAudioAndMediaPlayback();
 
       portalState.pendingAudioDictationItem = item;
@@ -8022,6 +7993,7 @@ export function startAudioDictationTestById(id, overrideItemObj = null) {
       updateSyncAudioWpmUI();
 
       const mainBody = document.getElementById('test-main-body-container');
+      if (!mainBody) return;
       mainBody.innerHTML = `
         <div style="display: flex; flex-direction: column; gap: 16px; width: 100%; max-width: 1180px; margin: 0 auto; flex: 1; padding-bottom: 20px;">
           <!-- 5-Second Countdown Live Banner -->
@@ -8393,7 +8365,8 @@ export function startAudioDictationTestById(id, overrideItemObj = null) {
         </div>
       `;
 
-      document.getElementById('active-test-modal').style.display = 'flex';
+      const activeTestModalEl = document.getElementById('active-test-modal');
+      if (activeTestModalEl) activeTestModalEl.style.display = 'flex';
       if (typeof enterImmersiveFullscreenLock === 'function') enterImmersiveFullscreenLock('dictation-room');
       window.resetLiveReadAloudChecker();
 
@@ -9231,7 +9204,6 @@ export function confirmExamAndStartTranscription(overrideRuleKey = '') {
         showToast('No evaluation rule is there');
         return;
       }
-      if (typeof window.requestExamNativeFullscreen === 'function') window.requestExamNativeFullscreen(false);
       closeTranscribeExamSelector();
 
       stopTtsDictationSpeech();
@@ -9354,6 +9326,7 @@ export function confirmExamAndStartTranscription(overrideRuleKey = '') {
 
       // Compact Step 2 Transcription Desk: razor-slim 1-line header + full-screen typing area
       const mainBody = document.getElementById('test-main-body-container');
+      if (!mainBody) return;
       mainBody.innerHTML = `
         <div style="display: flex; flex-direction: column; gap: 6px; width: 100%; max-width: 1280px; margin: 0 auto; flex: 1; min-height: 0;">
           <div id="step2-transcription-meta-banner" style="background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 5px 10px; display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: nowrap; flex-shrink: 0;">
@@ -11071,7 +11044,6 @@ window.openUniversalMediaViewer = function(rawUrl, title, isVideoCourseAudioMode
       showToast('No media link available for this item.');
       return;
     }
-    if (typeof window.requestExamNativeFullscreen === 'function') window.requestExamNativeFullscreen(false);
 
     const modal = document.getElementById('reader-modal');
     const viewport = document.getElementById('modal-viewport');
@@ -11113,6 +11085,7 @@ window.openUniversalMediaViewer = function(rawUrl, title, isVideoCourseAudioMode
     const hasClipWindow = clipCfg.startSec !== null || clipCfg.endSec !== null;
 
     if (isAudioLectureMode) {
+      if (!modal || !viewport) return;
       if (inlineControls) {
         inlineControls.innerHTML = `
           <button type="button" id="vc-audio-toggle-jump-btn" class="rp-viewer-ico-btn" style="width:auto; padding:0 8px; gap:4px; font-size:11px; font-weight:700;" onclick="window.toggleUniversalAudioJumpToolbar()" title="Show / Hide Jump Controls"><i class="fa-solid fa-clock"></i> <span>Jump</span></button>
@@ -11207,7 +11180,7 @@ window.openUniversalMediaViewer = function(rawUrl, title, isVideoCourseAudioMode
           };
         }
       }
-      if (typeof enterImmersiveFullscreenLock === 'function') enterImmersiveFullscreenLock('universal-media');
+      if (typeof enterImmersiveFullscreenLock === 'function') enterImmersiveFullscreenLock('reader-modal');
       if (typeof startUniversalAudioTimeBarSync === 'function') startUniversalAudioTimeBarSync();
       return;
     }

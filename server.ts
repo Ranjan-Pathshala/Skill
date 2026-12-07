@@ -1804,9 +1804,68 @@ async function startServer(): Promise<void> {
   }
 
   const LIVE_TEST_REMINDER_STORE = new Map<string, LiveTestReminderRecord>();
-  const WEEKLY_ERROR_TREND_STORE = new Map<string, { updatedAt: string; updatedAtMs: number; entries: WeeklyErrorWordEntry[]; overallTopWords?: unknown[] }>();
+  const WEEKLY_ERROR_TREND_STORE = new Map<string, { userId: string; isStaffOrMonitor?: boolean; updatedAt: string; updatedAtMs: number; entries: WeeklyErrorWordEntry[]; overallTopWords?: unknown[] }>();
   const MAX_REMINDER_RECORDS = 200;
   const MAX_TREND_USERS = 400;
+
+  const aggregateServerOverallTopWords = (): unknown[] => {
+    const sevenDaysMs = 7 * 24 * 60 * 60 * 1000;
+    const nowMs = Date.now();
+    const byStudent = new Map<string, Map<string, { word: string; count: number; sources: Set<string>; within7: boolean; lastMs: number }>>();
+    for (const [scopedKey, rec] of WEEKLY_ERROR_TREND_STORE.entries()) {
+      if (!rec || rec.isStaffOrMonitor) continue;
+      const uidLow = String(rec.userId || scopedKey.split('::')[0] || '').toLowerCase().trim();
+      if (!uidLow || uidLow === 'guest' || uidLow === 'admin' || uidLow === 'superadmin') continue;
+      let studentWords = byStudent.get(uidLow);
+      if (!studentWords) {
+        studentWords = new Map();
+        byStudent.set(uidLow, studentWords);
+      }
+      for (const ent of rec.entries || []) {
+        if (!ent || ent.mastered || !ent.word) continue;
+        const wLow = ent.word.toLowerCase().trim();
+        if (wLow.length < 2) continue;
+        const cur = studentWords.get(wLow);
+        const cnt = Math.max(1, Number(ent.weeklyCount || 1));
+        const seenMs = Number(ent.lastMissedAtMs || 0);
+        const within7 = Boolean(ent.withinLast7Days || (seenMs > 0 && (nowMs - seenMs) <= sevenDaysMs));
+        if (!cur) {
+          studentWords.set(wLow, { word: ent.word, count: cnt, sources: new Set(ent.sources || ['typing']), within7, lastMs: seenMs });
+        } else {
+          cur.count = Math.max(cur.count, cnt);
+          cur.within7 = cur.within7 || within7;
+          cur.lastMs = Math.max(cur.lastMs, seenMs);
+          (ent.sources || []).forEach(s => cur.sources.add(s));
+        }
+      }
+    }
+    const agg = new Map<string, { word: string; count: number; usersCount: number; sources: Set<string>; withinLast7Days: boolean; lastMs: number }>();
+    for (const studentWords of byStudent.values()) {
+      for (const [wLow, sw] of studentWords.entries()) {
+        const prev = agg.get(wLow);
+        if (!prev) {
+          agg.set(wLow, { word: sw.word, count: sw.count, usersCount: 1, sources: new Set(sw.sources), withinLast7Days: sw.within7, lastMs: sw.lastMs });
+        } else {
+          prev.count += sw.count;
+          prev.usersCount += 1;
+          prev.withinLast7Days = prev.withinLast7Days || sw.within7;
+          prev.lastMs = Math.max(prev.lastMs, sw.lastMs);
+          sw.sources.forEach(s => prev.sources.add(s));
+        }
+      }
+    }
+    return Array.from(agg.values())
+      .map(item => ({
+        word: item.word,
+        count: item.count,
+        usersCount: item.usersCount,
+        sources: item.sources.size ? Array.from(item.sources) : ['typing'],
+        withinLast7Days: item.withinLast7Days,
+        lastSeenAt: item.lastMs > 0 ? new Date(item.lastMs).toISOString() : new Date().toISOString()
+      }))
+      .sort((a, b) => (b.count - a.count) || (b.usersCount - a.usersCount))
+      .slice(0, 25);
+  };
 
   const sanitizeShortText = (val: unknown, maxLen: number): string =>
     String(val ?? '').replace(/[<>]/g, '').replace(/[\u0000-\u001F\u007F]/g, '').trim().slice(0, maxLen);
@@ -1989,11 +2048,12 @@ async function startServer(): Promise<void> {
       }
       const scopedKey = buildScopedUserKey(userId, sessionToken);
       const cached = WEEKLY_ERROR_TREND_STORE.get(scopedKey);
-      if (!bypassCache && cached && (!includeOverall || Array.isArray(cached.overallTopWords)) && (Date.now() - cached.updatedAtMs) < 90000) {
+      const hasCachedOverall = Boolean(cached && Array.isArray(cached.overallTopWords) && cached.overallTopWords.length > 0);
+      if (!bypassCache && cached && (!includeOverall || hasCachedOverall) && (Date.now() - cached.updatedAtMs) < 90000) {
         res.setHeader('Cache-Control', 'no-store');
         res.json({
           success: true,
-          weeklyErrorTrend: { userId, ...cached },
+          weeklyErrorTrend: { userId, updatedAt: cached.updatedAt, entries: cached.entries },
           overallTopWords: cached.overallTopWords || []
         });
         return;
@@ -2003,19 +2063,24 @@ async function startServer(): Promise<void> {
         authUserId: userId,
         authSessionToken: sessionToken,
         includeOverall
-      });
+      }).catch(() => null);
       if (gasRes && gasRes.success && gasRes.weeklyErrorTrend && typeof gasRes.weeklyErrorTrend === 'object') {
-        const trendObj = gasRes.weeklyErrorTrend as { userId?: string; updatedAt?: string; entries?: unknown; overallTopWords?: unknown };
+        const trendObj = gasRes.weeklyErrorTrend as { userId?: string; isStaffOrMonitor?: boolean; updatedAt?: string; entries?: unknown; overallTopWords?: unknown };
         const returnedUid = String(trendObj.userId || '').trim().toLowerCase();
         if (returnedUid && returnedUid !== userId.toLowerCase()) {
           res.status(403).json({ success: false, message: 'User mismatch on weekly error trend.' });
           return;
         }
         const cleanEntries = sanitizeTrendEntries(trendObj.entries);
-        const rawOverall = Array.isArray(gasRes.overallTopWords)
+        let rawOverall = Array.isArray(gasRes.overallTopWords)
           ? gasRes.overallTopWords
           : (Array.isArray(trendObj.overallTopWords) ? trendObj.overallTopWords : []);
+        if (includeOverall && rawOverall.length === 0) {
+          rawOverall = aggregateServerOverallTopWords();
+        }
         const snap = {
+          userId,
+          isStaffOrMonitor: Boolean(trendObj.isStaffOrMonitor),
           updatedAt: String(trendObj.updatedAt || new Date().toISOString()),
           updatedAtMs: Date.now(),
           entries: cleanEntries,
@@ -2034,11 +2099,12 @@ async function startServer(): Promise<void> {
         });
         return;
       }
+      const fallbackOverall = includeOverall ? aggregateServerOverallTopWords() : [];
       res.setHeader('Cache-Control', 'no-store');
       res.json({
         success: true,
-        weeklyErrorTrend: { userId, updatedAt: new Date().toISOString(), entries: [] },
-        overallTopWords: []
+        weeklyErrorTrend: { userId, updatedAt: cached?.updatedAt || new Date().toISOString(), entries: cached?.entries || [] },
+        overallTopWords: fallbackOverall
       });
     } catch {
       res.status(500).json({ success: false, message: 'Unable to fetch weekly error trend.' });
@@ -2061,14 +2127,19 @@ async function startServer(): Promise<void> {
       for (const existingKey of Array.from(WEEKLY_ERROR_TREND_STORE.keys())) {
         if (existingKey.startsWith(userPrefix) && existingKey !== scopedKey) {
           WEEKLY_ERROR_TREND_STORE.delete(existingKey);
+        } else if (!isStaffOrMonitor) {
+          const otherRec = WEEKLY_ERROR_TREND_STORE.get(existingKey);
+          if (otherRec) otherRec.overallTopWords = undefined;
         }
       }
       const prevCached = WEEKLY_ERROR_TREND_STORE.get(scopedKey);
       const snap = {
+        userId,
+        isStaffOrMonitor,
         updatedAt: new Date().toISOString(),
         updatedAtMs: Date.now(),
         entries,
-        overallTopWords: prevCached?.overallTopWords
+        overallTopWords: isStaffOrMonitor ? prevCached?.overallTopWords : undefined
       };
       if (WEEKLY_ERROR_TREND_STORE.size >= MAX_TREND_USERS) {
         const oldest = WEEKLY_ERROR_TREND_STORE.keys().next().value;
@@ -2086,7 +2157,7 @@ async function startServer(): Promise<void> {
       }).catch(() => null);
 
       res.setHeader('Cache-Control', 'no-store');
-      res.json({ success: true, weeklyErrorTrend: { userId, ...snap } });
+      res.json({ success: true, weeklyErrorTrend: { userId, updatedAt: snap.updatedAt, entries } });
     } catch {
       res.status(500).json({ success: false, message: 'Unable to save weekly error trend.' });
     }

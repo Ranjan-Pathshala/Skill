@@ -4974,7 +4974,20 @@ function handleGetDashboardData(payload) {
     banner: banner,
     dashboardCustomBanner: dashboardCustomBanner,
     maintenance: maintenance,
-    telegramConfig: telegramConfig
+    telegramConfig: telegramConfig,
+    weeklyErrorTrend: (function() {
+      try {
+        if (!targetUserId || String(targetUserId).toUpperCase() === 'GUEST') return null;
+        var trendRes = handleGetWeeklyErrorTrend({ userId: targetUserId, includeOverall: true });
+        return (trendRes && trendRes.weeklyErrorTrend) ? trendRes.weeklyErrorTrend : null;
+      } catch (_tErr) { return null; }
+    })(),
+    overallTopWords: (function() {
+      try {
+        var trendResOv = handleGetWeeklyErrorTrend({ userId: targetUserId || 'STUDENT', includeOverall: true });
+        return (trendResOv && Array.isArray(trendResOv.overallTopWords)) ? trendResOv.overallTopWords : [];
+      } catch (_oErr) { return []; }
+    })()
   };
 }
 
@@ -15817,33 +15830,184 @@ function handleGetWeeklyErrorTrend(payload) {
   var overallTopWords = [];
   if (payload.includeOverall !== false) {
     try {
-      var allProps = (props || PropertiesService.getScriptProperties()).getProperties() || {};
-      var wordAgg = {};
       var sevenDaysAgoMs = Date.now() - (7 * 86400000);
+      var minValidYearMs = Date.UTC(2020, 0, 1);
+      var perStudentWordMap = {};
+
+      var isExcludedStaffKey = function(rawId) {
+        var low = String(rawId || '').toLowerCase().trim();
+        if (!low || low === '-' || low === 'guest' || low === 'admin' || low === 'superadmin') return true;
+        return Boolean(staffOrMonitorSet[low]);
+      };
+
+      var parseModernTimeMs = function(val, fallbackMs) {
+        if (typeof val === 'number' && !isNaN(val) && val >= minValidYearMs) return val;
+        if (val !== undefined && val !== null && val !== '' && val !== '-') {
+          var asNum = Number(val);
+          if (!isNaN(asNum) && asNum >= minValidYearMs) return asNum;
+          var parsed = new Date(String(val)).getTime();
+          if (!isNaN(parsed) && parsed >= minValidYearMs) return parsed;
+        }
+        return (typeof fallbackMs === 'number' && !isNaN(fallbackMs) && fallbackMs >= minValidYearMs) ? fallbackMs : 0;
+      };
+
+      var absorbStudentWord = function(studentUidLow, wordRaw, cntRaw, srcsList, within7Hint, seenMsRaw) {
+        var cleanWord = String(wordRaw || '').replace(/[<>]/g, '').trim();
+        var wLow = cleanWord.toLowerCase();
+        if (!wLow || wLow === '-' || wLow.length < 2) return;
+        var cnt = Math.max(1, parseInt(cntRaw || 1, 10) || 1);
+        if (!perStudentWordMap[studentUidLow]) perStudentWordMap[studentUidLow] = {};
+        var existing = perStudentWordMap[studentUidLow][wLow];
+        if (!existing) {
+          existing = {
+            word: cleanWord,
+            count: cnt,
+            sourcesMap: {},
+            withinLast7Days: Boolean(within7Hint),
+            lastSeenAtMs: seenMsRaw > 0 ? seenMsRaw : 0
+          };
+          perStudentWordMap[studentUidLow][wLow] = existing;
+        } else {
+          if (cnt > existing.count) existing.count = cnt;
+          if (within7Hint) existing.withinLast7Days = true;
+          if (seenMsRaw > existing.lastSeenAtMs) existing.lastSeenAtMs = seenMsRaw;
+        }
+        if (seenMsRaw >= sevenDaysAgoMs) existing.withinLast7Days = true;
+        var list = Array.isArray(srcsList) ? srcsList : ['audio'];
+        for (var li = 0; li < list.length; li++) {
+          var sc = String(list[li] || '').toLowerCase().trim();
+          if (sc === 'audio' || sc === 'pitman' || sc === 'typing') existing.sourcesMap[sc] = true;
+        }
+      };
+
+      // Source A: ScriptProperties per-student weekly error cache
+      var allProps = (props || PropertiesService.getScriptProperties()).getProperties() || {};
       var propKeys = Object.keys(allProps);
-      var scanned = 0;
-      for (var pk = 0; pk < propKeys.length && scanned < 350; pk++) {
+      var scannedProps = 0;
+      for (var pk = 0; pk < propKeys.length && scannedProps < 500; pk++) {
         var key = propKeys[pk];
         if (key.indexOf('RP_WEEKLY_ERR_V1::') !== 0) continue;
         var keyOwnerLow = key.slice('RP_WEEKLY_ERR_V1::'.length).toLowerCase().trim();
-        if (!keyOwnerLow || staffOrMonitorSet[keyOwnerLow]) continue;
-        scanned++;
+        if (isExcludedStaffKey(keyOwnerLow)) continue;
+        scannedProps++;
         var userRec = null;
         try { userRec = JSON.parse(allProps[key]); } catch (_pe) { continue; }
         if (!userRec || !Array.isArray(userRec.entries) || userRec.entries.length === 0) continue;
-        var recUidLow = String(userRec.userId || '').toLowerCase().trim();
-        if (!recUidLow || recUidLow !== keyOwnerLow) continue;
-        if (userRec.isStaffOrMonitor === true || staffOrMonitorSet[recUidLow]) continue;
-        var seenInThisUser = {};
+        var recUidLow = String(userRec.userId || '').toLowerCase().trim() || keyOwnerLow;
+        if (recUidLow !== keyOwnerLow) continue;
+        if (userRec.isStaffOrMonitor === true || isExcludedStaffKey(recUidLow)) continue;
+        var recUpdatedMs = parseModernTimeMs(userRec.updatedAtMs, parseModernTimeMs(userRec.updatedAt, 0));
         for (var ei = 0; ei < userRec.entries.length; ei++) {
           var ent = userRec.entries[ei];
-          if (!ent || !ent.word) continue;
-          var wLow = String(ent.word).trim().toLowerCase();
-          if (!wLow || wLow.length < 2) continue;
-          var cnt = Math.max(1, parseInt(ent.weeklyCount || ent.wrongCount || ent.count || ent.mistakes || 1, 10) || 1);
-          if (!wordAgg[wLow]) {
-            wordAgg[wLow] = {
-              word: String(ent.word).trim(),
+          if (!ent || !ent.word || ent.mastered === true) continue;
+          var eCnt = ent.weeklyCount || ent.wrongCount || ent.count || ent.mistakes || 1;
+          var eSrcs = Array.isArray(ent.sources) ? ent.sources : (ent.source ? [ent.source] : ['typing']);
+          var eSeenMs = parseModernTimeMs(ent.lastMissedAtMs, parseModernTimeMs(ent.lastSeenAt, recUpdatedMs));
+          var eWithin7 = Boolean(ent.withinLast7Days || (eSeenMs >= sevenDaysAgoMs));
+          absorbStudentWord(keyOwnerLow, ent.word, eCnt, eSrcs, eWithin7, eSeenMs);
+        }
+      }
+
+      // Source B: USER_WEAK_VAULT Google Sheet rows (catches all student submissions even before cache warm)
+      try {
+        var allWeakRows = getSheetData('USER_WEAK_VAULT');
+        for (var wvi = 0; wvi < allWeakRows.length; wvi++) {
+          var wvr = allWeakRows[wvi];
+          if (!wvr) continue;
+          var wvrUidLow = String(wvr.UserID || '').toLowerCase().trim();
+          if (isExcludedStaffKey(wvrUidLow)) continue;
+          if (String(wvr.Mastered || '').toLowerCase().trim() === 'yes') continue;
+          var wvrWord = String(wvr.Word || '').trim();
+          if (!wvrWord || wvrWord === '-') continue;
+          var wvrCatLow = String(wvr.Category || '').toLowerCase();
+          var wvrSrc = 'audio';
+          if (wvrCatLow.indexOf('pitman') !== -1 || wvrCatLow.indexOf('shorthand') !== -1) wvrSrc = 'pitman';
+          else if (wvrCatLow.indexOf('typing') !== -1 || wvrCatLow.indexOf('skill') !== -1 || wvrCatLow.indexOf('touch') !== -1) wvrSrc = 'typing';
+          var wvrCnt = parseInt(wvr.MistakeCount || 1, 10) || 1;
+          var wvrSeenMs = parseModernTimeMs(wvr.UpdatedAt, parseModernTimeMs(wvr.LastSeenAt, 0));
+          var wvrWithin7 = wvrSeenMs > 0 ? (wvrSeenMs >= sevenDaysAgoMs) : false;
+          absorbStudentWord(wvrUidLow, wvrWord, wvrCnt, [wvrSrc], wvrWithin7, wvrSeenMs);
+        }
+      } catch (_wvAggErr) {}
+
+      // Source C: USER_CLOUD_STATE.WeakOutlines & USERS.UserPreferencesJson weakOutlinesVault arrays
+      try {
+        var cloudRowsAll = getSheetData('USER_CLOUD_STATE') || [];
+        for (var cri = 0; cri < cloudRowsAll.length; cri++) {
+          var cr = cloudRowsAll[cri];
+          if (!cr) continue;
+          var crUidLow = String(cr.UserID || '').toLowerCase().trim();
+          if (isExcludedStaffKey(crUidLow)) continue;
+          var crWeakRaw = cr.WeakOutlines;
+          if (!crWeakRaw || crWeakRaw === '-') continue;
+          var crWeakList = parseReadableSheetData(crWeakRaw, []);
+          if (!Array.isArray(crWeakList)) continue;
+          for (var cwi = 0; cwi < crWeakList.length; cwi++) {
+            var cw = crWeakList[cwi];
+            if (!cw || typeof cw !== 'object' || cw.mastered === true) continue;
+            var cwWord = String(cw.word || cw.Word || '').trim();
+            if (!cwWord || cwWord === '-') continue;
+            var cwCnt = parseInt(cw.wrongCount || cw.count || cw.weeklyCount || 1, 10) || 1;
+            var cwSrcs = Array.isArray(cw.sourceTypes) ? cw.sourceTypes : (cw.sourceType ? [cw.sourceType] : ['audio']);
+            var cwSeenMs = parseModernTimeMs(cw.lastMissedAtMs, parseModernTimeMs(cw.lastMissedAt, 0));
+            absorbStudentWord(crUidLow, cwWord, cwCnt, cwSrcs, cwSeenMs >= sevenDaysAgoMs, cwSeenMs);
+          }
+        }
+      } catch (_csAggErr) {}
+
+      // Source D: TEST_HISTORY student transcripts (if student weak vault rows haven't been synced yet)
+      try {
+        var allHistForTrend = getSheetData('TEST_HISTORY') || [];
+        var scannedHistCount = 0;
+        for (var thi = allHistForTrend.length - 1; thi >= 0 && scannedHistCount < 250; thi--) {
+          var thr = allHistForTrend[thi];
+          if (!thr) continue;
+          var thrUidLow = String(thr.UserID || '').toLowerCase().trim();
+          if (isExcludedStaffKey(thrUidLow)) continue;
+          var thrIsCbt = String(thr.IsCbtExam || '').toLowerCase();
+          var thrExamNameLow = String(thr.ExamName || '').toLowerCase();
+          if (thrIsCbt === 'yes' || thrIsCbt === 'true' || thrExamNameLow.indexOf('cbt') !== -1) continue;
+          var thrRef = String(thr.ReferenceText || '').trim();
+          var thrUser = String(thr.UserTranscription || '').trim();
+          if (!thrRef || thrRef === '-' || thrRef.length < 5) continue;
+          scannedHistCount++;
+          var thrSrc = 'typing';
+          if (thrExamNameLow.indexOf('pitman') !== -1) thrSrc = 'pitman';
+          else if (thrExamNameLow.indexOf('audio') !== -1 || thrExamNameLow.indexOf('dictation') !== -1) thrSrc = 'audio';
+          var thrMs = parseModernTimeMs(thr.Timestamp, parseModernTimeMs(thr.Date, 0));
+          var refTokens = thrRef.split(/\s+/);
+          var userTokens = thrUser && thrUser !== '-' ? thrUser.split(/\s+/) : [];
+          var userWordFreq = {};
+          for (var uti = 0; uti < userTokens.length; uti++) {
+            var uw = userTokens[uti].replace(/^[^a-zA-Z0-9]+|[^a-zA-Z0-9]+$/g, '').toLowerCase();
+            if (uw.length >= 2) userWordFreq[uw] = (userWordFreq[uw] || 0) + 1;
+          }
+          var maxScanTokens = Math.min(refTokens.length, Math.max(userTokens.length + 15, 40));
+          for (var rti = 0; rti < maxScanTokens; rti++) {
+            var rwClean = refTokens[rti].replace(/^[^a-zA-Z0-9]+|[^a-zA-Z0-9]+$/g, '');
+            var rwLow = rwClean.toLowerCase();
+            if (rwLow.length < 3) continue;
+            if (userWordFreq[rwLow] && userWordFreq[rwLow] > 0) {
+              userWordFreq[rwLow]--;
+            } else {
+              absorbStudentWord(thrUidLow, rwClean, 1, [thrSrc], thrMs >= sevenDaysAgoMs, thrMs);
+            }
+          }
+        }
+      } catch (_thAggErr) {}
+
+      // Roll up per-student deduplicated mistakes into global student-wide leaderboard
+      var wordAgg = {};
+      var studentKeys = Object.keys(perStudentWordMap);
+      for (var sk = 0; sk < studentKeys.length; sk++) {
+        var uWords = perStudentWordMap[studentKeys[sk]];
+        var wKeys = Object.keys(uWords);
+        for (var wkIdx = 0; wkIdx < wKeys.length; wkIdx++) {
+          var wk = wKeys[wkIdx];
+          var sw = uWords[wk];
+          if (!wordAgg[wk]) {
+            wordAgg[wk] = {
+              word: sw.word,
               count: 0,
               usersCount: 0,
               sourcesMap: {},
@@ -15851,22 +16015,18 @@ function handleGetWeeklyErrorTrend(payload) {
               lastSeenAtMs: 0
             };
           }
-          var agg = wordAgg[wLow];
-          agg.count += cnt;
-          if (!seenInThisUser[wLow]) {
-            seenInThisUser[wLow] = true;
-            agg.usersCount += 1;
+          var agg = wordAgg[wk];
+          agg.count += sw.count;
+          agg.usersCount += 1;
+          if (sw.withinLast7Days) agg.withinLast7Days = true;
+          if (sw.lastSeenAtMs > agg.lastSeenAtMs) agg.lastSeenAtMs = sw.lastSeenAtMs;
+          var swSrcKeys = Object.keys(sw.sourcesMap);
+          for (var ssk = 0; ssk < swSrcKeys.length; ssk++) {
+            agg.sourcesMap[swSrcKeys[ssk]] = true;
           }
-          var srcs = Array.isArray(ent.sources) ? ent.sources : (ent.source ? [ent.source] : ['typing']);
-          for (var si = 0; si < srcs.length; si++) {
-            var sc = String(srcs[si] || '').toLowerCase().trim();
-            if (sc === 'audio' || sc === 'pitman' || sc === 'typing') agg.sourcesMap[sc] = true;
-          }
-          var seenMs = Number(ent.lastMissedAtMs || 0) || (ent.lastSeenAt ? new Date(ent.lastSeenAt).getTime() : (userRec.updatedAtMs || 0));
-          if (!isNaN(seenMs) && seenMs > agg.lastSeenAtMs) agg.lastSeenAtMs = seenMs;
-          if (ent.withinLast7Days || (!isNaN(seenMs) && seenMs >= sevenDaysAgoMs)) agg.withinLast7Days = true;
         }
       }
+
       overallTopWords = Object.keys(wordAgg).map(function(wk) {
         var item = wordAgg[wk];
         var srcArr = Object.keys(item.sourcesMap);
@@ -15881,7 +16041,8 @@ function handleGetWeeklyErrorTrend(payload) {
       });
       overallTopWords.sort(function(a, b) {
         if (b.count !== a.count) return b.count - a.count;
-        return b.usersCount - a.usersCount;
+        if (b.usersCount !== a.usersCount) return b.usersCount - a.usersCount;
+        return new Date(b.lastSeenAt).getTime() - new Date(a.lastSeenAt).getTime();
       });
       overallTopWords = overallTopWords.slice(0, 25);
     } catch (_ovErr) {}

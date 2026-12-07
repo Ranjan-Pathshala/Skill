@@ -1227,18 +1227,23 @@ input, textarea, [contenteditable="true"], #complete-user-typed-passage-panel {
       display: flex !important;
       position: fixed !important;
       inset: 0 !important;
-      width: 100vw !important;
-      height: 100dvh !important;
+      width: 100% !important;
+      height: 100% !important;
+      max-width: 100% !important;
+      max-height: 100% !important;
       z-index: 9999999 !important;
       background: radial-gradient(circle at 50% 25%, #1e293b 0%, #0f172a 65%, #020617 100%) !important;
       color: #f8fafc !important;
       flex-direction: column !important;
       align-items: center !important;
-      justify-content: center !important;
-      padding: 24px !important;
+      justify-content: flex-start !important;
+      padding: clamp(12px, 3vh, 22px) clamp(12px, 3vw, 24px) !important;
       margin: 0 !important;
       border: none !important;
-      overflow: hidden !important;
+      box-sizing: border-box !important;
+      overflow-y: auto !important;
+      overflow-x: hidden !important;
+      -webkit-overflow-scrolling: touch !important;
     }
 
 .rp-segmented-bar {

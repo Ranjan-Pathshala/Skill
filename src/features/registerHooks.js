@@ -127,10 +127,8 @@ export function registerPortalHooks() {
   // 3. Admin Subtab Post-Switch Hooks
   portalHooks.on('afterAdminTabSwitch', (subTab) => {
     const evalPane = document.getElementById('admin-sub-evaluation');
-    if (evalPane && subTab !== 'evaluation' && evalPane.classList.contains('rp-eval-fullscreen-active')) {
+    if (evalPane && evalPane.classList.contains('rp-eval-fullscreen-active')) {
       evalPane.classList.remove('rp-eval-fullscreen-active');
-      const fsBtn = document.getElementById('rp-admin-eval-fs-btn');
-      if (fsBtn) fsBtn.innerHTML = '⛶ Full Screen';
     }
     if (subTab === 'banner' && typeof window.resetBannerPromoCardSelection === 'function') {
       window.resetBannerPromoCardSelection();

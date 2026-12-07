@@ -1405,53 +1405,28 @@ window.submitInlineOutlineRequestAnswer = async function(requestId) {
 window._activeImmersiveLocks = new Set();
 
 const MEDIA_VIEWER_LOCK_KEYS = new Set(['pdf-modal', 'image-modal', 'reference-video', 'universal-media', 'reader-modal']);
-const EXAM_FULLSCREEN_LOCK_KEYS = new Set(['active-test-modal', 'cbt-exam', 'learning-practice', 'live-exam', 'dictation-room', 'words-fullscreen']);
+const EXAM_FULLSCREEN_LOCK_KEYS = new Set(['active-test-modal', 'cbt-exam', 'live-exam', 'dictation-room']);
 
 window.__syncRpTaskbarSafePadding = function() {
     try {
       const fsEl = document.fullscreenElement || document.webkitFullscreenElement || document.msFullscreenElement;
       const isFs = Boolean(fsEl);
       document.body.classList.toggle('rp-native-fs-active', isFs);
-      const isDesktop = window.innerWidth >= 769;
-      let safeBottom = 0;
-      if (isDesktop && !isFs) {
-        const scrH = (window.screen && Number(window.screen.height)) || 0;
-        const availH = (window.screen && Number(window.screen.availHeight)) || 0;
-        const osBar = (scrH > 0 && availH > 0 && scrH >= availH) ? (scrH - availH) : 0;
-        safeBottom = Math.max(52, Math.min(88, osBar > 0 ? osBar + 12 : 58));
-      }
-      document.documentElement.style.setProperty('--rp-taskbar-safe-bottom', safeBottom + 'px');
+      // Since all tests and viewers now fit cleanly inside the normal browser window (no native fullscreen mode),
+      // the browser window already sits above the OS taskbar, so no artificial 58px taskbar spacer is needed.
+      document.documentElement.style.setProperty('--rp-taskbar-safe-bottom', '0px');
     } catch (_e) {}
   };
 
-window.requestExamNativeFullscreen = function(forceUserClick = false) {
+window.requestExamNativeFullscreen = function() {
     try {
-      window.__syncRpTaskbarSafePadding?.();
+      // Fullscreen mode is intentionally disabled so all tests and viewers fit cleanly inside the normal browser window.
       const fsEl = document.fullscreenElement || document.webkitFullscreenElement || document.msFullscreenElement;
-      if (fsEl) {
-        document.body.classList.add('rp-native-fs-active');
-        return;
+      if (fsEl && document.exitFullscreen) {
+        document.exitFullscreen().catch(() => {});
       }
-      // On touch/mobile browsers (Android Chrome, etc.), programmatic requestFullscreen triggers the OS
-      // "Drag from top / swipe to exit full screen" toast banner and can clip bottom exam action buttons.
-      // Our CSS edge-to-edge fullscreen already covers 100% of the viewport cleanly, so only invoke native
-      // Fullscreen API on mobile when the user explicitly clicks a Full Screen button.
-      const isTouchMobile = (typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches)
-        || /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent || '');
-      if (isTouchMobile && !forceUserClick) return;
-      const root = document.documentElement;
-      if (root.requestFullscreen) {
-        const res = root.requestFullscreen();
-        if (res && typeof res.then === 'function') {
-          res.then(() => window.__syncRpTaskbarSafePadding?.()).catch(() => window.__syncRpTaskbarSafePadding?.());
-        }
-      } else if (root.webkitRequestFullscreen) {
-        root.webkitRequestFullscreen();
-        setTimeout(() => window.__syncRpTaskbarSafePadding?.(), 60);
-      } else if (root.msRequestFullscreen) {
-        root.msRequestFullscreen();
-        setTimeout(() => window.__syncRpTaskbarSafePadding?.(), 60);
-      }
+      document.body.classList.remove('rp-native-fs-active');
+      window.__syncRpTaskbarSafePadding?.();
     } catch (_e) {}
   };
 
@@ -1474,6 +1449,7 @@ window.exitExamNativeFullscreen = function() {
 
 window.enterImmersiveFullscreenLock = function(sourceKey = 'modal') {
     try {
+      if (sourceKey === 'words-fullscreen' || sourceKey === 'learning-practice') return;
       window._activeImmersiveLocks.add(sourceKey);
       document.documentElement.classList.add('rp-scroll-locked');
       document.documentElement.style.overflow = 'hidden';
@@ -1484,16 +1460,9 @@ window.enterImmersiveFullscreenLock = function(sourceKey = 'modal') {
       if (typeof closeAllDeviceNavMenu === 'function') {
         closeAllDeviceNavMenu(true);
       }
-      // Always hide any active toast immediately so no bottom/top popup obstructs active tests or fullscreen viewers
       const toastEl = document.getElementById('center-toast');
       if (toastEl) {
         toastEl.style.display = 'none';
-      }
-      // Request native browser fullscreen on desktop/laptop across tests, readers, and study views
-      if (EXAM_FULLSCREEN_LOCK_KEYS.has(sourceKey) || MEDIA_VIEWER_LOCK_KEYS.has(sourceKey)) {
-        if (typeof window.requestExamNativeFullscreen === 'function') {
-          window.requestExamNativeFullscreen(false);
-        }
       }
       window.__syncRpTaskbarSafePadding?.();
       if (typeof window.__syncRpHeaderBottom === 'function') {
@@ -1518,11 +1487,7 @@ window.exitImmersiveFullscreenLock = function(sourceKey = 'modal') {
         ...mediaModalIds,
         'cbt-active-interface'
       ];
-      const practiceEl = document.getElementById('learning-studio-screen-practice');
-      const practiceFsOn = Boolean(practiceEl && practiceEl.classList.contains('rp-practice-fs-on') && practiceEl.style.display && practiceEl.style.display !== 'none');
-      const wordsEl = document.getElementById('view-words');
-      const wordsFsOn = Boolean(wordsEl && wordsEl.classList.contains('rp-view-fs-on') && wordsEl.style.display && wordsEl.style.display !== 'none');
-      const stillActive = practiceFsOn || wordsFsOn || fullScreenIds.some(id => {
+      const stillActive = fullScreenIds.some(id => {
         const el = document.getElementById(id);
         return el && (el.style.display === 'flex' || el.style.display === 'block') && el.offsetWidth > 0;
       });
@@ -1559,15 +1524,11 @@ onDomReady(function() {
       ...mediaIds
     ];
     const syncImmersiveState = () => {
-      const practiceEl = document.getElementById('learning-studio-screen-practice');
-      const practiceFsOn = Boolean(practiceEl && practiceEl.classList.contains('rp-practice-fs-on') && practiceEl.style.display && practiceEl.style.display !== 'none');
-      const wordsEl = document.getElementById('view-words');
-      const wordsFsOn = Boolean(wordsEl && wordsEl.classList.contains('rp-view-fs-on') && wordsEl.style.display && wordsEl.style.display !== 'none');
       const anyMediaOpen = mediaIds.some(id => {
         const el = document.getElementById(id);
         return el && el.style.display && el.style.display !== 'none';
       });
-      const anyOpen = practiceFsOn || wordsFsOn || watchedIds.some(id => {
+      const anyOpen = watchedIds.some(id => {
         const el = document.getElementById(id);
         return el && el.style.display && el.style.display !== 'none';
       }) || document.body.classList.contains('cbt-exam-fullscreen-lock');
@@ -1581,7 +1542,7 @@ onDomReady(function() {
         document.body.classList.remove('immersive-fullscreen-lock');
       }
     };
-    [...watchedIds, 'learning-studio-screen-practice'].forEach(id => {
+    watchedIds.forEach(id => {
       const el = document.getElementById(id);
       if (el && typeof MutationObserver !== 'undefined') {
         new MutationObserver(syncImmersiveState).observe(el, { attributes: true, attributeFilter: ['style', 'class'] });

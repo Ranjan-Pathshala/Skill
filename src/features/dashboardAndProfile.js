@@ -4371,22 +4371,11 @@ export function setupDedicatedTabsAndMoveSections() {
     const dupAdminOrg = document.getElementById('rp-admin-category-organizer');
     if (dupAdminOrg) dupAdminOrg.remove();
 
-    // Attach an optional, non-intrusive Full Screen toggle inside #admin-evaluation-subtab-bar (never auto-fullscreen)
+    // Clean up any legacy evaluation fullscreen bars or buttons
     const oldEvalFsBar = document.getElementById('rp-admin-eval-fullscreen-bar');
     if (oldEvalFsBar) oldEvalFsBar.remove();
-    const evalSubtabBar = document.getElementById('admin-evaluation-subtab-bar');
-    if (evalSubtabBar && !document.getElementById('rp-admin-eval-fs-btn')) {
-      const fsBtn = document.createElement('button');
-      fsBtn.type = 'button';
-      fsBtn.id = 'rp-admin-eval-fs-btn';
-      fsBtn.className = 'section-subtab-btn';
-      fsBtn.style.marginLeft = 'auto';
-      fsBtn.innerHTML = '⛶ Full Screen';
-      fsBtn.onclick = function() {
-        window.toggleElementFullScreenMode('admin-sub-evaluation', fsBtn);
-      };
-      evalSubtabBar.appendChild(fsBtn);
-    }
+    const oldEvalFsBtn = document.getElementById('rp-admin-eval-fs-btn');
+    if (oldEvalFsBtn) oldEvalFsBtn.remove();
 
     ensureHelpDeskFeedbackFormVisible();
 
