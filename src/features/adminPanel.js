@@ -1099,8 +1099,10 @@ export function checkAndTriggerHighScoreNotification(submissionPayload, isCbt = 
     if (newMarks <= 0) return;
     let prevMaxMarks = 0;
     allHist.forEach(h => {
-      const hExam = String(h.ExamName || h.examName || '').toLowerCase();
-      if (Boolean(h.isCbtExam) || hExam.includes('cbt')) {
+      const hCat = typeof window.classifyLeaderboardCategory === 'function' ? window.classifyLeaderboardCategory(h) : '';
+      const hCbtRaw = h.isCbtExam ?? h.IsCbtExam;
+      const hIsCbt = hCat === 'cbt' || hCbtRaw === true || ['true', 'yes', '1'].includes(String(hCbtRaw || '').trim().toLowerCase());
+      if (hIsCbt) {
         const m = parseFloat(h.MarksObtained ?? h.marksObtained ?? 0);
         if (!isNaN(m) && m > prevMaxMarks) prevMaxMarks = m;
       }
@@ -1123,8 +1125,10 @@ export function checkAndTriggerHighScoreNotification(submissionPayload, isCbt = 
     if (newNetWpm <= 0) return;
     let prevMaxWpm = 0;
     allHist.forEach(h => {
-      const hExam = String(h.ExamName || h.examName || '').toLowerCase();
-      if (!h.isCbtExam && !hExam.includes('cbt')) {
+      const hCat = typeof window.classifyLeaderboardCategory === 'function' ? window.classifyLeaderboardCategory(h) : '';
+      const hCbtRaw = h.isCbtExam ?? h.IsCbtExam;
+      const hIsCbt = hCat === 'cbt' || hCbtRaw === true || ['true', 'yes', '1'].includes(String(hCbtRaw || '').trim().toLowerCase());
+      if (!hIsCbt) {
         const w = parseFloat(h.NetSpeed ?? h.netSpeed ?? 0);
         if (!isNaN(w) && w > prevMaxWpm) prevMaxWpm = w;
       }
@@ -1266,11 +1270,12 @@ export function getFilteredAdminLeaderboardList() {
 
   if (catFilter !== 'ALL') {
     filtered = filtered.filter(h => {
-      const eName = String(h.ExamName || h.examName || '').toLowerCase();
-      if (catFilter === 'cbt') return Boolean(h.isCbtExam) || eName.includes('cbt');
-      if (catFilter === 'audio') return eName.includes('audio') || eName.includes('dictation') || eName.includes('steno');
-      if (catFilter === 'pitman') return eName.includes('pitman');
-      if (catFilter === 'typing') return eName.includes('typing') || eName.includes('learning');
+      const canonical = typeof window.classifyLeaderboardCategory === 'function' ? window.classifyLeaderboardCategory(h) : '';
+      if (catFilter === 'cbt') return canonical === 'cbt';
+      if (catFilter === 'audio') return canonical === 'audio';
+      if (catFilter === 'pitman') return canonical === 'pitman';
+      if (catFilter === 'learning') return canonical === 'learning';
+      if (catFilter === 'typing') return canonical === 'typing';
       return true;
     });
   }

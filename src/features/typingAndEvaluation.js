@@ -859,6 +859,8 @@ export function startTypingExam(item, overrideRuleKey = '', overrideRuleObj = nu
       }
       const rules = { ...baseRules };
 
+      // Ensure any prior audio dictation session cannot leak into a Typing Skill Test submission
+      portalState.pendingAudioDictationItem = null;
       window.lastOriginTabBeforeTest = window.activeScheduledLiveTestObj ? 'livetests' : 'typingtest';
       window.isCountUpTimerMode = false;
       window.currentExamRules = rules;
@@ -934,17 +936,33 @@ export function startTypingExam(item, overrideRuleKey = '', overrideRuleObj = nu
           ` : ''}
           <div class="${splitClass}">
             <div id="test-reference-display">
-              <div class="rp-typing-pane-head" style="font-weight: 700; font-size: 12px; color: var(--secondary); border-bottom: 1px solid var(--border); padding-bottom: 5px; display: flex; justify-content: space-between; align-items: center; gap: 6px; flex-shrink: 0;">
-                <span style="min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;"><i class="fa-solid fa-file-lines" style="color: var(--primary);"></i> Master Passage: ${escapeHtml(item.Title || '')} (${escapeHtml(cleanExamDate)})</span>
-                <span style="color: var(--primary); font-weight: 700; font-size: 11px; white-space: nowrap; flex-shrink: 0;">${totalFullWords} Words · ${totalFullStrokes} Strokes</span>
+              <div class="rp-typing-pane-head" style="font-weight: 700; font-size: 12px; color: var(--secondary); border-bottom: 1px solid var(--border); padding-bottom: 5px; display: flex; justify-content: space-between; align-items: center; gap: 6px; flex-shrink: 0; flex-wrap: wrap;">
+                <span style="min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;"><i class="fa-solid fa-file-lines" style="color: var(--primary);"></i> Master Passage: ${escapeHtml(item.Title || '')}${cleanExamDate ? ' (' + escapeHtml(cleanExamDate) + ')' : ''}</span>
+                <div style="display: inline-flex; align-items: center; gap: 8px; flex-shrink: 0; flex-wrap: wrap;">
+                  <span class="mono-num" style="color: var(--primary); font-weight: 700; font-size: 11px; white-space: nowrap;">${totalFullWords} Words · ${totalFullStrokes} Strokes</span>
+                  <div class="rp-pane-font-ctrl" title="Adjust Master Passage Font Size Only">
+                    <span class="rp-pane-font-label">Master</span>
+                    <button type="button" class="rp-pane-font-btn" onclick="adjustMasterPassageFontSize(-2)" aria-label="Decrease master passage text size">A-</button>
+                    <span id="test-master-font-size-badge" class="rp-pane-font-badge mono-num">${portalState.currentPassageFontSize}px</span>
+                    <button type="button" class="rp-pane-font-btn" onclick="adjustMasterPassageFontSize(2)" aria-label="Increase master passage text size">A+</button>
+                  </div>
+                </div>
               </div>
               <div id="test-material-passage-text" style="flex: 1 1 0%; min-height: 0; overflow-y: auto; overscroll-behavior: contain; font-size: ${portalState.currentPassageFontSize}px; line-height: 1.65; white-space: pre-wrap; font-family: 'Segoe UI', monospace; padding-right: 4px;">${portalState.currentReferenceText}</div>
             </div>
 
             <div class="rp-typing-input-pane">
-              <div class="rp-typing-pane-head" style="display: flex; align-items: center; justify-content: space-between; gap: 6px; font-size: 11.5px; color: var(--text-muted); font-weight: 700; flex-shrink: 0; padding: 0 2px;">
+              <div class="rp-typing-pane-head" style="display: flex; align-items: center; justify-content: space-between; gap: 6px; font-size: 11.5px; color: var(--text-muted); font-weight: 700; flex-shrink: 0; padding: 0 2px; flex-wrap: wrap;">
                 <span><i class="fa-solid fa-keyboard" style="color: var(--primary);"></i> Your Typing Area</span>
-                <span class="rp-typing-start-hint" style="font-size: 11px;">Timer starts on first keypress</span>
+                <div style="display: inline-flex; align-items: center; gap: 8px; flex-shrink: 0; flex-wrap: wrap;">
+                  <span class="rp-typing-start-hint" style="font-size: 11px;">Timer starts on first keypress</span>
+                  <div class="rp-pane-font-ctrl" title="Adjust Your Typing Text Size Only">
+                    <span class="rp-pane-font-label">Your Text</span>
+                    <button type="button" class="rp-pane-font-btn" onclick="adjustUserInputFontSize(-2)" aria-label="Decrease your typing text size">A-</button>
+                    <span id="test-user-font-size-badge" class="rp-pane-font-badge mono-num">${portalState.currentPassageFontSize}px</span>
+                    <button type="button" class="rp-pane-font-btn" onclick="adjustUserInputFontSize(2)" aria-label="Increase your typing text size">A+</button>
+                  </div>
+                </div>
               </div>
               <textarea id="test-user-input" 
                         class="form-control" 
@@ -967,7 +985,11 @@ export function startTypingExam(item, overrideRuleKey = '', overrideRuleObj = nu
       const initTypingFontSize = parseInt(rules.defaultTextSize, 10) || 15;
       portalState.currentTestFontSize = initTypingFontSize;
       portalState.currentPassageFontSize = initTypingFontSize;
+      portalState.currentMasterFontSize = initTypingFontSize;
+      portalState.currentUserFontSize = initTypingFontSize;
       document.documentElement.style.setProperty('--test-active-font-size', initTypingFontSize + 'px');
+      document.documentElement.style.setProperty('--master-passage-font-size', initTypingFontSize + 'px');
+      document.documentElement.style.setProperty('--user-passage-font-size', initTypingFontSize + 'px');
       document.documentElement.style.setProperty('--mobile-test-font-size', initTypingFontSize + 'px');
       const userInputElem = document.getElementById('test-user-input');
       if (userInputElem) {
@@ -977,9 +999,10 @@ export function startTypingExam(item, overrideRuleKey = '', overrideRuleObj = nu
         userInputElem.classList.add('rp-visible-scrollbar');
       }
       const refDispElem = document.getElementById('test-reference-display');
-      if (refDispElem) refDispElem.style.setProperty('font-size', initTypingFontSize + 'px', 'important');
+      if (refDispElem) refDispElem.style.removeProperty('font-size');
       const passageBoxEl = document.getElementById('test-material-passage-text');
       if (passageBoxEl) {
+        passageBoxEl.style.setProperty('font-size', initTypingFontSize + 'px', 'important');
         passageBoxEl.style.setProperty('overflow-y', 'scroll', 'important');
         passageBoxEl.style.scrollbarWidth = 'auto';
         passageBoxEl.classList.add('rp-visible-scrollbar');
@@ -3386,8 +3409,84 @@ export async function submitStenoTest(event) {
     keystrokeIntervalsSnapshot: intervalsSnapshot,
     liveTestId: activeLiveTestObj ? activeLiveTestObj.id : undefined,
     liveResultDisplayMode: liveResultDisplayMode,
-    liveResultPublishTimeMs: liveResultPublishTimeMs
+    liveResultPublishTimeMs: liveResultPublishTimeMs,
+    isCbtExam: false,
+    examRule: window.currentActiveExamRuleTitle || portalState.activeTestSubtabKey || ''
   };
+
+  // Determine exact canonical exam category & weak-vault source BEFORE pushing to history / leaderboards
+  const ruleTabLow = String((rules && (rules.tabType || rules.sourceTab || rules.testType)) || '').toLowerCase().trim();
+  const subKeyLow = String(portalState.activeTestSubtabKey || '').toLowerCase().trim();
+  const examNameLow = String(portalState.currentExamName || '').toLowerCase().trim();
+  const activeTabLow = String(portalState.activeTab || '').toLowerCase().trim();
+  const activeModalScope = document.getElementById('test-main-body-container') || document.getElementById('active-test-modal');
+  const hasPitmanImg = Boolean(activeModalScope && activeModalScope.querySelector('#test-pitman-img'));
+  const hasAudioControls = Boolean(
+    activeModalScope &&
+    activeModalScope.querySelector('#stenoshala-dictation-audio, #stenoshala-youtube-audio, #tts-voice-mode-select')
+  );
+  const liveCatLow = String((activeLiveTestObj && (activeLiveTestObj.category || activeLiveTestObj.type)) || '').toLowerCase().trim();
+  const originTabLow = String(window.lastOriginTabBeforeTest || '').toLowerCase().trim();
+
+  let weakSourceType = '';
+  if (
+    liveCatLow === 'pitman' ||
+    ruleTabLow === 'pitman' ||
+    subKeyLow.includes('pitman') ||
+    examNameLow.includes('pitman') ||
+    hasPitmanImg
+  ) {
+    weakSourceType = 'pitman';
+  } else if (
+    liveCatLow === 'audio' ||
+    ruleTabLow === 'audio' ||
+    subKeyLow.includes('audio') ||
+    examNameLow.includes('audio') ||
+    examNameLow.includes('dictation') ||
+    examNameLow.includes('transcription') ||
+    hasAudioControls ||
+    Boolean(portalState.pendingAudioDictationItem)
+  ) {
+    weakSourceType = 'audio';
+  } else if (
+    liveCatLow === 'typingtest' ||
+    liveCatLow === 'typing' ||
+    liveCatLow === 'learningtyping' ||
+    ruleTabLow === 'typing' ||
+    ruleTabLow === 'typingtest' ||
+    ruleTabLow === 'learningtyping' ||
+    subKeyLow.includes('typing') ||
+    subKeyLow.includes('learning') ||
+    examNameLow.includes('typing') ||
+    examNameLow.includes('learning') ||
+    originTabLow === 'typingtest' ||
+    originTabLow === 'learningtyping' ||
+    activeTabLow === 'typingtest' ||
+    activeTabLow === 'learningtyping'
+  ) {
+    weakSourceType = 'typing';
+  } else if (originTabLow === 'pitman' || activeTabLow === 'pitman') {
+    weakSourceType = 'pitman';
+  } else if (originTabLow === 'audio' || activeTabLow === 'audio') {
+    weakSourceType = 'audio';
+  } else {
+    weakSourceType = 'typing';
+  }
+
+  const canonicalCategory = (
+    liveCatLow === 'learningtyping' ||
+    ruleTabLow === 'learningtyping' ||
+    subKeyLow.includes('learning') ||
+    examNameLow.includes('learning') ||
+    originTabLow === 'learningtyping'
+  ) ? 'learning' : weakSourceType;
+
+  payload.sourceType = weakSourceType;
+  payload.examCategory = canonicalCategory;
+  payload.ExamCategory = canonicalCategory;
+  payload.materialType = canonicalCategory;
+  payload.testType = canonicalCategory;
+  payload.tabType = canonicalCategory;
 
   if (typeof checkAndTriggerHighScoreNotification === 'function') {
     checkAndTriggerHighScoreNotification(payload, false);
@@ -3406,68 +3505,6 @@ export async function submitStenoTest(event) {
   // Auto-capture ALL omitted/mistyped words accurately via LCS alignment into Weak Outlines Vault (never shifted positional words)
   try {
     if (referenceText) {
-      const ruleTabLow = String((rules && (rules.tabType || rules.sourceTab || rules.testType)) || '').toLowerCase().trim();
-      const subKeyLow = String(portalState.activeTestSubtabKey || '').toLowerCase().trim();
-      const examNameLow = String(portalState.currentExamName || '').toLowerCase().trim();
-      const activeTabLow = String(portalState.activeTab || '').toLowerCase().trim();
-      const activeModalScope = document.getElementById('test-main-body-container') || document.getElementById('active-test-modal');
-      const hasPitmanImg = Boolean(activeModalScope && activeModalScope.querySelector('#test-pitman-img'));
-      const hasAudioControls = Boolean(
-        activeModalScope &&
-        activeModalScope.querySelector('#stenoshala-dictation-audio, #stenoshala-youtube-audio, #tts-voice-mode-select')
-      );
-      const liveCatLow = String((window.activeScheduledLiveTestObj && (window.activeScheduledLiveTestObj.category || window.activeScheduledLiveTestObj.type)) || '').toLowerCase().trim();
-      const originTabLow = String(window.lastOriginTabBeforeTest || '').toLowerCase().trim();
-
-      let weakSourceType = '';
-      if (
-        liveCatLow === 'pitman' ||
-        ruleTabLow === 'pitman' ||
-        subKeyLow.includes('pitman') ||
-        examNameLow.includes('pitman') ||
-        hasPitmanImg
-      ) {
-        weakSourceType = 'pitman';
-      } else if (
-        liveCatLow === 'audio' ||
-        ruleTabLow === 'audio' ||
-        subKeyLow.includes('audio') ||
-        examNameLow.includes('audio') ||
-        examNameLow.includes('dictation') ||
-        examNameLow.includes('transcription') ||
-        hasAudioControls ||
-        Boolean(portalState.pendingAudioDictationItem)
-      ) {
-        weakSourceType = 'audio';
-      } else if (
-        liveCatLow === 'typingtest' ||
-        liveCatLow === 'typing' ||
-        liveCatLow === 'learningtyping' ||
-        ruleTabLow === 'typing' ||
-        ruleTabLow === 'typingtest' ||
-        ruleTabLow === 'learningtyping' ||
-        subKeyLow.includes('typing') ||
-        subKeyLow.includes('learning') ||
-        examNameLow.includes('typing') ||
-        examNameLow.includes('learning') ||
-        originTabLow === 'typingtest' ||
-        originTabLow === 'learningtyping' ||
-        activeTabLow === 'typingtest' ||
-        activeTabLow === 'learningtyping'
-      ) {
-        weakSourceType = 'typing';
-      } else if (originTabLow === 'pitman' || activeTabLow === 'pitman') {
-        weakSourceType = 'pitman';
-      } else if (originTabLow === 'audio' || activeTabLow === 'audio') {
-        weakSourceType = 'audio';
-      } else {
-        weakSourceType = 'typing';
-      }
-
-      payload.sourceType = weakSourceType;
-      payload.ExamCategory = (subKeyLow.includes('learning') || examNameLow.includes('learning') || originTabLow === 'learningtyping')
-        ? 'learning'
-        : weakSourceType;
       const sourcePrefix = weakSourceType === 'pitman'
         ? 'Pitman Test'
         : (weakSourceType === 'audio' ? 'Audio Test' : 'Typing Test');
@@ -3587,6 +3624,9 @@ export async function submitStenoTest(event) {
       payload.historyId = res.historyId;
       payload.HistoryID = res.historyId;
       cacheTestAttemptTranscripts(payload);
+      if (typeof window.markWeakVaultHistoryRecordSynced === 'function') {
+        window.markWeakVaultHistoryRecordSynced(payload);
+      }
     }
     localStorage.removeItem('steno_pending_submission');
     if (res.isNewHighScore && typeof pushAdminRealtimeNotification === 'function') {
@@ -3931,7 +3971,8 @@ export function renderTestHistoryTable() {
       return;
     }
 
-    const isCbtRecord = Boolean(h.isCbtExam) || String(examName).toLowerCase().includes('cbt');
+    const rawCbtFlag = h.isCbtExam ?? h.IsCbtExam;
+    const isCbtRecord = rawCbtFlag === true || ['true', 'yes', '1'].includes(String(rawCbtFlag || '').trim().toLowerCase()) || String(examName).toLowerCase().includes('cbt');
     if (isCbtRecord) {
       const cbtCorrect = h.correctCount ?? h.CorrectWords ?? h.correctWords ?? 0;
       const cbtWrong = h.wrongCount ?? h.WrongTyped ?? h.wrongTyped ?? 0;
@@ -4089,7 +4130,8 @@ export function openTestComparison(indexOrItem, _isAsyncHydrated = false) {
     : String(historyItem.Date || historyItem.date || historyItem.TypingDate || '-');
 
   // 👉 REQUIREMENT #9: Dedicated CBT Exam Scorecard & Question-by-Question Review Modal (Not Typing Result!)
-  const isCbtExamRecord = Boolean(historyItem.isCbtExam) || examNameVal.toLowerCase().includes('cbt');
+  const rawCbtHistFlag = historyItem.isCbtExam ?? historyItem.IsCbtExam;
+  const isCbtExamRecord = rawCbtHistFlag === true || ['true', 'yes', '1'].includes(String(rawCbtHistFlag || '').trim().toLowerCase()) || examNameVal.toLowerCase().includes('cbt');
   if (isCbtExamRecord) {
     const rawCbtPassage = String(historyItem.PassageTitle || historyItem.passageTitle || historyItem.Title || '').trim();
     const passageTitle = (rawCbtPassage && rawCbtPassage !== '-') ? rawCbtPassage : 'SSC / General CBT Mock Exam';
@@ -5995,94 +6037,168 @@ window.populateEphemeralPresetRulesDropdown = function() {
     purgeFakeInjectedRules();
     const modal = document.getElementById('learning-ephemeral-rule-modal');
     if (modal) {
-      modal.style.cssText = 'position:fixed !important; inset:0 !important; width:100vw !important; height:100dvh !important; z-index:99998 !important; display:flex !important; background:var(--surface, #ffffff) !important; padding:0 !important; margin:0 !important;';
+      modal.style.cssText = 'position:fixed !important; inset:0 !important; width:100% !important; height:100% !important; z-index:99998 !important; display:flex !important; align-items:center !important; justify-content:center !important; background:rgba(15,23,42,0.62) !important; backdrop-filter:blur(4px) !important; padding:16px !important; margin:0 !important; box-sizing:border-box !important;';
     }
     const loaderSel = document.getElementById('ephemeral-preset-rule-loader');
     if (!loaderSel) return;
 
     const typingKeys = window.getSectionEvaluationRuleKeys('typingtest');
 
-    loaderSel.innerHTML = '<option value="">-- Custom One-Time Settings (Or Select Uploaded Typing Rule Card Below) --</option>' +
+    loaderSel.innerHTML = '<option value="">-- Choose Uploaded Typing Rule or Enter Custom Rule --</option>' +
       typingKeys.map(k => {
         const r = portalState.allEvaluationRules[k] || {};
         const disp = r.examDisplayName || r.examTitle || k.replace(/^typingtest_/, '').replace(/_/g, ' ');
-        return `<option value="${k}">📋 ${disp} (${r.wordCountRule === '5stroke' ? '5 Strokes=1W' : '1 Space=1W'} • ${r.timeLimit || 10}m)</option>`;
+        return `<option value="${escapeHtml(k)}">${escapeHtml(disp)} (${r.wordCountRule === '5stroke' ? '5 Strokes=1W' : '1 Space=1W'} • ${r.timeLimit || 10}m)</option>`;
       }).join('');
 
     loaderSel.style.display = 'none';
+    const customFieldsWrap = document.getElementById('ephemeral-custom-rule-fields-container');
+    const resetBtn = document.getElementById('btn-reset-ephemeral-custom-defaults');
+    const launchBtn = document.getElementById('btn-launch-ephemeral-exercise');
+
     let cardWrap = document.getElementById('ephemeral-rule-cards-mount');
     if (!cardWrap) {
       cardWrap = document.createElement('div');
       cardWrap.id = 'ephemeral-rule-cards-mount';
-      loaderSel.parentNode.appendChild(cardWrap);
+      cardWrap.style.width = '100%';
+      const anchor = document.getElementById('ephemeral-rule-selector-host') || loaderSel.parentNode;
+      anchor.appendChild(cardWrap);
     }
 
-    let currentKey = loaderSel.value || '';
+    // Mode: 'none' (rules hidden until user chooses) | 'preset' (selected Typing Rule, eval details hidden by default) | 'custom' (custom rule form revealed)
+    let activeMode = 'none';
+    let currentKey = '';
+    let showTypingRuleDetails = false;
+    window._ephemeralRuleSelectionMode = 'none';
 
-    let showEphemeralCompleteRuleDetails = false;
+    const syncVisibilityAndButtons = () => {
+      window._ephemeralRuleSelectionMode = activeMode;
+      if (customFieldsWrap) {
+        customFieldsWrap.style.display = activeMode === 'custom' ? 'block' : 'none';
+      }
+      if (resetBtn) {
+        resetBtn.style.display = activeMode === 'custom' ? 'inline-flex' : 'none';
+      }
+      if (launchBtn) {
+        if (activeMode === 'preset' && currentKey) {
+          const r = portalState.allEvaluationRules[currentKey] || {};
+          const disp = r.examDisplayName || r.examTitle || currentKey.replace(/^typingtest_/, '').replace(/_/g, ' ');
+          launchBtn.innerHTML = `<i class="fa-solid fa-play"></i> Start Practice (${escapeHtml(disp)})`;
+        } else if (activeMode === 'custom') {
+          launchBtn.innerHTML = `<i class="fa-solid fa-play"></i> Start Practice With Custom Rule`;
+        } else {
+          launchBtn.innerHTML = `<i class="fa-solid fa-play"></i> Start Quick Practice`;
+        }
+      }
+    };
 
     const paintEphemeralCards = () => {
-      const activeRule = currentKey ? portalState.allEvaluationRules[currentKey] : null;
+      const activeRule = (activeMode === 'preset' && currentKey) ? portalState.allEvaluationRules[currentKey] : null;
+      syncVisibilityAndButtons();
+
       cardWrap.innerHTML = `
-        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:6px;">
-          <span style="font-size:11px; font-weight:800; color:var(--text-muted);">Select an Evaluation Rule card below. Full parameters stay hidden until you click "Show Full Parameters".</span>
-          <button type="button" class="btn btn-sm btn-secondary" style="font-size:11px; font-weight:800; border-color:#6366f1; color:#4f46e5;" onclick="const el=document.getElementById('ephemeral-selected-rule-all-details'); if(el){const open=el.style.display==='none'; el.style.display=open?'grid':'none'; this.innerHTML=open?'Hide Full Parameters':'Show Full Parameters';}">
-            ${showEphemeralCompleteRuleDetails ? 'Hide Full Parameters' : 'Show Full Parameters'}
-          </button>
+        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:10px;">
+          <span style="font-size:11.5px; font-weight:700; color:var(--text-muted);">
+            Choose a Typing Evaluation Rule below, or click <strong>Enter Custom Rule</strong> to define your own parameters.
+          </span>
+          <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
+            ${activeRule ? `
+              <button type="button" id="btn-toggle-ephemeral-eval-details" class="btn btn-sm btn-secondary" style="font-size:11px; font-weight:800; border-color:var(--primary); color:var(--primary);">
+                <i class="fa-solid ${showTypingRuleDetails ? 'fa-eye-slash' : 'fa-eye'}"></i> ${showTypingRuleDetails ? 'Hide Evaluation Rule' : 'View Evaluation Rule'}
+              </button>
+            ` : ''}
+            <button type="button" id="btn-toggle-ephemeral-custom-rule" class="btn btn-sm ${activeMode === 'custom' ? 'btn-primary' : 'btn-secondary'}" style="font-size:11px; font-weight:800;">
+              <i class="fa-solid ${activeMode === 'custom' ? 'fa-chevron-up' : 'fa-sliders'}"></i> ${activeMode === 'custom' ? 'Hide Custom Rule' : 'Enter Custom Rule'}
+            </button>
+          </div>
         </div>
-        <div class="eval-rule-cards-grid">
-          ${typingKeys.map(k => {
-            const r = portalState.allEvaluationRules[k] || {};
-            const disp = r.examDisplayName || r.examTitle || k.replace(/^typingtest_/, '').replace(/_/g, ' ');
-            const isSel = k === currentKey;
-            return `
-              <div class="eval-rule-select-card ${isSel ? 'selected' : ''}" data-eph-key="${k}">
-                <div style="font-size:10px; font-weight:800; color:#4f46e5; text-transform:uppercase; margin-bottom:4px;">⌨️ UPLOADED TYPING TEST RULE</div>
-                <div style="font-weight:800; font-size:13px; color:var(--secondary); margin-bottom:6px;">${disp}</div>
-                <div style="display:flex; flex-wrap:wrap; gap:5px; font-size:11px; color:var(--text-muted);">
-                  <span style="background:var(--surface); padding:2px 6px; border-radius:6px; border:1px solid var(--border);">⏱️ ${r.timeLimit || 10}m</span>
-                  <span style="background:rgba(16,185,129,0.12); color:#059669; padding:2px 6px; border-radius:6px; font-weight:700;">🎯 ${r.passingAccuracy ?? 90}%</span>
+        ${typingKeys.length > 0 ? `
+          <div class="eval-rule-cards-grid">
+            ${typingKeys.map(k => {
+              const r = portalState.allEvaluationRules[k] || {};
+              const disp = r.examDisplayName || r.examTitle || k.replace(/^typingtest_/, '').replace(/_/g, ' ');
+              const isSel = activeMode === 'preset' && k === currentKey;
+              return `
+                <div class="eval-rule-select-card ${isSel ? 'selected' : ''}" data-eph-key="${escapeHtml(k)}">
+                  <div style="font-size:10px; font-weight:800; color:var(--primary); text-transform:uppercase; margin-bottom:4px;">Typing Test Rule</div>
+                  <div style="font-weight:800; font-size:13px; color:var(--secondary); margin-bottom:6px;">${escapeHtml(disp)}</div>
+                  <div style="display:flex; flex-wrap:wrap; gap:5px; font-size:11px; color:var(--text-muted);">
+                    <span class="mono-num" style="background:var(--surface); padding:2px 6px; border-radius:6px; border:1px solid var(--border);">${r.timeLimit || 10}m</span>
+                    <span class="mono-num" style="background:rgba(16,185,129,0.12); color:#059669; padding:2px 6px; border-radius:6px; font-weight:700;">${r.passingAccuracy ?? 90}% Acc</span>
+                  </div>
+                  <div style="margin-top:6px; font-size:10.5px; font-weight:800; color:var(--primary);">
+                    ${isSel ? '✓ Selected' : 'Click to Select'}
+                  </div>
                 </div>
-                <div style="margin-top:6px; font-size:10px; font-weight:800; color:#4f46e5;">
-                  ${isSel ? '✓ Selected' : 'Click to Select'}
-                </div>
-              </div>
-            `;
-          }).join('')}
-        </div>
+              `;
+            }).join('')}
+          </div>
+        ` : `<div style="font-size:12px; color:var(--text-muted); padding:8px 0;">No uploaded Typing rules available yet. Click <strong>Enter Custom Rule</strong> above to configure custom parameters, or start Quick Practice directly.</div>`}
         ${activeRule ? `
-          <div id="ephemeral-selected-rule-all-details" style="background:var(--surface); border:1.5px solid rgba(79,70,229,0.3); border-radius:12px; padding:12px 14px; font-size:11.5px; display:${showEphemeralCompleteRuleDetails ? 'grid' : 'none'}; grid-template-columns:repeat(auto-fit, minmax(min(100%, 210px), 1fr)); gap:8px 12px; margin-top:8px;">
+          <div id="ephemeral-selected-rule-all-details" style="background:var(--surface); border:1.5px solid rgba(37,99,235,0.28); border-radius:12px; padding:12px 14px; font-size:11.5px; display:${showTypingRuleDetails ? 'grid' : 'none'}; grid-template-columns:repeat(auto-fit, minmax(min(100%, 210px), 1fr)); gap:8px 12px; margin-top:10px;">
             ${buildCompleteRuleDetailsGridHtml(currentKey, activeRule)}
           </div>
         ` : ''}
       `;
 
+      const customToggleBtn = cardWrap.querySelector('#btn-toggle-ephemeral-custom-rule');
+      if (customToggleBtn) {
+        customToggleBtn.onclick = () => {
+          if (activeMode === 'custom') {
+            activeMode = 'none';
+            currentKey = '';
+            loaderSel.value = '';
+            showTypingRuleDetails = false;
+          } else {
+            activeMode = 'custom';
+            currentKey = '';
+            loaderSel.value = '';
+            showTypingRuleDetails = false;
+            if (typeof resetEphemeralRuleModalDefaults === 'function') {
+              resetEphemeralRuleModalDefaults();
+            }
+          }
+          paintEphemeralCards();
+        };
+      }
+
+      const detailsToggleBtn = cardWrap.querySelector('#btn-toggle-ephemeral-eval-details');
+      if (detailsToggleBtn) {
+        detailsToggleBtn.onclick = () => {
+          showTypingRuleDetails = !showTypingRuleDetails;
+          paintEphemeralCards();
+        };
+      }
+
       cardWrap.querySelectorAll('.eval-rule-select-card').forEach(card => {
         card.onclick = () => {
           const k = card.getAttribute('data-eph-key');
-          if (k) {
+          if (!k) return;
+          if (activeMode === 'preset' && currentKey === k) {
+            // Clicking an already-selected rule deselects it and hides rule details
+            activeMode = 'none';
+            currentKey = '';
+            loaderSel.value = '';
+            showTypingRuleDetails = false;
+            if (typeof resetEphemeralRuleModalDefaults === 'function') {
+              resetEphemeralRuleModalDefaults();
+            }
+          } else {
+            activeMode = 'preset';
             currentKey = k;
             loaderSel.value = k;
-            showEphemeralCompleteRuleDetails = false;
+            showTypingRuleDetails = false;
             if (typeof window.loadEphemeralPresetRule === 'function') {
               window.loadEphemeralPresetRule(k);
             } else if (typeof applySavedRuleToEphemeralModal === 'function') {
               applySavedRuleToEphemeralModal(k);
             }
-            paintEphemeralCards();
           }
+          paintEphemeralCards();
         };
       });
     };
 
-    if (currentKey) {
-      loaderSel.value = currentKey;
-      if (typeof window.loadEphemeralPresetRule === 'function') {
-        window.loadEphemeralPresetRule(currentKey);
-      } else if (typeof applySavedRuleToEphemeralModal === 'function') {
-        applySavedRuleToEphemeralModal(currentKey);
-      }
-    }
     paintEphemeralCards();
   };
 

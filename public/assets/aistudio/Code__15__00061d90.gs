@@ -7005,7 +7005,9 @@ function handleSaveTestHistory(payload) {
 
   var examBatchLabel = sanitizeInput(String(payload.batch || payload.userBatch || 'RP-Trail').trim() || 'RP-Trail');
   var examRuleLabel = sanitizeInput(String(payload.ruleName || payload.examRule || payload.wordCountRule || '-').trim() || '-');
-  var examCategoryLabel = Boolean(payload.isCbtExam) ? 'CBT MCQ Exam' : (String(payload.examCategory || payload.materialType || 'Skill / Typing Test'));
+  var examCategoryLabel = Boolean(payload.isCbtExam)
+    ? 'CBT MCQ Exam'
+    : (String(payload.examCategory || payload.ExamCategory || payload.materialType || payload.sourceType || 'Skill / Typing Test'));
   var fullMistakesVal = Number(payload.fullMistakes !== undefined ? payload.fullMistakes : ((Number(payload.wrongTyped) || 0) + (Number(payload.wordLeft) || 0) + (Number(payload.extraTyped) || 0)));
   var halfMistakesVal = Number(payload.halfMistakes !== undefined ? payload.halfMistakes : ((Number(payload.punctuationError || payload.punctuationLeft) || 0) + (Number(payload.capitalError) || 0) + (Number(payload.paraNotChanged) || 0)));
   var speedUnitLabel = Boolean(payload.isCbtExam) ? 'Marks' : 'WPM';

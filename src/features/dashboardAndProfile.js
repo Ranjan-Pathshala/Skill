@@ -1225,10 +1225,9 @@ export function goToDashboardCarouselSlide(idx) {
       _dashBannerActiveSlide = ((Number(idx) % _dashBannerSlidesTotal) + _dashBannerSlidesTotal) % _dashBannerSlidesTotal;
       const track = document.getElementById('rp-dash-carousel-track');
       if (track) track.style.transform = `translateX(-${_dashBannerActiveSlide * 100}%)`;
-      const counterEl = document.getElementById('rp-dash-carousel-counter');
-      if (counterEl) counterEl.textContent = `${_dashBannerActiveSlide + 1} / ${_dashBannerSlidesTotal}`;
       document.querySelectorAll('#rp-dash-carousel-dots .rp-dash-carousel-dot').forEach((dot, i) => {
         dot.classList.toggle('active', i === _dashBannerActiveSlide);
+        dot.setAttribute('aria-current', i === _dashBannerActiveSlide ? 'true' : 'false');
       });
     }
 
@@ -1349,7 +1348,7 @@ export function renderDashboardCustomBanner() {
       }).join('');
 
       const dotsHtml = slides.length > 1
-        ? `<div id="rp-dash-carousel-dots" class="rp-dash-carousel-dots">${slides.map((_, i) => `<button type="button" class="rp-dash-carousel-dot ${i === 0 ? 'active' : ''}" onclick="goToDashboardCarouselSlide(${i})" aria-label="Go to banner slide ${i + 1}"></button>`).join('')}</div>`
+        ? `<div id="rp-dash-carousel-dots" class="rp-dash-carousel-dots" role="tablist" aria-label="Banner slides">${slides.map((_, i) => `<button type="button" class="rp-dash-carousel-dot ${i === 0 ? 'active' : ''}" onclick="goToDashboardCarouselSlide(${i})" aria-label="Go to banner slide ${i + 1}" aria-current="${i === 0 ? 'true' : 'false'}"></button>`).join('')}</div>`
         : '';
 
       container.style.display = 'block';
@@ -1357,7 +1356,6 @@ export function renderDashboardCustomBanner() {
         <div class="rp-dash-carousel" onmouseenter="pauseDashboardCarouselAutoScroll()" onmouseleave="resumeDashboardCarouselAutoScroll(${autoSec * 1000})">
           <div id="rp-dash-carousel-track" class="rp-dash-carousel-track">${slidesHtml}</div>
           ${slides.length > 1 ? `
-            <span id="rp-dash-carousel-counter" class="rp-dash-carousel-counter mono-num">1 / ${slides.length}</span>
             <button type="button" class="rp-dash-carousel-arrow prev" onclick="stepDashboardCarousel(-1)" aria-label="Previous banner"><i class="fa-solid fa-chevron-left"></i></button>
             <button type="button" class="rp-dash-carousel-arrow next" onclick="stepDashboardCarousel(1)" aria-label="Next banner"><i class="fa-solid fa-chevron-right"></i></button>
             ${dotsHtml}
@@ -1370,44 +1368,89 @@ export function renderDashboardCustomBanner() {
       }
     }
 
+function _isTruthyCbtFlag(val) {
+      if (val === true || val === 1) return true;
+      if (val === false || val === 0 || val === null || val === undefined) return false;
+      const s = String(val).trim().toLowerCase();
+      return s === 'true' || s === 'yes' || s === '1';
+    }
+
+function _isGenericFallbackCategoryLabel(val) {
+      const s = String(val || '').toLowerCase().trim();
+      if (!s || s === '-' || s === 'general' || s === 'standard' || s === 'other') return true;
+      if (/^skill\s*\/\s*typing\s*test$/.test(s)) return true;
+      if (/^skill\s*test$/.test(s)) return true;
+      return false;
+    }
+
 export function classifyLeaderboardCategory(recordOrExamName) {
       const isObj = recordOrExamName && typeof recordOrExamName === 'object';
       const rec = isObj ? recordOrExamName : null;
       const exam = String(isObj ? (rec.ExamName || rec.examName || rec.Title || rec.title || '') : (recordOrExamName || '')).toLowerCase().trim();
-      const explicitRaw = isObj
+      const passageTitle = String(isObj ? (rec.PassageTitle || rec.passageTitle || '') : '').toLowerCase().trim();
+
+      // 1. Strict CBT boolean flag (never treat string "No" / "false" / "0" as truthy!)
+      if (isObj && (_isTruthyCbtFlag(rec.isCbtExam) || _isTruthyCbtFlag(rec.IsCbtExam))) return 'cbt';
+
+      // 2. Explicit category / type / rule-key metadata (ignoring generic backend fallback "Skill / Typing Test")
+      const explicitParts = isObj
         ? [
             rec.ExamCategory, rec.examCategory,
             rec.TestType, rec.testType,
             rec.TabType, rec.tabType,
             rec.sourceType, rec.SourceType,
+            rec.MaterialType, rec.materialType,
             rec.Type, rec.type,
             rec.Category, rec.category,
             rec.ExamRuleKey, rec.examRuleKey,
             rec.evaluationRules && rec.evaluationRules.tabType
-          ].filter(Boolean).map(v => String(v).toLowerCase().trim()).join(' | ')
-        : '';
+          ]
+            .map(v => String(v || '').toLowerCase().trim())
+            .filter(v => v && !_isGenericFallbackCategoryLabel(v))
+        : [];
+      const explicitRaw = explicitParts.join(' | ');
 
-      if (isObj && (rec.isCbtExam || rec.IsCbtExam)) return 'cbt';
-      if (/\bcbt\b|cbttest|computer[\s-]*based|mcq\s*exam/.test(explicitRaw)) return 'cbt';
-      if (/pitman|shorthand\s*book|book\s*exercise/.test(explicitRaw)) return 'pitman';
-      if (/learningtyping|learning\s*typing|learning\s*exercise|touch[\s-]*typing|finger\s*guide/.test(explicitRaw)) return 'learning';
-      if (/\baudio\b|dictation|transcription|\bsteno\b/.test(explicitRaw)) return 'audio';
-      if (/typingtest|skill\s*typing|\btyping\b/.test(explicitRaw)) return 'typing';
+      if (explicitRaw) {
+        if (/\bcbt\b|cbttest|computer[\s-]*based|mcq\s*exam/.test(explicitRaw)) return 'cbt';
+        if (/\bpitman\b|shorthand\s*book|book\s*exercise/.test(explicitRaw)) return 'pitman';
+        if (/learningtyping|ephemeral_learning|learning\s*typing|learning\s*exercise|touch[\s-]*typing|finger\s*guide|\blearning\b/.test(explicitRaw)) return 'learning';
+        if (/\baudio\b|dictation|transcription|\bsteno\b/.test(explicitRaw)) return 'audio';
+        if (/typingtest|skill\s*typing|\btyping\b/.test(explicitRaw)) return 'typing';
+      }
 
-      // Explicit keyword check on ExamName (order matters: specific before generic)
+      // 3. Strong ExamName prefix check (exact launcher prefixes: "CBT Exam:", "Pitman Test:", "Learning Exercise:", "Audio Dictation:", "Typing Test:")
+      if (/^cbt\b/.test(exam)) return 'cbt';
+      if (/^pitman\b/.test(exam)) return 'pitman';
+      if (/^learning\b/.test(exam)) return 'learning';
+      if (/^(audio|dictation|steno)\b/.test(exam)) return 'audio';
+      if (/^(typing|skill\s*typing)\b/.test(exam)) return 'typing';
+
+      // 4. Specific keyword check on ExamName (order: specific before generic)
       if (/\bcbt\b|cbttest|mcq\s*test|objective\s*test/.test(exam)) return 'cbt';
       if (/pitman|shorthand\s*exercise|plate\s*test/.test(exam)) return 'pitman';
-      if (/learning\s*exercise|learning\s*typing|learning\s*material|touch[\s-]*typing|10[\s-]*finger|finger\s*drill/.test(exam)) return 'learning';
+      if (/learning\s*exercise|learning\s*typing|learning\s*material|touch[\s-]*typing|10[\s-]*finger|finger\s*drill|one-time\s*custom\s*rule/.test(exam)) return 'learning';
       if (/\baudio\b|dictation|transcription|\bsteno\b|shorthand\s*test|\b\d{2,3}\s*wpm\b/.test(exam)) return 'audio';
       if (/typing\s*test|skill\s*typing|typing\s*passage|typing\s*exam/.test(exam)) return 'typing';
 
-      // Cross-reference uploaded materials & scheduled live tests by title or ID when ExamName has no explicit prefix
+      // 5. Check ExamRule column / rule key prefixes (e.g. "audio_ssc", "pitman_ex1", "typingtest_cpct", "cbttest_...")
+      const ruleRaw = isObj ? String(rec.ExamRule || rec.examRule || rec.RuleName || rec.ruleName || '').toLowerCase().trim() : '';
+      if (ruleRaw && !_isGenericFallbackCategoryLabel(ruleRaw)) {
+        if (/^cbt|cbttest/.test(ruleRaw)) return 'cbt';
+        if (/^pitman/.test(ruleRaw)) return 'pitman';
+        if (/^learning|ephemeral_learning|one-time\s*custom/.test(ruleRaw)) return 'learning';
+        if (/^audio|dictation|steno/.test(ruleRaw)) return 'audio';
+        if (/^typingtest|typing\s*test/.test(ruleRaw)) return 'typing';
+      }
+
+      // 6. Cross-reference uploaded materials & scheduled live tests by ID, ExamName, or PassageTitle
       const cleanExamTitle = exam
-        .replace(/^(live\s*test|audio\s*test|pitman\s*test|typing\s*test)\s*[:·\-–—]\s*/i, '')
+        .replace(/^(live\s*test|audio\s*dictation|audio\s*test|pitman\s*test|pitman|typing\s*test|learning\s*exercise|cbt\s*exam)\s*[:·\-–—]\s*/i, '')
         .replace(/\s*\[[^\]]*\]\s*$/g, '')
+        .replace(/\s*\(words\s*\d+[–-]\d+\)\s*$/i, '')
         .trim();
       const recMatId = isObj ? String(rec.MaterialID || rec.materialId || '').trim() : '';
       const recLtId = isObj ? String(rec.LiveTestID || rec.liveTestId || '').trim() : '';
+      const validLtId = recLtId && recLtId !== '-' ? recLtId : '';
 
       const mapRawType = (rawT) => {
         const t = String(rawT || '').toLowerCase().replace(/[-_\s]/g, '');
@@ -1420,11 +1463,12 @@ export function classifyLeaderboardCategory(recordOrExamName) {
       };
 
       try {
-        if (recLtId || cleanExamTitle) {
+        if (validLtId || cleanExamTitle || passageTitle) {
           const ltList = typeof window.getScheduledLiveTestsList === 'function' ? window.getScheduledLiveTestsList() : [];
           const ltHit = ltList.find(lt =>
-            (recLtId && String(lt.id || '') === recLtId) ||
-            (cleanExamTitle && String(lt.title || '').toLowerCase().trim() === cleanExamTitle)
+            (validLtId && String(lt.id || '') === validLtId) ||
+            (cleanExamTitle && String(lt.title || '').toLowerCase().trim() === cleanExamTitle) ||
+            (passageTitle && passageTitle !== '-' && String(lt.title || '').toLowerCase().trim() === passageTitle)
           );
           if (ltHit) {
             const mapped = mapRawType(ltHit.category || ltHit.type);
@@ -1432,11 +1476,15 @@ export function classifyLeaderboardCategory(recordOrExamName) {
           }
         }
         const mats = Array.isArray(portalState.materialsData) ? portalState.materialsData : [];
-        if (mats.length > 0 && (recMatId || cleanExamTitle)) {
-          const matHit = mats.find(m =>
-            (recMatId && String(m.ID || m.id || '') === recMatId) ||
-            (cleanExamTitle && String(m.Title || m.title || '').toLowerCase().trim() === cleanExamTitle)
-          );
+        if (mats.length > 0 && (recMatId || cleanExamTitle || (passageTitle && passageTitle !== '-'))) {
+          const matHit = mats.find(m => {
+            const mTitle = String(m.Title || m.title || '').toLowerCase().trim();
+            return (
+              (recMatId && String(m.ID || m.id || '') === recMatId) ||
+              (cleanExamTitle && mTitle === cleanExamTitle) ||
+              (passageTitle && passageTitle !== '-' && mTitle === passageTitle)
+            );
+          });
           if (matHit) {
             const mapped = mapRawType(matHit.Type || matHit.type);
             if (mapped) return mapped;
@@ -1444,7 +1492,8 @@ export function classifyLeaderboardCategory(recordOrExamName) {
         }
       } catch (_lookupErr) {}
 
-      return 'typing';
+      // Return '' (unclassified) instead of dumping unrelated tests into 'typing'
+      return '';
     }
 
 export function sortLeaderboardEntries(list) {
@@ -1577,17 +1626,20 @@ export function renderUserDashboardLeaderboards() {
         ? 'Weekly (Last 7 Days)'
         : (currentToppersTimeframe === 'alltime' ? 'All-Time Hall of Fame' : "Today's Live");
 
-      // Compute Global All-Batch #1 Topper & Current User's Global Rank (irrespective of batch) per category
+      // Compute Global All-Batch #1 Topper & Current User's Global Rank strictly within each exact test category
       const allCatDefs = [
-        { key: 'typing', icon: '⌨️', label: 'Typing Test', color: '#2563eb', bg: 'linear-gradient(135deg, rgba(37,99,235,0.08), rgba(255,255,255,0.98))' },
-        { key: 'audio', icon: '🎧', label: 'Audio Dictation', color: '#d97706', bg: 'linear-gradient(135deg, rgba(245,158,11,0.10), rgba(255,255,255,0.98))' },
-        { key: 'pitman', icon: '📖', label: 'Pitman Shorthand', color: '#059669', bg: 'linear-gradient(135deg, rgba(16,185,129,0.10), rgba(255,255,255,0.98))' },
-        { key: 'learning', icon: '🎓', label: 'Learning Typing', color: '#0891b2', bg: 'linear-gradient(135deg, rgba(8,145,178,0.10), rgba(255,255,255,0.98))' },
-        { key: 'cbt', icon: '🖥️', label: 'CBT Exam', color: '#7c3aed', bg: 'linear-gradient(135deg, rgba(124,58,237,0.10), rgba(255,255,255,0.98))' }
+        { key: 'audio', icon: '🎧', label: 'Audio Dictation', color: '#d97706', tint: 'rgba(245,158,11,0.08)' },
+        { key: 'pitman', icon: '📖', label: 'Pitman Shorthand', color: '#059669', tint: 'rgba(16,185,129,0.08)' },
+        { key: 'typing', icon: '⌨️', label: 'Typing Skill Test', color: '#2563eb', tint: 'rgba(37,99,235,0.08)' },
+        { key: 'learning', icon: '🎓', label: 'Learning Typing', color: '#0891b2', tint: 'rgba(8,145,178,0.08)' },
+        { key: 'cbt', icon: '🖥️', label: 'CBT Exam', color: '#7c3aed', tint: 'rgba(124,58,237,0.08)' }
       ];
 
       const visibleCatDefs = allCatDefs.filter(cd => {
-        if (discFilter === 'TYPING_ONLY' || discFilter === 'typing') return cd.key === 'typing' || cd.key === 'learning';
+        if (discFilter === 'TYPING_ONLY' || discFilter === 'typing') return cd.key === 'typing';
+        if (discFilter === 'LEARNING_ONLY' || discFilter === 'learning') return cd.key === 'learning';
+        if (discFilter === 'AUDIO_ONLY' || discFilter === 'audio') return cd.key === 'audio';
+        if (discFilter === 'PITMAN_ONLY' || discFilter === 'pitman') return cd.key === 'pitman';
         if (discFilter === 'STENO_ONLY') return cd.key === 'audio' || cd.key === 'pitman';
         if (discFilter === 'CBT_ONLY' || discFilter === 'cbt') return cd.key === 'cbt';
         if (discFilter === 'TYPING_STENO') return cd.key !== 'cbt';
@@ -1600,20 +1652,20 @@ export function renderUserDashboardLeaderboards() {
         const myIdx = portalState.currentUser
           ? catPool.findIndex(item =>
               String(item.UserID || item.userId || '') === String(portalState.currentUser.userId || '') ||
-              String(item.UserName || '').toLowerCase() === String(portalState.currentUser.name || '').toLowerCase()
+              String(item.UserName || item.userName || '').toLowerCase() === String(portalState.currentUser.name || '').toLowerCase()
             )
           : -1;
-        const myRankBadge = myIdx !== -1 ? `Your Global Rank: #${myIdx + 1}/${catPool.length}` : `Ranked Users: ${catPool.length}`;
+        const myRankBadge = myIdx !== -1 ? `Your Rank: #${myIdx + 1}/${catPool.length}` : `${catPool.length} Ranked`;
 
         if (!topEntry) {
           return `
-            <div onclick="openTodayCompleteLeaderboardModal('${cd.key}')" style="flex: 0 0 255px; min-width: 245px; cursor: pointer; background: var(--surface); border: 1.5px dashed var(--border); border-top: 4px solid ${cd.color}; border-radius: 12px; padding: 14px; display: flex; flex-direction: column; justify-content: space-between; gap: 8px; scroll-snap-align: start;">
+            <div class="rp-topper-card is-empty" onclick="openTodayCompleteLeaderboardModal('${cd.key}')" style="flex: 0 0 255px; min-width: 245px; cursor: pointer; background: var(--surface); border: 1px dashed var(--border); border-top: 3px solid ${cd.color}; border-radius: 12px; padding: 14px; display: flex; flex-direction: column; justify-content: space-between; gap: 8px; scroll-snap-align: start;">
               <div style="display: flex; justify-content: space-between; align-items: center; gap: 6px;">
                 <span style="font-size: 11px; font-weight: 800; color: ${cd.color}; text-transform: uppercase;">${cd.icon} ${cd.label} #1</span>
-                <span style="font-size: 10px; font-weight: 800; color: var(--text-muted); background: var(--background); padding: 2px 8px; border-radius: 999px;">${tfLabel}</span>
+                <span style="font-size: 10px; font-weight: 700; color: var(--text-muted);">${tfLabel}</span>
               </div>
-              <div style="font-size: 13px; font-weight: 800; color: var(--text-muted); padding: 6px 0;">No Topper Recorded Yet</div>
-              <div style="font-size: 11px; color: var(--primary); font-weight: 700;">Submit a ${cd.label} test to claim Global Rank #1 →</div>
+              <div style="font-size: 13px; font-weight: 700; color: var(--text-muted); padding: 6px 0;">No ${cd.label} rank yet</div>
+              <div style="font-size: 11px; color: var(--primary); font-weight: 700;">Submit a ${cd.label} test to claim #1 →</div>
             </div>
           `;
         }
@@ -1623,23 +1675,23 @@ export function renderUserDashboardLeaderboards() {
           : `${topEntry.NetSpeed || 0} WPM`;
 
         return `
-          <div onclick="openTodayCompleteLeaderboardModal('${cd.key}')" title="Click to open full All-India / Global ${cd.label} standings" style="flex: 0 0 265px; min-width: 255px; cursor: pointer; background: ${cd.bg}; border: 1.5px solid ${cd.color}; border-top: 4px solid ${cd.color}; border-radius: 12px; padding: 14px; display: flex; flex-direction: column; justify-content: space-between; gap: 6px; box-shadow: 0 4px 14px rgba(15,23,42,0.06); scroll-snap-align: start; transition: transform 0.15s ease;">
+          <div class="rp-topper-card" onclick="openTodayCompleteLeaderboardModal('${cd.key}')" title="Click to open full ${cd.label} standings" style="flex: 0 0 265px; min-width: 255px; cursor: pointer; background: linear-gradient(155deg, ${cd.tint} 0%, var(--surface) 62%); border: 1px solid var(--border); border-top: 3px solid ${cd.color}; border-radius: 12px; padding: 14px; display: flex; flex-direction: column; justify-content: space-between; gap: 6px; scroll-snap-align: start;">
             <div style="display: flex; justify-content: space-between; align-items: center; gap: 6px;">
-              <span style="font-size: 11px; font-weight: 900; color: ${cd.color}; text-transform: uppercase;">${cd.icon} ${cd.label} TOPPER</span>
-              <span style="font-size: 10px; font-weight: 800; color: #0f172a; background: #fef3c7; border: 1px solid #f59e0b; padding: 2px 8px; border-radius: 999px;">🥇 GLOBAL #1</span>
+              <span style="font-size: 11px; font-weight: 800; color: ${cd.color}; text-transform: uppercase;">${cd.icon} ${cd.label}</span>
+              <span style="font-size: 10.5px; font-weight: 800; color: #b45309; background: rgba(245,158,11,0.16); padding: 2px 7px; border-radius: 6px;">🥇 #1</span>
             </div>
-            <div style="font-size: 15px; font-weight: 900; color: #0f172a; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: 2px;">
-              ${topEntry.UserName || 'Topper Student'}
+            <div style="font-size: 15px; font-weight: 800; color: var(--secondary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: 2px;">
+              ${escapeHtml(topEntry.UserName || topEntry.userName || 'Topper Student')}
             </div>
-            <div style="font-size: 11px; font-weight: 700; color: #475569; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">
-              ${cleanLeaderboardExamTitle(topEntry.ExamName)}
+            <div style="font-size: 11px; font-weight: 600; color: var(--text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">
+              ${escapeHtml(cleanLeaderboardExamTitle(topEntry.ExamName || topEntry.examName))}
             </div>
-            <div style="display: flex; justify-content: space-between; align-items: center; padding-top: 8px; margin-top: 4px; border-top: 1px dashed rgba(148,163,184,0.45); font-size: 12px;">
-              <span style="font-weight: 800; color: #15803d;">🎯 ${topEntry.AccuracyPercentage || 0}% Acc</span>
-              <span style="font-weight: 900; color: ${cd.color};">⚡ ${speedOrMarks}</span>
+            <div style="display: flex; justify-content: space-between; align-items: center; padding-top: 8px; margin-top: 4px; border-top: 1px dashed var(--border); font-size: 12px; font-variant-numeric: tabular-nums;">
+              <span style="font-weight: 800; color: var(--success);">🎯 ${topEntry.AccuracyPercentage || 0}% Acc</span>
+              <span style="font-weight: 800; color: ${cd.color};">⚡ ${speedOrMarks}</span>
             </div>
-            <div style="display: flex; justify-content: space-between; align-items: center; font-size: 10.5px; font-weight: 700; color: #64748b; margin-top: 2px;">
-              <span>🌐 All Users (Open Rank)</span>
+            <div style="display: flex; justify-content: space-between; align-items: center; font-size: 10.5px; font-weight: 700; color: var(--text-muted); margin-top: 2px; font-variant-numeric: tabular-nums;">
+              <span>${cd.label} Only</span>
               <span style="color: var(--primary); font-weight: 800;">${myRankBadge}</span>
             </div>
           </div>
@@ -1649,7 +1701,7 @@ export function renderUserDashboardLeaderboards() {
       podiumContainer.innerHTML = `
         <div style="position: relative; width: 100%;" onmouseenter="_isToppersAutoScrollPaused = true" onmouseleave="_isToppersAutoScrollPaused = false">
           <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; font-size: 11.5px; color: var(--text-muted); font-weight: 700; flex-wrap: wrap; gap: 6px;">
-            <span><i class="fa-solid fa-crown" style="color: #f59e0b;"></i> Showing <strong>Global All-User Rankings (Irrespective of Batch)</strong> — <strong style="color: var(--secondary);">${tfLabel}</strong></span>
+            <span><i class="fa-solid fa-crown" style="color: #f59e0b;"></i> Strict Category-Wise Global Rankings — <strong style="color: var(--secondary);">${tfLabel}</strong></span>
             <div style="display: inline-flex; gap: 6px;">
               <button type="button" class="btn btn-secondary btn-sm" style="padding: 3px 9px; font-size: 11px;" onclick="scrollToppersCarouselBy(-275)" title="Scroll Left"><i class="fa-solid fa-chevron-left"></i></button>
               <button type="button" class="btn btn-secondary btn-sm" style="padding: 3px 9px; font-size: 11px;" onclick="scrollToppersCarouselBy(275)" title="Scroll Right"><i class="fa-solid fa-chevron-right"></i></button>
@@ -1726,13 +1778,13 @@ export function renderTodayFullLeaderboardModalTable(category = 'ALL', btn = nul
       if (summaryEl && portalState.currentUser) {
         const myIdx = sorted.findIndex(item =>
           String(item.UserID || item.userId || '') === String(portalState.currentUser.userId || '') ||
-          String(item.UserName || '').toLowerCase() === String(portalState.currentUser.name || '').toLowerCase()
+          String(item.UserName || item.userName || '').toLowerCase() === String(portalState.currentUser.name || '').toLowerCase()
         );
         if (myIdx !== -1) {
           const mine = sorted[myIdx];
-          summaryEl.innerHTML = `🌟 <strong>${portalState.currentUser.name}</strong> — Your Global ${tfDisplay} Rank (All Batches) in <strong>${category.toUpperCase()}</strong>: <span style="color:var(--primary); font-size:14px;">#${myIdx + 1}</span> out of ${sorted.length} ranked users (Accuracy: ${mine.AccuracyPercentage}% | Speed: ${mine.NetSpeed || 0} WPM | Marks: ${mine.MarksObtained || '-'})`;
+          summaryEl.innerHTML = `🌟 <strong>${escapeHtml(portalState.currentUser.name)}</strong> — Your Global ${tfDisplay} Rank (All Batches) in <strong>${escapeHtml(category.toUpperCase())}</strong>: <span style="color:var(--primary); font-size:14px;">#${myIdx + 1}</span> out of ${sorted.length} ranked users (Accuracy: ${mine.AccuracyPercentage}% | Speed: ${mine.NetSpeed || 0} WPM | Marks: ${mine.MarksObtained || '-'})`;
         } else {
-          summaryEl.innerHTML = `🌐 Showing Global ${tfDisplay} Leaderboard (Irrespective of Batch) for <strong>${category.toUpperCase()}</strong> (${sorted.length} ranked users). Submit a test to appear on the rankings!`;
+          summaryEl.innerHTML = `🌐 Showing Global ${tfDisplay} Leaderboard (Irrespective of Batch) for <strong>${escapeHtml(category.toUpperCase())}</strong> (${sorted.length} ranked users). Submit a test in this category to appear on these rankings!`;
         }
       }
 
@@ -1740,7 +1792,7 @@ export function renderTodayFullLeaderboardModalTable(category = 'ALL', btn = nul
       if (sorted.length === 0) {
         wrapEl.innerHTML = window.buildRpEmptyStateHtml(
           'No leaderboard rankings yet',
-          'Complete any Audio Dictation, Skill Typing, or CBT Mock Exam to record the first ranked score.',
+          'Complete a test in this exact category to record the first ranked score.',
           'Start Practice Test',
           "navigateTo('audio', true, true)"
         );
@@ -1750,13 +1802,14 @@ export function renderTodayFullLeaderboardModalTable(category = 'ALL', btn = nul
       let rowsHtml = sorted.map((h, idx) => {
         const rank = idx + 1;
         const catType = classifyLeaderboardCategory(h);
-        let catBadge = '<span style="background:rgba(79,70,229,0.14); color:#4f46e5; padding:2px 8px; border-radius:12px; font-weight:800; font-size:10px;">TYPING</span>';
-        if (catType === 'pitman') catBadge = '<span style="background:rgba(16,185,129,0.14); color:#059669; padding:2px 8px; border-radius:12px; font-weight:800; font-size:10px;">PITMAN</span>';
-        else if (catType === 'audio') catBadge = '<span style="background:rgba(245,158,11,0.15); color:#d97706; padding:2px 8px; border-radius:12px; font-weight:800; font-size:10px;">AUDIO</span>';
-        else if (catType === 'learning') catBadge = '<span style="background:rgba(8,145,178,0.15); color:#0891b2; padding:2px 8px; border-radius:12px; font-weight:800; font-size:10px;">LEARNING</span>';
-        else if (catType === 'cbt') catBadge = '<span style="background:rgba(124,58,237,0.15); color:#7c3aed; padding:2px 8px; border-radius:12px; font-weight:800; font-size:10px;">CBT EXAM</span>';
+        let catBadge = '<span style="background:rgba(100,116,139,0.14); color:#64748b; padding:2px 8px; border-radius:6px; font-weight:800; font-size:10px;">TEST</span>';
+        if (catType === 'typing') catBadge = '<span style="background:rgba(79,70,229,0.14); color:#4f46e5; padding:2px 8px; border-radius:6px; font-weight:800; font-size:10px;">TYPING</span>';
+        else if (catType === 'pitman') catBadge = '<span style="background:rgba(16,185,129,0.14); color:#059669; padding:2px 8px; border-radius:6px; font-weight:800; font-size:10px;">PITMAN</span>';
+        else if (catType === 'audio') catBadge = '<span style="background:rgba(245,158,11,0.15); color:#d97706; padding:2px 8px; border-radius:6px; font-weight:800; font-size:10px;">AUDIO</span>';
+        else if (catType === 'learning') catBadge = '<span style="background:rgba(8,145,178,0.15); color:#0891b2; padding:2px 8px; border-radius:6px; font-weight:800; font-size:10px;">LEARNING</span>';
+        else if (catType === 'cbt') catBadge = '<span style="background:rgba(124,58,237,0.15); color:#7c3aed; padding:2px 8px; border-radius:6px; font-weight:800; font-size:10px;">CBT EXAM</span>';
 
-        const isMe = portalState.currentUser && (String(h.UserID || '') === String(portalState.currentUser.userId || '') || String(h.UserName || '').toLowerCase() === String(portalState.currentUser.name || '').toLowerCase());
+        const isMe = portalState.currentUser && (String(h.UserID || h.userId || '') === String(portalState.currentUser.userId || '') || String(h.UserName || h.userName || '').toLowerCase() === String(portalState.currentUser.name || '').toLowerCase());
         const medal = rank === 1 ? '🥇 #1' : (rank === 2 ? '🥈 #2' : (rank === 3 ? '🥉 #3' : `#${rank}`));
         return `
           <tr style="${isMe ? 'background: rgba(79,70,229,0.1); font-weight: 700;' : ''}">

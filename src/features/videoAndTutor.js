@@ -619,7 +619,11 @@ export function applySavedRuleToEphemeralModal(ruleKey) {
       setVal('ephemeral-deduct-punct', r.deductPunctuation ?? '');
       setVal('ephemeral-deduct-capital', r.deductCapital ?? '');
       setVal('ephemeral-deduct-para', r.deductParaNotChanged ?? r.deductParaChange ?? '');
-      showToast(`Loaded Evaluation Rule Template: ${r.examDisplayName || ruleKey}`);
+      const minsWrap = document.getElementById('ephemeral-custom-mins-wrap');
+      if (minsWrap) minsWrap.style.display = parseInt(r.timeLimit) > 0 ? 'block' : 'none';
+      const bsWrap = document.getElementById('ephemeral-bs-limit-wrap');
+      if (bsWrap) bsWrap.style.display = (r.backspaceMode || 'on') === 'limited' ? 'block' : 'none';
+      showToast(`Selected Typing Rule: ${r.examDisplayName || ruleKey}`);
     }
 
 export function openLearningEphemeralRuleModal(exId) {
@@ -629,8 +633,8 @@ export function openLearningEphemeralRuleModal(exId) {
         return;
       }
       portalState.pendingEphemeralLearningItem = item;
-      populateEphemeralPresetRulesDropdown();
       resetEphemeralRuleModalDefaults();
+      populateEphemeralPresetRulesDropdown();
 
       const wordsCount = countMasterPassageWords(item.ContentOrUrl);
       const strokesCount = countMasterPassageStrokes(item.ContentOrUrl);
@@ -699,9 +703,17 @@ export function launchLearningEphemeralExercise() {
       window.isCountUpTimerMode = isCountUp;
       window.showingCompletePassageOverride = false;
 
-      const ephemeralRuleName = isCountUp ? 'One-Time Custom Rule (Self-Paced User Time)' : `One-Time Custom Rule (${timeLimitVal} Mins Countdown)`;
+      const selectedPresetKey = String(document.getElementById('ephemeral-preset-rule-loader')?.value || '').trim();
+      const selectedPresetRule = selectedPresetKey && portalState.allEvaluationRules ? portalState.allEvaluationRules[selectedPresetKey] : null;
+      const selectionMode = window._ephemeralRuleSelectionMode || (selectedPresetKey ? 'preset' : 'none');
+      const ephemeralRuleName = (selectionMode === 'preset' && selectedPresetRule)
+        ? (selectedPresetRule.examDisplayName || selectedPresetRule.examTitle || selectedPresetKey.replace(/^typingtest_/, '').replace(/_/g, ' '))
+        : (selectionMode === 'custom'
+            ? (isCountUp ? 'Custom Rule (Self-Paced User Time)' : `Custom Rule (${timeLimitVal} Mins Countdown)`)
+            : 'Quick Practice (Self-Paced)');
       const ephemeralRules = {
         isOneTimeLearningRule: true,
+        tabType: 'learningtyping',
         examDisplayName: ephemeralRuleName,
         timeLimit: isCountUp ? 0 : timeLimitVal,
         minTimeSeconds: minSubmitSec,
@@ -781,16 +793,30 @@ export function launchLearningEphemeralExercise() {
           <div id="test-reference-display" style="border-top: 3px solid #10b981;">
             <div class="rp-typing-pane-head" style="display:flex; justify-content:space-between; align-items:center; gap:6px; flex-wrap:wrap; border-bottom:1px solid var(--border); padding-bottom:4px; font-size:11.5px; font-weight:800; color:var(--secondary); flex-shrink:0;">
               <span><i class="fa-solid fa-book-open" style="color:#10b981;"></i> Learning Passage <span class="rp-mobile-hide-label" style="font-weight:600; color:var(--text-muted);">(${isCountUp ? 'Count-Up' : timeLimitVal + 'm'} • ${is5Stroke ? '5 Stk=1W' : '1 Spc=1W'} • BS:${bsMode.toUpperCase()})</span></span>
-              <span style="display:inline-flex; align-items:center; gap:6px; flex-wrap:wrap;">
-                ${hasInitialWordsSlice ? `<button type="button" id="btn-toggle-complete-passage" class="btn btn-sm btn-primary" style="padding: 2px 8px; font-size: 10.5px; min-height:24px;" onclick="toggleCompletePassageInActiveTest()"><i class="fa-solid fa-expand"></i> Full (${totalFullWords}W)</button>` : `<span style="color:#059669; font-size:11px;">${totalFullWords}W • ${totalFullStrokes} Stk</span>`}
-              </span>
+              <div style="display:inline-flex; align-items:center; gap:8px; flex-wrap:wrap;">
+                ${hasInitialWordsSlice ? `<button type="button" id="btn-toggle-complete-passage" class="btn btn-sm btn-primary" style="padding: 2px 8px; font-size: 10.5px; min-height:24px;" onclick="toggleCompletePassageInActiveTest()"><i class="fa-solid fa-expand"></i> Full (${totalFullWords}W)</button>` : `<span class="mono-num" style="color:#059669; font-size:11px;">${totalFullWords}W • ${totalFullStrokes} Stk</span>`}
+                <div class="rp-pane-font-ctrl" title="Adjust Master / Learning Passage Font Size Only">
+                  <span class="rp-pane-font-label">Master</span>
+                  <button type="button" class="rp-pane-font-btn" onclick="adjustMasterPassageFontSize(-2)" aria-label="Decrease learning passage text size">A-</button>
+                  <span id="test-master-font-size-badge" class="rp-pane-font-badge mono-num">${fontSize}px</span>
+                  <button type="button" class="rp-pane-font-btn" onclick="adjustMasterPassageFontSize(2)" aria-label="Increase learning passage text size">A+</button>
+                </div>
+              </div>
             </div>
             <div id="test-material-passage-text" style="font-size: ${fontSize}px; line-height: 1.68; user-select: none; white-space: pre-wrap;">${portalState.currentReferenceText}</div>
           </div>
           <div class="rp-typing-input-pane" style="border-top: 3px solid var(--primary);">
-            <div class="rp-typing-pane-head" style="display:flex; justify-content:space-between; align-items:center; gap:6px; border-bottom:1px solid var(--border); padding-bottom:4px; font-size:11.5px; font-weight:800; color:var(--secondary); flex-shrink:0;">
+            <div class="rp-typing-pane-head" style="display:flex; justify-content:space-between; align-items:center; gap:6px; flex-wrap:wrap; border-bottom:1px solid var(--border); padding-bottom:4px; font-size:11.5px; font-weight:800; color:var(--secondary); flex-shrink:0;">
               <span><i class="fa-solid fa-keyboard" style="color:var(--primary);"></i> Your Typing Area</span>
-              <span class="rp-typing-start-hint" style="font-size:10.5px; color:var(--text-muted); font-weight:600;">Timer starts on first keystroke</span>
+              <div style="display:inline-flex; align-items:center; gap:8px; flex-wrap:wrap;">
+                <span class="rp-typing-start-hint" style="font-size:10.5px; color:var(--text-muted); font-weight:600;">Timer starts on first keystroke</span>
+                <div class="rp-pane-font-ctrl" title="Adjust Your Typing Text Size Only">
+                  <span class="rp-pane-font-label">Your Text</span>
+                  <button type="button" class="rp-pane-font-btn" onclick="adjustUserInputFontSize(-2)" aria-label="Decrease your typing text size">A-</button>
+                  <span id="test-user-font-size-badge" class="rp-pane-font-badge mono-num">${fontSize}px</span>
+                  <button type="button" class="rp-pane-font-btn" onclick="adjustUserInputFontSize(2)" aria-label="Increase your typing text size">A+</button>
+                </div>
+              </div>
             </div>
             <textarea id="test-user-input" class="form-control" spellcheck="false" autocorrect="off" autocapitalize="off" autocomplete="off" style="font-family: 'Segoe UI', monospace; font-size: ${fontSize}px;" placeholder="Start typing the learning exercise here..." oninput="handleTypingInputProgress()" onkeydown="handleTestKeyDown(event)" onpaste="handleTestPaste(event)" oncopy="handleTestCopy(event)" oncut="handleTestCut(event)"></textarea>
           </div>
@@ -799,7 +825,11 @@ export function launchLearningEphemeralExercise() {
 
       configureActiveTestModalChrome('learning_exercise');
       portalState.currentTestFontSize = fontSize;
+      portalState.currentMasterFontSize = fontSize;
+      portalState.currentUserFontSize = fontSize;
       document.documentElement.style.setProperty('--test-active-font-size', fontSize + 'px');
+      document.documentElement.style.setProperty('--master-passage-font-size', fontSize + 'px');
+      document.documentElement.style.setProperty('--user-passage-font-size', fontSize + 'px');
       document.documentElement.style.setProperty('--mobile-test-font-size', fontSize + 'px');
       const learningBadge = document.getElementById('test-header-font-size-badge');
       if (learningBadge) learningBadge.textContent = fontSize + 'px';

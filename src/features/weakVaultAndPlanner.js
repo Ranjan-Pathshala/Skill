@@ -124,16 +124,17 @@ export function isLegacySeededWeakWordEntry(item) {
 function _deriveSingleCanonicalWeakSource(item) {
         if (!item || typeof item !== 'object') return 'audio';
         const catLow = String(item.category || '').toLowerCase().trim();
-        // Strong explicit prefix in category always wins if legacy item had contradictory sourceType
-        if (catLow.startsWith('pitman test') || catLow.startsWith('pitman lookup') || catLow.startsWith('pitman shorthand') || catLow.includes('pitman')) {
+        // 1. Authoritative prefix on category label (immune to passage titles containing unrelated keywords)
+        if (catLow.startsWith('pitman test') || catLow.startsWith('pitman lookup') || catLow.startsWith('pitman shorthand')) {
             return 'pitman';
         }
-        if (catLow.startsWith('typing test') || catLow.startsWith('skill typing') || catLow.startsWith('learning exercise') || catLow.includes('typing test') || catLow.includes('skill typing') || catLow.includes('touch-typing')) {
-            return 'typing';
-        }
-        if (catLow.startsWith('audio test') || catLow.startsWith('audio dictation') || catLow.includes('dictation') || catLow.includes('transcription')) {
+        if (catLow.startsWith('audio test') || catLow.startsWith('audio dictation')) {
             return 'audio';
         }
+        if (catLow.startsWith('typing test') || catLow.startsWith('skill typing') || catLow.startsWith('learning exercise')) {
+            return 'typing';
+        }
+        // 2. Explicit sourceType saved at test submission
         const explicit = String(item.sourceType || '').toLowerCase().trim();
         if (explicit === 'pitman' || explicit === 'typing' || explicit === 'audio') {
             return explicit;
@@ -142,6 +143,10 @@ function _deriveSingleCanonicalWeakSource(item) {
             const single = String(item.sourceTypes[0] || '').toLowerCase().trim();
             if (single === 'pitman' || single === 'typing' || single === 'audio') return single;
         }
+        // 3. Fallback keyword & leaderboard classifier for legacy records
+        if (catLow.includes('pitman')) return 'pitman';
+        if (catLow.includes('dictation') || catLow.includes('transcription') || catLow.includes('audio')) return 'audio';
+        if (catLow.includes('typing') || catLow.includes('learning')) return 'typing';
         if (typeof window.classifyLeaderboardCategory === 'function' && catLow) {
             const cls = window.classifyLeaderboardCategory(catLow);
             if (cls === 'pitman') return 'pitman';
@@ -380,24 +385,39 @@ window.extractAccurateWeakWordsFromDiff = function(refText, typedText) {
         return { missed, correct };
     };
 
-window.getCanonicalWeakVaultHistoryKey = function(rec) {
-        if (!rec || typeof rec !== 'object') return '';
+function _getAllWeakVaultHistoryKeys(rec) {
+        if (!rec || typeof rec !== 'object') return [];
+        const keys = [];
         const explicitId = String(rec.HistoryID || rec.historyId || rec.ID || rec.id || '').trim();
-        if (explicitId && explicitId !== '-') return `id::${explicitId}`;
+        if (explicitId && explicitId !== '-') {
+            keys.push(`id::${explicitId}`);
+        }
         const exam = String(rec.ExamName || rec.examName || rec.Title || '').trim().toLowerCase();
-        const dateStr = String(rec.Date || rec.date || rec.Timestamp || rec.timestamp || '').trim().slice(0, 19);
-        const subTime = String(rec.submissionTime || rec.submissionTimeFormatted || rec.TimeUsed || rec.timeUsed || '').trim().slice(0, 24);
+        const rawDate = String(rec.Date || rec.date || rec.Timestamp || rec.timestamp || '').trim();
+        const dateDay = typeof formatLocalDate === 'function'
+            ? (formatLocalDate(rawDate) || rawDate.slice(0, 10))
+            : rawDate.slice(0, 10);
         const refLen = String(rec.ReferenceText || rec.referenceText || '').trim().length;
         const usrLen = String(rec.UserTranscription || rec.userTranscription || '').trim().length;
-        return `sig::${exam}|${dateStr}|${subTime}|${refLen}|${usrLen}`;
+        if (exam || refLen > 0 || usrLen > 0) {
+            keys.push(`sig2::${exam}|${dateDay}|${refLen}|${usrLen}`);
+        }
+        const subTime = String(rec.submissionTime || rec.submissionTimeFormatted || rec.TimeUsed || rec.timeUsed || '').trim().slice(0, 24);
+        keys.push(`sig::${exam}|${rawDate.slice(0, 19)}|${subTime}|${refLen}|${usrLen}`);
+        return Array.from(new Set(keys.filter(Boolean)));
+    }
+
+window.getCanonicalWeakVaultHistoryKey = function(rec) {
+        const all = _getAllWeakVaultHistoryKeys(rec);
+        return all[0] || '';
     };
 
 window.markWeakVaultHistoryRecordSynced = function(rec) {
         try {
             const currentUid = getCurrentLoggedInUserStorageUid();
             if (!currentUid || !rec) return;
-            const key = window.getCanonicalWeakVaultHistoryKey(rec);
-            if (!key) return;
+            const keys = _getAllWeakVaultHistoryKeys(rec);
+            if (keys.length === 0) return;
             const scopedSyncedKey = `${WEAK_VAULT_SYNCED_HISTORY_KEY}::${currentUid}`;
             let syncedKeys = [];
             try {
@@ -405,8 +425,8 @@ window.markWeakVaultHistoryRecordSynced = function(rec) {
                 if (raw) syncedKeys = JSON.parse(raw);
             } catch (e) {}
             const set = new Set(Array.isArray(syncedKeys) ? syncedKeys : []);
-            set.add(key);
-            localStorage.setItem(scopedSyncedKey, JSON.stringify(Array.from(set).slice(-500)));
+            keys.forEach(k => set.add(k));
+            localStorage.setItem(scopedSyncedKey, JSON.stringify(Array.from(set).slice(-800)));
         } catch (e) {}
     };
 
@@ -989,8 +1009,10 @@ window.syncWeakVaultFromAudioAndPitmanHistory = function() {
                 const examName = String(rec.examName || rec.ExamName || rec.Title || '').trim();
                 const examLow = examName.toLowerCase();
                 const explicitSrc = String(rec.sourceType || '').toLowerCase().trim();
-                const ruleTabLow = String(rec.evaluationRules?.tabType || rec.TabType || rec.TestType || rec.ExamCategory || rec.Type || rec.type || '').toLowerCase().trim();
-                const isCbt = Boolean(rec.isCbtExam) || examLow.includes('cbt') || ruleTabLow === 'cbttest' || ruleTabLow === 'cbt';
+                const ruleTabLow = String(rec.evaluationRules?.tabType || rec.TabType || rec.TestType || rec.ExamCategory || rec.examCategory || rec.Type || rec.type || '').toLowerCase().trim();
+                const rawCbtFlag = rec.isCbtExam ?? rec.IsCbtExam;
+                const isCbtBool = rawCbtFlag === true || ['true', 'yes', '1'].includes(String(rawCbtFlag || '').trim().toLowerCase());
+                const isCbt = isCbtBool || examLow.includes('cbt') || ruleTabLow === 'cbttest' || ruleTabLow === 'cbt';
                 if (isCbt) continue;
 
                 let srcTag = '';
@@ -1010,15 +1032,23 @@ window.syncWeakVaultFromAudioAndPitmanHistory = function() {
                 const isPitman = srcTag === 'pitman';
                 const isTyping = srcTag === 'typing';
 
-                const recKey = window.getCanonicalWeakVaultHistoryKey(rec);
-                if (!recKey || seenRecKey.has(recKey) || syncedSet.has(recKey)) continue;
-                seenRecKey.add(recKey);
-                syncedSet.add(recKey);
+                const recKeys = _getAllWeakVaultHistoryKeys({
+                    ...rec,
+                    referenceText: refText,
+                    userTranscription: userText
+                });
+                if (recKeys.length === 0 || recKeys.some(k => seenRecKey.has(k) || syncedSet.has(k))) continue;
+                recKeys.forEach(k => {
+                    seenRecKey.add(k);
+                    syncedSet.add(k);
+                });
                 keysChanged = true;
 
                 const sourcePrefix = isPitman ? 'Pitman Test' : (isTyping ? 'Typing Test' : 'Audio Test');
                 const sourceLabel = examName ? `${sourcePrefix} · ${examName}` : sourcePrefix;
                 const dateLabel = String(rec.date || rec.Date || '').slice(0, 12) || new Date().toLocaleDateString('en-IN', { day: '2-digit', month: 'short' });
+                const parsedRecMs = Date.parse(String(rec.date || rec.Date || rec.timestamp || rec.Timestamp || '')) || Date.now();
+                const parsedRecIso = new Date(parsedRecMs).toISOString();
 
                 const { missed } = window.extractAccurateWeakWordsFromDiff(refText, userText);
                 missed.forEach(m => {
@@ -1042,6 +1072,8 @@ window.syncWeakVaultFromAudioAndPitmanHistory = function() {
                         existing.sourceTypes = [srcTag];
                         existing.category = sourceLabel;
                         existing.lastSeen = dateLabel;
+                        existing.lastMissedAt = parsedRecIso;
+                        existing.lastMissedAtMs = parsedRecMs;
                         existing.mastered = false;
                         existing.ownerUserId = currentUid;
                     } else {
@@ -1055,6 +1087,8 @@ window.syncWeakVaultFromAudioAndPitmanHistory = function() {
                             wrongCount: 1,
                             correctCount: 0,
                             lastSeen: dateLabel,
+                            lastMissedAt: parsedRecIso,
+                            lastMissedAtMs: parsedRecMs,
                             mastered: false,
                             ownerUserId: currentUid
                         });
@@ -1065,7 +1099,7 @@ window.syncWeakVaultFromAudioAndPitmanHistory = function() {
 
             if (keysChanged) {
                 try {
-                    localStorage.setItem(scopedSyncedKey, JSON.stringify(Array.from(syncedSet).slice(-500)));
+                    localStorage.setItem(scopedSyncedKey, JSON.stringify(Array.from(syncedSet).slice(-800)));
                 } catch (e) {}
             }
             if (vaultChanged) {
@@ -1504,6 +1538,11 @@ window.renderDashboardWeakOutlinesVault = function(skipAutoInspect = false) {
                     if (!hay.includes(q)) return false;
                 }
                 return true;
+            }).sort((a, b) => {
+                if (Boolean(a.mastered) !== Boolean(b.mastered)) return a.mastered ? 1 : -1;
+                const wrongDiff = (Number(b.wrongCount ?? b.count) || 0) - (Number(a.wrongCount ?? a.count) || 0);
+                if (wrongDiff !== 0) return wrongDiff;
+                return _parseItemTimestampMs(b) - _parseItemTimestampMs(a);
             });
 
             if (srcScopedVault.length === 0) {

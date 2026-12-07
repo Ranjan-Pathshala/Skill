@@ -3842,3 +3842,245 @@
       width: 100% !important;
     }
   }
+
+  /* ==========================================================================
+     INDEPENDENT MASTER & USER PASSAGE FONT-SIZE CONTROLS (Typing & Learning)
+     ========================================================================== */
+  .rp-pane-font-ctrl {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 3px 6px;
+    border-radius: 8px;
+    background: var(--surface);
+    border: 1px solid var(--border-strong);
+    box-shadow: var(--shadow-sm);
+    white-space: nowrap;
+    flex-shrink: 0;
+  }
+
+  .rp-pane-font-label {
+    font-size: 10px;
+    font-weight: 800;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    color: var(--text-muted);
+    padding: 0 3px;
+  }
+
+  .rp-pane-font-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 26px;
+    height: 24px;
+    padding: 0 6px;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    background: var(--surface-subtle);
+    color: var(--text-main);
+    font-size: 11px;
+    font-weight: 800;
+    line-height: 1;
+    cursor: pointer;
+    transition: transform 0.14s ease, background-color 0.14s ease, border-color 0.14s ease, color 0.14s ease;
+  }
+
+  .rp-pane-font-btn:hover {
+    background: var(--primary);
+    border-color: var(--primary);
+    color: #ffffff;
+    transform: translateY(-1px);
+  }
+
+  .rp-pane-font-btn:active {
+    transform: scale(0.95);
+  }
+
+  .rp-pane-font-badge {
+    min-width: 36px;
+    text-align: center;
+    font-family: "JetBrains Mono", monospace;
+    font-size: 11px;
+    font-weight: 800;
+    font-variant-numeric: tabular-nums;
+    color: var(--primary);
+    padding: 0 3px;
+  }
+
+  [data-theme="dark"] .rp-pane-font-ctrl,
+  body.dark-mode .rp-pane-font-ctrl {
+    background: rgba(15, 23, 42, 0.92);
+    border-color: rgba(148, 163, 184, 0.28);
+  }
+
+  [data-theme="dark"] .rp-pane-font-btn,
+  body.dark-mode .rp-pane-font-btn {
+    background: rgba(30, 41, 59, 0.9);
+    border-color: rgba(148, 163, 184, 0.24);
+    color: #f8fafc;
+  }
+
+  [data-theme="dark"] .rp-pane-font-btn:hover,
+  body.dark-mode .rp-pane-font-btn:hover {
+    background: var(--primary);
+    border-color: var(--primary);
+    color: #ffffff;
+  }
+
+  /* ==========================================================================
+     HALL OF FAME & LIVE RANKERS CARDS + LIVE TEST COMPACT CARDS
+     ========================================================================== */
+  .rp-topper-card {
+    transition: transform 0.18s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.18s ease, border-color 0.18s ease;
+    will-change: transform;
+  }
+
+  .rp-topper-card:hover {
+    transform: translateY(-2px);
+    box-shadow: var(--shadow-md);
+    border-color: var(--primary) !important;
+  }
+
+  [data-theme="dark"] .rp-topper-card,
+  body.dark-mode .rp-topper-card {
+    background: var(--surface) !important;
+    border-color: var(--border-strong) !important;
+  }
+
+  .rp-lt-card,
+  .rp-dash-live-strip-card {
+    transition: transform 0.18s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.18s ease, border-color 0.18s ease;
+    will-change: transform;
+  }
+
+  .rp-lt-card:hover,
+  .rp-dash-live-strip-card:hover {
+    transform: translateY(-2px);
+    box-shadow: var(--shadow-md);
+    border-color: var(--primary) !important;
+  }
+
+  .rp-live-thumb-box {
+    overflow: hidden;
+  }
+
+  .rp-live-thumb-box img {
+    transition: transform 0.35s cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  .rp-lt-card:hover .rp-live-thumb-box img,
+  .rp-dash-live-strip-card:hover .rp-live-thumb-box img {
+    transform: scale(1.03);
+  }
+
+  @media (max-width: 640px) {
+    .rp-live-thumb-box {
+      height: 88px !important;
+    }
+    .rp-pane-font-ctrl {
+      padding: 2px 4px;
+      gap: 3px;
+    }
+    .rp-pane-font-label {
+      display: none;
+    }
+  }
+
+  /* ==========================================================================
+     UPLOADED LEARNING CUSTOM RULE SELECTOR & SITEWIDE INTERACTIVE POLISH
+     ========================================================================== */
+  .eval-rule-select-card {
+    transition: transform 0.16s ease, box-shadow 0.16s ease, border-color 0.16s ease;
+  }
+
+  .eval-rule-select-card:hover {
+    transform: translateY(-1px);
+    box-shadow: var(--shadow-sm);
+    border-color: var(--primary) !important;
+  }
+
+  [data-theme="dark"] #ephemeral-rule-selector-host select,
+  [data-theme="dark"] #ephemeral-custom-rule-fields-container input,
+  [data-theme="dark"] #ephemeral-custom-rule-fields-container select,
+  body.dark-mode #ephemeral-rule-selector-host select,
+  body.dark-mode #ephemeral-custom-rule-fields-container input,
+  body.dark-mode #ephemeral-custom-rule-fields-container select {
+    background-color: var(--surface);
+    color: var(--text-main);
+    border-color: var(--border-strong);
+  }
+
+  /* Crisp tactile button micro-feedback & accessible keyboard focus rings */
+  .btn,
+  .nav-item,
+  button:not(:disabled) {
+    transition: transform 0.14s ease, box-shadow 0.16s ease, background-color 0.16s ease, border-color 0.16s ease, color 0.16s ease;
+  }
+
+  .btn:not(:disabled):active {
+    transform: scale(0.98);
+  }
+
+  .btn:focus-visible,
+  button:focus-visible,
+  a:focus-visible,
+  input:focus-visible,
+  select:focus-visible,
+  textarea:focus-visible {
+    outline: none;
+    box-shadow: var(--ring-primary);
+  }
+
+  /* Subtle elevation on interactive dashboard & content cards */
+  .app-view .card {
+    transition: box-shadow 0.2s ease, border-color 0.2s ease;
+  }
+
+  .table-container tbody tr {
+    transition: background-color 0.12s ease;
+  }
+
+  .table-container tbody tr:hover {
+    background-color: var(--primary-soft);
+  }
+
+  /* Refined thin scrollbars for dense data tables & passage panes */
+  .table-container::-webkit-scrollbar,
+  #test-material-passage-text::-webkit-scrollbar,
+  #test-user-input::-webkit-scrollbar,
+  #modal-viewport::-webkit-scrollbar {
+    width: 7px;
+    height: 7px;
+  }
+
+  .table-container::-webkit-scrollbar-thumb,
+  #test-material-passage-text::-webkit-scrollbar-thumb,
+  #test-user-input::-webkit-scrollbar-thumb,
+  #modal-viewport::-webkit-scrollbar-thumb {
+    background: var(--border-strong);
+    border-radius: 999px;
+  }
+
+  .table-container::-webkit-scrollbar-track,
+  #test-material-passage-text::-webkit-scrollbar-track,
+  #test-user-input::-webkit-scrollbar-track,
+  #modal-viewport::-webkit-scrollbar-track {
+    background: transparent;
+  }
+
+  /* Respect OS reduced-motion preferences */
+  @media (prefers-reduced-motion: reduce) {
+    .rp-topper-card,
+    .rp-lt-card,
+    .rp-dash-live-strip-card,
+    .rp-live-thumb-box img,
+    .rp-pane-font-btn,
+    .eval-rule-select-card,
+    .btn,
+    button {
+      transition: none !important;
+      transform: none !important;
+    }
+  }
+

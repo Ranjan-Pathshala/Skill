@@ -103,14 +103,20 @@ function initStickyHeaderNavSync(): void {
 
   const syncViewportVars = () => {
     const vv = window.visualViewport;
-    const vvh = Math.max(240, Math.round(vv ? vv.height : window.innerHeight));
+    const innerH = window.innerHeight || document.documentElement.clientHeight || 0;
+    const vvH = vv && vv.height ? vv.height : innerH;
+    // Never exceed the live visible browser viewport height (prevents taskbar clipping on PC)
+    const clampedH = innerH > 0 ? Math.min(vvH, innerH) : vvH;
+    const vvh = Math.max(240, Math.round(clampedH));
     const vvTop = Math.max(0, Math.round(vv ? vv.offsetTop : 0));
     document.documentElement.style.setProperty('--rp-vvh', `${vvh}px`);
     document.documentElement.style.setProperty('--rp-vv-top', `${vvTop}px`);
-    const baselineH = Math.max(window.innerHeight || 0, window.screen ? window.screen.height * 0.72 : 0, 560);
+    const isTouchDevice = (typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches)
+      || /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent || '');
+    const baselineH = Math.max(innerH, window.screen ? window.screen.height * 0.72 : 0, 560);
     const activeTag = document.activeElement ? document.activeElement.tagName : '';
     const inputFocused = activeTag === 'TEXTAREA' || activeTag === 'INPUT';
-    const isShortVkb = Boolean(vv && vv.height < baselineH * 0.76) || (inputFocused && vvh < 540);
+    const isShortVkb = isTouchDevice && (Boolean(vv && vv.height < baselineH * 0.76) || (inputFocused && vvh < 540));
     document.body.classList.toggle('rp-vkb-open', isShortVkb);
   };
 
@@ -135,8 +141,11 @@ function initStickyHeaderNavSync(): void {
   syncHeaderBottom();
   window.addEventListener('scroll', scheduleSync, { passive: true });
   window.addEventListener('resize', scheduleSync, { passive: true });
+  window.addEventListener('orientationchange', scheduleSync, { passive: true });
   window.addEventListener('load', scheduleSync, { passive: true });
   document.addEventListener('DOMContentLoaded', scheduleSync, { passive: true });
+  document.addEventListener('fullscreenchange', scheduleSync, { passive: true });
+  document.addEventListener('webkitfullscreenchange', scheduleSync, { passive: true });
   document.addEventListener('focusin', scheduleSync, { passive: true });
   document.addEventListener('focusout', scheduleSync, { passive: true });
 

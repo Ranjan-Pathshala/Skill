@@ -6,14 +6,15 @@
       display: flex; flex-wrap: wrap; justify-content: space-around; align-content: space-around; opacity: 0.055; overflow: hidden;
     }
 
-/* Fullscreen F11-Style Lock Mode for Live CBT Exam — Hides All Menus & Fits 100% of Screen */
+/* Fullscreen Lock Mode for Live CBT Exam — Hides All Menus & Fits 100% of Visible Browser Viewport Above Taskbar */
       body.cbt-exam-fullscreen-lock,
       html:has(body.cbt-exam-fullscreen-lock) {
         overflow: hidden !important;
         margin: 0 !important;
         padding: 0 !important;
-        width: 100vw !important;
-        height: 100dvh !important;
+        width: 100% !important;
+        height: 100% !important;
+        max-height: 100% !important;
       }
 
 body.cbt-exam-fullscreen-lock header,
@@ -41,9 +42,10 @@ body.cbt-exam-fullscreen-lock main,
       body.cbt-exam-fullscreen-lock #view-cbttest {
         padding: 0 !important;
         margin: 0 !important;
-        max-width: 100vw !important;
-        width: 100vw !important;
-        height: 100dvh !important;
+        max-width: 100% !important;
+        width: 100% !important;
+        height: 100% !important;
+        max-height: 100% !important;
         overflow: hidden !important;
       }
 
@@ -1173,12 +1175,11 @@ body.reading-time-fullscreen-lock header,
     justify-content: stretch !important;
   }
 
-#transcribe-exam-select-modal > .modal-content,
-  #learning-ephemeral-rule-modal > .modal-content {
-    width: 100vw !important;
-    height: 100dvh !important;
-    max-width: 100vw !important;
-    max-height: 100dvh !important;
+#transcribe-exam-select-modal > .modal-content {
+    width: 100% !important;
+    height: 100% !important;
+    max-width: 100% !important;
+    max-height: 100% !important;
     border-radius: 0 !important;
     border: none !important;
     padding: 12px 16px 24px !important;
@@ -1191,17 +1192,41 @@ body.reading-time-fullscreen-lock header,
     background: var(--surface, #ffffff) !important;
   }
 
-/* 5. Master Passage Font Size Scaling */
+#learning-ephemeral-rule-modal > .modal-content {
+    width: min(860px, 96vw) !important;
+    max-width: 860px !important;
+    max-height: 90vh !important;
+    height: auto !important;
+    border-radius: 16px !important;
+    border: 1px solid var(--border) !important;
+    padding: 20px 22px !important;
+    overflow-y: auto !important;
+    overflow-x: hidden !important;
+    -webkit-overflow-scrolling: touch !important;
+    display: flex !important;
+    flex-direction: column !important;
+    box-sizing: border-box !important;
+    background: var(--surface, #ffffff) !important;
+    box-shadow: 0 24px 60px rgba(15, 23, 42, 0.34) !important;
+  }
+
+/* 5. Independent Master Passage & User Typing Font Size Scaling */
   #typing-passage-preview-box,
   #typing-passage-preview-text,
   #test-reference-text,
+  #test-material-passage-text,
   #transcribe-original-preview,
-  #transcribe-input,
   #learning-target-display,
   #learning-passage-display {
-    font-size: var(--master-passage-font-size, 17px) !important;
-    line-height: 1.75 !important;
-    transition: font-size 0.15s ease;
+    font-size: var(--master-passage-font-size, var(--test-active-font-size, 16px)) !important;
+    line-height: 1.72 !important;
+    transition: font-size 0.14s ease;
+  }
+
+  #transcribe-input,
+  #active-test-modal #test-user-input {
+    font-size: var(--user-passage-font-size, var(--test-active-font-size, 16px)) !important;
+    transition: font-size 0.14s ease;
   }
 
 /* 6. Interactive Touch-Typing Studio True Fullscreen */

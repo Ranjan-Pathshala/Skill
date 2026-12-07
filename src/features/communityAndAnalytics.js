@@ -1460,9 +1460,10 @@ window.enterImmersiveFullscreenLock = function(sourceKey = 'modal') {
       if (toastEl) {
         toastEl.style.display = 'none';
       }
-      // Automatically enter native browser fullscreen (F11 mode) for all exams (CBT, Typing, Audio, Pitman, Live, Practice)
-      if (EXAM_FULLSCREEN_LOCK_KEYS.has(sourceKey)) {
-        window.requestExamNativeFullscreen();
+      // Our CSS edge-to-edge lock covers 100% of the browser viewport while keeping the OS taskbar unobstructed on PC.
+      // Native browser fullscreen (F11 mode) remains available on demand via the explicit Full Screen toolbar button.
+      if (typeof window.__syncRpHeaderBottom === 'function') {
+        window.__syncRpHeaderBottom();
       }
     } catch (e) {}
   };
@@ -4032,7 +4033,6 @@ window.renderBatchLeaderboardTab = async function (forceServerFetch = false) {
     const winSel = document.getElementById('batch-lb-window-select');
     const searchIn = document.getElementById('batch-lb-search-input');
     const kpiStrip = document.getElementById('batch-lb-kpi-strip');
-    const podiumEl = document.getElementById('batch-lb-podium-container');
     const tableMount = document.getElementById('batch-lb-table-mount');
     const headingEl = document.getElementById('batch-lb-table-heading');
     const metaEl = document.getElementById('batch-lb-meta-summary');
@@ -4051,7 +4051,6 @@ window.renderBatchLeaderboardTab = async function (forceServerFetch = false) {
         batchSel.value = 'EXPIRED';
       }
       if (kpiStrip) kpiStrip.innerHTML = '';
-      if (podiumEl) podiumEl.innerHTML = '';
       if (headingEl) headingEl.textContent = 'Batch Leaderboard Locked (Validity Ended)';
       if (metaEl) metaEl.textContent = validityStatus.validUntil ? `Expired on ${validityStatus.validUntil}` : 'Validity ended';
       tableMount.innerHTML = `
@@ -4247,7 +4246,6 @@ window.renderBatchLeaderboardTab = async function (forceServerFetch = false) {
     }
 
     if (visibleRows.length === 0) {
-      if (podiumEl) { podiumEl.style.display = 'none'; podiumEl.innerHTML = ''; }
       tableMount.innerHTML = `
         <div style="padding: 36px 20px; text-align: center; border: 1.5px dashed var(--border); border-radius: 12px; background: var(--background);">
           <div style="font-size: 15px; font-weight: 800; color: var(--secondary); margin-bottom: 4px;">No Batch Leaderboard Records Yet</div>
@@ -4260,36 +4258,6 @@ window.renderBatchLeaderboardTab = async function (forceServerFetch = false) {
         </div>
       `;
       return;
-    }
-
-    // Top-3 Podium
-    if (podiumEl) {
-      const top3 = visibleRows.slice(0, 3);
-      const medals = [
-        { label: '#1 Rank', accent: '#d97706' },
-        { label: '#2 Rank', accent: '#64748b' },
-        { label: '#3 Rank', accent: '#b45309' }
-      ];
-      podiumEl.style.display = 'grid';
-      podiumEl.innerHTML = top3.map((r, i) => {
-        const m = medals[i] || medals[2];
-        const isMe = cuId && String(r.userId) === cuId;
-        return `
-          <div class="card" style="padding: 14px 16px; border: 1.5px solid ${isMe ? 'var(--primary)' : 'var(--border)'}; display: flex; flex-direction: column; gap: 6px;">
-            <div style="display: flex; justify-content: space-between; align-items: center;">
-              <span style="font-size: 12px; font-weight: 800; color: ${m.accent};">${m.label}</span>
-              <span style="font-size: 11px; color: var(--text-muted); font-variant-numeric: tabular-nums;">${r.testsCount} test${r.testsCount === 1 ? '' : 's'}</span>
-            </div>
-            <div style="font-size: 15px; font-weight: 800; color: var(--secondary);">${escapeHtml(r.name)}${isMe ? ' (You)' : ''}</div>
-            <div style="font-size: 11.5px; color: var(--text-muted);">${escapeHtml(r.batch)} · ${escapeHtml(r.userId)}</div>
-            <div style="display: flex; gap: 14px; padding-top: 6px; border-top: 1px solid var(--border); font-variant-numeric: tabular-nums;">
-              <div><div style="font-size: 10px; color: var(--text-muted); font-weight: 700;">AVG WPM</div><div style="font-size: 16px; font-weight: 800; color: var(--primary);">${r.avgWpm}</div></div>
-              <div><div style="font-size: 10px; color: var(--text-muted); font-weight: 700;">ACCURACY</div><div style="font-size: 16px; font-weight: 800; color: #059669;">${r.avgAcc}%</div></div>
-              <div><div style="font-size: 10px; color: var(--text-muted); font-weight: 700;">BEST WPM</div><div style="font-size: 16px; font-weight: 800; color: var(--secondary);">${r.bestWpm}</div></div>
-            </div>
-          </div>
-        `;
-      }).join('');
     }
 
     // Standings Table

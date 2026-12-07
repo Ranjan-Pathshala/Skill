@@ -1293,7 +1293,11 @@ export function recordUserLiveTestAttempt(liveTestObj, recordPayload) {
           netSpeed: recordPayload?.netSpeed ?? recordPayload?.NetSpeed ?? 0,
           accuracyPercentage: recordPayload?.accuracyPercentage ?? recordPayload?.AccuracyPercentage ?? 0,
           status: String(recordPayload?.status || recordPayload?.Status || 'SUBMITTED'),
-          isCbtExam: Boolean(recordPayload?.isCbtExam || String(liveTestObj.category || '').toLowerCase() === 'cbttest'),
+          isCbtExam: (() => {
+            const rawFlag = recordPayload?.isCbtExam ?? recordPayload?.IsCbtExam;
+            const flagTrue = rawFlag === true || rawFlag === 1 || ['true', 'yes', '1'].includes(String(rawFlag ?? '').trim().toLowerCase());
+            return flagTrue || String(liveTestObj.category || '').toLowerCase() === 'cbttest';
+          })(),
           submittedAtMs: Date.now()
         };
         localStorage.setItem(`${_RP_LIVE_TEST_ATTEMPTS_KEY}::${scope}`, JSON.stringify(map));
@@ -1479,7 +1483,34 @@ export function renderDedicatedLiveTestsTab() {
       const catFilter = document.getElementById('livetests-category-filter')?.value || 'ALL';
       const searchQ = (document.getElementById('livetests-search-input')?.value || '').toLowerCase().trim();
 
-      const filtered = eligible.filter(lt => {
+      const _sortLiveTestsBySchedule = (items, refNowMs, filterKey = 'ALL') => {
+        const listCopy = [...(items || [])];
+        const bucketOf = (lt) => {
+          const s = new Date(lt.startTime).getTime();
+          const e = new Date(lt.endTime).getTime();
+          if (refNowMs >= s && refNowMs < e) return 0; // Live Now
+          if (refNowMs < s) return 1;                   // Upcoming
+          return 2;                                      // Ended
+        };
+        listCopy.sort((a, b) => {
+          const sa = new Date(a.startTime).getTime() || 0;
+          const ea = new Date(a.endTime).getTime() || 0;
+          const sb = new Date(b.startTime).getTime() || 0;
+          const eb = new Date(b.endTime).getTime() || 0;
+          if (filterKey === 'UPCOMING') return sa - sb;
+          if (filterKey === 'LIVE') return (ea - eb) || (sa - sb);
+          if (filterKey === 'ENDED') return (eb - ea) || (sb - sa);
+          const ba = bucketOf(a);
+          const bb = bucketOf(b);
+          if (ba !== bb) return ba - bb;
+          if (ba === 0) return (ea - eb) || (sa - sb); // Live: ending soonest first
+          if (ba === 1) return sa - sb;                 // Upcoming: starting soonest first
+          return (eb - ea) || (sb - sa);                // Ended: most recent first
+        });
+        return listCopy;
+      };
+
+      const filtered = _sortLiveTestsBySchedule(eligible.filter(lt => {
         const sMs = new Date(lt.startTime).getTime();
         const eMs = new Date(lt.endTime).getTime();
         const isLive = nowMs >= sMs && nowMs < eMs;
@@ -1495,7 +1526,7 @@ export function renderDedicatedLiveTestsTab() {
           if (!hay.includes(searchQ)) return false;
         }
         return true;
-      });
+      }), nowMs, statusFilter);
 
       const nextSig = _buildLiveTestListStructuralSig(filtered, nowMs, `tab:${statusFilter}:${catFilter}:${searchQ}`);
       if (grid.dataset.rpRenderSig === nextSig) {
@@ -1597,11 +1628,11 @@ export function renderDedicatedLiveTestsTab() {
           `;
 
         return `
-          <div style="background:var(--surface); border:1px solid ${attemptStatus.attempted ? 'rgba(5,150,105,0.45)' : (isLive ? 'rgba(220,38,38,0.45)' : 'var(--border)')}; border-top:3px solid ${attemptStatus.attempted ? '#059669' : (isLive ? '#dc2626' : catMeta.color)}; border-radius:14px; overflow:hidden; display:flex; flex-direction:column; justify-content:space-between; box-shadow:var(--shadow-sm);">
+          <div class="rp-lt-card" style="background:var(--surface); border:1px solid ${attemptStatus.attempted ? 'rgba(5,150,105,0.45)' : (isLive ? 'rgba(220,38,38,0.45)' : 'var(--border)')}; border-top:3px solid ${attemptStatus.attempted ? '#059669' : (isLive ? '#dc2626' : catMeta.color)}; border-radius:14px; overflow:hidden; display:flex; flex-direction:column; justify-content:space-between; box-shadow:var(--shadow-sm);">
             <div>
-              <div class="rp-live-thumb-box" style="position:relative; height:164px; width:100%; background:${catMeta.bg}; overflow:hidden; border-bottom:1px solid var(--border); display:flex; align-items:center; justify-content:center; padding:8px; box-sizing:border-box;">
-                <img class="rp-lt-card-thumb" src="${escapeHtml(meta.thumbUrl)}" alt="${escapeHtml(lt.title)}" referrerpolicy="no-referrer" style="width:100%; height:100%; object-fit:contain; display:block; border-radius:8px;" onerror="this.onerror=null; this.src='./logo.png'; this.style.objectFit='contain'; this.style.padding='12px';">
-                <span style="position:absolute; top:8px; left:8px; background:rgba(15,23,42,0.82); color:#fff; font-size:10.5px; font-weight:800; padding:3px 8px; border-radius:7px; backdrop-filter:blur(4px);"><i class="fa-solid ${catMeta.icon}"></i> ${catMeta.label}</span>
+              <div class="rp-live-thumb-box" style="position:relative; height:104px; width:100%; background:${catMeta.bg}; overflow:hidden; border-bottom:1px solid var(--border); display:flex; align-items:center; justify-content:center; padding:6px; box-sizing:border-box;">
+                <img class="rp-lt-card-thumb" src="${escapeHtml(meta.thumbUrl)}" alt="${escapeHtml(lt.title)}" referrerpolicy="no-referrer" style="width:100%; height:100%; object-fit:contain; display:block; border-radius:7px;" onerror="this.onerror=null; this.src='./logo.png'; this.style.objectFit='contain'; this.style.padding='8px';">
+                <span style="position:absolute; top:6px; left:6px; background:rgba(15,23,42,0.82); color:#fff; font-size:10px; font-weight:800; padding:2px 7px; border-radius:6px; backdrop-filter:blur(4px);"><i class="fa-solid ${catMeta.icon}"></i> ${catMeta.label}</span>
               </div>
               <div style="padding:13px 14px 10px;">
                 <div style="display:flex; justify-content:space-between; align-items:center; gap:6px; margin-bottom:6px; flex-wrap:wrap;">
@@ -1645,8 +1676,65 @@ export function renderLiveTestsEverywhere() {
         return myBatchSet.has(tb.toLowerCase());
       });
 
+      // Sort priority: Live Now (ending soonest) -> Upcoming (starting soonest) -> Recently Ended (latest first)
+      const liveNowItems = list
+        .filter(lt => {
+          const s = new Date(lt.startTime).getTime();
+          const e = new Date(lt.endTime).getTime();
+          return nowMs >= s && nowMs < e;
+        })
+        .sort((a, b) => (new Date(a.endTime).getTime() - new Date(b.endTime).getTime()) || (new Date(a.startTime).getTime() - new Date(b.startTime).getTime()));
+
+      const upcomingItems = list
+        .filter(lt => nowMs < new Date(lt.startTime).getTime())
+        .sort((a, b) => new Date(a.startTime).getTime() - new Date(b.startTime).getTime());
+
+      const recentEndedItems = list
+        .filter(lt => nowMs >= new Date(lt.endTime).getTime())
+        .sort((a, b) => new Date(b.endTime).getTime() - new Date(a.endTime).getTime());
+
+      const sortedFullList = [...liveNowItems, ...upcomingItems, ...recentEndedItems];
+      const MAX_DASHBOARD_PREVIEW = 3;
+      const isDashExpanded = Boolean(window._rpDashLiveTestsExpanded);
+
+      let dashVisibleItems = [];
+      if (isDashExpanded) {
+        dashVisibleItems = sortedFullList;
+      } else if (liveNowItems.length > 0 || upcomingItems.length > 0) {
+        // Show priority live & soonest upcoming tests only (max 3) so bulk schedules never crowd out the dashboard
+        dashVisibleItems = [...liveNowItems, ...upcomingItems].slice(0, MAX_DASHBOARD_PREVIEW);
+      } else if (recentEndedItems.length > 0) {
+        dashVisibleItems = recentEndedItems.slice(0, 1);
+      }
+      const hiddenCount = Math.max(0, sortedFullList.length - dashVisibleItems.length);
+
       const buildStripHtml = (items) => {
         if (!items || items.length === 0) return '';
+        const summaryParts = [];
+        if (liveNowItems.length > 0) summaryParts.push(`<span class="mono-num" style="color:#dc2626; font-weight:800;">● ${liveNowItems.length} Live Now</span>`);
+        if (upcomingItems.length > 0) summaryParts.push(`<span class="mono-num" style="color:#d97706; font-weight:800;">${upcomingItems.length} Upcoming</span>`);
+        if (recentEndedItems.length > 0) summaryParts.push(`<span class="mono-num" style="color:var(--text-muted); font-weight:700;">${recentEndedItems.length} Recent</span>`);
+
+        const headerBarHtml = `
+          <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:8px; padding:6px 10px; border-radius:10px; background:var(--surface); border:1px solid var(--border);">
+            <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap; font-size:12px;">
+              <strong style="color:var(--secondary);"><i class="fa-solid fa-tower-broadcast" style="color:#dc2626;"></i> Live Contests &amp; Scheduled Tests</strong>
+              <span style="color:var(--border);">|</span>
+              ${summaryParts.join(' <span style="color:var(--text-muted);">·</span> ')}
+            </div>
+            <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
+              ${(hiddenCount > 0 || isDashExpanded) && sortedFullList.length > MAX_DASHBOARD_PREVIEW ? `
+                <button type="button" class="btn btn-secondary btn-sm" style="padding:3px 9px; font-size:11px; min-height:26px;" onclick="window._rpDashLiveTestsExpanded = !window._rpDashLiveTestsExpanded; renderLiveTestsEverywhere();">
+                  <i class="fa-solid ${isDashExpanded ? 'fa-chevron-up' : 'fa-chevron-down'}"></i> ${isDashExpanded ? 'Show Compact' : `+${hiddenCount} More`}
+                </button>
+              ` : ''}
+              <button type="button" class="btn btn-primary btn-sm" style="padding:3px 10px; font-size:11px; min-height:26px;" onclick="navigateTo('livetests')">
+                All Live Tests (${sortedFullList.length}) <i class="fa-solid fa-arrow-right"></i>
+              </button>
+            </div>
+          </div>
+        `;
+
         const cardsHtml = items.map(lt => {
           const sMs = new Date(lt.startTime).getTime();
           const eMs = new Date(lt.endTime).getTime();
@@ -1714,14 +1802,14 @@ export function renderLiveTestsEverywhere() {
             </div>
           `;
         }).join('');
-        return `<div class="rp-dash-live-strip-list">${cardsHtml}</div>`;
+        return `${headerBarHtml}<div class="rp-dash-live-strip-list">${cardsHtml}</div>`;
       };
 
       const renderStripWithoutBlink = (el, items, keyPrefix) => {
         if (!el) return;
         if (items.length > 0) {
           el.style.display = 'block';
-          const sig = _buildLiveTestListStructuralSig(items, nowMs, keyPrefix);
+          const sig = _buildLiveTestListStructuralSig(items, nowMs, `${keyPrefix}:tot=${sortedFullList.length}:exp=${isDashExpanded ? 1 : 0}`);
           if (el.dataset.rpRenderSig === sig) {
             _updateLiveTestCountdownsInPlace(el, nowMs);
           } else {
@@ -1737,7 +1825,7 @@ export function renderLiveTestsEverywhere() {
         }
       };
 
-      renderStripWithoutBlink(document.getElementById('dashboard-live-tests-strip'), list, 'dash');
+      renderStripWithoutBlink(document.getElementById('dashboard-live-tests-strip'), dashVisibleItems, 'dash');
 
       if (portalState.activeTab === 'livetests') {
         renderDedicatedLiveTestsTab();
@@ -7570,11 +7658,11 @@ export function startAudioDictationTestById(id, overrideItemObj = null) {
               </div>
             </div>
 
-            <!-- Advanced Acoustics, Pyramid Ramp & A-B Loop Controls (Collapsed by default for a clean Step 1 studio) -->
+            <!-- Advanced Acoustics, Pyramid Ramp & A-B Loop Controls (Always Visible) -->
             <div id="rp-dictation-acoustics-loop-bar" style="display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; padding-top: 4px;">
-              <button type="button" id="btn-toggle-dictation-advanced" class="btn btn-secondary btn-sm" style="padding: 5px 11px; font-size: 11.5px; font-weight: 700;" onclick="toggleDictationAdvancedDrawer()">
-                <i class="fa-solid fa-sliders"></i> Show Pyramid, Acoustics &amp; Loop Settings
-              </button>
+              <span style="font-size: 11.5px; font-weight: 800; color: var(--secondary); display: inline-flex; align-items: center; gap: 6px;">
+                <i class="fa-solid fa-sliders" style="color: var(--primary);"></i> Pyramid, Acoustics &amp; A-B Loop Settings
+              </span>
               <div style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap;">
                 <button type="button" class="btn btn-sm btn-secondary" style="padding: 4px 9px; font-size: 11px;" onclick="setAudioAbLoopPoint('A')">Loop A: <span id="audio-ab-label-a" class="mono-num">--:--</span></button>
                 <button type="button" class="btn btn-sm btn-secondary" style="padding: 4px 9px; font-size: 11px;" onclick="setAudioAbLoopPoint('B')">Loop B: <span id="audio-ab-label-b" class="mono-num">--:--</span></button>
@@ -7582,7 +7670,7 @@ export function startAudioDictationTestById(id, overrideItemObj = null) {
               </div>
             </div>
 
-            <div id="stenoshala-advanced-acoustics-drawer" style="display: none; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 12px; padding-top: 10px; border-top: 1px dashed var(--border);">
+            <div id="stenoshala-advanced-acoustics-drawer" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 12px; padding-top: 10px; border-top: 1px dashed var(--border);">
               <!-- Pyramid Speed-Ramp Custom Config Card -->
               <div id="rp-pyramid-config-card" style="background: var(--background); border: 1px solid var(--border); border-radius: 10px; padding: 11px 12px; display: flex; flex-direction: column; gap: 8px;">
                 <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap;">
@@ -8655,7 +8743,7 @@ export function confirmExamAndStartTranscription(overrideRuleKey = '') {
                     autocorrect="off" 
                     autocapitalize="off" 
                     autocomplete="off" 
-                    style="width: 100%; flex: 1; min-height: clamp(280px, 66vh, 720px); resize: none; font-family: 'Segoe UI', monospace; padding: 14px; border-radius: 10px; font-size: ${(rules.defaultTextSize || 16)}px; line-height: 1.7; background: var(--surface);" 
+                    style="width: 100%; flex: 1 1 0%; min-height: 160px; resize: none; font-family: 'Segoe UI', monospace; padding: 14px; border-radius: 10px; font-size: ${(rules.defaultTextSize || 16)}px; line-height: 1.7; background: var(--surface);" 
                     placeholder="Start typing your shorthand transcription here (Auto-submits at 00:00)..." 
                     oninput="handleTestInput()" 
                     onkeydown="handleTestKeyDown(event)" 
@@ -8713,11 +8801,59 @@ export function getActiveEvaluationRules(subtabName, categoryType) {
              null;
     }
 
+export function adjustMasterPassageFontSize(amount) {
+      const passageElem = document.getElementById('test-material-passage-text');
+      const badge = document.getElementById('test-master-font-size-badge');
+      const rules = (typeof getEvaluationRulesForTab === 'function' && portalState.activeTestSubtabKey)
+        ? (getEvaluationRulesForTab(portalState.activeTestSubtabKey) || {})
+        : (window.currentExamRules || {});
+      const defaultSize = parseInt(rules.defaultTextSize, 10) || 16;
+      const badgeSize = badge ? parseInt(badge.textContent, 10) : NaN;
+      const currentSize = Number(portalState.currentMasterFontSize)
+        || (isFinite(badgeSize) ? badgeSize : 0)
+        || (passageElem ? (parseInt(window.getComputedStyle(passageElem).fontSize, 10) || defaultSize) : defaultSize);
+      const delta = Number(amount) || 0;
+      const newSize = delta === 0 ? defaultSize : Math.max(12, Math.min(36, currentSize + delta));
+
+      portalState.currentMasterFontSize = newSize;
+      portalState.currentPassageFontSize = newSize;
+      document.documentElement.style.setProperty('--master-passage-font-size', newSize + 'px');
+      const modalRoot = document.getElementById('active-test-modal');
+      if (modalRoot) modalRoot.style.setProperty('--master-passage-font-size', newSize + 'px');
+      if (passageElem) passageElem.style.setProperty('font-size', newSize + 'px', 'important');
+      if (badge) badge.textContent = newSize + 'px';
+    }
+
+export function adjustUserInputFontSize(amount) {
+      const userInput = document.getElementById('test-user-input');
+      const badge = document.getElementById('test-user-font-size-badge');
+      const rules = (typeof getEvaluationRulesForTab === 'function' && portalState.activeTestSubtabKey)
+        ? (getEvaluationRulesForTab(portalState.activeTestSubtabKey) || {})
+        : (window.currentExamRules || {});
+      const defaultSize = parseInt(rules.defaultTextSize, 10) || 16;
+      const badgeSize = badge ? parseInt(badge.textContent, 10) : NaN;
+      const currentSize = Number(portalState.currentUserFontSize)
+        || (isFinite(badgeSize) ? badgeSize : 0)
+        || (userInput ? (parseInt(window.getComputedStyle(userInput).fontSize, 10) || defaultSize) : defaultSize);
+      const delta = Number(amount) || 0;
+      const newSize = delta === 0 ? defaultSize : Math.max(12, Math.min(36, currentSize + delta));
+
+      portalState.currentUserFontSize = newSize;
+      portalState.currentTestFontSize = newSize;
+      document.documentElement.style.setProperty('--user-passage-font-size', newSize + 'px');
+      const modalRoot = document.getElementById('active-test-modal');
+      if (modalRoot) modalRoot.style.setProperty('--user-passage-font-size', newSize + 'px');
+      if (userInput) userInput.style.setProperty('font-size', newSize + 'px', 'important');
+      if (badge) badge.textContent = newSize + 'px';
+    }
+
 export function adjustTestFontSize(amount) {
       const userInput = document.getElementById('test-user-input');
       const passageElem = document.getElementById('test-material-passage-text');
       const refDisplayElem = document.getElementById('test-reference-display');
       const badge = document.getElementById('test-header-font-size-badge');
+      const masterBadge = document.getElementById('test-master-font-size-badge');
+      const userBadge = document.getElementById('test-user-font-size-badge');
       const rules = (typeof getEvaluationRulesForTab === 'function' && portalState.activeTestSubtabKey) ? (getEvaluationRulesForTab(portalState.activeTestSubtabKey) || {}) : {};
       const defaultSize = parseInt(rules.defaultTextSize, 10) || 16;
       const baseEl = userInput || passageElem || refDisplayElem;
@@ -8730,18 +8866,26 @@ export function adjustTestFontSize(amount) {
 
       portalState.currentTestFontSize = newSize;
       portalState.currentPassageFontSize = newSize;
+      portalState.currentMasterFontSize = newSize;
+      portalState.currentUserFontSize = newSize;
       document.documentElement.style.setProperty('--test-active-font-size', newSize + 'px');
+      document.documentElement.style.setProperty('--master-passage-font-size', newSize + 'px');
+      document.documentElement.style.setProperty('--user-passage-font-size', newSize + 'px');
       document.documentElement.style.setProperty('--mobile-test-font-size', newSize + 'px');
       const modalRoot = document.getElementById('active-test-modal');
       if (modalRoot) {
         modalRoot.style.setProperty('--test-active-font-size', newSize + 'px');
+        modalRoot.style.setProperty('--master-passage-font-size', newSize + 'px');
+        modalRoot.style.setProperty('--user-passage-font-size', newSize + 'px');
         modalRoot.style.setProperty('--mobile-test-font-size', newSize + 'px');
       }
 
       if (userInput) userInput.style.setProperty('font-size', newSize + 'px', 'important');
       if (passageElem) passageElem.style.setProperty('font-size', newSize + 'px', 'important');
-      if (refDisplayElem) refDisplayElem.style.setProperty('font-size', newSize + 'px', 'important');
+      if (refDisplayElem && !passageElem) refDisplayElem.style.setProperty('font-size', newSize + 'px', 'important');
       if (badge) badge.textContent = newSize + 'px';
+      if (masterBadge) masterBadge.textContent = newSize + 'px';
+      if (userBadge) userBadge.textContent = newSize + 'px';
     }
 
 portalState.currentPassageFontSize = 15;
@@ -10630,9 +10774,11 @@ export function findMatchingShorthandPadForHistoryItem(historyItem) {
 export function injectSideBySideShorthandAnnotationStudio(historyItem) {
     const body = document.getElementById('modal-viewport');
     if (!body) return;
-    const examLower = String(historyItem?.ExamName || '').toLowerCase();
+    const rawCbtFlag = historyItem?.isCbtExam ?? historyItem?.IsCbtExam;
+    const isStrictCbt = rawCbtFlag === true || rawCbtFlag === 1 || ['true', 'yes', '1'].includes(String(rawCbtFlag ?? '').trim().toLowerCase());
+    const examLower = String(historyItem?.ExamName || historyItem?.examName || '').toLowerCase();
     const isTypingOrCbt = Boolean(
-      historyItem?.isCbtExam ||
+      isStrictCbt ||
       examLower.includes('cbt') ||
       examLower.includes('typing') ||
       examLower.includes('learning')
@@ -10646,7 +10792,7 @@ export function injectSideBySideShorthandAnnotationStudio(historyItem) {
       examLower.includes('shorthand')
     );
     if (isTypingOrCbt && !isAudioOrSteno) return;
-    if (historyItem && historyItem.isCbtExam) return;
+    if (isStrictCbt) return;
 
     const shell = body.querySelector('.rp-comparison-inner-shell') || body.firstElementChild;
     if (!shell || document.getElementById('rp-pad-annotation-studio-card')) return;

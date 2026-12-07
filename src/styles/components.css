@@ -520,11 +520,11 @@ code, pre, .mono-num { font-family: 'JetBrains Mono', monospace; font-variant-nu
 
 .password-toggle { position: absolute; right: 12px; top: 50%; transform: translateY(-50%); cursor: pointer; color: var(--text-muted); z-index: 10; }
 
-/* 👉 Guarantee mobile visibility, vertical resizing, and prevent box clipping */
+/* 👉 Guarantee clean visibility and flexible sizing inside active exam viewports */
     #test-user-input {
-      resize: vertical !important; 
-      min-height: 250px !important;
-      max-height: 68vh !important;
+      resize: vertical;
+      min-height: 150px;
+      max-height: none;
     }
 
 /* 👉 REQUIREMENT #2: Responsive CSS Override for #active-test-modal (< 768px)

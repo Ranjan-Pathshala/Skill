@@ -163,8 +163,8 @@ body.rp-media-viewer-open,
 body.cbt-exam-fullscreen-lock,
 body.rp-learning-practice-active {
       overflow: hidden !important;
-      height: 100dvh !important;
-      max-height: 100dvh !important;
+      height: 100% !important;
+      max-height: 100% !important;
       overscroll-behavior: none !important;
     }
 
@@ -240,18 +240,28 @@ body.immersive-fullscreen-lock #active-test-modal,
     body.immersive-fullscreen-lock #reference-video-modal,
     body.immersive-fullscreen-lock #universal-media-modal {
       position: fixed !important;
-      inset: 0 !important;
-      top: var(--rp-vv-top, 0px) !important;
+      top: 0 !important;
+      right: 0 !important;
+      bottom: 0 !important;
+      left: 0 !important;
       width: 100% !important;
-      height: var(--rp-vvh, 100dvh) !important;
+      height: 100% !important;
       max-width: 100% !important;
-      max-height: var(--rp-vvh, 100dvh) !important;
+      max-height: 100% !important;
       margin: 0 !important;
       padding: 0 !important;
       border-radius: 0 !important;
       z-index: 99990 !important;
       overflow: hidden !important;
       overscroll-behavior: contain !important;
+      box-sizing: border-box !important;
+    }
+
+body.immersive-fullscreen-lock.rp-vkb-open #active-test-modal {
+      top: var(--rp-vv-top, 0px) !important;
+      bottom: auto !important;
+      height: var(--rp-vvh, 100%) !important;
+      max-height: var(--rp-vvh, 100%) !important;
     }
 
 body.immersive-fullscreen-lock #active-test-modal > .modal-content,
@@ -260,9 +270,9 @@ body.immersive-fullscreen-lock #active-test-modal > .modal-content,
     body.immersive-fullscreen-lock #reference-video-modal > .modal-content,
     body.immersive-fullscreen-lock #universal-media-modal > .modal-content {
       width: 100% !important;
-      height: var(--rp-vvh, 100dvh) !important;
+      height: 100% !important;
       max-width: 100% !important;
-      max-height: var(--rp-vvh, 100dvh) !important;
+      max-height: 100% !important;
       margin: 0 !important;
       padding: 0 !important;
       border-radius: 0 !important;
@@ -271,6 +281,24 @@ body.immersive-fullscreen-lock #active-test-modal > .modal-content,
       display: flex !important;
       flex-direction: column !important;
       box-sizing: border-box !important;
+    }
+
+body.immersive-fullscreen-lock #active-test-modal #test-main-body-container {
+      flex: 1 1 0% !important;
+      min-height: 0 !important;
+      overflow-y: auto !important;
+      width: 100% !important;
+      box-sizing: border-box !important;
+    }
+
+body.immersive-fullscreen-lock #active-test-modal #active-test-footer-bar {
+      flex: 0 0 auto !important;
+      flex-shrink: 0 !important;
+      position: relative !important;
+      bottom: auto !important;
+      padding: 8px 12px max(10px, env(safe-area-inset-bottom, 0px)) !important;
+      box-sizing: border-box !important;
+      z-index: 120 !important;
     }
 
 body.immersive-fullscreen-lock #reference-video-modal #ref-video-modal-viewport,
