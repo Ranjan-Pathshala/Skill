@@ -99,14 +99,212 @@ body.cbt-exam-fullscreen-lock #cbt-active-interface .cbt-question-scroll-body {
       }
 
 body.cbt-exam-fullscreen-lock #cbt-active-interface .cbt-palette-aside {
-        width: 245px !important;
-        max-width: 30vw !important;
-        flex: 0 0 245px !important;
+        width: 268px !important;
+        max-width: 290px !important;
+        flex: 0 0 268px !important;
         min-height: 0 !important;
-        overflow-y: auto !important;
-        padding: 10px 12px !important;
+        height: 100% !important;
+        overflow: hidden !important;
+        padding: 12px !important;
         box-sizing: border-box !important;
         border-left: 1px solid var(--border) !important;
+        background: var(--background) !important;
+        display: flex !important;
+        flex-direction: column !important;
+      }
+
+.rp-cbt-palette-inner {
+        display: flex;
+        flex-direction: column;
+        flex: 1 1 0%;
+        min-height: 0;
+        height: 100%;
+        overflow: hidden;
+      }
+
+.rp-cbt-palette-head {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        padding-bottom: 8px;
+        border-bottom: 1px solid var(--border);
+        margin-bottom: 8px;
+        flex-shrink: 0;
+      }
+
+.rp-cbt-palette-legend {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 6px 8px;
+        font-size: 11px;
+        font-weight: 700;
+        color: var(--secondary);
+        margin-bottom: 10px;
+        padding-bottom: 8px;
+        border-bottom: 1px solid var(--border);
+        flex-shrink: 0;
+      }
+
+.rp-cbt-legend-item {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        min-width: 0;
+        white-space: nowrap;
+      }
+
+.rp-cbt-legend-dot {
+        color: #ffffff;
+        width: 20px;
+        height: 20px;
+        border-radius: 5px;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        font-weight: 800;
+        font-size: 10px;
+        flex-shrink: 0;
+      }
+
+.rp-cbt-palette-title {
+        font-weight: 800;
+        font-size: 11.5px;
+        margin-bottom: 6px;
+        color: var(--secondary);
+        flex-shrink: 0;
+      }
+
+.rp-cbt-palette-grid {
+        display: grid !important;
+        grid-template-columns: repeat(5, minmax(0, 1fr)) !important;
+        gap: 6px !important;
+        flex: 1 1 0% !important;
+        min-height: 0 !important;
+        overflow-y: auto !important;
+        overscroll-behavior: contain;
+        padding: 3px 2px 12px 2px !important;
+        align-content: start !important;
+        -webkit-overflow-scrolling: touch;
+      }
+
+.rp-cbt-palette-grid button {
+        width: 100% !important;
+        min-width: 0 !important;
+        height: 36px !important;
+        padding: 0 2px !important;
+        display: inline-flex !important;
+        align-items: center !important;
+        justify-content: center !important;
+        border-radius: 7px !important;
+        font-weight: 800 !important;
+        font-size: 12px !important;
+        line-height: 1 !important;
+        box-sizing: border-box !important;
+      }
+
+/* Clean Elevated CBT Bottom Action Bar */
+.rp-cbt-bottom-bar {
+        display: flex !important;
+        justify-content: space-between !important;
+        align-items: center !important;
+        gap: 10px !important;
+        border-top: 1px solid var(--border) !important;
+        padding: 10px 4px max(8px, env(safe-area-inset-bottom, 0px)) 4px !important;
+        margin-top: 6px !important;
+        flex-shrink: 0 !important;
+        background: var(--surface) !important;
+        flex-wrap: wrap !important;
+      }
+
+.rp-cbt-bar-secondary,
+.rp-cbt-bar-primary {
+        display: flex !important;
+        align-items: center !important;
+        gap: 8px !important;
+        flex-wrap: nowrap !important;
+      }
+
+.rp-cbt-bottom-bar .btn {
+        min-height: 36px !important;
+        padding: 7px 14px !important;
+        font-size: 12px !important;
+        font-weight: 800 !important;
+        border-radius: 9px !important;
+        white-space: nowrap !important;
+        word-break: normal !important;
+        line-height: 1.2 !important;
+        display: inline-flex !important;
+        align-items: center !important;
+        justify-content: center !important;
+        gap: 6px !important;
+      }
+
+.rp-cbt-btn-review {
+        border: 1.5px solid #7c3aed !important;
+        color: #7c3aed !important;
+        background: rgba(124, 58, 237, 0.08) !important;
+      }
+.rp-cbt-btn-review:hover {
+        background: rgba(124, 58, 237, 0.16) !important;
+      }
+
+.rp-cbt-btn-clear {
+        border: 1px solid var(--border) !important;
+        color: var(--secondary) !important;
+        background: var(--background) !important;
+      }
+
+.rp-cbt-btn-sec-submit {
+        background: linear-gradient(135deg, #f59e0b, #ea580c) !important;
+        color: #ffffff !important;
+        border: none !important;
+      }
+
+@media (max-width: 1023px) {
+        body.cbt-exam-fullscreen-lock #cbt-active-interface .cbt-palette-aside {
+          position: fixed !important;
+          top: 44px !important;
+          right: 0 !important;
+          bottom: 0 !important;
+          width: min(310px, 86vw) !important;
+          max-width: 86vw !important;
+          flex: none !important;
+          height: auto !important;
+          z-index: 99999 !important;
+          background: var(--surface) !important;
+          box-shadow: -12px 0 36px rgba(15, 23, 42, 0.38) !important;
+          border-left: 1px solid var(--border) !important;
+          padding: 12px !important;
+        }
+      }
+
+@media (max-width: 768px) {
+        .rp-cbt-bottom-bar {
+          flex-direction: column !important;
+          align-items: stretch !important;
+          gap: 7px !important;
+          padding: 8px 0 max(8px, env(safe-area-inset-bottom, 0px)) 0 !important;
+        }
+        .rp-cbt-bar-secondary {
+          display: grid !important;
+          grid-template-columns: repeat(auto-fit, minmax(0, 1fr)) !important;
+          gap: 6px !important;
+          width: 100% !important;
+        }
+        .rp-cbt-bar-primary {
+          display: grid !important;
+          grid-template-columns: minmax(0, 0.85fr) minmax(0, 1.45fr) minmax(0, 0.95fr) !important;
+          gap: 6px !important;
+          width: 100% !important;
+        }
+        .rp-cbt-bottom-bar .btn {
+          width: 100% !important;
+          min-width: 0 !important;
+          min-height: 36px !important;
+          padding: 6px 8px !important;
+          font-size: 11.5px !important;
+        }
       }
 
 #cbt-active-interface #cbt-palette-aside.is-collapsed,
@@ -189,7 +387,7 @@ body.cbt-exam-fullscreen-lock #cbt-active-interface .cbt-palette-aside {
         grid-template-rows: minmax(0, 1fr) !important;
       }
 
-@media (max-width: 900px) {
+@media (max-width: 900px) and (orientation: portrait) {
         .rp-typing-equal-split.rp-typing-split-side {
           grid-template-columns: minmax(0, 1fr) !important;
           grid-template-rows: minmax(0, 1fr) minmax(0, 1fr) !important;
@@ -242,6 +440,293 @@ body.cbt-exam-fullscreen-lock #cbt-active-interface .cbt-palette-aside {
         flex-shrink: 0 !important;
         z-index: 60 !important;
         padding-bottom: max(6px, env(safe-area-inset-bottom, 0px)) !important;
+      }
+
+@media (max-width: 768px) and (orientation: portrait) {
+        #active-test-modal #test-main-body-container.rp-typing-exam-body {
+          padding: 4px 6px !important;
+        }
+        .rp-typing-equal-split,
+        .rp-typing-equal-split.rp-typing-split-side {
+          gap: 5px !important;
+          grid-template-columns: minmax(0, 1fr) !important;
+          grid-template-rows: minmax(150px, 1.08fr) minmax(135px, 0.92fr) !important;
+        }
+        .rp-typing-equal-split > #test-reference-display,
+        .rp-typing-equal-split > .rp-typing-input-pane {
+          padding: 6px 8px !important;
+          gap: 3px !important;
+          border-radius: 8px !important;
+        }
+        .rp-typing-equal-split .rp-typing-pane-head {
+          font-size: 10.5px !important;
+          padding-bottom: 3px !important;
+        }
+        .rp-typing-equal-split .rp-typing-start-hint {
+          display: none !important;
+        }
+        .rp-typing-equal-split #test-material-passage-text {
+          line-height: 1.5 !important;
+          padding-right: 4px !important;
+        }
+        .rp-typing-equal-split #test-user-input {
+          padding: 6px 9px !important;
+          line-height: 1.48 !important;
+          min-height: 92px !important;
+        }
+      }
+
+/* Landscape Mode (Phones, Tablets & Compact Desktops): Always use full-height side-by-side 2-column split so 8–12+ passage lines show at once */
+@media (orientation: landscape) and (max-height: 620px), (orientation: landscape) and (max-width: 1024px) {
+        #active-test-modal .modal-header {
+          padding: 3px 8px !important;
+          min-height: 34px !important;
+          gap: 6px !important;
+        }
+        #active-test-modal #test-modal-title {
+          font-size: 12px !important;
+        }
+        #active-test-modal #live-typing-status-bar {
+          padding: 2px 8px !important;
+          font-size: 10.5px !important;
+          min-height: 24px !important;
+          gap: 6px !important;
+        }
+        #active-test-modal #active-test-footer-bar {
+          padding: 3px 8px max(3px, env(safe-area-inset-bottom, 0px)) !important;
+          gap: 6px !important;
+        }
+        #active-test-modal #active-test-footer-bar .btn {
+          padding: 4px 10px !important;
+          min-height: 28px !important;
+          font-size: 11.5px !important;
+        }
+        #active-test-modal #test-main-body-container.rp-typing-exam-body {
+          padding: 4px 8px !important;
+          overflow: hidden !important;
+        }
+        .rp-typing-equal-split,
+        .rp-typing-equal-split.rp-typing-split-side {
+          grid-template-columns: minmax(0, 1.08fr) minmax(0, 0.92fr) !important;
+          grid-template-rows: minmax(0, 1fr) !important;
+          gap: 8px !important;
+          height: 100% !important;
+          min-height: 0 !important;
+        }
+        .rp-typing-equal-split > #test-reference-display,
+        .rp-typing-equal-split > .rp-typing-input-pane {
+          height: 100% !important;
+          min-height: 0 !important;
+          max-height: none !important;
+          padding: 5px 9px !important;
+          gap: 3px !important;
+          border-radius: 8px !important;
+        }
+        .rp-typing-equal-split .rp-typing-pane-head {
+          font-size: 10px !important;
+          padding-bottom: 2px !important;
+        }
+        .rp-typing-equal-split .rp-typing-start-hint {
+          display: none !important;
+        }
+        .rp-typing-equal-split #test-material-passage-text {
+          flex: 1 1 0% !important;
+          min-height: 0 !important;
+          max-height: none !important;
+          line-height: 1.48 !important;
+          padding-right: 5px !important;
+        }
+        .rp-typing-equal-split #test-user-input {
+          flex: 1 1 0% !important;
+          min-height: 0 !important;
+          max-height: none !important;
+          padding: 6px 9px !important;
+          line-height: 1.48 !important;
+        }
+      }
+
+@media (max-width: 768px) and (orientation: portrait) {
+        body.rp-vkb-open #active-test-modal #test-main-body-container.rp-typing-exam-body {
+          overflow-y: auto !important;
+        }
+        body.rp-vkb-open .rp-typing-equal-split,
+        body.rp-vkb-open .rp-typing-equal-split.rp-typing-split-side {
+          height: auto !important;
+          min-height: 100% !important;
+          grid-template-rows: minmax(120px, 1fr) minmax(120px, 1fr) !important;
+        }
+        body.rp-vkb-open .rp-typing-equal-split > #test-reference-display {
+          min-height: 120px !important;
+          max-height: 50% !important;
+        }
+        body.rp-vkb-open .rp-typing-equal-split > .rp-typing-input-pane {
+          min-height: 120px !important;
+        }
+        body.rp-vkb-open .rp-typing-equal-split #test-user-input {
+          min-height: 92px !important;
+        }
+      }
+
+/* Full-Viewport Responsive Pitman Shorthand Split Workspace (Desktop, Mobile Portrait & Mobile Landscape) (#6) */
+#active-test-modal #test-main-body-container.rp-pitman-exam-body {
+        overflow: hidden !important;
+        padding: 6px 10px !important;
+        align-items: stretch !important;
+        display: flex !important;
+        flex-direction: column !important;
+        flex: 1 1 0% !important;
+        min-height: 0 !important;
+      }
+
+.rp-pitman-equal-split {
+        display: grid !important;
+        grid-template-columns: minmax(0, 1.15fr) minmax(0, 0.85fr) !important;
+        grid-template-rows: minmax(0, 1fr) !important;
+        gap: 8px !important;
+        width: 100% !important;
+        max-width: 1440px !important;
+        margin: 0 auto !important;
+        flex: 1 1 0% !important;
+        min-height: 0 !important;
+        height: 100% !important;
+        overflow: hidden !important;
+      }
+
+.rp-pitman-plate-pane,
+.rp-pitman-input-pane {
+        height: 100% !important;
+        min-height: 0 !important;
+        max-height: none !important;
+        overflow: hidden !important;
+        display: flex !important;
+        flex-direction: column !important;
+        box-sizing: border-box !important;
+      }
+
+.rp-pitman-plate-pane {
+        background: var(--surface) !important;
+        border: 1px solid var(--border) !important;
+        border-radius: 10px !important;
+        padding: 6px 8px !important;
+        gap: 5px !important;
+      }
+
+.rp-pitman-plate-head {
+        display: flex !important;
+        justify-content: space-between !important;
+        align-items: center !important;
+        border-bottom: 1px solid var(--border) !important;
+        padding-bottom: 4px !important;
+        gap: 6px !important;
+        flex-wrap: nowrap !important;
+        flex-shrink: 0 !important;
+      }
+
+.rp-pitman-exam-body #test-photo-stage {
+        flex: 1 1 0% !important;
+        width: 100% !important;
+        height: 100% !important;
+        min-height: 0 !important;
+        max-height: none !important;
+        overflow: auto !important;
+        -webkit-overflow-scrolling: touch !important;
+        background: #ffffff !important;
+        border-radius: 6px !important;
+        padding: 6px !important;
+        position: relative !important;
+        text-align: center !important;
+        border: 1px solid var(--border) !important;
+      }
+
+.rp-pitman-exam-body #test-photo-zoom-wrapper {
+        width: 100%;
+        min-width: 100%;
+        min-height: 0 !important;
+        max-height: none !important;
+        display: inline-block !important;
+        position: relative !important;
+        z-index: 1 !important;
+        text-align: center !important;
+        transition: width 0.14s ease, min-width 0.14s ease;
+      }
+
+.rp-pitman-exam-body #test-pitman-img {
+        width: 100%;
+        height: auto !important;
+        max-width: 100%;
+        max-height: none;
+        object-fit: contain !important;
+        display: block !important;
+        margin: 0 auto !important;
+        transition: width 0.14s ease;
+      }
+
+.rp-pitman-exam-body #test-user-input {
+        flex: 1 1 0% !important;
+        width: 100% !important;
+        height: 100% !important;
+        min-height: 0 !important;
+        max-height: none !important;
+        resize: none !important;
+        overflow-y: auto !important;
+        padding: 10px 12px !important;
+        border-radius: 10px !important;
+        box-shadow: inset 0 1px 3px var(--shadow) !important;
+        box-sizing: border-box !important;
+      }
+
+@media (max-width: 768px) and (orientation: portrait) {
+        #active-test-modal #test-main-body-container.rp-pitman-exam-body {
+          padding: 4px 6px !important;
+        }
+        .rp-pitman-equal-split {
+          grid-template-columns: minmax(0, 1fr) !important;
+          grid-template-rows: minmax(0, 1.08fr) minmax(0, 0.92fr) !important;
+          gap: 6px !important;
+        }
+        .rp-pitman-plate-pane {
+          padding: 5px 6px !important;
+          gap: 4px !important;
+        }
+        .rp-pitman-exam-body #test-photo-stage {
+          padding: 4px !important;
+        }
+        .rp-pitman-exam-body #test-user-input {
+          padding: 8px 10px !important;
+        }
+      }
+
+@media (orientation: landscape) and (max-height: 620px), (orientation: landscape) and (max-width: 1024px) {
+        #active-test-modal #test-main-body-container.rp-pitman-exam-body {
+          padding: 4px 8px !important;
+          overflow: hidden !important;
+        }
+        .rp-pitman-equal-split {
+          grid-template-columns: minmax(0, 1.18fr) minmax(0, 0.82fr) !important;
+          grid-template-rows: minmax(0, 1fr) !important;
+          gap: 8px !important;
+          height: 100% !important;
+          min-height: 0 !important;
+        }
+        .rp-pitman-plate-pane {
+          padding: 4px 6px !important;
+          gap: 3px !important;
+        }
+        .rp-pitman-plate-head {
+          padding-bottom: 2px !important;
+        }
+        .rp-pitman-exam-body #test-photo-stage {
+          padding: 4px !important;
+          max-height: none !important;
+          min-height: 0 !important;
+          height: 100% !important;
+        }
+        .rp-pitman-exam-body #test-user-input {
+          padding: 7px 9px !important;
+          max-height: none !important;
+          min-height: 0 !important;
+          height: 100% !important;
+        }
       }
 
 /* 👉 Mobile Exam Focus Mode & Comprehensive Mobile UI/UX Overhaul */
@@ -328,6 +813,41 @@ body.mobile-exam-focus-mode #active-test-modal #active-test-footer-bar .btn {
       width: 100% !important;
     }
 
+    .grid-cards > .card,
+    .video-grid-cards > .card,
+    #pdf-grid > .card,
+    #videocourse-grid > .card,
+    #audio-grid > .card,
+    #cbttest-grid > .card,
+    #typingtest-grid > .card,
+    #learning-uploaded-exercises-grid > .card,
+    #words-grid > .card,
+    #pitman-grid > .card,
+    #video-grid > .card,
+    #typing-step-4-passage-cards > .card,
+    #dedicated-livetests-grid > .card,
+    #buy-plans-catalog-grid > .card {
+      padding: 10px 11px !important;
+      border-radius: 10px !important;
+      justify-content: space-between !important;
+      gap: 6px !important;
+      margin-bottom: 0 !important;
+      min-width: 0 !important;
+      width: 100% !important;
+      max-width: none !important;
+    }
+
+    .rp-vc-actions-row {
+      display: flex;
+      gap: 5px;
+      flex-wrap: wrap;
+      margin-top: 4px;
+    }
+    .rp-vc-actions-row .btn {
+      white-space: nowrap !important;
+      word-break: normal !important;
+    }
+
     @media (max-width: 768px) {
       .grid-cards:not([style*="grid-template-columns"]),
       .grid-cards.rp-cbt-scorecard-kpi-grid,
@@ -369,6 +889,7 @@ body.mobile-exam-focus-mode #active-test-modal #active-test-footer-bar .btn {
 
       .grid-cards > .card h4,
       .grid-cards > .card h5,
+      #videocourse-grid > .card h4,
       #audio-grid > .card h4,
       #typingtest-grid > .card h4,
       #pitman-grid > .card h4,
@@ -379,14 +900,29 @@ body.mobile-exam-focus-mode #active-test-modal #active-test-footer-bar .btn {
       }
 
       .grid-cards > .card .btn,
+      #videocourse-grid > .card .btn,
       #audio-grid > .card .btn,
       #typingtest-grid > .card .btn,
       #pitman-grid > .card .btn,
       #pdf-grid > .card .btn,
       #cbttest-grid > .card .btn {
         font-size: 10.5px !important;
-        padding: 5px 7px !important;
+        padding: 5px 6px !important;
         min-height: 28px !important;
+      }
+
+      #videocourse-grid .rp-vc-actions-row {
+        display: grid !important;
+        grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+        gap: 4px !important;
+      }
+      #videocourse-grid .rp-vc-actions-row .rp-vc-btn-play {
+        grid-column: 1 / -1 !important;
+        width: 100% !important;
+      }
+      #videocourse-grid .rp-vc-actions-row .rp-vc-btn-audio,
+      #videocourse-grid .rp-vc-actions-row .rp-vc-btn-dl {
+        width: 100% !important;
       }
 
       /* Compact Mobile Scorecard & Evaluation Summary (Item #16) */
@@ -486,29 +1022,7 @@ body.mobile-exam-focus-mode #active-test-modal #active-test-footer-bar .btn {
       background: rgba(37, 99, 235, 0.04);
     }
 
-.grid-cards > .card,
-    .video-grid-cards > .card,
-    #pdf-grid > .card,
-    #videocourse-grid > .card,
-    #audio-grid > .card,
-    #cbttest-grid > .card,
-    #typingtest-grid > .card,
-    #learning-uploaded-exercises-grid > .card,
-    #words-grid > .card,
-    #pitman-grid > .card,
-    #video-grid > .card,
-    #typing-step-4-passage-cards > .card,
-    #dedicated-livetests-grid > .card,
-    #buy-plans-catalog-grid > .card {
-      padding: 10px 11px !important;
-      border-radius: 10px !important;
-      justify-content: space-between !important;
-      gap: 6px !important;
-      margin-bottom: 0 !important;
-      min-width: 0 !important;
-      width: 100% !important;
-      max-width: none !important;
-    }
+/* (Desktop catalog card base rules moved above mobile @media block for clean cascade) */
 
 /* Fullscreen Exclusive Animated Reading Time Lock (Requirement #3: Nothing else shown) */
     body.reading-time-fullscreen-lock {
@@ -598,18 +1112,18 @@ body.reading-time-fullscreen-lock header,
       #active-test-modal #live-exam-rule-badge {
         display: none !important;
       }
-      #active-test-modal #test-main-body-container:not(.rp-typing-exam-body) {
+      #active-test-modal #test-main-body-container:not(.rp-typing-exam-body):not(.rp-pitman-exam-body) {
         padding: 6px !important;
         gap: 6px !important;
       }
-      #active-test-modal #test-main-body-container:not(.rp-typing-exam-body) #test-reference-display {
+      #active-test-modal #test-main-body-container:not(.rp-typing-exam-body):not(.rp-pitman-exam-body) #test-reference-display {
         max-height: 28vh !important;
         min-height: 82px !important;
         padding: 8px 10px !important;
         font-size: var(--test-active-font-size, 15px);
         line-height: 1.5 !important;
       }
-      #active-test-modal #test-main-body-container:not(.rp-typing-exam-body) #test-user-input {
+      #active-test-modal #test-main-body-container:not(.rp-typing-exam-body):not(.rp-pitman-exam-body) #test-user-input {
         flex: 1 1 auto !important;
         min-height: 44vh !important;
         max-height: 70vh !important;
@@ -617,22 +1131,22 @@ body.reading-time-fullscreen-lock header,
         font-size: var(--test-active-font-size, 15px);
       }
       #active-test-modal #active-test-footer-bar {
-        padding: 6px 8px !important;
+        padding: 4px 8px max(4px, env(safe-area-inset-bottom, 0px)) !important;
         gap: 6px !important;
-        flex-wrap: wrap !important;
+        flex-wrap: nowrap !important;
         box-shadow: 0 -2px 8px rgba(0,0,0,0.08) !important;
       }
       #active-test-modal #active-test-footer-bar .btn {
-        padding: 8px 10px !important;
-        font-size: 12px !important;
-        min-height: 36px !important;
+        padding: 6px 10px !important;
+        font-size: 11.5px !important;
+        min-height: 30px !important;
         height: auto !important;
-        line-height: 1.25 !important;
-        min-width: fit-content !important;
-        flex: 1 1 auto !important;
+        line-height: 1.2 !important;
+        min-width: 0 !important;
+        flex: 1 1 0% !important;
         width: auto !important;
-        border-radius: 10px !important;
-        white-space: normal !important;
+        border-radius: 9px !important;
+        white-space: nowrap !important;
       }
       #active-test-modal #test-cancel-bottom-btn {
         display: inline-flex !important;

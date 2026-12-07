@@ -101,8 +101,22 @@ function initStickyHeaderNavSync(): void {
   if (typeof window === 'undefined' || typeof document === 'undefined') return;
   let rafId = 0;
 
+  const syncViewportVars = () => {
+    const vv = window.visualViewport;
+    const vvh = Math.max(240, Math.round(vv ? vv.height : window.innerHeight));
+    const vvTop = Math.max(0, Math.round(vv ? vv.offsetTop : 0));
+    document.documentElement.style.setProperty('--rp-vvh', `${vvh}px`);
+    document.documentElement.style.setProperty('--rp-vv-top', `${vvTop}px`);
+    const baselineH = Math.max(window.innerHeight || 0, window.screen ? window.screen.height * 0.72 : 0, 560);
+    const activeTag = document.activeElement ? document.activeElement.tagName : '';
+    const inputFocused = activeTag === 'TEXTAREA' || activeTag === 'INPUT';
+    const isShortVkb = Boolean(vv && vv.height < baselineH * 0.76) || (inputFocused && vvh < 540);
+    document.body.classList.toggle('rp-vkb-open', isShortVkb);
+  };
+
   const syncHeaderBottom = () => {
     rafId = 0;
+    syncViewportVars();
     const headerEl = document.querySelector('header');
     if (!headerEl) return;
     const rect = headerEl.getBoundingClientRect();
@@ -123,6 +137,8 @@ function initStickyHeaderNavSync(): void {
   window.addEventListener('resize', scheduleSync, { passive: true });
   window.addEventListener('load', scheduleSync, { passive: true });
   document.addEventListener('DOMContentLoaded', scheduleSync, { passive: true });
+  document.addEventListener('focusin', scheduleSync, { passive: true });
+  document.addEventListener('focusout', scheduleSync, { passive: true });
 
   if (window.visualViewport) {
     window.visualViewport.addEventListener('resize', scheduleSync, { passive: true });

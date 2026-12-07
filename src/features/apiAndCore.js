@@ -103,6 +103,7 @@ export const QUEUEABLE_WRITE_ACTIONS = {
   'updateDashboardCustomBanner': true,
   'updateDateSpecificBanners': true,
   'saveScheduledLiveTests': true,
+  'publishLiveTestRankList': true,
   'saveInstituteBatches': true,
   'updateMaintenanceSettings': true,
   'submitFeedback': true,
@@ -1029,8 +1030,21 @@ export function applyUserCloudStateFromBackend(cloudState) {
         }
         if (cloudState.customPrefs && typeof cloudState.customPrefs === 'object') {
           const existing = typeof getUserCustomPreferences === 'function' ? getUserCustomPreferences() : {};
-          const merged = { ...existing, ...cloudState.customPrefs };
+          const existingDismissed = Array.isArray(existing.dismissedCommunityInvites) ? existing.dismissedCommunityInvites : [];
+          const incomingDismissed = Array.isArray(cloudState.customPrefs.dismissedCommunityInvites) ? cloudState.customPrefs.dismissedCommunityInvites : [];
+          const merged = {
+            ...existing,
+            ...cloudState.customPrefs,
+            dismissedCommunityInvites: Array.from(new Set([...existingDismissed, ...incomingDismissed])).slice(-120)
+          };
           localStorage.setItem('steno_user_custom_prefs', JSON.stringify(merged));
+          if (portalState.currentUser) {
+            portalState.currentUser.preferences = merged;
+            try { localStorage.setItem('steno_user', JSON.stringify(portalState.currentUser)); } catch (_ue) {}
+          }
+          if (typeof window.renderStudentCommunityInviteBanner === 'function') {
+            window.renderStudentCommunityInviteBanner();
+          }
         }
         if (Array.isArray(cloudState.pinnedRules)) {
           try {
@@ -1304,8 +1318,8 @@ export function scanAndNotifyRecentUploads24h(dashRes) {
             const matType = String(m.Type || m.type || 'Material').toUpperCase();
             pendingAlerts.push({
               id: 'UP-' + id,
-              type: 'UPLOAD_ALERT',
-              icon: '📤',
+              type: 'upload',
+              icon: 'fa-cloud-arrow-up',
               color: '#2563eb',
               title: `New ${matType} Uploaded: ${m.Title || 'Study Material'}`,
               body: `Subtab: ${m.Subtab && m.Subtab !== '-' ? m.Subtab : 'General'} • Available now (Auto-removes after 7 days).`,
@@ -1327,8 +1341,8 @@ export function scanAndNotifyRecentUploads24h(dashRes) {
             addedNew = true;
             pendingAlerts.push({
               id: 'HW-' + id,
-              type: 'HOMEWORK_UPLOAD',
-              icon: '📚',
+              type: 'homework',
+              icon: 'fa-book-open',
               color: '#10b981',
               title: `New Homework Assigned: ${h.Title || 'Daily Practice'}`,
               body: `${h.Details && h.Details !== '-' ? String(h.Details).slice(0, 90) : 'Check Dashboard Homework Tracer.'} (Auto-removes after 7 days)`,
@@ -1350,8 +1364,8 @@ export function scanAndNotifyRecentUploads24h(dashRes) {
             addedNew = true;
             pendingAlerts.push({
               id: 'ANN-' + id,
-              type: 'ANNOUNCEMENT_UPLOAD',
-              icon: '📢',
+              type: 'announcement',
+              icon: 'fa-bullhorn',
               color: '#f59e0b',
               title: `Live Alert / Announcement: ${a.Title || 'Notice'}`,
               body: `${a.Content && a.Content !== '-' ? String(a.Content).slice(0, 90) : 'View on Dashboard Notice Board.'} (Auto-removes after 7 days)`,
@@ -1359,6 +1373,96 @@ export function scanAndNotifyRecentUploads24h(dashRes) {
               createdAtMs: tMs
             });
           }
+        });
+      }
+
+      // 4. Check Scheduled Live Tests (Upcoming, Live Now, or Ended within 7 days)
+      const cu = portalState.currentUser || {};
+      const isAdminUser = ['admin', 'superadmin'].includes(String(cu.role || '').toLowerCase());
+      const myBatchList = String(cu.batch || cu.Batch || 'RP-Trail')
+        .split(/[,;|]+/)
+        .map(b => b.trim().toLowerCase())
+        .filter(Boolean);
+      const myBatchSet = new Set(myBatchList);
+      const rawLiveTests = Array.isArray(dashRes.scheduledLiveTests) && dashRes.scheduledLiveTests.length > 0
+        ? dashRes.scheduledLiveTests
+        : (typeof window.getScheduledLiveTestsList === 'function' ? window.getScheduledLiveTestsList() : []);
+      if (Array.isArray(rawLiveTests) && rawLiveTests.length > 0) {
+        rawLiveTests.forEach((lt) => {
+          const ltId = String(lt && lt.id || '').trim();
+          if (!ltId) return;
+          const tb = String(lt.targetBatch || 'ALL').trim();
+          if (!isAdminUser && tb && tb.toUpperCase() !== 'ALL' && !myBatchSet.has(tb.toLowerCase())) return;
+          const sMs = new Date(lt.startTime).getTime();
+          const eMs = new Date(lt.endTime).getTime();
+          if (isNaN(sMs) || isNaN(eMs)) return;
+          if ((nowMs - eMs) > NOTIFICATION_TTL_7D_MS) return;
+          const phase = nowMs < sMs ? 'UPCOMING' : (nowMs < eMs ? 'LIVE' : 'ENDED');
+          const notifKey = `LT-${ltId}-${phase}`;
+          if (notifiedMap[notifKey]) return;
+          notifiedMap[notifKey] = nowMs;
+          addedNew = true;
+          const startStr = new Date(sMs).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+          const endStr = new Date(eMs).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+          const batchTag = (!tb || tb.toUpperCase() === 'ALL') ? 'All-India Open' : `Batch: ${tb}`;
+          const titlePrefix = phase === 'LIVE' ? 'LIVE NOW' : (phase === 'UPCOMING' ? 'Upcoming Live Test' : 'Live Test Ended');
+          pendingAlerts.push({
+            id: notifKey,
+            type: 'livetest',
+            icon: 'fa-satellite-dish',
+            color: phase === 'LIVE' ? '#dc2626' : (phase === 'UPCOMING' ? '#d97706' : '#059669'),
+            title: `${titlePrefix}: ${lt.title || 'Scheduled Live Test'}`,
+            body: `${batchTag} • Window: ${startStr} – ${endStr}. Tap to open Live Tests.`,
+            targetTab: 'livetests',
+            createdAtMs: Math.min(nowMs, Math.max(sMs - 3600000, nowMs - 60000))
+          });
+        });
+      }
+
+      // 5. Surface Official & Batch Telegram Channel Links directly in Notification Center
+      let tgCfg = (dashRes && dashRes.telegramConfig) || window._rpTelegramChannelConfig || null;
+      if (!tgCfg) {
+        try { tgCfg = JSON.parse(localStorage.getItem('rp_telegram_channel_config_v1') || '{}'); } catch (_e) { tgCfg = {}; }
+      }
+      if (tgCfg && typeof tgCfg === 'object') {
+        const tgLinksToNotify = [];
+        if (tgCfg.channelLink && String(tgCfg.channelLink).trim()) {
+          tgLinksToNotify.push({
+            key: 'TG-NOTIF-COMMON',
+            title: 'Official Telegram Channel',
+            body: 'Join our official Telegram channel for instant Live Test schedules, dictations, and merit lists.',
+            link: String(tgCfg.channelLink).trim()
+          });
+        }
+        const batchChs = Array.isArray(tgCfg.batchChannels) ? tgCfg.batchChannels : [];
+        batchChs.forEach((bc) => {
+          const bName = String(bc && bc.batchName || '').trim();
+          const bLink = String(bc && bc.channelLink || '').trim();
+          if (!bName || !bLink || bc.enabled === false) return;
+          if (!isAdminUser && !myBatchSet.has(bName.toLowerCase())) return;
+          tgLinksToNotify.push({
+            key: `TG-NOTIF-BATCH-${bName.toLowerCase().replace(/[^a-z0-9]+/g, '_')}`,
+            title: `${bName} · Batch Telegram Channel`,
+            body: `Join the ${bName} Telegram channel for batch Live Test alerts, rank lists, and study updates.`,
+            link: bLink
+          });
+        });
+        tgLinksToNotify.forEach((item) => {
+          if (notifiedMap[item.key]) return;
+          notifiedMap[item.key] = nowMs;
+          addedNew = true;
+          pendingAlerts.push({
+            id: item.key,
+            type: 'telegram',
+            icon: 'fa-paper-plane',
+            color: '#0284c7',
+            title: item.title,
+            body: item.body,
+            actionUrl: item.link,
+            actionLabel: 'Join Telegram',
+            targetTab: 'dashboard',
+            createdAtMs: nowMs
+          });
         });
       }
 
@@ -1552,7 +1656,7 @@ export function showPortalLoadRetryBanner(show, message) {
       if (!banner) {
         banner = document.createElement('div');
         banner.id = 'rp-load-retry-banner';
-        banner.style.cssText = 'position:fixed; bottom:18px; right:18px; z-index:99990; background:#0f172a; color:#f8fafc; border:1px solid rgba(239,68,68,0.55); border-left:4px solid #ef4444; border-radius:12px; padding:11px 14px; box-shadow:0 12px 28px rgba(15,23,42,0.32); display:flex; align-items:center; gap:10px; font-size:12px; max-width:390px;';
+        banner.style.cssText = 'position:fixed; bottom:18px; right:18px; z-index:99990; background:#0f172a; color:#f8fafc; border:1px solid rgba(239,68,68,0.55); border-left:4px solid #ef4444; border-radius:12px; padding:11px 14px; box-shadow:0 12px 28px rgba(15,23,42,0.32); display:flex; align-items:center; gap:10px; font-size:12px; max-width:min(390px, calc(100vw - 24px));';
         document.body.appendChild(banner);
       }
       const safeMsg = window.escapeHtml(message || 'Server took too long to respond.');
@@ -1563,6 +1667,7 @@ export function showPortalLoadRetryBanner(show, message) {
           <div style="font-size:11px; color:#cbd5e1;">${safeMsg}</div>
         </div>
         <button type="button" onclick="syncPortalDataInBackground(true)" style="background:#ef4444; color:#fff; border:none; border-radius:8px; padding:6px 11px; font-size:11px; font-weight:800; cursor:pointer; white-space:nowrap;">Retry</button>
+        <button type="button" onclick="const b=document.getElementById('rp-load-retry-banner'); if(b) b.remove();" aria-label="Dismiss" style="background:transparent; color:#94a3b8; border:none; padding:4px; font-size:13px; cursor:pointer; line-height:1;"><i class="fa-solid fa-xmark"></i></button>
       `;
     }
 
@@ -1613,7 +1718,7 @@ export async function syncPortalDataInBackground(force = false) {
             window.retryFailedTestSubmissionsNow(true);
           }
           const uid = portalState.currentUser ? (portalState.currentUser.userId || '') : '';
-          const dashRes = await apiCall('getDashboardData', { userId: uid }, true, 1, 700);
+          const dashRes = await apiCall('getDashboardData', { userId: uid }, true, 2, 900);
           if (dashRes && dashRes.success) {
             _lastDashboardSyncOkTs = Date.now();
             showPortalLoadRetryBanner(false);
@@ -1836,7 +1941,7 @@ export async function syncPortalDataInBackground(force = false) {
             }
             return dashRes;
           } else if (dashRes && dashRes.networkError && !dashRes.aborted) {
-            showPortalLoadRetryBanner(true, 'Showing cached data if available. Tap Retry to sync from Google Sheets.');
+            showPortalLoadRetryBanner(true, 'Showing cached data if available. Tap Retry to sync latest updates.');
           }
           return dashRes;
         } finally {
@@ -2339,10 +2444,36 @@ const LOCAL_ONLY_NOISY_ACTIVITY_TYPES = {
       SEARCH_FILTER: true
     };
 
+export function formatCanonicalActivityActor(rawName, rawRole = '') {
+      let name = String(rawName || '').trim();
+      let role = String(rawRole || '').trim().toUpperCase();
+      // Extract and strip leading [ROLE] tags (e.g., "[USER] Abhi kashyap" -> "Abhi kashyap", role "USER")
+      const leadMatch = name.match(/^\[\s*([A-Za-z0-9_\- ]+)\s*\]\s*/);
+      if (leadMatch) {
+        if (!role) role = String(leadMatch[1] || '').trim().toUpperCase();
+        name = name.slice(leadMatch[0].length).trim();
+      }
+      // Extract and strip trailing (ROLE) tags (e.g., "Abhi kashyap (USER)" -> "Abhi kashyap", role "USER")
+      const trailMatch = name.match(/\s*\(\s*([A-Za-z0-9_\- ]+)\s*\)\s*$/);
+      if (trailMatch) {
+        if (!role) role = String(trailMatch[1] || '').trim().toUpperCase();
+        name = name.slice(0, name.length - trailMatch[0].length).trim();
+      }
+      // Clean any remaining repeated leading/trailing role tags
+      name = name.replace(/^(?:\[\s*[A-Za-z0-9_\- ]+\s*\]\s*)+/, '').replace(/(?:\s*\(\s*[A-Za-z0-9_\- ]+\s*\))+$/, '').trim();
+      if (!name) name = 'Guest';
+      if (role) return `${name} (${role})`;
+      return name;
+    }
+window.formatCanonicalActivityActor = formatCanonicalActivityActor;
+
 export function logPortalAction(activityType, details, overrideUserId = null, overrideUserName = null) {
       const uid = overrideUserId || (portalState.currentUser ? portalState.currentUser.userId : 'GUEST');
-      const roleTag = portalState.currentUser && portalState.currentUser.role ? `[${String(portalState.currentUser.role).toUpperCase()}] ` : '';
-      const uname = overrideUserName || (portalState.currentUser ? `${roleTag}${portalState.currentUser.name || 'User'}` : 'Guest');
+      const roleUpper = portalState.currentUser && portalState.currentUser.role
+        ? String(portalState.currentUser.role).trim().toUpperCase()
+        : '';
+      const rawActor = overrideUserName || (portalState.currentUser ? (portalState.currentUser.name || 'User') : 'Guest');
+      const uname = formatCanonicalActivityActor(rawActor, overrideUserName ? '' : roleUpper);
       const entry = {
         LogID: 'LOG-' + Date.now() + '-' + Math.floor(Math.random() * 900 + 100),
         UserID: uid,
@@ -2376,6 +2507,7 @@ export function logPortalAction(activityType, details, overrideUserId = null, ov
         apiCall('logActivity', {
           userId: uid,
           userName: uname,
+          userRole: roleUpper,
           activityType: activityType,
           details: details
         }, true);
@@ -2535,7 +2667,7 @@ window.retryFailedTestSubmissionsNow = async function(silent = false) {
       saveFailedTestSubmissionQueue(remaining);
       if (!silent && typeof showToast === 'function') {
         if (syncedCount > 0 && remaining.length === 0) {
-          showToast(`✅ Synced ${syncedCount} pending test result(s) to Google Sheets!`);
+          showToast(`✅ Synced ${syncedCount} pending test result(s) to your account!`);
         } else if (syncedCount > 0) {
           showToast(`✅ Synced ${syncedCount} test result(s); ${remaining.length} still pending.`);
         } else {
@@ -2579,7 +2711,7 @@ export async function _coreApiCall(action, payload = {}, silent = false, retries
       if (!useSilent) {
         showLoader(true);
       } else if (portalState.currentUser && action !== 'logActivity' && action !== 'verifySessionToken' && action !== 'getBatchGroupMessages' && action !== 'getStreamRecord') {
-        setBackgroundSyncIndicator(true, 'Syncing with Google Sheets...');
+        setBackgroundSyncIndicator(true, 'Syncing portal data...');
       }
 
       const requestSessionToken = (portalState.currentUser && (portalState.currentUser.sessionToken || portalState.currentUser.token)) ? String(portalState.currentUser.sessionToken || portalState.currentUser.token) : '';
@@ -2598,7 +2730,7 @@ export async function _coreApiCall(action, payload = {}, silent = false, retries
         if (window._activeApiControllers && action !== 'logout' && action !== 'logActivity') {
           window._activeApiControllers.add(controller);
         }
-        const timeoutMs = isReadAction ? 16000 : 28000;
+        const timeoutMs = isReadAction ? 30000 : 42000;
         const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
         let willRetry = false;
 
@@ -2636,7 +2768,7 @@ export async function _coreApiCall(action, payload = {}, silent = false, retries
                   if (!settled) {
                     settled = true;
                     controller.signal.removeEventListener('abort', onAbort);
-                    reject(new Error((errObj && errObj.message) ? errObj.message : String(errObj || 'Apps Script bridge error')));
+                    reject(new Error((errObj && errObj.message) ? errObj.message : String(errObj || 'Portal sync error')));
                   }
                 })
                 .rpClientApiBridge(action, payload);
@@ -2652,18 +2784,9 @@ export async function _coreApiCall(action, payload = {}, silent = false, retries
               /^https?:$/i.test(window.location.protocol) &&
               !window._rpGasProxyUnavailable
             );
-            const hostLow = String((window.location && window.location.hostname) || '').toLowerCase();
-            const isKnownExpressHost = Boolean(
-              window._rpGasProxyReady === true ||
-              hostLow === 'localhost' ||
-              hostLow === '127.0.0.1' ||
-              hostLow.endsWith('.run.app')
-            );
-            const preferProxy = isLocalOrHostedOrigin && (
-              isKnownExpressHost ||
-              (window.location.search && window.location.search.indexOf('rp_proxy=1') !== -1) ||
-              !standaloneUrl
-            );
+            // Always prefer same-origin /api/gas-proxy on http(s) origins unless proxy was confirmed unavailable
+            // (line 2812 automatically sets _rpGasProxyUnavailable and falls back to standaloneUrl on static hosts)
+            const preferProxy = isLocalOrHostedOrigin;
             const primaryEndpoint = preferProxy ? '/api/gas-proxy' : (standaloneUrl || '/api/gas-proxy');
 
             if (primaryEndpoint === '/api/gas-proxy' && isFileProtocol) {
@@ -2672,7 +2795,7 @@ export async function _coreApiCall(action, payload = {}, silent = false, retries
               return {
                 success: false,
                 networkError: true,
-                message: 'Please open this portal via your hosted web URL or Google Apps Script Web App deployment to connect to Google Sheets.'
+                message: 'Please open this portal via the official web URL to connect and sync your data.'
               };
             }
 
@@ -2883,7 +3006,13 @@ export async function _coreApiCall(action, payload = {}, silent = false, retries
             return result;
           }
 
-          if (!result.success && result.message && (result.message.includes('Server busy') || result.message.includes('busy')) && retries > 0) {
+          const isServerBusyReply = Boolean(
+            result &&
+            !result.success &&
+            result.message &&
+            /server\s*busy|busy\s*now|try\s*again\s*shortly/i.test(String(result.message))
+          );
+          if (isServerBusyReply && retries > 0) {
             willRetry = true;
             if (!useSilent) showLoader(false);
             else if (action !== 'logActivity' && action !== 'getStreamRecord') setBackgroundSyncIndicator(false);
@@ -2935,7 +3064,7 @@ export async function _coreApiCall(action, payload = {}, silent = false, retries
               success: true,
               queuedForCloudSync: true,
               networkError: true,
-              message: 'Saved locally & queued for automatic Google Sheet sync!'
+              message: 'Saved locally & queued for automatic cloud sync!'
             };
           }
           if (AUTH_NON_RETRY_ACTIONS[action]) {
@@ -2998,7 +3127,7 @@ export function showLoader(show, forceReset = false) {
           }, 14000);
           _loaderFailsafeTimer = setTimeout(() => {
             showLoader(false, true);
-          }, 26000);
+          }, 45000);
         }, 280);
       } else {
         _activeLoaderCount = forceReset ? 0 : Math.max(0, _activeLoaderCount - 1);
@@ -4311,14 +4440,98 @@ window._rpUserHistoryCursorState = {
     endDate: ''
   };
 
-window.loadUserHistoryServerPage = async function (resetCursor = true) {
-    if (typeof portalState.currentUser === 'undefined' || !portalState.currentUser || !portalState.currentUser.userId || typeof apiCall !== 'function') return;
+function updateHistoryDateRangeBadgeUi() {
+    const startInput = document.getElementById('history-start-date');
+    const endInput = document.getElementById('history-end-date');
+    const badge = document.getElementById('history-date-range-badge');
+    const statusEl = document.getElementById('history-date-range-status');
+    const startDate = startInput ? String(startInput.value || '').trim() : '';
+    const endDate = endInput ? String(endInput.value || '').trim() : '';
+    const hasFilter = Boolean(startDate || endDate);
+    if (badge) badge.style.display = hasFilter ? 'inline-block' : 'none';
+    if (statusEl) {
+      if (hasFilter) {
+        const rangeLabel = `${startDate || 'Beginning'} → ${endDate || 'Today'}`;
+        statusEl.innerHTML = `<i class="fa-solid fa-filter" style="color: var(--primary);"></i> Active date filter: <strong>${escapeHtml(rangeLabel)}</strong>. Click <strong>Fetch Range</strong> to pull older server records.`;
+      } else {
+        statusEl.innerHTML = 'Pick a start and/or end date to filter immediately, or click <strong>Fetch Range</strong> to load records directly from the server.';
+      }
+    }
+  }
+
+window.toggleHistoryDateRangePanel = function (forceState) {
+    const panel = document.getElementById('history-date-range-group');
+    const btn = document.getElementById('btn-toggle-history-date-range');
+    const chev = document.getElementById('history-date-range-chevron');
+    if (!panel) return;
+    const isCurrentlyOpen = panel.style.display !== 'none';
+    const nextOpen = typeof forceState === 'boolean' ? forceState : !isCurrentlyOpen;
+    panel.style.display = nextOpen ? 'block' : 'none';
+    if (btn) btn.setAttribute('aria-expanded', nextOpen ? 'true' : 'false');
+    if (chev) {
+      chev.classList.toggle('fa-chevron-down', !nextOpen);
+      chev.classList.toggle('fa-chevron-up', nextOpen);
+    }
+    updateHistoryDateRangeBadgeUi();
+  };
+
+window.onHistoryDateFilterChange = function () {
     const startInput = document.getElementById('history-start-date');
     const endInput = document.getElementById('history-end-date');
     const startDate = startInput ? String(startInput.value || '').trim() : '';
     const endDate = endInput ? String(endInput.value || '').trim() : '';
+    if (startDate && endDate && startDate > endDate) {
+      if (endInput) endInput.value = startDate;
+    }
+    portalState.currentHistoryPage = 1;
+    updateHistoryDateRangeBadgeUi();
+    if (typeof renderTestHistoryTable === 'function') renderTestHistoryTable();
+  };
+
+window.applyHistoryDatePreset = function (daysBack) {
+    const toLocalIso = (dt) => `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}-${String(dt.getDate()).padStart(2, '0')}`;
+    const today = new Date();
+    const startDt = new Date(today.getTime() - Math.max(0, Number(daysBack) || 0) * 86400000);
+    const startInput = document.getElementById('history-start-date');
+    const endInput = document.getElementById('history-end-date');
+    if (startInput) startInput.value = toLocalIso(startDt);
+    if (endInput) endInput.value = toLocalIso(today);
+    portalState.currentHistoryPage = 1;
+    updateHistoryDateRangeBadgeUi();
+    if (typeof renderTestHistoryTable === 'function') renderTestHistoryTable();
+    window.loadUserHistoryServerPage(true);
+  };
+
+window.clearHistoryDateRange = function () {
+    const startInput = document.getElementById('history-start-date');
+    const endInput = document.getElementById('history-end-date');
+    if (startInput) startInput.value = '';
+    if (endInput) endInput.value = '';
+    portalState.currentHistoryPage = 1;
+    updateHistoryDateRangeBadgeUi();
+    if (typeof renderTestHistoryTable === 'function') renderTestHistoryTable();
+    window.loadUserHistoryServerPage(true);
+  };
+
+window.loadUserHistoryServerPage = async function (resetCursor = true) {
+    if (typeof portalState.currentUser === 'undefined' || !portalState.currentUser || !portalState.currentUser.userId || typeof apiCall !== 'function') return;
+    const startInput = document.getElementById('history-start-date');
+    const endInput = document.getElementById('history-end-date');
+    let startDate = startInput ? String(startInput.value || '').trim() : '';
+    let endDate = endInput ? String(endInput.value || '').trim() : '';
+
+    if (startDate && endDate && startDate > endDate) {
+      const swap = startDate;
+      startDate = endDate;
+      endDate = swap;
+      if (startInput) startInput.value = startDate;
+      if (endInput) endInput.value = endDate;
+    }
+
+    updateHistoryDateRangeBadgeUi();
 
     if (resetCursor) {
+      portalState.currentHistoryPage = 1;
       window._rpUserHistoryCursorState = { nextCursor: null, hasMore: false, startDate, endDate };
     }
     const cursorVal = resetCursor ? 0 : (window._rpUserHistoryCursorState.nextCursor || 0);
@@ -4347,12 +4560,17 @@ window.loadUserHistoryServerPage = async function (resetCursor = true) {
       if (typeof portalState.globalData !== 'undefined' && portalState.globalData) {
         portalState.globalData.userHistory = portalState.allTestHistoryList;
       }
-      window._rpUserHistoryCursorState.nextCursor = res.nextCursor;
+      window._rpUserHistoryCursorState.nextCursor = res.nextCursor !== undefined ? res.nextCursor : (cursorVal + res.historyList.length);
       window._rpUserHistoryCursorState.hasMore = Boolean(res.hasMore);
       const moreBtn = document.getElementById('btn-user-history-load-more');
       if (moreBtn) moreBtn.style.display = res.hasMore ? 'inline-flex' : 'none';
       if (typeof renderTestHistoryTable === 'function') renderTestHistoryTable();
-      safeNotify('All Material Loaded');
+      const rangeMsg = (startDate || endDate)
+        ? `Loaded ${ownRows.length} record${ownRows.length === 1 ? '' : 's'} (${startDate || 'Start'} to ${endDate || 'Today'}).`
+        : `Loaded ${ownRows.length} history record${ownRows.length === 1 ? '' : 's'}.`;
+      safeNotify(rangeMsg);
+    } else if (res && res.message) {
+      safeNotify(res.message);
     }
   };
 
@@ -4442,7 +4660,7 @@ window.refreshActivityLogsArchivalStatus = async function () {
     const badge = document.getElementById('admin-archival-trigger-badge');
     const details = document.getElementById('admin-archival-status-details');
     if (typeof apiCall !== 'function') return;
-    if (details) details.textContent = 'Checking Apps Script trigger & archive status...';
+    if (details) details.textContent = 'Checking scheduled archival & status...';
     const res = await apiCall('getActivityArchivalStatus', {}, true);
     if (res && res.success) {
       if (badge) {
@@ -4453,13 +4671,13 @@ window.refreshActivityLogsArchivalStatus = async function () {
         details.textContent = `Active ACTIVITY_LOGS rows: ${res.activeLogCount || 0} · Last archived: ${res.lastArchivedCount || 0} rows${res.lastRunAt ? ' on ' + String(res.lastRunAt).slice(0, 16).replace('T', ' ') : ' (never run yet)'}.`;
       }
     } else if (details) {
-      details.textContent = (res && res.message) || 'Deploy the updated Code.gs to enable automated 90-day archival status.';
+      details.textContent = (res && res.message) || 'Archival status is currently unavailable. Please refresh shortly.';
     }
   };
 
 window.setupMonthlyActivityLogsArchivalTrigger = async function () {
     if (typeof apiCall !== 'function') return;
-    safeNotify('Configuring monthly Apps Script archival trigger (1st of every month at 3:00 AM)...');
+    safeNotify('Configuring monthly automatic archival schedule (1st of every month at 3:00 AM)...');
     const res = await apiCall('setupMonthlyActivityArchivalTrigger', { enabled: true });
     safeNotify((res && res.message) || 'Monthly archival trigger updated.');
     window.refreshActivityLogsArchivalStatus();

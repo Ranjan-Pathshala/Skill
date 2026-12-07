@@ -809,6 +809,9 @@ async function handleMediaProxy(req: Request, res: Response): Promise<void> {
         if (ghPathMatch) {
           normalized = `https://raw.githubusercontent.com/${ghPathMatch[1]}/${ghPathMatch[2]}/${ghPathMatch[3]}`;
         }
+      } else if (isHostOrSubdomain(hostLower, 'dropbox.com')) {
+        parsed.searchParams.set('dl', '1');
+        normalized = parsed.toString();
       }
       candidateUrls.push(normalized);
     }
@@ -821,7 +824,7 @@ async function handleMediaProxy(req: Request, res: Response): Promise<void> {
   const isPdfLike = kind === 'pdf' || kind === 'doc' || kind === 'slides' || kind === 'sheets';
   const isStatusPoll = String(req.query.status || '') === '1';
   const isRangeProbe = String(req.headers['x-rp-range-probe'] || '') === '1';
-  const cacheKey = (isPdfLike || kind === 'image')
+  const cacheKey = (isPdfLike || kind === 'image' || kind === 'audio')
     ? `${kind === 'image' && isDownloadMode ? 'image-dl' : kind}::${effectiveDriveId || rawUrl}`
     : '';
 
@@ -1068,14 +1071,14 @@ async function handleMediaProxy(req: Request, res: Response): Promise<void> {
   if (!finalResp || !finalResp.body) {
     if (sawDriveQuotaHtml) {
       res.status(429).json({
-        error: 'Google Drive download quota exceeded for this large file. Host large 100MB–400MB PDFs on Cloudflare R2 / S3 / direct storage or make a fresh Drive copy.',
+        error: 'Cloud storage download quota exceeded for this large file. Please try again shortly or upload a fresh copy.',
         reason: 'drive_quota',
       });
       return;
     }
     if (sawDrivePrivateHtml) {
       res.status(403).json({
-        error: 'This Google Drive file is private or restricted. Change Drive sharing to "Anyone with the link (Viewer)".',
+        error: 'This media file is private or restricted. Please update its sharing permission to public view.',
         reason: 'drive_private',
       });
       return;
@@ -1579,7 +1582,7 @@ function sendJsonWithOptionalGzip(req: Request, res: Response, status: number, t
 async function handleGasProxy(req: Request, res: Response): Promise<void> {
   const gasUrl = resolveGasEndpoint();
   if (!gasUrl) {
-    res.status(404).json({ success: false, message: 'Apps Script endpoint not configured.' });
+    res.status(404).json({ success: false, message: 'Portal service endpoint not configured.' });
     return;
   }
 
@@ -1604,7 +1607,7 @@ async function handleGasProxy(req: Request, res: Response): Promise<void> {
         res.status(shared.status >= 200 && shared.status < 300 ? 502 : shared.status).json({
           success: false,
           networkError: true,
-          message: 'Apps Script backend returned an unexpected non-JSON response.',
+          message: 'Portal service returned an unexpected response.',
         });
         return;
       }
@@ -1615,7 +1618,7 @@ async function handleGasProxy(req: Request, res: Response): Promise<void> {
       res.status(isAbort ? 504 : 502).json({
         success: false,
         networkError: true,
-        message: isAbort ? 'Backend request timed out.' : 'Unable to reach Apps Script backend.',
+        message: isAbort ? 'Request timed out. Please try again.' : 'Unable to reach portal service. Please try again.',
       });
       return;
     }
@@ -1623,7 +1626,7 @@ async function handleGasProxy(req: Request, res: Response): Promise<void> {
 
   const fetchUpstream = async (): Promise<{ status: number; text: string; isJson: boolean }> => {
     const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 28000);
+    const timeout = setTimeout(() => controller.abort(), 40000);
     try {
       const upstream = await fetch(gasUrl, {
         method: 'POST',
@@ -1659,7 +1662,7 @@ async function handleGasProxy(req: Request, res: Response): Promise<void> {
       res.status(result.status >= 200 && result.status < 300 ? 502 : result.status).json({
         success: false,
         networkError: true,
-        message: 'Apps Script backend returned an unexpected non-JSON response.',
+        message: 'Portal service returned an unexpected response.',
       });
       return;
     }
@@ -1694,7 +1697,7 @@ async function handleGasProxy(req: Request, res: Response): Promise<void> {
     res.status(isAbort ? 504 : 502).json({
       success: false,
       networkError: true,
-      message: isAbort ? 'Backend request timed out.' : 'Unable to reach Apps Script backend.',
+      message: isAbort ? 'Request timed out. Please try again.' : 'Unable to reach portal service. Please try again.',
     });
   }
 }
@@ -1720,7 +1723,7 @@ async function startServer(): Promise<void> {
     (req: Request, res: Response) => {
       handleGasProxy(req, res).catch(() => {
         if (!res.headersSent) {
-          res.status(502).json({ success: false, networkError: true, message: 'Gas proxy error' });
+          res.status(502).json({ success: false, networkError: true, message: 'Service temporarily unavailable. Please try again shortly.' });
         }
       });
     }
@@ -1729,30 +1732,46 @@ async function startServer(): Promise<void> {
   app.get('/api/gas-warm', (_req: Request, res: Response) => {
     const gasUrl = resolveGasEndpoint();
     const now = Date.now();
-    if (gasUrl && now - lastGasWarmTs > 45000) {
+    const pubCacheKey = 'pub::getPublicStats::{}';
+    const existingCache = GAS_PROXY_READ_CACHE.get(pubCacheKey);
+    const hasFreshCache = Boolean(existingCache && (now - existingCache.cachedAt) < existingCache.ttlMs);
+    if (gasUrl && !hasFreshCache && !GAS_PROXY_INFLIGHT.has(pubCacheKey) && now - lastGasWarmTs > 45000) {
       lastGasWarmTs = now;
-      fetch(gasUrl, {
+      const warmPromise = fetch(gasUrl, {
         method: 'POST',
         redirect: 'follow',
-        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+        headers: {
+          'Content-Type': 'text/plain;charset=utf-8',
+          Accept: 'application/json, text/plain, */*',
+        },
         body: JSON.stringify({ action: 'getPublicStats', payload: {} }),
       })
         .then(async (upstream) => {
           const text = await upstream.text();
           const trimmed = text.trim();
-          if (upstream.ok && trimmed.startsWith('{')) {
-            const parsed = JSON.parse(trimmed);
-            if (parsed && parsed.success === true) {
-              GAS_PROXY_READ_CACHE.set('pub::getPublicStats::{}', {
-                status: upstream.status,
-                text,
-                cachedAt: Date.now(),
-                ttlMs: GAS_PUBLIC_CACHE_TTL_MS.getPublicStats,
-              });
+          const isJson = trimmed.startsWith('{') || trimmed.startsWith('[');
+          if (upstream.ok && isJson) {
+            try {
+              const parsed = JSON.parse(trimmed);
+              if (parsed && parsed.success === true) {
+                GAS_PROXY_READ_CACHE.set(pubCacheKey, {
+                  status: upstream.status,
+                  text,
+                  cachedAt: Date.now(),
+                  ttlMs: GAS_PUBLIC_CACHE_TTL_MS.getPublicStats,
+                });
+              }
+            } catch {
+              // skip caching malformed payload
             }
           }
+          return { status: upstream.status, text, isJson };
         })
-        .catch(() => {});
+        .finally(() => {
+          GAS_PROXY_INFLIGHT.delete(pubCacheKey);
+        });
+      GAS_PROXY_INFLIGHT.set(pubCacheKey, warmPromise);
+      warmPromise.catch(() => {});
     }
     res.json({ ok: true, proxyReady: Boolean(gasUrl) });
   });

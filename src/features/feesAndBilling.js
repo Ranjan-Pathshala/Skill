@@ -2602,7 +2602,7 @@ window.removeAdminMemberPlanRow = async function (idx) {
     readAdminFeeBuilderInputsIntoState();
     const mp = _adminFeeBuilderState && Array.isArray(_adminFeeBuilderState.memberPlans) ? _adminFeeBuilderState.memberPlans[idx] : null;
     if (!mp) return;
-    const ok = await confirmFeePlanDelete('Delete Member Plan?', `Delete "${mp.name || 'this Member Plan'}" and all its attached billing cycles? Click Save to confirm in Google Sheets.`);
+    const ok = await confirmFeePlanDelete('Delete Member Plan?', `Delete "${mp.name || 'this Member Plan'}" and all its attached billing cycles? Click Save to confirm.`);
     if (!ok) return;
     _adminFeeBuilderState.memberPlans.splice(idx, 1);
     renderAdminFeeBuildersOnly();
@@ -2830,13 +2830,13 @@ window.deleteAdminPublishedPlan = async function (type, keyOrIdx) {
       const idx = Number(keyOrIdx);
       const mp = (_adminFeeBuilderState.memberPlans || [])[idx];
       if (!mp) return;
-      const ok = await confirmFeePlanDelete('Delete Uploaded Member Plan?', `Permanently delete "${mp.name}" and its attached billing cycles from Google Sheets?`);
+      const ok = await confirmFeePlanDelete('Delete Uploaded Member Plan?', `Permanently delete "${mp.name}" and its attached billing cycles?`);
       if (!ok) return;
       _adminFeeBuilderState.memberPlans.splice(idx, 1);
     } else {
       const bName = String(keyOrIdx || '');
       if (!bName || !_adminFeeBuilderState.batchPlans[bName]) return;
-      const ok = await confirmFeePlanDelete('Delete Uploaded Batch Plans?', `Permanently delete all uploaded pricing cycles for batch "${bName}" from Google Sheets?`);
+      const ok = await confirmFeePlanDelete('Delete Uploaded Batch Plans?', `Permanently delete all uploaded pricing cycles for batch "${bName}"?`);
       if (!ok) return;
       delete _adminFeeBuilderState.batchPlans[bName];
     }
@@ -2966,7 +2966,7 @@ export function renderAdminPublishedPlansDirectory() {
         </div>
       ` : `
         <div style="padding:18px; border-radius:8px; border:1px dashed var(--border); text-align:center; font-size:12.5px; color:var(--text-muted);">
-          No uploaded plans found in this view yet. Add a <strong>Member Main Plan</strong> or <strong>Batch Pricing Plan</strong> below and click <strong>Save to Google Sheets</strong>.
+          No uploaded plans found in this view yet. Add a <strong>Member Main Plan</strong> or <strong>Batch Pricing Plan</strong> below and click <strong>Save Plans &amp; Coupons</strong>.
         </div>
       `}
     `;
@@ -3336,7 +3336,7 @@ export function renderAdminLedgerRowsOnly() {
     const rawLedger = (portalState.adminData && Array.isArray(portalState.adminData.feeLedger)) ? portalState.adminData.feeLedger : [];
     const ledger = mergeAllManualZeroInvoices(rawLedger);
     if (ledger.length === 0) {
-      tbody.innerHTML = `<tr><td colspan="8" style="text-align:center; padding:16px; color:var(--text-muted); font-size:12.5px;">Fee ledger is empty. Student UPI submissions and verified payments will appear here and in the <code>FEE_LEDGER</code> Google Sheet.</td></tr>`;
+      tbody.innerHTML = `<tr><td colspan="8" style="text-align:center; padding:16px; color:var(--text-muted); font-size:12.5px;">Fee ledger is empty. Student UPI submissions and verified payments will appear here automatically.</td></tr>`;
       return;
     }
     tbody.innerHTML = ledger.map((r) => {
@@ -3465,7 +3465,7 @@ window.renderAdminFeesManager = async function (forceFetch = false) {
     );
     if (needsAutoFetch && typeof apiCall === 'function') {
       if (!mount.innerHTML.trim()) {
-        mount.innerHTML = `<div class="card" style="padding: 20px; text-align: center; color: var(--text-muted); font-size: 13px; font-weight: 700;"><i class="fa-solid fa-spinner fa-spin" style="color: var(--primary); margin-right: 6px;"></i> Loading Batch &amp; Member Fee Settings &amp; Ledger from Google Sheet...</div>`;
+        mount.innerHTML = `<div class="card" style="padding: 20px; text-align: center; color: var(--text-muted); font-size: 13px; font-weight: 700;"><i class="fa-solid fa-spinner fa-spin" style="color: var(--primary); margin-right: 6px;"></i> Loading Batch &amp; Member Fee Settings &amp; Ledger...</div>`;
       }
       try {
         const [cfgRes, ledRes] = await Promise.all([
@@ -3727,7 +3727,7 @@ window.renderAdminFeesManager = async function (forceFetch = false) {
 
           <div style="display:flex; justify-content:flex-end; margin-top:16px;">
             <button type="button" id="adm-save-fee-config-btn" class="btn btn-primary" onclick="window.saveAdminFeeConfiguration()">
-              <i class="fa-solid fa-floppy-disk"></i> Save UPI, Plans &amp; Coupons to Google Sheets
+              <i class="fa-solid fa-floppy-disk"></i> Save UPI, Plans &amp; Coupons
             </button>
           </div>
         </div>
@@ -3881,13 +3881,13 @@ window.saveAdminFeeConfiguration = async function () {
         }
         const customBatchInp = document.getElementById('adm-fee-custom-batch-name-input');
         if (customBatchInp) customBatchInp.value = '';
-        safeNotify('✅ UPI/QR, Member Plans, Attached Billing Cycles, Batch Plans & Coupons saved to Google Sheets!');
+        safeNotify('✅ UPI/QR, Member Plans, Attached Billing Cycles, Batch Plans & Coupons saved successfully!');
         await window.renderAdminFeesManager(false);
       } else {
         safeNotify((res && res.message) || 'Failed to save fee settings.');
       }
     } finally {
-      if (btn) { btn.disabled = false; btn.innerHTML = '<i class="fa-solid fa-floppy-disk"></i> Save UPI, Plans &amp; Coupons to Google Sheets'; }
+      if (btn) { btn.disabled = false; btn.innerHTML = '<i class="fa-solid fa-floppy-disk"></i> Save UPI, Plans &amp; Coupons'; }
       if (topBtn) { topBtn.disabled = false; topBtn.innerHTML = '<i class="fa-solid fa-floppy-disk"></i> Save All Plans &amp; Fees'; }
     }
   };

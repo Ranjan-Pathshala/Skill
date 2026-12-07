@@ -189,30 +189,35 @@
         </div>
       </div>
 
-      <!-- SECTION 01B: WEEKLY ERROR-TREND SUMMARY (TOP REPEATED MISTAKE WORDS THIS WEEK) -->
+      <!-- SECTION 01B: COMPACT TOP REPEATED MISTAKES (MY MISTAKES + OVERALL USERS) -->
       <div class="rp-dash-section-head">
-        <span class="rp-dash-section-kicker"><span class="rp-dash-section-num">02</span> Weekly Error-Trend Summary &amp; Mistake Focus</span>
+        <span class="rp-dash-section-kicker"><span class="rp-dash-section-num">02</span> Top Repeated Mistakes (You &amp; Overall Users)</span>
         <span id="weekly-error-trend-sync-badge" class="rp-trend-window-tag"><i class="fa-regular fa-clock"></i> Last 7 Days</span>
       </div>
 
-      <div class="card rp-weekly-trend-card" id="dashboard-weekly-error-trend-card" style="margin-bottom: 18px;">
+      <div class="card rp-weekly-trend-card" id="dashboard-weekly-error-trend-card" style="margin-bottom: 14px;">
         <div class="rp-weekly-trend-head">
-          <div style="display: flex; align-items: center; gap: 11px; min-width: 0;">
+          <div style="display: flex; align-items: center; gap: 8px; min-width: 0;">
             <span class="rp-weekly-trend-ico" aria-hidden="true"><i class="fa-solid fa-chart-simple"></i></span>
             <div style="min-width: 0;">
-              <h4 class="rp-weekly-trend-title">Top Repeated Mistake Words This Week</h4>
-              <p class="rp-weekly-trend-sub">Automatically tracks your most repeated errors across Audio Dictation, Pitman Shorthand &amp; Typing tests.</p>
+              <h4 class="rp-weekly-trend-title">Top Repeated Mistake Words</h4>
+              <p class="rp-weekly-trend-sub">Side-by-side view of your repeated errors &amp; overall portal users' most missed words.</p>
             </div>
           </div>
           <div class="rp-weekly-trend-actions">
+            <div class="rp-weekly-trend-filters" role="tablist" aria-label="Switch mistake scope">
+              <button type="button" class="rp-trend-scope-btn active" data-scope="both" onclick="setWeeklyErrorTrendScope('both')">Both</button>
+              <button type="button" class="rp-trend-scope-btn" data-scope="my" onclick="setWeeklyErrorTrendScope('my')">Mine</button>
+              <button type="button" class="rp-trend-scope-btn" data-scope="overall" onclick="setWeeklyErrorTrendScope('overall')">Overall</button>
+            </div>
             <div class="rp-weekly-trend-filters" role="tablist" aria-label="Filter weekly mistake stream">
               <button type="button" class="rp-trend-filter-btn active" data-stream="all" onclick="setWeeklyErrorTrendStream('all')">All</button>
               <button type="button" class="rp-trend-filter-btn" data-stream="audio" onclick="setWeeklyErrorTrendStream('audio')">Audio</button>
               <button type="button" class="rp-trend-filter-btn" data-stream="pitman" onclick="setWeeklyErrorTrendStream('pitman')">Pitman</button>
               <button type="button" class="rp-trend-filter-btn" data-stream="typing" onclick="setWeeklyErrorTrendStream('typing')">Typing</button>
             </div>
-            <button type="button" class="btn btn-primary btn-sm" style="white-space: nowrap;" onclick="launchWeeklyErrorTrendDrill()">
-              <i class="fa-solid fa-bolt"></i> Practice Weak Words
+            <button type="button" class="btn btn-primary btn-sm" style="white-space: nowrap; padding: 4px 10px; font-size: 11px; min-height: 28px;" onclick="launchWeeklyErrorTrendDrill()">
+              <i class="fa-solid fa-bolt"></i> Drill
             </button>
           </div>
         </div>
@@ -252,9 +257,9 @@
         </div>
       </div>
 
-      <!-- SECTION 03: OFFICIAL TOPPERS STANDINGS -->
+      <!-- SECTION 04: OFFICIAL TOPPERS STANDINGS -->
       <div class="rp-dash-section-head">
-        <span class="rp-dash-section-kicker"><span class="rp-dash-section-num">03</span> Official Toppers Standings</span>
+        <span class="rp-dash-section-kicker"><span class="rp-dash-section-num">04</span> Official Toppers Standings</span>
       </div>
 
       <div class="card" id="dashboard-toppers-leaderboard-card" style="margin-bottom: 18px;">
@@ -407,9 +412,9 @@
         </div>
       </div>
 
-      <!-- SECTION 04: VIDEO TUTORIALS & REFERENCE LIBRARY -->
+      <!-- SECTION 05: VIDEO TUTORIALS & REFERENCE LIBRARY -->
       <div class="rp-dash-section-head">
-        <span class="rp-dash-section-kicker"><span class="rp-dash-section-num"></span> Videos</span>
+        <span class="rp-dash-section-kicker"><span class="rp-dash-section-num">05</span> Videos</span>
       </div>
 
       <div class="card" id="dashboard-video-tutorials-card" style="margin-bottom: 0;">

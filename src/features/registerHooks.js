@@ -266,29 +266,39 @@ export function registerPortalHooks() {
                     if (origText && typedText && compCaptureKey && !window.__weakVaultCapturedComparisonKeys.has(compCaptureKey)) {
                         window.__weakVaultCapturedComparisonKeys.add(compCaptureKey);
                         const existingVault = typeof window.getWeakOutlinesVault === 'function' ? window.getWeakOutlinesVault() : [];
-                        const existingLowerSet = new Set(existingVault.map(v => String(v.word || '').toLowerCase()));
-                        const histLabel = String(item.ExamName || item.examName || item.TestType || 'Steno');
-                        const histLow = histLabel.toLowerCase();
-                        const histSrcType = histLow.includes('pitman')
-                            ? 'pitman'
-                            : ((histLow.includes('typing') || histLow.includes('learning')) && !histLow.includes('dictation') && !histLow.includes('audio') ? 'typing' : 'audio');
-                        const diffRes = typeof window.extractAccurateWeakWordsFromDiff === 'function'
-                            ? window.extractAccurateWeakWordsFromDiff(origText, typedText)
-                            : { missed: [] };
-                        const missedNewOnly = [];
-                        const seenNew = new Set();
-                        (diffRes.missed || []).forEach(m => {
-                            const low = String(m.word || '').toLowerCase();
-                            if (m.word && m.word.length >= 2 && !existingLowerSet.has(low) && !seenNew.has(low)) {
-                                seenNew.add(low);
-                                missedNewOnly.push({ word: m.word, typed: m.typed || 'Omitted', category: histLabel, sourceType: histSrcType });
+                        const histLabel = String(item.ExamName || item.examName || item.TestType || 'Skill Test');
+                        const classified = typeof window.classifyLeaderboardCategory === 'function'
+                            ? window.classifyLeaderboardCategory(item)
+                            : 'typing';
+                        if (classified !== 'cbt') {
+                            const histSrcType = classified === 'pitman'
+                                ? 'pitman'
+                                : (classified === 'audio' ? 'audio' : 'typing');
+                            const existingScopedSet = new Set(existingVault.map(v => {
+                                const src = (typeof window.classifyWeakWordSources === 'function' ? window.classifyWeakWordSources(v)[0] : (v.sourceType || 'audio'));
+                                return `${String(v.word || '').toLowerCase()}::${src}`;
+                            }));
+                            const sourcePrefix = histSrcType === 'pitman' ? 'Pitman Test' : (histSrcType === 'audio' ? 'Audio Test' : 'Typing Test');
+                            const fullLabel = `${sourcePrefix} · ${histLabel}`;
+                            const diffRes = typeof window.extractAccurateWeakWordsFromDiff === 'function'
+                                ? window.extractAccurateWeakWordsFromDiff(origText, typedText)
+                                : { missed: [] };
+                            const missedNewOnly = [];
+                            const seenNew = new Set();
+                            (diffRes.missed || []).forEach(m => {
+                                const low = String(m.word || '').toLowerCase();
+                                const scopedKey = `${low}::${histSrcType}`;
+                                if (m.word && m.word.length >= 2 && !existingScopedSet.has(scopedKey) && !seenNew.has(scopedKey)) {
+                                    seenNew.add(scopedKey);
+                                    missedNewOnly.push({ word: m.word, typed: m.typed || 'Omitted', category: fullLabel, sourceType: histSrcType });
+                                }
+                            });
+                            if (typeof window.markWeakVaultHistoryRecordSynced === 'function') {
+                                window.markWeakVaultHistoryRecordSynced(item);
                             }
-                        });
-                        if (typeof window.markWeakVaultHistoryRecordSynced === 'function') {
-                            window.markWeakVaultHistoryRecordSynced(item);
-                        }
-                        if (missedNewOnly.length > 0 && typeof window.recordWordsIntoWeakOutlinesVault === 'function') {
-                            window.recordWordsIntoWeakOutlinesVault(missedNewOnly.slice(0, 40), histLabel, histSrcType);
+                            if (missedNewOnly.length > 0 && typeof window.recordWordsIntoWeakOutlinesVault === 'function') {
+                                window.recordWordsIntoWeakOutlinesVault(missedNewOnly.slice(0, 40), fullLabel, histSrcType);
+                            }
                         }
                     }
 

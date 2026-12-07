@@ -24,7 +24,7 @@ const openUniversalMediaViewer = (...args) => (typeof window.openUniversalMediaV
 const skipMandatoryReadingPhaseAndUnlock = (...args) => (typeof window.skipMandatoryReadingPhaseAndUnlock === 'function' ? window.skipMandatoryReadingPhaseAndUnlock(...args) : undefined);
 const switchDictationMergedTrack = (...args) => (typeof window.switchDictationMergedTrack === 'function' ? window.switchDictationMergedTrack(...args) : undefined);
 const loadShorthandPadsFromServer = (...args) => (typeof window.loadShorthandPadsFromServer === 'function' ? window.loadShorthandPadsFromServer(...args) : undefined);
-const currentActiveViewName = (...args) => (typeof window.currentActiveViewName === 'function' ? window.currentActiveViewName(...args) : undefined);
+const getActiveViewName = () => (typeof window.currentActiveViewName === 'string' && window.currentActiveViewName ? window.currentActiveViewName : (portalState.activeTab || ''));
 
 export const LIVE_SCHEDULED_TESTS_STORAGE_KEY = 'steno_scheduled_live_tests_v1';
 
@@ -374,7 +374,7 @@ export function setLiveTestQuickNow(durationMinutes = 15) {
 
 export function editScheduledLiveTest(id) {
       const list = getScheduledLiveTestsList();
-      const item = list.find(x => x.id === id);
+      const item = list.find(x => String(x.id) === String(id));
       if (!item) {
         showToast('Live Test record not found.');
         return;
@@ -390,10 +390,33 @@ export function editScheduledLiveTest(id) {
       const pubEl = document.getElementById('live-test-publish-time') || document.getElementById('livetest-publish-input');
       const batchEl = document.getElementById('live-test-target-batch');
       const disappearEl = document.getElementById('live-test-disappear-mins');
+      const remEl = document.getElementById('live-test-auto-reminder-mins');
       const grpPub = document.getElementById('group-live-custom-publish-time') || document.getElementById('group-livetest-custom-publish');
       const editIdEl = document.getElementById('live-test-editing-id');
       const btnSaveText = document.getElementById('btn-save-live-test-text');
       const btnCancel = document.getElementById('btn-cancel-edit-live-test');
+
+      const setSelectValueSafe = (selectEl, rawValue, fallbackLabel = '') => {
+        if (!selectEl) return;
+        const valStr = rawValue !== undefined && rawValue !== null ? String(rawValue).trim() : '';
+        if (!valStr) return;
+        const opts = Array.from(selectEl.options || []);
+        const exact = opts.find(o => String(o.value) === valStr);
+        if (exact) {
+          selectEl.value = exact.value;
+          return;
+        }
+        const ci = opts.find(o => String(o.value).toLowerCase() === valStr.toLowerCase());
+        if (ci) {
+          selectEl.value = ci.value;
+          return;
+        }
+        const opt = document.createElement('option');
+        opt.value = valStr;
+        opt.textContent = fallbackLabel || valStr;
+        selectEl.appendChild(opt);
+        selectEl.value = valStr;
+      };
 
       const toDatetimeLocalInput = (rawVal) => {
         if (!rawVal || rawVal === '-') return '';
@@ -410,42 +433,24 @@ export function editScheduledLiveTest(id) {
       if (editIdEl) editIdEl.value = item.id;
       const normCat = normalizeLiveTestCategoryKey(item.category || item.type, item) || 'typingtest';
       if (catEl) {
-        catEl.value = normCat;
+        setSelectValueSafe(catEl, normCat);
         populateLiveTestMaterialOptions(true);
       }
       if (matEl && item.materialId) {
-        if (!Array.from(matEl.options).some(o => String(o.value) === String(item.materialId))) {
-          const opt = document.createElement('option');
-          opt.value = item.materialId;
-          opt.textContent = `Material (${item.materialId})`;
-          matEl.appendChild(opt);
-        }
-        matEl.value = item.materialId;
+        setSelectValueSafe(matEl, item.materialId, item.materialTitle || `Material (${item.materialId})`);
       }
       if (ruleEl && item.evalRuleKey) {
-        if (!Array.from(ruleEl.options).some(o => String(o.value) === String(item.evalRuleKey))) {
-          const opt = document.createElement('option');
-          opt.value = item.evalRuleKey;
-          opt.textContent = item.evalRuleKey;
-          ruleEl.appendChild(opt);
-        }
-        ruleEl.value = item.evalRuleKey;
+        setSelectValueSafe(ruleEl, item.evalRuleKey, item.evalRuleKey);
       }
       if (batchEl) {
         const savedBatch = String(item.targetBatch || 'ALL').trim() || 'ALL';
-        if (savedBatch !== 'ALL' && !Array.from(batchEl.options).some(o => String(o.value).toLowerCase() === savedBatch.toLowerCase())) {
-          const bOpt = document.createElement('option');
-          bOpt.value = savedBatch;
-          bOpt.textContent = savedBatch;
-          batchEl.appendChild(bOpt);
-        }
-        const matchedBOpt = Array.from(batchEl.options).find(o => String(o.value).toLowerCase() === savedBatch.toLowerCase());
-        batchEl.value = matchedBOpt ? matchedBOpt.value : 'ALL';
+        setSelectValueSafe(batchEl, savedBatch, savedBatch === 'ALL' ? 'All Batches (Open Mock)' : savedBatch);
       }
       if (disappearEl) {
-        disappearEl.value = (item.disappearAfterMinutes !== undefined && item.disappearAfterMinutes !== null && String(item.disappearAfterMinutes) !== '')
-          ? String(item.disappearAfterMinutes)
+        const disVal = (item.disappearAfterMinutes !== undefined && item.disappearAfterMinutes !== null && String(item.disappearAfterMinutes).trim() !== '')
+          ? String(item.disappearAfterMinutes).trim()
           : '60';
+        setSelectValueSafe(disappearEl, disVal, `${disVal} Mins After End`);
       }
 
       // Reset stale override inputs from previous edits before loading baseline material/rule and customOverrides
@@ -459,18 +464,42 @@ export function editScheduledLiveTest(id) {
         window.loadSelectedMaterialAndRuleIntoLiveOverrides(true, true);
       }
 
-      const ov = item.customOverrides || {};
-      const setVal = (elId, v) => { const el = document.getElementById(elId); if (el && v !== undefined && v !== null && String(v) !== '') el.value = String(v); };
+      // Merge nested customOverrides and any top-level/sheet fields so EVERY previously saved setting loads accurately
+      const rawOv = (item.customOverrides && typeof item.customOverrides === 'object') ? item.customOverrides : {};
+      const pickVal = (...vals) => {
+        for (let i = 0; i < vals.length; i++) {
+          const v = vals[i];
+          if (v !== undefined && v !== null && String(v).trim() !== '' && String(v).trim() !== '-') return v;
+        }
+        return null;
+      };
+      const ov = {
+        voiceMode: pickVal(rawOv.voiceMode, item.voiceMode, item.VoiceMode),
+        speedWpm: pickVal(rawOv.speedWpm, item.speedWpm, item.SpeedWpm),
+        fluctuationMode: pickVal(rawOv.fluctuationMode, item.fluctuationMode, item.FluctuationMode),
+        readingTimeMinutes: pickVal(rawOv.readingTimeMinutes, item.readingTimeMinutes, item.ReadingTimeMins),
+        wordFrom: pickVal(rawOv.wordFrom, item.wordFrom, item.WordFrom),
+        wordTo: pickVal(rawOv.wordTo, item.wordTo, item.WordTo),
+        pitmanImageUrl: pickVal(rawOv.pitmanImageUrl, item.pitmanImageUrl, item.PitmanImageUrl),
+        passageText: pickVal(rawOv.passageText, item.passageText, item.CustomPassage)
+      };
+
       if (typeof window.updateLiveTestUploadFieldsByType === 'function') window.updateLiveTestUploadFieldsByType();
+      const setVal = (elId, v) => {
+        const el = document.getElementById(elId);
+        if (!el || v === undefined || v === null || String(v).trim() === '') return;
+        if (el.tagName === 'SELECT') setSelectValueSafe(el, v);
+        else el.value = String(v);
+      };
       setVal('live-test-custom-voice-mode', ov.voiceMode || 'cloud_url');
-      if (ov.speedWpm !== undefined && ov.speedWpm !== null && String(ov.speedWpm) !== '') setVal('live-test-custom-speed-wpm', ov.speedWpm);
+      if (ov.speedWpm !== null) setVal('live-test-custom-speed-wpm', ov.speedWpm);
       setVal('live-test-custom-fluctuation', ov.fluctuationMode || 'off');
-      if (ov.readingTimeMinutes !== undefined && ov.readingTimeMinutes !== null && String(ov.readingTimeMinutes) !== '') {
+      if (ov.readingTimeMinutes !== null) {
         const rtEl = document.getElementById('live-test-custom-reading-time');
         if (rtEl) rtEl.value = String(ov.readingTimeMinutes);
       }
-      if (ov.wordFrom !== undefined && ov.wordFrom !== null && String(ov.wordFrom) !== '') setVal('live-test-custom-word-from', ov.wordFrom);
-      if (ov.wordTo !== undefined && ov.wordTo !== null && String(ov.wordTo) !== '') setVal('live-test-custom-word-to', ov.wordTo);
+      if (ov.wordFrom !== null) setVal('live-test-custom-word-from', ov.wordFrom);
+      if (ov.wordTo !== null) setVal('live-test-custom-word-to', ov.wordTo);
       if (ov.pitmanImageUrl) setVal('live-test-custom-pitman-image-url', ov.pitmanImageUrl);
       if (ov.passageText && String(ov.passageText).trim()) {
         setVal('live-test-custom-passage', ov.passageText);
@@ -481,14 +510,16 @@ export function editScheduledLiveTest(id) {
       if (titleEl) titleEl.value = item.title || '';
       if (startEl) startEl.value = toDatetimeLocalInput(item.startTime);
       if (endEl) endEl.value = toDatetimeLocalInput(item.endTime);
-      const remEl = document.getElementById('live-test-auto-reminder-mins');
       if (remEl) {
-        remEl.value = item.autoReminderMinutes !== undefined && item.autoReminderMinutes !== null
-          ? String(item.autoReminderMinutes)
+        const remVal = (item.autoReminderMinutes !== undefined && item.autoReminderMinutes !== null && String(item.autoReminderMinutes).trim() !== '')
+          ? String(item.autoReminderMinutes).trim()
           : '15';
+        setSelectValueSafe(remEl, remVal, remVal === '0' ? 'Off (No Pre-Exam Alert)' : `${remVal} Mins Before Start`);
       }
       if (modeEl) {
-        modeEl.value = item.resultDisplayMode || 'immediate';
+        const rawMode = String(item.resultDisplayMode || 'immediate').trim().toLowerCase();
+        const normalizedMode = rawMode === 'custom' ? 'custom_time' : (rawMode || 'immediate');
+        setSelectValueSafe(modeEl, normalizedMode);
         if (grpPub) grpPub.style.display = (modeEl.value === 'custom_time' || modeEl.value === 'custom') ? 'block' : 'none';
       }
       if (pubEl) pubEl.value = toDatetimeLocalInput(item.resultPublishTime);
@@ -497,7 +528,7 @@ export function editScheduledLiveTest(id) {
 
       const formEl = document.querySelector('#admin-sub-livetests form');
       if (formEl) formEl.scrollIntoView({ behavior: 'smooth', block: 'start' });
-      showToast(`✏️ Editing Live Test "${item.title}" — Update details and save.`);
+      showToast(`✏️ Loaded all saved settings for "${item.title}" — Update details and save.`);
     }
 
 window.loadSelectedMaterialAndRuleIntoLiveOverrides = function(forceOverwrite = true, silent = false) {
@@ -810,10 +841,10 @@ export async function handleSaveScheduledLiveTest() {
         renderLiveTestsEverywhere();
         if (syncRes && syncRes.success) {
           showToast(editingId
-            ? `✅ Live Test "${customTitle}" updated & saved to Google Sheets!`
-            : `✅ Scheduled Live Test "${customTitle}" saved & synced to Google Sheets!`);
+            ? `✅ Live Test "${customTitle}" updated & saved!`
+            : `✅ Scheduled Live Test "${customTitle}" saved & synced!`);
         } else {
-          showToast(`⚠️ Saved "${customTitle}" locally (Google Sheets sync could not be confirmed).`);
+          showToast(`⚠️ Saved "${customTitle}" locally (cloud sync could not be confirmed).`);
         }
       } finally {
         // Requirement #1: Always clear form to blank after upload/save (success or failure)
@@ -823,10 +854,10 @@ export async function handleSaveScheduledLiveTest() {
 
 export function deleteScheduledLiveTest(id, skipConfirm = false) {
       if (!skipConfirm && typeof window.rpConfirmDelete === 'function') {
-        window.rpConfirmDelete('Delete Scheduled Live Test?', 'Remove this scheduled live test from Google Sheets?', () => deleteScheduledLiveTest(id, true));
+        window.rpConfirmDelete('Delete Scheduled Live Test?', 'Remove this scheduled live test from the portal?', () => deleteScheduledLiveTest(id, true));
         return;
       }
-      const list = getScheduledLiveTestsList().filter(item => item.id !== id);
+      const list = getScheduledLiveTestsList().filter(item => String(item.id) !== String(id));
       saveScheduledLiveTestsList(list);
       cancelEditScheduledLiveTest();
       renderAdminLiveTestsTable();
@@ -850,23 +881,31 @@ export function renderAdminLiveTestsTable() {
         return;
       }
       const nowMs = Date.now();
-      let html = `<div class="table-responsive"><table class="rp-admin-clean-table">
+      let html = `<div class="table-responsive" style="overflow-x: auto; -webkit-overflow-scrolling: touch; border-radius: 10px; border: 1px solid var(--border);"><table class="rp-admin-clean-table" style="min-width: 1020px;">
         <thead><tr>
-          <th>Category</th><th>Live Test Title &amp; Rule</th><th>Words / Strokes</th><th>Target Batch</th><th>Window</th><th>Status</th><th>Result Mode</th><th>Actions</th>
+          <th style="min-width: 110px;">Category</th>
+          <th style="min-width: 210px;">Live Test Title &amp; Rule</th>
+          <th style="min-width: 115px;">Words / Strokes</th>
+          <th style="min-width: 120px;">Target Batch</th>
+          <th style="min-width: 155px;">Window</th>
+          <th style="min-width: 110px;">Status</th>
+          <th style="min-width: 95px;">Result Mode</th>
+          <th style="min-width: 255px;">Actions</th>
         </tr></thead><tbody>`;
       list.forEach(lt => {
+        const safeLtId = String(lt.id ?? '').replace(/\\/g, '\\\\').replace(/'/g, "\\'").replace(/"/g, '&quot;');
         const sMs = new Date(lt.startTime).getTime();
         const eMs = new Date(lt.endTime).getTime();
         const disMins = Number(lt.disappearAfterMinutes || 60);
         const disMs = eMs + (disMins * 60000);
-        let statusBadge = `<span style="color:#d97706; font-weight:700;">⏳ Upcoming</span>`;
+        let statusBadge = `<span style="color:#d97706; font-weight:700; white-space:nowrap;">⏳ Upcoming</span>`;
         if (nowMs >= sMs && nowMs < eMs) {
-          statusBadge = `<span style="color:#059669; font-weight:800;">● LIVE NOW</span>`;
+          statusBadge = `<span style="color:#059669; font-weight:800; white-space:nowrap;">● LIVE NOW</span>`;
         } else if (nowMs >= eMs && nowMs < disMs) {
           const remDisMins = Math.max(1, Math.ceil((disMs - nowMs) / 60000));
-          statusBadge = `<span style="color:#dc2626; font-weight:700;">Ended (${remDisMins}m left)</span>`;
+          statusBadge = `<span style="color:#dc2626; font-weight:700; white-space:nowrap;">Ended (${remDisMins}m left)</span>`;
         } else if (nowMs >= disMs) {
-          statusBadge = `<span style="color:var(--text-muted); font-weight:600;">Archived</span>`;
+          statusBadge = `<span style="color:var(--text-muted); font-weight:600; white-space:nowrap;">Archived</span>`;
         }
         const modeLabel = lt.resultDisplayMode === 'after_end'
           ? 'After End'
@@ -878,22 +917,23 @@ export function renderAdminLiveTestsTable() {
           ? `${meta.questionCount > 0 ? `${meta.questionCount} Qs` : 'CBT Set'} · ${meta.totalMarks || 100}M`
           : `${meta.wordCount.toLocaleString()} W · ${meta.strokeCount.toLocaleString()} Str`;
         html += `<tr>
-          <td><span class="subtab-badge">${escapeHtml(catLabel)}</span></td>
+          <td><span class="subtab-badge" style="white-space:nowrap;">${escapeHtml(catLabel)}</span></td>
           <td>
-            <strong>${escapeHtml(lt.title)}</strong>
+            <strong style="display:block; line-height:1.35;">${escapeHtml(lt.title)}</strong>
             <div style="font-size:10.5px; color:#4f46e5; font-weight:700; margin-top:2px;"><i class="fa-solid fa-scale-balanced"></i> ${escapeHtml(meta.evalRuleName)}</div>
           </td>
-          <td class="mono-num" style="font-size:11.5px; font-weight:700;">${escapeHtml(metricText)}</td>
+          <td class="mono-num" style="font-size:11.5px; font-weight:700; white-space:nowrap;">${escapeHtml(metricText)}</td>
           <td>${escapeHtml(batchLabel)}</td>
-          <td style="font-size:11.5px;">${new Date(lt.startTime).toLocaleString([], { month:'short', day:'numeric', hour:'2-digit', minute:'2-digit' })} → ${new Date(lt.endTime).toLocaleTimeString([], { hour:'2-digit', minute:'2-digit' })}</td>
+          <td style="font-size:11.5px; white-space:nowrap;">${isFinite(sMs) ? new Date(sMs).toLocaleString([], { month:'short', day:'numeric', hour:'2-digit', minute:'2-digit' }) : '-'} → ${isFinite(eMs) ? new Date(eMs).toLocaleTimeString([], { hour:'2-digit', minute:'2-digit' }) : '-'}</td>
           <td>${statusBadge}</td>
-          <td style="font-size:11.5px;">${escapeHtml(modeLabel)}</td>
-          <td>
-            <div style="display:flex; gap:5px; flex-wrap:wrap; align-items:center;">
-              <button type="button" class="btn btn-primary btn-sm" style="padding:3px 9px; font-size:11px; background:#d97706; border-color:#d97706;" onclick="inspectAdminLiveTestRanks('${lt.id}')"><i class="fa-solid fa-ranking-star"></i> View Ranks</button>
-              <button type="button" class="btn btn-secondary btn-sm" style="padding:3px 9px; font-size:11px;" onclick="editScheduledLiveTest('${lt.id}')"><i class="fa-solid fa-pen-to-square"></i> Edit</button>
-              <button type="button" class="btn btn-danger btn-sm" style="padding:3px 9px; font-size:11px;" onclick="deleteScheduledLiveTest('${lt.id}')"><i class="fa-solid fa-trash-can"></i></button>
-              ${nowMs >= sMs && nowMs < eMs ? `<button type="button" class="btn btn-success btn-sm" style="padding:3px 9px; font-size:11px;" onclick="launchScheduledLiveTest('${lt.id}')"><i class="fa-solid fa-play"></i> Launch</button>` : ''}
+          <td style="font-size:11.5px; white-space:nowrap;">${escapeHtml(modeLabel)}</td>
+          <td style="min-width: 255px;">
+            <div style="display:flex; gap:6px; flex-wrap:wrap; align-items:center;">
+              <button type="button" class="btn btn-primary btn-sm" style="padding:4px 9px; font-size:11px; background:#d97706; border-color:#d97706; white-space:nowrap; flex:0 0 auto;" onclick="inspectAdminLiveTestRanks('${safeLtId}')"><i class="fa-solid fa-ranking-star"></i> View Ranks</button>
+              ${nowMs >= eMs ? `<button type="button" class="btn btn-primary btn-sm" style="padding:4px 9px; font-size:11px; background:#0284c7; border-color:#0284c7; white-space:nowrap; flex:0 0 auto;" onclick="window.publishLiveTestRankListNow('${safeLtId}', true)" title="Publish Rank List to Batch Telegram &amp; Superadmin Email"><i class="fa-solid fa-paper-plane"></i> Publish Ranks</button>` : ''}
+              <button type="button" class="btn btn-secondary btn-sm" style="padding:4px 9px; font-size:11px; white-space:nowrap; flex:0 0 auto;" onclick="editScheduledLiveTest('${safeLtId}')"><i class="fa-solid fa-pen-to-square"></i> Edit</button>
+              <button type="button" class="btn btn-danger btn-sm" style="padding:4px 9px; font-size:11px; white-space:nowrap; flex:0 0 auto;" onclick="deleteScheduledLiveTest('${safeLtId}')" title="Delete Live Test"><i class="fa-solid fa-trash-can"></i></button>
+              ${nowMs >= sMs && nowMs < eMs ? `<button type="button" class="btn btn-success btn-sm" style="padding:4px 9px; font-size:11px; white-space:nowrap; flex:0 0 auto;" onclick="launchScheduledLiveTest('${safeLtId}')"><i class="fa-solid fa-play"></i> Launch</button>` : ''}
             </div>
           </td>
         </tr>`;
@@ -901,6 +941,35 @@ export function renderAdminLiveTestsTable() {
       html += `</tbody></table></div>`;
       container.innerHTML = html;
     }
+
+export async function publishLiveTestRankListNow(liveTestId, forceRepublish = false) {
+      if (!liveTestId) return;
+      if (forceRepublish && typeof showToast === 'function') {
+        showToast('Publishing Live Test rank list to batch Telegram & Superadmin email...');
+      }
+      try {
+        const res = await apiCall('publishLiveTestRankList', {
+          liveTestId: String(liveTestId),
+          force: Boolean(forceRepublish)
+        }, !forceRepublish);
+        if (forceRepublish && typeof showToast === 'function') {
+          if (res && res.success) {
+            showToast(res.message || 'Live Test rank list published successfully.');
+          } else {
+            showToast((res && res.message) || 'Could not publish Live Test rank list.', true);
+          }
+        }
+        return res;
+      } catch (e) {
+        if (forceRepublish && typeof showToast === 'function') {
+          showToast('Failed to publish Live Test rank list.', true);
+        }
+        return null;
+      }
+    }
+if (typeof window !== 'undefined') {
+  window.publishLiveTestRankListNow = publishLiveTestRankListNow;
+}
 
 window._adminLiveTestRanksCache = [];
 
@@ -928,10 +997,25 @@ export function populateAdminLiveTestRankSelector() {
 
 export function inspectAdminLiveTestRanks(liveTestId) {
       populateAdminLiveTestRankSelector();
+      const targetId = String(liveTestId || '').trim();
       const sel = document.getElementById('admin-livetest-rank-select');
-      if (sel && liveTestId) sel.value = liveTestId;
+      if (sel && targetId) {
+        const matchOpt = Array.from(sel.options).find(o => String(o.value) === targetId);
+        if (matchOpt) {
+          sel.value = matchOpt.value;
+        } else {
+          const opt = document.createElement('option');
+          opt.value = targetId;
+          opt.textContent = targetId;
+          sel.appendChild(opt);
+          sel.value = targetId;
+        }
+      }
       const card = document.getElementById('admin-livetest-ranks-card');
-      if (card) card.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      if (card) {
+        card.style.display = 'block';
+        try { card.scrollIntoView({ behavior: 'smooth', block: 'start' }); } catch (_scErr) {}
+      }
       loadAdminLiveTestRanks(true);
     }
 
@@ -939,7 +1023,7 @@ export async function loadAdminLiveTestRanks(forceServer = true) {
       const sel = document.getElementById('admin-livetest-rank-select');
       const tbody = document.getElementById('admin-livetest-ranks-tbody');
       const summaryEl = document.getElementById('admin-livetest-ranks-summary');
-      const ltId = sel ? sel.value : '';
+      const ltId = sel ? String(sel.value || '').trim() : '';
       if (!ltId) {
         window._adminLiveTestRanksCache = [];
         if (tbody) tbody.innerHTML = `<tr><td colspan="7" style="text-align:center; padding:22px; color:var(--text-muted);">Select a Live Test above to view student rankings.</td></tr>`;
@@ -947,7 +1031,7 @@ export async function loadAdminLiveTestRanks(forceServer = true) {
         return;
       }
       const list = getScheduledLiveTestsList();
-      const ltObj = list.find(x => x.id === ltId) || {};
+      const ltObj = list.find(x => String(x.id) === ltId) || {};
       if (tbody) tbody.innerHTML = `<tr><td colspan="7" style="text-align:center; padding:20px; color:var(--primary); font-weight:700;"><span class="mini-spin"></span> Loading ranked merit list...</td></tr>`;
 
       let serverRanks = null;
@@ -1515,10 +1599,9 @@ export function renderDedicatedLiveTestsTab() {
         return `
           <div style="background:var(--surface); border:1px solid ${attemptStatus.attempted ? 'rgba(5,150,105,0.45)' : (isLive ? 'rgba(220,38,38,0.45)' : 'var(--border)')}; border-top:3px solid ${attemptStatus.attempted ? '#059669' : (isLive ? '#dc2626' : catMeta.color)}; border-radius:14px; overflow:hidden; display:flex; flex-direction:column; justify-content:space-between; box-shadow:var(--shadow-sm);">
             <div>
-              <div style="position:relative; height:118px; width:100%; background:${catMeta.bg}; overflow:hidden; border-bottom:1px solid var(--border);">
-                <img src="${escapeHtml(meta.thumbUrl)}" alt="${escapeHtml(lt.title)}" referrerpolicy="no-referrer" style="width:100%; height:100%; object-fit:${meta.isDefaultLogo ? 'contain' : 'cover'}; ${meta.isDefaultLogo ? 'padding:14px;' : ''} display:block;" onerror="this.onerror=null; this.src='./logo.png'; this.style.objectFit='contain'; this.style.padding='16px';">
+              <div class="rp-live-thumb-box" style="position:relative; height:164px; width:100%; background:${catMeta.bg}; overflow:hidden; border-bottom:1px solid var(--border); display:flex; align-items:center; justify-content:center; padding:8px; box-sizing:border-box;">
+                <img class="rp-lt-card-thumb" src="${escapeHtml(meta.thumbUrl)}" alt="${escapeHtml(lt.title)}" referrerpolicy="no-referrer" style="width:100%; height:100%; object-fit:contain; display:block; border-radius:8px;" onerror="this.onerror=null; this.src='./logo.png'; this.style.objectFit='contain'; this.style.padding='12px';">
                 <span style="position:absolute; top:8px; left:8px; background:rgba(15,23,42,0.82); color:#fff; font-size:10.5px; font-weight:800; padding:3px 8px; border-radius:7px; backdrop-filter:blur(4px);"><i class="fa-solid ${catMeta.icon}"></i> ${catMeta.label}</span>
-                <span style="position:absolute; bottom:8px; right:8px; background:rgba(15,23,42,0.84); color:#fde68a; font-size:10.5px; font-weight:800; padding:3px 8px; border-radius:7px; backdrop-filter:blur(4px); max-width:85%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;"><i class="fa-solid fa-scale-balanced"></i> ${escapeHtml(meta.evalRuleName)}</span>
               </div>
               <div style="padding:13px 14px 10px;">
                 <div style="display:flex; justify-content:space-between; align-items:center; gap:6px; margin-bottom:6px; flex-wrap:wrap;">
@@ -1604,31 +1687,34 @@ export function renderLiveTestsEverywhere() {
 
           const batchText = (!lt.targetBatch || lt.targetBatch === 'ALL') ? 'All-India Open' : `Batch: ${lt.targetBatch}`;
           const statSummary = catLow === 'cbttest'
-            ? `${meta.questionCount > 0 ? `${meta.questionCount} Qs` : 'CBT Set'} · ${meta.totalMarks} Marks`
-            : `${meta.wordCount.toLocaleString()} Words · ${meta.strokeCount.toLocaleString()} Strokes`;
-          const catBadgeLabel = catLow === 'pitman' ? 'PITMAN' : (catLow === 'typingtest' ? 'TYPING' : (catLow ? catLow.toUpperCase() : 'LIVE TEST'));
+            ? `${meta.questionCount > 0 ? `${meta.questionCount} Qs` : 'CBT'} · ${meta.totalMarks}M`
+            : `${meta.wordCount.toLocaleString()}W`;
+          const catBadgeLabel = catLow === 'pitman' ? 'PITMAN' : (catLow === 'typingtest' ? 'TYPING' : (catLow ? catLow.toUpperCase() : 'LIVE'));
+          const accentColor = attemptStatus.attempted ? '#059669' : (isLiveNow ? '#dc2626' : (isUpcoming ? '#d97706' : '#64748b'));
+          const borderColor = attemptStatus.attempted ? 'rgba(5,150,105,0.42)' : (isLiveNow ? 'rgba(220,38,38,0.42)' : 'var(--border)');
           return `
-            <div style="background:var(--surface); border:1px solid ${attemptStatus.attempted ? 'rgba(5,150,105,0.45)' : (isLiveNow ? 'rgba(220,38,38,0.45)' : 'var(--border)')}; border-left:4px solid ${attemptStatus.attempted ? '#059669' : (isLiveNow ? '#dc2626' : (isUpcoming ? '#d97706' : '#64748b'))}; border-radius:10px; padding:10px 12px; display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:10px;">
-              <div style="display:flex; align-items:center; gap:10px; min-width:0; flex:1;">
-                <img src="${escapeHtml(meta.thumbUrl)}" alt="${escapeHtml(lt.title)}" referrerpolicy="no-referrer" style="width:46px; height:46px; border-radius:8px; object-fit:${meta.isDefaultLogo ? 'contain' : 'cover'}; ${meta.isDefaultLogo ? 'padding:4px;' : ''} border:1px solid var(--border); flex-shrink:0; background:#fff;" onerror="this.onerror=null; this.src='./logo.png';">
-                <div style="display:flex; flex-direction:column; gap:3px; min-width:0;">
-                  <div style="display:flex; align-items:center; gap:7px; flex-wrap:wrap;">
-                    <span class="subtab-badge">${escapeHtml(catBadgeLabel)}</span>
-                    <strong style="font-size:13.5px; color:var(--secondary);">${escapeHtml(lt.title)}</strong>
+            <div class="rp-dash-live-strip-card" style="border-color:${borderColor}; border-left:4px solid ${accentColor};">
+              <div class="rp-dash-live-strip-main">
+                <img class="rp-dash-live-strip-thumb" src="${escapeHtml(meta.thumbUrl)}" alt="${escapeHtml(lt.title)}" referrerpolicy="no-referrer" style="object-fit:contain; background:var(--surface-subtle, #f1f5f9); padding:3px;" onerror="this.onerror=null; this.src='./logo.png';">
+                <div class="rp-dash-live-strip-info">
+                  <div class="rp-dash-live-strip-top">
+                    <span class="subtab-badge" style="font-size:10px; padding:1px 6px;">${escapeHtml(catBadgeLabel)}</span>
+                    <strong class="rp-dash-live-strip-title">${escapeHtml(lt.title)}</strong>
                     ${timeBadge}
                   </div>
-                  <div style="font-size:11.5px; color:var(--text-muted); display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+                  <div class="rp-dash-live-strip-meta">
                     <span style="color:#4f46e5; font-weight:700;"><i class="fa-solid fa-scale-balanced"></i> ${escapeHtml(meta.evalRuleName)}</span>
-                    <span class="mono-num" style="font-weight:700;">• ${escapeHtml(statSummary)}</span>
-                    <span>• ${escapeHtml(batchText)} • ${new Date(sMs).toLocaleTimeString([], {hour:'2-digit', minute:'2-digit'})} → ${new Date(eMs).toLocaleTimeString([], {hour:'2-digit', minute:'2-digit'})}</span>
+                    <span class="mono-num">· ${escapeHtml(statSummary)}</span>
+                    <span>· ${escapeHtml(batchText)}</span>
+                    <span>· ${new Date(sMs).toLocaleTimeString([], {hour:'2-digit', minute:'2-digit'})}–${new Date(eMs).toLocaleTimeString([], {hour:'2-digit', minute:'2-digit'})}</span>
                   </div>
                 </div>
               </div>
-              <div>${actionBtn}</div>
+              <div class="rp-dash-live-strip-actions">${actionBtn}</div>
             </div>
           `;
         }).join('');
-        return `<div style="display:flex; flex-direction:column; gap:8px;">${cardsHtml}</div>`;
+        return `<div class="rp-dash-live-strip-list">${cardsHtml}</div>`;
       };
 
       const renderStripWithoutBlink = (el, items, keyPrefix) => {
@@ -1660,6 +1746,21 @@ export function renderLiveTestsEverywhere() {
       try {
         checkAndRenderLiveTestAutoReminders(list);
       } catch (remErr) {}
+
+      // Auto-trigger idempotent server-side rank list publication (Batch Telegram + Superadmin Email) when a Live Test ends
+      try {
+        if (portalState.currentUser && portalState.currentUser.userId && portalState.currentUser.userId !== 'GUEST') {
+          rawList.forEach((lt) => {
+            if (!lt || !lt.id) return;
+            const eMs = new Date(lt.endTime).getTime();
+            if (isNaN(eMs) || nowMs < eMs || (nowMs - eMs) > 6 * 3600000) return;
+            const pingKey = `rp_lt_rank_pub_ping_${lt.id}`;
+            if (sessionStorage.getItem(pingKey) === '1') return;
+            sessionStorage.setItem(pingKey, '1');
+            apiCall('publishLiveTestRankList', { liveTestId: String(lt.id), force: false }, true).catch(() => {});
+          });
+        }
+      } catch (_pubErr) {}
 
       // Keep Live Test countdown timers ticking every 1 second IN PLACE (zero DOM rebuild / zero blink)
       const hasTickingTest = list.some(lt => {
@@ -1937,15 +2038,26 @@ export function checkAndRenderLiveTestAutoReminders(preFilteredList = null) {
   };
 
   const alertsSig = urgentAlerts.map(a => `${a.lt.id}:${a.phase}:${a.lt.title}`).join('||');
+  const dashStripEl = document.getElementById('dashboard-live-tests-strip');
+  const dashStripAlreadyShowing = Boolean(dashStripEl && dashStripEl.style.display !== 'none' && dashStripEl.innerHTML.trim() !== '');
   if (dashBanner) {
-    dashBanner.style.display = 'flex';
-    dashBanner.style.flexDirection = 'column';
-    dashBanner.style.gap = '8px';
-    if (dashBanner.dataset.rpRenderSig === alertsSig) {
-      _updateLiveTestCountdownsInPlace(dashBanner, nowMs);
+    // Prevent duplicating the exact same live test as two tall stacked banners on Dashboard
+    if (dashStripAlreadyShowing && portalState.activeTab === 'dashboard') {
+      if (dashBanner.dataset.rpRenderSig !== 'EMPTY') {
+        dashBanner.dataset.rpRenderSig = 'EMPTY';
+        dashBanner.style.display = 'none';
+        dashBanner.innerHTML = '';
+      }
     } else {
-      dashBanner.dataset.rpRenderSig = alertsSig;
-      dashBanner.innerHTML = urgentAlerts.map(a => buildAlertCardHtml(a, false)).join('');
+      dashBanner.style.display = 'flex';
+      dashBanner.style.flexDirection = 'column';
+      dashBanner.style.gap = '6px';
+      if (dashBanner.dataset.rpRenderSig === alertsSig) {
+        _updateLiveTestCountdownsInPlace(dashBanner, nowMs);
+      } else {
+        dashBanner.dataset.rpRenderSig = alertsSig;
+        dashBanner.innerHTML = urgentAlerts.map(a => buildAlertCardHtml(a, true)).join('');
+      }
     }
   }
 
@@ -2026,8 +2138,9 @@ function resolveLiveTestEvaluationRuleKey(lt) {
     }
 
 export async function launchScheduledLiveTest(liveTestId) {
+      const targetId = String(liveTestId || '').trim();
       const list = getScheduledLiveTestsList();
-      const rawLt = list.find(x => x.id === liveTestId);
+      const rawLt = list.find(x => String(x.id) === targetId);
       const lt = normalizeScheduledLiveTestRecord(rawLt);
       if (!lt) {
         showToast('Scheduled Live Test not found.');
@@ -2223,9 +2336,21 @@ document.addEventListener('click', function(event) {
     });
 
 export function openReferenceVideoModal(rawUrl, title) {
-      if (!rawUrl || rawUrl.trim() === '' || rawUrl.trim() === '-') {
+      const cleanRawUrl = String(rawUrl ?? '').trim();
+      const cleanTitle = String(title ?? '').trim();
+      if (!cleanRawUrl || cleanRawUrl === '-') {
         showToast('Invalid or missing video link.');
         return;
+      }
+
+      // Close #reader-modal if switching from Audio-Only mode so two fullscreen overlays never collide on mobile
+      const readerModal = document.getElementById('reader-modal');
+      if (readerModal && readerModal.style.display && readerModal.style.display !== 'none') {
+        if (typeof window.closeModal === 'function') {
+          try { window.closeModal(); } catch (_e) {}
+        } else {
+          readerModal.style.display = 'none';
+        }
       }
 
       const modal = document.getElementById('reference-video-modal');
@@ -2233,16 +2358,16 @@ export function openReferenceVideoModal(rawUrl, title) {
       const titleElem = document.getElementById('ref-video-modal-title');
 
       const clipCfg = typeof window.resolveMaterialMediaClipConfig === 'function'
-        ? window.resolveMaterialMediaClipConfig(rawUrl, title)
+        ? window.resolveMaterialMediaClipConfig(cleanRawUrl, cleanTitle)
         : { startSec: null, endSec: null, startLabel: '', endLabel: '' };
       const clipLabelText = (clipCfg.startLabel || clipCfg.endLabel)
         ? ` [Clip: ${clipCfg.startLabel || '00:00'} – ${clipCfg.endLabel || 'End'}]`
         : '';
 
-      if (titleElem) titleElem.innerText = (title || 'Reference Video') + clipLabelText;
+      if (titleElem) titleElem.innerText = (cleanTitle || 'Reference Video') + clipLabelText;
       if (!modal || !viewport) return;
 
-      let url = rawUrl.trim();
+      let url = cleanRawUrl;
       let mediaHtml = '';
       const ytClipQuery = typeof window.buildYouTubeClipQueryParams === 'function'
         ? window.buildYouTubeClipQueryParams(clipCfg.startSec, clipCfg.endSec)
@@ -2339,11 +2464,12 @@ export function openReferenceVideoModal(rawUrl, title) {
         html5Vid.addEventListener('loadedmetadata', () => {
           if (html5Vid.duration && isFinite(html5Vid.duration) && html5Vid.duration > 0) {
             const mins = Math.max(1, Math.round(html5Vid.duration / 60));
-            if (titleElem) titleElem.innerText = `${title || 'Video Class'} (${mins} Mins)${clipLabelText}`;
-            const matchedMat = (portalState.materialsData || []).find(m => m.ContentOrUrl === rawUrl || m.Title === title);
+            if (titleElem) titleElem.innerText = `${cleanTitle || 'Video Class'} (${mins} Mins)${clipLabelText}`;
+            const matchedMat = (portalState.materialsData || []).find(m => m.ContentOrUrl === cleanRawUrl || m.Title === cleanTitle);
             if (matchedMat) {
               matchedMat.TimeLimit = String(mins);
-              renderVideoCourseList(portalState.currentSubtabFilter.videocourse || 'ALL');
+              const badgeEl = document.getElementById(`vc-dur-badge-${matchedMat.ID}`);
+              if (badgeEl) badgeEl.innerHTML = `<i class="fa-regular fa-clock"></i> ${mins} Mins`;
             }
           }
         });
@@ -2353,11 +2479,12 @@ export function openReferenceVideoModal(rawUrl, title) {
           probeYouTubeVideoDuration(ytId, (durSec) => {
             if (durSec && durSec > 0) {
               const mins = Math.max(1, Math.round(durSec / 60));
-              if (titleElem) titleElem.innerText = `${title || 'Video Class'} (${mins} Mins)${clipLabelText}`;
-              const matchedMat = (portalState.materialsData || []).find(m => m.ContentOrUrl === rawUrl || m.Title === title);
+              if (titleElem) titleElem.innerText = `${cleanTitle || 'Video Class'} (${mins} Mins)${clipLabelText}`;
+              const matchedMat = (portalState.materialsData || []).find(m => m.ContentOrUrl === cleanRawUrl || m.Title === cleanTitle);
               if (matchedMat) {
                 matchedMat.TimeLimit = String(mins);
-                renderVideoCourseList(portalState.currentSubtabFilter.videocourse || 'ALL');
+                const badgeEl = document.getElementById(`vc-dur-badge-${matchedMat.ID}`);
+                if (badgeEl) badgeEl.innerHTML = `<i class="fa-regular fa-clock"></i> ${mins} Mins`;
               }
             }
           });
@@ -3217,6 +3344,31 @@ export async function openPdfModal(pdfUrl, title, accessLevel = 'public', target
         window.toggleCompactViewerChrome('reader', false);
       }
 
+      const renderPdfLoaderHtml = (stageTitle, detailText = '', pct = null, tone = 'indigo') => {
+        const safeTitle = escapeHtml(stageTitle || 'Loading Study Material');
+        const safeDetail = escapeHtml(detailText || 'Preparing high-clarity reader workspace...');
+        const hasPct = typeof pct === 'number' && !isNaN(pct) && pct >= 0;
+        const clampedPct = hasPct ? Math.max(4, Math.min(100, Math.round(pct))) : 0;
+        return `
+          <div class="rp-pdf-loader-card is-${escapeHtml(tone)}">
+            <div class="rp-pdf-loader-orb" aria-hidden="true">
+              <i class="fa-solid fa-file-pdf"></i>
+              <span class="rp-pdf-loader-ring"></span>
+            </div>
+            <div class="rp-pdf-loader-body">
+              <div class="rp-pdf-loader-head">
+                <strong class="rp-pdf-loader-title">${safeTitle}</strong>
+                ${hasPct ? `<span class="rp-pdf-loader-pct mono-num">${clampedPct}%</span>` : `<span class="rp-pdf-loader-pct is-live">LIVE</span>`}
+              </div>
+              <div class="rp-pdf-loader-detail">${safeDetail}</div>
+              <div class="rp-pdf-loader-track" role="progressbar" aria-valuemin="0" aria-valuemax="100"${hasPct ? ` aria-valuenow="${clampedPct}"` : ''}>
+                <div class="rp-pdf-loader-fill${hasPct ? '' : ' is-indeterminate'}"${hasPct ? ` style="width:${clampedPct}%;"` : ''}></div>
+              </div>
+            </div>
+          </div>
+        `;
+      };
+
       if (body) {
         body.style.overflow = 'hidden';
         body.style.overflowY = 'hidden';
@@ -3224,14 +3376,12 @@ export async function openPdfModal(pdfUrl, title, accessLevel = 'public', target
         body.innerHTML = `
           <div class="watermark-text-container" style="position: relative; width: 100%; height: 100%; min-height: 0; background: #ffffff !important; color-scheme: light !important; display: flex; flex-direction: column; overflow: hidden; flex: 1;">
             <div class="global-watermark-layer" style="opacity: 0.12; z-index: 10; pointer-events: none;"></div>
-            <div id="custom-pdf-scroll-container" oncontextmenu="return false;" style="width: 100%; flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; touch-action: pan-x pan-y; background: #f1f5f9 !important; display: block; text-align: center; padding: 6px; position: relative; z-index: 5; -webkit-overflow-scrolling: touch;">
-              <div id="custom-pdf-status-msg" style="display: inline-block; padding: 10px 16px; background: #ffffff; border: 1px solid #e2e8f0; border-radius: 10px; color: #334155; font-weight: 700; font-size: 12.5px; margin: 12px auto; box-shadow: 0 4px 12px rgba(0,0,0,0.05);">
-                <i class="fa-solid fa-spinner fa-spin" style="color: var(--primary); margin-right: 6px;"></i> Loading Study Material...
-              </div>
-              <div id="pdf-zoomable-wrapper" style="background: #ffffff; box-shadow: 0 4px 18px rgba(15, 23, 42, 0.12); border: 1px solid #cbd5e1; border-radius: 4px; display: inline-block; margin: 0 auto; position: relative; vertical-align: top;">
+            <div id="custom-pdf-scroll-container" oncontextmenu="return false;" style="width: 100%; flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; touch-action: pan-x pan-y; background: linear-gradient(180deg, #eef2ff 0%, #f1f5f9 36%, #f8fafc 100%) !important; display: block; text-align: center; padding: 8px; position: relative; z-index: 5; -webkit-overflow-scrolling: touch;">
+              <div id="custom-pdf-status-msg" class="rp-pdf-loader-host">${renderPdfLoaderHtml('Opening Study Material', docTitle, null, 'indigo')}</div>
+              <div id="pdf-zoomable-wrapper" style="background: #ffffff; box-shadow: 0 8px 26px rgba(15, 23, 42, 0.12); border: 1px solid #cbd5e1; border-radius: 6px; display: inline-block; margin: 0 auto; position: relative; vertical-align: top;">
                 <canvas id="custom-pdf-canvas" style="display: block; background: #ffffff;"></canvas>
               </div>
-              <div id="custom-pdf-fallback-frame" style="display: none; width: 100%; height: calc(100dvh - 56px); min-height: 480px; margin: 0 auto; background: #ffffff; border-radius: 6px; overflow: hidden; box-shadow: 0 4px 18px rgba(15,23,42,0.1); vertical-align: top;"></div>
+              <div id="custom-pdf-fallback-frame" style="display: none; width: 100%; height: calc(100dvh - 56px); min-height: 480px; margin: 0 auto; background: #ffffff; border-radius: 6px; overflow: hidden; box-shadow: 0 8px 26px rgba(15,23,42,0.1); vertical-align: top;"></div>
             </div>
           </div>
         `;
@@ -3441,7 +3591,7 @@ export async function openPdfModal(pdfUrl, title, accessLevel = 'public', target
 
               // 1. Primary: 64KB Range Probe — with automatic plain-GET retry for strict govt/external servers
               try {
-                if (statusMsgEl) statusMsgEl.innerHTML = `<i class="fa-solid fa-spinner fa-spin" style="color:var(--primary); margin-right:6px;"></i> Connecting to Protected Document Stream...`;
+                if (statusMsgEl) statusMsgEl.innerHTML = renderPdfLoaderHtml('Connecting to Document', 'Establishing secure study stream...', 14, 'indigo');
                 let pResp = await runProxyFetchOnce(true);
                 if (_rpPdfOpenSessionId !== mySessionId) return;
 
@@ -3473,15 +3623,19 @@ export async function openPdfModal(pdfUrl, title, accessLevel = 'public', target
                         break;
                       }
                       if (sJson.status === 'error') {
-                        lastServerPdfErrorMsg = String(sJson.error || 'Could not prepare large PDF on server.');
+                        lastServerPdfErrorMsg = String(sJson.error || 'Could not prepare large PDF.');
                         break;
                       }
                       if (statusMsgEl) {
                         const rec = Number(sJson.receivedBytes || 0);
                         const tot = Number(sJson.totalBytes || knownByteLength || 0);
-                        statusMsgEl.innerHTML = tot > 0
-                          ? `<i class="fa-solid fa-spinner fa-spin" style="color:var(--primary); margin-right:6px;"></i> Preparing Large PDF (${formatMb(rec)} / ${formatMb(tot)} MB · ${Math.min(99, Math.round((rec / tot) * 100))}%)...`
-                          : `<i class="fa-solid fa-spinner fa-spin" style="color:var(--primary); margin-right:6px;"></i> Preparing Large PDF (${formatMb(rec)} MB received)...`;
+                        const pctVal = tot > 0 ? Math.min(99, Math.round((rec / tot) * 100)) : null;
+                        statusMsgEl.innerHTML = renderPdfLoaderHtml(
+                          'Preparing Large PDF',
+                          tot > 0 ? `${formatMb(rec)} / ${formatMb(tot)} MB buffered` : `${formatMb(rec)} MB received...`,
+                          pctVal,
+                          'teal'
+                        );
                       }
                     } catch (_pollErr) {}
                   }
@@ -3517,7 +3671,12 @@ export async function openPdfModal(pdfUrl, title, accessLevel = 'public', target
                       if (activeRangeTransport) {
                         _rpActivePdfRangeTransport = activeRangeTransport;
                         if (statusMsgEl) {
-                          statusMsgEl.innerHTML = `<i class="fa-solid fa-spinner fa-spin" style="color:var(--primary); margin-right:6px;"></i> Streaming Page 1 (${formatMb(totalBytes)} MB PDF · On-Demand Mode)...`;
+                          statusMsgEl.innerHTML = renderPdfLoaderHtml(
+                            'Streaming Page 1',
+                            `${formatMb(totalBytes)} MB PDF · Instant On-Demand Mode`,
+                            78,
+                            'teal'
+                          );
                         }
                         pdfSource = {
                           range: activeRangeTransport,
@@ -3567,9 +3726,13 @@ export async function openPdfModal(pdfUrl, title, accessLevel = 'public', target
                           const nowTs = Date.now();
                           if (statusMsgEl && (nowTs - lastUiUpdate > 140 || (totalBytes > 0 && received >= totalBytes))) {
                             lastUiUpdate = nowTs;
-                            statusMsgEl.innerHTML = totalBytes > 0
-                              ? `<i class="fa-solid fa-spinner fa-spin" style="color:var(--primary); margin-right:6px;"></i> Loading PDF (${formatMb(received)} / ${formatMb(totalBytes)} MB · ${Math.min(99, Math.round((received / totalBytes) * 100))}%)...`
-                              : `<i class="fa-solid fa-spinner fa-spin" style="color:var(--primary); margin-right:6px;"></i> Loading PDF (${formatMb(received)} MB received)...`;
+                            const pctVal = totalBytes > 0 ? Math.min(99, Math.round((received / totalBytes) * 100)) : null;
+                            statusMsgEl.innerHTML = renderPdfLoaderHtml(
+                              'Downloading PDF Pages',
+                              totalBytes > 0 ? `${formatMb(received)} / ${formatMb(totalBytes)} MB loaded` : `${formatMb(received)} MB received...`,
+                              pctVal,
+                              'indigo'
+                            );
                           }
                         }
                       }
@@ -3643,7 +3806,7 @@ export async function openPdfModal(pdfUrl, title, accessLevel = 'public', target
               // 3. Google Drive Cloud Relay fallback for Drive PDFs/images when server proxy is unavailable
               if (!customPdfDoc && !pdfSource && isGoogleDrive && (!knownByteLength || knownByteLength < 10 * 1024 * 1024)) {
                 try {
-                  if (statusMsgEl) statusMsgEl.innerHTML = `<i class="fa-solid fa-spinner fa-spin" style="color:var(--primary); margin-right:6px;"></i> Fetching via Cloud Relay...`;
+                  if (statusMsgEl) statusMsgEl.innerHTML = renderPdfLoaderHtml('Fetching Study Document', 'Loading via secure cloud relay...', 52, 'violet');
                   const proxyRes = await apiCall('getDriveFileBase64', { fileUrl: rawUrl, url: rawUrl }, true);
                   if (_rpPdfOpenSessionId !== mySessionId) return;
                   if (proxyRes && proxyRes.success && proxyRes.base64) {
@@ -4200,16 +4363,16 @@ export function renderAdminEvaluationRulesTable() {
         pageIndicator.innerText = `Page ${portalState.currentEvalRulesPage} of ${totalPages} (${keys.length} total rules)`;
       }
 
-      let html = `<table border="1" borderColor="var(--border)" cellpadding="8" style="width:100%; border-collapse:collapse; font-size:12px;">
-        <tr style="background:var(--border);">
-          <th>Exam / Rule Key</th>
-          <th>Word Count / CBT Marking</th>
-          <th>Min Submit Time / Initial Passage / CBT Timer</th>
-          <th>Total Marks / Passing (%)</th>
-          <th>Verb Ded. / Merged Sections</th>
-          <th>Backspace / Mode</th>
-          <th>Actions</th>
-        </tr>`;
+      let html = `<div class="table-responsive" style="overflow-x: auto; -webkit-overflow-scrolling: touch; border-radius: 10px; border: 1px solid var(--border);"><table class="rp-admin-clean-table" style="min-width: 980px; font-size: 12px;">
+        <thead><tr>
+          <th style="min-width: 180px;">Exam / Rule Key</th>
+          <th style="min-width: 135px;">Word Count / CBT Marking</th>
+          <th style="min-width: 155px;">Min Submit Time / Initial Passage / CBT Timer</th>
+          <th style="min-width: 145px;">Total Marks / Passing (%)</th>
+          <th style="min-width: 115px;">Verb Ded. / Merged Sections</th>
+          <th style="min-width: 120px;">Backspace / Mode</th>
+          <th style="min-width: 235px;">Actions</th>
+        </tr></thead><tbody>`;
 
       paginatedKeys.forEach(key => {
         const rule = portalState.allEvaluationRules[key] || {};
@@ -4243,29 +4406,29 @@ export function renderAdminEvaluationRulesTable() {
           : '';
         html += `<tr>
           <td><strong>${escapeHtml(key || '-')}</strong>${rule.examDisplayName ? `<div style="font-size:10.5px;color:var(--text-muted);">${escapeHtml(rule.examDisplayName)}</div>` : ''}</td>
-          <td>${wordRuleDisplay}</td>
-          <td>${minTimeSec}s / ${initWordsLabel}</td>
-          <td>${rule.totalMarks || 100} / <strong>${unifiedPass}%</strong> (Pass: ${rule.passingMarks ?? unifiedPass})</td>
-          <td>${verbDed}</td>
-          <td><span class="role-badge" style="background:${isCbtRule ? '#0284c7' : (rule.backspaceMode === 'off' ? 'var(--danger)' : (rule.backspaceMode === 'limited' || rule.backspaceMode === 'until_space' ? '#f59e0b' : 'var(--success)'))}">${bsDisplay}</span></td>
-          <td>
-            <div style="display:flex; gap:5px; flex-wrap:wrap;">
-              <button type="button" class="btn btn-secondary btn-sm" onclick="window.toggleAdminEvalRulePreviewRow && window.toggleAdminEvalRulePreviewRow('${safeRowId}')"><i class="fa-solid fa-eye"></i> Full Rule</button>
-              <button type="button" class="btn btn-primary btn-sm" onclick="loadSpecificSavedRule('${safeKeyArg}')">Edit</button>
-              <button type="button" class="btn btn-danger btn-sm" onclick="deleteEvaluationRuleByKey('${safeKeyArg}')">Delete</button>
+          <td style="white-space:nowrap;">${wordRuleDisplay}</td>
+          <td style="white-space:nowrap;">${minTimeSec}s / ${initWordsLabel}</td>
+          <td style="white-space:nowrap;">${rule.totalMarks || 100} / <strong>${unifiedPass}%</strong> (Pass: ${rule.passingMarks ?? unifiedPass})</td>
+          <td style="white-space:nowrap;">${verbDed}</td>
+          <td><span class="role-badge" style="white-space:nowrap; background:${isCbtRule ? '#0284c7' : (rule.backspaceMode === 'off' ? 'var(--danger)' : (rule.backspaceMode === 'limited' || rule.backspaceMode === 'until_space' ? '#f59e0b' : 'var(--success)'))}">${bsDisplay}</span></td>
+          <td style="min-width: 235px;">
+            <div style="display:flex; gap:6px; flex-wrap:nowrap; align-items:center; white-space:nowrap;">
+              <button type="button" class="btn btn-secondary btn-sm" style="white-space:nowrap; flex:0 0 auto;" onclick="window.toggleAdminEvalRulePreviewRow && window.toggleAdminEvalRulePreviewRow('${safeRowId}')"><i class="fa-solid fa-eye"></i> Full Rule</button>
+              <button type="button" class="btn btn-primary btn-sm" style="white-space:nowrap; flex:0 0 auto;" onclick="loadSpecificSavedRule('${safeKeyArg}')">Edit</button>
+              <button type="button" class="btn btn-danger btn-sm" style="white-space:nowrap; flex:0 0 auto;" onclick="deleteEvaluationRuleByKey('${safeKeyArg}')">Delete</button>
             </div>
           </td>
         </tr>
         <tr id="${safeRowId}" style="display:none; background:var(--background);">
-          <td colspan="7" style="padding:12px;">
-            <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(210px, 1fr)); gap:7px 14px; font-size:11.5px; color:var(--text); line-height:1.45;">
+          <td colspan="7" style="padding:12px 14px; white-space: normal; overflow-wrap: anywhere;">
+            <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(220px, 1fr)); gap:8px 14px; font-size:11.5px; color:var(--text); line-height:1.5; white-space: normal;">
               ${fullDetailsHtml}
             </div>
           </td>
         </tr>`;
       });
 
-      html += `</table>`;
+      html += `</tbody></table></div>`;
       container.innerHTML = html;
     }
 
@@ -4306,7 +4469,7 @@ export function paginateEvalRules(direction) {
 
 export async function deleteEvaluationRuleByKey(key, skipConfirm = false) {
       if (!skipConfirm && typeof window.rpConfirmDelete === 'function') {
-        window.rpConfirmDelete('Delete Evaluation Rule?', `Permanently delete evaluation rule "${key}" from Google Sheets?`, () => deleteEvaluationRuleByKey(key, true));
+        window.rpConfirmDelete('Delete Evaluation Rule?', `Permanently delete evaluation rule "${key}" from the portal?`, () => deleteEvaluationRuleByKey(key, true));
         return;
       }
       delete portalState.allEvaluationRules[key];
@@ -4725,25 +4888,66 @@ window.__rpWordPauseState = {
       ttsWordsSpoken: 0
     };
 
+function _buildSpokenWordCumulativeWeights(wordsList) {
+      const n = Array.isArray(wordsList) ? wordsList.length : 0;
+      const cum = new Float64Array(n + 1);
+      for (let i = 0; i < n; i++) {
+        const raw = String(wordsList[i] || '').trim();
+        const cleaned = raw.replace(/^[^\p{L}\p{N}\u0900-\u097F]+|[^\p{L}\p{N}\u0900-\u097F]+$/gu, '');
+        const charLen = Math.max(1, cleaned.length);
+        // Calibrated stenography cadence: real speakers pace steadily by word & syllable with brief breath pauses
+        const vowelGroups = (cleaned.match(/[aeiouyAEIOUY\u0905-\u0914\u093E-\u094C]+/g) || []).length;
+        const syllableFactor = Math.max(1, vowelGroups);
+        let weight = 1.0 + Math.min(0.85, charLen * 0.085) + Math.min(0.65, (syllableFactor - 1) * 0.22);
+        if (/[.?!।]["'”’)\]]*$/.test(raw)) weight += 0.65;
+        else if (/[;:]["'”’)\]]*$/.test(raw)) weight += 0.42;
+        else if (/[,–—]["'”’)\]]*$/.test(raw)) weight += 0.28;
+        cum[i + 1] = cum[i] + weight;
+      }
+      return cum;
+    }
+
 function _computeWordRangeAudioWindow(audioEl, fromW, toW, totalWords) {
       if (!totalWords || totalWords <= 0) return null;
       const safeFrom = Math.max(1, Math.min(totalWords, Number(fromW) || 1));
       const safeTo = Math.max(safeFrom, Math.min(totalWords, Number(toW) || totalWords));
       const b = _getActiveAudioBoundsForBar(audioEl);
       const baseStart = b.baseStart || 0;
+      const masterWords = (typeof _getActiveMasterWordsList === 'function') ? _getActiveMasterWordsList() : [];
+      let startFrac = (safeFrom - 1) / totalWords;
+      let endFrac = safeTo / totalWords;
+      if (masterWords.length >= totalWords && totalWords > 1) {
+        const cum = _buildSpokenWordCumulativeWeights(masterWords.slice(0, totalWords));
+        const totalWeight = cum[totalWords] || 1;
+        startFrac = cum[safeFrom - 1] / totalWeight;
+        endFrac = cum[safeTo] / totalWeight;
+      }
+      const sourceWpm = Math.max(40, Math.min(240, Number(window.detectedSourceAudioBaseWpm || currentDictationWpm || 80)));
       const hasRealDur = Boolean(audioEl && isFinite(audioEl.duration) && audioEl.duration > 0.5);
       if (!hasRealDur) {
-        // Fallback estimate when audio metadata duration is still unavailable (never default to 0 when safeFrom > 1!)
-        const refWpm = Math.max(40, Math.min(240, Number(window.detectedSourceAudioBaseWpm || currentDictationWpm || 80)));
-        const estBaseDur = Math.max(5, (totalWords / refWpm) * 60);
-        const startSec = baseStart + ((safeFrom - 1) / totalWords) * estBaseDur;
-        const endSec = baseStart + (safeTo / totalWords) * estBaseDur;
+        const estBaseDur = Math.max(5, (totalWords / sourceWpm) * 60);
+        const startSec = baseStart + startFrac * estBaseDur;
+        const endSec = baseStart + endFrac * estBaseDur;
         return { baseStart, baseEnd: baseStart + estBaseDur, baseDur: estBaseDur, startSec, endSec, safeFrom, safeTo, isEstimated: true };
       }
       const baseEnd = (b.baseEnd !== null && isFinite(b.baseEnd) && b.baseEnd > baseStart) ? b.baseEnd : audioEl.duration;
       const baseDur = Math.max(0.5, baseEnd - baseStart);
-      const startSec = baseStart + ((safeFrom - 1) / totalWords) * baseDur;
-      const endSec = Math.min(baseEnd, baseStart + (safeTo / totalWords) * baseDur);
+
+      // Estimate intro/outro dead-air or "Ready, Start..." lead-in using known source WPM when audio runs longer than spoken body
+      const expectedSpokenDur = (totalWords / sourceWpm) * 60;
+      const excessDur = Math.max(0, baseDur - expectedSpokenDur);
+      let introPad = Math.min(0.45, baseDur * 0.005);
+      let outroPad = Math.min(0.45, baseDur * 0.005);
+      if (excessDur > 1.2 && excessDur < baseDur * 0.25) {
+        introPad = Math.min(Math.min(8.5, baseDur * 0.09), Math.max(0.45, excessDur * 0.62));
+        outroPad = Math.min(Math.min(5.0, baseDur * 0.05), Math.max(0.35, excessDur * 0.38));
+      }
+      const usableDur = Math.max(0.5, baseDur - introPad - outroPad);
+      const rawStart = baseStart + introPad + startFrac * usableDur;
+      const rawEnd = baseStart + introPad + endFrac * usableDur;
+      // Gentle pre-roll & post-roll prevent clipping the opening or closing syllable of the selected range
+      const startSec = safeFrom <= 1 ? baseStart : Math.max(baseStart, rawStart - 0.30);
+      const endSec = safeTo >= totalWords ? baseEnd : Math.min(baseEnd, rawEnd + 0.50);
       return { baseStart, baseEnd, baseDur, startSec, endSec, safeFrom, safeTo, isEstimated: false };
     }
 
@@ -4861,8 +5065,14 @@ function bindWordPauseToHtml5Audio(audioEl) {
           if (win) {
             st.startAtSec = win.startSec;
             st.stopAtSec = win.endSec;
-            if (forceIfBeforeStart && win.startSec > 0.2 && audioEl.readyState >= 1 && (audioEl.currentTime < win.startSec - 0.35 || audioEl.currentTime > win.endSec + 0.35)) {
-              try { audioEl.currentTime = win.startSec; } catch (_seekErr) {}
+            const pendingSec = audioEl.dataset.pendingWordRangeSeekSec ? Number(audioEl.dataset.pendingWordRangeSeekSec) : win.startSec;
+            const targetStart = isFinite(pendingSec) && pendingSec > 0.2 ? Math.max(win.startSec, pendingSec) : win.startSec;
+            if (forceIfBeforeStart && targetStart > 0.2 && audioEl.readyState >= 1 && (audioEl.currentTime < targetStart - 0.6 || audioEl.currentTime > win.endSec + 0.5)) {
+              try { audioEl.currentTime = targetStart; } catch (_seekErr) {}
+            } else if (audioEl.dataset.rpSeekMuted === 'true' && audioEl.currentTime >= targetStart - 0.65) {
+              audioEl.muted = false;
+              delete audioEl.dataset.rpSeekMuted;
+              delete audioEl.dataset.pendingWordRangeSeekSec;
             }
             st.lastAudioTime = audioEl.currentTime;
           }
@@ -4883,6 +5093,12 @@ function bindWordPauseToHtml5Audio(audioEl) {
       audioEl.addEventListener('seeked', () => {
         const st = window.__rpWordPauseState;
         if (st) st.lastAudioTime = audioEl.currentTime;
+        const pendingSec = audioEl.dataset.pendingWordRangeSeekSec ? Number(audioEl.dataset.pendingWordRangeSeekSec) : 0;
+        if (audioEl.dataset.rpSeekMuted === 'true' && (!pendingSec || audioEl.currentTime >= pendingSec - 0.75)) {
+          audioEl.muted = false;
+          delete audioEl.dataset.rpSeekMuted;
+          delete audioEl.dataset.pendingWordRangeSeekSec;
+        }
       });
       audioEl.addEventListener('timeupdate', () => {
         const st = window.__rpWordPauseState;
@@ -4894,9 +5110,18 @@ function bindWordPauseToHtml5Audio(audioEl) {
           enforceWordRangeSeekOnElement(true);
           cur = audioEl.currentTime;
         }
-        if (st.startAtSec !== null && isFinite(st.startAtSec) && st.startAtSec > 0.5 && cur < st.startAtSec - 0.5) {
-          try { audioEl.currentTime = st.startAtSec; } catch (_e) {}
+        const pendingTarget = audioEl.dataset.pendingWordRangeSeekSec ? Number(audioEl.dataset.pendingWordRangeSeekSec) : null;
+        const minStart = (pendingTarget !== null && isFinite(pendingTarget) && pendingTarget > 0.4)
+          ? pendingTarget
+          : ((st.startAtSec !== null && isFinite(st.startAtSec) && st.startAtSec > 0.4) ? st.startAtSec : 0);
+        if (minStart > 0.4 && cur < minStart - 0.65) {
+          try { audioEl.currentTime = minStart; } catch (_e) {}
           return;
+        }
+        if (audioEl.dataset.rpSeekMuted === 'true') {
+          audioEl.muted = false;
+          delete audioEl.dataset.rpSeekMuted;
+          delete audioEl.dataset.pendingWordRangeSeekSec;
         }
 
         // Path A: Exact passage-to-audio timestamp stop (used whenever passage text + audio duration exist)
@@ -4907,7 +5132,7 @@ function bindWordPauseToHtml5Audio(audioEl) {
           const progressFrac = Math.max(0, Math.min(1, (cur - startRef) / segDur));
           st.wordsElapsed = progressFrac * spanWords;
 
-          if (cur >= st.stopAtSec - 0.08) {
+          if (cur >= st.stopAtSec) {
             st.wordsElapsed = spanWords;
             st.pausedAtLimit = true;
             try { audioEl.pause(); } catch (e) {}
@@ -5000,7 +5225,8 @@ window.__rpDictationVirtualProgress = {
       totalSec: 0,
       lastTickMs: 0,
       ytCurrentSec: 0,
-      ytDurationSec: 0
+      ytDurationSec: 0,
+      ytLastDeliveredAtMs: 0
     };
 
 if (!window.__rpYtInfoMessageListenerAttached) {
@@ -5014,6 +5240,7 @@ if (!window.__rpYtInfoMessageListenerAttached) {
             const vp = window.__rpDictationVirtualProgress;
             if (typeof parsed.info.currentTime === 'number' && isFinite(parsed.info.currentTime)) {
               vp.ytCurrentSec = parsed.info.currentTime;
+              vp.ytLastDeliveredAtMs = Date.now();
             }
             if (typeof parsed.info.duration === 'number' && isFinite(parsed.info.duration) && parsed.info.duration > 0) {
               vp.ytDurationSec = parsed.info.duration;
@@ -5047,9 +5274,15 @@ window.syncStenoshalaPlayPauseButtonUI = function(forceState) {
         btn.innerHTML = '<i class="fa-solid fa-pause"></i> Pause';
         btn.title = 'Pause dictation playback';
       } else {
+        const bounds = typeof _getWordControlBounds === 'function' ? _getWordControlBounds() : null;
+        const hasRange = Boolean(bounds && bounds.total > 0 && bounds.hasRangeRestriction && !window.activeScheduledLiveTestObj);
         btn.className = 'btn btn-success btn-sm';
-        btn.innerHTML = '<i class="fa-solid fa-play"></i> Play';
-        btn.title = 'Play dictation playback';
+        btn.innerHTML = hasRange
+          ? `<i class="fa-solid fa-play"></i> Play (W ${bounds.fromW}–${bounds.toW})`
+          : '<i class="fa-solid fa-play"></i> Play';
+        btn.title = hasRange
+          ? `Play selected Words ${bounds.fromW}–${bounds.toW}`
+          : 'Play dictation playback';
       }
     };
 
@@ -5063,14 +5296,19 @@ window.toggleStenoshalaDictationPlayPause = function() {
 
 window.ensureDictationProgressTicker = function() {
       if (window._rpDictationProgressTicker) return;
+      let hiddenTicks = 0;
       window._rpDictationProgressTicker = setInterval(() => {
         const scrubEl = document.getElementById('stenoshala-trimmed-scrub-bar');
         const modal = document.getElementById('active-test-modal');
         if (!scrubEl || !modal || modal.style.display === 'none') {
-          clearInterval(window._rpDictationProgressTicker);
-          window._rpDictationProgressTicker = null;
+          hiddenTicks += 1;
+          if (!scrubEl || hiddenTicks >= 12) {
+            clearInterval(window._rpDictationProgressTicker);
+            window._rpDictationProgressTicker = null;
+          }
           return;
         }
+        hiddenTicks = 0;
         window.updateDictationClipDurationDisplay();
         window.syncStenoshalaPlayPauseButtonUI();
       }, 150);
@@ -5084,8 +5322,8 @@ window.toggleDictationAdvancedDrawer = function() {
       box.style.display = opening ? 'grid' : 'none';
       if (btn) {
         btn.innerHTML = opening
-          ? '<i class="fa-solid fa-chevron-up"></i> Hide Acoustics &amp; Loop Settings'
-          : '<i class="fa-solid fa-sliders"></i> Acoustics, Multi-Speaker &amp; Loop Settings';
+          ? '<i class="fa-solid fa-chevron-up"></i> Hide Pyramid, Acoustics &amp; Loop Settings'
+          : '<i class="fa-solid fa-sliders"></i> Show Pyramid, Acoustics &amp; Loop Settings';
       }
     };
 
@@ -5155,11 +5393,21 @@ window.updateDictationClipDurationDisplay = function(audioElArg) {
         let rangeStartRaw = b.startSec;
         let rangeSpanRaw = b.clipDuration !== null ? b.clipDuration : rawYtDur;
         if (rangeInfo && rangeInfo.isPartialRange && rangeInfo.total > 0 && rawYtDur > 0) {
-          rangeStartRaw = b.startSec + ((rangeInfo.fromW - 1) / rangeInfo.total) * rangeSpanRaw;
-          rangeSpanRaw = Math.max(2, (rangeInfo.sliceWords.length / rangeInfo.total) * rangeSpanRaw);
+          const masterWordsYt = _getActiveMasterWordsList();
+          let sf = (rangeInfo.fromW - 1) / rangeInfo.total;
+          let ef = rangeInfo.toW / rangeInfo.total;
+          if (masterWordsYt.length >= rangeInfo.total && rangeInfo.total > 1) {
+            const cum = _buildSpokenWordCumulativeWeights(masterWordsYt.slice(0, rangeInfo.total));
+            const tw = cum[rangeInfo.total] || 1;
+            sf = cum[rangeInfo.fromW - 1] / tw;
+            ef = cum[rangeInfo.toW] / tw;
+          }
+          rangeStartRaw = b.startSec + sf * rangeSpanRaw;
+          rangeSpanRaw = Math.max(2, (ef - sf) * rangeSpanRaw);
         }
         totalDur = rangeSpanRaw;
-        if (vp.ytCurrentSec > 0) {
+        const hasFreshYtTelemetry = Boolean(vp.ytLastDeliveredAtMs && (nowMs - vp.ytLastDeliveredAtMs) < 2500 && vp.ytCurrentSec > 0);
+        if (hasFreshYtTelemetry) {
           curRel = Math.max(0, vp.ytCurrentSec - rangeStartRaw);
           vp.elapsedSec = curRel;
         } else {
@@ -5184,7 +5432,19 @@ window.updateDictationClipDurationDisplay = function(audioElArg) {
             rangeSpanRaw = Math.max(1, win.endSec - win.startSec);
           }
         }
-        curRel = audioEl ? Math.max(0, (audioEl.currentTime || 0) - rangeStartRaw) : 0;
+        const rawAudioCur = audioEl ? (audioEl.currentTime || 0) : 0;
+        if (audioEl && !audioEl.paused && !audioEl.ended) {
+          if (rawAudioCur >= rangeStartRaw - 0.15) {
+            curRel = Math.max(0, rawAudioCur - rangeStartRaw);
+            vp.elapsedSec = curRel;
+          } else {
+            // Audio started playing while seeking/streaming — keep live indicator smoothly moving
+            vp.elapsedSec = Math.min(rangeSpanRaw || estimatedTotalSec, (vp.elapsedSec || 0) + dtSec * effectiveRate);
+            curRel = Math.max(rawAudioCur, vp.elapsedSec);
+          }
+        } else {
+          curRel = audioEl ? Math.max(0, rawAudioCur - rangeStartRaw) : (vp.elapsedSec || 0);
+        }
         totalDur = rangeSpanRaw;
         if (!totalDur || !isFinite(totalDur) || totalDur <= 0) {
           totalDur = Math.max(estimatedTotalSec * effectiveRate, curRel + 1);
@@ -5399,6 +5659,11 @@ window.onDictationWordControlInput = function(changedField) {
       updateDictationWordPauseStatusUI();
       window.updateDictationTranscriptionPreview(true);
       _syncActiveWordRangeToLiveReadAloudAndClock();
+      if (typeof window.syncStenoshalaPlayPauseButtonUI === 'function') window.syncStenoshalaPlayPauseButtonUI();
+      const preAudio = document.getElementById('stenoshala-dictation-audio');
+      if (preAudio && preAudio.readyState === 0 && (preAudio.src || preAudio.querySelector('source'))) {
+        try { preAudio.load(); } catch (_plErr) {}
+      }
     };
 
 window.normalizeDictationWordInputs = function() {
@@ -5427,6 +5692,7 @@ window.normalizeDictationWordInputs = function() {
       updateDictationWordPauseStatusUI();
       window.updateDictationTranscriptionPreview(true);
       _syncActiveWordRangeToLiveReadAloudAndClock();
+      if (typeof window.syncStenoshalaPlayPauseButtonUI === 'function') window.syncStenoshalaPlayPauseButtonUI();
     };
 
 window.applyDictationWordPreset = function(chunkSize) {
@@ -5453,6 +5719,7 @@ window.applyDictationWordPreset = function(chunkSize) {
         updateDictationWordPauseStatusUI();
         window.updateDictationTranscriptionPreview(true);
         _syncActiveWordRangeToLiveReadAloudAndClock();
+        if (typeof window.syncStenoshalaPlayPauseButtonUI === 'function') window.syncStenoshalaPlayPauseButtonUI();
         showToast('Continuous full playback enabled (auto-pause off).');
         return;
       }
@@ -5474,7 +5741,8 @@ window.applyDictationWordPreset = function(chunkSize) {
       updateDictationWordPauseStatusUI();
       window.updateDictationTranscriptionPreview(true);
       _syncActiveWordRangeToLiveReadAloudAndClock();
-      showToast(`⏸️ Set Words ${curFrom}–${newTo} (auto-pauses every ${n} words). Press Play to start.`);
+      if (typeof window.syncStenoshalaPlayPauseButtonUI === 'function') window.syncStenoshalaPlayPauseButtonUI();
+      showToast(`⏸️ Set Words ${curFrom}–${newTo} (auto-pauses every ${n} words). Press Play at top to start.`);
     };
 
 window.setDictationTranscriptionMode = function(mode) {
@@ -5580,8 +5848,12 @@ window.playDictationWordRange = function(advanceToNextChunk = false) {
       const sliceWords = words.slice(fromW - 1, toW);
       const isPartialRange = (fromW > 1) || (toW < total);
 
-      // Stop any previous playback first to avoid mixing
-      playOrVerifyStenoshalaDictationAudio('pause');
+      // Stop any previous playback cleanly & capture a monotonic playback token so rapid Stop/Replay never collides (#8)
+      const myPlayToken = (window.__rpAudioPlaybackToken = (window.__rpAudioPlaybackToken || 0) + 1);
+      cancelPreAudioStartAutoBeep();
+      stopWordPauseYouTubeTimer();
+      window.__rpYtDictationPlaying = false;
+      stopOtherDictationSources('none');
       stopTtsDictationSpeech();
 
       const voiceMode = document.getElementById('tts-voice-mode-select')?.value || 'cloud_url';
@@ -5592,12 +5864,19 @@ window.playDictationWordRange = function(advanceToNextChunk = false) {
 
       if (canUseHtml5) {
         const launchHtml5Range = () => {
+          if (myPlayToken !== window.__rpAudioPlaybackToken || !audioEl.isConnected) return;
           const win = _computeWordRangeAudioWindow(audioEl, fromW, toW, total);
           if (!win) {
             st.startAtSec = null;
             st.stopAtSec = null;
             audioEl.dataset.skipNextAutoBeep = 'true';
-            audioEl.play().catch(() => {});
+            audioEl.play().then(() => {
+              if (myPlayToken !== window.__rpAudioPlaybackToken) {
+                try { audioEl.pause(); } catch (_p) {}
+                return;
+              }
+              if (typeof window.syncStenoshalaPlayPauseButtonUI === 'function') window.syncStenoshalaPlayPauseButtonUI(true);
+            }).catch(() => {});
             return;
           }
           st.startAtSec = win.startSec;
@@ -5606,19 +5885,68 @@ window.playDictationWordRange = function(advanceToNextChunk = false) {
           bindWordPauseToHtml5Audio(audioEl);
 
           const startAtExactOffset = () => {
-            try {
-              if (win.startSec > 0 && Math.abs((audioEl.currentTime || 0) - win.startSec) > 0.25) {
-                audioEl.currentTime = win.startSec;
+            if (myPlayToken !== window.__rpAudioPlaybackToken || !audioEl.isConnected) return;
+            const needsOffsetSeek = win.startSec > 0.25;
+            if (needsOffsetSeek) {
+              audioEl.dataset.pendingWordRangeSeekSec = String(win.startSec);
+            } else {
+              delete audioEl.dataset.pendingWordRangeSeekSec;
+            }
+            const applySeek = () => {
+              try {
+                if (win.startSec > 0.05 && Math.abs((audioEl.currentTime || 0) - win.startSec) > 0.25) {
+                  audioEl.currentTime = win.startSec;
+                }
+              } catch (e) {}
+            };
+            // Mute briefly while jumping to a non-zero Start Word so user never hears 00:00 bleed through
+            if (needsOffsetSeek && (audioEl.currentTime || 0) < win.startSec - 0.5) {
+              audioEl.muted = true;
+              audioEl.dataset.rpSeekMuted = 'true';
+            }
+            applySeek();
+            const unmuteSafe = () => {
+              if (audioEl.dataset.rpSeekMuted === 'true') {
+                audioEl.muted = false;
+                delete audioEl.dataset.rpSeekMuted;
               }
-            } catch (e) {}
+            };
+            setTimeout(() => {
+              if (myPlayToken === window.__rpAudioPlaybackToken) unmuteSafe();
+            }, 1350);
+
             const statusBadge = document.getElementById('stenoshala-audio-verify-status');
             audioEl.dataset.skipNextAutoBeep = 'true';
             audioEl.play().then(() => {
-              if (win.startSec > 0.2 && audioEl.currentTime < win.startSec - 0.5) {
-                try { audioEl.currentTime = win.startSec; } catch (_e2) {}
+              if (myPlayToken !== window.__rpAudioPlaybackToken) {
+                unmuteSafe();
+                try { audioEl.pause(); } catch (_p) {}
+                return;
+              }
+              if (needsOffsetSeek && audioEl.currentTime < win.startSec - 0.5) {
+                applySeek();
+                [180, 480, 900].forEach(delayMs => {
+                  setTimeout(() => {
+                    if (myPlayToken !== window.__rpAudioPlaybackToken) return;
+                    if (!audioEl.paused && win.startSec > 0.25 && audioEl.currentTime < win.startSec - 0.65) {
+                      applySeek();
+                    } else if (audioEl.currentTime >= win.startSec - 0.65) {
+                      unmuteSafe();
+                      delete audioEl.dataset.pendingWordRangeSeekSec;
+                    }
+                  }, delayMs);
+                });
+              } else {
+                unmuteSafe();
+                delete audioEl.dataset.pendingWordRangeSeekSec;
+              }
+              if (window.__rpDictationVirtualProgress) {
+                window.__rpDictationVirtualProgress.elapsedSec = 0;
+                window.__rpDictationVirtualProgress.lastTickMs = Date.now();
               }
               window.ensureDictationProgressTicker();
               window.updateDictationClipDurationDisplay(audioEl);
+              if (typeof window.syncStenoshalaPlayPauseButtonUI === 'function') window.syncStenoshalaPlayPauseButtonUI(true);
               if (statusBadge) {
                 statusBadge.style.color = '#16a34a';
                 statusBadge.innerHTML = isLiveModeNow
@@ -5629,7 +5957,11 @@ window.playDictationWordRange = function(advanceToNextChunk = false) {
               if (!isLiveModeNow) {
                 showToast(`▶️ Playing Words ${fromW} to ${toW}${isPartialRange ? ' (auto-pauses at ' + toW + ')' : ''}.`);
               }
-            }).catch(() => {
+            }).catch((err) => {
+              unmuteSafe();
+              if (myPlayToken !== window.__rpAudioPlaybackToken) return;
+              if (err && err.name === 'AbortError') return;
+              if (typeof window.syncStenoshalaPlayPauseButtonUI === 'function') window.syncStenoshalaPlayPauseButtonUI(false);
               showToast('⚠️ Click Play once to unlock browser audio, then press Play.');
             });
           };
@@ -5639,7 +5971,7 @@ window.playDictationWordRange = function(advanceToNextChunk = false) {
           } else {
             let sought = false;
             const onReady = () => {
-              if (sought) return;
+              if (sought || myPlayToken !== window.__rpAudioPlaybackToken) return;
               sought = true;
               const freshWin = _computeWordRangeAudioWindow(audioEl, fromW, toW, total);
               if (freshWin) {
@@ -5665,7 +5997,7 @@ window.playDictationWordRange = function(advanceToNextChunk = false) {
           }
           let done = false;
           const onMeta = () => {
-            if (done) return;
+            if (done || myPlayToken !== window.__rpAudioPlaybackToken) return;
             done = true;
             launchHtml5Range();
           };
@@ -5674,26 +6006,54 @@ window.playDictationWordRange = function(advanceToNextChunk = false) {
           if (audioEl.readyState === 0) {
             try { audioEl.load(); } catch (e) {}
           }
-          setTimeout(() => { if (!done) { done = true; launchHtml5Range(); } }, 4500);
+          setTimeout(() => {
+            if (!done && myPlayToken === window.__rpAudioPlaybackToken) {
+              done = true;
+              launchHtml5Range();
+            }
+          }, 4500);
         }
       } else if (ytIframe && voiceMode === 'cloud_url') {
         const vp = window.__rpDictationVirtualProgress;
         const estTotalSec = (vp && vp.ytDurationSec > 1)
           ? vp.ytDurationSec
           : Math.max(10, Math.round((total / Math.max(40, Number(currentDictationWpm || 80))) * 60));
-        const startSec = Math.floor(((fromW - 1) / total) * estTotalSec);
-        try {
-          ytIframe.contentWindow.postMessage(JSON.stringify({ event: 'command', func: 'seekTo', args: [startSec, true] }), '*');
-        } catch (e) {}
+        const masterWordsYt = _getActiveMasterWordsList();
+        let startFracYt = (fromW - 1) / total;
+        if (masterWordsYt.length >= total && total > 1) {
+          const cumYt = _buildSpokenWordCumulativeWeights(masterWordsYt.slice(0, total));
+          startFracYt = cumYt[fromW - 1] / (cumYt[total] || 1);
+        }
+        const startSec = Math.max(0, Math.floor(startFracYt * estTotalSec));
+        const sendYtSeek = () => {
+          try {
+            if (ytIframe.contentWindow) {
+              ytIframe.contentWindow.postMessage(JSON.stringify({ event: 'listening', id: 1, channel: 'widget' }), '*');
+              ytIframe.contentWindow.postMessage(JSON.stringify({ event: 'command', func: 'seekTo', args: [startSec, true] }), '*');
+            }
+          } catch (e) {}
+        };
         sendYouTubeAudioCommand('playVideo');
+        sendYtSeek();
+        if (startSec > 0) {
+          [380, 950].forEach(ms => {
+            setTimeout(() => {
+              if (myPlayToken === window.__rpAudioPlaybackToken && window.__rpYtDictationPlaying) {
+                sendYtSeek();
+              }
+            }, ms);
+          });
+        }
         window.__rpYtDictationPlaying = true;
         if (vp) {
           vp.elapsedSec = 0;
           vp.ytCurrentSec = startSec;
+          vp.ytLastDeliveredAtMs = 0;
           vp.lastTickMs = Date.now();
         }
         window.ensureDictationProgressTicker();
         window.updateDictationClipDurationDisplay();
+        if (typeof window.syncStenoshalaPlayPauseButtonUI === 'function') window.syncStenoshalaPlayPauseButtonUI(true);
         startWordPauseYouTubeTimer();
         updateDictationWordPauseStatusUI(`Playing Words ${fromW}–${toW} (${sliceWords.length}w)`);
         if (!isLiveModeNow) showToast(`▶️ Playing Words ${fromW} to ${toW}.`);
@@ -5702,7 +6062,7 @@ window.playDictationWordRange = function(advanceToNextChunk = false) {
           showToast('Audio playback not supported in this browser.');
           return;
         }
-        window.speechSynthesis.cancel();
+        try { window.speechSynthesis.cancel(); } catch (_c) {}
         const sliceTextStr = sliceWords.join(' ');
         const utter = new SpeechSynthesisUtterance(sliceTextStr);
         const hasDevanagari = /[\u0900-\u097F]/.test(sliceTextStr);
@@ -6130,16 +6490,19 @@ export function playOrVerifyStenoshalaDictationAudio(action = 'play', options = 
       const voiceMode = document.getElementById('tts-voice-mode-select')?.value || 'cloud_url';
 
       if (action === 'stop') {
+        window.__rpAudioPlaybackToken = (window.__rpAudioPlaybackToken || 0) + 1;
         cancelPreAudioStartAutoBeep();
         stopWordPauseYouTubeTimer();
         window.__rpYtDictationPlaying = false;
         if (dictAudio) {
           try { dictAudio.pause(); } catch (e) {}
-          const clipStart = Number(dictAudio.dataset.clipStartSec || 0) || 0;
-          try { dictAudio.currentTime = clipStart; } catch (e) {}
+          const rangeStart = (window.__rpWordPauseState && isFinite(window.__rpWordPauseState.startAtSec) && window.__rpWordPauseState.startAtSec > 0)
+            ? window.__rpWordPauseState.startAtSec
+            : (Number(dictAudio.dataset.clipStartSec || 0) || 0);
+          try { dictAudio.currentTime = rangeStart; } catch (e) {}
         }
         if (ytIframe) {
-          sendYouTubeAudioCommand('stopVideo');
+          try { sendYouTubeAudioCommand('stopVideo'); } catch (_e) {}
         }
         if ('speechSynthesis' in window) {
           try { window.speechSynthesis.cancel(); } catch (e) {}
@@ -6163,13 +6526,18 @@ export function playOrVerifyStenoshalaDictationAudio(action = 'play', options = 
       }
 
       if (action === 'pause') {
+        window.__rpAudioPlaybackToken = (window.__rpAudioPlaybackToken || 0) + 1;
         cancelPreAudioStartAutoBeep();
         stopWordPauseYouTubeTimer();
         window.__rpYtDictationPlaying = false;
-        if (dictAudio) dictAudio.pause();
-        if (ytIframe) sendYouTubeAudioCommand('pauseVideo');
+        if (dictAudio) {
+          try { dictAudio.pause(); } catch (_p) {}
+        }
+        if (ytIframe) {
+          try { sendYouTubeAudioCommand('pauseVideo'); } catch (_y) {}
+        }
         if ('speechSynthesis' in window && window.speechSynthesis.speaking && !window.speechSynthesis.paused) {
-          window.speechSynthesis.pause();
+          try { window.speechSynthesis.pause(); } catch (_sp) {}
         }
         if (typeof window.syncStenoshalaPlayPauseButtonUI === 'function') window.syncStenoshalaPlayPauseButtonUI(false);
         if (statusBadge) {
@@ -6200,13 +6568,22 @@ export function playOrVerifyStenoshalaDictationAudio(action = 'play', options = 
         }
       }
 
+      const myPlayToken = (window.__rpAudioPlaybackToken = (window.__rpAudioPlaybackToken || 0) + 1);
+
       // Unified Word Range / Auto-Pause integration:
       // Route BOTH Play and Replay cleanly through playDictationWordRange when a word range is active (never start at 00:00!)
       if ((action === 'play' || action === 'replay') && !fromWordEngine && window.__rpWordPauseState) {
         const wBounds = _getWordControlBounds();
         if (wBounds.total > 0 && (window.__rpWordPauseState.pausedAtLimit || wBounds.hasRangeRestriction)) {
+          const isSameRangeBound = Boolean(
+            window.__rpWordPauseState.startAtSec !== null &&
+            isFinite(window.__rpWordPauseState.startAtSec) &&
+            Number(window.__rpWordPauseState.fromWord || 1) === wBounds.fromW &&
+            Number(window.__rpWordPauseState.toWord || wBounds.total) === wBounds.toW
+          );
           const isMidPauseResume = Boolean(
             action === 'play' &&
+            isSameRangeBound &&
             !window.__rpWordPauseState.pausedAtLimit &&
             dictAudio &&
             dictAudio.paused &&
@@ -6216,9 +6593,14 @@ export function playOrVerifyStenoshalaDictationAudio(action = 'play', options = 
           );
           if (!isMidPauseResume) {
             const shouldAdvance = action === 'play' && Boolean(window.__rpWordPauseState.pausedAtLimit);
+            // Pre-load metadata during countdown so seek lands instantly without starting at 00:00
+            if (dictAudio && dictAudio.readyState === 0 && (dictAudio.src || dictAudio.querySelector('source'))) {
+              try { dictAudio.load(); } catch (_loadErr) {}
+            }
             if (!skipAutoBeep) {
               stopOtherDictationSources('none');
               playPreAudioStartAutoBeep(() => {
+                if (myPlayToken !== window.__rpAudioPlaybackToken) return;
                 window.playDictationWordRange(shouldAdvance);
               });
               return;
@@ -6232,8 +6614,9 @@ export function playOrVerifyStenoshalaDictationAudio(action = 'play', options = 
       // If Human or Computer Voice (TTS) is selected in the unified Voice Source selector, route directly to TTS
       if (voiceMode === 'human' || voiceMode === 'computer') {
         if (action === 'play' && 'speechSynthesis' in window && window.speechSynthesis.paused) {
-          window.speechSynthesis.resume();
+          try { window.speechSynthesis.resume(); } catch (_sr) {}
           window.ensureDictationProgressTicker();
+          if (typeof window.syncStenoshalaPlayPauseButtonUI === 'function') window.syncStenoshalaPlayPauseButtonUI(true);
           if (statusBadge) {
             statusBadge.style.color = '#16a34a';
             statusBadge.innerHTML = `<i class="fa-solid fa-volume-high"></i> Speaking (${currentDictationWpm || 80} WPM)`;
@@ -6246,6 +6629,7 @@ export function playOrVerifyStenoshalaDictationAudio(action = 'play', options = 
         if (!skipAutoBeep) {
           stopOtherDictationSources('none');
           playPreAudioStartAutoBeep(() => {
+            if (myPlayToken !== window.__rpAudioPlaybackToken) return;
             playOrVerifyStenoshalaDictationAudio(action, { skipAutoBeep: true });
           });
           return;
@@ -6264,6 +6648,7 @@ export function playOrVerifyStenoshalaDictationAudio(action = 'play', options = 
           stopOtherDictationSources('none');
         }
         playPreAudioStartAutoBeep(() => {
+          if (myPlayToken !== window.__rpAudioPlaybackToken) return;
           playOrVerifyStenoshalaDictationAudio(action, { skipAutoBeep: true });
         });
         return;
@@ -6288,17 +6673,18 @@ export function playOrVerifyStenoshalaDictationAudio(action = 'play', options = 
           if (vidId) {
             restartYouTubeAudio(vidId);
             sendYouTubeAudioCommand('setPlaybackQuality', ['tiny']);
-            try { ytIframe.contentWindow.postMessage(JSON.stringify({ event: 'listening' }), '*'); } catch (_e) {}
+            try { if (ytIframe.contentWindow) ytIframe.contentWindow.postMessage(JSON.stringify({ event: 'listening' }), '*'); } catch (_e) {}
             window.__rpYtDictationPlaying = true;
             startWordPauseYouTubeTimer();
           }
+          if (typeof window.syncStenoshalaPlayPauseButtonUI === 'function') window.syncStenoshalaPlayPauseButtonUI(true);
           if (statusBadge) {
             statusBadge.style.color = '#16a34a';
             statusBadge.innerHTML = `<i class="fa-solid fa-bolt"></i> Audio Replaying (${currentDictationWpm || 80} WPM)`;
           }
           return;
         }
-        if (dictAudio && (dictAudio.getAttribute('src') || dictAudio.querySelector('source')) && !dictAudio.dataset.useTtsFallback) {
+        if (dictAudio && (dictAudio.getAttribute('src') || dictAudio.querySelector('source')) && dictAudio.dataset.useTtsFallback !== 'true') {
           stopOtherDictationSources('html5');
           bindWordPauseToHtml5Audio(dictAudio);
           const rangeStartSec = (window.__rpWordPauseState && isFinite(window.__rpWordPauseState.startAtSec) && window.__rpWordPauseState.startAtSec > 0)
@@ -6307,11 +6693,18 @@ export function playOrVerifyStenoshalaDictationAudio(action = 'play', options = 
           try { dictAudio.currentTime = rangeStartSec; } catch (_rsErr) {}
           dictAudio.dataset.skipNextAutoBeep = 'true';
           dictAudio.play().then(() => {
+            if (myPlayToken !== window.__rpAudioPlaybackToken) {
+              try { dictAudio.pause(); } catch (_p) {}
+              return;
+            }
+            if (typeof window.syncStenoshalaPlayPauseButtonUI === 'function') window.syncStenoshalaPlayPauseButtonUI(true);
             if (statusBadge) {
               statusBadge.style.color = '#16a34a';
               statusBadge.innerHTML = `<i class="fa-solid fa-volume-high"></i> Playing (${currentDictationWpm || 80} WPM)`;
             }
-          }).catch(() => {
+          }).catch((err) => {
+            if (myPlayToken !== window.__rpAudioPlaybackToken) return;
+            if (err && (err.name === 'AbortError' || err.name === 'NotAllowedError')) return;
             startTtsDictationSpeech({ forceSpeechSynthesis: true, skipAutoBeep: true });
           });
           return;
@@ -6324,12 +6717,13 @@ export function playOrVerifyStenoshalaDictationAudio(action = 'play', options = 
         stopOtherDictationSources('youtube');
         sendYouTubeAudioCommand('setPlaybackQuality', ['tiny']);
         sendYouTubeAudioCommand('playVideo');
-        try { ytIframe.contentWindow.postMessage(JSON.stringify({ event: 'listening' }), '*'); } catch (_e) {}
+        try { if (ytIframe.contentWindow) ytIframe.contentWindow.postMessage(JSON.stringify({ event: 'listening' }), '*'); } catch (_e) {}
         if (window.__rpDictationVirtualProgress) {
           window.__rpDictationVirtualProgress.lastTickMs = Date.now();
         }
         window.__rpYtDictationPlaying = true;
         startWordPauseYouTubeTimer();
+        if (typeof window.syncStenoshalaPlayPauseButtonUI === 'function') window.syncStenoshalaPlayPauseButtonUI(true);
         if (statusBadge) {
           statusBadge.style.color = '#16a34a';
           statusBadge.innerHTML = `<i class="fa-brands fa-youtube"></i> Audio Playing (${currentDictationWpm || 80} WPM)`;
@@ -6337,7 +6731,7 @@ export function playOrVerifyStenoshalaDictationAudio(action = 'play', options = 
         return;
       }
 
-      if (dictAudio && !dictAudio.dataset.useTtsFallback) {
+      if (dictAudio && dictAudio.dataset.useTtsFallback !== 'true') {
         const srcEl = dictAudio.querySelector('source');
         const srcUrl = (srcEl ? srcEl.getAttribute('src') : dictAudio.getAttribute('src')) || '';
         const isPlayableUrl = /^https?:\/\//i.test(srcUrl) || srcUrl.startsWith('data:audio') || srcUrl.startsWith('blob:') || srcUrl.startsWith('/');
@@ -6353,6 +6747,11 @@ export function playOrVerifyStenoshalaDictationAudio(action = 'play', options = 
           } catch (e) {}
           dictAudio.dataset.skipNextAutoBeep = 'true';
           dictAudio.play().then(() => {
+            if (myPlayToken !== window.__rpAudioPlaybackToken) {
+              try { dictAudio.pause(); } catch (_p) {}
+              return;
+            }
+            if (typeof window.syncStenoshalaPlayPauseButtonUI === 'function') window.syncStenoshalaPlayPauseButtonUI(true);
             if (statusBadge) {
               statusBadge.style.color = '#16a34a';
               const isVidConverted = dictAudio.dataset.videoConvertedToAudio === 'true';
@@ -6360,7 +6759,14 @@ export function playOrVerifyStenoshalaDictationAudio(action = 'play', options = 
                 ? `<i class="fa-solid fa-compress"></i> Video Auto-Converted to Low-Bitrate Audio (0fps • ~48kbps • ${currentDictationWpm || 80} WPM)`
                 : `<i class="fa-solid fa-circle-check"></i> Voice Audio Stream Playing (${currentDictationWpm || 80} WPM)`;
             }
-          }).catch(() => {
+          }).catch((err) => {
+            if (myPlayToken !== window.__rpAudioPlaybackToken) return;
+            if (err && err.name === 'AbortError') return;
+            if (err && err.name === 'NotAllowedError') {
+              if (typeof window.syncStenoshalaPlayPauseButtonUI === 'function') window.syncStenoshalaPlayPauseButtonUI(false);
+              showToast('⚠️ Click Play once to allow browser audio playback.');
+              return;
+            }
             dictAudio.dataset.useTtsFallback = 'true';
             if (statusBadge) {
               statusBadge.style.color = '#2563eb';
@@ -6378,7 +6784,8 @@ export function playOrVerifyStenoshalaDictationAudio(action = 'play', options = 
           window.__rpWordPauseState.ttsWordsSpoken = 0;
           window.__rpWordPauseState.pausedAtLimit = false;
         }
-        window.speechSynthesis.resume();
+        try { window.speechSynthesis.resume(); } catch (_sr) {}
+        if (typeof window.syncStenoshalaPlayPauseButtonUI === 'function') window.syncStenoshalaPlayPauseButtonUI(true);
         if (statusBadge) {
           statusBadge.style.color = '#16a34a';
           statusBadge.innerHTML = `<i class="fa-solid fa-volume-high"></i> Voice Dictation Resumed (${currentDictationWpm || 80} WPM)`;
@@ -6550,13 +6957,16 @@ window.toggleActiveTestToolsBar = function(forceShow) {
 export function configureActiveTestModalChrome(mode) {
       // mode: 'dictation_room' | 'audio_transcription' | 'pitman_transcription' | 'typing_exam' | 'learning_exercise'
       const isDictationRoom = mode === 'dictation_room';
-      const isCompactStartMode = mode === 'audio_transcription' || mode === 'pitman_transcription' || mode === 'typing_exam';
+      const isSplitTypingMode = mode === 'typing_exam' || mode === 'learning_exercise';
+      const isPitmanMode = mode === 'pitman_transcription';
+      const isCompactStartMode = mode === 'audio_transcription' || isPitmanMode || isSplitTypingMode;
       const isLiveLocked = Boolean(window.activeScheduledLiveTestObj);
-      window._rpTypingScrollbarOnlyActive = (mode === 'typing_exam');
+      window._rpTypingScrollbarOnlyActive = isSplitTypingMode;
 
       const mainBody = document.getElementById('test-main-body-container');
       if (mainBody) {
-        mainBody.classList.toggle('rp-typing-exam-body', mode === 'typing_exam');
+        mainBody.classList.toggle('rp-typing-exam-body', isSplitTypingMode);
+        mainBody.classList.toggle('rp-pitman-exam-body', isPitmanMode);
       }
       const zoomWrap = document.getElementById('test-header-font-zoom-wrap');
       const submitBtn = document.getElementById('test-header-quick-submit-btn');
@@ -7160,10 +7570,10 @@ export function startAudioDictationTestById(id, overrideItemObj = null) {
               </div>
             </div>
 
-            <!-- Advanced Acoustics, Pyramid Ramp & A-B Loop Controls -->
+            <!-- Advanced Acoustics, Pyramid Ramp & A-B Loop Controls (Collapsed by default for a clean Step 1 studio) -->
             <div id="rp-dictation-acoustics-loop-bar" style="display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; padding-top: 4px;">
               <button type="button" id="btn-toggle-dictation-advanced" class="btn btn-secondary btn-sm" style="padding: 5px 11px; font-size: 11.5px; font-weight: 700;" onclick="toggleDictationAdvancedDrawer()">
-                <i class="fa-solid fa-chevron-up"></i> Hide Pyramid, Acoustics &amp; Loop Settings
+                <i class="fa-solid fa-sliders"></i> Show Pyramid, Acoustics &amp; Loop Settings
               </button>
               <div style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap;">
                 <button type="button" class="btn btn-sm btn-secondary" style="padding: 4px 9px; font-size: 11px;" onclick="setAudioAbLoopPoint('A')">Loop A: <span id="audio-ab-label-a" class="mono-num">--:--</span></button>
@@ -7172,7 +7582,7 @@ export function startAudioDictationTestById(id, overrideItemObj = null) {
               </div>
             </div>
 
-            <div id="stenoshala-advanced-acoustics-drawer" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 12px; padding-top: 10px; border-top: 1px dashed var(--border);">
+            <div id="stenoshala-advanced-acoustics-drawer" style="display: none; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 12px; padding-top: 10px; border-top: 1px dashed var(--border);">
               <!-- Pyramid Speed-Ramp Custom Config Card -->
               <div id="rp-pyramid-config-card" style="background: var(--background); border: 1px solid var(--border); border-radius: 10px; padding: 11px 12px; display: flex; flex-direction: column; gap: 8px;">
                 <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap;">
@@ -7255,34 +7665,35 @@ export function startAudioDictationTestById(id, overrideItemObj = null) {
                 </button>
               </div>
 
-              <!-- Single Merged Word Control Bar -->
+              <!-- Single Merged Word Control Bar (Uses the single top master Play button — no duplicate Play button) -->
               <div style="display: flex; flex-direction: column; gap: 10px; background: var(--background); padding: 12px; border-radius: 10px; border: 1px solid var(--border);">
-                <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
-                  <label for="dict-trans-from-word" style="font-size: 11.5px; font-weight: 800; color: var(--secondary); margin: 0;">Start Word:</label>
-                  <input type="number" id="dict-trans-from-word" min="1" max="${Math.max(1, refWordsCount)}" value="1" oninput="onDictationWordControlInput('from')" onblur="normalizeDictationWordInputs()" style="width: 74px; margin: 0; padding: 4px 8px; font-size: 12px; font-weight: 800; min-height: 30px;">
-
-                  <label for="dictation-pause-after-words-input" style="font-size: 11.5px; font-weight: 800; color: var(--secondary); margin: 0;">Words / Auto-Pause:</label>
-                  <input type="number" id="dictation-pause-after-words-input" min="0" max="10000" placeholder="Off" value="${window.__rpWordPauseState?.targetWords > 0 ? window.__rpWordPauseState.targetWords : ''}" oninput="onDictationWordControlInput('count')" onblur="normalizeDictationWordInputs()" style="width: 78px; margin: 0; padding: 4px 8px; font-size: 12px; font-weight: 800; min-height: 30px;">
-
-                  <label for="dict-trans-to-word" style="font-size: 11.5px; font-weight: 800; color: var(--secondary); margin: 0;">Stop At Word:</label>
-                  <input type="number" id="dict-trans-to-word" min="1" max="${Math.max(1, refWordsCount)}" value="${Math.max(1, refWordsCount)}" oninput="onDictationWordControlInput('to')" onblur="normalizeDictationWordInputs()" style="width: 74px; margin: 0; padding: 4px 8px; font-size: 12px; font-weight: 800; min-height: 30px;">
-
-                  <button type="button" class="btn btn-primary btn-sm" style="font-weight: 800; min-height: 30px;" onclick="playDictationWordRange(false)">
-                    <i class="fa-solid fa-play"></i> Play Range
-                  </button>
+                <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 8px; align-items: end;">
+                  <div style="display: flex; flex-direction: column; gap: 3px;">
+                    <label for="dict-trans-from-word" style="font-size: 11px; font-weight: 800; color: var(--secondary); margin: 0;">Start Word</label>
+                    <input type="number" id="dict-trans-from-word" min="1" max="${Math.max(1, refWordsCount)}" value="1" oninput="onDictationWordControlInput('from')" onblur="normalizeDictationWordInputs()" style="width: 100%; margin: 0; padding: 5px 8px; font-size: 12.5px; font-weight: 800; min-height: 32px;">
+                  </div>
+                  <div style="display: flex; flex-direction: column; gap: 3px;">
+                    <label for="dictation-pause-after-words-input" style="font-size: 11px; font-weight: 800; color: var(--secondary); margin: 0;">Auto-Pause Every (Words)</label>
+                    <input type="number" id="dictation-pause-after-words-input" min="0" max="10000" placeholder="Off" value="${window.__rpWordPauseState?.targetWords > 0 ? window.__rpWordPauseState.targetWords : ''}" oninput="onDictationWordControlInput('count')" onblur="normalizeDictationWordInputs()" style="width: 100%; margin: 0; padding: 5px 8px; font-size: 12.5px; font-weight: 800; min-height: 32px;">
+                  </div>
+                  <div style="display: flex; flex-direction: column; gap: 3px;">
+                    <label for="dict-trans-to-word" style="font-size: 11px; font-weight: 800; color: var(--secondary); margin: 0;">Stop At Word</label>
+                    <input type="number" id="dict-trans-to-word" min="1" max="${Math.max(1, refWordsCount)}" value="${Math.max(1, refWordsCount)}" oninput="onDictationWordControlInput('to')" onblur="normalizeDictationWordInputs()" style="width: 100%; margin: 0; padding: 5px 8px; font-size: 12.5px; font-weight: 800; min-height: 32px;">
+                  </div>
                 </div>
 
                 <div style="display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;">
                   <div style="display: flex; align-items: center; gap: 5px; flex-wrap: wrap;">
-                    <span style="font-size: 10.5px; font-weight: 700; color: var(--text-muted);">Quick:</span>
-                    <button type="button" class="btn btn-sm btn-secondary" style="padding: 3px 8px; min-height: 25px; font-size: 10.5px;" onclick="applyDictationWordPreset(50)">50w</button>
-                    <button type="button" class="btn btn-sm btn-secondary" style="padding: 3px 8px; min-height: 25px; font-size: 10.5px;" onclick="applyDictationWordPreset(100)">100w</button>
-                    <button type="button" class="btn btn-sm btn-secondary" style="padding: 3px 8px; min-height: 25px; font-size: 10.5px;" onclick="applyDictationWordPreset(200)">200w</button>
-                    <button type="button" class="btn btn-sm btn-secondary" style="padding: 3px 8px; min-height: 25px; font-size: 10.5px;" onclick="setDictationTranscriptionMode('100to150')">100–150</button>
-                    <button type="button" class="btn btn-sm btn-secondary" style="padding: 3px 8px; min-height: 25px; font-size: 10.5px;" onclick="applyDictationWordPreset(0)">Full (${refWordsCount}w · Off)</button>
+                    <span style="font-size: 10.5px; font-weight: 700; color: var(--text-muted);">Presets:</span>
+                    <button type="button" class="btn btn-sm btn-secondary" style="padding: 3px 8px; min-height: 26px; font-size: 10.5px;" onclick="applyDictationWordPreset(50)">50w</button>
+                    <button type="button" class="btn btn-sm btn-secondary" style="padding: 3px 8px; min-height: 26px; font-size: 10.5px;" onclick="applyDictationWordPreset(100)">100w</button>
+                    <button type="button" class="btn btn-sm btn-secondary" style="padding: 3px 8px; min-height: 26px; font-size: 10.5px;" onclick="applyDictationWordPreset(200)">200w</button>
+                    <button type="button" class="btn btn-sm btn-secondary" style="padding: 3px 8px; min-height: 26px; font-size: 10.5px;" onclick="setDictationTranscriptionMode('100to150')">100–150</button>
+                    <button type="button" class="btn btn-sm btn-secondary" style="padding: 3px 8px; min-height: 26px; font-size: 10.5px;" onclick="applyDictationWordPreset(0)">Full (${refWordsCount}w · Reset)</button>
                   </div>
                   <span id="dictation-word-pause-status" class="mono-num" style="font-size: 11px; font-weight: 800; color: var(--text-muted);">${refWordsCount > 0 ? `Full Passage (${refWordsCount} words · Continuous)` : 'Continuous (Auto-Pause Off)'}</span>
                 </div>
+                <div style="font-size: 11px; color: var(--text-muted);"><i class="fa-solid fa-circle-info" style="color: var(--primary);"></i> Use the main <strong>Play</strong> button in Player #1 above — it starts right from your selected Start Word and auto-pauses at Stop At Word.</div>
               </div>
 
               <div id="dictation-transcription-viewer-body" style="display: none; flex-direction: column; gap: 8px;">
@@ -7519,8 +7930,12 @@ export function startAudioDictationTestById(id, overrideItemObj = null) {
         }
         const liveScrubInput = document.getElementById('stenoshala-trimmed-scrub-bar');
         if (liveScrubInput) {
-          liveScrubInput.disabled = true;
+          // Keep range visually active (never disabled-grayed) so live fill & playhead visibly move, while blocking manual scrubbing
+          liveScrubInput.disabled = false;
+          liveScrubInput.setAttribute('aria-readonly', 'true');
+          liveScrubInput.tabIndex = -1;
           liveScrubInput.style.pointerEvents = 'none';
+          liveScrubInput.style.opacity = '1';
           liveScrubInput.style.cursor = 'default';
           liveScrubInput.title = 'Live dictation progress (read-only)';
         }
@@ -8008,6 +8423,15 @@ export function startTtsDictationSpeech(options = {}) {
       utterance.rate = Math.max(0.45, Math.min(3.15, Number((targetWpm / 80).toFixed(2))));
 
       utterance.onboundary = (ev) => {
+        if (ev && typeof ev.charIndex === 'number' && passage.length > 0 && window.__rpDictationVirtualProgress) {
+          const vp = window.__rpDictationVirtualProgress;
+          const ratio = Math.max(0, Math.min(1, ev.charIndex / passage.length));
+          if (vp.totalSec > 0) {
+            vp.elapsedSec = Math.max(vp.elapsedSec || 0, ratio * vp.totalSec);
+            vp.lastTickMs = Date.now();
+          }
+          window.updateDictationClipDurationDisplay();
+        }
         if (ev && ev.name && ev.name !== 'word') return;
         const st = window.__rpWordPauseState;
         if (!st || !st.targetWords || st.targetWords <= 0) return;
@@ -8025,13 +8449,31 @@ export function startTtsDictationSpeech(options = {}) {
         }
       };
 
+      const ttsWordCount = Math.max(1, passage.split(/\s+/).filter(Boolean).length);
+      const ttsEstSec = Math.max(4, (ttsWordCount / Math.max(40, targetWpm)) * 60);
+      if (window.__rpDictationVirtualProgress) {
+        window.__rpDictationVirtualProgress.mode = 'tts';
+        window.__rpDictationVirtualProgress.elapsedSec = 0;
+        window.__rpDictationVirtualProgress.totalSec = ttsEstSec;
+        window.__rpDictationVirtualProgress.lastTickMs = Date.now();
+      }
+
       utterance.onstart = () => {
+        if (window.__rpDictationVirtualProgress) {
+          window.__rpDictationVirtualProgress.lastTickMs = Date.now();
+        }
+        window.ensureDictationProgressTicker();
+        window.updateDictationClipDurationDisplay();
         if (statusBadge) {
           statusBadge.style.color = '#10b981';
           statusBadge.innerText = `🔊 Speaking (${voiceMode === 'human' ? 'Human' : 'Computer'} @ ${targetWpm} WPM)`;
         }
       };
       utterance.onend = () => {
+        if (window.__rpDictationVirtualProgress) {
+          window.__rpDictationVirtualProgress.elapsedSec = window.__rpDictationVirtualProgress.totalSec || ttsEstSec;
+        }
+        window.updateDictationClipDurationDisplay();
         if (statusBadge) {
           statusBadge.style.color = '#2563eb';
           statusBadge.innerText = '✅ Dictation Completed';
@@ -8046,6 +8488,8 @@ export function startTtsDictationSpeech(options = {}) {
 
       activeTtsUtterance = utterance;
       window.speechSynthesis.speak(utterance);
+      window.ensureDictationProgressTicker();
+      window.updateDictationClipDurationDisplay();
       logPortalAction('AUTO_GENERATE_AUDIO_TTS', `Started ${voiceMode.toUpperCase()} voice dictation at ${targetWpm} WPM`);
       showToast(`🎙️ Speaking passage in ${voiceMode === 'human' ? 'Natural Human' : 'Computer'} Voice at ${targetWpm} WPM`);
     }
@@ -9789,10 +10233,11 @@ window.openUniversalMediaViewer = function(rawUrl, title, isVideoCourseAudioMode
     const inlineControls = document.getElementById('reader-modal-inline-controls');
 
     let url = String(rawUrl).trim();
+    const isAudioUrl = /\.(mp3|wav|ogg|m4a|aac|flac)(\?.*)?$/i.test(url);
     const isAudioLectureMode = Boolean(
-      isVideoCourseAudioMode ||
-      currentActiveViewName === 'videocourse' ||
-      portalState.activeTab === 'videocourse' ||
+      isVideoCourseAudioMode === true ||
+      (isVideoCourseAudioMode !== 'auto' && getActiveViewName() === 'videocourse') ||
+      (isVideoCourseAudioMode === 'auto' && isAudioUrl) ||
       String(title || '').toLowerCase().includes('audio')
     );
 
@@ -9810,8 +10255,9 @@ window.openUniversalMediaViewer = function(rawUrl, title, isVideoCourseAudioMode
     const isDriveSource = isGoogleDriveOrDocsUrl(url);
 
     const ytId = typeof extractYouTubeVideoId === 'function' ? extractYouTubeVideoId(url) : null;
-    const safeTitleJs = String(title || 'Video Lecture').replace(/\\/g, '\\\\').replace(/'/g, "\\'");
-    const safeUrlJs = String(rawUrl).replace(/\\/g, '\\\\').replace(/'/g, "\\'");
+    const escJsArg = (v) => String(v ?? '').replace(/\\/g, '\\\\').replace(/'/g, "\\'").replace(/\r/g, '\\r').replace(/\n/g, '\\n').replace(/\u2028/g, '\\u2028').replace(/\u2029/g, '\\u2029');
+    const safeTitleJs = escJsArg(title || 'Video Lecture');
+    const safeUrlJs = escJsArg(rawUrl);
     const clipCfg = typeof window.resolveMaterialMediaClipConfig === 'function'
       ? window.resolveMaterialMediaClipConfig(rawUrl, title)
       : { startSec: null, endSec: null, startLabel: '', endLabel: '', tracks: [] };
@@ -10032,7 +10478,7 @@ window.uploadSelectedAudioToDriveVault = async function (customBlob, customFileN
 
     const maxBytes = 24 * 1024 * 1024;
     if (fileObj.size > maxBytes) {
-      safeNotify('Audio file exceeds 24 MB Apps Script upload limit. Please compress or use a Drive share link.');
+      safeNotify('Audio file exceeds the 24 MB direct upload limit. Please compress or paste a cloud share link.');
       return;
     }
 
@@ -10089,7 +10535,7 @@ window.uploadFileToDriveVault = async function (fileInputId, targetUrlInputId, s
     }
     const maxBytes = 24 * 1024 * 1024;
     if (fileObj.size > maxBytes) {
-      safeNotify('File exceeds 24 MB Apps Script upload limit. Please compress or paste a Google Drive link.');
+      safeNotify('File exceeds the 24 MB direct upload limit. Please compress or paste a cloud share link.');
       if (fileInput) fileInput.value = '';
       return;
     }
@@ -10118,17 +10564,17 @@ window.uploadFileToDriveVault = async function (fileInputId, targetUrlInputId, s
           targetField.dispatchEvent(new Event('input', { bubbles: true }));
         }
         if (statusEl) {
-          statusEl.innerHTML = `<span style="color: #059669; font-weight: 700;"><i class="fa-solid fa-circle-check"></i> Saved to Google Drive (<code>RP_Skill_Media_Vault/${escapeHtml(folderName)}</code>) — link filled!</span>`;
+          statusEl.innerHTML = `<span style="color: #059669; font-weight: 700;"><i class="fa-solid fa-circle-check"></i> Saved to Cloud Media Vault (${escapeHtml(folderName)}) — link filled!</span>`;
         }
-        safeNotify(`Uploaded "${fileName}" to Google Drive!`);
+        safeNotify(`Uploaded "${fileName}" to Cloud Media Vault!`);
       } else {
-        throw new Error((res && res.message) || 'Google Drive upload failed');
+        throw new Error((res && res.message) || 'Cloud upload failed');
       }
     } catch (err) {
       if (statusEl) {
         statusEl.innerHTML = `<span style="color: #dc2626; font-weight: 700;">Upload failed: ${escapeHtml(err.message || err)}</span>`;
       }
-      safeNotify('Google Drive upload failed: ' + (err.message || err));
+      safeNotify('Cloud upload failed: ' + (err.message || err));
     } finally {
       if (fileInput) fileInput.value = '';
     }
@@ -10248,7 +10694,7 @@ export function injectSideBySideShorthandAnnotationStudio(historyItem) {
         <button type="button" class="btn btn-secondary btn-sm" id="rp-pad-ann-undo">Undo</button>
         <button type="button" class="btn btn-secondary btn-sm" id="rp-pad-ann-clear">Clear</button>
         <button type="button" class="btn btn-primary btn-sm" id="rp-pad-ann-save" style="margin-left: auto; background: #059669; border-color: #059669;">
-          <i class="fa-solid fa-cloud-arrow-up"></i> Save Annotation to Sheet
+          <i class="fa-solid fa-cloud-arrow-up"></i> Save Annotation
         </button>
       </div>
 
@@ -10432,7 +10878,7 @@ export function injectSideBySideShorthandAnnotationStudio(historyItem) {
         map[testKey] = payload;
         try { localStorage.setItem(PAD_ANNOTATIONS_KEY, JSON.stringify(map)); } catch (e) {}
 
-        if (statusEl) statusEl.textContent = 'Saving to Google Sheets...';
+        if (statusEl) statusEl.textContent = 'Saving annotation...';
         if (typeof apiCall === 'function') {
           await apiCall('saveShorthandPadAnnotation', {
             padId: payload.padId,
@@ -10445,8 +10891,8 @@ export function injectSideBySideShorthandAnnotationStudio(historyItem) {
             annotatedBy: payload.annotatedBy
           }, true);
         }
-        if (statusEl) statusEl.textContent = 'Saved to Google Sheets';
-        safeNotify('Shorthand Pad annotation & feedback saved to Google Sheets!');
+        if (statusEl) statusEl.textContent = 'Saved successfully';
+        safeNotify('Shorthand Pad annotation & feedback saved!');
       };
     }
 

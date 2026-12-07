@@ -12,12 +12,12 @@
         </div>
       </div>
 
-      <div style="display: flex; gap: 10px; align-items: center; flex-wrap: wrap; flex: 1; justify-content: flex-end; min-width: min(100%, 320px);">
-        <div style="width: 220px; max-width: 100%; flex-shrink: 0;">
-          <input type="text" id="history-search-input" class="form-control" placeholder="Search exam or passage..." oninput="currentHistoryPage = 1; document.getElementById('history-type-filter').value='ALL'; renderTestHistoryTable();" style="width: 100%; min-height: 36px; padding: 6px 12px; font-size: 12.5px;">
+      <div style="display: flex; gap: 8px; align-items: center; flex-wrap: wrap; flex: 1 1 320px; justify-content: flex-end; min-width: 0;">
+        <div style="flex: 1 1 175px; min-width: 140px; max-width: 260px;">
+          <input type="text" id="history-search-input" class="form-control" placeholder="Search exam or passage..." oninput="currentHistoryPage = 1; document.getElementById('history-type-filter').value='ALL'; renderTestHistoryTable();" style="width: 100%; min-height: 36px; padding: 6px 12px; font-size: 12.5px; margin: 0;">
         </div>
 
-        <select id="history-type-filter" class="form-control" onchange="currentHistoryPage = 1; renderTestHistoryTable()" style="width: 185px; max-width: 100%; min-height: 36px; padding: 6px 10px; font-size: 12.5px; font-weight: 700; flex-shrink: 0;">
+        <select id="history-type-filter" class="form-control" onchange="currentHistoryPage = 1; renderTestHistoryTable()" style="flex: 1 1 150px; min-width: 135px; max-width: 205px; min-height: 36px; padding: 6px 10px; font-size: 12.5px; font-weight: 700; margin: 0;">
           <option value="ALL" selected>All History</option>
           <option value="typing">Typing Test Only</option>
           <option value="learning">Learning Typing</option>
@@ -26,21 +26,55 @@
           <option value="cbt">CBT Exam</option>
         </select>
 
-        <div style="display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap;">
-          <input type="date" id="history-start-date" class="form-control" title="Start Date (Server Filter)" style="width: 136px; min-height: 36px; padding: 5px 8px; font-size: 11.5px; margin: 0;">
-          <input type="date" id="history-end-date" class="form-control" title="End Date (Server Filter)" style="width: 136px; min-height: 36px; padding: 5px 8px; font-size: 11.5px; margin: 0;">
-          <button type="button" class="btn btn-secondary btn-sm" style="min-height: 36px; padding: 6px 11px; font-size: 11.5px;" onclick="window.loadUserHistoryServerPage(true)" title="Query Google Sheets by Date Range">
-            <i class="fa-solid fa-filter"></i> Fetch Range
-          </button>
-          <button type="button" id="btn-user-history-load-more" class="btn btn-primary btn-sm" style="display: none; min-height: 36px; padding: 6px 11px; font-size: 11.5px;" onclick="window.loadUserHistoryServerPage(false)">
-            <i class="fa-solid fa-angles-down"></i> Load Older
-          </button>
-        </div>
+        <button type="button" id="btn-toggle-history-date-range" class="btn btn-secondary btn-sm" onclick="window.toggleHistoryDateRangePanel()" aria-expanded="false" aria-controls="history-date-range-group" style="min-height: 36px; padding: 6px 11px; font-size: 12px; font-weight: 700; display: inline-flex; align-items: center; gap: 6px; flex-shrink: 0;">
+          <i class="fa-regular fa-calendar-days" style="color: var(--primary);"></i>
+          <span>Date Range</span>
+          <span id="history-date-range-badge" style="display: none; background: var(--primary); color: #ffffff; border-radius: 999px; padding: 1px 6px; font-size: 10px; font-weight: 800;">ON</span>
+          <i id="history-date-range-chevron" class="fa-solid fa-chevron-down" style="font-size: 10px; opacity: 0.75;"></i>
+        </button>
 
-        <label style="display: inline-flex; align-items: center; gap: 8px; font-weight: 700; cursor: pointer; font-size: 12px; color: var(--secondary); background: var(--background); border: 1px solid var(--border); padding: 7px 12px; border-radius: 10px; margin: 0; min-height: 36px; white-space: nowrap; flex-shrink: 0;">
+        <button type="button" id="btn-user-history-load-more" class="btn btn-primary btn-sm" style="display: none; min-height: 36px; padding: 6px 11px; font-size: 11.5px; flex-shrink: 0;" onclick="window.loadUserHistoryServerPage(false)">
+          <i class="fa-solid fa-angles-down"></i> Load Older
+        </button>
+
+        <label style="display: inline-flex; align-items: center; gap: 7px; font-weight: 700; cursor: pointer; font-size: 12px; color: var(--secondary); background: var(--background); border: 1px solid var(--border); padding: 7px 11px; border-radius: 10px; margin: 0; min-height: 36px; flex-shrink: 0;">
           <input type="checkbox" id="toggle-time-used" onchange="renderTestHistoryTable()" style="width: 15px; height: 15px; accent-color: var(--primary); margin: 0; cursor: pointer;">
           <span><i class="fa-solid fa-stopwatch" style="color: var(--primary);"></i> Time-Used Speed View</span>
         </label>
+      </div>
+    </div>
+
+    <!-- Collapsible Date Range & Server Fetch Drawer (Hidden by default; opened via Date Range button) -->
+    <div id="history-date-range-group" style="display: none; margin-bottom: 14px; padding: 12px 14px; border-radius: 12px; background: var(--background); border: 1px solid var(--border);">
+      <div style="display: flex; align-items: flex-end; flex-wrap: wrap; gap: 10px; justify-content: space-between;">
+        <div style="display: flex; align-items: flex-end; flex-wrap: wrap; gap: 10px; flex: 1 1 280px; min-width: 0;">
+          <div style="flex: 1 1 140px; min-width: 130px; max-width: 190px;">
+            <label for="history-start-date" style="display: block; font-size: 11px; font-weight: 800; color: var(--text-muted); margin-bottom: 4px; text-transform: uppercase; letter-spacing: 0.03em;">From Date</label>
+            <input type="date" id="history-start-date" class="form-control" title="Start Date" onchange="window.onHistoryDateFilterChange()" style="width: 100%; min-height: 36px; padding: 6px 10px; font-size: 12.5px; margin: 0;">
+          </div>
+          <div style="flex: 1 1 140px; min-width: 130px; max-width: 190px;">
+            <label for="history-end-date" style="display: block; font-size: 11px; font-weight: 800; color: var(--text-muted); margin-bottom: 4px; text-transform: uppercase; letter-spacing: 0.03em;">To Date</label>
+            <input type="date" id="history-end-date" class="form-control" title="End Date" onchange="window.onHistoryDateFilterChange()" style="width: 100%; min-height: 36px; padding: 6px 10px; font-size: 12.5px; margin: 0;">
+          </div>
+          <div style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap;">
+            <button type="button" class="btn btn-primary btn-sm" onclick="window.loadUserHistoryServerPage(true)" title="Fetch History for Selected Date Range" style="min-height: 36px; padding: 6px 13px; font-size: 12px; font-weight: 700;">
+              <i class="fa-solid fa-magnifying-glass"></i> Fetch Range
+            </button>
+            <button type="button" class="btn btn-secondary btn-sm" onclick="window.clearHistoryDateRange()" title="Clear Date Range Filter" style="min-height: 36px; padding: 6px 11px; font-size: 12px; font-weight: 700;">
+              <i class="fa-solid fa-rotate-left"></i> Clear
+            </button>
+          </div>
+        </div>
+
+        <div style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap;">
+          <span style="font-size: 11px; font-weight: 700; color: var(--text-muted);">Quick:</span>
+          <button type="button" class="btn btn-secondary btn-sm" onclick="window.applyHistoryDatePreset(0)" style="min-height: 30px; padding: 4px 9px; font-size: 11px; font-weight: 700;">Today</button>
+          <button type="button" class="btn btn-secondary btn-sm" onclick="window.applyHistoryDatePreset(7)" style="min-height: 30px; padding: 4px 9px; font-size: 11px; font-weight: 700;">Last 7 Days</button>
+          <button type="button" class="btn btn-secondary btn-sm" onclick="window.applyHistoryDatePreset(30)" style="min-height: 30px; padding: 4px 9px; font-size: 11px; font-weight: 700;">Last 30 Days</button>
+        </div>
+      </div>
+      <div id="history-date-range-status" style="margin-top: 8px; font-size: 11.5px; color: var(--text-muted); font-weight: 600;">
+        Pick a start and/or end date to filter immediately, or click <strong>Fetch Range</strong> to load records directly from the server.
       </div>
     </div>
     

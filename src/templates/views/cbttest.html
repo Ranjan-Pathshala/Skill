@@ -147,42 +147,42 @@
               <div id="cbt-options-list" style="display: flex; flex-direction: column; gap: 7px; padding-bottom: 8px;"></div>
             </div>
 
-            <!-- Compact Sticky Bottom Question Action Controls -->
-            <div id="cbt-bottom-action-bar" style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 6px; border-top: 1px solid var(--border); padding: 7px 0 max(4px, env(safe-area-inset-bottom, 0px)); margin-top: 4px; flex-shrink: 0; background: var(--surface);">
-              <div style="display: flex; gap: 5px; flex-wrap: wrap;">
-                <button type="button" class="btn btn-secondary btn-sm" onclick="cbtMarkForReviewAndNext()" style="border-color: #7c3aed; color: #7c3aed; padding: 5px 10px; font-size: 11.5px; min-height: 32px;"><i class="fa-solid fa-bookmark"></i> Review</button>
-                <button type="button" class="btn btn-secondary btn-sm" onclick="cbtClearResponse()" style="padding: 5px 10px; font-size: 11.5px; min-height: 32px;"><i class="fa-solid fa-eraser"></i> Clear</button>
+            <!-- Clean Responsive Bottom Question Action Bar -->
+            <div id="cbt-bottom-action-bar" class="rp-cbt-bottom-bar">
+              <div class="rp-cbt-bar-secondary">
+                <button type="button" class="btn btn-secondary btn-sm rp-cbt-btn-review" onclick="cbtMarkForReviewAndNext()"><i class="fa-solid fa-bookmark"></i> <span>Mark Review</span></button>
+                <button type="button" class="btn btn-secondary btn-sm rp-cbt-btn-clear" onclick="cbtClearResponse()"><i class="fa-solid fa-eraser"></i> <span>Clear</span></button>
+                <button type="button" id="cbt-submit-section-btn" class="btn btn-warning btn-sm rp-cbt-btn-sec-submit" onclick="submitCurrentCbtSection()" style="display: none;" title="Submit current locked section and move to the next section"><i class="fa-solid fa-forward-step"></i> <span>Submit Section</span></button>
               </div>
-              <div style="display: flex; gap: 5px; flex-wrap: wrap;">
-                <button type="button" class="btn btn-secondary btn-sm" onclick="cbtNavigatePrev()" style="padding: 5px 11px; font-size: 11.5px; min-height: 32px;">‹ Prev</button>
-                <button type="button" class="btn btn-primary btn-sm" onclick="cbtSaveAndNext()" style="padding: 5px 14px; font-size: 11.5px; min-height: 32px;">Save &amp; Next ›</button>
-                <button type="button" id="cbt-submit-section-btn" class="btn btn-warning btn-sm" onclick="submitCurrentCbtSection()" style="display: none; background: linear-gradient(135deg, #f59e0b, #ea580c); color: #ffffff; border: none; font-weight: 800; padding: 5px 12px; font-size: 11.5px; min-height: 32px;" title="Submit current locked section and move to the next section"><i class="fa-solid fa-forward-step"></i> Submit Section →</button>
-                <button type="button" class="btn btn-success btn-sm" onclick="submitCbtExam()" style="padding: 5px 12px; font-size: 11.5px; min-height: 32px;"><i class="fa-solid fa-paper-plane"></i> Submit</button>
+              <div class="rp-cbt-bar-primary">
+                <button type="button" class="btn btn-secondary btn-sm rp-cbt-btn-prev" onclick="cbtNavigatePrev()"><i class="fa-solid fa-chevron-left"></i> <span>Prev</span></button>
+                <button type="button" class="btn btn-primary btn-sm rp-cbt-btn-next" onclick="cbtSaveAndNext()"><span>Save &amp; Next</span> <i class="fa-solid fa-chevron-right"></i></button>
+                <button type="button" class="btn btn-success btn-sm rp-cbt-btn-submit" onclick="submitCbtExam()"><i class="fa-solid fa-paper-plane"></i> <span>Submit</span></button>
               </div>
             </div>
           </div>
 
-          <!-- Collapsible Right Testbook Question Palette -->
-          <div id="cbt-palette-aside" class="cbt-palette-aside" style="flex: 0 0 245px; width: 245px; background: var(--background); padding: 10px 12px; display: flex; flex-direction: column; justify-content: space-between;">
-            <div style="min-height: 0; display: flex; flex-direction: column; flex: 1;">
-              <div style="display: flex; align-items: center; justify-content: space-between; gap: 8px; padding-bottom: 8px; border-bottom: 1px solid var(--border); margin-bottom: 8px;">
-                <div style="display: flex; align-items: center; gap: 7px; min-width: 0;">
-                  <i class="fa-solid fa-user-check" style="color: var(--primary);"></i>
-                  <div id="cbt-candidate-name" style="font-weight: 800; font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">Candidate</div>
+          <!-- Collapsible Right Question Palette Drawer -->
+          <div id="cbt-palette-aside" class="cbt-palette-aside">
+            <div class="rp-cbt-palette-inner">
+              <div class="rp-cbt-palette-head">
+                <div style="display: flex; align-items: center; gap: 7px; min-width: 0; flex: 1;">
+                  <i class="fa-solid fa-user-check" style="color: var(--primary); flex-shrink: 0;"></i>
+                  <div id="cbt-candidate-name" style="font-weight: 800; font-size: 12.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">Candidate</div>
                 </div>
-                <button type="button" class="btn btn-secondary btn-sm" style="padding: 2px 7px; min-height: 24px; font-size: 10.5px;" onclick="window.toggleCbtPaletteDrawer(false)" title="Hide Palette">✕</button>
+                <button type="button" class="btn btn-secondary btn-sm" style="padding: 3px 9px; min-height: 26px; font-size: 11px; flex-shrink: 0;" onclick="window.toggleCbtPaletteDrawer(false)" title="Hide Palette">✕</button>
               </div>
 
               <!-- Compact Palette Status Legend -->
-              <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 5px; font-size: 10.5px; margin-bottom: 8px; padding-bottom: 8px; border-bottom: 1px solid var(--border);">
-                <div style="display:flex; align-items:center; gap:5px;"><span id="cbt-count-answered" style="background:#10b981; color:#fff; width:19px; height:19px; border-radius:4px; display:inline-flex; align-items:center; justify-content:center; font-weight:700; font-size:10px;">0</span> Ans</div>
-                <div style="display:flex; align-items:center; gap:5px;"><span id="cbt-count-not-answered" style="background:#ef4444; color:#fff; width:19px; height:19px; border-radius:4px; display:inline-flex; align-items:center; justify-content:center; font-weight:700; font-size:10px;">0</span> Skip</div>
-                <div style="display:flex; align-items:center; gap:5px;"><span id="cbt-count-not-visited" style="background:#94a3b8; color:#fff; width:19px; height:19px; border-radius:4px; display:inline-flex; align-items:center; justify-content:center; font-weight:700; font-size:10px;">0</span> Unseen</div>
-                <div style="display:flex; align-items:center; gap:5px;"><span id="cbt-count-review" style="background:#7c3aed; color:#fff; width:19px; height:19px; border-radius:50%; display:inline-flex; align-items:center; justify-content:center; font-weight:700; font-size:10px;">0</span> Review</div>
+              <div class="rp-cbt-palette-legend">
+                <div class="rp-cbt-legend-item"><span id="cbt-count-answered" class="rp-cbt-legend-dot" style="background:#10b981;">0</span> <span>Answered</span></div>
+                <div class="rp-cbt-legend-item"><span id="cbt-count-not-answered" class="rp-cbt-legend-dot" style="background:#ef4444;">0</span> <span>Skipped</span></div>
+                <div class="rp-cbt-legend-item"><span id="cbt-count-not-visited" class="rp-cbt-legend-dot" style="background:#94a3b8;">0</span> <span>Unseen</span></div>
+                <div class="rp-cbt-legend-item"><span id="cbt-count-review" class="rp-cbt-legend-dot" style="background:#7c3aed; border-radius: 50%;">0</span> <span>Review</span></div>
               </div>
 
-              <div style="font-weight: 700; font-size: 11px; margin-bottom: 6px; color: var(--secondary);">Question Palette:</div>
-              <div id="cbt-palette-grid" style="display: grid; grid-template-columns: repeat(auto-fill, minmax(34px, 1fr)); gap: 5px; flex: 1; overflow-y: auto; padding: 2px; align-content: start;"></div>
+              <div class="rp-cbt-palette-title">Question Palette</div>
+              <div id="cbt-palette-grid" class="rp-cbt-palette-grid"></div>
             </div>
           </div>
         </div>

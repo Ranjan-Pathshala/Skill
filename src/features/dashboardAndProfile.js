@@ -516,7 +516,7 @@ export async function confirmProfileUpdateWithOtp() {
           syncUnverifiedEmailPortalLockUI(false);
           toggleProfileCard();
           renderGlobalWatermark();
-          showToast(res.message || '✅ Email & Mobile (WhatsApp) verified and profile updated in Google Sheets!');
+          showToast(res.message || '✅ Email & Mobile (WhatsApp) verified and profile updated!');
         } else {
           showToast((res && res.message) || '❌ Invalid or expired 6-digit OTP code(s). Profile was NOT updated.');
         }
@@ -573,7 +573,7 @@ export function saveUserDailyPracticeGoal(customVal) {
         }, true);
         syncUserCloudStateToBackend({ dailyGoalTarget: val }, true);
       }
-      showToast(`🎯 Daily Practice Goal updated to ${val} words & saved to Google Sheet!`);
+      showToast(`🎯 Daily Practice Goal updated to ${val} words & saved!`);
     }
 
 export function computeUserPracticeStreakAndStats() {
@@ -1370,12 +1370,80 @@ export function renderDashboardCustomBanner() {
       }
     }
 
-export function classifyLeaderboardCategory(examNameRaw) {
-      const exam = String(examNameRaw || '').toLowerCase();
-      if (exam.includes('cbt')) return 'cbt';
-      if (exam.includes('learning')) return 'learning';
-      if (exam.includes('pitman')) return 'pitman';
-      if (exam.includes('audio') || exam.includes('transcription') || exam.includes('dictation') || exam.includes('steno')) return 'audio';
+export function classifyLeaderboardCategory(recordOrExamName) {
+      const isObj = recordOrExamName && typeof recordOrExamName === 'object';
+      const rec = isObj ? recordOrExamName : null;
+      const exam = String(isObj ? (rec.ExamName || rec.examName || rec.Title || rec.title || '') : (recordOrExamName || '')).toLowerCase().trim();
+      const explicitRaw = isObj
+        ? [
+            rec.ExamCategory, rec.examCategory,
+            rec.TestType, rec.testType,
+            rec.TabType, rec.tabType,
+            rec.sourceType, rec.SourceType,
+            rec.Type, rec.type,
+            rec.Category, rec.category,
+            rec.ExamRuleKey, rec.examRuleKey,
+            rec.evaluationRules && rec.evaluationRules.tabType
+          ].filter(Boolean).map(v => String(v).toLowerCase().trim()).join(' | ')
+        : '';
+
+      if (isObj && (rec.isCbtExam || rec.IsCbtExam)) return 'cbt';
+      if (/\bcbt\b|cbttest|computer[\s-]*based|mcq\s*exam/.test(explicitRaw)) return 'cbt';
+      if (/pitman|shorthand\s*book|book\s*exercise/.test(explicitRaw)) return 'pitman';
+      if (/learningtyping|learning\s*typing|learning\s*exercise|touch[\s-]*typing|finger\s*guide/.test(explicitRaw)) return 'learning';
+      if (/\baudio\b|dictation|transcription|\bsteno\b/.test(explicitRaw)) return 'audio';
+      if (/typingtest|skill\s*typing|\btyping\b/.test(explicitRaw)) return 'typing';
+
+      // Explicit keyword check on ExamName (order matters: specific before generic)
+      if (/\bcbt\b|cbttest|mcq\s*test|objective\s*test/.test(exam)) return 'cbt';
+      if (/pitman|shorthand\s*exercise|plate\s*test/.test(exam)) return 'pitman';
+      if (/learning\s*exercise|learning\s*typing|learning\s*material|touch[\s-]*typing|10[\s-]*finger|finger\s*drill/.test(exam)) return 'learning';
+      if (/\baudio\b|dictation|transcription|\bsteno\b|shorthand\s*test|\b\d{2,3}\s*wpm\b/.test(exam)) return 'audio';
+      if (/typing\s*test|skill\s*typing|typing\s*passage|typing\s*exam/.test(exam)) return 'typing';
+
+      // Cross-reference uploaded materials & scheduled live tests by title or ID when ExamName has no explicit prefix
+      const cleanExamTitle = exam
+        .replace(/^(live\s*test|audio\s*test|pitman\s*test|typing\s*test)\s*[:·\-–—]\s*/i, '')
+        .replace(/\s*\[[^\]]*\]\s*$/g, '')
+        .trim();
+      const recMatId = isObj ? String(rec.MaterialID || rec.materialId || '').trim() : '';
+      const recLtId = isObj ? String(rec.LiveTestID || rec.liveTestId || '').trim() : '';
+
+      const mapRawType = (rawT) => {
+        const t = String(rawT || '').toLowerCase().replace(/[-_\s]/g, '');
+        if (t === 'cbttest' || t === 'cbt') return 'cbt';
+        if (t === 'pitman') return 'pitman';
+        if (t === 'learningtyping' || t === 'learning') return 'learning';
+        if (t === 'audio' || t === 'dictation' || t === 'steno') return 'audio';
+        if (t === 'typingtest' || t === 'typing') return 'typing';
+        return '';
+      };
+
+      try {
+        if (recLtId || cleanExamTitle) {
+          const ltList = typeof window.getScheduledLiveTestsList === 'function' ? window.getScheduledLiveTestsList() : [];
+          const ltHit = ltList.find(lt =>
+            (recLtId && String(lt.id || '') === recLtId) ||
+            (cleanExamTitle && String(lt.title || '').toLowerCase().trim() === cleanExamTitle)
+          );
+          if (ltHit) {
+            const mapped = mapRawType(ltHit.category || ltHit.type);
+            if (mapped) return mapped;
+          }
+        }
+        const mats = Array.isArray(portalState.materialsData) ? portalState.materialsData : [];
+        if (mats.length > 0 && (recMatId || cleanExamTitle)) {
+          const matHit = mats.find(m =>
+            (recMatId && String(m.ID || m.id || '') === recMatId) ||
+            (cleanExamTitle && String(m.Title || m.title || '').toLowerCase().trim() === cleanExamTitle)
+          );
+          if (matHit) {
+            const mapped = mapRawType(matHit.Type || matHit.type);
+            if (mapped) return mapped;
+          }
+        }
+      } catch (_lookupErr) {}
+
       return 'typing';
     }
 
@@ -1527,7 +1595,7 @@ export function renderUserDashboardLeaderboards() {
       });
 
       const categoryTopperCardsHtml = visibleCatDefs.map(cd => {
-        const catPool = buildGlobalUniqueUserRankings(activeList.filter(h => classifyLeaderboardCategory(h.ExamName) === cd.key));
+        const catPool = buildGlobalUniqueUserRankings(activeList.filter(h => classifyLeaderboardCategory(h) === cd.key));
         const topEntry = catPool[0];
         const myIdx = portalState.currentUser
           ? catPool.findIndex(item =>
@@ -1647,7 +1715,7 @@ export function renderTodayFullLeaderboardModalTable(category = 'ALL', btn = nul
       let filteredList = filterHistoryByTimeframe(baseHistory, currentModalLbTimeframe);
 
       if (category !== 'ALL') {
-        filteredList = filteredList.filter(h => classifyLeaderboardCategory(h.ExamName) === category);
+        filteredList = filteredList.filter(h => classifyLeaderboardCategory(h) === category);
       }
 
       const sorted = buildGlobalUniqueUserRankings(filteredList);
@@ -1681,7 +1749,7 @@ export function renderTodayFullLeaderboardModalTable(category = 'ALL', btn = nul
 
       let rowsHtml = sorted.map((h, idx) => {
         const rank = idx + 1;
-        const catType = classifyLeaderboardCategory(h.ExamName);
+        const catType = classifyLeaderboardCategory(h);
         let catBadge = '<span style="background:rgba(79,70,229,0.14); color:#4f46e5; padding:2px 8px; border-radius:12px; font-weight:800; font-size:10px;">TYPING</span>';
         if (catType === 'pitman') catBadge = '<span style="background:rgba(16,185,129,0.14); color:#059669; padding:2px 8px; border-radius:12px; font-weight:800; font-size:10px;">PITMAN</span>';
         else if (catType === 'audio') catBadge = '<span style="background:rgba(245,158,11,0.15); color:#d97706; padding:2px 8px; border-radius:12px; font-weight:800; font-size:10px;">AUDIO</span>';
@@ -1693,18 +1761,19 @@ export function renderTodayFullLeaderboardModalTable(category = 'ALL', btn = nul
         return `
           <tr style="${isMe ? 'background: rgba(79,70,229,0.1); font-weight: 700;' : ''}">
             <td><strong>${medal}</strong></td>
-            <td>${h.UserName || 'Student'} ${isMe ? '<span style="background:var(--primary); color:#fff; padding:1px 6px; border-radius:8px; font-size:10px; margin-left:4px;">YOU</span>' : ''}</td>
+            <td>${escapeHtml(h.UserName || 'Student')} ${isMe ? '<span style="background:var(--primary); color:#fff; padding:1px 6px; border-radius:8px; font-size:10px; margin-left:4px;">YOU</span>' : ''}</td>
             <td>${catBadge}</td>
-            <td>${cleanLeaderboardExamTitle(h.ExamName)}</td>
-            <td style="color:#16a34a; font-weight:800;">${h.AccuracyPercentage || 0}%</td>
-            <td style="color:var(--primary); font-weight:800;">${catType === 'cbt' ? '-' : (h.NetSpeed || 0) + ' WPM'}</td>
-            <td>${h.MarksObtained || '-'}</td>
+            <td>${escapeHtml(cleanLeaderboardExamTitle(h.ExamName))}</td>
+            <td style="color:#16a34a; font-weight:800;">${escapeHtml(h.AccuracyPercentage || 0)}%</td>
+            <td style="color:var(--primary); font-weight:800;">${catType === 'cbt' ? '-' : escapeHtml(h.NetSpeed || 0) + ' WPM'}</td>
+            <td>${escapeHtml(h.MarksObtained || '-')}</td>
           </tr>
         `;
       }).join('');
 
       wrapEl.innerHTML = `
-        <table border="1" borderColor="var(--border)" cellpadding="9" style="width:100%; border-collapse:collapse; font-size:12px;">
+        <div class="table-container">
+        <table border="1" borderColor="var(--border)" cellpadding="9" style="width:100%; min-width:620px; border-collapse:collapse; font-size:12px;">
           <thead style="background: var(--background);">
             <tr>
               <th>Rank</th>
@@ -1718,6 +1787,7 @@ export function renderTodayFullLeaderboardModalTable(category = 'ALL', btn = nul
           </thead>
           <tbody>${rowsHtml}</tbody>
         </table>
+        </div>
       `;
     }
 
@@ -2360,9 +2430,10 @@ export async function renderHelpAdminContacts(forceServerFetch = false) {
         const dispMob = escapeHtml(c.mobile);
         const dispDesig = escapeHtml(c.monitorDesignation);
         const dispDept = escapeHtml(c.department);
-        const rawEmail = escapeHtml(String(c.email || '').replace(/\\/g, '\\\\').replace(/'/g, "\\'"));
-        const rawMob = escapeHtml(String(c.mobile || '').replace(/\\/g, '\\\\').replace(/'/g, "\\'"));
-        const rawName = escapeHtml(String(c.name || '').replace(/\\/g, '\\\\').replace(/'/g, "\\'"));
+        const escJsArg = (v) => escapeHtml(String(v ?? '').replace(/\\/g, '\\\\').replace(/'/g, "\\'").replace(/\r/g, '\\r').replace(/\n/g, '\\n'));
+        const rawEmail = escJsArg(c.email || '');
+        const rawMob = escJsArg(c.mobile || '');
+        const rawName = escJsArg(c.name || '');
         const cleanDigits = String(c.mobile || '').replace(/[^0-9]/g, '');
 
         const card = document.createElement('div');
@@ -2390,17 +2461,38 @@ export async function renderHelpAdminContacts(forceServerFetch = false) {
               </div>
             </div>
           </div>
-          <div style="display: flex; gap: 6px; flex-wrap: wrap;">
-            ${c.email !== '-' ? `<a href="mailto:${dispEmail}" class="btn btn-sm btn-secondary" style="flex: 1; text-decoration: none; font-size: 11px; padding: 6px 8px;">Email</a>` : ''}
-            ${cleanDigits.length >= 10 ? `<a href="tel:${cleanDigits.slice(-10)}" class="btn btn-sm btn-secondary" style="flex: 1; text-decoration: none; font-size: 11px; padding: 6px 8px;">Call</a>` : ''}
-            ${cleanDigits.length >= 10 ? `<a href="https://wa.me/91${cleanDigits.slice(-10)}" target="_blank" rel="noopener noreferrer" class="btn btn-sm btn-success" style="flex: 1; text-decoration: none; font-size: 11px; padding: 6px 8px;">WhatsApp</a>` : ''}
-            <button type="button" class="btn btn-sm btn-primary" style="flex: 1; font-size: 11px; padding: 6px 8px;" onclick="window.prefillHelpFeedbackTemplate('General Query', 'Dear ${rawName}, I need assistance regarding: ');">Message</button>
+          <div class="rp-contact-actions-row">
+            ${c.email !== '-' ? `<a href="mailto:${dispEmail}" class="btn btn-sm btn-secondary" style="text-decoration: none; font-size: 11px; padding: 6px 8px;">Email</a>` : ''}
+            ${cleanDigits.length >= 10 ? `<a href="tel:${cleanDigits.slice(-10)}" class="btn btn-sm btn-secondary" style="text-decoration: none; font-size: 11px; padding: 6px 8px;">Call</a>` : ''}
+            ${cleanDigits.length >= 10 ? `<a href="https://wa.me/91${cleanDigits.slice(-10)}" target="_blank" rel="noopener noreferrer" class="btn btn-sm btn-success" style="text-decoration: none; font-size: 11px; padding: 6px 8px;">WhatsApp</a>` : ''}
+            <button type="button" class="btn btn-sm btn-primary" style="font-size: 11px; padding: 6px 8px;" onclick="window.prefillHelpFeedbackTemplate('General Query', 'Dear ${rawName}, I need assistance regarding: ');">Message</button>
           </div>
         `;
         return card;
       };
 
+      const readPersistedContactsCache = () => {
+        try {
+          const uid = portalState.currentUser ? String(portalState.currentUser.userId || portalState.currentUser.email || '').trim().toLowerCase() : 'guest';
+          const raw = sessionStorage.getItem(`rp_help_contacts_cache_v1::${uid}`);
+          const parsed = raw ? JSON.parse(raw) : null;
+          return Array.isArray(parsed) && parsed.length > 0 ? parsed : null;
+        } catch (_e) {
+          return null;
+        }
+      };
+
+      const writePersistedContactsCache = (list) => {
+        try {
+          if (!Array.isArray(list) || list.length === 0) return;
+          const uid = portalState.currentUser ? String(portalState.currentUser.userId || portalState.currentUser.email || '').trim().toLowerCase() : 'guest';
+          sessionStorage.setItem(`rp_help_contacts_cache_v1::${uid}`, JSON.stringify(list));
+        } catch (_e) {}
+      };
+
       const renderCards = (allContacts) => {
+        const liveContainer = document.getElementById('help-admin-contacts-list');
+        if (!liveContainer) return;
         let contacts = Array.isArray(allContacts) ? [...allContacts] : [];
 
         if (_activeHelpContactRoleFilter !== 'ALL') {
@@ -2411,93 +2503,162 @@ export async function renderHelpAdminContacts(forceServerFetch = false) {
           }
         }
 
+        delete liveContainer.dataset.renderedSig;
+        delete liveContainer.dataset.renderedCount;
+        delete liveContainer.dataset.renderedFirstKey;
+
         if (contacts.length === 0) {
-          container.innerHTML = `
+          liveContainer.innerHTML = `
             <div class="inline-data-load-status done" data-end-of-list="true" style="grid-column: 1 / -1;">
               <i class="fa-solid fa-circle-info" style="color:var(--primary);"></i>
-              <span>${allContacts.length === 0 ? 'No official contacts found yet. No more data.' : 'No matching contacts for this filter. No more data.'}</span>
+              <span>${allContacts.length === 0 ? 'No official contacts found yet.' : 'No matching contacts for this role filter.'}</span>
             </div>`;
           return;
         }
 
-        streamRenderCardsToContainer(container, contacts, (c) => buildContactCardEl(c), 1);
+        const frag = document.createDocumentFragment();
+        contacts.forEach((c) => {
+          try {
+            const cardEl = buildContactCardEl(c);
+            if (cardEl) frag.appendChild(cardEl);
+          } catch (_cardErr) {}
+        });
+        liveContainer.replaceChildren(frag);
       };
 
-      // Use already-fetched server data only when filtering/searching without forceServerFetch
-      if (!forceServerFetch && Array.isArray(window._serverOfficialContactsCache) && window._serverOfficialContactsCache.length > 0) {
-        renderCards(window._serverOfficialContactsCache);
-        return;
-      }
+      const existingCache = (Array.isArray(window._serverOfficialContactsCache) && window._serverOfficialContactsCache.length > 0)
+        ? window._serverOfficialContactsCache
+        : readPersistedContactsCache();
 
-      // Immediately render locally synced contacts if available so Monitors/Admins/Superadmins see instant data
-      const localBaseline = buildMergedContactsList([], null);
-      if (localBaseline.length > 0) {
-        renderCards(localBaseline);
-      } else {
-        container.innerHTML = `
-          <div class="inline-data-load-status loading" style="grid-column: 1 / -1;">
-            <span class="mini-spin"></span>
-            <span>Loading official contacts...</span>
-          </div>
-        `;
-      }
-
-      if (_isFetchingHelpContacts) return;
-      _isFetchingHelpContacts = true;
-      try {
-        const curUid = portalState.currentUser ? String(portalState.currentUser.userId || '').trim() : '';
-        const assignedBatches = (portalState.currentUser && typeof getUserAssignedBatchesList === 'function')
-          ? getUserAssignedBatchesList(curUid, portalState.currentUser.batch || portalState.currentUser.Batch || '')
-          : [];
-        const monBatches = (curUid && typeof getUserMonitorBatchesList === 'function')
-          ? getUserMonitorBatchesList(curUid)
-          : [];
-        const allUserBatches = Array.from(new Set([...assignedBatches, ...monBatches].filter(Boolean)));
-        // Send primary batch or compact comma-list so long multi-batch strings never break backend parsing
-        const myBatchQuery = allUserBatches.slice(0, 6).join(', ');
-
-        const res = await apiCall('getHelpContacts', {
-          userId: curUid,
-          userBatch: myBatchQuery
-        }, true);
-
-        if (res && res.success) {
-          const mergedContacts = buildMergedContactsList(res.adminContacts || [], res.batchMonitors || res.batchMonitorsMap || null);
-          window._serverOfficialContactsCache = mergedContacts;
-          renderCards(mergedContacts);
-        } else {
-          const fallbackContacts = buildMergedContactsList([], null);
-          if (fallbackContacts.length > 0) {
-            window._serverOfficialContactsCache = fallbackContacts;
-            renderCards(fallbackContacts);
-          } else {
-            window._serverOfficialContactsCache = null;
-            container.innerHTML = `
-              <div class="inline-data-load-status" style="grid-column: 1 / -1;">
-                <i class="fa-solid fa-triangle-exclamation" style="color: #d97706;"></i>
-                <span>Could not load official contacts from server. Click Refresh Help Desk to retry.</span>
-              </div>
-            `;
-          }
+      if (existingCache && existingCache.length > 0) {
+        window._serverOfficialContactsCache = existingCache;
+        renderCards(existingCache);
+        if (!forceServerFetch) {
+          return;
         }
-      } catch (e) {
-        const fallbackContacts = buildMergedContactsList([], null);
-        if (fallbackContacts.length > 0) {
-          window._serverOfficialContactsCache = fallbackContacts;
-          renderCards(fallbackContacts);
-        } else {
-          window._serverOfficialContactsCache = null;
+      } else {
+        const localBaseline = buildMergedContactsList([], null);
+        if (localBaseline.length > 0) {
+          renderCards(localBaseline);
+        } else if (!_isFetchingHelpContacts) {
+          delete container.dataset.renderedSig;
           container.innerHTML = `
-            <div class="inline-data-load-status" style="grid-column: 1 / -1;">
-              <i class="fa-solid fa-triangle-exclamation" style="color: #dc2626;"></i>
-              <span>Unable to reach server for official contacts. Click Refresh Help Desk to retry.</span>
+            <div class="inline-data-load-status loading" style="grid-column: 1 / -1;">
+              <span class="mini-spin"></span>
+              <span>Loading official contacts...</span>
             </div>
           `;
         }
-      } finally {
-        _isFetchingHelpContacts = false;
-        renderWebsiteTelegramChannelBanner();
       }
+
+      if (_isFetchingHelpContacts && window._helpContactsFetchPromise) {
+        try {
+          const sharedList = await window._helpContactsFetchPromise;
+          if (Array.isArray(sharedList) && sharedList.length > 0) {
+            renderCards(sharedList);
+          } else if (Array.isArray(window._serverOfficialContactsCache) && window._serverOfficialContactsCache.length > 0) {
+            renderCards(window._serverOfficialContactsCache);
+          }
+        } catch (_e) {}
+        return;
+      }
+
+      _isFetchingHelpContacts = true;
+      window._helpContactsFetchPromise = (async () => {
+        try {
+          const curUid = portalState.currentUser ? String(portalState.currentUser.userId || '').trim() : '';
+          const assignedBatches = (portalState.currentUser && typeof getUserAssignedBatchesList === 'function')
+            ? getUserAssignedBatchesList(curUid, portalState.currentUser.batch || portalState.currentUser.Batch || '')
+            : [];
+          const monBatches = (curUid && typeof getUserMonitorBatchesList === 'function')
+            ? getUserMonitorBatchesList(curUid)
+            : [];
+          const allUserBatches = Array.from(new Set([...assignedBatches, ...monBatches].filter(Boolean)));
+          const myBatchQuery = allUserBatches.slice(0, 6).join(', ');
+
+          let res = await apiCall('getHelpContacts', {
+            userId: curUid,
+            userBatch: myBatchQuery
+          }, true);
+          if (!res || !res.success) {
+            await new Promise((r) => setTimeout(r, 700));
+            res = await apiCall('getHelpContacts', {
+              userId: curUid,
+              userBatch: myBatchQuery
+            }, true);
+          }
+
+          if (res && res.success) {
+            const mergedContacts = buildMergedContactsList(res.adminContacts || [], res.batchMonitors || res.batchMonitorsMap || null);
+            if (mergedContacts.length > 0) {
+              window._serverOfficialContactsCache = mergedContacts;
+              writePersistedContactsCache(mergedContacts);
+              renderCards(mergedContacts);
+              return mergedContacts;
+            }
+            // If server returned empty transiently, retain previous good cache instead of wiping the directory
+            if (Array.isArray(window._serverOfficialContactsCache) && window._serverOfficialContactsCache.length > 0) {
+              renderCards(window._serverOfficialContactsCache);
+              return window._serverOfficialContactsCache;
+            }
+            renderCards([]);
+            return [];
+          }
+
+          if (Array.isArray(window._serverOfficialContactsCache) && window._serverOfficialContactsCache.length > 0) {
+            renderCards(window._serverOfficialContactsCache);
+            return window._serverOfficialContactsCache;
+          }
+          const fallbackContacts = buildMergedContactsList([], null);
+          if (fallbackContacts.length > 0) {
+            window._serverOfficialContactsCache = fallbackContacts;
+            writePersistedContactsCache(fallbackContacts);
+            renderCards(fallbackContacts);
+            return fallbackContacts;
+          }
+          const liveContainer = document.getElementById('help-admin-contacts-list');
+          if (liveContainer) {
+            delete liveContainer.dataset.renderedSig;
+            liveContainer.innerHTML = `
+              <div class="inline-data-load-status" style="grid-column: 1 / -1;">
+                <i class="fa-solid fa-triangle-exclamation" style="color: #d97706;"></i>
+                <span>Could not load official contacts right now.</span>
+                <button type="button" class="btn btn-sm btn-primary" style="margin-left:8px;" onclick="renderHelpAdminContacts(true)">Retry</button>
+              </div>
+            `;
+          }
+          return [];
+        } catch (_err) {
+          if (Array.isArray(window._serverOfficialContactsCache) && window._serverOfficialContactsCache.length > 0) {
+            renderCards(window._serverOfficialContactsCache);
+            return window._serverOfficialContactsCache;
+          }
+          const fallbackContacts = buildMergedContactsList([], null);
+          if (fallbackContacts.length > 0) {
+            window._serverOfficialContactsCache = fallbackContacts;
+            writePersistedContactsCache(fallbackContacts);
+            renderCards(fallbackContacts);
+            return fallbackContacts;
+          }
+          const liveContainer = document.getElementById('help-admin-contacts-list');
+          if (liveContainer) {
+            delete liveContainer.dataset.renderedSig;
+            liveContainer.innerHTML = `
+              <div class="inline-data-load-status" style="grid-column: 1 / -1;">
+                <i class="fa-solid fa-triangle-exclamation" style="color: #dc2626;"></i>
+                <span>Unable to load official contacts right now.</span>
+                <button type="button" class="btn btn-sm btn-primary" style="margin-left:8px;" onclick="renderHelpAdminContacts(true)">Retry</button>
+              </div>
+            `;
+          }
+          return [];
+        } finally {
+          _isFetchingHelpContacts = false;
+          window._helpContactsFetchPromise = null;
+          renderWebsiteTelegramChannelBanner();
+        }
+      })();
+      await window._helpContactsFetchPromise;
     }
 
 export function renderWebsiteTelegramChannelBanner() {
@@ -2677,7 +2838,7 @@ export function streamRenderCardsToContainer(container, items, buildCardElementF
 
       const safeItems = Array.isArray(items) ? items : [];
       // Compact O(1) fingerprint so 2,000+ Word Outlines never block the main thread building huge joined strings
-      const pickKey = (it, idx) => String(it?.ID || it?.id || it?.Title || it?.title || idx);
+      const pickKey = (it, idx) => String(it?.ID || it?.id || it?.userId || it?.UserID || it?.Title || it?.title || it?.name || it?.Name || it?.email || idx);
       const len = safeItems.length;
       let newSig = '';
       if (len > 0) {
@@ -2725,8 +2886,11 @@ export function streamRenderCardsToContainer(container, items, buildCardElementF
         return;
       }
 
-      // Anti-flicker #1: If exact same list is already rendered, keep DOM completely untouched!
-      if (prevSig && prevSig === newSig && prevCount >= safeItems.length && container.children.length > 0) {
+      // Anti-flicker #1: Only skip re-render if real rendered cards (excluding loading/status banners) match exact list!
+      const renderedCardNodesCount = Array.from(container.children).filter(
+        (ch) => !ch.classList.contains('inline-data-load-status')
+      ).length;
+      if (prevSig && prevSig === newSig && prevCount >= safeItems.length && renderedCardNodesCount >= safeItems.length) {
         const existingStatus = container.querySelector('.inline-data-load-status');
         if (existingStatus && !window.isPortalDataLoading) {
           delete existingStatus.dataset.cardStreaming;
@@ -3065,8 +3229,9 @@ export function renderVideoReferences() {
         const card = document.createElement('div');
         card.className = 'card video-card';
         const thumbUrl = getThumbnailUrl(vid);
-        const safeUrl = String(vid.ContentOrUrl || '').replace(/'/g, "\\'");
-        const safeTitle = String(vid.Title || '').replace(/'/g, "\\'");
+        const escJsVal = (v) => escapeHtml(String(v ?? '').replace(/\\/g, '\\\\').replace(/'/g, "\\'").replace(/\r/g, '\\r').replace(/\n/g, '\\n'));
+        const safeUrl = escJsVal(vid.ContentOrUrl || '');
+        const safeTitle = escJsVal(vid.Title || '');
 
         card.innerHTML = `
           <div class="rp-thumb-frame">
@@ -3421,7 +3586,7 @@ export async function handleFeedbackSubmit() {
         });
 
         if (!res || !res.success) {
-          showToast((res && res.message) || 'Could not save feedback to Google Sheets. Please try again.');
+          showToast((res && res.message) || 'Could not save feedback. Please try again.');
           return;
         }
 
@@ -3525,10 +3690,25 @@ export async function loadUserFeedback(forceRefresh = false) {
         if (!forceRefresh && (Date.now() - _lastUserFeedbackCheckedAt) < 10000) {
           return;
         }
+      } else {
+        const fallbackNow = getSyncedFallbackFeedback();
+        if (fallbackNow.length > 0) {
+          renderFeedbackList(fallbackNow);
+        } else {
+          container.innerHTML = `
+            <div class="inline-data-load-status loading">
+              <span class="mini-spin"></span>
+              <span>Loading your support tickets...</span>
+            </div>`;
+        }
       }
 
       try {
-        const res = await apiCall('getFeedbackHistory', { userId: curUid }, true);
+        let res = await apiCall('getFeedbackHistory', { userId: curUid }, true);
+        if (!res || !res.success) {
+          await new Promise((r) => setTimeout(r, 700));
+          res = await apiCall('getFeedbackHistory', { userId: curUid }, true);
+        }
         const serverList = (res && res.success)
           ? (Array.isArray(res.feedbackList) ? res.feedbackList : (Array.isArray(res.feedbacks) ? res.feedbacks : (Array.isArray(res.data) ? res.data : [])))
           : getSyncedFallbackFeedback();
@@ -3540,13 +3720,18 @@ export async function loadUserFeedback(forceRefresh = false) {
           _lastUserFeedbackSig = nextSig;
           renderFeedbackList(serverList);
         }
-      } catch (error) {
+      } catch (_error) {
         if (!hasCachedForUser) {
           const fallback = getSyncedFallbackFeedback();
           if (fallback.length > 0) {
             renderFeedbackList(fallback);
           } else {
-            container.innerHTML = '<p style="color: var(--danger); font-size: 13px;">Failed to load feedback history.</p>';
+            container.innerHTML = `
+              <div class="inline-data-load-status">
+                <i class="fa-solid fa-triangle-exclamation" style="color: var(--danger);"></i>
+                <span>Could not load support tickets right now.</span>
+                <button type="button" class="btn btn-sm btn-primary" style="margin-left:8px;" onclick="loadUserFeedback(true)">Retry</button>
+              </div>`;
           }
         }
       }

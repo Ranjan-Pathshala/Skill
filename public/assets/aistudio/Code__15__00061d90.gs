@@ -125,7 +125,6 @@ function rpClientApiBridge(action, payload) {
 // Write mutations acquire a script lock; read requests run lock-free in parallel!
 var WRITE_ACTIONS = {
   'signup': true,
-  'login': true,
   'logout': true,
   'forgetPassword': true,
   'verifyMfaOtp': true,
@@ -157,6 +156,7 @@ var WRITE_ACTIONS = {
   'syncUserCloudState': true,
   'createSpreadsheetBackup': true,
   'sendBatchDigestEmail': true,
+  'sendDailyCategoryTestReport': true,
   'setupDailyDigestTrigger': true,
   'archiveOldTestHistoryRows': true,
   'saveFeeInstallmentRecord': true,
@@ -201,6 +201,7 @@ var WRITE_ACTIONS = {
   'renameInstituteBatch': true,
   'saveWeeklyStudyPlanner': true,
   'dispatchLiveTestAutoReminder': true,
+  'publishLiveTestRankList': true,
   'saveWeeklyErrorTrend': true,
   'runTabularSheetMigration': true
 };
@@ -280,6 +281,7 @@ function dispatchPortalAction(action, payload) {
       'saveEvaluationRules': true,
       'createSpreadsheetBackup': true,
       'setupDailyDigestTrigger': true,
+      'sendDailyCategoryTestReport': true,
       'sendWeeklyReportToAll': true,
       'archiveOldTestHistoryRows': true,
       'saveFeeInstallmentRecord': true,
@@ -600,6 +602,9 @@ function dispatchPortalAction(action, payload) {
       case 'sendBatchDigestEmail':
         response = handleSendBatchDigestEmail(payload);
         break;
+      case 'sendDailyCategoryTestReport':
+        response = handleSendDailyCategoryTestReport(payload);
+        break;
       case 'setupDailyDigestTrigger':
         response = handleSetupDailyDigestTrigger(payload);
         break;
@@ -656,6 +661,9 @@ function dispatchPortalAction(action, payload) {
         break;
       case 'getAdminLiveTestRanks':
         response = handleGetAdminLiveTestRanks(payload);
+        break;
+      case 'publishLiveTestRankList':
+        response = handlePublishLiveTestRankList(payload);
         break;
       case 'updateOwnContactBeforeVerify':
         response = handleUpdateOwnContactBeforeVerify(payload);
@@ -731,6 +739,9 @@ function dispatchPortalAction(action, payload) {
         break;
       case 'setupMonthlyActivityArchivalTrigger':
         response = handleSetupMonthlyActivityArchivalTrigger(payload);
+        break;
+      case 'sendCommunityJoinInvites':
+        response = handleSendCommunityJoinInvites(payload);
         break;
       default:
         response = { success: false, message: 'Invalid Server Action.' };
@@ -1135,7 +1146,7 @@ function parseTelegramConfigSettings(settingsData) {
   };
 }
 
-function resolveTelegramTargetsForBatch_(tgCfg, targetBatchRaw) {
+function resolveTelegramTargetsForBatch_(tgCfg, targetBatchRaw, strictBatchOnly) {
   var targets = [];
   var seenChat = {};
   var addTarget = function(chatId, link, label) {
@@ -1156,7 +1167,7 @@ function resolveTelegramTargetsForBatch_(tgCfg, targetBatchRaw) {
     if (tgCfg.chatId || tgCfg.channelLink) {
       addTarget(tgCfg.chatId, tgCfg.channelLink, 'Common Channel');
     }
-    if (lowBatch === 'all_with_batches' || (!targets.length && batchChannels.length > 0)) {
+    if (!strictBatchOnly && (lowBatch === 'all_with_batches' || (!targets.length && batchChannels.length > 0))) {
       for (var i = 0; i < batchChannels.length; i++) {
         if (batchChannels[i].enabled !== false) {
           addTarget(batchChannels[i].chatId, batchChannels[i].channelLink, batchChannels[i].batchName);
@@ -1173,8 +1184,8 @@ function resolveTelegramTargetsForBatch_(tgCfg, targetBatchRaw) {
         addTarget(bc.chatId, bc.channelLink, bc.batchName);
       }
     }
-    // Always fall back to Common Channel if the targeted batch has no dedicated channel configured
-    if (targets.length === 0 && (tgCfg.chatId || tgCfg.channelLink)) {
+    // Only fall back to Common Channel when strictBatchOnly is NOT requested
+    if (!strictBatchOnly && targets.length === 0 && (tgCfg.chatId || tgCfg.channelLink)) {
       addTarget(tgCfg.chatId, tgCfg.channelLink, 'Common Channel');
     }
   }
@@ -2236,7 +2247,7 @@ function handleSaveWeeklyStudyPlanner(payload) {
   return {
     success: true,
     weeklyStudyPlanner: readUserStudyPlannerTabular(uid) || planner,
-    message: 'Weekly study planner saved to Google Sheet.'
+    message: 'Weekly study planner saved successfully.'
   };
 }
 
@@ -3861,7 +3872,7 @@ function handleSignup(payload) {
     whatsappDispatched: Boolean(waSignupInfo.webhookDispatched),
     emailSent: emailSent,
     message: !emailSent
-      ? ('Account staged for ' + email + ', but the server could not send the OTP email (check Google Apps Script MailApp quota/authorization). Please try Resend OTP.')
+      ? ('Account staged for ' + email + ', but the mail service could not deliver the OTP email right now. Please try Resend OTP.')
       : ((waWebhookEnabled && waSignupInfo.webhookDispatched)
           ? ('6-digit Email OTP sent to ' + email + ' & WhatsApp OTP sent to +91-' + mobile + '. Enter both codes to activate your account.')
           : ('6-digit Email OTP sent to ' + email + '. (WhatsApp OTP Gateway is not configured on the server yet, so your mobile number will remain Pending Verification until Admin connects a WhatsApp gateway.)')),
@@ -4055,6 +4066,12 @@ function handleLogin(payload, isInternalTrustedCall) {
         loginCache.remove('BLOCKED_USER_' + user.UserID);
         loginCache.remove('LOCKED_USER_' + user.UserID);
       }
+      // Scope ScriptLock strictly to the brief session token sheet write so login never stalls on busy locks or emails
+      var loginWriteLock = LockService.getScriptLock();
+      var hasLoginWriteLock = false;
+      try {
+        hasLoginWriteLock = loginWriteLock.tryLock(8000);
+      } catch (_lockErr) {}
       try {
         // Batch SessionToken + Role + Password migration + readable columns in ONE Sheets write (skip unchanged USER_CLOUD_STATE write)
         syncUserReadableColumns(userSheet, rowIndex, user, userPrefs, true, extraLoginCols);
@@ -4066,6 +4083,10 @@ function handleLogin(payload, isInternalTrustedCall) {
           userSheet.getRange(rowIndex, fallbackSessCol).setValue(sessionToken);
           invalidateSheetCache('USERS');
         } catch (_sfErr) {}
+      } finally {
+        if (hasLoginWriteLock) {
+          try { loginWriteLock.releaseLock(); } catch (_relErr) {}
+        }
       }
       if (!isSilentVerify) {
         incrementFastTotalVisitsCount();
@@ -5711,7 +5732,7 @@ function handleSaveContentAutoDeletePolicy(payload) {
     activityType: 'CONTENT_AUTODELETE_POLICY',
     details: 'Saved Content Auto-Delete Policy (Enabled: ' + policy.enabled + ', Max Age: ' + policy.defaultDays + 'd, Target: ' + policy.targetTypes.join(',') + ', Purge Expired: ' + policy.deleteExpiredAutomatically + ')'
   });
-  return { success: true, policy: policy, message: 'Content Auto-Delete policy saved to Google Sheet.' };
+  return { success: true, policy: policy, message: 'Content Auto-Delete policy saved successfully.' };
 }
 
 function handlePurgeExpiredMaterials(payload) {
@@ -5849,18 +5870,33 @@ function handleSetupAutoDeleteMaterialsTrigger(payload) {
       .create();
     return { success: true, message: 'Daily Auto-Delete Content trigger scheduled (runs every day at 1:00 AM).' };
   } catch (e) {
-    return { success: false, message: 'Could not create Apps Script trigger: ' + String(e) };
+    return { success: false, message: 'Could not configure scheduled task: ' + String(e) };
   }
+}
+
+function formatCanonicalActivityActor_(rawName, rawRole) {
+  var name = String(rawName || '').trim();
+  var role = String(rawRole || '').trim().toUpperCase();
+  var leadMatch = name.match(/^\[\s*([A-Za-z0-9_\- ]+)\s*\]\s*/);
+  if (leadMatch) {
+    if (!role) role = String(leadMatch[1] || '').trim().toUpperCase();
+    name = name.slice(leadMatch[0].length).trim();
+  }
+  var trailMatch = name.match(/\s*\(\s*([A-Za-z0-9_\- ]+)\s*\)\s*$/);
+  if (trailMatch) {
+    if (!role) role = String(trailMatch[1] || '').trim().toUpperCase();
+    name = name.slice(0, name.length - trailMatch[0].length).trim();
+  }
+  name = name.replace(/^(?:\[\s*[A-Za-z0-9_\- ]+\s*\]\s*)+/, '').replace(/(?:\s*\(\s*[A-Za-z0-9_\- ]+\s*\))+$/, '').trim();
+  if (!name) name = 'Anonymous';
+  return role ? (name + ' (' + role + ')') : name;
 }
 
 function handleLogActivity(payload) {
   var sheet = getOrCreateSheet('ACTIVITY_LOGS');
   if (!sheet) return { success: false };
   var logId = 'LOG-' + Date.now() + '-' + Math.floor(100 + Math.random() * 900);
-  var actorLabel = payload.userName || 'Anonymous';
-  if (payload.userRole && String(actorLabel).indexOf('(') === -1) {
-    actorLabel = actorLabel + ' (' + String(payload.userRole).toUpperCase() + ')';
-  }
+  var actorLabel = formatCanonicalActivityActor_(payload.userName || 'Anonymous', payload.userRole || payload._verifiedRole || '');
   appendMappedSheetRow(sheet, 'ACTIVITY_LOGS', {
     'LogID': logId,
     'UserID': payload.userId || 'GUEST',
@@ -5987,39 +6023,64 @@ function handleGetAdminData(payload) {
     return safeUser;
   });
 
-  // Server-side pagination & date-windowing for ACTIVITY_LOGS and TEST_HISTORY to keep load fast at scale
+  // Server-side cursor & date-range pagination for ACTIVITY_LOGS and TEST_HISTORY to keep load fast at scale
   var daysWindow = Math.max(0, parseInt(payload.daysWindow || 0, 10) || 0);
-  var cutoffMs = daysWindow > 0 ? (Date.now() - daysWindow * 24 * 60 * 60 * 1000) : 0;
+  var startDateStr = String(payload.startDate || '').trim();
+  var endDateStr = String(payload.endDate || '').trim();
+  var startBoundMs = 0;
+  var endBoundMs = 0;
+  if (startDateStr) {
+    var sParsed = new Date(startDateStr.length === 10 ? (startDateStr + 'T00:00:00') : startDateStr).getTime();
+    if (!isNaN(sParsed)) startBoundMs = sParsed;
+  } else if (daysWindow > 0) {
+    startBoundMs = Date.now() - daysWindow * 24 * 60 * 60 * 1000;
+  }
+  if (endDateStr) {
+    var eParsed = new Date(endDateStr.length === 10 ? (endDateStr + 'T23:59:59.999') : endDateStr).getTime();
+    if (!isNaN(eParsed)) endBoundMs = eParsed;
+  }
 
   var allLogs = getSheetData('ACTIVITY_LOGS').slice().reverse();
-  if (cutoffMs > 0) {
+  if (startBoundMs > 0 || endBoundMs > 0) {
     allLogs = allLogs.filter(function(l) {
       var ts = new Date(l.Timestamp || l.Date || 0).getTime();
-      return !isNaN(ts) && ts >= cutoffMs;
+      if (isNaN(ts)) return false;
+      if (startBoundMs > 0 && ts < startBoundMs) return false;
+      if (endBoundMs > 0 && ts > endBoundMs) return false;
+      return true;
     });
   }
   var totalLogsCount = allLogs.length;
   var violationCount = allLogs.filter(function(l) { return l.ActivityType === 'SECURITY_VIOLATION'; }).length;
-  var logsPage = Math.max(1, parseInt(payload.logsPage || 1, 10) || 1);
   var logsLimit = Math.min(500, Math.max(25, parseInt(payload.logsLimit || 150, 10) || 150));
-  var logsStart = (logsPage - 1) * logsLimit;
+  var hasLogsCursor = payload.logsCursor !== undefined && payload.logsCursor !== null && payload.logsCursor !== '';
+  var logsPage = Math.max(1, parseInt(payload.logsPage || 1, 10) || 1);
+  var logsStart = hasLogsCursor ? Math.max(0, parseInt(payload.logsCursor, 10) || 0) : ((logsPage - 1) * logsLimit);
   var logs = allLogs.slice(logsStart, logsStart + logsLimit);
+  var logsHasMore = (logsStart + logs.length) < totalLogsCount;
+  var logsNextCursor = logsHasMore ? (logsStart + logs.length) : null;
 
   var feedback = getSheetData('FEEDBACK').slice().reverse();
   var materials = hydrateCbtMaterialsWithQuestions_(getSheetData('MATERIALS'));
 
   var allHistory = getSheetData('TEST_HISTORY').slice().reverse();
-  if (cutoffMs > 0) {
+  if (startBoundMs > 0 || endBoundMs > 0) {
     allHistory = allHistory.filter(function(h) {
       var ts = new Date(h.Date || h.Timestamp || 0).getTime();
-      return !isNaN(ts) && ts >= cutoffMs;
+      if (isNaN(ts)) return false;
+      if (startBoundMs > 0 && ts < startBoundMs) return false;
+      if (endBoundMs > 0 && ts > endBoundMs) return false;
+      return true;
     });
   }
   var totalHistoryCount = allHistory.length;
-  var historyPage = Math.max(1, parseInt(payload.historyPage || 1, 10) || 1);
   var historyLimit = Math.min(500, Math.max(25, parseInt(payload.historyLimit || 150, 10) || 150));
-  var historyStart = (historyPage - 1) * historyLimit;
+  var hasHistoryCursor = payload.historyCursor !== undefined && payload.historyCursor !== null && payload.historyCursor !== '';
+  var historyPage = Math.max(1, parseInt(payload.historyPage || 1, 10) || 1);
+  var historyStart = hasHistoryCursor ? Math.max(0, parseInt(payload.historyCursor, 10) || 0) : ((historyPage - 1) * historyLimit);
   var history = allHistory.slice(historyStart, historyStart + historyLimit).map(projectLightweightHistoryRow);
+  var historyHasMore = (historyStart + history.length) < totalHistoryCount;
+  var historyNextCursor = historyHasMore ? (historyStart + history.length) : null;
 
   var homework = getSheetData('HOMEWORK').map(function(h) {
     return {
@@ -6131,7 +6192,8 @@ function handleGetAdminData(payload) {
     logsPage: logsPage,
     logsLimit: logsLimit,
     logsTotalPages: Math.max(1, Math.ceil(totalLogsCount / logsLimit)),
-    logsHasMore: (logsStart + logsLimit) < totalLogsCount,
+    logsHasMore: logsHasMore,
+    logsNextCursor: logsNextCursor,
     feedback: feedback,
     materials: allMaterials,
     subtabs: subtabs,
@@ -6153,7 +6215,8 @@ function handleGetAdminData(payload) {
     historyTotalPages: Math.max(1, Math.ceil(totalHistoryCount / historyLimit)),
     daysWindow: daysWindow,
     historyLimit: historyLimit,
-    historyHasMore: (historyStart + historyLimit) < totalHistoryCount,
+    historyHasMore: historyHasMore,
+    historyNextCursor: historyNextCursor,
     violationCount: violationCount,
     evaluationRulesMap: evaluationRulesMap,
     batchMonitors: batchMonitors,
@@ -7087,21 +7150,67 @@ function handleGetTestHistory(payload) {
   var userId = payload.userId;
   var historyList = getSheetData('TEST_HISTORY');
   var daysWindow = Math.max(0, parseInt(payload.daysWindow || 0, 10) || 0);
-  var sinceDateMs = payload.sinceDate ? new Date(payload.sinceDate).getTime() : (daysWindow > 0 ? (Date.now() - daysWindow * 24 * 60 * 60 * 1000) : 0);
+  var startDateStr = String(payload.startDate || '').trim();
+  var endDateStr = String(payload.endDate || '').trim();
+  var sinceDateMs = 0;
+  var untilDateMs = 0;
+
+  if (startDateStr) {
+    var parsedStart = new Date(startDateStr.length === 10 ? (startDateStr + 'T00:00:00') : startDateStr).getTime();
+    if (!isNaN(parsedStart)) sinceDateMs = parsedStart;
+  } else if (payload.sinceDate) {
+    var parsedSince = new Date(payload.sinceDate).getTime();
+    if (!isNaN(parsedSince)) sinceDateMs = parsedSince;
+  } else if (daysWindow > 0) {
+    sinceDateMs = Date.now() - daysWindow * 24 * 60 * 60 * 1000;
+  }
+
+  if (endDateStr) {
+    var parsedEnd = new Date(endDateStr.length === 10 ? (endDateStr + 'T23:59:59.999') : endDateStr).getTime();
+    if (!isNaN(parsedEnd)) untilDateMs = parsedEnd;
+  }
+
+  var extractHistoryDateIso = function(rawVal) {
+    if (!rawVal) return '';
+    if (rawVal instanceof Date && !isNaN(rawVal.getTime())) {
+      return Utilities.formatDate(rawVal, DbConnectionManager.getTimeZone(), 'yyyy-MM-dd');
+    }
+    var s = String(rawVal).trim();
+    var m = s.match(/^(\d{4}-\d{2}-\d{2})/);
+    if (m) return m[1];
+    var d = new Date(s);
+    if (!isNaN(d.getTime())) {
+      return Utilities.formatDate(d, DbConnectionManager.getTimeZone(), 'yyyy-MM-dd');
+    }
+    return '';
+  };
 
   var userHistory = historyList.filter(function(h) {
     if (String(h.UserID) !== String(userId)) return false;
-    if (sinceDateMs && !isNaN(sinceDateMs)) {
-      var ts = new Date(h.Date || h.Timestamp || 0).getTime();
+    var rawDate = h.Date || h.Timestamp || '';
+    if (startDateStr || endDateStr) {
+      var rowIso = extractHistoryDateIso(rawDate);
+      if (rowIso) {
+        if (startDateStr && rowIso < startDateStr.slice(0, 10)) return false;
+        if (endDateStr && rowIso > endDateStr.slice(0, 10)) return false;
+      } else {
+        var tsFallback = new Date(rawDate || 0).getTime();
+        if (isNaN(tsFallback)) return false;
+        if (sinceDateMs && tsFallback < sinceDateMs) return false;
+        if (untilDateMs && tsFallback > untilDateMs) return false;
+      }
+    } else if (sinceDateMs && !isNaN(sinceDateMs)) {
+      var ts = new Date(rawDate || 0).getTime();
       if (isNaN(ts) || ts < sinceDateMs) return false;
     }
     return true;
   }).reverse();
 
   var totalCount = userHistory.length;
-  var page = Math.max(1, parseInt(payload.page || 1, 10) || 1);
   var limit = Math.min(1000, Math.max(20, parseInt(payload.limit || payload.pageSize || 200, 10) || 200));
-  var start = (page - 1) * limit;
+  var hasCursor = payload.cursor !== undefined && payload.cursor !== null && payload.cursor !== '';
+  var page = Math.max(1, parseInt(payload.page || 1, 10) || 1);
+  var start = hasCursor ? Math.max(0, parseInt(payload.cursor, 10) || 0) : ((page - 1) * limit);
   var pagedHistory = userHistory.slice(start, start + limit).map(function(h) {
     var isCbtRec = String(h.IsCbtExam || '').toLowerCase() === 'yes' || String(h.ExamName || '').toLowerCase().indexOf('cbt') !== -1;
     if (isCbtRec && h.HistoryID) {
@@ -7117,6 +7226,9 @@ function handleGetTestHistory(payload) {
     return h;
   });
 
+  var hasMore = (start + pagedHistory.length) < totalCount;
+  var nextCursor = hasMore ? (start + pagedHistory.length) : null;
+
   return {
     success: true,
     historyList: pagedHistory,
@@ -7125,7 +7237,101 @@ function handleGetTestHistory(payload) {
     limit: limit,
     totalPages: Math.max(1, Math.ceil(totalCount / limit)),
     daysWindow: daysWindow,
-    hasMore: (start + limit) < totalCount
+    startDate: startDateStr,
+    endDate: endDateStr,
+    hasMore: hasMore,
+    nextCursor: nextCursor
+  };
+}
+
+function handleSendCommunityJoinInvites(payload) {
+  payload = payload || {};
+  var verifiedUid = String(payload._verifiedUserId || '').trim();
+  var verifiedRole = String(payload._verifiedRole || '').toLowerCase().trim();
+  var isStaff = verifiedRole === 'admin' || verifiedRole === 'superadmin';
+  var userId = sanitizeInput(String(payload.userId || verifiedUid || '').trim());
+  var userName = sanitizeInput(String(payload.userName || 'Student').trim());
+  var email = String(payload.email || '').trim().toLowerCase();
+  var reason = sanitizeInput(String(payload.reason || 'batch_join').trim());
+  var invites = Array.isArray(payload.invites) ? payload.invites : [];
+
+  var escHtml = function(val) {
+    return String(val || '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+  };
+
+  if (!isStaff && verifiedUid) {
+    try {
+      var usersList = getSheetData('USERS');
+      for (var ui = 0; ui < usersList.length; ui++) {
+        if (String(usersList[ui].UserID || '').trim() === verifiedUid) {
+          var ownEmail = String(usersList[ui].Email || '').trim().toLowerCase();
+          if (ownEmail) email = ownEmail;
+          break;
+        }
+      }
+    } catch (uErr) {}
+  }
+
+  var validInvites = [];
+  for (var i = 0; i < invites.length; i++) {
+    var inv = invites[i] || {};
+    var link = String(inv.link || '').trim();
+    if (!link || !/^https?:\/\//i.test(link)) continue;
+    validInvites.push({
+      platform: sanitizeInput(String(inv.platform || 'Community').trim()),
+      scope: sanitizeInput(String(inv.scope || inv.batchName || 'Official Group').trim()),
+      link: link
+    });
+  }
+
+  if (validInvites.length === 0) {
+    return { success: true, dispatched: 0, message: 'No active community links to dispatch.' };
+  }
+
+  var emailSent = false;
+  if ((isStaff || verifiedUid) && email && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    try {
+      var listItemsHtml = validInvites.map(function(item) {
+        return '<li style="margin:8px 0;"><strong>' + escHtml(item.platform) + ' (' + escHtml(item.scope) + '):</strong> <a href="' + escHtml(item.link) + '" style="color:#2563eb;font-weight:700;">Join Channel</a></li>';
+      }).join('');
+      var htmlBody =
+        '<div style="font-family:Arial,sans-serif;max-width:580px;margin:0 auto;padding:20px;border:1px solid #e2e8f0;border-radius:12px;color:#0f172a;">' +
+          '<h2 style="margin:0 0 10px 0;color:#1d4ed8;">RP Skill &amp; Ranjan Pathshala — Official Community Invites</h2>' +
+          '<p style="margin:0 0 12px 0;font-size:14px;">Hello <strong>' + escHtml(userName) + '</strong>,</p>' +
+          '<p style="margin:0 0 12px 0;font-size:13.5px;color:#334155;">Here are your official Telegram / WhatsApp group links for live test updates, batch announcements, and daily dictation notices:</p>' +
+          '<ul style="padding-left:18px;font-size:13.5px;">' + listItemsHtml + '</ul>' +
+          '<p style="margin:14px 0 0 0;font-size:12px;color:#64748b;">Regards,<br><strong>RP Skill &amp; Ranjan Pathshala Portal</strong></p>' +
+        '</div>';
+      MailApp.sendEmail({
+        to: email,
+        subject: 'Official Batch Community Links — RP Skill & Ranjan Pathshala',
+        htmlBody: htmlBody
+      });
+      emailSent = true;
+    } catch (mailErr) {
+      emailSent = false;
+    }
+  }
+
+  try {
+    handleLogActivity({
+      userId: userId || 'SYSTEM',
+      userName: userName,
+      activityType: 'COMMUNITY_INVITE_DISPATCH',
+      details: 'Dispatched ' + validInvites.length + ' community link(s) (' + reason + ', emailSent=' + emailSent + ')'
+    });
+  } catch (logErr) {}
+
+  return {
+    success: true,
+    dispatched: validInvites.length,
+    emailSent: emailSent,
+    message: emailSent ? 'Community join links sent to email.' : 'Community links recorded.'
   };
 }
 
@@ -7680,7 +7886,7 @@ function handleGetDriveFileBase64(payload) {
         : file.getBlob();
       var bytes = fileBlob.getBytes();
       if (bytes.length > 15 * 1024 * 1024) {
-        return { success: false, message: 'File exceeds the 15MB direct Apps Script proxy limit. Please stream via the media proxy.' };
+        return { success: false, message: 'File exceeds the 15MB direct transfer limit. Please stream via the media viewer.' };
       }
       var base64Data = Utilities.base64Encode(bytes);
       var mimeType = fileBlob.getContentType() || rawMime || 'application/octet-stream';
@@ -7747,7 +7953,7 @@ function handleGetDriveFileBase64(payload) {
       if (fetchedMime.indexOf('text/html') !== -1) {
         return {
           success: false,
-          message: 'Google Drive returned an access/login page instead of the file. Ensure the file sharing is set to "Anyone with the link" or owned by the Apps Script account.'
+          message: 'Media storage returned an access page instead of the file. Ensure the file sharing is set to public view.'
         };
       }
       var fetchedBytes = blob.getBytes();
@@ -8824,7 +9030,7 @@ function parseScheduledLiveTestsSettings(settings) {
         if (customPass) customOverrides.passageText = customPass;
         var hasCustomOverrides = Object.keys(customOverrides).length > 0;
 
-        var disMins = cleanNum(row.DisappearAfterMinutes, false);
+        var disMins = cleanNum(row.DisappearAfterMinutes, true);
         var remMins = cleanNum(row.AutoReminderMinutes, true);
         var announcedRaw = cleanStr(row.ResultAnnounced, '').toLowerCase();
 
@@ -9710,7 +9916,7 @@ function handleUpdateDateSpecificBanners(payload) {
   return {
     success: true,
     dateSpecificBanners: banners,
-    message: 'Date-specific banners saved to Google Sheets.'
+    message: 'Date-specific banners saved successfully.'
   };
 }
 
@@ -9827,15 +10033,17 @@ function handleSaveScheduledLiveTests(payload) {
           latestTest.targetBatch ? ('Batch: ' + latestTest.targetBatch) : '',
           latestTest.startTime ? ('Starts: ' + latestTest.startTime) : ''
         ].filter(Boolean).join(' | ');
-        dispatchServerTelegramNotificationSafe('🔴 New Live Test Scheduled: ' + testTitle, testSchedule, 'LIVE TEST');
+        dispatchServerTelegramNotificationSafe('🔴 New Live Test Scheduled: ' + testTitle, testSchedule, 'LIVE TEST', latestTest.targetBatch || 'ALL');
       }
     }
   }
 
+  try { ensureLiveTestRankPublishTrigger_(); } catch (trigErr) {}
+
   return {
     success: true,
     scheduledLiveTests: normalizedOut,
-    message: 'Scheduled Live Tests synced to Google Sheets.'
+    message: 'Scheduled Live Tests synced successfully.'
   };
 }
 
@@ -9862,7 +10070,7 @@ function handleSaveInstituteBatches(payload) {
     instituteBatches: batches,
     batchValidityMap: valMap,
     batchMetaMap: metaMap,
-    message: 'Institute batches & validity schedules saved to Google Sheets.'
+    message: 'Institute batches & validity schedules saved successfully.'
   };
 }
 
@@ -9992,7 +10200,7 @@ function handleRenameInstituteBatch(payload) {
     batchMetaMap: metaMap,
     updatedUsers: updatedUsers,
     updatedMaterials: updatedMaterials,
-    message: 'Batch "' + oldName + '" renamed to "' + newName + '" across Google Sheets (' + updatedUsers + ' student(s) & ' + updatedMaterials + ' material(s) updated).'
+    message: 'Batch "' + oldName + '" renamed to "' + newName + '" (' + updatedUsers + ' student(s) & ' + updatedMaterials + ' material(s) updated).'
   };
 }
 
@@ -10054,7 +10262,7 @@ function handleBulkUpdateUserBatches(payload) {
     batch: targetBatch,
     validityDate: validityDate || '',
     generatedInvoices: generatedInvoices,
-    message: 'Assigned ' + updatedCount + ' user(s) to batch "' + targetBatch + '"' + (validityDate ? (' (valid until ' + validityDate + ')') : '') + ' in Google Sheets.'
+    message: 'Assigned ' + updatedCount + ' user(s) to batch "' + targetBatch + '"' + (validityDate ? (' (valid until ' + validityDate + ')') : '') + '.'
   };
 }
 
@@ -10135,12 +10343,12 @@ function handleCreateSpreadsheetBackup(payload) {
       backupId: copiedFileId,
       backupUrl: copiedFileUrl,
       timestamp: timeStamp,
-      message: 'Snapshot Backup "' + backupName + '" created in Google Drive!'
+      message: 'Snapshot Backup "' + backupName + '" created in cloud storage!'
     };
   } catch (err) {
     return {
       success: false,
-      message: 'Failed to create Google Drive backup: ' + err.toString()
+      message: 'Failed to create cloud backup: ' + err.toString()
     };
   }
 }
@@ -10222,6 +10430,256 @@ function handleSendBatchDigestEmail(payload) {
   return sendAutomatedBatchProgressDigestEmail(period, targetBatchFilter, payload);
 }
 
+function _escapeDailyReportHtml_(str) {
+  return String(str === undefined || str === null ? '' : str)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+function _parseUserBatchesListForReport_(rawBatch) {
+  var list = String(rawBatch || '').split(/[,;|]+/).map(function(b) {
+    var t = String(b || '').trim();
+    if (!t || t === '-' || t.toLowerCase() === 'general batch' || t.toLowerCase() === 'free tier') return 'RP-Trail';
+    return t;
+  }).filter(Boolean);
+  return list.length ? list : ['RP-Trail'];
+}
+
+function _classifyDailyReportCategory_(att) {
+  var name = String((att && (att.ExamName || att.Title)) || '').toLowerCase();
+  var cat = String((att && (att.ExamCategory || att.TestType || att.TabType || att.Category || att.Type || att.sourceType)) || '').toLowerCase();
+  var ruleKey = String((att && (att.ExamRuleKey || att.RuleKey)) || '').toLowerCase();
+  if ((att && (att.IsLiveTest === true || String(att.IsLiveTest || '').toLowerCase() === 'true' || att.LiveTestId)) ||
+      name.indexOf('[live test]') !== -1 || name.indexOf('live test') !== -1 || cat.indexOf('live') !== -1) {
+    return 'live';
+  }
+  if ((att && (att.isCbtExam === true || String(att.isCbtExam || '').toLowerCase() === 'true')) ||
+      cat.indexOf('cbt') !== -1 || cat.indexOf('mcq') !== -1 || ruleKey.indexOf('cbt') !== -1 ||
+      /\bcbt\b|\bmcq\b|computer\s*based/.test(name)) {
+    return 'cbt';
+  }
+  if (cat.indexOf('pitman') !== -1 || cat.indexOf('shorthand') !== -1 || ruleKey.indexOf('pitman') !== -1 ||
+      /\bpitman\b|shorthand\s*(plate|book|test|drill)|outline\s*test/.test(name)) {
+    return 'pitman';
+  }
+  if (cat.indexOf('audio') !== -1 || cat.indexOf('dictation') !== -1 || cat.indexOf('steno') !== -1 ||
+      ruleKey.indexOf('audio') !== -1 || ruleKey.indexOf('steno') !== -1 ||
+      /\baudio\b|dictation|transcri|\bsteno\b|shorthand/.test(name)) {
+    return 'audio';
+  }
+  if (cat.indexOf('learning') !== -1 || cat.indexOf('studio') !== -1 ||
+      name.indexOf('learning exercise') !== -1 || name.indexOf('learning typing') !== -1 || name.indexOf('touch-typing') !== -1) {
+    return 'learning';
+  }
+  return 'typing';
+}
+
+function _buildDailyCategoryReportArtifacts_(attemptsList, studentsList, userBatchMap, scopeLabel, dateStr, periodLabel) {
+  var catDefs = [
+    { key: 'audio', label: 'Audio Dictation', icon: '🎧', color: '#0284c7' },
+    { key: 'pitman', label: 'Pitman Shorthand', icon: '✍️', color: '#7c3aed' },
+    { key: 'typing', label: 'Skill Typing Test', icon: '⌨️', color: '#2563eb' },
+    { key: 'learning', label: 'Learning Typing', icon: '📘', color: '#059669' },
+    { key: 'cbt', label: 'CBT MCQ Exam', icon: '📝', color: '#d97706' },
+    { key: 'live', label: 'Scheduled Live Tests', icon: '🔴', color: '#dc2626' }
+  ];
+
+  var buckets = {};
+  for (var c = 0; c < catDefs.length; c++) {
+    buckets[catDefs[c].key] = {
+      def: catDefs[c],
+      attempts: [],
+      userSet: {},
+      sumSpeed: 0,
+      sumAcc: 0,
+      sumMarks: 0
+    };
+  }
+
+  var activeUserSet = {};
+  for (var i = 0; i < attemptsList.length; i++) {
+    var att = attemptsList[i];
+    var uid = String(att.UserID || '').trim();
+    if (uid) activeUserSet[uid] = true;
+    var catKey = _classifyDailyReportCategory_(att);
+    var bkt = buckets[catKey] || buckets.typing;
+    var wpm = parseFloat(att.NetSpeed || att.WPM || 0) || 0;
+    var acc = parseFloat(att.AccuracyPercentage !== undefined ? att.AccuracyPercentage : (att.Accuracy || 0)) || 0;
+    var marks = parseFloat(att.MarksObtained || 0) || 0;
+    var uBatches = (uid && userBatchMap[uid]) ? userBatchMap[uid].join(', ') : String(att.Batch || 'RP-Trail');
+    bkt.attempts.push({
+      userId: uid,
+      name: String(att.UserName || uid || 'Student').trim(),
+      batch: uBatches,
+      examName: String(att.ExamName || 'Test').trim(),
+      wpm: Math.round(wpm * 10) / 10,
+      accuracy: Math.round(acc * 10) / 10,
+      marks: Math.round(marks * 10) / 10
+    });
+    if (uid) bkt.userSet[uid] = true;
+    bkt.sumSpeed += wpm;
+    bkt.sumAcc += acc;
+    bkt.sumMarks += marks;
+  }
+
+  var participatingCount = 0;
+  var missedList = [];
+  for (var s = 0; s < studentsList.length; s++) {
+    var stu = studentsList[s];
+    var sId = String(stu.UserID || '').trim();
+    if (activeUserSet[sId]) {
+      participatingCount++;
+    } else {
+      missedList.push(String(stu.Name || sId) + ' (' + String(stu.Batch || 'RP-Trail') + ')');
+    }
+  }
+
+  var categorySummary = [];
+  var htmlSections = [];
+  var tgLines = [
+    '<b>📊 RP Skill ' + escapeTelegramHtml(periodLabel) + ' All-Test Report</b>',
+    '📅 <b>Date:</b> ' + escapeTelegramHtml(dateStr) + ' | 🎯 <b>Scope:</b> ' + escapeTelegramHtml(scopeLabel),
+    '👥 <b>Active Students:</b> ' + participatingCount + '/' + studentsList.length + ' | 🧪 <b>Total Tests:</b> ' + attemptsList.length,
+    ''
+  ];
+
+  for (var k = 0; k < catDefs.length; k++) {
+    var def = catDefs[k];
+    var b = buckets[def.key];
+    var cnt = b.attempts.length;
+    var uniqueCnt = Object.keys(b.userSet).length;
+    var avgWpm = cnt > 0 ? Math.round((b.sumSpeed / cnt) * 10) / 10 : 0;
+    var avgAcc = cnt > 0 ? Math.round((b.sumAcc / cnt) * 10) / 10 : 0;
+    var avgMarks = cnt > 0 ? Math.round((b.sumMarks / cnt) * 10) / 10 : 0;
+
+    b.attempts.sort(function(x, y) {
+      if (def.key === 'cbt') {
+        if (y.marks !== x.marks) return y.marks - x.marks;
+        return y.accuracy - x.accuracy;
+      }
+      if (y.accuracy !== x.accuracy) return y.accuracy - x.accuracy;
+      if (y.wpm !== x.wpm) return y.wpm - x.wpm;
+      return y.marks - x.marks;
+    });
+    var topRows = b.attempts.slice(0, 8);
+
+    categorySummary.push({
+      category: def.key,
+      label: def.label,
+      attemptsCount: cnt,
+      uniqueStudents: uniqueCnt,
+      avgWpm: avgWpm,
+      avgAccuracy: avgAcc,
+      avgMarks: avgMarks
+    });
+
+    if (cnt === 0) {
+      tgLines.push(def.icon + ' <b>' + escapeTelegramHtml(def.label) + ':</b> 0 tests');
+      continue;
+    }
+
+    var metricSummaryTg = def.key === 'cbt'
+      ? (cnt + ' tests · ' + uniqueCnt + ' students · Avg ' + avgMarks + ' Marks (' + avgAcc + '%)')
+      : (cnt + ' tests · ' + uniqueCnt + ' students · Avg ' + avgWpm + ' WPM (' + avgAcc + '%)');
+    tgLines.push(def.icon + ' <b>' + escapeTelegramHtml(def.label) + '</b> — ' + escapeTelegramHtml(metricSummaryTg));
+    var tgTop = topRows.slice(0, 3);
+    for (var ti = 0; ti < tgTop.length; ti++) {
+      var rTg = tgTop[ti];
+      var perfTxt = def.key === 'cbt'
+        ? (rTg.marks + ' Marks · ' + rTg.accuracy + '%')
+        : (rTg.wpm + ' WPM · ' + rTg.accuracy + '%');
+      tgLines.push('   ' + (ti + 1) + '. ' + escapeTelegramHtml(rTg.name) + ' (' + escapeTelegramHtml(rTg.batch) + ') — ' + escapeTelegramHtml(perfTxt));
+    }
+
+    var rowsHtml = topRows.map(function(row, idx) {
+      return '<tr>' +
+        '<td style="padding:6px 8px;border-bottom:1px solid #e2e8f0;font-weight:700;">#' + (idx + 1) + '</td>' +
+        '<td style="padding:6px 8px;border-bottom:1px solid #e2e8f0;font-weight:700;color:#0f172a;">' + _escapeDailyReportHtml_(row.name) + '</td>' +
+        '<td style="padding:6px 8px;border-bottom:1px solid #e2e8f0;color:#475569;">' + _escapeDailyReportHtml_(row.batch) + '</td>' +
+        '<td style="padding:6px 8px;border-bottom:1px solid #e2e8f0;color:#334155;">' + _escapeDailyReportHtml_(row.examName.slice(0, 48)) + '</td>' +
+        '<td style="padding:6px 8px;border-bottom:1px solid #e2e8f0;font-weight:700;color:' + def.color + ';">' + (def.key === 'cbt' ? (row.marks + ' Marks') : (row.wpm + ' WPM')) + '</td>' +
+        '<td style="padding:6px 8px;border-bottom:1px solid #e2e8f0;font-weight:700;color:#059669;">' + row.accuracy + '%</td>' +
+      '</tr>';
+    }).join('');
+
+    htmlSections.push(
+      '<div style="margin-top:16px;border:1px solid #e2e8f0;border-top:3px solid ' + def.color + ';border-radius:10px;overflow:hidden;">' +
+        '<div style="background:#f8fafc;padding:9px 12px;display:flex;justify-content:space-between;align-items:center;">' +
+          '<strong style="font-size:13.5px;color:#0f172a;">' + def.icon + ' ' + _escapeDailyReportHtml_(def.label) + '</strong>' +
+          '<span style="font-size:11.5px;font-weight:700;color:' + def.color + ';">' + cnt + ' Submissions · ' + uniqueCnt + ' Students · Avg ' + (def.key === 'cbt' ? (avgMarks + ' Marks') : (avgWpm + ' WPM')) + ' · ' + avgAcc + '% Acc</span>' +
+        '</div>' +
+        '<table style="width:100%;border-collapse:collapse;font-size:12px;">' +
+          '<thead><tr style="background:#f1f5f9;color:#475569;text-align:left;">' +
+            '<th style="padding:6px 8px;">Rank</th><th style="padding:6px 8px;">Student</th><th style="padding:6px 8px;">Batch</th><th style="padding:6px 8px;">Test</th><th style="padding:6px 8px;">' + (def.key === 'cbt' ? 'Score' : 'Net Speed') + '</th><th style="padding:6px 8px;">Accuracy</th>' +
+          '</tr></thead><tbody>' + rowsHtml + '</tbody>' +
+        '</table>' +
+      '</div>'
+    );
+  }
+
+  var overviewTableRows = categorySummary.map(function(cs) {
+    return '<tr>' +
+      '<td style="padding:6px 10px;border-bottom:1px solid #e2e8f0;font-weight:700;">' + _escapeDailyReportHtml_(cs.label) + '</td>' +
+      '<td style="padding:6px 10px;border-bottom:1px solid #e2e8f0;text-align:center;font-weight:800;">' + cs.attemptsCount + '</td>' +
+      '<td style="padding:6px 10px;border-bottom:1px solid #e2e8f0;text-align:center;">' + cs.uniqueStudents + '</td>' +
+      '<td style="padding:6px 10px;border-bottom:1px solid #e2e8f0;text-align:center;">' + (cs.category === 'cbt' ? (cs.avgMarks + ' Marks') : (cs.avgWpm + ' WPM')) + '</td>' +
+      '<td style="padding:6px 10px;border-bottom:1px solid #e2e8f0;text-align:center;color:#059669;font-weight:700;">' + cs.avgAccuracy + '%</td>' +
+    '</tr>';
+  }).join('');
+
+  var missedHtml = missedList.length === 0
+    ? '<p style="color:#059669;font-weight:700;font-size:12.5px;margin:6px 0 0;">All enrolled students in this scope attempted at least one test today!</p>'
+    : '<p style="font-size:12px;color:#b45309;line-height:1.5;margin:6px 0 0;">' + _escapeDailyReportHtml_(missedList.slice(0, 35).join(', ')) + (missedList.length > 35 ? (' (+' + (missedList.length - 35) + ' more)') : '') + '</p>';
+
+  var htmlBody = '<div style="font-family:Segoe UI,Arial,sans-serif;max-width:720px;margin:0 auto;border:1px solid #cbd5e1;border-radius:12px;overflow:hidden;background:#ffffff;">' +
+    '<div style="background:linear-gradient(135deg,#1e3a8a 0%,#4f46e5 55%,#0d9488 100%);color:#ffffff;padding:18px 22px;">' +
+      '<h2 style="margin:0;font-size:18px;">RP Skill | Ranjan Pathshala — ' + _escapeDailyReportHtml_(periodLabel) + ' Category-Wise Test Report</h2>' +
+      '<p style="margin:5px 0 0;font-size:12px;opacity:0.92;">Date: ' + _escapeDailyReportHtml_(dateStr) + ' &bull; Scope: ' + _escapeDailyReportHtml_(scopeLabel) + '</p>' +
+    '</div>' +
+    '<div style="padding:18px 20px;color:#1e293b;">' +
+      '<div style="display:flex;gap:12px;flex-wrap:wrap;margin-bottom:14px;font-size:12.5px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:10px 12px;">' +
+        '<span><strong>Students Tracked:</strong> ' + studentsList.length + '</span> &nbsp;|&nbsp; ' +
+        '<span><strong>Active Today:</strong> ' + participatingCount + '</span> &nbsp;|&nbsp; ' +
+        '<span><strong>Total Submissions:</strong> ' + attemptsList.length + '</span>' +
+      '</div>' +
+      '<h3 style="margin:0 0 8px;font-size:14px;color:#1e40af;">Category-Wise Summary</h3>' +
+      '<table style="width:100%;border-collapse:collapse;font-size:12px;border:1px solid #e2e8f0;border-radius:8px;overflow:hidden;">' +
+        '<thead><tr style="background:#eef2ff;color:#1e3a8a;">' +
+          '<th style="padding:7px 10px;text-align:left;">Category</th><th style="padding:7px 10px;text-align:center;">Tests</th><th style="padding:7px 10px;text-align:center;">Students</th><th style="padding:7px 10px;text-align:center;">Avg Speed/Marks</th><th style="padding:7px 10px;text-align:center;">Avg Acc</th>' +
+        '</tr></thead><tbody>' + overviewTableRows + '</tbody>' +
+      '</table>' +
+      (htmlSections.length > 0 ? htmlSections.join('') : '<p style="margin-top:14px;font-size:12.5px;color:#64748b;">No test submissions recorded for this date &amp; scope yet.</p>') +
+      '<div style="margin-top:16px;padding-top:12px;border-top:1px dashed #cbd5e1;">' +
+        '<strong style="font-size:13px;color:#b45309;">Students Without Submission Today (' + missedList.length + ')</strong>' +
+        missedHtml +
+      '</div>' +
+    '</div>' +
+  '</div>';
+
+  var telegramText = tgLines.join('\n');
+  if (telegramText.length > 3800) telegramText = telegramText.slice(0, 3780) + '\n...';
+
+  return {
+    participatingCount: participatingCount,
+    totalStudents: studentsList.length,
+    totalSubmissions: attemptsList.length,
+    missedCount: missedList.length,
+    categorySummary: categorySummary,
+    htmlBody: htmlBody,
+    telegramText: telegramText
+  };
+}
+
+function handleSendDailyCategoryTestReport(payload) {
+  payload = payload || {};
+  var period = payload.period ? String(payload.period).toLowerCase() : 'daily';
+  var batchFilter = (payload.batch && payload.batch !== 'ALL') ? String(payload.batch).trim() : 'ALL';
+  return sendAutomatedBatchProgressDigestEmail(period, batchFilter, payload);
+}
+
 function sendAutomatedBatchProgressDigestEmail(periodOpt, batchFilterOpt, payloadOpt) {
   var isDirectTrigger = !DbConnectionManager._openedAt;
   if (isDirectTrigger) {
@@ -10229,152 +10687,215 @@ function sendAutomatedBatchProgressDigestEmail(periodOpt, batchFilterOpt, payloa
   }
   try {
     var period = (typeof periodOpt === 'string' && periodOpt) ? periodOpt : 'daily';
+    var periodLabel = period === 'weekly' ? 'Weekly' : 'Daily';
     var batchFilter = (typeof batchFilterOpt === 'string' && batchFilterOpt) ? batchFilterOpt : 'ALL';
     var users = getSheetData('USERS');
     var history = getSheetData('TEST_HISTORY');
     var settings = getSheetData('SETTINGS');
     var monitorsMap = parseBatchMonitorsSettings(settings);
+    var tgCfg = parseTelegramConfigSettings(settings);
     var tz = DbConnectionManager.getTimeZone();
-    var todayStr = Utilities.formatDate(new Date(), tz, 'yyyy-MM-dd');
+    var targetDateStr = (payloadOpt && payloadOpt.date && /^\d{4}-\d{2}-\d{2}$/.test(String(payloadOpt.date).trim()))
+      ? String(payloadOpt.date).trim()
+      : Utilities.formatDate(new Date(), tz, 'yyyy-MM-dd');
     var cutoffMs = Date.now() - (period === 'weekly' ? 7 * 86400000 : 86400000);
 
-    var recentAttempts = history.filter(function(h) {
+    var userById = {};
+    var userBatchMap = {};
+    for (var ui = 0; ui < users.length; ui++) {
+      var uRow = users[ui];
+      var uId = String(uRow.UserID || '').trim();
+      if (!uId) continue;
+      userById[uId] = uRow;
+      userBatchMap[uId] = _parseUserBatchesListForReport_(uRow.Batch);
+    }
+
+    var allRecentAttempts = history.filter(function(h) {
       var dStr = String(h.Date || h.TypingDate || h.Timestamp || '').slice(0, 10);
-      if (period === 'daily' && dStr === todayStr) return true;
+      if (period === 'daily') {
+        if (dStr === targetDateStr) return true;
+        var tsD = new Date(h.Timestamp || h.Date || 0);
+        if (!isNaN(tsD.getTime())) {
+          return Utilities.formatDate(tsD, tz, 'yyyy-MM-dd') === targetDateStr;
+        }
+        return false;
+      }
       var ts = new Date(h.Timestamp || h.Date || 0).getTime();
       return !isNaN(ts) && ts >= cutoffMs;
     });
 
-    var activeUserMap = {};
-    var userBestScoreMap = {};
-    for (var i = 0; i < recentAttempts.length; i++) {
-      var att = recentAttempts[i];
-      var uid = String(att.UserID || '').trim();
-      var uName = String(att.UserName || 'Student').trim();
-      activeUserMap[uid] = (activeUserMap[uid] || 0) + 1;
-      var wpm = parseFloat(att.NetSpeed || 0) || 0;
-      var acc = parseFloat(att.AccuracyPercentage || 0) || 0;
-      var marks = parseFloat(att.MarksObtained || 0) || 0;
-      if (!userBestScoreMap[uid] || marks > userBestScoreMap[uid].marks || (marks === userBestScoreMap[uid].marks && wpm > userBestScoreMap[uid].wpm)) {
-        userBestScoreMap[uid] = {
-          userId: uid,
-          name: uName,
-          wpm: wpm,
-          accuracy: acc,
-          marks: marks,
-          examName: String(att.ExamName || '-')
-        };
+    var filterStudentsByBatchList = function(allowedBatchesLower) {
+      return users.filter(function(u) {
+        var role = String(u.Role || 'user').toLowerCase().trim();
+        if (role === 'superadmin' || role === 'admin') return false;
+        if (!allowedBatchesLower || allowedBatchesLower.length === 0) return true;
+        var uBatches = _parseUserBatchesListForReport_(u.Batch);
+        for (var bi = 0; bi < uBatches.length; bi++) {
+          if (allowedBatchesLower.indexOf(uBatches[bi].toLowerCase()) !== -1) return true;
+        }
+        return false;
+      });
+    };
+
+    var filterAttemptsByAllowedBatches = function(allowedBatchesLower) {
+      if (!allowedBatchesLower || allowedBatchesLower.length === 0) return allRecentAttempts.slice();
+      return allRecentAttempts.filter(function(att) {
+        var uid = String(att.UserID || '').trim();
+        var uBatches = (uid && userBatchMap[uid]) ? userBatchMap[uid] : _parseUserBatchesListForReport_(att.Batch);
+        for (var bi = 0; bi < uBatches.length; bi++) {
+          if (allowedBatchesLower.indexOf(uBatches[bi].toLowerCase()) !== -1) return true;
+        }
+        return false;
+      });
+    };
+
+    // 1. Complete All-Batch (or filtered batch) Category-Wise Report for Admins & Superadmins
+    var adminAllowed = batchFilter !== 'ALL' ? [batchFilter.toLowerCase()] : null;
+    var adminStudents = filterStudentsByBatchList(adminAllowed);
+    var adminAttempts = filterAttemptsByAllowedBatches(adminAllowed);
+    var adminScopeLabel = batchFilter !== 'ALL' ? ('Batch: ' + batchFilter) : 'All Batches (Complete Portal)';
+    var adminDigest = _buildDailyCategoryReportArtifacts_(adminAttempts, adminStudents, userBatchMap, adminScopeLabel, targetDateStr, periodLabel);
+
+    var adminEmailsMap = {};
+    for (var aIdx = 0; aIdx < users.length; aIdx++) {
+      var aUsr = users[aIdx];
+      var aRole = String(aUsr.Role || '').toLowerCase().trim();
+      var aEmail = String(aUsr.Email || '').toLowerCase().trim();
+      if ((aRole === 'superadmin' || aRole === 'admin') && aEmail && aEmail.indexOf('@') !== -1) {
+        adminEmailsMap[aEmail] = String(aUsr.Name || 'Admin').trim();
       }
     }
 
-    var filteredStudents = users.filter(function(u) {
-      var role = String(u.Role || 'user').toLowerCase();
-      if (role === 'superadmin') return false;
-      if (batchFilter !== 'ALL') {
-        var uBatch = String(u.Batch || 'General Batch');
-        return uBatch.toLowerCase().indexOf(batchFilter.toLowerCase()) !== -1;
-      }
-      return true;
-    });
-
-    var missedTargetStudents = [];
-    var participatingCount = 0;
-    for (var s = 0; s < filteredStudents.length; s++) {
-      var stu = filteredStudents[s];
-      var sId = String(stu.UserID || '').trim();
-      if (activeUserMap[sId]) {
-        participatingCount++;
-      } else {
-        missedTargetStudents.push(String(stu.Name || sId) + ' (' + String(stu.Batch || 'General Batch') + ')');
-      }
+    var adminEmailList = Object.keys(adminEmailsMap);
+    var adminSubject = '📊 RP Skill ' + periodLabel + ' All-Test Category Report — ' + targetDateStr + (batchFilter !== 'ALL' ? ' [' + batchFilter + ']' : '');
+    var adminEmailsSent = 0;
+    for (var ae = 0; ae < adminEmailList.length; ae++) {
+      var okA = sendPortalEmailNotification(
+        adminEmailList[ae],
+        adminSubject,
+        'RP Skill ' + periodLabel + ' Category-Wise Test Report (' + targetDateStr + ')',
+        adminDigest.htmlBody
+      );
+      if (okA) adminEmailsSent++;
     }
 
-    var topScorers = Object.keys(userBestScoreMap).map(function(k) { return userBestScoreMap[k]; });
-    topScorers.sort(function(a, b) {
-      if (b.wpm !== a.wpm) return b.wpm - a.wpm;
-      return b.marks - a.marks;
-    });
-    var top3 = topScorers.slice(0, 3);
-
-    var recipients = {};
-    for (var uIdx = 0; uIdx < users.length; uIdx++) {
-      var usr = users[uIdx];
-      var r = String(usr.Role || '').toLowerCase().trim();
-      var em = String(usr.Email || '').toLowerCase().trim();
-      if ((r === 'superadmin' || r === 'admin') && em && em.indexOf('@') !== -1) {
-        recipients[em] = usr.Name || 'Admin';
-      }
-    }
+    // 2. STRICTLY BATCH-SCOPED Category-Wise Reports for Batch Monitors (ONLY authorized batches!)
+    var monitorScopeByEmail = {};
     for (var bKey in monitorsMap) {
       if (!monitorsMap.hasOwnProperty(bKey)) continue;
+      var cleanBatchKey = String(bKey || '').trim();
+      if (!cleanBatchKey) continue;
+      if (batchFilter !== 'ALL' && cleanBatchKey.toLowerCase() !== batchFilter.toLowerCase()) continue;
       var monList = normalizeBatchMonitorsEntry(monitorsMap[bKey]);
       for (var mlIdx = 0; mlIdx < monList.length; mlIdx++) {
         var mon = monList[mlIdx];
-        if (mon && mon.userId) {
-          for (var mIdx = 0; mIdx < users.length; mIdx++) {
-            if (String(users[mIdx].UserID) === String(mon.userId)) {
-              var mEmail = String(users[mIdx].Email || '').toLowerCase().trim();
-              if (mEmail && mEmail.indexOf('@') !== -1) {
-                recipients[mEmail] = users[mIdx].Name || 'Batch Monitor';
-              }
-            }
-          }
+        if (!mon || !mon.userId) continue;
+        var mUser = userById[String(mon.userId).trim()];
+        if (!mUser) continue;
+        var mEmail = String(mUser.Email || '').toLowerCase().trim();
+        if (!mEmail || mEmail.indexOf('@') === -1) continue;
+        // Admins/Superadmins already received the full report; avoid duplicate email
+        if (adminEmailsMap[mEmail]) continue;
+        if (!monitorScopeByEmail[mEmail]) {
+          monitorScopeByEmail[mEmail] = {
+            name: String(mUser.Name || 'Batch Monitor').trim(),
+            batches: [],
+            batchesLower: {}
+          };
+        }
+        var bLow = cleanBatchKey.toLowerCase();
+        if (!monitorScopeByEmail[mEmail].batchesLower[bLow]) {
+          monitorScopeByEmail[mEmail].batchesLower[bLow] = true;
+          monitorScopeByEmail[mEmail].batches.push(cleanBatchKey);
         }
       }
     }
 
-    var recipientEmails = Object.keys(recipients);
-    var subject = '📊 RP Skill ' + (period === 'weekly' ? 'Weekly' : 'Daily') + ' Batch Progress Digest — ' + todayStr + (batchFilter !== 'ALL' ? ' [' + batchFilter + ']' : '');
-    var top3Html = top3.length === 0
-      ? '<li>No test submissions recorded in this window yet.</li>'
-      : top3.map(function(t, idx) {
-          return '<li><strong>#' + (idx + 1) + ' ' + t.name + '</strong> — ' + t.wpm + ' Net WPM | ' + t.accuracy + '% Acc | ' + t.marks + ' Marks (' + t.examName + ')</li>';
-        }).join('');
-    var missedHtml = missedTargetStudents.length === 0
-      ? '<p style="color:#059669;font-weight:bold;">🎉 100% of batch students completed their practice target!</p>'
-      : '<p style="font-size:13px;color:#b45309;">' + missedTargetStudents.slice(0, 40).join(', ') + (missedTargetStudents.length > 40 ? ' (+' + (missedTargetStudents.length - 40) + ' more)' : '') + '</p>';
+    var monitorEmailsSent = 0;
+    var monitorEmailKeys = Object.keys(monitorScopeByEmail);
+    for (var me = 0; me < monitorEmailKeys.length; me++) {
+      var monEm = monitorEmailKeys[me];
+      var monInfo = monitorScopeByEmail[monEm];
+      var allowedLowerList = Object.keys(monInfo.batchesLower);
+      if (!allowedLowerList.length) continue;
+      var monStudents = filterStudentsByBatchList(allowedLowerList);
+      var monAttempts = filterAttemptsByAllowedBatches(allowedLowerList);
+      var monScopeLabel = 'Authorized Batch(es): ' + monInfo.batches.join(', ');
+      var monDigest = _buildDailyCategoryReportArtifacts_(monAttempts, monStudents, userBatchMap, monScopeLabel, targetDateStr, periodLabel);
+      var monSubject = '📊 RP Skill ' + periodLabel + ' Batch Monitor Report [' + monInfo.batches.join(', ') + '] — ' + targetDateStr;
+      var okM = sendPortalEmailNotification(
+        monEm,
+        monSubject,
+        'RP Skill ' + periodLabel + ' Category-Wise Report for ' + monInfo.batches.join(', ') + ' (' + targetDateStr + ')',
+        monDigest.htmlBody
+      );
+      if (okM) monitorEmailsSent++;
+    }
 
-    var htmlBody = '<div style="font-family:Segoe UI,Arial,sans-serif;max-width:640px;margin:0 auto;border:1px solid #e2e8f0;border-radius:12px;overflow:hidden;">' +
-      '<div style="background:linear-gradient(135deg,#1e3a8a,#4f46e5);color:#fff;padding:18px 22px;">' +
-      '<h2 style="margin:0;font-size:18px;">RP Skill | Ranjan Pathshala — ' + (period === 'weekly' ? 'Weekly' : 'Daily') + ' Batch Digest</h2>' +
-      '<p style="margin:4px 0 0 0;font-size:12px;opacity:0.9;">Date: ' + todayStr + ' • Batch Scope: ' + batchFilter + '</p>' +
-      '</div>' +
-      '<div style="padding:18px 22px;background:#ffffff;color:#1e293b;">' +
-      '<p><strong>Total Students Tracked:</strong> ' + filteredStudents.length + ' | <strong>Active Participants:</strong> ' + participatingCount + ' | <strong>Total Submissions:</strong> ' + recentAttempts.length + '</p>' +
-      '<h3 style="font-size:15px;color:#1e40af;margin-top:16px;">🏆 Top 3 Scorers (' + (period === 'weekly' ? 'Last 7 Days' : 'Today') + ')</h3>' +
-      '<ol style="line-height:1.7;">' + top3Html + '</ol>' +
-      '<h3 style="font-size:15px;color:#b45309;margin-top:16px;">⚠️ Students Who Missed Daily Target (' + missedTargetStudents.length + ')</h3>' +
-      missedHtml +
-      '</div></div>';
-
-    var sentCount = 0;
-    for (var eIdx = 0; eIdx < recipientEmails.length; eIdx++) {
-      var ok = sendPortalEmailNotification(recipientEmails[eIdx], subject, 'RP Skill Batch Progress Digest (' + todayStr + ')', htmlBody);
-      if (ok) sentCount++;
+    // 3. Telegram Dispatch: Common Channel (all-batch summary) + Each Enabled Batch Channel (strictly batch-scoped!)
+    var telegramSentCount = 0;
+    var botToken = getSecureTelegramBotToken();
+    var allowTgSend = Boolean(botToken && (tgCfg.autoSendEnabled || (payloadOpt && payloadOpt.forceTelegram !== false)));
+    if (allowTgSend) {
+      var dispatchedChats = {};
+      if (batchFilter === 'ALL' && (tgCfg.chatId || tgCfg.channelLink)) {
+        var commonChatId = normalizeTelegramChatId(tgCfg.chatId, tgCfg.channelLink);
+        if (commonChatId) {
+          dispatchedChats[commonChatId.toLowerCase()] = true;
+          var tgResCommon = handleSendTelegramBatchWebhookAlert({
+            chatId: commonChatId,
+            text: adminDigest.telegramText,
+            _skipLog: true
+          });
+          if (tgResCommon && tgResCommon.success) telegramSentCount++;
+        }
+      }
+      var batchChannels = Array.isArray(tgCfg.batchChannels) ? tgCfg.batchChannels : [];
+      for (var tc = 0; tc < batchChannels.length; tc++) {
+        var bc = batchChannels[tc];
+        if (!bc || bc.enabled === false) continue;
+        var bcName = String(bc.batchName || '').trim();
+        if (!bcName) continue;
+        if (batchFilter !== 'ALL' && bcName.toLowerCase() !== batchFilter.toLowerCase()) continue;
+        var bcChatId = normalizeTelegramChatId(bc.chatId, bc.channelLink);
+        if (!bcChatId || dispatchedChats[bcChatId.toLowerCase()]) continue;
+        dispatchedChats[bcChatId.toLowerCase()] = true;
+        var bcStudents = filterStudentsByBatchList([bcName.toLowerCase()]);
+        var bcAttempts = filterAttemptsByAllowedBatches([bcName.toLowerCase()]);
+        var bcDigest = _buildDailyCategoryReportArtifacts_(bcAttempts, bcStudents, userBatchMap, 'Batch: ' + bcName, targetDateStr, periodLabel);
+        var tgResBatch = handleSendTelegramBatchWebhookAlert({
+          chatId: bcChatId,
+          text: bcDigest.telegramText,
+          _skipLog: true
+        });
+        if (tgResBatch && tgResBatch.success) telegramSentCount++;
+      }
     }
 
     handleLogActivity({
-      userId: (payloadOpt && payloadOpt.actorId) || 'SYSTEM_TRIGGER',
-      userName: (payloadOpt && payloadOpt.actorName) || 'Automated Digest Engine',
-      activityType: 'BATCH_DIGEST_EMAIL',
-      details: 'Dispatched ' + period.toUpperCase() + ' Batch Progress Digest to ' + sentCount + ' Admin/Monitor recipient(s) (Active: ' + participatingCount + '/' + filteredStudents.length + ')'
+      userId: (payloadOpt && (payloadOpt._verifiedUserId || payloadOpt.actorId)) || 'SYSTEM_TRIGGER',
+      userName: (payloadOpt && payloadOpt.actorName) || 'Automated Daily Report Engine',
+      activityType: 'DAILY_CATEGORY_TEST_REPORT',
+      details: 'Dispatched ' + periodLabel + ' Category-Wise Test Report (' + targetDateStr + ') — Admins: ' + adminEmailsSent + ', Scoped Batch Monitors: ' + monitorEmailsSent + ', Telegram Channels: ' + telegramSentCount
     });
 
     return {
       success: true,
-      sentCount: sentCount,
-      recipients: recipientEmails,
-      participatingCount: participatingCount,
-      totalStudents: filteredStudents.length,
-      recentSubmissionsCount: recentAttempts.length,
-      top3: top3,
-      missedCount: missedTargetStudents.length,
-      message: 'Batch Progress Digest emailed to ' + sentCount + ' Admin/Monitor recipient(s)!'
+      date: targetDateStr,
+      adminEmailsSent: adminEmailsSent,
+      monitorEmailsSent: monitorEmailsSent,
+      telegramSentCount: telegramSentCount,
+      sentCount: adminEmailsSent + monitorEmailsSent,
+      participatingCount: adminDigest.participatingCount,
+      totalStudents: adminDigest.totalStudents,
+      recentSubmissionsCount: adminDigest.totalSubmissions,
+      categorySummary: adminDigest.categorySummary,
+      message: periodLabel + ' Category-Wise Report sent! Admins: ' + adminEmailsSent + ', Batch Monitors (batch-scoped): ' + monitorEmailsSent + ', Telegram: ' + telegramSentCount + ' channel(s).'
     };
   } catch (err) {
     return {
       success: false,
-      message: 'Error generating batch digest: ' + err.toString()
+      message: 'Error generating daily category report: ' + err.toString()
     };
   } finally {
     if (isDirectTrigger) {
@@ -10385,8 +10906,8 @@ function sendAutomatedBatchProgressDigestEmail(periodOpt, batchFilterOpt, payloa
 
 function handleSetupDailyDigestTrigger(payload) {
   try {
-    var rawHour = (payload && payload.hour !== undefined) ? parseInt(payload.hour, 10) : 0;
-    var hour = isNaN(rawHour) ? 0 : Math.max(0, Math.min(23, rawHour));
+    var rawHour = (payload && payload.hour !== undefined) ? parseInt(payload.hour, 10) : 23;
+    var hour = isNaN(rawHour) ? 23 : Math.max(0, Math.min(23, rawHour));
     var existing = ScriptApp.getProjectTriggers();
     for (var i = 0; i < existing.length; i++) {
       if (existing[i].getHandlerFunction() === 'sendAutomatedBatchProgressDigestEmail') {
@@ -10397,26 +10918,26 @@ function handleSetupDailyDigestTrigger(payload) {
       .timeBased()
       .everyDays(1)
       .atHour(hour)
-      .nearMinute(0)
+      .nearMinute(50)
       .create();
 
     handleLogActivity({
-      userId: (payload && payload.actorId) || 'SUPERADMIN',
+      userId: (payload && (payload._verifiedUserId || payload.actorId)) || 'SUPERADMIN',
       userName: (payload && payload.actorName) || 'Admin/Superadmin',
       activityType: 'DIGEST_TRIGGER_CONFIGURED',
-      details: 'Configured daily automated Batch Progress Digest trigger at 00:00:01 AM (Admin, Superadmin & Batch Monitors)'
+      details: 'Scheduled automated Daily Category-Wise Test Report trigger at ' + String(hour).padStart(2, '0') + ':50 (Telegram + Admin/Superadmin + Batch-Scoped Monitors)'
     });
 
     return {
       success: true,
       hour: hour,
-      scheduledAt: '00:00:01 AM',
-      message: 'Automated Daily Batch Digest Email Trigger scheduled for 00:00:01 AM daily (sends to Admin, Superadmin & each Batch Monitor)!'
+      scheduledAt: String(hour).padStart(2, '0') + ':50 Daily',
+      message: 'Automated Daily Category-Wise Test Report scheduled daily at ' + String(hour).padStart(2, '0') + ':50 (Telegram + Admins + Batch-Scoped Monitors)!'
     };
   } catch (err) {
     return {
       success: false,
-      message: 'Could not schedule Apps Script time-driven trigger: ' + err.toString()
+      message: 'Could not schedule automatic task: ' + err.toString()
     };
   }
 }
@@ -11091,7 +11612,7 @@ function handleSaveTelegramWebhookConfig(payload) {
     telegramConfig: cfg,
     message: isClear
       ? 'Telegram configuration & Bot Token cleared from server.'
-      : 'Telegram Channel & Bot configuration saved cleanly to Google Sheets.'
+      : 'Telegram Channel & Bot configuration saved successfully.'
   };
 }
 
@@ -11385,7 +11906,7 @@ function handleUploadShorthandPad(payload) {
     return {
       success: false,
       driveError: driveError,
-      message: 'Could not save shorthand photo to Google Drive (' + (driveError || 'Drive authorization needed — re-deploy Apps Script with Drive permission') + ').'
+      message: 'Could not save shorthand photo to cloud storage (' + (driveError || 'Cloud storage authorization needed') + ').'
     };
   }
 
@@ -11847,8 +12368,18 @@ function handleGetAdminLiveTestRanks(payload) {
 
     var acc = parseFloat(row.AccuracyPercentage !== undefined ? row.AccuracyPercentage : (row.Accuracy || 0)) || 0;
     var wpm = parseFloat(row.NetSpeed !== undefined ? row.NetSpeed : (row.SpeedWPM || row.GrossSpeed || 0)) || 0;
-    var computedErrs = (parseFloat(row.WrongTyped || 0) || 0) + (parseFloat(row.WordLeft || 0) || 0) + (parseFloat(row.ExtraTyped || 0) || 0);
-    var errs = row.TotalErrors !== undefined ? (parseFloat(row.TotalErrors || 0) || 0) : computedErrs;
+    var grossWpm = parseFloat(row.GrossSpeed || wpm || 0) || 0;
+    var wrongTypedVal = parseFloat(row.WrongTyped || 0) || 0;
+    var wordLeftVal = parseFloat(row.WordLeft || 0) || 0;
+    var extraTypedVal = parseFloat(row.ExtraTyped || 0) || 0;
+    var computedErrs = wrongTypedVal + wordLeftVal + extraTypedVal;
+    var errs = row.TotalErrors !== undefined && row.TotalErrors !== '' && row.TotalErrors !== '-'
+      ? (parseFloat(row.TotalErrors || 0) || 0)
+      : computedErrs;
+    var correctWordsVal = parseFloat(row.CorrectWords !== undefined ? row.CorrectWords : 0) || 0;
+    var marksObtVal = parseFloat(row.MarksObtained !== undefined ? row.MarksObtained : acc) || 0;
+    var totalMarksVal = parseFloat(row.TotalMarks !== undefined ? row.TotalMarks : 100) || 100;
+    var timeUsedVal = String((row.TimeUsed && row.TimeUsed !== '-') ? row.TimeUsed : ((row.TimeTaken && row.TimeTaken !== '-') ? row.TimeTaken : '-')).trim();
     var resolvedDisplayName = String(row.UserName || userNameMap[rowUid] || rowUid);
     var resolvedTime = String(row.Timestamp || '');
     var candidateObj = {
@@ -11860,9 +12391,18 @@ function handleGetAdminLiveTestRanks(payload) {
       testType: String(row.ExamCategory || row.TestType || ''),
       accuracy: acc,
       speedWpm: wpm,
+      netSpeed: wpm,
+      grossSpeed: grossWpm,
+      correctWords: correctWordsVal,
+      wrongTyped: wrongTypedVal,
+      wordLeft: wordLeftVal,
+      extraTyped: extraTypedVal,
       totalErrors: errs,
       fullMistakes: parseFloat(row.FullMistakes || 0) || 0,
       halfMistakes: parseFloat(row.HalfMistakes || 0) || 0,
+      marksObtained: marksObtVal,
+      totalMarks: totalMarksVal,
+      timeUsed: timeUsedVal,
       status: String(row.Status || ''),
       submittedAt: resolvedTime,
       timestamp: resolvedTime
@@ -11893,6 +12433,316 @@ function handleGetAdminLiveTestRanks(payload) {
     totalParticipants: ranked.length,
     ranks: ranked
   };
+}
+
+function getAllSuperadminEmailsForReports_() {
+  var list = [];
+  var seen = {};
+  var addEmail = function(e) {
+    var clean = String(e || '').toLowerCase().trim();
+    if (!clean || clean.indexOf('@') === -1 || seen[clean]) return;
+    seen[clean] = true;
+    list.push(clean);
+  };
+  addEmail(getPrimarySuperadminEmail());
+  try {
+    var users = getSheetData('USERS');
+    for (var i = 0; i < users.length; i++) {
+      var role = String(users[i].Role || '').toLowerCase().trim();
+      var st = String(users[i].Status || '').toLowerCase().trim();
+      if (role === 'superadmin' && st !== 'suspended' && st !== 'rejected') {
+        addEmail(users[i].Email);
+      }
+    }
+  } catch (e) {}
+  return list;
+}
+
+function publishSingleEndedLiveTestRankList_(lt, forceRepublish) {
+  if (!lt || !lt.id) return { skipped: true, reason: 'Invalid live test.' };
+  var testId = String(lt.id).trim();
+  var endMs = lt.endTime ? new Date(lt.endTime).getTime() : 0;
+  var nowMs = Date.now();
+  if (!endMs || isNaN(endMs) || nowMs < endMs) {
+    return { skipped: true, reason: 'Live test has not ended yet.' };
+  }
+
+  var props = PropertiesService.getScriptProperties();
+  var propKey = 'RP_LT_RANK_PUB_' + testId;
+  if (!forceRepublish && props.getProperty(propKey)) {
+    return { skipped: true, alreadyPublished: true, reason: 'Rank list already published.' };
+  }
+
+  var targetBatchRaw = String(lt.targetBatch || 'ALL').trim() || 'ALL';
+  var lowTarget = targetBatchRaw.toLowerCase();
+  var isAllBatch = (!targetBatchRaw || targetBatchRaw === '-' || lowTarget === 'all' || lowTarget === 'all_batches');
+  var rankRes = handleGetAdminLiveTestRanks({
+    liveTestId: testId,
+    batch: isAllBatch ? 'ALL' : targetBatchRaw
+  });
+  var ranks = (rankRes && Array.isArray(rankRes.ranks)) ? rankRes.ranks : [];
+
+  var tz = DbConnectionManager.getTimeZone();
+  var endLabel = Utilities.formatDate(new Date(endMs), tz, 'dd MMM yyyy, hh:mm a');
+  var startLabel = lt.startTime ? Utilities.formatDate(new Date(lt.startTime), tz, 'dd MMM yyyy, hh:mm a') : '-';
+  var batchDisplay = isAllBatch ? 'All-India Open (Common)' : targetBatchRaw;
+  var testTitle = String(lt.title || 'Scheduled Live Test').trim();
+  var catUpper = String(lt.category || lt.type || 'LIVE').toUpperCase();
+
+  // 1. STRICT Batch-Only Telegram Publication (NEVER falls back to Common channel for a batch-scheduled test)
+  var settings = getSheetData('SETTINGS');
+  var tgCfg = parseTelegramConfigSettings(settings);
+  var tgTargets = resolveTelegramTargetsForBatch_(tgCfg, isAllBatch ? 'ALL' : targetBatchRaw, true);
+  var tgSentChannels = [];
+  var tgErrors = [];
+
+  if (tgTargets.length > 0 && getSecureTelegramBotToken()) {
+    var headerLines = [
+      '🏆 <b>LIVE TEST FINAL RANK LIST</b>',
+      '📌 <b>Test:</b> ' + escapeTelegramHtml(testTitle) + ' (' + escapeTelegramHtml(catUpper) + ')',
+      '🎯 <b>Scheduled Batch:</b> ' + escapeTelegramHtml(batchDisplay),
+      '⏰ <b>Window:</b> ' + escapeTelegramHtml(startLabel + ' → ' + endLabel),
+      '👥 <b>Total Submissions:</b> ' + ranks.length
+    ];
+    var messages = [];
+    if (ranks.length === 0) {
+      messages.push(headerLines.join('\n') + '\n\nNo submissions were recorded during this live test window.');
+    } else {
+      var curChunk = headerLines.join('\n') + '\n\n';
+      for (var i = 0; i < ranks.length; i++) {
+        var r = ranks[i];
+        var medal = r.rank === 1 ? '🥇' : (r.rank === 2 ? '🥈' : (r.rank === 3 ? '🥉' : ('#' + r.rank)));
+        var line = medal + ' <b>' + escapeTelegramHtml(r.userName || r.name || r.userId) + '</b>\n'
+          + '   ⚡ Net: ' + Number(r.speedWpm || 0).toFixed(1) + ' WPM | 🎯 Acc: ' + Number(r.accuracy || 0).toFixed(2) + '% | ✅ Correct: ' + Math.round(Number(r.correctWords || 0)) + '\n'
+          + '   ⏱ Time Used: ' + escapeTelegramHtml(r.timeUsed || '-') + ' | 🕒 Submitted: ' + escapeTelegramHtml(r.submittedAt || '-') + '\n'
+          + '   ❌ Errors: ' + Number(r.totalErrors || 0) + ' (Full: ' + Number(r.fullMistakes || 0) + ', Half: ' + Number(r.halfMistakes || 0) + ')' + (r.status ? (' | ' + escapeTelegramHtml(r.status)) : '') + '\n';
+        if ((curChunk.length + line.length) > 3750) {
+          messages.push(curChunk.trim());
+          curChunk = '🏆 <b>' + escapeTelegramHtml(testTitle) + ' — Rank List (Cont.)</b>\n\n' + line;
+        } else {
+          curChunk += line;
+        }
+      }
+      if (curChunk.trim()) messages.push(curChunk.trim());
+    }
+
+    for (var t = 0; t < tgTargets.length; t++) {
+      var tgt = tgTargets[t];
+      var okForTarget = true;
+      for (var m = 0; m < messages.length; m++) {
+        var tgSendRes = handleSendTelegramBatchWebhookAlert({
+          chatId: tgt.chatId,
+          text: messages[m],
+          actorId: 'SYSTEM',
+          actorName: 'Live Test Rank Publisher',
+          _skipLog: m > 0
+        });
+        if (!tgSendRes || !tgSendRes.success) {
+          okForTarget = false;
+          tgErrors.push(tgt.label + ': ' + ((tgSendRes && tgSendRes.message) || 'Send failed'));
+        }
+      }
+      if (okForTarget) tgSentChannels.push(tgt.label + ' (' + tgt.chatId + ')');
+    }
+  } else if (!isAllBatch) {
+    tgErrors.push('No dedicated Telegram channel configured for batch "' + targetBatchRaw + '" (strict batch-only rule respected).');
+  } else {
+    tgErrors.push('Common Telegram channel or Bot Token not configured.');
+  }
+
+  // 2. Superadmin Email Report (HTML Table + Plain Text)
+  var superadminEmails = getAllSuperadminEmailsForReports_();
+  var emailedTo = [];
+  var emailErrors = [];
+  if (superadminEmails.length > 0) {
+    var subject = 'Live Test Final Rank List: ' + testTitle + ' [' + batchDisplay + '] (' + ranks.length + ' Submissions)';
+    var plainLines = [
+      'LIVE TEST FINAL RANK LIST',
+      'Test: ' + testTitle + ' (' + catUpper + ')',
+      'Scheduled Batch: ' + batchDisplay,
+      'Window: ' + startLabel + ' -> ' + endLabel,
+      'Total Submissions: ' + ranks.length,
+      ''
+    ];
+    var htmlRows = '';
+    if (ranks.length === 0) {
+      plainLines.push('No submissions were recorded during this live test window.');
+      htmlRows = '<tr><td colspan="10" style="padding:12px; text-align:center; color:#64748b;">No submissions were recorded during this live test window.</td></tr>';
+    } else {
+      for (var k = 0; k < ranks.length; k++) {
+        var row = ranks[k];
+        plainLines.push(
+          '#' + row.rank + ' | ' + (row.userName || row.userId)
+          + ' | Batch: ' + (row.batch || '-')
+          + ' | Net: ' + Number(row.speedWpm || 0).toFixed(1) + ' WPM'
+          + ' | Acc: ' + Number(row.accuracy || 0).toFixed(2) + '%'
+          + ' | Correct Words: ' + Math.round(Number(row.correctWords || 0))
+          + ' | Errors: ' + Number(row.totalErrors || 0)
+          + ' | Time Used: ' + (row.timeUsed || '-')
+          + ' | Submitted: ' + (row.submittedAt || '-')
+          + ' | Status: ' + (row.status || '-')
+        );
+        htmlRows += '<tr style="border-bottom:1px solid #e2e8f0;">'
+          + '<td style="padding:8px; font-weight:700; text-align:center;">#' + row.rank + '</td>'
+          + '<td style="padding:8px; font-weight:700;">' + escapeTelegramHtml(row.userName || row.userId) + '</td>'
+          + '<td style="padding:8px;">' + escapeTelegramHtml(row.batch || '-') + '</td>'
+          + '<td style="padding:8px; text-align:right; font-weight:700; color:#2563eb;">' + Number(row.speedWpm || 0).toFixed(1) + '</td>'
+          + '<td style="padding:8px; text-align:right; font-weight:700; color:#059669;">' + Number(row.accuracy || 0).toFixed(2) + '%</td>'
+          + '<td style="padding:8px; text-align:right;">' + Math.round(Number(row.correctWords || 0)) + '</td>'
+          + '<td style="padding:8px; text-align:right; color:#dc2626;">' + Number(row.totalErrors || 0) + ' (F:' + Number(row.fullMistakes || 0) + '/H:' + Number(row.halfMistakes || 0) + ')</td>'
+          + '<td style="padding:8px; text-align:center;">' + escapeTelegramHtml(row.timeUsed || '-') + '</td>'
+          + '<td style="padding:8px;">' + escapeTelegramHtml(row.submittedAt || '-') + '</td>'
+          + '<td style="padding:8px; font-weight:700;">' + escapeTelegramHtml(row.status || '-') + '</td>'
+          + '</tr>';
+      }
+    }
+    var htmlBody = '<div style="font-family:Arial,sans-serif; color:#0f172a; max-width:960px;">'
+      + '<h2 style="margin:0 0 6px; color:#1e293b;">🏆 Live Test Final Rank List</h2>'
+      + '<p style="margin:0 0 12px; font-size:13px; color:#475569;">'
+      + '<strong>Test:</strong> ' + escapeTelegramHtml(testTitle) + ' (' + escapeTelegramHtml(catUpper) + ')<br>'
+      + '<strong>Scheduled Batch:</strong> ' + escapeTelegramHtml(batchDisplay) + '<br>'
+      + '<strong>Window:</strong> ' + escapeTelegramHtml(startLabel + ' → ' + endLabel) + '<br>'
+      + '<strong>Total Submissions:</strong> ' + ranks.length
+      + '</p>'
+      + '<table style="width:100%; border-collapse:collapse; font-size:12px; border:1px solid #cbd5e1;">'
+      + '<thead><tr style="background:#f1f5f9; text-align:left; border-bottom:2px solid #cbd5e1;">'
+      + '<th style="padding:8px; text-align:center;">Rank</th>'
+      + '<th style="padding:8px;">Student Name</th>'
+      + '<th style="padding:8px;">Batch</th>'
+      + '<th style="padding:8px; text-align:right;">Net WPM</th>'
+      + '<th style="padding:8px; text-align:right;">Accuracy</th>'
+      + '<th style="padding:8px; text-align:right;">Correct Words</th>'
+      + '<th style="padding:8px; text-align:right;">Errors</th>'
+      + '<th style="padding:8px; text-align:center;">Time Used</th>'
+      + '<th style="padding:8px;">Submitted At</th>'
+      + '<th style="padding:8px;">Status</th>'
+      + '</tr></thead><tbody>' + htmlRows + '</tbody></table>'
+      + '<p style="margin-top:12px; font-size:11px; color:#64748b;">Telegram Delivery: ' + escapeTelegramHtml(tgSentChannels.length > 0 ? tgSentChannels.join(', ') : (tgErrors.join('; ') || 'Not Sent')) + '</p>'
+      + '</div>';
+
+    for (var se = 0; se < superadminEmails.length; se++) {
+      try {
+        MailApp.sendEmail({
+          to: superadminEmails[se],
+          subject: subject,
+          body: plainLines.join('\n'),
+          htmlBody: htmlBody
+        });
+        emailedTo.push(superadminEmails[se]);
+      } catch (mailErr) {
+        emailErrors.push(superadminEmails[se] + ': ' + mailErr.toString());
+      }
+    }
+  }
+
+  props.setProperty(propKey, new Date().toISOString());
+  try {
+    handleLogActivity({
+      userId: 'SYSTEM',
+      userName: 'Live Test Rank Publisher',
+      userRole: 'SYSTEM',
+      activityType: 'LIVE_TEST_RANK_PUBLISHED',
+      details: 'Published rank list for "' + testTitle + '" (Batch: ' + batchDisplay + ', ' + ranks.length + ' participants) | Telegram: ' + (tgSentChannels.join(', ') || 'Skipped') + ' | Email: ' + (emailedTo.join(', ') || 'Skipped')
+    });
+  } catch (logErr) {}
+
+  return {
+    success: true,
+    liveTestId: testId,
+    title: testTitle,
+    targetBatch: batchDisplay,
+    totalParticipants: ranks.length,
+    telegramSentChannels: tgSentChannels,
+    telegramErrors: tgErrors,
+    emailedTo: emailedTo,
+    emailErrors: emailErrors,
+    message: 'Rank list published (' + ranks.length + ' participants). Telegram: ' + (tgSentChannels.length ? tgSentChannels.join(', ') : (tgErrors[0] || 'Skipped')) + ' | Superadmin Email: ' + (emailedTo.length ? emailedTo.join(', ') : (emailErrors[0] || 'Skipped'))
+  };
+}
+
+function handlePublishLiveTestRankList(payload) {
+  payload = payload || {};
+  var verifiedRole = String(payload._verifiedUserRole || '').toLowerCase().trim();
+  var isAdminCaller = (verifiedRole === 'admin' || verifiedRole === 'superadmin');
+  var forceRepublish = isAdminCaller && Boolean(payload.force === true);
+  var requestedId = String(payload.liveTestId || '').trim();
+
+  var settings = getSheetData('SETTINGS');
+  var liveTests = parseScheduledLiveTestsSettings(settings);
+  if (requestedId) {
+    var found = null;
+    for (var i = 0; i < liveTests.length; i++) {
+      if (String(liveTests[i].id || '').trim() === requestedId) {
+        found = liveTests[i];
+        break;
+      }
+    }
+    if (!found) {
+      return { success: false, message: 'Scheduled Live Test not found.' };
+    }
+    var singleRes = publishSingleEndedLiveTestRankList_(found, forceRepublish);
+    if (!isAdminCaller) {
+      return {
+        success: Boolean(singleRes && (singleRes.success || singleRes.alreadyPublished)),
+        alreadyPublished: Boolean(singleRes && singleRes.alreadyPublished)
+      };
+    }
+    return singleRes.skipped
+      ? { success: Boolean(singleRes.alreadyPublished), skipped: true, message: singleRes.reason }
+      : singleRes;
+  }
+
+  var published = [];
+  for (var j = 0; j < liveTests.length; j++) {
+    var lt = liveTests[j];
+    var eMs = lt && lt.endTime ? new Date(lt.endTime).getTime() : 0;
+    if (!eMs || isNaN(eMs)) continue;
+    var ageMs = Date.now() - eMs;
+    if (ageMs >= 0 && ageMs <= 48 * 3600000) {
+      var r = publishSingleEndedLiveTestRankList_(lt, forceRepublish);
+      if (r && r.success) published.push(r);
+    }
+  }
+  return {
+    success: true,
+    publishedCount: published.length,
+    message: published.length > 0
+      ? ('Published rank lists for ' + published.length + ' ended Live Test(s).')
+      : 'No newly ended Live Tests pending rank publication.'
+  };
+}
+
+function checkAndPublishEndedLiveTestsTrigger() {
+  var lock = LockService.getScriptLock();
+  if (!lock.tryLock(15000)) return;
+  try {
+    DbConnectionManager.open();
+    initSheetsOnce();
+    handlePublishLiveTestRankList({ _verifiedUserRole: 'superadmin', force: false });
+  } catch (e) {
+    Logger.log('checkAndPublishEndedLiveTestsTrigger error: ' + e.toString());
+  } finally {
+    try { DbConnectionManager.close(); } catch (ce) {}
+    try { lock.releaseLock(); } catch (le) {}
+  }
+}
+
+function ensureLiveTestRankPublishTrigger_() {
+  try {
+    var triggers = ScriptApp.getProjectTriggers();
+    for (var i = 0; i < triggers.length; i++) {
+      if (triggers[i].getHandlerFunction() === 'checkAndPublishEndedLiveTestsTrigger') {
+        return true;
+      }
+    }
+    ScriptApp.newTrigger('checkAndPublishEndedLiveTestsTrigger')
+      .timeBased()
+      .everyMinutes(10)
+      .create();
+    return true;
+  } catch (e) {
+    return false;
+  }
 }
 
 function handleUpdateOwnContactBeforeVerify(payload) {
@@ -12130,7 +12980,7 @@ function handleSaveBatchValidityMap(payload) {
   return {
     success: true,
     batchValidityMap: mapObj,
-    message: 'Batch validity schedules saved to Google Sheets.'
+    message: 'Batch validity schedules saved successfully.'
   };
 }
 
@@ -12142,7 +12992,7 @@ function handleUploadAudioToDrive(payload) {
     return { success: false, message: 'Audio file data is required for Google Drive upload.' };
   }
   if (typeof DriveApp === 'undefined') {
-    return { success: false, message: 'Google Drive service is not authorized for this Apps Script deployment.' };
+    return { success: false, message: 'Cloud storage service is not authorized yet.' };
   }
   try {
     var mimeType = String(payload.mimeType || 'audio/mpeg').trim();
@@ -12190,7 +13040,7 @@ function handleUploadImageToDrive(payload) {
     return { success: false, message: 'Image data is required for Google Drive upload.' };
   }
   if (typeof DriveApp === 'undefined') {
-    return { success: false, message: 'Google Drive service is not authorized for this Apps Script deployment.' };
+    return { success: false, message: 'Cloud storage service is not authorized yet.' };
   }
   try {
     var mimeType = String(payload.mimeType || 'image/jpeg').trim();
@@ -12238,7 +13088,7 @@ function handleUploadFileToDrive(payload) {
     return { success: false, message: 'File data is required for Google Drive upload.' };
   }
   if (typeof DriveApp === 'undefined') {
-    return { success: false, message: 'Google Drive service is not authorized for this Apps Script deployment.' };
+    return { success: false, message: 'Cloud storage service is not authorized yet.' };
   }
   try {
     var mimeType = String(payload.mimeType || 'application/octet-stream').trim();
@@ -12656,7 +13506,7 @@ function handleSaveShorthandPadAnnotation(payload) {
   return {
     success: true,
     annotation: savedObj,
-    message: 'Shorthand pad annotation & mentor notes saved to Google Sheets!'
+    message: 'Shorthand pad annotation & mentor notes saved!'
   };
 }
 
@@ -13411,7 +14261,7 @@ function handleSaveFeeConfig(payload) {
     feeConfig: cfg,
     instituteBatches: parseInstituteBatchesSettings(freshSettings),
     batchMetaMap: parseInstituteBatchesMetaSettings(freshSettings),
-    message: 'UPI/QR, Batch Plans, Member Plans & Coupons saved to Google Sheets!'
+    message: 'UPI/QR, Batch Plans, Member Plans & Coupons saved successfully!'
   };
 }
 
@@ -14539,7 +15389,7 @@ function migrateLegacyJsonToTabularSheetsOnce_(forceRun) {
   return {
     success: true,
     migrated: migrated,
-    message: 'Migrated existing Google Sheet data to clean 1-value-per-cell tabular layout (' + (migrated.length ? migrated.join(', ') : 'Already clean') + '). EVALUATION_RULES preserved untouched.'
+    message: 'Migrated existing data to clean 1-value-per-cell tabular layout (' + (migrated.length ? migrated.join(', ') : 'Already clean') + '). EVALUATION_RULES preserved untouched.'
   };
 }
 
@@ -14790,13 +15640,86 @@ function handleGetWeeklyErrorTrend(payload) {
   }
 
   var finalEntries = (saved && Array.isArray(saved.entries)) ? _normalizeWeeklyErrorTrendEntries_(saved.entries) : [];
+
+  // Aggregate anonymized overall repeated mistakes across all learners (zero PII exposed) (#11)
+  var overallTopWords = [];
+  if (payload.includeOverall !== false) {
+    try {
+      var allProps = PropertiesService.getScriptProperties().getProperties() || {};
+      var wordAgg = {};
+      var sevenDaysAgoMs = Date.now() - (7 * 86400000);
+      var propKeys = Object.keys(allProps);
+      var scanned = 0;
+      for (var pk = 0; pk < propKeys.length && scanned < 350; pk++) {
+        var key = propKeys[pk];
+        if (key.indexOf('RP_WEEKLY_ERR_V1::') !== 0) continue;
+        scanned++;
+        var userRec = null;
+        try { userRec = JSON.parse(allProps[key]); } catch (_pe) { continue; }
+        if (!userRec || !Array.isArray(userRec.entries)) continue;
+        var seenInThisUser = {};
+        for (var ei = 0; ei < userRec.entries.length; ei++) {
+          var ent = userRec.entries[ei];
+          if (!ent || !ent.word) continue;
+          var wLow = String(ent.word).trim().toLowerCase();
+          if (!wLow || wLow.length < 2) continue;
+          var cnt = Math.max(1, parseInt(ent.count || ent.mistakes || 1, 10) || 1);
+          if (!wordAgg[wLow]) {
+            wordAgg[wLow] = {
+              word: String(ent.word).trim(),
+              count: 0,
+              usersCount: 0,
+              sourcesMap: {},
+              withinLast7Days: false,
+              lastSeenAtMs: 0
+            };
+          }
+          var agg = wordAgg[wLow];
+          agg.count += cnt;
+          if (!seenInThisUser[wLow]) {
+            seenInThisUser[wLow] = true;
+            agg.usersCount += 1;
+          }
+          var srcs = Array.isArray(ent.sources) ? ent.sources : (ent.source ? [ent.source] : ['typing']);
+          for (var si = 0; si < srcs.length; si++) {
+            var sc = String(srcs[si] || '').toLowerCase().trim();
+            if (sc === 'audio' || sc === 'pitman' || sc === 'typing') agg.sourcesMap[sc] = true;
+          }
+          var seenMs = ent.lastSeenAt ? new Date(ent.lastSeenAt).getTime() : (userRec.updatedAtMs || 0);
+          if (!isNaN(seenMs) && seenMs > agg.lastSeenAtMs) agg.lastSeenAtMs = seenMs;
+          if (ent.withinLast7Days || (!isNaN(seenMs) && seenMs >= sevenDaysAgoMs)) agg.withinLast7Days = true;
+        }
+      }
+      overallTopWords = Object.keys(wordAgg).map(function(wk) {
+        var item = wordAgg[wk];
+        var srcArr = Object.keys(item.sourcesMap);
+        return {
+          word: item.word,
+          count: item.count,
+          usersCount: item.usersCount,
+          sources: srcArr.length ? srcArr : ['typing'],
+          withinLast7Days: item.withinLast7Days,
+          lastSeenAt: item.lastSeenAtMs > 0 ? new Date(item.lastSeenAtMs).toISOString() : new Date().toISOString()
+        };
+      });
+      overallTopWords.sort(function(a, b) {
+        if (b.count !== a.count) return b.count - a.count;
+        return b.usersCount - a.usersCount;
+      });
+      overallTopWords = overallTopWords.slice(0, 25);
+    } catch (_ovErr) {}
+  }
+
   return {
     success: true,
     weeklyErrorTrend: {
       userId: uid,
       updatedAt: (saved && saved.updatedAt) || new Date().toISOString(),
-      entries: finalEntries
-    }
+      entries: finalEntries,
+      overallTopWords: overallTopWords
+    },
+    overallTopWords: overallTopWords
   };
 }
+
 

@@ -78,7 +78,7 @@
                 Or Paste Your Own Practice Text (Optional):
               </label>
               <div style="display: flex; gap: 8px; flex-wrap: wrap; align-items: stretch;">
-                <textarea id="learning-custom-text-input" class="form-control" rows="2" style="flex: 1; min-width: 240px; font-size: 12.5px; margin: 0;" placeholder="Paste or type any custom passage here, then click Load Custom Text..."></textarea>
+                <textarea id="learning-custom-text-input" class="form-control" rows="2" style="flex: 1 1 200px; min-width: 0; width: 100%; font-size: 12.5px; margin: 0;" placeholder="Paste or type any custom passage here, then click Load Custom Text..."></textarea>
                 <button type="button" class="btn btn-secondary btn-sm" style="white-space: nowrap; font-weight: 700;" onclick="applyCustomTextToLearningStudio()">
                   <i class="fa-solid fa-check"></i> Load Custom Text
                 </button>
@@ -203,18 +203,18 @@
         <!-- =========================================================================
              SCREEN 2: ACTIVE BEGINNER TOUCH-TYPING PRACTICE & FINGER GUIDE SCREEN
              ========================================================================= -->
-        <div id="learning-studio-screen-practice" style="display: none; flex-direction: column; gap: 14px;">
+        <div id="learning-studio-screen-practice" style="display: none; flex-direction: column; gap: 14px; min-width: 0; width: 100%; box-sizing: border-box;">
           <!-- Practice Screen Top Bar -->
-          <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; background: var(--background); padding: 10px 14px; border-radius: 12px; border: 1px solid var(--border);">
-            <div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap;">
+          <div class="rp-learning-practice-topbar" style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; background: var(--background); padding: 10px 14px; border-radius: 12px; border: 1px solid var(--border); min-width: 0;">
+            <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap; min-width: 0;">
               <button type="button" class="btn btn-secondary btn-sm" onclick="openLearningStudioSetupScreen()" style="font-weight: 800;">
                 <i class="fa-solid fa-arrow-left"></i> Back to Rule &amp; Drill Setup
               </button>
-              <span style="font-size: 13px; font-weight: 900; color: var(--secondary);">
+              <span class="rp-learning-practice-title" style="font-size: 13px; font-weight: 900; color: var(--secondary);">
                 <i class="fa-solid fa-keyboard" style="color: var(--primary);"></i> Active Beginner Touch-Typing &amp; Finger Guide Screen
               </span>
             </div>
-            <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+            <div class="rp-learning-practice-actions" style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap;">
               <button type="button" id="btn-learning-practice-fs" class="btn btn-sm btn-secondary" onclick="toggleLearningPracticeFullscreen()" title="Toggle Full Screen">
                 <i class="fa-solid fa-expand"></i> Full Screen
               </button>
@@ -234,7 +234,7 @@
           </div>
 
           <!-- Row 1: Compact 6-Pill Live Telemetry Ribbon -->
-          <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(135px, 1fr)); gap: 10px;">
+          <div class="rp-learning-telemetry-grid" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(135px, 1fr)); gap: 10px; min-width: 0;">
             <div style="background: var(--background); border: 1px solid var(--border); border-radius: 10px; padding: 9px 12px; display: flex; justify-content: space-between; align-items: center;">
               <div>
                 <div style="font-size: 10px; font-weight: 800; color: var(--text-muted); text-transform: uppercase;">Speed</div>
@@ -281,8 +281,8 @@
           </div>
 
           <!-- Row 2: Focused Target Drill Stream + Typing Input Box -->
-          <div id="learning-studio-workspace-split" style="display: flex; flex-direction: column; gap: 10px;">
-            <div id="learning-target-display" class="mono-num" style="flex: 1; min-width: 280px; background: var(--background); border: 2px solid var(--primary); border-radius: 12px; padding: 16px 18px; font-size: 20px; line-height: 1.75; letter-spacing: 0.6px; min-height: 86px; max-height: 175px; overflow-y: auto; user-select: none; word-break: break-word; box-shadow: inset 0 2px 6px rgba(15,23,42,0.04);">
+          <div id="learning-studio-workspace-split" style="display: flex; flex-direction: column; gap: 10px; min-width: 0; width: 100%;">
+            <div id="learning-target-display" class="mono-num" style="flex: 1; min-width: 0; width: 100%; box-sizing: border-box; background: var(--background); border: 2px solid var(--primary); border-radius: 12px; padding: 14px 16px; font-size: clamp(15px, 3.6vw, 20px); line-height: 1.7; letter-spacing: 0.4px; min-height: 82px; max-height: 175px; overflow-y: auto; user-select: none; word-break: break-word; box-shadow: inset 0 2px 6px rgba(15,23,42,0.04);">
             </div>
             <div style="width: 100%; height: 5px; background: var(--border); border-radius: 999px; overflow: hidden;">
               <div id="learning-progress-bar-fill" style="width: 0%; height: 100%; background: linear-gradient(90deg, var(--primary), #10b981); transition: width 0.15s ease;"></div>
@@ -294,14 +294,14 @@
                       autocorrect="off"
                       autocapitalize="off"
                       autocomplete="off"
-                      style="flex: 1; min-width: 280px; font-size: 18px; line-height: 1.6; padding: 12px 16px; border-radius: 10px; border: 1.5px solid var(--border); margin: 0; resize: vertical;"
+                      style="flex: 1; min-width: 0; width: 100%; box-sizing: border-box; font-size: clamp(14.5px, 3.4vw, 18px); line-height: 1.55; padding: 11px 14px; border-radius: 10px; border: 1.5px solid var(--border); margin: 0; resize: vertical;"
                       placeholder="Click here and type the highlighted characters above..."
                       oninput="handleLearningTypingInput()"
                       onkeydown="handleLearningKeyDown(event)"></textarea>
           </div>
 
           <!-- Row 3: Visual QWERTY Key Deck & Finger Guide (Necessary during beginner practice) -->
-          <div style="background: var(--background); padding: 14px; border-radius: 12px; border: 1px solid var(--border);">
+          <div class="rp-learning-keyboard-card" style="background: var(--background); padding: 12px; border-radius: 12px; border: 1px solid var(--border); min-width: 0; width: 100%; box-sizing: border-box; overflow: hidden;">
             <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; margin-bottom: 10px;">
               <span style="font-size: 12px; font-weight: 800; color: var(--secondary);">
                 <i class="fa-solid fa-keyboard" style="color: var(--primary);"></i> Live Ergonomic Key &amp; Finger Placement Guide: <strong id="learn-finger-hint" style="color: var(--primary);">Select an uploaded lesson or paste custom text to begin</strong>
@@ -314,7 +314,7 @@
                 <span style="color: #10b981;">● Thumb (Spacebar)</span>
               </div>
             </div>
-            <div id="learning-visual-keyboard" style="display: flex; flex-direction: column; gap: 6px; align-items: center; overflow-x: auto; padding-bottom: 4px;">
+            <div id="learning-visual-keyboard" style="display: flex; flex-direction: column; gap: 5px; align-items: center; width: 100%; max-width: 100%; overflow-x: hidden; padding-bottom: 4px; box-sizing: border-box;">
             </div>
             <!-- Keystroke Rhythm & Latency Heatmap -->
             <div id="keystroke-rhythm-heatmap-card" style="margin-top: 12px; padding-top: 10px; border-top: 1px dashed var(--border);">

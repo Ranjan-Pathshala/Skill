@@ -617,20 +617,16 @@ export function onTypingPassageSelected() {
         `;
       }
 
-      // Sync manual Target Words / Strokes input with active rule's word-count mode & minimum floor
+      // Sync manual Target Words / Strokes input with active rule's configured initial words / strokes minimum limit
       const manualLbl = document.getElementById('typing-manual-limit-label');
       const manualHint = document.getElementById('typing-manual-limit-max-hint');
       const manualInp = document.getElementById('typing-manual-target-limit');
       if (manualLbl && manualInp) {
         const unitName = is5StrokeRule ? 'Strokes' : 'Words';
         const maxAvailable = is5StrokeRule ? text.length : totalWords;
-        const pctFloor = Number(rules.minGrossStrokePct) > 0
-          ? Math.ceil((maxAvailable * Number(rules.minGrossStrokePct)) / 100)
-          : 0;
-        const ruleInitFloor = (rules.initialWordsMode === 'custom' && Number(rules.initialWords) > 0)
-          ? Number(rules.initialWords)
-          : 0;
-        const minAllowed = Math.min(Math.max(1, maxAvailable), Math.max(10, pctFloor, ruleInitFloor));
+        const ruleInitVal = Number(rules.initialWords ?? rules.minInitialWords) || 0;
+        const ruleInitFloor = ruleInitVal > 0 ? ruleInitVal : 0;
+        const minAllowed = Math.min(Math.max(1, maxAvailable), ruleInitFloor > 0 ? ruleInitFloor : 10);
         const lblSpan = manualLbl.querySelector('span:first-child');
         if (lblSpan) {
           lblSpan.innerHTML = `<i class="fa-solid fa-sliders" style="color: var(--primary);"></i> Enter Manual Target ${unitName} (Per Rule: ${is5StrokeRule ? '5 Strokes = 1 Word' : '1 Space = 1 Word'})`;
@@ -658,6 +654,22 @@ export function onTypingPassageSelected() {
 export function resetTypingWizard() {
       initTypingTestWizard();
     }
+
+window.validateTypingManualTargetLimit = function(inp) {
+      if (!inp) return;
+      const raw = String(inp.value || '').trim();
+      if (!raw) return;
+      const mn = parseInt(inp.dataset.minAllowed || inp.min || '10', 10) || 10;
+      const mx = parseInt(inp.dataset.maxAvailable || inp.max || '0', 10) || 0;
+      const unitName = inp.dataset.unitName || 'Words';
+      const v = parseInt(raw, 10);
+      if (!Number.isFinite(v) || v < mn) {
+        inp.value = String(mn);
+        if (typeof showToast === 'function') showToast(`Minimum allowed is ${mn} ${unitName}.`);
+      } else if (mx > 0 && v > mx) {
+        inp.value = String(mx);
+      }
+    };
 
 window.fullMasterPassageText = '';
 
@@ -792,15 +804,13 @@ export function startConfiguredTypingExam() {
     const is5Stroke = effectiveRules.wordCountRule === '5stroke';
     const unitName = is5Stroke ? 'Strokes' : 'Words';
     const maxAvail = is5Stroke ? rawFull.length : rawFull.split(/\s+/).filter(Boolean).length;
-    const pctFloor = Number(effectiveRules.minGrossStrokePct) > 0
-      ? Math.ceil((maxAvail * Number(effectiveRules.minGrossStrokePct)) / 100)
-      : 0;
-    const ruleInitFloor = (effectiveRules.initialWordsMode === 'custom' && Number(effectiveRules.initialWords) > 0)
-      ? Number(effectiveRules.initialWords)
-      : 0;
-    const minAllowed = Math.min(Math.max(1, maxAvail), Math.max(10, pctFloor, ruleInitFloor, parseInt(manualInp?.dataset?.minAllowed || '0', 10) || 0));
+    const ruleInitVal = Number(effectiveRules.initialWords ?? effectiveRules.minInitialWords) || 0;
+    const ruleInitFloor = ruleInitVal > 0 ? ruleInitVal : 0;
+    const datasetFloor = parseInt(manualInp?.dataset?.minAllowed || '0', 10) || 0;
+    const baseMin = ruleInitFloor > 0 ? ruleInitFloor : (datasetFloor > 0 ? datasetFloor : 10);
+    const minAllowed = Math.min(Math.max(1, maxAvail), baseMin);
     if (!Number.isFinite(manualVal) || manualVal < minAllowed) {
-      showToast(`Desired ${unitName} Cannot Be Less Than Set Minimum Limit (${minAllowed} ${unitName}).`);
+      showToast(`Desired ${unitName} cannot be less than the initial ${minAllowed} ${unitName} limit.`);
       if (manualInp) {
         manualInp.value = String(minAllowed);
         manualInp.focus();
@@ -924,7 +934,7 @@ export function startTypingExam(item, overrideRuleKey = '', overrideRuleObj = nu
           ` : ''}
           <div class="${splitClass}">
             <div id="test-reference-display">
-              <div style="font-weight: 700; font-size: 12px; color: var(--secondary); border-bottom: 1px solid var(--border); padding-bottom: 5px; display: flex; justify-content: space-between; align-items: center; gap: 6px; flex-shrink: 0;">
+              <div class="rp-typing-pane-head" style="font-weight: 700; font-size: 12px; color: var(--secondary); border-bottom: 1px solid var(--border); padding-bottom: 5px; display: flex; justify-content: space-between; align-items: center; gap: 6px; flex-shrink: 0;">
                 <span style="min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;"><i class="fa-solid fa-file-lines" style="color: var(--primary);"></i> Master Passage: ${escapeHtml(item.Title || '')} (${escapeHtml(cleanExamDate)})</span>
                 <span style="color: var(--primary); font-weight: 700; font-size: 11px; white-space: nowrap; flex-shrink: 0;">${totalFullWords} Words · ${totalFullStrokes} Strokes</span>
               </div>
@@ -932,9 +942,9 @@ export function startTypingExam(item, overrideRuleKey = '', overrideRuleObj = nu
             </div>
 
             <div class="rp-typing-input-pane">
-              <div style="display: flex; align-items: center; justify-content: space-between; gap: 6px; font-size: 11.5px; color: var(--text-muted); font-weight: 700; flex-shrink: 0; padding: 0 2px;">
+              <div class="rp-typing-pane-head" style="display: flex; align-items: center; justify-content: space-between; gap: 6px; font-size: 11.5px; color: var(--text-muted); font-weight: 700; flex-shrink: 0; padding: 0 2px;">
                 <span><i class="fa-solid fa-keyboard" style="color: var(--primary);"></i> Your Typing Area</span>
-                <span style="font-size: 11px;">Timer starts on first keypress</span>
+                <span class="rp-typing-start-hint" style="font-size: 11px;">Timer starts on first keypress</span>
               </div>
               <textarea id="test-user-input" 
                         class="form-control" 
@@ -942,7 +952,7 @@ export function startTypingExam(item, overrideRuleKey = '', overrideRuleObj = nu
                         autocorrect="off" 
                         autocapitalize="off" 
                         autocomplete="off" 
-                        style="width: 100%; font-family: 'Segoe UI', monospace; padding: 12px 14px; border-radius: var(--radius); box-shadow: inset 0 1px 3px var(--shadow);" 
+                        style="width: 100%; font-family: 'Segoe UI', monospace; border-radius: var(--radius); box-shadow: inset 0 1px 3px var(--shadow);" 
                         placeholder="Start typing the master passage here (Timer starts on first keypress)..." 
                         oninput="handleTypingInputProgress()" 
                         onkeydown="handleTestKeyDown(event)" 
@@ -1161,7 +1171,10 @@ export function handleTestKeyDown(event) {
 }
 
 export function adjustTestPhotoZoom(amount) {
-      portalState.testPhotoZoom = Math.max(0.5, Math.min(4.0, +(portalState.testPhotoZoom + amount).toFixed(2)));
+      const curZoom = Number.isFinite(Number(portalState.testPhotoZoom)) && Number(portalState.testPhotoZoom) > 0
+        ? Number(portalState.testPhotoZoom)
+        : 1;
+      portalState.testPhotoZoom = Math.max(0.5, Math.min(4.0, +(curZoom + Number(amount || 0)).toFixed(2)));
       const wrapper = document.getElementById('test-photo-zoom-wrapper');
       const img = document.getElementById('test-pitman-img');
       const badge = document.getElementById('pitman-photo-zoom-badge');
@@ -1173,8 +1186,9 @@ export function adjustTestPhotoZoom(amount) {
       }
       if (img) {
         img.style.width = portalState.testPhotoZoom > 1 ? '100%' : `${pct}%`;
+        img.style.height = 'auto';
         img.style.maxWidth = portalState.testPhotoZoom > 1 ? 'none' : '100%';
-        img.style.maxHeight = portalState.testPhotoZoom === 1 ? 'clamp(220px, 48vh, 520px)' : 'none';
+        img.style.maxHeight = 'none';
       }
       if (badge) badge.innerText = `${pct}%`;
     }
@@ -1194,15 +1208,15 @@ export function resetTestPhotoZoom() {
         img.style.width = '100%';
         img.style.height = 'auto';
         img.style.maxWidth = '100%';
-        img.style.maxHeight = 'clamp(220px, 48vh, 520px)';
+        img.style.maxHeight = 'none';
         img.style.objectFit = 'contain';
       }
       if (stage) {
         stage.scrollTop = 0;
         stage.scrollLeft = 0;
       }
-      if (badge) badge.innerText = '100% Auto-Fit';
-      showToast('Pitman Outline Photo auto-fitted to screen.');
+      if (badge) badge.innerText = '100% Fit';
+      showToast('Pitman Outline Photo fitted to screen.');
     }
 
 export function handleTypingInputProgress() {
@@ -1453,48 +1467,47 @@ export function startPitmanTest(item, overrideRuleKey) {
       
       const pitmanThumbUrl = getUniversalUrl(photoTarget, 'image');
 
-      // Compact Pitman Split-Screen Workspace: minimal chrome, maximum room for shorthand plate and transcription textarea
-  mainBody.innerHTML = `
-    <div style="display: flex; flex-direction: column; gap: 6px; width: 100%; max-width: 1400px; flex: 1; min-height: 0; margin: 0 auto;">
-      <div style="display: flex; gap: 8px; width: 100%; flex: 1; min-height: 0; align-items: stretch; flex-wrap: wrap;">
-      <div style="flex: 1.15 1 320px; min-width: min(100%, 300px); background: var(--surface); padding: 6px 8px; border-radius: 10px; border: 1px solid var(--border); display: flex; flex-direction: column; gap: 5px; min-height: 0;">
-        <div style="display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid var(--border); padding-bottom: 4px; gap: 6px; flex-wrap: nowrap;">
-          <div style="display: flex; align-items: center; gap: 6px; min-width: 0;">
-            <strong style="color: var(--secondary); font-size: 12px; white-space: nowrap;"><i class="fa-solid fa-image" style="color: var(--primary);"></i> Plate</strong>
-            <span id="pitman-photo-zoom-badge" class="mono-num" style="font-size: 10.5px; font-weight: 800; color: var(--primary);">100%</span>
+      // Compact Responsive Pitman Split-Screen Workspace: full-height side-by-side in landscape/desktop, balanced stack in portrait
+      mainBody.classList.add('rp-pitman-exam-body');
+      mainBody.innerHTML = `
+        <div class="rp-pitman-equal-split">
+          <div class="rp-pitman-plate-pane">
+            <div class="rp-pitman-plate-head">
+              <div style="display: flex; align-items: center; gap: 6px; min-width: 0;">
+                <strong style="color: var(--secondary); font-size: 12px; white-space: nowrap;"><i class="fa-solid fa-image" style="color: var(--primary);"></i> Plate</strong>
+                <span id="pitman-photo-zoom-badge" class="mono-num" style="font-size: 10.5px; font-weight: 800; color: var(--primary);">100%</span>
+              </div>
+              <div style="display: flex; gap: 3px; align-items: center; flex-shrink: 0;">
+                <button type="button" class="btn btn-sm btn-secondary" style="padding: 2px 7px; font-size: 11px; min-height: 22px;" onclick="adjustTestPhotoZoom(-0.2)" title="Zoom Out Shorthand Plate">-</button>
+                <button type="button" class="btn btn-sm btn-secondary" style="padding: 2px 7px; font-size: 11px; min-height: 22px;" onclick="adjustTestPhotoZoom(0.2)" title="Zoom In Shorthand Plate">+</button>
+                <button type="button" class="btn btn-sm btn-secondary" style="padding: 2px 7px; font-size: 10.5px; min-height: 22px;" onclick="resetTestPhotoZoom()" title="Fit Plate to Stage">Fit</button>
+              </div>
+            </div>
+            <div id="test-photo-stage">
+              <div class="global-watermark-layer" style="opacity: 0.16; z-index: 2; pointer-events: none;"></div>
+              <div id="test-photo-zoom-wrapper">
+                <img id="test-pitman-img" src="${pitmanThumbUrl}" referrerpolicy="no-referrer" alt="Pitman Shorthand Plate" onerror="window.rpHandleImageError && window.rpHandleImageError(this)">
+              </div>
+            </div>
           </div>
-          <div style="display: flex; gap: 3px; align-items: center; flex-shrink: 0;">
-            <button type="button" class="btn btn-sm btn-secondary" style="padding: 2px 7px; font-size: 11px; min-height: 22px;" onclick="adjustTestPhotoZoom(-0.2)" title="Zoom Out Shorthand Plate">-</button>
-            <button type="button" class="btn btn-sm btn-secondary" style="padding: 2px 7px; font-size: 11px; min-height: 22px;" onclick="adjustTestPhotoZoom(0.2)" title="Zoom In Shorthand Plate">+</button>
-            <button type="button" class="btn btn-sm btn-secondary" style="padding: 2px 7px; font-size: 10.5px; min-height: 22px;" onclick="resetTestPhotoZoom()" title="Fit Plate to Stage">Fit</button>
-          </div>
-        </div>
-        <div id="test-photo-stage" style="flex: 1; width: 100%; overflow: auto; display: block; background: #ffffff; border-radius: 6px; padding: 6px; min-height: clamp(240px, 42vh, 520px); max-height: 76vh; position: relative; text-align: center; border: 1px solid var(--border);">
-          <div class="global-watermark-layer" style="opacity: 0.16; z-index: 2; pointer-events: none;"></div>
-          <div id="test-photo-zoom-wrapper" style="width: 100%; min-width: 100%; display: inline-block; position: relative; z-index: 1; text-align: center;">
-            <img id="test-pitman-img" src="${pitmanThumbUrl}" referrerpolicy="no-referrer" style="width: 100%; height: auto; max-width: 100%; max-height: 72vh; object-fit: contain; display: block; margin: 0 auto;" onerror="window.rpHandleImageError && window.rpHandleImageError(this)">
-          </div>
-        </div>
-      </div>
 
-      <div style="flex: 1 1 320px; min-width: min(100%, 300px); display: flex; flex-direction: column; min-height: 0;">
-        <textarea id="test-user-input" 
-                class="form-control" 
-                spellcheck="false" 
-                autocorrect="off" 
-                autocapitalize="off" 
-                autocomplete="off" 
-                style="width: 100%; flex: 1; min-height: clamp(240px, 42vh, 620px); resize: none; font-family: 'Segoe UI', monospace; padding: 12px; border-radius: 10px; box-shadow: inset 0 1px 3px var(--shadow);" 
-                placeholder="Type Pitman outline transcription here (${rules.examDisplayName || portalState.activeTestSubtabKey} · ${portalState.testDurationMinutes}m)..." 
-                oninput="handleTypingInputProgress()"
-                onkeydown="handleTestKeyDown(event)" 
-                onpaste="handleTestPaste(event)" 
-                oncopy="handleTestCopy(event)" 
-                oncut="handleTestCut(event)"></textarea>
-      </div>
-      </div>
-    </div>
-  `;
+          <div class="rp-pitman-input-pane">
+            <textarea id="test-user-input" 
+                    class="form-control" 
+                    spellcheck="false" 
+                    autocorrect="off" 
+                    autocapitalize="off" 
+                    autocomplete="off" 
+                    style="font-family: 'Segoe UI', monospace;" 
+                    placeholder="Type Pitman outline transcription here (${rules.examDisplayName || portalState.activeTestSubtabKey} · ${portalState.testDurationMinutes}m)..." 
+                    oninput="handleTypingInputProgress()"
+                    onkeydown="handleTestKeyDown(event)" 
+                    onpaste="handleTestPaste(event)" 
+                    oncopy="handleTestCopy(event)" 
+                    oncut="handleTestCut(event)"></textarea>
+          </div>
+        </div>
+      `;
 
       const initPitmanFontSize = parseInt(rules.defaultTextSize, 10) || 15;
       portalState.currentTestFontSize = initPitmanFontSize;
@@ -2092,6 +2105,89 @@ async function _tryExportRenderedImageToBlob(rawUrl) {
     return null;
   }
 
+let _rpDownloadHudHideTimer = null;
+
+function _updateDownloadProgressHud({ title = 'Study Material', stage = 'Preparing download...', pct = null, kind = 'pdf', status = 'loading' } = {}) {
+  try {
+    if (_rpDownloadHudHideTimer) {
+      clearTimeout(_rpDownloadHudHideTimer);
+      _rpDownloadHudHideTimer = null;
+    }
+    let hud = document.getElementById('rp-download-progress-hud');
+    if (!hud) {
+      hud = document.createElement('div');
+      hud.id = 'rp-download-progress-hud';
+      hud.setAttribute('role', 'status');
+      hud.setAttribute('aria-live', 'polite');
+      document.body.appendChild(hud);
+    }
+    const iconByKind = kind === 'image'
+      ? 'fa-image'
+      : (kind === 'audio' ? 'fa-headphones' : 'fa-file-pdf');
+    const finalIcon = status === 'done'
+      ? 'fa-circle-check'
+      : (status === 'error' ? 'fa-triangle-exclamation' : iconByKind);
+    const hasPct = typeof pct === 'number' && !isNaN(pct) && pct >= 0;
+    const clampedPct = hasPct ? Math.max(5, Math.min(100, Math.round(pct))) : 0;
+    const safeTitle = escapeHtml(String(title || 'Study Material').slice(0, 64));
+    const safeStage = escapeHtml(String(stage || 'Downloading...'));
+
+    hud.className = `rp-dl-hud is-visible is-${status} is-kind-${kind}`;
+    hud.innerHTML = `
+      <div class="rp-dl-hud-icon"><i class="fa-solid ${finalIcon}"></i></div>
+      <div class="rp-dl-hud-body">
+        <div class="rp-dl-hud-top">
+          <strong class="rp-dl-hud-title">${safeTitle}</strong>
+          <span class="rp-dl-hud-pct mono-num">${status === 'done' ? '100%' : (status === 'error' ? '!' : (hasPct ? clampedPct + '%' : 'LIVE'))}</span>
+        </div>
+        <div class="rp-dl-hud-stage">${safeStage}</div>
+        <div class="rp-dl-hud-track">
+          <div class="rp-dl-hud-fill${hasPct || status === 'done' || status === 'error' ? '' : ' is-indeterminate'}" style="${status === 'done' ? 'width:100%;' : (status === 'error' ? 'width:100%;' : (hasPct ? `width:${clampedPct}%;` : ''))}"></div>
+        </div>
+      </div>
+      <button type="button" class="rp-dl-hud-close" aria-label="Close download indicator" onclick="var el=document.getElementById('rp-download-progress-hud'); if(el){el.classList.remove('is-visible');}">&times;</button>
+    `;
+    if (status === 'done' || status === 'error') {
+      _rpDownloadHudHideTimer = setTimeout(() => {
+        const el = document.getElementById('rp-download-progress-hud');
+        if (el) el.classList.remove('is-visible');
+      }, status === 'done' ? 3000 : 4800);
+    }
+  } catch (_hudErr) {}
+}
+
+async function _readResponseBytesWithProgress(resp, onProgress) {
+  const totalBytes = Number(resp.headers.get('content-length') || 0);
+  if (resp.body && typeof resp.body.getReader === 'function') {
+    const reader = resp.body.getReader();
+    const chunks = [];
+    let received = 0;
+    let lastTick = 0;
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (value) {
+        chunks.push(value);
+        received += value.byteLength;
+        const now = Date.now();
+        if (typeof onProgress === 'function' && (now - lastTick > 110 || (totalBytes > 0 && received >= totalBytes))) {
+          lastTick = now;
+          onProgress(received, totalBytes);
+        }
+      }
+    }
+    const merged = new Uint8Array(received);
+    let offset = 0;
+    for (const c of chunks) {
+      merged.set(c, offset);
+      offset += c.byteLength;
+    }
+    return merged;
+  }
+  const ab = await resp.arrayBuffer();
+  return new Uint8Array(ab);
+}
+
 export async function downloadItem(url, title, accessLevel = 'public', targetBatch = '', kindHint = '') {
     if (typeof isActionBlockedByUnverifiedEmail === 'function' && isActionBlockedByUnverifiedEmail('downloading study materials')) return;
     const perms = checkMaterialAccessPermissions(accessLevel, targetBatch);
@@ -2112,10 +2208,18 @@ export async function downloadItem(url, title, accessLevel = 'public', targetBat
     const inferredKind = kindHint || (
       /^data:image\/|\.(png|jpe?g|webp|gif|svg)(\?.*)?$|lh\d\.googleusercontent\.com/i.test(rawUrl) || /[?&]kind=image\b/i.test(originalInput)
         ? 'image'
-        : (/\.(mp3|wav|m4a|ogg|aac)(\?.*)?$/i.test(rawUrl) || /[?&]kind=audio\b/i.test(originalInput) ? 'audio' : 'file')
+        : (/\.(mp3|wav|m4a|ogg|aac)(\?.*)?$/i.test(rawUrl) || /[?&]kind=audio\b/i.test(originalInput) ? 'audio' : 'pdf')
     );
+    const displayLabel = String(title || baseName);
+    const formatSizeMb = (b) => b >= 1048576 ? `${(b / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(b / 1024))} KB`;
 
-    showToast('⬇️ Preparing download...');
+    _updateDownloadProgressHud({
+      title: displayLabel,
+      stage: 'Connecting to secure study stream...',
+      pct: 12,
+      kind: inferredKind,
+      status: 'loading'
+    });
     try {
       let downloadedBytes = null;
       let detectedContentType = '';
@@ -2143,7 +2247,7 @@ export async function downloadItem(url, title, accessLevel = 'public', targetBat
         } catch (_blobErr) {}
       }
 
-      // 3. Primary path for HTTP/HTTPS URLs (Google Drive, GitHub, Govt websites): server /api/media-proxy?download=1
+      // 3. Primary path for HTTP/HTTPS URLs: protected stream proxy with live byte progress
       const isHttp = /^https?:\/\//i.test(rawUrl);
       const driveId = isHttp ? extractGoogleDriveFileId(rawUrl) : '';
       const proxyBase = isHttp ? buildProtectedMediaProxyUrl(rawUrl, inferredKind) : '';
@@ -2156,10 +2260,17 @@ export async function downloadItem(url, title, accessLevel = 'public', targetBat
           const resp = await fetch(proxyDownloadUrl, { credentials: 'same-origin' });
           if (resp.ok) {
             const ct = String(resp.headers.get('content-type') || '').toLowerCase();
-            // Reject SPA HTML fallback (happens if running on static host without Express backend)
             if (!ct.includes('text/html')) {
-              const ab = await resp.arrayBuffer();
-              const candidateBytes = new Uint8Array(ab);
+              const candidateBytes = await _readResponseBytesWithProgress(resp, (rec, tot) => {
+                const pctVal = tot > 0 ? Math.min(84, 15 + Math.round((rec / tot) * 69)) : null;
+                _updateDownloadProgressHud({
+                  title: displayLabel,
+                  stage: tot > 0 ? `Downloading ${formatSizeMb(rec)} / ${formatSizeMb(tot)}` : `Downloading ${formatSizeMb(rec)}...`,
+                  pct: pctVal,
+                  kind: inferredKind,
+                  status: 'loading'
+                });
+              });
               if (candidateBytes.byteLength > 16 && !_looksLikeHtmlBytes(candidateBytes)) {
                 downloadedBytes = candidateBytes;
                 detectedContentType = ct;
@@ -2169,9 +2280,16 @@ export async function downloadItem(url, title, accessLevel = 'public', targetBat
         } catch (_proxyErr) {}
       }
 
-      // 4. Cloud Relay fallback via Apps Script (supports Google Drive AND public HTTPS URLs on static hosts!)
+      // 4. Cloud Relay fallback
       if (!downloadedBytes && isHttp) {
         try {
+          _updateDownloadProgressHud({
+            title: displayLabel,
+            stage: 'Fetching file via cloud relay...',
+            pct: 48,
+            kind: inferredKind,
+            status: 'loading'
+          });
           const proxyRes = await apiCall('getDriveFileBase64', {
             fileUrl: rawUrl,
             url: rawUrl,
@@ -2189,7 +2307,7 @@ export async function downloadItem(url, title, accessLevel = 'public', targetBat
         } catch (_gasErr) {}
       }
 
-      // 5. Fallback: Direct CORS fetch (smart Drive image CDN URLs + GitHub raw + public CDNs + govt docs)
+      // 5. Fallback: Direct CORS fetch
       if (!downloadedBytes && isHttp) {
         const corsCandidates = [];
         if (driveId && inferredKind === 'image') {
@@ -2207,8 +2325,16 @@ export async function downloadItem(url, title, accessLevel = 'public', targetBat
             if (directResp.ok) {
               const ct = String(directResp.headers.get('content-type') || '').toLowerCase();
               if (!ct.includes('text/html')) {
-                const ab = await directResp.arrayBuffer();
-                const candidateBytes = new Uint8Array(ab);
+                const candidateBytes = await _readResponseBytesWithProgress(directResp, (rec, tot) => {
+                  const pctVal = tot > 0 ? Math.min(84, 25 + Math.round((rec / tot) * 59)) : null;
+                  _updateDownloadProgressHud({
+                    title: displayLabel,
+                    stage: tot > 0 ? `Downloading ${formatSizeMb(rec)} / ${formatSizeMb(tot)}` : `Downloading ${formatSizeMb(rec)}...`,
+                    pct: pctVal,
+                    kind: inferredKind,
+                    status: 'loading'
+                  });
+                });
                 if (candidateBytes.byteLength > 16 && !_looksLikeHtmlBytes(candidateBytes)) {
                   downloadedBytes = candidateBytes;
                   detectedContentType = ct;
@@ -2220,12 +2346,18 @@ export async function downloadItem(url, title, accessLevel = 'public', targetBat
         }
       }
 
-      // 5b. In-DOM rendered <img> canvas fallback (guaranteed save for already-visible images when CORS blocks fetch)
+      // 5b. In-DOM rendered <img> canvas fallback
       if (!downloadedBytes && inferredKind === 'image') {
         const renderedBlob = await _tryExportRenderedImageToBlob(rawUrl);
         if (renderedBlob) {
           _triggerBrowserBlobDownload(renderedBlob, `${baseName}.png`);
-          showToast(`✅ Downloaded ${baseName}.png`);
+          _updateDownloadProgressHud({
+            title: `${baseName}.png`,
+            stage: 'Saved to your device',
+            pct: 100,
+            kind: 'image',
+            status: 'done'
+          });
           return;
         }
       }
@@ -2236,6 +2368,13 @@ export async function downloadItem(url, title, accessLevel = 'public', targetBat
         const finalFileName = `${baseName}.${meta.ext}`;
 
         if (meta.isPdf && typeof PDFLib !== 'undefined' && PDFLib.PDFDocument) {
+          _updateDownloadProgressHud({
+            title: finalFileName,
+            stage: `Applying watermark & finalizing (${formatSizeMb(downloadedBytes.byteLength)})...`,
+            pct: 92,
+            kind: 'pdf',
+            status: 'securing'
+          });
           try {
             const pdfDoc = await PDFLib.PDFDocument.load(downloadedBytes, { ignoreEncryption: true });
             const helveticaFont = await pdfDoc.embedFont(PDFLib.StandardFonts.HelveticaBold);
@@ -2258,23 +2397,48 @@ export async function downloadItem(url, title, accessLevel = 'public', targetBat
 
             const watermarkedBytes = await pdfDoc.save();
             _triggerBrowserBlobDownload(new Blob([watermarkedBytes], { type: 'application/pdf' }), finalFileName);
-            showToast(`✅ Downloaded ${finalFileName}`);
+            _updateDownloadProgressHud({
+              title: finalFileName,
+              stage: `PDF saved (${pages.length} page${pages.length === 1 ? '' : 's'})`,
+              pct: 100,
+              kind: 'pdf',
+              status: 'done'
+            });
             return;
           } catch (_watermarkErr) {
             _triggerBrowserBlobDownload(new Blob([downloadedBytes], { type: 'application/pdf' }), finalFileName);
-            showToast(`✅ Downloaded ${finalFileName}`);
+            _updateDownloadProgressHud({
+              title: finalFileName,
+              stage: `PDF saved (${formatSizeMb(downloadedBytes.byteLength)})`,
+              pct: 100,
+              kind: 'pdf',
+              status: 'done'
+            });
             return;
           }
         }
 
         _triggerBrowserBlobDownload(new Blob([downloadedBytes], { type: meta.mime }), finalFileName);
-        showToast(`✅ Downloaded ${finalFileName}`);
+        _updateDownloadProgressHud({
+          title: finalFileName,
+          stage: `Saved (${formatSizeMb(downloadedBytes.byteLength)})`,
+          pct: 100,
+          kind: inferredKind,
+          status: 'done'
+        });
         return;
       }
 
-      // 7. Plain text content (strictly NOT a URL or relative path): synthesize a clean multi-page PDF
+      // 7. Plain text content: synthesize a clean multi-page PDF
       const looksLikePathOrUrl = /^(\/|\.\/|\.\.\/|https?:|blob:|data:|api\/)/i.test(rawUrl);
       if (rawUrl && !isHttp && !looksLikePathOrUrl && typeof PDFLib !== 'undefined' && PDFLib.PDFDocument) {
+        _updateDownloadProgressHud({
+          title: `${baseName}.pdf`,
+          stage: 'Generating formatted study PDF...',
+          pct: 86,
+          kind: 'pdf',
+          status: 'securing'
+        });
         const pdfDoc = await PDFLib.PDFDocument.create();
         const fontBold = await pdfDoc.embedFont(PDFLib.StandardFonts.HelveticaBold);
         const fontReg = await pdfDoc.embedFont(PDFLib.StandardFonts.Helvetica);
@@ -2316,11 +2480,17 @@ export async function downloadItem(url, title, accessLevel = 'public', targetBat
         }
         const pdfBytes = await pdfDoc.save();
         _triggerBrowserBlobDownload(new Blob([pdfBytes], { type: 'application/pdf' }), `${baseName}.pdf`);
-        showToast(`✅ Generated & downloaded ${baseName}.pdf`);
+        _updateDownloadProgressHud({
+          title: `${baseName}.pdf`,
+          stage: `PDF generated (${totalPages} page${totalPages === 1 ? '' : 's'})`,
+          pct: 100,
+          kind: 'pdf',
+          status: 'done'
+        });
         return;
       }
 
-      // 8. Final streaming attachment fallback via hidden anchor on /api/media-proxy?download=1 (handles huge files & strict CORS!)
+      // 8. Final streaming attachment fallback via hidden anchor
       if (proxyDownloadUrl) {
         const directLink = document.createElement('a');
         directLink.href = proxyDownloadUrl;
@@ -2329,13 +2499,31 @@ export async function downloadItem(url, title, accessLevel = 'public', targetBat
         document.body.appendChild(directLink);
         directLink.click();
         directLink.remove();
-        showToast('✅ Download started in browser.');
+        _updateDownloadProgressHud({
+          title: displayLabel,
+          stage: 'Download handed off to browser',
+          pct: 100,
+          kind: inferredKind,
+          status: 'done'
+        });
         return;
       }
 
-      showToast('⚠️ Could not download this material. Verify the file link is publicly accessible ("Anyone with the link").');
+      _updateDownloadProgressHud({
+        title: displayLabel,
+        stage: 'Could not download — check file access permissions.',
+        pct: 100,
+        kind: inferredKind,
+        status: 'error'
+      });
     } catch (e) {
-      showToast('Error downloading material: ' + (e && e.message ? e.message : 'Unknown error'));
+      _updateDownloadProgressHud({
+        title: displayLabel,
+        stage: 'Download failed: ' + (e && e.message ? e.message : 'Unknown error'),
+        pct: 100,
+        kind: inferredKind,
+        status: 'error'
+      });
     }
   }
 
@@ -3218,12 +3406,71 @@ export async function submitStenoTest(event) {
   // Auto-capture ALL omitted/mistyped words accurately via LCS alignment into Weak Outlines Vault (never shifted positional words)
   try {
     if (referenceText) {
-      const subKeyLow = String(portalState.activeTestSubtabKey || '').toLowerCase();
-      const examNameLow = String(portalState.currentExamName || '').toLowerCase();
-      const isPitmanTest = subKeyLow.includes('pitman') || examNameLow.includes('pitman') || Boolean(document.getElementById('test-pitman-img'));
-      const isAudioTest = !isPitmanTest && (subKeyLow.includes('audio') || examNameLow.includes('audio') || examNameLow.includes('dictation') || examNameLow.includes('transcription') || Boolean(portalState.pendingAudioDictationItem));
-      const weakSourceType = isPitmanTest ? 'pitman' : (isAudioTest ? 'audio' : 'typing');
-      const sourcePrefix = isPitmanTest ? 'Pitman Test' : (isAudioTest ? 'Audio Test' : 'Typing Test');
+      const ruleTabLow = String((rules && (rules.tabType || rules.sourceTab || rules.testType)) || '').toLowerCase().trim();
+      const subKeyLow = String(portalState.activeTestSubtabKey || '').toLowerCase().trim();
+      const examNameLow = String(portalState.currentExamName || '').toLowerCase().trim();
+      const activeTabLow = String(portalState.activeTab || '').toLowerCase().trim();
+      const activeModalScope = document.getElementById('test-main-body-container') || document.getElementById('active-test-modal');
+      const hasPitmanImg = Boolean(activeModalScope && activeModalScope.querySelector('#test-pitman-img'));
+      const hasAudioControls = Boolean(
+        activeModalScope &&
+        activeModalScope.querySelector('#stenoshala-dictation-audio, #stenoshala-youtube-audio, #tts-voice-mode-select')
+      );
+      const liveCatLow = String((window.activeScheduledLiveTestObj && (window.activeScheduledLiveTestObj.category || window.activeScheduledLiveTestObj.type)) || '').toLowerCase().trim();
+      const originTabLow = String(window.lastOriginTabBeforeTest || '').toLowerCase().trim();
+
+      let weakSourceType = '';
+      if (
+        liveCatLow === 'pitman' ||
+        ruleTabLow === 'pitman' ||
+        subKeyLow.includes('pitman') ||
+        examNameLow.includes('pitman') ||
+        hasPitmanImg
+      ) {
+        weakSourceType = 'pitman';
+      } else if (
+        liveCatLow === 'audio' ||
+        ruleTabLow === 'audio' ||
+        subKeyLow.includes('audio') ||
+        examNameLow.includes('audio') ||
+        examNameLow.includes('dictation') ||
+        examNameLow.includes('transcription') ||
+        hasAudioControls ||
+        Boolean(portalState.pendingAudioDictationItem)
+      ) {
+        weakSourceType = 'audio';
+      } else if (
+        liveCatLow === 'typingtest' ||
+        liveCatLow === 'typing' ||
+        liveCatLow === 'learningtyping' ||
+        ruleTabLow === 'typing' ||
+        ruleTabLow === 'typingtest' ||
+        ruleTabLow === 'learningtyping' ||
+        subKeyLow.includes('typing') ||
+        subKeyLow.includes('learning') ||
+        examNameLow.includes('typing') ||
+        examNameLow.includes('learning') ||
+        originTabLow === 'typingtest' ||
+        originTabLow === 'learningtyping' ||
+        activeTabLow === 'typingtest' ||
+        activeTabLow === 'learningtyping'
+      ) {
+        weakSourceType = 'typing';
+      } else if (originTabLow === 'pitman' || activeTabLow === 'pitman') {
+        weakSourceType = 'pitman';
+      } else if (originTabLow === 'audio' || activeTabLow === 'audio') {
+        weakSourceType = 'audio';
+      } else {
+        weakSourceType = 'typing';
+      }
+
+      payload.sourceType = weakSourceType;
+      payload.ExamCategory = (subKeyLow.includes('learning') || examNameLow.includes('learning') || originTabLow === 'learningtyping')
+        ? 'learning'
+        : weakSourceType;
+      const sourcePrefix = weakSourceType === 'pitman'
+        ? 'Pitman Test'
+        : (weakSourceType === 'audio' ? 'Audio Test' : 'Typing Test');
       const sourceLabel = portalState.currentExamName
         ? `${sourcePrefix} · ${portalState.currentExamName}`
         : sourcePrefix;
@@ -3247,9 +3494,14 @@ export async function submitStenoTest(event) {
         window.recordWordsIntoWeakOutlinesVault(autoCaptured, sourceLabel, weakSourceType);
       }
       if (correctWords.length > 0 && typeof window.recordCorrectWordsInWeakOutlinesVault === 'function') {
-        window.recordCorrectWordsInWeakOutlinesVault(correctWords);
+        window.recordCorrectWordsInWeakOutlinesVault(correctWords, weakSourceType);
+      }
+      if (typeof window.renderDashboardWeakOutlinesVault === 'function') {
+        window.renderDashboardWeakOutlinesVault();
       }
     }
+    // Prevent a finished audio dictation from leaking into subsequent typing/pitman submissions
+    portalState.pendingAudioDictationItem = null;
   } catch (e) {}
 
   if (typeof logPortalAction === 'function') {
@@ -3541,6 +3793,39 @@ export function renderTestHistoryTable() {
     return (rawP && rawP !== '-' && rawP !== 'N/A') ? rawP : (cleanedFromExam || examStr || '-');
   };
 
+  const startDateInput = document.getElementById('history-start-date');
+  const endDateInput = document.getElementById('history-end-date');
+  const filterStartIso = startDateInput ? String(startDateInput.value || '').trim() : '';
+  const filterEndIso = endDateInput ? String(endDateInput.value || '').trim() : '';
+
+  if (filterStartIso || filterEndIso) {
+    const extractRowIsoDate = (rawVal) => {
+      if (!rawVal) return '';
+      const s = String(rawVal).trim();
+      const isoMatch = s.match(/^(\d{4}-\d{2}-\d{2})/);
+      if (isoMatch) return isoMatch[1];
+      const parsed = new Date(s);
+      if (!isNaN(parsed.getTime())) {
+        const y = parsed.getFullYear();
+        const m = String(parsed.getMonth() + 1).padStart(2, '0');
+        const d = String(parsed.getDate()).padStart(2, '0');
+        return `${y}-${m}-${d}`;
+      }
+      const dmy = s.match(/^(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{4})/);
+      if (dmy) {
+        return `${dmy[3]}-${String(dmy[2]).padStart(2, '0')}-${String(dmy[1]).padStart(2, '0')}`;
+      }
+      return '';
+    };
+    historyList = historyList.filter(h => {
+      const rowIso = extractRowIsoDate(h.Date || h.date || h.Timestamp || h.timestamp);
+      if (!rowIso) return false;
+      if (filterStartIso && rowIso < filterStartIso) return false;
+      if (filterEndIso && rowIso > filterEndIso) return false;
+      return true;
+    });
+  }
+
   if (searchQuery) {
     historyList = historyList.filter(h => {
       const exam = (h.ExamName || h.examName || '').toLowerCase();
@@ -3560,7 +3845,14 @@ export function renderTestHistoryTable() {
   }
 
   if (historyList.length === 0) {
-    container.innerHTML = '';
+    const activeRangeHint = (filterStartIso || filterEndIso)
+      ? `<div style="padding: 22px 16px; text-align: center; color: var(--text-muted); font-size: 13px; border: 1px dashed var(--border); border-radius: 10px; background: var(--background);">
+           <i class="fa-regular fa-calendar-xmark" style="font-size: 20px; color: var(--primary); margin-bottom: 6px; display: block;"></i>
+           No matching records found in loaded history for <strong>${escapeHtml(filterStartIso || 'start')}</strong> to <strong>${escapeHtml(filterEndIso || 'today')}</strong>.
+           Click <strong>Fetch Range</strong> above to query older server records or <strong>Clear</strong> to show all.
+         </div>`
+      : '';
+    container.innerHTML = activeRangeHint;
     container.appendChild(createInlineDataLoadStatusEl(false));
     const pageIndicator = document.getElementById('history-page-indicator');
     if (pageIndicator) pageIndicator.innerText = `Page 1 of 1 (0 entries)`;
@@ -4908,8 +5200,8 @@ export function buildSectionWiseMistakeComparisonHtml(details, isPdfMode = false
           <strong style="font-size: 12.5px; color: ${sec.color};">${sec.title}</strong>
           <span style="font-size: 11px; font-weight: 900; color: #fff; background: ${sec.color}; padding: 2px 9px; border-radius: 999px;">${sec.items.length} Mistake${sec.items.length > 1 ? 's' : ''}</span>
         </div>
-        <div style="max-height: ${isPdfMode ? 'none' : '210px'}; overflow-y: auto; border: 1px solid rgba(148,163,184,0.3); border-radius: 6px;">
-          <table style="width: 100%; border-collapse: collapse; text-align: left;">
+        <div style="max-height: ${isPdfMode ? 'none' : '210px'}; overflow-y: auto; overflow-x: auto; -webkit-overflow-scrolling: touch; border: 1px solid rgba(148,163,184,0.3); border-radius: 6px;">
+          <table style="width: 100%; min-width: 360px; border-collapse: collapse; text-align: left;">
             <thead>
               <tr style="background: ${sec.bg}; font-size: 10.5px; text-transform: uppercase; color: #334155;">
                 <th style="padding: 5px 8px;">Pos #</th>

@@ -153,7 +153,8 @@ export function renderVideoCourseList(subtab = 'ALL') {
           return;
         }
 
-        // 4. Probe direct video streams (.mp4, .webm, .ogg, .mov, GitHub raw, Google Drive via zero-footprint proxy)
+        // 4. Skip heavy off-screen <video> preload decoding on mobile viewports to avoid decoder crashes; probe sequentially on desktop only
+        if (typeof window !== 'undefined' && window.innerWidth <= 768) return;
         let probeSrc = rawUrl;
         if (probeSrc.includes('github.com') && probeSrc.includes('/blob/')) {
           probeSrc = probeSrc.replace('github.com', 'raw.githubusercontent.com').replace('/blob/', '/');
@@ -177,7 +178,9 @@ export function renderVideoCourseList(subtab = 'ALL') {
 
       // 👉 REQUIREMENT #2 & #7: Progressive Card-by-Card Rendering for Video Course tab (Safe against numeric Title/Subtab)
       streamRenderCardsToContainer(container, list, (item, idx) => {
-        setTimeout(() => probeVideoDurationForCard(item), 80 + (idx * 60));
+        if (idx < 6) {
+          setTimeout(() => probeVideoDurationForCard(item), 120 + (idx * 220));
+        }
         const displayTitle = String(item.Title ?? item.Name ?? '-');
         const subtabLabel = (item.Subtab !== undefined && item.Subtab !== null && String(item.Subtab).trim() !== '' && String(item.Subtab).trim() !== '-')
           ? String(item.Subtab)
@@ -195,17 +198,26 @@ export function renderVideoCourseList(subtab = 'ALL') {
 
         const vcAccess = String(item.AccessLevel || 'user').toLowerCase();
         const vcPerms = checkMaterialAccessPermissions(vcAccess, item);
+        const escJsAttr = (v) => escapeHtml(
+          String(v ?? '')
+            .replace(/\\/g, '\\\\')
+            .replace(/'/g, "\\'")
+            .replace(/\r/g, '\\r')
+            .replace(/\n/g, '\\n')
+            .replace(/\u2028/g, '\\u2028')
+            .replace(/\u2029/g, '\\u2029')
+        );
         const vcBatchLabel = vcPerms.targetBatch ? ` • 🎯 ${escapeHtml(vcPerms.targetBatch)}` : '';
-        const vcBatchSafe = escapeHtml(String(vcPerms.targetBatch || '').replace(/\\/g, '\\\\').replace(/'/g, "\\'"));
+        const vcBatchSafe = escJsAttr(vcPerms.targetBatch || '');
         const safeSubtabHtml = escapeHtml(subtabLabel);
         const safeTitleHtml = escapeHtml(displayTitle);
         const safeDurationHtml = escapeHtml(effectiveDurationLabel);
         const safeMediumHtml = escapeHtml(item.Medium || 'Bilingual');
         const safeAccessHtml = escapeHtml(vcAccess.toUpperCase());
         const safeRoleLabelHtml = escapeHtml(vcPerms.requiredRoleLabel || '');
-        const safeRoleLabelJs = escapeHtml(String(vcPerms.requiredRoleLabel || '').replace(/\\/g, '\\\\').replace(/'/g, "\\'"));
-        const safeTitleOnClick = escapeHtml(displayTitle.replace(/\\/g, '\\\\').replace(/'/g, "\\'"));
-        const safeUrlOnClick = escapeHtml(String(item.ContentOrUrl ?? '').replace(/\\/g, '\\\\').replace(/'/g, "\\'"));
+        const safeRoleLabelJs = escJsAttr(vcPerms.requiredRoleLabel || '');
+        const safeTitleOnClick = escJsAttr(displayTitle);
+        const safeUrlOnClick = escJsAttr(item.ContentOrUrl ?? '');
 
         return `
           <div class="card" style="display: flex; flex-direction: column; justify-content: space-between; gap: 6px; border-top: 3px solid var(--primary);">
@@ -229,16 +241,16 @@ export function renderVideoCourseList(subtab = 'ALL') {
                 ${safeMediumHtml} • <strong>${safeAccessHtml}</strong>${vcBatchLabel}
               </p>
             </div>
-            <div style="display: flex; gap: 5px; margin-top: 4px;">
+            <div class="rp-vc-actions-row">
               ${vcPerms.canView
-                ? `<button class="btn btn-primary btn-sm" style="flex: 1; font-size: 11px; padding: 5px 7px;" onclick="openReferenceVideoModal('${safeUrlOnClick}', '${safeTitleOnClick}')">
+                ? `<button type="button" class="btn btn-primary btn-sm rp-vc-btn-play" style="flex: 1; font-size: 11px; padding: 5px 7px;" onclick="openReferenceVideoModal('${safeUrlOnClick}', '${safeTitleOnClick}')">
                     <i class="fa-solid fa-circle-play"></i> Video
                   </button>
-                  <button class="btn btn-secondary btn-sm" style="font-size: 11px; padding: 5px 7px;" title="Audio-Only Mode with Interactive Timeline Seek Bar" onclick="window.openUniversalMediaViewer('${safeUrlOnClick}', '${safeTitleOnClick}', true)">
+                  <button type="button" class="btn btn-secondary btn-sm rp-vc-btn-audio" style="font-size: 11px; padding: 5px 7px;" title="Audio-Only Mode with Interactive Timeline Seek Bar" onclick="window.openUniversalMediaViewer('${safeUrlOnClick}', '${safeTitleOnClick}', true)">
                     <i class="fa-solid fa-headphones"></i> Audio
                   </button>
-                  ${vcPerms.canDownload ? `<button class="btn btn-secondary btn-sm" style="font-size: 11px; padding: 5px 7px;" title="Download" onclick="downloadItem('${safeUrlOnClick}', '${safeTitleOnClick}', '${escapeHtml(vcAccess)}', '${vcBatchSafe}')"><i class="fa-solid fa-download"></i></button>` : ''}`
-                : `<button class="btn btn-secondary btn-sm" style="flex:1; width:100%; font-size:11px; padding:5px 7px; background:var(--border); color:var(--text-muted);" onclick="showToast('Access Denied: Restricted to ${safeRoleLabelJs}')"><i class="fa-solid fa-lock"></i> Locked</button>`}
+                  ${vcPerms.canDownload ? `<button type="button" class="btn btn-secondary btn-sm rp-vc-btn-dl" style="font-size: 11px; padding: 5px 7px;" title="Download" onclick="downloadItem('${safeUrlOnClick}', '${safeTitleOnClick}', '${escapeHtml(vcAccess)}', '${vcBatchSafe}')"><i class="fa-solid fa-download"></i></button>` : ''}`
+                : `<button type="button" class="btn btn-secondary btn-sm" style="flex:1; width:100%; font-size:11px; padding:5px 7px; background:var(--border); color:var(--text-muted);" onclick="showToast('Access Denied: Restricted to ${safeRoleLabelJs}')"><i class="fa-solid fa-lock"></i> Locked</button>`}
             </div>
           </div>
         `;
@@ -267,12 +279,22 @@ export const FINGER_MAP = {
 
 export const ERGONOMIC_STUDIO_DRILLS = {};
 
+function _isTenFingerOrStudioLabel(text) {
+      const s = String(text || '').trim().toLowerCase();
+      if (!s) return false;
+      return /touch[\s-]*typing\s*studio|10[\s-]*finger|ten[\s-]*finger|finger\s*(guide|placement|chart|map|drill|practice|lesson|material)/i.test(s);
+    }
+
 function isTouchTypingStudioMaterial(m) {
       if (!m) return false;
       const cat = String(m.Category || '').toLowerCase();
-      const sub = String(m.Subtab || m.subtab || '').trim().toLowerCase();
+      const sub = String(m.Subtab || m.subtab || '').trim();
+      const title = String(m.Title || '').trim();
       if (cat.includes('studio_only')) return true;
-      if (sub === 'touch-typing studio & finger guide' || sub.includes('touch-typing studio') || sub.includes('finger guide')) {
+      if (_isTenFingerOrStudioLabel(sub)) return true;
+      if (cat.includes('passages_only')) return false;
+      if (_isTenFingerOrStudioLabel(title)) return true;
+      if (/(?:home[\s_-]*row|top[\s_-]*row|bottom[\s_-]*row|numbers\s*&\s*symbols|custom\s*studio\s*drill|finger\s*row|finger\s*zone)/i.test(cat)) {
         return true;
       }
       return false;
@@ -397,18 +419,33 @@ export function renderLearningUploadedExercisesGrid() {
         })
       );
 
-      // Build subtabs strictly from subtabs that actually have uploaded passages (never un-uploaded/empty or Studio subtabs)
+      // Build subtabs strictly from REAL Admin-created learningtyping subtabs that actually have uploaded passages
       const subtabBar = document.getElementById('learning-passages-subtabs');
       if (subtabBar) {
+        const rawAdminSubtabs = (portalState.adminData && Array.isArray(portalState.adminData.subtabs) && portalState.adminData.subtabs.length > 0)
+          ? portalState.adminData.subtabs
+          : (portalState.subtabsData || []);
+        const allowedAdminLearningSubtabs = new Map();
+        rawAdminSubtabs.forEach(stb => {
+          if (!stb || String(stb.Type || '').toLowerCase().trim() !== 'learningtyping') return;
+          const cleanName = String(stb.SubtabName || '').trim();
+          const low = cleanName.toLowerCase();
+          if (!cleanName || cleanName === '-' || low === 'all' || low === 'uploaded learning passages' || _isTenFingerOrStudioLabel(cleanName)) return;
+          if (!allowedAdminLearningSubtabs.has(low)) {
+            allowedAdminLearningSubtabs.set(low, cleanName);
+          }
+        });
+
         const subtabMap = new Map();
         allExercises.forEach(ex => {
           const stName = String(ex.Subtab || ex.subtab || '').trim();
           const stLower = stName.toLowerCase();
-          if (!stName || stName === '-' || stLower === 'all' || stLower.includes('touch-typing studio') || stLower.includes('finger guide')) {
+          if (!stName || stName === '-' || stLower === 'all' || stLower === 'uploaded learning passages' || _isTenFingerOrStudioLabel(stName)) {
             return;
           }
-          if (!subtabMap.has(stLower)) {
-            subtabMap.set(stLower, stName);
+          // Only render subtab pills that were genuinely created in Admin Panel
+          if (allowedAdminLearningSubtabs.has(stLower) && !subtabMap.has(stLower)) {
+            subtabMap.set(stLower, allowedAdminLearningSubtabs.get(stLower));
           }
         });
         const subtabList = ['ALL', ...Array.from(subtabMap.values())];
@@ -735,17 +772,27 @@ export function launchLearningEphemeralExercise() {
       if (footerBar) footerBar.style.display = 'flex';
       updateTestSubmitMinTimeLockUI(0);
 
-      const layoutFlexDir = layoutPos === 'left' ? 'flex-direction: row; flex-wrap: wrap;' : 'flex-direction: column;';
+      portalState.pendingAudioDictationItem = null;
+      const isSideLayout = layoutPos === 'left';
       const mainBody = document.getElementById('test-main-body-container');
+      mainBody.classList.add('rp-typing-exam-body');
       mainBody.innerHTML = `
-        <div style="display: flex; flex-direction: column; gap: 12px; width: 100%; max-width: 1180px; flex: 1; margin: 0 auto;">
-          <div style="background: rgba(16,185,129,0.1); border: 1px solid rgba(16,185,129,0.3); padding: 10px 16px; border-radius: 10px; font-size: 12px; font-weight: 700; color: var(--secondary); display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px;">
-            <span><i class="fa-solid fa-sliders" style="color:#10b981;"></i> Custom Practice Rule Active — Timer: <strong>${isCountUp ? 'Self-Paced Count-Up' : timeLimitVal + 'm Countdown'}</strong> • Word Formula: <strong>${is5Stroke ? '5 Strokes=1W' : '1 Space=1W'}</strong> • Backspace: <strong>${bsMode.toUpperCase()}</strong> • Highlight: <strong>${hlMode.toUpperCase()}</strong> • Scroll: <strong>${asMode.toUpperCase()}</strong></span>
-            ${hasInitialWordsSlice ? `<button type="button" id="btn-toggle-complete-passage" class="btn btn-sm btn-primary" style="padding: 2px 8px; font-size: 11px;" onclick="toggleCompletePassageInActiveTest()"><i class="fa-solid fa-expand"></i> Show Complete Passage (${totalFullWords} Words • ${totalFullStrokes} Strokes)</button>` : `<span style="color:#059669;">📝 ${totalFullWords} Words • ⌨️ ${totalFullStrokes} Total Strokes</span>`}
+        <div class="rp-typing-equal-split${isSideLayout ? ' rp-typing-split-side' : ''}">
+          <div id="test-reference-display" style="border-top: 3px solid #10b981;">
+            <div class="rp-typing-pane-head" style="display:flex; justify-content:space-between; align-items:center; gap:6px; flex-wrap:wrap; border-bottom:1px solid var(--border); padding-bottom:4px; font-size:11.5px; font-weight:800; color:var(--secondary); flex-shrink:0;">
+              <span><i class="fa-solid fa-book-open" style="color:#10b981;"></i> Learning Passage <span class="rp-mobile-hide-label" style="font-weight:600; color:var(--text-muted);">(${isCountUp ? 'Count-Up' : timeLimitVal + 'm'} • ${is5Stroke ? '5 Stk=1W' : '1 Spc=1W'} • BS:${bsMode.toUpperCase()})</span></span>
+              <span style="display:inline-flex; align-items:center; gap:6px; flex-wrap:wrap;">
+                ${hasInitialWordsSlice ? `<button type="button" id="btn-toggle-complete-passage" class="btn btn-sm btn-primary" style="padding: 2px 8px; font-size: 10.5px; min-height:24px;" onclick="toggleCompletePassageInActiveTest()"><i class="fa-solid fa-expand"></i> Full (${totalFullWords}W)</button>` : `<span style="color:#059669; font-size:11px;">${totalFullWords}W • ${totalFullStrokes} Stk</span>`}
+              </span>
+            </div>
+            <div id="test-material-passage-text" style="font-size: ${fontSize}px; line-height: 1.68; user-select: none; white-space: pre-wrap;">${portalState.currentReferenceText}</div>
           </div>
-          <div style="display: flex; ${layoutFlexDir} gap: 12px; flex: 1; min-height: 0; align-items: stretch;">
-            <div id="test-material-passage-text" style="flex: 1; min-width: 280px; background: var(--surface); padding: 18px; border-radius: var(--radius); border: 1px solid var(--border); font-size: ${fontSize}px; line-height: 1.75; max-height: 240px; overflow-y: auto; user-select: none; white-space: pre-wrap;">${portalState.currentReferenceText}</div>
-            <textarea id="test-user-input" class="form-control" spellcheck="false" autocorrect="off" autocapitalize="off" autocomplete="off" style="flex: 1; min-width: 280px; width: 100%; min-height: 240px; font-family: 'Segoe UI', monospace; font-size: ${fontSize}px; padding: 14px;" placeholder="Start typing the learning exercise here (Timer starts on your first keystroke)..." oninput="handleTypingInputProgress()" onkeydown="handleTestKeyDown(event)" onpaste="handleTestPaste(event)" oncopy="handleTestCopy(event)" oncut="handleTestCut(event)"></textarea>
+          <div class="rp-typing-input-pane" style="border-top: 3px solid var(--primary);">
+            <div class="rp-typing-pane-head" style="display:flex; justify-content:space-between; align-items:center; gap:6px; border-bottom:1px solid var(--border); padding-bottom:4px; font-size:11.5px; font-weight:800; color:var(--secondary); flex-shrink:0;">
+              <span><i class="fa-solid fa-keyboard" style="color:var(--primary);"></i> Your Typing Area</span>
+              <span class="rp-typing-start-hint" style="font-size:10.5px; color:var(--text-muted); font-weight:600;">Timer starts on first keystroke</span>
+            </div>
+            <textarea id="test-user-input" class="form-control" spellcheck="false" autocorrect="off" autocapitalize="off" autocomplete="off" style="font-family: 'Segoe UI', monospace; font-size: ${fontSize}px;" placeholder="Start typing the learning exercise here..." oninput="handleTypingInputProgress()" onkeydown="handleTestKeyDown(event)" onpaste="handleTestPaste(event)" oncopy="handleTestCopy(event)" oncut="handleTestCut(event)"></textarea>
           </div>
         </div>
       `;
@@ -811,13 +858,13 @@ export function renderLearningKeyboard() {
         return '#8b5cf6';
       };
       kb.innerHTML = rows.map(r => `
-        <div style="display: flex; gap: 5px; justify-content: center; flex-wrap: nowrap; width: max-content; max-width: 100%;">
+        <div class="rp-vkb-row" style="display: flex; gap: clamp(2px, 0.8vw, 5px); justify-content: center; flex-wrap: nowrap; width: 100%; max-width: 660px; box-sizing: border-box;">
           ${r.map(k => {
             const isSpace = k === 'SPACE';
             const isHomeKey = ['F', 'J'].includes(k);
             const accent = getFingerColor(k);
             const domId = getVisualKeyDomId(k);
-            return `<div id="${domId}" style="min-width: ${isSpace ? '220px' : '36px'}; height: 36px; padding: 0 7px; border-radius: 7px; background: var(--surface); border: 1px solid var(--border); border-bottom: 3px solid ${accent}; display: flex; flex-direction: column; align-items: center; justify-content: center; font-weight: 800; font-size: 12px; color: var(--secondary); box-shadow: 0 2px 4px rgba(15,23,42,0.06); transition: all 0.12s ease; position: relative; flex-shrink: 0;">
+            return `<div id="${domId}" class="rp-vkb-key ${isSpace ? 'rp-vkb-space' : ''}" style="${isSpace ? 'flex: 0 1 56%; min-width: 120px; max-width: 240px;' : 'flex: 1 1 0; min-width: 0; max-width: 48px;'} height: clamp(28px, 7.6vw, 38px); padding: 0 2px; border-radius: 7px; background: var(--surface); border: 1px solid var(--border); border-bottom: 3px solid ${accent}; display: flex; flex-direction: column; align-items: center; justify-content: center; font-weight: 800; font-size: clamp(9.5px, 2.7vw, 12px); color: var(--secondary); box-shadow: 0 2px 4px rgba(15,23,42,0.06); transition: all 0.12s ease; position: relative; box-sizing: border-box;">
               <span>${isSpace ? 'SPACEBAR' : escapeHtml(k)}</span>
               ${isHomeKey ? `<span style="width:10px; height:2px; background:${accent}; border-radius:2px; position:absolute; bottom:3px;"></span>` : ''}
             </div>`;

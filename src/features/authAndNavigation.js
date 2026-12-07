@@ -793,10 +793,9 @@ export function navigateTo(tabName, pushHistory = true, fromMenu = false) {
       } else if (tabName === 'buy-plans') {
         if (typeof window.refreshBuyPlansView === 'function') window.refreshBuyPlansView(false);
       } else if (tabName === 'feedback') {
-        if (typeof switchHelpTabSection === 'function') switchHelpTabSection('none', null);
+        if (typeof ensureHelpDeskFeedbackFormVisible === 'function') ensureHelpDeskFeedbackFormVisible();
         if (typeof renderHelpAdminContacts === 'function') renderHelpAdminContacts(true);
         loadUserFeedback();
-
       } else if (tabName === 'admin') {
         if (typeof applyAdminTabPermissions === 'function') applyAdminTabPermissions();
         const activeSubBtn = document.querySelector('#admin-main-subtab-bar .subtab-btn.active');
@@ -2018,8 +2017,8 @@ export async function handleLoginSubmit() {
       }
 
       try {
-        // Use silent=true so inline button spinner stays snappy without full-screen blocking loader delay
-        const res = await apiCall('login', { identifier, password, deviceId: CLIENT_DEVICE_ID, requireMfa: false, mfaVerified: false }, true, 0);
+        // Allow automatic retry on transient cold-start timeout or Server Busy response
+        const res = await apiCall('login', { identifier, password, deviceId: CLIENT_DEVICE_ID, requireMfa: false, mfaVerified: false }, true, 2, 900);
 
         if (res && (res.success || res.mfaRequired)) {
           const baseUser = (res.user && typeof res.user === 'object') ? { ...res.user } : {
@@ -2530,6 +2529,8 @@ export function pushPortalNotification(titleOrObj, message = '', category = 'inf
           icon: titleOrObj.icon || '',
           color: titleOrObj.color || '',
           actionTab: titleOrObj.targetTab || titleOrObj.actionTab || '',
+          actionUrl: String(titleOrObj.actionUrl || '').trim(),
+          actionLabel: String(titleOrObj.actionLabel || '').trim(),
           createdAtMs: createdMs,
           timestamp: d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) + ' • ' + d.toLocaleDateString(),
           read: false
@@ -2541,6 +2542,8 @@ export function pushPortalNotification(titleOrObj, message = '', category = 'inf
           message: String(message || '').trim(),
           category: category || 'info',
           actionTab: actionTab || '',
+          actionUrl: '',
+          actionLabel: '',
           createdAtMs: nowMs,
           timestamp: new Date(nowMs).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) + ' • ' + new Date(nowMs).toLocaleDateString(),
           read: false
@@ -2580,6 +2583,8 @@ export function pushPortalNotificationsBatch(items) {
           icon: titleOrObj.icon || '',
           color: titleOrObj.color || '',
           actionTab: titleOrObj.targetTab || titleOrObj.actionTab || '',
+          actionUrl: String(titleOrObj.actionUrl || '').trim(),
+          actionLabel: String(titleOrObj.actionLabel || '').trim(),
           createdAtMs: createdMs,
           timestamp: d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) + ' • ' + d.toLocaleDateString(),
           read: false
@@ -2618,41 +2623,95 @@ export function renderNotificationCenterUI() {
 
       const listEl = document.getElementById('notification-center-list');
       if (!listEl) return;
+
+      // Build pinned Telegram quick-links & active Live Test alerts header for Notification Center
+      let pinnedBannerHtml = '';
+      try {
+        const cu = portalState.currentUser || {};
+        const isAdminUser = ['admin', 'superadmin'].includes(String(cu.role || '').toLowerCase());
+        const myBatchSet = new Set(String(cu.batch || cu.Batch || 'RP-Trail').split(/[,;|]+/).map(b => b.trim().toLowerCase()).filter(Boolean));
+        let tgCfg = window._rpTelegramChannelConfig || null;
+        if (!tgCfg) {
+          try { tgCfg = JSON.parse(localStorage.getItem('rp_telegram_channel_config_v1') || '{}'); } catch (_e) { tgCfg = {}; }
+        }
+        const tgLinks = [];
+        if (tgCfg && tgCfg.channelLink && String(tgCfg.channelLink).trim()) {
+          tgLinks.push({ label: 'Official Telegram', url: String(tgCfg.channelLink).trim() });
+        }
+        if (tgCfg && Array.isArray(tgCfg.batchChannels)) {
+          tgCfg.batchChannels.forEach((bc) => {
+            const bName = String(bc && bc.batchName || '').trim();
+            const bUrl = String(bc && bc.channelLink || '').trim();
+            if (!bName || !bUrl || bc.enabled === false) return;
+            if (!isAdminUser && !myBatchSet.has(bName.toLowerCase())) return;
+            tgLinks.push({ label: `${bName} Telegram`, url: bUrl });
+          });
+        }
+        if (tgLinks.length > 0) {
+          const sanitizeUrl = (u) => (typeof window.rpSanitizeUrl === 'function' ? window.rpSanitizeUrl(u) : escapeHtml(u));
+          pinnedBannerHtml += `
+            <div style="padding:10px 12px; border-radius:10px; border:1px solid rgba(2,132,199,0.28); background:rgba(2,132,199,0.06); margin-bottom:10px;">
+              <div style="font-size:11.5px; font-weight:800; color:#0284c7; margin-bottom:6px; display:flex; align-items:center; gap:6px;">
+                <i class="fa-brands fa-telegram"></i> Official Telegram Channels
+              </div>
+              <div style="display:flex; flex-wrap:wrap; gap:6px;">
+                ${tgLinks.map((t) => `<a href="${sanitizeUrl(t.url)}" target="_blank" rel="noopener noreferrer" class="btn btn-primary btn-sm" style="background:#0284c7; border-color:#0284c7; padding:4px 9px; font-size:11px; font-weight:700; text-decoration:none;"><i class="fa-brands fa-telegram"></i> ${escapeHtml(t.label)}</a>`).join('')}
+              </div>
+            </div>
+          `;
+        }
+      } catch (_tgErr) {}
+
       if (list.length === 0) {
-        listEl.innerHTML = `<div style="padding: 28px; text-align: center; color: var(--text-muted); font-size: 12.5px;"><i class="fa-regular fa-bell-slash" style="font-size: 24px; margin-bottom: 8px; display: block; opacity: 0.6;"></i>No active notifications from the last 7 days.<br><span style="font-size: 11px;">Whenever new study material, dictation audio, homework, or live alerts are uploaded, you will be notified here automatically (auto-removed after 7 days).</span></div>`;
+        listEl.innerHTML = pinnedBannerHtml + `<div style="padding: 28px; text-align: center; color: var(--text-muted); font-size: 12.5px;"><i class="fa-regular fa-bell-slash" style="font-size: 24px; margin-bottom: 8px; display: block; opacity: 0.6;"></i>No active notifications from the last 7 days.<br><span style="font-size: 11px;">Whenever new study material, dictation audio, live tests, homework, or alerts are posted, you will be notified here automatically (auto-removed after 7 days).</span></div>`;
         return;
       }
 
       const nowMs = Date.now();
-      listEl.innerHTML = list.map(n => {
+      const sanitizeUrl = (u) => (typeof window.rpSanitizeUrl === 'function' ? window.rpSanitizeUrl(u) : escapeHtml(u));
+      listEl.innerHTML = pinnedBannerHtml + list.map(n => {
         const iconMap = {
           upload: 'fa-cloud-arrow-up" style="color:#2563eb;',
           security: 'fa-shield-halved" style="color:#10b981;',
           livetest: 'fa-satellite-dish" style="color:#ef4444;',
+          telegram: 'fa-paper-plane" style="color:#0284c7;',
           homework: 'fa-calendar-check" style="color:#f59e0b;',
           announcement: 'fa-bullhorn" style="color:#ef4444;',
           evaluation: 'fa-scale-balanced" style="color:#6366f1;',
           info: 'fa-bell" style="color:var(--primary);'
         };
-        const iconClass = n.icon
-          ? `${n.icon}" style="color:${n.color || 'var(--primary)'};`
-          : (iconMap[n.category] || iconMap.info);
+        const rawIcon = String(n.icon || '').trim();
+        let iconHtml = '';
+        if (rawIcon && /^fa[- ]/i.test(rawIcon)) {
+          iconHtml = `<i class="fa-solid ${escapeHtml(rawIcon)}" style="color:${escapeHtml(n.color || 'var(--primary)')};"></i>`;
+        } else if (rawIcon) {
+          iconHtml = `<span style="font-size:13px; line-height:1;">${escapeHtml(rawIcon)}</span>`;
+        } else {
+          const fallbackClass = iconMap[n.category] || iconMap.info;
+          iconHtml = `<i class="fa-solid ${fallbackClass}"></i>`;
+        }
         const createdMs = Number(n.createdAtMs || nowMs);
         const remMs = Math.max(3600000, NOTIFICATION_TTL_24H_MS - (nowMs - createdMs));
         const remDays = Math.floor(remMs / (24 * 60 * 60 * 1000));
         const remHours = Math.max(1, Math.ceil((remMs % (24 * 60 * 60 * 1000)) / (60 * 60 * 1000)));
         const remLabel = remDays > 0 ? `${remDays}d ${remHours}h` : `${remHours}h`;
+        const safeIdJs = String(n.id || '').replace(/\\/g, '\\\\').replace(/'/g, "\\'");
+        const safeTabJs = String(n.actionTab || '').replace(/\\/g, '\\\\').replace(/'/g, "\\'");
+        const actionUrlHtml = n.actionUrl
+          ? `<div style="margin-top:7px;"><a href="${sanitizeUrl(n.actionUrl)}" target="_blank" rel="noopener noreferrer" onclick="event.stopPropagation(); markSingleNotificationRead('${safeIdJs}', '')" class="btn btn-primary btn-sm" style="background:#0284c7; border-color:#0284c7; padding:4px 10px; font-size:11px; font-weight:700; text-decoration:none;"><i class="fa-solid fa-arrow-up-right-from-square"></i> ${escapeHtml(n.actionLabel || 'Open Link')}</a></div>`
+          : '';
         return `
-          <div onclick="markSingleNotificationRead('${n.id}', '${n.actionTab || ''}')" style="padding: 11px 13px; border-radius: 10px; border: 1px solid ${n.read ? 'var(--border)' : 'rgba(79,70,229,0.35)'}; background: ${n.read ? 'var(--background)' : 'rgba(79,70,229,0.06)'}; cursor: pointer; transition: 0.15s;">
+          <div onclick="markSingleNotificationRead('${safeIdJs}', '${safeTabJs}')" style="padding: 11px 13px; border-radius: 10px; border: 1px solid ${n.read ? 'var(--border)' : 'rgba(79,70,229,0.35)'}; background: ${n.read ? 'var(--background)' : 'rgba(79,70,229,0.06)'}; cursor: pointer; transition: 0.15s;">
             <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 4px;">
               <span style="font-size: 12.5px; font-weight: 800; color: var(--secondary); display: flex; align-items: center; gap: 6px;">
-                <i class="fa-solid ${iconClass}"></i> ${n.title}
+                ${iconHtml} ${escapeHtml(n.title)}
               </span>
               ${!n.read ? `<span style="width: 8px; height: 8px; border-radius: 50%; background: #ef4444; display: inline-block; flex-shrink: 0;"></span>` : ''}
             </div>
-            <div style="font-size: 12px; color: var(--text-muted); line-height: 1.45;">${n.message}</div>
+            <div style="font-size: 12px; color: var(--text-muted); line-height: 1.45;">${escapeHtml(n.message)}</div>
+            ${actionUrlHtml}
             <div style="display: flex; justify-content: space-between; align-items: center; font-size: 10px; color: var(--text-muted); margin-top: 6px; font-weight: 700;">
-              <span>${n.timestamp || ''}</span>
+              <span>${escapeHtml(n.timestamp || '')}</span>
               <span style="color: #6366f1;"><i class="fa-regular fa-clock"></i> Auto-removes in ${remLabel} (7-Day TTL)</span>
             </div>
           </div>
@@ -3005,12 +3064,18 @@ export function ensureHelpDeskFeedbackFormVisible() {
     const wrapper = document.getElementById('help-sections-wrapper');
     if (wrapper) {
       wrapper.style.display = 'grid';
-      wrapper.style.gridTemplateColumns = 'repeat(auto-fit, minmax(340px, 1fr))';
+      wrapper.style.gridTemplateColumns = 'repeat(auto-fit, minmax(min(340px, 100%), 1fr))';
     }
     const fbCard = document.getElementById('help-section-feedback-card');
-    if (fbCard) fbCard.style.display = 'flex';
+    if (fbCard) {
+      fbCard.style.display = 'flex';
+      fbCard.style.flexDirection = 'column';
+    }
     const ctCard = document.getElementById('help-section-contacts-card') || document.getElementById('help-official-contacts-card');
-    if (ctCard) ctCard.style.display = 'flex';
+    if (ctCard) {
+      ctCard.style.display = 'flex';
+      ctCard.style.flexDirection = 'column';
+    }
   }
 
 export let _rpScrollRevealObserver = null;

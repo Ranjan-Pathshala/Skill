@@ -9,7 +9,7 @@ import { apiCall, showToast, syncUserCloudStateToBackend } from './apiAndCore.js
 import { configureActiveTestModalChrome } from './mediaAndDictation.js';
 import { startTestTimer, updateLiveTypingStatusBar } from './typingAndEvaluation.js';
 
-const currentActiveViewName = (...args) => (typeof window.currentActiveViewName === 'function' ? window.currentActiveViewName(...args) : undefined);
+const getActiveViewName = () => (typeof window.currentActiveViewName === 'string' && window.currentActiveViewName ? window.currentActiveViewName : (portalState.activeTab || ''));
 
 window._lastSelectedPostDictWord = '';
 
@@ -121,6 +121,91 @@ export function isLegacySeededWeakWordEntry(item) {
         return false;
     }
 
+function _deriveSingleCanonicalWeakSource(item) {
+        if (!item || typeof item !== 'object') return 'audio';
+        const catLow = String(item.category || '').toLowerCase().trim();
+        // Strong explicit prefix in category always wins if legacy item had contradictory sourceType
+        if (catLow.startsWith('pitman test') || catLow.startsWith('pitman lookup') || catLow.startsWith('pitman shorthand') || catLow.includes('pitman')) {
+            return 'pitman';
+        }
+        if (catLow.startsWith('typing test') || catLow.startsWith('skill typing') || catLow.startsWith('learning exercise') || catLow.includes('typing test') || catLow.includes('skill typing') || catLow.includes('touch-typing')) {
+            return 'typing';
+        }
+        if (catLow.startsWith('audio test') || catLow.startsWith('audio dictation') || catLow.includes('dictation') || catLow.includes('transcription')) {
+            return 'audio';
+        }
+        const explicit = String(item.sourceType || '').toLowerCase().trim();
+        if (explicit === 'pitman' || explicit === 'typing' || explicit === 'audio') {
+            return explicit;
+        }
+        if (Array.isArray(item.sourceTypes) && item.sourceTypes.length === 1) {
+            const single = String(item.sourceTypes[0] || '').toLowerCase().trim();
+            if (single === 'pitman' || single === 'typing' || single === 'audio') return single;
+        }
+        if (typeof window.classifyLeaderboardCategory === 'function' && catLow) {
+            const cls = window.classifyLeaderboardCategory(catLow);
+            if (cls === 'pitman') return 'pitman';
+            if (cls === 'audio') return 'audio';
+            if (cls === 'typing' || cls === 'learning') return 'typing';
+        }
+        return 'audio';
+    }
+
+function _normalizeAndSplitWeakVaultEntries(list, uid) {
+        const out = [];
+        const dedup = new Map();
+        let mutated = false;
+
+        (Array.isArray(list) ? list : []).forEach(v => {
+            if (!v || typeof v !== 'object' || isLegacySeededWeakWordEntry(v)) {
+                mutated = true;
+                return;
+            }
+            if (v.ownerUserId && String(v.ownerUserId).toLowerCase().trim() !== uid) {
+                mutated = true;
+                return;
+            }
+            const cleanWord = String(v.word || '').trim();
+            if (!cleanWord) {
+                mutated = true;
+                return;
+            }
+
+            // If a legacy entry carried multiple mixed sourceTypes, split into clean single-source entries
+            const rawMulti = Array.isArray(v.sourceTypes)
+                ? Array.from(new Set(v.sourceTypes.map(s => String(s || '').toLowerCase().trim()).filter(s => s === 'audio' || s === 'pitman' || s === 'typing')))
+                : [];
+            const targetSources = rawMulti.length > 1 ? rawMulti : [_deriveSingleCanonicalWeakSource(v)];
+            if (rawMulti.length > 1 || v.sourceType !== targetSources[0] || !Array.isArray(v.sourceTypes) || v.sourceTypes.length !== 1 || v.sourceTypes[0] !== targetSources[0]) {
+                mutated = true;
+            }
+
+            targetSources.forEach(src => {
+                const key = `${cleanWord.toLowerCase()}::${src}`;
+                const existing = dedup.get(key);
+                if (existing) {
+                    const addWrong = Math.max(1, Number(v.wrongCount ?? v.count) || 1);
+                    existing.count = Math.max(Number(existing.count) || 1, addWrong);
+                    existing.wrongCount = existing.count;
+                    existing.correctCount = Math.max(Number(existing.correctCount) || 0, Number(v.correctCount) || 0);
+                    existing.mastered = Boolean(existing.mastered && v.mastered);
+                    mutated = true;
+                } else {
+                    const clone = {
+                        ...v,
+                        word: cleanWord,
+                        sourceType: src,
+                        sourceTypes: [src],
+                        ownerUserId: uid
+                    };
+                    dedup.set(key, clone);
+                    out.push(clone);
+                }
+            });
+        });
+        return { cleaned: out, mutated };
+    }
+
 window.getWeakOutlinesVault = function() {
         try {
             const uid = getCurrentLoggedInUserStorageUid();
@@ -129,12 +214,8 @@ window.getWeakOutlinesVault = function() {
             const raw = localStorage.getItem(scopedKey);
             const parsed = raw ? JSON.parse(raw) : [];
             if (Array.isArray(parsed)) {
-                const cleaned = parsed.filter(v => {
-                    if (isLegacySeededWeakWordEntry(v)) return false;
-                    if (v && v.ownerUserId && String(v.ownerUserId).toLowerCase().trim() !== uid) return false;
-                    return true;
-                });
-                if (cleaned.length !== parsed.length) {
+                const { cleaned, mutated } = _normalizeAndSplitWeakVaultEntries(parsed, uid);
+                if (mutated) {
                     try { localStorage.setItem(scopedKey, JSON.stringify(cleaned)); } catch (e) {}
                     if (typeof syncUserCloudStateToBackend === 'function') syncUserCloudStateToBackend();
                 }
@@ -151,7 +232,8 @@ window.saveWeakOutlinesVault = function(list) {
             const uid = getCurrentLoggedInUserStorageUid();
             if (!uid) return;
             const scopedKey = `${WEAK_VAULT_STORAGE_KEY}::${uid}`;
-            const tagged = (list || []).slice(0, 1000).map(item => (item && typeof item === 'object' ? { ...item, ownerUserId: uid } : item));
+            const { cleaned } = _normalizeAndSplitWeakVaultEntries(list || [], uid);
+            const tagged = cleaned.slice(0, 1000).map(item => ({ ...item, ownerUserId: uid }));
             localStorage.setItem(scopedKey, JSON.stringify(tagged));
         } catch (e) {}
         window.renderDashboardWeakOutlinesVault();
@@ -165,25 +247,7 @@ window.saveWeakOutlinesVault = function(list) {
     };
 
 window.classifyWeakWordSources = function(item) {
-        const set = new Set();
-        const addNorm = (val) => {
-            const s = String(val || '').toLowerCase().trim();
-            if (!s) return;
-            if (s === 'pitman' || s.includes('pitman') || s.includes('shorthand exercise') || s.includes('stroke lookup')) {
-                set.add('pitman');
-            } else if (s === 'typing' || s.includes('typing') || s.includes('skill typing') || s.includes('learning') || s.includes('keystroke') || s.includes('wpm drill')) {
-                set.add('typing');
-            } else if (s === 'audio' || s.includes('audio') || s.includes('dictation') || s.includes('transcription') || s.includes('steno')) {
-                set.add('audio');
-            }
-        };
-        if (item && Array.isArray(item.sourceTypes)) {
-            item.sourceTypes.forEach(addNorm);
-        }
-        if (item && item.sourceType) addNorm(item.sourceType);
-        if (item && item.category) addNorm(item.category);
-        if (set.size === 0) set.add('audio');
-        return Array.from(set);
+        return [_deriveSingleCanonicalWeakSource(item)];
     };
 
 export function normalizeWeakVaultWord(raw) {
@@ -368,7 +432,11 @@ window.recordWordsIntoWeakOutlinesVault = function(mistakeItems, sourceLabel, ex
             const srcTag = resolveSrc(item);
             const cleanTyped = item.typed ? String(item.typed).trim() : '';
             const incomingTyped = cleanTyped && cleanTyped.toLowerCase() !== cleanWord.toLowerCase() ? cleanTyped : 'Omitted';
-            const existing = vault.find(v => String(v.word || '').toLowerCase() === cleanWord.toLowerCase());
+            const existing = vault.find(v => {
+                if (String(v.word || '').toLowerCase() !== cleanWord.toLowerCase()) return false;
+                const vSources = window.classifyWeakWordSources(v);
+                return vSources.length === 1 && vSources[0] === srcTag;
+            });
             if (existing) {
                 const nextWrong = (Number(existing.wrongCount ?? existing.count) || 0) + 1;
                 existing.count = nextWrong;
@@ -378,13 +446,9 @@ window.recordWordsIntoWeakOutlinesVault = function(mistakeItems, sourceLabel, ex
                 if (!_isGenericWeakTypedLabel(incomingTyped) || _isGenericWeakTypedLabel(existing.typed)) {
                     existing.typed = incomingTyped;
                 }
-                if (!existing.category || existing.category === 'General' || existing.category === 'Steno') {
-                    existing.category = item.category || sourceLabel || existing.category;
-                }
-                const mergedSources = new Set(window.classifyWeakWordSources(existing));
-                mergedSources.add(srcTag);
+                existing.category = item.category || sourceLabel || existing.category;
                 existing.sourceType = srcTag;
-                existing.sourceTypes = Array.from(mergedSources);
+                existing.sourceTypes = [srcTag];
                 existing.lastSeen = item.lastSeen || todayStr;
                 existing.lastMissedAt = nowIso;
                 existing.lastMissedAtMs = nowMs;
@@ -470,12 +534,16 @@ window.syncWeeklyErrorTrendToBackend = function(vaultList) {
     } catch (e) {}
 };
 
+let _weeklyTrendOverallEntries = [];
+let _weeklyTrendActiveScope = 'both';
+
 window.fetchWeeklyErrorTrendFromBackendOnce = function() {
     try {
         const cu = portalState.currentUser || window.currentUser;
         if (!cu) {
             _weeklyTrendFetchedUid = '';
             _weeklyTrendServerEntries = [];
+            _weeklyTrendOverallEntries = [];
             return;
         }
         const uid = String(cu.userId || cu.email || '').trim();
@@ -483,6 +551,7 @@ window.fetchWeeklyErrorTrendFromBackendOnce = function() {
         if (!uid || !sessionToken || uid.toUpperCase() === 'GUEST') {
             _weeklyTrendFetchedUid = '';
             _weeklyTrendServerEntries = [];
+            _weeklyTrendOverallEntries = [];
             return;
         }
         const lowerUid = uid.toLowerCase();
@@ -490,26 +559,49 @@ window.fetchWeeklyErrorTrendFromBackendOnce = function() {
         _weeklyTrendFetchedUid = lowerUid;
         _weeklyTrendServerEntries = [];
 
-        fetch(`/api/weekly-error-trend?userId=${encodeURIComponent(uid)}`, {
-            method: 'GET',
-            headers: {
-                'x-rp-user-id': uid,
-                'x-rp-session-token': sessionToken
+        const applyTrendData = (data) => {
+            if (_weeklyTrendFetchedUid !== lowerUid || !data || !data.success) return;
+            if (data.weeklyErrorTrend && Array.isArray(data.weeklyErrorTrend.entries)) {
+                _weeklyTrendServerEntries = data.weeklyErrorTrend.entries;
             }
-        })
-            .then(r => (r.ok ? r.json() : null))
-            .then(data => {
-                if (_weeklyTrendFetchedUid !== lowerUid) return;
-                if (data && data.success && data.weeklyErrorTrend && Array.isArray(data.weeklyErrorTrend.entries)) {
-                    _weeklyTrendServerEntries = data.weeklyErrorTrend.entries;
-                    if (typeof window.renderDashboardWeeklyErrorTrendSummary === 'function') {
-                        window.renderDashboardWeeklyErrorTrendSummary(true);
-                    }
+            const overallRaw = Array.isArray(data.overallTopWords)
+                ? data.overallTopWords
+                : (data.weeklyErrorTrend && Array.isArray(data.weeklyErrorTrend.overallTopWords) ? data.weeklyErrorTrend.overallTopWords : null);
+            if (Array.isArray(overallRaw)) {
+                _weeklyTrendOverallEntries = overallRaw;
+            }
+            if (typeof window.renderDashboardWeeklyErrorTrendSummary === 'function') {
+                window.renderDashboardWeeklyErrorTrendSummary(true);
+            }
+        };
+
+        if (typeof apiCall === 'function') {
+            apiCall('getWeeklyErrorTrend', { userId: uid, includeOverall: true }, true)
+                .then(applyTrendData)
+                .catch(() => {});
+        } else {
+            fetch(`/api/weekly-error-trend?userId=${encodeURIComponent(uid)}`, {
+                method: 'GET',
+                headers: {
+                    'x-rp-user-id': uid,
+                    'x-rp-session-token': sessionToken
                 }
             })
-            .catch(() => {});
+                .then(r => (r.ok ? r.json() : null))
+                .then(applyTrendData)
+                .catch(() => {});
+        }
     } catch (e) {}
 };
+
+export function setWeeklyErrorTrendScope(scope) {
+    const allowed = ['both', 'my', 'overall'];
+    _weeklyTrendActiveScope = allowed.includes(scope) ? scope : 'both';
+    document.querySelectorAll('#dashboard-weekly-error-trend-card .rp-trend-scope-btn').forEach(btn => {
+        btn.classList.toggle('active', btn.getAttribute('data-scope') === _weeklyTrendActiveScope);
+    });
+    renderDashboardWeeklyErrorTrendSummary(true);
+}
 
 export function setWeeklyErrorTrendStream(stream) {
     const allowed = ['all', 'audio', 'pitman', 'typing'];
@@ -575,38 +667,37 @@ export function renderDashboardWeeklyErrorTrendSummary(skipRemoteFetch = false) 
 
     const nowMs = Date.now();
     const sevenDaysMs = 7 * 24 * 60 * 60 * 1000;
-    const mergedMap = new Map();
+    const myMergedMap = new Map();
 
-    const absorb = (item, fromServer = false) => {
+    const absorbInto = (targetMap, item, fromServer = false, additive = false) => {
         if (!item || typeof item !== 'object') return;
         const rawWord = String(item.word || '').trim();
         if (rawWord.length < 2) return;
         const key = rawWord.toLowerCase();
-        const count = Math.max(1, Number(item.weeklyCount ?? item.wrongCount ?? item.count) || 1);
+        const count = Math.max(1, Number(item.totalCount ?? item.weeklyCount ?? item.wrongCount ?? item.count) || 1);
+        const usersAffected = Math.max(1, Number(item.usersCount ?? item.uniqueUsers ?? 1) || 1);
         const sources = Array.isArray(item.sources) && item.sources.length
-            ? item.sources
+            ? item.sources.map(s => String(s || '').toLowerCase()).filter(s => s === 'audio' || s === 'pitman' || s === 'typing')
             : window.classifyWeakWordSources(item);
         const tsMs = _parseItemTimestampMs(item);
-        const within7 = tsMs > 0 ? ((nowMs - tsMs) <= sevenDaysMs) : Boolean(item.withinLast7Days);
+        const within7 = tsMs > 0 ? ((nowMs - tsMs) <= sevenDaysMs) : Boolean(item.withinLast7Days !== false);
 
-        const prev = mergedMap.get(key);
+        const prev = targetMap.get(key);
         if (prev) {
-            prev.count = Math.max(prev.count, count);
+            prev.count = additive ? (prev.count + count) : Math.max(prev.count, count);
+            prev.usersCount = Math.max(prev.usersCount || 1, usersAffected);
             prev.tsMs = Math.max(prev.tsMs, tsMs);
             prev.within7 = prev.within7 || within7;
             sources.forEach(s => { if (!prev.sources.includes(s)) prev.sources.push(s); });
             if (!fromServer) {
                 prev.mastered = Boolean(item.mastered);
-                prev.typed = item.typed || prev.typed;
-                prev.category = item.category || prev.category;
             }
         } else {
-            mergedMap.set(key, {
+            targetMap.set(key, {
                 word: rawWord,
-                typed: String(item.typed || ''),
-                category: String(item.category || ''),
-                sources: Array.from(new Set(sources)),
+                sources: Array.from(new Set(sources.length ? sources : ['audio'])),
                 count,
+                usersCount: usersAffected,
                 tsMs,
                 within7,
                 mastered: Boolean(item.mastered)
@@ -614,130 +705,124 @@ export function renderDashboardWeeklyErrorTrendSummary(skipRemoteFetch = false) 
         }
     };
 
-    localVault.forEach(item => absorb(item, false));
+    localVault.forEach(item => absorbInto(myMergedMap, item, false, false));
     if (Array.isArray(_weeklyTrendServerEntries)) {
-        _weeklyTrendServerEntries.forEach(item => absorb(item, true));
+        _weeklyTrendServerEntries.forEach(item => absorbInto(myMergedMap, item, true, false));
     }
 
-    const allMerged = Array.from(mergedMap.values());
-    const streamFiltered = _weeklyTrendActiveStream === 'all'
-        ? allMerged
-        : allMerged.filter(item => item.sources.includes(_weeklyTrendActiveStream));
+    // Build Overall Users pool from backend aggregated trends (+ fallback to local history & user's own entries)
+    const overallMap = new Map();
+    const backendOverall = Array.isArray(_weeklyTrendOverallEntries) && _weeklyTrendOverallEntries.length > 0
+        ? _weeklyTrendOverallEntries
+        : (Array.isArray(portalState.globalData?.overallWeeklyErrorTrend) ? portalState.globalData.overallWeeklyErrorTrend : []);
+    backendOverall.forEach(item => absorbInto(overallMap, item, true, false));
+    if (overallMap.size === 0) {
+        // Fallback so Overall column is immediately populated even before backend redeploys
+        Array.from(myMergedMap.values()).forEach(item => absorbInto(overallMap, { ...item, mastered: false }, true, false));
+    }
 
-    const weeklyOnly = streamFiltered.filter(item => item.within7 && !item.mastered);
-    const activePool = weeklyOnly.length > 0
-        ? weeklyOnly
-        : streamFiltered.filter(item => !item.mastered);
-    const usingFallbackAllTime = weeklyOnly.length === 0 && activePool.length > 0;
+    const filterByStream = (arr, excludeMastered) => {
+        const streamFiltered = _weeklyTrendActiveStream === 'all'
+            ? arr
+            : arr.filter(item => item.sources.includes(_weeklyTrendActiveStream));
+        const unmastered = excludeMastered ? streamFiltered.filter(x => !x.mastered) : streamFiltered;
+        const recent = unmastered.filter(x => x.within7);
+        const pool = recent.length > 0 ? recent : unmastered;
+        pool.sort((a, b) => (b.count - a.count) || ((b.usersCount || 0) - (a.usersCount || 0)) || ((b.tsMs || 0) - (a.tsMs || 0)));
+        return { pool, allStream: streamFiltered, usedFallback: recent.length === 0 && pool.length > 0 };
+    };
+
+    const myStats = filterByStream(Array.from(myMergedMap.values()), true);
+    const overallStats = filterByStream(Array.from(overallMap.values()), false);
 
     const syncBadge = document.getElementById('weekly-error-trend-sync-badge');
     if (syncBadge) {
-        syncBadge.innerHTML = usingFallbackAllTime
-            ? '<i class="fa-solid fa-layer-group"></i> Top Vault Focus'
-            : '<i class="fa-regular fa-clock"></i> Last 7 Days';
+        const myTot = myStats.pool.reduce((s, x) => s + x.count, 0);
+        const ovTot = overallStats.pool.reduce((s, x) => s + x.count, 0);
+        syncBadge.innerHTML = `<i class="fa-solid fa-fire"></i> You: ${myTot} · Overall: ${ovTot}`;
     }
 
-    if (activePool.length === 0) {
-        const streamLabel = _weeklyTrendActiveStream === 'all'
-            ? 'any exam stream'
-            : (_weeklyTrendActiveStream === 'audio' ? 'Audio Dictation' : (_weeklyTrendActiveStream === 'pitman' ? 'Pitman Shorthand' : 'Skill Typing'));
-        bodyEl.innerHTML = `
-          <div class="rp-weekly-trend-empty">
-            <div class="rp-weekly-trend-empty-ico"><i class="fa-solid fa-award"></i></div>
-            <div style="flex: 1; min-width: 200px;">
-              <div class="rp-weekly-trend-empty-title">No Repeated Mistakes Logged Yet (${esc(streamLabel)})</div>
-              <div class="rp-weekly-trend-empty-desc">Complete an Audio Dictation, Pitman Shorthand, or Skill Typing test — your repeated mistake words will automatically chart here so you can fix weak outlines fast.</div>
-            </div>
-            <div style="display: flex; gap: 8px; flex-wrap: wrap;">
-              <button type="button" class="btn btn-primary btn-sm" onclick="navigateTo('audio', true, true)"><i class="fa-solid fa-headphones"></i> Audio Test</button>
-              <button type="button" class="btn btn-secondary btn-sm" onclick="navigateTo('typingtest', true, true)"><i class="fa-solid fa-keyboard"></i> Typing Test</button>
-            </div>
-          </div>
-        `;
-        return;
-    }
+    const limitPerCol = _weeklyTrendActiveScope === 'both' ? 5 : 8;
 
-    activePool.sort((a, b) => {
-        if (b.count !== a.count) return b.count - a.count;
-        return (b.tsMs || 0) - (a.tsMs || 0);
-    });
-
-    const topWords = activePool.slice(0, 8);
-    const maxCount = Math.max(1, topWords[0].count);
-    const totalMistakes = activePool.reduce((sum, x) => sum + x.count, 0);
-    const masteredCount = streamFiltered.filter(x => x.mastered).length;
-    const streamTotals = { audio: 0, pitman: 0, typing: 0 };
-    allMerged.filter(x => !x.mastered).forEach(item => {
-        if (item.sources.includes('audio')) streamTotals.audio += item.count;
-        if (item.sources.includes('pitman')) streamTotals.pitman += item.count;
-        if (item.sources.includes('typing')) streamTotals.typing += item.count;
-    });
-    const topStreamKey = Object.entries(streamTotals).sort((a, b) => b[1] - a[1])[0]?.[0] || 'audio';
-    const topStreamName = topStreamKey === 'pitman' ? 'Pitman Shorthand' : (topStreamKey === 'typing' ? 'Skill Typing' : 'Audio Dictation');
-
-    const rowsHtml = topWords.map((item, idx) => {
-        const pct = Math.max(16, Math.round((item.count / maxCount) * 100));
-        const safeWord = esc(item.word);
-        const safeJsWord = safeWord.replace(/'/g, "\\'");
-        const primarySrc = item.sources[0] || 'audio';
-        const srcClass = primarySrc === 'pitman' ? 'is-pitman' : (primarySrc === 'typing' ? 'is-typing' : 'is-audio');
-        const srcBadges = item.sources.map(s => {
-            const label = s === 'pitman' ? 'Pitman' : (s === 'typing' ? 'Typing' : 'Audio');
-            return `<span class="rp-trend-src-chip is-${s}">${label}</span>`;
+    const buildCompactColumnHtml = (title, iconCls, accentClass, pool, isOverallCol) => {
+        const topWords = pool.slice(0, limitPerCol);
+        const maxCount = Math.max(1, topWords[0]?.count || 1);
+        const totalErrs = pool.reduce((s, x) => s + x.count, 0);
+        if (topWords.length === 0) {
+            return `
+              <div class="rp-trend-col ${accentClass}">
+                <div class="rp-trend-col-head">
+                  <span><i class="${iconCls}"></i> ${title}</span>
+                  <span class="rp-trend-col-meta mono-num">0 words</span>
+                </div>
+                <div class="rp-trend-col-empty">
+                  No repeated mistakes logged yet. Complete an Audio, Pitman, or Typing test to track automatically.
+                </div>
+              </div>
+            `;
+        }
+        const rows = topWords.map((item, idx) => {
+            const pct = Math.max(18, Math.round((item.count / maxCount) * 100));
+            const safeWord = esc(item.word);
+            const safeJsWord = safeWord.replace(/'/g, "\\'");
+            const primarySrc = item.sources[0] || 'audio';
+            const srcClass = primarySrc === 'pitman' ? 'is-pitman' : (primarySrc === 'typing' ? 'is-typing' : 'is-audio');
+            const srcLabel = primarySrc === 'pitman' ? 'Pitman' : (primarySrc === 'typing' ? 'Typing' : 'Audio');
+            const userTag = isOverallCol && item.usersCount > 1 ? `<span class="rp-trend-users-tag" title="${item.usersCount} learners missed this">${item.usersCount}u</span>` : '';
+            return `
+              <div class="rp-trend-word-row">
+                <span class="rp-trend-rank-num mono-num">${idx + 1}</span>
+                <div class="rp-trend-word-main">
+                  <div class="rp-trend-word-top">
+                    <strong class="rp-trend-word-text" title="${safeWord}">${safeWord}</strong>
+                    <span class="rp-trend-src-chip is-${primarySrc}">${srcLabel}</span>
+                    ${userTag}
+                  </div>
+                  <div class="rp-trend-bar-track">
+                    <div class="rp-trend-bar-fill ${srcClass}" style="width: ${pct}%;"></div>
+                  </div>
+                </div>
+                <div class="rp-trend-word-right">
+                  <span class="rp-trend-count-pill mono-num">${item.count}x</span>
+                  ${!isOverallCol ? `<button type="button" class="btn btn-secondary btn-sm rp-trend-practice-btn" onclick="launchWeeklyErrorTrendDrill('${safeJsWord}')" title="Practice ${safeWord}">Fix</button>` : ''}
+                </div>
+              </div>
+            `;
         }).join('');
+
         return `
-          <div class="rp-trend-word-row">
-            <span class="rp-trend-rank-num mono-num">#${idx + 1}</span>
-            <div class="rp-trend-word-main">
-              <div class="rp-trend-word-top">
-                <strong class="rp-trend-word-text">${safeWord}</strong>
-                <div class="rp-trend-src-wrap">${srcBadges}</div>
-              </div>
-              <div class="rp-trend-bar-track">
-                <div class="rp-trend-bar-fill ${srcClass}" style="width: ${pct}%;"></div>
-              </div>
+          <div class="rp-trend-col ${accentClass}">
+            <div class="rp-trend-col-head">
+              <span><i class="${iconCls}"></i> ${title}</span>
+              <span class="rp-trend-col-meta mono-num">${pool.length} words · ${totalErrs}x</span>
             </div>
-            <div class="rp-trend-word-right">
-              <span class="rp-trend-count-pill mono-num" title="Repeated ${item.count} time(s)">${item.count}x</span>
-              <button type="button" class="btn btn-secondary btn-sm rp-trend-practice-btn" onclick="launchWeeklyErrorTrendDrill('${safeJsWord}')" title="Review &amp; practice ${safeWord}">
-                <i class="fa-solid fa-pen-nib"></i> Fix
-              </button>
-            </div>
+            <div class="rp-trend-words-list">${rows}</div>
           </div>
         `;
-    }).join('');
+    };
+
+    const showMy = _weeklyTrendActiveScope === 'both' || _weeklyTrendActiveScope === 'my';
+    const showOverall = _weeklyTrendActiveScope === 'both' || _weeklyTrendActiveScope === 'overall';
 
     bodyEl.innerHTML = `
-      <div class="rp-trend-kpi-strip">
-        <div class="rp-trend-kpi is-rose">
-          <span class="rp-trend-kpi-label">${usingFallbackAllTime ? 'Repeated Mistakes' : 'Mistakes This Week'}</span>
-          <strong class="rp-trend-kpi-val mono-num">${totalMistakes}</strong>
-        </div>
-        <div class="rp-trend-kpi is-indigo">
-          <span class="rp-trend-kpi-label">Unique Weak Words</span>
-          <strong class="rp-trend-kpi-val mono-num">${activePool.length}</strong>
-        </div>
-        <div class="rp-trend-kpi is-amber">
-          <span class="rp-trend-kpi-label">Needs Most Focus</span>
-          <strong class="rp-trend-kpi-val">${esc(topStreamName)}</strong>
-        </div>
-        <div class="rp-trend-kpi is-emerald">
-          <span class="rp-trend-kpi-label">Mastered Outlines</span>
-          <strong class="rp-trend-kpi-val mono-num">${masteredCount}</strong>
-        </div>
+      <div class="rp-trend-dual-grid ${_weeklyTrendActiveScope === 'both' ? 'is-dual' : 'is-single'}">
+        ${showMy ? buildCompactColumnHtml('My Repeated Mistakes', 'fa-solid fa-user-pen', 'is-mine', myStats.pool, false) : ''}
+        ${showOverall ? buildCompactColumnHtml('Overall Users Top Mistakes', 'fa-solid fa-users', 'is-overall', overallStats.pool, true) : ''}
       </div>
-      <div class="rp-trend-words-grid">${rowsHtml}</div>
     `;
 }
 
+window.setWeeklyErrorTrendScope = setWeeklyErrorTrendScope;
 window.setWeeklyErrorTrendStream = setWeeklyErrorTrendStream;
 window.launchWeeklyErrorTrendDrill = launchWeeklyErrorTrendDrill;
 window.renderDashboardWeeklyErrorTrendSummary = renderDashboardWeeklyErrorTrendSummary;
 
-window.recordCorrectWordsInWeakOutlinesVault = function(correctWordsList) {
+window.recordCorrectWordsInWeakOutlinesVault = function(correctWordsList, explicitSourceType = '') {
         if (!Array.isArray(correctWordsList) || correctWordsList.length === 0) return;
         const vault = window.getWeakOutlinesVault();
         if (!vault.length) return;
+        const normSrc = String(explicitSourceType || '').toLowerCase().trim();
+        const hasSrcFilter = normSrc === 'audio' || normSrc === 'pitman' || normSrc === 'typing';
         const todayStr = new Date().toLocaleDateString('en-IN', { day: '2-digit', month: 'short' });
         const uniqueLower = new Set(
             correctWordsList
@@ -748,6 +833,7 @@ window.recordCorrectWordsInWeakOutlinesVault = function(correctWordsList) {
         vault.forEach(item => {
             const key = String(item.word || '').toLowerCase();
             if (uniqueLower.has(key)) {
+                if (hasSrcFilter && window.classifyWeakWordSources(item)[0] !== normSrc) return;
                 item.correctCount = (Number(item.correctCount) || 0) + 1;
                 item.wrongCount = Number(item.wrongCount ?? item.count) || 0;
                 item.lastSeen = todayStr;
@@ -839,7 +925,7 @@ window.describePitmanShorthandOutline = function(word) {
         return { word: w, position, svg, rules };
     };
 
-const WEAK_VAULT_SYNCED_HISTORY_KEY = 'rp_skill_weak_vault_synced_history_v3';
+const WEAK_VAULT_SYNCED_HISTORY_KEY = 'rp_skill_weak_vault_synced_history_v4';
 
 window.syncWeakVaultFromAudioAndPitmanHistory = function() {
         try {
@@ -887,20 +973,42 @@ window.syncWeakVaultFromAudioAndPitmanHistory = function() {
                 const rec = ownPool[i];
                 if (!rec || typeof rec !== 'object') continue;
 
-                const refText = String(rec.referenceText || rec.ReferenceText || '').trim();
-                const userText = String(rec.userTranscription || rec.UserTranscription || '').trim();
+                let refText = String(rec.referenceText || rec.ReferenceText || rec.OriginalText || '').trim();
+                let userText = String(rec.userTranscription || rec.UserTranscription || rec.TypedText || '').trim();
+                if ((!refText || refText === '-') && typeof window.getCachedTestAttemptTranscripts === 'function') {
+                    try {
+                        const cachedT = window.getCachedTestAttemptTranscripts(rec);
+                        if (cachedT) {
+                            if (!refText || refText === '-') refText = String(cachedT.referenceText || '').trim();
+                            if (!userText || userText === '-') userText = String(cachedT.userTranscription || '').trim();
+                        }
+                    } catch (_ce) {}
+                }
                 if (!refText || refText === '-') continue;
 
                 const examName = String(rec.examName || rec.ExamName || rec.Title || '').trim();
                 const examLow = examName.toLowerCase();
-                const ruleTabLow = String(rec.evaluationRules?.tabType || rec.Type || rec.type || '').toLowerCase();
-                const isCbt = Boolean(rec.isCbtExam) || examLow.includes('cbt') || ruleTabLow === 'cbttest';
+                const explicitSrc = String(rec.sourceType || '').toLowerCase().trim();
+                const ruleTabLow = String(rec.evaluationRules?.tabType || rec.TabType || rec.TestType || rec.ExamCategory || rec.Type || rec.type || '').toLowerCase().trim();
+                const isCbt = Boolean(rec.isCbtExam) || examLow.includes('cbt') || ruleTabLow === 'cbttest' || ruleTabLow === 'cbt';
                 if (isCbt) continue;
 
-                const isPitman = examLow.includes('pitman') || ruleTabLow.includes('pitman');
-                const isTyping = !isPitman && (examLow.includes('typing') || examLow.includes('learning') || ruleTabLow.includes('typing'));
-                const isAudio = !isPitman && !isTyping;
-                const srcTag = isPitman ? 'pitman' : (isTyping ? 'typing' : 'audio');
+                let srcTag = '';
+                if (explicitSrc === 'pitman' || explicitSrc === 'typing' || explicitSrc === 'audio') {
+                    srcTag = explicitSrc;
+                } else if (typeof window.classifyLeaderboardCategory === 'function') {
+                    const cls = window.classifyLeaderboardCategory(rec);
+                    if (cls === 'cbt') continue;
+                    srcTag = cls === 'pitman' ? 'pitman' : (cls === 'audio' ? 'audio' : 'typing');
+                } else if (ruleTabLow.includes('pitman') || examLow.includes('pitman')) {
+                    srcTag = 'pitman';
+                } else if (ruleTabLow.includes('audio') || ruleTabLow.includes('dictation') || examLow.includes('audio') || examLow.includes('dictation') || examLow.includes('transcription')) {
+                    srcTag = 'audio';
+                } else {
+                    srcTag = 'typing';
+                }
+                const isPitman = srcTag === 'pitman';
+                const isTyping = srcTag === 'typing';
 
                 const recKey = window.getCanonicalWeakVaultHistoryKey(rec);
                 if (!recKey || seenRecKey.has(recKey) || syncedSet.has(recKey)) continue;
@@ -918,7 +1026,11 @@ window.syncWeakVaultFromAudioAndPitmanHistory = function() {
                     const low = clean.toLowerCase();
                     if (!clean || clean.length < 2) return;
                     const incomingTyped = m.typed && m.typed.toLowerCase() !== low ? m.typed : 'Omitted';
-                    const existing = vault.find(v => String(v.word || '').toLowerCase() === low);
+                    const existing = vault.find(v => {
+                        if (String(v.word || '').toLowerCase() !== low) return false;
+                        const vSources = window.classifyWeakWordSources(v);
+                        return vSources.length === 1 && vSources[0] === srcTag;
+                    });
                     if (existing) {
                         const nextWrong = (Number(existing.wrongCount ?? existing.count) || 0) + 1;
                         existing.count = nextWrong;
@@ -926,13 +1038,9 @@ window.syncWeakVaultFromAudioAndPitmanHistory = function() {
                         if (!_isGenericWeakTypedLabel(incomingTyped) || _isGenericWeakTypedLabel(existing.typed)) {
                             existing.typed = incomingTyped;
                         }
-                        const mergedSources = new Set(window.classifyWeakWordSources(existing));
-                        mergedSources.add(srcTag);
                         existing.sourceType = srcTag;
-                        existing.sourceTypes = Array.from(mergedSources);
-                        if (!existing.category || existing.category === 'General' || existing.category === 'Steno') {
-                            existing.category = sourceLabel;
-                        }
+                        existing.sourceTypes = [srcTag];
+                        existing.category = sourceLabel;
                         existing.lastSeen = dateLabel;
                         existing.mastered = false;
                         existing.ownerUserId = currentUid;
@@ -991,11 +1099,12 @@ window.seedWeakVaultFromHistoryOrMaterials = function() {
         return window.syncWeakVaultFromAudioAndPitmanHistory();
     };
 
-window.toggleWeakOutlineMastered = function(word) {
+window.toggleWeakOutlineMastered = function(word, sourceType = '') {
         const target = String(word || '').trim().toLowerCase();
+        const src = String(sourceType || '').trim().toLowerCase();
         if (!target) return;
         const vault = window.getWeakOutlinesVault();
-        const item = vault.find(v => String(v.word || '').toLowerCase() === target);
+        const item = vault.find(v => String(v.word || '').toLowerCase() === target && (!src || window.classifyWeakWordSources(v)[0] === src));
         if (!item) return;
         item.mastered = !item.mastered;
         window.saveWeakOutlinesVault(vault);
@@ -1024,9 +1133,11 @@ window.syncWeakVaultBulkBar = function() {
         }
     };
 
-window.toggleSelectWeakVaultWord = function(word, checked) {
-        const key = String(word || '').trim().toLowerCase();
-        if (!key) return;
+window.toggleSelectWeakVaultWord = function(word, checked, sourceType = '') {
+        const wLow = String(word || '').trim().toLowerCase();
+        const src = String(sourceType || '').trim().toLowerCase();
+        if (!wLow) return;
+        const key = src ? `${wLow}::${src}` : wLow;
         if (!window.__selectedWeakVaultWords) window.__selectedWeakVaultWords = new Set();
         if (checked) window.__selectedWeakVaultWords.add(key);
         else window.__selectedWeakVaultWords.delete(key);
@@ -1051,7 +1162,11 @@ window.deleteSelectedWeakOutlineWords = function() {
         }
         const count = selSet.size;
         const doBulkDelete = () => {
-            const vault = window.getWeakOutlinesVault().filter(v => !selSet.has(String(v.word || '').trim().toLowerCase()));
+            const vault = window.getWeakOutlinesVault().filter(v => {
+                const wLow = String(v.word || '').trim().toLowerCase();
+                const src = window.classifyWeakWordSources(v)[0];
+                return !selSet.has(`${wLow}::${src}`) && !selSet.has(wLow);
+            });
             selSet.clear();
             window.saveWeakOutlinesVault(vault);
             window.renderWeakOutlinesVaultModalList();
@@ -1069,12 +1184,20 @@ window.deleteSelectedWeakOutlineWords = function() {
         }
     };
 
-window.deleteWeakOutlineWord = function(word, skipConfirm = false) {
+window.deleteWeakOutlineWord = function(word, skipConfirm = false, sourceType = '') {
         const target = String(word || '').trim().toLowerCase();
+        const src = String(sourceType || '').trim().toLowerCase();
         if (!target) return;
         const doDelete = () => {
-            const vault = window.getWeakOutlinesVault().filter(v => String(v.word || '').trim().toLowerCase() !== target);
-            if (window.__selectedWeakVaultWords) window.__selectedWeakVaultWords.delete(target);
+            const vault = window.getWeakOutlinesVault().filter(v => {
+                const sameWord = String(v.word || '').trim().toLowerCase() === target;
+                if (!sameWord) return true;
+                if (src) return window.classifyWeakWordSources(v)[0] !== src;
+                return false;
+            });
+            if (window.__selectedWeakVaultWords) {
+                window.__selectedWeakVaultWords.delete(src ? `${target}::${src}` : target);
+            }
             window.saveWeakOutlinesVault(vault);
             window.renderWeakOutlinesVaultModalList();
             window.renderDashboardWeakOutlinesVault(true);
@@ -1253,7 +1376,7 @@ window.inspectPitmanWordInVault = function(word, inlineOnly = false) {
 
         // 2. Unified single-section layout: when inside #view-weak-vault, NEVER pop open the duplicate modal
         const vaultViewEl = document.getElementById('view-weak-vault');
-        const isVaultTabOpen = (typeof currentActiveViewName !== 'undefined' && currentActiveViewName === 'weak-vault')
+        const isVaultTabOpen = getActiveViewName() === 'weak-vault'
             || (typeof portalState.activeTab !== 'undefined' && portalState.activeTab === 'weak-vault')
             || Boolean(vaultViewEl && vaultViewEl.style.display && vaultViewEl.style.display !== 'none');
         const modal = document.getElementById('weak-outlines-vault-modal');
@@ -1401,20 +1524,22 @@ window.renderDashboardWeakOutlinesVault = function(skipAutoInspect = false) {
                 inlineListEl.innerHTML = `<div style="padding:20px; text-align:center; font-size:12.5px; color:var(--text-muted); border:1px dashed var(--border); border-radius:10px;">No saved words match this filter or search query.</div>`;
                 window.syncWeakVaultBulkBar();
             } else {
-                const validKeys = new Set(vault.map(v => String(v.word || '').trim().toLowerCase()));
+                const validKeys = new Set(vault.map(v => `${String(v.word || '').trim().toLowerCase()}::${window.classifyWeakWordSources(v)[0] || 'audio'}`));
                 if (window.__selectedWeakVaultWords) {
                     Array.from(window.__selectedWeakVaultWords).forEach(k => { if (!validKeys.has(k)) window.__selectedWeakVaultWords.delete(k); });
                 } else {
                     window.__selectedWeakVaultWords = new Set();
                 }
-                window.__lastFilteredWeakVaultWords = filtered.map(item => String(item.word || '').trim().toLowerCase()).filter(Boolean);
+                window.__lastFilteredWeakVaultWords = filtered.map(item => `${String(item.word || '').trim().toLowerCase()}::${window.classifyWeakWordSources(item)[0] || 'audio'}`).filter(Boolean);
 
                 inlineListEl.innerHTML = filtered.map(item => {
                     const rawWord = String(item.word || '');
                     const wordKey = rawWord.trim().toLowerCase();
                     const safeWord = window.escapeHtml(rawWord);
                     const safeJs = safeWord.replace(/'/g, "\\'");
-                    const isChecked = window.__selectedWeakVaultWords.has(wordKey);
+                    const itemSrc = window.classifyWeakWordSources(item)[0] || 'audio';
+                    const itemKey = `${wordKey}::${itemSrc}`;
+                    const isChecked = Boolean(window.__selectedWeakVaultWords && (window.__selectedWeakVaultWords.has(itemKey) || window.__selectedWeakVaultWords.has(wordKey)));
                     const wrongTimes = Number(item.wrongCount ?? item.count) || 1;
                     const correctTimes = Number(item.correctCount) || 0;
                     const totalTimes = wrongTimes + correctTimes;
@@ -1429,18 +1554,20 @@ window.renderDashboardWeakOutlinesVault = function(skipAutoInspect = false) {
                       : (isLockedWord
                           ? `<button type="button" class="btn btn-sm btn-secondary rp-vault-locked-word-btn" style="padding:4px 10px; font-size:11px; white-space:nowrap;" onclick="window.openLockedWordInWordsTab('${safeJs}')" title="Available in Words & Outlines tab (${window.escapeHtml(wordTabStatus.requiredRoleLabel)})"><i class="fa-solid fa-lock"></i> Available in Words Tab</button>`
                           : '');
+                    const srcColor = itemSrc === 'pitman' ? '#7c3aed' : (itemSrc === 'typing' ? '#059669' : '#0284c7');
+                    const srcText = itemSrc === 'pitman' ? 'Pitman' : (itemSrc === 'typing' ? 'Typing' : 'Audio');
 
                     return `
-                        <div style="display:flex; align-items:center; justify-content:space-between; gap:10px; padding:10px 12px; border-radius:10px; background:${isChecked ? 'rgba(37,99,235,0.06)' : 'var(--background)'}; border:1px solid ${isChecked ? 'var(--primary)' : (item.mastered ? 'rgba(16,185,129,0.4)' : 'var(--border)')}; transition:border-color 0.15s ease, background 0.15s ease;">
-                            <div style="display:flex; align-items:center; gap:10px; min-width:0; flex:1;">
-                                <input type="checkbox" ${isChecked ? 'checked' : ''} onchange="window.toggleSelectWeakVaultWord('${safeJs}', this.checked)" aria-label="Select ${safeWord}" style="width:16px; height:16px; accent-color:var(--primary); cursor:pointer; flex-shrink:0;">
+                        <div style="display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap; padding:10px 12px; border-radius:10px; background:${isChecked ? 'rgba(37,99,235,0.06)' : 'var(--background)'}; border:1px solid ${isChecked ? 'var(--primary)' : (item.mastered ? 'rgba(16,185,129,0.4)' : 'var(--border)')}; transition:border-color 0.15s ease, background 0.15s ease;">
+                            <div style="display:flex; align-items:center; gap:10px; min-width:0; flex:1 1 220px;">
+                                <input type="checkbox" ${isChecked ? 'checked' : ''} onchange="window.toggleSelectWeakVaultWord('${safeJs}', this.checked, '${itemSrc}')" aria-label="Select ${safeWord}" style="width:16px; height:16px; accent-color:var(--primary); cursor:pointer; flex-shrink:0;">
                                 <span style="min-width:30px; height:28px; border-radius:6px; background:${item.mastered ? 'rgba(16,185,129,0.14)' : 'rgba(225,29,72,0.12)'}; color:${item.mastered ? '#059669' : '#e11d48'}; font-size:11px; font-weight:800; font-variant-numeric:tabular-nums; display:inline-flex; align-items:center; justify-content:center; flex-shrink:0;" title="Written wrong ${wrongTimes} time(s)">
                                     ${item.mastered ? '✓' : `${wrongTimes}x`}
                                 </span>
                                 <div style="min-width:0; flex:1;">
                                     <div style="font-size:13.5px; font-weight:800; color:var(--secondary); overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${safeWord}</div>
                                     <div style="font-size:11px; color:var(--text-muted); display:flex; align-items:center; gap:6px; flex-wrap:wrap; margin-top:2px; font-variant-numeric:tabular-nums;">
-                                        <span style="font-weight:800; color:${window.classifyWeakWordSources(item).includes('pitman') ? '#7c3aed' : (window.classifyWeakWordSources(item).includes('typing') ? '#059669' : '#0284c7')};">${window.classifyWeakWordSources(item).map(s => s === 'pitman' ? 'Pitman' : (s === 'typing' ? 'Typing' : 'Audio')).join(' / ')}</span>
+                                        <span style="font-weight:800; color:${srcColor};">${srcText}</span>
                                         <span>&middot;</span>
                                         <span style="color:#dc2626; font-weight:800;">Wrong: ${wrongTimes}x</span>
                                         <span>&middot;</span>
@@ -1448,16 +1575,16 @@ window.renderDashboardWeakOutlinesVault = function(skipAutoInspect = false) {
                                         <span>&middot;</span>
                                         <span>Total: ${totalTimes}x</span>
                                         <span>&middot;</span>
-                                        <span>${window.escapeHtml(item.category || 'Steno')}${item.typed ? ' (' + window.escapeHtml(item.typed) + ')' : ''}</span>
+                                        <span>${window.escapeHtml(item.category || srcText)}${item.typed ? ' (' + window.escapeHtml(item.typed) + ')' : ''}</span>
                                     </div>
                                 </div>
                             </div>
                             <div style="display:flex; align-items:center; gap:6px; flex-shrink:0; flex-wrap:wrap; justify-content:flex-end;">
                                 ${wordActionBtnHtml}
-                                <button type="button" class="btn btn-sm ${item.mastered ? 'btn-success' : 'btn-secondary'}" style="padding:4px 8px; font-size:11px;" onclick="toggleWeakOutlineMastered('${safeJs}')" title="${item.mastered ? 'Mark Needs Practice' : 'Mark Mastered'}">
+                                <button type="button" class="btn btn-sm ${item.mastered ? 'btn-success' : 'btn-secondary'}" style="padding:4px 8px; font-size:11px;" onclick="toggleWeakOutlineMastered('${safeJs}', '${itemSrc}')" title="${item.mastered ? 'Mark Needs Practice' : 'Mark Mastered'}">
                                     <i class="fa-solid ${item.mastered ? 'fa-rotate-left' : 'fa-check'}"></i>
                                 </button>
-                                <button type="button" class="btn btn-sm btn-danger" style="padding:4px 8px; font-size:11px;" onclick="deleteWeakOutlineWord('${safeJs}')" title="Delete word">
+                                <button type="button" class="btn btn-sm btn-danger" style="padding:4px 8px; font-size:11px;" onclick="deleteWeakOutlineWord('${safeJs}', false, '${itemSrc}')" title="Delete word">
                                     <i class="fa-solid fa-trash"></i>
                                 </button>
                             </div>

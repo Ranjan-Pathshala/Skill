@@ -17,7 +17,7 @@ import { renderWords } from './typingAndEvaluation.js';
 import { closeAllDeviceNavMenu, syncAuthHeaderAndMenuVisibility } from './authAndNavigation.js';
 import { purgeFakeInjectedRules } from './videoAndTutor.js';
 
-const currentActiveViewName = (...args) => (typeof window.currentActiveViewName === 'function' ? window.currentActiveViewName(...args) : undefined);
+const getActiveViewName = () => (typeof window.currentActiveViewName === 'string' && window.currentActiveViewName ? window.currentActiveViewName : (portalState.activeTab || ''));
 const renderWeeklyStudyPlanner = (...args) => (typeof window.renderWeeklyStudyPlanner === 'function' ? window.renderWeeklyStudyPlanner(...args) : undefined);
 
 export const PARENT_SUMMARY_PREFS_KEY = 'rp_parent_weekly_summary_prefs_v1';
@@ -420,6 +420,50 @@ window.triggerAdminSendWeeklyReportToAllNow = async function() {
         if (typeof showToast === 'function') showToast('📤 Weekly Progress Reports dispatched to all students & parents!', 'success');
     };
 
+window.triggerAdminSendDailyCategoryReportNow = async function() {
+        const statusEl = document.getElementById('admin-daily-category-report-status-msg');
+        if (statusEl) statusEl.innerHTML = '<span style="color:var(--primary); font-weight:800;"><i class="fas fa-spinner fa-spin"></i> Dispatching Daily Category-Wise Report to Telegram, Admins &amp; Batch Monitors (batch-scoped)...</span>';
+        try {
+            if (typeof apiCall === 'function') {
+                const res = await apiCall('sendDailyCategoryTestReport', { period: 'daily', batch: 'ALL', forceTelegram: true });
+                if (res && res.success) {
+                    const msg = res.message || `Daily Category Report sent! Admins: ${res.adminEmailsSent || 0}, Batch Monitors: ${res.monitorEmailsSent || 0}, Telegram: ${res.telegramSentCount || 0}.`;
+                    if (statusEl) statusEl.innerHTML = `<span style="color:#059669; font-weight:800;">✅ ${escapeHtml(msg)}</span>`;
+                    if (typeof showToast === 'function') showToast(msg, 'success');
+                    return;
+                }
+                const errMsg = (res && res.message) || 'Could not dispatch daily category report.';
+                if (statusEl) statusEl.innerHTML = `<span style="color:#dc2626; font-weight:800;">⚠️ ${escapeHtml(errMsg)}</span>`;
+                if (typeof showToast === 'function') showToast(errMsg, 'error');
+                return;
+            }
+        } catch (e) {
+            if (statusEl) statusEl.innerHTML = `<span style="color:#dc2626; font-weight:800;">⚠️ ${escapeHtml(e && e.message ? e.message : 'Report dispatch failed.')}</span>`;
+        }
+    };
+
+window.triggerAdminSetupDailyCategoryReportTrigger = async function() {
+        const statusEl = document.getElementById('admin-daily-category-report-status-msg');
+        if (statusEl) statusEl.innerHTML = '<span style="color:var(--primary); font-weight:800;"><i class="fas fa-spinner fa-spin"></i> Scheduling automatic daily 11:50 PM report trigger...</span>';
+        try {
+            if (typeof apiCall === 'function') {
+                const res = await apiCall('setupDailyDigestTrigger', { hour: 23 });
+                if (res && res.success) {
+                    const msg = res.message || 'Automated Daily Category-Wise Report scheduled at 23:50 daily!';
+                    if (statusEl) statusEl.innerHTML = `<span style="color:#059669; font-weight:800;">✅ ${escapeHtml(msg)}</span>`;
+                    if (typeof showToast === 'function') showToast(msg, 'success');
+                    return;
+                }
+                const errMsg = (res && res.message) || 'Could not schedule automatic daily report.';
+                if (statusEl) statusEl.innerHTML = `<span style="color:#dc2626; font-weight:800;">⚠️ ${escapeHtml(errMsg)}</span>`;
+                if (typeof showToast === 'function') showToast(errMsg, 'error');
+                return;
+            }
+        } catch (e) {
+            if (statusEl) statusEl.innerHTML = `<span style="color:#dc2626; font-weight:800;">⚠️ ${escapeHtml(e && e.message ? e.message : 'Could not schedule daily report.')}</span>`;
+        }
+    };
+
 window.closeParentWeeklySummaryModal = function() {
         const modal = document.getElementById('parent-weekly-summary-modal');
         if (!modal) return;
@@ -759,7 +803,7 @@ window.renderAdminMonthlyAttendanceMatrix = function() {
 
         if (users.length === 0 && !window.__attMatrixAutoLoadAttempted && typeof window.loadAdminData === 'function') {
             window.__attMatrixAutoLoadAttempted = true;
-            container.innerHTML = `<div style="padding: 28px 18px; text-align: center; color: var(--text-muted); font-size: 13px; font-weight: 600;"><i class="fa-solid fa-spinner fa-spin"></i> Loading student attendance matrix from Google Sheets...</div>`;
+            container.innerHTML = `<div style="padding: 28px 18px; text-align: center; color: var(--text-muted); font-size: 13px; font-weight: 600;"><i class="fa-solid fa-spinner fa-spin"></i> Loading student attendance matrix...</div>`;
             window.loadAdminData().then(() => {
                 window.__attMatrixAutoLoadAttempted = false;
                 if (typeof window.renderAdminMonthlyAttendanceMatrix === 'function') window.renderAdminMonthlyAttendanceMatrix();
@@ -1196,7 +1240,7 @@ window.checkAndSubmitWordOutlineRequest = async function(optionalWord, sourceCon
           statusBox.innerHTML = `<i class="fa-solid fa-circle-check"></i> <strong>Word is already available!</strong> "${wordVal}" already exists in the <strong>Words &amp; Outlines</strong> tab under <em>${existingItem.Subtab || 'General'}</em>. Filtering to show it now...`;
         }
         const searchBox = document.getElementById('words-search') || document.getElementById('search-words');
-        if (searchBox && (typeof currentActiveViewName === 'undefined' || currentActiveViewName === 'words')) {
+        if (searchBox && getActiveViewName() === 'words') {
           searchBox.value = wordVal;
           if (typeof renderWords === 'function') renderWords();
           else if (typeof window.renderWords === 'function') window.renderWords();
@@ -2481,15 +2525,106 @@ window.autoDispatchTelegramPortalData = async function(eventCategory, messageTex
     }
   };
 
-  window.dismissStudentCommunityInvite = function(inviteKey) {
-    if (!inviteKey) return;
+  function _normCommunityInviteKey(k) {
+    return String(k || '').trim().toLowerCase();
+  }
+
+  function _normCommunityInviteUrl(url) {
+    return String(url || '').trim().toLowerCase().replace(/\/+$/, '');
+  }
+
+  function _readDismissedCommunityInviteSet() {
+    const set = new Set();
+    const addList = (arr) => {
+      if (!Array.isArray(arr)) return;
+      arr.forEach((v) => {
+        const clean = String(v || '').trim();
+        if (!clean) return;
+        set.add(clean);
+        set.add(_normCommunityInviteKey(clean));
+        if (clean.startsWith('http://') || clean.startsWith('https://')) {
+          set.add(_normCommunityInviteUrl(clean));
+        }
+      });
+    };
+    try {
+      addList(JSON.parse(localStorage.getItem(_getDismissedInvitesKey()) || '[]'));
+    } catch (_e) {}
+    try {
+      addList(JSON.parse(localStorage.getItem('rp_dismissed_community_invites_v1::guest') || '[]'));
+    } catch (_e) {}
+    try {
+      const cuPrefs = portalState.currentUser && portalState.currentUser.preferences;
+      if (cuPrefs && Array.isArray(cuPrefs.dismissedCommunityInvites)) {
+        addList(cuPrefs.dismissedCommunityInvites);
+      }
+    } catch (_e) {}
+    try {
+      const storedPrefs = JSON.parse(localStorage.getItem('steno_user_custom_prefs') || '{}');
+      if (storedPrefs && Array.isArray(storedPrefs.dismissedCommunityInvites)) {
+        addList(storedPrefs.dismissedCommunityInvites);
+      }
+    } catch (_e) {}
+    return set;
+  }
+
+  window.dismissStudentCommunityInvite = function(inviteKey, inviteLink = '') {
+    const cleanKey = String(inviteKey || '').trim();
+    const normKey = _normCommunityInviteKey(cleanKey);
+    const normUrl = _normCommunityInviteUrl(inviteLink);
+    if (!cleanKey && !normUrl) return;
     try {
       const storageKey = _getDismissedInvitesKey();
       const prev = JSON.parse(localStorage.getItem(storageKey) || '[]');
-      const set = new Set(Array.isArray(prev) ? prev : []);
-      set.add(String(inviteKey));
-      localStorage.setItem(storageKey, JSON.stringify([...set]));
+      const set = new Set(Array.isArray(prev) ? prev.map(String) : []);
+      if (cleanKey) {
+        set.add(cleanKey);
+        set.add(normKey);
+      }
+      if (normUrl) {
+        set.add(normUrl);
+      }
+      const nextArr = Array.from(set).slice(-120);
+      localStorage.setItem(storageKey, JSON.stringify(nextArr));
+
+      // Also prune matching items from queued invites so they never resurface
+      const queue = _readCommunityInviteQueue();
+      const filteredQueue = queue.filter((q) => {
+        const qKey = _normCommunityInviteKey(q && q.key);
+        const qUrl = _normCommunityInviteUrl(q && q.link);
+        if (normKey && qKey === normKey) return false;
+        if (normUrl && qUrl && qUrl === normUrl) return false;
+        return true;
+      });
+      if (filteredQueue.length !== queue.length) {
+        _saveCommunityInviteQueue(filteredQueue);
+      }
+
+      // Persist to user customPrefs + cloud state so reloading / switching devices never shows it again
+      let prefsObj = {};
+      try {
+        prefsObj = JSON.parse(localStorage.getItem('steno_user_custom_prefs') || '{}') || {};
+      } catch (_pe) { prefsObj = {}; }
+      const existingCloudDismissed = Array.isArray(prefsObj.dismissedCommunityInvites) ? prefsObj.dismissedCommunityInvites : [];
+      const mergedDismissed = Array.from(new Set([...existingCloudDismissed.map(String), ...nextArr])).slice(-120);
+      prefsObj.dismissedCommunityInvites = mergedDismissed;
+      localStorage.setItem('steno_user_custom_prefs', JSON.stringify(prefsObj));
+      if (portalState.currentUser) {
+        if (!portalState.currentUser.preferences || typeof portalState.currentUser.preferences !== 'object') {
+          portalState.currentUser.preferences = {};
+        }
+        portalState.currentUser.preferences.dismissedCommunityInvites = mergedDismissed;
+        try {
+          localStorage.setItem('steno_user', JSON.stringify(portalState.currentUser));
+        } catch (_ue) {}
+      }
+      if (typeof window.syncUserCloudStateToBackend === 'function') {
+        window.syncUserCloudStateToBackend({ customPrefs: prefsObj }, true);
+      }
     } catch (_e) {}
+    if (typeof showToast === 'function') {
+      showToast('Marked as joined — invitation hidden.');
+    }
     window.renderStudentCommunityInviteBanner();
   };
 
@@ -2503,11 +2638,7 @@ window.autoDispatchTelegramPortalData = async function(eventCategory, messageTex
       return;
     }
 
-    let dismissed = new Set();
-    try {
-      const arr = JSON.parse(localStorage.getItem(_getDismissedInvitesKey()) || '[]');
-      if (Array.isArray(arr)) dismissed = new Set(arr.map(String));
-    } catch (_e) {}
+    const dismissed = _readDismissedCommunityInviteSet();
 
     const uidLc = String(cu.userId || '').trim().toLowerCase();
     const emailLc = String(cu.email || '').trim().toLowerCase();
@@ -2515,9 +2646,16 @@ window.autoDispatchTelegramPortalData = async function(eventCategory, messageTex
     const waCfg = window.getWhatsAppGroupConfig();
 
     const activeMap = new Map();
+    const seenUrls = new Set();
     const pushInvite = (inv) => {
-      if (!inv || !inv.key || !inv.link || dismissed.has(inv.key)) return;
-      if (!activeMap.has(inv.key)) activeMap.set(inv.key, inv);
+      if (!inv || !inv.key || !inv.link) return;
+      const normKey = _normCommunityInviteKey(inv.key);
+      const normUrl = _normCommunityInviteUrl(inv.link);
+      if (!normUrl) return;
+      if (dismissed.has(String(inv.key)) || dismissed.has(normKey) || dismissed.has(normUrl)) return;
+      if (activeMap.has(normKey) || seenUrls.has(normUrl)) return;
+      seenUrls.add(normUrl);
+      activeMap.set(normKey, inv);
     };
 
     // 1. Queued explicit auto-invites for this user
@@ -2563,42 +2701,31 @@ window.autoDispatchTelegramPortalData = async function(eventCategory, messageTex
 
     container.style.display = 'block';
     container.innerHTML = `
-      <div class="rp-community-invite-card" style="padding:14px 16px; border-radius:14px; border:1px solid rgba(14,165,233,0.32); background:linear-gradient(135deg, rgba(14,165,233,0.08), rgba(16,185,129,0.08)); box-shadow:0 6px 18px rgba(15,23,42,0.06);">
-        <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap; margin-bottom:10px;">
-          <div style="display:flex; align-items:center; gap:8px;">
-            <span style="width:30px; height:30px; border-radius:9px; display:inline-flex; align-items:center; justify-content:center; background:linear-gradient(135deg,#0284c7,#059669); color:#fff; font-size:14px;">
-              <i class="fa-solid fa-paper-plane"></i>
-            </span>
-            <div>
-              <div style="font-size:13.5px; font-weight:900; color:var(--secondary);">Official Telegram &amp; WhatsApp Joining Invitations</div>
-              <div style="font-size:11.5px; color:var(--text-muted); font-weight:600;">Automatic join links for your account &amp; enrolled batches — tap to join and receive live alerts.</div>
-            </div>
-          </div>
+      <div class="rp-community-invite-card rp-community-invite-strip">
+        <div class="rp-community-invite-head">
+          <span class="rp-community-invite-ico"><i class="fa-solid fa-paper-plane"></i></span>
+          <span class="rp-community-invite-label">Join Official Channels:</span>
         </div>
-        <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(230px, 1fr)); gap:8px;">
+        <div class="rp-community-invite-items">
           ${invites.map((inv) => {
             const isTg = inv.platform === 'telegram';
             const safeUrl = typeof window.rpSanitizeUrl === 'function' ? window.rpSanitizeUrl(inv.link) : escapeHtml(inv.link);
-            const safeKeyJs = String(inv.key).replace(/'/g, "\\'");
+            const safeKeyJs = String(inv.key).replace(/\\/g, '\\\\').replace(/'/g, "\\'");
+            const safeLinkJs = String(inv.link || '').replace(/\\/g, '\\\\').replace(/'/g, "\\'");
             const accent = isTg ? '#0284c7' : '#059669';
             const icon = isTg ? 'fa-brands fa-telegram' : 'fa-brands fa-whatsapp';
-            const btnLabel = isTg ? 'Request / Join Telegram' : 'Join WhatsApp Group';
+            const btnLabel = isTg ? 'Join' : 'Join';
             return `
-              <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; padding:10px 12px; border-radius:11px; background:var(--surface); border:1px solid var(--border);">
-                <div style="min-width:0; flex:1;">
-                  <div style="font-size:12px; font-weight:800; color:var(--secondary); white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">
-                    <i class="${icon}" style="color:${accent}; margin-right:4px;"></i> ${escapeHtml(inv.scope)}
-                  </div>
-                  <div style="font-size:10.5px; color:var(--text-muted); font-weight:600; margin-top:2px;">
-                    ${inv.batchName ? `Batch Auto-Invite (${escapeHtml(inv.batchName)})` : 'Welcome Community Invite'}
-                  </div>
-                </div>
-                <div style="display:flex; align-items:center; gap:5px; flex-shrink:0;">
-                  <a href="${safeUrl}" target="_blank" rel="noopener noreferrer" class="btn btn-primary btn-sm" style="background:${accent}; border-color:${accent}; padding:5px 10px; font-size:11px; font-weight:800; text-decoration:none; white-space:nowrap;">
+              <div class="rp-community-invite-pill">
+                <span class="rp-community-invite-scope" title="${escapeHtml(inv.scope)}">
+                  <i class="${icon}" style="color:${accent};"></i> ${escapeHtml(inv.scope)}
+                </span>
+                <div class="rp-community-invite-btns">
+                  <a href="${safeUrl}" target="_blank" rel="noopener noreferrer" class="btn btn-primary btn-sm" style="background:${accent}; border-color:${accent}; padding:3px 8px; font-size:10.5px; min-height:24px; font-weight:800; text-decoration:none; white-space:nowrap;">
                     <i class="${icon}"></i> ${btnLabel}
                   </a>
-                  <button type="button" class="btn btn-secondary btn-sm" style="padding:5px 8px; font-size:11px;" title="Mark as Joined / Dismiss" onclick="window.dismissStudentCommunityInvite('${safeKeyJs}')">
-                    <i class="fa-solid fa-check"></i>
+                  <button type="button" class="btn btn-secondary btn-sm" style="padding:3px 7px; font-size:10.5px; min-height:24px; font-weight:700;" title="Mark as Joined / Hide" onclick="window.dismissStudentCommunityInvite('${safeKeyJs}', '${safeLinkJs}')">
+                    <i class="fa-solid fa-check"></i> Joined
                   </button>
                 </div>
               </div>
@@ -2672,7 +2799,7 @@ onDomReady(function() {
         const el = document.getElementById(id);
         return Boolean(el && window.getComputedStyle(el).display !== 'none');
       });
-      const activeView = typeof currentActiveViewName === 'function' ? currentActiveViewName() : '';
+      const activeView = getActiveViewName();
       const decision = shouldTriggerAntiScreenshotCurtain({
         key: e.key,
         keyCode: e.keyCode,
@@ -4167,7 +4294,8 @@ window.renderBatchLeaderboardTab = async function (forceServerFetch = false) {
 
     // Standings Table
     tableMount.innerHTML = `
-      <table class="data-table" style="width: 100%; border-collapse: collapse; font-size: 12.5px;">
+      <div class="table-container">
+      <table class="data-table" style="width: 100%; min-width: 640px; border-collapse: collapse; font-size: 12.5px;">
         <thead>
           <tr>
             <th style="text-align: left; padding: 10px 12px;">Rank</th>
@@ -4201,6 +4329,7 @@ window.renderBatchLeaderboardTab = async function (forceServerFetch = false) {
           }).join('')}
         </tbody>
       </table>
+      </div>
     `;
   };
 

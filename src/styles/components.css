@@ -562,8 +562,8 @@ code, pre, .mono-num { font-family: 'JetBrains Mono', monospace; font-variant-nu
       #active-test-modal > .modal-content {
         width: 100vw !important;
         max-width: 100vw !important;
-        height: 100dvh !important;
-        max-height: 100dvh !important;
+        height: var(--rp-vvh, 100dvh) !important;
+        max-height: var(--rp-vvh, 100dvh) !important;
         margin: 0 !important;
         border-radius: 0 !important;
         display: flex !important;
@@ -613,8 +613,8 @@ code, pre, .mono-num { font-family: 'JetBrains Mono', monospace; font-variant-nu
         -webkit-overflow-scrolling: touch;
       }
 
-      /* Maximize vertical space and readability for non-typing active tests; typing uses strict 50/50 equal split */
-      #active-test-modal #test-main-body-container:not(.rp-typing-exam-body) {
+      /* Maximize vertical space and readability for non-typing/non-pitman active tests; typing & pitman use dedicated full-viewport splits */
+      #active-test-modal #test-main-body-container:not(.rp-typing-exam-body):not(.rp-pitman-exam-body) {
         padding: 8px 10px !important;
         gap: 8px !important;
         flex: 1 1 auto !important;
@@ -623,8 +623,8 @@ code, pre, .mono-num { font-family: 'JetBrains Mono', monospace; font-variant-nu
         overflow-y: auto !important;
         min-height: 0 !important;
       }
-      #active-test-modal #test-main-body-container:not(.rp-typing-exam-body) #test-reference-display,
-      #active-test-modal #test-main-body-container:not(.rp-typing-exam-body) #test-material-passage-text {
+      #active-test-modal #test-main-body-container:not(.rp-typing-exam-body):not(.rp-pitman-exam-body) #test-reference-display,
+      #active-test-modal #test-main-body-container:not(.rp-typing-exam-body):not(.rp-pitman-exam-body) #test-material-passage-text {
         min-height: 26vh !important;
         max-height: var(--mobile-test-ref-max-h, 35vh) !important;
         padding: 12px 14px !important;
@@ -633,13 +633,13 @@ code, pre, .mono-num { font-family: 'JetBrains Mono', monospace; font-variant-nu
         flex-shrink: 0 !important;
         border-radius: 10px !important;
       }
-      #active-test-modal #test-photo-stage,
-      #active-test-modal #test-photo-zoom-wrapper {
+      #active-test-modal #test-main-body-container:not(.rp-pitman-exam-body) #test-photo-stage,
+      #active-test-modal #test-main-body-container:not(.rp-pitman-exam-body) #test-photo-zoom-wrapper {
         max-height: var(--mobile-test-ref-max-h, 35vh) !important;
         min-height: 24vh !important;
         flex-shrink: 0 !important;
       }
-      #active-test-modal #test-main-body-container:not(.rp-typing-exam-body) #test-user-input {
+      #active-test-modal #test-main-body-container:not(.rp-typing-exam-body):not(.rp-pitman-exam-body) #test-user-input {
         flex: 1 1 auto !important;
         min-height: 44vh !important;
         max-height: 75vh !important;
@@ -654,21 +654,22 @@ code, pre, .mono-num { font-family: 'JetBrains Mono', monospace; font-variant-nu
         display: none !important;
       }
       #active-test-modal #active-test-footer-bar {
-        padding: 6px 8px !important;
+        padding: 4px 8px !important;
         gap: 6px !important;
         flex-shrink: 0 !important;
-        flex-wrap: wrap !important;
+        flex-wrap: nowrap !important;
         justify-content: space-between !important;
       }
       #active-test-modal #active-test-footer-bar .btn {
-        padding: 8px 10px !important;
-        font-size: 12px !important;
-        line-height: 1.25 !important;
+        padding: 6px 10px !important;
+        font-size: 11.5px !important;
+        line-height: 1.2 !important;
+        min-height: 30px !important;
         height: auto !important;
-        flex: 1 1 auto !important;
+        flex: 1 1 0% !important;
         width: auto !important;
-        min-width: fit-content !important;
-        white-space: normal !important;
+        min-width: 0 !important;
+        white-space: nowrap !important;
       }
       /* Mobile CBT Exam Comfort & Readability */
       #cbt-active-interface #cbt-question-text {
@@ -709,6 +710,37 @@ code, pre, .mono-num { font-family: 'JetBrains Mono', monospace; font-variant-nu
 .btn-sm { padding: 5px 10px; font-size: 11.5px; line-height: 1.25; border-radius: 7px; }
 
 .card .btn { white-space: normal; word-break: break-word; }
+
+.rp-contact-actions-row {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.rp-contact-actions-row .btn {
+  flex: 1 1 auto;
+  min-width: 78px;
+  white-space: nowrap !important;
+  word-break: normal !important;
+  overflow-wrap: normal !important;
+  text-align: center;
+}
+@media (max-width: 640px) {
+  .rp-contact-actions-row {
+    display: grid !important;
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+    gap: 6px !important;
+  }
+  .rp-contact-actions-row .btn {
+    width: 100% !important;
+    min-width: 0 !important;
+    padding: 7px 8px !important;
+    white-space: nowrap !important;
+    word-break: normal !important;
+  }
+  .rp-contact-actions-row > *:last-child:nth-child(odd) {
+    grid-column: 1 / -1;
+  }
+}
 
 .subtab-bar { display: flex; gap: 8px; border-bottom: 2px solid var(--border); margin-bottom: 14px; overflow-x: auto; padding: 4px 2px 9px 2px; flex-wrap: wrap; -webkit-overflow-scrolling: touch; width: 100%; }
 
@@ -1775,25 +1807,45 @@ body.dark-mode input[type="time"] {
 }
 
 input[type="date"]::-webkit-date-and-time-value,
-input[type="datetime-local"]::-webkit-date-and-time-value {
+input[type="datetime-local"]::-webkit-date-and-time-value,
+input[type="time"]::-webkit-date-and-time-value {
   text-align: left;
   min-height: 1.35em;
   display: inline-flex;
   align-items: center;
-  color: inherit;
+  color: inherit !important;
+  opacity: 1 !important;
 }
 
 input[type="date"]::-webkit-datetime-edit,
-input[type="datetime-local"]::-webkit-datetime-edit {
-  color: inherit;
+input[type="datetime-local"]::-webkit-datetime-edit,
+input[type="time"]::-webkit-datetime-edit,
+input[type="date"]::-webkit-datetime-edit-fields-wrapper,
+input[type="datetime-local"]::-webkit-datetime-edit-fields-wrapper,
+input[type="time"]::-webkit-datetime-edit-fields-wrapper,
+input[type="date"]::-webkit-datetime-edit-text,
+input[type="datetime-local"]::-webkit-datetime-edit-text,
+input[type="date"]::-webkit-datetime-edit-month-field,
+input[type="date"]::-webkit-datetime-edit-day-field,
+input[type="date"]::-webkit-datetime-edit-year-field,
+input[type="datetime-local"]::-webkit-datetime-edit-month-field,
+input[type="datetime-local"]::-webkit-datetime-edit-day-field,
+input[type="datetime-local"]::-webkit-datetime-edit-year-field,
+input[type="datetime-local"]::-webkit-datetime-edit-hour-field,
+input[type="datetime-local"]::-webkit-datetime-edit-minute-field,
+input[type="datetime-local"]::-webkit-datetime-edit-ampm-field {
+  color: inherit !important;
+  -webkit-text-fill-color: currentColor !important;
+  opacity: 1 !important;
   padding: 0;
   overflow: visible;
 }
 
 input[type="date"]::-webkit-calendar-picker-indicator,
-input[type="datetime-local"]::-webkit-calendar-picker-indicator {
+input[type="datetime-local"]::-webkit-calendar-picker-indicator,
+input[type="time"]::-webkit-calendar-picker-indicator {
   cursor: pointer;
-  opacity: 0.85;
+  opacity: 0.9;
   padding: 2px;
 }
 
@@ -1805,17 +1857,54 @@ input[type="datetime-local"]::-webkit-calendar-picker-indicator {
     width: 100% !important;
   }
 
+  /* Guarantee all mobile form inputs (text, email, tel, number, search, select, textarea, date/time) render crisp visible text */
+  input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]):not([type="hidden"]),
+  select,
+  textarea,
+  .form-control {
+    color: var(--text-main, #0f172a) !important;
+    -webkit-text-fill-color: var(--text-main, #0f172a) !important;
+    background-color: var(--surface, #ffffff) !important;
+    opacity: 1 !important;
+    min-height: 40px;
+    font-size: max(14px, 0.9375rem);
+    box-sizing: border-box !important;
+  }
+
+  [data-theme="dark"] input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]):not([type="hidden"]),
+  [data-theme="dark"] select,
+  [data-theme="dark"] textarea,
+  [data-theme="dark"] .form-control,
+  body.dark-mode input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]):not([type="hidden"]),
+  body.dark-mode select,
+  body.dark-mode textarea,
+  body.dark-mode .form-control {
+    color: #f8fafc !important;
+    -webkit-text-fill-color: #f8fafc !important;
+    background-color: #0f172a !important;
+    border-color: #374b73 !important;
+  }
+
+  input::placeholder,
+  textarea::placeholder {
+    color: var(--text-muted, #64748b) !important;
+    -webkit-text-fill-color: var(--text-muted, #64748b) !important;
+    opacity: 0.85 !important;
+  }
+
   input[type="date"],
   input[type="datetime-local"],
   input[type="time"] {
     width: 100% !important;
-    min-width: 148px !important;
+    min-width: 0 !important;
     max-width: 100% !important;
     min-height: 42px !important;
     padding: 8px 10px !important;
     font-size: 14px !important;
-    -webkit-appearance: menulist-button;
-    appearance: auto;
+    -webkit-appearance: auto !important;
+    appearance: auto !important;
+    display: flex !important;
+    align-items: center !important;
   }
 }
 
@@ -3004,3 +3093,95 @@ body,
   padding-top: 10px;
   border-top: 1px solid var(--border);
 }
+
+/* ==========================================================================
+ * GLOBAL MOBILE BUTTON & ACTION-BAR COLLISION / CLIPPING PROTECTION
+ * ========================================================================== */
+@media (max-width: 768px) {
+  .btn,
+  a.btn,
+  button.btn {
+    max-width: 100%;
+    box-sizing: border-box;
+    min-width: 0;
+    line-height: 1.25;
+    white-space: normal;
+    word-break: break-word;
+    text-align: center;
+    gap: 5px;
+  }
+
+  .card .btn-sm,
+  .modal-content .btn-sm,
+  .subtab-bar .subtab-btn {
+    padding: 6px 10px;
+    font-size: 12px;
+    min-height: 32px;
+  }
+
+  .card > div:has(> .btn),
+  .modal-header,
+  .modal-footer,
+  .rp-enrolled-actions,
+  .rp-vault-actions-row,
+  .admin-actions-row,
+  .table-actions-cell {
+    flex-wrap: wrap !important;
+    gap: 6px !important;
+  }
+
+  table td .btn,
+  table td a.btn {
+    margin: 2px 2px !important;
+    padding: 4px 8px !important;
+    font-size: 11px !important;
+    white-space: nowrap !important;
+  }
+
+  .modal-header {
+    align-items: center !important;
+  }
+
+  .modal-header > * {
+    min-width: 0;
+  }
+
+  #view-feedback .card,
+  #view-dashboard .card,
+  #view-livetests .card,
+  #view-cbttest .card,
+  #view-videocourse .card,
+  #view-admin .card {
+    max-width: 100%;
+    overflow-x: hidden;
+  }
+
+  /* Ensure Live Test thumbnails never clip or distort */
+  .rp-live-thumb-box img,
+  .rp-lt-card-thumb {
+    object-fit: contain !important;
+    background: var(--surface-subtle, #f1f5f9);
+  }
+}
+
+@media (max-width: 480px) {
+  .rp-contact-actions-row {
+    display: grid !important;
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+    gap: 6px !important;
+  }
+
+  .rp-contact-actions-row .btn,
+  .rp-contact-actions-row a.btn {
+    width: 100% !important;
+    white-space: nowrap !important;
+    padding: 7px 6px !important;
+    font-size: 11.5px !important;
+  }
+
+  .rp-enrolled-actions .btn {
+    flex: 1 1 calc(50% - 4px);
+    min-width: 110px;
+  }
+}
+

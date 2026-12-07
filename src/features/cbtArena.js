@@ -122,13 +122,16 @@ export function applyCbtSectionArrangementToQuestions(rawQuestions, ruleCfg) {
       const isNoSecTiming = ruleCfg?.cbtSectionTimingOption === 'no_section_timing' || ruleCfg?.cbtTimerMode === 'full';
       const defaultSecTime = isNoSecTiming ? 0 : (parseInt(ruleCfg?.cbtPerSectionTiming) || parseInt(ruleCfg?.cbtDefaultSectionTime) || 0);
 
+      const totalQs = Math.max(1, (rawQuestions || []).length || 1);
       const cloned = (rawQuestions || []).map((q, idx) => {
         const autoSecIdx = Math.min(maxSecs - 1, Math.floor(idx / qPerSec));
         const grpCfg = groups[autoSecIdx] || null;
         const rawSec = String(q.section || '').trim();
-        const isGenericSec = !rawSec || rawSec.toLowerCase() === 'general' || /^section\s*\d+$/i.test(rawSec);
-        const computedSecName = (isGenericSec && (ruleCfg?.cbtQuestionsPerSection || groups.length > 0))
-          ? (grpCfg?.displayName || grpCfg?.sec1 || `Section ${autoSecIdx + 1} (Q${autoSecIdx * qPerSec + 1}–Q${(autoSecIdx + 1) * qPerSec})`)
+        const isGenericSec = !rawSec || rawSec.toLowerCase() === 'general' || /^section\s*\d+(?:\s*\([^)]*\))?$/i.test(rawSec);
+        const secStartNum = autoSecIdx * qPerSec + 1;
+        const secEndNum = Math.min(totalQs, (autoSecIdx + 1) * qPerSec);
+        const computedSecName = (isGenericSec && (configuredQPerSec > 0 || groups.length > 0))
+          ? (grpCfg?.displayName || grpCfg?.sec1 || `Section ${autoSecIdx + 1} (Q${secStartNum}–Q${secEndNum})`)
           : (rawSec || `Section ${autoSecIdx + 1}`);
         const computedSecTime = isNoSecTiming ? 0 : ((grpCfg && parseInt(grpCfg.timeMinutes)) ? parseInt(grpCfg.timeMinutes) : defaultSecTime);
         const normQEn = q.qEn || q.question || `Question ${idx + 1}`;
@@ -401,9 +404,7 @@ export function renderCbtTestCatalog() {
               </span>
             </div>
             <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 4px; flex-wrap: wrap; gap: 3px;">
-              <span style="background: rgba(2,132,199,0.12); color: #0284c7; padding: 2px 7px; border-radius: 10px; font-size: 10px; font-weight: 800;">
-                ${t.examCategory}${cbtPerms.targetBatch ? ' • ' + cbtPerms.targetBatch : ''}
-              </span>
+              ${cbtPerms.targetBatch ? `<span style="background: rgba(2,132,199,0.12); color: #0284c7; padding: 2px 7px; border-radius: 10px; font-size: 10px; font-weight: 800;">${cbtPerms.targetBatch}</span>` : '<span></span>'}
               <span style="font-size: 10px; color: ${hasRule ? '#16a34a' : '#dc2626'}; font-weight: 800;">
                 ${hasRule ? `+${t.positiveMarks} / -${t.negativeMarks} • Pass: ${t.passingMarks}` : '⚠️ No CBT Evaluation Rule'}
               </span>
@@ -806,11 +807,21 @@ export async function startCbtMockTest(testId, overrideLiveMinutes = null, _skip
               }
             }
           } else {
-            const fetchUrl = (rUrl.includes('github.com') && rUrl.includes('/blob/'))
-              ? rUrl.replace('github.com', 'raw.githubusercontent.com').replace('/blob/', '/')
-              : rUrl;
+            let fetchUrl = rUrl;
+            if (fetchUrl.includes('github.com') && fetchUrl.includes('/blob/')) {
+              fetchUrl = fetchUrl.replace('github.com', 'raw.githubusercontent.com').replace('/blob/', '/');
+            } else if (/dropbox\.com/i.test(fetchUrl)) {
+              fetchUrl = fetchUrl.replace(/[?&]dl=0\b/i, (m) => m[0] + 'dl=1');
+              if (!/[?&]dl=1\b/i.test(fetchUrl)) fetchUrl += (fetchUrl.includes('?') ? '&' : '?') + 'dl=1';
+            }
             const resp = await fetch(`/api/media-proxy?url=${encodeURIComponent(fetchUrl)}&kind=file`, { credentials: 'same-origin' });
             if (resp.ok) remoteText = await resp.text();
+            if (!remoteText) {
+              try {
+                const directResp = await fetch(fetchUrl);
+                if (directResp.ok) remoteText = await directResp.text();
+              } catch (_directErr) {}
+            }
           }
           const remoteParsed = parseCbtQuestionsPayload(remoteText);
           if (remoteParsed.questions.length > 0) {
@@ -1182,9 +1193,12 @@ export function renderCbtQuestion() {
         tcsLangLbl.innerText = effectiveQLang === 'HI' ? 'हिं⇄EN' : 'EN⇄हिं';
       }
 
-      const origNote = (q.originalSection && q.originalSection !== q.section) ? ` [${q.originalSection}]` : '';
+      const normSec = String(q.section || '').trim().toLowerCase();
+      const normOrig = String(q.originalSection || '').trim().toLowerCase();
+      const origIsGeneric = !normOrig || normOrig === 'general' || /^section\s*\d+(?:\s*\([^)]*\))?$/i.test(normOrig);
+      const origNote = (!origIsGeneric && normOrig !== normSec && !normSec.includes(normOrig)) ? ` · ${q.originalSection}` : '';
       const spentSoFar = cbtQuestionTimeSpentSecMap[activeCbtQIndex] || 0;
-      if (qNumEl) qNumEl.innerText = `Q ${activeCbtQIndex + 1}/${portalState.activeCbtTest.questions.length} (${q.section}${origNote})`;
+      if (qNumEl) qNumEl.innerText = `Q ${activeCbtQIndex + 1} / ${portalState.activeCbtTest.questions.length}${origNote}`;
       const qTimeBadge = document.getElementById('cbt-q-time-spent-badge');
       if (qTimeBadge) qTimeBadge.innerText = `${spentSoFar}s`;
       if (conceptBadge && typeof window.classifyCbtQuestionSubTopic === 'function') {
@@ -2536,15 +2550,24 @@ window.parseBulkMcqImport = function() {
 window.renderCbtSectionsBar = function() {
     const bar = document.getElementById('cbt-section-tabs');
     if (!bar || !portalState.activeCbtTest) return;
-    const sections = [...new Set(portalState.activeCbtTest.questions.map(q => q.section || 'General'))];
-    const currentSec = portalState.activeCbtTest.questions[activeCbtQIndex]?.section || sections[0] || 'General';
+    const seenSecKeys = new Set();
+    const sections = [];
+    portalState.activeCbtTest.questions.forEach(q => {
+      const s = String(q.section || 'General').trim() || 'General';
+      const k = s.toLowerCase();
+      if (!seenSecKeys.has(k)) {
+        seenSecKeys.add(k);
+        sections.push(s);
+      }
+    });
+    const currentSec = String(portalState.activeCbtTest.questions[activeCbtQIndex]?.section || sections[0] || 'General').trim() || 'General';
     activeCbtSectionName = currentSec;
     const lockModeRaw = String(portalState.activeCbtTest.cbtSectionLockMode || '').toLowerCase().trim();
     const strictLock = portalState.activeCbtTest.cbtTimerMode === 'sectional' && sections.length > 1 && (lockModeRaw === 'locked' || lockModeRaw === 'strict' || lockModeRaw === 'auto_lock');
 
     bar.innerHTML = sections.map(sec => {
-      const firstIdx = portalState.activeCbtTest.questions.findIndex(q => (q.section || 'General') === sec);
-      const isActive = sec === currentSec;
+      const firstIdx = portalState.activeCbtTest.questions.findIndex(q => (String(q.section || 'General').trim() || 'General').toLowerCase() === sec.toLowerCase());
+      const isActive = sec.toLowerCase() === currentSec.toLowerCase();
       const remSec = cbtSectionTimersMap[sec];
       const isExpired = portalState.activeCbtTest.cbtTimerMode === 'sectional' && remSec !== undefined && remSec <= 0;
       const isLockedOther = strictLock && !isActive && ((cbtSectionTimersMap[currentSec] || 0) > 0 || isExpired);
@@ -2557,7 +2580,7 @@ window.renderCbtSectionsBar = function() {
         secTimerBadge = ` <span data-cbt-sec-timer="${escapeHtml(sec)}" style="font-size:10px; opacity:0.92;">(${mm}:${ss})</span>`;
       }
       const lockIcon = isExpired ? '🔒 Done ' : (isLockedOther ? '🔒 ' : '');
-      return `<button type="button" class="btn btn-sm ${isActive ? 'btn-primary' : 'btn-secondary'}" style="${isLockedOther ? 'opacity:0.65; cursor:not-allowed;' : ''}" onclick="jumpToCbtQuestion(${firstIdx})">${lockIcon}${escapeHtml(sec)}${secTimerBadge}</button>`;
+      return `<button type="button" class="btn btn-sm ${isActive ? 'btn-primary' : 'btn-secondary'}" style="flex:0 0 auto; white-space:nowrap; ${isLockedOther ? 'opacity:0.65; cursor:not-allowed;' : ''}" onclick="jumpToCbtQuestion(${firstIdx})">${lockIcon}${escapeHtml(sec)}${secTimerBadge}</button>`;
     }).join('');
   };
 
@@ -2621,6 +2644,9 @@ window.jumpToCbtQuestion = function(idx) {
     activeCbtQIndex = idx;
     syncGlobalCbtWindowState();
     renderCbtQuestion();
+    if (window.innerWidth < 1024 && typeof window.toggleCbtPaletteDrawer === 'function') {
+      window.toggleCbtPaletteDrawer(false);
+    }
   };
 
 window.cbtSaveAndNext = function() {
