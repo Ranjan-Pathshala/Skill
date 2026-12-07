@@ -28,8 +28,14 @@ export function generatePitmanOutlineSvgForWord(word) {
       const dotX = 95 + ((absH >> 2) % 60);
       const dotY = yMid - 8;
 
+      const safeClean = String(clean)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+
       return `
-        <div style="font-size: 10.5px; font-weight: 800; color: #4f46e5; margin-bottom: 2px;">Outline: "${clean}"</div>
+        <div style="font-size: 10.5px; font-weight: 800; color: #4f46e5; margin-bottom: 2px;">Outline: "${safeClean}"</div>
         <svg viewBox="0 0 250 92" width="100%" height="85">
           <line x1="15" y1="32" x2="235" y2="32" stroke="#e2e8f0" stroke-width="1" stroke-dasharray="4,4" />
           <line x1="15" y1="70" x2="235" y2="70" stroke="#94a3b8" stroke-width="2" />
@@ -515,47 +521,120 @@ function _parseItemTimestampMs(item) {
     return 0;
 }
 
-window.syncWeeklyErrorTrendToBackend = function(vaultList) {
+let _weeklyTrendOverallEntries = [];
+let _weeklyTrendActiveScope = 'both';
+
+export function isCurrentUserStaffOrMonitor(user = portalState.currentUser || (typeof window !== 'undefined' ? window.currentUser : null)) {
+    if (!user || typeof user !== 'object') return false;
+    const role = String(user.role || user.Role || 'user').toLowerCase().trim();
+    if (role === 'admin' || role === 'superadmin' || role === 'monitor' || role === 'batch_monitor') return true;
+    if (Boolean(user.isMonitor || user.IsMonitor)) return true;
+    if (Array.isArray(user.monitorBatches) && user.monitorBatches.length > 0) return true;
+    const rawMon = String(user.MonitorBatches || user.monitorBatches || '').trim();
+    if (rawMon && rawMon !== '-' && rawMon !== '[]') return true;
+    const uidLow = String(user.userId || user.UserID || '').toLowerCase().trim();
+    const emailLow = String(user.email || user.Email || '').toLowerCase().trim();
+    const batchMonitors = portalState.globalData && portalState.globalData.batchMonitors;
+    if (batchMonitors && typeof batchMonitors === 'object' && (uidLow || emailLow)) {
+        for (const k of Object.keys(batchMonitors)) {
+            const arr = Array.isArray(batchMonitors[k]) ? batchMonitors[k] : [];
+            if (arr.some(m => {
+                if (!m || typeof m !== 'object') return false;
+                const mUid = String(m.userId || m.UserID || '').toLowerCase().trim();
+                const mMail = String(m.email || m.Email || '').toLowerCase().trim();
+                return (uidLow && mUid === uidLow) || (emailLow && mMail === emailLow);
+            })) {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+let _weeklyTrendScrubbedEmptyUid = '';
+
+window.resetWeeklyErrorTrendMemoryState = function() {
+    if (_weeklyTrendSyncTimer) {
+        clearTimeout(_weeklyTrendSyncTimer);
+        _weeklyTrendSyncTimer = null;
+    }
+    _weeklyTrendFetchedUid = '';
+    _weeklyTrendScrubbedEmptyUid = '';
+    _weeklyTrendServerEntries = [];
+    _weeklyTrendOverallEntries = [];
+};
+
+window.syncWeeklyErrorTrendToBackend = function(vaultList, immediate = false) {
     try {
         const cu = portalState.currentUser || window.currentUser;
         if (!cu) return;
-        const uid = String(cu.userId || cu.email || '').trim();
-        const sessionToken = String(cu.sessionToken || '').trim();
+        const uid = String(cu.userId || cu.UserID || cu.email || '').trim();
+        const sessionToken = String(cu.sessionToken || cu.token || '').trim();
         if (!uid || !sessionToken || uid.toUpperCase() === 'GUEST') return;
+        const isStaffOrMon = isCurrentUserStaffOrMonitor(cu);
         const items = Array.isArray(vaultList) ? vaultList : window.getWeakOutlinesVault();
-        const payloadEntries = items.slice(0, 80).map(item => ({
-            word: String(item.word || '').trim(),
-            typed: String(item.typed || '').trim(),
-            category: String(item.category || '').trim(),
-            sources: window.classifyWeakWordSources(item),
-            weeklyCount: Math.max(1, Number(item.wrongCount ?? item.count) || 1),
-            lastMissedAtMs: _parseItemTimestampMs(item) || Date.now(),
-            mastered: Boolean(item.mastered)
-        })).filter(e => e.word.length >= 2);
+        const uidLow = uid.toLowerCase();
+        const payloadEntries = items
+            .filter(item => {
+                if (!item || typeof item !== 'object') return false;
+                const owner = String(item.ownerUserId || '').trim().toLowerCase();
+                return owner === uidLow;
+            })
+            .slice(0, 80)
+            .map(item => ({
+                word: String(item.word || '').trim(),
+                typed: String(item.typed || '').trim(),
+                category: String(item.category || '').trim(),
+                sources: window.classifyWeakWordSources(item),
+                weeklyCount: Math.max(1, Number(item.wrongCount ?? item.count) || 1),
+                lastMissedAtMs: _parseItemTimestampMs(item) || Date.now(),
+                mastered: Boolean(item.mastered)
+            }))
+            .filter(e => e.word.length >= 2);
+
+        if (_weeklyTrendFetchedUid === uidLow) {
+            _weeklyTrendServerEntries = payloadEntries;
+        }
+
+        const pushSync = () => {
+            if (typeof apiCall === 'function') {
+                apiCall('saveWeeklyErrorTrend', {
+                    userId: uid,
+                    isStaffOrMonitor: isStaffOrMon,
+                    entries: payloadEntries
+                }, true).catch(() => {});
+            }
+            if (window.location && /^https?:$/i.test(window.location.protocol)) {
+                fetch('/api/weekly-error-trend', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        'x-rp-user-id': uid,
+                        'x-rp-session-token': sessionToken
+                    },
+                    body: JSON.stringify({
+                        userId: uid,
+                        authUserId: uid,
+                        authSessionToken: sessionToken,
+                        isStaffOrMonitor: isStaffOrMon,
+                        entries: payloadEntries
+                    })
+                }).catch(() => {});
+            }
+        };
 
         if (_weeklyTrendSyncTimer) clearTimeout(_weeklyTrendSyncTimer);
-        _weeklyTrendSyncTimer = setTimeout(() => {
+        if (immediate) {
             _weeklyTrendSyncTimer = null;
-            fetch('/api/weekly-error-trend', {
-                method: 'POST',
-                headers: {
-                    'Content-Type': 'application/json',
-                    'x-rp-user-id': uid,
-                    'x-rp-session-token': sessionToken
-                },
-                body: JSON.stringify({
-                    userId: uid,
-                    authUserId: uid,
-                    authSessionToken: sessionToken,
-                    entries: payloadEntries
-                })
-            }).catch(() => {});
-        }, 900);
+            pushSync();
+        } else {
+            _weeklyTrendSyncTimer = setTimeout(() => {
+                _weeklyTrendSyncTimer = null;
+                pushSync();
+            }, 450);
+        }
     } catch (e) {}
 };
-
-let _weeklyTrendOverallEntries = [];
-let _weeklyTrendActiveScope = 'both';
 
 window.fetchWeeklyErrorTrendFromBackendOnce = function() {
     try {
@@ -566,8 +645,8 @@ window.fetchWeeklyErrorTrendFromBackendOnce = function() {
             _weeklyTrendOverallEntries = [];
             return;
         }
-        const uid = String(cu.userId || cu.email || '').trim();
-        const sessionToken = String(cu.sessionToken || '').trim();
+        const uid = String(cu.userId || cu.UserID || cu.email || '').trim();
+        const sessionToken = String(cu.sessionToken || cu.token || '').trim();
         if (!uid || !sessionToken || uid.toUpperCase() === 'GUEST') {
             _weeklyTrendFetchedUid = '';
             _weeklyTrendServerEntries = [];
@@ -578,17 +657,17 @@ window.fetchWeeklyErrorTrendFromBackendOnce = function() {
         if (_weeklyTrendFetchedUid === lowerUid) return;
         _weeklyTrendFetchedUid = lowerUid;
         _weeklyTrendServerEntries = [];
+        _weeklyTrendOverallEntries = [];
 
         const applyTrendData = (data) => {
             if (_weeklyTrendFetchedUid !== lowerUid || !data || !data.success) return;
+            const returnedUid = String(data.weeklyErrorTrend?.userId || '').trim().toLowerCase();
+            if (!returnedUid || returnedUid !== lowerUid) return;
             if (data.weeklyErrorTrend && Array.isArray(data.weeklyErrorTrend.entries)) {
                 _weeklyTrendServerEntries = data.weeklyErrorTrend.entries;
             }
-            const overallRaw = Array.isArray(data.overallTopWords)
-                ? data.overallTopWords
-                : (data.weeklyErrorTrend && Array.isArray(data.weeklyErrorTrend.overallTopWords) ? data.weeklyErrorTrend.overallTopWords : null);
-            if (Array.isArray(overallRaw)) {
-                _weeklyTrendOverallEntries = overallRaw;
+            if (Array.isArray(data.overallTopWords)) {
+                _weeklyTrendOverallEntries = data.overallTopWords;
             }
             if (typeof window.renderDashboardWeeklyErrorTrendSummary === 'function') {
                 window.renderDashboardWeeklyErrorTrendSummary(true);
@@ -596,11 +675,11 @@ window.fetchWeeklyErrorTrendFromBackendOnce = function() {
         };
 
         if (typeof apiCall === 'function') {
-            apiCall('getWeeklyErrorTrend', { userId: uid, includeOverall: true }, true)
+            apiCall('getWeeklyErrorTrend', { userId: uid, includeOverall: true, _bypassCache: true }, true)
                 .then(applyTrendData)
                 .catch(() => {});
         } else {
-            fetch(`/api/weekly-error-trend?userId=${encodeURIComponent(uid)}`, {
+            fetch(`/api/weekly-error-trend?userId=${encodeURIComponent(uid)}&includeOverall=true&refresh=1`, {
                 method: 'GET',
                 headers: {
                     'x-rp-user-id': uid,
@@ -673,6 +752,12 @@ export function renderDashboardWeeklyErrorTrendSummary(skipRemoteFetch = false) 
     const bodyEl = document.getElementById('dashboard-weekly-error-trend-body');
     if (!bodyEl) return;
 
+    const currentUid = getCurrentLoggedInUserStorageUid();
+    if (!currentUid) {
+        bodyEl.innerHTML = `<div class="rp-trend-col-empty">Sign in to view repeated mistake words.</div>`;
+        return;
+    }
+
     if (!skipRemoteFetch && typeof window.fetchWeeklyErrorTrendFromBackendOnce === 'function') {
         window.fetchWeeklyErrorTrendFromBackendOnce();
     }
@@ -681,21 +766,51 @@ export function renderDashboardWeeklyErrorTrendSummary(skipRemoteFetch = false) 
         ? window.escapeHtml(String(s ?? ''))
         : String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'));
 
-    const localVault = typeof window.seedWeakVaultFromHistoryOrMaterials === 'function'
+    const rawLocalVault = typeof window.seedWeakVaultFromHistoryOrMaterials === 'function'
         ? window.seedWeakVaultFromHistoryOrMaterials()
         : (typeof window.getWeakOutlinesVault === 'function' ? window.getWeakOutlinesVault() : []);
+
+    // Strict ownership guard: only logged-in user's own entries
+    const localVault = (Array.isArray(rawLocalVault) ? rawLocalVault : []).filter(item => {
+        if (!item || typeof item !== 'object') return false;
+        const owner = String(item.ownerUserId || '').trim().toLowerCase();
+        return owner === currentUid;
+    });
+
+    // Cross-check logged-in user's personal non-CBT test count when dashboard history has loaded
+    const cu = portalState.currentUser || {};
+    const myIdLow = String(cu.userId || cu.UserID || '').toLowerCase().trim();
+    const myEmailLow = String(cu.email || cu.Email || '').toLowerCase().trim();
+    const combinedOwnHistory = [
+        ...(Array.isArray(portalState.globalData && portalState.globalData.userHistory) ? portalState.globalData.userHistory : []),
+        ...(Array.isArray(portalState.allTestHistoryList) ? portalState.allTestHistoryList : [])
+    ].filter(rec => {
+        if (!rec || typeof rec !== 'object') return false;
+        const rUid = String(rec.UserID || rec.userId || rec.StudentID || rec.studentId || '').toLowerCase().trim();
+        const rEmail = String(rec.Email || rec.email || '').toLowerCase().trim();
+        const owned = (rUid && myIdLow && rUid === myIdLow) || (!rUid && rEmail && myEmailLow && rEmail === myEmailLow);
+        if (!owned) return false;
+        const rawCbt = rec.isCbtExam ?? rec.IsCbtExam;
+        const examLow = String(rec.examName || rec.ExamName || '').toLowerCase();
+        const isCbt = rawCbt === true || ['true', 'yes', '1'].includes(String(rawCbt || '').trim().toLowerCase()) || examLow.includes('cbt');
+        return !isCbt;
+    });
+    const dashboardLoaded = Boolean(portalState.globalData && portalState.globalData._dashboardDataLoadedAtMs);
+    const confirmedNoOwnData = Boolean(dashboardLoaded && localVault.length === 0 && combinedOwnHistory.length === 0);
 
     const nowMs = Date.now();
     const sevenDaysMs = 7 * 24 * 60 * 60 * 1000;
     const myMergedMap = new Map();
+    const overallMergedMap = new Map();
 
-    const absorbInto = (targetMap, item, fromServer = false, additive = false) => {
+    const absorbInto = (targetMap, item, fromServer = false, isOverall = false) => {
         if (!item || typeof item !== 'object') return;
+        if (isOverall && Boolean(item.isStaffOrMonitor)) return;
         const rawWord = String(item.word || '').trim();
         if (rawWord.length < 2) return;
         const key = rawWord.toLowerCase();
         const count = Math.max(1, Number(item.totalCount ?? item.weeklyCount ?? item.wrongCount ?? item.count) || 1);
-        const usersAffected = Math.max(1, Number(item.usersCount ?? item.uniqueUsers ?? 1) || 1);
+        const userCount = Math.max(1, Number(item.userCount ?? item.usersCount) || 1);
         const sources = Array.isArray(item.sources) && item.sources.length
             ? item.sources.map(s => String(s || '').toLowerCase()).filter(s => s === 'audio' || s === 'pitman' || s === 'typing')
             : window.classifyWeakWordSources(item);
@@ -704,12 +819,12 @@ export function renderDashboardWeeklyErrorTrendSummary(skipRemoteFetch = false) 
 
         const prev = targetMap.get(key);
         if (prev) {
-            prev.count = additive ? (prev.count + count) : Math.max(prev.count, count);
-            prev.usersCount = Math.max(prev.usersCount || 1, usersAffected);
+            prev.count = isOverall ? Math.max(prev.count, count) : Math.max(prev.count, count);
+            prev.userCount = Math.max(prev.userCount || 1, userCount);
             prev.tsMs = Math.max(prev.tsMs, tsMs);
             prev.within7 = prev.within7 || within7;
             sources.forEach(s => { if (!prev.sources.includes(s)) prev.sources.push(s); });
-            if (!fromServer) {
+            if (!fromServer && !isOverall) {
                 prev.mastered = Boolean(item.mastered);
             }
         } else {
@@ -717,86 +832,75 @@ export function renderDashboardWeeklyErrorTrendSummary(skipRemoteFetch = false) 
                 word: rawWord,
                 sources: Array.from(new Set(sources.length ? sources : ['audio'])),
                 count,
-                usersCount: usersAffected,
+                userCount: isOverall ? userCount : 1,
                 tsMs,
                 within7,
-                mastered: Boolean(item.mastered)
+                mastered: isOverall ? false : Boolean(item.mastered)
             });
         }
     };
 
     localVault.forEach(item => absorbInto(myMergedMap, item, false, false));
-    if (Array.isArray(_weeklyTrendServerEntries)) {
-        _weeklyTrendServerEntries.forEach(item => absorbInto(myMergedMap, item, true, false));
+    if (confirmedNoOwnData) {
+        if (_weeklyTrendFetchedUid === currentUid && Array.isArray(_weeklyTrendServerEntries) && _weeklyTrendServerEntries.length > 0 && _weeklyTrendScrubbedEmptyUid !== currentUid) {
+            _weeklyTrendScrubbedEmptyUid = currentUid;
+            _weeklyTrendServerEntries = [];
+            if (typeof window.syncWeeklyErrorTrendToBackend === 'function') {
+                window.syncWeeklyErrorTrendToBackend([], true);
+            }
+        }
+    } else if (_weeklyTrendFetchedUid === currentUid && Array.isArray(_weeklyTrendServerEntries)) {
+        // Server personal trend entries only supplement when Weak Outlines Vault OR own test history exists
+        if (localVault.length > 0 || combinedOwnHistory.length > 0) {
+            _weeklyTrendServerEntries.forEach(item => absorbInto(myMergedMap, item, true, false));
+        }
+    }
+    if (_weeklyTrendFetchedUid === currentUid && Array.isArray(_weeklyTrendOverallEntries)) {
+        _weeklyTrendOverallEntries.forEach(item => absorbInto(overallMergedMap, item, true, true));
     }
 
-    // Build Overall Users pool from backend aggregated trends (+ fallback to local history & user's own entries)
-    const overallMap = new Map();
-    const backendOverall = Array.isArray(_weeklyTrendOverallEntries) && _weeklyTrendOverallEntries.length > 0
-        ? _weeklyTrendOverallEntries
-        : (Array.isArray(portalState.globalData?.overallWeeklyErrorTrend) ? portalState.globalData.overallWeeklyErrorTrend : []);
-    backendOverall.forEach(item => absorbInto(overallMap, item, true, false));
-    if (overallMap.size === 0) {
-        // Fallback so Overall column is immediately populated even before backend redeploys
-        Array.from(myMergedMap.values()).forEach(item => absorbInto(overallMap, { ...item, mastered: false }, true, false));
-    }
-
-    const filterByStream = (arr, excludeMastered) => {
+    const filterByStream = (arr) => {
         const streamFiltered = _weeklyTrendActiveStream === 'all'
             ? arr
             : arr.filter(item => item.sources.includes(_weeklyTrendActiveStream));
-        const unmastered = excludeMastered ? streamFiltered.filter(x => !x.mastered) : streamFiltered;
+        const unmastered = streamFiltered.filter(x => !x.mastered);
         const recent = unmastered.filter(x => x.within7);
         const pool = recent.length > 0 ? recent : unmastered;
-        pool.sort((a, b) => (b.count - a.count) || ((b.usersCount || 0) - (a.usersCount || 0)) || ((b.tsMs || 0) - (a.tsMs || 0)));
+        pool.sort((a, b) => (b.count - a.count) || ((b.userCount || 0) - (a.userCount || 0)) || ((b.tsMs || 0) - (a.tsMs || 0)));
         return { pool, allStream: streamFiltered, usedFallback: recent.length === 0 && pool.length > 0 };
     };
 
-    const myStats = filterByStream(Array.from(myMergedMap.values()), true);
-    const overallStats = filterByStream(Array.from(overallMap.values()), false);
+    const myStats = filterByStream(Array.from(myMergedMap.values()));
+    const overallStats = filterByStream(Array.from(overallMergedMap.values()));
 
     const syncBadge = document.getElementById('weekly-error-trend-sync-badge');
     if (syncBadge) {
         const myTot = myStats.pool.reduce((s, x) => s + x.count, 0);
-        const ovTot = overallStats.pool.reduce((s, x) => s + x.count, 0);
-        syncBadge.innerHTML = `<i class="fa-solid fa-fire"></i> You: ${myTot} · Overall: ${ovTot}`;
+        const allWordsCount = overallStats.pool.length;
+        syncBadge.innerHTML = `<i class="fa-solid fa-user-check"></i> Mine: ${myTot} (${myStats.pool.length}w) · Overall: ${allWordsCount}w`;
     }
 
-    const limitPerCol = _weeklyTrendActiveScope === 'both' ? 5 : 8;
-
-    const buildCompactColumnHtml = (title, iconCls, accentClass, pool, isOverallCol) => {
-        const topWords = pool.slice(0, limitPerCol);
+    const buildRowsHtml = (list, isOverallCol) => {
+        const sliceLimit = _weeklyTrendActiveScope === 'both' ? 6 : 8;
+        const topWords = list.slice(0, sliceLimit);
         const maxCount = Math.max(1, topWords[0]?.count || 1);
-        const totalErrs = pool.reduce((s, x) => s + x.count, 0);
-        if (topWords.length === 0) {
-            return `
-              <div class="rp-trend-col ${accentClass}">
-                <div class="rp-trend-col-head">
-                  <span><i class="${iconCls}"></i> ${title}</span>
-                  <span class="rp-trend-col-meta mono-num">0 words</span>
-                </div>
-                <div class="rp-trend-col-empty">
-                  No repeated mistakes logged yet. Complete an Audio, Pitman, or Typing test to track automatically.
-                </div>
-              </div>
-            `;
-        }
-        const rows = topWords.map((item, idx) => {
+        return topWords.map((item, idx) => {
             const pct = Math.max(18, Math.round((item.count / maxCount) * 100));
             const safeWord = esc(item.word);
             const safeJsWord = safeWord.replace(/'/g, "\\'");
             const primarySrc = item.sources[0] || 'audio';
             const srcClass = primarySrc === 'pitman' ? 'is-pitman' : (primarySrc === 'typing' ? 'is-typing' : 'is-audio');
             const srcLabel = primarySrc === 'pitman' ? 'Pitman' : (primarySrc === 'typing' ? 'Typing' : 'Audio');
-            const userTag = isOverallCol && item.usersCount > 1 ? `<span class="rp-trend-users-tag" title="${item.usersCount} learners missed this">${item.usersCount}u</span>` : '';
+            const usersTag = isOverallCol
+                ? `<span class="rp-trend-users-tag mono-num" title="Reported across students">${item.userCount || 1}u</span>`
+                : '';
             return `
               <div class="rp-trend-word-row">
                 <span class="rp-trend-rank-num mono-num">${idx + 1}</span>
                 <div class="rp-trend-word-main">
                   <div class="rp-trend-word-top">
                     <strong class="rp-trend-word-text" title="${safeWord}">${safeWord}</strong>
-                    <span class="rp-trend-src-chip is-${primarySrc}">${srcLabel}</span>
-                    ${userTag}
+                    <span class="rp-trend-src-wrap">${usersTag}<span class="rp-trend-src-chip is-${primarySrc}">${srcLabel}</span></span>
                   </div>
                   <div class="rp-trend-bar-track">
                     <div class="rp-trend-bar-fill ${srcClass}" style="width: ${pct}%;"></div>
@@ -804,38 +908,61 @@ export function renderDashboardWeeklyErrorTrendSummary(skipRemoteFetch = false) 
                 </div>
                 <div class="rp-trend-word-right">
                   <span class="rp-trend-count-pill mono-num">${item.count}x</span>
-                  ${!isOverallCol ? `<button type="button" class="btn btn-secondary btn-sm rp-trend-practice-btn" onclick="launchWeeklyErrorTrendDrill('${safeJsWord}')" title="Practice ${safeWord}">Fix</button>` : ''}
+                  <button type="button" class="btn btn-secondary btn-sm rp-trend-practice-btn" onclick="launchWeeklyErrorTrendDrill('${safeJsWord}')" title="Practice ${safeWord}">Fix</button>
                 </div>
               </div>
             `;
         }).join('');
-
-        return `
-          <div class="rp-trend-col ${accentClass}">
-            <div class="rp-trend-col-head">
-              <span><i class="${iconCls}"></i> ${title}</span>
-              <span class="rp-trend-col-meta mono-num">${pool.length} words · ${totalErrs}x</span>
-            </div>
-            <div class="rp-trend-words-list">${rows}</div>
-          </div>
-        `;
     };
 
-    const showMy = _weeklyTrendActiveScope === 'both' || _weeklyTrendActiveScope === 'my';
-    const showOverall = _weeklyTrendActiveScope === 'both' || _weeklyTrendActiveScope === 'overall';
+    const myTotalErrs = myStats.pool.reduce((s, x) => s + x.count, 0);
+    const overallTotalErrs = overallStats.pool.reduce((s, x) => s + x.count, 0);
+    const isStaffViewer = isCurrentUserStaffOrMonitor();
 
-    bodyEl.innerHTML = `
-      <div class="rp-trend-dual-grid ${_weeklyTrendActiveScope === 'both' ? 'is-dual' : 'is-single'}">
-        ${showMy ? buildCompactColumnHtml('My Repeated Mistakes', 'fa-solid fa-user-pen', 'is-mine', myStats.pool, false) : ''}
-        ${showOverall ? buildCompactColumnHtml('Overall Users Top Mistakes', 'fa-solid fa-users', 'is-overall', overallStats.pool, true) : ''}
+    const myColumnHtml = `
+      <div class="rp-trend-col is-mine">
+        <div class="rp-trend-col-head">
+          <span><i class="fa-solid fa-user-pen"></i> My Repeated Mistakes</span>
+          <span class="rp-trend-col-meta mono-num">${myStats.pool.length} words · ${myTotalErrs}x</span>
+        </div>
+        ${myStats.pool.length > 0
+            ? `<div class="rp-trend-words-list rp-trend-words-grid">${buildRowsHtml(myStats.pool, false)}</div>`
+            : `<div class="rp-trend-col-empty">${isStaffViewer ? 'Your personal staff/monitor account tests stay private here and are excluded from student rankings.' : 'No repeated mistakes logged for your account yet. Complete an Audio, Pitman, or Typing test to track automatically.'}</div>`
+        }
       </div>
     `;
+
+    const overallColumnHtml = `
+      <div class="rp-trend-col is-overall">
+        <div class="rp-trend-col-head">
+          <span><i class="fa-solid fa-users-line"></i> Overall Students Top Mistakes</span>
+          <span class="rp-trend-col-meta mono-num">${overallStats.pool.length} words · ${overallTotalErrs}x</span>
+        </div>
+        ${overallStats.pool.length > 0
+            ? `<div class="rp-trend-words-list rp-trend-words-grid">${buildRowsHtml(overallStats.pool, true)}</div>`
+            : `<div class="rp-trend-col-empty">Waiting for student mistake trend data across Audio, Pitman, and Typing tests.</div>`
+        }
+      </div>
+    `;
+
+    document.querySelectorAll('#dashboard-weekly-error-trend-card .rp-trend-scope-btn').forEach(btn => {
+        btn.classList.toggle('active', btn.getAttribute('data-scope') === _weeklyTrendActiveScope);
+    });
+
+    if (_weeklyTrendActiveScope === 'my') {
+        bodyEl.innerHTML = `<div class="rp-trend-dual-grid is-single">${myColumnHtml}</div>`;
+    } else if (_weeklyTrendActiveScope === 'overall') {
+        bodyEl.innerHTML = `<div class="rp-trend-dual-grid is-single">${overallColumnHtml}</div>`;
+    } else {
+        bodyEl.innerHTML = `<div class="rp-trend-dual-grid is-dual">${myColumnHtml}${overallColumnHtml}</div>`;
+    }
 }
 
 window.setWeeklyErrorTrendScope = setWeeklyErrorTrendScope;
 window.setWeeklyErrorTrendStream = setWeeklyErrorTrendStream;
 window.launchWeeklyErrorTrendDrill = launchWeeklyErrorTrendDrill;
 window.renderDashboardWeeklyErrorTrendSummary = renderDashboardWeeklyErrorTrendSummary;
+window.isCurrentUserStaffOrMonitor = isCurrentUserStaffOrMonitor;
 
 window.recordCorrectWordsInWeakOutlinesVault = function(correctWordsList, explicitSourceType = '') {
         if (!Array.isArray(correctWordsList) || correctWordsList.length === 0) return;
@@ -933,8 +1060,9 @@ window.describePitmanShorthandOutline = function(word) {
             </svg>
         `;
 
+            const safeEscW = w.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
         const rules = [
-            `<b>Consonant Skeleton:</b> <span class="font-mono text-indigo-600 dark:text-indigo-400">${consonants.join(' - ') || w.toUpperCase()}</span>`,
+            `<b>Consonant Skeleton:</b> <span class="font-mono text-indigo-600 dark:text-indigo-400">${consonants.join(' - ') || safeEscW.toUpperCase()}</span>`,
             `<b>Line Placement:</b> ${position}`,
             hasShunHook ? `<b>Terminal Hook:</b> Large <span class="text-rose-600 font-bold">-TION / -SION Hook</span> at final stroke` : null,
             hasStLoop ? `<b>Loop Rule:</b> Use <span class="text-amber-600 font-bold">ST / STR Oval Loop</span> (half length of stroke)` : null,
@@ -956,23 +1084,29 @@ window.syncWeakVaultFromAudioAndPitmanHistory = function() {
             const myEmailLow = String(cu.email || cu.Email || '').toLowerCase().trim();
             const myMobileDigits = String(cu.mobile || cu.Mobile || '').replace(/\D/g, '').slice(-10);
 
-            const isOwnedByLoggedInUser = (rec, fromOwnUserHistory = false) => {
+            const isOwnedByLoggedInUser = (rec) => {
                 if (!rec || typeof rec !== 'object') return false;
-                const rUid = String(rec.UserID || rec.userId || '').toLowerCase().trim();
+                const rUid = String(rec.UserID || rec.userId || rec.StudentID || rec.studentId || '').toLowerCase().trim();
+                if (rUid && rUid !== '-' && rUid !== 'guest') {
+                    return Boolean(myIdLow) && rUid === myIdLow;
+                }
                 const rEmail = String(rec.Email || rec.email || '').toLowerCase().trim();
+                if (rEmail && rEmail !== '-') {
+                    return Boolean(myEmailLow) && rEmail === myEmailLow;
+                }
                 const rMobile = String(rec.Mobile || rec.mobile || '').replace(/\D/g, '').slice(-10);
-                if (myIdLow && rUid) return rUid === myIdLow;
-                if (myEmailLow && rEmail) return rEmail === myEmailLow;
-                if (myMobileDigits && rMobile) return rMobile === myMobileDigits;
-                return Boolean(fromOwnUserHistory && !rUid && !rEmail);
+                if (rMobile && rMobile.length >= 10) {
+                    return Boolean(myMobileDigits) && rMobile === myMobileDigits;
+                }
+                return false;
             };
 
             const ownPool = [
                 ...(Array.isArray(portalState.globalData && portalState.globalData.userHistory)
-                    ? portalState.globalData.userHistory.filter(r => isOwnedByLoggedInUser(r, true))
+                    ? portalState.globalData.userHistory.filter(r => isOwnedByLoggedInUser(r))
                     : []),
                 ...(Array.isArray(portalState.allTestHistoryList)
-                    ? portalState.allTestHistoryList.filter(r => isOwnedByLoggedInUser(r, false))
+                    ? portalState.allTestHistoryList.filter(r => isOwnedByLoggedInUser(r))
                     : [])
             ];
             if (ownPool.length === 0) return window.getWeakOutlinesVault();
@@ -1752,16 +1886,48 @@ window.launchWeakOutlinesCustomDrill = function() {
         if (titleEl) titleEl.textContent = portalState.currentExamName;
         configureActiveTestModalChrome('learning_exercise');
 
+        const escDrill = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+        const initDrillFont = parseInt(portalState.currentPassageFontSize, 10) || 17;
+        portalState.currentTestFontSize = initDrillFont;
+        portalState.currentMasterFontSize = initDrillFont;
+        portalState.currentUserFontSize = initDrillFont;
+
         const mainBody = document.getElementById('test-main-body-container');
         if (mainBody) {
             mainBody.innerHTML = `
-                <div style="display: flex; flex-direction: column; gap: 12px; width: 100%; max-width: 1140px; flex: 1; margin: 0 auto;">
-                    <div style="background: rgba(225,29,72,0.08); border: 1px solid rgba(225,29,72,0.28); padding: 10px 16px; border-radius: 10px; font-size: 12.5px; font-weight: 700; color: var(--secondary); display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px;">
-                        <span><i class="fas fa-bolt" style="color: #e11d48; margin-right: 4px;"></i> Weak Outlines Mastery Drill — Focus Words: <strong style="color: var(--primary);">${words.slice(0, 8).join(', ')}</strong></span>
-                        <span style="font-size: 11.5px; color: var(--text-muted); font-variant-numeric: tabular-nums;">${words.length} target word${words.length === 1 ? '' : 's'}</span>
+                <div class="rp-typing-equal-split">
+                    <div id="test-reference-display">
+                        <div class="rp-typing-pane-head" style="background: rgba(225,29,72,0.08); border-bottom: 1px solid rgba(225,29,72,0.22); padding: 6px 10px; border-radius: 8px; font-size: 12px; font-weight: 700; color: var(--secondary); display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; flex-shrink: 0;">
+                            <span style="min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;"><i class="fas fa-bolt" style="color: #e11d48; margin-right: 4px;"></i> Focus: <strong style="color: var(--primary);">${escDrill(words.slice(0, 8).join(', '))}</strong></span>
+                            <div style="display: inline-flex; align-items: center; gap: 8px; flex-shrink: 0; flex-wrap: wrap;">
+                                <span class="mono-num" style="font-size: 11px; color: var(--text-muted);">${words.length} target word${words.length === 1 ? '' : 's'}</span>
+                                <div class="rp-pane-font-ctrl" title="Adjust Master Passage Font Size Only">
+                                    <span class="rp-pane-font-label">Master</span>
+                                    <button type="button" class="rp-pane-font-btn" onclick="adjustMasterPassageFontSize(-2)" aria-label="Decrease master passage text size">A-</button>
+                                    <span id="test-master-font-size-badge" class="rp-pane-font-badge mono-num">${initDrillFont}px</span>
+                                    <button type="button" class="rp-pane-font-btn" onclick="adjustMasterPassageFontSize(2)" aria-label="Increase master passage text size">A+</button>
+                                    <button type="button" class="rp-pane-font-btn rp-pane-font-reset" onclick="adjustMasterPassageFontSize(0)" title="Reset Master passage text size" aria-label="Reset master passage text size">↺</button>
+                                </div>
+                            </div>
+                        </div>
+                        <div id="test-material-passage-text" style="flex: 1 1 0%; min-height: 0; overflow-y: auto; overscroll-behavior: contain; background: var(--surface); padding: 14px 16px; border-radius: 10px; font-size: ${initDrillFont}px; line-height: 1.7; user-select: none; white-space: pre-wrap;">${escDrill(passage)}</div>
                     </div>
-                    <div id="test-material-passage-text" style="background: var(--surface); padding: 18px; border-radius: 12px; border: 1.5px solid var(--border); font-size: 17px; line-height: 1.75; max-height: 220px; overflow-y: auto; user-select: none; white-space: pre-wrap;">${passage}</div>
-                    <textarea id="test-user-input" class="form-control" spellcheck="false" autocorrect="off" autocapitalize="off" autocomplete="off" style="flex: 1; min-height: 220px; font-family: 'Segoe UI', monospace; font-size: 17px; padding: 14px;" placeholder="Start typing the Weak Outlines Mastery Drill here (Timer starts on your first keystroke)..." oninput="handleTypingInputProgress()" onkeydown="handleTestKeyDown(event)"></textarea>
+                    <div class="rp-typing-input-pane">
+                        <div class="rp-typing-pane-head" style="display: flex; align-items: center; justify-content: space-between; gap: 6px; font-size: 11.5px; color: var(--text-muted); font-weight: 700; flex-shrink: 0; padding: 0 2px; flex-wrap: wrap;">
+                            <span><i class="fa-solid fa-keyboard" style="color: var(--primary);"></i> Your Typing Area</span>
+                            <div style="display: inline-flex; align-items: center; gap: 8px; flex-shrink: 0; flex-wrap: wrap;">
+                                <span class="rp-typing-start-hint" style="font-size: 11px;">Timer starts on first keystroke</span>
+                                <div class="rp-pane-font-ctrl" title="Adjust Your Typing Text Size Only">
+                                    <span class="rp-pane-font-label">Your Text</span>
+                                    <button type="button" class="rp-pane-font-btn" onclick="adjustUserInputFontSize(-2)" aria-label="Decrease your typing text size">A-</button>
+                                    <span id="test-user-font-size-badge" class="rp-pane-font-badge mono-num">${initDrillFont}px</span>
+                                    <button type="button" class="rp-pane-font-btn" onclick="adjustUserInputFontSize(2)" aria-label="Increase your typing text size">A+</button>
+                                    <button type="button" class="rp-pane-font-btn rp-pane-font-reset" onclick="adjustUserInputFontSize(0)" title="Reset your typing text size" aria-label="Reset your typing text size">↺</button>
+                                </div>
+                            </div>
+                        </div>
+                        <textarea id="test-user-input" class="form-control" spellcheck="false" autocorrect="off" autocapitalize="off" autocomplete="off" style="flex: 1; font-family: 'Segoe UI', monospace; font-size: ${initDrillFont}px; padding: 14px;" placeholder="Start typing the Weak Outlines Mastery Drill here (Timer starts on your first keystroke)..." oninput="handleTypingInputProgress()" onkeydown="handleTestKeyDown(event)"></textarea>
+                    </div>
                 </div>
             `;
         }

@@ -7,12 +7,17 @@
             </h3>
             <p style="margin: 2px 0 0 0; font-size: 12px; color: var(--text-muted);"> Browse Shorthand Outlines Or Open The Outline Replies Tab To Request Tough Words And Inspect Faculty Answers.</p>
           </div>
-          <div class="rp-segmented-bar" id="words-subtab-bar" style="margin: 0;">
-            <button type="button" class="rp-segmented-btn active" id="words-subtab-btn-dict" data-wsub="dictionary" onclick="if(typeof window.switchWordsSubtab==='function') window.switchWordsSubtab('dictionary')">
-              <i class="fa-solid fa-book-open"></i> Outlines Dictionary
-            </button>
-            <button type="button" class="rp-segmented-btn" id="words-subtab-btn-replies" data-wsub="replies" onclick="if(typeof window.switchWordsSubtab==='function') window.switchWordsSubtab('replies')">
-              <i class="fa-solid fa-reply-all"></i> Asked Outlines &amp; Replies <span id="words-outline-req-count-badge" style="font-weight: 800; margin-left: 4px; color: #0d9488;">(0)</span>
+          <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+            <div class="rp-segmented-bar" id="words-subtab-bar" style="margin: 0;">
+              <button type="button" class="rp-segmented-btn active" id="words-subtab-btn-dict" data-wsub="dictionary" onclick="if(typeof window.switchWordsSubtab==='function') window.switchWordsSubtab('dictionary')">
+                <i class="fa-solid fa-book-open"></i> Outlines Dictionary
+              </button>
+              <button type="button" class="rp-segmented-btn" id="words-subtab-btn-replies" data-wsub="replies" onclick="if(typeof window.switchWordsSubtab==='function') window.switchWordsSubtab('replies')">
+                <i class="fa-solid fa-reply-all"></i> Asked Outlines &amp; Replies <span id="words-outline-req-count-badge" style="font-weight: 800; margin-left: 4px; color: #0d9488;">(0)</span>
+              </button>
+            </div>
+            <button type="button" id="btn-words-fullscreen-toggle" class="btn btn-secondary btn-sm" onclick="if(typeof window.toggleWordsFullscreenMode==='function') window.toggleWordsFullscreenMode()" title="Toggle Full Screen Study Mode" style="min-height: 36px; font-weight: 800;">
+              <i class="fa-solid fa-expand"></i> Full Screen
             </button>
           </div>
         </div>

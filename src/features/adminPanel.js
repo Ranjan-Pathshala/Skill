@@ -7067,21 +7067,55 @@ window.bindHtml5MediaClipBounds = function(mediaEl, startSec, endSec, onClipComp
       if (typeof mediaEl._cleanupClipBounds === 'function') {
         try { mediaEl._cleanupClipBounds(); } catch (e) {}
       }
-      const hasStart = startSec !== null && startSec !== undefined && startSec > 0;
-      const hasEnd = endSec !== null && endSec !== undefined && endSec > 0;
+      const parsedStart = (startSec !== null && startSec !== undefined && startSec !== '') ? Number(startSec) : 0;
+      const parsedEnd = (endSec !== null && endSec !== undefined && endSec !== '') ? Number(endSec) : NaN;
+      const safeStartSec = (isFinite(parsedStart) && parsedStart > 0) ? parsedStart : 0;
+      const safeEndSec = (isFinite(parsedEnd) && parsedEnd > safeStartSec) ? parsedEnd : null;
+      const hasStart = safeStartSec > 0;
+      const hasEnd = safeEndSec !== null && safeEndSec > safeStartSec;
       let clipEndedTriggered = false;
 
+      const getEffectiveStart = () => {
+        const curTrackIdx = Number(window.activeDictationTrackIndex || 0);
+        const st = mediaEl.id === 'stenoshala-dictation-audio' ? window.__rpWordPauseState : null;
+        const hasTrackMatchedWordStart = Boolean(
+          st &&
+          isFinite(st.startAtSec) &&
+          st.startAtSec > 0 &&
+          (st.startTrackIdx === undefined || st.startTrackIdx === null || Number(st.startTrackIdx) === curTrackIdx)
+        );
+        const activeWordStart = hasTrackMatchedWordStart
+          ? Number(st.startAtSec)
+          : ((mediaEl.dataset.pendingWordRangeSeekSec && (!st || st.startTrackIdx === undefined || Number(st.startTrackIdx) === curTrackIdx))
+              ? Number(mediaEl.dataset.pendingWordRangeSeekSec)
+              : null);
+        if (activeWordStart !== null && isFinite(activeWordStart) && activeWordStart > safeStartSec) {
+          return activeWordStart;
+        }
+        return hasStart ? safeStartSec : 0;
+      };
+
       const seekToStartIfNeeded = () => {
-        if (!hasStart) return;
-        const activeWordStart = (mediaEl.id === 'stenoshala-dictation-audio' && window.__rpWordPauseState && isFinite(window.__rpWordPauseState.startAtSec) && window.__rpWordPauseState.startAtSec > 0)
-          ? Number(window.__rpWordPauseState.startAtSec)
-          : (mediaEl.dataset.pendingWordRangeSeekSec ? Number(mediaEl.dataset.pendingWordRangeSeekSec) : null);
-        const effStart = (activeWordStart !== null && isFinite(activeWordStart) && activeWordStart > startSec) ? activeWordStart : startSec;
-        try {
-          if (mediaEl.currentTime < effStart - 0.25 || (hasEnd && mediaEl.currentTime >= endSec)) {
-            mediaEl.currentTime = effStart;
+        const effStart = getEffectiveStart();
+        if (effStart <= 0 && !hasStart) return;
+        const cur = Number(mediaEl.currentTime || 0);
+        const needsSeek = mediaEl.readyState === 0 || cur < effStart - 0.25 || (hasEnd && cur >= safeEndSec - 0.05);
+        if (needsSeek) {
+          if (cur < effStart - 0.25 && mediaEl.dataset.rpClipSeekMuted !== 'true') {
+            mediaEl.dataset.rpPrevMuted = mediaEl.muted ? 'true' : 'false';
+            mediaEl.muted = true;
+            mediaEl.dataset.rpClipSeekMuted = 'true';
           }
-        } catch (e) {}
+          try {
+            if (mediaEl.readyState >= 1) {
+              mediaEl.currentTime = effStart;
+            }
+          } catch (e) {}
+        } else if (mediaEl.dataset.rpClipSeekMuted === 'true' && cur >= effStart - 0.25) {
+          mediaEl.muted = mediaEl.dataset.rpPrevMuted === 'true';
+          delete mediaEl.dataset.rpClipSeekMuted;
+          delete mediaEl.dataset.rpPrevMuted;
+        }
       };
       const syncClipHud = () => {
         if (mediaEl.id === 'stenoshala-dictation-audio' && typeof window.updateDictationClipDurationDisplay === 'function') {
@@ -7093,22 +7127,51 @@ window.bindHtml5MediaClipBounds = function(mediaEl, startSec, endSec, onClipComp
         seekToStartIfNeeded();
         syncClipHud();
       };
+      const onCanPlay = () => {
+        seekToStartIfNeeded();
+      };
       const onPlay = () => {
         clipEndedTriggered = false;
         seekToStartIfNeeded();
         syncClipHud();
       };
-      const onTimeUpdate = () => {
+      const onPlaying = () => {
+        seekToStartIfNeeded();
+      };
+      const onSeeked = () => {
+        if (mediaEl.dataset.rpClipSeekMuted === 'true') {
+          const effStart = getEffectiveStart();
+          if (Number(mediaEl.currentTime || 0) >= effStart - 0.35) {
+            mediaEl.muted = mediaEl.dataset.rpPrevMuted === 'true';
+            delete mediaEl.dataset.rpClipSeekMuted;
+            delete mediaEl.dataset.rpPrevMuted;
+          }
+        }
         syncClipHud();
-        if (hasEnd && mediaEl.currentTime >= endSec && !clipEndedTriggered) {
+      };
+      const onTimeUpdate = () => {
+        const effStart = getEffectiveStart();
+        if (effStart > 0) {
+          if (Number(mediaEl.currentTime || 0) < effStart - 0.35 && !mediaEl.paused) {
+            seekToStartIfNeeded();
+            return;
+          }
+          if (mediaEl.dataset.rpClipSeekMuted === 'true' && Number(mediaEl.currentTime || 0) >= effStart - 0.25) {
+            mediaEl.muted = mediaEl.dataset.rpPrevMuted === 'true';
+            delete mediaEl.dataset.rpClipSeekMuted;
+            delete mediaEl.dataset.rpPrevMuted;
+          }
+        }
+        syncClipHud();
+        if (hasEnd && Number(mediaEl.currentTime || 0) >= safeEndSec - 0.08 && !clipEndedTriggered) {
           clipEndedTriggered = true;
-          mediaEl.pause();
-          try { mediaEl.currentTime = endSec; } catch (e) {}
+          try { mediaEl.pause(); } catch (e) {}
+          try { mediaEl.currentTime = safeEndSec; } catch (e) {}
           syncClipHud();
           if (typeof onClipComplete === 'function') {
             onClipComplete();
           } else if (typeof showToast === 'function') {
-            showToast(`⏹️ Reached configured clip end time (${window.formatMediaClipSec(endSec)}).`);
+            showToast(`⏹️ Reached configured clip end time (${window.formatMediaClipSec(safeEndSec)}).`);
           }
         }
       };
@@ -7120,17 +7183,28 @@ window.bindHtml5MediaClipBounds = function(mediaEl, startSec, endSec, onClipComp
       };
 
       mediaEl.addEventListener('loadedmetadata', onLoaded);
+      mediaEl.addEventListener('canplay', onCanPlay);
       mediaEl.addEventListener('play', onPlay);
+      mediaEl.addEventListener('playing', onPlaying);
+      mediaEl.addEventListener('seeked', onSeeked);
       mediaEl.addEventListener('timeupdate', onTimeUpdate);
       mediaEl.addEventListener('ended', onEnded);
-      mediaEl.dataset.clipStartSec = hasStart ? String(startSec) : '0';
-      mediaEl.dataset.clipEndSec = hasEnd ? String(endSec) : '';
-      if (mediaEl.readyState >= 1) seekToStartIfNeeded();
+      mediaEl.dataset.clipStartSec = hasStart ? String(safeStartSec) : '0';
+      mediaEl.dataset.clipEndSec = hasEnd ? String(safeEndSec) : '';
+      if (hasStart || getEffectiveStart() > 0) seekToStartIfNeeded();
       syncClipHud();
 
       mediaEl._cleanupClipBounds = () => {
+        if (mediaEl.dataset.rpClipSeekMuted === 'true') {
+          mediaEl.muted = mediaEl.dataset.rpPrevMuted === 'true';
+          delete mediaEl.dataset.rpClipSeekMuted;
+          delete mediaEl.dataset.rpPrevMuted;
+        }
         mediaEl.removeEventListener('loadedmetadata', onLoaded);
+        mediaEl.removeEventListener('canplay', onCanPlay);
         mediaEl.removeEventListener('play', onPlay);
+        mediaEl.removeEventListener('playing', onPlaying);
+        mediaEl.removeEventListener('seeked', onSeeked);
         mediaEl.removeEventListener('timeupdate', onTimeUpdate);
         mediaEl.removeEventListener('ended', onEnded);
       };
@@ -7153,8 +7227,8 @@ window.resolveMaterialMediaClipConfig = function(rawUrl, title, explicitItem) {
           try { extraMeta = JSON.parse(String(item.ExtraMetaJson)); } catch (e) {}
         }
       }
-      const rawStart = normalizeMediaClipTimeValue(extraMeta.MediaStartTime) || normalizeMediaClipTimeValue(item && item.MediaStartTime) || '';
-      const rawEnd = normalizeMediaClipTimeValue(extraMeta.MediaEndTime) || normalizeMediaClipTimeValue(item && item.MediaEndTime) || '';
+      const rawStart = normalizeMediaClipTimeValue(item && item.MediaStartTime) || normalizeMediaClipTimeValue(extraMeta.MediaStartTime) || '';
+      const rawEnd = normalizeMediaClipTimeValue(item && item.MediaEndTime) || normalizeMediaClipTimeValue(extraMeta.MediaEndTime) || '';
       const startSec = window.parseMediaClipTimeSec(rawStart);
       const endSec = window.parseMediaClipTimeSec(rawEnd);
       const rawTracks = (item && Array.isArray(item.MergedAudioTracks))
@@ -7174,11 +7248,13 @@ window.resolveMaterialMediaClipConfig = function(rawUrl, title, explicitItem) {
           endLabel: endSec !== null ? window.formatMediaClipSec(endSec) : ''
         });
       }
-      rawTracks.forEach((tr, idx) => {
+      rawTracks.forEach((tr) => {
         const u = String(tr && tr.url || '').trim();
         if (!u) return;
-        const tStart = window.parseMediaClipTimeSec(tr.startTime);
-        const tEnd = window.parseMediaClipTimeSec(tr.endTime);
+        const rawTStart = tr.startTime !== undefined && tr.startTime !== '' ? tr.startTime : tr.startSec;
+        const rawTEnd = tr.endTime !== undefined && tr.endTime !== '' ? tr.endTime : tr.endSec;
+        const tStart = window.parseMediaClipTimeSec(rawTStart);
+        const tEnd = window.parseMediaClipTimeSec(rawTEnd);
         tracks.push({
           title: String(tr.title || `Part ${tracks.length + 1}`).trim(),
           url: u,

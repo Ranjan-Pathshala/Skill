@@ -1804,7 +1804,7 @@ async function startServer(): Promise<void> {
   }
 
   const LIVE_TEST_REMINDER_STORE = new Map<string, LiveTestReminderRecord>();
-  const WEEKLY_ERROR_TREND_STORE = new Map<string, { updatedAt: string; updatedAtMs: number; entries: WeeklyErrorWordEntry[] }>();
+  const WEEKLY_ERROR_TREND_STORE = new Map<string, { updatedAt: string; updatedAtMs: number; entries: WeeklyErrorWordEntry[]; overallTopWords?: unknown[] }>();
   const MAX_REMINDER_RECORDS = 200;
   const MAX_TREND_USERS = 400;
 
@@ -1819,7 +1819,7 @@ async function startServer(): Promise<void> {
     for (let i = 0; i < raw.length && i < 200; i++) {
       const item = raw[i] as Record<string, unknown> | null;
       if (!item || typeof item !== 'object') continue;
-      const word = String(item.word ?? '').replace(/[^a-zA-Z0-9'\- ]/g, '').trim().slice(0, 48);
+      const word = String(item.word ?? '').replace(/[<>"]/g, '').replace(/[\u0000-\u001F\u007F]/g, '').trim().slice(0, 48);
       if (word.length < 2) continue;
       const key = word.toLowerCase();
       const countRaw = Number(item.weeklyCount ?? item.wrongCount ?? item.count ?? 1);
@@ -1981,37 +1981,65 @@ async function startServer(): Promise<void> {
     try {
       const userId = sanitizeShortText(req.header('x-rp-user-id') || req.query.userId || '', 80);
       const sessionToken = sanitizeShortText(req.header('x-rp-session-token') || '', 180);
+      const includeOverall = String(req.query.includeOverall ?? 'true').toLowerCase() !== 'false';
+      const bypassCache = String(req.query.refresh ?? '') === '1';
       if (!userId || !sessionToken || userId.toUpperCase() === 'GUEST') {
         res.status(401).json({ success: false, message: 'Authentication required.' });
         return;
       }
       const scopedKey = buildScopedUserKey(userId, sessionToken);
       const cached = WEEKLY_ERROR_TREND_STORE.get(scopedKey);
-      if (cached) {
+      if (!bypassCache && cached && (!includeOverall || Array.isArray(cached.overallTopWords)) && (Date.now() - cached.updatedAtMs) < 90000) {
         res.setHeader('Cache-Control', 'no-store');
-        res.json({ success: true, weeklyErrorTrend: { userId, ...cached } });
+        res.json({
+          success: true,
+          weeklyErrorTrend: { userId, ...cached },
+          overallTopWords: cached.overallTopWords || []
+        });
         return;
       }
       const gasRes = await forwardGasActionSafe('getWeeklyErrorTrend', {
         userId,
         authUserId: userId,
         authSessionToken: sessionToken,
+        includeOverall
       });
       if (gasRes && gasRes.success && gasRes.weeklyErrorTrend && typeof gasRes.weeklyErrorTrend === 'object') {
-        const trendObj = gasRes.weeklyErrorTrend as { updatedAt?: string; entries?: unknown };
+        const trendObj = gasRes.weeklyErrorTrend as { userId?: string; updatedAt?: string; entries?: unknown; overallTopWords?: unknown };
+        const returnedUid = String(trendObj.userId || '').trim().toLowerCase();
+        if (returnedUid && returnedUid !== userId.toLowerCase()) {
+          res.status(403).json({ success: false, message: 'User mismatch on weekly error trend.' });
+          return;
+        }
         const cleanEntries = sanitizeTrendEntries(trendObj.entries);
-        const snap = { updatedAt: String(trendObj.updatedAt || new Date().toISOString()), updatedAtMs: Date.now(), entries: cleanEntries };
+        const rawOverall = Array.isArray(gasRes.overallTopWords)
+          ? gasRes.overallTopWords
+          : (Array.isArray(trendObj.overallTopWords) ? trendObj.overallTopWords : []);
+        const snap = {
+          updatedAt: String(trendObj.updatedAt || new Date().toISOString()),
+          updatedAtMs: Date.now(),
+          entries: cleanEntries,
+          overallTopWords: rawOverall
+        };
         if (WEEKLY_ERROR_TREND_STORE.size >= MAX_TREND_USERS) {
           const oldest = WEEKLY_ERROR_TREND_STORE.keys().next().value;
           if (oldest) WEEKLY_ERROR_TREND_STORE.delete(oldest);
         }
         WEEKLY_ERROR_TREND_STORE.set(scopedKey, snap);
         res.setHeader('Cache-Control', 'no-store');
-        res.json({ success: true, weeklyErrorTrend: { userId, ...snap } });
+        res.json({
+          success: true,
+          weeklyErrorTrend: { userId, updatedAt: snap.updatedAt, entries: cleanEntries },
+          overallTopWords: rawOverall
+        });
         return;
       }
       res.setHeader('Cache-Control', 'no-store');
-      res.json({ success: true, weeklyErrorTrend: { userId, updatedAt: new Date().toISOString(), entries: [] } });
+      res.json({
+        success: true,
+        weeklyErrorTrend: { userId, updatedAt: new Date().toISOString(), entries: [] },
+        overallTopWords: []
+      });
     } catch {
       res.status(500).json({ success: false, message: 'Unable to fetch weekly error trend.' });
     }
@@ -2027,21 +2055,35 @@ async function startServer(): Promise<void> {
         return;
       }
       const entries = sanitizeTrendEntries(body.entries ?? body.words ?? []);
-      const snap = { updatedAt: new Date().toISOString(), updatedAtMs: Date.now(), entries };
+      const isStaffOrMonitor = body.isStaffOrMonitor === true;
       const scopedKey = buildScopedUserKey(userId, sessionToken);
+      const userPrefix = `${userId.toLowerCase().trim()}::`;
+      for (const existingKey of Array.from(WEEKLY_ERROR_TREND_STORE.keys())) {
+        if (existingKey.startsWith(userPrefix) && existingKey !== scopedKey) {
+          WEEKLY_ERROR_TREND_STORE.delete(existingKey);
+        }
+      }
+      const prevCached = WEEKLY_ERROR_TREND_STORE.get(scopedKey);
+      const snap = {
+        updatedAt: new Date().toISOString(),
+        updatedAtMs: Date.now(),
+        entries,
+        overallTopWords: prevCached?.overallTopWords
+      };
       if (WEEKLY_ERROR_TREND_STORE.size >= MAX_TREND_USERS) {
         const oldest = WEEKLY_ERROR_TREND_STORE.keys().next().value;
         if (oldest) WEEKLY_ERROR_TREND_STORE.delete(oldest);
       }
       WEEKLY_ERROR_TREND_STORE.set(scopedKey, snap);
 
-      // Fire-and-forget cloud persistence to Apps Script so response is instant and non-blocking
-      forwardGasActionSafe('saveWeeklyErrorTrend', {
+      // Forward cloud persistence directly to Apps Script so ScriptProperties matches immediately
+      await forwardGasActionSafe('saveWeeklyErrorTrend', {
         userId,
         authUserId: userId,
         authSessionToken: sessionToken,
+        isStaffOrMonitor,
         entries,
-      }).catch(() => {});
+      }).catch(() => null);
 
       res.setHeader('Cache-Control', 'no-store');
       res.json({ success: true, weeklyErrorTrend: { userId, ...snap } });

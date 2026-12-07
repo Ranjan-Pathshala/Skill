@@ -4779,15 +4779,15 @@ function handleGetDashboardData(payload) {
 
   var verifiedRole = String(payload._verifiedRole || 'user').toLowerCase().trim();
   var isStaffCaller = (verifiedRole === 'admin' || verifiedRole === 'superadmin');
-  var requestUserId = isStaffCaller
-    ? String(payload.userId || payload._verifiedUserId || '').trim()
-    : String(payload._verifiedUserId || '').trim();
+  var verifiedOwnUid = String(payload._verifiedUserId || '').trim();
+  var requestUserId = verifiedOwnUid || (isStaffCaller ? String(payload.userId || '').trim() : '');
   if (!isStaffCaller) {
     materials = materials.filter(function(m) { return isMaterialWithinScheduleWindow(m); });
   }
-  var userHistoryFull = requestUserId
-    ? allHistory.filter(function(h) { return String(h.UserID) === requestUserId; })
-    : (isStaffCaller ? allHistory.slice(-30) : []);
+  var effectiveOwnUid = verifiedOwnUid || requestUserId;
+  var userHistoryFull = effectiveOwnUid
+    ? allHistory.filter(function(h) { return String(h.UserID || '').trim() === effectiveOwnUid; })
+    : [];
   // Keep payload compact so dashboard always loads fast while retaining full transcripts for comparison reopen
   var userHistory = userHistoryFull.slice(-80).map(function(h) {
     var clone = projectLightweightHistoryRow(h);
@@ -15534,7 +15534,7 @@ function _normalizeWeeklyErrorTrendEntries_(rawEntries) {
   for (var i = 0; i < rawEntries.length && i < 200; i++) {
     var item = rawEntries[i];
     if (!item || typeof item !== 'object') continue;
-    var word = String(item.word || '').replace(/[^a-zA-Z0-9'\- ]/g, '').trim().slice(0, 48);
+    var word = String(item.word || '').replace(/[<>"]/g, '').replace(/[\u0000-\u001F\u007F]/g, '').trim().slice(0, 48);
     if (!word || word.length < 2) continue;
     var key = word.toLowerCase();
     var wrongCount = Math.max(1, Math.min(9999, parseInt(item.weeklyCount || item.wrongCount || item.count, 10) || 1));
@@ -15584,17 +15584,76 @@ function _normalizeWeeklyErrorTrendEntries_(rawEntries) {
   return out.slice(0, 80);
 }
 
+function _buildStaffAndMonitorUidSet_() {
+  var map = {};
+  try {
+    var usersList = getSheetData('USERS');
+    for (var ui = 0; ui < usersList.length; ui++) {
+      var uRow = usersList[ui];
+      if (!uRow) continue;
+      var rRole = String(uRow.Role || 'user').toLowerCase().trim();
+      var rEmail = String(uRow.Email || '').toLowerCase().trim();
+      var rIsMonFlag = String(uRow.IsMonitor || uRow.isMonitor || '').toLowerCase().trim();
+      var rMonBatches = String(uRow.MonitorBatches || uRow.monitorBatches || '').trim();
+      var hasMonCol = (rIsMonFlag === 'yes' || rIsMonFlag === 'true' || rIsMonFlag === '1' || (rMonBatches && rMonBatches !== '-' && rMonBatches !== '[]'));
+      var uPrefsMon = false;
+      if (!hasMonCol && rRole === 'user') {
+        try {
+          var rp = readUserSettingsFromRow(uRow, false);
+          if (rp && (rp.isMonitor === true || (Array.isArray(rp.monitorBatches) && rp.monitorBatches.length > 0))) {
+            uPrefsMon = true;
+          }
+        } catch (_rpErr) {}
+      }
+      if (isPrimarySuperadminEmail(rEmail) || rRole === 'admin' || rRole === 'superadmin' || rRole === 'monitor' || rRole === 'batch_monitor' || hasMonCol || uPrefsMon) {
+        var rUid = String(uRow.UserID || '').toLowerCase().trim();
+        if (rUid) map[rUid] = true;
+        if (rEmail && rEmail !== '-') map[rEmail] = true;
+      }
+    }
+  } catch (_uErr) {}
+  try {
+    var settingsRows = getSheetData('SETTINGS');
+    var monMap = parseBatchMonitorsSettings(settingsRows) || {};
+    var bKeys = Object.keys(monMap);
+    for (var bi = 0; bi < bKeys.length; bi++) {
+      var list = monMap[bKeys[bi]] || [];
+      for (var mi = 0; mi < list.length; mi++) {
+        var m = list[mi];
+        if (!m) continue;
+        var mUid = String(m.userId || m.UserID || '').toLowerCase().trim();
+        var mEmail = String(m.email || m.Email || '').toLowerCase().trim();
+        if (mUid) map[mUid] = true;
+        if (mEmail && mEmail !== '-') map[mEmail] = true;
+      }
+    }
+  } catch (_mErr) {}
+  return map;
+}
+
 function handleSaveWeeklyErrorTrend(payload) {
   payload = payload || {};
+  var verifiedUid = String(payload._verifiedUserId || '').trim();
+  if (!verifiedUid || verifiedUid === 'GUEST' || verifiedUid === 'ADMIN' || verifiedUid === 'SUPERADMIN') {
+    return { success: false, message: 'Verified authenticated session required to save weekly error trend.' };
+  }
   var actorRole = String(payload._verifiedRole || '').toLowerCase().trim();
   var isStaff = (actorRole === 'admin' || actorRole === 'superadmin');
-  var uid = String(isStaff ? (payload.userId || payload._verifiedUserId || '') : (payload._verifiedUserId || payload.userId || '')).trim();
-  if (!uid || uid === 'GUEST') {
-    return { success: false, message: 'Valid userId required to save weekly error trend.' };
-  }
+  var uid = verifiedUid;
+  var staffOrMonitorSet = _buildStaffAndMonitorUidSet_();
+  var uidLow = uid.toLowerCase();
+  var isStaffOrMonitorAcc = Boolean(
+    isStaff ||
+    actorRole === 'monitor' ||
+    actorRole === 'batch_monitor' ||
+    payload.isStaffOrMonitor === true ||
+    staffOrMonitorSet[uidLow]
+  );
   var entries = _normalizeWeeklyErrorTrendEntries_(payload.entries || payload.words || []);
   var summary = {
+    schemaVersion: 2,
     userId: uid,
+    isStaffOrMonitor: isStaffOrMonitorAcc,
     updatedAt: new Date().toISOString(),
     updatedAtMs: Date.now(),
     entries: entries
@@ -15602,7 +15661,7 @@ function handleSaveWeeklyErrorTrend(payload) {
   try {
     var props = PropertiesService.getScriptProperties();
     if (props) {
-      props.setProperty('RP_WEEKLY_ERR_V1::' + uid.toLowerCase(), JSON.stringify(summary));
+      props.setProperty('RP_WEEKLY_ERR_V1::' + uidLow, JSON.stringify(summary));
     }
   } catch (e) {}
   return {
@@ -15614,40 +15673,151 @@ function handleSaveWeeklyErrorTrend(payload) {
 
 function handleGetWeeklyErrorTrend(payload) {
   payload = payload || {};
+  var verifiedUid = String(payload._verifiedUserId || '').trim();
+  if (!verifiedUid || verifiedUid === 'GUEST' || verifiedUid === 'ADMIN' || verifiedUid === 'SUPERADMIN') {
+    return { success: false, message: 'Verified authenticated session required to load weekly error trend.' };
+  }
   var actorRole = String(payload._verifiedRole || '').toLowerCase().trim();
   var isStaff = (actorRole === 'admin' || actorRole === 'superadmin');
-  var uid = String(isStaff ? (payload.userId || payload._verifiedUserId || '') : (payload._verifiedUserId || payload.userId || '')).trim();
-  if (!uid || uid === 'GUEST') {
-    return { success: false, message: 'Valid userId required to load weekly error trend.' };
-  }
-  var saved = null;
+  // Strictly scope "My Repeated Mistakes" to the authenticated caller's own UserID
+  var uid = verifiedUid;
+  var uidLow = uid.toLowerCase();
+  var staffOrMonitorSet = _buildStaffAndMonitorUidSet_();
+  var isStaffOrMonitorAcc = Boolean(
+    isStaff ||
+    actorRole === 'monitor' ||
+    actorRole === 'batch_monitor' ||
+    staffOrMonitorSet[uidLow]
+  );
+
+  // Verify ground-truth personal activity in USER_WEAK_VAULT and TEST_HISTORY (non-CBT) for this exact UserID
+  var ownVaultRowsFromSheet = [];
+  var hasOwnVaultRows = false;
   try {
-    var props = PropertiesService.getScriptProperties();
-    var raw = props ? props.getProperty('RP_WEEKLY_ERR_V1::' + uid.toLowerCase()) : '';
-    if (raw) saved = JSON.parse(raw);
+    var sheetWeakRows = getSheetData('USER_WEAK_VAULT');
+    for (var wi = 0; wi < sheetWeakRows.length; wi++) {
+      var wr = sheetWeakRows[wi];
+      if (!wr) continue;
+      if (String(wr.UserID || '').toLowerCase().trim() === uidLow && wr.Word && String(wr.Word).trim() !== '-') {
+        hasOwnVaultRows = true;
+        var wWrong = parseInt(wr.MistakeCount || 1, 10) || 1;
+        var wCorrect = parseInt(wr.CorrectCount || 0, 10) || 0;
+        var wLast = (wr.LastSeenAt && wr.LastSeenAt !== '-') ? String(wr.LastSeenAt) : '';
+        ownVaultRowsFromSheet.push({
+          word: String(wr.Word),
+          typed: (wr.TypedWord && wr.TypedWord !== '-') ? String(wr.TypedWord) : 'Omitted',
+          count: wWrong,
+          wrongCount: wWrong,
+          correctCount: wCorrect,
+          category: (wr.Category && wr.Category !== '-') ? String(wr.Category) : 'General',
+          lastSeen: wLast,
+          lastSeenAt: wLast,
+          mastered: String(wr.Mastered || '').toLowerCase().trim() === 'yes',
+          ownerUserId: uidLow
+        });
+      }
+    }
+  } catch (_wvErr) {}
+
+  var hasOwnNonCbtHistory = false;
+  try {
+    var allHistRows = getSheetData('TEST_HISTORY');
+    for (var hi = 0; hi < allHistRows.length; hi++) {
+      var hr = allHistRows[hi];
+      if (!hr) continue;
+      if (String(hr.UserID || '').toLowerCase().trim() !== uidLow) continue;
+      var hrCbtFlag = String(hr.IsCbtExam || '').toLowerCase().trim();
+      var hrExamLow = String(hr.ExamName || '').toLowerCase();
+      if (hrCbtFlag === 'yes' || hrCbtFlag === 'true' || hrExamLow.indexOf('cbt') !== -1) continue;
+      hasOwnNonCbtHistory = true;
+      break;
+    }
+  } catch (_thErr) {}
+
+  var saved = null;
+  var props = null;
+  try {
+    props = PropertiesService.getScriptProperties();
+    var raw = props ? props.getProperty('RP_WEEKLY_ERR_V1::' + uidLow) : '';
+    if (raw) {
+      var parsedSaved = JSON.parse(raw);
+      var savedOwnerLow = String((parsedSaved && parsedSaved.userId) || '').toLowerCase().trim();
+      if (parsedSaved && savedOwnerLow && savedOwnerLow === uidLow) {
+        saved = parsedSaved;
+      }
+    }
   } catch (e) {}
 
-  if (!saved || !Array.isArray(saved.entries) || saved.entries.length === 0) {
-    try {
-      var cloud = readUserCloudStateRow(uid);
-      if (cloud && Array.isArray(cloud.weakOutlinesVault) && cloud.weakOutlinesVault.length > 0) {
+  // Never serve phantom/stale entries if account has zero personal weak-vault rows AND zero non-CBT tests
+  var savedSchemaVer = Number((saved && saved.schemaVersion) || 0);
+  var hasNoPersonalDataAnywhere = (!hasOwnVaultRows && !hasOwnNonCbtHistory);
+  if (hasNoPersonalDataAnywhere) {
+    if (saved && Array.isArray(saved.entries) && saved.entries.length > 0) {
+      try {
+        if (props) {
+          props.setProperty('RP_WEEKLY_ERR_V1::' + uidLow, JSON.stringify({
+            schemaVersion: 2,
+            userId: uid,
+            isStaffOrMonitor: isStaffOrMonitorAcc,
+            updatedAt: new Date().toISOString(),
+            updatedAtMs: Date.now(),
+            entries: []
+          }));
+        }
+      } catch (_wipeErr) {}
+    }
+    saved = {
+      schemaVersion: 2,
+      userId: uid,
+      isStaffOrMonitor: isStaffOrMonitorAcc,
+      updatedAt: new Date().toISOString(),
+      updatedAtMs: Date.now(),
+      entries: []
+    };
+  } else {
+    var hasExplicitEmptyV2 = Boolean(saved && savedSchemaVer >= 2 && Array.isArray(saved.entries) && saved.entries.length === 0 && !hasOwnVaultRows);
+    if (!hasExplicitEmptyV2 && (!saved || !Array.isArray(saved.entries) || saved.entries.length === 0)) {
+      if (ownVaultRowsFromSheet.length > 0) {
         saved = {
+          schemaVersion: 2,
           userId: uid,
+          isStaffOrMonitor: isStaffOrMonitorAcc,
           updatedAt: new Date().toISOString(),
           updatedAtMs: Date.now(),
-          entries: _normalizeWeeklyErrorTrendEntries_(cloud.weakOutlinesVault)
+          entries: _normalizeWeeklyErrorTrendEntries_(ownVaultRowsFromSheet)
         };
+      } else {
+        try {
+          var cloud = readUserCloudStateRow(uid);
+          if (cloud && Array.isArray(cloud.weakOutlinesVault) && cloud.weakOutlinesVault.length > 0) {
+            var ownVaultRows = cloud.weakOutlinesVault.filter(function(item) {
+              if (!item || typeof item !== 'object') return false;
+              var itemOwner = String(item.ownerUserId || '').toLowerCase().trim();
+              return itemOwner && itemOwner === uidLow;
+            });
+            if (ownVaultRows.length > 0) {
+              saved = {
+                schemaVersion: 2,
+                userId: uid,
+                isStaffOrMonitor: isStaffOrMonitorAcc,
+                updatedAt: new Date().toISOString(),
+                updatedAtMs: Date.now(),
+                entries: _normalizeWeeklyErrorTrendEntries_(ownVaultRows)
+              };
+            }
+          }
+        } catch (e2) {}
       }
-    } catch (e2) {}
+    }
   }
 
   var finalEntries = (saved && Array.isArray(saved.entries)) ? _normalizeWeeklyErrorTrendEntries_(saved.entries) : [];
 
-  // Aggregate anonymized overall repeated mistakes across all learners (zero PII exposed) (#11)
+  // Aggregate anonymized overall repeated mistakes across student learners ONLY (strictly exclude admin/superadmin/monitor accounts)
   var overallTopWords = [];
   if (payload.includeOverall !== false) {
     try {
-      var allProps = PropertiesService.getScriptProperties().getProperties() || {};
+      var allProps = (props || PropertiesService.getScriptProperties()).getProperties() || {};
       var wordAgg = {};
       var sevenDaysAgoMs = Date.now() - (7 * 86400000);
       var propKeys = Object.keys(allProps);
@@ -15655,17 +15825,22 @@ function handleGetWeeklyErrorTrend(payload) {
       for (var pk = 0; pk < propKeys.length && scanned < 350; pk++) {
         var key = propKeys[pk];
         if (key.indexOf('RP_WEEKLY_ERR_V1::') !== 0) continue;
+        var keyOwnerLow = key.slice('RP_WEEKLY_ERR_V1::'.length).toLowerCase().trim();
+        if (!keyOwnerLow || staffOrMonitorSet[keyOwnerLow]) continue;
         scanned++;
         var userRec = null;
         try { userRec = JSON.parse(allProps[key]); } catch (_pe) { continue; }
-        if (!userRec || !Array.isArray(userRec.entries)) continue;
+        if (!userRec || !Array.isArray(userRec.entries) || userRec.entries.length === 0) continue;
+        var recUidLow = String(userRec.userId || '').toLowerCase().trim();
+        if (!recUidLow || recUidLow !== keyOwnerLow) continue;
+        if (userRec.isStaffOrMonitor === true || staffOrMonitorSet[recUidLow]) continue;
         var seenInThisUser = {};
         for (var ei = 0; ei < userRec.entries.length; ei++) {
           var ent = userRec.entries[ei];
           if (!ent || !ent.word) continue;
           var wLow = String(ent.word).trim().toLowerCase();
           if (!wLow || wLow.length < 2) continue;
-          var cnt = Math.max(1, parseInt(ent.count || ent.mistakes || 1, 10) || 1);
+          var cnt = Math.max(1, parseInt(ent.weeklyCount || ent.wrongCount || ent.count || ent.mistakes || 1, 10) || 1);
           if (!wordAgg[wLow]) {
             wordAgg[wLow] = {
               word: String(ent.word).trim(),
@@ -15687,7 +15862,7 @@ function handleGetWeeklyErrorTrend(payload) {
             var sc = String(srcs[si] || '').toLowerCase().trim();
             if (sc === 'audio' || sc === 'pitman' || sc === 'typing') agg.sourcesMap[sc] = true;
           }
-          var seenMs = ent.lastSeenAt ? new Date(ent.lastSeenAt).getTime() : (userRec.updatedAtMs || 0);
+          var seenMs = Number(ent.lastMissedAtMs || 0) || (ent.lastSeenAt ? new Date(ent.lastSeenAt).getTime() : (userRec.updatedAtMs || 0));
           if (!isNaN(seenMs) && seenMs > agg.lastSeenAtMs) agg.lastSeenAtMs = seenMs;
           if (ent.withinLast7Days || (!isNaN(seenMs) && seenMs >= sevenDaysAgoMs)) agg.withinLast7Days = true;
         }
@@ -15715,10 +15890,11 @@ function handleGetWeeklyErrorTrend(payload) {
   return {
     success: true,
     weeklyErrorTrend: {
+      schemaVersion: 2,
       userId: uid,
+      isStaffOrMonitor: isStaffOrMonitorAcc,
       updatedAt: (saved && saved.updatedAt) || new Date().toISOString(),
-      entries: finalEntries,
-      overallTopWords: overallTopWords
+      entries: finalEntries
     },
     overallTopWords: overallTopWords
   };

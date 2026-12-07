@@ -727,6 +727,7 @@ function _openCbtSscInstructionsModal(found, testId, overrideLiveMinutes) {
       });
 
       beginBtn?.addEventListener('click', () => {
+        if (typeof window.requestExamNativeFullscreen === 'function') window.requestExamNativeFullscreen(false);
         const chosen = langPicker && langPicker.value === 'HI' ? 'HI' : 'EN';
         activeCbtLang = chosen;
         const headerLangSel = document.getElementById('cbt-lang-select');
@@ -741,6 +742,7 @@ export async function startCbtMockTest(testId, overrideLiveMinutes = null, _skip
       const tests = getAllAvailableCbtTests();
       const foundRaw = tests.find(t => t.id === testId || t.ID === testId) || tests[0];
       if (!foundRaw) return;
+      if (typeof window.requestExamNativeFullscreen === 'function') window.requestExamNativeFullscreen(false);
       const found = { ...foundRaw };
       // When launched from a Scheduled Live Test with an explicit Evaluation Rule, strictly enforce that rule's exact timer & scoring settings
       const activeLiveObj = window.activeScheduledLiveTestObj || null;

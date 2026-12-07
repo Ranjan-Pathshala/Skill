@@ -17,6 +17,7 @@ import { countMasterPassageStrokes, countMasterPassageWords, getThumbnailUrl, ge
 import { getActiveDictationAudioElement } from './weakVaultAndPlanner.js';
 import { extractHardWordsFromPassage, extractNonDirectoryWordsFromPassage } from '../utils/pitman.ts';
 import { buildProtectedMediaProxyUrl, extractGoogleDriveFileId, isGoogleDriveOrDocsUrl } from '../utils/mediaProxy.ts';
+import { computeNormalizedWordRangeTimeline, mapUnifiedOffsetToTrackTarget, normalizeTrackSegments } from '../utils/audioRangeTimeline.ts';
 
 const enterImmersiveFullscreenLock = (...args) => (typeof window.enterImmersiveFullscreenLock === 'function' ? window.enterImmersiveFullscreenLock(...args) : undefined);
 const exitImmersiveFullscreenLock = (...args) => (typeof window.exitImmersiveFullscreenLock === 'function' ? window.exitImmersiveFullscreenLock(...args) : undefined);
@@ -1868,7 +1869,9 @@ export function renderLiveTestsEverywhere() {
           }
           if (document.hidden) return;
           const modal = document.getElementById('active-test-modal');
-          if (modal && modal.style.display === 'flex') {
+          const lobbyModal = document.getElementById('live-batch-contest-lobby-modal');
+          const isModalBlocking = (modal && modal.style.display === 'flex') || (lobbyModal && lobbyModal.style.display === 'flex');
+          if (isModalBlocking) {
             if (floatToast && floatToast.style.display !== 'none') {
               floatToast.style.display = 'none';
             }
@@ -2257,6 +2260,9 @@ export async function launchScheduledLiveTest(liveTestId) {
         showToast('🛑 This Live Test window has already ended.');
         return;
       }
+      if (typeof window.requestExamNativeFullscreen === 'function') {
+        window.requestExamNativeFullscreen(false);
+      }
 
       const ltCat = normalizeLiveTestCategoryKey(lt.category || lt.type, lt) || 'typingtest';
       const allKnownMats = () => {
@@ -2273,7 +2279,7 @@ export async function launchScheduledLiveTest(liveTestId) {
           const matRes = await apiCall('getMaterials', { type: 'all', includeScheduled: true }, true);
           if (matRes && matRes.success && Array.isArray(matRes.materials) && matRes.materials.length > 0) {
             const byId = new Map();
-            [...(portalState.materialsData || []), ...matRes.materials].forEach(m => {
+            [...(portalState.materialsData || []), ...matRes.materials.map(m => normalizeMaterialRecord(m))].forEach(m => {
               if (m && (m.ID || m.id)) byId.set(String(m.ID || m.id), m);
             });
             portalState.materialsData = Array.from(byId.values());
@@ -2309,11 +2315,42 @@ export async function launchScheduledLiveTest(liveTestId) {
 
       const cloneMaterialWithOverrides = (origMat, catKind = 'typingtest') => {
         if (!origMat) return null;
-        const cloned = { ...origMat };
+        const cloned = normalizeMaterialRecord({ ...origMat });
         const normKind = normalizeLiveTestCategoryKey(catKind || origMat.Type, lt) || 'typingtest';
         if (lt.title) cloned.Title = lt.title;
         if (normKind === 'pitman' && ov.pitmanImageUrl && String(ov.pitmanImageUrl).trim()) {
           cloned.ThumbnailUrl = String(ov.pitmanImageUrl).trim();
+        }
+        if (normKind === 'audio') {
+          let extraObj = {};
+          if (cloned.ExtraMetaJson && cloned.ExtraMetaJson !== '-') {
+            if (typeof cloned.ExtraMetaJson === 'object') extraObj = { ...cloned.ExtraMetaJson };
+            else {
+              try { extraObj = JSON.parse(String(cloned.ExtraMetaJson)); } catch (_pe) {}
+            }
+          }
+          if (ov.mediaStartTime !== undefined && ov.mediaStartTime !== null && String(ov.mediaStartTime).trim() !== '') {
+            const normS = normalizeMediaClipTimeValue(ov.mediaStartTime);
+            cloned.MediaStartTime = normS;
+            extraObj.MediaStartTime = normS;
+          }
+          if (ov.mediaEndTime !== undefined && ov.mediaEndTime !== null && String(ov.mediaEndTime).trim() !== '') {
+            const normE = normalizeMediaClipTimeValue(ov.mediaEndTime);
+            cloned.MediaEndTime = normE;
+            extraObj.MediaEndTime = normE;
+          }
+          if (Array.isArray(ov.mergedAudioTracks) && ov.mergedAudioTracks.length > 0) {
+            const normMerged = ov.mergedAudioTracks.map(tr => ({
+              ...tr,
+              startTime: normalizeMediaClipTimeValue(tr && (tr.startTime ?? tr.startSec)),
+              endTime: normalizeMediaClipTimeValue(tr && (tr.endTime ?? tr.endSec))
+            }));
+            cloned.MergedAudioTracks = normMerged;
+            extraObj.MergedAudioTracks = normMerged;
+          }
+          if (Object.keys(extraObj).length > 0) {
+            cloned.ExtraMetaJson = JSON.stringify(extraObj);
+          }
         }
         const extractedOrig = _extractLiveMaterialDetails(cloned, normKind);
         const effectiveBasePassage = (ov.passageText && String(ov.passageText).trim())
@@ -2339,6 +2376,10 @@ export async function launchScheduledLiveTest(liveTestId) {
         return cloned;
       };
 
+      const clearStuckLiveTestState = () => {
+        window.activeScheduledLiveTestObj = null;
+        window.activeScheduledLiveTestEndTime = null;
+      };
       window.activeScheduledLiveTestObj = { ...lt, category: ltCat, type: ltCat, _resolvedEvalRuleKey: resolvedRuleKey, _clonedRule: clonedRule };
       window.activeScheduledLiveTestEndTime = eMs;
       const matsPool = allKnownMats();
@@ -2351,6 +2392,7 @@ export async function launchScheduledLiveTest(liveTestId) {
         if (targetCbt) {
           startCbtMockTest(targetCbt.ID || targetCbt.id, resolvedRuleKey || null);
         } else {
+          clearStuckLiveTestState();
           showToast('No CBT exam material has been uploaded for this live test yet.', 'warning');
         }
       } else if (ltCat === 'pitman') {
@@ -2362,6 +2404,7 @@ export async function launchScheduledLiveTest(liveTestId) {
           foundPitman = { ID: lt.materialId || lt.id, Type: 'pitman', Title: lt.title, ContentOrUrl: ov.passageText, ThumbnailUrl: ov.pitmanImageUrl || '', AccessLevel: 'public' };
         }
         if (!foundPitman) {
+          clearStuckLiveTestState();
           showToast('No Pitman Book exercise has been uploaded for this live test yet. Please upload a Pitman exercise first.', 'warning');
           return;
         }
@@ -2369,6 +2412,7 @@ export async function launchScheduledLiveTest(liveTestId) {
           window.currentExamRules = clonedRule;
           startPitmanTest(cloneMaterialWithOverrides(foundPitman, 'pitman'), resolvedRuleKey);
         } else {
+          clearStuckLiveTestState();
           showToast('No evaluation rule is configured for this Live Pitman Test yet.', 'warning');
         }
       } else if (ltCat === 'audio') {
@@ -2380,6 +2424,7 @@ export async function launchScheduledLiveTest(liveTestId) {
           foundAudio = { ID: lt.materialId || lt.id, Type: 'audio', Title: lt.title, ContentOrUrl: '', ThumbnailUrl: ov.passageText, AccessLevel: 'public' };
         }
         if (!foundAudio) {
+          clearStuckLiveTestState();
           showToast('No audio dictation material has been uploaded for this live test yet.', 'warning');
           return;
         }
@@ -2394,6 +2439,7 @@ export async function launchScheduledLiveTest(liveTestId) {
           foundPassage = { ID: lt.materialId || lt.id, Type: 'typingtest', Title: lt.title, ContentOrUrl: ov.passageText, AccessLevel: 'public' };
         }
         if (!foundPassage) {
+          clearStuckLiveTestState();
           showToast('No typing passage has been uploaded for this live test yet.', 'warning');
           return;
         }
@@ -2408,6 +2454,11 @@ export async function launchScheduledLiveTest(liveTestId) {
 if (window._liveTestsRefreshIntervalId) clearInterval(window._liveTestsRefreshIntervalId);
 
 window._liveTestsRefreshIntervalId = setInterval(() => {
+      const lobbyModal = document.getElementById('live-batch-contest-lobby-modal');
+      const examModal = document.getElementById('active-test-modal');
+      if ((lobbyModal && lobbyModal.style.display === 'flex') || (examModal && examModal.style.display === 'flex')) {
+        return;
+      }
       if (portalState.currentUser && !document.hidden && !window._rpLiveTestSecondTicker && ['dashboard', 'livetests', 'admin'].includes(portalState.activeTab)) {
         renderLiveTestsEverywhere();
       }
@@ -2454,6 +2505,9 @@ export function openReferenceVideoModal(rawUrl, title) {
 
       if (titleElem) titleElem.innerText = (cleanTitle || 'Reference Video') + clipLabelText;
       if (!modal || !viewport) return;
+      if (typeof window.requestExamNativeFullscreen === 'function') {
+        window.requestExamNativeFullscreen(false);
+      }
 
       let url = cleanRawUrl;
       let mediaHtml = '';
@@ -2962,9 +3016,11 @@ export function setAudioSpeed(rate, btn, wpmLabel = null) {
       const baseWpm = (window.isAudioSpeedSyncedWithWpm !== false && window.detectedSourceAudioBaseWpm) ? window.detectedSourceAudioBaseWpm : 80;
       const computedWpm = wpmLabel || Math.max(40, Math.min(250, Math.round((Number(rate) || 1.0) * baseWpm)));
       currentDictationWpm = computedWpm;
+      const surgeDelta = window.isVariableSpeedDictationEnabled ? (Number(window._activeSurgeWpmDelta) || 0) : 0;
+      const effectiveWpm = Math.max(40, Math.min(250, computedWpm + surgeDelta));
       const effectiveRate = window.isAudioSpeedSyncedWithWpm !== false
-        ? Math.max(0.35, Math.min(3.5, Number((computedWpm / baseWpm).toFixed(4))))
-        : Math.max(0.35, Math.min(3.5, Number(rate) || 1.0));
+        ? Math.max(0.5, Math.min(2.0, Number((effectiveWpm / baseWpm).toFixed(4))))
+        : Math.max(0.5, Math.min(2.0, Number(rate) || 1.0));
 
       // 1. Direct HTML5 audio players with Pitch Preservation for natural shorthand dictation voice
       const audioIds = ['universal-audio-player', 'active-audio-exam-player', 'stenoshala-dictation-audio'];
@@ -2977,7 +3033,7 @@ export function setAudioSpeed(rate, btn, wpmLabel = null) {
             if ('webkitPreservesPitch' in audioElem) audioElem.webkitPreservesPitch = true;
             audioElem.playbackRate = effectiveRate;
           } catch (e) {
-            audioElem.playbackRate = Math.max(0.5, Math.min(2.0, effectiveRate));
+            try { audioElem.playbackRate = Math.max(0.65, Math.min(1.75, effectiveRate)); } catch (_e2) {}
           }
         }
       });
@@ -3097,6 +3153,7 @@ export function openEmbeddedImageModal(imgUrl, title, accessLevel = 'public', ta
       initImageDragAndPan();
 
       if (modal) modal.style.display = 'flex';
+      if (typeof window.requestExamNativeFullscreen === 'function') window.requestExamNativeFullscreen(false);
       enterImmersiveFullscreenLock('image-modal');
       renderGlobalWatermark();
     }
@@ -3355,6 +3412,9 @@ function _detectImageMagicBytes(arr) {
     }
 
 export async function openPdfModal(pdfUrl, title, accessLevel = 'public', targetBatch = '') {
+      if (typeof window.requestExamNativeFullscreen === 'function') {
+        window.requestExamNativeFullscreen(false);
+      }
       abortActivePdfLoading();
       const mySessionId = _rpPdfOpenSessionId;
 
@@ -4235,6 +4295,12 @@ export function cancelStenoTest() {
         }
         portalState.isTypingTimerStarted = false;
         portalState.isTestPaused = false;
+        if (portalState.variableSpeedIntervalId) {
+          clearInterval(portalState.variableSpeedIntervalId);
+          portalState.variableSpeedIntervalId = null;
+        }
+        window.isVariableSpeedDictationEnabled = false;
+        window._activeSurgeWpmDelta = 0;
 
         stopAllPortalAudioAndMediaPlayback();
         if (typeof toggleMobileExamFocusMode === 'function') toggleMobileExamFocusMode(false);
@@ -4281,12 +4347,12 @@ export function togglePauseStenoTest() {
       const audioElem = document.getElementById('active-bg-audio') || document.getElementById('stenoshala-dictation-audio');
 
       if (portalState.isTestPaused) {
-        if (pauseBtn) pauseBtn.innerHTML = '<i class="fa-solid fa-play"></i> Resume Test';
+        if (pauseBtn) pauseBtn.innerHTML = '<i class="fa-solid fa-play"></i> Resume';
         if (audioElem) audioElem.pause();
         updateLiveTypingStatusBar('Paused');
         showToast('Test paused.');
       } else {
-        if (pauseBtn) pauseBtn.innerHTML = '<i class="fa-solid fa-pause"></i> Pause Test';
+        if (pauseBtn) pauseBtn.innerHTML = '<i class="fa-solid fa-pause"></i> Pause';
         if (audioElem) audioElem.play().catch(() => {});
         updateLiveTypingStatusBar('Typing Active');
         showToast('Test resumed.');
@@ -4995,48 +5061,153 @@ function _buildSpokenWordCumulativeWeights(wordsList) {
       return cum;
     }
 
+function _getUnifiedDictationQueueAndDurations(audioElArg) {
+      const audioEl = audioElArg || document.getElementById('stenoshala-dictation-audio');
+      const ytIframe = document.getElementById('stenoshala-youtube-audio');
+      const rawQueue = Array.isArray(window.activeDictationTrackQueue) ? window.activeDictationTrackQueue : [];
+      const b = _getActiveAudioBoundsForBar(audioEl);
+      const tracks = rawQueue.length > 0
+        ? rawQueue.map(tr => ({
+            startSec: (tr && tr.startSec !== null && tr.startSec !== undefined) ? Number(tr.startSec) : 0,
+            endSec: (tr && tr.endSec !== null && tr.endSec !== undefined && tr.endSec > 0) ? Number(tr.endSec) : null
+          }))
+        : [{
+            startSec: b.startSec || 0,
+            endSec: (b.effectiveEnd !== null && isFinite(b.effectiveEnd)) ? b.effectiveEnd : null
+          }];
+      const activeIdx = Math.max(0, Math.min(tracks.length - 1, Number(window.activeDictationTrackIndex || 0)));
+
+      if (!Array.isArray(window.__rpMergedTrackRawDurations) || window.__rpMergedTrackRawDurations.length !== tracks.length) {
+        window.__rpMergedTrackRawDurations = tracks.map(() => null);
+      }
+      if (audioEl && isFinite(audioEl.duration) && audioEl.duration > 0.4) {
+        window.__rpMergedTrackRawDurations[activeIdx] = audioEl.duration;
+      } else if (ytIframe && window.__rpDictationVirtualProgress && window.__rpDictationVirtualProgress.ytDurationSec > 0.5) {
+        window.__rpMergedTrackRawDurations[activeIdx] = window.__rpDictationVirtualProgress.ytDurationSec;
+      }
+
+      const masterWords = (typeof _getActiveMasterWordsList === 'function') ? _getActiveMasterWordsList() : [];
+      const totalWords = masterWords.length;
+      const sourceWpm = Math.max(40, Math.min(240, Number(window.detectedSourceAudioBaseWpm || currentDictationWpm || 80)));
+      const estTotal = Math.max(5, totalWords > 0 ? (totalWords / sourceWpm) * 60 : 60);
+
+      const summary = normalizeTrackSegments(tracks, window.__rpMergedTrackRawDurations, estTotal);
+      window.__rpMergedTrackDurations = summary.segments.map(seg => seg.clipDurationSec);
+      return { ...summary, tracks, activeIdx, sourceWpm, totalWords, masterWords, estTotal };
+    }
+
 function _computeWordRangeAudioWindow(audioEl, fromW, toW, totalWords) {
       if (!totalWords || totalWords <= 0) return null;
-      const safeFrom = Math.max(1, Math.min(totalWords, Number(fromW) || 1));
-      const safeTo = Math.max(safeFrom, Math.min(totalWords, Number(toW) || totalWords));
-      const b = _getActiveAudioBoundsForBar(audioEl);
-      const baseStart = b.baseStart || 0;
-      const masterWords = (typeof _getActiveMasterWordsList === 'function') ? _getActiveMasterWordsList() : [];
-      let startFrac = (safeFrom - 1) / totalWords;
-      let endFrac = safeTo / totalWords;
-      if (masterWords.length >= totalWords && totalWords > 1) {
-        const cum = _buildSpokenWordCumulativeWeights(masterWords.slice(0, totalWords));
-        const totalWeight = cum[totalWords] || 1;
-        startFrac = cum[safeFrom - 1] / totalWeight;
-        endFrac = cum[safeTo] / totalWeight;
-      }
-      const sourceWpm = Math.max(40, Math.min(240, Number(window.detectedSourceAudioBaseWpm || currentDictationWpm || 80)));
-      const hasRealDur = Boolean(audioEl && isFinite(audioEl.duration) && audioEl.duration > 0.5);
-      if (!hasRealDur) {
-        const estBaseDur = Math.max(5, (totalWords / sourceWpm) * 60);
-        const startSec = baseStart + startFrac * estBaseDur;
-        const endSec = baseStart + endFrac * estBaseDur;
-        return { baseStart, baseEnd: baseStart + estBaseDur, baseDur: estBaseDur, startSec, endSec, safeFrom, safeTo, isEstimated: true };
-      }
-      const baseEnd = (b.baseEnd !== null && isFinite(b.baseEnd) && b.baseEnd > baseStart) ? b.baseEnd : audioEl.duration;
-      const baseDur = Math.max(0.5, baseEnd - baseStart);
+      const uni = _getUnifiedDictationQueueAndDurations(audioEl);
+      const cw = (uni.masterWords.length >= totalWords && totalWords > 1)
+        ? _buildSpokenWordCumulativeWeights(uni.masterWords.slice(0, totalWords))
+        : null;
+      const res = computeNormalizedWordRangeTimeline({
+        tracks: uni.tracks,
+        knownRawDurations: window.__rpMergedTrackRawDurations,
+        estimatedTotalSec: uni.estTotal,
+        fromWord: fromW,
+        toWord: toW,
+        totalWords,
+        cumWeights: cw,
+        sourceWpm: uni.sourceWpm
+      });
+      const firstSeg = res.segments[0] || { rawStartSec: 0, rawEndSec: null };
+      const lastSeg = res.segments[res.segments.length - 1] || firstSeg;
+      return {
+        ...res,
+        baseStart: firstSeg.rawStartSec,
+        baseEnd: lastSeg.rawEndSec !== null ? lastSeg.rawEndSec : (lastSeg.rawStartSec + lastSeg.clipDurationSec),
+        baseDur: res.totalUnifiedSec,
+        startSec: res.startAbsSec,
+        endSec: res.stopAbsSec,
+        isEstimated: !res.allDurationsKnown
+      };
+    }
 
-      // Estimate intro/outro dead-air or "Ready, Start..." lead-in using known source WPM when audio runs longer than spoken body
-      const expectedSpokenDur = (totalWords / sourceWpm) * 60;
-      const excessDur = Math.max(0, baseDur - expectedSpokenDur);
-      let introPad = Math.min(0.45, baseDur * 0.005);
-      let outroPad = Math.min(0.45, baseDur * 0.005);
-      if (excessDur > 1.2 && excessDur < baseDur * 0.25) {
-        introPad = Math.min(Math.min(8.5, baseDur * 0.09), Math.max(0.45, excessDur * 0.62));
-        outroPad = Math.min(Math.min(5.0, baseDur * 0.05), Math.max(0.35, excessDur * 0.38));
+function _probeAllMergedTrackDurations() {
+      try {
+        const queue = Array.isArray(window.activeDictationTrackQueue) ? window.activeDictationTrackQueue : [];
+        if (!queue.length) return;
+        if (!Array.isArray(window.__rpMergedTrackRawDurations) || window.__rpMergedTrackRawDurations.length !== queue.length) {
+          window.__rpMergedTrackRawDurations = queue.map(() => null);
+        }
+        queue.forEach((tr, idx) => {
+          if (!tr || !tr.url) return;
+          if (tr.startSec !== null && tr.endSec !== null && tr.endSec > tr.startSec) return;
+          if (window.__rpMergedTrackRawDurations[idx] && window.__rpMergedTrackRawDurations[idx] > 0.5) return;
+          if (tr._durProbed) return;
+          tr._durProbed = true;
+          const mInfo = classifyAndConvertVoiceMediaUrl(tr.url);
+          if (mInfo.isYouTube && mInfo.ytVideoId && typeof probeYouTubeVideoDuration === 'function') {
+            probeYouTubeVideoDuration(mInfo.ytVideoId, (dur) => {
+              if (dur && isFinite(dur) && dur > 0.5) {
+                window.__rpMergedTrackRawDurations[idx] = dur;
+                _syncWordPauseStateToUnifiedWindow();
+                if (typeof window.updateDictationClipDurationDisplay === 'function') window.updateDictationClipDurationDisplay();
+              }
+            });
+          } else if (mInfo.isDrive) {
+            const match = String(tr.url).match(/\/d\/([a-zA-Z0-9_-]+)/) || String(tr.url).match(/[?&]id=([a-zA-Z0-9_-]+)/);
+            if (match && match[1] && typeof apiCall === 'function') {
+              apiCall('getDriveFileBase64', { fileId: match[1] }, true)
+                .then(res => {
+                  if (res && res.success && res.dataUrl) {
+                    tr._cachedDataUrl = res.dataUrl;
+                    const probe = new Audio();
+                    probe.preload = 'metadata';
+                    probe.src = res.dataUrl;
+                    probe.addEventListener('loadedmetadata', () => {
+                      if (isFinite(probe.duration) && probe.duration > 0.5) {
+                        window.__rpMergedTrackRawDurations[idx] = probe.duration;
+                        _syncWordPauseStateToUnifiedWindow();
+                        if (typeof window.updateDictationClipDurationDisplay === 'function') window.updateDictationClipDurationDisplay();
+                      }
+                    }, { once: true });
+                  }
+                })
+                .catch(() => {});
+            }
+          } else if (mInfo.streamUrl && idx > 0) {
+            const warm = new Audio();
+            warm.preload = 'auto';
+            warm.src = mInfo.streamUrl;
+            warm.addEventListener('loadedmetadata', () => {
+              if (isFinite(warm.duration) && warm.duration > 0.5) {
+                window.__rpMergedTrackRawDurations[idx] = warm.duration;
+                _syncWordPauseStateToUnifiedWindow();
+                if (typeof window.updateDictationClipDurationDisplay === 'function') window.updateDictationClipDurationDisplay();
+              }
+            }, { once: true });
+            try { warm.load(); } catch (_wlErr) {}
+            window.__rpPrebufferedTrackAudios = window.__rpPrebufferedTrackAudios || [];
+            window.__rpPrebufferedTrackAudios.push(warm);
+          }
+        });
+      } catch (_probeErr) {}
+    }
+
+function _syncWordPauseStateToUnifiedWindow() {
+      const st = window.__rpWordPauseState;
+      if (!st) return null;
+      const total = _getActiveMasterWordsList().length;
+      if (total <= 0) return null;
+      const fromW = Math.max(1, Number(st.fromWord || 1));
+      const toW = st.toWord > 0 ? Math.min(total, st.toWord) : total;
+      const isPartial = fromW > 1 || toW < total;
+      const win = _computeWordRangeAudioWindow(document.getElementById('stenoshala-dictation-audio'), fromW, toW, total);
+      if (win) {
+        st.startTrackIdx = win.startTrackIdx;
+        st.startRelSec = win.startRelSec;
+        st.startAtSec = win.startAbsSec;
+        st.stopTrackIdx = win.stopTrackIdx;
+        st.stopRelSec = win.stopRelSec;
+        st.stopAtSec = isPartial ? win.stopAbsSec : null;
+        st.unifiedStartSec = win.unifiedStartSec;
+        st.unifiedStopSec = win.unifiedStopSec;
+        st.totalUnifiedSec = win.totalUnifiedSec;
       }
-      const usableDur = Math.max(0.5, baseDur - introPad - outroPad);
-      const rawStart = baseStart + introPad + startFrac * usableDur;
-      const rawEnd = baseStart + introPad + endFrac * usableDur;
-      // Gentle pre-roll & post-roll prevent clipping the opening or closing syllable of the selected range
-      const startSec = safeFrom <= 1 ? baseStart : Math.max(baseStart, rawStart - 0.30);
-      const endSec = safeTo >= totalWords ? baseEnd : Math.min(baseEnd, rawEnd + 0.50);
-      return { baseStart, baseEnd, baseDur, startSec, endSec, safeFrom, safeTo, isEstimated: false };
+      return win;
     }
 
 function _getWordControlBounds() {
@@ -5114,7 +5285,7 @@ function startWordPauseYouTubeTimer() {
         ? st.targetWords
         : (bounds.hasRangeRestriction ? Math.max(1, bounds.toW - bounds.fromW + 1) : 0);
       if (!st || chunkWords <= 0) return;
-      st.wordsElapsed = 0;
+      st.wordsElapsed = st.wordsElapsed || 0;
       st.pausedAtLimit = false;
       updateDictationWordPauseStatusUI();
       st.ytTimer = setInterval(() => {
@@ -5122,6 +5293,7 @@ function startWordPauseYouTubeTimer() {
           stopWordPauseYouTubeTimer();
           return;
         }
+        // When YouTube reports live position & exact unified window is known, rely on updateDictationClipDurationDisplay's exact position check once it passes stopTrackIdx/stopAbsSec
         const activeWpm = Math.max(40, Math.min(250, Number(currentDictationWpm || 80)));
         st.wordsElapsed += (0.25 * activeWpm) / 60;
         if (st.wordsElapsed >= chunkWords) {
@@ -5131,7 +5303,9 @@ function startWordPauseYouTubeTimer() {
           playOrVerifyStenoshalaDictationAudio('pause');
           const endW = st.toWord || chunkWords;
           updateDictationWordPauseStatusUI(`⏸ Paused at Word ${endW} — click Play for next`, true);
-          if (typeof showToast === 'function') showToast(`⏸️ Auto-paused at Word ${endW}. Click Play to continue.`);
+          if (typeof showToast === 'function' && !window.activeScheduledLiveTestObj) {
+            showToast(`⏸️ Auto-paused at Word ${endW}. Click Play to continue.`);
+          }
         } else {
           updateDictationWordPauseStatusUI();
         }
@@ -5151,16 +5325,38 @@ function bindWordPauseToHtml5Audio(audioEl) {
         if (isPartial && total > 0) {
           const win = _computeWordRangeAudioWindow(audioEl, fromW, toW, total);
           if (win) {
-            st.startAtSec = win.startSec;
-            st.stopAtSec = win.endSec;
-            const pendingSec = audioEl.dataset.pendingWordRangeSeekSec ? Number(audioEl.dataset.pendingWordRangeSeekSec) : win.startSec;
-            const targetStart = isFinite(pendingSec) && pendingSec > 0.2 ? Math.max(win.startSec, pendingSec) : win.startSec;
-            if (forceIfBeforeStart && targetStart > 0.2 && audioEl.readyState >= 1 && (audioEl.currentTime < targetStart - 0.6 || audioEl.currentTime > win.endSec + 0.5)) {
-              try { audioEl.currentTime = targetStart; } catch (_seekErr) {}
-            } else if (audioEl.dataset.rpSeekMuted === 'true' && audioEl.currentTime >= targetStart - 0.65) {
-              audioEl.muted = false;
-              delete audioEl.dataset.rpSeekMuted;
-              delete audioEl.dataset.pendingWordRangeSeekSec;
+            const curTrackIdx = Number(window.activeDictationTrackIndex || 0);
+            st.startTrackIdx = win.startTrackIdx;
+            st.startRelSec = win.startRelSec;
+            st.startAtSec = win.startAbsSec;
+            st.stopTrackIdx = win.stopTrackIdx;
+            st.stopRelSec = win.stopRelSec;
+            st.stopAtSec = win.stopAbsSec;
+            st.unifiedStartSec = win.unifiedStartSec;
+            st.unifiedStopSec = win.unifiedStopSec;
+            st.totalUnifiedSec = win.totalUnifiedSec;
+
+            if (curTrackIdx === win.startTrackIdx) {
+              const pendingSec = audioEl.dataset.pendingWordRangeSeekSec ? Number(audioEl.dataset.pendingWordRangeSeekSec) : win.startAbsSec;
+              const targetStart = isFinite(pendingSec) && pendingSec > 0.2 ? Math.max(win.startAbsSec, pendingSec) : win.startAbsSec;
+              const maxAllowedOnStartTrack = (curTrackIdx === win.stopTrackIdx)
+                ? (win.stopAbsSec + 0.5)
+                : ((win.segments[curTrackIdx] && win.segments[curTrackIdx].rawEndSec) || Infinity);
+              if (forceIfBeforeStart && targetStart > 0.2 && audioEl.readyState >= 1 && (audioEl.currentTime < targetStart - 0.6 || audioEl.currentTime > maxAllowedOnStartTrack)) {
+                try { audioEl.currentTime = targetStart; } catch (_seekErr) {}
+              } else if (audioEl.dataset.rpSeekMuted === 'true' && audioEl.currentTime >= targetStart - 0.65) {
+                audioEl.muted = false;
+                delete audioEl.dataset.rpSeekMuted;
+                delete audioEl.dataset.pendingWordRangeSeekSec;
+              }
+            } else if (audioEl.dataset.rpSeekMuted === 'true') {
+              const curSeg = win.segments[curTrackIdx];
+              const trMin = curSeg ? curSeg.rawStartSec : 0;
+              if (audioEl.currentTime >= trMin - 0.35) {
+                audioEl.muted = false;
+                delete audioEl.dataset.rpSeekMuted;
+                delete audioEl.dataset.pendingWordRangeSeekSec;
+              }
             }
             st.lastAudioTime = audioEl.currentTime;
           }
@@ -5192,6 +5388,7 @@ function bindWordPauseToHtml5Audio(audioEl) {
         const st = window.__rpWordPauseState;
         if (!st || audioEl.paused) return;
         let cur = audioEl.currentTime;
+        const curTrackIdx = Number(window.activeDictationTrackIndex || 0);
 
         // Re-compute window if duration just became available and enforce startAtSec before playing from 00:00
         if (st.fromWord > 1 && (st.startAtSec === null || !isFinite(st.startAtSec))) {
@@ -5199,12 +5396,14 @@ function bindWordPauseToHtml5Audio(audioEl) {
           cur = audioEl.currentTime;
         }
         const pendingTarget = audioEl.dataset.pendingWordRangeSeekSec ? Number(audioEl.dataset.pendingWordRangeSeekSec) : null;
-        const minStart = (pendingTarget !== null && isFinite(pendingTarget) && pendingTarget > 0.4)
-          ? pendingTarget
-          : ((st.startAtSec !== null && isFinite(st.startAtSec) && st.startAtSec > 0.4) ? st.startAtSec : 0);
-        if (minStart > 0.4 && cur < minStart - 0.65) {
-          try { audioEl.currentTime = minStart; } catch (_e) {}
-          return;
+        if (curTrackIdx === Number(st.startTrackIdx || 0)) {
+          const minStart = (pendingTarget !== null && isFinite(pendingTarget) && pendingTarget > 0.4)
+            ? pendingTarget
+            : ((st.startAtSec !== null && isFinite(st.startAtSec) && st.startAtSec > 0.4) ? st.startAtSec : 0);
+          if (minStart > 0.4 && cur < minStart - 0.65) {
+            try { audioEl.currentTime = minStart; } catch (_e) {}
+            return;
+          }
         }
         if (audioEl.dataset.rpSeekMuted === 'true') {
           audioEl.muted = false;
@@ -5212,19 +5411,24 @@ function bindWordPauseToHtml5Audio(audioEl) {
           delete audioEl.dataset.pendingWordRangeSeekSec;
         }
 
-        // Path A: Exact passage-to-audio timestamp stop (used whenever passage text + audio duration exist)
+        // Path A: Exact unified passage-to-audio timestamp stop (supports multi-track & cropped ranges!)
         if (st.stopAtSec !== null && isFinite(st.stopAtSec) && st.stopAtSec > 0) {
-          const startRef = (st.startAtSec !== null && isFinite(st.startAtSec)) ? st.startAtSec : 0;
-          const segDur = Math.max(0.25, st.stopAtSec - startRef);
+          const stopIdx = (st.stopTrackIdx !== undefined && st.stopTrackIdx !== null) ? Number(st.stopTrackIdx) : 0;
+          const total = _getActiveMasterWordsList().length;
+          const uni = _getUnifiedDictationQueueAndDurations(audioEl);
+          const curSeg = uni.segments[curTrackIdx] || { rawStartSec: 0, unifiedStartSec: 0 };
+          const curRelInTrack = Math.max(0, cur - curSeg.rawStartSec);
+          const curUnifiedPos = curSeg.unifiedStartSec + curRelInTrack;
+          const uniStart = isFinite(st.unifiedStartSec) ? Number(st.unifiedStartSec) : 0;
+          const uniStop = isFinite(st.unifiedStopSec) ? Number(st.unifiedStopSec) : Math.max(uniStart + 0.5, curUnifiedPos);
           const spanWords = Math.max(1, (st.toWord || st.targetWords || 1) - (st.fromWord || 1) + 1);
-          const progressFrac = Math.max(0, Math.min(1, (cur - startRef) / segDur));
+          const progressFrac = Math.max(0, Math.min(1, (curUnifiedPos - uniStart) / Math.max(0.25, uniStop - uniStart)));
           st.wordsElapsed = progressFrac * spanWords;
 
-          if (cur >= st.stopAtSec) {
+          if (curTrackIdx === stopIdx && cur >= st.stopAtSec) {
             st.wordsElapsed = spanWords;
             st.pausedAtLimit = true;
             try { audioEl.pause(); } catch (e) {}
-            const total = _getActiveMasterWordsList().length;
             const nextStep = st.targetWords > 0 ? st.targetWords : spanWords;
             const hasMore = total > 0 && st.toWord > 0 && st.toWord < total;
             const nextFrom = hasMore ? st.toWord + 1 : 1;
@@ -5232,13 +5436,16 @@ function bindWordPauseToHtml5Audio(audioEl) {
             const statusBadge = document.getElementById('stenoshala-audio-verify-status');
             if (statusBadge) {
               statusBadge.style.color = '#d97706';
-              statusBadge.innerHTML = `<i class="fa-solid fa-pause"></i> Paused at Word ${st.toWord}`;
+              statusBadge.innerHTML = window.activeScheduledLiveTestObj
+                ? `<i class="fa-solid fa-check"></i> Completed (${currentDictationWpm || 80} WPM)`
+                : `<i class="fa-solid fa-pause"></i> Paused at Word ${st.toWord}`;
             }
             updateDictationWordPauseStatusUI(
               hasMore ? `⏸ Paused at Word ${st.toWord} — click Play for ${nextFrom}–${nextTo}` : `✅ Finished Words ${st.fromWord}–${st.toWord}`,
               true
             );
-            if (typeof showToast === 'function') {
+            if (typeof window.syncStenoshalaPlayPauseButtonUI === 'function') window.syncStenoshalaPlayPauseButtonUI(false);
+            if (typeof showToast === 'function' && !window.activeScheduledLiveTestObj) {
               showToast(hasMore
                 ? `⏸️ Auto-paused at Word ${st.toWord}. Click Play to continue (${nextFrom}–${nextTo}).`
                 : `✅ Finished playing Words ${st.fromWord}–${st.toWord}.`);
@@ -5332,6 +5539,10 @@ if (!window.__rpYtInfoMessageListenerAttached) {
             }
             if (typeof parsed.info.duration === 'number' && isFinite(parsed.info.duration) && parsed.info.duration > 0) {
               vp.ytDurationSec = parsed.info.duration;
+              const idxNow = Number(window.activeDictationTrackIndex || 0);
+              if (Array.isArray(window.__rpMergedTrackRawDurations)) {
+                window.__rpMergedTrackRawDurations[idxNow] = parsed.info.duration;
+              }
             }
             if (parsed.info.playerState === 1) {
               window.__rpYtDictationPlaying = true;
@@ -5415,6 +5626,87 @@ window.toggleDictationAdvancedDrawer = function() {
       }
     };
 
+function _prebufferNextMergedTrack(currentIdx) {
+      try {
+        const queue = Array.isArray(window.activeDictationTrackQueue) ? window.activeDictationTrackQueue : [];
+        const nextIdx = Number(currentIdx || 0) + 1;
+        if (nextIdx >= queue.length) return;
+        const nextTr = queue[nextIdx];
+        if (!nextTr || !nextTr.url || nextTr._prebuffered) return;
+        nextTr._prebuffered = true;
+        const mInfo = classifyAndConvertVoiceMediaUrl(nextTr.url);
+        if (mInfo.isYouTube) {
+          if (mInfo.ytVideoId && typeof probeYouTubeVideoDuration === 'function') {
+            probeYouTubeVideoDuration(mInfo.ytVideoId, (dur) => {
+              if (dur && isFinite(dur) && dur > 0.5) {
+                if (!Array.isArray(window.__rpMergedTrackRawDurations)) window.__rpMergedTrackRawDurations = [];
+                window.__rpMergedTrackRawDurations[nextIdx] = dur;
+                _syncWordPauseStateToUnifiedWindow();
+              }
+            });
+          }
+          return;
+        }
+        if (mInfo.isDrive) {
+          const match = String(nextTr.url).match(/\/d\/([a-zA-Z0-9_-]+)/) || String(nextTr.url).match(/[?&]id=([a-zA-Z0-9_-]+)/);
+          if (match && match[1] && typeof apiCall === 'function') {
+            apiCall('getDriveFileBase64', { fileId: match[1] }, true)
+              .then(res => {
+                if (res && res.success && res.dataUrl) {
+                  nextTr._cachedDataUrl = res.dataUrl;
+                  const probe = new Audio();
+                  probe.preload = 'metadata';
+                  probe.src = res.dataUrl;
+                  probe.addEventListener('loadedmetadata', () => {
+                    if (isFinite(probe.duration) && probe.duration > 0.5) {
+                      if (!Array.isArray(window.__rpMergedTrackRawDurations)) window.__rpMergedTrackRawDurations = [];
+                      window.__rpMergedTrackRawDurations[nextIdx] = probe.duration;
+                      _syncWordPauseStateToUnifiedWindow();
+                    }
+                  }, { once: true });
+                }
+              })
+              .catch(() => {});
+          }
+        } else if (mInfo.streamUrl) {
+          const warm = new Audio();
+          warm.preload = 'auto';
+          warm.src = mInfo.streamUrl;
+          warm.addEventListener('loadedmetadata', () => {
+            if (isFinite(warm.duration) && warm.duration > 0) {
+              if (!Array.isArray(window.__rpMergedTrackRawDurations)) window.__rpMergedTrackRawDurations = [];
+              window.__rpMergedTrackRawDurations[nextIdx] = warm.duration;
+              const s = (nextTr.startSec !== null && nextTr.startSec > 0) ? nextTr.startSec : 0;
+              const e = (nextTr.endSec !== null && nextTr.endSec > s) ? Math.min(nextTr.endSec, warm.duration) : warm.duration;
+              if (!Array.isArray(window.__rpMergedTrackDurations)) window.__rpMergedTrackDurations = [];
+              window.__rpMergedTrackDurations[nextIdx] = Math.max(0.5, e - s);
+              _syncWordPauseStateToUnifiedWindow();
+            }
+          }, { once: true });
+          window.__rpPrebufferedTrackAudios = window.__rpPrebufferedTrackAudios || [];
+          window.__rpPrebufferedTrackAudios.push(warm);
+        }
+      } catch (_pbErr) {}
+    }
+
+function _computeUnifiedMergedTimeline(curRelSingle, totalDurSingle, estimatedTotalSec) {
+      const queue = Array.isArray(window.activeDictationTrackQueue) ? window.activeDictationTrackQueue : [];
+      if (queue.length <= 1) {
+        return { isMerged: false, activeIdx: 0, trackDurs: [totalDurSingle], curUnified: curRelSingle, totalUnified: totalDurSingle };
+      }
+      const uni = _getUnifiedDictationQueueAndDurations(document.getElementById('stenoshala-dictation-audio'));
+      const durs = uni.segments.map(s => s.clipDurationSec);
+      const activeIdx = uni.activeIdx;
+      const curSeg = uni.segments[activeIdx] || { unifiedStartSec: 0 };
+      return {
+        isMerged: true,
+        activeIdx,
+        trackDurs: durs,
+        curUnified: curSeg.unifiedStartSec + Math.max(0, curRelSingle),
+        totalUnified: uni.totalUnifiedSec
+      };
+    }
+
 window.updateDictationClipDurationDisplay = function(audioElArg) {
       const audioEl = audioElArg || document.getElementById('stenoshala-dictation-audio');
       const ytIframe = document.getElementById('stenoshala-youtube-audio');
@@ -5475,73 +5767,107 @@ window.updateDictationClipDurationDisplay = function(audioElArg) {
         displayTotal = totalDur;
       } else if (ytIframe && !audioEl) {
         vp.mode = 'youtube';
-        const b = _getActiveAudioBoundsForBar(null);
         const ytRate = Math.max(0.25, Math.min(2.0, activeWpm / baseWpm));
-        const rawYtDur = vp.ytDurationSec > 0 ? vp.ytDurationSec : (b.clipDuration || estimatedTotalSec);
-        let rangeStartRaw = b.startSec;
-        let rangeSpanRaw = b.clipDuration !== null ? b.clipDuration : rawYtDur;
-        if (rangeInfo && rangeInfo.isPartialRange && rangeInfo.total > 0 && rawYtDur > 0) {
-          const masterWordsYt = _getActiveMasterWordsList();
-          let sf = (rangeInfo.fromW - 1) / rangeInfo.total;
-          let ef = rangeInfo.toW / rangeInfo.total;
-          if (masterWordsYt.length >= rangeInfo.total && rangeInfo.total > 1) {
-            const cum = _buildSpokenWordCumulativeWeights(masterWordsYt.slice(0, rangeInfo.total));
-            const tw = cum[rangeInfo.total] || 1;
-            sf = cum[rangeInfo.fromW - 1] / tw;
-            ef = cum[rangeInfo.toW] / tw;
-          }
-          rangeStartRaw = b.startSec + sf * rangeSpanRaw;
-          rangeSpanRaw = Math.max(2, (ef - sf) * rangeSpanRaw);
-        }
-        totalDur = rangeSpanRaw;
+        const uni = _getUnifiedDictationQueueAndDurations(null);
+        const seg = uni.segments[uni.activeIdx] || { rawStartSec: 0, clipDurationSec: estimatedTotalSec * ytRate, unifiedStartSec: 0, unifiedEndSec: estimatedTotalSec * ytRate };
+        const win = (rangeInfo && rangeInfo.isPartialRange && rangeInfo.total > 0)
+          ? _computeWordRangeAudioWindow(null, rangeInfo.fromW, rangeInfo.toW, rangeInfo.total)
+          : null;
+
+        let curTrackRel = 0;
         const hasFreshYtTelemetry = Boolean(vp.ytLastDeliveredAtMs && (nowMs - vp.ytLastDeliveredAtMs) < 2500 && vp.ytCurrentSec > 0);
         if (hasFreshYtTelemetry) {
-          curRel = Math.max(0, vp.ytCurrentSec - rangeStartRaw);
-          vp.elapsedSec = curRel;
+          curTrackRel = Math.max(0, vp.ytCurrentSec - seg.rawStartSec);
+          vp.elapsedSec = curTrackRel;
         } else {
           if (window.__rpYtDictationPlaying) {
-            vp.elapsedSec = Math.min(totalDur, (vp.elapsedSec || 0) + dtSec * ytRate);
+            vp.elapsedSec = Math.min(seg.clipDurationSec, (vp.elapsedSec || 0) + dtSec * ytRate);
           }
-          curRel = vp.elapsedSec || 0;
+          curTrackRel = vp.elapsedSec || 0;
         }
+
+        // Advance across merged tracks OR stop at cropped clip end
+        const ytClipLimit = seg.hasKnownDuration ? seg.clipDurationSec : null;
+        if (window.__rpYtDictationPlaying && ytClipLimit && curTrackRel >= ytClipLimit - 0.35 && window.__rpYtAdvancingTrack !== uni.activeIdx) {
+          if (uni.activeIdx + 1 < uni.tracks.length && typeof window.switchDictationMergedTrack === 'function') {
+            window.__rpYtAdvancingTrack = uni.activeIdx;
+            window.__rpYtDictationPlaying = false;
+            try { sendYouTubeAudioCommand('pauseVideo'); } catch (_ytP) {}
+            setTimeout(() => window.switchDictationMergedTrack(uni.activeIdx + 1, true, 0, { preserveWordState: true }), 40);
+          } else {
+            window.__rpYtDictationPlaying = false;
+            try { sendYouTubeAudioCommand('pauseVideo'); } catch (_ytP2) {}
+          }
+        }
+
+        const curUnifiedPos = seg.unifiedStartSec + curTrackRel;
+        if (win && win.isPartialRange) {
+          curRel = Math.max(0, curUnifiedPos - win.unifiedStartSec);
+          totalDur = win.rangeDurationSec;
+          if (window.__rpYtDictationPlaying && hasFreshYtTelemetry && uni.activeIdx === win.stopTrackIdx && curTrackRel >= win.stopRelSec - 0.15) {
+            const st = window.__rpWordPauseState;
+            if (st) st.pausedAtLimit = true;
+            window.__rpYtDictationPlaying = false;
+            stopWordPauseYouTubeTimer();
+            try { sendYouTubeAudioCommand('pauseVideo'); } catch (_ytStopErr) {}
+            updateDictationWordPauseStatusUI(`⏸ Paused at Word ${rangeInfo.toW}`, true);
+          }
+        } else {
+          curRel = Math.max(0, curUnifiedPos);
+          totalDur = uni.totalUnifiedSec;
+        }
+
         playerStateLabel = window.__rpYtDictationPlaying ? 'Playing' : ((curRel > 0.5) ? 'Paused' : 'Ready');
         playerStateColor = window.__rpYtDictationPlaying ? '#16a34a' : ((curRel > 0.5) ? '#d97706' : '#64748b');
         displayCur = curRel / ytRate;
         displayTotal = totalDur !== null ? (totalDur / ytRate) : null;
       } else {
         vp.mode = 'html5';
-        const b = _getActiveAudioBoundsForBar(audioEl);
-        let rangeStartRaw = b.startSec;
-        let rangeSpanRaw = b.clipDuration;
-        if (rangeInfo && rangeInfo.isPartialRange && rangeInfo.total > 0) {
-          const win = _computeWordRangeAudioWindow(audioEl, rangeInfo.fromW, rangeInfo.toW, rangeInfo.total);
-          if (win) {
-            rangeStartRaw = win.startSec;
-            rangeSpanRaw = Math.max(1, win.endSec - win.startSec);
-          }
-        }
+        const uni = _getUnifiedDictationQueueAndDurations(audioEl);
+        const seg = uni.segments[uni.activeIdx] || { rawStartSec: 0, clipDurationSec: estimatedTotalSec * effectiveRate, unifiedStartSec: 0 };
+        const win = (rangeInfo && rangeInfo.isPartialRange && rangeInfo.total > 0)
+          ? _computeWordRangeAudioWindow(audioEl, rangeInfo.fromW, rangeInfo.toW, rangeInfo.total)
+          : null;
+
         const rawAudioCur = audioEl ? (audioEl.currentTime || 0) : 0;
+        let curTrackRel = 0;
         if (audioEl && !audioEl.paused && !audioEl.ended) {
-          if (rawAudioCur >= rangeStartRaw - 0.15) {
-            curRel = Math.max(0, rawAudioCur - rangeStartRaw);
-            vp.elapsedSec = curRel;
+          if (rawAudioCur >= seg.rawStartSec - 0.15) {
+            curTrackRel = Math.max(0, rawAudioCur - seg.rawStartSec);
+            vp.elapsedSec = curTrackRel;
           } else {
-            // Audio started playing while seeking/streaming — keep live indicator smoothly moving
-            vp.elapsedSec = Math.min(rangeSpanRaw || estimatedTotalSec, (vp.elapsedSec || 0) + dtSec * effectiveRate);
-            curRel = Math.max(rawAudioCur, vp.elapsedSec);
+            const fallbackStart = (win && uni.activeIdx === win.startTrackIdx) ? win.startRelSec : 0;
+            vp.elapsedSec = Math.min(seg.clipDurationSec, Math.max(fallbackStart, (vp.elapsedSec || fallbackStart) + dtSec * effectiveRate));
+            curTrackRel = vp.elapsedSec || fallbackStart;
           }
         } else {
-          curRel = audioEl ? Math.max(0, rawAudioCur - rangeStartRaw) : (vp.elapsedSec || 0);
+          if (audioEl && rawAudioCur >= seg.rawStartSec - 0.15) {
+            curTrackRel = Math.max(0, rawAudioCur - seg.rawStartSec);
+          } else if (win && uni.activeIdx === win.startTrackIdx && !vp.elapsedSec) {
+            curTrackRel = win.startRelSec;
+          } else {
+            curTrackRel = Math.max(0, vp.elapsedSec || 0);
+          }
         }
-        totalDur = rangeSpanRaw;
+
+        const curUnifiedPos = seg.unifiedStartSec + curTrackRel;
+        if (win && win.isPartialRange) {
+          curRel = Math.max(0, curUnifiedPos - win.unifiedStartSec);
+          totalDur = win.rangeDurationSec;
+        } else {
+          curRel = Math.max(0, curUnifiedPos);
+          totalDur = uni.totalUnifiedSec;
+        }
         if (!totalDur || !isFinite(totalDur) || totalDur <= 0) {
           totalDur = Math.max(estimatedTotalSec * effectiveRate, curRel + 1);
         }
+
+        const isOnLastMergedTrack = uni.tracks.length <= 1 || uni.activeIdx >= uni.tracks.length - 1;
         if (audioEl) {
           if (!audioEl.paused && !audioEl.ended) {
             playerStateLabel = audioEl.readyState < 3 ? 'Buffering...' : 'Playing';
             playerStateColor = audioEl.readyState < 3 ? '#0284c7' : '#16a34a';
-          } else if (audioEl.ended || (window.__rpWordPauseState && window.__rpWordPauseState.pausedAtLimit)) {
+          } else if ((audioEl.ended && isOnLastMergedTrack) || (window.__rpWordPauseState && window.__rpWordPauseState.pausedAtLimit)) {
             playerStateLabel = 'Completed';
             playerStateColor = '#2563eb';
           } else if (curRel > 0.5) {
@@ -5578,10 +5904,8 @@ window.updateDictationClipDurationDisplay = function(audioElArg) {
 
       const effTotalDur = (totalDur && isFinite(totalDur) && totalDur > 0) ? totalDur : effDisplayTotal;
       const pct = effTotalDur > 0 ? Math.max(0, Math.min(100, (Math.min(curRel, effTotalDur) / effTotalDur) * 100)) : 0;
-      if (scrubEl) {
-        if (!window.__rpDictationScrubbing) {
-          scrubEl.value = String(Math.round(pct * 10));
-        }
+      if (scrubEl && !window.__rpDictationScrubbing) {
+        scrubEl.value = String(Math.round(pct * 10));
       }
       if (fillEl) fillEl.style.width = `${pct.toFixed(2)}%`;
 
@@ -5596,25 +5920,42 @@ window.seekDictationTrimmedTimeBar = function(sliderVal) {
       const frac = Math.max(0, Math.min(1, Number(sliderVal || 0) / 1000));
       const audioEl = document.getElementById('stenoshala-dictation-audio');
       const ytIframe = document.getElementById('stenoshala-youtube-audio');
+      const rangeInfo = typeof _getSelectedDictationRangeInfo === 'function' ? _getSelectedDictationRangeInfo() : null;
+      const uni = _getUnifiedDictationQueueAndDurations(audioEl);
+      const win = (rangeInfo && rangeInfo.isPartialRange && rangeInfo.total > 0)
+        ? _computeWordRangeAudioWindow(audioEl, rangeInfo.fromW, rangeInfo.toW, rangeInfo.total)
+        : null;
+
+      const targetUnified = win && win.isPartialRange
+        ? (win.unifiedStartSec + frac * win.rangeDurationSec)
+        : (frac * uni.totalUnifiedSec);
+      const target = mapUnifiedOffsetToTrackTarget(uni.segments, targetUnified, 'start');
+
+      if (target.trackIndex !== uni.activeIdx && typeof window.switchDictationMergedTrack === 'function') {
+        const wasPlaying = window.isStenoshalaDictationCurrentlyPlaying();
+        window.switchDictationMergedTrack(target.trackIndex, wasPlaying, target.offsetWithinTrack, { preserveWordState: true });
+        return;
+      }
+
+      const activeSeg = uni.segments[target.trackIndex];
+      const clampedAbs = activeSeg && activeSeg.rawEndSec !== null
+        ? Math.min(activeSeg.rawEndSec - 0.1, Math.max(activeSeg.rawStartSec, target.absSec))
+        : Math.max(activeSeg ? activeSeg.rawStartSec : 0, target.absSec);
+
       if (audioEl && !audioEl.dataset.useTtsFallback) {
-        const b = _getActiveAudioBoundsForBar(audioEl);
-        if (!b.clipDuration || b.clipDuration <= 0) return;
-        const targetAbs = b.startSec + frac * b.clipDuration;
-        try { audioEl.currentTime = targetAbs; } catch (e) {}
+        try { audioEl.currentTime = clampedAbs; } catch (_e) {}
+        if (window.__rpDictationVirtualProgress) {
+          window.__rpDictationVirtualProgress.elapsedSec = target.offsetWithinTrack;
+        }
         window.updateDictationClipDurationDisplay(audioEl);
         return;
       }
       if (ytIframe) {
-        const b = _getActiveAudioBoundsForBar(null);
         const vp = window.__rpDictationVirtualProgress;
-        const dur = b.clipDuration || vp.ytDurationSec || vp.totalSec || 0;
-        if (dur > 0) {
-          const targetAbs = b.startSec + frac * dur;
-          vp.elapsedSec = frac * dur;
-          vp.ytCurrentSec = targetAbs;
-          sendYouTubeAudioCommand('seekTo', [targetAbs, true]);
-          window.updateDictationClipDurationDisplay();
-        }
+        vp.elapsedSec = target.offsetWithinTrack;
+        vp.ytCurrentSec = clampedAbs;
+        sendYouTubeAudioCommand('seekTo', [clampedAbs, true]);
+        window.updateDictationClipDurationDisplay();
       }
     };
 
@@ -5665,6 +6006,14 @@ function _getSelectedDictationRangeInfo() {
 function _syncActiveWordRangeToLiveReadAloudAndClock() {
       const st = window.__rpLiveReadAloudState;
       const rangeInfo = _getSelectedDictationRangeInfo();
+      const statsBadge = document.getElementById('dictation-studio-word-stroke-stats');
+      if (statsBadge && rangeInfo && rangeInfo.total > 0) {
+        const activeW = rangeInfo.sliceWords.length;
+        const activeS = rangeInfo.sliceText.length;
+        statsBadge.textContent = rangeInfo.isPartialRange
+          ? `Words ${rangeInfo.fromW}–${rangeInfo.toW} · ${activeW} Words · ${activeS} Strokes`
+          : `${activeW} Words · ${activeS} Strokes`;
+      }
       if (st && !st.active && rangeInfo.sliceWords.length > 0) {
         st.words = rangeInfo.sliceWords;
         st.cursor = 0;
@@ -5675,6 +6024,15 @@ function _syncActiveWordRangeToLiveReadAloudAndClock() {
           window.renderLiveReadAloudStage();
         }
       }
+      if (typeof window.populateExerciseHardWordsChips === 'function' && document.getElementById('stenoshala-exercise-hard-words-chips')) {
+        const words = window.populateExerciseHardWordsChips(rangeInfo.sliceText || '');
+        const hwCard = document.getElementById('stenoshala-exercise-hard-words-card');
+        const hwBtn = document.getElementById('dictation-toggle-hard-words-btn');
+        if (hwCard && hwBtn && hwCard.style.display !== 'none' && !hwCard.classList.contains('hidden')) {
+          hwBtn.innerHTML = `<i class="fa-solid fa-eye-slash"></i> Hide Words (${Array.isArray(words) ? words.length : 0})`;
+        }
+      }
+      _syncWordPauseStateToUnifiedWindow();
       if (typeof window.updateDictationClipDurationDisplay === 'function') {
         window.updateDictationClipDurationDisplay();
       }
@@ -5951,10 +6309,34 @@ window.playDictationWordRange = function(advanceToNextChunk = false) {
       const isLiveModeNow = Boolean(window.activeScheduledLiveTestObj);
 
       if (canUseHtml5) {
+        const preWin = _computeWordRangeAudioWindow(audioEl, fromW, toW, total);
+        if (preWin) {
+          st.startTrackIdx = preWin.startTrackIdx;
+          st.startRelSec = preWin.startRelSec;
+          st.startAtSec = preWin.startAbsSec;
+          st.stopTrackIdx = preWin.stopTrackIdx;
+          st.stopRelSec = preWin.stopRelSec;
+          st.stopAtSec = isPartialRange ? preWin.stopAbsSec : null;
+          st.unifiedStartSec = preWin.unifiedStartSec;
+          st.unifiedStopSec = preWin.unifiedStopSec;
+          st.totalUnifiedSec = preWin.totalUnifiedSec;
+        }
+        const activeTrackIdxNow = Number(window.activeDictationTrackIndex || 0);
+        if (preWin && preWin.startTrackIdx !== activeTrackIdxNow && typeof window.switchDictationMergedTrack === 'function') {
+          window.switchDictationMergedTrack(preWin.startTrackIdx, true, preWin.startRelSec, { preserveWordState: true });
+          updateDictationWordPauseStatusUI(`Playing Words ${fromW}–${toW} (${sliceWords.length}w)`);
+          if (!isLiveModeNow) {
+            showToast(`▶️ Playing Words ${fromW} to ${toW}${isPartialRange ? ' (auto-pauses at ' + toW + ')' : ''}.`);
+          }
+          return;
+        }
+
         const launchHtml5Range = () => {
           if (myPlayToken !== window.__rpAudioPlaybackToken || !audioEl.isConnected) return;
           const win = _computeWordRangeAudioWindow(audioEl, fromW, toW, total);
           if (!win) {
+            st.startTrackIdx = Number(window.activeDictationTrackIndex || 0);
+            st.stopTrackIdx = st.startTrackIdx;
             st.startAtSec = null;
             st.stopAtSec = null;
             audioEl.dataset.skipNextAutoBeep = 'true';
@@ -5967,28 +6349,40 @@ window.playDictationWordRange = function(advanceToNextChunk = false) {
             }).catch(() => {});
             return;
           }
-          st.startAtSec = win.startSec;
-          st.stopAtSec = isPartialRange ? win.endSec : null;
-          st.lastAudioTime = win.startSec;
+          st.startTrackIdx = win.startTrackIdx;
+          st.startRelSec = win.startRelSec;
+          st.startAtSec = win.startAbsSec;
+          st.stopTrackIdx = win.stopTrackIdx;
+          st.stopRelSec = win.stopRelSec;
+          st.stopAtSec = isPartialRange ? win.stopAbsSec : null;
+          st.unifiedStartSec = win.unifiedStartSec;
+          st.unifiedStopSec = win.unifiedStopSec;
+          st.totalUnifiedSec = win.totalUnifiedSec;
+          st.lastAudioTime = win.startAbsSec;
+
+          if (win.startTrackIdx !== Number(window.activeDictationTrackIndex || 0) && typeof window.switchDictationMergedTrack === 'function') {
+            window.switchDictationMergedTrack(win.startTrackIdx, true, win.startRelSec, { preserveWordState: true });
+            return;
+          }
           bindWordPauseToHtml5Audio(audioEl);
 
           const startAtExactOffset = () => {
             if (myPlayToken !== window.__rpAudioPlaybackToken || !audioEl.isConnected) return;
-            const needsOffsetSeek = win.startSec > 0.25;
+            const needsOffsetSeek = win.startAbsSec > 0.25;
             if (needsOffsetSeek) {
-              audioEl.dataset.pendingWordRangeSeekSec = String(win.startSec);
+              audioEl.dataset.pendingWordRangeSeekSec = String(win.startAbsSec);
             } else {
               delete audioEl.dataset.pendingWordRangeSeekSec;
             }
             const applySeek = () => {
               try {
-                if (win.startSec > 0.05 && Math.abs((audioEl.currentTime || 0) - win.startSec) > 0.25) {
-                  audioEl.currentTime = win.startSec;
+                if (win.startAbsSec > 0.05 && Math.abs((audioEl.currentTime || 0) - win.startAbsSec) > 0.25) {
+                  audioEl.currentTime = win.startAbsSec;
                 }
               } catch (e) {}
             };
             // Mute briefly while jumping to a non-zero Start Word so user never hears 00:00 bleed through
-            if (needsOffsetSeek && (audioEl.currentTime || 0) < win.startSec - 0.5) {
+            if (needsOffsetSeek && (audioEl.currentTime || 0) < win.startAbsSec - 0.5) {
               audioEl.muted = true;
               audioEl.dataset.rpSeekMuted = 'true';
             }
@@ -6011,14 +6405,14 @@ window.playDictationWordRange = function(advanceToNextChunk = false) {
                 try { audioEl.pause(); } catch (_p) {}
                 return;
               }
-              if (needsOffsetSeek && audioEl.currentTime < win.startSec - 0.5) {
+              if (needsOffsetSeek && audioEl.currentTime < win.startAbsSec - 0.5) {
                 applySeek();
                 [180, 480, 900].forEach(delayMs => {
                   setTimeout(() => {
                     if (myPlayToken !== window.__rpAudioPlaybackToken) return;
-                    if (!audioEl.paused && win.startSec > 0.25 && audioEl.currentTime < win.startSec - 0.65) {
+                    if (!audioEl.paused && win.startAbsSec > 0.25 && audioEl.currentTime < win.startAbsSec - 0.65) {
                       applySeek();
-                    } else if (audioEl.currentTime >= win.startSec - 0.65) {
+                    } else if (audioEl.currentTime >= win.startAbsSec - 0.65) {
                       unmuteSafe();
                       delete audioEl.dataset.pendingWordRangeSeekSec;
                     }
@@ -6029,7 +6423,7 @@ window.playDictationWordRange = function(advanceToNextChunk = false) {
                 delete audioEl.dataset.pendingWordRangeSeekSec;
               }
               if (window.__rpDictationVirtualProgress) {
-                window.__rpDictationVirtualProgress.elapsedSec = 0;
+                window.__rpDictationVirtualProgress.elapsedSec = win.startRelSec || 0;
                 window.__rpDictationVirtualProgress.lastTickMs = Date.now();
               }
               window.ensureDictationProgressTicker();
@@ -6063,10 +6457,23 @@ window.playDictationWordRange = function(advanceToNextChunk = false) {
               sought = true;
               const freshWin = _computeWordRangeAudioWindow(audioEl, fromW, toW, total);
               if (freshWin) {
-                st.startAtSec = freshWin.startSec;
-                st.stopAtSec = isPartialRange ? freshWin.endSec : null;
-                win.startSec = freshWin.startSec;
-                win.endSec = freshWin.endSec;
+                st.startTrackIdx = freshWin.startTrackIdx;
+                st.startRelSec = freshWin.startRelSec;
+                st.startAtSec = freshWin.startAbsSec;
+                st.stopTrackIdx = freshWin.stopTrackIdx;
+                st.stopRelSec = freshWin.stopRelSec;
+                st.stopAtSec = isPartialRange ? freshWin.stopAbsSec : null;
+                st.unifiedStartSec = freshWin.unifiedStartSec;
+                st.unifiedStopSec = freshWin.unifiedStopSec;
+                st.totalUnifiedSec = freshWin.totalUnifiedSec;
+                win.startAbsSec = freshWin.startAbsSec;
+                win.stopAbsSec = freshWin.stopAbsSec;
+                win.startRelSec = freshWin.startRelSec;
+                win.startTrackIdx = freshWin.startTrackIdx;
+              }
+              if (win.startTrackIdx !== Number(window.activeDictationTrackIndex || 0) && typeof window.switchDictationMergedTrack === 'function') {
+                window.switchDictationMergedTrack(win.startTrackIdx, true, win.startRelSec, { preserveWordState: true });
+                return;
               }
               startAtExactOffset();
             };
@@ -6103,16 +6510,26 @@ window.playDictationWordRange = function(advanceToNextChunk = false) {
         }
       } else if (ytIframe && voiceMode === 'cloud_url') {
         const vp = window.__rpDictationVirtualProgress;
-        const estTotalSec = (vp && vp.ytDurationSec > 1)
-          ? vp.ytDurationSec
-          : Math.max(10, Math.round((total / Math.max(40, Number(currentDictationWpm || 80))) * 60));
-        const masterWordsYt = _getActiveMasterWordsList();
-        let startFracYt = (fromW - 1) / total;
-        if (masterWordsYt.length >= total && total > 1) {
-          const cumYt = _buildSpokenWordCumulativeWeights(masterWordsYt.slice(0, total));
-          startFracYt = cumYt[fromW - 1] / (cumYt[total] || 1);
+        const ytWin = _computeWordRangeAudioWindow(null, fromW, toW, total);
+        if (ytWin) {
+          st.startTrackIdx = ytWin.startTrackIdx;
+          st.startRelSec = ytWin.startRelSec;
+          st.startAtSec = ytWin.startAbsSec;
+          st.stopTrackIdx = ytWin.stopTrackIdx;
+          st.stopRelSec = ytWin.stopRelSec;
+          st.stopAtSec = isPartialRange ? ytWin.stopAbsSec : null;
+          st.unifiedStartSec = ytWin.unifiedStartSec;
+          st.unifiedStopSec = ytWin.unifiedStopSec;
+          st.totalUnifiedSec = ytWin.totalUnifiedSec;
         }
-        const startSec = Math.max(0, Math.floor(startFracYt * estTotalSec));
+        const activeYtIdxNow = Number(window.activeDictationTrackIndex || 0);
+        if (ytWin && ytWin.startTrackIdx !== activeYtIdxNow && typeof window.switchDictationMergedTrack === 'function') {
+          window.switchDictationMergedTrack(ytWin.startTrackIdx, true, ytWin.startRelSec, { preserveWordState: true });
+          updateDictationWordPauseStatusUI(`Playing Words ${fromW}–${toW} (${sliceWords.length}w)`);
+          if (!isLiveModeNow) showToast(`▶️ Playing Words ${fromW} to ${toW}.`);
+          return;
+        }
+        const startSec = ytWin ? Math.max(0, Math.floor(ytWin.startAbsSec)) : 0;
         const sendYtSeek = () => {
           try {
             if (ytIframe.contentWindow) {
@@ -6134,7 +6551,7 @@ window.playDictationWordRange = function(advanceToNextChunk = false) {
         }
         window.__rpYtDictationPlaying = true;
         if (vp) {
-          vp.elapsedSec = 0;
+          vp.elapsedSec = ytWin ? (ytWin.startRelSec || 0) : 0;
           vp.ytCurrentSec = startSec;
           vp.ytLastDeliveredAtMs = 0;
           vp.lastTickMs = Date.now();
@@ -6582,9 +6999,18 @@ export function playOrVerifyStenoshalaDictationAudio(action = 'play', options = 
         cancelPreAudioStartAutoBeep();
         stopWordPauseYouTubeTimer();
         window.__rpYtDictationPlaying = false;
-        if (dictAudio) {
+        window.__rpYtAdvancingTrack = null;
+        const stopTargetIdx = (window.__rpWordPauseState && window.__rpWordPauseState.startTrackIdx !== undefined && window.__rpWordPauseState.startTrackIdx !== null)
+          ? Number(window.__rpWordPauseState.startTrackIdx)
+          : 0;
+        const stopTargetOffset = (window.__rpWordPauseState && window.__rpWordPauseState.startRelSec !== undefined && window.__rpWordPauseState.startRelSec !== null)
+          ? Number(window.__rpWordPauseState.startRelSec)
+          : 0;
+        if (Array.isArray(window.activeDictationTrackQueue) && window.activeDictationTrackQueue.length > 1 && Number(window.activeDictationTrackIndex || 0) !== stopTargetIdx && typeof window.switchDictationMergedTrack === 'function') {
+          window.switchDictationMergedTrack(stopTargetIdx, false, stopTargetOffset, { preserveWordState: true });
+        } else if (dictAudio) {
           try { dictAudio.pause(); } catch (e) {}
-          const rangeStart = (window.__rpWordPauseState && isFinite(window.__rpWordPauseState.startAtSec) && window.__rpWordPauseState.startAtSec > 0)
+          const rangeStart = (window.__rpWordPauseState && isFinite(window.__rpWordPauseState.startAtSec) && window.__rpWordPauseState.startAtSec > 0 && Number(window.activeDictationTrackIndex || 0) === stopTargetIdx)
             ? window.__rpWordPauseState.startAtSec
             : (Number(dictAudio.dataset.clipStartSec || 0) || 0);
           try { dictAudio.currentTime = rangeStart; } catch (e) {}
@@ -6604,7 +7030,7 @@ export function playOrVerifyStenoshalaDictationAudio(action = 'play', options = 
           window.__rpWordPauseState.ttsWordsSpoken = 0;
           window.__rpWordPauseState.pausedAtLimit = false;
         }
-        window.updateDictationClipDurationDisplay(dictAudio);
+        window.updateDictationClipDurationDisplay(document.getElementById('stenoshala-dictation-audio'));
         if (typeof window.syncStenoshalaPlayPauseButtonUI === 'function') window.syncStenoshalaPlayPauseButtonUI(false);
         if (statusBadge) {
           statusBadge.style.color = 'var(--text-muted)';
@@ -6669,15 +7095,22 @@ export function playOrVerifyStenoshalaDictationAudio(action = 'play', options = 
             Number(window.__rpWordPauseState.fromWord || 1) === wBounds.fromW &&
             Number(window.__rpWordPauseState.toWord || wBounds.total) === wBounds.toW
           );
+          const curTrackIdxNow = Number(window.activeDictationTrackIndex || 0);
+          const wpSt = window.__rpWordPauseState;
+          const stStartIdx = (wpSt.startTrackIdx !== undefined && wpSt.startTrackIdx !== null) ? Number(wpSt.startTrackIdx) : 0;
+          const stStopIdx = (wpSt.stopTrackIdx !== undefined && wpSt.stopTrackIdx !== null) ? Number(wpSt.stopTrackIdx) : stStartIdx;
+          const isWithinActiveTracks = curTrackIdxNow >= stStartIdx && curTrackIdxNow <= stStopIdx;
+          const pastTrackMin = curTrackIdxNow > stStartIdx || (dictAudio && dictAudio.currentTime > (wpSt.startAtSec || 0) + 0.5);
+          const beforeTrackMax = wpSt.stopAtSec !== null && (curTrackIdxNow < stStopIdx || (dictAudio && dictAudio.currentTime < wpSt.stopAtSec - 0.5));
           const isMidPauseResume = Boolean(
             action === 'play' &&
             isSameRangeBound &&
-            !window.__rpWordPauseState.pausedAtLimit &&
+            !wpSt.pausedAtLimit &&
             dictAudio &&
             dictAudio.paused &&
-            dictAudio.currentTime > (window.__rpWordPauseState.startAtSec || 0) + 0.5 &&
-            window.__rpWordPauseState.stopAtSec !== null &&
-            dictAudio.currentTime < window.__rpWordPauseState.stopAtSec - 0.5
+            isWithinActiveTracks &&
+            pastTrackMin &&
+            beforeTrackMax
           );
           if (!isMidPauseResume) {
             const shouldAdvance = action === 'play' && Boolean(window.__rpWordPauseState.pausedAtLimit);
@@ -6745,6 +7178,20 @@ export function playOrVerifyStenoshalaDictationAudio(action = 'play', options = 
       window.ensureDictationProgressTicker();
 
       if (action === 'replay') {
+        if (Array.isArray(window.activeDictationTrackQueue) && window.activeDictationTrackQueue.length > 1 && Number(window.activeDictationTrackIndex || 0) > 0 && typeof window.switchDictationMergedTrack === 'function') {
+          if (window.__rpWordPauseState) {
+            window.__rpWordPauseState.wordsElapsed = 0;
+            window.__rpWordPauseState.ttsWordsSpoken = 0;
+            window.__rpWordPauseState.pausedAtLimit = false;
+          }
+          if (window.__rpDictationVirtualProgress) {
+            window.__rpDictationVirtualProgress.elapsedSec = 0;
+            window.__rpDictationVirtualProgress.ytCurrentSec = 0;
+            window.__rpDictationVirtualProgress.lastTickMs = Date.now();
+          }
+          window.switchDictationMergedTrack(0, true);
+          return;
+        }
         if (window.__rpWordPauseState) {
           window.__rpWordPauseState.wordsElapsed = 0;
           window.__rpWordPauseState.ttsWordsSpoken = 0;
@@ -6758,8 +7205,16 @@ export function playOrVerifyStenoshalaDictationAudio(action = 'play', options = 
         if (ytIframe) {
           stopOtherDictationSources('youtube');
           const vidId = ytIframe.getAttribute('data-yt-id') || '';
+          const activeTrYt = Array.isArray(window.activeDictationTrackQueue) ? window.activeDictationTrackQueue[window.activeDictationTrackIndex || 0] : null;
+          const ytStartSec = (activeTrYt && activeTrYt.startSec > 0) ? Number(activeTrYt.startSec) : (Number(window.__rpOriginalDictationClip?.startSec || 0) || 0);
+          window.__rpYtAdvancingTrack = null;
           if (vidId) {
-            restartYouTubeAudio(vidId);
+            if (ytStartSec > 0) {
+              sendYouTubeAudioCommand('seekTo', [ytStartSec, true]);
+              sendYouTubeAudioCommand('playVideo');
+            } else {
+              restartYouTubeAudio(vidId);
+            }
             sendYouTubeAudioCommand('setPlaybackQuality', ['tiny']);
             try { if (ytIframe.contentWindow) ytIframe.contentWindow.postMessage(JSON.stringify({ event: 'listening' }), '*'); } catch (_e) {}
             window.__rpYtDictationPlaying = true;
@@ -6778,7 +7233,12 @@ export function playOrVerifyStenoshalaDictationAudio(action = 'play', options = 
           const rangeStartSec = (window.__rpWordPauseState && isFinite(window.__rpWordPauseState.startAtSec) && window.__rpWordPauseState.startAtSec > 0)
             ? window.__rpWordPauseState.startAtSec
             : (Number(dictAudio.dataset.clipStartSec || 0) || 0);
-          try { dictAudio.currentTime = rangeStartSec; } catch (_rsErr) {}
+          if (rangeStartSec > 0.2 && (dictAudio.readyState === 0 || dictAudio.currentTime < rangeStartSec - 0.25)) {
+            dictAudio.dataset.rpPrevMuted = dictAudio.muted ? 'true' : 'false';
+            dictAudio.muted = true;
+            dictAudio.dataset.rpClipSeekMuted = 'true';
+          }
+          try { if (dictAudio.readyState >= 1) dictAudio.currentTime = rangeStartSec; } catch (_rsErr) {}
           dictAudio.dataset.skipNextAutoBeep = 'true';
           dictAudio.play().then(() => {
             if (myPlayToken !== window.__rpAudioPlaybackToken) {
@@ -6803,6 +7263,12 @@ export function playOrVerifyStenoshalaDictationAudio(action = 'play', options = 
 
       if (ytIframe) {
         stopOtherDictationSources('youtube');
+        const activeTrYt = Array.isArray(window.activeDictationTrackQueue) ? window.activeDictationTrackQueue[window.activeDictationTrackIndex || 0] : null;
+        const ytStartSec = (activeTrYt && activeTrYt.startSec > 0) ? Number(activeTrYt.startSec) : (Number(window.__rpOriginalDictationClip?.startSec || 0) || 0);
+        window.__rpYtAdvancingTrack = null;
+        if (ytStartSec > 0 && (!window.__rpDictationVirtualProgress || (window.__rpDictationVirtualProgress.elapsedSec || 0) < 0.2)) {
+          sendYouTubeAudioCommand('seekTo', [ytStartSec, true]);
+        }
         sendYouTubeAudioCommand('setPlaybackQuality', ['tiny']);
         sendYouTubeAudioCommand('playVideo');
         try { if (ytIframe.contentWindow) ytIframe.contentWindow.postMessage(JSON.stringify({ event: 'listening' }), '*'); } catch (_e) {}
@@ -6826,6 +7292,18 @@ export function playOrVerifyStenoshalaDictationAudio(action = 'play', options = 
         if (isPlayableUrl) {
           stopOtherDictationSources('html5');
           bindWordPauseToHtml5Audio(dictAudio);
+          const effClipStart = (window.__rpWordPauseState && isFinite(window.__rpWordPauseState.startAtSec) && window.__rpWordPauseState.startAtSec > 0)
+            ? Number(window.__rpWordPauseState.startAtSec)
+            : (Number(dictAudio.dataset.clipStartSec || 0) || 0);
+          if (effClipStart > 0.2 && (dictAudio.readyState === 0 || dictAudio.currentTime < effClipStart - 0.25)) {
+            dictAudio.dataset.rpPrevMuted = dictAudio.muted ? 'true' : 'false';
+            dictAudio.muted = true;
+            dictAudio.dataset.rpClipSeekMuted = 'true';
+            try {
+              if (dictAudio.readyState >= 1) dictAudio.currentTime = effClipStart;
+              else dictAudio.load();
+            } catch (_sk) {}
+          }
           try {
             if (dictAudio.videoTracks && dictAudio.videoTracks.length > 0) {
               for (let vt = 0; vt < dictAudio.videoTracks.length; vt++) {
@@ -6926,20 +7404,37 @@ export async function tryLoadDriveAudioIntoElement(rawUrl, audioElementId) {
         if (res && res.success && res.dataUrl) {
           const audioEl = document.getElementById(audioElementId);
           if (audioEl) {
-            const wasPlaying = !audioEl.paused && !audioEl.ended;
+            const wasPlaying = (!audioEl.paused && !audioEl.ended) || audioEl.dataset.rpAutoPlayWhenReady === 'true';
+            delete audioEl.dataset.rpAutoPlayWhenReady;
             const prevTime = audioEl.currentTime || 0;
             audioEl.src = res.dataUrl;
             delete audioEl.dataset.useTtsFallback;
             const restoreSeek = () => {
+              const curIdxNow = Number(window.activeDictationTrackIndex || 0);
+              if (audioElementId === 'stenoshala-dictation-audio' && isFinite(audioEl.duration) && audioEl.duration > 0.5) {
+                if (!Array.isArray(window.__rpMergedTrackRawDurations)) window.__rpMergedTrackRawDurations = [];
+                window.__rpMergedTrackRawDurations[curIdxNow] = audioEl.duration;
+              }
               const st = window.__rpWordPauseState;
               const total = typeof _getActiveMasterWordsList === 'function' ? _getActiveMasterWordsList().length : 0;
-              let targetSec = prevTime;
+              const clipStart = Number(audioEl.dataset.clipStartSec || (window.__rpOriginalDictationClip && window.__rpOriginalDictationClip.startSec) || 0) || 0;
+              let targetSec = Math.max(prevTime, clipStart);
               if (audioElementId === 'stenoshala-dictation-audio' && st && total > 0 && (st.fromWord > 1 || (st.toWord > 0 && st.toWord < total))) {
                 const win = _computeWordRangeAudioWindow(audioEl, st.fromWord, st.toWord || total, total);
                 if (win) {
-                  st.startAtSec = win.startSec;
-                  st.stopAtSec = win.endSec;
-                  targetSec = Math.max(win.startSec, Math.min(win.endSec - 0.2, prevTime >= win.startSec ? prevTime : win.startSec));
+                  st.startTrackIdx = win.startTrackIdx;
+                  st.startRelSec = win.startRelSec;
+                  st.startAtSec = win.startAbsSec;
+                  st.stopTrackIdx = win.stopTrackIdx;
+                  st.stopRelSec = win.stopRelSec;
+                  st.stopAtSec = win.stopAbsSec;
+                  st.unifiedStartSec = win.unifiedStartSec;
+                  st.unifiedStopSec = win.unifiedStopSec;
+                  st.totalUnifiedSec = win.totalUnifiedSec;
+                  if (curIdxNow === win.startTrackIdx) {
+                    const maxOnStart = curIdxNow === win.stopTrackIdx ? win.stopAbsSec - 0.2 : ((win.segments[curIdxNow] && win.segments[curIdxNow].rawEndSec) || Infinity);
+                    targetSec = Math.max(win.startAbsSec, Math.min(maxOnStart, targetSec >= win.startAbsSec ? targetSec : win.startAbsSec));
+                  }
                 }
               }
               if (targetSec > 0.1) {
@@ -7057,8 +7552,8 @@ export function configureActiveTestModalChrome(mode) {
         mainBody.classList.toggle('rp-pitman-exam-body', isPitmanMode);
       }
       const zoomWrap = document.getElementById('test-header-font-zoom-wrap');
-      const submitBtn = document.getElementById('test-header-quick-submit-btn');
       const exitBtn = document.getElementById('test-header-exit-btn');
+      const footerPauseBtn = document.getElementById('test-pause-btn');
       const timerWrap = document.getElementById('test-timer-pill-wrap');
       const inlineWords = document.getElementById('test-header-inline-words');
       const toolsToggleBtn = document.getElementById('test-tools-drawer-toggle-btn');
@@ -7077,14 +7572,16 @@ export function configureActiveTestModalChrome(mode) {
         hardWordsDrawer.style.display = 'none';
       }
 
+      const layoutToggleBtn = document.getElementById('test-split-layout-toggle-btn');
+
       if (isDictationRoom) {
-        // Step 1 Dictation Room: ultra-slim header with only title + Exit
+        // Step 1 Dictation Room: ultra-slim header with title + single Exit button (footer hidden)
         document.body.classList.remove('reading-time-fullscreen-lock');
         if (zoomWrap) zoomWrap.style.display = 'none';
-        if (submitBtn) submitBtn.style.display = 'none';
         if (timerWrap) timerWrap.style.display = 'none';
         if (inlineWords) inlineWords.style.display = 'none';
         if (toolsToggleBtn) toolsToggleBtn.style.display = 'none';
+        if (layoutToggleBtn) layoutToggleBtn.style.display = 'none';
         if (statusBar) statusBar.style.display = 'none';
         if (footerBar) footerBar.style.display = 'none';
         if (readingBanner) {
@@ -7096,13 +7593,18 @@ export function configureActiveTestModalChrome(mode) {
         if (fsBtn) fsBtn.style.display = 'none';
       } else {
         // Active Transcription / Pitman / Typing / Learning Test Started:
-        // In Live Exam mode, strictly lock adjustable font zoom & tools strip!
-        if (zoomWrap) zoomWrap.style.display = isLiveLocked ? 'none' : 'inline-flex';
-        if (submitBtn) submitBtn.style.display = 'none';
+        // Hide top-header Exit so Submit, Pause & Exit appear ONLY once in the unified bottom bar
+        if (zoomWrap) zoomWrap.style.display = (isDictationRoom || isSplitTypingMode) ? 'none' : 'inline-flex';
         if (exitBtn) exitBtn.style.display = 'none';
+        if (footerPauseBtn) {
+          footerPauseBtn.innerHTML = portalState.isTestPaused
+            ? '<i class="fa-solid fa-play"></i> Resume'
+            : '<i class="fa-solid fa-pause"></i> Pause';
+        }
         if (timerWrap) timerWrap.style.display = 'inline-flex';
         if (inlineWords) inlineWords.style.display = 'inline-flex';
-        if (toolsToggleBtn) toolsToggleBtn.style.display = isLiveLocked ? 'none' : 'inline-flex';
+        if (toolsToggleBtn) toolsToggleBtn.style.display = 'inline-flex';
+        if (layoutToggleBtn) layoutToggleBtn.style.display = isSplitTypingMode ? 'inline-flex' : 'none';
         if (fsBtn) fsBtn.style.display = 'inline-flex';
         if (footerBar) footerBar.style.display = 'flex';
         if (typeof window.toggleActiveTestToolsBar === 'function') {
@@ -7241,6 +7743,7 @@ export function openLearningStudioPracticeScreen() {
         showToast('⚠️ No touch-typing lesson uploaded yet. Paste your own practice text or select an uploaded lesson first.');
         return;
       }
+      if (typeof window.requestExamNativeFullscreen === 'function') window.requestExamNativeFullscreen(false);
       if (setupScreen) setupScreen.style.display = 'none';
       if (practiceScreen) {
         practiceScreen.classList.add('rp-practice-fs-on');
@@ -7429,7 +7932,7 @@ export function startAudioDictationTestById(id, overrideItemObj = null) {
         showToast(`Access Denied: Restricted to ${perms.requiredRoleLabel}.`);
         return;
       }
-
+      if (typeof window.requestExamNativeFullscreen === 'function') window.requestExamNativeFullscreen(false);
       stopAllPortalAudioAndMediaPlayback();
 
       portalState.pendingAudioDictationItem = item;
@@ -7475,6 +7978,14 @@ export function startAudioDictationTestById(id, overrideItemObj = null) {
         ? clipConfig.tracks
         : [];
       window.activeDictationTrackIndex = 0;
+      window.__rpMergedTrackRawDurations = window.activeDictationTrackQueue.map(() => null);
+      window.__rpMergedTrackDurations = window.activeDictationTrackQueue.map(tr =>
+        (tr && tr.startSec !== null && tr.endSec !== null && tr.endSec > tr.startSec)
+          ? Math.max(0.5, tr.endSec - tr.startSec)
+          : null
+      );
+      window.__rpPrebufferedTrackAudios = [];
+      window.__rpYtAdvancingTrack = null;
 
       const activeTrack = window.activeDictationTrackQueue[0] || {
         title: item.Title || 'Part 1',
@@ -7497,6 +8008,8 @@ export function startAudioDictationTestById(id, overrideItemObj = null) {
         : '';
       const hasMergedTracks = window.activeDictationTrackQueue.length > 1;
       const hasClipWindow = activeTrack.startSec !== null || activeTrack.endSec !== null;
+      _probeAllMergedTrackDurations();
+      if (hasMergedTracks) _prebufferNextMergedTrack(0);
 
       const refWordsCount = portalState.currentReferenceText.trim().split(/\s+/).filter(Boolean).length;
       const refStrokesCount = portalState.currentReferenceText.length;
@@ -7543,7 +8056,7 @@ export function startAudioDictationTestById(id, overrideItemObj = null) {
           <div id="stenoshala-exercise-hard-words-card" style="display: none; background: var(--surface); border: 1px solid rgba(16,185,129,0.4); border-radius: 14px; padding: 14px 18px;">
             <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; margin-bottom: 10px; padding-bottom: 8px; border-bottom: 1px solid var(--border);">
               <div>
-                <strong style="font-size: 13.5px; color: var(--secondary);"><i class="fa-solid fa-spell-check" style="color: #059669;"></i> Top 50 Hard Words + 50 Additional Non-Directory Words</strong>
+                <strong style="font-size: 13.5px; color: var(--secondary);"><i class="fa-solid fa-spell-check" style="color: #059669;"></i> Top 50 Hard Words + 50 Additional Non-Directory Words <span id="stenoshala-hard-words-range-badge" class="mono-num" style="font-size: 11px; font-weight: 800; color: #0284c7; background: rgba(2,132,199,0.1); padding: 2px 7px; border-radius: 6px; margin-left: 4px;"></span></strong>
                 <span style="font-size: 11.5px; color: var(--text-muted); margin-left: 8px;">Click any word to inspect its Pitman Shorthand outline</span>
               </div>
               <button type="button" class="btn btn-sm btn-secondary" onclick="toggleExerciseHardWordsPanel(false)">Hide</button>
@@ -7552,9 +8065,58 @@ export function startAudioDictationTestById(id, overrideItemObj = null) {
             <div id="stenoshala-exercise-non-directory-wrap" style="display: none; margin-top: 14px; padding-top: 12px; border-top: 1px dashed var(--border);">
               <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 6px; margin-bottom: 8px;">
                 <strong style="font-size: 12.5px; color: #0369a1;"><i class="fa-solid fa-book-medical"></i> Additional 50 Words Not in Words Directory (<span id="stenoshala-non-dir-count">0</span>)</strong>
-                <span style="font-size: 11px; color: var(--text-muted);">Words in this dictation passage not yet saved in your Words &amp; Outlines library</span>
+                <span style="font-size: 11px; color: var(--text-muted);">Words in this selected range not yet saved in your Words &amp; Outlines library</span>
               </div>
               <div id="stenoshala-exercise-non-directory-chips" style="display: flex; flex-wrap: wrap; gap: 7px;"></div>
+            </div>
+          </div>
+
+          <!-- MODULE 2 (PLACED FIRST AT TOP): Merged Word Range + Auto-Pause & Transcription Viewer -->
+          <div id="rp-dictation-word-range-card" style="background: var(--surface); border: 1px solid var(--border); border-radius: 14px; padding: 16px 18px; display: flex; flex-direction: column; gap: 12px;">
+            <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; padding-bottom: 10px; border-bottom: 1px solid var(--border);">
+              <div>
+                <div style="font-size: 13.5px; font-weight: 800; color: var(--secondary);"><i class="fa-solid fa-sliders" style="color: #0284c7;"></i> 2. Word Range, Auto-Pause &amp; Transcription</div>
+                <div style="font-size: 11.5px; color: var(--text-muted);">Set a start word and word count (or end word) — plays cleanly from start, syncs 50 Hard Words &amp; Master Passage, and auto-pauses at the limit.</div>
+              </div>
+              <button type="button" id="btn-toggle-dictation-transcription" class="btn btn-secondary btn-sm" style="font-weight: 800;" onclick="toggleDictationTranscriptionBox()">
+                <i class="fa-solid fa-file-lines"></i> View Transcription
+              </button>
+            </div>
+
+            <!-- Single Merged Word Control Bar (Uses the single master Play button in Player #1 below) -->
+            <div style="display: flex; flex-direction: column; gap: 10px; background: var(--background); padding: 12px; border-radius: 10px; border: 1px solid var(--border);">
+              <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 8px; align-items: end;">
+                <div style="display: flex; flex-direction: column; gap: 3px;">
+                  <label for="dict-trans-from-word" style="font-size: 11px; font-weight: 800; color: var(--secondary); margin: 0;">Start Word</label>
+                  <input type="number" id="dict-trans-from-word" min="1" max="${Math.max(1, refWordsCount)}" value="1" oninput="onDictationWordControlInput('from')" onblur="normalizeDictationWordInputs()" style="width: 100%; margin: 0; padding: 5px 8px; font-size: 12.5px; font-weight: 800; min-height: 32px;">
+                </div>
+                <div style="display: flex; flex-direction: column; gap: 3px;">
+                  <label for="dictation-pause-after-words-input" style="font-size: 11px; font-weight: 800; color: var(--secondary); margin: 0;">Auto-Pause Every (Words)</label>
+                  <input type="number" id="dictation-pause-after-words-input" min="0" max="10000" placeholder="Off" value="${window.__rpWordPauseState?.targetWords > 0 ? window.__rpWordPauseState.targetWords : ''}" oninput="onDictationWordControlInput('count')" onblur="normalizeDictationWordInputs()" style="width: 100%; margin: 0; padding: 5px 8px; font-size: 12.5px; font-weight: 800; min-height: 32px;">
+                </div>
+                <div style="display: flex; flex-direction: column; gap: 3px;">
+                  <label for="dict-trans-to-word" style="font-size: 11px; font-weight: 800; color: var(--secondary); margin: 0;">Stop At Word</label>
+                  <input type="number" id="dict-trans-to-word" min="1" max="${Math.max(1, refWordsCount)}" value="${Math.max(1, refWordsCount)}" oninput="onDictationWordControlInput('to')" onblur="normalizeDictationWordInputs()" style="width: 100%; margin: 0; padding: 5px 8px; font-size: 12.5px; font-weight: 800; min-height: 32px;">
+                </div>
+              </div>
+
+              <div style="display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;">
+                <div style="display: flex; align-items: center; gap: 5px; flex-wrap: wrap;">
+                  <span style="font-size: 10.5px; font-weight: 700; color: var(--text-muted);">Presets:</span>
+                  <button type="button" class="btn btn-sm btn-secondary" style="padding: 3px 8px; min-height: 26px; font-size: 10.5px;" onclick="applyDictationWordPreset(50)">50w</button>
+                  <button type="button" class="btn btn-sm btn-secondary" style="padding: 3px 8px; min-height: 26px; font-size: 10.5px;" onclick="applyDictationWordPreset(100)">100w</button>
+                  <button type="button" class="btn btn-sm btn-secondary" style="padding: 3px 8px; min-height: 26px; font-size: 10.5px;" onclick="applyDictationWordPreset(200)">200w</button>
+                  <button type="button" class="btn btn-sm btn-secondary" style="padding: 3px 8px; min-height: 26px; font-size: 10.5px;" onclick="setDictationTranscriptionMode('100to150')">100–150</button>
+                  <button type="button" class="btn btn-sm btn-secondary" style="padding: 3px 8px; min-height: 26px; font-size: 10.5px;" onclick="applyDictationWordPreset(0)">Full (${refWordsCount}w · Reset)</button>
+                </div>
+                <span id="dictation-word-pause-status" class="mono-num" style="font-size: 11px; font-weight: 800; color: var(--text-muted);">${refWordsCount > 0 ? `Full Passage (${refWordsCount} words · Continuous)` : 'Continuous (Auto-Pause Off)'}</span>
+              </div>
+              <div style="font-size: 11px; color: var(--text-muted);"><i class="fa-solid fa-circle-info" style="color: var(--primary);"></i> Use the main <strong>Play</strong> button in Player #1 below — it starts right from your selected Start Word and auto-pauses at Stop At Word.</div>
+            </div>
+
+            <div id="dictation-transcription-viewer-body" style="display: none; flex-direction: column; gap: 8px;">
+              <div id="dictation-transcription-range-meta" style="font-size: 11px; font-weight: 800; color: var(--primary);"></div>
+              <div id="dictation-transcription-preview-text" style="max-height: 210px; overflow-y: auto; padding: 12px; border-radius: 10px; background: var(--background); border: 1px solid var(--border); font-size: 13px; line-height: 1.75; color: var(--secondary);"></div>
             </div>
           </div>
 
@@ -7572,13 +8134,13 @@ export function startAudioDictationTestById(id, overrideItemObj = null) {
               </div>
             </div>
 
-            <!-- Hidden Native Audio Engine (keeps seamless custom time bar clean) -->
+            <!-- Hidden Native Audio Engine (always preload="auto" for full passage buffering) -->
             <div id="stenoshala-dynamic-media-mount" style="position:relative;">
               ${isYouTube && ytVideoId ? `
                 <iframe id="stenoshala-youtube-audio" data-yt-id="${ytVideoId}" src="https://www.youtube.com/embed/${ytVideoId}?autoplay=0&enablejsapi=1&vq=tiny&playsinline=1&controls=0${ytClipQuery}&origin=${encodeURIComponent(window.location.origin)}" style="width:1px; height:1px; opacity:0; position:absolute; pointer-events:none; border:none;" allow="autoplay"></iframe>
               ` : `
-                <audio id="stenoshala-dictation-audio" preload="metadata" data-video-converted-to-audio="${mediaInfo.isVideoConverted ? 'true' : 'false'}" ${!isDirectMediaUrl ? 'data-use-tts-fallback="true"' : ''} controlsList="nodownload" oncontextmenu="return false;" style="display:none;">
-                  ${isDirectMediaUrl ? `<source src="${escapeHtml(audioFileUrl)}">` : ''}
+                <audio id="stenoshala-dictation-audio" preload="auto" data-video-converted-to-audio="${mediaInfo.isVideoConverted ? 'true' : 'false'}" ${!isDirectMediaUrl ? 'data-use-tts-fallback="true"' : ''} controlsList="nodownload" oncontextmenu="return false;" style="display:none;">
+                  ${isDirectMediaUrl ? `<source src="${escapeHtml(activeTrack._cachedDataUrl || (window.rpAudioCacheManager && typeof window.rpAudioCacheManager.getCachedBlobUrl === 'function' && window.rpAudioCacheManager.getCachedBlobUrl(audioFileUrl)) || audioFileUrl)}">` : ''}
                 </audio>
               `}
             </div>
@@ -7738,58 +8300,8 @@ export function startAudioDictationTestById(id, overrideItemObj = null) {
             </div>
           </div>
 
-          <!-- BLOCK 2: UNIFIED WORD CONTROL & TRANSCRIPTION + LIVE READ-ALOUD ACCURACY CHECKER -->
-          <div id="rp-dictation-practice-tools-grid" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 440px), 1fr)); gap: 16px; align-items: start;">
-
-            <!-- MODULE 2: Merged Word Range + Auto-Pause & Transcription Viewer -->
-            <div id="rp-dictation-word-range-card" style="background: var(--surface); border: 1px solid var(--border); border-radius: 14px; padding: 16px 18px; display: flex; flex-direction: column; gap: 12px;">
-              <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; padding-bottom: 10px; border-bottom: 1px solid var(--border);">
-                <div>
-                  <div style="font-size: 13.5px; font-weight: 800; color: var(--secondary);"><i class="fa-solid fa-sliders" style="color: #0284c7;"></i> 2. Word Range, Auto-Pause &amp; Transcription</div>
-                  <div style="font-size: 11.5px; color: var(--text-muted);">Set a start word and word count (or end word) — plays cleanly from start and auto-pauses at the limit. Click Play again to continue to the next chunk.</div>
-                </div>
-                <button type="button" id="btn-toggle-dictation-transcription" class="btn btn-secondary btn-sm" style="font-weight: 800;" onclick="toggleDictationTranscriptionBox()">
-                  <i class="fa-solid fa-file-lines"></i> View Transcription
-                </button>
-              </div>
-
-              <!-- Single Merged Word Control Bar (Uses the single top master Play button — no duplicate Play button) -->
-              <div style="display: flex; flex-direction: column; gap: 10px; background: var(--background); padding: 12px; border-radius: 10px; border: 1px solid var(--border);">
-                <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 8px; align-items: end;">
-                  <div style="display: flex; flex-direction: column; gap: 3px;">
-                    <label for="dict-trans-from-word" style="font-size: 11px; font-weight: 800; color: var(--secondary); margin: 0;">Start Word</label>
-                    <input type="number" id="dict-trans-from-word" min="1" max="${Math.max(1, refWordsCount)}" value="1" oninput="onDictationWordControlInput('from')" onblur="normalizeDictationWordInputs()" style="width: 100%; margin: 0; padding: 5px 8px; font-size: 12.5px; font-weight: 800; min-height: 32px;">
-                  </div>
-                  <div style="display: flex; flex-direction: column; gap: 3px;">
-                    <label for="dictation-pause-after-words-input" style="font-size: 11px; font-weight: 800; color: var(--secondary); margin: 0;">Auto-Pause Every (Words)</label>
-                    <input type="number" id="dictation-pause-after-words-input" min="0" max="10000" placeholder="Off" value="${window.__rpWordPauseState?.targetWords > 0 ? window.__rpWordPauseState.targetWords : ''}" oninput="onDictationWordControlInput('count')" onblur="normalizeDictationWordInputs()" style="width: 100%; margin: 0; padding: 5px 8px; font-size: 12.5px; font-weight: 800; min-height: 32px;">
-                  </div>
-                  <div style="display: flex; flex-direction: column; gap: 3px;">
-                    <label for="dict-trans-to-word" style="font-size: 11px; font-weight: 800; color: var(--secondary); margin: 0;">Stop At Word</label>
-                    <input type="number" id="dict-trans-to-word" min="1" max="${Math.max(1, refWordsCount)}" value="${Math.max(1, refWordsCount)}" oninput="onDictationWordControlInput('to')" onblur="normalizeDictationWordInputs()" style="width: 100%; margin: 0; padding: 5px 8px; font-size: 12.5px; font-weight: 800; min-height: 32px;">
-                  </div>
-                </div>
-
-                <div style="display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;">
-                  <div style="display: flex; align-items: center; gap: 5px; flex-wrap: wrap;">
-                    <span style="font-size: 10.5px; font-weight: 700; color: var(--text-muted);">Presets:</span>
-                    <button type="button" class="btn btn-sm btn-secondary" style="padding: 3px 8px; min-height: 26px; font-size: 10.5px;" onclick="applyDictationWordPreset(50)">50w</button>
-                    <button type="button" class="btn btn-sm btn-secondary" style="padding: 3px 8px; min-height: 26px; font-size: 10.5px;" onclick="applyDictationWordPreset(100)">100w</button>
-                    <button type="button" class="btn btn-sm btn-secondary" style="padding: 3px 8px; min-height: 26px; font-size: 10.5px;" onclick="applyDictationWordPreset(200)">200w</button>
-                    <button type="button" class="btn btn-sm btn-secondary" style="padding: 3px 8px; min-height: 26px; font-size: 10.5px;" onclick="setDictationTranscriptionMode('100to150')">100–150</button>
-                    <button type="button" class="btn btn-sm btn-secondary" style="padding: 3px 8px; min-height: 26px; font-size: 10.5px;" onclick="applyDictationWordPreset(0)">Full (${refWordsCount}w · Reset)</button>
-                  </div>
-                  <span id="dictation-word-pause-status" class="mono-num" style="font-size: 11px; font-weight: 800; color: var(--text-muted);">${refWordsCount > 0 ? `Full Passage (${refWordsCount} words · Continuous)` : 'Continuous (Auto-Pause Off)'}</span>
-                </div>
-                <div style="font-size: 11px; color: var(--text-muted);"><i class="fa-solid fa-circle-info" style="color: var(--primary);"></i> Use the main <strong>Play</strong> button in Player #1 above — it starts right from your selected Start Word and auto-pauses at Stop At Word.</div>
-              </div>
-
-              <div id="dictation-transcription-viewer-body" style="display: none; flex-direction: column; gap: 8px;">
-                <div id="dictation-transcription-range-meta" style="font-size: 11px; font-weight: 800; color: var(--primary);"></div>
-                <div id="dictation-transcription-preview-text" style="max-height: 210px; overflow-y: auto; padding: 12px; border-radius: 10px; background: var(--background); border: 1px solid var(--border); font-size: 13px; line-height: 1.75; color: var(--secondary);"></div>
-              </div>
-            </div>
-
+          <!-- BLOCK 3: LIVE READ-ALOUD ACCURACY CHECKER -->
+          <div id="rp-dictation-practice-tools-grid" style="display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; align-items: start;">
             <!-- MODULE 3: Live Read-Aloud Accuracy Checker with Instant Mistake Coaching -->
             <div style="background: var(--surface); border: 1px solid var(--border); border-radius: 14px; padding: 16px 18px; display: flex; flex-direction: column; gap: 12px;">
               <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; padding-bottom: 10px; border-bottom: 1px solid var(--border);">
@@ -7932,10 +8444,13 @@ export function startAudioDictationTestById(id, overrideItemObj = null) {
             window.__rpWordPauseState.fromWord = fW;
             window.__rpWordPauseState.toWord = tW;
             window.__rpWordPauseState.targetWords = (fW > 1 || tW < refWordsCount) ? (tW - fW + 1) : 0;
+            window.__rpWordPauseState.startTrackIdx = 0;
+            window.__rpWordPauseState.stopTrackIdx = Math.max(0, (window.activeDictationTrackQueue?.length || 1) - 1);
             window.__rpWordPauseState.startAtSec = null;
             window.__rpWordPauseState.stopAtSec = null;
           }
           window.normalizeDictationWordInputs();
+          _syncWordPauseStateToUnifiedWindow();
           const rangeInfoLive = _getSelectedDictationRangeInfo();
           const statsBadge = document.getElementById('dictation-studio-word-stroke-stats');
           if (statsBadge && rangeInfoLive && rangeInfoLive.sliceText) {
@@ -7959,31 +8474,35 @@ export function startAudioDictationTestById(id, overrideItemObj = null) {
           }
           setSyncedTargetWpmPace(currentDictationWpm);
         }
-        // 3. Apply Admin pre-chosen Fluctuation profile
+        // 3. Apply Admin pre-chosen Fluctuation profile and start surge loop cleanly in Live Test
         const targetFluct = liveOv.fluctuationMode || 'off';
         const fluctChk = document.getElementById('dict-var-speed-chk');
         const fluctProf = document.getElementById('var-speed-fluctuation-profile');
-        if (targetFluct && targetFluct !== 'off') {
-          window.isVariableSpeedDictationEnabled = true;
+        const hasFluctuation = Boolean(targetFluct && targetFluct !== 'off');
+        if (hasFluctuation) {
           window.varSpeedFluctuationProfile = targetFluct;
-          if (fluctChk) fluctChk.checked = true;
           if (fluctProf) fluctProf.value = targetFluct;
-        } else {
-          window.isVariableSpeedDictationEnabled = false;
-          if (fluctChk) fluctChk.checked = false;
         }
-        if (typeof updateVariableSpeedDictationConfig === 'function') {
-          try { updateVariableSpeedDictationConfig(); } catch (_flErr) {}
+        if (fluctChk) fluctChk.checked = hasFluctuation;
+        if (typeof window.toggleVariableSpeedDictationMode === 'function') {
+          try { window.toggleVariableSpeedDictationMode(hasFluctuation, { silent: true }); } catch (_flErr) {}
+        } else {
+          window.isVariableSpeedDictationEnabled = hasFluctuation;
         }
         // 4. Disable Pyramid during Live Exam
         if (window.__pyramidDrillState) window.__pyramidDrillState.active = false;
-        // 5. Apply Admin pre-chosen Audio Voice Mode WITHOUT triggering un-ranged auto-play from 00:00
+        // 5. Apply Admin pre-chosen Audio Voice Mode WITHOUT clobbering existing cropped/merged cloud mount!
         const targetVoiceMode = liveOv.voiceMode || 'cloud_url';
         const voiceSel = document.getElementById('tts-voice-mode-select');
         if (voiceSel) {
           voiceSel.value = targetVoiceMode;
           if (typeof handlePassageSynthSourceModeChange === 'function') {
-            try { handlePassageSynthSourceModeChange(targetVoiceMode, { skipAutoPlay: true }); } catch (_vmErr) {}
+            try {
+              handlePassageSynthSourceModeChange(targetVoiceMode, {
+                skipAutoPlay: true,
+                skipReloadIfCloudReady: targetVoiceMode === 'cloud_url'
+              });
+            } catch (_vmErr) {}
           }
         }
         // 6. Strictly HIDE Hard Words, Speed Switcher/Stepper, Voice Mode Switcher, Acoustics/Loop, Pyramid, Fluctuation, Word Range, View Transcription, Live Read-Aloud, and Rewind
@@ -8052,22 +8571,29 @@ export function startAudioDictationTestById(id, overrideItemObj = null) {
           window.bindHtml5MediaClipBounds(dictAudioEl, activeTrack.startSec, activeTrack.endSec, () => {
             if (Array.isArray(window.activeDictationTrackQueue) && window.activeDictationTrackIndex + 1 < window.activeDictationTrackQueue.length) {
               switchDictationMergedTrack(window.activeDictationTrackIndex + 1, true);
-            } else if (activeTrack.endSec !== null) {
+            } else if (activeTrack.endSec !== null && !window.activeScheduledLiveTestObj) {
               showToast(`⏹️ Reached dictation end time (${activeTrack.endLabel}).`);
             }
           });
         }
         const onMetaOrDur = () => {
+          if (dictAudioEl.duration && isFinite(dictAudioEl.duration) && dictAudioEl.duration > 0.5) {
+            if (!Array.isArray(window.__rpMergedTrackRawDurations)) window.__rpMergedTrackRawDurations = [];
+            window.__rpMergedTrackRawDurations[Number(window.activeDictationTrackIndex || 0)] = dictAudioEl.duration;
+            _syncWordPauseStateToUnifiedWindow();
+            const uniNow = _getUnifiedDictationQueueAndDurations(dictAudioEl);
+            const effDur = uniNow && uniNow.totalUnifiedSec > 8 ? uniNow.totalUnifiedSec : dictAudioEl.duration;
+            if (effDur > 8) {
+              window.detectedSourceAudioBaseWpm = detectBaseWpmFromAudioItem(item, effDur);
+              if (window.isAudioSpeedSyncedWithWpm !== false) {
+                setSyncedTargetWpmPace(currentDictationWpm || 80);
+              } else {
+                updateSyncAudioWpmUI();
+              }
+            }
+          }
           if (typeof window.updateDictationClipDurationDisplay === 'function') {
             window.updateDictationClipDurationDisplay(dictAudioEl);
-          }
-          if (dictAudioEl.duration && isFinite(dictAudioEl.duration) && dictAudioEl.duration > 8) {
-            window.detectedSourceAudioBaseWpm = detectBaseWpmFromAudioItem(item, dictAudioEl.duration);
-            if (window.isAudioSpeedSyncedWithWpm !== false) {
-              setSyncedTargetWpmPace(currentDictationWpm || 80);
-            } else {
-              updateSyncAudioWpmUI();
-            }
           }
         };
         dictAudioEl.addEventListener('loadedmetadata', onMetaOrDur);
@@ -8076,6 +8602,9 @@ export function startAudioDictationTestById(id, overrideItemObj = null) {
         dictAudioEl.addEventListener('playing', () => {
           window.ensureDictationProgressTicker();
           window.updateDictationClipDurationDisplay(dictAudioEl);
+          if (window.isVariableSpeedDictationEnabled && typeof window.applyCurrentWpmSurgeRate === 'function') {
+            window.applyCurrentWpmSurgeRate(false);
+          }
         });
         dictAudioEl.addEventListener('timeupdate', () => {
           if (typeof window.updateDictationClipDurationDisplay === 'function') {
@@ -8094,6 +8623,10 @@ export function startAudioDictationTestById(id, overrideItemObj = null) {
             statusBadge.innerHTML = `<i class="fa-solid fa-microphone-lines"></i> Ready with Smart Voice Dictation (${currentDictationWpm || 80} WPM) — Click Play`;
           }
         });
+        // Eagerly kick off full audio download on modal open when a stream URL is attached
+        if (isDirectMediaUrl && dictAudioEl.readyState === 0) {
+          try { dictAudioEl.load(); } catch (_preloadErr) {}
+        }
       }
       window.ensureDictationProgressTicker();
       window.updateDictationClipDurationDisplay(dictAudioEl);
@@ -8104,7 +8637,7 @@ export function startAudioDictationTestById(id, overrideItemObj = null) {
   try { portalHooks.emit('afterAudioDictationStart', ...arguments); } catch (_hk) {}
 }
 
-window.switchDictationMergedTrack = function(nextIdx, autoPlayNow = true) {
+window.switchDictationMergedTrack = function(nextIdx, autoPlayNow = true, seekOffsetWithinTrackSec = 0, switchOpts = {}) {
       const queue = Array.isArray(window.activeDictationTrackQueue) ? window.activeDictationTrackQueue : [];
       if (!queue.length) return;
       if (nextIdx < 0 || nextIdx >= queue.length) {
@@ -8112,7 +8645,22 @@ window.switchDictationMergedTrack = function(nextIdx, autoPlayNow = true) {
         return;
       }
       window.activeDictationTrackIndex = nextIdx;
+      window.__rpYtAdvancingTrack = null;
       const tr = queue[nextIdx];
+      window.__rpOriginalDictationClip = { startSec: tr.startSec !== undefined ? tr.startSec : null, endSec: tr.endSec !== undefined ? tr.endSec : null };
+      const stWp = window.__rpWordPauseState;
+      const hasWordRangeWindow = Boolean(stWp && (stWp.stopAtSec !== null || (stWp.fromWord > 1)));
+      const effectiveRelOffset = (seekOffsetWithinTrackSec && seekOffsetWithinTrackSec > 0)
+        ? Number(seekOffsetWithinTrackSec)
+        : ((hasWordRangeWindow && Number(stWp.startTrackIdx) === nextIdx && isFinite(stWp.startRelSec)) ? Number(stWp.startRelSec) : 0);
+
+      if (window.__rpDictationVirtualProgress) {
+        window.__rpDictationVirtualProgress.elapsedSec = Math.max(0, effectiveRelOffset);
+        window.__rpDictationVirtualProgress.ytCurrentSec = 0;
+        window.__rpDictationVirtualProgress.ytDurationSec = 0;
+        window.__rpDictationVirtualProgress.ytLastDeliveredAtMs = 0;
+        window.__rpDictationVirtualProgress.lastTickMs = Date.now();
+      }
       const mount = document.getElementById('stenoshala-dynamic-media-mount');
       const labelEl = document.getElementById('stenoshala-active-track-label');
       const clipBadge = document.getElementById('stenoshala-active-clip-badge');
@@ -8121,52 +8669,93 @@ window.switchDictationMergedTrack = function(nextIdx, autoPlayNow = true) {
       if (clipBadge) clipBadge.textContent = (tr.startSec !== null || tr.endSec !== null) ? `✂️ ${tr.startLabel || '00:00'} – ${tr.endLabel || 'End'}` : 'Full Track';
 
       const mediaInfo = classifyAndConvertVoiceMediaUrl(tr.url);
+      const effTrackStart = (tr.startSec !== null && tr.startSec > 0 ? tr.startSec : 0) + Math.max(0, effectiveRelOffset);
       const ytClipQuery = typeof window.buildYouTubeClipQueryParams === 'function'
-        ? window.buildYouTubeClipQueryParams(tr.startSec, tr.endSec)
+        ? window.buildYouTubeClipQueryParams(effTrackStart > 0 ? effTrackStart : tr.startSec, tr.endSec)
         : '';
       window.currentAdminAudioCloudUrl = tr.url;
+      _prebufferNextMergedTrack(nextIdx);
 
       if (mount) {
         if (mediaInfo.isYouTube && mediaInfo.ytVideoId) {
+          window.__rpYtDictationPlaying = Boolean(autoPlayNow);
           mount.innerHTML = `
             <iframe id="stenoshala-youtube-audio" data-yt-id="${mediaInfo.ytVideoId}" src="https://www.youtube.com/embed/${mediaInfo.ytVideoId}?autoplay=${autoPlayNow ? '1' : '0'}&enablejsapi=1&vq=tiny&playsinline=1&controls=0${ytClipQuery}&origin=${encodeURIComponent(window.location.origin)}" style="width:1px; height:1px; opacity:0; position:absolute; pointer-events:none; border:none;" allow="autoplay"></iframe>
-            <div style="padding:10px 12px; border-radius:10px; background:var(--background); border:1px solid var(--border); font-size:12px; font-weight:700; color:var(--secondary); display:flex; align-items:center; justify-content:space-between; gap:8px;">
-              <span><i class="fa-brands fa-youtube" style="color:#dc2626;"></i> Part ${nextIdx + 1}/${queue.length}: YouTube Audio Stream</span>
-              <span style="font-size:11px; color:#059669;">${autoPlayNow ? 'Playing' : 'Ready'}</span>
-            </div>
           `;
+          if (autoPlayNow) {
+            startWordPauseYouTubeTimer();
+            if (effTrackStart > 0) {
+              setTimeout(() => {
+                if (window.__rpYtDictationPlaying) sendYouTubeAudioCommand('seekTo', [Math.floor(effTrackStart), true]);
+              }, 650);
+            }
+          }
         } else {
+          const initialSrc = tr._cachedDataUrl ? tr._cachedDataUrl : mediaInfo.streamUrl;
           mount.innerHTML = `
-            <audio id="stenoshala-dictation-audio" preload="metadata" data-video-converted-to-audio="${mediaInfo.isVideoConverted ? 'true' : 'false'}" controlsList="nodownload" oncontextmenu="return false;" style="display:none;">
-              <source src="${escapeHtml(mediaInfo.streamUrl)}">
+            <audio id="stenoshala-dictation-audio" preload="auto" data-video-converted-to-audio="${mediaInfo.isVideoConverted ? 'true' : 'false'}" controlsList="nodownload" oncontextmenu="return false;" style="display:none;">
+              <source src="${escapeHtml(initialSrc)}">
             </audio>
           `;
-          if (mediaInfo.isDrive) tryLoadDriveAudioIntoElement(tr.url, 'stenoshala-dictation-audio');
           const el = document.getElementById('stenoshala-dictation-audio');
           if (el) {
+            if (mediaInfo.isDrive && !tr._cachedDataUrl) {
+              if (autoPlayNow) el.dataset.rpAutoPlayWhenReady = 'true';
+              tryLoadDriveAudioIntoElement(tr.url, 'stenoshala-dictation-audio');
+            }
+            if (effectiveRelOffset > 0 && effTrackStart > 0.2) {
+              el.dataset.pendingWordRangeSeekSec = String(effTrackStart);
+            }
             bindWordPauseToHtml5Audio(el);
-            el.addEventListener('loadedmetadata', () => window.updateDictationClipDurationDisplay(el));
+            el.addEventListener('loadedmetadata', () => {
+              if (isFinite(el.duration) && el.duration > 0.5) {
+                if (!Array.isArray(window.__rpMergedTrackRawDurations)) window.__rpMergedTrackRawDurations = [];
+                window.__rpMergedTrackRawDurations[nextIdx] = el.duration;
+                _syncWordPauseStateToUnifiedWindow();
+              }
+              const targetSeek = (effectiveRelOffset > 0 && el.readyState >= 1) ? effTrackStart : ((tr.startSec !== null && tr.startSec > 0) ? tr.startSec : 0);
+              if (targetSeek > 0.1 && el.readyState >= 1) {
+                try { el.currentTime = targetSeek; } catch (_s) {}
+              }
+              window.updateDictationClipDurationDisplay(el);
+            });
             el.addEventListener('durationchange', () => window.updateDictationClipDurationDisplay(el));
             el.addEventListener('timeupdate', () => window.updateDictationClipDurationDisplay(el));
+            el.addEventListener('playing', () => {
+              if (window.isVariableSpeedDictationEnabled && typeof window.applyCurrentWpmSurgeRate === 'function') {
+                window.applyCurrentWpmSurgeRate(false);
+              }
+            });
             if (typeof window.bindHtml5MediaClipBounds === 'function') {
               window.bindHtml5MediaClipBounds(el, tr.startSec, tr.endSec, () => {
                 if (window.activeDictationTrackIndex + 1 < queue.length) {
-                  window.switchDictationMergedTrack(window.activeDictationTrackIndex + 1, true);
-                } else {
-                  showToast('✅ All merged audio tracks finished!');
+                  window.switchDictationMergedTrack(window.activeDictationTrackIndex + 1, true, 0, { preserveWordState: true });
+                } else if (!window.activeScheduledLiveTestObj) {
+                  showToast('✅ Completed merged audio dictation!');
                 }
               });
             }
             window.ensureDictationProgressTicker();
             if (window.isAudioSpeedSyncedWithWpm !== false) setSyncedTargetWpmPace(currentDictationWpm || 80);
-            if (autoPlayNow) el.play().catch(() => {});
+            if (autoPlayNow && (!mediaInfo.isDrive || tr._cachedDataUrl)) {
+              if (effTrackStart > 0.2) {
+                el.dataset.rpPrevMuted = el.muted ? 'true' : 'false';
+                el.muted = true;
+                el.dataset.rpClipSeekMuted = 'true';
+              }
+              el.dataset.skipNextAutoBeep = 'true';
+              el.play().catch(() => {});
+            }
           }
         }
       }
-      if (statusBadge) {
+      if (statusBadge && (!window.activeScheduledLiveTestObj || !autoPlayNow)) {
         statusBadge.style.color = '#059669';
-        statusBadge.innerHTML = `<i class="fa-solid fa-layer-group"></i> Part ${nextIdx + 1}/${queue.length} Loaded`;
+        statusBadge.innerHTML = autoPlayNow
+          ? `<i class="fa-solid fa-volume-high"></i> Playing (${currentDictationWpm || 80} WPM)`
+          : `<i class="fa-solid fa-circle-check"></i> Audio Stream Ready`;
       }
+      window.updateDictationClipDurationDisplay(document.getElementById('stenoshala-dictation-audio'));
     };
 
 export let synthMediaRecorder = null;
@@ -8181,6 +8770,7 @@ window.lastRecordedSynthAudioBlobUrl = '';
 
 export function handlePassageSynthSourceModeChange(mode, options = {}) {
       const skipAutoPlay = Boolean(options && options.skipAutoPlay);
+      const skipReloadIfCloudReady = Boolean(options && options.skipReloadIfCloudReady);
       const cloudPanel = document.getElementById('synth-cloud-url-panel');
       const micPanel = document.getElementById('synth-record-mic-panel');
       if (cloudPanel) cloudPanel.style.display = mode === 'cloud_url' ? 'flex' : 'none';
@@ -8195,9 +8785,13 @@ export function handlePassageSynthSourceModeChange(mode, options = {}) {
         };
         statusBadge.innerText = labels[mode] || 'Ready';
       }
-      // When user manually selects Uploaded Cloud Audio, load it and play respecting any configured word range
+      // When user manually selects Uploaded Cloud Audio, load it and play respecting any configured word range + clip bounds
       if (mode === 'cloud_url') {
         if ('speechSynthesis' in window) window.speechSynthesis.cancel();
+        if (skipReloadIfCloudReady) {
+          const existingEl = document.getElementById('stenoshala-dictation-audio') || document.getElementById('stenoshala-youtube-audio');
+          if (existingEl) return;
+        }
         loadAndPlayCloudMediaInSynthesizer(!skipAutoPlay, true);
       }
     }
@@ -8235,6 +8829,14 @@ export function loadAndPlayCloudMediaInSynthesizer(autoPlayNow = true, preferAdm
         return;
       }
 
+      const queue = Array.isArray(window.activeDictationTrackQueue) ? window.activeDictationTrackQueue : [];
+      const activeTr = queue[window.activeDictationTrackIndex || 0] || window.__rpOriginalDictationClip || {};
+      const activeStartSec = activeTr.startSec !== undefined ? activeTr.startSec : null;
+      const activeEndSec = activeTr.endSec !== undefined ? activeTr.endSec : null;
+      const ytClipQuery = typeof window.buildYouTubeClipQueryParams === 'function'
+        ? window.buildYouTubeClipQueryParams(activeStartSec, activeEndSec)
+        : '';
+
       const mount = document.getElementById('stenoshala-dynamic-media-mount');
       const verifyBadge = document.getElementById('stenoshala-audio-verify-status');
       const synthBadge = document.getElementById('tts-live-status-badge');
@@ -8259,21 +8861,34 @@ export function loadAndPlayCloudMediaInSynthesizer(autoPlayNow = true, preferAdm
         stopOtherDictationSources('none');
         if (mediaInfo.isYouTube && mediaInfo.ytVideoId) {
           mount.innerHTML = `
-            <iframe id="stenoshala-youtube-audio" data-yt-id="${mediaInfo.ytVideoId}" src="https://www.youtube.com/embed/${mediaInfo.ytVideoId}?autoplay=${autoPlayNow ? '1' : '0'}&enablejsapi=1&vq=tiny&playsinline=1&controls=0&origin=${encodeURIComponent(window.location.origin)}" style="width:1px; height:1px; opacity:0; position:absolute; pointer-events:none; border:none;" allow="autoplay"></iframe>
-            <div style="padding:10px 12px; border-radius:8px; background:rgba(220,38,38,0.08); border:1px solid rgba(220,38,38,0.25); font-size:12px; font-weight:700; color:var(--secondary); display:flex; align-items:center; justify-content:space-between; gap:8px;">
-              <span><i class="fa-brands fa-youtube" style="color:#dc2626;"></i> YouTube Video Auto-Converted to Audio Stream</span>
-              <span style="font-size:11px; color:#059669; font-weight:800;">${autoPlayNow ? 'Playing Audio Now' : 'Ready — Click Play'}</span>
-            </div>
+            <iframe id="stenoshala-youtube-audio" data-yt-id="${mediaInfo.ytVideoId}" src="https://www.youtube.com/embed/${mediaInfo.ytVideoId}?autoplay=${autoPlayNow ? '1' : '0'}&enablejsapi=1&vq=tiny&playsinline=1&controls=0${ytClipQuery}&origin=${encodeURIComponent(window.location.origin)}" style="width:1px; height:1px; opacity:0; position:absolute; pointer-events:none; border:none;" allow="autoplay"></iframe>
           `;
           window.__rpYtDictationPlaying = Boolean(autoPlayNow);
+          window.__rpYtAdvancingTrack = null;
           if (autoPlayNow) startWordPauseYouTubeTimer();
         } else {
+          const preCachedSrc = activeTr._cachedDataUrl
+            || (window.rpAudioCacheManager && typeof window.rpAudioCacheManager.getCachedBlobUrl === 'function' && window.rpAudioCacheManager.getCachedBlobUrl(mediaInfo.streamUrl))
+            || mediaInfo.streamUrl;
           mount.innerHTML = `
-            <audio id="stenoshala-dictation-audio" preload="metadata" data-video-converted-to-audio="${mediaInfo.isVideoConverted ? 'true' : 'false'}" controlsList="nodownload" oncontextmenu="return false;" style="display:none;" src="${escapeHtml(mediaInfo.streamUrl)}"></audio>
+            <audio id="stenoshala-dictation-audio" preload="auto" data-video-converted-to-audio="${mediaInfo.isVideoConverted ? 'true' : 'false'}" controlsList="nodownload" oncontextmenu="return false;" style="display:none;" src="${escapeHtml(preCachedSrc)}"></audio>
           `;
+          if (mediaInfo.isDrive && !activeTr._cachedDataUrl) tryLoadDriveAudioIntoElement(rawUrl, 'stenoshala-dictation-audio');
           const audioEl = document.getElementById('stenoshala-dictation-audio');
           if (audioEl) {
             bindWordPauseToHtml5Audio(audioEl);
+            audioEl.addEventListener('playing', () => {
+              if (window.isVariableSpeedDictationEnabled && typeof window.applyCurrentWpmSurgeRate === 'function') {
+                window.applyCurrentWpmSurgeRate(false);
+              }
+            });
+            if (typeof window.bindHtml5MediaClipBounds === 'function') {
+              window.bindHtml5MediaClipBounds(audioEl, activeStartSec, activeEndSec, () => {
+                if (Array.isArray(window.activeDictationTrackQueue) && window.activeDictationTrackIndex + 1 < window.activeDictationTrackQueue.length) {
+                  window.switchDictationMergedTrack(window.activeDictationTrackIndex + 1, true);
+                }
+              });
+            }
             audioEl.addEventListener('loadedmetadata', () => window.updateDictationClipDurationDisplay(audioEl));
             audioEl.addEventListener('durationchange', () => window.updateDictationClipDurationDisplay(audioEl));
             audioEl.addEventListener('timeupdate', () => window.updateDictationClipDurationDisplay(audioEl));
@@ -8289,6 +8904,11 @@ export function loadAndPlayCloudMediaInSynthesizer(autoPlayNow = true, preferAdm
               if (wBoundsNow && wBoundsNow.hasRangeRestriction && typeof window.playDictationWordRange === 'function') {
                 window.playDictationWordRange(false);
               } else {
+                if (activeStartSec && activeStartSec > 0.2) {
+                  audioEl.dataset.rpPrevMuted = audioEl.muted ? 'true' : 'false';
+                  audioEl.muted = true;
+                  audioEl.dataset.rpClipSeekMuted = 'true';
+                }
                 audioEl.dataset.skipNextAutoBeep = 'true';
                 audioEl.play().catch(() => {});
               }
@@ -8297,7 +8917,7 @@ export function loadAndPlayCloudMediaInSynthesizer(autoPlayNow = true, preferAdm
         }
       }
 
-      showToast(autoPlayNow ? `🔊 Playing ${mediaInfo.label}` : `✅ Loaded ${mediaInfo.label} — Click Play to start!`);
+      if (autoPlayNow) showToast(`🔊 Playing ${mediaInfo.label}`);
     }
 
 export function stopSynthMicRecording(silentAbort = false) {
@@ -8611,6 +9231,7 @@ export function confirmExamAndStartTranscription(overrideRuleKey = '') {
         showToast('No evaluation rule is there');
         return;
       }
+      if (typeof window.requestExamNativeFullscreen === 'function') window.requestExamNativeFullscreen(false);
       closeTranscribeExamSelector();
 
       stopTtsDictationSpeech();
@@ -8663,28 +9284,34 @@ export function confirmExamAndStartTranscription(overrideRuleKey = '') {
 
       configureActiveTestModalChrome(pendingTranscriptionSourceType === 'pitman' ? 'pitman_transcription' : 'audio_transcription');
 
-      // Immediately stop any active dictation playback (HTML5, YouTube, TTS, countdown, read-aloud) before entering transcription
+      // Immediately stop any active dictation playback (HTML5, YouTube, TTS, countdown, read-aloud, surge timer) before entering transcription
       try {
         playOrVerifyStenoshalaDictationAudio('stop');
         stopOtherDictationSources('none');
         stopTtsDictationSpeech();
         cancelPreAudioStartAutoBeep();
+        if (portalState.variableSpeedIntervalId) {
+          clearInterval(portalState.variableSpeedIntervalId);
+          portalState.variableSpeedIntervalId = null;
+        }
+        window.isVariableSpeedDictationEnabled = false;
+        window._activeSurgeWpmDelta = 0;
         if (typeof window.stopLiveReadAloudChecker === 'function') window.stopLiveReadAloudChecker(false);
         if (window.__pyramidDrillState) window.__pyramidDrillState.active = false;
       } catch (_stopErr) {}
 
       // Treat entered Audio word count / word range as the official Master Passage everywhere during transcription & evaluation
       let activeWordRangeBadgeHtml = '';
+      let hasExplicitWordRangeSelected = false;
       if (pendingTranscriptionSourceType !== 'pitman' && (window.__originalFullAudioPassageText || portalState.currentReferenceText)) {
         const baseFullPassage = String(window.__originalFullAudioPassageText || portalState.currentReferenceText || '').trim();
         window.__originalFullAudioPassageText = baseFullPassage;
         const rangeInfo = _getSelectedDictationRangeInfo();
-        const totalMasterWords = rangeInfo.total;
         const effectiveFrom = rangeInfo.fromW;
         const effectiveTo = rangeInfo.toW;
-        const isCustomRangeActive = rangeInfo.isPartialRange;
+        hasExplicitWordRangeSelected = Boolean(rangeInfo.isPartialRange && rangeInfo.sliceText);
 
-        if (isCustomRangeActive && rangeInfo.sliceText) {
+        if (hasExplicitWordRangeSelected) {
           portalState.currentReferenceText = rangeInfo.sliceText;
           window.fullMasterPassageText = rangeInfo.sliceText;
           window.__activeMasterWordRangeLabel = `Words ${effectiveFrom}–${effectiveTo}`;
@@ -8701,7 +9328,7 @@ export function confirmExamAndStartTranscription(overrideRuleKey = '') {
         }
       }
 
-      if (portalState.currentReferenceText) {
+      if (portalState.currentReferenceText && !hasExplicitWordRangeSelected) {
         portalState.currentReferenceText = preparePassageForInitialWordsRule(portalState.currentReferenceText, rules);
       }
 
@@ -8898,7 +9525,68 @@ window.varSpeedFluctuationProfile = 'realistic_5';
 
 window.varSpeedSpeakerMode = 'multi';
 
-export function toggleVariableSpeedDictationMode(isChecked) {
+window._activeSurgeStepCount = 0;
+window._activeSurgeWpmDelta = 0;
+
+window.applyCurrentWpmSurgeRate = function(advanceStep = false) {
+      if (!window.isVariableSpeedDictationEnabled) return;
+      if (advanceStep) {
+        window._activeSurgeStepCount = (window._activeSurgeStepCount || 0) + 1;
+      }
+      const stepCount = window._activeSurgeStepCount || 0;
+      const speakerRoles = window.varSpeedSpeakerMode === 'multi'
+        ? ['⚖️ Judge', '🗣️ Counsel', '👤 Witness']
+        : (window.varSpeedSpeakerMode === 'dual_examiner' ? ['🎙️ Chief Examiner', '🗣️ Co-Reader'] : ['🎙️ Narrator']);
+      const baseTarget = (typeof currentDictationWpm !== 'undefined' && currentDictationWpm) ? currentDictationWpm : 80;
+      const prof = window.varSpeedFluctuationProfile || 'realistic_5';
+      let delta = 0;
+      if (prof === 'realistic_5') {
+        const offsets = [+5, -3, +4, -5, +3, 0];
+        delta = offsets[stepCount % offsets.length];
+      } else if (prof === 'court_10') {
+        const offsets = [+8, -6, +10, -5, +6, -8];
+        delta = offsets[stepCount % offsets.length];
+      } else if (prof === 'progressive_ramp') {
+        delta = Math.min(15, Math.max(2, (stepCount + 1) * 2));
+      }
+      window._activeSurgeWpmDelta = delta;
+
+      const dynamicWpm = Math.max(40, Math.min(240, baseTarget + delta));
+      const sourceBase = Math.max(40, window.detectedSourceAudioBaseWpm || 80);
+      // Keep rate within safe Chromium HTML5 WSOLA [0.5, 2.0] bounds with pitch strictly preserved so audio never stalls or stops
+      const safeRate = Math.max(0.5, Math.min(2.0, Number((dynamicWpm / sourceBase).toFixed(3))));
+      const activeSpeakerLabel = speakerRoles[stepCount % speakerRoles.length];
+
+      ['universal-audio-player', 'active-audio-exam-player', 'stenoshala-dictation-audio'].forEach(id => {
+        const el = document.getElementById(id);
+        if (!el) return;
+        try {
+          if ('preservesPitch' in el) el.preservesPitch = true;
+          if ('mozPreservesPitch' in el) el.mozPreservesPitch = true;
+          if ('webkitPreservesPitch' in el) el.webkitPreservesPitch = true;
+        } catch (_pErr) {}
+        if (!el.paused && !el.ended) {
+          try {
+            if (Math.abs((el.playbackRate || 1) - safeRate) >= 0.005) {
+              el.playbackRate = safeRate;
+            }
+          } catch (_rateErr) {
+            try { el.playbackRate = Math.max(0.65, Math.min(1.75, safeRate)); } catch (_r2) {}
+          }
+        }
+      });
+      sendYouTubeAudioCommand('setPlaybackRate', [safeRate]);
+
+      const badge = document.getElementById('var-speed-live-readout-badge');
+      if (badge) {
+        badge.innerText = `${activeSpeakerLabel}: ${dynamicWpm} WPM (${delta >= 0 ? '+' : ''}${delta})`;
+        badge.style.background = '#8b5cf6';
+        badge.style.color = '#fff';
+      }
+    };
+
+export function toggleVariableSpeedDictationMode(isChecked, opts = {}) {
+      const silent = Boolean(opts && opts.silent);
       window.isVariableSpeedDictationEnabled = Boolean(isChecked);
       const badge = document.getElementById('var-speed-live-readout-badge');
       if (portalState.variableSpeedIntervalId) {
@@ -8906,59 +9594,28 @@ export function toggleVariableSpeedDictationMode(isChecked) {
         portalState.variableSpeedIntervalId = null;
       }
       if (window.isVariableSpeedDictationEnabled) {
-        updateVariableSpeedDictationConfig();
-        let stepCount = 0;
-        const speakerRoles = window.varSpeedSpeakerMode === 'multi'
-          ? ['⚖️ Judge', '🗣️ Counsel', '👤 Witness']
-          : (window.varSpeedSpeakerMode === 'dual_examiner' ? ['🎙️ Chief Examiner', '🗣️ Co-Reader'] : ['🎙️ Narrator']);
+        window._activeSurgeStepCount = 0;
+        window._activeSurgeWpmDelta = 0;
+        updateVariableSpeedDictationConfig({ silent: true });
+        window.applyCurrentWpmSurgeRate(false);
         portalState.variableSpeedIntervalId = setInterval(() => {
           if (!window.isVariableSpeedDictationEnabled) return;
-          stepCount++;
-          const baseTarget = typeof currentDictationWpm !== 'undefined' && currentDictationWpm ? currentDictationWpm : 80;
-          const prof = window.varSpeedFluctuationProfile || 'realistic_5';
-          let delta = 0;
-          if (prof === 'realistic_5') {
-            const offsets = [-5, 0, +5, +3, -4, +5];
-            delta = offsets[stepCount % offsets.length];
-          } else if (prof === 'court_10') {
-            const offsets = [-8, +6, +10, -5, +10, 0];
-            delta = offsets[stepCount % offsets.length];
-          } else if (prof === 'progressive_ramp') {
-            delta = Math.min(15, stepCount * 2);
-          }
-          const dynamicWpm = Math.max(40, Math.min(240, baseTarget + delta));
-          const sourceBase = window.detectedSourceAudioBaseWpm || 80;
-          const dynamicRate = Math.max(0.4, Math.min(2.5, Number((dynamicWpm / sourceBase).toFixed(3))));
-          const activeSpeakerLabel = speakerRoles[stepCount % speakerRoles.length];
-
-          ['universal-audio-player', 'active-audio-exam-player', 'stenoshala-dictation-audio'].forEach(id => {
-            const el = document.getElementById(id);
-            if (el && !el.paused) {
-              if ('preservesPitch' in el) el.preservesPitch = window.varSpeedSpeakerMode === 'single';
-              el.playbackRate = dynamicRate;
-            }
-          });
-          sendYouTubeAudioCommand('setPlaybackRate', [Math.max(0.5, Math.min(2.0, dynamicRate))]);
-          if (badge) {
-            badge.innerText = `${activeSpeakerLabel}: ${dynamicWpm} WPM (${delta >= 0 ? '+' : ''}${delta})`;
-            badge.style.background = '#8b5cf6';
-            badge.style.color = '#fff';
-          }
-        }, 4000);
-        if (badge) {
-          badge.innerText = `DYNAMIC (${window.varSpeedSpeakerMode === 'multi' ? '3-SPEAKER COURT' : (window.varSpeedSpeakerMode === 'dual_examiner' ? '2-SPEAKER HALL' : '1-VOICE')})`;
-          badge.style.background = '#8b5cf6';
-          badge.style.color = '#fff';
+          window.applyCurrentWpmSurgeRate(true);
+        }, 3500);
+        if (!silent) {
+          showToast('🌊 ±WPM Surge & Courtroom Dynamic Pace enabled!');
         }
-        showToast('🌊 Courtroom Multi-Speaker & Variable Speed Dictation enabled!');
       } else {
+        window._activeSurgeWpmDelta = 0;
         if (badge) {
           badge.innerText = 'STEADY PACE';
           badge.style.background = 'var(--background)';
           badge.style.color = 'var(--text-muted)';
         }
         setSyncedTargetWpmPace(currentDictationWpm || 80);
-        showToast('⏸️ Variable Speed Dictation returned to Steady Pace.');
+        if (!silent) {
+          showToast('⏸️ Variable Speed Dictation returned to Steady Pace.');
+        }
       }
     }
 
@@ -8970,13 +9627,17 @@ export function toggleMultiSpeakerDictationMode(isChecked) {
       showToast(isChecked ? '🗣️ Multi-Speaker Alternating Courtroom Voice Dictation enabled!' : '🗣️ Single-Speaker Voice Dictation active.');
     }
 
-export function updateVariableSpeedDictationConfig() {
+export function updateVariableSpeedDictationConfig(opts = {}) {
+      const silent = Boolean(opts && opts.silent);
       const profEl = document.getElementById('var-speed-fluctuation-profile');
       const spkEl = document.getElementById('var-speed-speaker-mode');
       if (profEl) window.varSpeedFluctuationProfile = profEl.value || 'realistic_5';
       if (spkEl) window.varSpeedSpeakerMode = spkEl.value || 'multi';
       if (window.isVariableSpeedDictationEnabled) {
-        showToast(`🎙️ Courtroom Dictation updated: ${window.varSpeedFluctuationProfile} (${window.varSpeedSpeakerMode})`);
+        window.applyCurrentWpmSurgeRate(false);
+        if (!silent) {
+          showToast(`🎙️ Courtroom Dictation updated: ${window.varSpeedFluctuationProfile} (${window.varSpeedSpeakerMode})`);
+        }
       }
     }
 
@@ -9035,12 +9696,50 @@ export function openLiveBatchContestLobby(liveTestId) {
         document.body.appendChild(modal);
       }
 
-      const renderLobbyTick = () => {
-        const nowMs = Date.now();
-        const sMs = new Date(lt.startTime).getTime();
-        const diffSec = Math.max(0, Math.floor((sMs - nowMs) / 1000));
-        const countdownLabel = formatLiveTestCountdown(diffSec);
+      const sMs = new Date(lt.startTime).getTime();
+      const initialDiffSec = Math.max(0, Math.floor((sMs - Date.now()) / 1000));
+      if (initialDiffSec <= 0) {
+        if (_liveLobbyIntervalId) {
+          clearInterval(_liveLobbyIntervalId);
+          _liveLobbyIntervalId = null;
+        }
+        modal.style.display = 'none';
+        launchScheduledLiveTest(lt.id);
+        return;
+      }
 
+      // Render the countdown lobby DOM ONCE (prevents 1-second full-modal rebuild flicker)
+      modal.innerHTML = `
+        <div class="modal-content rp-lobby-modal-card" style="max-width: 560px; width: 100%; border-radius: 18px; padding: 24px; background: var(--surface); border: 2px solid #f59e0b; text-align: center; box-shadow: 0 24px 60px rgba(0,0,0,0.45); animation: none;">
+          <div style="display: inline-flex; align-items: center; gap: 6px; padding: 4px 12px; border-radius: 999px; background: linear-gradient(135deg, rgba(245,158,11,0.18), rgba(236,72,153,0.14)); color: #b45309; font-size: 11px; font-weight: 800; margin-bottom: 10px;">
+            <i class="fa-solid fa-satellite-dish"></i> SIMULTANEOUS BATCH EXAM COUNTDOWN LOBBY
+          </div>
+          <h3 style="margin: 0 0 6px 0; color: var(--secondary); font-size: 18px; font-weight: 800;">${escapeHtml(lt.title || 'Live Test')}</h3>
+          <p style="margin: 0 0 16px 0; font-size: 12.5px; color: var(--text-muted);">
+            Target Batch: <strong>${escapeHtml(lt.targetBatch || 'All-India Open')}</strong> • Category: <strong>${escapeHtml((lt.category || 'Exam').toUpperCase())}</strong>
+          </p>
+          <div id="live-lobby-countdown-value" class="mono-num" style="font-family: 'JetBrains Mono', monospace; font-size: clamp(26px, 5vw, 38px); font-weight: 900; font-variant-numeric: tabular-nums; color: #ea580c; background: var(--background); padding: 16px; border-radius: 14px; border: 1.5px dashed #f59e0b; margin-bottom: 12px; letter-spacing: 0.02em;">
+            ${formatLiveTestCountdown(initialDiffSec)}
+          </div>
+          <div style="width: 100%; height: 5px; border-radius: 999px; background: var(--border); overflow: hidden; margin-bottom: 14px;">
+            <div id="live-lobby-progress-bar" style="width: 100%; height: 100%; background: linear-gradient(90deg, #f59e0b, #ec4899, #6366f1); transform-origin: left center; transform: scaleX(1); transition: transform 0.9s linear;"></div>
+          </div>
+          <div style="font-size: 12px; color: var(--secondary); font-weight: 700; margin-bottom: 18px;">
+            Keep your keyboard &amp; shorthand pad ready — the exam will launch automatically when the countdown reaches 0m 00s!
+          </div>
+          <div style="display: flex; justify-content: center; gap: 10px;">
+            <button type="button" class="btn btn-secondary btn-sm" onclick="closeLiveBatchContestLobbyModal()">Exit Lobby</button>
+          </div>
+        </div>
+      `;
+
+      const countdownEl = modal.querySelector('#live-lobby-countdown-value');
+      const progressBarEl = modal.querySelector('#live-lobby-progress-bar');
+      const totalWaitSec = Math.max(1, initialDiffSec);
+
+      const updateLobbyCountdownOnly = () => {
+        const nowMs = Date.now();
+        const diffSec = Math.max(0, Math.floor((sMs - nowMs) / 1000));
         if (diffSec <= 0) {
           if (_liveLobbyIntervalId) {
             clearInterval(_liveLobbyIntervalId);
@@ -9050,33 +9749,19 @@ export function openLiveBatchContestLobby(liveTestId) {
           launchScheduledLiveTest(lt.id);
           return;
         }
-
-        modal.innerHTML = `
-          <div class="modal-content" style="max-width: 560px; width: 100%; border-radius: 18px; padding: 24px; background: var(--surface); border: 2px solid #f59e0b; text-align: center; box-shadow: 0 24px 60px rgba(0,0,0,0.45);">
-            <div style="display: inline-flex; align-items: center; gap: 6px; padding: 4px 12px; border-radius: 999px; background: rgba(245,158,11,0.16); color: #b45309; font-size: 11px; font-weight: 800; margin-bottom: 10px;">
-              <i class="fa-solid fa-satellite-dish"></i> SIMULTANEOUS BATCH EXAM COUNTDOWN LOBBY
-            </div>
-            <h3 style="margin: 0 0 6px 0; color: var(--secondary); font-size: 18px; font-weight: 800;">${escapeHtml(lt.title || 'Live Test')}</h3>
-            <p style="margin: 0 0 16px 0; font-size: 12.5px; color: var(--text-muted);">
-              Target Batch: <strong>${escapeHtml(lt.targetBatch || 'All-India Open')}</strong> • Category: <strong>${escapeHtml((lt.category || 'Exam').toUpperCase())}</strong>
-            </p>
-            <div style="font-family: 'JetBrains Mono', monospace; font-size: clamp(26px, 5vw, 38px); font-weight: 900; color: #ea580c; background: var(--background); padding: 16px; border-radius: 14px; border: 1px dashed #f59e0b; margin-bottom: 14px;">
-              ${countdownLabel}
-            </div>
-            <div style="font-size: 12px; color: var(--secondary); font-weight: 700; margin-bottom: 18px;">
-              Keep your keyboard &amp; shorthand pad ready — the exam will launch automatically when the countdown reaches 0m 00s!
-            </div>
-            <div style="display: flex; justify-content: center; gap: 10px;">
-              <button type="button" class="btn btn-secondary btn-sm" onclick="closeLiveBatchContestLobbyModal()">Exit Lobby</button>
-            </div>
-          </div>
-        `;
+        const nextLabel = formatLiveTestCountdown(diffSec);
+        if (countdownEl && countdownEl.textContent !== nextLabel) {
+          countdownEl.textContent = nextLabel;
+        }
+        if (progressBarEl) {
+          const ratio = Math.max(0, Math.min(1, diffSec / totalWaitSec));
+          progressBarEl.style.transform = `scaleX(${ratio.toFixed(4)})`;
+        }
       };
 
       if (_liveLobbyIntervalId) clearInterval(_liveLobbyIntervalId);
-      renderLobbyTick();
       modal.style.display = 'flex';
-      _liveLobbyIntervalId = setInterval(renderLobbyTick, 1000);
+      _liveLobbyIntervalId = setInterval(updateLobbyCountdownOnly, 1000);
     }
 
 export function closeLiveBatchContestLobbyModal() {
@@ -10277,10 +10962,16 @@ export function populateExerciseHardWordsChips(passageText) {
     const nonDirWrap = document.getElementById('stenoshala-exercise-non-directory-wrap');
     const nonDirChips = document.getElementById('stenoshala-exercise-non-directory-chips');
     const nonDirCountEl = document.getElementById('stenoshala-non-dir-count');
+    const rangeBadgeEl = document.getElementById('stenoshala-hard-words-range-badge');
     if (!chips) return [];
     const fallbackItem = portalState.pendingAudioDictationItem || window.pendingAudioDictationItem || null;
+    const rangeInfo = (typeof _getSelectedDictationRangeInfo === 'function') ? _getSelectedDictationRangeInfo() : null;
+    const hasDictationRangeControls = Boolean(document.getElementById('dict-trans-from-word') || document.getElementById('dict-trans-to-word'));
+    const rangedSlice = (rangeInfo && rangeInfo.sliceText && rangeInfo.sliceText.trim()) ? rangeInfo.sliceText.trim() : '';
     const rawCandidate =
+      ((hasDictationRangeControls || (rangeInfo && rangeInfo.isPartialRange)) && rangedSlice) ||
       (passageText && String(passageText).trim()) ||
+      rangedSlice ||
       portalState.currentReferenceText ||
       window.currentReferenceText ||
       window.fullMasterPassageText ||
@@ -10288,6 +10979,15 @@ export function populateExerciseHardWordsChips(passageText) {
       (fallbackItem && !/^https?:\/\//i.test(String(fallbackItem.ThumbnailUrl || '')) ? fallbackItem.ThumbnailUrl : '') ||
       (fallbackItem && !/^https?:\/\//i.test(String(fallbackItem.ContentOrUrl || '')) ? fallbackItem.ContentOrUrl : '') ||
       '';
+    if (rangeBadgeEl) {
+      if (rangeInfo && rangeInfo.total > 0) {
+        rangeBadgeEl.textContent = rangeInfo.isPartialRange
+          ? `Words ${rangeInfo.fromW}–${rangeInfo.toW} (${rangeInfo.sliceWords.length}w)`
+          : `Full Passage (${rangeInfo.total}w)`;
+      } else {
+        rangeBadgeEl.textContent = '';
+      }
+    }
     const topWords = extractTop50HardWordsFromPassage(rawCandidate);
     const nonDirWords = extractNonDirectory50WordsFromPassage(rawCandidate, topWords);
 
@@ -10338,13 +11038,14 @@ export function toggleExerciseHardWordsPanel(forceState) {
     const shouldShow = typeof forceState === 'boolean' ? forceState : isHidden;
 
     if (shouldShow) {
-      const words = populateExerciseHardWordsChips();
+      const rangeInfo = (typeof _getSelectedDictationRangeInfo === 'function') ? _getSelectedDictationRangeInfo() : null;
+      const words = populateExerciseHardWordsChips(rangeInfo?.sliceText || '');
       card.classList.remove('hidden');
       card.style.display = 'block';
       if (btn) btn.innerHTML = `<i class="fa-solid fa-eye-slash"></i> Hide Words (${words.length})`;
     } else {
       card.style.display = 'none';
-      if (btn) btn.innerHTML = '<i class="fa-solid fa-eye"></i> Show 50 Hard Words';
+      if (btn) btn.innerHTML = '<i class="fa-solid fa-eye"></i> 50 Hard Words';
     }
   }
 window.toggleExerciseHardWordsPanel = toggleExerciseHardWordsPanel;
@@ -10370,6 +11071,7 @@ window.openUniversalMediaViewer = function(rawUrl, title, isVideoCourseAudioMode
       showToast('No media link available for this item.');
       return;
     }
+    if (typeof window.requestExamNativeFullscreen === 'function') window.requestExamNativeFullscreen(false);
 
     const modal = document.getElementById('reader-modal');
     const viewport = document.getElementById('modal-viewport');

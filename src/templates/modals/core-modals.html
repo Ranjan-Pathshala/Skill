@@ -144,9 +144,9 @@
             <i class="fa-regular fa-clock" id="test-timer-icon" style="color: var(--primary); font-size: 11px;"></i>
             <span id="test-timer" class="mono-num" style="color: var(--primary); font-weight: 900; font-size: 12px;">--:--</span>
           </div>
+          <button type="button" id="test-split-layout-toggle-btn" class="btn btn-sm btn-secondary" style="border-radius: 14px; font-weight: 700; font-size: 11px; padding: 3px 8px; min-height: 26px; display: none; align-items: center; gap: 4px; white-space: nowrap;" onclick="toggleTypingSplitLayoutMode()" title="Switch Split View: Material Top/Bottom vs Left/Right"><i class="fa-solid fa-table-columns"></i> <span id="test-split-layout-toggle-label">Top / Bottom</span></button>
           <button type="button" id="test-tools-drawer-toggle-btn" class="btn btn-sm btn-secondary" style="border-radius: 14px; font-weight: 700; font-size: 11px; padding: 3px 8px; min-height: 26px; display: none; align-items: center; gap: 4px; white-space: nowrap;" onclick="window.toggleActiveTestToolsBar()" title="Show / Hide Zoom, Hall Noise &amp; Stats"><i class="fa-solid fa-sliders"></i> <span>Tools</span></button>
-          <button type="button" id="test-header-quick-submit-btn" class="btn btn-sm btn-primary" style="border-radius: 14px; font-weight: 800; font-size: 11px; padding: 3px 9px; min-height: 26px; display: none;" onclick="submitStenoTest(event)" title="Submit Test Now"><i class="fa-solid fa-check"></i> <span class="rp-mobile-hide-label">Submit</span></button>
-          <button type="button" id="test-header-exit-btn" class="btn btn-sm btn-danger" style="border-radius: 14px; font-weight: 700; font-size: 11px; padding: 3px 8px; min-height: 26px;" onclick="cancelStenoTest()" title="Exit Test"><i class="fa-solid fa-xmark"></i> <span class="rp-mobile-hide-label">Exit</span></button>
+          <button type="button" id="test-header-exit-btn" class="btn btn-sm btn-danger" style="border-radius: 14px; font-weight: 700; font-size: 11px; padding: 3px 9px; min-height: 26px;" onclick="cancelStenoTest()" title="Exit Dictation Room"><i class="fa-solid fa-xmark"></i> <span class="rp-mobile-hide-label">Exit</span></button>
         </div>
       </div>
 
@@ -253,14 +253,14 @@
       <div class="modal-body watermark-text-container" id="test-main-body-container" style="display: flex; flex-direction: column; align-items: center; justify-content: flex-start; gap: 8px; flex: 1; padding: 6px 8px; overflow-y: auto; min-height: 0; -webkit-overflow-scrolling: touch;">
       </div>
 
-<!-- Compact Footer Controls for Test -->
-      <div id="active-test-footer-bar" style="background: var(--surface); border-top: 1px solid var(--border); padding: 8px 12px max(10px, env(safe-area-inset-bottom, 0px)); display: flex; gap: 8px; justify-content: space-between; align-items: center; flex-wrap: nowrap; z-index: 120; flex-shrink: 0; width: 100%; box-sizing: border-box;">
-        <div id="test-min-time-lock-badge" style="display: none; flex: 1.2; min-width: 140px; padding: 6px 10px; border-radius: 14px; font-weight: 800; font-size: 11.5px; background: rgba(245, 158, 11, 0.14); color: #b45309; border: 1px solid rgba(245, 158, 11, 0.4); text-align: center;">
+<!-- Single Authoritative Footer Controls for Active Test -->
+      <div id="active-test-footer-bar" style="background: var(--surface); border-top: 1px solid var(--border); padding: 8px 14px max(10px, env(safe-area-inset-bottom, 0px)); display: flex; gap: 10px; justify-content: space-between; align-items: center; flex-wrap: nowrap; z-index: 120; flex-shrink: 0; width: 100%; box-sizing: border-box;">
+        <div id="test-min-time-lock-badge" style="display: none; flex: 1.2; min-width: 140px; padding: 7px 12px; border-radius: 12px; font-weight: 800; font-size: 12px; background: rgba(245, 158, 11, 0.14); color: #b45309; border: 1px solid rgba(245, 158, 11, 0.45); text-align: center; align-items: center; justify-content: center; gap: 6px;">
           <i class="fa-solid fa-hourglass-half"></i> Unlocks in <span id="test-min-time-countdown">0</span>s
         </div>
-        <button type="button" id="test-submit-btn" class="btn btn-primary" style="padding: 6px 14px; border-radius: 14px; font-weight: 800; flex: 1.2; min-height: 36px; font-size: 12.5px;" onclick="submitStenoTest(event)"><i class="fa-solid fa-check"></i> Submit Test</button>
-        <button type="button" id="test-pause-btn" class="btn btn-secondary" style="padding: 6px 12px; border-radius: 14px; font-weight: 700; background: var(--surface); flex: 1; min-height: 36px; font-size: 12.5px; border: 1px solid var(--border);" onclick="togglePauseStenoTest()"><i class="fa-solid fa-pause"></i> Pause</button>
-        <button type="button" id="test-cancel-bottom-btn" class="btn btn-danger" style="padding: 6px 12px; border-radius: 14px; font-weight: 700; flex: 0.8; min-height: 36px; font-size: 12.5px;" onclick="cancelStenoTest()"><i class="fa-solid fa-right-from-bracket"></i> Exit</button>
+        <button type="button" id="test-submit-btn" class="btn btn-primary" style="padding: 8px 16px; border-radius: 12px; font-weight: 800; flex: 1.3; min-height: 38px; font-size: 13px;" onclick="submitStenoTest(event)"><i class="fa-solid fa-circle-check"></i> Submit Test</button>
+        <button type="button" id="test-pause-btn" class="btn btn-secondary" style="padding: 8px 14px; border-radius: 12px; font-weight: 800; flex: 1; min-height: 38px; font-size: 13px;" onclick="togglePauseStenoTest()"><i class="fa-solid fa-pause"></i> Pause</button>
+        <button type="button" id="test-cancel-bottom-btn" class="btn btn-danger" style="padding: 8px 14px; border-radius: 12px; font-weight: 800; flex: 0.85; min-height: 38px; font-size: 13px;" onclick="cancelStenoTest()"><i class="fa-solid fa-right-from-bracket"></i> Exit</button>
       </div>
 
     </div>

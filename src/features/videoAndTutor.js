@@ -650,6 +650,7 @@ export function openLearningEphemeralRuleModal(exId) {
 export function launchLearningEphemeralExercise() {
       const item = portalState.pendingEphemeralLearningItem;
       if (!item) return;
+      if (typeof window.requestExamNativeFullscreen === 'function') window.requestExamNativeFullscreen(false);
 
       const getElVal = (id1, id2) => (document.getElementById(id1) || (id2 ? document.getElementById(id2) : null))?.value;
       const numOrZero = (raw) => {
@@ -670,7 +671,18 @@ export function launchLearningEphemeralExercise() {
       const bsLimit = Math.max(0, parseInt(getElVal('ephemeral-bs-limit'), 10) || 0);
       const hlMode = getElVal('ephemeral-highlight-mode') || 'on';
       const asMode = getElVal('ephemeral-autoscroll-mode') || 'on';
-      const layoutPos = getElVal('ephemeral-layout-pos') || 'top';
+      const layoutPresetKey = String(document.getElementById('ephemeral-preset-rule-loader')?.value || '').trim();
+      const layoutCustomFieldsEl = document.getElementById('ephemeral-custom-rule-fields-container');
+      const isLayoutCustomOpen = Boolean(layoutCustomFieldsEl && layoutCustomFieldsEl.style.display !== 'none');
+      const layoutPresetRule = (!isLayoutCustomOpen && layoutPresetKey)
+        ? (getEvaluationRulesForTab(layoutPresetKey) || portalState.allEvaluationRules?.[layoutPresetKey] || null)
+        : null;
+      const rawLayoutVal = (layoutPresetRule && layoutPresetRule.layoutPosition)
+        ? layoutPresetRule.layoutPosition
+        : (getElVal('ephemeral-layout-pos') || 'top');
+      const layoutPos = (typeof window.normalizeTypingSplitLayoutMode === 'function')
+        ? window.normalizeTypingSplitLayoutMode(rawLayoutVal)
+        : (String(rawLayoutVal).toLowerCase().includes('left') ? 'left' : 'top');
       const rawFont = parseInt(getElVal('ephemeral-font-size'), 10);
       const fontSize = !isNaN(rawFont) ? Math.max(12, Math.min(28, rawFont)) : 16;
       const totalMarks = numOrZero(getElVal('ephemeral-total-marks'));
@@ -800,10 +812,11 @@ export function launchLearningEphemeralExercise() {
                   <button type="button" class="rp-pane-font-btn" onclick="adjustMasterPassageFontSize(-2)" aria-label="Decrease learning passage text size">A-</button>
                   <span id="test-master-font-size-badge" class="rp-pane-font-badge mono-num">${fontSize}px</span>
                   <button type="button" class="rp-pane-font-btn" onclick="adjustMasterPassageFontSize(2)" aria-label="Increase learning passage text size">A+</button>
+                  <button type="button" class="rp-pane-font-btn rp-pane-font-reset" onclick="adjustMasterPassageFontSize(0)" title="Reset Master passage text size" aria-label="Reset learning passage text size">↺</button>
                 </div>
               </div>
             </div>
-            <div id="test-material-passage-text" style="font-size: ${fontSize}px; line-height: 1.68; user-select: none; white-space: pre-wrap;">${portalState.currentReferenceText}</div>
+            <div id="test-material-passage-text" style="font-size: ${fontSize}px; line-height: 1.68; user-select: none; white-space: pre-wrap;">${escapeHtml(portalState.currentReferenceText)}</div>
           </div>
           <div class="rp-typing-input-pane" style="border-top: 3px solid var(--primary);">
             <div class="rp-typing-pane-head" style="display:flex; justify-content:space-between; align-items:center; gap:6px; flex-wrap:wrap; border-bottom:1px solid var(--border); padding-bottom:4px; font-size:11.5px; font-weight:800; color:var(--secondary); flex-shrink:0;">
@@ -815,6 +828,7 @@ export function launchLearningEphemeralExercise() {
                   <button type="button" class="rp-pane-font-btn" onclick="adjustUserInputFontSize(-2)" aria-label="Decrease your typing text size">A-</button>
                   <span id="test-user-font-size-badge" class="rp-pane-font-badge mono-num">${fontSize}px</span>
                   <button type="button" class="rp-pane-font-btn" onclick="adjustUserInputFontSize(2)" aria-label="Increase your typing text size">A+</button>
+                  <button type="button" class="rp-pane-font-btn rp-pane-font-reset" onclick="adjustUserInputFontSize(0)" title="Reset your typing text size" aria-label="Reset your typing text size">↺</button>
                 </div>
               </div>
             </div>
@@ -824,6 +838,9 @@ export function launchLearningEphemeralExercise() {
       `;
 
       configureActiveTestModalChrome('learning_exercise');
+      if (typeof window.applyTypingSplitLayoutMode === 'function') {
+        window.applyTypingSplitLayoutMode(layoutPos, false);
+      }
       portalState.currentTestFontSize = fontSize;
       portalState.currentMasterFontSize = fontSize;
       portalState.currentUserFontSize = fontSize;

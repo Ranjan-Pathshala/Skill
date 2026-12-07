@@ -219,6 +219,12 @@ body.cbt-exam-fullscreen-lock #cbt-active-interface .cbt-palette-aside {
         flex-wrap: wrap !important;
       }
 
+@media (min-width: 769px) {
+        body:not(.rp-native-fs-active) .rp-cbt-bottom-bar {
+          padding-bottom: max(12px, var(--rp-taskbar-safe-bottom, 54px)) !important;
+        }
+      }
+
 .rp-cbt-bar-secondary,
 .rp-cbt-bar-primary {
         display: flex !important;
@@ -389,13 +395,6 @@ body.cbt-exam-fullscreen-lock #cbt-active-interface .cbt-palette-aside {
         grid-template-rows: minmax(0, 1fr) !important;
       }
 
-@media (max-width: 900px) and (orientation: portrait) {
-        .rp-typing-equal-split.rp-typing-split-side {
-          grid-template-columns: minmax(0, 1fr) !important;
-          grid-template-rows: minmax(0, 1fr) minmax(0, 1fr) !important;
-        }
-      }
-
 .rp-typing-equal-split > #test-reference-display,
 .rp-typing-equal-split > .rp-typing-input-pane {
         height: 100% !important;
@@ -444,15 +443,25 @@ body.cbt-exam-fullscreen-lock #cbt-active-interface .cbt-palette-aside {
         padding-bottom: max(6px, env(safe-area-inset-bottom, 0px)) !important;
       }
 
+@media (min-width: 769px) {
+        body:not(.rp-native-fs-active) #active-test-modal #active-test-footer-bar {
+          padding-bottom: max(12px, var(--rp-taskbar-safe-bottom, 54px)) !important;
+        }
+      }
+
 @media (max-width: 768px) and (orientation: portrait) {
         #active-test-modal #test-main-body-container.rp-typing-exam-body {
           padding: 4px 6px !important;
         }
-        .rp-typing-equal-split,
-        .rp-typing-equal-split.rp-typing-split-side {
+        .rp-typing-equal-split:not(.rp-typing-split-side) {
           gap: 5px !important;
           grid-template-columns: minmax(0, 1fr) !important;
           grid-template-rows: minmax(150px, 1.08fr) minmax(135px, 0.92fr) !important;
+        }
+        .rp-typing-equal-split.rp-typing-split-side {
+          gap: 5px !important;
+          grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) !important;
+          grid-template-rows: minmax(0, 1fr) !important;
         }
         .rp-typing-equal-split > #test-reference-display,
         .rp-typing-equal-split > .rp-typing-input-pane {
@@ -478,7 +487,7 @@ body.cbt-exam-fullscreen-lock #cbt-active-interface .cbt-palette-aside {
         }
       }
 
-/* Landscape Mode (Phones, Tablets & Compact Desktops): Always use full-height side-by-side 2-column split so 8–12+ passage lines show at once */
+/* Landscape Mode (Phones, Tablets & Compact Laptops): Tighten chrome without overriding Admin/User Top-vs-Left layout choice */
 @media (orientation: landscape) and (max-height: 620px), (orientation: landscape) and (max-width: 1024px) {
         #active-test-modal .modal-header {
           padding: 3px 8px !important;
@@ -495,21 +504,27 @@ body.cbt-exam-fullscreen-lock #cbt-active-interface .cbt-palette-aside {
           gap: 6px !important;
         }
         #active-test-modal #active-test-footer-bar {
-          padding: 3px 8px max(3px, env(safe-area-inset-bottom, 0px)) !important;
-          gap: 6px !important;
+          padding: 4px 10px max(4px, env(safe-area-inset-bottom, 0px)) !important;
+          gap: 8px !important;
         }
         #active-test-modal #active-test-footer-bar .btn {
-          padding: 4px 10px !important;
-          min-height: 28px !important;
-          font-size: 11.5px !important;
+          padding: 5px 12px !important;
+          min-height: 32px !important;
+          font-size: 12px !important;
         }
         #active-test-modal #test-main-body-container.rp-typing-exam-body {
           padding: 4px 8px !important;
           overflow: hidden !important;
         }
-        .rp-typing-equal-split,
+        .rp-typing-equal-split:not(.rp-typing-split-side) {
+          grid-template-columns: minmax(0, 1fr) !important;
+          grid-template-rows: minmax(0, 1fr) minmax(0, 1fr) !important;
+          gap: 6px !important;
+          height: 100% !important;
+          min-height: 0 !important;
+        }
         .rp-typing-equal-split.rp-typing-split-side {
-          grid-template-columns: minmax(0, 1.08fr) minmax(0, 0.92fr) !important;
+          grid-template-columns: minmax(0, 1.05fr) minmax(0, 0.95fr) !important;
           grid-template-rows: minmax(0, 1fr) !important;
           gap: 8px !important;
           height: 100% !important;
@@ -551,17 +566,16 @@ body.cbt-exam-fullscreen-lock #cbt-active-interface .cbt-palette-aside {
         body.rp-vkb-open #active-test-modal #test-main-body-container.rp-typing-exam-body {
           overflow-y: auto !important;
         }
-        body.rp-vkb-open .rp-typing-equal-split,
-        body.rp-vkb-open .rp-typing-equal-split.rp-typing-split-side {
+        body.rp-vkb-open .rp-typing-equal-split:not(.rp-typing-split-side) {
           height: auto !important;
           min-height: 100% !important;
           grid-template-rows: minmax(120px, 1fr) minmax(120px, 1fr) !important;
         }
-        body.rp-vkb-open .rp-typing-equal-split > #test-reference-display {
+        body.rp-vkb-open .rp-typing-equal-split:not(.rp-typing-split-side) > #test-reference-display {
           min-height: 120px !important;
           max-height: 50% !important;
         }
-        body.rp-vkb-open .rp-typing-equal-split > .rp-typing-input-pane {
+        body.rp-vkb-open .rp-typing-equal-split:not(.rp-typing-split-side) > .rp-typing-input-pane {
           min-height: 120px !important;
         }
         body.rp-vkb-open .rp-typing-equal-split #test-user-input {
@@ -1093,9 +1107,6 @@ body.reading-time-fullscreen-lock header,
       #active-test-modal #test-timer {
         font-size: 12px !important;
       }
-      #active-test-modal #test-header-quick-submit-btn {
-        display: none !important;
-      }
       #active-test-modal #test-header-exit-btn,
       #active-test-modal #test-fullscreen-toggle-btn {
         padding: 4px 8px !important;
@@ -1244,6 +1255,12 @@ body.reading-time-fullscreen-lock header,
     margin: 0 !important;
     border-radius: 0 !important;
     box-sizing: border-box !important;
+  }
+
+  @media (min-width: 769px) {
+    body:not(.rp-native-fs-active) .rp-studio-fullscreen-active {
+      padding-bottom: max(24px, calc(var(--rp-taskbar-safe-bottom, 54px) + 12px)) !important;
+    }
   }
 
 body.cbt-exam-fullscreen-lock #rp-student-quick-jump-bar,

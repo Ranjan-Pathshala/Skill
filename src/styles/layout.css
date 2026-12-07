@@ -301,6 +301,19 @@ body.immersive-fullscreen-lock #active-test-modal #active-test-footer-bar {
       z-index: 120 !important;
     }
 
+@media (min-width: 769px) {
+  body.immersive-fullscreen-lock:not(.rp-native-fs-active) #active-test-modal #active-test-footer-bar {
+    padding-bottom: max(12px, var(--rp-taskbar-safe-bottom, 54px)) !important;
+  }
+  body:not(.rp-native-fs-active) #learning-studio-screen-practice.rp-practice-fs-on,
+  body.immersive-fullscreen-lock:not(.rp-native-fs-active) #learning-studio-screen-practice.rp-practice-fs-on {
+    padding-bottom: max(20px, calc(var(--rp-taskbar-safe-bottom, 54px) + 12px)) !important;
+  }
+  body:not(.rp-native-fs-active) #view-words.rp-view-fs-on {
+    padding-bottom: max(28px, calc(var(--rp-taskbar-safe-bottom, 54px) + 16px)) !important;
+  }
+}
+
 body.immersive-fullscreen-lock #reference-video-modal #ref-video-modal-viewport,
     body.immersive-fullscreen-lock #universal-media-modal #universal-media-body {
       flex: 1 1 0% !important;
@@ -507,3 +520,19 @@ header .brand-title {
   overflow: hidden;
   text-overflow: ellipsis;
 }
+
+/* Edge-to-edge fullscreen container for Words & Outlines study view */
+#view-words.rp-view-fs-on {
+  position: fixed !important;
+  inset: 0 !important;
+  z-index: 99992 !important;
+  width: 100vw !important;
+  height: 100dvh !important;
+  max-width: 100vw !important;
+  margin: 0 !important;
+  padding: 18px 22px 28px !important;
+  background: var(--background) !important;
+  overflow-y: auto !important;
+  overscroll-behavior: contain;
+}
+

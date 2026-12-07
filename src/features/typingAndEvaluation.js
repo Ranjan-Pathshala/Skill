@@ -722,7 +722,6 @@ export function updateTestSubmitMinTimeLockUI(elapsedSeconds = 0) {
       const rules = window.currentExamRules || getEvaluationRulesForTab(portalState.activeTestSubtabKey) || {};
       const minTimeSec = Math.max(0, parseInt(rules.minTimeSeconds) || 0);
       const submitBtn = document.getElementById('test-submit-btn');
-      const headerQuickSubmitBtn = document.getElementById('test-header-quick-submit-btn');
       const footerBar = document.getElementById('active-test-footer-bar');
       const isStep1DictationRoomOpen = footerBar && footerBar.style.display === 'none';
       const lockBadge = document.getElementById('test-min-time-lock-badge');
@@ -730,7 +729,6 @@ export function updateTestSubmitMinTimeLockUI(elapsedSeconds = 0) {
 
       if (isStep1DictationRoomOpen) {
         if (submitBtn) submitBtn.style.display = 'none';
-        if (headerQuickSubmitBtn) headerQuickSubmitBtn.style.display = 'none';
         return;
       }
 
@@ -740,21 +738,12 @@ export function updateTestSubmitMinTimeLockUI(elapsedSeconds = 0) {
           submitBtn.style.display = 'none';
           submitBtn.disabled = true;
         }
-        if (headerQuickSubmitBtn) {
-          headerQuickSubmitBtn.style.display = 'none';
-          headerQuickSubmitBtn.disabled = true;
-        }
         if (lockBadge) lockBadge.style.display = 'inline-flex';
         if (countdownEl) countdownEl.innerText = `${remainingLock}s`;
       } else {
         if (submitBtn) {
           submitBtn.style.display = 'inline-flex';
           submitBtn.disabled = false;
-        }
-        // Keep header quick submit hidden so only a single Submit Test button appears (with Exit Test beside it)
-        if (headerQuickSubmitBtn) {
-          headerQuickSubmitBtn.style.display = 'none';
-          headerQuickSubmitBtn.disabled = true;
         }
         if (lockBadge) lockBadge.style.display = 'none';
       }
@@ -838,7 +827,50 @@ export function startConfiguredTypingExam() {
   window.isBackspaceAllowed = (effectiveRules.backspaceMode !== 'off');
   window.isCopyPasteBlocked = effectiveRules.copyPasteRestricted !== false;
 
-  startTypingExam(passageToLaunch);
+  startTypingExam(passageToLaunch, '', effectiveRules);
+}
+
+export function normalizeTypingSplitLayoutMode(rawLayout) {
+  const s = String(rawLayout || 'top').trim().toLowerCase();
+  if (s === 'left' || s === 'side' || s === 'left-right' || s === 'left_right' || s === 'horizontal' || s.includes('left')) {
+    return 'left';
+  }
+  return 'top';
+}
+
+export function applyTypingSplitLayoutMode(mode = 'top', isUserToggle = false) {
+  const resolved = normalizeTypingSplitLayoutMode(mode);
+  const splitEl = document.querySelector('#test-main-body-container .rp-typing-equal-split');
+  if (splitEl) {
+    splitEl.classList.toggle('rp-typing-split-side', resolved === 'left');
+    splitEl.dataset.layoutMode = resolved;
+  }
+  window._rpActiveTypingSplitLayout = resolved;
+  const btn = document.getElementById('test-split-layout-toggle-btn');
+  const lbl = document.getElementById('test-split-layout-toggle-label');
+  if (btn) {
+    btn.title = resolved === 'left'
+      ? 'Currently: Material Left / Typing Right (Click to switch to Top / Bottom)'
+      : 'Currently: Material Top / Typing Bottom (Click to switch to Left / Right)';
+    const icon = btn.querySelector('i');
+    if (icon) {
+      icon.className = resolved === 'left' ? 'fa-solid fa-table-columns' : 'fa-solid fa-bars';
+    }
+  }
+  if (lbl) {
+    lbl.textContent = resolved === 'left' ? 'Left / Right' : 'Top / Bottom';
+  }
+  if (isUserToggle && typeof showToast === 'function') {
+    showToast(resolved === 'left' ? 'Layout switched: Material Left, Typing Box Right' : 'Layout switched: Material Top, Typing Box Bottom');
+  }
+}
+
+export function toggleTypingSplitLayoutMode() {
+  const splitEl = document.querySelector('#test-main-body-container .rp-typing-equal-split');
+  const isCurrentlySide = splitEl
+    ? splitEl.classList.contains('rp-typing-split-side')
+    : window._rpActiveTypingSplitLayout === 'left';
+  applyTypingSplitLayoutMode(isCurrentlySide ? 'top' : 'left', true);
 }
 
 export function startTypingExam(item, overrideRuleKey = '', overrideRuleObj = null) {
@@ -857,6 +889,7 @@ export function startTypingExam(item, overrideRuleKey = '', overrideRuleObj = nu
         showToast('No evaluation rule is there');
         return;
       }
+      if (typeof window.requestExamNativeFullscreen === 'function') window.requestExamNativeFullscreen(false);
       const rules = { ...baseRules };
 
       // Ensure any prior audio dictation session cannot leak into a Typing Skill Test submission
@@ -922,7 +955,7 @@ export function startTypingExam(item, overrideRuleKey = '', overrideRuleObj = nu
       updateTestSubmitMinTimeLockUI(0);
 
       const mainBody = document.getElementById('test-main-body-container');
-      const layoutPos = rules.layoutPosition || 'top';
+      const layoutPos = normalizeTypingSplitLayoutMode(rules.layoutPosition || 'top');
       const splitClass = layoutPos === 'left' ? 'rp-typing-equal-split rp-typing-split-side' : 'rp-typing-equal-split';
 
       if (mainBody) {
@@ -945,10 +978,11 @@ export function startTypingExam(item, overrideRuleKey = '', overrideRuleObj = nu
                     <button type="button" class="rp-pane-font-btn" onclick="adjustMasterPassageFontSize(-2)" aria-label="Decrease master passage text size">A-</button>
                     <span id="test-master-font-size-badge" class="rp-pane-font-badge mono-num">${portalState.currentPassageFontSize}px</span>
                     <button type="button" class="rp-pane-font-btn" onclick="adjustMasterPassageFontSize(2)" aria-label="Increase master passage text size">A+</button>
+                    <button type="button" class="rp-pane-font-btn rp-pane-font-reset" onclick="adjustMasterPassageFontSize(0)" title="Reset Master passage text size" aria-label="Reset master passage text size">↺</button>
                   </div>
                 </div>
               </div>
-              <div id="test-material-passage-text" style="flex: 1 1 0%; min-height: 0; overflow-y: auto; overscroll-behavior: contain; font-size: ${portalState.currentPassageFontSize}px; line-height: 1.65; white-space: pre-wrap; font-family: 'Segoe UI', monospace; padding-right: 4px;">${portalState.currentReferenceText}</div>
+              <div id="test-material-passage-text" style="flex: 1 1 0%; min-height: 0; overflow-y: auto; overscroll-behavior: contain; font-size: ${portalState.currentPassageFontSize}px; line-height: 1.65; white-space: pre-wrap; font-family: 'Segoe UI', monospace; padding-right: 4px;">${escapeHtml(portalState.currentReferenceText)}</div>
             </div>
 
             <div class="rp-typing-input-pane">
@@ -961,6 +995,7 @@ export function startTypingExam(item, overrideRuleKey = '', overrideRuleObj = nu
                     <button type="button" class="rp-pane-font-btn" onclick="adjustUserInputFontSize(-2)" aria-label="Decrease your typing text size">A-</button>
                     <span id="test-user-font-size-badge" class="rp-pane-font-badge mono-num">${portalState.currentPassageFontSize}px</span>
                     <button type="button" class="rp-pane-font-btn" onclick="adjustUserInputFontSize(2)" aria-label="Increase your typing text size">A+</button>
+                    <button type="button" class="rp-pane-font-btn rp-pane-font-reset" onclick="adjustUserInputFontSize(0)" title="Reset your typing text size" aria-label="Reset your typing text size">↺</button>
                   </div>
                 </div>
               </div>
@@ -1015,6 +1050,7 @@ export function startTypingExam(item, overrideRuleKey = '', overrideRuleObj = nu
       if (typeof configureActiveTestModalChrome === 'function') {
         configureActiveTestModalChrome('typing_exam');
       }
+      applyTypingSplitLayoutMode(layoutPos, false);
       const testModal = document.getElementById('active-test-modal');
       if (testModal) testModal.style.display = 'flex';
       if (typeof enterImmersiveFullscreenLock === 'function') enterImmersiveFullscreenLock('active-test-modal');
@@ -1051,6 +1087,26 @@ export function enableActiveExamScrollbarOnlyMode(scrollTargets = []) {
       }
     }
 window.enableActiveExamScrollbarOnlyMode = enableActiveExamScrollbarOnlyMode;
+
+window.toggleWordsFullscreenMode = function(forceState) {
+      const wordsView = document.getElementById('view-words');
+      const btn = document.getElementById('btn-words-fullscreen-toggle');
+      if (!wordsView) return;
+      const shouldEnable = typeof forceState === 'boolean' ? forceState : !wordsView.classList.contains('rp-view-fs-on');
+      wordsView.classList.toggle('rp-view-fs-on', shouldEnable);
+      document.body.classList.toggle('rp-words-fullscreen-active', shouldEnable);
+      if (btn) {
+        btn.innerHTML = shouldEnable
+          ? '<i class="fa-solid fa-compress"></i> Exit Full Screen'
+          : '<i class="fa-solid fa-expand"></i> Full Screen';
+      }
+      if (shouldEnable) {
+        if (typeof window.requestExamNativeFullscreen === 'function') window.requestExamNativeFullscreen(true);
+        if (typeof enterImmersiveFullscreenLock === 'function') enterImmersiveFullscreenLock('words-fullscreen');
+      } else {
+        if (typeof exitImmersiveFullscreenLock === 'function') exitImmersiveFullscreenLock('words-fullscreen');
+      }
+    };
 
 export let typingStatusIdleTimeout = null;
 
@@ -1441,6 +1497,7 @@ export function startPitmanTest(item, overrideRuleKey) {
         showToast('No evaluation rule is there');
         return;
       }
+      if (typeof window.requestExamNativeFullscreen === 'function') window.requestExamNativeFullscreen(false);
       if (typeof logPortalAction === 'function') {
         logPortalAction('START_PITMAN_TEST', `Started Pitman Test: ${item.Title} [Rule: ${portalState.activeTestSubtabKey}]`);
       }

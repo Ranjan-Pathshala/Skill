@@ -520,7 +520,6 @@ export function isRecordOwnedByCurrentUser(rec, user = portalState.currentUser) 
       const cuId = String(user.userId || user.UserID || '').trim().toLowerCase();
       const cuEmail = String(user.email || user.Email || '').trim().toLowerCase();
       const cuMobile = String(user.mobile || user.Mobile || '').replace(/\D/g, '').slice(-10);
-      const cuName = String(user.name || user.Name || '').trim().toLowerCase();
 
       const recUid = String(rec.UserID || rec.userId || rec.StudentID || rec.studentId || '').trim().toLowerCase();
       if (recUid && recUid !== '-' && recUid !== 'guest') {
@@ -533,10 +532,6 @@ export function isRecordOwnedByCurrentUser(rec, user = portalState.currentUser) 
       const recMobile = String(rec.Mobile || rec.mobile || rec.UserMobile || rec.userMobile || '').replace(/\D/g, '').slice(-10);
       if (recMobile && recMobile.length >= 10) {
         return Boolean(cuMobile) && recMobile === cuMobile;
-      }
-      const recName = String(rec.UserName || rec.userName || rec.StudentName || rec.studentName || '').trim().toLowerCase();
-      if (recName && recName !== '-') {
-        return Boolean(cuName) && recName === cuName;
       }
       return false;
     }
@@ -1088,7 +1083,7 @@ export function applyUserCloudStateFromBackend(cloudState) {
           try { localVault = JSON.parse(localStorage.getItem(weakKey) || '[]'); } catch (e) {}
           const rawCloudCount = cloudState.weakOutlinesVault.length;
           const cleanCloudWeak = cloudState.weakOutlinesVault.filter(x =>
-            !_isLegacySeedWeak(x) && (!x?.ownerUserId || String(x.ownerUserId).toLowerCase().trim() === scopeUid)
+            x && !_isLegacySeedWeak(x) && (!x.ownerUserId || String(x.ownerUserId).toLowerCase().trim() === scopeUid)
           );
           if (cleanCloudWeak.length !== rawCloudCount) _needsCloudCleanSync = true;
           const isGenericTyped = (t) => {
@@ -1546,10 +1541,17 @@ onDomReady(() => {
       window.addEventListener('offline', updateOnlineStatus);
       safeBoot(() => updateOnlineStatus());
 
-      document.addEventListener('fullscreenchange', () => {
-        const isFs = Boolean(document.fullscreenElement);
-        if (!isFs) {
+      const syncFsStatusAndTaskbar = () => {
+        const isFs = Boolean(document.fullscreenElement || document.webkitFullscreenElement || document.msFullscreenElement);
+        document.body.classList.toggle('rp-native-fs-active', isFs);
+        const stillInExamOrViewer = document.body.classList.contains('immersive-fullscreen-lock')
+          || document.body.classList.contains('cbt-exam-fullscreen-lock')
+          || document.body.classList.contains('rp-learning-practice-active');
+        if (!isFs && !stillInExamOrViewer) {
           document.body.style.overflow = 'auto';
+        }
+        if (typeof window.__syncRpTaskbarSafePadding === 'function') {
+          window.__syncRpTaskbarSafePadding();
         }
         const fsBtn = document.getElementById('test-fullscreen-toggle-btn');
         if (fsBtn) {
@@ -1557,7 +1559,15 @@ onDomReady(() => {
             ? '<i class="fa-solid fa-compress"></i> Exit Full Screen'
             : '<i class="fa-solid fa-expand"></i> Full Screen';
         }
+      };
+      document.addEventListener('fullscreenchange', syncFsStatusAndTaskbar);
+      document.addEventListener('webkitfullscreenchange', syncFsStatusAndTaskbar);
+      window.addEventListener('resize', () => {
+        if (typeof window.__syncRpTaskbarSafePadding === 'function') {
+          window.__syncRpTaskbarSafePadding();
+        }
       });
+      safeBoot(() => window.__syncRpTaskbarSafePadding?.());
     });
 
 window.addEventListener("popstate", (event) => {
@@ -1816,6 +1826,7 @@ export async function syncPortalDataInBackground(force = false) {
                 portalState.globalData.history = portalState.allTestHistoryList;
               }
             }
+            portalState.globalData._dashboardDataLoadedAtMs = Date.now();
             if (dashRes.telegramConfig && typeof dashRes.telegramConfig === 'object' && typeof window.hydrateTelegramConfigFromServer === 'function') {
               try { window.hydrateTelegramConfigFromServer(dashRes.telegramConfig); } catch (e) {}
             }
@@ -2260,6 +2271,10 @@ export function clearAllPortalCacheOnLogout() {
           'steno_user_engagement_analytics_v1',
           'rp_skill_last_active_tab',
           'rp_skill_active_session_map',
+          'rp_skill_weak_outlines_vault_v1',
+          'rp_skill_cbt_saved_mcqs_v1',
+          'rp_skill_cbt_mistake_bank_v1',
+          'steno_test_history',
           'steno_login_attempts'
         ];
         keysToRemove.forEach(k => {
@@ -2278,6 +2293,7 @@ export function clearAllPortalCacheOnLogout() {
         });
       } catch (e) {}
       try { sessionStorage.clear(); } catch (e) {}
+      try { _shortReadCache.clear(); _inFlightReadRequests.clear(); } catch (e) {}
       try {
         if ('caches' in window && window.caches && typeof window.caches.keys === 'function') {
           window.caches.keys().then(names => {
@@ -2299,6 +2315,12 @@ export function clearAllPortalCacheOnLogout() {
       portalState.materialsData = [];
       portalState.subtabsData = [];
       portalState.allTestHistoryList = [];
+      if (window.__selectedWeakVaultWords && typeof window.__selectedWeakVaultWords.clear === 'function') {
+        try { window.__selectedWeakVaultWords.clear(); } catch (_e) {}
+      }
+      if (typeof window.resetWeeklyErrorTrendMemoryState === 'function') {
+        try { window.resetWeeklyErrorTrendMemoryState(); } catch (_wtErr) {}
+      }
     }
 
 export function showSecurityTerminationWarning(reasonMsg, isBlockedAccount, isDifferentDeviceFlag) {
@@ -4698,9 +4720,9 @@ window.rpAudioCacheManager = (function () {
 
     function isCacheableHttpAudio(url) {
       const s = String(url || '').trim();
-      if (!/^https?:\/\//i.test(s)) return false;
+      if (!s) return false;
       if (/youtube\.com|youtu\.be/i.test(s)) return false;
-      return true;
+      return /^https?:\/\//i.test(s) || s.startsWith('/api/media-proxy');
     }
 
     async function prebufferUrl(url) {
@@ -4710,19 +4732,20 @@ window.rpAudioCacheManager = (function () {
 
       const job = (async () => {
         try {
+          const isSameOriginProxy = String(url).startsWith('/api/media-proxy');
           let cachedResp = null;
           if (typeof caches !== 'undefined' && caches && typeof caches.open === 'function') {
             const cache = await caches.open(CACHE_NAME);
             cachedResp = await cache.match(url);
             if (!cachedResp) {
-              const fetched = await fetch(url, { mode: 'cors' });
+              const fetched = await fetch(url, isSameOriginProxy ? { credentials: 'same-origin' } : { mode: 'cors' });
               if (fetched && fetched.ok) {
                 await cache.put(url, fetched.clone());
                 cachedResp = fetched;
               }
             }
           } else {
-            const fetched = await fetch(url, { mode: 'cors' });
+            const fetched = await fetch(url, isSameOriginProxy ? { credentials: 'same-origin' } : { mode: 'cors' });
             if (fetched && fetched.ok) cachedResp = fetched;
           }
           if (cachedResp) {
@@ -4739,6 +4762,7 @@ window.rpAudioCacheManager = (function () {
             const probe = document.createElement('audio');
             probe.preload = 'auto';
             probe.src = url;
+            probe.load();
           } catch (innerErr) {}
         } finally {
           inFlightMap.delete(url);
@@ -4750,29 +4774,14 @@ window.rpAudioCacheManager = (function () {
       return job;
     }
 
-    function findNextAudioUrl(currentItem, trackQueue, trackIndex) {
-      if (Array.isArray(trackQueue) && trackIndex + 1 < trackQueue.length) {
-        const nextTrack = trackQueue[trackIndex + 1];
-        if (nextTrack && nextTrack.url) {
-          return typeof classifyAndConvertVoiceMediaUrl === 'function'
-            ? (classifyAndConvertVoiceMediaUrl(nextTrack.url).streamUrl || nextTrack.url)
-            : nextTrack.url;
-        }
+    function resolveTrackStreamUrl(trUrl) {
+      const raw = String(trUrl || '').trim();
+      if (!raw) return '';
+      if (typeof window.classifyAndConvertVoiceMediaUrl === 'function') {
+        const info = window.classifyAndConvertVoiceMediaUrl(raw);
+        return (info && !info.isYouTube && info.streamUrl) ? info.streamUrl : '';
       }
-      if (currentItem && Array.isArray(portalState.materialsData)) {
-        const audioList = portalState.materialsData.filter(m => String(m.Type || m.type || '').toLowerCase().includes('audio'));
-        const curIdx = audioList.findIndex(m => String(m.ID || m.id) === String(currentItem.ID || currentItem.id));
-        if (curIdx >= 0 && curIdx + 1 < audioList.length) {
-          const nextItem = audioList[curIdx + 1];
-          const rawNext = String(nextItem.VoiceUrl || nextItem.AudioUrl || nextItem.ContentOrUrl || '').trim();
-          if (rawNext) {
-            return typeof classifyAndConvertVoiceMediaUrl === 'function'
-              ? (classifyAndConvertVoiceMediaUrl(rawNext).streamUrl || rawNext)
-              : rawNext;
-          }
-        }
-      }
-      return '';
+      return raw;
     }
 
     return {
@@ -4781,19 +4790,53 @@ window.rpAudioCacheManager = (function () {
       prebufferUrl,
       prepareAndPrebuffer: async function (item, activeStreamUrl, trackQueue, trackIndex) {
         const statusEl = document.getElementById('stenoshala-audio-verify-status');
-        if (activeStreamUrl && isCacheableHttpAudio(activeStreamUrl)) {
-          const cached = await prebufferUrl(activeStreamUrl);
-          if (cached && statusEl) {
-            statusEl.textContent = 'Offline-Ready Cached Audio';
-          }
-        }
-        const nextUrl = findNextAudioUrl(item, trackQueue, trackIndex);
-        if (nextUrl && isCacheableHttpAudio(nextUrl)) {
-          prebufferUrl(nextUrl).then((ok) => {
-            if (ok && statusEl && !statusEl.textContent.includes('Next Pre-Buffered')) {
-              statusEl.textContent += ' · Next Pre-Buffered';
-            }
+        const queue = Array.isArray(trackQueue) ? trackQueue : [];
+        const activeIdx = Math.max(0, Number(trackIndex || 0));
+
+        const tasks = [];
+        if (queue.length > 0) {
+          queue.forEach((tr, idx) => {
+            if (!tr || !tr.url) return;
+            const streamUrl = (idx === activeIdx && activeStreamUrl)
+              ? activeStreamUrl
+              : resolveTrackStreamUrl(tr.url);
+            if (!streamUrl || !isCacheableHttpAudio(streamUrl)) return;
+            tasks.push(
+              prebufferUrl(streamUrl).then((objUrl) => {
+                if (objUrl) {
+                  tr._cachedDataUrl = objUrl;
+                  if (idx === Number(window.activeDictationTrackIndex || 0)) {
+                    const dictAudio = document.getElementById('stenoshala-dictation-audio');
+                    if (dictAudio && dictAudio.paused && (dictAudio.currentTime || 0) < 0.25 && dictAudio.readyState < 3) {
+                      const prevSeek = dictAudio.dataset.pendingWordRangeSeekSec || '';
+                      dictAudio.src = objUrl;
+                      if (prevSeek) dictAudio.dataset.pendingWordRangeSeekSec = prevSeek;
+                      delete dictAudio.dataset.useTtsFallback;
+                      try { dictAudio.load(); } catch (_ldErr) {}
+                    }
+                  }
+                }
+                return Boolean(objUrl);
+              })
+            );
           });
+        } else if (activeStreamUrl && isCacheableHttpAudio(activeStreamUrl)) {
+          tasks.push(prebufferUrl(activeStreamUrl).then((objUrl) => Boolean(objUrl)));
+        }
+
+        if (tasks.length > 0) {
+          if (statusEl) {
+            statusEl.style.color = '#0284c7';
+            statusEl.innerHTML = `<i class="fa-solid fa-spinner fa-spin"></i> Loading Complete Passage Audio...`;
+          }
+          const results = await Promise.allSettled(tasks);
+          const loadedCount = results.filter(r => r.status === 'fulfilled' && r.value).length;
+          if (statusEl && loadedCount > 0) {
+            statusEl.style.color = '#059669';
+            statusEl.innerHTML = tasks.length > 1
+              ? `<i class="fa-solid fa-circle-check"></i> Complete Passage Audio Loaded (${loadedCount}/${tasks.length} Parts)`
+              : `<i class="fa-solid fa-circle-check"></i> Complete Passage Audio Loaded & Ready`;
+          }
         }
       }
     };

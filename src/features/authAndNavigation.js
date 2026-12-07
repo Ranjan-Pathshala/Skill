@@ -840,8 +840,11 @@ function resetTransientViewStateOnTabSwitch(previousTab, nextTab) {
       }
     });
 
-    // Pause stray inline media playing in the previous tab
+    // Pause stray inline media playing in the previous tab & exit Words fullscreen
     if (previousTab && previousTab !== nextTab) {
+      if (previousTab === 'words' && typeof window.toggleWordsFullscreenMode === 'function') {
+        try { window.toggleWordsFullscreenMode(false); } catch (_) {}
+      }
       const prevEl = document.getElementById(`view-${previousTab}`);
       if (prevEl) {
         prevEl.querySelectorAll('audio, video').forEach((media) => {

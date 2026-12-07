@@ -650,9 +650,6 @@ code, pre, .mono-num { font-family: 'JetBrains Mono', monospace; font-variant-nu
         border-width: 2px !important;
         border-radius: 10px !important;
       }
-      #active-test-modal #test-header-quick-submit-btn {
-        display: none !important;
-      }
       #active-test-modal #active-test-footer-bar {
         padding: 4px 8px !important;
         gap: 6px !important;

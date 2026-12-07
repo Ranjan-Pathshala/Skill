@@ -180,5 +180,69 @@ test('Turn 2 invariants: Help Desk has no search input, Dark Mode button lives i
 
   const videoJs = fs.readFileSync(path.join(ROOT, 'src/features/videoAndTutor.js'), 'utf8');
   assert.ok(videoJs.includes('const safeTitleHtml = escapeHtml(displayTitle);'), 'renderVideoCourseList must escape displayTitle');
+
+  const layoutCss = fs.readFileSync(path.join(ROOT, 'src/styles/layout.css'), 'utf8');
+  assert.ok(layoutCss.includes('--rp-taskbar-safe-bottom'), 'layout.css must reserve --rp-taskbar-safe-bottom taskbar clearance');
+
+  const mediaJs = fs.readFileSync(path.join(ROOT, 'src/features/mediaAndDictation.js'), 'utf8');
+  assert.ok(mediaJs.includes('computeNormalizedWordRangeTimeline'), 'mediaAndDictation.js must use unified computeNormalizedWordRangeTimeline');
+
+  assert.ok(backendCode.includes('handleGetWeeklyErrorTrend'), 'Code__15__00061d90.gs must define handleGetWeeklyErrorTrend');
+  assert.ok(backendCode.includes('isStaffOrMonitorAcc'), 'Code__15__00061d90.gs must isolate staff/monitor personal error trends from overall student aggregation');
+});
+
+test('Turn 3 invariants: single Submit/Pause/Exit controls, WPM surge pitch safety, full audio preload, and strict personal mistake isolation', () => {
+  const coreModalsHtml = fs.readFileSync(path.join(ROOT, 'src/templates/modals/core-modals.html'), 'utf8');
+  assert.ok(!coreModalsHtml.includes('id="test-header-quick-submit-btn"'), 'core-modals.html must not duplicate Submit in modal header');
+  assert.ok(!coreModalsHtml.includes('id="test-header-pause-btn"'), 'core-modals.html must not duplicate Pause in modal header');
+  assert.ok(coreModalsHtml.includes('id="test-submit-btn"'), 'core-modals.html must keep single Submit Test button in footer bar');
+  assert.ok(coreModalsHtml.includes('id="test-pause-btn"'), 'core-modals.html must keep single Pause button in footer bar');
+  assert.ok(coreModalsHtml.includes('id="test-cancel-bottom-btn"'), 'core-modals.html must keep Exit button in footer bar');
+
+  const cbtHtml = fs.readFileSync(path.join(ROOT, 'src/templates/views/cbttest.html'), 'utf8');
+  assert.ok(!cbtHtml.includes('id="cbt-header-submit-btn"'), 'cbttest.html must not duplicate Submit button in top header');
+  assert.ok(cbtHtml.includes('rp-cbt-btn-submit'), 'cbttest.html must keep single Submit button in CBT bottom bar');
+
+  const themePolishCss = fs.readFileSync(path.join(ROOT, 'src/styles/theme-polish.css'), 'utf8');
+  assert.ok(
+    themePolishCss.includes('var(--rp-taskbar-safe-bottom, 58px)'),
+    'theme-polish.css must preserve desktop taskbar clearance on #active-test-footer-bar and .rp-cbt-bottom-bar',
+  );
+
+  const mediaJs = fs.readFileSync(path.join(ROOT, 'src/features/mediaAndDictation.js'), 'utf8');
+  assert.ok(
+    mediaJs.includes('<audio id="stenoshala-dictation-audio" preload="auto"'),
+    'mediaAndDictation.js must preload full passage audio (preload="auto") on dictation & live test mount',
+  );
+  assert.ok(
+    !mediaJs.includes('el.preservesPitch = window.varSpeedSpeakerMode'),
+    'WPM Surge must keep preservesPitch=true rather than toggling pitch preservation off mid-stream',
+  );
+  assert.ok(
+    mediaJs.includes('window.applyCurrentWpmSurgeRate'),
+    'mediaAndDictation.js must define applyCurrentWpmSurgeRate for continuous non-stalling speed surge',
+  );
+
+  const apiCoreJs = fs.readFileSync(path.join(ROOT, 'src/features/apiAndCore.js'), 'utf8');
+  assert.ok(
+    apiCoreJs.includes("s.startsWith('/api/media-proxy')"),
+    'rpAudioCacheManager must prebuffer /api/media-proxy audio streams as well as direct URLs',
+  );
+
+  const weakJs = fs.readFileSync(path.join(ROOT, 'src/features/weakVaultAndPlanner.js'), 'utf8');
+  assert.ok(
+    weakJs.includes('_weeklyTrendScrubbedEmptyUid'),
+    'weakVaultAndPlanner.js must auto-scrub stale server repeated mistakes when user vault and test history are empty',
+  );
+
+  const backendCode = fs.readFileSync(path.join(ROOT, 'public/assets/aistudio/Code__15__00061d90.gs'), 'utf8');
+  assert.ok(
+    backendCode.includes('schemaVersion: 2'),
+    'Code__15__00061d90.gs must stamp v2 ownership metadata on saved personal weekly error trends',
+  );
+  assert.ok(
+    backendCode.includes('USER_WEAK_VAULT'),
+    'Code__15__00061d90.gs must cross-check USER_WEAK_VAULT in handleGetWeeklyErrorTrend',
+  );
 });
 
