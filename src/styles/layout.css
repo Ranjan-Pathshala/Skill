@@ -98,7 +98,6 @@ main {
       width: 100%;
       position: relative;
       z-index: 2;
-      transition: padding-left 0.25s ease;
     }
 
 footer {
@@ -154,10 +153,6 @@ body.dark-mode .wa-free-otp-card strong,
     }
 
 html.rp-scroll-locked,
-html:has(body.immersive-fullscreen-lock),
-html:has(body.rp-media-viewer-open),
-html:has(body.cbt-exam-fullscreen-lock),
-html:has(body.rp-learning-practice-active),
 body.immersive-fullscreen-lock,
 body.rp-media-viewer-open,
 body.cbt-exam-fullscreen-lock,

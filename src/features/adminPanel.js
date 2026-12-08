@@ -476,7 +476,19 @@ window.initAdminSubtabsHorizontalScroll = function() {
   track.addEventListener('scroll', window.updateAdminSubtabsScrollButtons, { passive: true });
   window.addEventListener('resize', window.updateAdminSubtabsScrollButtons, { passive: true });
   if (typeof ResizeObserver !== 'undefined') {
-    const ro = new ResizeObserver(() => window.updateAdminSubtabsScrollButtons());
+    let roRafId = 0;
+    let lastMetricKey = '';
+    const ro = new ResizeObserver(() => {
+      if (roRafId) return;
+      roRafId = requestAnimationFrame(() => {
+        roRafId = 0;
+        if (!track.isConnected || track.offsetParent === null) return;
+        const metricKey = `${track.clientWidth}|${track.scrollWidth}`;
+        if (metricKey === lastMetricKey) return;
+        lastMetricKey = metricKey;
+        window.updateAdminSubtabsScrollButtons();
+      });
+    });
     ro.observe(track);
   }
   requestAnimationFrame(window.updateAdminSubtabsScrollButtons);

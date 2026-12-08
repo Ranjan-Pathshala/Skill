@@ -873,9 +873,93 @@ export function toggleTypingSplitLayoutMode() {
   applyTypingSplitLayoutMode(isCurrentlySide ? 'top' : 'left', true);
 }
 
+export function isUserFreeTierOnly(userObj = null) {
+  const cu = userObj || portalState.currentUser;
+  if (!cu) return true;
+  const roleLow = String(cu.role || cu.Role || 'user').toLowerCase().trim();
+  if (roleLow === 'admin' || roleLow === 'superadmin') return false;
+  let activeBatches = [];
+  if (typeof window.getCurrentUserAssignedBatchesList === 'function') {
+    activeBatches = window.getCurrentUserAssignedBatchesList(false) || [];
+  } else {
+    activeBatches = String(cu.batch || cu.Batch || '').split(/[,;|]/).map((s) => s.trim()).filter(Boolean);
+  }
+  const hasPaidBatch = activeBatches.some((b) => {
+    const low = String(b || '').toLowerCase().trim();
+    return low && low !== '-' && low !== 'rp-trail' && low !== 'free tier' && low !== 'general batch';
+  });
+  if (hasPaidBatch) return false;
+  if (roleLow === 'member') {
+    const validTillRaw = String(cu.validUntil || cu.ValidUntil || cu.BatchValidUntil || '').trim();
+    if (!validTillRaw || validTillRaw === '-') return false;
+    const validMs = new Date(validTillRaw).getTime();
+    if (!isNaN(validMs) && validMs >= Date.now()) return false;
+  }
+  return true;
+}
+
+export function hasUserAttemptedTestMaterial(opts = {}) {
+  const cu = portalState.currentUser;
+  if (!cu) return false;
+  const uidLow = String(cu.userId || '').toLowerCase().trim();
+  const targetMatId = String(opts.materialId || opts.id || '').toLowerCase().trim();
+  const normTitle = (s) => String(s || '')
+    .toLowerCase()
+    .replace(/^(typing test|audio dictation|pitman shorthand|pitman test|pitman|cbt mock exam|cbt mock|cbt|live test|learning):\s*/i, '')
+    .replace(/\(\d{4}-\d{2}-\d{2}\)\s*$/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+  const targetTitle = normTitle(opts.title || opts.examName || '');
+  if (!targetMatId && !targetTitle) return false;
+
+  const pool = [];
+  const seen = new Set();
+  const addRows = (arr, ownerFallback) => {
+    if (!Array.isArray(arr)) return;
+    arr.forEach((row) => {
+      if (!row || typeof row !== 'object') return;
+      const rUid = String(row.UserID || row.userId || '').toLowerCase().trim();
+      if (!ownerFallback && uidLow && rUid && rUid !== uidLow) return;
+      const sig = String(row.HistoryID || row.historyId || row.ID || row.id || `${rUid}|${row.Date || row.date || ''}|${row.ExamName || row.examName || ''}`);
+      if (seen.has(sig)) return;
+      seen.add(sig);
+      pool.push(row);
+    });
+  };
+  addRows(portalState.allTestHistoryList, true);
+  addRows(portalState.globalData && portalState.globalData.userHistory, true);
+  addRows(portalState.globalData && portalState.globalData.history, false);
+
+  return pool.some((row) => {
+    const rMatId = String(row.MaterialID || row.materialId || '').toLowerCase().trim();
+    if (targetMatId && rMatId && rMatId === targetMatId) return true;
+    const candidates = [
+      row.PassageTitle, row.passageTitle,
+      row.ExerciseTitle, row.exerciseTitle,
+      row.Title, row.title,
+      row.ExamName, row.examName
+    ];
+    return Boolean(targetTitle && candidates.some((c) => normTitle(c) === targetTitle));
+  });
+}
+
+export function canUserStartOrReattemptTest(opts = {}) {
+  if (!isUserFreeTierOnly()) return true;
+  if (hasUserAttemptedTestMaterial(opts)) {
+    if (typeof showToast === 'function') {
+      showToast('Free Tier (RP-Trail) allows 1 attempt per test. Upgrade to a paid batch from Profile → Buy New Batch to unlock reattempts.');
+    }
+    return false;
+  }
+  return true;
+}
+
 export function startTypingExam(item, overrideRuleKey = '', overrideRuleObj = null) {
       if (!item || typeof item !== 'object') {
         if (typeof showToast === 'function') showToast('Typing passage not found.');
+        return;
+      }
+      if (!window.activeScheduledLiveTestObj && !canUserStartOrReattemptTest({ materialId: item.ID || item.id, title: item.Title || item.title })) {
         return;
       }
       const liveRuleKey = overrideRuleKey
@@ -1460,6 +1544,9 @@ export function startPitmanTestById(id) {
         showToast(`Access Denied: Restricted to ${perms.requiredRoleLabel}.`);
         return;
       }
+      if (!window.activeScheduledLiveTestObj && !canUserStartOrReattemptTest({ materialId: item.ID || item.id, title: item.Title || item.title })) {
+        return;
+      }
       window.lastOriginTabBeforeTest = 'pitman';
       portalState.pendingAudioDictationItem = item;
       window.pendingPitmanDirectLaunch = true;
@@ -1469,6 +1556,9 @@ export function startPitmanTestById(id) {
 export function startPitmanTest(item, overrideRuleKey) {
       if (!item || typeof item !== 'object') {
         if (typeof showToast === 'function') showToast('Pitman exercise not found.');
+        return;
+      }
+      if (!window.activeScheduledLiveTestObj && !canUserStartOrReattemptTest({ materialId: item.ID || item.id, title: item.Title || item.title })) {
         return;
       }
       const perms = checkMaterialAccessPermissions(item.AccessLevel, item);
@@ -3985,7 +4075,7 @@ export function renderTestHistoryTable() {
           <th>Correct / Total Words</th>
           <th>${useTimeToggle ? 'Time Used' : 'Gross Spd (Admin Time)'}</th>
           <th>${useTimeToggle ? 'Speed View (User Time)' : 'Net Spd (Admin Time)'}</th>
-          <th>Accuracy</th>
+          <th>Accuracy / Marks</th>
           <th>Time Submitted</th>
           <th>Status</th>
           <th>Action</th>
@@ -4039,6 +4129,8 @@ export function renderTestHistoryTable() {
       const cbtWrong = h.wrongCount ?? h.WrongTyped ?? h.wrongTyped ?? 0;
       const cbtSkipped = h.unansweredCount ?? h.WordLeft ?? h.wordLeft ?? 0;
       const cbtTotalQ = h.TotalWord ?? h.totalWord ?? (Number(cbtCorrect) + Number(cbtWrong) + Number(cbtSkipped));
+      const cbtMarksObt = h.MarksObtained ?? h.marksObtained ?? cbtCorrect;
+      const cbtTotalMarks = h.TotalMarks ?? h.totalMarks ?? cbtTotalQ;
       const cbtDurLabel = escapeHtml(h.TimeDuration || h.timeDuration || '20 Mins');
       const statusBg = (status === 'PASSED' || status === 'COMPLETED') ? 'var(--success)' : 'var(--danger)';
       html += `
@@ -4060,7 +4152,7 @@ export function renderTestHistoryTable() {
               Objective CBT Exam (${cbtDurLabel})
             </span>
           </td>
-          <td><strong>${escapeHtml(accuracy)}%</strong></td>
+          <td><strong style="color:#7c3aed;">${escapeHtml(cbtMarksObt)} / ${escapeHtml(cbtTotalMarks)} Marks</strong></td>
           <td>${safeSubmittedTimestamp}</td>
           <td><span class="role-badge" style="background: ${statusBg};">${safeStatus}</span></td>
           <td><button class="btn btn-sm btn-primary" style="background:#7c3aed;" onclick="openTestComparison(${globalIndex})"><i class="fa-solid fa-square-poll-vertical"></i> View CBT Scorecard</button></td>
@@ -4295,7 +4387,7 @@ export function openTestComparison(indexOrItem, _isAsyncHydrated = false) {
               </div>
               <div style="display: flex; flex-direction: column; align-items: flex-end; gap: 8px;">
                 <span style="padding: 8px 18px; border-radius: 999px; font-size: 13px; font-weight: 900; letter-spacing: 0.05em; background: ${cbtPass ? 'linear-gradient(135deg, #10b981, #059669)' : 'linear-gradient(135deg, #ef4444, #dc2626)'}; color: #ffffff; box-shadow: 0 8px 20px rgba(0,0,0,0.22);">
-                  ${cbtPass ? '🏆 ' : '⚠️ '}${escapeHtml(status)} • ${escapeHtml(accuracy)}%
+                  ${cbtPass ? '🏆 ' : '⚠️ '}${escapeHtml(status)} • ${escapeHtml(window._lastEvaluatedSheetExportData.marksObtained)} / ${escapeHtml(window._lastEvaluatedSheetExportData.totalMarks)} Marks
                 </span>
                 <span style="font-size: 12px; color: rgba(255,255,255,0.86); font-weight: 700;">
                   Category: ${escapeHtml(passageTitle)} • Duration: ${escapeHtml(timeDuration)}
@@ -4305,8 +4397,8 @@ export function openTestComparison(indexOrItem, _isAsyncHydrated = false) {
 
             <div class="rp-sc-kpi-row" style="position: relative; z-index: 1;">
               <div class="rp-sc-kpi-tile" style="background: rgba(255,255,255,0.14); border-color: rgba(255,255,255,0.22);">
-                <span class="rp-sc-kpi-label" style="color: rgba(255,255,255,0.8);">Final Accuracy</span>
-                <span class="rp-sc-kpi-val" style="color: #ffffff;">${escapeHtml(accuracy)}%</span>
+                <span class="rp-sc-kpi-label" style="color: rgba(255,255,255,0.8);">Marks Obtained</span>
+                <span class="rp-sc-kpi-val" style="color: #ffffff;">${escapeHtml(window._lastEvaluatedSheetExportData.marksObtained)} / ${escapeHtml(window._lastEvaluatedSheetExportData.totalMarks)}</span>
               </div>
               <div class="rp-sc-kpi-tile" style="background: rgba(16,185,129,0.24); border-color: rgba(16,185,129,0.45);">
                 <span class="rp-sc-kpi-label" style="color: #d1fae5;">Correct Answers</span>
@@ -4328,9 +4420,6 @@ export function openTestComparison(indexOrItem, _isAsyncHydrated = false) {
               </button>
               <button type="button" class="btn btn-sm" style="background: linear-gradient(135deg, #0ea5e9, #2563eb); color: #fff; border: none; font-weight: 800; padding: 8px 16px; border-radius: 999px;" onclick="dispatchActiveScorecardPdf('email')">
                 <i class="fa-solid fa-envelope"></i> Email PDF Scorecard
-              </button>
-              <button type="button" class="btn btn-sm" style="background: linear-gradient(135deg, #0088cc, #0284c7); color: #fff; border: none; font-weight: 800; padding: 8px 16px; border-radius: 999px;" onclick="dispatchActiveScorecardPdf('telegram')">
-                <i class="fa-brands fa-telegram"></i> Send PDF to Telegram
               </button>
             </div>
           </div>
@@ -5089,9 +5178,6 @@ export function openTestComparison(indexOrItem, _isAsyncHydrated = false) {
             <button type="button" class="btn btn-sm" style="background: linear-gradient(135deg, #0ea5e9, #2563eb); color: #fff; border: none; font-weight: 800; padding: 8px 16px; border-radius: 999px; box-shadow: 0 6px 14px rgba(37,99,235,0.32);" onclick="dispatchActiveScorecardPdf('email')">
               <i class="fa-solid fa-envelope"></i> Email PDF Scorecard
             </button>
-            <button type="button" class="btn btn-sm" style="background: linear-gradient(135deg, #0088cc, #0284c7); color: #fff; border: none; font-weight: 800; padding: 8px 16px; border-radius: 999px; box-shadow: 0 6px 14px rgba(2,132,199,0.32);" onclick="dispatchActiveScorecardPdf('telegram')">
-              <i class="fa-brands fa-telegram"></i> Send PDF to Telegram
-            </button>
             <label style="display: inline-flex; align-items: center; gap: 6px; font-weight: 700; cursor: pointer; font-size: 12.5px; background: rgba(255,255,255,0.16); color: #ffffff; padding: 7px 14px; border-radius: 999px; border: 1px solid rgba(255,255,255,0.3);">
               <input type="checkbox" id="modal-toggle-time-used" onchange="toggleModalSpeedView()"> Toggle Admin vs. User Time Speed
             </label>
@@ -5101,92 +5187,77 @@ export function openTestComparison(indexOrItem, _isAsyncHydrated = false) {
         <div style="background: var(--surface); border: 1px solid var(--border); padding: 18px 20px; border-radius: var(--radius); box-shadow: 0 6px 18px var(--shadow);">
           <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; flex-wrap: wrap; gap: 10px;">
             <h4 style="color: var(--secondary); display: flex; align-items: center; gap: 8px; margin: 0;">
-              <i class="fa-solid fa-chart-pie" style="color: var(--primary);"></i> Comprehensive Exam Details &amp; Speed Telemetry
+              <i class="fa-solid fa-chart-pie" style="color: var(--primary);"></i> Timing, Penalty &amp; Rule Telemetry
             </h4>
           </div>
-          <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 10px; font-size: 12.5px;" id="modal-summary-metrics-grid">
-            <div style="background: var(--background); border: 1px solid var(--border); padding: 10px 12px; border-radius: 8px;"><strong>Evaluation Rule:</strong> ${escapeHtml(displayExamTitle)}</div>
-            <div style="background: var(--background); border: 1px solid var(--border); padding: 10px 12px; border-radius: 8px;"><strong>Exercise / Passage:</strong> ${escapeHtml(passageTitle)}</div>
-            <div style="background: var(--background); border: 1px solid var(--border); padding: 10px 12px; border-radius: 8px;"><strong>Exam Date:</strong> ${dateVal || '-'}</div>
+          <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(205px, 1fr)); gap: 10px; font-size: 12.5px;" id="modal-summary-metrics-grid">
             <div style="background: var(--background); border: 1px solid var(--border); padding: 10px 12px; border-radius: 8px;" id="comp-metric-duration"><strong>Allotted Duration:</strong> ${timeDuration}</div>
             <div style="background: var(--background); border: 1px solid var(--border); padding: 10px 12px; border-radius: 8px;" id="comp-metric-timetaken"><strong>Actual Time Taken:</strong> ${timeTaken}</div>
-            <div style="background: var(--background); border: 1px solid var(--border); padding: 10px 12px; border-radius: 8px;"><strong>Submitted At:</strong> ${submittedTimeStr}</div>
-            <div style="background: var(--background); border: 1px solid var(--border); padding: 10px 12px; border-radius: 8px;"><strong>Word Count Formula:</strong> ${is5StrokeRule ? '5 Strokes = 1 Word' : '1 Space = 1 Word'}</div>
+            <div style="background: var(--background); border: 1px solid var(--border); padding: 10px 12px; border-radius: 8px;"><strong>Backspace Rule:</strong> ${rules.backspaceMode === 'until_space' ? 'Until Spacebar' : (rules.backspaceMode || 'On').toUpperCase()}${rules.backspaceMode === 'limited' ? ' (Max ' + (rules.backspaceLimit || 15) + ')' : ''}</div>
             <div style="background: var(--background); border: 1px solid var(--border); padding: 10px 12px; border-radius: 8px;"><strong>Error Relaxed / Penalty:</strong> ${errorRelaxed} (x${penaltyWord})</div>
-            <div style="background: var(--background); border: 1px solid var(--border); padding: 10px 12px; border-radius: 8px;"><strong>Passing Cutoff:</strong> ${passingCutoffPct}% Accuracy</div>
-            <div style="background: var(--background); border: 1px solid var(--border); padding: 10px 12px; border-radius: 8px;"><strong>Accuracy Achieved:</strong> ${accuracy}%</div>
-            <div style="background: var(--background); border: 1px solid var(--border); padding: 10px 12px; border-radius: 8px;"><strong>Final Result:</strong> <span class="role-badge" style="background: ${status === 'PASSED' ? 'var(--success)' : 'var(--danger)'};">${status}</span></div>
-            <div style="background: var(--background); border: 1px solid var(--border); padding: 10px 12px; border-radius: 8px;" id="comp-metric-gross"><strong>Gross Speed (Admin Time):</strong> ${grossAdmin} WPM</div>
-            <div style="background: var(--background); border: 1px solid var(--border); padding: 10px 12px; border-radius: 8px;" id="comp-metric-net"><strong>Net Speed (Admin Time):</strong> ${netAdmin} WPM</div>
-            <div style="background: var(--background); border: 1px solid var(--border); padding: 10px 12px; border-radius: 8px;"><strong>Gross Speed (User Time):</strong> ${grossUserTime} WPM</div>
-            <div style="background: var(--background); border: 1px solid var(--border); padding: 10px 12px; border-radius: 8px;"><strong>Net Speed (User Time):</strong> ${netUserTime} WPM</div>
+            <div style="background: var(--background); border: 1px solid var(--border); padding: 10px 12px; border-radius: 8px;" id="comp-metric-gross"><strong>Gross Speed (User Time):</strong> ${grossUserTime} WPM</div>
+            <div style="background: var(--background); border: 1px solid var(--border); padding: 10px 12px; border-radius: 8px;" id="comp-metric-net"><strong>Net Speed (User Time):</strong> ${netUserTime} WPM</div>
           </div>
         </div>
 
         <div class="rp-scorecard-breakdown-grid" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 12px;">
-          <div class="card" style="border-left: 4px solid var(--info, #3b82f6); padding: 14px;">
+          <div class="card" style="border-top: 3px solid var(--info, #3b82f6); padding: 14px;">
             <h5 style="color: var(--info, #3b82f6); margin-bottom: 6px;"><i class="fa-solid fa-file-lines"></i> Master Passage Stats</h5>
             <p style="font-size: 12.5px; color: var(--text-muted); margin: 0; line-height: 1.5;">
               Master Words: <strong>${totalWordsMaterial}</strong> (${refTokens.length} Space Tokens)<br>
               Master Strokes: <strong>${totalStrokesMaterial}</strong> Characters
             </p>
           </div>
-          <div class="card" style="border-left: 4px solid var(--secondary); padding: 14px;">
-            <h5 style="color: var(--secondary); margin-bottom: 6px;"><i class="fa-solid fa-keyboard"></i> User Stroke & Volume Stats</h5>
+          <div class="card" style="border-top: 3px solid var(--secondary); padding: 14px;">
+            <h5 style="color: var(--secondary); margin-bottom: 6px;"><i class="fa-solid fa-keyboard"></i> User Stroke &amp; Volume Stats</h5>
             <p style="font-size: 12.5px; color: var(--text-muted); margin: 0; line-height: 1.5;">
               Words Typed: <strong>${totalWordsUser}</strong> (${userTokens.length} Space Tokens)<br>
               Total Strokes: <strong>${totalStrokesUser}</strong> | Accurate Strokes: <strong style="color:#10b981;">${correctStrokesUser}</strong>
             </p>
           </div>
-          <div class="card" style="border-left: 4px solid #10b981; padding: 14px; background: rgba(16, 185, 129, 0.08);">
+          <div class="card" style="border-top: 3px solid #10b981; padding: 14px; background: rgba(16, 185, 129, 0.06);">
             <h5 style="color: #10b981; margin-bottom: 6px;"><i class="fa-solid fa-circle-check"></i> Exact Matched Words: ${matchingWords}</h5>
             <p style="font-size: 12.5px; color: var(--text); margin: 0; line-height: 1.5;">
-              Matched Accuracy Ratio: <strong>${matchingWords} / ${totalWordsMaterial}</strong><br>
-              Completion Rate: <strong>${totalWordsMaterial > 0 ? Math.min(100, Math.round((totalWordsUser / totalWordsMaterial) * 100)) : 0}%</strong>
+              Matched Ratio: <strong>${matchingWords} / ${totalWordsMaterial}</strong> words<br>
+              Word-Count Mode: <strong>${is5StrokeRule ? '5 Strokes = 1 Word' : '1 Space = 1 Word'}</strong>
             </p>
           </div>
-          <div class="card" style="border-left: 4px solid var(--primary); padding: 14px;">
-            <h5 style="color: var(--primary); margin-bottom: 6px;"><i class="fa-solid fa-rotate-left"></i> Backspaces Used: ${totalBackspaces}</h5>
-            <p style="font-size: 12.5px; color: var(--text-muted); margin: 0; line-height: 1.5;">
-              Rule Mode: <strong>${rules.backspaceMode === 'until_space' ? 'UNTIL SPACEBAR ONLY' : (rules.backspaceMode || 'on').toUpperCase()}${rules.backspaceMode === 'limited' ? ' (Max ' + (rules.backspaceLimit || 15) + ')' : ''}</strong>
-            </p>
-          </div>
-          <div class="card" style="border-left: 4px solid var(--danger); padding: 14px;">
+          <div class="card" style="border-top: 3px solid var(--danger); padding: 14px;">
             <h5 style="color: var(--danger); margin-bottom: 6px;"><i class="fa-solid fa-triangle-exclamation"></i> Spelling / Wrong Word: ${wrongWordsCount}</h5>
             <p style="font-size: 12.5px; color: var(--text-muted); margin: 0; line-height: 1.5;">Rule: -${deductWrong}/word | Deducted: <strong>-${wrongDeduction}</strong></p>
           </div>
-          <div class="card" style="border-left: 4px solid #ec4899; padding: 14px;">
+          <div class="card" style="border-top: 3px solid #ec4899; padding: 14px;">
             <h5 style="color: #be185d; margin-bottom: 6px;"><i class="fa-solid fa-spell-check"></i> Verb Form Errors: ${verbFormCount}</h5>
             <p style="font-size: 12.5px; color: var(--text-muted); margin: 0; line-height: 1.5;">Rule: -${deductVerbForm}/word | Deducted: <strong>-${verbFormDeduction}</strong></p>
           </div>
-          <div class="card" style="border-left: 4px solid #0284c7; padding: 14px;">
+          <div class="card" style="border-top: 3px solid #0284c7; padding: 14px;">
             <h5 style="color: #0369a1; margin-bottom: 6px;"><i class="fa-solid fa-arrows-left-right"></i> Singular / Plural Errors: ${singularPluralCount}</h5>
             <p style="font-size: 12.5px; color: var(--text-muted); margin: 0; line-height: 1.5;">Rule: -${deductSingularPlural}/word | Deducted: <strong>-${singularPluralDeduction}</strong></p>
           </div>
-          <div class="card" style="border-left: 4px solid var(--warning); padding: 14px;">
+          <div class="card" style="border-top: 3px solid var(--warning); padding: 14px;">
             <h5 style="color: var(--warning); margin-bottom: 6px;"><i class="fa-solid fa-book-bookmark"></i> Words Left / Omitted: ${wordsLeftCount}</h5>
             <p style="font-size: 12.5px; color: var(--text-muted); margin: 0; line-height: 1.5;">Rule: -${deductOmission}/word | Deducted: <strong>-${wordLeftDeduction}</strong></p>
           </div>
-          <div class="card" style="border-left: 4px solid #7c3aed; padding: 14px;">
+          <div class="card" style="border-top: 3px solid #7c3aed; padding: 14px;">
             <h5 style="color: #7c3aed; margin-bottom: 6px;"><i class="fa-solid fa-plus"></i> Extra Words Added: ${extraWordsCount}</h5>
             <p style="font-size: 12.5px; color: var(--text-muted); margin: 0; line-height: 1.5;">Rule: -${deductExtraWord}/word | Deducted: <strong>-${extraDeduction}</strong></p>
           </div>
-          <div class="card" style="border-left: 4px solid #06b6d4; padding: 14px;">
+          <div class="card" style="border-top: 3px solid #06b6d4; padding: 14px;">
             <h5 style="color: #06b6d4; margin-bottom: 6px;"><i class="fa-solid fa-paragraph"></i> Paragraph Changes: ${paraNotChangedCount}</h5>
             <p style="font-size: 12.5px; color: var(--text-muted); margin: 0; line-height: 1.5;">Rule: -${deductParaNotChanged}/para | Deducted: <strong>-${paraDeduction}</strong></p>
           </div>
-          <div class="card" style="border-left: 4px solid #b45309; padding: 14px;">
+          <div class="card" style="border-top: 3px solid #b45309; padding: 14px;">
             <h5 style="color: #b45309; margin-bottom: 6px;"><i class="fa-solid fa-font"></i> Capitalization Errors: ${capitalErrorCount}</h5>
             <p style="font-size: 12.5px; color: var(--text-muted); margin: 0; line-height: 1.5;">Rule: -${deductCapital}/word | Deducted: <strong>-${capitalDeduction}</strong></p>
           </div>
-          <div class="card" style="border-left: 4px solid var(--accent); padding: 14px;">
+          <div class="card" style="border-top: 3px solid var(--accent); padding: 14px;">
             <h5 style="color: var(--accent); margin-bottom: 6px;"><i class="fa-solid fa-pencil"></i> Punctuation Errors: ${totalPunctErrorCount}</h5>
             <p style="font-size: 12px; color: var(--text-muted); margin: 0; line-height: 1.45;">
               Extra: ${computedPunctuationErrors.extra} | Left: ${computedPunctuationErrors.left} | Wrong: ${computedPunctuationErrors.wrong}<br>
               Rule: -${deductPunctuation}/mark | Deducted: <strong>-${punctuationDeduction}</strong>
             </p>
           </div>
-          <div class="card" style="border-left: 4px solid #14b8a6; padding: 14px;">
+          <div class="card" style="border-top: 3px solid #14b8a6; padding: 14px;">
             <h5 style="color: #0d9488; margin-bottom: 6px;"><i class="fa-solid fa-scale-balanced"></i> Highest Mistake Per Word Rule</h5>
             <p style="font-size: 12px; color: var(--text-muted); margin: 0; line-height: 1.45;">
               Active: Highest deduction counted per word.<br>
@@ -5215,7 +5286,7 @@ export function openTestComparison(indexOrItem, _isAsyncHydrated = false) {
               </button>
             </div>
           </div>
-          <div id="complete-user-typed-passage-panel" style="display: none; background: var(--background); border: 1px solid var(--border); border-left: 4px solid var(--primary); padding: 16px; border-radius: 8px; font-family: 'Segoe UI', monospace; font-size: 14px; line-height: 1.75; white-space: pre-wrap; color: var(--text); max-height: 280px; overflow-y: auto;">${(userText || '(No text was typed in this submission)').replace(/</g, '&lt;').replace(/>/g, '&gt;')}</div>
+          <div id="complete-user-typed-passage-panel" style="display: none; background: var(--background); border: 1px solid var(--border); border-top: 3px solid var(--primary); padding: 16px; border-radius: 8px; font-family: 'Segoe UI', monospace; font-size: 14px; line-height: 1.75; white-space: pre-wrap; color: var(--text); max-height: 280px; overflow-y: auto;">${(userText || '(No text was typed in this submission)').replace(/</g, '&lt;').replace(/>/g, '&gt;')}</div>
         </div>
 
         <!-- ERROR COLOR LEGEND BAR (Positioned directly before Master Passage & Your Transcription) -->
@@ -5611,7 +5682,9 @@ export function buildOfficialEvaluatedScorecardHtml(d) {
         <td style="padding:7px;font-weight:800;color:${statusCol};">${statusTxt}</td>
       </tr>`;
     }).join('') : '';
-    return `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>CBT Official Scorecard - ${escapeHtml(d.examNameVal || 'Exam')}</title><style>*{box-sizing:border-box}body{font-family:Arial,Helvetica,sans-serif;color:#0f172a;margin:20px;line-height:1.5;background:#fff}.hdr{background:#1e3a8a;color:#fff;padding:18px 20px;border-radius:10px;margin-bottom:14px}.kpi{display:table;width:100%;margin-bottom:14px}.kcell{display:table-cell;width:25%;padding:10px;background:#f8fafc;border:1px solid #cbd5e1;text-align:center}table{width:100%;border-collapse:collapse;font-size:11.5px}th{background:#eff6ff;color:#1e3a8a;padding:8px;text-align:left;border:1px solid #cbd5e1}td{border:1px solid #e2e8f0}</style></head><body><div class="hdr"><h1 style="margin:0;font-size:18px;">RP SKILL | RANJAN PATHSHALA — OFFICIAL CBT SCORECARD</h1><div style="font-size:12px;margin-top:6px;">Candidate: <strong>${escapeHtml(candidateName)} (${escapeHtml(candidateId)})</strong> | Batch: <strong>${escapeHtml(candidateBatch)}</strong><br>Exam: <strong>${escapeHtml(d.examNameVal || '-')}</strong> | Category: <strong>${escapeHtml(d.passageTitle || '-')}</strong> | Date: <strong>${escapeHtml(d.submittedTimeStr || d.dateVal || '-')}</strong></div></div><div class="kpi"><div class="kcell"><div style="font-size:10px;color:#64748b;font-weight:700;">STATUS</div><div style="font-size:16px;font-weight:900;color:${d.status === 'PASSED' || d.status === 'COMPLETED' ? '#059669' : '#dc2626'};">${escapeHtml(d.status || '-')}</div></div><div class="kcell"><div style="font-size:10px;color:#64748b;font-weight:700;">ACCURACY</div><div style="font-size:16px;font-weight:900;color:#2563eb;">${escapeHtml(d.accuracy || 0)}%</div></div><div class="kcell"><div style="font-size:10px;color:#64748b;font-weight:700;">CORRECT / TOTAL</div><div style="font-size:16px;font-weight:900;color:#059669;">${escapeHtml(d.cbtCorrect || 0)} / ${escapeHtml(d.cbtTotalQ || 0)}</div></div><div class="kcell"><div style="font-size:10px;color:#64748b;font-weight:700;">WRONG / SKIPPED</div><div style="font-size:16px;font-weight:900;color:#dc2626;">${escapeHtml(d.cbtWrong || 0)} / ${escapeHtml(d.cbtSkipped || 0)}</div></div></div>${revRows ? `<h3 style="color:#1e3a8a;margin:14px 0 8px;">Question-by-Question Answer Key</h3><table><thead><tr><th>#</th><th>Question</th><th>Your Choice</th><th>Correct Option</th><th>Result</th></tr></thead><tbody>${revRows}</tbody></table>` : ''}</body></html>`;
+    const cbtMarksVal = d.marksObtained ?? d.cbtCorrect ?? 0;
+    const cbtTotalMarksVal = d.totalMarks ?? d.cbtTotalQ ?? 0;
+    return `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>CBT Official Scorecard - ${escapeHtml(d.examNameVal || 'Exam')}</title><style>*{box-sizing:border-box;-webkit-print-color-adjust:exact !important;print-color-adjust:exact !important}body{font-family:'Segoe UI',Arial,Helvetica,sans-serif;color:#0f172a;margin:20px;line-height:1.5;background:#fff}.hdr{background:linear-gradient(135deg,#1e1b4b,#1d4ed8,#7c3aed);color:#fff;padding:18px 20px;border-radius:10px;margin-bottom:14px}.kpi{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-bottom:14px}.kcell{padding:10px;background:#f8fafc;border:1px solid #cbd5e1;border-top:3px solid #2563eb;border-radius:8px;text-align:center}table{width:100%;border-collapse:collapse;font-size:11.5px}th{background:#eff6ff;color:#1e3a8a;padding:8px;text-align:left;border:1px solid #cbd5e1}td{border:1px solid #e2e8f0}@media print{@page{size:A4 portrait;margin:10mm}}</style></head><body><div class="hdr"><h1 style="margin:0;font-size:18px;">RP SKILL | RANJAN PATHSHALA — OFFICIAL CBT SCORECARD</h1><div style="font-size:12px;margin-top:6px;">Candidate: <strong>${escapeHtml(candidateName)} (${escapeHtml(candidateId)})</strong> | Batch: <strong>${escapeHtml(candidateBatch)}</strong><br>Exam: <strong>${escapeHtml(d.examNameVal || '-')}</strong> | Category: <strong>${escapeHtml(d.passageTitle || '-')}</strong> | Date: <strong>${escapeHtml(d.submittedTimeStr || d.dateVal || '-')}</strong></div></div><div class="kpi"><div class="kcell"><div style="font-size:10px;color:#64748b;font-weight:700;">STATUS</div><div style="font-size:16px;font-weight:900;color:${d.status === 'PASSED' || d.status === 'COMPLETED' ? '#059669' : '#dc2626'};">${escapeHtml(d.status || '-')}</div></div><div class="kcell"><div style="font-size:10px;color:#64748b;font-weight:700;">MARKS OBTAINED</div><div style="font-size:16px;font-weight:900;color:#7c3aed;">${escapeHtml(cbtMarksVal)} / ${escapeHtml(cbtTotalMarksVal)}</div></div><div class="kcell"><div style="font-size:10px;color:#64748b;font-weight:700;">CORRECT / TOTAL</div><div style="font-size:16px;font-weight:900;color:#059669;">${escapeHtml(d.cbtCorrect || 0)} / ${escapeHtml(d.cbtTotalQ || 0)}</div></div><div class="kcell"><div style="font-size:10px;color:#64748b;font-weight:700;">WRONG / SKIPPED</div><div style="font-size:16px;font-weight:900;color:#dc2626;">${escapeHtml(d.cbtWrong || 0)} / ${escapeHtml(d.cbtSkipped || 0)}</div></div></div>${revRows ? `<h3 style="color:#1e3a8a;margin:14px 0 8px;">Question-by-Question Answer Key</h3><table><thead><tr><th>#</th><th>Question</th><th>Your Choice</th><th>Correct Option</th><th>Result</th></tr></thead><tbody>${revRows}</tbody></table>` : ''}</body></html>`;
   }
 
   const escapedUserPlain = String(d.userText || '(No text typed during this test)').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
@@ -5621,6 +5694,19 @@ export function buildOfficialEvaluatedScorecardHtml(d) {
   <meta charset="utf-8">
   <title>Official Evaluated Answer Sheet - ${escapeHtml(d.examNameVal)}</title>
   <style>
+    :root {
+      --primary: #2563eb;
+      --secondary: #0f172a;
+      --success: #059669;
+      --danger: #dc2626;
+      --accent: #0891b2;
+      --warning: #d97706;
+      --text: #0f172a;
+      --text-muted: #475569;
+      --border: #cbd5e1;
+      --surface: #ffffff;
+      --background: #f8fafc;
+    }
     * { box-sizing: border-box; -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }
     body { font-family: 'Segoe UI', Arial, Helvetica, sans-serif; color: #0f172a; margin: 18px; line-height: 1.5; background: #ffffff; }
     .header { background: linear-gradient(135deg, #1e1b4b, #1d4ed8, #0d9488); color: #ffffff; padding: 16px 20px; border-radius: 10px; margin-bottom: 14px; display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; flex-wrap: wrap; }
@@ -5629,7 +5715,7 @@ export function buildOfficialEvaluatedScorecardHtml(d) {
     .badge { padding: 6px 14px; border-radius: 999px; font-weight: 900; font-size: 12px; color: #fff; background: ${d.status === 'PASSED' ? '#059669' : '#dc2626'}; display: inline-block; }
     .legend-bar { display: flex; flex-wrap: wrap; gap: 6px; padding: 9px 12px; background: #f8fafc; border: 1px solid #cbd5e1; border-radius: 8px; margin-bottom: 14px; font-size: 10.5px; font-weight: 700; align-items: center; }
     .legend-pill { padding: 2px 7px; border-radius: 4px; }
-    .sec-title { font-size: 12.5px; font-weight: 900; text-transform: uppercase; letter-spacing: 0.4px; color: #1e3a8a; background: #eff6ff; border-left: 4px solid #2563eb; padding: 6px 10px; margin: 14px 0 10px 0; border-radius: 4px; }
+    .sec-title { font-size: 12.5px; font-weight: 900; text-transform: uppercase; letter-spacing: 0.4px; color: #1e3a8a; background: #eff6ff; border: 1px solid #bfdbfe; border-top: 3px solid #2563eb; padding: 6px 10px; margin: 14px 0 10px 0; border-radius: 6px; }
     .summary-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-bottom: 14px; }
     .sum-cell { background: #f8fafc; border: 1px solid #cbd5e1; padding: 8px 10px; border-radius: 6px; font-size: 11px; }
     .sum-label { font-size: 9.5px; font-weight: 800; text-transform: uppercase; color: #64748b; display: block; margin-bottom: 2px; }
@@ -5642,6 +5728,9 @@ export function buildOfficialEvaluatedScorecardHtml(d) {
     .passage-box { border: 1.5px solid #94a3b8; border-radius: 8px; padding: 12px; font-size: 12px; line-height: 1.85; background: #fff; word-break: break-word; }
     .passage-box h4 { margin: 0 0 8px 0; padding-bottom: 6px; border-bottom: 1px solid #e2e8f0; color: #0f172a; font-size: 12.5px; }
     .plain-typed-box { border: 1px solid #cbd5e1; border-radius: 8px; padding: 10px 12px; font-size: 11.5px; line-height: 1.7; background: #f8fafc; white-space: pre-wrap; word-break: break-word; margin-bottom: 14px; }
+    table { width: 100%; border-collapse: collapse; font-size: 11px; margin-top: 8px; }
+    th, td { border: 1px solid #cbd5e1; padding: 6px 8px; text-align: left; }
+    th { background: #eff6ff; color: #1e3a8a; }
     @media print { @page { size: A4 portrait; margin: 10mm; } .no-print { display: none !important; } .diff-grid { display: block !important; } .passage-box { margin-bottom: 12px !important; } }
   </style>
 </head>
@@ -5682,11 +5771,11 @@ export function buildOfficialEvaluatedScorecardHtml(d) {
   <div class="mistake-grid">
     <div class="m-card" style="background:#eff6ff;border-color:#93c5fd;"><span class="m-card-title" style="color:#1d4ed8;">Master Passage</span><div class="m-row"><span>Words:</span><strong>${d.totalWordsMaterial}</strong></div><div class="m-row"><span>Strokes:</span><strong>${d.totalStrokesMaterial}</strong></div></div>
     <div class="m-card" style="background:#f0fdf4;border-color:#86efac;"><span class="m-card-title" style="color:#15803d;">Typed Volume</span><div class="m-row"><span>Words:</span><strong>${d.totalWordsUser}</strong></div><div class="m-row"><span>Matched:</span><strong>${d.matchingWords}</strong></div></div>
-    <div class="m-card" style="border-left:4px solid #dc2626;"><span class="m-card-title" style="color:#dc2626;">Spelling / Wrong</span><div class="m-row"><span>Count:</span><strong>${d.wrongWordsCount}</strong></div><div class="m-row"><span>Deducted:</span><strong>-${d.wrongDeduction}</strong></div></div>
-    <div class="m-card" style="border-left:4px solid #ea580c;"><span class="m-card-title" style="color:#ea580c;">Words Omitted</span><div class="m-row"><span>Count:</span><strong>${d.wordsLeftCount}</strong></div><div class="m-row"><span>Deducted:</span><strong>-${d.wordLeftDeduction}</strong></div></div>
-    <div class="m-card" style="border-left:4px solid #9333ea;"><span class="m-card-title" style="color:#9333ea;">Extra Words</span><div class="m-row"><span>Count:</span><strong>${d.extraWordsCount}</strong></div><div class="m-row"><span>Deducted:</span><strong>-${d.extraDeduction}</strong></div></div>
-    <div class="m-card" style="border-left:4px solid #0d9488;"><span class="m-card-title" style="color:#0d9488;">Verb / Sing-Plural</span><div class="m-row"><span>Verb:</span><strong>${d.verbFormCount} (-${d.verbFormDeduction})</strong></div><div class="m-row"><span>S/P:</span><strong>${d.singularPluralCount} (-${d.singularPluralDeduction})</strong></div></div>
-    <div class="m-card" style="border-left:4px solid #d97706;"><span class="m-card-title" style="color:#d97706;">Case / Para / Punct</span><div class="m-row"><span>Case / Para:</span><strong>${d.capitalErrorCount} / ${d.paraNotChangedCount}</strong></div><div class="m-row"><span>Punct:</span><strong>${d.totalPunctErrorCount} (-${d.punctuationDeduction})</strong></div></div>
+    <div class="m-card" style="border-top:3px solid #dc2626;"><span class="m-card-title" style="color:#dc2626;">Spelling / Wrong</span><div class="m-row"><span>Count:</span><strong>${d.wrongWordsCount}</strong></div><div class="m-row"><span>Deducted:</span><strong>-${d.wrongDeduction}</strong></div></div>
+    <div class="m-card" style="border-top:3px solid #ea580c;"><span class="m-card-title" style="color:#ea580c;">Words Omitted</span><div class="m-row"><span>Count:</span><strong>${d.wordsLeftCount}</strong></div><div class="m-row"><span>Deducted:</span><strong>-${d.wordLeftDeduction}</strong></div></div>
+    <div class="m-card" style="border-top:3px solid #9333ea;"><span class="m-card-title" style="color:#9333ea;">Extra Words</span><div class="m-row"><span>Count:</span><strong>${d.extraWordsCount}</strong></div><div class="m-row"><span>Deducted:</span><strong>-${d.extraDeduction}</strong></div></div>
+    <div class="m-card" style="border-top:3px solid #0d9488;"><span class="m-card-title" style="color:#0d9488;">Verb / Sing-Plural</span><div class="m-row"><span>Verb:</span><strong>${d.verbFormCount} (-${d.verbFormDeduction})</strong></div><div class="m-row"><span>S/P:</span><strong>${d.singularPluralCount} (-${d.singularPluralDeduction})</strong></div></div>
+    <div class="m-card" style="border-top:3px solid #d97706;"><span class="m-card-title" style="color:#d97706;">Case / Para / Punct</span><div class="m-row"><span>Case / Para:</span><strong>${d.capitalErrorCount} / ${d.paraNotChangedCount}</strong></div><div class="m-row"><span>Punct:</span><strong>${d.totalPunctErrorCount} (-${d.punctuationDeduction})</strong></div></div>
     <div class="m-card"><span class="m-card-title" style="color:#475569;">Backspaces</span><div class="m-row"><span>Used:</span><strong>${d.totalBackspaces}</strong></div><div class="m-row"><span>Mode:</span><strong>${d.backspaceRuleLabel || 'Unlimited'}</strong></div></div>
   </div>
   <div class="sec-title">3. Complete User Typed Passage (${d.totalWordsUser} Words • ${d.totalStrokesUser} Strokes)</div>
@@ -5696,6 +5785,7 @@ export function buildOfficialEvaluatedScorecardHtml(d) {
     <div class="passage-box"><h4>Master Reference Passage (${d.totalWordsMaterial} Words)</h4><div>${d.annotatedRefHtmlStr}</div></div>
     <div class="passage-box"><h4>Candidate Evaluated Script (${d.totalWordsUser} Words)</h4><div>${d.annotatedUserHtmlStr}</div></div>
   </div>
+  ${d.sectionWiseMistakeHtml ? `<div class="sec-title">5. Section-Wise Mistake &amp; Accuracy Breakdown</div><div>${d.sectionWiseMistakeHtml}</div>` : ''}
 </body></html>`;
 }
 
@@ -5848,22 +5938,7 @@ export async function downloadOfficialEvaluatedAnswerSheetPdf() {
     return;
   }
   const htmlDoc = buildOfficialEvaluatedScorecardHtml(d);
-  const generated = await generateDetailedScorecardPdfBase64(d);
-  if (generated && generated.bytes) {
-    const pdfBlob = new Blob([generated.bytes], { type: 'application/pdf' });
-    const url = URL.createObjectURL(pdfBlob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = generated.fileName;
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-    setTimeout(() => URL.revokeObjectURL(url), 4000);
-    showToast(`📄 Downloaded Official Scorecard PDF (${generated.fileName})!`);
-    return;
-  }
-
-  // Fallback: Hidden print iframe for native browser Save-as-PDF
+  // Render the full color-coded interactive Official Scorecard HTML via hidden print iframe for rich Save-as-PDF output
   try {
     let printFrame = document.getElementById('rp-official-pdf-print-frame');
     if (printFrame) printFrame.remove();
@@ -5884,9 +5959,24 @@ export async function downloadOfficialEvaluatedAnswerSheetPdf() {
         }
       } catch (err) {}
     }, 350);
+    showToast('📄 Official Evaluated Answer Sheet ready for Save as PDF!');
+    return;
   } catch (e) {}
 
-  showToast('📄 Official Evaluated Answer Sheet ready for Save as PDF!');
+  // Fallback to binary PDFLib download only if iframe print is unavailable
+  const generated = await generateDetailedScorecardPdfBase64(d);
+  if (generated && generated.bytes) {
+    const pdfBlob = new Blob([generated.bytes], { type: 'application/pdf' });
+    const url = URL.createObjectURL(pdfBlob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = generated.fileName;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    setTimeout(() => URL.revokeObjectURL(url), 4000);
+    showToast(`📄 Downloaded Official Scorecard PDF (${generated.fileName})!`);
+  }
 }
 
 'use strict';

@@ -236,23 +236,33 @@
       <div id="auth-user-features-showcase" class="auth-features-showcase-wrap" aria-label="Available Student & Aspirant Features">
         <div class="auth-features-showcase-header">
           <div class="rp-section-kicker">4 Structured Training Tracks · 18 Integrated Exam Modules</div>
-          <h3 style="margin: 4px 0 8px 0; font-size: clamp(1.25rem, 2.2vw, 1.65rem); font-weight: 800; color: var(--secondary); font-family: 'Bricolage Grotesque', 'Plus Jakarta Sans', sans-serif; text-wrap: balance;">
+          <h3 style="margin: 6px 0 8px 0; font-size: clamp(1.3rem, 2.3vw, 1.75rem); font-weight: 800; color: var(--secondary); font-family: 'Bricolage Grotesque', 'Plus Jakarta Sans', sans-serif; text-wrap: balance;">
             Structured Preparation Workspace for Every Examination Stage
           </h3>
-          <p style="margin: 0 auto; max-width: 720px; font-size: 13.5px; color: var(--text-muted); line-height: 1.6;">
-            Sign in or register above to unlock all four preparation tracks — from shorthand dictation and touch-typing to bilingual CBT arenas, progress analytics, and live batch coordination.
+          <p style="margin: 0 auto 16px auto; max-width: 720px; font-size: 13.5px; color: var(--text-muted); line-height: 1.6;">
+            Explore all four preparation tracks before you sign in — combining variable-speed shorthand dictations, 10-finger touch-typing, bilingual CBT arenas, consistency tracking, and batch coordination.
           </p>
+          <div class="rp-showcase-filter-bar" role="tablist" aria-label="Filter training tracks">
+            <button type="button" class="rp-showcase-filter-btn active" onclick="filterAuthShowcaseTrack('all', this)">All 4 Tracks (18)</button>
+            <button type="button" class="rp-showcase-filter-btn" onclick="filterAuthShowcaseTrack('track-1', this)">01 · Stenography (5)</button>
+            <button type="button" class="rp-showcase-filter-btn" onclick="filterAuthShowcaseTrack('track-2', this)">02 · Typing &amp; CBT (5)</button>
+            <button type="button" class="rp-showcase-filter-btn" onclick="filterAuthShowcaseTrack('track-3', this)">03 · Analytics &amp; Plan (4)</button>
+            <button type="button" class="rp-showcase-filter-btn" onclick="filterAuthShowcaseTrack('track-4', this)">04 · Batch &amp; Library (4)</button>
+          </div>
         </div>
 
         <div class="rp-showcase-tracks-stack">
           <!-- TRACK 01: STENOGRAPHY & SHORTHAND STUDIO -->
-          <div class="rp-showcase-track">
+          <div class="rp-showcase-track" data-track="track-1" style="--track-accent: #2563eb;">
             <div class="rp-showcase-track-head">
               <div class="rp-showcase-track-label">
                 <span class="rp-showcase-track-num">01</span>
-                <h4 class="rp-showcase-track-title">Stenography &amp; Shorthand Mastery</h4>
+                <div>
+                  <h4 class="rp-showcase-track-title">Stenography &amp; Shorthand Mastery</h4>
+                  <div class="rp-showcase-track-sub">80–120 WPM dictations, acoustics realism, Pitman exercises, A–Z outlines &amp; custom drills</div>
+                </div>
               </div>
-              <span class="rp-showcase-track-meta">Audio Dictation · Pitman Exercises · A–Z Outlines · Weak Vault</span>
+              <span class="rp-showcase-track-meta">5 Modules</span>
             </div>
             <div class="rp-showcase-track-grid">
               <div class="auth-user-feature-card">
@@ -261,7 +271,7 @@
                   <span class="auth-user-feature-meta">01 · Audio Dictation</span>
                 </div>
                 <h4>Variable-Speed Shorthand Audio Dictations</h4>
-                <p>Practice 80, 100, and 120 WPM dictations with pitch-preserved playback (0.75x–1.5x), A–B segment loop repeater, 3-second foot-pedal rewind, and WPM Surge.</p>
+                <p>Practice 80, 100, and 120 WPM dictations with pitch-preserved playback (0.75x–1.5x), 3-second foot-pedal rewind, and bidirectional speed ramp.</p>
               </div>
               <div class="auth-user-feature-card">
                 <div class="auth-user-feature-card-top">
@@ -293,19 +303,22 @@
                   <span class="auth-user-feature-meta">05 · Weak Vault</span>
                 </div>
                 <h4>My Weak Outlines Vault &amp; 5x Mastery Drills</h4>
-                <p>Automatically collects your misspelled or omitted dictation words, renders interactive SVG Pitman stroke geometry, and builds custom 60-second audio drills.</p>
+                <p>Automatically collects your misspelled or omitted dictation words, renders interactive SVG Pitman stroke geometry, and builds custom 60-second drills.</p>
               </div>
             </div>
           </div>
 
           <!-- TRACK 02: TYPING & BILINGUAL CBT ARENA -->
-          <div class="rp-showcase-track">
+          <div class="rp-showcase-track" data-track="track-2" style="--track-accent: #059669;">
             <div class="rp-showcase-track-head">
               <div class="rp-showcase-track-label">
                 <span class="rp-showcase-track-num">02</span>
-                <h4 class="rp-showcase-track-title">Skill Typing &amp; Bilingual CBT Exam Suite</h4>
+                <div>
+                  <h4 class="rp-showcase-track-title">Skill Typing &amp; Bilingual CBT Exam Suite</h4>
+                  <div class="rp-showcase-track-sub">Touch-typing studio, Hindi &amp; English skill tests, TCS-iON CBT portal &amp; spaced-repetition logbook</div>
+                </div>
               </div>
-              <span class="rp-showcase-track-meta">Touch Typing · Hindi Layouts · TCS-iON CBT · SRS Error Logbook</span>
+              <span class="rp-showcase-track-meta">5 Modules</span>
             </div>
             <div class="rp-showcase-track-grid">
               <div class="auth-user-feature-card">
@@ -338,7 +351,7 @@
                   <span class="auth-user-feature-meta">09 · TCS-iON CBT</span>
                 </div>
                 <h4>Bilingual Computer-Based Test (CBT) Arena</h4>
-                <p>Full-screen TCS-iON interface with instant English/Hindi toggle, color-coded question palette, sectional timing locks, and confidence tags.</p>
+                <p>Full-screen TCS-iON interface with instant English/Hindi toggle, color-coded question palette, sectional timing locks, negative marking &amp; marks summary.</p>
               </div>
               <div class="auth-user-feature-card">
                 <div class="auth-user-feature-card-top">
@@ -352,13 +365,16 @@
           </div>
 
           <!-- TRACK 03: PLANNING, CONSISTENCY & ANALYTICS -->
-          <div class="rp-showcase-track">
+          <div class="rp-showcase-track" data-track="track-3" style="--track-accent: #d97706;">
             <div class="rp-showcase-track-head">
               <div class="rp-showcase-track-label">
                 <span class="rp-showcase-track-num">03</span>
-                <h4 class="rp-showcase-track-title">Command Deck, Discipline &amp; Performance Analytics</h4>
+                <div>
+                  <h4 class="rp-showcase-track-title">Command Deck, Discipline &amp; Performance Analytics</h4>
+                  <div class="rp-showcase-track-sub">Live countdown lobbies, 7-day target planner, attendance heatmaps &amp; PDF scorecards</div>
+                </div>
               </div>
-              <span class="rp-showcase-track-meta">Unified Attendance Calendar · 7-Day Planner · Scorecards &amp; Diff</span>
+              <span class="rp-showcase-track-meta">4 Modules</span>
             </div>
             <div class="rp-showcase-track-grid">
               <div class="auth-user-feature-card">
@@ -390,20 +406,23 @@
                   <span class="auth-user-feature-icon" style="background: rgba(71,85,105,0.14); color: #334155;"><i class="fa-solid fa-file-award"></i></span>
                   <span class="auth-user-feature-meta">14 · Scorecards</span>
                 </div>
-                <h4>Official Scorecards, Word Diff &amp; Section Breakdown</h4>
-                <p>Inspect side-by-side master vs. transcribed passage comparisons, full/half mistake breakdowns, and verified skill progress certificates.</p>
+                <h4>Official Scorecards, Word Diff &amp; Branded PDFs</h4>
+                <p>Inspect side-by-side master vs. transcribed passage comparisons, color-coded mistake breakdowns, CBT marks, and official printable PDF answer sheets.</p>
               </div>
             </div>
           </div>
 
           <!-- TRACK 04: BATCH HUB, LIBRARY & SUPPORT -->
-          <div class="rp-showcase-track">
+          <div class="rp-showcase-track" data-track="track-4" style="--track-accent: #0891b2;">
             <div class="rp-showcase-track-head">
               <div class="rp-showcase-track-label">
                 <span class="rp-showcase-track-num">04</span>
-                <h4 class="rp-showcase-track-title">Batch Collaboration, Digital Library &amp; Support</h4>
+                <div>
+                  <h4 class="rp-showcase-track-title">Batch Collaboration, Digital Library &amp; Support</h4>
+                  <div class="rp-showcase-track-sub">Batch monitor comms, timestamped video lectures, editorial PDF library &amp; verified helpdesk</div>
+                </div>
               </div>
-              <span class="rp-showcase-track-meta">Batch Polls &amp; Wall · Video Lectures · PDF E-Books · Helpdesk</span>
+              <span class="rp-showcase-track-meta">4 Modules</span>
             </div>
             <div class="rp-showcase-track-grid">
               <div class="auth-user-feature-card">
@@ -440,6 +459,13 @@
               </div>
             </div>
           </div>
+        </div>
+
+        <div class="rp-showcase-bottom-cta">
+          <span>Ready to start with free <strong>RP-Trail</strong> access or join a batch?</span>
+          <button type="button" class="btn btn-primary btn-sm" onclick="document.getElementById('view-auth')?.scrollIntoView({ behavior: 'smooth', block: 'start' })">
+            <i class="fa-solid fa-arrow-up"></i> Sign In / Create Free Account
+          </button>
         </div>
       </div>
     </section>

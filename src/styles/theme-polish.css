@@ -664,75 +664,128 @@
   }
 
   /* Structured 4-Track Auth Showcase */
+  .rp-showcase-filter-bar {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 8px;
+    margin-top: 8px;
+  }
+
+  .rp-showcase-filter-btn {
+    border: 1px solid var(--border);
+    background: var(--surface);
+    color: var(--text-muted);
+    font-size: 12px;
+    font-weight: 700;
+    padding: 7px 14px;
+    border-radius: 9px;
+    cursor: pointer;
+    transition: background-color 0.16s ease, color 0.16s ease, border-color 0.16s ease, transform 0.16s ease;
+  }
+
+  .rp-showcase-filter-btn:hover {
+    color: var(--secondary);
+    border-color: color-mix(in srgb, var(--primary) 45%, var(--border));
+  }
+
+  .rp-showcase-filter-btn.active {
+    background: var(--primary);
+    color: #ffffff;
+    border-color: var(--primary);
+  }
+
   .rp-showcase-tracks-stack {
     display: flex;
     flex-direction: column;
-    gap: 24px;
-    margin-top: 20px;
+    gap: 20px;
+    margin-top: 22px;
   }
 
   .rp-showcase-track {
     display: flex;
     flex-direction: column;
-    gap: 12px;
+    gap: 14px;
+    padding: 18px 18px 20px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-top: 3px solid var(--track-accent, var(--primary));
+    border-radius: 16px;
+    box-shadow: 0 8px 22px -18px rgba(15, 23, 42, 0.22);
   }
 
   .rp-showcase-track-head {
     display: flex;
-    align-items: baseline;
+    align-items: center;
     justify-content: space-between;
     flex-wrap: wrap;
-    gap: 8px;
-    padding-bottom: 8px;
+    gap: 10px;
+    padding-bottom: 10px;
     border-bottom: 1px solid var(--border);
   }
 
   .rp-showcase-track-label {
-    display: inline-flex;
-    align-items: center;
-    gap: 9px;
+    display: flex;
+    align-items: flex-start;
+    gap: 12px;
   }
 
   .rp-showcase-track-num {
     font-family: 'JetBrains Mono', monospace;
-    font-size: 11px;
+    font-size: 12px;
     font-weight: 800;
-    color: var(--primary);
-    background: color-mix(in srgb, var(--primary) 11%, transparent);
-    padding: 2px 8px;
-    border-radius: 6px;
+    color: var(--track-accent, var(--primary));
+    background: color-mix(in srgb, var(--track-accent, var(--primary)) 12%, transparent);
+    padding: 4px 10px;
+    border-radius: 8px;
+    line-height: 1.4;
+    flex-shrink: 0;
   }
 
   .rp-showcase-track-title {
     margin: 0;
-    font-size: 14.5px;
+    font-size: 15.5px;
     font-weight: 800;
     color: var(--secondary);
-    letter-spacing: -0.01em;
+    letter-spacing: -0.015em;
+  }
+
+  .rp-showcase-track-sub {
+    font-size: 12px;
+    color: var(--text-muted);
+    margin-top: 2px;
+    line-height: 1.45;
   }
 
   .rp-showcase-track-meta {
-    font-size: 11.5px;
-    color: var(--text-muted);
-    font-weight: 600;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 11px;
+    color: var(--track-accent, var(--primary));
+    font-weight: 800;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
   }
 
   .rp-showcase-track-grid {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(250px, 1fr));
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr));
     gap: 12px;
   }
 
   .auth-user-feature-card {
-    transition: transform 190ms cubic-bezier(0.22, 1, 0.36, 1),
+    background: var(--background);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 14px 15px;
+    transition: transform 180ms cubic-bezier(0.22, 1, 0.36, 1),
                 border-color 180ms ease,
-                box-shadow 190ms ease;
+                box-shadow 180ms ease;
   }
 
   .auth-user-feature-card:hover {
-    transform: translateY(-3px);
-    border-color: color-mix(in srgb, var(--primary) 38%, var(--border));
-    box-shadow: 0 14px 28px -18px rgba(15, 23, 42, 0.25);
+    transform: translateY(-2px);
+    border-color: color-mix(in srgb, var(--track-accent, var(--primary)) 45%, var(--border));
+    box-shadow: 0 12px 24px -16px rgba(15, 23, 42, 0.22);
   }
 
   .auth-user-feature-meta {
@@ -740,6 +793,21 @@
     font-weight: 700;
     color: var(--text-muted);
     letter-spacing: 0.02em;
+  }
+
+  .rp-showcase-bottom-cta {
+    margin-top: 20px;
+    padding: 14px 18px;
+    border-radius: 14px;
+    border: 1px solid var(--border);
+    background: var(--surface);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 12px;
+    font-size: 13px;
+    color: var(--text-muted);
   }
 
   /* ==========================================================================
@@ -4978,25 +5046,27 @@ input[type="datetime-local"]::-webkit-calendar-picker-indicator {
   cursor: pointer;
 }
 
-input[type="date"].rp-date-is-empty::before,
-input[type="month"].rp-date-is-empty::before,
-input[type="datetime-local"].rp-date-is-empty::before {
-  content: attr(data-date-placeholder);
-  color: var(--text-muted, #64748b);
-  font-weight: 600;
-  font-size: 12.5px;
-  pointer-events: none;
-  white-space: nowrap;
-  position: absolute;
-  left: 12px;
-  top: 50%;
-  transform: translateY(-50%);
-}
+@media (hover: none) and (pointer: coarse), (max-width: 768px) {
+  input[type="date"].rp-date-is-empty::before,
+  input[type="month"].rp-date-is-empty::before,
+  input[type="datetime-local"].rp-date-is-empty::before {
+    content: attr(data-date-placeholder);
+    color: var(--text-muted, #64748b);
+    font-weight: 600;
+    font-size: 12.5px;
+    pointer-events: none;
+    white-space: nowrap;
+    position: absolute;
+    left: 12px;
+    top: 50%;
+    transform: translateY(-50%);
+  }
 
-input[type="date"].rp-date-is-empty::-webkit-datetime-edit,
-input[type="month"].rp-date-is-empty::-webkit-datetime-edit,
-input[type="datetime-local"].rp-date-is-empty::-webkit-datetime-edit {
-  color: transparent;
+  input[type="date"].rp-date-is-empty::-webkit-datetime-edit,
+  input[type="month"].rp-date-is-empty::-webkit-datetime-edit,
+  input[type="datetime-local"].rp-date-is-empty::-webkit-datetime-edit {
+    color: transparent;
+  }
 }
 
 /* 5. CBT Text Size Scaling for BOTH Question & Answer Options (Item #15) */
@@ -5264,6 +5334,113 @@ body.dark-mode .rp-perm-status-chip.is-prompt {
     transition: none !important;
   }
 }
+
+/* 11. Fee Payment History Ledger KPI Strip & Toolbar + Exit Fullscreen Button */
+.rp-fee-kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(175px, 1fr));
+  gap: 10px;
+}
+
+.rp-fee-kpi-card {
+  background: var(--background);
+  border: 1px solid var(--border);
+  border-top: 2.5px solid var(--fee-accent, var(--primary));
+  border-radius: 12px;
+  padding: 12px 14px;
+}
+
+.rp-fee-kpi-label {
+  font-size: 10.5px;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--text-muted);
+}
+
+.rp-fee-kpi-val {
+  font-size: 20px;
+  font-weight: 800;
+  color: var(--fee-accent, var(--secondary));
+  margin-top: 4px;
+  line-height: 1.2;
+}
+
+.rp-fee-kpi-sub {
+  font-size: 11px;
+  color: var(--text-muted);
+  margin-top: 3px;
+}
+
+.rp-fee-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding: 10px 12px;
+  background: var(--background);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+}
+
+.rp-fee-search-wrap {
+  position: relative;
+  flex: 1 1 240px;
+  min-width: 200px;
+}
+
+.rp-fee-search-wrap i {
+  position: absolute;
+  left: 11px;
+  top: 50%;
+  transform: translateY(-50%);
+  color: var(--text-muted);
+  font-size: 12px;
+  pointer-events: none;
+}
+
+.rp-fee-search-wrap input {
+  width: 100%;
+  min-height: 36px;
+  padding-left: 32px;
+  margin: 0;
+  font-size: 12.5px;
+}
+
+.rp-fee-table-wrap {
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  overflow-x: auto;
+}
+
+.rp-exit-fs-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  background: rgba(15, 23, 42, 0.82) !important;
+  color: #ffffff !important;
+  border: 1px solid rgba(255, 255, 255, 0.28) !important;
+  border-radius: 8px !important;
+  padding: 5px 10px !important;
+  font-size: 11.5px !important;
+  font-weight: 700 !important;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.rp-viewer-ico-btn.rp-exit-fs-btn {
+  width: 30px !important;
+  height: 30px !important;
+  padding: 0 !important;
+  justify-content: center;
+  border-radius: 8px !important;
+}
+
+.rp-exit-fs-btn:hover {
+  background: rgba(30, 41, 59, 0.96) !important;
+}
+
 
 
 

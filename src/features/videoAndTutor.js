@@ -650,6 +650,11 @@ export function openLearningEphemeralRuleModal(exId) {
 export function launchLearningEphemeralExercise() {
       const item = portalState.pendingEphemeralLearningItem;
       if (!item) return;
+      if (typeof window.canUserStartOrReattemptTest === 'function') {
+        if (!window.canUserStartOrReattemptTest({ materialId: item.ID || item.id, title: item.Title || item.title })) {
+          return;
+        }
+      }
       if (typeof window.requestExamNativeFullscreen === 'function') window.requestExamNativeFullscreen(true);
       if (typeof window.pushActiveExamHistoryGuard === 'function') window.pushActiveExamHistoryGuard();
 

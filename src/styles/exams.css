@@ -8,7 +8,7 @@
 
 /* Fullscreen Lock Mode for Live CBT Exam — Hides All Menus & Fits 100% of Visible Browser Viewport Above Taskbar */
       body.cbt-exam-fullscreen-lock,
-      html:has(body.cbt-exam-fullscreen-lock) {
+      html.rp-scroll-locked {
         overflow: hidden !important;
         margin: 0 !important;
         padding: 0 !important;

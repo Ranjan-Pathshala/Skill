@@ -106,26 +106,31 @@ export function isImmersiveNavLocked() {
 export function openAllDeviceNavMenu() {
   if (!portalState.currentUser) return;
   if (isImmersiveNavLocked()) return;
-  document.body.classList.add('rp-authenticated');
-  document.body.classList.remove('rp-unauthenticated');
   const navTabs = document.getElementById('main-nav-tabs');
   const authTabsList = document.getElementById('menu-authenticated-tabs-list');
   const backdrop = document.getElementById('nav-menu-backdrop');
   if (!navTabs) return;
-  // Let CSS var(--rp-header-bottom) + bottom: 0 keep the drawer seamlessly flush with header & footer
-  navTabs.style.removeProperty('top');
-  navTabs.style.removeProperty('max-height');
-  navTabs.style.removeProperty('bottom');
-  if (typeof window.__syncRpHeaderBottom === 'function') {
-    window.__syncRpHeaderBottom();
+  const isDesktop = window.innerWidth >= 1024;
+  const alreadyOpen = navTabs.classList.contains('menu-open')
+    && (!isDesktop || document.body.classList.contains('laptop-menu-docked'));
+  if (!alreadyOpen) {
+    document.body.classList.add('rp-authenticated');
+    document.body.classList.remove('rp-unauthenticated');
+    // Let CSS var(--rp-header-bottom) + bottom: 0 keep the drawer seamlessly flush with header & footer
+    navTabs.style.removeProperty('top');
+    navTabs.style.removeProperty('max-height');
+    navTabs.style.removeProperty('bottom');
+    if (authTabsList) authTabsList.style.setProperty('display', 'flex', 'important');
+    navTabs.style.setProperty('display', 'flex', 'important');
+    navTabs.style.setProperty('visibility', 'visible', 'important');
+    navTabs.style.setProperty('pointer-events', 'auto', 'important');
+    navTabs.classList.add('menu-open');
+    if (typeof window.__syncRpHeaderBottom === 'function') {
+      requestAnimationFrame(() => window.__syncRpHeaderBottom());
+    }
   }
-  if (authTabsList) authTabsList.style.setProperty('display', 'flex', 'important');
-  navTabs.style.setProperty('display', 'flex', 'important');
-  navTabs.style.setProperty('visibility', 'visible', 'important');
-  navTabs.style.setProperty('pointer-events', 'auto', 'important');
-  navTabs.classList.add('menu-open');
   if (backdrop) {
-    if (window.innerWidth < 1024) backdrop.classList.add('show');
+    if (!isDesktop) backdrop.classList.add('show');
     else backdrop.classList.remove('show');
   }
   updateMenuTriggerButtonState(true);
@@ -142,17 +147,18 @@ export function toggleAllDeviceNavMenu(event) {
   if (!navTabs) return;
   const isOpen = navTabs.classList.contains('menu-open');
   if (isOpen) {
-    if (window.innerWidth >= 1024) portalState.isLaptopMenuUserHidden = true;
-    closeAllDeviceNavMenu(true);
+    closeAllDeviceNavMenu(true, true);
   } else {
     if (window.innerWidth >= 1024) portalState.isLaptopMenuUserHidden = false;
     openAllDeviceNavMenu();
+    try { portalHooks.emit('afterNavMenuToggle'); } catch (_hk) {}
   }
-
-  try { portalHooks.emit('afterNavMenuToggle'); } catch (_hk) {}
 }
 
-export function closeAllDeviceNavMenu(forceHide = false) {
+export function closeAllDeviceNavMenu(forceHide = false, byUser = false) {
+  if (byUser && window.innerWidth >= 1024) {
+    portalState.isLaptopMenuUserHidden = true;
+  }
   // On laptop (>= 1024px), keep menu shown unless forceHide is true, user hid it, or exam/fullscreen lock is active
   if (window.innerWidth >= 1024 && portalState.currentUser && !forceHide && !portalState.isLaptopMenuUserHidden && !isImmersiveNavLocked()) {
     openAllDeviceNavMenu();
@@ -168,20 +174,25 @@ export function closeAllDeviceNavMenu(forceHide = false) {
   updateMenuTriggerButtonState(false);
 }
 
+let _rpMenuResizeRafId = 0;
 window.addEventListener('resize', () => {
-  const navTabs = document.getElementById('main-nav-tabs');
-  if (!navTabs) return;
-  if (isImmersiveNavLocked()) {
-    closeAllDeviceNavMenu(true);
-    return;
-  }
-  const isOpen = navTabs.classList.contains('menu-open');
-  if (window.innerWidth >= 1024 && portalState.currentUser && !portalState.isLaptopMenuUserHidden) {
-    openAllDeviceNavMenu();
-  } else {
-    updateMenuTriggerButtonState(isOpen);
-  }
-});
+  if (_rpMenuResizeRafId) return;
+  _rpMenuResizeRafId = requestAnimationFrame(() => {
+    _rpMenuResizeRafId = 0;
+    const navTabs = document.getElementById('main-nav-tabs');
+    if (!navTabs) return;
+    if (isImmersiveNavLocked()) {
+      closeAllDeviceNavMenu(true);
+      return;
+    }
+    const isOpen = navTabs.classList.contains('menu-open');
+    if (window.innerWidth >= 1024 && portalState.currentUser && !portalState.isLaptopMenuUserHidden) {
+      openAllDeviceNavMenu();
+    } else {
+      updateMenuTriggerButtonState(isOpen);
+    }
+  });
+}, { passive: true });
 
 export const carouselAutoTimers = {};
 
@@ -3002,10 +3013,21 @@ export function syncAuthHeaderAndMenuVisibility() {
       if (bellBtn) bellBtn.style.removeProperty('display');
       if (dmBtn) dmBtn.style.removeProperty('display');
       if (navTabs) {
-        navTabs.style.removeProperty('display');
-        if (window.innerWidth >= 1024 && !portalState.isLaptopMenuUserHidden && !navTabs.classList.contains('menu-open')) {
-          navTabs.classList.add('menu-open');
+        const shouldDockLaptop = window.innerWidth >= 1024 && !portalState.isLaptopMenuUserHidden && !isImmersiveNavLocked();
+        if (shouldDockLaptop) {
+          navTabs.style.removeProperty('display');
+          if (!navTabs.classList.contains('menu-open')) {
+            navTabs.classList.add('menu-open');
+          }
           document.body.classList.add('laptop-menu-docked');
+          updateMenuTriggerButtonState(true);
+        } else if (isImmersiveNavLocked() || (window.innerWidth >= 1024 && portalState.isLaptopMenuUserHidden)) {
+          navTabs.classList.remove('menu-open');
+          navTabs.style.setProperty('display', 'none', 'important');
+          document.body.classList.remove('laptop-menu-docked');
+          updateMenuTriggerButtonState(false);
+        } else {
+          navTabs.style.removeProperty('display');
         }
       }
     }
@@ -3436,4 +3458,17 @@ export function getOrCreateStreamFooterEl(anchorId, streamKey) {
       anchor.appendChild(footer);
     }
     return footer;
+  }
+
+export function filterAuthShowcaseTrack(trackKey = 'all', btnEl = null) {
+    const showcase = document.getElementById('auth-user-features-showcase');
+    if (!showcase) return;
+    const key = String(trackKey || 'all').trim();
+    showcase.querySelectorAll('.rp-showcase-filter-btn').forEach((btn) => {
+      btn.classList.toggle('active', btnEl ? btn === btnEl : false);
+    });
+    showcase.querySelectorAll('.rp-showcase-track').forEach((track) => {
+      const tKey = track.getAttribute('data-track') || '';
+      track.style.display = (key === 'all' || tKey === key) ? 'flex' : 'none';
+    });
   }

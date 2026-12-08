@@ -1720,6 +1720,13 @@
             <option value="0">Off (No Pre-Exam Alert)</option>
           </select>
         </div>
+        <div class="form-group">
+          <label>11. Allow Reattempt (Paid Batches) <span class="required-star">*</span></label>
+          <select id="live-test-allow-reattempt" class="form-control" required>
+            <option value="off" selected>OFF — Single Attempt Only (Recommended)</option>
+            <option value="on">ON — Allow Reattempts (Paid Batches Only)</option>
+          </select>
+        </div>
         <div class="form-group" id="group-live-custom-publish-time" style="display: none; grid-column: 1 / -1;">
           <label>Custom Result Publish Date &amp; Time</label>
           <input type="datetime-local" id="live-test-publish-time" class="form-control">
@@ -1885,9 +1892,9 @@
               <th>Rank</th>
               <th>Student Name &amp; ID</th>
               <th>Batch</th>
-              <th>Accuracy</th>
-              <th>Speed (WPM)</th>
-              <th>Errors</th>
+              <th id="admin-livetest-rank-col-acc">Accuracy</th>
+              <th id="admin-livetest-rank-col-spd">Speed (WPM)</th>
+              <th id="admin-livetest-rank-col-err">Errors</th>
               <th>Status</th>
               <th>Submitted At</th>
             </tr>

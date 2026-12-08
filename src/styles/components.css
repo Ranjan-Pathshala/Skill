@@ -117,12 +117,10 @@ code, pre, .mono-num { font-family: 'JetBrains Mono', monospace; font-variant-nu
       body.laptop-menu-docked main#app-viewport {
         padding-left: 288px;
         max-width: 1520px;
-        transition: padding-left 0.22s cubic-bezier(0.16, 1, 0.3, 1);
       }
       body.laptop-menu-docked footer {
         padding-left: 288px;
         max-width: none !important;
-        transition: padding-left 0.22s cubic-bezier(0.16, 1, 0.3, 1);
       }
       .nav-tabs {
         top: var(--rp-header-bottom, 58px);

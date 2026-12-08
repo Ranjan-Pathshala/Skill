@@ -1410,11 +1410,30 @@ const EXAM_FULLSCREEN_LOCK_KEYS = new Set(['active-test-modal', 'cbt-exam', 'liv
 window.__syncRpTaskbarSafePadding = function() {
     try {
       const fsEl = document.fullscreenElement || document.webkitFullscreenElement || document.msFullscreenElement;
-      const isFs = Boolean(fsEl);
+      const isF11Win = Boolean(window.innerHeight && window.screen && window.innerHeight >= window.screen.height - 2 && window.innerWidth >= window.screen.width - 2);
+      const isFs = Boolean(fsEl || isF11Win);
       document.body.classList.toggle('rp-native-fs-active', isFs);
       document.documentElement.style.setProperty('--rp-taskbar-safe-bottom', '0px');
+      document.querySelectorAll('.rp-exit-fs-btn').forEach((btn) => {
+        const icon = btn.querySelector('i');
+        const lbl = btn.querySelector('.rp-exit-fs-label');
+        if (icon) {
+          icon.className = isFs ? 'fa-solid fa-compress' : 'fa-solid fa-expand';
+        }
+        if (lbl) {
+          lbl.textContent = isFs ? 'Exit Fullscreen' : 'Fullscreen';
+        }
+        btn.title = isFs ? 'Exit Fullscreen (F11)' : 'Enter Fullscreen (F11)';
+      });
     } catch (_e) {}
   };
+
+if (!window.__rpFsSyncListenerBound) {
+  window.__rpFsSyncListenerBound = true;
+  ['fullscreenchange', 'webkitfullscreenchange', 'msfullscreenchange'].forEach((evName) => {
+    document.addEventListener(evName, () => window.__syncRpTaskbarSafePadding?.());
+  });
+}
 
 window.requestExamNativeFullscreen = function(enable = true) {
     try {
@@ -1457,6 +1476,14 @@ window.requestExamNativeFullscreen = function(enable = true) {
 
 window.togglePortalFullscreen = function() {
     const fsEl = document.fullscreenElement || document.webkitFullscreenElement || document.msFullscreenElement;
+    const isF11Win = Boolean(window.innerHeight && window.screen && window.innerHeight >= window.screen.height - 2 && window.innerWidth >= window.screen.width - 2);
+    if (!fsEl && isF11Win) {
+      window.exitExamNativeFullscreen?.();
+      if (typeof showToast === 'function') {
+        showToast('Press F11 or Esc to exit browser fullscreen mode.');
+      }
+      return;
+    }
     window.requestExamNativeFullscreen(!fsEl);
   };
 
@@ -4009,7 +4036,10 @@ window.enhanceAllDateInputsForMobile = function(rootNode = document) {
           inp.setAttribute('data-date-placeholder', inp.getAttribute('placeholder') || defaultPh);
         }
         const syncEmpty = () => {
-          inp.classList.toggle('rp-date-is-empty', !String(inp.value || '').trim());
+          const isMobileNow = Boolean(
+            typeof window.matchMedia === 'function' && window.matchMedia('(max-width: 768px), (hover: none) and (pointer: coarse)').matches
+          );
+          inp.classList.toggle('rp-date-is-empty', isMobileNow && !String(inp.value || '').trim());
         };
         syncEmpty();
         if (inp.dataset.rpDateEnhanced !== '1') {
@@ -4050,12 +4080,14 @@ export function initExamCrashRecoveryHooks() {
     };
     hardenScan();
     try {
-      const mo = new MutationObserver(() => {
-        if (window.__rpDomHardenRaf) return;
-        window.__rpDomHardenRaf = requestAnimationFrame(() => {
-          window.__rpDomHardenRaf = 0;
+      const mo = new MutationObserver((mutations) => {
+        const hasElementAdded = mutations.some((m) => m.addedNodes && m.addedNodes.length > 0);
+        if (!hasElementAdded) return;
+        if (window.__rpDomHardenTimer) clearTimeout(window.__rpDomHardenTimer);
+        window.__rpDomHardenTimer = setTimeout(() => {
+          window.__rpDomHardenTimer = 0;
           hardenScan();
-        });
+        }, 180);
       });
       mo.observe(document.body, { childList: true, subtree: true });
     } catch (_e) {}

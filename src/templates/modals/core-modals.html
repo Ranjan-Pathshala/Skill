@@ -14,12 +14,14 @@
         <button type="button" class="rp-viewer-ico-btn" onclick="rotateCustomImage(90)" title="Rotate Right" aria-label="Rotate Right"><i class="fa-solid fa-rotate-right"></i></button>
         <button type="button" class="rp-viewer-ico-btn" onclick="resetCustomImageZoom()" title="Reset 100%" aria-label="Reset Zoom"><i class="fa-solid fa-compress"></i></button>
         <button type="button" id="embedded-image-download-btn" class="rp-viewer-ico-btn" onclick="window.downloadActiveEmbeddedImage && window.downloadActiveEmbeddedImage()" title="Download Image" aria-label="Download Image" style="color: #059669;"><i class="fa-solid fa-download"></i></button>
+        <button type="button" class="rp-viewer-ico-btn rp-exit-fs-btn" onclick="togglePortalFullscreen()" title="Exit / Toggle Fullscreen (F11)" aria-label="Exit Fullscreen"><i class="fa-solid fa-compress"></i></button>
         <button type="button" class="rp-viewer-ico-btn" onclick="window.toggleCompactViewerChrome('embedded-image', true)" title="Hide Toolbar" aria-label="Hide Toolbar"><i class="fa-solid fa-eye-slash"></i></button>
         <button type="button" class="rp-viewer-ico-btn rp-viewer-close-btn" onclick="closeEmbeddedImageModal()" title="Close Viewer" aria-label="Close"><i class="fa-solid fa-xmark"></i></button>
       </div>
     </div>
     <div id="embedded-image-restore-pill" class="rp-viewer-restore-pill" style="display: none;">
       <button type="button" class="rp-viewer-ico-btn" onclick="window.toggleCompactViewerChrome('embedded-image', false)" title="Show Controls"><i class="fa-solid fa-sliders"></i></button>
+      <button type="button" class="rp-viewer-ico-btn rp-exit-fs-btn" onclick="togglePortalFullscreen()" title="Exit / Toggle Fullscreen (F11)" aria-label="Exit Fullscreen"><i class="fa-solid fa-compress"></i></button>
       <button type="button" class="rp-viewer-ico-btn rp-viewer-close-btn" onclick="closeEmbeddedImageModal()" title="Close"><i class="fa-solid fa-xmark"></i></button>
     </div>
     <div class="modal-body" id="embedded-image-scroll-stage" style="flex: 1; min-height: 0; display: block; text-align: center; background: #f8fafc; position: relative; overflow: auto; overscroll-behavior: contain; padding: 6px; cursor: grab;">
@@ -39,12 +41,14 @@
         <span id="modal-title" style="font-weight: 800; font-size: 12.5px; color: var(--secondary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; flex: 1;">Viewer</span>
         <div id="reader-modal-inline-controls" style="display: flex; align-items: center; gap: 4px; flex-shrink: 1; min-width: 0; overflow-x: auto;"></div>
         <div style="display: flex; align-items: center; gap: 4px; flex-shrink: 0;">
+          <button type="button" class="rp-viewer-ico-btn rp-exit-fs-btn" onclick="togglePortalFullscreen()" title="Exit / Toggle Fullscreen (F11)" aria-label="Exit Fullscreen"><i class="fa-solid fa-compress"></i></button>
           <button type="button" class="rp-viewer-ico-btn" onclick="window.toggleCompactViewerChrome('reader', true)" title="Hide Toolbar" aria-label="Hide Toolbar"><i class="fa-solid fa-eye-slash"></i></button>
           <button type="button" class="rp-viewer-ico-btn rp-viewer-close-btn" onclick="closeModal()" title="Close Viewer" aria-label="Close"><i class="fa-solid fa-xmark"></i></button>
         </div>
       </div>
       <div id="reader-restore-pill" class="rp-viewer-restore-pill" style="display: none;">
         <button type="button" class="rp-viewer-ico-btn" onclick="window.toggleCompactViewerChrome('reader', false)" title="Show PDF Controls"><i class="fa-solid fa-sliders"></i></button>
+        <button type="button" class="rp-viewer-ico-btn rp-exit-fs-btn" onclick="togglePortalFullscreen()" title="Exit / Toggle Fullscreen (F11)" aria-label="Exit Fullscreen"><i class="fa-solid fa-compress"></i></button>
         <button type="button" class="rp-viewer-ico-btn rp-viewer-close-btn" onclick="closeModal()" title="Close"><i class="fa-solid fa-xmark"></i></button>
       </div>
       <!-- Complete Dynamic Watermark Layer -->
@@ -60,6 +64,7 @@
         <span id="ref-video-modal-title" style="font-weight: 700; font-size: 12.5px; color: #f8fafc; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; flex: 1;">Reference Video Player</span>
         <div style="display: flex; align-items: center; gap: 5px; flex-shrink: 0;">
           <button type="button" id="ref-video-toggle-jump-btn" class="rp-viewer-ico-btn rp-viewer-dark-btn" style="width: auto; padding: 0 8px; gap: 4px; font-size: 11px; font-weight: 700;" onclick="window.toggleRefVideoJumpToolbar()" title="Show / Hide Jump to Time Controls"><i class="fa-solid fa-clock"></i> <span>Jump</span></button>
+          <button type="button" class="rp-viewer-ico-btn rp-viewer-dark-btn rp-exit-fs-btn" style="width: auto; padding: 0 8px; gap: 4px; font-size: 11px; font-weight: 700;" onclick="togglePortalFullscreen()" title="Exit / Toggle Fullscreen (F11)" aria-label="Exit Fullscreen"><i class="fa-solid fa-compress"></i> <span class="rp-exit-fs-label rp-mobile-hide-label">Exit Fullscreen</span></button>
           <button type="button" class="rp-viewer-ico-btn rp-viewer-close-btn" onclick="closeReferenceVideoModal()" title="Close Video" aria-label="Close"><i class="fa-solid fa-xmark"></i></button>
         </div>
       </div>
@@ -146,6 +151,7 @@
           </div>
           <button type="button" id="test-split-layout-toggle-btn" class="btn btn-sm btn-secondary" style="border-radius: 14px; font-weight: 700; font-size: 11px; padding: 3px 8px; min-height: 26px; display: none; align-items: center; gap: 4px; white-space: nowrap;" onclick="toggleTypingSplitLayoutMode()" title="Switch Split View: Material Top/Bottom vs Left/Right"><i class="fa-solid fa-table-columns"></i> <span id="test-split-layout-toggle-label">Top / Bottom</span></button>
           <button type="button" id="test-tools-drawer-toggle-btn" class="btn btn-sm btn-secondary" style="border-radius: 14px; font-weight: 700; font-size: 11px; padding: 3px 8px; min-height: 26px; display: none; align-items: center; gap: 4px; white-space: nowrap;" onclick="window.toggleActiveTestToolsBar()" title="Show / Hide Zoom, Hall Noise &amp; Stats"><i class="fa-solid fa-sliders"></i> <span>Tools</span></button>
+          <button type="button" class="btn btn-sm rp-exit-fs-btn" onclick="togglePortalFullscreen()" title="Exit / Toggle Fullscreen (F11)" style="border-radius: 14px; padding: 3px 9px; min-height: 26px; font-size: 11px;"><i class="fa-solid fa-compress"></i> <span class="rp-exit-fs-label rp-mobile-hide-label">Exit Fullscreen</span></button>
           <button type="button" id="test-header-exit-btn" class="btn btn-sm btn-danger" style="border-radius: 14px; font-weight: 700; font-size: 11px; padding: 3px 9px; min-height: 26px;" onclick="cancelStenoTest()" title="Exit Dictation Room"><i class="fa-solid fa-xmark"></i> <span class="rp-mobile-hide-label">Exit</span></button>
         </div>
       </div>

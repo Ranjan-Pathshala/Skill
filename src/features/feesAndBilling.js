@@ -19,6 +19,8 @@ export let _activeBuyPlansSubtab = 'plans';
 
 export let _studentHistoryFilter = 'ALL';
 
+export let _studentHistorySearch = '';
+
 export let _adminFeeBuilderState = null;
 
 export let _activePrintableReceiptRecord = null;
@@ -1319,6 +1321,11 @@ window.setStudentFeeHistoryFilter = function (filterVal) {
     renderStudentFeeHistoryRowsOnly();
   };
 
+window.setStudentFeeHistorySearch = function (searchVal) {
+    _studentHistorySearch = String(searchVal || '').trim().toLowerCase();
+    renderStudentFeeHistoryRowsOnly();
+  };
+
 export function renderStudentInstallmentTrackerBanner() {
     const mount = document.getElementById('student-installment-tracker-mount');
     if (!mount) return;
@@ -1368,20 +1375,78 @@ export function renderStudentFeeHistoryRowsOnly() {
     const cu = typeof portalState.currentUser !== 'undefined' ? portalState.currentUser : null;
     const rawRows = (portalState.globalData && Array.isArray(portalState.globalData.userFeeReceipts)) ? portalState.globalData.userFeeReceipts : [];
     const rows = mergeManualZeroInvoicesForUser(rawRows, cu);
+
+    // Update Summary KPI strip inside Fee Payment History subtab
+    const kpiMount = document.getElementById('student-fee-history-kpi-mount');
+    if (kpiMount) {
+      let approvedAmt = 0;
+      let approvedCnt = 0;
+      let pendingAmt = 0;
+      let pendingCnt = 0;
+      rows.forEach((r) => {
+        const st = normalizeFeeStatusDisplay(r.Status);
+        const amt = getEffectiveFeeAmountPaid(r);
+        if (st === 'Approved') {
+          approvedAmt += amt;
+          approvedCnt += 1;
+        } else if (st === 'Pending') {
+          pendingAmt += amt;
+          pendingCnt += 1;
+        }
+      });
+      const balMap = computeStudentBatchInstallmentLedger(cu ? cu.userId : '');
+      const openBalances = Object.values(balMap).filter((b) => b.remainingBalance > 0);
+      const totalBalDue = openBalances.reduce((sum, b) => sum + (Number(b.remainingBalance) || 0), 0);
+      kpiMount.innerHTML = `
+        <div class="rp-fee-kpi-grid">
+          <div class="rp-fee-kpi-card" style="--fee-accent: #059669;">
+            <div class="rp-fee-kpi-label">Approved Paid</div>
+            <div class="rp-fee-kpi-val mono-num">₹${approvedAmt.toLocaleString('en-IN')}</div>
+            <div class="rp-fee-kpi-sub">${approvedCnt} verified receipt${approvedCnt === 1 ? '' : 's'}</div>
+          </div>
+          <div class="rp-fee-kpi-card" style="--fee-accent: #d97706;">
+            <div class="rp-fee-kpi-label">Pending Approval</div>
+            <div class="rp-fee-kpi-val mono-num">₹${pendingAmt.toLocaleString('en-IN')}</div>
+            <div class="rp-fee-kpi-sub">${pendingCnt} awaiting verification</div>
+          </div>
+          <div class="rp-fee-kpi-card" style="--fee-accent: ${totalBalDue > 0 ? '#dc2626' : '#0284c7'};">
+            <div class="rp-fee-kpi-label">Installment Balance Due</div>
+            <div class="rp-fee-kpi-val mono-num">${totalBalDue > 0 ? '₹' + totalBalDue.toLocaleString('en-IN') : '₹0'}</div>
+            <div class="rp-fee-kpi-sub">${totalBalDue > 0 ? openBalances.length + ' active balance(s)' : 'All installments cleared'}</div>
+          </div>
+          <div class="rp-fee-kpi-card" style="--fee-accent: #4f46e5;">
+            <div class="rp-fee-kpi-label">Total Ledger Records</div>
+            <div class="rp-fee-kpi-val mono-num">${rows.length}</div>
+            <div class="rp-fee-kpi-sub">Click approved receipt to print</div>
+          </div>
+        </div>
+      `;
+    }
+
+    const q = String(_studentHistorySearch || '').trim().toLowerCase();
     const filtered = rows.filter((r) => {
-      if (_studentHistoryFilter === 'ALL') return true;
-      const st = normalizeFeeStatusDisplay(r.Status);
-      if (_studentHistoryFilter === 'Pending' || _studentHistoryFilter === 'Approved' || _studentHistoryFilter === 'Rejected') {
-        return st === _studentHistoryFilter;
+      let typeMatch = true;
+      if (_studentHistoryFilter !== 'ALL') {
+        const st = normalizeFeeStatusDisplay(r.Status);
+        if (_studentHistoryFilter === 'Pending' || _studentHistoryFilter === 'Approved' || _studentHistoryFilter === 'Rejected') {
+          typeMatch = st === _studentHistoryFilter;
+        } else {
+          const ft = String(r.FeeType || '').toLowerCase();
+          if (_studentHistoryFilter === 'Member') typeMatch = ft.includes('member');
+          else if (_studentHistoryFilter === 'Batch') typeMatch = !ft.includes('member');
+        }
       }
-      const ft = String(r.FeeType || '').toLowerCase();
-      if (_studentHistoryFilter === 'Member') return ft.includes('member');
-      if (_studentHistoryFilter === 'Batch') return !ft.includes('member');
-      return true;
+      if (!typeMatch) return false;
+      if (!q) return true;
+      const hay = [
+        r.ReceiptNo, r.ReceiptID, r.PlanName, r.Batch, r.UTR,
+        r.PaymentMode, r.Status, r.CouponCode, r.Remarks, r.InstallmentLabel
+      ].map((v) => String(v || '').toLowerCase()).join(' ');
+      return hay.includes(q);
     });
 
     if (filtered.length === 0) {
-      tbody.innerHTML = `<tr><td colspan="8" style="text-align:center; padding:18px; color:var(--text-muted); font-size:12.5px;">No matching fee transactions found.</td></tr>`;
+      tbody.innerHTML = `<tr><td colspan="8" style="text-align:center; padding:24px 16px; color:var(--text-muted); font-size:13px;"><i class="fa-solid fa-receipt" style="opacity:0.45; margin-right:6px;"></i>No matching fee transactions found${q ? ' for "' + escapeHtml(_studentHistorySearch) + '"' : ''}.</td></tr>`;
       return;
     }
 
@@ -1405,10 +1470,10 @@ export function renderStudentFeeHistoryRowsOnly() {
 
       return `
         <tr>
-          <td class="mono-num" style="font-weight:700;">${escapeHtml(receiptNo)}</td>
+          <td class="mono-num" style="font-weight:700; white-space:nowrap;">${escapeHtml(receiptNo)}</td>
           <td>
             <div style="font-weight:800; color:var(--secondary);">${escapeHtml(planTitle)}</div>
-            <div style="font-size:11px; color:var(--text-muted);">${isMem ? '★ Member Fee' : 'Batch Fee'} · ${escapeHtml(batchSub)}</div>
+            <div style="font-size:11px; color:var(--text-muted);">${isMem ? 'Member Fee' : 'Batch Fee'} · ${escapeHtml(batchSub)}</div>
             <div style="display:flex; gap:5px; flex-wrap:wrap; margin-top:3px;">
               ${instLabel && instLabel !== '-' ? `<span style="font-size:10px; font-weight:700; padding:1px 6px; border-radius:4px; background:rgba(37,99,235,0.09); color:var(--primary);">${escapeHtml(instLabel)}</span>` : ''}
               ${couponCode && couponCode !== '-' ? `<span style="font-size:10px; font-weight:700; padding:1px 6px; border-radius:4px; background:rgba(16,185,129,0.12); color:#047857;"><i class="fa-solid fa-tag"></i> ${escapeHtml(couponCode)}${discAmt > 0 ? ' (-₹' + discAmt.toLocaleString('en-IN') + ')' : ''}</span>` : ''}
@@ -1417,22 +1482,22 @@ export function renderStudentFeeHistoryRowsOnly() {
           <td class="mono-num">
             <div style="font-weight:900; color:var(--secondary);">₹${amt.toLocaleString('en-IN')}</div>
             ${remBal > 0
-              ? `<div style="font-size:10.5px; font-weight:700; color:#b45309;">Bal: ₹${remBal.toLocaleString('en-IN')}</div>`
+              ? `<div style="font-size:10.5px; font-weight:700; color:#b45309;">Bal Due: ₹${remBal.toLocaleString('en-IN')}</div>`
               : (amt === 0
-                  ? `<div style="font-size:10.5px; color:#047857; font-weight:700;">₹0 Paid (Free / Coupon)</div>`
+                  ? `<div style="font-size:10.5px; color:#047857; font-weight:700;">₹0 (Coupon / Grant)</div>`
                   : (totalFee > 0 ? `<div style="font-size:10.5px; color:#047857; font-weight:700;">Paid in Full</div>` : ''))}
           </td>
           <td class="mono-num"><strong>${escapeHtml(utr)}</strong><div style="font-size:10.5px; color:var(--text-muted);">${escapeHtml(r.PaymentMode || 'UPI')}</div></td>
           <td>${renderFeeStatusBadgeHtml(r.Status)}</td>
-          <td class="mono-num" style="font-size:11.5px; color:var(--text-muted);">${escapeHtml(payDate)}</td>
+          <td class="mono-num" style="font-size:11.5px; color:var(--text-muted); white-space:nowrap;">${escapeHtml(payDate)}</td>
           <td style="font-size:11.5px;">
             <div class="mono-num" style="font-weight:700; color:var(--secondary);">${escapeHtml(validTill)}</div>
             ${remarks ? `<div style="font-size:11px; color:var(--text-muted);">${escapeHtml(remarks)}</div>` : ''}
           </td>
           <td>
             ${normSt === 'Approved'
-              ? `<button type="button" class="btn btn-secondary btn-sm" style="white-space:nowrap; font-size:11.5px;" onclick="window.openPrintableFeeReceipt('${safeRid}')"><i class="fa-solid fa-file-pdf"></i> Download Receipt</button>`
-              : `<span style="font-size:11px; color:var(--text-muted);">${normSt === 'Pending' ? 'Awaiting Approval' : '—'}</span>`}
+              ? `<button type="button" class="btn btn-primary btn-sm" style="white-space:nowrap; font-size:11.5px;" onclick="window.openPrintableFeeReceipt('${safeRid}')"><i class="fa-solid fa-file-pdf"></i> Receipt</button>`
+              : `<span style="font-size:11px; color:var(--text-muted); white-space:nowrap;">${normSt === 'Pending' ? 'Awaiting Approval' : '—'}</span>`}
           </td>
         </tr>
       `;
@@ -1449,28 +1514,26 @@ window.renderFeePaymentHistorySubtab = async function (mountId = 'buy-plans-hist
     }
 
     mount.innerHTML = `
-      <div class="card" style="border-top:3px solid var(--primary);">
-        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:14px;">
-          <div>
-            <h3 style="margin:0; font-size:16px; color:var(--secondary);"><i class="fa-solid fa-receipt" style="color:var(--primary);"></i> Fee Payment History Ledger</h3>
-            <p style="margin:3px 0 0 0; font-size:12px; color:var(--text-muted);">Live record of all your Batch Fee and Member Plan UPI submissions, UTR references, installment balances, and printable receipts.</p>
+      <div style="display:flex; flex-direction:column; gap:14px;">
+        <div id="student-fee-history-kpi-mount"></div>
+        <div id="student-installment-tracker-mount" style="display:none;"></div>
+        <div class="rp-fee-toolbar">
+          <div class="rp-fee-search-wrap">
+            <i class="fa-solid fa-magnifying-glass"></i>
+            <input type="search" id="student-fee-history-search" class="form-control" value="${escapeHtml(_studentHistorySearch)}" placeholder="Search receipt no, UTR, plan or batch..." oninput="window.setStudentFeeHistorySearch(this.value)" />
           </div>
           <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
-            <select class="form-control" style="width:auto; min-height:34px; font-size:12px; margin:0;" onchange="window.setStudentFeeHistoryFilter(this.value)">
+            <select class="form-control" style="width:auto; min-height:36px; font-size:12.5px; margin:0;" onchange="window.setStudentFeeHistoryFilter(this.value)">
               <option value="ALL" ${_studentHistoryFilter === 'ALL' ? 'selected' : ''}>All Transactions</option>
-              <option value="Pending" ${_studentHistoryFilter === 'Pending' ? 'selected' : ''}>Pending</option>
               <option value="Approved" ${_studentHistoryFilter === 'Approved' ? 'selected' : ''}>Approved</option>
+              <option value="Pending" ${_studentHistoryFilter === 'Pending' ? 'selected' : ''}>Pending</option>
               <option value="Rejected" ${_studentHistoryFilter === 'Rejected' ? 'selected' : ''}>Rejected</option>
               <option value="Batch" ${_studentHistoryFilter === 'Batch' ? 'selected' : ''}>Batch Fees Only</option>
               <option value="Member" ${_studentHistoryFilter === 'Member' ? 'selected' : ''}>Member Plans Only</option>
             </select>
-            <button type="button" class="btn btn-secondary btn-sm" onclick="window.renderFeePaymentHistorySubtab('buy-plans-history-mount', true)">
-              <i class="fa-solid fa-arrows-rotate"></i> Refresh
-            </button>
           </div>
         </div>
-        <div id="student-installment-tracker-mount" style="display:none;"></div>
-        <div class="table-responsive">
+        <div class="table-responsive rp-fee-table-wrap">
           <table class="data-table">
             <thead>
               <tr>

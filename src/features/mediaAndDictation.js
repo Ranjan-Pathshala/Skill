@@ -122,6 +122,9 @@ function normalizeScheduledLiveTestRecord(lt) {
         autoReminderMinutes: (lt.autoReminderMinutes !== undefined && lt.autoReminderMinutes !== null && Number.isFinite(Number(lt.autoReminderMinutes)))
           ? Number(lt.autoReminderMinutes)
           : 15,
+        allowReattempt: (typeof lt.allowReattempt === 'boolean')
+          ? lt.allowReattempt
+          : /^(yes|true|on|1)$/i.test(String(lt.allowReattempt || lt.AllowReattempt || '').trim()),
         resultAnnounced: Boolean(lt.resultAnnounced),
         customOverrides: ov && Object.keys(ov).length > 0 ? ov : null
       };
@@ -453,6 +456,10 @@ export function editScheduledLiveTest(id) {
           : '60';
         setSelectValueSafe(disappearEl, disVal, `${disVal} Mins After End`);
       }
+      const allowReEl = document.getElementById('live-test-allow-reattempt');
+      if (allowReEl) {
+        allowReEl.value = item.allowReattempt ? 'on' : 'off';
+      }
 
       // Snapshot original live test record so untouched passage/overrides are never lost
       window.__rpEditingOriginalLiveTest = { ...item };
@@ -755,6 +762,8 @@ function resetScheduledLiveTestFormBlank() {
       if (pubEl) pubEl.value = '';
       if (disappearEl) disappearEl.value = '';
       if (reminderEl) reminderEl.value = '';
+      const allowReEl = document.getElementById('live-test-allow-reattempt');
+      if (allowReEl) allowReEl.value = 'off';
       if (grpPub) grpPub.style.display = 'none';
       _clearLiveTestCustomOverridesForm();
       if (typeof window.updateLiveTestUploadFieldsByType === 'function') window.updateLiveTestUploadFieldsByType();
@@ -794,6 +803,8 @@ export async function handleSaveScheduledLiveTest() {
       const disappearAfterMinutes = (disappearEl && disappearEl.value) ? (parseInt(disappearEl.value, 10) || 60) : 60;
       const parsedRemMins = (reminderEl && reminderEl.value !== '') ? parseInt(reminderEl.value, 10) : 15;
       const autoReminderMinutes = Number.isFinite(parsedRemMins) && parsedRemMins >= 0 ? parsedRemMins : 15;
+      const allowReattemptEl = document.getElementById('live-test-allow-reattempt');
+      const allowReattempt = allowReattemptEl ? (allowReattemptEl.value === 'on') : false;
       const editingId = editIdEl ? editIdEl.value.trim() : '';
       const customOverrides = _readLiveTestCustomOverridesFromForm();
 
@@ -831,6 +842,7 @@ export async function handleSaveScheduledLiveTest() {
               targetBatch: targetBatch,
               disappearAfterMinutes: disappearAfterMinutes,
               autoReminderMinutes: autoReminderMinutes,
+              allowReattempt: allowReattempt,
               customOverrides: customOverrides,
               updatedAt: new Date().toISOString()
             });
@@ -854,6 +866,7 @@ export async function handleSaveScheduledLiveTest() {
             targetBatch: targetBatch,
             disappearAfterMinutes: disappearAfterMinutes,
             autoReminderMinutes: autoReminderMinutes,
+            allowReattempt: allowReattempt,
             customOverrides: customOverrides,
             createdAt: new Date().toISOString(),
             updatedAt: new Date().toISOString()
@@ -949,6 +962,7 @@ export function renderAdminLiveTestsTable() {
           <td>
             <strong style="display:block; line-height:1.35;">${escapeHtml(lt.title)}</strong>
             <div style="font-size:10.5px; color:#4f46e5; font-weight:700; margin-top:2px;"><i class="fa-solid fa-scale-balanced"></i> ${escapeHtml(meta.evalRuleName)}</div>
+            <div style="font-size:10.5px; font-weight:700; margin-top:2px; color:${lt.allowReattempt ? '#059669' : '#64748b'};">Reattempt: ${lt.allowReattempt ? 'ON (Paid Batches)' : 'OFF (Single Attempt)'}</div>
           </td>
           <td class="mono-num" style="font-size:11.5px; font-weight:700; white-space:nowrap;">${escapeHtml(metricText)}</td>
           <td>${escapeHtml(batchLabel)}</td>
@@ -1060,7 +1074,9 @@ export async function loadAdminLiveTestRanks(forceServer = true) {
       }
       const list = getScheduledLiveTestsList();
       const ltObj = list.find(x => String(x.id) === ltId) || {};
-      if (tbody) tbody.innerHTML = `<tr><td colspan="7" style="text-align:center; padding:20px; color:var(--primary); font-weight:700;"><span class="mini-spin"></span> Loading ranked merit list...</td></tr>`;
+      const isCbtLt = String(ltObj.category || '').toLowerCase() === 'cbttest';
+      window._adminLiveTestRanksIsCbt = isCbtLt;
+      if (tbody) tbody.innerHTML = `<tr><td colspan="8" style="text-align:center; padding:20px; color:var(--primary); font-weight:700;"><span class="mini-spin"></span> Loading ranked merit list...</td></tr>`;
 
       let serverRanks = null;
       if (forceServer && typeof apiCall === 'function') {
@@ -1086,27 +1102,41 @@ export async function loadAdminLiveTestRanks(forceServer = true) {
         const bestByUser = {};
         hist.forEach(h => {
           const examLow = String(h.ExamName || h.examName || '').toLowerCase();
-          const matched = (titleLow && examLow.includes(titleLow)) || (catLow && examLow.includes(catLow));
+          const matched = (ltId && String(h.liveTestId || h.LiveTestID || '') === ltId) || (titleLow && examLow.includes(titleLow)) || (catLow && examLow.includes(catLow));
           if (!matched) return;
           const uid = String(h.UserID || h.userId || h.UserName || 'USR');
-          const acc = parseFloat(String(h.Accuracy ?? h.accuracy ?? '0').replace('%', '')) || 0;
+          const acc = parseFloat(String(h.Accuracy ?? h.accuracy ?? h.AccuracyPercentage ?? '0').replace('%', '')) || 0;
           const wpm = parseFloat(h.NetSpeed ?? h.netSpeed ?? h.GrossSpeed ?? 0) || 0;
           const errs = parseFloat(h.TotalErrors ?? h.totalErrors ?? 0) || 0;
+          const marks = parseFloat(h.MarksObtained ?? h.marksObtained ?? (isCbtLt ? (h.correctCount ?? h.CorrectWords ?? 0) : 0)) || 0;
+          const totMarks = parseFloat(h.TotalMarks ?? h.totalMarks ?? ltObj.totalMarks ?? 100) || 100;
+          const corrCnt = h.correctCount ?? h.CorrectWords ?? 0;
+          const wrongCnt = h.wrongCount ?? h.WrongTyped ?? errs;
           const prev = bestByUser[uid];
-          if (!prev || acc > prev.accuracy || (acc === prev.accuracy && wpm > prev.speedWpm)) {
+          const isBetter = !prev || (isCbtLt
+            ? (marks > prev.marksObtained || (marks === prev.marksObtained && acc > prev.accuracy))
+            : (acc > prev.accuracy || (acc === prev.accuracy && wpm > prev.speedWpm)));
+          if (isBetter) {
             bestByUser[uid] = {
               userId: uid,
               name: h.UserName || h.userName || uid,
               batch: h.Batch || (typeof getUserAssignedBatch === 'function' ? getUserAssignedBatch(uid, '') : 'RP-Trail'),
               accuracy: Number(acc.toFixed(2)),
               speedWpm: Number(wpm.toFixed(1)),
+              marksObtained: marks,
+              totalMarks: totMarks,
+              correctCount: corrCnt,
+              wrongCount: wrongCnt,
               totalErrors: errs,
+              status: h.Status || h.status || 'EVALUATED',
               submittedAt: h.Date || h.date || ''
             };
           }
         });
         serverRanks = Object.values(bestByUser)
-          .sort((a, b) => (b.accuracy - a.accuracy) || (b.speedWpm - a.speedWpm) || (a.totalErrors - b.totalErrors))
+          .sort((a, b) => isCbtLt
+            ? ((b.marksObtained - a.marksObtained) || (b.accuracy - a.accuracy) || (a.totalErrors - b.totalErrors))
+            : ((b.accuracy - a.accuracy) || (b.speedWpm - a.speedWpm) || (a.totalErrors - b.totalErrors)))
           .map((r, i) => ({ rank: i + 1, ...r }));
       }
 
@@ -1121,6 +1151,14 @@ export function renderAdminLiveTestRanksTable() {
       const searchQ = (document.getElementById('admin-livetest-rank-search')?.value || '').toLowerCase().trim();
       if (!tbody) return;
 
+      const isCbtLt = Boolean(window._adminLiveTestRanksIsCbt);
+      const colAccEl = document.getElementById('admin-livetest-rank-col-acc');
+      const colSpdEl = document.getElementById('admin-livetest-rank-col-spd');
+      const colErrEl = document.getElementById('admin-livetest-rank-col-err');
+      if (colAccEl) colAccEl.textContent = isCbtLt ? 'Marks Obtained' : 'Accuracy';
+      if (colSpdEl) colSpdEl.textContent = isCbtLt ? 'Correct Answers' : 'Speed (WPM)';
+      if (colErrEl) colErrEl.textContent = isCbtLt ? 'Wrong Answers' : 'Errors';
+
       let rows = Array.isArray(window._adminLiveTestRanksCache) ? window._adminLiveTestRanksCache.slice() : [];
       if (batchFilter !== 'ALL') {
         rows = rows.filter(r => String(r.batch || '').toLowerCase() === batchFilter.toLowerCase());
@@ -1134,15 +1172,23 @@ export function renderAdminLiveTestRanksTable() {
       }
 
       if (summaryEl) {
-        const avgAcc = rows.length ? (rows.reduce((a, r) => a + Number(r.accuracy || 0), 0) / rows.length).toFixed(1) : '0.0';
-        const avgWpm = rows.length ? Math.round(rows.reduce((a, r) => a + Number(r.speedWpm || 0), 0) / rows.length) : 0;
-        summaryEl.innerHTML = rows.length
-          ? `Showing <strong>${rows.length}</strong> ranked candidates • Avg Accuracy: <strong style="color:#059669;">${avgAcc}%</strong> • Avg Speed: <strong style="color:var(--primary);">${avgWpm} WPM</strong>`
-          : 'No submissions recorded yet for this filter.';
+        if (isCbtLt) {
+          const avgMarks = rows.length ? (rows.reduce((a, r) => a + Number(r.marksObtained ?? r.correctCount ?? 0), 0) / rows.length).toFixed(1) : '0.0';
+          const topMarks = rows.length ? Math.max(...rows.map(r => Number(r.marksObtained ?? r.correctCount ?? 0))) : 0;
+          summaryEl.innerHTML = rows.length
+            ? `Showing <strong>${rows.length}</strong> ranked candidates • Avg Marks: <strong style="color:#7c3aed;">${avgMarks}</strong> • Highest Marks: <strong style="color:#059669;">${topMarks}</strong>`
+            : 'No submissions recorded yet for this filter.';
+        } else {
+          const avgAcc = rows.length ? (rows.reduce((a, r) => a + Number(r.accuracy || 0), 0) / rows.length).toFixed(1) : '0.0';
+          const avgWpm = rows.length ? Math.round(rows.reduce((a, r) => a + Number(r.speedWpm || 0), 0) / rows.length) : 0;
+          summaryEl.innerHTML = rows.length
+            ? `Showing <strong>${rows.length}</strong> ranked candidates • Avg Accuracy: <strong style="color:#059669;">${avgAcc}%</strong> • Avg Speed: <strong style="color:var(--primary);">${avgWpm} WPM</strong>`
+            : 'No submissions recorded yet for this filter.';
+        }
       }
 
       if (rows.length === 0) {
-        tbody.innerHTML = `<tr><td colspan="7" style="text-align:center; padding:22px; color:var(--text-muted);">No candidate submissions found for this Live Test yet.</td></tr>`;
+        tbody.innerHTML = `<tr><td colspan="8" style="text-align:center; padding:22px; color:var(--text-muted);">No candidate submissions found for this Live Test yet.</td></tr>`;
         return;
       }
 
@@ -1151,14 +1197,21 @@ export function renderAdminLiveTestRanksTable() {
         const medal = rankNum === 1 ? '🥇 #1' : (rankNum === 2 ? '🥈 #2' : (rankNum === 3 ? '🥉 #3' : `#${rankNum}`));
         const displayName = r.name || r.userName || r.userId || 'Student';
         const submittedRaw = r.submittedAt || r.timestamp || '';
+        const statusStr = String(r.status || 'EVALUATED').toUpperCase();
+        const passLike = statusStr.includes('PASS') || statusStr.includes('QUALIF') || statusStr.includes('COMPLET');
         return `
           <tr>
             <td class="mono-num" style="font-weight:800; color:${rankNum <= 3 ? '#d97706' : 'var(--secondary)'};">${medal}</td>
             <td><strong>${escapeHtml(displayName)}</strong><div style="font-size:10.5px; color:var(--text-muted);" class="mono-num">${escapeHtml(r.userId || '')}</div></td>
             <td>${escapeHtml(r.batch || 'RP-Trail')}</td>
-            <td class="mono-num" style="font-weight:800; color:#059669;">${Number(r.accuracy || 0).toFixed(2)}%</td>
-            <td class="mono-num" style="font-weight:700; color:var(--primary);">${Number(r.speedWpm || 0).toFixed(1)} WPM</td>
-            <td class="mono-num" style="color:${Number(r.totalErrors || 0) > 10 ? '#dc2626' : 'var(--secondary)'};">${r.totalErrors ?? 0}</td>
+            ${isCbtLt
+              ? `<td class="mono-num" style="font-weight:800; color:#7c3aed;">${escapeHtml(r.marksObtained ?? r.correctCount ?? 0)} / ${escapeHtml(r.totalMarks ?? 100)} Marks</td>
+                 <td class="mono-num" style="font-weight:700; color:#059669;">${escapeHtml(r.correctCount ?? '-')}</td>
+                 <td class="mono-num" style="color:${Number(r.wrongCount ?? r.totalErrors ?? 0) > 5 ? '#dc2626' : 'var(--secondary)'};">${escapeHtml(r.wrongCount ?? r.totalErrors ?? 0)}</td>`
+              : `<td class="mono-num" style="font-weight:800; color:#059669;">${Number(r.accuracy || 0).toFixed(2)}%</td>
+                 <td class="mono-num" style="font-weight:700; color:var(--primary);">${Number(r.speedWpm || 0).toFixed(1)} WPM</td>
+                 <td class="mono-num" style="color:${Number(r.totalErrors || 0) > 10 ? '#dc2626' : 'var(--secondary)'};">${r.totalErrors ?? 0}</td>`}
+            <td><span class="role-badge" style="background:${passLike ? 'var(--success)' : 'var(--danger)'};">${escapeHtml(statusStr)}</span></td>
             <td style="font-size:11.5px; color:var(--text-muted);">${submittedRaw ? new Date(submittedRaw).toLocaleString([], { month:'short', day:'numeric', hour:'2-digit', minute:'2-digit' }) : '-'}</td>
           </tr>
         `;
@@ -1171,15 +1224,18 @@ export function exportAdminLiveTestRanksCsv() {
         showToast('No ranks to export yet.');
         return;
       }
-      const header = ['Rank', 'UserID', 'Student Name', 'Batch', 'Accuracy (%)', 'Speed (WPM)', 'Errors', 'Submitted At'];
+      const isCbtLt = Boolean(window._adminLiveTestRanksIsCbt);
+      const header = isCbtLt
+        ? ['Rank', 'UserID', 'Student Name', 'Batch', 'Marks Obtained', 'Total Marks', 'Correct', 'Wrong', 'Submitted At']
+        : ['Rank', 'UserID', 'Student Name', 'Batch', 'Accuracy (%)', 'Speed (WPM)', 'Errors', 'Submitted At'];
       const csvLines = [header.join(',')].concat(rows.map((r, i) => [
         i + 1,
         `"${String(r.userId || '').replace(/"/g, '""')}"`,
         `"${String(r.name || r.userName || '').replace(/"/g, '""')}"`,
         `"${String(r.batch || '').replace(/"/g, '""')}"`,
-        r.accuracy ?? 0,
-        r.speedWpm ?? 0,
-        r.totalErrors ?? 0,
+        ...(isCbtLt
+          ? [r.marksObtained ?? r.correctCount ?? 0, r.totalMarks ?? 100, r.correctCount ?? 0, r.wrongCount ?? r.totalErrors ?? 0]
+          : [r.accuracy ?? 0, r.speedWpm ?? 0, r.totalErrors ?? 0]),
         `"${String(r.submittedAt || r.timestamp || '').replace(/"/g, '""')}"`
       ].join(',')));
       const blob = new Blob([csvLines.join('\n')], { type: 'text/csv;charset=utf-8;' });
@@ -1593,24 +1649,32 @@ export function renderDedicatedLiveTestsTab() {
         let attemptResultBannerHtml = '';
         let actionHtml = '';
 
+        const canPaidReattempt = Boolean(lt.allowReattempt) && isLive && (typeof window.isUserFreeTierOnly !== 'function' || !window.isUserFreeTierOnly());
         if (attemptStatus.attempted) {
-          statusHtml = `<span style="color:#059669; font-weight:800; font-size:11.5px;"><i class="fa-solid fa-circle-check"></i> Submitted (1/1 Attempt Used)</span>`;
+          statusHtml = `<span style="color:#059669; font-weight:800; font-size:11.5px;"><i class="fa-solid fa-circle-check"></i> ${canPaidReattempt ? 'Submitted (Reattempt Enabled)' : 'Submitted (1/1 Attempt Used)'}</span>`;
+          const ur = attemptStatus.userRecord || {};
+          const reattemptBtnHtml = canPaidReattempt
+            ? `<button type="button" class="btn btn-danger btn-sm" onclick="launchScheduledLiveTest('${lt.id}')"><i class="fa-solid fa-rotate-right"></i> Reattempt Live Test</button>`
+            : '';
           if (announceState.announced) {
-            const ur = attemptStatus.userRecord || {};
             const myAcc = Number(ur._a ?? ur.AccuracyPercentage ?? ur.accuracyPercentage ?? 0).toFixed(1);
             const myWpm = Number(ur._w ?? ur.NetSpeed ?? ur.netSpeed ?? 0).toFixed(1);
+            const myMarks = ur.MarksObtained ?? ur.marksObtained ?? ur._marks ?? '-';
+            const myTotMarks = ur.TotalMarks ?? ur.totalMarks ?? meta.totalMarks ?? '-';
             const rankBadgeText = attemptStatus.userRank > 0
               ? `Live Rank #${attemptStatus.userRank} of ${attemptStatus.totalParticipants}`
               : 'Evaluated';
+            const metricLine = catLow === 'cbttest'
+              ? `Marks: <strong style="color:var(--secondary);">${escapeHtml(String(myMarks))} / ${escapeHtml(String(myTotMarks))}</strong>`
+              : `Net: <strong style="color:var(--secondary);">${escapeHtml(myWpm)} WPM</strong> · Accuracy: <strong style="color:var(--secondary);">${escapeHtml(myAcc)}%</strong>`;
             attemptResultBannerHtml = `
               <div style="margin-top:8px; padding:8px 10px; border-radius:9px; background:rgba(5,150,105,0.09); border:1px solid rgba(5,150,105,0.3); font-size:11.5px; color:var(--secondary); display:flex; flex-direction:column; gap:3px;">
                 <div class="mono-num" style="font-weight:800; color:#059669;"><i class="fa-solid fa-trophy"></i> ${escapeHtml(rankBadgeText)}</div>
-                <div class="mono-num" style="font-weight:700; color:var(--text-muted);">
-                  ${catLow !== 'cbttest' ? `Net: <strong style="color:var(--secondary);">${escapeHtml(myWpm)} WPM</strong> · ` : ''}Accuracy: <strong style="color:var(--secondary);">${escapeHtml(myAcc)}%</strong>
-                </div>
+                <div class="mono-num" style="font-weight:700; color:var(--text-muted);">${metricLine}</div>
               </div>
             `;
             actionHtml = `
+              ${reattemptBtnHtml}
               <button type="button" class="btn btn-primary btn-sm" style="background:#059669; border-color:#059669;" onclick="openLiveBatchMeritListModal('${lt.id}')"><i class="fa-solid fa-ranking-star"></i> View Live Result &amp; Rank</button>
               ${ur && !ur._localOnly ? `<button type="button" class="btn btn-secondary btn-sm" onclick="openMyLiveTestScorecard('${lt.id}')"><i class="fa-solid fa-file-lines"></i> Scorecard</button>` : ''}
             `;
@@ -1620,7 +1684,7 @@ export function renderDedicatedLiveTestsTab() {
                 <i class="fa-solid fa-calendar-check"></i> Result Announces On: <strong>${escapeHtml(announceState.publishTimeLabel)}</strong>
               </div>
             `;
-            actionHtml = `<button type="button" class="btn btn-secondary btn-sm" onclick="openLiveBatchMeritListModal('${lt.id}')"><i class="fa-solid fa-clock"></i> Result on ${escapeHtml(announceState.publishTimeLabel)}</button>`;
+            actionHtml = `${reattemptBtnHtml}<button type="button" class="btn btn-secondary btn-sm" onclick="openLiveBatchMeritListModal('${lt.id}')"><i class="fa-solid fa-clock"></i> Result on ${escapeHtml(announceState.publishTimeLabel)}</button>`;
           }
         } else if (isLive) {
           const secsLeft = Math.max(0, Math.floor((eMs - nowMs) / 1000));
@@ -1775,16 +1839,23 @@ export function renderLiveTestsEverywhere() {
           const attemptStatus = _collectLiveTestParticipantsAndUserStatus(lt);
           let timeBadge = '';
           let actionBtn = '';
+          const canPaidReattemptDash = Boolean(lt.allowReattempt) && isLiveNow && (typeof window.isUserFreeTierOnly !== 'function' || !window.isUserFreeTierOnly());
           if (attemptStatus.attempted) {
+            const reattemptBtnDash = canPaidReattemptDash
+              ? `<button class="btn btn-danger btn-sm" onclick="launchScheduledLiveTest('${lt.id}')"><i class="fa-solid fa-rotate-right"></i> Reattempt</button>`
+              : '';
             if (announceState.announced) {
               const ur = attemptStatus.userRecord || {};
               const myAcc = Number(ur._a ?? ur.AccuracyPercentage ?? ur.accuracyPercentage ?? 0).toFixed(1);
+              const myMarks = ur.MarksObtained ?? ur.marksObtained ?? ur._marks ?? '-';
+              const myTotMarks = ur.TotalMarks ?? ur.totalMarks ?? meta.totalMarks ?? '-';
               const rankText = attemptStatus.userRank > 0 ? `Rank #${attemptStatus.userRank}/${attemptStatus.totalParticipants}` : 'Evaluated';
-              timeBadge = `<span class="mono-num" style="color:#059669; font-size:11.5px; font-weight:800;"><i class="fa-solid fa-circle-check"></i> Submitted · ${escapeHtml(rankText)} · ${escapeHtml(myAcc)}% Acc</span>`;
-              actionBtn = `<div style="display:flex; gap:6px; flex-wrap:wrap;"><button class="btn btn-primary btn-sm" style="background:#059669; border-color:#059669;" onclick="openLiveBatchMeritListModal('${lt.id}')"><i class="fa-solid fa-trophy"></i> Live Result &amp; Rank</button>${ur && !ur._localOnly ? `<button class="btn btn-secondary btn-sm" onclick="openMyLiveTestScorecard('${lt.id}')">Scorecard</button>` : ''}</div>`;
+              const statPillText = catLow === 'cbttest' ? `${myMarks}/${myTotMarks} Marks` : `${myAcc}% Acc`;
+              timeBadge = `<span class="mono-num" style="color:#059669; font-size:11.5px; font-weight:800;"><i class="fa-solid fa-circle-check"></i> Submitted · ${escapeHtml(rankText)} · ${escapeHtml(statPillText)}</span>`;
+              actionBtn = `<div style="display:flex; gap:6px; flex-wrap:wrap;">${reattemptBtnDash}<button class="btn btn-primary btn-sm" style="background:#059669; border-color:#059669;" onclick="openLiveBatchMeritListModal('${lt.id}')"><i class="fa-solid fa-trophy"></i> Live Result &amp; Rank</button>${ur && !ur._localOnly ? `<button class="btn btn-secondary btn-sm" onclick="openMyLiveTestScorecard('${lt.id}')">Scorecard</button>` : ''}</div>`;
             } else {
               timeBadge = `<span style="color:#b45309; font-size:11.5px; font-weight:800;"><i class="fa-solid fa-circle-check"></i> Submitted · Result Announces: ${escapeHtml(announceState.publishTimeLabel)}</span>`;
-              actionBtn = `<button class="btn btn-secondary btn-sm" onclick="openLiveBatchMeritListModal('${lt.id}')"><i class="fa-solid fa-calendar-check"></i> Result Date</button>`;
+              actionBtn = `<div style="display:flex; gap:6px; flex-wrap:wrap;">${reattemptBtnDash}<button class="btn btn-secondary btn-sm" onclick="openLiveBatchMeritListModal('${lt.id}')"><i class="fa-solid fa-calendar-check"></i> Result Date</button></div>`;
             }
           } else if (isUpcoming) {
             const secsUntil = Math.max(1, Math.floor((sMs - nowMs) / 1000));
@@ -2264,11 +2335,19 @@ export async function launchScheduledLiveTest(liveTestId) {
         showToast('Scheduled Live Test not found.');
         return;
       }
-      // Strict single-attempt enforcement: once submitted, user cannot take this Live Test again!
+      const nowMs = Date.now();
+      const sMs = new Date(lt.startTime).getTime();
+      const eMs = new Date(lt.endTime).getTime();
       const existingAttempt = _collectLiveTestParticipantsAndUserStatus(lt);
-      if (existingAttempt.attempted) {
+      const isFreeTierUser = (typeof window.isUserFreeTierOnly === 'function') ? window.isUserFreeTierOnly() : false;
+      const canReattemptThisLiveTest = Boolean(lt.allowReattempt) && !isFreeTierUser && nowMs < eMs;
+      if (existingAttempt.attempted && !canReattemptThisLiveTest) {
         const ann = getLiveTestResultAnnouncementState(lt);
-        if (ann.announced) {
+        if (isFreeTierUser) {
+          showToast('Free Tier (RP-Trail) allows 1 attempt per Live Test. Showing your Live Result.');
+        } else if (nowMs < eMs && !lt.allowReattempt) {
+          showToast('Reattempt is disabled by Admin for this Live Test. Showing your submission status.');
+        } else if (ann.announced) {
           showToast('✅ You have already submitted this Live Test. Showing your Live Result & Rank.');
         } else {
           showToast(`✅ You have already submitted this Live Test. Result announces on ${ann.publishTimeLabel}.`);
@@ -2276,9 +2355,6 @@ export async function launchScheduledLiveTest(liveTestId) {
         openLiveBatchMeritListModal(lt.id);
         return;
       }
-      const nowMs = Date.now();
-      const sMs = new Date(lt.startTime).getTime();
-      const eMs = new Date(lt.endTime).getTime();
       if (nowMs < sMs) {
         showToast(`⏳ This Live Test has not started yet. Starts at ${new Date(sMs).toLocaleTimeString()}.`);
         return;
@@ -7939,6 +8015,11 @@ export function startAudioDictationTestById(id, overrideItemObj = null) {
         showToast(`Access Denied: Restricted to ${perms.requiredRoleLabel}.`);
         return;
       }
+      if (!window.activeScheduledLiveTestObj && typeof window.canUserStartOrReattemptTest === 'function') {
+        if (!window.canUserStartOrReattemptTest({ materialId: item.ID || item.id, title: item.Title || item.title })) {
+          return;
+        }
+      }
       stopAllPortalAudioAndMediaPlayback();
 
       portalState.pendingAudioDictationItem = item;
@@ -9692,6 +9773,11 @@ export function openLiveBatchContestLobby(liveTestId) {
         modal.id = 'live-batch-contest-lobby-modal';
         modal.className = 'modal-backdrop';
         modal.style.cssText = 'z-index: 9450; display: flex; align-items: center; justify-content: center; padding: 16px; background: rgba(15,23,42,0.86);';
+        modal.addEventListener('click', (ev) => {
+          if (ev.target === modal) {
+            closeLiveBatchContestLobbyModal();
+          }
+        });
         document.body.appendChild(modal);
       }
 
@@ -9850,11 +9936,15 @@ export function openLiveBatchMeritListModal(liveTestId) {
               <div style="background: var(--surface); border: 1px solid var(--border); border-radius: 9px; padding: 8px 10px;">
                 <div style="font-size: 10.5px; font-weight: 700; color: var(--text-muted); text-transform: uppercase;">Net Speed</div>
                 <div style="font-size: 16px; font-weight: 900; color: var(--primary); font-family: 'JetBrains Mono', monospace;">${Number(ur._w || 0).toFixed(1)} WPM</div>
-              </div>` : ''}
+              </div>
               <div style="background: var(--surface); border: 1px solid var(--border); border-radius: 9px; padding: 8px 10px;">
                 <div style="font-size: 10.5px; font-weight: 700; color: var(--text-muted); text-transform: uppercase;">Accuracy</div>
                 <div style="font-size: 16px; font-weight: 900; color: var(--secondary); font-family: 'JetBrains Mono', monospace;">${Number(ur._a || 0).toFixed(1)}%</div>
-              </div>
+              </div>` : `
+              <div style="background: var(--surface); border: 1px solid var(--border); border-radius: 9px; padding: 8px 10px;">
+                <div style="font-size: 10.5px; font-weight: 700; color: var(--text-muted); text-transform: uppercase;">Marks Obtained</div>
+                <div style="font-size: 16px; font-weight: 900; color: #7c3aed; font-family: 'JetBrains Mono', monospace;">${escapeHtml(ur._m ?? ur.MarksObtained ?? 0)} / ${escapeHtml(ur.TotalMarks ?? lt.totalMarks ?? 100)}</div>
+              </div>`}
               <div style="background: var(--surface); border: 1px solid var(--border); border-radius: 9px; padding: 8px 10px;">
                 <div style="font-size: 10.5px; font-weight: 700; color: var(--text-muted); text-transform: uppercase;">Result</div>
                 <div style="font-size: 13px; font-weight: 900; color: ${myStatusColor}; margin-top: 2px;">${escapeHtml(myStatusText)}</div>
@@ -9873,8 +9963,7 @@ export function openLiveBatchMeritListModal(liveTestId) {
               <tr style="${rowBg}">
                 <td><strong>#${idx + 1}</strong> ${idx === 0 ? '🥇' : (idx === 1 ? '🥈' : (idx === 2 ? '🥉' : ''))}</td>
                 <td><strong>${escapeHtml(r.UserName || r.userName || r.UserID || 'Candidate')}</strong>${youTag}</td>
-                ${!isCbtContest ? `<td>${Number(r._w || 0).toFixed(1)} WPM</td>` : ''}
-                <td>${Number(r._a || 0).toFixed(1)}%</td>
+                ${!isCbtContest ? `<td>${Number(r._w || 0).toFixed(1)} WPM</td><td>${Number(r._a || 0).toFixed(1)}%</td>` : `<td class="mono-num" style="color:#7c3aed; font-weight:800;">${escapeHtml(r._m ?? r.MarksObtained ?? 0)} / ${escapeHtml(r.TotalMarks ?? lt.totalMarks ?? 100)} Marks</td>`}
                 <td><span class="role-badge" style="background:${String(r.Status || r.status || '').toUpperCase().includes('PASS') || String(r.Status || r.status || '').toUpperCase().includes('QUALIF') ? 'var(--success)' : 'var(--danger)'}">${escapeHtml(r.Status || r.status || 'EVALUATED')}</span></td>
               </tr>
             `;
@@ -9894,7 +9983,7 @@ export function openLiveBatchMeritListModal(liveTestId) {
             <table border="1" borderColor="var(--border)" cellpadding="8" style="width: 100%; border-collapse: collapse; font-size: 12px;">
               <thead>
                 <tr style="background: var(--background); text-align: left;">
-                  <th>Rank</th><th>Candidate</th>${!isCbtContest ? '<th>Net Speed</th>' : ''}<th>Accuracy</th><th>Result</th>
+                  <th>Rank</th><th>Candidate</th>${!isCbtContest ? '<th>Net Speed</th><th>Accuracy</th>' : '<th>Marks Obtained</th>'}<th>Result</th>
                 </tr>
               </thead>
               <tbody>${rowsHtml}</tbody>

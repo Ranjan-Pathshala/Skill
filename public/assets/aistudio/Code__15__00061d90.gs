@@ -1,5 +1,20 @@
-function authorizeTelegram() {
+function authorizeAllPortalPermissions() {
+  // Trigger consent prompts for every Google Apps Script OAuth scope required by the portal backend
+  SpreadsheetApp.getActiveSpreadsheet();
+  DriveApp.getRootFolder();
+  MailApp.getRemainingDailyQuota();
   UrlFetchApp.fetch("https://api.telegram.org");
+  ScriptApp.getProjectTriggers();
+  Session.getEffectiveUser().getEmail();
+  PropertiesService.getScriptProperties();
+  CacheService.getScriptCache();
+  HtmlService.createHtmlOutput("OK");
+  LockService.getScriptLock();
+  Utilities.newBlob("<html><body>OK</body></html>", "text/html", "perm_check.html").getAs("application/pdf");
+}
+
+function authorizeTelegram() {
+  return authorizeAllPortalPermissions();
 }
 /**
  * Ranjan Pathshala Skill BACKEND ENGINE (Google Apps Script)
@@ -9173,6 +9188,7 @@ function parseScheduledLiveTestsSettings(settings) {
         var disMins = cleanNum(row.DisappearAfterMinutes, true);
         var remMins = cleanNum(row.AutoReminderMinutes, true);
         var announcedRaw = cleanStr(row.ResultAnnounced, '').toLowerCase();
+        var allowReattemptRaw = cleanStr(row.AllowReattempt, '').toLowerCase();
 
         list.push({
           id: tid && tid !== '-' ? tid : ('LT-' + (r + 1)),
@@ -9190,6 +9206,7 @@ function parseScheduledLiveTestsSettings(settings) {
           disappearAfterMinutes: disMins !== null ? disMins : 60,
           autoReminderMinutes: remMins !== null ? remMins : 15,
           resultAnnounced: announcedRaw === 'yes' || announcedRaw === 'true' || announcedRaw === '1',
+          allowReattempt: allowReattemptRaw === 'yes' || allowReattemptRaw === 'true' || allowReattemptRaw === '1',
           customOverrides: hasCustomOverrides ? customOverrides : null,
           status: cleanStr(row.Status, 'scheduled'),
           createdAt: cleanStr(row.CreatedAt, ''),
@@ -10160,6 +10177,7 @@ function handleSaveScheduledLiveTests(payload) {
       'DisappearAfterMinutes': disMinsVal,
       'AutoReminderMinutes': remMinsVal,
       'ResultAnnounced': lt.resultAnnounced ? 'Yes' : 'No',
+      'AllowReattempt': lt.allowReattempt ? 'Yes' : 'No',
       'VoiceMode': outOverrides.voiceMode || '-',
       'SpeedWpm': outOverrides.speedWpm !== undefined ? outOverrides.speedWpm : '-',
       'FluctuationMode': outOverrides.fluctuationMode || '-',
@@ -10189,6 +10207,7 @@ function handleSaveScheduledLiveTests(payload) {
       disappearAfterMinutes: disMinsVal,
       autoReminderMinutes: remMinsVal,
       resultAnnounced: Boolean(lt.resultAnnounced),
+      allowReattempt: Boolean(lt.allowReattempt),
       customOverrides: Object.keys(outOverrides).length > 0 ? outOverrides : null,
       status: String(lt.status || 'scheduled'),
       createdAt: String(lt.createdAt || nowIso),
@@ -10704,7 +10723,8 @@ function _buildDailyCategoryReportArtifacts_(attemptsList, studentsList, userBat
     var bkt = buckets[catKey] || buckets.typing;
     var wpm = parseFloat(att.NetSpeed || att.WPM || 0) || 0;
     var acc = parseFloat(att.AccuracyPercentage !== undefined ? att.AccuracyPercentage : (att.Accuracy || 0)) || 0;
-    var marks = parseFloat(att.MarksObtained || 0) || 0;
+    var marks = parseFloat(att.MarksObtained !== undefined && att.MarksObtained !== '' && att.MarksObtained !== '-' ? att.MarksObtained : (att.CorrectWords || 0)) || 0;
+    var totMarks = parseFloat(att.TotalMarks !== undefined && att.TotalMarks !== '' && att.TotalMarks !== '-' ? att.TotalMarks : (att.TotalWord || 100)) || 100;
     var uBatches = (uid && userBatchMap[uid]) ? userBatchMap[uid].join(', ') : String(att.Batch || 'RP-Trail');
     bkt.attempts.push({
       userId: uid,
@@ -10713,7 +10733,8 @@ function _buildDailyCategoryReportArtifacts_(attemptsList, studentsList, userBat
       examName: String(att.ExamName || 'Test').trim(),
       wpm: Math.round(wpm * 10) / 10,
       accuracy: Math.round(acc * 10) / 10,
-      marks: Math.round(marks * 10) / 10
+      marks: Math.round(marks * 100) / 100,
+      totalMarks: Math.round(totMarks * 100) / 100
     });
     if (uid) bkt.userSet[uid] = true;
     bkt.sumSpeed += wpm;
@@ -10749,7 +10770,7 @@ function _buildDailyCategoryReportArtifacts_(attemptsList, studentsList, userBat
     var uniqueCnt = Object.keys(b.userSet).length;
     var avgWpm = cnt > 0 ? Math.round((b.sumSpeed / cnt) * 10) / 10 : 0;
     var avgAcc = cnt > 0 ? Math.round((b.sumAcc / cnt) * 10) / 10 : 0;
-    var avgMarks = cnt > 0 ? Math.round((b.sumMarks / cnt) * 10) / 10 : 0;
+    var avgMarks = cnt > 0 ? Math.round((b.sumMarks / cnt) * 100) / 100 : 0;
 
     b.attempts.sort(function(x, y) {
       if (def.key === 'cbt') {
@@ -10778,14 +10799,14 @@ function _buildDailyCategoryReportArtifacts_(attemptsList, studentsList, userBat
     }
 
     var metricSummaryTg = def.key === 'cbt'
-      ? (cnt + ' tests · ' + uniqueCnt + ' students · Avg ' + avgMarks + ' Marks (' + avgAcc + '%)')
+      ? (cnt + ' tests · ' + uniqueCnt + ' students · Avg ' + avgMarks + ' Marks')
       : (cnt + ' tests · ' + uniqueCnt + ' students · Avg ' + avgWpm + ' WPM (' + avgAcc + '%)');
     tgLines.push(def.icon + ' <b>' + escapeTelegramHtml(def.label) + '</b> — ' + escapeTelegramHtml(metricSummaryTg));
     var tgTop = topRows.slice(0, 3);
     for (var ti = 0; ti < tgTop.length; ti++) {
       var rTg = tgTop[ti];
       var perfTxt = def.key === 'cbt'
-        ? (rTg.marks + ' Marks · ' + rTg.accuracy + '%')
+        ? (rTg.marks + '/' + rTg.totalMarks + ' Marks')
         : (rTg.wpm + ' WPM · ' + rTg.accuracy + '%');
       tgLines.push('   ' + (ti + 1) + '. ' + escapeTelegramHtml(rTg.name) + ' (' + escapeTelegramHtml(rTg.batch) + ') — ' + escapeTelegramHtml(perfTxt));
     }
@@ -10796,8 +10817,8 @@ function _buildDailyCategoryReportArtifacts_(attemptsList, studentsList, userBat
         '<td style="padding:6px 8px;border-bottom:1px solid #e2e8f0;font-weight:700;color:#0f172a;">' + _escapeDailyReportHtml_(row.name) + '</td>' +
         '<td style="padding:6px 8px;border-bottom:1px solid #e2e8f0;color:#475569;">' + _escapeDailyReportHtml_(row.batch) + '</td>' +
         '<td style="padding:6px 8px;border-bottom:1px solid #e2e8f0;color:#334155;">' + _escapeDailyReportHtml_(row.examName.slice(0, 48)) + '</td>' +
-        '<td style="padding:6px 8px;border-bottom:1px solid #e2e8f0;font-weight:700;color:' + def.color + ';">' + (def.key === 'cbt' ? (row.marks + ' Marks') : (row.wpm + ' WPM')) + '</td>' +
-        '<td style="padding:6px 8px;border-bottom:1px solid #e2e8f0;font-weight:700;color:#059669;">' + row.accuracy + '%</td>' +
+        '<td style="padding:6px 8px;border-bottom:1px solid #e2e8f0;font-weight:700;color:' + def.color + ';">' + (def.key === 'cbt' ? (row.marks + ' / ' + row.totalMarks) : (row.wpm + ' WPM')) + '</td>' +
+        '<td style="padding:6px 8px;border-bottom:1px solid #e2e8f0;font-weight:700;color:#059669;">' + (def.key === 'cbt' ? (row.marks + ' Marks') : (row.accuracy + '%')) + '</td>' +
       '</tr>';
     }).join('');
 
@@ -10805,11 +10826,11 @@ function _buildDailyCategoryReportArtifacts_(attemptsList, studentsList, userBat
       '<div style="margin-top:16px;border:1px solid #e2e8f0;border-top:3px solid ' + def.color + ';border-radius:10px;overflow:hidden;">' +
         '<div style="background:#f8fafc;padding:9px 12px;display:flex;justify-content:space-between;align-items:center;">' +
           '<strong style="font-size:13.5px;color:#0f172a;">' + def.icon + ' ' + _escapeDailyReportHtml_(def.label) + '</strong>' +
-          '<span style="font-size:11.5px;font-weight:700;color:' + def.color + ';">' + cnt + ' Submissions · ' + uniqueCnt + ' Students · Avg ' + (def.key === 'cbt' ? (avgMarks + ' Marks') : (avgWpm + ' WPM')) + ' · ' + avgAcc + '% Acc</span>' +
+          '<span style="font-size:11.5px;font-weight:700;color:' + def.color + ';">' + cnt + ' Submissions · ' + uniqueCnt + ' Students · ' + (def.key === 'cbt' ? ('Avg ' + avgMarks + ' Marks') : ('Avg ' + avgWpm + ' WPM · ' + avgAcc + '% Acc')) + '</span>' +
         '</div>' +
         '<table style="width:100%;border-collapse:collapse;font-size:12px;">' +
           '<thead><tr style="background:#f1f5f9;color:#475569;text-align:left;">' +
-            '<th style="padding:6px 8px;">Rank</th><th style="padding:6px 8px;">Student</th><th style="padding:6px 8px;">Batch</th><th style="padding:6px 8px;">Test</th><th style="padding:6px 8px;">' + (def.key === 'cbt' ? 'Score' : 'Net Speed') + '</th><th style="padding:6px 8px;">Accuracy</th>' +
+            '<th style="padding:6px 8px;">Rank</th><th style="padding:6px 8px;">Student</th><th style="padding:6px 8px;">Batch</th><th style="padding:6px 8px;">Test</th><th style="padding:6px 8px;">' + (def.key === 'cbt' ? 'Marks Obtained' : 'Net Speed') + '</th><th style="padding:6px 8px;">' + (def.key === 'cbt' ? 'Total Marks' : 'Accuracy') + '</th>' +
           '</tr></thead><tbody>' + rowsHtml + '</tbody>' +
         '</table>' +
       '</div>'
@@ -10822,7 +10843,7 @@ function _buildDailyCategoryReportArtifacts_(attemptsList, studentsList, userBat
       '<td style="padding:6px 10px;border-bottom:1px solid #e2e8f0;text-align:center;font-weight:800;">' + cs.attemptsCount + '</td>' +
       '<td style="padding:6px 10px;border-bottom:1px solid #e2e8f0;text-align:center;">' + cs.uniqueStudents + '</td>' +
       '<td style="padding:6px 10px;border-bottom:1px solid #e2e8f0;text-align:center;">' + (cs.category === 'cbt' ? (cs.avgMarks + ' Marks') : (cs.avgWpm + ' WPM')) + '</td>' +
-      '<td style="padding:6px 10px;border-bottom:1px solid #e2e8f0;text-align:center;color:#059669;font-weight:700;">' + cs.avgAccuracy + '%</td>' +
+      '<td style="padding:6px 10px;border-bottom:1px solid #e2e8f0;text-align:center;color:#059669;font-weight:700;">' + (cs.category === 'cbt' ? (cs.avgMarks + ' Marks') : (cs.avgAccuracy + '%')) + '</td>' +
     '</tr>';
   }).join('');
 
@@ -11028,7 +11049,33 @@ function sendAutomatedBatchProgressDigestEmail(periodOpt, batchFilterOpt, payloa
       if (okM) monitorEmailsSent++;
     }
 
-    // 3. Telegram Dispatch: Common Channel (all-batch summary) + Each Enabled Batch Channel (strictly batch-scoped!)
+    // 3. Telegram Dispatch (PDF Document Form): Common Channel + Each Enabled Batch Channel
+    var sendDailyReportPdfToTelegram_ = function(targetChatId, digestObj, scopeStr) {
+      try {
+        var cleanScope = String(scopeStr || 'Portal').replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 32);
+        var cleanDate = String(targetDateStr || '').replace(/[^0-9-]/g, '') || 'Today';
+        var pdfFileName = 'RP_Skill_' + periodLabel.replace(/[^a-zA-Z0-9]/g, '') + '_Report_' + cleanScope + '_' + cleanDate + '.pdf';
+        var fullReportHtml = '<!doctype html><html><head><meta charset="utf-8"><style>@page{size:A4 portrait;margin:10mm;}*{box-sizing:border-box;-webkit-print-color-adjust:exact;print-color-adjust:exact;}body{font-family:Arial,Helvetica,sans-serif;margin:0;padding:8px;color:#0f172a;background:#ffffff;}</style></head><body>'
+          + String((digestObj && digestObj.htmlBody) || '')
+          + '<p style="margin-top:12px;font-size:10px;color:#64748b;text-align:center;">Generated officially by RP Skill | Ranjan Pathshala</p></body></html>';
+        var pdfBlob = Utilities.newBlob(fullReportHtml, 'text/html', pdfFileName.replace(/\.pdf$/i, '.html'))
+          .getAs('application/pdf')
+          .setName(pdfFileName);
+        var caption = [
+          '📊 <b>RP Skill ' + escapeTelegramHtml(periodLabel) + ' Report (PDF)</b>',
+          '📅 <b>Date:</b> ' + escapeTelegramHtml(targetDateStr) + ' | 🎯 <b>Scope:</b> ' + escapeTelegramHtml(scopeStr),
+          '👥 <b>Active:</b> ' + digestObj.participatingCount + '/' + digestObj.totalStudents + ' | 🧪 <b>Submissions:</b> ' + digestObj.totalSubmissions
+        ].join('\n');
+        var pdfRes = sendTelegramDocumentPdf_(botToken, targetChatId, pdfBlob, caption);
+        if (pdfRes && pdfRes.success) return pdfRes;
+      } catch (_dailyPdfErr) {}
+      return handleSendTelegramBatchWebhookAlert({
+        chatId: targetChatId,
+        text: (digestObj && digestObj.telegramText) || ('RP Skill ' + periodLabel + ' Report (' + targetDateStr + ')'),
+        _skipLog: true
+      });
+    };
+
     var telegramSentCount = 0;
     var botToken = getSecureTelegramBotToken();
     var allowTgSend = Boolean(botToken && (tgCfg.autoSendEnabled || (payloadOpt && payloadOpt.forceTelegram !== false)));
@@ -11038,11 +11085,7 @@ function sendAutomatedBatchProgressDigestEmail(periodOpt, batchFilterOpt, payloa
         var commonChatId = normalizeTelegramChatId(tgCfg.chatId, tgCfg.channelLink);
         if (commonChatId) {
           dispatchedChats[commonChatId.toLowerCase()] = true;
-          var tgResCommon = handleSendTelegramBatchWebhookAlert({
-            chatId: commonChatId,
-            text: adminDigest.telegramText,
-            _skipLog: true
-          });
+          var tgResCommon = sendDailyReportPdfToTelegram_(commonChatId, adminDigest, 'All_Batches');
           if (tgResCommon && tgResCommon.success) telegramSentCount++;
         }
       }
@@ -11059,11 +11102,7 @@ function sendAutomatedBatchProgressDigestEmail(periodOpt, batchFilterOpt, payloa
         var bcStudents = filterStudentsByBatchList([bcName.toLowerCase()]);
         var bcAttempts = filterAttemptsByAllowedBatches([bcName.toLowerCase()]);
         var bcDigest = _buildDailyCategoryReportArtifacts_(bcAttempts, bcStudents, userBatchMap, 'Batch: ' + bcName, targetDateStr, periodLabel);
-        var tgResBatch = handleSendTelegramBatchWebhookAlert({
-          chatId: bcChatId,
-          text: bcDigest.telegramText,
-          _skipLog: true
-        });
+        var tgResBatch = sendDailyReportPdfToTelegram_(bcChatId, bcDigest, bcName);
         if (tgResBatch && tgResBatch.success) telegramSentCount++;
       }
     }
@@ -12604,8 +12643,14 @@ function handleGetAdminLiveTestRanks(payload) {
       timestamp: resolvedTime
     };
 
+    var isCbtRankRow = String(row.ExamCategory || row.TestType || '').toLowerCase() === 'cbt' ||
+      String(row.ExamName || '').toLowerCase().indexOf('cbt') !== -1 ||
+      (selectedTest && String(selectedTest.category || selectedTest.type || '').toLowerCase() === 'cbttest');
     var prev = bestByUser[rowUid];
-    if (!prev || candidateObj.accuracy > prev.accuracy || (candidateObj.accuracy === prev.accuracy && candidateObj.speedWpm > prev.speedWpm)) {
+    if (!prev ||
+        (isCbtRankRow
+          ? (candidateObj.marksObtained > prev.marksObtained || (candidateObj.marksObtained === prev.marksObtained && candidateObj.accuracy > prev.accuracy))
+          : (candidateObj.accuracy > prev.accuracy || (candidateObj.accuracy === prev.accuracy && candidateObj.speedWpm > prev.speedWpm)))) {
       bestByUser[rowUid] = candidateObj;
     }
   }
@@ -12614,7 +12659,13 @@ function handleGetAdminLiveTestRanks(payload) {
   for (var key in bestByUser) {
     if (bestByUser.hasOwnProperty(key)) ranked.push(bestByUser[key]);
   }
+  var isCbtContestSort = selectedTest && String(selectedTest.category || selectedTest.type || '').toLowerCase() === 'cbttest';
   ranked.sort(function(a, b) {
+    if (isCbtContestSort) {
+      if (b.marksObtained !== a.marksObtained) return b.marksObtained - a.marksObtained;
+      if (b.accuracy !== a.accuracy) return b.accuracy - a.accuracy;
+      return a.totalErrors - b.totalErrors;
+    }
     if (b.accuracy !== a.accuracy) return b.accuracy - a.accuracy;
     if (b.speedWpm !== a.speedWpm) return b.speedWpm - a.speedWpm;
     return a.totalErrors - b.totalErrors;
@@ -12684,6 +12735,7 @@ function publishSingleEndedLiveTestRankList_(lt, forceRepublish) {
   var batchDisplay = isAllBatch ? 'All-India Open (Common)' : targetBatchRaw;
   var testTitle = String(lt.title || 'Scheduled Live Test').trim();
   var catUpper = String(lt.category || lt.type || 'LIVE').toUpperCase();
+  var isCbtLive = String(lt.category || lt.type || '').toLowerCase() === 'cbttest';
 
   // Build Branded PDF for Live Test Final Rank List (sent as PDF document to Telegram & PDF attachment to Email)
   var htmlRows = '';
@@ -12697,38 +12749,65 @@ function publishSingleEndedLiveTestRankList_(lt, forceRepublish) {
   ];
   if (ranks.length === 0) {
     plainLines.push('No submissions were recorded during this live test window.');
-    htmlRows = '<tr><td colspan="10" style="padding:12px; text-align:center; color:#64748b;">No submissions were recorded during this live test window.</td></tr>';
+    htmlRows = '<tr><td colspan="' + (isCbtLive ? 9 : 10) + '" style="padding:12px; text-align:center; color:#64748b;">No submissions were recorded during this live test window.</td></tr>';
   } else {
     for (var k = 0; k < ranks.length; k++) {
       var row = ranks[k];
-      plainLines.push(
-        '#' + row.rank + ' | ' + (row.userName || row.userId)
-        + ' | Batch: ' + (row.batch || '-')
-        + ' | Net: ' + Number(row.speedWpm || 0).toFixed(1) + ' WPM'
-        + ' | Acc: ' + Number(row.accuracy || 0).toFixed(2) + '%'
-        + ' | Correct Words: ' + Math.round(Number(row.correctWords || 0))
-        + ' | Errors: ' + Number(row.totalErrors || 0)
-        + ' | Time Used: ' + (row.timeUsed || '-')
-        + ' | Submitted: ' + (row.submittedAt || '-')
-        + ' | Status: ' + (row.status || '-')
-      );
-      htmlRows += '<tr style="border-bottom:1px solid #e2e8f0; background:' + (k % 2 === 0 ? '#ffffff' : '#f8fafc') + ';">'
-        + '<td style="padding:8px; font-weight:800; text-align:center; color:#1d4ed8;">#' + row.rank + '</td>'
-        + '<td style="padding:8px; font-weight:700;">' + escapeTelegramHtml(row.userName || row.userId) + '</td>'
-        + '<td style="padding:8px;">' + escapeTelegramHtml(row.batch || '-') + '</td>'
-        + '<td style="padding:8px; text-align:right; font-weight:700; color:#2563eb;">' + Number(row.speedWpm || 0).toFixed(1) + '</td>'
-        + '<td style="padding:8px; text-align:right; font-weight:700; color:#059669;">' + Number(row.accuracy || 0).toFixed(2) + '%</td>'
-        + '<td style="padding:8px; text-align:right;">' + Math.round(Number(row.correctWords || 0)) + '</td>'
-        + '<td style="padding:8px; text-align:right; color:#dc2626;">' + Number(row.totalErrors || 0) + ' (F:' + Number(row.fullMistakes || 0) + '/H:' + Number(row.halfMistakes || 0) + ')</td>'
-        + '<td style="padding:8px; text-align:center;">' + escapeTelegramHtml(row.timeUsed || '-') + '</td>'
-        + '<td style="padding:8px;">' + escapeTelegramHtml(row.submittedAt || '-') + '</td>'
-        + '<td style="padding:8px; font-weight:700; color:' + (String(row.status || '').toUpperCase() === 'PASSED' ? '#059669' : '#dc2626') + ';">' + escapeTelegramHtml(row.status || '-') + '</td>'
-        + '</tr>';
+      if (isCbtLive) {
+        plainLines.push(
+          '#' + row.rank + ' | ' + (row.userName || row.userId)
+          + ' | Batch: ' + (row.batch || '-')
+          + ' | Marks: ' + Number(row.marksObtained || 0).toFixed(2) + '/' + Number(row.totalMarks || 100).toFixed(2)
+          + ' | Correct: ' + Math.round(Number(row.correctWords || 0))
+          + ' | Wrong: ' + Number(row.wrongTyped || 0)
+          + ' | Time Used: ' + (row.timeUsed || '-')
+          + ' | Status: ' + (row.status || '-')
+        );
+        htmlRows += '<tr style="border-bottom:1px solid #e2e8f0; background:' + (k % 2 === 0 ? '#ffffff' : '#f8fafc') + ';">'
+          + '<td style="padding:8px; font-weight:800; text-align:center; color:#1d4ed8;">#' + row.rank + '</td>'
+          + '<td style="padding:8px; font-weight:700;">' + escapeTelegramHtml(row.userName || row.userId) + '</td>'
+          + '<td style="padding:8px;">' + escapeTelegramHtml(row.batch || '-') + '</td>'
+          + '<td style="padding:8px; text-align:right; font-weight:800; color:#7c3aed;">' + Number(row.marksObtained || 0).toFixed(2) + ' / ' + Number(row.totalMarks || 100).toFixed(2) + '</td>'
+          + '<td style="padding:8px; text-align:right; color:#059669; font-weight:700;">' + Math.round(Number(row.correctWords || 0)) + '</td>'
+          + '<td style="padding:8px; text-align:right; color:#dc2626;">' + Number(row.wrongTyped || 0) + '</td>'
+          + '<td style="padding:8px; text-align:center;">' + escapeTelegramHtml(row.timeUsed || '-') + '</td>'
+          + '<td style="padding:8px;">' + escapeTelegramHtml(row.submittedAt || '-') + '</td>'
+          + '<td style="padding:8px; font-weight:700; color:' + (String(row.status || '').toUpperCase() === 'PASSED' ? '#059669' : '#dc2626') + ';">' + escapeTelegramHtml(row.status || '-') + '</td>'
+          + '</tr>';
+      } else {
+        plainLines.push(
+          '#' + row.rank + ' | ' + (row.userName || row.userId)
+          + ' | Batch: ' + (row.batch || '-')
+          + ' | Net: ' + Number(row.speedWpm || 0).toFixed(1) + ' WPM'
+          + ' | Acc: ' + Number(row.accuracy || 0).toFixed(2) + '%'
+          + ' | Correct Words: ' + Math.round(Number(row.correctWords || 0))
+          + ' | Errors: ' + Number(row.totalErrors || 0)
+          + ' | Time Used: ' + (row.timeUsed || '-')
+          + ' | Submitted: ' + (row.submittedAt || '-')
+          + ' | Status: ' + (row.status || '-')
+        );
+        htmlRows += '<tr style="border-bottom:1px solid #e2e8f0; background:' + (k % 2 === 0 ? '#ffffff' : '#f8fafc') + ';">'
+          + '<td style="padding:8px; font-weight:800; text-align:center; color:#1d4ed8;">#' + row.rank + '</td>'
+          + '<td style="padding:8px; font-weight:700;">' + escapeTelegramHtml(row.userName || row.userId) + '</td>'
+          + '<td style="padding:8px;">' + escapeTelegramHtml(row.batch || '-') + '</td>'
+          + '<td style="padding:8px; text-align:right; font-weight:700; color:#2563eb;">' + Number(row.speedWpm || 0).toFixed(1) + '</td>'
+          + '<td style="padding:8px; text-align:right; font-weight:700; color:#059669;">' + Number(row.accuracy || 0).toFixed(2) + '%</td>'
+          + '<td style="padding:8px; text-align:right;">' + Math.round(Number(row.correctWords || 0)) + '</td>'
+          + '<td style="padding:8px; text-align:right; color:#dc2626;">' + Number(row.totalErrors || 0) + ' (F:' + Number(row.fullMistakes || 0) + '/H:' + Number(row.halfMistakes || 0) + ')</td>'
+          + '<td style="padding:8px; text-align:center;">' + escapeTelegramHtml(row.timeUsed || '-') + '</td>'
+          + '<td style="padding:8px;">' + escapeTelegramHtml(row.submittedAt || '-') + '</td>'
+          + '<td style="padding:8px; font-weight:700; color:' + (String(row.status || '').toUpperCase() === 'PASSED' ? '#059669' : '#dc2626') + ';">' + escapeTelegramHtml(row.status || '-') + '</td>'
+          + '</tr>';
+      }
     }
   }
 
+  var tableHeadHtml = isCbtLive
+    ? '<tr><th style="text-align:center;">Rank</th><th>Student Name</th><th>Batch</th><th style="text-align:right;">Marks Obtained</th><th style="text-align:right;">Correct</th><th style="text-align:right;">Wrong</th><th style="text-align:center;">Time Used</th><th>Submitted At</th><th>Status</th></tr>'
+    : '<tr><th style="text-align:center;">Rank</th><th>Student Name</th><th>Batch</th><th style="text-align:right;">Net WPM</th><th style="text-align:right;">Accuracy</th><th style="text-align:right;">Correct</th><th style="text-align:right;">Errors</th><th style="text-align:center;">Time Used</th><th>Submitted At</th><th>Status</th></tr>';
+
   var rankPdfFileName = 'RP_Skill_Live_Result_' + String(testTitle || 'RankList').replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 44) + '.pdf';
-  var rankPdfHtml = '<!doctype html><html><head><meta charset="utf-8"><style>@page{size:A4 landscape;margin:10mm;}body{font-family:Arial,Helvetica,sans-serif;color:#0f172a;margin:0;padding:12px;}h1{margin:0;font-size:18px;color:#fff;}table{width:100%;border-collapse:collapse;font-size:11px;margin-top:12px;}th{background:#1e3a8a;color:#fff;padding:8px;text-align:left;}</style></head><body>'
+  var rankPdfHtml = '<!doctype html><html><head><meta charset="utf-8"><style>@page{size:A4 landscape;margin:10mm;}*{box-sizing:border-box;-webkit-print-color-adjust:exact;print-color-adjust:exact;}body{font-family:Arial,Helvetica,sans-serif;color:#0f172a;margin:0;padding:12px;}h1{margin:0;font-size:18px;color:#fff;}table{width:100%;border-collapse:collapse;font-size:11px;margin-top:12px;}th{background:#1e3a8a;color:#fff;padding:8px;text-align:left;}</style></head><body>'
     + '<div style="background:#1e3a8a;color:#fff;padding:16px 20px;border-radius:10px;">'
     + '<h1>RP SKILL | RANJAN PATHSHALA — OFFICIAL LIVE TEST FINAL RANK LIST</h1>'
     + '<div style="font-size:12px;margin-top:6px;opacity:0.92;">'
@@ -12737,7 +12816,7 @@ function publishSingleEndedLiveTestRankList_(lt, forceRepublish) {
     + '<strong>Window:</strong> ' + escapeTelegramHtml(startLabel + ' -> ' + endLabel) + ' &nbsp;|&nbsp; '
     + '<strong>Total Submissions:</strong> ' + ranks.length
     + '</div></div>'
-    + '<table><thead><tr><th style="text-align:center;">Rank</th><th>Student Name</th><th>Batch</th><th style="text-align:right;">Net WPM</th><th style="text-align:right;">Accuracy</th><th style="text-align:right;">Correct</th><th style="text-align:right;">Errors</th><th style="text-align:center;">Time Used</th><th>Submitted At</th><th>Status</th></tr></thead><tbody>'
+    + '<table><thead>' + tableHeadHtml + '</thead><tbody>'
     + htmlRows + '</tbody></table>'
     + '<p style="margin-top:12px;font-size:10px;color:#64748b;">Generated officially by RP Skill | Ranjan Pathshala Portal</p>'
     + '</body></html>';
@@ -12770,7 +12849,9 @@ function publishSingleEndedLiveTestRankList_(lt, forceRepublish) {
     if (ranks.length > 0) {
       var top3 = ranks.slice(0, 3).map(function(r) {
         var m = r.rank === 1 ? '🥇' : (r.rank === 2 ? '🥈' : '🥉');
-        return m + ' ' + escapeTelegramHtml(r.userName || r.userId) + ' — ' + Number(r.speedWpm || 0).toFixed(1) + ' WPM (' + Number(r.accuracy || 0).toFixed(1) + '%)';
+        return isCbtLive
+          ? (m + ' ' + escapeTelegramHtml(r.userName || r.userId) + ' — ' + Number(r.marksObtained || 0).toFixed(2) + '/' + Number(r.totalMarks || 100).toFixed(2) + ' Marks')
+          : (m + ' ' + escapeTelegramHtml(r.userName || r.userId) + ' — ' + Number(r.speedWpm || 0).toFixed(1) + ' WPM (' + Number(r.accuracy || 0).toFixed(1) + '%)');
       });
       captionLines.push('', top3.join('\n'));
     }
@@ -12806,12 +12887,9 @@ function publishSingleEndedLiveTestRankList_(lt, forceRepublish) {
       + '</div>'
       + '<p style="font-size:13px;color:#334155;">Please find the official formatted <strong>PDF Rank List</strong> attached to this email. A quick summary is also shown below.</p>'
       + '<table style="width:100%; border-collapse:collapse; font-size:12px; border:1px solid #cbd5e1;">'
-      + '<thead><tr style="background:#f1f5f9; text-align:left; border-bottom:2px solid #cbd5e1;">'
-      + '<th style="padding:8px; text-align:center;">Rank</th><th style="padding:8px;">Student Name</th><th style="padding:8px;">Batch</th>'
-      + '<th style="padding:8px; text-align:right;">Net WPM</th><th style="padding:8px; text-align:right;">Accuracy</th>'
-      + '<th style="padding:8px; text-align:right;">Correct</th><th style="padding:8px; text-align:right;">Errors</th>'
-      + '<th style="padding:8px; text-align:center;">Time Used</th><th style="padding:8px;">Submitted At</th><th style="padding:8px;">Status</th>'
-      + '</tr></thead><tbody>' + htmlRows + '</tbody></table>'
+      + '<thead style="background:#f1f5f9; text-align:left; border-bottom:2px solid #cbd5e1;">'
+      + tableHeadHtml
+      + '</thead><tbody>' + htmlRows + '</tbody></table>'
       + '<p style="margin-top:12px; font-size:11px; color:#64748b;">Telegram PDF Delivery: ' + escapeTelegramHtml(tgSentChannels.length > 0 ? tgSentChannels.join(', ') : (tgErrors.join('; ') || 'Not Sent')) + '</p>'
       + '</div>';
 

@@ -1517,7 +1517,10 @@ export function classifyLeaderboardCategory(recordOrExamName) {
 
 export function sortLeaderboardEntries(list) {
       return list.slice().sort((a, b) => {
-        const marksDiff = parseFloat(b.MarksObtained || 0) - parseFloat(a.MarksObtained || 0);
+        const isCbtA = classifyLeaderboardCategory(a) === 'cbt';
+        const isCbtB = classifyLeaderboardCategory(b) === 'cbt';
+        const marksDiff = parseFloat(b.MarksObtained || b.marksObtained || 0) - parseFloat(a.MarksObtained || a.marksObtained || 0);
+        if (isCbtA && isCbtB && marksDiff !== 0) return marksDiff;
         const accDiff = parseFloat(b.AccuracyPercentage || 0) - parseFloat(a.AccuracyPercentage || 0);
         if (accDiff !== 0) return accDiff;
         const spdDiff = parseFloat(b.NetSpeed || 0) - parseFloat(a.NetSpeed || 0);
@@ -1692,8 +1695,9 @@ export function renderUserDashboardLeaderboards() {
               ${escapeHtml(cleanLeaderboardExamTitle(topEntry.ExamName || topEntry.examName))}
             </div>
             <div style="display: flex; justify-content: space-between; align-items: center; padding-top: 8px; margin-top: 4px; border-top: 1px dashed var(--border); font-size: 12px; font-variant-numeric: tabular-nums;">
-              <span style="font-weight: 800; color: var(--success);">🎯 ${topEntry.AccuracyPercentage || 0}% Acc</span>
-              <span style="font-weight: 800; color: ${cd.color};">⚡ ${speedOrMarks}</span>
+              ${cd.key === 'cbt'
+                ? `<span style="font-weight: 800; color: var(--success);">🏆 ${topEntry.MarksObtained || 0}/${topEntry.TotalMarks || 100} Marks</span><span style="font-weight: 800; color: ${cd.color};">✔ ${topEntry.CorrectWords ?? topEntry.correctCount ?? '-'} Correct</span>`
+                : `<span style="font-weight: 800; color: var(--success);">🎯 ${topEntry.AccuracyPercentage || 0}% Acc</span><span style="font-weight: 800; color: ${cd.color};">⚡ ${speedOrMarks}</span>`}
             </div>
             <div style="display: flex; justify-content: space-between; align-items: center; font-size: 10.5px; font-weight: 700; color: var(--text-muted); margin-top: 2px; font-variant-numeric: tabular-nums;">
               <span>${cd.label} Only</span>
@@ -1818,7 +1822,11 @@ export function renderTodayFullLeaderboardModalTable(category = 'ALL', btn = nul
         if (myIndices.length > 0) {
           const bestIdx = myIndices[0];
           const mine = sorted[bestIdx];
-          summaryEl.innerHTML = `🌟 <strong>${escapeHtml(portalState.currentUser.name)}</strong> — Best ${tfDisplay} Rank in <strong>${escapeHtml(category.toUpperCase())}</strong>: <span style="color:var(--primary); font-size:14px;">#${bestIdx + 1}</span> (${myIndices.length} test${myIndices.length === 1 ? '' : 's'} shown out of ${sorted.length} total attempts · Accuracy: ${mine.AccuracyPercentage}% · Speed: ${mine.NetSpeed || 0} WPM)`;
+          const mineCat = classifyLeaderboardCategory(mine);
+          const mineStatsStr = (mineCat === 'cbt' || category === 'cbt')
+            ? `Marks: ${mine.MarksObtained ?? mine.CorrectWords ?? 0}/${mine.TotalMarks ?? mine.TotalWord ?? 100}`
+            : `Accuracy: ${mine.AccuracyPercentage}% · Speed: ${mine.NetSpeed || 0} WPM`;
+          summaryEl.innerHTML = `🌟 <strong>${escapeHtml(portalState.currentUser.name)}</strong> — Best ${tfDisplay} Rank in <strong>${escapeHtml(category.toUpperCase())}</strong>: <span style="color:var(--primary); font-size:14px;">#${bestIdx + 1}</span> (${myIndices.length} test${myIndices.length === 1 ? '' : 's'} shown out of ${sorted.length} total attempts · ${mineStatsStr})`;
         } else {
           summaryEl.innerHTML = `🌐 Showing All ${tfDisplay} Test Attempts (Irrespective of Batch) for <strong>${escapeHtml(category.toUpperCase())}</strong> (${sorted.length} total attempts). Submit a test in this category to appear here!`;
         }
@@ -1835,6 +1843,7 @@ export function renderTodayFullLeaderboardModalTable(category = 'ALL', btn = nul
         return;
       }
 
+      const isCbtTableOnly = category === 'cbt';
       let rowsHtml = sorted.map((h, idx) => {
         const rank = idx + 1;
         const catType = classifyLeaderboardCategory(h);
@@ -1848,14 +1857,15 @@ export function renderTodayFullLeaderboardModalTable(category = 'ALL', btn = nul
         const isMe = portalState.currentUser && (String(h.UserID || h.userId || '') === String(portalState.currentUser.userId || '') || String(h.UserName || h.userName || '').toLowerCase() === String(portalState.currentUser.name || '').toLowerCase());
         const medal = rank === 1 ? '🥇 #1' : (rank === 2 ? '🥈 #2' : (rank === 3 ? '🥉 #3' : `#${rank}`));
         const exerciseTitle = resolveLeaderboardExerciseName(h);
+        const marksCol = `${escapeHtml(h.MarksObtained ?? h.CorrectWords ?? 0)} / ${escapeHtml(h.TotalMarks ?? h.TotalWord ?? 100)} Marks`;
         return `
           <tr style="${isMe ? 'background: rgba(79,70,229,0.1); font-weight: 700;' : ''}">
             <td class="mono-num"><strong>${medal}</strong></td>
             <td>${escapeHtml(h.UserName || 'Student')} ${isMe ? '<span style="background:var(--primary); color:#fff; padding:1px 6px; border-radius:8px; font-size:10px; margin-left:4px;">YOU</span>' : ''}</td>
             <td>${catBadge}</td>
             <td style="font-weight:700; color:var(--secondary);">${escapeHtml(exerciseTitle)}</td>
-            <td class="mono-num" style="color:#16a34a; font-weight:800;">${escapeHtml(h.AccuracyPercentage || 0)}%</td>
-            <td class="mono-num" style="color:var(--primary); font-weight:800;">${catType === 'cbt' ? '-' : escapeHtml(h.NetSpeed || 0) + ' WPM'}</td>
+            <td class="mono-num" style="color:${catType === 'cbt' ? '#7c3aed' : '#16a34a'}; font-weight:800;">${catType === 'cbt' ? marksCol : escapeHtml(h.AccuracyPercentage || 0) + '%'}</td>
+            <td class="mono-num" style="color:var(--primary); font-weight:800;">${catType === 'cbt' ? escapeHtml((h.CorrectWords ?? h.correctCount ?? '-') + ' / ' + (h.TotalWord ?? '-')) : escapeHtml(h.NetSpeed || 0) + ' WPM'}</td>
           </tr>
         `;
       }).join('');
@@ -1869,8 +1879,8 @@ export function renderTodayFullLeaderboardModalTable(category = 'ALL', btn = nul
               <th>Candidate Name</th>
               <th>Category</th>
               <th>Exercise</th>
-              <th>Accuracy</th>
-              <th>Net Speed</th>
+              <th>${isCbtTableOnly ? 'Marks Obtained' : 'Accuracy / Marks'}</th>
+              <th>${isCbtTableOnly ? 'Correct / Total Q' : 'Net Speed'}</th>
             </tr>
           </thead>
           <tbody>${rowsHtml}</tbody>

@@ -770,6 +770,11 @@ export async function startCbtMockTest(testId, overrideLiveMinutes = null, _skip
         showToast(`Access Denied: Restricted to ${cbtStartPerms.requiredRoleLabel}.`);
         return;
       }
+      if (!activeLiveObj && typeof window.canUserStartOrReattemptTest === 'function') {
+        if (!window.canUserStartOrReattemptTest({ materialId: found.ID || found.id, title: found.title || found.Title })) {
+          return;
+        }
+      }
       if (found.hasValidRule === false) {
         showToast('⚠️ No evaluation rule is there! Admin must configure a CBT Evaluation Rule for this category before starting the exam.');
         return;
@@ -1516,7 +1521,7 @@ export function submitCbtExam() {
               <div class="stat-card"><div class="stat-label">Correct</div><div class="stat-value" style="color:#16a34a;">${correct}</div></div>
               <div class="stat-card"><div class="stat-label">Wrong</div><div class="stat-value" style="color:#dc2626;">${wrong}</div></div>
               <div class="stat-card"><div class="stat-label">Unattempted</div><div class="stat-value">${unattempted}</div></div>
-              <div class="stat-card"><div class="stat-label">CBT Accuracy / Status</div><div class="stat-value" style="color:${isPassedCbt ? '#16a34a' : '#f59e0b'};">${accuracy}% (${isPassedCbt ? 'PASSED' : 'COMPLETED'})</div></div>
+              <div class="stat-card"><div class="stat-label">Marks Obtained (${isPassedCbt ? 'PASSED' : 'COMPLETED'})</div><div class="stat-value" style="color:${isPassedCbt ? '#16a34a' : '#7c3aed'};">${netScore} / ${maxMarks}</div></div>
             </div>
             <!-- 🧠 NEW: QUESTION-WISE TIME SPENT & GUESSED VS. SURE ANALYTICS PANEL -->
             <div style="background: linear-gradient(135deg, rgba(139,92,246,0.08) 0%, rgba(16,185,129,0.08) 100%); border: 1px solid rgba(139,92,246,0.3); border-radius: 12px; padding: 14px 18px; margin-bottom: 18px;">
