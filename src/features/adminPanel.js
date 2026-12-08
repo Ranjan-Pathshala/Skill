@@ -10,11 +10,11 @@ import { onDomReady } from '../core/domReady.ts';
 import { ADMIN_LEADERBOARD_PER_PAGE, ADMIN_USERS_PER_PAGE, DEFAULT_LOGO_URL, apiCall, forceSingleDeviceLogout, getEvaluationRulesForTab, loadSelectedEvaluationRulesIntoForm, logPortalAction, normalizeMaterialRecord, normalizeSubtabRecord, normalizeUserRecord, populateEvalCategoryDropdown, saveFastPortalCache, showToast, singleSessionChannel } from './apiAndCore.js';
 import { ALL_STUDENT_PORTAL_TABS, TAB_DISPLAY_META, evaluateMaintenanceWindowClient, getMaintenanceConfig, getWorkingTabsUnderMaintenance, isTabUnderMaintenance, isUserEmailAlreadyVerified, isUserMobileAlreadyVerified, pushPortalNotification, saveMaintenanceConfigToStorage, sortMaterialsLatestFirst } from './authAndNavigation.js';
 import { getDashboardCustomBannerConfig, getDateSpecificBannersMap, renderDailyPracticeGoalUI, renderDashboardCustomBanner, renderHelpAdminContacts, renderPromoBanner, saveDashboardCustomBannerConfig, saveDateSpecificBannersMap, setupAuthenticatedUI, syncProfileTabUI } from './dashboardAndProfile.js';
-import { extractYouTubeVideoId, populateLiveTestMaterialOptions, renderAdminEvaluationRulesTable, renderAdminLiveTestsTable, saveScheduledLiveTestsList } from './mediaAndDictation.js';
-import { escapeHtml, formatLocalDate, getLocalDateString, normalizeMediaClipTimeValue } from '../utils/formatting.ts';
+import { autoCalculateAudioWordsAndStrokes, extractYouTubeVideoId, populateLiveTestMaterialOptions, renderAdminEvaluationRulesTable, renderAdminLiveTestsTable, saveScheduledLiveTestsList } from './mediaAndDictation.js';
+import { escapeHtml, formatLocalDate, getLocalDateString, normalizeMediaClipTimeValue, rpSanitizeUrl } from '../utils/formatting.ts';
 import { ALL_ADMIN_UPLOAD_TYPES, canAdminUploadMaterialScope, encodeAdminPermissionConfig, normalizeBatchList, normalizeUploadMaterialTypeKey, parseAdminPermissionConfig } from '../utils/permissions.ts';
-import { initLearningTypingTutor } from './videoAndTutor.js';
-import { getUniversalUrl } from './typingAndEvaluation.js';
+import { initLearningTypingTutor, renderVideoCourseList } from './videoAndTutor.js';
+import { getUniversalUrl, renderMaterialsList, renderPitmanList, renderWords } from './typingAndEvaluation.js';
 import { parseCbtQuestionsPayload } from '../utils/cbtParser.ts';
 
 const loadShorthandPadsFromServer = (...args) => (typeof window.loadShorthandPadsFromServer === 'function' ? window.loadShorthandPadsFromServer(...args) : undefined);
@@ -63,7 +63,7 @@ export async function loadAdminData(silentOrForce = false) {
     if (res.evaluationRulesMap && typeof res.evaluationRulesMap === 'object') {
       portalState.allEvaluationRules = { ...res.evaluationRulesMap };
       if (typeof window.purgeFakeInjectedRules === 'function') window.purgeFakeInjectedRules();
-      localStorage.setItem('steno_all_eval_rules', JSON.stringify(portalState.allEvaluationRules));
+      try { localStorage.setItem('steno_all_eval_rules', JSON.stringify(portalState.allEvaluationRules)); } catch (_lsErr) {}
     }
 
     if (Array.isArray(res.materials)) {
@@ -513,21 +513,13 @@ export function openAdminBatchDiscussionBoard(btn) {
   }, 60);
 }
 
-export function switchAdminTab(subTab, btn) {
+export function switchAdminTab(subTab, btn, _bypassUnsavedGuard = false) {
   const allowed = getAllowedAdminSubtabsForCurrentUser();
   const normalizedSub = (subTab === 'feedback') ? 'feedback-admin' : subTab;
   if (allowed.length > 0 && !allowed.includes(normalizedSub) && !allowed.includes(subTab)) {
     showToast('🚫 Access Denied: Superadmin has not granted permission for this Admin subtab.');
     return;
   }
-
-  if (typeof logPortalAction === 'function') {
-    logPortalAction('ADMIN_SUBTAB_SWITCH', `Opened Admin Subtab: ${normalizedSub.toUpperCase()}`);
-  }
-
-  document.querySelectorAll('.admin-tab-body').forEach(b => {
-    b.style.display = 'none';
-  });
 
   let targetId = `admin-sub-${normalizedSub}`;
   if (normalizedSub === 'analytics') targetId = 'admin-sub-analytics';
@@ -542,8 +534,29 @@ export function switchAdminTab(subTab, btn) {
   if (normalizedSub === 'logs') targetId = 'admin-sub-logs';
   if (normalizedSub === 'subtabs') targetId = 'admin-sub-subtabs';
   if (normalizedSub === 'evaluation') targetId = 'admin-sub-evaluation';
+  if (normalizedSub === 'enterprise-ops') targetId = 'admin-sub-enterprise-ops';
+
+  if (!_bypassUnsavedGuard && typeof window.confirmDiscardUnsavedChanges === 'function') {
+    const activeAdminBody = Array.from(document.querySelectorAll('#view-admin .admin-tab-body')).find(
+      (el) => el.style.display !== 'none' && el.id !== targetId
+    );
+    if (activeAdminBody) {
+      const ok = window.confirmDiscardUnsavedChanges(activeAdminBody, () => {
+        switchAdminTab(subTab, btn, true);
+      });
+      if (!ok) return;
+    }
+  }
+
+  if (typeof logPortalAction === 'function') {
+    logPortalAction('ADMIN_SUBTAB_SWITCH', `Opened Admin Subtab: ${normalizedSub.toUpperCase()}`);
+  }
+
+  document.querySelectorAll('.admin-tab-body').forEach(b => {
+    b.style.display = 'none';
+  });
+
   if (normalizedSub === 'enterprise-ops') {
-    targetId = 'admin-sub-enterprise-ops';
     if (typeof window.renderAdminEnterpriseOpsSubtab === 'function') window.renderAdminEnterpriseOpsSubtab();
   }
 
@@ -625,7 +638,11 @@ export function triggerAdminRenderer(subTab) {
   if (subTab === 'subtabs') renderAdminSubtabsTable();
   if (subTab === 'evaluation') {
     populateEvalCategoryDropdown();
-    loadSelectedEvaluationRulesIntoForm();
+    if (typeof window.startNewEvaluationRuleDraft === 'function') {
+      window.startNewEvaluationRuleDraft({ silent: true, skipScroll: true });
+    } else {
+      loadSelectedEvaluationRulesIntoForm();
+    }
     renderAdminEvaluationRulesTable();
   }
   if (subTab === 'content') {
@@ -1314,6 +1331,7 @@ export function renderAdminLeaderboard() {
   if (!container) return;
 
   const filtered = getFilteredAdminLeaderboardList();
+  window.__adminLeaderboardFilteredList = filtered;
   const selectedDate = dateInput && dateInput.value ? dateInput.value : 'All Dates';
 
   // Populate KPI Strip (Requirement #11)
@@ -1350,7 +1368,7 @@ export function renderAdminLeaderboard() {
     container.innerHTML = `
       <div style="text-align: center; padding: 28px 18px; color: var(--text-muted); font-size: 13px;">
         <i class="fa-solid fa-trophy" style="font-size: 24px; color: #f59e0b; margin-bottom: 8px; display: block;"></i>
-        No test submissions found for <strong>${selectedDate}</strong> with the active filters.
+        No test submissions found for <strong>${escapeHtml(selectedDate)}</strong> with the active filters.
         <div style="margin-top: 8px;">
           <button type="button" class="btn btn-sm btn-secondary" onclick="const d=document.getElementById('admin-leaderboard-date'); if(d){d.value='';} const s=document.getElementById('admin-filter-leaderboard-status'); if(s){s.value='ALL';} const c=document.getElementById('admin-filter-leaderboard-category'); if(c){c.value='ALL';} renderAdminLeaderboard();">
             <i class="fa-solid fa-globe"></i> Show All-Time Leaderboard Records
@@ -1363,7 +1381,7 @@ export function renderAdminLeaderboard() {
 
   let html = `
     <div class="table-container">
-    <table style="width:100%; min-width:680px; border-collapse:collapse; font-size:12.5px;">
+    <table style="width:100%; min-width:780px; border-collapse:collapse; font-size:12.5px;">
       <thead>
         <tr style="background: var(--background); border-bottom: 2px solid var(--border); text-align: left;">
           <th style="padding: 10px 12px;">Rank</th>
@@ -1374,20 +1392,22 @@ export function renderAdminLeaderboard() {
           <th style="padding: 10px 12px;">Accuracy</th>
           <th style="padding: 10px 12px;">Marks</th>
           <th style="padding: 10px 12px;">Status</th>
+          <th style="padding: 10px 12px; text-align: right;">Result Sheet</th>
         </tr>
       </thead>
       <tbody>
   `;
 
   paginatedList.forEach((h, index) => {
-    const globalRank = startIndex + index + 1;
-    const uName = h.UserName || h.userName || 'Student';
-    const uId = h.UserID || h.userId || '-';
-    const eName = h.ExamName || h.examName || '-';
+    const globalIdx = startIndex + index;
+    const globalRank = globalIdx + 1;
+    const uName = escapeHtml(h.UserName || h.userName || 'Student');
+    const uId = escapeHtml(h.UserID || h.userId || '-');
+    const eName = escapeHtml(h.ExamName || h.examName || '-');
     const rawDate = h.Date || h.date || h.typingDate || '';
-    const dateStr = formatLocalDate(rawDate) || '-';
+    const dateStr = escapeHtml(formatLocalDate(rawDate) || '-');
     const acc = parseFloat(h.AccuracyPercentage ?? h.accuracyPercentage ?? 0).toFixed(1);
-    const marks = h.MarksObtained ?? h.marksObtained ?? '-';
+    const marks = escapeHtml(h.MarksObtained ?? h.marksObtained ?? '-');
     const netSpd = h.NetSpeed ?? h.netSpeed ?? 0;
     const grossSpd = h.GrossSpeed ?? h.grossSpeed ?? netSpd;
     const status = String(h.Status || h.status || 'FAILED').toUpperCase();
@@ -1417,7 +1437,12 @@ export function renderAdminLeaderboard() {
         <td style="padding: 9px 12px; font-weight: 800; color: ${parseFloat(acc) >= 92 ? '#059669' : '#d97706'};" class="mono-num">${acc}%</td>
         <td style="padding: 9px 12px; font-weight: 800;" class="mono-num">${marks}</td>
         <td style="padding: 9px 12px;">
-          <span class="role-badge" style="background: ${isPassed ? 'rgba(16,185,129,0.14)' : 'rgba(239,68,68,0.14)'}; color: ${isPassed ? '#059669' : '#dc2626'}; border: 1px solid ${isPassed ? 'rgba(16,185,129,0.35)' : 'rgba(239,68,68,0.35)'};">${status}</span>
+          <span class="role-badge" style="background: ${isPassed ? 'rgba(16,185,129,0.14)' : 'rgba(239,68,68,0.14)'}; color: ${isPassed ? '#059669' : '#dc2626'}; border: 1px solid ${isPassed ? 'rgba(16,185,129,0.35)' : 'rgba(239,68,68,0.35)'};">${escapeHtml(status)}</span>
+        </td>
+        <td style="padding: 9px 12px; text-align: right;">
+          <button type="button" class="btn btn-sm btn-secondary" style="padding: 4px 10px; font-size: 11px; font-weight: 800; white-space: nowrap; color: #0284c7; border-color: rgba(2,132,199,0.35);" onclick="openAdminLeaderboardRowResultSheet(${globalIdx})" title="Open Full Evaluated Scorecard & Passage Diff">
+            <i class="fa-solid fa-file-invoice"></i> View Sheet
+          </button>
         </td>
       </tr>
     `;
@@ -1425,6 +1450,283 @@ export function renderAdminLeaderboard() {
 
   html += `</tbody></table></div>`;
   container.innerHTML = html;
+}
+
+export function openAdminLeaderboardRowResultSheet(idx) {
+  const list = Array.isArray(window.__adminLeaderboardFilteredList)
+    ? window.__adminLeaderboardFilteredList
+    : getFilteredAdminLeaderboardList();
+  const record = list[Number(idx)];
+  if (!record) {
+    showToast('⚠️ Could not locate the selected test result record.');
+    return;
+  }
+  if (typeof window.openTestComparison === 'function') {
+    window.openTestComparison(record);
+  } else {
+    showToast('⚠️ Scorecard viewer is unavailable right now.');
+  }
+}
+
+export function closeAdminCompleteResultSheet() {
+  const modal = document.getElementById('admin-complete-result-sheet-modal');
+  if (modal) modal.style.display = 'none';
+}
+
+export function filterAdminCompleteSheetRows(query) {
+  const tbody = document.getElementById('admin-complete-sheet-tbody');
+  const countBadge = document.getElementById('admin-complete-sheet-visible-count');
+  if (!tbody) return;
+  const q = String(query || '').toLowerCase().trim();
+  const rows = tbody.querySelectorAll('tr[data-sheet-search]');
+  let visible = 0;
+  rows.forEach((row) => {
+    const hay = row.getAttribute('data-sheet-search') || '';
+    const match = !q || hay.includes(q);
+    row.style.display = match ? '' : 'none';
+    if (match) visible++;
+  });
+  if (countBadge) countBadge.textContent = `${visible} / ${rows.length} shown`;
+}
+
+export function printAdminCompleteResultSheet() {
+  const sheetBody = document.getElementById('admin-complete-sheet-printable-area');
+  if (!sheetBody) {
+    showToast('⚠️ Complete Result Sheet is not open.');
+    return;
+  }
+  if (typeof window.showInstantPortalActionLoader === 'function') {
+    window.showInstantPortalActionLoader('Preparing Printable Result Sheet…', 'Formatting complete merit table for PDF / Print');
+  }
+  try {
+    const existingFrame = document.getElementById('rp-admin-sheet-print-frame');
+    if (existingFrame) existingFrame.remove();
+    const iframe = document.createElement('iframe');
+    iframe.id = 'rp-admin-sheet-print-frame';
+    iframe.style.cssText = 'position:fixed; width:0; height:0; border:0; opacity:0; pointer-events:none;';
+    document.body.appendChild(iframe);
+
+    const doc = iframe.contentWindow && iframe.contentWindow.document;
+    if (!doc) {
+      if (typeof window.hideInstantPortalActionLoader === 'function') window.hideInstantPortalActionLoader();
+      showToast('⚠️ Unable to open print preview.');
+      return;
+    }
+
+    const cloned = sheetBody.cloneNode(true);
+    cloned.querySelectorAll('.rp-no-print').forEach((el) => el.remove());
+
+    doc.open();
+    doc.write(`<!DOCTYPE html><html><head><meta charset="utf-8"><title>Complete Result Sheet — RP Skill Portal</title>
+      <style>
+        @page { size: landscape; margin: 10mm; }
+        body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; color: #0f172a; margin: 0; padding: 10px; font-size: 11px; }
+        h2 { margin: 0 0 4px 0; font-size: 16px; color: #0f172a; }
+        table { width: 100%; border-collapse: collapse; margin-top: 10px; font-size: 10.5px; }
+        th, td { border: 1px solid #cbd5e1; padding: 5px 7px; text-align: left; }
+        th { background: #f1f5f9; font-weight: 800; color: #0f172a; }
+        tr:nth-child(even) td { background: #f8fafc; }
+        .kpi-grid { display: flex; flex-wrap: wrap; gap: 10px; margin: 10px 0; }
+        .kpi-box { border: 1px solid #cbd5e1; border-radius: 6px; padding: 6px 10px; background: #f8fafc; min-width: 110px; }
+      </style>
+    </head><body>${cloned.innerHTML}</body></html>`);
+    doc.close();
+
+    setTimeout(() => {
+      if (typeof window.hideInstantPortalActionLoader === 'function') window.hideInstantPortalActionLoader();
+      try {
+        iframe.contentWindow.focus();
+        iframe.contentWindow.print();
+      } catch (_printErr) {
+        showToast('⚠️ Print dialog was blocked by the browser.');
+      }
+    }, 260);
+  } catch (_err) {
+    if (typeof window.hideInstantPortalActionLoader === 'function') window.hideInstantPortalActionLoader();
+    showToast('⚠️ Could not prepare printable result sheet.');
+  }
+}
+
+export function openAdminLeaderboardCompleteSheet() {
+  if (typeof window.showInstantPortalActionLoader === 'function') {
+    window.showInstantPortalActionLoader('Loading Complete Result Sheet…', 'Compiling all ranked candidates, speeds, accuracy, mistakes & marks');
+  }
+  const filtered = getFilteredAdminLeaderboardList();
+  window.__adminLeaderboardFilteredList = filtered;
+
+  if (!filtered || filtered.length === 0) {
+    if (typeof window.hideInstantPortalActionLoader === 'function') window.hideInstantPortalActionLoader();
+    showToast('⚠️ No leaderboard submissions match the active filters.');
+    return;
+  }
+
+  let modal = document.getElementById('admin-complete-result-sheet-modal');
+  if (!modal) {
+    modal = document.createElement('div');
+    modal.id = 'admin-complete-result-sheet-modal';
+    modal.style.cssText = 'position:fixed; inset:0; z-index:9200; background:rgba(15,23,42,0.78); backdrop-filter:blur(4px); display:none; flex-direction:column;';
+    document.body.appendChild(modal);
+  }
+
+  const dateVal = document.getElementById('admin-leaderboard-date')?.value || 'All Dates';
+  const catVal = document.getElementById('admin-filter-leaderboard-category')?.value || 'ALL';
+  const statusVal = document.getElementById('admin-filter-leaderboard-status')?.value || 'ALL';
+
+  const userBatchMap = new Map();
+  const usersList = (portalState.adminData && Array.isArray(portalState.adminData.users)) ? portalState.adminData.users : [];
+  usersList.forEach((u) => {
+    const id = String(u.UserID || u.userId || '').trim().toUpperCase();
+    if (id) userBatchMap.set(id, u.Batch || u.batch || u.BatchName || 'General');
+  });
+
+  const passedCount = filtered.filter(h => String(h.Status || h.status || '').toUpperCase() === 'PASSED').length;
+  const failedCount = filtered.length - passedCount;
+  const passPct = filtered.length > 0 ? ((passedCount / filtered.length) * 100).toFixed(1) : '0.0';
+  const topWpm = Math.max(0, ...filtered.map(h => parseFloat(h.NetSpeed ?? h.netSpeed ?? 0) || 0));
+  const avgAcc = (filtered.reduce((s, h) => s + (parseFloat(h.AccuracyPercentage ?? h.accuracyPercentage ?? 0) || 0), 0) / filtered.length).toFixed(1);
+  const numericMarks = filtered.map(h => parseFloat(h.MarksObtained ?? h.marksObtained)).filter(v => isFinite(v));
+  const topMarks = numericMarks.length > 0 ? Math.max(...numericMarks).toFixed(2).replace(/\.00$/, '') : '—';
+
+  const rowsHtml = filtered.map((h, idx) => {
+    const rank = idx + 1;
+    const uIdRaw = String(h.UserID || h.userId || '-').trim();
+    const uNameRaw = String(h.UserName || h.userName || 'Student').trim();
+    const batchRaw = String(h.Batch || h.batch || userBatchMap.get(uIdRaw.toUpperCase()) || '—').trim();
+    const examRaw = String(h.ExamName || h.examName || '-').trim();
+    const exerciseRaw = String(h.ExerciseName || h.exerciseName || h.TestTitle || h.testTitle || '').trim();
+    const ruleRaw = String(h.RuleName || h.ruleName || h.Category || h.category || '').trim();
+    const dateStr = formatLocalDate(h.Date || h.date || h.typingDate || '') || '-';
+    const netSpd = h.NetSpeed ?? h.netSpeed ?? 0;
+    const grossSpd = h.GrossSpeed ?? h.grossSpeed ?? netSpd;
+    const acc = (parseFloat(h.AccuracyPercentage ?? h.accuracyPercentage ?? 0) || 0).toFixed(1);
+    const fullErr = h.FullMistakes ?? h.fullMistakes ?? '';
+    const halfErr = h.HalfMistakes ?? h.halfMistakes ?? '';
+    const totalErr = h.TotalMistakes ?? h.totalMistakes ?? h.Mistakes ?? h.mistakes ?? '';
+    const errText = (fullErr !== '' || halfErr !== '')
+      ? `${fullErr || 0}F / ${halfErr || 0}H${totalErr !== '' ? ` (${totalErr})` : ''}`
+      : (totalErr !== '' ? String(totalErr) : '—');
+    const marks = h.MarksObtained ?? h.marksObtained ?? '—';
+    const status = String(h.Status || h.status || 'FAILED').toUpperCase();
+    const isPassed = status === 'PASSED';
+    const searchHay = `${rank} ${uNameRaw} ${uIdRaw} ${batchRaw} ${examRaw} ${exerciseRaw} ${ruleRaw} ${dateStr} ${status}`.toLowerCase();
+
+    return `
+      <tr data-sheet-search="${escapeHtml(searchHay)}" style="border-bottom: 1px solid var(--border); ${rank <= 3 ? 'background: rgba(245,158,11,0.05);' : ''}">
+        <td style="padding: 8px 10px; font-weight: 900;" class="mono-num">#${rank}</td>
+        <td style="padding: 8px 10px;">
+          <strong style="color: var(--secondary);">${escapeHtml(uNameRaw)}</strong>
+          <div style="font-size: 10.5px; color: var(--text-muted);" class="mono-num">${escapeHtml(uIdRaw)}</div>
+        </td>
+        <td style="padding: 8px 10px; font-size: 11.5px; color: var(--text-muted);">${escapeHtml(batchRaw)}</td>
+        <td style="padding: 8px 10px; font-weight: 700; color: var(--secondary);">
+          ${escapeHtml(exerciseRaw || examRaw)}
+          ${(exerciseRaw && examRaw && exerciseRaw !== examRaw) ? `<div style="font-size:10.5px; color:var(--text-muted); font-weight:600;">${escapeHtml(examRaw)}</div>` : ''}
+          ${ruleRaw ? `<div style="font-size:10.5px; color:#0284c7; font-weight:700;">${escapeHtml(ruleRaw)}</div>` : ''}
+        </td>
+        <td style="padding: 8px 10px; font-size: 11.5px; color: var(--text-muted); white-space: nowrap;" class="mono-num">${escapeHtml(dateStr)}</td>
+        <td style="padding: 8px 10px; font-weight: 800; color: var(--primary); white-space: nowrap;" class="mono-num">${escapeHtml(netSpd)} WPM</td>
+        <td style="padding: 8px 10px; color: var(--text-muted); white-space: nowrap;" class="mono-num">${escapeHtml(grossSpd)} WPM</td>
+        <td style="padding: 8px 10px; font-weight: 800; color: ${parseFloat(acc) >= 92 ? '#059669' : '#d97706'};" class="mono-num">${acc}%</td>
+        <td style="padding: 8px 10px; font-size: 11.5px; white-space: nowrap;" class="mono-num">${escapeHtml(errText)}</td>
+        <td style="padding: 8px 10px; font-weight: 800; color: var(--secondary);" class="mono-num">${escapeHtml(marks)}</td>
+        <td style="padding: 8px 10px;">
+          <span class="role-badge" style="background: ${isPassed ? 'rgba(16,185,129,0.14)' : 'rgba(239,68,68,0.14)'}; color: ${isPassed ? '#059669' : '#dc2626'}; border: 1px solid ${isPassed ? 'rgba(16,185,129,0.35)' : 'rgba(239,68,68,0.35)'};">${escapeHtml(status)}</span>
+        </td>
+        <td class="rp-no-print" style="padding: 8px 10px; text-align: right;">
+          <button type="button" class="btn btn-sm btn-secondary" style="padding: 4px 10px; font-size: 11px; font-weight: 800; white-space: nowrap; color: #0284c7; border-color: rgba(2,132,199,0.35);" onclick="openAdminLeaderboardRowResultSheet(${idx})">
+            <i class="fa-solid fa-file-invoice"></i> Scorecard
+          </button>
+        </td>
+      </tr>
+    `;
+  }).join('');
+
+  modal.innerHTML = `
+    <div style="width:100%; height:100%; background:var(--background); display:flex; flex-direction:column; overflow:hidden;">
+      <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; padding:10px 16px; background:var(--surface); border-bottom:1px solid var(--border); flex-shrink:0;">
+        <div style="display:flex; align-items:center; gap:10px; min-width:0;">
+          <span style="width:34px; height:34px; border-radius:10px; background:linear-gradient(135deg,#0284c7,#0f766e); color:#fff; display:inline-flex; align-items:center; justify-content:center; font-size:15px; flex-shrink:0;"><i class="fa-solid fa-table-list"></i></span>
+          <div style="min-width:0;">
+            <div style="font-weight:900; font-size:15px; color:var(--secondary); line-height:1.2;">Official Complete Result Sheet</div>
+            <div style="font-size:11.5px; color:var(--text-muted);">Date: <strong>${escapeHtml(dateVal)}</strong> • Category: <strong>${escapeHtml(catVal)}</strong> • Status: <strong>${escapeHtml(statusVal)}</strong> • ${filtered.length} Candidates</div>
+          </div>
+        </div>
+        <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+          <input type="text" class="form-control" placeholder="Search candidate, ID, batch, exercise…" oninput="filterAdminCompleteSheetRows(this.value)" style="width:230px; min-height:32px; padding:4px 10px; font-size:12px;">
+          <span id="admin-complete-sheet-visible-count" style="font-size:11.5px; font-weight:800; color:var(--text-muted);">${filtered.length} / ${filtered.length} shown</span>
+          <button type="button" class="btn btn-sm btn-primary" onclick="printAdminCompleteResultSheet()" style="min-height:32px; font-weight:800;"><i class="fa-solid fa-print"></i> Print / Save PDF</button>
+          <button type="button" class="btn btn-sm btn-secondary" onclick="exportAdminLeaderboardCSV()" style="min-height:32px; font-weight:800; color:#059669; border-color:rgba(16,185,129,0.4);"><i class="fa-solid fa-file-csv"></i> Export CSV</button>
+          <button type="button" class="btn btn-sm rp-exit-fs-btn" onclick="togglePortalFullscreen()" style="min-height:32px; font-weight:800;"><i class="fa-solid fa-expand"></i> Fullscreen</button>
+          <button type="button" class="btn btn-sm btn-danger" onclick="closeAdminCompleteResultSheet()" style="min-height:32px; font-weight:800;"><i class="fa-solid fa-xmark"></i> Close</button>
+        </div>
+      </div>
+
+      <div id="admin-complete-sheet-printable-area" style="flex:1; overflow:auto; padding:16px;">
+        <div style="display:flex; justify-content:space-between; align-items:flex-end; flex-wrap:wrap; gap:8px; margin-bottom:12px;">
+          <div>
+            <h2 style="margin:0; font-size:17px; font-weight:900; color:var(--secondary);">RP Skill &amp; Ranjan Pathshala — Complete Exam Result Sheet</h2>
+            <div style="font-size:11.5px; color:var(--text-muted);">Generated on ${escapeHtml(new Date().toLocaleString())} • Filter: ${escapeHtml(dateVal)} / ${escapeHtml(catVal)} / ${escapeHtml(statusVal)}</div>
+          </div>
+        </div>
+
+        <div class="kpi-grid" style="display:grid; grid-template-columns:repeat(auto-fit, minmax(140px, 1fr)); gap:10px; margin-bottom:14px;">
+          <div class="kpi-box" style="background:var(--surface); border:1px solid var(--border); border-radius:10px; padding:10px 12px;">
+            <div style="font-size:10.5px; font-weight:800; color:var(--text-muted); text-transform:uppercase;">Total Submissions</div>
+            <div style="font-size:19px; font-weight:900; color:var(--secondary);" class="mono-num">${filtered.length}</div>
+          </div>
+          <div class="kpi-box" style="background:var(--surface); border:1px solid rgba(16,185,129,0.3); border-radius:10px; padding:10px 12px;">
+            <div style="font-size:10.5px; font-weight:800; color:#059669; text-transform:uppercase;">Passed / Failed</div>
+            <div style="font-size:19px; font-weight:900; color:#059669;" class="mono-num">${passedCount} <span style="font-size:13px; color:#dc2626;">/ ${failedCount}</span></div>
+          </div>
+          <div class="kpi-box" style="background:var(--surface); border:1px solid var(--border); border-radius:10px; padding:10px 12px;">
+            <div style="font-size:10.5px; font-weight:800; color:var(--text-muted); text-transform:uppercase;">Pass Rate</div>
+            <div style="font-size:19px; font-weight:900; color:#0284c7;" class="mono-num">${passPct}%</div>
+          </div>
+          <div class="kpi-box" style="background:var(--surface); border:1px solid var(--border); border-radius:10px; padding:10px 12px;">
+            <div style="font-size:10.5px; font-weight:800; color:var(--text-muted); text-transform:uppercase;">Top Net Speed</div>
+            <div style="font-size:19px; font-weight:900; color:var(--primary);" class="mono-num">${topWpm} WPM</div>
+          </div>
+          <div class="kpi-box" style="background:var(--surface); border:1px solid var(--border); border-radius:10px; padding:10px 12px;">
+            <div style="font-size:10.5px; font-weight:800; color:var(--text-muted); text-transform:uppercase;">Top Marks</div>
+            <div style="font-size:19px; font-weight:900; color:#7c3aed;" class="mono-num">${escapeHtml(topMarks)}</div>
+          </div>
+          <div class="kpi-box" style="background:var(--surface); border:1px solid var(--border); border-radius:10px; padding:10px 12px;">
+            <div style="font-size:10.5px; font-weight:800; color:var(--text-muted); text-transform:uppercase;">Avg Accuracy</div>
+            <div style="font-size:19px; font-weight:900; color:#059669;" class="mono-num">${avgAcc}%</div>
+          </div>
+        </div>
+
+        <div class="table-container" style="background:var(--surface); border:1px solid var(--border); border-radius:12px; overflow:auto;">
+          <table style="width:100%; min-width:1040px; border-collapse:collapse; font-size:12.5px;">
+            <thead>
+              <tr style="background:var(--background); border-bottom:2px solid var(--border); text-align:left;">
+                <th style="padding:10px;">Rank</th>
+                <th style="padding:10px;">Candidate</th>
+                <th style="padding:10px;">Batch</th>
+                <th style="padding:10px;">Exercise / Exam &amp; Rule</th>
+                <th style="padding:10px;">Date</th>
+                <th style="padding:10px;">Net WPM</th>
+                <th style="padding:10px;">Gross WPM</th>
+                <th style="padding:10px;">Accuracy</th>
+                <th style="padding:10px;">Mistakes</th>
+                <th style="padding:10px;">Marks</th>
+                <th style="padding:10px;">Status</th>
+                <th class="rp-no-print" style="padding:10px; text-align:right;">Full Scorecard</th>
+              </tr>
+            </thead>
+            <tbody id="admin-complete-sheet-tbody">
+              ${rowsHtml}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  `;
+
+  modal.style.display = 'flex';
+  requestAnimationFrame(() => {
+    if (typeof window.hideInstantPortalActionLoader === 'function') window.hideInstantPortalActionLoader();
+  });
 }
 
 export function paginateAdminLeaderboard(direction) {
@@ -4741,9 +5043,14 @@ export function openAdminUserBatchManagerModal(userId) {
       modal.style.display = 'flex';
     }
 
-export function closeAdminUserBatchManagerModal() {
+export function closeAdminUserBatchManagerModal(_bypassUnsavedGuard = false) {
       const modal = document.getElementById('admin-user-batch-manager-modal');
-      if (modal) modal.style.display = 'none';
+      if (!modal) return;
+      if (!_bypassUnsavedGuard && typeof window.confirmDiscardUnsavedChanges === 'function') {
+        const ok = window.confirmDiscardUnsavedChanges(modal, () => closeAdminUserBatchManagerModal(true));
+        if (!ok) return;
+      }
+      modal.style.display = 'none';
     }
 
 export async function saveAdminUserBatchManagerModal() {
@@ -4783,7 +5090,8 @@ export async function saveAdminUserBatchManagerModal() {
         }
       });
 
-      closeAdminUserBatchManagerModal();
+      if (typeof window.markPortalScopeClean === 'function') window.markPortalScopeClean('#admin-user-batch-manager-modal', false);
+      closeAdminUserBatchManagerModal(true);
       populateAllBatchSelectDropdowns();
       renderAdminUsers();
       showToast(`✅ Updated batches & monitor roles for ${uName}.`);
@@ -4882,9 +5190,14 @@ export function openAdminEditUserModal(userId, focusPassword) {
       }
     }
 
-export function closeAdminEditUserModal() {
+export function closeAdminEditUserModal(_bypassUnsavedGuard = false) {
       const modal = document.getElementById('admin-edit-user-modal');
-      if (modal) modal.style.display = 'none';
+      if (!modal) return;
+      if (!_bypassUnsavedGuard && typeof window.confirmDiscardUnsavedChanges === 'function') {
+        const ok = window.confirmDiscardUnsavedChanges(modal, () => closeAdminEditUserModal(true));
+        if (!ok) return;
+      }
+      modal.style.display = 'none';
     }
 
 export function generateAdminUserTempPassword() {
@@ -4960,8 +5273,9 @@ export async function saveAdminEditedUserDetails() {
               };
             }
           }
+          if (typeof window.markPortalScopeClean === 'function') window.markPortalScopeClean('#admin-edit-user-modal', false);
           renderAdminUsers();
-          closeAdminEditUserModal();
+          closeAdminEditUserModal(true);
           showToast(res.message || '✅ User & Parent details updated successfully!');
         } else {
           showToast(res?.message || 'Failed to update user details.');
@@ -5130,9 +5444,14 @@ export function onAdminMemberScopeRadioChange() {
       });
     }
 
-export function closeAdminMemberAccessModal(reRenderUsers = true) {
+export function closeAdminMemberAccessModal(reRenderUsers = true, _bypassUnsavedGuard = false) {
       const modal = document.getElementById('admin-member-access-modal');
-      if (modal) modal.style.display = 'none';
+      if (!modal) return;
+      if (!_bypassUnsavedGuard && typeof window.confirmDiscardUnsavedChanges === 'function') {
+        const ok = window.confirmDiscardUnsavedChanges(modal, () => closeAdminMemberAccessModal(reRenderUsers, true));
+        if (!ok) return;
+      }
+      modal.style.display = 'none';
       if (reRenderUsers && typeof renderAdminUsers === 'function') renderAdminUsers();
     }
 
@@ -5237,7 +5556,8 @@ export async function saveAdminMemberAccessModal() {
               });
             }
           }
-          closeAdminMemberAccessModal(false);
+          if (typeof window.markPortalScopeClean === 'function') window.markPortalScopeClean('#admin-member-access-modal', false);
+          closeAdminMemberAccessModal(false, true);
           renderAdminUsers();
           if (typeof window.renderAdminFeesManager === 'function') {
             window.renderAdminFeesManager(true);
@@ -5514,9 +5834,22 @@ export async function saveSuperadminPermissionsModal() {
       const uploadTypesStr = uploadTypesArg === 'ALL' ? 'ALL' : (uploadTypesArg.join(',') || 'NONE');
       const uploadBatchesStr = uploadBatchesArg === 'ALL' ? 'ALL' : (uploadBatchesArg.join(',') || 'NONE');
 
-      document.getElementById('superadmin-permissions-modal').style.display = 'none';
+      if (typeof window.markPortalScopeClean === 'function') window.markPortalScopeClean('#superadmin-permissions-modal', false);
+      closeSuperadminPermissionsModal(true);
       await updateUserRole(userId, role, status, adminPermsStr, studentPermsStr, uploadTypesStr, uploadBatchesStr);
     }
+
+export function closeSuperadminPermissionsModal(_bypassUnsavedGuard = false) {
+      const modal = document.getElementById('superadmin-permissions-modal');
+      if (!modal) return;
+      if (!_bypassUnsavedGuard && typeof window.confirmDiscardUnsavedChanges === 'function') {
+        const ok = window.confirmDiscardUnsavedChanges(modal, () => closeSuperadminPermissionsModal(true));
+        if (!ok) return;
+      }
+      modal.style.display = 'none';
+    }
+
+window.closeSuperadminPermissionsModal = closeSuperadminPermissionsModal;
 
 export function paginateAdminUsers(direction) {
       let users = (portalState.adminData && Array.isArray(portalState.adminData.users)) ? portalState.adminData.users.map(normalizeUserRecord) : [];
@@ -5703,16 +6036,26 @@ export function renderAdminLogs() {
         ? window.formatCanonicalActivityActor(rawVal, rawRole || '')
         : String(rawVal || ''));
 
+      const fmtSafeLogTs = (raw) => {
+        if (!raw || raw === '-') return '-';
+        const s = String(raw).trim();
+        const d = new Date(s.replace(/^(\d{4}-\d{2}-\d{2})\s+(\d{2}:\d{2})/, '$1T$2'));
+        if (isNaN(d.getTime())) return s;
+        const dPart = d.toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' });
+        const tPart = d.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' });
+        return `${dPart}, ${tPart}`;
+      };
+
       paginatedLogs.forEach(l => {
         const tr = document.createElement('tr');
-        const tsDisplay = l.Timestamp ? new Date(l.Timestamp).toLocaleString() : '';
+        const tsDisplay = fmtSafeLogTs(l.Timestamp);
         const canonicalActor = normActor(l.UserName || '', l.UserRole || '');
         tr.innerHTML = `
           <td><code>${escapeHtml(l.LogID || '')}</code></td>
           <td><strong>${escapeHtml(canonicalActor)}</strong></td>
           <td><span class="subtab-badge">${escapeHtml(l.ActivityType || '')}</span></td>
           <td>${escapeHtml(l.Details || '')}</td>
-          <td>${escapeHtml(tsDisplay)}</td>
+          <td class="mono-num" style="white-space:nowrap;">${escapeHtml(tsDisplay)}</td>
         `;
         tbody.appendChild(tr);
       });
@@ -6036,9 +6379,10 @@ export function populateUploadCbtEvalRulesDropdown(selectedKey = '') {
           const r = portalState.allEvaluationRules[k] || {};
           const name = r.examDisplayName || k.replace(/^cbttest_?/, '').replace(/_/g, ' ') || k;
           const timerBadge = (r.cbtTimerMode === 'sectional') ? `Sectional Timer (${r.cbtPerSectionTiming || r.cbtDefaultSectionTime || 15}m/sec)` : `Full Timer (${r.timeLimit || 60}m)`;
+          const uiBadge = (String(r.cbtInterfaceMode || 'ssc').toLowerCase() === 'tcs') ? 'TCS iON UI' : 'SSC UI';
           const opt = document.createElement('option');
           opt.value = k;
-          opt.innerText = `${name} [ +${r.cbtCorrectMarks ?? 1} / -${r.cbtWrongMarks ?? 0.25} | Pass: ${r.cbtPassingMarks ?? r.passingMarks ?? 40} | ${r.cbtNumSections || 4} Sec × ${r.cbtQuestionsPerSection || 25} Qs | ${timerBadge} ]`;
+          opt.innerText = `${name} [ ${uiBadge} | +${r.cbtCorrectMarks ?? 1} / -${r.cbtWrongMarks ?? 0.25} | Pass: ${r.cbtPassingMarks ?? r.passingMarks ?? 40} | ${r.cbtNumSections || 4} Sec × ${r.cbtQuestionsPerSection || 25} Qs | ${timerBadge} ]`;
           sel.appendChild(opt);
         });
       }
@@ -6059,6 +6403,7 @@ export function previewUploadSelectedCbtEvalRule(ruleKey) {
         return;
       }
       const r = portalState.allEvaluationRules[ruleKey] || {};
+      const uiModeLabel = String(r.cbtInterfaceMode || 'ssc').toLowerCase() === 'tcs' ? 'TCS iON Exam Interface' : 'SSC Official Exam Interface';
       const secGroups = Array.isArray(r.cbtSectionGroups) ? r.cbtSectionGroups : [];
       const secSummary = secGroups.length > 0
         ? secGroups.map((g, i) => `<span style="display:inline-block; background:rgba(2,132,199,0.1); color:#0284c7; padding:2px 8px; border-radius:999px; font-weight:700; font-size:10.5px; margin:2px 4px 2px 0;">${i + 1}. ${g.displayName || g.sec1}${g.sec2 ? ` (Combined: ${g.sec1} + ${g.sec2})` : ''} • ${g.questionCount || r.cbtQuestionsPerSection || 25} Qs • ${g.timeMinutes || r.cbtPerSectionTiming || 15}m</span>`).join('')
@@ -6066,7 +6411,8 @@ export function previewUploadSelectedCbtEvalRule(ruleKey) {
 
       previewEl.innerHTML = `
         <div style="display: flex; flex-wrap: wrap; gap: 6px 14px; margin-bottom: 4px;">
-          <span><strong>Pattern:</strong> <span style="color:var(--primary); font-weight:800;">${r.examDisplayName || ruleKey}</span></span>
+          <span><strong>Pattern:</strong> <span style="color:var(--primary); font-weight:800;">${escapeHtml(r.examDisplayName || ruleKey)}</span></span>
+          <span><strong>Interface:</strong> <span style="color:#0284c7; font-weight:800;">${uiModeLabel}</span></span>
           <span><strong>Correct:</strong> <span style="color:#059669; font-weight:800;">+${r.cbtCorrectMarks ?? 1.0}</span></span>
           <span><strong>Wrong:</strong> <span style="color:#dc2626; font-weight:800;">-${r.cbtWrongMarks ?? 0.25}</span></span>
           <span><strong>Total Marks:</strong> ${r.totalMarks ?? 100}</span>
@@ -6560,6 +6906,22 @@ export async function handleAdminMaterialUpload() {
           }
         }
       }
+      const mergeTracksListEl = document.getElementById('adm-audio-merge-tracks-list');
+      const domMergedAudioTracks = mergeTracksListEl
+        ? Array.from(mergeTracksListEl.querySelectorAll('.adm-merge-audio-track-row'))
+            .map((row, idx) => {
+              const trUrl = String(row.querySelector('.adm-merge-track-url')?.value || '').trim();
+              if (!trUrl) return null;
+              const trTitle = String(row.querySelector('.adm-merge-track-title')?.value || '').trim() || `Part ${idx + 2}`;
+              const trStart = normalizeMediaClipTimeValue(row.querySelector('.adm-merge-track-start')?.value || '');
+              const trEnd = normalizeMediaClipTimeValue(row.querySelector('.adm-merge-track-end')?.value || '');
+              return { title: trTitle, url: trUrl, startTime: trStart, endTime: trEnd };
+            })
+            .filter(Boolean)
+        : [];
+      const mergedAudioTracksVal = domMergedAudioTracks.length > 0
+        ? domMergedAudioTracks
+        : (type.toLowerCase() === 'audio' && mergeTracksListEl ? [] : preservedMergedTracks);
       const origSnap = (editIdSnapshot && window.__rpEditingOriginalMaterial && String(window.__rpEditingOriginalMaterial.ID || window.__rpEditingOriginalMaterial.id || '').trim() === editIdSnapshot)
         ? window.__rpEditingOriginalMaterial
         : null;
@@ -6945,7 +7307,15 @@ export function editMaterialItem(id) {
       showToast(`Editing Material: ${item.Title || item.ID}`);
     }
 
-export function cancelEditingMaterial(silent = false) {
+export function cancelEditingMaterial(silent = false, _bypassUnsavedGuard = false) {
+      if (!silent && !_bypassUnsavedGuard && typeof window.confirmDiscardUnsavedChanges === 'function') {
+        const uploadCard = document.getElementById('admin-content-upload-card');
+        if (uploadCard) {
+          const ok = window.confirmDiscardUnsavedChanges(uploadCard, () => cancelEditingMaterial(silent, true));
+          if (!ok) return;
+        }
+      }
+      if (typeof window.markPortalScopeClean === 'function') window.markPortalScopeClean('#admin-content-upload-card', false);
       editingMaterialId = null;
       const typeSel = document.getElementById('adm-upload-type');
       if (typeSel) typeSel.selectedIndex = 0;
@@ -7100,8 +7470,11 @@ window.verifyAndBindCbtJsonLink = async function() {
         if (!rawText || !rawText.trim()) {
           throw new Error('The linked file is empty.');
         }
-        const parsedQuestions = parseCbtQuestionsPayload(rawText);
-        if (!Array.isArray(parsedQuestions) || parsedQuestions.length === 0) {
+        const parsedPayload = parseCbtQuestionsPayload(rawText);
+        const parsedQuestions = Array.isArray(parsedPayload)
+          ? parsedPayload
+          : (Array.isArray(parsedPayload && parsedPayload.questions) ? parsedPayload.questions : []);
+        if (parsedQuestions.length === 0) {
           throw new Error('No valid CBT questions found in the linked JSON file.');
         }
         if (urlField) {
@@ -7195,7 +7568,7 @@ window.bindHtml5MediaClipBounds = function(mediaEl, startSec, endSec, onClipComp
         const cur = Number(mediaEl.currentTime || 0);
         const needsSeek = mediaEl.readyState === 0 || cur < effStart - 0.25 || (hasEnd && cur >= safeEndSec - 0.05);
         if (needsSeek) {
-          if (cur < effStart - 0.25 && mediaEl.dataset.rpClipSeekMuted !== 'true') {
+          if (cur < effStart - 0.25 && mediaEl.dataset.rpClipSeekMuted !== 'true' && mediaEl.dataset.rpSeekMuted !== 'true') {
             mediaEl.dataset.rpPrevMuted = mediaEl.muted ? 'true' : 'false';
             mediaEl.muted = true;
             mediaEl.dataset.rpClipSeekMuted = 'true';
@@ -7206,7 +7579,9 @@ window.bindHtml5MediaClipBounds = function(mediaEl, startSec, endSec, onClipComp
             }
           } catch (e) {}
         } else if (mediaEl.dataset.rpClipSeekMuted === 'true' && cur >= effStart - 0.25) {
-          mediaEl.muted = mediaEl.dataset.rpPrevMuted === 'true';
+          if (mediaEl.dataset.rpSeekMuted !== 'true') {
+            mediaEl.muted = mediaEl.dataset.rpPrevMuted === 'true';
+          }
           delete mediaEl.dataset.rpClipSeekMuted;
           delete mediaEl.dataset.rpPrevMuted;
         }
@@ -7236,7 +7611,9 @@ window.bindHtml5MediaClipBounds = function(mediaEl, startSec, endSec, onClipComp
         if (mediaEl.dataset.rpClipSeekMuted === 'true') {
           const effStart = getEffectiveStart();
           if (Number(mediaEl.currentTime || 0) >= effStart - 0.35) {
-            mediaEl.muted = mediaEl.dataset.rpPrevMuted === 'true';
+            if (mediaEl.dataset.rpSeekMuted !== 'true') {
+              mediaEl.muted = mediaEl.dataset.rpPrevMuted === 'true';
+            }
             delete mediaEl.dataset.rpClipSeekMuted;
             delete mediaEl.dataset.rpPrevMuted;
           }
@@ -7251,7 +7628,9 @@ window.bindHtml5MediaClipBounds = function(mediaEl, startSec, endSec, onClipComp
             return;
           }
           if (mediaEl.dataset.rpClipSeekMuted === 'true' && Number(mediaEl.currentTime || 0) >= effStart - 0.25) {
-            mediaEl.muted = mediaEl.dataset.rpPrevMuted === 'true';
+            if (mediaEl.dataset.rpSeekMuted !== 'true') {
+              mediaEl.muted = mediaEl.dataset.rpPrevMuted === 'true';
+            }
             delete mediaEl.dataset.rpClipSeekMuted;
             delete mediaEl.dataset.rpPrevMuted;
           }
@@ -7271,6 +7650,18 @@ window.bindHtml5MediaClipBounds = function(mediaEl, startSec, endSec, onClipComp
       };
       const onEnded = () => {
         if (!clipEndedTriggered) {
+          // If this was a partial word range whose stopTrackIdx is the current track, let word-range completion win instead of jumping to next track
+          const wpSt = mediaEl.id === 'stenoshala-dictation-audio' ? window.__rpWordPauseState : null;
+          const curIdx = Number(window.activeDictationTrackIndex || 0);
+          if (wpSt && wpSt.stopAtSec !== null && isFinite(wpSt.stopAtSec) && wpSt.stopTrackIdx !== undefined && curIdx >= Number(wpSt.stopTrackIdx)) {
+            clipEndedTriggered = true;
+            wpSt.pausedAtLimit = true;
+            if (typeof window.syncStenoshalaPlayPauseButtonUI === 'function') window.syncStenoshalaPlayPauseButtonUI(false);
+            if (typeof window.updateDictationWordPauseStatusUI === 'function') {
+              window.updateDictationWordPauseStatusUI(`⏸ Paused at Word ${wpSt.toWord || wpSt.targetWords || ''}`, true);
+            }
+            return;
+          }
           clipEndedTriggered = true;
           if (typeof onClipComplete === 'function') onClipComplete();
         }
@@ -7290,7 +7681,9 @@ window.bindHtml5MediaClipBounds = function(mediaEl, startSec, endSec, onClipComp
 
       mediaEl._cleanupClipBounds = () => {
         if (mediaEl.dataset.rpClipSeekMuted === 'true') {
-          mediaEl.muted = mediaEl.dataset.rpPrevMuted === 'true';
+          if (mediaEl.dataset.rpSeekMuted !== 'true') {
+            mediaEl.muted = mediaEl.dataset.rpPrevMuted === 'true';
+          }
           delete mediaEl.dataset.rpClipSeekMuted;
           delete mediaEl.dataset.rpPrevMuted;
         }
@@ -7806,6 +8199,13 @@ export function renderAdminMaterialsTable() {
           <th>ID</th><th>Type</th><th>Title / Master Passage</th><th>Subtab / Exam Name</th><th>Auto-Delete / Expiry</th><th>Access</th><th>Actions</th>
         </tr>`;
 
+      const fmtMatDate = (raw) => {
+        if (!raw || raw === '-') return '-';
+        const d = new Date(String(raw).trim().replace(/^(\d{4}-\d{2}-\d{2})\s+(\d{2}:\d{2})/, '$1T$2'));
+        if (isNaN(d.getTime())) return String(raw);
+        return d.toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' });
+      };
+
       paginatedList.forEach(m => {
         const mId = String(m.ID || '');
         const isChecked = selectedAdminMaterialIds.has(mId);
@@ -7817,10 +8217,9 @@ export function renderAdminMaterialsTable() {
         if (autoDeleteAtVal) {
           const d = new Date(autoDeleteAtVal);
           const isDue = !isNaN(d.getTime()) && Date.now() >= d.getTime();
-          scheduleLabel = `<span style="color:${isDue ? '#dc2626' : '#d97706'}; font-weight:700;">${isDue ? 'Due Now' : ('Auto-Del: ' + d.toLocaleDateString())}</span>`;
+          scheduleLabel = `<span style="color:${isDue ? '#dc2626' : '#d97706'}; font-weight:700; white-space:nowrap;">${isDue ? 'Due Now' : ('Auto-Del: ' + fmtMatDate(autoDeleteAtVal))}</span>`;
         } else if (expireAtVal) {
-          const d = new Date(expireAtVal);
-          scheduleLabel = `<span style="color:#64748b; font-weight:600;">Expires: ${isNaN(d.getTime()) ? expireAtVal : d.toLocaleDateString()}</span>`;
+          scheduleLabel = `<span style="color:#64748b; font-weight:600; white-space:nowrap;">Expires: ${escapeHtml(fmtMatDate(expireAtVal))}</span>`;
         }
 
         html += `<tr>
@@ -7829,7 +8228,7 @@ export function renderAdminMaterialsTable() {
           <td>${escapeHtml(m.Type || '-')}</td>
           <td>${escapeHtml(m.Title || '-')}</td>
           <td>${escapeHtml(m.Subtab || '-')}</td>
-          <td>${scheduleLabel}</td>
+          <td class="mono-num">${scheduleLabel}</td>
           <td>${escapeHtml(m.AccessLevel || 'user')}</td>
           <td>
             <div style="display:flex; gap:5px; flex-wrap:wrap;">
@@ -8343,30 +8742,41 @@ export function renderAdminBannersTable() {
         : (isBannerActive ? 'Active' : 'Disabled');
       const modeBadgeText = isSameMode ? 'Same for Both' : 'Different';
 
+      const fmtBannerDt = (raw) => {
+        if (!raw || raw === '-') return '-';
+        const d = new Date(String(raw).trim().replace(/^(\d{4}-\d{2}-\d{2})\s+(\d{2}:\d{2})/, '$1T$2'));
+        if (isNaN(d.getTime())) return String(raw);
+        return `${d.toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })}, ${d.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })}`;
+      };
+
       container.innerHTML = `
-        <div class="table-container" style="margin-top:10px;">
-        <table border="1" borderColor="var(--border)" cellpadding="8" style="width:100%; min-width:680px; border-collapse:collapse; font-size:12px;">
-          <tr style="background:var(--border);">
-            <th>Status</th><th>Mode</th><th>Start Time</th><th>Stop Time</th><th>Logged-In Banner</th><th>Logged-Out Banner</th><th>Actions</th>
-          </tr>
-          <tr>
-            <td>
-              <span style="color: ${isBannerActive ? '#16a34a' : '#dc2626'}; font-weight: 800;">
-                ${statusBadgeText}
-              </span>
-            </td>
-            <td><span style="font-weight: 800; color: var(--primary);">${modeBadgeText}</span></td>
-            <td>${banner.startTime || '-'}</td>
-            <td>${banner.stopTime || '-'}</td>
-            <td>${banner.text ? escapeHtml(String(banner.text)).replace(/\r?\n|\s*\|\|\s*/g, ' &nbsp;◆&nbsp; ') : '-'}</td>
-            <td>${isSameMode ? (banner.text ? escapeHtml(String(banner.text)).replace(/\r?\n|\s*\|\|\s*/g, ' &nbsp;◆&nbsp; ') : '-') : (banner.loggedOutText ? escapeHtml(String(banner.loggedOutText)).replace(/\r?\n|\s*\|\|\s*/g, ' &nbsp;◆&nbsp; ') : '-')}</td>
-            <td>
-              <div style="display:flex; gap:6px; flex-wrap:wrap;">
-                <button type="button" class="btn btn-secondary btn-sm" onclick="editActiveTopBanner()"><i class="fa-solid fa-pen-to-square"></i> Edit</button>
-                <button type="button" class="btn btn-danger btn-sm" onclick="deleteBannerItem('active')">Reset Banner</button>
-              </div>
-            </td>
-          </tr>
+        <div class="table-container" style="margin-top:10px; border:1px solid var(--border); border-radius:10px; overflow-x:auto;">
+        <table class="rp-admin-clean-table">
+          <thead>
+            <tr>
+              <th>Status</th><th>Mode</th><th>Start Time</th><th>Stop Time</th><th>Logged-In Banner</th><th>Logged-Out Banner</th><th>Actions</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td>
+                <span style="color: ${isBannerActive ? '#16a34a' : '#dc2626'}; font-weight: 800;">
+                  ${statusBadgeText}
+                </span>
+              </td>
+              <td><span style="font-weight: 800; color: var(--primary); white-space:nowrap;">${modeBadgeText}</span></td>
+              <td class="mono-num" style="white-space:nowrap;">${escapeHtml(fmtBannerDt(banner.startTime))}</td>
+              <td class="mono-num" style="white-space:nowrap;">${escapeHtml(fmtBannerDt(banner.stopTime))}</td>
+              <td style="min-width:170px;">${banner.text ? escapeHtml(String(banner.text)).replace(/\r?\n|\s*\|\|\s*/g, ' &nbsp;◆&nbsp; ') : '-'}</td>
+              <td style="min-width:170px;">${isSameMode ? (banner.text ? escapeHtml(String(banner.text)).replace(/\r?\n|\s*\|\|\s*/g, ' &nbsp;◆&nbsp; ') : '-') : (banner.loggedOutText ? escapeHtml(String(banner.loggedOutText)).replace(/\r?\n|\s*\|\|\s*/g, ' &nbsp;◆&nbsp; ') : '-')}</td>
+              <td>
+                <div style="display:flex; gap:6px; flex-wrap:nowrap;">
+                  <button type="button" class="btn btn-secondary btn-sm" onclick="editActiveTopBanner()"><i class="fa-solid fa-pen-to-square"></i> Edit</button>
+                  <button type="button" class="btn btn-danger btn-sm" onclick="deleteBannerItem('active')">Reset</button>
+                </div>
+              </td>
+            </tr>
+          </tbody>
         </table>
         </div>
       `;
@@ -8493,27 +8903,33 @@ export function renderAdminDateBannersTable() {
         return;
       }
 
-      let html = `<div class="table-container"><table border="1" borderColor="var(--border)" cellpadding="8" style="width:100%; min-width:520px; border-collapse:collapse; font-size:12px; background:var(--surface);">
-        <tr style="background:var(--border);">
-          <th>Target Date</th><th>Status</th><th>Banner Matter Text</th><th>Actions</th>
-        </tr>`;
+      let html = `<div class="table-container" style="border:1px solid var(--border); border-radius:10px; overflow-x:auto;"><table class="rp-admin-clean-table">
+        <thead>
+          <tr>
+            <th>Target Date</th><th>Status</th><th>Banner Matter Text</th><th>Actions</th>
+          </tr>
+        </thead><tbody>`;
       keys.forEach(k => {
         const entry = map[k];
         const isToday = k === todayIso;
         const safeKey = String(k).replace(/'/g, "\\'");
+        const parsedDate = /^\d{4}-\d{2}-\d{2}$/.test(k) ? new Date(`${k}T00:00:00`) : null;
+        const cleanDateLabel = (parsedDate && !isNaN(parsedDate.getTime()))
+          ? parsedDate.toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })
+          : k;
         html += `<tr>
-          <td><strong>${escapeHtml(k)}</strong> ${isToday ? '<span class="subtab-badge" style="background:#10b981; color:#fff;">TODAY</span>' : ''}</td>
-          <td><span style="color:${isToday ? '#16a34a' : 'var(--primary)'}; font-weight:800;">${isToday ? '🟢 Live Today' : '📅 Scheduled'}</span></td>
-          <td>${escapeHtml(entry.text || '-')}</td>
+          <td class="mono-num" style="white-space:nowrap;"><strong>${escapeHtml(cleanDateLabel)}</strong> ${isToday ? '<span class="subtab-badge" style="background:#10b981; color:#fff;">TODAY</span>' : ''}</td>
+          <td style="white-space:nowrap;"><span style="color:${isToday ? '#16a34a' : 'var(--primary)'}; font-weight:800;">${isToday ? '🟢 Live Today' : '📅 Scheduled'}</span></td>
+          <td style="min-width:190px;">${escapeHtml(entry.text || '-')}</td>
           <td>
-            <div style="display:flex; gap:6px; flex-wrap:wrap;">
+            <div style="display:flex; gap:6px; flex-wrap:nowrap;">
               <button type="button" class="btn btn-secondary btn-sm" onclick="editDateSpecificBanner('${safeKey}')"><i class="fa-solid fa-pen-to-square"></i> Edit</button>
               <button type="button" class="btn btn-danger btn-sm" onclick="deleteDateSpecificBanner('${safeKey}')">Delete</button>
             </div>
           </td>
         </tr>`;
       });
-      html += `</table></div>`;
+      html += `</tbody></table></div>`;
       container.innerHTML = html;
     }
 
@@ -9119,24 +9535,34 @@ export function renderAdminMaintenanceStatusTable() {
         : (cfg.windowState === 'scheduled_upcoming'
           ? `<span style="font-weight:800; color:#2563eb;">🗓️ SCHEDULED UPCOMING</span>`
           : `<span style="font-weight:800; color:#16a34a;">🟢 NORMAL (OFF)</span>`);
+      const fmtMaintWin = (raw) => {
+        if (!raw) return '';
+        const d = new Date(String(raw).trim().replace(/^(\d{4}-\d{2}-\d{2})\s+(\d{2}:\d{2})/, '$1T$2'));
+        if (isNaN(d.getTime())) return String(raw).replace('T', ' ');
+        return `${d.toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })}, ${d.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })}`;
+      };
       const windowLabel = (cfg.scheduledStart || cfg.scheduledEnd)
-        ? `${cfg.scheduledStart ? cfg.scheduledStart.replace('T', ' ') : 'Immediate'} → ${cfg.scheduledEnd ? cfg.scheduledEnd.replace('T', ' ') : 'Manual Exit'}`
+        ? `${cfg.scheduledStart ? fmtMaintWin(cfg.scheduledStart) : 'Immediate'} → ${cfg.scheduledEnd ? fmtMaintWin(cfg.scheduledEnd) : 'Manual Exit'}`
         : 'Manual Toggle Only';
 
       container.innerHTML = `
-        <div class="table-container">
-        <table border="1" borderColor="var(--border)" cellpadding="8" style="width:100%; min-width:640px; border-collapse:collapse; font-size:12px; background:var(--surface);">
-          <tr style="background:var(--border);">
-            <th>Status</th><th>Mode</th><th>Scheduled Window</th><th>Custom Message</th><th>Working Tabs</th><th>Under Maintenance</th>
-          </tr>
-          <tr>
-            <td>${statusBadge}</td>
-            <td><strong>${modeLabels[cfg.mode] || cfg.mode}</strong></td>
-            <td style="font-size:11.5px; font-weight:700; color:var(--secondary);">${escapeHtml(windowLabel)}</td>
-            <td style="max-width:240px;">${escapeHtml(cfg.message || '-')}</td>
-            <td style="color:#16a34a; font-weight:700;">${cfg.enabled ? (workingTabs.join(', ') || 'Admin Panel Only') : 'All Tabs Working'}</td>
-            <td style="color:#dc2626; font-weight:700;">${cfg.enabled ? (blockedTabs.join(', ') || 'None') : 'None'}</td>
-          </tr>
+        <div class="table-container" style="border:1px solid var(--border); border-radius:10px; overflow-x:auto;">
+        <table class="rp-admin-clean-table">
+          <thead>
+            <tr>
+              <th>Status</th><th>Mode</th><th>Scheduled Window</th><th>Custom Message</th><th>Working Tabs</th><th>Under Maintenance</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td style="white-space:nowrap;">${statusBadge}</td>
+              <td><strong>${modeLabels[cfg.mode] || cfg.mode}</strong></td>
+              <td class="mono-num" style="font-size:11.5px; font-weight:700; color:var(--secondary); white-space:nowrap;">${escapeHtml(windowLabel)}</td>
+              <td style="max-width:240px; min-width:160px;">${escapeHtml(cfg.message || '-')}</td>
+              <td style="color:#16a34a; font-weight:700; min-width:140px;">${cfg.enabled ? (workingTabs.join(', ') || 'Admin Panel Only') : 'All Tabs Working'}</td>
+              <td style="color:#dc2626; font-weight:700; min-width:140px;">${cfg.enabled ? (blockedTabs.join(', ') || 'None') : 'None'}</td>
+            </tr>
+          </tbody>
         </table>
         </div>
       `;
@@ -9964,9 +10390,27 @@ export function renderBannerPromoCardSelectionState() {
     }
   }
 
-window.toggleBannerPromoCardSelection = function (cardKey) {
+window.toggleBannerPromoCardSelection = function (cardKey, _bypassUnsavedGuard = false) {
     if (!['dashpromo', 'topbanner', 'maintenance'].includes(cardKey)) return;
     const wasSelected = bannerSelectedCards.has(cardKey);
+    if (!_bypassUnsavedGuard && typeof window.confirmDiscardUnsavedChanges === 'function') {
+      const panelMap = {
+        dashpromo: 'admin-banner-dashpromo-card',
+        topbanner: 'admin-banner-top-card',
+        maintenance: 'admin-banner-maintenance-card'
+      };
+      const dirtyPanelKey = Array.from(bannerSelectedCards).find((k) => {
+        if (!wasSelected && k === cardKey) return false;
+        const pEl = document.getElementById(panelMap[k]);
+        return pEl && pEl.style.display !== 'none' && typeof window.getDirtyScopesInside === 'function' && window.getDirtyScopesInside(pEl, true).length > 0;
+      });
+      if (dirtyPanelKey) {
+        const ok = window.confirmDiscardUnsavedChanges(document.getElementById(panelMap[dirtyPanelKey]), () => {
+          window.toggleBannerPromoCardSelection(cardKey, true);
+        });
+        if (!ok) return;
+      }
+    }
     // Single-select rule: only ONE card can be active at a time (or 0 when deselected)
     bannerSelectedCards.clear();
     if (!wasSelected) {
@@ -9980,8 +10424,15 @@ window.resetBannerPromoCardSelection = function () {
     renderBannerPromoCardSelectionState();
   };
 
-window.switchWordsSubtab = function (sub) {
+window.switchWordsSubtab = function (sub, _bypassUnsavedGuard = false) {
     const isReplies = sub === 'replies';
+    if (!_bypassUnsavedGuard && isReplies && typeof window.confirmDiscardUnsavedChanges === 'function') {
+      const dictCtrl = document.getElementById('words-subpanel-dict-controls');
+      if (dictCtrl) {
+        const ok = window.confirmDiscardUnsavedChanges(dictCtrl, () => window.switchWordsSubtab(sub, true));
+        if (!ok) return;
+      }
+    }
     const btnDict = document.getElementById('words-subtab-btn-dict');
     const btnRep = document.getElementById('words-subtab-btn-replies');
     const ctrlDict = document.getElementById('words-subpanel-dict-controls');
@@ -10439,3 +10890,233 @@ window.executeBulkAssignSelectedUsers = async function () {
     if (typeof window.renderAdminFeesManager === 'function') window.renderAdminFeesManager(true);
     safeNotify(`Assigned ${uids.length} selected user${uids.length === 1 ? '' : 's'} to "${targetBatch}"${batchExpiry ? ' (Valid until ' + batchExpiry + ')' : ''} & generated ₹0 manual invoices!`);
   };
+
+function setAdminSystemHealthStatus(htmlMessage, tone = 'info') {
+  const box = document.getElementById('admin-system-health-status');
+  if (!box) return;
+  const palettes = {
+    success: { bg: 'rgba(16,185,129,0.1)', border: 'rgba(16,185,129,0.35)', color: '#047857' },
+    error: { bg: 'rgba(239,68,68,0.1)', border: 'rgba(239,68,68,0.35)', color: '#b91c1c' },
+    info: { bg: 'rgba(2,132,199,0.1)', border: 'rgba(2,132,199,0.35)', color: '#0369a1' }
+  };
+  const p = palettes[tone] || palettes.info;
+  box.style.display = 'block';
+  box.style.background = p.bg;
+  box.style.border = `1px solid ${p.border}`;
+  box.style.color = p.color;
+  box.innerHTML = htmlMessage;
+}
+
+export async function runAdminCloudSpreadsheetBackup() {
+  if (typeof window.showInstantPortalActionLoader === 'function') {
+    window.showInstantPortalActionLoader('Creating Cloud Backup…', 'Copying master Google Sheets database safely into Google Drive');
+  }
+  try {
+    const res = await apiCall('createSpreadsheetBackup', {}, false);
+    if (res && res.success) {
+      const safeName = escapeHtml(res.backupName || 'Portal Backup');
+      const safeUrl = res.backupUrl ? rpSanitizeUrl(res.backupUrl) : '';
+      const linkHtml = safeUrl
+        ? ` <a href="${escapeHtml(safeUrl)}" target="_blank" rel="noopener noreferrer" style="text-decoration:underline; font-weight:900; color:inherit;">Open Backup File</a>`
+        : '';
+      setAdminSystemHealthStatus(`✅ Cloud Backup created: <strong>${safeName}</strong>.${linkHtml}`, 'success');
+      if (typeof showToast === 'function') showToast('✅ Cloud Spreadsheet backup created successfully!');
+    } else {
+      const msg = (res && res.message) || 'Could not create cloud backup.';
+      setAdminSystemHealthStatus(`⚠️ ${escapeHtml(msg)}`, 'error');
+      if (typeof showToast === 'function') showToast(msg, true);
+    }
+    return res;
+  } catch (err) {
+    const msg = 'Failed to create cloud backup.';
+    setAdminSystemHealthStatus(`⚠️ ${msg}`, 'error');
+    if (typeof showToast === 'function') showToast(msg, true);
+    return null;
+  } finally {
+    if (typeof window.hideInstantPortalActionLoader === 'function') window.hideInstantPortalActionLoader();
+  }
+}
+
+export async function runAdminTestHistoryArchival() {
+  if (typeof window.showInstantPortalActionLoader === 'function') {
+    window.showInstantPortalActionLoader('Archiving Old Test History…', 'Moving test attempts older than 90 days to archive sheet');
+  }
+  try {
+    const res = await apiCall('archiveOldTestHistoryRows', { daysThreshold: 90, olderThanDays: 90 }, false);
+    if (res && res.success) {
+      const msg = res.message || `Archived ${res.archivedCount || 0} old test history records.`;
+      setAdminSystemHealthStatus(`✅ ${escapeHtml(msg)}`, 'success');
+      if (typeof showToast === 'function') showToast(`✅ ${msg}`);
+    } else {
+      const msg = (res && res.message) || 'Could not archive old test history.';
+      setAdminSystemHealthStatus(`⚠️ ${escapeHtml(msg)}`, 'error');
+      if (typeof showToast === 'function') showToast(msg, true);
+    }
+    return res;
+  } catch (err) {
+    setAdminSystemHealthStatus('⚠️ Failed to archive test history rows.', 'error');
+    if (typeof showToast === 'function') showToast('Failed to archive test history rows.', true);
+    return null;
+  } finally {
+    if (typeof window.hideInstantPortalActionLoader === 'function') window.hideInstantPortalActionLoader();
+  }
+}
+
+export async function runAdminActivityLogArchival() {
+  if (typeof window.showInstantPortalActionLoader === 'function') {
+    window.showInstantPortalActionLoader('Archiving Activity Logs…', 'Compacting old portal activity logs into monthly archive');
+  }
+  try {
+    const res = await apiCall('archiveOldActivityLogs', { retentionDays: 90, keepRecentDays: 90 }, false);
+    if (res && res.success) {
+      const msg = res.message || `Archived ${res.archivedCount || 0} old activity log rows.`;
+      setAdminSystemHealthStatus(`✅ ${escapeHtml(msg)}`, 'success');
+      if (typeof showToast === 'function') showToast(`✅ ${msg}`);
+    } else {
+      const msg = (res && res.message) || 'Could not archive activity logs.';
+      setAdminSystemHealthStatus(`⚠️ ${escapeHtml(msg)}`, 'error');
+      if (typeof showToast === 'function') showToast(msg, true);
+    }
+    return res;
+  } catch (err) {
+    setAdminSystemHealthStatus('⚠️ Failed to archive activity logs.', 'error');
+    if (typeof showToast === 'function') showToast('Failed to archive activity logs.', true);
+    return null;
+  } finally {
+    if (typeof window.hideInstantPortalActionLoader === 'function') window.hideInstantPortalActionLoader();
+  }
+}
+
+export function toggleSystemAutomationManualDatetimeUI(task) {
+  const sel = document.getElementById(`auto-freq-${task}`);
+  const wrap = document.getElementById(`auto-manual-dt-wrap-${task}`);
+  const dateEl = document.getElementById(`auto-manual-date-${task}`);
+  const timeEl = document.getElementById(`auto-manual-time-${task}`);
+  if (!sel || !wrap) return;
+  const isManual = String(sel.value || '') === 'manual_datetime';
+  wrap.style.display = isManual ? 'flex' : 'none';
+  if (isManual) {
+    if (dateEl && !dateEl.value) {
+      const now = new Date();
+      dateEl.value = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+    }
+    if (timeEl && !timeEl.value) {
+      const soon = new Date(Date.now() + 15 * 60000);
+      timeEl.value = `${String(soon.getHours()).padStart(2, '0')}:${String(soon.getMinutes()).padStart(2, '0')}`;
+    }
+  }
+}
+window.toggleSystemAutomationManualDatetimeUI = toggleSystemAutomationManualDatetimeUI;
+
+function renderAdminAutomationBadges(automations) {
+  if (!automations || typeof automations !== 'object') return;
+  const freqLabels = {
+    off: 'Auto: OFF',
+    weekly: 'Auto: Weekly',
+    monthly: 'Auto: Monthly',
+    every_15m: 'Auto: Every 15m',
+    every_30m: 'Auto: Every 30m',
+    manual_datetime: 'Manual Scheduled'
+  };
+  ['cloudBackup', 'testHistoryArchival', 'activityLogArchival', 'liveTestReminders'].forEach((task) => {
+    const cfg = automations[task] || { enabled: false, frequency: 'off', manualDateTime: '' };
+    const isOn = Boolean(cfg.enabled && cfg.frequency && cfg.frequency !== 'off');
+    const badge = document.getElementById(`auto-status-${task}`);
+    const sel = document.getElementById(`auto-freq-${task}`);
+    const dateEl = document.getElementById(`auto-manual-date-${task}`);
+    const timeEl = document.getElementById(`auto-manual-time-${task}`);
+
+    if (badge) {
+      let badgeTxt = isOn ? (freqLabels[cfg.frequency] || 'Auto: ON') : 'Auto: OFF';
+      if (isOn && cfg.frequency === 'manual_datetime' && cfg.manualDateTime) {
+        const d = new Date(String(cfg.manualDateTime));
+        if (!isNaN(d.getTime())) {
+          badgeTxt = `Run: ${d.toLocaleDateString('en-IN', { day: '2-digit', month: 'short' })} ${d.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })}`;
+        }
+      }
+      badge.textContent = badgeTxt;
+      badge.style.background = isOn ? 'rgba(16,185,129,0.16)' : 'rgba(148,163,184,0.18)';
+      badge.style.color = isOn ? '#047857' : 'var(--text-muted)';
+    }
+    if (sel) {
+      sel.value = isOn ? (cfg.frequency || 'monthly') : 'off';
+    }
+    if (cfg.manualDateTime && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(String(cfg.manualDateTime))) {
+      const [dPart, tPart] = String(cfg.manualDateTime).split('T');
+      if (dateEl) dateEl.value = dPart;
+      if (timeEl) timeEl.value = (tPart || '').slice(0, 5);
+    }
+    toggleSystemAutomationManualDatetimeUI(task);
+  });
+}
+
+export async function loadAdminSystemAutomationStatus(silent = false) {
+  if (!silent && typeof window.showInstantPortalActionLoader === 'function') {
+    window.showInstantPortalActionLoader('Checking Auto-Schedule Status…', 'Reading active Google Apps Script schedules');
+  }
+  try {
+    const res = await apiCall('getSystemAutomationStatus', {}, Boolean(silent));
+    if (res && res.success && res.automations) {
+      renderAdminAutomationBadges(res.automations);
+      if (!silent) {
+        setAdminSystemHealthStatus('✅ Synced live Auto-Schedule status from server.', 'info');
+      }
+    } else if (!silent) {
+      setAdminSystemHealthStatus(`⚠️ ${escapeHtml((res && res.message) || 'Could not load auto-schedule status.')}`, 'error');
+    }
+    return res;
+  } catch (_err) {
+    if (!silent) setAdminSystemHealthStatus('⚠️ Failed to check auto-schedule status.', 'error');
+    return null;
+  } finally {
+    if (!silent && typeof window.hideInstantPortalActionLoader === 'function') window.hideInstantPortalActionLoader();
+  }
+}
+
+export async function saveAdminSystemAutomationSelect(task) {
+  const sel = document.getElementById(`auto-freq-${task}`);
+  const frequency = sel ? String(sel.value || 'off') : 'off';
+  const enabled = frequency !== 'off';
+  let manualDateTime = '';
+  let manualDateTimeIso = '';
+  if (frequency === 'manual_datetime') {
+    const dVal = document.getElementById(`auto-manual-date-${task}`)?.value?.trim() || '';
+    const tVal = document.getElementById(`auto-manual-time-${task}`)?.value?.trim() || '';
+    if (!dVal || !tVal) {
+      showToast('⚠️ Please choose both Date and Time for manual scheduling.', 'error');
+      return null;
+    }
+    manualDateTime = `${dVal}T${tVal}`;
+    const parsedDt = new Date(manualDateTime);
+    if (isNaN(parsedDt.getTime()) || parsedDt.getTime() <= Date.now() + 30000) {
+      showToast('⚠️ Please choose a future Date & Time (at least 1 minute ahead).', 'error');
+      return null;
+    }
+    manualDateTimeIso = parsedDt.toISOString();
+  }
+  if (typeof window.showInstantPortalActionLoader === 'function') {
+    window.showInstantPortalActionLoader('Updating Auto-Schedule…', enabled ? 'Installing automatic Apps Script schedule' : 'Disabling automatic schedule');
+  }
+  try {
+    const res = await apiCall('configureSystemAutomationTriggers', { task, enabled, frequency, manualDateTime, manualDateTimeIso }, false);
+    if (res && res.success) {
+      if (res.automations) renderAdminAutomationBadges(res.automations);
+      const msg = res.message || 'Auto-schedule updated successfully.';
+      setAdminSystemHealthStatus(`✅ ${escapeHtml(msg)}`, 'success');
+      if (typeof showToast === 'function') showToast(`✅ ${msg}`);
+    } else {
+      const msg = (res && res.message) || 'Could not update auto-schedule.';
+      setAdminSystemHealthStatus(`⚠️ ${escapeHtml(msg)}`, 'error');
+      if (typeof showToast === 'function') showToast(msg, true);
+    }
+    return res;
+  } catch (_err) {
+    setAdminSystemHealthStatus('⚠️ Failed to update auto-schedule.', 'error');
+    if (typeof showToast === 'function') showToast('Failed to update auto-schedule.', true);
+    return null;
+  } finally {
+    if (typeof window.hideInstantPortalActionLoader === 'function') window.hideInstantPortalActionLoader();
+  }
+}
+
+

@@ -8,6 +8,7 @@ import { portalState } from '../core/state.ts';
 import { apiCall, showToast, syncUserCloudStateToBackend } from './apiAndCore.js';
 import { configureActiveTestModalChrome } from './mediaAndDictation.js';
 import { startTestTimer, updateLiveTypingStatusBar } from './typingAndEvaluation.js';
+import { formatLocalDate } from '../utils/formatting.ts';
 
 const getActiveViewName = () => (typeof window.currentActiveViewName === 'string' && window.currentActiveViewName ? window.currentActiveViewName : (portalState.activeTab || ''));
 
@@ -2182,7 +2183,6 @@ window.launchWeakOutlinesCustomDrill = function() {
         startTestTimer(0);
         const inputBox = document.getElementById('test-user-input');
         if (inputBox) setTimeout(() => inputBox.focus(), 60);
-        if (typeof showToast === 'function') showToast('⚡ Launched Custom Weak-Word Mastery Drill!');
     };
 
 export const STUDY_PLANNER_STORAGE_KEY = 'rp_skill_weekly_study_planner_v1';
@@ -2644,12 +2644,6 @@ export function getActiveDictationAudioElement() {
             || document.querySelector('#active-test-modal audio')
             || document.querySelector('#view-audio audio')
             || document.querySelector('#view-audiodictation audio');
-    }
-
-export function formatSecMMSS(sec) {
-        if (sec === null || sec === undefined || isNaN(sec)) return '--:--';
-        const s = Math.max(0, Math.floor(sec));
-        return String(Math.floor(s / 60)).padStart(2, '0') + ':' + String(s % 60).padStart(2, '0');
     }
 
 window.rewindAudioDictationByPedal = function(seconds) {

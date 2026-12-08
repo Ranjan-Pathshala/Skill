@@ -218,9 +218,9 @@ var WRITE_ACTIONS = {
   'dispatchLiveTestAutoReminder': true,
   'publishLiveTestRankList': true,
   'saveWeeklyErrorTrend': true,
-  'runTabularSheetMigration': true,
   'sendScorecardPdf': true,
-  'sendAccountLifecycleEmail': true
+  'configureSystemAutomationTriggers': true,
+  'saveLiveRankAutoConfig': true
 };
 
 function doPost(e) {
@@ -332,8 +332,10 @@ function dispatchPortalAction(action, payload) {
       'setupMonthlyActivityArchivalTrigger': true,
       'renameInstituteBatch': true,
       'dispatchLiveTestAutoReminder': true,
-      'runTabularSheetMigration': true,
-      'sendAccountLifecycleEmail': true
+      'getSystemAutomationStatus': true,
+      'configureSystemAutomationTriggers': true,
+      'publishLiveTestRankList': true,
+      'saveLiveRankAutoConfig': true
     };
     var SELF_SCOPED_USER_ACTIONS = {
       'updateProfile': true,
@@ -563,9 +565,6 @@ function dispatchPortalAction(action, payload) {
       case 'getWeeklyErrorTrend':
         response = handleGetWeeklyErrorTrend(payload);
         break;
-      case 'runTabularSheetMigration':
-        response = handleRunTabularSheetMigration(payload);
-        break;
       case 'updateMaintenanceSettings':
         response = handleUpdateMaintenanceSettings(payload);
         break;
@@ -609,9 +608,6 @@ function dispatchPortalAction(action, payload) {
       case 'verifyWhatsAppOtp':
         response = handleVerifyWhatsAppOtp(payload);
         break;
-      case 'saveUserEngagementSession':
-        response = handleSaveUserEngagementSession(payload);
-        break;
       case 'syncUserCloudState':
         response = handleSyncUserCloudState(payload);
         break;
@@ -639,9 +635,6 @@ function dispatchPortalAction(action, payload) {
       case 'getFeeInstallmentLedger':
         response = handleGetFeeInstallmentLedger(payload);
         break;
-      case 'recordGranularAuditDiff':
-        response = handleRecordGranularAuditDiff(payload);
-        break;
       case 'getGranularAuditDiffs':
         response = handleGetGranularAuditDiffs(payload);
         break;
@@ -654,11 +647,11 @@ function dispatchPortalAction(action, payload) {
       case 'sendScorecardPdf':
         response = handleSendScorecardPdf(payload);
         break;
-      case 'sendAccountLifecycleEmail':
-        response = handleSendAccountLifecycleEmail(payload);
-        break;
       case 'saveTelegramWebhookConfig':
         response = handleSaveTelegramWebhookConfig(payload);
+        break;
+      case 'saveLiveRankAutoConfig':
+        response = handleSaveLiveRankAutoConfig(payload);
         break;
       case 'saveFranchiseBranches':
         response = handleSaveFranchiseBranches(payload);
@@ -764,6 +757,12 @@ function dispatchPortalAction(action, payload) {
         break;
       case 'setupMonthlyActivityArchivalTrigger':
         response = handleSetupMonthlyActivityArchivalTrigger(payload);
+        break;
+      case 'getSystemAutomationStatus':
+        response = handleGetSystemAutomationStatus(payload);
+        break;
+      case 'configureSystemAutomationTriggers':
+        response = handleConfigureSystemAutomationTriggers(payload);
         break;
       case 'sendCommunityJoinInvites':
         response = handleSendCommunityJoinInvites(payload);
@@ -1124,14 +1123,16 @@ function parseTelegramConfigSettings(settingsData) {
     var k = String(rows[s].Key || '').toUpperCase().trim();
     var v = rows[s].Value;
     if (k === 'TELEGRAM_CHANNEL_LINK' || k === 'TELEGRAM_CHAT_ID' || k === 'TELEGRAM_ENABLED' ||
-        k === 'TELEGRAM_AUTO_SEND' || k === 'TELEGRAM_AUTO_PING_HOMEWORK' ||
+        k === 'TELEGRAM_AUTO_SEND' || k === 'TELEGRAM_AUTO_TIME' ||
+        k === 'EMAIL_AUTO_SEND_ENABLED' || k === 'EMAIL_AUTO_TIME' ||
+        k === 'TELEGRAM_AUTO_PING_HOMEWORK' ||
         k === 'TELEGRAM_AUTO_PING_LIVETESTS' || k === 'TELEGRAM_UPDATED_AT') {
       kv[k] = v;
     } else if (k === 'TELEGRAM_WEBHOOK_CONFIG_JSON' && v && v !== '-') {
       legacyCfg = parseReadableSheetData(v, {}) || {};
     }
   }
-  var hasScalar = kv.hasOwnProperty('TELEGRAM_CHANNEL_LINK') || kv.hasOwnProperty('TELEGRAM_CHAT_ID') || kv.hasOwnProperty('TELEGRAM_ENABLED');
+  var hasScalar = kv.hasOwnProperty('TELEGRAM_CHANNEL_LINK') || kv.hasOwnProperty('TELEGRAM_CHAT_ID') || kv.hasOwnProperty('TELEGRAM_ENABLED') || kv.hasOwnProperty('TELEGRAM_AUTO_TIME') || kv.hasOwnProperty('EMAIL_AUTO_SEND_ENABLED') || kv.hasOwnProperty('EMAIL_AUTO_TIME');
   var rawCfg = legacyCfg || {};
   var secureTok = getSecureTelegramBotToken();
   if (!secureTok && rawCfg && rawCfg.botToken) {
@@ -1165,6 +1166,9 @@ function parseTelegramConfigSettings(settingsData) {
     batchChannels: batchChannels,
     enabled: hasScalar ? toBoolScalar(kv.TELEGRAM_ENABLED, hasTarget) : (rawCfg.enabled !== undefined ? Boolean(rawCfg.enabled) : hasTarget),
     autoSendEnabled: hasScalar ? toBoolScalar(kv.TELEGRAM_AUTO_SEND, true) : (rawCfg.autoSendEnabled !== undefined ? Boolean(rawCfg.autoSendEnabled) : true),
+    telegramAutoTime: cleanScalar(kv.TELEGRAM_AUTO_TIME) || String(rawCfg.telegramAutoTime || ''),
+    emailAutoSendEnabled: kv.hasOwnProperty('EMAIL_AUTO_SEND_ENABLED') ? toBoolScalar(kv.EMAIL_AUTO_SEND_ENABLED, true) : (rawCfg.emailAutoSendEnabled !== undefined ? Boolean(rawCfg.emailAutoSendEnabled) : true),
+    emailAutoTime: cleanScalar(kv.EMAIL_AUTO_TIME) || String(rawCfg.emailAutoTime || ''),
     autoPingHomework: hasScalar ? toBoolScalar(kv.TELEGRAM_AUTO_PING_HOMEWORK, true) : (rawCfg.autoPingHomework !== undefined ? Boolean(rawCfg.autoPingHomework) : true),
     autoPingLiveTests: hasScalar ? toBoolScalar(kv.TELEGRAM_AUTO_PING_LIVETESTS, true) : (rawCfg.autoPingLiveTests !== undefined ? Boolean(rawCfg.autoPingLiveTests) : true),
     updatedAt: hasScalar ? cleanScalar(kv.TELEGRAM_UPDATED_AT) : String(rawCfg.updatedAt || '')
@@ -1593,7 +1597,7 @@ var SHEET_SCHEMAS = {
   ],
   'SHORTHAND_ANNOTATIONS': [
     'PadKey', 'PadID', 'TestID', 'StudentID', 'ReviewerID', 'ReviewerName', 'ReviewerRole',
-    'OverlayUrl', 'Remarks', 'StrokesCount', 'AnnotationSummary', 'UpdatedAt'
+    'OverlayUrl', 'Remarks', 'StrokesCount', 'AnnotationSummary', 'UpdatedAt', 'StrokesJson'
   ],
   'MATERIALS': [
     'ID', 'Type', 'Subtab', 'Category', 'Title', 'ContentOrUrl', 'ThumbnailUrl', 'LogoUrl',
@@ -3734,21 +3738,112 @@ function parseDashboardCustomBannerSettings(settingsData) {
   return dashBanner;
 }
 
+// Role-based recipient lookup & greeting tagger (Hello Superadmin / Admin / Batch Monitor / User + Name)
+function resolveEmailRecipientRoleProfile_(toEmail, fallbackName, explicitRole) {
+  var cleanEmail = String(toEmail || '').toLowerCase().trim();
+  var resolvedName = String(fallbackName || '').trim();
+  var resolvedRole = String(explicitRole || '').toLowerCase().trim();
+  var matchedUserId = '';
+
+  if (cleanEmail) {
+    try {
+      var usersList = getSheetData('USERS');
+      for (var i = 0; i < usersList.length; i++) {
+        var u = usersList[i];
+        if (!u) continue;
+        var uEm = String(u.Email || '').toLowerCase().trim();
+        if (uEm === cleanEmail) {
+          matchedUserId = String(u.UserID || '').trim();
+          var sheetName = String(u.Name || '').trim();
+          if (sheetName && sheetName !== '-') resolvedName = sheetName;
+          if (!resolvedRole) {
+            resolvedRole = String(u.Role || 'user').toLowerCase().trim();
+          }
+          break;
+        }
+      }
+    } catch (_uLookupErr) {}
+
+    if (resolvedRole !== 'superadmin' && resolvedRole !== 'admin' && resolvedRole !== 'batch_monitor' && matchedUserId) {
+      try {
+        var settingsArr = getSheetData('SETTINGS');
+        var monMap = parseBatchMonitorsSettings(settingsArr);
+        for (var bk in monMap) {
+          if (!monMap.hasOwnProperty(bk)) continue;
+          var mList = normalizeBatchMonitorsEntry(monMap[bk]);
+          for (var mi = 0; mi < mList.length; mi++) {
+            if (mList[mi] && String(mList[mi].userId || '').trim() === matchedUserId) {
+              resolvedRole = 'batch_monitor';
+              break;
+            }
+          }
+          if (resolvedRole === 'batch_monitor') break;
+        }
+      } catch (_mLookupErr) {}
+    }
+  }
+
+  var roleLabel = 'User';
+  var badgeBg = '#059669';
+  if (resolvedRole === 'superadmin') {
+    roleLabel = 'Superadmin';
+    badgeBg = '#7c3aed';
+  } else if (resolvedRole === 'admin') {
+    roleLabel = 'Admin';
+    badgeBg = '#2563eb';
+  } else if (resolvedRole === 'batch_monitor' || resolvedRole === 'monitor') {
+    roleLabel = 'Batch Monitor';
+    badgeBg = '#d97706';
+  }
+  if (!resolvedName || resolvedName === '-') {
+    resolvedName = roleLabel === 'User' ? 'Student' : roleLabel;
+  }
+  return {
+    roleKey: resolvedRole || 'user',
+    roleLabel: roleLabel,
+    badgeBg: badgeBg,
+    name: resolvedName
+  };
+}
+
+function buildRoleTaggedGreetingParts_(toEmail, fallbackName, explicitRole) {
+  var prof = resolveEmailRecipientRoleProfile_(toEmail, fallbackName, explicitRole);
+  var safeLabel = escapeTelegramHtml(prof.roleLabel);
+  var safeName = escapeTelegramHtml(prof.name);
+  var plainLine = 'Hello ' + prof.roleLabel + ' ' + prof.name + ',';
+  var htmlBanner = '<div style="margin:0 0 12px 0;padding:9px 13px;border-radius:8px;background:#f8fafc;border:1px solid #e2e8f0;border-left:4px solid ' + prof.badgeBg + ';font-family:Arial,Helvetica,sans-serif;font-size:13.5px;color:#0f172a;">'
+    + '<span style="display:inline-block;padding:2px 9px;border-radius:999px;background:' + prof.badgeBg + ';color:#ffffff;font-size:11px;font-weight:800;letter-spacing:0.3px;margin-right:8px;">Hello ' + safeLabel + '</span>'
+    + '<strong>Hello ' + safeLabel + ' ' + safeName + ',</strong>'
+    + '</div>';
+  return {
+    profile: prof,
+    plainLine: plainLine,
+    htmlBanner: htmlBanner
+  };
+}
+
 // Helper to send formatted transactional emails for Sign Up, Forget Password, and Profile Update
-function sendPortalEmailNotification(toEmail, subject, plainBody, htmlBody) {
+function sendPortalEmailNotification(toEmail, subject, plainBody, htmlBody, fallbackNameOpt, explicitRoleOpt) {
   var cleanEmail = String(toEmail || '').toLowerCase().trim();
   if (!cleanEmail || cleanEmail.indexOf('@') === -1) return false;
+  var greet = buildRoleTaggedGreetingParts_(cleanEmail, fallbackNameOpt || '', explicitRoleOpt || '');
+  var finalPlain = String(plainBody || '');
+  if (finalPlain.indexOf(greet.plainLine) === -1) {
+    finalPlain = greet.plainLine + '\n\n' + finalPlain;
+  }
+  var baseHtml = htmlBody || String(plainBody || '').replace(/\n/g, '<br>');
+  var finalHtml = greet.htmlBanner + baseHtml;
   try {
     MailApp.sendEmail({
       to: cleanEmail,
       subject: subject,
-      body: plainBody,
-      htmlBody: htmlBody || plainBody.replace(/\n/g, '<br>')
+      body: finalPlain,
+      htmlBody: finalHtml
     });
     return true;
   } catch (err) {
     try {
-      MailApp.sendEmail(cleanEmail, subject, plainBody);
+      MailApp.sendEmail(cleanEmail, subject, finalPlain);
       return true;
     } catch (e2) {
       return false;
@@ -4833,13 +4928,53 @@ function handleGetDashboardData(payload) {
   var lightRecentHistory = allHistory.slice(-1000).map(projectLightweightHistoryRow);
   var dailyGoalForUser = requestUserId ? (handleGetDailyGoalProgress({ userId: requestUserId }).goal || null) : null;
   var autoWeeklyReportAll = true;
+  var autoWeeklyReportTime = '18:00';
+  var autoWeeklyReportTgEnabled = true;
+  var autoWeeklyReportTgTime = '18:15';
+  var dailyDigestTime = '23:50';
+  var dailyDigestEmailTime = '23:55';
+  var dailyDigestChannel = 'both';
+  var dailyDigestTgEnabled = null;
+  var dailyDigestEmailEnabled = null;
+  var liveRankTgEnabled = true;
+  var liveRankEmailEnabled = true;
+  var liveRankTgTime = '';
+  var liveRankEmailTime = '';
   for (var swi = 0; swi < settings.length; swi++) {
-    if (String(settings[swi].Key || '').toUpperCase().trim() === 'AUTO_WEEKLY_REPORT_TO_ALL') {
-      var sv = String(settings[swi].Value || '').toLowerCase().trim();
-      autoWeeklyReportAll = !(sv === 'false' || sv === 'no' || sv === '0');
-      break;
+    var swKey = String(settings[swi].Key || '').toUpperCase().trim();
+    var swVal = String(settings[swi].Value || '').trim();
+    var swLow = swVal.toLowerCase();
+    var isFalseSw = (swLow === 'false' || swLow === 'no' || swLow === '0');
+    if (swKey === 'AUTO_WEEKLY_REPORT_TO_ALL') {
+      autoWeeklyReportAll = !isFalseSw;
+    } else if (swKey === 'AUTO_WEEKLY_REPORT_TIME' && /^\d{2}:\d{2}$/.test(swVal)) {
+      autoWeeklyReportTime = swVal;
+    } else if (swKey === 'AUTO_WEEKLY_REPORT_TELEGRAM') {
+      autoWeeklyReportTgEnabled = !isFalseSw;
+    } else if (swKey === 'AUTO_WEEKLY_REPORT_TG_TIME' && /^\d{2}:\d{2}$/.test(swVal)) {
+      autoWeeklyReportTgTime = swVal;
+    } else if ((swKey === 'DAILY_DIGEST_TIME' || swKey === 'DAILY_DIGEST_TG_TIME') && /^\d{2}:\d{2}$/.test(swVal)) {
+      dailyDigestTime = swVal;
+    } else if (swKey === 'DAILY_DIGEST_EMAIL_TIME' && /^\d{2}:\d{2}$/.test(swVal)) {
+      dailyDigestEmailTime = swVal;
+    } else if (swKey === 'DAILY_DIGEST_CHANNEL' && (swVal === 'both' || swVal === 'telegram' || swVal === 'email')) {
+      dailyDigestChannel = swVal;
+    } else if (swKey === 'DAILY_DIGEST_TG_ENABLED') {
+      dailyDigestTgEnabled = !isFalseSw;
+    } else if (swKey === 'DAILY_DIGEST_EMAIL_ENABLED') {
+      dailyDigestEmailEnabled = !isFalseSw;
+    } else if (swKey === 'AUTO_SEND_LIVETEST_RANK_TELEGRAM') {
+      liveRankTgEnabled = !isFalseSw;
+    } else if (swKey === 'AUTO_SEND_LIVETEST_RANK_EMAIL') {
+      liveRankEmailEnabled = !isFalseSw;
+    } else if (swKey === 'LIVETEST_RANK_TELEGRAM_TIME' && /^\d{2}:\d{2}$/.test(swVal)) {
+      liveRankTgTime = swVal;
+    } else if (swKey === 'LIVETEST_RANK_EMAIL_TIME' && /^\d{2}:\d{2}$/.test(swVal)) {
+      liveRankEmailTime = swVal;
     }
   }
+  if (dailyDigestTgEnabled === null) dailyDigestTgEnabled = (dailyDigestChannel !== 'email');
+  if (dailyDigestEmailEnabled === null) dailyDigestEmailEnabled = (dailyDigestChannel !== 'telegram');
 
   var totalVisitsCount = getFastTotalVisitsCount();
   var banner = parseBannerSettings(settings);
@@ -4977,6 +5112,27 @@ function handleGetDashboardData(payload) {
     userHistory: userHistory,
     dailyGoal: dailyGoalForUser,
     autoWeeklyReportAll: autoWeeklyReportAll,
+    autoWeeklyReportTime: autoWeeklyReportTime,
+    weeklyAutoConfig: {
+      emailEnabled: autoWeeklyReportAll,
+      emailTime: autoWeeklyReportTime,
+      telegramEnabled: autoWeeklyReportTgEnabled,
+      telegramTime: autoWeeklyReportTgTime
+    },
+    dailyDigestTime: dailyDigestTime,
+    dailyDigestChannel: dailyDigestChannel,
+    dailyAutoConfig: {
+      telegramEnabled: dailyDigestTgEnabled,
+      telegramTime: dailyDigestTime,
+      emailEnabled: dailyDigestEmailEnabled,
+      emailTime: dailyDigestEmailTime
+    },
+    liveRankAutoConfig: {
+      telegramEnabled: liveRankTgEnabled,
+      telegramTime: liveRankTgTime,
+      emailEnabled: liveRankEmailEnabled,
+      emailTime: liveRankEmailTime
+    },
     userCloudState: userCloudState,
     currentUserBatchStatus: currentUserBatchStatus,
     users: batchStudentRoster,
@@ -5012,15 +5168,30 @@ function handleGetDashboardData(payload) {
     telegramConfig: telegramConfig,
     weeklyErrorTrend: (function() {
       try {
-        if (!targetUserId || String(targetUserId).toUpperCase() === 'GUEST') return null;
-        var trendRes = handleGetWeeklyErrorTrend({ userId: targetUserId, includeOverall: true });
-        return (trendRes && trendRes.weeklyErrorTrend) ? trendRes.weeklyErrorTrend : null;
+        if (!requestUserId || String(requestUserId).toUpperCase() === 'GUEST') return null;
+        if (!payload._cachedWeeklyTrend) {
+          payload._cachedWeeklyTrend = handleGetWeeklyErrorTrend({
+            userId: requestUserId,
+            _verifiedUserId: requestUserId,
+            _verifiedRole: verifiedRole,
+            includeOverall: true
+          });
+        }
+        return (payload._cachedWeeklyTrend && payload._cachedWeeklyTrend.weeklyErrorTrend) ? payload._cachedWeeklyTrend.weeklyErrorTrend : null;
       } catch (_tErr) { return null; }
     })(),
     overallTopWords: (function() {
       try {
-        var trendResOv = handleGetWeeklyErrorTrend({ userId: targetUserId || 'STUDENT', includeOverall: true });
-        return (trendResOv && Array.isArray(trendResOv.overallTopWords)) ? trendResOv.overallTopWords : [];
+        if (!payload._cachedWeeklyTrend) {
+          if (!requestUserId || String(requestUserId).toUpperCase() === 'GUEST') return [];
+          payload._cachedWeeklyTrend = handleGetWeeklyErrorTrend({
+            userId: requestUserId,
+            _verifiedUserId: requestUserId,
+            _verifiedRole: verifiedRole,
+            includeOverall: true
+          });
+        }
+        return (payload._cachedWeeklyTrend && Array.isArray(payload._cachedWeeklyTrend.overallTopWords)) ? payload._cachedWeeklyTrend.overallTopWords : [];
       } catch (_oErr) { return []; }
     })()
   };
@@ -5040,15 +5211,40 @@ function handleGetPublicStats(payload) {
 
   var adminContacts = buildAdminContactsFromUsersList(usersList);
 
-  var activeUsersCount = 0;
-  var activeCutoffMs = Date.now() - (45 * 60 * 1000);
+  var activeUsersMap = {};
+  var activeCutoffMs = Date.now() - (30 * 60 * 1000);
   for (var au = 0; au < usersList.length; au++) {
-    var st = String(usersList[au].Status || '').toLowerCase().trim();
-    var hasTok = Boolean(usersList[au].SessionToken && String(usersList[au].SessionToken).trim() && String(usersList[au].SessionToken).trim() !== '-');
-    var lastLoginMs = usersList[au].LastLoginAt ? new Date(usersList[au].LastLoginAt).getTime() : 0;
-    if (st !== 'blocked' && (hasTok || (lastLoginMs && !isNaN(lastLoginMs) && lastLoginMs >= activeCutoffMs))) {
-      activeUsersCount++;
+    var uRow = usersList[au];
+    var st = String(uRow.Status || '').toLowerCase().trim();
+    if (st === 'blocked') continue;
+    var uKey = String(uRow.UserID || uRow.Email || ('row_' + au)).trim().toLowerCase();
+    var lastActRaw = uRow.LastActiveAt || uRow.LastSeenAt || uRow.LastLoginAt || '';
+    var lastActMs = lastActRaw ? new Date(lastActRaw).getTime() : 0;
+    if (lastActMs && !isNaN(lastActMs) && lastActMs >= activeCutoffMs) {
+      activeUsersMap[uKey] = true;
     }
+  }
+  try {
+    var recentActs = getSheetData('ACTIVITY_LOGS');
+    var startActIdx = Math.max(0, recentActs.length - 120);
+    for (var ra = startActIdx; ra < recentActs.length; ra++) {
+      var actRow = recentActs[ra];
+      var actTsRaw = actRow.Timestamp || actRow.Date || actRow.CreatedAt || '';
+      var actMs = actTsRaw ? new Date(actTsRaw).getTime() : 0;
+      if (actMs && !isNaN(actMs) && actMs >= activeCutoffMs) {
+        var actUid = String(actRow.UserID || '').trim().toLowerCase();
+        if (actUid && actUid !== 'guest' && actUid !== 'system' && actUid !== 'system_trigger') {
+          activeUsersMap[actUid] = true;
+        }
+      }
+    }
+  } catch (_actCountErr) {}
+  var activeUsersCount = Object.keys(activeUsersMap).length;
+  if (usersList.length > 0 && activeUsersCount > usersList.length) {
+    activeUsersCount = usersList.length;
+  }
+  if (usersList.length > 0 && activeUsersCount === 0) {
+    activeUsersCount = 1;
   }
 
   return {
@@ -5333,6 +5529,22 @@ function handleUploadMaterial(payload) {
         storedContentOrUrl = 'CBT_SHEET:' + id;
         metaObj.QuestionsCount = savedCount;
       }
+    }
+    // Google Sheets 50,000-char per-cell overflow guard: offload oversized payloads to Drive or trim safely
+    if (storedContentOrUrl.length > 45000) {
+      try {
+        var bigBlob = Utilities.newBlob(storedContentOrUrl, 'application/json', id + '_payload.json');
+        var bigFolderIter = DriveApp.getFoldersByName('RP_Skill_Large_Payloads');
+        var bigFolder = bigFolderIter.hasNext() ? bigFolderIter.next() : DriveApp.createFolder('RP_Skill_Large_Payloads');
+        var bigFile = bigFolder.createFile(bigBlob);
+        try { bigFile.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW); } catch (_shErr) {}
+        storedContentOrUrl = 'https://drive.google.com/uc?export=download&id=' + bigFile.getId();
+      } catch (_offloadErr) {
+        storedContentOrUrl = storedContentOrUrl.slice(0, 45000);
+      }
+    }
+    if (rawThumbVal.length > 45000) {
+      rawThumbVal = rawThumbVal.slice(0, 45000);
     }
 
     appendMappedSheetRow(sheet, 'MATERIALS', {
@@ -6231,10 +6443,23 @@ function handleGetAdminData(payload) {
     }
   }
 
+  var totalUsersCount = users.length;
+  var usersLimit = parseInt(payload.usersLimit || 0, 10) || 0;
+  var usersOffset = Math.max(0, parseInt(payload.usersOffset || 0, 10) || 0);
+  var pagedUsers = usersLimit > 0 ? users.slice(usersOffset, usersOffset + usersLimit) : users;
+  var usersHasMore = usersLimit > 0 ? (usersOffset + pagedUsers.length) < totalUsersCount : false;
+
+  var totalMaterialsCount = allMaterials.length;
+  var materialsLimit = parseInt(payload.materialsLimit || 0, 10) || 0;
+  var materialsOffset = Math.max(0, parseInt(payload.materialsOffset || 0, 10) || 0);
+  var pagedMaterials = materialsLimit > 0 ? allMaterials.slice(materialsOffset, materialsOffset + materialsLimit) : allMaterials;
+  var materialsHasMore = materialsLimit > 0 ? (materialsOffset + pagedMaterials.length) < totalMaterialsCount : false;
+
   return {
     success: true,
-    users: users,
-    totalUsersCount: users.length,
+    users: pagedUsers,
+    totalUsersCount: totalUsersCount,
+    usersHasMore: usersHasMore,
     logs: logs,
     totalLogsCount: totalLogsCount,
     logsPage: logsPage,
@@ -6243,7 +6468,9 @@ function handleGetAdminData(payload) {
     logsHasMore: logsHasMore,
     logsNextCursor: logsNextCursor,
     feedback: feedback,
-    materials: allMaterials,
+    materials: pagedMaterials,
+    totalMaterialsCount: totalMaterialsCount,
+    materialsHasMore: materialsHasMore,
     subtabs: subtabs,
     banner: banner,
     dashboardCustomBanner: dashboardCustomBanner,
@@ -7187,13 +7414,14 @@ function handleSaveTestHistory(payload) {
       saveCbtReviewLogTabular_(historyId, payload.cbtQuestionsReview);
     } catch (cbtRevErr) {}
   }
-  try { SpreadsheetApp.flush(); } catch (e) {}
   invalidateSheetCache('TEST_HISTORY');
 
   var isCbt = String(payload.examName || '').toLowerCase().indexOf('cbt') !== -1 || payload.isCbtExam === true;
   var prevBest = 0;
+  var reqUidStr = String(payload.userId || '').trim();
   for (var hIdx = 0; hIdx < existingHistory.length; hIdx++) {
     var rowItem = existingHistory[hIdx];
+    if (reqUidStr && String(rowItem.UserID || '').trim() !== reqUidStr) continue;
     var rowExam = String(rowItem.ExamName || '').toLowerCase();
     var rowIsCbt = rowExam.indexOf('cbt') !== -1;
     if (isCbt && rowIsCbt) {
@@ -7227,9 +7455,9 @@ function handleSaveTestHistory(payload) {
     });
   }
   
-  // Automatic PDF Scorecard Dispatch (Telegram sendDocument + Email PDF attachment) — non-blocking
+  // Official Scorecard PDF Email is dispatched strictly on user demand via handleSendScorecardPdf (never automatically on submit)
   try {
-    if (payload.sendResultPdf !== false) {
+    if (payload.explicitUserEmailRequest === true && payload.sendResultPdf === true) {
       var autoUsers = getSheetData('USERS');
       var matchedUser = null;
       for (var ui = 0; ui < autoUsers.length; ui++) {
@@ -7240,10 +7468,8 @@ function handleSaveTestHistory(payload) {
       }
       var studentEmailAuto = String(payload.userEmail || (matchedUser && matchedUser.Email) || '').trim();
       var studentBatchAuto = String(payload.batch || (matchedUser && matchedUser.Batch) || '').trim();
-      var tgAutoCfg = parseTelegramConfigSettings(getSheetData('SETTINGS'));
-      var shouldSendTgPdf = Boolean(tgAutoCfg && tgAutoCfg.enabled && tgAutoCfg.autoSendEnabled && getSecureTelegramBotToken());
       var shouldSendEmailPdf = Boolean(studentEmailAuto && studentEmailAuto.indexOf('@') > 0);
-      if (shouldSendTgPdf || shouldSendEmailPdf) {
+      if (shouldSendEmailPdf) {
         var autoPdfName = 'RP_Skill_Scorecard_' + String(payload.passageTitle || payload.examName || 'Exam').replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 42) + '.pdf';
         var autoPdfBlob = buildScorecardPdfBlob_({
           userName: payload.userName || (matchedUser && matchedUser.Name) || 'Student',
@@ -7263,28 +7489,19 @@ function handleSaveTestHistory(payload) {
           totalMarks: totalMarks,
           referenceText: payload.referenceText || '',
           userTranscription: payload.userTranscription || ''
-        }, '', '', autoPdfName);
+        }, '', String(payload.scorecardHtml || ''), autoPdfName);
 
-        if (shouldSendEmailPdf && autoPdfBlob) {
+        if (autoPdfBlob) {
           try {
+            var autoGreet = buildRoleTaggedGreetingParts_(studentEmailAuto, payload.userName || 'Student', '');
             MailApp.sendEmail({
               to: studentEmailAuto,
               subject: 'RP Skill Official Scorecard PDF: ' + (payload.passageTitle || payload.examName || 'Exam') + ' (' + accuracy + '% Accuracy)',
-              body: 'Dear ' + (payload.userName || 'Student') + ',\n\nPlease find attached your official RP Skill | Ranjan Pathshala Detailed Scorecard PDF.\n\nExercise: ' + (payload.passageTitle || payload.examName || '-') + '\nRule: ' + (payload.examName || '-') + '\nAccuracy: ' + accuracy + '%\nNet Speed: ' + (payload.netSpeed || 0) + ' WPM\nStatus: ' + (payload.status || '-') + '\n\nBest Regards,\nRP Skill | Ranjan Pathshala',
-              htmlBody: '<div style="font-family:Arial,sans-serif;color:#0f172a;max-width:600px;"><div style="background:linear-gradient(135deg,#1e1b4b,#2563eb,#0d9488);color:#fff;padding:16px 20px;border-radius:10px;"><h2 style="margin:0;font-size:18px;">RP Skill | Ranjan Pathshala</h2><p style="margin:4px 0 0;font-size:13px;opacity:0.9;">Official Evaluated Scorecard PDF Attached</p></div><p style="margin-top:14px;">Dear <strong>' + escapeTelegramHtml(payload.userName || 'Student') + '</strong>,</p><p>Your test <strong>' + escapeTelegramHtml(payload.passageTitle || payload.examName || '-') + '</strong> has been evaluated. Your Full Detailed Scorecard PDF is attached to this email.</p><p><strong>Status:</strong> ' + escapeTelegramHtml(payload.status || '-') + ' | <strong>Accuracy:</strong> ' + accuracy + '% | <strong>Net Speed:</strong> ' + (payload.netSpeed || 0) + ' WPM</p></div>',
+              body: autoGreet.plainLine + '\n\nPlease find attached your official color-coded RP Skill | Ranjan Pathshala Detailed Scorecard PDF.\n\nExercise: ' + (payload.passageTitle || payload.examName || '-') + '\nRule: ' + (payload.examName || '-') + '\nAccuracy: ' + accuracy + '%\nNet Speed: ' + (payload.netSpeed || 0) + ' WPM\nStatus: ' + (payload.status || '-') + '\n\nBest Regards,\nRP Skill | Ranjan Pathshala',
+              htmlBody: '<div style="font-family:Arial,sans-serif;color:#0f172a;max-width:600px;">' + autoGreet.htmlBanner + '<div style="background:linear-gradient(135deg,#1e1b4b,#2563eb,#0d9488);color:#fff;padding:16px 20px;border-radius:10px;"><h2 style="margin:0;font-size:18px;">RP Skill | Ranjan Pathshala</h2><p style="margin:4px 0 0;font-size:13px;opacity:0.9;">Official Color-Coded Scorecard PDF Attached</p></div><p style="margin-top:14px;">Your test <strong>' + escapeTelegramHtml(payload.passageTitle || payload.examName || '-') + '</strong> has been evaluated. Your official color-coded Detailed Scorecard PDF is attached to this email.</p><p><strong>Status:</strong> ' + escapeTelegramHtml(payload.status || '-') + ' | <strong>Accuracy:</strong> ' + accuracy + '% | <strong>Net Speed:</strong> ' + (payload.netSpeed || 0) + ' WPM</p></div>',
               attachments: [autoPdfBlob]
             });
           } catch (_autoMailErr) {}
-        }
-        if (shouldSendTgPdf && autoPdfBlob) {
-          try {
-            var autoTgTargets = resolveTelegramTargetsForBatch_(tgAutoCfg, studentBatchAuto || 'ALL', false);
-            var autoBotToken = getSecureTelegramBotToken();
-            var autoCaption = '📄 <b>Official Scorecard PDF</b>\n👤 ' + escapeTelegramHtml(payload.userName || 'Student') + ' (' + escapeTelegramHtml(studentBatchAuto || 'General') + ')\n📝 ' + escapeTelegramHtml(payload.passageTitle || payload.examName || '-') + '\n⚡ Net: ' + (payload.netSpeed || 0) + ' WPM | 🎯 Acc: ' + accuracy + '% | ' + escapeTelegramHtml(payload.status || '-');
-            for (var ati = 0; ati < autoTgTargets.length; ati++) {
-              sendTelegramDocumentPdf_(autoBotToken, autoTgTargets[ati].chatId, autoPdfBlob, autoCaption);
-            }
-          } catch (_autoTgErr) {}
         }
       }
     }
@@ -7419,17 +7636,20 @@ function handleSendCommunityJoinInvites(payload) {
       .replace(/'/g, '&#39;');
   };
 
-  if (!isStaff && verifiedUid) {
-    try {
-      var usersList = getSheetData('USERS');
-      for (var ui = 0; ui < usersList.length; ui++) {
-        if (String(usersList[ui].UserID || '').trim() === verifiedUid) {
-          var ownEmail = String(usersList[ui].Email || '').trim().toLowerCase();
-          if (ownEmail) email = ownEmail;
-          break;
+  if (!isStaff) {
+    var resolvedOwnEmail = '';
+    if (verifiedUid) {
+      try {
+        var usersList = getSheetData('USERS');
+        for (var ui = 0; ui < usersList.length; ui++) {
+          if (String(usersList[ui].UserID || '').trim() === verifiedUid) {
+            resolvedOwnEmail = String(usersList[ui].Email || '').trim().toLowerCase();
+            break;
+          }
         }
-      }
-    } catch (uErr) {}
+      } catch (uErr) {}
+    }
+    email = resolvedOwnEmail;
   }
 
   var validInvites = [];
@@ -7454,10 +7674,11 @@ function handleSendCommunityJoinInvites(payload) {
       var listItemsHtml = validInvites.map(function(item) {
         return '<li style="margin:8px 0;"><strong>' + escHtml(item.platform) + ' (' + escHtml(item.scope) + '):</strong> <a href="' + escHtml(item.link) + '" style="color:#2563eb;font-weight:700;">Join Channel</a></li>';
       }).join('');
+      var invGreet = buildRoleTaggedGreetingParts_(email, userName, '');
       var htmlBody =
         '<div style="font-family:Arial,sans-serif;max-width:580px;margin:0 auto;padding:20px;border:1px solid #e2e8f0;border-radius:12px;color:#0f172a;">' +
+          invGreet.htmlBanner +
           '<h2 style="margin:0 0 10px 0;color:#1d4ed8;">RP Skill &amp; Ranjan Pathshala — Official Community Invites</h2>' +
-          '<p style="margin:0 0 12px 0;font-size:14px;">Hello <strong>' + escHtml(userName) + '</strong>,</p>' +
           '<p style="margin:0 0 12px 0;font-size:13.5px;color:#334155;">Here are your official Telegram / WhatsApp group links for live test updates, batch announcements, and daily dictation notices:</p>' +
           '<ul style="padding-left:18px;font-size:13.5px;">' + listItemsHtml + '</ul>' +
           '<p style="margin:14px 0 0 0;font-size:12px;color:#64748b;">Regards,<br><strong>RP Skill &amp; Ranjan Pathshala Portal</strong></p>' +
@@ -7465,6 +7686,7 @@ function handleSendCommunityJoinInvites(payload) {
       MailApp.sendEmail({
         to: email,
         subject: 'Official Batch Community Links — RP Skill & Ranjan Pathshala',
+        body: invGreet.plainLine + '\n\nPlease check your official RP Skill & Ranjan Pathshala community links inside this email.',
         htmlBody: htmlBody
       });
       emailSent = true;
@@ -8785,21 +9007,6 @@ function handleVerifyMfaOtp(payload) {
   return { success: false, message: 'User record or pending registration not found.' };
 }
 
-function handleSaveUserEngagementSession(payload) {
-  var userId = String(payload.userId || 'GUEST').trim();
-  var userName = sanitizeInput(payload.userName || 'Student');
-  var durationSec = Number(payload.durationSec || 0);
-  var activeTab = sanitizeInput(payload.activeTab || 'dashboard');
-  var summary = sanitizeInput(payload.summary || ('Active session: ' + Math.round(durationSec / 60) + 'm on ' + activeTab));
-
-  handleLogActivity({
-    userId: userId,
-    userName: userName,
-    activityType: 'USER_ENGAGEMENT_SESSION',
-    details: summary
-  });
-  return { success: true };
-}
 
 var MAX_BATCH_MONITORS_PER_BATCH = 3;
 
@@ -9189,6 +9396,9 @@ function parseScheduledLiveTestsSettings(settings) {
         var remMins = cleanNum(row.AutoReminderMinutes, true);
         var announcedRaw = cleanStr(row.ResultAnnounced, '').toLowerCase();
         var allowReattemptRaw = cleanStr(row.AllowReattempt, '').toLowerCase();
+        var reattemptScopeVal = allowReattemptRaw === 'all'
+          ? 'all'
+          : ((allowReattemptRaw === 'paid' || allowReattemptRaw === 'yes' || allowReattemptRaw === 'true' || allowReattemptRaw === 'on' || allowReattemptRaw === '1') ? 'paid' : 'off');
 
         list.push({
           id: tid && tid !== '-' ? tid : ('LT-' + (r + 1)),
@@ -9206,7 +9416,8 @@ function parseScheduledLiveTestsSettings(settings) {
           disappearAfterMinutes: disMins !== null ? disMins : 60,
           autoReminderMinutes: remMins !== null ? remMins : 15,
           resultAnnounced: announcedRaw === 'yes' || announcedRaw === 'true' || announcedRaw === '1',
-          allowReattempt: allowReattemptRaw === 'yes' || allowReattemptRaw === 'true' || allowReattemptRaw === '1',
+          reattemptScope: reattemptScopeVal,
+          allowReattempt: reattemptScopeVal !== 'off',
           customOverrides: hasCustomOverrides ? customOverrides : null,
           status: cleanStr(row.Status, 'scheduled'),
           createdAt: cleanStr(row.CreatedAt, ''),
@@ -10177,7 +10388,7 @@ function handleSaveScheduledLiveTests(payload) {
       'DisappearAfterMinutes': disMinsVal,
       'AutoReminderMinutes': remMinsVal,
       'ResultAnnounced': lt.resultAnnounced ? 'Yes' : 'No',
-      'AllowReattempt': lt.allowReattempt ? 'Yes' : 'No',
+      'AllowReattempt': (String(lt.reattemptScope || '').toLowerCase() === 'all') ? 'All' : ((String(lt.reattemptScope || '').toLowerCase() === 'paid' || lt.allowReattempt) ? 'Paid' : 'No'),
       'VoiceMode': outOverrides.voiceMode || '-',
       'SpeedWpm': outOverrides.speedWpm !== undefined ? outOverrides.speedWpm : '-',
       'FluctuationMode': outOverrides.fluctuationMode || '-',
@@ -10191,6 +10402,9 @@ function handleSaveScheduledLiveTests(payload) {
       'UpdatedAt': String(lt.updatedAt || nowIso)
     });
 
+    var normReScope = String(lt.reattemptScope || '').toLowerCase() === 'all'
+      ? 'all'
+      : ((String(lt.reattemptScope || '').toLowerCase() === 'paid' || lt.allowReattempt) ? 'paid' : 'off');
     normalizedOut.push({
       id: testId,
       title: String(lt.title || lt.examName || 'Scheduled Live Test'),
@@ -10207,7 +10421,8 @@ function handleSaveScheduledLiveTests(payload) {
       disappearAfterMinutes: disMinsVal,
       autoReminderMinutes: remMinsVal,
       resultAnnounced: Boolean(lt.resultAnnounced),
-      allowReattempt: Boolean(lt.allowReattempt),
+      reattemptScope: normReScope,
+      allowReattempt: normReScope !== 'off',
       customOverrides: Object.keys(outOverrides).length > 0 ? outOverrides : null,
       status: String(lt.status || 'scheduled'),
       createdAt: String(lt.createdAt || nowIso),
@@ -10851,30 +11066,40 @@ function _buildDailyCategoryReportArtifacts_(attemptsList, studentsList, userBat
     ? '<p style="color:#059669;font-weight:700;font-size:12.5px;margin:6px 0 0;">All enrolled students in this scope attempted at least one test today!</p>'
     : '<p style="font-size:12px;color:#b45309;line-height:1.5;margin:6px 0 0;">' + _escapeDailyReportHtml_(missedList.slice(0, 35).join(', ')) + (missedList.length > 35 ? (' (+' + (missedList.length - 35) + ' more)') : '') + '</p>';
 
-  var htmlBody = '<div style="font-family:Segoe UI,Arial,sans-serif;max-width:720px;margin:0 auto;border:1px solid #cbd5e1;border-radius:12px;overflow:hidden;background:#ffffff;">' +
-    '<div style="background:linear-gradient(135deg,#1e3a8a 0%,#4f46e5 55%,#0d9488 100%);color:#ffffff;padding:18px 22px;">' +
-      '<h2 style="margin:0;font-size:18px;">RP Skill | Ranjan Pathshala — ' + _escapeDailyReportHtml_(periodLabel) + ' Category-Wise Test Report</h2>' +
-      '<p style="margin:5px 0 0;font-size:12px;opacity:0.92;">Date: ' + _escapeDailyReportHtml_(dateStr) + ' &bull; Scope: ' + _escapeDailyReportHtml_(scopeLabel) + '</p>' +
-    '</div>' +
-    '<div style="padding:18px 20px;color:#1e293b;">' +
-      '<div style="display:flex;gap:12px;flex-wrap:wrap;margin-bottom:14px;font-size:12.5px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:10px 12px;">' +
-        '<span><strong>Students Tracked:</strong> ' + studentsList.length + '</span> &nbsp;|&nbsp; ' +
-        '<span><strong>Active Today:</strong> ' + participatingCount + '</span> &nbsp;|&nbsp; ' +
-        '<span><strong>Total Submissions:</strong> ' + attemptsList.length + '</span>' +
+  // For Telegram PDF reports: NEVER include individual student names under "Students Without Submission Today"
+  var missedHtmlTelegram = missedList.length === 0
+    ? '<p style="color:#059669;font-weight:700;font-size:12.5px;margin:6px 0 0;">All enrolled students in this scope attempted at least one test today!</p>'
+    : '<p style="font-size:12px;color:#64748b;line-height:1.5;margin:6px 0 0;"><strong>' + missedList.length + '</strong> student(s) have not submitted a test today. <em>(Student names are hidden in Telegram PDF reports.)</em></p>';
+
+  var buildReportShellHtml_ = function(missedBlockHtml) {
+    return '<div style="font-family:Segoe UI,Arial,sans-serif;max-width:720px;margin:0 auto;border:1px solid #cbd5e1;border-radius:12px;overflow:hidden;background:#ffffff;">' +
+      '<div style="background:linear-gradient(135deg,#1e3a8a 0%,#4f46e5 55%,#0d9488 100%);color:#ffffff;padding:18px 22px;">' +
+        '<h2 style="margin:0;font-size:18px;">RP Skill | Ranjan Pathshala — ' + _escapeDailyReportHtml_(periodLabel) + ' Category-Wise Test Report</h2>' +
+        '<p style="margin:5px 0 0;font-size:12px;opacity:0.92;">Date: ' + _escapeDailyReportHtml_(dateStr) + ' &bull; Scope: ' + _escapeDailyReportHtml_(scopeLabel) + '</p>' +
       '</div>' +
-      '<h3 style="margin:0 0 8px;font-size:14px;color:#1e40af;">Category-Wise Summary</h3>' +
-      '<table style="width:100%;border-collapse:collapse;font-size:12px;border:1px solid #e2e8f0;border-radius:8px;overflow:hidden;">' +
-        '<thead><tr style="background:#eef2ff;color:#1e3a8a;">' +
-          '<th style="padding:7px 10px;text-align:left;">Category</th><th style="padding:7px 10px;text-align:center;">Tests</th><th style="padding:7px 10px;text-align:center;">Students</th><th style="padding:7px 10px;text-align:center;">Avg Speed/Marks</th><th style="padding:7px 10px;text-align:center;">Avg Acc</th>' +
-        '</tr></thead><tbody>' + overviewTableRows + '</tbody>' +
-      '</table>' +
-      (htmlSections.length > 0 ? htmlSections.join('') : '<p style="margin-top:14px;font-size:12.5px;color:#64748b;">No test submissions recorded for this date &amp; scope yet.</p>') +
-      '<div style="margin-top:16px;padding-top:12px;border-top:1px dashed #cbd5e1;">' +
-        '<strong style="font-size:13px;color:#b45309;">Students Without Submission Today (' + missedList.length + ')</strong>' +
-        missedHtml +
+      '<div style="padding:18px 20px;color:#1e293b;">' +
+        '<div style="display:flex;gap:12px;flex-wrap:wrap;margin-bottom:14px;font-size:12.5px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:10px 12px;">' +
+          '<span><strong>Students Tracked:</strong> ' + studentsList.length + '</span> &nbsp;|&nbsp; ' +
+          '<span><strong>Active Today:</strong> ' + participatingCount + '</span> &nbsp;|&nbsp; ' +
+          '<span><strong>Total Submissions:</strong> ' + attemptsList.length + '</span>' +
+        '</div>' +
+        '<h3 style="margin:0 0 8px;font-size:14px;color:#1e40af;">Category-Wise Summary</h3>' +
+        '<table style="width:100%;border-collapse:collapse;font-size:12px;border:1px solid #e2e8f0;border-radius:8px;overflow:hidden;">' +
+          '<thead><tr style="background:#eef2ff;color:#1e3a8a;">' +
+            '<th style="padding:7px 10px;text-align:left;">Category</th><th style="padding:7px 10px;text-align:center;">Tests</th><th style="padding:7px 10px;text-align:center;">Students</th><th style="padding:7px 10px;text-align:center;">Avg Speed/Marks</th><th style="padding:7px 10px;text-align:center;">Avg Acc</th>' +
+          '</tr></thead><tbody>' + overviewTableRows + '</tbody>' +
+        '</table>' +
+        (htmlSections.length > 0 ? htmlSections.join('') : '<p style="margin-top:14px;font-size:12.5px;color:#64748b;">No test submissions recorded for this date &amp; scope yet.</p>') +
+        '<div style="margin-top:16px;padding-top:12px;border-top:1px dashed #cbd5e1;">' +
+          '<strong style="font-size:13px;color:#b45309;">Students Without Submission Today (' + missedList.length + ')</strong>' +
+          missedBlockHtml +
+        '</div>' +
       '</div>' +
-    '</div>' +
-  '</div>';
+    '</div>';
+  };
+
+  var htmlBody = buildReportShellHtml_(missedHtml);
+  var telegramHtmlBody = buildReportShellHtml_(missedHtmlTelegram);
 
   var telegramText = tgLines.join('\n');
   if (telegramText.length > 3800) telegramText = telegramText.slice(0, 3780) + '\n...';
@@ -10886,6 +11111,7 @@ function _buildDailyCategoryReportArtifacts_(attemptsList, studentsList, userBat
     missedCount: missedList.length,
     categorySummary: categorySummary,
     htmlBody: htmlBody,
+    telegramHtmlBody: telegramHtmlBody,
     telegramText: telegramText
   };
 }
@@ -10974,29 +11200,92 @@ function sendAutomatedBatchProgressDigestEmail(periodOpt, batchFilterOpt, payloa
     var adminDigest = _buildDailyCategoryReportArtifacts_(adminAttempts, adminStudents, userBatchMap, adminScopeLabel, targetDateStr, periodLabel);
 
     var adminEmailsMap = {};
+    var adminRolesMap = {};
     for (var aIdx = 0; aIdx < users.length; aIdx++) {
       var aUsr = users[aIdx];
       var aRole = String(aUsr.Role || '').toLowerCase().trim();
       var aEmail = String(aUsr.Email || '').toLowerCase().trim();
       if ((aRole === 'superadmin' || aRole === 'admin') && aEmail && aEmail.indexOf('@') !== -1) {
         adminEmailsMap[aEmail] = String(aUsr.Name || 'Admin').trim();
+        adminRolesMap[aEmail] = aRole;
       }
     }
 
+    var buildDailyReportPdfBlob_ = function(digestObj, scopeStr, isTelegramOpt) {
+      var cleanScope = String(scopeStr || 'Portal').replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 32);
+      var cleanDate = String(targetDateStr || '').replace(/[^0-9-]/g, '') || 'Today';
+      var pdfFileName = 'RP_Skill_' + periodLabel.replace(/[^a-zA-Z0-9]/g, '') + '_Report_' + cleanScope + '_' + cleanDate + '.pdf';
+      var bodyMarkup = (isTelegramOpt && digestObj && digestObj.telegramHtmlBody)
+        ? String(digestObj.telegramHtmlBody)
+        : String((digestObj && digestObj.htmlBody) || '');
+      var fullReportHtml = '<!doctype html><html><head><meta charset="utf-8"><style>@page{size:A4 portrait;margin:10mm;}*{box-sizing:border-box;-webkit-print-color-adjust:exact;print-color-adjust:exact;}body{font-family:Arial,Helvetica,sans-serif;margin:0;padding:8px;color:#0f172a;background:#ffffff;}</style></head><body>'
+        + bodyMarkup
+        + '<p style="margin-top:12px;font-size:10px;color:#64748b;text-align:center;">Generated officially by RP Skill | Ranjan Pathshala</p></body></html>';
+      return Utilities.newBlob(fullReportHtml, 'text/html', pdfFileName.replace(/\.pdf$/i, '.html'))
+        .getAs('application/pdf')
+        .setName(pdfFileName);
+    };
+
+    var buildDailyReportEmailCoverHtml_ = function(recipientEmail, recipientName, explicitRole, scopeStr, digestObj) {
+      var g = buildRoleTaggedGreetingParts_(recipientEmail, recipientName, explicitRole);
+      return '<div style="font-family:Arial,Helvetica,sans-serif;color:#0f172a;max-width:620px;">'
+        + g.htmlBanner
+        + '<div style="background:linear-gradient(135deg,#1e1b4b,#2563eb,#0d9488);color:#ffffff;padding:16px 20px;border-radius:10px;">'
+        + '<h2 style="margin:0;font-size:18px;">RP Skill | Ranjan Pathshala</h2>'
+        + '<p style="margin:4px 0 0;font-size:13px;opacity:0.92;">Official ' + escapeTelegramHtml(periodLabel) + ' Category-Wise Test Report (PDF Attached)</p>'
+        + '</div>'
+        + '<p style="margin-top:14px;">Please find attached the official <strong>' + escapeTelegramHtml(periodLabel) + ' Progress Report PDF</strong> for <strong>' + escapeTelegramHtml(scopeStr) + '</strong> (' + escapeTelegramHtml(targetDateStr) + ').</p>'
+        + '<p style="background:#f8fafc;border:1px solid #cbd5e1;border-radius:8px;padding:10px 14px;font-size:13px;">'
+        + '<strong>Participating Students:</strong> ' + (digestObj ? digestObj.participatingCount : 0) + ' / ' + (digestObj ? digestObj.totalStudents : 0)
+        + ' &nbsp;|&nbsp; <strong>Total Submissions:</strong> ' + (digestObj ? digestObj.totalSubmissions : 0)
+        + '</p>'
+        + '<p style="font-size:12px;color:#64748b;">The complete category-wise breakdown is provided inside the attached PDF document.</p>'
+        + '</div>';
+    };
+
+    var savedDigestChannel = 'both';
+    for (var dcIdx = 0; dcIdx < settings.length; dcIdx++) {
+      if (String(settings[dcIdx].Key || '').toUpperCase().trim() === 'DAILY_DIGEST_CHANNEL') {
+        var dcVal = String(settings[dcIdx].Value || '').toLowerCase().trim();
+        if (dcVal === 'both' || dcVal === 'telegram' || dcVal === 'email') savedDigestChannel = dcVal;
+        break;
+      }
+    }
+    var reqChanRaw = (payloadOpt && payloadOpt.deliveryChannel) ? String(payloadOpt.deliveryChannel).toLowerCase().trim() : '';
+    var deliveryChannel = (reqChanRaw === 'both' || reqChanRaw === 'telegram' || reqChanRaw === 'email') ? reqChanRaw : savedDigestChannel;
+    var sendEmailEnabled = (deliveryChannel === 'both' || deliveryChannel === 'email') && (!payloadOpt || payloadOpt.forceEmail !== false);
+    var sendTelegramEnabled = (deliveryChannel === 'both' || deliveryChannel === 'telegram') && (!payloadOpt || payloadOpt.forceTelegram !== false);
+
     var adminEmailList = Object.keys(adminEmailsMap);
-    var adminSubject = '📊 RP Skill ' + periodLabel + ' All-Test Category Report — ' + targetDateStr + (batchFilter !== 'ALL' ? ' [' + batchFilter + ']' : '');
+    var adminSubject = '📊 RP Skill ' + periodLabel + ' All-Test Category Report (PDF) — ' + targetDateStr + (batchFilter !== 'ALL' ? ' [' + batchFilter + ']' : '');
+    var adminPdfBlob = null;
+    if (sendEmailEnabled) {
+      try {
+        adminPdfBlob = buildDailyReportPdfBlob_(adminDigest, batchFilter !== 'ALL' ? batchFilter : 'All_Batches', false);
+      } catch (_adminPdfErr) {}
+    }
     var adminEmailsSent = 0;
-    for (var ae = 0; ae < adminEmailList.length; ae++) {
-      var okA = sendPortalEmailNotification(
-        adminEmailList[ae],
-        adminSubject,
-        'RP Skill ' + periodLabel + ' Category-Wise Test Report (' + targetDateStr + ')',
-        adminDigest.htmlBody
-      );
-      if (okA) adminEmailsSent++;
+    if (sendEmailEnabled) {
+      for (var ae = 0; ae < adminEmailList.length; ae++) {
+        try {
+          if (adminPdfBlob) {
+            var aEm = adminEmailList[ae];
+            var aScopeTxt = batchFilter !== 'ALL' ? ('Batch: ' + batchFilter) : 'All Portal Batches';
+            var aGreet = buildRoleTaggedGreetingParts_(aEm, adminEmailsMap[aEm] || 'Admin', adminRolesMap[aEm] || 'admin');
+            MailApp.sendEmail({
+              to: aEm,
+              subject: adminSubject,
+              body: aGreet.plainLine + '\n\nRP Skill ' + periodLabel + ' Category-Wise Test Report PDF (' + targetDateStr + ') is attached.\nScope: ' + aScopeTxt + '\nParticipating: ' + adminDigest.participatingCount + '/' + adminDigest.totalStudents + '\nTotal Submissions: ' + adminDigest.totalSubmissions,
+              htmlBody: buildDailyReportEmailCoverHtml_(aEm, adminEmailsMap[aEm] || 'Admin', adminRolesMap[aEm] || 'admin', aScopeTxt, adminDigest),
+              attachments: [adminPdfBlob]
+            });
+            adminEmailsSent++;
+          }
+        } catch (_adminMailErr) {}
+      }
     }
 
-    // 2. STRICTLY BATCH-SCOPED Category-Wise Reports for Batch Monitors (ONLY authorized batches!)
+    // 2. STRICTLY BATCH-SCOPED Category-Wise PDF Reports for Batch Monitors (ONLY authorized batches!)
     var monitorScopeByEmail = {};
     for (var bKey in monitorsMap) {
       if (!monitorsMap.hasOwnProperty(bKey)) continue;
@@ -11011,7 +11300,6 @@ function sendAutomatedBatchProgressDigestEmail(periodOpt, batchFilterOpt, payloa
         if (!mUser) continue;
         var mEmail = String(mUser.Email || '').toLowerCase().trim();
         if (!mEmail || mEmail.indexOf('@') === -1) continue;
-        // Admins/Superadmins already received the full report; avoid duplicate email
         if (adminEmailsMap[mEmail]) continue;
         if (!monitorScopeByEmail[mEmail]) {
           monitorScopeByEmail[mEmail] = {
@@ -11029,56 +11317,53 @@ function sendAutomatedBatchProgressDigestEmail(periodOpt, batchFilterOpt, payloa
     }
 
     var monitorEmailsSent = 0;
-    var monitorEmailKeys = Object.keys(monitorScopeByEmail);
-    for (var me = 0; me < monitorEmailKeys.length; me++) {
-      var monEm = monitorEmailKeys[me];
-      var monInfo = monitorScopeByEmail[monEm];
-      var allowedLowerList = Object.keys(monInfo.batchesLower);
-      if (!allowedLowerList.length) continue;
-      var monStudents = filterStudentsByBatchList(allowedLowerList);
-      var monAttempts = filterAttemptsByAllowedBatches(allowedLowerList);
-      var monScopeLabel = 'Authorized Batch(es): ' + monInfo.batches.join(', ');
-      var monDigest = _buildDailyCategoryReportArtifacts_(monAttempts, monStudents, userBatchMap, monScopeLabel, targetDateStr, periodLabel);
-      var monSubject = '📊 RP Skill ' + periodLabel + ' Batch Monitor Report [' + monInfo.batches.join(', ') + '] — ' + targetDateStr;
-      var okM = sendPortalEmailNotification(
-        monEm,
-        monSubject,
-        'RP Skill ' + periodLabel + ' Category-Wise Report for ' + monInfo.batches.join(', ') + ' (' + targetDateStr + ')',
-        monDigest.htmlBody
-      );
-      if (okM) monitorEmailsSent++;
+    if (sendEmailEnabled) {
+      var monitorEmailKeys = Object.keys(monitorScopeByEmail);
+      for (var me = 0; me < monitorEmailKeys.length; me++) {
+        var monEm = monitorEmailKeys[me];
+        var monInfo = monitorScopeByEmail[monEm];
+        var allowedLowerList = Object.keys(monInfo.batchesLower);
+        if (!allowedLowerList.length) continue;
+        var monStudents = filterStudentsByBatchList(allowedLowerList);
+        var monAttempts = filterAttemptsByAllowedBatches(allowedLowerList);
+        var monScopeLabel = 'Authorized Batch(es): ' + monInfo.batches.join(', ');
+        var monDigest = _buildDailyCategoryReportArtifacts_(monAttempts, monStudents, userBatchMap, monScopeLabel, targetDateStr, periodLabel);
+        var monSubject = '📊 RP Skill ' + periodLabel + ' Batch Monitor Report (PDF) [' + monInfo.batches.join(', ') + '] — ' + targetDateStr;
+        try {
+          var monPdfBlob = buildDailyReportPdfBlob_(monDigest, monInfo.batches.join('_'), false);
+          if (monPdfBlob) {
+            var monGreet = buildRoleTaggedGreetingParts_(monEm, monInfo.name || 'Batch Monitor', 'batch_monitor');
+            MailApp.sendEmail({
+              to: monEm,
+              subject: monSubject,
+              body: monGreet.plainLine + '\n\nRP Skill ' + periodLabel + ' Category-Wise Report PDF for ' + monInfo.batches.join(', ') + ' (' + targetDateStr + ') is attached.\nParticipating: ' + monDigest.participatingCount + '/' + monDigest.totalStudents + '\nTotal Submissions: ' + monDigest.totalSubmissions,
+              htmlBody: buildDailyReportEmailCoverHtml_(monEm, monInfo.name || 'Batch Monitor', 'batch_monitor', monScopeLabel, monDigest),
+              attachments: [monPdfBlob]
+            });
+            monitorEmailsSent++;
+          }
+        } catch (_monMailErr) {}
+      }
     }
 
-    // 3. Telegram Dispatch (PDF Document Form): Common Channel + Each Enabled Batch Channel
+    // 3. Telegram Dispatch (STRICTLY PDF Document Form ONLY — NEVER raw text; student names hidden in "Without Submission Today"):
     var sendDailyReportPdfToTelegram_ = function(targetChatId, digestObj, scopeStr) {
       try {
-        var cleanScope = String(scopeStr || 'Portal').replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 32);
-        var cleanDate = String(targetDateStr || '').replace(/[^0-9-]/g, '') || 'Today';
-        var pdfFileName = 'RP_Skill_' + periodLabel.replace(/[^a-zA-Z0-9]/g, '') + '_Report_' + cleanScope + '_' + cleanDate + '.pdf';
-        var fullReportHtml = '<!doctype html><html><head><meta charset="utf-8"><style>@page{size:A4 portrait;margin:10mm;}*{box-sizing:border-box;-webkit-print-color-adjust:exact;print-color-adjust:exact;}body{font-family:Arial,Helvetica,sans-serif;margin:0;padding:8px;color:#0f172a;background:#ffffff;}</style></head><body>'
-          + String((digestObj && digestObj.htmlBody) || '')
-          + '<p style="margin-top:12px;font-size:10px;color:#64748b;text-align:center;">Generated officially by RP Skill | Ranjan Pathshala</p></body></html>';
-        var pdfBlob = Utilities.newBlob(fullReportHtml, 'text/html', pdfFileName.replace(/\.pdf$/i, '.html'))
-          .getAs('application/pdf')
-          .setName(pdfFileName);
+        var pdfBlob = buildDailyReportPdfBlob_(digestObj, scopeStr, true);
         var caption = [
           '📊 <b>RP Skill ' + escapeTelegramHtml(periodLabel) + ' Report (PDF)</b>',
           '📅 <b>Date:</b> ' + escapeTelegramHtml(targetDateStr) + ' | 🎯 <b>Scope:</b> ' + escapeTelegramHtml(scopeStr),
           '👥 <b>Active:</b> ' + digestObj.participatingCount + '/' + digestObj.totalStudents + ' | 🧪 <b>Submissions:</b> ' + digestObj.totalSubmissions
         ].join('\n');
-        var pdfRes = sendTelegramDocumentPdf_(botToken, targetChatId, pdfBlob, caption);
-        if (pdfRes && pdfRes.success) return pdfRes;
-      } catch (_dailyPdfErr) {}
-      return handleSendTelegramBatchWebhookAlert({
-        chatId: targetChatId,
-        text: (digestObj && digestObj.telegramText) || ('RP Skill ' + periodLabel + ' Report (' + targetDateStr + ')'),
-        _skipLog: true
-      });
+        return sendTelegramDocumentPdf_(botToken, targetChatId, pdfBlob, caption);
+      } catch (_dailyPdfErr) {
+        return { success: false, message: 'Daily report PDF generation failed: ' + _dailyPdfErr.toString() };
+      }
     };
 
     var telegramSentCount = 0;
     var botToken = getSecureTelegramBotToken();
-    var allowTgSend = Boolean(botToken && (tgCfg.autoSendEnabled || (payloadOpt && payloadOpt.forceTelegram !== false)));
+    var allowTgSend = Boolean(sendTelegramEnabled && botToken && (tgCfg.autoSendEnabled || (payloadOpt && payloadOpt.forceTelegram !== false)));
     if (allowTgSend) {
       var dispatchedChats = {};
       if (batchFilter === 'ALL' && (tgCfg.chatId || tgCfg.channelLink)) {
@@ -11111,12 +11396,13 @@ function sendAutomatedBatchProgressDigestEmail(periodOpt, batchFilterOpt, payloa
       userId: (payloadOpt && (payloadOpt._verifiedUserId || payloadOpt.actorId)) || 'SYSTEM_TRIGGER',
       userName: (payloadOpt && payloadOpt.actorName) || 'Automated Daily Report Engine',
       activityType: 'DAILY_CATEGORY_TEST_REPORT',
-      details: 'Dispatched ' + periodLabel + ' Category-Wise Test Report (' + targetDateStr + ') — Admins: ' + adminEmailsSent + ', Scoped Batch Monitors: ' + monitorEmailsSent + ', Telegram Channels: ' + telegramSentCount
+      details: 'Dispatched ' + periodLabel + ' Category-Wise Test Report [' + deliveryChannel.toUpperCase() + '] (' + targetDateStr + ') — Admins: ' + adminEmailsSent + ', Scoped Batch Monitors: ' + monitorEmailsSent + ', Telegram Channels: ' + telegramSentCount
     });
 
     return {
       success: true,
       date: targetDateStr,
+      deliveryChannel: deliveryChannel,
       adminEmailsSent: adminEmailsSent,
       monitorEmailsSent: monitorEmailsSent,
       telegramSentCount: telegramSentCount,
@@ -11125,7 +11411,7 @@ function sendAutomatedBatchProgressDigestEmail(periodOpt, batchFilterOpt, payloa
       totalStudents: adminDigest.totalStudents,
       recentSubmissionsCount: adminDigest.totalSubmissions,
       categorySummary: adminDigest.categorySummary,
-      message: periodLabel + ' Category-Wise Report sent! Admins: ' + adminEmailsSent + ', Batch Monitors (batch-scoped): ' + monitorEmailsSent + ', Telegram: ' + telegramSentCount + ' channel(s).'
+      message: periodLabel + ' Report [' + deliveryChannel.toUpperCase() + '] sent! Admins: ' + adminEmailsSent + ', Monitors: ' + monitorEmailsSent + ', Telegram: ' + telegramSentCount + ' channel(s).'
     };
   } catch (err) {
     return {
@@ -11139,35 +11425,160 @@ function sendAutomatedBatchProgressDigestEmail(periodOpt, batchFilterOpt, payloa
   }
 }
 
+function runScheduledDailyCategoryDigestTrigger() {
+  var isDirectTrigger = !DbConnectionManager._openedAt;
+  if (isDirectTrigger) DbConnectionManager.open();
+  try {
+    var settings = getSheetData('SETTINGS') || [];
+    var ch = 'both';
+    for (var i = 0; i < settings.length; i++) {
+      if (String(settings[i].Key || '').toUpperCase().trim() === 'DAILY_DIGEST_CHANNEL') {
+        var val = String(settings[i].Value || '').toLowerCase().trim();
+        if (val === 'both' || val === 'telegram' || val === 'email') ch = val;
+        break;
+      }
+    }
+    return sendAutomatedBatchProgressDigestEmail('daily', 'ALL', {
+      deliveryChannel: ch,
+      forceTelegram: ch !== 'email',
+      forceEmail: ch !== 'telegram',
+      actorId: 'SYSTEM_TRIGGER',
+      actorName: 'Automated Daily Report Engine'
+    });
+  } finally {
+    if (isDirectTrigger) DbConnectionManager.close();
+  }
+}
+
+function runScheduledDailyTelegramDigestTrigger() {
+  var isDirectTrigger = !DbConnectionManager._openedAt;
+  if (isDirectTrigger) DbConnectionManager.open();
+  try {
+    var settings = getSheetData('SETTINGS') || [];
+    var tgOn = true;
+    for (var i = 0; i < settings.length; i++) {
+      if (String(settings[i].Key || '').toUpperCase().trim() === 'DAILY_DIGEST_TG_ENABLED') {
+        var sv = String(settings[i].Value || '').toLowerCase().trim();
+        if (sv === 'false' || sv === 'no' || sv === '0') tgOn = false;
+        break;
+      }
+    }
+    if (!tgOn) return { skipped: true, reason: 'Daily Telegram report paused.' };
+    return sendAutomatedBatchProgressDigestEmail('daily', 'ALL', {
+      deliveryChannel: 'telegram',
+      forceTelegram: true,
+      forceEmail: false,
+      actorId: 'SYSTEM_TRIGGER',
+      actorName: 'Automated Daily Telegram Trigger'
+    });
+  } finally {
+    if (isDirectTrigger) DbConnectionManager.close();
+  }
+}
+
+function runScheduledDailyEmailDigestTrigger() {
+  var isDirectTrigger = !DbConnectionManager._openedAt;
+  if (isDirectTrigger) DbConnectionManager.open();
+  try {
+    var settings = getSheetData('SETTINGS') || [];
+    var emOn = true;
+    for (var i = 0; i < settings.length; i++) {
+      if (String(settings[i].Key || '').toUpperCase().trim() === 'DAILY_DIGEST_EMAIL_ENABLED') {
+        var sv = String(settings[i].Value || '').toLowerCase().trim();
+        if (sv === 'false' || sv === 'no' || sv === '0') emOn = false;
+        break;
+      }
+    }
+    if (!emOn) return { skipped: true, reason: 'Daily Email report paused.' };
+    return sendAutomatedBatchProgressDigestEmail('daily', 'ALL', {
+      deliveryChannel: 'email',
+      forceTelegram: false,
+      forceEmail: true,
+      actorId: 'SYSTEM_TRIGGER',
+      actorName: 'Automated Daily Email Trigger'
+    });
+  } finally {
+    if (isDirectTrigger) DbConnectionManager.close();
+  }
+}
+
 function handleSetupDailyDigestTrigger(payload) {
   try {
-    var rawHour = (payload && payload.hour !== undefined) ? parseInt(payload.hour, 10) : 23;
-    var hour = isNaN(rawHour) ? 23 : Math.max(0, Math.min(23, rawHour));
+    payload = payload || {};
+    var parseHhMm = function(strVal, defHr, defMin, optHr, optMin) {
+      var rH = (optHr !== undefined && !isNaN(parseInt(optHr, 10))) ? parseInt(optHr, 10) : defHr;
+      var rM = (optMin !== undefined && !isNaN(parseInt(optMin, 10))) ? parseInt(optMin, 10) : defMin;
+      if (strVal && /^\d{2}:\d{2}$/.test(String(strVal).trim())) {
+        var tp = String(strVal).trim().split(':');
+        rH = parseInt(tp[0], 10);
+        rM = parseInt(tp[1], 10);
+      }
+      var cH = isNaN(rH) ? defHr : Math.max(0, Math.min(23, rH));
+      var cM = isNaN(rM) ? defMin : Math.max(0, Math.min(59, rM));
+      return { hour: cH, minute: cM, label: String(cH).padStart(2, '0') + ':' + String(cM).padStart(2, '0') };
+    };
+
+    var reqChan = String(payload.deliveryChannel || 'both').toLowerCase().trim();
+    var deliveryChannel = (reqChan === 'both' || reqChan === 'telegram' || reqChan === 'email') ? reqChan : 'both';
+    var tgEnabled = (payload.telegramEnabled !== undefined) ? Boolean(payload.telegramEnabled) : (deliveryChannel !== 'email');
+    var emailEnabled = (payload.emailEnabled !== undefined) ? Boolean(payload.emailEnabled) : (deliveryChannel !== 'telegram');
+
+    var tgSlot = parseHhMm(payload.telegramTime || payload.timeStr, 23, 50, payload.telegramHour !== undefined ? payload.telegramHour : payload.hour, payload.telegramMinute !== undefined ? payload.telegramMinute : payload.minute);
+    var emSlot = parseHhMm(payload.emailTime || payload.timeStr, 23, 55, payload.emailHour !== undefined ? payload.emailHour : payload.hour, payload.emailMinute !== undefined ? payload.emailMinute : payload.minute);
+
+    var effectiveChan = (tgEnabled && emailEnabled) ? 'both' : (tgEnabled ? 'telegram' : (emailEnabled ? 'email' : deliveryChannel));
+    upsertSettingsScalarMap({
+      'DAILY_DIGEST_TIME': tgSlot.label,
+      'DAILY_DIGEST_TG_TIME': tgSlot.label,
+      'DAILY_DIGEST_EMAIL_TIME': emSlot.label,
+      'DAILY_DIGEST_CHANNEL': effectiveChan,
+      'DAILY_DIGEST_TG_ENABLED': tgEnabled ? 'Yes' : 'No',
+      'DAILY_DIGEST_EMAIL_ENABLED': emailEnabled ? 'Yes' : 'No'
+    });
+
     var existing = ScriptApp.getProjectTriggers();
     for (var i = 0; i < existing.length; i++) {
-      if (existing[i].getHandlerFunction() === 'sendAutomatedBatchProgressDigestEmail') {
+      var hFn = existing[i].getHandlerFunction();
+      if (hFn === 'sendAutomatedBatchProgressDigestEmail' || hFn === 'runScheduledDailyCategoryDigestTrigger' || hFn === 'runScheduledDailyTelegramDigestTrigger' || hFn === 'runScheduledDailyEmailDigestTrigger') {
         ScriptApp.deleteTrigger(existing[i]);
       }
     }
-    ScriptApp.newTrigger('sendAutomatedBatchProgressDigestEmail')
-      .timeBased()
-      .everyDays(1)
-      .atHour(hour)
-      .nearMinute(50)
-      .create();
+    if (tgEnabled) {
+      ScriptApp.newTrigger('runScheduledDailyTelegramDigestTrigger')
+        .timeBased()
+        .everyDays(1)
+        .atHour(tgSlot.hour)
+        .nearMinute(tgSlot.minute)
+        .create();
+    }
+    if (emailEnabled) {
+      ScriptApp.newTrigger('runScheduledDailyEmailDigestTrigger')
+        .timeBased()
+        .everyDays(1)
+        .atHour(emSlot.hour)
+        .nearMinute(emSlot.minute)
+        .create();
+    }
 
     handleLogActivity({
       userId: (payload && (payload._verifiedUserId || payload.actorId)) || 'SUPERADMIN',
       userName: (payload && payload.actorName) || 'Admin/Superadmin',
       activityType: 'DIGEST_TRIGGER_CONFIGURED',
-      details: 'Scheduled automated Daily Category-Wise Test Report trigger at ' + String(hour).padStart(2, '0') + ':50 (Telegram + Admin/Superadmin + Batch-Scoped Monitors)'
+      details: 'Daily Report Schedule — Telegram: ' + (tgEnabled ? tgSlot.label : 'Paused') + ' | Email: ' + (emailEnabled ? emSlot.label : 'Paused')
     });
 
     return {
       success: true,
-      hour: hour,
-      scheduledAt: String(hour).padStart(2, '0') + ':50 Daily',
-      message: 'Automated Daily Category-Wise Test Report scheduled daily at ' + String(hour).padStart(2, '0') + ':50 (Telegram + Admins + Batch-Scoped Monitors)!'
+      hour: tgSlot.hour,
+      minute: tgSlot.minute,
+      timeStr: tgSlot.label,
+      telegramEnabled: tgEnabled,
+      telegramTime: tgSlot.label,
+      emailEnabled: emailEnabled,
+      emailTime: emSlot.label,
+      deliveryChannel: effectiveChan,
+      scheduledAt: 'TG: ' + (tgEnabled ? tgSlot.label : 'Paused') + ' | Email: ' + (emailEnabled ? emSlot.label : 'Paused'),
+      message: 'Daily Auto-Send saved (Telegram: ' + (tgEnabled ? tgSlot.label : 'Paused') + ' | Email: ' + (emailEnabled ? emSlot.label : 'Paused') + ')!'
     };
   } catch (err) {
     return {
@@ -11177,21 +11588,115 @@ function handleSetupDailyDigestTrigger(payload) {
   }
 }
 
+function runScheduledWeeklyEmailReportTrigger() {
+  var isDirectTrigger = !DbConnectionManager._openedAt;
+  if (isDirectTrigger) DbConnectionManager.open();
+  try {
+    var settings = getSheetData('SETTINGS') || [];
+    var autoOn = true;
+    for (var i = 0; i < settings.length; i++) {
+      if (String(settings[i].Key || '').toUpperCase().trim() === 'AUTO_WEEKLY_REPORT_TO_ALL') {
+        var sv = String(settings[i].Value || '').toLowerCase().trim();
+        if (sv === 'false' || sv === 'no' || sv === '0') autoOn = false;
+        break;
+      }
+    }
+    if (!autoOn) return { skipped: true, reason: 'Weekly Email auto report paused.' };
+    return handleSendWeeklyReportToAll({ period: 'weekly', autoSendEnabled: true, emailAutoSendEnabled: true, telegramAutoSendEnabled: false, actorId: 'SYSTEM_TRIGGER', actorName: 'Weekly Email Auto Report Trigger' });
+  } finally {
+    if (isDirectTrigger) DbConnectionManager.close();
+  }
+}
+
+function runScheduledWeeklyTelegramReportTrigger() {
+  var isDirectTrigger = !DbConnectionManager._openedAt;
+  if (isDirectTrigger) DbConnectionManager.open();
+  try {
+    var settings = getSheetData('SETTINGS') || [];
+    var tgOn = true;
+    for (var i = 0; i < settings.length; i++) {
+      if (String(settings[i].Key || '').toUpperCase().trim() === 'AUTO_WEEKLY_REPORT_TELEGRAM') {
+        var sv = String(settings[i].Value || '').toLowerCase().trim();
+        if (sv === 'false' || sv === 'no' || sv === '0') tgOn = false;
+        break;
+      }
+    }
+    if (!tgOn) return { skipped: true, reason: 'Weekly Telegram auto report paused.' };
+    return handleSendWeeklyReportToAll({ period: 'weekly', autoSendEnabled: true, emailAutoSendEnabled: false, telegramAutoSendEnabled: true, actorId: 'SYSTEM_TRIGGER', actorName: 'Weekly Telegram Auto Report Trigger' });
+  } finally {
+    if (isDirectTrigger) DbConnectionManager.close();
+  }
+}
+
+function runScheduledWeeklyProgressReportTrigger() {
+  return runScheduledWeeklyEmailReportTrigger();
+}
+
 function handleSendWeeklyReportToAll(payload) {
   try {
     payload = payload || {};
     if (payload.autoScheduleOnly) {
-      handleSaveSettings({
-        AUTO_WEEKLY_REPORT_TO_ALL: payload.autoSendEnabled ? 'true' : 'false'
+      var emailEnabled = (payload.emailAutoSendEnabled !== undefined)
+        ? Boolean(payload.emailAutoSendEnabled)
+        : (payload.autoSendEnabled !== undefined ? Boolean(payload.autoSendEnabled) : true);
+      var tgEnabled = (payload.telegramAutoSendEnabled !== undefined)
+        ? Boolean(payload.telegramAutoSendEnabled)
+        : true;
+
+      var parseWkSlot = function(timeVal, optH, optM, defH, defM) {
+        var str = (timeVal && /^\d{2}:\d{2}$/.test(String(timeVal).trim())) ? String(timeVal).trim() : '';
+        var p = str ? str.split(':') : [];
+        var h = (optH !== undefined && !isNaN(parseInt(optH, 10))) ? Math.max(0, Math.min(23, parseInt(optH, 10))) : (p[0] !== undefined ? parseInt(p[0], 10) : defH);
+        var m = (optM !== undefined && !isNaN(parseInt(optM, 10))) ? Math.max(0, Math.min(59, parseInt(optM, 10))) : (p[1] !== undefined ? parseInt(p[1], 10) : defM);
+        return { hour: h, minute: m, label: String(h).padStart(2, '0') + ':' + String(m).padStart(2, '0') };
+      };
+
+      var emailSlot = parseWkSlot(payload.weeklyEmailTime || payload.weeklyTime, payload.weeklyHour, payload.weeklyMinute, 18, 0);
+      var tgSlot = parseWkSlot(payload.weeklyTelegramTime, payload.weeklyTelegramHour, payload.weeklyTelegramMinute, 18, 15);
+
+      upsertSettingsScalarMap({
+        'AUTO_WEEKLY_REPORT_TO_ALL': emailEnabled ? 'true' : 'false',
+        'AUTO_WEEKLY_REPORT_TIME': emailSlot.label,
+        'AUTO_WEEKLY_REPORT_TELEGRAM': tgEnabled ? 'true' : 'false',
+        'AUTO_WEEKLY_REPORT_TG_TIME': tgSlot.label
       });
+
+      var exWkTriggers = ScriptApp.getProjectTriggers();
+      for (var wi = 0; wi < exWkTriggers.length; wi++) {
+        var fnName = exWkTriggers[wi].getHandlerFunction();
+        if (fnName === 'runScheduledWeeklyProgressReportTrigger' || fnName === 'runScheduledWeeklyEmailReportTrigger' || fnName === 'runScheduledWeeklyTelegramReportTrigger') {
+          ScriptApp.deleteTrigger(exWkTriggers[wi]);
+        }
+      }
+      if (emailEnabled) {
+        ScriptApp.newTrigger('runScheduledWeeklyEmailReportTrigger')
+          .timeBased()
+          .onWeekDay(ScriptApp.WeekDay.SUNDAY)
+          .atHour(emailSlot.hour)
+          .nearMinute(emailSlot.minute)
+          .create();
+      }
+      if (tgEnabled) {
+        ScriptApp.newTrigger('runScheduledWeeklyTelegramReportTrigger')
+          .timeBased()
+          .onWeekDay(ScriptApp.WeekDay.SUNDAY)
+          .atHour(tgSlot.hour)
+          .nearMinute(tgSlot.minute)
+          .create();
+      }
       return {
         success: true,
-        autoSendEnabled: Boolean(payload.autoSendEnabled),
-        message: payload.autoSendEnabled
-          ? 'Auto-Send Weekly Progress Report to All Students/Parents enabled!'
-          : 'Auto-Send Weekly Progress Report paused.'
+        emailAutoSendEnabled: emailEnabled,
+        telegramAutoSendEnabled: tgEnabled,
+        weeklyTime: emailSlot.label,
+        weeklyEmailTime: emailSlot.label,
+        weeklyTelegramTime: tgSlot.label,
+        message: 'Weekly Auto-Send updated — Sunday Email: ' + (emailEnabled ? emailSlot.label : 'Paused') + ' | Telegram: ' + (tgEnabled ? tgSlot.label : 'Paused') + '.'
       };
     }
+
+    var doEmailDispatch = (payload.emailAutoSendEnabled !== false);
+    var doTelegramDispatch = (payload.telegramAutoSendEnabled !== false);
 
     var users = getSheetData('USERS');
     var history = getSheetData('TEST_HISTORY');
@@ -11199,75 +11704,99 @@ function handleSendWeeklyReportToAll(payload) {
     var todayStr = Utilities.formatDate(new Date(), tz, 'yyyy-MM-dd');
     var cutoffMs = Date.now() - (7 * 86400000);
 
-    var weeklyAttempts = history.filter(function(h) {
-      var ts = new Date(h.Timestamp || h.Date || 0).getTime();
-      return !isNaN(ts) && ts >= cutoffMs;
-    });
-
-    var statsByUser = {};
-    for (var i = 0; i < weeklyAttempts.length; i++) {
-      var att = weeklyAttempts[i];
-      var uid = String(att.UserID || '').trim();
-      if (!uid) continue;
-      if (!statsByUser[uid]) {
-        statsByUser[uid] = { tests: 0, bestWpm: 0, sumAcc: 0, accCount: 0, daysSet: {} };
-      }
-      statsByUser[uid].tests++;
-      var wpm = parseFloat(att.NetSpeed || 0) || 0;
-      var acc = parseFloat(att.AccuracyPercentage || 0) || 0;
-      if (wpm > statsByUser[uid].bestWpm) statsByUser[uid].bestWpm = wpm;
-      if (acc > 0) {
-        statsByUser[uid].sumAcc += acc;
-        statsByUser[uid].accCount++;
-      }
-      var dKey = String(att.Date || att.Timestamp || '').slice(0, 10);
-      if (dKey) statsByUser[uid].daysSet[dKey] = true;
-    }
-
     var sentCount = 0;
-    for (var u = 0; u < users.length; u++) {
-      var usr = users[u];
-      var status = String(usr.Status || 'active').toLowerCase();
-      var email = String(usr.Email || '').trim().toLowerCase();
-      if (status === 'blocked' || !email || email.indexOf('@') === -1) continue;
+    var stoppedEarlyReason = '';
 
-      var uidKey = String(usr.UserID || '').trim();
-      var st = statsByUser[uidKey] || { tests: 0, bestWpm: 0, sumAcc: 0, accCount: 0, daysSet: {} };
-      var presentDays = Object.keys(st.daysSet).length;
-      var avgAcc = st.accCount > 0 ? (st.sumAcc / st.accCount).toFixed(1) : '0.0';
-      var batchName = String(usr.Batch || 'General Batch');
-      var studentName = String(usr.Name || 'Student');
+    if (doEmailDispatch) {
+      var weeklyAttempts = history.filter(function(h) {
+        var ts = new Date(h.Timestamp || h.Date || 0).getTime();
+        return !isNaN(ts) && ts >= cutoffMs;
+      });
 
-      var subj = '📈 Weekly Progress Summary — ' + studentName + ' (' + batchName + ') | RP Skill';
-      var htmlMsg = '<div style="font-family:Segoe UI,Arial,sans-serif;max-width:600px;margin:0 auto;border:1px solid #e2e8f0;border-radius:12px;overflow:hidden;">' +
-        '<div style="background:linear-gradient(135deg,#059669,#0284c7);color:#fff;padding:16px 20px;">' +
-        '<h2 style="margin:0;font-size:17px;">RP Skill | Ranjan Pathshala — Weekly Progress Report</h2>' +
-        '<p style="margin:4px 0 0 0;font-size:12px;opacity:0.9;">Week Ending: ' + todayStr + ' • Batch: ' + batchName + '</p>' +
-        '</div>' +
-        '<div style="padding:18px 20px;background:#fff;color:#0f172a;font-size:13.5px;line-height:1.7;">' +
-        '<p>Dear Parent / Guardian &amp; <strong>' + studentName + '</strong>,</p>' +
-        '<p>Here is the automated 7-day skill &amp; CBT performance summary:</p>' +
-        '<ul>' +
-        '<li><strong>Weekly Attendance:</strong> ' + presentDays + ' / 7 Days</li>' +
-        '<li><strong>Tests Completed This Week:</strong> ' + st.tests + '</li>' +
-        '<li><strong>Peak Net Speed:</strong> ' + Math.round(st.bestWpm) + ' WPM</li>' +
-        '<li><strong>Average Accuracy:</strong> ' + avgAcc + '%</li>' +
-        '</ul>' +
-        '<p style="font-size:12px;color:#64748b;margin-top:14px;">— Automated Weekly Reporting Cell, RP Skill | Ranjan Pathshala</p>' +
-        '</div></div>';
+      var statsByUser = {};
+      for (var i = 0; i < weeklyAttempts.length; i++) {
+        var att = weeklyAttempts[i];
+        var uid = String(att.UserID || '').trim();
+        if (!uid) continue;
+        if (!statsByUser[uid]) {
+          statsByUser[uid] = { tests: 0, bestWpm: 0, sumAcc: 0, accCount: 0, daysSet: {} };
+        }
+        statsByUser[uid].tests++;
+        var wpm = parseFloat(att.NetSpeed || 0) || 0;
+        var acc = parseFloat(att.AccuracyPercentage || 0) || 0;
+        if (wpm > statsByUser[uid].bestWpm) statsByUser[uid].bestWpm = wpm;
+        if (acc > 0) {
+          statsByUser[uid].sumAcc += acc;
+          statsByUser[uid].accCount++;
+        }
+        var dKey = String(att.Date || att.Timestamp || '').slice(0, 10);
+        if (dKey) statsByUser[uid].daysSet[dKey] = true;
+      }
 
-      if (sendPortalEmailNotification(email, subj, 'RP Skill Weekly Progress Report for ' + studentName, htmlMsg)) {
-        sentCount++;
+      var runStartMs = Date.now();
+      for (var u = 0; u < users.length; u++) {
+        if ((Date.now() - runStartMs) > 230000) {
+          stoppedEarlyReason = 'Paused safely before Apps Script time limit';
+          break;
+        }
+        try {
+          if (MailApp.getRemainingDailyQuota() <= 5) {
+            stoppedEarlyReason = 'Paused safely to preserve remaining daily email quota';
+            break;
+          }
+        } catch (_qErr) {}
+        var usr = users[u];
+        var status = String(usr.Status || 'active').toLowerCase();
+        var email = String(usr.Email || '').trim().toLowerCase();
+        if (status === 'blocked' || !email || email.indexOf('@') === -1) continue;
+
+        var uidKey = String(usr.UserID || '').trim();
+        var st = statsByUser[uidKey] || { tests: 0, bestWpm: 0, sumAcc: 0, accCount: 0, daysSet: {} };
+        var presentDays = Object.keys(st.daysSet).length;
+        var avgAcc = st.accCount > 0 ? (st.sumAcc / st.accCount).toFixed(1) : '0.0';
+        var batchName = String(usr.Batch || 'General Batch');
+        var studentName = String(usr.Name || 'Student');
+
+        var subj = '📈 Weekly Progress Summary — ' + studentName + ' (' + batchName + ') | RP Skill';
+        var htmlMsg = '<div style="font-family:Segoe UI,Arial,sans-serif;max-width:600px;margin:0 auto;border:1px solid #e2e8f0;border-radius:12px;overflow:hidden;">' +
+          '<div style="background:linear-gradient(135deg,#059669,#0284c7);color:#fff;padding:16px 20px;">' +
+          '<h2 style="margin:0;font-size:17px;">RP Skill | Ranjan Pathshala — Weekly Progress Report</h2>' +
+          '<p style="margin:4px 0 0 0;font-size:12px;opacity:0.9;">Week Ending: ' + todayStr + ' • Batch: ' + batchName + '</p>' +
+          '</div>' +
+          '<div style="padding:18px 20px;background:#fff;color:#0f172a;font-size:13.5px;line-height:1.7;">' +
+          '<p>Dear Parent / Guardian &amp; <strong>' + studentName + '</strong>,</p>' +
+          '<p>Here is the automated 7-day skill &amp; CBT performance summary:</p>' +
+          '<ul>' +
+          '<li><strong>Weekly Attendance:</strong> ' + presentDays + ' / 7 Days</li>' +
+          '<li><strong>Tests Completed This Week:</strong> ' + st.tests + '</li>' +
+          '<li><strong>Peak Net Speed:</strong> ' + Math.round(st.bestWpm) + ' WPM</li>' +
+          '<li><strong>Average Accuracy:</strong> ' + avgAcc + '%</li>' +
+          '</ul>' +
+          '<p style="font-size:12px;color:#64748b;margin-top:14px;">— Automated Weekly Reporting Cell, RP Skill | Ranjan Pathshala</p>' +
+          '</div></div>';
+
+        if (sendPortalEmailNotification(email, subj, 'RP Skill Weekly Progress Report for ' + studentName, htmlMsg)) {
+          sentCount++;
+        }
       }
     }
 
-    // Also send the overall weekly batch digest to Admin, Superadmin & Batch Monitors
-    sendAutomatedBatchProgressDigestEmail('weekly', 'ALL', payload);
+    var digestDeliveryChan = (doEmailDispatch && doTelegramDispatch) ? 'both' : (doTelegramDispatch ? 'telegram' : 'email');
+    if (doEmailDispatch || doTelegramDispatch) {
+      sendAutomatedBatchProgressDigestEmail('weekly', 'ALL', {
+        deliveryChannel: digestDeliveryChan,
+        forceEmail: doEmailDispatch,
+        forceTelegram: doTelegramDispatch,
+        actorId: (payload && payload.actorId) || 'ADMIN',
+        actorName: (payload && payload.actorName) || 'Weekly Progress Dispatch'
+      });
+    }
 
     return {
       success: true,
       sentCount: sentCount,
-      message: 'Weekly Progress Report sent to ' + sentCount + ' student/parent email(s) and Admin/Batch Monitors!'
+      stoppedEarlyReason: stoppedEarlyReason || undefined,
+      message: 'Weekly Report dispatched! Student/Parent Emails: ' + sentCount + (doTelegramDispatch ? ' • Telegram PDF: Sent' : ' • Telegram: Paused') + (stoppedEarlyReason ? (' (' + stoppedEarlyReason + ')') : '')
     };
   } catch (err) {
     return {
@@ -11281,9 +11810,12 @@ function handleSendWeeklyReportToAll(payload) {
 // V.2: ENTERPRISE UPGRADE HANDLERS (ARCHIVAL, FEE LEDGER, AUDIT DIFFS, CSV ONBOARDING, TELEGRAM WEBHOOK, FRANCHISE BRANCHES)
 // =========================================================================
 
-// 1. Automated Monthly Sheet Archival & Sharding for TEST_HISTORY (>90 days)
+// 1. Automated Monthly Sheet Archival & Sharding for TEST_HISTORY (>90 days) — Batch Atomic Write
 function handleArchiveOldTestHistoryRows(payload) {
-  var rawDays = payload && (payload.daysThreshold !== undefined ? payload.daysThreshold : payload.retentionDays);
+  var rawDays = payload && (
+    payload.daysThreshold !== undefined ? payload.daysThreshold :
+    (payload.retentionDays !== undefined ? payload.retentionDays : payload.olderThanDays)
+  );
   var daysThreshold = rawDays ? Math.max(15, parseInt(rawDays, 10) || 90) : 90;
   var cutoffMs = Date.now() - (daysThreshold * 86400000);
   var mainSheet = getOrCreateSheet('TEST_HISTORY');
@@ -11299,7 +11831,7 @@ function handleArchiveOldTestHistoryRows(payload) {
 
   var headers = data[0];
   var keptRows = [headers];
-  var archivedCount = 0;
+  var archivedRows = [];
   var nowIso = new Date().toISOString();
 
   var expectedHistoryCols = SHEET_SCHEMAS['TEST_HISTORY'].length;
@@ -11311,14 +11843,16 @@ function handleArchiveOldTestHistoryRows(payload) {
       var archRow = row.slice(0, expectedHistoryCols);
       while (archRow.length < expectedHistoryCols) archRow.push('-');
       archRow.push(nowIso);
-      archiveSheet.appendRow(archRow);
-      archivedCount++;
+      archivedRows.push(archRow);
     } else {
       keptRows.push(row);
     }
   }
 
+  var archivedCount = archivedRows.length;
   if (archivedCount > 0) {
+    var archStartRow = Math.max(2, archiveSheet.getLastRow() + 1);
+    archiveSheet.getRange(archStartRow, 1, archivedCount, archivedRows[0].length).setValues(archivedRows);
     mainSheet.clearContents();
     mainSheet.getRange(1, 1, keptRows.length, headers.length).setValues(keptRows);
     invalidateSheetCache('TEST_HISTORY');
@@ -11362,7 +11896,8 @@ function runMonthlyActivityLogsArchivalTrigger() {
 
 function handleArchiveOldActivityLogs(payload) {
   payload = payload || {};
-  var rawDays = payload.retentionDays !== undefined ? payload.retentionDays : payload.daysThreshold;
+  var rawDays = payload.retentionDays !== undefined ? payload.retentionDays :
+    (payload.daysThreshold !== undefined ? payload.daysThreshold : payload.keepRecentDays);
   var retentionDays = rawDays ? Math.max(7, parseInt(rawDays, 10) || 90) : 90;
   var cutoffMs = Date.now() - (retentionDays * 86400000);
   var mainSheet = getOrCreateSheet('ACTIVITY_LOGS');
@@ -11528,6 +12063,233 @@ function handleSetupMonthlyActivityArchivalTrigger(payload) {
   }
 }
 
+// =========================================================================
+// V.5: UNIFIED AUTO-SCHEDULED SYSTEM AUTOMATIONS (Backup, History/Log Archival & Live Reminders)
+// =========================================================================
+function runScheduledCloudSpreadsheetBackupTrigger() {
+  var isDirectTrigger = !DbConnectionManager._openedAt;
+  if (isDirectTrigger) DbConnectionManager.open();
+  try {
+    var res = handleCreateSpreadsheetBackup({
+      actorId: 'SYSTEM_TRIGGER',
+      actorName: 'Auto Cloud Backup Trigger'
+    });
+    if (res && res.success) {
+      upsertSettingsScalarMap({
+        'AUTO_BACKUP_LAST_RUN': new Date().toISOString(),
+        'AUTO_BACKUP_LAST_NAME': String(res.backupName || '')
+      });
+    }
+    return res;
+  } finally {
+    if (isDirectTrigger) DbConnectionManager.close();
+  }
+}
+
+function runScheduledTestHistoryArchivalTrigger() {
+  var isDirectTrigger = !DbConnectionManager._openedAt;
+  if (isDirectTrigger) DbConnectionManager.open();
+  try {
+    var res = handleArchiveOldTestHistoryRows({
+      daysThreshold: 90,
+      actorId: 'SYSTEM_TRIGGER',
+      actorName: 'Monthly History Archival Trigger'
+    });
+    upsertSettingsScalarMap({
+      'HISTORY_ARCHIVAL_LAST_RUN': new Date().toISOString(),
+      'HISTORY_ARCHIVAL_LAST_COUNT': Number((res && res.archivedCount) || 0)
+    });
+    return res;
+  } finally {
+    if (isDirectTrigger) DbConnectionManager.close();
+  }
+}
+
+function runScheduledLiveTestAutoReminderTrigger() {
+  var isDirectTrigger = !DbConnectionManager._openedAt;
+  if (isDirectTrigger) DbConnectionManager.open();
+  try {
+    var res = handleDispatchLiveTestAutoReminder({
+      liveTestId: '',
+      minutesBefore: 15,
+      autoTrigger: true
+    });
+    try {
+      handlePublishLiveTestRankList({ _verifiedUserRole: 'superadmin', force: false });
+    } catch (_pubErr) {}
+    upsertSettingsScalarMap({
+      'LIVE_REMINDER_TRIGGER_LAST_RUN': new Date().toISOString()
+    });
+    return res;
+  } finally {
+    if (isDirectTrigger) DbConnectionManager.close();
+  }
+}
+
+function handleGetSystemAutomationStatus(payload) {
+  var status = {
+    cloudBackup: { enabled: false, frequency: 'off', lastRunAt: '', manualDateTime: '' },
+    testHistoryArchival: { enabled: false, frequency: 'off', lastRunAt: '', manualDateTime: '' },
+    activityLogArchival: { enabled: false, frequency: 'off', lastRunAt: '', manualDateTime: '' },
+    liveTestReminders: { enabled: false, frequency: 'off', lastRunAt: '', manualDateTime: '' }
+  };
+
+  var settings = getSheetData('SETTINGS') || [];
+  var sMap = {};
+  for (var s = 0; s < settings.length; s++) {
+    var sk = String(settings[s].Key || '').toUpperCase().trim();
+    if (sk) sMap[sk] = String(settings[s].Value || '').trim();
+  }
+
+  status.cloudBackup.lastRunAt = sMap['AUTO_BACKUP_LAST_RUN'] || '';
+  status.cloudBackup.manualDateTime = sMap['AUTO_BACKUP_MANUAL_DT'] || '';
+  status.testHistoryArchival.lastRunAt = sMap['HISTORY_ARCHIVAL_LAST_RUN'] || '';
+  status.testHistoryArchival.manualDateTime = sMap['HISTORY_ARCHIVAL_MANUAL_DT'] || '';
+  status.activityLogArchival.lastRunAt = sMap['ACTIVITY_ARCHIVAL_LAST_RUN'] || '';
+  status.activityLogArchival.manualDateTime = sMap['ACTIVITY_ARCHIVAL_MANUAL_DT'] || '';
+  status.liveTestReminders.lastRunAt = sMap['LIVE_REMINDER_TRIGGER_LAST_RUN'] || '';
+  status.liveTestReminders.manualDateTime = sMap['LIVE_REMINDER_MANUAL_DT'] || '';
+
+  try {
+    var triggers = ScriptApp.getProjectTriggers();
+    for (var i = 0; i < triggers.length; i++) {
+      var fn = triggers[i].getHandlerFunction();
+      if (fn === 'runScheduledCloudSpreadsheetBackupTrigger') {
+        status.cloudBackup.enabled = true;
+        status.cloudBackup.frequency = sMap['AUTO_BACKUP_FREQ'] || 'weekly';
+      } else if (fn === 'runScheduledTestHistoryArchivalTrigger') {
+        status.testHistoryArchival.enabled = true;
+        status.testHistoryArchival.frequency = sMap['HISTORY_ARCHIVAL_FREQ'] || 'monthly';
+      } else if (fn === 'runMonthlyActivityLogsArchivalTrigger') {
+        status.activityLogArchival.enabled = true;
+        status.activityLogArchival.frequency = sMap['ACTIVITY_ARCHIVAL_FREQ'] || 'monthly';
+      } else if (fn === 'runScheduledLiveTestAutoReminderTrigger') {
+        status.liveTestReminders.enabled = true;
+        status.liveTestReminders.frequency = sMap['LIVE_REMINDER_FREQ'] || 'every_15m';
+      }
+    }
+  } catch (err) {
+    return {
+      success: false,
+      automations: status,
+      message: 'Could not read project triggers: ' + err.toString()
+    };
+  }
+
+  return {
+    success: true,
+    automations: status
+  };
+}
+
+function handleConfigureSystemAutomationTriggers(payload) {
+  payload = payload || {};
+  var task = String(payload.task || '').trim();
+  var enabled = payload.enabled !== false;
+  var frequency = String(payload.frequency || '').toLowerCase().trim();
+  var manualDateTimeRaw = String(payload.manualDateTime || '').trim();
+  var manualDateTimeIso = String(payload.manualDateTimeIso || manualDateTimeRaw).trim();
+
+  var handlerMap = {
+    cloudBackup: 'runScheduledCloudSpreadsheetBackupTrigger',
+    testHistoryArchival: 'runScheduledTestHistoryArchivalTrigger',
+    activityLogArchival: 'runMonthlyActivityLogsArchivalTrigger',
+    liveTestReminders: 'runScheduledLiveTestAutoReminderTrigger'
+  };
+  var freqKeyMap = {
+    cloudBackup: 'AUTO_BACKUP_FREQ',
+    testHistoryArchival: 'HISTORY_ARCHIVAL_FREQ',
+    activityLogArchival: 'ACTIVITY_ARCHIVAL_FREQ',
+    liveTestReminders: 'LIVE_REMINDER_FREQ'
+  };
+  var manualKeyMap = {
+    cloudBackup: 'AUTO_BACKUP_MANUAL_DT',
+    testHistoryArchival: 'HISTORY_ARCHIVAL_MANUAL_DT',
+    activityLogArchival: 'ACTIVITY_ARCHIVAL_MANUAL_DT',
+    liveTestReminders: 'LIVE_REMINDER_MANUAL_DT'
+  };
+  var handlerFn = handlerMap[task];
+  if (!handlerFn) {
+    return { success: false, message: 'Unknown automation task: ' + task };
+  }
+
+  try {
+    var existing = ScriptApp.getProjectTriggers();
+    for (var i = 0; i < existing.length; i++) {
+      if (existing[i].getHandlerFunction() === handlerFn) {
+        ScriptApp.deleteTrigger(existing[i]);
+      }
+    }
+
+    var label = '';
+    var settingsUpdate = {};
+    if (enabled && frequency !== 'off') {
+      if (frequency === 'manual_datetime') {
+        var targetDt = new Date(manualDateTimeIso || manualDateTimeRaw);
+        if (isNaN(targetDt.getTime()) || targetDt.getTime() <= Date.now() + 30000) {
+          return { success: false, message: 'Please provide a valid future Date & Time for manual scheduling.' };
+        }
+        ScriptApp.newTrigger(handlerFn).timeBased().at(targetDt).create();
+        settingsUpdate[freqKeyMap[task]] = 'manual_datetime';
+        settingsUpdate[manualKeyMap[task]] = manualDateTimeRaw || targetDt.toISOString();
+        label = 'Scheduled ' + task + ' for manual run on ' + (manualDateTimeRaw ? manualDateTimeRaw.replace('T', ' ') : targetDt.toISOString()) + '.';
+      } else if (task === 'cloudBackup') {
+        var bFreq = (frequency === 'monthly') ? 'monthly' : 'weekly';
+        if (bFreq === 'monthly') {
+          ScriptApp.newTrigger(handlerFn).timeBased().onMonthDay(1).atHour(2).create();
+          label = 'Monthly Cloud Backup enabled (1st of every month at 2:00 AM).';
+        } else {
+          ScriptApp.newTrigger(handlerFn).timeBased().onWeekDay(ScriptApp.WeekDay.SUNDAY).atHour(2).create();
+          label = 'Weekly Cloud Backup enabled (Every Sunday at 2:00 AM).';
+        }
+        settingsUpdate['AUTO_BACKUP_FREQ'] = bFreq;
+        settingsUpdate['AUTO_BACKUP_MANUAL_DT'] = '';
+      } else if (task === 'testHistoryArchival') {
+        ScriptApp.newTrigger(handlerFn).timeBased().onMonthDay(1).atHour(3).create();
+        settingsUpdate['HISTORY_ARCHIVAL_FREQ'] = 'monthly';
+        settingsUpdate['HISTORY_ARCHIVAL_MANUAL_DT'] = '';
+        label = 'Monthly Test History Archival (>90d) enabled (1st of every month at 3:00 AM).';
+      } else if (task === 'activityLogArchival') {
+        ScriptApp.newTrigger(handlerFn).timeBased().onMonthDay(1).atHour(4).create();
+        settingsUpdate['ACTIVITY_ARCHIVAL_FREQ'] = 'monthly';
+        settingsUpdate['ACTIVITY_ARCHIVAL_MANUAL_DT'] = '';
+        label = 'Monthly Activity Log Archival (>90d) enabled (1st of every month at 4:00 AM).';
+      } else if (task === 'liveTestReminders') {
+        var rFreq = (frequency === 'every_30m') ? 'every_30m' : 'every_15m';
+        var minsStep = (rFreq === 'every_30m') ? 30 : 15;
+        ScriptApp.newTrigger(handlerFn).timeBased().everyMinutes(minsStep).create();
+        settingsUpdate['LIVE_REMINDER_FREQ'] = rFreq;
+        settingsUpdate['LIVE_REMINDER_MANUAL_DT'] = '';
+        label = 'Auto Live Test Reminder & Result Publisher enabled (Checks every ' + minsStep + ' minutes).';
+      }
+    } else {
+      settingsUpdate[freqKeyMap[task]] = 'off';
+      settingsUpdate[manualKeyMap[task]] = '';
+      label = 'Auto-schedule disabled for ' + task + '.';
+    }
+    upsertSettingsScalarMap(settingsUpdate);
+
+    handleLogActivity({
+      userId: payload.actorId || 'SUPERADMIN',
+      userName: payload.actorName || 'Admin/Superadmin',
+      activityType: 'SYSTEM_AUTOMATION_SCHEDULE',
+      details: label
+    });
+
+    var fresh = handleGetSystemAutomationStatus({});
+    return {
+      success: true,
+      message: label,
+      automations: fresh.automations
+    };
+  } catch (err) {
+    return {
+      success: false,
+      message: 'Could not update auto-schedule trigger: ' + err.toString()
+    };
+  }
+}
+
 // 2. Batch Fee Installment Ledger & Automated Receipt Generator
 function handleSaveFeeInstallmentRecord(payload) {
   var sheet = getOrCreateSheet('FEE_LEDGER');
@@ -11597,32 +12359,6 @@ function handleGetFeeInstallmentLedger() {
 }
 
 // 3. Role-Based Granular Audit Log Diff Viewer
-function handleRecordGranularAuditDiff(payload) {
-  var sheet = getOrCreateSheet('AUDIT_DIFF_LOGS');
-  var auditId = 'AUD-' + Date.now();
-  var actorId = sanitizeInput(payload.actorId || 'ADMIN');
-  var actorName = sanitizeInput(payload.actorName || 'Admin');
-  var targetType = sanitizeInput(payload.targetType || 'EVALUATION_RULE');
-  var targetKey = sanitizeInput(payload.targetKey || '-');
-  var beforeJson = formatReadableSheetData(payload.before || {}, 45000);
-  var afterJson = formatReadableSheetData(payload.after || {}, 45000);
-  var summary = sanitizeInput(payload.summary || ('Modified ' + targetType + ' (' + targetKey + ')'));
-  var nowIso = new Date().toISOString();
-
-  appendMappedSheetRow(sheet, 'AUDIT_DIFF_LOGS', {
-    'AuditID': auditId,
-    'ActorID': actorId,
-    'ActorName': actorName,
-    'TargetType': targetType,
-    'TargetKey': targetKey,
-    'BeforeJson': beforeJson,
-    'AfterJson': afterJson,
-    'Summary': summary,
-    'Timestamp': nowIso
-  });
-  invalidateSheetCache('AUDIT_DIFF_LOGS');
-  return { success: true, auditId: auditId, message: 'Granular audit diff recorded.' };
-}
 
 function handleGetGranularAuditDiffs() {
   var rows = getSheetData('AUDIT_DIFF_LOGS');
@@ -11756,6 +12492,9 @@ function handleSaveTelegramWebhookConfig(payload) {
       channelLink: '',
       batchChannels: [],
       autoSendEnabled: false,
+      telegramAutoTime: '',
+      emailAutoSendEnabled: false,
+      emailAutoTime: '',
       enabled: false,
       autoPingHomework: true,
       autoPingLiveTests: true,
@@ -11817,12 +12556,21 @@ function handleSaveTelegramWebhookConfig(payload) {
     }
 
     var hasAnyTarget = Boolean(normChatId || normLink || updatedBatchChannels.length > 0);
+    var tgAutoTimeClean = (payload.telegramAutoTime !== undefined)
+      ? (/^\d{2}:\d{2}$/.test(String(payload.telegramAutoTime).trim()) ? String(payload.telegramAutoTime).trim() : '')
+      : (existingCfg.telegramAutoTime || '');
+    var emailAutoTimeClean = (payload.emailAutoTime !== undefined)
+      ? (/^\d{2}:\d{2}$/.test(String(payload.emailAutoTime).trim()) ? String(payload.emailAutoTime).trim() : '')
+      : (existingCfg.emailAutoTime || '');
     cfg = {
       hasBotToken: hasToken,
       chatId: normChatId,
       channelLink: normLink,
       batchChannels: updatedBatchChannels,
       autoSendEnabled: payload.autoSendEnabled !== undefined ? Boolean(payload.autoSendEnabled) : existingCfg.autoSendEnabled,
+      telegramAutoTime: tgAutoTimeClean,
+      emailAutoSendEnabled: payload.emailAutoSendEnabled !== undefined ? Boolean(payload.emailAutoSendEnabled) : (existingCfg.emailAutoSendEnabled !== undefined ? Boolean(existingCfg.emailAutoSendEnabled) : true),
+      emailAutoTime: emailAutoTimeClean,
       enabled: payload.enabled !== undefined ? Boolean(payload.enabled) : hasAnyTarget,
       autoPingHomework: payload.autoPingHomework !== undefined ? Boolean(payload.autoPingHomework) : existingCfg.autoPingHomework,
       autoPingLiveTests: payload.autoPingLiveTests !== undefined ? Boolean(payload.autoPingLiveTests) : existingCfg.autoPingLiveTests,
@@ -11834,20 +12582,22 @@ function handleSaveTelegramWebhookConfig(payload) {
     'TELEGRAM_CHAT_ID': cfg.chatId || '-',
     'TELEGRAM_CHANNEL_LINK': cfg.channelLink || '-',
     'TELEGRAM_AUTO_SEND': cfg.autoSendEnabled ? 'Yes' : 'No',
+    'TELEGRAM_AUTO_TIME': cfg.telegramAutoTime || '-',
+    'EMAIL_AUTO_SEND_ENABLED': cfg.emailAutoSendEnabled ? 'Yes' : 'No',
+    'EMAIL_AUTO_TIME': cfg.emailAutoTime || '-',
     'TELEGRAM_ENABLED': cfg.enabled ? 'Yes' : 'No',
     'TELEGRAM_AUTO_PING_HOMEWORK': cfg.autoPingHomework ? 'Yes' : 'No',
     'TELEGRAM_AUTO_PING_LIVETESTS': cfg.autoPingLiveTests ? 'Yes' : 'No',
     'TELEGRAM_UPDATED_AT': cfg.updatedAt
   });
   removeSettingsKey('TELEGRAM_WEBHOOK_CONFIG_JSON');
-  try { SpreadsheetApp.flush(); } catch (tgFlushErr) {}
   return {
     success: true,
     hasBotToken: cfg.hasBotToken,
     telegramConfig: cfg,
     message: isClear
       ? 'Telegram configuration & Bot Token cleared from server.'
-      : 'Telegram Channel & Bot configuration saved successfully.'
+      : 'Telegram & Email Auto-Send configuration saved successfully.'
   };
 }
 
@@ -12705,19 +13455,84 @@ function getAllSuperadminEmailsForReports_() {
   return list;
 }
 
-function publishSingleEndedLiveTestRankList_(lt, forceRepublish) {
+function handleSaveLiveRankAutoConfig(payload) {
+  payload = payload || {};
+  var telegramEnabled = payload.telegramEnabled !== undefined ? Boolean(payload.telegramEnabled) : true;
+  var emailEnabled = payload.emailEnabled !== undefined ? Boolean(payload.emailEnabled) : true;
+  var telegramTime = (payload.telegramTime && /^\d{2}:\d{2}$/.test(String(payload.telegramTime).trim())) ? String(payload.telegramTime).trim() : '';
+  var emailTime = (payload.emailTime && /^\d{2}:\d{2}$/.test(String(payload.emailTime).trim())) ? String(payload.emailTime).trim() : '';
+
+  upsertSettingsScalarMap({
+    'AUTO_SEND_LIVETEST_RANK_TELEGRAM': telegramEnabled ? 'true' : 'false',
+    'AUTO_SEND_LIVETEST_RANK_EMAIL': emailEnabled ? 'true' : 'false',
+    'LIVETEST_RANK_TELEGRAM_TIME': telegramTime || '-',
+    'LIVETEST_RANK_EMAIL_TIME': emailTime || '-'
+  });
+  ensureLiveTestRankPublishTrigger_();
+
+  return {
+    success: true,
+    liveRankAutoConfig: {
+      telegramEnabled: telegramEnabled,
+      telegramTime: telegramTime,
+      emailEnabled: emailEnabled,
+      emailTime: emailTime
+    },
+    message: 'Live Test Rank Auto-Send updated — Telegram: ' + (telegramEnabled ? (telegramTime || 'Immediate') : 'Paused') + ' | Participant Email: ' + (emailEnabled ? (emailTime || 'Immediate') : 'Paused')
+  };
+}
+
+function hasReachedLiveRankScheduleTime_(endMs, scheduleHhMm, tz) {
+  if (!scheduleHhMm || !/^\d{2}:\d{2}$/.test(String(scheduleHhMm).trim())) return true;
+  if (Date.now() - endMs > 18 * 3600000) return true;
+  var nowHhMm = Utilities.formatDate(new Date(), tz, 'HH:mm');
+  return nowHhMm >= String(scheduleHhMm).trim();
+}
+
+function publishSingleEndedLiveTestRankList_(lt, forceRepublish, telegramOnly) {
   if (!lt || !lt.id) return { skipped: true, reason: 'Invalid live test.' };
   var testId = String(lt.id).trim();
   var endMs = lt.endTime ? new Date(lt.endTime).getTime() : 0;
   var nowMs = Date.now();
-  if (!endMs || isNaN(endMs) || nowMs < endMs) {
+  if (!forceRepublish && (!endMs || isNaN(endMs) || nowMs < endMs)) {
     return { skipped: true, reason: 'Live test has not ended yet.' };
   }
 
+  var settings = getSheetData('SETTINGS');
+  var tgAutoEnabled = true;
+  var emailAutoEnabled = true;
+  var tgSchedTime = '';
+  var emailSchedTime = '';
+  for (var si = 0; si < settings.length; si++) {
+    var sk = String(settings[si].Key || '').toUpperCase().trim();
+    var sv = String(settings[si].Value || '').trim();
+    var svLow = sv.toLowerCase();
+    var isFalseS = (svLow === 'false' || svLow === 'no' || svLow === '0');
+    if (sk === 'AUTO_SEND_LIVETEST_RANK_TELEGRAM') tgAutoEnabled = !isFalseS;
+    else if (sk === 'AUTO_SEND_LIVETEST_RANK_EMAIL') emailAutoEnabled = !isFalseS;
+    else if (sk === 'LIVETEST_RANK_TELEGRAM_TIME' && /^\d{2}:\d{2}$/.test(sv)) tgSchedTime = sv;
+    else if (sk === 'LIVETEST_RANK_EMAIL_TIME' && /^\d{2}:\d{2}$/.test(sv)) emailSchedTime = sv;
+  }
+
+  var tz = DbConnectionManager.getTimeZone();
   var props = PropertiesService.getScriptProperties();
   var propKey = 'RP_LT_RANK_PUB_' + testId;
-  if (!forceRepublish && props.getProperty(propKey)) {
-    return { skipped: true, alreadyPublished: true, reason: 'Rank list already published.' };
+  var tgPropKey = 'RP_LT_RANK_PUB_TG_' + testId;
+  var emPropKey = 'RP_LT_RANK_PUB_EM_' + testId;
+
+  var shouldSendTg = forceRepublish
+    ? true
+    : Boolean(tgAutoEnabled && !props.getProperty(tgPropKey) && !props.getProperty(propKey) && hasReachedLiveRankScheduleTime_(endMs, tgSchedTime, tz));
+  var shouldSendEmail = forceRepublish
+    ? !telegramOnly
+    : Boolean(!telegramOnly && emailAutoEnabled && !props.getProperty(emPropKey) && hasReachedLiveRankScheduleTime_(endMs, emailSchedTime, tz));
+
+  if (!shouldSendTg && !shouldSendEmail) {
+    return {
+      skipped: true,
+      alreadyPublished: Boolean(props.getProperty(tgPropKey) || props.getProperty(emPropKey) || props.getProperty(propKey)),
+      reason: 'Live test rank auto-send is paused, awaiting scheduled time, or already dispatched.'
+    };
   }
 
   var targetBatchRaw = String(lt.targetBatch || 'ALL').trim() || 'ALL';
@@ -12729,7 +13544,6 @@ function publishSingleEndedLiveTestRankList_(lt, forceRepublish) {
   });
   var ranks = (rankRes && Array.isArray(rankRes.ranks)) ? rankRes.ranks : [];
 
-  var tz = DbConnectionManager.getTimeZone();
   var endLabel = Utilities.formatDate(new Date(endMs), tz, 'dd MMM yyyy, hh:mm a');
   var startLabel = lt.startTime ? Utilities.formatDate(new Date(lt.startTime), tz, 'dd MMM yyyy, hh:mm a') : '-';
   var batchDisplay = isAllBatch ? 'All-India Open (Common)' : targetBatchRaw;
@@ -12831,54 +13645,57 @@ function publishSingleEndedLiveTestRankList_(lt, forceRepublish) {
   }
 
   // 1. STRICT Batch-Only Telegram Publication (Sent as Official PDF Document via sendDocument)
-  var settings = getSheetData('SETTINGS');
-  var tgCfg = parseTelegramConfigSettings(settings);
-  var tgTargets = resolveTelegramTargetsForBatch_(tgCfg, isAllBatch ? 'ALL' : targetBatchRaw, true);
   var tgSentChannels = [];
   var tgErrors = [];
+  if (shouldSendTg) {
+    var tgCfg = parseTelegramConfigSettings(settings);
+    var tgTargets = resolveTelegramTargetsForBatch_(tgCfg, isAllBatch ? 'ALL' : targetBatchRaw, true);
 
-  if (tgTargets.length > 0 && getSecureTelegramBotToken()) {
-    var tgBotTok = getSecureTelegramBotToken();
-    var captionLines = [
-      '🏆 <b>LIVE TEST FINAL RANK LIST (PDF)</b>',
-      '📌 <b>Test:</b> ' + escapeTelegramHtml(testTitle) + ' (' + escapeTelegramHtml(catUpper) + ')',
-      '🎯 <b>Batch:</b> ' + escapeTelegramHtml(batchDisplay),
-      '⏰ <b>Window:</b> ' + escapeTelegramHtml(startLabel + ' → ' + endLabel),
-      '👥 <b>Total Submissions:</b> ' + ranks.length
-    ];
-    if (ranks.length > 0) {
-      var top3 = ranks.slice(0, 3).map(function(r) {
-        var m = r.rank === 1 ? '🥇' : (r.rank === 2 ? '🥈' : '🥉');
-        return isCbtLive
-          ? (m + ' ' + escapeTelegramHtml(r.userName || r.userId) + ' — ' + Number(r.marksObtained || 0).toFixed(2) + '/' + Number(r.totalMarks || 100).toFixed(2) + ' Marks')
-          : (m + ' ' + escapeTelegramHtml(r.userName || r.userId) + ' — ' + Number(r.speedWpm || 0).toFixed(1) + ' WPM (' + Number(r.accuracy || 0).toFixed(1) + '%)');
-      });
-      captionLines.push('', top3.join('\n'));
-    }
-    var tgPdfCaption = captionLines.join('\n').slice(0, 1000);
-
-    for (var t = 0; t < tgTargets.length; t++) {
-      var tgt = tgTargets[t];
-      var tgSendRes = rankPdfBlob
-        ? sendTelegramDocumentPdf_(tgBotTok, tgt.chatId, rankPdfBlob, tgPdfCaption)
-        : handleSendTelegramBatchWebhookAlert({ chatId: tgt.chatId, text: tgPdfCaption, actorId: 'SYSTEM', actorName: 'Live Test Rank Publisher' });
-      if (tgSendRes && tgSendRes.success) {
-        tgSentChannels.push(tgt.label + ' (' + tgt.chatId + ')');
-      } else {
-        tgErrors.push(tgt.label + ': ' + ((tgSendRes && tgSendRes.message) || 'PDF send failed'));
+    if (tgTargets.length > 0 && getSecureTelegramBotToken()) {
+      var tgBotTok = getSecureTelegramBotToken();
+      var captionLines = [
+        '🏆 <b>LIVE TEST FINAL RANK LIST (PDF)</b>',
+        '📌 <b>Test:</b> ' + escapeTelegramHtml(testTitle) + ' (' + escapeTelegramHtml(catUpper) + ')',
+        '🎯 <b>Batch:</b> ' + escapeTelegramHtml(batchDisplay),
+        '⏰ <b>Window:</b> ' + escapeTelegramHtml(startLabel + ' → ' + endLabel),
+        '👥 <b>Total Submissions:</b> ' + ranks.length
+      ];
+      if (ranks.length > 0) {
+        var top3 = ranks.slice(0, 3).map(function(r) {
+          var m = r.rank === 1 ? '🥇' : (r.rank === 2 ? '🥈' : '🥉');
+          return isCbtLive
+            ? (m + ' ' + escapeTelegramHtml(r.userName || r.userId) + ' — ' + Number(r.marksObtained || 0).toFixed(2) + '/' + Number(r.totalMarks || 100).toFixed(2) + ' Marks')
+            : (m + ' ' + escapeTelegramHtml(r.userName || r.userId) + ' — ' + Number(r.speedWpm || 0).toFixed(1) + ' WPM (' + Number(r.accuracy || 0).toFixed(1) + '%)');
+        });
+        captionLines.push('', top3.join('\n'));
       }
+      var tgPdfCaption = captionLines.join('\n').slice(0, 1000);
+
+      for (var t = 0; t < tgTargets.length; t++) {
+        var tgt = tgTargets[t];
+        var tgSendRes = rankPdfBlob
+          ? sendTelegramDocumentPdf_(tgBotTok, tgt.chatId, rankPdfBlob, tgPdfCaption)
+          : { success: false, message: 'Live Test Rank List PDF blob unavailable.' };
+        if (tgSendRes && tgSendRes.success) {
+          tgSentChannels.push(tgt.label + ' (' + tgt.chatId + ')');
+        } else {
+          tgErrors.push(tgt.label + ': ' + ((tgSendRes && tgSendRes.message) || 'PDF send failed'));
+        }
+      }
+    } else if (!isAllBatch) {
+      tgErrors.push('No dedicated Telegram channel configured for batch "' + targetBatchRaw + '" (strict batch-only rule respected).');
+    } else {
+      tgErrors.push('Common Telegram channel or Bot Token not configured.');
     }
-  } else if (!isAllBatch) {
-    tgErrors.push('No dedicated Telegram channel configured for batch "' + targetBatchRaw + '" (strict batch-only rule respected).');
-  } else {
-    tgErrors.push('Common Telegram channel or Bot Token not configured.');
   }
 
-  // 2. Superadmin Email Report (With Official Rank List PDF Attachment)
-  var superadminEmails = getAllSuperadminEmailsForReports_();
+  // 2. Superadmin Email Report + Auto-Send Official Rank List PDF to Every Participant Who Gave This Live Test
+  var superadminEmails = shouldSendEmail ? getAllSuperadminEmailsForReports_() : [];
   var emailedTo = [];
   var emailErrors = [];
-  if (superadminEmails.length > 0) {
+  var participantEmailedCount = 0;
+
+  if (shouldSendEmail && superadminEmails.length > 0) {
     var subject = 'Live Test Final Rank List (PDF): ' + testTitle + ' [' + batchDisplay + '] (' + ranks.length + ' Submissions)';
     var htmlBody = '<div style="font-family:Arial,sans-serif; color:#0f172a; max-width:960px;">'
       + '<div style="background:linear-gradient(135deg,#1e1b4b,#2563eb,#0d9488);color:#fff;padding:16px 20px;border-radius:10px;margin-bottom:14px;">'
@@ -12895,34 +13712,106 @@ function publishSingleEndedLiveTestRankList_(lt, forceRepublish) {
 
     for (var se = 0; se < superadminEmails.length; se++) {
       try {
+        var saEm = superadminEmails[se];
+        var saGreet = buildRoleTaggedGreetingParts_(saEm, 'Superadmin', 'superadmin');
         var mailOpts = {
-          to: superadminEmails[se],
+          to: saEm,
           subject: subject,
-          body: plainLines.join('\n'),
-          htmlBody: htmlBody
+          body: saGreet.plainLine + '\n\n' + plainLines.join('\n'),
+          htmlBody: saGreet.htmlBanner + htmlBody
         };
         if (rankPdfBlob) mailOpts.attachments = [rankPdfBlob];
         MailApp.sendEmail(mailOpts);
-        emailedTo.push(superadminEmails[se]);
+        emailedTo.push(saEm);
       } catch (mailErr) {
         emailErrors.push(superadminEmails[se] + ': ' + mailErr.toString());
       }
     }
   }
 
-  props.setProperty(propKey, new Date().toISOString());
+  var partPropKey = 'RP_LT_PARTICIPANT_MAIL_' + testId;
+  if (shouldSendEmail && ranks.length > 0 && (forceRepublish || !props.getProperty(partPropKey))) {
+    try {
+      var allUsersRows = getSheetData('USERS') || [];
+      var usersByUid = {};
+      for (var ui = 0; ui < allUsersRows.length; ui++) {
+        var uRow = allUsersRows[ui];
+        var uidStr = String(uRow.UserID || '').trim();
+        if (uidStr) usersByUid[uidStr] = uRow;
+      }
+      var partSentEmails = {};
+      var partStartMs = Date.now();
+      for (var pk = 0; pk < ranks.length; pk++) {
+        if ((Date.now() - partStartMs) > 210000) break;
+        try {
+          if (MailApp.getRemainingDailyQuota() <= 5) break;
+        } catch (_pqErr) {}
+        var pRow = ranks[pk];
+        var pUid = String(pRow.userId || '').trim();
+        var uRec = usersByUid[pUid];
+        if (!uRec) continue;
+        if (String(uRec.Status || 'active').toLowerCase() === 'blocked') continue;
+        var pEmail = String(uRec.Email || '').trim().toLowerCase();
+        if (!pEmail || pEmail.indexOf('@') === -1 || partSentEmails[pEmail]) continue;
+        partSentEmails[pEmail] = true;
+
+        var pName = String(pRow.userName || uRec.Name || 'Student').trim();
+        var pGreet = buildRoleTaggedGreetingParts_(pEmail, pName, 'user');
+        var scoreMetricHtml = isCbtLive
+          ? ('<li><strong>Marks Obtained:</strong> ' + Number(pRow.marksObtained || 0).toFixed(2) + ' / ' + Number(pRow.totalMarks || 100).toFixed(2) + '</li><li><strong>Correct / Wrong:</strong> ' + Math.round(Number(pRow.correctWords || 0)) + ' / ' + Number(pRow.wrongTyped || 0) + '</li>')
+          : ('<li><strong>Net Speed:</strong> ' + Number(pRow.speedWpm || 0).toFixed(1) + ' WPM</li><li><strong>Accuracy:</strong> ' + Number(pRow.accuracy || 0).toFixed(2) + '%</li>');
+        var partSubj = '🏆 Live Test Official Result & Rank PDF: ' + testTitle + ' (Your Rank: #' + pRow.rank + ' of ' + ranks.length + ')';
+        var partHtml = '<div style="font-family:Arial,sans-serif; color:#0f172a; max-width:640px;">'
+          + pGreet.htmlBanner
+          + '<div style="background:linear-gradient(135deg,#1e3a8a,#2563eb);color:#fff;padding:16px 20px;border-radius:10px;margin-bottom:14px;">'
+          + '<h2 style="margin:0 0 4px;">🏆 Official Live Test Rank List (PDF Attached)</h2>'
+          + '<div style="font-size:13px;opacity:0.92;">' + escapeTelegramHtml(testTitle) + ' (' + escapeTelegramHtml(catUpper) + ') • Batch: ' + escapeTelegramHtml(batchDisplay) + '</div>'
+          + '</div>'
+          + '<p style="font-size:14px;color:#0f172a;">Your live test evaluation has been finalized. Your official rank and summary are below, and the complete <strong>Official Rank List PDF</strong> is attached:</p>'
+          + '<ul style="background:#f8fafc;border:1px solid #cbd5e1;border-radius:10px;padding:14px 28px;font-size:13.5px;line-height:1.7;">'
+          + '<li><strong>Your Rank:</strong> #' + pRow.rank + ' out of ' + ranks.length + ' participant(s)</li>'
+          + scoreMetricHtml
+          + '<li><strong>Time Used:</strong> ' + escapeTelegramHtml(pRow.timeUsed || '-') + ' | <strong>Status:</strong> ' + escapeTelegramHtml(pRow.status || '-') + '</li>'
+          + '</ul>'
+          + '<p style="font-size:12px;color:#64748b;">Keep practicing on RP Skill | Ranjan Pathshala Portal!</p>'
+          + '</div>';
+        var partMailOpts = {
+          to: pEmail,
+          subject: partSubj,
+          body: pGreet.plainLine + '\n\nLive Test Result Published: ' + testTitle + '\nYour Rank: #' + pRow.rank + ' / ' + ranks.length + '\n\nPlease see the attached Official Rank List PDF.\n\nRP Skill | Ranjan Pathshala',
+          htmlBody: partHtml
+        };
+        if (rankPdfBlob) partMailOpts.attachments = [rankPdfBlob];
+        try {
+          MailApp.sendEmail(partMailOpts);
+          participantEmailedCount++;
+        } catch (_pmErr) {}
+      }
+      props.setProperty(partPropKey, new Date().toISOString());
+    } catch (_partLoopErr) {}
+  }
+
+  var nowPublishedIso = new Date().toISOString();
+  if (shouldSendTg && (tgSentChannels.length > 0 || !forceRepublish)) {
+    props.setProperty(tgPropKey, nowPublishedIso);
+    props.setProperty(propKey, nowPublishedIso);
+  }
+  if (shouldSendEmail) {
+    props.setProperty(emPropKey, nowPublishedIso);
+  }
   try {
     handleLogActivity({
       userId: 'SYSTEM',
       userName: 'Live Test Rank Publisher',
       userRole: 'SYSTEM',
-      activityType: 'LIVE_TEST_RANK_PUBLISHED',
-      details: 'Published rank list for "' + testTitle + '" (Batch: ' + batchDisplay + ', ' + ranks.length + ' participants) | Telegram: ' + (tgSentChannels.join(', ') || 'Skipped') + ' | Email: ' + (emailedTo.join(', ') || 'Skipped')
+      activityType: telegramOnly ? 'LIVE_TEST_TELEGRAM_RESENT' : 'LIVE_TEST_RANK_PUBLISHED',
+      details: (telegramOnly ? 'Resent Telegram PDF for "' : 'Published rank list for "') + testTitle + '" (Batch: ' + batchDisplay + ', ' + ranks.length + ' participants) | Telegram: ' + (tgSentChannels.join(', ') || 'Skipped') + ' | Participant Emails: ' + participantEmailedCount
     });
   } catch (logErr) {}
 
+  var tgOk = tgSentChannels.length > 0;
   return {
-    success: true,
+    success: telegramOnly ? tgOk : true,
     liveTestId: testId,
     title: testTitle,
     targetBatch: batchDisplay,
@@ -12930,16 +13819,22 @@ function publishSingleEndedLiveTestRankList_(lt, forceRepublish) {
     telegramSentChannels: tgSentChannels,
     telegramErrors: tgErrors,
     emailedTo: emailedTo,
+    participantEmailedCount: participantEmailedCount,
     emailErrors: emailErrors,
-    message: 'Rank list published (' + ranks.length + ' participants). Telegram: ' + (tgSentChannels.length ? tgSentChannels.join(', ') : (tgErrors[0] || 'Skipped')) + ' | Superadmin Email: ' + (emailedTo.length ? emailedTo.join(', ') : (emailErrors[0] || 'Skipped'))
+    message: telegramOnly
+      ? (tgOk
+          ? ('✅ Live Test Result PDF sent to Telegram (' + tgSentChannels.join(', ') + ') • ' + ranks.length + ' participant(s).')
+          : ('⚠️ Telegram PDF send failed: ' + (tgErrors[0] || 'Check Telegram Bot & Channel configuration.')))
+      : ('Rank list published (' + ranks.length + ' participants). Telegram: ' + (tgSentChannels.length ? tgSentChannels.join(', ') : (tgErrors[0] || 'Paused/Skipped')) + ' | Participant Emails Sent: ' + participantEmailedCount)
   };
 }
 
 function handlePublishLiveTestRankList(payload) {
   payload = payload || {};
-  var verifiedRole = String(payload._verifiedUserRole || '').toLowerCase().trim();
+  var verifiedRole = String(payload._verifiedUserRole || payload._verifiedRole || '').toLowerCase().trim();
   var isAdminCaller = (verifiedRole === 'admin' || verifiedRole === 'superadmin');
   var forceRepublish = isAdminCaller && Boolean(payload.force === true);
+  var telegramOnly = isAdminCaller && Boolean(payload.telegramOnly === true);
   var requestedId = String(payload.liveTestId || '').trim();
 
   var settings = getSheetData('SETTINGS');
@@ -12955,7 +13850,7 @@ function handlePublishLiveTestRankList(payload) {
     if (!found) {
       return { success: false, message: 'Scheduled Live Test not found.' };
     }
-    var singleRes = publishSingleEndedLiveTestRankList_(found, forceRepublish);
+    var singleRes = publishSingleEndedLiveTestRankList_(found, forceRepublish, telegramOnly);
     if (!isAdminCaller) {
       return {
         success: Boolean(singleRes && (singleRes.success || singleRes.alreadyPublished)),
@@ -13646,6 +14541,14 @@ function readShorthandAnnotationsMap_() {
         if (!pk || pk === '-') continue;
         var remarks = String(row.Remarks && row.Remarks !== '-' ? row.Remarks : '');
         var revName = String(row.ReviewerName && row.ReviewerName !== '-' ? row.ReviewerName : 'Faculty');
+        var rawStrokesStr = String(row.StrokesJson && row.StrokesJson !== '-' ? row.StrokesJson : '');
+        var parsedStrokes = [];
+        if (rawStrokesStr) {
+          try {
+            var tmpSt = JSON.parse(rawStrokesStr);
+            if (Array.isArray(tmpSt)) parsedStrokes = tmpSt;
+          } catch (_psErr) {}
+        }
         map[pk] = {
           padKey: pk,
           padId: String(row.PadID && row.PadID !== '-' ? row.PadID : ''),
@@ -13659,7 +14562,8 @@ function readShorthandAnnotationsMap_() {
           remarks: remarks,
           FeedbackNote: remarks,
           strokesCount: Number(row.StrokesCount || 0) || 0,
-          strokes: [],
+          strokes: parsedStrokes,
+          StrokesJson: rawStrokesStr,
           annotationSummary: String(row.AnnotationSummary && row.AnnotationSummary !== '-' ? row.AnnotationSummary : ''),
           pinNotes: [],
           updatedAt: String(row.UpdatedAt && row.UpdatedAt !== '-' ? row.UpdatedAt : '')
@@ -13706,7 +14610,7 @@ function handleSaveShorthandPadAnnotation(payload) {
       var histRows = getSheetData('TEST_HISTORY') || [];
       for (var hi = 0; hi < histRows.length; hi++) {
         var hRow = histRows[hi];
-        var hId = String(hRow.ID || hRow.TestID || '').trim();
+        var hId = String(hRow.HistoryID || hRow.ID || hRow.TestID || '').trim();
         if (hId && (hId === padKey || (payload.testResultId && hId === String(payload.testResultId).trim()))) {
           resolvedOwnerId = String(hRow.UserID || hRow.userId || '').trim();
           resolvedBatchesLower = String(hRow.Batch || hRow.batch || '').split(',').map(function(b) { return b.trim().toLowerCase(); }).filter(Boolean);
@@ -13737,6 +14641,15 @@ function handleSaveShorthandPadAnnotation(payload) {
   var cleanRemarks = sanitizeInput(String(payload.feedbackNote || payload.remarks || '').trim()).slice(0, 1000);
   var reviewerLabel = sanitizeInput(String(payload.annotatedBy || payload.reviewerName || payload.requesterName || actorId));
   var nowIso = new Date().toISOString();
+  var rawStrokesArr = Array.isArray(payload.strokes) ? payload.strokes.slice(0, 250) : [];
+  var strokesJsonVal = '';
+  if (rawStrokesArr.length > 0) {
+    try {
+      strokesJsonVal = safeSheetCellValue(JSON.stringify(rawStrokesArr), 42000);
+    } catch (_stSerErr) {
+      strokesJsonVal = '';
+    }
+  }
   var savedObj = {
     padKey: padKey,
     padId: String(payload.padId || ''),
@@ -13749,8 +14662,9 @@ function handleSaveShorthandPadAnnotation(payload) {
     overlayUrl: overlayUrl,
     remarks: cleanRemarks,
     FeedbackNote: cleanRemarks,
-    strokesCount: Number(payload.strokesCount || (Array.isArray(payload.strokes) ? payload.strokes.length : 0)) || 0,
-    strokes: [],
+    strokesCount: Number(payload.strokesCount || rawStrokesArr.length) || 0,
+    strokes: rawStrokesArr,
+    StrokesJson: strokesJsonVal,
     annotationSummary: sanitizeInput(String(payload.annotationSummary || '').trim()).slice(0, 400),
     pinNotes: [],
     updatedAt: nowIso
@@ -13761,6 +14675,7 @@ function handleSaveShorthandPadAnnotation(payload) {
   for (var mk in map) {
     if (!map.hasOwnProperty(mk) || !map[mk]) continue;
     var it = map[mk];
+    var rowStrokesStr = it.StrokesJson || (Array.isArray(it.strokes) && it.strokes.length ? safeSheetCellValue(JSON.stringify(it.strokes.slice(0, 250)), 42000) : '');
     rows.push({
       'PadKey': mk,
       'PadID': it.padId || '-',
@@ -13773,7 +14688,8 @@ function handleSaveShorthandPadAnnotation(payload) {
       'Remarks': it.remarks || it.FeedbackNote || '-',
       'StrokesCount': Number(it.strokesCount || 0) || 0,
       'AnnotationSummary': it.annotationSummary || '-',
-      'UpdatedAt': it.updatedAt || nowIso
+      'UpdatedAt': it.updatedAt || nowIso,
+      'StrokesJson': rowStrokesStr || '-'
     });
   }
   replaceSheetTabularRows('SHORTHAND_ANNOTATIONS', rows);
@@ -15180,7 +16096,7 @@ function handleGetTestHistoryDetail(payload) {
   payload = payload || {};
   var historyId = String(payload.historyId || '').trim();
   var uid = String(payload._verifiedUserId || payload.userId || '').trim();
-  var role = String(payload._verifiedRole || 'user').toLowerCase().trim();
+  var role = String(payload._verifiedUserRole || payload._verifiedRole || 'user').toLowerCase().trim();
   var isStaff = (role === 'admin' || role === 'superadmin');
   var fallbackExam = String(payload.examName || '').trim().toLowerCase();
   var fallbackDate = String(payload.date || '').trim();
@@ -15222,6 +16138,34 @@ function handleGetTestHistoryDetail(payload) {
       recordClone.cbtQuestionsReview = reviewRows;
       recordClone.isCbtExam = true;
     }
+  }
+  // Hydrate matching Shorthand Pad photo from SHORTHAND_PADS sheet when missing on TEST_HISTORY row
+  if (!isCbtRec && (!recordClone.ShorthandPadUrl || recordClone.ShorthandPadUrl === '-')) {
+    try {
+      var padsRows = getSheetData('SHORTHAND_PADS') || [];
+      var targetUid = String(recordClone.UserID || uid || '').trim().toLowerCase();
+      var targetTitle = String(recordClone.PassageTitle || recordClone.ExamName || '').toLowerCase().trim();
+      var bestPadUrl = '';
+      for (var pi = padsRows.length - 1; pi >= 0; pi--) {
+        var pr = padsRows[pi];
+        var pUid = String(pr.UserID || '').trim().toLowerCase();
+        var pUrl = String(pr.ImageUrl || pr.PhotoUrl || pr.FileUrl || '').trim();
+        if (!pUrl || pUrl === '-') continue;
+        if (targetUid && pUid && pUid !== targetUid) continue;
+        var pTitle = String(pr.PassageTitle || pr.MaterialTitle || pr.ExamName || pr.Title || '').toLowerCase().trim();
+        if (targetTitle && pTitle && (pTitle.indexOf(targetTitle) !== -1 || targetTitle.indexOf(pTitle) !== -1)) {
+          bestPadUrl = pUrl;
+          break;
+        }
+        if (!bestPadUrl && targetUid && pUid === targetUid) {
+          bestPadUrl = pUrl;
+        }
+      }
+      if (bestPadUrl) {
+        recordClone.ShorthandPadUrl = bestPadUrl;
+        recordClone.shorthandPadUrl = bestPadUrl;
+      }
+    } catch (_padHydErr) {}
   }
   return { success: true, record: recordClone };
 }
@@ -15688,9 +16632,6 @@ function migrateLegacyJsonToTabularSheetsOnce_(forceRun) {
   };
 }
 
-function handleRunTabularSheetMigration(payload) {
-  return migrateLegacyJsonToTabularSheetsOnce_(true);
-}
 
 // ============================================================================
 // LIVE TEST AUTO-REMINDER & WEEKLY ERROR-TREND BACKEND HANDLERS
@@ -15737,12 +16678,67 @@ function _writeLiveTestReminderRegistry_(registryObj) {
   } catch (e) {}
 }
 
+function parseModernTimeMs(val, fallbackMs) {
+  var minValidYearMs = 946684800000;
+  if (typeof val === 'number' && !isNaN(val) && val >= minValidYearMs) return val;
+  if (val !== undefined && val !== null && val !== '' && val !== '-') {
+    var asNum = Number(val);
+    if (!isNaN(asNum) && asNum >= minValidYearMs) return asNum;
+    var parsed = new Date(String(val)).getTime();
+    if (!isNaN(parsed) && parsed >= minValidYearMs) return parsed;
+  }
+  return (typeof fallbackMs === 'number' && !isNaN(fallbackMs) && fallbackMs >= minValidYearMs) ? fallbackMs : 0;
+}
+
 function handleDispatchLiveTestAutoReminder(payload) {
   payload = payload || {};
   var ltId = String(payload.liveTestId || '').replace(/[^a-zA-Z0-9_.:-]/g, '').trim().slice(0, 80);
+  var forceResend = payload.force === true;
+  var isAutoTrigger = payload.autoTrigger === true;
+
+  // When called without a specific liveTestId (e.g. from Admin Maintenance or 15-min Auto Trigger),
+  // scan all scheduled upcoming Live Tests and dispatch reminders automatically!
   if (!ltId) {
-    return { success: false, message: 'Valid liveTestId is required.' };
+    var settingsRows = getSheetData('SETTINGS') || [];
+    var scheduledList = parseScheduledLiveTestsSettings(settingsRows) || [];
+    var nowMs = Date.now();
+    var lookAheadMs = isAutoTrigger ? (20 * 60 * 1000) : (24 * 60 * 60 * 1000);
+    var dispatchedCount = 0;
+    var checkedCount = 0;
+    for (var idx = 0; idx < scheduledList.length; idx++) {
+      var item = scheduledList[idx];
+      if (!item || !item.id) continue;
+      var sMs = parseModernTimeMs(item.startTime);
+      var eMs = parseModernTimeMs(item.endTime);
+      if (!sMs || (eMs && nowMs > eMs)) continue;
+      var diffMs = sMs - nowMs;
+      if (diffMs >= -60000 && diffMs <= lookAheadMs) {
+        checkedCount++;
+        var minsLeft = Math.max(1, Math.min(120, Math.round(Math.max(60000, diffMs) / 60000)));
+        var singleRes = handleDispatchLiveTestAutoReminder({
+          liveTestId: item.id,
+          title: item.title || 'Scheduled Live Test',
+          targetBatch: item.targetBatch || 'ALL',
+          category: item.category || 'LIVE TEST',
+          minutesBefore: isAutoTrigger ? 15 : minsLeft,
+          startTime: item.startTime || '',
+          force: forceResend
+        });
+        if (singleRes && singleRes.success && !singleRes.alreadySent) {
+          dispatchedCount++;
+        }
+      }
+    }
+    return {
+      success: true,
+      checkedCount: checkedCount,
+      dispatchedCount: dispatchedCount,
+      message: dispatchedCount > 0
+        ? ('Dispatched reminders for ' + dispatchedCount + ' upcoming Live Test(s)!')
+        : (checkedCount > 0 ? 'Upcoming Live Test reminders were already dispatched.' : 'No upcoming Live Tests starting in the reminder window.')
+    };
   }
+
   var title = String(payload.title || 'Scheduled Live Test').replace(/[<>]/g, '').trim().slice(0, 140);
   var targetBatch = String(payload.targetBatch || 'ALL').replace(/[<>]/g, '').trim().slice(0, 80);
   var category = String(payload.category || 'LIVE TEST').replace(/[<>]/g, '').trim().toUpperCase().slice(0, 30);
@@ -15751,7 +16747,7 @@ function handleDispatchLiveTestAutoReminder(payload) {
   var windowKey = ltId + '::' + minutesBefore + 'm';
 
   var registry = _readLiveTestReminderRegistry_();
-  if (registry[windowKey]) {
+  if (registry[windowKey] && !forceResend) {
     return {
       success: true,
       alreadySent: true,
@@ -16379,6 +17375,15 @@ function buildScorecardPdfBlob_(data, pdfBase64, htmlOverride, fileName) {
   var safeName = String(fileName || 'RP_Skill_Official_Scorecard.pdf').replace(/[^a-zA-Z0-9._-]/g, '_');
   if (!/\.pdf$/i.test(safeName)) safeName += '.pdf';
 
+  var htmlDoc = String(htmlOverride || '').trim();
+  if (htmlDoc.length > 50) {
+    try {
+      return Utilities.newBlob(htmlDoc, 'text/html', safeName.replace(/\.pdf$/i, '.html'))
+        .getAs('application/pdf')
+        .setName(safeName);
+    } catch (_htmlConvErr) {}
+  }
+
   if (pdfBase64 && String(pdfBase64).length > 100) {
     try {
       var decoded = Utilities.base64Decode(String(pdfBase64));
@@ -16386,7 +17391,6 @@ function buildScorecardPdfBlob_(data, pdfBase64, htmlOverride, fileName) {
     } catch (_b64Err) {}
   }
 
-  var htmlDoc = String(htmlOverride || '').trim();
   if (!htmlDoc) {
     var d = data || {};
     var isPass = String(d.status || '').toUpperCase() === 'PASSED' || String(d.status || '').toUpperCase() === 'COMPLETED';
@@ -16406,8 +17410,8 @@ function buildScorecardPdfBlob_(data, pdfBase64, htmlOverride, fileName) {
       + '<td>' + escapeTelegramHtml(String(d.grossSpeed || 0)) + ' WPM</td>'
       + '<td>' + escapeTelegramHtml(String(d.timeDuration || '-') + ' / ' + String(d.timeTaken || '-')) + '</td>'
       + '</tr></tbody></table>'
-      + (refSnip ? ('<h3 style="color:#1e3a8a;font-size:13px;margin:14px 0 6px;">Master Reference Passage</h3><div style="border:1px solid #cbd5e1;border-radius:8px;padding:10px;font-size:11px;background:#f8fafc;white-space:pre-wrap;">' + refSnip + '</div>') : '')
-      + (userSnip ? ('<h3 style="color:#0f766e;font-size:13px;margin:14px 0 6px;">Candidate Typed Transcription</h3><div style="border:1px solid #cbd5e1;border-radius:8px;padding:10px;font-size:11px;background:#ffffff;white-space:pre-wrap;">' + userSnip + '</div>') : '')
+      + (userSnip ? ('<h3 style="color:#0f766e;font-size:13px;margin:14px 0 6px;">Candidate Typed Transcription (User Passage)</h3><div style="border:1px solid #cbd5e1;border-top:3px solid #0d9488;border-radius:8px;padding:10px;font-size:11px;background:#ffffff;white-space:pre-wrap;">' + userSnip + '</div>') : '')
+      + (refSnip ? ('<h3 style="color:#1e3a8a;font-size:13px;margin:14px 0 6px;">Master Reference Passage</h3><div style="border:1px solid #cbd5e1;border-top:3px solid #2563eb;border-radius:8px;padding:10px;font-size:11px;background:#f8fafc;white-space:pre-wrap;">' + refSnip + '</div>') : '')
       + '<p style="margin-top:14px;font-size:10px;color:#64748b;">Verified Official Document — RP Skill | Ranjan Pathshala</p></body></html>';
   }
 
@@ -16422,22 +17426,26 @@ function buildScorecardPdfBlob_(data, pdfBase64, htmlOverride, fileName) {
 
 function handleSendScorecardPdf(payload) {
   payload = payload || {};
-  var channel = String(payload.channel || 'both').toLowerCase().trim();
   var scData = (payload.scorecardData && typeof payload.scorecardData === 'object') ? payload.scorecardData : {};
   var userName = String(payload.userName || scData.userName || 'Student').trim();
-  var userId = String(payload.userId || payload._verifiedUserId || '').trim();
+  var userId = String(payload._verifiedUserId || payload.userId || '').trim();
   var userBatch = String(payload.batch || scData.batch || '').trim();
-  var targetEmail = String(payload.email || '').trim();
+  var targetEmail = '';
 
-  if (!targetEmail && userId) {
+  // Strictly resolve the requesting user's registered profile email first
+  if (userId) {
     var allUsers = getSheetData('USERS');
     for (var i = 0; i < allUsers.length; i++) {
       if (String(allUsers[i].UserID || '') === userId) {
         targetEmail = String(allUsers[i].Email || '').trim();
         if (!userBatch) userBatch = String(allUsers[i].Batch || '').trim();
+        if (!userName || userName === 'Student') userName = String(allUsers[i].Name || 'Student').trim();
         break;
       }
     }
+  }
+  if (!targetEmail) {
+    targetEmail = String(payload.email || '').trim();
   }
 
   var mergedData = {
@@ -16457,53 +17465,29 @@ function handleSendScorecardPdf(payload) {
     return { success: false, message: 'Failed to generate Scorecard PDF document.' };
   }
 
-  var results = [];
-  var errors = [];
-  var wantEmail = (channel === 'email' || channel === 'both');
-  var wantTelegram = (channel === 'telegram' || channel === 'both');
-
-  if (wantEmail) {
-    if (targetEmail && targetEmail.indexOf('@') > 0) {
-      try {
-        MailApp.sendEmail({
-          to: targetEmail,
-          subject: 'RP Skill Official Scorecard PDF — ' + mergedData.passageTitle + ' (' + mergedData.accuracy + '% Accuracy)',
-          body: 'Dear ' + userName + ',\n\nAttached is your Full Detailed Scorecard PDF from RP Skill | Ranjan Pathshala.\n\nExercise: ' + mergedData.passageTitle + '\nRule: ' + mergedData.examName + '\nAccuracy: ' + mergedData.accuracy + '%\nNet Speed: ' + mergedData.netSpeed + ' WPM\nStatus: ' + mergedData.status + '\n\nBest Regards,\nRP Skill | Ranjan Pathshala',
-          htmlBody: '<div style="font-family:Arial,sans-serif;color:#0f172a;max-width:600px;"><div style="background:linear-gradient(135deg,#1e1b4b,#2563eb,#0d9488);color:#fff;padding:16px 20px;border-radius:10px;"><h2 style="margin:0;font-size:18px;">RP Skill | Ranjan Pathshala</h2><p style="margin:4px 0 0;font-size:13px;opacity:0.9;">Official Evaluated Scorecard PDF</p></div><p style="margin-top:14px;">Dear <strong>' + escapeTelegramHtml(userName) + '</strong>,</p><p>Your Full Detailed Scorecard PDF for <strong>' + escapeTelegramHtml(mergedData.passageTitle) + '</strong> is attached to this email.</p><p><strong>Status:</strong> ' + escapeTelegramHtml(mergedData.status) + ' | <strong>Accuracy:</strong> ' + mergedData.accuracy + '% | <strong>Net Speed:</strong> ' + mergedData.netSpeed + ' WPM</p></div>',
-          attachments: [pdfBlob]
-        });
-        results.push('Email PDF sent to ' + targetEmail);
-      } catch (eErr) {
-        errors.push('Email failed: ' + eErr.toString());
-      }
-    } else {
-      errors.push('No valid email address found on profile.');
-    }
+  // Strictly Email-Only to the requesting user (NEVER broadcast individual scorecards to Telegram or other users)
+  if (!targetEmail || targetEmail.indexOf('@') < 1) {
+    return { success: false, message: 'No valid email address found on your profile.' };
   }
-
-  if (wantTelegram) {
-    var tgCfg = parseTelegramConfigSettings(getSheetData('SETTINGS'));
-    var botTok = getSecureTelegramBotToken();
-    var tgTargets = resolveTelegramTargetsForBatch_(tgCfg, userBatch || 'ALL', false);
-    if (botTok && tgTargets.length > 0) {
-      var cap = '📄 <b>Official Detailed Scorecard (PDF)</b>\n👤 <b>' + escapeTelegramHtml(userName) + '</b> (' + escapeTelegramHtml(userBatch || 'General') + ')\n📝 <b>Exercise:</b> ' + escapeTelegramHtml(mergedData.passageTitle) + '\n⚡ <b>Net Speed:</b> ' + mergedData.netSpeed + ' WPM | 🎯 <b>Accuracy:</b> ' + mergedData.accuracy + '%\n🏆 <b>Status:</b> ' + escapeTelegramHtml(mergedData.status);
-      var sentTgCount = 0;
-      for (var t = 0; t < tgTargets.length; t++) {
-        var tgRes = sendTelegramDocumentPdf_(botTok, tgTargets[t].chatId, pdfBlob, cap);
-        if (tgRes && tgRes.success) sentTgCount++;
-        else errors.push('Telegram (' + tgTargets[t].label + '): ' + ((tgRes && tgRes.message) || 'failed'));
-      }
-      if (sentTgCount > 0) results.push('Telegram PDF delivered to ' + sentTgCount + ' channel(s)');
-    } else {
-      errors.push('Telegram Bot Token or target channel is not configured.');
-    }
+  try {
+    var scGreet = buildRoleTaggedGreetingParts_(targetEmail, userName, '');
+    MailApp.sendEmail({
+      to: targetEmail,
+      subject: 'RP Skill Official Scorecard PDF — ' + mergedData.passageTitle + ' (' + mergedData.accuracy + '% Accuracy)',
+      body: scGreet.plainLine + '\n\nAttached is your official color-coded Detailed Scorecard PDF from RP Skill | Ranjan Pathshala.\n\nExercise: ' + mergedData.passageTitle + '\nRule: ' + mergedData.examName + '\nAccuracy: ' + mergedData.accuracy + '%\nNet Speed: ' + mergedData.netSpeed + ' WPM\nStatus: ' + mergedData.status + '\n\nBest Regards,\nRP Skill | Ranjan Pathshala',
+      htmlBody: '<div style="font-family:Arial,sans-serif;color:#0f172a;max-width:600px;">' + scGreet.htmlBanner + '<div style="background:linear-gradient(135deg,#1e1b4b,#2563eb,#0d9488);color:#fff;padding:16px 20px;border-radius:10px;"><h2 style="margin:0;font-size:18px;">RP Skill | Ranjan Pathshala</h2><p style="margin:4px 0 0;font-size:13px;opacity:0.9;">Official Color-Coded Scorecard PDF</p></div><p style="margin-top:14px;">Your official color-coded Detailed Scorecard PDF for <strong>' + escapeTelegramHtml(mergedData.passageTitle) + '</strong> is attached to this email.</p><p><strong>Status:</strong> ' + escapeTelegramHtml(mergedData.status) + ' | <strong>Accuracy:</strong> ' + mergedData.accuracy + '% | <strong>Net Speed:</strong> ' + mergedData.netSpeed + ' WPM</p></div>',
+      attachments: [pdfBlob]
+    });
+    return {
+      success: true,
+      message: 'Official Color-Coded Scorecard PDF emailed to ' + targetEmail + '.'
+    };
+  } catch (eErr) {
+    return {
+      success: false,
+      message: 'Email delivery failed: ' + eErr.toString()
+    };
   }
-
-  return {
-    success: results.length > 0,
-    message: results.length > 0 ? results.join(' | ') : (errors.join(' | ') || 'PDF delivery failed.'),
-    errors: errors
-  };
 }
 
 // ============================================================================
@@ -16608,11 +17592,6 @@ function sendAccountLifecycleEmail_(email, name, eventType, details) {
   return sendPortalEmailNotification(cleanEmail, subject, plainBody, htmlBody);
 }
 
-function handleSendAccountLifecycleEmail(payload) {
-  payload = payload || {};
-  var sent = sendAccountLifecycleEmail_(payload.email, payload.name, payload.eventType, payload.details || {});
-  return { success: Boolean(sent), message: sent ? 'Notification email sent.' : 'Email skipped or delivery unavailable.' };
-}
 
 
 

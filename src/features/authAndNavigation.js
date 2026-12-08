@@ -80,7 +80,9 @@ export function sortMaterialsLatestFirst(list) {
     .map(entry => entry.item);
 }
 
-portalState.isLaptopMenuUserHidden = false;
+portalState.isLaptopMenuUserHidden = (() => {
+  try { return sessionStorage.getItem('rp_laptop_menu_hidden') === '1'; } catch (_e) { return false; }
+})();
 
 export function updateMenuTriggerButtonState(isOpen) {
   const btn = document.getElementById('all-device-menu-btn');
@@ -88,7 +90,7 @@ export function updateMenuTriggerButtonState(isOpen) {
     btn.setAttribute('aria-expanded', isOpen ? 'true' : 'false');
     btn.classList.toggle('menu-is-open', Boolean(isOpen));
   }
-  if (window.innerWidth >= 1024 && isOpen) {
+  if (window.innerWidth >= 1024 && isOpen && !isImmersiveNavLocked()) {
     document.body.classList.add('laptop-menu-docked');
   } else {
     document.body.classList.remove('laptop-menu-docked');
@@ -149,7 +151,10 @@ export function toggleAllDeviceNavMenu(event) {
   if (isOpen) {
     closeAllDeviceNavMenu(true, true);
   } else {
-    if (window.innerWidth >= 1024) portalState.isLaptopMenuUserHidden = false;
+    if (window.innerWidth >= 1024) {
+      portalState.isLaptopMenuUserHidden = false;
+      try { sessionStorage.setItem('rp_laptop_menu_hidden', '0'); } catch (_e) {}
+    }
     openAllDeviceNavMenu();
     try { portalHooks.emit('afterNavMenuToggle'); } catch (_hk) {}
   }
@@ -158,6 +163,7 @@ export function toggleAllDeviceNavMenu(event) {
 export function closeAllDeviceNavMenu(forceHide = false, byUser = false) {
   if (byUser && window.innerWidth >= 1024) {
     portalState.isLaptopMenuUserHidden = true;
+    try { sessionStorage.setItem('rp_laptop_menu_hidden', '1'); } catch (_e) {}
   }
   // On laptop (>= 1024px), keep menu shown unless forceHide is true, user hid it, or exam/fullscreen lock is active
   if (window.innerWidth >= 1024 && portalState.currentUser && !forceHide && !portalState.isLaptopMenuUserHidden && !isImmersiveNavLocked()) {
@@ -589,16 +595,28 @@ onDomReady(() => {
   }
 });
 
-export function navigateTo(tabName, pushHistory = true, fromMenu = false) {
+export function navigateTo(tabName, pushHistory = true, fromMenu = false, _bypassUnsavedGuard = false) {
   try { const _navGuard = { blocked: false, tabName }; portalHooks.emit('beforeNavigate', _navGuard); if (_navGuard.blocked) return; } catch (_hk) {}
 
+  if (!_bypassUnsavedGuard && portalState.currentUser && typeof window.confirmDiscardUnsavedChanges === 'function') {
+    const curTab = portalState.activeTab;
+    const isLeavingTab = Boolean(curTab && tabName !== curTab && !(curTab === 'profile' && (tabName === 'fee-payment-history' || tabName === 'buy-plans')));
+    const isReopeningSameFormFromMenu = Boolean(fromMenu && curTab === tabName);
+    if (isLeavingTab || isReopeningSameFormFromMenu) {
+      const canProceed = window.confirmDiscardUnsavedChanges(null, () => {
+        navigateTo(tabName, pushHistory, fromMenu, true);
+      });
+      if (!canProceed) return;
+    }
+  }
+
   if (tabName === 'fee-payment-history') {
-    navigateTo('profile', pushHistory, fromMenu);
+    navigateTo('profile', pushHistory, fromMenu, true);
     if (typeof window.switchProfileSubtab === 'function') window.switchProfileSubtab('history');
     return;
   }
   if (tabName === 'buy-plans') {
-    navigateTo('profile', pushHistory, fromMenu);
+    navigateTo('profile', pushHistory, fromMenu, true);
     if (typeof window.switchProfileSubtab === 'function') window.switchProfileSubtab('buy-plans');
     return;
   }
@@ -673,10 +691,10 @@ export function navigateTo(tabName, pushHistory = true, fromMenu = false) {
   }
 
   if (tabName === 'analytics') {
-    navigateTo('admin', pushHistory, fromMenu);
+    navigateTo('admin', pushHistory, fromMenu, true);
     const analyticsSubBtn = document.querySelector('#admin-main-subtab-bar .subtab-btn[data-admin-subtab="analytics"]');
     if (typeof switchAdminTab === 'function') {
-      switchAdminTab('analytics', analyticsSubBtn || null);
+      switchAdminTab('analytics', analyticsSubBtn || null, true);
     }
     return;
   }
@@ -953,7 +971,7 @@ function resetTransientViewStateOnTabSwitch(previousTab, nextTab) {
       if (fbStatus) { fbStatus.style.display = 'none'; fbStatus.textContent = ''; }
     } else if (nextTab === 'admin') {
       if (typeof window.cancelEditingMaterial === 'function') {
-        try { window.cancelEditingMaterial(); } catch (_) {}
+        try { window.cancelEditingMaterial(true, true); } catch (_) {}
       }
       clearInput('adm-mat-search');
       clearInput('adm-user-search');
@@ -1359,9 +1377,14 @@ export async function saveOwnContactBeforeVerify() {
       }
     }
 
-export function closeExistingUserVerificationModal() {
+export function closeExistingUserVerificationModal(_bypassUnsavedGuard = false) {
       const modal = document.getElementById('existing-user-verify-modal');
-      if (modal) modal.classList.add('hidden');
+      if (!modal) return;
+      if (!_bypassUnsavedGuard && typeof window.confirmDiscardUnsavedChanges === 'function') {
+        const ok = window.confirmDiscardUnsavedChanges(modal, () => closeExistingUserVerificationModal(true));
+        if (!ok) return;
+      }
+      modal.classList.add('hidden');
     }
 
 export async function sendExistingUserEmailAndWaOtp() {
@@ -1445,7 +1468,7 @@ export async function verifyExistingUserDualOtp(mode) {
           syncUnverifiedEmailPortalLockUI(false);
           showToast(mRes.message || '✅ Mobile number verified!');
           if (isUserEmailAlreadyVerified(portalState.currentUser) && isUserMobileAlreadyVerified(portalState.currentUser)) {
-            closeExistingUserVerificationModal();
+            closeExistingUserVerificationModal(true);
           }
         } else {
           showToast((mRes && mRes.message) || '❌ Invalid Mobile OTP.');
@@ -1486,7 +1509,7 @@ export async function verifyExistingUserDualOtp(mode) {
         syncUnverifiedEmailPortalLockUI(false);
         showToast(res.message || '✅ Verification successful!');
         if (isUserEmailAlreadyVerified(portalState.currentUser) && (mode === 'email' || isUserMobileAlreadyVerified(portalState.currentUser))) {
-          closeExistingUserVerificationModal();
+          closeExistingUserVerificationModal(true);
         }
       } else {
         showToast((res && res.message) || '❌ Invalid OTP code.');
@@ -2034,8 +2057,8 @@ export async function handleLoginSubmit() {
       }
 
       try {
-        // Fast login request with quick transient retry
-        const res = await apiCall('login', { identifier, password, deviceId: CLIENT_DEVICE_ID, requireMfa: false, mfaVerified: false }, true, 2, 320);
+        // Fast login request with minimal latency retry
+        const res = await apiCall('login', { identifier, password, deviceId: CLIENT_DEVICE_ID, requireMfa: false, mfaVerified: false }, true, 1, 220);
 
         if (res && (res.success || res.mfaRequired)) {
           const baseUser = (res.user && typeof res.user === 'object') ? { ...res.user } : {
@@ -3321,30 +3344,6 @@ export function isAnyExamCurrentlyActive() {
       return true;
     }
     return false;
-  }
-
-export function showOfflineExamPauseOverlay() {
-    let overlay = document.getElementById('rp-exam-offline-pause-overlay');
-    if (!overlay) {
-      overlay = document.createElement('div');
-      overlay.id = 'rp-exam-offline-pause-overlay';
-      overlay.innerHTML = `
-        <div class="rp-offline-pause-card">
-          <div style="width:52px; height:52px; margin:0 auto 12px; border-radius:50%; background:rgba(245,158,11,0.14); color:#d97706; display:flex; align-items:center; justify-content:center; font-size:22px;">
-            <i class="fa-solid fa-wifi"></i>
-          </div>
-          <h3 style="margin:0 0 8px 0; font-size:18px; font-weight:800; color:var(--secondary);">Internet Disconnected — Test &amp; Timer Paused</h3>
-          <p style="margin:0 0 14px 0; font-size:13px; color:var(--text-muted); line-height:1.55;">
-            Your active exam, audio playback, and countdown timer have been safely frozen. As soon as your connection returns, the exam will automatically resume from this exact second without losing any typed text or answers.
-          </p>
-          <div style="display:inline-flex; align-items:center; gap:8px; padding:7px 14px; border-radius:999px; background:rgba(245,158,11,0.12); color:#b45309; font-size:12px; font-weight:700;">
-            <i class="fa-solid fa-spinner fa-spin"></i> Waiting for internet connection...
-          </div>
-        </div>
-      `;
-      document.body.appendChild(overlay);
-    }
-    overlay.style.display = 'flex';
   }
 
 export function hideOfflineExamPauseOverlay() {

@@ -12,10 +12,12 @@ import { escapeHtml, formatLocalDate, getLocalDateString } from '../utils/format
 import { isActionBlockedByUnverifiedEmail, navigateTo, sortMaterialsLatestFirst } from './authAndNavigation.js';
 import { configureActiveTestModalChrome, getActiveEvaluationRules, openPdfModal, stopExamHallSynth, triggerRuleReadingTimeBeforeTest } from './mediaAndDictation.js';
 import { checkAndTriggerHighScoreNotification, pushAdminRealtimeNotification, userHasBatchAssigned } from './adminPanel.js';
-import { applySavedRuleToEphemeralModal, purgeFakeInjectedRules } from './videoAndTutor.js';
+import { applySavedRuleToEphemeralModal, purgeFakeInjectedRules, resetEphemeralRuleModalDefaults } from './videoAndTutor.js';
 import { buildCompleteRuleDetailsGridHtml } from './cbtArena.js';
 import { buildDriveImageCdnUrl, buildProtectedMediaProxyUrl, extractGoogleDriveFileId, isGoogleDriveOrDocsUrl, unwrapProxyAndNormalizeDownloadUrl } from '../utils/mediaProxy.ts';
 import { normalizeBatchList } from '../utils/permissions.ts';
+import html2canvas from 'html2canvas';
+import { jsPDF } from 'jspdf';
 import { buildEvaluationTokens, extractTokenPunctuation, getPunctRuleModeLabel, normalizePunctRuleMode, stripAllTokenPunctuation, stripTokenEdgePunctuation } from '../utils/evaluationEngine.ts';
 
 const openTranscribeExamSelector = (...args) => (typeof window.openTranscribeExamSelector === 'function' ? window.openTranscribeExamSelector(...args) : undefined);
@@ -53,30 +55,51 @@ export function cacheTestAttemptTranscripts(rec) {
     if (!rec || typeof rec !== 'object') return;
     const refText = cleanCachedTranscriptValue(rec.ReferenceText ?? rec.referenceText ?? rec.OriginalText ?? rec.originalText);
     const userText = cleanCachedTranscriptValue(rec.UserTranscription ?? rec.userTranscription ?? rec.TypedText ?? rec.typedText);
-    if (!refText && !userText) return;
+    const padUrl = cleanCachedTranscriptValue(rec.shorthandPadUrl ?? rec.ShorthandPadUrl ?? rec.padImageUrl ?? rec.PhotoUrl ?? rec.photoUrl);
+    const hasCbtReview = Array.isArray(rec.cbtQuestionsReview) && rec.cbtQuestionsReview.length > 0;
+    if (!refText && !userText && !padUrl && !hasCbtReview) return;
     const keys = buildHistoryRecordSignatureKeys(rec);
     if (keys.length === 0) return;
 
     const cache = JSON.parse(localStorage.getItem(TEST_TRANSCRIPT_CACHE_KEY) || '{}') || {};
+    const safePadForCache = padUrl && !padUrl.startsWith('data:') ? padUrl : (padUrl && padUrl.length <= 180000 ? padUrl : '');
     const entry = {
       historyId: cleanCachedTranscriptValue(rec.HistoryID || rec.historyId || rec.TestID || rec.testId),
       referenceText: refText.slice(0, 44000),
       userTranscription: userText.slice(0, 44000),
       passageTitle: cleanCachedTranscriptValue(rec.PassageTitle || rec.passageTitle),
       examName: cleanCachedTranscriptValue(rec.ExamName || rec.examName),
+      shorthandPadUrl: safePadForCache,
+      shorthandPadId: cleanCachedTranscriptValue(rec.shorthandPadId || rec.ShorthandPadId),
+      audioUrl: cleanCachedTranscriptValue(rec.audioUrl || rec.AudioUrl),
+      tabType: cleanCachedTranscriptValue(rec.tabType || rec.TabType || (rec.evaluationRules && rec.evaluationRules.tabType)),
+      liveTestCategory: cleanCachedTranscriptValue(rec.liveTestCategory || rec.LiveTestCategory),
+      evaluationRules: (rec.evaluationRules && typeof rec.evaluationRules === 'object') ? rec.evaluationRules : null,
+      cbtAnalytics: (rec.cbtAnalytics && typeof rec.cbtAnalytics === 'object') ? rec.cbtAnalytics : null,
+      cbtQuestionsReview: hasCbtReview ? rec.cbtQuestionsReview.slice(0, 220) : null,
       savedAt: Date.now()
     };
     keys.forEach((k) => {
       cache[k] = entry;
     });
     const allKeys = Object.keys(cache);
-    if (allKeys.length > 140) {
+    if (allKeys.length > 120) {
       allKeys
         .sort((a, b) => (cache[a]?.savedAt || 0) - (cache[b]?.savedAt || 0))
-        .slice(0, allKeys.length - 140)
+        .slice(0, allKeys.length - 120)
         .forEach((k) => delete cache[k]);
     }
-    localStorage.setItem(TEST_TRANSCRIPT_CACHE_KEY, JSON.stringify(cache));
+    try {
+      localStorage.setItem(TEST_TRANSCRIPT_CACHE_KEY, JSON.stringify(cache));
+    } catch (_quotaErr) {
+      // Strip inline base64 pad data and retry if localStorage is tight
+      Object.keys(cache).forEach((k) => {
+        if (cache[k] && typeof cache[k].shorthandPadUrl === 'string' && cache[k].shorthandPadUrl.startsWith('data:')) {
+          cache[k].shorthandPadUrl = '';
+        }
+      });
+      localStorage.setItem(TEST_TRANSCRIPT_CACHE_KEY, JSON.stringify(cache));
+    }
   } catch (e) {}
 }
 window.cacheTestAttemptTranscripts = cacheTestAttemptTranscripts;
@@ -86,12 +109,12 @@ export function hydrateRecordFromTranscriptCache(rec) {
   try {
     const existingRef = cleanCachedTranscriptValue(rec.ReferenceText ?? rec.referenceText ?? rec.OriginalText ?? rec.originalText);
     const existingUser = cleanCachedTranscriptValue(rec.UserTranscription ?? rec.userTranscription ?? rec.TypedText ?? rec.typedText);
-    if (existingRef && existingUser) return rec;
+    const existingPad = cleanCachedTranscriptValue(rec.shorthandPadUrl ?? rec.ShorthandPadUrl ?? rec.padImageUrl ?? rec.PhotoUrl);
     const cache = JSON.parse(localStorage.getItem(TEST_TRANSCRIPT_CACHE_KEY) || '{}') || {};
     const keys = buildHistoryRecordSignatureKeys(rec);
     for (let i = 0; i < keys.length; i++) {
       const hit = cache[keys[i]];
-      if (hit && (hit.referenceText || hit.userTranscription)) {
+      if (hit) {
         if (!existingRef && hit.referenceText) {
           rec.ReferenceText = hit.referenceText;
           rec.referenceText = hit.referenceText;
@@ -99,6 +122,34 @@ export function hydrateRecordFromTranscriptCache(rec) {
         if (!existingUser && hit.userTranscription) {
           rec.UserTranscription = hit.userTranscription;
           rec.userTranscription = hit.userTranscription;
+        }
+        if (!existingPad && hit.shorthandPadUrl) {
+          rec.shorthandPadUrl = hit.shorthandPadUrl;
+          rec.ShorthandPadUrl = hit.shorthandPadUrl;
+        }
+        if (!rec.shorthandPadId && hit.shorthandPadId) {
+          rec.shorthandPadId = hit.shorthandPadId;
+        }
+        if (!rec.audioUrl && !rec.AudioUrl && hit.audioUrl) {
+          rec.audioUrl = hit.audioUrl;
+          rec.AudioUrl = hit.audioUrl;
+        }
+        if (!rec.tabType && !rec.TabType && hit.tabType) {
+          rec.tabType = hit.tabType;
+          rec.TabType = hit.tabType;
+        }
+        if (!rec.liveTestCategory && !rec.LiveTestCategory && hit.liveTestCategory) {
+          rec.liveTestCategory = hit.liveTestCategory;
+          rec.LiveTestCategory = hit.liveTestCategory;
+        }
+        if (!rec.evaluationRules && hit.evaluationRules && typeof hit.evaluationRules === 'object') {
+          rec.evaluationRules = hit.evaluationRules;
+        }
+        if (!rec.cbtAnalytics && hit.cbtAnalytics && typeof hit.cbtAnalytics === 'object') {
+          rec.cbtAnalytics = hit.cbtAnalytics;
+        }
+        if ((!Array.isArray(rec.cbtQuestionsReview) || rec.cbtQuestionsReview.length === 0) && Array.isArray(hit.cbtQuestionsReview) && hit.cbtQuestionsReview.length > 0) {
+          rec.cbtQuestionsReview = hit.cbtQuestionsReview;
         }
         if (!rec.HistoryID && !rec.historyId && hit.historyId) {
           rec.HistoryID = hit.historyId;
@@ -127,50 +178,49 @@ export function mergeHistoryTranscriptsPreservingCache(incomingList, existingLis
   return (Array.isArray(incomingList) ? incomingList : []).map((rawRec) => {
     if (!rawRec || typeof rawRec !== 'object') return rawRec;
     const rec = { ...rawRec };
-    const inRef = cleanCachedTranscriptValue(rec.ReferenceText ?? rec.referenceText);
-    const inUser = cleanCachedTranscriptValue(rec.UserTranscription ?? rec.userTranscription);
-    if (!inRef || !inUser) {
-      const keys = buildHistoryRecordSignatureKeys(rec);
-      for (let i = 0; i < keys.length; i++) {
-        const old = existingByKey.get(keys[i]);
-        if (old) {
-          const oldRef = cleanCachedTranscriptValue(old.ReferenceText ?? old.referenceText);
-          const oldUser = cleanCachedTranscriptValue(old.UserTranscription ?? old.userTranscription);
-          if (!inRef && oldRef) {
-            rec.ReferenceText = oldRef;
-            rec.referenceText = oldRef;
-          }
-          if (!inUser && oldUser) {
-            rec.UserTranscription = oldUser;
-            rec.userTranscription = oldUser;
-          }
-          const oldPassage = cleanCachedTranscriptValue(old.PassageTitle ?? old.passageTitle);
-          if ((!rec.PassageTitle || rec.PassageTitle === '-') && (!rec.passageTitle || rec.passageTitle === '-') && oldPassage) {
-            rec.PassageTitle = oldPassage;
-            rec.passageTitle = oldPassage;
-          }
-          if (!rec.HistoryID && !rec.historyId && (old.HistoryID || old.historyId)) {
-            rec.HistoryID = old.HistoryID || old.historyId;
-            rec.historyId = old.HistoryID || old.historyId;
-          }
-          break;
-        }
+    const keys = buildHistoryRecordSignatureKeys(rec);
+    let old = null;
+    for (let i = 0; i < keys.length; i++) {
+      if (existingByKey.has(keys[i])) {
+        old = existingByKey.get(keys[i]);
+        break;
       }
-      hydrateRecordFromTranscriptCache(rec);
-    } else {
-      const hasPassageNow = cleanCachedTranscriptValue(rec.PassageTitle ?? rec.passageTitle);
-      if (!hasPassageNow) {
-        const keys = buildHistoryRecordSignatureKeys(rec);
-        for (let i = 0; i < keys.length; i++) {
-          const old = existingByKey.get(keys[i]);
-          const oldPassage = old ? cleanCachedTranscriptValue(old.PassageTitle ?? old.passageTitle) : '';
-          if (oldPassage) {
-            rec.PassageTitle = oldPassage;
-            rec.passageTitle = oldPassage;
-            break;
-          }
-        }
+    }
+    if (old) {
+      const inRef = cleanCachedTranscriptValue(rec.ReferenceText ?? rec.referenceText);
+      const inUser = cleanCachedTranscriptValue(rec.UserTranscription ?? rec.userTranscription);
+      const oldRef = cleanCachedTranscriptValue(old.ReferenceText ?? old.referenceText);
+      const oldUser = cleanCachedTranscriptValue(old.UserTranscription ?? old.userTranscription);
+      if (!inRef && oldRef) { rec.ReferenceText = oldRef; rec.referenceText = oldRef; }
+      if (!inUser && oldUser) { rec.UserTranscription = oldUser; rec.userTranscription = oldUser; }
+      const oldPassage = cleanCachedTranscriptValue(old.PassageTitle ?? old.passageTitle);
+      if ((!rec.PassageTitle || rec.PassageTitle === '-') && (!rec.passageTitle || rec.passageTitle === '-') && oldPassage) {
+        rec.PassageTitle = oldPassage; rec.passageTitle = oldPassage;
       }
+      if (!rec.HistoryID && !rec.historyId && (old.HistoryID || old.historyId)) {
+        rec.HistoryID = old.HistoryID || old.historyId; rec.historyId = rec.HistoryID;
+      }
+      const oldPad = cleanCachedTranscriptValue(old.shorthandPadUrl ?? old.ShorthandPadUrl ?? old.padImageUrl ?? old.PhotoUrl);
+      if (!cleanCachedTranscriptValue(rec.shorthandPadUrl ?? rec.ShorthandPadUrl) && oldPad) {
+        rec.shorthandPadUrl = oldPad; rec.ShorthandPadUrl = oldPad;
+      }
+      if (!rec.evaluationRules && old.evaluationRules) rec.evaluationRules = old.evaluationRules;
+      if (!rec.audioUrl && !rec.AudioUrl && (old.audioUrl || old.AudioUrl)) {
+        rec.audioUrl = old.audioUrl || old.AudioUrl; rec.AudioUrl = rec.audioUrl;
+      }
+      if (!rec.tabType && !rec.TabType && (old.tabType || old.TabType)) {
+        rec.tabType = old.tabType || old.TabType; rec.TabType = rec.tabType;
+      }
+      if (!rec.liveTestCategory && !rec.LiveTestCategory && (old.liveTestCategory || old.LiveTestCategory)) {
+        rec.liveTestCategory = old.liveTestCategory || old.LiveTestCategory; rec.LiveTestCategory = rec.liveTestCategory;
+      }
+      if (!rec.cbtAnalytics && old.cbtAnalytics) rec.cbtAnalytics = old.cbtAnalytics;
+      if ((!Array.isArray(rec.cbtQuestionsReview) || rec.cbtQuestionsReview.length === 0) && Array.isArray(old.cbtQuestionsReview) && old.cbtQuestionsReview.length > 0) {
+        rec.cbtQuestionsReview = old.cbtQuestionsReview;
+      }
+    }
+    hydrateRecordFromTranscriptCache(rec);
+    if (cleanCachedTranscriptValue(rec.ReferenceText ?? rec.referenceText) || cleanCachedTranscriptValue(rec.UserTranscription ?? rec.userTranscription)) {
       cacheTestAttemptTranscripts(rec);
     }
     return rec;
@@ -840,10 +890,19 @@ export function normalizeTypingSplitLayoutMode(rawLayout) {
 
 export function applyTypingSplitLayoutMode(mode = 'top', isUserToggle = false) {
   const resolved = normalizeTypingSplitLayoutMode(mode);
-  const splitEl = document.querySelector('#test-main-body-container .rp-typing-equal-split');
-  if (splitEl) {
-    splitEl.classList.toggle('rp-typing-split-side', resolved === 'left');
-    splitEl.dataset.layoutMode = resolved;
+  const typingSplitEl = document.querySelector('#test-main-body-container .rp-typing-equal-split');
+  if (typingSplitEl) {
+    typingSplitEl.classList.toggle('rp-typing-split-side', resolved === 'left');
+    typingSplitEl.dataset.layoutMode = resolved;
+  }
+  const pitmanSplitEl = document.querySelector('#test-main-body-container .rp-pitman-equal-split');
+  if (pitmanSplitEl) {
+    pitmanSplitEl.classList.toggle('rp-pitman-split-side', resolved === 'left');
+    pitmanSplitEl.classList.toggle('rp-pitman-split-top', resolved !== 'left');
+    pitmanSplitEl.dataset.layoutMode = resolved;
+    if (isUserToggle) {
+      try { localStorage.setItem('rp_pitman_layout_mode_v1', resolved); } catch (_e) {}
+    }
   }
   window._rpActiveTypingSplitLayout = resolved;
   const btn = document.getElementById('test-split-layout-toggle-btn');
@@ -866,12 +925,48 @@ export function applyTypingSplitLayoutMode(mode = 'top', isUserToggle = false) {
 }
 
 export function toggleTypingSplitLayoutMode() {
-  const splitEl = document.querySelector('#test-main-body-container .rp-typing-equal-split');
-  const isCurrentlySide = splitEl
-    ? splitEl.classList.contains('rp-typing-split-side')
-    : window._rpActiveTypingSplitLayout === 'left';
+  const typingSplitEl = document.querySelector('#test-main-body-container .rp-typing-equal-split');
+  const pitmanSplitEl = document.querySelector('#test-main-body-container .rp-pitman-equal-split');
+  let isCurrentlySide = window._rpActiveTypingSplitLayout === 'left';
+  if (typingSplitEl) {
+    isCurrentlySide = typingSplitEl.classList.contains('rp-typing-split-side');
+  } else if (pitmanSplitEl) {
+    isCurrentlySide = pitmanSplitEl.classList.contains('rp-pitman-split-side');
+  }
   applyTypingSplitLayoutMode(isCurrentlySide ? 'top' : 'left', true);
 }
+
+export function setActiveExamSplitRatio(rawPct) {
+  let pct = Number(rawPct);
+  const wasExplicit = rawPct !== undefined && rawPct !== null && String(rawPct).trim() !== '' && Number.isFinite(pct);
+  if (!wasExplicit) {
+    // Session-only per-test split: always start at default 50% whenever any test opens
+    pct = 50;
+  }
+  try { localStorage.removeItem('rp_exam_split_ratio_v1'); } catch (_e) {}
+  const clamped = Math.max(30, Math.min(70, Math.round(pct)));
+  document.documentElement.style.setProperty('--rp-exam-split-pct', `${clamped}%`);
+  const slider = document.getElementById('test-split-ratio-slider');
+  if (slider) slider.value = String(clamped);
+  const badge = document.getElementById('test-split-ratio-badge');
+  if (badge) badge.textContent = `${clamped}%`;
+}
+window.setActiveExamSplitRatio = setActiveExamSplitRatio;
+
+export function refreshActiveTestAvailableTotals() {
+  const pendingItem = portalState.pendingAudioDictationItem || portalState.pendingEphemeralLearningItem || null;
+  const pendingRaw = pendingItem && pendingItem.ContentOrUrl && !/^https?:\/\//i.test(String(pendingItem.ContentOrUrl).trim())
+    ? String(pendingItem.ContentOrUrl)
+    : '';
+  const refStr = String(portalState.currentReferenceText || window.fullMasterPassageText || pendingRaw || '').trim();
+  const totalWords = refStr ? refStr.split(/\s+/).filter(Boolean).length : 0;
+  const totalStrokes = refStr.length;
+  const wEl = document.getElementById('live-stat-total-words');
+  const sEl = document.getElementById('live-stat-total-strokes');
+  if (wEl) wEl.innerText = String(totalWords);
+  if (sEl) sEl.innerText = String(totalStrokes);
+}
+window.refreshActiveTestAvailableTotals = refreshActiveTestAvailableTotals;
 
 export function isUserFreeTierOnly(userObj = null) {
   const cu = userObj || portalState.currentUser;
@@ -1061,7 +1156,6 @@ export function startTypingExam(item, overrideRuleKey = '', overrideRuleObj = nu
               <div class="rp-typing-pane-head" style="font-weight: 700; font-size: 12px; color: var(--secondary); border-bottom: 1px solid var(--border); padding-bottom: 5px; display: flex; justify-content: space-between; align-items: center; gap: 6px; flex-shrink: 0; flex-wrap: wrap;">
                 <span style="min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;"><i class="fa-solid fa-file-lines" style="color: var(--primary);"></i> Master Passage: ${escapeHtml(item.Title || '')}${cleanExamDate ? ' (' + escapeHtml(cleanExamDate) + ')' : ''}</span>
                 <div style="display: inline-flex; align-items: center; gap: 8px; flex-shrink: 0; flex-wrap: wrap;">
-                  <span class="mono-num" style="color: var(--primary); font-weight: 700; font-size: 11px; white-space: nowrap;">${totalFullWords} Words · ${totalFullStrokes} Strokes</span>
                   <div class="rp-pane-font-ctrl" title="Adjust Master Passage Font Size Only">
                     <span class="rp-pane-font-label">Master</span>
                     <button type="button" class="rp-pane-font-btn" onclick="adjustMasterPassageFontSize(-2)" aria-label="Decrease master passage text size">A-</button>
@@ -1146,6 +1240,8 @@ export function startTypingExam(item, overrideRuleKey = '', overrideRuleObj = nu
         configureActiveTestModalChrome('typing_exam');
       }
       applyTypingSplitLayoutMode(layoutPos, false);
+      setActiveExamSplitRatio();
+      refreshActiveTestAvailableTotals();
       const testModal = document.getElementById('active-test-modal');
       if (testModal) testModal.style.display = 'flex';
       if (typeof enterImmersiveFullscreenLock === 'function') enterImmersiveFullscreenLock('active-test-modal');
@@ -1251,6 +1347,7 @@ export function updateLiveTypingStatusBar(statusText = 'Typing...') {
           bsEl.innerText = `${portalState.testBackspaces} / Unlimited`;
         }
       }
+      refreshActiveTestAvailableTotals();
     }
 
 export function handleTestKeyDown(event) {
@@ -1691,6 +1788,13 @@ export function startPitmanTest(item, overrideRuleKey) {
       enableActiveExamScrollbarOnlyMode([pitmanStageEl, pitmanInputEl]);
       const fontSizeBadge = document.getElementById('test-header-font-size-badge');
       if (fontSizeBadge) fontSizeBadge.textContent = initPitmanFontSize + 'px';
+      let savedPitmanLayout = '';
+      try { savedPitmanLayout = localStorage.getItem('rp_pitman_layout_mode_v1') || ''; } catch (_e) {}
+      const defaultPitmanLayout = savedPitmanLayout
+        || (rules.layoutPosition ? normalizeTypingSplitLayoutMode(rules.layoutPosition) : (window.innerWidth <= 768 ? 'top' : 'left'));
+      applyTypingSplitLayoutMode(defaultPitmanLayout, false);
+      setActiveExamSplitRatio();
+      refreshActiveTestAvailableTotals();
       const pitmanModalEl = document.getElementById('active-test-modal');
       if (pitmanModalEl) pitmanModalEl.style.display = 'flex';
       if (typeof enterImmersiveFullscreenLock === 'function') enterImmersiveFullscreenLock('active-test-modal');
@@ -2785,12 +2889,6 @@ export function closeModal() {
     }
   }
 
-export function toggleFullscreen() {
-    if (document.fullscreenElement && document.exitFullscreen) {
-      document.exitFullscreen().catch(() => {});
-    }
-  }
-
 export let timerWarningTriggered = false;
 
 export function toggleMobileExamFocusMode() {
@@ -3648,7 +3746,7 @@ export async function submitStenoTest(event) {
   if (portalState.globalData && Array.isArray(portalState.globalData.userHistory)) {
     portalState.globalData.userHistory.unshift(payload);
   }
-  localStorage.setItem('steno_pending_submission', JSON.stringify(payload));
+  try { localStorage.setItem('steno_pending_submission', JSON.stringify(payload)); } catch (_lsErr) {}
 
   // Auto-capture ALL omitted/mistyped words accurately via LCS alignment into Weak Outlines Vault (never shifted positional words)
   try {
@@ -3710,6 +3808,42 @@ export async function submitStenoTest(event) {
     window.exitExamNativeFullscreen();
   }
 
+  if (activeLiveTestObj) {
+    payload.liveTestId = payload.liveTestId || activeLiveTestObj.id || '';
+    payload.liveTestCategory = payload.liveTestCategory || activeLiveTestObj.category || activeLiveTestObj.type || '';
+  }
+  const activeUserIdForPad = String((portalState.currentUser && portalState.currentUser.userId) || payload.userId || '').trim().toLowerCase();
+  const recentPadMeta = window.__lastUploadedShorthandPadMeta || null;
+  const recentPadUrl = recentPadMeta
+    ? String(recentPadMeta.fileUrl || recentPadMeta.imageUrl || recentPadMeta.ImageUrl || recentPadMeta.PhotoUrl || recentPadMeta.photoUrl || '').trim()
+    : '';
+  const recentPadTs = recentPadMeta ? Number(recentPadMeta.uploadedAtMs || recentPadMeta.uploadedAt || 0) : 0;
+  const recentPadIsFresh = Boolean(
+    recentPadMeta
+    && recentPadUrl
+    && (!recentPadTs || (Date.now() - recentPadTs) < (2 * 60 * 60 * 1000))
+    && (!activeUserIdForPad || !recentPadMeta.userId || String(recentPadMeta.userId).trim().toLowerCase() === activeUserIdForPad)
+  );
+  const resolvedPadUrlForPayload = String(
+    payload.shorthandPadUrl
+    || payload.ShorthandPadUrl
+    || (recentPadIsFresh ? recentPadUrl : '')
+    || window.__uploadedShorthandPadDataUrl
+    || window.__uploadedShorthandPadPhotoDataUrl
+    || window.__lastUploadedShorthandPadDataUrl
+    || ''
+  ).trim();
+  if (resolvedPadUrlForPayload) {
+    payload.shorthandPadUrl = resolvedPadUrlForPayload;
+    payload.ShorthandPadUrl = resolvedPadUrlForPayload;
+    if (recentPadIsFresh && (recentPadMeta.padId || recentPadMeta.id || recentPadMeta.ID)) {
+      payload.shorthandPadId = recentPadMeta.padId || recentPadMeta.id || recentPadMeta.ID;
+    }
+  }
+  window.__lastUploadedShorthandPadDataUrl = '';
+  window.__uploadedShorthandPadDataUrl = '';
+  window.__uploadedShorthandPadPhotoDataUrl = '';
+
   if (activeLiveTestObj && typeof window.recordUserLiveTestAttempt === 'function') {
     window.recordUserLiveTestAttempt(activeLiveTestObj, payload);
   }
@@ -3758,46 +3892,46 @@ export async function submitStenoTest(event) {
     openTestComparison(payload);
   }
 
-  showTestSubmissionProgressOverlay('Saving Official Result...', 78, 'Uploading your score & transcript securely to the portal...');
   const safeSheetPayload = {
     ...payload,
     userId: payload.userId && payload.userId !== '-' ? payload.userId : (portalState.currentUser ? (portalState.currentUser.userId || portalState.currentUser.mobile || portalState.currentUser.email || 'STUDENT') : 'GUEST'),
     userName: payload.userName && payload.userName !== '-' ? payload.userName : (portalState.currentUser ? (portalState.currentUser.name || 'Student') : 'Student'),
     userEmail: (portalState.currentUser && portalState.currentUser.email) ? String(portalState.currentUser.email).trim() : '',
     batch: payload.batch || (portalState.currentUser ? (portalState.currentUser.batch || '') : ''),
-    sendResultPdf: true,
+    shorthandPadUrl: payload.shorthandPadUrl || '',
+    sendResultPdf: false,
+    scorecardHtml: '',
     userTranscription: String(payload.userTranscription || '-').slice(0, 44000),
     referenceText: String(payload.referenceText || '-').slice(0, 44000)
   };
-  const res = await apiCall('saveTestHistory', safeSheetPayload, true);
-  if (res && res.success) {
-    if (res.historyId) {
-      payload.historyId = res.historyId;
-      payload.HistoryID = res.historyId;
-      cacheTestAttemptTranscripts(payload);
-      if (typeof window.markWeakVaultHistoryRecordSynced === 'function') {
-        window.markWeakVaultHistoryRecordSynced(payload);
+  apiCall('saveTestHistory', safeSheetPayload, true).then((res) => {
+    if (res && res.success) {
+      if (res.historyId) {
+        payload.historyId = res.historyId;
+        payload.HistoryID = res.historyId;
+        cacheTestAttemptTranscripts(payload);
+        if (typeof window.markWeakVaultHistoryRecordSynced === 'function') {
+          window.markWeakVaultHistoryRecordSynced(payload);
+        }
       }
+      localStorage.removeItem('steno_pending_submission');
+      if (res.isNewHighScore && typeof pushAdminRealtimeNotification === 'function') {
+        pushAdminRealtimeNotification({
+          type: 'HIGH_SCORE',
+          title: '🏆 High-Score Record Broken (Typing/Steno)',
+          message: `${payload.userName} set a new ${res.newRecordValue || netSpeed} WPM record in ${payload.examName} (Prev Best: ${res.previousBest || 0} WPM)!`,
+          userName: payload.userName,
+          examName: payload.examName,
+          timestamp: new Date().toISOString()
+        });
+      }
+      showToast('✅ Test evaluated & saved!');
+    } else {
+      showToast('✅ Test evaluated locally — syncing in background.');
     }
-    localStorage.removeItem('steno_pending_submission');
-    if (res.isNewHighScore && typeof pushAdminRealtimeNotification === 'function') {
-      pushAdminRealtimeNotification({
-        type: 'HIGH_SCORE',
-        title: '🏆 High-Score Record Broken (Typing/Steno)',
-        message: `${payload.userName} set a new ${res.newRecordValue || netSpeed} WPM record in ${payload.examName} (Prev Best: ${res.previousBest || 0} WPM)!`,
-        userName: payload.userName,
-        examName: payload.examName,
-        timestamp: new Date().toISOString()
-      });
-    }
-    showTestSubmissionProgressOverlay('Test Submitted!', 100, 'Your official result & scorecard are ready.');
-    setTimeout(() => hideTestSubmissionProgressOverlay(), 480);
-    showToast('✅ Test evaluated & saved!');
-  } else {
-    showTestSubmissionProgressOverlay('Test Submitted!', 100, 'Evaluated locally — your scorecard is ready.');
-    setTimeout(() => hideTestSubmissionProgressOverlay(), 480);
-    showToast('✅ Test evaluated locally!');
-  }
+  }).catch(() => {
+    showToast('✅ Test evaluated locally — saved offline for sync.');
+  });
 
   try { portalHooks.emit('afterStenoTestSubmit', ...arguments); } catch (_hk) {}
 }
@@ -4155,7 +4289,7 @@ export function renderTestHistoryTable() {
           <td><strong style="color:#7c3aed;">${escapeHtml(cbtMarksObt)} / ${escapeHtml(cbtTotalMarks)} Marks</strong></td>
           <td>${safeSubmittedTimestamp}</td>
           <td><span class="role-badge" style="background: ${statusBg};">${safeStatus}</span></td>
-          <td><button class="btn btn-sm btn-primary" style="background:#7c3aed;" onclick="openTestComparison(${globalIndex})"><i class="fa-solid fa-square-poll-vertical"></i> View CBT Scorecard</button></td>
+          <td><button class="btn btn-sm btn-primary rp-view-material-btn" style="background:#7c3aed; white-space:nowrap; flex-shrink:0;" onclick="openTestComparison(${globalIndex})"><i class="fa-solid fa-square-poll-vertical"></i> View CBT Scorecard</button></td>
         </tr>
       `;
       return;
@@ -4207,7 +4341,7 @@ export function renderTestHistoryTable() {
         <td>${escapeHtml(accuracy)}%</td>
         <td>${safeSubmittedTimestamp}</td>
         <td><span class="role-badge" style="background: ${stBg};">${safeStatus}</span></td>
-        <td><button class="btn btn-sm btn-primary" onclick="openTestComparison(${globalIndex})">View Material &amp; Typed</button></td>
+        <td><button class="btn btn-sm btn-primary rp-view-material-btn" style="white-space:nowrap; flex-shrink:0;" onclick="openTestComparison(${globalIndex})">View Material &amp; Typed</button></td>
       </tr>
     `;
   });
@@ -4255,6 +4389,14 @@ export function openTestComparison(indexOrItem, _isAsyncHydrated = false) {
   if (publishMs > 0 && Date.now() < publishMs && portalState.currentUser?.role !== 'admin' && portalState.currentUser?.role !== 'superadmin') {
     showToast(`🔒 Live Test Result will be displayed at ${new Date(publishMs).toLocaleString()}`);
     return;
+  }
+
+  if (!_isAsyncHydrated && typeof window.showInstantPortalActionLoader === 'function') {
+    window.showInstantPortalActionLoader(
+      'Opening Detailed Result Sheet…',
+      String(historyItem.ExamName || historyItem.examName || 'Evaluated Scorecard'),
+      1400
+    );
   }
 
   const modal = document.getElementById('reader-modal');
@@ -4361,8 +4503,18 @@ export function openTestComparison(indexOrItem, _isAsyncHydrated = false) {
 
     if (body) {
       const cbtPass = status === 'PASSED' || status === 'COMPLETED';
-      const cbtCandidateName = portalState.currentUser ? (portalState.currentUser.name || 'Candidate') : 'Candidate';
-      const cbtCandidateBatch = portalState.currentUser ? (portalState.currentUser.batch || 'General') : 'General';
+      const cbtCandidateName = historyItem.UserName || historyItem.userName || (portalState.currentUser ? (portalState.currentUser.name || 'Candidate') : 'Candidate');
+      const cbtCandidateBatch = historyItem.Batch || historyItem.batch || (portalState.currentUser ? (portalState.currentUser.batch || 'General') : 'General');
+      const savedAnalytics = (historyItem.cbtAnalytics && typeof historyItem.cbtAnalytics === 'object') ? historyItem.cbtAnalytics : null;
+      const calcSureCorrect = savedAnalytics ? savedAnalytics.sureCorrect : reviewItems.filter(q => q.confidenceTag === 'sure' && q.userChoice !== -1 && q.userChoice !== undefined && q.userChoice !== null && q.userChoice === q.correctAnswer).length;
+      const calcSureWrong = savedAnalytics ? savedAnalytics.sureWrong : reviewItems.filter(q => q.confidenceTag === 'sure' && q.userChoice !== -1 && q.userChoice !== undefined && q.userChoice !== null && q.userChoice !== q.correctAnswer).length;
+      const calcGuessCorrect = savedAnalytics ? savedAnalytics.guessCorrect : reviewItems.filter(q => q.confidenceTag === 'guess' && q.userChoice !== -1 && q.userChoice !== undefined && q.userChoice !== null && q.userChoice === q.correctAnswer).length;
+      const calcGuessWrong = savedAnalytics ? savedAnalytics.guessWrong : reviewItems.filter(q => q.confidenceTag === 'guess' && q.userChoice !== -1 && q.userChoice !== undefined && q.userChoice !== null && q.userChoice !== q.correctAnswer).length;
+      const corrTimes = reviewItems.filter(q => q.userChoice !== -1 && q.userChoice !== undefined && q.userChoice !== null && q.userChoice === q.correctAnswer && Number.isFinite(Number(q.timeSpentSec))).map(q => Number(q.timeSpentSec));
+      const wrongTimes = reviewItems.filter(q => q.userChoice !== -1 && q.userChoice !== undefined && q.userChoice !== null && q.userChoice !== q.correctAnswer && Number.isFinite(Number(q.timeSpentSec))).map(q => Number(q.timeSpentSec));
+      const calcAvgTimeCorrect = savedAnalytics ? savedAnalytics.avgTimeCorrect : (corrTimes.length ? Math.round(corrTimes.reduce((a, b) => a + b, 0) / corrTimes.length) : 0);
+      const calcAvgTimeWrong = savedAnalytics ? savedAnalytics.avgTimeWrong : (wrongTimes.length ? Math.round(wrongTimes.reduce((a, b) => a + b, 0) / wrongTimes.length) : 0);
+      const showIntelBanner = Boolean(savedAnalytics || corrTimes.length > 0 || wrongTimes.length > 0 || calcSureCorrect || calcSureWrong || calcGuessCorrect || calcGuessWrong);
       body.scrollTop = 0;
       body.innerHTML = `
         <div class="rp-comparison-inner-shell" style="display: flex; flex-direction: column; gap: 18px; padding: 20px 22px 40px; width: 100%; max-width: 1320px; margin: 0 auto; box-sizing: border-box; background: var(--background); color: var(--text);">
@@ -4423,6 +4575,32 @@ export function openTestComparison(indexOrItem, _isAsyncHydrated = false) {
               </button>
             </div>
           </div>
+
+          ${showIntelBanner ? `
+            <div style="background: linear-gradient(135deg, rgba(139,92,246,0.08) 0%, rgba(16,185,129,0.08) 100%); border: 1px solid rgba(139,92,246,0.3); border-radius: 12px; padding: 14px 18px;">
+              <h4 style="margin: 0 0 10px 0; font-size: 14px; color: var(--secondary); display: flex; align-items: center; gap: 8px;">
+                <i class="fa-solid fa-brain" style="color: #8b5cf6;"></i> Question-Wise Time Spent &amp; "Guessed vs. Sure" Intelligence Report
+              </h4>
+              <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 10px; font-size: 12.5px;">
+                <div style="background: var(--surface); padding: 10px 12px; border-radius: 8px; border: 1px solid var(--border);">
+                  <strong>✅ 100% Sure-Shot Accuracy:</strong><br>
+                  <span style="color: #10b981; font-weight: 800;">${calcSureCorrect} Correct</span> / <span style="color: #ef4444; font-weight: 800;">${calcSureWrong} Wrong</span>
+                </div>
+                <div style="background: var(--surface); padding: 10px 12px; border-radius: 8px; border: 1px solid var(--border);">
+                  <strong>🤔 50-50 Guesses Outcome:</strong><br>
+                  <span style="color: #10b981; font-weight: 800;">${calcGuessCorrect} Hit</span> / <span style="color: #ef4444; font-weight: 800;">${calcGuessWrong} Miss</span>
+                </div>
+                <div style="background: var(--surface); padding: 10px 12px; border-radius: 8px; border: 1px solid var(--border);">
+                  <strong>⏱️ Avg Time per Correct Q:</strong><br>
+                  <span style="color: var(--primary); font-weight: 900;">${calcAvgTimeCorrect} sec / question</span>
+                </div>
+                <div style="background: var(--surface); padding: 10px 12px; border-radius: 8px; border: 1px solid var(--border);">
+                  <strong>⚠️ Avg Time per Wrong Q:</strong><br>
+                  <span style="color: #d97706; font-weight: 900;">${calcAvgTimeWrong} sec / question</span>
+                </div>
+              </div>
+            </div>
+          ` : ''}
 
           <div style="background: var(--surface); border: 1px solid var(--border); padding: 18px; border-radius: var(--radius); flex: 1;">
             <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:14px;">
@@ -4495,6 +4673,9 @@ export function openTestComparison(indexOrItem, _isAsyncHydrated = false) {
       modal.style.display = 'flex';
       enterImmersiveFullscreenLock('comparison');
     }
+    if (typeof window.hideInstantPortalActionLoader === 'function') {
+      requestAnimationFrame(() => setTimeout(() => window.hideInstantPortalActionLoader(), 80));
+    }
     return;
   }
   
@@ -4558,13 +4739,33 @@ export function openTestComparison(indexOrItem, _isAsyncHydrated = false) {
     }
   } catch (e) {}
 
-  const rules = (historyItem.evaluationRules && typeof historyItem.evaluationRules === 'object')
-    ? historyItem.evaluationRules
-    : ((typeof getEvaluationRulesForTab === 'function' ? getEvaluationRulesForTab(typeof portalState.activeTestSubtabKey !== 'undefined' ? portalState.activeTestSubtabKey : '') : {}) || {});
+  const resolveMatchedRuleForHistory = () => {
+    if (historyItem.evaluationRules && typeof historyItem.evaluationRules === 'object') return historyItem.evaluationRules;
+    const allRules = portalState.allEvaluationRules || {};
+    const ruleCandidates = [
+      historyItem.ruleKey, historyItem.RuleKey,
+      historyItem.ruleName, historyItem.RuleName,
+      historyItem.ExamName, historyItem.examName
+    ].filter(Boolean).map(v => String(v).trim().toLowerCase());
+    for (const rk of Object.keys(allRules)) {
+      const rObj = allRules[rk];
+      if (!rObj || typeof rObj !== 'object') continue;
+      const disp = String(rObj.examDisplayName || '').trim().toLowerCase();
+      if (ruleCandidates.some(c => c === rk.toLowerCase() || (disp && (c === disp || c.includes(disp))))) {
+        return rObj;
+      }
+    }
+    return (typeof getEvaluationRulesForTab === 'function' ? getEvaluationRulesForTab(typeof portalState.activeTestSubtabKey !== 'undefined' ? portalState.activeTestSubtabKey : '') : {}) || {};
+  };
+  const rules = resolveMatchedRuleForHistory();
 
   const isStenoExam = examNameVal.toLowerCase().includes('audio') ||
                       examNameVal.toLowerCase().includes('steno') ||
-                      examNameVal.toLowerCase().includes('pitman');
+                      examNameVal.toLowerCase().includes('pitman') ||
+                      String(historyItem.tabType || historyItem.TabType || rules.tabType || '').toLowerCase() === 'audio' ||
+                      String(historyItem.tabType || historyItem.TabType || rules.tabType || '').toLowerCase() === 'pitman' ||
+                      String(historyItem.liveTestCategory || historyItem.LiveTestCategory || '').toLowerCase() === 'audio' ||
+                      String(historyItem.liveTestCategory || historyItem.LiveTestCategory || '').toLowerCase() === 'pitman';
   const punctMode = normalizePunctRuleMode(historyItem.punctRuleMode || rules.punctRuleMode, isStenoExam);
 
   const refTokens = buildEvaluationTokens(refText, punctMode, isStenoExam, typeof window.getVerbRoot === 'function' ? window.getVerbRoot : undefined);
@@ -5178,8 +5379,12 @@ export function openTestComparison(indexOrItem, _isAsyncHydrated = false) {
             <button type="button" class="btn btn-sm" style="background: linear-gradient(135deg, #0ea5e9, #2563eb); color: #fff; border: none; font-weight: 800; padding: 8px 16px; border-radius: 999px; box-shadow: 0 6px 14px rgba(37,99,235,0.32);" onclick="dispatchActiveScorecardPdf('email')">
               <i class="fa-solid fa-envelope"></i> Email PDF Scorecard
             </button>
-            <label style="display: inline-flex; align-items: center; gap: 6px; font-weight: 700; cursor: pointer; font-size: 12.5px; background: rgba(255,255,255,0.16); color: #ffffff; padding: 7px 14px; border-radius: 999px; border: 1px solid rgba(255,255,255,0.3);">
-              <input type="checkbox" id="modal-toggle-time-used" onchange="toggleModalSpeedView()"> Toggle Admin vs. User Time Speed
+            <button type="button" class="btn btn-sm" style="background: linear-gradient(135deg, #7c3aed, #4f46e5); color: #fff; border: none; font-weight: 800; padding: 8px 16px; border-radius: 999px; box-shadow: 0 6px 14px rgba(79,70,229,0.32);" onclick="scrollToShorthandAnnotationStudio()">
+              <i class="fa-solid fa-pen-nib"></i> Steno Pad &amp; Annotation
+            </button>
+            <label class="rp-sc-speed-toggle-pill" for="modal-toggle-time-used" title="Switch speed calculation between Actual User Time and Admin Allotted Duration">
+              <input type="checkbox" id="modal-toggle-time-used" onchange="toggleModalSpeedView()">
+              <span>Use Allotted Admin Time for Speed</span>
             </label>
           </div>
         </div>
@@ -5322,14 +5527,14 @@ export function openTestComparison(indexOrItem, _isAsyncHydrated = false) {
             <span>Restoring saved Master Passage &amp; User Typed Passage from server...</span>
           </div>
         ` : ''}
-        <div id="comparison-passage-grid" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 360px), 1fr)); gap: 16px; align-items: stretch;">
+        <div id="comparison-passage-grid" style="display: flex; flex-direction: column; gap: 16px;">
           <div style="display: flex; flex-direction: column; min-width: 0;">
-            <h4 style="margin: 0 0 8px 0; color: var(--secondary); font-size: 14px;">📑 Master Passage (${refTokens.length} Words • ${totalStrokesMaterial} Strokes) <small style="font-size:11px; color:var(--primary); font-weight:700;">(Click any word for Audio &amp; Outline)</small></h4>
-            <div class="watermark-text-container" style="background: var(--surface); border: 1px solid var(--border); padding: 16px; border-radius: 10px; min-height: 240px; max-height: 520px; overflow-y: auto; line-height: 1.85; font-size: var(--master-passage-font-size, 15px); color: var(--text); word-break: break-word; overflow-wrap: anywhere;">${annotatedRefHtml.length ? annotatedRefHtml.join(' ') : '<span style="color:var(--text-muted);">(Reference passage text not available for this record)</span>'}</div>
+            <h4 style="margin: 0 0 8px 0; color: var(--secondary); font-size: 14px;">⌨️ Your Transcription — Annotated (${userTokens.length} Words • ${totalStrokesUser} Strokes) <small style="font-size:11px; color:var(--primary); font-weight:700;">(Top • Click any mistake to jump to Audio &amp; Outline)</small></h4>
+            <div class="watermark-text-container" style="background: var(--surface); border: 1.5px solid rgba(37,99,235,0.28); padding: 16px; border-radius: 10px; min-height: 200px; max-height: 460px; overflow-y: auto; line-height: 1.85; font-size: var(--master-passage-font-size, 15px); font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; color: var(--text); word-break: break-word; overflow-wrap: anywhere;">${annotatedUserHtml.length ? annotatedUserHtml.join(' ') : '<span style="color:var(--text-muted);">(No typed transcription recorded for this attempt)</span>'}</div>
           </div>
           <div style="display: flex; flex-direction: column; min-width: 0;">
-            <h4 style="margin: 0 0 8px 0; color: var(--secondary); font-size: 14px;">⌨️ Your Transcription — Annotated (${userTokens.length} Words • ${totalStrokesUser} Strokes) <small style="font-size:11px; color:var(--primary); font-weight:700;">(Click any mistake to jump to Audio)</small></h4>
-            <div class="watermark-text-container" style="background: var(--surface); border: 1px solid var(--border); padding: 16px; border-radius: 10px; min-height: 240px; max-height: 520px; overflow-y: auto; line-height: 1.85; font-size: var(--master-passage-font-size, 15px); font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; color: var(--text); word-break: break-word; overflow-wrap: anywhere;">${annotatedUserHtml.length ? annotatedUserHtml.join(' ') : '<span style="color:var(--text-muted);">(No typed transcription recorded for this attempt)</span>'}</div>
+            <h4 style="margin: 0 0 8px 0; color: var(--secondary); font-size: 14px;">📑 Master Passage (${refTokens.length} Words • ${totalStrokesMaterial} Strokes) <small style="font-size:11px; color:var(--primary); font-weight:700;">(Bottom • Click any word for Audio &amp; Outline)</small></h4>
+            <div class="watermark-text-container" style="background: var(--surface); border: 1px solid var(--border); padding: 16px; border-radius: 10px; min-height: 200px; max-height: 460px; overflow-y: auto; line-height: 1.85; font-size: var(--master-passage-font-size, 15px); color: var(--text); word-break: break-word; overflow-wrap: anywhere;">${annotatedRefHtml.length ? annotatedRefHtml.join(' ') : '<span style="color:var(--text-muted);">(Reference passage text not available for this record)</span>'}</div>
           </div>
         </div>
         <!-- Shorthand Pad & Annotation Side View mounts immediately after #comparison-passage-grid -->
@@ -5338,23 +5543,23 @@ export function openTestComparison(indexOrItem, _isAsyncHydrated = false) {
         ${window._lastEvaluatedSheetExportData.sectionWiseMistakeHtml}
 
         <!-- Post-Dictation Synced Audio & Shorthand Outline Review (Positioned directly before Rhythm & Finger Latency Heatmap) -->
-        <div id="post-dictation-synced-review-panel" style="background: linear-gradient(135deg, rgba(79,70,229,0.08), rgba(14,165,233,0.06)); border: 1.5px solid rgba(79,70,229,0.3); border-radius: 12px; padding: 14px 18px; display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 14px;">
-          <div style="flex: 1.4; min-width: 280px; display: flex; flex-direction: column; gap: 6px;">
+        <div id="post-dictation-synced-review-panel" style="background: linear-gradient(135deg, rgba(79,70,229,0.08), rgba(14,165,233,0.06)); border: 1.5px solid rgba(79,70,229,0.3); border-radius: 12px; padding: 14px 18px; display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 14px; min-width: 0; max-width: 100%; box-sizing: border-box;">
+          <div style="flex: 1 1 240px; min-width: 0; max-width: 100%; display: flex; flex-direction: column; gap: 6px;">
             <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
               <span style="background: #4f46e5; color: #fff; font-size: 10.5px; font-weight: 800; padding: 2px 9px; border-radius: 999px;"><i class="fa-solid fa-headphones"></i> POST-DICTATION SYNCED AUDIO &amp; SHORTHAND OUTLINE REVIEW</span>
               <span id="post-dict-selected-word-badge" style="font-size: 11.5px; font-weight: 800; color: var(--primary);">Click any word in the passage above to jump to its audio timestamp &amp; view Pitman Outline</span>
             </div>
             <div style="font-size: 11.5px; color: var(--text-muted);">
-              Click any misspelled, omitted, or matched word in the Master Passage or Your Transcription above to jump straight to that timestamp in the dictation audio and inspect its Pitman Shorthand stroke outline.
+              Click any misspelled, omitted, or matched word in Your Transcription or the Master Passage above to jump straight to that timestamp in the dictation audio and inspect its Pitman Shorthand stroke outline.
             </div>
-            <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 4px;">
-              <audio id="post-dictation-review-audio" controls controlsList="nodownload" oncontextmenu="return false;" style="height: 34px; max-width: 310px;" src="${safeReviewAudioSrc}"></audio>
+            <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 4px; width: 100%;">
+              <audio id="post-dictation-review-audio" controls controlsList="nodownload" oncontextmenu="return false;" style="height: 34px; width: 100%; max-width: 310px; flex: 1 1 200px;" src="${safeReviewAudioSrc}"></audio>
               <button type="button" class="btn btn-primary btn-sm" onclick="replayPostDictationFromCurrentWord()">
                 <i class="fa-solid fa-volume-high"></i> Replay Dictation from Selected Word
               </button>
             </div>
           </div>
-          <div id="post-dictation-outline-svg-card" style="width: 260px; height: 115px; background: #ffffff; border: 1.5px solid #cbd5e1; border-radius: 10px; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 6px; box-shadow: inset 0 2px 6px rgba(0,0,0,0.04);">
+          <div id="post-dictation-outline-svg-card" style="flex: 0 1 260px; width: 100%; max-width: 260px; min-width: 0; height: 115px; background: #ffffff; border: 1.5px solid #cbd5e1; border-radius: 10px; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 6px; box-shadow: inset 0 2px 6px rgba(0,0,0,0.04); box-sizing: border-box;">
             <svg viewBox="0 0 250 105" width="100%" height="100%">
               <line x1="15" y1="38" x2="235" y2="38" stroke="#e2e8f0" stroke-width="1" stroke-dasharray="4,4" />
               <line x1="15" y1="78" x2="235" y2="78" stroke="#94a3b8" stroke-width="2" />
@@ -5375,7 +5580,14 @@ export function openTestComparison(indexOrItem, _isAsyncHydrated = false) {
     enterImmersiveFullscreenLock('comparison');
   }
 
-  if ((!refText || !userText) && !_isAsyncHydrated && historyItem.HasFullTranscript !== false && portalState.currentUser && typeof apiCall === 'function') {
+  // Mount Shorthand Pad & Annotation Studio synchronously right after rendering (prevents race conditions on View Material & Typed)
+  window._currentComparisonItem = historyItem;
+  if (typeof window.injectSideBySideShorthandAnnotationStudio === 'function') {
+    try { window.injectSideBySideShorthandAnnotationStudio(historyItem); } catch (_padMountErr) {}
+  }
+
+  const missingPadUrl = !cleanTextField(historyItem.ShorthandPadUrl || historyItem.shorthandPadUrl || historyItem.padImageUrl || historyItem.PhotoUrl);
+  if ((!refText || !userText || missingPadUrl) && !_isAsyncHydrated && historyItem.HasFullTranscript !== false && portalState.currentUser && typeof apiCall === 'function') {
     apiCall('getTestHistoryDetail', {
       userId: historyItem.UserID || historyItem.userId || portalState.currentUser.userId,
       historyId: historyItem.HistoryID || historyItem.historyId || historyItem.TestID || historyItem.testId || '',
@@ -5390,7 +5602,11 @@ export function openTestComparison(indexOrItem, _isAsyncHydrated = false) {
       const detail = detailRes && (detailRes.detail || detailRes.record || detailRes);
       const srvRef = cleanTextField(detail && (detail.ReferenceText ?? detail.referenceText));
       const srvUser = cleanTextField(detail && (detail.UserTranscription ?? detail.userTranscription));
-      if (detailRes && detailRes.success && (srvRef || srvUser)) {
+      const srvPad = cleanTextField(detail && (detail.ShorthandPadUrl ?? detail.shorthandPadUrl ?? detail.PhotoUrl ?? detail.photoUrl));
+      const srvAudio = cleanTextField(detail && (detail.AudioUrl ?? detail.audioUrl));
+      const srvTab = cleanTextField(detail && (detail.TabType ?? detail.tabType));
+      const srvLiveCat = cleanTextField(detail && (detail.LiveTestCategory ?? detail.liveTestCategory));
+      if (detailRes && detailRes.success && (srvRef || srvUser || srvPad)) {
         if (srvRef) {
           historyItem.ReferenceText = srvRef;
           historyItem.referenceText = srvRef;
@@ -5398,6 +5614,22 @@ export function openTestComparison(indexOrItem, _isAsyncHydrated = false) {
         if (srvUser) {
           historyItem.UserTranscription = srvUser;
           historyItem.userTranscription = srvUser;
+        }
+        if (srvPad) {
+          historyItem.ShorthandPadUrl = srvPad;
+          historyItem.shorthandPadUrl = srvPad;
+        }
+        if (srvAudio) {
+          historyItem.AudioUrl = srvAudio;
+          historyItem.audioUrl = srvAudio;
+        }
+        if (srvTab) {
+          historyItem.TabType = srvTab;
+          historyItem.tabType = srvTab;
+        }
+        if (srvLiveCat) {
+          historyItem.LiveTestCategory = srvLiveCat;
+          historyItem.liveTestCategory = srvLiveCat;
         }
         if (detail.HistoryID || detail.historyId) {
           historyItem.HistoryID = detail.HistoryID || detail.historyId;
@@ -5420,6 +5652,9 @@ export function openTestComparison(indexOrItem, _isAsyncHydrated = false) {
   }
 
   try { portalHooks.emit('afterComparisonOpen', ...arguments); } catch (_hk) {}
+  if (typeof window.hideInstantPortalActionLoader === 'function') {
+    requestAnimationFrame(() => setTimeout(() => window.hideInstantPortalActionLoader(), 120));
+  }
 }
 
 export function buildSectionWiseMistakeComparisonHtml(details, isPdfMode = false) {
@@ -5660,6 +5895,24 @@ export function toggleModalSpeedView() {
   }
 }
 
+function resolvePdfColorVars(rawHtml) {
+  return String(rawHtml || '')
+    .replace(/\sonclick="[^"]*"/gi, '')
+    .replace(/\sonclick='[^']*'/gi, '')
+    .replace(/cursor:\s*pointer;?/gi, '')
+    .replace(/var\(--danger[^)]*\)/gi, '#dc2626')
+    .replace(/var\(--success[^)]*\)/gi, '#059669')
+    .replace(/var\(--accent[^)]*\)/gi, '#0891b2')
+    .replace(/var\(--primary[^)]*\)/gi, '#2563eb')
+    .replace(/var\(--warning[^)]*\)/gi, '#d97706')
+    .replace(/var\(--secondary[^)]*\)/gi, '#0f172a')
+    .replace(/var\(--text-muted[^)]*\)/gi, '#475569')
+    .replace(/var\(--text[^)]*\)/gi, '#0f172a')
+    .replace(/var\(--border[^)]*\)/gi, '#cbd5e1')
+    .replace(/var\(--surface[^)]*\)/gi, '#ffffff')
+    .replace(/var\(--background[^)]*\)/gi, '#f8fafc');
+}
+
 export function buildOfficialEvaluatedScorecardHtml(d) {
   if (!d) return '';
   const candidateName = portalState.currentUser ? (portalState.currentUser.name || 'Candidate') : 'Registered Candidate';
@@ -5684,108 +5937,157 @@ export function buildOfficialEvaluatedScorecardHtml(d) {
     }).join('') : '';
     const cbtMarksVal = d.marksObtained ?? d.cbtCorrect ?? 0;
     const cbtTotalMarksVal = d.totalMarks ?? d.cbtTotalQ ?? 0;
-    return `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>CBT Official Scorecard - ${escapeHtml(d.examNameVal || 'Exam')}</title><style>*{box-sizing:border-box;-webkit-print-color-adjust:exact !important;print-color-adjust:exact !important}body{font-family:'Segoe UI',Arial,Helvetica,sans-serif;color:#0f172a;margin:20px;line-height:1.5;background:#fff}.hdr{background:linear-gradient(135deg,#1e1b4b,#1d4ed8,#7c3aed);color:#fff;padding:18px 20px;border-radius:10px;margin-bottom:14px}.kpi{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-bottom:14px}.kcell{padding:10px;background:#f8fafc;border:1px solid #cbd5e1;border-top:3px solid #2563eb;border-radius:8px;text-align:center}table{width:100%;border-collapse:collapse;font-size:11.5px}th{background:#eff6ff;color:#1e3a8a;padding:8px;text-align:left;border:1px solid #cbd5e1}td{border:1px solid #e2e8f0}@media print{@page{size:A4 portrait;margin:10mm}}</style></head><body><div class="hdr"><h1 style="margin:0;font-size:18px;">RP SKILL | RANJAN PATHSHALA — OFFICIAL CBT SCORECARD</h1><div style="font-size:12px;margin-top:6px;">Candidate: <strong>${escapeHtml(candidateName)} (${escapeHtml(candidateId)})</strong> | Batch: <strong>${escapeHtml(candidateBatch)}</strong><br>Exam: <strong>${escapeHtml(d.examNameVal || '-')}</strong> | Category: <strong>${escapeHtml(d.passageTitle || '-')}</strong> | Date: <strong>${escapeHtml(d.submittedTimeStr || d.dateVal || '-')}</strong></div></div><div class="kpi"><div class="kcell"><div style="font-size:10px;color:#64748b;font-weight:700;">STATUS</div><div style="font-size:16px;font-weight:900;color:${d.status === 'PASSED' || d.status === 'COMPLETED' ? '#059669' : '#dc2626'};">${escapeHtml(d.status || '-')}</div></div><div class="kcell"><div style="font-size:10px;color:#64748b;font-weight:700;">MARKS OBTAINED</div><div style="font-size:16px;font-weight:900;color:#7c3aed;">${escapeHtml(cbtMarksVal)} / ${escapeHtml(cbtTotalMarksVal)}</div></div><div class="kcell"><div style="font-size:10px;color:#64748b;font-weight:700;">CORRECT / TOTAL</div><div style="font-size:16px;font-weight:900;color:#059669;">${escapeHtml(d.cbtCorrect || 0)} / ${escapeHtml(d.cbtTotalQ || 0)}</div></div><div class="kcell"><div style="font-size:10px;color:#64748b;font-weight:700;">WRONG / SKIPPED</div><div style="font-size:16px;font-weight:900;color:#dc2626;">${escapeHtml(d.cbtWrong || 0)} / ${escapeHtml(d.cbtSkipped || 0)}</div></div></div>${revRows ? `<h3 style="color:#1e3a8a;margin:14px 0 8px;">Question-by-Question Answer Key</h3><table><thead><tr><th>#</th><th>Question</th><th>Your Choice</th><th>Correct Option</th><th>Result</th></tr></thead><tbody>${revRows}</tbody></table>` : ''}</body></html>`;
+    return `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>CBT Official Scorecard - ${escapeHtml(d.examNameVal || 'Exam')}</title><style>*{box-sizing:border-box;-webkit-print-color-adjust:exact !important;print-color-adjust:exact !important}body{font-family:'Segoe UI',Arial,Helvetica,sans-serif;color:#0f172a;margin:16px;line-height:1.5;background:#fff}.hdr{background:linear-gradient(135deg,#1e1b4b,#1d4ed8,#7c3aed);color:#fff;padding:18px 20px;border-radius:12px;margin-bottom:14px}.kpi-tbl{width:100%;border-collapse:separate;border-spacing:8px 0;margin:0 -8px 14px}.kpi-tbl td{width:25%;padding:10px;background:#f8fafc;border:1px solid #cbd5e1;border-top:3px solid #2563eb;border-radius:8px;text-align:center}table.q-tbl{width:100%;border-collapse:collapse;font-size:11.5px}table.q-tbl th{background:#eff6ff;color:#1e3a8a;padding:8px;text-align:left;border:1px solid #cbd5e1}table.q-tbl td{border:1px solid #e2e8f0}@media print{@page{size:A4 portrait;margin:10mm}}</style></head><body><div class="hdr"><h1 style="margin:0;font-size:18px;">RP SKILL | RANJAN PATHSHALA — OFFICIAL CBT SCORECARD</h1><div style="font-size:12px;margin-top:6px;">Candidate: <strong>${escapeHtml(candidateName)} (${escapeHtml(candidateId)})</strong> | Batch: <strong>${escapeHtml(candidateBatch)}</strong><br>Exam: <strong>${escapeHtml(d.examNameVal || '-')}</strong> | Category: <strong>${escapeHtml(d.passageTitle || '-')}</strong> | Date: <strong>${escapeHtml(d.submittedTimeStr || d.dateVal || '-')}</strong></div></div><table class="kpi-tbl"><tr><td><div style="font-size:10px;color:#64748b;font-weight:700;">STATUS</div><div style="font-size:16px;font-weight:900;color:${d.status === 'PASSED' || d.status === 'COMPLETED' ? '#059669' : '#dc2626'};">${escapeHtml(d.status || '-')}</div></td><td><div style="font-size:10px;color:#64748b;font-weight:700;">MARKS OBTAINED</div><div style="font-size:16px;font-weight:900;color:#7c3aed;">${escapeHtml(cbtMarksVal)} / ${escapeHtml(cbtTotalMarksVal)}</div></td><td><div style="font-size:10px;color:#64748b;font-weight:700;">CORRECT / TOTAL</div><div style="font-size:16px;font-weight:900;color:#059669;">${escapeHtml(d.cbtCorrect || 0)} / ${escapeHtml(d.cbtTotalQ || 0)}</div></td><td><div style="font-size:10px;color:#64748b;font-weight:700;">WRONG / SKIPPED</div><div style="font-size:16px;font-weight:900;color:#dc2626;">${escapeHtml(d.cbtWrong || 0)} / ${escapeHtml(d.cbtSkipped || 0)}</div></td></tr></table>${revRows ? `<h3 style="color:#1e3a8a;margin:14px 0 8px;">Question-by-Question Answer Key</h3><table class="q-tbl"><thead><tr><th>#</th><th>Question</th><th>Your Choice</th><th>Correct Option</th><th>Result</th></tr></thead><tbody>${revRows}</tbody></table>` : ''}</body></html>`;
   }
 
-  const escapedUserPlain = String(d.userText || '(No text typed during this test)').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  const scAccNum = Math.max(0, Math.min(100, parseFloat(d.accuracy) || 0));
+  const scIsPassed = String(d.status || '').toUpperCase() === 'PASSED';
+  const scCompletionPct = Number(d.totalWordsMaterial) > 0
+    ? Math.min(100, Math.round((Number(d.totalWordsUser || 0) / Number(d.totalWordsMaterial)) * 100))
+    : 0;
+  const scTotalMistakes = (Number(d.wrongWordsCount) || 0)
+    + (Number(d.verbFormCount) || 0)
+    + (Number(d.singularPluralCount) || 0)
+    + (Number(d.wordsLeftCount) || 0)
+    + (Number(d.extraWordsCount) || 0)
+    + (Number(d.paraNotChangedCount) || 0)
+    + (Number(d.capitalErrorCount) || 0)
+    + (Number(d.totalPunctErrorCount) || 0);
+
+  const safeRefHtml = resolvePdfColorVars(d.annotatedRefHtmlStr || '<span style="color:#64748b;">(Reference passage not available)</span>');
+  const safeUserHtml = resolvePdfColorVars(d.annotatedUserHtmlStr || '<span style="color:#64748b;">(No text typed during this test)</span>');
+
   return `<!doctype html>
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <title>Official Evaluated Answer Sheet - ${escapeHtml(d.examNameVal)}</title>
+  <title>Official Evaluated Scorecard - ${escapeHtml(d.passageTitle || d.examNameVal)}</title>
   <style>
-    :root {
-      --primary: #2563eb;
-      --secondary: #0f172a;
-      --success: #059669;
-      --danger: #dc2626;
-      --accent: #0891b2;
-      --warning: #d97706;
-      --text: #0f172a;
-      --text-muted: #475569;
-      --border: #cbd5e1;
-      --surface: #ffffff;
-      --background: #f8fafc;
-    }
     * { box-sizing: border-box; -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }
-    body { font-family: 'Segoe UI', Arial, Helvetica, sans-serif; color: #0f172a; margin: 18px; line-height: 1.5; background: #ffffff; }
-    .header { background: linear-gradient(135deg, #1e1b4b, #1d4ed8, #0d9488); color: #ffffff; padding: 16px 20px; border-radius: 10px; margin-bottom: 14px; display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; flex-wrap: wrap; }
-    .title { font-size: 18px; font-weight: 900; color: #ffffff; margin: 0; letter-spacing: -0.2px; }
-    .sub { font-size: 11.5px; color: #e2e8f0; margin-top: 5px; font-weight: 600; }
-    .badge { padding: 6px 14px; border-radius: 999px; font-weight: 900; font-size: 12px; color: #fff; background: ${d.status === 'PASSED' ? '#059669' : '#dc2626'}; display: inline-block; }
-    .legend-bar { display: flex; flex-wrap: wrap; gap: 6px; padding: 9px 12px; background: #f8fafc; border: 1px solid #cbd5e1; border-radius: 8px; margin-bottom: 14px; font-size: 10.5px; font-weight: 700; align-items: center; }
-    .legend-pill { padding: 2px 7px; border-radius: 4px; }
-    .sec-title { font-size: 12.5px; font-weight: 900; text-transform: uppercase; letter-spacing: 0.4px; color: #1e3a8a; background: #eff6ff; border: 1px solid #bfdbfe; border-top: 3px solid #2563eb; padding: 6px 10px; margin: 14px 0 10px 0; border-radius: 6px; }
-    .summary-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-bottom: 14px; }
-    .sum-cell { background: #f8fafc; border: 1px solid #cbd5e1; padding: 8px 10px; border-radius: 6px; font-size: 11px; }
-    .sum-label { font-size: 9.5px; font-weight: 800; text-transform: uppercase; color: #64748b; display: block; margin-bottom: 2px; }
-    .sum-val { font-size: 12.5px; font-weight: 800; color: #0f172a; }
-    .mistake-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-bottom: 14px; }
-    .m-card { border-radius: 8px; padding: 8px 10px; font-size: 10.5px; border: 1px solid #cbd5e1; background: #fff; }
+    body { font-family: 'Segoe UI', Arial, Helvetica, sans-serif; color: #0f172a; margin: 0; padding: 18px; line-height: 1.5; background: #ffffff; }
+    .hero-card { background: linear-gradient(135deg, #1e1b4b 0%, #1d4ed8 55%, #0d9488 100%); color: #ffffff; padding: 20px 22px; border-radius: 14px; margin-bottom: 14px; }
+    .hero-top-tbl { width: 100%; border-collapse: collapse; margin-bottom: 12px; }
+    .hero-top-tbl td { vertical-align: top; border: none; padding: 0; }
+    .hero-kicker { display: inline-block; padding: 3px 10px; border-radius: 999px; background: rgba(255,255,255,0.18); font-size: 10px; font-weight: 800; letter-spacing: 0.06em; text-transform: uppercase; margin-bottom: 6px; color: #ffffff; }
+    .hero-title { font-size: 19px; font-weight: 900; color: #ffffff; margin: 0 0 5px 0; letter-spacing: -0.02em; }
+    .hero-meta { font-size: 11.5px; color: #e2e8f0; font-weight: 600; line-height: 1.5; }
+    .status-badge { display: inline-block; padding: 7px 14px; border-radius: 999px; font-size: 11.5px; font-weight: 900; color: #ffffff; background: ${scIsPassed ? '#059669' : '#dc2626'}; letter-spacing: 0.04em; }
+    .hero-kpi-tbl { width: 100%; border-collapse: separate; border-spacing: 8px 0; margin: 8px -8px 0; }
+    .hero-kpi-tbl td { width: 16.66%; padding: 9px 8px; border-radius: 10px; text-align: center; border: 1px solid rgba(255,255,255,0.28); }
+    .hero-kpi-label { display: block; font-size: 9px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.04em; margin-bottom: 3px; }
+    .hero-kpi-val { display: block; font-size: 16px; font-weight: 900; color: #ffffff; }
+    .meter-wrap { margin-top: 12px; }
+    .meter-label-tbl { width: 100%; border-collapse: collapse; margin-bottom: 4px; font-size: 10.5px; font-weight: 700; color: #f8fafc; }
+    .meter-label-tbl td { border: none; padding: 0; }
+    .meter-track { width: 100%; height: 8px; border-radius: 999px; background: rgba(255,255,255,0.22); overflow: hidden; }
+    .meter-fill { height: 8px; width: ${scAccNum}%; border-radius: 999px; background: ${scIsPassed ? 'linear-gradient(90deg,#34d399,#22d3ee,#fbbf24)' : 'linear-gradient(90deg,#fb7185,#f97316,#fbbf24)'}; }
+    .sec-title { font-size: 11.5px; font-weight: 900; text-transform: uppercase; letter-spacing: 0.05em; color: #1e3a8a; background: #eff6ff; border: 1px solid #bfdbfe; border-left: 4px solid #2563eb; padding: 6px 10px; margin: 12px 0 8px 0; border-radius: 6px; }
+    .grid-tbl { width: 100%; border-collapse: separate; border-spacing: 8px 6px; margin: 0 -8px 6px; }
+    .grid-tbl td { background: #f8fafc; border: 1px solid #cbd5e1; padding: 8px 10px; border-radius: 8px; font-size: 11px; vertical-align: top; }
+    .cell-label { font-size: 9px; font-weight: 800; text-transform: uppercase; color: #64748b; display: block; margin-bottom: 2px; }
+    .cell-val { font-size: 12px; font-weight: 800; color: #0f172a; }
     .m-card-title { font-size: 9.5px; font-weight: 900; text-transform: uppercase; margin-bottom: 4px; display: block; }
-    .m-row { display: flex; justify-content: space-between; margin-bottom: 2px; }
-    .diff-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 10px; align-items: start; }
-    .passage-box { border: 1.5px solid #94a3b8; border-radius: 8px; padding: 12px; font-size: 12px; line-height: 1.85; background: #fff; word-break: break-word; }
-    .passage-box h4 { margin: 0 0 8px 0; padding-bottom: 6px; border-bottom: 1px solid #e2e8f0; color: #0f172a; font-size: 12.5px; }
-    .plain-typed-box { border: 1px solid #cbd5e1; border-radius: 8px; padding: 10px 12px; font-size: 11.5px; line-height: 1.7; background: #f8fafc; white-space: pre-wrap; word-break: break-word; margin-bottom: 14px; }
-    table { width: 100%; border-collapse: collapse; font-size: 11px; margin-top: 8px; }
-    th, td { border: 1px solid #cbd5e1; padding: 6px 8px; text-align: left; }
-    th { background: #eff6ff; color: #1e3a8a; }
-    @media print { @page { size: A4 portrait; margin: 10mm; } .no-print { display: none !important; } .diff-grid { display: block !important; } .passage-box { margin-bottom: 12px !important; } }
+    .m-line { font-size: 10.5px; color: #334155; margin-bottom: 2px; }
+    .legend-bar { padding: 8px 10px; background: #f8fafc; border: 1px solid #cbd5e1; border-radius: 8px; margin: 10px 0; font-size: 10px; font-weight: 700; line-height: 1.9; }
+    .legend-pill { display: inline-block; padding: 2px 7px; border-radius: 4px; margin: 2px 4px 2px 0; }
+    .diff-stack-card { width: 100%; border: 1.5px solid #94a3b8; border-radius: 10px; padding: 12px 14px; background: #ffffff; margin: 8px 0 12px 0; word-break: break-word; overflow-wrap: anywhere; }
+    .passage-head { margin: 0 0 8px 0; padding-bottom: 6px; border-bottom: 1.5px solid #e2e8f0; font-size: 12px; font-weight: 900; color: #0f172a; }
+    .passage-body { font-size: 11.8px; line-height: 1.9; color: #0f172a; }
+    .passage-body-user { font-size: 11.6px; line-height: 1.9; color: #0f172a; font-family: 'Consolas', 'Courier New', monospace; }
+    .pdf-footer { margin-top: 12px; text-align: center; font-size: 10px; color: #64748b; font-weight: 600; }
+    @media print { @page { size: A4 portrait; margin: 10mm; } }
   </style>
 </head>
 <body>
-  <div class="header">
-    <div>
-      <h1 class="title">RP SKILL | RANJAN PATHSHALA — OFFICIAL EVALUATED SCORECARD</h1>
-      <div class="sub">
-        Candidate: <strong>${escapeHtml(candidateName)} (${escapeHtml(candidateId)})</strong> • Batch: <strong>${escapeHtml(candidateBatch)}</strong><br>
-        Rule: <strong>${escapeHtml(d.examNameVal)}</strong> • Exercise: <strong>${escapeHtml(d.passageTitle || d.examNameVal)}</strong> • Submitted: <strong>${escapeHtml(d.submittedTimeStr || d.dateVal)}</strong>
-      </div>
+  <div class="hero-card">
+    <table class="hero-top-tbl">
+      <tr>
+        <td style="width: 72%;">
+          <div class="hero-kicker">RP Skill | Ranjan Pathshala — Official Evaluated Scorecard</div>
+          <h1 class="hero-title">${escapeHtml(d.passageTitle || d.examNameVal)}</h1>
+          <div class="hero-meta">
+            Rule: <strong>${escapeHtml(d.examNameVal)}</strong> &nbsp;•&nbsp;
+            Candidate: <strong>${escapeHtml(candidateName)} (${escapeHtml(candidateId)})</strong> &nbsp;•&nbsp;
+            Batch: <strong>${escapeHtml(candidateBatch)}</strong><br>
+            Date: <strong>${escapeHtml(d.dateVal || '-')}</strong> &nbsp;•&nbsp;
+            Submitted: <strong>${escapeHtml(d.submittedTimeStr || d.dateVal || '-')}</strong>
+          </div>
+        </td>
+        <td style="width: 28%; text-align: right;">
+          <span class="status-badge">${scIsPassed ? 'QUALIFIED / PASSED' : ('NEEDS IMPROVEMENT (' + escapeHtml(d.status || 'FAILED') + ')')}</span>
+          <div style="font-size: 10.5px; color: #e2e8f0; font-weight: 700; margin-top: 6px;">Cutoff: ${escapeHtml(d.passingCutoffPct || 95)}% Accuracy</div>
+        </td>
+      </tr>
+    </table>
+    <table class="hero-kpi-tbl">
+      <tr>
+        <td style="background: rgba(16,185,129,0.28);"><span class="hero-kpi-label" style="color: #d1fae5;">Net Speed (Admin)</span><span class="hero-kpi-val">${escapeHtml(d.netAdmin)} WPM</span></td>
+        <td style="background: rgba(56,189,248,0.26);"><span class="hero-kpi-label" style="color: #e0f2fe;">Gross Speed</span><span class="hero-kpi-val">${escapeHtml(d.grossAdmin)} WPM</span></td>
+        <td style="background: rgba(255,255,255,0.18);"><span class="hero-kpi-label" style="color: #f1f5f9;">Accuracy</span><span class="hero-kpi-val">${escapeHtml(d.accuracy)}%</span></td>
+        <td style="background: rgba(244,63,94,0.28);"><span class="hero-kpi-label" style="color: #ffe4e6;">Total Mistakes</span><span class="hero-kpi-val">${scTotalMistakes}</span></td>
+        <td style="background: rgba(168,85,247,0.28);"><span class="hero-kpi-label" style="color: #f3e8ff;">Completion</span><span class="hero-kpi-val">${scCompletionPct}%</span></td>
+        <td style="background: rgba(245,158,11,0.28);"><span class="hero-kpi-label" style="color: #fef3c7;">Backspaces</span><span class="hero-kpi-val">${escapeHtml(d.totalBackspaces || 0)}</span></td>
+      </tr>
+    </table>
+    <div class="meter-wrap">
+      <table class="meter-label-tbl">
+        <tr>
+          <td>Precision Meter — Matched ${escapeHtml(d.matchingWords)} / ${escapeHtml(d.totalWordsMaterial)} Words</td>
+          <td style="text-align: right;">${scAccNum.toFixed(2)}% (Cutoff ${escapeHtml(d.passingCutoffPct || 95)}%)</td>
+        </tr>
+      </table>
+      <div class="meter-track"><div class="meter-fill"></div></div>
     </div>
-    <div><span class="badge">${escapeHtml(d.status)} • ${escapeHtml(d.accuracy)}% Accuracy</span></div>
   </div>
-  <div class="legend-bar">
-    <strong>Color Legend:</strong>
-    <span class="legend-pill" style="background:rgba(16,185,129,0.16);color:#065f46;border:1px solid #10b981;">✔ Match</span>
-    <span class="legend-pill" style="background:rgba(239,68,68,0.16);color:#991b1b;border:1px solid #ef4444;">✖ Spelling</span>
-    <span class="legend-pill" style="background:rgba(13,148,136,0.16);color:#115e59;border:1px solid #0d9488;">🔄 Verb</span>
-    <span class="legend-pill" style="background:rgba(219,39,119,0.16);color:#9d174d;border:1px solid #db2777;">🔢 Singular/Plural</span>
-    <span class="legend-pill" style="background:rgba(234,88,12,0.16);color:#9a3412;border:1px solid #ea580c;">⏭ Omitted</span>
-    <span class="legend-pill" style="background:rgba(147,51,234,0.16);color:#6b21a8;border:1px solid #9333ea;">➕ Extra</span>
-    <span class="legend-pill" style="background:rgba(245,158,11,0.18);color:#92400e;border:1px solid #f59e0b;">Aa Case</span>
-    <span class="legend-pill" style="background:rgba(37,99,235,0.15);color:#1e40af;border:1px solid #3b82f6;">.,! Punct</span>
-  </div>
-  <div class="sec-title">1. Official Exam &amp; Speed Summary</div>
-  <div class="summary-grid">
-    <div class="sum-cell"><span class="sum-label">Evaluation Rule</span><span class="sum-val" style="color:#1d4ed8;">${escapeHtml(d.examNameVal)}</span></div>
-    <div class="sum-cell"><span class="sum-label">Exercise / Passage</span><span class="sum-val" style="color:#0284c7;">${escapeHtml(d.passageTitle || '-')}</span></div>
-    <div class="sum-cell"><span class="sum-label">Exam Date</span><span class="sum-val">${escapeHtml(d.dateVal)}</span></div>
-    <div class="sum-cell"><span class="sum-label">Allotted / Taken</span><span class="sum-val">${escapeHtml(d.timeDuration)} / ${escapeHtml(d.timeTaken)}</span></div>
-    <div class="sum-cell"><span class="sum-label">Net Speed (Admin)</span><span class="sum-val" style="color:#059669;">${d.netAdmin} WPM</span></div>
-    <div class="sum-cell"><span class="sum-label">Gross Speed (Admin)</span><span class="sum-val">${d.grossAdmin} WPM</span></div>
-    <div class="sum-cell"><span class="sum-label">Net Speed (User)</span><span class="sum-val" style="color:#0d9488;">${d.netUserTime} WPM</span></div>
-    <div class="sum-cell"><span class="sum-label">Accuracy / Cutoff</span><span class="sum-val" style="color:#059669;">${d.accuracy}% (Min ${d.passingCutoffPct}%)</span></div>
-  </div>
+
+  <div class="sec-title">1. Timing, Speed &amp; Evaluation Telemetry</div>
+  <table class="grid-tbl">
+    <tr>
+      <td style="width:25%;"><span class="cell-label">Allotted Duration</span><span class="cell-val">${escapeHtml(d.timeDuration || '-')}</span></td>
+      <td style="width:25%;"><span class="cell-label">Actual Time Taken</span><span class="cell-val">${escapeHtml(d.timeTaken || '-')}</span></td>
+      <td style="width:25%;"><span class="cell-label">Gross / Net (User Time)</span><span class="cell-val" style="color:#0d9488;">${escapeHtml(d.grossUserTime)} / ${escapeHtml(d.netUserTime)} WPM</span></td>
+      <td style="width:25%;"><span class="cell-label">Backspace Rule</span><span class="cell-val">${escapeHtml(d.backspaceRuleLabel || 'Unlimited')}</span></td>
+    </tr>
+  </table>
+
   <div class="sec-title">2. Detailed Mistake Classification &amp; Volume Breakdown</div>
-  <div class="mistake-grid">
-    <div class="m-card" style="background:#eff6ff;border-color:#93c5fd;"><span class="m-card-title" style="color:#1d4ed8;">Master Passage</span><div class="m-row"><span>Words:</span><strong>${d.totalWordsMaterial}</strong></div><div class="m-row"><span>Strokes:</span><strong>${d.totalStrokesMaterial}</strong></div></div>
-    <div class="m-card" style="background:#f0fdf4;border-color:#86efac;"><span class="m-card-title" style="color:#15803d;">Typed Volume</span><div class="m-row"><span>Words:</span><strong>${d.totalWordsUser}</strong></div><div class="m-row"><span>Matched:</span><strong>${d.matchingWords}</strong></div></div>
-    <div class="m-card" style="border-top:3px solid #dc2626;"><span class="m-card-title" style="color:#dc2626;">Spelling / Wrong</span><div class="m-row"><span>Count:</span><strong>${d.wrongWordsCount}</strong></div><div class="m-row"><span>Deducted:</span><strong>-${d.wrongDeduction}</strong></div></div>
-    <div class="m-card" style="border-top:3px solid #ea580c;"><span class="m-card-title" style="color:#ea580c;">Words Omitted</span><div class="m-row"><span>Count:</span><strong>${d.wordsLeftCount}</strong></div><div class="m-row"><span>Deducted:</span><strong>-${d.wordLeftDeduction}</strong></div></div>
-    <div class="m-card" style="border-top:3px solid #9333ea;"><span class="m-card-title" style="color:#9333ea;">Extra Words</span><div class="m-row"><span>Count:</span><strong>${d.extraWordsCount}</strong></div><div class="m-row"><span>Deducted:</span><strong>-${d.extraDeduction}</strong></div></div>
-    <div class="m-card" style="border-top:3px solid #0d9488;"><span class="m-card-title" style="color:#0d9488;">Verb / Sing-Plural</span><div class="m-row"><span>Verb:</span><strong>${d.verbFormCount} (-${d.verbFormDeduction})</strong></div><div class="m-row"><span>S/P:</span><strong>${d.singularPluralCount} (-${d.singularPluralDeduction})</strong></div></div>
-    <div class="m-card" style="border-top:3px solid #d97706;"><span class="m-card-title" style="color:#d97706;">Case / Para / Punct</span><div class="m-row"><span>Case / Para:</span><strong>${d.capitalErrorCount} / ${d.paraNotChangedCount}</strong></div><div class="m-row"><span>Punct:</span><strong>${d.totalPunctErrorCount} (-${d.punctuationDeduction})</strong></div></div>
-    <div class="m-card"><span class="m-card-title" style="color:#475569;">Backspaces</span><div class="m-row"><span>Used:</span><strong>${d.totalBackspaces}</strong></div><div class="m-row"><span>Mode:</span><strong>${d.backspaceRuleLabel || 'Unlimited'}</strong></div></div>
+  <table class="grid-tbl">
+    <tr>
+      <td style="width:25%; background:#eff6ff; border-color:#93c5fd;"><span class="m-card-title" style="color:#1d4ed8;">Master Passage</span><div class="m-line">Words: <strong>${escapeHtml(d.totalWordsMaterial)}</strong></div><div class="m-line">Strokes: <strong>${escapeHtml(d.totalStrokesMaterial)}</strong></div></td>
+      <td style="width:25%; background:#f0fdf4; border-color:#86efac;"><span class="m-card-title" style="color:#15803d;">Typed Volume</span><div class="m-line">Words: <strong>${escapeHtml(d.totalWordsUser)}</strong></div><div class="m-line">Matched: <strong>${escapeHtml(d.matchingWords)}</strong></div></td>
+      <td style="width:25%; border-top:3px solid #dc2626; background:#ffffff;"><span class="m-card-title" style="color:#dc2626;">Spelling / Wrong</span><div class="m-line">Count: <strong>${escapeHtml(d.wrongWordsCount)}</strong></div><div class="m-line">Deducted: <strong>-${escapeHtml(d.wrongDeduction)}</strong></div></td>
+      <td style="width:25%; border-top:3px solid #ea580c; background:#ffffff;"><span class="m-card-title" style="color:#ea580c;">Words Omitted</span><div class="m-line">Count: <strong>${escapeHtml(d.wordsLeftCount)}</strong></div><div class="m-line">Deducted: <strong>-${escapeHtml(d.wordLeftDeduction)}</strong></div></td>
+    </tr>
+    <tr>
+      <td style="width:25%; border-top:3px solid #9333ea; background:#ffffff;"><span class="m-card-title" style="color:#9333ea;">Extra Words</span><div class="m-line">Count: <strong>${escapeHtml(d.extraWordsCount)}</strong></div><div class="m-line">Deducted: <strong>-${escapeHtml(d.extraDeduction)}</strong></div></td>
+      <td style="width:25%; border-top:3px solid #db2777; background:#ffffff;"><span class="m-card-title" style="color:#be185d;">Verb Form</span><div class="m-line">Count: <strong>${escapeHtml(d.verbFormCount)}</strong></div><div class="m-line">Deducted: <strong>-${escapeHtml(d.verbFormDeduction)}</strong></div></td>
+      <td style="width:25%; border-top:3px solid #0284c7; background:#ffffff;"><span class="m-card-title" style="color:#0369a1;">Singular / Plural</span><div class="m-line">Count: <strong>${escapeHtml(d.singularPluralCount)}</strong></div><div class="m-line">Deducted: <strong>-${escapeHtml(d.singularPluralDeduction)}</strong></div></td>
+      <td style="width:25%; border-top:3px solid #d97706; background:#ffffff;"><span class="m-card-title" style="color:#b45309;">Case / Para / Punct</span><div class="m-line">Case / Para: <strong>${escapeHtml(d.capitalErrorCount)} / ${escapeHtml(d.paraNotChangedCount)}</strong></div><div class="m-line">Punct: <strong>${escapeHtml(d.totalPunctErrorCount)} (-${escapeHtml(d.punctuationDeduction)})</strong></div></td>
+    </tr>
+  </table>
+
+  <div class="legend-bar">
+    <strong>Color-Coded Evaluation Key:</strong>&nbsp;
+    <span class="legend-pill" style="background:rgba(16,185,129,0.16);color:#065f46;border:1px solid #10b981;">✔ Exact Match</span>
+    <span class="legend-pill" style="background:rgba(239,68,68,0.2);color:#dc2626;border:1px solid #ef4444;">✖ Spelling / Wrong</span>
+    <span class="legend-pill" style="background:rgba(236,72,153,0.2);color:#be185d;border:1px solid #ec4899;">🔄 Verb Form</span>
+    <span class="legend-pill" style="background:rgba(14,165,233,0.2);color:#0369a1;border:1px solid #0ea5e9;">🔢 Singular/Plural</span>
+    <span class="legend-pill" style="background:rgba(234,88,12,0.18);color:#9a3412;border:1px solid #ea580c;">⏭ Omitted (Left)</span>
+    <span class="legend-pill" style="background:rgba(139,92,246,0.2);color:#7c3aed;border:1px solid #8b5cf6;">➕ Extra Word</span>
+    <span class="legend-pill" style="background:rgba(245,158,11,0.22);color:#b45309;border:1px solid #f59e0b;">Aa Capitalization</span>
+    <span class="legend-pill" style="background:rgba(6,182,212,0.2);color:#0891b2;border:1px solid #06b6d4;">.,! Punctuation</span>
   </div>
-  <div class="sec-title">3. Complete User Typed Passage (${d.totalWordsUser} Words • ${d.totalStrokesUser} Strokes)</div>
-  <div class="plain-typed-box">${escapedUserPlain}</div>
-  <div class="sec-title">4. Master Reference Passage vs. Candidate Evaluated Diff</div>
-  <div class="diff-grid">
-    <div class="passage-box"><h4>Master Reference Passage (${d.totalWordsMaterial} Words)</h4><div>${d.annotatedRefHtmlStr}</div></div>
-    <div class="passage-box"><h4>Candidate Evaluated Script (${d.totalWordsUser} Words)</h4><div>${d.annotatedUserHtmlStr}</div></div>
+
+  <div class="sec-title">3. Passage Comparison — Your Transcription (Top) &amp; Master Passage (Below)</div>
+  <div class="diff-stack-card" style="border-top: 4px solid #0d9488;">
+    <div class="passage-head" style="color:#0f766e;">✍️ Your Transcription — User Passage (${escapeHtml(d.totalWordsUser)} Words)</div>
+    <div class="passage-body-user">${safeUserHtml}</div>
   </div>
-  ${d.sectionWiseMistakeHtml ? `<div class="sec-title">5. Section-Wise Mistake &amp; Accuracy Breakdown</div><div>${d.sectionWiseMistakeHtml}</div>` : ''}
+  <div class="diff-stack-card" style="border-top: 4px solid #2563eb;">
+    <div class="passage-head" style="color:#1e3a8a;">📄 Master Passage (${escapeHtml(d.totalWordsMaterial)} Words)</div>
+    <div class="passage-body">${safeRefHtml}</div>
+  </div>
+  <div class="pdf-footer">Officially Evaluated Scorecard — RP Skill | Ranjan Pathshala Portal</div>
 </body></html>`;
 }
 
@@ -5836,7 +6138,6 @@ export async function generateDetailedScorecardPdfBase64(d) {
     const candidateId = portalState.currentUser ? (portalState.currentUser.userId || 'RP-STD') : 'RP-STD';
     const candidateBatch = portalState.currentUser ? (portalState.currentUser.batch || 'General Batch') : 'General Batch';
 
-    // Branded Header Banner
     page.drawRectangle({ x: margin, y: y - 54, width: maxW, height: 64, color: PDFLib.rgb(0.11, 0.19, 0.48) });
     page.drawText('RP SKILL | RANJAN PATHSHALA — OFFICIAL SCORECARD', { x: margin + 14, y: y - 16, size: 13.5, font: fontBold, color: PDFLib.rgb(1, 1, 1) });
     page.drawText(cleanAscii(`Candidate: ${candidateName} (${candidateId})  |  Batch: ${candidateBatch}`), { x: margin + 14, y: y - 32, size: 9.5, font: fontRegular, color: PDFLib.rgb(0.86, 0.92, 1) });
@@ -5844,7 +6145,9 @@ export async function generateDetailedScorecardPdfBase64(d) {
     y -= 74;
 
     if (d.isCbtExam) {
-      drawWrapped(`STATUS: ${d.status || '-'}   |   ACCURACY: ${d.accuracy || 0}%   |   CORRECT: ${d.cbtCorrect || 0}/${d.cbtTotalQ || 0}   |   WRONG: ${d.cbtWrong || 0}   |   SKIPPED: ${d.cbtSkipped || 0}`, 10.5, true, PDFLib.rgb(0.05, 0.36, 0.25));
+      const cbtM = d.marksObtained ?? d.cbtCorrect ?? 0;
+      const cbtTM = d.totalMarks ?? d.cbtTotalQ ?? 0;
+      drawWrapped(`STATUS: ${d.status || '-'}   |   MARKS: ${cbtM}/${cbtTM}   |   CORRECT: ${d.cbtCorrect || 0}/${d.cbtTotalQ || 0}   |   WRONG: ${d.cbtWrong || 0}   |   SKIPPED: ${d.cbtSkipped || 0}`, 10.5, true, PDFLib.rgb(0.05, 0.36, 0.25));
       y -= 8;
       if (Array.isArray(d.reviewItems) && d.reviewItems.length > 0) {
         drawWrapped('QUESTION-BY-QUESTION REVIEW', 11, true, PDFLib.rgb(0.12, 0.25, 0.65));
@@ -5865,11 +6168,11 @@ export async function generateDetailedScorecardPdfBase64(d) {
       drawWrapped(`Spelling/Wrong: ${d.wrongWordsCount} (-${d.wrongDeduction}) | Omitted: ${d.wordsLeftCount} (-${d.wordLeftDeduction}) | Extra: ${d.extraWordsCount} (-${d.extraDeduction})`, 9, false);
       drawWrapped(`Verb Form: ${d.verbFormCount} (-${d.verbFormDeduction}) | Singular/Plural: ${d.singularPluralCount} (-${d.singularPluralDeduction}) | Case: ${d.capitalErrorCount} | Para: ${d.paraNotChangedCount} | Punct: ${d.totalPunctErrorCount}`, 9, false);
       y -= 8;
+      drawWrapped('CANDIDATE TYPED TRANSCRIPTION (USER PASSAGE)', 11, true, PDFLib.rgb(0.05, 0.42, 0.35));
+      drawWrapped(String(d.userText || '(No text typed)').slice(0, 3500), 8.8, false, PDFLib.rgb(0.1, 0.14, 0.22));
+      y -= 8;
       drawWrapped('MASTER REFERENCE PASSAGE', 11, true, PDFLib.rgb(0.12, 0.25, 0.65));
       drawWrapped(String(d.refText || '(No master passage)').slice(0, 3500), 8.8, false, PDFLib.rgb(0.15, 0.2, 0.3));
-      y -= 8;
-      drawWrapped('CANDIDATE TYPED TRANSCRIPTION', 11, true, PDFLib.rgb(0.05, 0.42, 0.35));
-      drawWrapped(String(d.userText || '(No text typed)').slice(0, 3500), 8.8, false, PDFLib.rgb(0.1, 0.14, 0.22));
     }
 
     const pdfBytes = await pdfDoc.save();
@@ -5884,52 +6187,184 @@ export async function generateDetailedScorecardPdfBase64(d) {
   }
 }
 
-export async function dispatchActiveScorecardPdf(channel = 'both') {
+function showScorecardTransferOverlay(mode = 'download', titleText = '', subtitleText = '') {
+  try {
+    const existing = document.getElementById('rp-scorecard-transfer-overlay');
+    if (existing) existing.remove();
+    const isEmail = mode === 'email';
+    const overlay = document.createElement('div');
+    overlay.id = 'rp-scorecard-transfer-overlay';
+    overlay.innerHTML = `
+      <div class="rp-transfer-card">
+        <div class="rp-transfer-icon-ring ${isEmail ? 'is-email' : 'is-download'}">
+          <i class="fa-solid ${isEmail ? 'fa-paper-plane' : 'fa-file-arrow-down'}"></i>
+        </div>
+        <h3 id="rp-transfer-title" style="margin:0 0 6px; font-size:18px; font-weight:900; color:var(--secondary);">${escapeHtml(titleText || (isEmail ? 'Emailing PDF Scorecard...' : 'Downloading Official PDF...'))}</h3>
+        <p id="rp-transfer-sub" style="margin:0; font-size:12.5px; color:var(--text-muted); font-weight:600; line-height:1.5;">${escapeHtml(subtitleText || (isEmail ? 'Preparing your color-coded scorecard PDF and dispatching to your email.' : 'Rendering color-coded scorecard layout and saving PDF to your device.'))}</p>
+        <div class="rp-transfer-progress-track">
+          <div class="rp-transfer-progress-bar"></div>
+        </div>
+      </div>
+    `;
+    document.body.appendChild(overlay);
+  } catch (_e) {}
+}
+
+function updateScorecardTransferOverlayDone(isSuccess, doneTitle, doneSub) {
+  try {
+    const ring = document.querySelector('#rp-scorecard-transfer-overlay .rp-transfer-icon-ring');
+    const titleEl = document.getElementById('rp-transfer-title');
+    const subEl = document.getElementById('rp-transfer-sub');
+    const track = document.querySelector('#rp-scorecard-transfer-overlay .rp-transfer-progress-track');
+    if (ring) {
+      ring.style.background = isSuccess ? 'linear-gradient(135deg,#10b981,#059669)' : 'linear-gradient(135deg,#ef4444,#dc2626)';
+      ring.innerHTML = `<i class="fa-solid ${isSuccess ? 'fa-circle-check' : 'fa-circle-exclamation'}" style="animation:none;"></i>`;
+    }
+    if (titleEl) titleEl.textContent = doneTitle || (isSuccess ? 'Completed!' : 'Could Not Complete');
+    if (subEl) subEl.textContent = doneSub || '';
+    if (track) track.style.display = 'none';
+  } catch (_e) {}
+}
+
+function hideScorecardTransferOverlay(delayMs = 0) {
+  const removeNow = () => {
+    const el = document.getElementById('rp-scorecard-transfer-overlay');
+    if (el) el.remove();
+  };
+  if (delayMs > 0) setTimeout(removeNow, delayMs);
+  else removeNow();
+}
+
+export async function dispatchActiveScorecardPdf(_channel = 'email') {
   const d = window._lastEvaluatedSheetExportData;
   if (!d) {
-    showToast('⚠️ Open a Detailed Scorecard first to send its PDF.');
+    showToast('⚠️ Open a Detailed Scorecard first to email its PDF.');
     return;
   }
   const user = portalState.currentUser || {};
-  const cleanChannel = String(channel || 'both').toLowerCase();
-  const label = cleanChannel === 'telegram' ? 'Telegram' : (cleanChannel === 'email' ? 'Email' : 'Telegram & Email');
-  showToast(`📄 Generating Detailed Scorecard PDF for ${label}...`);
+  const userEmail = String(user.email || '').trim();
+  if (!userEmail || !userEmail.includes('@')) {
+    showToast('⚠️ No valid email address found on your profile. Please update your profile email first.');
+    return;
+  }
 
+  showScorecardTransferOverlay('email', 'Emailing PDF Scorecard...', `Sending color-coded Official Scorecard PDF to ${userEmail}`);
   const htmlDoc = buildOfficialEvaluatedScorecardHtml(d);
-  const generated = await generateDetailedScorecardPdfBase64(d);
-  const safeFileName = (generated && generated.fileName)
-    || `RP_Skill_Scorecard_${String(d.passageTitle || d.examNameVal || 'Exam').replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 48)}.pdf`;
+  const safeFileName = `RP_Skill_Scorecard_${String(d.passageTitle || d.examNameVal || 'Exam').replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 48)}.pdf`;
 
-  const res = await apiCall('sendScorecardPdf', {
-    channel: cleanChannel,
-    pdfFileName: safeFileName,
-    pdfBase64: (generated && generated.base64 && generated.base64.length < 360000) ? generated.base64 : '',
-    scorecardHtml: String(htmlDoc || '').slice(0, 120000),
-    userId: user.userId || '',
-    userName: user.name || 'Student',
-    email: user.email || '',
-    batch: user.batch || '',
-    scorecardData: {
-      examName: d.examNameVal || '',
-      passageTitle: d.passageTitle || d.examNameVal || '',
-      dateVal: d.dateVal || '',
-      submittedTimeStr: d.submittedTimeStr || '',
-      status: d.status || '',
-      accuracy: d.accuracy || 0,
-      netSpeed: d.netAdmin || 0,
-      grossSpeed: d.grossAdmin || 0,
-      isCbtExam: Boolean(d.isCbtExam),
-      cbtCorrect: d.cbtCorrect || 0,
-      cbtTotalQ: d.cbtTotalQ || 0
+  try {
+    const res = await apiCall('sendScorecardPdf', {
+      channel: 'email',
+      pdfFileName: safeFileName,
+      pdfBase64: '',
+      scorecardHtml: String(htmlDoc || '').slice(0, 180000),
+      userId: user.userId || '',
+      userName: user.name || 'Student',
+      email: userEmail,
+      batch: user.batch || '',
+      scorecardData: {
+        examName: d.examNameVal || '',
+        passageTitle: d.passageTitle || d.examNameVal || '',
+        dateVal: d.dateVal || '',
+        submittedTimeStr: d.submittedTimeStr || '',
+        status: d.status || '',
+        accuracy: d.accuracy || 0,
+        netSpeed: d.netAdmin || 0,
+        grossSpeed: d.grossAdmin || 0,
+        isCbtExam: Boolean(d.isCbtExam),
+        marksObtained: d.marksObtained ?? d.cbtCorrect ?? 0,
+        totalMarks: d.totalMarks ?? d.cbtTotalQ ?? 0,
+        cbtCorrect: d.cbtCorrect || 0,
+        cbtTotalQ: d.cbtTotalQ || 0
+      }
+    }, true);
+
+    if (res && res.success) {
+      updateScorecardTransferOverlayDone(true, 'Scorecard PDF Emailed!', `Sent successfully to ${userEmail}`);
+      hideScorecardTransferOverlay(1100);
+      showToast(`✅ ${res.message || ('Official Color-Coded Scorecard PDF sent to ' + userEmail + '!')}`);
+    } else {
+      updateScorecardTransferOverlayDone(false, 'Email Failed', (res && res.message) || 'Could not send PDF email.');
+      hideScorecardTransferOverlay(1300);
+      showToast(`⚠️ ${(res && res.message) || 'Could not send PDF email. Please try again.'}`);
     }
-  }, true);
-
-  if (res && res.success) {
-    showToast(`✅ ${res.message || ('Detailed Scorecard PDF sent via ' + label + '!')}`);
-  } else {
-    showToast(`⚠️ ${(res && res.message) || ('Could not send PDF via ' + label + '. Check Telegram/Email configuration.')}`);
+  } catch (err) {
+    hideScorecardTransferOverlay(0);
+    showToast('⚠️ Could not send PDF email. Please try again.');
   }
 }
+
+export async function exportHtmlDocumentToPdf(htmlDoc, safeFileName, overlayTitle = 'Downloading PDF...', overlaySub = '') {
+  const cleanFileName = String(safeFileName || 'RP_Report.pdf').endsWith('.pdf') ? safeFileName : `${safeFileName}.pdf`;
+  showScorecardTransferOverlay('download', overlayTitle, overlaySub || `Preparing ${cleanFileName}`);
+  let hostEl = null;
+  try {
+    const parser = new DOMParser();
+    const parsedDoc = parser.parseFromString(htmlDoc, 'text/html');
+    const styleText = Array.from(parsedDoc.querySelectorAll('style')).map((s) => s.textContent || '').join('\n');
+
+    hostEl = document.createElement('div');
+    hostEl.id = 'rp-pdf-offscreen-renderer';
+    hostEl.style.cssText = 'position:fixed; left:-14000px; top:0; width:960px; background:#ffffff; color:#0f172a; z-index:-1; pointer-events:none;';
+    hostEl.innerHTML = `<style>${styleText.replace(/\bbody\b/g, '#rp-pdf-offscreen-body')}</style><div id="rp-pdf-offscreen-body" style="padding:18px; background:#ffffff; color:#0f172a;">${parsedDoc.body ? parsedDoc.body.innerHTML : ''}</div>`;
+    document.body.appendChild(hostEl);
+
+    await new Promise((r) => setTimeout(r, 90));
+    const renderRoot = hostEl.querySelector('#rp-pdf-offscreen-body') || hostEl;
+    const canvas = await html2canvas(renderRoot, {
+      scale: 2,
+      useCORS: true,
+      backgroundColor: '#ffffff',
+      logging: false,
+      windowWidth: 960
+    });
+
+    const pdf = new jsPDF({ orientation: 'p', unit: 'mm', format: 'a4', compress: true });
+    const pageW = pdf.internal.pageSize.getWidth();
+    const pageH = pdf.internal.pageSize.getHeight();
+    const marginMm = 8;
+    const usableW = pageW - marginMm * 2;
+    const usableH = pageH - marginMm * 2;
+
+    const pxPerMm = canvas.width / usableW;
+    const sliceHeightPx = Math.max(1, Math.floor(usableH * pxPerMm));
+    let offsetY = 0;
+    let pageIdx = 0;
+
+    while (offsetY < canvas.height) {
+      const currentSliceH = Math.min(sliceHeightPx, canvas.height - offsetY);
+      const sliceCanvas = document.createElement('canvas');
+      sliceCanvas.width = canvas.width;
+      sliceCanvas.height = currentSliceH;
+      const ctx = sliceCanvas.getContext('2d');
+      if (ctx) {
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(0, 0, sliceCanvas.width, sliceCanvas.height);
+        ctx.drawImage(canvas, 0, offsetY, canvas.width, currentSliceH, 0, 0, canvas.width, currentSliceH);
+      }
+      const imgData = sliceCanvas.toDataURL('image/jpeg', 0.94);
+      const renderedH = currentSliceH / pxPerMm;
+      if (pageIdx > 0) pdf.addPage();
+      pdf.addImage(imgData, 'JPEG', marginMm, marginMm, usableW, renderedH, undefined, 'FAST');
+      offsetY += currentSliceH;
+      pageIdx++;
+    }
+
+    pdf.save(cleanFileName);
+    updateScorecardTransferOverlayDone(true, 'PDF Downloaded!', cleanFileName);
+    hideScorecardTransferOverlay(1000);
+    return true;
+  } catch (err) {
+    console.warn('HTML-to-PDF export warning:', err);
+    hideScorecardTransferOverlay(0);
+    return false;
+  } finally {
+    if (hostEl && hostEl.parentNode) {
+      hostEl.parentNode.removeChild(hostEl);
+    }
+  }
+}
+window.exportHtmlDocumentToPdf = exportHtmlDocumentToPdf;
 
 export async function downloadOfficialEvaluatedAnswerSheetPdf() {
   const d = window._lastEvaluatedSheetExportData;
@@ -5937,33 +6372,15 @@ export async function downloadOfficialEvaluatedAnswerSheetPdf() {
     showToast('⚠️ No evaluated answer sheet data found. Please open a test comparison first.');
     return;
   }
+  const safeFileName = `RP_Skill_Scorecard_${String(d.passageTitle || d.examNameVal || 'Exam').replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 48)}.pdf`;
   const htmlDoc = buildOfficialEvaluatedScorecardHtml(d);
-  // Render the full color-coded interactive Official Scorecard HTML via hidden print iframe for rich Save-as-PDF output
-  try {
-    let printFrame = document.getElementById('rp-official-pdf-print-frame');
-    if (printFrame) printFrame.remove();
-    printFrame = document.createElement('iframe');
-    printFrame.id = 'rp-official-pdf-print-frame';
-    printFrame.style.cssText = 'position:fixed; right:0; bottom:0; width:0; height:0; border:0; opacity:0; pointer-events:none;';
-    document.body.appendChild(printFrame);
-    const frameDoc = printFrame.contentWindow || printFrame.contentDocument;
-    const doc = frameDoc.document || frameDoc;
-    doc.open();
-    doc.write(htmlDoc);
-    doc.close();
-    setTimeout(() => {
-      try {
-        if (printFrame.contentWindow) {
-          printFrame.contentWindow.focus();
-          printFrame.contentWindow.print();
-        }
-      } catch (err) {}
-    }, 350);
-    showToast('📄 Official Evaluated Answer Sheet ready for Save as PDF!');
+  const ok = await exportHtmlDocumentToPdf(htmlDoc, safeFileName, 'Downloading Official PDF...', `Preparing ${safeFileName}`);
+  if (ok) {
+    showToast(`✅ Downloaded Official Color-Coded Scorecard PDF (${safeFileName})!`);
     return;
-  } catch (e) {}
+  }
 
-  // Fallback to binary PDFLib download only if iframe print is unavailable
+  // Emergency fallback to binary PDFLib download if canvas rendering is blocked
   const generated = await generateDetailedScorecardPdfBase64(d);
   if (generated && generated.bytes) {
     const pdfBlob = new Blob([generated.bytes], { type: 'application/pdf' });
@@ -5975,7 +6392,12 @@ export async function downloadOfficialEvaluatedAnswerSheetPdf() {
     a.click();
     document.body.removeChild(a);
     setTimeout(() => URL.revokeObjectURL(url), 4000);
+    updateScorecardTransferOverlayDone(true, 'PDF Downloaded!', generated.fileName);
+    hideScorecardTransferOverlay(1000);
     showToast(`📄 Downloaded Official Scorecard PDF (${generated.fileName})!`);
+  } else {
+    hideScorecardTransferOverlay(0);
+    showToast('⚠️ Could not generate PDF file. Please try again.');
   }
 }
 

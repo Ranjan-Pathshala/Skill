@@ -114,13 +114,38 @@ code, pre, .mono-num { font-family: 'JetBrains Mono', monospace; font-variant-nu
 .brand-title { font-size: 17px; font-weight: 800; color: var(--secondary); background: linear-gradient(135deg, var(--primary), #1e40af); -webkit-background-clip: text; -webkit-text-fill-color: transparent; }
 
 @media (min-width: 1024px) {
-      body.laptop-menu-docked main#app-viewport {
-        padding-left: 288px;
-        max-width: 1520px;
+      main#app-viewport {
+        transition: margin-left 0.22s ease, width 0.22s ease, max-width 0.22s ease;
       }
-      body.laptop-menu-docked footer {
-        padding-left: 288px;
+      footer {
+        transition: margin-left 0.22s ease, width 0.22s ease;
+      }
+      body.laptop-menu-docked:not(.immersive-fullscreen-lock):not(.cbt-exam-fullscreen-lock):not(.rp-learning-practice-active) main#app-viewport {
+        margin-left: 268px !important;
+        margin-right: 0 !important;
+        width: calc(100% - 268px) !important;
+        max-width: calc(100% - 268px) !important;
+        padding-left: 24px !important;
+        padding-right: 24px !important;
+        box-sizing: border-box !important;
+      }
+      body.laptop-menu-docked:not(.immersive-fullscreen-lock):not(.cbt-exam-fullscreen-lock):not(.rp-learning-practice-active) footer {
+        margin-left: 268px !important;
+        width: calc(100% - 268px) !important;
         max-width: none !important;
+        padding-left: 24px !important;
+        padding-right: 24px !important;
+        box-sizing: border-box !important;
+      }
+      body:not(.laptop-menu-docked) main#app-viewport {
+        margin-left: auto;
+        margin-right: auto;
+        width: 100%;
+        max-width: 1400px;
+      }
+      body:not(.laptop-menu-docked) footer {
+        margin-left: 0;
+        width: 100%;
       }
       .nav-tabs {
         top: var(--rp-header-bottom, 58px);
@@ -1895,16 +1920,19 @@ input[type="time"]::-webkit-calendar-picker-indicator {
   input[type="date"],
   input[type="datetime-local"],
   input[type="time"] {
+    display: block !important;
     width: 100% !important;
     min-width: 0 !important;
     max-width: 100% !important;
-    min-height: 42px !important;
-    padding: 8px 10px !important;
-    font-size: 14px !important;
+    min-height: 40px !important;
+    padding: 7px 34px 7px 10px !important;
+    font-size: 13px !important;
+    line-height: 1.35 !important;
     -webkit-appearance: auto !important;
     appearance: auto !important;
-    display: flex !important;
-    align-items: center !important;
+    overflow: hidden !important;
+    text-overflow: ellipsis !important;
+    box-sizing: border-box !important;
   }
 }
 

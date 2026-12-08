@@ -195,7 +195,10 @@ body.immersive-fullscreen-lock header,
     body.immersive-fullscreen-lock #shorthand-outline-hover-tooltip,
     body.immersive-fullscreen-lock #pwa-install-banner,
     body.immersive-fullscreen-lock #center-toast,
+    body.immersive-fullscreen-lock #global-live-test-reminder-toast,
     body.rp-media-viewer-open #center-toast,
+    body.rp-media-viewer-open #global-live-test-reminder-toast,
+    body.rp-media-viewer-open #bg-sync-status-pill,
     body.rp-learning-practice-active header,
     body.rp-learning-practice-active #main-nav-tabs,
     body.rp-learning-practice-active #all-device-menu-btn,
@@ -208,6 +211,9 @@ body.immersive-fullscreen-lock header,
     body.rp-learning-practice-active #pwa-install-banner,
     body.rp-learning-practice-active #notification-center-drawer,
     body.rp-learning-practice-active #profile-popup,
+    body.rp-learning-practice-active #center-toast,
+    body.rp-learning-practice-active #global-live-test-reminder-toast,
+    body.rp-learning-practice-active #learning-view-top-switcher-card,
     body.cbt-exam-fullscreen-lock header,
     body.cbt-exam-fullscreen-lock #main-nav-tabs,
     body.cbt-exam-fullscreen-lock #all-device-menu-btn,
@@ -215,6 +221,7 @@ body.immersive-fullscreen-lock header,
     body.cbt-exam-fullscreen-lock #announcement-banner,
     body.cbt-exam-fullscreen-lock footer,
     body.cbt-exam-fullscreen-lock #center-toast,
+    body.cbt-exam-fullscreen-lock #global-live-test-reminder-toast,
     body.cbt-exam-fullscreen-lock #floating-whatsapp-help-btn,
     body.cbt-exam-fullscreen-lock #top-sync-progress-bar,
     body.cbt-exam-fullscreen-lock #pwa-install-banner,
@@ -387,6 +394,17 @@ body.immersive-fullscreen-lock #reference-video-modal #ref-video-modal-viewport,
   #learning-view-section-tabs .subtab-btn {
     flex: 0 0 auto !important;
     white-space: nowrap !important;
+  }
+}
+
+@media (max-width: 960px) and (max-height: 580px) and (orientation: landscape) {
+  #learning-section-studio-card {
+    padding: 8px 10px !important;
+    overflow-x: hidden !important;
+  }
+  #learning-studio-screen-practice .rp-learning-keyboard-card {
+    overflow-x: hidden !important;
+    padding: 6px !important;
   }
 }
 

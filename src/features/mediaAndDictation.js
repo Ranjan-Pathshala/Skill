@@ -6,11 +6,11 @@
 
 import { portalState } from '../core/state.ts';
 import { portalHooks } from '../core/hooks.ts';
-import { apiCall, getEvaluationRulesForTab, loadSelectedEvaluationRulesIntoForm, logPortalAction, populateSavedRulesQuickDropdown, renderGlobalWatermark, showToast } from './apiAndCore.js';
+import { apiCall, getEvaluationRulesForTab, loadSelectedEvaluationRulesIntoForm, logPortalAction, normalizeMaterialRecord, populateSavedRulesQuickDropdown, renderGlobalWatermark, showToast } from './apiAndCore.js';
 import { isActionBlockedByUnverifiedEmail, navigateTo, sortMaterialsLatestFirst } from './authAndNavigation.js';
 import { buildCompleteRuleDetailsGridHtml, getAllAvailableCbtTests, startCbtMockTest } from './cbtArena.js';
-import { PAD_ANNOTATIONS_KEY, getInstituteBatchesList, getUserAssignedBatch, populateAllBatchSelectDropdowns, probeYouTubeVideoDuration, safeNotify } from './adminPanel.js';
-import { escapeHtml, formatLiveTestCountdown, getLocalDateString } from '../utils/formatting.ts';
+import { PAD_ANNOTATIONS_KEY, getInstituteBatchesList, getUserAssignedBatch, getUserMonitorBatchesList, populateAllBatchSelectDropdowns, probeYouTubeVideoDuration, safeNotify } from './adminPanel.js';
+import { escapeHtml, formatLiveTestCountdown, getLocalDateString, normalizeMediaClipTimeValue } from '../utils/formatting.ts';
 import { checkMaterialAccessPermissions, getUniversalUrl, handleTypingInputProgress, isElementVisibleInDom, preparePassageForInitialWordsRule, renderMaterialsList, renderPitmanList, renderWords, startPitmanTest, startTestTimer, startTypingExam, toggleMobileExamFocusMode, updateLiveTypingStatusBar, updateTestSubmitMinTimeLockUI } from './typingAndEvaluation.js';
 import { loadLearningLesson, purgeFakeInjectedRules, renderLearningKeyboard, renderVideoCourseList, updateLearningDisplayAndKeyHighlight, updateLearningStudioCompleteRules } from './videoAndTutor.js';
 import { countMasterPassageStrokes, countMasterPassageWords, getThumbnailUrl, getWatermarkText, renderDailyPracticeGoalUI } from './dashboardAndProfile.js';
@@ -122,9 +122,16 @@ function normalizeScheduledLiveTestRecord(lt) {
         autoReminderMinutes: (lt.autoReminderMinutes !== undefined && lt.autoReminderMinutes !== null && Number.isFinite(Number(lt.autoReminderMinutes)))
           ? Number(lt.autoReminderMinutes)
           : 15,
-        allowReattempt: (typeof lt.allowReattempt === 'boolean')
-          ? lt.allowReattempt
-          : /^(yes|true|on|1)$/i.test(String(lt.allowReattempt || lt.AllowReattempt || '').trim()),
+        reattemptScope: (() => {
+          const rawScope = String(lt.reattemptScope || lt.ReattemptScope || lt.allowReattempt || lt.AllowReattempt || '').trim().toLowerCase();
+          if (rawScope === 'all') return 'all';
+          if (rawScope === 'paid' || rawScope === 'on' || rawScope === 'yes' || rawScope === 'true' || rawScope === '1' || lt.allowReattempt === true) return 'paid';
+          return 'off';
+        })(),
+        allowReattempt: (() => {
+          const rawScope = String(lt.reattemptScope || lt.ReattemptScope || lt.allowReattempt || lt.AllowReattempt || '').trim().toLowerCase();
+          return rawScope === 'all' || rawScope === 'paid' || rawScope === 'on' || rawScope === 'yes' || rawScope === 'true' || rawScope === '1' || lt.allowReattempt === true;
+        })(),
         resultAnnounced: Boolean(lt.resultAnnounced),
         customOverrides: ov && Object.keys(ov).length > 0 ? ov : null
       };
@@ -458,7 +465,8 @@ export function editScheduledLiveTest(id) {
       }
       const allowReEl = document.getElementById('live-test-allow-reattempt');
       if (allowReEl) {
-        allowReEl.value = item.allowReattempt ? 'on' : 'off';
+        const scopeVal = item.reattemptScope || (item.allowReattempt ? 'paid' : 'off');
+        allowReEl.value = (scopeVal === 'all' || scopeVal === 'paid' || scopeVal === 'off') ? scopeVal : (item.allowReattempt ? 'paid' : 'off');
       }
 
       // Snapshot original live test record so untouched passage/overrides are never lost
@@ -804,7 +812,9 @@ export async function handleSaveScheduledLiveTest() {
       const parsedRemMins = (reminderEl && reminderEl.value !== '') ? parseInt(reminderEl.value, 10) : 15;
       const autoReminderMinutes = Number.isFinite(parsedRemMins) && parsedRemMins >= 0 ? parsedRemMins : 15;
       const allowReattemptEl = document.getElementById('live-test-allow-reattempt');
-      const allowReattempt = allowReattemptEl ? (allowReattemptEl.value === 'on') : false;
+      const rawReVal = allowReattemptEl ? String(allowReattemptEl.value || 'off').trim().toLowerCase() : 'off';
+      const reattemptScope = rawReVal === 'all' ? 'all' : ((rawReVal === 'paid' || rawReVal === 'on') ? 'paid' : 'off');
+      const allowReattempt = reattemptScope !== 'off';
       const editingId = editIdEl ? editIdEl.value.trim() : '';
       const customOverrides = _readLiveTestCustomOverridesFromForm();
 
@@ -842,6 +852,7 @@ export async function handleSaveScheduledLiveTest() {
               targetBatch: targetBatch,
               disappearAfterMinutes: disappearAfterMinutes,
               autoReminderMinutes: autoReminderMinutes,
+              reattemptScope: reattemptScope,
               allowReattempt: allowReattempt,
               customOverrides: customOverrides,
               updatedAt: new Date().toISOString()
@@ -866,6 +877,7 @@ export async function handleSaveScheduledLiveTest() {
             targetBatch: targetBatch,
             disappearAfterMinutes: disappearAfterMinutes,
             autoReminderMinutes: autoReminderMinutes,
+            reattemptScope: reattemptScope,
             allowReattempt: allowReattempt,
             customOverrides: customOverrides,
             createdAt: new Date().toISOString(),
@@ -948,9 +960,21 @@ export function renderAdminLiveTestsTable() {
         } else if (nowMs >= disMs) {
           statusBadge = `<span style="color:var(--text-muted); font-weight:600; white-space:nowrap;">Archived</span>`;
         }
+        const fmtLtDate = (ms, withDate = true) => {
+          if (!isFinite(ms) || ms <= 0) return '-';
+          const d = new Date(ms);
+          if (isNaN(d.getTime())) return '-';
+          const timePart = d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+          if (!withDate) return timePart;
+          const datePart = d.toLocaleDateString('en-IN', { day: '2-digit', month: 'short' });
+          return `${datePart}, ${timePart}`;
+        };
+        const pubMs = lt.resultPublishTime ? new Date(lt.resultPublishTime).getTime() : 0;
         const modeLabel = lt.resultDisplayMode === 'after_end'
           ? 'After End'
-          : ((lt.resultDisplayMode === 'custom_time' || lt.resultDisplayMode === 'custom') ? `${lt.resultPublishTime || '-'}` : 'Immediate');
+          : ((lt.resultDisplayMode === 'custom_time' || lt.resultDisplayMode === 'custom')
+            ? (isFinite(pubMs) && pubMs > 0 ? fmtLtDate(pubMs, true) : (lt.resultPublishTime || '-'))
+            : 'Immediate');
         const batchLabel = (!lt.targetBatch || lt.targetBatch === 'ALL') ? 'All-India Open' : lt.targetBatch;
         const catLabel = lt.category === 'pitman' ? 'PITMAN BOOK' : (lt.category || 'TEST').toUpperCase();
         const meta = _resolveLiveTestCardMeta(lt);
@@ -962,17 +986,18 @@ export function renderAdminLiveTestsTable() {
           <td>
             <strong style="display:block; line-height:1.35;">${escapeHtml(lt.title)}</strong>
             <div style="font-size:10.5px; color:#4f46e5; font-weight:700; margin-top:2px;"><i class="fa-solid fa-scale-balanced"></i> ${escapeHtml(meta.evalRuleName)}</div>
-            <div style="font-size:10.5px; font-weight:700; margin-top:2px; color:${lt.allowReattempt ? '#059669' : '#64748b'};">Reattempt: ${lt.allowReattempt ? 'ON (Paid Batches)' : 'OFF (Single Attempt)'}</div>
+            <div style="font-size:10.5px; font-weight:700; margin-top:2px; color:${lt.reattemptScope === 'all' ? '#0284c7' : (lt.allowReattempt ? '#059669' : '#64748b')};">Reattempt: ${lt.reattemptScope === 'all' ? 'ON (All Batches incl. Free Tier)' : (lt.allowReattempt ? 'ON (Paid Batches Only)' : 'OFF (Single Attempt)')}</div>
           </td>
           <td class="mono-num" style="font-size:11.5px; font-weight:700; white-space:nowrap;">${escapeHtml(metricText)}</td>
           <td>${escapeHtml(batchLabel)}</td>
-          <td style="font-size:11.5px; white-space:nowrap;">${isFinite(sMs) ? new Date(sMs).toLocaleString([], { month:'short', day:'numeric', hour:'2-digit', minute:'2-digit' }) : '-'} → ${isFinite(eMs) ? new Date(eMs).toLocaleTimeString([], { hour:'2-digit', minute:'2-digit' }) : '-'}</td>
+          <td style="font-size:11.5px; white-space:nowrap;">${fmtLtDate(sMs, true)} → ${fmtLtDate(eMs, false)}</td>
           <td>${statusBadge}</td>
           <td style="font-size:11.5px; white-space:nowrap;">${escapeHtml(modeLabel)}</td>
-          <td style="min-width: 255px;">
+          <td style="min-width: 280px;">
             <div style="display:flex; gap:6px; flex-wrap:wrap; align-items:center;">
               <button type="button" class="btn btn-primary btn-sm" style="padding:4px 9px; font-size:11px; background:#d97706; border-color:#d97706; white-space:nowrap; flex:0 0 auto;" onclick="inspectAdminLiveTestRanks('${safeLtId}')"><i class="fa-solid fa-ranking-star"></i> View Ranks</button>
-              ${nowMs >= eMs ? `<button type="button" class="btn btn-primary btn-sm" style="padding:4px 9px; font-size:11px; background:#0284c7; border-color:#0284c7; white-space:nowrap; flex:0 0 auto;" onclick="window.publishLiveTestRankListNow('${safeLtId}', true)" title="Publish Rank List to Batch Telegram &amp; Superadmin Email"><i class="fa-solid fa-paper-plane"></i> Publish Ranks</button>` : ''}
+              <button type="button" class="btn btn-primary btn-sm" style="padding:4px 9px; font-size:11px; background:#0284c7; border-color:#0284c7; white-space:nowrap; flex:0 0 auto;" onclick="window.resendLiveTestResultToTelegram('${safeLtId}')" title="Send / Resend Live Test Final Result PDF to Telegram"><i class="fa-brands fa-telegram"></i> Send/Resend Telegram PDF</button>
+              ${nowMs < eMs ? `<button type="button" class="btn btn-secondary btn-sm" style="padding:4px 9px; font-size:11px; color:#7c3aed; border-color:rgba(124,58,237,0.4); white-space:nowrap; flex:0 0 auto;" onclick="window.dispatchLiveTestAutoReminderNow('${safeLtId}')" title="Dispatch Live Test Reminder Alert"><i class="fa-solid fa-bell"></i> Remind</button>` : ''}
               <button type="button" class="btn btn-secondary btn-sm" style="padding:4px 9px; font-size:11px; white-space:nowrap; flex:0 0 auto;" onclick="editScheduledLiveTest('${safeLtId}')"><i class="fa-solid fa-pen-to-square"></i> Edit</button>
               <button type="button" class="btn btn-danger btn-sm" style="padding:4px 9px; font-size:11px; white-space:nowrap; flex:0 0 auto;" onclick="deleteScheduledLiveTest('${safeLtId}')" title="Delete Live Test"><i class="fa-solid fa-trash-can"></i></button>
               ${nowMs >= sMs && nowMs < eMs ? `<button type="button" class="btn btn-success btn-sm" style="padding:4px 9px; font-size:11px; white-space:nowrap; flex:0 0 auto;" onclick="launchScheduledLiveTest('${safeLtId}')"><i class="fa-solid fa-play"></i> Launch</button>` : ''}
@@ -984,33 +1009,81 @@ export function renderAdminLiveTestsTable() {
       container.innerHTML = html;
     }
 
-export async function publishLiveTestRankListNow(liveTestId, forceRepublish = false) {
+export async function publishLiveTestRankListNow(liveTestId, forceRepublish = false, telegramOnly = false) {
       if (!liveTestId) return;
-      if (forceRepublish && typeof showToast === 'function') {
-        showToast('Publishing Live Test rank list to batch Telegram & Superadmin email...');
+      if (forceRepublish && typeof window.showInstantPortalActionLoader === 'function') {
+        window.showInstantPortalActionLoader(
+          telegramOnly ? 'Sending Live Test Result PDF to Telegram…' : 'Publishing Live Test Rank List PDF…',
+          'Generating official ranked PDF and dispatching to configured Telegram channel(s)'
+        );
       }
       try {
         const res = await apiCall('publishLiveTestRankList', {
           liveTestId: String(liveTestId),
-          force: Boolean(forceRepublish)
+          force: Boolean(forceRepublish),
+          telegramOnly: Boolean(telegramOnly)
         }, !forceRepublish);
         if (forceRepublish && typeof showToast === 'function') {
           if (res && res.success) {
-            showToast(res.message || 'Live Test rank list published successfully.');
+            showToast(res.message || (telegramOnly ? '✅ Live Test Result PDF resent to Telegram!' : '✅ Live Test rank list published successfully.'));
           } else {
-            showToast((res && res.message) || 'Could not publish Live Test rank list.', true);
+            showToast((res && res.message) || 'Could not send Live Test rank list.', true);
           }
         }
         return res;
       } catch (e) {
         if (forceRepublish && typeof showToast === 'function') {
-          showToast('Failed to publish Live Test rank list.', true);
+          showToast('Failed to send Live Test rank list.', true);
         }
         return null;
+      } finally {
+        if (forceRepublish && typeof window.hideInstantPortalActionLoader === 'function') {
+          window.hideInstantPortalActionLoader();
+        }
       }
     }
+
+export async function resendLiveTestResultToTelegram(liveTestId) {
+      const targetId = String(liveTestId || (document.getElementById('admin-livetest-rank-select')?.value || '')).trim();
+      if (!targetId) {
+        if (typeof showToast === 'function') showToast('⚠️ Please select a Live Test first.');
+        return null;
+      }
+      return publishLiveTestRankListNow(targetId, true, true);
+    }
+
+export async function dispatchLiveTestAutoReminderNow(liveTestId = '') {
+      if (typeof window.showInstantPortalActionLoader === 'function') {
+        window.showInstantPortalActionLoader('Dispatching Live Test Reminder…', 'Sending scheduled live exam alerts to target students');
+      }
+      try {
+        const cleanId = String(liveTestId || '').trim();
+        const ltList = typeof getScheduledLiveTestsList === 'function' ? getScheduledLiveTestsList() : [];
+        const matchedLt = cleanId ? ltList.find((x) => String(x && x.id) === cleanId) : null;
+        const res = await apiCall('dispatchLiveTestAutoReminder', {
+          liveTestId: cleanId,
+          title: matchedLt ? (matchedLt.title || '') : '',
+          targetBatch: matchedLt ? (matchedLt.targetBatch || 'ALL') : 'ALL',
+          category: matchedLt ? (matchedLt.category || 'LIVE TEST') : 'LIVE TEST',
+          startTime: matchedLt ? (matchedLt.startTime || '') : '',
+          force: true
+        }, false);
+        if (typeof showToast === 'function') {
+          showToast((res && res.message) || (res && res.success ? '✅ Live Test reminder dispatched!' : '⚠️ Could not dispatch reminder.'));
+        }
+        return res;
+      } catch (_err) {
+        if (typeof showToast === 'function') showToast('⚠️ Failed to dispatch live test reminder.');
+        return null;
+      } finally {
+        if (typeof window.hideInstantPortalActionLoader === 'function') window.hideInstantPortalActionLoader();
+      }
+    }
+
 if (typeof window !== 'undefined') {
   window.publishLiveTestRankListNow = publishLiveTestRankListNow;
+  window.resendLiveTestResultToTelegram = resendLiveTestResultToTelegram;
+  window.dispatchLiveTestAutoReminderNow = dispatchLiveTestAutoReminderNow;
 }
 
 window._adminLiveTestRanksCache = [];
@@ -1250,6 +1323,97 @@ export function exportAdminLiveTestRanksCsv() {
       showToast('📥 Downloaded Live Test Merit List CSV!');
     }
 
+function _buildLiveTestRanksPdfHtmlDocument(title, batchLabel, isCbtLt, rows) {
+      const esc = (v) => String(v ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+      const generatedAt = new Date().toLocaleString('en-IN', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+      const headCols = isCbtLt
+        ? '<th>Rank</th><th>Candidate</th><th>User ID</th><th>Batch</th><th>Marks</th><th>Correct / Wrong</th><th>Result</th>'
+        : '<th>Rank</th><th>Candidate</th><th>User ID</th><th>Batch</th><th>Accuracy</th><th>Net Speed</th><th>Errors</th><th>Result</th>';
+      const bodyRows = rows.map((r, i) => {
+        const rankNum = r.rank || (i + 1);
+        const name = esc(r.name || r.userName || r.UserName || r.userId || r.UserID || 'Candidate');
+        const uid = esc(r.userId || r.UserID || '-');
+        const batch = esc(r.batch || r.Batch || 'RP-Trail');
+        const st = esc(String(r.status || r.Status || 'EVALUATED').toUpperCase());
+        if (isCbtLt) {
+          const m = esc(r.marksObtained ?? r._m ?? r.MarksObtained ?? r.correctCount ?? 0);
+          const tm = esc(r.totalMarks ?? r.TotalMarks ?? 100);
+          const cc = esc(r.correctCount ?? '-');
+          const wc = esc(r.wrongCount ?? r.totalErrors ?? '-');
+          return `<tr><td><strong>#${rankNum}</strong></td><td><strong>${name}</strong></td><td>${uid}</td><td>${batch}</td><td><strong>${m} / ${tm}</strong></td><td>${cc} ✓ / ${wc} ✗</td><td>${st}</td></tr>`;
+        }
+        const acc = Number(r.accuracy ?? r._a ?? r.AccuracyPercentage ?? 0).toFixed(2);
+        const wpm = Number(r.speedWpm ?? r._w ?? r.NetSpeed ?? 0).toFixed(1);
+        const errs = esc(r.totalErrors ?? r.TotalErrors ?? 0);
+        return `<tr><td><strong>#${rankNum}</strong></td><td><strong>${name}</strong></td><td>${uid}</td><td>${batch}</td><td><strong>${acc}%</strong></td><td><strong>${wpm} WPM</strong></td><td>${errs}</td><td>${st}</td></tr>`;
+      }).join('');
+      return `<!DOCTYPE html><html><head><meta charset="utf-8"><style>
+        body { font-family: 'Segoe UI', Arial, sans-serif; color: #0f172a; margin: 0; padding: 14px; }
+        .hdr { border-bottom: 2px solid #1d4ed8; padding-bottom: 10px; margin-bottom: 14px; display: flex; justify-content: space-between; align-items: flex-end; gap: 12px; }
+        .hdr h2 { margin: 0; font-size: 18px; color: #1e3a8a; }
+        .meta { font-size: 11.5px; color: #475569; margin-top: 4px; }
+        table { width: 100%; border-collapse: collapse; font-size: 11.5px; }
+        th { background: #1e293b; color: #ffffff; text-align: left; padding: 8px 7px; border: 1px solid #cbd5e1; }
+        td { padding: 7px; border: 1px solid #cbd5e1; }
+        tr:nth-child(even) { background: #f8fafc; }
+      </style></head><body>
+        <div class="hdr">
+          <div>
+            <h2>RP Skill &amp; Ranjan Pathshala — Official Live Test Merit List</h2>
+            <div class="meta">Exam: <strong>${esc(title)}</strong> · Batch Scope: <strong>${esc(batchLabel || 'ALL')}</strong> · Candidates: <strong>${rows.length}</strong></div>
+          </div>
+          <div class="meta">Generated: ${esc(generatedAt)}</div>
+        </div>
+        <table><thead><tr>${headCols}</tr></thead><tbody>${bodyRows}</tbody></table>
+      </body></html>`;
+    }
+
+export async function exportAdminLiveTestRanksPdf() {
+      const rows = Array.isArray(window._adminLiveTestRanksCache) ? window._adminLiveTestRanksCache : [];
+      if (rows.length === 0) {
+        showToast('No live test ranks to export yet.');
+        return;
+      }
+      const sel = document.getElementById('admin-livetest-rank-select');
+      const ltId = sel ? String(sel.value || '').trim() : '';
+      const ltObj = getScheduledLiveTestsList().find(x => String(x.id) === ltId) || {};
+      const isCbtLt = Boolean(window._adminLiveTestRanksIsCbt);
+      const safeName = `RP_LiveTest_Ranks_${String(ltObj.title || 'MeritList').replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 40)}_${getLocalDateString()}.pdf`;
+      const htmlDoc = _buildLiveTestRanksPdfHtmlDocument(ltObj.title || 'Live Test', ltObj.targetBatch || 'ALL', isCbtLt, rows);
+      if (typeof window.exportHtmlDocumentToPdf === 'function') {
+        await window.exportHtmlDocumentToPdf(htmlDoc, safeName, 'Generating Live Test Ranks PDF...', ltObj.title || 'Official Merit List');
+      } else {
+        showToast('⚠️ PDF generator is loading. Please try again in a moment.');
+      }
+    }
+window.exportAdminLiveTestRanksPdf = exportAdminLiveTestRanksPdf;
+
+export async function exportLiveTestRanksPdf(liveTestId) {
+      const isAdmin = portalState.currentUser && ['admin', 'superadmin'].includes(String(portalState.currentUser.role || '').toLowerCase());
+      if (!isAdmin) {
+        showToast('🔒 Live Test Rank PDF download is restricted to Admin Panel.');
+        return;
+      }
+      const list = typeof getScheduledLiveTestsList === 'function' ? getScheduledLiveTestsList() : [];
+      const lt = list.find(item => String(item.id) === String(liveTestId));
+      if (!lt) return;
+      const status = _collectLiveTestParticipantsAndUserStatus(lt);
+      const rows = status.participants || [];
+      if (rows.length === 0) {
+        showToast('No ranked submissions recorded for this Live Test yet.');
+        return;
+      }
+      const isCbtLt = String(lt.category || '').toLowerCase() === 'cbttest';
+      const safeName = `RP_LiveTest_Ranks_${String(lt.title || 'MeritList').replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 40)}_${getLocalDateString()}.pdf`;
+      const htmlDoc = _buildLiveTestRanksPdfHtmlDocument(lt.title || 'Live Test', lt.targetBatch || 'All-India Open', isCbtLt, rows);
+      if (typeof window.exportHtmlDocumentToPdf === 'function') {
+        await window.exportHtmlDocumentToPdf(htmlDoc, safeName, 'Generating Live Test Ranks PDF...', lt.title || 'Official Merit List');
+      } else {
+        showToast('⚠️ PDF generator is loading. Please try again in a moment.');
+      }
+    }
+window.exportLiveTestRanksPdf = exportLiveTestRanksPdf;
+
 window._dedicatedLiveTestsStatusFilter = 'ALL';
 
 export function setDedicatedLiveTestsStatusFilter(status, btnEl) {
@@ -1368,8 +1532,11 @@ export function recordUserLiveTestAttempt(liveTestObj, recordPayload) {
       try {
         const map = _readLocalLiveTestAttemptsMap();
         const ltId = String(liveTestObj.id).trim();
+        const cu = portalState.currentUser || {};
         map[ltId] = {
           liveTestId: ltId,
+          userId: String(cu.userId || cu.UserID || '').trim().toLowerCase(),
+          userEmail: String(cu.email || cu.Email || '').trim().toLowerCase(),
           title: String(liveTestObj.title || recordPayload?.examName || recordPayload?.ExamName || 'Live Test'),
           historyId: String(recordPayload?.historyId || recordPayload?.HistoryID || recordPayload?.ID || recordPayload?.id || ''),
           marksObtained: recordPayload?.marksObtained ?? recordPayload?.MarksObtained ?? 0,
@@ -1402,15 +1569,12 @@ function _collectLiveTestParticipantsAndUserStatus(lt) {
       const cu = portalState.currentUser || {};
       const myUid = String(cu.userId || cu.UserID || '').trim().toLowerCase();
       const myEmail = String(cu.email || cu.Email || '').trim().toLowerCase();
-      const myName = String(cu.name || cu.Name || '').trim().toLowerCase();
       const isCurrentUserRecord = (r) => {
         if (!r || typeof r !== 'object') return false;
         const rUid = String(r.UserID || r.userId || '').trim().toLowerCase();
         const rEmail = String(r.Email || r.email || '').trim().toLowerCase();
-        const rName = String(r.UserName || r.userName || '').trim().toLowerCase();
         if (myUid && rUid && rUid === myUid) return true;
         if (myEmail && rEmail && rEmail === myEmail) return true;
-        if (myUid && !rUid && myName && rName && rName === myName) return true;
         return false;
       };
 
@@ -1461,7 +1625,12 @@ function _collectLiveTestParticipantsAndUserStatus(lt) {
 
       // Merge local recorded attempt if not yet present in cloud/memory history
       const localMap = _readLocalLiveTestAttemptsMap();
-      const localAttempt = localMap[String(lt.id).trim()] || null;
+      const rawLocalAttempt = localMap[String(lt.id).trim()] || null;
+      const localAttempt = (rawLocalAttempt && (
+        (!rawLocalAttempt.userId && !rawLocalAttempt.userEmail) ||
+        (myUid && rawLocalAttempt.userId === myUid) ||
+        (myEmail && rawLocalAttempt.userEmail === myEmail)
+      )) ? rawLocalAttempt : null;
       const hasMeInPool = Array.from(bestByUser.values()).some(v => v._isMe);
       if (localAttempt && !hasMeInPool) {
         const myKey = myUid || myEmail || 'me_local';
@@ -1506,12 +1675,17 @@ window.openMyLiveTestScorecard = function(liveTestId) {
       const list = getScheduledLiveTestsList();
       const lt = list.find(x => String(x.id) === String(liveTestId));
       if (!lt) return;
+      const isAdmin = portalState.currentUser && ['admin', 'superadmin'].includes(String(portalState.currentUser.role || '').toLowerCase());
+      const status = _collectLiveTestParticipantsAndUserStatus(lt);
+      if (!isAdmin && !status.attempted) {
+        openLiveBatchMeritListModal(liveTestId);
+        return;
+      }
       const ann = getLiveTestResultAnnouncementState(lt);
-      if (!ann.announced) {
+      if (!ann.announced && !isAdmin) {
         showToast(`🔒 Result will be announced on ${ann.publishTimeLabel}.`);
         return;
       }
-      const status = _collectLiveTestParticipantsAndUserStatus(lt);
       if (status.userRecord && !status.userRecord._localOnly && typeof window.openTestComparison === 'function') {
         window.openTestComparison(status.userRecord);
         return;
@@ -1649,7 +1823,8 @@ export function renderDedicatedLiveTestsTab() {
         let attemptResultBannerHtml = '';
         let actionHtml = '';
 
-        const canPaidReattempt = Boolean(lt.allowReattempt) && isLive && (typeof window.isUserFreeTierOnly !== 'function' || !window.isUserFreeTierOnly());
+        const isFreeTierNow = (typeof window.isUserFreeTierOnly === 'function') ? window.isUserFreeTierOnly() : false;
+        const canPaidReattempt = isLive && (lt.reattemptScope === 'all' || (Boolean(lt.allowReattempt) && !isFreeTierNow));
         if (attemptStatus.attempted) {
           statusHtml = `<span style="color:#059669; font-weight:800; font-size:11.5px;"><i class="fa-solid fa-circle-check"></i> ${canPaidReattempt ? 'Submitted (Reattempt Enabled)' : 'Submitted (1/1 Attempt Used)'}</span>`;
           const ur = attemptStatus.userRecord || {};
@@ -1692,9 +1867,9 @@ export function renderDedicatedLiveTestsTab() {
           statusHtml = `<span class="mono-num" style="color:#dc2626; font-weight:800; font-size:11.5px;"><i class="fa-solid fa-circle" style="font-size:8px; margin-right:3px;"></i><span data-lt-countdown="${escapeHtml(lt.id)}" data-lt-mode="live" data-lt-target-ms="${eMs}" data-lt-prefix="LIVE • " data-lt-suffix="">LIVE • ${leftLabel}</span></span>`;
           actionHtml = `
             <button type="button" class="btn btn-danger btn-sm" onclick="launchScheduledLiveTest('${lt.id}')"><i class="fa-solid fa-bolt"></i> Start Live Test</button>
-            ${announceState.announced
+            ${isAdmin
               ? `<button type="button" class="btn btn-secondary btn-sm" onclick="openLiveBatchMeritListModal('${lt.id}')"><i class="fa-solid fa-ranking-star"></i> Live Test Ranks</button>`
-              : `<button type="button" class="btn btn-secondary btn-sm" style="opacity:0.8;" onclick="openLiveBatchMeritListModal('${lt.id}')" title="Result announces on ${escapeHtml(announceState.publishTimeLabel)}"><i class="fa-solid fa-clock"></i> Result: ${escapeHtml(announceState.publishTimeLabel)}</button>`}
+              : ''}
           `;
         } else if (isUp) {
           const secsUntil = Math.max(1, Math.floor((sMs - nowMs) / 1000));
@@ -1703,9 +1878,9 @@ export function renderDedicatedLiveTestsTab() {
           actionHtml = `<button type="button" class="btn btn-primary btn-sm" style="background:#d97706; border-color:#d97706;" onclick="openLiveBatchContestLobby('${lt.id}')"><i class="fa-solid fa-hourglass-start"></i> Enter Countdown Lobby</button>`;
         } else {
           statusHtml = `<span style="color:var(--text-muted); font-weight:700; font-size:11.5px;">🛑 Window Closed</span>`;
-          actionHtml = announceState.announced
+          actionHtml = isAdmin
             ? `<button type="button" class="btn btn-primary btn-sm" style="background:#059669; border-color:#059669;" onclick="openLiveBatchMeritListModal('${lt.id}')"><i class="fa-solid fa-trophy"></i> View Live Test Ranks</button>`
-            : `<button type="button" class="btn btn-secondary btn-sm" onclick="openLiveBatchMeritListModal('${lt.id}')"><i class="fa-solid fa-clock"></i> Result Announces ${escapeHtml(announceState.publishTimeLabel)}</button>`;
+            : `<span style="font-size:11.5px; font-weight:700; color:var(--text-muted); display:inline-flex; align-items:center; gap:5px;"><i class="fa-solid fa-lock"></i> Attempt required to view Live Ranks</span>`;
         }
 
         const batchText = (!lt.targetBatch || lt.targetBatch === 'ALL') ? 'All-India Open' : `Batch: ${lt.targetBatch}`;
@@ -1839,7 +2014,8 @@ export function renderLiveTestsEverywhere() {
           const attemptStatus = _collectLiveTestParticipantsAndUserStatus(lt);
           let timeBadge = '';
           let actionBtn = '';
-          const canPaidReattemptDash = Boolean(lt.allowReattempt) && isLiveNow && (typeof window.isUserFreeTierOnly !== 'function' || !window.isUserFreeTierOnly());
+          const isFreeTierDash = (typeof window.isUserFreeTierOnly === 'function') ? window.isUserFreeTierOnly() : false;
+          const canPaidReattemptDash = isLiveNow && (lt.reattemptScope === 'all' || (Boolean(lt.allowReattempt) && !isFreeTierDash));
           if (attemptStatus.attempted) {
             const reattemptBtnDash = canPaidReattemptDash
               ? `<button class="btn btn-danger btn-sm" onclick="launchScheduledLiveTest('${lt.id}')"><i class="fa-solid fa-rotate-right"></i> Reattempt</button>`
@@ -1864,12 +2040,12 @@ export function renderLiveTestsEverywhere() {
           } else if (isLiveNow) {
             const secsLeft = Math.max(0, Math.floor((eMs - nowMs) / 1000));
             timeBadge = `<span class="mono-num" style="color:#059669; font-size:11.5px; font-weight:800;" data-lt-countdown="${escapeHtml(lt.id)}" data-lt-mode="live" data-lt-target-ms="${eMs}" data-lt-prefix="● LIVE NOW (" data-lt-suffix=" left)">● LIVE NOW (${formatLiveTestCountdown(secsLeft)} left)</span>`;
-            actionBtn = `<div style="display:flex; gap:6px; flex-wrap:wrap;"><button class="btn btn-danger btn-sm" onclick="launchScheduledLiveTest('${lt.id}')"><i class="fa-solid fa-bolt"></i> Start Now</button>${announceState.announced ? `<button class="btn btn-secondary btn-sm" onclick="openLiveBatchMeritListModal('${lt.id}')"><i class="fa-solid fa-trophy"></i> Live Ranks</button>` : ''}</div>`;
+            actionBtn = `<div style="display:flex; gap:6px; flex-wrap:wrap;"><button class="btn btn-danger btn-sm" onclick="launchScheduledLiveTest('${lt.id}')"><i class="fa-solid fa-bolt"></i> Start Now</button>${isAdmin ? `<button class="btn btn-secondary btn-sm" onclick="openLiveBatchMeritListModal('${lt.id}')"><i class="fa-solid fa-trophy"></i> Live Ranks</button>` : ''}</div>`;
           } else {
             timeBadge = `<span style="color:var(--text-muted); font-size:11.5px; font-weight:700;">Ended (${new Date(eMs).toLocaleTimeString([], {hour:'2-digit', minute:'2-digit'})})</span>`;
-            actionBtn = announceState.announced
+            actionBtn = isAdmin
               ? `<button class="btn btn-primary btn-sm" style="background:#059669; border-color:#059669;" onclick="openLiveBatchMeritListModal('${lt.id}')"><i class="fa-solid fa-medal"></i> View Live Test Ranks</button>`
-              : `<button class="btn btn-secondary btn-sm" onclick="openLiveBatchMeritListModal('${lt.id}')"><i class="fa-solid fa-clock"></i> Result: ${escapeHtml(announceState.publishTimeLabel)}</button>`;
+              : `<span style="font-size:11px; font-weight:700; color:var(--text-muted); display:inline-flex; align-items:center; gap:4px;"><i class="fa-solid fa-lock"></i> Ranks Locked</span>`;
           }
 
           const batchText = (!lt.targetBatch || lt.targetBatch === 'ALL') ? 'All-India Open' : `Batch: ${lt.targetBatch}`;
@@ -1968,7 +2144,13 @@ export function renderLiveTestsEverywhere() {
           if (document.hidden) return;
           const modal = document.getElementById('active-test-modal');
           const lobbyModal = document.getElementById('live-batch-contest-lobby-modal');
-          const isModalBlocking = (modal && modal.style.display === 'flex') || (lobbyModal && lobbyModal.style.display === 'flex');
+          const isModalBlocking =
+            (modal && modal.style.display === 'flex') ||
+            (lobbyModal && lobbyModal.style.display === 'flex') ||
+            document.body.classList.contains('immersive-fullscreen-lock') ||
+            document.body.classList.contains('cbt-exam-fullscreen-lock') ||
+            document.body.classList.contains('rp-media-viewer-open') ||
+            document.body.classList.contains('rp-learning-practice-active');
           if (isModalBlocking) {
             if (floatToast && floatToast.style.display !== 'none') {
               floatToast.style.display = 'none';
@@ -2045,9 +2227,15 @@ export function dismissLiveTestReminder(liveTestId, phase = 'upcoming') {
 export function checkAndRenderLiveTestAutoReminders(preFilteredList = null) {
   const dashBanner = document.getElementById('dashboard-live-test-reminder-banner');
   const floatToast = document.getElementById('global-live-test-reminder-toast');
-  if (!portalState.currentUser) {
-    if (dashBanner) { dashBanner.style.display = 'none'; dashBanner.innerHTML = ''; }
-    if (floatToast) { floatToast.style.display = 'none'; floatToast.innerHTML = ''; }
+  if (
+    !portalState.currentUser ||
+    document.body.classList.contains('immersive-fullscreen-lock') ||
+    document.body.classList.contains('cbt-exam-fullscreen-lock') ||
+    document.body.classList.contains('rp-media-viewer-open') ||
+    document.body.classList.contains('rp-learning-practice-active')
+  ) {
+    if (dashBanner && !portalState.currentUser) { dashBanner.style.display = 'none'; dashBanner.innerHTML = ''; }
+    if (floatToast) { floatToast.style.display = 'none'; }
     return;
   }
 
@@ -2340,11 +2528,11 @@ export async function launchScheduledLiveTest(liveTestId) {
       const eMs = new Date(lt.endTime).getTime();
       const existingAttempt = _collectLiveTestParticipantsAndUserStatus(lt);
       const isFreeTierUser = (typeof window.isUserFreeTierOnly === 'function') ? window.isUserFreeTierOnly() : false;
-      const canReattemptThisLiveTest = Boolean(lt.allowReattempt) && !isFreeTierUser && nowMs < eMs;
+      const canReattemptThisLiveTest = nowMs < eMs && (lt.reattemptScope === 'all' || (Boolean(lt.allowReattempt) && !isFreeTierUser));
       if (existingAttempt.attempted && !canReattemptThisLiveTest) {
         const ann = getLiveTestResultAnnouncementState(lt);
-        if (isFreeTierUser) {
-          showToast('Free Tier (RP-Trail) allows 1 attempt per Live Test. Showing your Live Result.');
+        if (isFreeTierUser && lt.reattemptScope !== 'all') {
+          showToast('Free Tier (RP-Trail) allows 1 attempt per Live Test unless Admin enables "All Batches" reattempt. Showing your Live Result.');
         } else if (nowMs < eMs && !lt.allowReattempt) {
           showToast('Reattempt is disabled by Admin for this Live Test. Showing your submission status.');
         } else if (ann.announced) {
@@ -2362,6 +2550,9 @@ export async function launchScheduledLiveTest(liveTestId) {
       if (nowMs >= eMs) {
         showToast('🛑 This Live Test window has already ended.');
         return;
+      }
+      if (typeof window.showInstantPortalActionLoader === 'function') {
+        window.showInstantPortalActionLoader('Launching Live Exam…', lt.title || 'Preparing Live Exam Room', 2400);
       }
 
       const ltCat = normalizeLiveTestCategoryKey(lt.category || lt.type, lt) || 'typingtest';
@@ -2529,7 +2720,7 @@ export async function launchScheduledLiveTest(liveTestId) {
           return;
         }
         const liveAudioClone = cloneMaterialWithOverrides(foundAudio, 'audio');
-        startAudioDictationTestById(foundAudio.ID || foundAudio.id, liveAudioClone);
+        startAudioDictationTestById(foundAudio.ID || foundAudio.id, liveAudioClone, true);
       } else {
         window.lastOriginTabBeforeTest = portalState.activeTab === 'livetests' ? 'livetests' : 'typingtest';
         navigateTo('typingtest', false, true);
@@ -2605,6 +2796,9 @@ export function openReferenceVideoModal(rawUrl, title) {
 
       if (titleElem) titleElem.innerText = (cleanTitle || 'Reference Video') + clipLabelText;
       if (!modal || !viewport) return;
+      if (typeof window.showInstantPortalActionLoader === 'function') {
+        window.showInstantPortalActionLoader('Loading Video Player…', cleanTitle || 'Reference Video', 900);
+      }
 
       let url = cleanRawUrl;
       let mediaHtml = '';
@@ -2744,12 +2938,49 @@ window.toggleRefVideoJumpToolbar = function() {
       bar.style.display = isHidden ? 'flex' : 'none';
     };
 
+window.toggleEmbeddedImageToolsBar = function(forceShow) {
+      const drawer = document.getElementById('embedded-image-tools-drawer');
+      const btn = document.getElementById('embedded-image-tools-toggle-btn');
+      if (!drawer) return;
+      const isHidden = drawer.style.display === 'none' || !drawer.style.display;
+      const showNext = typeof forceShow === 'boolean' ? forceShow : isHidden;
+      drawer.style.display = showNext ? 'flex' : 'none';
+      if (btn) {
+        btn.innerHTML = showNext
+          ? '<i class="fa-solid fa-chevron-up"></i> <span>Hide Tools</span>'
+          : '<i class="fa-solid fa-sliders"></i> <span>Tools</span>';
+        btn.classList.toggle('btn-primary', showNext);
+        btn.classList.toggle('btn-secondary', !showNext);
+      }
+    };
+
+window.toggleReaderToolsBar = function(forceShow) {
+      const drawer = document.getElementById('reader-tools-drawer');
+      const btn = document.getElementById('reader-tools-toggle-btn');
+      if (!drawer) return;
+      const isHidden = drawer.style.display === 'none' || !drawer.style.display;
+      const showNext = typeof forceShow === 'boolean' ? forceShow : isHidden;
+      drawer.style.display = showNext ? 'flex' : 'none';
+      if (btn) {
+        btn.innerHTML = showNext
+          ? '<i class="fa-solid fa-chevron-up"></i> <span>Hide Tools</span>'
+          : '<i class="fa-solid fa-sliders"></i> <span>Tools</span>';
+        btn.classList.toggle('btn-primary', showNext);
+        btn.classList.toggle('btn-secondary', !showNext);
+      }
+    };
+
 window.toggleCompactViewerChrome = function(viewerType, hideBar) {
       if (viewerType === 'embedded-image') {
         const bar = document.getElementById('embedded-image-top-bar');
         const pill = document.getElementById('embedded-image-restore-pill');
+        const drawer = document.getElementById('embedded-image-tools-drawer');
         if (bar) bar.style.display = hideBar ? 'none' : 'flex';
         if (pill) pill.style.display = hideBar ? 'flex' : 'none';
+        if (hideBar && drawer) {
+          drawer.style.display = 'none';
+          if (typeof window.toggleEmbeddedImageToolsBar === 'function') window.toggleEmbeddedImageToolsBar(false);
+        }
         const img = document.getElementById('embedded-modal-img');
         if (img && customImageZoomLevel === 1) {
           img.style.maxHeight = hideBar ? 'calc(100% - 8px)' : 'calc(100% - 8px)';
@@ -2757,8 +2988,13 @@ window.toggleCompactViewerChrome = function(viewerType, hideBar) {
       } else if (viewerType === 'reader') {
         const bar = document.getElementById('reader-modal-top-bar');
         const pill = document.getElementById('reader-restore-pill');
+        const drawer = document.getElementById('reader-tools-drawer');
         if (bar) bar.style.display = hideBar ? 'none' : 'flex';
         if (pill) pill.style.display = hideBar ? 'flex' : 'none';
+        if (hideBar && drawer) {
+          drawer.style.display = 'none';
+          if (typeof window.toggleReaderToolsBar === 'function') window.toggleReaderToolsBar(false);
+        }
         if (!customPdfDoc) {
           applyFallbackPdfZoomLayout();
         }
@@ -3116,8 +3352,8 @@ export function setAudioSpeed(rate, btn, wpmLabel = null) {
       const surgeDelta = window.isVariableSpeedDictationEnabled ? (Number(window._activeSurgeWpmDelta) || 0) : 0;
       const effectiveWpm = Math.max(40, Math.min(250, computedWpm + surgeDelta));
       const effectiveRate = window.isAudioSpeedSyncedWithWpm !== false
-        ? Math.max(0.5, Math.min(2.0, Number((effectiveWpm / baseWpm).toFixed(4))))
-        : Math.max(0.5, Math.min(2.0, Number(rate) || 1.0));
+        ? Math.max(0.45, Math.min(2.5, Number((effectiveWpm / baseWpm).toFixed(4))))
+        : Math.max(0.45, Math.min(2.5, Number(rate) || 1.0));
 
       // 1. Direct HTML5 audio players with Pitch Preservation for natural shorthand dictation voice
       const audioIds = ['universal-audio-player', 'active-audio-exam-player', 'stenoshala-dictation-audio'];
@@ -3130,7 +3366,7 @@ export function setAudioSpeed(rate, btn, wpmLabel = null) {
             if ('webkitPreservesPitch' in audioElem) audioElem.webkitPreservesPitch = true;
             audioElem.playbackRate = effectiveRate;
           } catch (e) {
-            try { audioElem.playbackRate = Math.max(0.65, Math.min(1.75, effectiveRate)); } catch (_e2) {}
+            try { audioElem.playbackRate = Math.max(0.55, Math.min(2.0, effectiveRate)); } catch (_e2) {}
           }
         }
       });
@@ -3240,9 +3476,27 @@ export function openEmbeddedImageModal(imgUrl, title, accessLevel = 'public', ta
       }
 
       if (titleElem) titleElem.innerText = safeTitle;
-      if (imgElem) imgElem.src = getUniversalUrl(rawImgUrl, 'image');
+      if (typeof window.showInstantPortalActionLoader === 'function') {
+        window.showInstantPortalActionLoader('Loading Outline Viewer…', safeTitle, 2800);
+      }
+      if (imgElem) {
+        const dismissImgLoader = () => {
+          if (typeof window.hideInstantPortalActionLoader === 'function') window.hideInstantPortalActionLoader();
+        };
+        imgElem.onload = dismissImgLoader;
+        imgElem.onerror = function() {
+          this.onerror = null;
+          this.src = '/api/media-proxy?driveId=1NuRUWqMk9uP8FsUCYGsf5Qq9ersIigv_&kind=image';
+          dismissImgLoader();
+        };
+        imgElem.src = getUniversalUrl(rawImgUrl, 'image');
+        if (imgElem.complete && imgElem.naturalWidth > 0) setTimeout(dismissImgLoader, 120);
+      }
       if (typeof window.toggleCompactViewerChrome === 'function') {
         window.toggleCompactViewerChrome('embedded-image', false);
+      }
+      if (typeof window.toggleEmbeddedImageToolsBar === 'function') {
+        window.toggleEmbeddedImageToolsBar(false);
       }
 
       customImageZoomLevel = 1;
@@ -3519,6 +3773,12 @@ export async function openPdfModal(pdfUrl, title, accessLevel = 'public', target
       const docTitle = String(title || 'Protected Study Document').trim();
 
       if (titleEl) titleEl.innerText = docTitle;
+      if (typeof window.showInstantPortalActionLoader === 'function') {
+        window.showInstantPortalActionLoader('Opening PDF Document…', docTitle, 1800);
+        setTimeout(() => {
+          if (typeof window.hideInstantPortalActionLoader === 'function') window.hideInstantPortalActionLoader();
+        }, 420);
+      }
       pdfZoomLevel = 1.0;
       customPdfDoc = null;
       customPdfPageNum = 1;
@@ -3585,6 +3845,9 @@ export async function openPdfModal(pdfUrl, title, accessLevel = 'public', target
       }
       if (typeof window.toggleCompactViewerChrome === 'function') {
         window.toggleCompactViewerChrome('reader', false);
+      }
+      if (typeof window.toggleReaderToolsBar === 'function') {
+        window.toggleReaderToolsBar(false);
       }
 
       const renderPdfLoaderHtml = (stageTitle, detailText = '', pct = null, tone = 'indigo') => {
@@ -4729,7 +4992,7 @@ export async function deleteEvaluationRuleByKey(key, skipConfirm = false) {
         return;
       }
       delete portalState.allEvaluationRules[key];
-      localStorage.setItem('steno_all_eval_rules', JSON.stringify(portalState.allEvaluationRules));
+      try { localStorage.setItem('steno_all_eval_rules', JSON.stringify(portalState.allEvaluationRules)); } catch (_lsErr) {}
       
       if (typeof populateSavedRulesQuickDropdown === 'function') populateSavedRulesQuickDropdown();
       if (typeof renderAdminEvaluationRulesTable === 'function') renderAdminEvaluationRulesTable();
@@ -5414,9 +5677,120 @@ function startWordPauseYouTubeTimer() {
       }, 250);
     }
 
+window._attachAudioStallRecoveryWatchdog = function(audioEl, rawDriveUrl = '') {
+      if (!audioEl || audioEl.dataset.rpWatchdogBound === 'true') return;
+      audioEl.dataset.rpWatchdogBound = 'true';
+      let stallTimer = null;
+      let retryCount = 0;
+
+      const clearStallTimer = () => {
+        if (stallTimer) {
+          clearTimeout(stallTimer);
+          stallTimer = null;
+        }
+      };
+
+      const attemptRecover = (reason) => {
+        if (!audioEl || !audioEl.isConnected) return;
+        if (audioEl.dataset.rpUserPaused === 'true' || audioEl.dataset.useTtsFallback === 'true') return;
+        if (window.rpAudioSessionEndedByLimit) return;
+        const stWp = audioEl.id === 'stenoshala-dictation-audio' ? window.__rpWordPauseState : null;
+        if (stWp && stWp.pausedAtLimit) return;
+        if (retryCount >= 4) return;
+        retryCount += 1;
+
+        const savedTime = Math.max(0, Number(audioEl.currentTime || 0));
+        const savedRate = Math.max(0.45, Math.min(2.5, Number(audioEl.playbackRate || 1)));
+        try {
+          if ('preservesPitch' in audioEl) audioEl.preservesPitch = true;
+          if ('mozPreservesPitch' in audioEl) audioEl.mozPreservesPitch = true;
+          if ('webkitPreservesPitch' in audioEl) audioEl.webkitPreservesPitch = true;
+        } catch (_pErr) {}
+
+        // If connection prematurely ended or stalled hard (< readyState 2) mid-track, refresh stream or swap Drive cache
+        const dur = isFinite(audioEl.duration) ? audioEl.duration : 0;
+        const isPrematureDrop = reason === 'premature_end' || (reason === 'stalled' && audioEl.readyState < 2);
+        if (isPrematureDrop) {
+          const driveCached = rawDriveUrl && window.__rpDriveFallbackCache && window.__rpDriveFallbackCache[rawDriveUrl];
+          if (driveCached && audioEl.src !== driveCached) {
+            audioEl.src = driveCached;
+          } else {
+            const curSrc = audioEl.currentSrc || audioEl.src || audioEl.querySelector('source')?.src || '';
+            if (curSrc && /^https?:|^\/api\//i.test(curSrc)) {
+              const sep = curSrc.includes('?') ? '&' : '?';
+              const cleanBase = curSrc.replace(/([?&])_rpr=\d+/g, '').replace(/[?&]$/, '');
+              audioEl.src = `${cleanBase}${cleanBase.includes('?') ? '&' : sep}_rpr=${Date.now()}`;
+            }
+          }
+          const onRecoveredMeta = () => {
+            try {
+              if (savedTime > 0.2 && (!dur || savedTime < dur - 0.5)) {
+                audioEl.currentTime = savedTime;
+              }
+              audioEl.playbackRate = savedRate;
+            } catch (_re) {}
+            audioEl.dataset.skipNextAutoBeep = 'true';
+            audioEl.play().catch(() => {});
+          };
+          audioEl.addEventListener('loadedmetadata', onRecoveredMeta, { once: true });
+          try { audioEl.load(); } catch (_ld) {}
+          return;
+        }
+
+        // Mild buffer stall while trying to play: preserve rate and resume without flushing healthy buffer unnecessarily
+        try {
+          audioEl.playbackRate = savedRate;
+          audioEl.dataset.skipNextAutoBeep = 'true';
+          if (audioEl.paused) audioEl.play().catch(() => {});
+        } catch (_nudgeErr) {}
+      };
+
+      const scheduleStallCheck = () => {
+        clearStallTimer();
+        if (audioEl.paused || audioEl.dataset.rpUserPaused === 'true') return;
+        const observedTimeAtWait = Number(audioEl.currentTime || 0);
+        stallTimer = setTimeout(() => {
+          const curAfterWait = Number(audioEl.currentTime || 0);
+          const progressed = Math.abs(curAfterWait - observedTimeAtWait) > 0.15;
+          if (!audioEl.paused && !progressed && audioEl.readyState < 3 && audioEl.dataset.rpUserPaused !== 'true') {
+            attemptRecover('stalled');
+          }
+        }, 5000);
+      };
+
+      audioEl.addEventListener('waiting', scheduleStallCheck);
+      audioEl.addEventListener('stalled', scheduleStallCheck);
+      audioEl.addEventListener('playing', () => {
+        clearStallTimer();
+        retryCount = 0;
+        audioEl.dataset.rpUserPaused = 'false';
+        audioEl.dataset.rpSessionStarted = 'true';
+      });
+      audioEl.addEventListener('pause', clearStallTimer);
+      audioEl.addEventListener('ended', () => {
+        clearStallTimer();
+        const dur = isFinite(audioEl.duration) ? audioEl.duration : 0;
+        const stWp = audioEl.id === 'stenoshala-dictation-audio' ? window.__rpWordPauseState : null;
+        if (stWp && stWp.pausedAtLimit) return;
+        // Guard against truncated HTTP chunked stream where browser thinks track ended several seconds before true duration
+        if (dur > 15 && audioEl.currentTime > 1 && audioEl.currentTime < dur - 3.5 && audioEl.dataset.rpUserPaused !== 'true') {
+          attemptRecover('premature_end');
+        }
+      });
+    };
+
 function bindWordPauseToHtml5Audio(audioEl) {
       if (!audioEl || audioEl.dataset.rpWordPauseBound === 'true') return;
       audioEl.dataset.rpWordPauseBound = 'true';
+      const unmuteAfterSeek = () => {
+        if (audioEl.dataset.rpSeekMuted === 'true' || audioEl.dataset.rpClipSeekMuted === 'true') {
+          audioEl.muted = false;
+          delete audioEl.dataset.rpSeekMuted;
+          delete audioEl.dataset.rpClipSeekMuted;
+          delete audioEl.dataset.rpPrevMuted;
+        }
+        delete audioEl.dataset.pendingWordRangeSeekSec;
+      };
       const enforceWordRangeSeekOnElement = (forceIfBeforeStart = true) => {
         const st = window.__rpWordPauseState;
         if (!st) return;
@@ -5446,18 +5820,14 @@ function bindWordPauseToHtml5Audio(audioEl) {
                 : ((win.segments[curTrackIdx] && win.segments[curTrackIdx].rawEndSec) || Infinity);
               if (forceIfBeforeStart && targetStart > 0.2 && audioEl.readyState >= 1 && (audioEl.currentTime < targetStart - 0.6 || audioEl.currentTime > maxAllowedOnStartTrack)) {
                 try { audioEl.currentTime = targetStart; } catch (_seekErr) {}
-              } else if (audioEl.dataset.rpSeekMuted === 'true' && audioEl.currentTime >= targetStart - 0.65) {
-                audioEl.muted = false;
-                delete audioEl.dataset.rpSeekMuted;
-                delete audioEl.dataset.pendingWordRangeSeekSec;
+              } else if (audioEl.currentTime >= targetStart - 0.65) {
+                unmuteAfterSeek();
               }
-            } else if (audioEl.dataset.rpSeekMuted === 'true') {
+            } else {
               const curSeg = win.segments[curTrackIdx];
               const trMin = curSeg ? curSeg.rawStartSec : 0;
               if (audioEl.currentTime >= trMin - 0.35) {
-                audioEl.muted = false;
-                delete audioEl.dataset.rpSeekMuted;
-                delete audioEl.dataset.pendingWordRangeSeekSec;
+                unmuteAfterSeek();
               }
             }
             st.lastAudioTime = audioEl.currentTime;
@@ -5469,6 +5839,8 @@ function bindWordPauseToHtml5Audio(audioEl) {
       audioEl.addEventListener('play', () => {
         const st = window.__rpWordPauseState;
         if (!st) return;
+        audioEl.dataset.rpUserPaused = 'false';
+        audioEl.dataset.rpSessionStarted = 'true';
         st.lastAudioTime = audioEl.currentTime;
         enforceWordRangeSeekOnElement(true);
         updateDictationWordPauseStatusUI();
@@ -5480,10 +5852,8 @@ function bindWordPauseToHtml5Audio(audioEl) {
         const st = window.__rpWordPauseState;
         if (st) st.lastAudioTime = audioEl.currentTime;
         const pendingSec = audioEl.dataset.pendingWordRangeSeekSec ? Number(audioEl.dataset.pendingWordRangeSeekSec) : 0;
-        if (audioEl.dataset.rpSeekMuted === 'true' && (!pendingSec || audioEl.currentTime >= pendingSec - 0.75)) {
-          audioEl.muted = false;
-          delete audioEl.dataset.rpSeekMuted;
-          delete audioEl.dataset.pendingWordRangeSeekSec;
+        if (!pendingSec || audioEl.currentTime >= pendingSec - 0.75) {
+          unmuteAfterSeek();
         }
       });
       audioEl.addEventListener('timeupdate', () => {
@@ -5508,9 +5878,7 @@ function bindWordPauseToHtml5Audio(audioEl) {
           }
         }
         if (audioEl.dataset.rpSeekMuted === 'true') {
-          audioEl.muted = false;
-          delete audioEl.dataset.rpSeekMuted;
-          delete audioEl.dataset.pendingWordRangeSeekSec;
+          unmuteAfterSeek();
         }
 
         // Path A: Exact unified passage-to-audio timestamp stop (supports multi-track & cropped ranges!)
@@ -5530,6 +5898,7 @@ function bindWordPauseToHtml5Audio(audioEl) {
           if (curTrackIdx === stopIdx && cur >= st.stopAtSec) {
             st.wordsElapsed = spanWords;
             st.pausedAtLimit = true;
+            audioEl.dataset.rpUserPaused = 'true';
             try { audioEl.pause(); } catch (e) {}
             const nextStep = st.targetWords > 0 ? st.targetWords : spanWords;
             const hasMore = total > 0 && st.toWord > 0 && st.toWord < total;
@@ -5564,9 +5933,10 @@ function bindWordPauseToHtml5Audio(audioEl) {
           st.lastAudioTime = cur;
           return;
         }
-        const dt = cur - st.lastAudioTime;
+        const rawDt = cur - st.lastAudioTime;
         st.lastAudioTime = cur;
-        if (dt <= 0 || dt > 3.0) return;
+        if (rawDt <= 0) return;
+        const dt = Math.min(2.5, rawDt);
         const rate = Math.max(0.25, Number(audioEl.playbackRate || 1));
         const realDt = dt / rate;
         const activeWpm = Math.max(40, Math.min(250, Number(currentDictationWpm || 80)));
@@ -5574,6 +5944,7 @@ function bindWordPauseToHtml5Audio(audioEl) {
         if (st.wordsElapsed >= st.targetWords) {
           st.wordsElapsed = 0;
           st.pausedAtLimit = true;
+          audioEl.dataset.rpUserPaused = 'true';
           try { audioEl.pause(); } catch (e) {}
           const statusBadge = document.getElementById('stenoshala-audio-verify-status');
           if (statusBadge) {
@@ -5661,7 +6032,8 @@ window.isStenoshalaDictationCurrentlyPlaying = function() {
       const dictAudio = document.getElementById('stenoshala-dictation-audio');
       const ytIframe = document.getElementById('stenoshala-youtube-audio');
       const html5Playing = Boolean(dictAudio && !dictAudio.paused && !dictAudio.ended);
-      const ttsPlaying = Boolean('speechSynthesis' in window && window.speechSynthesis.speaking && !window.speechSynthesis.paused);
+      const ttsQueueActive = Boolean(window.__rpTtsQueueState && window.__rpTtsQueueState.active && !window.__rpTtsQueueState.paused);
+      const ttsPlaying = Boolean(ttsQueueActive || ('speechSynthesis' in window && window.speechSynthesis.speaking && !window.speechSynthesis.paused));
       const ytPlaying = Boolean(ytIframe && window.__rpYtDictationPlaying);
       return html5Playing || ttsPlaying || ytPlaying;
     };
@@ -5823,7 +6195,8 @@ window.updateDictationClipDurationDisplay = function(audioElArg) {
 
       const voiceMode = document.getElementById('tts-voice-mode-select')?.value || 'cloud_url';
       const usingTtsFallback = Boolean(audioEl && audioEl.dataset.useTtsFallback === 'true');
-      const isTtsActive = Boolean(('speechSynthesis' in window) && (window.speechSynthesis.speaking || voiceMode === 'human' || voiceMode === 'computer' || usingTtsFallback));
+      const ttsQueueActive = Boolean(window.__rpTtsQueueState && window.__rpTtsQueueState.active);
+      const isTtsActive = Boolean(ttsQueueActive || (('speechSynthesis' in window) && (window.speechSynthesis.speaking || voiceMode === 'human' || voiceMode === 'computer' || usingTtsFallback)));
       const vp = window.__rpDictationVirtualProgress;
       const nowMs = Date.now();
       const dtSec = vp.lastTickMs > 0 ? Math.min(1.0, Math.max(0, (nowMs - vp.lastTickMs) / 1000)) : 0;
@@ -5850,8 +6223,8 @@ window.updateDictationClipDurationDisplay = function(audioElArg) {
       if (isTtsActive && (!audioEl || audioEl.paused || usingTtsFallback)) {
         vp.mode = 'tts';
         vp.totalSec = estimatedTotalSec;
-        const ttsSpeaking = Boolean('speechSynthesis' in window && window.speechSynthesis.speaking);
-        const ttsPaused = Boolean('speechSynthesis' in window && window.speechSynthesis.paused);
+        const ttsPaused = Boolean((window.__rpTtsQueueState && window.__rpTtsQueueState.paused) || ('speechSynthesis' in window && window.speechSynthesis.paused));
+        const ttsSpeaking = Boolean((ttsQueueActive && !ttsPaused) || ('speechSynthesis' in window && window.speechSynthesis.speaking && !ttsPaused));
         if (ttsSpeaking && !ttsPaused) {
           vp.elapsedSec = Math.min(vp.totalSec, (vp.elapsedSec || 0) + dtSec);
           playerStateLabel = 'Playing';
@@ -6044,6 +6417,18 @@ window.seekDictationTrimmedTimeBar = function(sliderVal) {
         ? Math.min(activeSeg.rawEndSec - 0.1, Math.max(activeSeg.rawStartSec, target.absSec))
         : Math.max(activeSeg ? activeSeg.rawStartSec : 0, target.absSec);
 
+      const voiceModeNow = document.getElementById('tts-voice-mode-select')?.value || 'cloud_url';
+      const isTtsScrub = Boolean(
+        voiceModeNow === 'human' ||
+        voiceModeNow === 'computer' ||
+        (audioEl && audioEl.dataset.useTtsFallback === 'true') ||
+        (window.__rpTtsQueueState && window.__rpTtsQueueState.active)
+      );
+      if (isTtsScrub && typeof window._seekChunkedTtsToFraction === 'function') {
+        window._seekChunkedTtsToFraction(frac);
+        window.updateDictationClipDurationDisplay();
+        return;
+      }
       if (audioEl && !audioEl.dataset.useTtsFallback) {
         try { audioEl.currentTime = clampedAbs; } catch (_e) {}
         if (window.__rpDictationVirtualProgress) {
@@ -6490,9 +6875,11 @@ window.playDictationWordRange = function(advanceToNextChunk = false) {
             }
             applySeek();
             const unmuteSafe = () => {
-              if (audioEl.dataset.rpSeekMuted === 'true') {
+              if (audioEl.dataset.rpSeekMuted === 'true' || audioEl.dataset.rpClipSeekMuted === 'true') {
                 audioEl.muted = false;
                 delete audioEl.dataset.rpSeekMuted;
+                delete audioEl.dataset.rpClipSeekMuted;
+                delete audioEl.dataset.rpPrevMuted;
               }
             };
             setTimeout(() => {
@@ -6500,7 +6887,12 @@ window.playDictationWordRange = function(advanceToNextChunk = false) {
             }, 1350);
 
             const statusBadge = document.getElementById('stenoshala-audio-verify-status');
+            audioEl.dataset.rpUserPaused = 'false';
+            audioEl.dataset.rpSessionStarted = 'true';
             audioEl.dataset.skipNextAutoBeep = 'true';
+            if (window.isAudioSpeedSyncedWithWpm !== false) {
+              setAudioSpeed((currentDictationWpm || 80) / Math.max(40, window.detectedSourceAudioBaseWpm || 80), null, currentDictationWpm || 80);
+            }
             audioEl.play().then(() => {
               if (myPlayToken !== window.__rpAudioPlaybackToken) {
                 unmuteSafe();
@@ -6669,62 +7061,33 @@ window.playDictationWordRange = function(advanceToNextChunk = false) {
           showToast('Audio playback not supported in this browser.');
           return;
         }
-        try { window.speechSynthesis.cancel(); } catch (_c) {}
         const sliceTextStr = sliceWords.join(' ');
-        const utter = new SpeechSynthesisUtterance(sliceTextStr);
-        const hasDevanagari = /[\u0900-\u097F]/.test(sliceTextStr);
-        utter.lang = hasDevanagari ? 'hi-IN' : 'en-IN';
-        const wpm = Math.max(40, Math.min(220, Number(currentDictationWpm || 80)));
-        utter.rate = Math.max(0.5, Math.min(2.0, wpm / 120));
-        const vp = window.__rpDictationVirtualProgress;
-        const estSec = Math.max(4, (sliceWords.length / wpm) * 60);
-        if (vp) {
-          vp.mode = 'tts';
-          vp.elapsedSec = 0;
-          vp.totalSec = estSec;
-          vp.lastTickMs = Date.now();
-        }
-        utter.onboundary = (ev) => {
-          if (ev && typeof ev.charIndex === 'number' && sliceTextStr.length > 0 && vp) {
-            const ratio = Math.max(0, Math.min(1, ev.charIndex / sliceTextStr.length));
-            vp.elapsedSec = ratio * (vp.totalSec || estSec);
-            vp.lastTickMs = Date.now();
-            window.updateDictationClipDurationDisplay();
-          }
-        };
-        utter.onstart = () => {
-          if (vp) vp.lastTickMs = Date.now();
-          window.ensureDictationProgressTicker();
-          window.updateDictationClipDurationDisplay();
-          const statusBadge = document.getElementById('stenoshala-audio-verify-status');
-          if (statusBadge) {
-            statusBadge.style.color = '#16a34a';
-            statusBadge.innerHTML = `<i class="fa-solid fa-volume-high"></i> Speaking (${wpm} WPM)`;
-          }
-        };
-        utter.onend = () => {
-          st.pausedAtLimit = isPartialRange;
-          if (vp) vp.elapsedSec = vp.totalSec || estSec;
-          window.updateDictationClipDurationDisplay();
-          const hasMore = toW < total;
-          const nextFrom = hasMore ? toW + 1 : 1;
-          const nextTo = hasMore ? Math.min(total, nextFrom + Math.max(1, st.targetWords || sliceWords.length) - 1) : toW;
-          updateDictationWordPauseStatusUI(
-            hasMore ? `⏸ Paused at Word ${toW} — click Play for ${nextFrom}–${nextTo}` : `✅ Finished Words ${fromW}–${toW}`,
-            true
-          );
-          if (typeof window.syncStenoshalaPlayPauseButtonUI === 'function') window.syncStenoshalaPlayPauseButtonUI(false);
-          if (!isLiveModeNow) {
-            showToast(hasMore
-              ? `⏸️ Auto-paused at Word ${toW}. Click Play for ${nextFrom}–${nextTo}.`
-              : `✅ Finished speaking Words ${fromW} to ${toW}.`);
-          }
-        };
+        const wpm = Math.max(40, Math.min(250, Number(currentDictationWpm || 80)));
+        const hasMore = toW < total;
+        const nextFrom = hasMore ? toW + 1 : 1;
+        const nextTo = hasMore ? Math.min(total, nextFrom + Math.max(1, st.targetWords || sliceWords.length) - 1) : toW;
         updateDictationWordPauseStatusUI(`Speaking Words ${fromW}–${toW} (${sliceWords.length}w)`);
-        window.ensureDictationProgressTicker();
-        window.speechSynthesis.speak(utter);
-        window.updateDictationClipDurationDisplay();
         if (!isLiveModeNow) showToast(`🔊 Playing Words ${fromW} to ${toW} (${sliceWords.length} words).`);
+        _speakPassageInSafeChunks(sliceTextStr, {
+          voiceMode: voiceMode === 'computer' ? 'computer' : 'human',
+          baseWpm: wpm,
+          fromWord: fromW,
+          toWord: toW,
+          totalMasterWords: total,
+          isRangeChunk: true,
+          onRangeComplete: () => {
+            st.pausedAtLimit = isPartialRange;
+            updateDictationWordPauseStatusUI(
+              hasMore ? `⏸ Paused at Word ${toW} — click Play for ${nextFrom}–${nextTo}` : `✅ Finished Words ${fromW}–${toW}`,
+              true
+            );
+            if (!isLiveModeNow) {
+              showToast(hasMore
+                ? `⏸️ Auto-paused at Word ${toW}. Click Play for ${nextFrom}–${nextTo}.`
+                : `✅ Finished speaking Words ${fromW} to ${toW}.`);
+            }
+          }
+        });
       }
     };
 
@@ -7098,6 +7461,8 @@ export function playOrVerifyStenoshalaDictationAudio(action = 'play', options = 
 
       if (action === 'stop') {
         window.__rpAudioPlaybackToken = (window.__rpAudioPlaybackToken || 0) + 1;
+        window.__rpTtsSessionToken = (window.__rpTtsSessionToken || 0) + 1;
+        if (window.__rpTtsQueueState) window.__rpTtsQueueState.active = false;
         cancelPreAudioStartAutoBeep();
         stopWordPauseYouTubeTimer();
         window.__rpYtDictationPlaying = false;
@@ -7108,6 +7473,10 @@ export function playOrVerifyStenoshalaDictationAudio(action = 'play', options = 
         const stopTargetOffset = (window.__rpWordPauseState && window.__rpWordPauseState.startRelSec !== undefined && window.__rpWordPauseState.startRelSec !== null)
           ? Number(window.__rpWordPauseState.startRelSec)
           : 0;
+        if (dictAudio) {
+          dictAudio.dataset.rpUserPaused = 'true';
+          delete dictAudio.dataset.rpSessionStarted;
+        }
         if (Array.isArray(window.activeDictationTrackQueue) && window.activeDictationTrackQueue.length > 1 && Number(window.activeDictationTrackIndex || 0) !== stopTargetIdx && typeof window.switchDictationMergedTrack === 'function') {
           window.switchDictationMergedTrack(stopTargetIdx, false, stopTargetOffset, { preserveWordState: true });
         } else if (dictAudio) {
@@ -7147,6 +7516,7 @@ export function playOrVerifyStenoshalaDictationAudio(action = 'play', options = 
         stopWordPauseYouTubeTimer();
         window.__rpYtDictationPlaying = false;
         if (dictAudio) {
+          dictAudio.dataset.rpUserPaused = 'true';
           try { dictAudio.pause(); } catch (_p) {}
         }
         if (ytIframe) {
@@ -7154,6 +7524,9 @@ export function playOrVerifyStenoshalaDictationAudio(action = 'play', options = 
         }
         if ('speechSynthesis' in window && window.speechSynthesis.speaking && !window.speechSynthesis.paused) {
           try { window.speechSynthesis.pause(); } catch (_sp) {}
+        }
+        if (window.__rpTtsQueueState && window.__rpTtsQueueState.active) {
+          window.__rpTtsQueueState.paused = true;
         }
         if (typeof window.syncStenoshalaPlayPauseButtonUI === 'function') window.syncStenoshalaPlayPauseButtonUI(false);
         if (statusBadge) {
@@ -7173,7 +7546,10 @@ export function playOrVerifyStenoshalaDictationAudio(action = 'play', options = 
           return;
         }
         const html5Playing = Boolean(dictAudio && !dictAudio.paused && !dictAudio.ended);
-        const ttsPlaying = Boolean('speechSynthesis' in window && window.speechSynthesis.speaking && !window.speechSynthesis.paused);
+        const ttsPlaying = Boolean(
+          (window.__rpTtsQueueState && window.__rpTtsQueueState.active && !window.__rpTtsQueueState.paused) ||
+          ('speechSynthesis' in window && window.speechSynthesis.speaking && !window.speechSynthesis.paused)
+        );
         const ytPlaying = Boolean(ytIframe && window.__rpYtDictationPlaying);
         if (html5Playing || ttsPlaying || ytPlaying) {
           if (statusBadge) {
@@ -7185,6 +7561,15 @@ export function playOrVerifyStenoshalaDictationAudio(action = 'play', options = 
       }
 
       const myPlayToken = (window.__rpAudioPlaybackToken = (window.__rpAudioPlaybackToken || 0) + 1);
+
+      // Reset pausedAtLimit when audio has no passage text and user presses Play/Replay manually
+      if ((action === 'play' || action === 'replay') && !fromWordEngine && window.__rpWordPauseState && window.__rpWordPauseState.pausedAtLimit) {
+        const wCheck = _getWordControlBounds();
+        if (wCheck.total === 0) {
+          window.__rpWordPauseState.pausedAtLimit = false;
+          window.__rpWordPauseState.wordsElapsed = 0;
+        }
+      }
 
       // Unified Word Range / Auto-Pause integration:
       // Route BOTH Play and Replay cleanly through playDictationWordRange when a word range is active (never start at 00:00!)
@@ -7204,7 +7589,7 @@ export function playOrVerifyStenoshalaDictationAudio(action = 'play', options = 
           const isWithinActiveTracks = curTrackIdxNow >= stStartIdx && curTrackIdxNow <= stStopIdx;
           const pastTrackMin = curTrackIdxNow > stStartIdx || (dictAudio && dictAudio.currentTime > (wpSt.startAtSec || 0) + 0.5);
           const beforeTrackMax = wpSt.stopAtSec !== null && (curTrackIdxNow < stStopIdx || (dictAudio && dictAudio.currentTime < wpSt.stopAtSec - 0.5));
-          const isMidPauseResume = Boolean(
+          const isHtml5MidResume = Boolean(
             action === 'play' &&
             isSameRangeBound &&
             !wpSt.pausedAtLimit &&
@@ -7214,9 +7599,34 @@ export function playOrVerifyStenoshalaDictationAudio(action = 'play', options = 
             pastTrackMin &&
             beforeTrackMax
           );
-          if (!isMidPauseResume) {
+          const isTtsMidResume = Boolean(
+            action === 'play' &&
+            isSameRangeBound &&
+            !wpSt.pausedAtLimit &&
+            (voiceMode === 'human' || voiceMode === 'computer' || (dictAudio && dictAudio.dataset.useTtsFallback === 'true')) &&
+            window.__rpTtsQueueState &&
+            window.__rpTtsQueueState.active &&
+            window.__rpTtsQueueState.paused
+          );
+          const isYtMidResume = Boolean(
+            action === 'play' &&
+            isSameRangeBound &&
+            !wpSt.pausedAtLimit &&
+            ytIframe &&
+            !window.__rpYtDictationPlaying &&
+            window.__rpDictationVirtualProgress &&
+            (window.__rpDictationVirtualProgress.elapsedSec || 0) > 0.5
+          );
+          if (isTtsMidResume) {
+            window.__rpTtsQueueState.paused = false;
+            try { window.speechSynthesis.resume(); } catch (_tr) {}
+            if (typeof window._resumeChunkedTtsNextIfIdle === 'function') window._resumeChunkedTtsNextIfIdle();
+            window.ensureDictationProgressTicker();
+            if (typeof window.syncStenoshalaPlayPauseButtonUI === 'function') window.syncStenoshalaPlayPauseButtonUI(true);
+            return;
+          }
+          if (!isHtml5MidResume && !isYtMidResume) {
             const shouldAdvance = action === 'play' && Boolean(window.__rpWordPauseState.pausedAtLimit);
-            // Pre-load metadata during countdown so seek lands instantly without starting at 00:00
             if (dictAudio && dictAudio.readyState === 0 && (dictAudio.src || dictAudio.querySelector('source'))) {
               try { dictAudio.load(); } catch (_loadErr) {}
             }
@@ -7236,8 +7646,10 @@ export function playOrVerifyStenoshalaDictationAudio(action = 'play', options = 
 
       // If Human or Computer Voice (TTS) is selected in the unified Voice Source selector, route directly to TTS
       if (voiceMode === 'human' || voiceMode === 'computer') {
-        if (action === 'play' && 'speechSynthesis' in window && window.speechSynthesis.paused) {
+        if (action === 'play' && (('speechSynthesis' in window && window.speechSynthesis.paused) || (window.__rpTtsQueueState && window.__rpTtsQueueState.active && window.__rpTtsQueueState.paused))) {
+          if (window.__rpTtsQueueState) window.__rpTtsQueueState.paused = false;
           try { window.speechSynthesis.resume(); } catch (_sr) {}
+          if (typeof window._resumeChunkedTtsNextIfIdle === 'function') window._resumeChunkedTtsNextIfIdle();
           window.ensureDictationProgressTicker();
           if (typeof window.syncStenoshalaPlayPauseButtonUI === 'function') window.syncStenoshalaPlayPauseButtonUI(true);
           if (statusBadge) {
@@ -7269,6 +7681,7 @@ export function playOrVerifyStenoshalaDictationAudio(action = 'play', options = 
       if (!skipAutoBeep && (action === 'play' || action === 'replay')) {
         if (action === 'replay') {
           stopOtherDictationSources('none');
+          if (dictAudio) delete dictAudio.dataset.rpSessionStarted;
         }
         playPreAudioStartAutoBeep(() => {
           if (myPlayToken !== window.__rpAudioPlaybackToken) return;
@@ -7280,6 +7693,10 @@ export function playOrVerifyStenoshalaDictationAudio(action = 'play', options = 
       window.ensureDictationProgressTicker();
 
       if (action === 'replay') {
+        if (dictAudio) {
+          delete dictAudio.dataset.rpSessionStarted;
+          dictAudio.dataset.rpUserPaused = 'false';
+        }
         if (Array.isArray(window.activeDictationTrackQueue) && window.activeDictationTrackQueue.length > 1 && Number(window.activeDictationTrackIndex || 0) > 0 && typeof window.switchDictationMergedTrack === 'function') {
           if (window.__rpWordPauseState) {
             window.__rpWordPauseState.wordsElapsed = 0;
@@ -7413,6 +7830,8 @@ export function playOrVerifyStenoshalaDictationAudio(action = 'play', options = 
               }
             }
           } catch (e) {}
+          dictAudio.dataset.rpUserPaused = 'false';
+          dictAudio.dataset.rpSessionStarted = 'true';
           dictAudio.dataset.skipNextAutoBeep = 'true';
           dictAudio.play().then(() => {
             if (myPlayToken !== window.__rpAudioPlaybackToken) {
@@ -7446,13 +7865,14 @@ export function playOrVerifyStenoshalaDictationAudio(action = 'play', options = 
         }
       }
 
-      if ('speechSynthesis' in window && window.speechSynthesis.paused) {
+      if ('speechSynthesis' in window && (window.speechSynthesis.paused || (window.__rpTtsQueueState && window.__rpTtsQueueState.active && window.__rpTtsQueueState.paused))) {
         stopOtherDictationSources('tts');
         if (window.__rpWordPauseState) {
-          window.__rpWordPauseState.ttsWordsSpoken = 0;
           window.__rpWordPauseState.pausedAtLimit = false;
         }
+        if (window.__rpTtsQueueState) window.__rpTtsQueueState.paused = false;
         try { window.speechSynthesis.resume(); } catch (_sr) {}
+        if (typeof window._resumeChunkedTtsNextIfIdle === 'function') window._resumeChunkedTtsNextIfIdle();
         if (typeof window.syncStenoshalaPlayPauseButtonUI === 'function') window.syncStenoshalaPlayPauseButtonUI(true);
         if (statusBadge) {
           statusBadge.style.color = '#16a34a';
@@ -7476,8 +7896,9 @@ if (!window.__stenoshalaNativeAudioAutoBeepBound) {
         if (!target || target.id !== 'stenoshala-dictation-audio') return;
         stopOtherDictationSources('html5');
         bindWordPauseToHtml5Audio(target);
-        if (target.dataset.skipNextAutoBeep === 'true') {
+        if (target.dataset.skipNextAutoBeep === 'true' || target.dataset.rpSessionStarted === 'true' || (target.currentTime || 0) > 0.75) {
           delete target.dataset.skipNextAutoBeep;
+          target.dataset.rpSessionStarted = 'true';
           return;
         }
         if (target.dataset.autoBeepInProgress === 'true' || window.__rpPreBeepInProgress) {
@@ -7488,6 +7909,7 @@ if (!window.__stenoshalaNativeAudioAutoBeepBound) {
         try { target.pause(); } catch (e) {}
         playPreAudioStartAutoBeep(() => {
           delete target.dataset.autoBeepInProgress;
+          target.dataset.rpSessionStarted = 'true';
           target.dataset.skipNextAutoBeep = 'true';
           target.play().catch(() => {});
         });
@@ -7496,20 +7918,35 @@ if (!window.__stenoshalaNativeAudioAutoBeepBound) {
 
 window.customUserDictationVoiceUrl = '';
 
-export async function tryLoadDriveAudioIntoElement(rawUrl, audioElementId) {
+export async function tryLoadDriveAudioIntoElement(rawUrl, audioElementId, opts = {}) {
       const clean = String(rawUrl || '').trim();
       const match = clean.match(/\/d\/([a-zA-Z0-9_-]+)/) || clean.match(/[?&]id=([a-zA-Z0-9_-]+)/);
       if (!match || !match[1]) return false;
       const fileId = match[1];
+      const forceOnError = Boolean(opts && opts.forceReplaceOnError);
+      window.__rpDriveFallbackCache = window.__rpDriveFallbackCache || {};
       try {
-        const res = await apiCall('getDriveFileBase64', { fileId }, true);
-        if (res && res.success && res.dataUrl) {
+        let dataUrl = window.__rpDriveFallbackCache[clean] || window.__rpDriveFallbackCache[fileId] || '';
+        if (!dataUrl) {
+          const res = await apiCall('getDriveFileBase64', { fileId }, true);
+          if (res && res.success && res.dataUrl) {
+            dataUrl = res.dataUrl;
+            window.__rpDriveFallbackCache[clean] = dataUrl;
+            window.__rpDriveFallbackCache[fileId] = dataUrl;
+          }
+        }
+        if (dataUrl) {
           const audioEl = document.getElementById(audioElementId);
           if (audioEl) {
-            const wasPlaying = (!audioEl.paused && !audioEl.ended) || audioEl.dataset.rpAutoPlayWhenReady === 'true';
+            // Never reload or interrupt an already-playing / buffered stream unless explicitly recovering from error!
+            const alreadyActive = (!audioEl.paused && !audioEl.ended) || audioEl.readyState >= 2 || (audioEl.currentTime || 0) > 0.25 || audioEl.dataset.rpSessionStarted === 'true';
+            if (!forceOnError && alreadyActive) {
+              return true;
+            }
+            const wasPlaying = (!audioEl.paused && !audioEl.ended) || audioEl.dataset.rpAutoPlayWhenReady === 'true' || forceOnError;
             delete audioEl.dataset.rpAutoPlayWhenReady;
             const prevTime = audioEl.currentTime || 0;
-            audioEl.src = res.dataUrl;
+            audioEl.src = dataUrl;
             delete audioEl.dataset.useTtsFallback;
             const restoreSeek = () => {
               const curIdxNow = Number(window.activeDictationTrackIndex || 0);
@@ -7659,6 +8096,7 @@ export function configureActiveTestModalChrome(mode) {
       const timerWrap = document.getElementById('test-timer-pill-wrap');
       const inlineWords = document.getElementById('test-header-inline-words');
       const toolsToggleBtn = document.getElementById('test-tools-drawer-toggle-btn');
+      const headerFsBtn = document.getElementById('test-header-fullscreen-btn');
       const statusBar = document.getElementById('live-typing-status-bar');
       const footerBar = document.getElementById('active-test-footer-bar');
       const hallSoundStatusWrap = document.getElementById('live-status-hall-sound-wrap');
@@ -7674,16 +8112,36 @@ export function configureActiveTestModalChrome(mode) {
       }
 
       const layoutToggleBtn = document.getElementById('test-split-layout-toggle-btn');
+      const splitRatioWrap = document.getElementById('test-split-ratio-wrap');
+      const availWrap = document.getElementById('live-stat-available-wrap');
+      const allowSplitControls = isSplitTypingMode || isPitmanMode;
+
+      if (typeof window.pushActiveExamHistoryGuard === 'function') {
+        window.pushActiveExamHistoryGuard();
+      }
 
       if (isDictationRoom) {
-        // Step 1 Dictation Room: ultra-slim header with title + single Exit button (footer hidden)
+        // Step 1 Dictation Room: clean header with title + direct Fullscreen button + Exit button (no Tools button/drawer)
         document.body.classList.remove('reading-time-fullscreen-lock');
         if (zoomWrap) zoomWrap.style.display = 'none';
         if (timerWrap) timerWrap.style.display = 'none';
         if (inlineWords) inlineWords.style.display = 'none';
         if (toolsToggleBtn) toolsToggleBtn.style.display = 'none';
+        if (headerFsBtn) headerFsBtn.style.display = 'inline-flex';
         if (layoutToggleBtn) layoutToggleBtn.style.display = 'none';
-        if (statusBar) statusBar.style.display = 'none';
+        if (splitRatioWrap) splitRatioWrap.style.display = 'none';
+        if (availWrap) availWrap.style.display = 'none';
+        const wordsStatWrap = document.getElementById('live-stat-words-wrap');
+        const strokesStatWrap = document.getElementById('live-stat-strokes-wrap');
+        const bsStatWrap = document.getElementById('live-stat-bs-wrap');
+        if (wordsStatWrap) wordsStatWrap.style.display = 'none';
+        if (strokesStatWrap) strokesStatWrap.style.display = 'none';
+        if (bsStatWrap) bsStatWrap.style.display = 'none';
+        if (typeof window.toggleActiveTestToolsBar === 'function') {
+          window.toggleActiveTestToolsBar(false);
+        } else if (statusBar) {
+          statusBar.style.display = 'none';
+        }
         if (footerBar) footerBar.style.display = 'none';
         if (readingBanner) {
           readingBanner.classList.add('hidden');
@@ -7693,23 +8151,32 @@ export function configureActiveTestModalChrome(mode) {
         if (exitBtn) exitBtn.style.display = 'inline-flex';
       } else {
         // Active Transcription / Pitman / Typing / Learning Test Started:
-        // Hide top-header Exit so Submit, Pause & Exit appear ONLY once in the unified bottom bar
+        // Keep available words/strokes, typed words, layout controls & Exit Fullscreen cleanly inside the collapsible Tools bar
         if (zoomWrap) zoomWrap.style.display = (isDictationRoom || isSplitTypingMode) ? 'none' : 'inline-flex';
         if (exitBtn) exitBtn.style.display = 'none';
+        if (headerFsBtn) headerFsBtn.style.display = 'none';
         if (footerPauseBtn) {
           footerPauseBtn.innerHTML = portalState.isTestPaused
             ? '<i class="fa-solid fa-play"></i> Resume'
             : '<i class="fa-solid fa-pause"></i> Pause';
         }
+        const wordsStatWrap = document.getElementById('live-stat-words-wrap');
+        const strokesStatWrap = document.getElementById('live-stat-strokes-wrap');
+        const bsStatWrap = document.getElementById('live-stat-bs-wrap');
+        if (availWrap) availWrap.style.display = 'inline-flex';
+        if (wordsStatWrap) wordsStatWrap.style.display = 'inline';
+        if (strokesStatWrap) strokesStatWrap.style.display = 'inline';
+        if (bsStatWrap) bsStatWrap.style.display = 'inline';
         if (timerWrap) timerWrap.style.display = 'inline-flex';
-        if (inlineWords) inlineWords.style.display = 'inline-flex';
+        if (inlineWords) inlineWords.style.display = 'none';
         if (toolsToggleBtn) toolsToggleBtn.style.display = 'inline-flex';
-        if (layoutToggleBtn) layoutToggleBtn.style.display = isSplitTypingMode ? 'inline-flex' : 'none';
+        if (layoutToggleBtn) layoutToggleBtn.style.display = allowSplitControls ? 'inline-flex' : 'none';
+        if (splitRatioWrap) splitRatioWrap.style.display = allowSplitControls ? 'inline-flex' : 'none';
         if (footerBar) footerBar.style.display = 'flex';
         if (typeof window.toggleActiveTestToolsBar === 'function') {
-          window.toggleActiveTestToolsBar(!isCompactStartMode);
+          window.toggleActiveTestToolsBar(false);
         } else if (statusBar) {
-          statusBar.style.display = isCompactStartMode ? 'none' : 'flex';
+          statusBar.style.display = 'none';
         }
         if (hallSoundStatusWrap) {
           hallSoundStatusWrap.style.display = 'inline-flex';
@@ -7726,6 +8193,12 @@ export function configureActiveTestModalChrome(mode) {
           const curPct = Number(window.examHallNoiseVolumePct || 45);
           statusVolSel.value = curPct <= 35 ? '30' : (curPct >= 80 ? '95' : '60');
         }
+      }
+      if (typeof window.setActiveExamSplitRatio === 'function') {
+        window.setActiveExamSplitRatio(50);
+      }
+      if (typeof window.refreshActiveTestAvailableTotals === 'function') {
+        window.refreshActiveTestAvailableTotals();
       }
     }
 
@@ -7849,12 +8322,25 @@ export function openLearningStudioPracticeScreen() {
         practiceScreen.scrollTop = 0;
       }
       document.body.classList.add('rp-learning-practice-active');
+      if (typeof window.syncVisualViewportMetrics === 'function') {
+        try { window.syncVisualViewportMetrics(); } catch (_vvErr) {}
+      }
       if (typeof enterImmersiveFullscreenLock === 'function') enterImmersiveFullscreenLock('learning-practice');
       if (typeof window.pushActiveExamHistoryGuard === 'function') window.pushActiveExamHistoryGuard();
+      if (typeof window.refreshLearningStudioAvailableTotals === 'function') window.refreshLearningStudioAvailableTotals();
+      window.__lastLearningKeystrokeTs = 0;
       renderLearningKeyboard();
       updateLearningStudioCompleteRules();
       const input = document.getElementById('learning-user-input');
-      if (input) setTimeout(() => input.focus(), 60);
+      if (input) {
+        setTimeout(() => {
+          try {
+            input.focus({ preventScroll: true });
+          } catch (_fErr) {
+            try { input.focus(); } catch (_f2) {}
+          }
+        }, 90);
+      }
     }
 
 export function openLearningStudioSetupScreen() {
@@ -7868,12 +8354,6 @@ export function openLearningStudioSetupScreen() {
       if (typeof exitImmersiveFullscreenLock === 'function') exitImmersiveFullscreenLock('learning-practice');
       if (typeof window.exitExamNativeFullscreen === 'function') window.exitExamNativeFullscreen();
       if (setupScreen) setupScreen.style.display = 'flex';
-    }
-
-export function toggleLearningPracticeFullscreen() {
-      if (typeof window.togglePortalFullscreen === 'function') {
-        window.togglePortalFullscreen();
-      }
     }
 
 export function applyCustomTextToLearningStudio() {
@@ -8002,8 +8482,12 @@ export async function submitLearningStudioPracticeResult() {
       } catch (e) {}
     }
 
-export function startAudioDictationTestById(id, overrideItemObj = null) {
+export function startAudioDictationTestById(id, overrideItemObj = null, isLiveLaunch = false) {
       if (typeof isActionBlockedByUnverifiedEmail === 'function' && isActionBlockedByUnverifiedEmail('starting an Audio Dictation Test')) return;
+      if (!isLiveLaunch) {
+        window.activeScheduledLiveTestObj = null;
+        window.activeScheduledLiveTestEndTime = null;
+      }
       const item = overrideItemObj || portalState.materialsData.find(m => String(m.ID || m.id) === String(id));
       if (!item) {
         showToast('Audio dictation exercise not found.');
@@ -8051,8 +8535,11 @@ export function startAudioDictationTestById(id, overrideItemObj = null) {
 
       const titleEl = document.getElementById('test-modal-title');
       if (titleEl) titleEl.innerText = `RP Skill Dictation Room: ${item.Title}`;
+      if (typeof window.showInstantPortalActionLoader === 'function') {
+        window.showInstantPortalActionLoader('Preparing Audio Dictation Studio…', item.Title || 'Shorthand Dictation Room', 1200);
+      }
 
-      // Configure top header for Step 1 Dictation Room: hide Focus Mode, + -, TIME LEFT: DICTATION, Submit, Status Bar & Reading Time until test is started
+      // Configure top header for Step 1 Dictation Room: clean header with direct Fullscreen & Exit only
       configureActiveTestModalChrome('dictation_room');
 
       window.currentActivePassageTitle = item.Title || 'Audio Dictation Passage';
@@ -8103,9 +8590,40 @@ export function startAudioDictationTestById(id, overrideItemObj = null) {
       const refStrokesCount = portalState.currentReferenceText.length;
 
       window.detectedSourceAudioBaseWpm = detectBaseWpmFromAudioItem(item, 0);
-      const headerTargetSelect = document.getElementById('audio-tab-target-wpm-select');
-      if (headerTargetSelect && headerTargetSelect.value) {
-        currentDictationWpm = parseInt(headerTargetSelect.value, 10) || 80;
+      if (!isLiveLaunch) {
+        currentDictationWpm = window.detectedSourceAudioBaseWpm || 80;
+        if (portalState.variableSpeedIntervalId) {
+          clearInterval(portalState.variableSpeedIntervalId);
+          portalState.variableSpeedIntervalId = null;
+        }
+        window.isVariableSpeedDictationEnabled = false;
+        window.varSpeedFluctuationProfile = 'moderate_random';
+        window._activeSurgeWpmDelta = 0;
+        window.isMultiSpeakerDictationEnabled = false;
+        window.varSpeedSpeakerMode = false;
+        window.customPunctuationDictationMode = 'off';
+        if (window.__pyramidDrillState) {
+          window.__pyramidDrillState.active = false;
+        }
+        window.selectedAudioWordsCount = 0;
+        if (window.__rpWordPauseState) {
+          window.__rpWordPauseState.fromWord = 1;
+          window.__rpWordPauseState.toWord = refWordsCount || 0;
+          window.__rpWordPauseState.targetWords = 0;
+          window.__rpWordPauseState.startTrackIdx = 0;
+          window.__rpWordPauseState.stopTrackIdx = Math.max(0, (window.activeDictationTrackQueue?.length || 1) - 1);
+          window.__rpWordPauseState.startRelSec = 0;
+          window.__rpWordPauseState.stopRelSec = null;
+          window.__rpWordPauseState.startAtSec = null;
+          window.__rpWordPauseState.stopAtSec = null;
+          window.__rpWordPauseState.unifiedStartSec = 0;
+          window.__rpWordPauseState.unifiedStopSec = null;
+          window.__rpWordPauseState.totalUnifiedSec = null;
+          window.__rpWordPauseState.wordsElapsed = 0;
+          window.__rpWordPauseState.ttsWordsSpoken = 0;
+          window.__rpWordPauseState.lastAudioTime = null;
+          window.__rpWordPauseState.pausedAtLimit = false;
+        }
       }
       updateSyncAudioWpmUI();
 
@@ -8428,16 +8946,16 @@ export function startAudioDictationTestById(id, overrideItemObj = null) {
             </div>
           </div>
 
-          <!-- ROW 3: SHORTHAND NOTEBOOK PAD CAMERA CAPTURE & MENTOR/ADMIN UPLOAD -->
-          <div style="background: var(--surface); border: 1px solid var(--border); border-radius: 14px; padding: 16px 18px; display: flex; flex-direction: column; gap: 12px;">
+          <!-- ROW 3: SHORTHAND NOTEBOOK PAD CAMERA CAPTURE, DIGITAL SKETCH & ANNOTATION STUDIO -->
+          <div id="rp-dictation-shorthand-pad-card" style="background: var(--surface); border: 1.5px solid rgba(37,99,235,0.28); border-radius: 14px; padding: 16px 18px; display: flex; flex-direction: column; gap: 12px;">
             <div style="display: flex; justify-content: space-between; align-items: flex-start; flex-wrap: wrap; gap: 12px;">
               <div style="display: flex; align-items: flex-start; gap: 11px;">
-                <span style="width: 38px; height: 38px; border-radius: 10px; background: rgba(37,99,235,0.1); color: var(--primary); display: inline-flex; align-items: center; justify-content: center; font-size: 16px; flex-shrink: 0;">
-                  <i class="fa-solid fa-camera-retro"></i>
+                <span style="width: 38px; height: 38px; border-radius: 10px; background: rgba(37,99,235,0.12); color: var(--primary); display: inline-flex; align-items: center; justify-content: center; font-size: 16px; flex-shrink: 0;">
+                  <i class="fa-solid fa-pen-nib"></i>
                 </span>
                 <div>
-                  <div style="font-size: 13.5px; font-weight: 800; color: var(--secondary);">4. Shorthand Notebook Pad Photo Upload (For Monitor, Admin &amp; Superadmin Review)</div>
-                  <div style="font-size: 12px; color: var(--text-muted); margin-top: 2px;">Snap with your live camera or choose a photo from your device, then click <strong>Upload to Monitor &amp; Admin</strong>. Reviewers can inspect &amp; comment in Batch Hub and Admin Panel.</div>
+                  <div style="font-size: 13.5px; font-weight: 800; color: var(--secondary);">4. Shorthand Notebook Pad Photo (Saved With Your Test Result)</div>
+                  <div style="font-size: 12px; color: var(--text-muted); margin-top: 2px;">Snap your shorthand pad with camera or upload a notebook photo from your device. Your pad image will attach directly to this Audio / Live Test result.</div>
                 </div>
               </div>
               <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
@@ -8448,7 +8966,7 @@ export function startAudioDictationTestById(id, overrideItemObj = null) {
                   <i class="fa-solid fa-image"></i> Upload From Device
                   <input type="file" id="steno-pad-camera-input" accept="image/*" onchange="handleShorthandPadPhotoUpload(this)" style="display: none;">
                 </label>
-                <span id="shorthand-pad-upload-status" style="font-size: 11.5px; font-weight: 700; color: var(--text-muted);">${(window.__uploadedShorthandPadDataUrl || window.__uploadedShorthandPadPhotoDataUrl) ? 'Ready to upload' : 'No photo selected'}</span>
+                <span id="shorthand-pad-upload-status" style="font-size: 11.5px; font-weight: 700; color: var(--text-muted);">${(window.__uploadedShorthandPadDataUrl || window.__uploadedShorthandPadPhotoDataUrl) ? 'Ready to upload' : 'No pad selected yet'}</span>
               </div>
             </div>
 
@@ -8482,6 +9000,9 @@ export function startAudioDictationTestById(id, overrideItemObj = null) {
       const activeTestModalEl = document.getElementById('active-test-modal');
       if (activeTestModalEl) activeTestModalEl.style.display = 'flex';
       if (typeof enterImmersiveFullscreenLock === 'function') enterImmersiveFullscreenLock('dictation-room');
+      if (typeof window.hideInstantPortalActionLoader === 'function') {
+        requestAnimationFrame(() => setTimeout(() => window.hideInstantPortalActionLoader(), 140));
+      }
       window.resetLiveReadAloudChecker();
 
       if (mediaInfo.isDrive) {
@@ -8507,10 +9028,18 @@ export function startAudioDictationTestById(id, overrideItemObj = null) {
         window.__rpWordPauseState.fromWord = 1;
         window.__rpWordPauseState.toWord = refWordsCount || 0;
         window.__rpWordPauseState.targetWords = 0;
+        window.__rpWordPauseState.startTrackIdx = 0;
+        window.__rpWordPauseState.stopTrackIdx = Math.max(0, (window.activeDictationTrackQueue?.length || 1) - 1);
+        window.__rpWordPauseState.startRelSec = 0;
+        window.__rpWordPauseState.stopRelSec = null;
         window.__rpWordPauseState.startAtSec = null;
         window.__rpWordPauseState.stopAtSec = null;
+        window.__rpWordPauseState.unifiedStartSec = 0;
+        window.__rpWordPauseState.unifiedStopSec = null;
+        window.__rpWordPauseState.totalUnifiedSec = null;
         window.__rpWordPauseState.wordsElapsed = 0;
         window.__rpWordPauseState.ttsWordsSpoken = 0;
+        window.__rpWordPauseState.lastAudioTime = null;
         window.__rpWordPauseState.pausedAtLimit = false;
       }
 
@@ -8654,6 +9183,9 @@ export function startAudioDictationTestById(id, overrideItemObj = null) {
       const dictAudioEl = document.getElementById('stenoshala-dictation-audio');
       if (dictAudioEl) {
         bindWordPauseToHtml5Audio(dictAudioEl);
+        if (typeof window._attachAudioStallRecoveryWatchdog === 'function') {
+          window._attachAudioStallRecoveryWatchdog(dictAudioEl, effectiveInitialUrl);
+        }
         if (typeof window.bindHtml5MediaClipBounds === 'function') {
           window.bindHtml5MediaClipBounds(dictAudioEl, activeTrack.startSec, activeTrack.endSec, () => {
             if (Array.isArray(window.activeDictationTrackQueue) && window.activeDictationTrackIndex + 1 < window.activeDictationTrackQueue.length) {
@@ -8665,17 +9197,22 @@ export function startAudioDictationTestById(id, overrideItemObj = null) {
         }
         const onMetaOrDur = () => {
           if (dictAudioEl.duration && isFinite(dictAudioEl.duration) && dictAudioEl.duration > 0.5) {
-            if (!Array.isArray(window.__rpMergedTrackRawDurations)) window.__rpMergedTrackRawDurations = [];
-            window.__rpMergedTrackRawDurations[Number(window.activeDictationTrackIndex || 0)] = dictAudioEl.duration;
-            _syncWordPauseStateToUnifiedWindow();
-            const uniNow = _getUnifiedDictationQueueAndDurations(dictAudioEl);
-            const effDur = uniNow && uniNow.totalUnifiedSec > 8 ? uniNow.totalUnifiedSec : dictAudioEl.duration;
-            if (effDur > 8) {
-              window.detectedSourceAudioBaseWpm = detectBaseWpmFromAudioItem(item, effDur);
-              if (window.isAudioSpeedSyncedWithWpm !== false) {
-                setSyncedTargetWpmPace(currentDictationWpm || 80);
-              } else {
-                updateSyncAudioWpmUI();
+            const curDur = dictAudioEl.duration;
+            const prevHandled = Number(dictAudioEl._rpLastHandledDuration || 0);
+            if (Math.abs(curDur - prevHandled) > 0.35) {
+              dictAudioEl._rpLastHandledDuration = curDur;
+              if (!Array.isArray(window.__rpMergedTrackRawDurations)) window.__rpMergedTrackRawDurations = [];
+              window.__rpMergedTrackRawDurations[Number(window.activeDictationTrackIndex || 0)] = curDur;
+              _syncWordPauseStateToUnifiedWindow();
+              const uniNow = _getUnifiedDictationQueueAndDurations(dictAudioEl);
+              const effDur = uniNow && uniNow.totalUnifiedSec > 8 ? uniNow.totalUnifiedSec : curDur;
+              if (effDur > 8) {
+                window.detectedSourceAudioBaseWpm = detectBaseWpmFromAudioItem(item, effDur);
+                if (window.isAudioSpeedSyncedWithWpm !== false) {
+                  setSyncedTargetWpmPace(currentDictationWpm || 80);
+                } else {
+                  updateSyncAudioWpmUI();
+                }
               }
             }
           }
@@ -8685,12 +9222,15 @@ export function startAudioDictationTestById(id, overrideItemObj = null) {
         };
         dictAudioEl.addEventListener('loadedmetadata', onMetaOrDur);
         dictAudioEl.addEventListener('durationchange', onMetaOrDur);
-        dictAudioEl.addEventListener('canplay', onMetaOrDur);
         dictAudioEl.addEventListener('playing', () => {
           window.ensureDictationProgressTicker();
           window.updateDictationClipDurationDisplay(dictAudioEl);
           if (window.isVariableSpeedDictationEnabled && typeof window.applyCurrentWpmSurgeRate === 'function') {
             window.applyCurrentWpmSurgeRate(false);
+          } else if (window.isAudioSpeedSyncedWithWpm !== false) {
+            const curWpm = currentDictationWpm || 80;
+            const bWpm = window.detectedSourceAudioBaseWpm || 80;
+            setAudioSpeed(curWpm / bWpm, null, curWpm);
           }
         });
         dictAudioEl.addEventListener('timeupdate', () => {
@@ -8698,7 +9238,12 @@ export function startAudioDictationTestById(id, overrideItemObj = null) {
             window.updateDictationClipDurationDisplay(dictAudioEl);
           }
         });
-        dictAudioEl.addEventListener('error', () => {
+        dictAudioEl.addEventListener('error', async () => {
+          if (mediaInfo.isDrive && dictAudioEl.dataset.rpDriveTriedOnError !== 'true') {
+            dictAudioEl.dataset.rpDriveTriedOnError = 'true';
+            const recovered = await tryLoadDriveAudioIntoElement(effectiveInitialUrl, 'stenoshala-dictation-audio', { forceReplaceOnError: true });
+            if (recovered) return;
+          }
           const driveFb = document.getElementById('stenoshala-drive-mp3-fallback');
           if (driveFb) {
             driveFb.style.display = 'block';
@@ -8794,6 +9339,9 @@ window.switchDictationMergedTrack = function(nextIdx, autoPlayNow = true, seekOf
               el.dataset.pendingWordRangeSeekSec = String(effTrackStart);
             }
             bindWordPauseToHtml5Audio(el);
+            if (typeof window._attachAudioStallRecoveryWatchdog === 'function') {
+              window._attachAudioStallRecoveryWatchdog(el, tr.url);
+            }
             el.addEventListener('loadedmetadata', () => {
               if (isFinite(el.duration) && el.duration > 0.5) {
                 if (!Array.isArray(window.__rpMergedTrackRawDurations)) window.__rpMergedTrackRawDurations = [];
@@ -8811,6 +9359,17 @@ window.switchDictationMergedTrack = function(nextIdx, autoPlayNow = true, seekOf
             el.addEventListener('playing', () => {
               if (window.isVariableSpeedDictationEnabled && typeof window.applyCurrentWpmSurgeRate === 'function') {
                 window.applyCurrentWpmSurgeRate(false);
+              } else if (window.isAudioSpeedSyncedWithWpm !== false) {
+                const curWpm = currentDictationWpm || 80;
+                const bWpm = window.detectedSourceAudioBaseWpm || 80;
+                setAudioSpeed(curWpm / bWpm, null, curWpm);
+              }
+            });
+            el.addEventListener('error', async () => {
+              if (mediaInfo.isDrive && el.dataset.rpDriveTriedOnError !== 'true') {
+                el.dataset.rpDriveTriedOnError = 'true';
+                const recovered = await tryLoadDriveAudioIntoElement(tr.url, 'stenoshala-dictation-audio', { forceReplaceOnError: true });
+                if (recovered) return;
               }
             });
             if (typeof window.bindHtml5MediaClipBounds === 'function') {
@@ -8824,12 +9383,14 @@ window.switchDictationMergedTrack = function(nextIdx, autoPlayNow = true, seekOf
             }
             window.ensureDictationProgressTicker();
             if (window.isAudioSpeedSyncedWithWpm !== false) setSyncedTargetWpmPace(currentDictationWpm || 80);
-            if (autoPlayNow && (!mediaInfo.isDrive || tr._cachedDataUrl)) {
+            if (autoPlayNow) {
               if (effTrackStart > 0.2) {
                 el.dataset.rpPrevMuted = el.muted ? 'true' : 'false';
                 el.muted = true;
                 el.dataset.rpClipSeekMuted = 'true';
               }
+              el.dataset.rpUserPaused = 'false';
+              el.dataset.rpSessionStarted = 'true';
               el.dataset.skipNextAutoBeep = 'true';
               el.play().catch(() => {});
             }
@@ -8964,9 +9525,16 @@ export function loadAndPlayCloudMediaInSynthesizer(autoPlayNow = true, preferAdm
           const audioEl = document.getElementById('stenoshala-dictation-audio');
           if (audioEl) {
             bindWordPauseToHtml5Audio(audioEl);
+            if (typeof window._attachAudioStallRecoveryWatchdog === 'function') {
+              window._attachAudioStallRecoveryWatchdog(audioEl, rawUrl);
+            }
             audioEl.addEventListener('playing', () => {
               if (window.isVariableSpeedDictationEnabled && typeof window.applyCurrentWpmSurgeRate === 'function') {
                 window.applyCurrentWpmSurgeRate(false);
+              } else if (window.isAudioSpeedSyncedWithWpm !== false) {
+                const curWpm = currentDictationWpm || 80;
+                const bWpm = window.detectedSourceAudioBaseWpm || 80;
+                setAudioSpeed(curWpm / bWpm, null, curWpm);
               }
             });
             if (typeof window.bindHtml5MediaClipBounds === 'function') {
@@ -8980,7 +9548,10 @@ export function loadAndPlayCloudMediaInSynthesizer(autoPlayNow = true, preferAdm
             audioEl.addEventListener('durationchange', () => window.updateDictationClipDurationDisplay(audioEl));
             audioEl.addEventListener('timeupdate', () => window.updateDictationClipDurationDisplay(audioEl));
             audioEl.onerror = () => {
-              if (mediaInfo.isDrive) tryLoadDriveAudioIntoElement(rawUrl, 'stenoshala-dictation-audio');
+              if (mediaInfo.isDrive && audioEl.dataset.rpDriveTriedOnError !== 'true') {
+                audioEl.dataset.rpDriveTriedOnError = 'true';
+                tryLoadDriveAudioIntoElement(rawUrl, 'stenoshala-dictation-audio', { forceReplaceOnError: true });
+              }
             };
             window.ensureDictationProgressTicker();
             if (window.isAudioSpeedSyncedWithWpm !== false) {
@@ -8996,6 +9567,8 @@ export function loadAndPlayCloudMediaInSynthesizer(autoPlayNow = true, preferAdm
                   audioEl.muted = true;
                   audioEl.dataset.rpClipSeekMuted = 'true';
                 }
+                audioEl.dataset.rpUserPaused = 'false';
+                audioEl.dataset.rpSessionStarted = 'true';
                 audioEl.dataset.skipNextAutoBeep = 'true';
                 audioEl.play().catch(() => {});
               }
@@ -9034,6 +9607,330 @@ export function closeTranscribeExamSelector() {
 export let currentDictationWpm = 80;
 
 export let activeTtsUtterance = null;
+
+function _splitTtsTextIntoSafeChunks(passageText, maxWordsPerChunk = 13) {
+      const sentences = String(passageText || '').trim().match(/[^.!?।\n]+[.!?।]*|\S[^.!?।\n]*/g) || [String(passageText || '')];
+      const chunks = [];
+      sentences.forEach((rawS) => {
+        const s = String(rawS || '').trim();
+        if (!s) return;
+        const words = s.split(/\s+/).filter(Boolean);
+        if (words.length <= maxWordsPerChunk) {
+          chunks.push({ text: s, wordCount: words.length });
+        } else {
+          for (let i = 0; i < words.length; i += maxWordsPerChunk) {
+            const sub = words.slice(i, i + maxWordsPerChunk);
+            if (sub.length > 0) chunks.push({ text: sub.join(' '), wordCount: sub.length });
+          }
+        }
+      });
+      return chunks;
+    }
+
+window.__rpTtsQueueState = {
+      active: false,
+      paused: false,
+      chunks: [],
+      index: 0,
+      spokenWords: 0,
+      totalWords: 0,
+      keepaliveId: null,
+      speakNext: null
+    };
+
+window._resumeChunkedTtsNextIfIdle = function() {
+      const q = window.__rpTtsQueueState;
+      if (!q || !q.active || q.paused) return;
+      if ('speechSynthesis' in window && !window.speechSynthesis.speaking && typeof q.speakNext === 'function') {
+        q.speakNext();
+      }
+    };
+
+window._seekChunkedTtsToFraction = function(frac) {
+      const q = window.__rpTtsQueueState;
+      if (!q || !Array.isArray(q.chunks) || q.chunks.length === 0) return;
+      const clampedFrac = Math.max(0, Math.min(0.999, Number(frac) || 0));
+      const targetChunkIdx = Math.min(q.chunks.length - 1, Math.floor(clampedFrac * q.chunks.length));
+      let wordsBefore = 0;
+      for (let i = 0; i < targetChunkIdx; i++) wordsBefore += (q.chunks[i]?.wordCount || 0);
+      q.index = targetChunkIdx;
+      q.spokenWords = wordsBefore;
+      if (window.__rpDictationVirtualProgress) {
+        const vp = window.__rpDictationVirtualProgress;
+        vp.elapsedSec = clampedFrac * (vp.totalSec || 1);
+        vp.lastTickMs = Date.now();
+      }
+      if (q.active && !q.paused && typeof q.speakNext === 'function') {
+        try { window.speechSynthesis.cancel(); } catch (_c) {}
+        setTimeout(() => {
+          if (q.active && !q.paused) q.speakNext();
+        }, 30);
+      }
+    };
+
+function _speakPassageInSafeChunks(passageText, cfg = {}) {
+      if (!('speechSynthesis' in window)) return;
+      const mySession = (window.__rpTtsSessionToken = (window.__rpTtsSessionToken || 0) + 1);
+      if (window.__rpTtsQueueState && window.__rpTtsQueueState.keepaliveId) {
+        clearInterval(window.__rpTtsQueueState.keepaliveId);
+        window.__rpTtsQueueState.keepaliveId = null;
+      }
+      try { window.speechSynthesis.cancel(); } catch (_cErr) {}
+
+      const chunks = _splitTtsTextIntoSafeChunks(passageText, 12);
+      if (chunks.length === 0) return;
+
+      const totalWords = chunks.reduce((acc, ch) => acc + ch.wordCount, 0);
+      const baseWpm = Math.max(40, Math.min(250, Number(cfg.baseWpm || currentDictationWpm || 80)));
+      const voiceMode = cfg.voiceMode || 'human';
+      const isMultiSpeaker = Boolean(cfg.isMultiSpeaker);
+      const roles = Array.isArray(cfg.roles) ? cfg.roles : [];
+      const statusBadge = document.getElementById('tts-live-status-badge');
+      const mainVerifyBadge = document.getElementById('stenoshala-audio-verify-status');
+      const speakerBadge = document.getElementById('var-speed-live-readout-badge');
+
+      const estSec = Math.max(4, (totalWords / baseWpm) * 60);
+      const vp = window.__rpDictationVirtualProgress;
+      if (vp) {
+        vp.mode = 'tts';
+        vp.elapsedSec = 0;
+        vp.totalSec = estSec;
+        vp.lastTickMs = Date.now();
+      }
+
+      const qState = window.__rpTtsQueueState;
+      qState.active = true;
+      qState.paused = false;
+      qState.chunks = chunks;
+      qState.index = 0;
+      qState.spokenWords = 0;
+      qState.totalWords = totalWords;
+
+      const voices = window.speechSynthesis.getVoices() || [];
+      const hasDevanagari = /[\u0900-\u097F]/.test(passageText);
+      const enVoices = voices.filter(v => String(v.lang || '').toLowerCase().startsWith(hasDevanagari ? 'hi' : 'en'));
+
+      const finishAllChunks = () => {
+        qState.active = false;
+        qState.paused = false;
+        if (qState.keepaliveId) {
+          clearInterval(qState.keepaliveId);
+          qState.keepaliveId = null;
+        }
+        if (vp) vp.elapsedSec = vp.totalSec || estSec;
+        window.updateDictationClipDurationDisplay();
+        if (typeof window.syncStenoshalaPlayPauseButtonUI === 'function') window.syncStenoshalaPlayPauseButtonUI(false);
+        if (typeof cfg.onRangeComplete === 'function') {
+          cfg.onRangeComplete();
+        } else {
+          if (statusBadge) {
+            statusBadge.style.color = '#2563eb';
+            statusBadge.innerText = isMultiSpeaker ? '✅ Multi-Speaker Dictation Completed' : '✅ Dictation Completed';
+          }
+          if (mainVerifyBadge) {
+            mainVerifyBadge.style.color = '#2563eb';
+            mainVerifyBadge.innerHTML = `<i class="fa-solid fa-circle-check"></i> Voice Dictation Completed`;
+          }
+        }
+      };
+
+      let chunkStarted = false;
+      let chunkFinished = false;
+      let speakDispatchedAt = Date.now();
+      let lastObservedSpeakMs = Date.now();
+
+      const speakChunkAtIndex = () => {
+        if (mySession !== window.__rpTtsSessionToken || !qState.active || qState.paused) return;
+        if (qState.index >= qState.chunks.length) {
+          finishAllChunks();
+          return;
+        }
+
+        const chunkObj = qState.chunks[qState.index];
+        chunkStarted = false;
+        chunkFinished = false;
+        speakDispatchedAt = Date.now();
+        lastObservedSpeakMs = Date.now();
+
+        const utter = new SpeechSynthesisUtterance(chunkObj.text);
+        utter.lang = hasDevanagari ? 'hi-IN' : 'en-IN';
+        const role = isMultiSpeaker && roles.length > 0 ? roles[qState.index % roles.length] : null;
+        if (enVoices.length > 0) {
+          if (role) {
+            utter.voice = enVoices[role.voiceIdx % enVoices.length] || enVoices[0];
+          } else if (voiceMode === 'human') {
+            utter.voice = enVoices.find(v => /natural|neural|google|online|premium|india|uk/i.test(v.name)) || enVoices[0];
+          } else {
+            utter.voice = enVoices.find(v => !/natural|neural|online/i.test(v.name)) || enVoices[enVoices.length - 1];
+          }
+        }
+
+        const liveBaseWpm = Math.max(40, Math.min(250, Number(currentDictationWpm || baseWpm || 80)));
+        const surgeDelta = window.isVariableSpeedDictationEnabled ? (Number(window._activeSurgeWpmDelta) || 0) : 0;
+        const roleDelta = (role && window.isVariableSpeedDictationEnabled) ? role.speedDelta : 0;
+        const chunkWpm = Math.max(40, Math.min(250, liveBaseWpm + surgeDelta + roleDelta));
+        // Calibrated Chromium Web Speech rate (standard 1.0x reads ~125 WPM) so ALL speeds 40..250 WPM stay reliable & never hang
+        utter.rate = Math.max(0.42, Math.min(2.35, Number((chunkWpm / 125).toFixed(2))));
+        utter.pitch = role ? role.pitch : (voiceMode === 'human' ? 1.02 : 0.92);
+
+        const chunkStartWords = qState.spokenWords;
+        let chunkBoundaryWords = 0;
+
+        utter.onstart = () => {
+          if (mySession !== window.__rpTtsSessionToken) return;
+          chunkStarted = true;
+          lastObservedSpeakMs = Date.now();
+          if (vp) vp.lastTickMs = Date.now();
+          window.ensureDictationProgressTicker();
+          window.updateDictationClipDurationDisplay();
+          if (typeof window.syncStenoshalaPlayPauseButtonUI === 'function') window.syncStenoshalaPlayPauseButtonUI(true);
+          if (role) {
+            if (statusBadge) {
+              statusBadge.style.color = '#10b981';
+              statusBadge.innerText = `${role.label} @ ${chunkWpm} WPM`;
+            }
+            if (speakerBadge) {
+              speakerBadge.innerText = `${role.label} • ${chunkWpm} WPM`;
+              speakerBadge.style.background = '#4f46e5';
+              speakerBadge.style.color = '#fff';
+            }
+          } else {
+            if (statusBadge) {
+              statusBadge.style.color = '#10b981';
+              statusBadge.innerText = `🔊 Speaking (${voiceMode === 'human' ? 'Human' : 'Computer'} @ ${chunkWpm} WPM)`;
+            }
+            if (mainVerifyBadge) {
+              mainVerifyBadge.style.color = '#16a34a';
+              mainVerifyBadge.innerHTML = `<i class="fa-solid fa-volume-high"></i> Speaking (${chunkWpm} WPM)`;
+            }
+          }
+        };
+
+        utter.onboundary = (ev) => {
+          if (mySession !== window.__rpTtsSessionToken) return;
+          lastObservedSpeakMs = Date.now();
+          if (ev && typeof ev.charIndex === 'number' && chunkObj.text.length > 0 && vp) {
+            const fracInChunk = Math.max(0, Math.min(1, ev.charIndex / chunkObj.text.length));
+            const approxWords = chunkStartWords + fracInChunk * chunkObj.wordCount;
+            vp.elapsedSec = (approxWords / Math.max(1, totalWords)) * (vp.totalSec || estSec);
+            vp.lastTickMs = Date.now();
+            window.updateDictationClipDurationDisplay();
+          }
+          if (ev && ev.name && ev.name !== 'word') return;
+          chunkBoundaryWords += 1;
+          const st = window.__rpWordPauseState;
+          if (!st || !st.targetWords || st.targetWords <= 0 || cfg.isRangeChunk) return;
+          st.ttsWordsSpoken = (st.ttsWordsSpoken || 0) + 1;
+          st.wordsElapsed = st.ttsWordsSpoken;
+          if (st.ttsWordsSpoken >= st.targetWords) {
+            st.ttsWordsSpoken = 0;
+            st.wordsElapsed = 0;
+            st.pausedAtLimit = true;
+            qState.paused = true;
+            try { window.speechSynthesis.pause(); } catch (_pErr) {}
+            if (typeof window.syncStenoshalaPlayPauseButtonUI === 'function') window.syncStenoshalaPlayPauseButtonUI(false);
+            updateDictationWordPauseStatusUI(`⏸ Paused at ${st.targetWords}w — click Play`, true);
+            if (typeof showToast === 'function' && !window.activeScheduledLiveTestObj) {
+              showToast(`⏸️ Voice paused after ${st.targetWords} words. Click Play to continue.`);
+            }
+          } else {
+            updateDictationWordPauseStatusUI();
+          }
+        };
+
+        utter.onend = () => {
+          if (mySession !== window.__rpTtsSessionToken || chunkFinished) return;
+          chunkFinished = true;
+          qState.spokenWords = chunkStartWords + chunkObj.wordCount;
+          if (vp) {
+            vp.elapsedSec = (qState.spokenWords / Math.max(1, totalWords)) * (vp.totalSec || estSec);
+            vp.lastTickMs = Date.now();
+          }
+          const st = window.__rpWordPauseState;
+          if (st && st.targetWords > 0 && !cfg.isRangeChunk && !st.pausedAtLimit && chunkBoundaryWords === 0) {
+            // Fallback word counter if browser voice doesn't emit 'word' boundary events
+            st.ttsWordsSpoken = (st.ttsWordsSpoken || 0) + chunkObj.wordCount;
+            st.wordsElapsed = st.ttsWordsSpoken;
+            if (st.ttsWordsSpoken >= st.targetWords) {
+              st.ttsWordsSpoken = 0;
+              st.wordsElapsed = 0;
+              st.pausedAtLimit = true;
+              qState.paused = true;
+              qState.index += 1;
+              if (typeof window.syncStenoshalaPlayPauseButtonUI === 'function') window.syncStenoshalaPlayPauseButtonUI(false);
+              updateDictationWordPauseStatusUI(`⏸ Paused at ${st.targetWords}w — click Play`, true);
+              return;
+            }
+          }
+          qState.index += 1;
+          if (!qState.paused) {
+            speakChunkAtIndex();
+          }
+        };
+
+        utter.onerror = (ev) => {
+          if (mySession !== window.__rpTtsSessionToken) return;
+          const errType = ev && ev.error ? String(ev.error) : '';
+          if (errType === 'canceled' || errType === 'interrupted') return;
+          chunkFinished = true;
+          // Advance past a transient synthesis glitch instead of stopping the dictation dead!
+          qState.spokenWords = chunkStartWords + chunkObj.wordCount;
+          qState.index += 1;
+          if (!qState.paused && qState.index < qState.chunks.length) {
+            setTimeout(() => speakChunkAtIndex(), 80);
+          } else {
+            if (statusBadge) {
+              statusBadge.style.color = '#64748b';
+              statusBadge.innerText = 'Stopped';
+            }
+            qState.active = false;
+            if (typeof window.syncStenoshalaPlayPauseButtonUI === 'function') window.syncStenoshalaPlayPauseButtonUI(false);
+          }
+        };
+
+        activeTtsUtterance = utter;
+        try {
+          window.speechSynthesis.speak(utter);
+        } catch (_spErr) {}
+      };
+
+      qState.speakNext = speakChunkAtIndex;
+      // Chromium stall watchdog: only advance to next chunk if speech started and Chrome dropped onend (never interrupt initial start)
+      qState.keepaliveId = setInterval(() => {
+        if (mySession !== window.__rpTtsSessionToken || !qState.active) {
+          clearInterval(qState.keepaliveId);
+          qState.keepaliveId = null;
+          return;
+        }
+        if (qState.paused || window.speechSynthesis.paused) {
+          lastObservedSpeakMs = Date.now();
+          speakDispatchedAt = Date.now();
+          return;
+        }
+        if (window.speechSynthesis.speaking || window.speechSynthesis.pending) {
+          lastObservedSpeakMs = Date.now();
+          return;
+        }
+        const curChunk = qState.chunks[qState.index];
+        if (!curChunk) return;
+        if (chunkStarted && !chunkFinished && (Date.now() - lastObservedSpeakMs > 1800)) {
+          chunkFinished = true;
+          qState.spokenWords += curChunk.wordCount;
+          qState.index += 1;
+          speakChunkAtIndex();
+        } else if (!chunkStarted && (Date.now() - speakDispatchedAt > 3600)) {
+          // Speech engine didn't start utterance within 3.6s -> nudge retry/next cleanly
+          chunkFinished = true;
+          qState.spokenWords += curChunk.wordCount;
+          qState.index += 1;
+          speakChunkAtIndex();
+        }
+      }, 900);
+
+      window.ensureDictationProgressTicker();
+      speakChunkAtIndex();
+      window.updateDictationClipDurationDisplay();
+    }
 
 export function startTtsDictationSpeech(options = {}) {
       const forceSpeechSynthesis = Boolean(options && options.forceSpeechSynthesis);
@@ -9084,6 +9981,8 @@ export function startTtsDictationSpeech(options = {}) {
           if (audioEl) {
             bindWordPauseToHtml5Audio(audioEl);
             setSyncedTargetWpmPace(targetWpm);
+            audioEl.dataset.rpUserPaused = 'false';
+            audioEl.dataset.rpSessionStarted = 'true';
             audioEl.dataset.skipNextAutoBeep = 'true';
             audioEl.play().catch(() => {});
             if (statusBadge) {
@@ -9115,7 +10014,6 @@ export function startTtsDictationSpeech(options = {}) {
         if (slicedTts) rawPassage = slicedTts;
       }
       stopOtherDictationSources('tts');
-      window.speechSynthesis.cancel();
       if (window.__rpWordPauseState) {
         window.__rpWordPauseState.ttsWordsSpoken = 0;
         window.__rpWordPauseState.wordsElapsed = 0;
@@ -9144,157 +10042,50 @@ export function startTtsDictationSpeech(options = {}) {
         return out;
       };
       const passage = formatPassageForPunctuationMode(rawPassage);
-
-      const voices = window.speechSynthesis.getVoices() || [];
-      const enVoices = voices.filter(v => String(v.lang || '').toLowerCase().startsWith('en'));
       const isMultiSpeaker = Boolean(window.isMultiSpeakerDictationEnabled || (window.varSpeedSpeakerMode && window.varSpeedSpeakerMode !== 'single'));
-      const speakerBadge = document.getElementById('var-speed-live-readout-badge');
+      const roles = window.varSpeedSpeakerMode === 'dual_examiner'
+        ? [
+            { label: '🎙️ Chief Examiner', pitch: 0.96, speedDelta: 0, voiceIdx: 0 },
+            { label: '🗣️ Co-Reader', pitch: 1.10, speedDelta: 4, voiceIdx: 1 }
+          ]
+        : [
+            { label: '⚖️ Judge', pitch: 0.88, speedDelta: -4, voiceIdx: 0 },
+            { label: '🗣️ Counsel', pitch: 1.04, speedDelta: +6, voiceIdx: 1 },
+            { label: '👤 Witness', pitch: 1.14, speedDelta: +2, voiceIdx: 2 }
+          ];
 
-      // 👉 Requirement #1: Multi-Speaker Courtroom & Exam-Hall Sentence-by-Sentence Voice Simulation
+      _speakPassageInSafeChunks(passage, {
+        voiceMode,
+        baseWpm: targetWpm,
+        isMultiSpeaker,
+        roles
+      });
+
       if (isMultiSpeaker) {
-        const sentences = passage.match(/[^.!?]+[.!?]+|\S[^.!?]*$/g) || [passage];
-        const roles = window.varSpeedSpeakerMode === 'dual_examiner'
-          ? [
-              { label: '🎙️ Chief Examiner', pitch: 0.96, speedDelta: 0, voiceIdx: 0 },
-              { label: '🗣️ Co-Reader', pitch: 1.10, speedDelta: 4, voiceIdx: 1 }
-            ]
-          : [
-              { label: '⚖️ Judge', pitch: 0.88, speedDelta: -4, voiceIdx: 0 },
-              { label: '🗣️ Counsel', pitch: 1.04, speedDelta: +6, voiceIdx: 1 },
-              { label: '👤 Witness', pitch: 1.14, speedDelta: +2, voiceIdx: 2 }
-            ];
-
-        sentences.forEach((rawSeg, idx) => {
-          const segText = String(rawSeg || '').trim();
-          if (!segText) return;
-          const role = roles[idx % roles.length];
-          const segWpm = Math.max(40, Math.min(250, targetWpm + (window.isVariableSpeedDictationEnabled ? role.speedDelta : 0)));
-          const segUtter = new SpeechSynthesisUtterance(segText);
-          if (enVoices.length > 0) {
-            segUtter.voice = enVoices[role.voiceIdx % enVoices.length] || enVoices[0];
-          }
-          segUtter.pitch = role.pitch;
-          segUtter.rate = Math.max(0.45, Math.min(3.15, Number((segWpm / 80).toFixed(2))));
-
-          segUtter.onstart = () => {
-            if (statusBadge) {
-              statusBadge.style.color = '#10b981';
-              statusBadge.innerText = `${role.label} @ ${segWpm} WPM`;
-            }
-            if (speakerBadge) {
-              speakerBadge.innerText = `${role.label} • ${segWpm} WPM`;
-              speakerBadge.style.background = '#4f46e5';
-              speakerBadge.style.color = '#fff';
-            }
-          };
-          if (idx === sentences.length - 1) {
-            segUtter.onend = () => {
-              if (statusBadge) {
-                statusBadge.style.color = '#2563eb';
-                statusBadge.innerText = '✅ Multi-Speaker Dictation Completed';
-              }
-            };
-          }
-          window.speechSynthesis.speak(segUtter);
-        });
         logPortalAction('AUTO_GENERATE_AUDIO_TTS', `Started Multi-Speaker Courtroom dictation at ${targetWpm} WPM`);
         showToast(`⚖️ Multi-Speaker Courtroom Dictation active (${targetWpm} WPM)`);
-        return;
+      } else {
+        logPortalAction('AUTO_GENERATE_AUDIO_TTS', `Started ${voiceMode.toUpperCase()} voice dictation at ${targetWpm} WPM`);
+        showToast(`🎙️ Speaking passage in ${voiceMode === 'human' ? 'Natural Human' : 'Computer'} Voice at ${targetWpm} WPM`);
       }
-
-      const utterance = new SpeechSynthesisUtterance(passage);
-      if (enVoices.length > 0) {
-        if (voiceMode === 'human') {
-          const naturalVoice = enVoices.find(v => /natural|neural|google|online|premium|india|uk/i.test(v.name)) || enVoices[0];
-          utterance.voice = naturalVoice;
-          utterance.pitch = 1.02;
-        } else {
-          const computerVoice = enVoices.find(v => !/natural|neural|online/i.test(v.name)) || enVoices[enVoices.length - 1];
-          utterance.voice = computerVoice;
-          utterance.pitch = 0.92;
-        }
-      }
-
-      utterance.rate = Math.max(0.45, Math.min(3.15, Number((targetWpm / 80).toFixed(2))));
-
-      utterance.onboundary = (ev) => {
-        if (ev && typeof ev.charIndex === 'number' && passage.length > 0 && window.__rpDictationVirtualProgress) {
-          const vp = window.__rpDictationVirtualProgress;
-          const ratio = Math.max(0, Math.min(1, ev.charIndex / passage.length));
-          if (vp.totalSec > 0) {
-            vp.elapsedSec = Math.max(vp.elapsedSec || 0, ratio * vp.totalSec);
-            vp.lastTickMs = Date.now();
-          }
-          window.updateDictationClipDurationDisplay();
-        }
-        if (ev && ev.name && ev.name !== 'word') return;
-        const st = window.__rpWordPauseState;
-        if (!st || !st.targetWords || st.targetWords <= 0) return;
-        st.ttsWordsSpoken = (st.ttsWordsSpoken || 0) + 1;
-        st.wordsElapsed = st.ttsWordsSpoken;
-        if (st.ttsWordsSpoken >= st.targetWords) {
-          st.ttsWordsSpoken = 0;
-          st.wordsElapsed = 0;
-          st.pausedAtLimit = true;
-          try { window.speechSynthesis.pause(); } catch (e) {}
-          updateDictationWordPauseStatusUI(`⏸ Paused at ${st.targetWords}w — click Play`, true);
-          if (typeof showToast === 'function') showToast(`⏸️ Voice paused after ${st.targetWords} words. Click Play to continue.`);
-        } else {
-          updateDictationWordPauseStatusUI();
-        }
-      };
-
-      const ttsWordCount = Math.max(1, passage.split(/\s+/).filter(Boolean).length);
-      const ttsEstSec = Math.max(4, (ttsWordCount / Math.max(40, targetWpm)) * 60);
-      if (window.__rpDictationVirtualProgress) {
-        window.__rpDictationVirtualProgress.mode = 'tts';
-        window.__rpDictationVirtualProgress.elapsedSec = 0;
-        window.__rpDictationVirtualProgress.totalSec = ttsEstSec;
-        window.__rpDictationVirtualProgress.lastTickMs = Date.now();
-      }
-
-      utterance.onstart = () => {
-        if (window.__rpDictationVirtualProgress) {
-          window.__rpDictationVirtualProgress.lastTickMs = Date.now();
-        }
-        window.ensureDictationProgressTicker();
-        window.updateDictationClipDurationDisplay();
-        if (statusBadge) {
-          statusBadge.style.color = '#10b981';
-          statusBadge.innerText = `🔊 Speaking (${voiceMode === 'human' ? 'Human' : 'Computer'} @ ${targetWpm} WPM)`;
-        }
-      };
-      utterance.onend = () => {
-        if (window.__rpDictationVirtualProgress) {
-          window.__rpDictationVirtualProgress.elapsedSec = window.__rpDictationVirtualProgress.totalSec || ttsEstSec;
-        }
-        window.updateDictationClipDurationDisplay();
-        if (statusBadge) {
-          statusBadge.style.color = '#2563eb';
-          statusBadge.innerText = '✅ Dictation Completed';
-        }
-      };
-      utterance.onerror = () => {
-        if (statusBadge) {
-          statusBadge.style.color = '#64748b';
-          statusBadge.innerText = 'Stopped';
-        }
-      };
-
-      activeTtsUtterance = utterance;
-      window.speechSynthesis.speak(utterance);
-      window.ensureDictationProgressTicker();
-      window.updateDictationClipDurationDisplay();
-      logPortalAction('AUTO_GENERATE_AUDIO_TTS', `Started ${voiceMode.toUpperCase()} voice dictation at ${targetWpm} WPM`);
-      showToast(`🎙️ Speaking passage in ${voiceMode === 'human' ? 'Natural Human' : 'Computer'} Voice at ${targetWpm} WPM`);
     }
 
 export function stopTtsDictationSpeech() {
+      window.__rpTtsSessionToken = (window.__rpTtsSessionToken || 0) + 1;
+      if (window.__rpTtsQueueState) {
+        window.__rpTtsQueueState.active = false;
+        window.__rpTtsQueueState.paused = false;
+        if (window.__rpTtsQueueState.keepaliveId) {
+          clearInterval(window.__rpTtsQueueState.keepaliveId);
+          window.__rpTtsQueueState.keepaliveId = null;
+        }
+      }
       if ('speechSynthesis' in window) {
         window.speechSynthesis.cancel();
       }
       const audioEl = document.getElementById('stenoshala-dictation-audio');
       if (audioEl) {
+        audioEl.dataset.rpUserPaused = 'true';
         try {
           audioEl.pause();
           audioEl.currentTime = 0;
@@ -9858,30 +10649,43 @@ export function closeLiveBatchContestLobbyModal() {
       if (modal) modal.style.display = 'none';
     }
 
-export function returnToAudioDictationRoom() {
-      const item = portalState.pendingAudioDictationItem || window.pendingAudioDictationItem;
-      if (item && (item.ID || item.id)) {
-        startAudioDictationTestById(item.ID || item.id);
-      }
-    }
-
 export function openLiveBatchMeritListModal(liveTestId) {
       const list = typeof getScheduledLiveTestsList === 'function' ? getScheduledLiveTestsList() : [];
       const lt = list.find(item => String(item.id) === String(liveTestId)) || { id: liveTestId, title: 'Live Test', targetBatch: 'All Batches' };
       const announceState = getLiveTestResultAnnouncementState(lt);
       const status = _collectLiveTestParticipantsAndUserStatus(lt);
 
+      const isAdmin = portalState.currentUser && ['admin', 'superadmin'].includes(String(portalState.currentUser.role || '').toLowerCase());
+
       let modal = document.getElementById('live-batch-merit-list-modal');
       if (!modal) {
         modal = document.createElement('div');
         modal.id = 'live-batch-merit-list-modal';
         modal.className = 'modal-backdrop';
-        modal.style.cssText = 'z-index: 9460; display: flex; align-items: center; justify-content: center; padding: 16px; background: rgba(15,23,42,0.85);';
+        modal.style.cssText = 'z-index: 9460; display: flex; align-items: center; justify-content: center; padding: 10px; background: rgba(15,23,42,0.86);';
         document.body.appendChild(modal);
       }
 
+      // Live Test Ranks MUST NOT be visible until the candidate has attempted & submitted this Live Test (Admins exempt)
+      if (!isAdmin && !status.attempted) {
+        modal.innerHTML = `
+          <div class="modal-content" style="max-width: 560px; width: 95%; border-radius: 16px; padding: 26px; background: var(--surface); border: 1.5px solid var(--primary); box-shadow: 0 20px 50px rgba(0,0,0,0.4); text-align: center;">
+            <div style="width: 54px; height: 54px; border-radius: 50%; background: rgba(79,70,229,0.12); color: var(--primary); display: inline-flex; align-items: center; justify-content: center; font-size: 22px; margin-bottom: 12px;">
+              <i class="fa-solid fa-lock"></i>
+            </div>
+            <h4 style="margin: 0 0 8px; color: var(--secondary); font-size: 17px; font-weight: 800;">Attempt Live Test to Unlock Official Ranks</h4>
+            <p style="margin: 0 0 18px; font-size: 13px; color: var(--text-muted); line-height: 1.55;">
+              Live Test rankings for <strong>${escapeHtml(lt.title || 'this Live Test')}</strong> are visible only after you attempt and submit the test.
+            </p>
+            <button type="button" class="btn btn-primary btn-sm" onclick="document.getElementById('live-batch-merit-list-modal').style.display='none'">Close</button>
+          </div>
+        `;
+        modal.style.display = 'flex';
+        return;
+      }
+
       // Live Test Result & Rank list MUST be shown ONLY after the Live Test result is announced!
-      if (!announceState.announced) {
+      if (!announceState.announced && !isAdmin) {
         const submittedBanner = status.attempted
           ? `<div style="margin: 0 0 12px; padding: 10px 12px; border-radius: 10px; background: rgba(5,150,105,0.1); border: 1px solid rgba(5,150,105,0.3); color: #047857; font-size: 12.5px; font-weight: 700;">
               <i class="fa-solid fa-circle-check"></i> Your attempt has been recorded! Re-attempting this Live Test is locked.
@@ -9970,19 +10774,21 @@ export function openLiveBatchMeritListModal(liveTestId) {
           }).join('');
 
       modal.innerHTML = `
-        <div class="modal-content" style="max-width: 760px; width: 100%; border-radius: 16px; padding: 20px; background: var(--surface); border: 1px solid var(--border); box-shadow: 0 20px 50px rgba(0,0,0,0.4);">
-          <div style="display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid var(--border); padding-bottom: 10px; margin-bottom: 12px;">
+        <div class="modal-content" style="max-width: 1440px; width: 98vw; height: 94dvh; max-height: 94dvh; border-radius: 16px; padding: 20px 24px; background: var(--surface); border: 1px solid var(--border); box-shadow: 0 24px 60px rgba(0,0,0,0.45); display: flex; flex-direction: column; gap: 12px; box-sizing: border-box;">
+          <div style="display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid var(--border); padding-bottom: 12px; flex-shrink: 0; gap: 10px; flex-wrap: wrap;">
             <div>
-              <h4 style="margin: 0; color: var(--secondary); font-size: 16px; font-weight: 800;"><i class="fa-solid fa-trophy" style="color: #d97706;"></i> Official Live Test Rank List — ${escapeHtml(lt.title || 'Live Test')}</h4>
-              <p style="margin: 2px 0 0 0; font-size: 11.5px; color: var(--text-muted);">Live Leaderboard • ${matching.length} Participant${matching.length === 1 ? '' : 's'} · Batch: <strong>${escapeHtml(lt.targetBatch || 'All-India Open')}</strong></p>
+              <h4 style="margin: 0; color: var(--secondary); font-size: 18px; font-weight: 800;"><i class="fa-solid fa-trophy" style="color: #d97706;"></i> Official Live Test Rank List — ${escapeHtml(lt.title || 'Live Test')}</h4>
+              <p style="margin: 3px 0 0 0; font-size: 12px; color: var(--text-muted);">Live Leaderboard • ${matching.length} Participant${matching.length === 1 ? '' : 's'} · Batch: <strong>${escapeHtml(lt.targetBatch || 'All-India Open')}</strong></p>
             </div>
-            <button type="button" class="btn btn-secondary btn-sm" onclick="document.getElementById('live-batch-merit-list-modal').style.display='none'">✕</button>
+            <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+              <button type="button" class="btn btn-danger btn-sm" onclick="document.getElementById('live-batch-merit-list-modal').style.display='none'"><i class="fa-solid fa-xmark"></i> Close</button>
+            </div>
           </div>
           ${mySummaryCardHtml}
-          <div style="overflow-x: auto; max-height: 52vh;">
-            <table border="1" borderColor="var(--border)" cellpadding="8" style="width: 100%; border-collapse: collapse; font-size: 12px;">
+          <div style="flex: 1; min-height: 0; overflow: auto; border: 1px solid var(--border); border-radius: 12px;">
+            <table border="1" borderColor="var(--border)" cellpadding="10" style="width: 100%; border-collapse: collapse; font-size: 13px;">
               <thead>
-                <tr style="background: var(--background); text-align: left;">
+                <tr style="background: var(--background); text-align: left; position: sticky; top: 0; z-index: 2;">
                   <th>Rank</th><th>Candidate</th>${!isCbtContest ? '<th>Net Speed</th><th>Accuracy</th>' : '<th>Marks Obtained</th>'}<th>Result</th>
                 </tr>
               </thead>
@@ -10377,6 +11183,44 @@ window.uploadShorthandPadToServer = async function() {
             });
             if (res && res.success) {
                 const storedInDrive = Boolean(res.driveFileId || (res.photoUrl && String(res.photoUrl).includes('drive.google.com')));
+                const resolvedPadUrl = String(res.photoUrl || res.imageUrl || res.driveUrl || cleanDataUrl || '').trim();
+                const liveObj = window.activeScheduledLiveTestObj || null;
+                const padIdVal = res.padId || res.id || ('PAD-' + Date.now());
+                const nowMs = Date.now();
+                const padRecord = {
+                    ID: padIdVal,
+                    id: padIdVal,
+                    padId: padIdVal,
+                    UserID: activeUserId,
+                    userId: activeUserId,
+                    MaterialID: String(item.ID || item.id || ''),
+                    materialId: String(item.ID || item.id || ''),
+                    LiveTestID: String(liveObj?.id || ''),
+                    liveTestId: String(liveObj?.id || ''),
+                    PassageTitle: safeMatTitle,
+                    Title: safeMatTitle,
+                    ExamName: String(liveObj?.title || portalState.currentExamName || safeMatTitle),
+                    ImageUrl: resolvedPadUrl,
+                    imageUrl: resolvedPadUrl,
+                    PhotoUrl: resolvedPadUrl,
+                    fileUrl: resolvedPadUrl,
+                    uploadedAt: nowMs,
+                    uploadedAtMs: nowMs
+                };
+                window.__lastUploadedShorthandPadMeta = padRecord;
+                window.__lastUploadedShorthandPadDataUrl = resolvedPadUrl;
+                if (!Array.isArray(window.allShorthandPadsList)) window.allShorthandPadsList = [];
+                window.allShorthandPadsList.unshift(padRecord);
+                if (!Array.isArray(window.__serverShorthandPadsCache)) window.__serverShorthandPadsCache = [];
+                window.__serverShorthandPadsCache.unshift(padRecord);
+                try {
+                    const cacheKey = 'rp_user_shorthand_pads_v1';
+                    const existing = JSON.parse(localStorage.getItem(cacheKey) || '[]');
+                    const listArr = Array.isArray(existing) ? existing : [];
+                    const storable = { ...padRecord, ImageUrl: resolvedPadUrl.length < 350000 ? resolvedPadUrl : String(res.photoUrl || ''), imageUrl: resolvedPadUrl.length < 350000 ? resolvedPadUrl : String(res.photoUrl || ''), PhotoUrl: resolvedPadUrl.length < 350000 ? resolvedPadUrl : String(res.photoUrl || ''), fileUrl: resolvedPadUrl.length < 350000 ? resolvedPadUrl : String(res.photoUrl || '') };
+                    listArr.unshift(storable);
+                    localStorage.setItem(cacheKey, JSON.stringify(listArr.slice(0, 8)));
+                } catch (_lsErr) {}
                 if (statusBadge) {
                     statusBadge.textContent = storedInDrive
                       ? 'Saved to Google Drive & Sheet'
@@ -11284,9 +12128,12 @@ window.openUniversalMediaViewer = function(rawUrl, title, isVideoCourseAudioMode
         if (typeof window.bindHtml5MediaClipBounds === 'function') {
           window.bindHtml5MediaClipBounds(audEl, clipCfg.startSec, clipCfg.endSec);
         }
+        if (typeof window._attachAudioStallRecoveryWatchdog === 'function') {
+          window._attachAudioStallRecoveryWatchdog(audEl, isDriveSource ? rawUrl : '');
+        }
         if (isDriveSource) {
           audEl.onerror = () => {
-            tryLoadDriveAudioIntoElement(rawUrl, 'universal-audio-player');
+            tryLoadDriveAudioIntoElement(rawUrl, 'universal-audio-player', { forceReplaceOnError: true });
           };
         }
       }
@@ -11520,37 +12367,63 @@ export function getLocalPadAnnotationsMap() {
 
 export function findMatchingShorthandPadForHistoryItem(historyItem) {
     if (!historyItem) return null;
-    if (historyItem.shorthandPadUrl || historyItem.ShorthandPadUrl || historyItem.padImageUrl) {
+    const directUrl = historyItem.shorthandPadUrl || historyItem.ShorthandPadUrl || historyItem.padImageUrl || historyItem.PhotoUrl || historyItem.photoUrl || '';
+    if (directUrl) {
       return {
         id: historyItem.shorthandPadId || ('PAD-' + (historyItem.ID || Date.now())),
-        imageUrl: historyItem.shorthandPadUrl || historyItem.ShorthandPadUrl || historyItem.padImageUrl,
+        imageUrl: directUrl,
         title: historyItem.PassageTitle || historyItem.ExamName || 'Shorthand Pad'
       };
     }
     const uid = String(historyItem.UserID || historyItem.userId || (typeof portalState.currentUser !== 'undefined' && portalState.currentUser ? portalState.currentUser.userId : '')).trim();
-    const title = String(historyItem.PassageTitle || historyItem.passageTitle || historyItem.ExamName || '').toLowerCase().trim();
+    const normTitle = (s) => String(s || '')
+      .toLowerCase()
+      .replace(/🔴\s*live\s*:\s*/gi, '')
+      .replace(/^audio\s*(dictation|test)?\s*[:\-–]\s*/i, '')
+      .replace(/\[[^\]]*\]/g, '')
+      .replace(/\s+/g, ' ')
+      .trim();
+    const title = normTitle(historyItem.PassageTitle || historyItem.passageTitle || historyItem.ExamName || historyItem.examName || '');
+    const histLiveId = String(historyItem.liveTestId || historyItem.LiveTestID || '').trim();
+    const histMatId = String(historyItem.materialId || historyItem.MaterialID || '').trim();
     const pools = [];
+    if (window.__lastUploadedShorthandPadMeta && (window.__lastUploadedShorthandPadMeta.imageUrl || window.__lastUploadedShorthandPadMeta.ImageUrl || window.__lastUploadedShorthandPadMeta.fileUrl)) {
+      pools.push(window.__lastUploadedShorthandPadMeta);
+    }
+    if (Array.isArray(window.__serverShorthandPadsCache)) pools.push(...window.__serverShorthandPadsCache);
     if (Array.isArray(window.allShorthandPadsList)) pools.push(...window.allShorthandPadsList);
     if (typeof portalState.adminData !== 'undefined' && portalState.adminData && Array.isArray(portalState.adminData.shorthandPads)) pools.push(...portalState.adminData.shorthandPads);
+    try {
+      const localPads = JSON.parse(localStorage.getItem('rp_user_shorthand_pads_v1') || '[]');
+      if (Array.isArray(localPads)) pools.push(...localPads);
+    } catch (_e) {}
+
+    const getPadImg = (p) => String(p?.ImageUrl || p?.imageUrl || p?.PhotoUrl || p?.photoUrl || p?.fileUrl || p?.FileUrl || p?.DriveUrl || p?.Url || '').trim();
 
     const exact = pools.find((p) => {
+      if (!getPadImg(p)) return false;
       const pUid = String(p.UserID || p.userId || '').trim();
-      const pTitle = String(p.PassageTitle || p.ExamName || p.Title || '').toLowerCase().trim();
-      return (!uid || pUid === uid) && title && pTitle && (pTitle.includes(title) || title.includes(pTitle));
+      if (uid && pUid && pUid !== uid) return false;
+      const pLiveId = String(p.LiveTestID || p.liveTestId || '').trim();
+      const pMatId = String(p.MaterialID || p.materialId || '').trim();
+      if (histLiveId && pLiveId && histLiveId === pLiveId) return true;
+      if (histMatId && pMatId && histMatId === pMatId) return true;
+      const pTitle = normTitle(p.PassageTitle || p.MaterialTitle || p.ExamName || p.Title || '');
+      return Boolean(title && pTitle && (pTitle.includes(title) || title.includes(pTitle)));
     });
     if (exact) {
       return {
-        id: exact.ID || exact.id || ('PAD-' + Date.now()),
-        imageUrl: exact.ImageUrl || exact.imageUrl || exact.DriveUrl || exact.Url || '',
-        title: exact.PassageTitle || exact.Title || 'Shorthand Pad'
+        id: exact.ID || exact.id || exact.padId || ('PAD-' + Date.now()),
+        imageUrl: getPadImg(exact),
+        title: exact.PassageTitle || exact.Title || exact.MaterialTitle || 'Shorthand Pad'
       };
     }
-    const latestForUser = pools.find((p) => uid && String(p.UserID || p.userId || '').trim() === uid && (p.ImageUrl || p.imageUrl || p.DriveUrl));
+    const latestForUser = pools.find((p) => uid && String(p.UserID || p.userId || '').trim() === uid && getPadImg(p));
     if (latestForUser) {
       return {
-        id: latestForUser.ID || latestForUser.id || ('PAD-' + Date.now()),
-        imageUrl: latestForUser.ImageUrl || latestForUser.imageUrl || latestForUser.DriveUrl || '',
-        title: latestForUser.PassageTitle || latestForUser.Title || 'Student Shorthand Pad'
+        id: latestForUser.ID || latestForUser.id || latestForUser.padId || ('PAD-' + Date.now()),
+        imageUrl: getPadImg(latestForUser),
+        title: latestForUser.PassageTitle || latestForUser.Title || latestForUser.MaterialTitle || 'Student Shorthand Pad'
       };
     }
     return null;
@@ -11558,92 +12431,102 @@ export function findMatchingShorthandPadForHistoryItem(historyItem) {
 
 export function injectSideBySideShorthandAnnotationStudio(historyItem) {
     const body = document.getElementById('modal-viewport');
-    if (!body) return;
+    if (!body || !historyItem || typeof historyItem !== 'object') return;
     const rawCbtFlag = historyItem?.isCbtExam ?? historyItem?.IsCbtExam;
     const isStrictCbt = rawCbtFlag === true || rawCbtFlag === 1 || ['true', 'yes', '1'].includes(String(rawCbtFlag ?? '').trim().toLowerCase());
-    const examLower = String(historyItem?.ExamName || historyItem?.examName || '').toLowerCase();
-    const isTypingOrCbt = Boolean(
-      isStrictCbt ||
-      examLower.includes('cbt') ||
-      examLower.includes('typing') ||
-      examLower.includes('learning')
-    );
-    const isAudioOrSteno = Boolean(
-      examLower.includes('audio') ||
-      examLower.includes('dictation') ||
-      examLower.includes('transcri') ||
-      examLower.includes('pitman') ||
-      examLower.includes('steno') ||
-      examLower.includes('shorthand')
-    );
-    if (isTypingOrCbt && !isAudioOrSteno) return;
-    if (isStrictCbt) return;
-
-    const shell = body.querySelector('.rp-comparison-inner-shell') || body.firstElementChild;
-    if (!shell || document.getElementById('rp-pad-annotation-studio-card')) return;
+    const tabLower = String(historyItem?.evaluationRules?.tabType || historyItem?.tabType || historyItem?.TabType || '').toLowerCase();
+    const liveCatLower = String(historyItem?.liveTestCategory || historyItem?.LiveTestCategory || historyItem?.evaluationRules?.liveTestCategory || '').toLowerCase();
+    if (isStrictCbt || tabLower === 'cbttest' || liveCatLower === 'cbttest') return;
 
     const pad = findMatchingShorthandPadForHistoryItem(historyItem);
-    const testKey = String(historyItem.ID || historyItem.id || `${historyItem.UserID || 'U'}_${historyItem.Date || historyItem.ExamName || 'T'}`);
+
+    const shell = body.querySelector('.rp-comparison-inner-shell') || body.firstElementChild || body;
+    if (!shell) return;
+    const existingCard = document.getElementById('rp-pad-annotation-studio-card');
+    if (existingCard) existingCard.remove();
+
+    const testKey = String(historyItem.HistoryID || historyItem.historyId || historyItem.ID || historyItem.id || `${historyItem.UserID || 'U'}_${historyItem.Date || historyItem.ExamName || 'T'}`);
     const savedMap = getLocalPadAnnotationsMap();
     const existingAnn = savedMap[testKey] || null;
 
     const card = document.createElement('div');
     card.id = 'rp-pad-annotation-studio-card';
-    card.style.cssText = 'background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 16px; display: flex; flex-direction: column; gap: 12px;';
+    card.style.cssText = 'background: var(--surface); border: 1.5px solid rgba(79,70,229,0.28); border-radius: 12px; padding: 16px; display: flex; flex-direction: column; gap: 12px;';
 
     const resolvedImg = pad && pad.imageUrl
       ? (typeof getUniversalUrl === 'function' ? getUniversalUrl(pad.imageUrl, 'image') : pad.imageUrl)
       : '';
 
+    const cu = (typeof portalState !== 'undefined' && portalState.currentUser) ? portalState.currentUser : {};
+    const cuRole = String(cu.role || cu.Role || '').toLowerCase();
+    const monBatches = typeof getUserMonitorBatchesList === 'function' ? getUserMonitorBatchesList(cu) : [];
+    const canEditPad = ['admin', 'superadmin', 'monitor'].includes(cuRole) || cu.isBatchMonitor === true || monBatches.length > 0;
+
     card.innerHTML = `
       <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px;">
         <div>
-          <div style="font-size: 11px; font-weight: 800; color: var(--primary); text-transform: uppercase; letter-spacing: 0.04em;">Side-by-Side Outline Review</div>
-          <h4 style="margin: 2px 0 0 0; font-size: 15px; font-weight: 800; color: var(--secondary);">Shorthand Pad Annotation &amp; Comparison Studio</h4>
+          <div style="font-size: 11px; font-weight: 800; color: var(--primary); text-transform: uppercase; letter-spacing: 0.04em;">Steno Pad &amp; Outline Review${canEditPad ? '' : ' (Read-Only)'}</div>
+          <h4 style="margin: 2px 0 0 0; font-size: 15px; font-weight: 800; color: var(--secondary);">${canEditPad ? 'Shorthand Pad Annotation &amp; Comparison Studio' : 'Uploaded Shorthand Pad &amp; Reviewed Feedback'}</h4>
         </div>
         <div style="display: flex; gap: 6px; flex-wrap: wrap; align-items: center;">
-          <label class="btn btn-secondary btn-sm" style="margin: 0; cursor: pointer;">
-            <i class="fa-solid fa-image"></i> Load Pad Photo
-            <input type="file" id="rp-pad-ann-local-file" accept="image/*" style="display: none;">
-          </label>
+          ${canEditPad ? `
+            <button type="button" class="btn btn-primary btn-sm" id="rp-pad-ann-blank-sheet-btn" style="background: #4f46e5; border-color: #4f46e5;">
+              <i class="fa-solid fa-pen-nib"></i> Draw Digital Pad
+            </button>
+            <label class="btn btn-secondary btn-sm" style="margin: 0; cursor: pointer;">
+              <i class="fa-solid fa-image"></i> Load Pad Photo
+              <input type="file" id="rp-pad-ann-local-file" accept="image/*" style="display: none;">
+            </label>
+          ` : ''}
           <button type="button" class="btn btn-secondary btn-sm" id="rp-pad-ann-toggle-side-btn">
             <i class="fa-solid fa-table-columns"></i> Side-by-Side Diff Mode
           </button>
         </div>
       </div>
 
-      <div id="rp-pad-ann-toolbar" style="display: flex; gap: 6px; flex-wrap: wrap; align-items: center; padding: 8px 10px; background: var(--background); border: 1px solid var(--border); border-radius: 8px;">
-        <button type="button" class="btn btn-primary btn-sm" data-tool="pen">Pen</button>
-        <button type="button" class="btn btn-secondary btn-sm" data-tool="highlighter">Highlighter</button>
-        <button type="button" class="btn btn-secondary btn-sm" data-tool="text">Text Pin</button>
-        <select id="rp-pad-ann-color" class="form-control" style="width: auto; min-height: 30px; padding: 2px 8px; font-size: 11.5px; margin: 0;">
-          <option value="#dc2626">Red Ink</option>
-          <option value="#2563eb">Blue Ink</option>
-          <option value="#059669">Green Ink</option>
-          <option value="#f59e0b">Amber Highlight</option>
-        </select>
-        <button type="button" class="btn btn-secondary btn-sm" id="rp-pad-ann-undo">Undo</button>
-        <button type="button" class="btn btn-secondary btn-sm" id="rp-pad-ann-clear">Clear</button>
-        <button type="button" class="btn btn-primary btn-sm" id="rp-pad-ann-save" style="margin-left: auto; background: #059669; border-color: #059669;">
-          <i class="fa-solid fa-cloud-arrow-up"></i> Save Annotation
-        </button>
-      </div>
+      ${canEditPad ? `
+        <div id="rp-pad-ann-toolbar" style="display: flex; gap: 6px; flex-wrap: wrap; align-items: center; padding: 8px 10px; background: var(--background); border: 1px solid var(--border); border-radius: 8px;">
+          <button type="button" class="btn btn-primary btn-sm" data-tool="pen">Pen</button>
+          <button type="button" class="btn btn-secondary btn-sm" data-tool="highlighter">Highlighter</button>
+          <button type="button" class="btn btn-secondary btn-sm" data-tool="text">Text Pin</button>
+          <select id="rp-pad-ann-color" class="form-control" style="width: auto; min-height: 30px; padding: 2px 8px; font-size: 11.5px; margin: 0;">
+            <option value="#dc2626">Red Ink</option>
+            <option value="#2563eb">Blue Ink</option>
+            <option value="#059669">Green Ink</option>
+            <option value="#f59e0b">Amber Highlight</option>
+          </select>
+          <button type="button" class="btn btn-secondary btn-sm" id="rp-pad-ann-undo">Undo</button>
+          <button type="button" class="btn btn-secondary btn-sm" id="rp-pad-ann-clear">Clear</button>
+          <button type="button" class="btn btn-primary btn-sm" id="rp-pad-ann-save" style="margin-left: auto; background: #059669; border-color: #059669;">
+            <i class="fa-solid fa-cloud-arrow-up"></i> Save Annotation
+          </button>
+        </div>
+      ` : ''}
 
       <div id="rp-pad-ann-split-wrap" style="display: grid; grid-template-columns: 1fr; gap: 12px; align-items: start;">
-        <div style="position: relative; background: var(--background); border: 1px solid var(--border); border-radius: 10px; overflow: auto; min-height: 240px; max-height: 520px; display: flex; align-items: center; justify-content: center;">
-          ${resolvedImg ? '' : '<div id="rp-pad-ann-empty-msg" style="padding: 28px; text-align: center; color: var(--text-muted); font-size: 12.5px;">No shorthand pad photo attached for this test yet. Click <strong>Load Pad Photo</strong> above to annotate &amp; compare side-by-side with the transcription diff.</div>'}
+        <div style="position: relative; background: var(--background); border: 1px solid var(--border); border-radius: 10px; overflow: auto; min-height: 220px; max-height: 520px; display: flex; align-items: center; justify-content: center;">
+          ${resolvedImg ? '' : `<div id="rp-pad-ann-empty-msg" style="padding: 28px; text-align: center; color: var(--text-muted); font-size: 12.5px;">${canEditPad ? 'No shorthand pad photo attached for this test yet. Click <strong>Load Pad Photo</strong> above to annotate &amp; compare side-by-side with the transcription diff.' : 'No shorthand pad photo was uploaded for this test.'}</div>`}
           <div id="rp-pad-ann-stage" style="position: relative; display: ${resolvedImg ? 'inline-block' : 'none'}; max-width: 100%;">
             <img id="rp-pad-ann-img" src="${escapeHtml(resolvedImg)}" crossorigin="anonymous" style="display: block; max-width: 100%; height: auto; user-select: none;">
-            <canvas id="rp-pad-ann-canvas" style="position: absolute; inset: 0; width: 100%; height: 100%; cursor: crosshair; touch-action: none;"></canvas>
+            <canvas id="rp-pad-ann-canvas" style="position: absolute; inset: 0; width: 100%; height: 100%; cursor: ${canEditPad ? 'crosshair' : 'default'}; ${canEditPad ? 'touch-action: none;' : 'pointer-events: none;'}"></canvas>
           </div>
         </div>
         <div id="rp-pad-ann-side-diff-slot" style="display: none; background: var(--background); border: 1px solid var(--border); border-radius: 10px; padding: 12px; max-height: 520px; overflow-y: auto; font-size: 13px; line-height: 1.7;"></div>
       </div>
 
-      <div style="display: flex; gap: 8px; flex-wrap: wrap; align-items: center;">
-        <input type="text" id="rp-pad-ann-feedback-note" class="form-control" value="${escapeHtml(existingAnn ? (existingAnn.feedbackNote || '') : '')}" placeholder="Faculty / Monitor outline feedback note (saved with annotation)..." style="flex: 1; min-width: 220px; font-size: 12px; min-height: 34px; margin: 0;">
-        <span id="rp-pad-ann-status" style="font-size: 11.5px; color: var(--text-muted);">${existingAnn ? 'Saved annotation loaded' : ''}</span>
-      </div>
+      ${canEditPad ? `
+        <div style="display: flex; gap: 8px; flex-wrap: wrap; align-items: center;">
+          <input type="text" id="rp-pad-ann-feedback-note" class="form-control" value="${escapeHtml(existingAnn ? (existingAnn.feedbackNote || '') : '')}" placeholder="Faculty / Monitor outline feedback note (saved with annotation)..." style="flex: 1; min-width: 220px; font-size: 12px; min-height: 34px; margin: 0;">
+          <span id="rp-pad-ann-status" style="font-size: 11.5px; color: var(--text-muted);">${existingAnn ? 'Saved annotation loaded' : ''}</span>
+        </div>
+      ` : `
+        <div id="rp-pad-ann-readonly-note-wrap" style="display: ${existingAnn && existingAnn.feedbackNote ? 'flex' : 'none'}; align-items: center; gap: 8px; flex-wrap: wrap; padding: 9px 12px; border-radius: 8px; background: rgba(79,70,229,0.08); border: 1px solid rgba(79,70,229,0.22); font-size: 12.5px;">
+          <strong style="color: var(--primary);"><i class="fa-solid fa-comment-dots"></i> Faculty Review Note:</strong>
+          <span id="rp-pad-ann-readonly-note-text" style="color: var(--secondary); font-weight: 600;">${escapeHtml(existingAnn ? (existingAnn.feedbackNote || '') : '')}</span>
+          <span id="rp-pad-ann-status" style="margin-left: auto; font-size: 11px; color: var(--text-muted);">${existingAnn ? 'Reviewed' : ''}</span>
+        </div>
+        ${!(existingAnn && existingAnn.feedbackNote) ? `<span id="rp-pad-ann-status" style="font-size: 11.5px; color: var(--text-muted);"></span>` : ''}
+      `}
     `;
 
     const passageGridEl = document.getElementById('comparison-passage-grid');
@@ -11715,7 +12598,7 @@ export function injectSideBySideShorthandAnnotationStudio(historyItem) {
       };
     };
 
-    if (canvas) {
+    if (canvas && canEditPad) {
       canvas.onpointerdown = (ev) => {
         if (!imgEl || !imgEl.src) return;
         const pt = getNormPt(ev);
@@ -11754,6 +12637,47 @@ export function injectSideBySideShorthandAnnotationStudio(historyItem) {
     const clearBtn = document.getElementById('rp-pad-ann-clear');
     if (clearBtn) clearBtn.onclick = () => { strokes.length = 0; resizeAndRedraw(); };
 
+    const createRuledShorthandSheetDataUrl = () => {
+      const c = document.createElement('canvas');
+      c.width = 1000;
+      c.height = 680;
+      const g = c.getContext('2d');
+      if (!g) return '';
+      g.fillStyle = '#fffef7';
+      g.fillRect(0, 0, c.width, c.height);
+      g.strokeStyle = '#cbd5e1';
+      g.lineWidth = 1.2;
+      for (let y = 56; y < c.height; y += 44) {
+        g.beginPath();
+        g.moveTo(0, y);
+        g.lineTo(c.width, y);
+        g.stroke();
+      }
+      g.strokeStyle = '#f43f5e';
+      g.lineWidth = 1.6;
+      g.beginPath();
+      g.moveTo(c.width / 2, 0);
+      g.lineTo(c.width / 2, c.height);
+      g.stroke();
+      g.fillStyle = '#64748b';
+      g.font = 'bold 14px Inter, sans-serif';
+      g.fillText('RP Skill Digital Shorthand Pad — Draw Outlines & Annotations', 18, 30);
+      return c.toDataURL('image/jpeg', 0.82);
+    };
+
+    const blankPadBtn = document.getElementById('rp-pad-ann-blank-sheet-btn');
+    if (blankPadBtn) {
+      blankPadBtn.onclick = () => {
+        const sheetUrl = createRuledShorthandSheetDataUrl();
+        if (imgEl && sheetUrl) {
+          imgEl.src = sheetUrl;
+          if (stageEl) stageEl.style.display = 'inline-block';
+          if (emptyMsg) emptyMsg.style.display = 'none';
+          if (statusEl) statusEl.textContent = 'Ruled digital shorthand pad ready — draw outlines & click Save Annotation';
+        }
+      };
+    }
+
     const fileIn = document.getElementById('rp-pad-ann-local-file');
     if (fileIn) {
       fileIn.onchange = (ev) => {
@@ -11761,9 +12685,30 @@ export function injectSideBySideShorthandAnnotationStudio(historyItem) {
         if (!f) return;
         const reader = new FileReader();
         reader.onload = () => {
-          if (imgEl) imgEl.src = String(reader.result || '');
-          if (stageEl) stageEl.style.display = 'inline-block';
-          if (emptyMsg) emptyMsg.style.display = 'none';
+          const rawUrl = String(reader.result || '');
+          const tmpImg = new Image();
+          tmpImg.onload = () => {
+            try {
+              const maxW = 1280;
+              const scale = tmpImg.naturalWidth > maxW ? (maxW / tmpImg.naturalWidth) : 1;
+              const c = document.createElement('canvas');
+              c.width = Math.max(1, Math.round(tmpImg.naturalWidth * scale));
+              c.height = Math.max(1, Math.round(tmpImg.naturalHeight * scale));
+              const g = c.getContext('2d');
+              if (g) {
+                g.drawImage(tmpImg, 0, 0, c.width, c.height);
+                const compressed = c.toDataURL('image/jpeg', 0.78);
+                if (imgEl) imgEl.src = compressed;
+              } else if (imgEl) {
+                imgEl.src = rawUrl;
+              }
+            } catch (_compErr) {
+              if (imgEl) imgEl.src = rawUrl;
+            }
+            if (stageEl) stageEl.style.display = 'inline-block';
+            if (emptyMsg) emptyMsg.style.display = 'none';
+          };
+          tmpImg.src = rawUrl;
         };
         reader.readAsDataURL(f);
       };
@@ -11827,14 +12772,60 @@ export function injectSideBySideShorthandAnnotationStudio(historyItem) {
       };
     }
 
-    // Pull server annotations if available
+    // Pull server annotations & shorthand pad image if not yet loaded locally
     if (typeof apiCall === 'function') {
+      if (!resolvedImg) {
+        apiCall('getShorthandPads', {}, true).then((padRes) => {
+          if (padRes && padRes.success && Array.isArray(padRes.pads)) {
+            window.__serverShorthandPadsCache = padRes.pads;
+            const fetchedPad = findMatchingShorthandPadForHistoryItem(historyItem);
+            if (fetchedPad && fetchedPad.imageUrl && imgEl) {
+              const urlFinal = typeof getUniversalUrl === 'function' ? getUniversalUrl(fetchedPad.imageUrl, 'image') : fetchedPad.imageUrl;
+              imgEl.src = urlFinal;
+              if (stageEl) stageEl.style.display = 'inline-block';
+              if (emptyMsg) emptyMsg.style.display = 'none';
+            }
+          }
+        }).catch(() => {});
+      }
       apiCall('getShorthandPadAnnotations', { testResultId: testKey, padId: pad ? pad.id : '' }, true).then((res) => {
         if (res && res.success && Array.isArray(res.annotations) && res.annotations.length > 0) {
           const latest = res.annotations[0];
           if (noteIn && !noteIn.value && latest.FeedbackNote) noteIn.value = latest.FeedbackNote;
+          const roNoteWrap = document.getElementById('rp-pad-ann-readonly-note-wrap');
+          const roNoteText = document.getElementById('rp-pad-ann-readonly-note-text');
+          if (latest.FeedbackNote && roNoteWrap && roNoteText && !roNoteText.textContent.trim()) {
+            roNoteText.textContent = latest.FeedbackNote;
+            roNoteWrap.style.display = 'flex';
+          }
+          const serverStrokesRaw = latest.StrokesJson || latest.strokesJson || latest.strokes || latest.Strokes;
+          if (strokes.length === 0 && serverStrokesRaw) {
+            try {
+              const parsed = typeof serverStrokesRaw === 'string' ? JSON.parse(serverStrokesRaw) : serverStrokesRaw;
+              if (Array.isArray(parsed) && parsed.length > 0) {
+                strokes.push(...parsed);
+                resizeAndRedraw();
+              }
+            } catch (_stErr) {}
+          }
           if (statusEl) statusEl.textContent = `Cloud note by ${latest.AnnotatedBy || 'Faculty'} loaded`;
         }
       }).catch(() => {});
     }
   }
+
+export function scrollToShorthandAnnotationStudio() {
+    let card = document.getElementById('rp-pad-annotation-studio-card');
+    if (!card && window._currentComparisonItem) {
+      try { injectSideBySideShorthandAnnotationStudio(window._currentComparisonItem); } catch (_e) {}
+      card = document.getElementById('rp-pad-annotation-studio-card');
+    }
+    if (!card) {
+      if (typeof showToast === 'function') showToast('Shorthand Pad & Annotation Studio is available for Steno/Typing/Audio/Pitman tests.');
+      return;
+    }
+    card.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    card.style.boxShadow = '0 0 0 3px rgba(79,70,229,0.45)';
+    setTimeout(() => { card.style.boxShadow = ''; }, 1400);
+  }
+

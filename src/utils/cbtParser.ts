@@ -148,6 +148,11 @@ function normalizeQuestionObject(q: Record<string, unknown>): Record<string, unk
       q = { ...q, correctIndex: ansRaw };
     }
   }
+  const rawSplit = q.splitLayout ?? q.splitView ?? q.layout;
+  if (rawSplit !== undefined && rawSplit !== null && rawSplit !== '') {
+    const isSplit = rawSplit === true || rawSplit === 1 || ['split', 'split_lr', 'lr', 'left_right', 'true', 'yes', '1'].includes(String(rawSplit).trim().toLowerCase());
+    q = { ...q, splitLayout: isSplit, layout: isSplit ? 'split' : 'standard' };
+  }
   return q;
 }
 
@@ -222,8 +227,21 @@ function parsePlainTextMcqs(text: string): Record<string, unknown>[] {
     const qLine = lines[0].replace(/^(?:Q(?:uestion)?\s*\d*\s*[:.)-]|\d+\s*[.):-])\s*/i, '').trim();
     const options: string[] = [];
     let correctIndex = 0;
+    let passage = '';
+    let splitLayout = false;
     for (let i = 1; i < lines.length; i++) {
       const line = lines[i];
+      const passageMatch = line.match(/^(?:Passage|Context|Cloze)\s*[:=-]\s*(.+)$/i);
+      if (passageMatch) {
+        passage = passageMatch[1].trim();
+        continue;
+      }
+      const layoutMatch = line.match(/^(?:Layout|Split|SplitLayout)\s*[:=-]\s*(.+)$/i);
+      if (layoutMatch) {
+        const lv = layoutMatch[1].trim().toLowerCase();
+        splitLayout = ['split', 'split_lr', 'lr', 'left_right', 'yes', 'true', 'on', '1'].includes(lv);
+        continue;
+      }
       const optMatch = line.match(/^(?:\(?([A-Da-d])\)|([A-Da-d])[.):-])\s+(.+)$/);
       if (optMatch) {
         options.push(optMatch[3].trim());
@@ -238,11 +256,17 @@ function parsePlainTextMcqs(text: string): Record<string, unknown>[] {
       }
     }
     if (qLine && options.length >= 2) {
-      results.push({
+      const qRec: Record<string, unknown> = {
         qEn: qLine,
         optionsEn: options,
         correctIndex,
-      });
+      };
+      if (passage) qRec.passage = passage;
+      if (splitLayout) {
+        qRec.splitLayout = true;
+        qRec.layout = 'split';
+      }
+      results.push(qRec);
     }
   }
   return results;

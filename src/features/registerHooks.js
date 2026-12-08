@@ -154,6 +154,8 @@ export function registerPortalHooks() {
       }, 40);
     } else if ((subTab === 'enterprise-ops' || subTab === 'enterprise') && typeof window.renderAdminEnterpriseOpsSubtab === 'function') {
       setTimeout(() => window.renderAdminEnterpriseOpsSubtab(), 30);
+    } else if (subTab === 'maintenance' && typeof window.loadAdminSystemAutomationStatus === 'function') {
+      setTimeout(() => window.loadAdminSystemAutomationStatus(true), 40);
     }
 
     setTimeout(() => {
@@ -598,19 +600,15 @@ export function registerPortalHooks() {
     setTimeout(() => {
       const compItem = window._currentComparisonItem;
       const existingPadStudio = document.getElementById('rp-pad-annotation-studio-card');
-      const examStr = String(compItem?.ExamName || compItem?.examName || compItem?.TestTitle || compItem?.Category || compItem?.Type || '').toLowerCase();
-      const tabStr = String(compItem?.evaluationRules?.tabType || compItem?.tabType || '').toLowerCase();
-      const isAudioTranscribeOnly = (
-        tabStr === 'audio' ||
-        examStr.includes('audio') ||
-        examStr.includes('dictation') ||
-        examStr.includes('transcrib')
-      ) && !examStr.includes('typing') && tabStr !== 'typingtest' && tabStr !== 'learningtyping';
-      if (!isAudioTranscribeOnly) {
+      const rawCbtFlag = compItem?.isCbtExam ?? compItem?.IsCbtExam;
+      const tabStr = String(compItem?.evaluationRules?.tabType || compItem?.tabType || compItem?.TabType || '').toLowerCase();
+      const liveCatStr = String(compItem?.liveTestCategory || compItem?.LiveTestCategory || compItem?.evaluationRules?.liveTestCategory || '').toLowerCase();
+      const isStrictCbt = rawCbtFlag === true || rawCbtFlag === 1 || ['true', 'yes', '1'].includes(String(rawCbtFlag ?? '').trim().toLowerCase()) || tabStr === 'cbttest' || liveCatStr === 'cbttest';
+      if (isStrictCbt) {
         if (existingPadStudio) existingPadStudio.remove();
         return;
       }
-      if (compItem && typeof injectSideBySideShorthandAnnotationStudio === 'function') {
+      if (compItem && !existingPadStudio && typeof injectSideBySideShorthandAnnotationStudio === 'function') {
         injectSideBySideShorthandAnnotationStudio(compItem);
       }
     }, 60);

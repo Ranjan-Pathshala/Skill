@@ -54,39 +54,78 @@
         <div id="cbttest-grid" class="grid-cards"></div>
       </div>
 
-      <!-- Active Testbook-Style CBT Exam Interface (Maximized Question & Options Viewport) -->
-      <div id="cbt-active-interface" style="display: none; flex-direction: column; background: var(--surface); border: none; border-radius: 0; overflow: hidden; width: 100%; max-width: 100%;">
-        <!-- Compact Single-Row Top Header (Zero-Overflow Layout) -->
-        <div class="rp-cbt-top-header" style="background: #0f172a; color: #ffffff; padding: 6px 10px; min-height: 40px; display: flex; justify-content: space-between; align-items: center; flex-wrap: nowrap; gap: 8px; width: 100%; box-sizing: border-box; flex-shrink: 0; overflow: hidden;">
-          <div style="display: flex; align-items: center; gap: 6px; min-width: 0; flex: 1 1 auto; overflow: hidden;">
-            <span style="background: #2563eb; padding: 2px 6px; border-radius: 4px; font-weight: 800; font-size: 10px; flex-shrink: 0; letter-spacing: 0.03em;">CBT</span>
-            <strong id="cbt-exam-header-title" style="font-size: 12.5px; line-height: 1.2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; display: block; min-width: 0; color: #f8fafc;">Active CBT Examination</strong>
+      <!-- Active CBT Exam Interface (Supports BOTH SSC Online Interface & TCS iON Interface + Cloze/Passage Left-Right Split) -->
+      <div id="cbt-active-interface" class="rp-cbt-theme-ssc" style="display: none; flex-direction: column; background: var(--surface); border: none; border-radius: 0; overflow: hidden; width: 100%; max-width: 100%;">
+        <!-- Top Header: Adapts cleanly between SSC 3-Column Institutional Header & TCS iON Dark Header -->
+        <div class="rp-cbt-top-header" style="background: #0f172a; color: #ffffff; padding: 6px 10px; min-height: 44px; display: flex; justify-content: space-between; align-items: center; flex-wrap: nowrap; gap: 8px; width: 100%; box-sizing: border-box; flex-shrink: 0; overflow: hidden;">
+          <div class="rp-cbt-header-left" style="display: flex; align-items: center; gap: 7px; min-width: 0; flex: 1 1 auto; overflow: hidden;">
+            <!-- SSC Emblem + Zoom Stack (Displayed ONLY in SSC Online Mode) -->
+            <div class="rp-cbt-ssc-left-brand">
+              <img src="./logo.png" alt="Exam Emblem" class="rp-cbt-ssc-emblem" />
+              <div class="rp-cbt-ssc-zoom-controls" aria-label="Text Zoom Controls">
+                <button type="button" class="rp-cbt-ssc-zoom-btn" onclick="window.adjustMobileActiveTestFontSize && window.adjustMobileActiveTestFontSize(1.5)" title="Zoom In Question Text">Zoom (+)</button>
+                <button type="button" class="rp-cbt-ssc-zoom-btn" onclick="window.adjustMobileActiveTestFontSize && window.adjustMobileActiveTestFontSize(-1.5)" title="Zoom Out Question Text">Zoom (-)</button>
+              </div>
+            </div>
+            <!-- Title / Roll No Block (Centered in SSC Mode, Left-aligned in TCS Mode) -->
+            <div class="rp-cbt-header-center-meta" style="display: flex; flex-direction: column; min-width: 0; overflow: hidden;">
+              <div class="rp-cbt-header-title-row" style="display: flex; align-items: center; gap: 7px; min-width: 0;">
+                <span id="cbt-interface-brand-badge" class="rp-cbt-brand-badge" style="background: #2563eb; padding: 2px 8px; border-radius: 4px; font-weight: 800; font-size: 10.5px; flex-shrink: 0; letter-spacing: 0.03em;">SSC ONLINE TEST</span>
+                <strong id="cbt-exam-header-title" class="rp-cbt-header-exam-title" style="font-size: 12.5px; line-height: 1.2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; display: block; min-width: 0; color: #f8fafc;">Active CBT Examination</strong>
+              </div>
+              <span id="cbt-header-candidate-subtitle" class="rp-cbt-header-candidate-sub"></span>
+            </div>
           </div>
-          <div class="rp-cbt-header-actions" style="display: flex; align-items: center; gap: 5px; flex-shrink: 0;">
-            <div style="background: #1e293b; padding: 3px 9px; border-radius: 14px; font-weight: 800; font-size: 12px; border: 1px solid #334155; white-space: nowrap; display: inline-flex; align-items: center; gap: 4px;">
-              <i class="fa-regular fa-clock" style="color: #38bdf8; font-size: 11px;"></i>
+          <div class="rp-cbt-header-actions" style="display: flex; align-items: center; gap: 6px; flex-shrink: 0;">
+            <div id="cbt-timer-pill-wrap" class="rp-cbt-timer-pill" style="background: #1e293b; padding: 3px 9px; border-radius: 14px; font-weight: 800; font-size: 12px; border: 1px solid #334155; white-space: nowrap; display: inline-flex; align-items: center; gap: 5px;">
+              <i class="fa-regular fa-clock rp-cbt-timer-icon" style="color: #38bdf8; font-size: 11px;"></i>
+              <span id="cbt-timer-label-prefix" class="rp-cbt-timer-prefix">Time Left</span>
               <span id="cbt-timer-display" class="mono-num" style="color: #38bdf8;">00:00</span>
             </div>
-            <button type="button" id="cbt-header-tools-toggle-btn" class="btn btn-secondary btn-sm" onclick="window.toggleCbtHeaderToolsBar()" style="background: #1e293b; color: #e2e8f0; border: 1px solid #475569; font-size: 11px; font-weight: 700; padding: 3px 9px; min-height: 26px; white-space: nowrap;" title="Show / Hide Text Zoom, Hall Noise &amp; Language">
+            <!-- SSC Top-Right Candidate Photo (Displayed ONLY in SSC Mode; Sidebar card hidden in SSC so zero duplicate!) -->
+            <div class="rp-cbt-ssc-header-photo-wrap">
+              <img id="cbt-ssc-header-avatar-img"
+                   class="rp-cbt-ssc-header-photo"
+                   src="./src/assets/images/cbt_sample_candidate_avatar_1796717305800.jpg"
+                   alt="Candidate Photo"
+                   onerror="this.onerror=null; this.src='./logo.png';" />
+            </div>
+            <button type="button" id="cbt-pause-exam-btn" class="btn btn-secondary btn-sm" onclick="window.toggleCbtExamPause && window.toggleCbtExamPause()" style="background: rgba(245,158,11,0.18); color: #fde68a; border: 1px solid rgba(245,158,11,0.5); font-size: 11px; font-weight: 700; padding: 3px 9px; min-height: 26px; white-space: nowrap;" title="Pause / Resume Exam">
+              <i class="fa-solid fa-pause"></i> <span id="cbt-pause-exam-label">Pause</span>
+            </button>
+            <button type="button" id="cbt-header-tools-toggle-btn" class="btn btn-secondary btn-sm" onclick="window.toggleCbtHeaderToolsBar()" style="background: #1e293b; color: #e2e8f0; border: 1px solid #475569; font-size: 11px; font-weight: 700; padding: 3px 9px; min-height: 26px; white-space: nowrap;" title="Show / Hide Hall Noise, Default Language &amp; Fullscreen">
               <i class="fa-solid fa-sliders"></i> <span>Tools</span>
             </button>
-            <button type="button" id="cbt-palette-toggle-btn" class="btn btn-secondary btn-sm" onclick="window.toggleCbtPaletteDrawer()" style="background: #2563eb; color: #ffffff; border: 1px solid #3b82f6; font-size: 11px; font-weight: 700; padding: 3px 9px; min-height: 26px; white-space: nowrap;" title="Show / Hide Question Palette (Works on Laptop &amp; Mobile)">
-              <i class="fa-solid fa-eye-slash"></i> <span id="cbt-palette-toggle-label">Hide Palette</span>
-            </button>
-            <button type="button" class="btn btn-sm rp-exit-fs-btn" onclick="togglePortalFullscreen()" style="padding: 3px 9px; min-height: 26px; font-size: 11px; white-space: nowrap;" title="Exit / Toggle Fullscreen (F11)"><i class="fa-solid fa-compress"></i> <span class="rp-exit-fs-label rp-mobile-hide-label">Exit Fullscreen</span></button>
-            <button type="button" class="btn btn-danger btn-sm" style="padding: 3px 8px; min-height: 26px; font-size: 11px; white-space: nowrap;" onclick="confirmAndExitCbtExam()" title="Exit CBT"><i class="fa-solid fa-xmark"></i> <span class="rp-mobile-hide-label">Exit</span></button>
+            <button type="button" class="btn btn-danger btn-sm" style="padding: 3px 9px; min-height: 26px; font-size: 11px; white-space: nowrap;" onclick="confirmAndExitCbtExam()" title="Exit CBT"><i class="fa-solid fa-xmark"></i> <span class="rp-mobile-hide-label">Exit</span></button>
           </div>
         </div>
 
-        <!-- Collapsible CBT Tools Strip (Hidden by default; single-row scrollable with explicit Hide Tools button) -->
+        <!-- SSC Mock Practice Notice Banner (Displayed ONLY in SSC Online Mode) -->
+        <div id="cbt-ssc-notice-bar" class="rp-cbt-ssc-notice-bar">
+          Please note that this is only a mock test designed for practice purposes. Some of the questions may be repeated or similar.
+        </div>
+
+        <!-- SSC Institutional Summary Strip (Displayed ONLY in SSC Online Mode) -->
+        <div id="cbt-ssc-subbar" class="rp-cbt-ssc-subbar">
+          <div class="rp-cbt-ssc-subbar-links">
+            <span class="rp-cbt-ssc-link-sym">SYMBOLS</span>
+            <span class="rp-cbt-ssc-link-inst">INSTRUCTIONS</span>
+            <button type="button" class="rp-cbt-ssc-link-sum" onclick="window.showCbtOverallSummaryToast && window.showCbtOverallSummaryToast()">OVERALL TEST SUMMARY</button>
+          </div>
+          <div class="rp-cbt-ssc-total-answered">
+            Total Questions answered <span>(All Parts)</span> : <strong id="cbt-ssc-total-answered-count">0</strong>
+          </div>
+        </div>
+
+        <!-- Collapsible CBT Tools Strip (Hidden by default; single top-bar toggle) -->
         <div id="cbt-header-tools-drawer" class="rp-exam-tools-drawer" style="display: none; background: #1e293b; color: #f8fafc; padding: 5px 10px; border-bottom: 1px solid #334155; align-items: center; justify-content: space-between; flex-wrap: nowrap; overflow-x: auto; gap: 8px; flex-shrink: 0; white-space: nowrap;">
           <div style="display: flex; align-items: center; gap: 6px; flex-wrap: nowrap; flex-shrink: 0;">
-            <div style="display: inline-flex; align-items: center; gap: 2px; background: #0f172a; border: 1px solid #475569; border-radius: 6px; padding: 1px 4px;">
+            <div id="cbt-tools-text-zoom-group" class="rp-cbt-tools-zoom-group" style="display: inline-flex; align-items: center; gap: 2px; background: #0f172a; border: 1px solid #475569; border-radius: 6px; padding: 1px 4px;">
               <span style="font-size: 10px; color: #94a3b8; font-weight: 700; padding: 0 3px;">Text:</span>
               <button type="button" class="btn btn-secondary btn-sm" style="background: transparent; color: #e2e8f0; border: none; padding: 1px 6px; min-height: 22px; font-size: 11px; font-weight: 800;" onclick="window.adjustMobileActiveTestFontSize && window.adjustMobileActiveTestFontSize(-1.5)" title="Decrease Question Text Size">A-</button>
               <button type="button" class="btn btn-secondary btn-sm" style="background: transparent; color: #e2e8f0; border: none; padding: 1px 6px; min-height: 22px; font-size: 11px; font-weight: 800;" onclick="window.adjustMobileActiveTestFontSize && window.adjustMobileActiveTestFontSize(1.5)" title="Increase Question Text Size">A+</button>
             </div>
-            <button type="button" id="cbt-sectional-lock-sim-btn" class="btn btn-secondary btn-sm" onclick="toggleCbtStrictSectionalLockSimulation()" style="background: rgba(16,185,129,0.18); color: #6ee7b7; border: 1px solid rgba(16,185,129,0.4); font-size: 10.5px; font-weight: 800; padding: 2px 8px; min-height: 24px;" title="Toggle Strict Sectional Timer (15m/Sec) &amp; Auto-Switch Simulation">
+            <button type="button" id="cbt-sectional-lock-sim-btn" class="btn btn-secondary btn-sm" onclick="toggleCbtStrictSectionalLockSimulation()" style="background: rgba(16,185,129,0.18); color: #6ee7b7; border: 1px solid rgba(16,185,129,0.4); font-size: 10.5px; font-weight: 800; padding: 2px 8px; min-height: 24px;" title="Toggle Strict Sectional Timer &amp; Auto-Switch Simulation">
               <i class="fa-solid fa-stopwatch"></i> <span id="cbt-sectional-lock-sim-label">Sectional Lock: AUTO</span>
             </button>
             <div id="cbt-hall-noise-toggle-wrap" style="display: inline-flex; align-items: center; gap: 5px; background: rgba(245,158,11,0.16); border: 1px solid rgba(245,158,11,0.42); padding: 2px 8px; border-radius: 999px; font-size: 10.5px; font-weight: 800; color: #fde68a;">
@@ -101,67 +140,84 @@
                 <option value="cough_rustle">Footsteps</option>
               </select>
             </div>
-            <div style="font-size: 11px; display: inline-flex; align-items: center; gap: 4px;">Lang:
+            <div style="font-size: 11px; display: inline-flex; align-items: center; gap: 4px;">Default Paper Lang:
               <select id="cbt-lang-select" onchange="window.cbtPerQuestionLangOverride={}; renderCurrentCbtQuestion();" style="background: #0f172a; color: #fff; border: 1px solid #475569; padding: 2px 6px; border-radius: 5px; font-weight: 700; font-size: 11px;">
                 <option value="en">English</option>
                 <option value="hi">Hindi / हिंदी</option>
               </select>
             </div>
+            <button type="button" class="btn btn-sm rp-exit-fs-btn" onclick="togglePortalFullscreen()" style="padding: 2px 10px; min-height: 24px; font-size: 10.5px; white-space: nowrap;" title="Exit / Toggle Fullscreen (F11)"><i class="fa-solid fa-compress"></i> <span class="rp-exit-fs-label">Exit Fullscreen</span></button>
           </div>
-          <button type="button" class="btn btn-secondary btn-sm" onclick="window.toggleCbtHeaderToolsBar(false)" style="background: rgba(239,68,68,0.18); color: #fca5a5; border: 1px solid rgba(239,68,68,0.4); font-size: 10.5px; font-weight: 800; padding: 2px 8px; min-height: 24px; flex-shrink: 0;" title="Hide Tools Bar">
-            <i class="fa-solid fa-chevron-up"></i> Hide Tools
-          </button>
         </div>
 
-        <!-- Compact Section Bar -->
-        <div id="cbt-section-tabs" style="background: var(--background); padding: 4px 10px; display: flex; gap: 6px; overflow-x: auto; border-bottom: 1px solid var(--border); -webkit-overflow-scrolling: touch; width: 100%; flex-shrink: 0;"></div>
+        <!-- Compact Section Bar (Parts bar in SSC Mode, Section tabs bar in TCS Mode) -->
+        <div id="cbt-section-tabs" style="background: var(--background); padding: 5px 10px; display: flex; gap: 6px; overflow-x: auto; border-bottom: 1px solid var(--border); -webkit-overflow-scrolling: touch; width: 100%; flex-shrink: 0;"></div>
 
         <!-- Main Responsive 2-Column CBT Body -->
         <div class="cbt-main-split" style="display: flex; flex-direction: row; flex-wrap: nowrap; flex: 1; min-height: 0; width: 100%; align-items: stretch; position: relative;">
-          <!-- Left Question Stage (Maximized Area) -->
+          <!-- Left Question Stage (Flex column: SSC places action bar at top; TCS places action bar at bottom — ZERO duplicate buttons) -->
           <div class="cbt-question-stage" style="flex: 1 1 0%; min-width: 0; padding: 8px 14px; display: flex; flex-direction: column; justify-content: space-between; border-right: 1px solid var(--border); overflow: hidden;">
             <!-- Single-Line Slim Question Header + Quick Tags -->
-            <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 6px; border-bottom: 1px solid var(--border); padding-bottom: 6px; margin-bottom: 8px; flex-shrink: 0;">
-              <div style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap;">
-                <strong id="cbt-question-number-label" style="font-size: 13px; color: var(--secondary);">Q 1</strong>
-                <span id="cbt-q-time-spent-badge" style="font-size: 10.5px; font-weight: 800; padding: 1px 6px; border-radius: 999px; background: rgba(14,165,233,0.12); color: #0284c7;" class="mono-num">0s</span>
+            <div class="rp-cbt-q-stage-header" style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 6px; border-bottom: 1px solid var(--border); padding-bottom: 6px; margin-bottom: 8px; flex-shrink: 0;">
+              <div style="display: flex; align-items: center; gap: 7px; flex-wrap: wrap;">
+                <strong id="cbt-question-number-label" class="rp-cbt-qnum-label" style="font-size: 13px; color: var(--secondary);">Question : 1</strong>
+                <span id="cbt-q-time-spent-badge" style="display: none !important;" aria-hidden="true">0s</span>
                 <span id="cbt-q-concept-tag-badge" style="font-size: 10px; font-weight: 700; padding: 1px 6px; border-radius: 999px; background: rgba(99,102,241,0.1); color: #4f46e5;">Concept</span>
-                <span id="cbt-pos-marks-badge" style="color: var(--success); background: rgba(16,185,129,0.12); padding: 1px 6px; border-radius: 4px; font-size: 10.5px; font-weight: 800;">+1</span>
-                <span id="cbt-neg-marks-badge" style="color: var(--danger); background: rgba(239,68,68,0.12); padding: 1px 6px; border-radius: 4px; font-size: 10.5px; font-weight: 800;">-0.25</span>
               </div>
-              <div style="display: flex; gap: 4px; align-items: center; flex-wrap: wrap;">
-                <button type="button" id="cbt-tcs-ion-q-lang-btn" class="btn btn-sm btn-secondary" onclick="toggleSingleCbtQuestionLanguage()" style="padding: 2px 7px; min-height: 24px; font-size: 10.5px; font-weight: 800; border-color: #0284c7; color: #0284c7;" title="Switch Single Question Language (English ⇄ हिंदी)">
-                  <i class="fa-solid fa-language"></i> <span id="cbt-tcs-ion-q-lang-label">EN⇄हिं</span>
+              <div style="display: flex; gap: 5px; align-items: center; flex-wrap: wrap;">
+                <div class="rp-cbt-marks-inline" style="display: inline-flex; align-items: center; gap: 4px;">
+                  <span style="font-size: 10.5px; font-weight: 700; color: var(--text-muted);">Marks:</span>
+                  <span id="cbt-pos-marks-badge" style="color: var(--success); background: rgba(16,185,129,0.12); padding: 1px 6px; border-radius: 4px; font-size: 10.5px; font-weight: 800;">+1</span>
+                  <span id="cbt-neg-marks-badge" style="color: var(--danger); background: rgba(239,68,68,0.12); padding: 1px 6px; border-radius: 4px; font-size: 10.5px; font-weight: 800;">-0.25</span>
+                </div>
+                <button type="button" id="cbt-tcs-ion-q-lang-btn" class="btn btn-sm btn-secondary rp-cbt-qlang-btn" onclick="toggleSingleCbtQuestionLanguage()" style="padding: 2px 7px; min-height: 24px; font-size: 10.5px; font-weight: 800; border-color: #0284c7; color: #0284c7;" title="Switch This Question Language (English ⇄ हिंदी)">
+                  <i class="fa-solid fa-language rp-cbt-qlang-icon"></i> <span id="cbt-tcs-ion-q-lang-label">Hindi Version</span>
                 </button>
                 <button type="button" id="cbt-bookmark-question-btn" class="btn btn-sm btn-secondary" onclick="toggleCbtCurrentQuestionBookmark()" style="font-size: 10.5px; padding: 2px 7px; min-height: 24px; border-color: #6366f1; color: #4f46e5;" title="Bookmark MCQ"><i class="fa-regular fa-bookmark" id="cbt-bookmark-question-icon"></i> <span id="cbt-bookmark-question-btn-text" class="rp-mobile-hide-label">Save</span></button>
                 <button type="button" id="cbt-conf-btn-sure" class="btn btn-sm btn-secondary" onclick="setCbtQuestionConfidence('sure')" style="font-size: 10.5px; padding: 2px 7px; min-height: 24px;" title="Mark 100% Sure Shot">✅ Sure</button>
                 <button type="button" id="cbt-conf-btn-guess" class="btn btn-sm btn-secondary" onclick="setCbtQuestionConfidence('guess')" style="font-size: 10.5px; padding: 2px 7px; min-height: 24px;" title="Mark 50-50 Guess">🤔 50-50</button>
+                <button type="button" id="cbt-mobile-submit-section-btn" class="btn btn-sm btn-primary rp-cbt-mobile-sec-submit-btn" onclick="window.submitCbtCurrentSection && window.submitCbtCurrentSection()" style="font-size: 10px; padding: 2px 7px; min-height: 24px; background: #0284c7; border-color: #0369a1; color: #fff; font-weight: 800;" title="Submit &amp; Lock Current Section">
+                  <i class="fa-solid fa-layer-group"></i> Submit Section
+                </button>
               </div>
             </div>
 
-            <!-- Spacious Scrollable Question Stem & Options Area -->
-            <div class="cbt-question-scroll-body" style="flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding-right: 4px;">
-              <div id="cbt-question-text" style="font-size: var(--mobile-test-font-size, 15.5px); font-weight: 600; line-height: 1.65; color: var(--text); margin-bottom: 14px; white-space: pre-wrap; word-break: break-word;"></div>
-              <div id="cbt-options-list" style="display: flex; flex-direction: column; gap: 9px; padding-bottom: 10px; font-size: var(--mobile-test-font-size, 15.5px);"></div>
+            <!-- Spacious Scrollable Question Stem & Options Area (Supports Left Passage/Question + Right Options Split) -->
+            <div id="cbt-q-content-layout" class="cbt-question-scroll-body rp-cbt-q-layout" style="flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding-right: 4px;">
+              <div id="cbt-passage-pane" class="rp-cbt-passage-pane">
+                <div id="cbt-passage-pane-header" class="rp-cbt-pane-kicker" style="display: none;"><i class="fa-solid fa-book-open"></i> Passage / Cloze Context</div>
+                <div id="cbt-passage-text" style="display: none; font-size: var(--mobile-test-font-size, 15.5px); line-height: 1.72; color: var(--text); white-space: pre-wrap; word-break: break-word;"></div>
+                <div id="cbt-question-text" style="font-size: var(--mobile-test-font-size, 15.5px); font-weight: 600; line-height: 1.65; color: var(--text); margin-bottom: 14px; white-space: pre-wrap; word-break: break-word;"></div>
+              </div>
+              <div id="cbt-options-pane" class="rp-cbt-options-pane">
+                <div id="cbt-options-pane-header" class="rp-cbt-pane-kicker" style="display: none;"><i class="fa-solid fa-list-ul"></i> Question &amp; Options</div>
+                <div id="cbt-split-subquestion-text" style="display: none; font-size: var(--mobile-test-font-size, 15.5px); font-weight: 700; line-height: 1.6; color: var(--secondary); margin-bottom: 12px; white-space: pre-wrap; word-break: break-word;"></div>
+                <div id="cbt-options-list" style="display: flex; flex-direction: column; gap: 9px; padding-bottom: 10px; font-size: var(--mobile-test-font-size, 15.5px);"></div>
+              </div>
             </div>
 
-            <!-- Clean Responsive Bottom Question Action Bar -->
+            <!-- Single Question Action Bar (Positioned at TOP above Question in SSC Mode; at BOTTOM in TCS iON Mode) -->
             <div id="cbt-bottom-action-bar" class="rp-cbt-bottom-bar">
               <div class="rp-cbt-bar-secondary">
-                <button type="button" class="btn btn-secondary btn-sm rp-cbt-btn-review" onclick="cbtMarkForReviewAndNext()"><i class="fa-solid fa-bookmark"></i> <span>Mark Review</span></button>
-                <button type="button" class="btn btn-secondary btn-sm rp-cbt-btn-clear" onclick="cbtClearResponse()"><i class="fa-solid fa-eraser"></i> <span>Clear</span></button>
-                <button type="button" id="cbt-submit-section-btn" class="btn btn-warning btn-sm rp-cbt-btn-sec-submit" onclick="submitCurrentCbtSection()" style="display: none;" title="Submit current locked section and move to the next section"><i class="fa-solid fa-forward-step"></i> <span>Submit Section</span></button>
+                <button type="button" id="cbt-review-next-btn" class="btn btn-secondary btn-sm rp-cbt-btn-review" onclick="cbtMarkForReviewAndNext()"><i class="fa-solid fa-bookmark"></i> <span id="cbt-review-next-label">Mark for Review</span></button>
+                <button type="button" id="cbt-clear-response-btn" class="btn btn-secondary btn-sm rp-cbt-btn-clear" onclick="cbtClearResponse()"><i class="fa-solid fa-eraser"></i> <span id="cbt-clear-response-label">Clear Response</span></button>
               </div>
               <div class="rp-cbt-bar-primary">
                 <button type="button" class="btn btn-secondary btn-sm rp-cbt-btn-prev" onclick="cbtNavigatePrev()"><i class="fa-solid fa-chevron-left"></i> <span>Prev</span></button>
-                <button type="button" class="btn btn-primary btn-sm rp-cbt-btn-next" onclick="cbtSaveAndNext()"><span>Save &amp; Next</span> <i class="fa-solid fa-chevron-right"></i></button>
+                <button type="button" id="cbt-save-next-btn" class="btn btn-primary btn-sm rp-cbt-btn-next" onclick="cbtSaveAndNext()"><span id="cbt-save-next-label">Save &amp; Next</span> <i class="fa-solid fa-chevron-right"></i></button>
               </div>
             </div>
           </div>
 
+          <!-- Side Arrow Handle to Hide / Show Question Palette -->
+          <button type="button" id="cbt-palette-edge-arrow-btn" class="rp-cbt-palette-edge-arrow" onclick="window.toggleCbtPaletteDrawer()" aria-expanded="true" title="Hide Question Palette">
+            <i class="fa-solid fa-chevron-right"></i>
+          </button>
+
           <!-- Collapsible Right Question Palette Drawer -->
           <div id="cbt-palette-aside" class="cbt-palette-aside">
             <div class="rp-cbt-palette-inner">
+              <!-- Candidate Card (Shown in TCS iON Mode; Hidden in SSC Mode where photo+name live in top institutional header) -->
               <div class="rp-cbt-candidate-card">
                 <img id="cbt-candidate-avatar-img"
                      class="rp-cbt-candidate-photo"
@@ -172,27 +228,61 @@
                   <div id="cbt-candidate-name" class="rp-cbt-candidate-name">Candidate</div>
                   <div id="cbt-candidate-meta" class="rp-cbt-candidate-meta">RP Skill CBT Examinee</div>
                 </div>
-                <button type="button" class="btn btn-secondary btn-sm" style="padding: 3px 9px; min-height: 26px; font-size: 11px; flex-shrink: 0;" onclick="window.toggleCbtPaletteDrawer(false)" title="Hide Palette">✕</button>
               </div>
 
-              <!-- Compact Palette Status Legend -->
+              <!-- TCS iON Shaped Status Legend (Hidden in SSC Mode where bordered Analysis Table is used) -->
               <div class="rp-cbt-palette-legend">
-                <div class="rp-cbt-legend-item"><span id="cbt-count-answered" class="rp-cbt-legend-dot" style="background:#10b981;">0</span> <span>Answered</span></div>
-                <div class="rp-cbt-legend-item"><span id="cbt-count-not-answered" class="rp-cbt-legend-dot" style="background:#ef4444;">0</span> <span>Skipped</span></div>
-                <div class="rp-cbt-legend-item"><span id="cbt-count-not-visited" class="rp-cbt-legend-dot" style="background:#94a3b8;">0</span> <span>Unseen</span></div>
-                <div class="rp-cbt-legend-item"><span id="cbt-count-review" class="rp-cbt-legend-dot" style="background:#7c3aed; border-radius: 50%;">0</span> <span>Review</span></div>
+                <div class="rp-cbt-legend-item"><span id="cbt-count-answered" class="rp-cbt-legend-dot rp-leg-answered" style="background:#16a34a;">0</span> <span>Answered</span></div>
+                <div class="rp-cbt-legend-item"><span id="cbt-count-not-answered" class="rp-cbt-legend-dot rp-leg-not-answered" style="background:#dc2626;">0</span> <span>Not Answered</span></div>
+                <div class="rp-cbt-legend-item"><span id="cbt-count-not-visited" class="rp-cbt-legend-dot rp-leg-not-visited" style="background:#94a3b8;">0</span> <span>Not Visited</span></div>
+                <div class="rp-cbt-legend-item"><span id="cbt-count-review" class="rp-cbt-legend-dot rp-leg-review" style="background:#7c3aed; border-radius: 50%;">0</span> <span>Marked for Review</span></div>
               </div>
 
-              <div class="rp-cbt-palette-title">Question Palette</div>
+              <!-- Active Section Banner inside Palette (Blue uppercase bar in TCS iON; bold centered title in SSC) -->
+              <div id="cbt-palette-section-bar" class="rp-cbt-palette-title">Question Palette</div>
               <div id="cbt-palette-grid" class="rp-cbt-palette-grid"></div>
 
-              <!-- Submit Test Button Inside Question Palette -->
+              <!-- SSC Official Section Analysis Box (Displayed ONLY in SSC Online Mode) -->
+              <div id="cbt-ssc-analysis-table" class="rp-cbt-ssc-analysis-box">
+                <div id="cbt-ssc-an-title" class="rp-cbt-ssc-an-head">PART-A Analysis</div>
+                <div class="rp-cbt-ssc-an-row">
+                  <span>Answered</span>
+                  <strong id="cbt-ssc-an-ans" class="rp-cbt-ssc-an-val">0</strong>
+                </div>
+                <div class="rp-cbt-ssc-an-row">
+                  <span>Not Answered</span>
+                  <strong id="cbt-ssc-an-notans" class="rp-cbt-ssc-an-val">0</strong>
+                </div>
+                <div class="rp-cbt-ssc-an-row">
+                  <span>Mark for Review</span>
+                  <strong id="cbt-ssc-an-rev" class="rp-cbt-ssc-an-val">0</strong>
+                </div>
+              </div>
+
+              <!-- Submit Section + Submit Test Controls Inside Question Palette -->
               <div class="rp-cbt-palette-submit-footer">
+                <button type="button" id="cbt-palette-submit-section-btn" class="rp-cbt-submit-section-btn" style="display: none;" onclick="window.submitCbtCurrentSection && window.submitCbtCurrentSection()">
+                  <i class="fa-solid fa-layer-group"></i> <span id="cbt-palette-submit-section-label">Submit Section</span>
+                </button>
                 <button type="button" id="cbt-palette-submit-btn" class="rp-cbt-palette-submit-btn rp-cbt-btn-submit" onclick="submitCbtExam()">
-                  <i class="fa-solid fa-paper-plane"></i> <span>Submit Test</span>
+                  <i class="fa-solid fa-paper-plane"></i> <span id="cbt-palette-submit-label">Submit Test</span>
                 </button>
               </div>
             </div>
+          </div>
+        </div>
+        <div id="rp-cbt-pause-overlay" aria-hidden="true">
+          <div style="max-width: 420px; width: 100%; background: var(--surface, #ffffff); color: var(--secondary, #0f172a); border: 2px solid #f59e0b; border-radius: 16px; padding: 26px 22px; text-align: center; box-shadow: 0 24px 60px rgba(0,0,0,0.45);">
+            <div style="width: 52px; height: 52px; margin: 0 auto 12px; border-radius: 50%; background: rgba(245,158,11,0.15); color: #d97706; display: flex; align-items: center; justify-content: center; font-size: 22px;">
+              <i class="fa-solid fa-pause"></i>
+            </div>
+            <h3 style="margin: 0 0 6px 0; font-size: 18px; font-weight: 900;">Exam Paused</h3>
+            <p id="rp-cbt-pause-note" style="margin: 0 0 18px 0; font-size: 13px; color: var(--text-muted, #64748b); line-height: 1.55;">
+              Your CBT countdown timer is paused and your saved responses remain completely safe. Click Resume whenever you are ready to continue.
+            </p>
+            <button type="button" class="btn btn-primary" style="width: 100%; font-weight: 800; padding: 11px 18px;" onclick="window.toggleCbtExamPause && window.toggleCbtExamPause(false)">
+              <i class="fa-solid fa-play"></i> Resume Exam
+            </button>
           </div>
         </div>
       </div>

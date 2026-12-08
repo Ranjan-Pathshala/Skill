@@ -1568,11 +1568,15 @@ onDomReady(() => {
 window.addEventListener("popstate", (event) => {
       if (typeof window.isAnyActiveExamRunning === 'function' && window.isAnyActiveExamRunning()) {
         if (typeof window.captureActiveExamAutosave === 'function') window.captureActiveExamAutosave();
-        if (typeof window.pushActiveExamHistoryGuard === 'function') window.pushActiveExamHistoryGuard();
+        if (typeof window.pushActiveExamHistoryGuard === 'function') window.pushActiveExamHistoryGuard(true);
         if (typeof window.promptSaveOrStayBeforeExamExit === 'function') {
           window.promptSaveOrStayBeforeExamExit(() => {
+            const learnPractice = document.getElementById('learning-studio-screen-practice');
+            const isLearnOpen = Boolean(learnPractice && learnPractice.style.display !== 'none' && (learnPractice.classList.contains('rp-practice-fs-on') || document.body.classList.contains('rp-learning-practice-active')));
             if (window.isCbtExamActive && typeof window.exitCbtExam === 'function') {
               window.exitCbtExam(true);
+            } else if (isLearnOpen && typeof window.openLearningStudioSetupScreen === 'function') {
+              window.openLearningStudioSetupScreen();
             } else if (typeof window.cancelStenoTest === 'function') {
               window.cancelStenoTest(true);
             } else {
@@ -1584,16 +1588,26 @@ window.addEventListener("popstate", (event) => {
         return;
       }
       const hashTab = window.location.hash ? window.location.hash.replace("#", "").trim().toLowerCase() : "";
-      if (event.state && event.state.tab) {
-        navigateTo(event.state.tab, false);
-      } else if (hashTab && document.getElementById(`view-${hashTab}`)) {
-        navigateTo(hashTab, false);
-      } else {
-        navigateTo("dashboard", false);
+      const targetTab = (event.state && event.state.tab)
+        ? event.state.tab
+        : (hashTab && document.getElementById(`view-${hashTab}`) ? hashTab : "dashboard");
+      const hasDirty = typeof window.getDirtyScopesInside === 'function' && window.getDirtyScopesInside(null, true).length > 0;
+      if (hasDirty && typeof window.confirmDiscardUnsavedChanges === 'function' && targetTab !== portalState.activeTab) {
+        const curTab = portalState.activeTab || 'dashboard';
+        try { history.pushState({ tab: curTab }, "", `#${curTab}`); } catch (_hs) {}
+        window.confirmDiscardUnsavedChanges(null, () => {
+          navigateTo(targetTab, false, false, true);
+        });
+        return;
       }
+      navigateTo(targetTab, false);
     });
 
 window.addEventListener("hashchange", () => {
+      if (typeof window.isAnyActiveExamRunning === 'function' && window.isAnyActiveExamRunning()) {
+        if (typeof window.pushActiveExamHistoryGuard === 'function') window.pushActiveExamHistoryGuard(true);
+        return;
+      }
       const hashTab = window.location.hash ? window.location.hash.replace("#", "").trim().toLowerCase() : "";
       if (hashTab && hashTab !== portalState.activeTab && document.getElementById(`view-${hashTab}`)) {
         navigateTo(hashTab, false);
@@ -1762,13 +1776,55 @@ export async function syncPortalDataInBackground(force = false) {
                 try { localStorage.setItem(`rp_daily_goal_${uid}`, String(goalVal)); } catch (e) {}
               }
             }
-            if (typeof dashRes.autoWeeklyReportAll === 'boolean') {
-              try {
-                localStorage.setItem('rp_admin_auto_weekly_report_all', dashRes.autoWeeklyReportAll ? 'true' : 'false');
-                const wkChk = document.getElementById('admin-auto-weekly-report-all-chk');
-                if (wkChk) wkChk.checked = dashRes.autoWeeklyReportAll;
-              } catch (e) {}
-            }
+            try {
+              const wkAuto = dashRes.weeklyAutoConfig || {};
+              const wkEmailOn = wkAuto.emailEnabled !== undefined ? Boolean(wkAuto.emailEnabled) : (typeof dashRes.autoWeeklyReportAll === 'boolean' ? dashRes.autoWeeklyReportAll : true);
+              const wkTgOn = wkAuto.telegramEnabled !== undefined ? Boolean(wkAuto.telegramEnabled) : true;
+              const wkTime = wkAuto.emailTime || dashRes.autoWeeklyReportTime || localStorage.getItem('rp_admin_weekly_report_time') || '18:00';
+              const wkTgTime = wkAuto.telegramTime || localStorage.getItem('rp_admin_weekly_report_tg_time') || '18:15';
+              localStorage.setItem('rp_admin_auto_weekly_report_all', wkEmailOn ? 'true' : 'false');
+              localStorage.setItem('rp_admin_auto_weekly_report_tg', wkTgOn ? 'true' : 'false');
+              localStorage.setItem('rp_admin_weekly_report_time', wkTime);
+              localStorage.setItem('rp_admin_weekly_report_tg_time', wkTgTime);
+              const wkChk = document.getElementById('admin-auto-weekly-report-all-chk');
+              const wkTgChk = document.getElementById('admin-auto-weekly-report-tg-chk');
+              const wkTimeEl = document.getElementById('admin-weekly-report-time-input');
+              const wkTgTimeEl = document.getElementById('admin-weekly-report-tg-time-input');
+              if (wkChk) wkChk.checked = wkEmailOn;
+              if (wkTgChk) wkTgChk.checked = wkTgOn;
+              if (wkTimeEl && /^\d{2}:\d{2}$/.test(wkTime)) wkTimeEl.value = wkTime;
+              if (wkTgTimeEl && /^\d{2}:\d{2}$/.test(wkTgTime)) wkTgTimeEl.value = wkTgTime;
+              if (typeof window.syncWeeklyAutoBadgesUI === 'function') window.syncWeeklyAutoBadgesUI();
+            } catch (e) {}
+            try {
+              const dAuto = dashRes.dailyAutoConfig || {};
+              const dailyTgTime = dAuto.telegramTime || dashRes.dailyDigestTime || localStorage.getItem('rp_admin_daily_report_time') || '23:50';
+              const dailyEmailTime = dAuto.emailTime || localStorage.getItem('rp_admin_daily_report_email_time') || '23:55';
+              const dailyCh = dashRes.dailyDigestChannel || localStorage.getItem('rp_admin_daily_report_channel') || 'both';
+              const dTimeEl = document.getElementById('admin-daily-report-time-input');
+              const dEmailTimeEl = document.getElementById('admin-daily-report-email-time-input');
+              const dTgChk = document.getElementById('admin-daily-report-tg-chk');
+              const dEmChk = document.getElementById('admin-daily-report-email-chk');
+              const dChEl = document.getElementById('admin-daily-report-channel-select');
+              if (dTimeEl && /^\d{2}:\d{2}$/.test(dailyTgTime)) dTimeEl.value = dailyTgTime;
+              if (dEmailTimeEl && /^\d{2}:\d{2}$/.test(dailyEmailTime)) dEmailTimeEl.value = dailyEmailTime;
+              if (dTgChk && dAuto.telegramEnabled !== undefined) dTgChk.checked = Boolean(dAuto.telegramEnabled);
+              if (dEmChk && dAuto.emailEnabled !== undefined) dEmChk.checked = Boolean(dAuto.emailEnabled);
+              if (dChEl && ['both', 'telegram', 'email'].includes(dailyCh)) dChEl.value = dailyCh;
+              if (typeof window.saveAdminDailyReportPrefsLocal === 'function') window.saveAdminDailyReportPrefsLocal();
+            } catch (e) {}
+            try {
+              const lrAuto = dashRes.liveRankAutoConfig || JSON.parse(localStorage.getItem('rp_admin_live_rank_auto_cfg') || '{}') || {};
+              const lrTgChk = document.getElementById('admin-live-rank-tg-chk');
+              const lrEmChk = document.getElementById('admin-live-rank-email-chk');
+              const lrTgTm = document.getElementById('admin-live-rank-tg-time-input');
+              const lrEmTm = document.getElementById('admin-live-rank-email-time-input');
+              if (lrTgChk && lrAuto.telegramEnabled !== undefined) lrTgChk.checked = Boolean(lrAuto.telegramEnabled);
+              if (lrEmChk && lrAuto.emailEnabled !== undefined) lrEmChk.checked = Boolean(lrAuto.emailEnabled);
+              if (lrTgTm && typeof lrAuto.telegramTime === 'string') lrTgTm.value = lrAuto.telegramTime;
+              if (lrEmTm && typeof lrAuto.emailTime === 'string') lrEmTm.value = lrAuto.emailTime;
+              if (typeof window.syncLiveRankAutoBadgesUI === 'function') window.syncLiveRankAutoBadgesUI();
+            } catch (e) {}
             if (dashRes.userCloudState && typeof applyUserCloudStateFromBackend === 'function') {
               applyUserCloudStateFromBackend(dashRes.userCloudState);
             }
@@ -2058,8 +2114,11 @@ export async function fetchPublicFooterStats() {
           if (cachedStats && typeof cachedStats === 'object') {
             if (!portalState.globalData) portalState.globalData = {};
             portalState.globalData.stats = { ...(portalState.globalData.stats || {}), ...cachedStats };
-            portalState.globalData.activeUsers = Math.max(Number(portalState.globalData.activeUsers || 0), Number(cachedStats.activeUsers || 0), 1);
-            portalState.globalData.totalUsers = Math.max(Number(portalState.globalData.totalUsers || 0), Number(cachedStats.totalUsers || 0));
+            const cachedTotal = Number(cachedStats.totalUsers || 0) || 0;
+            const cachedActiveRaw = Number(cachedStats.activeUsers || 0) || 0;
+            const cachedActive = cachedTotal > 0 ? Math.min(cachedTotal, Math.max(1, cachedActiveRaw)) : Math.max(1, cachedActiveRaw);
+            portalState.globalData.activeUsers = cachedActive;
+            portalState.globalData.totalUsers = Math.max(Number(portalState.globalData.totalUsers || 0), cachedTotal);
             portalState.globalData.totalVisits = Math.max(Number(portalState.globalData.totalVisits || 0), Number(cachedStats.totalVisits || 0));
             if (activeElement) activeElement.textContent = String(portalState.globalData.activeUsers);
             if (userElement) userElement.textContent = String(portalState.globalData.totalUsers);
@@ -2071,8 +2130,9 @@ export async function fetchPublicFooterStats() {
       const res = await apiCall('getPublicStats', {}, true);
       if (res && res.success) {
         const rawStats = (res.stats && typeof res.stats === 'object') ? res.stats : res;
-        const activeUsersVal = Math.max(Number(rawStats.activeUsers ?? rawStats.active_users ?? 0) || 0, 1);
         const totalUsersVal = Number(rawStats.totalUsers ?? rawStats.total_users ?? 0) || 0;
+        const rawActiveVal = Math.max(Number(rawStats.activeUsers ?? rawStats.active_users ?? 0) || 0, 1);
+        const activeUsersVal = totalUsersVal > 0 ? Math.min(totalUsersVal, rawActiveVal) : rawActiveVal;
         const totalVisitsVal = Number(rawStats.totalVisits ?? rawStats.total_visits ?? 0) || 0;
         if (!portalState.globalData) portalState.globalData = {};
         portalState.globalData.stats = {
@@ -2082,7 +2142,7 @@ export async function fetchPublicFooterStats() {
           totalUsers: totalUsersVal,
           totalVisits: totalVisitsVal
         };
-        portalState.globalData.activeUsers = Math.max(Number(portalState.globalData.activeUsers || 0), activeUsersVal);
+        portalState.globalData.activeUsers = activeUsersVal;
         portalState.globalData.totalUsers = Math.max(Number(portalState.globalData.totalUsers || 0), totalUsersVal);
         portalState.globalData.totalVisits = Math.max(Number(portalState.globalData.totalVisits || 0), totalVisitsVal);
         try {
@@ -2755,7 +2815,24 @@ export async function _coreApiCall(action, payload = {}, silent = false, retries
 
       const useSilent = silent || isReadAction;
       if (!useSilent) {
-        showLoader(true);
+        const friendlyApiLabels = {
+          login: 'Signing you in…',
+          register: 'Creating your account…',
+          verifyEmailOtp: 'Verifying OTP code…',
+          saveTestHistory: 'Saving official test result…',
+          saveEvaluationRules: 'Saving evaluation rule…',
+          uploadMaterial: 'Uploading study material…',
+          updateMaterial: 'Updating study material…',
+          deleteMaterial: 'Removing study material…',
+          uploadShorthandPad: 'Uploading shorthand pad photo…',
+          saveShorthandPadAnnotation: 'Saving pad annotation…',
+          emailResultScorecard: 'Emailing official PDF scorecard…',
+          sendTelegramReport: 'Dispatching Telegram PDF report…',
+          scheduleLiveTest: 'Publishing live exam schedule…',
+          getAdminData: 'Loading Admin Control Center…',
+          getTestDetail: 'Fetching detailed transcript & result…'
+        };
+        showLoader(true, false, friendlyApiLabels[action] || 'Working on your request…');
       } else if (portalState.currentUser && action !== 'logActivity' && action !== 'verifySessionToken' && action !== 'getBatchGroupMessages' && action !== 'getStreamRecord') {
         setBackgroundSyncIndicator(true, 'Syncing portal data...');
       }
@@ -3081,6 +3158,9 @@ export async function _coreApiCall(action, payload = {}, silent = false, retries
           if (result && result.success && !skipQueue && QUEUEABLE_WRITE_ACTIONS[action]) {
             setTimeout(() => flushPendingCloudWrites(), 1200);
           }
+          if (result && result.success) {
+            try { portalHooks.emit('afterApiSuccess', action, payload, result); } catch (_hk) {}
+          }
           return result;
         } catch (err) {
           clearTimeout(timeoutId);
@@ -3106,12 +3186,14 @@ export async function _coreApiCall(action, payload = {}, silent = false, retries
           }
           if (!skipQueue && QUEUEABLE_WRITE_ACTIONS[action]) {
             enqueuePendingCloudWrite(action, payload);
-            return {
+            const queuedRes = {
               success: true,
               queuedForCloudSync: true,
               networkError: true,
               message: 'Saved locally & queued for automatic cloud sync!'
             };
+            try { portalHooks.emit('afterApiSuccess', action, payload, queuedRes); } catch (_hk) {}
+            return queuedRes;
           }
           if (AUTH_NON_RETRY_ACTIONS[action]) {
             const isTimeout = err && err.name === 'AbortError';
@@ -3150,7 +3232,46 @@ let _activeLoaderCount = 0;
 
 let _loaderStageTimer = null;
 
-export function showLoader(show, forceReset = false, customLabel = '') {
+let _instantActionLoaderTimer = null;
+let _instantActionLoaderActive = false;
+
+export function showInstantPortalActionLoader(title = 'Opening Workspace…', subtitle = 'RP Skill & Ranjan Pathshala Studio', maxMs = 4500) {
+      const loader = document.getElementById('global-loader');
+      const textEl = document.getElementById('global-loader-text');
+      const subEl = document.getElementById('global-loader-subtext');
+      const cancelBtn = document.getElementById('global-loader-cancel-btn');
+      if (!loader) return;
+      _instantActionLoaderActive = true;
+      if (textEl) textEl.textContent = String(title || 'Opening Workspace…');
+      if (subEl) subEl.textContent = String(subtitle || 'RP Skill & Ranjan Pathshala Studio');
+      if (cancelBtn) cancelBtn.style.display = 'none';
+      loader.classList.add('rp-loader-instant-active');
+      loader.style.display = 'flex';
+      if (_instantActionLoaderTimer) clearTimeout(_instantActionLoaderTimer);
+      const safeMax = Math.max(400, Math.min(8000, Number(maxMs) || 4500));
+      _instantActionLoaderTimer = setTimeout(() => {
+        hideInstantPortalActionLoader();
+      }, safeMax);
+    }
+
+export function hideInstantPortalActionLoader() {
+      _instantActionLoaderActive = false;
+      if (_instantActionLoaderTimer) {
+        clearTimeout(_instantActionLoaderTimer);
+        _instantActionLoaderTimer = null;
+      }
+      if (_activeLoaderCount > 0) return;
+      const loader = document.getElementById('global-loader');
+      if (loader) {
+        loader.classList.remove('rp-loader-instant-active');
+        loader.style.display = 'none';
+      }
+    }
+
+window.showInstantPortalActionLoader = showInstantPortalActionLoader;
+window.hideInstantPortalActionLoader = hideInstantPortalActionLoader;
+
+export function showLoader(show, forceReset = false, customLabel = '', instant = false) {
       const loader = document.getElementById('global-loader');
       const cancelBtn = document.getElementById('global-loader-cancel-btn');
       const textEl = document.getElementById('global-loader-text');
@@ -3166,15 +3287,14 @@ export function showLoader(show, forceReset = false, customLabel = '') {
         if (subEl) {
           subEl.textContent = 'RP Skill & Ranjan Pathshala Studio';
         }
-        if (loader && loader.style.display === 'flex') return;
+        if (loader && loader.style.display === 'flex' && !_instantActionLoaderActive) return;
         if (_loaderShowDelayTimer) clearTimeout(_loaderShowDelayTimer);
         if (_loaderCancelBtnTimer) { clearTimeout(_loaderCancelBtnTimer); _loaderCancelBtnTimer = null; }
         if (_loaderFailsafeTimer) { clearTimeout(_loaderFailsafeTimer); _loaderFailsafeTimer = null; }
         if (_loaderStageTimer) { clearInterval(_loaderStageTimer); _loaderStageTimer = null; }
         if (cancelBtn) cancelBtn.style.display = 'none';
 
-        // Debounce 240ms so fast API calls never flash a blocking overlay
-        _loaderShowDelayTimer = setTimeout(() => {
+        const revealLoaderNow = () => {
           _loaderShowDelayTimer = null;
           if (_activeLoaderCount <= 0) return;
           const el = document.getElementById('global-loader');
@@ -3190,25 +3310,39 @@ export function showLoader(show, forceReset = false, customLabel = '') {
             const sEl = document.getElementById('global-loader-subtext');
             if (sEl) sEl.textContent = stageNotes[stageIdx % stageNotes.length];
             stageIdx++;
-          }, 2600);
+          }, 2400);
           _loaderCancelBtnTimer = setTimeout(() => {
             if (_activeLoaderCount <= 0) return;
             const btn = document.getElementById('global-loader-cancel-btn');
             if (btn) btn.style.display = 'inline-flex';
-          }, 12000);
+          }, 10000);
           _loaderFailsafeTimer = setTimeout(() => {
             showLoader(false, true);
           }, 45000);
-        }, 240);
+        };
+
+        if (instant) {
+          revealLoaderNow();
+        } else {
+          // Short 90ms debounce prevents flicker on cached responses while avoiding any perceived hang
+          _loaderShowDelayTimer = setTimeout(revealLoaderNow, 90);
+        }
       } else {
         _activeLoaderCount = forceReset ? 0 : Math.max(0, _activeLoaderCount - 1);
         if (_activeLoaderCount > 0 && !forceReset) return;
+        if (forceReset) {
+          _instantActionLoaderActive = false;
+          if (_instantActionLoaderTimer) { clearTimeout(_instantActionLoaderTimer); _instantActionLoaderTimer = null; }
+        }
         if (_loaderShowDelayTimer) { clearTimeout(_loaderShowDelayTimer); _loaderShowDelayTimer = null; }
         if (_loaderCancelBtnTimer) { clearTimeout(_loaderCancelBtnTimer); _loaderCancelBtnTimer = null; }
         if (_loaderFailsafeTimer) { clearTimeout(_loaderFailsafeTimer); _loaderFailsafeTimer = null; }
         if (_loaderStageTimer) { clearInterval(_loaderStageTimer); _loaderStageTimer = null; }
         if (cancelBtn) cancelBtn.style.display = 'none';
-        if (loader) loader.style.display = 'none';
+        if (loader && !_instantActionLoaderActive) {
+          loader.classList.remove('rp-loader-instant-active');
+          loader.style.display = 'none';
+        }
       }
     }
 
@@ -3241,11 +3375,20 @@ export let _toastHideTimer = null;
 export function showToast(msg) {
   const toast = document.getElementById("center-toast");
   if (!toast) return;
-  // Never display top/bottom toast popups while any timed exam (Typing/Pitman/Audio/CBT) or fullscreen viewer is active
+  // Never display toast popups while any test, PDF, Words viewer, CBT exam, or Touch-Typing studio is open
+  const isViewerOrExamOpen = (id) => {
+    const el = document.getElementById(id);
+    return Boolean(el && (el.style.display === 'flex' || el.style.display === 'block') && !el.classList.contains('hidden'));
+  };
   if (
     document.body.classList.contains('immersive-fullscreen-lock') ||
     document.body.classList.contains('cbt-exam-fullscreen-lock') ||
-    document.body.classList.contains('rp-media-viewer-open')
+    document.body.classList.contains('rp-media-viewer-open') ||
+    document.body.classList.contains('rp-learning-practice-active') ||
+    isViewerOrExamOpen('active-test-modal') ||
+    isViewerOrExamOpen('reader-modal') ||
+    isViewerOrExamOpen('embedded-image-modal') ||
+    isViewerOrExamOpen('cbt-active-interface')
   ) {
     toast.style.display = "none";
     return;
@@ -3605,7 +3748,11 @@ export function handleEvalCategoryChange() {
   }
 
   populateSavedRulesQuickDropdown();
-  loadSelectedEvaluationRulesIntoForm();
+  if (typeof window.startNewEvaluationRuleDraft === 'function') {
+    window.startNewEvaluationRuleDraft({ silent: true, skipScroll: true });
+  } else {
+    loadSelectedEvaluationRulesIntoForm();
+  }
 }
 
 export function getSelectedEvalKey() {
@@ -3655,6 +3802,7 @@ window.resetEvaluationRuleFormBlank = function(keepNewMode = false) {
     'eval-copypaste-mode': 'yes',
     'eval-func-keys-mode': 'yes',
     'eval-word-count-rule': '1word',
+    'eval-cbt-interface-mode': 'ssc',
     'eval-autoscroll-mode': 'on',
     'eval-autoscroll-behavior': 'line',
     'eval-highlight-mode': 'on',
@@ -3707,14 +3855,16 @@ window.resetEvaluationRuleFormBlank = function(keepNewMode = false) {
   }
 };
 
-window.startNewEvaluationRuleDraft = function() {
+window.startNewEvaluationRuleDraft = function(opts = {}) {
+  const silent = Boolean(opts && opts.silent);
+  const skipScroll = Boolean(opts && opts.skipScroll);
   if (typeof window.switchAdminInnerSubtab === 'function') {
     const builderCard = document.getElementById('admin-eval-builder-card');
     if (builderCard && builderCard.style.display === 'none') {
       window.switchAdminInnerSubtab('evaluation', 'builder');
     }
   }
-  if (typeof window.toggleAdminEvalFullParameters === 'function') {
+  if (!silent && typeof window.toggleAdminEvalFullParameters === 'function') {
     window.toggleAdminEvalFullParameters(true);
   }
   if (typeof window.resetEvaluationRuleFormBlank === 'function') {
@@ -3728,8 +3878,10 @@ window.startNewEvaluationRuleDraft = function() {
     delete customInput.dataset.editingRuleKey;
     customInput.value = '';
     customInput.placeholder = 'Enter brand-new Evaluation Rule Name (e.g. SSC Steno 2026)...';
-    customInput.scrollIntoView({ behavior: 'smooth', block: 'center' });
-    customInput.focus();
+    if (!skipScroll) {
+      customInput.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      customInput.focus();
+    }
   }
   const newBtn = document.getElementById('btn-eval-create-new-rule');
   if (newBtn) {
@@ -3740,7 +3892,9 @@ window.startNewEvaluationRuleDraft = function() {
   if (cancelBtn) {
     cancelBtn.style.display = 'inline-flex';
   }
-  showToast('Creating New Evaluation Rule — Enter Rule Name & Parameters below, then click Save.');
+  if (!silent) {
+    showToast('Creating New Evaluation Rule — Enter Rule Name & Parameters below, then click Save.');
+  }
 };
 
 export function cancelEditEvaluationRule(silent = false) {
@@ -4161,6 +4315,7 @@ export function loadSelectedEvaluationRulesIntoForm() {
   const secTimingOptVal = rules.cbtSectionTimingOption || ((Number(rules.cbtPerSectionTiming) > 0 && rules.cbtTimerMode === 'sectional') ? 'with_section_timing' : 'no_section_timing');
   setVal('eval-cbt-section-timing-option', secTimingOptVal, 'no_section_timing');
   setVal('eval-cbt-per-section-timing', secTimingOptVal === 'no_section_timing' ? '' : (rules.cbtPerSectionTiming !== undefined ? rules.cbtPerSectionTiming : rules.cbtDefaultSectionTime), '');
+  setVal('eval-cbt-interface-mode', rules.cbtInterfaceMode || 'ssc', 'ssc');
   toggleCbtSectionalTimerConfigUI();
   toggleCbtPerSectionTimingField();
   renderCbtSectionArrangementRows(Array.isArray(rules.cbtSectionGroups) ? rules.cbtSectionGroups : []);
@@ -4325,12 +4480,13 @@ export async function saveEvaluationRulesSettings() {
     cbtQuestionsPerSection: getNumVal('eval-cbt-questions-per-section', 0),
     cbtSectionTimingOption: cbtSecTimingOpt,
     cbtPerSectionTiming: cbtSecTimingOpt === 'no_section_timing' ? 0 : getNumVal('eval-cbt-per-section-timing', 0),
+    cbtInterfaceMode: (document.getElementById('eval-cbt-interface-mode')?.value === 'tcs') ? 'tcs' : 'ssc',
     cbtSectionGroups: cbtSectionGroups
   };
 
   try {
     portalState.allEvaluationRules[key] = ruleData;
-    localStorage.setItem('steno_all_eval_rules', JSON.stringify(portalState.allEvaluationRules));
+    try { localStorage.setItem('steno_all_eval_rules', JSON.stringify(portalState.allEvaluationRules)); } catch (_lsErr) {}
 
     const res = await apiCall('saveEvaluationRules', {
       ruleKey: key,
@@ -4438,7 +4594,7 @@ export async function handleUploadEvaluationRuleJsonFile(event) {
       return;
     }
 
-    localStorage.setItem('steno_all_eval_rules', JSON.stringify(portalState.allEvaluationRules));
+    try { localStorage.setItem('steno_all_eval_rules', JSON.stringify(portalState.allEvaluationRules)); } catch (_lsErr) {}
     if (customNameInput) customNameInput.value = '';
 
     // Load the first imported rule into the form immediately
@@ -4711,18 +4867,20 @@ export function mountServerPaginationToolbar() {
       <div style="font-weight: 700; color: var(--secondary);">
         <i class="fa-solid fa-database" style="color: var(--primary);"></i> Server-Side Cursor &amp; Date-Range Pagination
       </div>
-      <div style="display: flex; gap: 6px; align-items: center; flex-wrap: wrap;">
-        <select id="rp-admin-server-days-window" class="form-control" style="width: auto; min-height: 30px; font-size: 11.5px; margin: 0;" onchange="window.loadPaginatedAdminSheetWindow(0)">
+      <div style="display: flex; gap: 6px; align-items: center; flex-wrap: wrap; width: 100%; max-width: 100%;">
+        <select id="rp-admin-server-days-window" class="form-control" style="flex: 1 1 130px; min-width: min(100%, 130px); width: auto; min-height: 34px; font-size: 11.5px; margin: 0;" onchange="window.loadPaginatedAdminSheetWindow(0)">
           <option value="30">Last 30 Days</option>
           <option value="90" selected>Last 90 Days</option>
           <option value="365">Last 1 Year</option>
           <option value="0">All Dates</option>
         </select>
-        <input type="date" id="rp-admin-server-start-date" class="form-control" title="Custom Start Date" style="min-width: 152px; width: auto; min-height: 36px; font-size: 12.5px; margin: 0; padding: 5px 8px;" onchange="window.loadPaginatedAdminSheetWindow(0)">
-        <input type="date" id="rp-admin-server-end-date" class="form-control" title="Custom End Date" style="min-width: 152px; width: auto; min-height: 36px; font-size: 12.5px; margin: 0; padding: 5px 8px;" onchange="window.loadPaginatedAdminSheetWindow(0)">
-        <button type="button" class="btn btn-secondary btn-sm" onclick="window.loadPaginatedAdminSheetWindow(-1)">Prev Page</button>
-        <span id="rp-admin-server-page-label" style="font-weight: 800; color: var(--primary); font-variant-numeric: tabular-nums;">Page 1 · 90d window</span>
-        <button type="button" class="btn btn-secondary btn-sm" onclick="window.loadPaginatedAdminSheetWindow(1)">Next Page</button>
+        <input type="date" id="rp-admin-server-start-date" class="form-control" title="Custom Start Date" style="flex: 1 1 140px; min-width: min(100%, 140px); max-width: 100%; min-height: 36px; font-size: 12.5px; margin: 0;" onchange="window.loadPaginatedAdminSheetWindow(0)">
+        <input type="date" id="rp-admin-server-end-date" class="form-control" title="Custom End Date" style="flex: 1 1 140px; min-width: min(100%, 140px); max-width: 100%; min-height: 36px; font-size: 12.5px; margin: 0;" onchange="window.loadPaginatedAdminSheetWindow(0)">
+        <div style="display: inline-flex; gap: 6px; align-items: center; flex-wrap: wrap;">
+          <button type="button" class="btn btn-secondary btn-sm" onclick="window.loadPaginatedAdminSheetWindow(-1)">Prev Page</button>
+          <span id="rp-admin-server-page-label" style="font-weight: 800; color: var(--primary); font-variant-numeric: tabular-nums;">Page 1 · 90d window</span>
+          <button type="button" class="btn btn-secondary btn-sm" onclick="window.loadPaginatedAdminSheetWindow(1)">Next Page</button>
+        </div>
       </div>
     `;
     logsTab.insertBefore(bar, logsTab.firstChild);
@@ -4857,7 +5015,7 @@ window.rpAudioCacheManager = (function () {
                   tr._cachedDataUrl = objUrl;
                   if (idx === Number(window.activeDictationTrackIndex || 0)) {
                     const dictAudio = document.getElementById('stenoshala-dictation-audio');
-                    if (dictAudio && dictAudio.paused && (dictAudio.currentTime || 0) < 0.25 && dictAudio.readyState < 3) {
+                    if (dictAudio && dictAudio.paused && (dictAudio.currentTime || 0) < 0.1 && dictAudio.readyState < 2 && dictAudio.dataset.rpSessionStarted !== 'true') {
                       const prevSeek = dictAudio.dataset.pendingWordRangeSeekSec || '';
                       dictAudio.src = objUrl;
                       if (prevSeek) dictAudio.dataset.pendingWordRangeSeekSec = prevSeek;

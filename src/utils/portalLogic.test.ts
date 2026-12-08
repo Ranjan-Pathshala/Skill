@@ -451,6 +451,17 @@ test('parseCbtQuestionsPayload parses bare arrays, wrapped objects, sections, do
   assert.equal(plainText.questions.length, 1);
   assert.equal(plainText.questions[0].correctIndex, 0);
 
+  const splitPlain = parseCbtQuestionsPayload('1. Fill blank (1)\nPassage: Reading comprehension paragraph.\nLayout: split\nA) one\nB) two\nC) three\nD) four\nAns: B');
+  assert.equal(splitPlain.questions.length, 1);
+  assert.equal(splitPlain.questions[0].splitLayout, true);
+  assert.equal(splitPlain.questions[0].layout, 'split');
+  assert.equal(splitPlain.questions[0].passage, 'Reading comprehension paragraph.');
+  assert.equal(splitPlain.questions[0].correctIndex, 1);
+
+  const splitJson = parseCbtQuestionsPayload(JSON.stringify([{ qEn: 'Cloze Q1', optionsEn: ['A', 'B'], correctIndex: 0, splitLayout: true }]));
+  assert.equal(splitJson.questions[0].splitLayout, true);
+  assert.equal(splitJson.questions[0].layout, 'split');
+
   // Verify default hard words extractor returns up to 50 unique hard words
   const bigPassage = Array.from({ length: 65 }, (_, i) => {
     const a = String.fromCharCode(65 + Math.floor(i / 26));

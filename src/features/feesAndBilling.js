@@ -10,7 +10,7 @@ import { escapeHtml } from '../utils/formatting.ts';
 import { filterEligibleCouponsForPlan, isCouponEligibleForBatch, normalizeCouponTargetBatches } from '../utils/feeMath.ts';
 import { getInstituteBatchesList, getUserAssignedBatchesList, loadAdminData, safeNotify, userHasBatchAssigned } from './adminPanel.js';
 import { closeAllDeviceNavMenu, navigateTo } from './authAndNavigation.js';
-import { apiCall, filterRecordsForCurrentUser, mountServerPaginationToolbar, syncPublicHeaderThemeToggle } from './apiAndCore.js';
+import { apiCall, filterRecordsForCurrentUser, mountServerPaginationToolbar, showToast, syncPublicHeaderThemeToggle } from './apiAndCore.js';
 
 
 export let _selectedStudentFeePlan = null;
@@ -797,8 +797,16 @@ window.triggerOneClickPlanRenewal = async function (feeType, batchName, planName
     }
   };
 
-window.switchBuyPlansSubtab = function (subtab, btnEl) {
-    _activeBuyPlansSubtab = (subtab === 'history') ? 'history' : 'plans';
+window.switchBuyPlansSubtab = function (subtab, btnEl, _bypassUnsavedGuard = false) {
+    const nextSub = (subtab === 'history') ? 'history' : 'plans';
+    if (!_bypassUnsavedGuard && nextSub !== _activeBuyPlansSubtab && typeof window.confirmDiscardUnsavedChanges === 'function') {
+      const curEl = document.getElementById(_activeBuyPlansSubtab === 'plans' ? 'profile-subtab-buy-plans' : 'profile-subtab-history');
+      if (curEl) {
+        const ok = window.confirmDiscardUnsavedChanges(curEl, () => window.switchBuyPlansSubtab(subtab, btnEl, true));
+        if (!ok) return;
+      }
+    }
+    _activeBuyPlansSubtab = nextSub;
     const plansWrap = document.getElementById('buy-plans-subtab-plans');
     const histWrap = document.getElementById('view-fee-payment-history');
     const plansPanel = document.getElementById('buy-plans-catalog-mount');
@@ -810,7 +818,7 @@ window.switchBuyPlansSubtab = function (subtab, btnEl) {
     if (histPanel) histPanel.style.display = 'block';
 
     if (typeof window.switchProfileSubtab === 'function') {
-      window.switchProfileSubtab(_activeBuyPlansSubtab === 'history' ? 'history' : 'buy-plans');
+      window.switchProfileSubtab(_activeBuyPlansSubtab === 'history' ? 'history' : 'buy-plans', btnEl, true);
     } else if (_activeBuyPlansSubtab === 'plans') {
       window.renderBuyPlansCatalog('buy-plans-catalog-mount', false);
     } else {
@@ -3637,8 +3645,27 @@ window.renderAdminFeesManager = async function (forceFetch = false) {
 
     const qrPreviewSrc = cfg.qrImageUrl || buildQrCodeImgSrc(cfg, buildUpiPaymentLink(cfg.upiId, cfg.payeeName, 0, 'RP Skill'));
 
-    window.switchAdminFeeSectionTab = function (sectionKey) {
-      window._adminFeeActiveSubtab = sectionKey || 'approvals';
+    window.switchAdminFeeSectionTab = function (sectionKey, _bypassUnsavedGuard = false) {
+      const nextKey = sectionKey || 'approvals';
+      if (!_bypassUnsavedGuard && nextKey !== 'all' && typeof window.confirmDiscardUnsavedChanges === 'function') {
+        const feeSubEl = document.getElementById('admin-sub-fees');
+        const willBeHiddenSelectors = [];
+        if (nextKey !== 'approvals') willBeHiddenSelectors.push('admin-fee-sec-approvals');
+        if (nextKey !== 'plans') willBeHiddenSelectors.push('adm-fee-member-plans-block', 'adm-fee-batch-plans-block');
+        if (nextKey !== 'upi') willBeHiddenSelectors.push('adm-upi-config-mount', 'adm-fee-coupons-block');
+        if (nextKey !== 'ledger') willBeHiddenSelectors.push('admin-fee-sec-ledger');
+        const dirtyHidden = willBeHiddenSelectors.find((sid) => {
+          const el = document.getElementById(sid);
+          return el && el.style.display !== 'none' && typeof window.getDirtyScopesInside === 'function' && window.getDirtyScopesInside(el, true).length > 0;
+        });
+        if (dirtyHidden && feeSubEl) {
+          const ok = window.confirmDiscardUnsavedChanges(document.getElementById(dirtyHidden), () => {
+            window.switchAdminFeeSectionTab(sectionKey, true);
+          });
+          if (!ok) return;
+        }
+      }
+      window._adminFeeActiveSubtab = nextKey;
       document.querySelectorAll('#admin-fee-inner-subtab-bar .section-subtab-btn').forEach((btn) => {
         btn.classList.toggle('active', btn.getAttribute('data-fee-sub') === window._adminFeeActiveSubtab);
       });

@@ -822,9 +822,10 @@ async function handleMediaProxy(req: Request, res: Response): Promise<void> {
 
   const isHead = req.method === 'HEAD';
   const isPdfLike = kind === 'pdf' || kind === 'doc' || kind === 'slides' || kind === 'sheets';
+  const isStreamCacheable = isPdfLike || kind === 'audio';
   const isStatusPoll = String(req.query.status || '') === '1';
   const isRangeProbe = String(req.headers['x-rp-range-probe'] || '') === '1';
-  const cacheKey = (isPdfLike || kind === 'image' || kind === 'audio')
+  const cacheKey = (isStreamCacheable || kind === 'image')
     ? `${kind === 'image' && isDownloadMode ? 'image-dl' : kind}::${effectiveDriveId || rawUrl}`
     : '';
 
@@ -901,8 +902,8 @@ async function handleMediaProxy(req: Request, res: Response): Promise<void> {
       return;
     }
 
-    // 3. Check hot 256KB Range chunk cache (instant XRef / Page-1 / revisited pages for 400MB PDFs!)
-    if (isPdfLike && rangeHeader && !isHead) {
+    // 3. Check hot 256KB Range chunk cache (instant XRef / Page-1 / Audio seek chunks!)
+    if (isStreamCacheable && rangeHeader && !isHead) {
       const rangeKey = `${cacheKey}::${rangeHeader.trim().toLowerCase()}`;
       const chunkHit = getCachedRangeChunk(rangeKey);
       if (chunkHit) {
@@ -922,37 +923,91 @@ async function handleMediaProxy(req: Request, res: Response): Promise<void> {
       }
     }
 
-    // 4. Direct confirmed HTTP 206 byte-range pass-through for already-resolved large PDFs (400MB+ instant paging!)
-    if (isPdfLike && rangeHeader && !isHead) {
+    // 4. Direct confirmed HTTP 206 byte-range pass-through for already-resolved PDFs & Audio tracks
+    if (isStreamCacheable && rangeHeader && !isHead) {
       const resolved = getResolvedUpstream(cacheKey);
       if (resolved && resolved.supportsRange) {
         const rangeCtrl = new AbortController();
-        const rangeTimer = setTimeout(() => rangeCtrl.abort(), 45000);
+        const rangeTimer = setTimeout(() => rangeCtrl.abort(), 35000);
         try {
           const rResp = await fetchAnonymously(resolved.resolvedUrl, rangeHeader, rangeCtrl.signal, resolved.cookies);
           clearTimeout(rangeTimer);
           const rCt = String(rResp.headers.get('content-type') || '').toLowerCase();
-          if (rResp.status === 206 && !rCt.includes('text/html')) {
-            const ab = await rResp.arrayBuffer();
-            const buf = Buffer.from(ab);
-            if (!looksLikeHtmlPrefix(buf)) {
-              const cr = rResp.headers.get('content-range') || '';
-              const ct = resolved.contentType || inferContentType(rResp.headers.get('content-type'), kind, resolved.resolvedUrl);
-              if (cr && buf.byteLength <= MAX_RANGE_CHUNK_BYTES) {
-                putCachedRangeChunk(`${cacheKey}::${rangeHeader.trim().toLowerCase()}`, buf, cr, ct);
+          if (rResp.status === 206 && !rCt.includes('text/html') && rResp.body) {
+            const cr = rResp.headers.get('content-range') || '';
+            const rLen = Number(rResp.headers.get('content-length') || 0);
+            const ct = resolved.contentType || inferContentType(rResp.headers.get('content-type'), kind, resolved.resolvedUrl);
+            const isSmallChunk = rLen > 0 && rLen <= MAX_RANGE_CHUNK_BYTES;
+            if (isSmallChunk) {
+              const ab = await rResp.arrayBuffer();
+              const buf = Buffer.from(ab);
+              if (!looksLikeHtmlPrefix(buf)) {
+                if (cr && buf.byteLength <= MAX_RANGE_CHUNK_BYTES) {
+                  putCachedRangeChunk(`${cacheKey}::${rangeHeader.trim().toLowerCase()}`, buf, cr, ct);
+                }
+                res.status(206);
+                res.setHeader('Content-Type', ct);
+                res.setHeader('Content-Disposition', 'inline');
+                res.setHeader('Referrer-Policy', 'no-referrer');
+                res.setHeader('X-Content-Type-Options', 'nosniff');
+                res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
+                res.setHeader('Accept-Ranges', 'bytes');
+                if (cr) res.setHeader('Content-Range', cr);
+                res.setHeader('Content-Length', String(buf.byteLength));
+                res.setHeader('Cache-Control', 'private, max-age=1800');
+                res.setHeader('X-RP-Cache', 'RANGE-PROXY');
+                res.end(buf);
+                return;
               }
-              res.status(206);
-              res.setHeader('Content-Type', ct);
-              res.setHeader('Content-Disposition', 'inline');
-              res.setHeader('Referrer-Policy', 'no-referrer');
-              res.setHeader('X-Content-Type-Options', 'nosniff');
-              res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
-              res.setHeader('Accept-Ranges', 'bytes');
-              if (cr) res.setHeader('Content-Range', cr);
-              res.setHeader('Content-Length', String(buf.byteLength));
-              res.setHeader('Cache-Control', 'private, max-age=1800');
-              res.setHeader('X-RP-Cache', 'RANGE-PROXY');
-              res.end(buf);
+            } else {
+              // Stream large/open-ended 206 range (e.g. Range: bytes=0- audio stream) immediately chunk-by-chunk
+              const rStream = Readable.fromWeb(rResp.body as Parameters<typeof Readable.fromWeb>[0]);
+              let hdrSent = false;
+              let htmlRejected = false;
+              rStream.on('data', (chunk: Buffer) => {
+                if (!hdrSent) {
+                  if (looksLikeHtmlPrefix(chunk)) {
+                    htmlRejected = true;
+                    rStream.destroy();
+                    RESOLVED_UPSTREAM_CACHE.delete(cacheKey);
+                    if (!res.headersSent) {
+                      res.status(502).json({ error: 'Upstream returned HTML instead of media.', reason: 'upstream_html' });
+                    }
+                    return;
+                  }
+                  hdrSent = true;
+                  const finalRangeCt = sniffContentTypeFromBuffer(chunk) || ct;
+                  res.status(206);
+                  res.setHeader('Content-Type', finalRangeCt);
+                  res.setHeader('Content-Disposition', 'inline');
+                  res.setHeader('Referrer-Policy', 'no-referrer');
+                  res.setHeader('X-Content-Type-Options', 'nosniff');
+                  res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
+                  res.setHeader('Accept-Ranges', 'bytes');
+                  if (cr) res.setHeader('Content-Range', cr);
+                  if (rLen > 0) res.setHeader('Content-Length', String(rLen));
+                  res.setHeader('Cache-Control', 'private, max-age=1800');
+                  res.setHeader('X-RP-Cache', 'RANGE-STREAM');
+                }
+                if (!res.writableEnded && !res.destroyed) {
+                  if (!res.write(chunk)) {
+                    rStream.pause();
+                    res.once('drain', () => {
+                      if (!rStream.destroyed) rStream.resume();
+                    });
+                  }
+                }
+              });
+              rStream.on('end', () => {
+                if (!htmlRejected && !res.writableEnded) res.end();
+              });
+              rStream.on('error', () => {
+                if (!res.headersSent) res.status(502).end();
+                else if (!res.writableEnded) res.end();
+              });
+              req.on('close', () => {
+                if (!res.writableEnded) rStream.destroy();
+              });
               return;
             }
           }
@@ -965,7 +1020,7 @@ async function handleMediaProxy(req: Request, res: Response): Promise<void> {
       }
     }
 
-    // 5. If another request is already downloading this large PDF to disk cache:
+    // 5. If another request is already downloading this large PDF/Audio to disk cache:
     const inflight = INFLIGHT_DISK_DOWNLOADS.get(cacheKey);
     if (inflight) {
       if (isRangeProbe) {
@@ -981,7 +1036,7 @@ async function handleMediaProxy(req: Request, res: Response): Promise<void> {
       try {
         const readyEntry = await Promise.race([
           inflight,
-          new Promise<null>((resolve) => setTimeout(() => resolve(null), 45000)),
+          new Promise<null>((resolve) => setTimeout(() => resolve(null), isPdfLike ? 45000 : 12000)),
         ]);
         if (readyEntry && fs.existsSync(readyEntry.filePath)) {
           serveDiskCacheEntry(readyEntry, req, res, kind, isHead, rangeHeader);
@@ -1103,14 +1158,14 @@ async function handleMediaProxy(req: Request, res: Response): Promise<void> {
   const upstreamActuallySupportsRange =
     finalResp.status === 206 || upstreamAcceptRanges === 'bytes';
 
-  // If upstream honored our Range request (HTTP 206), save the confirmed URL + cookies so ALL future 256KB PDF page chunks stream instantaneously!
-  if (cacheKey && isPdfLike && finalResp.status === 206 && !isHead) {
+  // If upstream honored our Range request (HTTP 206), save the confirmed URL + cookies so future PDF & Audio byte-range seeks stream instantaneously!
+  if (cacheKey && isStreamCacheable && finalResp.status === 206 && !isHead && (parsedLen > 0 && parsedLen <= MAX_RANGE_CHUNK_BYTES)) {
     try {
       const ab = await finalResp.arrayBuffer();
       const buf = Buffer.from(ab);
       if (looksLikeHtmlPrefix(buf)) {
         res.status(502).json({
-          error: 'Upstream returned an HTML page instead of a PDF document. Check that the link is public.',
+          error: 'Upstream returned an HTML page instead of the requested media file. Check that the link is public.',
           reason: 'upstream_html',
         });
         return;
@@ -1143,6 +1198,16 @@ async function handleMediaProxy(req: Request, res: Response): Promise<void> {
       if (!res.headersSent) res.status(502).end();
       return;
     }
+  } else if (cacheKey && isStreamCacheable && finalResp.status === 206 && !isHead) {
+    // Open-ended or large 206 range: cache upstream resolution and fall through to chunked streaming below!
+    setResolvedUpstream(cacheKey, {
+      resolvedUrl: finalUrl,
+      cookies: finalCookies,
+      totalSize: totalSizeFromRange || parsedLen,
+      contentType,
+      supportsRange: true,
+      resolvedAt: Date.now(),
+    });
   }
 
   // If this was a Range probe for a HUGE PDF (>25MB) and upstream refused Range (returned 200 OK instead of 206):
@@ -1247,12 +1312,12 @@ async function handleMediaProxy(req: Request, res: Response): Promise<void> {
     return;
   }
 
-  // Fast memory cache for small PDFs/images <= 8MB
+  // Fast memory cache for small PDFs/audio/images <= 8MB
   if (cacheKey && !upstreamRangeHeader && finalResp.status === 200 && parsedLen > 0 && parsedLen <= MAX_SINGLE_CACHED_BYTES) {
     try {
       const ab = await finalResp.arrayBuffer();
       const buf = Buffer.from(ab);
-      if ((isPdfLike || isDownloadMode || Boolean(effectiveDriveId) || kind === 'image') && looksLikeHtmlPrefix(buf)) {
+      if ((isStreamCacheable || isDownloadMode || Boolean(effectiveDriveId) || kind === 'image') && looksLikeHtmlPrefix(buf)) {
         res.status(502).json({
           error: 'Upstream returned an HTML page instead of the requested file. Check that the link is public.',
           reason: 'upstream_html',
@@ -1281,11 +1346,11 @@ async function handleMediaProxy(req: Request, res: Response): Promise<void> {
   }
 
   // Stream response immediately to client!
-  // For large PDFs (8MB - 100MB+) arriving as HTTP 200, tee-write to temp disk cache so subsequent
-  // range/page requests & reopens finish in <2ms with genuine HTTP 206 Partial Content!
+  // For large PDFs & Audio tracks arriving as HTTP 200, tee-write to temp disk cache so subsequent
+  // range/seek requests & reopens finish in <2ms with genuine HTTP 206 Partial Content!
   const shouldTeeToDisk = Boolean(
     cacheKey &&
-    isPdfLike &&
+    isStreamCacheable &&
     finalResp.status === 200 &&
     (parsedLen === 0 || parsedLen <= MAX_DISK_SINGLE_BYTES)
   );
@@ -1369,7 +1434,7 @@ async function handleMediaProxy(req: Request, res: Response): Promise<void> {
   nodeStream.on('data', (chunk: Buffer) => {
     // Validate first chunk so an HTML error/login page is never streamed or cached as a file
     if (!headersWritten) {
-      if ((isPdfLike || isDownloadMode || Boolean(effectiveDriveId) || kind === 'image') && looksLikeHtmlPrefix(chunk)) {
+      if ((isStreamCacheable || isDownloadMode || Boolean(effectiveDriveId) || kind === 'image') && looksLikeHtmlPrefix(chunk)) {
         abortDiskWrite();
         nodeStream.destroy();
         if (!res.headersSent) {
@@ -1708,6 +1773,7 @@ async function startServer(): Promise<void> {
   app.use((_req: Request, res: Response, next) => {
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+    res.setHeader('Permissions-Policy', 'geolocation=(), payment=(), usb=()');
     next();
   });
 
@@ -1958,6 +2024,23 @@ async function startServer(): Promise<void> {
     }
   };
 
+  const verifySessionWithGas = async (userId: string, sessionToken: string): Promise<{ valid: boolean; role: string }> => {
+    if (!userId || !sessionToken || userId.toUpperCase() === 'GUEST') {
+      return { valid: false, role: '' };
+    }
+    const res = await forwardGasActionSafe('verifySessionToken', {
+      userId,
+      authUserId: userId,
+      sessionToken,
+      authSessionToken: sessionToken,
+      strictAuth: true,
+    });
+    if (res && res.valid === true) {
+      return { valid: true, role: String(res.userRole || 'user').toLowerCase().trim() };
+    }
+    return { valid: false, role: '' };
+  };
+
   app.get('/api/live-test-reminders', (_req: Request, res: Response) => {
     const nowMs = Date.now();
     const maxAgeMs = 24 * 60 * 60 * 1000;
@@ -1977,11 +2060,25 @@ async function startServer(): Promise<void> {
   app.post('/api/live-test-reminders', express.json({ limit: '128kb' }), async (req: Request, res: Response) => {
     try {
       const body = (req.body && typeof req.body === 'object') ? (req.body as Record<string, unknown>) : {};
+      const authUserId = sanitizeShortText(req.header('x-rp-user-id') || body.authUserId || '', 80);
+      const authSessionToken = sanitizeShortText(req.header('x-rp-session-token') || body.authSessionToken || '', 180);
+      if (!authUserId || !authSessionToken || authUserId.toUpperCase() === 'GUEST') {
+        res.status(401).json({ success: false, message: 'Authentication required to record live test reminders.' });
+        return;
+      }
+
       const liveTestId = String(body.liveTestId ?? '').replace(/[^a-zA-Z0-9_.:-]/g, '').trim().slice(0, 80);
       if (!liveTestId) {
         res.status(400).json({ success: false, message: 'Valid liveTestId is required.' });
         return;
       }
+
+      const sessionCheck = await verifySessionWithGas(authUserId, authSessionToken);
+      if (!sessionCheck.valid) {
+        res.status(401).json({ success: false, message: 'Invalid or expired session.' });
+        return;
+      }
+
       const minutesBeforeRaw = Number(body.minutesBefore ?? 15);
       const minutesBefore = Number.isFinite(minutesBeforeRaw) ? Math.max(1, Math.min(120, Math.round(minutesBeforeRaw))) : 15;
       const key = `${liveTestId}::${minutesBefore}m`;
@@ -1994,11 +2091,10 @@ async function startServer(): Promise<void> {
       const category = sanitizeShortText(body.category || 'LIVE TEST', 30).toUpperCase();
       const targetBatch = sanitizeShortText(body.targetBatch || 'ALL', 80);
       const startTime = sanitizeShortText(body.startTime || '', 64);
-      const authUserId = sanitizeShortText(body.authUserId || req.header('x-rp-user-id') || '', 80);
-      const authSessionToken = sanitizeShortText(body.authSessionToken || req.header('x-rp-session-token') || '', 180);
 
       let dispatchedTelegram = false;
-      if (authUserId && authSessionToken && body.dispatchTelegram === true) {
+      const isVerifiedAdmin = sessionCheck.role === 'admin' || sessionCheck.role === 'superadmin';
+      if (isVerifiedAdmin && body.dispatchTelegram === true) {
         const gasRes = await forwardGasActionSafe('dispatchLiveTestAutoReminder', {
           authUserId,
           authSessionToken,
@@ -2064,6 +2160,11 @@ async function startServer(): Promise<void> {
         authSessionToken: sessionToken,
         includeOverall
       }).catch(() => null);
+      if (gasRes && (gasRes.sessionInvalid === true || gasRes.unauthorized === true || gasRes.success === false)) {
+        WEEKLY_ERROR_TREND_STORE.delete(scopedKey);
+        res.status(401).json({ success: false, sessionInvalid: true, message: 'Invalid or expired session.' });
+        return;
+      }
       if (gasRes && gasRes.success && gasRes.weeklyErrorTrend && typeof gasRes.weeklyErrorTrend === 'object') {
         const trendObj = gasRes.weeklyErrorTrend as { userId?: string; isStaffOrMonitor?: boolean; updatedAt?: string; entries?: unknown; overallTopWords?: unknown };
         const returnedUid = String(trendObj.userId || '').trim().toLowerCase();
@@ -2099,11 +2200,15 @@ async function startServer(): Promise<void> {
         });
         return;
       }
+      if (!cached) {
+        res.status(503).json({ success: false, message: 'Unable to verify session with portal service right now.' });
+        return;
+      }
       const fallbackOverall = includeOverall ? aggregateServerOverallTopWords() : [];
       res.setHeader('Cache-Control', 'no-store');
       res.json({
         success: true,
-        weeklyErrorTrend: { userId, updatedAt: cached?.updatedAt || new Date().toISOString(), entries: cached?.entries || [] },
+        weeklyErrorTrend: { userId, updatedAt: cached.updatedAt, entries: cached.entries },
         overallTopWords: fallbackOverall
       });
     } catch {
@@ -2122,6 +2227,21 @@ async function startServer(): Promise<void> {
       }
       const entries = sanitizeTrendEntries(body.entries ?? body.words ?? []);
       const isStaffOrMonitor = body.isStaffOrMonitor === true;
+
+      // Verify session & persist in Apps Script FIRST before mutating or evicting server-side caches
+      const gasRes = await forwardGasActionSafe('saveWeeklyErrorTrend', {
+        userId,
+        authUserId: userId,
+        authSessionToken: sessionToken,
+        isStaffOrMonitor,
+        entries,
+      }).catch(() => null);
+
+      if (!gasRes || gasRes.sessionInvalid === true || gasRes.unauthorized === true || gasRes.success !== true) {
+        res.status(401).json({ success: false, sessionInvalid: true, message: 'Invalid or expired session.' });
+        return;
+      }
+
       const scopedKey = buildScopedUserKey(userId, sessionToken);
       const userPrefix = `${userId.toLowerCase().trim()}::`;
       for (const existingKey of Array.from(WEEKLY_ERROR_TREND_STORE.keys())) {
@@ -2146,15 +2266,6 @@ async function startServer(): Promise<void> {
         if (oldest) WEEKLY_ERROR_TREND_STORE.delete(oldest);
       }
       WEEKLY_ERROR_TREND_STORE.set(scopedKey, snap);
-
-      // Forward cloud persistence directly to Apps Script so ScriptProperties matches immediately
-      await forwardGasActionSafe('saveWeeklyErrorTrend', {
-        userId,
-        authUserId: userId,
-        authSessionToken: sessionToken,
-        isStaffOrMonitor,
-        entries,
-      }).catch(() => null);
 
       res.setHeader('Cache-Control', 'no-store');
       res.json({ success: true, weeklyErrorTrend: { userId, updatedAt: snap.updatedAt, entries } });

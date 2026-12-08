@@ -4592,30 +4592,44 @@
 }
 
 .rp-studio-loader-card {
-  width: min(360px, calc(100vw - 32px));
+  position: relative;
+  overflow: hidden;
+  width: min(370px, calc(100vw - 32px));
   background: var(--surface, #ffffff);
-  border: 1px solid rgba(99, 102, 241, 0.24);
-  border-radius: 22px;
-  padding: 28px 26px 24px;
+  border: 1px solid rgba(99, 102, 241, 0.28);
+  border-radius: 24px;
+  padding: 30px 26px 24px;
   display: flex;
   flex-direction: column;
   align-items: center;
   gap: 16px;
-  box-shadow: 0 28px 64px -16px rgba(15, 23, 42, 0.42), 0 0 0 1px rgba(255, 255, 255, 0.08) inset;
-  animation: rpSoftCardPop 0.24s cubic-bezier(0.16, 1, 0.3, 1);
+  box-shadow: 0 30px 70px -16px rgba(15, 23, 42, 0.48), 0 0 0 1px rgba(255, 255, 255, 0.1) inset;
+  animation: rpSoftCardPop 0.22s cubic-bezier(0.16, 1, 0.3, 1);
   text-align: center;
+}
+
+.rp-studio-loader-card::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 4px;
+  background: linear-gradient(90deg, #2563eb, #06b6d4, #10b981, #f59e0b, #8b5cf6, #ec4899);
+  background-size: 200% 100%;
+  animation: rpLoaderBarSweep 2.2s linear infinite;
 }
 
 [data-theme="dark"] .rp-studio-loader-card,
 body.dark-mode .rp-studio-loader-card {
   background: #0f172a;
-  border-color: rgba(56, 189, 248, 0.32);
+  border-color: rgba(56, 189, 248, 0.34);
 }
 
 .rp-studio-loader-orbit {
   position: relative;
-  width: 72px;
-  height: 72px;
+  width: 76px;
+  height: 76px;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -4631,34 +4645,40 @@ body.dark-mode .rp-studio-loader-card {
 .rp-orbit-ring-1 {
   border-top-color: #2563eb;
   border-right-color: #06b6d4;
-  animation: rpOrbitSpin 1.1s cubic-bezier(0.55, 0.15, 0.45, 0.85) infinite;
+  animation: rpOrbitSpin 1.05s cubic-bezier(0.55, 0.15, 0.45, 0.85) infinite;
 }
 
 .rp-orbit-ring-2 {
-  inset: 7px;
+  inset: 8px;
   border-bottom-color: #10b981;
   border-left-color: #f59e0b;
-  animation: rpOrbitSpinRev 1.45s linear infinite;
+  animation: rpOrbitSpinRev 1.4s linear infinite;
 }
 
 .rp-orbit-ring-3 {
-  inset: 14px;
+  inset: 16px;
   border-top-color: #8b5cf6;
   border-right-color: #ec4899;
-  animation: rpOrbitSpin 0.9s linear infinite;
+  animation: rpOrbitSpin 0.88s linear infinite;
 }
 
 .rp-orbit-core {
-  width: 32px;
-  height: 32px;
+  width: 34px;
+  height: 34px;
   border-radius: 50%;
   background: linear-gradient(135deg, #2563eb 0%, #7c3aed 55%, #059669 100%);
   color: #ffffff;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  font-size: 13px;
-  box-shadow: 0 6px 16px rgba(37, 99, 235, 0.35);
+  font-size: 14px;
+  box-shadow: 0 0 0 6px rgba(37, 99, 235, 0.14), 0 8px 20px rgba(37, 99, 235, 0.38);
+  animation: rpCoreGlowPulse 1.8s ease-in-out infinite;
+}
+
+@keyframes rpCoreGlowPulse {
+  0%, 100% { transform: scale(1); box-shadow: 0 0 0 5px rgba(37, 99, 235, 0.14), 0 8px 20px rgba(37, 99, 235, 0.35); }
+  50% { transform: scale(1.08); box-shadow: 0 0 0 11px rgba(124, 58, 237, 0.18), 0 10px 26px rgba(124, 58, 237, 0.45); }
 }
 
 .rp-studio-loader-copy {
@@ -4998,13 +5018,15 @@ select.form-control {
   border-color: rgba(37, 99, 235, 0.38);
 }
 
-/* 4. Mobile Date & Month Inputs Never Render Blank (Item #19) */
+/* 4. Mobile Date & Month Inputs Never Render Blank or Overlapping (Items #11 & #13) */
 input[type="date"],
 input[type="month"],
 input[type="datetime-local"] {
   position: relative;
   min-height: 42px !important;
-  min-width: 148px;
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box !important;
   padding: 8px 34px 8px 12px !important;
   font-family: 'Plus Jakarta Sans', sans-serif !important;
   font-size: 13px !important;
@@ -5016,6 +5038,8 @@ input[type="datetime-local"] {
   color-scheme: light;
   -webkit-appearance: none;
   appearance: auto;
+  overflow: hidden;
+  text-overflow: ellipsis;
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%232563eb' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='3' y='4' width='18' height='18' rx='2'/%3E%3Cline x1='16' y1='2' x2='16' y2='6'/%3E%3Cline x1='8' y1='2' x2='8' y2='6'/%3E%3Cline x1='3' y1='10' x2='21' y2='10'/%3E%3C/svg%3E");
   background-repeat: no-repeat;
   background-position: right 10px center;
@@ -5046,27 +5070,12 @@ input[type="datetime-local"]::-webkit-calendar-picker-indicator {
   cursor: pointer;
 }
 
-@media (hover: none) and (pointer: coarse), (max-width: 768px) {
-  input[type="date"].rp-date-is-empty::before,
-  input[type="month"].rp-date-is-empty::before,
-  input[type="datetime-local"].rp-date-is-empty::before {
-    content: attr(data-date-placeholder);
-    color: var(--text-muted, #64748b);
-    font-weight: 600;
-    font-size: 12.5px;
-    pointer-events: none;
-    white-space: nowrap;
-    position: absolute;
-    left: 12px;
-    top: 50%;
-    transform: translateY(-50%);
-  }
-
-  input[type="date"].rp-date-is-empty::-webkit-datetime-edit,
-  input[type="month"].rp-date-is-empty::-webkit-datetime-edit,
-  input[type="datetime-local"].rp-date-is-empty::-webkit-datetime-edit {
-    color: transparent;
-  }
+/* Keep table action buttons (e.g. View Material & Typed) strictly horizontal */
+.rp-view-material-btn,
+table td .btn-primary,
+table td .btn-secondary {
+  white-space: nowrap !important;
+  flex-shrink: 0;
 }
 
 /* 5. CBT Text Size Scaling for BOTH Question & Answer Options (Item #15) */
@@ -5417,8 +5426,9 @@ body.dark-mode .rp-perm-status-chip.is-prompt {
 .rp-exit-fs-btn {
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   gap: 5px;
-  background: rgba(15, 23, 42, 0.82) !important;
+  background: rgba(15, 23, 42, 0.86) !important;
   color: #ffffff !important;
   border: 1px solid rgba(255, 255, 255, 0.28) !important;
   border-radius: 8px !important;
@@ -5427,9 +5437,11 @@ body.dark-mode .rp-perm-status-chip.is-prompt {
   font-weight: 700 !important;
   cursor: pointer;
   white-space: nowrap;
+  flex-shrink: 0;
+  width: auto !important;
 }
 
-.rp-viewer-ico-btn.rp-exit-fs-btn {
+.rp-viewer-ico-btn.rp-exit-fs-btn:not(:has(.rp-exit-fs-label)) {
   width: 30px !important;
   height: 30px !important;
   padding: 0 !important;
@@ -5439,6 +5451,74 @@ body.dark-mode .rp-perm-status-chip.is-prompt {
 
 .rp-exit-fs-btn:hover {
   background: rgba(30, 41, 59, 0.96) !important;
+}
+
+/* 12. Readable Scorecard Speed Mode Toggle Pill (Light & Dark Mode) */
+.rp-sc-speed-toggle-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 12px;
+  font-weight: 800;
+  color: var(--secondary);
+  background: var(--surface);
+  border: 1.5px solid var(--border);
+  padding: 6px 12px;
+  border-radius: 10px;
+  cursor: pointer;
+  white-space: nowrap;
+  user-select: none;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.06);
+}
+.rp-sc-speed-toggle-pill:hover {
+  border-color: var(--primary);
+}
+.rp-sc-speed-toggle-pill input[type="checkbox"] {
+  width: 15px;
+  height: 15px;
+  margin: 0;
+  accent-color: var(--primary);
+  cursor: pointer;
+}
+
+/* 13. Anti-Squish & Anti-Horizontal-Crush Button Discipline Site-Wide */
+.btn,
+button.btn {
+  max-width: 100%;
+  box-sizing: border-box;
+  flex-shrink: 0;
+  white-space: nowrap;
+  word-break: normal;
+  overflow-wrap: normal;
+}
+
+.rp-sc-action-strip .btn,
+.rp-fee-toolbar .btn,
+.rp-learning-practice-actions .btn,
+.rp-compact-viewer-bar .btn,
+.rp-exam-tools-drawer .btn,
+.modal-header .btn,
+.card .btn {
+  width: auto;
+  min-width: fit-content;
+}
+
+.rp-exam-tools-drawer {
+  scrollbar-width: thin;
+  -webkit-overflow-scrolling: touch;
+}
+
+@media (max-width: 640px) {
+  .rp-sc-action-strip {
+    gap: 8px;
+    padding: 10px 12px;
+  }
+  .rp-sc-action-strip .btn,
+  .rp-sc-speed-toggle-pill {
+    white-space: normal;
+    text-align: center;
+    line-height: 1.25;
+  }
 }
 
 

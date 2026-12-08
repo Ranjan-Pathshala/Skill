@@ -623,7 +623,20 @@ export function applySavedRuleToEphemeralModal(ruleKey) {
       if (minsWrap) minsWrap.style.display = parseInt(r.timeLimit) > 0 ? 'block' : 'none';
       const bsWrap = document.getElementById('ephemeral-bs-limit-wrap');
       if (bsWrap) bsWrap.style.display = (r.backspaceMode || 'on') === 'limited' ? 'block' : 'none';
-      showToast(`Selected Typing Rule: ${r.examDisplayName || ruleKey}`);
+    }
+
+export function closeLearningEphemeralRuleModal() {
+      const modal = document.getElementById('learning-ephemeral-rule-modal');
+      if (modal) modal.style.display = 'none';
+      if (typeof window.exitImmersiveFullscreenLock === 'function') {
+        window.exitImmersiveFullscreenLock('learning-rule-modal');
+      }
+      if (typeof window.exitExamNativeFullscreen === 'function') {
+        window.exitExamNativeFullscreen();
+      }
+    }
+if (typeof window !== 'undefined') {
+      window.closeLearningEphemeralRuleModal = closeLearningEphemeralRuleModal;
     }
 
 export function openLearningEphemeralRuleModal(exId) {
@@ -636,15 +649,19 @@ export function openLearningEphemeralRuleModal(exId) {
       resetEphemeralRuleModalDefaults();
       populateEphemeralPresetRulesDropdown();
 
-      const wordsCount = countMasterPassageWords(item.ContentOrUrl);
-      const strokesCount = countMasterPassageStrokes(item.ContentOrUrl);
       const titleEl = document.getElementById('learning-ephemeral-exercise-title');
       if (titleEl) {
-        titleEl.innerText = `Exercise: ${item.Title} (${wordsCount} Words • ${strokesCount} Total Strokes • ${item.Medium || 'English'})`;
+        titleEl.innerText = `Exercise: ${item.Title} (${item.Medium || 'English'})`;
       }
 
       const modal = document.getElementById('learning-ephemeral-rule-modal');
       if (modal) modal.style.display = 'flex';
+      if (typeof window.requestExamNativeFullscreen === 'function') {
+        window.requestExamNativeFullscreen(true);
+      }
+      if (typeof enterImmersiveFullscreenLock === 'function') {
+        enterImmersiveFullscreenLock('learning-rule-modal');
+      }
     }
 
 export function launchLearningEphemeralExercise() {
@@ -815,7 +832,7 @@ export function launchLearningEphemeralExercise() {
             <div class="rp-typing-pane-head" style="display:flex; justify-content:space-between; align-items:center; gap:6px; flex-wrap:wrap; border-bottom:1px solid var(--border); padding-bottom:4px; font-size:11.5px; font-weight:800; color:var(--secondary); flex-shrink:0;">
               <span><i class="fa-solid fa-book-open" style="color:#10b981;"></i> Learning Passage <span class="rp-mobile-hide-label" style="font-weight:600; color:var(--text-muted);">(${isCountUp ? 'Count-Up' : timeLimitVal + 'm'} • ${is5Stroke ? '5 Stk=1W' : '1 Spc=1W'} • BS:${bsMode.toUpperCase()})</span></span>
               <div style="display:inline-flex; align-items:center; gap:8px; flex-wrap:wrap;">
-                ${hasInitialWordsSlice ? `<button type="button" id="btn-toggle-complete-passage" class="btn btn-sm btn-primary" style="padding: 2px 8px; font-size: 10.5px; min-height:24px;" onclick="toggleCompletePassageInActiveTest()"><i class="fa-solid fa-expand"></i> Full (${totalFullWords}W)</button>` : `<span class="mono-num" style="color:#059669; font-size:11px;">${totalFullWords}W • ${totalFullStrokes} Stk</span>`}
+                ${hasInitialWordsSlice ? `<button type="button" id="btn-toggle-complete-passage" class="btn btn-sm btn-primary" style="padding: 2px 8px; font-size: 10.5px; min-height:24px;" onclick="toggleCompletePassageInActiveTest()"><i class="fa-solid fa-expand"></i> Full Passage</button>` : ''}
                 <div class="rp-pane-font-ctrl" title="Adjust Master / Learning Passage Font Size Only">
                   <span class="rp-pane-font-label">Master</span>
                   <button type="button" class="rp-pane-font-btn" onclick="adjustMasterPassageFontSize(-2)" aria-label="Decrease learning passage text size">A-</button>
@@ -849,6 +866,12 @@ export function launchLearningEphemeralExercise() {
       configureActiveTestModalChrome('learning_exercise');
       if (typeof window.applyTypingSplitLayoutMode === 'function') {
         window.applyTypingSplitLayoutMode(layoutPos, false);
+      }
+      if (typeof window.setActiveExamSplitRatio === 'function') {
+        window.setActiveExamSplitRatio();
+      }
+      if (typeof window.refreshActiveTestAvailableTotals === 'function') {
+        window.refreshActiveTestAvailableTotals();
       }
       portalState.currentTestFontSize = fontSize;
       portalState.currentMasterFontSize = fontSize;
@@ -916,15 +939,15 @@ export function renderLearningKeyboard() {
         return '#8b5cf6';
       };
       kb.innerHTML = rows.map(r => `
-        <div class="rp-vkb-row" style="display: flex; gap: clamp(2px, 0.8vw, 5px); justify-content: center; flex-wrap: nowrap; width: 100%; max-width: 660px; box-sizing: border-box;">
+        <div class="rp-vkb-row" style="display: flex; gap: clamp(2px, 0.75vw, 5px); justify-content: center; flex-wrap: nowrap; width: 100%; max-width: 660px; box-sizing: border-box;">
           ${r.map(k => {
             const isSpace = k === 'SPACE';
             const isHomeKey = ['F', 'J'].includes(k);
             const accent = getFingerColor(k);
             const domId = getVisualKeyDomId(k);
-            return `<div id="${domId}" class="rp-vkb-key ${isSpace ? 'rp-vkb-space' : ''}" style="${isSpace ? 'flex: 0 1 56%; min-width: 120px; max-width: 240px;' : 'flex: 1 1 0; min-width: 0; max-width: 48px;'} height: clamp(28px, 7.6vw, 38px); padding: 0 2px; border-radius: 7px; background: var(--surface); border: 1px solid var(--border); border-bottom: 3px solid ${accent}; display: flex; flex-direction: column; align-items: center; justify-content: center; font-weight: 800; font-size: clamp(9.5px, 2.7vw, 12px); color: var(--secondary); box-shadow: 0 2px 4px rgba(15,23,42,0.06); transition: all 0.12s ease; position: relative; box-sizing: border-box;">
+            return `<div id="${domId}" class="rp-vkb-key ${isSpace ? 'rp-vkb-space' : ''}" style="${isSpace ? 'flex: 0 1 56%; min-width: clamp(88px, 32vw, 220px); max-width: 240px;' : 'flex: 1 1 0; min-width: 0; max-width: 48px;'} height: clamp(22px, min(5.4vw, 5.2vh), 36px); padding: 0 1px; border-radius: 6px; background: var(--surface); border: 1px solid var(--border); border-bottom: 3px solid ${accent}; display: flex; flex-direction: column; align-items: center; justify-content: center; font-weight: 800; font-size: clamp(9px, 2.5vw, 12px); color: var(--secondary); box-shadow: 0 2px 4px rgba(15,23,42,0.06); transition: transform 0.1s ease, background 0.1s ease; position: relative; box-sizing: border-box; overflow: hidden;">
               <span>${isSpace ? 'SPACEBAR' : escapeHtml(k)}</span>
-              ${isHomeKey ? `<span style="width:10px; height:2px; background:${accent}; border-radius:2px; position:absolute; bottom:3px;"></span>` : ''}
+              ${isHomeKey ? `<span style="width:10px; height:2px; background:${accent}; border-radius:2px; position:absolute; bottom:2px;"></span>` : ''}
             </div>`;
           }).join('')}
         </div>
@@ -970,8 +993,20 @@ export function loadLearningLesson(val) {
       if (bsEl) bsEl.innerText = '0';
       if (progBar) progBar.style.width = '0%';
 
+      refreshLearningStudioAvailableTotals();
       updateLearningDisplayAndKeyHighlight();
     }
+
+export function refreshLearningStudioAvailableTotals() {
+      const target = String(window.currentLearningTargetText || '');
+      const totalWords = target.trim() ? target.trim().split(/\s+/).filter(Boolean).length : 0;
+      const totalStrokes = target.length;
+      const wEl = document.getElementById('learn-avail-words');
+      const sEl = document.getElementById('learn-avail-strokes');
+      if (wEl) wEl.innerText = String(totalWords);
+      if (sEl) sEl.innerText = String(totalStrokes);
+    }
+window.refreshLearningStudioAvailableTotals = refreshLearningStudioAvailableTotals;
 
 export function resetLearningLesson() {
       const select = document.getElementById('learning-drill-select') || document.getElementById('learning-lesson-select');
@@ -1058,45 +1093,50 @@ export function speakLearningStudioCurrentWordAndStroke(mode) {
     }
 
 export function handleLearningKeyDown(event) {
-      if (event.key === 'Backspace' || event.key === 'Delete') {
-        const bsSelect = document.getElementById('learning-backspace-select');
-        const bsMode = bsSelect ? bsSelect.value : 'on';
-        if (bsMode === 'off') {
-          event.preventDefault();
-          showToast('🚫 Backspace is disabled in this drill mode!');
-          return;
-        }
-        if (bsMode === 'until_space') {
-          const inputEl = document.getElementById('learning-user-input') || document.getElementById('learning-typing-input');
-          const val = inputEl ? inputEl.value : '';
-          const selStart = inputEl && typeof inputEl.selectionStart === 'number' ? inputEl.selectionStart : val.length;
-          const selEnd = inputEl && typeof inputEl.selectionEnd === 'number' ? inputEl.selectionEnd : val.length;
-          if (selStart === selEnd && selStart > 0 && /\s/.test(val[selStart - 1])) {
+      if (!event) return;
+      try {
+        if (event.key === 'Backspace' || event.key === 'Delete') {
+          const bsSelect = document.getElementById('learning-backspace-select');
+          const bsMode = bsSelect ? bsSelect.value : 'on';
+          if (bsMode === 'off') {
             event.preventDefault();
-            showToast('🚫 Backspace only works for the current word before Spacebar is pressed!');
+            showToast('🚫 Backspace is disabled in this drill mode!');
             return;
           }
-        }
-        if (bsMode.startsWith('limited_')) {
-          const customLimEl = document.getElementById('learning-studio-bs-limit-input') || document.getElementById('learning-backspace-custom-limit');
-          const maxBs = bsMode === 'limited_custom'
-            ? (Math.max(1, parseInt(customLimEl?.value) || 20))
-            : (parseInt(bsMode.replace('limited_', '')) || 15);
-          if (portalState.learningBackspaces >= maxBs) {
-            event.preventDefault();
-            showToast(`🚫 Limited Backspace reached (${maxBs}/${maxBs})!`);
-            return;
+          if (bsMode === 'until_space') {
+            const inputEl = document.getElementById('learning-user-input') || document.getElementById('learning-typing-input');
+            const val = inputEl ? String(inputEl.value || '') : '';
+            const selStart = inputEl && typeof inputEl.selectionStart === 'number' ? inputEl.selectionStart : val.length;
+            const selEnd = inputEl && typeof inputEl.selectionEnd === 'number' ? inputEl.selectionEnd : val.length;
+            if (selStart === selEnd && selStart > 0 && val[selStart - 1] && /\s/.test(val[selStart - 1])) {
+              event.preventDefault();
+              showToast('🚫 Backspace only works for the current word before Spacebar is pressed!');
+              return;
+            }
           }
+          if (bsMode.startsWith('limited_')) {
+            const customLimEl = document.getElementById('learning-studio-bs-limit-input') || document.getElementById('learning-backspace-custom-limit');
+            const maxBs = bsMode === 'limited_custom'
+              ? (Math.max(1, parseInt(customLimEl?.value) || 20))
+              : (parseInt(bsMode.replace('limited_', '')) || 15);
+            if (portalState.learningBackspaces >= maxBs) {
+              event.preventDefault();
+              showToast(`🚫 Limited Backspace reached (${maxBs}/${maxBs})!`);
+              return;
+            }
+          }
+          portalState.learningBackspaces++;
+          const bsEl = document.getElementById('learn-backspaces') || document.getElementById('learning-live-bs');
+          if (bsEl) bsEl.innerText = portalState.learningBackspaces;
         }
-        portalState.learningBackspaces++;
-        const bsEl = document.getElementById('learn-backspaces') || document.getElementById('learning-live-bs');
-        if (bsEl) bsEl.innerText = portalState.learningBackspaces;
-      }
-      if (portalState.isExamHallSoundActive && portalState.examHallAudioCtx) {
-        triggerExamHallKeyClick(portalState.examHallAudioCtx, 1.1);
-      }
-      if (typeof window.recordKeystrokeLatencyForHeatmap === 'function') {
-        window.recordKeystrokeLatencyForHeatmap(event, 'learning');
+        if (portalState.isExamHallSoundActive && portalState.examHallAudioCtx) {
+          triggerExamHallKeyClick(portalState.examHallAudioCtx, 1.1);
+        }
+        if (!event.isComposing && event.keyCode !== 229 && event.key !== 'Unidentified' && typeof window.recordKeystrokeLatencyForHeatmap === 'function') {
+          window.recordKeystrokeLatencyForHeatmap(event, 'learning');
+        }
+      } catch (_lkErr) {
+        console.warn('Learning studio keydown guard:', _lkErr);
       }
     }
 
@@ -1681,9 +1721,12 @@ window.resetKeystrokeRhythmHeatmap = function() {
   };
 
 document.addEventListener('keydown', function(e) {
-    if (!e.target || e.target.id !== 'learning-user-input') return;
+    if (!e || !e.target || e.target.id !== 'learning-user-input') return;
+    if (e.isComposing || e.keyCode === 229 || e.key === 'Unidentified') return;
+    const prac = document.getElementById('learning-studio-screen-practice');
+    if (!prac || prac.style.display === 'none') return;
     if (e.key && e.key.length === 1) {
-      const now = performance.now();
+      const now = (typeof performance !== 'undefined' && performance.now) ? performance.now() : Date.now();
       if (window.__lastLearningKeystrokeTs > 0) {
         const delta = now - window.__lastLearningKeystrokeTs;
         if (delta > 15 && delta < 2500) {
@@ -1693,7 +1736,14 @@ document.addEventListener('keydown', function(e) {
           }
           window.__keystrokeLatencyStatsMap[k].totalMs += delta;
           window.__keystrokeLatencyStatsMap[k].count += 1;
-          window.renderKeystrokeRhythmHeatmap();
+          if (!window.__rpRhythmHeatmapRaf) {
+            window.__rpRhythmHeatmapRaf = requestAnimationFrame(() => {
+              window.__rpRhythmHeatmapRaf = null;
+              if (typeof window.renderKeystrokeRhythmHeatmap === 'function') {
+                window.renderKeystrokeRhythmHeatmap();
+              }
+            });
+          }
         }
       }
       window.__lastLearningKeystrokeTs = now;

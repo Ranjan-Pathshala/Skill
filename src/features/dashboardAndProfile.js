@@ -327,7 +327,7 @@ export function syncProfileTabUI() {
       syncProfileParentDetailsInputs();
     }
 
-window.switchProfileSubtab = function(tabKey, btnEl) {
+window.switchProfileSubtab = function(tabKey, btnEl, _bypassUnsavedGuard = false) {
       const normalized = tabKey === 'fees' ? 'enrolled' : tabKey;
       const target = (normalized === 'enrolled' || normalized === 'buy-plans' || normalized === 'history') ? normalized : 'details';
       const panes = {
@@ -336,6 +336,15 @@ window.switchProfileSubtab = function(tabKey, btnEl) {
         'buy-plans': document.getElementById('profile-subtab-buy-plans'),
         history: document.getElementById('profile-subtab-history')
       };
+      if (!_bypassUnsavedGuard && typeof window.confirmDiscardUnsavedChanges === 'function') {
+        const activePaneEntry = Object.entries(panes).find(([k, el]) => k !== target && el && el.style.display !== 'none');
+        if (activePaneEntry) {
+          const ok = window.confirmDiscardUnsavedChanges(activePaneEntry[1], () => {
+            window.switchProfileSubtab(tabKey, btnEl, true);
+          });
+          if (!ok) return;
+        }
+      }
       Object.entries(panes).forEach(([key, el]) => {
         if (!el) return;
         const isActive = key === target;
@@ -531,6 +540,7 @@ export async function confirmProfileUpdateWithOtp() {
           logPortalAction('PROFILE_UPDATE_2FA', `Updated profile settings with verified Email + WhatsApp 2FA for ${payload.name}`);
           _pendingProfileUpdatePayload = null;
           cancelProfileUpdateOtpStep();
+          if (typeof window.markPortalScopeClean === 'function') window.markPortalScopeClean('#profile-subtab-details', false);
           setupAuthenticatedUI();
           syncUnverifiedEmailPortalLockUI(false);
           toggleProfileCard();
@@ -544,7 +554,12 @@ export async function confirmProfileUpdateWithOtp() {
       }
     }
 
-export function executeLogout() {
+export function executeLogout(_bypassUnsavedGuard = false) {
+      if (!_bypassUnsavedGuard && typeof window.confirmDiscardUnsavedChanges === 'function') {
+        const ok = window.confirmDiscardUnsavedChanges(null, () => executeLogout(true));
+        if (!ok) return;
+      }
+      if (typeof window.markPortalScopeClean === 'function') window.markPortalScopeClean(null, false);
       const prevUser = portalState.currentUser;
       if (prevUser) {
         try { flushUserCloudStateSyncNow(); } catch (e) {}
@@ -580,6 +595,7 @@ export function saveUserDailyPracticeGoal(customVal) {
       if (input) input.value = val;
       const key = portalState.currentUser ? `rp_daily_goal_${portalState.currentUser.userId}` : 'rp_daily_goal_default';
       localStorage.setItem(key, String(val));
+      if (typeof window.markPortalScopeClean === 'function') window.markPortalScopeClean('#view-planner-goals', false);
       renderDailyPracticeGoalUI();
       logPortalAction('SET_DAILY_GOAL', `Set Personal Daily Practice Goal to ${val} words`);
       if (portalState.currentUser && portalState.currentUser.userId) {
@@ -4022,8 +4038,47 @@ export function switchAdminBatchDiscussionSection(mode, btnEl) {
       }
     }
 
-export function switchAdminInnerSubtab(sectionKey, subKey) {
+export function switchAdminInnerSubtab(sectionKey, subKey, _bypassUnsavedGuard = false) {
       const mode = subKey || 'all';
+      if (!_bypassUnsavedGuard && mode !== 'all' && typeof window.confirmDiscardUnsavedChanges === 'function') {
+        const panelChecks = {
+          content: [
+            { id: 'admin-content-upload-card', keepWhen: ['upload'] }
+          ],
+          users: [
+            { id: 'admin-users-directory-card', keepWhen: ['directory'] },
+            { id: 'admin-users-create-batches-card', keepWhen: ['batches', 'batches-create'] },
+            { id: 'admin-users-assign-monitors-card', keepWhen: ['batches-assign'] },
+            { id: 'admin-validity-and-parent-report-card', keepWhen: ['validity'] }
+          ],
+          evaluation: [
+            { id: 'admin-eval-builder-card', keepWhen: ['builder'] }
+          ],
+          banner: [
+            { id: 'admin-banner-dashpromo-card', keepWhen: ['dashpromo'] },
+            { id: 'admin-banner-top-card', keepWhen: ['topbanner'] },
+            { id: 'admin-banner-maintenance-card', keepWhen: ['maintenance'] }
+          ],
+          enterprise: [
+            { id: 'admin-enterprise-branches-panel', keepWhen: ['branches'] },
+            { id: 'admin-enterprise-fee-panel', keepWhen: ['branches'] },
+            { id: 'admin-enterprise-onboarding-panel', keepWhen: ['onboarding'] },
+            { id: 'admin-enterprise-webhook-panel', keepWhen: ['community'] },
+            { id: 'admin-enterprise-archival-panel', keepWhen: ['maintenance'] }
+          ]
+        };
+        const toCheck = (panelChecks[sectionKey] || []).find((entry) => {
+          if (entry.keepWhen.includes(mode)) return false;
+          const el = document.getElementById(entry.id);
+          return el && el.style.display !== 'none' && typeof window.getDirtyScopesInside === 'function' && window.getDirtyScopesInside(el, true).length > 0;
+        });
+        if (toCheck) {
+          const ok = window.confirmDiscardUnsavedChanges(document.getElementById(toCheck.id), () => {
+            switchAdminInnerSubtab(sectionKey, subKey, true);
+          });
+          if (!ok) return;
+        }
+      }
       document.querySelectorAll('.admin-' + sectionKey + '-sub-btn').forEach(btn => {
         btn.classList.toggle('active', btn.getAttribute('data-sub') === mode);
       });

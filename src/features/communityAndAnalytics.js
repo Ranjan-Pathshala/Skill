@@ -389,32 +389,163 @@ window.promptAdminQuickExtendUserValidity = function(userId, userName) {
         if (typeof showToast === 'function') showToast(`Selected ${userName || userId} in Enrollment Validity Manager.`);
     };
 
-window.toggleAdminAutoWeeklyReportToAll = async function(enabled) {
-        const badge = document.getElementById('admin-weekly-report-auto-badge');
-        if (badge) {
-            badge.textContent = enabled ? 'AUTO-SEND: ON' : 'AUTO-SEND: OFF';
-            badge.style.background = enabled ? 'rgba(16,185,129,0.16)' : 'rgba(100,116,139,0.16)';
-            badge.style.color = enabled ? '#059669' : '#64748b';
-        }
+function getSavedWeeklyReportTimeStr() {
         try {
-            localStorage.setItem('rp_admin_auto_weekly_report_all', enabled ? 'true' : 'false');
+            const inp = document.getElementById('admin-weekly-report-time-input');
+            const v = (inp && inp.value) ? inp.value : (localStorage.getItem('rp_admin_weekly_report_time') || '18:00');
+            return /^\d{2}:\d{2}$/.test(v) ? v : '18:00';
+        } catch (e) {
+            return '18:00';
+        }
+    }
+
+window.syncWeeklyAutoBadgesUI = function() {
+        const emChk = document.getElementById('admin-auto-weekly-report-all-chk');
+        const tgChk = document.getElementById('admin-auto-weekly-report-tg-chk');
+        const emTime = document.getElementById('admin-weekly-report-time-input');
+        const tgTime = document.getElementById('admin-weekly-report-tg-time-input');
+        const emBtn = document.getElementById('admin-weekly-email-toggle-btn');
+        const tgBtn = document.getElementById('admin-weekly-tg-toggle-btn');
+        const emBadge = document.getElementById('admin-weekly-report-auto-badge');
+        const tgBadge = document.getElementById('admin-weekly-tg-auto-badge');
+        const emOn = emChk ? Boolean(emChk.checked) : true;
+        const tgOn = tgChk ? Boolean(tgChk.checked) : true;
+        const emT = (emTime && /^\d{2}:\d{2}$/.test(emTime.value)) ? emTime.value : '18:00';
+        const tgT = (tgTime && /^\d{2}:\d{2}$/.test(tgTime.value)) ? tgTime.value : '18:15';
+        if (emBtn) emBtn.textContent = emOn ? 'Pause' : 'Restart';
+        if (tgBtn) tgBtn.textContent = tgOn ? 'Pause' : 'Restart';
+        if (emBadge) {
+          emBadge.textContent = emOn ? `EMAIL: ON (Sun ${emT})` : 'EMAIL: PAUSED';
+          emBadge.style.color = emOn ? '#059669' : '#64748b';
+          emBadge.style.background = emOn ? 'rgba(16,185,129,0.14)' : 'rgba(148,163,184,0.18)';
+        }
+        if (tgBadge) {
+          tgBadge.textContent = tgOn ? `TG: ON (Sun ${tgT})` : 'TG: PAUSED';
+          tgBadge.style.color = tgOn ? '#0284c7' : '#64748b';
+          tgBadge.style.background = tgOn ? 'rgba(2,132,199,0.14)' : 'rgba(148,163,184,0.18)';
+        }
+    };
+
+window.saveAdminDailyReportPrefsLocal = function() {
+        try {
+            const chEl = document.getElementById('admin-daily-report-channel-select');
+            const tmEl = document.getElementById('admin-daily-report-time-input');
+            const emTmEl = document.getElementById('admin-daily-report-email-time-input');
+            const tgChk = document.getElementById('admin-daily-report-tg-chk');
+            const emChk = document.getElementById('admin-daily-report-email-chk');
+            const tgBtn = document.getElementById('admin-daily-tg-toggle-btn');
+            const emBtn = document.getElementById('admin-daily-email-toggle-btn');
+            const tgBadge = document.getElementById('admin-daily-tg-badge');
+            const emBadge = document.getElementById('admin-daily-email-badge');
+            const tgOn = tgChk ? Boolean(tgChk.checked) : true;
+            const emOn = emChk ? Boolean(emChk.checked) : true;
+            if (chEl) localStorage.setItem('rp_admin_daily_report_channel', String(chEl.value || 'both'));
+            if (tmEl && /^\d{2}:\d{2}$/.test(tmEl.value)) localStorage.setItem('rp_admin_daily_report_time', tmEl.value);
+            if (emTmEl && /^\d{2}:\d{2}$/.test(emTmEl.value)) localStorage.setItem('rp_admin_daily_report_email_time', emTmEl.value);
+            localStorage.setItem('rp_admin_daily_report_tg_enabled', tgOn ? 'true' : 'false');
+            localStorage.setItem('rp_admin_daily_report_email_enabled', emOn ? 'true' : 'false');
+            if (tgBtn) tgBtn.textContent = tgOn ? 'Pause' : 'Restart';
+            if (emBtn) emBtn.textContent = emOn ? 'Pause' : 'Restart';
+            if (tgBadge) {
+              tgBadge.textContent = tgOn ? 'ON' : 'PAUSED';
+              tgBadge.style.color = tgOn ? '#0284c7' : '#64748b';
+            }
+            if (emBadge) {
+              emBadge.textContent = emOn ? 'ON' : 'PAUSED';
+              emBadge.style.color = emOn ? '#059669' : '#64748b';
+            }
+        } catch (e) {}
+    };
+
+window.toggleAdminDailyAutoChannel = async function(channel, forceVal) {
+        const isTg = channel === 'telegram';
+        const chk = document.getElementById(isTg ? 'admin-daily-report-tg-chk' : 'admin-daily-report-email-chk');
+        const nextVal = typeof forceVal === 'boolean' ? forceVal : !(chk ? chk.checked : true);
+        if (chk) chk.checked = nextVal;
+        window.saveAdminDailyReportPrefsLocal();
+        await window.triggerAdminSetupDailyCategoryReportTrigger();
+    };
+
+window.saveAdminWeeklyAutoConfig = async function() {
+        const emChk = document.getElementById('admin-auto-weekly-report-all-chk');
+        const tgChk = document.getElementById('admin-auto-weekly-report-tg-chk');
+        const emTimeEl = document.getElementById('admin-weekly-report-time-input');
+        const tgTimeEl = document.getElementById('admin-weekly-report-tg-time-input');
+        const emailEnabled = emChk ? Boolean(emChk.checked) : true;
+        const telegramEnabled = tgChk ? Boolean(tgChk.checked) : true;
+        const emailTime = (emTimeEl && /^\d{2}:\d{2}$/.test(emTimeEl.value)) ? emTimeEl.value : '18:00';
+        const tgTime = (tgTimeEl && /^\d{2}:\d{2}$/.test(tgTimeEl.value)) ? tgTimeEl.value : '18:15';
+        const [hrStr, minStr] = emailTime.split(':');
+        const [tgHrStr, tgMinStr] = tgTime.split(':');
+        try {
+            localStorage.setItem('rp_admin_auto_weekly_report_all', emailEnabled ? 'true' : 'false');
+            localStorage.setItem('rp_admin_auto_weekly_report_tg', telegramEnabled ? 'true' : 'false');
+            localStorage.setItem('rp_admin_weekly_report_time', emailTime);
+            localStorage.setItem('rp_admin_weekly_report_tg_time', tgTime);
+        } catch (e) {}
+        window.syncWeeklyAutoBadgesUI();
+        try {
             if (typeof apiCall === 'function') {
-                await apiCall('sendWeeklyReportToAll', { autoScheduleOnly: true, autoSendEnabled: Boolean(enabled) }, true);
+                const res = await apiCall('sendWeeklyReportToAll', {
+                    autoScheduleOnly: true,
+                    autoSendEnabled: emailEnabled || telegramEnabled,
+                    emailAutoSendEnabled: emailEnabled,
+                    telegramAutoSendEnabled: telegramEnabled,
+                    weeklyTime: emailTime,
+                    weeklyEmailTime: emailTime,
+                    weeklyTelegramTime: tgTime,
+                    weeklyHour: parseInt(hrStr, 10),
+                    weeklyMinute: parseInt(minStr, 10),
+                    weeklyTelegramHour: parseInt(tgHrStr, 10),
+                    weeklyTelegramMinute: parseInt(tgMinStr, 10)
+                }, true);
+                if (res && res.success && typeof showToast === 'function') {
+                    showToast(res.message || `Weekly Auto-Send saved (Email: ${emailEnabled ? emailTime : 'Paused'} | TG: ${telegramEnabled ? tgTime : 'Paused'}).`, 'success');
+                    return;
+                }
             }
         } catch (e) {}
         if (typeof showToast === 'function') {
-            showToast(enabled ? '✅ Auto-Send Weekly Report to All Students/Parents Enabled!' : '⏸️ Auto-Send Weekly Report paused.');
+            showToast(`Weekly Auto-Send updated (Email: ${emailEnabled ? emailTime : 'Paused'} | TG: ${telegramEnabled ? tgTime : 'Paused'}).`);
         }
+    };
+
+window.toggleAdminAutoWeeklyChannel = async function(channel, forceVal) {
+        const isTg = channel === 'telegram';
+        const chk = document.getElementById(isTg ? 'admin-auto-weekly-report-tg-chk' : 'admin-auto-weekly-report-all-chk');
+        const nextVal = typeof forceVal === 'boolean' ? forceVal : !(chk ? chk.checked : true);
+        if (chk) chk.checked = nextVal;
+        await window.saveAdminWeeklyAutoConfig();
+    };
+
+window.saveAdminWeeklyReportScheduleTime = async function(timeVal) {
+        const cleanTime = /^\d{2}:\d{2}$/.test(String(timeVal || '').trim()) ? String(timeVal).trim() : '18:00';
+        const emTimeEl = document.getElementById('admin-weekly-report-time-input');
+        if (emTimeEl) emTimeEl.value = cleanTime;
+        await window.saveAdminWeeklyAutoConfig();
+    };
+
+window.toggleAdminAutoWeeklyReportToAll = async function(enabled) {
+        const chk = document.getElementById('admin-auto-weekly-report-all-chk');
+        if (chk) chk.checked = Boolean(enabled);
+        await window.saveAdminWeeklyAutoConfig();
     };
 
 window.triggerAdminSendWeeklyReportToAllNow = async function() {
         const statusEl = document.getElementById('admin-weekly-report-status-msg');
-        if (statusEl) statusEl.innerHTML = '<span style="color:var(--primary); font-weight:800;"><i class="fas fa-spinner fa-spin"></i> Dispatching Weekly Progress Reports to all active students &amp; parents...</span>';
+        if (statusEl) statusEl.innerHTML = '<span style="color:var(--primary); font-weight:800;"><i class="fas fa-spinner fa-spin"></i> Dispatching Weekly Progress Reports to all active students, parents &amp; Telegram...</span>';
         try {
             if (typeof apiCall === 'function') {
-                const res = await apiCall('sendWeeklyReportToAll', { period: 'weekly', autoSendEnabled: true });
+                const timeStr = getSavedWeeklyReportTimeStr();
+                const res = await apiCall('sendWeeklyReportToAll', {
+                    period: 'weekly',
+                    autoSendEnabled: true,
+                    emailAutoSendEnabled: true,
+                    telegramAutoSendEnabled: true,
+                    weeklyTime: timeStr
+                });
                 const msg = (res && res.message) || 'Weekly Progress Reports dispatched to all registered student & parent emails!';
-                if (statusEl) statusEl.innerHTML = `<span style="color:#059669; font-weight:800;">✅ ${msg}</span>`;
+                if (statusEl) statusEl.innerHTML = `<span style="color:#059669; font-weight:800;">✅ ${escapeHtml(msg)}</span>`;
                 if (typeof showToast === 'function') showToast(msg, 'success');
                 return;
             }
@@ -425,12 +556,22 @@ window.triggerAdminSendWeeklyReportToAllNow = async function() {
 
 window.triggerAdminSendDailyCategoryReportNow = async function() {
         const statusEl = document.getElementById('admin-daily-category-report-status-msg');
-        if (statusEl) statusEl.innerHTML = '<span style="color:var(--primary); font-weight:800;"><i class="fas fa-spinner fa-spin"></i> Dispatching Daily Category-Wise Report to Telegram, Admins &amp; Batch Monitors (batch-scoped)...</span>';
+        const chSel = document.getElementById('admin-daily-report-channel-select');
+        const deliveryChannel = chSel ? String(chSel.value || 'both').toLowerCase() : 'both';
+        if (typeof window.saveAdminDailyReportPrefsLocal === 'function') window.saveAdminDailyReportPrefsLocal();
+        const chLabel = deliveryChannel === 'telegram' ? 'Telegram Only' : (deliveryChannel === 'email' ? 'Email Only (Admins & Monitors)' : 'Telegram + Email');
+        if (statusEl) statusEl.innerHTML = `<span style="color:var(--primary); font-weight:800;"><i class="fas fa-spinner fa-spin"></i> Dispatching Daily Category-Wise Report via ${escapeHtml(chLabel)}...</span>`;
         try {
             if (typeof apiCall === 'function') {
-                const res = await apiCall('sendDailyCategoryTestReport', { period: 'daily', batch: 'ALL', forceTelegram: true });
+                const res = await apiCall('sendDailyCategoryTestReport', {
+                    period: 'daily',
+                    batch: 'ALL',
+                    deliveryChannel,
+                    forceTelegram: deliveryChannel !== 'email',
+                    forceEmail: deliveryChannel !== 'telegram'
+                });
                 if (res && res.success) {
-                    const msg = res.message || `Daily Category Report sent! Admins: ${res.adminEmailsSent || 0}, Batch Monitors: ${res.monitorEmailsSent || 0}, Telegram: ${res.telegramSentCount || 0}.`;
+                    const msg = res.message || `Daily Category Report (${chLabel}) sent! Admins: ${res.adminEmailsSent || 0}, Batch Monitors: ${res.monitorEmailsSent || 0}, Telegram: ${res.telegramSentCount || 0}.`;
                     if (statusEl) statusEl.innerHTML = `<span style="color:#059669; font-weight:800;">✅ ${escapeHtml(msg)}</span>`;
                     if (typeof showToast === 'function') showToast(msg, 'success');
                     return;
@@ -447,12 +588,38 @@ window.triggerAdminSendDailyCategoryReportNow = async function() {
 
 window.triggerAdminSetupDailyCategoryReportTrigger = async function() {
         const statusEl = document.getElementById('admin-daily-category-report-status-msg');
-        if (statusEl) statusEl.innerHTML = '<span style="color:var(--primary); font-weight:800;"><i class="fas fa-spinner fa-spin"></i> Scheduling automatic daily 11:50 PM report trigger...</span>';
+        const chSel = document.getElementById('admin-daily-report-channel-select');
+        const tgTmEl = document.getElementById('admin-daily-report-time-input');
+        const emTmEl = document.getElementById('admin-daily-report-email-time-input');
+        const tgChk = document.getElementById('admin-daily-report-tg-chk');
+        const emChk = document.getElementById('admin-daily-report-email-chk');
+        const deliveryChannel = chSel ? String(chSel.value || 'both').toLowerCase() : 'both';
+        const telegramTime = (tgTmEl && /^\d{2}:\d{2}$/.test(tgTmEl.value)) ? tgTmEl.value : '23:50';
+        const emailTime = (emTmEl && /^\d{2}:\d{2}$/.test(emTmEl.value)) ? emTmEl.value : '23:55';
+        const telegramEnabled = tgChk ? Boolean(tgChk.checked) : true;
+        const emailEnabled = emChk ? Boolean(emChk.checked) : true;
+        const [tgHr, tgMin] = telegramTime.split(':').map(n => parseInt(n, 10));
+        const [emHr, emMin] = emailTime.split(':').map(n => parseInt(n, 10));
+        if (typeof window.saveAdminDailyReportPrefsLocal === 'function') window.saveAdminDailyReportPrefsLocal();
+        if (statusEl) statusEl.innerHTML = `<span style="color:var(--primary); font-weight:800;"><i class="fas fa-spinner fa-spin"></i> Saving Daily Auto-Send schedule (Telegram &amp; Email)...</span>`;
         try {
             if (typeof apiCall === 'function') {
-                const res = await apiCall('setupDailyDigestTrigger', { hour: 23 });
+                const res = await apiCall('setupDailyDigestTrigger', {
+                    hour: tgHr,
+                    minute: tgMin,
+                    timeStr: telegramTime,
+                    telegramEnabled,
+                    telegramTime,
+                    telegramHour: tgHr,
+                    telegramMinute: tgMin,
+                    emailEnabled,
+                    emailTime,
+                    emailHour: emHr,
+                    emailMinute: emMin,
+                    deliveryChannel
+                });
                 if (res && res.success) {
-                    const msg = res.message || 'Automated Daily Category-Wise Report scheduled at 23:50 daily!';
+                    const msg = res.message || `Daily Auto-Send saved (TG: ${telegramEnabled ? telegramTime : 'Paused'} | Email: ${emailEnabled ? emailTime : 'Paused'})!`;
                     if (statusEl) statusEl.innerHTML = `<span style="color:#059669; font-weight:800;">✅ ${escapeHtml(msg)}</span>`;
                     if (typeof showToast === 'function') showToast(msg, 'success');
                     return;
@@ -467,9 +634,179 @@ window.triggerAdminSetupDailyCategoryReportTrigger = async function() {
         }
     };
 
-window.closeParentWeeklySummaryModal = function() {
+window.syncLiveRankAutoBadgesUI = function() {
+        const tgChk = document.getElementById('admin-live-rank-tg-chk');
+        const emChk = document.getElementById('admin-live-rank-email-chk');
+        const tgBtn = document.getElementById('admin-live-rank-tg-toggle-btn');
+        const emBtn = document.getElementById('admin-live-rank-email-toggle-btn');
+        const tgBadge = document.getElementById('admin-live-rank-tg-badge');
+        const emBadge = document.getElementById('admin-live-rank-email-badge');
+        const tgOn = tgChk ? Boolean(tgChk.checked) : true;
+        const emOn = emChk ? Boolean(emChk.checked) : true;
+        if (tgBtn) tgBtn.textContent = tgOn ? 'Pause' : 'Restart';
+        if (emBtn) emBtn.textContent = emOn ? 'Pause' : 'Restart';
+        if (tgBadge) {
+          tgBadge.textContent = tgOn ? 'ON' : 'PAUSED';
+          tgBadge.style.color = tgOn ? '#0284c7' : '#64748b';
+        }
+        if (emBadge) {
+          emBadge.textContent = emOn ? 'ON' : 'PAUSED';
+          emBadge.style.color = emOn ? '#059669' : '#64748b';
+        }
+    };
+
+window.saveAdminLiveTestRankAutoSendConfig = async function() {
+        const tgChk = document.getElementById('admin-live-rank-tg-chk');
+        const emChk = document.getElementById('admin-live-rank-email-chk');
+        const tgTimeEl = document.getElementById('admin-live-rank-tg-time-input');
+        const emTimeEl = document.getElementById('admin-live-rank-email-time-input');
+        const telegramEnabled = tgChk ? Boolean(tgChk.checked) : true;
+        const emailEnabled = emChk ? Boolean(emChk.checked) : true;
+        const telegramTime = (tgTimeEl && /^\d{2}:\d{2}$/.test(tgTimeEl.value)) ? tgTimeEl.value : '';
+        const emailTime = (emTimeEl && /^\d{2}:\d{2}$/.test(emTimeEl.value)) ? emTimeEl.value : '';
+        try {
+            localStorage.setItem('rp_admin_live_rank_auto_cfg', JSON.stringify({ telegramEnabled, emailEnabled, telegramTime, emailTime }));
+        } catch (e) {}
+        window.syncLiveRankAutoBadgesUI();
+        try {
+            if (typeof apiCall === 'function') {
+                const res = await apiCall('saveLiveRankAutoConfig', { telegramEnabled, emailEnabled, telegramTime, emailTime }, true);
+                if (res && res.success && typeof showToast === 'function') {
+                    showToast(`Live Rank Auto-Send updated (TG: ${telegramEnabled ? (telegramTime || 'Immediate') : 'Paused'} | Participant Email: ${emailEnabled ? (emailTime || 'Immediate') : 'Paused'}).`, 'success');
+                    return;
+                }
+            }
+        } catch (e) {}
+        if (typeof showToast === 'function') showToast('Live Rank Auto-Send preferences saved.');
+    };
+
+window.toggleAdminLiveRankAutoChannel = async function(channel, forceVal) {
+        const isTg = channel === 'telegram';
+        const chk = document.getElementById(isTg ? 'admin-live-rank-tg-chk' : 'admin-live-rank-email-chk');
+        const nextVal = typeof forceVal === 'boolean' ? forceVal : !(chk ? chk.checked : true);
+        if (chk) chk.checked = nextVal;
+        await window.saveAdminLiveTestRankAutoSendConfig();
+    };
+
+window.exportAdminDailyAllTestResultPdf = function() {
+        const todayIso = (typeof getLocalDateString === 'function') ? getLocalDateString() : new Date().toISOString().slice(0, 10);
+        const rawLists = [
+            ...(Array.isArray(portalState.adminData?.history) ? portalState.adminData.history : []),
+            ...(Array.isArray(portalState.globalData?.history) ? portalState.globalData.history : []),
+            ...(Array.isArray(portalState.allTestHistoryList) ? portalState.allTestHistoryList : [])
+        ];
+        const seen = new Set();
+        const todayRows = [];
+        rawLists.forEach((h) => {
+            if (!h || typeof h !== 'object') return;
+            const hid = String(h.HistoryID || `${h.UserID || h.userId || ''}_${h.ExamName || h.examName || ''}_${h.Timestamp || h.Date || ''}_${h.NetSpeed ?? ''}`);
+            if (seen.has(hid)) return;
+            const rawDate = String(h.Date || h.TypingDate || h.Timestamp || '').trim();
+            let rowIso = '';
+            if (/^\d{4}-\d{2}-\d{2}/.test(rawDate)) {
+                rowIso = rawDate.slice(0, 10);
+            } else if (rawDate) {
+                const parsed = new Date(rawDate);
+                if (!isNaN(parsed.getTime())) {
+                    rowIso = `${parsed.getFullYear()}-${String(parsed.getMonth() + 1).padStart(2, '0')}-${String(parsed.getDate()).padStart(2, '0')}`;
+                }
+            }
+            if (rowIso === todayIso) {
+                seen.add(hid);
+                todayRows.push(h);
+            }
+        });
+
+        const classifyRow = (att) => {
+            const name = String(att.ExamName || att.Title || '').toLowerCase();
+            const cat = String(att.ExamCategory || att.TestType || att.TabType || att.Category || att.Type || '').toLowerCase();
+            if (att.IsLiveTest === true || String(att.IsLiveTest || '').toLowerCase() === 'true' || att.LiveTestId || name.includes('[live test]') || cat.includes('live')) return 'live';
+            if (att.isCbtExam === true || String(att.isCbtExam || '').toLowerCase() === 'true' || cat.includes('cbt') || cat.includes('mcq') || /\bcbt\b|\bmcq\b/.test(name)) return 'cbt';
+            if (cat.includes('pitman') || cat.includes('shorthand') || /\bpitman\b/.test(name)) return 'pitman';
+            if (cat.includes('audio') || cat.includes('dictation') || cat.includes('steno') || /\baudio\b|dictation/.test(name)) return 'audio';
+            if (cat.includes('learning') || cat.includes('studio') || name.includes('learning')) return 'learning';
+            return 'typing';
+        };
+
+        const catDefs = [
+            { key: 'audio', label: 'Audio Dictation', color: '#0284c7' },
+            { key: 'pitman', label: 'Pitman Shorthand', color: '#7c3aed' },
+            { key: 'typing', label: 'Skill Typing Test', color: '#2563eb' },
+            { key: 'learning', label: 'Learning Typing', color: '#059669' },
+            { key: 'cbt', label: 'CBT Mock Exam', color: '#d97706' },
+            { key: 'live', label: 'Scheduled Live Tests', color: '#dc2626' }
+        ];
+        const buckets = {};
+        catDefs.forEach(d => { buckets[d.key] = []; });
+        todayRows.forEach(r => {
+            const k = classifyRow(r);
+            (buckets[k] || buckets.typing).push(r);
+        });
+
+        const sectionsHtml = catDefs.map((def) => {
+            const list = buckets[def.key] || [];
+            const isCbt = def.key === 'cbt';
+            list.sort((a, b) => isCbt
+                ? ((parseFloat(b.MarksObtained || 0) || 0) - (parseFloat(a.MarksObtained || 0) || 0))
+                : ((parseFloat(b.AccuracyPercentage ?? b.Accuracy ?? 0) || 0) - (parseFloat(a.AccuracyPercentage ?? a.Accuracy ?? 0) || 0) || ((parseFloat(b.NetSpeed || 0) || 0) - (parseFloat(a.NetSpeed || 0) || 0))));
+            const rowsMarkup = list.length === 0
+                ? `<tr><td colspan="6" style="padding:10px;text-align:center;color:#64748b;font-size:11.5px;">No submissions recorded today in ${escapeHtml(def.label)}.</td></tr>`
+                : list.map((row, idx) => {
+                    const acc = Number(parseFloat(row.AccuracyPercentage ?? row.Accuracy ?? 0) || 0).toFixed(1);
+                    const wpm = Math.round(parseFloat(row.NetSpeed || row.WPM || 0) || 0);
+                    const marks = row.MarksObtained !== undefined && row.MarksObtained !== '' && row.MarksObtained !== '-' ? row.MarksObtained : '-';
+                    const totMarks = row.TotalMarks !== undefined && row.TotalMarks !== '' && row.TotalMarks !== '-' ? row.TotalMarks : '-';
+                    const st = String(row.Status || '-');
+                    return `<tr>
+                        <td style="padding:6px 8px;border-bottom:1px solid #e2e8f0;font-weight:700;">#${idx + 1}</td>
+                        <td style="padding:6px 8px;border-bottom:1px solid #e2e8f0;font-weight:700;color:#0f172a;">${escapeHtml(row.UserName || row.UserID || 'Student')}</td>
+                        <td style="padding:6px 8px;border-bottom:1px solid #e2e8f0;color:#475569;">${escapeHtml(row.Batch || 'RP-Trail')}</td>
+                        <td style="padding:6px 8px;border-bottom:1px solid #e2e8f0;color:#334155;">${escapeHtml(String(row.ExamName || 'Test').slice(0, 50))}</td>
+                        <td style="padding:6px 8px;border-bottom:1px solid #e2e8f0;font-weight:700;color:${def.color};">${isCbt ? escapeHtml(`${marks} / ${totMarks}`) : `${wpm} WPM`}</td>
+                        <td style="padding:6px 8px;border-bottom:1px solid #e2e8f0;font-weight:700;color:#059669;">${isCbt ? escapeHtml(st) : `${acc}% (${escapeHtml(st)})`}</td>
+                    </tr>`;
+                }).join('');
+
+            return `
+                <div style="margin-top:14px;border:1px solid #cbd5e1;border-top:3px solid ${def.color};border-radius:10px;overflow:hidden;page-break-inside:avoid;">
+                    <div style="background:#f8fafc;padding:8px 12px;display:flex;justify-content:space-between;align-items:center;">
+                        <strong style="font-size:13px;color:#0f172a;">${escapeHtml(def.label)}</strong>
+                        <span style="font-size:11px;font-weight:700;color:${def.color};">${list.length} Submission${list.length === 1 ? '' : 's'}</span>
+                    </div>
+                    <table style="width:100%;border-collapse:collapse;font-size:11.5px;">
+                        <thead><tr style="background:#f1f5f9;color:#475569;text-align:left;">
+                            <th style="padding:6px 8px;">Rank</th><th style="padding:6px 8px;">Student</th><th style="padding:6px 8px;">Batch</th><th style="padding:6px 8px;">Test</th><th style="padding:6px 8px;">${isCbt ? 'Marks' : 'Speed'}</th><th style="padding:6px 8px;">${isCbt ? 'Status' : 'Accuracy / Status'}</th>
+                        </tr></thead>
+                        <tbody>${rowsMarkup}</tbody>
+                    </table>
+                </div>`;
+        }).join('');
+
+        const activeStudents = new Set(todayRows.map(r => String(r.UserID || r.UserName || '').trim()).filter(Boolean)).size;
+        const htmlDoc = `<!doctype html><html><head><meta charset="utf-8"><title>RP Skill Daily All-Test Result (${todayIso})</title>
+            <style>@page{size:A4 portrait;margin:10mm;}*{box-sizing:border-box;-webkit-print-color-adjust:exact;print-color-adjust:exact;}body{font-family:Arial,Helvetica,sans-serif;margin:0;padding:10px;color:#0f172a;background:#fff;}</style></head><body>
+            <div style="background:linear-gradient(135deg,#1e3a8a 0%,#4f46e5 55%,#0d9488 100%);color:#fff;padding:16px 20px;border-radius:12px;">
+                <h2 style="margin:0;font-size:18px;">RP Skill | Ranjan Pathshala — Daily All-Test Result Sheet</h2>
+                <p style="margin:4px 0 0;font-size:12px;opacity:0.92;">Date: ${escapeHtml(todayIso)} &bull; Total Submissions Today: ${todayRows.length} &bull; Active Students: ${activeStudents}</p>
+            </div>
+            ${sectionsHtml}
+            <p style="margin-top:14px;font-size:10px;color:#64748b;text-align:center;">Generated officially by RP Skill | Ranjan Pathshala Portal</p>
+        </body></html>`;
+
+        if (typeof window.exportHtmlDocumentToPdf === 'function') {
+            window.exportHtmlDocumentToPdf(htmlDoc, `RP_Skill_Daily_All_Test_Result_${todayIso}.pdf`, 'Generating Daily All-Test PDF…', `Exporting ${todayRows.length} today's submission(s) across all categories`);
+        } else if (typeof showToast === 'function') {
+            showToast('PDF export engine is still initializing. Please try again in a moment.', 'error');
+        }
+    };
+
+window.closeParentWeeklySummaryModal = function(_bypassUnsavedGuard = false) {
         const modal = document.getElementById('parent-weekly-summary-modal');
         if (!modal) return;
+        if (!_bypassUnsavedGuard && typeof window.confirmDiscardUnsavedChanges === 'function') {
+            const ok = window.confirmDiscardUnsavedChanges(modal, () => window.closeParentWeeklySummaryModal(true));
+            if (!ok) return;
+        }
         modal.classList.add('hidden');
         modal.style.display = 'none';
     };
@@ -485,6 +822,9 @@ window.saveParentWeeklySummaryPreferences = async function() {
             optIn: Boolean(optInEl?.checked)
         };
         try { localStorage.setItem(PARENT_SUMMARY_PREFS_KEY, JSON.stringify(prefs)); } catch (e) {}
+        if (typeof window.markPortalScopeClean === 'function') {
+            window.markPortalScopeClean('#parent-weekly-summary-modal', false);
+        }
         if (window.currentUser) {
             window.currentUser.parentName = prefs.guardianName || window.currentUser.name || '';
             window.currentUser.parentMobile = prefs.whatsapp || window.currentUser.mobile || '';
@@ -2027,6 +2367,11 @@ window.hydrateTelegramConfigFromServer = function(serverCfg) {
         autoSendEnabled: serverCfg.autoSendEnabled !== undefined
           ? Boolean(serverCfg.autoSendEnabled)
           : (prev.autoSendEnabled !== undefined ? Boolean(prev.autoSendEnabled) : true),
+        telegramAutoTime: String(serverCfg.telegramAutoTime ?? prev.telegramAutoTime ?? '').trim(),
+        emailAutoSendEnabled: serverCfg.emailAutoSendEnabled !== undefined
+          ? Boolean(serverCfg.emailAutoSendEnabled)
+          : (prev.emailAutoSendEnabled !== undefined ? Boolean(prev.emailAutoSendEnabled) : true),
+        emailAutoTime: String(serverCfg.emailAutoTime ?? prev.emailAutoTime ?? '').trim(),
         enabled: Boolean(serverCfg.enabled ?? (serverCfg.channelLink || serverCfg.chatId)),
         batchChannels: Array.isArray(serverCfg.batchChannels)
           ? serverCfg.batchChannels
@@ -2035,6 +2380,20 @@ window.hydrateTelegramConfigFromServer = function(serverCfg) {
       };
       window._rpTelegramChannelConfig = merged;
       try { localStorage.setItem('rp_telegram_channel_config_v1', JSON.stringify(merged)); } catch (e) {}
+      try {
+        const tgToggle = document.getElementById('suite-telegram-auto-send-toggle');
+        const emToggle = document.getElementById('suite-email-auto-send-toggle');
+        const tgTimeEl = document.getElementById('suite-telegram-auto-time-input');
+        const emTimeEl = document.getElementById('suite-email-auto-time-input');
+        const tgStopBtn = document.getElementById('suite-telegram-auto-stop-btn');
+        const emStopBtn = document.getElementById('suite-email-auto-stop-btn');
+        if (tgToggle) tgToggle.checked = Boolean(merged.autoSendEnabled);
+        if (emToggle) emToggle.checked = Boolean(merged.emailAutoSendEnabled);
+        if (tgTimeEl && /^\d{2}:\d{2}$/.test(merged.telegramAutoTime)) tgTimeEl.value = merged.telegramAutoTime;
+        if (emTimeEl && /^\d{2}:\d{2}$/.test(merged.emailAutoTime)) emTimeEl.value = merged.emailAutoTime;
+        if (tgStopBtn) tgStopBtn.textContent = merged.autoSendEnabled ? 'Pause' : 'Restart';
+        if (emStopBtn) emStopBtn.textContent = merged.emailAutoSendEnabled ? 'Pause' : 'Restart';
+      } catch (_syncErr) {}
       if (portalState.adminData) {
         portalState.adminData.telegramConfig = { ...merged };
       }
@@ -2063,11 +2422,25 @@ window.hydrateTelegramConfigFromServer = function(serverCfg) {
     } catch (e) {}
   };
 
+window.toggleSuiteChannelAutoSend = async function(channel, forceVal) {
+    const isTg = channel === 'telegram';
+    const chk = document.getElementById(isTg ? 'suite-telegram-auto-send-toggle' : 'suite-email-auto-send-toggle');
+    const nextVal = typeof forceVal === 'boolean' ? forceVal : !(chk ? chk.checked : true);
+    if (chk) chk.checked = nextVal;
+    await window.saveAdminTelegramChannelConfig(true);
+    if (typeof showToast === 'function') {
+      showToast(`${isTg ? 'Telegram' : 'Email'} Auto-Alert ${nextVal ? 'restarted (ON)' : 'paused (OFF)'}.`);
+    }
+  };
+
 window.saveAdminTelegramChannelConfig = async function(silentToggle = false) {
     const linkEl = document.getElementById('suite-telegram-channel-link');
     const chatEl = document.getElementById('suite-telegram-chat-id');
     const botTokenEl = document.getElementById('suite-telegram-bot-token');
     const autoSendEl = document.getElementById('suite-telegram-auto-send-toggle');
+    const emailAutoEl = document.getElementById('suite-email-auto-send-toggle');
+    const tgAutoTimeEl = document.getElementById('suite-telegram-auto-time-input');
+    const emailAutoTimeEl = document.getElementById('suite-email-auto-time-input');
     const stEl = document.getElementById('suite-telegram-status');
 
     let prev = window._rpTelegramChannelConfig || {};
@@ -2081,6 +2454,9 @@ window.saveAdminTelegramChannelConfig = async function(silentToggle = false) {
     const typedChatId = ((chatEl || {}).value || '').trim();
     const botToken = ((botTokenEl || {}).value || '').trim();
     const autoSendEnabled = autoSendEl ? Boolean(autoSendEl.checked) : true;
+    const emailAutoSendEnabled = emailAutoEl ? Boolean(emailAutoEl.checked) : true;
+    const telegramAutoTime = (tgAutoTimeEl && /^\d{2}:\d{2}$/.test(tgAutoTimeEl.value)) ? tgAutoTimeEl.value : String(prev.telegramAutoTime || '');
+    const emailAutoTime = (emailAutoTimeEl && /^\d{2}:\d{2}$/.test(emailAutoTimeEl.value)) ? emailAutoTimeEl.value : String(prev.emailAutoTime || '');
 
     const isExplicitEdit = Boolean(window._isEditingTelegramConfig);
     const channelLink = silentToggle ? (prev.channelLink || '') : (isExplicitEdit ? typedLink : (typedLink || prev.channelLink || ''));
@@ -2102,12 +2478,21 @@ window.saveAdminTelegramChannelConfig = async function(silentToggle = false) {
       chatId,
       hasBotToken: Boolean(botToken || prevHasToken),
       autoSendEnabled,
+      telegramAutoTime,
+      emailAutoSendEnabled,
+      emailAutoTime,
       batchChannels: Array.isArray(prev.batchChannels) ? prev.batchChannels : [],
       updatedAt: new Date().toISOString()
     };
+    try {
+      const tgStopBtn = document.getElementById('suite-telegram-auto-stop-btn');
+      const emStopBtn = document.getElementById('suite-email-auto-stop-btn');
+      if (tgStopBtn) tgStopBtn.textContent = autoSendEnabled ? 'Pause' : 'Restart';
+      if (emStopBtn) emStopBtn.textContent = emailAutoSendEnabled ? 'Pause' : 'Restart';
+    } catch (_btnErr) {}
 
     if (stEl && !silentToggle) {
-      stEl.innerHTML = '<span class="mini-spin"></span> Saving Telegram config to server...';
+      stEl.innerHTML = '<span class="mini-spin"></span> Saving Telegram &amp; Email config to server...';
     }
 
     let saveRes = null;
@@ -2118,7 +2503,10 @@ window.saveAdminTelegramChannelConfig = async function(silentToggle = false) {
           botToken,
           chatId,
           channelLink,
-          autoSendEnabled
+          autoSendEnabled,
+          telegramAutoTime,
+          emailAutoSendEnabled,
+          emailAutoTime
         }, true);
       }
 
@@ -2718,7 +3106,14 @@ window.autoDispatchTelegramPortalData = async function(eventCategory, messageTex
 
     const uidLc = String(cu.userId || '').trim().toLowerCase();
     const emailLc = String(cu.email || '').trim().toLowerCase();
-    const tgCfg = window._rpTelegramChannelConfig || JSON.parse(localStorage.getItem('rp_telegram_channel_config_v1') || '{}') || {};
+    let tgCfg = window._rpTelegramChannelConfig || null;
+    if (!tgCfg) {
+      try {
+        tgCfg = JSON.parse(localStorage.getItem('rp_telegram_channel_config_v1') || '{}') || {};
+      } catch (_tgParseErr) {
+        tgCfg = {};
+      }
+    }
     const waCfg = window.getWhatsAppGroupConfig();
 
     const activeMap = new Map();
@@ -3501,15 +3896,23 @@ window.syncFooterActiveAndTotalUsers = function() {
       Number(cachedStats.totalUsers || 0) || 0,
       domTotal
     );
-    const activeFromList = allUsers.filter(u => String(u.Status || u.status || 'active').toLowerCase() === 'active').length;
-    const activeCount = Math.max(
-      activeFromList,
-      Number(portalState.globalData?.activeUsers || 0) || 0,
-      Number(statsObj.activeUsers || 0) || 0,
-      Number(cachedStats.activeUsers || 0) || 0,
-      domActive,
-      1
-    );
+
+    const recentCutoffMs = Date.now() - (30 * 60 * 1000);
+    const recentlyActiveFromList = allUsers.filter((u) => {
+      if (String(u.Status || u.status || '').toLowerCase().trim() === 'blocked') return false;
+      const lastRaw = u.LastActiveAt || u.lastActiveAt || u.LastLoginAt || u.lastLoginAt || '';
+      if (!lastRaw) return false;
+      const ms = new Date(lastRaw).getTime();
+      return !isNaN(ms) && ms >= recentCutoffMs;
+    }).length;
+
+    const serverActive = Number(statsObj.activeUsers ?? portalState.globalData?.activeUsers ?? 0) || 0;
+    const cachedActive = Number(cachedStats.activeUsers || 0) || 0;
+    const rawActive = serverActive > 0
+      ? serverActive
+      : (recentlyActiveFromList > 0 ? recentlyActiveFromList : (cachedActive > 0 ? cachedActive : (domActive > 0 ? domActive : 1)));
+    const activeCount = totalCount > 0 ? Math.min(totalCount, Math.max(1, rawActive)) : Math.max(1, rawActive);
+
     const visitsCount = Math.max(
       Number(portalState.globalData?.totalVisits || 0) || 0,
       Number(statsObj.totalVisits || 0) || 0,
@@ -3645,30 +4048,29 @@ window.isAnyActiveExamRunning = function() {
 
       const activeModalEl = document.getElementById('active-test-modal');
       const modalOpen = Boolean(activeModalEl && activeModalEl.style.display !== 'none' && !activeModalEl.classList.contains('hidden'));
-      if (modalOpen) {
-        const uInp = document.getElementById('test-user-input');
-        const hasTyped = Boolean(uInp && uInp.value && uInp.value.trim().length > 0);
-        if (hasTyped || portalState.isTypingTimerStarted) return true;
-      }
+      if (modalOpen) return true;
 
       const learnPractice = document.getElementById('learning-studio-screen-practice');
-      const learnInp = document.getElementById('learning-user-input');
-      if (learnPractice && learnPractice.style.display !== 'none' && learnInp && learnInp.value && learnInp.value.trim().length > 0) {
+      if (learnPractice && learnPractice.style.display !== 'none' && (learnPractice.classList.contains('rp-practice-fs-on') || document.body.classList.contains('rp-learning-practice-active'))) {
         return true;
       }
     } catch (_e) {}
     return false;
   };
 
-window.pushActiveExamHistoryGuard = function() {
+window.pushActiveExamHistoryGuard = function(forcePush = false) {
     try {
       if (window.history && typeof window.history.pushState === 'function') {
         const curState = window.history.state || {};
-        if (!curState.rpExamGuard) {
-          window.history.pushState({ ...curState, rpExamGuard: true, tab: portalState.activeTab || 'dashboard' }, '');
+        if (forcePush || !curState.rpExamGuard) {
+          const safeHash = window.location.hash || `#${portalState.activeTab || 'dashboard'}`;
+          window.history.pushState({ ...curState, rpExamGuard: true, guardTs: Date.now(), tab: portalState.activeTab || 'dashboard' }, '', safeHash);
         }
       }
     } catch (_e) {}
+  };
+window.pushActiveExamBackGuard = function() {
+    window.pushActiveExamHistoryGuard(true);
   };
 
 window.promptSaveOrStayBeforeExamExit = function(onConfirmSaveAndExit, customSubtitle = '') {
@@ -3681,27 +4083,32 @@ window.promptSaveOrStayBeforeExamExit = function(onConfirmSaveAndExit, customSub
       overlay.id = 'rp-exam-exit-guard-modal';
       overlay.style.cssText = 'position:fixed; inset:0; z-index:2147483600; background:rgba(15,23,42,0.72); backdrop-filter:blur(8px); display:flex; align-items:center; justify-content:center; padding:18px;';
 
-      const subText = customSubtitle || 'Your progress has been auto-saved. If you leave now, you can resume right from where you stopped using the Resume Draft button.';
+      const cbtOpen = Boolean(window.isCbtExamActive);
+      const typingInputEl = document.getElementById('test-user-input');
+      const canSubmitDirectly = cbtOpen || Boolean(typingInputEl && !typingInputEl.disabled);
+
+      const subText = customSubtitle || 'Your progress has been auto-saved. You can stay in your test, save your draft to resume later, or submit now.';
       overlay.innerHTML = `
-        <div style="width:100%; max-width:440px; background:var(--surface,#fff); color:var(--text,#0f172a); border:1px solid var(--border,#e2e8f0); border-radius:20px; padding:24px; box-shadow:0 24px 56px rgba(15,23,42,0.38); position:relative; overflow:hidden;">
+        <div style="width:100%; max-width:450px; background:var(--surface,#fff); color:var(--text,#0f172a); border:1px solid var(--border,#e2e8f0); border-radius:20px; padding:24px; box-shadow:0 24px 56px rgba(15,23,42,0.38); position:relative; overflow:hidden;">
           <div style="position:absolute; top:0; left:0; right:0; height:4px; background:linear-gradient(90deg,#f59e0b,#ef4444,#4f46e5,#10b981);"></div>
           <div style="display:flex; align-items:center; gap:12px; margin-bottom:12px;">
             <div style="width:44px; height:44px; border-radius:14px; background:rgba(245,158,11,0.14); color:#d97706; display:flex; align-items:center; justify-content:center; font-size:20px; flex-shrink:0;">
-              <i class="fa-solid fa-triangle-exclamation"></i>
+              <i class="fa-solid fa-shield-halved"></i>
             </div>
             <div>
-              <h3 style="margin:0; font-size:17px; font-weight:900; color:var(--secondary);">Leave Active Test?</h3>
-              <div style="font-size:12px; font-weight:700; color:var(--text-muted);">Unsaved test protection is active</div>
+              <h3 style="margin:0; font-size:17px; font-weight:900; color:var(--secondary);">Active Test Protection</h3>
+              <div style="font-size:12px; font-weight:700; color:var(--text-muted);">Back navigation paused so you don't lose your test</div>
             </div>
           </div>
           <p style="margin:0 0 18px; font-size:13.5px; line-height:1.55; color:var(--text-muted);">${window.escapeHtml(subText)}</p>
-          <div style="display:flex; gap:10px; flex-wrap:wrap; justify-content:flex-end;">
-            <button type="button" id="rp-exit-guard-stay-btn" class="btn btn-primary" style="flex:1; min-width:140px; justify-content:center; font-weight:800;">
-              <i class="fa-solid fa-rotate-left"></i> Stay in Test
+          <div style="display:flex; gap:9px; flex-wrap:wrap; justify-content:flex-end;">
+            <button type="button" id="rp-exit-guard-stay-btn" class="btn btn-primary" style="flex:1; min-width:135px; justify-content:center; font-weight:800;">
+              <i class="fa-solid fa-play"></i> Stay in Test
             </button>
-            <button type="button" id="rp-exit-guard-save-btn" class="btn btn-secondary" style="flex:1; min-width:150px; justify-content:center; font-weight:800; border-color:#10b981; color:#059669;">
+            <button type="button" id="rp-exit-guard-save-btn" class="btn btn-secondary" style="flex:1; min-width:145px; justify-content:center; font-weight:800; border-color:#10b981; color:#059669;">
               <i class="fa-solid fa-floppy-disk"></i> Save Draft &amp; Exit
             </button>
+            ${canSubmitDirectly ? `<button type="button" id="rp-exit-guard-submit-btn" class="btn btn-success" style="width:100%; justify-content:center; font-weight:800;"><i class="fa-solid fa-paper-plane"></i> Submit Test Now</button>` : ''}
           </div>
         </div>
       `;
@@ -3713,10 +4120,11 @@ window.promptSaveOrStayBeforeExamExit = function(onConfirmSaveAndExit, customSub
       };
       const stayBtn = document.getElementById('rp-exit-guard-stay-btn');
       const saveBtn = document.getElementById('rp-exit-guard-save-btn');
+      const submitBtn = document.getElementById('rp-exit-guard-submit-btn');
       if (stayBtn) {
         stayBtn.onclick = () => {
           closeOverlay();
-          window.pushActiveExamHistoryGuard();
+          window.pushActiveExamHistoryGuard(true);
         };
       }
       if (saveBtn) {
@@ -3727,6 +4135,16 @@ window.promptSaveOrStayBeforeExamExit = function(onConfirmSaveAndExit, customSub
             onConfirmSaveAndExit();
           }
           setTimeout(renderExamCrashRecoveryBannerIfPresent, 350);
+        };
+      }
+      if (submitBtn) {
+        submitBtn.onclick = () => {
+          closeOverlay();
+          if (window.isCbtExamActive && typeof window.submitCbtExam === 'function') {
+            window.submitCbtExam();
+          } else if (typeof window.submitStenoTest === 'function') {
+            window.submitStenoTest();
+          }
         };
       }
     } catch (_e) {
@@ -4030,24 +4448,8 @@ window.enhanceAllDateInputsForMobile = function(rootNode = document) {
     try {
       const inputs = rootNode.querySelectorAll('input[type="date"], input[type="month"], input[type="datetime-local"]');
       inputs.forEach((inp) => {
-        const type = String(inp.getAttribute('type') || 'date').toLowerCase();
-        const defaultPh = type === 'month' ? 'Select Month / Year' : (type === 'datetime-local' ? 'Select Date & Time' : 'DD / MM / YYYY');
-        if (!inp.getAttribute('data-date-placeholder')) {
-          inp.setAttribute('data-date-placeholder', inp.getAttribute('placeholder') || defaultPh);
-        }
-        const syncEmpty = () => {
-          const isMobileNow = Boolean(
-            typeof window.matchMedia === 'function' && window.matchMedia('(max-width: 768px), (hover: none) and (pointer: coarse)').matches
-          );
-          inp.classList.toggle('rp-date-is-empty', isMobileNow && !String(inp.value || '').trim());
-        };
-        syncEmpty();
-        if (inp.dataset.rpDateEnhanced !== '1') {
-          inp.dataset.rpDateEnhanced = '1';
-          inp.addEventListener('input', syncEmpty);
-          inp.addEventListener('change', syncEmpty);
-          inp.addEventListener('blur', syncEmpty);
-        }
+        inp.classList.remove('rp-date-is-empty');
+        if (inp.hasAttribute('data-date-placeholder')) inp.removeAttribute('data-date-placeholder');
       });
     } catch (_e) {}
   };
