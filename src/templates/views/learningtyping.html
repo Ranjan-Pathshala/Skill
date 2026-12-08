@@ -285,14 +285,20 @@
               <div id="learning-progress-bar-fill" style="width: 0%; height: 100%; background: linear-gradient(90deg, var(--primary), #10b981); transition: width 0.15s ease;"></div>
             </div>
             <textarea id="learning-user-input"
-                      class="form-control mono-num"
+                      class="form-control mono-num rp-exam-no-assist"
                       rows="3"
                       spellcheck="false"
                       autocorrect="off"
-                      autocapitalize="off"
+                      autocapitalize="none"
                       autocomplete="off"
+                      writingsuggestions="false"
+                      translate="no"
+                      data-gramm="false"
+                      data-gramm_editor="false"
+                      data-enable-grammarly="false"
+                      inputmode="text"
                       style="flex: 1; min-width: 0; width: 100%; box-sizing: border-box; font-size: clamp(14.5px, 3.4vw, 18px); line-height: 1.55; padding: 11px 14px; border-radius: 10px; border: 1.5px solid var(--border); margin: 0; resize: vertical;"
-                      placeholder="Click here and type the highlighted characters above..."
+                      placeholder="Click here and type the characters above..."
                       oninput="handleLearningTypingInput()"
                       onkeydown="handleLearningKeyDown(event)"></textarea>
           </div>

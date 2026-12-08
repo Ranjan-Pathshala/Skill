@@ -1412,22 +1412,52 @@ window.__syncRpTaskbarSafePadding = function() {
       const fsEl = document.fullscreenElement || document.webkitFullscreenElement || document.msFullscreenElement;
       const isFs = Boolean(fsEl);
       document.body.classList.toggle('rp-native-fs-active', isFs);
-      // Since all tests and viewers now fit cleanly inside the normal browser window (no native fullscreen mode),
-      // the browser window already sits above the OS taskbar, so no artificial 58px taskbar spacer is needed.
       document.documentElement.style.setProperty('--rp-taskbar-safe-bottom', '0px');
     } catch (_e) {}
   };
 
-window.requestExamNativeFullscreen = function() {
+window.requestExamNativeFullscreen = function(enable = true) {
     try {
-      // Fullscreen mode is intentionally disabled so all tests and viewers fit cleanly inside the normal browser window.
       const fsEl = document.fullscreenElement || document.webkitFullscreenElement || document.msFullscreenElement;
-      if (fsEl && document.exitFullscreen) {
-        document.exitFullscreen().catch(() => {});
+      if (enable === false) {
+        if (fsEl) {
+          if (document.exitFullscreen) {
+            document.exitFullscreen().catch(() => {});
+          } else if (document.webkitExitFullscreen) {
+            document.webkitExitFullscreen();
+          } else if (document.msExitFullscreen) {
+            document.msExitFullscreen();
+          }
+        }
+        document.body.classList.remove('rp-native-fs-active');
+        window.__syncRpTaskbarSafePadding?.();
+        return;
       }
-      document.body.classList.remove('rp-native-fs-active');
-      window.__syncRpTaskbarSafePadding?.();
+      if (fsEl) {
+        document.body.classList.add('rp-native-fs-active');
+        window.__syncRpTaskbarSafePadding?.();
+        return;
+      }
+      const rootEl = document.documentElement;
+      const reqFn = rootEl.requestFullscreen || rootEl.webkitRequestFullscreen || rootEl.msRequestFullscreen;
+      if (typeof reqFn === 'function') {
+        const res = reqFn.call(rootEl);
+        if (res && typeof res.then === 'function') {
+          res.then(() => {
+            document.body.classList.add('rp-native-fs-active');
+            window.__syncRpTaskbarSafePadding?.();
+          }).catch(() => {
+            // Browser may require direct user gesture; fallback CSS immersive mode remains active
+            window.__syncRpTaskbarSafePadding?.();
+          });
+        }
+      }
     } catch (_e) {}
+  };
+
+window.togglePortalFullscreen = function() {
+    const fsEl = document.fullscreenElement || document.webkitFullscreenElement || document.msFullscreenElement;
+    window.requestExamNativeFullscreen(!fsEl);
   };
 
 window.exitExamNativeFullscreen = function() {
@@ -1449,7 +1479,6 @@ window.exitExamNativeFullscreen = function() {
 
 window.enterImmersiveFullscreenLock = function(sourceKey = 'modal') {
     try {
-      if (sourceKey === 'words-fullscreen' || sourceKey === 'learning-practice') return;
       window._activeImmersiveLocks.add(sourceKey);
       document.documentElement.classList.add('rp-scroll-locked');
       document.documentElement.style.overflow = 'hidden';
@@ -1463,6 +1492,15 @@ window.enterImmersiveFullscreenLock = function(sourceKey = 'modal') {
       const toastEl = document.getElementById('center-toast');
       if (toastEl) {
         toastEl.style.display = 'none';
+      }
+      // Enter F11 native fullscreen for exams, dictation, typing studio, PDF, and words/image viewers
+      const autoFsKeys = new Set([
+        'active-test-modal', 'cbt-exam', 'live-exam', 'dictation-room',
+        'pdf-modal', 'image-modal', 'reader-modal', 'words-fullscreen',
+        'learning-practice', 'reference-video'
+      ]);
+      if (autoFsKeys.has(sourceKey) && typeof window.requestExamNativeFullscreen === 'function') {
+        window.requestExamNativeFullscreen(true);
       }
       window.__syncRpTaskbarSafePadding?.();
       if (typeof window.__syncRpHeaderBottom === 'function') {
@@ -2530,7 +2568,7 @@ window.autoDispatchTelegramPortalData = async function(eventCategory, messageTex
   }
 
   function _normCommunityInviteUrl(url) {
-    return String(url || '').trim().toLowerCase().replace(/\/+$/, '');
+    return String(url || '').trim().toLowerCase().replace(/^https?:\/\//i, '').replace(/^www\./i, '').replace(/\/+$/, '');
   }
 
   function _readDismissedCommunityInviteSet() {
@@ -2542,19 +2580,23 @@ window.autoDispatchTelegramPortalData = async function(eventCategory, messageTex
         if (!clean) return;
         set.add(clean);
         set.add(_normCommunityInviteKey(clean));
-        if (clean.startsWith('http://') || clean.startsWith('https://')) {
-          set.add(_normCommunityInviteUrl(clean));
-        }
+        const strippedUrl = _normCommunityInviteUrl(clean);
+        if (strippedUrl) set.add(strippedUrl);
       });
     };
+    const cu = portalState.currentUser || {};
+    const emailKey = cu.email ? `rp_dismissed_community_invites_v1::${String(cu.email).trim().toLowerCase()}` : '';
+    const keysToCheck = [
+      _getDismissedInvitesKey(),
+      emailKey,
+      'rp_dismissed_community_invites_v1::all',
+      'rp_dismissed_community_invites_v1::guest'
+    ].filter(Boolean);
+    keysToCheck.forEach((k) => {
+      try { addList(JSON.parse(localStorage.getItem(k) || '[]')); } catch (_e) {}
+    });
     try {
-      addList(JSON.parse(localStorage.getItem(_getDismissedInvitesKey()) || '[]'));
-    } catch (_e) {}
-    try {
-      addList(JSON.parse(localStorage.getItem('rp_dismissed_community_invites_v1::guest') || '[]'));
-    } catch (_e) {}
-    try {
-      const cuPrefs = portalState.currentUser && portalState.currentUser.preferences;
+      const cuPrefs = cu.preferences;
       if (cuPrefs && Array.isArray(cuPrefs.dismissedCommunityInvites)) {
         addList(cuPrefs.dismissedCommunityInvites);
       }
@@ -2568,45 +2610,52 @@ window.autoDispatchTelegramPortalData = async function(eventCategory, messageTex
     return set;
   }
 
-  window.dismissStudentCommunityInvite = function(inviteKey, inviteLink = '') {
+  window.dismissStudentCommunityInvite = function(inviteKey, inviteLink = '', inviteScope = '') {
     const cleanKey = String(inviteKey || '').trim();
     const normKey = _normCommunityInviteKey(cleanKey);
     const normUrl = _normCommunityInviteUrl(inviteLink);
-    if (!cleanKey && !normUrl) return;
+    const normScope = _normCommunityInviteKey(inviteScope);
+    if (!cleanKey && !normUrl && !normScope) return;
     try {
+      const cu = portalState.currentUser || {};
       const storageKey = _getDismissedInvitesKey();
-      const prev = JSON.parse(localStorage.getItem(storageKey) || '[]');
-      const set = new Set(Array.isArray(prev) ? prev.map(String) : []);
-      if (cleanKey) {
-        set.add(cleanKey);
-        set.add(normKey);
-      }
-      if (normUrl) {
-        set.add(normUrl);
-      }
-      const nextArr = Array.from(set).slice(-120);
-      localStorage.setItem(storageKey, JSON.stringify(nextArr));
+      const emailKey = cu.email ? `rp_dismissed_community_invites_v1::${String(cu.email).trim().toLowerCase()}` : '';
+      const targetKeys = [storageKey, emailKey, 'rp_dismissed_community_invites_v1::all'].filter(Boolean);
+      const toAdd = [cleanKey, normKey, normUrl, normScope ? `scope:${normScope}` : ''].filter(Boolean);
+
+      let latestMerged = [];
+      targetKeys.forEach((k) => {
+        try {
+          const prev = JSON.parse(localStorage.getItem(k) || '[]');
+          const set = new Set([...(Array.isArray(prev) ? prev.map(String) : []), ...toAdd]);
+          const nextArr = Array.from(set).slice(-180);
+          localStorage.setItem(k, JSON.stringify(nextArr));
+          latestMerged = Array.from(new Set([...latestMerged, ...nextArr])).slice(-180);
+        } catch (_ke) {}
+      });
 
       // Also prune matching items from queued invites so they never resurface
       const queue = _readCommunityInviteQueue();
       const filteredQueue = queue.filter((q) => {
         const qKey = _normCommunityInviteKey(q && q.key);
         const qUrl = _normCommunityInviteUrl(q && q.link);
+        const qScope = _normCommunityInviteKey(q && q.scope);
         if (normKey && qKey === normKey) return false;
         if (normUrl && qUrl && qUrl === normUrl) return false;
+        if (normScope && qScope && qScope === normScope) return false;
         return true;
       });
       if (filteredQueue.length !== queue.length) {
         _saveCommunityInviteQueue(filteredQueue);
       }
 
-      // Persist to user customPrefs + cloud state so reloading / switching devices never shows it again
+      // Persist to user customPrefs + cloud state so reloading / re-login / switching devices never shows it again
       let prefsObj = {};
       try {
         prefsObj = JSON.parse(localStorage.getItem('steno_user_custom_prefs') || '{}') || {};
       } catch (_pe) { prefsObj = {}; }
       const existingCloudDismissed = Array.isArray(prefsObj.dismissedCommunityInvites) ? prefsObj.dismissedCommunityInvites : [];
-      const mergedDismissed = Array.from(new Set([...existingCloudDismissed.map(String), ...nextArr])).slice(-120);
+      const mergedDismissed = Array.from(new Set([...existingCloudDismissed.map(String), ...latestMerged])).slice(-180);
       prefsObj.dismissedCommunityInvites = mergedDismissed;
       localStorage.setItem('steno_user_custom_prefs', JSON.stringify(prefsObj));
       if (portalState.currentUser) {
@@ -2619,11 +2668,11 @@ window.autoDispatchTelegramPortalData = async function(eventCategory, messageTex
         } catch (_ue) {}
       }
       if (typeof window.syncUserCloudStateToBackend === 'function') {
-        window.syncUserCloudStateToBackend({ customPrefs: prefsObj }, true);
+        window.syncUserCloudStateToBackend({ customPrefs: prefsObj, dismissedCommunityInvites: mergedDismissed }, true);
       }
     } catch (_e) {}
     if (typeof showToast === 'function') {
-      showToast('Marked as joined — invitation hidden.');
+      showToast('Marked as joined — invitation permanently hidden.');
     }
     window.renderStudentCommunityInviteBanner();
   };
@@ -2651,8 +2700,14 @@ window.autoDispatchTelegramPortalData = async function(eventCategory, messageTex
       if (!inv || !inv.key || !inv.link) return;
       const normKey = _normCommunityInviteKey(inv.key);
       const normUrl = _normCommunityInviteUrl(inv.link);
+      const normScope = _normCommunityInviteKey(inv.scope);
       if (!normUrl) return;
-      if (dismissed.has(String(inv.key)) || dismissed.has(normKey) || dismissed.has(normUrl)) return;
+      if (
+        dismissed.has(String(inv.key)) ||
+        dismissed.has(normKey) ||
+        dismissed.has(normUrl) ||
+        (normScope && dismissed.has(`scope:${normScope}`))
+      ) return;
       if (activeMap.has(normKey) || seenUrls.has(normUrl)) return;
       seenUrls.add(normUrl);
       activeMap.set(normKey, inv);
@@ -2712,6 +2767,7 @@ window.autoDispatchTelegramPortalData = async function(eventCategory, messageTex
             const safeUrl = typeof window.rpSanitizeUrl === 'function' ? window.rpSanitizeUrl(inv.link) : escapeHtml(inv.link);
             const safeKeyJs = String(inv.key).replace(/\\/g, '\\\\').replace(/'/g, "\\'");
             const safeLinkJs = String(inv.link || '').replace(/\\/g, '\\\\').replace(/'/g, "\\'");
+            const safeScopeJs = String(inv.scope || '').replace(/\\/g, '\\\\').replace(/'/g, "\\'");
             const accent = isTg ? '#0284c7' : '#059669';
             const icon = isTg ? 'fa-brands fa-telegram' : 'fa-brands fa-whatsapp';
             const btnLabel = isTg ? 'Join' : 'Join';
@@ -2724,8 +2780,8 @@ window.autoDispatchTelegramPortalData = async function(eventCategory, messageTex
                   <a href="${safeUrl}" target="_blank" rel="noopener noreferrer" class="btn btn-primary btn-sm" style="background:${accent}; border-color:${accent}; padding:3px 8px; font-size:10.5px; min-height:24px; font-weight:800; text-decoration:none; white-space:nowrap;">
                     <i class="${icon}"></i> ${btnLabel}
                   </a>
-                  <button type="button" class="btn btn-secondary btn-sm" style="padding:3px 7px; font-size:10.5px; min-height:24px; font-weight:700;" title="Mark as Joined / Hide" onclick="window.dismissStudentCommunityInvite('${safeKeyJs}', '${safeLinkJs}')">
-                    <i class="fa-solid fa-check"></i> Joined
+                  <button type="button" class="btn btn-secondary btn-sm" style="padding:3px 7px; font-size:10.5px; min-height:24px; font-weight:700;" title="Mark as Joined / Hide" onclick="window.dismissStudentCommunityInvite('${safeKeyJs}', '${safeLinkJs}', '${safeScopeJs}')">
+                    <i class="fa-solid fa-check"></i> I Joined
                   </button>
                 </div>
               </div>
@@ -3443,7 +3499,7 @@ window.syncFooterActiveAndTotalUsers = function() {
 window.adjustMobileActiveTestFontSize = function(delta) {
     const root = document.documentElement;
     const current = parseFloat(getComputedStyle(root).getPropertyValue('--mobile-test-font-size') || '17') || 17;
-    const next = delta === 0 ? 17 : Math.min(25, Math.max(14, current + delta));
+    const next = delta === 0 ? 17 : Math.min(26, Math.max(13, current + delta));
     root.style.setProperty('--mobile-test-font-size', next + 'px');
     const uInput = document.getElementById('test-user-input');
     if (uInput) uInput.style.fontSize = next + 'px';
@@ -3452,7 +3508,16 @@ window.adjustMobileActiveTestFontSize = function(delta) {
     const matDisp = document.getElementById('test-material-passage-text');
     if (matDisp) matDisp.style.fontSize = next + 'px';
     const cbtQ = document.getElementById('cbt-question-text');
-    if (cbtQ) cbtQ.style.fontSize = next + 'px';
+    if (cbtQ) cbtQ.style.setProperty('font-size', next + 'px', 'important');
+    const cbtOpts = document.getElementById('cbt-options-list');
+    if (cbtOpts) {
+      cbtOpts.style.setProperty('font-size', next + 'px', 'important');
+      cbtOpts.querySelectorAll('.cbt-option-label, .cbt-option-text, label, span').forEach((optEl) => {
+        if (!optEl.classList.contains('cbt-option-badge') && !optEl.classList.contains('cbt-option-key')) {
+          optEl.style.setProperty('font-size', next + 'px', 'important');
+        }
+      });
+    }
     document.querySelectorAll('.rp-mobile-test-font-badge').forEach(el => {
       el.textContent = next + 'px';
     });
@@ -3537,7 +3602,110 @@ export const AUTOSAVE_TYPING_KEY = 'rp_active_test_autosave_v1';
 
 export const AUTOSAVE_CBT_KEY = 'rp_active_cbt_autosave_v1';
 
-export const AUTOSAVE_MAX_AGE_MS = 12 * 60 * 60 * 1000;
+export const AUTOSAVE_MAX_AGE_MS = 24 * 60 * 60 * 1000;
+
+function _parseTimerTextToSeconds(txt) {
+    const m = String(txt || '').match(/(\d+):(\d{2})/);
+    if (!m) return 0;
+    return (parseInt(m[1], 10) || 0) * 60 + (parseInt(m[2], 10) || 0);
+  }
+
+window.isAnyActiveExamRunning = function() {
+    try {
+      const cbtScreen = document.getElementById('cbt-active-interface');
+      const cbtOpen = Boolean(window.isCbtExamActive && cbtScreen && cbtScreen.style.display !== 'none' && !cbtScreen.classList.contains('hidden'));
+      if (cbtOpen) return true;
+
+      const activeModalEl = document.getElementById('active-test-modal');
+      const modalOpen = Boolean(activeModalEl && activeModalEl.style.display !== 'none' && !activeModalEl.classList.contains('hidden'));
+      if (modalOpen) {
+        const uInp = document.getElementById('test-user-input');
+        const hasTyped = Boolean(uInp && uInp.value && uInp.value.trim().length > 0);
+        if (hasTyped || portalState.isTypingTimerStarted) return true;
+      }
+
+      const learnPractice = document.getElementById('learning-studio-screen-practice');
+      const learnInp = document.getElementById('learning-user-input');
+      if (learnPractice && learnPractice.style.display !== 'none' && learnInp && learnInp.value && learnInp.value.trim().length > 0) {
+        return true;
+      }
+    } catch (_e) {}
+    return false;
+  };
+
+window.pushActiveExamHistoryGuard = function() {
+    try {
+      if (window.history && typeof window.history.pushState === 'function') {
+        const curState = window.history.state || {};
+        if (!curState.rpExamGuard) {
+          window.history.pushState({ ...curState, rpExamGuard: true, tab: portalState.activeTab || 'dashboard' }, '');
+        }
+      }
+    } catch (_e) {}
+  };
+
+window.promptSaveOrStayBeforeExamExit = function(onConfirmSaveAndExit, customSubtitle = '') {
+    try {
+      captureActiveExamAutosave();
+      const existing = document.getElementById('rp-exam-exit-guard-modal');
+      if (existing) existing.remove();
+
+      const overlay = document.createElement('div');
+      overlay.id = 'rp-exam-exit-guard-modal';
+      overlay.style.cssText = 'position:fixed; inset:0; z-index:2147483600; background:rgba(15,23,42,0.72); backdrop-filter:blur(8px); display:flex; align-items:center; justify-content:center; padding:18px;';
+
+      const subText = customSubtitle || 'Your progress has been auto-saved. If you leave now, you can resume right from where you stopped using the Resume Draft button.';
+      overlay.innerHTML = `
+        <div style="width:100%; max-width:440px; background:var(--surface,#fff); color:var(--text,#0f172a); border:1px solid var(--border,#e2e8f0); border-radius:20px; padding:24px; box-shadow:0 24px 56px rgba(15,23,42,0.38); position:relative; overflow:hidden;">
+          <div style="position:absolute; top:0; left:0; right:0; height:4px; background:linear-gradient(90deg,#f59e0b,#ef4444,#4f46e5,#10b981);"></div>
+          <div style="display:flex; align-items:center; gap:12px; margin-bottom:12px;">
+            <div style="width:44px; height:44px; border-radius:14px; background:rgba(245,158,11,0.14); color:#d97706; display:flex; align-items:center; justify-content:center; font-size:20px; flex-shrink:0;">
+              <i class="fa-solid fa-triangle-exclamation"></i>
+            </div>
+            <div>
+              <h3 style="margin:0; font-size:17px; font-weight:900; color:var(--secondary);">Leave Active Test?</h3>
+              <div style="font-size:12px; font-weight:700; color:var(--text-muted);">Unsaved test protection is active</div>
+            </div>
+          </div>
+          <p style="margin:0 0 18px; font-size:13.5px; line-height:1.55; color:var(--text-muted);">${window.escapeHtml(subText)}</p>
+          <div style="display:flex; gap:10px; flex-wrap:wrap; justify-content:flex-end;">
+            <button type="button" id="rp-exit-guard-stay-btn" class="btn btn-primary" style="flex:1; min-width:140px; justify-content:center; font-weight:800;">
+              <i class="fa-solid fa-rotate-left"></i> Stay in Test
+            </button>
+            <button type="button" id="rp-exit-guard-save-btn" class="btn btn-secondary" style="flex:1; min-width:150px; justify-content:center; font-weight:800; border-color:#10b981; color:#059669;">
+              <i class="fa-solid fa-floppy-disk"></i> Save Draft &amp; Exit
+            </button>
+          </div>
+        </div>
+      `;
+      document.body.appendChild(overlay);
+
+      const closeOverlay = () => {
+        const el = document.getElementById('rp-exam-exit-guard-modal');
+        if (el) el.remove();
+      };
+      const stayBtn = document.getElementById('rp-exit-guard-stay-btn');
+      const saveBtn = document.getElementById('rp-exit-guard-save-btn');
+      if (stayBtn) {
+        stayBtn.onclick = () => {
+          closeOverlay();
+          window.pushActiveExamHistoryGuard();
+        };
+      }
+      if (saveBtn) {
+        saveBtn.onclick = () => {
+          captureActiveExamAutosave();
+          closeOverlay();
+          if (typeof onConfirmSaveAndExit === 'function') {
+            onConfirmSaveAndExit();
+          }
+          setTimeout(renderExamCrashRecoveryBannerIfPresent, 350);
+        };
+      }
+    } catch (_e) {
+      if (typeof onConfirmSaveAndExit === 'function') onConfirmSaveAndExit();
+    }
+  };
 
 export function captureActiveExamAutosave() {
     try {
@@ -3546,25 +3714,52 @@ export function captureActiveExamAutosave() {
       const audioTransBox = document.getElementById('transcribe-input') || document.getElementById('audio-transcription-box');
       const activeModalEl = document.getElementById('active-test-modal');
       const modalOpen = Boolean(activeModalEl && !activeModalEl.classList.contains('hidden') && activeModalEl.style.display !== 'none');
+      const timerStr = (document.getElementById('test-timer') && document.getElementById('test-timer').textContent) || '';
+      const remainingSec = _parseTimerTextToSeconds(timerStr);
 
-      if (modalOpen && typingInput && typingInput.value && typingInput.value.trim().length > 0) {
+      if (modalOpen && typingInput && (typingInput.value.trim().length > 0 || portalState.isTypingTimerStarted)) {
+        const origin = String(window.lastOriginTabBeforeTest || '').toLowerCase();
+        const isPitman = origin === 'pitman' || Boolean(document.getElementById('test-pitman-img'));
+        const isAudio = origin === 'audio' || (!isPitman && Boolean(portalState.pendingAudioDictationItem) && !document.getElementById('test-material-passage-text'));
+        const isLearning = origin === 'learningtyping' || Boolean(portalState.pendingEphemeralLearningItem);
+        const launchKind = isPitman ? 'pitman' : (isAudio ? 'audio' : (isLearning ? 'learning' : 'typing'));
+        const matItem = portalState.pendingAudioDictationItem || portalState.pendingEphemeralLearningItem || null;
+
         localStorage.setItem(AUTOSAVE_TYPING_KEY, JSON.stringify({
           mode: 'typing_modal',
+          launchKind,
           userId: uid,
-          title: (document.getElementById('test-modal-title') && document.getElementById('test-modal-title').textContent) || (window.activeTestObj && window.activeTestObj.Title) || 'Typing / Steno Test',
+          materialId: matItem ? String(matItem.ID || matItem.id || '') : '',
+          title: (document.getElementById('test-modal-title') && document.getElementById('test-modal-title').textContent) || window.currentActivePassageTitle || 'Typing / Steno Test',
+          passageTitle: window.currentActivePassageTitle || (matItem && matItem.Title) || '',
+          ruleTitle: window.currentActiveExamRuleTitle || '',
+          ruleKey: portalState.activeTestSubtabKey || '',
+          rules: window.currentExamRules ? { ...window.currentExamRules } : null,
+          referenceText: String(window.fullMasterPassageText || portalState.currentReferenceText || ''),
           typedText: typingInput.value,
           wordCount: typingInput.value.trim().split(/\s+/).filter(Boolean).length,
-          timerText: (document.getElementById('test-timer') && document.getElementById('test-timer').textContent) || '',
+          timerText: timerStr,
+          remainingSec,
+          isCountUp: Boolean(window.isCountUpTimerMode),
+          backspaces: Number(portalState.testBackspaces || 0),
+          originTab: window.lastOriginTabBeforeTest || portalState.activeTab || 'dashboard',
           updatedAt: Date.now()
         }));
       } else if (audioTransBox && audioTransBox.offsetParent !== null && audioTransBox.value && audioTransBox.value.trim().length > 0) {
         localStorage.setItem(AUTOSAVE_TYPING_KEY, JSON.stringify({
           mode: 'audio_transcription',
+          launchKind: 'audio',
           userId: uid,
-          title: (window.activeAudioObj && window.activeAudioObj.Title) || 'Audio Dictation Transcription',
+          materialId: (portalState.pendingAudioDictationItem && (portalState.pendingAudioDictationItem.ID || portalState.pendingAudioDictationItem.id)) || '',
+          title: (window.activeAudioObj && window.activeAudioObj.Title) || window.currentActivePassageTitle || 'Audio Dictation Transcription',
+          passageTitle: window.currentActivePassageTitle || '',
+          ruleKey: portalState.activeTestSubtabKey || '',
+          rules: window.currentExamRules ? { ...window.currentExamRules } : null,
+          referenceText: String(window.fullMasterPassageText || portalState.currentReferenceText || ''),
           typedText: audioTransBox.value,
           wordCount: audioTransBox.value.trim().split(/\s+/).filter(Boolean).length,
-          timerText: (document.getElementById('test-timer') && document.getElementById('test-timer').textContent) || '',
+          timerText: timerStr,
+          remainingSec,
           updatedAt: Date.now()
         }));
       }
@@ -3575,18 +3770,18 @@ export function captureActiveExamAutosave() {
       if (cbtSt && cbtSt.activeTest && cbtOpen) {
         const answers = cbtSt.responses || cbtSt.answers || {};
         const answeredCount = Object.keys(answers).filter((k) => answers[k] !== undefined && answers[k] !== null && answers[k] !== '').length;
-        if (answeredCount > 0) {
-          localStorage.setItem(AUTOSAVE_CBT_KEY, JSON.stringify({
-            userId: uid,
-            testId: cbtSt.activeTest.ID || cbtSt.activeTest.id || '',
-            title: cbtSt.activeTest.Title || cbtSt.activeTest.title || 'CBT Mock Exam',
-            answers: answers,
-            answeredCount: answeredCount,
-            currentIdx: Number(cbtSt.currentIndex ?? cbtSt.currentIdx ?? 0),
-            timeLeftSec: Number(cbtSt.timeLeftSec || 0),
-            updatedAt: Date.now()
-          }));
-        }
+        const cbtTimerEl = document.getElementById('cbt-timer-display') || document.getElementById('cbt-exam-timer');
+        const cbtTimerSec = Number(cbtSt.timeLeftSec || 0) || _parseTimerTextToSeconds(cbtTimerEl ? cbtTimerEl.textContent : '');
+        localStorage.setItem(AUTOSAVE_CBT_KEY, JSON.stringify({
+          userId: uid,
+          testId: cbtSt.activeTest.ID || cbtSt.activeTest.id || '',
+          title: cbtSt.activeTest.Title || cbtSt.activeTest.title || 'CBT Mock Exam',
+          answers: { ...answers },
+          answeredCount: answeredCount,
+          currentIdx: Number(cbtSt.currentIndex ?? cbtSt.currentIdx ?? 0),
+          timeLeftSec: cbtTimerSec,
+          updatedAt: Date.now()
+        }));
       }
     } catch (e) {}
   }
@@ -3606,57 +3801,133 @@ window.restoreExamCrashRecoveryDraft = function(kind) {
         const raw = localStorage.getItem(AUTOSAVE_TYPING_KEY);
         if (!raw) return;
         const draft = JSON.parse(raw);
-        const typingInput = document.getElementById('test-user-input');
-        const audioTransBox = document.getElementById('transcribe-input') || document.getElementById('audio-transcription-box');
-        if (draft.mode === 'audio_transcription' && audioTransBox) {
-          audioTransBox.disabled = false;
-          audioTransBox.value = draft.typedText || '';
-          audioTransBox.dispatchEvent(new Event('input', { bubbles: true }));
-          if (typeof showToast === 'function') showToast(`✅ Restored ${draft.wordCount || 0} words into Audio Transcription!`);
+
+        const applyDraftIntoActiveInput = () => {
+          const typingInput = document.getElementById('test-user-input');
+          const audioTransBox = document.getElementById('transcribe-input') || document.getElementById('audio-transcription-box');
+          const targetEl = (draft.mode === 'audio_transcription' && audioTransBox) ? audioTransBox : typingInput;
+          if (!targetEl) return false;
+          targetEl.disabled = false;
+          targetEl.value = draft.typedText || '';
+          if (typeof draft.backspaces === 'number') portalState.testBackspaces = draft.backspaces;
+          if (draft.remainingSec > 10 && !draft.isCountUp && typeof window.startTestTimer === 'function') {
+            portalState.isTypingTimerStarted = true;
+            portalState.testStartTime = Date.now();
+            window.startTestTimer(draft.remainingSec);
+          }
+          targetEl.dispatchEvent(new Event('input', { bubbles: true }));
+          targetEl.focus();
+          if (typeof showToast === 'function') {
+            showToast(`✅ Resumed "${draft.passageTitle || draft.title}" with ${draft.wordCount || 0} saved word(s)!`);
+          }
           window.clearExamCrashRecoveryDraft('typing');
+          return true;
+        };
+
+        // If the test modal is already open, inject directly
+        const activeModalEl = document.getElementById('active-test-modal');
+        const isAlreadyOpen = Boolean(activeModalEl && activeModalEl.style.display !== 'none' && !activeModalEl.classList.contains('hidden'));
+        if (isAlreadyOpen && applyDraftIntoActiveInput()) return;
+
+        // Otherwise DIRECTLY re-launch the exact saved test so the user resumes seamlessly!
+        const allMats = Array.isArray(portalState.materialsData) ? portalState.materialsData : [];
+        const matchedItem = draft.materialId
+          ? allMats.find((m) => String(m.ID || m.id) === String(draft.materialId))
+          : allMats.find((m) => draft.passageTitle && String(m.Title || '').trim() === String(draft.passageTitle).trim());
+
+        const fallbackItem = matchedItem || {
+          ID: draft.materialId || ('resume_' + Date.now()),
+          Title: draft.passageTitle || draft.title || 'Resumed Test',
+          ContentOrUrl: draft.referenceText || '',
+          ThumbnailUrl: draft.referenceText || '',
+          AccessLevel: 'public'
+        };
+
+        if (draft.launchKind === 'pitman' && typeof window.startPitmanTest === 'function') {
+          window.startPitmanTest(fallbackItem, draft.ruleKey || '');
+          setTimeout(applyDraftIntoActiveInput, 180);
           return;
         }
-        if (typingInput) {
-          typingInput.value = draft.typedText || '';
-          typingInput.dispatchEvent(new Event('input', { bubbles: true }));
-          if (typeof showToast === 'function') showToast(`✅ Restored ${draft.wordCount || 0} words from unsaved draft!`);
-          window.clearExamCrashRecoveryDraft('typing');
+        if (draft.launchKind === 'audio') {
+          // Open Audio transcription desk directly with saved rule & reference
+          const rules = draft.rules || (draft.ruleKey && typeof window.getEvaluationRulesForTab === 'function' ? window.getEvaluationRulesForTab(draft.ruleKey) : null) || { examDisplayName: draft.ruleTitle || 'Audio Transcription', timeLimit: 40, backspaceMode: 'on' };
+          portalState.pendingAudioDictationItem = fallbackItem;
+          portalState.currentReferenceText = draft.referenceText || fallbackItem.ContentOrUrl || '';
+          window.fullMasterPassageText = portalState.currentReferenceText;
+          window.currentExamRules = rules;
+          window.currentActivePassageTitle = draft.passageTitle || fallbackItem.Title || 'Audio Transcription';
+          window.currentActiveExamRuleTitle = draft.ruleTitle || rules.examDisplayName || 'Audio Transcription';
+          portalState.currentExamName = draft.title || window.currentActivePassageTitle;
+          portalState.activeTestSubtabKey = draft.ruleKey || '';
+          portalState.testDurationMinutes = draft.remainingSec > 30 ? Math.max(1, Number((draft.remainingSec / 60).toFixed(2))) : (parseFloat(rules.timeLimit) || 40);
+          const testModal = document.getElementById('active-test-modal');
+          const titleEl = document.getElementById('test-modal-title');
+          if (titleEl) titleEl.innerText = portalState.currentExamName;
+          const mainBody = document.getElementById('test-main-body-container');
+          if (mainBody) {
+            mainBody.innerHTML = `
+              <div style="display:flex; flex-direction:column; gap:8px; width:100%; max-width:1280px; margin:0 auto; flex:1; min-height:0;">
+                <textarea id="test-user-input" class="form-control rp-exam-no-assist" spellcheck="false" autocorrect="off" autocapitalize="none" autocomplete="off" writingsuggestions="false" translate="no" data-gramm="false" data-enable-grammarly="false" style="width:100%; flex:1 1 0%; min-height:220px; resize:none; font-family:'Segoe UI', monospace; padding:16px; border-radius:12px; font-size:${rules.defaultTextSize || 16}px; line-height:1.7; background:var(--surface);" placeholder="Continue typing your transcription..." oninput="handleTestInput()" onkeydown="handleTestKeyDown(event)" onpaste="handleTestPaste(event)" oncopy="handleTestCopy(event)" oncut="handleTestCut(event)"></textarea>
+              </div>
+            `;
+          }
+          if (typeof window.configureActiveTestModalChrome === 'function') window.configureActiveTestModalChrome('audio_transcription');
+          if (testModal) testModal.style.display = 'flex';
+          if (typeof window.enterImmersiveFullscreenLock === 'function') window.enterImmersiveFullscreenLock('active-test-modal');
+          window.pushActiveExamHistoryGuard();
+          setTimeout(applyDraftIntoActiveInput, 120);
           return;
         }
-        if (navigator.clipboard && navigator.clipboard.writeText) {
-          navigator.clipboard.writeText(draft.typedText || '').catch(() => {});
+        if (typeof window.startTypingExam === 'function') {
+          const resumeRules = draft.rules || { examDisplayName: draft.ruleTitle || 'Resumed Test', timeLimit: draft.remainingSec > 30 ? Math.ceil(draft.remainingSec / 60) : 10, backspaceMode: 'on' };
+          window.startTypingExam(fallbackItem, draft.ruleKey || '', resumeRules);
+          setTimeout(applyDraftIntoActiveInput, 180);
+          return;
         }
-        if (typeof showToast === 'function') showToast(`📋 Open your test first, then click Resume again — your ${draft.wordCount || 0}-word draft was also copied to clipboard!`);
       } else if (kind === 'cbt') {
         const raw = localStorage.getItem(AUTOSAVE_CBT_KEY);
         if (!raw) return;
         const draft = JSON.parse(raw);
-        if (window.cbtState && window.cbtState.activeTest) {
+
+        const applyCbtNow = () => {
           if (typeof window.applyCbtCrashRecoveryDraft === 'function') {
-            window.applyCbtCrashRecoveryDraft(draft.answers || {}, draft.currentIdx);
-          } else {
+            window.applyCbtCrashRecoveryDraft(draft.answers || {}, draft.currentIdx, draft.timeLeftSec);
+          } else if (window.cbtState && window.cbtState.activeTest) {
             window.cbtState.responses = { ...(window.cbtState.responses || {}), ...(draft.answers || {}) };
             if (typeof draft.currentIdx === 'number') window.cbtState.currentIndex = draft.currentIdx;
             if (typeof renderCbtQuestion === 'function') renderCbtQuestion();
             if (typeof window.renderCbtPalette === 'function') window.renderCbtPalette();
           }
-          if (typeof showToast === 'function') showToast(`✅ Restored ${draft.answeredCount || 0} saved CBT answer(s)!`);
+          if (typeof showToast === 'function') showToast(`✅ Resumed "${draft.title || 'CBT Exam'}" with ${draft.answeredCount || 0} saved answer(s)!`);
           window.clearExamCrashRecoveryDraft('cbt');
-        } else {
-          if (typeof showToast === 'function') showToast(`ℹ️ Open "${draft.title || 'your CBT Exam'}" first, then click Resume to restore your ${draft.answeredCount || 0} saved answers!`);
+        };
+
+        if (window.cbtState && window.cbtState.activeTest && window.isCbtExamActive) {
+          applyCbtNow();
+          return;
         }
+        // Directly re-open the CBT test bypassing instructions modal and restore answers + timer!
+        if (draft.testId && typeof window.startCbtMockTest === 'function') {
+          const overrideMins = draft.timeLeftSec > 30 ? Number((draft.timeLeftSec / 60).toFixed(2)) : null;
+          Promise.resolve(window.startCbtMockTest(draft.testId, overrideMins, true)).then(() => {
+            setTimeout(applyCbtNow, 260);
+          });
+          return;
+        }
+        if (typeof showToast === 'function') showToast(`ℹ️ Open "${draft.title || 'your CBT Exam'}" to restore your ${draft.answeredCount || 0} saved answers.`);
       }
     } catch (e) {}
   };
 
 export function renderExamCrashRecoveryBannerIfPresent() {
     try {
+      if (window.isAnyActiveExamRunning && window.isAnyActiveExamRunning()) return;
       let typingDraft = null;
       let cbtDraft = null;
       const rawT = localStorage.getItem(AUTOSAVE_TYPING_KEY);
       if (rawT) {
         const parsed = JSON.parse(rawT);
-        if (parsed && parsed.typedText && (Date.now() - Number(parsed.updatedAt || 0)) < AUTOSAVE_MAX_AGE_MS) {
+        if (parsed && (parsed.typedText || parsed.referenceText) && (Date.now() - Number(parsed.updatedAt || 0)) < AUTOSAVE_MAX_AGE_MS) {
           typingDraft = parsed;
         } else {
           localStorage.removeItem(AUTOSAVE_TYPING_KEY);
@@ -3665,7 +3936,7 @@ export function renderExamCrashRecoveryBannerIfPresent() {
       const rawC = localStorage.getItem(AUTOSAVE_CBT_KEY);
       if (rawC) {
         const parsed = JSON.parse(rawC);
-        if (parsed && parsed.answeredCount > 0 && (Date.now() - Number(parsed.updatedAt || 0)) < AUTOSAVE_MAX_AGE_MS) {
+        if (parsed && parsed.testId && (Date.now() - Number(parsed.updatedAt || 0)) < AUTOSAVE_MAX_AGE_MS) {
           cbtDraft = parsed;
         } else {
           localStorage.removeItem(AUTOSAVE_CBT_KEY);
@@ -3680,7 +3951,7 @@ export function renderExamCrashRecoveryBannerIfPresent() {
       if (!banner) {
         banner = document.createElement('div');
         banner.id = 'rp-exam-crash-recovery-banner';
-        banner.style.cssText = 'position:fixed; bottom:18px; right:18px; z-index:99998; background:#0f172a; color:#f8fafc; border:1px solid rgba(16,185,129,0.55); border-left:4px solid #10b981; border-radius:12px; padding:12px 14px; box-shadow:0 12px 30px rgba(15,23,42,0.4); max-width:390px; font-size:12px;';
+        banner.style.cssText = 'position:fixed; bottom:20px; right:20px; z-index:99998; background:linear-gradient(135deg,#0f172a,#1e1b4b); color:#f8fafc; border:1px solid rgba(16,185,129,0.55); border-left:5px solid #10b981; border-radius:16px; padding:14px 16px; box-shadow:0 18px 42px rgba(15,23,42,0.45); max-width:400px; font-size:12.5px;';
         document.body.appendChild(banner);
       }
       const summary = draftKind === 'typing'
@@ -3688,14 +3959,14 @@ export function renderExamCrashRecoveryBannerIfPresent() {
         : `${activeDraft.answeredCount || 0} CBT answer(s) saved at ${new Date(activeDraft.updatedAt).toLocaleTimeString()}`;
 
       banner.innerHTML = `
-        <div style="display:flex; align-items:flex-start; gap:10px;">
-          <i class="fa-solid fa-life-ring" style="color:#34d399; font-size:16px; margin-top:2px;"></i>
+        <div style="display:flex; align-items:flex-start; gap:11px;">
+          <i class="fa-solid fa-life-ring" style="color:#34d399; font-size:18px; margin-top:2px;"></i>
           <div style="flex:1; min-width:0;">
-            <div style="font-weight:900; color:#d1fae5; margin-bottom:2px;">Unsaved Exam Draft Recovered</div>
-            <div style="font-size:11px; color:#cbd5e1; margin-bottom:8px;"><strong>${window.escapeHtml(activeDraft.title || 'Active Exam')}</strong> — ${window.escapeHtml(summary)}</div>
-            <div style="display:flex; gap:6px; flex-wrap:wrap;">
-              <button type="button" onclick="window.restoreExamCrashRecoveryDraft('${draftKind}')" style="background:#10b981; color:#052e16; border:none; border-radius:7px; padding:5px 10px; font-size:11px; font-weight:900; cursor:pointer;">Resume Draft</button>
-              <button type="button" onclick="window.clearExamCrashRecoveryDraft('${draftKind}')" style="background:rgba(148,163,184,0.2); color:#e2e8f0; border:none; border-radius:7px; padding:5px 10px; font-size:11px; font-weight:700; cursor:pointer;">Discard</button>
+            <div style="font-weight:900; color:#d1fae5; margin-bottom:2px;">Unsaved Test Ready to Resume</div>
+            <div style="font-size:11.5px; color:#cbd5e1; margin-bottom:10px;"><strong>${window.escapeHtml(activeDraft.passageTitle || activeDraft.title || 'Active Exam')}</strong> — ${window.escapeHtml(summary)}</div>
+            <div style="display:flex; gap:8px; flex-wrap:wrap;">
+              <button type="button" onclick="window.restoreExamCrashRecoveryDraft('${draftKind}')" style="background:linear-gradient(135deg,#10b981,#059669); color:#ffffff; border:none; border-radius:9px; padding:6px 12px; font-size:11.5px; font-weight:900; cursor:pointer;"><i class="fa-solid fa-play"></i> Resume Test Now</button>
+              <button type="button" onclick="window.clearExamCrashRecoveryDraft('${draftKind}')" style="background:rgba(148,163,184,0.22); color:#e2e8f0; border:none; border-radius:9px; padding:6px 11px; font-size:11.5px; font-weight:700; cursor:pointer;">Discard</button>
             </div>
           </div>
         </div>
@@ -3703,19 +3974,92 @@ export function renderExamCrashRecoveryBannerIfPresent() {
     } catch (e) {}
   }
 
+window.hardenExamInputAgainstMobileAssist = function(el) {
+    if (!el || el.dataset.rpMobileAssistHardened === '1') return;
+    el.dataset.rpMobileAssistHardened = '1';
+    try {
+      el.setAttribute('spellcheck', 'false');
+      el.setAttribute('autocorrect', 'off');
+      el.setAttribute('autocapitalize', 'none');
+      el.setAttribute('autocomplete', 'off');
+      el.setAttribute('writingsuggestions', 'false');
+      el.setAttribute('translate', 'no');
+      el.setAttribute('data-gramm', 'false');
+      el.setAttribute('data-gramm_editor', 'false');
+      el.setAttribute('data-enable-grammarly', 'false');
+      el.setAttribute('inputmode', 'text');
+      el.spellcheck = false;
+      el.classList.add('rp-exam-no-assist');
+      // Block silent mobile keyboard autocorrect replacements
+      el.addEventListener('beforeinput', (ev) => {
+        if (ev && ev.inputType === 'insertReplacementText') {
+          ev.preventDefault();
+        }
+      });
+    } catch (_e) {}
+  };
+
+window.enhanceAllDateInputsForMobile = function(rootNode = document) {
+    try {
+      const inputs = rootNode.querySelectorAll('input[type="date"], input[type="month"], input[type="datetime-local"]');
+      inputs.forEach((inp) => {
+        const type = String(inp.getAttribute('type') || 'date').toLowerCase();
+        const defaultPh = type === 'month' ? 'Select Month / Year' : (type === 'datetime-local' ? 'Select Date & Time' : 'DD / MM / YYYY');
+        if (!inp.getAttribute('data-date-placeholder')) {
+          inp.setAttribute('data-date-placeholder', inp.getAttribute('placeholder') || defaultPh);
+        }
+        const syncEmpty = () => {
+          inp.classList.toggle('rp-date-is-empty', !String(inp.value || '').trim());
+        };
+        syncEmpty();
+        if (inp.dataset.rpDateEnhanced !== '1') {
+          inp.dataset.rpDateEnhanced = '1';
+          inp.addEventListener('input', syncEmpty);
+          inp.addEventListener('change', syncEmpty);
+          inp.addEventListener('blur', syncEmpty);
+        }
+      });
+    } catch (_e) {}
+  };
+
 export function initExamCrashRecoveryHooks() {
     if (window.__rpExamCrashRecoveryInitialized) return;
     window.__rpExamCrashRecoveryInitialized = true;
-    setInterval(captureActiveExamAutosave, 5000);
+    setInterval(captureActiveExamAutosave, 4000);
     document.addEventListener('input', (ev) => {
-      if (ev.target && (ev.target.id === 'test-user-input' || ev.target.id === 'audio-transcription-box')) {
+      if (ev.target && (ev.target.id === 'test-user-input' || ev.target.id === 'audio-transcription-box' || ev.target.id === 'transcribe-input')) {
         captureActiveExamAutosave();
       }
     });
-    window.addEventListener('beforeunload', captureActiveExamAutosave);
+    window.addEventListener('beforeunload', (ev) => {
+      captureActiveExamAutosave();
+      if (typeof window.isAnyActiveExamRunning === 'function' && window.isAnyActiveExamRunning()) {
+        ev.preventDefault();
+        ev.returnValue = 'You have an active test in progress. Your draft has been saved.';
+        return ev.returnValue;
+      }
+    });
 
-    /* Steno autosave clear registered via portalHooks:beforeStenoTestSubmit */
-    /* CBT autosave clear registered via portalHooks:beforeCbtSubmit */
+    // Harden exam typing inputs & mobile date inputs automatically whenever views/modals render
+    const hardenScan = () => {
+      ['test-user-input', 'learning-user-input', 'learning-typing-input', 'transcribe-input', 'audio-transcription-box'].forEach((id) => {
+        const el = document.getElementById(id);
+        if (el) window.hardenExamInputAgainstMobileAssist(el);
+      });
+      window.enhanceAllDateInputsForMobile(document);
+    };
+    hardenScan();
+    try {
+      const mo = new MutationObserver(() => {
+        if (window.__rpDomHardenRaf) return;
+        window.__rpDomHardenRaf = requestAnimationFrame(() => {
+          window.__rpDomHardenRaf = 0;
+          hardenScan();
+        });
+      });
+      mo.observe(document.body, { childList: true, subtree: true });
+    } catch (_e) {}
+
     setTimeout(renderExamCrashRecoveryBannerIfPresent, 1200);
   }
 
@@ -3732,6 +4076,9 @@ export function initAllPortalFixes() {
     window.syncFooterActiveAndTotalUsers();
     window.renderKeystrokeRhythmHeatmap();
     initExamCrashRecoveryHooks();
+    if (typeof window.enhanceAllDateInputsForMobile === 'function') {
+      window.enhanceAllDateInputsForMobile(document);
+    }
     if (window._rpFooterSyncIntervalId) clearInterval(window._rpFooterSyncIntervalId);
     window._rpFooterSyncIntervalId = setInterval(() => {
       if (!document.hidden && typeof window.syncFooterActiveAndTotalUsers === 'function') {
@@ -3979,6 +4326,26 @@ export function computeLocalBatchLeaderboard(targetBatch, daysWindow) {
       const acc = Number.isFinite(parsedAcc) ? Math.max(0, Math.min(100, parsedAcc)) : 0;
       if (netWpm <= 0 && acc <= 0) return;
 
+      const rawExamTitle = String(r.ExamName || r.examName || '').trim();
+      const explicitExercise = String(r.PassageTitle || r.passageTitle || r.ExerciseName || r.exerciseName || r.MaterialTitle || r.materialTitle || r.Title || r.title || '').trim();
+      const explicitRule = String(r.RuleName || r.ruleName || r.EvaluationRule || r.evaluationRule || r.EvalRuleName || r.Subtab || r.subtab || '').trim();
+      let exerciseName = explicitExercise;
+      let ruleName = explicitRule;
+      if (!exerciseName && rawExamTitle) {
+        if (rawExamTitle.includes('|')) {
+          const pts = rawExamTitle.split('|').map(s => s.trim()).filter(Boolean);
+          ruleName = ruleName || pts[0];
+          exerciseName = pts.slice(1).join(' | ');
+        } else {
+          exerciseName = rawExamTitle;
+        }
+      }
+      if (!ruleName && rawExamTitle) {
+        ruleName = rawExamTitle.replace(/^(Audio Dictation|Pitman Test|Typing Test|Learning Test):\s*/i, '').trim();
+      }
+      exerciseName = exerciseName || 'Practice Exercise';
+      ruleName = ruleName || 'Standard Rule';
+
       if (!agg[uidKey]) {
         agg[uidKey] = {
           userId: uid,
@@ -3989,7 +4356,8 @@ export function computeLocalBatchLeaderboard(targetBatch, daysWindow) {
           accSum: 0,
           bestWpm: 0,
           lastTestDate: '',
-          lastTestTs: 0
+          lastTestTs: 0,
+          tests: []
         };
       }
       const entry = agg[uidKey];
@@ -4001,6 +4369,14 @@ export function computeLocalBatchLeaderboard(targetBatch, daysWindow) {
         entry.lastTestTs = ts;
         entry.lastTestDate = String(rawDate);
       }
+      entry.tests.push({
+        exerciseName,
+        ruleName,
+        netWpm: Number(netWpm.toFixed(1)),
+        accuracy: Number(acc.toFixed(1)),
+        dateStr: rawDate ? String(rawDate).split('T')[0] : '',
+        ts
+      });
     });
 
     const rows = Object.values(agg).map((e) => {
@@ -4008,7 +4384,7 @@ export function computeLocalBatchLeaderboard(targetBatch, daysWindow) {
       const avgWpm = Number((e.wpmSum / safeTestsCount).toFixed(1));
       const avgAcc = Number((e.accSum / safeTestsCount).toFixed(1));
       const bestWpm = Number(Math.max(e.bestWpm, avgWpm).toFixed(1));
-      const compositeScore = Number(((avgWpm * 0.65) + (avgAcc * 0.35)).toFixed(2));
+      const sortedTests = (e.tests || []).slice().sort((a, b) => (b.ts || 0) - (a.ts || 0));
       return {
         userId: e.userId,
         name: e.name,
@@ -4017,12 +4393,12 @@ export function computeLocalBatchLeaderboard(targetBatch, daysWindow) {
         avgWpm,
         avgAcc,
         bestWpm,
-        compositeScore,
+        tests: sortedTests,
         lastTestDate: e.lastTestDate
       };
     });
 
-    rows.sort((a, b) => (b.compositeScore - a.compositeScore) || (b.avgWpm - a.avgWpm) || (b.avgAcc - a.avgAcc) || (b.testsCount - a.testsCount));
+    rows.sort((a, b) => (b.avgWpm - a.avgWpm) || (b.avgAcc - a.avgAcc) || (b.testsCount - a.testsCount));
     rows.forEach((r, idx) => { r.rank = idx + 1; });
     return { rows, batches: Array.from(batchesSet).filter(Boolean) };
   }
@@ -4093,7 +4469,6 @@ window.renderBatchLeaderboardTab = async function (forceServerFetch = false) {
       const avgAcc = Number(Math.max(0, Math.min(100, parseNum(r.avgAcc ?? r.AvgAcc ?? r.avgAccuracy ?? r.accuracy ?? r.Accuracy))).toFixed(1));
       const bestWpm = Number(Math.max(avgWpm, Math.min(250, parseNum(r.bestWpm ?? r.BestWPM ?? r.peakWpm ?? avgWpm))).toFixed(1));
       const testsCount = Math.max(1, parseInt(r.testsCount ?? r.TestsCount ?? r.tests ?? r.count ?? 1, 10) || 1);
-      const compositeScore = Number(((avgWpm * 0.65) + (avgAcc * 0.35)).toFixed(2));
       return {
         rank: Number(r.rank ?? r.Rank ?? (idx + 1)) || (idx + 1),
         userId: String(r.userId ?? r.UserID ?? r.id ?? '').trim(),
@@ -4103,7 +4478,7 @@ window.renderBatchLeaderboardTab = async function (forceServerFetch = false) {
         avgWpm,
         avgAcc,
         bestWpm,
-        compositeScore,
+        tests: Array.isArray(r.tests) ? r.tests : [],
         lastTestDate: String(r.lastTestDate ?? r.LastTestDate ?? '').trim()
       };
     };
@@ -4131,7 +4506,7 @@ window.renderBatchLeaderboardTab = async function (forceServerFetch = false) {
         } catch (e) {}
       }
 
-      // Compute accurate local aggregation and reconcile with server rows
+      // Compute accurate local aggregation (with full per-test Exercise + Rule list) and reconcile with server rows
       const local = computeLocalBatchLeaderboard(effectiveBatch, daysWindow);
       const localByUid = new Map(local.rows.map((r) => [String(r.userId || '').toLowerCase(), r]));
       const dedupMap = new Map();
@@ -4140,25 +4515,28 @@ window.renderBatchLeaderboardTab = async function (forceServerFetch = false) {
       sourceRows.forEach((r) => {
         const uidKey = String(r.userId || r.name || '').toLowerCase();
         if (!uidKey) return;
+        const localMatch = localByUid.get(uidKey);
+        const mergedRow = {
+          ...r,
+          tests: (Array.isArray(r.tests) && r.tests.length > 0) ? r.tests : (localMatch && Array.isArray(localMatch.tests) ? localMatch.tests : [])
+        };
         const existing = dedupMap.get(uidKey);
-        if (!existing || r.testsCount > existing.testsCount || r.compositeScore > existing.compositeScore) {
-          dedupMap.set(uidKey, { ...r });
+        if (!existing || mergedRow.testsCount > existing.testsCount || mergedRow.avgWpm > existing.avgWpm) {
+          dedupMap.set(uidKey, mergedRow);
         }
       });
 
-      // Ensure current user's fresh local test results are reflected accurately even before server cache catches up
       const cuKey = String((portalState.currentUser && portalState.currentUser.userId) || '').trim().toLowerCase();
       if (cuKey && localByUid.has(cuKey)) {
         const localMe = localByUid.get(cuKey);
         const existingMe = dedupMap.get(cuKey);
-        if (!existingMe || localMe.testsCount > existingMe.testsCount) {
+        if (!existingMe || localMe.testsCount >= existingMe.testsCount) {
           dedupMap.set(cuKey, { ...localMe });
         }
       }
 
       let finalRows = Array.from(dedupMap.values());
 
-      // Strictly enforce batch filter whenever a specific batch is selected (for BOTH admins & students)
       if (effectiveBatch && effectiveBatch !== 'ALL') {
         const targetLower = effectiveBatch.toLowerCase();
         finalRows = finalRows.filter((r) => {
@@ -4167,8 +4545,8 @@ window.renderBatchLeaderboardTab = async function (forceServerFetch = false) {
         });
       }
 
-      // Always sort deterministically and recompute ranks 1..N
-      finalRows.sort((a, b) => (b.compositeScore - a.compositeScore) || (b.avgWpm - a.avgWpm) || (b.avgAcc - a.avgAcc) || (b.testsCount - a.testsCount));
+      // Rank by Avg Net WPM, Avg Accuracy, and Tests Completed (no Score column)
+      finalRows.sort((a, b) => (b.avgWpm - a.avgWpm) || (b.avgAcc - a.avgAcc) || (b.testsCount - a.testsCount));
       finalRows.forEach((r, idx) => { r.rank = idx + 1; });
 
       cachedLeaderboardRows = finalRows;
@@ -4176,7 +4554,6 @@ window.renderBatchLeaderboardTab = async function (forceServerFetch = false) {
       lastLeaderboardFetchKey = cachedLeaderboardRows.length > 0 ? fetchKey : '';
     }
 
-    // Sync batch dropdown choices — students ONLY see their enrolled batch(es)
     if (batchSel) {
       const prevVal = batchSel.value || (isAdminOrSuper ? 'MY_BATCH' : effectiveBatch);
       if (isAdminOrSuper) {
@@ -4198,7 +4575,8 @@ window.renderBatchLeaderboardTab = async function (forceServerFetch = false) {
     const query = (searchIn ? searchIn.value : '').trim().toLowerCase();
     const visibleRows = cachedLeaderboardRows.filter((r) => {
       if (!query) return true;
-      return `${r.name} ${r.userId} ${r.batch}`.toLowerCase().includes(query);
+      const testSearchText = (Array.isArray(r.tests) ? r.tests : []).map(t => `${t.exerciseName || ''} ${t.ruleName || ''}`).join(' ');
+      return `${r.name} ${r.userId} ${r.batch} ${testSearchText}`.toLowerCase().includes(query);
     });
 
     const cuId = (typeof portalState.currentUser !== 'undefined' && portalState.currentUser && portalState.currentUser.userId) ? String(portalState.currentUser.userId) : '';
@@ -4215,19 +4593,19 @@ window.renderBatchLeaderboardTab = async function (forceServerFetch = false) {
 
     if (kpiStrip) {
       kpiStrip.innerHTML = `
-        <div style="background: var(--background); border: 1px solid var(--border); border-radius: 10px; padding: 12px 14px;">
+        <div style="background: var(--background); border: 1px solid var(--border); border-radius: 12px; padding: 14px 16px;">
           <div style="font-size: 11px; color: var(--text-muted); font-weight: 700;">Ranked Students</div>
           <div style="font-size: 22px; font-weight: 800; color: var(--secondary); font-variant-numeric: tabular-nums; margin-top: 2px;">${cachedLeaderboardRows.length}</div>
         </div>
-        <div style="background: var(--background); border: 1px solid var(--border); border-radius: 10px; padding: 12px 14px;">
+        <div style="background: var(--background); border: 1px solid var(--border); border-radius: 12px; padding: 14px 16px;">
           <div style="font-size: 11px; color: var(--text-muted); font-weight: 700;">Batch Avg Net WPM</div>
           <div style="font-size: 22px; font-weight: 800; color: var(--primary); font-variant-numeric: tabular-nums; margin-top: 2px;">${batchAvgWpm}</div>
         </div>
-        <div style="background: var(--background); border: 1px solid var(--border); border-radius: 10px; padding: 12px 14px;">
+        <div style="background: var(--background); border: 1px solid var(--border); border-radius: 12px; padding: 14px 16px;">
           <div style="font-size: 11px; color: var(--text-muted); font-weight: 700;">Batch Avg Accuracy</div>
           <div style="font-size: 22px; font-weight: 800; color: #059669; font-variant-numeric: tabular-nums; margin-top: 2px;">${batchAvgAcc}%</div>
         </div>
-        <div style="background: var(--background); border: 1px solid var(--border); border-radius: 10px; padding: 12px 14px;">
+        <div style="background: var(--background); border: 1px solid var(--border); border-radius: 12px; padding: 14px 16px;">
           <div style="font-size: 11px; color: var(--text-muted); font-weight: 700;">Your Rank (${daysWindow}d)</div>
           <div style="font-size: 22px; font-weight: 800; color: ${myRow ? '#d97706' : 'var(--text-muted)'}; font-variant-numeric: tabular-nums; margin-top: 2px;">${myRow ? '#' + myRow.rank : '—'}</div>
           <div style="font-size: 11px; color: var(--text-muted); margin-top: 2px;">${myRow ? `${myRow.avgWpm} WPM · ${myRow.avgAcc}%` : `Top Speed: ${topWpm} WPM`}</div>
@@ -4241,7 +4619,7 @@ window.renderBatchLeaderboardTab = async function (forceServerFetch = false) {
         : `${effectiveBatch} Standings · Last ${daysWindow} Days`;
     }
     if (metaEl) {
-      metaEl.textContent = `${visibleRows.length} student${visibleRows.length === 1 ? '' : 's'} shown · Score = 65% Avg WPM + 35% Avg Accuracy`;
+      metaEl.textContent = `${visibleRows.length} student${visibleRows.length === 1 ? '' : 's'} shown · Ranked by Avg Net WPM & Accuracy (All tests listed with Exercise & Rule)`;
     }
 
     if (visibleRows.length === 0) {
@@ -4259,10 +4637,10 @@ window.renderBatchLeaderboardTab = async function (forceServerFetch = false) {
       return;
     }
 
-    // Standings Table
+    // Standings Table — Score column removed; ALL user tests shown with Exercise Name & Evaluation Rule Name
     tableMount.innerHTML = `
       <div class="table-container">
-      <table class="data-table" style="width: 100%; min-width: 640px; border-collapse: collapse; font-size: 12.5px;">
+      <table class="data-table" style="width: 100%; min-width: 760px; border-collapse: collapse; font-size: 12.5px;">
         <thead>
           <tr>
             <th style="text-align: left; padding: 10px 12px;">Rank</th>
@@ -4272,25 +4650,39 @@ window.renderBatchLeaderboardTab = async function (forceServerFetch = false) {
             <th style="text-align: right; padding: 10px 12px;">Avg Net WPM</th>
             <th style="text-align: right; padding: 10px 12px;">Avg Accuracy</th>
             <th style="text-align: right; padding: 10px 12px;">Best WPM</th>
-            <th style="text-align: right; padding: 10px 12px;">Score</th>
+            <th style="text-align: left; padding: 10px 12px; min-width: 260px;">Tests Given (Exercise &amp; Rule)</th>
           </tr>
         </thead>
         <tbody>
           ${visibleRows.map((r) => {
             const isMe = cuId && String(r.userId) === cuId;
+            const testsArr = Array.isArray(r.tests) ? r.tests : [];
+            const testsListHtml = testsArr.length > 0
+              ? `<div style="display:flex; flex-direction:column; gap:5px; max-height:165px; overflow-y:auto; padding-right:4px;">
+                  ${testsArr.map((t, ti) => `
+                    <div style="display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:6px; background:var(--background); border:1px solid var(--border); border-radius:8px; padding:5px 8px; font-size:11.5px;">
+                      <div style="min-width:0; flex:1;">
+                        <span style="font-weight:800; color:var(--secondary);">${ti + 1}. ${escapeHtml(t.exerciseName || 'Exercise')}</span>
+                        <span style="display:inline-block; margin-left:6px; font-size:10.5px; font-weight:700; color:#4f46e5; background:rgba(79,70,229,0.1); padding:1px 6px; border-radius:6px;">${escapeHtml(t.ruleName || 'Standard Rule')}</span>
+                      </div>
+                      <span class="mono-num" style="font-size:11px; font-weight:800; color:#059669; white-space:nowrap;">${t.netWpm ?? 0} WPM · ${t.accuracy ?? 0}%</span>
+                    </div>
+                  `).join('')}
+                </div>`
+              : `<span style="font-size:11.5px; color:var(--text-muted);">${r.testsCount} test${r.testsCount === 1 ? '' : 's'} recorded</span>`;
             return `
               <tr style="${isMe ? 'background: rgba(37, 99, 235, 0.08); font-weight: 700;' : ''}">
-                <td style="padding: 10px 12px; font-variant-numeric: tabular-nums; font-weight: 800; color: ${r.rank <= 3 ? '#d97706' : 'var(--secondary)'};">#${r.rank}</td>
-                <td style="padding: 10px 12px;">
+                <td style="padding: 10px 12px; font-variant-numeric: tabular-nums; font-weight: 800; color: ${r.rank <= 3 ? '#d97706' : 'var(--secondary)'}; vertical-align:top;">#${r.rank}</td>
+                <td style="padding: 10px 12px; vertical-align:top;">
                   <div style="font-weight: 700; color: var(--secondary);">${escapeHtml(r.name)}${isMe ? ' <span style="color: var(--primary); font-size: 11px;">(You)</span>' : ''}</div>
                   <div style="font-size: 11px; color: var(--text-muted);">${escapeHtml(r.userId)}</div>
                 </td>
-                <td style="padding: 10px 12px; color: var(--text-muted);">${escapeHtml(r.batch)}</td>
-                <td style="padding: 10px 12px; text-align: right; font-variant-numeric: tabular-nums;">${r.testsCount}</td>
-                <td style="padding: 10px 12px; text-align: right; font-variant-numeric: tabular-nums; font-weight: 800; color: var(--primary);">${r.avgWpm}</td>
-                <td style="padding: 10px 12px; text-align: right; font-variant-numeric: tabular-nums; font-weight: 700; color: #059669;">${r.avgAcc}%</td>
-                <td style="padding: 10px 12px; text-align: right; font-variant-numeric: tabular-nums;">${r.bestWpm}</td>
-                <td style="padding: 10px 12px; text-align: right; font-variant-numeric: tabular-nums; font-weight: 800; color: var(--secondary);">${r.compositeScore}</td>
+                <td style="padding: 10px 12px; color: var(--text-muted); vertical-align:top;">${escapeHtml(r.batch)}</td>
+                <td style="padding: 10px 12px; text-align: right; font-variant-numeric: tabular-nums; vertical-align:top;">${r.testsCount}</td>
+                <td style="padding: 10px 12px; text-align: right; font-variant-numeric: tabular-nums; font-weight: 800; color: var(--primary); vertical-align:top;">${r.avgWpm}</td>
+                <td style="padding: 10px 12px; text-align: right; font-variant-numeric: tabular-nums; font-weight: 700; color: #059669; vertical-align:top;">${r.avgAcc}%</td>
+                <td style="padding: 10px 12px; text-align: right; font-variant-numeric: tabular-nums; vertical-align:top;">${r.bestWpm}</td>
+                <td style="padding: 10px 12px; vertical-align:top;">${testsListHtml}</td>
               </tr>
             `;
           }).join('')}
@@ -4594,3 +4986,121 @@ window.handleUnifiedAttendanceCalendarKeydown = function (ev, currentDay, daysIn
       targetBtn.click();
     }
   };
+
+  /* ═══════════════════════════════════════════════════════════════════════════
+     BROWSER & DEVICE PERMISSIONS AUDIT & ONE-CLICK REQUEST HELPER (ITEM #24)
+     ═══════════════════════════════════════════════════════════════════════════ */
+  window.refreshPortalDevicePermissionsStatus = async function() {
+    const paintBadge = (id, state) => {
+      const el = document.getElementById(id);
+      if (!el) return;
+      const s = String(state || 'prompt').toLowerCase();
+      if (s === 'granted') {
+        el.textContent = 'Allowed';
+        el.className = 'rp-perm-status-chip is-granted';
+      } else if (s === 'denied') {
+        el.textContent = 'Blocked';
+        el.className = 'rp-perm-status-chip is-denied';
+      } else if (s === 'unsupported') {
+        el.textContent = 'Unsupported';
+        el.className = 'rp-perm-status-chip is-muted';
+      } else {
+        el.textContent = 'Ask / Pending';
+        el.className = 'rp-perm-status-chip is-prompt';
+      }
+    };
+
+    try {
+      if (typeof Notification === 'undefined') {
+        paintBadge('rp-perm-status-notif', 'unsupported');
+      } else {
+        paintBadge('rp-perm-status-notif', Notification.permission === 'default' ? 'prompt' : Notification.permission);
+      }
+    } catch (_e) {
+      paintBadge('rp-perm-status-notif', 'prompt');
+    }
+
+    const queryPerm = async (name, badgeId) => {
+      try {
+        if (navigator.permissions && typeof navigator.permissions.query === 'function') {
+          const st = await navigator.permissions.query({ name });
+          paintBadge(badgeId, st?.state || 'prompt');
+          return;
+        }
+      } catch (_e) {}
+      paintBadge(badgeId, 'prompt');
+    };
+
+    await Promise.all([
+      queryPerm('microphone', 'rp-perm-status-mic'),
+      queryPerm('camera', 'rp-perm-status-cam'),
+      queryPerm('clipboard-write', 'rp-perm-status-clip')
+    ]);
+  };
+
+  window.requestPortalDevicePermissions = async function(kind = 'all') {
+    const mode = String(kind || 'all').toLowerCase();
+    const results = [];
+
+    const requestNotif = async () => {
+      if (typeof Notification === 'undefined') {
+        results.push('Notifications: Unsupported');
+        return;
+      }
+      try {
+        const res = await Notification.requestPermission();
+        results.push(`Notifications: ${res === 'granted' ? 'Allowed' : res}`);
+      } catch (_e) {
+        results.push('Notifications: Blocked');
+      }
+    };
+
+    const requestMedia = async (type) => {
+      if (!navigator.mediaDevices || typeof navigator.mediaDevices.getUserMedia !== 'function') {
+        results.push(`${type === 'audio' ? 'Microphone' : 'Camera'}: Unsupported`);
+        return;
+      }
+      try {
+        const constraints = type === 'audio' ? { audio: true } : { video: true };
+        const stream = await navigator.mediaDevices.getUserMedia(constraints);
+        stream.getTracks().forEach((t) => {
+          try { t.stop(); } catch (_e) {}
+        });
+        results.push(`${type === 'audio' ? 'Microphone' : 'Camera'}: Allowed`);
+      } catch (_e) {
+        results.push(`${type === 'audio' ? 'Microphone' : 'Camera'}: Denied/Unavailable`);
+      }
+    };
+
+    const requestClipboard = async () => {
+      try {
+        if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+          await navigator.clipboard.writeText('');
+          results.push('Clipboard: Allowed');
+          return;
+        }
+      } catch (_e) {}
+      results.push('Clipboard: Prompt');
+    };
+
+    if (mode === 'notifications' || mode === 'all') await requestNotif();
+    if (mode === 'microphone' || mode === 'all') await requestMedia('audio');
+    if (mode === 'camera' || mode === 'all') await requestMedia('video');
+    if (mode === 'clipboard' || mode === 'all') await requestClipboard();
+
+    await window.refreshPortalDevicePermissionsStatus();
+    if (typeof window.showToast === 'function' && results.length > 0) {
+      window.showToast(`Device Permissions: ${results.join(' · ')}`, 'info');
+    }
+  };
+
+  if (typeof document !== 'undefined') {
+    document.addEventListener('DOMContentLoaded', () => {
+      setTimeout(() => {
+        if (typeof window.refreshPortalDevicePermissionsStatus === 'function') {
+          window.refreshPortalDevicePermissionsStatus();
+        }
+      }, 600);
+    });
+  }
+

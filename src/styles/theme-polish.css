@@ -4479,4 +4479,792 @@
     }
   }
 
+/* ==========================================================================
+   VIBRANT ACADEMIC STUDIO — LOADER, AUTH, SPACIOUS LAYOUT, DATES & SCORECARD
+   ========================================================================== */
+
+/* 1. Animated Multicolor Studio Loader (#global-loader) */
+@keyframes rpOrbitSpin {
+  0% { transform: rotate(0deg); }
+  100% { transform: rotate(360deg); }
+}
+@keyframes rpOrbitSpinRev {
+  0% { transform: rotate(360deg); }
+  100% { transform: rotate(0deg); }
+}
+@keyframes rpLoaderBarSweep {
+  0% { transform: translateX(-100%); }
+  50% { transform: translateX(0%); }
+  100% { transform: translateX(100%); }
+}
+@keyframes rpSoftCardPop {
+  0% { opacity: 0; transform: translateY(10px) scale(0.97); }
+  100% { opacity: 1; transform: translateY(0) scale(1); }
+}
+@keyframes rpOrbFloat {
+  0%, 100% { transform: translate3d(0, 0, 0) scale(1); }
+  50% { transform: translate3d(12px, -14px, 0) scale(1.06); }
+}
+@keyframes rpViewFadeSlide {
+  0% { opacity: 0; transform: translateY(8px); }
+  100% { opacity: 1; transform: translateY(0); }
+}
+
+#global-loader.rp-studio-loader-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 999999;
+  background: rgba(15, 23, 42, 0.56);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  display: none;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+}
+
+.rp-studio-loader-card {
+  width: min(360px, calc(100vw - 32px));
+  background: var(--surface, #ffffff);
+  border: 1px solid rgba(99, 102, 241, 0.24);
+  border-radius: 22px;
+  padding: 28px 26px 24px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 16px;
+  box-shadow: 0 28px 64px -16px rgba(15, 23, 42, 0.42), 0 0 0 1px rgba(255, 255, 255, 0.08) inset;
+  animation: rpSoftCardPop 0.24s cubic-bezier(0.16, 1, 0.3, 1);
+  text-align: center;
+}
+
+[data-theme="dark"] .rp-studio-loader-card,
+body.dark-mode .rp-studio-loader-card {
+  background: #0f172a;
+  border-color: rgba(56, 189, 248, 0.32);
+}
+
+.rp-studio-loader-orbit {
+  position: relative;
+  width: 72px;
+  height: 72px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.rp-orbit-ring {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  border: 3px solid transparent;
+}
+
+.rp-orbit-ring-1 {
+  border-top-color: #2563eb;
+  border-right-color: #06b6d4;
+  animation: rpOrbitSpin 1.1s cubic-bezier(0.55, 0.15, 0.45, 0.85) infinite;
+}
+
+.rp-orbit-ring-2 {
+  inset: 7px;
+  border-bottom-color: #10b981;
+  border-left-color: #f59e0b;
+  animation: rpOrbitSpinRev 1.45s linear infinite;
+}
+
+.rp-orbit-ring-3 {
+  inset: 14px;
+  border-top-color: #8b5cf6;
+  border-right-color: #ec4899;
+  animation: rpOrbitSpin 0.9s linear infinite;
+}
+
+.rp-orbit-core {
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  background: linear-gradient(135deg, #2563eb 0%, #7c3aed 55%, #059669 100%);
+  color: #ffffff;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 13px;
+  box-shadow: 0 6px 16px rgba(37, 99, 235, 0.35);
+}
+
+.rp-studio-loader-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.rp-studio-loader-title {
+  font-family: 'Bricolage Grotesque', 'Plus Jakarta Sans', sans-serif;
+  font-size: 16px;
+  font-weight: 800;
+  color: var(--secondary, #0f172a);
+  letter-spacing: -0.01em;
+}
+
+.rp-studio-loader-sub {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-muted, #64748b);
+}
+
+.rp-studio-loader-bar {
+  width: 100%;
+  height: 5px;
+  border-radius: 999px;
+  background: rgba(148, 163, 184, 0.22);
+  overflow: hidden;
+}
+
+.rp-studio-loader-bar-fill {
+  display: block;
+  width: 65%;
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #2563eb, #06b6d4, #10b981, #f59e0b, #8b5cf6);
+  animation: rpLoaderBarSweep 1.35s ease-in-out infinite;
+}
+
+.rp-studio-loader-cancel {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 14px;
+  border-radius: 10px;
+  border: 1px solid rgba(239, 68, 68, 0.35);
+  background: rgba(239, 68, 68, 0.1);
+  color: #dc2626;
+  font-size: 12px;
+  font-weight: 800;
+  cursor: pointer;
+  transition: transform 0.15s ease, background 0.15s ease;
+}
+
+.rp-studio-loader-cancel:hover {
+  transform: translateY(-1px);
+  background: rgba(239, 68, 68, 0.18);
+}
+
+/* 2. Vibrant Multicolor Auth Studio (Login / Sign Up / Forgot Password) */
+.rp-vibrant-auth-hero {
+  position: relative;
+  overflow: hidden;
+  background: linear-gradient(140deg, #0f172a 0%, #1e1b4b 42%, #0c4a6e 78%, #064e3b 100%) !important;
+  border: 1px solid rgba(99, 102, 241, 0.32) !important;
+}
+
+.rp-auth-ambient-orbs {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  overflow: hidden;
+  z-index: 0;
+}
+
+.rp-auth-orb {
+  position: absolute;
+  border-radius: 50%;
+  filter: blur(48px);
+  opacity: 0.42;
+  animation: rpOrbFloat 9s ease-in-out infinite;
+}
+
+.rp-auth-orb-cobalt {
+  width: 240px;
+  height: 240px;
+  top: -60px;
+  left: -40px;
+  background: #3b82f6;
+}
+
+.rp-auth-orb-emerald {
+  width: 210px;
+  height: 210px;
+  bottom: -50px;
+  right: -30px;
+  background: #10b981;
+  animation-delay: -2.5s;
+}
+
+.rp-auth-orb-amber {
+  width: 170px;
+  height: 170px;
+  top: 42%;
+  right: 12%;
+  background: #f59e0b;
+  opacity: 0.28;
+  animation-delay: -5s;
+}
+
+.rp-auth-orb-violet {
+  width: 190px;
+  height: 190px;
+  bottom: 22%;
+  left: 16%;
+  background: #8b5cf6;
+  opacity: 0.32;
+  animation-delay: -7s;
+}
+
+.rp-auth-spectrum-strip {
+  display: flex;
+  gap: 6px;
+  margin-top: 22px;
+}
+
+.rp-auth-spectrum-strip span {
+  height: 4px;
+  flex: 1;
+  border-radius: 999px;
+  opacity: 0.9;
+}
+
+.rp-vibrant-auth-card {
+  position: relative;
+  overflow: hidden;
+  border-radius: 22px !important;
+  padding: 28px 30px !important;
+  border: 1px solid var(--border) !important;
+  box-shadow: 0 24px 54px -18px rgba(15, 23, 42, 0.22) !important;
+}
+
+.rp-auth-card-accent-bar {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 4px;
+  background: linear-gradient(90deg, #2563eb 0%, #06b6d4 25%, #10b981 50%, #f59e0b 75%, #8b5cf6 100%);
+}
+
+.rp-vibrant-auth-tabs {
+  background: var(--background);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 4px;
+  display: flex;
+  gap: 6px;
+}
+
+.rp-vibrant-auth-tabs .auth-tab-btn {
+  border-radius: 9px !important;
+  font-weight: 800 !important;
+  transition: transform 0.16s ease, background 0.18s ease, color 0.18s ease, box-shadow 0.18s ease !important;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+}
+
+.rp-vibrant-auth-tabs .auth-tab-btn.active {
+  background: linear-gradient(135deg, #2563eb 0%, #4f46e5 100%) !important;
+  color: #ffffff !important;
+  box-shadow: 0 6px 16px rgba(37, 99, 235, 0.28) !important;
+}
+
+.rp-auth-animated-form {
+  animation: rpSoftCardPop 0.22s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.rp-auth-form-intro {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 14px;
+  border-radius: 14px;
+  margin-bottom: 18px;
+  border: 1px solid var(--border);
+}
+
+.rp-auth-form-intro h3 {
+  margin: 0;
+  font-family: 'Bricolage Grotesque', 'Plus Jakarta Sans', sans-serif;
+  font-size: 16.5px;
+  font-weight: 800;
+  color: var(--secondary);
+}
+
+.rp-auth-form-intro p {
+  margin: 2px 0 0;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.rp-auth-intro-ico {
+  width: 40px;
+  height: 40px;
+  border-radius: 12px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: #ffffff;
+  font-size: 16px;
+  flex-shrink: 0;
+}
+
+.rp-intro-login {
+  background: linear-gradient(135deg, rgba(37, 99, 235, 0.08), rgba(6, 182, 212, 0.06));
+  border-color: rgba(37, 99, 235, 0.22);
+}
+.rp-intro-login .rp-auth-intro-ico {
+  background: linear-gradient(135deg, #2563eb, #0284c7);
+}
+
+.rp-intro-signup {
+  background: linear-gradient(135deg, rgba(16, 185, 129, 0.09), rgba(14, 165, 233, 0.06));
+  border-color: rgba(16, 185, 129, 0.24);
+}
+.rp-intro-signup .rp-auth-intro-ico {
+  background: linear-gradient(135deg, #059669, #0891b2);
+}
+
+.rp-intro-forget {
+  background: linear-gradient(135deg, rgba(124, 58, 237, 0.09), rgba(245, 158, 11, 0.08));
+  border-color: rgba(124, 58, 237, 0.24);
+}
+.rp-intro-forget .rp-auth-intro-ico {
+  background: linear-gradient(135deg, #7c3aed, #d97706);
+}
+
+.rp-forgot-link {
+  font-size: 12px;
+  font-weight: 700;
+  color: #7c3aed;
+  text-decoration: none;
+  transition: opacity 0.16s ease;
+}
+.rp-forgot-link:hover {
+  text-decoration: underline;
+  opacity: 0.85;
+}
+
+.rp-auth-cta-login {
+  background: linear-gradient(135deg, #2563eb 0%, #4f46e5 100%) !important;
+  border: none !important;
+  min-height: 44px;
+  font-size: 14px !important;
+  font-weight: 800 !important;
+  border-radius: 12px !important;
+  box-shadow: 0 10px 24px rgba(37, 99, 235, 0.28) !important;
+}
+
+.rp-auth-cta-signup {
+  background: linear-gradient(135deg, #059669 0%, #0284c7 100%) !important;
+  border: none !important;
+  min-height: 44px;
+  font-size: 14px !important;
+  font-weight: 800 !important;
+  border-radius: 12px !important;
+  box-shadow: 0 10px 24px rgba(5, 150, 105, 0.28) !important;
+}
+
+.rp-auth-cta-forget {
+  background: linear-gradient(135deg, #7c3aed 0%, #d97706 100%) !important;
+  border: none !important;
+  min-height: 44px;
+  font-size: 14px !important;
+  font-weight: 800 !important;
+  border-radius: 12px !important;
+  box-shadow: 0 10px 24px rgba(124, 58, 237, 0.26) !important;
+}
+
+/* 3. Generous Site-Wide Breathing Room, Spacing & Smooth Motion (Items #22 & #23) */
+#app-viewport {
+  padding: clamp(16px, 2.2vw, 28px) clamp(14px, 2.4vw, 32px) clamp(28px, 3.5vw, 48px) !important;
+}
+
+.app-view {
+  animation: rpViewFadeSlide 0.22s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.app-view > .card,
+.app-view .card {
+  padding: clamp(18px, 2vw, 26px);
+  margin-bottom: 22px;
+  border-radius: 16px;
+  transition: transform 0.18s cubic-bezier(0.16, 1, 0.3, 1), box-shadow 0.2s ease, border-color 0.2s ease;
+}
+
+.grid-cards {
+  gap: clamp(14px, 1.8vw, 22px) !important;
+}
+
+.form-group {
+  margin-bottom: 16px !important;
+}
+
+.form-control,
+input[type="text"],
+input[type="email"],
+input[type="password"],
+input[type="tel"],
+input[type="number"],
+input[type="url"],
+select.form-control {
+  min-height: 42px;
+  transition: border-color 0.16s ease, box-shadow 0.16s ease, background-color 0.16s ease;
+}
+
+.btn {
+  transition: transform 0.15s cubic-bezier(0.16, 1, 0.3, 1), box-shadow 0.18s ease, filter 0.16s ease, background-color 0.16s ease !important;
+}
+
+.btn:active:not(:disabled) {
+  transform: scale(0.98);
+}
+
+.stat-card.rp-stat-clickable {
+  padding: 18px 20px !important;
+  border-radius: 15px !important;
+  transition: transform 0.18s cubic-bezier(0.16, 1, 0.3, 1), box-shadow 0.2s ease, border-color 0.2s ease !important;
+}
+
+.stat-card.rp-stat-clickable:hover {
+  transform: translateY(-3px);
+  box-shadow: 0 14px 30px -12px rgba(37, 99, 235, 0.24);
+  border-color: rgba(37, 99, 235, 0.38);
+}
+
+/* 4. Mobile Date & Month Inputs Never Render Blank (Item #19) */
+input[type="date"],
+input[type="month"],
+input[type="datetime-local"] {
+  position: relative;
+  min-height: 42px !important;
+  min-width: 148px;
+  padding: 8px 34px 8px 12px !important;
+  font-family: 'Plus Jakarta Sans', sans-serif !important;
+  font-size: 13px !important;
+  font-weight: 700 !important;
+  color: var(--secondary, #0f172a) !important;
+  background-color: var(--surface, #ffffff) !important;
+  border: 1.5px solid var(--border, #cbd5e1) !important;
+  border-radius: 10px !important;
+  color-scheme: light;
+  -webkit-appearance: none;
+  appearance: auto;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%232563eb' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='3' y='4' width='18' height='18' rx='2'/%3E%3Cline x1='16' y1='2' x2='16' y2='6'/%3E%3Cline x1='8' y1='2' x2='8' y2='6'/%3E%3Cline x1='3' y1='10' x2='21' y2='10'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 10px center;
+  background-size: 16px 16px;
+}
+
+[data-theme="dark"] input[type="date"],
+[data-theme="dark"] input[type="month"],
+[data-theme="dark"] input[type="datetime-local"],
+body.dark-mode input[type="date"],
+body.dark-mode input[type="month"],
+body.dark-mode input[type="datetime-local"] {
+  color: #f8fafc !important;
+  background-color: #0f172a !important;
+  border-color: #334155 !important;
+  color-scheme: dark;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%2338bdf8' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='3' y='4' width='18' height='18' rx='2'/%3E%3Cline x1='16' y1='2' x2='16' y2='6'/%3E%3Cline x1='8' y1='2' x2='8' y2='6'/%3E%3Cline x1='3' y1='10' x2='21' y2='10'/%3E%3C/svg%3E");
+}
+
+input[type="date"]::-webkit-calendar-picker-indicator,
+input[type="month"]::-webkit-calendar-picker-indicator,
+input[type="datetime-local"]::-webkit-calendar-picker-indicator {
+  opacity: 0;
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  cursor: pointer;
+}
+
+input[type="date"].rp-date-is-empty::before,
+input[type="month"].rp-date-is-empty::before,
+input[type="datetime-local"].rp-date-is-empty::before {
+  content: attr(data-date-placeholder);
+  color: var(--text-muted, #64748b);
+  font-weight: 600;
+  font-size: 12.5px;
+  pointer-events: none;
+  white-space: nowrap;
+  position: absolute;
+  left: 12px;
+  top: 50%;
+  transform: translateY(-50%);
+}
+
+input[type="date"].rp-date-is-empty::-webkit-datetime-edit,
+input[type="month"].rp-date-is-empty::-webkit-datetime-edit,
+input[type="datetime-local"].rp-date-is-empty::-webkit-datetime-edit {
+  color: transparent;
+}
+
+/* 5. CBT Text Size Scaling for BOTH Question & Answer Options (Item #15) */
+#cbt-question-text {
+  font-size: var(--mobile-test-font-size, 16px) !important;
+  line-height: 1.62;
+}
+
+#cbt-options-list,
+#cbt-options-list .cbt-option-item,
+#cbt-options-list label,
+#cbt-options-list .cbt-option-text,
+#cbt-options-list span {
+  font-size: var(--mobile-test-font-size, 15.5px) !important;
+  line-height: 1.5 !important;
+}
+
+#cbt-options-list .cbt-option-badge,
+#cbt-options-list .cbt-option-key {
+  font-size: max(12px, calc(var(--mobile-test-font-size, 15.5px) * 0.85)) !important;
+}
+
+/* 6. CBT Question Palette Candidate Portrait & Submit Footer (Items #16 & #17) */
+.rp-cbt-candidate-card {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: linear-gradient(135deg, rgba(37, 99, 235, 0.08), rgba(16, 185, 129, 0.06));
+  border: 1px solid rgba(37, 99, 235, 0.22);
+  margin-bottom: 10px;
+}
+
+.rp-cbt-candidate-photo {
+  width: 52px;
+  height: 52px;
+  border-radius: 12px;
+  object-fit: cover;
+  border: 2px solid #2563eb;
+  box-shadow: 0 4px 12px rgba(37, 99, 235, 0.22);
+  flex-shrink: 0;
+  background: #e2e8f0;
+}
+
+.rp-cbt-palette-submit-footer {
+  margin-top: auto;
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.rp-cbt-palette-submit-btn {
+  width: 100%;
+  min-height: 44px !important;
+  border-radius: 12px !important;
+  font-size: 13.5px !important;
+  font-weight: 800 !important;
+  background: linear-gradient(135deg, #059669 0%, #10b981 100%) !important;
+  border: none !important;
+  color: #ffffff !important;
+  box-shadow: 0 8px 20px rgba(5, 150, 105, 0.3) !important;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+}
+
+/* 7. Anti-Autocorrect / Zero Spellcheck Visual Guard on Exam Inputs (Item #2) */
+.rp-exam-no-assist,
+#test-user-input,
+#audio-transcription-box,
+#transcribe-input,
+#learning-typing-input,
+#typing-test-input {
+  -webkit-text-decoration-skip: none;
+  text-decoration: none !important;
+  spellcheck: false;
+}
+
+/* 8. Attractive Executive Detailed Scorecard Styles (Item #18) */
+.rp-sc-studio-hero {
+  position: relative;
+  overflow: hidden;
+  border-radius: 18px;
+  padding: 22px 24px;
+  background: linear-gradient(135deg, #0f172a 0%, #1e3a8a 48%, #0f766e 100%);
+  color: #ffffff;
+  margin-bottom: 18px;
+  box-shadow: 0 18px 40px -16px rgba(15, 23, 42, 0.45);
+}
+
+.rp-sc-studio-hero-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  flex-wrap: wrap;
+  gap: 14px;
+}
+
+.rp-sc-studio-kicker {
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: #7dd3fc;
+  margin-bottom: 4px;
+}
+
+.rp-sc-studio-title {
+  margin: 0;
+  font-family: 'Bricolage Grotesque', 'Plus Jakarta Sans', sans-serif;
+  font-size: clamp(1.15rem, 2.2vw, 1.55rem);
+  font-weight: 800;
+  color: #ffffff;
+  line-height: 1.25;
+}
+
+.rp-sc-studio-meta {
+  margin-top: 6px;
+  font-size: 12px;
+  color: #cbd5e1;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+
+.rp-sc-verdict-chip {
+  padding: 8px 16px;
+  border-radius: 12px;
+  font-weight: 900;
+  font-size: 13px;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+}
+
+.rp-sc-kpi-row {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 12px;
+  margin-bottom: 18px;
+}
+
+.rp-sc-kpi-tile {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  padding: 16px 18px;
+  position: relative;
+  overflow: hidden;
+  box-shadow: 0 6px 18px -10px rgba(15, 23, 42, 0.14);
+}
+
+.rp-sc-kpi-tile::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 3.5px;
+  background: var(--sc-accent, #2563eb);
+}
+
+.rp-sc-kpi-label {
+  font-size: 11px;
+  font-weight: 800;
+  color: var(--text-muted);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.rp-sc-kpi-value {
+  font-family: 'JetBrains Mono', monospace;
+  font-variant-numeric: tabular-nums;
+  font-size: 26px;
+  font-weight: 800;
+  color: var(--sc-accent, var(--secondary));
+  margin-top: 4px;
+  line-height: 1.15;
+}
+
+.rp-sc-kpi-sub {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-muted);
+  margin-top: 4px;
+}
+
+.rp-sc-action-strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: center;
+  padding: 12px 16px;
+  background: var(--background);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  margin-bottom: 18px;
+}
+
+/* 9. Browser & Device Permissions Status Chips */
+.rp-perm-status-chip {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 10.5px;
+  font-weight: 800;
+  padding: 2px 8px;
+  border-radius: 6px;
+  letter-spacing: 0.02em;
+  border: 1px solid transparent;
+  white-space: nowrap;
+}
+.rp-perm-status-chip.is-granted {
+  background: rgba(16, 185, 129, 0.14);
+  color: #047857;
+  border-color: rgba(16, 185, 129, 0.35);
+}
+.rp-perm-status-chip.is-denied {
+  background: rgba(239, 68, 68, 0.12);
+  color: #b91c1c;
+  border-color: rgba(239, 68, 68, 0.32);
+}
+.rp-perm-status-chip.is-prompt {
+  background: rgba(245, 158, 11, 0.14);
+  color: #b45309;
+  border-color: rgba(245, 158, 11, 0.35);
+}
+.rp-perm-status-chip.is-muted {
+  background: var(--surface-subtle, #f1f5f9);
+  color: var(--text-muted, #64748b);
+  border-color: var(--border, #e2e8f0);
+}
+[data-theme="dark"] .rp-perm-status-chip.is-granted,
+body.dark-mode .rp-perm-status-chip.is-granted {
+  background: rgba(16, 185, 129, 0.22);
+  color: #6ee7b7;
+}
+[data-theme="dark"] .rp-perm-status-chip.is-denied,
+body.dark-mode .rp-perm-status-chip.is-denied {
+  background: rgba(239, 68, 68, 0.22);
+  color: #fca5a5;
+}
+[data-theme="dark"] .rp-perm-status-chip.is-prompt,
+body.dark-mode .rp-perm-status-chip.is-prompt {
+  background: rgba(245, 158, 11, 0.22);
+  color: #fcd34d;
+}
+
+/* 10. Reduced Motion Compliance */
+@media (prefers-reduced-motion: reduce) {
+  .rp-orbit-ring,
+  .rp-studio-loader-bar-fill,
+  .rp-auth-orb,
+  .app-view,
+  .rp-auth-animated-form,
+  .rp-studio-loader-card {
+    animation: none !important;
+    transition: none !important;
+  }
+}
+
+
+
 

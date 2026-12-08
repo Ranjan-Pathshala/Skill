@@ -2523,25 +2523,30 @@ function _loadSavedPyramidConfig() {
             const raw = localStorage.getItem('rp_pyramid_config_v1');
             if (raw) {
                 const parsed = JSON.parse(raw);
+                const dir = ['up', 'down', 'pyramid'].includes(parsed.direction) ? parsed.direction : 'up';
                 return {
-                    maxWpm: Math.max(50, Math.min(250, parseInt(parsed.maxWpm, 10) || 120)),
+                    direction: dir,
+                    targetWpm: Math.max(35, Math.min(250, parseInt(parsed.targetWpm || parsed.maxWpm, 10) || 120)),
+                    maxWpm: Math.max(35, Math.min(250, parseInt(parsed.targetWpm || parsed.maxWpm, 10) || 120)),
                     stepIntervalSec: Math.max(10, Math.min(600, parseInt(parsed.stepIntervalSec, 10) || 60)),
                     stepIncrementWpm: Math.max(2, Math.min(50, parseInt(parsed.stepIncrementWpm, 10) || 10))
                 };
             }
         } catch (_e) {}
-        return { maxWpm: 120, stepIntervalSec: 60, stepIncrementWpm: 10 };
+        return { direction: 'up', targetWpm: 120, maxWpm: 120, stepIntervalSec: 60, stepIncrementWpm: 10 };
     }
 
 const _initPyrCfg = _loadSavedPyramidConfig();
 
 window.__pyramidDrillState = {
         active: false,
+        direction: _initPyrCfg.direction,
         stepIndex: 0,
         elapsedPlaySec: 0,
         lastTickPerfMs: 0,
         stepIntervalSec: _initPyrCfg.stepIntervalSec,
         stepIncrementWpm: _initPyrCfg.stepIncrementWpm,
+        targetWpm: _initPyrCfg.targetWpm,
         maxWpm: _initPyrCfg.maxWpm,
         baseWpm: 80,
         wpmSteps: [80, 90, 100, 110, 120],
@@ -2549,49 +2554,87 @@ window.__pyramidDrillState = {
         labels: ['80 WPM (1/5)', '90 WPM (2/5)', '100 WPM (3/5)', '110 WPM (4/5)', '120 WPM (5/5)']
     };
 
-function _buildPyramidWpmLadder(startWpm, maxWpm, stepInc) {
-        const s = Math.max(40, Math.min(220, parseInt(startWpm, 10) || 80));
+function _buildPyramidWpmLadder(startWpm, targetWpm, stepInc, direction = 'up') {
+        const s = Math.max(35, Math.min(220, parseInt(startWpm, 10) || 80));
         const inc = Math.max(2, Math.min(50, parseInt(stepInc, 10) || 10));
-        const target = Math.max(s + inc, Math.min(250, parseInt(maxWpm, 10) || (s + 30)));
-        const steps = [s];
-        let cur = s;
-        while (cur < target && steps.length < 25) {
-            cur = Math.min(target, cur + inc);
-            if (cur > steps[steps.length - 1]) steps.push(cur);
-            else break;
+        let target = Math.max(35, Math.min(250, parseInt(targetWpm, 10) || (direction === 'down' ? Math.max(35, s - 20) : Math.min(250, s + 30))));
+
+        // Automatically adjust target if user picked Increase/Decrease without moving target yet
+        if (direction === 'down' && target >= s) {
+            target = Math.max(35, s - Math.max(inc * 2, 20));
+        } else if (direction === 'up' && target <= s) {
+            target = Math.min(250, s + Math.max(inc * 2, 20));
+        } else if (direction === 'pyramid' && target === s) {
+            target = Math.min(250, s + Math.max(inc * 2, 20));
         }
-        return steps;
+
+        const goingDown = direction === 'down' || (direction === 'pyramid' && target < s);
+        const leg = [s];
+        let cur = s;
+        while (leg.length < 20) {
+            if (goingDown) {
+                if (cur <= target) break;
+                cur = Math.max(target, cur - inc);
+                if (cur < leg[leg.length - 1]) leg.push(cur);
+                else break;
+            } else {
+                if (cur >= target) break;
+                cur = Math.min(target, cur + inc);
+                if (cur > leg[leg.length - 1]) leg.push(cur);
+                else break;
+            }
+        }
+        if (direction === 'pyramid' && leg.length > 1) {
+            const descent = leg.slice(0, -1).reverse();
+            return [...leg, ...descent];
+        }
+        return leg;
     }
 
 window.updatePyramidConfigFromInputs = function() {
         const st = window.__pyramidDrillState;
+        const dirEl = document.getElementById('pyramid-direction-mode');
         const maxEl = document.getElementById('pyramid-target-max-wpm');
         const intEl = document.getElementById('pyramid-interval-sec');
         const incEl = document.getElementById('pyramid-step-wpm');
         const wpmSelect = document.getElementById('audio-tab-target-wpm-select');
-        const startWpm = Math.max(40, Math.min(220, parseInt(wpmSelect?.value || String(st.baseWpm || window.detectedSourceAudioBaseWpm || 80), 10) || 80));
+        const startWpm = Math.max(35, Math.min(220, parseInt(wpmSelect?.value || String(st.baseWpm || window.detectedSourceAudioBaseWpm || 80), 10) || 80));
 
-        const maxWpm = Math.max(startWpm + 2, Math.min(250, parseInt(maxEl?.value || String(st.maxWpm || 120), 10) || 120));
+        const direction = dirEl && ['up', 'down', 'pyramid'].includes(dirEl.value) ? dirEl.value : (st.direction || 'up');
+        let targetWpm = Math.max(35, Math.min(250, parseInt(maxEl?.value || String(st.targetWpm || 120), 10) || 120));
+        // If user switches to Decrease and target is still above startWpm, snap target below startWpm for immediate clarity
+        if (dirEl && st.direction !== direction) {
+            if (direction === 'down' && targetWpm >= startWpm) {
+                targetWpm = Math.max(35, startWpm - 20);
+                if (maxEl) maxEl.value = String(targetWpm);
+            } else if (direction === 'up' && targetWpm <= startWpm) {
+                targetWpm = Math.min(250, startWpm + 30);
+                if (maxEl) maxEl.value = String(targetWpm);
+            }
+        }
         const stepIntervalSec = Math.max(10, Math.min(600, parseInt(intEl?.value || String(st.stepIntervalSec || 60), 10) || 60));
         const stepIncrementWpm = Math.max(2, Math.min(50, parseInt(incEl?.value || String(st.stepIncrementWpm || 10), 10) || 10));
 
-        st.maxWpm = maxWpm;
+        st.direction = direction;
+        st.targetWpm = targetWpm;
+        st.maxWpm = targetWpm;
         st.stepIntervalSec = stepIntervalSec;
         st.stepIncrementWpm = stepIncrementWpm;
         try {
-            localStorage.setItem('rp_pyramid_config_v1', JSON.stringify({ maxWpm, stepIntervalSec, stepIncrementWpm }));
+            localStorage.setItem('rp_pyramid_config_v1', JSON.stringify({ direction, targetWpm, maxWpm: targetWpm, stepIntervalSec, stepIncrementWpm }));
         } catch (_e) {}
 
-        const ladder = _buildPyramidWpmLadder(st.active ? st.baseWpm : startWpm, maxWpm, stepIncrementWpm);
+        const ladder = _buildPyramidWpmLadder(st.active ? st.baseWpm : startWpm, targetWpm, stepIncrementWpm, direction);
         if (st.active) {
             st.wpmSteps = ladder;
             st.steps = ladder.map(w => Number((w / (st.baseWpm || startWpm)).toFixed(4)));
             st.labels = ladder.map((w, idx) => `${w} WPM (${idx + 1}/${ladder.length})`);
             st.stepIndex = Math.min(st.stepIndex, ladder.length - 1);
         }
+        const signStr = direction === 'down' ? `-${stepIncrementWpm}` : (direction === 'pyramid' ? `±${stepIncrementWpm}` : `+${stepIncrementWpm}`);
         const previewEl = document.getElementById('pyramid-ladder-preview-text');
         if (previewEl) {
-            previewEl.textContent = `${ladder.join(' → ')} WPM (+${stepIncrementWpm} every ${stepIntervalSec}s)`;
+            previewEl.textContent = `${ladder.join(' → ')} WPM (${signStr} every ${stepIntervalSec}s)`;
         }
     };
 
@@ -2618,46 +2661,6 @@ window.rewindAudioDictationByPedal = function(seconds) {
         }
     };
 
-window.setAudioAbLoopPoint = function(point) {
-        const audio = getActiveDictationAudioElement();
-        if (!audio) return;
-        const cur = Number(audio.currentTime || 0);
-        if (point === 'A') {
-            window.__audioAbLoop.a = cur;
-            const lbl = document.getElementById('audio-ab-label-a');
-            if (lbl) lbl.textContent = formatSecMMSS(cur);
-        } else {
-            window.__audioAbLoop.b = Math.max((window.__audioAbLoop.a || 0) + 2, cur);
-            window.__audioAbLoop.active = true;
-            const lbl = document.getElementById('audio-ab-label-b');
-            if (lbl) lbl.textContent = formatSecMMSS(window.__audioAbLoop.b);
-            document.getElementById('audio-ab-clear-btn')?.classList.remove('hidden');
-        }
-    };
-
-window.triggerQuick10SecAudioLoop = function() {
-        const audio = getActiveDictationAudioElement();
-        if (!audio) return;
-        const start = Math.max(0, (audio.currentTime || 0) - 2);
-        const end = start + 10;
-        window.__audioAbLoop = { a: start, b: end, active: true };
-        const lblA = document.getElementById('audio-ab-label-a');
-        const lblB = document.getElementById('audio-ab-label-b');
-        if (lblA) lblA.textContent = formatSecMMSS(start);
-        if (lblB) lblB.textContent = formatSecMMSS(end);
-        document.getElementById('audio-ab-clear-btn')?.classList.remove('hidden');
-        if (typeof showToast === 'function') showToast(`Looping 10s segment (${formatSecMMSS(start)} – ${formatSecMMSS(end)})`, 'info');
-    };
-
-window.clearAudioAbLoop = function() {
-        window.__audioAbLoop = { a: null, b: null, active: false };
-        const lblA = document.getElementById('audio-ab-label-a');
-        const lblB = document.getElementById('audio-ab-label-b');
-        if (lblA) lblA.textContent = '--:--';
-        if (lblB) lblB.textContent = '--:--';
-        document.getElementById('audio-ab-clear-btn')?.classList.add('hidden');
-    };
-
 window.togglePyramidSpeedRampMode = function() {
         const st = window.__pyramidDrillState;
         if (typeof window.updatePyramidConfigFromInputs === 'function') {
@@ -2671,36 +2674,41 @@ window.togglePyramidSpeedRampMode = function() {
         const btn = document.getElementById('pyramid-drill-toggle-btn');
         const audio = getActiveDictationAudioElement();
         const wpmSelect = document.getElementById('audio-tab-target-wpm-select');
-        const startWpm = Math.max(40, Math.min(220, parseInt(wpmSelect?.value || String(window.detectedSourceAudioBaseWpm || 80), 10) || 80));
+        const startWpm = Math.max(35, Math.min(220, parseInt(wpmSelect?.value || String(window.detectedSourceAudioBaseWpm || 80), 10) || 80));
 
         if (st.active) {
             st.baseWpm = startWpm;
-            const targetMax = Math.max(startWpm + (st.stepIncrementWpm || 10), Number(st.maxWpm || (startWpm + 30)));
+            const direction = st.direction || 'up';
+            const targetWpm = Math.max(35, Math.min(250, Number(st.targetWpm || st.maxWpm || (direction === 'down' ? startWpm - 20 : startWpm + 30))));
             const stepInc = Math.max(2, Math.min(50, Number(st.stepIncrementWpm || 10)));
             const intervalSec = Math.max(10, Math.min(600, Number(st.stepIntervalSec || 60)));
-            st.maxWpm = targetMax;
+            st.targetWpm = targetWpm;
+            st.maxWpm = targetWpm;
             st.stepIncrementWpm = stepInc;
             st.stepIntervalSec = intervalSec;
-            st.wpmSteps = _buildPyramidWpmLadder(startWpm, targetMax, stepInc);
+            st.wpmSteps = _buildPyramidWpmLadder(startWpm, targetWpm, stepInc, direction);
             st.steps = st.wpmSteps.map(w => Number((w / startWpm).toFixed(4)));
             st.labels = st.wpmSteps.map((w, idx) => `${w} WPM (${idx + 1}/${st.wpmSteps.length})`);
 
+            const signStr = direction === 'down' ? `-${stepInc}` : (direction === 'pyramid' ? `±${stepInc}` : `+${stepInc}`);
             const previewEl = document.getElementById('pyramid-ladder-preview-text');
             if (previewEl) {
-                previewEl.textContent = `${st.wpmSteps.join(' → ')} WPM (+${stepInc} every ${intervalSec}s)`;
+                previewEl.textContent = `${st.wpmSteps.join(' → ')} WPM (${signStr} every ${intervalSec}s)`;
             }
             if (typeof window.setSyncedTargetWpmPace === 'function') {
                 window.setSyncedTargetWpmPace(st.wpmSteps[0]);
             } else if (audio) {
                 audio.playbackRate = st.steps[0];
             }
-            if (lbl) lbl.textContent = `${st.wpmSteps[0]} WPM (1/${st.wpmSteps.length} · +${stepInc} in ${intervalSec}s)`;
+            const firstDelta = st.wpmSteps.length > 1 ? (st.wpmSteps[1] - st.wpmSteps[0]) : 0;
+            const firstDeltaStr = firstDelta >= 0 ? `+${firstDelta}` : `${firstDelta}`;
+            if (lbl) lbl.textContent = `${st.wpmSteps[0]} WPM (1/${st.wpmSteps.length} · ${firstDeltaStr} in ${intervalSec}s)`;
             if (btn) {
                 btn.classList.remove('btn-secondary');
                 btn.classList.add('btn-primary');
             }
             if (typeof showToast === 'function') {
-                showToast(`Pyramid Speed-Ramp ON: ${st.wpmSteps.join(' → ')} WPM (+${stepInc} WPM every ${intervalSec}s)!`, 'success');
+                showToast(`Pyramid Speed-Ramp ON: ${st.wpmSteps.join(' → ')} WPM (${signStr} WPM every ${intervalSec}s)!`, 'success');
             }
         } else {
             if (typeof window.setSyncedTargetWpmPace === 'function') {

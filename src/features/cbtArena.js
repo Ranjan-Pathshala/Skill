@@ -902,9 +902,35 @@ export async function startCbtMockTest(testId, overrideLiveMinutes = null, _skip
         examSec.classList.add('cbt-fullscreen-active');
       }
       window.toggleCbtFullScreen = function() {
-        if (document.fullscreenElement && document.exitFullscreen) {
+        if (typeof window.togglePortalFullscreen === 'function') {
+          window.togglePortalFullscreen();
+        } else if (document.fullscreenElement && document.exitFullscreen) {
           document.exitFullscreen().catch(() => {});
+        } else if (document.documentElement && document.documentElement.requestFullscreen) {
+          document.documentElement.requestFullscreen().catch(() => {});
         }
+      };
+      window.applyCbtCrashRecoveryDraft = function(savedAnswers = {}, savedIdx = 0, savedTimeSec = 0) {
+        try {
+          if (savedAnswers && typeof savedAnswers === 'object') {
+            Object.keys(savedAnswers).forEach((k) => {
+              const idx = Number(k);
+              if (!isNaN(idx)) {
+                cbtUserResponses[idx] = savedAnswers[k];
+                cbtQuestionStatus[idx] = 'answered';
+              }
+            });
+          }
+          if (typeof savedIdx === 'number' && portalState.activeCbtTest && savedIdx >= 0 && savedIdx < portalState.activeCbtTest.questions.length) {
+            activeCbtQIndex = savedIdx;
+          }
+          if (savedTimeSec > 10 && typeof cbtTotalSecondsLeft === 'number') {
+            cbtTotalSecondsLeft = Math.min(cbtTotalSecondsLeft, savedTimeSec);
+          }
+          syncGlobalCbtWindowState();
+          if (typeof renderCbtQuestion === 'function') renderCbtQuestion();
+          if (typeof renderCbtPalette === 'function') renderCbtPalette();
+        } catch (_e) {}
       };
       window.toggleCbtHeaderToolsBar = function(forceShow) {
         const drawer = document.getElementById('cbt-header-tools-drawer');
@@ -947,11 +973,32 @@ export async function startCbtMockTest(testId, overrideLiveMinutes = null, _skip
       if (typeof window.enterImmersiveFullscreenLock === 'function') {
         window.enterImmersiveFullscreenLock('cbt-exam');
       }
+      if (typeof window.pushActiveExamHistoryGuard === 'function') {
+        window.pushActiveExamHistoryGuard();
+      }
       const cbtToastEl = document.getElementById('center-toast');
       if (cbtToastEl) cbtToastEl.style.display = 'none';
       window.scrollTo(0, 0);
       if (titleEl) titleEl.innerText = found.title || 'Active CBT Examination';
       if (candEl && portalState.currentUser) candEl.innerText = portalState.currentUser.name || 'Candidate';
+      const candMetaEl = document.getElementById('cbt-candidate-meta');
+      if (candMetaEl && portalState.currentUser) {
+        const uBatch = portalState.currentUser.batch || portalState.currentUser.Batch || '';
+        const uId = portalState.currentUser.userId || portalState.currentUser.UserID || '';
+        candMetaEl.innerText = [uId, uBatch].filter(Boolean).join(' · ') || 'RP Skill CBT Examinee';
+      }
+      const candImgEl = document.getElementById('cbt-candidate-avatar-img');
+      if (candImgEl) {
+        const sampleAvatar = './src/assets/images/cbt_sample_candidate_avatar_1796717305800.jpg';
+        const userPhoto = String(
+          portalState.currentUser?.photoUrl ||
+          portalState.currentUser?.PhotoUrl ||
+          portalState.currentUser?.avatar ||
+          portalState.currentUser?.preferences?.profilePhoto ||
+          ''
+        ).trim();
+        candImgEl.src = userPhoto ? (typeof getUniversalUrl === 'function' ? getUniversalUrl(userPhoto, 'image') : userPhoto) : sampleAvatar;
+      }
 
       logPortalAction('START_CBT_EXAM', `Started CBT Exam: ${found.title} (${found.id})`);
 
@@ -1196,14 +1243,17 @@ export function renderCbtQuestion() {
       const selectedOpt = cbtUserResponses[activeCbtQIndex];
 
       const optContainer = document.getElementById('cbt-options-list') || document.getElementById('cbt-options-container');
+      const activeCbtFontSize = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--mobile-test-font-size') || '16') || 16;
+      if (qTextEl) qTextEl.style.setProperty('font-size', activeCbtFontSize + 'px', 'important');
       if (optContainer) {
+        optContainer.style.setProperty('font-size', activeCbtFontSize + 'px', 'important');
         optContainer.innerHTML = options.map((optText, optIdx) => {
           const isChecked = selectedOpt === optIdx;
           const safeOptText = escapeHtml(String(optText ?? ''));
           return `
-            <label onclick="selectCbtOption(${optIdx})" style="display: flex; align-items: center; gap: 10px; padding: 9px 12px; border-radius: 9px; border: 1.5px solid ${isChecked ? 'var(--primary)' : 'var(--border)'}; background: ${isChecked ? 'rgba(79,70,229,0.08)' : 'var(--background)'}; cursor: pointer; font-weight: ${isChecked ? '700' : '500'}; font-size: 14px; line-height: 1.45; transition: all 0.15s;">
-              <input type="radio" name="cbt_opt" ${isChecked ? 'checked' : ''} style="width: 16px; height: 16px; flex-shrink: 0; pointer-events: none;">
-              <span><strong>(${String.fromCharCode(65 + optIdx)})</strong> ${safeOptText}</span>
+            <label class="cbt-option-label" onclick="selectCbtOption(${optIdx})" style="display: flex; align-items: center; gap: 10px; padding: 10px 14px; border-radius: 10px; border: 1.5px solid ${isChecked ? 'var(--primary)' : 'var(--border)'}; background: ${isChecked ? 'rgba(79,70,229,0.08)' : 'var(--background)'}; cursor: pointer; font-weight: ${isChecked ? '700' : '500'}; font-size: ${activeCbtFontSize}px; line-height: 1.5; transition: all 0.15s;">
+              <input type="radio" name="cbt_opt" ${isChecked ? 'checked' : ''} style="width: 17px; height: 17px; flex-shrink: 0; pointer-events: none;">
+              <span class="cbt-option-text" style="font-size: ${activeCbtFontSize}px;"><strong>(${String.fromCharCode(65 + optIdx)})</strong> ${safeOptText}</span>
             </label>
           `;
         }).join('');
@@ -1591,7 +1641,12 @@ export function submitCbtExam() {
       if (typeof window.showTestSubmissionProgressOverlay === 'function') {
         window.showTestSubmissionProgressOverlay('Saving CBT Scorecard...', 80, 'Recording your performance & updating review logbook...');
       }
-      apiCall('saveTestHistory', cbtHistoryRecord, true).then(res => {
+      apiCall('saveTestHistory', {
+        ...cbtHistoryRecord,
+        userEmail: (portalState.currentUser && portalState.currentUser.email) ? String(portalState.currentUser.email).trim() : '',
+        batch: cbtHistoryRecord.batch || (portalState.currentUser ? (portalState.currentUser.batch || '') : ''),
+        sendResultPdf: true
+      }, true).then(res => {
         if (res && res.isNewHighScore && typeof pushAdminRealtimeNotification === 'function') {
           pushAdminRealtimeNotification({
             type: 'HIGH_SCORE',
@@ -1624,11 +1679,18 @@ export function submitCbtExam() {
 }
 
 export function confirmAndExitCbtExam() {
-      exitCbtExam();
+      if (window.isCbtExamActive && typeof window.promptSaveOrStayBeforeExamExit === 'function') {
+        window.promptSaveOrStayBeforeExamExit(() => {
+          exitCbtExam(true);
+          showToast('Draft saved! Exited CBT Exam — click "Resume Test Now" anytime to continue.');
+        }, 'Your CBT answers and remaining time are saved as a draft. You can resume right from your current question.');
+        return;
+      }
+      exitCbtExam(true);
       showToast('Exited CBT Exam — returned to CBT Exam Catalog.');
     }
 
-export function exitCbtExam() {
+export function exitCbtExam(preserveDraft = false) {
       try {
         if (portalState.cbtTimerInterval) {
           clearInterval(portalState.cbtTimerInterval);
@@ -1636,7 +1698,7 @@ export function exitCbtExam() {
         }
         if (typeof window.stopExamHallSynth === 'function') window.stopExamHallSynth();
         if (typeof window.stopExamProctoringMonitor === 'function') window.stopExamProctoringMonitor();
-        if (typeof window.clearExamCrashRecoveryDraft === 'function') window.clearExamCrashRecoveryDraft('cbt');
+        if (!preserveDraft && typeof window.clearExamCrashRecoveryDraft === 'function') window.clearExamCrashRecoveryDraft('cbt');
 
         const instrOverlay = document.getElementById('rp-cbt-ssc-instructions-overlay');
         if (instrOverlay) instrOverlay.remove();

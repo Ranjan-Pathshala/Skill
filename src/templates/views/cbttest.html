@@ -140,8 +140,8 @@
 
             <!-- Spacious Scrollable Question Stem & Options Area -->
             <div class="cbt-question-scroll-body" style="flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding-right: 4px;">
-              <div id="cbt-question-text" style="font-size: 15.5px; font-weight: 600; line-height: 1.6; color: var(--text); margin-bottom: 12px; white-space: pre-wrap; word-break: break-word;"></div>
-              <div id="cbt-options-list" style="display: flex; flex-direction: column; gap: 7px; padding-bottom: 8px;"></div>
+              <div id="cbt-question-text" style="font-size: var(--mobile-test-font-size, 15.5px); font-weight: 600; line-height: 1.65; color: var(--text); margin-bottom: 14px; white-space: pre-wrap; word-break: break-word;"></div>
+              <div id="cbt-options-list" style="display: flex; flex-direction: column; gap: 9px; padding-bottom: 10px; font-size: var(--mobile-test-font-size, 15.5px);"></div>
             </div>
 
             <!-- Clean Responsive Bottom Question Action Bar -->
@@ -154,7 +154,6 @@
               <div class="rp-cbt-bar-primary">
                 <button type="button" class="btn btn-secondary btn-sm rp-cbt-btn-prev" onclick="cbtNavigatePrev()"><i class="fa-solid fa-chevron-left"></i> <span>Prev</span></button>
                 <button type="button" class="btn btn-primary btn-sm rp-cbt-btn-next" onclick="cbtSaveAndNext()"><span>Save &amp; Next</span> <i class="fa-solid fa-chevron-right"></i></button>
-                <button type="button" class="btn btn-success btn-sm rp-cbt-btn-submit" onclick="submitCbtExam()"><i class="fa-solid fa-paper-plane"></i> <span>Submit</span></button>
               </div>
             </div>
           </div>
@@ -162,10 +161,15 @@
           <!-- Collapsible Right Question Palette Drawer -->
           <div id="cbt-palette-aside" class="cbt-palette-aside">
             <div class="rp-cbt-palette-inner">
-              <div class="rp-cbt-palette-head">
-                <div style="display: flex; align-items: center; gap: 7px; min-width: 0; flex: 1;">
-                  <i class="fa-solid fa-user-check" style="color: var(--primary); flex-shrink: 0;"></i>
-                  <div id="cbt-candidate-name" style="font-weight: 800; font-size: 12.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">Candidate</div>
+              <div class="rp-cbt-candidate-card">
+                <img id="cbt-candidate-avatar-img"
+                     class="rp-cbt-candidate-photo"
+                     src="./src/assets/images/cbt_sample_candidate_avatar_1796717305800.jpg"
+                     alt="Candidate Portrait"
+                     onerror="this.onerror=null; this.src='./logo.png';" />
+                <div class="rp-cbt-candidate-info">
+                  <div id="cbt-candidate-name" class="rp-cbt-candidate-name">Candidate</div>
+                  <div id="cbt-candidate-meta" class="rp-cbt-candidate-meta">RP Skill CBT Examinee</div>
                 </div>
                 <button type="button" class="btn btn-secondary btn-sm" style="padding: 3px 9px; min-height: 26px; font-size: 11px; flex-shrink: 0;" onclick="window.toggleCbtPaletteDrawer(false)" title="Hide Palette">✕</button>
               </div>
@@ -180,6 +184,13 @@
 
               <div class="rp-cbt-palette-title">Question Palette</div>
               <div id="cbt-palette-grid" class="rp-cbt-palette-grid"></div>
+
+              <!-- Submit Test Button Inside Question Palette -->
+              <div class="rp-cbt-palette-submit-footer">
+                <button type="button" id="cbt-palette-submit-btn" class="rp-cbt-palette-submit-btn rp-cbt-btn-submit" onclick="submitCbtExam()">
+                  <i class="fa-solid fa-paper-plane"></i> <span>Submit Test</span>
+                </button>
+              </div>
             </div>
           </div>
         </div>

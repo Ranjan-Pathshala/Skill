@@ -5399,8 +5399,8 @@ export function openSuperadminPermissionsModal(userId, userName, role, status, p
       });
       const parsedPerms = parseAdminPermissionConfig(mergedRawPerms);
 
-      // 2. Populate all Admin Panel Subtabs
-      const allAdminTabs = ['analytics', 'batch-discussion', 'content', 'livetests', 'users', 'fees', 'attendance-matrix', 'outline-replies', 'logs', 'subtabs', 'evaluation', 'banner', 'leaderboard', 'feedback-admin', 'enterprise-ops'];
+      // 2. Populate all 14 Admin Panel Subtabs
+      const allAdminTabs = ['batch-discussion', 'content', 'livetests', 'users', 'fees', 'attendance-matrix', 'outline-replies', 'logs', 'subtabs', 'evaluation', 'banner', 'leaderboard', 'feedback-admin', 'enterprise-ops'];
       const adminList = parsedPerms.subtabs === 'ALL' ? allAdminTabs : parsedPerms.subtabs;
 
       const isAdminRole = roleLower === 'admin' || roleLower === 'superadmin';
@@ -6548,7 +6548,19 @@ export async function handleAdminMaterialUpload() {
           }
         }
       }
-      const mergedAudioTracksVal = Array.isArray(preservedMergedTracks) ? preservedMergedTracks : [];
+      const origSnap = (editIdSnapshot && window.__rpEditingOriginalMaterial && String(window.__rpEditingOriginalMaterial.ID || window.__rpEditingOriginalMaterial.id || '').trim() === editIdSnapshot)
+        ? window.__rpEditingOriginalMaterial
+        : null;
+      const safeClean = (v) => {
+        const s = String(v ?? '').trim();
+        return (!s || s === '-') ? '' : s;
+      };
+      const resolvedContentOrUrl = safeClean(rawContentVal) || (origSnap ? safeClean(origSnap.ContentOrUrl || origSnap.MasterPassage || origSnap.ReferenceText || origSnap.Passage) : '') || rawContentVal;
+      const resolvedThumbOrPassage = (type.toLowerCase() === 'audio')
+        ? (safeClean(audioPassage) || (origSnap ? safeClean(origSnap.ThumbnailUrl || origSnap.MasterPassage || origSnap.ReferenceText || origSnap.Passage) : '') || audioPassage)
+        : (safeClean(rawThumbInput) || (origSnap ? safeClean(origSnap.ThumbnailUrl) : '') || DEFAULT_LOGO_URL);
+      const resolvedLogoUrl = safeClean(logoUrl) || (origSnap ? safeClean(origSnap.LogoUrl) : '') || logoUrl;
+
       const payload = {
         id: editIdSnapshot || undefined,
         materialType: type,
@@ -6556,9 +6568,9 @@ export async function handleAdminMaterialUpload() {
         subtab: subtabVal,
         category: categoryVal,
         cbtEvalRuleKey: selectedCbtEvalRuleKey || undefined,
-        contentOrUrl: rawContentVal,
-        thumbnailUrl: (type.toLowerCase() === 'audio') ? audioPassage : (rawThumbInput || DEFAULT_LOGO_URL),
-        logoUrl: logoUrl,
+        contentOrUrl: resolvedContentOrUrl,
+        thumbnailUrl: resolvedThumbOrPassage,
+        logoUrl: resolvedLogoUrl,
         accessLevel: accessVal,
         targetBatch: targetBatchVal,
         timeLimit: timeLimitVal,
@@ -6702,12 +6714,34 @@ export function editMaterialItem(id) {
         ...(Array.isArray(portalState.materialsData) ? portalState.materialsData : []),
         ...(Array.isArray(portalState.globalData?.materials) ? portalState.globalData.materials : [])
       ];
-      const item = pools.find(m => String(m.ID || m.id || '').trim() === targetId);
-      if (!item) {
+      const matches = pools.filter(m => String(m.ID || m.id || '').trim() === targetId);
+      if (!matches.length) {
         showToast('Could not locate this material for editing. Refreshing catalog...');
         loadAdminData();
         return;
       }
+
+      // Merge all pool copies preferring the longest/non-empty value for every field so original master passages are NEVER missed!
+      const cleanVal = (v) => {
+        const s = String(v ?? '').trim();
+        return (!s || s === '-' || s === 'undefined' || s === 'null') ? '' : s;
+      };
+      const item = matches.reduce((acc, cur) => {
+        const merged = { ...acc };
+        for (const [k, v] of Object.entries(cur || {})) {
+          const curStr = cleanVal(v);
+          const prevStr = cleanVal(merged[k]);
+          if (Array.isArray(v) && v.length > (Array.isArray(merged[k]) ? merged[k].length : 0)) {
+            merged[k] = v;
+          } else if (curStr.length > prevStr.length) {
+            merged[k] = v;
+          } else if (merged[k] === undefined) {
+            merged[k] = v;
+          }
+        }
+        return merged;
+      }, {});
+      window.__rpEditingOriginalMaterial = { ...item };
 
       // Ensure the Upload / Edit Material Studio panel is visible when clicking Edit from Existing Materials Directory
       if (typeof window.switchAdminInnerSubtab === 'function') {
@@ -6723,12 +6757,26 @@ export function editMaterialItem(id) {
       }
       adjustAdminUploadForm();
 
+      let parsedMetaEarly = {};
+      try {
+        if (item.ExtraMetaJson && item.ExtraMetaJson !== '-') parsedMetaEarly = JSON.parse(String(item.ExtraMetaJson));
+      } catch (_e) {}
+
       const normalizedType = item.Type ? item.Type.toLowerCase().replace(/[-_\s]/g, '').trim() : '';
       const titleEl = document.getElementById('adm-upload-title');
       const urlEl = document.getElementById('adm-upload-url');
       if (titleEl) titleEl.value = item.Title || '';
       if (urlEl) {
-        let loadedContent = item.ContentOrUrl || '';
+        let loadedContent = cleanVal(item.ContentOrUrl)
+          || cleanVal(item.Content)
+          || cleanVal(item.Url)
+          || cleanVal(item.AudioUrl)
+          || cleanVal(item.MasterPassage)
+          || cleanVal(item.ReferenceText)
+          || cleanVal(item.Passage)
+          || cleanVal(parsedMetaEarly.contentOrUrl)
+          || cleanVal(parsedMetaEarly.masterPassage)
+          || '';
         if (normalizedType === 'cbttest' && Array.isArray(item.CbtQuestions) && item.CbtQuestions.length > 0 && (!loadedContent || String(loadedContent).startsWith('CBT_SHEET:'))) {
           loadedContent = JSON.stringify(item.CbtQuestions, null, 2);
         }
@@ -6748,9 +6796,43 @@ export function editMaterialItem(id) {
       }
 
       const isAudioType = normalizedType === 'audio';
-      if (document.getElementById('adm-upload-thumb')) document.getElementById('adm-upload-thumb').value = isAudioType ? '' : (item.ThumbnailUrl && item.ThumbnailUrl !== '-' ? item.ThumbnailUrl : '');
-      if (document.getElementById('adm-upload-audio-passage')) document.getElementById('adm-upload-audio-passage').value = isAudioType ? (item.ThumbnailUrl && item.ThumbnailUrl !== '-' ? item.ThumbnailUrl : '') : '';
-      if (document.getElementById('adm-upload-logo')) document.getElementById('adm-upload-logo').value = (item.LogoUrl && item.LogoUrl !== '-') ? item.LogoUrl : '';
+      const resolvedAudioPassage = cleanVal(item.ThumbnailUrl)
+        || cleanVal(item.MasterPassage)
+        || cleanVal(item.ReferenceText)
+        || cleanVal(item.Passage)
+        || cleanVal(item.AudioPassage)
+        || cleanVal(parsedMetaEarly.masterPassage)
+        || cleanVal(parsedMetaEarly.referenceText)
+        || '';
+      if (document.getElementById('adm-upload-thumb')) document.getElementById('adm-upload-thumb').value = isAudioType ? '' : (cleanVal(item.ThumbnailUrl) || '');
+      if (document.getElementById('adm-upload-audio-passage')) document.getElementById('adm-upload-audio-passage').value = isAudioType ? resolvedAudioPassage : '';
+      if (document.getElementById('adm-upload-logo')) document.getElementById('adm-upload-logo').value = cleanVal(item.LogoUrl) || '';
+
+      // If content or audio master passage is streamed/missing locally, hydrate full record directly from backend!
+      const needsStreamHydrate = (
+        !cleanVal(urlEl?.value) ||
+        String(urlEl?.value || '').startsWith('STREAM_REF:') ||
+        String(urlEl?.value || '').startsWith('CBT_SHEET:') ||
+        (isAudioType && !cleanVal(document.getElementById('adm-upload-audio-passage')?.value))
+      );
+      if (needsStreamHydrate && typeof apiCall === 'function') {
+        apiCall('getStreamRecord', { collection: 'materials', id: editingMaterialId }, true).then((sRes) => {
+          const rec = (sRes && (sRes.record || sRes.material || sRes.data)) || null;
+          if (!rec || editingMaterialId !== String(item.ID || item.id || targetId).trim()) return;
+          const freshContent = cleanVal(rec.ContentOrUrl || rec.MasterPassage || rec.ReferenceText || rec.Passage);
+          if (urlEl && freshContent && (!cleanVal(urlEl.value) || String(urlEl.value).startsWith('STREAM_REF:') || String(urlEl.value).startsWith('CBT_SHEET:'))) {
+            urlEl.value = freshContent;
+          }
+          if (isAudioType) {
+            const apEl = document.getElementById('adm-upload-audio-passage');
+            const freshPass = cleanVal(rec.ThumbnailUrl || rec.MasterPassage || rec.ReferenceText || rec.Passage);
+            if (apEl && freshPass && !cleanVal(apEl.value)) apEl.value = freshPass;
+          }
+          window.__rpEditingOriginalMaterial = { ...window.__rpEditingOriginalMaterial, ...rec };
+          if (typeof autoCalculateWordsAndStrokes === 'function') autoCalculateWordsAndStrokes();
+          if (isAudioType && typeof autoCalculateAudioWordsAndStrokes === 'function') autoCalculateAudioWordsAndStrokes();
+        }).catch(() => {});
+      }
 
       const subtabEl = document.getElementById('adm-upload-subtab');
       if (subtabEl) {

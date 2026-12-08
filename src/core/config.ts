@@ -52,6 +52,7 @@ export const ALL_STUDENT_PORTAL_TABS = [
   'cbt-revision',
   'batch-leaderboard',
   'attendance-matrix',
+  'planner-goals',
   'buy-plans',
   'test',
   'feedback',

@@ -246,56 +246,45 @@ test('Turn 3 invariants: single Submit/Pause/Exit controls, WPM surge pitch safe
   );
 });
 
-test('Turn 4 & 5 invariants: fullscreen mode removed everywhere, Words & Outlines and Admin Evaluation fullscreen buttons removed, and Top Repeated Mistakes 7d + all-time fallback', () => {
-  const wordsHtml = fs.readFileSync(path.join(ROOT, 'src/templates/views/words.html'), 'utf8');
+test('Portal upgrades: F11 native fullscreen, CBT candidate card & palette submit, dashboard/audio removals, full permissions, and Top Repeated Mistakes fallback', () => {
+  const communityJs = fs.readFileSync(path.join(ROOT, 'src/features/communityAndAnalytics.js'), 'utf8');
   assert.ok(
-    !wordsHtml.includes('btn-words-fullscreen-toggle'),
-    'words.html must not contain #btn-words-fullscreen-toggle Full Screen button',
-  );
-
-  const coreModalsHtml = fs.readFileSync(path.join(ROOT, 'src/templates/modals/core-modals.html'), 'utf8');
-  assert.ok(
-    !coreModalsHtml.includes('test-fullscreen-toggle-btn'),
-    'core-modals.html must not contain #test-fullscreen-toggle-btn Full Screen button',
+    communityJs.includes('rootEl.requestFullscreen') &&
+    communityJs.includes('window.requestPortalDevicePermissions'),
+    'communityAndAnalytics.js must support F11 native fullscreen and device permissions helper',
   );
 
   const cbtHtml = fs.readFileSync(path.join(ROOT, 'src/templates/views/cbttest.html'), 'utf8');
+  assert.ok(cbtHtml.includes('rp-cbt-candidate-card'), 'cbttest.html must display candidate avatar card inside palette');
+  assert.ok(cbtHtml.includes('rp-cbt-palette-submit-footer'), 'cbttest.html must place Submit Test button inside CBT palette');
+
+  const dashboardHtml = fs.readFileSync(path.join(ROOT, 'src/templates/views/dashboard.html'), 'utf8');
+  assert.ok(!dashboardHtml.includes('toppers-discipline-filter-select'), 'dashboard.html must not contain the All Streams topper filter dropdown');
+
+  const mediaJs = fs.readFileSync(path.join(ROOT, 'src/features/mediaAndDictation.js'), 'utf8');
+  assert.ok(!mediaJs.includes('step2-transcription-meta-banner'), 'mediaAndDictation.js must not render removed Step 2 transcription meta banner');
+  assert.ok(!mediaJs.includes('setStenoLoopPoint'), 'mediaAndDictation.js must not expose removed Loop A / Loop B controls');
+
+  const coreModalsHtml = fs.readFileSync(path.join(ROOT, 'src/templates/modals/core-modals.html'), 'utf8');
   assert.ok(
-    !cbtHtml.includes('cbt-fullscreen-toggle-btn'),
-    'cbttest.html must not contain #cbt-fullscreen-toggle-btn Full Screen button',
+    coreModalsHtml.includes('value="fees"') &&
+    coreModalsHtml.includes('value="planner-goals"') &&
+    coreModalsHtml.includes('value="buy-plans"'),
+    'core-modals.html must include complete Admin Subtab and Student Portal Tab permission checkboxes',
   );
 
-  const learningHtml = fs.readFileSync(path.join(ROOT, 'src/templates/views/learningtyping.html'), 'utf8');
-  assert.ok(
-    !learningHtml.includes('btn-learning-practice-fs'),
-    'learningtyping.html must not contain #btn-learning-practice-fs Full Screen button',
-  );
-
-  const dashJs = fs.readFileSync(path.join(ROOT, 'src/features/dashboardAndProfile.js'), 'utf8');
-  assert.ok(
-    !dashJs.includes("fsBtn.innerHTML = '⛶ Full Screen'"),
-    'dashboardAndProfile.js must not inject #rp-admin-eval-fs-btn into Admin Evaluation subtab bar',
-  );
-
-  const adminCss = fs.readFileSync(path.join(ROOT, 'src/styles/admin.css'), 'utf8');
-  assert.ok(
-    !adminCss.includes('.rp-eval-fullscreen-active'),
-    'admin.css must not contain .rp-eval-fullscreen-active fullscreen takeover rule',
-  );
-
-  const communityJs = fs.readFileSync(path.join(ROOT, 'src/features/communityAndAnalytics.js'), 'utf8');
-  assert.ok(
-    !communityJs.includes('root.requestFullscreen()'),
-    'communityAndAnalytics.js requestExamNativeFullscreen must never call root.requestFullscreen()',
-  );
+  const profileHtml = fs.readFileSync(path.join(ROOT, 'src/templates/views/profile.html'), 'utf8');
+  assert.ok(profileHtml.includes('requestPortalDevicePermissions'), 'profile.html must provide browser & device permissions controls');
 
   const backendCode = fs.readFileSync(path.join(ROOT, 'public/assets/aistudio/Code__15__00061d90.gs'), 'utf8');
   assert.ok(
     backendCode.includes('parseModernTimeMs') &&
     backendCode.includes('RP_WEEKLY_ERR_V1::') &&
     backendCode.includes("getSheetData('USER_CLOUD_STATE')") &&
-    backendCode.includes("getSheetData('TEST_HISTORY')"),
-    'Code__15__00061d90.gs must aggregate RP_WEEKLY_ERR_V1, USER_WEAK_VAULT, USER_CLOUD_STATE, and TEST_HISTORY in handleGetWeeklyErrorTrend',
+    backendCode.includes("getSheetData('TEST_HISTORY')") &&
+    backendCode.includes('sendScorecardPdf') &&
+    backendCode.includes('sendAccountLifecycleEmail'),
+    'Code__15__00061d90.gs must support weekly error trends, PDF scorecard delivery, and account lifecycle emails',
   );
 
   const weakJs = fs.readFileSync(path.join(ROOT, 'src/features/weakVaultAndPlanner.js'), 'utf8');

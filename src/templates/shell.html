@@ -8,10 +8,25 @@
 
   <div id="center-toast"></div>
 
-  <div id="global-loader" style="display: none;">
-    <div class="spinner"></div>
-    <span id="global-loader-text" style="font-weight: 600; font-size: 13px;">Working...</span>
-    <button type="button" id="global-loader-cancel-btn" onclick="if(typeof cancelGlobalLoaderAndRequests==='function') cancelGlobalLoaderAndRequests();" style="display: none; margin-top: 6px; padding: 6px 14px; border-radius: 8px; border: 1px solid rgba(255,255,255,0.45); background: rgba(15,23,42,0.85); color: #fff; font-size: 12px; font-weight: 700; cursor: pointer;">Cancel Request</button>
+  <div id="global-loader" class="rp-studio-loader-backdrop" role="status" aria-live="polite" style="display: none;">
+    <div class="rp-studio-loader-card">
+      <div class="rp-studio-loader-orbit" aria-hidden="true">
+        <span class="rp-orbit-ring rp-orbit-ring-1"></span>
+        <span class="rp-orbit-ring rp-orbit-ring-2"></span>
+        <span class="rp-orbit-ring rp-orbit-ring-3"></span>
+        <span class="rp-orbit-core"><i class="fa-solid fa-feather-pointed"></i></span>
+      </div>
+      <div class="rp-studio-loader-copy">
+        <span id="global-loader-text" class="rp-studio-loader-title">Preparing Your Workspace…</span>
+        <span id="global-loader-subtext" class="rp-studio-loader-sub">RP Skill &amp; Ranjan Pathshala Studio</span>
+      </div>
+      <div class="rp-studio-loader-bar" aria-hidden="true">
+        <span class="rp-studio-loader-bar-fill"></span>
+      </div>
+      <button type="button" id="global-loader-cancel-btn" class="rp-studio-loader-cancel" onclick="if(typeof cancelGlobalLoaderAndRequests==='function') cancelGlobalLoaderAndRequests();" style="display: none;">
+        <i class="fa-solid fa-xmark"></i> Cancel Request
+      </button>
+    </div>
   </div>
 
   <div id="announcement-banner" style="display: none;">

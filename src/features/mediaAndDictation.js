@@ -454,6 +454,9 @@ export function editScheduledLiveTest(id) {
         setSelectValueSafe(disappearEl, disVal, `${disVal} Mins After End`);
       }
 
+      // Snapshot original live test record so untouched passage/overrides are never lost
+      window.__rpEditingOriginalLiveTest = { ...item };
+
       // Reset stale override inputs from previous edits before loading baseline material/rule and customOverrides
       ['live-test-custom-speed-wpm', 'live-test-custom-reading-time', 'live-test-custom-word-from', 'live-test-custom-word-to', 'live-test-custom-pitman-image-url', 'live-test-custom-passage'].forEach((idToClear) => {
         const el = document.getElementById(idToClear);
@@ -481,8 +484,8 @@ export function editScheduledLiveTest(id) {
         readingTimeMinutes: pickVal(rawOv.readingTimeMinutes, item.readingTimeMinutes, item.ReadingTimeMins),
         wordFrom: pickVal(rawOv.wordFrom, item.wordFrom, item.WordFrom),
         wordTo: pickVal(rawOv.wordTo, item.wordTo, item.WordTo),
-        pitmanImageUrl: pickVal(rawOv.pitmanImageUrl, item.pitmanImageUrl, item.PitmanImageUrl),
-        passageText: pickVal(rawOv.passageText, item.passageText, item.CustomPassage)
+        pitmanImageUrl: pickVal(rawOv.pitmanImageUrl, item.pitmanImageUrl, item.PitmanImageUrl, item.thumbnailUrl, item.ThumbnailUrl),
+        passageText: pickVal(rawOv.passageText, rawOv.masterPassage, rawOv.referenceText, item.passageText, item.CustomPassage, item.masterPassage, item.MasterPassage, item.referenceText, item.ReferenceText, item.Passage)
       };
 
       if (typeof window.updateLiveTestUploadFieldsByType === 'function') window.updateLiveTestUploadFieldsByType();
@@ -504,6 +507,25 @@ export function editScheduledLiveTest(id) {
       if (ov.pitmanImageUrl) setVal('live-test-custom-pitman-image-url', ov.pitmanImageUrl);
       if (ov.passageText && String(ov.passageText).trim()) {
         setVal('live-test-custom-passage', ov.passageText);
+      }
+      // If passage is still empty after checking saved overrides + local materials, fetch full backing material record from server
+      const curPassVal = String(document.getElementById('live-test-custom-passage')?.value || '').trim();
+      if (!curPassVal && item.materialId && normCat !== 'cbttest' && typeof apiCall === 'function') {
+        apiCall('getStreamRecord', { collection: 'materials', id: String(item.materialId) }, true).then((sRes) => {
+          const rec = (sRes && (sRes.record || sRes.material || sRes.data)) || null;
+          if (!rec || String(document.getElementById('live-test-editing-id')?.value || '') !== String(item.id)) return;
+          const extractedFresh = _extractLiveMaterialDetails(rec, normCat);
+          const pEl = document.getElementById('live-test-custom-passage');
+          if (pEl && !String(pEl.value || '').trim() && extractedFresh.passage) {
+            pEl.value = extractedFresh.passage;
+            if (typeof window.updateLiveTestAdjustedPassagePreview === 'function') window.updateLiveTestAdjustedPassagePreview();
+          }
+          const imgEl = document.getElementById('live-test-custom-pitman-image-url');
+          if (imgEl && !String(imgEl.value || '').trim() && extractedFresh.pitmanImageUrl) {
+            imgEl.value = extractedFresh.pitmanImageUrl;
+            if (typeof window.updateLiveTestPitmanImagePreview === 'function') window.updateLiveTestPitmanImagePreview();
+          }
+        }).catch(() => {});
       }
       if (typeof window.updateLiveTestPitmanImagePreview === 'function') window.updateLiveTestPitmanImagePreview();
       if (typeof window.updateLiveTestAdjustedPassagePreview === 'function') window.updateLiveTestAdjustedPassagePreview();
@@ -614,10 +636,15 @@ window.loadSelectedMaterialAndRuleIntoLiveOverrides = function(forceOverwrite = 
           }
         }
       } else {
-        setIf('live-test-custom-passage', '');
-        setIf('live-test-custom-pitman-image-url', '');
+        const isEditingExistingLt = Boolean(String(document.getElementById('live-test-editing-id')?.value || '').trim());
+        if (!isEditingExistingLt) {
+          setIf('live-test-custom-passage', '');
+          setIf('live-test-custom-pitman-image-url', '');
+        }
         if (matSummaryEl) {
-          matSummaryEl.textContent = 'Select a material above to auto-load its details';
+          matSummaryEl.textContent = isEditingExistingLt
+            ? 'Loaded saved Live Test settings (existing passage preserved)'
+            : 'Select a material above to auto-load its details';
         }
       }
 
@@ -4276,7 +4303,11 @@ export function stopAllPortalAudioAndMediaPlayback() {
       } catch (e) {}
     }
 
-export function cancelStenoTest() {
+export function cancelStenoTest(forceSkipPrompt = false) {
+      if (!forceSkipPrompt && typeof window.isAnyActiveExamRunning === 'function' && window.isAnyActiveExamRunning() && typeof window.promptSaveOrStayBeforeExamExit === 'function') {
+        window.promptSaveOrStayBeforeExamExit(() => cancelStenoTest(true));
+        return;
+      }
       document.body.classList.remove('reading-time-fullscreen-lock');
       exitImmersiveFullscreenLock('active-test-modal');
       try {
@@ -7737,11 +7768,13 @@ export function openLearningStudioPracticeScreen() {
       }
       if (setupScreen) setupScreen.style.display = 'none';
       if (practiceScreen) {
-        practiceScreen.classList.remove('rp-practice-fs-on');
+        practiceScreen.classList.add('rp-practice-fs-on');
         practiceScreen.style.display = 'flex';
         practiceScreen.scrollTop = 0;
       }
-      document.body.classList.remove('rp-learning-practice-active');
+      document.body.classList.add('rp-learning-practice-active');
+      if (typeof enterImmersiveFullscreenLock === 'function') enterImmersiveFullscreenLock('learning-practice');
+      if (typeof window.pushActiveExamHistoryGuard === 'function') window.pushActiveExamHistoryGuard();
       renderLearningKeyboard();
       updateLearningStudioCompleteRules();
       const input = document.getElementById('learning-user-input');
@@ -7756,13 +7789,15 @@ export function openLearningStudioSetupScreen() {
         practiceScreen.style.display = 'none';
       }
       document.body.classList.remove('rp-learning-practice-active');
+      if (typeof exitImmersiveFullscreenLock === 'function') exitImmersiveFullscreenLock('learning-practice');
+      if (typeof window.exitExamNativeFullscreen === 'function') window.exitExamNativeFullscreen();
       if (setupScreen) setupScreen.style.display = 'flex';
     }
 
 export function toggleLearningPracticeFullscreen() {
-      const practiceScreen = document.getElementById('learning-studio-screen-practice');
-      if (practiceScreen) practiceScreen.classList.remove('rp-practice-fs-on');
-      document.body.classList.remove('rp-learning-practice-active');
+      if (typeof window.togglePortalFullscreen === 'function') {
+        window.togglePortalFullscreen();
+      }
     }
 
 export function applyCustomTextToLearningStudio() {
@@ -7909,6 +7944,7 @@ export function startAudioDictationTestById(id, overrideItemObj = null) {
       portalState.pendingAudioDictationItem = item;
       window.pendingPitmanDirectLaunch = false;
       window.lastOriginTabBeforeTest = 'audio';
+      if (typeof window.pushActiveExamHistoryGuard === 'function') window.pushActiveExamHistoryGuard();
       window.isCountUpTimerMode = false;
       portalState.currentExamName = `Audio Dictation: ${item.Title}`;
       portalState.currentReferenceText = (item.ThumbnailUrl && item.ThumbnailUrl !== '-' && !item.ThumbnailUrl.startsWith('http'))
@@ -8192,41 +8228,38 @@ export function startAudioDictationTestById(id, overrideItemObj = null) {
               </div>
             </div>
 
-            <!-- Advanced Acoustics, Pyramid Ramp & A-B Loop Controls (Always Visible) -->
-            <div id="rp-dictation-acoustics-loop-bar" style="display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; padding-top: 4px;">
-              <span style="font-size: 11.5px; font-weight: 800; color: var(--secondary); display: inline-flex; align-items: center; gap: 6px;">
-                <i class="fa-solid fa-sliders" style="color: var(--primary);"></i> Pyramid, Acoustics &amp; A-B Loop Settings
-              </span>
-              <div style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap;">
-                <button type="button" class="btn btn-sm btn-secondary" style="padding: 4px 9px; font-size: 11px;" onclick="setAudioAbLoopPoint('A')">Loop A: <span id="audio-ab-label-a" class="mono-num">--:--</span></button>
-                <button type="button" class="btn btn-sm btn-secondary" style="padding: 4px 9px; font-size: 11px;" onclick="setAudioAbLoopPoint('B')">Loop B: <span id="audio-ab-label-b" class="mono-num">--:--</span></button>
-                <button type="button" id="audio-ab-clear-btn" class="btn btn-sm btn-danger hidden" style="padding: 4px 9px; font-size: 10.5px;" onclick="clearAudioAbLoop()">Clear</button>
-              </div>
-            </div>
-
-            <div id="stenoshala-advanced-acoustics-drawer" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 12px; padding-top: 10px; border-top: 1px dashed var(--border);">
-              <!-- Pyramid Speed-Ramp Custom Config Card -->
+            <!-- Pyramid Speed Ramp & Acoustic Controls (Loop A / Loop B removed) -->
+            <div id="stenoshala-advanced-acoustics-drawer" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); gap: 12px; padding-top: 10px; border-top: 1px dashed var(--border);">
+              <!-- Pyramid Speed-Ramp Custom Config Card (Increase / Decrease / Pyramid) -->
               <div id="rp-pyramid-config-card" style="background: var(--background); border: 1px solid var(--border); border-radius: 10px; padding: 11px 12px; display: flex; flex-direction: column; gap: 8px;">
                 <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap;">
-                  <span style="font-size: 12px; font-weight: 800; color: var(--secondary);"><i class="fa-solid fa-arrow-trend-up" style="color: #7c3aed;"></i> Pyramid Speed Ramp</span>
+                  <span style="font-size: 12px; font-weight: 800; color: var(--secondary);"><i class="fa-solid fa-sliders" style="color: #7c3aed;"></i> Pyramid Speed Ramp (±WPM)</span>
                   <button type="button" id="pyramid-drill-toggle-btn" class="btn btn-sm btn-secondary" style="padding: 4px 10px; font-size: 11px; font-weight: 800;" onclick="togglePyramidSpeedRampMode()">Pyramid: <strong id="pyramid-drill-status-label">OFF</strong></button>
                 </div>
-                <div style="display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px;">
+                <div style="display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px;">
+                  <div>
+                    <label for="pyramid-direction-mode" style="display: block; font-size: 10px; font-weight: 700; color: var(--text-muted); margin-bottom: 2px;">Direction</label>
+                    <select id="pyramid-direction-mode" onchange="window.updatePyramidConfigFromInputs && window.updatePyramidConfigFromInputs()" style="width: 100%; margin: 0; padding: 4px 5px; font-size: 11.5px; font-weight: 800; min-height: 30px;">
+                      <option value="up" ${(window.__pyramidDrillState?.direction || 'up') === 'up' ? 'selected' : ''}>Increase ↑</option>
+                      <option value="down" ${window.__pyramidDrillState?.direction === 'down' ? 'selected' : ''}>Decrease ↓</option>
+                      <option value="pyramid" ${window.__pyramidDrillState?.direction === 'pyramid' ? 'selected' : ''}>Up &amp; Down ⇅</option>
+                    </select>
+                  </div>
                   <div>
                     <label for="pyramid-target-max-wpm" style="display: block; font-size: 10px; font-weight: 700; color: var(--text-muted); margin-bottom: 2px;">Target WPM</label>
-                    <input type="number" id="pyramid-target-max-wpm" min="50" max="250" step="5" value="${window.__pyramidDrillState?.maxWpm || 120}" oninput="window.updatePyramidConfigFromInputs && window.updatePyramidConfigFromInputs()" style="width: 100%; margin: 0; padding: 4px 6px; font-size: 12px; font-weight: 800; min-height: 30px;">
+                    <input type="number" id="pyramid-target-max-wpm" min="35" max="250" step="5" value="${window.__pyramidDrillState?.targetWpm || window.__pyramidDrillState?.maxWpm || 120}" oninput="window.updatePyramidConfigFromInputs && window.updatePyramidConfigFromInputs()" style="width: 100%; margin: 0; padding: 4px 6px; font-size: 12px; font-weight: 800; min-height: 30px;">
                   </div>
                   <div>
                     <label for="pyramid-interval-sec" style="display: block; font-size: 10px; font-weight: 700; color: var(--text-muted); margin-bottom: 2px;">Every (Sec)</label>
                     <input type="number" id="pyramid-interval-sec" min="10" max="600" step="5" value="${window.__pyramidDrillState?.stepIntervalSec || 60}" oninput="window.updatePyramidConfigFromInputs && window.updatePyramidConfigFromInputs()" style="width: 100%; margin: 0; padding: 4px 6px; font-size: 12px; font-weight: 800; min-height: 30px;">
                   </div>
                   <div>
-                    <label for="pyramid-step-wpm" style="display: block; font-size: 10px; font-weight: 700; color: var(--text-muted); margin-bottom: 2px;">Step (+WPM)</label>
+                    <label for="pyramid-step-wpm" style="display: block; font-size: 10px; font-weight: 700; color: var(--text-muted); margin-bottom: 2px;">Step (±WPM)</label>
                     <input type="number" id="pyramid-step-wpm" min="2" max="50" step="2" value="${window.__pyramidDrillState?.stepIncrementWpm || 10}" oninput="window.updatePyramidConfigFromInputs && window.updatePyramidConfigFromInputs()" style="width: 100%; margin: 0; padding: 4px 6px; font-size: 12px; font-weight: 800; min-height: 30px;">
                   </div>
                 </div>
                 <div id="pyramid-ladder-preview-text" class="mono-num" style="font-size: 10.5px; font-weight: 700; color: #7c3aed; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">
-                  ${(currentDictationWpm || 80)} → ${Math.max((currentDictationWpm || 80) + 10, window.__pyramidDrillState?.maxWpm || 120)} WPM (+${window.__pyramidDrillState?.stepIncrementWpm || 10} every ${window.__pyramidDrillState?.stepIntervalSec || 60}s)
+                  ${(currentDictationWpm || 80)} → ${window.__pyramidDrillState?.targetWpm || window.__pyramidDrillState?.maxWpm || 120} WPM (±${window.__pyramidDrillState?.stepIncrementWpm || 10} every ${window.__pyramidDrillState?.stepIntervalSec || 60}s)
                 </div>
               </div>
 
@@ -9319,31 +9352,24 @@ export function confirmExamAndStartTranscription(overrideRuleKey = '') {
         return;
       }
 
-      const refWordsTotal = countMasterPassageWords(window.fullMasterPassageText || portalState.currentReferenceText);
-      const bsRuleBadge = rules.backspaceMode === 'until_space'
-        ? 'UNTIL SPACEBAR ONLY'
-        : (rules.backspaceMode === 'limited' ? `LIMITED (${rules.backspaceLimit || 15})` : (rules.backspaceMode || 'on').toUpperCase());
-
-      // Compact Step 2 Transcription Desk: razor-slim 1-line header + full-screen typing area
+      // Clean Full-Height Step 2 Transcription Desk (Top rule/words/audio-room meta strip completely removed)
       const mainBody = document.getElementById('test-main-body-container');
       if (!mainBody) return;
       mainBody.innerHTML = `
         <div style="display: flex; flex-direction: column; gap: 6px; width: 100%; max-width: 1280px; margin: 0 auto; flex: 1; min-height: 0;">
-          <div id="step2-transcription-meta-banner" style="background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 5px 10px; display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: nowrap; flex-shrink: 0;">
-            <span style="font-size: 11.5px; font-weight: 700; color: var(--secondary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0;">
-              <i class="fa-solid fa-scale-balanced" style="color: var(--primary);"></i> ${ruleDisplay} · ${refWordsTotal}w${activeWordRangeBadgeHtml} · ${portalState.testDurationMinutes}m · BS: ${bsRuleBadge}
-            </span>
-            <button type="button" class="btn btn-secondary btn-sm" style="padding: 2px 8px; font-size: 11px; min-height: 24px; white-space: nowrap; flex-shrink: 0;" onclick="returnToAudioDictationRoom()">
-              <i class="fa-solid fa-arrow-left"></i> Audio Room
-            </button>
-          </div>
           <textarea id="test-user-input" 
-                    class="form-control" 
+                    class="form-control rp-exam-no-assist" 
                     spellcheck="false" 
                     autocorrect="off" 
-                    autocapitalize="off" 
-                    autocomplete="off" 
-                    style="width: 100%; flex: 1 1 0%; min-height: 160px; resize: none; font-family: 'Segoe UI', monospace; padding: 14px; border-radius: 10px; font-size: ${(rules.defaultTextSize || 16)}px; line-height: 1.7; background: var(--surface);" 
+                    autocapitalize="none" 
+                    autocomplete="off"
+                    writingsuggestions="false"
+                    translate="no"
+                    data-gramm="false"
+                    data-gramm_editor="false"
+                    data-enable-grammarly="false"
+                    inputmode="text"
+                    style="width: 100%; flex: 1 1 0%; min-height: 200px; resize: none; font-family: 'Segoe UI', monospace; padding: 16px; border-radius: 12px; font-size: ${(rules.defaultTextSize || 16)}px; line-height: 1.7; background: var(--surface);" 
                     placeholder="Start typing your shorthand transcription here (Auto-submits at 00:00)..." 
                     oninput="handleTestInput()" 
                     onkeydown="handleTestKeyDown(event)" 
@@ -9881,10 +9907,6 @@ export function openLiveBatchMeritListModal(liveTestId) {
 
 setInterval(() => {
         const audio = getActiveDictationAudioElement();
-        if (audio && window.__audioAbLoop.active && window.__audioAbLoop.b !== null && audio.currentTime >= window.__audioAbLoop.b) {
-            audio.currentTime = window.__audioAbLoop.a || 0;
-            audio.play().catch(() => {});
-        }
         const st = window.__pyramidDrillState;
         if (!st || !st.active) return;
 
@@ -9905,7 +9927,6 @@ setInterval(() => {
         }
 
         const stepIntervalSec = Math.max(10, Number(st.stepIntervalSec || 60));
-        const stepInc = Math.max(2, Number(st.stepIncrementWpm || 10));
         const wpmSteps = Array.isArray(st.wpmSteps) && st.wpmSteps.length > 0 ? st.wpmSteps : [80, 90, 100, 110];
         const stageIdx = Math.min(wpmSteps.length - 1, Math.floor((st.elapsedPlaySec || 0) / stepIntervalSec));
         const lbl = document.getElementById('pyramid-drill-status-label');
@@ -9914,6 +9935,7 @@ setInterval(() => {
             : 0;
 
         if (stageIdx !== st.stepIndex) {
+            const prevWpm = wpmSteps[st.stepIndex] || wpmSteps[0];
             st.stepIndex = stageIdx;
             const targetWpm = wpmSteps[stageIdx];
             if (typeof setSyncedTargetWpmPace === 'function') {
@@ -9921,15 +9943,19 @@ setInterval(() => {
             } else if (audio) {
                 audio.playbackRate = st.steps[stageIdx] || 1.0;
             }
+            const verb = targetWpm < prevWpm ? 'Decreased ↓' : 'Increased ↑';
             if (typeof showToast === 'function') {
-                showToast(`Pyramid Speed-Ramp Escalated To ${targetWpm} WPM (Stage ${stageIdx + 1}/${wpmSteps.length})!`, 'info');
+                showToast(`Pyramid Speed Ramp ${verb} to ${targetWpm} WPM (Stage ${stageIdx + 1}/${wpmSteps.length})!`, 'info');
             }
         }
         if (lbl) {
             const curWpm = wpmSteps[st.stepIndex] || wpmSteps[0];
+            const nxtWpm = stageIdx < wpmSteps.length - 1 ? wpmSteps[stageIdx + 1] : null;
+            const deltaVal = nxtWpm !== null ? (nxtWpm - curWpm) : 0;
+            const deltaStr = deltaVal >= 0 ? `+${deltaVal}` : `${deltaVal}`;
             lbl.textContent = nextStepIn > 0
-                ? `${curWpm} WPM (${st.stepIndex + 1}/${wpmSteps.length} · +${stepInc} in ${nextStepIn}s)`
-                : `${curWpm} WPM (Peak ${wpmSteps.length}/${wpmSteps.length})`;
+                ? `${curWpm} WPM (${st.stepIndex + 1}/${wpmSteps.length} · ${deltaStr} in ${nextStepIn}s)`
+                : `${curWpm} WPM (Stage ${wpmSteps.length}/${wpmSteps.length})`;
         }
     }, 250);
 
@@ -9941,11 +9967,6 @@ document.addEventListener('keydown', (e) => {
             if (audioViewVisible) {
                 e.preventDefault();
                 window.rewindAudioDictationByPedal(3);
-            }
-        } else if (e.altKey && (e.key === 'l' || e.key === 'L')) {
-            if (audioViewVisible) {
-                e.preventDefault();
-                window.triggerQuick10SecAudioLoop();
             }
         }
     });

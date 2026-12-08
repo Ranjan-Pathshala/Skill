@@ -1566,6 +1566,23 @@ onDomReady(() => {
     });
 
 window.addEventListener("popstate", (event) => {
+      if (typeof window.isAnyActiveExamRunning === 'function' && window.isAnyActiveExamRunning()) {
+        if (typeof window.captureActiveExamAutosave === 'function') window.captureActiveExamAutosave();
+        if (typeof window.pushActiveExamHistoryGuard === 'function') window.pushActiveExamHistoryGuard();
+        if (typeof window.promptSaveOrStayBeforeExamExit === 'function') {
+          window.promptSaveOrStayBeforeExamExit(() => {
+            if (window.isCbtExamActive && typeof window.exitCbtExam === 'function') {
+              window.exitCbtExam(true);
+            } else if (typeof window.cancelStenoTest === 'function') {
+              window.cancelStenoTest(true);
+            } else {
+              const targetTab = (event.state && event.state.tab) || 'dashboard';
+              navigateTo(targetTab, false);
+            }
+          });
+        }
+        return;
+      }
       const hashTab = window.location.hash ? window.location.hash.replace("#", "").trim().toLowerCase() : "";
       if (event.state && event.state.tab) {
         navigateTo(event.state.tab, false);
@@ -3131,39 +3148,65 @@ export let _loaderFailsafeTimer = null;
 
 let _activeLoaderCount = 0;
 
-export function showLoader(show, forceReset = false) {
+let _loaderStageTimer = null;
+
+export function showLoader(show, forceReset = false, customLabel = '') {
       const loader = document.getElementById('global-loader');
       const cancelBtn = document.getElementById('global-loader-cancel-btn');
+      const textEl = document.getElementById('global-loader-text');
+      const subEl = document.getElementById('global-loader-subtext');
 
       if (show) {
         _activeLoaderCount++;
+        if (textEl) {
+          textEl.textContent = (typeof customLabel === 'string' && customLabel.trim())
+            ? customLabel.trim()
+            : 'Working on your request…';
+        }
+        if (subEl) {
+          subEl.textContent = 'RP Skill & Ranjan Pathshala Studio';
+        }
         if (loader && loader.style.display === 'flex') return;
         if (_loaderShowDelayTimer) clearTimeout(_loaderShowDelayTimer);
         if (_loaderCancelBtnTimer) { clearTimeout(_loaderCancelBtnTimer); _loaderCancelBtnTimer = null; }
         if (_loaderFailsafeTimer) { clearTimeout(_loaderFailsafeTimer); _loaderFailsafeTimer = null; }
+        if (_loaderStageTimer) { clearInterval(_loaderStageTimer); _loaderStageTimer = null; }
         if (cancelBtn) cancelBtn.style.display = 'none';
 
-        // Debounce 280ms so fast API calls never flash a blocking overlay
+        // Debounce 240ms so fast API calls never flash a blocking overlay
         _loaderShowDelayTimer = setTimeout(() => {
           _loaderShowDelayTimer = null;
           if (_activeLoaderCount <= 0) return;
           const el = document.getElementById('global-loader');
           if (el) el.style.display = 'flex';
+          const stageNotes = [
+            'Connecting securely to portal cloud…',
+            'Synchronizing your workspace data…',
+            'Almost ready — thank you for your patience…'
+          ];
+          let stageIdx = 0;
+          _loaderStageTimer = setInterval(() => {
+            if (_activeLoaderCount <= 0) return;
+            const sEl = document.getElementById('global-loader-subtext');
+            if (sEl) sEl.textContent = stageNotes[stageIdx % stageNotes.length];
+            stageIdx++;
+          }, 2600);
           _loaderCancelBtnTimer = setTimeout(() => {
             if (_activeLoaderCount <= 0) return;
             const btn = document.getElementById('global-loader-cancel-btn');
-            if (btn) btn.style.display = 'inline-block';
-          }, 14000);
+            if (btn) btn.style.display = 'inline-flex';
+          }, 12000);
           _loaderFailsafeTimer = setTimeout(() => {
             showLoader(false, true);
           }, 45000);
-        }, 280);
+        }, 240);
       } else {
         _activeLoaderCount = forceReset ? 0 : Math.max(0, _activeLoaderCount - 1);
         if (_activeLoaderCount > 0 && !forceReset) return;
         if (_loaderShowDelayTimer) { clearTimeout(_loaderShowDelayTimer); _loaderShowDelayTimer = null; }
         if (_loaderCancelBtnTimer) { clearTimeout(_loaderCancelBtnTimer); _loaderCancelBtnTimer = null; }
         if (_loaderFailsafeTimer) { clearTimeout(_loaderFailsafeTimer); _loaderFailsafeTimer = null; }
+        if (_loaderStageTimer) { clearInterval(_loaderStageTimer); _loaderStageTimer = null; }
         if (cancelBtn) cancelBtn.style.display = 'none';
         if (loader) loader.style.display = 'none';
       }

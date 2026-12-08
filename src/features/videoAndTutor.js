@@ -650,7 +650,8 @@ export function openLearningEphemeralRuleModal(exId) {
 export function launchLearningEphemeralExercise() {
       const item = portalState.pendingEphemeralLearningItem;
       if (!item) return;
-      if (typeof window.requestExamNativeFullscreen === 'function') window.requestExamNativeFullscreen(false);
+      if (typeof window.requestExamNativeFullscreen === 'function') window.requestExamNativeFullscreen(true);
+      if (typeof window.pushActiveExamHistoryGuard === 'function') window.pushActiveExamHistoryGuard();
 
       const getElVal = (id1, id2) => (document.getElementById(id1) || (id2 ? document.getElementById(id2) : null))?.value;
       const numOrZero = (raw) => {
@@ -835,7 +836,7 @@ export function launchLearningEphemeralExercise() {
                 </div>
               </div>
             </div>
-            <textarea id="test-user-input" class="form-control" spellcheck="false" autocorrect="off" autocapitalize="off" autocomplete="off" style="font-family: 'Segoe UI', monospace; font-size: ${fontSize}px;" placeholder="Start typing the learning exercise here..." oninput="handleTypingInputProgress()" onkeydown="handleTestKeyDown(event)" onpaste="handleTestPaste(event)" oncopy="handleTestCopy(event)" oncut="handleTestCut(event)"></textarea>
+            <textarea id="test-user-input" class="form-control rp-exam-no-assist" spellcheck="false" autocorrect="off" autocapitalize="none" autocomplete="off" writingsuggestions="false" translate="no" data-gramm="false" data-gramm_editor="false" data-enable-grammarly="false" inputmode="text" style="font-family: 'Segoe UI', monospace; font-size: ${fontSize}px;" placeholder="Start typing the learning exercise here..." oninput="handleTypingInputProgress()" onkeydown="handleTestKeyDown(event)" onpaste="handleTestPaste(event)" oncopy="handleTestCopy(event)" oncut="handleTestCut(event)"></textarea>
           </div>
         </div>
       `;
@@ -1114,14 +1115,10 @@ export function updateLearningDisplayAndKeyHighlight() {
           if (i < typed.length) {
             if (typed[i] === ch) {
               correctChars++;
-              html += hlMode === 'on'
-                ? `<span style="color: #16a34a; background: rgba(22,163,74,0.12); border-radius: 3px;">${safeCh}</span>`
-                : `<span style="color: var(--secondary);">${safeCh}</span>`;
+              html += `<span style="color: var(--secondary);">${safeCh}</span>`;
             } else {
-              const wrongDisplay = ch === ' ' ? '␣' : safeCh;
-              html += hlMode === 'on'
-                ? `<span style="color: #fff; background: #dc2626; border-radius: 3px; padding: 0 1px;">${wrongDisplay}</span>`
-                : `<span style="color: var(--secondary);">${safeCh}</span>`;
+              // Keep wrong characters unhighlighted during live typing
+              html += `<span style="color: var(--secondary);">${safeCh}</span>`;
             }
           } else if (i === typed.length) {
             const curDisplay = ch === ' ' ? '&nbsp;' : safeCh;

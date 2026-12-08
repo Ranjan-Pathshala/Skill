@@ -249,8 +249,16 @@ export async function saveParentDetailsFromProfile() {
         portalState.currentUser.parentMobile = isDifferent ? effMobile : '';
         portalState.currentUser.parentEmail = isDifferent ? effEmail : '';
         portalState.currentUser.parentIsFallback = !isDifferent;
+        let existingStoredPrefs = {};
+        try { existingStoredPrefs = JSON.parse(localStorage.getItem('steno_user_custom_prefs') || '{}') || {}; } catch (_pe) {}
+        const mergedDismissedInvites = Array.from(new Set([
+          ...(Array.isArray(existingStoredPrefs.dismissedCommunityInvites) ? existingStoredPrefs.dismissedCommunityInvites : []),
+          ...(Array.isArray(portalState.currentUser.preferences?.dismissedCommunityInvites) ? portalState.currentUser.preferences.dismissedCommunityInvites : [])
+        ])).slice(-150);
         portalState.currentUser.preferences = {
+          ...existingStoredPrefs,
           ...(portalState.currentUser.preferences || {}),
+          dismissedCommunityInvites: mergedDismissedInvites,
           parentIsDifferent: isDifferent,
           parentName: pn,
           parentMobile: pm,
@@ -494,8 +502,19 @@ export async function confirmProfileUpdateWithOtp() {
         });
 
         if (res && res.success) {
+          let prevCustomPrefs = {};
+          try { prevCustomPrefs = JSON.parse(localStorage.getItem('steno_user_custom_prefs') || '{}') || {}; } catch (_pe) {}
+          const mergedPrefs = {
+            ...prevCustomPrefs,
+            ...preferences,
+            dismissedCommunityInvites: Array.from(new Set([
+              ...(Array.isArray(prevCustomPrefs.dismissedCommunityInvites) ? prevCustomPrefs.dismissedCommunityInvites : []),
+              ...(Array.isArray(portalState.currentUser?.preferences?.dismissedCommunityInvites) ? portalState.currentUser.preferences.dismissedCommunityInvites : []),
+              ...(Array.isArray(preferences.dismissedCommunityInvites) ? preferences.dismissedCommunityInvites : [])
+            ])).slice(-150)
+          };
           try {
-            localStorage.setItem('steno_user_custom_prefs', JSON.stringify(preferences));
+            localStorage.setItem('steno_user_custom_prefs', JSON.stringify(mergedPrefs));
           } catch (e) {}
           markUserEmailVerified(payload.email, portalState.currentUser.userId);
           markUserMobileVerified(payload.mobile, portalState.currentUser.userId);
@@ -505,7 +524,7 @@ export async function confirmProfileUpdateWithOtp() {
           portalState.currentUser.mfaEnabled = false;
           portalState.currentUser.emailVerified = true;
           portalState.currentUser.mobileVerified = true;
-          portalState.currentUser.preferences = preferences;
+          portalState.currentUser.preferences = mergedPrefs;
           delete portalState.currentUser.password;
 
           localStorage.setItem('steno_user', JSON.stringify(portalState.currentUser));
@@ -1616,9 +1635,6 @@ export function renderUserDashboardLeaderboards() {
             : (Array.isArray(portalState.allTestHistoryList) ? portalState.allTestHistoryList : []));
       const activeList = filterHistoryByTimeframe(baseHistory, currentToppersTimeframe);
 
-      const discSelect = document.getElementById('toppers-discipline-filter-select');
-      const discFilter = discSelect ? discSelect.value : 'ALL';
-
       const podiumContainer = document.getElementById('dashboard-toppers-podium-and-table');
       if (!podiumContainer) return;
 
@@ -1635,18 +1651,7 @@ export function renderUserDashboardLeaderboards() {
         { key: 'cbt', icon: '🖥️', label: 'CBT Exam', color: '#7c3aed', tint: 'rgba(124,58,237,0.08)' }
       ];
 
-      const visibleCatDefs = allCatDefs.filter(cd => {
-        if (discFilter === 'TYPING_ONLY' || discFilter === 'typing') return cd.key === 'typing';
-        if (discFilter === 'LEARNING_ONLY' || discFilter === 'learning') return cd.key === 'learning';
-        if (discFilter === 'AUDIO_ONLY' || discFilter === 'audio') return cd.key === 'audio';
-        if (discFilter === 'PITMAN_ONLY' || discFilter === 'pitman') return cd.key === 'pitman';
-        if (discFilter === 'STENO_ONLY') return cd.key === 'audio' || cd.key === 'pitman';
-        if (discFilter === 'CBT_ONLY' || discFilter === 'cbt') return cd.key === 'cbt';
-        if (discFilter === 'TYPING_STENO') return cd.key !== 'cbt';
-        return true;
-      });
-
-      const categoryTopperCardsHtml = visibleCatDefs.map(cd => {
+      const categoryTopperCardsHtml = allCatDefs.map(cd => {
         const catPool = buildGlobalUniqueUserRankings(activeList.filter(h => classifyLeaderboardCategory(h) === cd.key));
         const topEntry = catPool[0];
         const myIdx = portalState.currentUser
@@ -1770,21 +1775,52 @@ export function renderTodayFullLeaderboardModalTable(category = 'ALL', btn = nul
         filteredList = filteredList.filter(h => classifyLeaderboardCategory(h) === category);
       }
 
-      const sorted = buildGlobalUniqueUserRankings(filteredList);
+      // Show ALL tests submitted by users in Today / Weekly / All-Time (no single-row user deduplication)
+      const sorted = sortLeaderboardEntries(filteredList);
       const summaryEl = document.getElementById('today-full-leaderboard-my-summary');
       const wrapEl = document.getElementById('today-full-leaderboard-table-wrap');
       const tfDisplay = currentModalLbTimeframe === 'weekly' ? 'Weekly' : (currentModalLbTimeframe === 'alltime' ? 'All-Time' : "Today's");
 
+      const resolveLeaderboardExerciseName = (h) => {
+        const explicit = String(
+          h.PassageTitle || h.passageTitle ||
+          h.ExerciseName || h.exerciseName ||
+          h.MaterialTitle || h.materialTitle ||
+          h.PassageName || h.passageName ||
+          h.Title || h.title || ''
+        ).trim();
+        if (explicit && explicit !== '-') return explicit;
+        // Fallback: parse from ExamName and strip rule prefix/suffix where present
+        const rawExam = String(h.ExamName || h.examName || '').trim();
+        if (!rawExam) return 'Practice Exercise';
+        if (rawExam.includes('|')) {
+          const parts = rawExam.split('|').map(s => s.trim()).filter(Boolean);
+          if (parts.length >= 2) return parts[parts.length - 1];
+        }
+        if (rawExam.includes('—')) {
+          const parts = rawExam.split('—').map(s => s.trim()).filter(Boolean);
+          if (parts.length >= 2) return parts[parts.length - 1];
+        }
+        const cleaned = cleanLeaderboardExamTitle(rawExam);
+        return cleaned || rawExam;
+      };
+
       if (summaryEl && portalState.currentUser) {
-        const myIdx = sorted.findIndex(item =>
-          String(item.UserID || item.userId || '') === String(portalState.currentUser.userId || '') ||
-          String(item.UserName || item.userName || '').toLowerCase() === String(portalState.currentUser.name || '').toLowerCase()
-        );
-        if (myIdx !== -1) {
-          const mine = sorted[myIdx];
-          summaryEl.innerHTML = `🌟 <strong>${escapeHtml(portalState.currentUser.name)}</strong> — Your Global ${tfDisplay} Rank (All Batches) in <strong>${escapeHtml(category.toUpperCase())}</strong>: <span style="color:var(--primary); font-size:14px;">#${myIdx + 1}</span> out of ${sorted.length} ranked users (Accuracy: ${mine.AccuracyPercentage}% | Speed: ${mine.NetSpeed || 0} WPM | Marks: ${mine.MarksObtained || '-'})`;
+        const myIndices = [];
+        sorted.forEach((item, i) => {
+          if (
+            String(item.UserID || item.userId || '') === String(portalState.currentUser.userId || '') ||
+            String(item.UserName || item.userName || '').toLowerCase() === String(portalState.currentUser.name || '').toLowerCase()
+          ) {
+            myIndices.push(i);
+          }
+        });
+        if (myIndices.length > 0) {
+          const bestIdx = myIndices[0];
+          const mine = sorted[bestIdx];
+          summaryEl.innerHTML = `🌟 <strong>${escapeHtml(portalState.currentUser.name)}</strong> — Best ${tfDisplay} Rank in <strong>${escapeHtml(category.toUpperCase())}</strong>: <span style="color:var(--primary); font-size:14px;">#${bestIdx + 1}</span> (${myIndices.length} test${myIndices.length === 1 ? '' : 's'} shown out of ${sorted.length} total attempts · Accuracy: ${mine.AccuracyPercentage}% · Speed: ${mine.NetSpeed || 0} WPM)`;
         } else {
-          summaryEl.innerHTML = `🌐 Showing Global ${tfDisplay} Leaderboard (Irrespective of Batch) for <strong>${escapeHtml(category.toUpperCase())}</strong> (${sorted.length} ranked users). Submit a test in this category to appear on these rankings!`;
+          summaryEl.innerHTML = `🌐 Showing All ${tfDisplay} Test Attempts (Irrespective of Batch) for <strong>${escapeHtml(category.toUpperCase())}</strong> (${sorted.length} total attempts). Submit a test in this category to appear here!`;
         }
       }
 
@@ -1811,31 +1847,30 @@ export function renderTodayFullLeaderboardModalTable(category = 'ALL', btn = nul
 
         const isMe = portalState.currentUser && (String(h.UserID || h.userId || '') === String(portalState.currentUser.userId || '') || String(h.UserName || h.userName || '').toLowerCase() === String(portalState.currentUser.name || '').toLowerCase());
         const medal = rank === 1 ? '🥇 #1' : (rank === 2 ? '🥈 #2' : (rank === 3 ? '🥉 #3' : `#${rank}`));
+        const exerciseTitle = resolveLeaderboardExerciseName(h);
         return `
           <tr style="${isMe ? 'background: rgba(79,70,229,0.1); font-weight: 700;' : ''}">
-            <td><strong>${medal}</strong></td>
+            <td class="mono-num"><strong>${medal}</strong></td>
             <td>${escapeHtml(h.UserName || 'Student')} ${isMe ? '<span style="background:var(--primary); color:#fff; padding:1px 6px; border-radius:8px; font-size:10px; margin-left:4px;">YOU</span>' : ''}</td>
             <td>${catBadge}</td>
-            <td>${escapeHtml(cleanLeaderboardExamTitle(h.ExamName))}</td>
-            <td style="color:#16a34a; font-weight:800;">${escapeHtml(h.AccuracyPercentage || 0)}%</td>
-            <td style="color:var(--primary); font-weight:800;">${catType === 'cbt' ? '-' : escapeHtml(h.NetSpeed || 0) + ' WPM'}</td>
-            <td>${escapeHtml(h.MarksObtained || '-')}</td>
+            <td style="font-weight:700; color:var(--secondary);">${escapeHtml(exerciseTitle)}</td>
+            <td class="mono-num" style="color:#16a34a; font-weight:800;">${escapeHtml(h.AccuracyPercentage || 0)}%</td>
+            <td class="mono-num" style="color:var(--primary); font-weight:800;">${catType === 'cbt' ? '-' : escapeHtml(h.NetSpeed || 0) + ' WPM'}</td>
           </tr>
         `;
       }).join('');
 
       wrapEl.innerHTML = `
         <div class="table-container">
-        <table border="1" borderColor="var(--border)" cellpadding="9" style="width:100%; min-width:620px; border-collapse:collapse; font-size:12px;">
+        <table border="1" borderColor="var(--border)" cellpadding="9" style="width:100%; min-width:580px; border-collapse:collapse; font-size:12px;">
           <thead style="background: var(--background);">
             <tr>
               <th>Rank</th>
               <th>Candidate Name</th>
               <th>Category</th>
-              <th>Exam / Exercise</th>
+              <th>Exercise</th>
               <th>Accuracy</th>
               <th>Net Speed</th>
-              <th>Marks</th>
             </tr>
           </thead>
           <tbody>${rowsHtml}</tbody>

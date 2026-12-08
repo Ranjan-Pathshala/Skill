@@ -164,6 +164,73 @@
           </button>
         </div>
       </div>
+
+      <!-- Card 3: Browser & Device Permissions -->
+      <div class="rp-prof-card rp-prof-card--violet" style="margin-top: 18px;">
+        <div class="rp-prof-card-head">
+          <div class="rp-prof-card-title-wrap">
+            <span class="rp-prof-card-icon"><i class="fa-solid fa-shield-halved"></i></span>
+            <div>
+              <h4 style="margin: 0; font-size: 16px; font-weight: 800; color: var(--secondary);">Browser &amp; Device Permissions</h4>
+              <p style="margin: 2px 0 0 0; font-size: 12px; color: var(--text-muted);">Enable required browser permissions for live test alerts, audio/voice checks, shorthand pad scanning, and quick copy.</p>
+            </div>
+          </div>
+          <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+            <button type="button" class="btn btn-secondary btn-sm" style="border-radius: 10px;" onclick="refreshPortalDevicePermissionsStatus()">
+              <i class="fa-solid fa-rotate"></i> Check Status
+            </button>
+            <button type="button" class="btn btn-primary btn-sm" style="border-radius: 10px;" onclick="requestPortalDevicePermissions('all')">
+              <i class="fa-solid fa-check-double"></i> Allow All Recommended
+            </button>
+          </div>
+        </div>
+
+        <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px;">
+          <div style="display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 12px 14px; border-radius: 12px; background: var(--background); border: 1px solid var(--border);">
+            <div style="min-width: 0;">
+              <div style="font-size: 13px; font-weight: 800; color: var(--secondary);"><i class="fa-solid fa-bell" style="color: #2563eb; margin-right: 6px;"></i>Notifications</div>
+              <div style="font-size: 11px; color: var(--text-muted); margin-top: 2px;">Live test &amp; result alerts</div>
+            </div>
+            <div style="display: flex; flex-direction: column; align-items: flex-end; gap: 5px; flex-shrink: 0;">
+              <span id="rp-perm-status-notif" class="rp-perm-status-chip is-prompt">Ask / Pending</span>
+              <button type="button" class="btn btn-secondary btn-sm" style="padding: 3px 9px; font-size: 11px;" onclick="requestPortalDevicePermissions('notifications')">Enable</button>
+            </div>
+          </div>
+
+          <div style="display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 12px 14px; border-radius: 12px; background: var(--background); border: 1px solid var(--border);">
+            <div style="min-width: 0;">
+              <div style="font-size: 13px; font-weight: 800; color: var(--secondary);"><i class="fa-solid fa-microphone" style="color: #059669; margin-right: 6px;"></i>Microphone</div>
+              <div style="font-size: 11px; color: var(--text-muted); margin-top: 2px;">Audio &amp; voice drills</div>
+            </div>
+            <div style="display: flex; flex-direction: column; align-items: flex-end; gap: 5px; flex-shrink: 0;">
+              <span id="rp-perm-status-mic" class="rp-perm-status-chip is-prompt">Ask / Pending</span>
+              <button type="button" class="btn btn-secondary btn-sm" style="padding: 3px 9px; font-size: 11px;" onclick="requestPortalDevicePermissions('microphone')">Enable</button>
+            </div>
+          </div>
+
+          <div style="display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 12px 14px; border-radius: 12px; background: var(--background); border: 1px solid var(--border);">
+            <div style="min-width: 0;">
+              <div style="font-size: 13px; font-weight: 800; color: var(--secondary);"><i class="fa-solid fa-camera" style="color: #7c3aed; margin-right: 6px;"></i>Camera</div>
+              <div style="font-size: 11px; color: var(--text-muted); margin-top: 2px;">Shorthand pad &amp; avatar upload</div>
+            </div>
+            <div style="display: flex; flex-direction: column; align-items: flex-end; gap: 5px; flex-shrink: 0;">
+              <span id="rp-perm-status-cam" class="rp-perm-status-chip is-prompt">Ask / Pending</span>
+              <button type="button" class="btn btn-secondary btn-sm" style="padding: 3px 9px; font-size: 11px;" onclick="requestPortalDevicePermissions('camera')">Enable</button>
+            </div>
+          </div>
+
+          <div style="display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 12px 14px; border-radius: 12px; background: var(--background); border: 1px solid var(--border);">
+            <div style="min-width: 0;">
+              <div style="font-size: 13px; font-weight: 800; color: var(--secondary);"><i class="fa-solid fa-clipboard-check" style="color: #ea580c; margin-right: 6px;"></i>Clipboard</div>
+              <div style="font-size: 11px; color: var(--text-muted); margin-top: 2px;">Quick copy UPI &amp; scorecard</div>
+            </div>
+            <div style="display: flex; flex-direction: column; align-items: flex-end; gap: 5px; flex-shrink: 0;">
+              <span id="rp-perm-status-clip" class="rp-perm-status-chip is-prompt">Ask / Pending</span>
+              <button type="button" class="btn btn-secondary btn-sm" style="padding: 3px 9px; font-size: 11px;" onclick="requestPortalDevicePermissions('clipboard')">Enable</button>
+            </div>
+          </div>
+        </div>
+      </div>
     </div>
 
     <!-- Subtab 2: Batches in Enrolled -->

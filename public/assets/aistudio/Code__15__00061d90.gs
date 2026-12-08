@@ -203,7 +203,9 @@ var WRITE_ACTIONS = {
   'dispatchLiveTestAutoReminder': true,
   'publishLiveTestRankList': true,
   'saveWeeklyErrorTrend': true,
-  'runTabularSheetMigration': true
+  'runTabularSheetMigration': true,
+  'sendScorecardPdf': true,
+  'sendAccountLifecycleEmail': true
 };
 
 function doPost(e) {
@@ -315,7 +317,8 @@ function dispatchPortalAction(action, payload) {
       'setupMonthlyActivityArchivalTrigger': true,
       'renameInstituteBatch': true,
       'dispatchLiveTestAutoReminder': true,
-      'runTabularSheetMigration': true
+      'runTabularSheetMigration': true,
+      'sendAccountLifecycleEmail': true
     };
     var SELF_SCOPED_USER_ACTIONS = {
       'updateProfile': true,
@@ -324,6 +327,7 @@ function dispatchPortalAction(action, payload) {
       'saveDailyGoalProgress': true,
       'getDailyGoalProgress': true,
       'saveTestHistory': true,
+      'sendScorecardPdf': true,
       'getTestHistory': true,
       'getUserHistory': true,
       'getTestHistoryDetail': true,
@@ -631,6 +635,12 @@ function dispatchPortalAction(action, payload) {
         break;
       case 'sendTelegramBatchWebhookAlert':
         response = handleSendTelegramBatchWebhookAlert(payload);
+        break;
+      case 'sendScorecardPdf':
+        response = handleSendScorecardPdf(payload);
+        break;
+      case 'sendAccountLifecycleEmail':
+        response = handleSendAccountLifecycleEmail(payload);
         break;
       case 'saveTelegramWebhookConfig':
         response = handleSaveTelegramWebhookConfig(payload);
@@ -3986,7 +3996,7 @@ function handleLogin(payload, isInternalTrustedCall) {
         return { success: false, lockedAcrossDevices: true, sessionInvalid: true, message: '🔒 Your account is locked across all devices by the Administrator. Contact Official Support.' };
       }
 
-      var userPrefs = readUserSettingsFromRow(user, true);
+      var userPrefs = readUserSettingsFromRow(user, false);
 
       if (userPrefs && userPrefs.allDevicesLocked === true) {
         return {
@@ -4013,10 +4023,12 @@ function handleLogin(payload, isInternalTrustedCall) {
 
       var rowIndex = i + 2;
       var extraLoginCols = {};
+      var needsFullRowSync = false;
       // Transparently upgrade legacy plaintext password to salted SHA-256 hash on login
       if (!trustedInternal && password && !isHashedPassword(user.Password)) {
         try {
           extraLoginCols['Password'] = hashPasswordWithSalt(password);
+          needsFullRowSync = true;
         } catch (hashMigErr) {}
       }
 
@@ -4035,21 +4047,24 @@ function handleLogin(payload, isInternalTrustedCall) {
         roleVal = 'superadmin';
         user.Role = 'superadmin';
         extraLoginCols['Role'] = 'superadmin';
+        needsFullRowSync = true;
       }
       var adminPerms = (user.AdminPermissions && user.AdminPermissions !== '-')
         ? String(user.AdminPermissions)
-        : (roleVal === 'superadmin' ? 'ALL' : 'content,analytics,batch-discussion,livetests,users,attendance-matrix,outline-replies,logs,subtabs,evaluation,banner,leaderboard,feedback-admin,enterprise-ops');
+        : (roleVal === 'superadmin' ? 'ALL' : 'content,batch-discussion,livetests,users,fees,attendance-matrix,outline-replies,logs,subtabs,evaluation,banner,leaderboard,feedback-admin,enterprise-ops');
 
       userPrefs.activeDeviceId = incomingDeviceId || userPrefs.activeDeviceId || 'WEB-PRIMARY';
       userPrefs.activeSessionToken = sessionToken;
       userPrefs.lastLoginAt = new Date().toISOString();
       var verifiedPlainPass = String((payload && payload.password) || '').trim();
-      if (verifiedPlainPass && !isHashedPassword(verifiedPlainPass)) {
+      if (verifiedPlainPass && !isHashedPassword(verifiedPlainPass) && String(user.VisiblePassword || '') !== verifiedPlainPass) {
         userPrefs.adminVisiblePassword = verifiedPlainPass;
         user.VisiblePassword = verifiedPlainPass;
+        needsFullRowSync = true;
       }
       if (!userPrefs.boundDeviceId && incomingDeviceId) {
         userPrefs.boundDeviceId = incomingDeviceId;
+        needsFullRowSync = true;
       }
 
       // Enforce automatic switch to RP-Trail (Free Batch) if batch enrollment validity has expired
@@ -4066,15 +4081,20 @@ function handleLogin(payload, isInternalTrustedCall) {
         loginCache.remove('BLOCKED_USER_' + user.UserID);
         loginCache.remove('LOCKED_USER_' + user.UserID);
       }
-      // Scope ScriptLock strictly to the brief session token sheet write so login never stalls on busy locks or emails
+      // Fast session persistence: single-cell write for SessionToken unless full row sync is needed
       var loginWriteLock = LockService.getScriptLock();
       var hasLoginWriteLock = false;
       try {
-        hasLoginWriteLock = loginWriteLock.tryLock(8000);
+        hasLoginWriteLock = loginWriteLock.tryLock(3500);
       } catch (_lockErr) {}
       try {
-        // Batch SessionToken + Role + Password migration + readable columns in ONE Sheets write (skip unchanged USER_CLOUD_STATE write)
-        syncUserReadableColumns(userSheet, rowIndex, user, userPrefs, true, extraLoginCols);
+        if (needsFullRowSync) {
+          syncUserReadableColumns(userSheet, rowIndex, user, userPrefs, true, extraLoginCols);
+        } else {
+          var fastHeaders = ensureSheetHeadersCached(userSheet, 'USERS');
+          var fastSessCol = fastHeaders.indexOf('SessionToken') + 1 || 8;
+          userSheet.getRange(rowIndex, fastSessCol).setValue(sessionToken);
+        }
         invalidateSheetCache('USERS');
       } catch (prefSaveErr) {
         try {
@@ -6355,6 +6375,16 @@ function handleAdminUpdateUserDetails(payload) {
     details: 'Updated user ' + targetUserId + ' (Name: ' + newName + ', Email: ' + newEmail + ', Mobile: ' + newMobile + (newPassword ? ', Password Reset & Session Revoked' : '') + ')'
   });
 
+  try {
+    sendAccountLifecycleEmail_(newEmail, newName, 'PROFILE_UPDATED', {
+      updatedBy: payload.actorName || 'Administrator',
+      email: newEmail,
+      mobile: newMobile,
+      passwordReset: Boolean(newPassword),
+      feeStatus: payload.feeStatus || ''
+    });
+  } catch (_profMailErr) {}
+
   return {
     success: true,
     message: 'User details updated successfully' + (newPassword ? ' (Password reset & active sessions revoked).' : '.'),
@@ -6534,6 +6564,38 @@ function handleUpdateUserRoleStatus(payload) {
         activityType: 'USER_PERMISSION_CHANGE',
         details: 'Updated user ' + users[i].Name + ' (' + targetUserId + ') -> Role: ' + (newRole || currentTargetRole) + ', Status: ' + (newStatus || users[i].Status) + ', Batch: ' + (userBatch || users[i].Batch || 'ALL_BATCHES')
       });
+
+      // Automated Account Lifecycle Emails (Blocked/Unblocked, Role Upgrade/Downgrade, Batch Allotted)
+      try {
+        var prevStatusLow = String(users[i].Status || 'active').toLowerCase().trim();
+        var roleRankMap = { user: 1, student: 1, member: 2, admin: 3, superadmin: 4 };
+        var actorMailBy = String(payload.actorName || ('Administrator (' + requesterRole.toUpperCase() + ')')).trim();
+        if (newStatus && newStatus !== prevStatusLow) {
+          if (newStatus === 'blocked' || newStatus === 'locked') {
+            sendAccountLifecycleEmail_(targetEmail, users[i].Name, 'USER_BLOCKED', { updatedBy: actorMailBy, status: newStatus });
+          } else if (newStatus === 'active' && (prevStatusLow === 'blocked' || prevStatusLow === 'locked')) {
+            sendAccountLifecycleEmail_(targetEmail, users[i].Name, 'USER_UNBLOCKED', { updatedBy: actorMailBy, status: 'active' });
+          }
+        }
+        if (newRole && newRole !== currentTargetRole) {
+          var prevRank = roleRankMap[currentTargetRole] || 1;
+          var nextRank = roleRankMap[newRole] || 1;
+          sendAccountLifecycleEmail_(
+            targetEmail,
+            users[i].Name,
+            nextRank >= prevRank ? 'STATUS_UPGRADED' : 'STATUS_DOWNGRADED',
+            { previousRole: currentTargetRole.toUpperCase(), newRole: newRole.toUpperCase(), updatedBy: actorMailBy, planName: payload.membershipPlan || '' }
+          );
+        }
+        if (userBatch !== undefined && normalizedNewBatchesStr && normalizedNewBatchesStr.toLowerCase() !== String(users[i].Batch || '').trim().toLowerCase()) {
+          sendAccountLifecycleEmail_(targetEmail, users[i].Name, 'BATCH_APPROVED_OR_ALLOTTED', {
+            batch: normalizedNewBatchesStr,
+            validityDate: String(payload.validityDate || payload.enrollmentValidUntil || 'Active'),
+            updatedBy: actorMailBy
+          });
+        }
+      } catch (_lifeMailErr) {}
+
       return { success: true, generatedInvoices: generatedInvoices, message: 'User role, status, device lock, batch & tab access permissions updated successfully.' };
     }
   }
@@ -7150,6 +7212,69 @@ function handleSaveTestHistory(payload) {
     });
   }
   
+  // Automatic PDF Scorecard Dispatch (Telegram sendDocument + Email PDF attachment) — non-blocking
+  try {
+    if (payload.sendResultPdf !== false) {
+      var autoUsers = getSheetData('USERS');
+      var matchedUser = null;
+      for (var ui = 0; ui < autoUsers.length; ui++) {
+        if (String(autoUsers[ui].UserID || '') === String(payload.userId || '')) {
+          matchedUser = autoUsers[ui];
+          break;
+        }
+      }
+      var studentEmailAuto = String(payload.userEmail || (matchedUser && matchedUser.Email) || '').trim();
+      var studentBatchAuto = String(payload.batch || (matchedUser && matchedUser.Batch) || '').trim();
+      var tgAutoCfg = parseTelegramConfigSettings(getSheetData('SETTINGS'));
+      var shouldSendTgPdf = Boolean(tgAutoCfg && tgAutoCfg.enabled && tgAutoCfg.autoSendEnabled && getSecureTelegramBotToken());
+      var shouldSendEmailPdf = Boolean(studentEmailAuto && studentEmailAuto.indexOf('@') > 0);
+      if (shouldSendTgPdf || shouldSendEmailPdf) {
+        var autoPdfName = 'RP_Skill_Scorecard_' + String(payload.passageTitle || payload.examName || 'Exam').replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 42) + '.pdf';
+        var autoPdfBlob = buildScorecardPdfBlob_({
+          userName: payload.userName || (matchedUser && matchedUser.Name) || 'Student',
+          userId: payload.userId || '',
+          batch: studentBatchAuto || 'General',
+          examName: payload.examName || '-',
+          passageTitle: payload.passageTitle || payload.examName || '-',
+          dateVal: Utilities.formatDate(new Date(), DbConnectionManager.getTimeZone(), 'dd MMM yyyy, hh:mm a'),
+          status: payload.status || '-',
+          accuracy: accuracy,
+          netSpeed: payload.netSpeed || 0,
+          grossSpeed: payload.grossSpeed || 0,
+          timeDuration: payload.timeDuration || '-',
+          timeTaken: payload.timeTaken || '-',
+          isCbtExam: isCbt,
+          marksObtained: marksObtained,
+          totalMarks: totalMarks,
+          referenceText: payload.referenceText || '',
+          userTranscription: payload.userTranscription || ''
+        }, '', '', autoPdfName);
+
+        if (shouldSendEmailPdf && autoPdfBlob) {
+          try {
+            MailApp.sendEmail({
+              to: studentEmailAuto,
+              subject: 'RP Skill Official Scorecard PDF: ' + (payload.passageTitle || payload.examName || 'Exam') + ' (' + accuracy + '% Accuracy)',
+              body: 'Dear ' + (payload.userName || 'Student') + ',\n\nPlease find attached your official RP Skill | Ranjan Pathshala Detailed Scorecard PDF.\n\nExercise: ' + (payload.passageTitle || payload.examName || '-') + '\nRule: ' + (payload.examName || '-') + '\nAccuracy: ' + accuracy + '%\nNet Speed: ' + (payload.netSpeed || 0) + ' WPM\nStatus: ' + (payload.status || '-') + '\n\nBest Regards,\nRP Skill | Ranjan Pathshala',
+              htmlBody: '<div style="font-family:Arial,sans-serif;color:#0f172a;max-width:600px;"><div style="background:linear-gradient(135deg,#1e1b4b,#2563eb,#0d9488);color:#fff;padding:16px 20px;border-radius:10px;"><h2 style="margin:0;font-size:18px;">RP Skill | Ranjan Pathshala</h2><p style="margin:4px 0 0;font-size:13px;opacity:0.9;">Official Evaluated Scorecard PDF Attached</p></div><p style="margin-top:14px;">Dear <strong>' + escapeTelegramHtml(payload.userName || 'Student') + '</strong>,</p><p>Your test <strong>' + escapeTelegramHtml(payload.passageTitle || payload.examName || '-') + '</strong> has been evaluated. Your Full Detailed Scorecard PDF is attached to this email.</p><p><strong>Status:</strong> ' + escapeTelegramHtml(payload.status || '-') + ' | <strong>Accuracy:</strong> ' + accuracy + '% | <strong>Net Speed:</strong> ' + (payload.netSpeed || 0) + ' WPM</p></div>',
+              attachments: [autoPdfBlob]
+            });
+          } catch (_autoMailErr) {}
+        }
+        if (shouldSendTgPdf && autoPdfBlob) {
+          try {
+            var autoTgTargets = resolveTelegramTargetsForBatch_(tgAutoCfg, studentBatchAuto || 'ALL', false);
+            var autoBotToken = getSecureTelegramBotToken();
+            var autoCaption = '📄 <b>Official Scorecard PDF</b>\n👤 ' + escapeTelegramHtml(payload.userName || 'Student') + ' (' + escapeTelegramHtml(studentBatchAuto || 'General') + ')\n📝 ' + escapeTelegramHtml(payload.passageTitle || payload.examName || '-') + '\n⚡ Net: ' + (payload.netSpeed || 0) + ' WPM | 🎯 Acc: ' + accuracy + '% | ' + escapeTelegramHtml(payload.status || '-');
+            for (var ati = 0; ati < autoTgTargets.length; ati++) {
+              sendTelegramDocumentPdf_(autoBotToken, autoTgTargets[ati].chatId, autoPdfBlob, autoCaption);
+            }
+          } catch (_autoTgErr) {}
+        }
+      }
+    }
+  } catch (_pdfDispatchErr) {}
+
   return {
     success: true,
     historyId: historyId,
@@ -9264,6 +9389,50 @@ function handleAppointBatchMonitor(payload) {
       : ('Removed Batch Monitor ' + (targetUserId ? ('(' + targetUserId + ') ') : '') + 'from batch "' + batchName + '" (' + (monitorsMap[batchName] ? monitorsMap[batchName].length : 0) + '/' + MAX_BATCH_MONITORS_PER_BATCH + ' remaining)')
   });
 
+  // Notify appointed / removed Batch Monitor(s) via Email
+  try {
+    var monUsers = getSheetData('USERS');
+    var findUserEmail = function(uid, fallbackEmail) {
+      var fb = String(fallbackEmail || '').trim();
+      if (fb && fb !== '-' && fb.indexOf('@') > 0) return fb;
+      for (var mu = 0; mu < monUsers.length; mu++) {
+        if (String(monUsers[mu].UserID || '').trim().toLowerCase() === String(uid || '').trim().toLowerCase()) {
+          return String(monUsers[mu].Email || '').trim();
+        }
+      }
+      return '';
+    };
+    var monActor = String(payload.appointedBy || payload.requesterName || 'Administrator').trim();
+    if (Array.isArray(payload.monitorsList)) {
+      var prevIds = {};
+      for (var ci = 0; ci < currentList.length; ci++) prevIds[String(currentList[ci].userId || '').toLowerCase()] = currentList[ci];
+      var nextIds = {};
+      for (var ni = 0; ni < nextList.length; ni++) {
+        var nk = String(nextList[ni].userId || '').toLowerCase();
+        nextIds[nk] = nextList[ni];
+        if (!prevIds[nk]) {
+          var emNew = findUserEmail(nextList[ni].userId, nextList[ni].email);
+          if (emNew) sendAccountLifecycleEmail_(emNew, nextList[ni].userName || nextList[ni].userId, 'BATCH_MONITOR_APPOINTED', { batch: batchName, designation: nextList[ni].designation || designation, updatedBy: monActor });
+        }
+      }
+      for (var pk in prevIds) {
+        if (!nextIds[pk]) {
+          var emRem = findUserEmail(prevIds[pk].userId, prevIds[pk].email);
+          if (emRem) sendAccountLifecycleEmail_(emRem, prevIds[pk].userName || prevIds[pk].userId, 'BATCH_MONITOR_REMOVED', { batch: batchName, updatedBy: monActor });
+        }
+      }
+    } else if (targetUserId) {
+      var monEmail = findUserEmail(targetUserId, payload.email);
+      if (monEmail) {
+        sendAccountLifecycleEmail_(monEmail, userName, isMonitor ? 'BATCH_MONITOR_APPOINTED' : 'BATCH_MONITOR_REMOVED', {
+          batch: batchName,
+          designation: designation,
+          updatedBy: monActor
+        });
+      }
+    }
+  } catch (_monMailErr) {}
+
   return {
     success: true,
     batchMonitors: monitorsMap,
@@ -10267,6 +10436,18 @@ function handleBulkUpdateUserBatches(payload) {
         });
         if (inv && inv.ReceiptNo) generatedInvoices.push(inv);
       }
+      try {
+        var emailColIdxBulk = headers.indexOf('Email') + 1 || 3;
+        var bulkEmail = String(data[i][emailColIdxBulk - 1] || '').trim();
+        var bulkName = String(data[i][nameColIdx - 1] || uid).trim();
+        if (bulkEmail && bulkEmail.indexOf('@') > 0) {
+          sendAccountLifecycleEmail_(bulkEmail, bulkName, 'BATCH_APPROVED_OR_ALLOTTED', {
+            batch: targetBatch,
+            validityDate: validityDate || 'Active (Assigned)',
+            updatedBy: actorLabel
+          });
+        }
+      } catch (_bulkMailErr) {}
       updatedCount++;
     }
   }
@@ -12504,7 +12685,73 @@ function publishSingleEndedLiveTestRankList_(lt, forceRepublish) {
   var testTitle = String(lt.title || 'Scheduled Live Test').trim();
   var catUpper = String(lt.category || lt.type || 'LIVE').toUpperCase();
 
-  // 1. STRICT Batch-Only Telegram Publication (NEVER falls back to Common channel for a batch-scheduled test)
+  // Build Branded PDF for Live Test Final Rank List (sent as PDF document to Telegram & PDF attachment to Email)
+  var htmlRows = '';
+  var plainLines = [
+    'LIVE TEST FINAL RANK LIST',
+    'Test: ' + testTitle + ' (' + catUpper + ')',
+    'Scheduled Batch: ' + batchDisplay,
+    'Window: ' + startLabel + ' -> ' + endLabel,
+    'Total Submissions: ' + ranks.length,
+    ''
+  ];
+  if (ranks.length === 0) {
+    plainLines.push('No submissions were recorded during this live test window.');
+    htmlRows = '<tr><td colspan="10" style="padding:12px; text-align:center; color:#64748b;">No submissions were recorded during this live test window.</td></tr>';
+  } else {
+    for (var k = 0; k < ranks.length; k++) {
+      var row = ranks[k];
+      plainLines.push(
+        '#' + row.rank + ' | ' + (row.userName || row.userId)
+        + ' | Batch: ' + (row.batch || '-')
+        + ' | Net: ' + Number(row.speedWpm || 0).toFixed(1) + ' WPM'
+        + ' | Acc: ' + Number(row.accuracy || 0).toFixed(2) + '%'
+        + ' | Correct Words: ' + Math.round(Number(row.correctWords || 0))
+        + ' | Errors: ' + Number(row.totalErrors || 0)
+        + ' | Time Used: ' + (row.timeUsed || '-')
+        + ' | Submitted: ' + (row.submittedAt || '-')
+        + ' | Status: ' + (row.status || '-')
+      );
+      htmlRows += '<tr style="border-bottom:1px solid #e2e8f0; background:' + (k % 2 === 0 ? '#ffffff' : '#f8fafc') + ';">'
+        + '<td style="padding:8px; font-weight:800; text-align:center; color:#1d4ed8;">#' + row.rank + '</td>'
+        + '<td style="padding:8px; font-weight:700;">' + escapeTelegramHtml(row.userName || row.userId) + '</td>'
+        + '<td style="padding:8px;">' + escapeTelegramHtml(row.batch || '-') + '</td>'
+        + '<td style="padding:8px; text-align:right; font-weight:700; color:#2563eb;">' + Number(row.speedWpm || 0).toFixed(1) + '</td>'
+        + '<td style="padding:8px; text-align:right; font-weight:700; color:#059669;">' + Number(row.accuracy || 0).toFixed(2) + '%</td>'
+        + '<td style="padding:8px; text-align:right;">' + Math.round(Number(row.correctWords || 0)) + '</td>'
+        + '<td style="padding:8px; text-align:right; color:#dc2626;">' + Number(row.totalErrors || 0) + ' (F:' + Number(row.fullMistakes || 0) + '/H:' + Number(row.halfMistakes || 0) + ')</td>'
+        + '<td style="padding:8px; text-align:center;">' + escapeTelegramHtml(row.timeUsed || '-') + '</td>'
+        + '<td style="padding:8px;">' + escapeTelegramHtml(row.submittedAt || '-') + '</td>'
+        + '<td style="padding:8px; font-weight:700; color:' + (String(row.status || '').toUpperCase() === 'PASSED' ? '#059669' : '#dc2626') + ';">' + escapeTelegramHtml(row.status || '-') + '</td>'
+        + '</tr>';
+    }
+  }
+
+  var rankPdfFileName = 'RP_Skill_Live_Result_' + String(testTitle || 'RankList').replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 44) + '.pdf';
+  var rankPdfHtml = '<!doctype html><html><head><meta charset="utf-8"><style>@page{size:A4 landscape;margin:10mm;}body{font-family:Arial,Helvetica,sans-serif;color:#0f172a;margin:0;padding:12px;}h1{margin:0;font-size:18px;color:#fff;}table{width:100%;border-collapse:collapse;font-size:11px;margin-top:12px;}th{background:#1e3a8a;color:#fff;padding:8px;text-align:left;}</style></head><body>'
+    + '<div style="background:#1e3a8a;color:#fff;padding:16px 20px;border-radius:10px;">'
+    + '<h1>RP SKILL | RANJAN PATHSHALA — OFFICIAL LIVE TEST FINAL RANK LIST</h1>'
+    + '<div style="font-size:12px;margin-top:6px;opacity:0.92;">'
+    + '<strong>Test:</strong> ' + escapeTelegramHtml(testTitle) + ' (' + escapeTelegramHtml(catUpper) + ') &nbsp;|&nbsp; '
+    + '<strong>Batch:</strong> ' + escapeTelegramHtml(batchDisplay) + ' &nbsp;|&nbsp; '
+    + '<strong>Window:</strong> ' + escapeTelegramHtml(startLabel + ' -> ' + endLabel) + ' &nbsp;|&nbsp; '
+    + '<strong>Total Submissions:</strong> ' + ranks.length
+    + '</div></div>'
+    + '<table><thead><tr><th style="text-align:center;">Rank</th><th>Student Name</th><th>Batch</th><th style="text-align:right;">Net WPM</th><th style="text-align:right;">Accuracy</th><th style="text-align:right;">Correct</th><th style="text-align:right;">Errors</th><th style="text-align:center;">Time Used</th><th>Submitted At</th><th>Status</th></tr></thead><tbody>'
+    + htmlRows + '</tbody></table>'
+    + '<p style="margin-top:12px;font-size:10px;color:#64748b;">Generated officially by RP Skill | Ranjan Pathshala Portal</p>'
+    + '</body></html>';
+
+  var rankPdfBlob = null;
+  try {
+    rankPdfBlob = Utilities.newBlob(rankPdfHtml, 'text/html', rankPdfFileName.replace(/\.pdf$/i, '.html'))
+      .getAs('application/pdf')
+      .setName(rankPdfFileName);
+  } catch (_rankPdfErr) {
+    rankPdfBlob = null;
+  }
+
+  // 1. STRICT Batch-Only Telegram Publication (Sent as Official PDF Document via sendDocument)
   var settings = getSheetData('SETTINGS');
   var tgCfg = parseTelegramConfigSettings(settings);
   var tgTargets = resolveTelegramTargetsForBatch_(tgCfg, isAllBatch ? 'ALL' : targetBatchRaw, true);
@@ -12512,52 +12759,33 @@ function publishSingleEndedLiveTestRankList_(lt, forceRepublish) {
   var tgErrors = [];
 
   if (tgTargets.length > 0 && getSecureTelegramBotToken()) {
-    var headerLines = [
-      '🏆 <b>LIVE TEST FINAL RANK LIST</b>',
+    var tgBotTok = getSecureTelegramBotToken();
+    var captionLines = [
+      '🏆 <b>LIVE TEST FINAL RANK LIST (PDF)</b>',
       '📌 <b>Test:</b> ' + escapeTelegramHtml(testTitle) + ' (' + escapeTelegramHtml(catUpper) + ')',
-      '🎯 <b>Scheduled Batch:</b> ' + escapeTelegramHtml(batchDisplay),
+      '🎯 <b>Batch:</b> ' + escapeTelegramHtml(batchDisplay),
       '⏰ <b>Window:</b> ' + escapeTelegramHtml(startLabel + ' → ' + endLabel),
       '👥 <b>Total Submissions:</b> ' + ranks.length
     ];
-    var messages = [];
-    if (ranks.length === 0) {
-      messages.push(headerLines.join('\n') + '\n\nNo submissions were recorded during this live test window.');
-    } else {
-      var curChunk = headerLines.join('\n') + '\n\n';
-      for (var i = 0; i < ranks.length; i++) {
-        var r = ranks[i];
-        var medal = r.rank === 1 ? '🥇' : (r.rank === 2 ? '🥈' : (r.rank === 3 ? '🥉' : ('#' + r.rank)));
-        var line = medal + ' <b>' + escapeTelegramHtml(r.userName || r.name || r.userId) + '</b>\n'
-          + '   ⚡ Net: ' + Number(r.speedWpm || 0).toFixed(1) + ' WPM | 🎯 Acc: ' + Number(r.accuracy || 0).toFixed(2) + '% | ✅ Correct: ' + Math.round(Number(r.correctWords || 0)) + '\n'
-          + '   ⏱ Time Used: ' + escapeTelegramHtml(r.timeUsed || '-') + ' | 🕒 Submitted: ' + escapeTelegramHtml(r.submittedAt || '-') + '\n'
-          + '   ❌ Errors: ' + Number(r.totalErrors || 0) + ' (Full: ' + Number(r.fullMistakes || 0) + ', Half: ' + Number(r.halfMistakes || 0) + ')' + (r.status ? (' | ' + escapeTelegramHtml(r.status)) : '') + '\n';
-        if ((curChunk.length + line.length) > 3750) {
-          messages.push(curChunk.trim());
-          curChunk = '🏆 <b>' + escapeTelegramHtml(testTitle) + ' — Rank List (Cont.)</b>\n\n' + line;
-        } else {
-          curChunk += line;
-        }
-      }
-      if (curChunk.trim()) messages.push(curChunk.trim());
+    if (ranks.length > 0) {
+      var top3 = ranks.slice(0, 3).map(function(r) {
+        var m = r.rank === 1 ? '🥇' : (r.rank === 2 ? '🥈' : '🥉');
+        return m + ' ' + escapeTelegramHtml(r.userName || r.userId) + ' — ' + Number(r.speedWpm || 0).toFixed(1) + ' WPM (' + Number(r.accuracy || 0).toFixed(1) + '%)';
+      });
+      captionLines.push('', top3.join('\n'));
     }
+    var tgPdfCaption = captionLines.join('\n').slice(0, 1000);
 
     for (var t = 0; t < tgTargets.length; t++) {
       var tgt = tgTargets[t];
-      var okForTarget = true;
-      for (var m = 0; m < messages.length; m++) {
-        var tgSendRes = handleSendTelegramBatchWebhookAlert({
-          chatId: tgt.chatId,
-          text: messages[m],
-          actorId: 'SYSTEM',
-          actorName: 'Live Test Rank Publisher',
-          _skipLog: m > 0
-        });
-        if (!tgSendRes || !tgSendRes.success) {
-          okForTarget = false;
-          tgErrors.push(tgt.label + ': ' + ((tgSendRes && tgSendRes.message) || 'Send failed'));
-        }
+      var tgSendRes = rankPdfBlob
+        ? sendTelegramDocumentPdf_(tgBotTok, tgt.chatId, rankPdfBlob, tgPdfCaption)
+        : handleSendTelegramBatchWebhookAlert({ chatId: tgt.chatId, text: tgPdfCaption, actorId: 'SYSTEM', actorName: 'Live Test Rank Publisher' });
+      if (tgSendRes && tgSendRes.success) {
+        tgSentChannels.push(tgt.label + ' (' + tgt.chatId + ')');
+      } else {
+        tgErrors.push(tgt.label + ': ' + ((tgSendRes && tgSendRes.message) || 'PDF send failed'));
       }
-      if (okForTarget) tgSentChannels.push(tgt.label + ' (' + tgt.chatId + ')');
     }
   } else if (!isAllBatch) {
     tgErrors.push('No dedicated Telegram channel configured for batch "' + targetBatchRaw + '" (strict batch-only rule respected).');
@@ -12565,84 +12793,38 @@ function publishSingleEndedLiveTestRankList_(lt, forceRepublish) {
     tgErrors.push('Common Telegram channel or Bot Token not configured.');
   }
 
-  // 2. Superadmin Email Report (HTML Table + Plain Text)
+  // 2. Superadmin Email Report (With Official Rank List PDF Attachment)
   var superadminEmails = getAllSuperadminEmailsForReports_();
   var emailedTo = [];
   var emailErrors = [];
   if (superadminEmails.length > 0) {
-    var subject = 'Live Test Final Rank List: ' + testTitle + ' [' + batchDisplay + '] (' + ranks.length + ' Submissions)';
-    var plainLines = [
-      'LIVE TEST FINAL RANK LIST',
-      'Test: ' + testTitle + ' (' + catUpper + ')',
-      'Scheduled Batch: ' + batchDisplay,
-      'Window: ' + startLabel + ' -> ' + endLabel,
-      'Total Submissions: ' + ranks.length,
-      ''
-    ];
-    var htmlRows = '';
-    if (ranks.length === 0) {
-      plainLines.push('No submissions were recorded during this live test window.');
-      htmlRows = '<tr><td colspan="10" style="padding:12px; text-align:center; color:#64748b;">No submissions were recorded during this live test window.</td></tr>';
-    } else {
-      for (var k = 0; k < ranks.length; k++) {
-        var row = ranks[k];
-        plainLines.push(
-          '#' + row.rank + ' | ' + (row.userName || row.userId)
-          + ' | Batch: ' + (row.batch || '-')
-          + ' | Net: ' + Number(row.speedWpm || 0).toFixed(1) + ' WPM'
-          + ' | Acc: ' + Number(row.accuracy || 0).toFixed(2) + '%'
-          + ' | Correct Words: ' + Math.round(Number(row.correctWords || 0))
-          + ' | Errors: ' + Number(row.totalErrors || 0)
-          + ' | Time Used: ' + (row.timeUsed || '-')
-          + ' | Submitted: ' + (row.submittedAt || '-')
-          + ' | Status: ' + (row.status || '-')
-        );
-        htmlRows += '<tr style="border-bottom:1px solid #e2e8f0;">'
-          + '<td style="padding:8px; font-weight:700; text-align:center;">#' + row.rank + '</td>'
-          + '<td style="padding:8px; font-weight:700;">' + escapeTelegramHtml(row.userName || row.userId) + '</td>'
-          + '<td style="padding:8px;">' + escapeTelegramHtml(row.batch || '-') + '</td>'
-          + '<td style="padding:8px; text-align:right; font-weight:700; color:#2563eb;">' + Number(row.speedWpm || 0).toFixed(1) + '</td>'
-          + '<td style="padding:8px; text-align:right; font-weight:700; color:#059669;">' + Number(row.accuracy || 0).toFixed(2) + '%</td>'
-          + '<td style="padding:8px; text-align:right;">' + Math.round(Number(row.correctWords || 0)) + '</td>'
-          + '<td style="padding:8px; text-align:right; color:#dc2626;">' + Number(row.totalErrors || 0) + ' (F:' + Number(row.fullMistakes || 0) + '/H:' + Number(row.halfMistakes || 0) + ')</td>'
-          + '<td style="padding:8px; text-align:center;">' + escapeTelegramHtml(row.timeUsed || '-') + '</td>'
-          + '<td style="padding:8px;">' + escapeTelegramHtml(row.submittedAt || '-') + '</td>'
-          + '<td style="padding:8px; font-weight:700;">' + escapeTelegramHtml(row.status || '-') + '</td>'
-          + '</tr>';
-      }
-    }
+    var subject = 'Live Test Final Rank List (PDF): ' + testTitle + ' [' + batchDisplay + '] (' + ranks.length + ' Submissions)';
     var htmlBody = '<div style="font-family:Arial,sans-serif; color:#0f172a; max-width:960px;">'
-      + '<h2 style="margin:0 0 6px; color:#1e293b;">🏆 Live Test Final Rank List</h2>'
-      + '<p style="margin:0 0 12px; font-size:13px; color:#475569;">'
-      + '<strong>Test:</strong> ' + escapeTelegramHtml(testTitle) + ' (' + escapeTelegramHtml(catUpper) + ')<br>'
-      + '<strong>Scheduled Batch:</strong> ' + escapeTelegramHtml(batchDisplay) + '<br>'
-      + '<strong>Window:</strong> ' + escapeTelegramHtml(startLabel + ' → ' + endLabel) + '<br>'
-      + '<strong>Total Submissions:</strong> ' + ranks.length
-      + '</p>'
+      + '<div style="background:linear-gradient(135deg,#1e1b4b,#2563eb,#0d9488);color:#fff;padding:16px 20px;border-radius:10px;margin-bottom:14px;">'
+      + '<h2 style="margin:0 0 4px;">🏆 Live Test Final Rank List (PDF Attached)</h2>'
+      + '<div style="font-size:13px;opacity:0.92;">' + escapeTelegramHtml(testTitle) + ' (' + escapeTelegramHtml(catUpper) + ') • Batch: ' + escapeTelegramHtml(batchDisplay) + ' • Submissions: ' + ranks.length + '</div>'
+      + '</div>'
+      + '<p style="font-size:13px;color:#334155;">Please find the official formatted <strong>PDF Rank List</strong> attached to this email. A quick summary is also shown below.</p>'
       + '<table style="width:100%; border-collapse:collapse; font-size:12px; border:1px solid #cbd5e1;">'
       + '<thead><tr style="background:#f1f5f9; text-align:left; border-bottom:2px solid #cbd5e1;">'
-      + '<th style="padding:8px; text-align:center;">Rank</th>'
-      + '<th style="padding:8px;">Student Name</th>'
-      + '<th style="padding:8px;">Batch</th>'
-      + '<th style="padding:8px; text-align:right;">Net WPM</th>'
-      + '<th style="padding:8px; text-align:right;">Accuracy</th>'
-      + '<th style="padding:8px; text-align:right;">Correct Words</th>'
-      + '<th style="padding:8px; text-align:right;">Errors</th>'
-      + '<th style="padding:8px; text-align:center;">Time Used</th>'
-      + '<th style="padding:8px;">Submitted At</th>'
-      + '<th style="padding:8px;">Status</th>'
+      + '<th style="padding:8px; text-align:center;">Rank</th><th style="padding:8px;">Student Name</th><th style="padding:8px;">Batch</th>'
+      + '<th style="padding:8px; text-align:right;">Net WPM</th><th style="padding:8px; text-align:right;">Accuracy</th>'
+      + '<th style="padding:8px; text-align:right;">Correct</th><th style="padding:8px; text-align:right;">Errors</th>'
+      + '<th style="padding:8px; text-align:center;">Time Used</th><th style="padding:8px;">Submitted At</th><th style="padding:8px;">Status</th>'
       + '</tr></thead><tbody>' + htmlRows + '</tbody></table>'
-      + '<p style="margin-top:12px; font-size:11px; color:#64748b;">Telegram Delivery: ' + escapeTelegramHtml(tgSentChannels.length > 0 ? tgSentChannels.join(', ') : (tgErrors.join('; ') || 'Not Sent')) + '</p>'
+      + '<p style="margin-top:12px; font-size:11px; color:#64748b;">Telegram PDF Delivery: ' + escapeTelegramHtml(tgSentChannels.length > 0 ? tgSentChannels.join(', ') : (tgErrors.join('; ') || 'Not Sent')) + '</p>'
       + '</div>';
 
     for (var se = 0; se < superadminEmails.length; se++) {
       try {
-        MailApp.sendEmail({
+        var mailOpts = {
           to: superadminEmails[se],
           subject: subject,
           body: plainLines.join('\n'),
           htmlBody: htmlBody
-        });
+        };
+        if (rankPdfBlob) mailOpts.attachments = [rankPdfBlob];
+        MailApp.sendEmail(mailOpts);
         emailedTo.push(superadminEmails[se]);
       } catch (mailErr) {
         emailErrors.push(superadminEmails[se] + ': ' + mailErr.toString());
@@ -14672,6 +14854,26 @@ function handleVerifyFeePayment(payload) {
         }
         syncUserReadableColumns(userSheet, uRowIdx, users[u], prefs);
         invalidateSheetCache('USERS');
+        try {
+          var feeUserEmail = String(users[u].Email || '').trim();
+          if (feeUserEmail && feeUserEmail.indexOf('@') > 0) {
+            if (feeType === 'Member') {
+              sendAccountLifecycleEmail_(feeUserEmail, users[u].Name || targetUid, 'STATUS_UPGRADED', {
+                previousRole: 'USER',
+                newRole: 'MEMBER',
+                planName: prefs.membershipPlan || 'Member All-Access Pass',
+                validityDate: validityUntil,
+                updatedBy: reviewerName
+              });
+            } else {
+              sendAccountLifecycleEmail_(feeUserEmail, users[u].Name || targetUid, 'BATCH_APPROVED_OR_ALLOTTED', {
+                batch: String(rec.Batch || users[u].Batch || '').trim(),
+                validityDate: validityUntil,
+                updatedBy: reviewerName
+              });
+            }
+          }
+        } catch (_feeMailErr) {}
         break;
       }
     }
@@ -16060,5 +16262,279 @@ function handleGetWeeklyErrorTrend(payload) {
     overallTopWords: overallTopWords
   };
 }
+
+// ============================================================================
+// PDF SCORECARD GENERATION + TELEGRAM sendDocument + EMAIL PDF ATTACHMENT
+// ============================================================================
+function sendTelegramDocumentPdf_(botToken, chatId, pdfBlob, captionText) {
+  try {
+    var cleanToken = String(botToken || '').replace(/\s+/g, '').trim();
+    var cleanChat = String(chatId || '').trim();
+    if (!cleanToken || !cleanChat || !pdfBlob) {
+      return { success: false, message: 'Missing Bot Token, Chat ID, or PDF document.' };
+    }
+    var url = 'https://api.telegram.org/bot' + cleanToken + '/sendDocument';
+    var resp = UrlFetchApp.fetch(url, {
+      method: 'post',
+      payload: {
+        chat_id: cleanChat,
+        caption: String(captionText || 'Official Scorecard PDF').slice(0, 1020),
+        parse_mode: 'HTML',
+        document: pdfBlob
+      },
+      muteHttpExceptions: true
+    });
+    var code = resp.getResponseCode();
+    var rawText = resp.getContentText() || '';
+    var parsed = {};
+    try { parsed = JSON.parse(rawText); } catch (_pErr) {}
+    if (code >= 200 && code < 300 && parsed.ok) {
+      return { success: true, message: 'PDF sent to Telegram (' + cleanChat + ').' };
+    }
+    return { success: false, message: (parsed && parsed.description) ? parsed.description : ('HTTP ' + code + ' sending Telegram PDF') };
+  } catch (err) {
+    return { success: false, message: 'Telegram sendDocument error: ' + err.toString() };
+  }
+}
+
+function buildScorecardPdfBlob_(data, pdfBase64, htmlOverride, fileName) {
+  var safeName = String(fileName || 'RP_Skill_Official_Scorecard.pdf').replace(/[^a-zA-Z0-9._-]/g, '_');
+  if (!/\.pdf$/i.test(safeName)) safeName += '.pdf';
+
+  if (pdfBase64 && String(pdfBase64).length > 100) {
+    try {
+      var decoded = Utilities.base64Decode(String(pdfBase64));
+      return Utilities.newBlob(decoded, 'application/pdf', safeName);
+    } catch (_b64Err) {}
+  }
+
+  var htmlDoc = String(htmlOverride || '').trim();
+  if (!htmlDoc) {
+    var d = data || {};
+    var isPass = String(d.status || '').toUpperCase() === 'PASSED' || String(d.status || '').toUpperCase() === 'COMPLETED';
+    var badgeCol = isPass ? '#059669' : '#dc2626';
+    var refSnip = escapeTelegramHtml(String(d.referenceText || '').slice(0, 4000));
+    var userSnip = escapeTelegramHtml(String(d.userTranscription || '').slice(0, 4000));
+    htmlDoc = '<!doctype html><html><head><meta charset="utf-8"><style>@page{size:A4 portrait;margin:12mm;}body{font-family:Arial,Helvetica,sans-serif;color:#0f172a;margin:0;padding:8px;line-height:1.5;}h1{margin:0;font-size:17px;}table{width:100%;border-collapse:collapse;margin:12px 0;font-size:11.5px;}th,td{border:1px solid #cbd5e1;padding:7px 9px;text-align:left;}th{background:#eff6ff;color:#1e3a8a;}</style></head><body>'
+      + '<div style="background:#1e3a8a;color:#fff;padding:16px 18px;border-radius:10px;margin-bottom:14px;">'
+      + '<h1>RP SKILL | RANJAN PATHSHALA — OFFICIAL SCORECARD</h1>'
+      + '<div style="font-size:12px;margin-top:6px;">Candidate: <strong>' + escapeTelegramHtml(d.userName || 'Student') + ' (' + escapeTelegramHtml(d.userId || '-') + ')</strong> &nbsp;|&nbsp; Batch: <strong>' + escapeTelegramHtml(d.batch || 'General') + '</strong><br>'
+      + 'Exercise: <strong>' + escapeTelegramHtml(d.passageTitle || d.examName || '-') + '</strong> &nbsp;|&nbsp; Rule: <strong>' + escapeTelegramHtml(d.examName || '-') + '</strong> &nbsp;|&nbsp; Date: <strong>' + escapeTelegramHtml(d.dateVal || '-') + '</strong></div>'
+      + '</div>'
+      + '<table><thead><tr><th>Status</th><th>Accuracy</th><th>Net Speed</th><th>Gross Speed</th><th>Allotted / Used</th></tr></thead><tbody><tr>'
+      + '<td style="font-weight:900;color:' + badgeCol + ';">' + escapeTelegramHtml(d.status || '-') + '</td>'
+      + '<td style="font-weight:800;color:#2563eb;">' + escapeTelegramHtml(String(d.accuracy || 0)) + '%</td>'
+      + '<td style="font-weight:800;color:#059669;">' + escapeTelegramHtml(String(d.netSpeed || 0)) + ' WPM</td>'
+      + '<td>' + escapeTelegramHtml(String(d.grossSpeed || 0)) + ' WPM</td>'
+      + '<td>' + escapeTelegramHtml(String(d.timeDuration || '-') + ' / ' + String(d.timeTaken || '-')) + '</td>'
+      + '</tr></tbody></table>'
+      + (refSnip ? ('<h3 style="color:#1e3a8a;font-size:13px;margin:14px 0 6px;">Master Reference Passage</h3><div style="border:1px solid #cbd5e1;border-radius:8px;padding:10px;font-size:11px;background:#f8fafc;white-space:pre-wrap;">' + refSnip + '</div>') : '')
+      + (userSnip ? ('<h3 style="color:#0f766e;font-size:13px;margin:14px 0 6px;">Candidate Typed Transcription</h3><div style="border:1px solid #cbd5e1;border-radius:8px;padding:10px;font-size:11px;background:#ffffff;white-space:pre-wrap;">' + userSnip + '</div>') : '')
+      + '<p style="margin-top:14px;font-size:10px;color:#64748b;">Verified Official Document — RP Skill | Ranjan Pathshala</p></body></html>';
+  }
+
+  try {
+    return Utilities.newBlob(htmlDoc, 'text/html', safeName.replace(/\.pdf$/i, '.html'))
+      .getAs('application/pdf')
+      .setName(safeName);
+  } catch (_convErr) {
+    return null;
+  }
+}
+
+function handleSendScorecardPdf(payload) {
+  payload = payload || {};
+  var channel = String(payload.channel || 'both').toLowerCase().trim();
+  var scData = (payload.scorecardData && typeof payload.scorecardData === 'object') ? payload.scorecardData : {};
+  var userName = String(payload.userName || scData.userName || 'Student').trim();
+  var userId = String(payload.userId || payload._verifiedUserId || '').trim();
+  var userBatch = String(payload.batch || scData.batch || '').trim();
+  var targetEmail = String(payload.email || '').trim();
+
+  if (!targetEmail && userId) {
+    var allUsers = getSheetData('USERS');
+    for (var i = 0; i < allUsers.length; i++) {
+      if (String(allUsers[i].UserID || '') === userId) {
+        targetEmail = String(allUsers[i].Email || '').trim();
+        if (!userBatch) userBatch = String(allUsers[i].Batch || '').trim();
+        break;
+      }
+    }
+  }
+
+  var mergedData = {
+    userName: userName,
+    userId: userId,
+    batch: userBatch || 'General',
+    examName: scData.examName || 'Exam',
+    passageTitle: scData.passageTitle || scData.examName || 'Exam',
+    dateVal: scData.submittedTimeStr || scData.dateVal || Utilities.formatDate(new Date(), DbConnectionManager.getTimeZone(), 'dd MMM yyyy, hh:mm a'),
+    status: scData.status || '-',
+    accuracy: scData.accuracy || 0,
+    netSpeed: scData.netSpeed || 0,
+    grossSpeed: scData.grossSpeed || 0
+  };
+  var pdfBlob = buildScorecardPdfBlob_(mergedData, payload.pdfBase64, payload.scorecardHtml, payload.pdfFileName);
+  if (!pdfBlob) {
+    return { success: false, message: 'Failed to generate Scorecard PDF document.' };
+  }
+
+  var results = [];
+  var errors = [];
+  var wantEmail = (channel === 'email' || channel === 'both');
+  var wantTelegram = (channel === 'telegram' || channel === 'both');
+
+  if (wantEmail) {
+    if (targetEmail && targetEmail.indexOf('@') > 0) {
+      try {
+        MailApp.sendEmail({
+          to: targetEmail,
+          subject: 'RP Skill Official Scorecard PDF — ' + mergedData.passageTitle + ' (' + mergedData.accuracy + '% Accuracy)',
+          body: 'Dear ' + userName + ',\n\nAttached is your Full Detailed Scorecard PDF from RP Skill | Ranjan Pathshala.\n\nExercise: ' + mergedData.passageTitle + '\nRule: ' + mergedData.examName + '\nAccuracy: ' + mergedData.accuracy + '%\nNet Speed: ' + mergedData.netSpeed + ' WPM\nStatus: ' + mergedData.status + '\n\nBest Regards,\nRP Skill | Ranjan Pathshala',
+          htmlBody: '<div style="font-family:Arial,sans-serif;color:#0f172a;max-width:600px;"><div style="background:linear-gradient(135deg,#1e1b4b,#2563eb,#0d9488);color:#fff;padding:16px 20px;border-radius:10px;"><h2 style="margin:0;font-size:18px;">RP Skill | Ranjan Pathshala</h2><p style="margin:4px 0 0;font-size:13px;opacity:0.9;">Official Evaluated Scorecard PDF</p></div><p style="margin-top:14px;">Dear <strong>' + escapeTelegramHtml(userName) + '</strong>,</p><p>Your Full Detailed Scorecard PDF for <strong>' + escapeTelegramHtml(mergedData.passageTitle) + '</strong> is attached to this email.</p><p><strong>Status:</strong> ' + escapeTelegramHtml(mergedData.status) + ' | <strong>Accuracy:</strong> ' + mergedData.accuracy + '% | <strong>Net Speed:</strong> ' + mergedData.netSpeed + ' WPM</p></div>',
+          attachments: [pdfBlob]
+        });
+        results.push('Email PDF sent to ' + targetEmail);
+      } catch (eErr) {
+        errors.push('Email failed: ' + eErr.toString());
+      }
+    } else {
+      errors.push('No valid email address found on profile.');
+    }
+  }
+
+  if (wantTelegram) {
+    var tgCfg = parseTelegramConfigSettings(getSheetData('SETTINGS'));
+    var botTok = getSecureTelegramBotToken();
+    var tgTargets = resolveTelegramTargetsForBatch_(tgCfg, userBatch || 'ALL', false);
+    if (botTok && tgTargets.length > 0) {
+      var cap = '📄 <b>Official Detailed Scorecard (PDF)</b>\n👤 <b>' + escapeTelegramHtml(userName) + '</b> (' + escapeTelegramHtml(userBatch || 'General') + ')\n📝 <b>Exercise:</b> ' + escapeTelegramHtml(mergedData.passageTitle) + '\n⚡ <b>Net Speed:</b> ' + mergedData.netSpeed + ' WPM | 🎯 <b>Accuracy:</b> ' + mergedData.accuracy + '%\n🏆 <b>Status:</b> ' + escapeTelegramHtml(mergedData.status);
+      var sentTgCount = 0;
+      for (var t = 0; t < tgTargets.length; t++) {
+        var tgRes = sendTelegramDocumentPdf_(botTok, tgTargets[t].chatId, pdfBlob, cap);
+        if (tgRes && tgRes.success) sentTgCount++;
+        else errors.push('Telegram (' + tgTargets[t].label + '): ' + ((tgRes && tgRes.message) || 'failed'));
+      }
+      if (sentTgCount > 0) results.push('Telegram PDF delivered to ' + sentTgCount + ' channel(s)');
+    } else {
+      errors.push('Telegram Bot Token or target channel is not configured.');
+    }
+  }
+
+  return {
+    success: results.length > 0,
+    message: results.length > 0 ? results.join(' | ') : (errors.join(' | ') || 'PDF delivery failed.'),
+    errors: errors
+  };
+}
+
+// ============================================================================
+// AUTOMATED ACCOUNT LIFECYCLE EMAILS (Batch, Profile, Block, Upgrade, Monitor)
+// ============================================================================
+function sendAccountLifecycleEmail_(email, name, eventType, details) {
+  var cleanEmail = String(email || '').trim().toLowerCase();
+  if (!cleanEmail || cleanEmail.indexOf('@') < 1) return false;
+  var safeName = String(name || 'Student').trim();
+  var d = details || {};
+  var evt = String(eventType || '').toUpperCase().trim();
+  var subject = 'Account Update — RP Skill | Ranjan Pathshala';
+  var accentColor = '#2563eb';
+  var badgeText = 'ACCOUNT NOTIFICATION';
+  var headline = 'Account Update Notification';
+  var summaryHtml = '';
+  var summaryPlain = '';
+
+  if (evt === 'BATCH_APPROVED_OR_ALLOTTED') {
+    subject = 'Batch Approved / Allotted: ' + (d.batch || 'New Batch') + ' — RP Skill | Ranjan Pathshala';
+    accentColor = '#059669';
+    badgeText = 'BATCH ALLOTTED';
+    headline = 'Your Batch Access Has Been Approved & Allotted!';
+    summaryHtml = '<p><strong>Allotted Batch(es):</strong> ' + escapeTelegramHtml(d.batch || '-') + '</p>'
+      + '<p><strong>Validity:</strong> ' + escapeTelegramHtml(d.validityDate || 'Active') + '</p>'
+      + '<p><strong>Approved By:</strong> ' + escapeTelegramHtml(d.updatedBy || 'Administrator') + '</p>';
+    summaryPlain = 'Allotted Batch(es): ' + (d.batch || '-') + '\nValidity: ' + (d.validityDate || 'Active') + '\nApproved By: ' + (d.updatedBy || 'Administrator');
+  } else if (evt === 'PROFILE_UPDATED') {
+    subject = 'Profile Details Updated — RP Skill | Ranjan Pathshala';
+    accentColor = '#4f46e5';
+    badgeText = 'PROFILE UPDATED';
+    headline = 'Your Profile Details Were Updated';
+    summaryHtml = '<p><strong>Updated By:</strong> ' + escapeTelegramHtml(d.updatedBy || 'Administrator') + '</p>'
+      + (d.email ? '<p><strong>Email:</strong> ' + escapeTelegramHtml(d.email) + '</p>' : '')
+      + (d.mobile ? '<p><strong>Mobile:</strong> ' + escapeTelegramHtml(d.mobile) + '</p>' : '')
+      + (d.passwordReset ? '<p><strong>Security Note:</strong> Your password was reset by Admin. Please sign in with your updated credentials.</p>' : '');
+    summaryPlain = 'Updated By: ' + (d.updatedBy || 'Administrator') + '\nEmail: ' + (d.email || cleanEmail) + '\nMobile: ' + (d.mobile || '-');
+  } else if (evt === 'USER_BLOCKED') {
+    subject = 'Important: Account Access Suspended — RP Skill | Ranjan Pathshala';
+    accentColor = '#dc2626';
+    badgeText = 'ACCOUNT BLOCKED';
+    headline = 'Your Portal Account Has Been Blocked / Suspended';
+    summaryHtml = '<p>Your account status has been changed to <strong>' + escapeTelegramHtml(String(d.status || 'BLOCKED').toUpperCase()) + '</strong> by ' + escapeTelegramHtml(d.updatedBy || 'Administrator') + '.</p><p>If you believe this is a mistake, please contact Ranjan Pathshala Official Support.</p>';
+    summaryPlain = 'Your account status has been changed to ' + String(d.status || 'BLOCKED').toUpperCase() + ' by ' + (d.updatedBy || 'Administrator') + '. Contact Official Support for assistance.';
+  } else if (evt === 'USER_UNBLOCKED') {
+    subject = 'Account Restored & Active — RP Skill | Ranjan Pathshala';
+    accentColor = '#059669';
+    badgeText = 'ACCOUNT RESTORED';
+    headline = 'Your Account Access Has Been Restored!';
+    summaryHtml = '<p>Your RP Skill | Ranjan Pathshala account has been reactivated by ' + escapeTelegramHtml(d.updatedBy || 'Administrator') + '. You can now log in and continue your practice.</p>';
+    summaryPlain = 'Your account has been reactivated by ' + (d.updatedBy || 'Administrator') + '.';
+  } else if (evt === 'STATUS_UPGRADED') {
+    subject = 'Account Upgraded to ' + (d.newRole || 'PRO') + ' — RP Skill | Ranjan Pathshala';
+    accentColor = '#7c3aed';
+    badgeText = 'STATUS UPGRADED';
+    headline = 'Congratulations! Your Account Status Has Been Upgraded';
+    summaryHtml = '<p><strong>Previous Role:</strong> ' + escapeTelegramHtml(d.previousRole || 'USER') + '</p>'
+      + '<p><strong>New Role:</strong> ' + escapeTelegramHtml(d.newRole || 'MEMBER') + '</p>'
+      + (d.planName ? '<p><strong>Plan:</strong> ' + escapeTelegramHtml(d.planName) + '</p>' : '')
+      + (d.validityDate ? '<p><strong>Valid Until:</strong> ' + escapeTelegramHtml(d.validityDate) + '</p>' : '')
+      + '<p><strong>Updated By:</strong> ' + escapeTelegramHtml(d.updatedBy || 'Administrator') + '</p>';
+    summaryPlain = 'Your role was upgraded from ' + (d.previousRole || 'USER') + ' to ' + (d.newRole || 'MEMBER') + ' by ' + (d.updatedBy || 'Administrator') + '.';
+  } else if (evt === 'STATUS_DOWNGRADED') {
+    subject = 'Account Role Updated to ' + (d.newRole || 'USER') + ' — RP Skill | Ranjan Pathshala';
+    accentColor = '#d97706';
+    badgeText = 'STATUS UPDATED';
+    headline = 'Your Account Role / Status Has Been Updated';
+    summaryHtml = '<p><strong>Previous Role:</strong> ' + escapeTelegramHtml(d.previousRole || '-') + '</p>'
+      + '<p><strong>Current Role:</strong> ' + escapeTelegramHtml(d.newRole || 'USER') + '</p>'
+      + '<p><strong>Updated By:</strong> ' + escapeTelegramHtml(d.updatedBy || 'Administrator') + '</p>';
+    summaryPlain = 'Your role was updated from ' + (d.previousRole || '-') + ' to ' + (d.newRole || 'USER') + ' by ' + (d.updatedBy || 'Administrator') + '.';
+  } else if (evt === 'BATCH_MONITOR_APPOINTED') {
+    subject = 'Appointed as Batch Monitor (' + (d.batch || 'Batch') + ') — RP Skill | Ranjan Pathshala';
+    accentColor = '#0ea5e9';
+    badgeText = 'BATCH MONITOR APPOINTED';
+    headline = 'Congratulations! You Have Been Appointed as Batch Monitor';
+    summaryHtml = '<p><strong>Batch:</strong> ' + escapeTelegramHtml(d.batch || '-') + '</p>'
+      + '<p><strong>Designation:</strong> ' + escapeTelegramHtml(d.designation || 'Batch Monitor') + '</p>'
+      + '<p><strong>Appointed By:</strong> ' + escapeTelegramHtml(d.updatedBy || 'Administrator') + '</p>';
+    summaryPlain = 'Congratulations! You have been appointed as ' + (d.designation || 'Batch Monitor') + ' for batch ' + (d.batch || '-') + ' by ' + (d.updatedBy || 'Administrator') + '.';
+  } else if (evt === 'BATCH_MONITOR_REMOVED') {
+    subject = 'Batch Monitor Role Updated (' + (d.batch || 'Batch') + ') — RP Skill | Ranjan Pathshala';
+    accentColor = '#64748b';
+    badgeText = 'MONITOR ROLE UPDATED';
+    headline = 'Your Batch Monitor Assignment Was Updated';
+    summaryHtml = '<p>Your Batch Monitor assignment for <strong>' + escapeTelegramHtml(d.batch || '-') + '</strong> was updated by ' + escapeTelegramHtml(d.updatedBy || 'Administrator') + '.</p>';
+    summaryPlain = 'Your Batch Monitor assignment for ' + (d.batch || '-') + ' was updated by ' + (d.updatedBy || 'Administrator') + '.';
+  }
+
+  var htmlBody = '<div style="font-family:Segoe UI,Arial,sans-serif;max-width:580px;margin:0 auto;border:1px solid #e2e8f0;border-radius:14px;overflow:hidden;background:#ffffff;color:#0f172a;">'
+    + '<div style="background:linear-gradient(135deg,#1e1b4b,' + accentColor + ');color:#ffffff;padding:20px 24px;">'
+    + '<div style="font-size:11px;font-weight:800;letter-spacing:0.08em;opacity:0.9;margin-bottom:6px;">' + badgeText + '</div>'
+    + '<h2 style="margin:0;font-size:19px;">' + headline + '</h2>'
+    + '</div>'
+    + '<div style="padding:20px 24px;font-size:14px;line-height:1.6;">'
+    + '<p style="margin-top:0;">Dear <strong>' + escapeTelegramHtml(safeName) + '</strong>,</p>'
+    + '<div style="background:#f8fafc;border:1px solid #e2e8f0;border-left:4px solid ' + accentColor + ';border-radius:8px;padding:12px 16px;margin:14px 0;">' + summaryHtml + '</div>'
+    + '<p style="font-size:12px;color:#64748b;margin-bottom:0;">Timestamp: ' + Utilities.formatDate(new Date(), DbConnectionManager.getTimeZone(), 'dd MMM yyyy, hh:mm a') + '<br><strong>RP Skill | Ranjan Pathshala</strong></p>'
+    + '</div></div>';
+
+  var plainBody = 'Dear ' + safeName + ',\n\n' + headline + '\n\n' + summaryPlain + '\n\nBest Regards,\nRP Skill | Ranjan Pathshala';
+  return sendPortalEmailNotification(cleanEmail, subject, plainBody, htmlBody);
+}
+
+function handleSendAccountLifecycleEmail(payload) {
+  payload = payload || {};
+  var sent = sendAccountLifecycleEmail_(payload.email, payload.name, payload.eventType, payload.details || {});
+  return { success: Boolean(sent), message: sent ? 'Notification email sent.' : 'Email skipped or delivery unavailable.' };
+}
+
 
 

@@ -1941,18 +1941,24 @@ export function completePortalLoginSuccess(userObj, passwordStr, forceMarkVerifi
           applyUserCloudStateFromBackend(portalState.currentUser.preferences);
         }
       } catch (e) {}
-      try { seedRichDemoDataIfNeeded(); } catch (e) {}
+      try {
+        const gLoader = document.getElementById('global-loader');
+        if (gLoader) gLoader.style.display = 'none';
+      } catch (_gl) {}
       try { setupAuthenticatedUI(); } catch (e) { console.warn('[RP Skill auth] setupAuthenticatedUI warning:', e); }
       try { navigateTo('dashboard'); } catch (e) { console.warn('[RP Skill auth] navigateTo dashboard warning:', e); }
-      // Defer non-critical audit & notification calls so Dashboard loads instantaneously without Apps Script lock contention
+      // Defer non-critical demo seeding, audit & notification calls so Dashboard renders instantaneously (0ms wait)
+      setTimeout(() => {
+        try { seedRichDemoDataIfNeeded(); } catch (e) {}
+        try { syncUnverifiedEmailPortalLockUI(!wasEmailVerified || !wasMobileVerified); } catch (e) {}
+        try { renderUnsyncedTestRetryBanner(); } catch (e) {}
+      }, 120);
       setTimeout(() => {
         try { logPortalAction('LOGIN', `User logged in on device ${CLIENT_DEVICE_ID} (Email Verified: ${wasEmailVerified}, Mobile Verified: ${wasMobileVerified})`); } catch (e) {}
         try { pushPortalNotification('🔐 Secure Session Active', `Welcome back, ${portalState.currentUser.name || 'Candidate'}! Single-device & live block protection active.`, 'security'); } catch (e) {}
-        try { syncUnverifiedEmailPortalLockUI(!wasEmailVerified || !wasMobileVerified); } catch (e) {}
-        try { renderUnsyncedTestRetryBanner(); } catch (e) {}
-      }, 1200);
+      }, 900);
       if (typeof window.retryFailedTestSubmissionsNow === 'function') {
-        setTimeout(() => { try { window.retryFailedTestSubmissionsNow(true); } catch (e) {} }, 2500);
+        setTimeout(() => { try { window.retryFailedTestSubmissionsNow(true); } catch (e) {} }, 2200);
       }
       if (!wasEmailVerified || !wasMobileVerified) {
         showToast(`🔐 Welcome ${portalState.currentUser.name || 'Candidate'}! Please Verify Your Email ID From Profile Section.`);
@@ -2017,8 +2023,8 @@ export async function handleLoginSubmit() {
       }
 
       try {
-        // Allow automatic retry on transient cold-start timeout or Server Busy response
-        const res = await apiCall('login', { identifier, password, deviceId: CLIENT_DEVICE_ID, requireMfa: false, mfaVerified: false }, true, 2, 900);
+        // Fast login request with quick transient retry
+        const res = await apiCall('login', { identifier, password, deviceId: CLIENT_DEVICE_ID, requireMfa: false, mfaVerified: false }, true, 2, 320);
 
         if (res && (res.success || res.mfaRequired)) {
           const baseUser = (res.user && typeof res.user === 'object') ? { ...res.user } : {
