@@ -8,9 +8,51 @@ import { portalState } from '../core/state.ts';
 import { onDomReady } from '../core/domReady.ts';
 import { escapeHtml } from '../utils/formatting.ts';
 import { filterEligibleCouponsForPlan, isCouponEligibleForBatch, normalizeCouponTargetBatches } from '../utils/feeMath.ts';
+import { SPECIAL_COURSE_MODULES, SPECIAL_COURSE_MODULE_KEYS, buildStudentTabsWithSpecialCourses, isBatchEnrollmentClosedFromMeta } from '../utils/permissions.ts';
 import { getInstituteBatchesList, getUserAssignedBatchesList, loadAdminData, safeNotify, userHasBatchAssigned } from './adminPanel.js';
 import { closeAllDeviceNavMenu, navigateTo } from './authAndNavigation.js';
 import { apiCall, filterRecordsForCurrentUser, mountServerPaginationToolbar, showToast, syncPublicHeaderThemeToggle } from './apiAndCore.js';
+
+function isBatchEnrollmentClosedClient(batchName) {
+  const metaMap = (window.rpBatchMetaMap && typeof window.rpBatchMetaMap === 'object' && Object.keys(window.rpBatchMetaMap).length > 0)
+    ? window.rpBatchMetaMap
+    : ((portalState.globalData && portalState.globalData.batchMetaMap) || (portalState.adminData && portalState.adminData.batchMetaMap) || {});
+  return isBatchEnrollmentClosedFromMeta(batchName, metaMap);
+}
+
+function formatSpecialCoursesSummaryText(rawMods) {
+  const arr = Array.isArray(rawMods)
+    ? rawMods.map((m) => String(m || '').trim().toLowerCase()).filter((m) => SPECIAL_COURSE_MODULE_KEYS.includes(m))
+    : [];
+  if (arr.length === 0 || arr.length >= SPECIAL_COURSE_MODULE_KEYS.length) {
+    return 'All 7 Special Courses';
+  }
+  return arr.map((k) => {
+    const found = SPECIAL_COURSE_MODULES.find((m) => m.key === k);
+    return found ? found.shortLabel : k;
+  }).join(', ');
+}
+
+function renderSpecialCoursesBadgesHtml(rawMods) {
+  const arr = Array.isArray(rawMods)
+    ? rawMods.map((m) => String(m || '').trim().toLowerCase()).filter((m) => SPECIAL_COURSE_MODULE_KEYS.includes(m))
+    : [];
+  if (arr.length === 0 || arr.length >= SPECIAL_COURSE_MODULE_KEYS.length) {
+    return `<div style="margin-top:6px; display:flex; align-items:center; gap:5px; flex-wrap:wrap; font-size:11px;">
+      <span style="font-weight:800; color:var(--text-muted);"><i class="fa-solid fa-graduation-cap" style="color:var(--primary);"></i> Courses:</span>
+      <span style="padding:2px 7px; border-radius:6px; background:rgba(37,99,235,0.1); color:var(--primary); font-weight:800; font-size:10.5px;">All 7 Special Courses Included</span>
+    </div>`;
+  }
+  const chips = arr.map((k) => {
+    const found = SPECIAL_COURSE_MODULES.find((m) => m.key === k);
+    const lbl = found ? found.shortLabel : k;
+    return `<span style="padding:2px 7px; border-radius:6px; background:rgba(124,58,237,0.1); color:#6d28d9; font-weight:800; font-size:10.5px; border:1px solid rgba(124,58,237,0.22);">${escapeHtml(lbl)}</span>`;
+  }).join('');
+  return `<div style="margin-top:6px; display:flex; align-items:center; gap:4px; flex-wrap:wrap; font-size:11px;">
+    <span style="font-weight:800; color:var(--text-muted);"><i class="fa-solid fa-graduation-cap" style="color:#6d28d9;"></i> Special Courses (${arr.length}):</span>
+    ${chips}
+  </div>`;
+}
 
 
 export let _selectedStudentFeePlan = null;
@@ -201,6 +243,11 @@ export function getResolvedFeeConfig() {
         const billingOptions = normalizeMemberBillingOptionsClient(p, idx);
         const incBatchesArr = normalizeIncludedBatchesArray(p.includedBatches);
         const scope = String(p.accessScope || 'ALL_PAST_CURRENT_UPCOMING').trim().toUpperCase();
+        const allowedModulesArr = Array.isArray(p.allowedModules)
+          ? p.allowedModules.map((m) => String(m || '').trim().toLowerCase()).filter(Boolean)
+          : (String(p.allowedModules || '').trim().toUpperCase() === 'ALL'
+              ? []
+              : String(p.allowedModules || '').split(/[,;|]+/).map((m) => m.trim().toLowerCase()).filter(Boolean));
         return {
           id: String(p.id || ('MP-' + (idx + 1))),
           name: String(p.name || 'Member Plan').trim(),
@@ -211,6 +258,7 @@ export function getResolvedFeeConfig() {
           includedBatches: incBatchesArr.join(', '),
           includedBatchesList: incBatchesArr,
           includeUpcoming: Boolean(p.includeUpcoming || scope === 'ALL_PAST_CURRENT_UPCOMING' || scope === 'CURRENT_AND_UPCOMING'),
+          allowedModules: allowedModulesArr,
           description: String(p.description || '').trim()
         };
       }).filter(p => p.name);
@@ -244,7 +292,7 @@ export function getResolvedFeeConfig() {
       }
     }
 
-    // Resolve multi-plan per-Batch pricing (with attached Monthly / Quarterly / Annual cycles & Installments)
+    // Resolve multi-plan per-Batch pricing (with attached Monthly / Quarterly / Annual cycles, Installments & Special Courses)
     const batchPlans = {};
     if (raw.batchPlans && typeof raw.batchPlans === 'object') {
       Object.keys(raw.batchPlans).forEach((bName) => {
@@ -254,6 +302,11 @@ export function getResolvedFeeConfig() {
         batchPlans[cleanB] = arr.map((p, idx) => {
           const days = Math.max(1, Number(p.validityDays || 90) || 90);
           const nm = String(p.name || 'Standard Plan').trim();
+          const bpMods = Array.isArray(p.allowedModules)
+            ? p.allowedModules.map((m) => String(m || '').trim().toLowerCase()).filter(Boolean)
+            : (String(p.allowedModules || '').trim().toUpperCase() === 'ALL'
+                ? []
+                : String(p.allowedModules || '').split(/[,;|]+/).map((m) => m.trim().toLowerCase()).filter(Boolean));
           return {
             id: String(p.id || ('BP-' + (idx + 1))),
             cycle: inferBillingCycle(p.cycle, nm, days),
@@ -263,7 +316,8 @@ export function getResolvedFeeConfig() {
             note: String(p.note || p.description || '').trim(),
             allowInstallments: Boolean(p.allowInstallments),
             installmentCount: Math.max(2, Math.min(4, Number(p.installmentCount || 2) || 2)),
-            firstInstallmentPercent: Math.max(20, Math.min(80, Number(p.firstInstallmentPercent || 50) || 50))
+            firstInstallmentPercent: Math.max(20, Math.min(80, Number(p.firstInstallmentPercent ?? p.firstInstallmentPct ?? 50) || 50)),
+            allowedModules: bpMods
           };
         });
       });
@@ -279,6 +333,7 @@ export function getResolvedFeeConfig() {
           const days = typeof entry === 'object' ? Math.max(1, Number(entry.validityDays || 90) || 90) : 90;
           const note = typeof entry === 'object' ? String(entry.note || entry.description || '').trim() : '';
           const allowInst = typeof entry === 'object' ? Boolean(entry.allowInstallments) : false;
+          const legMods = (typeof entry === 'object' && entry && Array.isArray(entry.allowedModules)) ? entry.allowedModules : [];
           if (amt > 0 || note || (typeof entry === 'object' && entry && entry.amount !== undefined)) {
             batchPlans[cleanB] = [{
               id: 'BP-1',
@@ -286,6 +341,7 @@ export function getResolvedFeeConfig() {
               name: 'Full Batch Plan',
               amount: amt,
               validityDays: days,
+              allowedModules: legMods,
               note,
               allowInstallments: allowInst,
               installmentCount: 2,
@@ -927,6 +983,12 @@ window.selectBatchPlanChip = function (batchIdx, planIdx) {
       instBadgeEl.style.display = allowInst && amt > 0 ? 'inline-flex' : 'none';
     }
     if (payBtn) {
+      if (payBtn.getAttribute('data-enrollment-closed') === '1') {
+        payBtn.disabled = true;
+        payBtn.innerHTML = '<i class="fa-solid fa-lock"></i> Enrollment Closed';
+        payBtn.onclick = null;
+        return;
+      }
       if (payBtn.getAttribute('data-pending-blocked') === '1') {
         payBtn.disabled = true;
         payBtn.innerHTML = '<i class="fa-solid fa-hourglass-half"></i> Request Pending';
@@ -1142,6 +1204,7 @@ window.renderBuyPlansCatalog = async function (mountId = 'buy-plans-catalog-moun
             <div class="rp-plan-included-batches-box">
               <div><strong>Included Batches (${escapeHtml(batchInfo.scopeLabel)}):</strong></div>
               <div style="margin-top:2px; color:var(--secondary); font-weight:600;">${escapeHtml(batchInfo.displayText)}</div>
+              ${renderSpecialCoursesBadgesHtml(mp.allowedModules)}
             </div>
             <div class="rp-member-inst-badge" style="display:${firstOpt.allowInstallments && firstOpt.amount > 0 ? 'inline-flex' : 'none'}; align-items:center; gap:5px; margin-top:7px; font-size:11px; font-weight:700; color:#0369a1;">
               <i class="fa-solid fa-layer-group"></i> 2-Part Split Installments Available
@@ -1172,15 +1235,17 @@ window.renderBuyPlansCatalog = async function (mountId = 'buy-plans-catalog-moun
       `;
     }).join('');
 
-    // Merged Individual Batch Multi-Plan Cards (with Monthly / Quarterly / Annual cycle selector + explicit Batch Coverage)
+    // Merged Individual Batch Multi-Plan Cards (with Monthly / Quarterly / Annual cycle selector, Special Courses & Enrollment Status)
     const batchCardsHtml = allBatchNames.map((bName, bIdx) => {
       const plans = (cfg.batchPlans[bName] && cfg.batchPlans[bName].length > 0)
         ? cfg.batchPlans[bName]
         : [];
-      const firstPlan = plans[0] || { name: 'Standard Plan', cycle: 'Custom', amount: 0, validityDays: 90, note: 'Contact Admin for pricing.', allowInstallments: false, firstInstallmentPercent: 50 };
+      const firstPlan = plans[0] || { name: 'Standard Plan', cycle: 'Custom', amount: 0, validityDays: 90, note: 'Contact Admin for pricing.', allowInstallments: false, firstInstallmentPercent: 50, allowedModules: [] };
+      const batchAllowedMods = Array.isArray(firstPlan.allowedModules) ? firstPlan.allowedModules : [];
       const alreadyEnrolled = (typeof userHasBatchAssigned === 'function')
         ? userHasBatchAssigned(cu.userId, bName, cu.batch || cu.Batch || '')
         : userBatches.some((ub) => ub.toLowerCase() === bName.toLowerCase());
+      const isEnrollmentClosed = isBatchEnrollmentClosedClient(bName);
       const balInfo = installmentMap[bName];
       const hasPendingBalance = Boolean(balInfo && balInfo.remainingBalance > 0);
       const pendingBatchReq = window.getPendingFeeRequestForTarget('batch', bName);
@@ -1191,15 +1256,18 @@ window.renderBuyPlansCatalog = async function (mountId = 'buy-plans-catalog-moun
       const theme = batchColorThemes[bIdx % batchColorThemes.length];
 
       return `
-        <div class="rp-plan-card ${alreadyEnrolled ? 'is-enrolled' : ''} ${pendingBatchReq ? 'is-pending-request' : ''}" data-plan-category="batch" data-buy-batch-card="${bIdx}" data-batch-name="${escapeHtml(bName)}" style="--plan-accent:${theme.accent}; --plan-border:${pendingBatchReq ? 'rgba(245, 158, 11, 0.55)' : (alreadyEnrolled ? 'rgba(16, 185, 129, 0.5)' : theme.border)}; --plan-gradient:${theme.gradient}; --plan-bg:${theme.bg};">
+        <div class="rp-plan-card ${alreadyEnrolled ? 'is-enrolled' : ''} ${pendingBatchReq ? 'is-pending-request' : ''} ${isEnrollmentClosed ? 'is-enrollment-closed' : ''}" data-plan-category="batch" data-buy-batch-card="${bIdx}" data-batch-name="${escapeHtml(bName)}" style="--plan-accent:${theme.accent}; --plan-border:${isEnrollmentClosed ? 'rgba(220, 38, 38, 0.45)' : (pendingBatchReq ? 'rgba(245, 158, 11, 0.55)' : (alreadyEnrolled ? 'rgba(16, 185, 129, 0.5)' : theme.border))}; --plan-gradient:${theme.gradient}; --plan-bg:${theme.bg};">
           <div>
             <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:8px; flex-wrap:wrap;">
               <span class="rp-plan-type-badge"><i class="fa-solid ${theme.icon}"></i> Batch Plan</span>
-              ${pendingBatchReq
-                ? '<span style="font-size:11px; font-weight:800; color:#d97706;"><i class="fa-solid fa-hourglass-half"></i> Approval Pending</span>'
-                : (alreadyEnrolled
-                    ? '<span style="font-size:11px; font-weight:800; color:#059669;"><i class="fa-solid fa-circle-check"></i> Unlocked</span>'
-                    : (plans.length > 0 ? `<span style="font-size:11px; font-weight:700; color:var(--text-muted);">${plans.length} Cycle${plans.length === 1 ? '' : 's'}</span>` : ''))}
+              <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
+                ${isEnrollmentClosed ? '<span style="font-size:10.5px; font-weight:800; color:#dc2626; background:rgba(220,38,38,0.12); padding:2px 8px; border-radius:6px; border:1px solid rgba(220,38,38,0.3);"><i class="fa-solid fa-lock"></i> Enrollment Closed</span>' : ''}
+                ${pendingBatchReq
+                  ? '<span style="font-size:11px; font-weight:800; color:#d97706;"><i class="fa-solid fa-hourglass-half"></i> Approval Pending</span>'
+                  : (alreadyEnrolled
+                      ? '<span style="font-size:11px; font-weight:800; color:#059669;"><i class="fa-solid fa-circle-check"></i> Unlocked</span>'
+                      : (!isEnrollmentClosed && plans.length > 0 ? `<span style="font-size:11px; font-weight:700; color:var(--text-muted);">${plans.length} Cycle${plans.length === 1 ? '' : 's'}</span>` : ''))}
+              </div>
             </div>
             <div style="font-size:16.5px; font-weight:900; color:var(--secondary); line-height:1.25;">${escapeHtml(bName)}</div>
             ${plans.length > 1 ? `
@@ -1212,11 +1280,17 @@ window.renderBuyPlansCatalog = async function (mountId = 'buy-plans-catalog-moun
               </div>
             ` : ''}
             <div class="rp-plan-included-batches-box">
-              <strong>Included Batch:</strong> <span style="color:var(--secondary); font-weight:700;">${escapeHtml(bName)}</span> + RP-Trail (Free)
+              <div><strong>Included Batch:</strong> <span style="color:var(--secondary); font-weight:700;">${escapeHtml(bName)}</span> + RP-Trail (Free)</div>
+              ${renderSpecialCoursesBadgesHtml(batchAllowedMods)}
             </div>
-            <div class="rp-batch-inst-badge" style="display:${firstPlan.allowInstallments && firstPlan.amount > 0 ? 'inline-flex' : 'none'}; align-items:center; gap:5px; margin-top:7px; font-size:11px; font-weight:700; color:#0284c7;">
+            <div class="rp-batch-inst-badge" style="display:${firstPlan.allowInstallments && firstPlan.amount > 0 && !isEnrollmentClosed ? 'inline-flex' : 'none'}; align-items:center; gap:5px; margin-top:7px; font-size:11px; font-weight:700; color:#0284c7;">
               <i class="fa-solid fa-layer-group"></i> 2-Part Split Installments Available
             </div>
+            ${isEnrollmentClosed ? `
+              <div style="margin-top:8px; padding:8px 10px; border-radius:9px; background:rgba(220,38,38,0.09); border:1px solid rgba(220,38,38,0.32); font-size:11.5px; color:#b91c1c; font-weight:700; line-height:1.45;">
+                <i class="fa-solid fa-ban"></i> New enrollments for <strong>${escapeHtml(bName)}</strong> are currently closed by Admin.${alreadyEnrolled ? ' Your existing access remains active.' : ''}
+              </div>
+            ` : ''}
             ${pendingBatchReq ? `
               <div style="margin-top:8px; padding:8px 10px; border-radius:9px; background:rgba(245,158,11,0.14); border:1px solid rgba(245,158,11,0.42); font-size:11.5px; color:var(--secondary); font-weight:700; line-height:1.45;">
                 <i class="fa-solid fa-clock" style="color:#d97706;"></i> Purchase Request Already Pending${pendingBatchReq.ReceiptNo ? ` (Ref: <strong>${escapeHtml(pendingBatchReq.ReceiptNo)}</strong>)` : ''}. You cannot apply again for this batch while approval is pending.
@@ -1242,9 +1316,11 @@ window.renderBuyPlansCatalog = async function (mountId = 'buy-plans-catalog-moun
                 : `${hasPendingBalance
                     ? `<button type="button" class="btn btn-sm btn-warning" style="background:linear-gradient(135deg,#f59e0b,#ea580c); color:#fff; border:none; border-radius:10px; font-weight:800;" onclick="window.openStudentUpiFeeCheckout('batch', '${safeB}', ${balInfo.totalPlanFee}, '${safeB} — Installment 2 / Balance', ${balInfo.validityDays}, '${safeBalPlan}', 'buy-plans-upi-checkout-panel', { mode: 'balance', remainingBalance: ${balInfo.remainingBalance}, priorPaid: ${balInfo.totalPaid}, totalPlanFee: ${balInfo.totalPlanFee} })"><i class="fa-solid fa-wallet"></i> Pay Balance ₹${balInfo.remainingBalance.toLocaleString('en-IN')}</button>`
                     : ''}
-                  ${plans.length > 0
-                    ? `<button type="button" class="btn btn-sm rp-plan-cta-vibrant rp-batch-pay-cta" onclick="window.openStudentUpiFeeCheckout('batch', '${safeB}', ${Math.max(0, Number(firstPlan.amount || 0))}, '${safeB} — ${safeFirstPlan}', ${firstPlan.validityDays}, '${safeFirstPlan}', 'buy-plans-upi-checkout-panel', { allowInstallments: ${firstPlan.allowInstallments && firstPlan.amount > 0 ? 'true' : 'false'}, firstInstallmentPercent: ${firstPlan.firstInstallmentPercent || 50}, billingCycle: '${safeFirstCycle}' })">${firstPlan.amount > 0 ? `<i class="fa-solid fa-indian-rupee-sign"></i> ${alreadyEnrolled ? 'Renew Plan' : 'Buy Batch'}` : `<i class="fa-solid fa-paper-plane"></i> Request Free (₹0)`}</button>`
-                    : `<span style="font-size:11px; color:var(--text-muted); font-weight:700;">Not Priced Yet</span>`}`}
+                  ${isEnrollmentClosed
+                    ? `<button type="button" class="btn btn-secondary btn-sm rp-batch-pay-cta" data-enrollment-closed="1" disabled style="opacity:0.85; cursor:not-allowed; font-weight:800; color:#dc2626; border-color:rgba(220,38,38,0.4);"><i class="fa-solid fa-lock"></i> Enrollment Closed</button>`
+                    : (plans.length > 0
+                        ? `<button type="button" class="btn btn-sm rp-plan-cta-vibrant rp-batch-pay-cta" onclick="window.openStudentUpiFeeCheckout('batch', '${safeB}', ${Math.max(0, Number(firstPlan.amount || 0))}, '${safeB} — ${safeFirstPlan}', ${firstPlan.validityDays}, '${safeFirstPlan}', 'buy-plans-upi-checkout-panel', { allowInstallments: ${firstPlan.allowInstallments && firstPlan.amount > 0 ? 'true' : 'false'}, firstInstallmentPercent: ${firstPlan.firstInstallmentPercent || 50}, billingCycle: '${safeFirstCycle}' })">${firstPlan.amount > 0 ? `<i class="fa-solid fa-indian-rupee-sign"></i> ${alreadyEnrolled ? 'Renew Plan' : 'Buy Batch'}` : `<i class="fa-solid fa-paper-plane"></i> Request Free (₹0)`}</button>`
+                        : `<span style="font-size:11px; color:var(--text-muted); font-weight:700;">Not Priced Yet</span>`)}`}
             </div>
           </div>
         </div>
@@ -2482,6 +2558,12 @@ export function readAdminFeeBuilderInputsIntoState() {
         ? billingOptions
         : normalizeMemberBillingOptionsClient(_adminFeeBuilderState.memberPlans[idx], idx);
       const scopeVal = String(row.querySelector('.adm-mp-scope')?.value || 'ALL_PAST_CURRENT_UPCOMING').toUpperCase();
+      const checkedModules = Array.from(row.querySelectorAll('.adm-mp-module-cb:checked'))
+        .map((cb) => String(cb.value || '').trim().toLowerCase())
+        .filter(Boolean);
+      const normalizedModules = (checkedModules.length === 0 || checkedModules.length >= SPECIAL_COURSE_MODULE_KEYS.length)
+        ? []
+        : checkedModules;
 
       _adminFeeBuilderState.memberPlans[idx] = {
         ..._adminFeeBuilderState.memberPlans[idx],
@@ -2493,11 +2575,29 @@ export function readAdminFeeBuilderInputsIntoState() {
         includedBatches: mergedBatches.join(', '),
         includedBatchesList: mergedBatches,
         includeUpcoming: Boolean(row.querySelector('.adm-mp-upcoming')?.checked),
+        allowedModules: normalizedModules,
         description: String(row.querySelector('.adm-mp-desc')?.value || '').trim()
       };
     });
 
-    // Capture Batch Plan edits from DOM (including cycle & Installments toggle)
+    // Capture Batch-level Included Special Courses checkboxes from active Batch Editor Card
+    const batchModulesByName = {};
+    document.querySelectorAll('#adm-batch-plans-builder [data-batch-card-idx]').forEach((cardEl) => {
+      const bIdx = Number(cardEl.getAttribute('data-batch-card-idx'));
+      const bName = _adminRenderedBatchKeys[bIdx] || cardEl.getAttribute('data-batch-card-name') || '';
+      if (!bName) return;
+      const modCbs = cardEl.querySelectorAll('.adm-bp-module-cb');
+      if (modCbs.length > 0) {
+        const checkedMods = Array.from(cardEl.querySelectorAll('.adm-bp-module-cb:checked'))
+          .map((cb) => String(cb.value || '').trim().toLowerCase())
+          .filter(Boolean);
+        batchModulesByName[bName] = (checkedMods.length === 0 || checkedMods.length >= SPECIAL_COURSE_MODULE_KEYS.length)
+          ? []
+          : checkedMods;
+      }
+    });
+
+    // Capture Batch Plan edits from DOM (including cycle, Installments & Special Courses)
     document.querySelectorAll('#adm-batch-plans-builder [data-bp-batch-idx]').forEach((row) => {
       const bIdx = Number(row.getAttribute('data-bp-batch-idx'));
       const bName = _adminRenderedBatchKeys[bIdx] || row.getAttribute('data-bp-batch') || '';
@@ -2507,6 +2607,9 @@ export function readAdminFeeBuilderInputsIntoState() {
       const nameVal = String(row.querySelector('.adm-bp-name')?.value || '').trim();
       const daysVal = Math.max(1, Number(row.querySelector('.adm-bp-days')?.value || 90) || 90);
       const finalCycle = inferBillingCycle(cycleSel, nameVal, daysVal);
+      const resolvedBpMods = batchModulesByName[bName] !== undefined
+        ? batchModulesByName[bName]
+        : (Array.isArray(_adminFeeBuilderState.batchPlans[bName][idx].allowedModules) ? _adminFeeBuilderState.batchPlans[bName][idx].allowedModules : []);
       _adminFeeBuilderState.batchPlans[bName][idx] = {
         ..._adminFeeBuilderState.batchPlans[bName][idx],
         cycle: finalCycle,
@@ -2516,8 +2619,19 @@ export function readAdminFeeBuilderInputsIntoState() {
         note: String(row.querySelector('.adm-bp-note')?.value || '').trim(),
         allowInstallments: Boolean(row.querySelector('.adm-bp-inst')?.checked),
         installmentCount: 2,
-        firstInstallmentPercent: Math.max(20, Math.min(80, Number(row.querySelector('.adm-bp-inst-pct')?.value || 50) || 50))
+        firstInstallmentPercent: Math.max(20, Math.min(80, Number(row.querySelector('.adm-bp-inst-pct')?.value || 50) || 50)),
+        allowedModules: resolvedBpMods
       };
+    });
+    // Also persist batch-level special courses even if a batch currently has 0 cycles added yet
+    Object.keys(batchModulesByName).forEach((bName) => {
+      _adminFeeBuilderState.batchAllowedModules = _adminFeeBuilderState.batchAllowedModules || {};
+      _adminFeeBuilderState.batchAllowedModules[bName] = batchModulesByName[bName];
+      if (Array.isArray(_adminFeeBuilderState.batchPlans[bName])) {
+        _adminFeeBuilderState.batchPlans[bName].forEach((tier) => {
+          tier.allowedModules = batchModulesByName[bName];
+        });
+      }
     });
 
     // Capture Promo Coupon edits from DOM (including Batch-Wise targetBatches)
@@ -2685,6 +2799,11 @@ window.addAdminBatchPlanRow = function (batchName) {
     if (!Array.isArray(_adminFeeBuilderState.batchPlans[batchName])) {
       _adminFeeBuilderState.batchPlans[batchName] = [];
     }
+    const inheritedMods = (_adminFeeBuilderState.batchAllowedModules && Array.isArray(_adminFeeBuilderState.batchAllowedModules[batchName]))
+      ? _adminFeeBuilderState.batchAllowedModules[batchName]
+      : ((_adminFeeBuilderState.batchPlans[batchName][0] && Array.isArray(_adminFeeBuilderState.batchPlans[batchName][0].allowedModules))
+          ? _adminFeeBuilderState.batchPlans[batchName][0].allowedModules
+          : []);
     _adminFeeBuilderState.batchPlans[batchName].push({
       id: 'BP-' + Date.now(),
       cycle: 'Custom',
@@ -2694,7 +2813,8 @@ window.addAdminBatchPlanRow = function (batchName) {
       note: '',
       allowInstallments: false,
       installmentCount: 2,
-      firstInstallmentPercent: 50
+      firstInstallmentPercent: 50,
+      allowedModules: inheritedMods.slice()
     });
     _adminEditingFocusKey = `batch:${batchName}`;
     renderAdminFeeBuildersOnly();
@@ -2711,12 +2831,17 @@ window.addAdminBatchStandardTierPresets = function (batchName) {
     if (!Array.isArray(_adminFeeBuilderState.batchPlans[batchName])) {
       _adminFeeBuilderState.batchPlans[batchName] = [];
     }
+    const inheritedMods = (_adminFeeBuilderState.batchAllowedModules && Array.isArray(_adminFeeBuilderState.batchAllowedModules[batchName]))
+      ? _adminFeeBuilderState.batchAllowedModules[batchName]
+      : ((_adminFeeBuilderState.batchPlans[batchName][0] && Array.isArray(_adminFeeBuilderState.batchPlans[batchName][0].allowedModules))
+          ? _adminFeeBuilderState.batchPlans[batchName][0].allowedModules
+          : []);
     const existingCycles = new Set(_adminFeeBuilderState.batchPlans[batchName].map(p => String(p.cycle || p.name || '').toLowerCase()));
     const ts = Date.now();
     const presets = [
-      { id: 'BP-' + ts + '-M', cycle: 'Monthly', name: 'Monthly Plan', amount: 0, validityDays: 30, note: '30-day rolling batch access', allowInstallments: false, installmentCount: 2, firstInstallmentPercent: 50 },
-      { id: 'BP-' + ts + '-Q', cycle: 'Quarterly', name: 'Quarterly Plan', amount: 0, validityDays: 90, note: '3-month batch access with priority review', allowInstallments: true, installmentCount: 2, firstInstallmentPercent: 50 },
-      { id: 'BP-' + ts + '-A', cycle: 'Annual', name: 'Annual Plan', amount: 0, validityDays: 365, note: 'Full-year batch access (best value)', allowInstallments: true, installmentCount: 2, firstInstallmentPercent: 50 }
+      { id: 'BP-' + ts + '-M', cycle: 'Monthly', name: 'Monthly Plan', amount: 0, validityDays: 30, note: '30-day rolling batch access', allowInstallments: false, installmentCount: 2, firstInstallmentPercent: 50, allowedModules: inheritedMods.slice() },
+      { id: 'BP-' + ts + '-Q', cycle: 'Quarterly', name: 'Quarterly Plan', amount: 0, validityDays: 90, note: '3-month batch access with priority review', allowInstallments: true, installmentCount: 2, firstInstallmentPercent: 50, allowedModules: inheritedMods.slice() },
+      { id: 'BP-' + ts + '-A', cycle: 'Annual', name: 'Annual Plan', amount: 0, validityDays: 365, note: 'Full-year batch access (best value)', allowInstallments: true, installmentCount: 2, firstInstallmentPercent: 50, allowedModules: inheritedMods.slice() }
     ];
     let added = 0;
     presets.forEach((p) => {
@@ -2938,18 +3063,20 @@ export function renderAdminPublishedPlansDirectory() {
           installments: Boolean(o.allowInstallments && o.amount > 0)
         })),
         includedBatchesText: batchInfo.displayText,
-        scopeLabel: batchInfo.scopeLabel
+        scopeLabel: `${batchInfo.scopeLabel} · ${formatSpecialCoursesSummaryText(mp.allowedModules)}`
       });
     });
 
     Object.keys(_adminFeeBuilderState.batchPlans || {}).forEach((bName) => {
       const plans = _adminFeeBuilderState.batchPlans[bName];
       if (!Array.isArray(plans) || plans.length === 0) return;
+      const bpMods = Array.isArray(plans[0]?.allowedModules) ? plans[0].allowedModules : [];
+      const isClosed = isBatchEnrollmentClosedClient(bName);
       rows.push({
         type: 'batch',
         keyOrIdx: bName,
         title: bName,
-        subtitle: 'Individual Batch Main Plan',
+        subtitle: isClosed ? 'Individual Batch Plan · Enrollment Closed' : 'Individual Batch Main Plan',
         cycles: plans.map((pl) => ({
           label: pl.name || pl.cycle || 'Standard',
           amount: Math.max(0, Number(pl.amount || 0)),
@@ -2957,7 +3084,7 @@ export function renderAdminPublishedPlansDirectory() {
           installments: Boolean(pl.allowInstallments && Number(pl.amount || 0) > 0)
         })),
         includedBatchesText: `${bName} (+ RP-Trail Permanent Free)`,
-        scopeLabel: 'Single Batch Access'
+        scopeLabel: `${isClosed ? 'Enrollment Closed · ' : ''}${formatSpecialCoursesSummaryText(bpMods)}`
       });
     });
 
@@ -3148,6 +3275,31 @@ export function renderAdminFeeBuildersOnly() {
               </div>
             </div>
 
+            <!-- Interactive Included Special Courses Selector (7 Core Modules) -->
+            <div style="margin-top:10px; padding:10px 12px; border-radius:8px; border:1px solid var(--border); background:var(--background);">
+              <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:6px; margin-bottom:6px;">
+                <div style="font-size:11.5px; font-weight:800; color:var(--secondary);">
+                  <i class="fa-solid fa-graduation-cap" style="color:var(--primary);"></i> Included Special Courses (Select 2+ Courses or All 7)
+                </div>
+                <div style="display:flex; gap:6px;">
+                  <button type="button" class="btn btn-secondary btn-sm" style="padding:2px 8px; font-size:10.5px; min-height:24px;" onclick="this.closest('[data-mp-idx]').querySelectorAll('.adm-mp-module-cb').forEach(c=>{c.checked=true;c.closest('label')?.classList.add('is-checked');})">All 7</button>
+                  <button type="button" class="btn btn-secondary btn-sm" style="padding:2px 8px; font-size:10.5px; min-height:24px;" onclick="this.closest('[data-mp-idx]').querySelectorAll('.adm-mp-module-cb').forEach(c=>{c.checked=false;c.closest('label')?.classList.remove('is-checked');})">Clear</button>
+                </div>
+              </div>
+              <div class="rp-batch-checklist-grid">
+                ${SPECIAL_COURSE_MODULES.map((mod) => {
+                  const mpMods = Array.isArray(mp.allowedModules) ? mp.allowedModules.map((x) => String(x).toLowerCase()) : [];
+                  const isModChecked = mpMods.length === 0 || mpMods.includes(mod.key);
+                  return `
+                    <label class="rp-batch-check-item ${isModChecked ? 'is-checked' : ''}">
+                      <input type="checkbox" class="adm-mp-module-cb" value="${escapeHtml(mod.key)}" ${isModChecked ? 'checked' : ''} onchange="this.closest('label').classList.toggle('is-checked', this.checked)">
+                      <span>${escapeHtml(mod.label)}</span>
+                    </label>
+                  `;
+                }).join('')}
+              </div>
+            </div>
+
             <!-- Attached Monthly / Quarterly / Annual Billing Cycles -->
             <div class="rp-billing-cycles-wrap">
               <div style="font-size:11.5px; font-weight:800; color:var(--secondary); margin-bottom:6px;">
@@ -3204,11 +3356,19 @@ export function renderAdminFeeBuildersOnly() {
       if (activeBatchEntry) {
         const { bName, bIdx } = activeBatchEntry;
         const plans = _adminFeeBuilderState.batchPlans[bName] || [];
+        const currentBpMods = (_adminFeeBuilderState.batchAllowedModules && Array.isArray(_adminFeeBuilderState.batchAllowedModules[bName]))
+          ? _adminFeeBuilderState.batchAllowedModules[bName]
+          : (Array.isArray(plans[0]?.allowedModules) ? plans[0].allowedModules.map((x) => String(x).toLowerCase()) : []);
+        const isClosedBatch = isBatchEnrollmentClosedClient(bName);
         bpMount.innerHTML = addCustomBatchBar + `
-          <div data-batch-card-idx="${bIdx}" class="rp-fee-plan-editor-box is-editing-focus" style="margin-bottom:10px;">
+          <div data-batch-card-idx="${bIdx}" data-batch-card-name="${escapeHtml(bName)}" class="rp-fee-plan-editor-box is-editing-focus" style="margin-bottom:10px;">
             <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:8px;">
               <div>
-                <strong style="font-size:13.5px; color:var(--secondary);"><i class="fa-solid fa-layer-group" style="color:var(--primary);"></i> Editing Batch: ${escapeHtml(bName)} <span style="font-size:11px; color:var(--text-muted); font-weight:600;">(${plans.length} billing cycle${plans.length === 1 ? '' : 's'})</span></strong>
+                <strong style="font-size:13.5px; color:var(--secondary);">
+                  <i class="fa-solid fa-layer-group" style="color:var(--primary);"></i> Editing Batch: ${escapeHtml(bName)}
+                  <span style="font-size:11px; color:var(--text-muted); font-weight:600;">(${plans.length} billing cycle${plans.length === 1 ? '' : 's'})</span>
+                  ${isClosedBatch ? '<span style="margin-left:6px; font-size:10.5px; font-weight:800; color:#dc2626; background:rgba(220,38,38,0.12); padding:2px 7px; border-radius:6px;"><i class="fa-solid fa-lock"></i> Enrollment Closed</span>' : ''}
+                </strong>
                 <div style="font-size:11px; color:var(--text-muted);">Includes batch: <strong style="color:var(--secondary);">${escapeHtml(bName)}</strong> + RP-Trail (Free)</div>
               </div>
               <div style="display:flex; gap:6px; flex-wrap:wrap;">
@@ -3218,6 +3378,34 @@ export function renderAdminFeeBuildersOnly() {
                 <button type="button" class="btn btn-secondary btn-sm" style="padding:4px 10px; font-size:11.5px; min-height:28px;" onclick="window.cancelAdminFeeEditorFocus()"><i class="fa-solid fa-xmark"></i> Cancel Edit</button>
               </div>
             </div>
+
+            <!-- Interactive Included Special Courses Selector for Batch Plan (1, 2+ Courses or All 7) -->
+            <div style="margin-bottom:10px; padding:10px 12px; border-radius:8px; border:1px solid var(--border); background:var(--background);">
+              <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:6px; margin-bottom:6px;">
+                <div style="font-size:11.5px; font-weight:800; color:var(--secondary);">
+                  <i class="fa-solid fa-graduation-cap" style="color:var(--primary);"></i> Included Special Courses for this Batch (Select 1, 2+ Courses, or All 7)
+                </div>
+                <div style="display:flex; gap:6px;">
+                  <button type="button" class="btn btn-secondary btn-sm" style="padding:2px 8px; font-size:10.5px; min-height:24px;" onclick="this.closest('[data-batch-card-idx]').querySelectorAll('.adm-bp-module-cb').forEach(c=>{c.checked=true;c.closest('label')?.classList.add('is-checked');})">All 7</button>
+                  <button type="button" class="btn btn-secondary btn-sm" style="padding:2px 8px; font-size:10.5px; min-height:24px;" onclick="this.closest('[data-batch-card-idx]').querySelectorAll('.adm-bp-module-cb').forEach(c=>{c.checked=false;c.closest('label')?.classList.remove('is-checked');})">Clear</button>
+                </div>
+              </div>
+              <div class="rp-batch-checklist-grid">
+                ${SPECIAL_COURSE_MODULES.map((mod) => {
+                  const isModChecked = currentBpMods.length === 0 || currentBpMods.includes(mod.key);
+                  return `
+                    <label class="rp-batch-check-item ${isModChecked ? 'is-checked' : ''}">
+                      <input type="checkbox" class="adm-bp-module-cb" value="${escapeHtml(mod.key)}" ${isModChecked ? 'checked' : ''} onchange="this.closest('label').classList.toggle('is-checked', this.checked)">
+                      <span>${escapeHtml(mod.label)}</span>
+                    </label>
+                  `;
+                }).join('')}
+              </div>
+              <div style="font-size:10.5px; color:var(--text-muted); margin-top:5px;">
+                If a student enrolls in 2+ Special Course batches, their unlocked courses automatically combine (union) so they access all purchased courses.
+              </div>
+            </div>
+
             ${plans.length > 0 ? `
               <div class="rp-billing-cycle-grid-head">
                 <span>Billing Cycle</span>
@@ -3890,9 +4078,10 @@ window.saveAdminFeeConfiguration = async function () {
         accessScope: String(p.accessScope || 'ALL_PAST_CURRENT_UPCOMING').trim(),
         includedBatches: incList.join(', '),
         includedBatchesList: incList,
-        includeUpcoming: p.accessScope === 'ALL_PAST_CURRENT_UPCOMING' || p.accessScope === 'CURRENT_AND_UPCOMING',
+        includeUpcoming: Boolean(p.includeUpcoming || p.accessScope === 'ALL_PAST_CURRENT_UPCOMING' || p.accessScope === 'CURRENT_AND_UPCOMING'),
+        allowedModules: Array.isArray(p.allowedModules) ? p.allowedModules : [],
         allowInstallments: Boolean(primary.allowInstallments),
-        firstInstallmentPct: primary.firstInstallmentPct,
+        firstInstallmentPercent: Math.max(20, Math.min(80, Number(primary.firstInstallmentPercent ?? primary.firstInstallmentPct ?? 50) || 50)),
         billingOptions
       };
     });
@@ -3903,11 +4092,15 @@ window.saveAdminFeeConfiguration = async function () {
       const cleanBatch = String(bName || '').trim();
       if (!cleanBatch || cleanBatch.toLowerCase() === 'rp-trail') return;
       const tiers = Array.isArray(rawBatchPlans[bName]) ? rawBatchPlans[bName] : [];
+      const fallbackBatchMods = (_adminFeeBuilderState && _adminFeeBuilderState.batchAllowedModules && Array.isArray(_adminFeeBuilderState.batchAllowedModules[bName]))
+        ? _adminFeeBuilderState.batchAllowedModules[bName]
+        : (Array.isArray(tiers[0]?.allowedModules) ? tiers[0].allowedModules : []);
       const cleanedTiers = tiers
         .filter((t) => t && (String(t.name || '').trim() || Number(t.amount) >= 0))
         .map((t, tIdx) => {
           const vDays = Math.max(1, Number(t.validityDays) || 90);
-          const cycle = String(t.cycle || inferBillingCycle(t.name, vDays)).trim();
+          const cycle = String(t.cycle || inferBillingCycle('', t.name, vDays)).trim();
+          const tierMods = Array.isArray(t.allowedModules) ? t.allowedModules : fallbackBatchMods;
           return {
             id: String(t.id || `bp_${cleanBatch.toLowerCase().replace(/[^a-z0-9]/g, '_')}_${tIdx + 1}`),
             name: String(t.name || `${cycle} Plan`).trim(),
@@ -3915,7 +4108,8 @@ window.saveAdminFeeConfiguration = async function () {
             amount: Math.max(0, Number(t.amount) || 0),
             validityDays: vDays,
             allowInstallments: Boolean(t.allowInstallments),
-            firstInstallmentPct: Math.max(20, Math.min(80, Number(t.firstInstallmentPct) || 50)),
+            firstInstallmentPercent: Math.max(20, Math.min(80, Number(t.firstInstallmentPercent ?? t.firstInstallmentPct ?? 50) || 50)),
+            allowedModules: Array.isArray(tierMods) ? tierMods : [],
             note: String(t.note || '').trim()
           };
         });
@@ -3994,6 +4188,9 @@ window.adminApproveMemberFeeWithScope = function (receiptNo, userId, studentName
           || targetPlanLc.startsWith(nm + ' -')
           || targetPlanLc.startsWith(nm + ' (');
       });
+      const matchedMods = matched && Array.isArray(matched.allowedModules) && matched.allowedModules.length > 0
+        ? buildStudentTabsWithSpecialCourses(matched.allowedModules)
+        : undefined;
       window.openAdminMemberAccessModal(userId, studentName, {
         pendingReceiptNo: receiptNo,
         planName: planName,
@@ -4001,7 +4198,8 @@ window.adminApproveMemberFeeWithScope = function (receiptNo, userId, studentName
         validityDays: validityDays || (matched ? matched.validityDays : 365),
         accessScope: matched ? matched.accessScope : 'ALL_PAST_CURRENT_UPCOMING',
         includedBatches: matched ? matched.includedBatches : '',
-        includeUpcoming: matched ? matched.includeUpcoming : true
+        includeUpcoming: matched ? matched.includeUpcoming : true,
+        studentTabPermissions: matchedMods
       });
     } else {
       window.adminVerifyFeePayment(receiptNo, 'approve');

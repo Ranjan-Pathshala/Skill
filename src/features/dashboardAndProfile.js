@@ -4057,14 +4057,13 @@ export function switchAdminInnerSubtab(sectionKey, subKey, _bypassUnsavedGuard =
           banner: [
             { id: 'admin-banner-dashpromo-card', keepWhen: ['dashpromo'] },
             { id: 'admin-banner-top-card', keepWhen: ['topbanner'] },
-            { id: 'admin-banner-maintenance-card', keepWhen: ['maintenance'] }
+            { id: 'admin-banner-maintenance-card', keepWhen: ['maintenance'] },
+            { id: 'admin-banner-automation-card', keepWhen: ['automation'] }
           ],
           enterprise: [
             { id: 'admin-enterprise-branches-panel', keepWhen: ['branches'] },
-            { id: 'admin-enterprise-fee-panel', keepWhen: ['branches'] },
             { id: 'admin-enterprise-onboarding-panel', keepWhen: ['onboarding'] },
-            { id: 'admin-enterprise-webhook-panel', keepWhen: ['community'] },
-            { id: 'admin-enterprise-archival-panel', keepWhen: ['maintenance'] }
+            { id: 'admin-enterprise-webhook-panel', keepWhen: ['community'] }
           ]
         };
         const toCheck = (panelChecks[sectionKey] || []).find((entry) => {
@@ -4130,21 +4129,25 @@ export function switchAdminInnerSubtab(sectionKey, subKey, _bypassUnsavedGuard =
         const dashCard = document.getElementById('admin-banner-dashpromo-card');
         const topCard = document.getElementById('admin-banner-top-card');
         const maintCard = document.getElementById('admin-banner-maintenance-card');
+        const autoCard = document.getElementById('admin-banner-automation-card');
         if (dashCard) dashCard.style.display = (mode === 'all' || mode === 'dashpromo') ? '' : 'none';
         if (topCard) topCard.style.display = (mode === 'all' || mode === 'topbanner') ? '' : 'none';
         if (maintCard) maintCard.style.display = (mode === 'all' || mode === 'maintenance') ? '' : 'none';
+        if (autoCard) autoCard.style.display = (mode === 'all' || mode === 'automation') ? '' : 'none';
+        if ((mode === 'all' || mode === 'automation') && typeof window.loadAdminSystemAutomationStatus === 'function') {
+          window.loadAdminSystemAutomationStatus(true);
+        }
       } else if (sectionKey === 'enterprise') {
         const pOnboard = document.getElementById('admin-enterprise-onboarding-panel');
         const pWebhook = document.getElementById('admin-enterprise-webhook-panel');
-        const pFee = document.getElementById('admin-enterprise-fee-panel');
         const pBranches = document.getElementById('admin-enterprise-branches-panel');
-        const pArchival = document.getElementById('admin-enterprise-archival-panel');
         const isAll = mode === 'all';
         if (pBranches) pBranches.style.display = (isAll || mode === 'branches') ? '' : 'none';
-        if (pFee) pFee.style.display = (isAll || mode === 'branches') ? '' : 'none';
         if (pOnboard) pOnboard.style.display = (isAll || mode === 'onboarding') ? '' : 'none';
         if (pWebhook) pWebhook.style.display = (isAll || mode === 'community') ? '' : 'none';
-        if (pArchival) pArchival.style.display = (isAll || mode === 'maintenance') ? '' : 'none';
+        if (typeof window.renderAdminEnterpriseOpsSubtab === 'function') {
+          try { window.renderAdminEnterpriseOpsSubtab(); } catch (_e) {}
+        }
       }
     }
 

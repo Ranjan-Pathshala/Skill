@@ -244,6 +244,7 @@ const SCOPE_DEFS: Array<{ selector: string; id: string; label: string }> = [
   { selector: '#admin-banner-dashpromo-card', id: 'admin:banner:dashpromo', label: 'Admin → Dashboard Promo Banner' },
   { selector: '#admin-banner-top-card', id: 'admin:banner:topbanner', label: 'Admin → Top Website Banner' },
   { selector: '#admin-banner-maintenance-card', id: 'admin:banner:maintenance', label: 'Admin → Maintenance Mode Settings' },
+  { selector: '#admin-banner-automation-card', id: 'admin:banner:automation', label: 'Admin → Cloud Backup & Auto-Scheduler' },
   { selector: '#admin-sub-banner', id: 'admin:banner', label: 'Admin → Banners & Maintenance' },
   { selector: '#adm-fee-member-plans-block', id: 'admin:fees:plans', label: 'Admin → Member Fee Plans' },
   { selector: '#adm-fee-batch-plans-block', id: 'admin:fees:plans', label: 'Admin → Batch Fee Plans' },
@@ -256,10 +257,8 @@ const SCOPE_DEFS: Array<{ selector: string; id: string; label: string }> = [
   { selector: '#admin-sub-feedback-admin', id: 'admin:feedback-admin', label: 'Admin → Feedback Reply' },
   { selector: '#admin-sub-outline-replies', id: 'admin:outline-replies', label: 'Admin → Word Outline Replies' },
   { selector: '#admin-enterprise-branches-panel', id: 'admin:enterprise:branches', label: 'Admin → Franchise Branches' },
-  { selector: '#admin-enterprise-fee-panel', id: 'admin:enterprise:branches', label: 'Admin → Fee Ledger Entry' },
   { selector: '#admin-enterprise-onboarding-panel', id: 'admin:enterprise:onboarding', label: 'Admin → Bulk Onboarding' },
   { selector: '#admin-enterprise-webhook-panel', id: 'admin:enterprise:community', label: 'Admin → Community Channels' },
-  { selector: '#admin-enterprise-archival-panel', id: 'admin:enterprise:maintenance', label: 'Admin → Archival & Reminders' },
   { selector: '#admin-sub-enterprise-ops', id: 'admin:enterprise-ops', label: 'Admin → Institute Suite' },
 
   { selector: '#profile-subtab-details', id: 'profile:details', label: 'My Profile & Parent Details' },
@@ -533,11 +532,10 @@ const API_ACTION_CLEAN_SELECTORS: Record<string, string[]> = {
   replyFeedback: ['#admin-sub-feedback-admin'],
   submitAdminOutlineReply: ['#admin-sub-outline-replies'],
   saveFranchiseBranches: ['#admin-enterprise-branches-panel'],
-  saveFeeInstallmentRecord: ['#admin-enterprise-fee-panel'],
   saveWhatsAppGatewayConfig: ['#admin-enterprise-webhook-panel'],
   saveAdminTelegramChannelConfig: ['#admin-enterprise-webhook-panel'],
   saveAdminBatchTelegramChannel: ['#admin-enterprise-webhook-panel'],
-  savePortalAutomationConfig: ['#admin-enterprise-archival-panel'],
+  configureSystemAutomationTriggers: ['#admin-banner-automation-card'],
 };
 
 export function initGlobalUnsavedGuard(): void {

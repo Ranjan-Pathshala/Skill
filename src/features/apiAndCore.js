@@ -111,6 +111,8 @@ export const QUEUEABLE_WRITE_ACTIONS = {
   'saveScheduledLiveTests': true,
   'publishLiveTestRankList': true,
   'saveInstituteBatches': true,
+  'renameInstituteBatch': true,
+  'toggleBatchEnrollment': true,
   'updateMaintenanceSettings': true,
   'submitFeedback': true,
   'adminReplyFeedback': true,
@@ -549,7 +551,7 @@ export function filterRecordsForCurrentUser(list, user = portalState.currentUser
 
 export function normalizeMaterialRecord(m) {
       if (!m || typeof m !== 'object') return m;
-      const strFields = ['ID', 'id', 'Type', 'type', 'Subtab', 'Category', 'Title', 'Name', 'Word', 'ContentOrUrl', 'ThumbnailUrl', 'LogoUrl', 'AccessLevel', 'Medium', 'Difficulty', 'ExamDate', 'TargetDate', 'Details', 'Content'];
+      const strFields = ['ID', 'id', 'Type', 'type', 'Subtab', 'Category', 'Title', 'Name', 'Word', 'ContentOrUrl', 'ThumbnailUrl', 'LogoUrl', 'AttachedPdfUrl', 'attachedPdfUrl', 'AccessLevel', 'Medium', 'Difficulty', 'ExamDate', 'TargetDate', 'Details', 'Content'];
       strFields.forEach(k => {
         if (m[k] !== undefined && m[k] !== null) {
           m[k] = String(m[k]);
@@ -4968,41 +4970,6 @@ export function mountServerPaginationToolbar() {
     logsTab.insertBefore(bar, logsTab.firstChild);
   }
 
-window.refreshActivityLogsArchivalStatus = async function () {
-    const badge = document.getElementById('admin-archival-trigger-badge');
-    const details = document.getElementById('admin-archival-status-details');
-    if (typeof apiCall !== 'function') return;
-    if (details) details.textContent = 'Checking scheduled archival & status...';
-    const res = await apiCall('getActivityArchivalStatus', {}, true);
-    if (res && res.success) {
-      if (badge) {
-        badge.textContent = res.triggerInstalled ? '✅ Monthly Trigger Active (1st @ 3 AM)' : '⏸️ Trigger Not Scheduled';
-        badge.style.color = res.triggerInstalled ? '#059669' : '#d97706';
-      }
-      if (details) {
-        details.textContent = `Active ACTIVITY_LOGS rows: ${res.activeLogCount || 0} · Last archived: ${res.lastArchivedCount || 0} rows${res.lastRunAt ? ' on ' + String(res.lastRunAt).slice(0, 16).replace('T', ' ') : ' (never run yet)'}.`;
-      }
-    } else if (details) {
-      details.textContent = (res && res.message) || 'Archival status is currently unavailable. Please refresh shortly.';
-    }
-  };
-
-window.setupMonthlyActivityLogsArchivalTrigger = async function () {
-    if (typeof apiCall !== 'function') return;
-    safeNotify('Configuring monthly automatic archival schedule (1st of every month at 3:00 AM)...');
-    const res = await apiCall('setupMonthlyActivityArchivalTrigger', { enabled: true });
-    safeNotify((res && res.message) || 'Monthly archival trigger updated.');
-    window.refreshActivityLogsArchivalStatus();
-  };
-
-window.runActivityLogsArchivalNow = async function () {
-    if (typeof apiCall !== 'function') return;
-    safeNotify('Archiving ACTIVITY_LOGS older than 90 days into Archive Spreadsheet...');
-    const res = await apiCall('archiveOldActivityLogs', { retentionDays: 90 });
-    safeNotify((res && res.message) || 'Archival job completed.');
-    window.refreshActivityLogsArchivalStatus();
-  };
-
 window.rpAudioCacheManager = (function () {
     const CACHE_NAME = 'rp-skill-dictation-audio-v1';
     const blobUrlMap = new Map();
@@ -5336,7 +5303,7 @@ if (portalHooks && typeof portalHooks.on === 'function' && !window._rpCrossPorta
     'uploadMaterial', 'updateMaterial', 'deleteMaterial', 'bulkDeleteMaterials',
     'createSubtab', 'deleteSubtab', 'renameSubtab',
     'saveEvaluationRules', 'deleteEvaluationRule',
-    'saveScheduledLiveTests', 'saveInstituteBatches', 'renameInstituteBatch', 'deleteInstituteBatch',
+    'saveScheduledLiveTests', 'saveInstituteBatches', 'renameInstituteBatch', 'toggleBatchEnrollment', 'deleteInstituteBatch',
     'saveMaintenance', 'saveDashboardCustomBanner', 'saveDateSpecificBanners'
   ]);
   portalHooks.on('afterApiSuccess', (action) => {

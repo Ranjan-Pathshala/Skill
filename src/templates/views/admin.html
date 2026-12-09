@@ -385,6 +385,22 @@
           </div>
         </div>
 
+        <!-- Video Course Attached Lecture PDF / Study Material (Arranged Directly Below Video URL) -->
+        <div class="form-group" id="group-adm-video-pdf" style="display: none; grid-column: 1 / -1; background: rgba(220, 38, 38, 0.04); border: 1.5px dashed rgba(220, 38, 38, 0.45); border-radius: 12px; padding: 12px 14px;">
+          <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 6px; margin-bottom: 6px;">
+            <label style="color: #b91c1c; font-weight: 800; margin: 0;"><i class="fa-solid fa-file-pdf"></i> Attached Lecture PDF / Study Material (Optional — Displayed on Video Card &amp; Player)</label>
+            <button type="button" class="btn btn-secondary btn-sm" style="padding: 2px 8px; font-size: 10.5px; min-height: 24px;" onclick="const p=document.getElementById('adm-upload-attached-pdf');if(p)p.value='';const s=document.getElementById('adm-drive-video-pdf-upload-status');if(s)s.innerText='';"><i class="fa-solid fa-eraser"></i> Clear PDF</button>
+          </div>
+          <input type="text" id="adm-upload-attached-pdf" class="form-control" placeholder="Paste Google Drive / Direct PDF or Notes link for this Video Lecture (optional)" style="margin-bottom: 8px;">
+          <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+            <input type="file" id="adm-drive-video-pdf-file-input" accept="application/pdf,.pdf" class="form-control" style="flex: 1; min-width: 190px; margin: 0; padding: 4px 8px; font-size: 11.5px;">
+            <button type="button" class="btn btn-primary btn-sm" style="font-size: 11.5px; background: #b91c1c; border-color: #b91c1c;" onclick="if(typeof window.uploadFileToDriveVault==='function') window.uploadFileToDriveVault('adm-drive-video-pdf-file-input','adm-upload-attached-pdf','adm-drive-video-pdf-upload-status','Video_Course_PDFs')">
+              <i class="fa-brands fa-google-drive"></i> Upload PDF to Drive
+            </button>
+          </div>
+          <div id="adm-drive-video-pdf-upload-status" style="font-size: 11px; color: var(--text-muted); margin-top: 4px;"></div>
+        </div>
+
         <div class="form-group" id="group-adm-audio-passage" style="display: none; grid-column: 1 / -1;">
           <label>Audio Master Passage / Transcription Text <span class="required-star">*</span></label>
           <textarea id="adm-upload-audio-passage" class="form-control" rows="3" placeholder="Paste master transcription passage..." oninput="autoCalculateAudioWordsAndStrokes()"></textarea>
@@ -961,12 +977,40 @@
             <strong style="font-size: 13.5px; color: var(--secondary);"><i class="fa-solid fa-list-check" style="color: #059669;"></i> Active Batches</strong>
             <input type="text" id="admin-batch-chip-search-input" class="form-control" placeholder="Search batches..." onclick="autoResetAdminFiltersOnSearch('admin-batch-chip-search-input')" onfocus="autoResetAdminFiltersOnSearch('admin-batch-chip-search-input')" oninput="autoResetAdminFiltersOnSearch('admin-batch-chip-search-input'); populateAllBatchSelectDropdowns()" style="width: 170px; min-height: 32px; padding: 4px 10px; font-size: 12px; margin: 0;">
           </div>
-          <div style="font-size: 11.5px; color: var(--text-muted);">Click a batch name to view its enrolled students, click <i class="fa-solid fa-pen-to-square" style="color:#0284c7;"></i> to rename, or click &times; to delete a batch.</div>
-          <div id="admin-rename-batch-inline-bar" style="display: none; align-items: center; gap: 8px; flex-wrap: wrap; padding: 8px 10px; border-radius: 8px; background: rgba(2,132,199,0.08); border: 1px solid rgba(2,132,199,0.3);">
-            <span style="font-size: 11.5px; font-weight: 800; color: var(--secondary);">Rename <strong id="admin-rename-batch-old-label" style="color:#0284c7;"></strong> to:</span>
-            <input type="text" id="admin-rename-batch-new-input" class="form-control" placeholder="New batch name..." style="flex: 1; min-width: 150px; min-height: 32px; padding: 4px 10px; font-size: 12px; margin: 0;" onkeydown="if(event.key==='Enter'){event.preventDefault(); confirmRenameInstituteBatch();} else if(event.key==='Escape'){cancelRenameInstituteBatch();}">
-            <button type="button" class="btn btn-primary btn-sm" style="padding: 4px 10px; min-height: 30px; font-size: 11.5px;" onclick="confirmRenameInstituteBatch()"><i class="fa-solid fa-check"></i> Save Name</button>
-            <button type="button" class="btn btn-secondary btn-sm" style="padding: 4px 9px; min-height: 30px; font-size: 11.5px;" onclick="cancelRenameInstituteBatch()">Cancel</button>
+          <div style="font-size: 11.5px; color: var(--text-muted);">Click a batch name to filter students, click <i class="fa-solid fa-lock-open" style="color:#059669;"></i>/<i class="fa-solid fa-lock" style="color:#dc2626;"></i> to close/reopen new enrollment, <i class="fa-solid fa-pen-to-square" style="color:#0284c7;"></i> to edit name, validity &amp; status, or &times; to delete.</div>
+          <div id="admin-rename-batch-inline-bar" style="display: none; flex-direction: column; gap: 8px; padding: 10px 12px; border-radius: 10px; background: rgba(2,132,199,0.08); border: 1px solid rgba(2,132,199,0.3);">
+            <div style="display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;">
+              <span style="font-size: 11.5px; font-weight: 800; color: var(--secondary);"><i class="fa-solid fa-pen-to-square" style="color:#0284c7;"></i> Edit Batch: <strong id="admin-rename-batch-old-label" style="color:#0284c7;"></strong></span>
+              <div style="display: flex; gap: 4px; flex-wrap: wrap; align-items: center;">
+                <span style="font-size: 10.5px; color: var(--text-muted); font-weight: 700;">Validity:</span>
+                <button type="button" class="btn btn-secondary btn-sm" style="padding: 2px 7px; font-size: 10.5px; min-height: 24px;" onclick="if(typeof window.setRenameBatchValidityPresetDays==='function') window.setRenameBatchValidityPresetDays(30)">+30d</button>
+                <button type="button" class="btn btn-secondary btn-sm" style="padding: 2px 7px; font-size: 10.5px; min-height: 24px;" onclick="if(typeof window.setRenameBatchValidityPresetDays==='function') window.setRenameBatchValidityPresetDays(90)">+90d</button>
+                <button type="button" class="btn btn-secondary btn-sm" style="padding: 2px 7px; font-size: 10.5px; min-height: 24px;" onclick="if(typeof window.setRenameBatchValidityPresetDays==='function') window.setRenameBatchValidityPresetDays(180)">+6m</button>
+                <button type="button" class="btn btn-secondary btn-sm" style="padding: 2px 7px; font-size: 10.5px; min-height: 24px;" onclick="if(typeof window.setRenameBatchValidityPresetDays==='function') window.setRenameBatchValidityPresetDays(365)">+1yr</button>
+                <button type="button" class="btn btn-secondary btn-sm" style="padding: 2px 7px; font-size: 10.5px; min-height: 24px;" onclick="if(typeof window.setRenameBatchValidityPresetDays==='function') window.setRenameBatchValidityPresetDays(0)">Clear</button>
+              </div>
+            </div>
+            <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 155px), 1fr)); gap: 8px; align-items: end;">
+              <div>
+                <label style="font-size: 10.5px; font-weight: 700; color: var(--secondary); display: block; margin-bottom: 3px;">Batch Name</label>
+                <input type="text" id="admin-rename-batch-new-input" class="form-control" placeholder="New batch name..." style="min-height: 32px; padding: 4px 10px; font-size: 12px; margin: 0;" onkeydown="if(event.key==='Enter'){event.preventDefault(); confirmRenameInstituteBatch();} else if(event.key==='Escape'){cancelRenameInstituteBatch();}">
+              </div>
+              <div>
+                <label style="font-size: 10.5px; font-weight: 700; color: var(--secondary); display: block; margin-bottom: 3px;">Batch Valid Until</label>
+                <input type="date" id="admin-rename-batch-validity-input" class="form-control" style="min-height: 32px; padding: 4px 10px; font-size: 12px; margin: 0; width: 100%;" onkeydown="if(event.key==='Enter'){event.preventDefault(); confirmRenameInstituteBatch();} else if(event.key==='Escape'){cancelRenameInstituteBatch();}">
+              </div>
+              <div>
+                <label style="font-size: 10.5px; font-weight: 700; color: var(--secondary); display: block; margin-bottom: 3px;">New Enrollment Status</label>
+                <select id="admin-rename-batch-enrollment-select" class="form-control" style="min-height: 32px; padding: 4px 10px; font-size: 12px; margin: 0; width: 100%;">
+                  <option value="Open">Open (Accepting New Students)</option>
+                  <option value="Closed">Closed (Stop New Enrollments)</option>
+                </select>
+              </div>
+            </div>
+            <div style="display: flex; justify-content: flex-end; gap: 6px; flex-wrap: wrap;">
+              <button type="button" class="btn btn-primary btn-sm" style="padding: 4px 12px; min-height: 30px; font-size: 11.5px;" onclick="confirmRenameInstituteBatch()"><i class="fa-solid fa-check"></i> Save Batch</button>
+              <button type="button" class="btn btn-secondary btn-sm" style="padding: 4px 9px; min-height: 30px; font-size: 11.5px;" onclick="cancelRenameInstituteBatch()">Cancel</button>
+            </div>
           </div>
           <div id="admin-batches-chips-bar" style="display: flex; gap: 8px; flex-wrap: wrap; align-items: center; min-height: 76px; max-height: 200px; overflow-y: auto; padding: 10px; background: var(--surface); border: 1px solid var(--border); border-radius: 8px;"></div>
         </div>
@@ -2062,6 +2106,15 @@
           <strong style="font-size: 14px; color: var(--secondary);">Site &amp; Per-Tab Maintenance Mode</strong>
           <span style="font-size: 12px; color: var(--text-muted); line-height: 1.45;">Enable full-site maintenance or restrict specific student tabs with a custom notice.</span>
         </button>
+
+        <button type="button" class="rp-banner-select-card" id="banner-select-card-automation" data-banner-card="automation" onclick="if(typeof window.toggleBannerPromoCardSelection==='function') window.toggleBannerPromoCardSelection('automation')" style="text-align: left; padding: 14px; border-radius: 12px; border: 1.5px solid var(--border); background: var(--surface); cursor: pointer; display: flex; flex-direction: column; gap: 5px; transition: border-color 0.15s, background 0.15s;">
+          <div style="display: flex; justify-content: space-between; align-items: center; width: 100%;">
+            <span style="font-size: 12px; font-weight: 700; color: #0284c7;"><i class="fa-solid fa-cloud-arrow-up"></i> Card 4</span>
+            <span class="rp-banner-card-check" style="font-size: 11.5px; font-weight: 700; color: var(--text-muted);">Click to Open</span>
+          </div>
+          <strong style="font-size: 14px; color: var(--secondary);">Cloud Backup, Sheet Archival &amp; Reminders</strong>
+          <span style="font-size: 12px; color: var(--text-muted); line-height: 1.45;">Run or auto-schedule Drive backups, 90-day sheet archival, and live exam reminders.</span>
+        </button>
       </div>
 
       <div id="admin-banner-empty-selection-prompt" class="card" style="display: none; margin-top: 14px; padding: 24px 20px; text-align: center; border: 1.5px dashed var(--border); background: var(--background);">
@@ -2378,8 +2431,8 @@
       <div id="admin-maintenance-status-container" style="overflow-x: auto;"></div>
     </div>
 
-    <!-- System Health, Cloud Backup, Archival & Live Reminder Center (Manual + Auto-Scheduled) -->
-    <div class="card" style="max-width: 960px; margin: 16px auto 0 auto; border-top: 4px solid #0284c7;">
+    <!-- MODULE 4: System Health, Cloud Backup, Archival & Live Reminder Center (Dedicated Card 4) -->
+    <div class="card" id="admin-banner-automation-card" style="display: none; max-width: 980px; margin: 0 auto 16px auto; border-top: 4px solid #0284c7;">
       <div style="display: flex; justify-content: space-between; align-items: flex-start; flex-wrap: wrap; gap: 10px; margin-bottom: 14px; padding-bottom: 10px; border-bottom: 1px solid var(--border);">
         <div>
           <div style="display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px; border-radius: 999px; background: rgba(2,132,199,0.12); color: #0369a1; font-size: 10.5px; font-weight: 800; margin-bottom: 4px;">
@@ -2389,11 +2442,11 @@
             <i class="fa-solid fa-cloud-arrow-up" style="color: #0284c7;"></i> Cloud Backup, Sheet Archival &amp; Live Reminder Center
           </h4>
           <p style="margin: 3px 0 0 0; font-size: 12px; color: var(--text-muted);">
-            Run immediately or turn on automatic Apps Script schedules so backups, 90-day archival, and live exam reminders run hands-free.
+            Run immediately or configure automatic Google Sheets schedules so backups, 90-day archival, and live exam reminders run hands-free.
           </p>
         </div>
         <button type="button" class="btn btn-secondary btn-sm" style="font-weight: 800;" onclick="loadAdminSystemAutomationStatus(false)">
-          <i class="fa-solid fa-rotate"></i> Check Auto-Schedule Status
+          <i class="fa-solid fa-rotate"></i> Refresh Status
         </button>
       </div>
 
@@ -2405,6 +2458,7 @@
             <span id="auto-status-cloudBackup" style="font-size: 10px; font-weight: 800; padding: 2px 7px; border-radius: 999px; background: rgba(148,163,184,0.18); color: var(--text-muted);">Auto: OFF</span>
           </div>
           <p style="margin: 0; font-size: 11.5px; color: var(--text-muted); flex: 1;">Creates a timestamped full copy of the portal Spreadsheet in Google Drive.</p>
+          <div id="auto-lastrun-cloudBackup" style="font-size: 10.5px; color: var(--text-muted); font-weight: 600;">Last run: Not yet</div>
           <button type="button" class="btn btn-primary btn-sm" style="background: #0284c7; border-color: #0284c7; font-weight: 800;" onclick="runAdminCloudSpreadsheetBackup()">
             <i class="fa-solid fa-cloud-arrow-up"></i> Create Backup Now
           </button>
@@ -2432,6 +2486,7 @@
             <span id="auto-status-testHistoryArchival" style="font-size: 10px; font-weight: 800; padding: 2px 7px; border-radius: 999px; background: rgba(148,163,184,0.18); color: var(--text-muted);">Auto: OFF</span>
           </div>
           <p style="margin: 0; font-size: 11.5px; color: var(--text-muted); flex: 1;">Moves TEST_HISTORY rows older than 90 days into an archive sheet using fast batch write.</p>
+          <div id="auto-lastrun-testHistoryArchival" style="font-size: 10.5px; color: var(--text-muted); font-weight: 600;">Last run: Not yet</div>
           <button type="button" class="btn btn-primary btn-sm" style="background: #7c3aed; border-color: #7c3aed; font-weight: 800;" onclick="runAdminTestHistoryArchival()">
             <i class="fa-solid fa-box-archive"></i> Archive History (&gt;90d)
           </button>
@@ -2458,6 +2513,7 @@
             <span id="auto-status-activityLogArchival" style="font-size: 10px; font-weight: 800; padding: 2px 7px; border-radius: 999px; background: rgba(148,163,184,0.18); color: var(--text-muted);">Auto: OFF</span>
           </div>
           <p style="margin: 0; font-size: 11.5px; color: var(--text-muted); flex: 1;">Archives old activity logs (&gt;90 days) into ACTIVITY_LOGS_ARCHIVE to keep reads fast.</p>
+          <div id="auto-lastrun-activityLogArchival" style="font-size: 10.5px; color: var(--text-muted); font-weight: 600;">Last run: Not yet</div>
           <button type="button" class="btn btn-primary btn-sm" style="background: #059669; border-color: #059669; font-weight: 800;" onclick="runAdminActivityLogArchival()">
             <i class="fa-solid fa-broom"></i> Archive Logs Now
           </button>
@@ -2483,7 +2539,8 @@
             <div style="font-size: 13px; font-weight: 800; color: var(--secondary);"><i class="fa-solid fa-bell" style="color: #d97706;"></i> Global Reminder Runner</div>
             <span id="auto-status-liveTestReminders" style="font-size: 10px; font-weight: 800; padding: 2px 7px; border-radius: 999px; background: rgba(148,163,184,0.18); color: var(--text-muted);">Auto: OFF</span>
           </div>
-          <p style="margin: 0; font-size: 11.5px; color: var(--text-muted); flex: 1;">Background server job that checks <strong>all</strong> upcoming Live Tests on schedule, sends their configured alerts (even if no admin is online), and auto-publishes finished results.</p>
+          <p style="margin: 0; font-size: 11.5px; color: var(--text-muted); flex: 1;">Background server job that checks <strong>all</strong> upcoming Live Tests on schedule, sends configured alerts, and auto-publishes finished results.</p>
+          <div id="auto-lastrun-liveTestReminders" style="font-size: 10.5px; color: var(--text-muted); font-weight: 600;">Last run: Not yet</div>
           <button type="button" class="btn btn-primary btn-sm" style="background: #d97706; border-color: #d97706; font-weight: 800;" onclick="window.dispatchLiveTestAutoReminderNow && window.dispatchLiveTestAutoReminderNow('')">
             <i class="fa-solid fa-paper-plane"></i> Run Reminder Check Now
           </button>
@@ -2697,14 +2754,13 @@
     </div>
   </div>
 
-      <!-- ADMIN SUBTAB 12: ENTERPRISE, FEE LEDGER, MULTI-BRANCH & CLOUD OPS (Organized into Clean Focused Sub-Tabs) -->
+      <!-- ADMIN SUBTAB 12: ENTERPRISE, MULTI-BRANCH, BULK ONBOARDING & COMMUNITY OPS -->
       <div id="admin-sub-enterprise-ops" class="admin-tab-body" style="display: none;">
         <div class="section-subtab-bar" id="admin-enterprise-subtab-bar">
           <span class="subtab-title-label">🏢 Enterprise &amp; Branch Ops:</span>
-          <button type="button" class="section-subtab-btn admin-enterprise-sub-btn active" data-sub="branches" onclick="switchAdminInnerSubtab('enterprise', 'branches')">🏛️ 1. Multi-Branch &amp; Fee Ledger</button>
+          <button type="button" class="section-subtab-btn admin-enterprise-sub-btn active" data-sub="branches" onclick="switchAdminInnerSubtab('enterprise', 'branches')">🏛️ 1. Multi-Branch Centers</button>
           <button type="button" class="section-subtab-btn admin-enterprise-sub-btn" data-sub="onboarding" onclick="switchAdminInnerSubtab('enterprise', 'onboarding')">🎓 2. Bulk CSV Onboarding</button>
           <button type="button" class="section-subtab-btn admin-enterprise-sub-btn" data-sub="community" onclick="switchAdminInnerSubtab('enterprise', 'community')">✈️ 3. Telegram &amp; WhatsApp Invites</button>
-          <button type="button" class="section-subtab-btn admin-enterprise-sub-btn" data-sub="maintenance" onclick="switchAdminInnerSubtab('enterprise', 'maintenance')">📦 4. Cloud Archival</button>
           <button type="button" class="section-subtab-btn admin-enterprise-sub-btn" data-sub="all" onclick="switchAdminInnerSubtab('enterprise', 'all')">🌐 Show All</button>
         </div>
         <div class="card" style="border-top: 4px solid #0d9488; padding: 18px;">
@@ -2714,7 +2770,7 @@
                 <i class="fa-solid fa-building-shield" style="color: #0d9488;"></i> Enterprise Operations &amp; Multi-Branch Command Center
               </h4>
               <p style="margin: 4px 0 0 0; font-size: 12.5px; color: var(--text-muted);">
-                Switch cleanly between Multi-Branch Centers, Bulk CSV Student Onboarding, Automatic Telegram &amp; WhatsApp Join Invites, and 90-Day Cloud Archive Management.
+                Manage Multi-Branch Centers, Bulk CSV Student Onboarding, and Official Telegram &amp; WhatsApp Auto-Invites. (Fee Ledger lives in <strong>Fees &amp; Plans</strong>; Cloud Backup &amp; Archival lives in <strong>Banner &amp; Maintenance → Card 4</strong>.)
               </p>
             </div>
           </div>
@@ -2924,12 +2980,6 @@
                 </button>
               </div>
               <div id="suite-telegram-status" style="font-size: 11px; color: #0284c7; font-weight: 700; margin-bottom: 8px;"></div>
-              <div style="padding-top: 8px; border-top: 1px dashed var(--border); display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap;">
-                <span id="suite-archival-status" style="font-size: 11px; color: var(--text-muted);">Rotate <code>TEST_HISTORY</code> rows &gt;90 days into archive sheet.</span>
-                <button type="button" class="btn btn-secondary btn-sm" onclick="runTestHistoryMonthlyArchival()">
-                  <i class="fa-solid fa-box-archive"></i> Run 90-Day Archival
-                </button>
-              </div>
               <div style="margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--border);">
                 <div style="font-size: 13px; font-weight: 800; color: var(--secondary); margin-bottom: 4px;">
                   <i class="fa-brands fa-whatsapp" style="color: #059669;"></i> WhatsApp OTP Gateway Webhook (Sign-Up &amp; Mobile Verification)
@@ -2943,7 +2993,7 @@
                     <i class="fa-solid fa-floppy-disk"></i> Save Gateway
                   </button>
                 </div>
-                <div style="margin: 10px 0 8px; padding: 10px 12px; border-radius: 10px; border: 1px solid rgba(37,99,235,0.28); background: rgba(37,99,235,0.06);">
+                <div style="margin: 10px 0 6px; padding: 10px 12px; border-radius: 10px; border: 1px solid rgba(37,99,235,0.28); background: rgba(37,99,235,0.06);">
                   <div style="display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap;">
                     <label style="display: flex; align-items: center; gap: 8px; font-size: 12px; font-weight: 800; color: var(--secondary); cursor: pointer; margin: 0;">
                       <input type="checkbox" id="admin-mandatory-mobile-verify-chk" onchange="toggleMandatoryMobileVerificationSetting(this.checked)" style="width: 16px; height: 16px; accent-color: #2563eb;">
@@ -2955,35 +3005,15 @@
                     Keep <strong>OFF</strong> while WhatsApp/SMS OTP is not configured so users can sign up, login, and update profiles smoothly without mobile OTP blocks. Turn <strong>ON</strong> anytime once your OTP gateway is ready.
                   </div>
                 </div>
-                <label style="display: flex; align-items: center; gap: 6px; font-size: 11.5px; font-weight: 700; color: var(--secondary); cursor: pointer;">
-                  <input type="checkbox" id="admin-whatsapp-require-signup-chk" style="width: 14px; height: 14px; accent-color: #059669;">
-                  <span>Strictly require WhatsApp OTP on Sign-Up (blocks registration if WhatsApp OTP is not delivered)</span>
-                </label>
                 <div id="admin-whatsapp-gateway-status" style="font-size: 11px; color: var(--text-muted); margin-top: 5px; font-weight: 600;"></div>
               </div>
             </div>
 
-            <!-- 3. Batch Fee Installment Ledger & Automated Receipt Generator -->
-            <div id="admin-enterprise-fee-panel" style="background: var(--background); border: 1px solid var(--border); border-radius: 12px; padding: 14px;">
-              <div style="font-size: 13.5px; font-weight: 900; color: var(--secondary); margin-bottom: 6px;">
-                <i class="fa-solid fa-file-invoice-dollar" style="color: #2563eb;"></i> 3. Batch Fee Installment Ledger &amp; Receipt Generator
-              </div>
-              <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 6px; margin-bottom: 8px;">
-                <input type="text" id="admin-fee-student-name" class="form-control" style="font-size: 11.5px; padding: 5px 8px;" placeholder="Student Name">
-                <input type="text" id="admin-fee-student-id" class="form-control" style="font-size: 11.5px; padding: 5px 8px;" placeholder="Student ID">
-                <input type="number" id="admin-fee-amount-paid" class="form-control" style="font-size: 11.5px; padding: 5px 8px;" placeholder="Amount Paid (₹)">
-                <button type="button" class="btn btn-primary btn-sm" onclick="addAdminFeeLedgerEntry()">+ Record Fee</button>
-              </div>
-              <div id="admin-enterprise-fee-ledger-list" style="display: flex; flex-direction: column; gap: 6px; max-height: 160px; overflow-y: auto;">
-                <div style="font-size: 11.5px; color: var(--text-muted); padding: 8px; text-align: center;">No fee installment records added yet.</div>
-              </div>
-            </div>
-
-            <!-- 4. Enhanced Multi-Branch Franchise Center Hub & Bulk MCQ Parser -->
+            <!-- 3. Enhanced Multi-Branch Franchise Center Hub -->
             <div id="admin-enterprise-branches-panel" style="background: var(--background); border: 1px solid var(--border); border-radius: 12px; padding: 14px;">
               <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; margin-bottom: 8px;">
                 <div style="font-size: 13.5px; font-weight: 900; color: var(--secondary);">
-                  <i class="fa-solid fa-sitemap" style="color: #7c3aed;"></i> 4. Multi-Branch Center Hub &amp; Bulk MCQ Importer
+                  <i class="fa-solid fa-sitemap" style="color: #7c3aed;"></i> Multi-Branch Franchise Center Hub
                 </div>
                 <span id="admin-branch-kpi-pill" style="font-size: 10.5px; font-weight: 800; color: #7c3aed; background: rgba(124,58,237,0.1); border: 1px solid rgba(124,58,237,0.28); border-radius: 999px; padding: 2px 9px;">0 Branches · 0 Students</span>
               </div>
@@ -3005,46 +3035,8 @@
                 <button type="button" id="admin-branch-cancel-edit-btn" class="btn btn-secondary btn-sm" style="display: none;" onclick="cancelEditAdminFranchiseBranch()">Cancel</button>
               </div>
               <input type="text" id="admin-branch-search-input" class="form-control" style="font-size: 11.5px; padding: 4px 9px; min-height: 30px; margin-bottom: 8px;" placeholder="🔍 Filter branches by name, city, head or batch..." oninput="if(typeof window.filterAdminFranchiseBranches==='function') window.filterAdminFranchiseBranches()">
-              <div id="admin-enterprise-branches-list" style="display: flex; flex-direction: column; gap: 6px; margin-bottom: 10px; max-height: 240px; overflow-y: auto;">
+              <div id="admin-enterprise-branches-list" style="display: flex; flex-direction: column; gap: 6px; max-height: 260px; overflow-y: auto;">
                 <div style="font-size: 11.5px; color: var(--text-muted); padding: 6px; text-align: center;">No franchise branches configured yet.</div>
-              </div>
-              <div style="padding-top: 8px; border-top: 1px dashed var(--border);">
-                <textarea id="suite-bulk-mcq-input" class="form-control" rows="2" style="font-size: 11px; margin-bottom: 6px;" placeholder="Paste CSV / Word / LaTeX MCQ lines (e.g. Q1 | Question | A) Opt1 | B) Opt2 | ANS: A)"></textarea>
-                <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px;">
-                  <button type="button" class="btn btn-secondary btn-sm" onclick="parseBulkMcqImport()">📥 Parse MCQs</button>
-                  <span id="suite-bulk-mcq-status" style="font-size: 10.5px; color: var(--text-muted);">Ready for bulk import.</span>
-                </div>
-              </div>
-            </div>
-
-            <!-- 5. Automated Scheduled Sheet Archival (ACTIVITY_LOGS > 90 Days) -->
-            <div id="admin-enterprise-archival-panel" style="grid-column: 1 / -1; background: var(--background); border: 1px solid var(--border); border-radius: 12px; padding: 14px;">
-              <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; margin-bottom: 8px;">
-                <div>
-                  <div style="font-size: 13.5px; font-weight: 900; color: var(--secondary);">
-                    <i class="fa-solid fa-box-archive" style="color: #0d9488;"></i> 5. Automated Monthly Sheet Archival (ACTIVITY_LOGS &gt; 90 Days)
-                  </div>
-                  <p style="margin: 2px 0 0 0; font-size: 11.5px; color: var(--text-muted);">
-                    Automatically moves activity logs older than 90 days into a dedicated cloud archive on the 1st of every month at 3:00 AM so active portal reads stay fast.
-                  </p>
-                </div>
-                <span id="admin-archival-trigger-badge" style="font-size: 11px; font-weight: 800; padding: 3px 10px; border-radius: 999px; background: rgba(13,148,136,0.12); color: #0f766e; border: 1px solid rgba(13,148,136,0.3);">
-                  Status: Ready
-                </span>
-              </div>
-              <div style="display: flex; gap: 8px; flex-wrap: wrap; align-items: center;">
-                <button type="button" class="btn btn-primary btn-sm" style="background: #0d9488; border-color: #0d9488;" onclick="window.setupMonthlyActivityLogsArchivalTrigger()">
-                  <i class="fa-solid fa-calendar-check"></i> Enable Monthly Trigger (1st @ 3 AM)
-                </button>
-                <button type="button" class="btn btn-secondary btn-sm" onclick="window.runActivityLogsArchivalNow()">
-                  <i class="fa-solid fa-box-archive"></i> Archive &gt;90-Day Logs Now
-                </button>
-                <button type="button" class="btn btn-secondary btn-sm" onclick="window.refreshActivityLogsArchivalStatus()">
-                  <i class="fa-solid fa-rotate"></i> Check Archival Status
-                </button>
-              </div>
-              <div id="admin-archival-status-details" style="margin-top: 8px; font-size: 11.5px; color: var(--text-muted); font-weight: 600;">
-                Click "Check Archival Status" to view active row count, monthly trigger status, and last archival run.
               </div>
             </div>
           </div>

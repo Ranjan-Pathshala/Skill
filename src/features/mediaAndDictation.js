@@ -2805,7 +2805,7 @@ document.addEventListener('click', function(event) {
       }
     });
 
-export function openReferenceVideoModal(rawUrl, title) {
+export function openReferenceVideoModal(rawUrl, title, attachedPdfUrl = '') {
       const cleanRawUrl = String(rawUrl ?? '').trim();
       const cleanTitle = String(title ?? '').trim();
       if (!cleanRawUrl || cleanRawUrl === '-') {
@@ -2826,6 +2826,30 @@ export function openReferenceVideoModal(rawUrl, title) {
       const modal = document.getElementById('reference-video-modal');
       const viewport = document.getElementById('ref-video-modal-viewport');
       const titleElem = document.getElementById('ref-video-modal-title');
+      const openPdfBtn = document.getElementById('ref-video-open-pdf-btn');
+
+      // Resolve optional Attached Lecture PDF from argument or matched video material record
+      const matchedMatForPdf = (portalState.materialsData || []).find(
+        (m) => String(m?.ContentOrUrl || '').trim() === cleanRawUrl || (cleanTitle && String(m?.Title || '').trim() === cleanTitle)
+      ) || null;
+      const resolvedAttachedPdf = String(
+        (attachedPdfUrl && attachedPdfUrl !== '-' ? attachedPdfUrl : '') ||
+        (matchedMatForPdf && matchedMatForPdf.AttachedPdfUrl && matchedMatForPdf.AttachedPdfUrl !== '-' ? matchedMatForPdf.AttachedPdfUrl : '') ||
+        (matchedMatForPdf && matchedMatForPdf.attachedPdfUrl && matchedMatForPdf.attachedPdfUrl !== '-' ? matchedMatForPdf.attachedPdfUrl : '') ||
+        ''
+      ).trim();
+      window._activeRefVideoAttachedPdf = resolvedAttachedPdf
+        ? {
+            url: resolvedAttachedPdf,
+            title: `${cleanTitle || 'Video Lecture'} — Lecture PDF`,
+            accessLevel: String(matchedMatForPdf?.AccessLevel || 'user').toLowerCase(),
+            targetBatch: String(matchedMatForPdf?.TargetBatch || ''),
+            id: String(matchedMatForPdf?.ID || '')
+          }
+        : null;
+      if (openPdfBtn) {
+        openPdfBtn.style.display = resolvedAttachedPdf ? 'inline-flex' : 'none';
+      }
 
       const clipCfg = typeof window.resolveMaterialMediaClipConfig === 'function'
         ? window.resolveMaterialMediaClipConfig(cleanRawUrl, cleanTitle)
@@ -2976,6 +3000,19 @@ window.toggleRefVideoJumpToolbar = function() {
       if (!bar) return;
       const isHidden = bar.style.display === 'none' || !bar.style.display;
       bar.style.display = isHidden ? 'flex' : 'none';
+    };
+
+window.openActiveRefVideoAttachedPdf = function() {
+      const pdfInfo = window._activeRefVideoAttachedPdf;
+      if (!pdfInfo || !pdfInfo.url) {
+        showToast('No lecture PDF attached to this video.');
+        return;
+      }
+      if (typeof window.openModal === 'function') {
+        window.openModal(pdfInfo.url, pdfInfo.title, pdfInfo.accessLevel, pdfInfo.targetBatch, pdfInfo.id);
+      } else if (typeof openPdfModal === 'function') {
+        openPdfModal(pdfInfo.url, pdfInfo.title);
+      }
     };
 
 window.toggleEmbeddedImageToolsBar = function(forceShow) {

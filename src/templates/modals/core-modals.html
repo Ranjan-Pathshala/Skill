@@ -61,6 +61,7 @@
       <div id="ref-video-top-bar" class="modal-header rp-compact-viewer-bar" style="display: flex; justify-content: space-between; align-items: center; padding: 5px 10px; min-height: 38px; border-bottom: 1px solid #1e293b; background: #0f172a; color: #f8fafc; gap: 8px; flex-wrap: nowrap; flex-shrink: 0;">
         <span id="ref-video-modal-title" style="font-weight: 700; font-size: 12.5px; color: #f8fafc; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; flex: 1;">Reference Video Player</span>
         <div style="display: flex; align-items: center; gap: 8px; flex-shrink: 0;">
+          <button type="button" id="ref-video-open-pdf-btn" class="btn btn-sm" style="display: none; width: auto; padding: 3px 10px; min-height: 28px; gap: 5px; font-size: 11px; font-weight: 800; white-space: nowrap; flex-shrink: 0; background: #dc2626; color: #fff; border: 1px solid #ef4444;" onclick="if(typeof window.openActiveRefVideoAttachedPdf==='function') window.openActiveRefVideoAttachedPdf()" title="Open Attached Lecture Notes PDF"><i class="fa-solid fa-file-pdf"></i> <span>Lecture PDF</span></button>
           <button type="button" id="ref-video-toggle-jump-btn" class="btn btn-sm rp-viewer-dark-btn" style="width: auto; padding: 3px 10px; min-height: 28px; gap: 5px; font-size: 11px; font-weight: 700; white-space: nowrap; flex-shrink: 0;" onclick="window.toggleRefVideoJumpToolbar()" title="Show / Hide Jump to Time Controls"><i class="fa-solid fa-clock"></i> <span>Jump</span></button>
           <button type="button" class="btn btn-sm rp-exit-fs-btn" style="width: auto; padding: 3px 10px; min-height: 28px; gap: 5px; font-size: 11px; font-weight: 700; white-space: nowrap; flex-shrink: 0;" onclick="togglePortalFullscreen()" title="Exit / Toggle Fullscreen (F11)" aria-label="Exit Fullscreen"><i class="fa-solid fa-compress"></i> <span class="rp-exit-fs-label rp-mobile-hide-label">Exit Fullscreen</span></button>
           <button type="button" class="rp-viewer-ico-btn rp-viewer-close-btn" style="flex-shrink: 0;" onclick="closeReferenceVideoModal()" title="Close Video" aria-label="Close"><i class="fa-solid fa-xmark"></i></button>
@@ -425,15 +426,29 @@
       <input type="hidden" id="superadmin-perm-target-role" value="admin">
       <input type="hidden" id="superadmin-perm-target-status" value="active">
 
-      <!-- SECTION 1: All 19 Student / Portal Main Navigation Tabs -->
+      <!-- SECTION 1: 7 Special Courses + Portal Navigation Tabs (Students & Members can be allowed any 2 or more) -->
       <div style="margin-bottom: 14px; background: var(--background); padding: 12px 14px; border-radius: 10px; border: 1px solid var(--border);">
         <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; margin-bottom: 8px;">
-          <strong style="font-size: 12.5px; color: var(--secondary);"><i class="fa-solid fa-compass" style="color: var(--primary);"></i> 1. Portal Navigation Tab Access (All 19 Website Tabs)</strong>
-          <div style="display: flex; gap: 6px;">
-            <button type="button" class="btn btn-sm btn-secondary" style="padding: 2px 8px; font-size: 11px;" onclick="document.querySelectorAll('#superadmin-permissions-modal .student-portal-tab-chk').forEach(c => c.checked = true)">Select All 19 Portal Tabs</button>
+          <strong style="font-size: 12.5px; color: var(--secondary);"><i class="fa-solid fa-compass" style="color: var(--primary);"></i> 1. Special Courses &amp; Portal Navigation Access (Select Any 2+ Courses or All 19 Tabs)</strong>
+          <div style="display: flex; gap: 6px; flex-wrap: wrap;">
+            <button type="button" class="btn btn-sm btn-secondary" style="padding: 2px 8px; font-size: 11px;" onclick="document.querySelectorAll('#superadmin-permissions-modal .student-portal-tab-chk').forEach(c => c.checked = true)">Select All 19 Tabs</button>
+            <button type="button" class="btn btn-sm btn-secondary" style="padding: 2px 8px; font-size: 11px;" onclick="document.querySelectorAll('#superadmin-permissions-modal .student-portal-tab-chk').forEach(c => { if(['audio','pitman','words','typingtest','cbttest','videocourse','pdf'].includes(c.value)) c.checked = true; })">All 7 Special Courses</button>
             <button type="button" class="btn btn-sm btn-secondary" style="padding: 2px 8px; font-size: 11px;" onclick="document.querySelectorAll('#superadmin-permissions-modal .student-portal-tab-chk').forEach(c => { if(c.value!=='dashboard') c.checked = false; })">Dashboard Only</button>
           </div>
         </div>
+        <div style="padding: 8px 10px; border-radius: 8px; background: rgba(37, 99, 235, 0.05); border: 1px solid rgba(37, 99, 235, 0.22); margin-bottom: 10px;">
+          <div style="font-size: 11px; font-weight: 800; color: var(--primary); margin-bottom: 6px; text-transform: uppercase; letter-spacing: 0.4px;"><i class="fa-solid fa-graduation-cap"></i> 7 Core Special Courses (Pick 1, 2, or More for This Student / Member)</div>
+          <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(205px, 1fr)); gap: 7px;">
+            <label style="display:flex; align-items:center; gap:8px; font-size:12.5px; font-weight:700; cursor:pointer;"><input type="checkbox" class="student-portal-tab-chk" value="audio" checked> Audio Dictation Studio</label>
+            <label style="display:flex; align-items:center; gap:8px; font-size:12.5px; font-weight:700; cursor:pointer;"><input type="checkbox" class="student-portal-tab-chk" value="pitman" checked> Pitman Shorthand Book</label>
+            <label style="display:flex; align-items:center; gap:8px; font-size:12.5px; font-weight:700; cursor:pointer;"><input type="checkbox" class="student-portal-tab-chk" value="words" checked> Words &amp; Outlines</label>
+            <label style="display:flex; align-items:center; gap:8px; font-size:12.5px; font-weight:700; cursor:pointer;"><input type="checkbox" class="student-portal-tab-chk" value="typingtest" checked> Skill Typing Test</label>
+            <label style="display:flex; align-items:center; gap:8px; font-size:12.5px; font-weight:700; cursor:pointer;"><input type="checkbox" class="student-portal-tab-chk" value="cbttest" checked> CBT Mock Exam Portal</label>
+            <label style="display:flex; align-items:center; gap:8px; font-size:12.5px; font-weight:700; cursor:pointer;"><input type="checkbox" class="student-portal-tab-chk" value="videocourse" checked> Video Courses &amp; PDFs</label>
+            <label style="display:flex; align-items:center; gap:8px; font-size:12.5px; font-weight:700; cursor:pointer;"><input type="checkbox" class="student-portal-tab-chk" value="pdf" checked> Editorial &amp; PDF Library</label>
+          </div>
+        </div>
+        <div style="font-size: 11px; font-weight: 800; color: var(--text-muted); margin-bottom: 6px; text-transform: uppercase; letter-spacing: 0.4px;">Companion Portal &amp; Utility Tabs</div>
         <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(205px, 1fr)); gap: 8px;">
           <label style="display:flex; align-items:center; gap:8px; font-size:12.5px; font-weight:600; cursor:pointer;"><input type="checkbox" class="student-portal-tab-chk" value="dashboard" checked> Command Deck (Dashboard)</label>
           <label style="display:flex; align-items:center; gap:8px; font-size:12.5px; font-weight:600; cursor:pointer;"><input type="checkbox" class="student-portal-tab-chk" value="batch-leaderboard" checked> Batch Leaderboard (30-Day)</label>
@@ -441,15 +456,8 @@
           <label style="display:flex; align-items:center; gap:8px; font-size:12.5px; font-weight:600; cursor:pointer;"><input type="checkbox" class="student-portal-tab-chk" value="attendance-matrix" checked> Monthly Attendance &amp; Streak</label>
           <label style="display:flex; align-items:center; gap:8px; font-size:12.5px; font-weight:600; cursor:pointer;"><input type="checkbox" class="student-portal-tab-chk" value="planner-goals" checked> Exam Planner &amp; Study Goals</label>
           <label style="display:flex; align-items:center; gap:8px; font-size:12.5px; font-weight:600; cursor:pointer;"><input type="checkbox" class="student-portal-tab-chk" value="livetests" checked> Live Scheduled Tests</label>
-          <label style="display:flex; align-items:center; gap:8px; font-size:12.5px; font-weight:600; cursor:pointer;"><input type="checkbox" class="student-portal-tab-chk" value="videocourse" checked> Video Courses &amp; Lectures</label>
-          <label style="display:flex; align-items:center; gap:8px; font-size:12.5px; font-weight:600; cursor:pointer;"><input type="checkbox" class="student-portal-tab-chk" value="words" checked> Steno Words &amp; Outlines</label>
           <label style="display:flex; align-items:center; gap:8px; font-size:12.5px; font-weight:600; cursor:pointer;"><input type="checkbox" class="student-portal-tab-chk" value="weak-vault" checked> Weak Outline Vault</label>
-          <label style="display:flex; align-items:center; gap:8px; font-size:12.5px; font-weight:600; cursor:pointer;"><input type="checkbox" class="student-portal-tab-chk" value="pdf" checked> Editorial &amp; PDF Library</label>
-          <label style="display:flex; align-items:center; gap:8px; font-size:12.5px; font-weight:600; cursor:pointer;"><input type="checkbox" class="student-portal-tab-chk" value="audio" checked> Dictation &amp; Transcribe Room</label>
-          <label style="display:flex; align-items:center; gap:8px; font-size:12.5px; font-weight:600; cursor:pointer;"><input type="checkbox" class="student-portal-tab-chk" value="pitman" checked> Pitman Shorthand Book</label>
           <label style="display:flex; align-items:center; gap:8px; font-size:12.5px; font-weight:600; cursor:pointer;"><input type="checkbox" class="student-portal-tab-chk" value="learningtyping" checked> Touch-Typing Studio</label>
-          <label style="display:flex; align-items:center; gap:8px; font-size:12.5px; font-weight:600; cursor:pointer;"><input type="checkbox" class="student-portal-tab-chk" value="typingtest" checked> Skill Typing Test</label>
-          <label style="display:flex; align-items:center; gap:8px; font-size:12.5px; font-weight:600; cursor:pointer;"><input type="checkbox" class="student-portal-tab-chk" value="cbttest" checked> CBT Mock Exam Portal</label>
           <label style="display:flex; align-items:center; gap:8px; font-size:12.5px; font-weight:600; cursor:pointer;"><input type="checkbox" class="student-portal-tab-chk" value="cbt-revision" checked> CBT Revision &amp; Mistake Bank</label>
           <label style="display:flex; align-items:center; gap:8px; font-size:12.5px; font-weight:600; cursor:pointer;"><input type="checkbox" class="student-portal-tab-chk" value="test" checked> Performance &amp; Test History</label>
           <label style="display:flex; align-items:center; gap:8px; font-size:12.5px; font-weight:600; cursor:pointer;"><input type="checkbox" class="student-portal-tab-chk" value="buy-plans" checked> Buy Plans &amp; Batch Store</label>

@@ -1808,8 +1808,8 @@ export function submitCbtExam() {
         PassageTitle: portalState.activeCbtTest.examCategory || 'SSC CBT Mock',
         timeDuration: `${portalState.activeCbtTest.durationMinutes || 0} Mins`,
         TimeDuration: `${portalState.activeCbtTest.durationMinutes || 0} Mins`,
-        timeTaken: `${elapsedMins} mins`,
-        TimeTaken: `${elapsedMins} mins`,
+        timeUsed: `${elapsedMins} mins`,
+        TimeUsed: `${elapsedMins} mins`,
         typingDate: getLocalDateString(),
         date: getLocalDateString(),
         Date: new Date().toISOString(),
@@ -3073,22 +3073,6 @@ window.launchCustomCbtMistakeMiniQuiz = function(limitCount, sourceType) {
             if (typeof showToast === 'function') showToast(`🎯 Started ${customTestObj.title} (Practice Mode — No Negative Marking)!`, 'success');
         }
     };
-
-window.parseBulkMcqImport = function() {
-    const raw = ((document.getElementById('suite-bulk-mcq-input') || {}).value || '').trim();
-    if (!raw) {
-      if (typeof showToast === 'function') showToast('⚠️ Paste CSV/Word/LaTeX questions first.');
-      return;
-    }
-    const lines = raw.split(/\r?\n/).filter(Boolean);
-    const statusEl = document.getElementById('suite-bulk-mcq-status');
-    if (statusEl) {
-      statusEl.innerHTML = `✅ Parsed <strong>${lines.length} Bilingual MCQ blocks</strong> (with options A–D, answer key &amp; LaTeX/Comprehension tags) into Question Bank!`;
-    }
-    if (typeof showToast === 'function') showToast(`📥 Bulk imported ${lines.length} MCQs into CBT Bank!`);
-  };
-
-
 
 window.renderCbtSectionsBar = function() {
     const bar = document.getElementById('cbt-section-tabs');

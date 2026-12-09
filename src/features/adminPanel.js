@@ -12,7 +12,7 @@ import { ALL_STUDENT_PORTAL_TABS, TAB_DISPLAY_META, evaluateMaintenanceWindowCli
 import { getDashboardCustomBannerConfig, getDateSpecificBannersMap, renderDailyPracticeGoalUI, renderDashboardCustomBanner, renderHelpAdminContacts, renderPromoBanner, saveDashboardCustomBannerConfig, saveDateSpecificBannersMap, setupAuthenticatedUI, syncProfileTabUI } from './dashboardAndProfile.js';
 import { autoCalculateAudioWordsAndStrokes, extractYouTubeVideoId, populateLiveTestMaterialOptions, renderAdminEvaluationRulesTable, renderAdminLiveTestsTable, saveScheduledLiveTestsList } from './mediaAndDictation.js';
 import { escapeHtml, formatLocalDate, getLocalDateString, normalizeMediaClipTimeValue, rpSanitizeUrl } from '../utils/formatting.ts';
-import { ALL_ADMIN_UPLOAD_TYPES, canAdminUploadMaterialScope, encodeAdminPermissionConfig, normalizeBatchList, normalizeUploadMaterialTypeKey, parseAdminPermissionConfig } from '../utils/permissions.ts';
+import { ALL_ADMIN_UPLOAD_TYPES, SPECIAL_COURSE_MODULE_KEYS, buildStudentTabsWithSpecialCourses, canAdminUploadMaterialScope, encodeAdminPermissionConfig, isBatchEnrollmentClosedFromMeta, isMaterialModuleAllowedForUser, normalizeBatchList, normalizeUploadMaterialTypeKey, parseAdminPermissionConfig } from '../utils/permissions.ts';
 import { initLearningTypingTutor, renderVideoCourseList } from './videoAndTutor.js';
 import { getUniversalUrl, renderMaterialsList, renderPitmanList, renderWords } from './typingAndEvaluation.js';
 import { parseCbtQuestionsPayload } from '../utils/cbtParser.ts';
@@ -4112,14 +4112,17 @@ export function populateAllBatchSelectDropdowns() {
             const count = allUsersRaw.filter(u => userHasBatchAssigned(u.UserID || u.userId, b, u.Batch || u.batch)).length;
             const safeB = b.replace(/'/g, "\\'");
             const canDelete = b !== 'RP-Trail';
+            const isClosed = isBatchEnrollmentClosed(b);
             const monList = getBatchMonitorsList(b, monitorsMap);
             const monLabel = monList.length > 0 ? ` • 🎖️ ${monList.map(m => m.userName || m.userId).join(', ')} (${monList.length}/${MAX_MONITORS_PER_BATCH})` : '';
             return `
-              <span style="display:inline-flex; align-items:center; gap:6px; padding:4px 10px; border-radius:999px; background:var(--surface); border:1px solid var(--border); font-size:11.5px; font-weight:800; color:var(--secondary); box-shadow:0 1px 2px rgba(0,0,0,0.04);">
-                <i class="fa-solid fa-layer-group" style="color:#4f46e5; font-size:10px;"></i>
-                <span style="cursor:pointer; max-width:260px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;" onclick="quickFilterAdminUsersByBatch('${safeB}')" title="Click to filter users in ${b}">${b}${monLabel}</span>
+              <span style="display:inline-flex; align-items:center; gap:6px; padding:4px 10px; border-radius:999px; background:var(--surface); border:1px solid ${isClosed ? 'rgba(220,38,38,0.45)' : 'var(--border)'}; font-size:11.5px; font-weight:800; color:var(--secondary); box-shadow:0 1px 2px rgba(0,0,0,0.04);">
+                <i class="fa-solid fa-layer-group" style="color:${isClosed ? '#dc2626' : '#4f46e5'}; font-size:10px;"></i>
+                <span style="cursor:pointer; max-width:240px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;" onclick="quickFilterAdminUsersByBatch('${safeB}')" title="Click to filter users in ${escapeHtml(b)}">${escapeHtml(b)}${escapeHtml(monLabel)}</span>
                 <span style="background:rgba(79,70,229,0.12); color:#4f46e5; padding:1px 6px; border-radius:999px; font-size:10px;">${count}</span>
-                ${canDelete ? `<i class="fa-solid fa-pen-to-square" style="cursor:pointer; color:#0284c7; font-size:10.5px; margin-left:2px;" title="Rename batch" onclick="openRenameInstituteBatchInline('${safeB}')"></i>` : ''}
+                ${isClosed ? `<span style="background:rgba(220,38,38,0.12); color:#dc2626; padding:1px 6px; border-radius:6px; font-size:9.5px; font-weight:800;">CLOSED</span>` : ''}
+                ${canDelete ? `<i class="fa-solid ${isClosed ? 'fa-lock' : 'fa-lock-open'}" style="cursor:pointer; color:${isClosed ? '#dc2626' : '#059669'}; font-size:10.5px; margin-left:2px;" title="${isClosed ? 'Enrollment Closed — Click to Reopen Enrollment' : 'Enrollment Open — Click to Close Enrollment'}" onclick="toggleInstituteBatchEnrollment('${safeB}')"></i>` : ''}
+                ${canDelete ? `<i class="fa-solid fa-pen-to-square" style="cursor:pointer; color:#0284c7; font-size:10.5px; margin-left:2px;" title="Edit batch name, validity & enrollment status" onclick="openRenameInstituteBatchInline('${safeB}')"></i>` : ''}
                 ${canDelete ? `<i class="fa-solid fa-xmark" style="cursor:pointer; color:#ef4444; font-size:11px; margin-left:2px;" title="Delete batch" onclick="deleteInstituteBatch('${safeB}')"></i>` : ''}
               </span>
             `;
@@ -4298,18 +4301,127 @@ export function deleteInstituteBatch(batchName, skipConfirm = false) {
 
 let _pendingRenameOldBatchName = '';
 
+window.setRenameBatchValidityPresetDays = function (days) {
+      const inp = document.getElementById('admin-rename-batch-validity-input');
+      if (!inp) return;
+      const dNum = Number(days || 0);
+      if (!dNum || dNum <= 0) {
+        inp.value = '';
+        return;
+      }
+      const dt = new Date(Date.now() + dNum * 86400000);
+      inp.value = getLocalDateString(dt);
+    };
+
+export function getBatchEnrollmentStatusMap() {
+      const metaMap = (window.rpBatchMetaMap && typeof window.rpBatchMetaMap === 'object' && Object.keys(window.rpBatchMetaMap).length > 0)
+        ? window.rpBatchMetaMap
+        : ((portalState.adminData && portalState.adminData.batchMetaMap) || (portalState.globalData && portalState.globalData.batchMetaMap) || {});
+      const out = {};
+      Object.keys(metaMap).forEach((k) => {
+        const entry = metaMap[k] || {};
+        const rawSt = String(entry.enrollmentStatus || entry.status || entry.Status || 'Open').trim().toLowerCase();
+        out[k] = (rawSt === 'closed' || rawSt === 'enrollment_closed') ? 'Closed' : 'Open';
+      });
+      return out;
+    }
+
+export function isBatchEnrollmentClosed(batchName) {
+      const metaMap = (window.rpBatchMetaMap && typeof window.rpBatchMetaMap === 'object' && Object.keys(window.rpBatchMetaMap).length > 0)
+        ? window.rpBatchMetaMap
+        : ((portalState.adminData && portalState.adminData.batchMetaMap) || (portalState.globalData && portalState.globalData.batchMetaMap) || {});
+      return isBatchEnrollmentClosedFromMeta(batchName, metaMap);
+    }
+
+function _applyLocalBatchEnrollmentStatus(batchName, nextStatus, oldBatchName = '') {
+      const clean = String(batchName || '').trim();
+      const normStatus = String(nextStatus || 'Open').trim().toLowerCase() === 'closed' ? 'Closed' : 'Open';
+      const baseMeta = {
+        ...((portalState.globalData && portalState.globalData.batchMetaMap) || {}),
+        ...((portalState.adminData && portalState.adminData.batchMetaMap) || {}),
+        ...(window.rpBatchMetaMap || {})
+      };
+      if (oldBatchName && oldBatchName !== clean && baseMeta[oldBatchName]) {
+        baseMeta[clean] = { ...baseMeta[oldBatchName], name: clean, status: normStatus, enrollmentStatus: normStatus };
+        delete baseMeta[oldBatchName];
+      } else {
+        baseMeta[clean] = { ...(baseMeta[clean] || { name: clean }), name: clean, status: normStatus, enrollmentStatus: normStatus };
+      }
+      window.rpBatchMetaMap = baseMeta;
+      if (portalState.adminData) portalState.adminData.batchMetaMap = baseMeta;
+      if (portalState.globalData) portalState.globalData.batchMetaMap = baseMeta;
+    }
+
+export async function toggleInstituteBatchEnrollment(batchName) {
+      const cleanB = String(batchName || '').trim();
+      if (!cleanB || cleanB.toLowerCase() === 'rp-trail') {
+        showToast('RP-Trail is the permanent free tier and always stays Open.');
+        return;
+      }
+      const currentlyClosed = isBatchEnrollmentClosed(cleanB);
+      const nextStatus = currentlyClosed ? 'Open' : 'Closed';
+      _applyLocalBatchEnrollmentStatus(cleanB, nextStatus);
+      populateAllBatchSelectDropdowns();
+      if (typeof window.renderAdminFeeBuildersOnly === 'function') {
+        try { window.renderAdminFeeBuildersOnly(); } catch (_e) {}
+      }
+      showToast(nextStatus === 'Closed'
+        ? `🔒 Closing new enrollments for "${cleanB}"...`
+        : `🔓 Reopening new enrollments for "${cleanB}"...`);
+      try {
+        const res = await apiCall('toggleBatchEnrollment', {
+          batchName: cleanB,
+          enrollmentStatus: nextStatus
+        });
+        if (res && res.success) {
+          if (res.batchMetaMap && typeof res.batchMetaMap === 'object') {
+            window.rpBatchMetaMap = { ...(window.rpBatchMetaMap || {}), ...res.batchMetaMap };
+            if (portalState.adminData) portalState.adminData.batchMetaMap = window.rpBatchMetaMap;
+            if (portalState.globalData) portalState.globalData.batchMetaMap = window.rpBatchMetaMap;
+          }
+          populateAllBatchSelectDropdowns();
+          if (typeof window.renderAdminFeeBuildersOnly === 'function') {
+            try { window.renderAdminFeeBuildersOnly(); } catch (_e) {}
+          }
+          showToast(res.message || `✅ Batch "${cleanB}" enrollment is now ${nextStatus}.`);
+        } else {
+          _applyLocalBatchEnrollmentStatus(cleanB, currentlyClosed ? 'Closed' : 'Open');
+          populateAllBatchSelectDropdowns();
+          showToast(res?.message || '⚠️ Could not update batch enrollment status.');
+        }
+      } catch (_err) {
+        _applyLocalBatchEnrollmentStatus(cleanB, currentlyClosed ? 'Closed' : 'Open');
+        populateAllBatchSelectDropdowns();
+        showToast('⚠️ Network error while updating batch enrollment status.');
+      }
+    }
+
+window.getBatchEnrollmentStatusMap = getBatchEnrollmentStatusMap;
+window.isBatchEnrollmentClosed = isBatchEnrollmentClosed;
+window.toggleInstituteBatchEnrollment = toggleInstituteBatchEnrollment;
+
 export function openRenameInstituteBatchInline(oldBatchName) {
       const cleanOld = String(oldBatchName || '').trim();
       if (!cleanOld || cleanOld === 'RP-Trail') {
-        showToast('RP-Trail is the default free batch and cannot be renamed.');
+        showToast('RP-Trail is the default free batch and cannot be edited.');
         return;
       }
       _pendingRenameOldBatchName = cleanOld;
       const bar = document.getElementById('admin-rename-batch-inline-bar');
       const label = document.getElementById('admin-rename-batch-old-label');
       const inp = document.getElementById('admin-rename-batch-new-input');
+      const valInp = document.getElementById('admin-rename-batch-validity-input');
+      const statusSel = document.getElementById('admin-rename-batch-enrollment-select');
       if (label) label.innerText = cleanOld;
       if (inp) inp.value = cleanOld;
+      if (valInp) {
+        const vMap = (typeof window.getBatchValidityMap === 'function' ? window.getBatchValidityMap() : {}) || {};
+        const rawDate = vMap[cleanOld] || '';
+        valInp.value = formatLocalDate ? formatLocalDate(rawDate) : String(rawDate || '').slice(0, 10);
+      }
+      if (statusSel) {
+        statusSel.value = isBatchEnrollmentClosed(cleanOld) ? 'Closed' : 'Open';
+      }
       if (bar) bar.style.display = 'flex';
       if (inp) {
         inp.focus();
@@ -4326,16 +4438,27 @@ export function cancelRenameInstituteBatch() {
 export async function confirmRenameInstituteBatch() {
       const oldName = String(_pendingRenameOldBatchName || '').trim();
       const inp = document.getElementById('admin-rename-batch-new-input');
+      const valInp = document.getElementById('admin-rename-batch-validity-input');
+      const statusSel = document.getElementById('admin-rename-batch-enrollment-select');
       const newName = String(inp ? inp.value : '').trim();
+      const newValidity = String(valInp ? valInp.value : '').trim();
+      const newEnrollmentStatus = String(statusSel ? statusSel.value : 'Open').trim() === 'Closed' ? 'Closed' : 'Open';
       if (!oldName || oldName === 'RP-Trail') {
         cancelRenameInstituteBatch();
         return;
       }
       if (!newName) {
-        showToast('⚠️ Please enter a new batch name.');
+        showToast('⚠️ Please enter a valid batch name.');
         return;
       }
-      if (newName === oldName) {
+      const currentVMap = (typeof window.getBatchValidityMap === 'function' ? window.getBatchValidityMap() : {}) || {};
+      const oldValidity = String(currentVMap[oldName] || '').trim();
+      const oldEnrollmentStatus = isBatchEnrollmentClosed(oldName) ? 'Closed' : 'Open';
+      const isNameChanged = newName !== oldName;
+      const isValidityChanged = newValidity !== oldValidity;
+      const isEnrollmentChanged = newEnrollmentStatus !== oldEnrollmentStatus;
+
+      if (!isNameChanged && !isValidityChanged && !isEnrollmentChanged) {
         cancelRenameInstituteBatch();
         return;
       }
@@ -4344,72 +4467,99 @@ export async function confirmRenameInstituteBatch() {
         return;
       }
       const existing = getInstituteBatchesList();
-      if (existing.some(b => b.toLowerCase() === newName.toLowerCase() && b !== oldName)) {
+      if (isNameChanged && existing.some(b => b.toLowerCase() === newName.toLowerCase() && b !== oldName)) {
         showToast(`⚠️ Batch "${newName}" already exists.`);
         return;
       }
 
-      const updatedList = existing.map(b => (b === oldName ? newName : b));
-      saveInstituteBatchesList(updatedList);
+      if (isNameChanged) {
+        const updatedList = existing.map(b => (b === oldName ? newName : b));
+        saveInstituteBatchesList(updatedList, false);
 
-      // Update local user batch assignments map
-      const uMap = getUserBatchAssignmentsMap();
-      Object.keys(uMap).forEach(uid => {
-        const arr = parseBatchListValue(uMap[uid]);
-        if (arr.includes(oldName)) {
-          uMap[uid] = Array.from(new Set(arr.map(b => (b === oldName ? newName : b))));
-        }
-      });
-      saveUserBatchAssignmentsMap(uMap);
-
-      // Update local adminData.users
-      if (portalState.adminData && Array.isArray(portalState.adminData.users)) {
-        portalState.adminData.users.forEach(u => {
-          const arr = parseBatchListValue(u.Batch || u.batch);
+        // Update local user batch assignments map
+        const uMap = getUserBatchAssignmentsMap();
+        Object.keys(uMap).forEach(uid => {
+          const arr = parseBatchListValue(uMap[uid]);
           if (arr.includes(oldName)) {
-            const nextStr = Array.from(new Set(arr.map(b => (b === oldName ? newName : b)))).join(', ');
-            u.Batch = nextStr;
-            u.batch = nextStr;
+            uMap[uid] = Array.from(new Set(arr.map(b => (b === oldName ? newName : b))));
           }
         });
-      }
+        saveUserBatchAssignmentsMap(uMap);
 
-      // Update local adminData.materials target batches
-      if (portalState.adminData && Array.isArray(portalState.adminData.materials)) {
-        portalState.adminData.materials.forEach(m => {
-          const tb = String(m.TargetBatch || '').trim();
-          if (tb && tb.toUpperCase() !== 'ALL') {
-            const arr = tb.split(',').map(x => x.trim()).filter(Boolean);
+        // Update local adminData.users
+        if (portalState.adminData && Array.isArray(portalState.adminData.users)) {
+          portalState.adminData.users.forEach(u => {
+            const arr = parseBatchListValue(u.Batch || u.batch);
             if (arr.includes(oldName)) {
-              m.TargetBatch = Array.from(new Set(arr.map(b => (b === oldName ? newName : b)))).join(', ');
+              const nextStr = Array.from(new Set(arr.map(b => (b === oldName ? newName : b)))).join(', ');
+              u.Batch = nextStr;
+              u.batch = nextStr;
             }
-          }
-        });
+          });
+        }
+
+        // Update local adminData.materials target batches
+        if (portalState.adminData && Array.isArray(portalState.adminData.materials)) {
+          portalState.adminData.materials.forEach(m => {
+            const tb = String(m.TargetBatch || '').trim();
+            if (tb && tb.toUpperCase() !== 'ALL') {
+              const arr = tb.split(',').map(x => x.trim()).filter(Boolean);
+              if (arr.includes(oldName)) {
+                m.TargetBatch = Array.from(new Set(arr.map(b => (b === oldName ? newName : b)))).join(', ');
+              }
+            }
+          });
+        }
+
+        // Update local monitors map
+        const monMap = getBatchMonitorsMap();
+        if (monMap[oldName]) {
+          monMap[newName] = monMap[oldName];
+          delete monMap[oldName];
+          saveBatchMonitorsMap(monMap);
+        }
       }
 
-      // Update local monitors map
-      const monMap = getBatchMonitorsMap();
-      if (monMap[oldName]) {
-        monMap[newName] = monMap[oldName];
-        delete monMap[oldName];
-        saveBatchMonitorsMap(monMap);
+      // Always update local Batch Validity Map & Enrollment Status (supports validity/status/rename edits)
+      if (typeof window.getBatchValidityMap === 'function' && typeof window.saveBatchValidityMap === 'function') {
+        const nextVMap = { ...window.getBatchValidityMap() };
+        if (isNameChanged) delete nextVMap[oldName];
+        if (newValidity) nextVMap[newName] = newValidity;
+        else delete nextVMap[newName];
+        window.saveBatchValidityMap(nextVMap);
       }
+      _applyLocalBatchEnrollmentStatus(newName, newEnrollmentStatus, isNameChanged ? oldName : '');
 
       cancelRenameInstituteBatch();
       populateAllBatchSelectDropdowns();
       renderAdminUsers();
+      if (typeof window.renderAdminFeeBuildersOnly === 'function') {
+        try { window.renderAdminFeeBuildersOnly(); } catch (_e) {}
+      }
 
-      showToast(`⏳ Renaming batch "${oldName}" → "${newName}"...`);
+      showToast(isNameChanged
+        ? `⏳ Updating batch "${oldName}" → "${newName}" (${newEnrollmentStatus})...`
+        : `⏳ Saving batch "${newName}" (${newEnrollmentStatus}${newValidity ? ` · Valid until ${newValidity}` : ''})...`);
       try {
-        const res = await apiCall('renameInstituteBatch', { oldBatchName: oldName, newBatchName: newName });
+        const res = await apiCall('renameInstituteBatch', {
+          oldBatchName: oldName,
+          newBatchName: newName,
+          validityDate: newValidity,
+          enrollmentStatus: newEnrollmentStatus
+        });
         if (res && res.success) {
-          showToast(res.message || `✅ Batch renamed to "${newName}" and synced to cloud.`);
+          if (res.batchMetaMap && typeof res.batchMetaMap === 'object') {
+            window.rpBatchMetaMap = { ...(window.rpBatchMetaMap || {}), ...res.batchMetaMap };
+            if (portalState.adminData) portalState.adminData.batchMetaMap = window.rpBatchMetaMap;
+            if (portalState.globalData) portalState.globalData.batchMetaMap = window.rpBatchMetaMap;
+          }
+          showToast(res.message || `✅ Batch "${newName}" updated and synced to cloud.`);
           if (typeof loadAdminData === 'function') loadAdminData();
         } else {
-          showToast(res?.message || `⚠️ Local rename applied, server sync returned a warning.`);
+          showToast(res?.message || `⚠️ Local update applied, server sync returned a warning.`);
         }
       } catch (e) {
-        showToast(`⚠️ Batch renamed locally; server sync will retry on next load.`);
+        showToast(`⚠️ Batch updated locally; server sync will retry on next load.`);
       }
     }
 
@@ -4542,7 +4692,6 @@ export async function createManualBatchZeroInvoice(userId, batchName, userName =
         DiscountAmount: 0,
         CouponCode: '',
         InstallmentLabel: installmentLabel,
-        InstallmentNo: '1',
         PaymentMode: paymentMode,
         UTR: utr,
         Status: 'Approved',
@@ -5544,7 +5693,8 @@ export function openAdminMemberAccessModal(userId, userName, opts = {}) {
             : `₹${Number(optsList[0].amount || 0).toLocaleString('en-IN')} · ${optsList[0].validityDays || 365}d`;
           const label = `${p.name || 'Member Plan'} (${cycleSummary})`;
           const batchesStr = Array.isArray(p.includedBatches) ? p.includedBatches.join(', ') : String(p.includedBatches || '');
-          return `<option value="${idx}" data-name="${String(p.name || '').replace(/"/g, '&quot;')}" data-days="${Number(opts.validityDays || optsList[0].validityDays || 365)}" data-scope="${String(p.accessScope || 'ALL_PAST_CURRENT_UPCOMING')}" data-batches="${batchesStr.replace(/"/g, '&quot;')}" data-upcoming="${p.includeUpcoming ? '1' : '0'}">${label}</option>`;
+          const modsStr = Array.isArray(p.allowedModules) && p.allowedModules.length > 0 ? p.allowedModules.join(',') : 'ALL';
+          return `<option value="${idx}" data-name="${String(p.name || '').replace(/"/g, '&quot;')}" data-days="${Number(opts.validityDays || optsList[0].validityDays || 365)}" data-scope="${String(p.accessScope || 'ALL_PAST_CURRENT_UPCOMING')}" data-batches="${batchesStr.replace(/"/g, '&quot;')}" data-modules="${modsStr.replace(/"/g, '&quot;')}" data-upcoming="${p.includeUpcoming ? '1' : '0'}">${label}</option>`;
         }).join('');
         const targetPlanName = String(opts.mainPlanName || opts.planName || u.MembershipPlan || u.membershipPlan || '').trim().toLowerCase();
         if (targetPlanName) {
@@ -5599,6 +5749,15 @@ export function openAdminMemberAccessModal(userId, userName, opts = {}) {
           : Boolean(u.MemberIncludeUpcoming || u.memberIncludeUpcoming || initScope === 'ALL_PAST_CURRENT_UPCOMING' || initScope === 'CURRENT_AND_UPCOMING');
       }
 
+      // Hydrate the 7 Special Courses checkboxes from existing user StudentTabPermissions (or plan preset)
+      const studentPermsHidden = document.getElementById('admin-member-access-student-perms');
+      const existingStudentTabs = String(opts.studentTabPermissions || u.StudentTabPermissions || u.studentTabPermissions || 'ALL').trim();
+      if (studentPermsHidden) studentPermsHidden.value = existingStudentTabs;
+      const permCheckUser = { role: 'member', studentTabPermissions: existingStudentTabs };
+      modal.querySelectorAll('.adm-member-module-cb').forEach(cb => {
+        cb.checked = isMaterialModuleAllowedForUser(permCheckUser, cb.value);
+      });
+
       onAdminMemberScopeRadioChange();
       modal.style.display = 'flex';
     }
@@ -5611,6 +5770,10 @@ export function onAdminMemberPlanPresetChange() {
       const days = Math.max(1, Number(opt.getAttribute('data-days') || 365) || 365);
       const scope = String(opt.getAttribute('data-scope') || 'ALL_PAST_CURRENT_UPCOMING').toUpperCase();
       const batches = String(opt.getAttribute('data-batches') || '').split(',').map(s => s.trim().toLowerCase()).filter(Boolean);
+      const modulesRaw = String(opt.getAttribute('data-modules') || 'ALL').trim();
+      const modulesArr = modulesRaw.toUpperCase() === 'ALL'
+        ? []
+        : modulesRaw.split(/[,;|]+/).map(s => s.trim().toLowerCase()).filter(Boolean);
       const upcoming = opt.getAttribute('data-upcoming') === '1';
 
       const validInput = document.getElementById('admin-member-valid-until');
@@ -5623,6 +5786,9 @@ export function onAdminMemberPlanPresetChange() {
       });
       document.querySelectorAll('.adm-member-custom-batch-cb').forEach(cb => {
         cb.checked = batches.includes(String(cb.value || '').trim().toLowerCase());
+      });
+      document.querySelectorAll('#admin-member-access-modal .adm-member-module-cb').forEach(cb => {
+        cb.checked = modulesArr.length === 0 ? true : modulesArr.includes(String(cb.value || '').trim().toLowerCase());
       });
       const upcCb = document.getElementById('admin-member-include-upcoming-cb');
       if (upcCb) upcCb.checked = upcoming || scope === 'ALL_PAST_CURRENT_UPCOMING' || scope === 'CURRENT_AND_UPCOMING';
@@ -5667,10 +5833,16 @@ export async function saveAdminMemberAccessModal() {
         ? true
         : Boolean(document.getElementById('admin-member-include-upcoming-cb')?.checked);
       const selectedBatches = Array.from(document.querySelectorAll('.adm-member-custom-batch-cb:checked')).map(cb => cb.value).filter(Boolean);
+      const selectedModules = Array.from(document.querySelectorAll('#admin-member-access-modal .adm-member-module-cb:checked')).map(cb => cb.value).filter(Boolean);
+      const existingStudentTabs = String(document.getElementById('admin-member-access-student-perms')?.value || 'ALL').trim();
+      const computedStudentTabs = buildStudentTabsWithSpecialCourses(selectedModules, existingStudentTabs);
 
       if (!userId) return showToast('Missing User ID.');
       if (accessScope === 'CUSTOM_SELECTED' && selectedBatches.length === 0 && !includeUpcoming) {
         return showToast('Please select at least one batch or enable "Also auto-grant all Upcoming/Future Batches".');
+      }
+      if (selectedModules.length === 0) {
+        return showToast('Please select at least one Special Course / Module for this Member.');
       }
 
       if (btn) { btn.disabled = true; btn.innerHTML = '<span class="mini-spin"></span> Saving...'; }
@@ -5685,7 +5857,9 @@ export async function saveAdminMemberAccessModal() {
             memberIncludedBatches: selectedBatches.join(', '),
             memberIncludeUpcoming: includeUpcoming,
             membershipValidUntil: validUntil,
-            membershipPlan: planName
+            membershipPlan: planName,
+            studentTabPermissions: computedStudentTabs,
+            memberAllowedModules: selectedModules.length >= SPECIAL_COURSE_MODULE_KEYS.length ? ['ALL'] : selectedModules
           });
         } else {
           res = await apiCall('updateMemberAccessScope', {
@@ -5694,11 +5868,14 @@ export async function saveAdminMemberAccessModal() {
             memberIncludedBatches: selectedBatches.join(', '),
             memberIncludeUpcoming: includeUpcoming,
             membershipPlan: planName,
-            membershipValidUntil: validUntil
+            membershipValidUntil: validUntil,
+            studentTabPermissions: computedStudentTabs,
+            memberAllowedModules: selectedModules.length >= SPECIAL_COURSE_MODULE_KEYS.length ? ['ALL'] : selectedModules
           });
         }
 
         if (res && res.success) {
+          const finalSavedTabs = String(res.studentTabPermissions || computedStudentTabs || 'ALL').trim();
           if (portalState.adminData && Array.isArray(portalState.adminData.users)) {
             const idx = portalState.adminData.users.findIndex(x => String(x.UserID || x.userId) === userId);
             if (idx !== -1) {
@@ -5717,7 +5894,9 @@ export async function saveAdminMemberAccessModal() {
                 MemberIncludedBatches: selectedBatches.join(', '),
                 memberIncludedBatches: selectedBatches.join(', '),
                 MemberIncludeUpcoming: includeUpcoming,
-                memberIncludeUpcoming: includeUpcoming
+                memberIncludeUpcoming: includeUpcoming,
+                StudentTabPermissions: finalSavedTabs,
+                studentTabPermissions: finalSavedTabs
               };
             }
           }
@@ -6669,6 +6848,7 @@ export function adjustAdminUploadForm() {
       const groupLogo = document.getElementById('group-adm-logo');
       const groupSubtab = document.getElementById('group-adm-subtab');
       const groupThumb = document.getElementById('group-adm-thumb');
+      const groupVideoPdf = document.getElementById('group-adm-video-pdf');
       const groupTimeLimit = document.getElementById('group-adm-time-limit');
       const groupCategory = document.getElementById('group-adm-category');
       const groupTargetDate = document.getElementById('group-adm-target-date');
@@ -6684,6 +6864,7 @@ export function adjustAdminUploadForm() {
       if (groupMediaClipMerge) groupMediaClipMerge.style.display = isAudioOrVideoType ? 'block' : 'none';
       if (groupAudioMergerSec) groupAudioMergerSec.style.display = (normalizedType === 'audio') ? 'block' : 'none';
       if (groupLogo) groupLogo.style.display = (normalizedType === 'pitman') ? 'block' : 'none';
+      if (groupVideoPdf) groupVideoPdf.style.display = ['videocourse', 'video', 'videos'].includes(normalizedType) ? 'block' : 'none';
       if (groupLearningStudioCfg) groupLearningStudioCfg.style.display = (normalizedType === 'learningtyping') ? 'block' : 'none';
       if (groupCbtEvalRule) {
         groupCbtEvalRule.style.display = (normalizedType === 'cbttest') ? 'block' : 'none';
@@ -7160,6 +7341,9 @@ export async function handleAdminMaterialUpload() {
         ? (safeClean(audioPassage) || (origSnap ? safeClean(origSnap.ThumbnailUrl || origSnap.MasterPassage || origSnap.ReferenceText || origSnap.Passage) : '') || audioPassage)
         : (safeClean(rawThumbInput) || (origSnap ? safeClean(origSnap.ThumbnailUrl) : '') || DEFAULT_LOGO_URL);
       const resolvedLogoUrl = safeClean(logoUrl) || (origSnap ? safeClean(origSnap.LogoUrl) : '') || logoUrl;
+      const rawAttachedPdfInput = document.getElementById('adm-upload-attached-pdf')?.value.trim() || '';
+      const isVideoUploadType = ['videocourse', 'video', 'videos'].includes(String(type || '').toLowerCase().replace(/[-_\s]/g, '').trim());
+      const resolvedAttachedPdfUrl = isVideoUploadType ? (rawAttachedPdfInput || '') : '';
 
       const payload = {
         id: editIdSnapshot || undefined,
@@ -7171,6 +7355,7 @@ export async function handleAdminMaterialUpload() {
         contentOrUrl: resolvedContentOrUrl,
         thumbnailUrl: resolvedThumbOrPassage,
         logoUrl: resolvedLogoUrl,
+        attachedPdfUrl: resolvedAttachedPdfUrl,
         accessLevel: accessVal,
         targetBatch: targetBatchVal,
         timeLimit: timeLimitVal,
@@ -7202,6 +7387,7 @@ export async function handleAdminMaterialUpload() {
           const resolvedMatId = String(res.id || res.materialId || editIdSnapshot || ('MAT-' + nowMs)).trim();
           const finalContentUrl = res.contentOrUrl || payload.contentOrUrl;
           const finalThumbUrl = res.thumbnailUrl || payload.thumbnailUrl;
+          const finalAttachedPdfUrl = (res.attachedPdfUrl && res.attachedPdfUrl !== '-') ? res.attachedPdfUrl : (resolvedAttachedPdfUrl || '-');
           const newMatObj = {
             ID: resolvedMatId,
             Type: type,
@@ -7212,6 +7398,8 @@ export async function handleAdminMaterialUpload() {
             ContentOrUrl: finalContentUrl,
             ThumbnailUrl: finalThumbUrl,
             LogoUrl: res.logoUrl || payload.logoUrl,
+            AttachedPdfUrl: finalAttachedPdfUrl,
+            HasAttachedPdf: Boolean(finalAttachedPdfUrl && finalAttachedPdfUrl !== '-'),
             AccessLevel: payload.accessLevel,
             TargetBatch: payload.targetBatch,
             TimeLimit: payload.timeLimit,
@@ -7407,6 +7595,7 @@ export function editMaterialItem(id) {
       if (document.getElementById('adm-upload-thumb')) document.getElementById('adm-upload-thumb').value = isAudioType ? '' : (cleanVal(item.ThumbnailUrl) || '');
       if (document.getElementById('adm-upload-audio-passage')) document.getElementById('adm-upload-audio-passage').value = isAudioType ? resolvedAudioPassage : '';
       if (document.getElementById('adm-upload-logo')) document.getElementById('adm-upload-logo').value = cleanVal(item.LogoUrl) || '';
+      if (document.getElementById('adm-upload-attached-pdf')) document.getElementById('adm-upload-attached-pdf').value = cleanVal(item.AttachedPdfUrl || item.attachedPdfUrl || parsedMetaEarly.AttachedPdfUrl) || '';
 
       // If content or audio master passage is streamed/missing locally, hydrate full record directly from backend!
       const needsStreamHydrate = (
@@ -7552,6 +7741,10 @@ export function cancelEditingMaterial(silent = false, _bypassUnsavedGuard = fals
       if (document.getElementById('adm-upload-thumb')) document.getElementById('adm-upload-thumb').value = '';
       if (document.getElementById('adm-upload-audio-passage')) document.getElementById('adm-upload-audio-passage').value = '';
       if (document.getElementById('adm-upload-logo')) document.getElementById('adm-upload-logo').value = '';
+      if (document.getElementById('adm-upload-attached-pdf')) document.getElementById('adm-upload-attached-pdf').value = '';
+      if (document.getElementById('adm-drive-video-pdf-file-input')) document.getElementById('adm-drive-video-pdf-file-input').value = '';
+      const vidPdfStatusEl = document.getElementById('adm-drive-video-pdf-upload-status');
+      if (vidPdfStatusEl) vidPdfStatusEl.textContent = '';
       if (document.getElementById('adm-upload-category')) document.getElementById('adm-upload-category').value = '';
       if (document.getElementById('adm-upload-cbt-eval-rule')) document.getElementById('adm-upload-cbt-eval-rule').value = '';
       if (document.getElementById('adm-cbt-json-link-input')) document.getElementById('adm-cbt-json-link-input').value = '';
@@ -8466,11 +8659,12 @@ export function renderAdminMaterialsTable() {
           scheduleLabel = `<span style="color:#64748b; font-weight:600; white-space:nowrap;">Expires: ${escapeHtml(fmtMatDate(expireAtVal))}</span>`;
         }
 
+        const hasAttachedPdf = Boolean((m.AttachedPdfUrl && String(m.AttachedPdfUrl).trim() !== '' && String(m.AttachedPdfUrl).trim() !== '-') || m.HasAttachedPdf);
         html += `<tr>
           <td style="text-align:center;"><input type="checkbox" class="admin-mat-row-chk" value="${escapeHtml(mId)}" ${isChecked ? 'checked' : ''} onchange="toggleAdminMaterialRowSelect('${mId.replace(/'/g, "\\'")}', this.checked)" style="width:16px; height:16px; cursor:pointer;"></td>
           <td class="mono-num">${escapeHtml(mId || '-')}</td>
           <td>${escapeHtml(m.Type || '-')}</td>
-          <td>${escapeHtml(m.Title || '-')}</td>
+          <td>${escapeHtml(m.Title || '-')}${hasAttachedPdf ? ' <span style="display:inline-block; margin-left:4px; padding:1px 6px; border-radius:4px; background:rgba(220,38,38,0.12); color:#b91c1c; font-size:10px; font-weight:800;"><i class="fa-solid fa-file-pdf"></i> PDF</span>' : ''}</td>
           <td>${escapeHtml(m.Subtab || '-')}</td>
           <td class="mono-num">${scheduleLabel}</td>
           <td>${escapeHtml(m.AccessLevel || 'user')}</td>
@@ -9812,31 +10006,6 @@ export function renderAdminMaintenanceStatusTable() {
       `;
     }
 
-window.runTestHistoryMonthlyArchival = function() {
-    if (typeof apiCall === 'function') {
-      apiCall('archiveOldTestHistoryRows', { retentionDays: 90 }, true);
-    }
-    const el = document.getElementById('suite-archival-status');
-    if (el) el.innerHTML = `✅ Rotated records older than 90 days into the archive log (Last run: ${new Date().toLocaleTimeString()}).`;
-    if (typeof showToast === 'function') showToast('🗄️ Automated Monthly Archival executed (90-day retention)!');
-  };
-
-window.downloadFeeReceiptHtml = function(idx) {
-    const item = window.__enterpriseSuiteState.feeLedgerItems[idx] || window.__enterpriseSuiteState.feeLedgerItems[0];
-    if (!item) return;
-    const htmlDoc = `<!doctype html><html><head><meta charset="utf-8"><title>Fee Receipt ${item.receiptNo}</title><style>body{font-family:Arial,sans-serif;padding:32px;color:#0f172a}.box{border:2px solid #0d9488;border-radius:12px;padding:24px;max-width:640px;margin:0 auto}</style></head><body><div class="box"><h2>🏛️ RP SKILL | RANJAN PATHSHALA — OFFICIAL FEE RECEIPT</h2><p><strong>Receipt No:</strong> ${item.receiptNo} | <strong>Date:</strong> ${getLocalDateString()}</p><hr><p><strong>Student:</strong> ${item.studentName} (${item.studentId})</p><p><strong>Batch:</strong> ${item.batchName} | <strong>Installment:</strong> #${item.installmentNo}</p><p><strong>Amount Paid:</strong> ₹${item.amountPaid} (${item.paymentMode}) | <strong>Balance Due:</strong> ₹${item.balanceDue}</p><p><strong>Account Validity Extended Until:</strong> ${item.validUntil}</p></div></body></html>`;
-    const blob = new Blob([htmlDoc], { type: 'text/html' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `${item.receiptNo}_${item.studentId}.html`;
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-    URL.revokeObjectURL(url);
-    if (typeof showToast === 'function') showToast(`🧾 Downloaded Fee Receipt ${item.receiptNo}!`);
-  };
-
 window.dispatchTelegramBatchAlert = async function() {
     const msgEl = document.getElementById('suite-telegram-msg');
     const targetSel = document.getElementById('suite-telegram-broadcast-target');
@@ -10319,14 +10488,8 @@ window.loadAdminFranchiseBranches = async function(forceRefresh = false) {
     if (res && res.success && Array.isArray(res.branches)) {
       _franchiseBranchesLastFetchedAt = Date.now();
       const normalized = res.branches.map((b, i) => normalizeFranchiseBranchRecord(b, i)).filter(Boolean);
-      const localList = hydrateFranchiseBranchesFromLocalCache();
-      // If server returned branches, merge any unsynced local-only entries cleanly
-      if (normalized.length > 0) {
-        window.__enterpriseSuiteState.franchiseBranches = normalized;
-        persistFranchiseBranchesToLocalCache(normalized);
-      } else if (localList.length > 0 && forceRefresh) {
-        window.__enterpriseSuiteState.franchiseBranches = localList;
-      }
+      window.__enterpriseSuiteState.franchiseBranches = normalized;
+      persistFranchiseBranchesToLocalCache(normalized);
       renderFranchiseBranchesListOnly();
     }
   } catch (_e) {
@@ -10357,26 +10520,6 @@ window.deleteAdminFranchiseBranch = async function(idx) {
 };
 
 window.renderAdminEnterpriseOpsSubtab = function() {
-    const feeListEl = document.getElementById('admin-enterprise-fee-ledger-list');
-    if (feeListEl) {
-      const items = window.__enterpriseSuiteState.feeLedgerItems || [];
-      if (items.length === 0) {
-        feeListEl.innerHTML = window.buildRpEmptyStateHtml(
-          'No fee installment records yet',
-          'Record your first student installment receipt and enrollment validity using the form above.',
-          'Add Fee Record',
-          "document.getElementById('admin-fee-student-name')?.focus()"
-        );
-      } else {
-        feeListEl.innerHTML = items.map((f, i) => `
-          <div style="display:flex; justify-content:space-between; align-items:center; background:var(--surface); border:1px solid var(--border); border-radius:8px; padding:6px 10px; font-size:11.5px;">
-            <div><strong>${window.escapeHtml(f.studentName)}</strong> (${window.escapeHtml(f.receiptNo)}) · Paid ₹${Number(f.amountPaid || 0)}</div>
-            <button type="button" class="btn btn-primary btn-sm" style="padding:3px 9px; font-size:10.5px;" onclick="downloadFeeReceiptHtml(${i})">Receipt</button>
-          </div>
-        `).join('');
-      }
-    }
-
     renderFranchiseBranchesListOnly();
     if (typeof window.loadAdminFranchiseBranches === 'function') {
       window.loadAdminFranchiseBranches(false);
@@ -10422,7 +10565,6 @@ window.toggleMandatoryMobileVerificationSetting = async function(enabled) {
 
 window.loadAdminWhatsAppGatewayConfig = async function() {
     const urlEl = document.getElementById('admin-whatsapp-webhook-url');
-    const reqEl = document.getElementById('admin-whatsapp-require-signup-chk');
     const stEl = document.getElementById('admin-whatsapp-gateway-status');
     try {
       const mRes = await apiCall('getMandatoryMobileVerificationSetting', {}, true);
@@ -10435,25 +10577,30 @@ window.loadAdminWhatsAppGatewayConfig = async function() {
     if (!urlEl && !stEl) return;
     const res = await apiCall('getWhatsAppGatewayConfig', {}, true);
     if (!res || !res.success) return;
-    if (urlEl && res.webhookUrl) urlEl.value = res.webhookUrl;
-    if (reqEl) reqEl.checked = Boolean(res.requireWhatsAppOnSignup);
+    const resolvedWebhook = res.webhookUrl || res.webhookUrlMasked || '';
+    if (urlEl && resolvedWebhook) urlEl.value = resolvedWebhook;
+    const isStrict = Boolean(res.requireWhatsAppOnSignup || res.requireOnSignup || res.mandatoryMobileVerification);
+    if (res.mandatoryMobileVerification !== undefined) {
+      window.syncMandatoryMobileVerificationUI(Boolean(res.mandatoryMobileVerification));
+    }
     if (stEl) {
       stEl.innerHTML = res.configured
-        ? `<span style="color:#059669; font-weight:700;">Active:</span> WhatsApp OTP Webhook is configured.${res.requireWhatsAppOnSignup ? ' Strict signup verification is ON.' : ' Optional mode (Email OTP completes signup if WhatsApp fails).'}`
+        ? `<span style="color:#059669; font-weight:700;">Active:</span> WhatsApp OTP Webhook is configured.${isStrict ? ' Mandatory mobile OTP verification is ON.' : ' Optional mode (Email OTP completes signup if WhatsApp is off).'}`
         : `<span style="color:#b45309; font-weight:700;">Not configured yet:</span> Paste your WhatsApp webhook URL above to start delivering real WhatsApp OTPs during registration.`;
     }
   };
 
 window.saveAdminWhatsAppGatewayConfig = async function() {
     const urlEl = document.getElementById('admin-whatsapp-webhook-url');
-    const reqEl = document.getElementById('admin-whatsapp-require-signup-chk');
+    const mandatoryChk = document.getElementById('admin-mandatory-mobile-verify-chk');
     const stEl = document.getElementById('admin-whatsapp-gateway-status');
     const webhookUrl = (urlEl ? urlEl.value : '').trim();
-    const requireWhatsAppOnSignup = Boolean(reqEl && reqEl.checked);
+    const requireWhatsAppOnSignup = Boolean(mandatoryChk && mandatoryChk.checked);
     if (stEl) stEl.innerHTML = `<i class="fa-solid fa-spinner fa-spin"></i> Saving WhatsApp Gateway settings...`;
     const res = await apiCall('saveWhatsAppGatewayConfig', {
       webhookUrl,
-      requireWhatsAppOnSignup
+      requireWhatsAppOnSignup,
+      requireOnSignup: requireWhatsAppOnSignup
     }, true);
     if (res && res.success) {
       if (stEl) {
@@ -10466,41 +10613,6 @@ window.saveAdminWhatsAppGatewayConfig = async function() {
       if (stEl) stEl.innerHTML = `<span style="color:#dc2626; font-weight:700;">Error:</span> ${window.escapeHtml((res && res.message) || 'Could not save WhatsApp settings.')}`;
       if (typeof showToast === 'function') showToast((res && res.message) || 'Failed to save WhatsApp settings.');
     }
-  };
-
-window.addAdminFeeLedgerEntry = function() {
-    const nameEl = document.getElementById('admin-fee-student-name');
-    const idEl = document.getElementById('admin-fee-student-id');
-    const amtEl = document.getElementById('admin-fee-amount-paid');
-    const studentName = (nameEl ? nameEl.value : '').trim();
-    const studentId = (idEl ? idEl.value : '').trim() || ('STU-' + Math.floor(100 + Math.random() * 900));
-    const rawAmtStr = String(amtEl ? amtEl.value : '').trim();
-    const amountPaid = rawAmtStr === '' ? 0 : parseFloat(rawAmtStr);
-    if (!studentName || Number.isNaN(amountPaid) || amountPaid < 0) {
-      if (typeof showToast === 'function') showToast('⚠️ Enter Student Name and valid Amount Paid (₹0 or more).');
-      return;
-    }
-    const entry = {
-      receiptNo: 'RCP-' + new Date().getFullYear() + '-' + Math.floor(100 + Math.random() * 900),
-      studentId,
-      studentName,
-      batchName: 'RP-Trail',
-      installmentNo: 1,
-      totalFee: amountPaid,
-      amountPaid,
-      balanceDue: 0,
-      paymentMode: amountPaid === 0 ? 'Free / ₹0 Fee' : 'UPI',
-      validUntil: getLocalDateString(new Date(Date.now() + 90 * 86400000))
-    };
-    window.__enterpriseSuiteState.feeLedgerItems.unshift(entry);
-    if (typeof apiCall === 'function') {
-      apiCall('saveFeeInstallmentRecord', entry, true);
-    }
-    if (nameEl) nameEl.value = '';
-    if (idEl) idEl.value = '';
-    if (amtEl) amtEl.value = '';
-    window.renderAdminEnterpriseOpsSubtab();
-    if (typeof showToast === 'function') showToast('✅ Fee installment recorded & receipt ready!');
   };
 
 window.addAdminFranchiseBranch = async function() {
@@ -10639,7 +10751,8 @@ export function renderBannerPromoCardSelectionState() {
     const map = {
       dashpromo: 'admin-banner-dashpromo-card',
       topbanner: 'admin-banner-top-card',
-      maintenance: 'admin-banner-maintenance-card'
+      maintenance: 'admin-banner-maintenance-card',
+      automation: 'admin-banner-automation-card'
     };
 
     Object.keys(map).forEach((key) => {
@@ -10661,6 +10774,10 @@ export function renderBannerPromoCardSelectionState() {
       }
     });
 
+    if (bannerSelectedCards.has('automation') && typeof loadAdminSystemAutomationStatus === 'function') {
+      loadAdminSystemAutomationStatus(true);
+    }
+
     const emptyPrompt = document.getElementById('admin-banner-empty-selection-prompt');
     if (emptyPrompt) {
       emptyPrompt.style.display = bannerSelectedCards.size === 0 ? 'block' : 'none';
@@ -10672,13 +10789,14 @@ export function renderBannerPromoCardSelectionState() {
   }
 
 window.toggleBannerPromoCardSelection = function (cardKey, _bypassUnsavedGuard = false) {
-    if (!['dashpromo', 'topbanner', 'maintenance'].includes(cardKey)) return;
+    if (!['dashpromo', 'topbanner', 'maintenance', 'automation'].includes(cardKey)) return;
     const wasSelected = bannerSelectedCards.has(cardKey);
     if (!_bypassUnsavedGuard && typeof window.confirmDiscardUnsavedChanges === 'function') {
       const panelMap = {
         dashpromo: 'admin-banner-dashpromo-card',
         topbanner: 'admin-banner-top-card',
-        maintenance: 'admin-banner-maintenance-card'
+        maintenance: 'admin-banner-maintenance-card',
+        automation: 'admin-banner-automation-card'
       };
       const dirtyPanelKey = Array.from(bannerSelectedCards).find((k) => {
         if (!wasSelected && k === cardKey) return false;
@@ -11300,9 +11418,11 @@ function renderAdminAutomationBadges(automations) {
     manual_datetime: 'Manual Scheduled'
   };
   ['cloudBackup', 'testHistoryArchival', 'activityLogArchival', 'liveTestReminders'].forEach((task) => {
-    const cfg = automations[task] || { enabled: false, frequency: 'off', manualDateTime: '' };
-    const isOn = Boolean(cfg.enabled && cfg.frequency && cfg.frequency !== 'off');
+    const cfg = automations[task] || { enabled: false, frequency: 'off', manualDateTime: '', lastRunAt: '' };
+    const isOn = Boolean((cfg.enabled || cfg.savedInSheets) && cfg.frequency && cfg.frequency !== 'off');
+    const isTriggerPending = Boolean(isOn && cfg.triggerActive === false);
     const badge = document.getElementById(`auto-status-${task}`);
+    const lastRunEl = document.getElementById(`auto-lastrun-${task}`);
     const sel = document.getElementById(`auto-freq-${task}`);
     const dateEl = document.getElementById(`auto-manual-date-${task}`);
     const timeEl = document.getElementById(`auto-manual-time-${task}`);
@@ -11315,9 +11435,24 @@ function renderAdminAutomationBadges(automations) {
           badgeTxt = `Run: ${d.toLocaleDateString('en-IN', { day: '2-digit', month: 'short' })} ${d.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })}`;
         }
       }
+      if (isTriggerPending) badgeTxt += ' (Saved)';
       badge.textContent = badgeTxt;
-      badge.style.background = isOn ? 'rgba(16,185,129,0.16)' : 'rgba(148,163,184,0.18)';
-      badge.style.color = isOn ? '#047857' : 'var(--text-muted)';
+      badge.style.background = isOn
+        ? (isTriggerPending ? 'rgba(245,158,11,0.16)' : 'rgba(16,185,129,0.16)')
+        : 'rgba(148,163,184,0.18)';
+      badge.style.color = isOn
+        ? (isTriggerPending ? '#b45309' : '#047857')
+        : 'var(--text-muted)';
+    }
+    if (lastRunEl) {
+      if (cfg.lastRunAt) {
+        const ld = new Date(String(cfg.lastRunAt));
+        lastRunEl.textContent = !isNaN(ld.getTime())
+          ? `Last run: ${ld.toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })} ${ld.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })}`
+          : `Last run: ${String(cfg.lastRunAt).slice(0, 16).replace('T', ' ')}`;
+      } else {
+        lastRunEl.textContent = 'Last run: Not yet';
+      }
     }
     if (sel) {
       sel.value = isOn ? (cfg.frequency || 'monthly') : 'off';
@@ -11337,9 +11472,11 @@ export async function loadAdminSystemAutomationStatus(silent = false) {
   }
   try {
     const res = await apiCall('getSystemAutomationStatus', {}, Boolean(silent));
-    if (res && res.success && res.automations) {
+    if (res && res.automations) {
       renderAdminAutomationBadges(res.automations);
-      if (!silent) {
+      if (res.triggerWarning) {
+        setAdminSystemHealthStatus(`ℹ️ Schedules loaded from Google Sheets. ${escapeHtml(res.triggerWarning)}`, 'info');
+      } else if (!silent && res.success) {
         setAdminSystemHealthStatus('✅ Synced live Auto-Schedule status from server.', 'info');
       }
     } else if (!silent) {
@@ -11376,15 +11513,15 @@ export async function saveAdminSystemAutomationSelect(task) {
     manualDateTimeIso = parsedDt.toISOString();
   }
   if (typeof window.showInstantPortalActionLoader === 'function') {
-    window.showInstantPortalActionLoader('Updating Auto-Schedule…', enabled ? 'Installing automatic Apps Script schedule' : 'Disabling automatic schedule');
+    window.showInstantPortalActionLoader('Updating Auto-Schedule…', enabled ? 'Saving & installing automatic schedule' : 'Disabling automatic schedule');
   }
   try {
     const res = await apiCall('configureSystemAutomationTriggers', { task, enabled, frequency, manualDateTime, manualDateTimeIso }, false);
+    if (res && res.automations) renderAdminAutomationBadges(res.automations);
     if (res && res.success) {
-      if (res.automations) renderAdminAutomationBadges(res.automations);
       const msg = res.message || 'Auto-schedule updated successfully.';
-      setAdminSystemHealthStatus(`✅ ${escapeHtml(msg)}`, 'success');
-      if (typeof showToast === 'function') showToast(`✅ ${msg}`);
+      setAdminSystemHealthStatus(res.triggerWarning ? `ℹ️ ${escapeHtml(msg)}` : `✅ ${escapeHtml(msg)}`, res.triggerWarning ? 'info' : 'success');
+      if (typeof showToast === 'function') showToast(`${res.triggerWarning ? 'ℹ️' : '✅'} ${msg}`);
     } else {
       const msg = (res && res.message) || 'Could not update auto-schedule.';
       setAdminSystemHealthStatus(`⚠️ ${escapeHtml(msg)}`, 'error');

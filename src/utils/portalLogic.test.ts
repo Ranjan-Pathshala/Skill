@@ -38,6 +38,12 @@ import {
   encodeAdminPermissionConfig,
   canAdminUploadMaterialScope,
   matchesMultiBatchTarget,
+  SPECIAL_COURSE_MODULES,
+  isMaterialModuleAllowedForUser,
+  buildStudentTabsWithSpecialCourses,
+  isMemberAllowedForMaterialBatch,
+  mergeSpecialCoursePermissions,
+  isBatchEnrollmentClosedFromMeta,
 } from './permissions.ts';
 import {
   computeDiscountedFee,
@@ -822,6 +828,91 @@ test('formatAlertTitleCase capitalizes every word while preserving URLs, emails,
     'CBT Exam PDF & CSV Ready At 100%',
   );
 });
+
+test('Special Courses (7 modules) and Multi-Course / Multi-Batch access work for Students and Members', () => {
+  assert.equal(SPECIAL_COURSE_MODULES.length, 7);
+
+  // Student allowed 2 specific Special Courses (audio + videocourse)
+  const twoCourseTabs = buildStudentTabsWithSpecialCourses(['audio', 'videocourse']);
+  const studentTwo = { role: 'user', studentTabPermissions: twoCourseTabs };
+  assert.equal(isMaterialModuleAllowedForUser(studentTwo, 'audio'), true);
+  assert.equal(isMaterialModuleAllowedForUser(studentTwo, 'videocourse'), true);
+  assert.equal(isMaterialModuleAllowedForUser(studentTwo, 'video'), true);
+  assert.equal(isMaterialModuleAllowedForUser(studentTwo, 'pitman'), false);
+  assert.equal(isMaterialModuleAllowedForUser(studentTwo, 'cbttest'), false);
+  assert.equal(isMaterialModuleAllowedForUser(studentTwo, 'pdf'), false);
+
+  // Member allowed 3 Special Courses (words + typingtest + pdf) & 2 Custom Selected Batches
+  const memberThreeTabs = buildStudentTabsWithSpecialCourses(['words', 'typingtest', 'pdf']);
+  const memberMulti = {
+    role: 'member',
+    batch: 'RP-Trail',
+    memberAccessScope: 'CUSTOM_SELECTED',
+    memberIncludedBatches: 'SSC-Steno-2026, Court-Skill-Batch',
+    memberIncludeUpcoming: false,
+    studentTabPermissions: memberThreeTabs,
+  };
+  assert.equal(isMaterialModuleAllowedForUser(memberMulti, 'word'), true);
+  assert.equal(isMaterialModuleAllowedForUser(memberMulti, 'typingtest'), true);
+  assert.equal(isMaterialModuleAllowedForUser(memberMulti, 'pdf'), true);
+  assert.equal(isMaterialModuleAllowedForUser(memberMulti, 'audio'), false);
+  assert.equal(isMaterialModuleAllowedForUser(memberMulti, 'cbttest'), false);
+
+  assert.equal(isMemberAllowedForMaterialBatch(memberMulti, 'SSC-Steno-2026'), true);
+  assert.equal(isMemberAllowedForMaterialBatch(memberMulti, 'Court-Skill-Batch'), true);
+  assert.equal(isMemberAllowedForMaterialBatch(memberMulti, 'VIP-Other-Batch'), false);
+
+  // All 7 courses resolves cleanly to ALL when no prior restrictions existed
+  assert.equal(
+    buildStudentTabsWithSpecialCourses(['audio', 'pitman', 'words', 'typingtest', 'cbttest', 'videocourse', 'pdf']),
+    'ALL',
+  );
+
+  // Admin & Superadmin always have module access
+  assert.equal(isMaterialModuleAllowedForUser({ role: 'admin', studentTabPermissions: 'audio' }, 'pdf'), true);
+  assert.equal(isMaterialModuleAllowedForUser({ role: 'superadmin', studentTabPermissions: 'audio' }, 'cbttest'), true);
+});
+
+test('mergeSpecialCoursePermissions unions 2+ Special Courses and isBatchEnrollmentClosedFromMeta detects Closed batches', () => {
+  // Fresh free-tier student (ALL default before paying) buying a 2-course Batch Plan scopes strictly to those 2
+  const afterBatch1 = mergeSpecialCoursePermissions('ALL', ['audio', 'pitman'], false);
+  const student1 = { role: 'user', studentTabPermissions: afterBatch1 };
+  assert.equal(isMaterialModuleAllowedForUser(student1, 'audio'), true);
+  assert.equal(isMaterialModuleAllowedForUser(student1, 'pitman'), true);
+  assert.equal(isMaterialModuleAllowedForUser(student1, 'videocourse'), false);
+  assert.equal(isMaterialModuleAllowedForUser(student1, 'pdf'), false);
+
+  // Student now buys a second Special Course batch (videocourse + pdf) -> unions cleanly!
+  const afterBatch2 = mergeSpecialCoursePermissions(afterBatch1, ['videocourse', 'pdf'], true);
+  const student2 = { role: 'user', studentTabPermissions: afterBatch2 };
+  assert.equal(isMaterialModuleAllowedForUser(student2, 'audio'), true);
+  assert.equal(isMaterialModuleAllowedForUser(student2, 'pitman'), true);
+  assert.equal(isMaterialModuleAllowedForUser(student2, 'videocourse'), true);
+  assert.equal(isMaterialModuleAllowedForUser(student2, 'pdf'), true);
+  assert.equal(isMaterialModuleAllowedForUser(student2, 'cbttest'), false);
+
+  // Completing all 7 courses upgrades cleanly to ALL
+  const afterAll7 = mergeSpecialCoursePermissions(afterBatch2, ['words', 'typingtest', 'cbttest'], true);
+  assert.equal(afterAll7, 'ALL');
+
+  // Existing unrestricted paid batch student buying another specialized course retains ALL
+  assert.equal(mergeSpecialCoursePermissions('ALL', ['audio'], true), 'ALL');
+
+  // Closed batch enrollment check
+  const batchMetaMap = {
+    'SSC Steno 2026': { status: 'Closed', enrollmentStatus: 'Closed' },
+    'Court Skill Batch': { status: 'Open', enrollmentStatus: 'Open' },
+    'Legacy Active Batch': { Status: 'Active' },
+    'RP-Trail': { status: 'Closed', enrollmentStatus: 'Closed' },
+  };
+  assert.equal(isBatchEnrollmentClosedFromMeta('SSC Steno 2026', batchMetaMap), true);
+  assert.equal(isBatchEnrollmentClosedFromMeta('ssc steno 2026', batchMetaMap), true);
+  assert.equal(isBatchEnrollmentClosedFromMeta('Court Skill Batch', batchMetaMap), false);
+  assert.equal(isBatchEnrollmentClosedFromMeta('Legacy Active Batch', batchMetaMap), false);
+  assert.equal(isBatchEnrollmentClosedFromMeta('RP-Trail', batchMetaMap), false);
+  assert.equal(isBatchEnrollmentClosedFromMeta('Unknown Batch', batchMetaMap), false);
+});
+
 
 
 

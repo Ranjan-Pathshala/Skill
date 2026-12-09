@@ -15,7 +15,7 @@ import { checkAndTriggerHighScoreNotification, pushAdminRealtimeNotification, us
 import { applySavedRuleToEphemeralModal, purgeFakeInjectedRules, resetEphemeralRuleModalDefaults } from './videoAndTutor.js';
 import { buildCompleteRuleDetailsGridHtml } from './cbtArena.js';
 import { buildDriveImageCdnUrl, buildProtectedMediaProxyUrl, extractGoogleDriveFileId, isGoogleDriveOrDocsUrl, unwrapProxyAndNormalizeDownloadUrl } from '../utils/mediaProxy.ts';
-import { normalizeBatchList } from '../utils/permissions.ts';
+import { getSpecialCourseLabel, isMaterialModuleAllowedForUser, isMemberAllowedForMaterialBatch, normalizeBatchList } from '../utils/permissions.ts';
 import html2canvas from 'html2canvas';
 import { jsPDF } from 'jspdf';
 import { buildEvaluationTokens, extractTokenPunctuation, getPunctRuleModeLabel, normalizePunctRuleMode, stripAllTokenPunctuation, stripTokenEdgePunctuation } from '../utils/evaluationEngine.ts';
@@ -2088,11 +2088,14 @@ export function checkMaterialAccessPermissions(accessLevelRaw, itemOrTargetBatch
       targetBatchesList.some(b => ['all', 'all_batches', '-', 'none', 'public', 'everyone', 'global'].includes(b.toLowerCase()));
     const isBatchRestricted = !isAllBatchesTarget;
 
-    // Check if logged-in user is allotted to ANY of the material's target batches (supports multi-batch uploads)
+    // Check if logged-in user is allotted to ANY of the material's target batches (supports multi-batch uploads & Member multi-batch scopes)
     let isInAllottedBatch = false;
     if (isBatchRestricted && isLoggedIn) {
       const directBatches = normalizeBatchList(portalState.currentUser.batch || portalState.currentUser.Batch || '').map(b => b.toLowerCase());
-      if (targetBatchesList.some(tb => directBatches.includes(tb.toLowerCase()))) {
+      const memberIncBatches = normalizeBatchList(portalState.currentUser.memberIncludedBatches || portalState.currentUser.MemberIncludedBatches || '').map(b => b.toLowerCase());
+      if (targetBatchesList.some(tb => directBatches.includes(tb.toLowerCase()) || memberIncBatches.includes(tb.toLowerCase()))) {
+        isInAllottedBatch = true;
+      } else if (role === 'member' && isMemberAllowedForMaterialBatch(portalState.currentUser, targetBatchesList, portalState.globalData?.batchCreatedAtMap || null)) {
         isInAllottedBatch = true;
       } else if (typeof userHasBatchAssigned === 'function' && portalState.currentUser.userId) {
         try {
@@ -2105,10 +2108,23 @@ export function checkMaterialAccessPermissions(accessLevelRaw, itemOrTargetBatch
 
     const batchTag = isBatchRestricted ? targetBatchesList.join(', ') : '';
     const isServerRedactedLock = Boolean(itemOrTargetBatch && typeof itemOrTargetBatch === 'object' && (itemOrTargetBatch.Locked === true || itemOrTargetBatch.locked === true));
+    const materialTypeRaw = itemOrTargetBatch && typeof itemOrTargetBatch === 'object'
+      ? (itemOrTargetBatch.Type || itemOrTargetBatch.type || itemOrTargetBatch.materialType || '')
+      : '';
 
-    // 1. SUPERADMIN GLOBAL OVERRIDE: Can view AND download ALL materials regardless of access level or target batch
+    // 1. SUPERADMIN GLOBAL OVERRIDE: Can view AND download ALL materials regardless of access level, course, or target batch
     if (role === 'superadmin') {
       return { canView: true, canDownload: true, requiredRoleLabel: 'Superadmin Full Access', targetBatch: batchTag };
+    }
+
+    // 1B. SPECIAL COURSE / MODULE PERMISSION CHECK (for Students & Members allowed 2+ specific courses)
+    if (isLoggedIn && role !== 'admin' && materialTypeRaw && !isMaterialModuleAllowedForUser(portalState.currentUser, materialTypeRaw)) {
+      return {
+        canView: false,
+        canDownload: false,
+        requiredRoleLabel: `Course Locked: ${getSpecialCourseLabel(materialTypeRaw)}`,
+        targetBatch: batchTag
+      };
     }
 
     if (isServerRedactedLock) {
@@ -4636,7 +4652,7 @@ export function openTestComparison(indexOrItem, _isAsyncHydrated = false) {
       dateVal,
       submittedTimeStr,
       timeDuration,
-      timeTaken: historyItem.TimeTaken || historyItem.timeTaken || timeDuration,
+      timeTaken: historyItem.TimeUsed || historyItem.timeUsed || historyItem.TimeTaken || historyItem.timeTaken || timeDuration,
       accuracy,
       status,
       cbtCorrect,

@@ -218,6 +218,11 @@ export function renderVideoCourseList(subtab = 'ALL') {
         const safeRoleLabelJs = escJsAttr(vcPerms.requiredRoleLabel || '');
         const safeTitleOnClick = escJsAttr(displayTitle);
         const safeUrlOnClick = escJsAttr(item.ContentOrUrl ?? '');
+        const rawAttachedPdf = String(item.AttachedPdfUrl || item.attachedPdfUrl || '').trim();
+        const hasValidPdf = Boolean(rawAttachedPdf && rawAttachedPdf !== '-');
+        const hasAnyPdfBadge = hasValidPdf || Boolean(item.HasAttachedPdf);
+        const safePdfOnClick = escJsAttr(hasValidPdf ? rawAttachedPdf : '');
+        const safeMatIdOnClick = escJsAttr(item.ID || item.id || '');
 
         return `
           <div class="card" style="display: flex; flex-direction: column; justify-content: space-between; gap: 6px; border-top: 3px solid var(--primary);">
@@ -230,9 +235,12 @@ export function renderVideoCourseList(subtab = 'ALL') {
                 <span style="background: rgba(79,70,229,0.12); color: var(--primary); padding: 2px 7px; border-radius: 10px; font-size: 10px; font-weight: 800;">
                   📂 ${safeSubtabHtml}
                 </span>
-                <span id="vc-dur-badge-${escapeHtml(item.ID)}" style="font-size: 10px; color: var(--primary); background: rgba(37,99,235,0.08); padding: 2px 6px; border-radius: 999px; font-weight: 700;">
-                  <i class="fa-regular fa-clock"></i> ${safeDurationHtml}
-                </span>
+                <div style="display:flex; align-items:center; gap:4px; flex-wrap:wrap;">
+                  ${hasAnyPdfBadge ? `<span style="font-size: 9.5px; color: #b91c1c; background: rgba(220,38,38,0.12); border: 1px solid rgba(220,38,38,0.28); padding: 2px 7px; border-radius: 6px; font-weight: 800;"><i class="fa-solid fa-file-pdf"></i> PDF / Material Available</span>` : ''}
+                  <span id="vc-dur-badge-${escapeHtml(item.ID)}" style="font-size: 10px; color: var(--primary); background: rgba(37,99,235,0.08); padding: 2px 6px; border-radius: 999px; font-weight: 700;">
+                    <i class="fa-regular fa-clock"></i> ${safeDurationHtml}
+                  </span>
+                </div>
               </div>
               <h4 style="margin: 0 0 4px 0; font-size: 13px; line-height: 1.32; font-weight: 800; color: var(--secondary); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;">
                 #${idx + 1}: ${safeTitleHtml}
@@ -241,16 +249,17 @@ export function renderVideoCourseList(subtab = 'ALL') {
                 ${safeMediumHtml} • <strong>${safeAccessHtml}</strong>${vcBatchLabel}
               </p>
             </div>
-            <div class="rp-vc-actions-row">
+            <div class="rp-vc-actions-row" style="display:flex; gap:5px; flex-wrap:wrap;">
               ${vcPerms.canView
-                ? `<button type="button" class="btn btn-primary btn-sm rp-vc-btn-play" style="flex: 1; font-size: 11px; padding: 5px 7px;" onclick="openReferenceVideoModal('${safeUrlOnClick}', '${safeTitleOnClick}')">
+                ? `<button type="button" class="btn btn-primary btn-sm rp-vc-btn-play" style="flex: 1; font-size: 11px; padding: 5px 7px;" onclick="openReferenceVideoModal('${safeUrlOnClick}', '${safeTitleOnClick}', '${safePdfOnClick}')">
                     <i class="fa-solid fa-circle-play"></i> Video
                   </button>
                   <button type="button" class="btn btn-secondary btn-sm rp-vc-btn-audio" style="font-size: 11px; padding: 5px 7px;" title="Audio-Only Mode with Interactive Timeline Seek Bar" onclick="window.openUniversalMediaViewer('${safeUrlOnClick}', '${safeTitleOnClick}', true)">
                     <i class="fa-solid fa-headphones"></i> Audio
                   </button>
+                  ${hasValidPdf ? `<button type="button" class="btn btn-secondary btn-sm" style="font-size: 11px; padding: 5px 8px; color: #b91c1c; background: rgba(220,38,38,0.08); border-color: rgba(220,38,38,0.4); font-weight: 800;" title="Open Attached Lecture PDF / Study Material" onclick="openModal('${safePdfOnClick}', '${safeTitleOnClick} — Lecture PDF / Material', '${escapeHtml(vcAccess)}', '${vcBatchSafe}', '${safeMatIdOnClick}')"><i class="fa-solid fa-file-pdf"></i> PDF / Material</button>` : ''}
                   ${vcPerms.canDownload ? `<button type="button" class="btn btn-secondary btn-sm rp-vc-btn-dl" style="font-size: 11px; padding: 5px 7px;" title="Download" onclick="downloadItem('${safeUrlOnClick}', '${safeTitleOnClick}', '${escapeHtml(vcAccess)}', '${vcBatchSafe}')"><i class="fa-solid fa-download"></i></button>` : ''}`
-                : `<button type="button" class="btn btn-secondary btn-sm" style="flex:1; width:100%; font-size:11px; padding:5px 7px; background:var(--border); color:var(--text-muted);" onclick="showToast('Access Denied: Restricted to ${safeRoleLabelJs}')"><i class="fa-solid fa-lock"></i> Locked</button>`}
+                : `<button type="button" class="btn btn-secondary btn-sm" style="flex:1; width:100%; font-size:11px; padding:5px 7px; background:var(--border); color:var(--text-muted);" onclick="showToast('Access Denied: Restricted to ${safeRoleLabelJs}')"><i class="fa-solid fa-lock"></i> Locked${hasAnyPdfBadge ? ' (Video + PDF)' : ''}</button>`}
             </div>
           </div>
         `;
