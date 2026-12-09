@@ -1137,6 +1137,7 @@ function redactLockedMaterialForCaller_(mat, ctx) {
     ContentOrUrl: '',
     AttachedPdfUrl: '',
     HasAttachedPdf: hasAttachedPdf,
+    PdfDownloadable: 'No',
     ThumbnailUrl: thumbIsImageUrl ? rawThumb : '-',
     LogoUrl: mat.LogoUrl || '-',
     AccessLevel: mat.AccessLevel || 'member',
@@ -1904,7 +1905,7 @@ function formatDriveUrl(url) {
 
 function initSheetsOnce() {
   var cache = DbConnectionManager.getCache();
-  if (cache && cache.get('RP_SHEETS_INIT_V42') === '1') {
+  if (cache && cache.get('RP_SHEETS_INIT_V44') === '1') {
     return;
   }
   initSheets();
@@ -1912,7 +1913,7 @@ function initSheetsOnce() {
     migrateLegacyJsonToTabularSheetsOnce_(false);
   } catch (migErr) {}
   if (cache) {
-    cache.put('RP_SHEETS_INIT_V42', '1', 21600);
+    cache.put('RP_SHEETS_INIT_V44', '1', 21600);
   }
 }
 
@@ -1920,7 +1921,7 @@ var SHEET_SCHEMAS = {
   'USERS': [
     'UserID', 'Name', 'Email', 'Mobile', 'Password', 'Role', 'Status', 'SessionToken',
     'CreatedDate', 'AdminPermissions', 'Batch',
-    'EmailVerified', 'MobileVerified', 'VisiblePassword', 'ParentName', 'ParentMobile',
+    'EmailVerified', 'MobileVerified', 'ParentName', 'ParentMobile',
     'ParentEmail', 'BatchValidUntil', 'MembershipPlan', 'MembershipValidUntil',
     'MemberAccessScope', 'MemberIncludedBatches', 'MemberIncludeUpcoming', 'MemberJoinDate',
     'FeeStatus', 'StudentTabPermissions', 'Theme', 'HeatmapEnabled', 'MfaPin',
@@ -1951,7 +1952,7 @@ var SHEET_SCHEMAS = {
     'UserID', 'PrefKey', 'PrefValue', 'UpdatedAt'
   ],
   'INSTITUTE_BATCHES': [
-    'BatchName', 'CreatedAt', 'ValidityDate', 'Status', 'UpdatedAt'
+    'BatchName', 'CreatedAt', 'ValidityDate', 'Status', 'AdmissionCloseDate', 'UpdatedAt'
   ],
   'BATCH_MONITORS': [
     'BatchName', 'UserID', 'UserName', 'Email', 'Mobile', 'Designation', 'AppointedBy', 'AppointedAt'
@@ -2007,7 +2008,7 @@ var SHEET_SCHEMAS = {
     'AccessLevel', 'UploadedDate', 'Medium', 'Difficulty', 'ExamDate', 'TimeLimit',
     'TargetBatch', 'Description', 'CbtEvalRule', 'QuestionsCount', 'AudioStartTime',
     'AudioEndTime', 'MergedTracks', 'PublishAt', 'ExpireAt', 'AutoDeleteDays', 'AutoDeleteAt', 'AdditionalNotes',
-    'AttachedPdfUrl'
+    'AttachedPdfUrl', 'PdfDownloadable'
   ],
   'SUBTABS': ['ID', 'Type', 'SubtabName'],
   'HOMEWORK': ['ID', 'TargetDate', 'Title', 'Details', 'CreatedDate', 'TargetBatch'],
@@ -3299,7 +3300,6 @@ function syncUserReadableColumns(sheet, rowIndex, userObj, prefs, skipCloudState
     var emailVer = Boolean(p.emailVerified === true || String(u.EmailVerified || '').toLowerCase() === 'yes' || String(u.EmailVerified || '').toLowerCase() === 'true');
     var mobVer = Boolean(p.mobileVerified === true || String(u.MobileVerified || '').toLowerCase() === 'yes' || String(u.MobileVerified || '').toLowerCase() === 'true');
     if (p.adminVisiblePassword) delete p.adminVisiblePassword;
-    var visPass = '-';
     var pName = String(p.parentName || (u.ParentName && u.ParentName !== '-' ? u.ParentName : '') || u.Name || '-').trim() || '-';
     var pMob = String(p.parentMobile || (u.ParentMobile && u.ParentMobile !== '-' ? u.ParentMobile : '') || u.Mobile || '-').trim() || '-';
     var pEmail = String(p.parentEmail || (u.ParentEmail && u.ParentEmail !== '-' ? u.ParentEmail : '') || u.Email || '-').trim() || '-';
@@ -3338,7 +3338,6 @@ function syncUserReadableColumns(sheet, rowIndex, userObj, prefs, skipCloudState
     var colPayload = {
       'EmailVerified': emailVer ? 'Yes' : 'No',
       'MobileVerified': mobVer ? 'Yes' : 'No',
-      'VisiblePassword': visPass || '-',
       'ParentName': pName,
       'ParentMobile': pMob,
       'ParentEmail': pEmail,
@@ -3408,18 +3407,26 @@ function appendUserRowClean(userSheet, userObj, prefsObj) {
 function parseInstituteBatchesMetaSettings(settingsData) {
   var meta = {};
   var tabRows = getSheetData('INSTITUTE_BATCHES');
+  var todayIso = Utilities.formatDate(new Date(), DbConnectionManager.getTimeZone(), 'yyyy-MM-dd');
   if (tabRows && tabRows.length > 0) {
     for (var t = 0; t < tabRows.length; t++) {
       var bn = String(tabRows[t].BatchName || '').trim();
       if (!bn || bn === '-') continue;
       var rawStatus = String(tabRows[t].Status || 'Open').trim().toLowerCase();
-      var normStatus = (bn.toLowerCase() !== 'rp-trail' && (rawStatus === 'closed' || rawStatus === 'enrollment_closed')) ? 'Closed' : 'Open';
+      var manualClosed = (bn.toLowerCase() !== 'rp-trail' && (rawStatus === 'closed' || rawStatus === 'enrollment_closed'));
+      var normStatus = manualClosed ? 'Closed' : 'Open';
+      var rawAcDate = normalizeSheetDateYmd_(tabRows[t].AdmissionCloseDate);
+      var cleanAcDate = (rawAcDate && rawAcDate !== '-') ? rawAcDate : '';
+      var dateClosed = Boolean(!manualClosed && bn.toLowerCase() !== 'rp-trail' && cleanAcDate && todayIso > cleanAcDate);
       meta[bn] = {
         name: bn,
         createdAt: (tabRows[t].CreatedAt && tabRows[t].CreatedAt !== '-') ? String(tabRows[t].CreatedAt) : '',
         validityDate: (tabRows[t].ValidityDate && tabRows[t].ValidityDate !== '-') ? String(tabRows[t].ValidityDate) : '',
         status: normStatus,
-        enrollmentStatus: normStatus
+        enrollmentStatus: normStatus,
+        admissionCloseDate: cleanAcDate,
+        effectiveStatus: (manualClosed || dateClosed) ? 'Closed' : 'Open',
+        closeReason: manualClosed ? 'manual' : (dateClosed ? 'date' : 'open')
       };
     }
     if (Object.keys(meta).length > 0) return meta;
@@ -4753,11 +4760,6 @@ function handleLogin(payload, isInternalTrustedCall) {
         delete userPrefs.adminVisiblePassword;
         needsFullRowSync = true;
       }
-      if (user.VisiblePassword && user.VisiblePassword !== '-') {
-        user.VisiblePassword = '-';
-        extraLoginCols['VisiblePassword'] = '-';
-        needsFullRowSync = true;
-      }
       if (!userPrefs.boundDeviceId && incomingDeviceId) {
         userPrefs.boundDeviceId = incomingDeviceId;
         needsFullRowSync = true;
@@ -5327,7 +5329,6 @@ function handleForgetPassword(payload) {
           prefs.emailVerified = true;
           prefs.mobileVerified = true;
           if (prefs.adminVisiblePassword) delete prefs.adminVisiblePassword;
-          user.VisiblePassword = '-';
           prefs.passwordUpdatedAt = new Date().toISOString();
           syncUserReadableColumns(userSheet, i + 2, user, prefs);
         } catch (e) {}
@@ -5508,8 +5509,7 @@ function handleUpdateProfile(payload) {
         Name: name,
         Email: email,
         Mobile: mobile,
-        Role: users[i].Role,
-        VisiblePassword: '-'
+        Role: users[i].Role
       }, existingPrefs);
 
       invalidateSheetCache('USERS');
@@ -5587,6 +5587,10 @@ function projectLightweightHistoryRow(h) {
     try {
       var parsedMeta = JSON.parse(String(h.ExtraMetaJson));
       if (parsedMeta && typeof parsedMeta === 'object') {
+        if (parsedMeta.materialId) {
+          out.materialId = parsedMeta.materialId;
+          out.MaterialID = parsedMeta.materialId;
+        }
         if (parsedMeta.ruleKey) out.ruleKey = parsedMeta.ruleKey;
         if (parsedMeta.ruleName) out.ruleName = parsedMeta.ruleName;
         if (parsedMeta.evaluationRules) out.evaluationRules = parsedMeta.evaluationRules;
@@ -6289,7 +6293,12 @@ function handleUploadMaterial(payload) {
       'AutoDeleteDays': defaultDash(metaObj.AutoDeleteDays || '-'),
       'AutoDeleteAt': defaultDash(metaObj.AutoDeleteAt || '-'),
       'AdditionalNotes': safeSheetCellValue(additionalNotesStr, 10000),
-      'AttachedPdfUrl': safeSheetCellValue(sanitizeInput(formatDriveUrl(String(payload.attachedPdfUrl || payload.AttachedPdfUrl || metaObj.AttachedPdfUrl || '-').trim() || '-')), 10000)
+      'AttachedPdfUrl': safeSheetCellValue(sanitizeInput(formatDriveUrl(String(payload.attachedPdfUrl || payload.AttachedPdfUrl || metaObj.AttachedPdfUrl || '-').trim() || '-')), 10000),
+      'PdfDownloadable': (function() {
+        var rawDl = payload.pdfDownloadable !== undefined ? payload.pdfDownloadable : (payload.PdfDownloadable !== undefined ? payload.PdfDownloadable : metaObj.PdfDownloadable);
+        var dlLow = String(rawDl === true ? 'yes' : (rawDl || 'no')).trim().toLowerCase();
+        return (dlLow === 'yes' || dlLow === 'true' || dlLow === '1') ? 'Yes' : 'No';
+      })()
     });
     if (Array.isArray(metaObj.MergedAudioTracks) && metaObj.MergedAudioTracks.length > 0) {
       saveMaterialAudioTracksTabular_(id, metaObj.MergedAudioTracks);
@@ -6502,6 +6511,13 @@ function handleUpdateMaterial(payload) {
             finalAttachedPdfOut = rawPdfVal && rawPdfVal !== '-' ? safeSheetCellValue(sanitizeInput(formatDriveUrl(rawPdfVal)), 10000) : '-';
             matUpdates['AttachedPdfUrl'] = finalAttachedPdfOut;
           }
+          var finalPdfDownloadableOut = '';
+          if (payload.pdfDownloadable !== undefined || payload.PdfDownloadable !== undefined) {
+            var rawPdfDlVal = payload.pdfDownloadable !== undefined ? payload.pdfDownloadable : payload.PdfDownloadable;
+            var dlNorm = String(rawPdfDlVal === true ? 'yes' : (rawPdfDlVal || 'no')).trim().toLowerCase();
+            finalPdfDownloadableOut = (dlNorm === 'yes' || dlNorm === 'true' || dlNorm === '1') ? 'Yes' : 'No';
+            matUpdates['PdfDownloadable'] = finalPdfDownloadableOut;
+          }
 
           setRowNamedColumns(sheet, 'MATERIALS', rowIndex, matUpdates);
         }
@@ -6523,6 +6539,7 @@ function handleUpdateMaterial(payload) {
           thumbnailUrl: finalThumbOut || payload.thumbnailUrl,
           logoUrl: finalLogoOut || payload.logoUrl,
           attachedPdfUrl: finalAttachedPdfOut || payload.attachedPdfUrl || '',
+          pdfDownloadable: finalPdfDownloadableOut || (String(readRowCol('PdfDownloadable') || '').toLowerCase() === 'yes' ? 'Yes' : 'No'),
           message: 'Material updated successfully.'
         };
       }
@@ -7398,8 +7415,7 @@ function handleAdminUpdateUserDetails(payload) {
     Name: newName,
     Email: newEmail,
     Mobile: newMobile,
-    Role: targetRole,
-    VisiblePassword: '-'
+    Role: targetRole
   }, prefs);
 
   invalidateSheetCache('USERS');
@@ -7429,7 +7445,6 @@ function handleAdminUpdateUserDetails(payload) {
       Email: newEmail,
       Mobile: newMobile,
       Password: '',
-      VisiblePassword: '',
       ParentName: String(prefs.parentName || '').trim() || newName,
       ParentMobile: String(prefs.parentMobile || '').trim() || newMobile,
       ParentEmail: String(prefs.parentEmail || '').trim() || newEmail,
@@ -8102,6 +8117,7 @@ function handleSaveTestHistory(payload) {
   }
 
   var extraHistMeta = {
+    materialId: String(payload.materialId || payload.MaterialID || '').trim(),
     userTimeGrossSpeed: payload.userTimeGrossSpeed !== undefined ? payload.userTimeGrossSpeed : (payload.grossSpeed || 0),
     userTimeNetSpeed: payload.userTimeNetSpeed !== undefined ? payload.userTimeNetSpeed : (payload.netSpeed || 0),
     ruleKey: String(payload.ruleKey || payload.evalRuleKey || '').trim(),
@@ -9059,7 +9075,10 @@ function handleResolveOutlineRequest(payload) {
         'PublishAt': '-',
         'ExpireAt': '-',
         'AutoDeleteDays': '-',
-        'AdditionalNotes': 'Answered by ' + resolverName
+        'AutoDeleteAt': '-',
+        'AdditionalNotes': 'Answered by ' + resolverName,
+        'AttachedPdfUrl': '-',
+        'PdfDownloadable': 'No'
       };
       var matRow = [];
       for (var mh = 0; mh < matHeaders.length; mh++) {
@@ -9834,7 +9853,6 @@ function handleVerifyMfaOtp(payload) {
             Email: pending.email,
             Mobile: pending.mobile,
             Password: storedHash,
-            VisiblePassword: '-',
             Role: pending.role,
             Status: pending.status,
             SessionToken: '-',
@@ -10472,11 +10490,15 @@ function writeInstituteBatchesTabular_(batchesArr, valMap, metaMap) {
     var vDate = (vMap[bName] !== undefined && vMap[bName] !== null) ? String(vMap[bName]).trim() : String(meta.validityDate || '').trim();
     var rawSt = String(meta.enrollmentStatus || meta.status || 'Open').trim().toLowerCase();
     var normSt = (bName.toLowerCase() !== 'rp-trail' && (rawSt === 'closed' || rawSt === 'enrollment_closed')) ? 'Closed' : 'Open';
+    var acDate = bName.toLowerCase() === 'rp-trail'
+      ? ''
+      : normalizeSheetDateYmd_(meta.admissionCloseDate || meta.AdmissionCloseDate || '');
     tabRows.push({
       'BatchName': bName,
       'CreatedAt': String(meta.createdAt || todayIso),
       'ValidityDate': vDate || '-',
       'Status': normSt,
+      'AdmissionCloseDate': (acDate && acDate !== '-') ? acDate : '-',
       'UpdatedAt': nowIso
     });
   }
@@ -11464,28 +11486,54 @@ function handleSaveScheduledLiveTests(payload) {
 }
 
 function handleSaveInstituteBatches(payload) {
-  var batches = Array.isArray(payload.batches) ? payload.batches : [];
+  payload = payload || {};
+  var rawBatches = Array.isArray(payload.batches) ? payload.batches : [];
+  var batches = [];
+  var seenBatchCi = {};
+  for (var bi = 0; bi < rawBatches.length; bi++) {
+    var cleanB = sanitizeInput(String(rawBatches[bi] || '').trim());
+    var lowB = cleanB.toLowerCase();
+    if (!cleanB || cleanB === '-' || lowB === 'all' || lowB === 'all_batches' || lowB === 'general batch' || lowB === 'free tier' || seenBatchCi[lowB]) continue;
+    seenBatchCi[lowB] = true;
+    batches.push(cleanB);
+  }
   var existingSettings = getSheetData('SETTINGS');
   var valMap = (payload.batchValidityMap && typeof payload.batchValidityMap === 'object')
     ? payload.batchValidityMap
     : parseBatchValidityMapSettings(existingSettings);
+  var acMap = (payload.batchAdmissionCloseMap && typeof payload.batchAdmissionCloseMap === 'object')
+    ? payload.batchAdmissionCloseMap
+    : {};
   var metaMap = parseInstituteBatchesMetaSettings(existingSettings);
   var todayIso = Utilities.formatDate(new Date(), DbConnectionManager.getTimeZone(), 'yyyy-MM-dd');
   for (var i = 0; i < batches.length; i++) {
-    var bName = String(batches[i] || '').trim();
-    if (!bName) continue;
+    var bName = batches[i];
+    if (valMap[bName] !== undefined) {
+      var normValYmd = normalizeSheetDateYmd_(valMap[bName]);
+      valMap[bName] = (normValYmd && normValYmd !== '-') ? normValYmd : '';
+    }
+    var incAc = acMap[bName] !== undefined ? normalizeSheetDateYmd_(acMap[bName]) : undefined;
     if (!metaMap[bName]) {
-      metaMap[bName] = { name: bName, createdAt: todayIso, validityDate: valMap[bName] || '' };
-    } else if (valMap[bName] !== undefined) {
-      metaMap[bName].validityDate = valMap[bName];
+      metaMap[bName] = {
+        name: bName,
+        createdAt: todayIso,
+        validityDate: valMap[bName] || '',
+        status: 'Open',
+        enrollmentStatus: 'Open',
+        admissionCloseDate: (incAc && incAc !== '-') ? incAc : ''
+      };
+    } else {
+      if (valMap[bName] !== undefined) metaMap[bName].validityDate = valMap[bName];
+      if (incAc !== undefined) metaMap[bName].admissionCloseDate = (incAc && incAc !== '-') ? incAc : '';
     }
   }
   writeInstituteBatchesTabular_(batches, valMap, metaMap);
+  var freshSettings = getSheetData('SETTINGS');
   return {
     success: true,
     instituteBatches: batches,
     batchValidityMap: valMap,
-    batchMetaMap: metaMap,
+    batchMetaMap: parseInstituteBatchesMetaSettings(freshSettings),
     message: 'Institute batches & validity schedules saved successfully.'
   };
 }
@@ -11496,6 +11544,9 @@ function handleRenameInstituteBatch(payload) {
   var newName = sanitizeInput(String(payload.newBatchName || payload.newName || oldName).trim());
   var hasValidityParam = payload.validityDate !== undefined;
   var newValidityDate = hasValidityParam ? String(payload.validityDate || '').trim() : '';
+  var hasAdmissionCloseParam = payload.admissionCloseDate !== undefined;
+  var newAdmissionCloseDate = hasAdmissionCloseParam ? normalizeSheetDateYmd_(payload.admissionCloseDate) : '';
+  if (newAdmissionCloseDate === '-') newAdmissionCloseDate = '';
   var rawReqStatus = payload.enrollmentStatus !== undefined ? payload.enrollmentStatus : payload.status;
   var hasStatusParam = rawReqStatus !== undefined && String(rawReqStatus || '').trim() !== '';
   var normReqStatus = hasStatusParam
@@ -11508,7 +11559,7 @@ function handleRenameInstituteBatch(payload) {
     return { success: false, message: 'The default RP-Trail Free Batch cannot be edited.' };
   }
   var isSameName = (oldName === newName);
-  if (isSameName && !hasValidityParam && !hasStatusParam) {
+  if (isSameName && !hasValidityParam && !hasStatusParam && !hasAdmissionCloseParam) {
     return { success: false, message: 'New batch name is identical to the current batch name.' };
   }
 
@@ -11550,39 +11601,50 @@ function handleRenameInstituteBatch(payload) {
     delete valMap[newName];
   }
 
+  var todayIso = Utilities.formatDate(new Date(), DbConnectionManager.getTimeZone(), 'yyyy-MM-dd');
   var prevMeta = metaMap[oldName] || metaMap[newName] || {};
+  var prevAcDate = normalizeSheetDateYmd_(prevMeta.admissionCloseDate || '');
+  if (prevAcDate === '-') prevAcDate = '';
   var resolvedEnrollmentStatus = hasStatusParam
     ? normReqStatus
     : ((String(prevMeta.enrollmentStatus || prevMeta.status || 'Open').toLowerCase() === 'closed') ? 'Closed' : 'Open');
+  var resolvedAdmissionCloseDate = hasAdmissionCloseParam ? newAdmissionCloseDate : prevAcDate;
+  if (hasStatusParam && normReqStatus === 'Open' && resolvedAdmissionCloseDate && todayIso > resolvedAdmissionCloseDate && (!hasAdmissionCloseParam || resolvedAdmissionCloseDate === prevAcDate)) {
+    resolvedAdmissionCloseDate = '';
+  }
   if (!isSameName && metaMap[oldName]) delete metaMap[oldName];
   metaMap[newName] = {
     name: newName,
-    createdAt: prevMeta.createdAt || Utilities.formatDate(new Date(), DbConnectionManager.getTimeZone(), 'yyyy-MM-dd'),
+    createdAt: prevMeta.createdAt || todayIso,
     validityDate: resolvedValidity || '',
     status: resolvedEnrollmentStatus,
-    enrollmentStatus: resolvedEnrollmentStatus
+    enrollmentStatus: resolvedEnrollmentStatus,
+    admissionCloseDate: resolvedAdmissionCloseDate
   };
   writeInstituteBatchesTabular_(nextBatches, valMap, metaMap);
+  var freshSettings = getSheetData('SETTINGS');
+  var freshMetaMap = parseInstituteBatchesMetaSettings(freshSettings);
 
   if (isSameName) {
     handleLogActivity({
       userId: payload._verifiedUserId || payload.actorId || 'ADMIN',
       userName: payload.actorName || 'Admin/Superadmin',
       activityType: hasStatusParam ? 'BATCH_ENROLLMENT_UPDATED' : 'BATCH_VALIDITY_UPDATED',
-      details: 'Updated batch "' + newName + '" -> Validity: ' + (resolvedValidity || 'No Expiry') + ', Enrollment: ' + resolvedEnrollmentStatus
+      details: 'Updated batch "' + newName + '" -> Validity: ' + (resolvedValidity || 'No Expiry') + ', Admission Close Date: ' + (resolvedAdmissionCloseDate || 'None') + ', Enrollment: ' + resolvedEnrollmentStatus
     });
     return {
       success: true,
       oldBatchName: oldName,
       newBatchName: newName,
       validityDate: resolvedValidity,
+      admissionCloseDate: resolvedAdmissionCloseDate,
       enrollmentStatus: resolvedEnrollmentStatus,
       instituteBatches: nextBatches,
       batchValidityMap: valMap,
-      batchMetaMap: metaMap,
+      batchMetaMap: freshMetaMap,
       updatedUsers: 0,
       updatedMaterials: 0,
-      message: 'Batch "' + newName + '" saved (Enrollment: ' + resolvedEnrollmentStatus + ', Validity: ' + (resolvedValidity || 'No Expiry') + ').'
+      message: 'Batch "' + newName + '" saved (Enrollment: ' + resolvedEnrollmentStatus + (resolvedAdmissionCloseDate ? (', Adm Closes: ' + resolvedAdmissionCloseDate) : '') + ', Validity: ' + (resolvedValidity || 'No Expiry') + ').'
     };
   }
 
@@ -11653,10 +11715,11 @@ function handleRenameInstituteBatch(payload) {
     success: true,
     oldBatchName: oldName,
     newBatchName: newName,
+    admissionCloseDate: resolvedAdmissionCloseDate,
     enrollmentStatus: resolvedEnrollmentStatus,
     instituteBatches: nextBatches,
     batchValidityMap: valMap,
-    batchMetaMap: metaMap,
+    batchMetaMap: freshMetaMap,
     updatedUsers: updatedUsers,
     updatedMaterials: updatedMaterials,
     message: 'Batch "' + oldName + '" renamed to "' + newName + '" (' + updatedUsers + ' student(s) & ' + updatedMaterials + ' material(s) updated).'
@@ -11687,39 +11750,56 @@ function handleToggleBatchEnrollment(payload) {
   if (batches.indexOf(matchedKey) === -1) {
     batches.push(matchedKey);
   }
+  var todayIsoToggle = Utilities.formatDate(new Date(), DbConnectionManager.getTimeZone(), 'yyyy-MM-dd');
   var prevMeta = metaMap[matchedKey] || {};
   var prevStatus = String(prevMeta.enrollmentStatus || prevMeta.status || 'Open').trim().toLowerCase();
+  var prevAcDate = normalizeSheetDateYmd_(prevMeta.admissionCloseDate || '');
+  if (prevAcDate === '-') prevAcDate = '';
+  var prevDateClosed = Boolean(prevAcDate && todayIsoToggle > prevAcDate);
+  var prevEffClosed = (prevStatus === 'closed' || prevStatus === 'enrollment_closed' || prevDateClosed);
+
   var reqRaw = String(payload.enrollmentStatus !== undefined ? payload.enrollmentStatus : (payload.status !== undefined ? payload.status : '')).trim().toLowerCase();
   var nextStatus = reqRaw
     ? ((reqRaw === 'closed' || reqRaw === 'enrollment_closed') ? 'Closed' : 'Open')
-    : ((prevStatus === 'closed' || prevStatus === 'enrollment_closed') ? 'Open' : 'Closed');
+    : (prevEffClosed ? 'Open' : 'Closed');
+
+  var nextAcDate = payload.admissionCloseDate !== undefined
+    ? normalizeSheetDateYmd_(payload.admissionCloseDate)
+    : prevAcDate;
+  if (nextAcDate === '-') nextAcDate = '';
+  if (nextStatus === 'Open' && nextAcDate && todayIsoToggle > nextAcDate) {
+    nextAcDate = '';
+  }
 
   metaMap[matchedKey] = {
     name: matchedKey,
-    createdAt: prevMeta.createdAt || Utilities.formatDate(new Date(), DbConnectionManager.getTimeZone(), 'yyyy-MM-dd'),
+    createdAt: prevMeta.createdAt || todayIsoToggle,
     validityDate: (valMap[matchedKey] !== undefined ? valMap[matchedKey] : prevMeta.validityDate) || '',
     status: nextStatus,
-    enrollmentStatus: nextStatus
+    enrollmentStatus: nextStatus,
+    admissionCloseDate: nextAcDate
   };
   writeInstituteBatchesTabular_(batches, valMap, metaMap);
+  var freshToggleMetaMap = parseInstituteBatchesMetaSettings(getSheetData('SETTINGS'));
 
   handleLogActivity({
     userId: payload._verifiedUserId || payload.actorId || 'ADMIN',
     userName: payload.actorName || 'Admin/Superadmin',
     activityType: 'BATCH_ENROLLMENT_TOGGLED',
-    details: 'Set enrollment for batch "' + matchedKey + '" to ' + nextStatus.toUpperCase()
+    details: 'Set admission for batch "' + matchedKey + '" to ' + nextStatus.toUpperCase() + (nextAcDate ? (' (Close Date: ' + nextAcDate + ')') : '')
   });
 
   return {
     success: true,
     batchName: matchedKey,
     enrollmentStatus: nextStatus,
+    admissionCloseDate: nextAcDate,
     instituteBatches: batches,
     batchValidityMap: valMap,
-    batchMetaMap: metaMap,
+    batchMetaMap: freshToggleMetaMap,
     message: nextStatus === 'Closed'
-      ? ('Enrollment for "' + matchedKey + '" is now CLOSED to new students.')
-      : ('Enrollment for "' + matchedKey + '" is now OPEN!')
+      ? ('Admission for "' + matchedKey + '" is now CLOSED to new students.')
+      : ('Admission for "' + matchedKey + '" is now OPEN!')
   };
 }
 
@@ -13626,7 +13706,6 @@ function handleBulkOnboardStudentsCsv(payload) {
       Email: email,
       Mobile: mobile || '-',
       Password: hashPasswordWithSalt(password),
-      VisiblePassword: '-',
       Role: 'user',
       Status: 'active',
       SessionToken: '-',
@@ -16079,7 +16158,7 @@ function writeFeeConfigTabular_(cfg) {
     for (var bi = 0; bi < bpList.length; bi++) {
       var bp = bpList[bi] || {};
       var bpModsStr = Array.isArray(bp.allowedModules)
-        ? (bp.allowedModules.length > 0 && bp.allowedModules.length < 7 ? bp.allowedModules.join(', ') : 'ALL')
+        ? (bp.allowedModules.indexOf('none') !== -1 ? 'NONE' : (bp.allowedModules.length > 0 && bp.allowedModules.length < 7 ? bp.allowedModules.join(', ') : 'ALL'))
         : (String(bp.allowedModules || '').trim() || 'ALL');
       planRows.push({
         'PlanID': String(bp.id || ('bp-' + bName.replace(/[^a-zA-Z0-9]/g, '') + '-' + (bi + 1))),
@@ -16110,8 +16189,8 @@ function writeFeeConfigTabular_(cfg) {
       : [{ id: 'mo-' + (mi + 1) + '-1', cycle: inferFeeBillingCycleLabel('', 'Annual', mp.validityDays || 365), label: 'Standard', amount: mp.amount || 0, validityDays: mp.validityDays || 365, note: '', allowInstallments: false, installmentCount: 2, firstInstallmentPercent: 50 }];
     var mBatchesStr = Array.isArray(mp.includedBatches) ? mp.includedBatches.join(', ') : String(mp.includedBatches || '');
     var mModulesStr = Array.isArray(mp.allowedModules)
-      ? mp.allowedModules.join(', ')
-      : String(mp.allowedModules || 'ALL');
+      ? (mp.allowedModules.indexOf('none') !== -1 ? 'NONE' : (mp.allowedModules.length > 0 && mp.allowedModules.length < 7 ? mp.allowedModules.join(', ') : 'ALL'))
+      : (String(mp.allowedModules || '').trim() || 'ALL');
     for (var oi = 0; oi < mOpts.length; oi++) {
       var opt = mOpts[oi] || {};
       planRows.push({
@@ -16218,7 +16297,9 @@ function parseFeeConfigSettings(settings) {
         var rawBpMods = cleanVal(r.AllowedModules, 'ALL');
         var parsedBpMods = rawBpMods.toUpperCase() === 'ALL'
           ? []
-          : rawBpMods.split(/[,;|]+/).map(function(x) { return x.trim().toLowerCase(); }).filter(Boolean);
+          : (rawBpMods.toUpperCase() === 'NONE'
+              ? ['none']
+              : rawBpMods.split(/[,;|]+/).map(function(x) { return x.trim().toLowerCase(); }).filter(Boolean));
         var bpItem = {
           id: cleanVal(r.OptionID, cleanVal(r.PlanID, 'bp-' + (pr + 1))),
           cycle: cleanVal(r.Cycle, inferFeeBillingCycleLabel('', cleanVal(r.OptionLabel, 'Standard Plan'), bDays)),
@@ -16251,7 +16332,9 @@ function parseFeeConfigSettings(settings) {
           var rawMods = cleanVal(r.AllowedModules, 'ALL');
           var parsedMods = rawMods.toUpperCase() === 'ALL'
             ? []
-            : rawMods.split(/[,;|]+/).map(function(x) { return x.trim().toLowerCase(); }).filter(Boolean);
+            : (rawMods.toUpperCase() === 'NONE'
+                ? ['none']
+                : rawMods.split(/[,;|]+/).map(function(x) { return x.trim().toLowerCase(); }).filter(Boolean));
           memById[pid] = {
             id: pid,
             name: nameKey,
@@ -16556,8 +16639,14 @@ function handleSaveFeeConfig(payload) {
           ? pl.allowedModules.map(function(x) { return sanitizeInput(String(x || '').trim().toLowerCase()); }).filter(Boolean)
           : (String(pl.allowedModules || '').trim().toUpperCase() === 'ALL'
               ? []
-              : String(pl.allowedModules || '').split(/[,;|]+/).map(function(x) { return sanitizeInput(x.trim().toLowerCase()); }).filter(Boolean));
-        if (pMods.length >= 7) pMods = [];
+              : (String(pl.allowedModules || '').trim().toUpperCase() === 'NONE'
+                  ? ['none']
+                  : String(pl.allowedModules || '').split(/[,;|]+/).map(function(x) { return sanitizeInput(x.trim().toLowerCase()); }).filter(Boolean)));
+        if (pMods.indexOf('none') !== -1) {
+          pMods = ['none'];
+        } else if (pMods.length >= 7) {
+          pMods = [];
+        }
         cleanArr.push({
           id: sanitizeInput(String(pl.id || ('bp-' + Date.now() + '-' + p))),
           cycle: pCycle,
@@ -16623,7 +16712,14 @@ function handleSaveFeeConfig(payload) {
         ? mp.allowedModules.map(function(x) { return sanitizeInput(String(x || '').trim().toLowerCase()); }).filter(Boolean)
         : (String(mp.allowedModules || '').trim().toUpperCase() === 'ALL'
             ? []
-            : String(mp.allowedModules || '').split(/[,;|]+/).map(function(x) { return sanitizeInput(x.trim().toLowerCase()); }).filter(Boolean));
+            : (String(mp.allowedModules || '').trim().toUpperCase() === 'NONE'
+                ? ['none']
+                : String(mp.allowedModules || '').split(/[,;|]+/).map(function(x) { return sanitizeInput(x.trim().toLowerCase()); }).filter(Boolean)));
+      if (mModules.indexOf('none') !== -1) {
+        mModules = ['none'];
+      } else if (mModules.length >= 7) {
+        mModules = [];
+      }
       var cleanOpts = normalizeMemberBillingOptionsServer(mp, m + 1);
       cleanMemberPlans.push({
         id: sanitizeInput(String(mp.id || ('mp-' + Date.now() + '-' + m))),
@@ -16775,7 +16871,12 @@ function handleSubmitStudentFeePayment(payload) {
         }
       }
     }
-    var isBatchClosedServer = Boolean(closedMetaEntry && String(closedMetaEntry.enrollmentStatus || closedMetaEntry.status || 'Open').toLowerCase() === 'closed');
+    var todayFeeIso = Utilities.formatDate(new Date(), DbConnectionManager.getTimeZone(), 'yyyy-MM-dd');
+    var entryManualClosed = Boolean(closedMetaEntry && String(closedMetaEntry.enrollmentStatus || closedMetaEntry.status || 'Open').toLowerCase() === 'closed');
+    var entryCloseDate = closedMetaEntry ? normalizeSheetDateYmd_(closedMetaEntry.admissionCloseDate || '') : '';
+    if (entryCloseDate === '-') entryCloseDate = '';
+    var entryDateClosed = Boolean(!entryManualClosed && entryCloseDate && todayFeeIso > entryCloseDate);
+    var isBatchClosedServer = entryManualClosed || entryDateClosed;
     if (isBatchClosedServer) {
       var isBalancePayment = false;
       var preLedgerCheck = getSheetData('FEE_LEDGER');
@@ -16793,7 +16894,9 @@ function handleSubmitStudentFeePayment(payload) {
         return {
           success: false,
           enrollmentClosed: true,
-          message: 'Enrollment for batch "' + targetBatch + '" is currently closed by Admin.'
+          message: entryDateClosed
+            ? ('Admissions for batch "' + targetBatch + '" closed after ' + entryCloseDate + '.')
+            : ('Admission for batch "' + targetBatch + '" is currently closed manually by Admin.')
         };
       }
     }
@@ -17023,9 +17126,17 @@ var RP_ALL_SPECIAL_COURSE_MODULES = ['audio', 'pitman', 'words', 'typingtest', '
 var RP_BASE_HELPER_TABS = ['dashboard', 'profile', 'buy-plans', 'livetests', 'test', 'batch-leaderboard', 'batchhub', 'attendance-matrix', 'planner-goals', 'feedback'];
 
 function mergeUserSpecialCoursesServer_(existingTabsRaw, incomingModules, hadExistingPaidAccess) {
-  var normIn = Array.isArray(incomingModules)
-    ? incomingModules.map(function(x) { return String(x || '').trim().toLowerCase(); }).filter(function(x) { return RP_ALL_SPECIAL_COURSE_MODULES.indexOf(x) !== -1; })
-    : [];
+  var rawIn = Array.isArray(incomingModules) ? incomingModules : [];
+  var hasExplicitNone = rawIn.some(function(x) { return String(x || '').trim().toLowerCase() === 'none'; });
+  var normIn = rawIn.map(function(x) { return String(x || '').trim().toLowerCase(); }).filter(function(x) { return RP_ALL_SPECIAL_COURSE_MODULES.indexOf(x) !== -1; });
+  if (hasExplicitNone && !normIn.length) {
+    var exNoneStr = String(existingTabsRaw || '').trim();
+    var exNoneUpper = exNoneStr.toUpperCase();
+    if (!exNoneStr || exNoneStr === '-' || exNoneUpper === 'ALL' || exNoneStr === '*') {
+      return hadExistingPaidAccess ? 'ALL' : RP_BASE_HELPER_TABS.join(',');
+    }
+    return exNoneStr;
+  }
   if (!normIn.length || normIn.length >= RP_ALL_SPECIAL_COURSE_MODULES.length) {
     return 'ALL';
   }
@@ -17404,6 +17515,7 @@ function handleUpdateMemberAccessScope(payload) {
 function handleGetStreamRecord(payload) {
   payload = payload || {};
   var collection = String(payload.collection || 'materials').toLowerCase().trim();
+  var targetId = String(payload.id || payload.materialId || '').trim();
   var offset = Math.max(0, parseInt(payload.offset || 0, 10) || 0);
   var role = String(payload._verifiedRole || 'guest').toLowerCase().trim();
   var uid = String(payload._verifiedUserId || payload.userId || '').trim();
@@ -17419,10 +17531,29 @@ function handleGetStreamRecord(payload) {
   if (collection === 'materials') {
     var streamCallerCtx = resolveCallerContextForMaterials_(payload);
     var type = String(payload.type || '').toLowerCase().trim();
-    var includeScheduled = Boolean(payload.includeScheduled && isAdmin);
+    var includeScheduled = Boolean((payload.includeScheduled || targetId) && isAdmin);
     var allMats = hydrateCbtMaterialsWithQuestions_(getSheetData('MATERIALS'));
     if (!includeScheduled) {
       allMats = allMats.filter(isMaterialWithinScheduleWindow);
+    }
+    if (targetId) {
+      var foundMat = null;
+      for (var fi = 0; fi < allMats.length; fi++) {
+        if (String(allMats[fi].ID || allMats[fi].id || '').trim() === targetId) {
+          foundMat = redactLockedMaterialForCaller_(allMats[fi], streamCallerCtx);
+          break;
+        }
+      }
+      return {
+        success: Boolean(foundMat),
+        collection: collection,
+        record: foundMat,
+        item: foundMat,
+        items: foundMat ? [foundMat] : [],
+        totalCount: foundMat ? 1 : 0,
+        hasMore: false,
+        message: foundMat ? 'Record loaded.' : 'Material record not found.'
+      };
     }
     list = (!type || type === 'all') ? allMats : allMats.filter(function(m) { return isTypeMatch(m.Type, type); });
     list = list.map(function(m) { return redactLockedMaterialForCaller_(m, streamCallerCtx); });
@@ -17455,7 +17586,6 @@ function handleGetStreamRecord(payload) {
       }
       var prefs = readUserSettingsFromRow(u, false);
       safeU.Password = '';
-      safeU.VisiblePassword = '';
       safeU.PasswordStatus = 'Your Preferred Password';
       safeU.Batch = normalizeUserBatchesWithFreeTier(safeU.Batch || 'RP-Trail');
       safeU.Role = isPrimarySuperadminEmail(safeU.Email) ? 'superadmin' : String(safeU.Role || 'user').toLowerCase().trim();
@@ -17486,6 +17616,25 @@ function handleGetStreamRecord(payload) {
       return { ID: a.ID, Type: 'announcement', Title: a.Title, Subtab: '-', ContentOrUrl: a.Content || '-', AccessLevel: 'public' };
     });
     list = mats.concat(hws).concat(anns);
+    if (targetId) {
+      var matchedAdm = null;
+      for (var ai = 0; ai < list.length; ai++) {
+        if (String(list[ai].ID || list[ai].id || '').trim() === targetId) {
+          matchedAdm = list[ai];
+          break;
+        }
+      }
+      return {
+        success: Boolean(matchedAdm),
+        collection: collection,
+        record: matchedAdm,
+        item: matchedAdm,
+        items: matchedAdm ? [matchedAdm] : [],
+        totalCount: matchedAdm ? 1 : 0,
+        hasMore: false,
+        message: matchedAdm ? 'Record loaded.' : 'Record not found.'
+      };
+    }
   } else {
     return { success: false, message: 'Unknown stream collection: ' + collection };
   }
@@ -17505,6 +17654,7 @@ function handleGetStreamRecord(payload) {
     total: totalCount,
     items: items,
     item: items.length > 0 ? items[0] : null,
+    record: items.length > 0 ? items[0] : null,
     hasMore: hasMore,
     meta: meta
   };
@@ -17920,7 +18070,7 @@ function migrateLegacyJsonToTabularSheetsOnce_(forceRun) {
     } catch (e12) {}
   }
 
-  // 13. Backfill USERS.VisiblePassword & USERS.DailyGoalTarget from existing data
+  // 13. Backfill USERS.DailyGoalTarget from existing data
   try {
     var userSheet = DbConnectionManager.getSheet('USERS');
     if (userSheet) {
@@ -17941,11 +18091,6 @@ function migrateLegacyJsonToTabularSheetsOnce_(forceRun) {
         var uid = String(u.UserID || '').trim();
         if (!uid) continue;
         var patch = {};
-        var curVis = String(u.VisiblePassword || '').trim();
-        if (curVis && curVis !== '-') {
-          // Scrub legacy plaintext passwords from VisiblePassword column
-          patch['VisiblePassword'] = '-';
-        }
         var curGoal = parseInt(u.DailyGoalTarget || 0, 10);
         if ((isNaN(curGoal) || curGoal < 50) && latestGoalByUid[uid]) {
           patch['DailyGoalTarget'] = latestGoalByUid[uid];

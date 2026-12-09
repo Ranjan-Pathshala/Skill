@@ -22,7 +22,7 @@
                     </button>
                 </div>
             </div>
-            <div style="padding: 18px 22px; display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 18px; overflow-y: auto; flex: 1;">
+            <div style="padding: 18px 22px; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 290px), 1fr)); gap: 18px; overflow-y: auto; flex: 1;">
                 <!-- Left Column: Search Weak Words List -->
                 <div style="display: flex; flex-direction: column; gap: 10px;">
                     <div style="display: flex; gap: 8px; align-items: center;">
@@ -81,7 +81,7 @@
                     </div>
                     <span id="voice-readback-status-pill" style="font-size: 12px; font-weight: 800; color: var(--primary);">🎙️ Microphone Ready (en-IN / en-US)</span>
                 </div>
-                <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(290px, 1fr)); gap: 14px;">
+                <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr)); gap: 14px;">
                     <div>
                         <label style="font-size: 11.5px; font-weight: 800; text-transform: uppercase; color: var(--secondary); display: block; margin-bottom: 6px;">1. Master Reference Passage</label>
                         <textarea id="voice-readback-master-text" rows="6" class="form-control" style="margin: 0; font-size: 13px; line-height: 1.6;" placeholder="Master passage auto-loaded from active test (or click 'Load Latest Passage' / paste any reference passage here)..."></textarea>
@@ -170,7 +170,7 @@
     </div>
 
     <!-- 5. Interactive Shorthand Outline Hover Dictionary Floating Tooltip -->
-    <div id="shorthand-outline-hover-tooltip" class="hidden" style="display: none; position: fixed; z-index: 10000; width: 290px; background: var(--surface); border: 2px solid var(--primary); border-radius: 14px; padding: 12px; box-shadow: 0 18px 38px rgba(15,23,42,0.32); pointer-events: none;">
+    <div id="shorthand-outline-hover-tooltip" class="hidden" style="display: none; position: fixed; z-index: 10000; width: min(290px, calc(100vw - 24px)); background: var(--surface); border: 2px solid var(--primary); border-radius: 14px; padding: 12px; box-shadow: 0 18px 38px rgba(15,23,42,0.32); pointer-events: none;">
         <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px;">
             <strong id="shorthand-tip-word" style="font-size: 13px; color: var(--primary);">Word</strong>
             <span id="shorthand-tip-system" style="font-size: 10px; font-weight: 800; padding: 2px 7px; border-radius: 999px; background: rgba(37,99,235,0.12); color: var(--primary);">Pitman 2000</span>

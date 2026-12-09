@@ -407,25 +407,25 @@ export function renderCbtTestCatalog() {
         <div class="card" style="display: flex; flex-direction: column; justify-content: space-between; gap: 6px; border-top: 3px solid #0284c7; overflow: hidden;">
           <div>
             <div class="rp-thumb-frame" style="${cbtPerms.canView ? '' : 'cursor:pointer; position:relative;'}" ${cbtPerms.canView ? '' : `onclick="showToast('Access Denied: Restricted to ${safeCbtRoleJs}')"`}>
-              <img src="${resolvedThumb}" class="card-thumb" style="${cbtPerms.canView ? '' : 'filter:blur(6px); opacity:0.65;'}" alt="${safeCbtTitleHtml}" loading="lazy" onerror="this.onerror=null;this.src='${DEFAULT_LOGO_URL}';">
+              <img src="${escapeHtml(rpSanitizeUrl(resolvedThumb) || DEFAULT_LOGO_URL)}" class="card-thumb" style="${cbtPerms.canView ? '' : 'filter:blur(6px); opacity:0.65;'}" alt="${safeCbtTitleHtml}" loading="lazy" onerror="this.onerror=null;this.src='${DEFAULT_LOGO_URL}';">
               ${cbtPerms.canView ? '' : `<div style="position:absolute; inset:0; display:flex; align-items:center; justify-content:center; background:rgba(15,23,42,0.38);"><span style="color:#fff; font-weight:700; font-size:10.5px; background:rgba(220,38,38,0.92); padding:3px 8px; border-radius:6px;"><i class="fa-solid fa-lock"></i> ${safeCbtRoleHtml}</span></div>`}
               <span style="position: absolute; top: 4px; left: 4px; background: rgba(15,23,42,0.85); color: #38bdf8; border: 1px solid rgba(56,189,248,0.4); padding: 2px 7px; border-radius: 999px; font-size: 9.5px; font-weight: 800;">
                 🖥️ ${safeCbtCatHtml}
               </span>
               <span style="position: absolute; bottom: 4px; right: 4px; background: rgba(15,23,42,0.85); color: #fff; padding: 2px 6px; border-radius: 6px; font-size: 9.5px; font-weight: 800;">
-                ${mcqBadgeStr}
+                ${escapeHtml(mcqBadgeStr)}
               </span>
             </div>
             <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 4px; flex-wrap: wrap; gap: 3px;">
               ${cbtPerms.targetBatch ? `<span style="background: rgba(2,132,199,0.12); color: #0284c7; padding: 2px 7px; border-radius: 10px; font-size: 10px; font-weight: 800;">${safeCbtBatchHtml}</span>` : '<span></span>'}
               <span style="font-size: 10px; color: ${hasRule ? '#16a34a' : '#dc2626'}; font-weight: 800;">
-                ${hasRule ? `+${t.positiveMarks} / -${t.negativeMarks} • Pass: ${t.passingMarks}` : '⚠️ No CBT Evaluation Rule'}
+                ${hasRule ? `+${escapeHtml(t.positiveMarks)} / -${escapeHtml(t.negativeMarks)} • Pass: ${escapeHtml(t.passingMarks)}` : '⚠️ No CBT Evaluation Rule'}
               </span>
             </div>
             <h4 style="margin: 0 0 4px 0; font-size: 13px; line-height: 1.32; font-weight: 800; color: var(--secondary); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;">${safeCbtTitleHtml}</h4>
             <div style="display: flex; gap: 8px; font-size: 10.5px; color: var(--text-muted); font-weight: 600; flex-wrap: wrap;">
-              <span><i class="fa-solid fa-list-ol"></i> ${mcqMetaStr}</span>
-              <span style="color: var(--primary); font-weight: 800;">${timerBadge}</span>
+              <span><i class="fa-solid fa-list-ol"></i> ${escapeHtml(mcqMetaStr)}</span>
+              <span style="color: var(--primary); font-weight: 800;">${escapeHtml(timerBadge)}</span>
               <span><i class="fa-solid fa-language"></i> EN ⇄ HI</span>
             </div>
             ${windowBanner}
@@ -857,7 +857,7 @@ export async function startCbtMockTest(testId, overrideLiveMinutes = null, _skip
         return;
       }
       if (!activeLiveObj && typeof window.canUserStartOrReattemptTest === 'function') {
-        if (!window.canUserStartOrReattemptTest({ materialId: found.ID || found.id, title: found.title || found.Title })) {
+        if (!window.canUserStartOrReattemptTest({ materialId: found.ID || found.id, title: found.title || found.Title, material: found, moduleType: 'cbttest' })) {
           return;
         }
       }
@@ -1790,9 +1790,12 @@ export function submitCbtExam() {
 
       const safeTestTitle = escapeHtml(portalState.activeCbtTest.title || 'CBT Mock Test');
       const cbtHistoryId = `CBT-${Date.now()}-${Math.floor(100 + Math.random() * 900)}`;
+      const cbtMatId = String(portalState.activeCbtTest.ID || portalState.activeCbtTest.id || '').trim();
       const cbtHistoryRecord = {
         historyId: cbtHistoryId,
         HistoryID: cbtHistoryId,
+        materialId: cbtMatId,
+        MaterialID: cbtMatId,
         userId: portalState.currentUser ? portalState.currentUser.userId : 'GUEST',
         userName: portalState.currentUser ? portalState.currentUser.name : 'Candidate',
         batch: portalState.currentUser ? (portalState.currentUser.batch || 'General') : 'General',
@@ -1836,7 +1839,7 @@ export function submitCbtExam() {
         status: isPassedCbt ? 'PASSED' : 'COMPLETED',
         Status: isPassedCbt ? 'PASSED' : 'COMPLETED',
         userTranscription: `Attempted: ${attempted}/${portalState.activeCbtTest.questions.length} | Correct: ${correct} (+${pos}) | Wrong: ${wrong} (-${neg}) | Unanswered: ${unattempted} | Net Score: ${netScore}/${maxMarks} (Passing: ${passingThreshold})`,
-        referenceText: portalState.activeCbtTest.questions.map((q, i) => `Q${i + 1}: ${q.qEn} [Correct Ans: ${q.optionsEn[q.correctIndex]}]`).join('\n'),
+        referenceText: portalState.activeCbtTest.questions.map((q, i) => `Q${i + 1}: ${q.qEn || q.qHi || q.q || ''} [Correct Ans: ${(q.optionsEn || q.optionsHi || q.options || [])[q.correctIndex] ?? ''}]`).join('\n'),
         cbtQuestionsReview: cbtQuestionsReview,
         cbtAnalytics: {
           sureCorrect,
@@ -1884,10 +1887,16 @@ export function submitCbtExam() {
               </div>
             </div>
           `;
+          if (typeof window.hideTestSubmissionProgressOverlay === 'function') {
+            window.hideTestSubmissionProgressOverlay();
+          }
           if (typeof window.openTestComparison === 'function') {
             setTimeout(() => window.openTestComparison(cbtHistoryRecord), 60);
           }
         }
+      }
+      if (typeof window.hideTestSubmissionProgressOverlay === 'function') {
+        window.hideTestSubmissionProgressOverlay();
       }
 
       if (typeof checkAndTriggerHighScoreNotification === 'function') {
@@ -1934,6 +1943,12 @@ export function submitCbtExam() {
   try { portalHooks.emit('afterCbtSubmit', ...arguments); } catch (_hk) {}
   } finally {
     window._rpCbtSubmitting = false;
+    if (typeof window.hideTestSubmissionProgressOverlay === 'function') {
+      window.hideTestSubmissionProgressOverlay();
+    }
+    if (typeof window.hideInstantPortalActionLoader === 'function') {
+      window.hideInstantPortalActionLoader();
+    }
   }
 }
 
@@ -2847,7 +2862,7 @@ window.renderCbtSavedMcqsNotebookList = function() {
         const currentTopic = filterEl?.value || 'ALL';
         if (filterEl) {
             filterEl.innerHTML = `<option value="ALL" style="color:#0f172a;">All Sub-Topics (${list.length})</option>` +
-                topics.map(t => `<option value="${t}" style="color:#0f172a;" ${t === currentTopic ? 'selected' : ''}>${t}</option>`).join('');
+                topics.map(t => `<option value="${escapeHtml(t)}" style="color:#0f172a;" ${t === currentTopic ? 'selected' : ''}>${escapeHtml(t)}</option>`).join('');
         }
         const selectedTopic = filterEl?.value || 'ALL';
         const filtered = list.filter(i => selectedTopic === 'ALL' || (i.subTopic || 'General') === selectedTopic);
@@ -2902,9 +2917,9 @@ window.renderCbtSavedMcqsNotebookList = function() {
                 <div class="srs-flashcard-item">
                     <div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 10px;">
                         <div style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap;">
-                            <span style="padding: 3px 10px; border-radius: 999px; background: rgba(79,70,229,0.14); color: var(--primary); font-size: 11px; font-weight: 800;"><i class="fa-solid fa-tag"></i> ${item.subTopic || 'General'}</span>
+                            <span style="padding: 3px 10px; border-radius: 999px; background: rgba(79,70,229,0.14); color: var(--primary); font-size: 11px; font-weight: 800;"><i class="fa-solid fa-tag"></i> ${escapeHtml(item.subTopic || 'General')}</span>
                             <span style="padding: 3px 10px; border-radius: 999px; background: rgba(245,158,11,0.16); color: #d97706; font-size: 11px; font-weight: 800;">⏱️ SRS Interval: ${srsDays}d</span>
-                            <span style="font-size: 11px; color: var(--text-muted); font-weight: 700;">${item.testTitle || 'CBT Notebook'} &bull; ${item.savedAt || 'Saved'}</span>
+                            <span style="font-size: 11px; color: var(--text-muted); font-weight: 700;">${escapeHtml(item.testTitle || 'CBT Notebook')} &bull; ${escapeHtml(item.savedAt || 'Saved')}</span>
                         </div>
                         <div style="display: flex; align-items: center; gap: 5px; flex-wrap: wrap;">
                             <span style="font-size: 10.5px; font-weight: 800; color: var(--text-muted); margin-right: 2px;">Next Review:</span>
@@ -2915,12 +2930,12 @@ window.renderCbtSavedMcqsNotebookList = function() {
                             ${!isFlashcardMode ? `<button type="button" onclick="removeBookmarkFromCbtNotebook(${idx})" style="padding: 3px 8px; border-radius: 6px; border: 1px solid rgba(225,29,72,0.3); background: rgba(225,29,72,0.1); color: #e11d48; font-size: 11px; font-weight: 800; cursor: pointer; margin-left: 4px;"><i class="fa-solid fa-trash-can"></i></button>` : ''}
                         </div>
                     </div>
-                    <div style="font-size: 14px; font-weight: 800; color: var(--secondary); margin-bottom: 10px; line-height: 1.5;">Q${idx + 1}. ${item.q || item.qEn}</div>
+                    <div style="font-size: 14px; font-weight: 800; color: var(--secondary); margin-bottom: 10px; line-height: 1.5;">Q${idx + 1}. ${escapeHtml(item.q || item.qEn || '')}</div>
                     ${opts.length > 0 && !isFlashcardMode ? `
-                        <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 8px; margin-bottom: 10px;">
+                        <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 210px), 1fr)); gap: 8px; margin-bottom: 10px;">
                             ${opts.map((o, oIdx) => `
                                 <div style="font-size: 12px; padding: 7px 11px; border-radius: 8px; border: 1px solid ${oIdx === ansIdx ? 'rgba(16,185,129,0.5)' : 'var(--border)'}; background: ${oIdx === ansIdx ? 'rgba(16,185,129,0.12)' : 'var(--background)'}; color: ${oIdx === ansIdx ? '#059669' : 'var(--text-main)'}; font-weight: ${oIdx === ansIdx ? '800' : '600'};">
-                                    ${String.fromCharCode(65 + oIdx)}. ${o}
+                                    ${String.fromCharCode(65 + oIdx)}. ${escapeHtml(o)}
                                 </div>
                             `).join('')}
                         </div>
@@ -2931,8 +2946,8 @@ window.renderCbtSavedMcqsNotebookList = function() {
                             <span style="font-size: 10.5px; color: var(--text-muted);">Toggle</span>
                         </summary>
                         <div style="margin-top: 8px; padding-top: 8px; border-top: 1px dashed var(--border); font-size: 12.5px;">
-                            <div style="color: #059669; font-weight: 900; margin-bottom: 4px;"><i class="fa-solid fa-circle-check"></i> Correct Answer: ${ansText}</div>
-                            ${item.explanation ? `<div style="color: var(--secondary); line-height: 1.55;"><strong>Shortcut Trick / Explanation:</strong> ${item.explanation}</div>` : ''}
+                            <div style="color: #059669; font-weight: 900; margin-bottom: 4px;"><i class="fa-solid fa-circle-check"></i> Correct Answer: ${escapeHtml(ansText)}</div>
+                            ${item.explanation ? `<div style="color: var(--secondary); line-height: 1.55;"><strong>Shortcut Trick / Explanation:</strong> ${escapeHtml(item.explanation)}</div>` : ''}
                         </div>
                     </details>
                 </div>
@@ -3408,18 +3423,18 @@ export function buildCompleteRuleDetailsGridHtml(key, r) {
         <div style="grid-column: 1 / -1; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; border-bottom:1px solid rgba(79,70,229,0.25); padding-bottom:8px; margin-bottom:4px;">
           <div>
             <span style="background:#7c3aed; color:#fff; font-size:10px; font-weight:800; padding:2px 8px; border-radius:999px;">COMPLETE CBT EVALUATION RULE</span>
-            <div style="font-size:14px; font-weight:900; color:var(--secondary); margin-top:3px;">⚖️ ${dispName}</div>
+            <div style="font-size:14px; font-weight:900; color:var(--secondary); margin-top:3px;">⚖️ ${escapeHtml(dispName)}</div>
           </div>
           <span style="background:rgba(16,185,129,0.14); color:#059669; font-weight:800; font-size:11.5px; padding:4px 10px; border-radius:8px;">
-            ⏱️ ${r.timeLimit || r.durationMinutes || 60} Mins • +${posMarks} / -${negMarks} Marks
+            ⏱️ ${escapeHtml(r.timeLimit || r.durationMinutes || 60)} Mins • +${escapeHtml(posMarks)} / -${escapeHtml(negMarks)} Marks
           </span>
         </div>
-        <div style="min-width:0; overflow-wrap:anywhere;"><strong>1. Exam / Rule Name:</strong> ${dispName}</div>
-        <div style="min-width:0; overflow-wrap:anywhere;"><strong>2. Timer Mode:</strong> ${timerMode}</div>
-        <div style="min-width:0; overflow-wrap:anywhere;"><strong>3. Marking Scheme:</strong> +${posMarks} Correct / -${negMarks} Wrong</div>
-        <div style="min-width:0; overflow-wrap:anywhere;"><strong>4. Total / Passing Marks:</strong> ${totalM} / ${passM} Marks</div>
-        <div style="min-width:0; overflow-wrap:anywhere;"><strong>5. Section Lock Mode:</strong> ${lockMode}</div>
-        <div style="min-width:0; overflow-wrap:anywhere;"><strong>6. Min Submit Time:</strong> ${r.minSubmitTimeSec || r.minTimeSeconds || 0}s</div>
+        <div style="min-width:0; overflow-wrap:anywhere;"><strong>1. Exam / Rule Name:</strong> ${escapeHtml(dispName)}</div>
+        <div style="min-width:0; overflow-wrap:anywhere;"><strong>2. Timer Mode:</strong> ${escapeHtml(timerMode)}</div>
+        <div style="min-width:0; overflow-wrap:anywhere;"><strong>3. Marking Scheme:</strong> +${escapeHtml(posMarks)} Correct / -${escapeHtml(negMarks)} Wrong</div>
+        <div style="min-width:0; overflow-wrap:anywhere;"><strong>4. Total / Passing Marks:</strong> ${escapeHtml(totalM)} / ${escapeHtml(passM)} Marks</div>
+        <div style="min-width:0; overflow-wrap:anywhere;"><strong>5. Section Lock Mode:</strong> ${escapeHtml(lockMode)}</div>
+        <div style="min-width:0; overflow-wrap:anywhere;"><strong>6. Min Submit Time:</strong> ${Number(r.minSubmitTimeSec || r.minTimeSeconds || 0)}s</div>
         <div style="grid-column: 1 / -1; min-width:0; overflow-wrap:anywhere;"><strong>7. Section Arrangement:</strong> ${secSummary}</div>
       `;
     }
@@ -3437,24 +3452,24 @@ export function buildCompleteRuleDetailsGridHtml(key, r) {
       <div style="grid-column: 1 / -1; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; border-bottom:1px solid rgba(79,70,229,0.25); padding-bottom:8px; margin-bottom:4px;">
         <div>
           <span style="background:#4f46e5; color:#fff; font-size:10px; font-weight:800; padding:2px 8px; border-radius:999px;">SELECTED EVALUATION RULE DETAILS (COMPLETE PARAMETERS)</span>
-          <div style="font-size:14.5px; font-weight:900; color:var(--secondary); margin-top:3px;">⚖️ ${dispName}</div>
+          <div style="font-size:14.5px; font-weight:900; color:var(--secondary); margin-top:3px;">⚖️ ${escapeHtml(dispName)}</div>
         </div>
         <span style="background:rgba(16,185,129,0.14); color:#059669; font-weight:800; font-size:11.5px; padding:4px 10px; border-radius:8px;">
-          ⏱️ ${r.timeLimit || 10} Mins • 🎯 Pass Accuracy: ${r.passingAccuracy ?? 90}%
+          ⏱️ ${escapeHtml(r.timeLimit || 10)} Mins • 🎯 Pass Accuracy: ${escapeHtml(r.passingAccuracy ?? 90)}%
         </span>
       </div>
-      <div style="min-width:0; overflow-wrap:anywhere;"><strong>1. Exam Name:</strong> ${dispName}</div>
-      <div style="min-width:0; overflow-wrap:anywhere;"><strong>2. Duration &amp; Min Submit:</strong> ${r.timeLimit || 10} Mins (Min Submit: ${r.minSubmitTimeSec || r.minTimeSeconds || 0}s)</div>
-      <div style="min-width:0; overflow-wrap:anywhere;"><strong>3. Word Count Rule:</strong> ${wordMode}</div>
-      <div style="min-width:0; overflow-wrap:anywhere;"><strong>4. Total / Passing Marks:</strong> ${r.totalMarks ?? 100} / ${r.passingMarks ?? 40} Marks</div>
-      <div style="min-width:0; overflow-wrap:anywhere;"><strong>5. Passing Accuracy:</strong> ${r.passingAccuracy ?? 90}% (Ignored Error Grace: ${r.ignoredErrorPct ?? r.ignoreErrorPct ?? 0}%)</div>
-      <div style="min-width:0; overflow-wrap:anywhere;"><strong>6. Backspace Rule:</strong> ${bsInfo}</div>
-      <div style="min-width:0; overflow-wrap:anywhere;"><strong>7. Highlight &amp; Auto-Scroll:</strong> Highlight ${String(r.highlightMode || 'on').toUpperCase()} • Scroll ${String(r.autoScrollMode || 'on').toUpperCase()}</div>
-      <div style="min-width:0; overflow-wrap:anywhere;"><strong>8. Full / Half Mistake Weight:</strong> Full ${r.fullMistakeWeight ?? 1} / Half ${r.halfMistakeWeight ?? 0.5} (Wrong -${r.deductWrong ?? 1}, Omit -${r.deductOmission ?? 1})</div>
-      <div style="min-width:0; overflow-wrap:anywhere;"><strong>9. Extra / Verb / Sing-Plural:</strong> -${r.deductExtraWord ?? 0.5} / -${r.deductVerb ?? r.deductVerbForm ?? 0.5} / -${r.deductSingularPlural ?? 0.5}</div>
-      <div style="min-width:0; overflow-wrap:anywhere;"><strong>10. Punctuation Rule:</strong> ${punctMode} (-${r.deductPunctuation ?? 0.5})</div>
-      <div style="min-width:0; overflow-wrap:anywhere;"><strong>11. Capital / Para Change:</strong> -${r.deductCapital ?? 0.25} / -${r.deductParaChange ?? r.deductParaNotChanged ?? 0.5}</div>
-      <div style="min-width:0; overflow-wrap:anywhere;"><strong>12. Min Gross Stroke &amp; View:</strong> ${r.minGrossStrokePct ?? 0}% • ${minInitialLabel}</div>
+      <div style="min-width:0; overflow-wrap:anywhere;"><strong>1. Exam Name:</strong> ${escapeHtml(dispName)}</div>
+      <div style="min-width:0; overflow-wrap:anywhere;"><strong>2. Duration &amp; Min Submit:</strong> ${escapeHtml(r.timeLimit || 10)} Mins (Min Submit: ${Number(r.minSubmitTimeSec || r.minTimeSeconds || 0)}s)</div>
+      <div style="min-width:0; overflow-wrap:anywhere;"><strong>3. Word Count Rule:</strong> ${escapeHtml(wordMode)}</div>
+      <div style="min-width:0; overflow-wrap:anywhere;"><strong>4. Total / Passing Marks:</strong> ${escapeHtml(r.totalMarks ?? 100)} / ${escapeHtml(r.passingMarks ?? 40)} Marks</div>
+      <div style="min-width:0; overflow-wrap:anywhere;"><strong>5. Passing Accuracy:</strong> ${escapeHtml(r.passingAccuracy ?? 90)}% (Ignored Error Grace: ${escapeHtml(r.ignoredErrorPct ?? r.ignoreErrorPct ?? 0)}%)</div>
+      <div style="min-width:0; overflow-wrap:anywhere;"><strong>6. Backspace Rule:</strong> ${escapeHtml(bsInfo)}</div>
+      <div style="min-width:0; overflow-wrap:anywhere;"><strong>7. Highlight &amp; Auto-Scroll:</strong> Highlight ${escapeHtml(String(r.highlightMode || 'on').toUpperCase())} • Scroll ${escapeHtml(String(r.autoScrollMode || 'on').toUpperCase())}</div>
+      <div style="min-width:0; overflow-wrap:anywhere;"><strong>8. Full / Half Mistake Weight:</strong> Full ${escapeHtml(r.fullMistakeWeight ?? 1)} / Half ${escapeHtml(r.halfMistakeWeight ?? 0.5)} (Wrong -${escapeHtml(r.deductWrong ?? 1)}, Omit -${escapeHtml(r.deductOmission ?? 1)})</div>
+      <div style="min-width:0; overflow-wrap:anywhere;"><strong>9. Extra / Verb / Sing-Plural:</strong> -${escapeHtml(r.deductExtraWord ?? 0.5)} / -${escapeHtml(r.deductVerb ?? r.deductVerbForm ?? 0.5)} / -${escapeHtml(r.deductSingularPlural ?? 0.5)}</div>
+      <div style="min-width:0; overflow-wrap:anywhere;"><strong>10. Punctuation Rule:</strong> ${escapeHtml(punctMode)} (-${escapeHtml(r.deductPunctuation ?? 0.5)})</div>
+      <div style="min-width:0; overflow-wrap:anywhere;"><strong>11. Capital / Para Change:</strong> -${escapeHtml(r.deductCapital ?? 0.25)} / -${escapeHtml(r.deductParaChange ?? r.deductParaNotChanged ?? 0.5)}</div>
+      <div style="min-width:0; overflow-wrap:anywhere;"><strong>12. Min Gross Stroke &amp; View:</strong> ${escapeHtml(r.minGrossStrokePct ?? 0)}% • ${escapeHtml(minInitialLabel)}</div>
     `;
   }
 
@@ -3576,7 +3591,7 @@ window.renderDedicatedCbtRevisionTab = function() {
         : (mode === 'flashcards'
             ? 'No wrong answers logged yet. Take a CBT Mock Exam and any wrong question will appear here automatically.'
             : 'No saved questions here yet. Take a CBT Mock Exam (wrong & unanswered questions auto-save) or click "Add Custom MCQ" above.');
-      inlineList.innerHTML = `<div style="padding:28px; text-align:center; color:var(--text-muted); border:1px dashed var(--border); border-radius:12px; font-size:12.5px;">${emptyMsg}</div>`;
+      inlineList.innerHTML = `<div style="padding:28px; text-align:center; color:var(--text-muted); border:1px dashed var(--border); border-radius:12px; font-size:12.5px;">${escapeHtml(emptyMsg)}</div>`;
       if (typeof window.syncCbtRevisionBulkBar === 'function') window.syncCbtRevisionBulkBar();
       return;
     }

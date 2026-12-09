@@ -525,7 +525,7 @@ code, pre, .mono-num { font-family: 'JetBrains Mono', monospace; font-variant-nu
 @media (max-width: 420px) {
       #dashboard-stats-carousel > .stat-card {
         flex: 0 0 88%;
-        min-width: 220px;
+        min-width: min(100%, 200px);
       }
     }
 
@@ -583,8 +583,8 @@ code, pre, .mono-num { font-family: 'JetBrains Mono', monospace; font-variant-nu
         align-items: stretch !important;
       }
       #active-test-modal > .modal-content {
-        width: 100vw !important;
-        max-width: 100vw !important;
+        width: 100% !important;
+        max-width: 100% !important;
         height: var(--rp-vvh, 100dvh) !important;
         max-height: var(--rp-vvh, 100dvh) !important;
         margin: 0 !important;
@@ -801,7 +801,7 @@ table tbody tr { transition: background-color 0.15s ease; }
 
 table tbody tr:hover { background-color: rgba(37, 99, 235, 0.04); }
 
-.help-split-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 14px; align-items: start; }
+.help-split-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr)); gap: 14px; align-items: start; }
 
 /* Unified Compact Card Thumbnail Box & Image for 100% Fit Without Cropping */
     .rp-thumb-frame {
@@ -866,7 +866,7 @@ table tbody tr:hover { background-color: rgba(37, 99, 235, 0.04); }
       display: flex; align-items: center; justify-content: center; color: var(--primary); font-size: 16px;
     }
 
-.modal-backdrop { position: fixed; top: 0; left: 0; width: 100vw; height: 100vh; background: rgba(0,0,0,0.7); z-index: 2000; display: none; align-items: center; justify-content: center; padding: 16px; backdrop-filter: blur(4px); }
+.modal-backdrop { position: fixed; top: 0; left: 0; right: 0; bottom: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.7); z-index: 2000; display: none; align-items: center; justify-content: center; padding: 16px; backdrop-filter: blur(4px); box-sizing: border-box; }
 
 .modal-content { background: var(--surface); width: 100%; max-width: 600px; border-radius: var(--radius); max-height: 90vh; display: flex; flex-direction: column; overflow: hidden; box-shadow: 0 20px 40px var(--shadow); position: relative; }
 
@@ -875,7 +875,7 @@ table tbody tr:hover { background-color: rgba(37, 99, 235, 0.04); }
 .modal-body { padding: 16px; overflow-y: auto; flex: 1; position: relative; z-index: 2; }
 
 #global-loader {
-      position: fixed; top: 0; left: 0; width: 100vw; height: 100vh; background: rgba(0,0,0,0.5);
+      position: fixed; inset: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.5);
       z-index: 10000; display: none; align-items: center; justify-content: center; flex-direction: column; gap: 10px; backdrop-filter: blur(2px); color: #fff;
     }
 
@@ -1231,7 +1231,7 @@ input, textarea, [contenteditable="true"], #complete-user-typed-passage-panel {
 #rp-anti-screenshot-curtain {
       position: fixed;
       inset: 0;
-      width: 100vw;
+      width: 100%;
       height: 100dvh;
       background: rgba(15, 23, 42, 0.98);
       backdrop-filter: blur(22px);
@@ -1310,7 +1310,7 @@ input, textarea, [contenteditable="true"], #complete-user-typed-passage-panel {
 
 .rp-discussion-split {
       display: grid;
-      grid-template-columns: minmax(290px, 370px) minmax(0, 1fr);
+      grid-template-columns: minmax(min(100%, 290px), 370px) minmax(0, 1fr);
       gap: 16px;
       align-items: start;
     }
@@ -1729,8 +1729,8 @@ table tbody tr:hover {
   position: relative;
   vertical-align: middle;
   flex: 1 1 220px;
-  min-width: 180px;
-  max-width: 380px;
+  min-width: min(100%, 180px);
+  max-width: min(100%, 380px);
   width: 100%;
 }
 
@@ -2154,7 +2154,7 @@ input[type="search"]::-ms-reveal {
 
 .rp-merged-plans-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 240px), 1fr));
   gap: 11px;
 }
 
@@ -2428,12 +2428,177 @@ input[type="search"]::-ms-reveal {
     display: none;
   }
   .rp-billing-cycle-grid-row {
-    grid-template-columns: repeat(auto-fit, minmax(115px, 1fr));
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 115px), 1fr));
     padding: 8px;
     border-radius: 8px;
     border: 1px solid var(--border);
     background: var(--background);
   }
+}
+
+/* Buy New Batch — 7-Course Overview Strip & Side-by-Side Comparison Matrix */
+.rp-courses-included-strip {
+  padding: 12px 14px;
+  border-radius: 12px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  margin-bottom: 14px;
+}
+
+.rp-courses-included-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 175px), 1fr));
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.rp-course-mini-card {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--background);
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--secondary);
+  min-width: 0;
+}
+
+.rp-plan-courses-inline-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 6px;
+}
+
+.rp-plan-course-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 7px;
+  border-radius: 6px;
+  font-size: 10.5px;
+  font-weight: 700;
+  background: rgba(37, 99, 235, 0.08);
+  border: 1px solid rgba(37, 99, 235, 0.2);
+  color: var(--secondary);
+}
+
+.rp-plan-course-summary-line {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11.5px;
+  font-weight: 800;
+}
+
+.rp-plan-course-summary-line.is-all {
+  color: #059669;
+}
+
+.rp-plan-course-summary-line.is-none {
+  color: var(--text-muted);
+}
+
+.rp-cmp-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 8px;
+  border-radius: 6px;
+  font-size: 11px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.rp-cmp-pill.is-full {
+  background: rgba(16, 185, 129, 0.12);
+  color: #059669;
+  border: 1px solid rgba(16, 185, 129, 0.28);
+}
+
+.rp-cmp-pill.is-trial {
+  background: rgba(245, 158, 11, 0.13);
+  color: #b45309;
+  border: 1px solid rgba(245, 158, 11, 0.34);
+}
+
+.rp-cmp-pill.is-limited {
+  background: rgba(100, 116, 139, 0.1);
+  color: var(--text-muted);
+  border: 1px solid var(--border);
+}
+
+.rp-cmp-pill.is-excluded {
+  background: rgba(239, 68, 68, 0.08);
+  color: #b91c1c;
+  border: 1px solid rgba(239, 68, 68, 0.22);
+}
+
+.rp-plan-compare-card {
+  margin-top: 16px;
+  border-radius: 14px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  overflow: hidden;
+}
+
+.rp-plan-compare-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding: 14px 16px;
+  background: var(--background);
+  border-bottom: 1px solid var(--border);
+}
+
+.rp-plan-compare-scroll {
+  width: 100%;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+}
+
+.rp-plan-compare-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12px;
+  min-width: 640px;
+}
+
+.rp-plan-compare-table th,
+.rp-plan-compare-table td {
+  padding: 9px 11px;
+  border-bottom: 1px solid var(--border);
+  border-right: 1px solid var(--border);
+  text-align: left;
+  vertical-align: top;
+}
+
+.rp-plan-compare-table th:first-child,
+.rp-plan-compare-table td:first-child {
+  position: sticky;
+  left: 0;
+  z-index: 2;
+  background: var(--background);
+  font-weight: 800;
+  color: var(--secondary);
+  min-width: 155px;
+  max-width: 190px;
+}
+
+.rp-plan-compare-table thead th {
+  background: var(--background);
+  color: var(--secondary);
+  font-weight: 800;
+  font-size: 12px;
+}
+
+.rp-plan-compare-table tbody tr:hover td:not(:first-child) {
+  background: rgba(37, 99, 235, 0.03);
 }
 
 /* ============================================================================
@@ -2517,7 +2682,7 @@ input[type="search"]::-ms-reveal {
 
 .rp-receipt-meta-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
   gap: 12px;
   margin-bottom: 16px;
 }
@@ -3048,7 +3213,7 @@ body,
 
 .rp-enrolled-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 230px), 1fr));
   gap: 10px;
 }
 
@@ -3202,14 +3367,15 @@ body,
   .rp-contact-actions-row .btn,
   .rp-contact-actions-row a.btn {
     width: 100% !important;
-    white-space: nowrap !important;
+    white-space: normal !important;
+    word-break: break-word !important;
     padding: 7px 6px !important;
     font-size: 11.5px !important;
   }
 
   .rp-enrolled-actions .btn {
     flex: 1 1 calc(50% - 4px);
-    min-width: 110px;
+    min-width: min(100%, 110px);
   }
 }
 

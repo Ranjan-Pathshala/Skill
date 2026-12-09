@@ -18,6 +18,7 @@ import { getActiveDictationAudioElement } from './weakVaultAndPlanner.js';
 import { extractHardWordsFromPassage, extractNonDirectoryWordsFromPassage } from '../utils/pitman.ts';
 import { buildProtectedMediaProxyUrl, extractGoogleDriveFileId, isGoogleDriveOrDocsUrl } from '../utils/mediaProxy.ts';
 import { computeNormalizedWordRangeTimeline, mapUnifiedOffsetToTrackTarget, normalizeTrackSegments } from '../utils/audioRangeTimeline.ts';
+import { parseBooleanFlag, resolveAttachedPdfDownloadPermission } from '../utils/permissions.ts';
 
 const enterImmersiveFullscreenLock = (...args) => (typeof window.enterImmersiveFullscreenLock === 'function' ? window.enterImmersiveFullscreenLock(...args) : undefined);
 const exitImmersiveFullscreenLock = (...args) => (typeof window.exitImmersiveFullscreenLock === 'function' ? window.exitImmersiveFullscreenLock(...args) : undefined);
@@ -2038,6 +2039,7 @@ export function renderLiveTestsEverywhere() {
           const safeLockedBatchJs = String(lt.targetBatch || 'Assigned Batch').replace(/\\/g, '\\\\').replace(/'/g, "\\'").replace(/"/g, '&quot;');
           const isFreeTierDash = (typeof window.isUserFreeTierOnly === 'function') ? window.isUserFreeTierOnly() : false;
           const canPaidReattemptDash = !batchLocked && isLiveNow && (lt.reattemptScope === 'all' || (Boolean(lt.allowReattempt) && !isFreeTierDash));
+          const safeLtIdAttr = escapeHtml(String(lt.id || '').replace(/\\/g, '\\\\').replace(/'/g, "\\'"));
           if (batchLocked) {
             timeBadge = isLiveNow
               ? `<span style="color:#dc2626; font-size:11.5px; font-weight:800;"><i class="fa-solid fa-lock"></i> LIVE · Locked</span>`
@@ -2047,7 +2049,7 @@ export function renderLiveTestsEverywhere() {
             actionBtn = `<button class="btn btn-secondary btn-sm" style="background:var(--border); color:var(--text-muted);" onclick="showToast('🔒 Locked: Assigned to Batch: ${safeLockedBatchJs}')"><i class="fa-solid fa-lock"></i> Locked (${escapeHtml(lt.targetBatch || 'Batch')})</button>`;
           } else if (attemptStatus.attempted) {
             const reattemptBtnDash = canPaidReattemptDash
-              ? `<button class="btn btn-danger btn-sm" onclick="launchScheduledLiveTest('${lt.id}')"><i class="fa-solid fa-rotate-right"></i> Reattempt</button>`
+              ? `<button class="btn btn-danger btn-sm" onclick="launchScheduledLiveTest('${safeLtIdAttr}')"><i class="fa-solid fa-rotate-right"></i> Reattempt</button>`
               : '';
             if (announceState.announced) {
               const ur = attemptStatus.userRecord || {};
@@ -2057,19 +2059,19 @@ export function renderLiveTestsEverywhere() {
               const rankText = attemptStatus.userRank > 0 ? `Rank #${attemptStatus.userRank}/${attemptStatus.totalParticipants}` : 'Evaluated';
               const statPillText = catLow === 'cbttest' ? `${myMarks}/${myTotMarks} Marks` : `${myAcc}% Acc`;
               timeBadge = `<span class="mono-num" style="color:#059669; font-size:11.5px; font-weight:800;"><i class="fa-solid fa-circle-check"></i> Submitted · ${escapeHtml(rankText)} · ${escapeHtml(statPillText)}</span>`;
-              actionBtn = `<div style="display:flex; gap:6px; flex-wrap:wrap;">${reattemptBtnDash}<button class="btn btn-primary btn-sm" style="background:#059669; border-color:#059669;" onclick="openLiveBatchMeritListModal('${lt.id}')"><i class="fa-solid fa-trophy"></i> Live Result &amp; Rank</button>${ur && !ur._localOnly ? `<button class="btn btn-secondary btn-sm" onclick="openMyLiveTestScorecard('${lt.id}')">Scorecard</button>` : ''}</div>`;
+              actionBtn = `<div style="display:flex; gap:6px; flex-wrap:wrap;">${reattemptBtnDash}<button class="btn btn-primary btn-sm" style="background:#059669; border-color:#059669;" onclick="openLiveBatchMeritListModal('${safeLtIdAttr}')"><i class="fa-solid fa-trophy"></i> Live Result &amp; Rank</button>${ur && !ur._localOnly ? `<button class="btn btn-secondary btn-sm" onclick="openMyLiveTestScorecard('${safeLtIdAttr}')">Scorecard</button>` : ''}</div>`;
             } else {
               timeBadge = `<span style="color:#b45309; font-size:11.5px; font-weight:800;"><i class="fa-solid fa-circle-check"></i> Submitted · Result Announces: ${escapeHtml(announceState.publishTimeLabel)}</span>`;
-              actionBtn = `<div style="display:flex; gap:6px; flex-wrap:wrap;">${reattemptBtnDash}<button class="btn btn-secondary btn-sm" onclick="openLiveBatchMeritListModal('${lt.id}')"><i class="fa-solid fa-calendar-check"></i> Result Date</button></div>`;
+              actionBtn = `<div style="display:flex; gap:6px; flex-wrap:wrap;">${reattemptBtnDash}<button class="btn btn-secondary btn-sm" onclick="openLiveBatchMeritListModal('${safeLtIdAttr}')"><i class="fa-solid fa-calendar-check"></i> Result Date</button></div>`;
             }
           } else if (isUpcoming) {
             const secsUntil = Math.max(1, Math.floor((sMs - nowMs) / 1000));
             timeBadge = `<span class="mono-num" style="color:#b45309; font-size:11.5px; font-weight:700;" data-lt-countdown="${escapeHtml(lt.id)}" data-lt-mode="upcoming" data-lt-target-ms="${sMs}" data-lt-prefix="⏳ Starts in " data-lt-suffix="">⏳ Starts in ${formatLiveTestCountdown(secsUntil)}</span>`;
-            actionBtn = `<button class="btn btn-primary btn-sm" style="background:#d97706; border-color:#d97706;" onclick="openLiveBatchContestLobby('${lt.id}')"><i class="fa-solid fa-hourglass-start"></i> Enter Lobby</button>`;
+            actionBtn = `<button class="btn btn-primary btn-sm" style="background:#d97706; border-color:#d97706;" onclick="openLiveBatchContestLobby('${safeLtIdAttr}')"><i class="fa-solid fa-hourglass-start"></i> Enter Lobby</button>`;
           } else if (isLiveNow) {
             const secsLeft = Math.max(0, Math.floor((eMs - nowMs) / 1000));
             timeBadge = `<span class="mono-num" style="color:#059669; font-size:11.5px; font-weight:800;" data-lt-countdown="${escapeHtml(lt.id)}" data-lt-mode="live" data-lt-target-ms="${eMs}" data-lt-prefix="● LIVE NOW (" data-lt-suffix=" left)">● LIVE NOW (${formatLiveTestCountdown(secsLeft)} left)</span>`;
-            actionBtn = `<div style="display:flex; gap:6px; flex-wrap:wrap;"><button class="btn btn-danger btn-sm" onclick="launchScheduledLiveTest('${lt.id}')"><i class="fa-solid fa-bolt"></i> Start Now</button></div>`;
+            actionBtn = `<div style="display:flex; gap:6px; flex-wrap:wrap;"><button class="btn btn-danger btn-sm" onclick="launchScheduledLiveTest('${safeLtIdAttr}')"><i class="fa-solid fa-bolt"></i> Start Now</button></div>`;
           } else {
             timeBadge = `<span style="color:var(--text-muted); font-size:11.5px; font-weight:700;">Ended (${new Date(eMs).toLocaleTimeString([], {hour:'2-digit', minute:'2-digit'})})</span>`;
             actionBtn = `<span style="font-size:11px; font-weight:700; color:var(--text-muted); display:inline-flex; align-items:center; gap:4px;"><i class="fa-solid fa-lock"></i> Ranks Locked</span>`;
@@ -2832,6 +2834,16 @@ export function openReferenceVideoModal(rawUrl, title, attachedPdfUrl = '') {
       const matchedMatForPdf = (portalState.materialsData || []).find(
         (m) => String(m?.ContentOrUrl || '').trim() === cleanRawUrl || (cleanTitle && String(m?.Title || '').trim() === cleanTitle)
       ) || null;
+      let matchedPdfMeta = {};
+      try {
+        if (matchedMatForPdf?.ExtraMetaJson && matchedMatForPdf.ExtraMetaJson !== '-') {
+          matchedPdfMeta = typeof matchedMatForPdf.ExtraMetaJson === 'object'
+            ? matchedMatForPdf.ExtraMetaJson
+            : JSON.parse(String(matchedMatForPdf.ExtraMetaJson));
+        }
+      } catch (_e) {}
+      const rawPdfDlVal = matchedMatForPdf?.PdfDownloadable ?? matchedMatForPdf?.pdfDownloadable ?? matchedPdfMeta?.PdfDownloadable ?? matchedPdfMeta?.pdfDownloadable ?? '';
+      const hasExplicitPdfDl = String(rawPdfDlVal ?? '').trim() !== '' && String(rawPdfDlVal ?? '').trim() !== '-';
       const resolvedAttachedPdf = String(
         (attachedPdfUrl && attachedPdfUrl !== '-' ? attachedPdfUrl : '') ||
         (matchedMatForPdf && matchedMatForPdf.AttachedPdfUrl && matchedMatForPdf.AttachedPdfUrl !== '-' ? matchedMatForPdf.AttachedPdfUrl : '') ||
@@ -2844,7 +2856,8 @@ export function openReferenceVideoModal(rawUrl, title, attachedPdfUrl = '') {
             title: `${cleanTitle || 'Video Lecture'} — Lecture PDF`,
             accessLevel: String(matchedMatForPdf?.AccessLevel || 'user').toLowerCase(),
             targetBatch: String(matchedMatForPdf?.TargetBatch || ''),
-            id: String(matchedMatForPdf?.ID || '')
+            id: String(matchedMatForPdf?.ID || ''),
+            pdfDownloadable: hasExplicitPdfDl ? parseBooleanFlag(rawPdfDlVal) : undefined
           }
         : null;
       if (openPdfBtn) {
@@ -2875,7 +2888,7 @@ export function openReferenceVideoModal(rawUrl, title, attachedPdfUrl = '') {
           <div style="display: flex; align-items: center; gap: 5px; flex-wrap: wrap;">
             <input type="text" id="ref-video-jump-time-input" placeholder="MM:SS" style="width: 82px; padding: 3px 7px; border-radius: 6px; border: 1px solid #475569; background: #1e293b; color: #fff; font-size: 11.5px; font-weight: 700; margin: 0; min-height: 28px;">
             <button type="button" class="btn btn-primary btn-sm" style="padding: 3px 9px; font-size: 11px; min-height: 28px;" onclick="window.seekActiveMediaPlayerToInput('ref-video-jump-time-input')">Go</button>
-            ${clipLabelText ? `<span style="font-size:10.5px; font-weight:800; color:#34d399; background:rgba(16,185,129,0.16); padding:2px 7px; border-radius:999px;">✂️ ${clipCfg.startLabel || '00:00'} – ${clipCfg.endLabel || 'End'}</span>` : ''}
+            ${clipLabelText ? `<span style="font-size:10.5px; font-weight:800; color:#34d399; background:rgba(16,185,129,0.16); padding:2px 7px; border-radius:999px;">✂️ ${escapeHtml(clipCfg.startLabel || '00:00')} – ${escapeHtml(clipCfg.endLabel || 'End')}</span>` : ''}
           </div>
           <div style="display: flex; gap: 4px; flex-wrap: wrap; align-items: center;">
             <button type="button" class="btn btn-secondary btn-sm" style="padding: 2px 7px; font-size: 10.5px; min-height: 26px;" onclick="window.seekActiveMediaPlayerByOffset(-30)">-30s</button>
@@ -2894,12 +2907,13 @@ export function openReferenceVideoModal(rawUrl, title, attachedPdfUrl = '') {
         else if (url.includes('youtu.be/')) videoId = url.split('youtu.be/')[1]?.split('?')[0];
         else if (url.includes('embed/')) videoId = url.split('embed/')[1]?.split('?')[0];
         else if (url.includes('shorts/')) videoId = url.split('shorts/')[1]?.split('?')[0];
+        const safeYtId = String(videoId || '').replace(/[^a-zA-Z0-9_-]/g, '');
 
-        if (videoId) {
+        if (safeYtId) {
           mediaHtml = `
             <div style="position: relative; width: 100%; height: 100%; display: flex; flex-direction: column; min-height: 0;">
               ${jumpBarHtml}
-              <iframe id="ref-youtube-video-iframe" data-yt-id="${videoId}" src="https://www.youtube.com/embed/${videoId}?autoplay=1&enablejsapi=1&playsinline=1${ytClipQuery}&origin=${encodeURIComponent(window.location.origin)}" style="width:100%; flex:1; min-height:0; border:none;" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture" allowfullscreen></iframe>
+              <iframe id="ref-youtube-video-iframe" data-yt-id="${escapeHtml(safeYtId)}" src="https://www.youtube.com/embed/${encodeURIComponent(safeYtId)}?autoplay=1&enablejsapi=1&playsinline=1${ytClipQuery}&origin=${encodeURIComponent(window.location.origin)}" style="width:100%; flex:1; min-height:0; border:none;" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture" allowfullscreen></iframe>
             </div>
           `;
         }
@@ -2910,7 +2924,7 @@ export function openReferenceVideoModal(rawUrl, title, attachedPdfUrl = '') {
           mediaHtml = `
             <div style="position: relative; width: 100%; height: 100%; background: #000; display: flex; flex-direction: column; min-height: 0;" oncontextmenu="return false;">
               ${jumpBarHtml}
-              <video id="ref-html5-video-player" controls autoplay playsinline controlsList="nodownload noplaybackrate" disablePictureInPicture oncontextmenu="return false;" style="width:100%; flex:1; min-height:0; object-fit: contain;" src="${proxiedVideoUrl}" onerror="const e=document.getElementById('ref-protected-video-err'); if(e) e.style.display='flex';"></video>
+              <video id="ref-html5-video-player" controls autoplay playsinline controlsList="nodownload noplaybackrate" disablePictureInPicture oncontextmenu="return false;" style="width:100%; flex:1; min-height:0; object-fit: contain;" src="${escapeHtml(proxiedVideoUrl)}" onerror="const e=document.getElementById('ref-protected-video-err'); if(e) e.style.display='flex';"></video>
               <div id="ref-protected-video-err" style="display:none; position:absolute; inset:0; align-items:center; justify-content:center; padding:24px; text-align:center; color:#e2e8f0; background:rgba(15,23,42,0.92); font-size:13px; flex-direction:column; gap:10px;">
                 <i class="fa-solid fa-shield-halved" style="font-size:28px; color:#38bdf8;"></i>
                 <strong>Protected video stream unavailable</strong>
@@ -2923,7 +2937,7 @@ export function openReferenceVideoModal(rawUrl, title, attachedPdfUrl = '') {
           mediaHtml = `
             <div style="width:100%; height:100%; display:flex; flex-direction:column; background:#000; min-height: 0;" oncontextmenu="return false;">
               ${jumpBarHtml}
-              <video id="ref-html5-video-player" controls autoplay playsinline controlsList="nodownload" disablePictureInPicture oncontextmenu="return false;" style="width:100%; flex:1; min-height:0; object-fit: contain;" src="${proxiedGeneric}"></video>
+              <video id="ref-html5-video-player" controls autoplay playsinline controlsList="nodownload" disablePictureInPicture oncontextmenu="return false;" style="width:100%; flex:1; min-height:0; object-fit: contain;" src="${escapeHtml(proxiedGeneric)}"></video>
             </div>
           `;
         }
@@ -2932,7 +2946,7 @@ export function openReferenceVideoModal(rawUrl, title, attachedPdfUrl = '') {
         mediaHtml = `
           <div style="width:100%; height:100%; display:flex; flex-direction:column; background:#000; min-height: 0;" oncontextmenu="return false;">
             ${jumpBarHtml}
-            <video id="ref-html5-video-player" controls autoplay playsinline controlsList="nodownload" disablePictureInPicture oncontextmenu="return false;" style="width:100%; flex:1; min-height:0; object-fit: contain;" src="${proxiedDirect}">
+            <video id="ref-html5-video-player" controls autoplay playsinline controlsList="nodownload" disablePictureInPicture oncontextmenu="return false;" style="width:100%; flex:1; min-height:0; object-fit: contain;" src="${escapeHtml(proxiedDirect)}">
               Your browser does not support video playback.
             </video>
           </div>
@@ -3008,10 +3022,28 @@ window.openActiveRefVideoAttachedPdf = function() {
         showToast('No lecture PDF attached to this video.');
         return;
       }
-      if (typeof window.openModal === 'function') {
-        window.openModal(pdfInfo.url, pdfInfo.title, pdfInfo.accessLevel, pdfInfo.targetBatch, pdfInfo.id);
-      } else if (typeof openPdfModal === 'function') {
-        openPdfModal(pdfInfo.url, pdfInfo.title);
+      // Pause active lecture video cleanly so audio doesn't keep playing behind the PDF reader
+      try {
+        const html5Vid = document.getElementById('ref-html5-video-player');
+        if (html5Vid && !html5Vid.paused && typeof html5Vid.pause === 'function') {
+          html5Vid.pause();
+        }
+        const ytIframe = document.getElementById('ref-youtube-video-iframe');
+        if (ytIframe && ytIframe.contentWindow) {
+          ytIframe.contentWindow.postMessage(JSON.stringify({ event: 'command', func: 'pauseVideo', args: [] }), '*');
+        }
+        if (document.fullscreenElement && document.fullscreenElement !== document.documentElement) {
+          document.exitFullscreen().catch(() => {});
+        }
+      } catch (_pauseErr) {}
+      const pdfOpts = {
+        materialId: pdfInfo.id || '',
+        ...(typeof pdfInfo.pdfDownloadable === 'boolean' ? { allowDownloadOverride: pdfInfo.pdfDownloadable } : {})
+      };
+      if (typeof openPdfModal === 'function') {
+        openPdfModal(pdfInfo.url, pdfInfo.title, pdfInfo.accessLevel || 'user', pdfInfo.targetBatch || '', pdfOpts);
+      } else if (typeof window.openModal === 'function') {
+        window.openModal(pdfInfo.url, pdfInfo.title, pdfInfo.accessLevel || 'user', pdfInfo.targetBatch || '', pdfOpts);
       }
     };
 
@@ -3081,13 +3113,14 @@ window.toggleCompactViewerChrome = function(viewerType, hideBar) {
 export function closeReferenceVideoModal() {
       const modal = document.getElementById('reference-video-modal');
       const viewport = document.getElementById('ref-video-modal-viewport');
+      try {
+        const html5Vid = document.getElementById('ref-html5-video-player');
+        if (html5Vid && typeof html5Vid.pause === 'function') html5Vid.pause();
+      } catch (_pErr) {}
+      window._activeRefVideoAttachedPdf = null;
       if (viewport) viewport.innerHTML = '';
       if (modal) modal.style.display = 'none';
       exitImmersiveFullscreenLock('reference-video');
-
-      if (document.fullscreenElement) {
-        document.exitFullscreen().catch(() => {});
-      }
     }
 
 export function extractYouTubeVideoId(url) {
@@ -3839,7 +3872,9 @@ function _detectImageMagicBytes(arr) {
       return '';
     }
 
-export async function openPdfModal(pdfUrl, title, accessLevel = 'public', targetBatch = '') {
+export const openModal = openPdfModal;
+
+export async function openPdfModal(pdfUrl, title, accessLevel = 'public', targetBatch = '', opts = null) {
       abortActivePdfLoading();
       const mySessionId = _rpPdfOpenSessionId;
 
@@ -3870,24 +3905,62 @@ export async function openPdfModal(pdfUrl, title, accessLevel = 'public', target
       const isOfficeUrl = /\.(docx?|xlsx?|pptx?|odt|ods|odp)(\?.*)?$/i.test(rawUrl);
       const isGoogleWorkspaceDoc = /docs\.google\.com\/(document|spreadsheets|presentation)\/d\/[a-zA-Z0-9_-]+/i.test(rawUrl);
 
+      const normalizedOpts = (opts && typeof opts === 'object')
+        ? opts
+        : (typeof opts === 'string' && opts.trim() ? { materialId: opts.trim() } : null);
+      const optMatId = normalizedOpts?.materialId ? String(normalizedOpts.materialId).trim() : '';
+      const optMatObj = optMatId
+        ? ((portalState.materialsData || []).find((m) => String(m.ID || m.id || '').trim() === optMatId) || null)
+        : null;
+      const roleLower = String(portalState.currentUser?.role || '').toLowerCase().trim();
+      let canViewDoc = true;
       let canDownloadDoc = false;
       try {
         if (typeof checkMaterialAccessPermissions === 'function') {
-          canDownloadDoc = checkMaterialAccessPermissions(accessLevel || 'public', targetBatch || '').canDownload;
+          const perms = checkMaterialAccessPermissions(accessLevel || 'public', optMatObj || targetBatch || '');
+          canViewDoc = perms.canView;
+          const hasExplicitDl = Boolean(
+            normalizedOpts &&
+            normalizedOpts.allowDownloadOverride !== undefined &&
+            normalizedOpts.allowDownloadOverride !== null &&
+            String(normalizedOpts.allowDownloadOverride).trim() !== ''
+          );
+          canDownloadDoc = hasExplicitDl
+            ? resolveAttachedPdfDownloadPermission({
+                canView: perms.canView,
+                isSuperadmin: roleLower === 'superadmin',
+                pdfDownloadable: normalizedOpts.allowDownloadOverride,
+                fallbackCanDownload: perms.canDownload
+              })
+            : perms.canDownload;
         }
       } catch (_e) {}
+
+      if (!canViewDoc) {
+        showToast('Access Denied: You do not have permission to view this document.');
+        return;
+      }
 
       window.__activeReaderDocMeta = {
         url: rawUrl,
         title: docTitle,
         accessLevel: accessLevel || 'public',
         targetBatch: targetBatch || '',
-        kind: isImageUrl ? 'image' : (isOfficeUrl ? 'file' : 'pdf')
+        kind: isImageUrl ? 'image' : (isOfficeUrl ? 'file' : 'pdf'),
+        materialId: optMatId,
+        allowDownloadOverride: normalizedOpts?.allowDownloadOverride
       };
       window.downloadActiveReaderDoc = () => {
         const m = window.__activeReaderDocMeta || {};
         if (m.url && typeof window.downloadItem === 'function') {
-          window.downloadItem(m.url, m.title || 'Document', m.accessLevel || 'public', m.targetBatch || '', m.kind || '');
+          window.downloadItem(
+            m.url,
+            m.title || 'Document',
+            m.accessLevel || 'public',
+            m.targetBatch || '',
+            m.kind || '',
+            { materialId: m.materialId || '', allowDownloadOverride: m.allowDownloadOverride }
+          );
         }
       };
 
@@ -3903,7 +3976,7 @@ export async function openPdfModal(pdfUrl, title, accessLevel = 'public', target
 
       const downloadBtnHtml = canDownloadDoc && rawUrl
         ? `<button type="button" class="rp-viewer-ico-btn" onclick="window.downloadActiveReaderDoc && window.downloadActiveReaderDoc()" title="Download Material" aria-label="Download Material"><i class="fa-solid fa-download"></i></button>`
-        : '';
+        : `<span style="font-size:10px; font-weight:700; color:var(--text-muted); padding:2px 6px; border:1px solid var(--border); border-radius:6px; white-space:nowrap;" title="View-Only Document"><i class="fa-solid fa-eye"></i> View Only</span>`;
 
       const inlineControls = document.getElementById('reader-modal-inline-controls');
       if (inlineControls) {
@@ -3972,6 +4045,7 @@ export async function openPdfModal(pdfUrl, title, accessLevel = 'public', target
 
       if (modal) {
         modal.style.display = 'flex';
+        modal.style.zIndex = '99996';
         modal.style.background = '#ffffff';
         modal.style.setProperty('background-color', '#ffffff', 'important');
         modal.style.setProperty('color-scheme', 'light', 'important');
@@ -7254,7 +7328,7 @@ window.renderLiveReadAloudStage = function() {
       if (alertEl) {
         if (st.lastAlert) {
           alertEl.style.display = 'flex';
-          alertEl.innerHTML = `<i class="fa-solid fa-triangle-exclamation" style="color:#dc2626; font-size:15px; flex-shrink:0;"></i><span>${st.lastAlert}</span>`;
+          alertEl.innerHTML = `<i class="fa-solid fa-triangle-exclamation" style="color:#dc2626; font-size:15px; flex-shrink:0;"></i><span>${escapeHtml(st.lastAlert)}</span>`;
         } else {
           alertEl.style.display = 'none';
           alertEl.innerHTML = '';
@@ -8566,11 +8640,14 @@ export async function submitLearningStudioPracticeResult() {
       };
 
       portalState.allTestHistoryList.unshift(uiRow);
+      if (!portalState.globalData) portalState.globalData = {};
       if (!Array.isArray(portalState.globalData.userHistory)) portalState.globalData.userHistory = [];
       portalState.globalData.userHistory.unshift(uiRow);
       if (!Array.isArray(portalState.globalData.history)) portalState.globalData.history = [];
       portalState.globalData.history.unshift(uiRow);
-      localStorage.setItem('steno_test_history', JSON.stringify(portalState.allTestHistoryList.slice(0, 150)));
+      try {
+        localStorage.setItem('steno_test_history', JSON.stringify(portalState.allTestHistoryList.slice(0, 150)));
+      } catch (_lsErr) {}
 
       if (typeof renderDailyPracticeGoalUI === 'function') renderDailyPracticeGoalUI();
       if (typeof window.renderTestHistoryTable === 'function') window.renderTestHistoryTable();
@@ -8599,7 +8676,7 @@ export function startAudioDictationTestById(id, overrideItemObj = null, isLiveLa
         return;
       }
       if (!window.activeScheduledLiveTestObj && typeof window.canUserStartOrReattemptTest === 'function') {
-        if (!window.canUserStartOrReattemptTest({ materialId: item.ID || item.id, title: item.Title || item.title })) {
+        if (!window.canUserStartOrReattemptTest({ materialId: item.ID || item.id, title: item.Title || item.title, material: item, moduleType: 'audio' })) {
           return;
         }
       }
@@ -11607,7 +11684,8 @@ window.showShorthandHoverTooltip = function(evt, word, index, totalWords) {
         const mm = String(Math.floor(secEst / 60)).padStart(2, '0');
         const ss = String(secEst % 60).padStart(2, '0');
         if (strokeEl) {
-            strokeEl.innerHTML = `${(info && info.strokeBreakdown) ? info.strokeBreakdown : `Standard consonant stem + vowel indicator for "${clean}".`}<br><span style="color:#6ee7b7;font-weight:800;">🔊 Click word to jump Dictation Audio to ${mm}:${ss}</span>`;
+            const rawStrokeMsg = (info && info.strokeBreakdown) ? String(info.strokeBreakdown) : `Standard consonant stem + vowel indicator for "${clean}".`;
+            strokeEl.innerHTML = `${escapeHtml(rawStrokeMsg)}<br><span style="color:#6ee7b7;font-weight:800;">🔊 Click word to jump Dictation Audio to ${mm}:${ss}</span>`;
         }
 
         tip.classList.remove('hidden');
@@ -11797,7 +11875,7 @@ window.openTranscribeExamSelector = function(sourceType = 'audio') {
         if (primaryKeys.length === 0) {
           grid.innerHTML = `
             <div style="grid-column: 1 / -1; padding: 18px; border-radius: 12px; background: rgba(245, 158, 11, 0.1); border: 1px dashed #f59e0b; color: #b45309; font-weight: 700; text-align: center;">
-              No Evaluation Rule has been uploaded for the <strong>${sectionTitleLabel}</strong> section yet.
+              No Evaluation Rule has been uploaded for the <strong>${escapeHtml(sectionTitleLabel)}</strong> section yet.
             </div>
           `;
         } else if (visibleKeys.length === 0) {
@@ -11816,7 +11894,7 @@ window.openTranscribeExamSelector = function(sourceType = 'audio') {
             return `
               <div class="eval-rule-select-card ${isSel ? 'selected' : ''}" data-rule-key="${escapeHtml(k)}" title="Click to select & view complete evaluation rule">
                 <div style="display:flex; justify-content:space-between; align-items:center; gap:6px; margin-bottom:4px;">
-                  <span style="font-size:10.5px; font-weight:700; color:var(--primary);">${isPinned ? '★ Pinned · ' : ''}${sectionTitleLabel}</span>
+                  <span style="font-size:10.5px; font-weight:700; color:var(--primary);">${isPinned ? '★ Pinned · ' : ''}${escapeHtml(sectionTitleLabel)}</span>
                   <div style="display:flex; align-items:center; gap:6px;">
                     <button type="button" class="rp-pin-rule-btn" data-pin-rule-key="${escapeHtml(k)}" title="${isPinned ? 'Unpin favourite rule' : 'Pin to top (max 3)'}" style="border:none; background:transparent; cursor:pointer; padding:0 3px; font-size:14px; color:${isPinned ? '#d97706' : 'var(--text-muted)'}; line-height:1;">
                       <i class="fa-${isPinned ? 'solid' : 'regular'} fa-star"></i>
@@ -12175,9 +12253,9 @@ window.openUniversalMediaViewer = function(rawUrl, title, isVideoCourseAudioMode
           <div style="background:rgba(255,255,255,0.05); border:1px solid rgba(148,163,184,0.22); border-radius:16px; padding:18px 20px; max-width:560px; width:100%; display:flex; flex-direction:column; align-items:center; gap:14px;">
             <div style="text-align:center;">
               <div style="font-size:11px; font-weight:800; color:#34d399; letter-spacing:0.04em; margin-bottom:4px;">
-                <i class="fa-solid fa-headphones"></i> PROTECTED MP3 AUDIO-ONLY MODE${hasClipWindow ? ` · ✂️ ${clipCfg.startLabel || '00:00'}–${clipCfg.endLabel || 'End'}` : ''}
+                <i class="fa-solid fa-headphones"></i> PROTECTED MP3 AUDIO-ONLY MODE${hasClipWindow ? ` · ✂️ ${escapeHtml(clipCfg.startLabel || '00:00')}–${escapeHtml(clipCfg.endLabel || 'End')}` : ''}
               </div>
-              <h3 style="margin:0; font-size:16px; font-weight:800; color:#f8fafc; line-height:1.35;">${title || 'Video Course Lecture'}</h3>
+              <h3 style="margin:0; font-size:16px; font-weight:800; color:#f8fafc; line-height:1.35;">${escapeHtml(title || 'Video Course Lecture')}</h3>
             </div>
 
             <div id="vc-audio-eq-visualizer" style="display:flex; align-items:flex-end; justify-content:center; gap:5px; height:24px;">
@@ -12189,7 +12267,7 @@ window.openUniversalMediaViewer = function(rawUrl, title, isVideoCourseAudioMode
             </div>
 
             ${ytId ? `
-              <iframe id="hidden-youtube-audio" src="https://www.youtube.com/embed/${ytId}?autoplay=1&enablejsapi=1&playsinline=1&vq=tiny&controls=0${ytClipQuery}&origin=${encodeURIComponent(window.location.origin)}" style="width:1px; height:1px; opacity:0; position:absolute; pointer-events:none; border:none;" allow="autoplay; encrypted-media"></iframe>
+              <iframe id="hidden-youtube-audio" src="https://www.youtube.com/embed/${encodeURIComponent(String(ytId).replace(/[^a-zA-Z0-9_-]/g, ''))}?autoplay=1&enablejsapi=1&playsinline=1&vq=tiny&controls=0${ytClipQuery}&origin=${encodeURIComponent(window.location.origin)}" style="width:1px; height:1px; opacity:0; position:absolute; pointer-events:none; border:none;" allow="autoplay; encrypted-media"></iframe>
             ` : `
               <audio id="universal-audio-player" autoplay controlsList="nodownload" oncontextmenu="return false;" style="display:none;"
                      onplay="if(typeof window.syncUniversalAudioPlayPauseUI==='function') window.syncUniversalAudioPlayPauseUI(true)"
@@ -12833,7 +12911,7 @@ export function injectSideBySideShorthandAnnotationStudio(historyItem) {
       toggleSideBtn.onclick = () => {
         sideOn = !sideOn;
         if (sideOn) {
-          splitWrap.style.gridTemplateColumns = 'repeat(auto-fit, minmax(320px, 1fr))';
+          splitWrap.style.gridTemplateColumns = 'repeat(auto-fit, minmax(min(100%, 320px), 1fr))';
           const diffSource = shell.querySelector('#diff-output-box, .diff-text-box, [id*="diff"], [id*="comparison"]');
           diffSlot.innerHTML = `<div style="font-size: 11px; font-weight: 800; color: var(--primary); margin-bottom: 8px; text-transform: uppercase;">Transcription Diff Reference</div>` +
             (diffSource ? diffSource.innerHTML : `<div style="white-space: pre-wrap;">${escapeHtml(historyItem.UserTypedText || historyItem.userTypedText || 'Diff preview synced with report below.')}</div>`);

@@ -8,10 +8,17 @@ import { portalState } from '../core/state.ts';
 import { onDomReady } from '../core/domReady.ts';
 import { escapeHtml } from '../utils/formatting.ts';
 import { filterEligibleCouponsForPlan, isCouponEligibleForBatch, normalizeCouponTargetBatches } from '../utils/feeMath.ts';
-import { SPECIAL_COURSE_MODULES, SPECIAL_COURSE_MODULE_KEYS, buildStudentTabsWithSpecialCourses, isBatchEnrollmentClosedFromMeta } from '../utils/permissions.ts';
+import { SPECIAL_COURSE_MODULES, SPECIAL_COURSE_MODULE_KEYS, buildStudentTabsWithSpecialCourses, getBatchAdmissionStateFromMeta, isBatchEnrollmentClosedFromMeta, resolvePlanAllowedModules } from '../utils/permissions.ts';
 import { getInstituteBatchesList, getUserAssignedBatchesList, loadAdminData, safeNotify, userHasBatchAssigned } from './adminPanel.js';
 import { closeAllDeviceNavMenu, navigateTo } from './authAndNavigation.js';
 import { apiCall, filterRecordsForCurrentUser, mountServerPaginationToolbar, showToast, syncPublicHeaderThemeToggle } from './apiAndCore.js';
+
+function getBatchAdmissionStateClient(batchName) {
+  const metaMap = (window.rpBatchMetaMap && typeof window.rpBatchMetaMap === 'object' && Object.keys(window.rpBatchMetaMap).length > 0)
+    ? window.rpBatchMetaMap
+    : ((portalState.globalData && portalState.globalData.batchMetaMap) || (portalState.adminData && portalState.adminData.batchMetaMap) || {});
+  return getBatchAdmissionStateFromMeta(batchName, metaMap);
+}
 
 function isBatchEnrollmentClosedClient(batchName) {
   const metaMap = (window.rpBatchMetaMap && typeof window.rpBatchMetaMap === 'object' && Object.keys(window.rpBatchMetaMap).length > 0)
@@ -21,36 +28,59 @@ function isBatchEnrollmentClosedClient(batchName) {
 }
 
 function formatSpecialCoursesSummaryText(rawMods) {
-  const arr = Array.isArray(rawMods)
-    ? rawMods.map((m) => String(m || '').trim().toLowerCase()).filter((m) => SPECIAL_COURSE_MODULE_KEYS.includes(m))
-    : [];
-  if (arr.length === 0 || arr.length >= SPECIAL_COURSE_MODULE_KEYS.length) {
+  const effectiveKeys = resolvePlanAllowedModules(rawMods);
+  if (effectiveKeys.length === 0) {
+    return '0 of 7 Special Courses (Batch Core Only)';
+  }
+  if (effectiveKeys.length >= SPECIAL_COURSE_MODULE_KEYS.length) {
     return 'All 7 Special Courses';
   }
-  return arr.map((k) => {
+  return effectiveKeys.map((k) => {
     const found = SPECIAL_COURSE_MODULES.find((m) => m.key === k);
     return found ? found.shortLabel : k;
   }).join(', ');
 }
 
+const SPECIAL_COURSE_ICONS = {
+  audio: 'fa-headphones-simple',
+  pitman: 'fa-book-open',
+  words: 'fa-spell-check',
+  typingtest: 'fa-keyboard',
+  cbttest: 'fa-laptop-code',
+  videocourse: 'fa-circle-play',
+  pdf: 'fa-file-pdf'
+};
+
+function resolveEffectivePlanModules(rawMods) {
+  return resolvePlanAllowedModules(rawMods);
+}
+
 function renderSpecialCoursesBadgesHtml(rawMods) {
-  const arr = Array.isArray(rawMods)
-    ? rawMods.map((m) => String(m || '').trim().toLowerCase()).filter((m) => SPECIAL_COURSE_MODULE_KEYS.includes(m))
-    : [];
-  if (arr.length === 0 || arr.length >= SPECIAL_COURSE_MODULE_KEYS.length) {
-    return `<div style="margin-top:6px; display:flex; align-items:center; gap:5px; flex-wrap:wrap; font-size:11px;">
-      <span style="font-weight:800; color:var(--text-muted);"><i class="fa-solid fa-graduation-cap" style="color:var(--primary);"></i> Courses:</span>
-      <span style="padding:2px 7px; border-radius:6px; background:rgba(37,99,235,0.1); color:var(--primary); font-weight:800; font-size:10.5px;">All 7 Special Courses Included</span>
+  const effectiveKeys = resolveEffectivePlanModules(rawMods);
+  const effectiveList = SPECIAL_COURSE_MODULES.filter((m) => effectiveKeys.includes(m.key));
+  if (effectiveList.length >= SPECIAL_COURSE_MODULES.length) {
+    return `<div class="rp-plan-courses-block" style="margin-top:7px;">
+      <span class="rp-plan-course-summary-line is-all">
+        <i class="fa-solid fa-circle-check"></i> All ${SPECIAL_COURSE_MODULES.length} Special Courses Unlocked
+      </span>
     </div>`;
   }
-  const chips = arr.map((k) => {
-    const found = SPECIAL_COURSE_MODULES.find((m) => m.key === k);
-    const lbl = found ? found.shortLabel : k;
-    return `<span style="padding:2px 7px; border-radius:6px; background:rgba(124,58,237,0.1); color:#6d28d9; font-weight:800; font-size:10.5px; border:1px solid rgba(124,58,237,0.22);">${escapeHtml(lbl)}</span>`;
+  if (effectiveList.length === 0) {
+    return `<div class="rp-plan-courses-block" style="margin-top:7px;">
+      <span class="rp-plan-course-summary-line is-none">
+        <i class="fa-solid fa-circle-info"></i> Batch Core Only (0 of ${SPECIAL_COURSE_MODULES.length} Special Courses)
+      </span>
+    </div>`;
+  }
+  const chips = effectiveList.map((m) => {
+    const icon = SPECIAL_COURSE_ICONS[m.key] || 'fa-check';
+    return `<span class="rp-plan-course-tag"><i class="fa-solid ${icon}" style="color:var(--primary); font-size:10px;"></i> ${escapeHtml(m.label)}</span>`;
   }).join('');
-  return `<div style="margin-top:6px; display:flex; align-items:center; gap:4px; flex-wrap:wrap; font-size:11px;">
-    <span style="font-weight:800; color:var(--text-muted);"><i class="fa-solid fa-graduation-cap" style="color:#6d28d9;"></i> Special Courses (${arr.length}):</span>
-    ${chips}
+  return `<div class="rp-plan-courses-block" style="margin-top:7px;">
+    <div style="font-size:11px; font-weight:800; color:var(--text-muted);">
+      <i class="fa-solid fa-graduation-cap" style="color:var(--primary);"></i> Included Courses (${effectiveList.length} of ${SPECIAL_COURSE_MODULES.length}):
+    </div>
+    <div class="rp-plan-courses-inline-list">${chips}</div>
   </div>`;
 }
 
@@ -247,7 +277,9 @@ export function getResolvedFeeConfig() {
           ? p.allowedModules.map((m) => String(m || '').trim().toLowerCase()).filter(Boolean)
           : (String(p.allowedModules || '').trim().toUpperCase() === 'ALL'
               ? []
-              : String(p.allowedModules || '').split(/[,;|]+/).map((m) => m.trim().toLowerCase()).filter(Boolean));
+              : (String(p.allowedModules || '').trim().toUpperCase() === 'NONE'
+                  ? ['none']
+                  : String(p.allowedModules || '').split(/[,;|]+/).map((m) => m.trim().toLowerCase()).filter(Boolean)));
         return {
           id: String(p.id || ('MP-' + (idx + 1))),
           name: String(p.name || 'Member Plan').trim(),
@@ -306,7 +338,9 @@ export function getResolvedFeeConfig() {
             ? p.allowedModules.map((m) => String(m || '').trim().toLowerCase()).filter(Boolean)
             : (String(p.allowedModules || '').trim().toUpperCase() === 'ALL'
                 ? []
-                : String(p.allowedModules || '').split(/[,;|]+/).map((m) => m.trim().toLowerCase()).filter(Boolean));
+                : (String(p.allowedModules || '').trim().toUpperCase() === 'NONE'
+                    ? ['none']
+                    : String(p.allowedModules || '').split(/[,;|]+/).map((m) => m.trim().toLowerCase()).filter(Boolean)));
           return {
             id: String(p.id || ('BP-' + (idx + 1))),
             cycle: inferBillingCycle(p.cycle, nm, days),
@@ -974,6 +1008,7 @@ window.selectBatchPlanChip = function (batchIdx, planIdx) {
     const daysEl = card.querySelector('.rp-batch-active-days');
     const noteEl = card.querySelector('.rp-batch-active-note');
     const instBadgeEl = card.querySelector('.rp-batch-inst-badge');
+    const coursesWrapEl = card.querySelector('.rp-batch-courses-wrap');
     const payBtn = card.querySelector('.rp-batch-pay-cta');
     const isZeroFreePlan = amt <= 0;
     if (priceEl) priceEl.textContent = isZeroFreePlan ? '₹0 (Free)' : ('₹' + amt.toLocaleString('en-IN'));
@@ -981,6 +1016,14 @@ window.selectBatchPlanChip = function (batchIdx, planIdx) {
     if (noteEl && note) noteEl.textContent = note;
     if (instBadgeEl) {
       instBadgeEl.style.display = allowInst && amt > 0 ? 'inline-flex' : 'none';
+    }
+    if (coursesWrapEl) {
+      const cfg = getResolvedFeeConfig();
+      const bPlans = (cfg.batchPlans && cfg.batchPlans[bName]) || [];
+      const chosenPlan = bPlans[planIdx] || bPlans[0];
+      if (chosenPlan) {
+        coursesWrapEl.innerHTML = renderSpecialCoursesBadgesHtml(chosenPlan.allowedModules);
+      }
     }
     if (payBtn) {
       if (payBtn.getAttribute('data-enrollment-closed') === '1') {
@@ -1134,7 +1177,7 @@ window.renderBuyPlansCatalog = async function (mountId = 'buy-plans-catalog-moun
     const statusBannerHtml = `
       <div class="card rp-fee-status-overview-card" style="margin-bottom:14px; border:1px solid var(--border); padding:14px 16px;">
         <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px;">
-          <div style="flex:1; min-width:220px;">
+          <div style="flex:1; min-width:min(100%, 220px);">
             ${isActiveMember
               ? `<div style="font-size:13.5px; font-weight:800; color:#059669;"><i class="fa-solid fa-crown"></i> Active Member: ${escapeHtml(cu.membershipPlan || 'Member Pass')}${cu.membershipValidUntil ? ` · Valid till ${escapeHtml(cu.membershipValidUntil)}` : ''}</div>
                  <div style="font-size:12px; color:var(--text-muted); margin-top:2px;">Included Batches Scope: <strong style="color:var(--secondary);">${escapeHtml(memberScopeText)}</strong></div>`
@@ -1245,14 +1288,16 @@ window.renderBuyPlansCatalog = async function (mountId = 'buy-plans-catalog-moun
       const alreadyEnrolled = (typeof userHasBatchAssigned === 'function')
         ? userHasBatchAssigned(cu.userId, bName, cu.batch || cu.Batch || '')
         : userBatches.some((ub) => ub.toLowerCase() === bName.toLowerCase());
-      const isEnrollmentClosed = isBatchEnrollmentClosedClient(bName);
+      const admState = getBatchAdmissionStateClient(bName);
+      const isEnrollmentClosed = admState.isClosed;
+      const closeDate = admState.admissionCloseDate;
       const balInfo = installmentMap[bName];
       const hasPendingBalance = Boolean(balInfo && balInfo.remainingBalance > 0);
       const pendingBatchReq = window.getPendingFeeRequestForTarget('batch', bName);
-      const safeB = escapeHtml(bName).replace(/'/g, "\\'");
-      const safeFirstPlan = escapeHtml(firstPlan.name).replace(/'/g, "\\'");
-      const safeFirstCycle = escapeHtml(firstPlan.cycle || firstPlan.name).replace(/'/g, "\\'");
-      const safeBalPlan = escapeHtml((balInfo && balInfo.planName) || firstPlan.name).replace(/'/g, "\\'");
+      const safeB = escapeHtml(String(bName).replace(/\\/g, '\\\\').replace(/'/g, "\\'"));
+      const safeFirstPlan = escapeHtml(String(firstPlan.name).replace(/\\/g, '\\\\').replace(/'/g, "\\'"));
+      const safeFirstCycle = escapeHtml(String(firstPlan.cycle || firstPlan.name).replace(/\\/g, '\\\\').replace(/'/g, "\\'"));
+      const safeBalPlan = escapeHtml(String((balInfo && balInfo.planName) || firstPlan.name).replace(/\\/g, '\\\\').replace(/'/g, "\\'"));
       const theme = batchColorThemes[bIdx % batchColorThemes.length];
 
       return `
@@ -1261,7 +1306,9 @@ window.renderBuyPlansCatalog = async function (mountId = 'buy-plans-catalog-moun
             <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:8px; flex-wrap:wrap;">
               <span class="rp-plan-type-badge"><i class="fa-solid ${theme.icon}"></i> Batch Plan</span>
               <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
-                ${isEnrollmentClosed ? '<span style="font-size:10.5px; font-weight:800; color:#dc2626; background:rgba(220,38,38,0.12); padding:2px 8px; border-radius:6px; border:1px solid rgba(220,38,38,0.3);"><i class="fa-solid fa-lock"></i> Enrollment Closed</span>' : ''}
+                ${isEnrollmentClosed
+                  ? `<span style="font-size:10.5px; font-weight:800; color:#dc2626; background:rgba(220,38,38,0.12); padding:2px 8px; border-radius:6px; border:1px solid rgba(220,38,38,0.3);"><i class="fa-solid fa-lock"></i> ${admState.reason === 'date' && closeDate ? `Closed on ${escapeHtml(closeDate)}` : 'Enrollment Closed'}</span>`
+                  : (closeDate ? `<span style="font-size:10.5px; font-weight:800; color:#b45309; background:rgba(245,158,11,0.12); padding:2px 8px; border-radius:6px; border:1px solid rgba(245,158,11,0.3);"><i class="fa-regular fa-calendar-xmark"></i> Adm Closes: ${escapeHtml(closeDate)}</span>` : '')}
                 ${pendingBatchReq
                   ? '<span style="font-size:11px; font-weight:800; color:#d97706;"><i class="fa-solid fa-hourglass-half"></i> Approval Pending</span>'
                   : (alreadyEnrolled
@@ -1281,14 +1328,14 @@ window.renderBuyPlansCatalog = async function (mountId = 'buy-plans-catalog-moun
             ` : ''}
             <div class="rp-plan-included-batches-box">
               <div><strong>Included Batch:</strong> <span style="color:var(--secondary); font-weight:700;">${escapeHtml(bName)}</span> + RP-Trail (Free)</div>
-              ${renderSpecialCoursesBadgesHtml(batchAllowedMods)}
+              <div class="rp-batch-courses-wrap">${renderSpecialCoursesBadgesHtml(batchAllowedMods)}</div>
             </div>
             <div class="rp-batch-inst-badge" style="display:${firstPlan.allowInstallments && firstPlan.amount > 0 && !isEnrollmentClosed ? 'inline-flex' : 'none'}; align-items:center; gap:5px; margin-top:7px; font-size:11px; font-weight:700; color:#0284c7;">
               <i class="fa-solid fa-layer-group"></i> 2-Part Split Installments Available
             </div>
             ${isEnrollmentClosed ? `
               <div style="margin-top:8px; padding:8px 10px; border-radius:9px; background:rgba(220,38,38,0.09); border:1px solid rgba(220,38,38,0.32); font-size:11.5px; color:#b91c1c; font-weight:700; line-height:1.45;">
-                <i class="fa-solid fa-ban"></i> New enrollments for <strong>${escapeHtml(bName)}</strong> are currently closed by Admin.${alreadyEnrolled ? ' Your existing access remains active.' : ''}
+                <i class="fa-solid fa-ban"></i> ${admState.reason === 'date' && closeDate ? `Admissions for <strong>${escapeHtml(bName)}</strong> closed after <strong>${escapeHtml(closeDate)}</strong>.` : `New admissions for <strong>${escapeHtml(bName)}</strong> are currently closed by Admin.`}${alreadyEnrolled ? ' Your existing access remains active.' : ''}
               </div>
             ` : ''}
             ${pendingBatchReq ? `
@@ -1349,18 +1396,219 @@ window.renderBuyPlansCatalog = async function (mountId = 'buy-plans-catalog-moun
       }
     };
 
+    const allCoursesOverviewHtml = `
+      <div class="rp-courses-included-strip">
+        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
+          <strong style="font-size:13px; color:var(--secondary);"><i class="fa-solid fa-layer-group" style="color:var(--primary);"></i> All ${SPECIAL_COURSE_MODULES.length} Special Courses Available Across Portal Plans</strong>
+          <span style="font-size:11.5px; color:var(--text-muted); font-weight:600;">Each batch or member plan clearly lists which courses are unlocked below.</span>
+        </div>
+        <div class="rp-courses-included-grid">
+          ${SPECIAL_COURSE_MODULES.map((mod) => `
+            <div class="rp-course-mini-card">
+              <i class="fa-solid ${SPECIAL_COURSE_ICONS[mod.key] || 'fa-book'}" style="color:var(--primary); font-size:13px; flex-shrink:0;"></i>
+              <span style="min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${escapeHtml(mod.label)}</span>
+            </div>
+          `).join('')}
+        </div>
+      </div>
+    `;
+
+    // Build side-by-side Plan Comparison Matrix across RP-Trail + Member Plans + Batch Plans
+    const compareCols = [
+      {
+        kind: 'free',
+        title: 'RP-Trail (Free)',
+        categoryLabel: 'Permanent Free Tier',
+        cyclesHtml: '<strong class="tabular-nums" style="color:#059669;">₹0</strong> (Free Forever)',
+        validityText: 'Permanent',
+        installmentsText: 'Not Needed',
+        admissionHtml: '<span style="color:#059669; font-weight:700;"><i class="fa-solid fa-circle-check"></i> Open Always</span>',
+        batchesText: 'RP-Trail Free Tier Only',
+        coursesSummaryText: 'Free / Public Pool Only',
+        reattemptHtml: '<span style="color:#b45309; font-weight:700;"><i class="fa-solid fa-ban"></i> 1 Attempt Only</span>',
+        modulesSet: new Set(SPECIAL_COURSE_MODULE_KEYS),
+        actionHtml: '<span style="font-size:11px; font-weight:700; color:#059669;"><i class="fa-solid fa-circle-check"></i> Active Free Tier</span>'
+      },
+      ...(cfg.memberPlans || []).map((mp, mIdx) => {
+        const opts = Array.isArray(mp.billingOptions) && mp.billingOptions.length > 0
+          ? mp.billingOptions
+          : [{ cycle: 'Annual', label: 'Standard', amount: mp.amount || 0, validityDays: mp.validityDays || 365, allowInstallments: false, firstInstallmentPercent: 50 }];
+        const firstOpt = opts[0];
+        const batchInfo = resolvePlanIncludedBatches(mp, allBatchNames);
+        const effMods = resolveEffectivePlanModules(mp.allowedModules);
+        const pendingMemberReq = window.getPendingFeeRequestForTarget('member', 'ALL_BATCHES', mp.name);
+        const fullFirstTitle = opts.length > 1 ? `${mp.name} — ${firstOpt.label}` : mp.name;
+        const safeFullTitle = escapeHtml(fullFirstTitle).replace(/'/g, "\\'");
+        const safeMainName = escapeHtml(mp.name).replace(/'/g, "\\'");
+        const safeCycle = escapeHtml(firstOpt.cycle || firstOpt.label).replace(/'/g, "\\'");
+        const safeScope = escapeHtml(mp.accessScope || 'ALL_PAST_CURRENT_UPCOMING').replace(/'/g, "\\'");
+        const safeIncBatches = escapeHtml(mp.includedBatches || '').replace(/'/g, "\\'");
+        const cyclesHtml = opts.map((o) =>
+          `<div class="tabular-nums">${escapeHtml(o.label || o.cycle)}: <strong>${o.amount > 0 ? '₹' + o.amount.toLocaleString('en-IN') : '₹0'}</strong> <span style="color:var(--text-muted);">(${o.validityDays}d)</span></div>`
+        ).join('');
+        const anyInst = opts.some((o) => o.allowInstallments && o.amount > 0);
+        const actionHtml = pendingMemberReq
+          ? '<span style="font-size:11px; font-weight:700; color:#d97706;"><i class="fa-solid fa-hourglass-half"></i> Pending</span>'
+          : `<button type="button" class="btn btn-primary btn-sm" style="padding:4px 10px; font-size:11px; background:#7c3aed; border-color:#7c3aed;" onclick="window.openStudentUpiFeeCheckout('member', 'ALL_BATCHES', ${Math.max(0, Number(firstOpt.amount || 0))}, '${safeFullTitle}', ${firstOpt.validityDays}, '${safeFullTitle}', 'buy-plans-upi-checkout-panel', { mainPlanName: '${safeMainName}', billingCycle: '${safeCycle}', accessScope: '${safeScope}', includedBatches: '${safeIncBatches}', includeUpcoming: ${mp.includeUpcoming ? 'true' : 'false'}, allowInstallments: ${firstOpt.allowInstallments && firstOpt.amount > 0 ? 'true' : 'false'}, firstInstallmentPercent: ${firstOpt.firstInstallmentPercent || 50} })">${firstOpt.amount > 0 ? 'Buy Plan' : 'Request Free'}</button>`;
+        return {
+          kind: 'member',
+          title: mp.name,
+          categoryLabel: 'Member Pass',
+          cyclesHtml,
+          validityText: `${firstOpt.validityDays}${opts.length > 1 ? '+' : ''} Days`,
+          installmentsText: anyInst ? '2-Part Split Available' : 'Full Payment',
+          admissionHtml: '<span style="color:#7c3aed; font-weight:700;"><i class="fa-solid fa-crown"></i> Open</span>',
+          batchesText: batchInfo.displayText,
+          coursesSummaryText: effMods.length >= SPECIAL_COURSE_MODULE_KEYS.length ? 'All 7 Full Access' : `${effMods.length} of 7 Courses`,
+          reattemptHtml: '<span style="color:#059669; font-weight:700;"><i class="fa-solid fa-rotate"></i> Unlimited (Covered Batches)</span>',
+          modulesSet: new Set(effMods),
+          actionHtml
+        };
+      }),
+      ...allBatchNames.map((bName) => {
+        const plans = (cfg.batchPlans[bName] && cfg.batchPlans[bName].length > 0) ? cfg.batchPlans[bName] : [];
+        const firstPlan = plans[0] || { name: 'Standard Plan', cycle: 'Custom', amount: 0, validityDays: 90, allowInstallments: false, firstInstallmentPercent: 50, allowedModules: [] };
+        const unionMods = plans.length > 0
+          ? Array.from(new Set(plans.flatMap((p) => resolveEffectivePlanModules(p.allowedModules))))
+          : resolveEffectivePlanModules(firstPlan.allowedModules);
+        const alreadyEnrolled = (typeof userHasBatchAssigned === 'function')
+          ? userHasBatchAssigned(cu.userId, bName, cu.batch || cu.Batch || '')
+          : userBatches.some((ub) => ub.toLowerCase() === bName.toLowerCase());
+        const admState = getBatchAdmissionStateClient(bName);
+        const isEnrollmentClosed = admState.isClosed;
+        const closeDate = admState.admissionCloseDate;
+        const pendingBatchReq = window.getPendingFeeRequestForTarget('batch', bName);
+        const safeB = escapeHtml(String(bName).replace(/\\/g, '\\\\').replace(/'/g, "\\'"));
+        const safeFirstPlan = escapeHtml(String(firstPlan.name).replace(/\\/g, '\\\\').replace(/'/g, "\\'"));
+        const safeFirstCycle = escapeHtml(String(firstPlan.cycle || firstPlan.name).replace(/\\/g, '\\\\').replace(/'/g, "\\'"));
+        const cyclesHtml = plans.length > 0
+          ? plans.map((pl) => `<div class="tabular-nums">${escapeHtml(pl.name)}: <strong>${pl.amount > 0 ? '₹' + pl.amount.toLocaleString('en-IN') : '₹0'}</strong> <span style="color:var(--text-muted);">(${pl.validityDays}d)</span></div>`).join('')
+          : '<span style="color:var(--text-muted);">Contact Admin</span>';
+        const anyInst = plans.some((p) => p.allowInstallments && p.amount > 0);
+        const admissionHtml = isEnrollmentClosed
+          ? `<span style="color:#dc2626; font-weight:700;"><i class="fa-solid fa-lock"></i> ${admState.reason === 'date' && closeDate ? `Closed (${escapeHtml(closeDate)})` : 'Closed'}</span>`
+          : (closeDate
+              ? `<span style="color:#b45309; font-weight:700;">Closes ${escapeHtml(closeDate)}</span>`
+              : '<span style="color:#059669; font-weight:700;">Open</span>');
+        let actionHtml = '<span style="font-size:11px; color:var(--text-muted);">Not Priced</span>';
+        if (pendingBatchReq) {
+          actionHtml = '<span style="font-size:11px; font-weight:700; color:#d97706;"><i class="fa-solid fa-hourglass-half"></i> Pending</span>';
+        } else if (isEnrollmentClosed) {
+          actionHtml = '<span style="font-size:11px; font-weight:700; color:#dc2626;"><i class="fa-solid fa-lock"></i> Closed</span>';
+        } else if (plans.length > 0) {
+          actionHtml = `<button type="button" class="btn btn-primary btn-sm" style="padding:4px 10px; font-size:11px;" onclick="window.openStudentUpiFeeCheckout('batch', '${safeB}', ${Math.max(0, Number(firstPlan.amount || 0))}, '${safeB} — ${safeFirstPlan}', ${firstPlan.validityDays}, '${safeFirstPlan}', 'buy-plans-upi-checkout-panel', { allowInstallments: ${firstPlan.allowInstallments && firstPlan.amount > 0 ? 'true' : 'false'}, firstInstallmentPercent: ${firstPlan.firstInstallmentPercent || 50}, billingCycle: '${safeFirstCycle}' })">${firstPlan.amount > 0 ? (alreadyEnrolled ? 'Renew' : 'Buy Batch') : 'Request Free'}</button>`;
+        }
+        return {
+          kind: 'batch',
+          title: bName,
+          categoryLabel: 'Dedicated Batch',
+          cyclesHtml,
+          validityText: plans.length > 0 ? `${firstPlan.validityDays}${plans.length > 1 ? '+' : ''} Days` : '-',
+          installmentsText: anyInst ? '2-Part Split Available' : 'Full Payment',
+          admissionHtml,
+          batchesText: `${bName} + RP-Trail (Free)`,
+          coursesSummaryText: unionMods.length >= SPECIAL_COURSE_MODULE_KEYS.length ? 'All 7 Full Access' : `${unionMods.length} of 7 Courses`,
+          reattemptHtml: `<span style="color:#059669; font-weight:700;"><i class="fa-solid fa-rotate"></i> Unlimited (${escapeHtml(bName)} Tests)</span>`,
+          modulesSet: new Set(unionMods),
+          actionHtml
+        };
+      })
+    ];
+
+    const trialOnlyTestKeys = new Set(['audio', 'pitman', 'typingtest', 'cbttest']);
+    const comparisonMatrixHtml = compareCols.length > 0 ? `
+      <div class="rp-plan-compare-card" id="rp-buy-plans-compare-section">
+        <div class="rp-plan-compare-head">
+          <div>
+            <h4 style="margin:0; font-size:15px; font-weight:800; color:var(--secondary);"><i class="fa-solid fa-table-columns" style="color:var(--primary);"></i> Compare All Plans Side-by-Side</h4>
+            <p style="margin:2px 0 0 0; font-size:12px; color:var(--text-muted);">Clear comparison of Free Tier vs. Member Tiers vs. Dedicated Batches across pricing, reattempts, and all ${SPECIAL_COURSE_MODULES.length} Special Courses.</p>
+          </div>
+          <span class="tabular-nums" style="font-size:11.5px; font-weight:700; color:var(--text-muted);">${compareCols.length} Plans Compared</span>
+        </div>
+        <div class="rp-plan-compare-scroll">
+          <table class="rp-plan-compare-table">
+            <thead>
+              <tr>
+                <th>Plan Feature / Course</th>
+                ${compareCols.map((c) => `
+                  <th>
+                    <div style="font-size:10px; text-transform:uppercase; letter-spacing:0.04em; color:${c.kind === 'member' ? '#7c3aed' : (c.kind === 'free' ? '#b45309' : 'var(--primary)')};">${escapeHtml(c.categoryLabel)}</div>
+                    <div style="font-size:13px; font-weight:800; color:var(--secondary); margin-top:2px;">${escapeHtml(c.title)}</div>
+                  </th>
+                `).join('')}
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td>Pricing &amp; Billing Cycles</td>
+                ${compareCols.map((c) => `<td>${c.cyclesHtml}</td>`).join('')}
+              </tr>
+              <tr>
+                <td>Validity</td>
+                ${compareCols.map((c) => `<td class="tabular-nums">${escapeHtml(c.validityText)}</td>`).join('')}
+              </tr>
+              <tr>
+                <td>Split Installments</td>
+                ${compareCols.map((c) => `<td>${escapeHtml(c.installmentsText)}</td>`).join('')}
+              </tr>
+              <tr>
+                <td>Admission Status</td>
+                ${compareCols.map((c) => `<td>${c.admissionHtml}</td>`).join('')}
+              </tr>
+              <tr>
+                <td>Included Batches</td>
+                ${compareCols.map((c) => `<td>${escapeHtml(c.batchesText)}</td>`).join('')}
+              </tr>
+              <tr>
+                <td>Test Reattempts (CBT / Typing / Pitman / Audio)</td>
+                ${compareCols.map((c) => `<td>${c.reattemptHtml}</td>`).join('')}
+              </tr>
+              <tr>
+                <td>Special Courses Coverage</td>
+                ${compareCols.map((c) => {
+                  const cnt = c.modulesSet.size;
+                  const colColor = c.kind === 'free' ? '#b45309' : (cnt >= SPECIAL_COURSE_MODULE_KEYS.length ? '#059669' : (cnt === 0 ? '#dc2626' : 'var(--primary)'));
+                  return `<td style="color:${colColor}; font-weight:800;">${escapeHtml(c.coursesSummaryText)}</td>`;
+                }).join('')}
+              </tr>
+              ${SPECIAL_COURSE_MODULES.map((mod) => `
+                <tr>
+                  <td><i class="fa-solid ${SPECIAL_COURSE_ICONS[mod.key] || 'fa-book'}" style="color:var(--primary); width:16px;"></i> ${escapeHtml(mod.label)}</td>
+                  ${compareCols.map((c) => {
+                    if (c.kind === 'free') {
+                      return trialOnlyTestKeys.has(mod.key)
+                        ? '<td><span class="rp-cmp-pill is-trial"><i class="fa-solid fa-circle-half-stroke"></i> Public Trial (1 Attempt)</span></td>'
+                        : '<td><span class="rp-cmp-pill is-limited"><i class="fa-regular fa-circle-dot"></i> Free Pool Only</span></td>';
+                    }
+                    const ok = c.modulesSet.has(mod.key);
+                    return ok
+                      ? '<td><span class="rp-cmp-pill is-full"><i class="fa-solid fa-circle-check"></i> Full Access</span></td>'
+                      : '<td><span class="rp-cmp-pill is-excluded"><i class="fa-solid fa-circle-xmark"></i> Not Included</span></td>';
+                  }).join('')}
+                </tr>
+              `).join('')}
+              <tr>
+                <td>Enroll / Action</td>
+                ${compareCols.map((c) => `<td>${c.actionHtml}</td>`).join('')}
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    ` : '';
+
     const mergedPlansShowcaseHtml = `
       <div id="rp-merged-plans-hub-container" class="rp-merged-plans-hub">
         <div class="rp-merged-plans-hero">
           <div style="position:relative; z-index:1;">
-            <div style="display:inline-flex; align-items:center; gap:6px; font-size:11px; font-weight:800; letter-spacing:0.06em; text-transform:uppercase; background:rgba(255,255,255,0.18); padding:4px 10px; border-radius:999px; margin-bottom:7px;">
+            <div style="display:inline-flex; align-items:center; gap:6px; font-size:11px; font-weight:800; letter-spacing:0.06em; text-transform:uppercase; background:rgba(255,255,255,0.18); padding:4px 10px; border-radius:8px; margin-bottom:7px;">
               <i class="fa-solid fa-crown"></i> Membership Passes &amp; Dedicated Batches
             </div>
             <h3 style="margin:0; font-size:19px; font-weight:900; color:#ffffff; letter-spacing:-0.01em;">
               Explore All Member Tiers &amp; Batch Plans
             </h3>
             <p style="margin:4px 0 0 0; font-size:12.5px; color:rgba(255,255,255,0.88);">
-              Compare Monthly, Quarterly &amp; Annual billing options and see the exact batches included in every plan.
+              View all ${SPECIAL_COURSE_MODULES.length} included courses, switch billing cycles, and compare every plan side-by-side below.
             </p>
           </div>
           <div class="rp-merged-plans-filter-bar" role="tablist" aria-label="Filter plans">
@@ -1376,6 +1624,7 @@ window.renderBuyPlansCatalog = async function (mountId = 'buy-plans-catalog-moun
           </div>
         </div>
         <div class="rp-merged-plans-body">
+          ${allCoursesOverviewHtml}
           ${hasAnyPlans ? `
             <div class="rp-merged-plans-grid">
               ${memberCardsHtml}
@@ -1389,6 +1638,7 @@ window.renderBuyPlansCatalog = async function (mountId = 'buy-plans-catalog-moun
               No Member Plans or paid batches published yet. You currently have permanent free access to <strong>RP-Trail</strong>.
             </div>
           `}
+          ${comparisonMatrixHtml}
         </div>
       </div>
     `;
@@ -1430,7 +1680,7 @@ export function renderStudentInstallmentTrackerBanner() {
           const safeP = escapeHtml(b.planName).replace(/'/g, "\\'");
           return `
             <div class="rp-installment-bar">
-              <div style="flex:1; min-width:220px;">
+              <div style="flex:1; min-width:min(100%, 220px);">
                 <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
                   <strong style="font-size:13px; color:var(--secondary);"><i class="fa-solid fa-layer-group" style="color:#d97706;"></i> Installment Balance — ${escapeHtml(b.batchName)} (${escapeHtml(b.planName)})</strong>
                   <span class="mono-num" style="font-size:12px; font-weight:800; color:#b45309;">Balance Due: ₹${b.remainingBalance.toLocaleString('en-IN')}</span>
@@ -2561,9 +2811,9 @@ export function readAdminFeeBuilderInputsIntoState() {
       const checkedModules = Array.from(row.querySelectorAll('.adm-mp-module-cb:checked'))
         .map((cb) => String(cb.value || '').trim().toLowerCase())
         .filter(Boolean);
-      const normalizedModules = (checkedModules.length === 0 || checkedModules.length >= SPECIAL_COURSE_MODULE_KEYS.length)
-        ? []
-        : checkedModules;
+      const normalizedModules = checkedModules.length === 0
+        ? ['none']
+        : (checkedModules.length >= SPECIAL_COURSE_MODULE_KEYS.length ? [] : checkedModules);
 
       _adminFeeBuilderState.memberPlans[idx] = {
         ..._adminFeeBuilderState.memberPlans[idx],
@@ -2591,9 +2841,9 @@ export function readAdminFeeBuilderInputsIntoState() {
         const checkedMods = Array.from(cardEl.querySelectorAll('.adm-bp-module-cb:checked'))
           .map((cb) => String(cb.value || '').trim().toLowerCase())
           .filter(Boolean);
-        batchModulesByName[bName] = (checkedMods.length === 0 || checkedMods.length >= SPECIAL_COURSE_MODULE_KEYS.length)
-          ? []
-          : checkedMods;
+        batchModulesByName[bName] = checkedMods.length === 0
+          ? ['none']
+          : (checkedMods.length >= SPECIAL_COURSE_MODULE_KEYS.length ? [] : checkedMods);
       }
     });
 
@@ -3071,12 +3321,16 @@ export function renderAdminPublishedPlansDirectory() {
       const plans = _adminFeeBuilderState.batchPlans[bName];
       if (!Array.isArray(plans) || plans.length === 0) return;
       const bpMods = Array.isArray(plans[0]?.allowedModules) ? plans[0].allowedModules : [];
-      const isClosed = isBatchEnrollmentClosedClient(bName);
+      const admState = getBatchAdmissionStateClient(bName);
+      const isClosed = admState.isClosed;
+      const closeStatusTxt = isClosed
+        ? (admState.reason === 'date' && admState.admissionCloseDate ? `Closed after ${admState.admissionCloseDate}` : 'Enrollment Closed')
+        : (admState.admissionCloseDate ? `Adm Closes ${admState.admissionCloseDate}` : '');
       rows.push({
         type: 'batch',
         keyOrIdx: bName,
         title: bName,
-        subtitle: isClosed ? 'Individual Batch Plan · Enrollment Closed' : 'Individual Batch Main Plan',
+        subtitle: closeStatusTxt ? `Individual Batch Plan · ${closeStatusTxt}` : 'Individual Batch Main Plan',
         cycles: plans.map((pl) => ({
           label: pl.name || pl.cycle || 'Standard',
           amount: Math.max(0, Number(pl.amount || 0)),
@@ -3084,7 +3338,7 @@ export function renderAdminPublishedPlansDirectory() {
           installments: Boolean(pl.allowInstallments && Number(pl.amount || 0) > 0)
         })),
         includedBatchesText: `${bName} (+ RP-Trail Permanent Free)`,
-        scopeLabel: `${isClosed ? 'Enrollment Closed · ' : ''}${formatSpecialCoursesSummaryText(bpMods)}`
+        scopeLabel: `${closeStatusTxt ? `${closeStatusTxt} · ` : ''}${formatSpecialCoursesSummaryText(bpMods)}`
       });
     });
 
@@ -3124,7 +3378,7 @@ export function renderAdminPublishedPlansDirectory() {
               ${filtered.map((r) => {
                 const safeKey = r.type === 'member'
                   ? String(r.keyOrIdx)
-                  : `'${escapeHtml(r.keyOrIdx).replace(/'/g, "\\'")}'`;
+                  : `'${escapeHtml(String(r.keyOrIdx).replace(/\\/g, '\\\\').replace(/'/g, "\\'"))}'`;
                 return `
                   <tr>
                     <td>
@@ -3136,7 +3390,7 @@ export function renderAdminPublishedPlansDirectory() {
                         <i class="fa-solid ${r.type === 'member' ? 'fa-crown' : 'fa-graduation-cap'}"></i> ${r.type === 'member' ? 'Member Plan' : 'Batch Plan'}
                       </span>
                     </td>
-                    <td style="min-width:210px;">
+                    <td style="min-width:min(100%, 210px);">
                       <div class="rp-fee-cycle-summary-list">
                         ${r.cycles.map((c) => `
                           <div class="rp-fee-cycle-summary-row">
@@ -3184,7 +3438,7 @@ export function renderAdminFeeBuildersOnly() {
     const cycleOptionsHtml = (selectedCycle) => {
       const c = String(selectedCycle || 'Custom');
       return ['Monthly', 'Quarterly', 'Half-Yearly', 'Annual', 'Custom']
-        .map((opt) => `<option value="${opt}" ${c.toLowerCase() === opt.toLowerCase() ? 'selected' : ''}>${opt}</option>`)
+        .map((opt) => `<option value="${escapeHtml(opt)}" ${c.toLowerCase() === opt.toLowerCase() ? 'selected' : ''}>${escapeHtml(opt)}</option>`)
         .join('');
     };
 
@@ -3288,8 +3542,8 @@ export function renderAdminFeeBuildersOnly() {
               </div>
               <div class="rp-batch-checklist-grid">
                 ${SPECIAL_COURSE_MODULES.map((mod) => {
-                  const mpMods = Array.isArray(mp.allowedModules) ? mp.allowedModules.map((x) => String(x).toLowerCase()) : [];
-                  const isModChecked = mpMods.length === 0 || mpMods.includes(mod.key);
+                  const effMpMods = resolveEffectivePlanModules(mp.allowedModules);
+                  const isModChecked = effMpMods.includes(mod.key);
                   return `
                     <label class="rp-batch-check-item ${isModChecked ? 'is-checked' : ''}">
                       <input type="checkbox" class="adm-mp-module-cb" value="${escapeHtml(mod.key)}" ${isModChecked ? 'checked' : ''} onchange="this.closest('label').classList.toggle('is-checked', this.checked)">
@@ -3359,7 +3613,8 @@ export function renderAdminFeeBuildersOnly() {
         const currentBpMods = (_adminFeeBuilderState.batchAllowedModules && Array.isArray(_adminFeeBuilderState.batchAllowedModules[bName]))
           ? _adminFeeBuilderState.batchAllowedModules[bName]
           : (Array.isArray(plans[0]?.allowedModules) ? plans[0].allowedModules.map((x) => String(x).toLowerCase()) : []);
-        const isClosedBatch = isBatchEnrollmentClosedClient(bName);
+        const admState = getBatchAdmissionStateClient(bName);
+        const isClosedBatch = admState.isClosed;
         bpMount.innerHTML = addCustomBatchBar + `
           <div data-batch-card-idx="${bIdx}" data-batch-card-name="${escapeHtml(bName)}" class="rp-fee-plan-editor-box is-editing-focus" style="margin-bottom:10px;">
             <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:8px;">
@@ -3367,7 +3622,9 @@ export function renderAdminFeeBuildersOnly() {
                 <strong style="font-size:13.5px; color:var(--secondary);">
                   <i class="fa-solid fa-layer-group" style="color:var(--primary);"></i> Editing Batch: ${escapeHtml(bName)}
                   <span style="font-size:11px; color:var(--text-muted); font-weight:600;">(${plans.length} billing cycle${plans.length === 1 ? '' : 's'})</span>
-                  ${isClosedBatch ? '<span style="margin-left:6px; font-size:10.5px; font-weight:800; color:#dc2626; background:rgba(220,38,38,0.12); padding:2px 7px; border-radius:6px;"><i class="fa-solid fa-lock"></i> Enrollment Closed</span>' : ''}
+                  ${isClosedBatch
+                    ? `<span style="margin-left:6px; font-size:10.5px; font-weight:800; color:#dc2626; background:rgba(220,38,38,0.12); padding:2px 7px; border-radius:6px;"><i class="fa-solid fa-lock"></i> ${admState.reason === 'date' && admState.admissionCloseDate ? `Closed after ${escapeHtml(admState.admissionCloseDate)}` : 'Enrollment Closed'}</span>`
+                    : (admState.admissionCloseDate ? `<span style="margin-left:6px; font-size:10.5px; font-weight:800; color:#b45309; background:rgba(245,158,11,0.12); padding:2px 7px; border-radius:6px;"><i class="fa-regular fa-calendar-xmark"></i> Adm Closes ${escapeHtml(admState.admissionCloseDate)}</span>` : '')}
                 </strong>
                 <div style="font-size:11px; color:var(--text-muted);">Includes batch: <strong style="color:var(--secondary);">${escapeHtml(bName)}</strong> + RP-Trail (Free)</div>
               </div>
@@ -3392,7 +3649,8 @@ export function renderAdminFeeBuildersOnly() {
               </div>
               <div class="rp-batch-checklist-grid">
                 ${SPECIAL_COURSE_MODULES.map((mod) => {
-                  const isModChecked = currentBpMods.length === 0 || currentBpMods.includes(mod.key);
+                  const effBpMods = resolveEffectivePlanModules(currentBpMods);
+                  const isModChecked = effBpMods.includes(mod.key);
                   return `
                     <label class="rp-batch-check-item ${isModChecked ? 'is-checked' : ''}">
                       <input type="checkbox" class="adm-bp-module-cb" value="${escapeHtml(mod.key)}" ${isModChecked ? 'checked' : ''} onchange="this.closest('label').classList.toggle('is-checked', this.checked)">

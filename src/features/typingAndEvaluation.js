@@ -15,7 +15,7 @@ import { checkAndTriggerHighScoreNotification, pushAdminRealtimeNotification, us
 import { applySavedRuleToEphemeralModal, purgeFakeInjectedRules, resetEphemeralRuleModalDefaults } from './videoAndTutor.js';
 import { buildCompleteRuleDetailsGridHtml } from './cbtArena.js';
 import { buildDriveImageCdnUrl, buildProtectedMediaProxyUrl, extractGoogleDriveFileId, isGoogleDriveOrDocsUrl, unwrapProxyAndNormalizeDownloadUrl } from '../utils/mediaProxy.ts';
-import { getSpecialCourseLabel, isMaterialModuleAllowedForUser, isMemberAllowedForMaterialBatch, normalizeBatchList } from '../utils/permissions.ts';
+import { evaluateTestReattemptPermission, getSpecialCourseLabel, isMaterialModuleAllowedForUser, isMemberAllowedForMaterialBatch, normalizeBatchList, resolveAttachedPdfDownloadPermission } from '../utils/permissions.ts';
 import html2canvas from 'html2canvas';
 import { jsPDF } from 'jspdf';
 import { buildEvaluationTokens, extractTokenPunctuation, getPunctRuleModeLabel, normalizePunctRuleMode, stripAllTokenPunctuation, stripTokenEdgePunctuation } from '../utils/evaluationEngine.ts';
@@ -1039,22 +1039,46 @@ export function hasUserAttemptedTestMaterial(opts = {}) {
 }
 
 export function canUserStartOrReattemptTest(opts = {}) {
-  if (!isUserFreeTierOnly()) return true;
-  if (hasUserAttemptedTestMaterial(opts)) {
+  const cu = portalState.currentUser;
+  const matId = String(opts.materialId || opts.id || '').trim();
+  let matObj = opts.material && typeof opts.material === 'object' ? opts.material : null;
+  if (!matObj && matId && Array.isArray(portalState.materialsData)) {
+    matObj = portalState.materialsData.find((m) => String(m.ID || m.id || '').trim() === matId) || null;
+  }
+  const activeBatches = typeof window.getCurrentUserAssignedBatchesList === 'function'
+    ? (window.getCurrentUserAssignedBatchesList(false) || [])
+    : (cu ? (cu.batch || cu.Batch || '') : '');
+  const batchCreatedMap =
+    (portalState.globalData && portalState.globalData.batchCreatedAtMap) ||
+    (portalState.adminData && portalState.adminData.batchCreatedAtMap) ||
+    null;
+
+  const decision = evaluateTestReattemptPermission({
+    userObj: cu,
+    userAssignedBatches: activeBatches,
+    material: matObj,
+    materialTargetBatch: opts.targetBatch || opts.TargetBatch,
+    moduleType: opts.moduleType || opts.tabType || (matObj && (matObj.TabType || matObj.tabType || matObj.Type)) || '',
+    hasAttempted: hasUserAttemptedTestMaterial(opts),
+    batchCreatedAtMap: batchCreatedMap,
+  });
+
+  if (!decision.allowed) {
     if (typeof showToast === 'function') {
-      showToast('Free Tier (RP-Trail) allows 1 attempt per test. Upgrade to a paid batch from Profile → Buy New Batch to unlock reattempts.');
+      showToast(decision.reason || 'Free Tier / All-Batch tests allow 1 attempt. Upgrade to a paid batch covering this test to unlock reattempts.');
     }
     return false;
   }
   return true;
 }
+window.canUserStartOrReattemptTest = canUserStartOrReattemptTest;
 
 export function startTypingExam(item, overrideRuleKey = '', overrideRuleObj = null, _bypassDraftPrompt = false) {
       if (!item || typeof item !== 'object') {
         if (typeof showToast === 'function') showToast('Typing passage not found.');
         return;
       }
-      if (!window.activeScheduledLiveTestObj && !canUserStartOrReattemptTest({ materialId: item.ID || item.id, title: item.Title || item.title })) {
+      if (!window.activeScheduledLiveTestObj && !canUserStartOrReattemptTest({ materialId: item.ID || item.id, title: item.Title || item.title, material: item, moduleType: 'typingtest' })) {
         return;
       }
       if (!_bypassDraftPrompt && !window.activeScheduledLiveTestObj && typeof window.promptResumeOrStartFreshDraft === 'function') {
@@ -1697,7 +1721,7 @@ export function startPitmanTestById(id) {
         showToast(`Access Denied: Restricted to ${perms.requiredRoleLabel}.`);
         return;
       }
-      if (!window.activeScheduledLiveTestObj && !canUserStartOrReattemptTest({ materialId: item.ID || item.id, title: item.Title || item.title })) {
+      if (!window.activeScheduledLiveTestObj && !canUserStartOrReattemptTest({ materialId: item.ID || item.id, title: item.Title || item.title, material: item, moduleType: 'pitman' })) {
         return;
       }
       window.lastOriginTabBeforeTest = 'pitman';
@@ -1711,7 +1735,7 @@ export function startPitmanTest(item, overrideRuleKey) {
         if (typeof showToast === 'function') showToast('Pitman exercise not found.');
         return;
       }
-      if (!window.activeScheduledLiveTestObj && !canUserStartOrReattemptTest({ materialId: item.ID || item.id, title: item.Title || item.title })) {
+      if (!window.activeScheduledLiveTestObj && !canUserStartOrReattemptTest({ materialId: item.ID || item.id, title: item.Title || item.title, material: item, moduleType: 'pitman' })) {
         return;
       }
       const perms = checkMaterialAccessPermissions(item.AccessLevel, item);
@@ -2550,11 +2574,32 @@ async function _readResponseBytesWithProgress(resp, onProgress) {
   return new Uint8Array(ab);
 }
 
-export async function downloadItem(url, title, accessLevel = 'public', targetBatch = '', kindHint = '') {
+export async function downloadItem(url, title, accessLevel = 'public', targetBatch = '', kindHint = '', opts = null) {
     if (typeof isActionBlockedByUnverifiedEmail === 'function' && isActionBlockedByUnverifiedEmail('downloading study materials')) return;
-    const perms = checkMaterialAccessPermissions(accessLevel, targetBatch);
-    if (!perms.canDownload) {
-      showToast('Download Denied: Only Public materials or Superadmin can download this file.');
+    const matId = opts && opts.materialId ? String(opts.materialId).trim() : '';
+    const matchedItem = matId
+      ? ((portalState.materialsData || []).find((m) => String(m.ID || m.id || '').trim() === matId) || null)
+      : null;
+    const perms = checkMaterialAccessPermissions(accessLevel, matchedItem || targetBatch);
+    const roleLower = String(portalState.currentUser?.role || '').toLowerCase().trim();
+    const hasExplicitOverride = Boolean(
+      opts &&
+      opts.allowDownloadOverride !== undefined &&
+      opts.allowDownloadOverride !== null &&
+      String(opts.allowDownloadOverride).trim() !== ''
+    );
+    const effectiveCanDownload = hasExplicitOverride
+      ? resolveAttachedPdfDownloadPermission({
+          canView: perms.canView,
+          isSuperadmin: roleLower === 'superadmin',
+          pdfDownloadable: opts.allowDownloadOverride,
+          fallbackCanDownload: perms.canDownload
+        })
+      : perms.canDownload;
+    if (!effectiveCanDownload) {
+      showToast(perms.canView
+        ? 'Download Disabled: This file is set to Protected View-Only by Admin.'
+        : 'Download Denied: You do not have access permission for this material.');
       return;
     }
     logPortalAction('DOWNLOAD_MATERIAL', `Downloaded material: ${title} [Access: ${accessLevel}${targetBatch ? ' | Batch: ' + targetBatch : ''}]`);
@@ -2934,6 +2979,10 @@ export function getUniversalUrl(url, type = 'default') {
   }
 
 export function closeModal() {
+    hideTestSubmissionProgressOverlay();
+    if (typeof window.hideInstantPortalActionLoader === 'function') {
+      try { window.hideInstantPortalActionLoader(); } catch (_hl) {}
+    }
     if (typeof window.abortActivePdfLoading === 'function') {
       try { window.abortActivePdfLoading(); } catch (e) {}
     }
@@ -2959,12 +3008,20 @@ export function closeModal() {
     if (typeof window.toggleCompactViewerChrome === 'function') {
       window.toggleCompactViewerChrome('reader', false);
     }
-    
-    if (document.fullscreenElement && document.exitFullscreen) {
-      document.exitFullscreen().catch(() => {});
+
+    const refVidModal = document.getElementById('reference-video-modal');
+    const isRefVideoStillOpen = Boolean(refVidModal && refVidModal.style.display && refVidModal.style.display !== 'none');
+
+    if (typeof exitImmersiveFullscreenLock === 'function') {
+      exitImmersiveFullscreenLock('pdf-modal');
+      exitImmersiveFullscreenLock('reader-modal');
     }
 
-    exitImmersiveFullscreenLock('reader-modal');
+    if (!isRefVideoStillOpen && document.fullscreenElement && document.exitFullscreen) {
+      document.exitFullscreen().catch(() => {});
+    } else if (isRefVideoStillOpen && typeof enterImmersiveFullscreenLock === 'function') {
+      enterImmersiveFullscreenLock('reference-video');
+    }
     if (window._returnToOriginTabOnCloseComparison) {
       const originTab = window.lastOriginTabBeforeTest || window.currentActiveViewName || portalState.activeTab || 'dashboard';
       window._returnToOriginTabOnCloseComparison = false;
@@ -3166,6 +3223,8 @@ export function playWarningBeep() {
       } catch (e) {}
     }
 
+let _rpSubmitOverlayFailsafeTimer = null;
+
 export function showTestSubmissionProgressOverlay(stageTitle = 'Submitting Your Test...', pct = 20, subtext = 'Please wait while your response is evaluated and saved.') {
   let overlay = document.getElementById('rp-test-submit-progress-overlay');
   if (!overlay) {
@@ -3191,6 +3250,10 @@ export function showTestSubmissionProgressOverlay(stageTitle = 'Submitting Your 
     document.body.appendChild(overlay);
   }
   overlay.style.display = 'flex';
+  if (_rpSubmitOverlayFailsafeTimer) clearTimeout(_rpSubmitOverlayFailsafeTimer);
+  _rpSubmitOverlayFailsafeTimer = setTimeout(() => {
+    hideTestSubmissionProgressOverlay();
+  }, 15000);
   const clampedPct = Math.max(5, Math.min(100, Math.round(Number(pct) || 0)));
   const tEl = document.getElementById('rp-submit-prog-title');
   const sEl = document.getElementById('rp-submit-prog-sub');
@@ -3210,6 +3273,10 @@ export function showTestSubmissionProgressOverlay(stageTitle = 'Submitting Your 
 window.showTestSubmissionProgressOverlay = showTestSubmissionProgressOverlay;
 
 export function hideTestSubmissionProgressOverlay() {
+  if (_rpSubmitOverlayFailsafeTimer) {
+    clearTimeout(_rpSubmitOverlayFailsafeTimer);
+    _rpSubmitOverlayFailsafeTimer = null;
+  }
   const overlay = document.getElementById('rp-test-submit-progress-overlay');
   if (overlay) overlay.style.display = 'none';
 }
@@ -3743,9 +3810,18 @@ export async function submitStenoTest(event) {
   } catch (e) {}
 
   const generatedHistoryId = `TST-${Date.now()}-${Math.floor(100 + Math.random() * 900)}`;
+  const activeSubmitMaterialId = String(
+    (portalState.pendingAudioDictationItem && (portalState.pendingAudioDictationItem.ID || portalState.pendingAudioDictationItem.id)) ||
+    (portalState.selectedTypingPassage && (portalState.selectedTypingPassage.ID || portalState.selectedTypingPassage.id)) ||
+    (portalState.pendingEphemeralLearningItem && (portalState.pendingEphemeralLearningItem.ID || portalState.pendingEphemeralLearningItem.id)) ||
+    (activeLiveTestObj && (activeLiveTestObj.materialId || activeLiveTestObj.MaterialID)) ||
+    ''
+  ).trim();
   const payload = {
     historyId: generatedHistoryId,
     HistoryID: generatedHistoryId,
+    materialId: activeSubmitMaterialId,
+    MaterialID: activeSubmitMaterialId,
     userId: portalState.currentUser ? portalState.currentUser.userId : 'GUEST',
     userName: portalState.currentUser ? portalState.currentUser.name : 'Guest',
     examName: resolvedExamTitle,
@@ -4018,6 +4094,7 @@ export async function submitStenoTest(event) {
   }
 
   if (liveResultPublishTimeMs > 0 && Date.now() < liveResultPublishTimeMs) {
+    hideTestSubmissionProgressOverlay();
     const pubStr = new Date(liveResultPublishTimeMs).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' });
     showToast(`✅ Live Test Submitted! Result will be displayed at ${pubStr}.`);
     const rModal = document.getElementById('reader-modal');
@@ -4045,6 +4122,7 @@ export async function submitStenoTest(event) {
       rModal.style.display = 'flex';
     }
   } else {
+    hideTestSubmissionProgressOverlay();
     window._returnToOriginTabOnCloseComparison = true;
     openTestComparison(payload);
   }
@@ -4096,6 +4174,7 @@ export async function submitStenoTest(event) {
   try { portalHooks.emit('afterStenoTestSubmit', ...arguments); } catch (_hk) {}
   } finally {
     window._rpStenoSubmitting = false;
+    hideTestSubmissionProgressOverlay();
   }
 }
 
@@ -4525,6 +4604,7 @@ export function paginateHistory(direction) {
 }
 
 export function openTestComparison(indexOrItem, _isAsyncHydrated = false) {
+  hideTestSubmissionProgressOverlay();
   if (typeof indexOrItem === 'object' && indexOrItem !== null) {
     window._currentComparisonItem = indexOrItem;
   } else {
@@ -4538,6 +4618,7 @@ export function openTestComparison(indexOrItem, _isAsyncHydrated = false) {
   const historyItem = window._currentComparisonItem;
 
   if (!historyItem) {
+    if (typeof window.hideInstantPortalActionLoader === 'function') window.hideInstantPortalActionLoader();
     showToast('Error loading test comparison details.');
     return;
   }
@@ -4550,6 +4631,7 @@ export function openTestComparison(indexOrItem, _isAsyncHydrated = false) {
   // 👉 REQUIREMENT #3: Prevent viewing locked Live Test results before publish time
   const publishMs = Number(historyItem.liveResultPublishTimeMs || 0);
   if (publishMs > 0 && Date.now() < publishMs && portalState.currentUser?.role !== 'admin' && portalState.currentUser?.role !== 'superadmin') {
+    if (typeof window.hideInstantPortalActionLoader === 'function') window.hideInstantPortalActionLoader();
     showToast(`🔒 Live Test Result will be displayed at ${new Date(publishMs).toLocaleString()}`);
     return;
   }
@@ -4817,7 +4899,7 @@ export function openTestComparison(indexOrItem, _isAsyncHydrated = false) {
                 }).join('')}
               </div>
             ` : `
-              <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 14px;">
+              <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); gap: 14px;">
                 <div style="background: var(--background); padding: 14px; border-radius: 8px; border: 1px solid var(--border);">
                   <h5 style="color: var(--secondary); margin: 0 0 8px 0;">📋 Your CBT Exam Summary</h5>
                   <pre style="white-space: pre-wrap; font-family: inherit; font-size: 13px; color: var(--text); margin: 0;">${escapeHtml(historyItem.UserTranscription || historyItem.userTranscription || 'Loading complete question breakdown...')}</pre>
@@ -6015,7 +6097,7 @@ export function buildSectionWiseMistakeComparisonHtml(details, isPdfMode = false
           </span>
         </div>
       </div>
-      <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 10px;">
+      <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); gap: 10px;">
         ${sectionCardsHtml}
       </div>
       <div style="border: 1px solid #86efac; border-left: 4px solid #10b981; border-radius: 8px; padding: 10px 12px; background: ${isPdfMode ? '#ffffff' : 'var(--background)'};">
@@ -6896,7 +6978,7 @@ export function renderTypingStep2RuleCards() {
     });
 
     examSelect.innerHTML = '<option value="" disabled>-- Select Typing Evaluation Rule --</option>' +
-      typingRuleEntries.map(e => `<option value="${e.name}">${e.name}</option>`).join('');
+      typingRuleEntries.map(e => `<option value="${escapeHtml(e.name)}">${escapeHtml(e.name)}</option>`).join('');
 
     let mount = document.getElementById('typing-step2-cards-container');
     if (!mount) {

@@ -1336,29 +1336,33 @@ export function renderDashboardCustomBanner() {
 
       const slidesHtml = slides.map((s, idx) => {
         const hasImg = (cfg.mode !== 'text') && s.imageUrl && String(s.imageUrl).trim() !== '';
-        const resolvedImg = hasImg ? getUniversalUrl(String(s.imageUrl).trim(), 'image') : '';
+        const resolvedImg = hasImg ? rpSanitizeUrl(getUniversalUrl(String(s.imageUrl).trim(), 'image')) : '';
         const hasCta = s.ctaText && String(s.ctaText).trim() !== '' && s.ctaLink && String(s.ctaLink).trim() !== '';
         const rawCtaLink = String(s.ctaLink || '').trim();
-        const safeCtaLinkJs = rawCtaLink.replace(/\\/g, '\\\\').replace(/'/g, "\\'");
-        const safeCtaTitleJs = String(s.ctaText || s.title || 'Material').replace(/\\/g, '\\\\').replace(/'/g, "\\'");
+        const safeCtaUrl = rawCtaLink.startsWith('#') ? '' : rpSanitizeUrl(rawCtaLink);
+        const safeTargetTab = escapeHtml(rawCtaLink.replace(/^#/, ''));
+        const safeCtaTitleAttr = escapeHtml(String(s.ctaText || s.title || 'Material'));
         const ctaHtml = hasCta
           ? (rawCtaLink.startsWith('#')
-              ? `<button type="button" class="btn btn-primary btn-sm" onclick="navigateTo('${escapeHtml(rawCtaLink.replace('#', ''))}')"><i class="fa-solid fa-arrow-right"></i> ${escapeHtml(s.ctaText)}</button>`
-              : (isGoogleDriveOrDocsUrl(rawCtaLink)
-                  ? `<button type="button" class="btn btn-primary btn-sm" onclick="openUniversalMediaViewer('${safeCtaLinkJs}', '${safeCtaTitleJs}', 'auto')"><i class="fa-solid fa-eye"></i> ${escapeHtml(s.ctaText)}</button>`
-                  : `<a href="${escapeHtml(rawCtaLink)}" target="_blank" rel="noopener noreferrer" class="btn btn-primary btn-sm" style="text-decoration:none;"><i class="fa-solid fa-up-right-from-square"></i> ${escapeHtml(s.ctaText)}</a>`))
+              ? `<button type="button" class="btn btn-primary btn-sm" data-nav-tab="${safeTargetTab}" onclick="navigateTo(this.dataset.navTab)"><i class="fa-solid fa-arrow-right"></i> ${escapeHtml(s.ctaText)}</button>`
+              : (safeCtaUrl && isGoogleDriveOrDocsUrl(rawCtaLink)
+                  ? `<button type="button" class="btn btn-primary btn-sm" data-media-url="${escapeHtml(safeCtaUrl)}" data-media-title="${safeCtaTitleAttr}" onclick="openUniversalMediaViewer(this.dataset.mediaUrl, this.dataset.mediaTitle, 'auto')"><i class="fa-solid fa-eye"></i> ${escapeHtml(s.ctaText)}</button>`
+                  : (safeCtaUrl && safeCtaUrl !== '#'
+                      ? `<a href="${escapeHtml(safeCtaUrl)}" target="_blank" rel="noopener noreferrer" class="btn btn-primary btn-sm" style="text-decoration:none;"><i class="fa-solid fa-up-right-from-square"></i> ${escapeHtml(s.ctaText)}</a>`
+                      : '')))
           : '';
         const showCaption = (cfg.mode !== 'photo') && ((s.title && String(s.title).trim()) || (s.text && String(s.text).trim()) || hasCta);
+        const safeBannerImgTitle = escapeHtml(s.title || ('Dashboard Banner ' + (idx + 1)));
 
-        if (hasImg) {
+        if (hasImg && resolvedImg && resolvedImg !== '#') {
           return `
             <div class="rp-dash-carousel-slide">
               <div class="rp-dash-carousel-img-stage">
-                <img src="${resolvedImg}" alt="${escapeHtml(s.title || ('Banner ' + (idx + 1)))}" onclick="openEmbeddedImageModal('${resolvedImg.replace(/'/g, "\\'")}', '${escapeHtml(s.title || ('Dashboard Banner ' + (idx + 1))).replace(/'/g, "\\'")}')" onerror="this.style.opacity='0.2'">
+                <img src="${escapeHtml(resolvedImg)}" alt="${escapeHtml(s.title || ('Banner ' + (idx + 1)))}" data-img-src="${escapeHtml(resolvedImg)}" data-img-title="${safeBannerImgTitle}" onclick="openEmbeddedImageModal(this.dataset.imgSrc, this.dataset.imgTitle)" onerror="this.style.opacity='0.2'">
               </div>
               ${showCaption ? `
                 <div class="rp-dash-carousel-caption">
-                  <div style="flex:1; min-width:180px;">
+                  <div style="flex:1; min-width:min(100%, 180px);">
                     ${s.title ? `<div class="rp-dash-carousel-caption-title">${escapeHtml(s.title)}</div>` : ''}
                     ${s.text ? `<div class="rp-dash-carousel-caption-text">${escapeHtml(s.text)}</div>` : ''}
                   </div>
@@ -1370,7 +1374,7 @@ export function renderDashboardCustomBanner() {
         }
         return `
           <div class="rp-dash-carousel-slide" style="background:linear-gradient(135deg, rgba(37,99,235,0.10), rgba(99,102,241,0.10)); padding:14px 18px; display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:10px; min-height:88px;">
-            <div style="flex:1; min-width:200px;">
+            <div style="flex:1; min-width:min(100%, 200px);">
               ${s.title ? `<div style="font-size:15px; font-weight:800; color:var(--secondary); margin-bottom:2px;">${escapeHtml(s.title)}</div>` : ''}
               ${s.text ? `<div style="font-size:12.5px; color:var(--text-muted); line-height:1.45;">${escapeHtml(s.text)}</div>` : ''}
             </div>
@@ -4439,7 +4443,18 @@ export function setupDedicatedTabsAndMoveSections() {
       const insertNavLiAfter = (newTabId, iconCls, labelText, afterTabId) => {
         if (authTabsList.querySelector(`[data-tab="${newTabId}"]`)) return;
         const li = document.createElement('li');
-        li.innerHTML = `<button type="button" class="nav-tab-btn" data-tab="${newTabId}" onclick="navigateTo('${newTabId}', true, true)"><i class="${iconCls} rp-nav-ico"></i><span>${labelText}</span></button>`;
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'nav-tab-btn';
+        btn.setAttribute('data-tab', newTabId);
+        btn.onclick = () => navigateTo(newTabId, true, true);
+        const ico = document.createElement('i');
+        ico.className = `${iconCls} rp-nav-ico`;
+        const span = document.createElement('span');
+        span.textContent = labelText;
+        btn.appendChild(ico);
+        btn.appendChild(span);
+        li.appendChild(btn);
         const refBtn = authTabsList.querySelector(`[data-tab="${afterTabId}"]`);
         const refLi = refBtn ? refBtn.closest('li') : null;
         if (refLi && refLi.nextSibling) {
@@ -4449,9 +4464,9 @@ export function setupDedicatedTabsAndMoveSections() {
         }
       };
 
-      insertNavLiAfter('batchhub', 'fa-solid fa-people-group', 'Batch Monitor &amp; Comms', 'livetests');
+      insertNavLiAfter('batchhub', 'fa-solid fa-people-group', 'Batch Monitor & Comms', 'livetests');
       insertNavLiAfter('weak-vault', 'fa-solid fa-vault', 'My Weak Outlines Vault', 'words');
-      insertNavLiAfter('cbt-revision', 'fa-solid fa-bookmark', 'Saved MCQs &amp; Logbook', 'cbttest');
+      insertNavLiAfter('cbt-revision', 'fa-solid fa-bookmark', 'Saved MCQs & Logbook', 'cbttest');
 
       ['official-contacts'].forEach(rem => {
         const obsoleteBtn = authTabsList.querySelector(`[data-tab="${rem}"]`);
@@ -4724,7 +4739,7 @@ export function setupDedicatedTabsAndMoveSections() {
             </button>
           </div>
         </div>
-        <div id="dashboard-pinned-batch-messages-mount" style="display:grid; grid-template-columns:repeat(auto-fit, minmax(280px, 1fr)); gap:10px;"></div>
+        <div id="dashboard-pinned-batch-messages-mount" style="display:grid; grid-template-columns:repeat(auto-fit, minmax(min(100%, 280px), 1fr)); gap:10px;"></div>
       `;
       if (hwRow && hwRow.parentNode) {
         hwRow.parentNode.insertBefore(pinCard, hwRow.nextSibling);

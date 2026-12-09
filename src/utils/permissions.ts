@@ -123,15 +123,36 @@ export function mergeSpecialCoursePermissions(
   incomingCourseKeys: readonly string[] | null | undefined,
   hadExistingPaidBatch: boolean = false,
 ): string {
+  const rawIncomingArr = Array.isArray(incomingCourseKeys) ? incomingCourseKeys : [];
+  const hasExplicitNone = rawIncomingArr.some((k) => String(k || '').trim().toLowerCase() === 'none');
+  const hasExplicitAll = rawIncomingArr.some((k) => {
+    const low = String(k || '').trim().toLowerCase();
+    return low === 'all' || low === '*';
+  });
+
   const cleanIncoming = Array.from(
     new Set(
-      (incomingCourseKeys || [])
+      rawIncomingArr
         .map((k) => mapMaterialTypeToCourseModule(k))
         .filter((k) => SPECIAL_COURSE_MODULE_KEYS.includes(k)),
     ),
   );
 
-  if (cleanIncoming.length === 0 || cleanIncoming.length >= SPECIAL_COURSE_MODULE_KEYS.length) {
+  if (hasExplicitNone && cleanIncoming.length === 0) {
+    const rawExistingStr = String(existingTabsRaw ?? '').trim();
+    const isExistingAllLegacy =
+      !rawExistingStr ||
+      rawExistingStr === '-' ||
+      rawExistingStr.toUpperCase() === 'ALL' ||
+      rawExistingStr === '*' ||
+      rawExistingStr.toUpperCase() === 'ALL_TABS';
+    if (isExistingAllLegacy) {
+      return hadExistingPaidBatch ? 'ALL' : [...PORTAL_NON_COURSE_HELPER_TABS].join(',');
+    }
+    return rawExistingStr;
+  }
+
+  if (hasExplicitAll || cleanIncoming.length === 0 || cleanIncoming.length >= SPECIAL_COURSE_MODULE_KEYS.length) {
     return 'ALL';
   }
 
@@ -162,16 +183,45 @@ export function mergeSpecialCoursePermissions(
   return buildStudentTabsWithSpecialCourses(mergedCourses, rawStr);
 }
 
+export interface BatchAdmissionMetaEntry {
+  status?: unknown;
+  enrollmentStatus?: unknown;
+  Status?: unknown;
+  admissionCloseDate?: unknown;
+  AdmissionCloseDate?: unknown;
+  enrollmentCloseDate?: unknown;
+}
+
+export interface BatchAdmissionState {
+  isClosed: boolean;
+  reason: 'manual' | 'date' | 'open';
+  status: 'Open' | 'Closed';
+  admissionCloseDate: string;
+}
+
+function getTodayIsoLocal(): string {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
+export function normalizeAdmissionCloseDateYmd(raw: unknown): string {
+  const s = String(raw ?? '').trim();
+  if (!s || s === '-') return '';
+  const m = s.match(/^(\d{4}-\d{2}-\d{2})/);
+  return m ? m[1] : '';
+}
+
 /**
- * Resolves whether enrollment for a given batch is currently closed based on batchMetaMap.
+ * Resolves batch admission closure state combining manual Open/Closed status and optional admissionCloseDate.
  */
-export function isBatchEnrollmentClosedFromMeta(
+export function getBatchAdmissionStateFromMeta(
   batchName: unknown,
-  batchMetaMap: Record<string, { status?: unknown; enrollmentStatus?: unknown; Status?: unknown }> | null | undefined,
-): boolean {
+  batchMetaMap: Record<string, BatchAdmissionMetaEntry> | null | undefined,
+  todayIsoOverride?: string,
+): BatchAdmissionState {
   const clean = String(batchName || '').trim();
   if (!clean || clean.toLowerCase() === 'rp-trail' || !batchMetaMap || typeof batchMetaMap !== 'object') {
-    return false;
+    return { isClosed: false, reason: 'open', status: 'Open', admissionCloseDate: '' };
   }
   const direct = batchMetaMap[clean];
   const entry =
@@ -181,9 +231,36 @@ export function isBatchEnrollmentClosedFromMeta(
       const matchedKey = Object.keys(batchMetaMap).find((k) => k.trim().toLowerCase() === targetLow);
       return matchedKey ? batchMetaMap[matchedKey] : undefined;
     })();
-  if (!entry || typeof entry !== 'object') return false;
+  if (!entry || typeof entry !== 'object') {
+    return { isClosed: false, reason: 'open', status: 'Open', admissionCloseDate: '' };
+  }
   const rawStatus = String(entry.enrollmentStatus ?? entry.status ?? entry.Status ?? 'Open').trim().toLowerCase();
-  return rawStatus === 'closed' || rawStatus === 'enrollment_closed';
+  const manualClosed = rawStatus === 'closed' || rawStatus === 'enrollment_closed';
+  const admissionCloseDate = normalizeAdmissionCloseDateYmd(
+    entry.admissionCloseDate ?? entry.AdmissionCloseDate ?? entry.enrollmentCloseDate ?? '',
+  );
+  if (manualClosed) {
+    return { isClosed: true, reason: 'manual', status: 'Closed', admissionCloseDate };
+  }
+  const todayIso =
+    todayIsoOverride && /^\d{4}-\d{2}-\d{2}$/.test(todayIsoOverride)
+      ? todayIsoOverride
+      : getTodayIsoLocal();
+  if (admissionCloseDate && todayIso > admissionCloseDate) {
+    return { isClosed: true, reason: 'date', status: 'Closed', admissionCloseDate };
+  }
+  return { isClosed: false, reason: 'open', status: 'Open', admissionCloseDate };
+}
+
+/**
+ * Resolves whether enrollment for a given batch is currently closed based on batchMetaMap.
+ */
+export function isBatchEnrollmentClosedFromMeta(
+  batchName: unknown,
+  batchMetaMap: Record<string, BatchAdmissionMetaEntry> | null | undefined,
+  todayIsoOverride?: string,
+): boolean {
+  return getBatchAdmissionStateFromMeta(batchName, batchMetaMap, todayIsoOverride).isClosed;
 }
 
 export interface StudentTabPermissionUser {
@@ -718,6 +795,221 @@ export function isMemberAllowedForMaterialBatch(
 
   return false;
 }
+
+export function resolveAttachedPdfDownloadPermission(params: {
+  canView: boolean;
+  isSuperadmin?: boolean;
+  pdfDownloadable?: unknown;
+  fallbackCanDownload: boolean;
+}): boolean {
+  if (!params || !params.canView) return false;
+  if (params.isSuperadmin) return true;
+  const raw = params.pdfDownloadable;
+  if (typeof raw === 'boolean') return raw;
+  const normalized = String(raw ?? '').trim().toLowerCase();
+  if (
+    normalized === 'yes' ||
+    normalized === 'true' ||
+    normalized === '1' ||
+    normalized === 'allow' ||
+    normalized === 'allowed' ||
+    normalized === 'downloadable'
+  ) {
+    return true;
+  }
+  if (
+    normalized === 'no' ||
+    normalized === 'false' ||
+    normalized === '0' ||
+    normalized === 'deny' ||
+    normalized === 'denied' ||
+    normalized === 'viewonly' ||
+    normalized === 'view-only'
+  ) {
+    return false;
+  }
+  return Boolean(params.fallbackCanDownload);
+}
+
+/**
+ * Normalizes plan allowedModules consistently across Buy New Batch cards, Admin editors, and Compare matrix.
+ * Supports explicit 'NONE' (0 modules), explicit subset (1..6 modules), 'ALL'/legacy empty (all 7 modules).
+ */
+export function resolvePlanAllowedModules(rawMods: unknown): string[] {
+  const tokens = Array.isArray(rawMods)
+    ? rawMods.map((m) => String(m ?? '').trim().toLowerCase()).filter(Boolean)
+    : String(rawMods ?? '')
+        .split(/[,;|]+/)
+        .map((m) => m.trim().toLowerCase())
+        .filter(Boolean);
+
+  if (tokens.includes('none')) return [];
+  if (tokens.includes('all') || tokens.includes('*') || tokens.length === 0) {
+    return [...SPECIAL_COURSE_MODULE_KEYS];
+  }
+
+  const mapped = Array.from(
+    new Set(
+      tokens
+        .map((t) => mapMaterialTypeToCourseModule(t))
+        .filter((t) => SPECIAL_COURSE_MODULE_KEYS.includes(t)),
+    ),
+  );
+
+  if (mapped.length >= SPECIAL_COURSE_MODULE_KEYS.length) {
+    return [...SPECIAL_COURSE_MODULE_KEYS];
+  }
+  return mapped;
+}
+
+export const RESTRICTED_REATTEMPT_TEST_CATEGORIES = new Set([
+  'cbttest',
+  'typingtest',
+  'pitman',
+  'audio',
+]);
+
+const GENERIC_FREE_OR_ALL_BATCH_TOKENS = new Set([
+  'all',
+  'all_batches',
+  'public',
+  'everyone',
+  'global',
+  '-',
+  'none',
+  'rp-trail',
+  'free tier',
+  'general batch',
+  'free',
+]);
+
+export interface TestReattemptPermissionInput {
+  userObj?: (StudentTabPermissionUser & MemberScopeUserContext & {
+    validUntil?: unknown;
+    ValidUntil?: unknown;
+    BatchValidUntil?: unknown;
+    membershipValidUntil?: unknown;
+    enrollmentValidUntil?: unknown;
+  }) | null;
+  userAssignedBatches?: unknown;
+  material?: {
+    TargetBatch?: unknown;
+    targetBatch?: unknown;
+    Batch?: unknown;
+    batch?: unknown;
+    TabType?: unknown;
+    tabType?: unknown;
+    Type?: unknown;
+    type?: unknown;
+  } | null;
+  materialTargetBatch?: unknown;
+  moduleType?: unknown;
+  hasAttempted?: boolean;
+  batchCreatedAtMap?: Record<string, string> | null;
+  nowMs?: number;
+}
+
+/**
+ * Enforces test reattempt policy:
+ * - Admin / Superadmin always allowed.
+ * - First attempt (hasAttempted === false) is always allowed.
+ * - Learning Touch-Typing drills allow repeat practice.
+ * - For CBT, Skill Typing Test, Pitman Shorthand Book, and Audio Dictation Studio:
+ *   If material is uploaded for ALL / Free Tier (no dedicated paid batch target), reattempts are blocked.
+ *   Reattempts are allowed ONLY if the user holds an active paid batch (or active Member pass covering
+ *   that batch) that specifically contains the test material.
+ */
+export function evaluateTestReattemptPermission(
+  input: TestReattemptPermissionInput,
+): { allowed: boolean; reason: string } {
+  const userObj = input?.userObj || null;
+  const roleStr = String(userObj?.role ?? userObj?.Role ?? 'user').toLowerCase().trim();
+  if (roleStr === 'admin' || roleStr === 'superadmin') {
+    return { allowed: true, reason: '' };
+  }
+
+  if (!input?.hasAttempted) {
+    return { allowed: true, reason: '' };
+  }
+
+  const rawModType = String(
+    input.moduleType ?? input.material?.TabType ?? input.material?.tabType ?? input.material?.Type ?? input.material?.type ?? '',
+  )
+    .toLowerCase()
+    .replace(/[-_\s]/g, '')
+    .trim();
+
+  if (rawModType === 'learningtyping' || rawModType === 'learning') {
+    return { allowed: true, reason: '' };
+  }
+
+  const normalizedCategory = rawModType ? mapMaterialTypeToCourseModule(rawModType) : '';
+  if (normalizedCategory && !RESTRICTED_REATTEMPT_TEST_CATEGORIES.has(normalizedCategory)) {
+    return { allowed: true, reason: '' };
+  }
+
+  const rawTarget =
+    input.materialTargetBatch ??
+    input.material?.TargetBatch ??
+    input.material?.targetBatch ??
+    input.material?.Batch ??
+    input.material?.batch ??
+    '';
+
+  const specificPaidBatches = normalizeBatchList(rawTarget).filter(
+    (b) => !GENERIC_FREE_OR_ALL_BATCH_TOKENS.has(b.toLowerCase()),
+  );
+
+  // Uploaded for ALL / Public / RP-Trail: 1 attempt only — no reattempts
+  if (specificPaidBatches.length === 0) {
+    return {
+      allowed: false,
+      reason:
+        'Only 1 attempt is allowed on Free Tier / All-Batch tests. Enroll in a dedicated paid batch whose batch includes a test to unlock unlimited reattempts.',
+    };
+  }
+
+  const userPaidBatches = normalizeBatchList(
+    input.userAssignedBatches !== undefined
+      ? input.userAssignedBatches
+      : (userObj?.batch ?? userObj?.Batch ?? ''),
+  ).filter((b) => !GENERIC_FREE_OR_ALL_BATCH_TOKENS.has(b.toLowerCase()));
+
+  const userPaidSet = new Set(userPaidBatches.map((b) => b.toLowerCase()));
+  const directlyContainedInBoughtBatch = specificPaidBatches.some((tb) => userPaidSet.has(tb.toLowerCase()));
+  if (directlyContainedInBoughtBatch) {
+    return { allowed: true, reason: '' };
+  }
+
+  // Active paid Member pass whose scope/included batches cover at least one of specificPaidBatches
+  if (roleStr === 'member' && userObj) {
+    const nowMs = typeof input.nowMs === 'number' ? input.nowMs : Date.now();
+    const validTillRaw = String(
+      userObj.membershipValidUntil ??
+        userObj.validUntil ??
+        userObj.ValidUntil ??
+        userObj.BatchValidUntil ??
+        '',
+    ).trim();
+    let memberActive = true;
+    if (validTillRaw && validTillRaw !== '-') {
+      const validMs = Date.parse(validTillRaw);
+      if (!Number.isNaN(validMs) && validMs < nowMs) {
+        memberActive = false;
+      }
+    }
+    if (memberActive && isMemberAllowedForMaterialBatch(userObj, specificPaidBatches, input.batchCreatedAtMap || undefined)) {
+      return { allowed: true, reason: '' };
+    }
+  }
+
+  return {
+    allowed: false,
+    reason: `Reattempts are only unlocked when your bought batch includes this test (${specificPaidBatches.join(', ')}). Free Tier & outside-batch materials allow 1 attempt.`,
+  };
+}
+
+
 
 
 

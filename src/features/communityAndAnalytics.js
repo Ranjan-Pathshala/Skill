@@ -6,7 +6,7 @@
 
 import { portalState } from '../core/state.ts';
 import { onDomReady, onWindowLoad } from '../core/domReady.ts';
-import { escapeHtml, formatLocalDate, getLocalDateString } from '../utils/formatting.ts';
+import { escapeHtml, formatLocalDate, getLocalDateString, rpSanitizeUrl } from '../utils/formatting.ts';
 import { shouldTriggerAntiScreenshotCurtain } from '../utils/permissions.ts';
 import { getBatchGroupMessagesMap, getInstituteBatchesList, getUserAssignedBatchesList, getUserMonitorBatchesList, isUserMonitorForBatch, loadAdminData, renderAdminUsers, renderDashboardBatchMonitoringHub, saveBatchGroupMessagesMap, userHasBatchAssigned } from './adminPanel.js';
 import { apiCall, showToast } from './apiAndCore.js';
@@ -890,7 +890,7 @@ window.dispatchParentSummaryViaWhatsApp = function() {
         }
         const previewEl = document.getElementById('parent-weekly-report-preview-box') || document.getElementById('parent-summary-live-preview');
         if (previewEl) {
-            previewEl.innerHTML = `<div class="p-2 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-800 font-bold mb-1"><i class="fa-brands fa-whatsapp"></i> WhatsApp Summary Ready ${phoneRaw ? `for +${phoneRaw}` : ''} (Copied to Clipboard):</div><pre class="whitespace-pre-wrap text-[11px] font-sans">${msg}</pre>`;
+            previewEl.innerHTML = `<div class="p-2 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-800 font-bold mb-1"><i class="fa-brands fa-whatsapp"></i> WhatsApp Summary Ready ${phoneRaw ? `for +${escapeHtml(phoneRaw)}` : ''} (Copied to Clipboard):</div><pre class="whitespace-pre-wrap text-[11px] font-sans">${escapeHtml(msg)}</pre>`;
         }
         if (typeof showToast === 'function') showToast('Weekly Progress Report formatted for WhatsApp & copied to clipboard!', 'success');
     };
@@ -1624,7 +1624,7 @@ window.checkAndSubmitWordOutlineRequest = async function(optionalWord, sourceCon
       statusBox.style.background = 'rgba(14, 165, 233, 0.12)';
       statusBox.style.border = '1px solid #0ea5e9';
       statusBox.style.color = '#0369a1';
-      statusBox.innerHTML = `<i class="fa-solid fa-spinner fa-spin"></i> Checking server &amp; submitting outline request for <strong>"${wordVal}"</strong>...`;
+      statusBox.innerHTML = `<i class="fa-solid fa-spinner fa-spin"></i> Checking server &amp; submitting outline request for <strong>"${escapeHtml(wordVal)}"</strong>...`;
     }
 
     const u = window.currentUser || {};
@@ -1698,7 +1698,9 @@ window.loadAndRenderOutlineRequestsTracker = async function(toggleVisibility = f
 
     listEl.innerHTML = items.map(req => {
       const isAnswered = String(req.status || '').toLowerCase().includes('answered') || String(req.status || '').toLowerCase().includes('resolved') || Boolean(req.answerNote);
-      const safeId = window.escapeHtml(String(req.id || '')).replace(/'/g, "\\'");
+      const rawReqId = String(req.id || '');
+      const safeIdAttr = window.escapeHtml(rawReqId);
+      const safeIdJs = window.escapeHtml(rawReqId.replace(/\\/g, '\\\\').replace(/'/g, "\\'"));
       const safeWord = window.escapeHtml(String(req.word || ''));
       return `
         <div style="background:var(--background); border:1px solid var(--border); border-left:4px solid ${isAnswered ? '#10b981' : '#f59e0b'}; border-radius:10px; padding:12px 14px; display:flex; flex-direction:column; gap:8px;">
@@ -1722,14 +1724,14 @@ window.loadAndRenderOutlineRequestsTracker = async function(toggleVisibility = f
           ${canAnswer ? `
             <div style="display:flex; flex-direction:column; gap:6px; padding-top:6px; border-top:1px dashed var(--border);">
               <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
-                <input type="text" id="outline-reply-note-${window.escapeHtml(String(req.id || ''))}" class="form-control" value="${window.escapeHtml(req.answerNote || '')}" placeholder="Write Pitman stroke rule, outline tip, or image URL..." style="flex:1; min-width:220px; min-height:34px; font-size:12px;">
-                <input type="url" id="outline-reply-img-${window.escapeHtml(String(req.id || ''))}" class="form-control" placeholder="Optional Outline Image URL..." style="width:210px; min-height:34px; font-size:12px;">
+                <input type="text" id="outline-reply-note-${safeIdAttr}" class="form-control" value="${window.escapeHtml(req.answerNote || '')}" placeholder="Write Pitman stroke rule, outline tip, or image URL..." style="flex:1; min-width:min(100%, 220px); min-height:34px; font-size:12px;">
+                <input type="url" id="outline-reply-img-${safeIdAttr}" class="form-control" placeholder="Optional Outline Image URL..." style="width:min(100%, 210px); min-height:34px; font-size:12px;">
               </div>
               <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
                 <label style="font-size:11.5px; font-weight:700; color:var(--secondary); display:inline-flex; align-items:center; gap:6px; cursor:pointer;">
-                  <input type="checkbox" id="outline-reply-publish-${window.escapeHtml(String(req.id || ''))}" checked> Also publish directly into Words &amp; Outlines dictionary
+                  <input type="checkbox" id="outline-reply-publish-${safeIdAttr}" checked> Also publish directly into Words &amp; Outlines dictionary
                 </label>
-                <button type="button" class="btn btn-primary btn-sm" style="padding:5px 12px; font-size:11.5px;" onclick="window.submitInlineOutlineRequestAnswer('${safeId}')">
+                <button type="button" class="btn btn-primary btn-sm" style="padding:5px 12px; font-size:11.5px;" onclick="window.submitInlineOutlineRequestAnswer('${safeIdJs}')">
                   <i class="fa-solid fa-reply"></i> Save Answer
                 </button>
               </div>
@@ -2087,7 +2089,8 @@ window.renderSavedTelegramConfigSummary = function() {
       if (!cfg || (!cfg.channelLink && !cfg.chatId && !cfg.hasBotToken)) {
         box.innerHTML = `<div style="padding:10px 12px; border-radius:10px; border:1px dashed var(--border); font-size:11.5px; color:var(--text-muted); background:var(--bg);">No Common Telegram Channel saved yet. Enter Channel Link, Chat ID, and Bot Token above, then click <strong>Save Common &amp; Bot</strong>.</div>`;
       } else {
-        const safeLink = cfg.channelLink ? escapeHtml(cfg.channelLink) : '';
+        const safeLinkUrl = rpSanitizeUrl(cfg.channelLink || '');
+        const safeLink = safeLinkUrl ? escapeHtml(safeLinkUrl) : '';
         const safeChat = cfg.chatId ? escapeHtml(cfg.chatId) : '-';
         const tokenBadge = cfg.hasBotToken
           ? `<span style="color:#059669; font-weight:800; background:rgba(16,185,129,0.12); padding:2px 7px; border-radius:999px; font-size:10.5px;">🔒 Bot Active</span>`
@@ -2095,7 +2098,7 @@ window.renderSavedTelegramConfigSummary = function() {
 
         box.innerHTML = `
           <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap; padding:10px 12px; border-radius:10px; border:1px solid rgba(2,132,199,0.35); background:linear-gradient(135deg, rgba(2,132,199,0.08), rgba(15,118,110,0.06)); font-size:11.5px;">
-            <div style="min-width:200px; flex:1; line-height:1.55;">
+            <div style="min-width:min(100%, 200px); flex:1; line-height:1.55;">
               <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap; margin-bottom:2px;">
                 <span style="font-weight:900; color:#0284c7;"><i class="fa-solid fa-globe"></i> Common Channel</span>
                 ${tokenBadge}
@@ -2122,15 +2125,14 @@ window.renderSavedTelegramConfigSummary = function() {
         batchListBox.innerHTML = `<div style="padding:9px 12px; border-radius:10px; border:1px dashed var(--border); font-size:11px; color:var(--text-muted); background:var(--bg);">No batch-specific Telegram channels configured yet. Select a batch above to link its dedicated Telegram channel or group.</div>`;
       } else {
         batchListBox.innerHTML = batchChannels.map(ch => {
-          const cid = escapeHtml(String(ch.id || ''));
-          const safeIdJs = String(ch.id || '').replace(/'/g, "\\'");
+          const safeIdJs = escapeHtml(String(ch.id || '').replace(/\\/g, '\\\\').replace(/'/g, "\\'"));
           const bName = escapeHtml(String(ch.batchName || 'Batch'));
-          const link = String(ch.channelLink || '').trim();
-          const safeLink = escapeHtml(link);
+          const link = rpSanitizeUrl(String(ch.channelLink || '').trim());
+          const safeLink = link ? escapeHtml(link) : '';
           const chatId = escapeHtml(String(ch.chatId || '-'));
           return `
             <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap; padding:9px 12px; border-radius:10px; border:1px solid rgba(79,70,229,0.28); background:linear-gradient(135deg, rgba(79,70,229,0.06), rgba(13,148,136,0.05)); font-size:11.5px;">
-              <div style="min-width:190px; flex:1; line-height:1.5;">
+              <div style="min-width:min(100%, 190px); flex:1; line-height:1.5;">
                 <div style="font-weight:900; color:#4f46e5;"><i class="fa-solid fa-layer-group"></i> ${bName}</div>
                 <div style="word-break:break-all;"><strong>Link:</strong> ${safeLink ? `<a href="${safeLink}" target="_blank" rel="noopener noreferrer" style="color:#0284c7; font-weight:700; text-decoration:underline;">${safeLink}</a>` : '<span style="color:var(--text-muted);">-</span>'}</div>
                 <div><strong>Chat ID:</strong> <code class="mono-num" style="background:var(--surface); padding:1px 6px; border-radius:5px; border:1px solid var(--border);">${chatId}</code></div>
@@ -2557,7 +2559,8 @@ window.saveAdminTelegramChannelConfig = async function(silentToggle = false) {
         if (!silentToggle && typeof showToast === 'function') showToast('❌ ' + errText);
       } else {
         if (stEl) {
-          stEl.innerHTML = `✅ Common Channel &amp; Bot Saved (${finalCfg.channelLink ? '<a href="' + escapeHtml(finalCfg.channelLink) + '" target="_blank" rel="noopener noreferrer" style="color:#0284c7;text-decoration:underline;">Open Link</a>' : 'Bot Webhook Ready'}) • Chat: <strong>${escapeHtml(finalCfg.chatId || 'Not Set')}</strong> • Token: <strong>${finalCfg.hasBotToken ? 'Saved on Server' : 'Not Set'}</strong> • Auto-Send: <strong>${finalCfg.autoSendEnabled ? 'ON' : 'OFF'}</strong>`;
+          const safeChannelHref = finalCfg.channelLink ? rpSanitizeUrl(finalCfg.channelLink) : '';
+          stEl.innerHTML = `✅ Common Channel &amp; Bot Saved (${safeChannelHref && safeChannelHref !== '#' ? '<a href="' + escapeHtml(safeChannelHref) + '" target="_blank" rel="noopener noreferrer" style="color:#0284c7;text-decoration:underline;">Open Link</a>' : 'Bot Webhook Ready'}) • Chat: <strong>${escapeHtml(finalCfg.chatId || 'Not Set')}</strong> • Token: <strong>${finalCfg.hasBotToken ? 'Saved on Server' : 'Not Set'}</strong> • Auto-Send: <strong>${finalCfg.autoSendEnabled ? 'ON' : 'OFF'}</strong>`;
         }
         if (!silentToggle && typeof showToast === 'function') {
           showToast('✈️ Telegram Common Channel & Bot Saved!');

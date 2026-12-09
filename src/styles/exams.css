@@ -2,7 +2,7 @@
 
 /* Global Watermark Overlay (Covers Text, Photos, PDFs, Audio, Exams)[cite: 1] */
     .global-watermark-layer {
-      position: fixed; top: 0; left: 0; width: 100vw; height: 100vh; pointer-events: none; z-index: 999;
+      position: fixed; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 999;
       display: flex; flex-wrap: wrap; justify-content: space-around; align-content: space-around; opacity: 0.055; overflow: hidden;
     }
 
@@ -895,7 +895,7 @@ body.mobile-exam-focus-mode #active-test-modal #active-test-footer-bar .btn {
     #dedicated-livetests-grid,
     #buy-plans-catalog-grid {
       display: grid !important;
-      grid-template-columns: repeat(auto-fill, minmax(215px, 1fr)) !important;
+      grid-template-columns: repeat(auto-fill, minmax(min(100%, 215px), 1fr)) !important;
       gap: 12px !important;
       align-items: stretch !important;
       justify-content: stretch !important;
@@ -904,7 +904,7 @@ body.mobile-exam-focus-mode #active-test-modal #active-test-footer-bar .btn {
 
     #batch-polls-list-container {
       display: grid !important;
-      grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)) !important;
+      grid-template-columns: repeat(auto-fill, minmax(min(100%, 260px), 1fr)) !important;
       gap: 12px !important;
       align-items: stretch !important;
       justify-content: stretch !important;
@@ -940,10 +940,14 @@ body.mobile-exam-focus-mode #active-test-modal #active-test-footer-bar .btn {
       gap: 5px;
       flex-wrap: wrap;
       margin-top: 4px;
+      min-width: 0;
+      width: 100%;
     }
     .rp-vc-actions-row .btn {
       white-space: nowrap !important;
       word-break: normal !important;
+      min-width: 0 !important;
+      max-width: 100% !important;
     }
 
     @media (max-width: 768px) {
@@ -1019,6 +1023,8 @@ body.mobile-exam-focus-mode #active-test-modal #active-test-footer-bar .btn {
         width: 100% !important;
       }
       #videocourse-grid .rp-vc-actions-row .rp-vc-btn-audio,
+      #videocourse-grid .rp-vc-actions-row .rp-vc-btn-pdf,
+      #videocourse-grid .rp-vc-actions-row .rp-vc-btn-pdf-dl,
       #videocourse-grid .rp-vc-actions-row .rp-vc-btn-dl {
         width: 100% !important;
       }
@@ -1256,9 +1262,9 @@ body.reading-time-fullscreen-lock header,
   #learning-ephemeral-rule-modal {
     position: fixed !important;
     inset: 0 !important;
-    width: 100vw !important;
+    width: 100% !important;
     height: 100dvh !important;
-    max-width: 100vw !important;
+    max-width: 100% !important;
     max-height: 100dvh !important;
     margin: 0 !important;
     padding: 0 !important;
@@ -1330,9 +1336,9 @@ body.reading-time-fullscreen-lock header,
     left: 0 !important;
     right: 0 !important;
     bottom: 0 !important;
-    width: 100vw !important;
+    width: 100% !important;
     height: var(--rp-vvh, 100dvh) !important;
-    max-width: 100vw !important;
+    max-width: 100% !important;
     max-height: var(--rp-vvh, 100dvh) !important;
     z-index: 99995 !important;
     background: var(--surface, #ffffff) !important;

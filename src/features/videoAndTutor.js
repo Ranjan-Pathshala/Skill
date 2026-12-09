@@ -13,6 +13,7 @@ import { probeYouTubeVideoDuration } from './adminPanel.js';
 import { checkMaterialAccessPermissions, preparePassageForInitialWordsRule, startTestTimer, updateLiveTypingStatusBar, updateTestSubmitMinTimeLockUI } from './typingAndEvaluation.js';
 import { buildProtectedMediaProxyUrl, isGoogleDriveOrDocsUrl } from '../utils/mediaProxy.ts';
 import { escapeHtml } from '../utils/formatting.ts';
+import { parseBooleanFlag, resolveAttachedPdfDownloadPermission } from '../utils/permissions.ts';
 
 const populateEphemeralPresetRulesDropdown = (...args) => (typeof window.populateEphemeralPresetRulesDropdown === 'function' ? window.populateEphemeralPresetRulesDropdown(...args) : undefined);
 const enterImmersiveFullscreenLock = (...args) => (typeof window.enterImmersiveFullscreenLock === 'function' ? window.enterImmersiveFullscreenLock(...args) : undefined);
@@ -221,35 +222,60 @@ export function renderVideoCourseList(subtab = 'ALL') {
         const rawAttachedPdf = String(item.AttachedPdfUrl || item.attachedPdfUrl || '').trim();
         const hasValidPdf = Boolean(rawAttachedPdf && rawAttachedPdf !== '-');
         const hasAnyPdfBadge = hasValidPdf || Boolean(item.HasAttachedPdf);
+        let parsedVcMeta = {};
+        try {
+          if (item.ExtraMetaJson && item.ExtraMetaJson !== '-') {
+            parsedVcMeta = typeof item.ExtraMetaJson === 'object' ? item.ExtraMetaJson : JSON.parse(String(item.ExtraMetaJson));
+          }
+        } catch (_e) {}
+        const rawPdfDlSetting = item.PdfDownloadable ?? item.pdfDownloadable ?? parsedVcMeta?.PdfDownloadable ?? parsedVcMeta?.pdfDownloadable ?? '';
+        const hasExplicitPdfDl = String(rawPdfDlSetting ?? '').trim() !== '' && String(rawPdfDlSetting ?? '').trim() !== '-';
+        const pdfDownloadOverrideFlag = hasExplicitPdfDl ? parseBooleanFlag(rawPdfDlSetting) : null;
+        const isSuperadminUser = String(portalState.currentUser?.role || '').toLowerCase().trim() === 'superadmin';
+        const canDownloadAttachedPdf = hasValidPdf && resolveAttachedPdfDownloadPermission({
+          canView: vcPerms.canView,
+          isSuperadmin: isSuperadminUser,
+          pdfDownloadable: hasExplicitPdfDl ? pdfDownloadOverrideFlag : undefined,
+          fallbackCanDownload: vcPerms.canDownload
+        });
+        const pdfStatusText = hasExplicitPdfDl
+          ? (pdfDownloadOverrideFlag ? 'PDF · Downloadable' : 'PDF · View-Only')
+          : (vcPerms.canDownload ? 'PDF · Downloadable' : 'PDF · View-Only');
         const safePdfOnClick = escJsAttr(hasValidPdf ? rawAttachedPdf : '');
         const safeMatIdOnClick = escJsAttr(item.ID || item.id || '');
+        const pdfOptsExpr = hasExplicitPdfDl
+          ? `{ allowDownloadOverride: ${pdfDownloadOverrideFlag ? 'true' : 'false'}, materialId: '${safeMatIdOnClick}' }`
+          : `{ materialId: '${safeMatIdOnClick}' }`;
 
         return `
-          <div class="card" style="display: flex; flex-direction: column; justify-content: space-between; gap: 6px; border-top: 3px solid var(--primary);">
-            <div>
+          <div class="card" style="display: flex; flex-direction: column; justify-content: space-between; gap: 6px; border-top: 3px solid var(--primary); min-width: 0;">
+            <div style="min-width: 0;">
               <div class="rp-thumb-frame" style="${vcPerms.canView ? '' : 'cursor:pointer; position:relative;'}" ${vcPerms.canView ? '' : `onclick="showToast('Access Denied: Restricted to ${safeRoleLabelJs}')"`}>
                 <img src="${escapeHtml(thumbUrl)}" loading="lazy" class="card-thumb" style="${vcPerms.canView ? '' : 'filter:blur(6px); opacity:0.65;'}" onerror="this.onerror=null;this.src='${DEFAULT_LOGO_URL}'">
                 ${vcPerms.canView ? '' : `<div style="position:absolute; inset:0; display:flex; align-items:center; justify-content:center; background:rgba(15,23,42,0.38);"><span style="color:#fff; font-weight:700; font-size:10.5px; background:rgba(220,38,38,0.92); padding:3px 8px; border-radius:6px;"><i class="fa-solid fa-lock"></i> ${safeRoleLabelHtml}</span></div>`}
               </div>
               <div style="display: flex; justify-content: space-between; align-items: center; gap: 4px; flex-wrap: wrap; margin-bottom: 4px;">
-                <span style="background: rgba(79,70,229,0.12); color: var(--primary); padding: 2px 7px; border-radius: 10px; font-size: 10px; font-weight: 800;">
-                  📂 ${safeSubtabHtml}
+                <span style="background: rgba(79,70,229,0.12); color: var(--primary); padding: 2px 7px; border-radius: 6px; font-size: 10px; font-weight: 800; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">
+                  ${safeSubtabHtml}
                 </span>
-                <div style="display:flex; align-items:center; gap:4px; flex-wrap:wrap;">
-                  ${hasAnyPdfBadge ? `<span style="font-size: 9.5px; color: #b91c1c; background: rgba(220,38,38,0.12); border: 1px solid rgba(220,38,38,0.28); padding: 2px 7px; border-radius: 6px; font-weight: 800;"><i class="fa-solid fa-file-pdf"></i> PDF / Material Available</span>` : ''}
-                  <span id="vc-dur-badge-${escapeHtml(item.ID)}" style="font-size: 10px; color: var(--primary); background: rgba(37,99,235,0.08); padding: 2px 6px; border-radius: 999px; font-weight: 700;">
-                    <i class="fa-regular fa-clock"></i> ${safeDurationHtml}
-                  </span>
-                </div>
+                <span id="vc-dur-badge-${escapeHtml(item.ID)}" class="tabular-nums" style="font-size: 10px; color: var(--primary); background: rgba(37,99,235,0.08); padding: 2px 6px; border-radius: 6px; font-weight: 700;">
+                  <i class="fa-regular fa-clock"></i> ${safeDurationHtml}
+                </span>
               </div>
               <h4 style="margin: 0 0 4px 0; font-size: 13px; line-height: 1.32; font-weight: 800; color: var(--secondary); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;">
                 #${idx + 1}: ${safeTitleHtml}
               </h4>
-              <p style="margin: 0; font-size: 10.5px; color: var(--text-muted);">
+              <p style="margin: 0; font-size: 10.5px; color: var(--text-muted); line-height: 1.35;">
                 ${safeMediumHtml} • <strong>${safeAccessHtml}</strong>${vcBatchLabel}
               </p>
+              ${hasAnyPdfBadge ? `
+              <div style="margin-top: 5px; display: flex; align-items: center; justify-content: space-between; gap: 6px; flex-wrap: wrap; padding: 4px 7px; border-radius: 6px; background: rgba(185,28,28,0.06); border: 1px solid rgba(185,28,28,0.22);">
+                <span style="font-size: 10px; color: #b91c1c; font-weight: 800; display: inline-flex; align-items: center; gap: 4px;">
+                  <i class="fa-solid fa-file-pdf"></i> ${escapeHtml(pdfStatusText)}
+                </span>
+              </div>` : ''}
             </div>
-            <div class="rp-vc-actions-row" style="display:flex; gap:5px; flex-wrap:wrap;">
+            <div class="rp-vc-actions-row">
               ${vcPerms.canView
                 ? `<button type="button" class="btn btn-primary btn-sm rp-vc-btn-play" style="flex: 1; font-size: 11px; padding: 5px 7px;" onclick="openReferenceVideoModal('${safeUrlOnClick}', '${safeTitleOnClick}', '${safePdfOnClick}')">
                     <i class="fa-solid fa-circle-play"></i> Video
@@ -257,8 +283,9 @@ export function renderVideoCourseList(subtab = 'ALL') {
                   <button type="button" class="btn btn-secondary btn-sm rp-vc-btn-audio" style="font-size: 11px; padding: 5px 7px;" title="Audio-Only Mode with Interactive Timeline Seek Bar" onclick="window.openUniversalMediaViewer('${safeUrlOnClick}', '${safeTitleOnClick}', true)">
                     <i class="fa-solid fa-headphones"></i> Audio
                   </button>
-                  ${hasValidPdf ? `<button type="button" class="btn btn-secondary btn-sm" style="font-size: 11px; padding: 5px 8px; color: #b91c1c; background: rgba(220,38,38,0.08); border-color: rgba(220,38,38,0.4); font-weight: 800;" title="Open Attached Lecture PDF / Study Material" onclick="openModal('${safePdfOnClick}', '${safeTitleOnClick} — Lecture PDF / Material', '${escapeHtml(vcAccess)}', '${vcBatchSafe}', '${safeMatIdOnClick}')"><i class="fa-solid fa-file-pdf"></i> PDF / Material</button>` : ''}
-                  ${vcPerms.canDownload ? `<button type="button" class="btn btn-secondary btn-sm rp-vc-btn-dl" style="font-size: 11px; padding: 5px 7px;" title="Download" onclick="downloadItem('${safeUrlOnClick}', '${safeTitleOnClick}', '${escapeHtml(vcAccess)}', '${vcBatchSafe}')"><i class="fa-solid fa-download"></i></button>` : ''}`
+                  ${hasValidPdf ? `<button type="button" class="btn btn-secondary btn-sm rp-vc-btn-pdf" style="font-size: 11px; padding: 5px 8px; color: #b91c1c; background: rgba(220,38,38,0.08); border-color: rgba(220,38,38,0.4); font-weight: 800;" title="View Attached Lecture PDF" onclick="openPdfModal('${safePdfOnClick}', '${safeTitleOnClick} — Lecture PDF', '${escJsAttr(vcAccess)}', '${vcBatchSafe}', ${pdfOptsExpr})"><i class="fa-solid fa-file-pdf"></i> View PDF</button>` : ''}
+                  ${canDownloadAttachedPdf ? `<button type="button" class="btn btn-secondary btn-sm rp-vc-btn-pdf-dl" style="font-size: 11px; padding: 5px 8px; color: #059669; background: rgba(16,185,129,0.08); border-color: rgba(16,185,129,0.35); font-weight: 800;" title="Download Attached Lecture PDF" onclick="downloadItem('${safePdfOnClick}', '${safeTitleOnClick} — Lecture PDF', '${escJsAttr(vcAccess)}', '${vcBatchSafe}', 'pdf', ${pdfOptsExpr})"><i class="fa-solid fa-file-arrow-down"></i> PDF</button>` : ''}
+                  ${vcPerms.canDownload ? `<button type="button" class="btn btn-secondary btn-sm rp-vc-btn-dl" style="font-size: 11px; padding: 5px 7px;" title="Download Video" onclick="downloadItem('${safeUrlOnClick}', '${safeTitleOnClick}', '${escJsAttr(vcAccess)}', '${vcBatchSafe}', 'video', { materialId: '${safeMatIdOnClick}' })"><i class="fa-solid fa-download"></i></button>` : ''}`
                 : `<button type="button" class="btn btn-secondary btn-sm" style="flex:1; width:100%; font-size:11px; padding:5px 7px; background:var(--border); color:var(--text-muted);" onclick="showToast('Access Denied: Restricted to ${safeRoleLabelJs}')"><i class="fa-solid fa-lock"></i> Locked${hasAnyPdfBadge ? ' (Video + PDF)' : ''}</button>`}
             </div>
           </div>
@@ -516,30 +543,34 @@ export function renderLearningUploadedExercisesGrid() {
         const strokesCount = countMasterPassageStrokes(text);
         const subtabLabel = String(ex.Subtab || ex.subtab || 'General').trim() || 'General';
         const rawThumb = getThumbnailUrl(ex);
-        const thumbUrl = (rawThumb && (String(rawThumb).startsWith('http') || String(rawThumb).startsWith('/') || String(rawThumb).startsWith('data:'))) ? rawThumb : DEFAULT_LOGO_URL;
+        const safeRawThumb = rpSanitizeUrl(rawThumb);
+        const thumbUrl = (safeRawThumb && (safeRawThumb.startsWith('http') || safeRawThumb.startsWith('/') || safeRawThumb.startsWith('data:'))) ? safeRawThumb : DEFAULT_LOGO_URL;
+        const rawExId = String(ex.ID || ex.id || '');
+        const safeExIdJs = rawExId.replace(/\\/g, '\\\\').replace(/'/g, "\\'");
+        const safeExIdAttr = escapeHtml(safeExIdJs);
         return `
           <div class="card" style="display:flex; flex-direction:column; justify-content:space-between; gap:6px; border-left: 3px solid #10b981;">
             <div>
               <div class="rp-thumb-frame">
-                <img src="${thumbUrl}" class="card-thumb" alt="Learning Typing Thumbnail" loading="lazy" decoding="async" referrerpolicy="no-referrer" onerror="window.rpHandleImageError && window.rpHandleImageError(this)">
+                <img src="${escapeHtml(thumbUrl)}" class="card-thumb" alt="Learning Typing Thumbnail" loading="lazy" decoding="async" referrerpolicy="no-referrer" onerror="window.rpHandleImageError && window.rpHandleImageError(this)">
                 <span style="position:absolute; top:4px; left:4px; background:rgba(15,23,42,0.85); color:#fff; padding:2px 6px; border-radius:999px; font-size:9.5px; font-weight:800;">
-                  #${idx + 1} • ${ex.Medium || 'EN'}
+                  #${idx + 1} • ${escapeHtml(ex.Medium || 'EN')}
                 </span>
                 <span style="position:absolute; bottom:4px; right:4px; background:rgba(16,185,129,0.92); color:#fff; padding:2px 6px; border-radius:999px; font-size:9.5px; font-weight:800;">
                   ${wordsCount}W • ${strokesCount}S
                 </span>
               </div>
-              <span class="subtab-badge" style="font-size:10px; padding:2px 7px; margin-bottom:4px; display:inline-block;">📂 ${subtabLabel}</span>
-              <h4 style="margin:0 0 3px 0; font-size:13px; line-height:1.32; font-weight:800; color:var(--secondary); display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden;">${ex.Title || 'Practice Exercise'}</h4>
+              <span class="subtab-badge" style="font-size:10px; padding:2px 7px; margin-bottom:4px; display:inline-block;">📂 ${escapeHtml(subtabLabel)}</span>
+              <h4 style="margin:0 0 3px 0; font-size:13px; line-height:1.32; font-weight:800; color:var(--secondary); display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden;">${escapeHtml(ex.Title || 'Practice Exercise')}</h4>
               <p style="margin:0; font-size:11px; color:var(--text-muted); display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden;">
-                ${text}
+                ${escapeHtml(text)}
               </p>
             </div>
-            <div style="display:flex; gap:5px; margin-top:4px;">
-              <button class="btn btn-secondary btn-sm" style="flex:1; font-size:10.5px; padding:4px 6px;" onclick="loadLearningLesson('custom_${ex.ID || ex.id}'); window._activeLearningSectionMode='none'; switchLearningTypingSection('studio', document.getElementById('learning-tab-btn-studio'));">
+            <div style="display:flex; gap:5px; margin-top:4px; flex-wrap:wrap;">
+              <button type="button" class="btn btn-secondary btn-sm" style="flex:1; font-size:10.5px; padding:4px 6px;" onclick="loadLearningLesson('custom_${safeExIdAttr}'); window._activeLearningSectionMode='none'; switchLearningTypingSection('studio', document.getElementById('learning-tab-btn-studio'));">
                 <i class="fa-solid fa-keyboard"></i> Studio
               </button>
-              <button class="btn btn-primary btn-sm" style="flex:1; font-size:10.5px; padding:4px 6px;" onclick="openLearningEphemeralRuleModal('${ex.ID || ex.id}')">
+              <button type="button" class="btn btn-primary btn-sm" style="flex:1; font-size:10.5px; padding:4px 6px;" onclick="openLearningEphemeralRuleModal('${safeExIdAttr}')">
                 <i class="fa-solid fa-sliders"></i> Custom Test
               </button>
             </div>
@@ -677,7 +708,7 @@ export function launchLearningEphemeralExercise() {
       const item = portalState.pendingEphemeralLearningItem;
       if (!item) return;
       if (typeof window.canUserStartOrReattemptTest === 'function') {
-        if (!window.canUserStartOrReattemptTest({ materialId: item.ID || item.id, title: item.Title || item.title })) {
+        if (!window.canUserStartOrReattemptTest({ materialId: item.ID || item.id, title: item.Title || item.title, material: item, moduleType: 'learningtyping' })) {
           return;
         }
       }

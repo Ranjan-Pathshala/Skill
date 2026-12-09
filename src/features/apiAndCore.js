@@ -551,7 +551,7 @@ export function filterRecordsForCurrentUser(list, user = portalState.currentUser
 
 export function normalizeMaterialRecord(m) {
       if (!m || typeof m !== 'object') return m;
-      const strFields = ['ID', 'id', 'Type', 'type', 'Subtab', 'Category', 'Title', 'Name', 'Word', 'ContentOrUrl', 'ThumbnailUrl', 'LogoUrl', 'AttachedPdfUrl', 'attachedPdfUrl', 'AccessLevel', 'Medium', 'Difficulty', 'ExamDate', 'TargetDate', 'Details', 'Content'];
+      const strFields = ['ID', 'id', 'Type', 'type', 'Subtab', 'Category', 'Title', 'Name', 'Word', 'ContentOrUrl', 'ThumbnailUrl', 'LogoUrl', 'AttachedPdfUrl', 'attachedPdfUrl', 'PdfDownloadable', 'pdfDownloadable', 'AccessLevel', 'Medium', 'Difficulty', 'ExamDate', 'TargetDate', 'Details', 'Content'];
       strFields.forEach(k => {
         if (m[k] !== undefined && m[k] !== null) {
           m[k] = String(m[k]);

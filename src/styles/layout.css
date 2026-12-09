@@ -1,6 +1,6 @@
 /* RP Skill Portal — App Shell, Header, Navigation & Viewport Layout */
 
-body { background-color: var(--background); color: var(--text); min-height: 100vh; display: flex; flex-direction: column; overflow-x: hidden; transition: background-color 0.25s, color 0.25s; position: relative; letter-spacing: -0.005em; }
+html, body { background-color: var(--background); color: var(--text); min-height: 100vh; display: flex; flex-direction: column; overflow-x: clip; max-width: 100%; transition: background-color 0.25s, color 0.25s; position: relative; letter-spacing: -0.005em; }
 
 #app-root {
       min-height: 100vh;
@@ -96,6 +96,8 @@ main {
       padding: 16px;
       flex: 1 0 auto;
       width: 100%;
+      min-width: 0;
+      box-sizing: border-box;
       position: relative;
       z-index: 2;
     }
@@ -253,10 +255,22 @@ body.immersive-fullscreen-lock #active-test-modal,
       margin: 0 !important;
       padding: 0 !important;
       border-radius: 0 !important;
-      z-index: 99990 !important;
+      z-index: 99988 !important;
       overflow: hidden !important;
       overscroll-behavior: contain !important;
       box-sizing: border-box !important;
+    }
+
+body.immersive-fullscreen-lock #reference-video-modal {
+      z-index: 99990 !important;
+    }
+
+body.immersive-fullscreen-lock #embedded-image-modal {
+      z-index: 99993 !important;
+    }
+
+body.immersive-fullscreen-lock #reader-modal {
+      z-index: 99996 !important;
     }
 
 body.immersive-fullscreen-lock.rp-vkb-open #active-test-modal {
@@ -422,7 +436,7 @@ body {
     background-color: var(--background);
     color: var(--text);
     text-rendering: optimizeLegibility;
-    overflow-x: hidden;
+    overflow-x: clip;
   }
 
 @media (min-resolution: 2dppx) {

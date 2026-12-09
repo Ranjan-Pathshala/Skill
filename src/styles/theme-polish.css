@@ -1033,7 +1033,7 @@
     display: flex;
     flex-direction: column;
     gap: 3px;
-    min-width: 240px;
+    min-width: min(100%, 240px);
     flex: 1;
   }
 
@@ -1100,8 +1100,8 @@
 
   .rp-batchhub-batch-select {
     width: auto !important;
-    min-width: 200px;
-    max-width: 300px;
+    min-width: min(100%, 200px);
+    max-width: min(100%, 300px);
     min-height: 36px;
     padding: 6px 12px;
     font-size: 12.5px;
@@ -3889,24 +3889,57 @@
       max-width: 100% !important;
       box-sizing: border-box !important;
     }
+    .app-view,
     .app-view .card,
-    .modal-content {
+    .modal-content,
+    .rp-prof-shell,
+    .rp-prof-card {
       min-width: 0 !important;
       max-width: 100% !important;
       box-sizing: border-box !important;
     }
     .app-view .grid-cards > *,
+    .app-view [style*="display: grid"],
+    .app-view [style*="display:grid"],
     .app-view [style*="display: grid"] > *,
-    .app-view [style*="display:grid"] > * {
+    .app-view [style*="display:grid"] > *,
+    .modal-content [style*="display: grid"],
+    .modal-content [style*="display:grid"],
+    .modal-content [style*="display: grid"] > *,
+    .modal-content [style*="display:grid"] > * {
       min-width: 0;
+      max-width: 100%;
     }
 
     /* Never allow rigid inline min-width > viewport width to break mobile layout */
+    .app-view [style*="min-width: 180px"],
+    .app-view [style*="min-width:180px"],
+    .app-view [style*="min-width: 190px"],
+    .app-view [style*="min-width:190px"],
+    .app-view [style*="min-width: 200px"],
+    .app-view [style*="min-width:200px"],
+    .app-view [style*="min-width: 210px"],
+    .app-view [style*="min-width:210px"],
+    .app-view [style*="min-width: 220px"],
+    .app-view [style*="min-width:220px"],
+    .app-view [style*="min-width: 230px"],
+    .app-view [style*="min-width: 240px"],
+    .app-view [style*="min-width:240px"],
+    .app-view [style*="min-width: 250px"],
+    .app-view [style*="min-width: 260px"],
+    .app-view [style*="min-width: 270px"],
     .app-view [style*="min-width: 280px"],
+    .app-view [style*="min-width: 290px"],
     .app-view [style*="min-width: 300px"],
     .app-view [style*="min-width: 320px"],
     .app-view [style*="min-width: 340px"],
     .app-view [style*="min-width: 360px"],
+    .modal-content [style*="min-width: 200px"],
+    .modal-content [style*="min-width:200px"],
+    .modal-content [style*="min-width: 220px"],
+    .modal-content [style*="min-width:220px"],
+    .modal-content [style*="min-width: 240px"],
+    .modal-content [style*="min-width: 260px"],
     .modal-content [style*="min-width: 280px"],
     .modal-content [style*="min-width: 300px"],
     .modal-content [style*="min-width: 320px"] {
@@ -5408,7 +5441,7 @@ body.dark-mode .rp-perm-status-chip.is-prompt {
 .rp-fee-search-wrap {
   position: relative;
   flex: 1 1 240px;
-  min-width: 200px;
+  min-width: min(100%, 200px);
 }
 
 .rp-fee-search-wrap i {
@@ -5531,9 +5564,75 @@ button.btn {
     text-align: center;
     line-height: 1.25;
   }
+  input[type="date"],
+  input[type="datetime-local"],
+  input[type="time"] {
+    min-width: 0 !important;
+    max-width: 100% !important;
+  }
 }
 
+/* 14. Zero Horizontal Overflow & Mobile Button Wrapping Authority (Overrides global nowrap) */
+html,
+body {
+  overflow-x: clip !important;
+  max-width: 100% !important;
+}
 
+#app-root,
+main,
+header {
+  max-width: 100% !important;
+  box-sizing: border-box !important;
+}
 
+@media (max-width: 768px) {
+  .btn,
+  button.btn {
+    white-space: normal;
+    overflow-wrap: anywhere;
+    word-break: normal;
+    min-width: 0;
+    max-width: 100%;
+    height: auto;
+    line-height: 1.25;
+    text-align: center;
+    flex-shrink: 1;
+  }
+  .rp-sc-action-strip .btn,
+  .rp-fee-toolbar .btn,
+  .rp-learning-practice-actions .btn,
+  .rp-compact-viewer-bar .btn,
+  .rp-exam-tools-drawer .btn,
+  .modal-header .btn,
+  .card .btn {
+    min-width: 0;
+    max-width: 100%;
+  }
+  /* Preserve crisp horizontal scroller tabs and compact active-test footer controls */
+  #pdf-subtabs .subtab-btn,
+  #videocourse-subtabs .subtab-btn,
+  #cbttest-subtabs .subtab-btn,
+  #pitman-subtabs .subtab-btn,
+  #audio-subtabs .subtab-btn,
+  #learning-passages-subtabs .subtab-btn,
+  #learning-view-section-tabs .subtab-btn,
+  #active-test-modal #active-test-footer-bar .btn,
+  #reader-modal-inline-controls .btn,
+  #embedded-image-top-bar .btn {
+    white-space: nowrap;
+    flex-shrink: 0;
+  }
+}
 
+@media (max-width: 440px) {
+  #active-test-modal #active-test-footer-bar {
+    flex-wrap: wrap !important;
+    gap: 6px !important;
+  }
+  #active-test-modal #active-test-footer-bar #test-min-time-lock-badge {
+    min-width: 0 !important;
+    flex: 1 1 100% !important;
+  }
+}
 

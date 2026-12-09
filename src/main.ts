@@ -184,4 +184,76 @@ function initStickyHeaderNavSync(): void {
 
 initStickyHeaderNavSync();
 
+function initGlobalCrashRecoveryBoundary(): void {
+  if (typeof window === 'undefined' || typeof document === 'undefined') return;
+  const w = window as unknown as Record<string, unknown>;
+  if (w.__rpGlobalCrashBoundaryInstalled) return;
+  w.__rpGlobalCrashBoundaryInstalled = true;
+
+  let lastToastAt = 0;
+
+  const isBenignNoise = (msg: string, name = ''): boolean => {
+    const low = msg.toLowerCase();
+    const lowName = name.toLowerCase();
+    if (lowName === 'aborterror' || low.includes('aborted') || low.includes('user aborted')) return true;
+    if (low.includes('resizeobserver loop') || low === 'script error.' || low.includes('websocket')) return true;
+    return false;
+  };
+
+  const recoverUiFromUnexpectedCrash = (rawMessage: string, errName = '') => {
+    if (isBenignNoise(rawMessage, errName)) return;
+
+    // 1. Always release any stuck full-screen workspace loader overlay
+    try {
+      if (typeof w.hideInstantPortalActionLoader === 'function') {
+        (w.hideInstantPortalActionLoader as () => void)();
+      }
+      if (typeof w.showLoader === 'function') {
+        (w.showLoader as (show: boolean, forceReset?: boolean) => void)(false, true);
+      }
+    } catch {
+      // Fall back to direct DOM cleanup below
+    }
+    const globalLoader = document.getElementById('global-loader');
+    if (globalLoader && globalLoader.style.display !== 'none') {
+      globalLoader.classList.remove('rp-loader-instant-active');
+      globalLoader.style.display = 'none';
+    }
+
+    // 2. Re-enable login / signup buttons if stuck in loading state
+    const stuckBtnIds = ['btn-login-submit', 'btn-signup-submit', 'btn-mfa-verify-submit', 'btn-forget-submit'];
+    for (const id of stuckBtnIds) {
+      const btn = document.getElementById(id) as HTMLButtonElement | null;
+      if (btn && btn.disabled) btn.disabled = false;
+    }
+
+    // 3. Notify user gently at most once every 6 seconds
+    const now = Date.now();
+    if (now - lastToastAt > 6000 && typeof w.showToast === 'function') {
+      lastToastAt = now;
+      try {
+        (w.showToast as (m: string) => void)('Unexpected error encountered. Workspace recovered safely.');
+      } catch {
+        // ignore toast failures
+      }
+    }
+  };
+
+  window.addEventListener('error', (event: ErrorEvent) => {
+    const msg = String(event?.message || (event?.error && (event.error as Error).message) || '');
+    const name = String((event?.error && (event.error as Error).name) || '');
+    recoverUiFromUnexpectedCrash(msg, name);
+  });
+
+  window.addEventListener('unhandledrejection', (event: PromiseRejectionEvent) => {
+    const reason = event?.reason as { message?: unknown; name?: unknown } | string | undefined;
+    const msg = typeof reason === 'string'
+      ? reason
+      : String((reason && reason.message) || reason || '');
+    const name = typeof reason === 'object' && reason ? String(reason.name || '') : '';
+    recoverUiFromUnexpectedCrash(msg, name);
+  });
+}
+
+initGlobalCrashRecoveryBoundary();
 

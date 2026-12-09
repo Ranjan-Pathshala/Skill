@@ -10,9 +10,9 @@ import { onDomReady } from '../core/domReady.ts';
 import { ADMIN_LEADERBOARD_PER_PAGE, ADMIN_USERS_PER_PAGE, DEFAULT_LOGO_URL, apiCall, forceSingleDeviceLogout, getEvaluationRulesForTab, loadSelectedEvaluationRulesIntoForm, logPortalAction, normalizeMaterialRecord, normalizeSubtabRecord, normalizeUserRecord, populateEvalCategoryDropdown, saveFastPortalCache, showToast, singleSessionChannel } from './apiAndCore.js';
 import { ALL_STUDENT_PORTAL_TABS, TAB_DISPLAY_META, evaluateMaintenanceWindowClient, getMaintenanceConfig, getWorkingTabsUnderMaintenance, isTabUnderMaintenance, isUserEmailAlreadyVerified, isUserMobileAlreadyVerified, pushPortalNotification, saveMaintenanceConfigToStorage, sortMaterialsLatestFirst } from './authAndNavigation.js';
 import { getDashboardCustomBannerConfig, getDateSpecificBannersMap, renderDailyPracticeGoalUI, renderDashboardCustomBanner, renderHelpAdminContacts, renderPromoBanner, saveDashboardCustomBannerConfig, saveDateSpecificBannersMap, setupAuthenticatedUI, syncProfileTabUI } from './dashboardAndProfile.js';
-import { autoCalculateAudioWordsAndStrokes, extractYouTubeVideoId, populateLiveTestMaterialOptions, renderAdminEvaluationRulesTable, renderAdminLiveTestsTable, saveScheduledLiveTestsList } from './mediaAndDictation.js';
+import { autoCalculateAudioWordsAndStrokes, extractYouTubeVideoId, openPdfModal, openReferenceVideoModal, populateLiveTestMaterialOptions, renderAdminEvaluationRulesTable, renderAdminLiveTestsTable, saveScheduledLiveTestsList } from './mediaAndDictation.js';
 import { escapeHtml, formatLocalDate, getLocalDateString, normalizeMediaClipTimeValue, rpSanitizeUrl } from '../utils/formatting.ts';
-import { ALL_ADMIN_UPLOAD_TYPES, SPECIAL_COURSE_MODULE_KEYS, buildStudentTabsWithSpecialCourses, canAdminUploadMaterialScope, encodeAdminPermissionConfig, isBatchEnrollmentClosedFromMeta, isMaterialModuleAllowedForUser, normalizeBatchList, normalizeUploadMaterialTypeKey, parseAdminPermissionConfig } from '../utils/permissions.ts';
+import { ALL_ADMIN_UPLOAD_TYPES, SPECIAL_COURSE_MODULE_KEYS, buildStudentTabsWithSpecialCourses, canAdminUploadMaterialScope, encodeAdminPermissionConfig, getBatchAdmissionStateFromMeta, isBatchEnrollmentClosedFromMeta, isMaterialModuleAllowedForUser, normalizeBatchList, normalizeUploadMaterialTypeKey, parseAdminPermissionConfig, parseBooleanFlag } from '../utils/permissions.ts';
 import { initLearningTypingTutor, renderVideoCourseList } from './videoAndTutor.js';
 import { getUniversalUrl, renderMaterialsList, renderPitmanList, renderWords } from './typingAndEvaluation.js';
 import { parseCbtQuestionsPayload } from '../utils/cbtParser.ts';
@@ -2677,13 +2677,13 @@ export function formatBatchDiscussionTargetPillsHtml(m) {
       if (!m) return '';
       const pills = [];
       if (m.targetWpm && m.targetWpm !== '-') {
-        pills.push(`<span style="display:inline-flex; align-items:center; gap:4px; font-size:10.5px; font-weight:800; padding:2px 8px; border-radius:999px; background:rgba(37,99,235,0.12); color:#1d4ed8; border:1px solid rgba(37,99,235,0.3);"><i class="fa-solid fa-gauge-high"></i> Target Speed: ${String(m.targetWpm).replace(/</g, '&lt;')}</span>`);
+        pills.push(`<span style="display:inline-flex; align-items:center; gap:4px; font-size:10.5px; font-weight:800; padding:2px 8px; border-radius:6px; background:rgba(37,99,235,0.12); color:#1d4ed8; border:1px solid rgba(37,99,235,0.3);"><i class="fa-solid fa-gauge-high"></i> Target Speed: ${escapeHtml(String(m.targetWpm))}</span>`);
       }
       if (m.targetAcc && m.targetAcc !== '-') {
-        pills.push(`<span style="display:inline-flex; align-items:center; gap:4px; font-size:10.5px; font-weight:800; padding:2px 8px; border-radius:999px; background:rgba(16,185,129,0.12); color:#047857; border:1px solid rgba(16,185,129,0.3);"><i class="fa-solid fa-bullseye"></i> Min Accuracy: ${String(m.targetAcc).replace(/</g, '&lt;')}</span>`);
+        pills.push(`<span style="display:inline-flex; align-items:center; gap:4px; font-size:10.5px; font-weight:800; padding:2px 8px; border-radius:6px; background:rgba(16,185,129,0.12); color:#047857; border:1px solid rgba(16,185,129,0.3);"><i class="fa-solid fa-bullseye"></i> Min Accuracy: ${escapeHtml(String(m.targetAcc))}</span>`);
       }
       if (m.targetDeadline && m.targetDeadline !== '-') {
-        pills.push(`<span style="display:inline-flex; align-items:center; gap:4px; font-size:10.5px; font-weight:800; padding:2px 8px; border-radius:999px; background:rgba(245,158,11,0.15); color:#b45309; border:1px solid rgba(245,158,11,0.35);"><i class="fa-regular fa-clock"></i> Deadline: ${String(m.targetDeadline).replace(/</g, '&lt;')}</span>`);
+        pills.push(`<span style="display:inline-flex; align-items:center; gap:4px; font-size:10.5px; font-weight:800; padding:2px 8px; border-radius:6px; background:rgba(245,158,11,0.15); color:#b45309; border:1px solid rgba(245,158,11,0.35);"><i class="fa-regular fa-clock"></i> Deadline: ${escapeHtml(String(m.targetDeadline))}</span>`);
       }
       if (pills.length === 0) return '';
       return `<div style="display:flex; gap:6px; flex-wrap:wrap; margin-top:5px;">${pills.join('')}</div>`;
@@ -2691,8 +2691,11 @@ export function formatBatchDiscussionTargetPillsHtml(m) {
 
 export function renderPrivateQueryRepliesHtml(m, activeBatch, canReply) {
       const replies = Array.isArray(m.replies) ? m.replies : [];
-      const safeMsgId = String(m.id || '').replace(/'/g, "\\'");
-      const safeBatch = String(activeBatch || m.batchName || 'General Batch').replace(/'/g, "\\'");
+      const escJsAttr = (val) => escapeHtml(String(val || '').replace(/\\/g, '\\\\').replace(/'/g, "\\'"));
+      const rawMsgId = String(m.id || '');
+      const safeMsgIdAttr = escapeHtml(rawMsgId);
+      const safeMsgIdJs = escJsAttr(rawMsgId);
+      const safeBatchJs = escJsAttr(activeBatch || m.batchName || 'General Batch');
       const statusVal = String(m.status || 'open').toLowerCase();
       const isResolved = statusVal === 'resolved';
 
@@ -2703,11 +2706,11 @@ export function renderPrivateQueryRepliesHtml(m, activeBatch, canReply) {
               const isMentorReply = /Monitor|Instructor|Admin|Superadmin/i.test(String(r.authorRole || ''));
               return `<div style="padding: 6px 10px; border-radius: 8px; background: ${isMentorReply ? 'rgba(124,58,237,0.09)' : 'var(--surface)'}; border: 1px solid ${isMentorReply ? 'rgba(124,58,237,0.28)' : 'var(--border)'}; font-size: 11.5px;">
                 <div style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-bottom: 2px;">
-                  <strong style="color: ${isMentorReply ? '#6d28d9' : 'var(--secondary)'};">${String(r.authorName || 'Batch Monitor').replace(/</g, '&lt;')}</strong>
-                  <span style="font-size: 9.5px; font-weight: 800; padding: 1px 6px; border-radius: 999px; background: ${isMentorReply ? '#ede9fe' : '#f1f5f9'}; color: ${isMentorReply ? '#6d28d9' : '#475569'};">${String(r.authorRole || 'Monitor').replace(/</g, '&lt;')}</span>
-                  <span style="font-size: 9.5px; color: var(--text-muted); margin-left: auto;">${rTime}</span>
+                  <strong style="color: ${isMentorReply ? '#6d28d9' : 'var(--secondary)'};">${escapeHtml(String(r.authorName || 'Batch Monitor'))}</strong>
+                  <span style="font-size: 9.5px; font-weight: 800; padding: 1px 6px; border-radius: 6px; background: ${isMentorReply ? '#ede9fe' : '#f1f5f9'}; color: ${isMentorReply ? '#6d28d9' : '#475569'};">${escapeHtml(String(r.authorRole || 'Monitor'))}</span>
+                  <span style="font-size: 9.5px; color: var(--text-muted); margin-left: auto;">${escapeHtml(rTime)}</span>
                 </div>
-                <div style="color: var(--text-main); line-height: 1.4;">${String(r.message || '').replace(/</g, '&lt;').replace(/>/g, '&gt;')}</div>
+                <div style="color: var(--text-main); line-height: 1.4;">${escapeHtml(String(r.message || ''))}</div>
               </div>`;
             }).join('')}
           </div>`
@@ -2715,11 +2718,11 @@ export function renderPrivateQueryRepliesHtml(m, activeBatch, canReply) {
 
       const replyBoxHtml = canReply
         ? `<div style="display: flex; gap: 6px; flex-wrap: wrap; margin-top: 8px; align-items: center;">
-            <input type="text" id="reply-input-${safeMsgId}" class="form-control" placeholder="Write a real-time reply in this private query thread..." style="flex: 1; min-width: 180px; font-size: 11.5px; padding: 5px 10px; min-height: 30px;" onkeydown="if(event.key==='Enter'){ event.preventDefault(); replyToBatchMonitorPrivateQuery('${safeMsgId}', '${safeBatch}'); }">
-            <button type="button" class="btn btn-primary btn-sm" style="padding: 5px 11px; font-size: 11px; background: #7c3aed; border: none;" onclick="replyToBatchMonitorPrivateQuery('${safeMsgId}', '${safeBatch}')">
+            <input type="text" id="reply-input-${safeMsgIdAttr}" class="form-control" placeholder="Write a real-time reply in this private query thread..." style="flex: 1; min-width: min(100%, 180px); font-size: 11.5px; padding: 5px 10px; min-height: 30px;" onkeydown="if(event.key==='Enter'){ event.preventDefault(); replyToBatchMonitorPrivateQuery('${safeMsgIdJs}', '${safeBatchJs}'); }">
+            <button type="button" class="btn btn-primary btn-sm" style="padding: 5px 11px; font-size: 11px; background: #7c3aed; border: none;" onclick="replyToBatchMonitorPrivateQuery('${safeMsgIdJs}', '${safeBatchJs}')">
               <i class="fa-solid fa-reply"></i> Reply
             </button>
-            <button type="button" class="btn btn-secondary btn-sm" style="padding: 5px 9px; font-size: 10.5px; font-weight: 800; color: ${isResolved ? '#d97706' : '#059669'};" onclick="resolveBatchMonitorPrivateQuery('${safeMsgId}', '${safeBatch}', '${isResolved ? 'open' : 'resolved'}')">
+            <button type="button" class="btn btn-secondary btn-sm" style="padding: 5px 9px; font-size: 10.5px; font-weight: 800; color: ${isResolved ? '#d97706' : '#059669'};" onclick="resolveBatchMonitorPrivateQuery('${safeMsgIdJs}', '${safeBatchJs}', '${isResolved ? 'open' : 'resolved'}')">
               <i class="fa-solid ${isResolved ? 'fa-rotate-left' : 'fa-circle-check'}"></i> ${isResolved ? 'Reopen' : 'Mark Resolved'}
             </button>
           </div>`
@@ -3218,7 +3221,7 @@ export function renderDashboardBatchMonitoringHub() {
           autoNudgeStrip.style.display = 'block';
           autoNudgeStrip.innerHTML = `
             <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px;">
-              <div style="flex: 1; min-width: 240px;">
+              <div style="flex: 1 1 220px; min-width: min(100%, 220px);">
                 <div style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-bottom: 3px;">
                   <strong style="font-size: 12px; color: #991b1b;">
                     ${pendingTargetStudents.length} Student${pendingTargetStudents.length === 1 ? '' : 's'} Pending Active Batch Target (${window.escapeHtml(deadlineWindowInfo.remainingLabel)})
@@ -3249,7 +3252,7 @@ export function renderDashboardBatchMonitoringHub() {
                 <i class="fa-solid fa-triangle-exclamation"></i> At-Risk Students (${atRiskStudents.length} with &lt;90% Rolling Accuracy)
               </div>
             </div>
-            <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(230px, 1fr)); gap:8px;">
+            <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(min(100%, 230px), 1fr)); gap:8px;">
               ${atRiskStudents.map(st => `
                 <div style="background:var(--surface); border:1px solid rgba(239,68,68,0.3); border-radius:8px; padding:7px 10px; display:flex; justify-content:space-between; align-items:center; gap:8px;">
                   <div>
@@ -4023,7 +4026,7 @@ export function renderAdminBatchDiscussionBoard(showSyncToast = false) {
         feedEl.innerHTML = `
           <div style="text-align: center; padding: 22px 16px; background: var(--background); border: 1px dashed var(--border); border-radius: 10px; color: var(--text-muted); font-size: 12.5px;">
             <i class="fa-solid fa-bullhorn" style="font-size: 22px; color: #0d9488; margin-bottom: 6px; display: block;"></i>
-            No batch directives or student private queries found for <strong>${selectedBatch === 'ALL_BATCHES' ? 'All Batches' : selectedBatch}</strong>.
+            No batch directives or student private queries found for <strong>${selectedBatch === 'ALL_BATCHES' ? 'All Batches' : escapeHtml(selectedBatch)}</strong>.
           </div>
         `;
       } else {
@@ -4035,27 +4038,28 @@ export function renderAdminBatchDiscussionBoard(showSyncToast = false) {
           private_query: { label: '🔒 PRIVATE STUDENT QUERY TO MONITOR', bg: 'rgba(124,58,237,0.16)', color: '#6d28d9' }
         };
 
+        const escJsAttrPost = (val) => escapeHtml(String(val ?? '').replace(/\\/g, '\\\\').replace(/'/g, "\\'"));
         feedEl.innerHTML = combinedPosts.map(m => {
           const isPriv = m.visibility === 'private_monitor' || m.tag === 'private_query';
           const tKey = isPriv ? 'private_query' : String(m.tag || 'announcement').toLowerCase();
           const badge = tagBadgeMeta[tKey] || tagBadgeMeta.announcement;
           const timeStr = m.timestamp ? new Date(m.timestamp).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : '';
-          const safeId = String(m.id || '').replace(/'/g, "\\'");
-          const safeBatch = String(m.batchName || selectedBatch).replace(/'/g, "\\'");
+          const safeId = escJsAttrPost(m.id || '');
+          const safeBatch = escJsAttrPost(m.batchName || selectedBatch);
           return `
             <div style="padding: 10px 14px; border-radius: 10px; background: ${isPriv ? 'rgba(124,58,237,0.06)' : (m.pinned ? 'rgba(245, 158, 11, 0.10)' : 'var(--background)')}; border: 1px solid ${isPriv ? 'rgba(124,58,237,0.32)' : (m.pinned ? 'rgba(245, 158, 11, 0.45)' : 'var(--border)')}; border-left: 4px solid ${isPriv ? '#7c3aed' : (m.pinned ? '#f59e0b' : '#0d9488')};">
               <div style="display: flex; justify-content: space-between; align-items: flex-start; gap: 10px;">
                 <div style="flex: 1; min-width: 0;">
                   <div style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-bottom: 4px;">
-                    ${m.pinned && !isPriv ? `<span style="background:#d97706; color:#fff; font-size:9.5px; font-weight:900; padding:2px 7px; border-radius:999px;"><i class="fa-solid fa-thumbtack"></i> PINNED</span>` : ''}
-                    <span style="font-size: 10px; font-weight: 900; padding: 2px 8px; border-radius: 999px; background: ${badge.bg}; color: ${badge.color};">${badge.label}</span>
-                    <span style="font-size: 10.5px; font-weight: 800; padding: 2px 8px; border-radius: 999px; background: var(--surface); border: 1px solid var(--border); color: var(--secondary);"><i class="fa-solid fa-users-rectangle" style="color:#0d9488;"></i> ${m.batchName || 'General Batch'}</span>
-                    <strong style="font-size: 12px; color: var(--secondary);">${m.authorName || m.authorId}</strong>
-                    <span style="font-size: 10px; font-weight: 700; color: var(--text-muted);">(${m.authorRole || 'Instructor'})</span>
-                    ${isPriv ? `<span style="font-size: 10.5px; font-weight: 800; color: #6d28d9;"><i class="fa-solid fa-arrow-right"></i> To Monitor: ${m.recipientMonitorName || 'Batch Monitor'}</span>` : ''}
-                    <span style="font-size: 10.5px; color: var(--text-muted); margin-left: auto;">${timeStr}</span>
+                    ${m.pinned && !isPriv ? `<span style="background:#d97706; color:#fff; font-size:9.5px; font-weight:900; padding:2px 7px; border-radius:6px;"><i class="fa-solid fa-thumbtack"></i> PINNED</span>` : ''}
+                    <span style="font-size: 10px; font-weight: 900; padding: 2px 8px; border-radius: 6px; background: ${badge.bg}; color: ${badge.color};">${badge.label}</span>
+                    <span style="font-size: 10.5px; font-weight: 800; padding: 2px 8px; border-radius: 6px; background: var(--surface); border: 1px solid var(--border); color: var(--secondary);"><i class="fa-solid fa-users-rectangle" style="color:#0d9488;"></i> ${escapeHtml(m.batchName || 'General Batch')}</span>
+                    <strong style="font-size: 12px; color: var(--secondary);">${escapeHtml(m.authorName || m.authorId || 'Instructor')}</strong>
+                    <span style="font-size: 10px; font-weight: 700; color: var(--text-muted);">(${escapeHtml(m.authorRole || 'Instructor')})</span>
+                    ${isPriv ? `<span style="font-size: 10.5px; font-weight: 800; color: #6d28d9;"><i class="fa-solid fa-arrow-right"></i> To Monitor: ${escapeHtml(m.recipientMonitorName || 'Batch Monitor')}</span>` : ''}
+                    <span class="tabular-nums" style="font-size: 10.5px; color: var(--text-muted); margin-left: auto;">${escapeHtml(timeStr)}</span>
                   </div>
-                  <div style="font-size: 12.5px; color: var(--text); line-height: 1.5; word-break: break-word;">${String(m.message || '').replace(/</g, '&lt;').replace(/>/g, '&gt;')}</div>
+                  <div style="font-size: 12.5px; color: var(--text); line-height: 1.5; word-break: break-word;">${escapeHtml(String(m.message || ''))}</div>
                   ${formatBatchDiscussionTargetPillsHtml(m)}
                 </div>
                 <div style="display: flex; gap: 5px; flex-shrink: 0;">
@@ -4102,29 +4106,70 @@ export function populateAllBatchSelectDropdowns() {
         ? batches.filter(b => b.toLowerCase().includes(chipQuery))
         : batches;
 
+      const escJsAttr = (val) => escapeHtml(String(val ?? '').replace(/\\/g, '\\\\').replace(/'/g, "\\'"));
       const chipsBar = document.getElementById('admin-batches-chips-bar');
       if (chipsBar) {
         let allUsersRaw = (portalState.adminData && Array.isArray(portalState.adminData.users)) ? portalState.adminData.users : [];
+        const vMap = (typeof window.getBatchValidityMap === 'function' ? window.getBatchValidityMap() : {}) || {};
         if (visibleBatches.length === 0) {
-          chipsBar.innerHTML = `<span style="font-size:11.5px; color:var(--text-muted); padding:4px 8px;">No batches match "${chipQuery}".</span>`;
+          chipsBar.innerHTML = `<span style="font-size:12px; color:var(--text-muted); padding:8px;">No batches match "${escapeHtml(chipQuery)}".</span>`;
         } else {
           chipsBar.innerHTML = visibleBatches.map(b => {
             const count = allUsersRaw.filter(u => userHasBatchAssigned(u.UserID || u.userId, b, u.Batch || u.batch)).length;
-            const safeB = b.replace(/'/g, "\\'");
+            const safeB = escJsAttr(b);
             const canDelete = b !== 'RP-Trail';
-            const isClosed = isBatchEnrollmentClosed(b);
+            const admState = getBatchAdmissionState(b);
+            const isClosed = admState.isClosed;
+            const closeDate = admState.admissionCloseDate;
+            const validUntilDate = String(vMap[b] || '').trim();
             const monList = getBatchMonitorsList(b, monitorsMap);
-            const monLabel = monList.length > 0 ? ` • 🎖️ ${monList.map(m => m.userName || m.userId).join(', ')} (${monList.length}/${MAX_MONITORS_PER_BATCH})` : '';
+            const monSummary = monList.length > 0
+              ? `Monitors (${monList.length}/${MAX_MONITORS_PER_BATCH}): ${monList.map(m => m.userName || m.userId).join(', ')}`
+              : 'No monitor assigned';
+            const statusLabel = isClosed
+              ? (admState.reason === 'date' && closeDate ? `Closed (${closeDate})` : 'Closed Manually')
+              : (closeDate ? `Open · Adm Closes ${closeDate}` : 'Admission Open');
+            const toggleTitle = isClosed
+              ? (admState.reason === 'date'
+                  ? `Auto-Closed after ${closeDate} — Click to Reopen Admission Manually`
+                  : 'Manually Closed — Click to Reopen Admission')
+              : 'Admission Open — Click to Close Admission Manually';
             return `
-              <span style="display:inline-flex; align-items:center; gap:6px; padding:4px 10px; border-radius:999px; background:var(--surface); border:1px solid ${isClosed ? 'rgba(220,38,38,0.45)' : 'var(--border)'}; font-size:11.5px; font-weight:800; color:var(--secondary); box-shadow:0 1px 2px rgba(0,0,0,0.04);">
-                <i class="fa-solid fa-layer-group" style="color:${isClosed ? '#dc2626' : '#4f46e5'}; font-size:10px;"></i>
-                <span style="cursor:pointer; max-width:240px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;" onclick="quickFilterAdminUsersByBatch('${safeB}')" title="Click to filter users in ${escapeHtml(b)}">${escapeHtml(b)}${escapeHtml(monLabel)}</span>
-                <span style="background:rgba(79,70,229,0.12); color:#4f46e5; padding:1px 6px; border-radius:999px; font-size:10px;">${count}</span>
-                ${isClosed ? `<span style="background:rgba(220,38,38,0.12); color:#dc2626; padding:1px 6px; border-radius:6px; font-size:9.5px; font-weight:800;">CLOSED</span>` : ''}
-                ${canDelete ? `<i class="fa-solid ${isClosed ? 'fa-lock' : 'fa-lock-open'}" style="cursor:pointer; color:${isClosed ? '#dc2626' : '#059669'}; font-size:10.5px; margin-left:2px;" title="${isClosed ? 'Enrollment Closed — Click to Reopen Enrollment' : 'Enrollment Open — Click to Close Enrollment'}" onclick="toggleInstituteBatchEnrollment('${safeB}')"></i>` : ''}
-                ${canDelete ? `<i class="fa-solid fa-pen-to-square" style="cursor:pointer; color:#0284c7; font-size:10.5px; margin-left:2px;" title="Edit batch name, validity & enrollment status" onclick="openRenameInstituteBatchInline('${safeB}')"></i>` : ''}
-                ${canDelete ? `<i class="fa-solid fa-xmark" style="cursor:pointer; color:#ef4444; font-size:11px; margin-left:2px;" title="Delete batch" onclick="deleteInstituteBatch('${safeB}')"></i>` : ''}
-              </span>
+              <div class="rp-admin-batch-dir-row ${isClosed ? 'is-closed' : ''}">
+                <div class="rp-admin-batch-dir-info">
+                  <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+                    <button type="button" onclick="quickFilterAdminUsersByBatch('${safeB}')" title="Filter students in ${escapeHtml(b)}" style="background:none; border:none; padding:0; font:inherit; font-size:13.5px; font-weight:800; color:var(--secondary); cursor:pointer; text-align:left; max-width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">
+                      ${escapeHtml(b)}
+                    </button>
+                    <span class="tabular-nums" style="font-size:11px; font-weight:800; color:#4f46e5; background:rgba(79,70,229,0.1); padding:2px 7px; border-radius:6px;">
+                      ${count} Student${count === 1 ? '' : 's'}
+                    </span>
+                    <span class="tabular-nums" style="font-size:11px; font-weight:800; color:${isClosed ? '#dc2626' : (closeDate ? '#b45309' : '#059669')}; background:${isClosed ? 'rgba(220,38,38,0.12)' : (closeDate ? 'rgba(217,119,6,0.12)' : 'rgba(16,185,129,0.12)')}; padding:2px 7px; border-radius:6px;">
+                      ${escapeHtml(statusLabel)}
+                    </span>
+                  </div>
+                  <div class="tabular-nums" style="font-size:11.5px; color:var(--text-muted); margin-top:4px; display:flex; gap:10px; flex-wrap:wrap;">
+                    <span><i class="fa-regular fa-calendar-check" style="color:var(--primary);"></i> Valid Until: <strong style="color:var(--secondary);">${escapeHtml(validUntilDate || (b === 'RP-Trail' ? 'Permanent Free' : 'No Expiry'))}</strong></span>
+                    <span><i class="fa-solid fa-user-shield" style="color:#d97706;"></i> ${escapeHtml(monSummary)}</span>
+                  </div>
+                </div>
+                <div class="rp-admin-batch-dir-actions">
+                  <button type="button" class="btn btn-secondary btn-sm" style="padding:4px 9px; font-size:11px; min-height:28px;" onclick="quickFilterAdminUsersByBatch('${safeB}')" title="Show students in this batch">
+                    <i class="fa-solid fa-filter"></i> Filter
+                  </button>
+                  ${canDelete ? `
+                    <button type="button" class="btn btn-secondary btn-sm" style="padding:4px 9px; font-size:11px; min-height:28px; color:${isClosed ? '#059669' : '#b45309'}; border-color:${isClosed ? 'rgba(16,185,129,0.35)' : 'rgba(217,119,6,0.35)'};" title="${escapeHtml(toggleTitle)}" onclick="toggleInstituteBatchEnrollment('${safeB}')">
+                      <i class="fa-solid ${isClosed ? 'fa-lock-open' : 'fa-lock'}"></i> ${isClosed ? 'Reopen' : 'Close Adm'}
+                    </button>
+                    <button type="button" class="btn btn-primary btn-sm" style="padding:4px 9px; font-size:11px; min-height:28px;" title="Edit batch name, validity, admission close date & status" onclick="openRenameInstituteBatchInline('${safeB}')">
+                      <i class="fa-solid fa-pen-to-square"></i> Edit
+                    </button>
+                    <button type="button" class="btn btn-danger btn-sm" style="padding:4px 9px; font-size:11px; min-height:28px;" title="Delete batch" onclick="deleteInstituteBatch('${safeB}')">
+                      <i class="fa-solid fa-trash"></i> Delete
+                    </button>
+                  ` : ''}
+                </div>
+              </div>
             `;
           }).join('');
         }
@@ -4138,8 +4183,8 @@ export function populateAllBatchSelectDropdowns() {
         } else {
           monitorsChipsBar.innerHTML = `<span style="font-size:11px; font-weight:800; color:#b45309; margin-right:4px;"><i class="fa-solid fa-user-shield"></i> Appointed Monitors (${appointedMonitorAssignments.length}):</span>` +
             appointedMonitorAssignments.map(({ batchName: b, entry }) => {
-              const safeB = b.replace(/'/g, "\\'");
-              const safeUid = String(entry.userId || '').replace(/'/g, "\\'");
+              const safeB = escJsAttr(b);
+              const safeUid = escJsAttr(entry.userId || '');
               const batchTotal = getBatchMonitorsList(b, monitorsMap).length;
               return `
                 <span style="display:inline-flex; align-items:center; gap:6px; padding:3px 10px; border-radius:999px; background:linear-gradient(135deg, rgba(245,158,11,0.16), rgba(217,119,6,0.12)); border:1px solid rgba(245,158,11,0.45); font-size:11px; font-weight:800; color:#b45309;">
@@ -4161,7 +4206,7 @@ export function populateAllBatchSelectDropdowns() {
             const countTag = mList.length >= MAX_MONITORS_PER_BATCH
               ? ` (${mList.length}/${MAX_MONITORS_PER_BATCH} Full)`
               : (mList.length > 0 ? ` (${mList.length}/${MAX_MONITORS_PER_BATCH}: ${mList.map(m => m.userName || m.userId).join(', ')})` : ` (0/${MAX_MONITORS_PER_BATCH})`);
-            return `<option value="${b}">${b}${countTag}</option>`;
+            return `<option value="${escapeHtml(b)}">${escapeHtml(b)}${escapeHtml(countTag)}</option>`;
           }).join('');
         if ([...monitorBatchSel.options].some(o => o.value === prevB)) monitorBatchSel.value = prevB;
       }
@@ -4179,7 +4224,7 @@ export function populateAllBatchSelectDropdowns() {
           allowedDiscBatches.map(b => {
             const mList = getBatchMonitorsList(b, monitorsMap);
             const mNames = mList.length > 0 ? ` (Monitor${mList.length > 1 ? 's' : ''}: ${mList.map(m => m.userName || m.userId).join(', ')})` : '';
-            return `<option value="${b}">👥 ${b}${mNames}</option>`;
+            return `<option value="${escapeHtml(b)}">👥 ${escapeHtml(b)}${escapeHtml(mNames)}</option>`;
           }).join('') +
           (isFullAdminOrSuper ? `<option value="ALL_BATCHES">🌐 All Batches (Broadcast to Every Batch)</option>` : '');
         if ([...adminDiscBatchSel.options].some(o => o.value === prevD)) {
@@ -4261,8 +4306,16 @@ export function populateAllBatchSelectDropdowns() {
       if (liveBatchSel) {
         const prevVal = liveBatchSel.value || 'ALL';
         liveBatchSel.innerHTML = `<option value="ALL">🌐 All Batches (All-India Open Window)</option>` +
-          batches.map(b => `<option value="${b}">👥 ${b}</option>`).join('');
+          batches.map(b => `<option value="${escapeHtml(b)}">👥 ${escapeHtml(b)}</option>`).join('');
         if ([...liveBatchSel.options].some(o => o.value === prevVal)) liveBatchSel.value = prevVal;
+      }
+
+      const matBatchFilterSel = document.getElementById('admin-filter-material-batch');
+      if (matBatchFilterSel) {
+        const prevMatB = matBatchFilterSel.value || 'ALL';
+        matBatchFilterSel.innerHTML = `<option value="ALL">All Batches</option><option value="GLOBAL_ALL">Global (All Batches)</option>` +
+          batches.map(b => `<option value="${escapeHtml(b)}">${escapeHtml(b)}</option>`).join('');
+        if ([...matBatchFilterSel.options].some(o => o.value === prevMatB)) matBatchFilterSel.value = prevMatB;
       }
 
       if (typeof renderAdminBatchDiscussionBoard === 'function') {
@@ -4294,6 +4347,16 @@ export function deleteInstituteBatch(batchName, skipConfirm = false) {
         monMap[batchName] = [];
         saveBatchMonitorsMap(monMap);
       }
+      if (typeof window.getBatchValidityMap === 'function' && typeof window.saveBatchValidityMap === 'function') {
+        const vMap = { ...window.getBatchValidityMap() };
+        delete vMap[batchName];
+        window.saveBatchValidityMap(vMap);
+      }
+      if (window.rpBatchMetaMap && typeof window.rpBatchMetaMap === 'object') {
+        delete window.rpBatchMetaMap[batchName];
+      }
+      if (portalState.adminData?.batchMetaMap) delete portalState.adminData.batchMetaMap[batchName];
+      if (portalState.globalData?.batchMetaMap) delete portalState.globalData.batchMetaMap[batchName];
       populateAllBatchSelectDropdowns();
       renderAdminUsers();
       showToast(`🗑️ Removed Batch "${batchName}".`);
@@ -4326,6 +4389,13 @@ export function getBatchEnrollmentStatusMap() {
       return out;
     }
 
+export function getBatchAdmissionState(batchName) {
+      const metaMap = (window.rpBatchMetaMap && typeof window.rpBatchMetaMap === 'object' && Object.keys(window.rpBatchMetaMap).length > 0)
+        ? window.rpBatchMetaMap
+        : ((portalState.adminData && portalState.adminData.batchMetaMap) || (portalState.globalData && portalState.globalData.batchMetaMap) || {});
+      return getBatchAdmissionStateFromMeta(batchName, metaMap);
+    }
+
 export function isBatchEnrollmentClosed(batchName) {
       const metaMap = (window.rpBatchMetaMap && typeof window.rpBatchMetaMap === 'object' && Object.keys(window.rpBatchMetaMap).length > 0)
         ? window.rpBatchMetaMap
@@ -4333,7 +4403,7 @@ export function isBatchEnrollmentClosed(batchName) {
       return isBatchEnrollmentClosedFromMeta(batchName, metaMap);
     }
 
-function _applyLocalBatchEnrollmentStatus(batchName, nextStatus, oldBatchName = '') {
+function _applyLocalBatchEnrollmentStatus(batchName, nextStatus, oldBatchName = '', admissionCloseDate = undefined) {
       const clean = String(batchName || '').trim();
       const normStatus = String(nextStatus || 'Open').trim().toLowerCase() === 'closed' ? 'Closed' : 'Open';
       const baseMeta = {
@@ -4342,10 +4412,24 @@ function _applyLocalBatchEnrollmentStatus(batchName, nextStatus, oldBatchName = 
         ...(window.rpBatchMetaMap || {})
       };
       if (oldBatchName && oldBatchName !== clean && baseMeta[oldBatchName]) {
-        baseMeta[clean] = { ...baseMeta[oldBatchName], name: clean, status: normStatus, enrollmentStatus: normStatus };
+        const prev = baseMeta[oldBatchName];
+        baseMeta[clean] = {
+          ...prev,
+          name: clean,
+          status: normStatus,
+          enrollmentStatus: normStatus,
+          ...(admissionCloseDate !== undefined ? { admissionCloseDate: String(admissionCloseDate || '').trim() } : {})
+        };
         delete baseMeta[oldBatchName];
       } else {
-        baseMeta[clean] = { ...(baseMeta[clean] || { name: clean }), name: clean, status: normStatus, enrollmentStatus: normStatus };
+        const prev = baseMeta[clean] || { name: clean };
+        baseMeta[clean] = {
+          ...prev,
+          name: clean,
+          status: normStatus,
+          enrollmentStatus: normStatus,
+          ...(admissionCloseDate !== undefined ? { admissionCloseDate: String(admissionCloseDate || '').trim() } : {})
+        };
       }
       window.rpBatchMetaMap = baseMeta;
       if (portalState.adminData) portalState.adminData.batchMetaMap = baseMeta;
@@ -4358,20 +4442,26 @@ export async function toggleInstituteBatchEnrollment(batchName) {
         showToast('RP-Trail is the permanent free tier and always stays Open.');
         return;
       }
-      const currentlyClosed = isBatchEnrollmentClosed(cleanB);
+      const prevAdmState = getBatchAdmissionState(cleanB);
+      const currentlyClosed = prevAdmState.isClosed;
       const nextStatus = currentlyClosed ? 'Open' : 'Closed';
-      _applyLocalBatchEnrollmentStatus(cleanB, nextStatus);
+      const todayIso = getLocalDateString();
+      const clearingExpiredDate = nextStatus === 'Open' && prevAdmState.admissionCloseDate && todayIso > prevAdmState.admissionCloseDate;
+      const nextCloseDate = clearingExpiredDate ? '' : prevAdmState.admissionCloseDate;
+
+      _applyLocalBatchEnrollmentStatus(cleanB, nextStatus, '', nextCloseDate);
       populateAllBatchSelectDropdowns();
       if (typeof window.renderAdminFeeBuildersOnly === 'function') {
         try { window.renderAdminFeeBuildersOnly(); } catch (_e) {}
       }
       showToast(nextStatus === 'Closed'
-        ? `🔒 Closing new enrollments for "${cleanB}"...`
-        : `🔓 Reopening new enrollments for "${cleanB}"...`);
+        ? `🔒 Closing new admissions for "${cleanB}"...`
+        : `🔓 Reopening new admissions for "${cleanB}"...`);
       try {
         const res = await apiCall('toggleBatchEnrollment', {
           batchName: cleanB,
-          enrollmentStatus: nextStatus
+          enrollmentStatus: nextStatus,
+          ...(clearingExpiredDate ? { admissionCloseDate: '' } : {})
         });
         if (res && res.success) {
           if (res.batchMetaMap && typeof res.batchMetaMap === 'object') {
@@ -4383,20 +4473,21 @@ export async function toggleInstituteBatchEnrollment(batchName) {
           if (typeof window.renderAdminFeeBuildersOnly === 'function') {
             try { window.renderAdminFeeBuildersOnly(); } catch (_e) {}
           }
-          showToast(res.message || `✅ Batch "${cleanB}" enrollment is now ${nextStatus}.`);
+          showToast(res.message || `✅ Batch "${cleanB}" admission is now ${nextStatus}.`);
         } else {
-          _applyLocalBatchEnrollmentStatus(cleanB, currentlyClosed ? 'Closed' : 'Open');
+          _applyLocalBatchEnrollmentStatus(cleanB, prevAdmState.status, '', prevAdmState.admissionCloseDate);
           populateAllBatchSelectDropdowns();
-          showToast(res?.message || '⚠️ Could not update batch enrollment status.');
+          showToast(res?.message || '⚠️ Could not update batch admission status.');
         }
       } catch (_err) {
-        _applyLocalBatchEnrollmentStatus(cleanB, currentlyClosed ? 'Closed' : 'Open');
+        _applyLocalBatchEnrollmentStatus(cleanB, prevAdmState.status, '', prevAdmState.admissionCloseDate);
         populateAllBatchSelectDropdowns();
-        showToast('⚠️ Network error while updating batch enrollment status.');
+        showToast('⚠️ Network error while updating batch admission status.');
       }
     }
 
 window.getBatchEnrollmentStatusMap = getBatchEnrollmentStatusMap;
+window.getBatchAdmissionState = getBatchAdmissionState;
 window.isBatchEnrollmentClosed = isBatchEnrollmentClosed;
 window.toggleInstituteBatchEnrollment = toggleInstituteBatchEnrollment;
 
@@ -4411,7 +4502,9 @@ export function openRenameInstituteBatchInline(oldBatchName) {
       const label = document.getElementById('admin-rename-batch-old-label');
       const inp = document.getElementById('admin-rename-batch-new-input');
       const valInp = document.getElementById('admin-rename-batch-validity-input');
+      const acInp = document.getElementById('admin-rename-batch-admission-close-date-input');
       const statusSel = document.getElementById('admin-rename-batch-enrollment-select');
+      const admState = getBatchAdmissionState(cleanOld);
       if (label) label.innerText = cleanOld;
       if (inp) inp.value = cleanOld;
       if (valInp) {
@@ -4419,8 +4512,11 @@ export function openRenameInstituteBatchInline(oldBatchName) {
         const rawDate = vMap[cleanOld] || '';
         valInp.value = formatLocalDate ? formatLocalDate(rawDate) : String(rawDate || '').slice(0, 10);
       }
+      if (acInp) {
+        acInp.value = admState.admissionCloseDate || '';
+      }
       if (statusSel) {
-        statusSel.value = isBatchEnrollmentClosed(cleanOld) ? 'Closed' : 'Open';
+        statusSel.value = admState.isClosed ? 'Closed' : 'Open';
       }
       if (bar) bar.style.display = 'flex';
       if (inp) {
@@ -4439,9 +4535,11 @@ export async function confirmRenameInstituteBatch() {
       const oldName = String(_pendingRenameOldBatchName || '').trim();
       const inp = document.getElementById('admin-rename-batch-new-input');
       const valInp = document.getElementById('admin-rename-batch-validity-input');
+      const acInp = document.getElementById('admin-rename-batch-admission-close-date-input');
       const statusSel = document.getElementById('admin-rename-batch-enrollment-select');
       const newName = String(inp ? inp.value : '').trim();
       const newValidity = String(valInp ? valInp.value : '').trim();
+      const rawNewAcDate = String(acInp ? acInp.value : '').trim();
       const newEnrollmentStatus = String(statusSel ? statusSel.value : 'Open').trim() === 'Closed' ? 'Closed' : 'Open';
       if (!oldName || oldName === 'RP-Trail') {
         cancelRenameInstituteBatch();
@@ -4453,12 +4551,20 @@ export async function confirmRenameInstituteBatch() {
       }
       const currentVMap = (typeof window.getBatchValidityMap === 'function' ? window.getBatchValidityMap() : {}) || {};
       const oldValidity = String(currentVMap[oldName] || '').trim();
-      const oldEnrollmentStatus = isBatchEnrollmentClosed(oldName) ? 'Closed' : 'Open';
+      const prevAdmState = getBatchAdmissionState(oldName);
+      const oldAdmissionCloseDate = prevAdmState.admissionCloseDate || '';
+      const oldEnrollmentStatus = prevAdmState.status;
+      const todayIso = getLocalDateString();
+      const effectiveCloseDate = (newEnrollmentStatus === 'Open' && rawNewAcDate && todayIso > rawNewAcDate && rawNewAcDate === oldAdmissionCloseDate)
+        ? ''
+        : rawNewAcDate;
+
       const isNameChanged = newName !== oldName;
       const isValidityChanged = newValidity !== oldValidity;
+      const isAdmissionCloseChanged = effectiveCloseDate !== oldAdmissionCloseDate;
       const isEnrollmentChanged = newEnrollmentStatus !== oldEnrollmentStatus;
 
-      if (!isNameChanged && !isValidityChanged && !isEnrollmentChanged) {
+      if (!isNameChanged && !isValidityChanged && !isEnrollmentChanged && !isAdmissionCloseChanged) {
         cancelRenameInstituteBatch();
         return;
       }
@@ -4520,7 +4626,7 @@ export async function confirmRenameInstituteBatch() {
         }
       }
 
-      // Always update local Batch Validity Map & Enrollment Status (supports validity/status/rename edits)
+      // Always update local Batch Validity Map, Admission Close Date & Enrollment Status
       if (typeof window.getBatchValidityMap === 'function' && typeof window.saveBatchValidityMap === 'function') {
         const nextVMap = { ...window.getBatchValidityMap() };
         if (isNameChanged) delete nextVMap[oldName];
@@ -4528,7 +4634,7 @@ export async function confirmRenameInstituteBatch() {
         else delete nextVMap[newName];
         window.saveBatchValidityMap(nextVMap);
       }
-      _applyLocalBatchEnrollmentStatus(newName, newEnrollmentStatus, isNameChanged ? oldName : '');
+      _applyLocalBatchEnrollmentStatus(newName, newEnrollmentStatus, isNameChanged ? oldName : '', effectiveCloseDate);
 
       cancelRenameInstituteBatch();
       populateAllBatchSelectDropdowns();
@@ -4539,12 +4645,13 @@ export async function confirmRenameInstituteBatch() {
 
       showToast(isNameChanged
         ? `⏳ Updating batch "${oldName}" → "${newName}" (${newEnrollmentStatus})...`
-        : `⏳ Saving batch "${newName}" (${newEnrollmentStatus}${newValidity ? ` · Valid until ${newValidity}` : ''})...`);
+        : `⏳ Saving batch "${newName}" (${newEnrollmentStatus}${effectiveCloseDate ? ` · Adm Closes ${effectiveCloseDate}` : ''}${newValidity ? ` · Valid until ${newValidity}` : ''})...`);
       try {
         const res = await apiCall('renameInstituteBatch', {
           oldBatchName: oldName,
           newBatchName: newName,
           validityDate: newValidity,
+          admissionCloseDate: effectiveCloseDate,
           enrollmentStatus: newEnrollmentStatus
         });
         if (res && res.success) {
@@ -7344,6 +7451,8 @@ export async function handleAdminMaterialUpload() {
       const rawAttachedPdfInput = document.getElementById('adm-upload-attached-pdf')?.value.trim() || '';
       const isVideoUploadType = ['videocourse', 'video', 'videos'].includes(String(type || '').toLowerCase().replace(/[-_\s]/g, '').trim());
       const resolvedAttachedPdfUrl = isVideoUploadType ? (rawAttachedPdfInput || '') : '';
+      const rawPdfDlInput = document.getElementById('adm-upload-attached-pdf-downloadable')?.value || 'No';
+      const resolvedPdfDownloadable = (isVideoUploadType && resolvedAttachedPdfUrl && String(rawPdfDlInput).toLowerCase() === 'yes') ? 'Yes' : 'No';
 
       const payload = {
         id: editIdSnapshot || undefined,
@@ -7356,6 +7465,7 @@ export async function handleAdminMaterialUpload() {
         thumbnailUrl: resolvedThumbOrPassage,
         logoUrl: resolvedLogoUrl,
         attachedPdfUrl: resolvedAttachedPdfUrl,
+        pdfDownloadable: resolvedPdfDownloadable,
         accessLevel: accessVal,
         targetBatch: targetBatchVal,
         timeLimit: timeLimitVal,
@@ -7388,6 +7498,7 @@ export async function handleAdminMaterialUpload() {
           const finalContentUrl = res.contentOrUrl || payload.contentOrUrl;
           const finalThumbUrl = res.thumbnailUrl || payload.thumbnailUrl;
           const finalAttachedPdfUrl = (res.attachedPdfUrl && res.attachedPdfUrl !== '-') ? res.attachedPdfUrl : (resolvedAttachedPdfUrl || '-');
+          const finalPdfDownloadable = res.pdfDownloadable ? (String(res.pdfDownloadable).toLowerCase() === 'yes' ? 'Yes' : 'No') : resolvedPdfDownloadable;
           const newMatObj = {
             ID: resolvedMatId,
             Type: type,
@@ -7399,6 +7510,7 @@ export async function handleAdminMaterialUpload() {
             ThumbnailUrl: finalThumbUrl,
             LogoUrl: res.logoUrl || payload.logoUrl,
             AttachedPdfUrl: finalAttachedPdfUrl,
+            PdfDownloadable: finalPdfDownloadable,
             HasAttachedPdf: Boolean(finalAttachedPdfUrl && finalAttachedPdfUrl !== '-'),
             AccessLevel: payload.accessLevel,
             TargetBatch: payload.targetBatch,
@@ -7419,7 +7531,8 @@ export async function handleAdminMaterialUpload() {
               AutoDeleteAt: autoDeleteAtVal,
               MediaStartTime: mediaStartTimeVal,
               MediaEndTime: mediaEndTimeVal,
-              MergedAudioTracks: mergedAudioTracksVal
+              MergedAudioTracks: mergedAudioTracksVal,
+              PdfDownloadable: finalPdfDownloadable
             }),
             CreatedAt: nowIso,
             _uploadTimestamp: nowMs
@@ -7596,6 +7709,11 @@ export function editMaterialItem(id) {
       if (document.getElementById('adm-upload-audio-passage')) document.getElementById('adm-upload-audio-passage').value = isAudioType ? resolvedAudioPassage : '';
       if (document.getElementById('adm-upload-logo')) document.getElementById('adm-upload-logo').value = cleanVal(item.LogoUrl) || '';
       if (document.getElementById('adm-upload-attached-pdf')) document.getElementById('adm-upload-attached-pdf').value = cleanVal(item.AttachedPdfUrl || item.attachedPdfUrl || parsedMetaEarly.AttachedPdfUrl) || '';
+      const pdfDlSel = document.getElementById('adm-upload-attached-pdf-downloadable');
+      if (pdfDlSel) {
+        const rawDl = cleanVal(item.PdfDownloadable || item.pdfDownloadable || parsedMetaEarly.PdfDownloadable || parsedMetaEarly.pdfDownloadable);
+        pdfDlSel.value = (rawDl && parseBooleanFlag(rawDl)) ? 'Yes' : 'No';
+      }
 
       // If content or audio master passage is streamed/missing locally, hydrate full record directly from backend!
       const needsStreamHydrate = (
@@ -7605,7 +7723,7 @@ export function editMaterialItem(id) {
         (isAudioType && !cleanVal(document.getElementById('adm-upload-audio-passage')?.value))
       );
       if (needsStreamHydrate && typeof apiCall === 'function') {
-        apiCall('getStreamRecord', { collection: 'materials', id: editingMaterialId }, true).then((sRes) => {
+        apiCall('getStreamRecord', { collection: 'materials', id: editingMaterialId, includeScheduled: true }, true).then((sRes) => {
           const rec = (sRes && (sRes.record || sRes.material || sRes.data)) || null;
           if (!rec || editingMaterialId !== String(item.ID || item.id || targetId).trim()) return;
           const freshContent = cleanVal(rec.ContentOrUrl || rec.MasterPassage || rec.ReferenceText || rec.Passage);
@@ -7616,6 +7734,15 @@ export function editMaterialItem(id) {
             const apEl = document.getElementById('adm-upload-audio-passage');
             const freshPass = cleanVal(rec.ThumbnailUrl || rec.MasterPassage || rec.ReferenceText || rec.Passage);
             if (apEl && freshPass && !cleanVal(apEl.value)) apEl.value = freshPass;
+          }
+          const pdfEl = document.getElementById('adm-upload-attached-pdf');
+          if (pdfEl && !cleanVal(pdfEl.value)) {
+            const freshPdf = cleanVal(rec.AttachedPdfUrl || rec.attachedPdfUrl);
+            if (freshPdf) pdfEl.value = freshPdf;
+          }
+          if (pdfDlSel) {
+            const freshDl = cleanVal(rec.PdfDownloadable || rec.pdfDownloadable);
+            if (freshDl) pdfDlSel.value = parseBooleanFlag(freshDl) ? 'Yes' : 'No';
           }
           window.__rpEditingOriginalMaterial = { ...window.__rpEditingOriginalMaterial, ...rec };
           if (typeof autoCalculateWordsAndStrokes === 'function') autoCalculateWordsAndStrokes();
@@ -7742,6 +7869,7 @@ export function cancelEditingMaterial(silent = false, _bypassUnsavedGuard = fals
       if (document.getElementById('adm-upload-audio-passage')) document.getElementById('adm-upload-audio-passage').value = '';
       if (document.getElementById('adm-upload-logo')) document.getElementById('adm-upload-logo').value = '';
       if (document.getElementById('adm-upload-attached-pdf')) document.getElementById('adm-upload-attached-pdf').value = '';
+      if (document.getElementById('adm-upload-attached-pdf-downloadable')) document.getElementById('adm-upload-attached-pdf-downloadable').value = 'No';
       if (document.getElementById('adm-drive-video-pdf-file-input')) document.getElementById('adm-drive-video-pdf-file-input').value = '';
       const vidPdfStatusEl = document.getElementById('adm-drive-video-pdf-upload-status');
       if (vidPdfStatusEl) vidPdfStatusEl.textContent = '';
@@ -8570,40 +8698,159 @@ export function toggleAdminDeleteMaterialsTools() {
       }
     }
 
-export function renderAdminMaterialsTable() {
-      const container = document.getElementById('admin-materials-table-container');
-      const pageIndicator = document.getElementById('admin-materials-page-indicator');
+export function getFilteredAdminMaterials() {
       const searchInput = document.getElementById('admin-search-materials');
       const typeFilterSelect = document.getElementById('admin-filter-material-type');
-      
-      if (!container) return;
-      hydrateAdminAutoDeletePolicyUI();
+      const batchFilterSelect = document.getElementById('admin-filter-material-batch');
+      const accessFilterSelect = document.getElementById('admin-filter-material-access');
 
       const search = searchInput ? searchInput.value.toLowerCase().trim() : '';
-      if (search && typeFilterSelect) {
-        typeFilterSelect.value = 'ALL';
-      }
-
       const typeFilter = typeFilterSelect ? typeFilterSelect.value : 'ALL';
-      const allMaterials = sortMaterialsLatestFirst(portalState.adminData.materials || []);
-      
-      let filtered = [];
+      const batchFilter = batchFilterSelect ? batchFilterSelect.value : 'ALL';
+      const accessFilter = accessFilterSelect ? accessFilterSelect.value : 'ALL';
+      const allMaterials = sortMaterialsLatestFirst(portalState.adminData?.materials || []);
+
+      let filtered = [...allMaterials];
       if (search) {
-        filtered = allMaterials.filter(m => {
+        filtered = filtered.filter(m => {
           const title = String(m.Title || '').toLowerCase();
           const subtab = String(m.Subtab || '').toLowerCase();
           const cat = String(m.Category || '').toLowerCase();
           const id = String(m.ID || '').toLowerCase();
-          return title.includes(search) || subtab.includes(search) || cat.includes(search) || id.includes(search);
+          const tb = String(m.TargetBatch || '').toLowerCase();
+          return title.includes(search) || subtab.includes(search) || cat.includes(search) || id.includes(search) || tb.includes(search);
         });
-      } else {
-        filtered = [...allMaterials];
       }
-
-      if (typeFilter !== 'ALL') {
+      if (typeFilter && typeFilter !== 'ALL') {
         filtered = filtered.filter(m => String(m.Type || '').toLowerCase() === typeFilter.toLowerCase());
       }
+      if (batchFilter && batchFilter !== 'ALL') {
+        filtered = filtered.filter(m => {
+          const tbRaw = String(m.TargetBatch || '').trim();
+          const isGlobal = !tbRaw || ['all', 'all_batches', '-', 'none'].includes(tbRaw.toLowerCase());
+          if (batchFilter === 'GLOBAL_ALL') return isGlobal;
+          if (isGlobal) return false;
+          return normalizeBatchList(tbRaw).some(b => b.toLowerCase() === batchFilter.toLowerCase());
+        });
+      }
+      if (accessFilter && accessFilter !== 'ALL') {
+        filtered = filtered.filter(m => String(m.AccessLevel || 'user').toLowerCase() === accessFilter.toLowerCase());
+      }
+      return { filtered, search };
+    }
 
+window.resetAdminMaterialsFilters = function () {
+      const s = document.getElementById('admin-search-materials');
+      const t = document.getElementById('admin-filter-material-type');
+      const b = document.getElementById('admin-filter-material-batch');
+      const a = document.getElementById('admin-filter-material-access');
+      if (s) s.value = '';
+      if (t) t.value = 'ALL';
+      if (b) b.value = 'ALL';
+      if (a) a.value = 'ALL';
+      portalState.currentAdminMaterialPage = 1;
+      renderAdminMaterialsTable();
+    };
+
+window.previewAdminMaterialItem = async function (id) {
+      const targetId = String(id || '').trim();
+      const pools = [
+        ...(Array.isArray(portalState.adminData?.materials) ? portalState.adminData.materials : []),
+        ...(Array.isArray(portalState.materialsData) ? portalState.materialsData : [])
+      ];
+      let item = pools.find(m => String(m.ID || m.id || '').trim() === targetId);
+      if (!item) {
+        showToast('Material record not found for preview.');
+        return;
+      }
+      let contentStr = String(item.ContentOrUrl || '').trim();
+      if ((!contentStr || contentStr.startsWith('STREAM_REF:') || contentStr.startsWith('CBT_SHEET:')) && typeof apiCall === 'function') {
+        try {
+          const sRes = await apiCall('getStreamRecord', { collection: 'materials', id: targetId, includeScheduled: true }, true);
+          const rec = sRes && (sRes.record || sRes.material || sRes.data);
+          if (rec) {
+            item = { ...item, ...rec };
+            contentStr = String(item.ContentOrUrl || '').trim();
+          }
+        } catch (_e) {}
+      }
+      const normType = String(item.Type || '').toLowerCase().replace(/[-_\s]/g, '').trim();
+      const title = String(item.Title || item.Name || 'Material Preview');
+      const access = String(item.AccessLevel || 'user').toLowerCase();
+      const targetBatch = String(item.TargetBatch || '');
+
+      if (normType === 'pdf' && contentStr && contentStr !== '-') {
+        openPdfModal(contentStr, title, access, targetBatch, { materialId: targetId });
+        return;
+      }
+      if ((normType === 'videocourse' || normType === 'video' || normType === 'videos') && contentStr && contentStr !== '-') {
+        openReferenceVideoModal(contentStr, title, String(item.AttachedPdfUrl || ''));
+        return;
+      }
+      if (normType === 'audio' && contentStr && contentStr !== '-' && typeof window.openUniversalMediaViewer === 'function') {
+        window.openUniversalMediaViewer(contentStr, title, false);
+        return;
+      }
+
+      // Safe DOM preview modal for text passages, CBT JSON, Pitman plates, Homework, Announcements
+      let overlay = document.getElementById('rp-admin-material-preview-overlay');
+      if (overlay) overlay.remove();
+      overlay = document.createElement('div');
+      overlay.id = 'rp-admin-material-preview-overlay';
+      overlay.style.cssText = 'position:fixed; inset:0; z-index:9950; background:rgba(15,23,42,0.72); display:flex; align-items:center; justify-content:center; padding:16px;';
+      overlay.onclick = (e) => { if (e.target === overlay) overlay.remove(); };
+
+      const box = document.createElement('div');
+      box.style.cssText = 'width:100%; max-width:680px; max-height:85vh; display:flex; flex-direction:column; background:var(--surface,#fff); color:var(--secondary,#0f172a); border-radius:12px; border:1px solid var(--border,#e2e8f0); overflow:hidden; box-shadow:0 20px 50px rgba(0,0,0,0.35);';
+
+      const hdr = document.createElement('div');
+      hdr.style.cssText = 'display:flex; justify-content:space-between; align-items:center; gap:10px; padding:12px 16px; border-bottom:1px solid var(--border,#e2e8f0); background:var(--background,#f8fafc);';
+      const hdrTitle = document.createElement('strong');
+      hdrTitle.style.cssText = 'font-size:14px; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;';
+      hdrTitle.textContent = `${title} (${String(item.Type || '-').toUpperCase()})`;
+      const closeBtn = document.createElement('button');
+      closeBtn.type = 'button';
+      closeBtn.className = 'btn btn-secondary btn-sm';
+      closeBtn.textContent = 'Close';
+      closeBtn.onclick = () => overlay.remove();
+      hdr.append(hdrTitle, closeBtn);
+
+      const metaBar = document.createElement('div');
+      metaBar.style.cssText = 'padding:10px 16px; font-size:12px; color:var(--text-muted,#475569); border-bottom:1px solid var(--border,#e2e8f0); display:flex; gap:12px; flex-wrap:wrap;';
+      metaBar.textContent = `ID: ${targetId} | Subtab: ${item.Subtab || '-'} | Batch: ${targetBatch || 'ALL'} | Access: ${access.toUpperCase()}`;
+
+      const body = document.createElement('div');
+      body.style.cssText = 'padding:14px 16px; overflow:auto; flex:1; font-size:13px; line-height:1.55; white-space:pre-wrap; word-break:break-word;';
+      const previewVal = normType === 'pitman' && item.ThumbnailUrl && item.ThumbnailUrl !== '-'
+        ? `Plate Image URL: ${item.ThumbnailUrl}\n\nTranscription Passage:\n${contentStr || '-'}`
+        : (contentStr || item.ThumbnailUrl || 'No preview content stored.');
+      body.textContent = previewVal;
+
+      const ftr = document.createElement('div');
+      ftr.style.cssText = 'padding:10px 16px; border-top:1px solid var(--border,#e2e8f0); display:flex; justify-content:flex-end; gap:8px;';
+      const editBtn = document.createElement('button');
+      editBtn.type = 'button';
+      editBtn.className = 'btn btn-primary btn-sm';
+      editBtn.textContent = 'Edit Material';
+      editBtn.onclick = () => {
+        overlay.remove();
+        editMaterialItem(targetId);
+      };
+      ftr.appendChild(editBtn);
+
+      box.append(hdr, metaBar, body, ftr);
+      overlay.appendChild(box);
+      document.body.appendChild(overlay);
+    };
+
+export function renderAdminMaterialsTable() {
+      const container = document.getElementById('admin-materials-table-container');
+      const pageIndicator = document.getElementById('admin-materials-page-indicator');
+
+      if (!container) return;
+      hydrateAdminAutoDeletePolicyUI();
+
+      const { filtered, search } = getFilteredAdminMaterials();
       lastFilteredAdminMaterialIds = filtered.map(m => String(m.ID || '')).filter(Boolean);
 
       const totalPages = Math.ceil(filtered.length / ADMIN_MATERIALS_PER_PAGE) || 1;
@@ -8621,20 +8868,22 @@ export function renderAdminMaterialsTable() {
       if (paginatedList.length === 0) {
         updateAdminMaterialsBulkBarUI();
         container.innerHTML = window.buildRpEmptyStateHtml(
-          'No materials added yet',
-          search ? `No materials matched "${search}". Clear the search or upload a new passage.` : 'Upload your first audio dictation, typing passage, PDF, Pitman plate, or CBT exam above.',
-          'Add New Material',
-          "document.getElementById('adm-upload-title')?.focus()"
+          'No materials match filters',
+          search ? `No materials matched "${escapeHtml(search)}". Clear or reset filters to view all items.` : 'Upload your first audio dictation, typing passage, PDF, Pitman plate, Video Course, or CBT exam above.',
+          'Reset Filters',
+          'window.resetAdminMaterialsFilters && window.resetAdminMaterialsFilters()'
         );
         return;
       }
 
       const allPageSelected = lastPageAdminMaterialIds.length > 0 && lastPageAdminMaterialIds.every(id => selectedAdminMaterialIds.has(id));
-      let html = `<div class="table-container"><table border="1" borderColor="var(--border)" cellpadding="8" style="width:100%; min-width:680px; border-collapse:collapse; font-size:12px;">
-        <tr style="background:var(--background); color:var(--secondary);">
-          <th style="width:36px; text-align:center;"><input type="checkbox" id="admin-mat-select-all-page" ${allPageSelected ? 'checked' : ''} onchange="toggleAdminMaterialsSelectAllPage(this.checked)" title="Select all materials on this page" style="width:16px; height:16px; cursor:pointer;"></th>
-          <th>ID</th><th>Type</th><th>Title / Master Passage</th><th>Subtab / Exam Name</th><th>Auto-Delete / Expiry</th><th>Access</th><th>Actions</th>
-        </tr>`;
+      let html = `<div class="table-container"><table class="rp-admin-clean-table" border="1" borderColor="var(--border)" cellpadding="8" style="width:100%; min-width:740px; border-collapse:collapse; font-size:12px;">
+        <thead>
+          <tr style="background:var(--background); color:var(--secondary);">
+            <th style="width:36px; text-align:center;"><input type="checkbox" id="admin-mat-select-all-page" ${allPageSelected ? 'checked' : ''} onchange="toggleAdminMaterialsSelectAllPage(this.checked)" title="Select all materials on this page" style="width:16px; height:16px; cursor:pointer;"></th>
+            <th>ID</th><th>Type</th><th>Title / Master Passage</th><th>Subtab &amp; Target Batch</th><th>Schedule / Auto-Delete</th><th>Access</th><th>Actions</th>
+          </tr>
+        </thead><tbody>`;
 
       const fmtMatDate = (raw) => {
         if (!raw || raw === '-') return '-';
@@ -8650,62 +8899,56 @@ export function renderAdminMaterialsTable() {
         try { if (m.ExtraMetaJson && m.ExtraMetaJson !== '-') meta = JSON.parse(String(m.ExtraMetaJson)); } catch (e) {}
         const autoDeleteAtVal = (m.AutoDeleteAt && m.AutoDeleteAt !== '-') ? m.AutoDeleteAt : meta.AutoDeleteAt;
         const expireAtVal = (m.ExpireAt && m.ExpireAt !== '-') ? m.ExpireAt : meta.ExpireAt;
+        const publishAtVal = (m.PublishAt && m.PublishAt !== '-') ? m.PublishAt : meta.PublishAt;
         let scheduleLabel = '<span style="color:var(--text-muted);">Permanent</span>';
         if (autoDeleteAtVal) {
           const d = new Date(autoDeleteAtVal);
           const isDue = !isNaN(d.getTime()) && Date.now() >= d.getTime();
-          scheduleLabel = `<span style="color:${isDue ? '#dc2626' : '#d97706'}; font-weight:700; white-space:nowrap;">${isDue ? 'Due Now' : ('Auto-Del: ' + fmtMatDate(autoDeleteAtVal))}</span>`;
+          scheduleLabel = `<span style="color:${isDue ? '#dc2626' : '#d97706'}; font-weight:700; white-space:nowrap;">${isDue ? 'Due Now' : ('Auto-Del: ' + escapeHtml(fmtMatDate(autoDeleteAtVal)))}</span>`;
         } else if (expireAtVal) {
           scheduleLabel = `<span style="color:#64748b; font-weight:600; white-space:nowrap;">Expires: ${escapeHtml(fmtMatDate(expireAtVal))}</span>`;
+        } else if (publishAtVal) {
+          scheduleLabel = `<span style="color:#0284c7; font-weight:600; white-space:nowrap;">Publishes: ${escapeHtml(fmtMatDate(publishAtVal))}</span>`;
         }
 
         const hasAttachedPdf = Boolean((m.AttachedPdfUrl && String(m.AttachedPdfUrl).trim() !== '' && String(m.AttachedPdfUrl).trim() !== '-') || m.HasAttachedPdf);
+        const rawPdfDl = String(m.PdfDownloadable ?? m.pdfDownloadable ?? meta.PdfDownloadable ?? '').trim();
+        const isPdfDl = rawPdfDl ? parseBooleanFlag(rawPdfDl) : (String(m.AccessLevel || '').toLowerCase() === 'public');
+        const targetBatchDisplay = (m.TargetBatch && String(m.TargetBatch).trim() !== '' && String(m.TargetBatch).trim() !== '-' && String(m.TargetBatch).trim().toUpperCase() !== 'ALL')
+          ? String(m.TargetBatch).trim()
+          : 'All Batches';
+        const safeMidAttr = escapeHtml(String(mId || '').replace(/\\/g, '\\\\').replace(/'/g, "\\'"));
         html += `<tr>
-          <td style="text-align:center;"><input type="checkbox" class="admin-mat-row-chk" value="${escapeHtml(mId)}" ${isChecked ? 'checked' : ''} onchange="toggleAdminMaterialRowSelect('${mId.replace(/'/g, "\\'")}', this.checked)" style="width:16px; height:16px; cursor:pointer;"></td>
+          <td style="text-align:center;"><input type="checkbox" class="admin-mat-row-chk" value="${escapeHtml(mId)}" ${isChecked ? 'checked' : ''} onchange="toggleAdminMaterialRowSelect('${safeMidAttr}', this.checked)" style="width:16px; height:16px; cursor:pointer;"></td>
           <td class="mono-num">${escapeHtml(mId || '-')}</td>
-          <td>${escapeHtml(m.Type || '-')}</td>
-          <td>${escapeHtml(m.Title || '-')}${hasAttachedPdf ? ' <span style="display:inline-block; margin-left:4px; padding:1px 6px; border-radius:4px; background:rgba(220,38,38,0.12); color:#b91c1c; font-size:10px; font-weight:800;"><i class="fa-solid fa-file-pdf"></i> PDF</span>' : ''}</td>
-          <td>${escapeHtml(m.Subtab || '-')}</td>
+          <td><span style="font-weight:700; text-transform:uppercase; font-size:11px; color:var(--primary);">${escapeHtml(m.Type || '-')}</span></td>
+          <td>
+            <div style="font-weight:700; color:var(--secondary);">${escapeHtml(m.Title || '-')}</div>
+            ${hasAttachedPdf ? `<div style="margin-top:3px; font-size:10.5px; font-weight:700; color:${isPdfDl ? '#059669' : '#b91c1c'};"><i class="fa-solid fa-file-pdf"></i> Lecture PDF (${isPdfDl ? 'Downloadable' : 'View-Only'})</div>` : ''}
+          </td>
+          <td>
+            <div>${escapeHtml(m.Subtab || '-')}</div>
+            <div style="font-size:10.5px; color:var(--text-muted); margin-top:2px;">Batch: <strong style="color:var(--secondary);">${escapeHtml(targetBatchDisplay)}</strong></div>
+          </td>
           <td class="mono-num">${scheduleLabel}</td>
-          <td>${escapeHtml(m.AccessLevel || 'user')}</td>
+          <td><span style="font-weight:700; font-size:11px; text-transform:uppercase;">${escapeHtml(m.AccessLevel || 'user')}</span></td>
           <td>
             <div style="display:flex; gap:5px; flex-wrap:wrap;">
-              <button class="btn btn-primary btn-sm" onclick="editMaterialItem('${mId.replace(/'/g, "\\'")}')">Edit</button>
-              <button class="btn btn-danger btn-sm" onclick="deleteMaterialItem('${mId.replace(/'/g, "\\'")}')">Delete</button>
+              <button type="button" class="btn btn-secondary btn-sm" onclick="window.previewAdminMaterialItem('${safeMidAttr}')" title="Preview material"><i class="fa-solid fa-eye"></i> Preview</button>
+              <button type="button" class="btn btn-primary btn-sm" onclick="editMaterialItem('${safeMidAttr}')">Edit</button>
+              <button type="button" class="btn btn-danger btn-sm" onclick="deleteMaterialItem('${safeMidAttr}')">Delete</button>
             </div>
           </td>
         </tr>`;
       });
 
-      html += `</table></div>`;
+      html += `</tbody></table></div>`;
       container.innerHTML = html;
       updateAdminMaterialsBulkBarUI();
     }
 
 export function paginateAdminMaterials(direction) {
-      const searchInput = document.getElementById('admin-search-materials');
-      const typeFilterSelect = document.getElementById('admin-filter-material-type');
-      
-      const search = searchInput ? searchInput.value.toLowerCase().trim() : '';
-      const typeFilter = typeFilterSelect ? typeFilterSelect.value : 'ALL';
-      const allMaterials = sortMaterialsLatestFirst(portalState.adminData.materials || []);
-
-      let filtered = [];
-      if (search) {
-        filtered = allMaterials.filter(m => 
-          String(m.Title || '').toLowerCase().includes(search) ||
-          String(m.Subtab || '').toLowerCase().includes(search) ||
-          String(m.Category || '').toLowerCase().includes(search) ||
-          String(m.ID || '').toLowerCase().includes(search)
-        );
-      } else {
-        filtered = [...allMaterials];
-      }
-
-      if (typeFilter !== 'ALL') {
-        filtered = filtered.filter(m => String(m.Type || '').toLowerCase() === typeFilter.toLowerCase());
-      }
-
+      const { filtered } = getFilteredAdminMaterials();
       const totalPages = Math.ceil(filtered.length / ADMIN_MATERIALS_PER_PAGE) || 1;
 
       if (direction === 1 && portalState.currentAdminMaterialPage < totalPages) {
@@ -9381,9 +9624,14 @@ export function updateDashboardBannerAdminLivePreview() {
         previewBox.innerHTML = '';
         return;
       }
-      const resolved = getUniversalUrl(rawUrl, 'image');
+      const resolved = rpSanitizeUrl(getUniversalUrl(rawUrl, 'image'));
+      if (!resolved) {
+        previewBox.style.display = 'none';
+        previewBox.innerHTML = '';
+        return;
+      }
       previewBox.style.display = 'block';
-      previewBox.innerHTML = `<img src="${resolved}" alt="Preview" style="width:100%; max-height:110px; object-fit:cover; display:block;" onerror="this.parentElement.style.display='none'">`;
+      previewBox.innerHTML = `<img src="${escapeHtml(resolved)}" alt="Preview" style="width:100%; max-height:110px; object-fit:cover; display:block;" onerror="this.parentElement.style.display='none'">`;
     }
 
 window._adminDashBannerSlidesDraft = window._adminDashBannerSlidesDraft || [];
@@ -9461,12 +9709,13 @@ export function renderAdminDashBannerSlidesList() {
         return;
       }
       listEl.innerHTML = slides.map((s, idx) => {
-        const thumb = s.imageUrl ? getUniversalUrl(s.imageUrl, 'image') : '';
+        const thumb = s.imageUrl ? rpSanitizeUrl(getUniversalUrl(s.imageUrl, 'image')) : '';
+        const safeThumbAttr = escapeHtml(thumb.replace(/\\/g, '\\\\').replace(/'/g, "\\'"));
         return `
           <div style="display:flex; align-items:center; justify-content:space-between; gap:12px; padding:10px 12px; border:1px solid var(--border); border-radius:10px; background:var(--surface); flex-wrap:wrap;">
-            <div style="display:flex; align-items:center; gap:10px; flex:1; min-width:220px;">
+            <div style="display:flex; align-items:center; gap:10px; flex:1; min-width:min(100%, 220px);">
               <span class="mono-num" style="font-size:11px; font-weight:800; color:var(--primary); width:22px;">#${idx + 1}</span>
-              ${thumb ? `<img src="${thumb}" alt="Slide ${idx + 1}" style="width:74px; height:42px; object-fit:cover; border-radius:6px; border:1px solid var(--border); cursor:pointer;" onclick="openEmbeddedImageModal('${thumb.replace(/'/g, "\\'")}', 'Banner Slide #${idx + 1}')" onerror="this.style.opacity='0.25'">` : `<div style="width:74px; height:42px; border-radius:6px; border:1px dashed var(--border); display:flex; align-items:center; justify-content:center; font-size:10px; color:var(--text-muted);">Text Only</div>`}
+              ${thumb ? `<img src="${escapeHtml(thumb)}" alt="Slide ${idx + 1}" style="width:74px; height:42px; object-fit:cover; border-radius:6px; border:1px solid var(--border); cursor:pointer;" onclick="openEmbeddedImageModal('${safeThumbAttr}', 'Banner Slide #${idx + 1}')" onerror="this.style.opacity='0.25'">` : `<div style="width:74px; height:42px; border-radius:6px; border:1px dashed var(--border); display:flex; align-items:center; justify-content:center; font-size:10px; color:var(--text-muted);">Text Only</div>`}
               <div style="min-width:0;">
                 <div style="font-size:12.5px; font-weight:700; color:var(--secondary); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; max-width:280px;">${escapeHtml(s.title || ('Slide ' + (idx + 1)))}</div>
                 <div style="font-size:11px; color:var(--text-muted); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; max-width:280px;">${escapeHtml(s.text || s.imageUrl || '-')}</div>
@@ -9800,7 +10049,7 @@ export function renderAdminDashboardBannersTable() {
       const isDateActive = !cfg.targetDate || cfg.targetDate === todayIso;
       const statusBadge = isDateActive
         ? `<span style="color:#059669; font-weight:800;">● Live on Dashboard</span>`
-        : `<span style="color:#d97706; font-weight:800;">⏳ Scheduled (${cfg.targetDate})</span>`;
+        : `<span style="color:#d97706; font-weight:800;">⏳ Scheduled (${escapeHtml(cfg.targetDate)})</span>`;
 
       container.innerHTML = `
         <div class="table-responsive">
@@ -9811,9 +10060,9 @@ export function renderAdminDashboardBannersTable() {
             <tbody>
               <tr>
                 <td>${statusBadge}</td>
-                <td><strong>${modeLabels[cfg.mode] || cfg.mode}</strong></td>
-                <td class="mono-num"><strong>${slidesCount} Slide${slidesCount === 1 ? '' : 's'}</strong> • Every ${cfg.autoScrollSeconds || 4}s</td>
-                <td>${cfg.targetDate ? `📅 ${cfg.targetDate}` : 'Every Day'}</td>
+                <td><strong>${escapeHtml(modeLabels[cfg.mode] || cfg.mode)}</strong></td>
+                <td class="mono-num"><strong>${slidesCount} Slide${slidesCount === 1 ? '' : 's'}</strong> • Every ${Number(cfg.autoScrollSeconds) || 4}s</td>
+                <td>${cfg.targetDate ? `📅 ${escapeHtml(cfg.targetDate)}` : 'Every Day'}</td>
                 <td>
                   <div style="display:flex; gap:6px; flex-wrap:wrap;">
                     <button type="button" class="btn btn-secondary btn-sm" onclick="editDashboardCustomBanner()"><i class="fa-solid fa-pen-to-square"></i> Edit</button>
@@ -9994,11 +10243,11 @@ export function renderAdminMaintenanceStatusTable() {
           <tbody>
             <tr>
               <td style="white-space:nowrap;">${statusBadge}</td>
-              <td><strong>${modeLabels[cfg.mode] || cfg.mode}</strong></td>
+              <td><strong>${escapeHtml(modeLabels[cfg.mode] || cfg.mode)}</strong></td>
               <td class="mono-num" style="font-size:11.5px; font-weight:700; color:var(--secondary); white-space:nowrap;">${escapeHtml(windowLabel)}</td>
               <td style="max-width:240px; min-width:160px;">${escapeHtml(cfg.message || '-')}</td>
-              <td style="color:#16a34a; font-weight:700; min-width:140px;">${cfg.enabled ? (workingTabs.join(', ') || 'Admin Panel Only') : 'All Tabs Working'}</td>
-              <td style="color:#dc2626; font-weight:700; min-width:140px;">${cfg.enabled ? (blockedTabs.join(', ') || 'None') : 'None'}</td>
+              <td style="color:#16a34a; font-weight:700; min-width:140px;">${cfg.enabled ? escapeHtml(workingTabs.join(', ') || 'Admin Panel Only') : 'All Tabs Working'}</td>
+              <td style="color:#dc2626; font-weight:700; min-width:140px;">${cfg.enabled ? escapeHtml(blockedTabs.join(', ') || 'None') : 'None'}</td>
             </tr>
           </tbody>
         </table>
@@ -11034,11 +11283,17 @@ window.setNewBatchValidityPresetDays = function (daysCount) {
 window.createNewInstituteBatch = function () {
     const nameInp = document.getElementById('admin-new-batch-name-input');
     const valInp = document.getElementById('admin-new-batch-validity-date');
+    const acInp = document.getElementById('admin-new-batch-admission-close-date');
     const newName = nameInp ? nameInp.value.trim() : '';
     const validityDate = valInp ? valInp.value.trim() : '';
+    const admissionCloseDate = acInp ? acInp.value.trim() : '';
 
     if (!newName) {
       safeNotify('Please enter a Batch name.');
+      return;
+    }
+    if (newName.toLowerCase() === 'rp-trail' || newName.toLowerCase() === 'all') {
+      safeNotify('Reserved batch name ("RP-Trail" or "ALL") cannot be created.');
       return;
     }
     if (!validityDate) {
@@ -11059,21 +11314,24 @@ window.createNewInstituteBatch = function () {
 
     list.push(newName);
     if (typeof saveInstituteBatchesList === 'function') {
-      saveInstituteBatchesList(list);
+      saveInstituteBatchesList(list, false);
     }
+    _applyLocalBatchEnrollmentStatus(newName, 'Open', '', admissionCloseDate);
+    const acMap = admissionCloseDate ? { [newName]: admissionCloseDate } : {};
     if (typeof apiCall === 'function') {
-      apiCall('saveInstituteBatches', { batches: list, batchValidityMap: vMap }, true);
+      apiCall('saveInstituteBatches', { batches: list, batchValidityMap: vMap, batchAdmissionCloseMap: acMap }, true);
     }
 
     if (nameInp) nameInp.value = '';
     if (valInp) valInp.value = '';
+    if (acInp) acInp.value = '';
 
     if (typeof populateAllBatchSelectDropdowns === 'function') populateAllBatchSelectDropdowns();
     if (typeof renderAdminUsers === 'function') renderAdminUsers();
     if (typeof logPortalAction === 'function') {
-      logPortalAction('CREATE_BATCH', `Created batch "${newName}" with validity until ${validityDate}`);
+      logPortalAction('CREATE_BATCH', `Created batch "${newName}" with validity until ${validityDate}${admissionCloseDate ? `, admission closes ${admissionCloseDate}` : ''}`);
     }
-    safeNotify(`Created Batch "${newName}" (Valid until ${validityDate}) & saved.`);
+    safeNotify(`Created Batch "${newName}" (Valid until ${validityDate}${admissionCloseDate ? `, Adm Closes ${admissionCloseDate}` : ''}) & saved.`);
   };
 
 window.populateMonitorCandidatesForSelectedBatch = function () {

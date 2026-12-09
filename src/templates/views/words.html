@@ -25,7 +25,7 @@
             <select id="words-category-filter" class="form-control" onchange="renderWords()" style="max-width: 185px; margin: 0;">
               <option value="ALL">All Categories</option>
             </select>
-            <input type="text" id="words-search" class="form-control" placeholder="Search Word ..." oninput="activateAllSubtabs('word')" style="flex: 1; min-width: 200px; margin: 0;">
+            <input type="text" id="words-search" class="form-control" placeholder="Search Word ..." oninput="activateAllSubtabs('word')" style="flex: 1; min-width: min(100%, 180px); margin: 0;">
           </div>
           <div class="alphabet-bar" id="alphabet-bar" style="margin-bottom: 0;"></div>
         </div>
@@ -40,7 +40,7 @@
       <div id="words-subpanel-replies" style="display: none;">
         <div class="card" style="padding: 16px 18px; margin-bottom: 14px;">
           <div style="display: flex; justify-content: space-between; align-items: flex-start; flex-wrap: wrap; gap: 12px; margin-bottom: 12px;">
-            <div style="flex: 1; min-width: 240px;">
+            <div style="flex: 1; min-width: min(100%, 220px);">
               <h4 style="margin: 0 0 4px 0; font-size: 15px; font-weight: 800; color: var(--secondary);">
                 <i class="fa-solid fa-file-pen" style="color: #0d9488;"></i> Ask For A Shorthand Outline &amp; Replies
               </h4>
@@ -49,7 +49,7 @@
               </p>
             </div>
             <div style="display: flex; gap: 8px; flex-wrap: wrap; align-items: center;">
-              <input type="text" id="words-tab-outline-request-input" class="form-control" placeholder="Type Word To Request..." style="min-width: 230px; width: auto; min-height: 36px; padding: 6px 10px; font-size: 12.5px; margin: 0;">
+              <input type="text" id="words-tab-outline-request-input" class="form-control" placeholder="Type Word To Request..." style="min-width: min(100%, 200px); width: min(100%, 240px); min-height: 36px; padding: 6px 10px; font-size: 12.5px; margin: 0;">
               <button type="button" class="btn btn-primary btn-sm" style="background: #0d9488; border-color: #0d9488; font-weight: 700; min-height: 36px;" onclick="window.checkAndSubmitWordOutlineRequest(document.getElementById('words-tab-outline-request-input')?.value, 'words-tab')">
                 <i class="fa-solid fa-paper-plane"></i> Ask Outline
               </button>

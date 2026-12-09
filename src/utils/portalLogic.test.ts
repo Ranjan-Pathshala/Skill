@@ -44,6 +44,9 @@ import {
   isMemberAllowedForMaterialBatch,
   mergeSpecialCoursePermissions,
   isBatchEnrollmentClosedFromMeta,
+  resolveAttachedPdfDownloadPermission,
+  resolvePlanAllowedModules,
+  evaluateTestReattemptPermission,
 } from './permissions.ts';
 import {
   computeDiscountedFee,
@@ -898,20 +901,244 @@ test('mergeSpecialCoursePermissions unions 2+ Special Courses and isBatchEnrollm
   // Existing unrestricted paid batch student buying another specialized course retains ALL
   assert.equal(mergeSpecialCoursePermissions('ALL', ['audio'], true), 'ALL');
 
-  // Closed batch enrollment check
+  // Closed batch enrollment check (manual + scheduled close date)
   const batchMetaMap = {
     'SSC Steno 2026': { status: 'Closed', enrollmentStatus: 'Closed' },
-    'Court Skill Batch': { status: 'Open', enrollmentStatus: 'Open' },
+    'Court Skill Batch': { status: 'Open', enrollmentStatus: 'Open', admissionCloseDate: '2026-12-20' },
+    'Expired Admission Batch': { status: 'Open', enrollmentStatus: 'Open', admissionCloseDate: '2026-12-08' },
+    'Closing Today Batch': { status: 'Open', enrollmentStatus: 'Open', admissionCloseDate: '2026-12-09' },
+    'Manual Over Date Batch': { status: 'Closed', admissionCloseDate: '2026-12-25' },
     'Legacy Active Batch': { Status: 'Active' },
-    'RP-Trail': { status: 'Closed', enrollmentStatus: 'Closed' },
+    'RP-Trail': { status: 'Closed', enrollmentStatus: 'Closed', admissionCloseDate: '2020-01-01' },
   };
-  assert.equal(isBatchEnrollmentClosedFromMeta('SSC Steno 2026', batchMetaMap), true);
-  assert.equal(isBatchEnrollmentClosedFromMeta('ssc steno 2026', batchMetaMap), true);
-  assert.equal(isBatchEnrollmentClosedFromMeta('Court Skill Batch', batchMetaMap), false);
-  assert.equal(isBatchEnrollmentClosedFromMeta('Legacy Active Batch', batchMetaMap), false);
-  assert.equal(isBatchEnrollmentClosedFromMeta('RP-Trail', batchMetaMap), false);
-  assert.equal(isBatchEnrollmentClosedFromMeta('Unknown Batch', batchMetaMap), false);
+  assert.equal(isBatchEnrollmentClosedFromMeta('SSC Steno 2026', batchMetaMap, '2026-12-09'), true);
+  assert.equal(isBatchEnrollmentClosedFromMeta('ssc steno 2026', batchMetaMap, '2026-12-09'), true);
+  assert.equal(isBatchEnrollmentClosedFromMeta('Court Skill Batch', batchMetaMap, '2026-12-09'), false);
+  assert.equal(isBatchEnrollmentClosedFromMeta('Closing Today Batch', batchMetaMap, '2026-12-09'), false);
+  assert.equal(isBatchEnrollmentClosedFromMeta('Closing Today Batch', batchMetaMap, '2026-12-10'), true);
+  assert.equal(isBatchEnrollmentClosedFromMeta('Expired Admission Batch', batchMetaMap, '2026-12-09'), true);
+  assert.equal(isBatchEnrollmentClosedFromMeta('Manual Over Date Batch', batchMetaMap, '2026-12-09'), true);
+  assert.equal(isBatchEnrollmentClosedFromMeta('Legacy Active Batch', batchMetaMap, '2026-12-09'), false);
+  assert.equal(isBatchEnrollmentClosedFromMeta('RP-Trail', batchMetaMap, '2026-12-09'), false);
+  assert.equal(isBatchEnrollmentClosedFromMeta('Unknown Batch', batchMetaMap, '2026-12-09'), false);
 });
+
+test('resolveAttachedPdfDownloadPermission enforces view-only locks and explicit admin Yes/No overrides', () => {
+  // Locked / disallowed users can never download attached video PDFs, even if PdfDownloadable is Yes
+  assert.equal(
+    resolveAttachedPdfDownloadPermission({
+      canView: false,
+      isSuperadmin: false,
+      pdfDownloadable: 'Yes',
+      fallbackCanDownload: true,
+    }),
+    false,
+  );
+  assert.equal(
+    resolveAttachedPdfDownloadPermission({
+      canView: false,
+      isSuperadmin: true,
+      pdfDownloadable: 'Yes',
+      fallbackCanDownload: true,
+    }),
+    false,
+  );
+
+  // Superadmin with view permission retains download capability
+  assert.equal(
+    resolveAttachedPdfDownloadPermission({
+      canView: true,
+      isSuperadmin: true,
+      pdfDownloadable: 'No',
+      fallbackCanDownload: false,
+    }),
+    true,
+  );
+
+  // Regular/Batch students honor explicit Admin PdfDownloadable setting first
+  assert.equal(
+    resolveAttachedPdfDownloadPermission({
+      canView: true,
+      isSuperadmin: false,
+      pdfDownloadable: 'No',
+      fallbackCanDownload: true,
+    }),
+    false,
+  );
+  assert.equal(
+    resolveAttachedPdfDownloadPermission({
+      canView: true,
+      isSuperadmin: false,
+      pdfDownloadable: 'Yes',
+      fallbackCanDownload: false,
+    }),
+    true,
+  );
+  assert.equal(
+    resolveAttachedPdfDownloadPermission({
+      canView: true,
+      isSuperadmin: false,
+      pdfDownloadable: true,
+      fallbackCanDownload: false,
+    }),
+    true,
+  );
+
+  // Unset flag falls back cleanly to fallbackCanDownload
+  assert.equal(
+    resolveAttachedPdfDownloadPermission({
+      canView: true,
+      isSuperadmin: false,
+      pdfDownloadable: '',
+      fallbackCanDownload: true,
+    }),
+    true,
+  );
+  assert.equal(
+    resolveAttachedPdfDownloadPermission({
+      canView: true,
+      isSuperadmin: false,
+      pdfDownloadable: undefined,
+      fallbackCanDownload: false,
+    }),
+    false,
+  );
+});
+
+test('resolvePlanAllowedModules distinguishes explicit NONE, subset, and ALL/legacy empty', () => {
+  assert.deepEqual(resolvePlanAllowedModules(['none']), []);
+  assert.deepEqual(resolvePlanAllowedModules('NONE'), []);
+  assert.deepEqual(resolvePlanAllowedModules(['audio', 'cbttest']), ['audio', 'cbttest']);
+  assert.deepEqual(resolvePlanAllowedModules('pitman, typingtest'), ['pitman', 'typingtest']);
+  assert.equal(resolvePlanAllowedModules([]).length, SPECIAL_COURSE_MODULES.length);
+  assert.equal(resolvePlanAllowedModules('ALL').length, SPECIAL_COURSE_MODULES.length);
+  assert.deepEqual(mergeSpecialCoursePermissions('ALL', ['none'], false), 'dashboard,profile,buy-plans,livetests,test,batch-leaderboard,batchhub,attendance-matrix,planner-goals,feedback');
+});
+
+test('evaluateTestReattemptPermission enforces 1-attempt rule on Free/ALL tests and unlocks batch-contained reattempts', () => {
+  const freeStudent = { userId: 'STU-1', role: 'user', batch: 'RP-Trail' };
+  const paidBatchStudent = { userId: 'STU-2', role: 'user', batch: 'RP-Trail, SSC Steno 2026' };
+  const activeMember = {
+    userId: 'MEM-1',
+    role: 'member',
+    batch: 'RP-Trail',
+    memberAccessScope: 'CUSTOM_SELECTED',
+    memberIncludedBatches: 'SSC Steno 2026',
+    membershipValidUntil: '2099-12-31',
+  };
+  const adminUser = { userId: 'ADM-1', role: 'admin', batch: 'RP-Trail' };
+
+  // First attempt is always allowed across all 4 test categories
+  for (const mod of ['cbttest', 'typingtest', 'pitman', 'audio']) {
+    assert.equal(
+      evaluateTestReattemptPermission({
+        userObj: freeStudent,
+        userAssignedBatches: ['RP-Trail'],
+        material: { TargetBatch: 'ALL' },
+        moduleType: mod,
+        hasAttempted: false,
+      }).allowed,
+      true,
+    );
+  }
+
+  // Free user cannot reattempt any ALL / RP-Trail material in CBT, Typing Test, Pitman, or Audio
+  for (const mod of ['cbttest', 'typingtest', 'pitman', 'audio']) {
+    const res = evaluateTestReattemptPermission({
+      userObj: freeStudent,
+      userAssignedBatches: ['RP-Trail'],
+      material: { TargetBatch: 'ALL' },
+      moduleType: mod,
+      hasAttempted: true,
+    });
+    assert.equal(res.allowed, false, `Expected reattempt blocked for free user on ${mod}`);
+  }
+
+  // Paid batch user STILL cannot reattempt general ALL / Free Pool tests
+  assert.equal(
+    evaluateTestReattemptPermission({
+      userObj: paidBatchStudent,
+      userAssignedBatches: ['RP-Trail', 'SSC Steno 2026'],
+      material: { TargetBatch: 'ALL' },
+      moduleType: 'cbttest',
+      hasAttempted: true,
+    }).allowed,
+    false,
+  );
+
+  // Paid batch user CAN reattempt when specific material is contained in their bought batch
+  for (const mod of ['cbttest', 'typingtest', 'pitman', 'audio']) {
+    assert.equal(
+      evaluateTestReattemptPermission({
+        userObj: paidBatchStudent,
+        userAssignedBatches: ['RP-Trail', 'SSC Steno 2026'],
+        material: { TargetBatch: 'SSC Steno 2026, Court Batch' },
+        moduleType: mod,
+        hasAttempted: true,
+      }).allowed,
+      true,
+      `Expected reattempt unlocked for bought batch user on ${mod}`,
+    );
+  }
+
+  // Paid batch user cannot reattempt material belonging exclusively to an unbought batch
+  assert.equal(
+    evaluateTestReattemptPermission({
+      userObj: paidBatchStudent,
+      userAssignedBatches: ['RP-Trail', 'SSC Steno 2026'],
+      material: { TargetBatch: 'RRB VIP Batch' },
+      moduleType: 'audio',
+      hasAttempted: true,
+    }).allowed,
+    false,
+  );
+
+  // Active member pass unlocks reattempt on covered batch tests, blocks uncovered batch tests
+  assert.equal(
+    evaluateTestReattemptPermission({
+      userObj: activeMember,
+      userAssignedBatches: ['RP-Trail'],
+      material: { TargetBatch: 'SSC Steno 2026' },
+      moduleType: 'typingtest',
+      hasAttempted: true,
+    }).allowed,
+    true,
+  );
+  assert.equal(
+    evaluateTestReattemptPermission({
+      userObj: activeMember,
+      userAssignedBatches: ['RP-Trail'],
+      material: { TargetBatch: 'Other Uncovered Batch' },
+      moduleType: 'typingtest',
+      hasAttempted: true,
+    }).allowed,
+    false,
+  );
+
+  // Touch-typing practice drills and Admin bypass remain repeatable
+  assert.equal(
+    evaluateTestReattemptPermission({
+      userObj: freeStudent,
+      userAssignedBatches: ['RP-Trail'],
+      material: { TargetBatch: 'ALL' },
+      moduleType: 'learningtyping',
+      hasAttempted: true,
+    }).allowed,
+    true,
+  );
+  assert.equal(
+    evaluateTestReattemptPermission({
+      userObj: adminUser,
+      userAssignedBatches: ['RP-Trail'],
+      material: { TargetBatch: 'ALL' },
+      moduleType: 'cbttest',
+      hasAttempted: true,
+    }).allowed,
+    true,
+  );
+});
+
+
 
 
 
