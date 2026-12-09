@@ -11363,7 +11363,7 @@ window.uploadShorthandPadToServer = async function() {
             const res = await apiCall('uploadShorthandPad', {
                 userId: activeUserId,
                 userName: portalState.currentUser.name || portalState.currentUser.email || 'Student',
-                batch: portalState.currentUser.batch || 'General Batch',
+                batch: portalState.currentUser.batch || 'RP-Trail',
                 materialId: String(item.ID || item.id || ''),
                 materialTitle: safeMatTitle,
                 diagnosisTag: diagEl ? diagEl.value : 'Pending Mentor Review',

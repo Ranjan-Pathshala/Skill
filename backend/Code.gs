@@ -995,6 +995,7 @@ function resolveCallerContextForMaterials_(payload) {
     } catch (_vErr) {}
   }
   if (!role) role = 'guest';
+  var todayIsoCtx = Utilities.formatDate(new Date(), DbConnectionManager.getTimeZone(), 'yyyy-MM-dd');
   var batchesLower = [];
   var memberAccessScope = '';
   var memberIncludeUpcoming = false;
@@ -1006,10 +1007,20 @@ function resolveCallerContextForMaterials_(payload) {
       var users = getSheetData('USERS');
       for (var i = 0; i < users.length; i++) {
         if (String(users[i].UserID || '').trim() === uid) {
-          var bStr = String(users[i].Batch || 'RP-Trail');
-          batchesLower = bStr.split(/[,;|]+/).map(function(b) { return b.trim().toLowerCase(); }).filter(Boolean);
           var prefs = readUserSettingsFromRow(users[i], false);
-          if (prefs) {
+          if (role === 'member' && !isMemberAllAccessActive(role, prefs, users[i])) {
+            role = 'user';
+          }
+          var bStr = normalizeUserBatchesWithFreeTier(users[i].Batch || 'RP-Trail');
+          var enrollValYmd = normalizeSheetDateYmd_((prefs && prefs.enrollmentValidUntil) || (users[i].BatchValidUntil && users[i].BatchValidUntil !== '-' ? users[i].BatchValidUntil : '') || '');
+          var isEnrollExpired = Boolean(enrollValYmd && enrollValYmd !== '-' && /^\d{4}-\d{2}-\d{2}$/.test(enrollValYmd) && todayIsoCtx > enrollValYmd);
+          if (isEnrollExpired) {
+            batchesLower = ['rp-trail'];
+          } else {
+            batchesLower = bStr.split(/[,;|]+/).map(function(b) { return b.trim().toLowerCase(); }).filter(Boolean);
+            if (batchesLower.indexOf('rp-trail') === -1) batchesLower.push('rp-trail');
+          }
+          if (prefs && role === 'member') {
             memberAccessScope = String(prefs.memberAccessScope || '').toUpperCase().trim();
             memberIncludeUpcoming = Boolean(prefs.memberIncludeUpcoming === true || String(prefs.memberIncludeUpcoming || '').toLowerCase() === 'yes' || String(prefs.memberIncludeUpcoming || '').toLowerCase() === 'true');
             memberJoinDate = String(prefs.memberJoinDate || '').trim();
@@ -1080,7 +1091,10 @@ function canCallerViewMaterial_(mat, ctx) {
   var isAllBatches = targetBatches.length === 0 || targetBatches.some(function(b) {
     return b === 'all' || b === 'all_batches' || b === '-' || b === 'none' || b === 'public' || b === 'everyone' || b === 'global';
   });
-  var inBatch = isAllBatches || targetBatches.some(function(tb) { return (ctx.batchesLower || []).indexOf(tb) !== -1; });
+  var isFreeTrailTarget = Boolean(ctx.uid && role !== 'guest' && targetBatches.some(function(tb) {
+    return tb === 'rp-trail' || tb === 'free tier' || tb === 'free batch' || tb === 'free';
+  }));
+  var inBatch = isAllBatches || isFreeTrailTarget || targetBatches.some(function(tb) { return (ctx.batchesLower || []).indexOf(tb) !== -1; });
 
   // Evaluate Member Multi-Batch Access Scope (supports 2+ selected batches, All-Access, Existing-Only, Current+Upcoming)
   if (!inBatch && role === 'member') {
@@ -1115,7 +1129,7 @@ function canCallerViewMaterial_(mat, ctx) {
   if (access === 'public') return isAllBatches || inBatch;
   if (role === 'guest') return false;
   if (access === 'user' || access === 'user_viewable') return isAllBatches || inBatch;
-  if (access === 'member' || access === 'member_viewable') return role === 'member' && (isAllBatches || inBatch);
+  if (access === 'member' || access === 'member_viewable') return (role === 'member' && (isAllBatches || inBatch)) || (!isAllBatches && !isFreeTrailTarget && inBatch);
   if (access === 'admin' || access === 'admin_only') return !isAllBatches && inBatch;
   return isAllBatches || inBatch;
 }
@@ -3406,7 +3420,10 @@ function appendUserRowClean(userSheet, userObj, prefsObj) {
 
 function parseInstituteBatchesMetaSettings(settingsData) {
   var meta = {};
-  var tabRows = getSheetData('INSTITUTE_BATCHES');
+  var ibSheet = null;
+  try { ibSheet = DbConnectionManager.getSheet('INSTITUTE_BATCHES'); } catch (_ibErr) {}
+  var hasTabSheet = Boolean(ibSheet && ibSheet.getLastRow() >= 1);
+  var tabRows = hasTabSheet ? getSheetData('INSTITUTE_BATCHES') : [];
   var todayIso = Utilities.formatDate(new Date(), DbConnectionManager.getTimeZone(), 'yyyy-MM-dd');
   if (tabRows && tabRows.length > 0) {
     for (var t = 0; t < tabRows.length; t++) {
@@ -3429,8 +3446,9 @@ function parseInstituteBatchesMetaSettings(settingsData) {
         closeReason: manualClosed ? 'manual' : (dateClosed ? 'date' : 'open')
       };
     }
-    if (Object.keys(meta).length > 0) return meta;
+    return meta;
   }
+  if (hasTabSheet) return {};
   var rows = settingsData || getSheetData('SETTINGS');
   for (var i = 0; i < rows.length; i++) {
     if (String(rows[i].Key || '').toUpperCase().trim() === 'INSTITUTE_BATCHES_META') {
@@ -5749,7 +5767,7 @@ function handleGetDashboardData(payload) {
 
   // Filter batchGroupMessages for non-staff callers so private monitor threads & other batches are never exposed
   if (!isStaffCaller) {
-    var callerBatchesLower = String((currentUserBatchStatus && currentUserBatchStatus.batch) || 'General Batch')
+    var callerBatchesLower = String((currentUserBatchStatus && currentUserBatchStatus.batch) || 'RP-Trail')
       .split(',')
       .map(function(b) { return b.trim().toLowerCase(); })
       .filter(Boolean);
@@ -5765,7 +5783,7 @@ function handleGetDashboardData(payload) {
       }
     }
     batchGroupMessages = batchGroupMessages.filter(function(m) {
-      var msgBatch = String(m.batchName || m.batch || 'General Batch').trim().toLowerCase();
+      var msgBatch = String(m.batchName || m.batch || 'RP-Trail').trim().toLowerCase();
       if (msgBatch !== 'all_batches' && callerBatchesLower.indexOf(msgBatch) === -1) return false;
       if (String(m.visibility || '').toLowerCase() === 'private_monitor') {
         if (!requestUserId) return false;
@@ -8687,7 +8705,7 @@ function buildAdminContactsFromUsersList(usersList, filterBatchesLower) {
       var rawEmail = String(list[u].Email || '').trim();
       var rawMobile = String(list[u].Mobile || '').trim();
       var rawBatch = String(list[u].Batch || '').trim();
-      var cleanBatch = (rawBatch && rawBatch !== '-' && rawBatch !== 'undefined') ? rawBatch : 'General Batch';
+      var cleanBatch = (rawBatch && rawBatch !== '-' && rawBatch !== 'undefined') ? rawBatch : 'RP-Trail';
       var cleanName = (rawName && rawName !== '-' && rawName !== 'undefined')
         ? rawName
         : (cleanRole === 'superadmin' ? 'Superadmin' : (cleanRole === 'admin' ? 'Administrator' : ('Batch Monitor (' + cleanBatch + ')')));
@@ -8882,7 +8900,7 @@ function handleSubmitOutlineRequest(payload) {
     ? String(payload.userId || payload._verifiedUserId || payload.authUserId || 'STUDENT').trim()
     : String(payload._verifiedUserId || payload.userId || payload.authUserId || 'STUDENT').trim();
   var userName = sanitizeInput(String(payload.userName || 'Batch Student').trim());
-  var userBatch = sanitizeInput(String(payload.batch || payload.userBatch || 'General Batch').trim());
+  var userBatch = sanitizeInput(String(payload.batch || payload.userBatch || 'RP-Trail').trim());
 
   var fbSheet = getOrCreateSheet('FEEDBACK');
   var fbId = 'FB-OUTLINE-' + Date.now();
@@ -8964,7 +8982,7 @@ function handleGetOutlineRequests(payload) {
       requestedByName: studentName,
       studentName: studentName,
       word: wordMatch ? wordMatch[1] : rawMsg.replace(/^Shorthand Outline Request for Word:\s*/i, '').trim(),
-      batch: batchMatch ? batchMatch[1] : 'General Batch',
+      batch: batchMatch ? batchMatch[1] : 'RP-Trail',
       message: rawMsg,
       date: submittedDate,
       status: isAnswered ? 'Answered' : 'Pending Review',
@@ -10205,7 +10223,7 @@ function parseBatchGroupMessagesSettings(settings) {
         var ts = String(row.Timestamp && row.Timestamp !== '-' ? row.Timestamp : '');
         result.push({
           id: id,
-          batchName: String(row.BatchName && row.BatchName !== '-' ? row.BatchName : 'General Batch'),
+          batchName: String(row.BatchName && row.BatchName !== '-' ? row.BatchName : 'RP-Trail'),
           authorId: String(row.AuthorID && row.AuthorID !== '-' ? row.AuthorID : ''),
           senderId: String(row.AuthorID && row.AuthorID !== '-' ? row.AuthorID : ''),
           authorName: String(row.AuthorName && row.AuthorName !== '-' ? row.AuthorName : 'Member'),
@@ -10450,8 +10468,10 @@ function parseScheduledLiveTestsSettings(settings) {
 
 function parseInstituteBatchesSettings(settings) {
   try {
-    var rows = getSheetData('INSTITUTE_BATCHES');
-    if (rows && rows.length > 0) {
+    var ibSheet = DbConnectionManager.getSheet('INSTITUTE_BATCHES');
+    var hasTabSheet = Boolean(ibSheet && ibSheet.getLastRow() >= 1);
+    if (hasTabSheet) {
+      var rows = getSheetData('INSTITUTE_BATCHES') || [];
       var list = [];
       var seen = {};
       for (var r = 0; r < rows.length; r++) {
@@ -10460,7 +10480,7 @@ function parseInstituteBatchesSettings(settings) {
         seen[bName.toLowerCase()] = true;
         list.push(bName);
       }
-      if (list.length > 0) return list;
+      return list;
     }
   } catch (ibErr) {}
   if (Array.isArray(settings)) {
@@ -10685,7 +10705,7 @@ function handleSaveBatchGroupMessage(payload) {
   var verifiedActorRole = String(payload._verifiedRole || 'user').toLowerCase().trim();
   var isVerifiedStaff = (verifiedActorRole === 'admin' || verifiedActorRole === 'superadmin');
 
-  var batchName = sanitizeInput(String(payload.batchName || payload.batch || 'General Batch').trim());
+  var batchName = sanitizeInput(String(payload.batchName || payload.batch || 'RP-Trail').trim());
   var senderId = isVerifiedStaff
     ? String(payload.authorId || payload.senderId || payload.userId || verifiedActorId || 'ADMIN').trim()
     : (verifiedActorId || String(payload.authorId || payload.senderId || payload.userId || 'USER').trim());
@@ -10724,7 +10744,7 @@ function handleSaveBatchGroupMessage(payload) {
         if (!payload.authorName && !payload.senderName && allUsersForCheck[uChk].Name) {
           senderName = sanitizeInput(String(allUsersForCheck[uChk].Name));
         }
-        var uBatchesRaw = normalizeUserBatchesWithFreeTier(allUsersForCheck[uChk].Batch || 'General Batch')
+        var uBatchesRaw = normalizeUserBatchesWithFreeTier(allUsersForCheck[uChk].Batch || 'RP-Trail')
           .split(',')
           .map(function(b) { return b.trim().toLowerCase(); });
         senderAllowedInBatch = uBatchesRaw.indexOf(String(batchName).toLowerCase()) !== -1;
@@ -10927,7 +10947,7 @@ function handleReplyBatchGroupMessage(payload) {
   for (var m = 0; m < messagesList.length; m++) {
     if (String(messagesList[m].id) === msgId) {
       var targetThread = messagesList[m];
-      var msgBatchName = String(targetThread.batchName || targetThread.batch || 'General Batch').trim();
+      var msgBatchName = String(targetThread.batchName || targetThread.batch || 'RP-Trail').trim();
       var msgBatchLower = msgBatchName.toLowerCase();
       var isMonitorOfMsgBatch = Boolean(replierId && isUserInBatchMonitorsList(monitorsMap[msgBatchName], replierId));
       if (!isMonitorOfMsgBatch && replierId) {
@@ -10947,7 +10967,7 @@ function handleReplyBatchGroupMessage(payload) {
           var inBatch = false;
           for (var u = 0; u < usersCheck.length; u++) {
             if (String(usersCheck[u].UserID) === replierId) {
-              var uBatches = normalizeUserBatchesWithFreeTier(usersCheck[u].Batch || 'General Batch')
+              var uBatches = normalizeUserBatchesWithFreeTier(usersCheck[u].Batch || 'RP-Trail')
                 .split(',')
                 .map(function(b) { return b.trim().toLowerCase(); });
               inBatch = uBatches.indexOf(msgBatchLower) !== -1;
@@ -11001,7 +11021,7 @@ function handleReplyBatchGroupMessage(payload) {
       appendMappedSheetRow(rSheet, 'BATCH_MESSAGE_REPLIES', {
         'ReplyID': createdReplyObj.replyId,
         'MessageID': msgId,
-        'BatchName': String(updatedMsg.batchName || 'General Batch'),
+        'BatchName': String(updatedMsg.batchName || 'RP-Trail'),
         'AuthorID': createdReplyObj.authorId,
         'AuthorName': createdReplyObj.authorName,
         'AuthorRole': createdReplyObj.authorRole,
@@ -11066,7 +11086,7 @@ function handleGetBatchGroupMessages(payload) {
         var roleLower = String(reqUser.Role || 'user').toLowerCase().trim();
         var isStaff = (roleLower === 'admin' || roleLower === 'superadmin' || roleLower === 'instructor');
         if (!isStaff) {
-          var allowedBatchesLower = normalizeUserBatchesWithFreeTier(reqUser.Batch || 'General Batch')
+          var allowedBatchesLower = normalizeUserBatchesWithFreeTier(reqUser.Batch || 'RP-Trail')
             .split(',')
             .map(function(b) { return b.trim().toLowerCase(); })
             .filter(Boolean);
@@ -11080,7 +11100,7 @@ function handleGetBatchGroupMessages(payload) {
             }
           }
           batchGroupMessages = batchGroupMessages.filter(function(m) {
-            var msgBatch = String(m.batchName || m.batch || 'General Batch').trim().toLowerCase();
+            var msgBatch = String(m.batchName || m.batch || 'RP-Trail').trim().toLowerCase();
             if (msgBatch !== 'all_batches' && allowedBatchesLower.indexOf(msgBatch) === -1) return false;
             if (String(m.visibility || '').toLowerCase() === 'private_monitor') {
               var isMonOfBatch = monitoredBatchesLower.indexOf(msgBatch) !== -1;
@@ -11485,6 +11505,96 @@ function handleSaveScheduledLiveTests(payload) {
   };
 }
 
+function syncExtendedBatchValidityToStudentsServer_(batchName, oldValidYmd, newValidYmd) {
+  var cleanBatch = String(batchName || '').trim();
+  var batchLow = cleanBatch.toLowerCase();
+  var nextYmd = normalizeSheetDateYmd_(newValidYmd);
+  var prevYmd = normalizeSheetDateYmd_(oldValidYmd);
+  if (prevYmd === '-') prevYmd = '';
+  if (!cleanBatch || batchLow === 'rp-trail' || !nextYmd || nextYmd === '-' || !/^\d{4}-\d{2}-\d{2}$/.test(nextYmd)) {
+    return 0;
+  }
+  if (prevYmd && /^\d{4}-\d{2}-\d{2}$/.test(prevYmd) && nextYmd <= prevYmd) {
+    return 0;
+  }
+  var todayIso = Utilities.formatDate(new Date(), DbConnectionManager.getTimeZone(), 'yyyy-MM-dd');
+
+  var ledgerSheet = getOrCreateSheet('FEE_LEDGER');
+  var ledgerRows = getSheetData('FEE_LEDGER') || [];
+  var tillBatchUserIds = {};
+  var ledgerUpdated = false;
+  for (var li = 0; li < ledgerRows.length; li++) {
+    var lr = ledgerRows[li];
+    if (normalizeFeeStatusLabel(lr.Status) !== 'Approved') continue;
+    var lrBatchLow = String(lr.Batch || '').trim().toLowerCase();
+    if (lrBatchLow !== batchLow) continue;
+    var lrFeeType = String(lr.FeeType || '').toLowerCase();
+    if (lrFeeType.indexOf('member') !== -1) continue;
+    var lrUid = String(lr.UserID || '').trim();
+    if (!lrUid) continue;
+    var lrPlanStr = String(lr.PlanName || lr.InstallmentLabel || '').toLowerCase();
+    var lrValYmd = normalizeSheetDateYmd_(lr.ValidityUntil || '');
+    if (lrValYmd === '-') lrValYmd = '';
+    var isTillPlan = lrPlanStr.indexOf('till batch') !== -1 || lrPlanStr.indexOf('batch validity') !== -1;
+    if (isTillPlan || (prevYmd && lrValYmd === prevYmd)) {
+      tillBatchUserIds[lrUid] = true;
+      if (!lrValYmd || lrValYmd < nextYmd) {
+        try {
+          setRowNamedColumns(ledgerSheet, 'FEE_LEDGER', li + 2, { 'ValidityUntil': nextYmd });
+          ledgerUpdated = true;
+        } catch (_leErr) {}
+      }
+    }
+  }
+  if (ledgerUpdated) {
+    invalidateSheetCache('FEE_LEDGER');
+  }
+
+  var userSheet = getOrCreateSheet('USERS');
+  var users = getSheetData('USERS') || [];
+  var extendedUsersCount = 0;
+  for (var ui = 0; ui < users.length; ui++) {
+    var u = users[ui];
+    var roleVal = String(u.Role || 'user').toLowerCase().trim();
+    if (roleVal === 'admin' || roleVal === 'superadmin' || isPrimarySuperadminEmail(u.Email)) continue;
+    var uid = String(u.UserID || '').trim();
+    var prefs = readUserSettingsFromRow(u, false) || {};
+    var curBatches = String(u.Batch || '').split(/[,;|]+/).map(function(x) { return x.trim().toLowerCase(); }).filter(Boolean);
+    var prevBatches = String(prefs.previousBatch || u.PreviousBatch || '').split(/[,;|]+/).map(function(x) { return x.trim().toLowerCase(); }).filter(Boolean);
+    var belongsToBatch = curBatches.indexOf(batchLow) !== -1 || (Boolean(prefs.autoSwitchedToFreeTier) && prevBatches.indexOf(batchLow) !== -1);
+    if (!belongsToBatch) continue;
+
+    var curValidYmd = normalizeSheetDateYmd_(prefs.enrollmentValidUntil || (u.BatchValidUntil && u.BatchValidUntil !== '-' ? u.BatchValidUntil : '') || '');
+    if (curValidYmd === '-') curValidYmd = '';
+    if (prefs.manuallyExpiredByAdmin === true) continue;
+    var matchesOldBatchValidity = Boolean(prevYmd && curValidYmd === prevYmd);
+    var hasTillPlanReceipt = Boolean(uid && tillBatchUserIds[uid]);
+    if (!matchesOldBatchValidity && !hasTillPlanReceipt) continue;
+    if (curValidYmd && /^\d{4}-\d{2}-\d{2}$/.test(curValidYmd) && curValidYmd >= nextYmd) continue;
+
+    prefs.enrollmentValidUntil = nextYmd;
+    if (prefs.autoSwitchedToFreeTier && nextYmd >= todayIso) {
+      var restoredBatchStr = normalizeUserBatchesWithFreeTier((prefs.previousBatch ? (prefs.previousBatch + ', ') : '') + cleanBatch);
+      setRowNamedColumns(userSheet, 'USERS', ui + 2, { 'Batch': restoredBatchStr });
+      u.Batch = restoredBatchStr;
+      prefs.autoSwitchedToFreeTier = false;
+    }
+    prefs.feeStatus = 'Batch Active (' + cleanBatch + ' extended till ' + nextYmd + ')';
+    syncUserReadableColumns(userSheet, ui + 2, u, prefs);
+    extendedUsersCount++;
+  }
+  if (extendedUsersCount > 0) {
+    invalidateSheetCache('USERS');
+    handleLogActivity({
+      userId: 'ADMIN',
+      userName: 'System',
+      activityType: 'BATCH_VALIDITY_AUTO_EXTENDED',
+      details: 'Batch "' + cleanBatch + '" validity increased to ' + nextYmd + ' — automatically extended for ' + extendedUsersCount + ' enrolled student(s).'
+    });
+  }
+  return extendedUsersCount;
+}
+
 function handleSaveInstituteBatches(payload) {
   payload = payload || {};
   var rawBatches = Array.isArray(payload.batches) ? payload.batches : [];
@@ -11498,43 +11608,95 @@ function handleSaveInstituteBatches(payload) {
     batches.push(cleanB);
   }
   var existingSettings = getSheetData('SETTINGS');
-  var valMap = (payload.batchValidityMap && typeof payload.batchValidityMap === 'object')
+  var prevValMap = parseBatchValidityMapSettings(existingSettings);
+  var rawValMap = (payload.batchValidityMap && typeof payload.batchValidityMap === 'object')
     ? payload.batchValidityMap
-    : parseBatchValidityMapSettings(existingSettings);
+    : prevValMap;
   var acMap = (payload.batchAdmissionCloseMap && typeof payload.batchAdmissionCloseMap === 'object')
     ? payload.batchAdmissionCloseMap
     : {};
-  var metaMap = parseInstituteBatchesMetaSettings(existingSettings);
+  var rawMetaMap = parseInstituteBatchesMetaSettings(existingSettings);
   var todayIso = Utilities.formatDate(new Date(), DbConnectionManager.getTimeZone(), 'yyyy-MM-dd');
+  var cleanSetCi = {};
+  var prunedValMap = {};
+  var prunedMetaMap = {};
+  var increasedValidityJobs = [];
   for (var i = 0; i < batches.length; i++) {
     var bName = batches[i];
-    if (valMap[bName] !== undefined) {
-      var normValYmd = normalizeSheetDateYmd_(valMap[bName]);
-      valMap[bName] = (normValYmd && normValYmd !== '-') ? normValYmd : '';
+    cleanSetCi[bName.toLowerCase()] = bName;
+    var incVal = rawValMap[bName];
+    if (incVal === undefined) {
+      for (var vk in rawValMap) {
+        if (rawValMap.hasOwnProperty(vk) && String(vk || '').trim().toLowerCase() === bName.toLowerCase()) {
+          incVal = rawValMap[vk];
+          break;
+        }
+      }
     }
+    var existingMeta = rawMetaMap[bName];
+    if (!existingMeta) {
+      for (var mk in rawMetaMap) {
+        if (rawMetaMap.hasOwnProperty(mk) && String(mk || '').trim().toLowerCase() === bName.toLowerCase()) {
+          existingMeta = rawMetaMap[mk];
+          break;
+        }
+      }
+    }
+    var prevValYmd = normalizeSheetDateYmd_(prevValMap[bName] || (existingMeta && existingMeta.validityDate) || '');
+    if (prevValYmd === '-') prevValYmd = '';
+    var resolvedValYmd = '';
+    if (incVal !== undefined) {
+      var normValYmd = normalizeSheetDateYmd_(incVal);
+      resolvedValYmd = (normValYmd && normValYmd !== '-') ? normValYmd : '';
+    } else if (existingMeta && existingMeta.validityDate) {
+      var exValYmd = normalizeSheetDateYmd_(existingMeta.validityDate);
+      resolvedValYmd = (exValYmd && exValYmd !== '-') ? exValYmd : '';
+    }
+    if (resolvedValYmd) prunedValMap[bName] = resolvedValYmd;
+    if (resolvedValYmd && (!prevValYmd || resolvedValYmd > prevValYmd)) {
+      increasedValidityJobs.push({ batchName: bName, oldYmd: prevValYmd, newYmd: resolvedValYmd });
+    }
+
     var incAc = acMap[bName] !== undefined ? normalizeSheetDateYmd_(acMap[bName]) : undefined;
-    if (!metaMap[bName]) {
-      metaMap[bName] = {
+    if (!existingMeta) {
+      prunedMetaMap[bName] = {
         name: bName,
         createdAt: todayIso,
-        validityDate: valMap[bName] || '',
+        validityDate: resolvedValYmd,
         status: 'Open',
         enrollmentStatus: 'Open',
         admissionCloseDate: (incAc && incAc !== '-') ? incAc : ''
       };
     } else {
-      if (valMap[bName] !== undefined) metaMap[bName].validityDate = valMap[bName];
-      if (incAc !== undefined) metaMap[bName].admissionCloseDate = (incAc && incAc !== '-') ? incAc : '';
+      prunedMetaMap[bName] = {
+        name: bName,
+        createdAt: existingMeta.createdAt || todayIso,
+        validityDate: resolvedValYmd,
+        status: existingMeta.status || 'Open',
+        enrollmentStatus: existingMeta.enrollmentStatus || existingMeta.status || 'Open',
+        admissionCloseDate: (incAc !== undefined)
+          ? ((incAc && incAc !== '-') ? incAc : '')
+          : (existingMeta.admissionCloseDate || '')
+      };
     }
   }
-  writeInstituteBatchesTabular_(batches, valMap, metaMap);
+  writeInstituteBatchesTabular_(batches, prunedValMap, prunedMetaMap);
+  var extendedUsersCount = 0;
+  for (var ji = 0; ji < increasedValidityJobs.length; ji++) {
+    extendedUsersCount += syncExtendedBatchValidityToStudentsServer_(
+      increasedValidityJobs[ji].batchName,
+      increasedValidityJobs[ji].oldYmd,
+      increasedValidityJobs[ji].newYmd
+    );
+  }
   var freshSettings = getSheetData('SETTINGS');
   return {
     success: true,
     instituteBatches: batches,
-    batchValidityMap: valMap,
+    batchValidityMap: prunedValMap,
     batchMetaMap: parseInstituteBatchesMetaSettings(freshSettings),
-    message: 'Institute batches & validity schedules saved successfully.'
+    extendedUsersCount: extendedUsersCount,
+    message: 'Institute batches & validity schedules saved successfully.' + (extendedUsersCount > 0 ? (' Auto-extended validity for ' + extendedUsersCount + ' enrolled student(s).') : '')
   };
 }
 
@@ -11591,7 +11753,12 @@ function handleRenameInstituteBatch(payload) {
   }
   if (!replacedInList) nextBatches.push(newName);
 
-  var resolvedValidity = hasValidityParam ? newValidityDate : (valMap[oldName] || '');
+  var prevMetaForVal = metaMap[oldName] || metaMap[newName] || {};
+  var prevBatchValYmd = normalizeSheetDateYmd_(valMap[oldName] || prevMetaForVal.validityDate || '');
+  if (prevBatchValYmd === '-') prevBatchValYmd = '';
+
+  var resolvedValidity = hasValidityParam ? normalizeSheetDateYmd_(newValidityDate) : (valMap[oldName] || '');
+  if (resolvedValidity === '-') resolvedValidity = '';
   if (!isSameName && valMap[oldName] !== undefined) {
     delete valMap[oldName];
   }
@@ -11626,11 +11793,15 @@ function handleRenameInstituteBatch(payload) {
   var freshMetaMap = parseInstituteBatchesMetaSettings(freshSettings);
 
   if (isSameName) {
+    var extendedCountSame = 0;
+    if (resolvedValidity && (!prevBatchValYmd || resolvedValidity > prevBatchValYmd)) {
+      extendedCountSame = syncExtendedBatchValidityToStudentsServer_(newName, prevBatchValYmd, resolvedValidity);
+    }
     handleLogActivity({
       userId: payload._verifiedUserId || payload.actorId || 'ADMIN',
       userName: payload.actorName || 'Admin/Superadmin',
       activityType: hasStatusParam ? 'BATCH_ENROLLMENT_UPDATED' : 'BATCH_VALIDITY_UPDATED',
-      details: 'Updated batch "' + newName + '" -> Validity: ' + (resolvedValidity || 'No Expiry') + ', Admission Close Date: ' + (resolvedAdmissionCloseDate || 'None') + ', Enrollment: ' + resolvedEnrollmentStatus
+      details: 'Updated batch "' + newName + '" -> Validity: ' + (resolvedValidity || 'No Expiry') + ', Admission Close Date: ' + (resolvedAdmissionCloseDate || 'None') + ', Enrollment: ' + resolvedEnrollmentStatus + (extendedCountSame > 0 ? (' | Auto-extended ' + extendedCountSame + ' student(s)') : '')
     });
     return {
       success: true,
@@ -11642,9 +11813,10 @@ function handleRenameInstituteBatch(payload) {
       instituteBatches: nextBatches,
       batchValidityMap: valMap,
       batchMetaMap: freshMetaMap,
-      updatedUsers: 0,
+      updatedUsers: extendedCountSame,
+      extendedUsersCount: extendedCountSame,
       updatedMaterials: 0,
-      message: 'Batch "' + newName + '" saved (Enrollment: ' + resolvedEnrollmentStatus + (resolvedAdmissionCloseDate ? (', Adm Closes: ' + resolvedAdmissionCloseDate) : '') + ', Validity: ' + (resolvedValidity || 'No Expiry') + ').'
+      message: 'Batch "' + newName + '" saved (Enrollment: ' + resolvedEnrollmentStatus + (resolvedAdmissionCloseDate ? (', Adm Closes: ' + resolvedAdmissionCloseDate) : '') + ', Validity: ' + (resolvedValidity || 'No Expiry') + ')' + (extendedCountSame > 0 ? (' · Auto-extended for ' + extendedCountSame + ' enrolled student(s).') : '.')
     };
   }
 
@@ -11704,11 +11876,16 @@ function handleRenameInstituteBatch(payload) {
   replaceInSheetColumn('FEE_COUPONS', 'ApplicableBatches', true);
   replaceInSheetColumn('FEE_LEDGER', 'Batch', false);
 
+  var extendedCountRenamed = 0;
+  if (resolvedValidity && (!prevBatchValYmd || resolvedValidity > prevBatchValYmd)) {
+    extendedCountRenamed = syncExtendedBatchValidityToStudentsServer_(newName, prevBatchValYmd, resolvedValidity);
+  }
+
   handleLogActivity({
     userId: payload._verifiedUserId || payload.actorId || 'ADMIN',
     userName: payload.actorName || 'Admin/Superadmin',
     activityType: 'BATCH_RENAMED',
-    details: 'Renamed batch "' + oldName + '" -> "' + newName + '" (Updated ' + updatedUsers + ' user(s), ' + updatedMaterials + ' material(s))'
+    details: 'Renamed batch "' + oldName + '" -> "' + newName + '" (Updated ' + updatedUsers + ' user(s), ' + updatedMaterials + ' material(s)' + (extendedCountRenamed > 0 ? (', Auto-extended ' + extendedCountRenamed + ' student(s)') : '') + ')'
   });
 
   return {
@@ -11721,8 +11898,9 @@ function handleRenameInstituteBatch(payload) {
     batchValidityMap: valMap,
     batchMetaMap: freshMetaMap,
     updatedUsers: updatedUsers,
+    extendedUsersCount: extendedCountRenamed,
     updatedMaterials: updatedMaterials,
-    message: 'Batch "' + oldName + '" renamed to "' + newName + '" (' + updatedUsers + ' student(s) & ' + updatedMaterials + ' material(s) updated).'
+    message: 'Batch "' + oldName + '" renamed to "' + newName + '" (' + updatedUsers + ' student(s) & ' + updatedMaterials + ' material(s) updated' + (extendedCountRenamed > 0 ? (', validity extended for ' + extendedCountRenamed + ' student(s)') : '') + ').'
   };
 }
 
@@ -12017,7 +12195,7 @@ function handleSendBatchDigestEmail(payload) {
     var gName = String(payload.guardianName || 'Parent / Guardian').trim();
     var snap = payload.summary || {};
     var sName = String(snap.studentName || 'Student');
-    var bName = String(snap.batchName || 'General Batch');
+    var bName = String(snap.batchName || 'RP-Trail');
     var subj = '📊 Weekly Progress Report for ' + sName + ' — RP Skill | Ranjan Pathshala';
     var plain = 'Dear ' + gName + ',\n\nHere is the weekly progress summary for ' + sName + ' (' + bName + '):\n' +
       '• Weekly Attendance: ' + (snap.attendance || 'N/A') + '\n' +
@@ -12953,7 +13131,7 @@ function handleSendWeeklyReportToAll(payload) {
         var st = statsByUser[uidKey] || { tests: 0, bestWpm: 0, sumAcc: 0, accCount: 0, daysSet: {} };
         var presentDays = Object.keys(st.daysSet).length;
         var avgAcc = st.accCount > 0 ? (st.sumAcc / st.accCount).toFixed(1) : '0.0';
-        var batchName = String(usr.Batch || 'General Batch');
+        var batchName = String(usr.Batch || 'RP-Trail');
         var studentName = String(usr.Name || 'Student');
 
         var subj = '📈 Weekly Progress Summary — ' + studentName + ' (' + batchName + ') | RP Skill';
@@ -13582,7 +13760,7 @@ function handleSaveFeeInstallmentRecord(payload) {
   var receiptNo = String(payload.receiptNo || ('RPS-RCPT-' + Date.now().toString().slice(-6))).trim();
   var userId = sanitizeInput(payload.userId || payload.studentId || '-');
   var studentName = sanitizeInput(payload.studentName || 'Student');
-  var batch = sanitizeInput(payload.batch || payload.batchName || 'General Batch');
+  var batch = sanitizeInput(payload.batch || payload.batchName || 'RP-Trail');
   var branch = sanitizeInput(payload.branch || 'Main Headquarter Branch');
   var installmentNo = sanitizeInput(String(payload.installmentNo || '1st Installment'));
   var amountPaid = Number(payload.amountPaid || 0) || 0;
@@ -14182,7 +14360,7 @@ function handleUploadShorthandPad(payload) {
 
   var usersList = getSheetData('USERS');
   var userName = sanitizeInput(String(payload.userName || 'Student').trim());
-  var userBatch = sanitizeInput(String(payload.batch || 'General Batch').trim());
+  var userBatch = sanitizeInput(String(payload.batch || 'RP-Trail').trim());
   for (var i = 0; i < usersList.length; i++) {
     if (String(usersList[i].UserID || '').trim() === userId) {
       if (usersList[i].Name) userName = String(usersList[i].Name).trim();
@@ -14290,7 +14468,7 @@ function handleGetShorthandPads(payload) {
       if (isNaN(subTs) || subTs < cutoffMs) continue;
     }
     var rowUid = String(row.UserID || '').trim();
-    var rowBatchList = String(row.Batch || 'General Batch').split(',').map(function(x) { return x.trim().toLowerCase(); }).filter(Boolean);
+    var rowBatchList = String(row.Batch || 'RP-Trail').split(',').map(function(x) { return x.trim().toLowerCase(); }).filter(Boolean);
 
     var canView = false;
     if (isAdminOrSuper) {
@@ -14315,7 +14493,7 @@ function handleGetShorthandPads(payload) {
       PadID: String(row.PadID || ''),
       UserID: rowUid,
       UserName: String(row.UserName || 'Student'),
-      Batch: String(row.Batch || 'General Batch'),
+      Batch: String(row.Batch || 'RP-Trail'),
       MaterialID: String(row.MaterialID || ''),
       MaterialTitle: String(row.MaterialTitle || 'Dictation Practice'),
       DiagnosisTag: String(row.DiagnosisTag || 'Pending Mentor Review'),
@@ -14521,23 +14699,29 @@ function sweepExpiredBatchValiditiesToFreeTier() {
 function handleApplyEnrollmentValidity(payload) {
   var target = String(payload.target || 'ALL_STUDENTS').trim();
   var days = parseInt(payload.days, 10);
-  var explicitDate = String(payload.validUntil || '').trim();
+  var explicitDate = normalizeSheetDateYmd_(payload.validUntil || '');
+  if (explicitDate === '-') explicitDate = '';
   var autoFreeTier = (payload.autoFreeTier !== false);
   var restoreBatchIfExtended = (payload.restoreBatchIfExtended !== false);
+  var todayIso = Utilities.formatDate(new Date(), DbConnectionManager.getTimeZone(), 'yyyy-MM-dd');
+  var yesterdayIso = Utilities.formatDate(new Date(Date.now() - 86400000), DbConnectionManager.getTimeZone(), 'yyyy-MM-dd');
 
   var validUntilIso = explicitDate;
-  if (!validUntilIso && !isNaN(days)) {
+  if (!isNaN(days) && days <= 0 && (!validUntilIso || validUntilIso >= todayIso)) {
+    validUntilIso = yesterdayIso;
+  } else if (!validUntilIso && !isNaN(days)) {
     var dt = new Date(Date.now() + days * 86400000);
     validUntilIso = Utilities.formatDate(dt, DbConnectionManager.getTimeZone(), 'yyyy-MM-dd');
   }
   if (!validUntilIso) {
     return { success: false, message: 'Please specify validity days or an expiry date.' };
   }
-  var todayIso = Utilities.formatDate(new Date(), DbConnectionManager.getTimeZone(), 'yyyy-MM-dd');
-  var isExpiredNow = (todayIso > validUntilIso);
+  var isExpiredNow = (todayIso > validUntilIso) || (!isNaN(days) && days <= 0);
 
   var userSheet = getOrCreateSheet('USERS');
   var users = getSheetData('USERS');
+  var cache = DbConnectionManager.getCache();
+  var cacheKeysToRemove = [];
   var updatedCount = 0;
   var autoFreeCount = 0;
 
@@ -14550,40 +14734,58 @@ function handleApplyEnrollmentValidity(payload) {
     var curBatch = (!rawBatchCell || rawBatchCell === '-' || rawBatchCell.toLowerCase() === 'general batch' || rawBatchCell.toLowerCase() === 'free tier') ? 'RP-Trail' : rawBatchCell;
     if (roleVal === 'admin' || roleVal === 'superadmin' || isPrimarySuperadminEmail(emailVal)) continue;
 
+    var prefs = readUserSettingsFromRow(u, false);
     var match = false;
     if (target === 'ALL_STUDENTS') {
       match = true;
     } else if (target.indexOf('BATCH::') === 0) {
       var targetBatch = target.replace('BATCH::', '').trim().toLowerCase();
-      match = curBatch.toLowerCase().split(',').map(function(x) { return x.trim(); }).indexOf(targetBatch) !== -1;
+      var curBatchList = curBatch.toLowerCase().split(',').map(function(x) { return x.trim(); });
+      var prevBatchList = String(prefs.previousBatch || u.PreviousBatch || '').toLowerCase().split(',').map(function(x) { return x.trim(); });
+      match = curBatchList.indexOf(targetBatch) !== -1 || (Boolean(prefs.autoSwitchedToFreeTier) && prevBatchList.indexOf(targetBatch) !== -1);
     } else if (target.indexOf('USER::') === 0) {
       match = (uid === target.replace('USER::', '').trim());
     }
     if (!match) continue;
 
-    var prefs = readUserSettingsFromRow(u, false);
     prefs.enrollmentValidUntil = validUntilIso;
     prefs.autoFreeTierOnExpiry = autoFreeTier;
+    if (roleVal === 'member') {
+      prefs.membershipValidUntil = validUntilIso;
+    }
 
-    if (isExpiredNow && autoFreeTier) {
-      if (curBatch.toLowerCase() !== 'rp-trail') {
-        prefs.previousBatch = curBatch;
+    if (isExpiredNow) {
+      prefs.manuallyExpiredByAdmin = true;
+      prefs.feeStatus = 'Expired (' + validUntilIso + ') → RP-Trail';
+      if (autoFreeTier) {
+        if (curBatch.toLowerCase() !== 'rp-trail') {
+          prefs.previousBatch = curBatch;
+        }
+        prefs.autoSwitchedToFreeTier = true;
+        prefs.autoSwitchedAt = new Date().toISOString();
+        setRowNamedColumns(userSheet, 'USERS', i + 2, { 'Batch': 'RP-Trail' });
+        u.Batch = 'RP-Trail';
+        autoFreeCount++;
       }
-      prefs.autoSwitchedToFreeTier = true;
-      prefs.autoSwitchedAt = new Date().toISOString();
-      setRowNamedColumns(userSheet, 'USERS', i + 2, { 'Batch': 'RP-Trail' });
-      autoFreeCount++;
-    } else if (!isExpiredNow) {
+    } else {
+      prefs.manuallyExpiredByAdmin = false;
       if (restoreBatchIfExtended && prefs.autoSwitchedToFreeTier && prefs.previousBatch && curBatch.toLowerCase() === 'rp-trail') {
-        setRowNamedColumns(userSheet, 'USERS', i + 2, { 'Batch': normalizeUserBatchesWithFreeTier(prefs.previousBatch) });
+        var restoredB = normalizeUserBatchesWithFreeTier(prefs.previousBatch);
+        setRowNamedColumns(userSheet, 'USERS', i + 2, { 'Batch': restoredB });
+        u.Batch = restoredB;
       }
       prefs.autoSwitchedToFreeTier = false;
+      prefs.feeStatus = (roleVal === 'member' ? 'Member Active' : 'Batch Active') + ' (Valid till ' + validUntilIso + ')';
     }
 
     syncUserReadableColumns(userSheet, i + 2, u, prefs);
+    if (uid) cacheKeysToRemove.push('SESS_META_' + uid);
     updatedCount++;
   }
 
+  if (cache && cacheKeysToRemove.length > 0) {
+    try { cache.removeAll(cacheKeysToRemove); } catch (_cErr) {}
+  }
   invalidateSheetCache('USERS');
   handleLogActivity({
     userId: String(payload._verifiedUserId || 'ADMIN'),
@@ -14597,7 +14799,10 @@ function handleApplyEnrollmentValidity(payload) {
     updatedCount: updatedCount,
     autoFreeCount: autoFreeCount,
     validUntil: validUntilIso,
-    message: 'Validity set until ' + validUntilIso + ' for ' + updatedCount + ' student(s)' + (autoFreeCount > 0 ? (' (' + autoFreeCount + ' expired account(s) auto-switched to RP-Trail).') : '. Expired accounts will automatically switch to RP-Trail.')
+    isExpiredNow: isExpiredNow,
+    message: isExpiredNow
+      ? ('Validity expired (' + validUntilIso + ') for ' + updatedCount + ' student(s)' + (autoFreeCount > 0 ? (' — ' + autoFreeCount + ' account(s) switched to RP-Trail Free Tier.') : '.'))
+      : ('Validity set until ' + validUntilIso + ' for ' + updatedCount + ' student(s).')
   };
 }
 
@@ -14622,7 +14827,7 @@ function handleGetAdminLiveTestRanks(payload) {
   var userNameMap = {};
   for (var u = 0; u < usersList.length; u++) {
     var uid = String(usersList[u].UserID || '');
-    userBatchMap[uid] = String(usersList[u].Batch || 'General Batch');
+    userBatchMap[uid] = String(usersList[u].Batch || 'RP-Trail');
     userNameMap[uid] = String(usersList[u].Name || uid);
   }
 
@@ -14657,7 +14862,7 @@ function handleGetAdminLiveTestRanks(payload) {
     if (!matched) continue;
 
     var rowUid = String(row.UserID || row.UserName || '');
-    var uBatch = userBatchMap[rowUid] || 'General Batch';
+    var uBatch = userBatchMap[rowUid] || 'RP-Trail';
     if (batchFilter && batchFilter !== 'all') {
       if (uBatch.toLowerCase().indexOf(batchFilter) === -1) continue;
     }
@@ -15438,8 +15643,9 @@ function handleSendBulkVerificationReminders(payload) {
 
 function parseBatchValidityMapSettings(settingsData) {
   try {
-    var tabRows = getSheetData('INSTITUTE_BATCHES');
-    if (tabRows && tabRows.length > 0) {
+    var ibSheet = DbConnectionManager.getSheet('INSTITUTE_BATCHES');
+    if (ibSheet && ibSheet.getLastRow() >= 1) {
+      var tabRows = getSheetData('INSTITUTE_BATCHES') || [];
       var tabMap = {};
       for (var t = 0; t < tabRows.length; t++) {
         var bn = String(tabRows[t].BatchName || '').trim();
@@ -15465,17 +15671,52 @@ function handleSaveBatchValidityMap(payload) {
     : {};
   var settings = getSheetData('SETTINGS');
   var batches = parseInstituteBatchesSettings(settings);
+  var prevValMap = parseBatchValidityMapSettings(settings);
   var metaMap = parseInstituteBatchesMetaSettings(settings);
+  var allowedCi = {};
+  for (var bi = 0; bi < batches.length; bi++) {
+    var bn = String(batches[bi] || '').trim();
+    if (bn) allowedCi[bn.toLowerCase()] = bn;
+  }
+  var cleanValMap = {};
+  var increasedJobs = [];
   for (var bk in mapObj) {
     if (!mapObj.hasOwnProperty(bk)) continue;
     var cleanB = String(bk || '').trim();
-    if (cleanB && batches.indexOf(cleanB) === -1) batches.push(cleanB);
+    var canon = allowedCi[cleanB.toLowerCase()];
+    if (!canon) continue;
+    var vd = normalizeSheetDateYmd_(mapObj[bk]);
+    if (vd && vd !== '-') {
+      cleanValMap[canon] = vd;
+      if (!metaMap[canon]) metaMap[canon] = { name: canon };
+      var prevVd = normalizeSheetDateYmd_(prevValMap[canon] || metaMap[canon].validityDate || '');
+      if (prevVd === '-') prevVd = '';
+      metaMap[canon].validityDate = vd;
+      if (!prevVd || vd > prevVd) {
+        increasedJobs.push({ batchName: canon, oldYmd: prevVd, newYmd: vd });
+      }
+    }
   }
-  writeInstituteBatchesTabular_(batches, mapObj, metaMap);
+  for (var mk in metaMap) {
+    if (metaMap.hasOwnProperty(mk) && !cleanValMap[mk]) {
+      metaMap[mk].validityDate = '';
+    }
+  }
+  writeInstituteBatchesTabular_(batches, cleanValMap, metaMap);
+  var extendedUsersCount = 0;
+  for (var ji = 0; ji < increasedJobs.length; ji++) {
+    extendedUsersCount += syncExtendedBatchValidityToStudentsServer_(
+      increasedJobs[ji].batchName,
+      increasedJobs[ji].oldYmd,
+      increasedJobs[ji].newYmd
+    );
+  }
   return {
     success: true,
-    batchValidityMap: mapObj,
-    message: 'Batch validity schedules saved successfully.'
+    batchValidityMap: cleanValMap,
+    batchMetaMap: metaMap,
+    extendedUsersCount: extendedUsersCount,
+    message: 'Batch validity schedules saved successfully.' + (extendedUsersCount > 0 ? (' Auto-extended validity for ' + extendedUsersCount + ' enrolled student(s).') : '')
   };
 }
 
@@ -15722,13 +15963,23 @@ function handleGetBatchLeaderboard(payload) {
     };
   }
 
-  // Strictly scope non-admin callers to their own active (non-expired) enrolled batch(es) only
+  // Strictly scope non-admin callers to their own active (non-expired) enrolled batch(es),
+  // and for admins restrict dropdown batches strictly to INSTITUTE_BATCHES + RP-Trail
   var allowedBatchesLower = null;
   if (!isCallerAdmin) {
     if (!callerBatches.length) callerBatches = ['RP-Trail'];
     allowedBatchesLower = callerBatches.map(function(b) { return b.toLowerCase(); });
     batchesSet = {};
     callerBatches.forEach(function(b) { batchesSet[b] = true; });
+  } else {
+    batchesSet = { 'RP-Trail': true };
+    var officialBatches = parseInstituteBatchesSettings(getSheetData('SETTINGS'));
+    for (var obIdx = 0; obIdx < officialBatches.length; obIdx++) {
+      var obName = String(officialBatches[obIdx] || '').trim();
+      if (obName && obName.toLowerCase() !== 'general batch' && obName.toLowerCase() !== 'free tier') {
+        batchesSet[obName] = true;
+      }
+    }
   }
 
   var history = getSheetData('TEST_HISTORY');
@@ -16084,14 +16335,51 @@ function handleGetShorthandPadAnnotations(payload) {
 // =========================================================================
 function inferFeeBillingCycleLabel(rawCycle, rawName, validityDays) {
   var c = String(rawCycle || '').trim();
-  if (c) return c;
+  if (c) {
+    var cLow = c.toLowerCase();
+    if (cLow.indexOf('till batch') !== -1 || cLow.indexOf('batch validity') !== -1 || cLow.indexOf('till validity') !== -1) {
+      return 'Till Batch Validity';
+    }
+    return c;
+  }
   var nm = String(rawName || '').toLowerCase();
+  if (nm.indexOf('till batch') !== -1 || nm.indexOf('batch validity') !== -1 || nm.indexOf('till validity') !== -1) {
+    return 'Till Batch Validity';
+  }
   var d = parseInt(validityDays || 0, 10) || 0;
   if (nm.indexOf('month') !== -1 || d === 28 || d === 30 || d === 31) return 'Monthly';
   if (nm.indexOf('quarter') !== -1 || nm.indexOf('3 month') !== -1 || d === 90 || d === 91 || d === 92) return 'Quarterly';
   if (nm.indexOf('half') !== -1 || nm.indexOf('6 month') !== -1 || d === 180 || d === 182 || d === 183) return 'Half-Yearly';
   if (nm.indexOf('annual') !== -1 || nm.indexOf('year') !== -1 || nm.indexOf('12 month') !== -1 || d >= 360) return 'Annual';
   return 'Custom';
+}
+
+function resolveBatchValidityDateServer_(batchName, settingsData) {
+  var target = String(batchName || '').trim().toLowerCase();
+  if (!target || target === 'rp-trail') return '';
+  var vMap = parseBatchValidityMapSettings(settingsData);
+  for (var vk in vMap) {
+    if (vMap.hasOwnProperty(vk) && String(vk || '').trim().toLowerCase() === target) {
+      var ymd = normalizeSheetDateYmd_(vMap[vk]);
+      if (ymd && ymd !== '-') return ymd;
+    }
+  }
+  var metaMap = parseInstituteBatchesMetaSettings(settingsData);
+  for (var mk in metaMap) {
+    if (metaMap.hasOwnProperty(mk) && String(mk || '').trim().toLowerCase() === target) {
+      var mYmd = normalizeSheetDateYmd_(metaMap[mk] && metaMap[mk].validityDate);
+      if (mYmd && mYmd !== '-') return mYmd;
+    }
+  }
+  return '';
+}
+
+function computeDaysUntilYmdServer_(ymd) {
+  var clean = normalizeSheetDateYmd_(ymd);
+  if (!clean || clean === '-' || !/^\d{4}-\d{2}-\d{2}$/.test(clean)) return 0;
+  var endMs = new Date(clean + 'T23:59:59').getTime();
+  if (isNaN(endMs)) return 0;
+  return Math.max(1, Math.ceil((endMs - Date.now()) / 86400000));
 }
 
 function normalizeMemberBillingOptionsServer(mp, fallbackIdx) {
@@ -16917,6 +17205,11 @@ function handleSubmitStudentFeePayment(payload) {
       }
     }
     if (!matchedBp && bPlansList.length === 1) matchedBp = bPlansList[0];
+    if (reqBillingCycle === 'till batch validity' || (matchedBp && String(matchedBp.cycle || '').toLowerCase().trim() === 'till batch validity') || planName.toLowerCase().indexOf('till batch') !== -1) {
+      var bvYmd = resolveBatchValidityDateServer_(targetBatch, settings);
+      var bvDays = computeDaysUntilYmdServer_(bvYmd);
+      if (bvDays > 0) validityDays = bvDays;
+    }
     if (matchedBp && matchedBp.amount !== undefined && !isNaN(Number(matchedBp.amount))) {
       configuredFee = Math.max(0, Number(matchedBp.amount));
     } else if (feeCfg.batchFees && feeCfg.batchFees[targetBatch]) {
@@ -17207,6 +17500,7 @@ function handleVerifyFeePayment(payload) {
   if (isApprove) {
     var days = parseInt(payload.validityDays || rec.ValidityDays || 0, 10) || 0;
     var matchedMemberPlan = null;
+    var matchedBatchPlanPre = null;
     if (feeType === 'Member' && Array.isArray(feeCfg.memberPlans)) {
       var recPlan = String(rec.PlanName || rec.InstallmentLabel || rec.InstallmentNo || '').toLowerCase().trim();
       for (var mpIdx = 0; mpIdx < feeCfg.memberPlans.length; mpIdx++) {
@@ -17216,19 +17510,40 @@ function handleVerifyFeePayment(payload) {
           break;
         }
       }
+    } else if (feeType === 'Batch') {
+      var bPreArr = (feeCfg.batchPlans && Array.isArray(feeCfg.batchPlans[String(rec.Batch || '').trim()])) ? feeCfg.batchPlans[String(rec.Batch || '').trim()] : [];
+      var recBpPreName = String(rec.PlanName || rec.InstallmentLabel || '').toLowerCase().trim();
+      for (var bPreIdx = 0; bPreIdx < bPreArr.length; bPreIdx++) {
+        var bpPreLow = String(bPreArr[bPreIdx].name || '').toLowerCase().trim();
+        if (bpPreLow && (bpPreLow === recBpPreName || recBpPreName.indexOf(bpPreLow) !== -1)) {
+          matchedBatchPlanPre = bPreArr[bPreIdx];
+          break;
+        }
+      }
+      if (!matchedBatchPlanPre && bPreArr.length === 1) matchedBatchPlanPre = bPreArr[0];
     }
+    var isTillBatchValidityPlan = Boolean(
+      feeType === 'Batch' && (
+        (matchedBatchPlanPre && String(matchedBatchPlanPre.cycle || '').toLowerCase().trim() === 'till batch validity') ||
+        String(rec.PlanName || rec.InstallmentLabel || '').toLowerCase().indexOf('till batch') !== -1 ||
+        String(rec.PlanName || rec.InstallmentLabel || '').toLowerCase().indexOf('batch validity') !== -1
+      )
+    );
+    var resolvedBatchValidYmd = isTillBatchValidityPlan ? resolveBatchValidityDateServer_(rec.Batch, settings) : '';
     if (days <= 0) {
       if (feeType === 'Member') {
         days = (matchedMemberPlan && matchedMemberPlan.validityDays) || feeCfg.memberValidityDays || 365;
+      } else if (resolvedBatchValidYmd) {
+        days = computeDaysUntilYmdServer_(resolvedBatchValidYmd) || 30;
       } else {
         var bEntry = feeCfg.batchFees && feeCfg.batchFees[String(rec.Batch || '').trim()];
         days = (bEntry && bEntry.validityDays) ? bEntry.validityDays : 30;
       }
     }
     var expDate = new Date(Date.now() + days * 24 * 60 * 60 * 1000);
-    validityUntil = payload.membershipValidUntil && String(payload.membershipValidUntil).trim()
+    validityUntil = (payload.membershipValidUntil && String(payload.membershipValidUntil).trim())
       ? String(payload.membershipValidUntil).trim()
-      : Utilities.formatDate(expDate, DbConnectionManager.getTimeZone(), 'yyyy-MM-dd');
+      : (resolvedBatchValidYmd || Utilities.formatDate(expDate, DbConnectionManager.getTimeZone(), 'yyyy-MM-dd'));
 
     // Recompute accurate installment remaining balance on approval
     var recTotal = Number(rec.TotalPlanFee || 0) || Number(rec.AmountPaid || 0) || 0;
@@ -17294,9 +17609,18 @@ function handleVerifyFeePayment(payload) {
 
         if (feeType === 'Member') {
           var curRole = String(users[u].Role || 'user').toLowerCase().trim();
+          var normalizedMemberBatches = normalizeUserBatchesWithFreeTier(users[u].Batch || 'RP-Trail');
+          var memberRowPatch = {};
           if (curRole !== 'admin' && curRole !== 'superadmin') {
-            setRowNamedColumns(userSheet, 'USERS', uRowIdx, { 'Role': 'member' });
+            memberRowPatch['Role'] = 'member';
             users[u].Role = 'member';
+          }
+          if (normalizedMemberBatches !== String(users[u].Batch || '').trim()) {
+            memberRowPatch['Batch'] = normalizedMemberBatches;
+            users[u].Batch = normalizedMemberBatches;
+          }
+          if (Object.keys(memberRowPatch).length > 0) {
+            setRowNamedColumns(userSheet, 'USERS', uRowIdx, memberRowPatch);
           }
           var resolvedPlanName = String(payload.membershipPlan || rec.PlanName || rec.InstallmentLabel || rec.InstallmentNo || (matchedMemberPlan && matchedMemberPlan.name) || 'Member All-Access Pass').trim();
           var resolvedScope = String(payload.memberAccessScope || (matchedMemberPlan && matchedMemberPlan.accessScope) || 'ALL_PAST_CURRENT_UPCOMING').toUpperCase().trim();
@@ -17309,6 +17633,7 @@ function handleVerifyFeePayment(payload) {
 
           prefs.membershipPlan = resolvedPlanName;
           prefs.membershipValidUntil = validityUntil;
+          prefs.manuallyExpiredByAdmin = false;
           prefs.memberAccessScope = resolvedScope;
           prefs.memberIncludedBatches = Array.isArray(resolvedIncluded) ? resolvedIncluded.join(', ') : String(resolvedIncluded || '');
           prefs.memberIncludeUpcoming = resolvedUpcoming;
@@ -17325,7 +17650,13 @@ function handleVerifyFeePayment(payload) {
           var updatedBatch = normalizeUserBatchesWithFreeTier(batchName + ', ' + String(users[u].Batch || ''));
           setRowNamedColumns(userSheet, 'USERS', uRowIdx, { 'Batch': updatedBatch });
           users[u].Batch = updatedBatch;
-          prefs.enrollmentValidUntil = validityUntil;
+          var prevValidYmd = normalizeSheetDateYmd_(prefs.enrollmentValidUntil || (users[u].BatchValidUntil && users[u].BatchValidUntil !== '-' ? users[u].BatchValidUntil : '') || '');
+          var effectiveValidYmd = validityUntil;
+          if (!prefs.manuallyExpiredByAdmin && prevValidYmd && prevValidYmd !== '-' && /^\d{4}-\d{2}-\d{2}$/.test(prevValidYmd) && /^\d{4}-\d{2}-\d{2}$/.test(validityUntil) && prevValidYmd > validityUntil) {
+            effectiveValidYmd = prevValidYmd;
+          }
+          prefs.enrollmentValidUntil = effectiveValidYmd;
+          prefs.manuallyExpiredByAdmin = false;
           prefs.autoSwitchedToFreeTier = false;
           prefs.feeStatus = recRem > 0
             ? ('Batch Approved (' + batchName + ' · Rs.' + recRem + ' balance due)')
@@ -17996,7 +18327,7 @@ function migrateLegacyJsonToTabularSheetsOnce_(forceRun) {
           if (!existingMsgIds[mid]) {
             appendMappedSheetRow(bmSheet, 'BATCH_MESSAGES', {
               'MessageID': mid,
-              'BatchName': String(mg.batchName || mg.batch || 'General Batch'),
+              'BatchName': String(mg.batchName || mg.batch || 'RP-Trail'),
               'AuthorID': String(mg.authorId || mg.senderId || '-'),
               'AuthorName': String(mg.authorName || mg.senderName || 'Member'),
               'AuthorRole': String(mg.authorRole || mg.senderRole || 'Student'),
@@ -18022,7 +18353,7 @@ function migrateLegacyJsonToTabularSheetsOnce_(forceRun) {
                 appendMappedSheetRow(replySheet, 'BATCH_MESSAGE_REPLIES', {
                   'ReplyID': String(rp.replyId || ('RPL-' + mid + '-' + ri)),
                   'MessageID': mid,
-                  'BatchName': String(mg.batchName || mg.batch || 'General Batch'),
+                  'BatchName': String(mg.batchName || mg.batch || 'RP-Trail'),
                   'AuthorID': String(rp.authorId || '-'),
                   'AuthorName': String(rp.authorName || 'Member'),
                   'AuthorRole': String(rp.authorRole || 'Student'),

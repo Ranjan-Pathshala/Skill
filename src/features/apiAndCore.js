@@ -689,7 +689,7 @@ export function normalizeAllPortalCollections() {
 
 export function runOneTimeZeroSeedPurge() {
       try {
-        if (!localStorage.getItem('steno_clean_zero_seed_v8')) {
+        if (!localStorage.getItem('steno_clean_zero_seed_v9')) {
           localStorage.removeItem('steno_all_eval_rules');
           localStorage.removeItem('steno_live_scheduled_tests');
           localStorage.removeItem('steno_dashboard_custom_banner');
@@ -697,6 +697,10 @@ export function runOneTimeZeroSeedPurge() {
           localStorage.removeItem('steno_portal_notifications_v1');
           localStorage.removeItem('steno_admin_realtime_notifs_v1');
           localStorage.removeItem('steno_fast_cache_v3');
+          localStorage.removeItem('rp_portal_fast_cache_v1');
+          localStorage.removeItem('rp_institute_batches_v2');
+          localStorage.removeItem('steno_institute_batches_v1');
+          localStorage.removeItem('rp_batch_validity_map_v1');
 
           // Clean any residual legacy starter MCQs and mistake bank entries
           ['rp_skill_cbt_saved_mcqs_v1', 'rp_skill_cbt_mistake_bank_v1'].forEach(k => {
@@ -718,19 +722,7 @@ export function runOneTimeZeroSeedPurge() {
             }
           } catch (e) { localStorage.removeItem('rp_skill_weak_outlines_vault_v1'); }
 
-          // Clean 'General Batch' / 'Free Tier' out of stored institute batches
-          try {
-            const rawB = JSON.parse(localStorage.getItem('steno_institute_batches_v1') || '[]');
-            if (Array.isArray(rawB)) {
-              const cleanB = rawB.filter(b => {
-                const low = String(b || '').trim().toLowerCase();
-                return low && low !== 'general batch' && low !== 'free tier' && low !== 'rp-trail';
-              });
-              localStorage.setItem('steno_institute_batches_v1', JSON.stringify(cleanB));
-            }
-          } catch (e) {}
-
-          localStorage.setItem('steno_clean_zero_seed_v8', 'true');
+          localStorage.setItem('steno_clean_zero_seed_v9', 'true');
         }
       } catch (e) {}
     }
@@ -1843,6 +1835,8 @@ export async function syncPortalDataInBackground(force = false) {
                 const low = String(b || '').trim().toLowerCase();
                 return low && low !== 'general batch' && low !== 'free tier' && low !== 'rp-trail';
               });
+              portalState.globalData.instituteBatches = cleanServerBatches;
+              if (portalState.adminData) portalState.adminData.instituteBatches = cleanServerBatches;
               saveInstituteBatchesList(cleanServerBatches, false);
             }
             if (dashRes.batchMonitorsMap && typeof dashRes.batchMonitorsMap === 'object') {
@@ -1889,8 +1883,16 @@ export async function syncPortalDataInBackground(force = false) {
               try { window.hydrateTelegramConfigFromServer(dashRes.telegramConfig); } catch (e) {}
             }
             if (dashRes.batchMetaMap && typeof dashRes.batchMetaMap === 'object') {
-              window.rpBatchMetaMap = { ...(window.rpBatchMetaMap || {}), ...dashRes.batchMetaMap };
+              window.rpBatchMetaMap = { ...dashRes.batchMetaMap };
               portalState.globalData.batchMetaMap = window.rpBatchMetaMap;
+              if (portalState.adminData) portalState.adminData.batchMetaMap = window.rpBatchMetaMap;
+              if (typeof window.saveBatchValidityMap === 'function') {
+                const nextVMap = {};
+                Object.keys(dashRes.batchMetaMap).forEach((k) => {
+                  if (dashRes.batchMetaMap[k]?.validityDate) nextVMap[k] = dashRes.batchMetaMap[k].validityDate;
+                });
+                window.saveBatchValidityMap(nextVMap, false);
+              }
             }
             if (dashRes.currentUserBatchStatus && portalState.currentUser) {
               const bs = dashRes.currentUserBatchStatus;

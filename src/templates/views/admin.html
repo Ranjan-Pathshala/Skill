@@ -125,7 +125,7 @@
         <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
           <label for="admin-batch-discussion-batch-select" style="font-size: 11.5px; font-weight: 700; color: var(--text-muted); margin: 0;">Active Batch:</label>
           <select id="admin-batch-discussion-batch-select" class="form-control" style="width: auto; min-width: 210px; padding: 6px 10px; font-size: 12px; font-weight: 700; min-height: 34px;" onchange="renderAdminBatchDiscussionBoard()">
-            <option value="General Batch">General Batch</option>
+            <option value="RP-Trail">RP-Trail (Free)</option>
             <option value="ALL_BATCHES">All Batches (Broadcast)</option>
           </select>
           <button type="button" class="btn btn-secondary btn-sm" onclick="renderAdminBatchDiscussionBoard(true)" title="Sync live batch discussion feed">
@@ -2844,7 +2844,7 @@
                   </select>
                 </div>
               </div>
-              <textarea id="suite-csv-onboard-input" class="form-control" rows="4" style="font-size: 11.5px; margin-bottom: 8px; font-family: monospace;" placeholder="Amit Kumar, amit@example.com, 9876543210, General Batch, Main Campus&#10;Priya Singh, priya@example.com, 9876501234, SSC Steno, Patna Center" oninput="if(typeof window.previewBulkCsvStudents==='function') window.previewBulkCsvStudents()"></textarea>
+              <textarea id="suite-csv-onboard-input" class="form-control" rows="4" style="font-size: 11.5px; margin-bottom: 8px; font-family: monospace;" placeholder="Full Name, Email, 98XXXXXXXX, BatchName, Branch" oninput="if(typeof window.previewBulkCsvStudents==='function') window.previewBulkCsvStudents()"></textarea>
               <div id="suite-csv-preview-box" style="display: none; background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; margin-bottom: 8px; font-size: 11px;"></div>
               <div style="display: flex; flex-direction: column; gap: 5px; margin-bottom: 10px;">
                 <label style="display: flex; align-items: center; gap: 6px; font-size: 11.5px; font-weight: 700; color: var(--secondary); cursor: pointer;">

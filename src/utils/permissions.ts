@@ -726,9 +726,13 @@ export interface MemberScopeUserContext {
 }
 
 export function isMemberAllowedForMaterialBatch(
-  userObj: MemberScopeUserContext | null | undefined,
+  userObj: (MemberScopeUserContext & {
+    membershipValidUntil?: unknown;
+    MembershipValidUntil?: unknown;
+  }) | null | undefined,
   targetBatchesRaw: unknown,
   batchCreatedAtMap?: Record<string, string> | null,
+  nowMs?: number,
 ): boolean {
   if (!userObj) return false;
   const role = String(userObj.role ?? userObj.Role ?? '').toLowerCase().trim();
@@ -738,9 +742,22 @@ export function isMemberAllowedForMaterialBatch(
   const targetBatches = normalizeBatchList(targetBatchesRaw);
   if (
     targetBatches.length === 0 ||
-    targetBatches.some((b) => ['all', 'all_batches', 'public', 'everyone', 'global', '-', 'none'].includes(b.toLowerCase()))
+    targetBatches.some((b) => ['all', 'all_batches', 'public', 'everyone', 'global', '-', 'none', 'rp-trail'].includes(b.toLowerCase()))
   ) {
     return true;
+  }
+
+  // Enforce membershipValidUntil expiry for paid/restricted batch access
+  const memValidRaw = String(userObj.membershipValidUntil ?? userObj.MembershipValidUntil ?? '').trim();
+  if (memValidRaw && memValidRaw !== '-') {
+    const expIso = memValidRaw.slice(0, 10);
+    const parsedExp = /^\d{4}-\d{2}-\d{2}$/.test(expIso)
+      ? Date.parse(`${expIso}T23:59:59`)
+      : Date.parse(memValidRaw);
+    const refMs = typeof nowMs === 'number' ? nowMs : Date.now();
+    if (!Number.isNaN(parsedExp) && parsedExp < refMs) {
+      return false;
+    }
   }
 
   const combinedDirect = new Set(
@@ -879,6 +896,7 @@ const GENERIC_FREE_OR_ALL_BATCH_TOKENS = new Set([
   'none',
   'rp-trail',
   'free tier',
+  'free batch',
   'general batch',
   'free',
 ]);
@@ -915,9 +933,12 @@ export interface TestReattemptPermissionInput {
  * - First attempt (hasAttempted === false) is always allowed.
  * - Learning Touch-Typing drills allow repeat practice.
  * - For CBT, Skill Typing Test, Pitman Shorthand Book, and Audio Dictation Studio:
- *   If material is uploaded for ALL / Free Tier (no dedicated paid batch target), reattempts are blocked.
- *   Reattempts are allowed ONLY if the user holds an active paid batch (or active Member pass covering
- *   that batch) that specifically contains the test material.
+ *   - Reattempts are ONLY allowed in sections unlocked by the user's bought batch or Member plan.
+ *   - When a user holds an active paid batch (e.g., "Steno Class") or an active Member pass where that test
+ *     section is unlocked, they can reattempt Free Batch (RP-Trail), All-Batch (ALL), and their bought/covered
+ *     batch tests in that opened section.
+ *   - Pure Free-Tier users (RP-Trail only, no active paid batch or Member pass) get 1 attempt only.
+ *   - Tests uploaded exclusively for a different unbought paid batch remain blocked.
  */
 export function evaluateTestReattemptPermission(
   input: TestReattemptPermissionInput,
@@ -948,6 +969,55 @@ export function evaluateTestReattemptPermission(
     return { allowed: true, reason: '' };
   }
 
+  // Enforce Special Course / Module permission: reattempts are ONLY allowed in sections unlocked by the user's bought plan
+  if (normalizedCategory && SPECIAL_COURSE_MODULE_KEYS.includes(normalizedCategory) && !isMaterialModuleAllowedForUser(userObj, normalizedCategory)) {
+    return {
+      allowed: false,
+      reason: `Reattempts are only allowed in sections opened by your plan. ${getSpecialCourseLabel(normalizedCategory)} is not included in your current plan.`,
+    };
+  }
+
+  const nowMs = typeof input.nowMs === 'number' ? input.nowMs : Date.now();
+  const isDateStringExpired = (rawVal: unknown): boolean => {
+    const s = String(rawVal ?? '').trim();
+    if (!s || s === '-') return false;
+    const expIso = s.slice(0, 10);
+    const validMs = /^\d{4}-\d{2}-\d{2}$/.test(expIso)
+      ? Date.parse(`${expIso}T23:59:59`)
+      : Date.parse(s);
+    return !Number.isNaN(validMs) && validMs < nowMs;
+  };
+
+  const enrollExpired = Boolean(
+    userObj &&
+      isDateStringExpired(
+        userObj.enrollmentValidUntil ??
+          (userObj as Record<string, unknown>).EnrollmentValidUntil ??
+          userObj.BatchValidUntil ??
+          '',
+      ),
+  );
+
+  const userPaidBatches = enrollExpired
+    ? []
+    : normalizeBatchList(
+        input.userAssignedBatches !== undefined
+          ? input.userAssignedBatches
+          : (userObj?.batch ?? userObj?.Batch ?? ''),
+      ).filter((b) => !GENERIC_FREE_OR_ALL_BATCH_TOKENS.has(b.toLowerCase()));
+
+  const memberActive =
+    roleStr === 'member' &&
+    Boolean(userObj) &&
+    !isDateStringExpired(
+      userObj?.membershipValidUntil ??
+        (userObj as Record<string, unknown> | null)?.MembershipValidUntil ??
+        userObj?.validUntil ??
+        userObj?.ValidUntil ??
+        userObj?.BatchValidUntil ??
+        '',
+    );
+
   const rawTarget =
     input.materialTargetBatch ??
     input.material?.TargetBatch ??
@@ -960,20 +1030,19 @@ export function evaluateTestReattemptPermission(
     (b) => !GENERIC_FREE_OR_ALL_BATCH_TOKENS.has(b.toLowerCase()),
   );
 
-  // Uploaded for ALL / Public / RP-Trail: 1 attempt only — no reattempts
+  // Uploaded for Free Batch (RP-Trail) or All Batches (ALL):
+  // - Unlocked for reattempt if the user holds an active paid batch or active Member plan where this section is opened.
+  // - 1 attempt only for pure Free-Tier users (RP-Trail only, no active paid batch or Member plan).
   if (specificPaidBatches.length === 0) {
+    if (userPaidBatches.length > 0 || memberActive) {
+      return { allowed: true, reason: '' };
+    }
     return {
       allowed: false,
       reason:
-        'Only 1 attempt is allowed on Free Tier / All-Batch tests. Enroll in a dedicated paid batch whose batch includes a test to unlock unlimited reattempts.',
+        'Only 1 attempt is allowed on Free Tier. Enroll in a batch or Member plan that unlocks this section to get unlimited reattempts across your batch, Free Batch (RP-Trail), and All-Batch tests.',
     };
   }
-
-  const userPaidBatches = normalizeBatchList(
-    input.userAssignedBatches !== undefined
-      ? input.userAssignedBatches
-      : (userObj?.batch ?? userObj?.Batch ?? ''),
-  ).filter((b) => !GENERIC_FREE_OR_ALL_BATCH_TOKENS.has(b.toLowerCase()));
 
   const userPaidSet = new Set(userPaidBatches.map((b) => b.toLowerCase()));
   const directlyContainedInBoughtBatch = specificPaidBatches.some((tb) => userPaidSet.has(tb.toLowerCase()));
@@ -982,25 +1051,8 @@ export function evaluateTestReattemptPermission(
   }
 
   // Active paid Member pass whose scope/included batches cover at least one of specificPaidBatches
-  if (roleStr === 'member' && userObj) {
-    const nowMs = typeof input.nowMs === 'number' ? input.nowMs : Date.now();
-    const validTillRaw = String(
-      userObj.membershipValidUntil ??
-        userObj.validUntil ??
-        userObj.ValidUntil ??
-        userObj.BatchValidUntil ??
-        '',
-    ).trim();
-    let memberActive = true;
-    if (validTillRaw && validTillRaw !== '-') {
-      const validMs = Date.parse(validTillRaw);
-      if (!Number.isNaN(validMs) && validMs < nowMs) {
-        memberActive = false;
-      }
-    }
-    if (memberActive && isMemberAllowedForMaterialBatch(userObj, specificPaidBatches, input.batchCreatedAtMap || undefined)) {
-      return { allowed: true, reason: '' };
-    }
+  if (memberActive && userObj && isMemberAllowedForMaterialBatch(userObj, specificPaidBatches, input.batchCreatedAtMap || undefined, nowMs)) {
+    return { allowed: true, reason: '' };
   }
 
   return {

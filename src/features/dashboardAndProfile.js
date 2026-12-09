@@ -683,9 +683,9 @@ export function computeUserPracticeStreakAndStats() {
 
       return {
         currentStreak: Math.max(currentStreak, myHistory.length > 0 ? 1 : 0),
-        bestStreak: Math.max(bestStreak, currentStreak, 1),
+        bestStreak: Math.max(bestStreak, currentStreak, myHistory.length > 0 ? 1 : 0),
         peakWpm: Math.round(peakWpm * 10) / 10,
-        bestAccuracy: Math.round((bestAccuracy || 96.5) * 10) / 10,
+        bestAccuracy: Math.round((bestAccuracy || 0) * 10) / 10,
         bestExamName,
         totalTests: myHistory.length
       };

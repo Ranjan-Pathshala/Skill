@@ -2187,51 +2187,14 @@ window.launchWeakOutlinesCustomDrill = function() {
 
 export const STUDY_PLANNER_STORAGE_KEY = 'rp_skill_weekly_study_planner_v1';
 
-export const STUDY_PLAN_TEMPLATES = {
-        ssc_80: {
-            label: 'SSC 80 WPM Track',
-            tasks: [
-                { id: 't1', icon: 'fa-headphones-alt', color: 'indigo', title: '2x Audio Dictations @ 80 WPM (KC / Editorial)', actionView: 'audio' },
-                { id: 't2', icon: 'fa-pen-fancy', color: 'purple', title: '1x Pitman Shorthand Exercise + Outline Drill', actionView: 'pitman' },
-                { id: 't3', icon: 'fa-keyboard', color: 'emerald', title: '15 Mins Weak-Key & Personal Mistake Vault Drill', actionView: 'learningtyping' },
-                { id: 't4', icon: 'fa-laptop-code', color: 'amber', title: '1x CBT Mock Sectional (English / Reasoning / GK)', actionView: 'cbttest' }
-            ]
-        },
-        ssc_100: {
-            label: 'SSC Grade C 100 WPM',
-            tasks: [
-                { id: 't1', icon: 'fa-headphones-alt', color: 'indigo', title: '2x Progressive Pyramid Dictations (90 → 110 WPM)', actionView: 'audio' },
-                { id: 't2', icon: 'fa-book-open', color: 'rose', title: '2-Min Mandatory Read-Back + Full 40-Min Transcription', actionView: 'audio' },
-                { id: 't3', icon: 'fa-vault', color: 'purple', title: 'Master 10 Words in Personal Weak Outlines Vault', actionView: 'weak-vault' },
-                { id: 't4', icon: 'fa-laptop-code', color: 'amber', title: '1x CBT Full Mock + 15-Q Mistake Mini-Quiz', actionView: 'cbttest' }
-            ]
-        },
-        highcourt_100: {
-            label: 'High Court 100-110 WPM',
-            tasks: [
-                { id: 't1', icon: 'fa-gavel', color: 'indigo', title: '2x High Court Legal Dictations @ 100-110 WPM', actionView: 'audio' },
-                { id: 't2', icon: 'fa-spell-check', color: 'emerald', title: 'Pre-Dictation Legal Glossary & Latin Phrases Drill', actionView: 'pitman' },
-                { id: 't3', icon: 'fa-keyboard', color: 'sky', title: 'High-Accuracy Legal Formatting Typing Test (50 WPM)', actionView: 'typingtest' },
-                { id: 't4', icon: 'fa-microphone-alt', color: 'rose', title: '1x Voice-to-Text Shorthand Notebook Self-Check', actionView: 'audio' }
-            ]
-        },
-        typing_35: {
-            label: 'SSC Typing 35 WPM',
-            tasks: [
-                { id: 't1', icon: 'fa-keyboard', color: 'indigo', title: '2x 15-Minute SSC CGL/CHSL Typing Tests @ 35+ WPM', actionView: 'typingtest' },
-                { id: 't2', icon: 'fa-ghost', color: 'purple', title: 'Touch-Typing Studio with Ghost Pacer @ 40 WPM', actionView: 'learningtyping' },
-                { id: 't3', icon: 'fa-flag-checkered', color: 'emerald', title: '1x Head-to-Head Batchmate Ghost Race Challenge', actionView: 'dashboard' },
-                { id: 't4', icon: 'fa-laptop-code', color: 'amber', title: '1x Computer Knowledge & English CBT Quiz', actionView: 'cbttest' }
-            ]
-        }
-    };
+export const STUDY_PLAN_TEMPLATES = {};
 
 export function getStudyPlannerState() {
         try {
             const scopedKey = getScopedUserKey(STUDY_PLANNER_STORAGE_KEY);
             if (!scopedKey) {
                 return {
-                    track: 'ssc_80',
+                    track: 'custom',
                     presetLoaded: false,
                     selectedDayIdx: new Date().getDay(),
                     customTasksByDay: {},
@@ -2249,7 +2212,7 @@ export function getStudyPlannerState() {
             }
         } catch (e) {}
         return {
-            track: 'ssc_80',
+            track: 'custom',
             presetLoaded: false,
             selectedDayIdx: new Date().getDay(),
             customTasksByDay: {},
@@ -2274,27 +2237,6 @@ export function saveStudyPlannerState(st) {
             syncUserCloudStateToBackend({ weeklyStudyPlanner: stamped }, true);
         }
     }
-
-window.updateWeeklyStudyPlannerTrack = function(trackKey) {
-        const st = getStudyPlannerState();
-        st.track = STUDY_PLAN_TEMPLATES[trackKey] ? trackKey : 'ssc_80';
-        st.presetLoaded = true;
-        saveStudyPlannerState(st);
-        window.renderWeeklyStudyPlanner();
-        if (typeof showToast === 'function') showToast(`7-Day Study Plan set to ${STUDY_PLAN_TEMPLATES[st.track].label}.`);
-    };
-
-window.applyWeeklyStudyPlannerPreset = function() {
-        const selectEl = document.getElementById('study-planner-track-select');
-        const st = getStudyPlannerState();
-        if (selectEl && STUDY_PLAN_TEMPLATES[selectEl.value]) {
-            st.track = selectEl.value;
-        }
-        st.presetLoaded = true;
-        saveStudyPlannerState(st);
-        window.renderWeeklyStudyPlanner();
-        if (typeof showToast === 'function') showToast(`✅ 7-Day Plan set: ${(STUDY_PLAN_TEMPLATES[st.track] || STUDY_PLAN_TEMPLATES.ssc_80).label}`);
-    };
 
 window.addCustomStudyPlannerTask = function() {
         const inp = document.getElementById('study-planner-new-task-input');
@@ -2363,25 +2305,18 @@ window.renderWeeklyStudyPlanner = function() {
         const daysBar = document.getElementById('weekly-study-planner-days-bar');
         const listEl = document.getElementById('weekly-study-planner-checklist');
         const badgeEl = document.getElementById('study-planner-benchmark-badge');
-        const selectEl = document.getElementById('study-planner-track-select');
         const summaryEl = document.getElementById('weekly-study-planner-active-summary');
         if (!daysBar || !listEl) return;
 
         const st = getStudyPlannerState();
-        const tpl = STUDY_PLAN_TEMPLATES[st.track] || STUDY_PLAN_TEMPLATES.ssc_80;
         const customTotal = Object.values(st.customTasksByDay || {}).reduce((acc, arr) => acc + (Array.isArray(arr) ? arr.length : 0), 0);
-        const hasAnyPlan = Boolean(st.presetLoaded || customTotal > 0);
+        const hasAnyPlan = customTotal > 0;
         if (badgeEl) {
-            badgeEl.textContent = st.presetLoaded
-                ? `Active Plan: ${tpl.label}`
-                : (customTotal > 0 ? `Active Custom Plan (${customTotal} Tasks)` : 'No Plan Set Yet');
+            badgeEl.textContent = customTotal > 0 ? `Custom Plan (${customTotal} Tasks)` : 'Custom Plan';
         }
-        if (selectEl && selectEl.value !== st.track) selectEl.value = st.track;
 
         const getTasksForDay = (idx) => {
-            const base = st.presetLoaded ? tpl.tasks : [];
-            const custom = Array.isArray(st.customTasksByDay && st.customTasksByDay[String(idx)]) ? st.customTasksByDay[String(idx)] : [];
-            return [...base, ...custom];
+            return Array.isArray(st.customTasksByDay && st.customTasksByDay[String(idx)]) ? st.customTasksByDay[String(idx)] : [];
         };
 
         const dayNames = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
@@ -2428,7 +2363,7 @@ window.renderWeeklyStudyPlanner = function() {
                     <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
                         <i class="fa-solid fa-circle-check" style="color:#059669; font-size:14px;"></i>
                         <strong style="color:var(--secondary);">Active 7-Day Plan:</strong>
-                        <span style="color:var(--primary); font-weight:800;">${safeEsc(st.presetLoaded ? tpl.label : 'Custom Study Schedule')}</span>
+                        <span style="color:var(--primary); font-weight:800;">Custom Study Schedule</span>
                     </div>
                     <div class="mono-num" style="display:flex; align-items:center; gap:10px; font-weight:800; color:var(--secondary);">
                         <span>${weeklyDoneTasks}/${weeklyTotalTasks} Done (${weeklyPct}%)</span>
@@ -2484,8 +2419,7 @@ window.renderWeeklyStudyPlanner = function() {
                 <div class="rp-saas-empty-state" style="padding:20px 16px;">
                     <div class="rp-empty-svg-badge" aria-hidden="true"><svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20"/><path d="M8 7h8"/><path d="M8 11h5"/></svg></div>
                     <div class="rp-empty-title">No study tasks planned for ${safeEsc(selectedDayMeta.fullLabel)} yet</div>
-                    <p class="rp-empty-desc">Add your own daily study item above, or activate the recommended <strong>${safeEsc(tpl.label)}</strong> 7-day plan.</p>
-                    <button type="button" class="btn btn-primary btn-sm" onclick="applyWeeklyStudyPlannerPreset()"><i class="fa-solid fa-check-double"></i> Set ${safeEsc(tpl.label)} Plan</button>
+                    <p class="rp-empty-desc">Use the box above to add your own study tasks for this day.</p>
                 </div>
             `;
             return;

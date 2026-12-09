@@ -127,9 +127,18 @@ export async function loadAdminData(silentOrForce = false) {
       saveBatchMonitorsMap(mergeBatchMonitorsMaps(getBatchMonitorsMap(), res.batchMonitorsMap));
     }
     if (res.batchMetaMap && typeof res.batchMetaMap === 'object') {
-      window.rpBatchMetaMap = { ...(window.rpBatchMetaMap || {}), ...res.batchMetaMap };
+      window.rpBatchMetaMap = { ...res.batchMetaMap };
       portalState.adminData.batchMetaMap = window.rpBatchMetaMap;
       if (portalState.globalData) portalState.globalData.batchMetaMap = window.rpBatchMetaMap;
+      if (typeof window.saveBatchValidityMap === 'function') {
+        const nextVMap = {};
+        if (res.batchValidityMap && typeof res.batchValidityMap === 'object') {
+          Object.keys(res.batchValidityMap).forEach((k) => { if (res.batchValidityMap[k]) nextVMap[k] = res.batchValidityMap[k]; });
+        } else {
+          Object.keys(res.batchMetaMap).forEach((k) => { if (res.batchMetaMap[k]?.validityDate) nextVMap[k] = res.batchMetaMap[k].validityDate; });
+        }
+        window.saveBatchValidityMap(nextVMap, false);
+      }
     }
     if (res.feeConfig && typeof res.feeConfig === 'object') {
       portalState.adminData.feeConfig = res.feeConfig;
@@ -821,7 +830,6 @@ export function renderAdminPerformanceDashboard() {
       ? getUserAssignedBatchesList(uid, u.Batch || u.batch)
       : [String(u.Batch || u.batch || 'RP-Trail')];
     userBatchLookup[uid] = bList;
-    bList.forEach(b => { if (b) batchNamesSet.add(b); });
   });
 
   // Populate Batch Filter Dropdown preserving selection
@@ -1832,6 +1840,16 @@ export function getInstituteBatchesList() {
         });
       };
 
+      const ad = portalState.adminData || {};
+      const gd = portalState.globalData || {};
+      const hasServerBatches = Array.isArray(ad.instituteBatches) || Array.isArray(gd.instituteBatches);
+
+      if (hasServerBatches) {
+        if (Array.isArray(ad.instituteBatches)) ad.instituteBatches.forEach(addBatchCandidate);
+        if (Array.isArray(gd.instituteBatches)) gd.instituteBatches.forEach(addBatchCandidate);
+        return Array.from(seenLower.values());
+      }
+
       try {
         const raw = localStorage.getItem(INSTITUTE_BATCHES_STORAGE_KEY);
         if (raw) {
@@ -1841,27 +1859,11 @@ export function getInstituteBatchesList() {
       } catch (e) {}
 
       try {
-        const ad = portalState.adminData || {};
-        const gd = portalState.globalData || {};
-        if (Array.isArray(ad.instituteBatches)) ad.instituteBatches.forEach(addBatchCandidate);
         if (Array.isArray(ad.batches)) ad.batches.forEach(addBatchCandidate);
-        if (Array.isArray(gd.instituteBatches)) gd.instituteBatches.forEach(addBatchCandidate);
         if (Array.isArray(gd.batches)) gd.batches.forEach(addBatchCandidate);
         if (ad.batchMetaMap && typeof ad.batchMetaMap === 'object') Object.keys(ad.batchMetaMap).forEach(addBatchCandidate);
         if (gd.batchMetaMap && typeof gd.batchMetaMap === 'object') Object.keys(gd.batchMetaMap).forEach(addBatchCandidate);
         if (window.rpBatchMetaMap && typeof window.rpBatchMetaMap === 'object') Object.keys(window.rpBatchMetaMap).forEach(addBatchCandidate);
-        if (ad.feeConfig && ad.feeConfig.batchPlans && typeof ad.feeConfig.batchPlans === 'object') {
-          Object.keys(ad.feeConfig.batchPlans).forEach(addBatchCandidate);
-        }
-        if (gd.feeConfig && gd.feeConfig.batchPlans && typeof gd.feeConfig.batchPlans === 'object') {
-          Object.keys(gd.feeConfig.batchPlans).forEach(addBatchCandidate);
-        }
-        if (Array.isArray(ad.users)) {
-          ad.users.forEach(u => addBatchCandidate(u && (u.Batch || u.batch)));
-        }
-        if (Array.isArray(portalState.materialsData)) {
-          portalState.materialsData.forEach(m => addBatchCandidate(m && (m.TargetBatch || m.Batch)));
-        }
       } catch (e) {}
 
       return Array.from(seenLower.values());
@@ -1876,6 +1878,8 @@ export function saveInstituteBatchesList(list, syncToServer = true) {
         if (!seenCi.has(low)) seenCi.set(low, clean);
       });
       const cleaned = Array.from(seenCi.values());
+      if (portalState.adminData) portalState.adminData.instituteBatches = cleaned;
+      if (portalState.globalData) portalState.globalData.instituteBatches = cleaned;
       try {
         localStorage.setItem(INSTITUTE_BATCHES_STORAGE_KEY, JSON.stringify(cleaned));
       } catch (e) {}
@@ -2695,7 +2699,7 @@ export function renderPrivateQueryRepliesHtml(m, activeBatch, canReply) {
       const rawMsgId = String(m.id || '');
       const safeMsgIdAttr = escapeHtml(rawMsgId);
       const safeMsgIdJs = escJsAttr(rawMsgId);
-      const safeBatchJs = escJsAttr(activeBatch || m.batchName || 'General Batch');
+      const safeBatchJs = escJsAttr(activeBatch || m.batchName || 'RP-Trail');
       const statusVal = String(m.status || 'open').toLowerCase();
       const isResolved = statusVal === 'resolved';
 
@@ -3743,7 +3747,7 @@ export function sendSingleClickPrivateAutoNudge(studentId, studentName, silentTo
 
 export function sendBulkAutoNudgeToAllPendingStudents() {
       if (!portalState.currentUser) return;
-      const activeBatch = window.currentDashboardMonitoredBatch || getInstituteBatchesList()[0] || 'General Batch';
+      const activeBatch = window.currentDashboardMonitoredBatch || getInstituteBatchesList()[0] || 'RP-Trail';
       const pendingList = Array.isArray(window.__currentBatchPendingStudents) ? window.__currentBatchPendingStudents : [];
       let nudgedCount = 0;
 
@@ -3859,7 +3863,7 @@ export function postAdminBatchDiscussionMessage() {
       const pinChk = document.getElementById('admin-batch-discussion-pin-chk');
       const msgIn = document.getElementById('admin-batch-discussion-input');
 
-      const selectedBatch = batchSel && batchSel.value ? batchSel.value : 'General Batch';
+      const selectedBatch = batchSel && batchSel.value ? batchSel.value : 'RP-Trail';
       const tagValue = tagSel && tagSel.value ? tagSel.value : 'target';
       const targetWpm = wpmIn ? wpmIn.value.trim() : '';
       const targetAcc = accIn ? accIn.value.trim() : '';
@@ -3978,7 +3982,7 @@ export function renderAdminBatchDiscussionBoard(showSyncToast = false) {
       const searchIn = document.getElementById('admin-batch-discussion-search');
       if (!feedEl) return;
 
-      const selectedBatch = batchSel && batchSel.value ? batchSel.value : 'General Batch';
+      const selectedBatch = batchSel && batchSel.value ? batchSel.value : 'RP-Trail';
       const activeCat = window._activeAdminBatchDiscussionCategory || 'ALL';
       const query = searchIn ? searchIn.value.toLowerCase().trim() : '';
 
@@ -4053,7 +4057,7 @@ export function renderAdminBatchDiscussionBoard(showSyncToast = false) {
                   <div style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-bottom: 4px;">
                     ${m.pinned && !isPriv ? `<span style="background:#d97706; color:#fff; font-size:9.5px; font-weight:900; padding:2px 7px; border-radius:6px;"><i class="fa-solid fa-thumbtack"></i> PINNED</span>` : ''}
                     <span style="font-size: 10px; font-weight: 900; padding: 2px 8px; border-radius: 6px; background: ${badge.bg}; color: ${badge.color};">${badge.label}</span>
-                    <span style="font-size: 10.5px; font-weight: 800; padding: 2px 8px; border-radius: 6px; background: var(--surface); border: 1px solid var(--border); color: var(--secondary);"><i class="fa-solid fa-users-rectangle" style="color:#0d9488;"></i> ${escapeHtml(m.batchName || 'General Batch')}</span>
+                    <span style="font-size: 10.5px; font-weight: 800; padding: 2px 8px; border-radius: 6px; background: var(--surface); border: 1px solid var(--border); color: var(--secondary);"><i class="fa-solid fa-users-rectangle" style="color:#0d9488;"></i> ${escapeHtml(m.batchName || 'RP-Trail')}</span>
                     <strong style="font-size: 12px; color: var(--secondary);">${escapeHtml(m.authorName || m.authorId || 'Instructor')}</strong>
                     <span style="font-size: 10px; font-weight: 700; color: var(--text-muted);">(${escapeHtml(m.authorRole || 'Instructor')})</span>
                     ${isPriv ? `<span style="font-size: 10.5px; font-weight: 800; color: #6d28d9;"><i class="fa-solid fa-arrow-right"></i> To Monitor: ${escapeHtml(m.recipientMonitorName || 'Batch Monitor')}</span>` : ''}
@@ -4335,7 +4339,7 @@ export function deleteInstituteBatch(batchName, skipConfirm = false) {
         return;
       }
       const list = getInstituteBatchesList().filter(b => b !== batchName);
-      saveInstituteBatchesList(list);
+      saveInstituteBatchesList(list, false);
       const map = getUserBatchAssignmentsMap();
       Object.keys(map).forEach(uid => {
         const curList = parseBatchListValue(map[uid]).filter(b => b !== batchName);
@@ -4347,17 +4351,29 @@ export function deleteInstituteBatch(batchName, skipConfirm = false) {
         monMap[batchName] = [];
         saveBatchMonitorsMap(monMap);
       }
+      let nextVMap = {};
       if (typeof window.getBatchValidityMap === 'function' && typeof window.saveBatchValidityMap === 'function') {
         const vMap = { ...window.getBatchValidityMap() };
         delete vMap[batchName];
-        window.saveBatchValidityMap(vMap);
+        window.saveBatchValidityMap(vMap, false);
+        nextVMap = vMap;
       }
       if (window.rpBatchMetaMap && typeof window.rpBatchMetaMap === 'object') {
         delete window.rpBatchMetaMap[batchName];
       }
       if (portalState.adminData?.batchMetaMap) delete portalState.adminData.batchMetaMap[batchName];
       if (portalState.globalData?.batchMetaMap) delete portalState.globalData.batchMetaMap[batchName];
+      if (portalState.adminData?.feeConfig?.batchPlans) delete portalState.adminData.feeConfig.batchPlans[batchName];
+      if (portalState.globalData?.feeConfig?.batchPlans) delete portalState.globalData.feeConfig.batchPlans[batchName];
+      if (portalState.adminData?.feeConfig?.batchFees) delete portalState.adminData.feeConfig.batchFees[batchName];
+      if (portalState.globalData?.feeConfig?.batchFees) delete portalState.globalData.feeConfig.batchFees[batchName];
+      if (typeof apiCall === 'function') {
+        apiCall('saveInstituteBatches', { batches: list, batchValidityMap: nextVMap }, true);
+      }
       populateAllBatchSelectDropdowns();
+      if (typeof window.renderAdminFeeBuildersOnly === 'function') {
+        try { window.renderAdminFeeBuildersOnly(); } catch (_e) {}
+      }
       renderAdminUsers();
       showToast(`🗑️ Removed Batch "${batchName}".`);
     }
@@ -4465,7 +4481,7 @@ export async function toggleInstituteBatchEnrollment(batchName) {
         });
         if (res && res.success) {
           if (res.batchMetaMap && typeof res.batchMetaMap === 'object') {
-            window.rpBatchMetaMap = { ...(window.rpBatchMetaMap || {}), ...res.batchMetaMap };
+            window.rpBatchMetaMap = { ...res.batchMetaMap };
             if (portalState.adminData) portalState.adminData.batchMetaMap = window.rpBatchMetaMap;
             if (portalState.globalData) portalState.globalData.batchMetaMap = window.rpBatchMetaMap;
           }
@@ -4632,7 +4648,7 @@ export async function confirmRenameInstituteBatch() {
         if (isNameChanged) delete nextVMap[oldName];
         if (newValidity) nextVMap[newName] = newValidity;
         else delete nextVMap[newName];
-        window.saveBatchValidityMap(nextVMap);
+        window.saveBatchValidityMap(nextVMap, false);
       }
       _applyLocalBatchEnrollmentStatus(newName, newEnrollmentStatus, isNameChanged ? oldName : '', effectiveCloseDate);
 
@@ -4656,9 +4672,15 @@ export async function confirmRenameInstituteBatch() {
         });
         if (res && res.success) {
           if (res.batchMetaMap && typeof res.batchMetaMap === 'object') {
-            window.rpBatchMetaMap = { ...(window.rpBatchMetaMap || {}), ...res.batchMetaMap };
+            window.rpBatchMetaMap = { ...res.batchMetaMap };
             if (portalState.adminData) portalState.adminData.batchMetaMap = window.rpBatchMetaMap;
             if (portalState.globalData) portalState.globalData.batchMetaMap = window.rpBatchMetaMap;
+          }
+          if (res.batchValidityMap && typeof res.batchValidityMap === 'object' && typeof window.saveBatchValidityMap === 'function') {
+            window.saveBatchValidityMap(res.batchValidityMap, false);
+          }
+          if (typeof window.renderBuyPlansCatalog === 'function' && document.getElementById('buy-plans-catalog-mount')) {
+            try { window.renderBuyPlansCatalog('buy-plans-catalog-mount', false); } catch (_e) {}
           }
           showToast(res.message || `✅ Batch "${newName}" updated and synced to cloud.`);
           if (typeof loadAdminData === 'function') loadAdminData();
@@ -10377,11 +10399,7 @@ function _parseAndValidateBulkCsvRows(rawCsvText) {
   }
 
 window.downloadBulkStudentSampleCsv = function() {
-    const sample = [
-      'Full Name,Email,Mobile,BatchName,Branch,Password',
-      'Amit Kumar,amit.kumar@example.com,9876543210,SSC Steno 2026,Main Campus,',
-      'Priya Singh,priya.singh@example.com,9876501234,General Batch,Main Campus,Pass@123'
-    ].join('\n');
+    const sample = 'Full Name,Email,Mobile,BatchName,Branch,Password\n';
     const blob = new Blob([sample], { type: 'text/csv;charset=utf-8;' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
@@ -11279,10 +11297,10 @@ window.getBatchValidityMap = function () {
     }
   };
 
-window.saveBatchValidityMap = function (mapObj) {
+window.saveBatchValidityMap = function (mapObj, syncToServer = true) {
     const clean = (mapObj && typeof mapObj === 'object') ? mapObj : {};
     try { localStorage.setItem(BATCH_VALIDITY_MAP_KEY, JSON.stringify(clean)); } catch (e) {}
-    if (typeof apiCall === 'function') {
+    if (syncToServer && typeof apiCall === 'function') {
       apiCall('saveBatchValidityMap', { batchValidityMap: clean }, true);
     }
   };
@@ -11324,7 +11342,7 @@ window.createNewInstituteBatch = function () {
 
     const vMap = window.getBatchValidityMap();
     vMap[newName] = validityDate;
-    window.saveBatchValidityMap(vMap);
+    window.saveBatchValidityMap(vMap, false);
 
     list.push(newName);
     if (typeof saveInstituteBatchesList === 'function') {
@@ -11333,7 +11351,13 @@ window.createNewInstituteBatch = function () {
     _applyLocalBatchEnrollmentStatus(newName, 'Open', '', admissionCloseDate);
     const acMap = admissionCloseDate ? { [newName]: admissionCloseDate } : {};
     if (typeof apiCall === 'function') {
-      apiCall('saveInstituteBatches', { batches: list, batchValidityMap: vMap, batchAdmissionCloseMap: acMap }, true);
+      apiCall('saveInstituteBatches', { batches: list, batchValidityMap: vMap, batchAdmissionCloseMap: acMap }, true).then((saveRes) => {
+        if (saveRes && saveRes.success && saveRes.batchMetaMap && typeof saveRes.batchMetaMap === 'object') {
+          window.rpBatchMetaMap = { ...saveRes.batchMetaMap };
+          if (portalState.adminData) portalState.adminData.batchMetaMap = window.rpBatchMetaMap;
+          if (portalState.globalData) portalState.globalData.batchMetaMap = window.rpBatchMetaMap;
+        }
+      }).catch(() => {});
     }
 
     if (nameInp) nameInp.value = '';

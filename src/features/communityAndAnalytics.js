@@ -8,7 +8,7 @@ import { portalState } from '../core/state.ts';
 import { onDomReady, onWindowLoad } from '../core/domReady.ts';
 import { escapeHtml, formatLocalDate, getLocalDateString, rpSanitizeUrl } from '../utils/formatting.ts';
 import { shouldTriggerAntiScreenshotCurtain } from '../utils/permissions.ts';
-import { getBatchGroupMessagesMap, getInstituteBatchesList, getUserAssignedBatchesList, getUserMonitorBatchesList, isUserMonitorForBatch, loadAdminData, renderAdminUsers, renderDashboardBatchMonitoringHub, saveBatchGroupMessagesMap, userHasBatchAssigned } from './adminPanel.js';
+import { getBatchGroupMessagesMap, getInstituteBatchesList, getUserAssignedBatchesList, getUserBatchAssignmentsMap, getUserMonitorBatchesList, isUserMonitorForBatch, loadAdminData, renderAdminUsers, renderDashboardBatchMonitoringHub, saveBatchGroupMessagesMap, saveUserBatchAssignmentsMap, userHasBatchAssigned } from './adminPanel.js';
 import { apiCall, showToast } from './apiAndCore.js';
 import { makeCommandDeckShowAllData, renderD3WeeklyProgressHeatmap, renderDailyPracticeGoalUI, renderDashboardUI, renderUserPerformanceChart, setupDedicatedTabsAndMoveSections, switchAdminInnerSubtab } from './dashboardAndProfile.js';
 import { getScheduledLiveTestsList } from './mediaAndDictation.js';
@@ -102,6 +102,13 @@ window.getUserEnrollmentValidityLabel = function(userObj) {
         if (!userObj) return 'Active Pass';
         const uid = String(userObj.UserID || userObj.userId || '').trim();
         const todayIso = (typeof getLocalDateString === 'function') ? getLocalDateString() : new Date().toISOString().slice(0, 10);
+        const roleLow = String(userObj.Role || userObj.role || '').toLowerCase().trim();
+        const memValid = String(userObj.MembershipValidUntil || userObj.membershipValidUntil || '').trim().slice(0, 10);
+        if (roleLow === 'member' && memValid && /^\d{4}-\d{2}-\d{2}$/.test(memValid)) {
+            return memValid < todayIso
+              ? `Expired (${memValid}) → RP-Trail`
+              : `Member Valid till ${memValid}`;
+        }
         const batchLower = String(userObj.Batch || userObj.batch || '').toLowerCase();
         if (userObj.AutoSwitchedToFreeTier || batchLower === 'free tier' || batchLower === 'rp-trail') {
             return userObj.EnrollmentValidUntil ? `Expired (${userObj.EnrollmentValidUntil}) → RP-Trail` : 'RP-Trail (Free Batch)';
@@ -134,7 +141,9 @@ window.populateAdminValidityTargetDropdown = function() {
         if (!sel) return;
         const prevVal = sel.value || 'ALL_STUDENTS';
         const batches = typeof getInstituteBatchesList === 'function' ? getInstituteBatchesList() : [];
-        const users = (window.adminData && Array.isArray(window.adminData.users)) ? window.adminData.users : [];
+        const users = (portalState.adminData && Array.isArray(portalState.adminData.users))
+          ? portalState.adminData.users
+          : ((window.adminData && Array.isArray(window.adminData.users)) ? window.adminData.users : []);
         const opts = [
             { value: 'ALL_STUDENTS', label: '🌐 All Active Students', search: 'all active students everyone' }
         ];
@@ -301,41 +310,89 @@ window.syncAdminValidityDatePreview = function() {
 window.adminApplyEnrollmentValidity = async function() {
         const targetVal = document.getElementById('admin-validity-target-select')?.value || 'ALL_STUDENTS';
         const daysVal = parseInt(document.getElementById('admin-validity-days-select')?.value || '90', 10);
-        const customDate = document.getElementById('admin-validity-custom-date')?.value || getLocalDateString(new Date(Date.now() + Math.max(0, daysVal) * 86400000));
-        const autoFreeTier = document.getElementById('admin-validity-auto-freetier-chk') ? document.getElementById('admin-validity-auto-freetier-chk').checked : true;
         const todayIso = getLocalDateString();
-        const isExpiredNow = daysVal === 0 || (customDate && customDate < todayIso);
-        const label = isExpiredNow ? `Expired (${customDate}) → RP-Trail` : `Valid till ${customDate} (+${daysVal}d)`;
+        const yesterdayIso = getLocalDateString(new Date(Date.now() - 86400000));
+        const rawCustomDate = String(document.getElementById('admin-validity-custom-date')?.value || '').trim();
+        const customDate = (daysVal === 0 && (!rawCustomDate || rawCustomDate >= todayIso))
+          ? yesterdayIso
+          : (rawCustomDate || getLocalDateString(new Date(Date.now() + Math.max(0, daysVal) * 86400000)));
+        const autoFreeTier = document.getElementById('admin-validity-auto-freetier-chk') ? document.getElementById('admin-validity-auto-freetier-chk').checked : true;
+        const isExpiredNow = daysVal === 0 || Boolean(customDate && customDate < todayIso);
+        const label = isExpiredNow ? `Expired (${customDate}) → RP-Trail` : `Valid till ${customDate}`;
 
         try {
             const map = JSON.parse(localStorage.getItem('rp_admin_user_validity_map_v1') || '{}');
-            const users = (window.adminData && Array.isArray(window.adminData.users)) ? window.adminData.users : [];
+            const batchMap = typeof getUserBatchAssignmentsMap === 'function' ? { ...getUserBatchAssignmentsMap() } : {};
+            let batchMapChanged = false;
+            const users = (portalState.adminData && Array.isArray(portalState.adminData.users))
+              ? portalState.adminData.users
+              : ((window.adminData && Array.isArray(window.adminData.users)) ? window.adminData.users : []);
             users.forEach(u => {
                 const uid = String(u.UserID || u.userId || '');
                 if (!uid) return;
+                const uRoleLow = String(u.Role || u.role || '').toLowerCase();
+                if (uRoleLow === 'admin' || uRoleLow === 'superadmin') return;
                 const matched = (targetVal === 'ALL_STUDENTS')
-                  || (targetVal.startsWith('BATCH::') && typeof userHasBatchAssigned === 'function' && userHasBatchAssigned(uid, targetVal.slice(7), u.Batch || u.batch))
+                  || (targetVal.startsWith('BATCH::') && typeof userHasBatchAssigned === 'function' && userHasBatchAssigned(uid, targetVal.slice(7), u.Batch || u.batch || u.PreviousBatch || u.previousBatch))
                   || (targetVal === 'USER::' + uid);
                 if (matched) {
                     map[uid] = label;
                     u.EnrollmentValidUntil = customDate;
-                    if (isExpiredNow && autoFreeTier && !['admin', 'superadmin'].includes(String(u.Role || '').toLowerCase())) {
+                    u.enrollmentValidUntil = customDate;
+                    if (uRoleLow === 'member') {
+                        u.MembershipValidUntil = customDate;
+                        u.membershipValidUntil = customDate;
+                        u.IsMemberAllAccess = !isExpiredNow && String(u.MemberAccessScope || u.memberAccessScope || 'ALL_PAST_CURRENT_UPCOMING').toUpperCase() === 'ALL_PAST_CURRENT_UPCOMING';
+                        u.isMemberAllAccess = u.IsMemberAllAccess;
+                    }
+                    if (isExpiredNow && autoFreeTier) {
+                        const curB = String(u.Batch || u.batch || '').trim();
+                        if (curB && curB.toLowerCase() !== 'rp-trail') {
+                            u.PreviousBatch = curB;
+                            u.previousBatch = curB;
+                        }
                         u.Batch = 'RP-Trail';
                         u.batch = 'RP-Trail';
                         u.AutoSwitchedToFreeTier = true;
+                        u.autoSwitchedToFreeTier = true;
+                        batchMap[uid] = ['RP-Trail'];
+                        batchMapChanged = true;
                     } else if (!isExpiredNow) {
+                        const prevB = String(u.PreviousBatch || u.previousBatch || '').trim();
+                        if (u.AutoSwitchedToFreeTier && prevB && String(u.Batch || u.batch || '').toLowerCase() === 'rp-trail') {
+                            const restoredArr = Array.from(new Set(['RP-Trail', ...prevB.split(',').map(x => x.trim()).filter(Boolean)]));
+                            u.Batch = restoredArr.join(', ');
+                            u.batch = u.Batch;
+                            batchMap[uid] = restoredArr;
+                            batchMapChanged = true;
+                        }
                         u.AutoSwitchedToFreeTier = false;
+                        u.autoSwitchedToFreeTier = false;
+                    }
+                    if (portalState.currentUser && String(portalState.currentUser.userId || portalState.currentUser.UserID) === uid) {
+                        portalState.currentUser.enrollmentValidUntil = customDate;
+                        portalState.currentUser.EnrollmentValidUntil = customDate;
+                        portalState.currentUser.batch = u.Batch;
+                        portalState.currentUser.Batch = u.Batch;
+                        portalState.currentUser.autoSwitchedToFreeTier = Boolean(u.AutoSwitchedToFreeTier);
+                        if (uRoleLow === 'member') {
+                            portalState.currentUser.membershipValidUntil = customDate;
+                            portalState.currentUser.MembershipValidUntil = customDate;
+                        }
                     }
                 }
             });
+            if (batchMapChanged && typeof saveUserBatchAssignmentsMap === 'function') {
+                saveUserBatchAssignmentsMap(batchMap);
+            }
             localStorage.setItem('rp_admin_user_validity_map_v1', JSON.stringify(map));
-            localStorage.setItem(SUBSCRIPTION_EXPIRY_KEY, JSON.stringify({ daysLeft: Math.max(0, daysVal), validUntil: customDate, renewedAt: Date.now() }));
+            localStorage.setItem(SUBSCRIPTION_EXPIRY_KEY, JSON.stringify({ daysLeft: isExpiredNow ? 0 : Math.max(0, daysVal), validUntil: customDate, renewedAt: Date.now() }));
         } catch (e) {}
 
         const noteEl = document.getElementById('admin-validity-status-note');
         if (noteEl) noteEl.textContent = `⏳ Syncing Enrollment Validity (${label}) to server...`;
         if (typeof renderAdminUsers === 'function') renderAdminUsers();
-        window.checkAndRenderSubscriptionExpiryAutomation(Math.max(0, daysVal));
+        window.checkAndRenderSubscriptionExpiryAutomation(isExpiredNow ? 0 : Math.max(0, daysVal));
 
         const resetCustomDateField = () => {
             const dInp = document.getElementById('admin-validity-custom-date');
@@ -346,7 +403,7 @@ window.adminApplyEnrollmentValidity = async function() {
             if (typeof apiCall === 'function') {
                 const res = await apiCall('applyEnrollmentValidity', {
                     target: targetVal,
-                    days: daysVal,
+                    days: isExpiredNow ? 0 : daysVal,
                     validUntil: customDate,
                     autoFreeTier: autoFreeTier
                 });
@@ -4864,6 +4921,17 @@ export function getCurrentUserBatchValidityStatus(cuArg) {
 
     const enrollCandidate = cu.enrollmentValidUntil || cu.EnrollmentValidUntil || cu.BatchValidUntil || (cu.preferences && (cu.preferences.enrollmentValidUntil || cu.preferences.validityUntil)) || '';
     const enrollChk = checkDateExpired(enrollCandidate);
+
+    if (roleLow === 'member') {
+      const memChk = checkDateExpired(cu.membershipValidUntil || cu.MembershipValidUntil || (cu.preferences && cu.preferences.membershipValidUntil) || '');
+      if (memChk.iso && !memChk.expired) {
+        return { expired: false, validUntil: memChk.iso };
+      }
+      if (memChk.expired && (!enrollChk.iso || enrollChk.expired)) {
+        return { expired: true, validUntil: memChk.iso };
+      }
+    }
+
     if (enrollChk.expired) return { expired: true, validUntil: enrollChk.iso };
 
     if (cu.autoSwitchedToFreeTier || cu.AutoSwitchedToFreeTier) {
@@ -4882,10 +4950,6 @@ export function getCurrentUserBatchValidityStatus(cuArg) {
       } catch (e) {}
     }
 
-    if (roleLow === 'member') {
-      const memChk = checkDateExpired(cu.membershipValidUntil || cu.MembershipValidUntil || '');
-      if (memChk.expired) return { expired: true, validUntil: memChk.iso };
-    }
     return { expired: false, validUntil: enrollChk.iso || '' };
   }
 
@@ -5053,7 +5117,6 @@ export function computeLocalBatchLeaderboard(targetBatch, daysWindow) {
         ? userBatchMap[uidKey]
         : String(r.Batch || r.batch || 'RP-Trail').split(/[,;|]/).map(normBatch).filter(Boolean);
       if (userBatches.length === 0) userBatches = ['RP-Trail'];
-      userBatches.forEach((b) => batchesSet.add(b));
 
       if (targetBatch && targetBatch !== 'ALL') {
         const match = userBatches.some((b) => b.toLowerCase() === targetBatch.toLowerCase());
@@ -5304,7 +5367,7 @@ window.renderBatchLeaderboardTab = async function (forceServerFetch = false) {
       const prevVal = batchSel.value || (isAdminOrSuper ? 'MY_BATCH' : effectiveBatch);
       if (isAdminOrSuper) {
         const instituteBatches = typeof getInstituteBatchesList === 'function' ? (getInstituteBatchesList() || []) : [];
-        const mergedBatches = Array.from(new Set(['RP-Trail', ...instituteBatches, ...cachedLeaderboardBatches, ...myBatches].filter(Boolean))).sort();
+        const mergedBatches = Array.from(new Set(['RP-Trail', ...instituteBatches].filter(Boolean))).sort();
         const optsHtml = [
           `<option value="MY_BATCH">My Batch: ${escapeHtml(myBatch)}</option>`,
           '<option value="ALL">All Batches Combined</option>',

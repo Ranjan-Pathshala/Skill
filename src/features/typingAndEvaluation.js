@@ -568,9 +568,12 @@ export function onTypingDateSelected() {
         sortedTypingItems.forEach((item, index) => {
           const opt = document.createElement('option');
           opt.value = index;
+          const perms = checkMaterialAccessPermissions(item.AccessLevel, item);
           const passageWordsCount = countMasterPassageWords(item.ContentOrUrl);
           const passageStrokesCount = countMasterPassageStrokes(item.ContentOrUrl);
-          opt.innerText = `Master Passage: ${item.Title} (${passageWordsCount} Words • ${passageStrokesCount} Total Strokes • ${item.Difficulty || 'Medium'})`;
+          const batchSuffix = perms.targetBatch ? ` • 🎯 ${perms.targetBatch}` : ' • 🌐 ALL';
+          const lockPrefix = perms.canView ? '' : `🔒 [Locked: ${perms.requiredRoleLabel}] `;
+          opt.innerText = `${lockPrefix}Master Passage: ${item.Title} (${passageWordsCount} Words • ${passageStrokesCount} Total Strokes • ${item.Difficulty || 'Medium'}${batchSuffix})`;
           passageSelect.appendChild(opt);
         });
       }
@@ -596,6 +599,14 @@ export function onTypingPassageSelected() {
       
       if (!portalState.selectedTypingPassage) {
         showToast('Selected passage could not be loaded.');
+        return;
+      }
+
+      const passagePerms = checkMaterialAccessPermissions(portalState.selectedTypingPassage.AccessLevel, portalState.selectedTypingPassage);
+      if (!passagePerms.canView) {
+        showToast(`Access Denied: Restricted to ${passagePerms.requiredRoleLabel}.`);
+        const step5El = document.getElementById('typing-step-5');
+        if (step5El) step5El.style.display = 'none';
         return;
       }
 
@@ -806,17 +817,11 @@ export function startConfiguredTypingExam() {
     return;
   }
 
-  const role = portalState.currentUser ? String(portalState.currentUser.role || 'user').toLowerCase() : 'user';
-  const accessLevel = (portalState.selectedTypingPassage.AccessLevel || 'public').toLowerCase();
-
-  if (accessLevel === 'admin' && role !== 'admin' && role !== 'superadmin') {
-    showToast('Access Denied: Restricted to Administrators.');
+  const perms = checkMaterialAccessPermissions(portalState.selectedTypingPassage.AccessLevel, portalState.selectedTypingPassage);
+  if (!perms.canView) {
+    showToast(`Access Denied: Restricted to ${perms.requiredRoleLabel}.`);
     return;
   }
-  if (accessLevel === 'member' && role !== 'member' && role !== 'admin' && role !== 'superadmin') {
-    showToast('Access Denied: Restricted to Members only.');
-    return;
-  } 
 
   const subtabName = portalState.selectedTypingExam || portalState.selectedTypingPassage.Subtab || portalState.selectedTypingPassage.subtab || 'General';
   let rules = getActiveEvaluationRules(subtabName, 'typingtest');
@@ -1078,8 +1083,15 @@ export function startTypingExam(item, overrideRuleKey = '', overrideRuleObj = nu
         if (typeof showToast === 'function') showToast('Typing passage not found.');
         return;
       }
-      if (!window.activeScheduledLiveTestObj && !canUserStartOrReattemptTest({ materialId: item.ID || item.id, title: item.Title || item.title, material: item, moduleType: 'typingtest' })) {
-        return;
+      if (!window.activeScheduledLiveTestObj) {
+        const perms = checkMaterialAccessPermissions(item.AccessLevel, item);
+        if (!perms.canView) {
+          if (typeof showToast === 'function') showToast(`Access Denied: Restricted to ${perms.requiredRoleLabel}.`);
+          return;
+        }
+        if (!canUserStartOrReattemptTest({ materialId: item.ID || item.id, title: item.Title || item.title, material: item, moduleType: 'typingtest' })) {
+          return;
+        }
       }
       if (!_bypassDraftPrompt && !window.activeScheduledLiveTestObj && typeof window.promptResumeOrStartFreshDraft === 'function') {
         try {
@@ -2097,7 +2109,17 @@ export function renderWords(debounced = false) {
 export function checkMaterialAccessPermissions(accessLevelRaw, itemOrTargetBatch = null) {
     // Strictly evaluate base role ONLY — Batch Monitors receive ZERO extra material view/download rights
     const isLoggedIn = Boolean(portalState.currentUser && (portalState.currentUser.userId || portalState.currentUser.email || portalState.currentUser.role));
-    const role = isLoggedIn ? String(portalState.currentUser.role || 'user').toLowerCase().trim() : 'guest';
+    const rawRole = isLoggedIn ? String(portalState.currentUser.role || 'user').toLowerCase().trim() : 'guest';
+    const _nowLocal = new Date();
+    const todayIsoLocal = `${_nowLocal.getFullYear()}-${String(_nowLocal.getMonth() + 1).padStart(2, '0')}-${String(_nowLocal.getDate()).padStart(2, '0')}`;
+    const isDateExpired = (rawDateStr) => {
+      const s = String(rawDateStr || '').trim();
+      if (!s || s === '-') return false;
+      const iso = s.slice(0, 10);
+      return /^\d{4}-\d{2}-\d{2}$/.test(iso) ? iso < todayIsoLocal : false;
+    };
+    const isMemberExpired = rawRole === 'member' && isDateExpired(portalState.currentUser?.membershipValidUntil || portalState.currentUser?.MembershipValidUntil);
+    const role = isMemberExpired ? 'user' : rawRole;
     const access = String(accessLevelRaw || 'public').toLowerCase().trim();
 
     let rawTargetBatch = '';
@@ -2114,14 +2136,22 @@ export function checkMaterialAccessPermissions(accessLevelRaw, itemOrTargetBatch
 
     // Check if logged-in user is allotted to ANY of the material's target batches (supports multi-batch uploads & Member multi-batch scopes)
     let isInAllottedBatch = false;
+    let isFreeTrailMat = false;
     if (isBatchRestricted && isLoggedIn) {
-      const directBatches = normalizeBatchList(portalState.currentUser.batch || portalState.currentUser.Batch || '').map(b => b.toLowerCase());
-      const memberIncBatches = normalizeBatchList(portalState.currentUser.memberIncludedBatches || portalState.currentUser.MemberIncludedBatches || '').map(b => b.toLowerCase());
-      if (targetBatchesList.some(tb => directBatches.includes(tb.toLowerCase()) || memberIncBatches.includes(tb.toLowerCase()))) {
+      isFreeTrailMat = targetBatchesList.some(tb => ['rp-trail', 'free tier', 'free batch', 'free'].includes(tb.toLowerCase()));
+      const enrollExpired = isDateExpired(portalState.currentUser?.enrollmentValidUntil || portalState.currentUser?.EnrollmentValidUntil || portalState.currentUser?.BatchValidUntil);
+      const directBatches = enrollExpired
+        ? ['rp-trail']
+        : normalizeBatchList(portalState.currentUser.batch || portalState.currentUser.Batch || '').map(b => b.toLowerCase());
+      if (!directBatches.includes('rp-trail')) directBatches.push('rp-trail');
+      const memberIncBatches = (role === 'member')
+        ? normalizeBatchList(portalState.currentUser.memberIncludedBatches || portalState.currentUser.MemberIncludedBatches || '').map(b => b.toLowerCase())
+        : [];
+      if (isFreeTrailMat || targetBatchesList.some(tb => directBatches.includes(tb.toLowerCase()) || memberIncBatches.includes(tb.toLowerCase()))) {
         isInAllottedBatch = true;
       } else if (role === 'member' && isMemberAllowedForMaterialBatch(portalState.currentUser, targetBatchesList, portalState.globalData?.batchCreatedAtMap || null)) {
         isInAllottedBatch = true;
-      } else if (typeof userHasBatchAssigned === 'function' && portalState.currentUser.userId) {
+      } else if (!enrollExpired && typeof userHasBatchAssigned === 'function' && portalState.currentUser.userId) {
         try {
           isInAllottedBatch = targetBatchesList.some(tb =>
             Boolean(userHasBatchAssigned(portalState.currentUser.userId, tb, portalState.currentUser.batch || ''))
@@ -2181,10 +2211,10 @@ export function checkMaterialAccessPermissions(accessLevelRaw, itemOrTargetBatch
       };
     }
 
-    // 4. MEMBER MATERIAL: Member, Admin, Superadmin, and Allotted Batch Member can open; NO ONE can download (except Superadmin)
+    // 4. MEMBER MATERIAL: Member, Admin, Superadmin, and Allotted Paid-Batch Student can open; NO ONE can download (except Superadmin)
     if (access === 'member' || access === 'member_viewable') {
       const canView = isBatchRestricted
-        ? ((role === 'member' && isInAllottedBatch) || role === 'admin')
+        ? (((role === 'member' || !isFreeTrailMat) && isLoggedIn && isInAllottedBatch) || role === 'admin')
         : (role === 'member' || role === 'admin');
       return {
         canView,
@@ -2341,7 +2371,7 @@ export function renderMaterialsList(type, filterSubtab) {
 
 export function viewItem(type, url, title, accessLevel = 'public', targetBatch = '') {
     if (typeof isActionBlockedByUnverifiedEmail === 'function' && isActionBlockedByUnverifiedEmail('viewing study materials')) return;
-    const perms = checkMaterialAccessPermissions(accessLevel, targetBatch);
+    const perms = checkMaterialAccessPermissions(accessLevel, { Type: type, TargetBatch: targetBatch });
     if (!perms.canView) {
       showToast(`Access Denied: Restricted to ${perms.requiredRoleLabel}.`);
       return;
@@ -5594,7 +5624,7 @@ export function openTestComparison(indexOrItem, _isAsyncHydrated = false) {
       : '';
 
     const scCandidateName = portalState.currentUser ? (portalState.currentUser.name || 'Candidate') : 'Candidate';
-    const scCandidateBatch = portalState.currentUser ? (portalState.currentUser.batch || 'General Batch') : 'General Batch';
+    const scCandidateBatch = portalState.currentUser ? (portalState.currentUser.batch || 'RP-Trail') : 'RP-Trail';
     const scCompletionPct = totalWordsMaterial > 0 ? Math.min(100, Math.round((totalWordsUser / totalWordsMaterial) * 100)) : 0;
     const scTotalMistakesCount = totalWeightedMistakesVal;
     const scAccNum = Math.max(0, Math.min(100, parseFloat(accuracy) || 0));
@@ -6218,7 +6248,7 @@ export function buildOfficialEvaluatedScorecardHtml(d) {
   if (!d) return '';
   const candidateName = portalState.currentUser ? (portalState.currentUser.name || 'Candidate') : 'Registered Candidate';
   const candidateId = portalState.currentUser ? (portalState.currentUser.userId || 'RP-STD') : 'RP-STD';
-  const candidateBatch = portalState.currentUser ? (portalState.currentUser.batch || 'General Batch') : 'General Batch';
+  const candidateBatch = portalState.currentUser ? (portalState.currentUser.batch || 'RP-Trail') : 'RP-Trail';
 
   if (d.isCbtExam) {
     const revRows = Array.isArray(d.reviewItems) ? d.reviewItems.map((qItem, idx) => {
@@ -6459,7 +6489,7 @@ export async function generateDetailedScorecardPdfBase64(d) {
 
     const candidateName = portalState.currentUser ? (portalState.currentUser.name || 'Candidate') : 'Candidate';
     const candidateId = portalState.currentUser ? (portalState.currentUser.userId || 'RP-STD') : 'RP-STD';
-    const candidateBatch = portalState.currentUser ? (portalState.currentUser.batch || 'General Batch') : 'General Batch';
+    const candidateBatch = portalState.currentUser ? (portalState.currentUser.batch || 'RP-Trail') : 'RP-Trail';
 
     page.drawRectangle({ x: margin, y: y - 54, width: maxW, height: 64, color: PDFLib.rgb(0.11, 0.19, 0.48) });
     page.drawText('RP SKILL | RANJAN PATHSHALA — OFFICIAL SCORECARD', { x: margin + 14, y: y - 16, size: 13.5, font: fontBold, color: PDFLib.rgb(1, 1, 1) });

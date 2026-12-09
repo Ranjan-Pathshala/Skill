@@ -28,7 +28,7 @@
         </div>
         <div style="display: flex; gap: 10px; font-size: 12px; font-weight: 700; font-variant-numeric: tabular-nums;">
           <span style="color: #ea580c;"><i class="fa-solid fa-fire"></i> Streak: <strong id="daily-streak-current-count">0</strong>D</span>
-          <span style="color: var(--text-muted);">Best: <strong id="daily-streak-best-count" style="color: var(--secondary);">1</strong>D</span>
+          <span style="color: var(--text-muted);">Best: <strong id="daily-streak-best-count" style="color: var(--secondary);">0</strong>D</span>
         </div>
       </div>
 
@@ -100,18 +100,9 @@
             </h4>
             <span id="study-planner-benchmark-badge" style="font-size: 11px; font-weight: 700; color: var(--primary);">Custom Plan</span>
           </div>
-          <p style="margin: 2px 0 0 0; font-size: 12px; color: var(--text-muted);">Choose An Exam Track Preset Or Add Your Own Custom Daily Tasks For Week.</p>
+          <p style="margin: 2px 0 0 0; font-size: 12px; color: var(--text-muted);">Add Your Own Custom Daily Study Tasks For Each Day Of The Week.</p>
         </div>
         <div style="display: flex; gap: 6px; flex-wrap: wrap; align-items: center;">
-          <select id="study-planner-track-select" class="form-control" style="width: auto; min-width: 175px; min-height: 34px; font-size: 12px; font-weight: 700; margin: 0;" onchange="updateWeeklyStudyPlannerTrack(this.value)">
-            <option value="ssc_80">SSC 80 WPM Track</option>
-            <option value="ssc_100">SSC Grade C 100 WPM</option>
-            <option value="highcourt_100">High Court 100 - 110 WPM</option>
-            <option value="typing_35">SSC Typing 35 WPM</option>
-          </select>
-          <button type="button" class="btn btn-primary btn-sm" style="min-height: 34px; font-size: 11.5px; font-weight: 800;" onclick="applyWeeklyStudyPlannerPreset()" title="Set and activate the selected 7-day study plan">
-            <i class="fa-solid fa-check-double"></i> Set Plan
-          </button>
           <button type="button" class="btn btn-secondary btn-sm" style="min-height: 34px; font-size: 11.5px;" onclick="regenerateWeeklyStudyPlanner(false)" title="Jump to Today">
             <i class="fa-solid fa-calendar-day"></i> Today
           </button>

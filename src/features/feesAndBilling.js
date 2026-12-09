@@ -58,13 +58,6 @@ function resolveEffectivePlanModules(rawMods) {
 function renderSpecialCoursesBadgesHtml(rawMods) {
   const effectiveKeys = resolveEffectivePlanModules(rawMods);
   const effectiveList = SPECIAL_COURSE_MODULES.filter((m) => effectiveKeys.includes(m.key));
-  if (effectiveList.length >= SPECIAL_COURSE_MODULES.length) {
-    return `<div class="rp-plan-courses-block" style="margin-top:7px;">
-      <span class="rp-plan-course-summary-line is-all">
-        <i class="fa-solid fa-circle-check"></i> All ${SPECIAL_COURSE_MODULES.length} Special Courses Unlocked
-      </span>
-    </div>`;
-  }
   if (effectiveList.length === 0) {
     return `<div class="rp-plan-courses-block" style="margin-top:7px;">
       <span class="rp-plan-course-summary-line is-none">
@@ -78,10 +71,30 @@ function renderSpecialCoursesBadgesHtml(rawMods) {
   }).join('');
   return `<div class="rp-plan-courses-block" style="margin-top:7px;">
     <div style="font-size:11px; font-weight:800; color:var(--text-muted);">
-      <i class="fa-solid fa-graduation-cap" style="color:var(--primary);"></i> Included Courses (${effectiveList.length} of ${SPECIAL_COURSE_MODULES.length}):
+      <i class="fa-solid fa-graduation-cap" style="color:var(--primary);"></i> Available Courses (${effectiveList.length} of ${SPECIAL_COURSE_MODULES.length}):
     </div>
     <div class="rp-plan-courses-inline-list">${chips}</div>
   </div>`;
+}
+
+const COMPARE_REATTEMPT_SECTIONS = [
+  { key: 'cbttest', label: 'CBT' },
+  { key: 'typingtest', label: 'Typing' },
+  { key: 'pitman', label: 'Pitman' },
+  { key: 'audio', label: 'Audio' }
+];
+
+function formatPlanReattemptCompareHtml(modulesSet, scopeLabel) {
+  const set = modulesSet instanceof Set ? modulesSet : new Set(resolveEffectivePlanModules(modulesSet));
+  const unlocked = COMPARE_REATTEMPT_SECTIONS.filter((s) => set.has(s.key));
+  const locked = COMPARE_REATTEMPT_SECTIONS.filter((s) => !set.has(s.key));
+  if (unlocked.length === 0) {
+    return `<span style="color:#dc2626; font-weight:700;"><i class="fa-solid fa-lock"></i> Locked (0 Test Sections Opened)</span>`;
+  }
+  if (unlocked.length < COMPARE_REATTEMPT_SECTIONS.length) {
+    return `<span style="color:#059669; font-weight:700;"><i class="fa-solid fa-rotate"></i> Opened Only: ${escapeHtml(unlocked.map((s) => s.label).join(', '))}</span><div style="font-size:10.5px; color:var(--text-muted); margin-top:2px;">Includes ${escapeHtml(scopeLabel)} + Free Batch (RP-Trail) + All-Batch · No reattempt in locked (${escapeHtml(locked.map((s) => s.label).join(', '))})</div>`;
+  }
+  return `<span style="color:#059669; font-weight:700;"><i class="fa-solid fa-rotate"></i> Opened Sections: CBT, Typing, Pitman, Audio</span><div style="font-size:10.5px; color:var(--text-muted); margin-top:2px;">Includes ${escapeHtml(scopeLabel)} + Free Batch (RP-Trail) + All-Batch tests</div>`;
 }
 
 
@@ -120,14 +133,103 @@ export function renderFeeStatusBadgeHtml(rawStatus) {
 
 export function inferBillingCycle(rawCycle, rawName, validityDays) {
     const c = String(rawCycle || '').trim();
-    if (c) return c;
+    if (c) {
+      const cLow = c.toLowerCase();
+      if (cLow.includes('till batch') || cLow.includes('batch validity') || cLow.includes('till validity')) {
+        return 'Till Batch Validity';
+      }
+      return c;
+    }
     const nm = String(rawName || '').toLowerCase();
+    if (nm.includes('till batch') || nm.includes('batch validity') || nm.includes('till validity')) {
+      return 'Till Batch Validity';
+    }
     const d = Number(validityDays || 0) || 0;
     if (nm.includes('month') || d === 28 || d === 30 || d === 31) return 'Monthly';
     if (nm.includes('quarter') || nm.includes('3 month') || d === 90 || d === 91 || d === 92) return 'Quarterly';
     if (nm.includes('half') || nm.includes('6 month') || d === 180 || d === 182 || d === 183) return 'Half-Yearly';
     if (nm.includes('annual') || nm.includes('year') || nm.includes('12 month') || d >= 360) return 'Annual';
     return 'Custom';
+  }
+
+export function getBatchValidityYmdForFee(batchName) {
+    const target = String(batchName || '').trim().toLowerCase();
+    if (!target || target === 'rp-trail') return '';
+    const normalizeYmd = (raw) => {
+      const s = String(raw || '').trim();
+      const m = s.match(/^(\d{4}-\d{2}-\d{2})/);
+      return m ? m[1] : '';
+    };
+    const maps = [
+      typeof window !== 'undefined' ? window.rpBatchMetaMap : null,
+      portalState.adminData?.batchMetaMap,
+      portalState.globalData?.batchMetaMap
+    ];
+    for (const mp of maps) {
+      if (!mp || typeof mp !== 'object') continue;
+      for (const k of Object.keys(mp)) {
+        if (String(k || '').trim().toLowerCase() === target) {
+          const ymd = normalizeYmd(mp[k]?.validityDate);
+          if (ymd) return ymd;
+        }
+      }
+    }
+    if (typeof window !== 'undefined' && typeof window.getBatchValidityMap === 'function') {
+      try {
+        const vMap = window.getBatchValidityMap() || {};
+        for (const k of Object.keys(vMap)) {
+          if (String(k || '').trim().toLowerCase() === target) {
+            const ymd = normalizeYmd(vMap[k]);
+            if (ymd) return ymd;
+          }
+        }
+      } catch (_e) {}
+    }
+    return '';
+  }
+
+export function computeBatchValidityPlanInfo(batchName) {
+    const validityDate = getBatchValidityYmdForFee(batchName);
+    if (!validityDate) return { validityDate: '', days: 0, isExpired: false };
+    const endMs = new Date(`${validityDate}T23:59:59`).getTime();
+    if (Number.isNaN(endMs)) return { validityDate: '', days: 0, isExpired: false };
+    const diffMs = endMs - Date.now();
+    return {
+      validityDate,
+      days: Math.max(1, Math.ceil(diffMs / 86400000)),
+      isExpired: diffMs <= 0
+    };
+  }
+
+export function resolveEffectiveBatchPlanValidity(batchName, plan) {
+    const cycle = inferBillingCycle(plan?.cycle, plan?.name, plan?.validityDays);
+    const fallbackDays = Math.max(1, Number(plan?.validityDays || 90) || 90);
+    if (cycle === 'Till Batch Validity') {
+      const info = computeBatchValidityPlanInfo(batchName);
+      if (info.validityDate) {
+        return {
+          isTillBatchValidity: true,
+          cycle,
+          validityDate: info.validityDate,
+          days: info.days,
+          displayText: `Valid till ${info.validityDate} (${info.days}d)`
+        };
+      }
+      return {
+        isTillBatchValidity: true,
+        cycle,
+        validityDate: '',
+        days: fallbackDays,
+        displayText: `${fallbackDays} days validity (Batch Validity)`
+      };
+    }
+    return {
+      isTillBatchValidity: false,
+      cycle,
+      validityDate: '',
+      days: fallbackDays,
+      displayText: `${fallbackDays} days validity`
+    };
   }
 
 export function normalizeIncludedBatchesArray(raw) {
@@ -141,7 +243,8 @@ export function getAllAvailableFeeBatches(extraBatchPlansObj) {
     const fromInst = typeof getInstituteBatchesList === 'function' ? getInstituteBatchesList() : [];
     const fromAdmin = (portalState.adminData && Array.isArray(portalState.adminData.instituteBatches)) ? portalState.adminData.instituteBatches : [];
     const fromGlobal = (portalState.globalData && Array.isArray(portalState.globalData.instituteBatches)) ? portalState.globalData.instituteBatches : [];
-    const fromCfg = extraBatchPlansObj && typeof extraBatchPlansObj === 'object' ? Object.keys(extraBatchPlansObj) : [];
+    const hasServerBatches = Array.isArray(portalState.adminData?.instituteBatches) || Array.isArray(portalState.globalData?.instituteBatches);
+    const fromCfg = (!hasServerBatches && extraBatchPlansObj && typeof extraBatchPlansObj === 'object') ? Object.keys(extraBatchPlansObj) : [];
     const combined = [...fromInst, ...fromAdmin, ...fromGlobal, ...fromCfg];
     return Array.from(new Set(combined.map((b) => String(b || '').trim()).filter((b) => {
       const low = b.toLowerCase();
@@ -873,11 +976,12 @@ window.triggerOneClickPlanRenewal = async function (feeType, batchName, planName
       const plans = (cfg.batchPlans && cfg.batchPlans[batchName]) ? cfg.batchPlans[batchName] : [];
       const matched = plans.find(p => String(p.name || '').toLowerCase() === String(planName || '').toLowerCase()) || plans[0];
       if (matched) {
+        const effRenewVal = resolveEffectiveBatchPlanValidity(batchName, matched);
         setTimeout(() => {
-          window.openStudentUpiFeeCheckout('batch', batchName, matched.amount, `${batchName} — ${matched.name}`, matched.validityDays, matched.name, 'buy-plans-upi-checkout-panel', {
+          window.openStudentUpiFeeCheckout('batch', batchName, matched.amount, `${batchName} — ${matched.name}`, effRenewVal.days, matched.name, 'buy-plans-upi-checkout-panel', {
             allowInstallments: Boolean(matched.allowInstallments && matched.amount > 0),
             firstInstallmentPercent: matched.firstInstallmentPercent || 50,
-            billingCycle: matched.cycle || matched.name,
+            billingCycle: effRenewVal.cycle || matched.cycle || matched.name,
             isRenewal: true
           });
         }, 120);
@@ -997,6 +1101,7 @@ window.selectBatchPlanChip = function (batchIdx, planIdx) {
     if (!activeChip) return;
     const amt = Number(activeChip.getAttribute('data-amt') || 0);
     const days = Number(activeChip.getAttribute('data-days') || 90);
+    const validDate = activeChip.getAttribute('data-valid-date') || '';
     const planName = activeChip.getAttribute('data-plan-name') || 'Standard Plan';
     const cycle = activeChip.getAttribute('data-cycle') || planName;
     const note = activeChip.getAttribute('data-note') || '';
@@ -1012,7 +1117,9 @@ window.selectBatchPlanChip = function (batchIdx, planIdx) {
     const payBtn = card.querySelector('.rp-batch-pay-cta');
     const isZeroFreePlan = amt <= 0;
     if (priceEl) priceEl.textContent = isZeroFreePlan ? '₹0 (Free)' : ('₹' + amt.toLocaleString('en-IN'));
-    if (daysEl) daysEl.textContent = `${planName} · ${days} days validity`;
+    if (daysEl) daysEl.textContent = validDate
+      ? `${planName} · Valid till ${validDate} (${days}d)`
+      : `${planName} · ${days} days validity`;
     if (noteEl && note) noteEl.textContent = note;
     if (instBadgeEl) {
       instBadgeEl.style.display = allowInst && amt > 0 ? 'inline-flex' : 'none';
@@ -1159,7 +1266,12 @@ window.renderBuyPlansCatalog = async function (mountId = 'buy-plans-catalog-moun
     const installmentMap = computeStudentBatchInstallmentLedger(cu.userId);
 
     const roleLow = String(cu.role || '').toLowerCase();
-    const isActiveMember = roleLow === 'member' || Boolean(cu.isMemberAllAccess);
+    const _nowBanner = new Date();
+    const todayIsoBanner = `${_nowBanner.getFullYear()}-${String(_nowBanner.getMonth() + 1).padStart(2, '0')}-${String(_nowBanner.getDate()).padStart(2, '0')}`;
+    const memValidRawBanner = String(cu.membershipValidUntil || cu.MembershipValidUntil || '').trim();
+    const memValidIsoBanner = memValidRawBanner && memValidRawBanner !== '-' ? memValidRawBanner.slice(0, 10) : '';
+    const isMemberExpiredBanner = Boolean(roleLow === 'member' && memValidIsoBanner && /^\d{4}-\d{2}-\d{2}$/.test(memValidIsoBanner) && memValidIsoBanner < todayIsoBanner);
+    const isActiveMember = (roleLow === 'member' && !isMemberExpiredBanner) || (Boolean(cu.isMemberAllAccess) && !isMemberExpiredBanner);
     const memberScopeText = isActiveMember
       ? formatScopeSummary(cu.memberAccessScope, cu.memberIncludedBatches, cu.memberIncludeUpcoming)
       : '';
@@ -1181,9 +1293,11 @@ window.renderBuyPlansCatalog = async function (mountId = 'buy-plans-catalog-moun
             ${isActiveMember
               ? `<div style="font-size:13.5px; font-weight:800; color:#059669;"><i class="fa-solid fa-crown"></i> Active Member: ${escapeHtml(cu.membershipPlan || 'Member Pass')}${cu.membershipValidUntil ? ` · Valid till ${escapeHtml(cu.membershipValidUntil)}` : ''}</div>
                  <div style="font-size:12px; color:var(--text-muted); margin-top:2px;">Included Batches Scope: <strong style="color:var(--secondary);">${escapeHtml(memberScopeText)}</strong></div>`
-              : `<div style="font-size:13.5px; font-weight:800; color:var(--secondary);">Your Current Batches: <span style="color:var(--primary);">${escapeHtml(userBatches.join(', '))}</span>${cu.enrollmentValidUntil ? ` · Valid till ${escapeHtml(cu.enrollmentValidUntil)}` : ''}</div>
-                 <div style="font-size:12px; color:var(--text-muted); margin-top:2px;">Permanent Free Batch <strong>RP-Trail (₹0)</strong> always stays active alongside any paid batch or membership.${activeCouponsCount > 0 ? ` · <strong style="color:#059669;"><i class="fa-solid fa-tag"></i> ${activeCouponsCount} Promo Coupon${activeCouponsCount === 1 ? '' : 's'} Available</strong>` : ''}</div>`
-            }
+              : (isMemberExpiredBanner
+                  ? `<div style="font-size:13.5px; font-weight:800; color:#dc2626;"><i class="fa-solid fa-triangle-exclamation"></i> Member Plan Expired (${escapeHtml(cu.membershipPlan || 'Member Pass')} · ended ${escapeHtml(memValidIsoBanner)})</div>
+                     <div style="font-size:12px; color:var(--text-muted); margin-top:2px;">Renew below to restore Member access. Permanent Free Batch <strong>RP-Trail (₹0)</strong> remains active.${cu.enrollmentValidUntil ? ` Active Batch Valid till ${escapeHtml(cu.enrollmentValidUntil)}.` : ''}</div>`
+                  : `<div style="font-size:13.5px; font-weight:800; color:var(--secondary);">Your Current Batches: <span style="color:var(--primary);">${escapeHtml(userBatches.join(', '))}</span>${cu.enrollmentValidUntil ? ` · Valid till ${escapeHtml(cu.enrollmentValidUntil)}` : ''}</div>
+                     <div style="font-size:12px; color:var(--text-muted); margin-top:2px;">Permanent Free Batch <strong>RP-Trail (₹0)</strong> always stays active alongside any paid batch or membership.${activeCouponsCount > 0 ? ` · <strong style="color:#059669;"><i class="fa-solid fa-tag"></i> ${activeCouponsCount} Promo Coupon${activeCouponsCount === 1 ? '' : 's'} Available</strong>` : ''}</div>`)}
           </div>
           <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
             ${pendingRequestsCount > 0 ? `
@@ -1284,6 +1398,7 @@ window.renderBuyPlansCatalog = async function (mountId = 'buy-plans-catalog-moun
         ? cfg.batchPlans[bName]
         : [];
       const firstPlan = plans[0] || { name: 'Standard Plan', cycle: 'Custom', amount: 0, validityDays: 90, note: 'Contact Admin for pricing.', allowInstallments: false, firstInstallmentPercent: 50, allowedModules: [] };
+      const firstEffVal = resolveEffectiveBatchPlanValidity(bName, firstPlan);
       const batchAllowedMods = Array.isArray(firstPlan.allowedModules) ? firstPlan.allowedModules : [];
       const alreadyEnrolled = (typeof userHasBatchAssigned === 'function')
         ? userHasBatchAssigned(cu.userId, bName, cu.batch || cu.Batch || '')
@@ -1319,11 +1434,13 @@ window.renderBuyPlansCatalog = async function (mountId = 'buy-plans-catalog-moun
             <div style="font-size:16.5px; font-weight:900; color:var(--secondary); line-height:1.25;">${escapeHtml(bName)}</div>
             ${plans.length > 1 ? `
               <div class="rp-plan-chip-selector" style="margin-top:9px;">
-                ${plans.map((pl, pIdx) => `
-                  <button type="button" class="rp-plan-chip-btn ${pIdx === 0 ? 'is-selected' : ''}" data-plan-idx="${pIdx}" data-amt="${pl.amount}" data-days="${pl.validityDays}" data-plan-name="${escapeHtml(pl.name)}" data-cycle="${escapeHtml(pl.cycle || pl.name)}" data-note="${escapeHtml(pl.note || '')}" data-inst="${pl.allowInstallments ? '1' : '0'}" data-inst-pct="${pl.firstInstallmentPercent || 50}" onclick="window.selectBatchPlanChip(${bIdx}, ${pIdx})">
+                ${plans.map((pl, pIdx) => {
+                  const effPl = resolveEffectiveBatchPlanValidity(bName, pl);
+                  return `
+                  <button type="button" class="rp-plan-chip-btn ${pIdx === 0 ? 'is-selected' : ''}" data-plan-idx="${pIdx}" data-amt="${pl.amount}" data-days="${effPl.days}" data-valid-date="${escapeHtml(effPl.validityDate)}" data-plan-name="${escapeHtml(pl.name)}" data-cycle="${escapeHtml(pl.cycle || pl.name)}" data-note="${escapeHtml(pl.note || '')}" data-inst="${pl.allowInstallments ? '1' : '0'}" data-inst-pct="${pl.firstInstallmentPercent || 50}" onclick="window.selectBatchPlanChip(${bIdx}, ${pIdx})">
                     ${escapeHtml(pl.name)} · ${pl.amount > 0 ? '₹' + pl.amount.toLocaleString('en-IN') : '₹0'}
-                  </button>
-                `).join('')}
+                  </button>`;
+                }).join('')}
               </div>
             ` : ''}
             <div class="rp-plan-included-batches-box">
@@ -1355,7 +1472,7 @@ window.renderBuyPlansCatalog = async function (mountId = 'buy-plans-catalog-moun
           <div style="display:flex; justify-content:space-between; align-items:flex-end; gap:8px; padding-top:12px; margin-top:12px; border-top:1px dashed var(--plan-border, var(--border)); flex-wrap:wrap;">
             <div>
               <div class="mono-num rp-batch-active-price rp-plan-price-highlight">${plans.length > 0 ? (firstPlan.amount > 0 ? '₹' + firstPlan.amount.toLocaleString('en-IN') : '₹0 (Free)') : 'Contact Admin'}</div>
-              <div class="rp-batch-active-days" style="font-size:11.5px; color:var(--text-muted); font-weight:700; margin-top:2px;">${escapeHtml(firstPlan.name)} · ${firstPlan.validityDays} days validity</div>
+              <div class="rp-batch-active-days" style="font-size:11.5px; color:var(--text-muted); font-weight:700; margin-top:2px;">${escapeHtml(firstPlan.name)} · ${escapeHtml(firstEffVal.displayText)}</div>
             </div>
             <div style="display:flex; gap:6px; flex-wrap:wrap;">
               ${pendingBatchReq
@@ -1366,7 +1483,7 @@ window.renderBuyPlansCatalog = async function (mountId = 'buy-plans-catalog-moun
                   ${isEnrollmentClosed
                     ? `<button type="button" class="btn btn-secondary btn-sm rp-batch-pay-cta" data-enrollment-closed="1" disabled style="opacity:0.85; cursor:not-allowed; font-weight:800; color:#dc2626; border-color:rgba(220,38,38,0.4);"><i class="fa-solid fa-lock"></i> Enrollment Closed</button>`
                     : (plans.length > 0
-                        ? `<button type="button" class="btn btn-sm rp-plan-cta-vibrant rp-batch-pay-cta" onclick="window.openStudentUpiFeeCheckout('batch', '${safeB}', ${Math.max(0, Number(firstPlan.amount || 0))}, '${safeB} — ${safeFirstPlan}', ${firstPlan.validityDays}, '${safeFirstPlan}', 'buy-plans-upi-checkout-panel', { allowInstallments: ${firstPlan.allowInstallments && firstPlan.amount > 0 ? 'true' : 'false'}, firstInstallmentPercent: ${firstPlan.firstInstallmentPercent || 50}, billingCycle: '${safeFirstCycle}' })">${firstPlan.amount > 0 ? `<i class="fa-solid fa-indian-rupee-sign"></i> ${alreadyEnrolled ? 'Renew Plan' : 'Buy Batch'}` : `<i class="fa-solid fa-paper-plane"></i> Request Free (₹0)`}</button>`
+                        ? `<button type="button" class="btn btn-sm rp-plan-cta-vibrant rp-batch-pay-cta" onclick="window.openStudentUpiFeeCheckout('batch', '${safeB}', ${Math.max(0, Number(firstPlan.amount || 0))}, '${safeB} — ${safeFirstPlan}', ${firstEffVal.days}, '${safeFirstPlan}', 'buy-plans-upi-checkout-panel', { allowInstallments: ${firstPlan.allowInstallments && firstPlan.amount > 0 ? 'true' : 'false'}, firstInstallmentPercent: ${firstPlan.firstInstallmentPercent || 50}, billingCycle: '${safeFirstCycle}' })">${firstPlan.amount > 0 ? `<i class="fa-solid fa-indian-rupee-sign"></i> ${alreadyEnrolled ? 'Renew Plan' : 'Buy Batch'}` : `<i class="fa-solid fa-paper-plane"></i> Request Free (₹0)`}</button>`
                         : `<span style="font-size:11px; color:var(--text-muted); font-weight:700;">Not Priced Yet</span>`)}`}
             </div>
           </div>
@@ -1396,23 +1513,6 @@ window.renderBuyPlansCatalog = async function (mountId = 'buy-plans-catalog-moun
       }
     };
 
-    const allCoursesOverviewHtml = `
-      <div class="rp-courses-included-strip">
-        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
-          <strong style="font-size:13px; color:var(--secondary);"><i class="fa-solid fa-layer-group" style="color:var(--primary);"></i> All ${SPECIAL_COURSE_MODULES.length} Special Courses Available Across Portal Plans</strong>
-          <span style="font-size:11.5px; color:var(--text-muted); font-weight:600;">Each batch or member plan clearly lists which courses are unlocked below.</span>
-        </div>
-        <div class="rp-courses-included-grid">
-          ${SPECIAL_COURSE_MODULES.map((mod) => `
-            <div class="rp-course-mini-card">
-              <i class="fa-solid ${SPECIAL_COURSE_ICONS[mod.key] || 'fa-book'}" style="color:var(--primary); font-size:13px; flex-shrink:0;"></i>
-              <span style="min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${escapeHtml(mod.label)}</span>
-            </div>
-          `).join('')}
-        </div>
-      </div>
-    `;
-
     // Build side-by-side Plan Comparison Matrix across RP-Trail + Member Plans + Batch Plans
     const compareCols = [
       {
@@ -1436,6 +1536,7 @@ window.renderBuyPlansCatalog = async function (mountId = 'buy-plans-catalog-moun
         const firstOpt = opts[0];
         const batchInfo = resolvePlanIncludedBatches(mp, allBatchNames);
         const effMods = resolveEffectivePlanModules(mp.allowedModules);
+        const effModsSet = new Set(effMods);
         const pendingMemberReq = window.getPendingFeeRequestForTarget('member', 'ALL_BATCHES', mp.name);
         const fullFirstTitle = opts.length > 1 ? `${mp.name} — ${firstOpt.label}` : mp.name;
         const safeFullTitle = escapeHtml(fullFirstTitle).replace(/'/g, "\\'");
@@ -1459,18 +1560,20 @@ window.renderBuyPlansCatalog = async function (mountId = 'buy-plans-catalog-moun
           installmentsText: anyInst ? '2-Part Split Available' : 'Full Payment',
           admissionHtml: '<span style="color:#7c3aed; font-weight:700;"><i class="fa-solid fa-crown"></i> Open</span>',
           batchesText: batchInfo.displayText,
-          coursesSummaryText: effMods.length >= SPECIAL_COURSE_MODULE_KEYS.length ? 'All 7 Full Access' : `${effMods.length} of 7 Courses`,
-          reattemptHtml: '<span style="color:#059669; font-weight:700;"><i class="fa-solid fa-rotate"></i> Unlimited (Covered Batches)</span>',
-          modulesSet: new Set(effMods),
+          coursesSummaryText: `${effMods.length} of ${SPECIAL_COURSE_MODULE_KEYS.length} Courses`,
+          reattemptHtml: formatPlanReattemptCompareHtml(effModsSet, 'Covered Batches'),
+          modulesSet: effModsSet,
           actionHtml
         };
       }),
       ...allBatchNames.map((bName) => {
         const plans = (cfg.batchPlans[bName] && cfg.batchPlans[bName].length > 0) ? cfg.batchPlans[bName] : [];
         const firstPlan = plans[0] || { name: 'Standard Plan', cycle: 'Custom', amount: 0, validityDays: 90, allowInstallments: false, firstInstallmentPercent: 50, allowedModules: [] };
+        const firstEffVal = resolveEffectiveBatchPlanValidity(bName, firstPlan);
         const unionMods = plans.length > 0
           ? Array.from(new Set(plans.flatMap((p) => resolveEffectivePlanModules(p.allowedModules))))
           : resolveEffectivePlanModules(firstPlan.allowedModules);
+        const unionModsSet = new Set(unionMods);
         const alreadyEnrolled = (typeof userHasBatchAssigned === 'function')
           ? userHasBatchAssigned(cu.userId, bName, cu.batch || cu.Batch || '')
           : userBatches.some((ub) => ub.toLowerCase() === bName.toLowerCase());
@@ -1482,7 +1585,11 @@ window.renderBuyPlansCatalog = async function (mountId = 'buy-plans-catalog-moun
         const safeFirstPlan = escapeHtml(String(firstPlan.name).replace(/\\/g, '\\\\').replace(/'/g, "\\'"));
         const safeFirstCycle = escapeHtml(String(firstPlan.cycle || firstPlan.name).replace(/\\/g, '\\\\').replace(/'/g, "\\'"));
         const cyclesHtml = plans.length > 0
-          ? plans.map((pl) => `<div class="tabular-nums">${escapeHtml(pl.name)}: <strong>${pl.amount > 0 ? '₹' + pl.amount.toLocaleString('en-IN') : '₹0'}</strong> <span style="color:var(--text-muted);">(${pl.validityDays}d)</span></div>`).join('')
+          ? plans.map((pl) => {
+              const effPl = resolveEffectiveBatchPlanValidity(bName, pl);
+              const valLabel = effPl.validityDate ? `till ${effPl.validityDate} · ${effPl.days}d` : `${effPl.days}d`;
+              return `<div class="tabular-nums">${escapeHtml(pl.name)}: <strong>${pl.amount > 0 ? '₹' + pl.amount.toLocaleString('en-IN') : '₹0'}</strong> <span style="color:var(--text-muted);">(${valLabel})</span></div>`;
+            }).join('')
           : '<span style="color:var(--text-muted);">Contact Admin</span>';
         const anyInst = plans.some((p) => p.allowInstallments && p.amount > 0);
         const admissionHtml = isEnrollmentClosed
@@ -1496,20 +1603,22 @@ window.renderBuyPlansCatalog = async function (mountId = 'buy-plans-catalog-moun
         } else if (isEnrollmentClosed) {
           actionHtml = '<span style="font-size:11px; font-weight:700; color:#dc2626;"><i class="fa-solid fa-lock"></i> Closed</span>';
         } else if (plans.length > 0) {
-          actionHtml = `<button type="button" class="btn btn-primary btn-sm" style="padding:4px 10px; font-size:11px;" onclick="window.openStudentUpiFeeCheckout('batch', '${safeB}', ${Math.max(0, Number(firstPlan.amount || 0))}, '${safeB} — ${safeFirstPlan}', ${firstPlan.validityDays}, '${safeFirstPlan}', 'buy-plans-upi-checkout-panel', { allowInstallments: ${firstPlan.allowInstallments && firstPlan.amount > 0 ? 'true' : 'false'}, firstInstallmentPercent: ${firstPlan.firstInstallmentPercent || 50}, billingCycle: '${safeFirstCycle}' })">${firstPlan.amount > 0 ? (alreadyEnrolled ? 'Renew' : 'Buy Batch') : 'Request Free'}</button>`;
+          actionHtml = `<button type="button" class="btn btn-primary btn-sm" style="padding:4px 10px; font-size:11px;" onclick="window.openStudentUpiFeeCheckout('batch', '${safeB}', ${Math.max(0, Number(firstPlan.amount || 0))}, '${safeB} — ${safeFirstPlan}', ${firstEffVal.days}, '${safeFirstPlan}', 'buy-plans-upi-checkout-panel', { allowInstallments: ${firstPlan.allowInstallments && firstPlan.amount > 0 ? 'true' : 'false'}, firstInstallmentPercent: ${firstPlan.firstInstallmentPercent || 50}, billingCycle: '${safeFirstCycle}' })">${firstPlan.amount > 0 ? (alreadyEnrolled ? 'Renew' : 'Buy Batch') : 'Request Free'}</button>`;
         }
         return {
           kind: 'batch',
           title: bName,
           categoryLabel: 'Dedicated Batch',
           cyclesHtml,
-          validityText: plans.length > 0 ? `${firstPlan.validityDays}${plans.length > 1 ? '+' : ''} Days` : '-',
+          validityText: plans.length > 0
+            ? (firstEffVal.validityDate ? `Till ${firstEffVal.validityDate} (${firstEffVal.days}d)` : `${firstEffVal.days}${plans.length > 1 ? '+' : ''} Days`)
+            : '-',
           installmentsText: anyInst ? '2-Part Split Available' : 'Full Payment',
           admissionHtml,
           batchesText: `${bName} + RP-Trail (Free)`,
-          coursesSummaryText: unionMods.length >= SPECIAL_COURSE_MODULE_KEYS.length ? 'All 7 Full Access' : `${unionMods.length} of 7 Courses`,
-          reattemptHtml: `<span style="color:#059669; font-weight:700;"><i class="fa-solid fa-rotate"></i> Unlimited (${escapeHtml(bName)} Tests)</span>`,
-          modulesSet: new Set(unionMods),
+          coursesSummaryText: `${unionMods.length} of ${SPECIAL_COURSE_MODULE_KEYS.length} Courses`,
+          reattemptHtml: formatPlanReattemptCompareHtml(unionModsSet, bName),
+          modulesSet: unionModsSet,
           actionHtml
         };
       })
@@ -1521,7 +1630,7 @@ window.renderBuyPlansCatalog = async function (mountId = 'buy-plans-catalog-moun
         <div class="rp-plan-compare-head">
           <div>
             <h4 style="margin:0; font-size:15px; font-weight:800; color:var(--secondary);"><i class="fa-solid fa-table-columns" style="color:var(--primary);"></i> Compare All Plans Side-by-Side</h4>
-            <p style="margin:2px 0 0 0; font-size:12px; color:var(--text-muted);">Clear comparison of Free Tier vs. Member Tiers vs. Dedicated Batches across pricing, reattempts, and all ${SPECIAL_COURSE_MODULES.length} Special Courses.</p>
+            <p style="margin:2px 0 0 0; font-size:12px; color:var(--text-muted);">Compare Free Tier, Member Tiers, and Dedicated Batches across pricing, unlocked sections, and section-scoped test reattempts.</p>
           </div>
           <span class="tabular-nums" style="font-size:11.5px; font-weight:700; color:var(--text-muted);">${compareCols.length} Plans Compared</span>
         </div>
@@ -1560,7 +1669,7 @@ window.renderBuyPlansCatalog = async function (mountId = 'buy-plans-catalog-moun
                 ${compareCols.map((c) => `<td>${escapeHtml(c.batchesText)}</td>`).join('')}
               </tr>
               <tr>
-                <td>Test Reattempts (CBT / Typing / Pitman / Audio)</td>
+                <td>Test Reattempts (Opened Sections Only)</td>
                 ${compareCols.map((c) => `<td>${c.reattemptHtml}</td>`).join('')}
               </tr>
               <tr>
@@ -1608,7 +1717,7 @@ window.renderBuyPlansCatalog = async function (mountId = 'buy-plans-catalog-moun
               Explore All Member Tiers &amp; Batch Plans
             </h3>
             <p style="margin:4px 0 0 0; font-size:12.5px; color:rgba(255,255,255,0.88);">
-              View all ${SPECIAL_COURSE_MODULES.length} included courses, switch billing cycles, and compare every plan side-by-side below.
+              Switch billing cycles, check which courses are available in each plan, and compare plans side-by-side below.
             </p>
           </div>
           <div class="rp-merged-plans-filter-bar" role="tablist" aria-label="Filter plans">
@@ -1624,7 +1733,6 @@ window.renderBuyPlansCatalog = async function (mountId = 'buy-plans-catalog-moun
           </div>
         </div>
         <div class="rp-merged-plans-body">
-          ${allCoursesOverviewHtml}
           ${hasAnyPlans ? `
             <div class="rp-merged-plans-grid">
               ${memberCardsHtml}
@@ -2855,15 +2963,19 @@ export function readAdminFeeBuilderInputsIntoState() {
       if (!bName || !_adminFeeBuilderState.batchPlans[bName] || !_adminFeeBuilderState.batchPlans[bName][idx]) return;
       const cycleSel = String(row.querySelector('.adm-bp-cycle')?.value || 'Custom').trim();
       const nameVal = String(row.querySelector('.adm-bp-name')?.value || '').trim();
-      const daysVal = Math.max(1, Number(row.querySelector('.adm-bp-days')?.value || 90) || 90);
+      let daysVal = Math.max(1, Number(row.querySelector('.adm-bp-days')?.value || 90) || 90);
       const finalCycle = inferBillingCycle(cycleSel, nameVal, daysVal);
+      if (finalCycle === 'Till Batch Validity') {
+        const bvInfo = computeBatchValidityPlanInfo(bName);
+        if (bvInfo.validityDate) daysVal = bvInfo.days;
+      }
       const resolvedBpMods = batchModulesByName[bName] !== undefined
         ? batchModulesByName[bName]
         : (Array.isArray(_adminFeeBuilderState.batchPlans[bName][idx].allowedModules) ? _adminFeeBuilderState.batchPlans[bName][idx].allowedModules : []);
       _adminFeeBuilderState.batchPlans[bName][idx] = {
         ..._adminFeeBuilderState.batchPlans[bName][idx],
         cycle: finalCycle,
-        name: nameVal || (finalCycle === 'Custom' ? 'Standard Plan' : `${finalCycle} Plan`),
+        name: nameVal || (finalCycle === 'Till Batch Validity' ? 'Till Batch Validity' : (finalCycle === 'Custom' ? 'Standard Plan' : `${finalCycle} Plan`)),
         amount: Math.max(0, Number(row.querySelector('.adm-bp-amt')?.value || 0) || 0),
         validityDays: daysVal,
         note: String(row.querySelector('.adm-bp-note')?.value || '').trim(),
@@ -2915,10 +3027,42 @@ window.onAdminCyclePresetSelectChange = function (selectEl) {
     const presetDays = { 'Monthly': 30, 'Quarterly': 90, 'Half-Yearly': 180, 'Annual': 365 };
     const daysInput = row.querySelector('.adm-mp-opt-days, .adm-bp-days');
     const nameInput = row.querySelector('.adm-mp-opt-label, .adm-bp-name');
+    const hintEl = row.nextElementSibling && row.nextElementSibling.classList.contains('adm-bp-validity-hint')
+      ? row.nextElementSibling
+      : null;
+
+    if (cycle === 'Till Batch Validity' && row.hasAttribute('data-bp-idx')) {
+      const bIdxAttr = row.getAttribute('data-bp-batch-idx');
+      const bName = (bIdxAttr !== null ? _adminRenderedBatchKeys[Number(bIdxAttr)] : '') || row.getAttribute('data-bp-batch') || '';
+      const info = computeBatchValidityPlanInfo(bName);
+      if (daysInput && info.validityDate) {
+        daysInput.value = String(info.days);
+      }
+      if (nameInput && (!nameInput.value.trim() || /^(Monthly|Quarterly|Half-Yearly|Annual|Till Batch Validity|Standard|Option \d+|Plan \d+)(\s+Plan)?$/i.test(nameInput.value.trim()))) {
+        nameInput.value = 'Till Batch Validity';
+      }
+      if (hintEl) {
+        hintEl.style.display = 'flex';
+        hintEl.innerHTML = info.validityDate
+          ? `<i class="fa-regular fa-calendar-check" style="color:#059669;"></i> Auto-detected <strong>${escapeHtml(bName)}</strong> validity: <strong class="mono-num" style="color:#059669;">${escapeHtml(info.validityDate)}</strong> (${info.days} days remaining)`
+          : `<i class="fa-solid fa-triangle-exclamation" style="color:#d97706;"></i> No Batch Validity date set for <strong>${escapeHtml(bName)}</strong> yet — set it in <strong>Users &amp; Roles → Edit Batch</strong> or enter Days manually.`;
+      }
+      if (typeof showToast === 'function') {
+        showToast(info.validityDate
+          ? `📅 Auto-detected "${bName}" batch validity: ${info.validityDate} (${info.days} days left).`
+          : `⚠️ No Batch Validity date set for "${bName}" yet — enter Days manually or edit batch validity first.`);
+      }
+      return;
+    }
+
+    if (hintEl) {
+      hintEl.style.display = 'none';
+      hintEl.innerHTML = '';
+    }
     if (presetDays[cycle] && daysInput) {
       daysInput.value = String(presetDays[cycle]);
     }
-    if (nameInput && (!nameInput.value.trim() || /^(Monthly|Quarterly|Half-Yearly|Annual|Standard|Option \d+|Plan \d+)(\s+Plan)?$/i.test(nameInput.value.trim()))) {
+    if (nameInput && (!nameInput.value.trim() || /^(Monthly|Quarterly|Half-Yearly|Annual|Till Batch Validity|Standard|Option \d+|Plan \d+)(\s+Plan)?$/i.test(nameInput.value.trim()))) {
       nameInput.value = cycle === 'Custom' ? nameInput.value : (row.hasAttribute('data-bp-idx') ? `${cycle} Plan` : cycle);
     }
   };
@@ -3131,6 +3275,10 @@ window.addNewBatchToFeeBuilder = function () {
       return;
     }
     readAdminFeeBuilderInputsIntoState();
+    const existingList = typeof getInstituteBatchesList === 'function' ? getInstituteBatchesList() : [];
+    if (!existingList.some((b) => String(b).toLowerCase() === bName.toLowerCase()) && typeof saveInstituteBatchesList === 'function') {
+      saveInstituteBatchesList([...existingList, bName], true);
+    }
     _adminFeeBuilderState = _adminFeeBuilderState || { memberPlans: [], batchPlans: {}, coupons: [] };
     if (!Array.isArray(_adminFeeBuilderState.batchPlans[bName]) || _adminFeeBuilderState.batchPlans[bName].length === 0) {
       const ts = Date.now();
@@ -3331,12 +3479,16 @@ export function renderAdminPublishedPlansDirectory() {
         keyOrIdx: bName,
         title: bName,
         subtitle: closeStatusTxt ? `Individual Batch Plan · ${closeStatusTxt}` : 'Individual Batch Main Plan',
-        cycles: plans.map((pl) => ({
-          label: pl.name || pl.cycle || 'Standard',
-          amount: Math.max(0, Number(pl.amount || 0)),
-          days: Math.max(1, Number(pl.validityDays || 90)),
-          installments: Boolean(pl.allowInstallments && Number(pl.amount || 0) > 0)
-        })),
+        cycles: plans.map((pl) => {
+          const effPl = resolveEffectiveBatchPlanValidity(bName, pl);
+          return {
+            label: pl.name || pl.cycle || 'Standard',
+            amount: Math.max(0, Number(pl.amount || 0)),
+            days: effPl.days,
+            validTill: effPl.validityDate,
+            installments: Boolean(pl.allowInstallments && Number(pl.amount || 0) > 0)
+          };
+        }),
         includedBatchesText: `${bName} (+ RP-Trail Permanent Free)`,
         scopeLabel: `${closeStatusTxt ? `${closeStatusTxt} · ` : ''}${formatSpecialCoursesSummaryText(bpMods)}`
       });
@@ -3395,7 +3547,7 @@ export function renderAdminPublishedPlansDirectory() {
                         ${r.cycles.map((c) => `
                           <div class="rp-fee-cycle-summary-row">
                             <span style="font-weight:700; color:var(--secondary);">${escapeHtml(c.label)}${c.installments ? ' <span style="font-size:10px; color:#0369a1;">(2-Split)</span>' : ''}</span>
-                            <span class="mono-num" style="font-weight:800; color:${c.amount > 0 ? 'var(--secondary)' : '#047857'};">${c.amount > 0 ? '₹' + c.amount.toLocaleString('en-IN') : '₹0 Free'} · ${c.days}d</span>
+                            <span class="mono-num" style="font-weight:800; color:${c.amount > 0 ? 'var(--secondary)' : '#047857'};">${c.amount > 0 ? '₹' + c.amount.toLocaleString('en-IN') : '₹0 Free'} · ${c.validTill ? `till ${escapeHtml(c.validTill)} (${c.days}d)` : `${c.days}d`}</span>
                           </div>
                         `).join('')}
                       </div>
@@ -3435,9 +3587,12 @@ export function renderAdminFeeBuildersOnly() {
 
     renderAdminPublishedPlansDirectory();
 
-    const cycleOptionsHtml = (selectedCycle) => {
+    const cycleOptionsHtml = (selectedCycle, allowBatchValidity = false) => {
       const c = String(selectedCycle || 'Custom');
-      return ['Monthly', 'Quarterly', 'Half-Yearly', 'Annual', 'Custom']
+      const opts = allowBatchValidity
+        ? ['Monthly', 'Quarterly', 'Half-Yearly', 'Annual', 'Till Batch Validity', 'Custom']
+        : ['Monthly', 'Quarterly', 'Half-Yearly', 'Annual', 'Custom'];
+      return opts
         .map((opt) => `<option value="${escapeHtml(opt)}" ${c.toLowerCase() === opt.toLowerCase() ? 'selected' : ''}>${escapeHtml(opt)}</option>`)
         .join('');
     };
@@ -3615,6 +3770,7 @@ export function renderAdminFeeBuildersOnly() {
           : (Array.isArray(plans[0]?.allowedModules) ? plans[0].allowedModules.map((x) => String(x).toLowerCase()) : []);
         const admState = getBatchAdmissionStateClient(bName);
         const isClosedBatch = admState.isClosed;
+        const batchValidityInfo = computeBatchValidityPlanInfo(bName);
         bpMount.innerHTML = addCustomBatchBar + `
           <div data-batch-card-idx="${bIdx}" data-batch-card-name="${escapeHtml(bName)}" class="rp-fee-plan-editor-box is-editing-focus" style="margin-bottom:10px;">
             <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:8px;">
@@ -3622,6 +3778,7 @@ export function renderAdminFeeBuildersOnly() {
                 <strong style="font-size:13.5px; color:var(--secondary);">
                   <i class="fa-solid fa-layer-group" style="color:var(--primary);"></i> Editing Batch: ${escapeHtml(bName)}
                   <span style="font-size:11px; color:var(--text-muted); font-weight:600;">(${plans.length} billing cycle${plans.length === 1 ? '' : 's'})</span>
+                  ${batchValidityInfo.validityDate ? `<span style="margin-left:6px; font-size:10.5px; font-weight:800; color:#059669; background:rgba(16,185,129,0.12); padding:2px 7px; border-radius:6px;"><i class="fa-regular fa-calendar-check"></i> Valid till ${escapeHtml(batchValidityInfo.validityDate)} (${batchValidityInfo.days}d)</span>` : ''}
                   ${isClosedBatch
                     ? `<span style="margin-left:6px; font-size:10.5px; font-weight:800; color:#dc2626; background:rgba(220,38,38,0.12); padding:2px 7px; border-radius:6px;"><i class="fa-solid fa-lock"></i> ${admState.reason === 'date' && admState.admissionCloseDate ? `Closed after ${escapeHtml(admState.admissionCloseDate)}` : 'Enrollment Closed'}</span>`
                     : (admState.admissionCloseDate ? `<span style="margin-left:6px; font-size:10.5px; font-weight:800; color:#b45309; background:rgba(245,158,11,0.12); padding:2px 7px; border-radius:6px;"><i class="fa-regular fa-calendar-xmark"></i> Adm Closes ${escapeHtml(admState.admissionCloseDate)}</span>` : '')}
@@ -3675,14 +3832,16 @@ export function renderAdminFeeBuildersOnly() {
                 <span>1st %</span>
                 <span></span>
               </div>
-              ${plans.map((pl, idx) => `
+              ${plans.map((pl, idx) => {
+                const effPl = resolveEffectiveBatchPlanValidity(bName, pl);
+                return `
                 <div data-bp-batch="${escapeHtml(bName)}" data-bp-batch-idx="${bIdx}" data-bp-idx="${idx}" class="rp-billing-cycle-grid-row">
                   <select class="form-control adm-bp-cycle" onchange="window.onAdminCyclePresetSelectChange(this)" style="min-height:32px; margin:0; font-size:12px;">
-                    ${cycleOptionsHtml(pl.cycle || inferBillingCycle('', pl.name, pl.validityDays))}
+                    ${cycleOptionsHtml(effPl.cycle, true)}
                   </select>
                   <input type="text" class="form-control adm-bp-name" value="${escapeHtml(pl.name)}" placeholder="e.g. Monthly Plan" style="min-height:32px; margin:0; font-size:12px;">
                   <input type="number" min="0" class="form-control mono-num adm-bp-amt" value="${pl.amount}" placeholder="₹ Fee" style="min-height:32px; margin:0; font-size:12px;">
-                  <input type="number" min="1" class="form-control mono-num adm-bp-days" value="${pl.validityDays}" placeholder="Days" style="min-height:32px; margin:0; font-size:12px;">
+                  <input type="number" min="1" class="form-control mono-num adm-bp-days" value="${effPl.days}" placeholder="Days" style="min-height:32px; margin:0; font-size:12px;">
                   <input type="text" class="form-control adm-bp-note" value="${escapeHtml(pl.note || '')}" placeholder="Plan note (optional)" style="min-height:32px; margin:0; font-size:12px;">
                   <label style="display:inline-flex; align-items:center; gap:4px; font-size:11px; font-weight:700; white-space:nowrap; margin:0; cursor:pointer;" title="Allow student to split fee into 2 installments">
                     <input type="checkbox" class="adm-bp-inst" ${pl.allowInstallments ? 'checked' : ''}> Split
@@ -3690,7 +3849,14 @@ export function renderAdminFeeBuildersOnly() {
                   <input type="number" min="20" max="80" class="form-control mono-num adm-bp-inst-pct" value="${pl.firstInstallmentPercent || 50}" placeholder="1st %" title="Installment 1 percentage (20-80%)" style="min-height:32px; margin:0; font-size:11.5px;">
                   <button type="button" class="btn btn-danger btn-sm" style="padding:4px 8px; min-height:30px;" onclick="window.removeAdminBatchPlanRowByIdx(${bIdx}, ${idx})" title="Delete Cycle"><i class="fa-solid fa-trash"></i></button>
                 </div>
-              `).join('')}
+                <div class="adm-bp-validity-hint" style="display:${effPl.isTillBatchValidity ? 'flex' : 'none'}; align-items:center; gap:6px; flex-wrap:wrap; margin:-4px 0 8px 4px; font-size:11px; font-weight:600; color:var(--text-muted);">
+                  ${effPl.isTillBatchValidity
+                    ? (effPl.validityDate
+                        ? `<i class="fa-regular fa-calendar-check" style="color:#059669;"></i> Auto-detected <strong>${escapeHtml(bName)}</strong> validity: <strong class="mono-num" style="color:#059669;">${escapeHtml(effPl.validityDate)}</strong> (${effPl.days} days remaining)`
+                        : `<i class="fa-solid fa-triangle-exclamation" style="color:#d97706;"></i> No Batch Validity date set for <strong>${escapeHtml(bName)}</strong> yet — set it in <strong>Users &amp; Roles → Edit Batch</strong> or enter Days manually.`)
+                    : ''}
+                </div>`;
+              }).join('')}
             ` : `<div style="font-size:11.5px; color:var(--text-muted);">No pricing cycle attached to ${escapeHtml(bName)} yet. Click <strong>+ Monthly / Quarterly / Annual</strong> to add cycles.</div>`}
           </div>
         `;
@@ -4356,12 +4522,13 @@ window.saveAdminFeeConfiguration = async function () {
       const cleanedTiers = tiers
         .filter((t) => t && (String(t.name || '').trim() || Number(t.amount) >= 0))
         .map((t, tIdx) => {
-          const vDays = Math.max(1, Number(t.validityDays) || 90);
-          const cycle = String(t.cycle || inferBillingCycle('', t.name, vDays)).trim();
+          const effSave = resolveEffectiveBatchPlanValidity(cleanBatch, t);
+          const vDays = effSave.days;
+          const cycle = effSave.cycle;
           const tierMods = Array.isArray(t.allowedModules) ? t.allowedModules : fallbackBatchMods;
           return {
             id: String(t.id || `bp_${cleanBatch.toLowerCase().replace(/[^a-z0-9]/g, '_')}_${tIdx + 1}`),
-            name: String(t.name || `${cycle} Plan`).trim(),
+            name: String(t.name || (cycle === 'Till Batch Validity' ? 'Till Batch Validity' : `${cycle} Plan`)).trim(),
             cycle,
             amount: Math.max(0, Number(t.amount) || 0),
             validityDays: vDays,

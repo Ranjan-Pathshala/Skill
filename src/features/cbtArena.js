@@ -1166,17 +1166,19 @@ export async function startCbtMockTest(testId, overrideLiveMinutes = null, _skip
         candMetaEl.innerText = [uId, uBatch].filter(Boolean).join(' · ') || 'RP Skill CBT Examinee';
       }
       const candImgEl = document.getElementById('cbt-candidate-avatar-img');
-      if (candImgEl) {
-        const sampleAvatar = './src/assets/images/cbt_sample_candidate_avatar_1796717305800.jpg';
-        const userPhoto = String(
-          portalState.currentUser?.photoUrl ||
-          portalState.currentUser?.PhotoUrl ||
-          portalState.currentUser?.avatar ||
-          portalState.currentUser?.preferences?.profilePhoto ||
-          ''
-        ).trim();
-        candImgEl.src = userPhoto ? (typeof getUniversalUrl === 'function' ? getUniversalUrl(userPhoto, 'image') : userPhoto) : sampleAvatar;
-      }
+      const sscHeaderAvatarEl = document.getElementById('cbt-ssc-header-avatar-img');
+      const userPhoto = String(
+        portalState.currentUser?.photoUrl ||
+        portalState.currentUser?.PhotoUrl ||
+        portalState.currentUser?.avatar ||
+        portalState.currentUser?.preferences?.profilePhoto ||
+        ''
+      ).trim();
+      const resolvedAvatar = userPhoto
+        ? (typeof getUniversalUrl === 'function' ? getUniversalUrl(userPhoto, 'image') : userPhoto)
+        : './logo.png';
+      if (candImgEl) candImgEl.src = resolvedAvatar;
+      if (sscHeaderAvatarEl) sscHeaderAvatarEl.src = resolvedAvatar;
 
       logPortalAction('START_CBT_EXAM', `Started CBT Exam: ${found.title} (${found.id})`);
 

@@ -1054,17 +1054,22 @@ test('evaluateTestReattemptPermission enforces 1-attempt rule on Free/ALL tests 
     assert.equal(res.allowed, false, `Expected reattempt blocked for free user on ${mod}`);
   }
 
-  // Paid batch user STILL cannot reattempt general ALL / Free Pool tests
-  assert.equal(
-    evaluateTestReattemptPermission({
-      userObj: paidBatchStudent,
-      userAssignedBatches: ['RP-Trail', 'SSC Steno 2026'],
-      material: { TargetBatch: 'ALL' },
-      moduleType: 'cbttest',
-      hasAttempted: true,
-    }).allowed,
-    false,
-  );
+  // Paid batch user CAN reattempt Free Batch (RP-Trail) and ALL tests in their unlocked sections
+  for (const mod of ['cbttest', 'typingtest', 'pitman', 'audio']) {
+    for (const target of ['ALL', 'RP-Trail']) {
+      assert.equal(
+        evaluateTestReattemptPermission({
+          userObj: paidBatchStudent,
+          userAssignedBatches: ['RP-Trail', 'SSC Steno 2026'],
+          material: { TargetBatch: target },
+          moduleType: mod,
+          hasAttempted: true,
+        }).allowed,
+        true,
+        `Expected reattempt unlocked for paid batch user on ${target} in opened section ${mod}`,
+      );
+    }
+  }
 
   // Paid batch user CAN reattempt when specific material is contained in their bought batch
   for (const mod of ['cbttest', 'typingtest', 'pitman', 'audio']) {
@@ -1135,6 +1140,69 @@ test('evaluateTestReattemptPermission enforces 1-attempt rule on Free/ALL tests 
       hasAttempted: true,
     }).allowed,
     true,
+  );
+
+  // Section-scoped reattempts: Paid batch / Member user can ONLY reattempt opened test sections (across bought batch, RP-Trail, and ALL), NOT locked sections
+  const typingOnlyTabs = buildStudentTabsWithSpecialCourses(['typingtest', 'pdf']);
+  const partialBatchStudent = {
+    userId: 'STU-PARTIAL',
+    role: 'user',
+    batch: 'RP-Trail, SSC Steno 2026',
+    studentTabPermissions: typingOnlyTabs,
+  };
+  for (const target of ['SSC Steno 2026', 'RP-Trail', 'ALL']) {
+    assert.equal(
+      evaluateTestReattemptPermission({
+        userObj: partialBatchStudent,
+        userAssignedBatches: ['RP-Trail', 'SSC Steno 2026'],
+        material: { TargetBatch: target },
+        moduleType: 'typingtest',
+        hasAttempted: true,
+      }).allowed,
+      true,
+    );
+    assert.equal(
+      evaluateTestReattemptPermission({
+        userObj: partialBatchStudent,
+        userAssignedBatches: ['RP-Trail', 'SSC Steno 2026'],
+        material: { TargetBatch: target },
+        moduleType: 'cbttest',
+        hasAttempted: true,
+      }).allowed,
+      false,
+    );
+    assert.equal(
+      evaluateTestReattemptPermission({
+        userObj: partialBatchStudent,
+        userAssignedBatches: ['RP-Trail', 'SSC Steno 2026'],
+        material: { TargetBatch: target },
+        moduleType: 'audio',
+        hasAttempted: true,
+      }).allowed,
+      false,
+    );
+  }
+
+  // Custom-selected Member retains RP-Trail access, and expired Member loses paid batch access
+  assert.equal(isMemberAllowedForMaterialBatch(activeMember, 'RP-Trail'), true);
+  const expiredMember = {
+    ...activeMember,
+    membershipValidUntil: '2025-01-01',
+  };
+  assert.equal(
+    isMemberAllowedForMaterialBatch(expiredMember, 'SSC Steno 2026', null, Date.parse('2026-12-09T12:00:00')),
+    false,
+  );
+  assert.equal(
+    evaluateTestReattemptPermission({
+      userObj: expiredMember,
+      userAssignedBatches: ['RP-Trail'],
+      material: { TargetBatch: 'SSC Steno 2026' },
+      moduleType: 'typingtest',
+      hasAttempted: true,
+      nowMs: Date.parse('2026-12-09T12:00:00'),
+    }).allowed,
+    false,
   );
 });
 
