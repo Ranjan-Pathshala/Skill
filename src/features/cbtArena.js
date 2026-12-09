@@ -885,7 +885,7 @@ export async function startCbtMockTest(testId, overrideLiveMinutes = null, _skip
           const rUrl = String(found.remoteQuestionsUrl).trim();
           if (rUrl.includes('drive.google.com') || rUrl.includes('docs.google.com')) {
             const driveMatch = rUrl.match(/\/d\/([a-zA-Z0-9_-]+)/) || rUrl.match(/[?&]id=([a-zA-Z0-9_-]+)/);
-            if (driveMatch && driveMatch[1]) {
+            if (driveMatch && driveMatch[1] && window.__RP_MEDIA_PROXY_AVAILABLE__ !== false) {
               try {
                 const pResp = await fetch(`/api/media-proxy?driveId=${encodeURIComponent(driveMatch[1])}&kind=file`, { credentials: 'same-origin' });
                 if (pResp.ok) remoteText = await pResp.text();
@@ -907,8 +907,12 @@ export async function startCbtMockTest(testId, overrideLiveMinutes = null, _skip
               fetchUrl = fetchUrl.replace(/[?&]dl=0\b/i, (m) => m[0] + 'dl=1');
               if (!/[?&]dl=1\b/i.test(fetchUrl)) fetchUrl += (fetchUrl.includes('?') ? '&' : '?') + 'dl=1';
             }
-            const resp = await fetch(`/api/media-proxy?url=${encodeURIComponent(fetchUrl)}&kind=file`, { credentials: 'same-origin' });
-            if (resp.ok) remoteText = await resp.text();
+            if (window.__RP_MEDIA_PROXY_AVAILABLE__ !== false) {
+              try {
+                const resp = await fetch(`/api/media-proxy?url=${encodeURIComponent(fetchUrl)}&kind=file`, { credentials: 'same-origin' });
+                if (resp.ok) remoteText = await resp.text();
+              } catch (_proxyErr) {}
+            }
             if (!remoteText) {
               try {
                 const directResp = await fetch(fetchUrl);

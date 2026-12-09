@@ -7987,12 +7987,10 @@ window.verifyAndBindCbtJsonLink = async function() {
       }
 
       try {
-        let fetchTarget = rawUrl;
+        let rawText = '';
         const driveMatch = rawUrl.match(/\/d\/([a-zA-Z0-9_-]{10,})/) || rawUrl.match(/[?&]id=([a-zA-Z0-9_-]{10,})/);
-        if (driveMatch && driveMatch[1]) {
-          fetchTarget = `/api/media-proxy?driveId=${encodeURIComponent(driveMatch[1])}&kind=raw`;
-        } else {
-          let normalized = rawUrl;
+        let normalized = rawUrl;
+        if (!driveMatch) {
           if (hostLow === 'github.com' || hostLow === 'www.github.com') {
             const ghMatch = parsedUrl.pathname.match(/^\/([^/]+)\/([^/]+)\/(?:blob|raw)\/(.+)$/);
             if (ghMatch) normalized = `https://raw.githubusercontent.com/${ghMatch[1]}/${ghMatch[2]}/${ghMatch[3]}`;
@@ -8001,21 +7999,37 @@ window.verifyAndBindCbtJsonLink = async function() {
             dbUrl.searchParams.set('dl', '1');
             normalized = dbUrl.toString();
           }
-          fetchTarget = `/api/media-proxy?url=${encodeURIComponent(normalized)}&kind=raw`;
         }
 
-        let resp = await fetch(fetchTarget, { cache: 'no-store' });
-        if (!resp.ok && !driveMatch) {
+        if (window.__RP_MEDIA_PROXY_AVAILABLE__ !== false) {
+          const fetchTarget = driveMatch && driveMatch[1]
+            ? `/api/media-proxy?driveId=${encodeURIComponent(driveMatch[1])}&kind=raw`
+            : `/api/media-proxy?url=${encodeURIComponent(normalized)}&kind=raw`;
           try {
-            resp = await fetch(rawUrl, { cache: 'no-store' });
-          } catch (_directErr) {}
+            const resp = await fetch(fetchTarget, { cache: 'no-store' });
+            if (resp.ok) rawText = await resp.text();
+          } catch (_proxyErr) {}
         }
-        if (!resp || !resp.ok) {
-          throw new Error(`Could not download JSON file (HTTP ${resp ? resp.status : 'error'}). Ensure link sharing is set to public.`);
+
+        if (!rawText && driveMatch && driveMatch[1] && typeof apiCall === 'function') {
+          const gasRes = await apiCall('getDriveFileBase64', { fileUrl: rawUrl, url: rawUrl, fileId: driveMatch[1] }, true);
+          if (gasRes && gasRes.success && gasRes.base64) {
+            const binStr = atob(gasRes.base64);
+            const bytes = Uint8Array.from(binStr, (c) => c.charCodeAt(0));
+            rawText = new TextDecoder('utf-8').decode(bytes);
+          }
         }
-        const rawText = await resp.text();
+
+        if (!rawText && !driveMatch) {
+          const directResp = await fetch(normalized, { cache: 'no-store' });
+          if (!directResp.ok) {
+            throw new Error(`Could not download JSON file (HTTP ${directResp.status}). Ensure link sharing is set to public.`);
+          }
+          rawText = await directResp.text();
+        }
+
         if (!rawText || !rawText.trim()) {
-          throw new Error('The linked file is empty.');
+          throw new Error('The linked file is empty or inaccessible. Ensure link sharing is set to public.');
         }
         const parsedPayload = parseCbtQuestionsPayload(rawText);
         const parsedQuestions = Array.isArray(parsedPayload)

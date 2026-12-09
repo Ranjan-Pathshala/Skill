@@ -14,7 +14,7 @@ import { renderCbtTestCatalog, updateCbtRevisionCountsUI } from './cbtArena.js';
 import { getDateSpecificBannersMap, getWatermarkText, refreshVisibleDataLoadFooters, renderDashboardFreeTierNotice, renderDashboardUI, renderHelpAdminContacts, renderPitmanSubtabs, renderPromoBanner, renderSubtabs, saveDashboardCustomBannerConfig, saveDateSpecificBannersMap, setupAuthenticatedUI, syncProfileTabUI } from './dashboardAndProfile.js';
 import { classifyAndConvertVoiceMediaUrl, deleteEvaluationRuleByKey, populateLiveTestMaterialOptions, renderAdminEvaluationRulesTable, saveScheduledLiveTestsList } from './mediaAndDictation.js';
 import { initTypingTestWizard, mergeHistoryTranscriptsPreservingCache, renderTestHistoryTable, renderWords } from './typingAndEvaluation.js';
-import { resolveStandaloneBackendUrl } from '../core/config.ts';
+import { isKnownStaticHost, resolveStandaloneBackendUrl } from '../core/config.ts';
 import { escapeHtml, formatAlertTitleCase, normalizeMediaClipTimeValue } from '../utils/formatting.ts';
 import { normalizePunctRuleMode } from '../utils/evaluationEngine.ts';
 if (typeof window !== 'undefined') window.formatAlertTitleCase = formatAlertTitleCase;
@@ -290,25 +290,48 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     }
   }, true);
 
-  // Non-blocking startup probe to detect whether Express /api/media-proxy is active (vs static deploy)
-  window.__RP_MEDIA_PROXY_AVAILABLE__ = true;
-  fetch('/api/health', { method: 'GET', cache: 'no-store' })
-    .then((r) => {
-      if (!r.ok) throw new Error('no-proxy');
-      return r.json();
-    })
-    .then((j) => {
-      if (!j || (!j.ok && j.status !== 'ok')) throw new Error('no-proxy');
-      window.__RP_MEDIA_PROXY_AVAILABLE__ = true;
-    })
-    .catch(() => {
-      window.__RP_MEDIA_PROXY_AVAILABLE__ = false;
-      document.querySelectorAll('img[src*="/api/media-proxy"]').forEach((img) => {
-        if (!img.complete || img.naturalWidth === 0) {
-          window.rpHandleImageError(img, true);
-        }
-      });
+  const swapBrokenProxyMediaForStaticHost = () => {
+    document.querySelectorAll('img[src*="/api/media-proxy"]').forEach((img) => {
+      if (!img.complete || img.naturalWidth === 0) {
+        window.rpHandleImageError(img, true);
+      }
     });
+    const examAudio = document.getElementById('exam-hall-audio');
+    if (examAudio) {
+      const aSrc = String(examAudio.getAttribute('src') || '');
+      const m = aSrc.match(/[?&]driveId=([a-zA-Z0-9_-]{10,120})/);
+      if (m && m[1]) {
+        examAudio.setAttribute('src', `https://docs.google.com/uc?export=download&id=${encodeURIComponent(m[1])}`);
+      }
+    }
+  };
+
+  if (isKnownStaticHost()) {
+    window.__RP_MEDIA_PROXY_AVAILABLE__ = false;
+    window._rpGasProxyUnavailable = true;
+    if (document.readyState === 'loading') {
+      document.addEventListener('DOMContentLoaded', swapBrokenProxyMediaForStaticHost, { once: true });
+    } else {
+      swapBrokenProxyMediaForStaticHost();
+    }
+  } else {
+    // Non-blocking startup probe to detect whether Express /api/media-proxy is active (vs static deploy)
+    window.__RP_MEDIA_PROXY_AVAILABLE__ = true;
+    fetch('/api/health', { method: 'GET', cache: 'no-store' })
+      .then((r) => {
+        if (!r.ok) throw new Error('no-proxy');
+        return r.json();
+      })
+      .then((j) => {
+        if (!j || (!j.ok && j.status !== 'ok')) throw new Error('no-proxy');
+        window.__RP_MEDIA_PROXY_AVAILABLE__ = true;
+      })
+      .catch(() => {
+        window.__RP_MEDIA_PROXY_AVAILABLE__ = false;
+        window._rpGasProxyUnavailable = true;
+        swapBrokenProxyMediaForStaticHost();
+      });
+  }
 }
 
 export function applyAppTheme(theme) {
@@ -519,7 +542,7 @@ export function registerPwaServiceWorker() {
       const isAppsScriptHost = (typeof google !== 'undefined' && google && google.script && google.script.run);
       if (window.__RP_PREVIEW_PROXY__ || isAppsScriptHost) return;
       if ('serviceWorker' in navigator) {
-        navigator.serviceWorker.register('/sw.js', { scope: '/' }).catch(() => {});
+        navigator.serviceWorker.register('./sw.js', { scope: './' }).catch(() => {});
       }
     }
 
@@ -2007,15 +2030,21 @@ document.addEventListener('visibilitychange', () => {
 
 export async function initApp() {
       // Probe & warm server-side GAS proxy on http(s) origins (auto-detects static hosts like GitHub Pages)
-      if (!window._rpGasWarmSent && window.location && /^https?:$/i.test(window.location.protocol)) {
+      if (!window._rpGasWarmSent && !window._rpGasProxyUnavailable && !isKnownStaticHost() && window.location && /^https?:$/i.test(window.location.protocol)) {
         window._rpGasWarmSent = true;
         fetch('/api/gas-warm', { credentials: 'same-origin' })
           .then(r => (r.ok ? r.json() : null))
           .then(d => {
             if (d && d.ok && d.proxyReady) window._rpGasProxyReady = true;
-            else window._rpGasProxyUnavailable = true;
+            else {
+              window._rpGasProxyUnavailable = true;
+              window.__RP_MEDIA_PROXY_AVAILABLE__ = false;
+            }
           })
-          .catch(() => { window._rpGasProxyUnavailable = true; });
+          .catch(() => {
+            window._rpGasProxyUnavailable = true;
+            window.__RP_MEDIA_PROXY_AVAILABLE__ = false;
+          });
       }
       // Stale-while-revalidate: hydrate warm cache once for instant non-blocking UI, then sync fresh data from Google Sheets
       if (!window.__rpFastCacheHydratedOnce) {
@@ -2884,16 +2913,21 @@ export async function _coreApiCall(action, payload = {}, silent = false, retries
           } else {
             const standaloneUrl = typeof resolveStandaloneBackendUrl === 'function' ? resolveStandaloneBackendUrl() : '';
             const isFileProtocol = Boolean(window.location && window.location.protocol === 'file:');
+            const isStaticDeploy = isKnownStaticHost();
+            if (isStaticDeploy) {
+              window._rpGasProxyUnavailable = true;
+              window.__RP_MEDIA_PROXY_AVAILABLE__ = false;
+            }
             const isLocalOrHostedOrigin = Boolean(
               !isFileProtocol &&
+              !isStaticDeploy &&
               window.location &&
               /^https?:$/i.test(window.location.protocol) &&
               !window._rpGasProxyUnavailable
             );
-            // Always prefer same-origin /api/gas-proxy on http(s) origins unless proxy was confirmed unavailable
-            // (line 2812 automatically sets _rpGasProxyUnavailable and falls back to standaloneUrl on static hosts)
-            const preferProxy = isLocalOrHostedOrigin;
-            const primaryEndpoint = preferProxy ? '/api/gas-proxy' : (standaloneUrl || '/api/gas-proxy');
+            // Always prefer same-origin /api/gas-proxy on Node/Express origins unless proxy was confirmed unavailable
+            const preferProxy = isLocalOrHostedOrigin || !standaloneUrl;
+            const primaryEndpoint = preferProxy ? '/api/gas-proxy' : standaloneUrl;
 
             if (primaryEndpoint === '/api/gas-proxy' && isFileProtocol) {
               clearTimeout(timeoutId);
@@ -2984,20 +3018,31 @@ export async function _coreApiCall(action, payload = {}, silent = false, retries
                 trimmedBody.startsWith('<!doctype') ||
                 trimmedBody.startsWith('<html') ||
                 trimmedBody.startsWith('<HTML');
-              const isPreviewCookieGate = Boolean(
+              const isInIframe = (() => {
+                try {
+                  return typeof window !== 'undefined' && window.self !== window.top;
+                } catch (_e) {
+                  return true;
+                }
+              })();
+              const isMissingStaticRoute = statusCode === 404 || statusCode === 405;
+              const hasExplicitCookieGateMarker = Boolean(
                 urlLower.indexOf('__cookie_check') !== -1 ||
                 urlLower.indexOf('accounts.google.com') !== -1 ||
                 trimmedBody.indexOf('__cookie_check') !== -1 ||
-                trimmedBody.indexOf('aistudio_auth_flow') !== -1 ||
-                statusCode === 302 ||
-                statusCode === 401 ||
-                statusCode === 403 ||
-                looksLikeHtml
+                trimmedBody.indexOf('aistudio_auth_flow') !== -1
+              );
+              const isPreviewCookieGate = Boolean(
+                !isMissingStaticRoute &&
+                (hasExplicitCookieGateMarker || (isInIframe && (statusCode === 302 || statusCode === 401 || statusCode === 403 || looksLikeHtml)))
               );
               if (isPreviewCookieGate) {
                 return 'Browser blocked the preview session cookie inside the embedded iframe. Click "Open in New Tab" at the top-right of the preview or allow third-party cookies for this preview to sign in.';
               }
-              return 'Non-JSON response from backend server';
+              if (isMissingStaticRoute) {
+                return 'Backend proxy route is unavailable on this static host (HTTP ' + statusCode + ').';
+              }
+              return 'Non-JSON response from backend server (HTTP ' + (statusCode || 'unknown') + ').';
             };
 
             const executeHttpPost = async (targetUrl) => {
@@ -3039,15 +3084,32 @@ export async function _coreApiCall(action, payload = {}, silent = false, retries
               replyObj = await executeHttpPost(primaryEndpoint);
               parsedJson = replyObj ? parseJsonSafe(replyObj.rawText) : null;
               if (!parsedJson && primaryEndpoint === '/api/gas-proxy' && standaloneUrl) {
-                if (replyObj.status === 404 || replyObj.status === 405 || String(replyObj.contentType || '').toLowerCase().includes('text/html')) {
+                const proxyReply = replyObj;
+                if (proxyReply.status === 404 || proxyReply.status === 405 || String(proxyReply.contentType || '').toLowerCase().includes('text/html')) {
                   window._rpGasProxyUnavailable = true;
+                  if (proxyReply.status === 404 || proxyReply.status === 405) {
+                    window.__RP_MEDIA_PROXY_AVAILABLE__ = false;
+                  }
                 }
-                replyObj = await executeHttpPost(standaloneUrl);
-                parsedJson = replyObj ? parseJsonSafe(replyObj.rawText) : null;
+                try {
+                  const standaloneReply = await executeHttpPost(standaloneUrl);
+                  const standaloneParsed = standaloneReply ? parseJsonSafe(standaloneReply.rawText) : null;
+                  if (standaloneParsed) {
+                    replyObj = standaloneReply;
+                    parsedJson = standaloneParsed;
+                  } else if (proxyReply.status === 404 || proxyReply.status === 405) {
+                    replyObj = standaloneReply;
+                  }
+                } catch (standaloneErr) {
+                  if (proxyReply.status === 404 || proxyReply.status === 405) {
+                    directErr = standaloneErr;
+                    replyObj = null;
+                  }
+                }
               }
             } catch (fetchErr) {
               directErr = fetchErr;
-              // If direct standalone fetch failed due to CORS/network, quickly fall back to same-origin /api/gas-proxy
+              // If direct standalone fetch failed due to CORS/network, quickly fall back to same-origin /api/gas-proxy (when not a static host)
               if (primaryEndpoint !== '/api/gas-proxy' && isLocalOrHostedOrigin && !(fetchErr && fetchErr.name === 'AbortError')) {
                 try {
                   replyObj = await executeHttpPost('/api/gas-proxy');

@@ -612,7 +612,7 @@ window.syncWeeklyErrorTrendToBackend = function(vaultList, immediate = false) {
                     entries: payloadEntries
                 }, true).catch(() => {});
             }
-            if (window.location && /^https?:$/i.test(window.location.protocol)) {
+            if (window.location && /^https?:$/i.test(window.location.protocol) && !window._rpGasProxyUnavailable) {
                 fetch('/api/weekly-error-trend', {
                     method: 'POST',
                     headers: {
@@ -710,7 +710,7 @@ window.fetchWeeklyErrorTrendFromBackendOnce = function() {
         };
 
         const fetchExpressFallback = () => {
-            if (!window.location || !/^https?:$/i.test(window.location.protocol)) {
+            if (!window.location || !/^https?:$/i.test(window.location.protocol) || window._rpGasProxyUnavailable) {
                 return Promise.resolve(false);
             }
             return fetch(`/api/weekly-error-trend?userId=${encodeURIComponent(uid)}&includeOverall=true&refresh=1`, {

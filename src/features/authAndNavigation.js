@@ -16,6 +16,7 @@ import { FAKE_INJECTED_RULE_KEYS, initLearningTypingTutor, purgeFakeInjectedRule
 import { buildAlphabetBar, initTypingTestWizard, loadTestHistory, populateWordsCategoryDropdown, renderTestHistoryTable, renderWords } from './typingAndEvaluation.js';
 import { renderCbtTestCatalog } from './cbtArena.js';
 import { parseBooleanFlag, resolveAllowedStudentPortalTabs } from '../utils/permissions.ts';
+import { isKnownStaticHost } from '../core/config.ts';
 
 const switchHelpTabSection = (...args) => (typeof window.switchHelpTabSection === 'function' ? window.switchHelpTabSection(...args) : undefined);
 
@@ -983,15 +984,21 @@ function resetTransientViewStateOnTabSwitch(previousTab, nextTab) {
 }
 
 export function renderAuthView() {
-      if (!window._rpGasWarmSent && window.location && /^https?:$/i.test(window.location.protocol)) {
+      if (!window._rpGasWarmSent && !window._rpGasProxyUnavailable && !isKnownStaticHost() && window.location && /^https?:$/i.test(window.location.protocol)) {
         window._rpGasWarmSent = true;
         fetch('/api/gas-warm', { credentials: 'same-origin' })
           .then(r => (r.ok ? r.json() : null))
           .then(d => {
             if (d && d.ok && d.proxyReady) window._rpGasProxyReady = true;
-            else window._rpGasProxyUnavailable = true;
+            else {
+              window._rpGasProxyUnavailable = true;
+              window.__RP_MEDIA_PROXY_AVAILABLE__ = false;
+            }
           })
-          .catch(() => { window._rpGasProxyUnavailable = true; });
+          .catch(() => {
+            window._rpGasProxyUnavailable = true;
+            window.__RP_MEDIA_PROXY_AVAILABLE__ = false;
+          });
       }
   const navTabs = document.getElementById('main-nav-tabs');
   const authTabsList = document.getElementById('menu-authenticated-tabs-list');

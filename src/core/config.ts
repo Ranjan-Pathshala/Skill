@@ -6,6 +6,22 @@
  * 3. VITE_APPS_SCRIPT_URL environment variable (optional standalone override)
  */
 
+export const DEFAULT_APPS_SCRIPT_URL =
+  'https://script.google.com/macros/s/AKfycbwl78VM_WN1YNH8uq2rq2AH1_Ys5O_aWC0tXwqXM9qF9ZCYVNUvT2MhXRffUPIckFMmCQ/exec';
+
+export function isKnownStaticHost(): boolean {
+  if (typeof window === 'undefined' || !window.location) return false;
+  if (window.location.protocol === 'file:') return true;
+  const host = String(window.location.hostname || '').toLowerCase();
+  return (
+    host.endsWith('.github.io') ||
+    host.endsWith('.gitlab.io') ||
+    host.endsWith('.surge.sh') ||
+    host.endsWith('.neocities.org') ||
+    host.endsWith('.bitbucket.io')
+  );
+}
+
 export function resolveStandaloneBackendUrl(): string {
   const envUrl =
     typeof import.meta !== 'undefined' &&
@@ -15,7 +31,7 @@ export function resolveStandaloneBackendUrl(): string {
   if (envUrl && /^https?:\/\//i.test(String(envUrl).trim())) {
     return String(envUrl).trim();
   }
-  return '';
+  return DEFAULT_APPS_SCRIPT_URL;
 }
 
 export const ALL_STUDENT_PORTAL_TABS = [

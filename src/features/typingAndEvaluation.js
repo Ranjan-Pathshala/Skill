@@ -2662,7 +2662,7 @@ export async function downloadItem(url, title, accessLevel = 'public', targetBat
         ? `${proxyBase}${proxyBase.includes('?') ? '&' : '?'}download=1&filename=${encodeURIComponent(baseName)}`
         : '';
 
-      if (!downloadedBytes && isHttp && proxyDownloadUrl) {
+      if (!downloadedBytes && isHttp && proxyDownloadUrl && window.__RP_MEDIA_PROXY_AVAILABLE__ !== false) {
         try {
           const resp = await fetch(proxyDownloadUrl, { credentials: 'same-origin' });
           if (resp.ok) {

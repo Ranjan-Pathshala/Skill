@@ -2342,7 +2342,7 @@ export function checkAndRenderLiveTestAutoReminders(preFilteredList = null) {
 
       // Sync reminder dispatch cleanly with backend (Admin triggers optional batch Telegram alert once)
       const serverKey = `${lt.id}::${remMins}m`;
-      if (!_RP_SERVER_DISPATCHED_REMINDERS.has(serverKey) && phase === 'upcoming') {
+      if (!_RP_SERVER_DISPATCHED_REMINDERS.has(serverKey) && phase === 'upcoming' && !window._rpGasProxyUnavailable) {
         _RP_SERVER_DISPATCHED_REMINDERS.add(serverKey);
         fetch('/api/live-test-reminders', {
           method: 'POST',
@@ -3595,8 +3595,12 @@ export function openEmbeddedImageModal(imgUrl, title, accessLevel = 'public', ta
         };
         imgElem.onload = dismissImgLoader;
         imgElem.onerror = function() {
-          this.onerror = null;
-          this.src = '/api/media-proxy?driveId=1NuRUWqMk9uP8FsUCYGsf5Qq9ersIigv_&kind=image';
+          if (typeof window.rpHandleImageError === 'function') {
+            window.rpHandleImageError(this, true);
+          } else {
+            this.onerror = null;
+            this.src = './logo.png';
+          }
           dismissImgLoader();
         };
         imgElem.src = getUniversalUrl(rawImgUrl, 'image');
@@ -4224,7 +4228,7 @@ export async function openPdfModal(pdfUrl, title, accessLevel = 'public', target
               _storePdfBytesInCache(pdfCacheKey, bytes);
               fetchedPdfBytesForBlobFallback = bytes;
               pdfSource = { data: bytes.slice(0) };
-            } else if (isHttpUrl && protectedProxyUrl.startsWith('/api/media-proxy')) {
+            } else if (isHttpUrl && protectedProxyUrl.startsWith('/api/media-proxy') && window.__RP_MEDIA_PROXY_AVAILABLE__ !== false) {
               const statusMsgEl = document.getElementById('custom-pdf-status-msg');
               const formatMb = (bytes) => (Number(bytes || 0) / (1024 * 1024)).toFixed(1);
               let knownByteLength = 0;
