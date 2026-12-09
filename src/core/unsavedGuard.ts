@@ -174,6 +174,7 @@ function isEditableElement(target: EventTarget | null): target is HTMLElement {
 
 function shouldIgnoreDirtyTarget(el: HTMLElement): boolean {
   if (el.closest(IGNORED_WRAPPER_SELECTOR)) return true;
+  if (el.closest('#view-auth, #auth-screen, #login-form, #signup-form, #forget-password-form, #mfa-otp-modal, #auth-card')) return true;
 
   const idStr = String(el.id || '');
   const nameStr = String((el as HTMLInputElement).name || '');
@@ -619,7 +620,12 @@ export function initGlobalUnsavedGuard(): void {
   });
 
   window.addEventListener('beforeunload', (ev) => {
-    // Active exam modal / CBT handles its own confirmation; here warn on any visible unsaved form edits
+    // Never warn on Login / Auth screens when user is not signed in
+    const authView = document.getElementById('view-auth');
+    if (authView && (authView.classList.contains('active') || window.getComputedStyle(authView).display !== 'none')) {
+      return;
+    }
+    // Active exam modal / CBT handles its own confirmation; here warn only on actual visible unsaved form edits
     const dirty = getDirtyScopesInside(document.body, true);
     if (dirty.length > 0) {
       ev.preventDefault();

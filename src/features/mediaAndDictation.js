@@ -118,7 +118,7 @@ function normalizeScheduledLiveTestRecord(lt) {
         endTime: String(lt.endTime || lt.EndTime || '').trim(),
         resultDisplayMode: String(lt.resultDisplayMode || 'immediate').trim(),
         resultPublishTime: String(lt.resultPublishTime || '').trim(),
-        disappearAfterMinutes: Number(lt.disappearAfterMinutes) > 0 ? Number(lt.disappearAfterMinutes) : 60,
+        disappearAfterMinutes: (lt.disappearAfterMinutes !== undefined && lt.disappearAfterMinutes !== null && String(lt.disappearAfterMinutes).trim() !== '' && Number.isFinite(Number(lt.disappearAfterMinutes)) && Number(lt.disappearAfterMinutes) >= 0) ? Number(lt.disappearAfterMinutes) : 60,
         autoReminderMinutes: (lt.autoReminderMinutes !== undefined && lt.autoReminderMinutes !== null && Number.isFinite(Number(lt.autoReminderMinutes)))
           ? Number(lt.autoReminderMinutes)
           : 15,
@@ -808,7 +808,8 @@ export async function handleSaveScheduledLiveTest() {
       const resultDisplayMode = (modeEl && modeEl.value) ? modeEl.value : 'immediate';
       const resultPublishTime = (resultDisplayMode === 'custom_time' && pubEl) ? pubEl.value : '';
       const targetBatch = (batchEl && batchEl.value) ? batchEl.value : 'ALL';
-      const disappearAfterMinutes = (disappearEl && disappearEl.value) ? (parseInt(disappearEl.value, 10) || 60) : 60;
+      const parsedDisMins = (disappearEl && String(disappearEl.value).trim() !== '') ? parseInt(disappearEl.value, 10) : 60;
+      const disappearAfterMinutes = (Number.isFinite(parsedDisMins) && parsedDisMins >= 0) ? parsedDisMins : 60;
       const parsedRemMins = (reminderEl && reminderEl.value !== '') ? parseInt(reminderEl.value, 10) : 15;
       const autoReminderMinutes = Number.isFinite(parsedRemMins) && parsedRemMins >= 0 ? parsedRemMins : 15;
       const allowReattemptEl = document.getElementById('live-test-allow-reattempt');
@@ -949,7 +950,7 @@ export function renderAdminLiveTestsTable() {
         const safeLtId = String(lt.id ?? '').replace(/\\/g, '\\\\').replace(/'/g, "\\'").replace(/"/g, '&quot;');
         const sMs = new Date(lt.startTime).getTime();
         const eMs = new Date(lt.endTime).getTime();
-        const disMins = Number(lt.disappearAfterMinutes || 60);
+        const disMins = (lt.disappearAfterMinutes !== undefined && lt.disappearAfterMinutes !== null && Number.isFinite(Number(lt.disappearAfterMinutes)) && Number(lt.disappearAfterMinutes) >= 0) ? Number(lt.disappearAfterMinutes) : 60;
         const disMs = eMs + (disMins * 60000);
         let statusBadge = `<span style="color:#d97706; font-weight:700; white-space:nowrap;">⏳ Upcoming</span>`;
         if (nowMs >= sMs && nowMs < eMs) {
@@ -995,8 +996,8 @@ export function renderAdminLiveTestsTable() {
           <td style="font-size:11.5px; white-space:nowrap;">${escapeHtml(modeLabel)}</td>
           <td style="min-width: 280px;">
             <div style="display:flex; gap:6px; flex-wrap:wrap; align-items:center;">
-              <button type="button" class="btn btn-primary btn-sm" style="padding:4px 9px; font-size:11px; background:#d97706; border-color:#d97706; white-space:nowrap; flex:0 0 auto;" onclick="inspectAdminLiveTestRanks('${safeLtId}')"><i class="fa-solid fa-ranking-star"></i> View Ranks</button>
-              <button type="button" class="btn btn-primary btn-sm" style="padding:4px 9px; font-size:11px; background:#0284c7; border-color:#0284c7; white-space:nowrap; flex:0 0 auto;" onclick="window.resendLiveTestResultToTelegram('${safeLtId}')" title="Send / Resend Live Test Final Result PDF to Telegram"><i class="fa-brands fa-telegram"></i> Send/Resend Telegram PDF</button>
+              ${nowMs >= sMs ? `<button type="button" class="btn btn-primary btn-sm" style="padding:4px 9px; font-size:11px; background:#d97706; border-color:#d97706; white-space:nowrap; flex:0 0 auto;" onclick="inspectAdminLiveTestRanks('${safeLtId}')"><i class="fa-solid fa-ranking-star"></i> View Ranks</button>` : ''}
+              ${nowMs >= sMs ? `<button type="button" class="btn btn-primary btn-sm" style="padding:4px 9px; font-size:11px; background:#0284c7; border-color:#0284c7; white-space:nowrap; flex:0 0 auto;" onclick="window.resendLiveTestResultToTelegram('${safeLtId}')" title="Send / Resend Live Test Final Result PDF to Telegram"><i class="fa-brands fa-telegram"></i> Send/Resend Telegram PDF</button>` : ''}
               ${nowMs < eMs ? `<button type="button" class="btn btn-secondary btn-sm" style="padding:4px 9px; font-size:11px; color:#7c3aed; border-color:rgba(124,58,237,0.4); white-space:nowrap; flex:0 0 auto;" onclick="window.dispatchLiveTestAutoReminderNow('${safeLtId}')" title="Dispatch Live Test Reminder Alert"><i class="fa-solid fa-bell"></i> Remind</button>` : ''}
               <button type="button" class="btn btn-secondary btn-sm" style="padding:4px 9px; font-size:11px; white-space:nowrap; flex:0 0 auto;" onclick="editScheduledLiveTest('${safeLtId}')"><i class="fa-solid fa-pen-to-square"></i> Edit</button>
               <button type="button" class="btn btn-danger btn-sm" style="padding:4px 9px; font-size:11px; white-space:nowrap; flex:0 0 auto;" onclick="deleteScheduledLiveTest('${safeLtId}')" title="Delete Live Test"><i class="fa-solid fa-trash-can"></i></button>
@@ -1716,11 +1717,20 @@ export function renderDedicatedLiveTestsTab() {
         : 'RP-Trail';
 
       const myBatchSet = new Set(String(myBatch || 'RP-Trail').split(/[,;|]/).map(b => b.trim().toLowerCase()).filter(Boolean));
-      const eligible = rawList.filter(lt => {
-        if (isAdmin) return true;
+      const isBatchLockedForUser = (lt) => {
+        if (isAdmin) return false;
         const tb = String(lt.targetBatch || 'ALL').trim();
-        if (!tb || tb.toUpperCase() === 'ALL') return true;
-        return myBatchSet.has(tb.toLowerCase());
+        if (!tb || tb.toUpperCase() === 'ALL') return false;
+        const targets = tb.split(/[,;|]/).map(b => b.trim().toLowerCase()).filter(Boolean);
+        return !targets.some(t => t === 'all' || myBatchSet.has(t));
+      };
+      // Enforce auto-hide disappearAfterMinutes cleanly; KEEP locked/unassigned batch Live Tests visible as Locked cards
+      const eligible = rawList.filter(lt => {
+        const eMs = new Date(lt.endTime).getTime();
+        const disMins = (lt.disappearAfterMinutes !== undefined && lt.disappearAfterMinutes !== null && Number.isFinite(Number(lt.disappearAfterMinutes)) && Number(lt.disappearAfterMinutes) >= 0) ? Number(lt.disappearAfterMinutes) : 60;
+        const disMs = eMs + (disMins * 60000);
+        if (!isAdmin && !isNaN(disMs) && nowMs >= disMs) return false;
+        return true;
       });
 
       const liveCount = eligible.filter(lt => nowMs >= new Date(lt.startTime).getTime() && nowMs < new Date(lt.endTime).getTime()).length;
@@ -1819,13 +1829,22 @@ export function renderDedicatedLiveTestsTab() {
         const meta = _resolveLiveTestCardMeta(lt);
         const announceState = getLiveTestResultAnnouncementState(lt);
         const attemptStatus = _collectLiveTestParticipantsAndUserStatus(lt);
+        const batchLocked = isBatchLockedForUser(lt);
+        const safeLockedBatchJs = String(lt.targetBatch || 'Assigned Batch').replace(/\\/g, '\\\\').replace(/'/g, "\\'").replace(/"/g, '&quot;');
         let statusHtml = '';
         let attemptResultBannerHtml = '';
         let actionHtml = '';
 
         const isFreeTierNow = (typeof window.isUserFreeTierOnly === 'function') ? window.isUserFreeTierOnly() : false;
-        const canPaidReattempt = isLive && (lt.reattemptScope === 'all' || (Boolean(lt.allowReattempt) && !isFreeTierNow));
-        if (attemptStatus.attempted) {
+        const canPaidReattempt = !batchLocked && isLive && (lt.reattemptScope === 'all' || (Boolean(lt.allowReattempt) && !isFreeTierNow));
+        if (batchLocked) {
+          statusHtml = isLive
+            ? `<span style="color:#dc2626; font-weight:800; font-size:11.5px;"><i class="fa-solid fa-lock"></i> LIVE • Locked</span>`
+            : (isUp
+              ? `<span style="color:#d97706; font-weight:700; font-size:11.5px;"><i class="fa-solid fa-lock"></i> Upcoming • Locked</span>`
+              : `<span style="color:var(--text-muted); font-weight:700; font-size:11.5px;"><i class="fa-solid fa-lock"></i> Ended • Locked</span>`);
+          actionHtml = `<button type="button" class="btn btn-secondary btn-sm" style="width:100%; background:var(--border); color:var(--text-muted);" onclick="showToast('🔒 Locked: Assigned to Batch: ${safeLockedBatchJs}')"><i class="fa-solid fa-lock"></i> Locked (Batch: ${escapeHtml(lt.targetBatch || 'Restricted')})</button>`;
+        } else if (attemptStatus.attempted) {
           statusHtml = `<span style="color:#059669; font-weight:800; font-size:11.5px;"><i class="fa-solid fa-circle-check"></i> ${canPaidReattempt ? 'Submitted (Reattempt Enabled)' : 'Submitted (1/1 Attempt Used)'}</span>`;
           const ur = attemptStatus.userRecord || {};
           const reattemptBtnHtml = canPaidReattempt
@@ -1867,9 +1886,6 @@ export function renderDedicatedLiveTestsTab() {
           statusHtml = `<span class="mono-num" style="color:#dc2626; font-weight:800; font-size:11.5px;"><i class="fa-solid fa-circle" style="font-size:8px; margin-right:3px;"></i><span data-lt-countdown="${escapeHtml(lt.id)}" data-lt-mode="live" data-lt-target-ms="${eMs}" data-lt-prefix="LIVE • " data-lt-suffix="">LIVE • ${leftLabel}</span></span>`;
           actionHtml = `
             <button type="button" class="btn btn-danger btn-sm" onclick="launchScheduledLiveTest('${lt.id}')"><i class="fa-solid fa-bolt"></i> Start Live Test</button>
-            ${isAdmin
-              ? `<button type="button" class="btn btn-secondary btn-sm" onclick="openLiveBatchMeritListModal('${lt.id}')"><i class="fa-solid fa-ranking-star"></i> Live Test Ranks</button>`
-              : ''}
           `;
         } else if (isUp) {
           const secsUntil = Math.max(1, Math.floor((sMs - nowMs) / 1000));
@@ -1878,9 +1894,7 @@ export function renderDedicatedLiveTestsTab() {
           actionHtml = `<button type="button" class="btn btn-primary btn-sm" style="background:#d97706; border-color:#d97706;" onclick="openLiveBatchContestLobby('${lt.id}')"><i class="fa-solid fa-hourglass-start"></i> Enter Countdown Lobby</button>`;
         } else {
           statusHtml = `<span style="color:var(--text-muted); font-weight:700; font-size:11.5px;">🛑 Window Closed</span>`;
-          actionHtml = isAdmin
-            ? `<button type="button" class="btn btn-primary btn-sm" style="background:#059669; border-color:#059669;" onclick="openLiveBatchMeritListModal('${lt.id}')"><i class="fa-solid fa-trophy"></i> View Live Test Ranks</button>`
-            : `<span style="font-size:11.5px; font-weight:700; color:var(--text-muted); display:inline-flex; align-items:center; gap:5px;"><i class="fa-solid fa-lock"></i> Attempt required to view Live Ranks</span>`;
+          actionHtml = `<span style="font-size:11.5px; font-weight:700; color:var(--text-muted); display:inline-flex; align-items:center; gap:5px;"><i class="fa-solid fa-lock"></i> Attempt required to view Live Ranks</span>`;
         }
 
         const batchText = (!lt.targetBatch || lt.targetBatch === 'ALL') ? 'All-India Open' : `Batch: ${lt.targetBatch}`;
@@ -1895,10 +1909,11 @@ export function renderDedicatedLiveTestsTab() {
           `;
 
         return `
-          <div class="rp-lt-card" style="background:var(--surface); border:1px solid ${attemptStatus.attempted ? 'rgba(5,150,105,0.45)' : (isLive ? 'rgba(220,38,38,0.45)' : 'var(--border)')}; border-top:3px solid ${attemptStatus.attempted ? '#059669' : (isLive ? '#dc2626' : catMeta.color)}; border-radius:14px; overflow:hidden; display:flex; flex-direction:column; justify-content:space-between; box-shadow:var(--shadow-sm);">
+          <div class="rp-lt-card" style="background:var(--surface); border:1px solid ${batchLocked ? 'var(--border)' : (attemptStatus.attempted ? 'rgba(5,150,105,0.45)' : (isLive ? 'rgba(220,38,38,0.45)' : 'var(--border)'))}; border-top:3px solid ${batchLocked ? '#64748b' : (attemptStatus.attempted ? '#059669' : (isLive ? '#dc2626' : catMeta.color))}; border-radius:14px; overflow:hidden; display:flex; flex-direction:column; justify-content:space-between; box-shadow:var(--shadow-sm);">
             <div>
-              <div class="rp-live-thumb-box" style="position:relative; height:104px; width:100%; background:${catMeta.bg}; overflow:hidden; border-bottom:1px solid var(--border); display:flex; align-items:center; justify-content:center; padding:6px; box-sizing:border-box;">
-                <img class="rp-lt-card-thumb" src="${escapeHtml(meta.thumbUrl)}" alt="${escapeHtml(lt.title)}" referrerpolicy="no-referrer" style="width:100%; height:100%; object-fit:contain; display:block; border-radius:7px;" onerror="this.onerror=null; this.src='./logo.png'; this.style.objectFit='contain'; this.style.padding='8px';">
+              <div class="rp-live-thumb-box" style="position:relative; height:104px; width:100%; background:${catMeta.bg}; overflow:hidden; border-bottom:1px solid var(--border); display:flex; align-items:center; justify-content:center; padding:6px; box-sizing:border-box; ${batchLocked ? 'cursor:pointer;' : ''}" ${batchLocked ? `onclick="showToast('🔒 Locked: Assigned to Batch: ${safeLockedBatchJs}')"` : ''}>
+                <img class="rp-lt-card-thumb" src="${escapeHtml(meta.thumbUrl)}" alt="${escapeHtml(lt.title)}" referrerpolicy="no-referrer" style="width:100%; height:100%; object-fit:contain; display:block; border-radius:7px; ${batchLocked ? 'filter:blur(5px); opacity:0.65;' : ''}" onerror="this.onerror=null; this.src='./logo.png'; this.style.objectFit='contain'; this.style.padding='8px';">
+                ${batchLocked ? `<div style="position:absolute; inset:0; display:flex; align-items:center; justify-content:center; background:rgba(15,23,42,0.42);"><span style="color:#fff; font-weight:800; font-size:11px; background:rgba(220,38,38,0.92); padding:4px 10px; border-radius:6px;"><i class="fa-solid fa-lock"></i> Batch: ${escapeHtml(lt.targetBatch || 'Locked')}</span></div>` : ''}
                 <span style="position:absolute; top:6px; left:6px; background:rgba(15,23,42,0.82); color:#fff; font-size:10px; font-weight:800; padding:2px 7px; border-radius:6px; backdrop-filter:blur(4px);"><i class="fa-solid ${catMeta.icon}"></i> ${catMeta.label}</span>
               </div>
               <div style="padding:13px 14px 10px;">
@@ -1932,15 +1947,20 @@ export function renderLiveTestsEverywhere() {
         : 'RP-Trail';
 
       const myBatchSet = new Set(String(myBatch || 'RP-Trail').split(/[,;|]/).map(b => b.trim().toLowerCase()).filter(Boolean));
+      const isBatchLockedDash = (lt) => {
+        if (isAdmin) return false;
+        const tb = String(lt.targetBatch || 'ALL').trim();
+        if (!tb || tb.toUpperCase() === 'ALL') return false;
+        const targets = tb.split(/[,;|]/).map(b => b.trim().toLowerCase()).filter(Boolean);
+        return !targets.some(t => t === 'all' || myBatchSet.has(t));
+      };
+      // Apply auto-hide strictly (supports 0 mins = immediate hide on end); keep non-enrolled batch cards visible as Locked
       const list = rawList.filter(lt => {
         const eMs = new Date(lt.endTime).getTime();
-        const disMins = Number(lt.disappearAfterMinutes || 60);
+        const disMins = (lt.disappearAfterMinutes !== undefined && lt.disappearAfterMinutes !== null && Number.isFinite(Number(lt.disappearAfterMinutes)) && Number(lt.disappearAfterMinutes) >= 0) ? Number(lt.disappearAfterMinutes) : 60;
         const disMs = eMs + (disMins * 60000);
-        if (!isNaN(disMs) && nowMs > disMs) return false;
-        if (isAdmin) return true;
-        const tb = String(lt.targetBatch || 'ALL').trim();
-        if (!tb || tb.toUpperCase() === 'ALL') return true;
-        return myBatchSet.has(tb.toLowerCase());
+        if (!isNaN(disMs) && nowMs >= disMs) return false;
+        return true;
       });
 
       // Sort priority: Live Now (ending soonest) -> Upcoming (starting soonest) -> Recently Ended (latest first)
@@ -2014,9 +2034,18 @@ export function renderLiveTestsEverywhere() {
           const attemptStatus = _collectLiveTestParticipantsAndUserStatus(lt);
           let timeBadge = '';
           let actionBtn = '';
+          const batchLocked = isBatchLockedDash(lt);
+          const safeLockedBatchJs = String(lt.targetBatch || 'Assigned Batch').replace(/\\/g, '\\\\').replace(/'/g, "\\'").replace(/"/g, '&quot;');
           const isFreeTierDash = (typeof window.isUserFreeTierOnly === 'function') ? window.isUserFreeTierOnly() : false;
-          const canPaidReattemptDash = isLiveNow && (lt.reattemptScope === 'all' || (Boolean(lt.allowReattempt) && !isFreeTierDash));
-          if (attemptStatus.attempted) {
+          const canPaidReattemptDash = !batchLocked && isLiveNow && (lt.reattemptScope === 'all' || (Boolean(lt.allowReattempt) && !isFreeTierDash));
+          if (batchLocked) {
+            timeBadge = isLiveNow
+              ? `<span style="color:#dc2626; font-size:11.5px; font-weight:800;"><i class="fa-solid fa-lock"></i> LIVE · Locked</span>`
+              : (isUpcoming
+                ? `<span style="color:#b45309; font-size:11.5px; font-weight:700;"><i class="fa-solid fa-lock"></i> Upcoming · Locked</span>`
+                : `<span style="color:var(--text-muted); font-size:11.5px; font-weight:700;"><i class="fa-solid fa-lock"></i> Ended · Locked</span>`);
+            actionBtn = `<button class="btn btn-secondary btn-sm" style="background:var(--border); color:var(--text-muted);" onclick="showToast('🔒 Locked: Assigned to Batch: ${safeLockedBatchJs}')"><i class="fa-solid fa-lock"></i> Locked (${escapeHtml(lt.targetBatch || 'Batch')})</button>`;
+          } else if (attemptStatus.attempted) {
             const reattemptBtnDash = canPaidReattemptDash
               ? `<button class="btn btn-danger btn-sm" onclick="launchScheduledLiveTest('${lt.id}')"><i class="fa-solid fa-rotate-right"></i> Reattempt</button>`
               : '';
@@ -2040,12 +2069,10 @@ export function renderLiveTestsEverywhere() {
           } else if (isLiveNow) {
             const secsLeft = Math.max(0, Math.floor((eMs - nowMs) / 1000));
             timeBadge = `<span class="mono-num" style="color:#059669; font-size:11.5px; font-weight:800;" data-lt-countdown="${escapeHtml(lt.id)}" data-lt-mode="live" data-lt-target-ms="${eMs}" data-lt-prefix="● LIVE NOW (" data-lt-suffix=" left)">● LIVE NOW (${formatLiveTestCountdown(secsLeft)} left)</span>`;
-            actionBtn = `<div style="display:flex; gap:6px; flex-wrap:wrap;"><button class="btn btn-danger btn-sm" onclick="launchScheduledLiveTest('${lt.id}')"><i class="fa-solid fa-bolt"></i> Start Now</button>${isAdmin ? `<button class="btn btn-secondary btn-sm" onclick="openLiveBatchMeritListModal('${lt.id}')"><i class="fa-solid fa-trophy"></i> Live Ranks</button>` : ''}</div>`;
+            actionBtn = `<div style="display:flex; gap:6px; flex-wrap:wrap;"><button class="btn btn-danger btn-sm" onclick="launchScheduledLiveTest('${lt.id}')"><i class="fa-solid fa-bolt"></i> Start Now</button></div>`;
           } else {
             timeBadge = `<span style="color:var(--text-muted); font-size:11.5px; font-weight:700;">Ended (${new Date(eMs).toLocaleTimeString([], {hour:'2-digit', minute:'2-digit'})})</span>`;
-            actionBtn = isAdmin
-              ? `<button class="btn btn-primary btn-sm" style="background:#059669; border-color:#059669;" onclick="openLiveBatchMeritListModal('${lt.id}')"><i class="fa-solid fa-medal"></i> View Live Test Ranks</button>`
-              : `<span style="font-size:11px; font-weight:700; color:var(--text-muted); display:inline-flex; align-items:center; gap:4px;"><i class="fa-solid fa-lock"></i> Ranks Locked</span>`;
+            actionBtn = `<span style="font-size:11px; font-weight:700; color:var(--text-muted); display:inline-flex; align-items:center; gap:4px;"><i class="fa-solid fa-lock"></i> Ranks Locked</span>`;
           }
 
           const batchText = (!lt.targetBatch || lt.targetBatch === 'ALL') ? 'All-India Open' : `Batch: ${lt.targetBatch}`;
@@ -2522,6 +2549,19 @@ export async function launchScheduledLiveTest(liveTestId) {
       if (!lt) {
         showToast('Scheduled Live Test not found.');
         return;
+      }
+      const isLauncherAdmin = portalState.currentUser && ['admin', 'superadmin'].includes(String(portalState.currentUser.role || '').toLowerCase());
+      const tbLaunch = String(lt.targetBatch || 'ALL').trim();
+      if (!isLauncherAdmin && tbLaunch && tbLaunch.toUpperCase() !== 'ALL') {
+        const myBatchLaunch = portalState.currentUser && typeof getUserAssignedBatch === 'function'
+          ? getUserAssignedBatch(portalState.currentUser.userId || portalState.currentUser.mobile, portalState.currentUser.batch || portalState.currentUser.Batch)
+          : 'RP-Trail';
+        const mySetLaunch = new Set(String(myBatchLaunch || 'RP-Trail').split(/[,;|]/).map(b => b.trim().toLowerCase()).filter(Boolean));
+        const targetsLaunch = tbLaunch.split(/[,;|]/).map(b => b.trim().toLowerCase()).filter(Boolean);
+        if (!targetsLaunch.some(t => t === 'all' || mySetLaunch.has(t))) {
+          showToast(`🔒 Locked: This Live Test is restricted to Batch: ${tbLaunch}.`);
+          return;
+        }
       }
       const nowMs = Date.now();
       const sMs = new Date(lt.startTime).getTime();
@@ -4644,7 +4684,15 @@ export function stopAllPortalAudioAndMediaPlayback() {
 
 export function cancelStenoTest(forceSkipPrompt = false) {
       if (!forceSkipPrompt && typeof window.isAnyActiveExamRunning === 'function' && window.isAnyActiveExamRunning() && typeof window.promptSaveOrStayBeforeExamExit === 'function') {
-        window.promptSaveOrStayBeforeExamExit(() => cancelStenoTest(true));
+        window.promptSaveOrStayBeforeExamExit(
+          () => cancelStenoTest(true),
+          'You can stay in the test, save & pause your draft to resume from any device, exit without submitting, or submit now.',
+          () => {
+            if (typeof window.clearActiveTypingExamDraft === 'function') window.clearActiveTypingExamDraft();
+            cancelStenoTest(true);
+            showToast('Exited exam without submitting.');
+          }
+        );
         return;
       }
       document.body.classList.remove('reading-time-fullscreen-lock');
@@ -4657,6 +4705,9 @@ export function cancelStenoTest(forceSkipPrompt = false) {
         if (window.activeTestTimer) {
           clearInterval(window.activeTestTimer);
           window.activeTestTimer = null;
+        }
+        if (typeof window.stopMinuteByMinuteTelemetryTracker === 'function') {
+          window.stopMinuteByMinuteTelemetryTracker();
         }
         portalState.isTypingTimerStarted = false;
         portalState.isTestPaused = false;
@@ -4715,7 +4766,10 @@ export function togglePauseStenoTest() {
         if (pauseBtn) pauseBtn.innerHTML = '<i class="fa-solid fa-play"></i> Resume';
         if (audioElem) audioElem.pause();
         updateLiveTypingStatusBar('Paused');
-        showToast('Test paused.');
+        if (typeof window.captureActiveExamAutosave === 'function') {
+          window.captureActiveExamAutosave(true);
+        }
+        showToast('Test paused & progress synced to cloud — you can resume from any device.');
       } else {
         if (pauseBtn) pauseBtn.innerHTML = '<i class="fa-solid fa-pause"></i> Pause';
         if (audioElem) audioElem.play().catch(() => {});
@@ -5175,6 +5229,14 @@ export function startExamHallSynth() {
         const userVol = Math.max(0.05, Math.min(2.0, (window.examHallNoiseVolumePct || 45) / 50));
         const profile = window.examHallNoiseProfile || 'full_mix';
 
+        if (examHallIntervalId) {
+          clearInterval(examHallIntervalId);
+          examHallIntervalId = null;
+        }
+        if (examHallNoiseNode) {
+          try { examHallNoiseNode.stop(); } catch (_stErr) {}
+          examHallNoiseNode = null;
+        }
         if (profile !== 'keys_only') {
           const bufferSize = portalState.examHallAudioCtx.sampleRate * 2;
           const noiseBuffer = portalState.examHallAudioCtx.createBuffer(1, bufferSize, portalState.examHallAudioCtx.sampleRate);
@@ -10291,11 +10353,18 @@ export function confirmExamAndStartTranscription(overrideRuleKey = '') {
 }
 
 export function getActiveEvaluationRules(subtabName, categoryType) {
-      const cleanSubtab = subtabName ? subtabName.replace(/[^a-zA-Z0-9_]/g, '_') : 'General';
-      const specificKey = `${categoryType}_${cleanSubtab}`;
-      return portalState.allEvaluationRules[specificKey] || 
-             portalState.allEvaluationRules[subtabName] ||
-             portalState.allEvaluationRules[categoryType] || 
+      const cleanSubtab = subtabName ? String(subtabName).replace(/[^a-zA-Z0-9_]/g, '_') : 'General';
+      const specificKey = categoryType ? `${categoryType}_${cleanSubtab}` : cleanSubtab;
+      if (typeof getEvaluationRulesForTab === 'function') {
+        const direct = getEvaluationRulesForTab(specificKey)
+          || (subtabName ? getEvaluationRulesForTab(subtabName) : null)
+          || (categoryType ? getEvaluationRulesForTab(categoryType) : null);
+        if (direct) return direct;
+      }
+      const allRules = portalState.allEvaluationRules || {};
+      return allRules[specificKey] ||
+             allRules[subtabName] ||
+             allRules[categoryType] ||
              null;
     }
 
@@ -10649,13 +10718,14 @@ export function closeLiveBatchContestLobbyModal() {
       if (modal) modal.style.display = 'none';
     }
 
-export function openLiveBatchMeritListModal(liveTestId) {
+export function openLiveBatchMeritListModal(liveTestId, fromAdminPanel = false) {
       const list = typeof getScheduledLiveTestsList === 'function' ? getScheduledLiveTestsList() : [];
       const lt = list.find(item => String(item.id) === String(liveTestId)) || { id: liveTestId, title: 'Live Test', targetBatch: 'All Batches' };
       const announceState = getLiveTestResultAnnouncementState(lt);
       const status = _collectLiveTestParticipantsAndUserStatus(lt);
 
       const isAdmin = portalState.currentUser && ['admin', 'superadmin'].includes(String(portalState.currentUser.role || '').toLowerCase());
+      const allowAdminDirectInspect = Boolean(fromAdminPanel && isAdmin);
 
       let modal = document.getElementById('live-batch-merit-list-modal');
       if (!modal) {
@@ -10666,8 +10736,8 @@ export function openLiveBatchMeritListModal(liveTestId) {
         document.body.appendChild(modal);
       }
 
-      // Live Test Ranks MUST NOT be visible until the candidate has attempted & submitted this Live Test (Admins exempt)
-      if (!isAdmin && !status.attempted) {
+      // Live Test Ranks MUST NOT be visible from student view until the user (including Admin/Superadmin/Monitor) attempts & submits this Live Test
+      if (!allowAdminDirectInspect && !status.attempted) {
         modal.innerHTML = `
           <div class="modal-content" style="max-width: 560px; width: 95%; border-radius: 16px; padding: 26px; background: var(--surface); border: 1.5px solid var(--primary); box-shadow: 0 20px 50px rgba(0,0,0,0.4); text-align: center;">
             <div style="width: 54px; height: 54px; border-radius: 50%; background: rgba(79,70,229,0.12); color: var(--primary); display: inline-flex; align-items: center; justify-content: center; font-size: 22px; margin-bottom: 12px;">
@@ -10685,7 +10755,7 @@ export function openLiveBatchMeritListModal(liveTestId) {
       }
 
       // Live Test Result & Rank list MUST be shown ONLY after the Live Test result is announced!
-      if (!announceState.announced && !isAdmin) {
+      if (!announceState.announced && !allowAdminDirectInspect) {
         const submittedBanner = status.attempted
           ? `<div style="margin: 0 0 12px; padding: 10px 12px; border-radius: 10px; background: rgba(5,150,105,0.1); border: 1px solid rgba(5,150,105,0.3); color: #047857; font-size: 12.5px; font-weight: 700;">
               <i class="fa-solid fa-circle-check"></i> Your attempt has been recorded! Re-attempting this Live Test is locked.

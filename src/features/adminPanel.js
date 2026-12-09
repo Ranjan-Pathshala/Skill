@@ -1601,7 +1601,7 @@ export function openAdminLeaderboardCompleteSheet() {
     const acc = (parseFloat(h.AccuracyPercentage ?? h.accuracyPercentage ?? 0) || 0).toFixed(1);
     const fullErr = h.FullMistakes ?? h.fullMistakes ?? '';
     const halfErr = h.HalfMistakes ?? h.halfMistakes ?? '';
-    const totalErr = h.TotalMistakes ?? h.totalMistakes ?? h.Mistakes ?? h.mistakes ?? '';
+    const totalErr = h.totalWeightedMistakes ?? h.TotalWeightedMistakes ?? h.TotalMistakes ?? h.totalMistakes ?? h.TotalErrorCount ?? h.totalErrorCount ?? h.Mistakes ?? h.mistakes ?? '';
     const errText = (fullErr !== '' || halfErr !== '')
       ? `${fullErr || 0}F / ${halfErr || 0}H${totalErr !== '' ? ` (${totalErr})` : ''}`
       : (totalErr !== '' ? String(totalErr) : '—');
@@ -4785,17 +4785,8 @@ export function renderAdminUsers() {
             : [String(u.Batch || u.batch || 'RP-Trail')];
           const monitorBatchesForUser = typeof getUserMonitorBatchesList === 'function' ? getUserMonitorBatchesList(uId) : [];
           const canEditTarget = isAdminOrSuper && (isSuperAdmin || (uRole !== 'admin' && uRole !== 'superadmin'));
-          const isHashedVal = (val) => {
-            const s = String(val || '').trim();
-            if (!s) return false;
-            return (s.includes('$') && s.length >= 24) || /^[a-f0-9]{64}$/i.test(s) || /^\$2[aby]\$\d{2}\$/.test(s);
-          };
-          const cachedSavedPass = getAdminSavedPassword(uId, uEmail, uMobile);
-          const dbVisiblePass = [u.VisiblePassword, u.visiblePassword, u.PlainPassword, u.Password, u.password]
-            .map(v => String(v || '').trim())
-            .find(v => v && v !== '-' && !isHashedVal(v)) || '';
-          const visiblePass = dbVisiblePass || cachedSavedPass || '';
-          const isPassHashed = Boolean(u.PasswordIsHashed) && !visiblePass;
+          const cachedSavedPass = getAdminSavedPassword(uId);
+          const visiblePass = cachedSavedPass || '';
           const isAutoFreeTier = Boolean(u.AutoSwitchedToFreeTier || userBatchesList.every(b => String(b || '').toLowerCase() === 'rp-trail'));
           const safeUidAttr = uId.replace(/\\/g, '\\\\').replace(/'/g, "\\'").replace(/"/g, '&quot;');
           const safePermsAttr = String(uPerms || 'ALL').replace(/\\/g, '\\\\').replace(/'/g, "\\'").replace(/"/g, '&quot;');
@@ -4818,19 +4809,27 @@ export function renderAdminUsers() {
 
           const isEmailVer = safeEmailVer(u);
           const isMobileVer = safeMobVer(u);
-          const safePassAttr = visiblePass.replace(/\\/g, '\\\\').replace(/'/g, "\\'").replace(/"/g, '&quot;');
+          const cleanStudentMob10 = String(uMobile || '').replace(/[^0-9]/g, '').slice(-10);
           const passwordCellHtml = visiblePass
-            ? `<div style="display:flex; flex-direction:column; gap:4px; min-width:160px;">
+            ? `<div style="display:flex; flex-direction:column; gap:4px; min-width:185px;">
                 <div style="display:flex; align-items:center; gap:4px; flex-wrap:wrap;">
-                  <code id="adm-pass-val-${safeEscape(uId)}" data-plain="${safePassAttr}" data-revealed="1" class="mono-num" style="font-size:11.5px; font-weight:700; color:var(--secondary); background:var(--background); padding:2px 6px; border-radius:6px; border:1px solid var(--border); user-select:all;">${safeEscape(visiblePass)}</code>
-                  <button type="button" class="btn btn-secondary btn-sm" style="padding:2px 6px; min-height:24px; font-size:10.5px;" onclick="toggleAdminRowPasswordReveal('${safeUidAttr}', this)" title="Hide / Show Password"><i class="fa-solid fa-eye-slash"></i></button>
-                  <button type="button" class="btn btn-secondary btn-sm" style="padding:2px 6px; min-height:24px; font-size:10.5px;" onclick="copyAdminRowPassword('${safeUidAttr}')" title="Copy Password"><i class="fa-regular fa-copy"></i></button>
+                  <code id="adm-pass-val-${safeEscape(uId)}" data-revealed="0" class="mono-num" style="font-size:11.5px; font-weight:700; color:var(--secondary); background:var(--background); padding:2px 6px; border-radius:6px; border:1px solid var(--border); user-select:all;">••••••••</code>
+                  <button type="button" class="btn btn-secondary btn-sm" style="padding:2px 6px; min-height:24px; font-size:10.5px;" onclick="toggleAdminRowPasswordReveal('${safeUidAttr}', this)" title="Show / Hide Temporary Password"><i class="fa-solid fa-eye"></i></button>
+                  <button type="button" class="btn btn-secondary btn-sm" style="padding:2px 6px; min-height:24px; font-size:10.5px;" onclick="copyAdminRowPassword('${safeUidAttr}')" title="Copy Temporary Password"><i class="fa-regular fa-copy"></i></button>
+                  ${cleanStudentMob10.length === 10 ? `<button type="button" class="btn btn-success btn-sm" style="padding:2px 6px; min-height:24px; font-size:10.5px;" onclick="window.shareAdminTempPasswordWhatsApp('${safeUidAttr}')" title="Share Temporary Password via WhatsApp"><i class="fa-brands fa-whatsapp"></i></button>` : ''}
                 </div>
-                ${canEditTarget ? `<button type="button" class="btn btn-secondary btn-sm" style="padding:2px 7px; min-height:24px; font-size:10px; align-self:flex-start;" onclick="openAdminEditUserModal('${safeUidAttr}', true)"><i class="fa-solid fa-key"></i> Change</button>` : ''}
+                <div style="font-size:9.5px; color:#059669; font-weight:700;">Session-only temp view (hashed on server)</div>
+                ${canEditTarget ? `<div style="display:flex; gap:4px; flex-wrap:wrap;">
+                  <button type="button" class="btn btn-secondary btn-sm" style="padding:2px 7px; min-height:24px; font-size:10px;" onclick="openAdminEditUserModal('${safeUidAttr}', true)"><i class="fa-solid fa-key"></i> Change</button>
+                  <button type="button" class="btn btn-secondary btn-sm" style="padding:2px 7px; min-height:24px; font-size:10px; color:#4f46e5; border-color:rgba(79,70,229,0.35);" onclick="window.quickResetAndCopyAdminUserPassword('${safeUidAttr}', '${safeNameAttr}')"><i class="fa-solid fa-bolt"></i> Reset &amp; Copy</button>
+                </div>` : ''}
               </div>`
-            : `<div style="display:flex; flex-direction:column; gap:5px; min-width:155px;">
-                <span class="rp-pass-encrypted-badge" title="Existing password is stored as a one-way SHA-256 hash in the database. Click Set / Show Password to assign a new readable password."><i class="fa-solid fa-lock"></i> ${isPassHashed ? 'Encrypted in DB' : 'Hidden (Hashed)'}</span>
-                ${canEditTarget ? `<button type="button" class="btn btn-primary btn-sm" style="padding:3px 8px; min-height:26px; font-size:10.5px; align-self:flex-start;" onclick="openAdminEditUserModal('${safeUidAttr}', true)"><i class="fa-solid fa-key"></i> Set / Show Password</button>` : ''}
+            : `<div style="display:flex; flex-direction:column; gap:5px; min-width:185px;">
+                <span class="rp-pass-encrypted-badge" title="Student passwords are stored as one-way hashes and cannot be read back in plaintext. Use Reset & Copy or Set to issue a temporary/new password."><i class="fa-solid fa-shield-halved"></i> Your Preferred Password</span>
+                ${canEditTarget ? `<div style="display:flex; gap:4px; flex-wrap:wrap;">
+                  <button type="button" class="btn btn-primary btn-sm" style="padding:3px 8px; min-height:26px; font-size:10.5px;" onclick="window.quickResetAndCopyAdminUserPassword('${safeUidAttr}', '${safeNameAttr}')" title="Generate a temporary password, save securely, copy to clipboard, and reveal for this session"><i class="fa-solid fa-bolt"></i> Reset &amp; Copy</button>
+                  <button type="button" class="btn btn-secondary btn-sm" style="padding:3px 8px; min-height:26px; font-size:10.5px;" onclick="openAdminEditUserModal('${safeUidAttr}', true)" title="Set a custom password for this user"><i class="fa-solid fa-key"></i> Set</button>
+                </div>` : ''}
               </div>`;
 
           const tr = document.createElement('tr');
@@ -4906,22 +4905,45 @@ export function renderAdminUsers() {
               })() : ''}
             </td>
             <td style="min-width: 108px;">
-              <select class="form-control" style="padding:4px 8px; min-height:30px; min-width:96px; font-size:12px; font-weight:700; margin:0; color:${uStatus==='blocked'?'var(--danger)':'#059669'};" onchange="updateUserRole('${safeUidAttr}', '${uRole}', this.value, '${safePermsAttr}', '${safeStudentPermsAttr}')">
-                <option value="active" ${uStatus==='active'?'selected':''}>Active</option>
-                <option value="blocked" ${uStatus==='blocked'?'selected':''}>Blocked</option>
-              </select>
-            </td>
-            <td style="min-width: 210px;">
-              <div style="display:flex; gap:5px; flex-wrap:nowrap; align-items:center; white-space:nowrap;">
-                ${canEditTarget ? `
-                  <button type="button" class="btn btn-secondary btn-sm" style="white-space:nowrap; flex-shrink:0;" onclick="openAdminEditUserModal('${safeUidAttr}', false)" title="Edit Name, Email, Mobile, Parent Details & Password"><i class="fa-solid fa-user-pen"></i> Edit</button>
-                  <button type="button" class="btn btn-primary btn-sm" style="white-space:nowrap; flex-shrink:0;" onclick="openSuperadminPermissionsModal('${safeUidAttr}', '${safeNameAttr}', '${uRole}', '${uStatus}', '${safePermsAttr}', '${safeStudentPermsAttr}')" title="Configure Portal Tabs, Admin Subtabs & Material Upload Scope"><i class="fa-solid fa-key"></i> Tabs</button>
-                ` : ''}
-                ${uStatus === 'blocked'
-                  ? `<button type="button" class="btn btn-success btn-sm" style="white-space:nowrap; flex-shrink:0;" onclick="updateUserRole('${safeUidAttr}', '${uRole}', 'active', '${safePermsAttr}', '${safeStudentPermsAttr}')"><i class="fa-solid fa-unlock"></i> Unblock</button>`
-                  : `<button type="button" class="btn btn-danger btn-sm" style="white-space:nowrap; flex-shrink:0;" onclick="updateUserRole('${safeUidAttr}', '${uRole}', 'blocked', '${safePermsAttr}', '${safeStudentPermsAttr}')"><i class="fa-solid fa-ban"></i> Block</button>`
+              ${(() => {
+                const isRowLocked = Boolean(u.AllDevicesLocked || u.allDevicesLocked || uStatus === 'locked');
+                if (uStatus === 'blocked') {
+                  return `<span style="display:inline-flex; align-items:center; gap:5px; padding:4px 9px; border-radius:6px; font-size:11.5px; font-weight:800; background:rgba(220,38,38,0.12); color:#dc2626; border:1px solid rgba(220,38,38,0.28);" title="Account is suspended — student cannot sign in until unblocked"><i class="fa-solid fa-ban"></i> Blocked</span>`;
                 }
-              </div>
+                if (isRowLocked) {
+                  return `<span style="display:inline-flex; align-items:center; gap:5px; padding:4px 9px; border-radius:6px; font-size:11.5px; font-weight:800; background:rgba(190,18,60,0.12); color:#be123c; border:1px solid rgba(190,18,60,0.3);" title="All devices locked & active sessions terminated until unlocked"><i class="fa-solid fa-lock"></i> Locked</span>`;
+                }
+                return `<span style="display:inline-flex; align-items:center; gap:5px; padding:4px 9px; border-radius:6px; font-size:11.5px; font-weight:800; background:rgba(5,150,105,0.12); color:#059669; border:1px solid rgba(5,150,105,0.28);" title="Account is active and can sign in normally"><i class="fa-solid fa-circle-check"></i> Active</span>`;
+              })()}
+            </td>
+            <td style="min-width: 230px;">
+              ${(() => {
+                let localLocksMap = {};
+                try { localLocksMap = JSON.parse(localStorage.getItem('rp_global_device_locks_v1') || '{}') || {}; } catch (_e) {}
+                const isDevicesLocked = Boolean(u.AllDevicesLocked || u.allDevicesLocked || uStatus === 'locked' || (localLocksMap[uId] && localLocksMap[uId].locked));
+                const canBlockOrLock = canEditTarget && uRole !== 'superadmin';
+                return `
+                  <div style="display:flex; flex-direction:column; gap:5px;">
+                    <div style="display:flex; gap:5px; flex-wrap:nowrap; align-items:center; white-space:nowrap;">
+                      ${canEditTarget ? `
+                        <button type="button" class="btn btn-secondary btn-sm" style="white-space:nowrap; flex-shrink:0;" onclick="openAdminEditUserModal('${safeUidAttr}', false)" title="Edit Name, Email, Mobile, Parent Details & Password"><i class="fa-solid fa-user-pen"></i> Edit</button>
+                        <button type="button" class="btn btn-primary btn-sm" style="white-space:nowrap; flex-shrink:0;" onclick="openSuperadminPermissionsModal('${safeUidAttr}', '${safeNameAttr}', '${uRole}', '${uStatus}', '${safePermsAttr}', '${safeStudentPermsAttr}')" title="Configure Portal Tabs, Admin Subtabs & Material Upload Scope"><i class="fa-solid fa-key"></i> Tabs</button>
+                      ` : ''}
+                      ${canBlockOrLock ? (uStatus === 'blocked'
+                        ? `<button type="button" class="btn btn-success btn-sm" style="white-space:nowrap; flex-shrink:0;" onclick="updateUserRole('${safeUidAttr}', '${uRole}', 'active', '${safePermsAttr}', '${safeStudentPermsAttr}')" title="Restore student account login access"><i class="fa-solid fa-unlock"></i> Unblock</button>`
+                        : `<button type="button" class="btn btn-danger btn-sm" style="white-space:nowrap; flex-shrink:0;" onclick="updateUserRole('${safeUidAttr}', '${uRole}', 'blocked', '${safePermsAttr}', '${safeStudentPermsAttr}')" title="Suspend student account (prevents login & ends active sessions)"><i class="fa-solid fa-ban"></i> Block</button>`)
+                        : ''}
+                    </div>
+                    ${canBlockOrLock ? `
+                      <div style="display:flex; gap:4px; flex-wrap:wrap;">
+                        ${isDevicesLocked
+                          ? `<button type="button" class="btn btn-sm btn-success rp-cross-device-lock-btn" style="font-size:10px; padding:3px 8px; min-height:24px;" onclick="window.lockUserAcrossAllDevices('${safeUidAttr}', 'UNLOCK')" title="Allow this student to sign in on devices again"><i class="fa-solid fa-unlock"></i> Unlock Devices</button>`
+                          : `<button type="button" class="btn btn-sm btn-danger rp-cross-device-lock-btn" style="font-size:10px; padding:3px 8px; min-height:24px; background:#be123c;" onclick="window.lockUserAcrossAllDevices('${safeUidAttr}', 'LOCK_ALL')" title="Security lock: immediately log out every active phone/PC session and lock device access"><i class="fa-solid fa-mobile-screen-button"></i> Lock All Devices</button>`}
+                      </div>
+                    ` : ''}
+                  </div>
+                `;
+              })()}
             </td>
           `;
           tbody.appendChild(tr);
@@ -4929,52 +4951,146 @@ export function renderAdminUsers() {
           console.error('renderAdminUsers row error:', rowErr);
         }
       });
-      if (typeof window.enhanceAdminUsersTableWithDeviceLocks === 'function') {
-        try { window.enhanceAdminUsersTableWithDeviceLocks(); } catch (e) {}
-      }
     }
 
 export const ADMIN_SAVED_PASSWORDS_STORAGE_KEY = 'rp_admin_saved_passwords_v1';
 
-export function getAdminSavedPassword(userId, email = '', mobile = '') {
+// Proactively remove any legacy plaintext passwords from browser localStorage
+try { localStorage.removeItem(ADMIN_SAVED_PASSWORDS_STORAGE_KEY); } catch (_e) {}
+
+export function getAdminSavedPassword(userId) {
       const uidKey = String(userId || '').trim();
-      const emailKey = String(email || '').trim().toLowerCase();
-      const mobKey = String(mobile || '').replace(/\D/g, '').slice(-10);
       window.__adminSessionPasswordCache = window.__adminSessionPasswordCache || {};
       if (uidKey && window.__adminSessionPasswordCache[uidKey]) {
         return String(window.__adminSessionPasswordCache[uidKey]);
       }
-      try {
-        const map = JSON.parse(localStorage.getItem(ADMIN_SAVED_PASSWORDS_STORAGE_KEY) || '{}');
-        if (map && typeof map === 'object') {
-          if (uidKey && map[uidKey]) return String(map[uidKey]);
-          if (uidKey && map[uidKey.toLowerCase()]) return String(map[uidKey.toLowerCase()]);
-          if (emailKey && map[emailKey]) return String(map[emailKey]);
-          if (mobKey && map[mobKey]) return String(map[mobKey]);
-        }
-      } catch (e) {}
       return '';
     }
 
-export function saveAdminSavedPassword(userId, plainPassword, email = '', mobile = '') {
+export function saveAdminSavedPassword(userId, plainPassword) {
       const uidKey = String(userId || '').trim();
-      const emailKey = String(email || '').trim().toLowerCase();
-      const mobKey = String(mobile || '').replace(/\D/g, '').slice(-10);
       const pass = String(plainPassword || '').trim();
-      if (!pass) return;
+      if (!uidKey || !pass) return;
+      // Keep newly issued temporary passwords in volatile RAM only (auto-cleared on reload/logout; never written to disk/localStorage)
       window.__adminSessionPasswordCache = window.__adminSessionPasswordCache || {};
-      if (uidKey) window.__adminSessionPasswordCache[uidKey] = pass;
-      try {
-        const map = JSON.parse(localStorage.getItem(ADMIN_SAVED_PASSWORDS_STORAGE_KEY) || '{}') || {};
-        if (uidKey) {
-          map[uidKey] = pass;
-          map[uidKey.toLowerCase()] = pass;
-        }
-        if (emailKey) map[emailKey] = pass;
-        if (mobKey) map[mobKey] = pass;
-        localStorage.setItem(ADMIN_SAVED_PASSWORDS_STORAGE_KEY, JSON.stringify(map));
-      } catch (e) {}
+      window.__adminSessionPasswordCache[uidKey] = pass;
     }
+
+window.quickResetAndCopyAdminUserPassword = async function(userId, userName = '') {
+      const uidStr = String(userId || '').trim();
+      if (!uidStr) return;
+      window.__adminPassResetInFlight = window.__adminPassResetInFlight || {};
+      if (window.__adminPassResetInFlight[uidStr]) return;
+      window.__adminPassResetInFlight[uidStr] = true;
+      try {
+        const list = (portalState.adminData && Array.isArray(portalState.adminData.users)) ? portalState.adminData.users.map(normalizeUserRecord) : [];
+        const u = list.find(x => String(x.UserID || x.userId || '') === uidStr);
+        if (!u) {
+          showToast('User record not found. Please reload Admin data.');
+          return;
+        }
+        const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghjkmnpqrstuvwxyz23456789';
+        const randBytes = new Uint32Array(7);
+        if (window.crypto && typeof window.crypto.getRandomValues === 'function') {
+          window.crypto.getRandomValues(randBytes);
+        } else {
+          for (let i = 0; i < randBytes.length; i++) randBytes[i] = Math.floor(Math.random() * 0xffffffff);
+        }
+        let tempPass = 'RP@';
+        for (let i = 0; i < randBytes.length; i++) tempPass += chars[randBytes[i] % chars.length];
+
+        const cleanName = String(u.Name || userName || uidStr).trim();
+        const cleanEmail = String(u.Email || '').trim().toLowerCase();
+        const cleanMob = String(u.Mobile || '').replace(/[^0-9]/g, '').slice(-10);
+        const res = await apiCall('adminUpdateUserDetails', {
+          targetUserId: String(u.UserID || uidStr),
+          name: cleanName,
+          email: cleanEmail,
+          mobile: cleanMob,
+          newPassword: tempPass,
+          passwordOnlyReset: true
+        });
+        if (res && res.success) {
+          saveAdminSavedPassword(String(u.UserID || uidStr), tempPass);
+          if (portalState.adminData && Array.isArray(portalState.adminData.users)) {
+            const idx = portalState.adminData.users.findIndex(x => String(x.UserID || x.userId || '') === uidStr);
+            if (idx !== -1 && res.updatedUser) {
+              portalState.adminData.users[idx] = { ...portalState.adminData.users[idx], ...res.updatedUser, Password: '', VisiblePassword: '' };
+            }
+          }
+          copyTextWithFallback_(tempPass);
+          renderAdminUsers();
+          showToast(`✅ Temporary password set & copied for ${cleanName}: ${tempPass} (active sessions revoked)`);
+        } else {
+          showToast(res?.message || 'Could not reset password.');
+        }
+      } catch (err) {
+        console.error('quickResetAndCopyAdminUserPassword error:', err);
+        showToast('⚠️ Error resetting user password.');
+      } finally {
+        delete window.__adminPassResetInFlight[uidStr];
+      }
+    };
+
+function copyTextWithFallback_(text) {
+      const val = String(text || '');
+      if (!val) return Promise.resolve(false);
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        return navigator.clipboard.writeText(val).then(() => true).catch(() => {
+          try {
+            const ta = document.createElement('textarea');
+            ta.value = val;
+            ta.style.cssText = 'position:fixed;left:-9999px;top:-9999px;opacity:0;';
+            document.body.appendChild(ta);
+            ta.select();
+            const ok = document.execCommand('copy');
+            document.body.removeChild(ta);
+            return Boolean(ok);
+          } catch (_e) {
+            return false;
+          }
+        });
+      }
+      try {
+        const ta = document.createElement('textarea');
+        ta.value = val;
+        ta.style.cssText = 'position:fixed;left:-9999px;top:-9999px;opacity:0;';
+        document.body.appendChild(ta);
+        ta.select();
+        const ok = document.execCommand('copy');
+        document.body.removeChild(ta);
+        return Promise.resolve(Boolean(ok));
+      } catch (_e) {
+        return Promise.resolve(false);
+      }
+    }
+
+window.shareAdminTempPasswordWhatsApp = function(userId) {
+      const uidStr = String(userId || '').trim();
+      const plain = getAdminSavedPassword(uidStr);
+      if (!plain) {
+        showToast('Click "Reset & Copy" or "Set" first to issue a temporary password.');
+        return;
+      }
+      const list = (portalState.adminData && Array.isArray(portalState.adminData.users)) ? portalState.adminData.users.map(normalizeUserRecord) : [];
+      const u = list.find(x => String(x.UserID || x.userId || '') === uidStr);
+      const mob10 = u ? String(u.Mobile || '').replace(/[^0-9]/g, '').slice(-10) : '';
+      if (mob10.length !== 10) {
+        showToast('Valid 10-digit student mobile number not available.');
+        return;
+      }
+      const studentName = String((u && u.Name) || 'Student').trim();
+      const loginId = String((u && u.Email) || mob10).trim();
+      const msg = `Hello ${studentName},\n\nYour temporary login password for RP Skill | Ranjan Pathshala has been reset:\nLogin ID: ${loginId}\nTemporary Password: ${plain}\n\nPlease sign in and change it to your preferred password from Profile Settings.`;
+      const waLink = `https://wa.me/91${mob10}?text=${encodeURIComponent(msg)}`;
+      const a = document.createElement('a');
+      a.href = waLink;
+      a.target = '_blank';
+      a.rel = 'noopener noreferrer';
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+    };
 
 export function openAdminUserBatchManagerModal(userId) {
       const list = (portalState.adminData && Array.isArray(portalState.adminData.users)) ? portalState.adminData.users.map(normalizeUserRecord) : [];
@@ -5098,12 +5214,11 @@ export async function saveAdminUserBatchManagerModal() {
     }
 
 export function copyAdminRowPassword(userId) {
-      const codeEl = document.getElementById('adm-pass-val-' + userId);
-      const plain = codeEl ? (codeEl.getAttribute('data-plain') || '') : '';
+      const plain = getAdminSavedPassword(userId);
       if (!plain) return;
-      if (navigator.clipboard && navigator.clipboard.writeText) {
-        navigator.clipboard.writeText(plain).then(() => showToast('📋 User password copied to clipboard!')).catch(() => {});
-      }
+      copyTextWithFallback_(plain).then((ok) => {
+        showToast(ok ? '📋 Temporary password copied to clipboard!' : '⚠️ Unable to copy automatically — click the eye icon to view.');
+      });
     }
 
 export function toggleAdminRowPasswordReveal(userId, btnEl) {
@@ -5115,7 +5230,9 @@ export function toggleAdminRowPasswordReveal(userId, btnEl) {
         codeEl.setAttribute('data-revealed', '0');
         if (btnEl) btnEl.innerHTML = '<i class="fa-solid fa-eye"></i>';
       } else {
-        codeEl.textContent = codeEl.getAttribute('data-plain') || '';
+        const plain = getAdminSavedPassword(userId);
+        if (!plain) return;
+        codeEl.textContent = plain;
         codeEl.setAttribute('data-revealed', '1');
         if (btnEl) btnEl.innerHTML = '<i class="fa-solid fa-eye-slash"></i>';
       }
@@ -5160,18 +5277,7 @@ export function openAdminEditUserModal(userId, focusPassword) {
           passInput.type = 'password';
         }
         if (hint) {
-          const isHashedEditVal = (val) => {
-            const s = String(val || '').trim();
-            if (!s) return false;
-            return (s.includes('$') && s.length >= 24) || /^[a-f0-9]{64}$/i.test(s) || /^\$2[aby]\$\d{2}\$/.test(s);
-          };
-          const cleanVis = [u.VisiblePassword, u.visiblePassword, u.PlainPassword, u.Password, u.password]
-            .map(v => String(v || '').trim())
-            .find(v => v && v !== '-' && !isHashedEditVal(v)) || '';
-          const cached = cleanVis || getAdminSavedPassword(u.UserID, u.Email, u.Mobile);
-          hint.textContent = cached
-            ? `Current password: ${cached} — enter a new password below to change it.`
-            : 'Current password is encrypted (Salted SHA-256) in the database. Enter a new password below to set and display it in Admin Panel.';
+          hint.textContent = 'Current password: Your Preferred Password (securely protected). Enter a new password below to reset it and revoke active sessions.';
         }
         if (ev) {
           try { ev.checked = Boolean(u.EmailVerified === true || u.emailVerified === true || (typeof isUserEmailAlreadyVerified === 'function' && isUserEmailAlreadyVerified(u))); } catch (e) { ev.checked = false; }
@@ -5244,13 +5350,12 @@ export async function saveAdminEditedUserDetails() {
           parentMobile: parentMobile || mobile,
           parentEmail: parentEmail || email,
           newPassword: newPassword || undefined,
-          visiblePassword: newPassword || undefined,
           emailVerified,
           mobileVerified
         });
         if (res && res.success) {
           if (newPassword) {
-            saveAdminSavedPassword(userId, newPassword, email, mobile);
+            saveAdminSavedPassword(userId, newPassword);
           }
           if (portalState.adminData && Array.isArray(portalState.adminData.users)) {
             const idx = portalState.adminData.users.findIndex(x => String(x.UserID || x.userId) === String(userId));
@@ -5263,13 +5368,13 @@ export async function saveAdminEditedUserDetails() {
                 ParentName: parentName || name,
                 ParentMobile: parentMobile || mobile,
                 ParentEmail: parentEmail || email,
-                Password: newPassword || portalState.adminData.users[idx].Password || '',
-                VisiblePassword: newPassword || (res?.updatedUser?.VisiblePassword && res.updatedUser.VisiblePassword !== '-' ? res.updatedUser.VisiblePassword : '') || (portalState.adminData.users[idx].VisiblePassword && portalState.adminData.users[idx].VisiblePassword !== '-' ? portalState.adminData.users[idx].VisiblePassword : ''),
+                Password: '',
+                VisiblePassword: '',
                 EmailVerified: emailVerified,
                 emailVerified: emailVerified,
                 MobileVerified: mobileVerified,
                 mobileVerified: mobileVerified,
-                PasswordIsHashed: newPassword ? false : portalState.adminData.users[idx].PasswordIsHashed
+                PasswordIsHashed: true
               };
             }
           }
@@ -5915,11 +6020,17 @@ export async function updateUserRole(userId, role, status, adminPermissions = 'A
       if (typeof logPortalAction === 'function') {
         logPortalAction('USER_PERMISSION_CHANGE', `Updated User ${userId} -> Role: ${role.toUpperCase()}, Status: ${status.toUpperCase()}, AdminTabs: ${adminPermissions || 'ALL'}, PortalTabs: ${studentTabPermissions || 'ALL'}`);
       }
+      let prevSnapshot = null;
       if (portalState.adminData && Array.isArray(portalState.adminData.users)) {
         const target = portalState.adminData.users.find(u => String(u.UserID) === String(userId));
         if (target) {
+          prevSnapshot = { ...target };
           target.Role = role;
           target.Status = status;
+          if (String(status).toLowerCase() === 'active') {
+            target.AllDevicesLocked = false;
+            target.allDevicesLocked = false;
+          }
           target.AdminPermissions = adminPermissions;
           target.AdminUploadTypes = resolvedUploadTypes;
           target.AdminUploadBatches = resolvedUploadBatches;
@@ -5934,13 +6045,34 @@ export async function updateUserRole(userId, role, status, adminPermissions = 'A
         portalState.currentUser.adminUploadBatches = resolvedUploadBatches;
         portalState.currentUser.studentTabPermissions = studentTabPermissions;
         portalState.currentUser.StudentTabPermissions = studentTabPermissions;
-        localStorage.setItem('steno_user', JSON.stringify(portalState.currentUser));
+        try { localStorage.setItem('steno_user', JSON.stringify(portalState.currentUser)); } catch (_e) {}
         setupAuthenticatedUI();
       }
       renderAdminUsers();
       if (typeof renderHelpAdminContacts === 'function') renderHelpAdminContacts();
 
-      // Immediately broadcast block / unblock across all open tabs & sessions so blocked users are logged out on the spot
+      const res = await apiCall('updateUserRoleStatus', {
+        requesterId: portalState.currentUser ? portalState.currentUser.userId : '',
+        targetUserId: userId,
+        newRole: role,
+        newStatus: status,
+        adminPermissions: adminPermissions,
+        adminUploadTypes: resolvedUploadTypes,
+        adminUploadBatches: resolvedUploadBatches,
+        studentTabPermissions: studentTabPermissions
+      });
+
+      if (!res || !res.success) {
+        if (prevSnapshot && portalState.adminData && Array.isArray(portalState.adminData.users)) {
+          const idx = portalState.adminData.users.findIndex(u => String(u.UserID) === String(userId));
+          if (idx !== -1) portalState.adminData.users[idx] = prevSnapshot;
+        }
+        renderAdminUsers();
+        showToast(res?.message || 'Unable to update user status or permissions.');
+        return;
+      }
+
+      // Immediately broadcast confirmed block / unblock across open tabs & clear stale lock map on unblock
       try {
         const blockedMap = JSON.parse(localStorage.getItem('rp_blocked_users_map') || '{}');
         if (String(status).toLowerCase() === 'blocked') {
@@ -5956,23 +6088,18 @@ export async function updateUserRole(userId, role, status, adminPermissions = 'A
         } else {
           delete blockedMap[String(userId)];
           localStorage.setItem('rp_blocked_users_map', JSON.stringify(blockedMap));
+          const locksMap = JSON.parse(localStorage.getItem('rp_global_device_locks_v1') || '{}');
+          if (locksMap[String(userId)]) {
+            delete locksMap[String(userId)];
+            localStorage.setItem('rp_global_device_locks_v1', JSON.stringify(locksMap));
+          }
         }
       } catch (e) {}
 
-      const res = await apiCall('updateUserRoleStatus', {
-        requesterId: portalState.currentUser ? portalState.currentUser.userId : '',
-        targetUserId: userId,
-        newRole: role,
-        newStatus: status,
-        adminPermissions: adminPermissions,
-        adminUploadTypes: resolvedUploadTypes,
-        adminUploadBatches: resolvedUploadBatches,
-        studentTabPermissions: studentTabPermissions
-      });
       showToast(String(status).toLowerCase() === 'blocked'
         ? `🚫 User ${userId} blocked & immediately logged out from all active sessions!`
-        : (res.message || `Updated ${userId} permissions & role (${role.toUpperCase()})`));
-      if (res.success) loadAdminData();
+        : (res.message || `Updated ${userId} (${role.toUpperCase()})`));
+      loadAdminData(true);
     }
 
 export const ADMIN_LOGS_PER_PAGE = 30;
@@ -6086,8 +6213,14 @@ export function exportAdminLogsToCSV() {
       }
       const headers = ['LogID', 'UserID', 'UserName', 'ActivityType', 'Details', 'Timestamp'];
       const escapeCsv = (val) => {
-        const s = String(val ?? '').replace(/"/g, '""');
-        return `"${s}"`;
+        let s = String(val ?? '');
+        if (/^[=+\-@\t\r]/.test(s)) s = `'${s}`;
+        return `"${s.replace(/"/g, '""')}"`;
+      };
+      const safeIsoTimestamp = (rawTs) => {
+        if (!rawTs) return '';
+        const d = new Date(rawTs);
+        return isNaN(d.getTime()) ? String(rawTs) : d.toISOString();
       };
       const normActor = (rawVal, rawRole) => (typeof window.formatCanonicalActivityActor === 'function'
         ? window.formatCanonicalActivityActor(rawVal, rawRole || '')
@@ -6098,7 +6231,7 @@ export function exportAdminLogsToCSV() {
         escapeCsv(normActor(l.UserName || '', l.UserRole || '')),
         escapeCsv(l.ActivityType || ''),
         escapeCsv(l.Details || ''),
-        escapeCsv(l.Timestamp ? new Date(l.Timestamp).toISOString() : '')
+        escapeCsv(safeIsoTimestamp(l.Timestamp))
       ].join(','));
 
       const csvContent = '\uFEFF' + [headers.join(','), ...rows].join('\n');
@@ -7909,7 +8042,8 @@ export async function mergeSelectedLocalAudioFiles() {
         }
         showToast(`✅ Merged ${files.length} audio files (${durLabel})!`);
       } catch (err) {
-        if (statusEl) statusEl.innerHTML = `<span style="color:#dc2626; font-weight:700;">Failed to merge audio files: ${err.message || err}</span>`;
+        const safeErr = typeof escapeHtml === 'function' ? escapeHtml(err?.message || String(err || 'Unknown error')) : String(err?.message || err || 'Unknown error').replace(/[&<>"']/g, '');
+        if (statusEl) statusEl.innerHTML = `<span style="color:#dc2626; font-weight:700;">Failed to merge audio files: ${safeErr}</span>`;
         showToast('⚠️ Could not decode one of the selected audio files. Try standard MP3/WAV files.');
       } finally {
         if (btn) btn.disabled = false;
@@ -8044,11 +8178,13 @@ export function hydrateAdminAutoDeletePolicyUI() {
       const days = document.getElementById('admin-autodelete-days-input');
       const typeSel = document.getElementById('admin-autodelete-type-select');
       const expChk = document.getElementById('admin-autodelete-expired-chk');
+      const timeInp = document.getElementById('admin-autodelete-time-input');
       const sum = document.getElementById('admin-autodelete-due-summary');
       if (en && !en.dataset.userTouched) en.checked = Boolean(p.enabled);
       if (days && !days.dataset.userTouched) days.value = p.defaultDays ? String(p.defaultDays) : '';
       if (typeSel && !typeSel.dataset.userTouched) typeSel.value = (Array.isArray(p.targetTypes) && p.targetTypes[0]) ? p.targetTypes[0] : 'all';
       if (expChk && !expChk.dataset.userTouched) expChk.checked = Boolean(p.deleteExpiredAutomatically);
+      if (timeInp && !timeInp.dataset.userTouched) timeInp.value = /^\d{2}:\d{2}$/.test(String(p.scheduleTime || '')) ? String(p.scheduleTime) : '01:00';
 
       const allMats = (portalState.adminData && Array.isArray(portalState.adminData.materials)) ? portalState.adminData.materials : [];
       let scheduledCount = 0;
@@ -8068,6 +8204,7 @@ export function hydrateAdminAutoDeletePolicyUI() {
         const parts = [];
         if (p.enabled && p.defaultDays > 0) parts.push(`Policy: >${p.defaultDays}d`);
         if (p.deleteExpiredAutomatically) parts.push('Auto-purge expired ON');
+        if (p.scheduleTime) parts.push(`Daily: ${p.scheduleTime}`);
         if (scheduledCount > 0) parts.push(`${scheduledCount} scheduled (${dueCount} due now)`);
         sum.textContent = parts.length ? parts.join(' · ') : 'No auto-delete rules active';
       }
@@ -8078,23 +8215,26 @@ export async function saveAdminContentAutoDeletePolicy() {
       const defaultDays = Math.max(0, parseInt(document.getElementById('admin-autodelete-days-input')?.value || '0', 10) || 0);
       const targetType = document.getElementById('admin-autodelete-type-select')?.value || 'all';
       const deleteExpiredAutomatically = Boolean(document.getElementById('admin-autodelete-expired-chk')?.checked);
+      const rawTime = String(document.getElementById('admin-autodelete-time-input')?.value || '01:00').trim();
+      const scheduleTime = /^\d{2}:\d{2}$/.test(rawTime) ? rawTime : '01:00';
       const res = await apiCall('saveContentAutoDeletePolicy', {
         enabled,
         defaultDays,
         targetTypes: [targetType],
-        deleteExpiredAutomatically
+        deleteExpiredAutomatically,
+        scheduleTime
       });
       if (res && res.success) {
         if (!portalState.adminData) portalState.adminData = {};
-        portalState.adminData.contentAutoDeletePolicy = res.policy || { enabled, defaultDays, targetTypes: [targetType], deleteExpiredAutomatically };
-        ['admin-autodelete-enable-chk', 'admin-autodelete-days-input', 'admin-autodelete-type-select', 'admin-autodelete-expired-chk'].forEach((elId) => {
+        portalState.adminData.contentAutoDeletePolicy = res.policy || { enabled, defaultDays, targetTypes: [targetType], deleteExpiredAutomatically, scheduleTime };
+        ['admin-autodelete-enable-chk', 'admin-autodelete-days-input', 'admin-autodelete-type-select', 'admin-autodelete-expired-chk', 'admin-autodelete-time-input'].forEach((elId) => {
           const el = document.getElementById(elId);
           if (el) delete el.dataset.userTouched;
         });
         saveFastPortalCache();
         hydrateAdminAutoDeletePolicyUI();
       }
-      showToast(res?.message || (res?.success ? 'Auto-Delete policy saved successfully.' : 'Failed to save Auto-Delete policy.'), !res?.success);
+      showToast(res?.message || (res?.success ? 'Auto-Delete policy saved to Google Sheet.' : 'Failed to save Auto-Delete policy.'), !res?.success);
     }
 
 export async function runAutoDeleteExpiredMaterialsNow() {
@@ -8115,8 +8255,19 @@ export async function runAutoDeleteExpiredMaterialsNow() {
     }
 
 export async function scheduleDailyAutoDeleteTrigger() {
-      const res = await apiCall('setupAutoDeleteMaterialsTrigger', {});
-      showToast(res?.message || 'Daily Auto-Delete trigger request sent.');
+      const rawTime = String(document.getElementById('admin-autodelete-time-input')?.value || '01:00').trim();
+      const scheduleTime = /^\d{2}:\d{2}$/.test(rawTime) ? rawTime : '01:00';
+      const res = await apiCall('setupAutoDeleteMaterialsTrigger', { scheduleTime });
+      if (res && res.success) {
+        if (!portalState.adminData) portalState.adminData = {};
+        portalState.adminData.contentAutoDeletePolicy = {
+          ...(portalState.adminData.contentAutoDeletePolicy || {}),
+          scheduleTime
+        };
+        saveFastPortalCache();
+        hydrateAdminAutoDeletePolicyUI();
+      }
+      showToast(res?.message || `Daily Auto-Delete trigger scheduled for ${scheduleTime}.`);
     }
 
 export function toggleAdminDeleteMaterialsTools() {
@@ -10147,10 +10298,47 @@ window.renderAdminEnterpriseOpsSubtab = function() {
     }
   };
 
+window.syncMandatoryMobileVerificationUI = function(enabled) {
+    const isOn = Boolean(enabled);
+    window._rpMandatoryMobileVerification = isOn;
+    const chk = document.getElementById('admin-mandatory-mobile-verify-chk');
+    const badge = document.getElementById('admin-mandatory-mobile-verify-badge');
+    if (chk) chk.checked = isOn;
+    if (badge) {
+      badge.textContent = isOn ? 'ON (Mandatory)' : 'OFF (Optional)';
+      badge.style.background = isOn ? 'rgba(5,150,105,0.14)' : 'rgba(100,116,139,0.14)';
+      badge.style.color = isOn ? '#059669' : '#475569';
+    }
+  };
+
+window.toggleMandatoryMobileVerificationSetting = async function(enabled) {
+    const targetVal = Boolean(enabled);
+    window.syncMandatoryMobileVerificationUI(targetVal);
+    const res = await apiCall('saveMandatoryMobileVerificationSetting', { enabled: targetVal }, true);
+    if (res && res.success) {
+      window.syncMandatoryMobileVerificationUI(Boolean(res.enabled));
+      if (portalState.globalData) portalState.globalData.mandatoryMobileVerification = Boolean(res.enabled);
+      if (typeof showToast === 'function') {
+        showToast(res.enabled ? '🔒 Mandatory Mobile Verification turned ON (saved to Google Sheets).' : '✅ Mandatory Mobile Verification turned OFF — users will not be blocked by mobile OTP.');
+      }
+    } else {
+      window.syncMandatoryMobileVerificationUI(!targetVal);
+      if (typeof showToast === 'function') showToast((res && res.message) || '⚠️ Could not update Mandatory Mobile Verification setting.');
+    }
+  };
+
 window.loadAdminWhatsAppGatewayConfig = async function() {
     const urlEl = document.getElementById('admin-whatsapp-webhook-url');
     const reqEl = document.getElementById('admin-whatsapp-require-signup-chk');
     const stEl = document.getElementById('admin-whatsapp-gateway-status');
+    try {
+      const mRes = await apiCall('getMandatoryMobileVerificationSetting', {}, true);
+      if (mRes && mRes.success) {
+        window.syncMandatoryMobileVerificationUI(Boolean(mRes.enabled));
+      } else if (portalState.globalData && portalState.globalData.mandatoryMobileVerification !== undefined) {
+        window.syncMandatoryMobileVerificationUI(Boolean(portalState.globalData.mandatoryMobileVerification));
+      }
+    } catch (_e) {}
     if (!urlEl && !stEl) return;
     const res = await apiCall('getWhatsAppGatewayConfig', {}, true);
     if (!res || !res.success) return;

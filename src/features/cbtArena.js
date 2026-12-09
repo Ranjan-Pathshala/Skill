@@ -251,6 +251,8 @@ export function getAllAvailableCbtTests() {
             AccessLevel: item.AccessLevel || item.accessLevel || 'public',
             TargetBatch: item.TargetBatch || item.targetBatch || item.Batch || '',
             Batch: item.Batch || item.TargetBatch || '',
+            Locked: Boolean(item.Locked || item.locked),
+            QuestionsCount: Number(item.QuestionsCount || item.questionsCount || 0) || (arrangedQuestions.length || 0),
             ThumbnailUrl: item.ThumbnailUrl || item.LogoUrl || '',
             LogoUrl: item.LogoUrl || item.ThumbnailUrl || '',
             cbtEvalRuleKey: boundRuleKey,
@@ -393,39 +395,47 @@ export function renderCbtTestCatalog() {
           ? getThumbnailUrl(Object.assign({ Type: 'cbttest', Title: t.title, Subtab: t.examCategory }, t))
           : (t.ThumbnailUrl || t.LogoUrl || DEFAULT_LOGO_URL);
         const cbtPerms = checkMaterialAccessPermissions(t.AccessLevel || t.accessLevel || 'public', t);
+        const safeCbtTitleHtml = escapeHtml(t.title || 'CBT Exam');
+        const safeCbtCatHtml = escapeHtml(t.examCategory || 'General');
+        const safeCbtBatchHtml = escapeHtml(cbtPerms.targetBatch || '');
+        const safeCbtRoleHtml = escapeHtml(cbtPerms.requiredRoleLabel || '');
+        const safeCbtRoleJs = String(cbtPerms.requiredRoleLabel || '').replace(/\\/g, '\\\\').replace(/'/g, "\\'").replace(/"/g, '&quot;');
+        const qCountKnown = (t.questions && t.questions.length > 0) ? t.questions.length : (Number(t.QuestionsCount || t.questionsCount || 0) || 0);
+        const mcqBadgeStr = qCountKnown > 0 ? `${qCountKnown} MCQs` : (t.remoteQuestionsUrl ? 'Cloud JSON' : (t.Locked ? 'Protected MCQs' : '0 MCQs'));
+        const mcqMetaStr = qCountKnown > 0 ? `${qCountKnown} Qs${uniqueSections.length > 0 ? ` (${uniqueSections.length} Sec)` : ''}` : (t.remoteQuestionsUrl ? 'Loads on Start' : (t.Locked ? 'Protected Exam' : 'Check Questions JSON'));
         return `
         <div class="card" style="display: flex; flex-direction: column; justify-content: space-between; gap: 6px; border-top: 3px solid #0284c7; overflow: hidden;">
           <div>
-            <div class="rp-thumb-frame" style="${cbtPerms.canView ? '' : 'cursor:pointer; position:relative;'}" ${cbtPerms.canView ? '' : `onclick="showToast('Access Denied: Restricted to ${cbtPerms.requiredRoleLabel.replace(/'/g, "\\'")}')"`}>
-              <img src="${resolvedThumb}" class="card-thumb" style="${cbtPerms.canView ? '' : 'filter:blur(6px); opacity:0.65;'}" alt="${String(t.title || 'CBT Exam').replace(/"/g, '&quot;')}" loading="lazy" onerror="this.onerror=null;this.src='${DEFAULT_LOGO_URL}';">
-              ${cbtPerms.canView ? '' : `<div style="position:absolute; inset:0; display:flex; align-items:center; justify-content:center; background:rgba(15,23,42,0.38);"><span style="color:#fff; font-weight:700; font-size:10.5px; background:rgba(220,38,38,0.92); padding:3px 8px; border-radius:6px;"><i class="fa-solid fa-lock"></i> ${cbtPerms.requiredRoleLabel}</span></div>`}
+            <div class="rp-thumb-frame" style="${cbtPerms.canView ? '' : 'cursor:pointer; position:relative;'}" ${cbtPerms.canView ? '' : `onclick="showToast('Access Denied: Restricted to ${safeCbtRoleJs}')"`}>
+              <img src="${resolvedThumb}" class="card-thumb" style="${cbtPerms.canView ? '' : 'filter:blur(6px); opacity:0.65;'}" alt="${safeCbtTitleHtml}" loading="lazy" onerror="this.onerror=null;this.src='${DEFAULT_LOGO_URL}';">
+              ${cbtPerms.canView ? '' : `<div style="position:absolute; inset:0; display:flex; align-items:center; justify-content:center; background:rgba(15,23,42,0.38);"><span style="color:#fff; font-weight:700; font-size:10.5px; background:rgba(220,38,38,0.92); padding:3px 8px; border-radius:6px;"><i class="fa-solid fa-lock"></i> ${safeCbtRoleHtml}</span></div>`}
               <span style="position: absolute; top: 4px; left: 4px; background: rgba(15,23,42,0.85); color: #38bdf8; border: 1px solid rgba(56,189,248,0.4); padding: 2px 7px; border-radius: 999px; font-size: 9.5px; font-weight: 800;">
-                🖥️ ${t.examCategory}
+                🖥️ ${safeCbtCatHtml}
               </span>
               <span style="position: absolute; bottom: 4px; right: 4px; background: rgba(15,23,42,0.85); color: #fff; padding: 2px 6px; border-radius: 6px; font-size: 9.5px; font-weight: 800;">
-                ${t.questions.length > 0 ? `${t.questions.length} MCQs` : (t.remoteQuestionsUrl ? 'Cloud JSON' : '0 MCQs')}
+                ${mcqBadgeStr}
               </span>
             </div>
             <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 4px; flex-wrap: wrap; gap: 3px;">
-              ${cbtPerms.targetBatch ? `<span style="background: rgba(2,132,199,0.12); color: #0284c7; padding: 2px 7px; border-radius: 10px; font-size: 10px; font-weight: 800;">${cbtPerms.targetBatch}</span>` : '<span></span>'}
+              ${cbtPerms.targetBatch ? `<span style="background: rgba(2,132,199,0.12); color: #0284c7; padding: 2px 7px; border-radius: 10px; font-size: 10px; font-weight: 800;">${safeCbtBatchHtml}</span>` : '<span></span>'}
               <span style="font-size: 10px; color: ${hasRule ? '#16a34a' : '#dc2626'}; font-weight: 800;">
                 ${hasRule ? `+${t.positiveMarks} / -${t.negativeMarks} • Pass: ${t.passingMarks}` : '⚠️ No CBT Evaluation Rule'}
               </span>
             </div>
-            <h4 style="margin: 0 0 4px 0; font-size: 13px; line-height: 1.32; font-weight: 800; color: var(--secondary); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;">${t.title}</h4>
+            <h4 style="margin: 0 0 4px 0; font-size: 13px; line-height: 1.32; font-weight: 800; color: var(--secondary); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;">${safeCbtTitleHtml}</h4>
             <div style="display: flex; gap: 8px; font-size: 10.5px; color: var(--text-muted); font-weight: 600; flex-wrap: wrap;">
-              <span><i class="fa-solid fa-list-ol"></i> ${t.questions.length > 0 ? `${t.questions.length} Qs (${uniqueSections.length} Sec)` : (t.remoteQuestionsUrl ? 'Loads on Start' : 'Check Questions JSON')}</span>
+              <span><i class="fa-solid fa-list-ol"></i> ${mcqMetaStr}</span>
               <span style="color: var(--primary); font-weight: 800;">${timerBadge}</span>
               <span><i class="fa-solid fa-language"></i> EN ⇄ HI</span>
             </div>
             ${windowBanner}
           </div>
           ${cbtPerms.canView
-            ? `<button class="btn btn-primary btn-sm" style="width: 100%; font-size: 11px; padding: 5px 8px; margin-top: 4px;" onclick="startCbtMockTest('${t.id}')">
+            ? `<button class="btn btn-primary btn-sm" style="width: 100%; font-size: 11px; padding: 5px 8px; margin-top: 4px;" onclick="startCbtMockTest('${escapeHtml(String(t.id || ''))}')">
                 <i class="fa-solid fa-desktop"></i> Start CBT Exam
               </button>`
-            : `<button class="btn btn-secondary btn-sm" style="width: 100%; font-size: 11px; padding: 5px 8px; margin-top: 4px; background: var(--border); color: var(--text-muted);" onclick="showToast('Access Denied: Restricted to ${cbtPerms.requiredRoleLabel.replace(/'/g, "\\'")}')">
-                <i class="fa-solid fa-lock"></i> Locked (${cbtPerms.requiredRoleLabel})
+            : `<button class="btn btn-secondary btn-sm" style="width: 100%; font-size: 11px; padding: 5px 8px; margin-top: 4px; background: var(--border); color: var(--text-muted);" onclick="showToast('Access Denied: Restricted to ${safeCbtRoleJs}')">
+                <i class="fa-solid fa-lock"></i> Locked (${safeCbtRoleHtml})
               </button>`}
         </div>
       `;
@@ -458,7 +468,17 @@ export function syncGlobalCbtWindowState() {
       };
     }
 
-window.applyCbtCrashRecoveryDraft = function(savedResponses, savedIdx) {
+window.toggleCbtFullScreen = function() {
+      if (typeof window.togglePortalFullscreen === 'function') {
+        window.togglePortalFullscreen();
+      } else if (document.fullscreenElement && document.exitFullscreen) {
+        document.exitFullscreen().catch(() => {});
+      } else if (document.documentElement && document.documentElement.requestFullscreen) {
+        document.documentElement.requestFullscreen().catch(() => {});
+      }
+    };
+
+window.applyCbtCrashRecoveryDraft = function(savedResponses, savedIdx, savedTimeSec = 0) {
       if (!portalState.activeCbtTest || !Array.isArray(portalState.activeCbtTest.questions)) return false;
       const totalQ = portalState.activeCbtTest.questions.length;
       if (savedResponses && typeof savedResponses === 'object') {
@@ -474,8 +494,11 @@ window.applyCbtCrashRecoveryDraft = function(savedResponses, savedIdx) {
       if (typeof savedIdx === 'number' && Number.isFinite(savedIdx) && savedIdx >= 0 && savedIdx < totalQ) {
         activeCbtQIndex = Math.floor(savedIdx);
       }
+      if (typeof savedTimeSec === 'number' && Number.isFinite(savedTimeSec) && savedTimeSec > 10 && typeof cbtSecondsLeft === 'number') {
+        cbtSecondsLeft = Math.min(cbtSecondsLeft, Math.floor(savedTimeSec));
+      }
       syncGlobalCbtWindowState();
-      renderCbtQuestion();
+      if (typeof renderCbtQuestion === 'function') renderCbtQuestion();
       if (typeof window.renderCbtPalette === 'function') window.renderCbtPalette();
       return true;
     };
@@ -747,11 +770,62 @@ function _openCbtSscInstructionsModal(found, testId, overrideLiveMinutes) {
       });
     }
 
-export async function startCbtMockTest(testId, overrideLiveMinutes = null, _skipInstructions = false) {
+export async function startCbtMockTest(testId, overrideLiveMinutes = null, _skipInstructions = false, _bypassDraftPrompt = false) {
       if (typeof isActionBlockedByUnverifiedEmail === 'function' && isActionBlockedByUnverifiedEmail('starting a CBT Mock Exam')) return;
       const tests = getAllAvailableCbtTests();
       const foundRaw = tests.find(t => t.id === testId || t.ID === testId) || tests[0];
       if (!foundRaw) return;
+      // If a paused local or cross-device cloud draft exists for this CBT exam, ask Resume vs Start Fresh!
+      if (!_bypassDraftPrompt && typeof window.promptResumeOrStartFreshDraft === 'function') {
+        try {
+          const targetIdStr = String(foundRaw.ID || foundRaw.id || testId || '');
+          let matchedDraft = null;
+          try {
+            const loc = JSON.parse(localStorage.getItem('rp_active_cbt_autosave_v1') || 'null');
+            if (loc && String(loc.testId || '') === targetIdStr && (Number(loc.answeredCount || 0) > 0 || Number(loc.timeLeftSec || 0) > 0)) {
+              matchedDraft = loc;
+            }
+          } catch (_e) {}
+          if (!matchedDraft && Array.isArray(portalState.cloudExamDrafts)) {
+            const cRec = portalState.cloudExamDrafts.find(d => String(d.examKey || d.ExamKey || '') === `cbt:${targetIdStr}`);
+            if (cRec && cRec.draftData) {
+              try {
+                const p = typeof cRec.draftData === 'string' ? JSON.parse(cRec.draftData) : cRec.draftData;
+                if (p && (Number(p.answeredCount || 0) > 0 || Number(p.timeLeftSec || 0) > 0)) {
+                  matchedDraft = p;
+                  try { localStorage.setItem('rp_active_cbt_autosave_v1', JSON.stringify(p)); } catch (_lsErr) {}
+                }
+              } catch (_parseErr) {}
+            }
+          }
+          if (matchedDraft) {
+            const minsLeft = matchedDraft.timeLeftSec > 0 ? `${Math.ceil(matchedDraft.timeLeftSec / 60)} min(s) left` : 'saved progress';
+            const detail = `Saved progress found (${matchedDraft.answeredCount || 0} answer(s), ${minsLeft}). Resume right from Question #${(Number(matchedDraft.currentIdx || 0) + 1)} or start a fresh attempt?`;
+            window.promptResumeOrStartFreshDraft(
+              foundRaw.title || foundRaw.Title || 'CBT Mock Exam',
+              detail,
+              () => {
+                const ovMins = matchedDraft.timeLeftSec > 30 ? Number((matchedDraft.timeLeftSec / 60).toFixed(2)) : overrideLiveMinutes;
+                Promise.resolve(startCbtMockTest(testId, ovMins, true, true)).then(() => {
+                  setTimeout(() => {
+                    if (typeof window.applyCbtCrashRecoveryDraft === 'function') {
+                      window.applyCbtCrashRecoveryDraft(matchedDraft.answers || {}, matchedDraft.currentIdx, matchedDraft.timeLeftSec);
+                    }
+                    if (typeof showToast === 'function') {
+                      showToast(`✅ Resumed "${foundRaw.title || 'CBT Exam'}" with ${matchedDraft.answeredCount || 0} saved answer(s)!`);
+                    }
+                  }, 260);
+                });
+              },
+              () => {
+                if (typeof window.clearActiveCbtExamDraft === 'function') window.clearActiveCbtExamDraft(targetIdStr);
+                startCbtMockTest(testId, overrideLiveMinutes, _skipInstructions, true);
+              }
+            );
+            return;
+          }
+        } catch (_draftErr) {}
+      }
       const found = { ...foundRaw };
       // When launched from a Scheduled Live Test with an explicit Evaluation Rule, strictly enforce that rule's exact timer & scoring settings
       const activeLiveObj = window.activeScheduledLiveTestObj || null;
@@ -924,37 +998,7 @@ export async function startCbtMockTest(testId, overrideLiveMinutes = null, _skip
         examSec.style.flexDirection = 'column';
         examSec.classList.add('cbt-fullscreen-active');
       }
-      window.toggleCbtFullScreen = function() {
-        if (typeof window.togglePortalFullscreen === 'function') {
-          window.togglePortalFullscreen();
-        } else if (document.fullscreenElement && document.exitFullscreen) {
-          document.exitFullscreen().catch(() => {});
-        } else if (document.documentElement && document.documentElement.requestFullscreen) {
-          document.documentElement.requestFullscreen().catch(() => {});
-        }
-      };
-      window.applyCbtCrashRecoveryDraft = function(savedAnswers = {}, savedIdx = 0, savedTimeSec = 0) {
-        try {
-          if (savedAnswers && typeof savedAnswers === 'object') {
-            Object.keys(savedAnswers).forEach((k) => {
-              const idx = Number(k);
-              if (!isNaN(idx)) {
-                cbtUserResponses[idx] = savedAnswers[k];
-                cbtQuestionStatus[idx] = 'answered';
-              }
-            });
-          }
-          if (typeof savedIdx === 'number' && portalState.activeCbtTest && savedIdx >= 0 && savedIdx < portalState.activeCbtTest.questions.length) {
-            activeCbtQIndex = savedIdx;
-          }
-          if (savedTimeSec > 10 && typeof cbtSecondsLeft === 'number') {
-            cbtSecondsLeft = Math.min(cbtSecondsLeft, savedTimeSec);
-          }
-          syncGlobalCbtWindowState();
-          if (typeof renderCbtQuestion === 'function') renderCbtQuestion();
-          if (typeof renderCbtPalette === 'function') renderCbtPalette();
-        } catch (_e) {}
-      };
+      // toggleCbtFullScreen & applyCbtCrashRecoveryDraft are unified at module top-level above
       window.applyCbtInterfaceTheme = function(mode) {
         const cleanMode = String(mode || '').toLowerCase().trim() === 'tcs' ? 'tcs' : 'ssc';
         window._rpActiveCbtInterfaceTheme = cleanMode;
@@ -1084,6 +1128,9 @@ export async function startCbtMockTest(testId, overrideLiveMinutes = null, _skip
           if (typeof window.stopExamHallSynth === 'function') window.stopExamHallSynth();
           window.isCbtExamPaused = true;
           syncCbtPauseUi(true);
+          if (typeof window.captureActiveExamAutosave === 'function') {
+            window.captureActiveExamAutosave(true);
+          }
         } else {
           window.isCbtExamPaused = false;
           portalState.cbtCurrentQuestionEnteredAtMs = Date.now();
@@ -1552,6 +1599,9 @@ export function cbtClearResponse() {
     }
 
 export function submitCbtExam() {
+  if (window._rpCbtSubmitting) return;
+  window._rpCbtSubmitting = true;
+  try {
   try { portalHooks.emit('beforeCbtSubmit', ...arguments); } catch (_hk) {}
 
       if (portalState.cbtTimerInterval) clearInterval(portalState.cbtTimerInterval);
@@ -1559,6 +1609,9 @@ export function submitCbtExam() {
       if (!portalState.activeCbtTest) return;
       recordCurrentCbtQuestionTimeElapsed();
       syncGlobalCbtWindowState();
+      if (typeof window.clearActiveCbtExamDraft === 'function') {
+        window.clearActiveCbtExamDraft(portalState.activeCbtTest.ID || portalState.activeCbtTest.id || '');
+      }
       window.__lastSubmittedCbtTest = portalState.activeCbtTest;
 
       let correct = 0, wrong = 0, unattempted = 0;
@@ -1879,14 +1932,28 @@ export function submitCbtExam() {
       );
     
   try { portalHooks.emit('afterCbtSubmit', ...arguments); } catch (_hk) {}
+  } finally {
+    window._rpCbtSubmitting = false;
+  }
 }
 
 export function confirmAndExitCbtExam() {
       if (window.isCbtExamActive && typeof window.promptSaveOrStayBeforeExamExit === 'function') {
-        window.promptSaveOrStayBeforeExamExit(() => {
-          exitCbtExam(true);
-          showToast('Draft saved! Exited CBT Exam — click "Resume Test Now" anytime to continue.');
-        }, 'Your CBT answers and remaining time are saved as a draft. You can resume right from your current question.');
+        window.promptSaveOrStayBeforeExamExit(
+          () => {
+            if (typeof window.captureActiveExamAutosave === 'function') window.captureActiveExamAutosave(true);
+            exitCbtExam(true);
+            showToast('Draft paused & synced! Resume from where you left off on any device.');
+          },
+          'Your CBT answers and remaining time can be saved to resume on any device, or you can exit without submitting.',
+          () => {
+            if (typeof window.clearActiveCbtExamDraft === 'function') {
+              window.clearActiveCbtExamDraft(portalState.activeCbtTest?.ID || portalState.activeCbtTest?.id || '');
+            }
+            exitCbtExam(false);
+            showToast('Exited CBT Exam without submitting.');
+          }
+        );
         return;
       }
       exitCbtExam(true);

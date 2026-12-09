@@ -5036,7 +5036,7 @@ input[type="datetime-local"] {
   border: 1.5px solid var(--border, #cbd5e1) !important;
   border-radius: 10px !important;
   color-scheme: light;
-  -webkit-appearance: none;
+  -webkit-appearance: auto;
   appearance: auto;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -5044,6 +5044,16 @@ input[type="datetime-local"] {
   background-repeat: no-repeat;
   background-position: right 10px center;
   background-size: 16px 16px;
+}
+
+input[type="date"]::before,
+input[type="month"]::before,
+input[type="datetime-local"]::before,
+input[type="date"]::after,
+input[type="month"]::after,
+input[type="datetime-local"]::after {
+  content: none !important;
+  display: none !important;
 }
 
 [data-theme="dark"] input[type="date"],
@@ -5064,8 +5074,10 @@ input[type="month"]::-webkit-calendar-picker-indicator,
 input[type="datetime-local"]::-webkit-calendar-picker-indicator {
   opacity: 0;
   position: absolute;
-  inset: 0;
-  width: 100%;
+  right: 0;
+  top: 0;
+  bottom: 0;
+  width: 38px;
   height: 100%;
   cursor: pointer;
 }

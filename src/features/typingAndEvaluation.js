@@ -1049,13 +1049,65 @@ export function canUserStartOrReattemptTest(opts = {}) {
   return true;
 }
 
-export function startTypingExam(item, overrideRuleKey = '', overrideRuleObj = null) {
+export function startTypingExam(item, overrideRuleKey = '', overrideRuleObj = null, _bypassDraftPrompt = false) {
       if (!item || typeof item !== 'object') {
         if (typeof showToast === 'function') showToast('Typing passage not found.');
         return;
       }
       if (!window.activeScheduledLiveTestObj && !canUserStartOrReattemptTest({ materialId: item.ID || item.id, title: item.Title || item.title })) {
         return;
+      }
+      if (!_bypassDraftPrompt && !window.activeScheduledLiveTestObj && typeof window.promptResumeOrStartFreshDraft === 'function') {
+        try {
+          const itemId = String(item.ID || item.id || '').trim();
+          const itemTitle = String(item.Title || item.title || '').trim();
+          const matchDraft = (d) => {
+            if (!d || typeof d !== 'object') return false;
+            const hasContent = Boolean((d.typedText && String(d.typedText).trim().length > 0) || Number(d.wordCount || 0) > 0);
+            if (!hasContent) return false;
+            if (itemId && String(d.materialId || '').trim() === itemId) return true;
+            if (itemTitle && (String(d.passageTitle || '').trim() === itemTitle || String(d.title || '').trim() === itemTitle)) return true;
+            return false;
+          };
+          let foundDraft = null;
+          try {
+            const loc = JSON.parse(localStorage.getItem('rp_active_test_autosave_v1') || 'null');
+            if (matchDraft(loc)) foundDraft = loc;
+          } catch (_e) {}
+          if (!foundDraft && Array.isArray(portalState.cloudExamDrafts)) {
+            for (const cRec of portalState.cloudExamDrafts) {
+              if (String(cRec.draftType || cRec.DraftType || '').toLowerCase() !== 'typing') continue;
+              try {
+                const p = typeof cRec.draftData === 'string' ? JSON.parse(cRec.draftData) : cRec.draftData;
+                if (matchDraft(p)) {
+                  foundDraft = p;
+                  try { localStorage.setItem('rp_active_test_autosave_v1', JSON.stringify(p)); } catch (_lsErr) {}
+                  break;
+                }
+              } catch (_parseErr) {}
+            }
+          }
+          if (foundDraft) {
+            const wordsSaved = Number(foundDraft.wordCount || 0);
+            const detail = `Paused progress found (${wordsSaved} typed word(s) saved across your devices). Resume where you left off or start a fresh attempt?`;
+            window.promptResumeOrStartFreshDraft(
+              itemTitle || foundDraft.title || 'Typing Exam',
+              detail,
+              () => {
+                if (typeof window.restoreExamCrashRecoveryDraft === 'function') {
+                  window.restoreExamCrashRecoveryDraft('typing');
+                }
+              },
+              () => {
+                if (typeof window.clearActiveTypingExamDraft === 'function') {
+                  window.clearActiveTypingExamDraft(foundDraft.examKey || '');
+                }
+                startTypingExam(item, overrideRuleKey, overrideRuleObj, true);
+              }
+            );
+            return;
+          }
+        } catch (_tDraftErr) {}
       }
       const liveRuleKey = overrideRuleKey
         || (window.activeScheduledLiveTestObj && (window.activeScheduledLiveTestObj._resolvedEvalRuleKey || window.activeScheduledLiveTestObj.evalRuleKey))
@@ -1603,26 +1655,30 @@ export function renderPitmanList(filterSubtab = 'ALL') {
           ? String(item.Subtab).trim()
           : 'General';
         const displayTitle = String(item.Title ?? item.Name ?? item.Word ?? '-');
-        const safeTitle = displayTitle.replace(/'/g, "\\'").replace(/"/g, '&quot;');
+        const safeTitleHtml = escapeHtml(displayTitle);
+        const safeSubtabHtml = escapeHtml(subtabStr);
+        const safeTitle = displayTitle.replace(/\\/g, '\\\\').replace(/'/g, "\\'").replace(/"/g, '&quot;');
         const pitmanWordsCount = countMasterPassageWords(item.ContentOrUrl);
         const pitmanStrokesCount = countMasterPassageStrokes(item.ContentOrUrl);
         const perms = checkMaterialAccessPermissions(item.AccessLevel, item);
-        const batchBadgeStr = perms.targetBatch ? ` • 🎯 ${perms.targetBatch}` : '';
+        const batchBadgeStr = perms.targetBatch ? ` • 🎯 ${escapeHtml(perms.targetBatch)}` : '';
+        const safeRoleLabelHtml = escapeHtml(perms.requiredRoleLabel || '');
+        const safeRoleLabelJs = String(perms.requiredRoleLabel || '').replace(/\\/g, '\\\\').replace(/'/g, "\\'").replace(/"/g, '&quot;');
         const safeUrl = String(item.ThumbnailUrl || item.LogoUrl || item.ContentOrUrl || '').replace(/\\/g, '\\\\').replace(/'/g, "\\'");
 
         card.innerHTML = `
-          <div class="rp-thumb-frame" style="${perms.canView ? '' : 'cursor:pointer; position:relative;'}" ${perms.canView ? '' : `onclick="showToast('Access Denied: Restricted to ${perms.requiredRoleLabel.replace(/'/g, "\\'")}')"`}>
+          <div class="rp-thumb-frame" style="${perms.canView ? '' : 'cursor:pointer; position:relative;'}" ${perms.canView ? '' : `onclick="showToast('Access Denied: Restricted to ${safeRoleLabelJs}')"`}>
             <img src="${thumbUrl}" loading="lazy" decoding="async" referrerpolicy="no-referrer" class="card-thumb" style="${perms.canView ? '' : 'filter:blur(6px); opacity:0.65;'}" onerror="window.rpHandleImageError && window.rpHandleImageError(this)">
-            ${perms.canView ? '' : `<div style="position:absolute; inset:0; display:flex; align-items:center; justify-content:center; background:rgba(15,23,42,0.38);"><span style="color:#fff; font-weight:700; font-size:10.5px; background:rgba(220,38,38,0.92); padding:3px 8px; border-radius:6px;"><i class="fa-solid fa-lock"></i> ${perms.requiredRoleLabel}</span></div>`}
+            ${perms.canView ? '' : `<div style="position:absolute; inset:0; display:flex; align-items:center; justify-content:center; background:rgba(15,23,42,0.38);"><span style="color:#fff; font-weight:700; font-size:10.5px; background:rgba(220,38,38,0.92); padding:3px 8px; border-radius:6px;"><i class="fa-solid fa-lock"></i> ${safeRoleLabelHtml}</span></div>`}
           </div>
-          <strong style="margin: 2px 0; color: var(--secondary); font-size: 13px; line-height: 1.32; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;">${safeTitle}</strong>
-          <span class="subtab-badge" style="font-size: 10px; padding: 2px 7px;">📂 ${subtabStr} • 🔒 ${String(item.AccessLevel || 'public').toUpperCase()}${batchBadgeStr}</span>
+          <strong style="margin: 2px 0; color: var(--secondary); font-size: 13px; line-height: 1.32; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;">${safeTitleHtml}</strong>
+          <span class="subtab-badge" style="font-size: 10px; padding: 2px 7px;">📂 ${safeSubtabHtml} • 🔒 ${escapeHtml(String(item.AccessLevel || 'public').toUpperCase())}${batchBadgeStr}</span>
           <span class="subtab-badge" style="margin-top: 2px; font-size: 10px; padding: 2px 7px; background: rgba(16, 185, 129, 0.12); color: #059669; font-weight: 800;">📝 ${pitmanWordsCount} W • ⌨️ ${pitmanStrokesCount} Strokes</span>
           <div style="display:flex; gap:5px; flex-wrap:wrap; margin-top: 6px; width: 100%;">
             ${perms.canView
-              ? `<button class="btn btn-primary btn-sm" style="flex: 1; font-size: 11px; padding: 5px 8px;" onclick='startPitmanTestById("${item.ID || item.id}")'><i class="fa-solid fa-headphones"></i> Transcribe</button>
-                 ${perms.canDownload ? `<button class="btn btn-secondary btn-sm" style="font-size: 11px; padding: 5px 8px;" title="Download Material" onclick="downloadItem('${safeUrl}', '${safeTitle}', '${String(item.AccessLevel || 'public').toLowerCase()}', '${String(perms.targetBatch || '').replace(/'/g, "\\'")}')"><i class="fa-solid fa-download"></i></button>` : ''}`
-              : `<button class="btn btn-secondary btn-sm" style="flex: 1; width: 100%; font-size: 11px; padding: 5px 8px; background: var(--border); color: var(--text-muted);" onclick="showToast('Access Denied: Restricted to ${perms.requiredRoleLabel.replace(/'/g, "\\'")}')"><i class="fa-solid fa-lock"></i> Locked</button>`}
+              ? `<button class="btn btn-primary btn-sm" style="flex: 1; font-size: 11px; padding: 5px 8px;" onclick='startPitmanTestById("${escapeHtml(String(item.ID || item.id || ''))}")'><i class="fa-solid fa-headphones"></i> Transcribe</button>
+                 ${perms.canDownload ? `<button class="btn btn-secondary btn-sm" style="font-size: 11px; padding: 5px 8px;" title="Download Material" onclick="downloadItem('${safeUrl}', '${safeTitle}', '${escapeHtml(String(item.AccessLevel || 'public').toLowerCase())}', '${String(perms.targetBatch || '').replace(/\\/g, '\\\\').replace(/'/g, "\\'")}')"><i class="fa-solid fa-download"></i></button>` : ''}`
+              : `<button class="btn btn-secondary btn-sm" style="flex: 1; width: 100%; font-size: 11px; padding: 5px 8px; background: var(--border); color: var(--text-muted);" onclick="showToast('Access Denied: Restricted to ${safeRoleLabelJs}')"><i class="fa-solid fa-lock"></i> Locked</button>`}
           </div>
         `;
         return card;
@@ -2048,10 +2104,20 @@ export function checkMaterialAccessPermissions(accessLevelRaw, itemOrTargetBatch
     }
 
     const batchTag = isBatchRestricted ? targetBatchesList.join(', ') : '';
+    const isServerRedactedLock = Boolean(itemOrTargetBatch && typeof itemOrTargetBatch === 'object' && (itemOrTargetBatch.Locked === true || itemOrTargetBatch.locked === true));
 
     // 1. SUPERADMIN GLOBAL OVERRIDE: Can view AND download ALL materials regardless of access level or target batch
     if (role === 'superadmin') {
       return { canView: true, canDownload: true, requiredRoleLabel: 'Superadmin Full Access', targetBatch: batchTag };
+    }
+
+    if (isServerRedactedLock) {
+      const lockLbl = isBatchRestricted
+        ? `Batch: ${rawTargetBatch}`
+        : (access === 'superadmin' || access === 'superadmin_only' ? 'Superadmin Only'
+          : (access === 'admin' || access === 'admin_only' ? 'Admins & Superadmin Only'
+            : (access === 'member' || access === 'member_viewable' ? 'Members & Admins Only' : 'Authorized Users Only')));
+      return { canView: false, canDownload: false, requiredRoleLabel: lockLbl, targetBatch: batchTag };
     }
 
     // 2. PUBLIC MATERIAL: All can open & download (if batch-restricted, only allotted batch users can open/download; card still visible to all)
@@ -2158,8 +2224,11 @@ export function renderMaterialsList(type, filterSubtab) {
 
       const defaultThumb = getThumbnailUrl(item);
       const displayTitle = String(item.Title ?? item.Name ?? item.Word ?? '-');
-      const safeTitle = displayTitle.replace(/'/g, "\\'").replace(/"/g, '&quot;');
+      const safeTitleHtml = escapeHtml(displayTitle);
+      const safeTitle = displayTitle.replace(/\\/g, '\\\\').replace(/'/g, "\\'").replace(/"/g, '&quot;');
       const safeUrl = String(item.ContentOrUrl ?? '').replace(/\\/g, '\\\\').replace(/'/g, "\\'");
+      const safeRoleHtml = escapeHtml(perms.requiredRoleLabel || '');
+      const safeRoleJs = String(perms.requiredRoleLabel || '').replace(/\\/g, '\\\\').replace(/'/g, "\\'").replace(/"/g, '&quot;');
 
       let actionButtonsHtml = '';
       let thumbHtml = '';
@@ -2174,34 +2243,34 @@ export function renderMaterialsList(type, filterSubtab) {
         if (materialType === 'audio') {
           actionButtonsHtml = `
             <div style="margin-top:6px; display:flex; gap:5px; position:relative; z-index:1;">
-              <button class="btn btn-primary btn-sm" style="flex:1; font-size:11px; padding:5px 8px;" onclick="startAudioDictationTestById('${item.ID || item.id}')">
+              <button class="btn btn-primary btn-sm" style="flex:1; font-size:11px; padding:5px 8px;" onclick="startAudioDictationTestById('${escapeHtml(String(item.ID || item.id || ''))}')">
                 <i class="fa-solid fa-headphones"></i> Dictation &amp; Transcribe
               </button>
-              ${canDownload ? `<button class="btn btn-secondary btn-sm" style="font-size:11px; padding:5px 8px;" title="Download Audio" onclick="downloadItem('${safeUrl}', '${safeTitle}', '${accessLevel}', '${batchTagSafe}', 'audio')"><i class="fa-solid fa-download"></i></button>` : ''}
+              ${canDownload ? `<button class="btn btn-secondary btn-sm" style="font-size:11px; padding:5px 8px;" title="Download Audio" onclick="downloadItem('${safeUrl}', '${safeTitle}', '${escapeHtml(accessLevel)}', '${batchTagSafe}', 'audio')"><i class="fa-solid fa-download"></i></button>` : ''}
             </div>
           `;
         } else {
           actionButtonsHtml = `
             <div style="margin-top:6px; display:flex; gap:5px; position:relative; z-index:1;">
-              <button class="btn btn-primary btn-sm" style="flex:1; font-size:11px; padding:5px 8px;" onclick="viewItem('${type}', '${safeUrl}', '${safeTitle}', '${accessLevel}', '${batchTagSafe}')"><i class="fa-solid fa-eye"></i> View</button>
-              ${canDownload ? `<button class="btn btn-secondary btn-sm" style="font-size:11px; padding:5px 8px;" title="Download Material" onclick="downloadItem('${safeUrl}', '${safeTitle}', '${accessLevel}', '${batchTagSafe}', '')"><i class="fa-solid fa-download"></i></button>` : `<span style="font-size:9.5px; font-weight:700; color:var(--text-muted); display:inline-flex; align-items:center; padding:0 4px;" title="View Only — Download Disabled"><i class="fa-solid fa-ban" style="margin-right:2px;"></i> View Only</span>`}
+              <button class="btn btn-primary btn-sm" style="flex:1; font-size:11px; padding:5px 8px;" onclick="viewItem('${escapeHtml(type)}', '${safeUrl}', '${safeTitle}', '${escapeHtml(accessLevel)}', '${batchTagSafe}')"><i class="fa-solid fa-eye"></i> View</button>
+              ${canDownload ? `<button class="btn btn-secondary btn-sm" style="font-size:11px; padding:5px 8px;" title="Download Material" onclick="downloadItem('${safeUrl}', '${safeTitle}', '${escapeHtml(accessLevel)}', '${batchTagSafe}', '')"><i class="fa-solid fa-download"></i></button>` : `<span style="font-size:9.5px; font-weight:700; color:var(--text-muted); display:inline-flex; align-items:center; padding:0 4px;" title="View Only — Download Disabled"><i class="fa-solid fa-ban" style="margin-right:2px;"></i> View Only</span>`}
             </div>
           `;
         }
       } else {
         thumbHtml = `
-          <div class="rp-thumb-frame" style="cursor: pointer;" onclick="showToast('Access Denied: Restricted to ${perms.requiredRoleLabel.replace(/'/g, "\\'")}')">
+          <div class="rp-thumb-frame" style="cursor: pointer;" onclick="showToast('Access Denied: Restricted to ${safeRoleJs}')">
             <img src="${defaultThumb}" loading="lazy" decoding="async" referrerpolicy="no-referrer" class="card-thumb" style="filter: blur(6px); opacity: 0.7;" onerror="window.rpHandleImageError && window.rpHandleImageError(this)">
             <div style="position: absolute; top: 0; left: 0; width: 100%; height: 100%; display: flex; align-items: center; justify-content: center; background: rgba(0,0,0,0.3);">
               <span style="color: #fff; font-weight: 700; font-size: 10.5px; background: rgba(239,68,68,0.88); padding: 3px 8px; border-radius: 6px; display: flex; align-items: center; gap: 4px;">
-                <i class="fa-solid fa-lock"></i> ${perms.requiredRoleLabel}
+                <i class="fa-solid fa-lock"></i> ${safeRoleHtml}
               </span>
             </div>
           </div>
         `;
         actionButtonsHtml = `
           <div style="margin-top:6px; position:relative; z-index:1;">
-            <button class="btn btn-secondary btn-sm" style="width:100%; font-size:11px; padding:5px 8px; background: var(--border); color: var(--text-muted); cursor: pointer;" onclick="showToast('Access Denied: Restricted to ${perms.requiredRoleLabel.replace(/'/g, "\\'")}')">
+            <button class="btn btn-secondary btn-sm" style="width:100%; font-size:11px; padding:5px 8px; background: var(--border); color: var(--text-muted); cursor: pointer;" onclick="showToast('Access Denied: Restricted to ${safeRoleJs}')">
               <i class="fa-solid fa-lock"></i> Locked
             </button>
           </div>
@@ -2218,11 +2287,11 @@ export function renderMaterialsList(type, filterSubtab) {
         audioMasterWordsBadgeHtml = `<span class="subtab-badge" style="position:relative; z-index:1; margin-top:2px; font-size:10px; padding:2px 7px; background:rgba(37,99,235,0.12); color:var(--primary); font-weight:800;">📝 ${audioMasterWordsCount} W • ⌨️ ${audioMasterStrokesCount} Strokes</span>`;
       }
 
-      const batchMetaStr = perms.targetBatch ? ` • 🎯 ${perms.targetBatch}` : '';
+      const batchMetaStr = perms.targetBatch ? ` • 🎯 ${escapeHtml(perms.targetBatch)}` : '';
       card.innerHTML = `
         ${thumbHtml}
-        <strong style="position:relative; z-index:1; font-size:13px; line-height:1.32; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; color:var(--secondary);">${safeTitle}</strong>
-        <span class="subtab-badge" style="position:relative; z-index:1; font-size:10px; padding:2px 7px;">📂 ${item.Subtab || item.Category || 'General'} • 🔒 ${accessLevel.toUpperCase()}${batchMetaStr}</span>
+        <strong style="position:relative; z-index:1; font-size:13px; line-height:1.32; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; color:var(--secondary);">${safeTitleHtml}</strong>
+        <span class="subtab-badge" style="position:relative; z-index:1; font-size:10px; padding:2px 7px;">📂 ${escapeHtml(item.Subtab || item.Category || 'General')} • 🔒 ${escapeHtml(accessLevel.toUpperCase())}${batchMetaStr}</span>
         ${audioMasterWordsBadgeHtml}
         ${actionButtonsHtml}
       `;
@@ -2985,6 +3054,10 @@ export function startTestTimer(secondsRemaining) {
         ? (window.activeScheduledLiveTestEndTime - Date.now())
         : null;
 
+      if (portalState.testTimerInterval) {
+        clearInterval(portalState.testTimerInterval);
+        portalState.testTimerInterval = null;
+      }
       portalState.testTimerInterval = setInterval(() => {
         const nowPerf = getMonotonicMs();
         if (portalState.isTestPaused) {
@@ -3126,10 +3199,50 @@ export function hideTestSubmissionProgressOverlay() {
 }
 window.hideTestSubmissionProgressOverlay = hideTestSubmissionProgressOverlay;
 
+export function computeRuleMistakeTotals(counts = {}, weights = {}) {
+  const entries = [
+    [Number(counts.wrong) || 0, weights.deductWrong !== undefined ? Number(weights.deductWrong) : 1.0],
+    [Number(counts.omission) || 0, weights.deductOmission !== undefined ? Number(weights.deductOmission) : 1.0],
+    [Number(counts.extra) || 0, weights.deductExtraWord !== undefined ? Number(weights.deductExtraWord) : 0.5],
+    [Number(counts.verbForm) || 0, weights.deductVerbForm !== undefined ? Number(weights.deductVerbForm) : 0.5],
+    [Number(counts.singularPlural) || 0, weights.deductSingularPlural !== undefined ? Number(weights.deductSingularPlural) : 0.5],
+    [Number(counts.capital) || 0, weights.deductCapital !== undefined ? Number(weights.deductCapital) : 0.25],
+    [Number(counts.para) || 0, weights.deductParaNotChanged !== undefined ? Number(weights.deductParaNotChanged) : 1.0],
+    [Number(counts.punct) || 0, weights.deductPunctuation !== undefined ? Number(weights.deductPunctuation) : 0.5]
+  ];
+  let fullMistakes = 0;
+  let halfMistakes = 0;
+  let rawCount = 0;
+  let weightedSum = 0;
+  entries.forEach(([cnt, wt]) => {
+    const safeCnt = Math.max(0, isFinite(cnt) ? cnt : 0);
+    const safeWt = Math.max(0, isFinite(wt) ? wt : 0);
+    if (safeCnt <= 0 || safeWt <= 0) return;
+    rawCount += safeCnt;
+    weightedSum += safeCnt * safeWt;
+    if (safeWt >= 1) {
+      fullMistakes += safeCnt;
+    } else {
+      halfMistakes += safeCnt;
+    }
+  });
+  return {
+    fullMistakes: Math.round(fullMistakes * 100) / 100,
+    halfMistakes: Math.round(halfMistakes * 100) / 100,
+    rawMistakeCount: Math.round(rawCount * 100) / 100,
+    totalWeightedMistakes: Math.round(weightedSum * 100) / 100
+  };
+}
+if (typeof window !== 'undefined') window.computeRuleMistakeTotals = computeRuleMistakeTotals;
+
 export async function submitStenoTest(event) {
   try { portalHooks.emit('beforeStenoTestSubmit', ...arguments); } catch (_hk) {}
 
   if (event) event.preventDefault();
+  if (window._rpStenoSubmitting) {
+    showToast('⏳ Submission already in progress, please wait...');
+    return;
+  }
 
   const rules = window.currentExamRules || getEvaluationRulesForTab(portalState.activeTestSubtabKey);
   if (!rules) {
@@ -3147,6 +3260,8 @@ export async function submitStenoTest(event) {
     return;
   }
 
+  window._rpStenoSubmitting = true;
+  try {
   showTestSubmissionProgressOverlay('Submitting Your Test...', 25, 'Locking your script and preparing commission evaluation...');
   await new Promise((resolve) => setTimeout(resolve, 60));
 
@@ -3504,14 +3619,29 @@ export async function submitStenoTest(event) {
   const extraDeduction = (extraTypedCount * deductExtraWord).toFixed(2);
   const paraDeduction = (paraNotChangedCount * deductParaNotChanged).toFixed(2);
 
-  const totalErrorCount = parseFloat(wrongTypedDeduction) + 
-                        parseFloat(wordLeftDeduction) + 
-                        parseFloat(verbFormDeduction) +
-                        parseFloat(singularPluralDeduction) +
-                        parseFloat(punctuationDeduction) + 
-                        parseFloat(capitalDeduction) + 
-                        parseFloat(extraDeduction) + 
-                        parseFloat(paraDeduction);
+  const mistakeTotals = computeRuleMistakeTotals(
+    {
+      wrong: wrongTypedCount,
+      omission: wordLeftCount,
+      extra: extraTypedCount,
+      verbForm: verbFormErrorCount,
+      singularPlural: singularPluralErrorCount,
+      capital: capitalErrorCount,
+      para: paraNotChangedCount,
+      punct: totalPunctuationErrors
+    },
+    {
+      deductWrong,
+      deductOmission,
+      deductExtraWord,
+      deductVerbForm,
+      deductSingularPlural,
+      deductCapital,
+      deductParaNotChanged,
+      deductPunctuation
+    }
+  );
+  const totalErrorCount = mistakeTotals.totalWeightedMistakes;
   
   const ignoreErrorPct = rules.ignoreErrorPct !== undefined ? parseFloat(rules.ignoreErrorPct) : 0;
   const penaltyValue = rules.penaltyValue !== undefined ? parseFloat(rules.penaltyValue) : 1.0;
@@ -3645,19 +3775,30 @@ export async function submitStenoTest(event) {
     paraNotChanged: paraNotChangedCount,
     paraDeduction: paraDeduction,
     punctuationLeft: totalPunctuationErrors,
+    punctuationError: totalPunctuationErrors,
     punctuationDeduction: punctuationDeduction,
+    fullMistakes: mistakeTotals.fullMistakes,
+    FullMistakes: mistakeTotals.fullMistakes,
+    halfMistakes: mistakeTotals.halfMistakes,
+    HalfMistakes: mistakeTotals.halfMistakes,
+    totalWeightedMistakes: mistakeTotals.totalWeightedMistakes,
+    totalMistakes: mistakeTotals.totalWeightedMistakes,
+    TotalMistakes: mistakeTotals.totalWeightedMistakes,
+    totalErrorCount: mistakeTotals.totalWeightedMistakes,
     status: isPassed ? 'PASSED' : 'FAILED',
     timeUsed: `${timeUsedMinutes} mins (Submitted at ${submissionTimeFormatted})`,
     userTranscription: typedText || '-',
     referenceText: referenceText || '-',
     evaluationRules: rules,
+    ruleKey: portalState.activeTestSubtabKey || '',
+    ruleName: rules.examDisplayName || window.currentActiveExamRuleTitle || resolvedExamTitle,
     keystrokeLatencySnapshot: latencySnapshot,
     keystrokeIntervalsSnapshot: intervalsSnapshot,
     liveTestId: activeLiveTestObj ? activeLiveTestObj.id : undefined,
     liveResultDisplayMode: liveResultDisplayMode,
     liveResultPublishTimeMs: liveResultPublishTimeMs,
     isCbtExam: false,
-    examRule: window.currentActiveExamRuleTitle || portalState.activeTestSubtabKey || ''
+    examRule: rules.examDisplayName || window.currentActiveExamRuleTitle || portalState.activeTestSubtabKey || ''
   };
 
   // Determine exact canonical exam category & weak-vault source BEFORE pushing to history / leaderboards
@@ -3933,7 +4074,13 @@ export async function submitStenoTest(event) {
     showToast('✅ Test evaluated locally — saved offline for sync.');
   });
 
+  if (typeof window.clearActiveTypingExamDraft === 'function') {
+    window.clearActiveTypingExamDraft();
+  }
   try { portalHooks.emit('afterStenoTestSubmit', ...arguments); } catch (_hk) {}
+  } finally {
+    window._rpStenoSubmitting = false;
+  }
 }
 
 let _loadedHistoryUid = '';
@@ -4740,22 +4887,45 @@ export function openTestComparison(indexOrItem, _isAsyncHydrated = false) {
   } catch (e) {}
 
   const resolveMatchedRuleForHistory = () => {
-    if (historyItem.evaluationRules && typeof historyItem.evaluationRules === 'object') return historyItem.evaluationRules;
+    if (historyItem.evaluationRules && typeof historyItem.evaluationRules === 'object' && Object.keys(historyItem.evaluationRules).length > 0) {
+      return historyItem.evaluationRules;
+    }
     const allRules = portalState.allEvaluationRules || {};
-    const ruleCandidates = [
+    const rawCandidates = [
       historyItem.ruleKey, historyItem.RuleKey,
+      historyItem.examRule, historyItem.ExamRule,
       historyItem.ruleName, historyItem.RuleName,
       historyItem.ExamName, historyItem.examName
-    ].filter(Boolean).map(v => String(v).trim().toLowerCase());
+    ].filter(Boolean).map(v => String(v).trim());
+
+    if (typeof getEvaluationRulesForTab === 'function') {
+      for (const rc of rawCandidates) {
+        const directMatch = getEvaluationRulesForTab(rc);
+        if (directMatch && typeof directMatch === 'object') return directMatch;
+      }
+    }
+
+    const ruleCandidates = rawCandidates.map(v => v.toLowerCase());
     for (const rk of Object.keys(allRules)) {
       const rObj = allRules[rk];
       if (!rObj || typeof rObj !== 'object') continue;
       const disp = String(rObj.examDisplayName || '').trim().toLowerCase();
-      if (ruleCandidates.some(c => c === rk.toLowerCase() || (disp && (c === disp || c.includes(disp))))) {
+      const rkLow = rk.toLowerCase();
+      const rkStripped = rkLow.replace(/^(exam|audio|pitman|typingtest|typing|cbttest|cbt)_/i, '');
+      if (ruleCandidates.some(c => c === rkLow || c === rkStripped || (disp && (c === disp || c.includes(disp))))) {
         return rObj;
       }
     }
-    return (typeof getEvaluationRulesForTab === 'function' ? getEvaluationRulesForTab(typeof portalState.activeTestSubtabKey !== 'undefined' ? portalState.activeTestSubtabKey : '') : {}) || {};
+
+    // Category-only fallback (never bleed an unrelated activeTestSubtabKey from another tab)
+    const lowExam = String(examNameVal || '').toLowerCase();
+    const catGuess = lowExam.includes('pitman') ? 'pitman'
+      : (lowExam.includes('audio') || lowExam.includes('steno') ? 'audio'
+      : (lowExam.includes('typing') ? 'typingtest' : ''));
+    if (catGuess && typeof getEvaluationRulesForTab === 'function') {
+      return getEvaluationRulesForTab(catGuess) || {};
+    }
+    return {};
   };
   const rules = resolveMatchedRuleForHistory();
 
@@ -5140,40 +5310,67 @@ export function openTestComparison(indexOrItem, _isAsyncHydrated = false) {
     const paraDeduction = (paraNotChangedCount * deductParaNotChanged).toFixed(2);
     const capitalDeduction = (capitalErrorCount * deductCapital).toFixed(2);
     const punctuationDeduction = (totalPunctErrorCount * deductPunctuation).toFixed(2);
-    const totalPointsDeducted = (
-      parseFloat(wrongDeduction) +
-      parseFloat(verbFormDeduction) +
-      parseFloat(singularPluralDeduction) +
-      parseFloat(wordLeftDeduction) +
-      parseFloat(extraDeduction) +
-      parseFloat(paraDeduction) +
-      parseFloat(capitalDeduction) +
-      parseFloat(punctuationDeduction)
-    ).toFixed(2);
+    const compMistakeTotals = computeRuleMistakeTotals(
+      {
+        wrong: wrongWordsCount,
+        omission: wordsLeftCount,
+        extra: extraWordsCount,
+        verbForm: verbFormCount,
+        singularPlural: singularPluralCount,
+        capital: capitalErrorCount,
+        para: paraNotChangedCount,
+        punct: totalPunctErrorCount
+      },
+      {
+        deductWrong,
+        deductOmission,
+        deductExtraWord,
+        deductVerbForm,
+        deductSingularPlural,
+        deductCapital,
+        deductParaNotChanged,
+        deductPunctuation
+      }
+    );
+    const fullMistakesVal = hasBothTexts
+      ? compMistakeTotals.fullMistakes
+      : (pickSheetNum(historyItem.FullMistakes, historyItem.fullMistakes) ?? compMistakeTotals.fullMistakes);
+    const halfMistakesVal = hasBothTexts
+      ? compMistakeTotals.halfMistakes
+      : (pickSheetNum(historyItem.HalfMistakes, historyItem.halfMistakes) ?? compMistakeTotals.halfMistakes);
+    const totalWeightedMistakesVal = hasBothTexts
+      ? compMistakeTotals.totalWeightedMistakes
+      : (pickSheetNum(historyItem.totalWeightedMistakes, historyItem.TotalWeightedMistakes, historyItem.TotalMistakes, historyItem.totalMistakes, historyItem.TotalErrorCount, historyItem.totalErrorCount) ?? compMistakeTotals.totalWeightedMistakes);
+    const totalPointsDeducted = Number(totalWeightedMistakesVal).toFixed(2);
     const correctStrokesUser = Math.max(0, Math.round(totalStrokesUser * (parseFloat(accuracy) / 100)));
 
-    // 👉 Requirement #5: Ensure Exam Title and Exercise / Passage Name are always distinct even for legacy or sheet-trimmed history entries
-    let displayExamTitle = examNameVal;
+    // 👉 Requirement #5: Ensure Exam Rule Name and Exercise / Passage Name are always distinct & match the evaluated rule
+    const explicitRuleTitle = cleanTextField(
+      historyItem.ruleName || historyItem.RuleName ||
+      (rules && rules.examDisplayName) ||
+      historyItem.examRule || historyItem.ExamRule
+    );
+    let displayExamTitle = explicitRuleTitle || examNameVal;
     let passageTitle = cleanTextField(historyItem.PassageTitle || historyItem.passageTitle || historyItem.Title);
     const genericPassageNames = new Set(['', '-', 'typing passage', 'master practice passage', 'custom rule practice passage']);
     if (genericPassageNames.has(passageTitle.toLowerCase()) || passageTitle === displayExamTitle) {
       if (matchedMaterialForReview && matchedMaterialForReview.Title) {
         passageTitle = String(matchedMaterialForReview.Title).trim();
-      } else if (displayExamTitle.includes('[')) {
-        const bracketMatch = displayExamTitle.match(/\[(.*?)\]/);
-        const extractedRule = bracketMatch ? bracketMatch[1] : (rules.examDisplayName || 'Standard Evaluation Rule');
-        const extractedPassage = displayExamTitle.replace(/\[.*?\]/g, '').replace(/^(Audio Dictation|Pitman Test|Pitman|Typing Test|Learning Exercise):\s*/i, '').trim();
+      } else if (examNameVal.includes('[')) {
+        const bracketMatch = examNameVal.match(/\[(.*?)\]/);
+        const extractedRule = explicitRuleTitle || (bracketMatch ? bracketMatch[1] : (rules.examDisplayName || 'Standard Evaluation Rule'));
+        const extractedPassage = examNameVal.replace(/\[.*?\]/g, '').replace(/^(Audio Dictation|Pitman Test|Pitman|Typing Test|Learning Exercise):\s*/i, '').trim();
         displayExamTitle = extractedRule;
         passageTitle = extractedPassage || 'Master Practice Passage';
-      } else if (displayExamTitle.includes(' - ')) {
-        const parts = displayExamTitle.split(' - ');
-        displayExamTitle = parts[0].trim();
+      } else if (examNameVal.includes(' - ')) {
+        const parts = examNameVal.split(' - ');
+        displayExamTitle = explicitRuleTitle || parts[0].trim();
         passageTitle = parts.slice(1).join(' - ').trim();
-      } else if (rules.examDisplayName && rules.examDisplayName !== displayExamTitle) {
-        passageTitle = displayExamTitle.replace(/^(Audio Dictation|Pitman Test|Pitman|Typing Test|Learning Exercise):\s*/i, '').trim();
-        displayExamTitle = rules.examDisplayName;
+      } else if (explicitRuleTitle && explicitRuleTitle !== examNameVal) {
+        passageTitle = examNameVal.replace(/^(Audio Dictation|Pitman Test|Pitman|Typing Test|Learning Exercise):\s*/i, '').trim() || examNameVal;
+        displayExamTitle = explicitRuleTitle;
       } else {
-        const strippedFromExam = displayExamTitle.replace(/^(Audio Dictation|Pitman Test|Pitman|Typing Test|Learning Exercise):\s*/i, '').trim();
+        const strippedFromExam = examNameVal.replace(/^(Audio Dictation|Pitman Test|Pitman|Typing Test|Learning Exercise):\s*/i, '').trim();
         passageTitle = strippedFromExam || `${displayExamTitle} — Master Passage`;
       }
     }
@@ -5226,6 +5423,11 @@ export function openTestComparison(indexOrItem, _isAsyncHydrated = false) {
       marksObtainedVal,
       totalMarksVal,
       totalPointsDeducted,
+      fullMistakes: fullMistakesVal,
+      halfMistakes: halfMistakesVal,
+      totalWeightedMistakes: totalWeightedMistakesVal,
+      rawMistakeCount: compMistakeTotals.rawMistakeCount,
+      ruleName: displayExamTitle,
       status,
       grossAdmin,
       netAdmin,
@@ -5296,7 +5498,7 @@ export function openTestComparison(indexOrItem, _isAsyncHydrated = false) {
     const scCandidateName = portalState.currentUser ? (portalState.currentUser.name || 'Candidate') : 'Candidate';
     const scCandidateBatch = portalState.currentUser ? (portalState.currentUser.batch || 'General Batch') : 'General Batch';
     const scCompletionPct = totalWordsMaterial > 0 ? Math.min(100, Math.round((totalWordsUser / totalWordsMaterial) * 100)) : 0;
-    const scTotalMistakesCount = wrongWordsCount + verbFormCount + singularPluralCount + wordsLeftCount + extraWordsCount + paraNotChangedCount + capitalErrorCount + totalPunctErrorCount;
+    const scTotalMistakesCount = totalWeightedMistakesVal;
     const scAccNum = Math.max(0, Math.min(100, parseFloat(accuracy) || 0));
     const scIsPassed = status === 'PASSED';
 
@@ -5350,6 +5552,7 @@ export function openTestComparison(indexOrItem, _isAsyncHydrated = false) {
             <div class="rp-sc-kpi-tile" style="background: rgba(244,63,94,0.22); border-color: rgba(244,63,94,0.42);">
               <span class="rp-sc-kpi-label" style="color: #ffe4e6;">Total Mistakes</span>
               <span class="rp-sc-kpi-val" style="color: #ffffff;">${scTotalMistakesCount}</span>
+              <span style="display:block; font-size:10.5px; color:#ffe4e6; font-weight:700; margin-top:2px;">Full: ${fullMistakesVal} • Half: ${halfMistakesVal}</span>
             </div>
             <div class="rp-sc-kpi-tile" style="background: rgba(168,85,247,0.24); border-color: rgba(168,85,247,0.45);">
               <span class="rp-sc-kpi-label" style="color: #f3e8ff;">Completion Rate</span>
@@ -5945,14 +6148,36 @@ export function buildOfficialEvaluatedScorecardHtml(d) {
   const scCompletionPct = Number(d.totalWordsMaterial) > 0
     ? Math.min(100, Math.round((Number(d.totalWordsUser || 0) / Number(d.totalWordsMaterial)) * 100))
     : 0;
-  const scTotalMistakes = (Number(d.wrongWordsCount) || 0)
-    + (Number(d.verbFormCount) || 0)
-    + (Number(d.singularPluralCount) || 0)
-    + (Number(d.wordsLeftCount) || 0)
-    + (Number(d.extraWordsCount) || 0)
-    + (Number(d.paraNotChangedCount) || 0)
-    + (Number(d.capitalErrorCount) || 0)
-    + (Number(d.totalPunctErrorCount) || 0);
+  const pdfMistakeTotals = computeRuleMistakeTotals(
+    {
+      wrong: d.wrongWordsCount,
+      omission: d.wordsLeftCount,
+      extra: d.extraWordsCount,
+      verbForm: d.verbFormCount,
+      singularPlural: d.singularPluralCount,
+      capital: d.capitalErrorCount,
+      para: d.paraNotChangedCount,
+      punct: d.totalPunctErrorCount
+    },
+    {
+      deductWrong: d.deductWrong,
+      deductOmission: d.deductOmission,
+      deductExtraWord: d.deductExtraWord,
+      deductVerbForm: d.deductVerbForm,
+      deductSingularPlural: d.deductSingularPlural,
+      deductCapital: d.deductCapital,
+      deductParaNotChanged: d.deductParaNotChanged,
+      deductPunctuation: d.deductPunctuation
+    }
+  );
+  const scFullMistakes = d.fullMistakes !== undefined ? Number(d.fullMistakes) : pdfMistakeTotals.fullMistakes;
+  const scHalfMistakes = d.halfMistakes !== undefined ? Number(d.halfMistakes) : pdfMistakeTotals.halfMistakes;
+  const scTotalMistakes = d.totalWeightedMistakes !== undefined
+    ? Number(d.totalWeightedMistakes)
+    : (d.totalPointsDeducted !== undefined && isFinite(Number(d.totalPointsDeducted))
+      ? Number(d.totalPointsDeducted)
+      : pdfMistakeTotals.totalWeightedMistakes);
+  const scResolvedRuleName = d.ruleName || d.examNameVal || 'Standard Evaluation Rule';
 
   const safeRefHtml = resolvePdfColorVars(d.annotatedRefHtmlStr || '<span style="color:#64748b;">(Reference passage not available)</span>');
   const safeUserHtml = resolvePdfColorVars(d.annotatedUserHtmlStr || '<span style="color:#64748b;">(No text typed during this test)</span>');
@@ -5961,7 +6186,7 @@ export function buildOfficialEvaluatedScorecardHtml(d) {
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <title>Official Evaluated Scorecard - ${escapeHtml(d.passageTitle || d.examNameVal)}</title>
+  <title>Official Evaluated Scorecard - ${escapeHtml(d.passageTitle || scResolvedRuleName)}</title>
   <style>
     * { box-sizing: border-box; -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }
     body { font-family: 'Segoe UI', Arial, Helvetica, sans-serif; color: #0f172a; margin: 0; padding: 18px; line-height: 1.5; background: #ffffff; }
@@ -6004,9 +6229,9 @@ export function buildOfficialEvaluatedScorecardHtml(d) {
       <tr>
         <td style="width: 72%;">
           <div class="hero-kicker">RP Skill | Ranjan Pathshala — Official Evaluated Scorecard</div>
-          <h1 class="hero-title">${escapeHtml(d.passageTitle || d.examNameVal)}</h1>
+          <h1 class="hero-title">${escapeHtml(d.passageTitle || scResolvedRuleName)}</h1>
           <div class="hero-meta">
-            Rule: <strong>${escapeHtml(d.examNameVal)}</strong> &nbsp;•&nbsp;
+            Rule: <strong>${escapeHtml(scResolvedRuleName)}</strong> &nbsp;•&nbsp;
             Candidate: <strong>${escapeHtml(candidateName)} (${escapeHtml(candidateId)})</strong> &nbsp;•&nbsp;
             Batch: <strong>${escapeHtml(candidateBatch)}</strong><br>
             Date: <strong>${escapeHtml(d.dateVal || '-')}</strong> &nbsp;•&nbsp;
@@ -6024,7 +6249,7 @@ export function buildOfficialEvaluatedScorecardHtml(d) {
         <td style="background: rgba(16,185,129,0.28);"><span class="hero-kpi-label" style="color: #d1fae5;">Net Speed (Admin)</span><span class="hero-kpi-val">${escapeHtml(d.netAdmin)} WPM</span></td>
         <td style="background: rgba(56,189,248,0.26);"><span class="hero-kpi-label" style="color: #e0f2fe;">Gross Speed</span><span class="hero-kpi-val">${escapeHtml(d.grossAdmin)} WPM</span></td>
         <td style="background: rgba(255,255,255,0.18);"><span class="hero-kpi-label" style="color: #f1f5f9;">Accuracy</span><span class="hero-kpi-val">${escapeHtml(d.accuracy)}%</span></td>
-        <td style="background: rgba(244,63,94,0.28);"><span class="hero-kpi-label" style="color: #ffe4e6;">Total Mistakes</span><span class="hero-kpi-val">${scTotalMistakes}</span></td>
+        <td style="background: rgba(244,63,94,0.28);"><span class="hero-kpi-label" style="color: #ffe4e6;">Total Mistakes</span><span class="hero-kpi-val">${scTotalMistakes}</span><span style="display:block;font-size:9px;color:#ffe4e6;font-weight:700;margin-top:2px;">Full: ${scFullMistakes} • Half: ${scHalfMistakes}</span></td>
         <td style="background: rgba(168,85,247,0.28);"><span class="hero-kpi-label" style="color: #f3e8ff;">Completion</span><span class="hero-kpi-val">${scCompletionPct}%</span></td>
         <td style="background: rgba(245,158,11,0.28);"><span class="hero-kpi-label" style="color: #fef3c7;">Backspaces</span><span class="hero-kpi-val">${escapeHtml(d.totalBackspaces || 0)}</span></td>
       </tr>
@@ -6599,11 +6824,25 @@ window.startMinuteByMinuteTelemetryTracker = function(getInputTextFn, getMasterT
         };
 
         __minuteSliceInterval = setInterval(() => {
+            if (!window.isAnyActiveExamRunning || !window.isAnyActiveExamRunning()) {
+              if (__minuteSliceInterval) {
+                clearInterval(__minuteSliceInterval);
+                __minuteSliceInterval = null;
+              }
+              return;
+            }
             captureSlice(window.__activeTestMinuteSlices.length + 1);
             if (typeof window.__tickBatchmateGhostRace === 'function') {
                 window.__tickBatchmateGhostRace();
             }
         }, 15000);
+    };
+
+window.stopMinuteByMinuteTelemetryTracker = function() {
+        if (__minuteSliceInterval) {
+            clearInterval(__minuteSliceInterval);
+            __minuteSliceInterval = null;
+        }
     };
 
 window.toggleElementFullScreenMode = function(elemId) {

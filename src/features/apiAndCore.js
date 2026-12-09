@@ -488,7 +488,7 @@ export async function triggerPwaInstall() {
       let delegatedToParent = false;
       try {
         if (window.parent && window.parent !== window) {
-          window.parent.postMessage({ type: 'TRIGGER_PWA_INSTALL' }, '*');
+          window.parent.postMessage({ type: 'TRIGGER_PWA_INSTALL' }, window.location.origin);
           delegatedToParent = true;
         }
       } catch (e) {}
@@ -620,30 +620,9 @@ export function normalizeUserRecord(u) {
           u[k] = String(u[k]);
         }
       });
-      const isHashedPassStr = (val) => {
-        const s = String(val || '').trim();
-        if (!s) return false;
-        if (s.includes('$') && s.length >= 24) return true;
-        if (/^[a-f0-9]{64}$/i.test(s)) return true;
-        if (/^\$2[aby]\$\d{2}\$/.test(s)) return true;
-        return false;
-      };
-      const passCandidates = [
-        u.VisiblePassword, u.visiblePassword,
-        u.PlainPassword, u.plainPassword,
-        u.RawPassword, u.rawPassword,
-        u.UserPassword, u.userPassword,
-        u.Password, u.password, u.Pass, u.pass
-      ].map(v => String(v || '').trim()).filter(v => v && v !== '-');
-      const readablePass = passCandidates.find(v => !isHashedPassStr(v)) || '';
-      if (readablePass) {
-        u.Password = readablePass;
-        u.VisiblePassword = readablePass;
-        u.PasswordIsHashed = false;
-      } else {
-        if (String(u.VisiblePassword || '').trim() === '-') u.VisiblePassword = '';
-        if (passCandidates.length > 0) u.PasswordIsHashed = true;
-      }
+      u.Password = '';
+      u.VisiblePassword = '';
+      u.PasswordIsHashed = true;
       if (u.EmailVerified === true || u.emailVerified === true || isUserEmailAlreadyVerified(u)) {
         u.EmailVerified = true;
         u.emailVerified = true;
@@ -1754,11 +1733,23 @@ export async function syncPortalDataInBackground(force = false) {
             window.retryFailedTestSubmissionsNow(true);
           }
           const uid = portalState.currentUser ? (portalState.currentUser.userId || '') : '';
-          const dashRes = await apiCall('getDashboardData', { userId: uid }, true, 2, 900);
+          const dashRes = await apiCall('getDashboardData', { userId: uid }, true, 1, 500);
           if (dashRes && dashRes.success) {
             _lastDashboardSyncOkTs = Date.now();
             showPortalLoadRetryBanner(false);
             portalState.globalData = { ...portalState.globalData, ...dashRes };
+            if (dashRes.mandatoryMobileVerification !== undefined) {
+              window._rpMandatoryMobileVerification = Boolean(dashRes.mandatoryMobileVerification);
+              if (typeof window.syncMandatoryMobileVerificationUI === 'function') {
+                try { window.syncMandatoryMobileVerificationUI(window._rpMandatoryMobileVerification); } catch (_m) {}
+              }
+            }
+            if (Array.isArray(dashRes.examDrafts)) {
+              portalState.cloudExamDrafts = dashRes.examDrafts;
+              if (typeof window.hydrateCloudExamDraftsToLocal === 'function') {
+                try { window.hydrateCloudExamDraftsToLocal(dashRes.examDrafts); } catch (_d) {}
+              }
+            }
             if (dashRes.feeConfig && typeof dashRes.feeConfig === 'object') {
               portalState.globalData.feeConfig = dashRes.feeConfig;
             }
@@ -2792,13 +2783,36 @@ onDomReady(() => {
       renderUnsyncedTestRetryBanner();
     });
 
+const NON_IDEMPOTENT_NO_RETRY_ACTIONS = {
+  sendScorecardPdf: true,
+  emailResultScorecard: true,
+  sendTelegramReport: true,
+  sendTelegramBatchWebhookAlert: true,
+  publishLiveTestRankList: true,
+  sendDailyCategoryTestReport: true,
+  sendBatchDigestEmail: true,
+  sendWeeklyProgressReport: true,
+  sendParentWeeklySummary: true,
+  sendLiveTestReminder: true,
+  broadcastNotification: true,
+  saveTestHistory: true,
+  uploadMaterial: true,
+  deleteMaterial: true,
+  bulkDeleteMaterials: true,
+  purgeExpiredMaterials: true,
+  deleteUser: true
+};
+
 export async function _coreApiCall(action, payload = {}, silent = false, retries = null, delay = 750, skipQueue = false) {
       const isReadAction = !!READ_ONLY_ACTIONS[action];
       if (!isReadAction) {
         clearShortReadApiCache();
+        if (payload && typeof payload === 'object' && !payload._requestId) {
+          payload._requestId = 'req_' + Date.now() + '_' + Math.random().toString(36).slice(2, 10);
+        }
       }
       if (retries === null || retries === undefined) {
-        retries = AUTH_NON_RETRY_ACTIONS[action] ? 0 : (isReadAction ? 1 : 2);
+        retries = (AUTH_NON_RETRY_ACTIONS[action] || NON_IDEMPOTENT_NO_RETRY_ACTIONS[action]) ? 0 : (isReadAction ? 1 : 1);
       }
 
       const canShortCache = isReadAction && !NON_CACHEABLE_READ_ACTIONS[action] && !payload._bypassCache;
@@ -2850,11 +2864,16 @@ export async function _coreApiCall(action, payload = {}, silent = false, retries
 
       const execPromise = (async () => {
         const controller = new AbortController();
+        controller._rpUserCancelled = false;
+        controller._rpTimedOut = false;
         if (window._activeApiControllers && action !== 'logout' && action !== 'logActivity') {
           window._activeApiControllers.add(controller);
         }
-        const timeoutMs = isReadAction ? 30000 : 42000;
-        const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
+        const timeoutMs = isReadAction ? 28000 : 40000;
+        const timeoutId = setTimeout(() => {
+          controller._rpTimedOut = true;
+          controller.abort();
+        }, timeoutMs);
         let willRetry = false;
 
         try {
@@ -3165,10 +3184,14 @@ export async function _coreApiCall(action, payload = {}, silent = false, retries
         } catch (err) {
           clearTimeout(timeoutId);
           if (window._activeApiControllers) window._activeApiControllers.delete(controller);
+          // Immediately honor user Cancel across ALL roles & actions — never retry, never re-open loader, never enqueue duplicates!
+          if (controller._rpUserCancelled || (err && err.name === 'AbortError' && !controller._rpTimedOut)) {
+            return { success: false, aborted: true, cancelled: true, message: 'Request cancelled by user.' };
+          }
           if (err && err.name === 'AbortError' && !portalState.currentUser && action !== 'login' && action !== 'signup' && action !== 'verifyMfaOtp') {
             return { success: false, aborted: true, message: 'Request cancelled after session logout.' };
           }
-          if (retries > 0) {
+          if (retries > 0 && !NON_IDEMPOTENT_NO_RETRY_ACTIONS[action]) {
             willRetry = true;
             if (!useSilent) showLoader(false);
             else if (action !== 'logActivity' && action !== 'verifySessionToken' && action !== 'getStreamRecord') setBackgroundSyncIndicator(false);
@@ -3305,6 +3328,7 @@ export function showLoader(show, forceReset = false, customLabel = '', instant =
             'Almost ready — thank you for your patience…'
           ];
           let stageIdx = 0;
+          if (_loaderStageTimer) { clearInterval(_loaderStageTimer); _loaderStageTimer = null; }
           _loaderStageTimer = setInterval(() => {
             if (_activeLoaderCount <= 0) return;
             const sEl = document.getElementById('global-loader-subtext');
@@ -3349,7 +3373,12 @@ export function showLoader(show, forceReset = false, customLabel = '', instant =
 window.cancelGlobalLoaderAndRequests = function() {
       try {
         if (window._activeApiControllers && typeof window._activeApiControllers.forEach === 'function') {
-          window._activeApiControllers.forEach((ctrl) => { try { ctrl.abort(); } catch (e) {} });
+          window._activeApiControllers.forEach((ctrl) => {
+            try {
+              ctrl._rpUserCancelled = true;
+              ctrl.abort();
+            } catch (e) {}
+          });
           window._activeApiControllers.clear();
         }
       } catch (e) {}
@@ -4182,17 +4211,50 @@ export function autoPopulateCbtSectionsFromUploadedTests() {
 }
 
 export function getEvaluationRulesForTab(subtabKey) {
-  if (!subtabKey) return null;
-  
-  if (portalState.allEvaluationRules && portalState.allEvaluationRules[subtabKey]) {
-    return portalState.allEvaluationRules[subtabKey];
+  if (!subtabKey || !portalState.allEvaluationRules) return null;
+  const allRules = portalState.allEvaluationRules;
+  const rawKey = String(subtabKey).trim();
+  if (!rawKey) return null;
+
+  if (allRules[rawKey]) return allRules[rawKey];
+
+  const cleanUnderscore = rawKey.replace(/[^a-zA-Z0-9_]/g, '_');
+  if (allRules[cleanUnderscore]) return allRules[cleanUnderscore];
+
+  const lowerKey = rawKey.toLowerCase();
+  const strippedPrefix = rawKey.replace(/^(exam|audio|pitman|typingtest|typing|cbttest|cbt|learningtyping|learning)_/i, '');
+  const cleanStripped = strippedPrefix.replace(/[^a-zA-Z0-9_]/g, '_');
+
+  const candidateKeys = [
+    `exam_${cleanStripped}`,
+    `audio_${cleanStripped}`,
+    `pitman_${cleanStripped}`,
+    `typingtest_${cleanStripped}`,
+    `cbttest_${cleanStripped}`,
+    cleanStripped
+  ];
+  for (const ck of candidateKeys) {
+    if (ck && allRules[ck]) return allRules[ck];
   }
-  
-  const baseCat = String(subtabKey).split('_')[0];
-  if (portalState.allEvaluationRules && portalState.allEvaluationRules[baseCat]) {
-    return portalState.allEvaluationRules[baseCat];
+
+  for (const rk of Object.keys(allRules)) {
+    const rObj = allRules[rk];
+    if (!rObj || typeof rObj !== 'object') continue;
+    const rkLow = rk.toLowerCase();
+    const rkStripped = rkLow.replace(/^(exam|audio|pitman|typingtest|typing|cbttest|cbt|learningtyping|learning)_/i, '');
+    const dispLow = String(rObj.examDisplayName || '').trim().toLowerCase();
+    if (
+      rkLow === lowerKey ||
+      rkStripped === cleanStripped.toLowerCase() ||
+      (dispLow && (dispLow === lowerKey || dispLow === strippedPrefix.toLowerCase()))
+    ) {
+      return rObj;
+    }
   }
-  
+
+  const baseCat = rawKey.split('_')[0];
+  if (allRules[baseCat]) return allRules[baseCat];
+
   return null;
 }
 
@@ -5245,3 +5307,38 @@ window.streamCollectionOneByOne = async function (opts) {
 
     await runLoop(0);
   };
+
+// Global cross-portal state propagation: whenever any material, rule, live test, or batch is updated,
+// immediately clear stale caches and refresh every dependent view across the portal.
+if (portalHooks && typeof portalHooks.on === 'function' && !window._rpCrossPortalSyncHookWired) {
+  window._rpCrossPortalSyncHookWired = true;
+  const CROSS_PORTAL_MUTATION_ACTIONS = new Set([
+    'uploadMaterial', 'updateMaterial', 'deleteMaterial', 'bulkDeleteMaterials',
+    'createSubtab', 'deleteSubtab', 'renameSubtab',
+    'saveEvaluationRules', 'deleteEvaluationRule',
+    'saveScheduledLiveTests', 'saveInstituteBatches', 'renameInstituteBatch', 'deleteInstituteBatch',
+    'saveMaintenance', 'saveDashboardCustomBanner', 'saveDateSpecificBanners'
+  ]);
+  portalHooks.on('afterApiSuccess', (action) => {
+    if (!CROSS_PORTAL_MUTATION_ACTIONS.has(action)) return;
+    try { _shortReadCache.clear(); } catch (_e) {}
+    try { localStorage.removeItem(FAST_CACHE_KEY); } catch (_e) {}
+    try {
+      const ltGrid = document.getElementById('dedicated-livetests-grid');
+      if (ltGrid) delete ltGrid.dataset.rpRenderSig;
+    } catch (_e) {}
+    // Debounce cross-portal refresh so rapid edits coalesce cleanly
+    if (window._rpCrossPortalSyncTimer) clearTimeout(window._rpCrossPortalSyncTimer);
+    window._rpCrossPortalSyncTimer = setTimeout(() => {
+      try { if (typeof window.renderLiveTestsEverywhere === 'function') window.renderLiveTestsEverywhere(); } catch (_e) {}
+      try { if (typeof window.renderDedicatedLiveTestsTab === 'function') window.renderDedicatedLiveTestsTab(); } catch (_e) {}
+      try { if (typeof renderCbtTestCatalog === 'function' && !window.isCbtExamActive) renderCbtTestCatalog(); } catch (_e) {}
+      try { if (typeof renderPitmanList === 'function') renderPitmanList(portalState.currentSubtabFilter?.pitman || 'ALL'); } catch (_e) {}
+      try { if (typeof renderMaterialsList === 'function') {
+        ['pdf', 'audio', 'words'].forEach(t => renderMaterialsList(t, portalState.currentSubtabFilter?.[t] || 'ALL'));
+      } } catch (_e) {}
+      try { if (typeof renderVideoCourseView === 'function' && portalState.activeTab === 'videocourse') renderVideoCourseView(); } catch (_e) {}
+      try { syncPortalDataInBackground(true); } catch (_e) {}
+    }, 350);
+  });
+}

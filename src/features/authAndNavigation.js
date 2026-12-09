@@ -564,7 +564,9 @@ window.applyAuthPageMaintenanceUI = function() {
 window.openAdminLoginFromMaintenance = function() {
   try {
     portalState.currentUser = null;
+    window.__adminSessionPasswordCache = {};
     localStorage.removeItem('steno_user');
+    localStorage.removeItem('rp_admin_saved_passwords_v1');
   } catch (e) {}
   document.body.classList.remove('rp-authenticated');
   document.body.classList.add('rp-unauthenticated');
@@ -762,7 +764,8 @@ export function navigateTo(tabName, pushHistory = true, fromMenu = false, _bypas
         targetView.prepend(adminMaintNotice);
       }
       const cfg = getMaintenanceConfig();
-      adminMaintNotice.innerHTML = `<span><i class="fa-solid fa-screwdriver-wrench"></i> <strong>Admin Preview Mode:</strong> This tab is currently <strong>Under Maintenance</strong> for regular users. Custom Message: <em>"${cfg.message}"</em></span> <button type="button" class="btn btn-sm btn-secondary" onclick="navigateTo('admin'); switchAdminTab('banner', null);">Manage Maintenance</button>`;
+      const safeMaintMsg = typeof escapeHtml === 'function' ? escapeHtml(cfg.message || '') : String(cfg.message || '').replace(/[&<>"']/g, '');
+      adminMaintNotice.innerHTML = `<span><i class="fa-solid fa-screwdriver-wrench"></i> <strong>Admin Preview Mode:</strong> This tab is currently <strong>Under Maintenance</strong> for regular users. Custom Message: <em>"${safeMaintMsg}"</em></span> <button type="button" class="btn btn-sm btn-secondary" onclick="navigateTo('admin'); switchAdminTab('banner', null);">Manage Maintenance</button>`;
     } else if (adminMaintNotice) {
       adminMaintNotice.remove();
     }
@@ -1606,15 +1609,7 @@ export async function handleSignupSubmit() {
             batch: 'RP-Trail',
             preferences: { emailVerified: false, mobileVerified: false, mfaEnabled: true }
           };
-          try {
-            const pMap = JSON.parse(localStorage.getItem('rp_admin_saved_passwords_v1') || '{}') || {};
-            if (stagedUserObj.userId) {
-              pMap[String(stagedUserObj.userId)] = password;
-              pMap[String(stagedUserObj.userId).toLowerCase()] = password;
-            }
-            if (email) pMap[String(email).trim().toLowerCase()] = password;
-            localStorage.setItem('rp_admin_saved_passwords_v1', JSON.stringify(pMap));
-          } catch (_pe) {}
+          try { localStorage.removeItem('rp_admin_saved_passwords_v1'); } catch (_pe) {}
 
           try {
             openMfaVerificationScreen({
@@ -1739,13 +1734,15 @@ export function syncVerifiedBadgesAcrossPortal(verifiedState) {
       setBadgeVerifiedState(document.getElementById('dash-email-verified-status-pill'), emailVer, '📧 Email');
       setBadgeVerifiedState(document.getElementById('dash-mobile-verified-status-pill'), mobileVer, '📱 Mobile (WhatsApp)');
 
+      const mobileMandatory = Boolean(window._rpMandatoryMobileVerification || (portalState.globalData && portalState.globalData.mandatoryMobileVerification));
+      const needsMobileVerify = mobileMandatory && !mobileVer;
       const profQuickVerifyBtn = document.getElementById('prof-existing-user-verify-box') || document.getElementById('prof-unverified-quick-action');
       if (profQuickVerifyBtn) {
-        profQuickVerifyBtn.style.display = (portalState.currentUser && (!emailVer || !mobileVer)) ? 'block' : 'none';
+        profQuickVerifyBtn.style.display = (portalState.currentUser && (!emailVer || needsMobileVerify)) ? 'block' : 'none';
       }
       const dashVerifyBtn = document.getElementById('btn-dash-verify-existing-user');
       if (dashVerifyBtn) {
-        dashVerifyBtn.style.display = (portalState.currentUser && (!emailVer || !mobileVer)) ? 'inline-flex' : 'none';
+        dashVerifyBtn.style.display = (portalState.currentUser && (!emailVer || needsMobileVerify)) ? 'inline-flex' : 'none';
       }
 
       const dashWelcomeBadge = document.getElementById('dash-user-verified-badge');
@@ -1952,17 +1949,10 @@ export function completePortalLoginSuccess(userObj, passwordStr, forceMarkVerifi
       };
       registerSingleDeviceSession(portalState.currentUser);
       ensureSessionVerifyLoopRunning();
-      try { localStorage.setItem('steno_user', JSON.stringify(portalState.currentUser)); } catch (e) {}
-      if (passwordStr && String(passwordStr).trim()) {
-        try {
-          const pMap = JSON.parse(localStorage.getItem('rp_admin_saved_passwords_v1') || '{}') || {};
-          const pVal = String(passwordStr).trim();
-          if (portalState.currentUser.userId) pMap[String(portalState.currentUser.userId)] = pVal;
-          if (portalState.currentUser.email) pMap[String(portalState.currentUser.email).trim().toLowerCase()] = pVal;
-          if (portalState.currentUser.mobile) pMap[String(portalState.currentUser.mobile).replace(/\D/g, '').slice(-10)] = pVal;
-          localStorage.setItem('rp_admin_saved_passwords_v1', JSON.stringify(pMap));
-        } catch (_pwErr) {}
-      }
+      try {
+        localStorage.setItem('steno_user', JSON.stringify(portalState.currentUser));
+        localStorage.removeItem('rp_admin_saved_passwords_v1');
+      } catch (e) {}
       try {
         const loginGoalVal = parseInt(
           (portalState.currentUser && (portalState.currentUser.dailyGoalTarget || portalState.currentUser.DailyGoalTarget || (portalState.currentUser.preferences && portalState.currentUser.preferences.dailyGoalTarget))) || 0,
@@ -1981,20 +1971,21 @@ export function completePortalLoginSuccess(userObj, passwordStr, forceMarkVerifi
       } catch (_gl) {}
       try { setupAuthenticatedUI(); } catch (e) { console.warn('[RP Skill auth] setupAuthenticatedUI warning:', e); }
       try { navigateTo('dashboard'); } catch (e) { console.warn('[RP Skill auth] navigateTo dashboard warning:', e); }
+      const mobileMandatory = Boolean(window._rpMandatoryMobileVerification || (portalState.globalData && portalState.globalData.mandatoryMobileVerification));
+      const needsMobileBlock = mobileMandatory && !wasMobileVerified;
       // Defer non-critical demo seeding, audit & notification calls so Dashboard renders instantaneously (0ms wait)
       setTimeout(() => {
         try { seedRichDemoDataIfNeeded(); } catch (e) {}
-        try { syncUnverifiedEmailPortalLockUI(!wasEmailVerified || !wasMobileVerified); } catch (e) {}
+        try { syncUnverifiedEmailPortalLockUI(!wasEmailVerified || needsMobileBlock); } catch (e) {}
         try { renderUnsyncedTestRetryBanner(); } catch (e) {}
       }, 120);
       setTimeout(() => {
-        try { logPortalAction('LOGIN', `User logged in on device ${CLIENT_DEVICE_ID} (Email Verified: ${wasEmailVerified}, Mobile Verified: ${wasMobileVerified})`); } catch (e) {}
         try { pushPortalNotification('🔐 Secure Session Active', `Welcome back, ${portalState.currentUser.name || 'Candidate'}! Single-device & live block protection active.`, 'security'); } catch (e) {}
       }, 900);
       if (typeof window.retryFailedTestSubmissionsNow === 'function') {
         setTimeout(() => { try { window.retryFailedTestSubmissionsNow(true); } catch (e) {} }, 2200);
       }
-      if (!wasEmailVerified || !wasMobileVerified) {
+      if (!wasEmailVerified || needsMobileBlock) {
         showToast(`🔐 Welcome ${portalState.currentUser.name || 'Candidate'}! Please Verify Your Email ID From Profile Section.`);
       }
     }
@@ -2057,8 +2048,8 @@ export async function handleLoginSubmit() {
       }
 
       try {
-        // Fast login request with minimal latency retry
-        const res = await apiCall('login', { identifier, password, deviceId: CLIENT_DEVICE_ID, requireMfa: false, mfaVerified: false }, true, 1, 220);
+        // Fast single-attempt login (no 40s retry cascade)
+        const res = await apiCall('login', { identifier, password, deviceId: CLIENT_DEVICE_ID, requireMfa: false, mfaVerified: false }, true, 0, 220);
 
         if (res && (res.success || res.mfaRequired)) {
           const baseUser = (res.user && typeof res.user === 'object') ? { ...res.user } : {

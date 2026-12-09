@@ -220,7 +220,10 @@ var WRITE_ACTIONS = {
   'saveWeeklyErrorTrend': true,
   'sendScorecardPdf': true,
   'configureSystemAutomationTriggers': true,
-  'saveLiveRankAutoConfig': true
+  'saveLiveRankAutoConfig': true,
+  'saveExamDraft': true,
+  'clearExamDraft': true,
+  'saveMandatoryMobileVerificationSetting': true
 };
 
 function doPost(e) {
@@ -248,10 +251,32 @@ function dispatchPortalAction(action, payload) {
     payload = (payload && typeof payload === 'object' && !Array.isArray(payload)) ? payload : {};
     var response = {};
 
+    // Deduplicate non-read actions carrying a client _requestId (prevents duplicate emails/Telegrams/submissions on double-click or retry)
+    var reqDedupId = String((payload && payload._requestId) || '').trim();
+    var dedupCacheKey = (reqDedupId && WRITE_ACTIONS[action]) ? ('REQ_DEDUP_' + action + '_' + reqDedupId.slice(0, 64)) : '';
+    if (dedupCacheKey) {
+      try {
+        var dedupCache = DbConnectionManager.getCache();
+        if (dedupCache) {
+          var prevCachedReply = dedupCache.get(dedupCacheKey);
+          if (prevCachedReply) {
+            try {
+              var parsedDup = JSON.parse(prevCachedReply);
+              parsedDup.deduplicated = true;
+              return parsedDup;
+            } catch (_dpErr) {
+              return { success: true, deduplicated: true, message: 'Duplicate request already processed.' };
+            }
+          }
+          dedupCache.put(dedupCacheKey, JSON.stringify({ success: true, inProgress: true, deduplicated: true }), 90);
+        }
+      } catch (_dcErr) {}
+    }
+
     // Acquire lock ONLY for write operations so concurrent student reads never block or timeout
     if (WRITE_ACTIONS[action]) {
       lock = LockService.getScriptLock();
-      if (!lock.tryLock(20000)) {
+      if (!lock.tryLock(12000)) {
         return { success: false, message: 'Server Busy Now... Please Try Again Shortly.' };
       }
     }
@@ -275,7 +300,8 @@ function dispatchPortalAction(action, payload) {
       'getFeeConfig': true,
       'getMaterials': true,
       'verifySession': true,
-      'verifySessionToken': true
+      'verifySessionToken': true,
+      'getMandatoryMobileVerificationSetting': true
     };
     var ADMIN_ONLY_ACTIONS = {
       'getAdminData': true,
@@ -335,10 +361,12 @@ function dispatchPortalAction(action, payload) {
       'getSystemAutomationStatus': true,
       'configureSystemAutomationTriggers': true,
       'publishLiveTestRankList': true,
-      'saveLiveRankAutoConfig': true
+      'saveLiveRankAutoConfig': true,
+      'saveMandatoryMobileVerificationSetting': true
     };
     var SELF_SCOPED_USER_ACTIONS = {
       'updateProfile': true,
+      'logActivity': true,
       'syncUserCloudState': true,
       'saveWeeklyStudyPlanner': true,
       'saveDailyGoalProgress': true,
@@ -363,7 +391,10 @@ function dispatchPortalAction(action, payload) {
       'voteBatchPoll': true,
       'getLiveTestReminders': true,
       'saveWeeklyErrorTrend': true,
-      'getWeeklyErrorTrend': true
+      'getWeeklyErrorTrend': true,
+      'saveExamDraft': true,
+      'getExamDraft': true,
+      'clearExamDraft': true
     };
 
     var isGuestSafeStream = (action === 'getStreamRecord' && String((payload && payload.collection) || '').toLowerCase().trim() === 'materials');
@@ -421,6 +452,21 @@ function dispatchPortalAction(action, payload) {
     }
 
     switch (action) {
+      case 'saveExamDraft':
+        response = handleSaveExamDraft(payload);
+        break;
+      case 'getExamDraft':
+        response = handleGetExamDraft(payload);
+        break;
+      case 'clearExamDraft':
+        response = handleClearExamDraft(payload);
+        break;
+      case 'getMandatoryMobileVerificationSetting':
+        response = handleGetMandatoryMobileVerificationSetting(payload);
+        break;
+      case 'saveMandatoryMobileVerificationSetting':
+        response = handleSaveMandatoryMobileVerificationSetting(payload);
+        break;
       case 'signup':
         response = handleSignup(payload);
         break;
@@ -835,7 +881,207 @@ function isWhatsAppWebhookConfigured() {
   return Boolean(getWhatsAppGatewayWebhookUrl());
 }
 
+function isMandatoryMobileVerificationEnabled() {
+  try {
+    var settings = getSheetData('SETTINGS');
+    for (var i = 0; i < settings.length; i++) {
+      var k = String(settings[i].Key || '').toUpperCase().trim();
+      if (k === 'MANDATORY_MOBILE_VERIFICATION') {
+        var v = String(settings[i].Value || '').toLowerCase().trim();
+        return v === 'true' || v === 'yes' || v === '1' || v === 'on';
+      }
+    }
+  } catch (e) {}
+  return false;
+}
+
+function handleGetMandatoryMobileVerificationSetting(payload) {
+  return {
+    success: true,
+    enabled: isMandatoryMobileVerificationEnabled(),
+    whatsappConfigured: isWhatsAppWebhookConfigured()
+  };
+}
+
+function handleSaveMandatoryMobileVerificationSetting(payload) {
+  var enabled = payload && (payload.enabled === true || String(payload.enabled).toLowerCase() === 'true' || String(payload.enabled) === '1' || String(payload.enabled).toLowerCase() === 'yes');
+  upsertSettingScalar('MANDATORY_MOBILE_VERIFICATION', enabled ? 'true' : 'false');
+  upsertSettingScalar('REQUIRE_WHATSAPP_OTP_ON_SIGNUP', enabled ? 'true' : 'false');
+  try {
+    PropertiesService.getScriptProperties().setProperty('REQUIRE_WHATSAPP_OTP_ON_SIGNUP', enabled ? 'true' : 'false');
+  } catch (_pe) {}
+  handleLogActivity({
+    userId: payload._verifiedUserId || 'ADMIN',
+    userName: payload.actorName || 'Admin/Superadmin',
+    activityType: 'MOBILE_VERIFY_TOGGLE',
+    details: 'Mandatory Mobile Verification turned ' + (enabled ? 'ON' : 'OFF')
+  });
+  return {
+    success: true,
+    enabled: enabled,
+    message: 'Mandatory Mobile Verification is now ' + (enabled ? 'ENABLED' : 'DISABLED') + ' across Login, Sign-Up, and Profile.'
+  };
+}
+
+function resolveCallerContextForMaterials_(payload) {
+  var role = String((payload && payload._verifiedRole) || '').toLowerCase().trim();
+  var uid = String((payload && payload._verifiedUserId) || '').trim();
+  if (!uid && payload && (payload.authUserId || payload.requesterId) && (payload.authSessionToken || payload.sessionToken)) {
+    try {
+      var checkUid = String(payload.authUserId || payload.requesterId || '').trim();
+      var checkTok = String(payload.authSessionToken || payload.sessionToken || '').trim();
+      if (checkUid && checkTok && checkUid !== 'GUEST') {
+        var ver = handleVerifySessionToken({ userId: checkUid, sessionToken: checkTok, strictAuth: false });
+        if (ver && ver.valid === true) {
+          uid = checkUid;
+          role = String(ver.userRole || 'user').toLowerCase().trim();
+        }
+      }
+    } catch (_vErr) {}
+  }
+  if (!role) role = 'guest';
+  var batchesLower = [];
+  if (uid && role !== 'superadmin' && role !== 'admin') {
+    try {
+      var users = getSheetData('USERS');
+      for (var i = 0; i < users.length; i++) {
+        if (String(users[i].UserID || '').trim() === uid) {
+          var bStr = String(users[i].Batch || 'RP-Trail');
+          batchesLower = bStr.split(/[,;|]+/).map(function(b) { return b.trim().toLowerCase(); }).filter(Boolean);
+          var prefs = readUserSettingsFromRow(users[i], false);
+          if (prefs && prefs.memberIncludedBatches) {
+            String(prefs.memberIncludedBatches).split(/[,;|]+/).forEach(function(mb) {
+              var low = mb.trim().toLowerCase();
+              if (low && batchesLower.indexOf(low) === -1) batchesLower.push(low);
+            });
+          }
+          break;
+        }
+      }
+    } catch (_bErr) {}
+  }
+  return { uid: uid, role: role, batchesLower: batchesLower };
+}
+
+function canCallerViewMaterial_(mat, ctx) {
+  if (!mat || !ctx) return false;
+  var role = String(ctx.role || 'guest').toLowerCase().trim();
+  if (role === 'superadmin') return true;
+  var access = String(mat.AccessLevel || 'public').toLowerCase().trim();
+  if (access === 'superadmin' || access === 'superadmin_only') return false;
+  var rawBatch = String(mat.TargetBatch || mat.Batch || '').trim();
+  var targetBatches = rawBatch ? rawBatch.split(/[,;|]+/).map(function(b) { return b.trim().toLowerCase(); }).filter(Boolean) : [];
+  var isAllBatches = targetBatches.length === 0 || targetBatches.some(function(b) {
+    return b === 'all' || b === 'all_batches' || b === '-' || b === 'none' || b === 'public' || b === 'everyone' || b === 'global';
+  });
+  var inBatch = isAllBatches || targetBatches.some(function(tb) { return (ctx.batchesLower || []).indexOf(tb) !== -1; });
+  if (role === 'admin') return true;
+  if (access === 'public') return isAllBatches || inBatch;
+  if (role === 'guest') return false;
+  if (access === 'user' || access === 'user_viewable') return isAllBatches || inBatch;
+  if (access === 'member' || access === 'member_viewable') return role === 'member' && (isAllBatches || inBatch);
+  if (access === 'admin' || access === 'admin_only') return !isAllBatches && inBatch;
+  return isAllBatches || inBatch;
+}
+
+// Preserve full card metadata for locked materials so UI always renders Locked Cards, while stripping sensitive URLs/passages/CBT questions!
+function redactLockedMaterialForCaller_(mat, ctx) {
+  if (!mat || typeof mat !== 'object') return mat;
+  if (canCallerViewMaterial_(mat, ctx)) return mat;
+  var rawThumb = String(mat.ThumbnailUrl || '').trim();
+  var thumbIsImageUrl = /^https?:\/\//i.test(rawThumb) || rawThumb.indexOf('data:image/') === 0;
+  return {
+    ID: mat.ID,
+    Type: mat.Type,
+    Subtab: mat.Subtab,
+    Category: mat.Category,
+    Title: mat.Title,
+    ContentOrUrl: '',
+    ThumbnailUrl: thumbIsImageUrl ? rawThumb : '-',
+    LogoUrl: mat.LogoUrl || '-',
+    AccessLevel: mat.AccessLevel || 'member',
+    UploadedDate: mat.UploadedDate || '-',
+    Medium: mat.Medium || '-',
+    Difficulty: mat.Difficulty || '-',
+    ExamDate: mat.ExamDate || '-',
+    TimeLimit: mat.TimeLimit || '-',
+    TargetBatch: mat.TargetBatch || '-',
+    Description: mat.Description || '-',
+    CbtEvalRule: mat.CbtEvalRule || '-',
+    QuestionsCount: mat.QuestionsCount || 0,
+    Locked: true
+  };
+}
+
+function handleSaveExamDraft(payload) {
+  var uid = String(payload._verifiedUserId || payload.userId || '').trim();
+  var examKey = sanitizeInput(String(payload.examKey || payload.draftType || '').trim()).slice(0, 120);
+  if (!uid || !examKey) return { success: false, message: 'User ID and examKey are required.' };
+  var draftType = sanitizeInput(String(payload.draftType || 'typing').trim()).slice(0, 32);
+  var title = sanitizeInput(String(payload.title || 'Paused Exam').trim()).slice(0, 180);
+  var draftJson = safeSheetCellValue(JSON.stringify(payload.draftData || payload.draft || {}), 45000);
+  var nowIso = new Date().toISOString();
+  var sheet = getOrCreateSheet('EXAM_DRAFTS');
+  ensureSheetHeadersCached(sheet, 'EXAM_DRAFTS');
+  var data = sheet.getDataRange().getValues();
+  var updated = false;
+  for (var i = 1; i < data.length; i++) {
+    if (String(data[i][0] || '').trim() === uid && String(data[i][1] || '').trim() === examKey) {
+      sheet.getRange(i + 1, 1, 1, 6).setValues([[uid, examKey, draftType, title, draftJson, nowIso]]);
+      updated = true;
+      break;
+    }
+  }
+  if (!updated) {
+    sheet.appendRow([uid, examKey, draftType, title, draftJson, nowIso]);
+  }
+  invalidateSheetCache('EXAM_DRAFTS');
+  return { success: true, examKey: examKey, updatedAt: nowIso, message: 'Exam draft synced to cloud.' };
+}
+
+function handleGetExamDraft(payload) {
+  var uid = String(payload._verifiedUserId || payload.userId || '').trim();
+  if (!uid) return { success: false, drafts: [] };
+  var examKey = String(payload.examKey || '').trim();
+  var rows = getSheetData('EXAM_DRAFTS');
+  var drafts = [];
+  for (var i = 0; i < rows.length; i++) {
+    if (String(rows[i].UserID || '').trim() !== uid) continue;
+    if (examKey && String(rows[i].ExamKey || '').trim() !== examKey) continue;
+    var parsed = null;
+    try { parsed = JSON.parse(String(rows[i].DraftJson || '{}')); } catch (_e) { parsed = null; }
+    if (parsed) {
+      drafts.push({
+        examKey: String(rows[i].ExamKey || ''),
+        draftType: String(rows[i].DraftType || 'typing'),
+        title: String(rows[i].Title || 'Paused Exam'),
+        draftData: parsed,
+        updatedAt: String(rows[i].UpdatedAt || '')
+      });
+    }
+  }
+  return { success: true, drafts: drafts, draft: drafts.length > 0 ? drafts[0] : null };
+}
+
+function handleClearExamDraft(payload) {
+  var uid = String(payload._verifiedUserId || payload.userId || '').trim();
+  var examKey = String(payload.examKey || '').trim();
+  if (!uid) return { success: false };
+  var sheet = DbConnectionManager.getSheet('EXAM_DRAFTS');
+  if (sheet) {
+    var data = sheet.getDataRange().getValues();
+    for (var i = data.length - 1; i >= 1; i--) {
+      if (String(data[i][0] || '').trim() === uid && (!examKey || String(data[i][1] || '').trim() === examKey)) {
+        sheet.deleteRow(i + 1);
+      }
+    }
+    invalidateSheetCache('EXAM_DRAFTS');
+  }
+  return { success: true };
+}
+
 function isStrictWhatsAppOtpRequiredOnSignup() {
+  if (!isMandatoryMobileVerificationEnabled()) return false;
   try {
     var propStrict = PropertiesService.getScriptProperties().getProperty('REQUIRE_WHATSAPP_OTP_ON_SIGNUP');
     if (String(propStrict || '').toLowerCase() === 'true') return true;
@@ -854,11 +1100,13 @@ function isStrictWhatsAppOtpRequiredOnSignup() {
 function handleGetWhatsAppGatewayConfig(payload) {
   var url = getWhatsAppGatewayWebhookUrl();
   var strictReq = isStrictWhatsAppOtpRequiredOnSignup();
+  var mandatoryMobile = isMandatoryMobileVerificationEnabled();
   return {
     success: true,
     configured: Boolean(url),
     webhookUrlMasked: url ? (url.slice(0, 28) + (url.length > 28 ? '...' : '')) : '',
-    requireOnSignup: strictReq
+    requireOnSignup: strictReq,
+    mandatoryMobileVerification: mandatoryMobile
   };
 }
 
@@ -1566,10 +1814,13 @@ var SHEET_SCHEMAS = {
   'SCHEDULED_LIVE_TESTS': [
     'TestID', 'Title', 'Category', 'Type', 'MaterialID', 'EvalRuleKey', 'TargetBatch',
     'StartTime', 'EndTime', 'DurationMins', 'ResultDisplayMode', 'ResultPublishTime',
-    'DisappearAfterMinutes', 'AutoReminderMinutes', 'ResultAnnounced',
+    'DisappearAfterMinutes', 'AutoReminderMinutes', 'ResultAnnounced', 'AllowReattempt',
     'VoiceMode', 'SpeedWpm', 'FluctuationMode', 'ReadingTimeMins',
-    'WordFrom', 'WordTo', 'PitmanImageUrl', 'CustomPassage',
+    'WordFrom', 'WordTo', 'PitmanImageUrl', 'CustomPassage', 'CustomOverridesJson',
     'Status', 'CreatedAt', 'UpdatedAt'
+  ],
+  'EXAM_DRAFTS': [
+    'UserID', 'ExamKey', 'DraftType', 'Title', 'DraftJson', 'UpdatedAt'
   ],
   'FEE_PLANS': [
     'PlanID', 'PlanCategory', 'BatchOrPlanName', 'OptionID', 'Cycle', 'OptionLabel',
@@ -2671,8 +2922,8 @@ function readUserSettingsFromRow(userObj, includeCloudState) {
   }
   if (u.EmailVerified !== undefined && u.EmailVerified !== '' && u.EmailVerified !== '-') prefs.emailVerified = isYesVal(u.EmailVerified);
   if (u.MobileVerified !== undefined && u.MobileVerified !== '' && u.MobileVerified !== '-') prefs.mobileVerified = isYesVal(u.MobileVerified);
-  var sheetVisPass = cleanStr(u.VisiblePassword);
-  if (sheetVisPass && !isHashedPassword(sheetVisPass)) prefs.adminVisiblePassword = sheetVisPass;
+  // Never load plaintext passwords into preferences (all passwords are one-way hashed)
+  if (prefs.adminVisiblePassword) delete prefs.adminVisiblePassword;
   if (cleanStr(u.ParentName)) prefs.parentName = cleanStr(u.ParentName);
   if (cleanStr(u.ParentMobile)) prefs.parentMobile = cleanStr(u.ParentMobile);
   if (cleanStr(u.ParentEmail)) prefs.parentEmail = cleanStr(u.ParentEmail);
@@ -2721,14 +2972,8 @@ function syncUserReadableColumns(sheet, rowIndex, userObj, prefs, skipCloudState
     var roleLow = String(u.Role || '').toLowerCase().trim();
     var emailVer = Boolean(p.emailVerified === true || String(u.EmailVerified || '').toLowerCase() === 'yes' || String(u.EmailVerified || '').toLowerCase() === 'true');
     var mobVer = Boolean(p.mobileVerified === true || String(u.MobileVerified || '').toLowerCase() === 'yes' || String(u.MobileVerified || '').toLowerCase() === 'true');
-    var candidateVisPass = String(
-      (p.adminVisiblePassword && p.adminVisiblePassword !== '-') ? p.adminVisiblePassword
-      : ((u.VisiblePassword && u.VisiblePassword !== '-') ? u.VisiblePassword : '')
-    ).trim();
-    if (!candidateVisPass && u.Password && u.Password !== '-' && !isHashedPassword(u.Password)) {
-      candidateVisPass = String(u.Password).trim();
-    }
-    var visPass = (candidateVisPass && !isHashedPassword(candidateVisPass)) ? candidateVisPass : '-';
+    if (p.adminVisiblePassword) delete p.adminVisiblePassword;
+    var visPass = '-';
     var pName = String(p.parentName || (u.ParentName && u.ParentName !== '-' ? u.ParentName : '') || u.Name || '-').trim() || '-';
     var pMob = String(p.parentMobile || (u.ParentMobile && u.ParentMobile !== '-' ? u.ParentMobile : '') || u.Mobile || '-').trim() || '-';
     var pEmail = String(p.parentEmail || (u.ParentEmail && u.ParentEmail !== '-' ? u.ParentEmail : '') || u.Email || '-').trim() || '-';
@@ -3887,10 +4132,10 @@ function handleSignup(payload) {
   var createdDate = new Date().toISOString();
   var defaultPerms = isSuperAdmin ? 'ALL' : '-';
   var passwordHash = hashPasswordWithSalt(password);
-  var waWebhookEnabled = isWhatsAppWebhookConfigured();
+  var mandatoryMobileVer = isMandatoryMobileVerificationEnabled();
+  var waWebhookEnabled = mandatoryMobileVer && isWhatsAppWebhookConfigured();
 
-  // Requirement #6: Until the user verifies the OTP, do NOT append or update anything in the Google Sheet.
-  // Stage the pending signup record in CacheService with salted password hash until handleVerifyMfaOtp verifies the 6-digit OTP.
+  // Stage the pending signup record in CacheService with salted password hash only (never plaintext) until OTP verification.
   var signupOtpCode = String(Math.floor(100000 + Math.random() * 900000));
   var signupWaOtpCode = waWebhookEnabled ? String(Math.floor(100000 + Math.random() * 900000)) : '';
   var pendingRecord = {
@@ -3899,7 +4144,6 @@ function handleSignup(payload) {
     email: email,
     mobile: mobile,
     passwordHash: passwordHash,
-    visiblePassword: password,
     role: role,
     status: status,
     createdDate: createdDate,
@@ -3969,7 +4213,7 @@ function handleSignup(payload) {
         '<div><strong>Full Name:</strong> ' + name + '</div>' +
         '<div><strong>Email ID:</strong> ' + email + '</div>' +
         '<div><strong>Mobile Number:</strong> ' + mobile + '</div>' +
-        '<div><strong>Password Security:</strong> Salted SHA-256 Encrypted</div>' +
+        '<div><strong>Password Security:</strong> Your Preferred Password</div>' +
       '</div>' +
       '<p style="font-size:12px;color:#64748b;margin-top:20px;">Best Regards,<br><strong>RP Skill | Ranjan Pathshala</strong></p>' +
     '</div>'
@@ -4143,7 +4387,7 @@ function handleLogin(payload, isInternalTrustedCall) {
       }
 
       var prevToken = String(user.SessionToken || '-');
-      var sessionToken = 'SESS-' + Math.random().toString(36).substring(2, 15) + '-' + Date.now();
+      var sessionToken = 'SESS-' + computeSha256Hex(Utilities.getUuid() + ':' + user.UserID + ':' + Date.now()).substring(0, 36);
       extraLoginCols['SessionToken'] = sessionToken;
       if (cache) {
         cache.put('ACTIVE_SESS_' + user.UserID, sessionToken, 21600);
@@ -4166,10 +4410,14 @@ function handleLogin(payload, isInternalTrustedCall) {
       userPrefs.activeDeviceId = incomingDeviceId || userPrefs.activeDeviceId || 'WEB-PRIMARY';
       userPrefs.activeSessionToken = sessionToken;
       userPrefs.lastLoginAt = new Date().toISOString();
-      var verifiedPlainPass = String((payload && payload.password) || '').trim();
-      if (verifiedPlainPass && !isHashedPassword(verifiedPlainPass) && String(user.VisiblePassword || '') !== verifiedPlainPass) {
-        userPrefs.adminVisiblePassword = verifiedPlainPass;
-        user.VisiblePassword = verifiedPlainPass;
+      // Security: never persist plaintext passwords in sheet or preferences
+      if (userPrefs.adminVisiblePassword) {
+        delete userPrefs.adminVisiblePassword;
+        needsFullRowSync = true;
+      }
+      if (user.VisiblePassword && user.VisiblePassword !== '-') {
+        user.VisiblePassword = '-';
+        extraLoginCols['VisiblePassword'] = '-';
         needsFullRowSync = true;
       }
       if (!userPrefs.boundDeviceId && incomingDeviceId) {
@@ -4181,10 +4429,11 @@ function handleLogin(payload, isInternalTrustedCall) {
       var validityCheck = enforceBatchValidityAutoFreeTierForRow(user, rowIndex, userSheet, userPrefs);
       var effectiveBatch = normalizeUserBatchesWithFreeTier(validityCheck.batch || user.Batch || 'RP-Trail');
 
-      var waWebhookEnabled = isWhatsAppWebhookConfigured();
-      var requiresBulkMobileVer = Boolean(userPrefs && (userPrefs.requiresContactVerification === true || userPrefs.onboardedViaCsv === true) && userPrefs.mobileVerified !== true);
+      var mandatoryMobileVer = isMandatoryMobileVerificationEnabled();
+      var waWebhookEnabled = mandatoryMobileVer && isWhatsAppWebhookConfigured();
+      var requiresBulkMobileVer = Boolean(mandatoryMobileVer && userPrefs && (userPrefs.requiresContactVerification === true || userPrefs.onboardedViaCsv === true) && userPrefs.mobileVerified !== true);
       var isEmailVerified = Boolean((userPrefs && userPrefs.emailVerified === true) || roleVal === 'superadmin');
-      var isMobileVerified = Boolean((userPrefs && userPrefs.mobileVerified === true) || roleVal === 'superadmin' || (!waWebhookEnabled && !requiresBulkMobileVer));
+      var isMobileVerified = Boolean(!mandatoryMobileVer || (userPrefs && userPrefs.mobileVerified === true) || roleVal === 'superadmin' || (!waWebhookEnabled && !requiresBulkMobileVer));
       var otpMailSent = false;
       var loginCache = DbConnectionManager.getCache();
       if (loginCache) {
@@ -4195,7 +4444,7 @@ function handleLogin(payload, isInternalTrustedCall) {
       var loginWriteLock = LockService.getScriptLock();
       var hasLoginWriteLock = false;
       try {
-        hasLoginWriteLock = loginWriteLock.tryLock(3500);
+        hasLoginWriteLock = loginWriteLock.tryLock(2500);
       } catch (_lockErr) {}
       try {
         if (needsFullRowSync) {
@@ -4217,9 +4466,6 @@ function handleLogin(payload, isInternalTrustedCall) {
         if (hasLoginWriteLock) {
           try { loginWriteLock.releaseLock(); } catch (_relErr) {}
         }
-      }
-      if (!isSilentVerify) {
-        incrementFastTotalVisitsCount();
       }
 
       if ((!isEmailVerified || !isMobileVerified) && !isSilentVerify && !payload.mfaVerified) {
@@ -4639,11 +4885,8 @@ function handleForgetPassword(payload) {
           var prefs = readUserSettingsFromRow(user, false);
           prefs.emailVerified = true;
           prefs.mobileVerified = true;
-          var cleanResetPass = String(newPassword || '').trim();
-          if (cleanResetPass && !isHashedPassword(cleanResetPass)) {
-            prefs.adminVisiblePassword = cleanResetPass;
-            user.VisiblePassword = cleanResetPass;
-          }
+          if (prefs.adminVisiblePassword) delete prefs.adminVisiblePassword;
+          user.VisiblePassword = '-';
           prefs.passwordUpdatedAt = new Date().toISOString();
           syncUserReadableColumns(userSheet, i + 2, user, prefs);
         } catch (e) {}
@@ -4655,18 +4898,18 @@ function handleForgetPassword(payload) {
         email,
         'Password Updated Successfully - RP Skill | Ranjan Pathshala',
         'Hello ' + userName + ',\n\n' +
-        'Your Email 2FA OTP verification succeeded and your password has been securely updated (salted SHA-256 encrypted) in the RP Skill | Ranjan Pathshala database.\n\n' +
+        'Your Email 2FA OTP verification succeeded and your password has been updated to Your Preferred Password in the RP Skill | Ranjan Pathshala portal.\n\n' +
         'Registered Email ID: ' + email + '\n' +
         'Registered Mobile No: ' + normInputMobile + '\n\n' +
-        'For your security, passwords are never emailed in plaintext. You can now log in using your new password.\n\n' +
+        'For your security, passwords are never emailed in plaintext. You can now log in using Your Preferred Password.\n\n' +
         'Best Regards,\nRP Skill | Ranjan Pathshala Team',
         '<div style="font-family:Segoe UI,Arial,sans-serif;max-width:560px;margin:0 auto;padding:24px;border:1px solid #e2e8f0;border-radius:12px;background:#ffffff;color:#0f172a;">' +
           '<h2 style="margin:0 0 12px 0;color:#4f46e5;">Password Updated Successfully - RP Skill</h2>' +
-          '<p style="font-size:14px;line-height:1.6;">Hello <strong>' + userName + '</strong>, your 2FA verification succeeded and your password has been securely hashed and updated:</p>' +
+          '<p style="font-size:14px;line-height:1.6;">Hello <strong>' + userName + '</strong>, your 2FA verification succeeded and your password has been securely updated:</p>' +
           '<div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:14px;margin:16px 0;font-size:13.5px;line-height:1.7;">' +
             '<div><strong>Email ID:</strong> ' + email + '</div>' +
             '<div><strong>Mobile Number:</strong> ' + normInputMobile + '</div>' +
-            '<div><strong>Security Status:</strong> Salted SHA-256 Protected (all prior sessions revoked)</div>' +
+            '<div><strong>Password Security:</strong> Your Preferred Password (all prior sessions revoked)</div>' +
           '</div>' +
           '<p style="font-size:12px;color:#64748b;margin-top:20px;">If you did not request this reset, contact the Administrator immediately.<br><strong>RP Skill | Ranjan Pathshala</strong></p>' +
         '</div>'
@@ -4715,8 +4958,8 @@ function handleUpdateProfile(payload) {
       var currentPass = String(users[i].Password || '');
       var cache = DbConnectionManager.getCache();
 
-      // Step 1: Send 6-Digit Email OTP (and WhatsApp OTP if webhook configured) to authorize Profile Update
-      var waProfWebhookEnabled = isWhatsAppWebhookConfigured();
+      // Step 1: Send 6-Digit Email OTP (and WhatsApp OTP only when Mandatory Mobile Verification is enabled & configured)
+      var waProfWebhookEnabled = isMandatoryMobileVerificationEnabled() && isWhatsAppWebhookConfigured();
       if (step === 'sendOtp' || step === 'requestOtp') {
         var profileOtp = String(Math.floor(100000 + Math.random() * 900000));
         var profileWaOtp = waProfWebhookEnabled ? String(Math.floor(100000 + Math.random() * 900000)) : '';
@@ -4796,12 +5039,7 @@ function handleUpdateProfile(payload) {
       var existingPrefs = readUserSettingsFromRow(users[i], true);
       existingPrefs.emailVerified = true;
       existingPrefs.mobileVerified = true;
-      var effectiveProfileVisPass = passwordChanged
-        ? String(password).trim()
-        : String((users[i].VisiblePassword && users[i].VisiblePassword !== '-') ? users[i].VisiblePassword : (existingPrefs.adminVisiblePassword || '')).trim();
-      if (effectiveProfileVisPass && !isHashedPassword(effectiveProfileVisPass)) {
-        existingPrefs.adminVisiblePassword = effectiveProfileVisPass;
-      }
+      if (existingPrefs.adminVisiblePassword) delete existingPrefs.adminVisiblePassword;
       if (payload.parentName !== undefined) existingPrefs.parentName = sanitizeInput(String(payload.parentName || '').trim());
       if (payload.parentMobile !== undefined) existingPrefs.parentMobile = String(payload.parentMobile || '').replace(/[^0-9]/g, '').slice(-10);
       if (payload.parentEmail !== undefined) existingPrefs.parentEmail = String(payload.parentEmail || '').toLowerCase().trim();
@@ -4816,7 +5054,7 @@ function handleUpdateProfile(payload) {
         Email: email,
         Mobile: mobile,
         Role: users[i].Role,
-        VisiblePassword: (effectiveProfileVisPass && !isHashedPassword(effectiveProfileVisPass)) ? effectiveProfileVisPass : '-'
+        VisiblePassword: '-'
       }, existingPrefs);
 
       invalidateSheetCache('USERS');
@@ -4828,7 +5066,7 @@ function handleUpdateProfile(payload) {
         'Full Name: ' + name + '\n' +
         'Email ID: ' + email + '\n' +
         'Mobile Number: ' + mobile + '\n' +
-        'Password: ' + (passwordChanged ? 'Updated (Salted SHA-256 Encrypted)' : 'Unchanged') + '\n' +
+        'Password: ' + (passwordChanged ? 'Your Preferred Password (Updated)' : 'Your Preferred Password (Unchanged)') + '\n' +
         'Email Verification Status: VERIFIED\n' +
         'Updated On: ' + new Date().toLocaleString() + '\n\n' +
         'If you did not make this change, please contact the Administrator immediately.\n\n' +
@@ -4842,7 +5080,7 @@ function handleUpdateProfile(payload) {
             '<div><strong>Full Name:</strong> ' + name + '</div>' +
             '<div><strong>Email ID:</strong> ' + email + '</div>' +
             '<div><strong>Mobile Number:</strong> ' + mobile + '</div>' +
-            '<div><strong>Password:</strong> ' + (passwordChanged ? 'Updated (Encrypted)' : 'Unchanged') + '</div>' +
+            '<div><strong>Password:</strong> ' + (passwordChanged ? 'Your Preferred Password (Updated)' : 'Your Preferred Password (Unchanged)') + '</div>' +
             '<div><strong>Email 2FA Status:</strong> Verified</div>' +
           '</div>' +
           '<p style="font-size:12px;color:#64748b;margin-top:20px;">Best Regards,<br><strong>RP Skill | Ranjan Pathshala</strong></p>' +
@@ -4890,6 +5128,25 @@ function projectLightweightHistoryRow(h) {
     if ((k === 'UserTranscription' || k === 'ReferenceText') && h[k] && String(h[k]).length > 12000) continue;
     out[k] = h[k];
   }
+  if (h.ExtraMetaJson && h.ExtraMetaJson !== '-') {
+    try {
+      var parsedMeta = JSON.parse(String(h.ExtraMetaJson));
+      if (parsedMeta && typeof parsedMeta === 'object') {
+        if (parsedMeta.ruleKey) out.ruleKey = parsedMeta.ruleKey;
+        if (parsedMeta.ruleName) out.ruleName = parsedMeta.ruleName;
+        if (parsedMeta.evaluationRules) out.evaluationRules = parsedMeta.evaluationRules;
+        if (parsedMeta.wordCountRule) out.wordCountRule = parsedMeta.wordCountRule;
+        if (parsedMeta.punctRuleMode) out.punctRuleMode = parsedMeta.punctRuleMode;
+        if (parsedMeta.verbFormError !== undefined) out.verbFormError = parsedMeta.verbFormError;
+        if (parsedMeta.singularPluralError !== undefined) out.singularPluralError = parsedMeta.singularPluralError;
+        if (parsedMeta.fullMistakes !== undefined) out.fullMistakes = parsedMeta.fullMistakes;
+        if (parsedMeta.halfMistakes !== undefined) out.halfMistakes = parsedMeta.halfMistakes;
+        if (parsedMeta.totalWeightedMistakes !== undefined) out.totalWeightedMistakes = parsedMeta.totalWeightedMistakes;
+        if (parsedMeta.liveResultDisplayMode) out.liveResultDisplayMode = parsedMeta.liveResultDisplayMode;
+        if (parsedMeta.liveResultPublishTimeMs) out.liveResultPublishTimeMs = parsedMeta.liveResultPublishTimeMs;
+      }
+    } catch (_emErr) {}
+  }
   out.HasFullTranscript = Boolean((h.UserTranscription && h.UserTranscription !== '-') || (h.ReferenceText && h.ReferenceText !== '-'));
   return out;
 }
@@ -4897,7 +5154,9 @@ function projectLightweightHistoryRow(h) {
 function handleGetDashboardData(payload) {
   var announcements = getSheetData('ANNOUNCEMENTS').slice().reverse();
   var homework = getSheetData('HOMEWORK');
-  var materials = hydrateCbtMaterialsWithQuestions_(getSheetData('MATERIALS'));
+  var callerMatCtx = resolveCallerContextForMaterials_(payload);
+  var rawMaterials = getSheetData('MATERIALS');
+  var materials = hydrateCbtMaterialsWithQuestions_(rawMaterials);
   var subtabs = getSheetData('SUBTABS');
   var settings = getSheetData('SETTINGS');
   var allHistory = getSheetData('TEST_HISTORY');
@@ -4914,6 +5173,8 @@ function handleGetDashboardData(payload) {
   if (!isStaffCaller) {
     materials = materials.filter(function(m) { return isMaterialWithinScheduleWindow(m); });
   }
+  // Keep locked material cards visible with safe metadata while redacting sensitive URLs/passages/CBT keys
+  materials = materials.map(function(m) { return redactLockedMaterialForCaller_(m, callerMatCtx); });
   var effectiveOwnUid = verifiedOwnUid || requestUserId;
   var userHistoryFull = effectiveOwnUid
     ? allHistory.filter(function(h) { return String(h.UserID || '').trim() === effectiveOwnUid; })
@@ -5110,6 +5371,8 @@ function handleGetDashboardData(payload) {
     history: lightRecentHistory,
     leaderboardHistory: lightRecentHistory,
     userHistory: userHistory,
+    mandatoryMobileVerification: isMandatoryMobileVerificationEnabled(),
+    examDrafts: effectiveOwnUid ? (handleGetExamDraft({ _verifiedUserId: effectiveOwnUid }).drafts || []) : [],
     dailyGoal: dailyGoalForUser,
     autoWeeklyReportAll: autoWeeklyReportAll,
     autoWeeklyReportTime: autoWeeklyReportTime,
@@ -5305,8 +5568,10 @@ function isMaterialWithinScheduleWindow(item) {
 
 function handleGetMaterials(payload) {
   payload = payload || {};
+  var callerCtx = resolveCallerContextForMaterials_(payload);
+  var isStaff = (callerCtx.role === 'admin' || callerCtx.role === 'superadmin');
   var type = String(payload.type || '').toLowerCase().trim();
-  var includeScheduled = Boolean(payload.includeScheduled);
+  var includeScheduled = Boolean(payload.includeScheduled && isStaff);
   var allMats = hydrateCbtMaterialsWithQuestions_(getSheetData('MATERIALS'));
   if (!includeScheduled) {
     allMats = allMats.filter(isMaterialWithinScheduleWindow);
@@ -5316,6 +5581,8 @@ function handleGetMaterials(payload) {
   var materials = (!type || type === 'all') ? allMats : allMats.filter(function(m) {
     return isTypeMatch(m.Type, type);
   });
+  // Keep locked material cards visible with safe metadata while stripping protected URLs/passages/CBT keys
+  materials = materials.map(function(m) { return redactLockedMaterialForCaller_(m, callerCtx); });
   var subtabs = (!type || type === 'all') ? allSubtabs : allSubtabs.filter(function(s) {
     return isTypeMatch(s.Type, type);
   });
@@ -5358,11 +5625,11 @@ function normalizeServerUploadMaterialTypeKey(rawType) {
 
 function checkServerAdminUploadScope(payload, materialType, targetBatchRaw) {
   var roleLower = String((payload && payload._verifiedRole) || '').toLowerCase().trim();
-  if (!roleLower || roleLower === 'superadmin') return { allowed: true, reason: '' };
+  if (roleLower === 'superadmin') return { allowed: true, reason: '' };
   if (roleLower !== 'admin') return { allowed: false, reason: 'Only Admin or Superadmin accounts can upload materials.' };
 
-  var actorUid = String((payload && (payload._verifiedUserId || payload.actorId || payload.requesterId)) || '').trim();
-  if (!actorUid) return { allowed: true, reason: '' };
+  var actorUid = String((payload && payload._verifiedUserId) || '').trim();
+  if (!actorUid) return { allowed: false, reason: 'Verified Administrator identity required.' };
   var users = getSheetData('USERS');
   var rawPerms = 'ALL';
   for (var i = 0; i < users.length; i++) {
@@ -5922,31 +6189,34 @@ function saveMaterialAudioTracksTabular_(materialId, tracksArr) {
 }
 
 function parseContentAutoDeletePolicy(settings) {
-  var def = { enabled: false, defaultDays: 0, deleteExpiredAutomatically: false, targetTypes: ['all'], updatedAt: '' };
+  var def = { enabled: false, defaultDays: 0, deleteExpiredAutomatically: false, targetTypes: ['all'], scheduleTime: '01:00', updatedAt: '' };
   if (!Array.isArray(settings)) return def;
   var kv = {};
   var legacyRaw = '';
   for (var i = 0; i < settings.length; i++) {
     var k = String(settings[i].Key || '').toUpperCase().trim();
     var v = settings[i].Value;
-    if (k === 'AUTODELETE_ENABLED' || k === 'AUTODELETE_DEFAULT_DAYS' || k === 'AUTODELETE_EXPIRED' || k === 'AUTODELETE_TARGET_TYPES' || k === 'AUTODELETE_UPDATED_AT') {
+    if (k === 'AUTODELETE_ENABLED' || k === 'AUTODELETE_DEFAULT_DAYS' || k === 'AUTODELETE_EXPIRED' || k === 'AUTODELETE_TARGET_TYPES' || k === 'AUTODELETE_SCHEDULE_TIME' || k === 'AUTODELETE_UPDATED_AT') {
       kv[k] = v;
     } else if (k === 'CONTENT_AUTO_DELETE_POLICY') {
       legacyRaw = v;
     }
   }
-  if (kv.AUTODELETE_ENABLED !== undefined || kv.AUTODELETE_DEFAULT_DAYS !== undefined || kv.AUTODELETE_EXPIRED !== undefined) {
+  if (kv.AUTODELETE_ENABLED !== undefined || kv.AUTODELETE_DEFAULT_DAYS !== undefined || kv.AUTODELETE_EXPIRED !== undefined || kv.AUTODELETE_SCHEDULE_TIME !== undefined) {
     var toBool = function(val) {
       var s = String(val || '').toLowerCase().trim();
       return val === true || s === 'yes' || s === 'true' || s === '1';
     };
     var rawTypesStr = String(kv.AUTODELETE_TARGET_TYPES || 'all').trim();
     var typesList = (rawTypesStr && rawTypesStr !== '-') ? rawTypesStr.split(',').map(function(x) { return x.trim(); }).filter(Boolean) : ['all'];
+    var schedTimeStr = String(kv.AUTODELETE_SCHEDULE_TIME || '01:00').trim();
+    if (!/^\d{2}:\d{2}$/.test(schedTimeStr)) schedTimeStr = '01:00';
     return {
       enabled: toBool(kv.AUTODELETE_ENABLED),
       defaultDays: Math.max(0, parseInt(kv.AUTODELETE_DEFAULT_DAYS || 0, 10) || 0),
       deleteExpiredAutomatically: toBool(kv.AUTODELETE_EXPIRED),
       targetTypes: typesList.length ? typesList : ['all'],
+      scheduleTime: schedTimeStr,
       updatedAt: (kv.AUTODELETE_UPDATED_AT && kv.AUTODELETE_UPDATED_AT !== '-') ? String(kv.AUTODELETE_UPDATED_AT) : ''
     };
   }
@@ -5955,11 +6225,13 @@ function parseContentAutoDeletePolicy(settings) {
     var types = Array.isArray(parsed.targetTypes) && parsed.targetTypes.length > 0
       ? parsed.targetTypes
       : (typeof parsed.targetTypes === 'string' && parsed.targetTypes.trim() ? parsed.targetTypes.split(',').map(function(s) { return s.trim(); }).filter(Boolean) : ['all']);
+    var legacyTime = /^\d{2}:\d{2}$/.test(String(parsed.scheduleTime || '').trim()) ? String(parsed.scheduleTime).trim() : '01:00';
     return {
       enabled: parsed.enabled === true || String(parsed.enabled).toLowerCase() === 'true' || String(parsed.enabled) === '1',
       defaultDays: Math.max(0, parseInt(parsed.defaultDays || 0, 10) || 0),
       deleteExpiredAutomatically: parsed.deleteExpiredAutomatically === true || String(parsed.deleteExpiredAutomatically).toLowerCase() === 'true' || String(parsed.deleteExpiredAutomatically) === '1',
       targetTypes: types,
+      scheduleTime: legacyTime,
       updatedAt: String(parsed.updatedAt || '')
     };
   }
@@ -5970,11 +6242,14 @@ function handleSaveContentAutoDeletePolicy(payload) {
   var rawTypes = Array.isArray(payload.targetTypes)
     ? payload.targetTypes
     : (typeof payload.targetTypes === 'string' && payload.targetTypes.trim() ? [payload.targetTypes.trim()] : ['all']);
+  var rawTime = String(payload.scheduleTime || payload.autoDeleteTime || '01:00').trim();
+  if (!/^\d{2}:\d{2}$/.test(rawTime)) rawTime = '01:00';
   var policy = {
     enabled: payload.enabled === true || String(payload.enabled).toLowerCase() === 'true' || String(payload.enabled) === '1',
     defaultDays: Math.max(0, parseInt(payload.defaultDays || 0, 10) || 0),
     deleteExpiredAutomatically: payload.deleteExpiredAutomatically === true || String(payload.deleteExpiredAutomatically).toLowerCase() === 'true' || String(payload.deleteExpiredAutomatically) === '1',
     targetTypes: rawTypes.length > 0 ? rawTypes : ['all'],
+    scheduleTime: rawTime,
     updatedAt: new Date().toISOString()
   };
   upsertSettingsScalarMap({
@@ -5982,6 +6257,7 @@ function handleSaveContentAutoDeletePolicy(payload) {
     'AUTODELETE_DEFAULT_DAYS': policy.defaultDays,
     'AUTODELETE_EXPIRED': policy.deleteExpiredAutomatically ? 'Yes' : 'No',
     'AUTODELETE_TARGET_TYPES': policy.targetTypes.join(', '),
+    'AUTODELETE_SCHEDULE_TIME': policy.scheduleTime,
     'AUTODELETE_UPDATED_AT': policy.updatedAt
   });
   removeSettingsKey('CONTENT_AUTO_DELETE_POLICY');
@@ -5990,9 +6266,9 @@ function handleSaveContentAutoDeletePolicy(payload) {
     userId: payload.actorId || payload._verifiedUserId || 'ADMIN',
     userName: payload.actorName || 'Admin/Superadmin',
     activityType: 'CONTENT_AUTODELETE_POLICY',
-    details: 'Saved Content Auto-Delete Policy (Enabled: ' + policy.enabled + ', Max Age: ' + policy.defaultDays + 'd, Target: ' + policy.targetTypes.join(',') + ', Purge Expired: ' + policy.deleteExpiredAutomatically + ')'
+    details: 'Saved Content Auto-Delete Policy (Enabled: ' + policy.enabled + ', Max Age: ' + policy.defaultDays + 'd, Target: ' + policy.targetTypes.join(',') + ', Purge Expired: ' + policy.deleteExpiredAutomatically + ', Time: ' + policy.scheduleTime + ')'
   });
-  return { success: true, policy: policy, message: 'Content Auto-Delete policy saved successfully.' };
+  return { success: true, policy: policy, message: 'Content Auto-Delete policy saved to Google Sheet (Daily Time: ' + policy.scheduleTime + ').' };
 }
 
 function handlePurgeExpiredMaterials(payload) {
@@ -6116,7 +6392,20 @@ function runScheduledAutoDeleteMaterials() {
 }
 
 function handleSetupAutoDeleteMaterialsTrigger(payload) {
+  payload = payload || {};
   try {
+    var schedTime = String(payload.scheduleTime || payload.autoDeleteTime || '').trim();
+    if (!/^\d{2}:\d{2}$/.test(schedTime)) {
+      var savedPolicy = parseContentAutoDeletePolicy(getSheetData('SETTINGS'));
+      schedTime = savedPolicy.scheduleTime || '01:00';
+    }
+    var parts = schedTime.split(':');
+    var hr = Math.max(0, Math.min(23, parseInt(parts[0], 10) || 1));
+    var mn = Math.max(0, Math.min(59, parseInt(parts[1], 10) || 0));
+    upsertSettingsScalarMap({
+      'AUTODELETE_SCHEDULE_TIME': schedTime,
+      'AUTODELETE_UPDATED_AT': new Date().toISOString()
+    });
     var existing = ScriptApp.getProjectTriggers();
     for (var i = 0; i < existing.length; i++) {
       if (existing[i].getHandlerFunction() === 'runScheduledAutoDeleteMaterials') {
@@ -6126,9 +6415,10 @@ function handleSetupAutoDeleteMaterialsTrigger(payload) {
     ScriptApp.newTrigger('runScheduledAutoDeleteMaterials')
       .timeBased()
       .everyDays(1)
-      .atHour(1)
+      .atHour(hr)
+      .nearMinute(mn)
       .create();
-    return { success: true, message: 'Daily Auto-Delete Content trigger scheduled (runs every day at 1:00 AM).' };
+    return { success: true, scheduleTime: schedTime, message: 'Daily Auto-Delete trigger scheduled & saved to Google Sheet (runs every day at ' + schedTime + ').' };
   } catch (e) {
     return { success: false, message: 'Could not configure scheduled task: ' + String(e) };
   }
@@ -6155,13 +6445,22 @@ function formatCanonicalActivityActor_(rawName, rawRole) {
 function handleLogActivity(payload) {
   var sheet = getOrCreateSheet('ACTIVITY_LOGS');
   if (!sheet) return { success: false };
+  var verifiedUid = String(payload._verifiedUserId || '').trim();
+  var verifiedRole = String(payload._verifiedRole || '').toLowerCase().trim();
+  var isStaffOrInternal = !verifiedUid || verifiedRole === 'admin' || verifiedRole === 'superadmin';
+  var effectiveUid = isStaffOrInternal ? (payload.userId || verifiedUid || 'GUEST') : verifiedUid;
+  var effectiveRole = isStaffOrInternal ? (payload.userRole || verifiedRole || '') : verifiedRole;
+  var rawActType = String(payload.activityType || '-').trim();
+  if (!isStaffOrInternal && /^(ADMIN_|SUPERADMIN_|SECURITY_|BACKUP_|ARCHIVE_|ROLE_|FEE_VERIFY)/i.test(rawActType)) {
+    rawActType = 'USER_EVENT';
+  }
   var logId = 'LOG-' + Date.now() + '-' + Math.floor(100 + Math.random() * 900);
-  var actorLabel = formatCanonicalActivityActor_(payload.userName || 'Anonymous', payload.userRole || payload._verifiedRole || '');
+  var actorLabel = formatCanonicalActivityActor_(payload.userName || 'Anonymous', effectiveRole);
   appendMappedSheetRow(sheet, 'ACTIVITY_LOGS', {
     'LogID': logId,
-    'UserID': payload.userId || 'GUEST',
+    'UserID': effectiveUid,
     'UserName': sanitizeInput(actorLabel),
-    'ActivityType': defaultDash(payload.activityType),
+    'ActivityType': defaultDash(rawActType),
     'Details': sanitizeInput(payload.details),
     'Timestamp': new Date().toISOString()
   });
@@ -6221,12 +6520,18 @@ function handleAdminReplyFeedback(payload) {
 
 function handleGetAdminData(payload) {
   payload = payload || {};
-  // Automatically sweep expired batch enrollments into Free Tier before loading Admin Directory
-  try { sweepExpiredBatchValiditiesToFreeTier(); } catch (sweepErr) {}
+  // Automatically sweep expired batch enrollments into Free Tier at most once every 30 minutes (keeps Admin Panel load fast)
+  try {
+    var sweepCache = CacheService.getScriptCache();
+    if (!sweepCache.get('RP_BATCH_EXPIRY_SWEEP_LOCK')) {
+      sweepCache.put('RP_BATCH_EXPIRY_SWEEP_LOCK', '1', 1800);
+      sweepExpiredBatchValiditiesToFreeTier();
+    }
+  } catch (sweepErr) {}
   var users = getSheetData('USERS').map(function(u) {
     var safeUser = {};
     for (var k in u) {
-      if (u.hasOwnProperty(k) && k !== 'Password') {
+      if (u.hasOwnProperty(k) && k !== 'Password' && k !== 'SessionToken' && k !== 'VisiblePassword') {
         safeUser[k] = u[k];
       }
     }
@@ -6237,10 +6542,8 @@ function handleGetAdminData(payload) {
     safeUser.HasPassword = Boolean(rawPass && rawPass !== '-');
     safeUser.PasswordIsHashed = passHashed;
     safeUser.Password = '';
-    var resolvedAdminVisPass = String((u.VisiblePassword && u.VisiblePassword !== '-') ? u.VisiblePassword : ((prefs && prefs.adminVisiblePassword) || '')).trim();
-    if (!resolvedAdminVisPass && rawPass && !passHashed && rawPass !== '-') resolvedAdminVisPass = rawPass;
-    safeUser.VisiblePassword = (resolvedAdminVisPass && !isHashedPassword(resolvedAdminVisPass)) ? resolvedAdminVisPass : '';
-    safeUser.PasswordStatus = passHashed ? 'Encrypted (SHA-256)' : (safeUser.HasPassword ? 'Protected' : 'Not Set');
+    safeUser.VisiblePassword = '';
+    safeUser.PasswordStatus = safeUser.HasPassword ? 'Your Preferred Password' : 'Not Set';
     safeUser.Batch = normalizeUserBatchesWithFreeTier(safeUser.Batch || 'RP-Trail');
     var roleVal = String(safeUser.Role || 'user').toLowerCase().trim();
     if (isPrimarySuperadminEmail(safeUser.Email)) {
@@ -6388,10 +6691,11 @@ function handleGetAdminData(payload) {
   var batchGroupMessages = parseBatchGroupMessagesSettings(settings);
   var contentAutoDeletePolicy = parseContentAutoDeletePolicy(settings);
 
-  // Build uncapped per-user daily attendance map across TEST_HISTORY, DAILY_GOALS, and ACTIVITY_LOGS
-  var rawFullHistoryForAtt = getSheetData('TEST_HISTORY');
+  // Build uncapped per-user daily attendance map reusing already-loaded sheets whenever unfiltered
+  var hasDateBounds = (startBoundMs > 0 || endBoundMs > 0);
+  var rawFullHistoryForAtt = hasDateBounds ? getSheetData('TEST_HISTORY') : allHistory;
   var rawDailyGoalsForAtt = getSheetData('DAILY_GOALS');
-  var rawLogsForAtt = getSheetData('ACTIVITY_LOGS');
+  var rawLogsForAtt = hasDateBounds ? getSheetData('ACTIVITY_LOGS') : allLogs;
   var attendanceActivityMap = {};
   var extractIsoDateOnly = function(rawVal) {
     if (!rawVal) return '';
@@ -6538,28 +6842,37 @@ function handleAdminUpdateUserDetails(payload) {
   var newMobile = payload.mobile !== undefined ? String(payload.mobile).replace(/[^0-9]/g, '').slice(-10) : String(targetUser.Mobile || '').replace(/[^0-9]/g, '').slice(-10);
   var newPassword = payload.newPassword !== undefined ? String(payload.newPassword).trim() : '';
 
-  if (!newName || newName.length < 2) {
-    return { success: false, message: 'Full Name must be at least 2 characters.' };
-  }
-  if (!newEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(newEmail)) {
-    return { success: false, message: 'Please enter a valid Email ID.' };
-  }
-  if (!newMobile || !/^\d{10}$/.test(newMobile)) {
-    return { success: false, message: 'Please enter a valid 10-digit Mobile Number.' };
+  var isPasswordOnlyReset = Boolean(payload.passwordOnlyReset === true && newPassword);
+  if (!isPasswordOnlyReset) {
+    if (!newName || newName.length < 2) {
+      return { success: false, message: 'Full Name must be at least 2 characters.' };
+    }
+    if (!newEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(newEmail)) {
+      return { success: false, message: 'Please enter a valid Email ID.' };
+    }
+    if (!newMobile || !/^\d{10}$/.test(newMobile)) {
+      return { success: false, message: 'Please enter a valid 10-digit Mobile Number.' };
+    }
+  } else {
+    newName = String(targetUser.Name || newName || targetUserId).trim();
+    newEmail = String(targetUser.Email || newEmail || '').toLowerCase().trim();
+    newMobile = String(targetUser.Mobile || newMobile || '').replace(/[^0-9]/g, '').slice(-10) || String(targetUser.Mobile || '').trim();
   }
   if (newPassword && !isValidPassword(newPassword)) {
     return { success: false, message: 'New password must be at least 4 characters long.' };
   }
 
-  for (var j = 0; j < users.length; j++) {
-    if (j === targetIdx) continue;
-    var otherEmail = String(users[j].Email || '').toLowerCase().trim();
-    var otherMobile = String(users[j].Mobile || '').replace(/[^0-9]/g, '').slice(-10);
-    if (otherEmail && otherEmail === newEmail) {
-      return { success: false, message: 'Another user is already registered with Email: ' + newEmail };
-    }
-    if (otherMobile && otherMobile === newMobile) {
-      return { success: false, message: 'Another user is already registered with Mobile: ' + newMobile };
+  if (!isPasswordOnlyReset) {
+    for (var j = 0; j < users.length; j++) {
+      if (j === targetIdx) continue;
+      var otherEmail = String(users[j].Email || '').toLowerCase().trim();
+      var otherMobile = String(users[j].Mobile || '').replace(/[^0-9]/g, '').slice(-10);
+      if (otherEmail && otherEmail === newEmail) {
+        return { success: false, message: 'Another user is already registered with Email: ' + newEmail };
+      }
+      if (otherMobile && otherMobile === newMobile) {
+        return { success: false, message: 'Another user is already registered with Mobile: ' + newMobile };
+      }
     }
   }
 
@@ -6584,12 +6897,7 @@ function handleAdminUpdateUserDetails(payload) {
   }
 
   var prefs = readUserSettingsFromRow(targetUser, false);
-  var effectiveVisPass = newPassword
-    ? newPassword
-    : String((targetUser.VisiblePassword && targetUser.VisiblePassword !== '-') ? targetUser.VisiblePassword : (prefs.adminVisiblePassword || '')).trim();
-  if (effectiveVisPass && !isHashedPassword(effectiveVisPass)) {
-    prefs.adminVisiblePassword = effectiveVisPass;
-  }
+  if (prefs.adminVisiblePassword) delete prefs.adminVisiblePassword;
   if (payload.emailVerified !== undefined) prefs.emailVerified = Boolean(payload.emailVerified);
   if (payload.mobileVerified !== undefined) prefs.mobileVerified = Boolean(payload.mobileVerified);
   if (payload.parentName !== undefined) prefs.parentName = sanitizeInput(String(payload.parentName || '').trim());
@@ -6606,7 +6914,7 @@ function handleAdminUpdateUserDetails(payload) {
     Email: newEmail,
     Mobile: newMobile,
     Role: targetRole,
-    VisiblePassword: effectiveVisPass || '-'
+    VisiblePassword: '-'
   }, prefs);
 
   invalidateSheetCache('USERS');
@@ -6636,14 +6944,14 @@ function handleAdminUpdateUserDetails(payload) {
       Email: newEmail,
       Mobile: newMobile,
       Password: '',
-      VisiblePassword: effectiveVisPass || '',
+      VisiblePassword: '',
       ParentName: String(prefs.parentName || '').trim() || newName,
       ParentMobile: String(prefs.parentMobile || '').trim() || newMobile,
       ParentEmail: String(prefs.parentEmail || '').trim() || newEmail,
       EmailVerified: Boolean(prefs.emailVerified),
       MobileVerified: Boolean(prefs.mobileVerified),
       PasswordIsHashed: newPassword ? true : isHashedPassword(targetUser.Password),
-      PasswordStatus: 'Encrypted (SHA-256)'
+      PasswordStatus: 'Your Preferred Password'
     }
   };
 }
@@ -6667,27 +6975,21 @@ function handleUpdateUserRoleStatus(payload) {
     if (String(users[i].UserID) === String(targetUserId)) {
       var rowIndex = i + 2;
       var targetEmail = String(users[i].Email || '').toLowerCase().trim();
-      if (isPrimarySuperadminEmail(targetEmail) && newRole && newRole !== 'superadmin') {
-        return { success: false, message: 'Primary Superadmin role cannot be downgraded.' };
+      var isTargetPrimarySuper = isPrimarySuperadminEmail(targetEmail);
+      if (isTargetPrimarySuper && ((newRole && newRole !== 'superadmin') || newStatus === 'blocked' || payload.allDevicesLocked === true)) {
+        return { success: false, message: 'Primary Superadmin account cannot be downgraded, blocked, or locked.' };
       }
-      var currentTargetRole = String(users[i].Role || 'user').toLowerCase().trim();
-      var requesterId = String(payload._verifiedUserId || payload.requesterId || payload.authUserId || payload.actorId || '').trim();
+      var currentTargetRole = isTargetPrimarySuper ? 'superadmin' : String(users[i].Role || 'user').toLowerCase().trim();
       var requesterRole = String(payload._verifiedRole || 'user').toLowerCase().trim();
-      if (requesterRole === 'user' && requesterId) {
-        for (var rIdx = 0; rIdx < users.length; rIdx++) {
-          if (String(users[rIdx].UserID) === requesterId) {
-            requesterRole = isPrimarySuperadminEmail(users[rIdx].Email)
-              ? 'superadmin'
-              : String(users[rIdx].Role || 'user').toLowerCase().trim();
-            break;
-          }
-        }
-      }
       if (requesterRole !== 'admin' && requesterRole !== 'superadmin') {
         return { success: false, message: 'Unauthorized: Only an Admin or Superadmin can update user accounts.' };
       }
-      if ((currentTargetRole === 'admin' || currentTargetRole === 'superadmin' || newRole === 'admin' || newRole === 'superadmin') && requesterRole !== 'superadmin' && !userBatch && studentTabPermissions === undefined) {
-        return { success: false, message: 'Only a Superadmin can promote, demote, or modify Admin/Superadmin accounts.' };
+      // Strict RBAC: Non-Superadmins can NEVER promote/demote/block/lock or modify any Admin/Superadmin account, even if batch/tab fields are included
+      var touchesPrivilegedAccount = (currentTargetRole === 'admin' || currentTargetRole === 'superadmin');
+      var assignsPrivilegedRole = (newRole === 'admin' || newRole === 'superadmin');
+      var modifiesAdminPerms = (adminPermissions !== undefined);
+      if ((touchesPrivilegedAccount || assignsPrivilegedRole || modifiesAdminPerms) && requesterRole !== 'superadmin') {
+        return { success: false, unauthorized: true, message: 'Forbidden: Only a Superadmin can modify Admin/Superadmin accounts or assign privileged roles.' };
       }
       if (newRole) userSheet.getRange(rowIndex, roleCol).setValue(newRole);
       if (newStatus) {
@@ -6701,6 +7003,10 @@ function handleUpdateUserRoleStatus(payload) {
           }
         } else if (newStatus === 'active' && roleCache) {
           roleCache.remove('BLOCKED_USER_' + targetUserId);
+          roleCache.remove('LOCKED_USER_' + targetUserId);
+          if (String(users[i].SessionToken || '').indexOf('BLOCKED-') === 0 || String(users[i].SessionToken || '').indexOf('LOCKED-') === 0) {
+            userSheet.getRange(rowIndex, sessCol).setValue('-');
+          }
         }
       }
       if (adminPermissions !== undefined) {
@@ -6865,8 +7171,22 @@ function handleLockUserDevices(payload) {
   var lockSessCol = headers.indexOf('SessionToken') + 1 || 8;
   var cache = DbConnectionManager.getCache();
 
+  var requesterRole = String(payload._verifiedRole || 'user').toLowerCase().trim();
+  if (requesterRole !== 'admin' && requesterRole !== 'superadmin') {
+    return { success: false, unauthorized: true, message: 'Unauthorized: Only an Admin or Superadmin can lock or unlock user devices.' };
+  }
+
   for (var i = 0; i < users.length; i++) {
     if (String(users[i].UserID) === targetUserId) {
+      var targetEmailLow = String(users[i].Email || '').toLowerCase().trim();
+      var isTargetPrimarySuper = isPrimarySuperadminEmail(targetEmailLow);
+      var targetRoleLow = isTargetPrimarySuper ? 'superadmin' : String(users[i].Role || 'user').toLowerCase().trim();
+      if (isTargetPrimarySuper && (lockAll || forceLogoutAll)) {
+        return { success: false, message: 'Primary Superadmin account cannot be locked or force-logged out.' };
+      }
+      if ((targetRoleLow === 'admin' || targetRoleLow === 'superadmin') && requesterRole !== 'superadmin') {
+        return { success: false, unauthorized: true, message: 'Forbidden: Only a Superadmin can lock or unlock Admin/Superadmin devices.' };
+      }
       var rowIndex = i + 2;
       var prefs = readUserSettingsFromRow(users[i], false);
       if (hasExplicitLockAll) {
@@ -7298,26 +7618,31 @@ function handleSaveTestHistory(payload) {
   var extraHistMeta = {
     userTimeGrossSpeed: payload.userTimeGrossSpeed !== undefined ? payload.userTimeGrossSpeed : (payload.grossSpeed || 0),
     userTimeNetSpeed: payload.userTimeNetSpeed !== undefined ? payload.userTimeNetSpeed : (payload.netSpeed || 0),
-    verbFormError: payload.verbFormError || 0,
-    singularPluralError: payload.singularPluralError || 0,
-    transpositionErrors: payload.transpositionErrors || 0,
-    homophoneErrors: payload.homophoneErrors || 0,
+    ruleKey: String(payload.ruleKey || payload.evalRuleKey || '').trim(),
+    ruleName: String(payload.ruleName || payload.examRule || '').trim(),
+    evaluationRules: (payload.evaluationRules && typeof payload.evaluationRules === 'object') ? payload.evaluationRules : undefined,
+    verbFormError: Number(payload.verbFormError) || 0,
+    singularPluralError: Number(payload.singularPluralError) || 0,
+    transpositionErrors: Number(payload.transpositionErrors) || 0,
+    homophoneErrors: Number(payload.homophoneErrors) || 0,
     lineSkipDetected: Boolean(payload.lineSkipDetected),
-    lineSkipCount: payload.lineSkipCount || 0,
-    proctoringViolations: payload.proctoringViolations || 0,
+    lineSkipCount: Number(payload.lineSkipCount) || 0,
+    proctoringViolations: Number(payload.proctoringViolations) || 0,
     proctoringIntegrityScore: payload.proctoringIntegrityScore !== undefined ? payload.proctoringIntegrityScore : 100,
-    focusLossCount: payload.focusLossCount || 0,
-    fullscreenExitCount: payload.fullscreenExitCount || 0,
+    focusLossCount: Number(payload.focusLossCount) || 0,
+    fullscreenExitCount: Number(payload.fullscreenExitCount) || 0,
     minuteByMinuteSlices: Array.isArray(payload.minuteByMinuteSlices) ? payload.minuteByMinuteSlices : undefined,
     keystrokeLatencySnapshot: safeLatencySnapshot,
     keystrokeIntervalsSnapshot: safeIntervalsSnapshot,
     wordCountRule: payload.wordCountRule || '1word',
     punctRuleMode: payload.punctRuleMode || 'all',
+    fullMistakes: Number(payload.fullMistakes !== undefined ? payload.fullMistakes : 0),
+    halfMistakes: Number(payload.halfMistakes !== undefined ? payload.halfMistakes : 0),
+    totalWeightedMistakes: Number(payload.totalWeightedMistakes !== undefined ? payload.totalWeightedMistakes : (payload.totalErrorCount !== undefined ? payload.totalErrorCount : 0)),
     isCbtExam: Boolean(payload.isCbtExam),
-    cbtQuestionsReview: Array.isArray(payload.cbtQuestionsReview) ? payload.cbtQuestionsReview : undefined,
     liveTestId: payload.liveTestId || '',
     liveResultDisplayMode: payload.liveResultDisplayMode || 'immediate',
-    liveResultPublishTimeMs: payload.liveResultPublishTimeMs || 0
+    liveResultPublishTimeMs: Number(payload.liveResultPublishTimeMs) || 0
   };
 
   var examBatchLabel = sanitizeInput(String(payload.batch || payload.userBatch || 'RP-Trail').trim() || 'RP-Trail');
@@ -7325,8 +7650,13 @@ function handleSaveTestHistory(payload) {
   var examCategoryLabel = Boolean(payload.isCbtExam)
     ? 'CBT MCQ Exam'
     : (String(payload.examCategory || payload.ExamCategory || payload.materialType || payload.sourceType || 'Skill / Typing Test'));
-  var fullMistakesVal = Number(payload.fullMistakes !== undefined ? payload.fullMistakes : ((Number(payload.wrongTyped) || 0) + (Number(payload.wordLeft) || 0) + (Number(payload.extraTyped) || 0)));
+  var fullMistakesVal = Number(payload.fullMistakes !== undefined ? payload.fullMistakes : ((Number(payload.wrongTyped) || 0) + (Number(payload.wordLeft) || 0) + (Number(payload.extraTyped) || 0) + (Number(payload.verbFormError) || 0) + (Number(payload.singularPluralError) || 0)));
   var halfMistakesVal = Number(payload.halfMistakes !== undefined ? payload.halfMistakes : ((Number(payload.punctuationError || payload.punctuationLeft) || 0) + (Number(payload.capitalError) || 0) + (Number(payload.paraNotChanged) || 0)));
+  extraHistMeta.fullMistakes = fullMistakesVal;
+  extraHistMeta.halfMistakes = halfMistakesVal;
+  if (payload.totalWeightedMistakes === undefined && payload.totalErrorCount === undefined) {
+    extraHistMeta.totalWeightedMistakes = Math.round((fullMistakesVal + halfMistakesVal * 0.5) * 100) / 100;
+  }
   var speedUnitLabel = Boolean(payload.isCbtExam) ? 'Marks' : 'WPM';
   var resultGradeLabel = accuracy >= 95 ? 'A+ (Excellent)' : (accuracy >= 90 ? 'A (Distinction)' : (accuracy >= 80 ? 'B (Good)' : (accuracy >= 70 ? 'C (Pass)' : 'Needs Improvement')));
   var readableNotesParts = [];
@@ -7335,6 +7665,12 @@ function handleSaveTestHistory(payload) {
   if (payload.liveTestId) readableNotesParts.push('LiveTestID: ' + payload.liveTestId);
   if (payload.lineSkipDetected) readableNotesParts.push('LineSkip: ' + (payload.lineSkipCount || 1));
   var readableHistNotes = readableNotesParts.length ? readableNotesParts.join(' | ') : '-';
+  var serializedExtraMeta = '-';
+  try {
+    serializedExtraMeta = safeSheetCellValue(JSON.stringify(extraHistMeta), 24000);
+  } catch (_serErr) {
+    serializedExtraMeta = '-';
+  }
 
   var historyHeaders = ensureSheetHeadersCached(sheet, 'TEST_HISTORY');
   if (!historyHeaders || !historyHeaders.length) {
@@ -7375,7 +7711,7 @@ function handleSaveTestHistory(payload) {
     'ReferenceText': safeSheetCellValue(sanitizeInput(payload.referenceText || '-'), 45000),
     'Timestamp': timestamp,
     'CorrectWords': payload.correctWords !== undefined ? payload.correctWords : 0,
-    'ExtraMetaJson': '-',
+    'ExtraMetaJson': serializedExtraMeta,
     'Batch': examBatchLabel,
     'ExamRule': examRuleLabel,
     'ExamCategory': examCategoryLabel,
@@ -7652,11 +7988,26 @@ function handleSendCommunityJoinInvites(payload) {
     email = resolvedOwnEmail;
   }
 
+  var isAllowedCommunityLink = function(urlStr) {
+    var s = String(urlStr || '').trim();
+    if (!/^https:\/\//i.test(s)) return false;
+    var m = s.match(/^https:\/\/([^\/:?#]+)/i);
+    var host = m && m[1] ? m[1].toLowerCase() : '';
+    return (
+      host === 't.me' || host.endsWith('.t.me') ||
+      host === 'telegram.me' || host === 'telegram.dog' ||
+      host === 'chat.whatsapp.com' || host === 'wa.me' ||
+      host === 'whatsapp.com' || host.endsWith('.whatsapp.com') ||
+      host === 'youtube.com' || host === 'www.youtube.com' || host === 'youtu.be'
+    );
+  };
+
   var validInvites = [];
-  for (var i = 0; i < invites.length; i++) {
+  for (var i = 0; i < invites.length && validInvites.length < 12; i++) {
     var inv = invites[i] || {};
     var link = String(inv.link || '').trim();
     if (!link || !/^https?:\/\//i.test(link)) continue;
+    if (!isStaff && !isAllowedCommunityLink(link)) continue;
     validInvites.push({
       platform: sanitizeInput(String(inv.platform || 'Community').trim()),
       scope: sanitizeInput(String(inv.scope || inv.batchName || 'Official Group').trim()),
@@ -7666,6 +8017,17 @@ function handleSendCommunityJoinInvites(payload) {
 
   if (validInvites.length === 0) {
     return { success: true, dispatched: 0, message: 'No active community links to dispatch.' };
+  }
+
+  if (!isStaff && verifiedUid) {
+    try {
+      var invRateKey = 'COMM_INV_CD_' + verifiedUid;
+      var sc = CacheService.getScriptCache();
+      if (sc.get(invRateKey)) {
+        return { success: true, dispatched: validInvites.length, emailSent: false, message: 'Community invite email was recently sent.' };
+      }
+      sc.put(invRateKey, '1', 600);
+    } catch (_cdErr) {}
   }
 
   var emailSent = false;
@@ -8251,6 +8613,80 @@ function handleGetDriveFileBase64(payload) {
   }
   if (fileId && !/^[a-zA-Z0-9_-]{10,120}$/.test(fileId)) {
     return { success: false, message: 'Invalid Google Drive file identifier.' };
+  }
+
+  // Block accessing the portal's own database spreadsheet
+  try {
+    var activeSsId = SpreadsheetApp.getActiveSpreadsheet().getId();
+    if (fileId && activeSsId && fileId === activeSsId) {
+      return { success: false, unauthorized: true, message: 'Forbidden: Access to this file is restricted.' };
+    }
+  } catch (_ssCheckErr) {}
+
+  // Enforce authorization for non-admin callers: fileId/rawUrl must belong to an authorized portal resource
+  var callerRole = String(payload._verifiedRole || 'user').toLowerCase().trim();
+  var callerUid = String(payload._verifiedUserId || '').trim();
+  var isStaffCaller = (callerRole === 'admin' || callerRole === 'superadmin');
+  if (!isStaffCaller) {
+    var tokenMatch = function(strVal) {
+      var s = String(strVal || '').trim();
+      if (!s || s === '-') return false;
+      if (fileId && s.indexOf(fileId) !== -1) return true;
+      if (rawUrl && s === rawUrl) return true;
+      return false;
+    };
+    var authorizedRef = false;
+    try {
+      var callerMatCtx = resolveCallerContextForMaterials_(payload);
+      var allMats = getSheetData('MATERIALS') || [];
+      for (var mi = 0; mi < allMats.length && !authorizedRef; mi++) {
+        var m = allMats[mi];
+        if (!isMaterialWithinScheduleWindow(m)) continue;
+        var safeM = redactLockedMaterialForCaller_(m, callerMatCtx);
+        if (safeM._isLockedForUser) continue;
+        if (tokenMatch(safeM.FileURL) || tokenMatch(safeM.ThumbnailURL) || tokenMatch(safeM.PDFUrl) || tokenMatch(safeM.AudioURL) || tokenMatch(safeM.LogoURL)) {
+          authorizedRef = true;
+        }
+      }
+      if (!authorizedRef) {
+        var allHw = getSheetData('HOMEWORK') || [];
+        for (var hi = 0; hi < allHw.length && !authorizedRef; hi++) {
+          var hw = allHw[hi];
+          if (tokenMatch(hw.FileURL) || tokenMatch(hw.AttachmentURL) || tokenMatch(hw.PDFUrl)) authorizedRef = true;
+        }
+      }
+      if (!authorizedRef && callerUid) {
+        var monBatches = getMonitoredBatchesForUserId(callerUid).map(function(b) { return String(b || '').toLowerCase(); });
+        var pads = getSheetData('SHORTHAND_PADS') || [];
+        for (var pi = 0; pi < pads.length && !authorizedRef; pi++) {
+          var p = pads[pi];
+          var pOwner = String(p.UserID || '').trim();
+          var pBatches = String(p.Batch || '').split(',').map(function(b) { return b.trim().toLowerCase(); });
+          var isOwnerOrMon = (pOwner === callerUid) || pBatches.some(function(b) { return monBatches.indexOf(b) !== -1; });
+          if (isOwnerOrMon && (tokenMatch(p.ImageURL) || tokenMatch(p.FileURL) || tokenMatch(p.PadImageURL))) {
+            authorizedRef = true;
+          }
+        }
+      }
+      if (!authorizedRef) {
+        var fbs = getSheetData('FEEDBACK') || [];
+        for (var fi = 0; fi < fbs.length && !authorizedRef; fi++) {
+          if (tokenMatch(fbs[fi].AdminReply) || tokenMatch(fbs[fi].Message) || tokenMatch(fbs[fi].AttachmentURL)) authorizedRef = true;
+        }
+      }
+      if (!authorizedRef) {
+        var settingsRows = getSheetData('SETTINGS') || [];
+        for (var si = 0; si < settingsRows.length && !authorizedRef; si++) {
+          var sKey = String(settingsRows[si].Key || '');
+          if (/BANNER|LOGO|OUTLINE|PROMO/i.test(sKey) && tokenMatch(settingsRows[si].Value)) {
+            authorizedRef = true;
+          }
+        }
+      }
+    } catch (_authLookupErr) {}
+    if (!authorizedRef) {
+      return { success: false, unauthorized: true, message: 'Forbidden: Requested file is not an authorized portal material.' };
+    }
   }
 
   // 1. Try DriveApp first when a fileId is present
@@ -8872,7 +9308,6 @@ function handleVerifyMfaOtp(payload) {
         }
         if (!alreadyCommitted) {
           var storedHash = pending.passwordHash || hashPasswordWithSalt(pending.password || '');
-          var signupVisPass = String(pending.visiblePassword || pending.password || '').trim();
           var waVerifiedNow = Boolean(waWebhookEnabled && expectedWaOtp && mobileOtpCode && mobileOtpCode === expectedWaOtp);
           var verifiedPrefsObj = {
             emailVerified: true,
@@ -8880,16 +9315,13 @@ function handleVerifyMfaOtp(payload) {
             mfaEnabled: false,
             verifiedAt: new Date().toISOString()
           };
-          if (signupVisPass && !isHashedPassword(signupVisPass)) {
-            verifiedPrefsObj.adminVisiblePassword = signupVisPass;
-          }
           appendUserRowClean(sheet, {
             UserID: pending.userId,
             Name: pending.name,
             Email: pending.email,
             Mobile: pending.mobile,
             Password: storedHash,
-            VisiblePassword: (signupVisPass && !isHashedPassword(signupVisPass)) ? signupVisPass : '-',
+            VisiblePassword: '-',
             Role: pending.role,
             Status: pending.status,
             SessionToken: '-',
@@ -8917,7 +9349,7 @@ function handleVerifyMfaOtp(payload) {
           'Full Name: ' + pending.name + '\n' +
           'Email ID: ' + pending.email + '\n' +
           'Mobile No: ' + pending.mobile + '\n' +
-          'Password: (Secured with Salted SHA-256 Encryption)\n' +
+          'Password: Your Preferred Password\n' +
           'Role: ' + String(pending.role || 'user').toUpperCase() + '\n' +
           'Batch: ' + (pending.batch || 'RP-Trail') + '\n' +
           'Account Status: ACTIVE & EMAIL VERIFIED\n' +
@@ -8931,7 +9363,7 @@ function handleVerifyMfaOtp(payload) {
               '<div><strong>Full Name:</strong> ' + pending.name + '</div>' +
               '<div><strong>Email ID:</strong> ' + pending.email + '</div>' +
               '<div><strong>Mobile No:</strong> ' + pending.mobile + '</div>' +
-              '<div><strong>Password Security:</strong> Your Choosen Password </div>' +
+              '<div><strong>Password Security:</strong> Your Preferred Password</div>' +
               '<div><strong>Account Role:</strong> ' + String(pending.role || 'user').toUpperCase() + '</div>' +
               '<div><strong>Assigned Batch:</strong> ' + (pending.batch || 'RP-Trail') + '</div>' +
               '<div><strong>Verification Status:</strong> <span style="color:#059669;font-weight:bold;">VERIFIED &amp; ACTIVE</span></div>' +
@@ -9390,6 +9822,19 @@ function parseScheduledLiveTestsSettings(settings) {
         if (wTo !== null) customOverrides.wordTo = wTo;
         if (pitImg) customOverrides.pitmanImageUrl = pitImg;
         if (customPass) customOverrides.passageText = customPass;
+        var extraOvRaw = cleanStr(row.CustomOverridesJson, '');
+        if (extraOvRaw) {
+          try {
+            var parsedExtraOv = JSON.parse(extraOvRaw);
+            if (parsedExtraOv && typeof parsedExtraOv === 'object') {
+              for (var ovK in parsedExtraOv) {
+                if (parsedExtraOv.hasOwnProperty(ovK) && customOverrides[ovK] === undefined) {
+                  customOverrides[ovK] = parsedExtraOv[ovK];
+                }
+              }
+            }
+          } catch (_ovErr) {}
+        }
         var hasCustomOverrides = Object.keys(customOverrides).length > 0;
 
         var disMins = cleanNum(row.DisappearAfterMinutes, true);
@@ -10353,9 +10798,10 @@ function handleSaveScheduledLiveTests(payload) {
     }
     var customPassageVal = String(ov.passageText || '').trim();
     var targetBatchClean = String(lt.targetBatch || 'ALL').trim() || 'ALL';
-    var disMinsVal = (lt.disappearAfterMinutes !== undefined && lt.disappearAfterMinutes !== null && String(lt.disappearAfterMinutes) !== '')
-      ? (parseInt(lt.disappearAfterMinutes, 10) || 60)
+    var parsedDisMins = (lt.disappearAfterMinutes !== undefined && lt.disappearAfterMinutes !== null && String(lt.disappearAfterMinutes).trim() !== '')
+      ? parseInt(lt.disappearAfterMinutes, 10)
       : 60;
+    var disMinsVal = (!isNaN(parsedDisMins) && parsedDisMins >= 0) ? parsedDisMins : 60;
     var remMinsVal = (lt.autoReminderMinutes !== undefined && lt.autoReminderMinutes !== null && String(lt.autoReminderMinutes) !== '')
       ? parseInt(lt.autoReminderMinutes, 10)
       : 15;
@@ -10369,8 +10815,19 @@ function handleSaveScheduledLiveTests(payload) {
     if (ov.readingTimeMinutes !== undefined && ov.readingTimeMinutes !== null && String(ov.readingTimeMinutes) !== '') outOverrides.readingTimeMinutes = Number(ov.readingTimeMinutes);
     if (ov.wordFrom !== undefined && ov.wordFrom !== null && String(ov.wordFrom) !== '') outOverrides.wordFrom = Number(ov.wordFrom);
     if (ov.wordTo !== undefined && ov.wordTo !== null && String(ov.wordTo) !== '') outOverrides.wordTo = Number(ov.wordTo);
+    if (ov.mediaStartTime !== undefined && ov.mediaStartTime !== null && String(ov.mediaStartTime) !== '') outOverrides.mediaStartTime = String(ov.mediaStartTime).trim();
+    if (ov.mediaEndTime !== undefined && ov.mediaEndTime !== null && String(ov.mediaEndTime) !== '') outOverrides.mediaEndTime = String(ov.mediaEndTime).trim();
+    if (Array.isArray(ov.mergedAudioTracks) && ov.mergedAudioTracks.length > 0) outOverrides.mergedAudioTracks = ov.mergedAudioTracks;
     if (pitImgUrl) outOverrides.pitmanImageUrl = formatDriveUrl(pitImgUrl);
     if (customPassageVal) outOverrides.passageText = customPassageVal;
+    var extraOvJsonStr = '-';
+    try {
+      var extraOvCompact = {};
+      if (outOverrides.mediaStartTime) extraOvCompact.mediaStartTime = outOverrides.mediaStartTime;
+      if (outOverrides.mediaEndTime) extraOvCompact.mediaEndTime = outOverrides.mediaEndTime;
+      if (outOverrides.mergedAudioTracks) extraOvCompact.mergedAudioTracks = outOverrides.mergedAudioTracks;
+      if (Object.keys(extraOvCompact).length > 0) extraOvJsonStr = safeSheetCellValue(JSON.stringify(extraOvCompact), 24000);
+    } catch (_eoErr) {}
 
     rows.push({
       'TestID': testId,
@@ -10397,6 +10854,7 @@ function handleSaveScheduledLiveTests(payload) {
       'WordTo': outOverrides.wordTo !== undefined ? outOverrides.wordTo : '-',
       'PitmanImageUrl': outOverrides.pitmanImageUrl ? safeSheetCellValue(outOverrides.pitmanImageUrl, 48000) : '-',
       'CustomPassage': outOverrides.passageText ? safeSheetCellValue(sanitizeInput(outOverrides.passageText), 48000) : '-',
+      'CustomOverridesJson': extraOvJsonStr,
       'Status': String(lt.status || 'scheduled'),
       'CreatedAt': String(lt.createdAt || nowIso),
       'UpdatedAt': String(lt.updatedAt || nowIso)
@@ -10853,6 +11311,14 @@ function handleSendBatchDigestEmail(payload) {
       success: sentOk,
       parentEmail: pEmail,
       message: sentOk ? ('Weekly Progress Summary emailed to ' + pEmail) : ('Queued Weekly Progress Summary for ' + pEmail)
+    };
+  }
+  var bulkActorRole = String((payload && payload._verifiedRole) || '').toLowerCase().trim();
+  if (bulkActorRole !== 'admin' && bulkActorRole !== 'superadmin') {
+    return {
+      success: false,
+      unauthorized: true,
+      message: 'Admin privileges required to dispatch bulk batch progress digest emails.'
     };
   }
   var period = (payload && payload.period) ? String(payload.period).toLowerCase() : 'daily';
@@ -12414,8 +12880,7 @@ function handleBulkOnboardStudentsCsv(payload) {
       mfaEnabled: false,
       branch: branch,
       onboardedViaCsv: true,
-      mustChangePassword: true,
-      adminVisiblePassword: String(password || '').trim()
+      mustChangePassword: true
     };
     if (validUntil) prefsObj.enrollmentValidUntil = validUntil;
     appendUserRowClean(userSheet, {
@@ -12424,7 +12889,7 @@ function handleBulkOnboardStudentsCsv(payload) {
       Email: email,
       Mobile: mobile || '-',
       Password: hashPasswordWithSalt(password),
-      VisiblePassword: String(password || '').trim() || '-',
+      VisiblePassword: '-',
       Role: 'user',
       Status: 'active',
       SessionToken: '-',
@@ -15920,8 +16385,13 @@ function handleUpdateMemberAccessScope(payload) {
     if (String(users[i].UserID) === targetUserId) {
       var rowIndex = i + 2;
       var prefs = readUserSettingsFromRow(users[i], false);
-      var setRole = String(payload.newRole || 'member').toLowerCase().trim();
-      var currentRole = String(users[i].Role || 'user').toLowerCase().trim();
+      var rawSetRole = String(payload.newRole || 'member').toLowerCase().trim();
+      var setRole = (rawSetRole === 'user') ? 'user' : 'member';
+      var currentRole = isPrimarySuperadminEmail(users[i].Email) ? 'superadmin' : String(users[i].Role || 'user').toLowerCase().trim();
+      var callerRole = String(payload._verifiedRole || '').toLowerCase().trim();
+      if ((currentRole === 'admin' || currentRole === 'superadmin') && callerRole !== 'superadmin') {
+        return { success: false, unauthorized: true, message: 'Only a Superadmin can modify Admin or Superadmin membership scope.' };
+      }
       if (currentRole !== 'admin' && currentRole !== 'superadmin') {
         setRowNamedColumns(userSheet, 'USERS', rowIndex, { 'Role': setRole });
         users[i].Role = setRole;
@@ -15998,6 +16468,7 @@ function handleGetStreamRecord(payload) {
   var meta = {};
 
   if (collection === 'materials') {
+    var streamCallerCtx = resolveCallerContextForMaterials_(payload);
     var type = String(payload.type || '').toLowerCase().trim();
     var includeScheduled = Boolean(payload.includeScheduled && isAdmin);
     var allMats = hydrateCbtMaterialsWithQuestions_(getSheetData('MATERIALS'));
@@ -16005,6 +16476,7 @@ function handleGetStreamRecord(payload) {
       allMats = allMats.filter(isMaterialWithinScheduleWindow);
     }
     list = (!type || type === 'all') ? allMats : allMats.filter(function(m) { return isTypeMatch(m.Type, type); });
+    list = list.map(function(m) { return redactLockedMaterialForCaller_(m, streamCallerCtx); });
     if (offset === 0) {
       var allSubtabs = getSheetData('SUBTABS');
       meta.subtabs = (!type || type === 'all') ? allSubtabs : allSubtabs.filter(function(s) { return isTypeMatch(s.Type, type); });
@@ -16030,15 +16502,12 @@ function handleGetStreamRecord(payload) {
     list = getSheetData('USERS').map(function(u) {
       var safeU = {};
       for (var k in u) {
-        if (u.hasOwnProperty(k) && k !== 'Password' && k !== 'UserPreferencesJson') safeU[k] = u[k];
+        if (u.hasOwnProperty(k) && k !== 'Password' && k !== 'VisiblePassword' && k !== 'SessionToken' && k !== 'UserPreferencesJson') safeU[k] = u[k];
       }
       var prefs = readUserSettingsFromRow(u, false);
-      var rawUpass = String(u.Password || '').trim();
-      var resolvedStreamVisPass = String((u.VisiblePassword && u.VisiblePassword !== '-') ? u.VisiblePassword : (prefs.adminVisiblePassword || '')).trim();
-      if (!resolvedStreamVisPass && rawUpass && !isHashedPassword(rawUpass) && rawUpass !== '-') resolvedStreamVisPass = rawUpass;
       safeU.Password = '';
-      safeU.VisiblePassword = (resolvedStreamVisPass && !isHashedPassword(resolvedStreamVisPass)) ? resolvedStreamVisPass : '';
-      safeU.PasswordStatus = isHashedPassword(rawUpass) ? 'Encrypted (SHA-256)' : 'Protected';
+      safeU.VisiblePassword = '';
+      safeU.PasswordStatus = 'Your Preferred Password';
       safeU.Batch = normalizeUserBatchesWithFreeTier(safeU.Batch || 'RP-Trail');
       safeU.Role = isPrimarySuperadminEmail(safeU.Email) ? 'superadmin' : String(safeU.Role || 'user').toLowerCase().trim();
       safeU.EmailVerified = Boolean(prefs.emailVerified === true || safeU.Role === 'superadmin');
@@ -16131,6 +16600,18 @@ function handleGetTestHistoryDetail(payload) {
   }
   var recordClone = {};
   for (var rk in matched) recordClone[rk] = matched[rk];
+  if (recordClone.ExtraMetaJson && recordClone.ExtraMetaJson !== '-') {
+    try {
+      var detMeta = JSON.parse(String(recordClone.ExtraMetaJson));
+      if (detMeta && typeof detMeta === 'object') {
+        for (var mk in detMeta) {
+          if (detMeta.hasOwnProperty(mk) && recordClone[mk] === undefined) {
+            recordClone[mk] = detMeta[mk];
+          }
+        }
+      }
+    } catch (_dmErr) {}
+  }
   var isCbtRec = String(recordClone.IsCbtExam || '').toLowerCase() === 'yes' || String(recordClone.ExamName || '').toLowerCase().indexOf('cbt') !== -1;
   if (isCbtRec && recordClone.HistoryID) {
     var reviewRows = readCbtReviewLogForHistoryId_(recordClone.HistoryID);
@@ -16513,13 +16994,9 @@ function migrateLegacyJsonToTabularSheetsOnce_(forceRun) {
         if (!uid) continue;
         var patch = {};
         var curVis = String(u.VisiblePassword || '').trim();
-        if (!curVis || curVis === '-') {
-          var rawP = String(u.Password || '').trim();
-          var legPrefs = (u.UserPreferencesJson && u.UserPreferencesJson !== '-') ? parseReadableSheetData(u.UserPreferencesJson, {}) : {};
-          var foundVis = (legPrefs && legPrefs.adminVisiblePassword && !isHashedPassword(legPrefs.adminVisiblePassword))
-            ? String(legPrefs.adminVisiblePassword).trim()
-            : ((rawP && rawP !== '-' && !isHashedPassword(rawP)) ? rawP : '');
-          if (foundVis) patch['VisiblePassword'] = foundVis;
+        if (curVis && curVis !== '-') {
+          // Scrub legacy plaintext passwords from VisiblePassword column
+          patch['VisiblePassword'] = '-';
         }
         var curGoal = parseInt(u.DailyGoalTarget || 0, 10);
         if ((isNaN(curGoal) || curGoal < 50) && latestGoalByUid[uid]) {

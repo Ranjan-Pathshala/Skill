@@ -4061,15 +4061,7 @@ if (typeof window.rpSanitizeUrl !== 'function') {
     };
   }
 
-if (typeof window.toggleCbtFullScreen !== 'function') {
-    window.toggleCbtFullScreen = function () {
-      try {
-        if (document.fullscreenElement && document.exitFullscreen) {
-          document.exitFullscreen();
-        }
-      } catch (e) {}
-    };
-  }
+
 
 export function initRpHeaderAndSpotlightEffects() {
     const headerEl = document.querySelector('header');

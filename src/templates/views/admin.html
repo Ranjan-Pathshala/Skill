@@ -626,11 +626,15 @@
               <input type="checkbox" id="admin-autodelete-expired-chk" style="width: 16px; height: 16px;">
               <span>Also Delete Expired Items</span>
             </label>
+            <div>
+              <label style="font-size: 11px; font-weight: 700; display: block; margin-bottom: 3px;">Daily Auto-Delete Time (IST)</label>
+              <input type="time" id="admin-autodelete-time-input" class="form-control" value="01:00" style="min-height: 34px; padding: 5px 10px; font-size: 12px; font-weight: 700;">
+            </div>
           </div>
           <div style="display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px;">
             <button type="button" class="btn btn-primary btn-sm" onclick="saveAdminContentAutoDeletePolicy()"><i class="fa-solid fa-floppy-disk"></i> Save Auto-Delete Policy</button>
             <button type="button" class="btn btn-danger btn-sm" onclick="runAutoDeleteExpiredMaterialsNow()"><i class="fa-solid fa-broom"></i> Run Auto-Delete Now</button>
-            <button type="button" class="btn btn-secondary btn-sm" onclick="scheduleDailyAutoDeleteTrigger()"><i class="fa-solid fa-calendar-check"></i> Schedule Daily 1:00 AM Trigger</button>
+            <button type="button" class="btn btn-secondary btn-sm" onclick="scheduleDailyAutoDeleteTrigger()"><i class="fa-solid fa-calendar-check"></i> Schedule Daily Auto-Delete Trigger</button>
           </div>
         </div>
       </div>
@@ -2941,6 +2945,18 @@
                   <button type="button" class="btn btn-primary btn-sm" style="background: #059669; border-color: #059669;" onclick="saveAdminWhatsAppGatewayConfig()">
                     <i class="fa-solid fa-floppy-disk"></i> Save Gateway
                   </button>
+                </div>
+                <div style="margin: 10px 0 8px; padding: 10px 12px; border-radius: 10px; border: 1px solid rgba(37,99,235,0.28); background: rgba(37,99,235,0.06);">
+                  <div style="display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap;">
+                    <label style="display: flex; align-items: center; gap: 8px; font-size: 12px; font-weight: 800; color: var(--secondary); cursor: pointer; margin: 0;">
+                      <input type="checkbox" id="admin-mandatory-mobile-verify-chk" onchange="toggleMandatoryMobileVerificationSetting(this.checked)" style="width: 16px; height: 16px; accent-color: #2563eb;">
+                      <span><i class="fa-solid fa-mobile-screen-button" style="color: #2563eb;"></i> Mandatory Mobile Verification (OTP) for Users</span>
+                    </label>
+                    <span id="admin-mandatory-mobile-verify-badge" style="font-size: 10.5px; font-weight: 800; padding: 2px 9px; border-radius: 999px; background: rgba(100,116,139,0.14); color: #475569;">OFF (Optional)</span>
+                  </div>
+                  <div style="font-size: 11px; color: var(--text-muted); margin-top: 4px; line-height: 1.4;">
+                    Keep <strong>OFF</strong> while WhatsApp/SMS OTP is not configured so users can sign up, login, and update profiles smoothly without mobile OTP blocks. Turn <strong>ON</strong> anytime once your OTP gateway is ready.
+                  </div>
                 </div>
                 <label style="display: flex; align-items: center; gap: 6px; font-size: 11.5px; font-weight: 700; color: var(--secondary); cursor: pointer;">
                   <input type="checkbox" id="admin-whatsapp-require-signup-chk" style="width: 14px; height: 14px; accent-color: #059669;">

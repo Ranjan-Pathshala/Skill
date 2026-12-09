@@ -1523,32 +1523,86 @@ interface GasProxyCacheEntry {
   text: string;
   cachedAt: number;
   ttlMs: number;
+  swrMs: number;
 }
 
-const GAS_PUBLIC_CACHE_TTL_MS: Record<string, number> = {
-  getPublicStats: 30000,
-  getHelpContacts: 30000,
-  getEvaluationRules: 30000,
-  getFeeConfig: 30000,
-  getFranchiseBranches: 30000,
+const GAS_PUBLIC_CACHE_TTL_MS: Record<string, { ttlMs: number; swrMs: number }> = {
+  getPublicStats: { ttlMs: 45000, swrMs: 240000 },
+  getHelpContacts: { ttlMs: 60000, swrMs: 300000 },
+  getEvaluationRules: { ttlMs: 60000, swrMs: 300000 },
+  getFeeConfig: { ttlMs: 60000, swrMs: 300000 },
+  getFranchiseBranches: { ttlMs: 60000, swrMs: 300000 },
+  getMandatoryMobileVerificationSetting: { ttlMs: 60000, swrMs: 300000 },
 };
 
-const GAS_USER_CACHE_TTL_MS: Record<string, number> = {
-  getDashboardData: 12000,
-  getMaterials: 15000,
-  getBatchGroupMessages: 10000,
+const GAS_USER_CACHE_TTL_MS: Record<string, { ttlMs: number; swrMs: number }> = {
+  getDashboardData: { ttlMs: 20000, swrMs: 90000 },
+  getMaterials: { ttlMs: 25000, swrMs: 120000 },
+  getAdminData: { ttlMs: 15000, swrMs: 45000 },
+  getBatchLeaderboard: { ttlMs: 25000, swrMs: 90000 },
+  getTestHistory: { ttlMs: 20000, swrMs: 60000 },
+  getUserHistory: { ttlMs: 20000, swrMs: 60000 },
+  getDailyGoalProgress: { ttlMs: 20000, swrMs: 60000 },
+  getFeeLedger: { ttlMs: 20000, swrMs: 60000 },
+  getFeedbackHistory: { ttlMs: 20000, swrMs: 60000 },
+  getShorthandPads: { ttlMs: 20000, swrMs: 60000 },
+  getShorthandPadAnnotations: { ttlMs: 20000, swrMs: 60000 },
+  getOutlineRequests: { ttlMs: 20000, swrMs: 60000 },
+  getWordOutlineRequests: { ttlMs: 20000, swrMs: 60000 },
+  getBatchGroupMessages: { ttlMs: 10000, swrMs: 30000 },
+  getSystemAutomationStatus: { ttlMs: 20000, swrMs: 60000 },
 };
+
+// User-private writes only invalidate that caller's scoped cache (never stalling other active students)
+const GAS_USER_PRIVATE_MUTATIONS = new Set<string>([
+  'saveExamDraft',
+  'clearExamDraft',
+  'saveDailyGoalProgress',
+  'saveWeeklyStudyPlanner',
+  'saveWeeklyErrorTrend',
+  'syncUserCloudState',
+  'saveUserEngagementSession',
+  'updateProfile',
+  'saveParentDetails',
+  'updateOwnContactBeforeVerify',
+  'sendMfaOtp',
+  'verifyMfaOtp',
+  'sendMobileVerificationOtp',
+  'verifyMobileOtp',
+  'sendWhatsAppOtp',
+  'verifyWhatsAppOtp',
+  'sendScorecardPdf',
+  'sendCommunityJoinInvites',
+  'validateFeeCoupon',
+]);
+
+// Student actions that affect leaderboard/admin views but not static public rules/materials
+const GAS_USER_SHARED_MUTATIONS = new Set<string>([
+  'saveTestHistory',
+  'submitFeedback',
+  'uploadShorthandPad',
+  'saveShorthandPadAnnotation',
+  'submitOutlineRequest',
+  'voteBatchPoll',
+  'saveBatchGroupMessage',
+  'replyBatchGroupMessage',
+  'deleteBatchGroupMessage',
+  'submitStudentFeePayment',
+]);
 
 const GAS_PROXY_READ_CACHE = new Map<string, GasProxyCacheEntry>();
 const GAS_PROXY_INFLIGHT = new Map<string, Promise<{ status: number; text: string; isJson: boolean }>>();
-const GAS_PROXY_CACHE_MAX_ENTRIES = 80;
+const GAS_PROXY_CACHE_MAX_ENTRIES = 160;
 let lastGasWarmTs = 0;
+let lastServerTrafficTs = Date.now();
 
 function buildGasProxyCacheInfo(rawBody: string): {
   action: string;
   cacheKey: string | null;
+  tokHash: string;
   ttlMs: number;
-  isMutation: boolean;
+  swrMs: number;
+  mutationScope: 'none' | 'user_private' | 'user_shared' | 'global';
 } {
   try {
     const parsed = JSON.parse(rawBody);
@@ -1556,10 +1610,13 @@ function buildGasProxyCacheInfo(rawBody: string): {
     const payload = (parsed?.payload && typeof parsed.payload === 'object' && !Array.isArray(parsed.payload))
       ? (parsed.payload as Record<string, unknown>)
       : {};
-    if (!action) return { action: '', cacheKey: null, ttlMs: 0, isMutation: false };
+    if (!action) return { action: '', cacheKey: null, tokHash: '', ttlMs: 0, swrMs: 0, mutationScope: 'none' };
 
-    const pubTtl = GAS_PUBLIC_CACHE_TTL_MS[action];
-    if (pubTtl) {
+    const tok = String(payload.authSessionToken || payload.sessionToken || '').trim();
+    const tokHash = tok ? crypto.createHash('sha256').update(tok).digest('hex').slice(0, 24) : '';
+
+    const pubCfg = GAS_PUBLIC_CACHE_TTL_MS[action];
+    if (pubCfg) {
       const cleanPayload: Record<string, unknown> = {};
       for (const k of Object.keys(payload).sort()) {
         if (k === 'authSessionToken' || k === 'sessionToken' || k === 'authDeviceId' || k === 'deviceId') continue;
@@ -1568,16 +1625,16 @@ function buildGasProxyCacheInfo(rawBody: string): {
       return {
         action,
         cacheKey: `pub::${action}::${JSON.stringify(cleanPayload)}`,
-        ttlMs: pubTtl,
-        isMutation: false,
+        tokHash,
+        ttlMs: pubCfg.ttlMs,
+        swrMs: pubCfg.swrMs,
+        mutationScope: 'none',
       };
     }
 
-    const userTtl = GAS_USER_CACHE_TTL_MS[action];
-    if (userTtl) {
-      const tok = String(payload.authSessionToken || payload.sessionToken || '').trim();
-      if (!tok) return { action, cacheKey: null, ttlMs: 0, isMutation: false };
-      const tokHash = crypto.createHash('sha256').update(tok).digest('hex').slice(0, 24);
+    const userCfg = GAS_USER_CACHE_TTL_MS[action];
+    if (userCfg) {
+      if (!tokHash) return { action, cacheKey: null, tokHash: '', ttlMs: 0, swrMs: 0, mutationScope: 'none' };
       const cleanPayload: Record<string, unknown> = {};
       for (const k of Object.keys(payload).sort()) {
         if (k === 'authSessionToken' || k === 'sessionToken' || k === 'authDeviceId' || k === 'deviceId') continue;
@@ -1586,8 +1643,10 @@ function buildGasProxyCacheInfo(rawBody: string): {
       return {
         action,
         cacheKey: `usr::${tokHash}::${action}::${JSON.stringify(cleanPayload)}`,
-        ttlMs: userTtl,
-        isMutation: false,
+        tokHash,
+        ttlMs: userCfg.ttlMs,
+        swrMs: userCfg.swrMs,
+        mutationScope: 'none',
       };
     }
 
@@ -1595,30 +1654,59 @@ function buildGasProxyCacheInfo(rawBody: string): {
       action === 'verifySessionToken' ||
       action === 'verifySession' ||
       action === 'getStreamRecord' ||
-      action === 'getAdminData' ||
-      action === 'getTestHistory' ||
-      action === 'getUserHistory' ||
       action === 'getTestHistoryDetail' ||
-      action === 'getFeedbackHistory' ||
-      action === 'getDailyGoalProgress' ||
-      action === 'getFeeLedger' ||
-      action === 'getOutlineRequests' ||
-      action === 'getWordOutlineRequests' ||
-      action === 'getBatchLeaderboard' ||
       action === 'getAdminLiveTestRanks' ||
-      action === 'getShorthandPads' ||
-      action === 'getShorthandPadAnnotations' ||
       action === 'getDriveFileBase64' ||
+      action === 'getExamDraft' ||
+      action === 'getWhatsAppGatewayConfig' ||
+      action === 'getLiveTestReminders' ||
+      action === 'getWeeklyErrorTrend' ||
+      action === 'getFeeInstallmentLedger' ||
+      action === 'getGranularAuditDiffs' ||
+      action === 'getActivityArchivalStatus' ||
       action === 'logActivity';
 
-    return {
-      action,
-      cacheKey: null,
-      ttlMs: 0,
-      isMutation: !isReadOnlyNonCached,
-    };
+    if (isReadOnlyNonCached) {
+      return { action, cacheKey: null, tokHash, ttlMs: 0, swrMs: 0, mutationScope: 'none' };
+    }
+    if (GAS_USER_PRIVATE_MUTATIONS.has(action)) {
+      return { action, cacheKey: null, tokHash, ttlMs: 0, swrMs: 0, mutationScope: 'user_private' };
+    }
+    if (GAS_USER_SHARED_MUTATIONS.has(action)) {
+      return { action, cacheKey: null, tokHash, ttlMs: 0, swrMs: 0, mutationScope: 'user_shared' };
+    }
+    return { action, cacheKey: null, tokHash, ttlMs: 0, swrMs: 0, mutationScope: 'global' };
   } catch {
-    return { action: '', cacheKey: null, ttlMs: 0, isMutation: false };
+    return { action: '', cacheKey: null, tokHash: '', ttlMs: 0, swrMs: 0, mutationScope: 'none' };
+  }
+}
+
+function invalidateGasCacheForScope(scope: 'none' | 'user_private' | 'user_shared' | 'global', tokHash: string): void {
+  if (scope === 'none') return;
+  if (scope === 'global') {
+    GAS_PROXY_READ_CACHE.clear();
+    return;
+  }
+  const userPrefix = tokHash ? `usr::${tokHash}::` : '';
+  for (const key of Array.from(GAS_PROXY_READ_CACHE.keys())) {
+    if (userPrefix && key.startsWith(userPrefix)) {
+      GAS_PROXY_READ_CACHE.delete(key);
+      continue;
+    }
+    if (scope === 'user_shared') {
+      if (
+        key.includes('::getAdminData::') ||
+        key.includes('::getBatchLeaderboard::') ||
+        key.includes('::getBatchGroupMessages::') ||
+        key.includes('::getShorthandPads::') ||
+        key.includes('::getOutlineRequests::') ||
+        key.includes('::getWordOutlineRequests::') ||
+        key.includes('::getFeeLedger::') ||
+        key.includes('::getFeedbackHistory::')
+      ) {
+        GAS_PROXY_READ_CACHE.delete(key);
+      }
+    }
   }
 }
 
@@ -1645,6 +1733,7 @@ function sendJsonWithOptionalGzip(req: Request, res: Response, status: number, t
 }
 
 async function handleGasProxy(req: Request, res: Response): Promise<void> {
+  lastServerTrafficTs = Date.now();
   const gasUrl = resolveGasEndpoint();
   if (!gasUrl) {
     res.status(404).json({ success: false, message: 'Portal service endpoint not configured.' });
@@ -1654,14 +1743,82 @@ async function handleGasProxy(req: Request, res: Response): Promise<void> {
   const rawBody = typeof req.body === 'string' ? req.body : JSON.stringify(req.body || {});
   const cacheInfo = buildGasProxyCacheInfo(rawBody);
 
-  // Serve cached read immediately when fresh (public or strictly scoped to caller's session token hash)
+  const fetchUpstream = async (): Promise<{ status: number; text: string; isJson: boolean }> => {
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 40000);
+    try {
+      const upstream = await fetch(gasUrl, {
+        method: 'POST',
+        redirect: 'follow',
+        headers: {
+          'Content-Type': 'text/plain;charset=utf-8',
+          Accept: 'application/json, text/plain, */*',
+        },
+        body: rawBody,
+        signal: controller.signal,
+      });
+      const text = await upstream.text();
+      clearTimeout(timeout);
+      const trimmed = text.trim();
+      const isJson = trimmed.startsWith('{') || trimmed.startsWith('[');
+      return { status: upstream.status, text, isJson };
+    } catch (err) {
+      clearTimeout(timeout);
+      throw err;
+    }
+  };
+
+  const storeCacheResult = (key: string, ttlMs: number, swrMs: number, result: { status: number; text: string; isJson: boolean }): void => {
+    if (!result.isJson || result.status < 200 || result.status >= 300) return;
+    try {
+      const parsedRes = JSON.parse(result.text);
+      if (parsedRes && parsedRes.success === true && !parsedRes.sessionInvalid) {
+        GAS_PROXY_READ_CACHE.set(key, {
+          status: result.status,
+          text: result.text,
+          cachedAt: Date.now(),
+          ttlMs,
+          swrMs,
+        });
+        if (GAS_PROXY_READ_CACHE.size > GAS_PROXY_CACHE_MAX_ENTRIES) {
+          const oldestKey = GAS_PROXY_READ_CACHE.keys().next().value;
+          if (oldestKey) GAS_PROXY_READ_CACHE.delete(oldestKey);
+        }
+      }
+    } catch {
+      // Skip caching malformed JSON
+    }
+  };
+
+  // Serve cached read immediately when fresh OR stale-while-revalidate (with silent background refresh)
   if (cacheInfo.cacheKey) {
     const cached = GAS_PROXY_READ_CACHE.get(cacheInfo.cacheKey);
-    if (cached && (Date.now() - cached.cachedAt) < cached.ttlMs) {
-      sendJsonWithOptionalGzip(req, res, cached.status, cached.text);
-      return;
+    if (cached) {
+      const age = Date.now() - cached.cachedAt;
+      if (age < cached.ttlMs) {
+        sendJsonWithOptionalGzip(req, res, cached.status, cached.text);
+        return;
+      }
+      if (age < cached.swrMs) {
+        // Instant SWR response (< 5ms) + refresh quietly in background
+        sendJsonWithOptionalGzip(req, res, cached.status, cached.text);
+        if (!GAS_PROXY_INFLIGHT.has(cacheInfo.cacheKey)) {
+          const bgKey = cacheInfo.cacheKey;
+          const bgPromise = fetchUpstream()
+            .then((r) => {
+              storeCacheResult(bgKey, cacheInfo.ttlMs, cacheInfo.swrMs, r);
+              return r;
+            })
+            .finally(() => {
+              GAS_PROXY_INFLIGHT.delete(bgKey);
+            });
+          GAS_PROXY_INFLIGHT.set(bgKey, bgPromise);
+          bgPromise.catch(() => {});
+        }
+        return;
+      }
+      GAS_PROXY_READ_CACHE.delete(cacheInfo.cacheKey);
     }
-    if (cached) GAS_PROXY_READ_CACHE.delete(cacheInfo.cacheKey);
   }
 
   // Coalesce identical concurrent read requests so GAS only runs once
@@ -1689,31 +1846,6 @@ async function handleGasProxy(req: Request, res: Response): Promise<void> {
     }
   }
 
-  const fetchUpstream = async (): Promise<{ status: number; text: string; isJson: boolean }> => {
-    const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 40000);
-    try {
-      const upstream = await fetch(gasUrl, {
-        method: 'POST',
-        redirect: 'follow',
-        headers: {
-          'Content-Type': 'text/plain;charset=utf-8',
-          Accept: 'application/json, text/plain, */*',
-        },
-        body: rawBody,
-        signal: controller.signal,
-      });
-      const text = await upstream.text();
-      clearTimeout(timeout);
-      const trimmed = text.trim();
-      const isJson = trimmed.startsWith('{') || trimmed.startsWith('[');
-      return { status: upstream.status, text, isJson };
-    } catch (err) {
-      clearTimeout(timeout);
-      throw err;
-    }
-  };
-
   const upstreamPromise = fetchUpstream();
   if (cacheInfo.cacheKey) {
     GAS_PROXY_INFLIGHT.set(cacheInfo.cacheKey, upstreamPromise);
@@ -1732,27 +1864,10 @@ async function handleGasProxy(req: Request, res: Response): Promise<void> {
       return;
     }
 
-    // Any write or auth mutation clears server read cache so subsequent reads see fresh data
-    if (cacheInfo.isMutation) {
-      GAS_PROXY_READ_CACHE.clear();
-    } else if (cacheInfo.cacheKey && result.status >= 200 && result.status < 300) {
-      try {
-        const parsedRes = JSON.parse(result.text);
-        if (parsedRes && parsedRes.success === true && !parsedRes.sessionInvalid) {
-          GAS_PROXY_READ_CACHE.set(cacheInfo.cacheKey, {
-            status: result.status,
-            text: result.text,
-            cachedAt: Date.now(),
-            ttlMs: cacheInfo.ttlMs,
-          });
-          if (GAS_PROXY_READ_CACHE.size > GAS_PROXY_CACHE_MAX_ENTRIES) {
-            const oldestKey = GAS_PROXY_READ_CACHE.keys().next().value;
-            if (oldestKey) GAS_PROXY_READ_CACHE.delete(oldestKey);
-          }
-        }
-      } catch {
-        // Skip caching if body cannot be parsed cleanly
-      }
+    if (cacheInfo.mutationScope !== 'none') {
+      invalidateGasCacheForScope(cacheInfo.mutationScope, cacheInfo.tokHash);
+    } else if (cacheInfo.cacheKey) {
+      storeCacheResult(cacheInfo.cacheKey, cacheInfo.ttlMs, cacheInfo.swrMs, result);
     }
 
     sendJsonWithOptionalGzip(req, res, result.status, result.text);
@@ -1775,10 +1890,6 @@ async function startServer(): Promise<void> {
     res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
     res.setHeader('Permissions-Policy', 'geolocation=(), payment=(), usb=()');
     next();
-  });
-
-  app.get('/api/health', (_req: Request, res: Response) => {
-    res.json({ ok: true, status: 'ok' });
   });
 
   // Fast server-side Apps Script proxy & warm-up route (reuses server HTTP connections, caches safe reads & gzips JSON)
@@ -1824,7 +1935,8 @@ async function startServer(): Promise<void> {
                   status: upstream.status,
                   text,
                   cachedAt: Date.now(),
-                  ttlMs: GAS_PUBLIC_CACHE_TTL_MS.getPublicStats,
+                  ttlMs: GAS_PUBLIC_CACHE_TTL_MS.getPublicStats.ttlMs,
+                  swrMs: GAS_PUBLIC_CACHE_TTL_MS.getPublicStats.swrMs,
                 });
               }
             } catch {
@@ -1841,6 +1953,41 @@ async function startServer(): Promise<void> {
     }
     res.json({ ok: true, proxyReady: Boolean(gasUrl) });
   });
+
+  // Gentle background keep-warm while portal has active traffic (avoids 6-10s Apps Script cold starts)
+  const keepWarmTimer = setInterval(() => {
+    const now = Date.now();
+    if (now - lastServerTrafficTs > 20 * 60 * 1000) return;
+    if (now - lastGasWarmTs < 4 * 60 * 1000) return;
+    const gasUrl = resolveGasEndpoint();
+    if (!gasUrl) return;
+    lastGasWarmTs = now;
+    fetch(gasUrl, {
+      method: 'POST',
+      redirect: 'follow',
+      headers: { 'Content-Type': 'text/plain;charset=utf-8', Accept: 'application/json' },
+      body: JSON.stringify({ action: 'getPublicStats', payload: {} }),
+    })
+      .then(async (upstream) => {
+        const text = await upstream.text();
+        if (upstream.ok && text.trim().startsWith('{')) {
+          try {
+            const parsed = JSON.parse(text.trim());
+            if (parsed && parsed.success === true) {
+              GAS_PROXY_READ_CACHE.set('pub::getPublicStats::{}', {
+                status: upstream.status,
+                text,
+                cachedAt: Date.now(),
+                ttlMs: GAS_PUBLIC_CACHE_TTL_MS.getPublicStats.ttlMs,
+                swrMs: GAS_PUBLIC_CACHE_TTL_MS.getPublicStats.swrMs,
+              });
+            }
+          } catch {}
+        }
+      })
+      .catch(() => {});
+  }, 4 * 60 * 1000);
+  if (typeof keepWarmTimer.unref === 'function') keepWarmTimer.unref();
 
   // =========================================================================
   // LIVE TEST AUTO-REMINDER & WEEKLY ERROR-TREND API ROUTES (CRASH-SAFE)
@@ -2041,7 +2188,23 @@ async function startServer(): Promise<void> {
     return { valid: false, role: '' };
   };
 
-  app.get('/api/live-test-reminders', (_req: Request, res: Response) => {
+  app.get('/api/health', (_req: Request, res: Response) => {
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({ ok: true, service: 'rp-skill-portal', ts: new Date().toISOString(), uptimeSec: Math.round(process.uptime()) });
+  });
+
+  app.get('/api/live-test-reminders', async (req: Request, res: Response) => {
+    const authUserId = sanitizeShortText(req.header('x-rp-user-id') || (req.query?.authUserId as string) || '', 80);
+    const authSessionToken = sanitizeShortText(req.header('x-rp-session-token') || (req.query?.authSessionToken as string) || '', 180);
+    if (!authUserId || !authSessionToken || authUserId.toUpperCase() === 'GUEST') {
+      res.status(401).json({ success: false, message: 'Authentication required.' });
+      return;
+    }
+    const sessionCheck = await verifySessionWithGas(authUserId, authSessionToken);
+    if (!sessionCheck.valid) {
+      res.status(401).json({ success: false, message: 'Invalid or expired session.' });
+      return;
+    }
     const nowMs = Date.now();
     const maxAgeMs = 24 * 60 * 60 * 1000;
     const active: LiveTestReminderRecord[] = [];
@@ -2310,10 +2473,66 @@ async function startServer(): Promise<void> {
     app.use(vite.middlewares);
   } else {
     const distDir = path.resolve(__dirname, 'dist');
-    app.use(express.static(distDir, { index: false }));
-    app.get('*', (_req: Request, res: Response) => {
+    const STATIC_GZIP_CACHE = new Map<string, { gz: Buffer; contentType: string; isHashed: boolean }>();
+    const COMPRESSIBLE_EXT_MIME: Record<string, string> = {
+      '.js': 'application/javascript; charset=utf-8',
+      '.mjs': 'application/javascript; charset=utf-8',
+      '.css': 'text/css; charset=utf-8',
+      '.html': 'text/html; charset=utf-8',
+      '.json': 'application/json; charset=utf-8',
+      '.svg': 'image/svg+xml',
+    };
+    app.use((req: Request, res: Response, next) => {
+      if (req.method !== 'GET' && req.method !== 'HEAD') { next(); return; }
+      const acceptEnc = String(req.headers['accept-encoding'] || '').toLowerCase();
+      if (!acceptEnc.includes('gzip')) { next(); return; }
+      const cleanPath = req.path === '/' ? '/index.html' : req.path;
+      if (cleanPath.includes('\0')) { next(); return; }
+      const ext = path.extname(cleanPath).toLowerCase();
+      const mime = COMPRESSIBLE_EXT_MIME[ext];
+      if (!mime) { next(); return; }
+      const resolved = path.resolve(distDir, '.' + cleanPath);
+      if (!resolved.startsWith(distDir + path.sep)) { next(); return; }
+      let entry = STATIC_GZIP_CACHE.get(resolved);
+      if (!entry) {
+        if (!fs.existsSync(resolved) || !fs.statSync(resolved).isFile()) { next(); return; }
+        const raw = fs.readFileSync(resolved);
+        if (raw.byteLength < 1024) { next(); return; }
+        const gz = zlib.gzipSync(raw, { level: 6 });
+        const isHashed = cleanPath.startsWith('/assets/');
+        entry = { gz, contentType: mime, isHashed };
+        if (STATIC_GZIP_CACHE.size < 120) STATIC_GZIP_CACHE.set(resolved, entry);
+      }
+      res.setHeader('Content-Type', entry.contentType);
+      res.setHeader('Content-Encoding', 'gzip');
+      res.setHeader('Vary', 'Accept-Encoding');
+      res.setHeader('Cache-Control', entry.isHashed ? 'public, max-age=31536000, immutable' : 'no-cache');
+      res.setHeader('Content-Length', String(entry.gz.byteLength));
+      res.status(200).end(req.method === 'HEAD' ? undefined : entry.gz);
+    });
+    app.use(express.static(distDir, {
+      index: false,
+      setHeaders: (res, filePath) => {
+        if (filePath.includes(`${path.sep}assets${path.sep}`)) {
+          res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+        }
+      },
+    }));
+    let cachedIndexGz: Buffer | null = null;
+    app.get('*', (req: Request, res: Response) => {
       const indexPath = path.join(distDir, 'index.html');
       if (fs.existsSync(indexPath)) {
+        res.setHeader('Cache-Control', 'no-cache');
+        const acceptEnc = String(req.headers['accept-encoding'] || '').toLowerCase();
+        if (acceptEnc.includes('gzip')) {
+          if (!cachedIndexGz) cachedIndexGz = zlib.gzipSync(fs.readFileSync(indexPath), { level: 6 });
+          res.setHeader('Content-Type', 'text/html; charset=utf-8');
+          res.setHeader('Content-Encoding', 'gzip');
+          res.setHeader('Vary', 'Accept-Encoding');
+          res.setHeader('Content-Length', String(cachedIndexGz.byteLength));
+          res.status(200).end(cachedIndexGz);
+          return;
+        }
         res.sendFile(indexPath);
       } else {
         res.status(404).send('Build output not found.');

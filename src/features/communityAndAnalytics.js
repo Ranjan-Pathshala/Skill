@@ -439,9 +439,12 @@ window.saveAdminDailyReportPrefsLocal = function() {
             const emBadge = document.getElementById('admin-daily-email-badge');
             const tgOn = tgChk ? Boolean(tgChk.checked) : true;
             const emOn = emChk ? Boolean(emChk.checked) : true;
-            if (chEl) localStorage.setItem('rp_admin_daily_report_channel', String(chEl.value || 'both'));
-            if (tmEl && /^\d{2}:\d{2}$/.test(tmEl.value)) localStorage.setItem('rp_admin_daily_report_time', tmEl.value);
-            if (emTmEl && /^\d{2}:\d{2}$/.test(emTmEl.value)) localStorage.setItem('rp_admin_daily_report_email_time', emTmEl.value);
+            const chVal = chEl ? String(chEl.value || 'both') : (localStorage.getItem('rp_admin_daily_report_channel') || 'both');
+            const tgTimeVal = (tmEl && /^\d{2}:\d{2}$/.test(tmEl.value)) ? tmEl.value : (localStorage.getItem('rp_admin_daily_report_time') || '23:50');
+            const emTimeVal = (emTmEl && /^\d{2}:\d{2}$/.test(emTmEl.value)) ? emTmEl.value : (localStorage.getItem('rp_admin_daily_report_email_time') || '23:55');
+            if (chEl) localStorage.setItem('rp_admin_daily_report_channel', chVal);
+            if (tmEl && /^\d{2}:\d{2}$/.test(tmEl.value)) localStorage.setItem('rp_admin_daily_report_time', tgTimeVal);
+            if (emTmEl && /^\d{2}:\d{2}$/.test(emTmEl.value)) localStorage.setItem('rp_admin_daily_report_email_time', emTimeVal);
             localStorage.setItem('rp_admin_daily_report_tg_enabled', tgOn ? 'true' : 'false');
             localStorage.setItem('rp_admin_daily_report_email_enabled', emOn ? 'true' : 'false');
             if (tgBtn) tgBtn.textContent = tgOn ? 'Pause' : 'Restart';
@@ -453,6 +456,20 @@ window.saveAdminDailyReportPrefsLocal = function() {
             if (emBadge) {
               emBadge.textContent = emOn ? 'ON' : 'PAUSED';
               emBadge.style.color = emOn ? '#059669' : '#64748b';
+            }
+            // Debounced automatic persistence to Google Sheets so times & channels never live only in localStorage
+            if (typeof apiCall === 'function' && portalState.currentUser) {
+              clearTimeout(window._rpDailyPrefsSheetSyncTimer);
+              window._rpDailyPrefsSheetSyncTimer = setTimeout(() => {
+                apiCall('saveSettings', {
+                  DAILY_DIGEST_CHANNEL: chVal,
+                  DAILY_DIGEST_TIME: tgTimeVal,
+                  DAILY_DIGEST_TG_TIME: tgTimeVal,
+                  DAILY_DIGEST_EMAIL_TIME: emTimeVal,
+                  DAILY_DIGEST_TG_ENABLED: tgOn ? 'Yes' : 'No',
+                  DAILY_DIGEST_EMAIL_ENABLED: emOn ? 'Yes' : 'No'
+                }, true).catch(() => {});
+              }, 600);
             }
         } catch (e) {}
     };
@@ -3825,50 +3842,52 @@ function readGlobalDeviceLocksSafe() {
   }
 
 window.lockUserAcrossAllDevices = async function(targetUserId, lockMode = 'LOCK_ALL') {
-    if (!targetUserId) return;
+    const uid = String(targetUserId || '').trim();
+    if (!uid) return;
+    const isUnlock = String(lockMode || '').toUpperCase() === 'UNLOCK';
+    const res = await apiCall('lockUserDevices', {
+      targetUserId: uid,
+      lockMode: isUnlock ? 'UNLOCK' : 'LOCK_ALL',
+      lockAllDevices: !isUnlock,
+      forceLogoutAllDevices: !isUnlock
+    }, true);
+    if (!res || !res.success) {
+      showToast(res?.message || 'Unable to update device lock state.');
+      return;
+    }
     const locks = readGlobalDeviceLocksSafe();
-    if (lockMode === 'UNLOCK') {
-      delete locks[targetUserId];
-      showToast(`🔓 Unlocked cross-device access for User ID: ${targetUserId}`);
+    if (isUnlock) {
+      delete locks[uid];
     } else {
-      locks[targetUserId] = {
+      locks[uid] = {
         locked: true,
         mode: 'ALL_DEVICES',
         lockedAt: new Date().toISOString(),
         reason: '🔒 Security Lock: Your account has been locked across all devices by the Administrator.'
       };
-      showToast(`🔒 User ${targetUserId} is now locked across ALL devices and active sessions terminated!`);
     }
     try { localStorage.setItem('rp_global_device_locks_v1', JSON.stringify(locks)); } catch (_e) {}
-    await apiCall('lockUserDevices', {
-      userId: targetUserId,
-      lockMode: lockMode === 'UNLOCK' ? 'UNLOCK' : 'LOCK_ALL'
-    }, true);
+    if (portalState.adminData && Array.isArray(portalState.adminData.users)) {
+      const target = portalState.adminData.users.find(u => String(u.UserID || u.userId || '') === uid);
+      if (target) {
+        target.AllDevicesLocked = !isUnlock;
+        target.allDevicesLocked = !isUnlock;
+        if (!isUnlock) {
+          target.Status = 'locked';
+        } else if (String(target.Status || '').toLowerCase() === 'locked') {
+          target.Status = 'active';
+        }
+      }
+    }
+    showToast(res.message || (isUnlock
+      ? `🔓 Unlocked cross-device access for User ID: ${uid}`
+      : `🔒 User ${uid} is now locked across ALL devices and active sessions terminated!`));
     if (typeof renderAdminUsers === 'function') renderAdminUsers();
-    setTimeout(window.enhanceAdminUsersTableWithDeviceLocks, 60);
   };
 
 window.enhanceAdminUsersTableWithDeviceLocks = function() {
-    const tbody = document.getElementById('admin-users-tbody');
-    if (!tbody) return;
-    const locks = readGlobalDeviceLocksSafe();
-    Array.from(tbody.querySelectorAll('tr')).forEach(tr => {
-      if (tr.querySelector('.rp-cross-device-lock-btn')) return;
-      const firstCell = tr.querySelector('td');
-      if (!firstCell) return;
-      const rawFirstText = (firstCell.textContent || '').trim();
-      const idMatch = rawFirstText.match(/ID:\s*([A-Za-z0-9_-]+)/i) || (tr.innerHTML || '').match(/'(STU-[A-Za-z0-9_-]+|USR-[A-Za-z0-9_-]+|ADMIN-[A-Za-z0-9_-]+)'/);
-      const uid = idMatch ? idMatch[1] : (/^[A-Za-z0-9_-]{3,}$/.test(rawFirstText) ? rawFirstText : '');
-      const lastTd = tr.querySelector('td:last-child');
-      if (!uid || !lastTd) return;
-      const isLocked = Boolean(locks[uid] && locks[uid].locked);
-      const wrap = document.createElement('div');
-      wrap.style.cssText = 'margin-top:5px; display:flex; gap:4px; flex-wrap:wrap;';
-      wrap.innerHTML = isLocked
-        ? `<button type="button" class="btn btn-sm btn-success rp-cross-device-lock-btn" style="font-size:10px; padding:3px 8px; min-height:24px;" onclick="window.lockUserAcrossAllDevices('${uid}', 'UNLOCK')"><i class="fa-solid fa-unlock"></i> Unlock All Devices</button>`
-        : `<button type="button" class="btn btn-sm btn-danger rp-cross-device-lock-btn" style="font-size:10px; padding:3px 8px; min-height:24px; background:#be123c;" onclick="window.lockUserAcrossAllDevices('${uid}', 'LOCK_ALL')"><i class="fa-solid fa-lock"></i> Lock All Devices</button>`;
-      lastTd.appendChild(wrap);
-    });
+    // Device lock controls are now rendered directly inside renderAdminUsers() with authoritative server state & RBAC guards
+    return;
   };
 
 window.syncFooterActiveAndTotalUsers = function() {
@@ -4042,16 +4061,25 @@ function _parseTimerTextToSeconds(txt) {
 
 window.isAnyActiveExamRunning = function() {
     try {
+      if (!portalState.currentUser) return false;
+
+      const isElActuallyVisible = (el) => {
+        if (!el || !el.isConnected || el.classList.contains('hidden')) return false;
+        if (el.style.display === 'none') return false;
+        const cs = window.getComputedStyle(el);
+        return cs.display !== 'none' && cs.visibility !== 'hidden' && cs.opacity !== '0';
+      };
+
       const cbtScreen = document.getElementById('cbt-active-interface');
-      const cbtOpen = Boolean(window.isCbtExamActive && cbtScreen && cbtScreen.style.display !== 'none' && !cbtScreen.classList.contains('hidden'));
+      const cbtOpen = Boolean(window.isCbtExamActive && isElActuallyVisible(cbtScreen));
       if (cbtOpen) return true;
 
       const activeModalEl = document.getElementById('active-test-modal');
-      const modalOpen = Boolean(activeModalEl && activeModalEl.style.display !== 'none' && !activeModalEl.classList.contains('hidden'));
+      const modalOpen = Boolean(isElActuallyVisible(activeModalEl));
       if (modalOpen) return true;
 
       const learnPractice = document.getElementById('learning-studio-screen-practice');
-      if (learnPractice && learnPractice.style.display !== 'none' && (learnPractice.classList.contains('rp-practice-fs-on') || document.body.classList.contains('rp-learning-practice-active'))) {
+      if (isElActuallyVisible(learnPractice) && (learnPractice.classList.contains('rp-practice-fs-on') || document.body.classList.contains('rp-learning-practice-active'))) {
         return true;
       }
     } catch (_e) {}
@@ -4073,9 +4101,9 @@ window.pushActiveExamBackGuard = function() {
     window.pushActiveExamHistoryGuard(true);
   };
 
-window.promptSaveOrStayBeforeExamExit = function(onConfirmSaveAndExit, customSubtitle = '') {
+window.promptSaveOrStayBeforeExamExit = function(onConfirmSaveAndExit, customSubtitle = '', onExitWithoutSubmitting = null) {
     try {
-      captureActiveExamAutosave();
+      captureActiveExamAutosave(false);
       const existing = document.getElementById('rp-exam-exit-guard-modal');
       if (existing) existing.remove();
 
@@ -4087,28 +4115,33 @@ window.promptSaveOrStayBeforeExamExit = function(onConfirmSaveAndExit, customSub
       const typingInputEl = document.getElementById('test-user-input');
       const canSubmitDirectly = cbtOpen || Boolean(typingInputEl && !typingInputEl.disabled);
 
-      const subText = customSubtitle || 'Your progress has been auto-saved. You can stay in your test, save your draft to resume later, or submit now.';
+      const subText = customSubtitle || 'Choose how you want to proceed: stay in your exam, save & pause your progress (resumable on any device), exit without submitting, or submit now.';
       overlay.innerHTML = `
-        <div style="width:100%; max-width:450px; background:var(--surface,#fff); color:var(--text,#0f172a); border:1px solid var(--border,#e2e8f0); border-radius:20px; padding:24px; box-shadow:0 24px 56px rgba(15,23,42,0.38); position:relative; overflow:hidden;">
+        <div style="width:100%; max-width:460px; background:var(--surface,#fff); color:var(--text,#0f172a); border:1px solid var(--border,#e2e8f0); border-radius:20px; padding:24px; box-shadow:0 24px 56px rgba(15,23,42,0.38); position:relative; overflow:hidden;">
           <div style="position:absolute; top:0; left:0; right:0; height:4px; background:linear-gradient(90deg,#f59e0b,#ef4444,#4f46e5,#10b981);"></div>
           <div style="display:flex; align-items:center; gap:12px; margin-bottom:12px;">
             <div style="width:44px; height:44px; border-radius:14px; background:rgba(245,158,11,0.14); color:#d97706; display:flex; align-items:center; justify-content:center; font-size:20px; flex-shrink:0;">
               <i class="fa-solid fa-shield-halved"></i>
             </div>
             <div>
-              <h3 style="margin:0; font-size:17px; font-weight:900; color:var(--secondary);">Active Test Protection</h3>
-              <div style="font-size:12px; font-weight:700; color:var(--text-muted);">Back navigation paused so you don't lose your test</div>
+              <h3 style="margin:0; font-size:17px; font-weight:900; color:var(--secondary);">Active Exam Options</h3>
+              <div style="font-size:12px; font-weight:700; color:var(--text-muted);">Choose whether to continue, pause for later, exit, or submit</div>
             </div>
           </div>
-          <p style="margin:0 0 18px; font-size:13.5px; line-height:1.55; color:var(--text-muted);">${window.escapeHtml(subText)}</p>
-          <div style="display:flex; gap:9px; flex-wrap:wrap; justify-content:flex-end;">
-            <button type="button" id="rp-exit-guard-stay-btn" class="btn btn-primary" style="flex:1; min-width:135px; justify-content:center; font-weight:800;">
-              <i class="fa-solid fa-play"></i> Stay in Test
-            </button>
-            <button type="button" id="rp-exit-guard-save-btn" class="btn btn-secondary" style="flex:1; min-width:145px; justify-content:center; font-weight:800; border-color:#10b981; color:#059669;">
-              <i class="fa-solid fa-floppy-disk"></i> Save Draft &amp; Exit
-            </button>
+          <p style="margin:0 0 16px; font-size:13.5px; line-height:1.55; color:var(--text-muted);">${window.escapeHtml(subText)}</p>
+          <div style="display:flex; flex-direction:column; gap:9px;">
+            <div style="display:flex; gap:9px; flex-wrap:wrap;">
+              <button type="button" id="rp-exit-guard-stay-btn" class="btn btn-primary" style="flex:1; min-width:140px; justify-content:center; font-weight:800;">
+                <i class="fa-solid fa-play"></i> Stay in Test
+              </button>
+              <button type="button" id="rp-exit-guard-save-btn" class="btn btn-secondary" style="flex:1; min-width:155px; justify-content:center; font-weight:800; border-color:#10b981; color:#059669;">
+                <i class="fa-solid fa-cloud-arrow-up"></i> Pause &amp; Save Draft
+              </button>
+            </div>
             ${canSubmitDirectly ? `<button type="button" id="rp-exit-guard-submit-btn" class="btn btn-success" style="width:100%; justify-content:center; font-weight:800;"><i class="fa-solid fa-paper-plane"></i> Submit Test Now</button>` : ''}
+            <button type="button" id="rp-exit-guard-discard-btn" class="btn btn-secondary" style="width:100%; justify-content:center; font-weight:800; border-color:rgba(220,38,38,0.45); color:#dc2626; background:rgba(220,38,38,0.06);">
+              <i class="fa-solid fa-right-from-bracket"></i> Exit Without Submitting (Discard)
+            </button>
           </div>
         </div>
       `;
@@ -4121,6 +4154,7 @@ window.promptSaveOrStayBeforeExamExit = function(onConfirmSaveAndExit, customSub
       const stayBtn = document.getElementById('rp-exit-guard-stay-btn');
       const saveBtn = document.getElementById('rp-exit-guard-save-btn');
       const submitBtn = document.getElementById('rp-exit-guard-submit-btn');
+      const discardBtn = document.getElementById('rp-exit-guard-discard-btn');
       if (stayBtn) {
         stayBtn.onclick = () => {
           closeOverlay();
@@ -4129,7 +4163,7 @@ window.promptSaveOrStayBeforeExamExit = function(onConfirmSaveAndExit, customSub
       }
       if (saveBtn) {
         saveBtn.onclick = () => {
-          captureActiveExamAutosave();
+          captureActiveExamAutosave(true);
           closeOverlay();
           if (typeof onConfirmSaveAndExit === 'function') {
             onConfirmSaveAndExit();
@@ -4147,14 +4181,120 @@ window.promptSaveOrStayBeforeExamExit = function(onConfirmSaveAndExit, customSub
           }
         };
       }
+      if (discardBtn) {
+        discardBtn.onclick = () => {
+          closeOverlay();
+          if (typeof onExitWithoutSubmitting === 'function') {
+            onExitWithoutSubmitting();
+          } else if (window.isCbtExamActive && typeof window.exitCbtExam === 'function') {
+            if (typeof window.clearActiveCbtExamDraft === 'function') window.clearActiveCbtExamDraft();
+            window.exitCbtExam(false);
+            if (typeof showToast === 'function') showToast('Exited CBT Exam without submitting.');
+          } else if (typeof window.cancelStenoTest === 'function') {
+            if (typeof window.clearActiveTypingExamDraft === 'function') window.clearActiveTypingExamDraft();
+            window.cancelStenoTest(true);
+            if (typeof showToast === 'function') showToast('Exited exam without submitting.');
+          } else if (typeof onConfirmSaveAndExit === 'function') {
+            window.clearExamCrashRecoveryDraft('all');
+            onConfirmSaveAndExit();
+          }
+        };
+      }
     } catch (_e) {
       if (typeof onConfirmSaveAndExit === 'function') onConfirmSaveAndExit();
     }
   };
 
-export function captureActiveExamAutosave() {
+window.promptResumeOrStartFreshDraft = function(draftTitle, detailLine, onResume, onStartFresh) {
     try {
-      const uid = (window.currentUser && window.currentUser.userId) ? String(window.currentUser.userId) : '';
+      const existing = document.getElementById('rp-exam-resume-fresh-modal');
+      if (existing) existing.remove();
+
+      const overlay = document.createElement('div');
+      overlay.id = 'rp-exam-resume-fresh-modal';
+      overlay.style.cssText = 'position:fixed; inset:0; z-index:2147483602; background:rgba(15,23,42,0.72); backdrop-filter:blur(8px); display:flex; align-items:center; justify-content:center; padding:18px;';
+      overlay.innerHTML = `
+        <div style="width:100%; max-width:440px; background:var(--surface,#fff); color:var(--text,#0f172a); border:1px solid var(--border,#e2e8f0); border-radius:20px; padding:24px; box-shadow:0 24px 56px rgba(15,23,42,0.38); position:relative; overflow:hidden;">
+          <div style="position:absolute; top:0; left:0; right:0; height:4px; background:linear-gradient(90deg,#10b981,#4f46e5);"></div>
+          <div style="display:flex; align-items:center; gap:12px; margin-bottom:12px;">
+            <div style="width:44px; height:44px; border-radius:14px; background:rgba(16,185,129,0.14); color:#059669; display:flex; align-items:center; justify-content:center; font-size:20px; flex-shrink:0;">
+              <i class="fa-solid fa-clock-rotate-left"></i>
+            </div>
+            <div>
+              <h3 style="margin:0; font-size:17px; font-weight:900; color:var(--secondary);">Paused Exam Found</h3>
+              <div style="font-size:12px; font-weight:700; color:var(--text-muted);">${window.escapeHtml(draftTitle || 'Saved Progress')}</div>
+            </div>
+          </div>
+          <p style="margin:0 0 18px; font-size:13.5px; line-height:1.55; color:var(--text-muted);">${window.escapeHtml(detailLine || 'You have saved progress for this test (synced across your devices). Would you like to resume from where you left off or start a fresh attempt?')}</p>
+          <div style="display:flex; flex-direction:column; gap:9px;">
+            <button type="button" id="rp-resume-draft-btn" class="btn btn-success" style="width:100%; justify-content:center; font-weight:800;">
+              <i class="fa-solid fa-play"></i> Resume Where Left Off
+            </button>
+            <button type="button" id="rp-start-fresh-draft-btn" class="btn btn-secondary" style="width:100%; justify-content:center; font-weight:800; border-color:#4f46e5; color:#4f46e5;">
+              <i class="fa-solid fa-rotate-right"></i> Start Fresh (New Attempt)
+            </button>
+            <button type="button" id="rp-cancel-draft-prompt-btn" class="btn btn-secondary" style="width:100%; justify-content:center; font-weight:700; opacity:0.85;">
+              Cancel
+            </button>
+          </div>
+        </div>
+      `;
+      document.body.appendChild(overlay);
+      const closeOverlay = () => {
+        const el = document.getElementById('rp-exam-resume-fresh-modal');
+        if (el) el.remove();
+      };
+      document.getElementById('rp-resume-draft-btn').onclick = () => {
+        closeOverlay();
+        if (typeof onResume === 'function') onResume();
+      };
+      document.getElementById('rp-start-fresh-draft-btn').onclick = () => {
+        closeOverlay();
+        if (typeof onStartFresh === 'function') onStartFresh();
+      };
+      document.getElementById('rp-cancel-draft-prompt-btn').onclick = () => {
+        closeOverlay();
+      };
+    } catch (_e) {
+      if (typeof onStartFresh === 'function') onStartFresh();
+    }
+  };
+
+let _lastCloudExamDraftSyncMs = 0;
+
+function syncExamDraftToCloudNow(draftType, examKey, title, draftObj, forceNow = false) {
+    try {
+      if (typeof apiCall !== 'function' || !portalState.currentUser || !examKey) return;
+      const now = Date.now();
+      if (!forceNow && (now - _lastCloudExamDraftSyncMs) < 45000) return;
+      _lastCloudExamDraftSyncMs = now;
+      // Keep local cloudExamDrafts mirror fresh immediately
+      if (!Array.isArray(portalState.cloudExamDrafts)) portalState.cloudExamDrafts = [];
+      const cleanRecord = {
+        examKey: String(examKey),
+        draftType: String(draftType || 'typing'),
+        title: String(title || ''),
+        draftData: draftObj,
+        updatedAt: new Date(now).toISOString()
+      };
+      const idx = portalState.cloudExamDrafts.findIndex(d => String(d.examKey || d.ExamKey || '') === String(examKey));
+      if (idx >= 0) portalState.cloudExamDrafts[idx] = cleanRecord;
+      else portalState.cloudExamDrafts.unshift(cleanRecord);
+
+      apiCall('saveExamDraft', {
+        examKey: String(examKey),
+        draftType: String(draftType || 'typing'),
+        title: String(title || ''),
+        draftData: draftObj
+      }, true).catch(() => {});
+    } catch (_e) {}
+  }
+
+export function captureActiveExamAutosave(syncCloud = false) {
+    try {
+      const uid = (portalState.currentUser && portalState.currentUser.userId)
+        ? String(portalState.currentUser.userId)
+        : ((window.currentUser && window.currentUser.userId) ? String(window.currentUser.userId) : '');
       const typingInput = document.getElementById('test-user-input');
       const audioTransBox = document.getElementById('transcribe-input') || document.getElementById('audio-transcription-box');
       const activeModalEl = document.getElementById('active-test-modal');
@@ -4169,14 +4309,18 @@ export function captureActiveExamAutosave() {
         const isLearning = origin === 'learningtyping' || Boolean(portalState.pendingEphemeralLearningItem);
         const launchKind = isPitman ? 'pitman' : (isAudio ? 'audio' : (isLearning ? 'learning' : 'typing'));
         const matItem = portalState.pendingAudioDictationItem || portalState.pendingEphemeralLearningItem || null;
-
-        localStorage.setItem(AUTOSAVE_TYPING_KEY, JSON.stringify({
+        const matId = matItem ? String(matItem.ID || matItem.id || '') : '';
+        const titleStr = (document.getElementById('test-modal-title') && document.getElementById('test-modal-title').textContent) || window.currentActivePassageTitle || 'Typing / Steno Test';
+        const passageTitleStr = window.currentActivePassageTitle || (matItem && matItem.Title) || '';
+        const examKey = `typing:${matId || passageTitleStr || titleStr}`;
+        const draftObj = {
+          examKey,
           mode: 'typing_modal',
           launchKind,
           userId: uid,
-          materialId: matItem ? String(matItem.ID || matItem.id || '') : '',
-          title: (document.getElementById('test-modal-title') && document.getElementById('test-modal-title').textContent) || window.currentActivePassageTitle || 'Typing / Steno Test',
-          passageTitle: window.currentActivePassageTitle || (matItem && matItem.Title) || '',
+          materialId: matId,
+          title: titleStr,
+          passageTitle: passageTitleStr,
           ruleTitle: window.currentActiveExamRuleTitle || '',
           ruleKey: portalState.activeTestSubtabKey || '',
           rules: window.currentExamRules ? { ...window.currentExamRules } : null,
@@ -4189,14 +4333,20 @@ export function captureActiveExamAutosave() {
           backspaces: Number(portalState.testBackspaces || 0),
           originTab: window.lastOriginTabBeforeTest || portalState.activeTab || 'dashboard',
           updatedAt: Date.now()
-        }));
+        };
+        localStorage.setItem(AUTOSAVE_TYPING_KEY, JSON.stringify(draftObj));
+        syncExamDraftToCloudNow('typing', examKey, passageTitleStr || titleStr, draftObj, Boolean(syncCloud));
       } else if (audioTransBox && audioTransBox.offsetParent !== null && audioTransBox.value && audioTransBox.value.trim().length > 0) {
-        localStorage.setItem(AUTOSAVE_TYPING_KEY, JSON.stringify({
+        const matId = (portalState.pendingAudioDictationItem && (portalState.pendingAudioDictationItem.ID || portalState.pendingAudioDictationItem.id)) || '';
+        const titleStr = (window.activeAudioObj && window.activeAudioObj.Title) || window.currentActivePassageTitle || 'Audio Dictation Transcription';
+        const examKey = `typing:${matId || titleStr}`;
+        const draftObj = {
+          examKey,
           mode: 'audio_transcription',
           launchKind: 'audio',
           userId: uid,
-          materialId: (portalState.pendingAudioDictationItem && (portalState.pendingAudioDictationItem.ID || portalState.pendingAudioDictationItem.id)) || '',
-          title: (window.activeAudioObj && window.activeAudioObj.Title) || window.currentActivePassageTitle || 'Audio Dictation Transcription',
+          materialId: matId,
+          title: titleStr,
           passageTitle: window.currentActivePassageTitle || '',
           ruleKey: portalState.activeTestSubtabKey || '',
           rules: window.currentExamRules ? { ...window.currentExamRules } : null,
@@ -4206,7 +4356,9 @@ export function captureActiveExamAutosave() {
           timerText: timerStr,
           remainingSec,
           updatedAt: Date.now()
-        }));
+        };
+        localStorage.setItem(AUTOSAVE_TYPING_KEY, JSON.stringify(draftObj));
+        syncExamDraftToCloudNow('typing', examKey, titleStr, draftObj, Boolean(syncCloud));
       }
 
       const cbtSt = window.cbtState;
@@ -4217,24 +4369,124 @@ export function captureActiveExamAutosave() {
         const answeredCount = Object.keys(answers).filter((k) => answers[k] !== undefined && answers[k] !== null && answers[k] !== '').length;
         const cbtTimerEl = document.getElementById('cbt-timer-display') || document.getElementById('cbt-exam-timer');
         const cbtTimerSec = Number(cbtSt.timeLeftSec || 0) || _parseTimerTextToSeconds(cbtTimerEl ? cbtTimerEl.textContent : '');
-        localStorage.setItem(AUTOSAVE_CBT_KEY, JSON.stringify({
+        const testIdStr = String(cbtSt.activeTest.ID || cbtSt.activeTest.id || '');
+        const titleStr = cbtSt.activeTest.Title || cbtSt.activeTest.title || 'CBT Mock Exam';
+        const examKey = `cbt:${testIdStr || titleStr}`;
+        const draftObj = {
+          examKey,
           userId: uid,
-          testId: cbtSt.activeTest.ID || cbtSt.activeTest.id || '',
-          title: cbtSt.activeTest.Title || cbtSt.activeTest.title || 'CBT Mock Exam',
+          testId: testIdStr,
+          title: titleStr,
           answers: { ...answers },
           answeredCount: answeredCount,
           currentIdx: Number(cbtSt.currentIndex ?? cbtSt.currentIdx ?? 0),
           timeLeftSec: cbtTimerSec,
           updatedAt: Date.now()
-        }));
+        };
+        localStorage.setItem(AUTOSAVE_CBT_KEY, JSON.stringify(draftObj));
+        syncExamDraftToCloudNow('cbt', examKey, titleStr, draftObj, Boolean(syncCloud));
       }
     } catch (e) {}
   }
 
+window.captureActiveExamAutosave = captureActiveExamAutosave;
+
+window.hydrateCloudExamDraftsToLocal = function(drafts) {
+    try {
+      if (!Array.isArray(drafts) || !drafts.length) return;
+      const curUid = portalState.currentUser ? String(portalState.currentUser.userId || '') : '';
+      let mergedAny = false;
+      drafts.forEach((entry) => {
+        if (!entry || typeof entry !== 'object') return;
+        const dType = String(entry.draftType || entry.DraftType || '').toLowerCase();
+        const rawData = entry.draftData || entry.DraftData || entry.DraftJson || null;
+        let parsed = null;
+        if (rawData && typeof rawData === 'object') parsed = { ...rawData };
+        else if (typeof rawData === 'string' && rawData.trim().startsWith('{')) {
+          try { parsed = JSON.parse(rawData); } catch (_e) {}
+        }
+        if (!parsed) return;
+        if (curUid && parsed.userId && String(parsed.userId) !== curUid) return;
+        const cloudTs = Number(parsed.updatedAt || (entry.updatedAt ? new Date(entry.updatedAt).getTime() : 0) || Date.now());
+        if ((Date.now() - cloudTs) >= AUTOSAVE_MAX_AGE_MS) return;
+        parsed.updatedAt = cloudTs;
+        parsed.examKey = String(entry.examKey || entry.ExamKey || parsed.examKey || '');
+
+        const storageKey = dType === 'cbt' ? AUTOSAVE_CBT_KEY : AUTOSAVE_TYPING_KEY;
+        let localTs = 0;
+        try {
+          const locRaw = localStorage.getItem(storageKey);
+          if (locRaw) localTs = Number(JSON.parse(locRaw)?.updatedAt || 0);
+        } catch (_e) {}
+        if (cloudTs > localTs) {
+          localStorage.setItem(storageKey, JSON.stringify(parsed));
+          mergedAny = true;
+        }
+      });
+      if (mergedAny) {
+        setTimeout(() => {
+          if (typeof renderExamCrashRecoveryBannerIfPresent === 'function') renderExamCrashRecoveryBannerIfPresent();
+        }, 400);
+      }
+    } catch (_e) {}
+  };
+
+window.clearActiveTypingExamDraft = function(explicitExamKey = '') {
+    try {
+      let examKey = String(explicitExamKey || '').trim();
+      if (!examKey) {
+        try {
+          const raw = localStorage.getItem(AUTOSAVE_TYPING_KEY);
+          if (raw) examKey = String(JSON.parse(raw)?.examKey || '');
+        } catch (_e) {}
+      }
+      localStorage.removeItem(AUTOSAVE_TYPING_KEY);
+      if (Array.isArray(portalState.cloudExamDrafts)) {
+        portalState.cloudExamDrafts = portalState.cloudExamDrafts.filter(d => {
+          const dt = String(d.draftType || d.DraftType || '').toLowerCase();
+          const ek = String(d.examKey || d.ExamKey || '');
+          return !(dt === 'typing' && (!examKey || ek === examKey));
+        });
+      }
+      const banner = document.getElementById('rp-exam-crash-recovery-banner');
+      if (banner) banner.remove();
+      if (examKey && typeof apiCall === 'function' && portalState.currentUser) {
+        apiCall('clearExamDraft', { examKey }, true).catch(() => {});
+      }
+    } catch (_e) {}
+  };
+
+window.clearActiveCbtExamDraft = function(testIdOrKey = '') {
+    try {
+      let examKey = '';
+      const rawArg = String(testIdOrKey || '').trim();
+      if (rawArg) examKey = rawArg.startsWith('cbt:') ? rawArg : `cbt:${rawArg}`;
+      if (!examKey) {
+        try {
+          const raw = localStorage.getItem(AUTOSAVE_CBT_KEY);
+          if (raw) examKey = String(JSON.parse(raw)?.examKey || '');
+        } catch (_e) {}
+      }
+      localStorage.removeItem(AUTOSAVE_CBT_KEY);
+      if (Array.isArray(portalState.cloudExamDrafts)) {
+        portalState.cloudExamDrafts = portalState.cloudExamDrafts.filter(d => {
+          const dt = String(d.draftType || d.DraftType || '').toLowerCase();
+          const ek = String(d.examKey || d.ExamKey || '');
+          return !(dt === 'cbt' && (!examKey || ek === examKey));
+        });
+      }
+      const banner = document.getElementById('rp-exam-crash-recovery-banner');
+      if (banner) banner.remove();
+      if (examKey && typeof apiCall === 'function' && portalState.currentUser) {
+        apiCall('clearExamDraft', { examKey }, true).catch(() => {});
+      }
+    } catch (_e) {}
+  };
+
 window.clearExamCrashRecoveryDraft = function(kind = 'all') {
     try {
-      if (kind === 'all' || kind === 'typing') localStorage.removeItem(AUTOSAVE_TYPING_KEY);
-      if (kind === 'all' || kind === 'cbt') localStorage.removeItem(AUTOSAVE_CBT_KEY);
+      if (kind === 'all' || kind === 'typing') window.clearActiveTypingExamDraft();
+      if (kind === 'all' || kind === 'cbt') window.clearActiveCbtExamDraft();
       const banner = document.getElementById('rp-exam-crash-recovery-banner');
       if (banner) banner.remove();
     } catch (e) {}
@@ -4325,7 +4577,7 @@ window.restoreExamCrashRecoveryDraft = function(kind) {
         }
         if (typeof window.startTypingExam === 'function') {
           const resumeRules = draft.rules || { examDisplayName: draft.ruleTitle || 'Resumed Test', timeLimit: draft.remainingSec > 30 ? Math.ceil(draft.remainingSec / 60) : 10, backspaceMode: 'on' };
-          window.startTypingExam(fallbackItem, draft.ruleKey || '', resumeRules);
+          window.startTypingExam(fallbackItem, draft.ruleKey || '', resumeRules, true);
           setTimeout(applyDraftIntoActiveInput, 180);
           return;
         }
@@ -4354,7 +4606,7 @@ window.restoreExamCrashRecoveryDraft = function(kind) {
         // Directly re-open the CBT test bypassing instructions modal and restore answers + timer!
         if (draft.testId && typeof window.startCbtMockTest === 'function') {
           const overrideMins = draft.timeLeftSec > 30 ? Number((draft.timeLeftSec / 60).toFixed(2)) : null;
-          Promise.resolve(window.startCbtMockTest(draft.testId, overrideMins, true)).then(() => {
+          Promise.resolve(window.startCbtMockTest(draft.testId, overrideMins, true, true)).then(() => {
             setTimeout(applyCbtNow, 260);
           });
           return;
