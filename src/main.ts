@@ -11,7 +11,9 @@
  */
 
 import { initStorageAndThemeShim } from './core/storageShim.ts';
+import { installSafeStorageGlobals } from './core/storage.ts';
 initStorageAndThemeShim();
+installSafeStorageGlobals();
 
 import './styles/index.css';
 import { mountPortalShell } from './templates/mountShell.ts';

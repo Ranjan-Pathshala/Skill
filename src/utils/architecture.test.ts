@@ -169,7 +169,7 @@ test('Turn 2 invariants: Help Desk has no search input, Dark Mode button lives i
   assert.ok(!dashJs.includes("typingtest: 'view-typingtest'"), 'typingtest stream footer must never mount on top-level view-typingtest section');
   assert.ok(!dashJs.includes("learningtyping: 'view-learningtyping'"), 'learningtyping stream footer must never mount on top-level view-learningtyping section');
 
-  const backendCode = fs.readFileSync(path.join(ROOT, 'public/assets/aistudio/Code__15__00061d90.gs'), 'utf8');
+  const backendCode = fs.readFileSync(path.join(ROOT, 'backend/Code.gs'), 'utf8');
   assert.ok(!backendCode.includes('UserSettingsJSON'), 'Code__15__00061d90.gs must not reference nonexistent UserSettingsJSON column');
   assert.ok(backendCode.includes('readUserSettingsFromRow(usersList[ui], false)'), 'Code__15__00061d90.gs must use readUserSettingsFromRow in handleSendBatchDigestEmail');
   assert.ok(backendCode.includes('function appendMappedSheetRow('), 'Code__15__00061d90.gs must define appendMappedSheetRow helper');
@@ -235,7 +235,7 @@ test('Turn 3 invariants: single Submit/Pause/Exit controls, WPM surge pitch safe
     'weakVaultAndPlanner.js must auto-scrub stale server repeated mistakes when user vault and test history are empty',
   );
 
-  const backendCode = fs.readFileSync(path.join(ROOT, 'public/assets/aistudio/Code__15__00061d90.gs'), 'utf8');
+  const backendCode = fs.readFileSync(path.join(ROOT, 'backend/Code.gs'), 'utf8');
   assert.ok(
     backendCode.includes('schemaVersion: 2'),
     'Code__15__00061d90.gs must stamp v2 ownership metadata on saved personal weekly error trends',
@@ -276,7 +276,7 @@ test('Portal upgrades: F11 native fullscreen, CBT candidate card & palette submi
   const profileHtml = fs.readFileSync(path.join(ROOT, 'src/templates/views/profile.html'), 'utf8');
   assert.ok(profileHtml.includes('requestPortalDevicePermissions'), 'profile.html must provide browser & device permissions controls');
 
-  const backendCode = fs.readFileSync(path.join(ROOT, 'public/assets/aistudio/Code__15__00061d90.gs'), 'utf8');
+  const backendCode = fs.readFileSync(path.join(ROOT, 'backend/Code.gs'), 'utf8');
   assert.ok(
     backendCode.includes('parseModernTimeMs') &&
     backendCode.includes('RP_WEEKLY_ERR_V1::') &&

@@ -251,9 +251,26 @@ function dispatchPortalAction(action, payload) {
     payload = (payload && typeof payload === 'object' && !Array.isArray(payload)) ? payload : {};
     var response = {};
 
-    // Deduplicate non-read actions carrying a client _requestId (prevents duplicate emails/Telegrams/submissions on double-click or retry)
+    // Deduplicate non-read, non-auth actions carrying a client _requestId.
+    // NEVER deduplicate authentication/OTP actions and NEVER pre-cache { success: true } before handler execution!
+    var NO_DEDUP_ACTIONS = {
+      'login': true,
+      'signup': true,
+      'logout': true,
+      'verifyMfaOtp': true,
+      'verifyMobileOtp': true,
+      'verifyWhatsAppOtp': true,
+      'forgetPassword': true,
+      'updateProfile': true,
+      'sendMfaOtp': true,
+      'sendMobileVerificationOtp': true,
+      'sendWhatsAppOtp': true
+    };
     var reqDedupId = String((payload && payload._requestId) || '').trim();
-    var dedupCacheKey = (reqDedupId && WRITE_ACTIONS[action]) ? ('REQ_DEDUP_' + action + '_' + reqDedupId.slice(0, 64)) : '';
+    var dedupCacheKey = (reqDedupId && WRITE_ACTIONS[action] && !NO_DEDUP_ACTIONS[action])
+      ? ('REQ_DEDUP_' + action + '_' + reqDedupId.slice(0, 64))
+      : '';
+    var inProgCacheKey = dedupCacheKey ? ('REQ_INPROG_' + action + '_' + reqDedupId.slice(0, 64)) : '';
     if (dedupCacheKey) {
       try {
         var dedupCache = DbConnectionManager.getCache();
@@ -262,13 +279,16 @@ function dispatchPortalAction(action, payload) {
           if (prevCachedReply) {
             try {
               var parsedDup = JSON.parse(prevCachedReply);
-              parsedDup.deduplicated = true;
-              return parsedDup;
-            } catch (_dpErr) {
-              return { success: true, deduplicated: true, message: 'Duplicate request already processed.' };
-            }
+              if (parsedDup && parsedDup.success === true) {
+                parsedDup.deduplicated = true;
+                return parsedDup;
+              }
+            } catch (_dpErr) {}
           }
-          dedupCache.put(dedupCacheKey, JSON.stringify({ success: true, inProgress: true, deduplicated: true }), 90);
+          if (inProgCacheKey && dedupCache.get(inProgCacheKey) === '1') {
+            return { success: false, inProgress: true, deduplicated: true, message: 'Previous request is still processing. Please wait a moment.' };
+          }
+          if (inProgCacheKey) dedupCache.put(inProgCacheKey, '1', 35);
         }
       } catch (_dcErr) {}
     }
@@ -817,11 +837,29 @@ function dispatchPortalAction(action, payload) {
         response = { success: false, message: 'Invalid Server Action.' };
     }
 
+    if (dedupCacheKey && response && response.success === true) {
+      try {
+        var doneCache = DbConnectionManager.getCache();
+        if (doneCache) {
+          var serializedResp = JSON.stringify(response);
+          if (serializedResp && serializedResp.length < 85000) {
+            doneCache.put(dedupCacheKey, serializedResp, 90);
+          }
+        }
+      } catch (_saveDedupErr) {}
+    }
+
     return response;
 
   } catch (error) {
     return { success: false, message: 'Server Exception: ' + error.toString() };
   } finally {
+    if (inProgCacheKey) {
+      try {
+        var finCache = DbConnectionManager.getCache();
+        if (finCache) finCache.remove(inProgCacheKey);
+      } catch (_clrInProgErr) {}
+    }
     // Always flush pending writes and close pooled database/cache handles before releasing script lock
     try { DbConnectionManager.close(); } catch (closeErr) {}
     if (lock) {
@@ -1414,9 +1452,9 @@ function parseTelegramConfigSettings(settingsData) {
     batchChannels: batchChannels,
     enabled: hasScalar ? toBoolScalar(kv.TELEGRAM_ENABLED, hasTarget) : (rawCfg.enabled !== undefined ? Boolean(rawCfg.enabled) : hasTarget),
     autoSendEnabled: hasScalar ? toBoolScalar(kv.TELEGRAM_AUTO_SEND, true) : (rawCfg.autoSendEnabled !== undefined ? Boolean(rawCfg.autoSendEnabled) : true),
-    telegramAutoTime: cleanScalar(kv.TELEGRAM_AUTO_TIME) || String(rawCfg.telegramAutoTime || ''),
+    telegramAutoTime: extractHhMmFromSheetValue_(kv.TELEGRAM_AUTO_TIME) || extractHhMmFromSheetValue_(rawCfg.telegramAutoTime) || '',
     emailAutoSendEnabled: kv.hasOwnProperty('EMAIL_AUTO_SEND_ENABLED') ? toBoolScalar(kv.EMAIL_AUTO_SEND_ENABLED, true) : (rawCfg.emailAutoSendEnabled !== undefined ? Boolean(rawCfg.emailAutoSendEnabled) : true),
-    emailAutoTime: cleanScalar(kv.EMAIL_AUTO_TIME) || String(rawCfg.emailAutoTime || ''),
+    emailAutoTime: extractHhMmFromSheetValue_(kv.EMAIL_AUTO_TIME) || extractHhMmFromSheetValue_(rawCfg.emailAutoTime) || '',
     autoPingHomework: hasScalar ? toBoolScalar(kv.TELEGRAM_AUTO_PING_HOMEWORK, true) : (rawCfg.autoPingHomework !== undefined ? Boolean(rawCfg.autoPingHomework) : true),
     autoPingLiveTests: hasScalar ? toBoolScalar(kv.TELEGRAM_AUTO_PING_LIVETESTS, true) : (rawCfg.autoPingLiveTests !== undefined ? Boolean(rawCfg.autoPingLiveTests) : true),
     updatedAt: hasScalar ? cleanScalar(kv.TELEGRAM_UPDATED_AT) : String(rawCfg.updatedAt || '')
@@ -1899,6 +1937,144 @@ var SHEET_SCHEMAS = {
   'CBT_REVIEW_LOG': ['HistoryID', 'QuestionNo', 'Section', 'SubTopic', 'QuestionText', 'OptionA', 'OptionB', 'OptionC', 'OptionD', 'CorrectIndex', 'UserChoice', 'TimeSpentSec', 'ConfidenceTag', 'Explanation']
 };
 
+// Recover HH:mm cleanly even if Google Sheets previously coerced a cell into a 1899 Date/Time object or ISO timestamp
+function extractHhMmFromSheetValue_(rawVal, tzOverride) {
+  if (rawVal === undefined || rawVal === null || rawVal === '' || rawVal === '-') return '';
+  var tz = tzOverride || DbConnectionManager.getTimeZone();
+  if (rawVal instanceof Date && !isNaN(rawVal.getTime())) {
+    return Utilities.formatDate(rawVal, tz, 'HH:mm');
+  }
+  var s = String(rawVal).trim();
+  if (!s || s === '-') return '';
+  if (/^\d{1,2}:\d{2}(:\d{2})?$/.test(s)) {
+    var parts = s.split(':');
+    var hh = parseInt(parts[0], 10);
+    var mm = parseInt(parts[1], 10);
+    if (!isNaN(hh) && !isNaN(mm) && hh >= 0 && hh <= 23 && mm >= 0 && mm <= 59) {
+      return (hh < 10 ? '0' : '') + hh + ':' + (mm < 10 ? '0' : '') + mm;
+    }
+  }
+  // Recover ISO string (e.g. from CacheService JSON.stringify of a Sheets Date object like 1899-12-30T12:30:00.000Z) or Date.toString()
+  if (/^\d{4}-\d{2}-\d{2}T/.test(s) || /GMT|UTC|1899|1900/.test(s)) {
+    var parsedDt = new Date(s);
+    if (!isNaN(parsedDt.getTime())) {
+      return Utilities.formatDate(parsedDt, tz, 'HH:mm');
+    }
+  }
+  return '';
+}
+
+function extractDateTimeLocalFromSheetValue_(rawVal, tzOverride) {
+  if (rawVal === undefined || rawVal === null || rawVal === '' || rawVal === '-') return '';
+  var tz = tzOverride || DbConnectionManager.getTimeZone();
+  if (rawVal instanceof Date && !isNaN(rawVal.getTime())) {
+    return Utilities.formatDate(rawVal, tz, "yyyy-MM-dd'T'HH:mm");
+  }
+  var s = String(rawVal).trim();
+  if (!s || s === '-') return '';
+  if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(s)) return s;
+  if (/^\d{4}-\d{2}-\d{2}\s+\d{2}:\d{2}/.test(s)) return s.replace(/\s+/, 'T').slice(0, 16);
+  var parsedDt = new Date(s);
+  if (!isNaN(parsedDt.getTime())) {
+    return Utilities.formatDate(parsedDt, tz, "yyyy-MM-dd'T'HH:mm");
+  }
+  return '';
+}
+
+function parseAutoSendScheduleSettings_(settings) {
+  var tz = DbConnectionManager.getTimeZone();
+  var list = Array.isArray(settings) ? settings : [];
+  var autoWeeklyReportAll = true;
+  var autoWeeklyReportTime = '18:00';
+  var autoWeeklyReportTgEnabled = true;
+  var autoWeeklyReportTgTime = '18:15';
+  var dailyDigestTime = '23:50';
+  var dailyDigestEmailTime = '23:55';
+  var dailyDigestChannel = 'both';
+  var dailyDigestTgEnabled = null;
+  var dailyDigestEmailEnabled = null;
+  var liveRankTgEnabled = true;
+  var liveRankEmailEnabled = true;
+  var liveRankTgTime = '';
+  var liveRankEmailTime = '';
+  for (var swi = 0; swi < list.length; swi++) {
+    var swKey = String(list[swi].Key || '').toUpperCase().trim();
+    var rawVal = list[swi].Value;
+    var swVal = String(rawVal === undefined || rawVal === null ? '' : rawVal).trim();
+    var swLow = swVal.toLowerCase();
+    var isFalseSw = (swLow === 'false' || swLow === 'no' || swLow === '0');
+    if (swKey === 'AUTO_WEEKLY_REPORT_TO_ALL') {
+      autoWeeklyReportAll = !isFalseSw;
+    } else if (swKey === 'AUTO_WEEKLY_REPORT_TIME') {
+      var parsedWkEm = extractHhMmFromSheetValue_(rawVal, tz);
+      if (parsedWkEm) autoWeeklyReportTime = parsedWkEm;
+    } else if (swKey === 'AUTO_WEEKLY_REPORT_TELEGRAM') {
+      autoWeeklyReportTgEnabled = !isFalseSw;
+    } else if (swKey === 'AUTO_WEEKLY_REPORT_TG_TIME') {
+      var parsedWkTg = extractHhMmFromSheetValue_(rawVal, tz);
+      if (parsedWkTg) autoWeeklyReportTgTime = parsedWkTg;
+    } else if (swKey === 'DAILY_DIGEST_TIME' || swKey === 'DAILY_DIGEST_TG_TIME') {
+      var parsedDayTg = extractHhMmFromSheetValue_(rawVal, tz);
+      if (parsedDayTg) dailyDigestTime = parsedDayTg;
+    } else if (swKey === 'DAILY_DIGEST_EMAIL_TIME') {
+      var parsedDayEm = extractHhMmFromSheetValue_(rawVal, tz);
+      if (parsedDayEm) dailyDigestEmailTime = parsedDayEm;
+    } else if (swKey === 'DAILY_DIGEST_CHANNEL' && (swLow === 'both' || swLow === 'telegram' || swLow === 'email')) {
+      dailyDigestChannel = swLow;
+    } else if (swKey === 'DAILY_DIGEST_TG_ENABLED') {
+      dailyDigestTgEnabled = !isFalseSw;
+    } else if (swKey === 'DAILY_DIGEST_EMAIL_ENABLED') {
+      dailyDigestEmailEnabled = !isFalseSw;
+    } else if (swKey === 'AUTO_SEND_LIVETEST_RANK_TELEGRAM') {
+      liveRankTgEnabled = !isFalseSw;
+    } else if (swKey === 'AUTO_SEND_LIVETEST_RANK_EMAIL') {
+      liveRankEmailEnabled = !isFalseSw;
+    } else if (swKey === 'LIVETEST_RANK_TELEGRAM_TIME') {
+      var parsedLrTg = extractHhMmFromSheetValue_(rawVal, tz);
+      if (parsedLrTg) liveRankTgTime = parsedLrTg;
+    } else if (swKey === 'LIVETEST_RANK_EMAIL_TIME') {
+      var parsedLrEm = extractHhMmFromSheetValue_(rawVal, tz);
+      if (parsedLrEm) liveRankEmailTime = parsedLrEm;
+    }
+  }
+  if (dailyDigestTgEnabled === null) dailyDigestTgEnabled = (dailyDigestChannel !== 'email');
+  if (dailyDigestEmailEnabled === null) dailyDigestEmailEnabled = (dailyDigestChannel !== 'telegram');
+  return {
+    autoWeeklyReportAll: autoWeeklyReportAll,
+    autoWeeklyReportTime: autoWeeklyReportTime,
+    autoWeeklyReportTgEnabled: autoWeeklyReportTgEnabled,
+    autoWeeklyReportTgTime: autoWeeklyReportTgTime,
+    dailyDigestTime: dailyDigestTime,
+    dailyDigestEmailTime: dailyDigestEmailTime,
+    dailyDigestChannel: dailyDigestChannel,
+    dailyDigestTgEnabled: dailyDigestTgEnabled,
+    dailyDigestEmailEnabled: dailyDigestEmailEnabled,
+    liveRankTgEnabled: liveRankTgEnabled,
+    liveRankEmailEnabled: liveRankEmailEnabled,
+    liveRankTgTime: liveRankTgTime,
+    liveRankEmailTime: liveRankEmailTime,
+    weeklyAutoConfig: {
+      emailEnabled: autoWeeklyReportAll,
+      emailTime: autoWeeklyReportTime,
+      telegramEnabled: autoWeeklyReportTgEnabled,
+      telegramTime: autoWeeklyReportTgTime
+    },
+    dailyAutoConfig: {
+      telegramEnabled: dailyDigestTgEnabled,
+      telegramTime: dailyDigestTime,
+      emailEnabled: dailyDigestEmailEnabled,
+      emailTime: dailyDigestEmailTime,
+      channel: dailyDigestChannel
+    },
+    liveRankAutoConfig: {
+      telegramEnabled: liveRankTgEnabled,
+      telegramTime: liveRankTgTime,
+      emailEnabled: liveRankEmailEnabled,
+      emailTime: liveRankEmailTime
+    }
+  };
+}
+
 // Clean 1-Value-Per-Cell Tabular Storage Helpers (Zero JSON in cells except EVALUATION_RULES)
 function upsertSettingScalar(keyName, scalarValue) {
   var sheet = getOrCreateSheet('SETTINGS');
@@ -1916,13 +2092,18 @@ function upsertSettingScalar(keyName, scalarValue) {
     }
   }
   if (matchingRows.length > 0) {
-    sheet.getRange(matchingRows[0], 2).setValue(cleanVal);
+    var valRange = sheet.getRange(matchingRows[0], 2);
+    try { valRange.setNumberFormat('@'); } catch (_nfErr) {}
+    valRange.setValue(cleanVal);
     // Clean any duplicate key rows bottom-up so SETTINGS stays 100% deduplicated
     for (var d = matchingRows.length - 1; d >= 1; d--) {
       sheet.deleteRow(matchingRows[d]);
     }
   } else {
-    sheet.appendRow([upperKey, cleanVal]);
+    var nextRow = sheet.getLastRow() + 1;
+    var rowRange = sheet.getRange(nextRow, 1, 1, 2);
+    try { sheet.getRange(nextRow, 2).setNumberFormat('@'); } catch (_nfErr2) {}
+    rowRange.setValues([[upperKey, cleanVal]]);
   }
   DbConnectionManager.markDirty('SETTINGS');
   invalidateSheetCache('SETTINGS');
@@ -1953,13 +2134,16 @@ function upsertSettingsScalarMap(kvMap) {
     else if (typeof val === 'boolean') val = val ? 'Yes' : 'No';
     else val = safeSheetCellValue(String(val), 48000);
     if (rowLookup[uk]) {
-      sheet.getRange(rowLookup[uk], 2).setValue(val);
+      var cellRng = sheet.getRange(rowLookup[uk], 2);
+      try { cellRng.setNumberFormat('@'); } catch (_nfErr3) {}
+      cellRng.setValue(val);
     } else {
       toAppend.push([uk, val]);
     }
   }
   if (toAppend.length > 0) {
     var startRow = sheet.getLastRow() + 1;
+    try { sheet.getRange(startRow, 2, toAppend.length, 1).setNumberFormat('@'); } catch (_nfErr4) {}
     sheet.getRange(startRow, 1, toAppend.length, 2).setValues(toAppend);
   }
   for (var dr = dupRowsToDelete.length - 1; dr >= 0; dr--) {
@@ -2071,7 +2255,7 @@ function replaceUserScopedRows(sheetName, userId, rowObjects) {
   invalidateSheetCache(sheetName);
 }
 
-// Canonical Batch Helper: Always retains RP-Trail while keeping custom assigned batch(es) FIRST
+// Canonical Batch Helper: Always retains RP-Trail while keeping custom assigned batch(es) FIRST & strictly deduplicated
 function normalizeUserBatchesWithFreeTier(rawVal) {
   var items = [];
   if (Array.isArray(rawVal)) {
@@ -2079,13 +2263,22 @@ function normalizeUserBatchesWithFreeTier(rawVal) {
   } else {
     var s = String(rawVal || '').trim();
     if (s && s !== '-') {
-      items = s.split(',');
+      if (s.charAt(0) === '[') {
+        try {
+          var parsedArr = JSON.parse(s);
+          if (Array.isArray(parsedArr)) items = parsedArr;
+        } catch (_parseBatchErr) {
+          items = s.split(/[,;|]+/);
+        }
+      } else {
+        items = s.split(/[,;|]+/);
+      }
     }
   }
   var custom = [];
   var seen = {};
   for (var i = 0; i < items.length; i++) {
-    var b = String(items[i] || '').trim();
+    var b = String(items[i] || '').replace(/^[\[\]"'\s]+|[\[\]"'\s]+$/g, '').replace(/\s+/g, ' ').trim();
     if (!b || b === '-') continue;
     var low = b.toLowerCase();
     if (low === 'general batch' || low === 'free tier' || low === 'rp-trail') continue;
@@ -2101,11 +2294,26 @@ function normalizeUserBatchesWithFreeTier(rawVal) {
 function ensureSheetHeadersCached(sheet, sheetName) {
   var expectedHeaders = SHEET_SCHEMAS[sheetName] || null;
   if (!sheet || !expectedHeaders || !expectedHeaders.length) return [];
+  var hdrCache = null;
+  var hdrCacheKey = 'SHEET_HDRS_V1_' + String(sheetName || '');
+  try {
+    hdrCache = DbConnectionManager.getCache();
+    if (hdrCache) {
+      var cachedHdrRaw = hdrCache.get(hdrCacheKey);
+      if (cachedHdrRaw) {
+        var parsedHdrs = JSON.parse(cachedHdrRaw);
+        if (Array.isArray(parsedHdrs) && parsedHdrs.length >= expectedHeaders.length) {
+          return parsedHdrs;
+        }
+      }
+    }
+  } catch (_hcErr) {}
   var lastCol = sheet.getLastColumn();
   if (lastCol === 0) {
     sheet.appendRow(expectedHeaders);
     enforceCleanSheetCellFormatting_(sheet.getRange(1, 1, 1, expectedHeaders.length));
     DbConnectionManager.markDirty(sheetName);
+    if (hdrCache) { try { hdrCache.put(hdrCacheKey, JSON.stringify(expectedHeaders), 1800); } catch (_hcPut0) {} }
     return expectedHeaders.slice();
   }
   var existingHeadersRaw = sheet.getRange(1, 1, 1, lastCol).getValues()[0];
@@ -2130,6 +2338,9 @@ function ensureSheetHeadersCached(sheet, sheetName) {
     newHdrRange.setValues([missing]);
     existingHeaders = existingHeaders.concat(missing);
     DbConnectionManager.markDirty(sheetName);
+  }
+  if (hdrCache && existingHeaders.length >= expectedHeaders.length) {
+    try { hdrCache.put(hdrCacheKey, JSON.stringify(existingHeaders), 1800); } catch (_hcPut1) {}
   }
   return existingHeaders;
 }
@@ -3170,6 +3381,11 @@ var CACHEABLE_SHEETS = {
   'SHORTHAND_ANNOTATIONS': true,
   'MATERIAL_AUDIO_TRACKS': true,
   'MATERIALS': true,
+  'CBT_QUESTIONS': true,
+  'TEST_HISTORY': true,
+  'EXAM_DRAFTS': true,
+  'DAILY_GOALS': true,
+  'FEEDBACK': true,
   'SUBTABS': true,
   'ANNOUNCEMENTS': true,
   'HOMEWORK': true,
@@ -3178,7 +3394,7 @@ var CACHEABLE_SHEETS = {
   'FEE_LEDGER': true
 };
 
-// Multi-chunk CacheService helpers so sheets larger than 95KB are cached reliably (up to ~450KB)
+// Multi-chunk CacheService helpers so sheets larger than 95KB are cached reliably (up to ~680KB)
 function cachePutChunked(cache, baseKey, strVal, ttlSec) {
   if (!cache || !strVal) return;
   try {
@@ -3189,7 +3405,7 @@ function cachePutChunked(cache, baseKey, strVal, ttlSec) {
       return;
     }
     var count = Math.ceil(strVal.length / chunkSize);
-    if (count > 5) return; // Skip caching only if truly massive (>425KB)
+    if (count > 8) return; // Skip caching only if truly massive (>680KB)
     var batchMap = {};
     batchMap[baseKey + '_CNT'] = String(count);
     for (var i = 0; i < count; i++) {
@@ -3205,7 +3421,7 @@ function cacheGetChunked(cache, baseKey) {
     var cntRaw = cache.get(baseKey + '_CNT');
     if (!cntRaw) return null;
     var count = parseInt(cntRaw, 10) || 0;
-    if (count <= 0 || count > 5) return null;
+    if (count <= 0 || count > 8) return null;
     if (count === 1) return cache.get(baseKey + '_0');
     var keys = [];
     for (var i = 0; i < count; i++) keys.push(baseKey + '_' + i);
@@ -3224,7 +3440,11 @@ function cacheGetChunked(cache, baseKey) {
 function cacheRemoveChunked(cache, baseKey) {
   if (!cache) return;
   try {
-    cache.removeAll([baseKey, baseKey + '_CNT', baseKey + '_0', baseKey + '_1', baseKey + '_2', baseKey + '_3', baseKey + '_4']);
+    cache.removeAll([
+      baseKey, baseKey + '_CNT',
+      baseKey + '_0', baseKey + '_1', baseKey + '_2', baseKey + '_3',
+      baseKey + '_4', baseKey + '_5', baseKey + '_6', baseKey + '_7'
+    ]);
   } catch (e) {}
 }
 
@@ -4279,10 +4499,14 @@ function handleLogout(payload) {
   }
   if (cache) {
     try {
-      cache.remove('ACTIVE_SESS_' + userId);
-      cache.remove('MFA_OTP_' + userId);
-      cache.remove('PROFILE_OTP_' + userId);
-      cache.remove('FORGET_OTP_' + userId);
+      cache.removeAll([
+        'ACTIVE_SESS_' + userId,
+        'ACTIVE_DEV_' + userId,
+        'SESS_META_' + userId,
+        'MFA_OTP_' + userId,
+        'PROFILE_OTP_' + userId,
+        'FORGET_OTP_' + userId
+      ]);
     } catch (e2) {}
   }
   if (targetIdx !== -1 && userSheet) {
@@ -4326,7 +4550,7 @@ function handleLogin(payload, isInternalTrustedCall) {
   }
 
   var users = getSheetData('USERS');
-  var userSheet = getOrCreateSheet('USERS');
+  var userSheet = null;
   var matchedUserForAlert = null;
   
   var normalizedIdentifierMobile = identifier.replace(/\D/g, '').slice(-10);
@@ -4375,6 +4599,7 @@ function handleLogin(payload, isInternalTrustedCall) {
         cache.remove(rateKey);
       }
 
+      userSheet = getOrCreateSheet('USERS', true);
       var rowIndex = i + 2;
       var extraLoginCols = {};
       var needsFullRowSync = false;
@@ -4389,12 +4614,6 @@ function handleLogin(payload, isInternalTrustedCall) {
       var prevToken = String(user.SessionToken || '-');
       var sessionToken = 'SESS-' + computeSha256Hex(Utilities.getUuid() + ':' + user.UserID + ':' + Date.now()).substring(0, 36);
       extraLoginCols['SessionToken'] = sessionToken;
-      if (cache) {
-        cache.put('ACTIVE_SESS_' + user.UserID, sessionToken, 21600);
-        if (incomingDeviceId) {
-          cache.put('ACTIVE_DEV_' + user.UserID, incomingDeviceId, 21600);
-        }
-      }
 
       var roleVal = String(user.Role || 'user').toLowerCase().trim();
       if (isPrimarySuperadminEmail(userEmail) && roleVal !== 'superadmin') {
@@ -4437,30 +4656,49 @@ function handleLogin(payload, isInternalTrustedCall) {
       var otpMailSent = false;
       var loginCache = DbConnectionManager.getCache();
       if (loginCache) {
-        loginCache.remove('BLOCKED_USER_' + user.UserID);
-        loginCache.remove('LOCKED_USER_' + user.UserID);
+        try {
+          loginCache.removeAll(['BLOCKED_USER_' + user.UserID, 'LOCKED_USER_' + user.UserID]);
+          var sessPutBatch = {};
+          sessPutBatch['ACTIVE_SESS_' + user.UserID] = sessionToken;
+          if (incomingDeviceId) sessPutBatch['ACTIVE_DEV_' + user.UserID] = incomingDeviceId;
+          sessPutBatch['SESS_META_' + user.UserID] = JSON.stringify({
+            token: sessionToken,
+            deviceId: incomingDeviceId || userPrefs.activeDeviceId || 'WEB-PRIMARY',
+            role: roleVal,
+            status: userStatusClean,
+            batch: effectiveBatch,
+            validUntil: String(userPrefs.enrollmentValidUntil || (user.BatchValidUntil && user.BatchValidUntil !== '-' ? user.BatchValidUntil : '') || '').trim(),
+            autoSwitchedToFreeTier: Boolean(userPrefs.autoSwitchedToFreeTier),
+            previousBatch: userPrefs.previousBatch || '',
+            allDevicesLocked: false,
+            deviceBindingStrict: Boolean(userPrefs.deviceBindingStrict)
+          });
+          loginCache.putAll(sessPutBatch, 600);
+          loginCache.put('ACTIVE_SESS_' + user.UserID, sessionToken, 21600);
+          if (incomingDeviceId) loginCache.put('ACTIVE_DEV_' + user.UserID, incomingDeviceId, 21600);
+        } catch (_sessCacheErr) {}
       }
       // Fast session persistence: single-cell write for SessionToken unless full row sync is needed
       var loginWriteLock = LockService.getScriptLock();
       var hasLoginWriteLock = false;
       try {
-        hasLoginWriteLock = loginWriteLock.tryLock(2500);
+        hasLoginWriteLock = loginWriteLock.tryLock(1200);
       } catch (_lockErr) {}
       try {
         if (needsFullRowSync) {
           syncUserReadableColumns(userSheet, rowIndex, user, userPrefs, true, extraLoginCols);
+          invalidateSheetCache('USERS');
         } else {
           var fastHeaders = ensureSheetHeadersCached(userSheet, 'USERS');
           var fastSessCol = fastHeaders.indexOf('SessionToken') + 1 || 8;
           userSheet.getRange(rowIndex, fastSessCol).setValue(sessionToken);
+          // Skip wiping USERS cache on token-only login because ACTIVE_SESS_ and SESS_META_ in RAM are already authoritative
         }
-        invalidateSheetCache('USERS');
       } catch (prefSaveErr) {
         try {
           var fallbackHeaders = ensureSheetHeadersCached(userSheet, 'USERS');
           var fallbackSessCol = fallbackHeaders.indexOf('SessionToken') + 1 || 8;
           userSheet.getRange(rowIndex, fallbackSessCol).setValue(sessionToken);
-          invalidateSheetCache('USERS');
         } catch (_sfErr) {}
       } finally {
         if (hasLoginWriteLock) {
@@ -4512,7 +4750,8 @@ function handleLogin(payload, isInternalTrustedCall) {
 
       userPrefs.emailVerified = isEmailVerified;
       userPrefs.mobileVerified = isMobileVerified;
-      var resolvedLoginGoal = resolveUserDailyGoalTarget_(user.UserID, user, userPrefs);
+      var fastGoalFromRow = parseInt(user.DailyGoalTarget || userPrefs.dailyGoalTarget || 0, 10);
+      var resolvedLoginGoal = (!isNaN(fastGoalFromRow) && fastGoalFromRow >= 50) ? fastGoalFromRow : 1000;
       if (resolvedLoginGoal >= 50) {
         userPrefs.dailyGoalTarget = resolvedLoginGoal;
       }
@@ -4642,26 +4881,76 @@ function handleVerifySessionToken(payload) {
     return { success: true, valid: true };
   }
   var cache = DbConnectionManager.getCache();
-  if (cache && cache.get('BLOCKED_USER_' + userId) === 'true') {
-    return {
-      success: true,
-      valid: false,
-      sessionInvalid: true,
-      blocked: true,
-      reason: 'ACCOUNT_BLOCKED',
-      message: '🚫 Your account has been blocked by the Administrator. You have been logged out across all devices immediately.'
-    };
+  if (cache) {
+    try {
+      var fastKeys = ['BLOCKED_USER_' + userId, 'LOCKED_USER_' + userId, 'SESS_META_' + userId, 'ACTIVE_SESS_' + userId, 'ACTIVE_DEV_' + userId];
+      var fastMap = cache.getAll(fastKeys);
+      if (fastMap['BLOCKED_USER_' + userId] === 'true') {
+        return {
+          success: true,
+          valid: false,
+          sessionInvalid: true,
+          blocked: true,
+          reason: 'ACCOUNT_BLOCKED',
+          message: '🚫 Your account has been blocked by the Administrator. You have been logged out across all devices immediately.'
+        };
+      }
+      if (fastMap['LOCKED_USER_' + userId] === 'true') {
+        return {
+          success: true,
+          valid: false,
+          sessionInvalid: true,
+          lockedAcrossDevices: true,
+          reason: 'ACCOUNT_LOCKED_ALL_DEVICES',
+          message: '🔒 Security Lock: Your account has been locked across all devices by the Administrator.'
+        };
+      }
+      var metaRaw = fastMap['SESS_META_' + userId];
+      var activeSessRam = String(fastMap['ACTIVE_SESS_' + userId] || '').trim();
+      var activeDevRam = String(fastMap['ACTIVE_DEV_' + userId] || '').trim();
+      if (metaRaw && token) {
+        var meta = JSON.parse(metaRaw);
+        var expectedTok = activeSessRam || String((meta && meta.token) || '').trim();
+        var expectedDev = activeDevRam || String((meta && meta.deviceId) || '').trim();
+        if (meta && meta.status === 'active' && !meta.allDevicesLocked && expectedTok && expectedTok === token) {
+          var devMismatch = Boolean(deviceId && expectedDev && expectedDev !== 'WEB-PRIMARY' && expectedDev !== deviceId);
+          if (devMismatch) {
+            return {
+              success: true,
+              valid: false,
+              sessionInvalid: true,
+              differentDevice: true,
+              reason: 'DIFFERENT_DEVICE_ID',
+              message: '⚠️ Cross-Device Lock Enforced: Your account is currently active on another device (' + expectedDev + ').'
+            };
+          }
+          // Check validity expiry locally without touching Sheets
+          var metaValidUntil = String(meta.validUntil || '').trim();
+          var metaExpired = false;
+          if (metaValidUntil && metaValidUntil !== '-' && meta.role !== 'admin' && meta.role !== 'superadmin') {
+            var expDate = new Date(metaValidUntil.length === 10 ? (metaValidUntil + 'T23:59:59') : metaValidUntil);
+            if (!isNaN(expDate.getTime()) && Date.now() > expDate.getTime()) metaExpired = true;
+          }
+          if (!metaExpired) {
+            return {
+              success: true,
+              valid: true,
+              status: 'active',
+              userRole: String(meta.role || 'user'),
+              batch: String(meta.batch || 'RP-Trail'),
+              enrollmentValidUntil: metaValidUntil,
+              autoSwitchedToFreeTier: Boolean(meta.autoSwitchedToFreeTier),
+              previousBatch: String(meta.previousBatch || ''),
+              activeDeviceId: expectedDev || deviceId || 'WEB',
+              allDevicesLocked: false,
+              deviceBindingStrict: Boolean(meta.deviceBindingStrict)
+            };
+          }
+        }
+      }
+    } catch (_fastSessErr) {}
   }
-  if (cache && cache.get('LOCKED_USER_' + userId) === 'true') {
-    return {
-      success: true,
-      valid: false,
-      sessionInvalid: true,
-      lockedAcrossDevices: true,
-      reason: 'ACCOUNT_LOCKED_ALL_DEVICES',
-      message: '🔒 Security Lock: Your account has been locked across all devices by the Administrator.'
-    };
-  }
+
   var users = getSheetData('USERS');
   for (var i = 0; i < users.length; i++) {
     if (String(users[i].UserID) === userId) {
@@ -4670,7 +4959,7 @@ function handleVerifySessionToken(payload) {
       if (statusVal === 'blocked') {
         if (cache) {
           cache.put('BLOCKED_USER_' + userId, 'true', 21600);
-          cache.remove('ACTIVE_SESS_' + userId);
+          cache.removeAll(['ACTIVE_SESS_' + userId, 'SESS_META_' + userId]);
         }
         return {
           success: true,
@@ -4684,7 +4973,7 @@ function handleVerifySessionToken(payload) {
       if (statusVal === 'locked' || (uPrefs && uPrefs.allDevicesLocked === true)) {
         if (cache) {
           cache.put('LOCKED_USER_' + userId, 'true', 21600);
-          cache.remove('ACTIVE_SESS_' + userId);
+          cache.removeAll(['ACTIVE_SESS_' + userId, 'SESS_META_' + userId]);
         }
         return {
           success: true,
@@ -4744,17 +5033,36 @@ function handleVerifySessionToken(payload) {
       var verifiedUserRole = isPrimarySuperadminEmail(users[i].Email)
         ? 'superadmin'
         : String(users[i].Role || 'user').toLowerCase().trim();
-      var sessUserSheet = getOrCreateSheet('USERS');
-      var sessValidityRes = enforceBatchValidityAutoFreeTierForRow(users[i], i + 2, sessUserSheet, uPrefs);
+      var rawValUntilSess = String(uPrefs.enrollmentValidUntil || (users[i].BatchValidUntil && users[i].BatchValidUntil !== '-' ? users[i].BatchValidUntil : '') || '').trim();
+      var sessBatchResolved = users[i].Batch;
+      if (rawValUntilSess && rawValUntilSess !== '-' && verifiedUserRole !== 'admin' && verifiedUserRole !== 'superadmin') {
+        var sessUserSheet = getOrCreateSheet('USERS', true);
+        var sessValidityRes = enforceBatchValidityAutoFreeTierForRow(users[i], i + 2, sessUserSheet, uPrefs);
+        sessBatchResolved = sessValidityRes.batch || users[i].Batch;
+      }
+      var finalBatchClean = normalizeUserBatchesWithFreeTier(sessBatchResolved || 'RP-Trail');
+      if (cache && authoritativeToken) {
+        try {
+          cache.put('SESS_META_' + userId, JSON.stringify({
+            token: authoritativeToken,
+            deviceId: cachedDev || deviceId || 'WEB-PRIMARY',
+            role: verifiedUserRole,
+            status: statusVal,
+            batch: finalBatchClean,
+            validUntil: rawValUntilSess,
+            autoSwitchedToFreeTier: Boolean(uPrefs.autoSwitchedToFreeTier),
+            previousBatch: uPrefs.previousBatch || '',
+            allDevicesLocked: Boolean(uPrefs && uPrefs.allDevicesLocked),
+            deviceBindingStrict: Boolean(uPrefs && uPrefs.deviceBindingStrict)
+          }), 600);
+        } catch (_reputSessErr) {}
+      }
       return {
         success: true,
         valid: true,
         status: statusVal,
         userRole: verifiedUserRole,
-        batch: (function(b) {
-          var s = String(b || '').trim();
-          return (!s || s === '-' || s.toLowerCase() === 'general batch' || s.toLowerCase() === 'free tier') ? 'RP-Trail' : s;
-        })(sessValidityRes.batch || users[i].Batch),
+        batch: finalBatchClean,
         enrollmentValidUntil: uPrefs.enrollmentValidUntil || '',
         autoSwitchedToFreeTier: Boolean(uPrefs.autoSwitchedToFreeTier),
         previousBatch: uPrefs.previousBatch || '',
@@ -4848,29 +5156,43 @@ function handleForgetPassword(payload) {
       // Step 2: Strictly verify 6-Digit Email OTP (and WhatsApp OTP when webhook is configured) before updating password
       var mobileOtpInput = String(payload.mobileOtpCode || '').trim();
       var waResetEnforced = isWhatsAppWebhookConfigured();
+      var forgetFailKey = 'OTP_FAIL_FORGET_' + user.UserID;
       var cachedForgetOtp = cache ? (cache.get('FORGET_OTP_' + user.UserID) || cache.get('MFA_OTP_' + user.UserID)) : null;
       var cachedForgetWaOtp = cache ? (cache.get('FORGET_WA_OTP_' + user.UserID) || cache.get('WA_OTP_' + user.UserID)) : null;
-      if (!otpCodeInput || !cachedForgetOtp || String(cachedForgetOtp).trim() !== otpCodeInput) {
-        return { success: false, message: 'Invalid or expired 6-digit Email OTP. Password was NOT updated.' };
+      if (!/^\d{6}$/.test(otpCodeInput) || !cachedForgetOtp || String(cachedForgetOtp).trim() !== otpCodeInput) {
+        if (cache) {
+          var fTries = (parseInt(cache.get(forgetFailKey) || '0', 10) || 0) + 1;
+          if (fTries >= 5) {
+            cache.removeAll(['FORGET_OTP_' + user.UserID, 'MFA_OTP_' + user.UserID, 'FORGET_WA_OTP_' + user.UserID, 'WA_OTP_' + user.UserID, forgetFailKey]);
+            return { success: false, verified: false, message: 'Too many wrong OTP attempts. Code expired — please request a fresh OTP.' };
+          }
+          cache.put(forgetFailKey, String(fTries), 600);
+        }
+        return { success: false, verified: false, message: 'Invalid or expired 6-digit Email OTP. Password was NOT updated.' };
       }
-      if (waResetEnforced && (!mobileOtpInput || !cachedForgetWaOtp || String(cachedForgetWaOtp).trim() !== mobileOtpInput)) {
-        return { success: false, message: 'Invalid or expired 6-digit WhatsApp Mobile OTP. Please verify your mobile OTP.' };
+      if (waResetEnforced && (!/^\d{6}$/.test(mobileOtpInput) || !cachedForgetWaOtp || String(cachedForgetWaOtp).trim() !== mobileOtpInput)) {
+        if (cache) {
+          var fwTries = (parseInt(cache.get(forgetFailKey) || '0', 10) || 0) + 1;
+          if (fwTries >= 5) {
+            cache.removeAll(['FORGET_OTP_' + user.UserID, 'MFA_OTP_' + user.UserID, 'FORGET_WA_OTP_' + user.UserID, 'WA_OTP_' + user.UserID, forgetFailKey]);
+            return { success: false, verified: false, message: 'Too many wrong OTP attempts. Code expired — please request a fresh OTP.' };
+          }
+          cache.put(forgetFailKey, String(fwTries), 600);
+        }
+        return { success: false, verified: false, message: 'Invalid or expired 6-digit WhatsApp Mobile OTP. Please verify your mobile OTP.' };
       }
 
       if (!newPassword || newPassword.length < 4) {
-        return { success: false, message: 'Please enter a new password of at least 4 characters.' };
+        return { success: false, verified: false, message: 'Please enter a new password of at least 4 characters.' };
       }
 
       if (cache) {
-        cache.remove('FORGET_OTP_' + user.UserID);
-        cache.remove('MFA_OTP_' + user.UserID);
-        cache.remove('FORGET_WA_OTP_' + user.UserID);
-        cache.remove('WA_OTP_' + user.UserID);
+        cache.removeAll(['FORGET_OTP_' + user.UserID, 'MFA_OTP_' + user.UserID, 'FORGET_WA_OTP_' + user.UserID, 'WA_OTP_' + user.UserID, forgetFailKey]);
       }
 
       var hashedNewPass = hashPasswordWithSalt(newPassword);
       if (userSheet) {
-        var headers = userSheet.getRange(1, 1, 1, Math.max(10, userSheet.getLastColumn())).getValues()[0];
+        var headers = ensureSheetHeadersCached(userSheet, 'USERS');
         var passColIdx = headers.indexOf('Password') + 1;
         if (passColIdx <= 0) passColIdx = 5;
         userSheet.getRange(i + 2, passColIdx).setValue(hashedNewPass);
@@ -4879,7 +5201,7 @@ function handleForgetPassword(payload) {
         var sessColIdx = headers.indexOf('SessionToken') + 1;
         if (sessColIdx <= 0) sessColIdx = 8;
         userSheet.getRange(i + 2, sessColIdx).setValue('-');
-        if (cache) cache.remove('ACTIVE_SESS_' + user.UserID);
+        if (cache) cache.removeAll(['ACTIVE_SESS_' + user.UserID, 'SESS_META_' + user.UserID]);
 
         try {
           var prefs = readUserSettingsFromRow(user, false);
@@ -5005,23 +5327,37 @@ function handleUpdateProfile(payload) {
 
       // Step 2: Strictly verify 6-digit Email OTP (and WhatsApp OTP if webhook configured) before saving profile modifications
       var mobileOtpInput = String(payload.mobileOtpCode || '').trim();
+      var profFailKey = 'OTP_FAIL_PROFILE_' + userId;
       var cachedProfOtp = cache ? (cache.get('PROFILE_OTP_' + userId) || cache.get('MFA_OTP_' + userId)) : null;
       var cachedProfWaOtp = cache ? (cache.get('PROFILE_WA_OTP_' + userId) || cache.get('WA_OTP_' + userId)) : null;
-      if (!otpCodeInput || !cachedProfOtp || String(cachedProfOtp).trim() !== otpCodeInput) {
-        return { success: false, otpRequired: true, message: 'Invalid or expired 6-digit Email OTP. Profile changes were NOT saved.' };
+      if (!/^\d{6}$/.test(otpCodeInput) || !cachedProfOtp || String(cachedProfOtp).trim() !== otpCodeInput) {
+        if (cache) {
+          var pTries = (parseInt(cache.get(profFailKey) || '0', 10) || 0) + 1;
+          if (pTries >= 5) {
+            cache.removeAll(['PROFILE_OTP_' + userId, 'MFA_OTP_' + userId, 'PROFILE_WA_OTP_' + userId, 'WA_OTP_' + userId, profFailKey]);
+            return { success: false, verified: false, otpRequired: true, message: 'Too many wrong OTP attempts. Code expired — please request a new OTP.' };
+          }
+          cache.put(profFailKey, String(pTries), 600);
+        }
+        return { success: false, verified: false, otpRequired: true, message: 'Invalid or expired 6-digit Email OTP. Profile changes were NOT saved.' };
       }
-      if (waProfWebhookEnabled && (!mobileOtpInput || !cachedProfWaOtp || String(cachedProfWaOtp).trim() !== mobileOtpInput)) {
-        return { success: false, otpRequired: true, message: 'Invalid or expired 6-digit WhatsApp Mobile OTP. Profile changes were NOT saved.' };
+      if (waProfWebhookEnabled && (!/^\d{6}$/.test(mobileOtpInput) || !cachedProfWaOtp || String(cachedProfWaOtp).trim() !== mobileOtpInput)) {
+        if (cache) {
+          var pwTries = (parseInt(cache.get(profFailKey) || '0', 10) || 0) + 1;
+          if (pwTries >= 5) {
+            cache.removeAll(['PROFILE_OTP_' + userId, 'MFA_OTP_' + userId, 'PROFILE_WA_OTP_' + userId, 'WA_OTP_' + userId, profFailKey]);
+            return { success: false, verified: false, otpRequired: true, message: 'Too many wrong OTP attempts. Code expired — please request a new OTP.' };
+          }
+          cache.put(profFailKey, String(pwTries), 600);
+        }
+        return { success: false, verified: false, otpRequired: true, message: 'Invalid or expired 6-digit WhatsApp Mobile OTP. Profile changes were NOT saved.' };
       }
       if (cache) {
-        cache.remove('PROFILE_OTP_' + userId);
-        cache.remove('MFA_OTP_' + userId);
-        cache.remove('PROFILE_WA_OTP_' + userId);
-        cache.remove('WA_OTP_' + userId);
+        cache.removeAll(['PROFILE_OTP_' + userId, 'MFA_OTP_' + userId, 'PROFILE_WA_OTP_' + userId, 'WA_OTP_' + userId, profFailKey, 'SESS_META_' + userId]);
       }
 
       var rowIndex = i + 2;
-      var headers = userSheet.getRange(1, 1, 1, Math.max(10, userSheet.getLastColumn())).getValues()[0];
+      var headers = ensureSheetHeadersCached(userSheet, 'USERS');
       var nameColIdx = headers.indexOf('Name') + 1 || 2;
       var emailColIdx = headers.indexOf('Email') + 1 || 3;
       var mobileColIdx = headers.indexOf('Mobile') + 1 || 4;
@@ -5188,54 +5524,20 @@ function handleGetDashboardData(payload) {
   });
   var lightRecentHistory = allHistory.slice(-1000).map(projectLightweightHistoryRow);
   var dailyGoalForUser = requestUserId ? (handleGetDailyGoalProgress({ userId: requestUserId }).goal || null) : null;
-  var autoWeeklyReportAll = true;
-  var autoWeeklyReportTime = '18:00';
-  var autoWeeklyReportTgEnabled = true;
-  var autoWeeklyReportTgTime = '18:15';
-  var dailyDigestTime = '23:50';
-  var dailyDigestEmailTime = '23:55';
-  var dailyDigestChannel = 'both';
-  var dailyDigestTgEnabled = null;
-  var dailyDigestEmailEnabled = null;
-  var liveRankTgEnabled = true;
-  var liveRankEmailEnabled = true;
-  var liveRankTgTime = '';
-  var liveRankEmailTime = '';
-  for (var swi = 0; swi < settings.length; swi++) {
-    var swKey = String(settings[swi].Key || '').toUpperCase().trim();
-    var swVal = String(settings[swi].Value || '').trim();
-    var swLow = swVal.toLowerCase();
-    var isFalseSw = (swLow === 'false' || swLow === 'no' || swLow === '0');
-    if (swKey === 'AUTO_WEEKLY_REPORT_TO_ALL') {
-      autoWeeklyReportAll = !isFalseSw;
-    } else if (swKey === 'AUTO_WEEKLY_REPORT_TIME' && /^\d{2}:\d{2}$/.test(swVal)) {
-      autoWeeklyReportTime = swVal;
-    } else if (swKey === 'AUTO_WEEKLY_REPORT_TELEGRAM') {
-      autoWeeklyReportTgEnabled = !isFalseSw;
-    } else if (swKey === 'AUTO_WEEKLY_REPORT_TG_TIME' && /^\d{2}:\d{2}$/.test(swVal)) {
-      autoWeeklyReportTgTime = swVal;
-    } else if ((swKey === 'DAILY_DIGEST_TIME' || swKey === 'DAILY_DIGEST_TG_TIME') && /^\d{2}:\d{2}$/.test(swVal)) {
-      dailyDigestTime = swVal;
-    } else if (swKey === 'DAILY_DIGEST_EMAIL_TIME' && /^\d{2}:\d{2}$/.test(swVal)) {
-      dailyDigestEmailTime = swVal;
-    } else if (swKey === 'DAILY_DIGEST_CHANNEL' && (swVal === 'both' || swVal === 'telegram' || swVal === 'email')) {
-      dailyDigestChannel = swVal;
-    } else if (swKey === 'DAILY_DIGEST_TG_ENABLED') {
-      dailyDigestTgEnabled = !isFalseSw;
-    } else if (swKey === 'DAILY_DIGEST_EMAIL_ENABLED') {
-      dailyDigestEmailEnabled = !isFalseSw;
-    } else if (swKey === 'AUTO_SEND_LIVETEST_RANK_TELEGRAM') {
-      liveRankTgEnabled = !isFalseSw;
-    } else if (swKey === 'AUTO_SEND_LIVETEST_RANK_EMAIL') {
-      liveRankEmailEnabled = !isFalseSw;
-    } else if (swKey === 'LIVETEST_RANK_TELEGRAM_TIME' && /^\d{2}:\d{2}$/.test(swVal)) {
-      liveRankTgTime = swVal;
-    } else if (swKey === 'LIVETEST_RANK_EMAIL_TIME' && /^\d{2}:\d{2}$/.test(swVal)) {
-      liveRankEmailTime = swVal;
-    }
-  }
-  if (dailyDigestTgEnabled === null) dailyDigestTgEnabled = (dailyDigestChannel !== 'email');
-  if (dailyDigestEmailEnabled === null) dailyDigestEmailEnabled = (dailyDigestChannel !== 'telegram');
+  var autoSched = parseAutoSendScheduleSettings_(settings);
+  var autoWeeklyReportAll = autoSched.autoWeeklyReportAll;
+  var autoWeeklyReportTime = autoSched.autoWeeklyReportTime;
+  var autoWeeklyReportTgEnabled = autoSched.autoWeeklyReportTgEnabled;
+  var autoWeeklyReportTgTime = autoSched.autoWeeklyReportTgTime;
+  var dailyDigestTime = autoSched.dailyDigestTime;
+  var dailyDigestEmailTime = autoSched.dailyDigestEmailTime;
+  var dailyDigestChannel = autoSched.dailyDigestChannel;
+  var dailyDigestTgEnabled = autoSched.dailyDigestTgEnabled;
+  var dailyDigestEmailEnabled = autoSched.dailyDigestEmailEnabled;
+  var liveRankTgEnabled = autoSched.liveRankTgEnabled;
+  var liveRankEmailEnabled = autoSched.liveRankEmailEnabled;
+  var liveRankTgTime = autoSched.liveRankTgTime;
+  var liveRankEmailTime = autoSched.liveRankEmailTime;
 
   var totalVisitsCount = getFastTotalVisitsCount();
   var banner = parseBannerSettings(settings);
@@ -6209,8 +6511,7 @@ function parseContentAutoDeletePolicy(settings) {
     };
     var rawTypesStr = String(kv.AUTODELETE_TARGET_TYPES || 'all').trim();
     var typesList = (rawTypesStr && rawTypesStr !== '-') ? rawTypesStr.split(',').map(function(x) { return x.trim(); }).filter(Boolean) : ['all'];
-    var schedTimeStr = String(kv.AUTODELETE_SCHEDULE_TIME || '01:00').trim();
-    if (!/^\d{2}:\d{2}$/.test(schedTimeStr)) schedTimeStr = '01:00';
+    var schedTimeStr = extractHhMmFromSheetValue_(kv.AUTODELETE_SCHEDULE_TIME) || '01:00';
     return {
       enabled: toBool(kv.AUTODELETE_ENABLED),
       defaultDays: Math.max(0, parseInt(kv.AUTODELETE_DEFAULT_DAYS || 0, 10) || 0),
@@ -6443,7 +6744,7 @@ function formatCanonicalActivityActor_(rawName, rawRole) {
 }
 
 function handleLogActivity(payload) {
-  var sheet = getOrCreateSheet('ACTIVITY_LOGS');
+  var sheet = getOrCreateSheet('ACTIVITY_LOGS', true);
   if (!sheet) return { success: false };
   var verifiedUid = String(payload._verifiedUserId || '').trim();
   var verifiedRole = String(payload._verifiedRole || '').toLowerCase().trim();
@@ -6690,60 +6991,79 @@ function handleGetAdminData(payload) {
   var batchMonitors = parseBatchMonitorsSettings(settings);
   var batchGroupMessages = parseBatchGroupMessagesSettings(settings);
   var contentAutoDeletePolicy = parseContentAutoDeletePolicy(settings);
+  var adminAutoSched = parseAutoSendScheduleSettings_(settings);
 
-  // Build uncapped per-user daily attendance map reusing already-loaded sheets whenever unfiltered
+  // Build uncapped per-user daily attendance map (5-min ScriptCache for fast Admin Panel loads)
   var hasDateBounds = (startBoundMs > 0 || endBoundMs > 0);
-  var rawFullHistoryForAtt = hasDateBounds ? getSheetData('TEST_HISTORY') : allHistory;
-  var rawDailyGoalsForAtt = getSheetData('DAILY_GOALS');
-  var rawLogsForAtt = hasDateBounds ? getSheetData('ACTIVITY_LOGS') : allLogs;
-  var attendanceActivityMap = {};
-  var extractIsoDateOnly = function(rawVal) {
-    if (!rawVal) return '';
-    if (rawVal instanceof Date && !isNaN(rawVal.getTime())) {
-      return Utilities.formatDate(rawVal, DbConnectionManager.getTimeZone(), 'yyyy-MM-dd');
-    }
-    var s = String(rawVal).trim();
-    var m = s.match(/^(\d{4}-\d{2}-\d{2})/);
-    if (m) return m[1];
-    var parsed = new Date(s);
-    if (!isNaN(parsed.getTime())) {
-      return Utilities.formatDate(parsed, DbConnectionManager.getTimeZone(), 'yyyy-MM-dd');
-    }
-    return '';
-  };
-  var recordAttHit = function(uidVal, nameVal, dateVal, weight) {
-    var iso = extractIsoDateOnly(dateVal);
-    if (!iso) return;
-    var w = Number(weight || 1) || 1;
-    var keys = [];
-    var uKey = String(uidVal || '').toLowerCase().trim();
-    var nKey = String(nameVal || '').toLowerCase().trim();
-    if (uKey && uKey !== '-' && uKey !== 'guest') keys.push(uKey);
-    if (nKey && nKey !== '-' && nKey !== 'anonymous' && nKey !== uKey) keys.push(nKey);
-    for (var k = 0; k < keys.length; k++) {
-      var bucket = keys[k];
-      if (!attendanceActivityMap[bucket]) attendanceActivityMap[bucket] = {};
-      attendanceActivityMap[bucket][iso] = (attendanceActivityMap[bucket][iso] || 0) + w;
-    }
-  };
-  for (var hi = 0; hi < rawFullHistoryForAtt.length; hi++) {
-    var hRow = rawFullHistoryForAtt[hi];
-    recordAttHit(hRow.UserID || hRow.userId, hRow.UserName || hRow.userName || hRow.Name, hRow.Timestamp || hRow.Date || hRow.TypingDate, 1);
-  }
-  for (var gi = 0; gi < rawDailyGoalsForAtt.length; gi++) {
-    var gRow = rawDailyGoalsForAtt[gi];
-    var gWords = Number(gRow.WordsCompleted || 0);
-    var gTests = Number(gRow.TestsCount || 0);
-    if (gWords > 0 || gTests > 0) {
-      recordAttHit(gRow.UserID || gRow.userId, gRow.UserName || gRow.userName, gRow.Date || gRow.UpdatedAt, Math.max(1, gTests));
+  var attendanceActivityMap = null;
+  if (!hasDateBounds) {
+    try {
+      var attCache = CacheService.getScriptCache();
+      var cachedAtt = attCache ? cacheGetChunked(attCache, 'RP_ATTENDANCE_MAP_V1') : null;
+      if (cachedAtt) attendanceActivityMap = JSON.parse(cachedAtt);
+    } catch (_attCacheErr) {
+      attendanceActivityMap = null;
     }
   }
-  for (var li = 0; li < rawLogsForAtt.length; li++) {
-    var lRow = rawLogsForAtt[li];
-    var actType = String(lRow.ActivityType || '').toUpperCase().trim();
-    if (actType === 'LOGIN' || actType === 'TEST_SUBMITTED' || actType === 'PRACTICE_COMPLETE' || actType === 'SHORTHAND_PAD_UPLOAD') {
-      var cleanActorName = String(lRow.UserName || '').replace(/\s*\([^)]*\)\s*$/, '').trim();
-      recordAttHit(lRow.UserID || lRow.userId, cleanActorName, lRow.Timestamp || lRow.Date, 1);
+  if (!attendanceActivityMap || typeof attendanceActivityMap !== 'object') {
+    var rawFullHistoryForAtt = hasDateBounds ? getSheetData('TEST_HISTORY') : allHistory;
+    var rawDailyGoalsForAtt = getSheetData('DAILY_GOALS');
+    var rawLogsForAtt = hasDateBounds ? getSheetData('ACTIVITY_LOGS') : allLogs;
+    attendanceActivityMap = {};
+    var extractIsoDateOnly = function(rawVal) {
+      if (!rawVal) return '';
+      if (rawVal instanceof Date && !isNaN(rawVal.getTime())) {
+        return Utilities.formatDate(rawVal, DbConnectionManager.getTimeZone(), 'yyyy-MM-dd');
+      }
+      var s = String(rawVal).trim();
+      var m = s.match(/^(\d{4}-\d{2}-\d{2})/);
+      if (m) return m[1];
+      var parsed = new Date(s);
+      if (!isNaN(parsed.getTime())) {
+        return Utilities.formatDate(parsed, DbConnectionManager.getTimeZone(), 'yyyy-MM-dd');
+      }
+      return '';
+    };
+    var recordAttHit = function(uidVal, nameVal, dateVal, weight) {
+      var iso = extractIsoDateOnly(dateVal);
+      if (!iso) return;
+      var w = Number(weight || 1) || 1;
+      var keys = [];
+      var uKey = String(uidVal || '').toLowerCase().trim();
+      var nKey = String(nameVal || '').toLowerCase().trim();
+      if (uKey && uKey !== '-' && uKey !== 'guest') keys.push(uKey);
+      if (nKey && nKey !== '-' && nKey !== 'anonymous' && nKey !== uKey) keys.push(nKey);
+      for (var k = 0; k < keys.length; k++) {
+        var bucket = keys[k];
+        if (!attendanceActivityMap[bucket]) attendanceActivityMap[bucket] = {};
+        attendanceActivityMap[bucket][iso] = (attendanceActivityMap[bucket][iso] || 0) + w;
+      }
+    };
+    for (var hi = 0; hi < rawFullHistoryForAtt.length; hi++) {
+      var hRow = rawFullHistoryForAtt[hi];
+      recordAttHit(hRow.UserID || hRow.userId, hRow.UserName || hRow.userName || hRow.Name, hRow.Timestamp || hRow.Date || hRow.TypingDate, 1);
+    }
+    for (var gi = 0; gi < rawDailyGoalsForAtt.length; gi++) {
+      var gRow = rawDailyGoalsForAtt[gi];
+      var gWords = Number(gRow.WordsCompleted || 0);
+      var gTests = Number(gRow.TestsCount || 0);
+      if (gWords > 0 || gTests > 0) {
+        recordAttHit(gRow.UserID || gRow.userId, gRow.UserName || gRow.userName, gRow.Date || gRow.UpdatedAt, Math.max(1, gTests));
+      }
+    }
+    for (var li = 0; li < rawLogsForAtt.length; li++) {
+      var lRow = rawLogsForAtt[li];
+      var actType = String(lRow.ActivityType || '').toUpperCase().trim();
+      if (actType === 'LOGIN' || actType === 'TEST_SUBMITTED' || actType === 'PRACTICE_COMPLETE' || actType === 'SHORTHAND_PAD_UPLOAD') {
+        var cleanActorName = String(lRow.UserName || '').replace(/\s*\([^)]*\)\s*$/, '').trim();
+        recordAttHit(lRow.UserID || lRow.userId, cleanActorName, lRow.Timestamp || lRow.Date, 1);
+      }
+    }
+    if (!hasDateBounds) {
+      try {
+        var attCacheSave = CacheService.getScriptCache();
+        if (attCacheSave) cachePutChunked(attCacheSave, 'RP_ATTENDANCE_MAP_V1', JSON.stringify(attendanceActivityMap), 300);
+      } catch (_attSaveErr) {}
     }
   }
 
@@ -6801,7 +7121,14 @@ function handleGetAdminData(payload) {
     batchMonitors: batchMonitors,
     batchMonitorsMap: batchMonitors,
     batchGroupMessages: batchGroupMessages,
-    contentAutoDeletePolicy: contentAutoDeletePolicy
+    contentAutoDeletePolicy: contentAutoDeletePolicy,
+    autoWeeklyReportAll: adminAutoSched.autoWeeklyReportAll,
+    autoWeeklyReportTime: adminAutoSched.autoWeeklyReportTime,
+    dailyDigestTime: adminAutoSched.dailyDigestTime,
+    dailyDigestChannel: adminAutoSched.dailyDigestChannel,
+    weeklyAutoConfig: adminAutoSched.weeklyAutoConfig,
+    dailyAutoConfig: adminAutoSched.dailyAutoConfig,
+    liveRankAutoConfig: adminAutoSched.liveRankAutoConfig
   };
 }
 
@@ -6892,8 +7219,12 @@ function handleAdminUpdateUserDetails(payload) {
       userSheet.getRange(rowIndex, sessCol).setValue('');
     }
     try {
-      CacheService.getScriptCache().remove('ACTIVE_SESS_' + targetUserId);
+      CacheService.getScriptCache().removeAll(['ACTIVE_SESS_' + targetUserId, 'SESS_META_' + targetUserId]);
     } catch (sessCacheErr) {}
+  } else {
+    try {
+      CacheService.getScriptCache().remove('SESS_META_' + targetUserId);
+    } catch (_metaClrErr) {}
   }
 
   var prefs = readUserSettingsFromRow(targetUser, false);
@@ -6991,19 +7322,21 @@ function handleUpdateUserRoleStatus(payload) {
       if ((touchesPrivilegedAccount || assignsPrivilegedRole || modifiesAdminPerms) && requesterRole !== 'superadmin') {
         return { success: false, unauthorized: true, message: 'Forbidden: Only a Superadmin can modify Admin/Superadmin accounts or assign privileged roles.' };
       }
+      var roleCache = DbConnectionManager.getCache();
+      if (roleCache) {
+        try { roleCache.remove('SESS_META_' + targetUserId); } catch (_rcmErr) {}
+      }
       if (newRole) userSheet.getRange(rowIndex, roleCol).setValue(newRole);
       if (newStatus) {
         userSheet.getRange(rowIndex, statusCol).setValue(newStatus);
-        var roleCache = DbConnectionManager.getCache();
         if (newStatus === 'blocked') {
           userSheet.getRange(rowIndex, sessCol).setValue('BLOCKED-' + Date.now());
           if (roleCache) {
             roleCache.put('BLOCKED_USER_' + targetUserId, 'true', 21600);
-            roleCache.remove('ACTIVE_SESS_' + targetUserId);
+            roleCache.removeAll(['ACTIVE_SESS_' + targetUserId, 'SESS_META_' + targetUserId]);
           }
         } else if (newStatus === 'active' && roleCache) {
-          roleCache.remove('BLOCKED_USER_' + targetUserId);
-          roleCache.remove('LOCKED_USER_' + targetUserId);
+          roleCache.removeAll(['BLOCKED_USER_' + targetUserId, 'LOCKED_USER_' + targetUserId, 'SESS_META_' + targetUserId]);
           if (String(users[i].SessionToken || '').indexOf('BLOCKED-') === 0 || String(users[i].SessionToken || '').indexOf('LOCKED-') === 0) {
             userSheet.getRange(rowIndex, sessCol).setValue('-');
           }
@@ -7206,8 +7539,7 @@ function handleLockUserDevices(payload) {
         }
         if (cache) {
           if (lockAll) cache.put('LOCKED_USER_' + targetUserId, 'true', 21600);
-          cache.remove('ACTIVE_SESS_' + targetUserId);
-          cache.remove('ACTIVE_DEV_' + targetUserId);
+          cache.removeAll(['ACTIVE_SESS_' + targetUserId, 'ACTIVE_DEV_' + targetUserId, 'SESS_META_' + targetUserId]);
         }
       } else if (hasExplicitLockAll && !lockAll) {
         if (String(users[i].SessionToken || '').indexOf('LOCKED-') === 0) {
@@ -7217,7 +7549,7 @@ function handleLockUserDevices(payload) {
           userSheet.getRange(rowIndex, lockStatusCol).setValue('active');
         }
         if (cache) {
-          cache.remove('LOCKED_USER_' + targetUserId);
+          cache.removeAll(['LOCKED_USER_' + targetUserId, 'SESS_META_' + targetUserId]);
         }
       }
       syncUserReadableColumns(userSheet, rowIndex, users[i], prefs);
@@ -8965,28 +9297,29 @@ function handleGetDailyGoalProgress(payload) {
     return { success: false, message: 'Missing user ID.' };
   }
 
-  var sheet = getOrCreateSheet('DAILY_GOALS');
-  var data = sheet.getDataRange().getValues();
+  var rows = getSheetData('DAILY_GOALS') || [];
   var latestTarget = 0;
 
-  for (var i = data.length - 1; i >= 1; i--) {
-    if (String(data[i][1] || '').trim() === userId) {
-      var rowTarget = Number(data[i][4] || 0);
+  for (var i = rows.length - 1; i >= 0; i--) {
+    var r = rows[i];
+    if (!r) continue;
+    if (String(r.UserID || '').trim() === userId) {
+      var rowTarget = Number(r.TargetWords || 0);
       if (rowTarget >= 50 && latestTarget === 0) latestTarget = rowTarget;
-      if (normalizeSheetDateYmd_(data[i][3]) === dateStr) {
+      if (normalizeSheetDateYmd_(r.Date) === dateStr) {
         return {
           success: true,
           goal: {
-            goalId: data[i][0],
-            userId: data[i][1],
-            userName: data[i][2],
-            date: normalizeSheetDateYmd_(data[i][3]),
+            goalId: r.GoalID || '',
+            userId: r.UserID || userId,
+            userName: r.UserName || '',
+            date: normalizeSheetDateYmd_(r.Date),
             targetWords: rowTarget >= 50 ? rowTarget : (resolveUserDailyGoalTarget_(userId, null, null) || 1000),
-            wordsCompleted: Number(data[i][5] || 0),
-            strokesCompleted: Number(data[i][6] || 0),
-            testsCount: Number(data[i][7] || 0),
-            status: data[i][8],
-            updatedAt: data[i][9]
+            wordsCompleted: Number(r.WordsCompleted || 0),
+            strokesCompleted: Number(r.StrokesCompleted || 0),
+            testsCount: Number(r.TestsCount || 0),
+            status: r.Status || 'In Progress',
+            updatedAt: r.UpdatedAt || ''
           }
         };
       }
@@ -9150,20 +9483,29 @@ function handleSendWhatsAppOtp(payload) {
 }
 
 function handleVerifyWhatsAppOtp(payload) {
-  var userId = String(payload.userId || '').trim();
+  var userId = String(payload._verifiedUserId || payload.userId || '').trim();
   var mobileOtpInput = String(payload.mobileOtpCode || payload.otpCode || '').trim();
-  if (!userId || !mobileOtpInput) {
-    return { success: false, message: 'User ID and 6-digit WhatsApp OTP are required.' };
+  if (!userId || !/^\d{6}$/.test(mobileOtpInput)) {
+    return { success: false, verified: false, message: 'User ID and a valid 6-digit WhatsApp OTP are required.' };
   }
   var cache = DbConnectionManager.getCache();
-  var cachedWaOtp = cache ? cache.get('WA_OTP_' + userId) : null;
+  var failKey = 'OTP_FAIL_WA_' + userId;
+  var cachedWaOtp = cache ? (cache.get('WA_OTP_' + userId) || cache.get('MOB_OTP_' + userId)) : null;
   if (!cachedWaOtp || String(cachedWaOtp).trim() !== mobileOtpInput) {
+    if (cache) {
+      var tries = (parseInt(cache.get(failKey) || '0', 10) || 0) + 1;
+      if (tries >= 5) {
+        cache.removeAll(['WA_OTP_' + userId, 'MOB_OTP_' + userId, failKey]);
+        return { success: false, verified: false, message: 'Too many wrong OTP attempts. Code expired — please request a fresh OTP.' };
+      }
+      cache.put(failKey, String(tries), 600);
+    }
     return { success: false, verified: false, message: 'Invalid or expired 6-digit WhatsApp OTP.' };
   }
-  if (cache) cache.remove('WA_OTP_' + userId);
+  if (cache) cache.removeAll(['WA_OTP_' + userId, 'MOB_OTP_' + userId, failKey, 'SESS_META_' + userId]);
 
   var users = getSheetData('USERS');
-  var userSheet = getOrCreateSheet('USERS');
+  var userSheet = getOrCreateSheet('USERS', true);
   for (var i = 0; i < users.length; i++) {
     if (String(users[i].UserID) === userId) {
       var prefs = readUserSettingsFromRow(users[i], false);
@@ -9180,7 +9522,7 @@ function handleVerifyWhatsAppOtp(payload) {
       };
     }
   }
-  return { success: false, message: 'User not found.' };
+  return { success: false, verified: false, message: 'User not found.' };
 }
 
 function handleSendMfaOtp(payload) {
@@ -9276,10 +9618,17 @@ function handleVerifyMfaOtp(payload) {
   var code = String(payload.code || payload.otpCode || '').trim();
   var mobileOtpCode = String(payload.mobileOtpCode || '').trim();
   var identifier = String(payload.identifier || payload.email || '').toLowerCase().trim();
-  var waWebhookEnabled = isWhatsAppWebhookConfigured();
+  var mandatoryMobileVer = isMandatoryMobileVerificationEnabled();
+  var waWebhookEnabled = mandatoryMobileVer && isWhatsAppWebhookConfigured();
 
   if (!code && !mobileOtpCode) {
-    return { success: false, message: 'Please enter the 6-digit verification OTP code.' };
+    return { success: false, verified: false, message: 'Please enter the 6-digit verification OTP code.' };
+  }
+  if (code && !/^\d{6}$/.test(code)) {
+    return { success: false, verified: false, message: 'Invalid 6-digit Email OTP format.' };
+  }
+  if (mobileOtpCode && !/^\d{6}$/.test(mobileOtpCode)) {
+    return { success: false, verified: false, message: 'Invalid 6-digit Mobile OTP format.' };
   }
 
   var cache = DbConnectionManager.getCache();
@@ -9288,13 +9637,26 @@ function handleVerifyMfaOtp(payload) {
     if (pendingRaw) {
       try {
         var pending = JSON.parse(pendingRaw);
+        var pendFailKey = 'OTP_FAIL_MFA_' + pending.userId;
         var expectedOtp = String(cache.get('MFA_OTP_' + pending.userId) || pending.otpCode || '').trim();
         var expectedWaOtp = waWebhookEnabled ? String(cache.get('WA_OTP_' + pending.userId) || pending.waOtpCode || '').trim() : '';
-        if (!expectedOtp || code !== expectedOtp) {
-          return { success: false, message: 'Invalid or expired 6-digit Email OTP. Please check your inbox.' };
+        if (!code || !expectedOtp || code !== expectedOtp) {
+          var pTries = (parseInt(cache.get(pendFailKey) || '0', 10) || 0) + 1;
+          if (pTries >= 5) {
+            cache.removeAll(['MFA_OTP_' + pending.userId, 'WA_OTP_' + pending.userId, pendFailKey]);
+            return { success: false, verified: false, message: 'Too many wrong OTP attempts. Code expired — please request a fresh OTP.' };
+          }
+          cache.put(pendFailKey, String(pTries), 600);
+          return { success: false, verified: false, message: 'Invalid or expired 6-digit Email OTP. Please check your inbox.' };
         }
         if (waWebhookEnabled && expectedWaOtp && (!mobileOtpCode || mobileOtpCode !== expectedWaOtp)) {
-          return { success: false, message: 'Invalid or missing 6-digit WhatsApp Mobile OTP.' };
+          var pwTries = (parseInt(cache.get(pendFailKey) || '0', 10) || 0) + 1;
+          if (pwTries >= 5) {
+            cache.removeAll(['MFA_OTP_' + pending.userId, 'WA_OTP_' + pending.userId, pendFailKey]);
+            return { success: false, verified: false, message: 'Too many wrong OTP attempts. Code expired — please request a fresh OTP.' };
+          }
+          cache.put(pendFailKey, String(pwTries), 600);
+          return { success: false, verified: false, message: 'Invalid or missing 6-digit WhatsApp Mobile OTP.' };
         }
         // OTP verified! Now commit the new user row to the USERS Google Sheet with salted SHA-256 password hash
         var sheet = getOrCreateSheet('USERS');
@@ -9308,7 +9670,7 @@ function handleVerifyMfaOtp(payload) {
         }
         if (!alreadyCommitted) {
           var storedHash = pending.passwordHash || hashPasswordWithSalt(pending.password || '');
-          var waVerifiedNow = Boolean(waWebhookEnabled && expectedWaOtp && mobileOtpCode && mobileOtpCode === expectedWaOtp);
+          var waVerifiedNow = Boolean(!mandatoryMobileVer || (waWebhookEnabled && expectedWaOtp && mobileOtpCode && mobileOtpCode === expectedWaOtp));
           var verifiedPrefsObj = {
             emailVerified: true,
             mobileVerified: waVerifiedNow,
@@ -9333,10 +9695,13 @@ function handleVerifyMfaOtp(payload) {
           invalidateSheetCache('USERS');
         }
 
-        cache.remove('MFA_OTP_' + pending.userId);
-        cache.remove('WA_OTP_' + pending.userId);
-        cache.remove('PENDING_SIGNUP_' + pending.userId);
-        cache.remove('PENDING_SIGNUP_EMAIL_' + pending.email);
+        cache.removeAll([
+          'MFA_OTP_' + pending.userId,
+          'WA_OTP_' + pending.userId,
+          'PENDING_SIGNUP_' + pending.userId,
+          'PENDING_SIGNUP_EMAIL_' + pending.email,
+          pendFailKey
+        ]);
 
         var regDateFormatted = Utilities.formatDate(new Date(), DbConnectionManager.getTimeZone(), 'dd MMM yyyy, hh:mm:ss a');
         sendPortalEmailNotification(
@@ -9381,14 +9746,17 @@ function handleVerifyMfaOtp(payload) {
           details: 'New user verified 6-digit OTP, hashed account created in Google Sheets, and welcome email sent to: ' + pending.email
         });
 
-        return handleLogin({
+        var signupLoginRes = handleLogin({
           identifier: pending.email,
           deviceId: payload.deviceId,
           previousToken: payload.previousToken,
           mfaVerified: true
         }, true);
+        signupLoginRes.verified = true;
+        signupLoginRes.emailVerified = true;
+        return signupLoginRes;
       } catch (pendingErr) {
-        return { success: false, message: 'Error committing verified registration: ' + pendingErr.toString() };
+        return { success: false, verified: false, message: 'Error committing verified registration: ' + pendingErr.toString() };
       }
     }
   }
@@ -9398,24 +9766,35 @@ function handleVerifyMfaOtp(payload) {
     var u = users[i];
     if ((userId && String(u.UserID) === userId) || (identifier && String(u.Email).toLowerCase().trim() === identifier) || (identifier && String(u.Mobile).trim() === identifier)) {
       var prefs = readUserSettingsFromRow(u, false);
+      var mfaFailKey = 'OTP_FAIL_MFA_' + u.UserID;
       var cachedOtp = cache ? cache.get('MFA_OTP_' + u.UserID) : null;
-      var cachedWaOtp = cache ? cache.get('WA_OTP_' + u.UserID) : null;
-      var configuredPin = prefs && prefs.mfaPin ? String(prefs.mfaPin).trim() : '';
+      var cachedWaOtp = cache ? (cache.get('WA_OTP_' + u.UserID) || cache.get('MOB_OTP_' + u.UserID)) : null;
 
-      var emailOk = !code || (cachedOtp && cachedOtp === code) || (configuredPin && configuredPin === code);
-      var mobileOk = !mobileOtpCode || (cachedWaOtp && cachedWaOtp === mobileOtpCode);
+      // Require email OTP if email is not yet verified; never allow static PIN or blank OTP bypass!
+      var emailAlreadyVerified = Boolean(prefs && prefs.emailVerified === true);
+      if (!emailAlreadyVerified && !code) {
+        return { success: false, verified: false, message: 'Please enter the 6-digit Email OTP sent to your registered email.' };
+      }
 
-      if (emailOk && mobileOk && (code || mobileOtpCode)) {
-        if (cache && code && cachedOtp === code) {
-          cache.remove('MFA_OTP_' + u.UserID);
-        }
-        if (cache && mobileOtpCode && cachedWaOtp === mobileOtpCode) {
-          cache.remove('WA_OTP_' + u.UserID);
+      var emailMatched = Boolean(code && cachedOtp && String(cachedOtp).trim() === code);
+      var mobileMatched = Boolean(mobileOtpCode && cachedWaOtp && String(cachedWaOtp).trim() === mobileOtpCode);
+      var emailOk = code ? emailMatched : emailAlreadyVerified;
+      var mobileOk = mobileOtpCode ? mobileMatched : true;
+
+      if (emailOk && mobileOk && (emailMatched || mobileMatched)) {
+        if (cache) {
+          var removeKeys = [mfaFailKey, 'SESS_META_' + u.UserID];
+          if (emailMatched) removeKeys.push('MFA_OTP_' + u.UserID);
+          if (mobileMatched) {
+            removeKeys.push('WA_OTP_' + u.UserID);
+            removeKeys.push('MOB_OTP_' + u.UserID);
+          }
+          cache.removeAll(removeKeys);
         }
         try {
-          var userSheet = getOrCreateSheet('USERS');
-          if (code) prefs.emailVerified = true;
-          if (mobileOtpCode && cachedWaOtp && cachedWaOtp === mobileOtpCode) prefs.mobileVerified = true;
+          var userSheet = getOrCreateSheet('USERS', true);
+          if (emailMatched) prefs.emailVerified = true;
+          if (mobileMatched) prefs.mobileVerified = true;
           prefs.mfaEnabled = false;
           prefs.verifiedAt = new Date().toISOString();
           syncUserReadableColumns(userSheet, i + 2, u, prefs);
@@ -9433,10 +9812,18 @@ function handleVerifyMfaOtp(payload) {
         loginResult.mobileVerified = Boolean(prefs.mobileVerified);
         return loginResult;
       }
+      if (cache) {
+        var uTries = (parseInt(cache.get(mfaFailKey) || '0', 10) || 0) + 1;
+        if (uTries >= 5) {
+          cache.removeAll(['MFA_OTP_' + u.UserID, 'WA_OTP_' + u.UserID, 'MOB_OTP_' + u.UserID, mfaFailKey]);
+          return { success: false, verified: false, message: 'Too many wrong OTP attempts. Code expired — please request a fresh OTP.' };
+        }
+        cache.put(mfaFailKey, String(uTries), 600);
+      }
       return { success: false, verified: false, message: !emailOk ? 'Invalid or expired 6-digit Email OTP.' : 'Invalid or expired 6-digit WhatsApp Mobile OTP.' };
     }
   }
-  return { success: false, message: 'User record or pending registration not found.' };
+  return { success: false, verified: false, message: 'User record or pending registration not found.' };
 }
 
 
@@ -11143,6 +11530,12 @@ function handleBulkUpdateUserBatches(payload) {
       updatedCount++;
     }
   }
+  try {
+    var bulkCache = DbConnectionManager.getCache();
+    if (bulkCache && userIds.length > 0) {
+      bulkCache.removeAll(userIds.map(function(x) { return 'SESS_META_' + x; }));
+    }
+  } catch (_bmErr) {}
   invalidateSheetCache('USERS');
   return {
     success: true,
@@ -12602,19 +12995,24 @@ function handleGetSystemAutomationStatus(payload) {
 
   var settings = getSheetData('SETTINGS') || [];
   var sMap = {};
+  var sRawMap = {};
   for (var s = 0; s < settings.length; s++) {
     var sk = String(settings[s].Key || '').toUpperCase().trim();
-    if (sk) sMap[sk] = String(settings[s].Value || '').trim();
+    if (sk) {
+      sRawMap[sk] = settings[s].Value;
+      sMap[sk] = String(settings[s].Value || '').trim();
+    }
   }
 
+  var tzAuto = DbConnectionManager.getTimeZone();
   status.cloudBackup.lastRunAt = sMap['AUTO_BACKUP_LAST_RUN'] || '';
-  status.cloudBackup.manualDateTime = sMap['AUTO_BACKUP_MANUAL_DT'] || '';
+  status.cloudBackup.manualDateTime = extractDateTimeLocalFromSheetValue_(sRawMap['AUTO_BACKUP_MANUAL_DT'], tzAuto) || '';
   status.testHistoryArchival.lastRunAt = sMap['HISTORY_ARCHIVAL_LAST_RUN'] || '';
-  status.testHistoryArchival.manualDateTime = sMap['HISTORY_ARCHIVAL_MANUAL_DT'] || '';
+  status.testHistoryArchival.manualDateTime = extractDateTimeLocalFromSheetValue_(sRawMap['HISTORY_ARCHIVAL_MANUAL_DT'], tzAuto) || '';
   status.activityLogArchival.lastRunAt = sMap['ACTIVITY_ARCHIVAL_LAST_RUN'] || '';
-  status.activityLogArchival.manualDateTime = sMap['ACTIVITY_ARCHIVAL_MANUAL_DT'] || '';
+  status.activityLogArchival.manualDateTime = extractDateTimeLocalFromSheetValue_(sRawMap['ACTIVITY_ARCHIVAL_MANUAL_DT'], tzAuto) || '';
   status.liveTestReminders.lastRunAt = sMap['LIVE_REMINDER_TRIGGER_LAST_RUN'] || '';
-  status.liveTestReminders.manualDateTime = sMap['LIVE_REMINDER_MANUAL_DT'] || '';
+  status.liveTestReminders.manualDateTime = extractDateTimeLocalFromSheetValue_(sRawMap['LIVE_REMINDER_MANUAL_DT'], tzAuto) || '';
 
   try {
     var triggers = ScriptApp.getProjectTriggers();
@@ -13975,8 +14373,13 @@ function publishSingleEndedLiveTestRankList_(lt, forceRepublish, telegramOnly) {
     var isFalseS = (svLow === 'false' || svLow === 'no' || svLow === '0');
     if (sk === 'AUTO_SEND_LIVETEST_RANK_TELEGRAM') tgAutoEnabled = !isFalseS;
     else if (sk === 'AUTO_SEND_LIVETEST_RANK_EMAIL') emailAutoEnabled = !isFalseS;
-    else if (sk === 'LIVETEST_RANK_TELEGRAM_TIME' && /^\d{2}:\d{2}$/.test(sv)) tgSchedTime = sv;
-    else if (sk === 'LIVETEST_RANK_EMAIL_TIME' && /^\d{2}:\d{2}$/.test(sv)) emailSchedTime = sv;
+    else if (sk === 'LIVETEST_RANK_TELEGRAM_TIME') {
+      var parsedTgT = extractHhMmFromSheetValue_(settings[si].Value);
+      if (parsedTgT) tgSchedTime = parsedTgT;
+    } else if (sk === 'LIVETEST_RANK_EMAIL_TIME') {
+      var parsedEmT = extractHhMmFromSheetValue_(settings[si].Value);
+      if (parsedEmT) emailSchedTime = parsedEmT;
+    }
   }
 
   var tz = DbConnectionManager.getTimeZone();
@@ -14499,16 +14902,25 @@ function handleVerifyMobileOtp(payload) {
   var actorId = String(payload._verifiedUserId || payload.userId || '').trim();
   var code = String(payload.otpCode || payload.code || '').trim();
   var mobileInput = String(payload.mobile || '').replace(/[^0-9]/g, '').slice(-10);
-  if (!actorId || code.length !== 6) {
-    return { success: false, message: 'Please enter the 6-digit Mobile OTP.' };
+  if (!actorId || !/^\d{6}$/.test(code)) {
+    return { success: false, verified: false, message: 'Please enter a valid 6-digit Mobile OTP.' };
   }
   var cache = DbConnectionManager.getCache();
+  var mobFailKey = 'OTP_FAIL_MOB_' + actorId;
   var expected = cache ? (cache.get('MOB_OTP_' + actorId) || cache.get('WA_OTP_' + actorId)) : null;
-  if (!expected || String(expected) !== code) {
-    return { success: false, message: 'Invalid or expired Mobile OTP. Please request a fresh code.' };
+  if (!expected || String(expected).trim() !== code) {
+    if (cache) {
+      var mTries = (parseInt(cache.get(mobFailKey) || '0', 10) || 0) + 1;
+      if (mTries >= 5) {
+        cache.removeAll(['MOB_OTP_' + actorId, 'WA_OTP_' + actorId, mobFailKey]);
+        return { success: false, verified: false, message: 'Too many wrong OTP attempts. Code expired — please request a fresh code.' };
+      }
+      cache.put(mobFailKey, String(mTries), 600);
+    }
+    return { success: false, verified: false, message: 'Invalid or expired Mobile OTP. Please request a fresh code.' };
   }
 
-  var userSheet = getOrCreateSheet('USERS');
+  var userSheet = getOrCreateSheet('USERS', true);
   var users = getSheetData('USERS');
   for (var i = 0; i < users.length; i++) {
     if (String(users[i].UserID || '').trim() === actorId) {
@@ -14525,11 +14937,11 @@ function handleVerifyMobileOtp(payload) {
       syncUserReadableColumns(userSheet, i + 2, users[i], prefs);
       invalidateSheetCache('USERS');
       if (cache) {
-        cache.remove('MOB_OTP_' + actorId);
-        cache.remove('WA_OTP_' + actorId);
+        cache.removeAll(['MOB_OTP_' + actorId, 'WA_OTP_' + actorId, mobFailKey, 'SESS_META_' + actorId]);
       }
       return {
         success: true,
+        verified: true,
         mobileVerified: true,
         emailVerified: Boolean(prefs.emailVerified),
         mobile: mobileInput.length === 10 ? mobileInput : String(users[i].Mobile || ''),
@@ -14537,7 +14949,7 @@ function handleVerifyMobileOtp(payload) {
       };
     }
   }
-  return { success: false, message: 'User record not found.' };
+  return { success: false, verified: false, message: 'User record not found.' };
 }
 
 function handleSendBulkVerificationReminders(payload) {
@@ -17579,10 +17991,25 @@ function handleGetWeeklyErrorTrend(payload) {
 
   var finalEntries = (saved && Array.isArray(saved.entries)) ? _normalizeWeeklyErrorTrendEntries_(saved.entries) : [];
 
-  // Aggregate anonymized overall repeated mistakes across student learners ONLY (strictly exclude admin/superadmin/monitor accounts)
+  // Aggregate anonymized overall repeated mistakes across student learners ONLY (cached in RAM for 10 min so dashboard loads fast)
   var overallTopWords = [];
   if (payload.includeOverall !== false) {
+    var overallCache = null;
+    var overallCacheHit = false;
     try {
+      overallCache = DbConnectionManager.getCache();
+      if (overallCache) {
+        var cachedOvRaw = overallCache.get('RP_OVERALL_TOP_WORDS_V1');
+        if (cachedOvRaw) {
+          var parsedOv = JSON.parse(cachedOvRaw);
+          if (Array.isArray(parsedOv)) {
+            overallTopWords = parsedOv;
+            overallCacheHit = true;
+          }
+        }
+      }
+    } catch (_ovCacheGetErr) {}
+    if (!overallCacheHit) try {
       var sevenDaysAgoMs = Date.now() - (7 * 86400000);
       var minValidYearMs = Date.UTC(2020, 0, 1);
       var perStudentWordMap = {};
@@ -17798,6 +18225,9 @@ function handleGetWeeklyErrorTrend(payload) {
         return new Date(b.lastSeenAt).getTime() - new Date(a.lastSeenAt).getTime();
       });
       overallTopWords = overallTopWords.slice(0, 25);
+      if (overallCache) {
+        try { overallCache.put('RP_OVERALL_TOP_WORDS_V1', JSON.stringify(overallTopWords), 600); } catch (_ovCachePutErr) {}
+      }
     } catch (_ovErr) {}
   }
 

@@ -25,7 +25,7 @@
     </div>
     <div class="modal-body" id="embedded-image-scroll-stage" style="flex: 1; min-height: 0; display: block; text-align: center; background: #f8fafc; position: relative; overflow: auto; overscroll-behavior: contain; padding: 6px; cursor: grab;">
       <div id="zoomable-image-wrapper" style="display: inline-block; width: 100%; min-width: 100%; position: relative; z-index: 5; text-align: center;">
-        <img id="embedded-modal-img" src="" draggable="false" referrerPolicy="no-referrer" oncontextmenu="return false;" style="width: auto; max-width: 98%; max-height: calc(100% - 8px); object-fit: contain; display: inline-block; margin: 0 auto; box-shadow: 0 4px 18px rgba(0,0,0,0.1); background: #fff; border-radius: 4px; transition: width 0.15s ease;" onerror="this.onerror=null;this.src='/api/media-proxy?driveId=1NuRUWqMk9uP8FsUCYGsf5Qq9ersIigv_&kind=image'">
+        <img id="embedded-modal-img" src="" alt="Embedded study material preview" draggable="false" referrerPolicy="no-referrer" oncontextmenu="return false;" style="width: auto; max-width: 98%; max-height: calc(100% - 8px); object-fit: contain; display: inline-block; margin: 0 auto; box-shadow: 0 4px 18px rgba(0,0,0,0.1); background: #fff; border-radius: 4px; transition: width 0.15s ease;" onerror="this.onerror=null;this.src='/api/media-proxy?driveId=1NuRUWqMk9uP8FsUCYGsf5Qq9ersIigv_&kind=image'">
       </div>
       <!-- Watermark Layer positioned ON TOP of the image with pointer-events: none -->
       <div class="global-watermark-layer" style="position: fixed; inset: 0; width: 100%; height: 100%; opacity: 0.14; z-index: 10; pointer-events: none; color: #0f172a;"></div>
@@ -346,16 +346,16 @@
             <button type="button" class="btn btn-sm btn-secondary" data-modaltf="alltime" onclick="switchModalLeaderboardTimeframe('alltime', this)" style="font-size: 11px; padding: 4px 10px;">🏆 All-Time</button>
             <button type="button" class="btn btn-sm btn-secondary" data-modaltf="today" onclick="switchModalLeaderboardTimeframe('today', this)" style="font-size: 11px; padding: 4px 10px;">⚡ Today</button>
           </div>
-          <button class="btn btn-danger btn-sm" onclick="document.getElementById('today-full-leaderboard-modal').style.display='none'"><i class="fa-solid fa-xmark"></i> Close</button>
+          <button type="button" class="btn btn-danger btn-sm" onclick="document.getElementById('today-full-leaderboard-modal').style.display='none'"><i class="fa-solid fa-xmark"></i> Close</button>
         </div>
       </div>
       <div style="display: flex; gap: 8px; flex-wrap: wrap;">
-        <button class="btn btn-sm btn-primary today-lb-tab-btn" data-lbtab="ALL" onclick="renderTodayFullLeaderboardModalTable('ALL', this)">🏆 All Categories</button>
-        <button class="btn btn-sm btn-secondary today-lb-tab-btn" data-lbtab="typing" onclick="renderTodayFullLeaderboardModalTable('typing', this)">⌨️ Typing Rankers</button>
-        <button class="btn btn-sm btn-secondary today-lb-tab-btn" data-lbtab="pitman" onclick="renderTodayFullLeaderboardModalTable('pitman', this)">📖 Pitman Rankers</button>
-        <button class="btn btn-sm btn-secondary today-lb-tab-btn" data-lbtab="audio" onclick="renderTodayFullLeaderboardModalTable('audio', this)">🎧 Audio Dictation Rankers</button>
-        <button class="btn btn-sm btn-secondary today-lb-tab-btn" data-lbtab="learning" onclick="renderTodayFullLeaderboardModalTable('learning', this)">🎓 Learning Typing Rankers</button>
-        <button class="btn btn-sm btn-secondary today-lb-tab-btn" data-lbtab="cbt" onclick="renderTodayFullLeaderboardModalTable('cbt', this)">🖥️ CBT Exam Rankers</button>
+        <button type="button" class="btn btn-sm btn-primary today-lb-tab-btn" data-lbtab="ALL" onclick="renderTodayFullLeaderboardModalTable('ALL', this)">🏆 All Categories</button>
+        <button type="button" class="btn btn-sm btn-secondary today-lb-tab-btn" data-lbtab="typing" onclick="renderTodayFullLeaderboardModalTable('typing', this)">⌨️ Typing Rankers</button>
+        <button type="button" class="btn btn-sm btn-secondary today-lb-tab-btn" data-lbtab="pitman" onclick="renderTodayFullLeaderboardModalTable('pitman', this)">📖 Pitman Rankers</button>
+        <button type="button" class="btn btn-sm btn-secondary today-lb-tab-btn" data-lbtab="audio" onclick="renderTodayFullLeaderboardModalTable('audio', this)">🎧 Audio Dictation Rankers</button>
+        <button type="button" class="btn btn-sm btn-secondary today-lb-tab-btn" data-lbtab="learning" onclick="renderTodayFullLeaderboardModalTable('learning', this)">🎓 Learning Typing Rankers</button>
+        <button type="button" class="btn btn-sm btn-secondary today-lb-tab-btn" data-lbtab="cbt" onclick="renderTodayFullLeaderboardModalTable('cbt', this)">🖥️ CBT Exam Rankers</button>
       </div>
       <div id="today-full-leaderboard-my-summary" style="background: rgba(79,70,229,0.08); border: 1px solid rgba(79,70,229,0.25); padding: 10px 14px; border-radius: 10px; font-size: 12px; font-weight: 700; color: var(--secondary);"></div>
       <div id="today-full-leaderboard-table-wrap" style="overflow-y: auto; flex: 1; border: 1px solid var(--border); border-radius: 10px;"></div>
@@ -523,7 +523,7 @@
 
       <div style="display: flex; justify-content: flex-end; gap: 10px;">
         <button type="button" class="btn btn-secondary" onclick="closeSuperadminPermissionsModal()">Cancel</button>
-        <button class="btn btn-primary" onclick="saveSuperadminPermissionsModal()"><i class="fa-solid fa-floppy-disk"></i> Save All Tab &amp; Upload Permissions</button>
+        <button type="button" class="btn btn-primary" onclick="saveSuperadminPermissionsModal()"><i class="fa-solid fa-floppy-disk"></i> Save All Tab &amp; Upload Permissions</button>
       </div>
     </div>
   </div>

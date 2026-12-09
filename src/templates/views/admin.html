@@ -641,9 +641,9 @@
 
       <div id="admin-materials-table-container" style="overflow-x: auto;"></div>
       <div style="display: flex; justify-content: space-between; align-items: center; margin-top: 14px; padding: 0 4px;">
-        <button class="btn btn-secondary btn-sm" onclick="paginateAdminMaterials(-1)"><i class="fa-solid fa-chevron-left"></i> Previous</button>
+        <button type="button" class="btn btn-secondary btn-sm" onclick="paginateAdminMaterials(-1)"><i class="fa-solid fa-chevron-left"></i> Previous</button>
         <span id="admin-materials-page-indicator" style="font-size: 13px; font-weight: 600; color: var(--text-muted);">Page 1 of 1</span>
-        <button class="btn btn-secondary btn-sm" onclick="paginateAdminMaterials(1)">Next <i class="fa-solid fa-chevron-right"></i></button>
+        <button type="button" class="btn btn-secondary btn-sm" onclick="paginateAdminMaterials(1)">Next <i class="fa-solid fa-chevron-right"></i></button>
       </div>
     </div>
   </div>
@@ -718,18 +718,15 @@
 
       <!-- Clean Responsive Users Table -->
       <div class="table-responsive" style="overflow-x: auto; border-radius: 10px; border: 1px solid var(--border); -webkit-overflow-scrolling: touch;">
-        <table class="rp-admin-clean-table" style="min-width: 1160px;">
+        <table class="rp-admin-clean-table" style="min-width: 780px;">
           <thead>
             <tr>
-              <th style="min-width: 90px;">UserID</th>
+              <th style="min-width: 112px;">UserID &amp; Status</th>
               <th style="min-width: 210px;">Name &amp; Permissions</th>
-              <th style="min-width: 185px;">Email &amp; Verification</th>
-              <th style="min-width: 125px;">Mobile No.</th>
-              <th style="min-width: 165px;">Password</th>
-              <th style="min-width: 190px;">Batch &amp; Validity</th>
-              <th style="min-width: 120px;">Role</th>
-              <th style="min-width: 108px;">Status</th>
-              <th style="min-width: 210px;">Actions</th>
+              <th style="min-width: 205px;">Email &amp; Mobile</th>
+              <th style="min-width: 175px;">Batch &amp; Validity</th>
+              <th style="min-width: 115px;">Role</th>
+              <th style="min-width: 195px;">Actions</th>
             </tr>
           </thead>
           <tbody id="admin-users-tbody"></tbody>
@@ -1161,9 +1158,9 @@
         </table>
       </div>
       <div style="display: flex; justify-content: space-between; align-items: center; margin-top: 12px;">
-        <button class="btn btn-secondary btn-sm" onclick="paginateLogs(-1)"><i class="fa-solid fa-chevron-left"></i> Previous</button>
+        <button type="button" class="btn btn-secondary btn-sm" onclick="paginateLogs(-1)"><i class="fa-solid fa-chevron-left"></i> Previous</button>
         <span id="logs-page-indicator" style="font-size: 12px; font-weight: 700; color: var(--text-muted);">Page 1</span>
-        <button class="btn btn-secondary btn-sm" onclick="paginateLogs(1)">Next <i class="fa-solid fa-chevron-right"></i></button>
+        <button type="button" class="btn btn-secondary btn-sm" onclick="paginateLogs(1)">Next <i class="fa-solid fa-chevron-right"></i></button>
       </div>
     </div>
   </div>
@@ -1230,9 +1227,9 @@
       <div id="admin-subtabs-table-container" style="overflow-x: auto; border-radius: 10px;"></div>
 
       <div style="display: flex; justify-content: space-between; align-items: center; margin-top: 14px; padding: 10px 4px 0 4px; border-top: 1px solid var(--border);">
-        <button class="btn btn-secondary btn-sm" onclick="paginateAdminSubtabs(-1)"><i class="fa-solid fa-chevron-left"></i> Previous</button>
+        <button type="button" class="btn btn-secondary btn-sm" onclick="paginateAdminSubtabs(-1)"><i class="fa-solid fa-chevron-left"></i> Previous</button>
         <span id="admin-subtabs-page-indicator" style="font-size: 12.5px; font-weight: 700; color: var(--text-muted);">Page 1 of 1</span>
-        <button class="btn btn-secondary btn-sm" onclick="paginateAdminSubtabs(1)">Next <i class="fa-solid fa-chevron-right"></i></button>
+        <button type="button" class="btn btn-secondary btn-sm" onclick="paginateAdminSubtabs(1)">Next <i class="fa-solid fa-chevron-right"></i></button>
       </div>
     </div>
   </div>
@@ -1699,9 +1696,9 @@
         </div>
         <div id="admin-eval-rules-table-container" style="overflow-x: auto; margin-top: 10px;"></div>
         <div style="display: flex; justify-content: space-between; align-items: center; margin-top: 14px; padding: 0 4px;">
-          <button class="btn btn-secondary btn-sm" onclick="paginateEvalRules(-1)"><i class="fa-solid fa-chevron-left"></i> Previous</button>
+          <button type="button" class="btn btn-secondary btn-sm" onclick="paginateEvalRules(-1)"><i class="fa-solid fa-chevron-left"></i> Previous</button>
           <span id="admin-eval-rules-page-indicator" style="font-size: 13px; font-weight: 600; color: var(--text-muted);">Page 1 of 1</span>
-          <button class="btn btn-secondary btn-sm" onclick="paginateEvalRules(1)">Next <i class="fa-solid fa-chevron-right"></i></button>
+          <button type="button" class="btn btn-secondary btn-sm" onclick="paginateEvalRules(1)">Next <i class="fa-solid fa-chevron-right"></i></button>
         </div>
       </div>
     </div>
@@ -1973,7 +1970,7 @@
               <span><i class="fa-brands fa-telegram" style="color: #0284c7;"></i> Telegram Auto</span>
             </label>
             <div style="display: inline-flex; align-items: center; gap: 5px; flex-wrap: wrap;">
-              <input type="time" id="admin-live-rank-tg-time-input" class="form-control" title="Optional scheduled Telegram dispatch time (blank = Immediate on Live Test end)" style="width: auto; min-width: 92px; min-height: 26px; padding: 2px 5px; font-size: 11px; font-weight: 700; margin: 0;">
+              <input type="time" id="admin-live-rank-tg-time-input" class="form-control" onchange="if(typeof window.saveAdminLiveTestRankAutoSendConfig==='function') window.saveAdminLiveTestRankAutoSendConfig()" title="Optional scheduled Telegram dispatch time (blank = Immediate on Live Test end)" style="width: auto; min-width: 92px; min-height: 26px; padding: 2px 5px; font-size: 11px; font-weight: 700; margin: 0;">
               <button type="button" id="admin-live-rank-tg-toggle-btn" class="btn btn-secondary btn-sm" style="min-height: 24px; padding: 2px 7px; font-size: 10.5px; font-weight: 800;" onclick="if(typeof window.toggleAdminLiveRankAutoChannel==='function') window.toggleAdminLiveRankAutoChannel('telegram')">Pause</button>
               <span id="admin-live-rank-tg-badge" style="font-size: 10px; font-weight: 800; color: #0284c7; background: rgba(2,132,199,0.12); padding: 2px 6px; border-radius: 6px;">ON</span>
             </div>
@@ -1984,7 +1981,7 @@
               <span><i class="fa-solid fa-envelope" style="color: #059669;"></i> Email to Participants</span>
             </label>
             <div style="display: inline-flex; align-items: center; gap: 5px; flex-wrap: wrap;">
-              <input type="time" id="admin-live-rank-email-time-input" class="form-control" title="Optional scheduled Participant Email dispatch time (blank = Immediate on Live Test end)" style="width: auto; min-width: 92px; min-height: 26px; padding: 2px 5px; font-size: 11px; font-weight: 700; margin: 0;">
+              <input type="time" id="admin-live-rank-email-time-input" class="form-control" onchange="if(typeof window.saveAdminLiveTestRankAutoSendConfig==='function') window.saveAdminLiveTestRankAutoSendConfig()" title="Optional scheduled Participant Email dispatch time (blank = Immediate on Live Test end)" style="width: auto; min-width: 92px; min-height: 26px; padding: 2px 5px; font-size: 11px; font-weight: 700; margin: 0;">
               <button type="button" id="admin-live-rank-email-toggle-btn" class="btn btn-secondary btn-sm" style="min-height: 24px; padding: 2px 7px; font-size: 10.5px; font-weight: 800;" onclick="if(typeof window.toggleAdminLiveRankAutoChannel==='function') window.toggleAdminLiveRankAutoChannel('email')">Pause</button>
               <span id="admin-live-rank-email-badge" style="font-size: 10px; font-weight: 800; color: #059669; background: rgba(16,185,129,0.12); padding: 2px 6px; border-radius: 6px;">ON</span>
             </div>
@@ -2591,9 +2588,9 @@
         <p style="color: var(--text-muted); padding: 14px;">Loading leaderboard data...</p>
       </div>
       <div style="display: flex; justify-content: space-between; align-items: center; margin-top: 14px; padding: 0 4px;">
-        <button class="btn btn-secondary btn-sm" onclick="paginateAdminLeaderboard(-1)"><i class="fa-solid fa-chevron-left"></i> Previous</button>
+        <button type="button" class="btn btn-secondary btn-sm" onclick="paginateAdminLeaderboard(-1)"><i class="fa-solid fa-chevron-left"></i> Previous</button>
         <span id="admin-leaderboard-page-indicator" style="font-size: 13px; font-weight: 700; color: var(--text-muted);">Page 1 of 1</span>
-        <button class="btn btn-secondary btn-sm" onclick="paginateAdminLeaderboard(1)">Next <i class="fa-solid fa-chevron-right"></i></button>
+        <button type="button" class="btn btn-secondary btn-sm" onclick="paginateAdminLeaderboard(1)">Next <i class="fa-solid fa-chevron-right"></i></button>
       </div>
     </div>
   </div>
@@ -2693,9 +2690,9 @@
         </table>
       </div>
       <div style="display: flex; justify-content: space-between; align-items: center; margin-top: 14px; padding: 0 4px;">
-        <button class="btn btn-secondary btn-sm" onclick="paginateAdminFeedback(-1)"><i class="fa-solid fa-chevron-left"></i> Previous</button>
+        <button type="button" class="btn btn-secondary btn-sm" onclick="paginateAdminFeedback(-1)"><i class="fa-solid fa-chevron-left"></i> Previous</button>
         <span id="admin-feedback-page-indicator" style="font-size: 13px; font-weight: 700; color: var(--text-muted);">Page 1 of 1</span>
-        <button class="btn btn-secondary btn-sm" onclick="paginateAdminFeedback(1)">Next <i class="fa-solid fa-chevron-right"></i></button>
+        <button type="button" class="btn btn-secondary btn-sm" onclick="paginateAdminFeedback(1)">Next <i class="fa-solid fa-chevron-right"></i></button>
       </div>
     </div>
   </div>

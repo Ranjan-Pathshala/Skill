@@ -10870,10 +10870,13 @@ export function openLiveBatchMeritListModal(liveTestId, fromAdminPanel = false) 
       modal.style.display = 'flex';
     }
 
-setInterval(() => {
-        const audio = getActiveDictationAudioElement();
+if (typeof window !== 'undefined' && window.__rpPyramidDrillInterval) {
+        clearInterval(window.__rpPyramidDrillInterval);
+    }
+    window.__rpPyramidDrillInterval = setInterval(() => {
         const st = window.__pyramidDrillState;
         if (!st || !st.active) return;
+        const audio = getActiveDictationAudioElement();
 
         const isHtml5Playing = Boolean(audio && !audio.paused && !audio.ended && audio.dataset.useTtsFallback !== 'true');
         const isYtPlaying = Boolean(window.__rpYtDictationPlaying);

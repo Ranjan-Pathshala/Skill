@@ -620,14 +620,26 @@ export function initGlobalUnsavedGuard(): void {
   });
 
   window.addEventListener('beforeunload', (ev) => {
+    const winRef = window as unknown as Record<string, unknown>;
+    // Persist any in-progress exam draft immediately before navigation/refresh
+    if (typeof winRef.captureActiveExamAutosave === 'function') {
+      try {
+        (winRef.captureActiveExamAutosave as (syncCloud?: boolean) => void)(false);
+      } catch {
+        // ignore storage errors on unload
+      }
+    }
     // Never warn on Login / Auth screens when user is not signed in
     const authView = document.getElementById('view-auth');
     if (authView && (authView.classList.contains('active') || window.getComputedStyle(authView).display !== 'none')) {
       return;
     }
-    // Active exam modal / CBT handles its own confirmation; here warn only on actual visible unsaved form edits
-    const dirty = getDirtyScopesInside(document.body, true);
-    if (dirty.length > 0) {
+    const isExamActive =
+      typeof winRef.isAnyActiveExamRunning === 'function'
+        ? Boolean((winRef.isAnyActiveExamRunning as () => boolean)())
+        : false;
+    const dirty = isExamActive ? [] : getDirtyScopesInside(document.body, true);
+    if (isExamActive || dirty.length > 0) {
       ev.preventDefault();
       ev.returnValue = '';
     }

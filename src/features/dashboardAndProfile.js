@@ -508,9 +508,9 @@ export async function confirmProfileUpdateWithOtp() {
           mobileOtpCode: enteredWaOtp,
           mfaEnabled: false,
           preferences
-        });
+        }, false, 0);
 
-        if (res && res.success) {
+        if (res && res.success === true && res.verified === true && !res.deduplicated && !res.inProgress) {
           let prevCustomPrefs = {};
           try { prevCustomPrefs = JSON.parse(localStorage.getItem('steno_user_custom_prefs') || '{}') || {}; } catch (_pe) {}
           const mergedPrefs = {

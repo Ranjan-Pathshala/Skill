@@ -154,7 +154,7 @@ export function registerPortalHooks() {
       }, 40);
     } else if ((subTab === 'enterprise-ops' || subTab === 'enterprise') && typeof window.renderAdminEnterpriseOpsSubtab === 'function') {
       setTimeout(() => window.renderAdminEnterpriseOpsSubtab(), 30);
-    } else if (subTab === 'maintenance' && typeof window.loadAdminSystemAutomationStatus === 'function') {
+    } else if ((subTab === 'banner' || subTab === 'maintenance') && typeof window.loadAdminSystemAutomationStatus === 'function') {
       setTimeout(() => window.loadAdminSystemAutomationStatus(true), 40);
     }
 

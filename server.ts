@@ -20,9 +20,64 @@ const DEFAULT_GAS_ENDPOINT =
   'https://script.google.com/macros/s/AKfycbwl78VM_WN1YNH8uq2rq2AH1_Ys5O_aWC0tXwqXM9qF9ZCYVNUvT2MhXRffUPIckFMmCQ/exec';
 
 function resolveGasEndpoint(): string {
-  const envUrl = String(process.env.VITE_APPS_SCRIPT_URL || '').trim();
+  const envUrl = String(process.env.APPS_SCRIPT_URL || process.env.VITE_APPS_SCRIPT_URL || '').trim();
   if (/^https?:\/\//i.test(envUrl)) return envUrl;
   return DEFAULT_GAS_ENDPOINT;
+}
+
+function getRequestHost(req: Request): string {
+  const fwd = String(req.headers['x-forwarded-host'] || '').split(',')[0].trim();
+  const host = fwd || String(req.headers.host || '').trim();
+  return host.toLowerCase();
+}
+
+function hasPortalSessionCookie(req: Request): boolean {
+  const cookieHeader = String(req.headers.cookie || '');
+  return /(?:^|;\s*)rp_portal_sid=1(?:;|$)/.test(cookieHeader);
+}
+
+function isAuthorizedMediaProxyRequest(req: Request): boolean {
+  const secFetchSite = String(req.headers['sec-fetch-site'] || '').trim().toLowerCase();
+  if (secFetchSite === 'same-origin' || secFetchSite === 'same-site') return true;
+  if (hasPortalSessionCookie(req)) return true;
+
+  const reqHost = getRequestHost(req);
+  if (reqHost) {
+    for (const hdr of [req.headers.origin, req.headers.referer]) {
+      const val = String(hdr || '').trim();
+      if (!val) continue;
+      try {
+        const parsed = new URL(val);
+        if (parsed.host.toLowerCase() === reqHost) return true;
+      } catch {
+        // ignore malformed origin/referer
+      }
+    }
+  }
+  return false;
+}
+
+function syncPortalSessionCookieFromGas(req: Request, res: Response, rawBody: string, responseText: string): void {
+  try {
+    const reqObj = JSON.parse(rawBody || '{}') as { action?: string };
+    const action = String(reqObj?.action || '').trim();
+    const resObj = JSON.parse(responseText || '{}') as { success?: boolean; valid?: boolean; sessionInvalid?: boolean };
+    const isHttps = req.secure || String(req.headers['x-forwarded-proto'] || '').toLowerCase().includes('https');
+    const cookieFlags = isHttps
+      ? 'Path=/; HttpOnly; Secure; SameSite=None; Partitioned'
+      : 'Path=/; HttpOnly; SameSite=Lax';
+
+    if (action === 'logout' || resObj?.sessionInvalid === true) {
+      res.setHeader('Set-Cookie', `rp_portal_sid=; ${cookieFlags}; Max-Age=0`);
+      return;
+    }
+    const isAuthAction = action === 'login' || action === 'verifySession' || action === 'verifySessionToken' || action === 'getDashboardData';
+    if (isAuthAction && (resObj?.success === true || resObj?.valid === true)) {
+      res.setHeader('Set-Cookie', `rp_portal_sid=1; ${cookieFlags}; Max-Age=86400`);
+    }
+  } catch {
+    // ignore non-JSON payloads
+  }
 }
 
 // ============================================================================
@@ -734,6 +789,10 @@ function looksLikeHtmlPrefix(buf: Buffer): boolean {
 }
 
 async function handleMediaProxy(req: Request, res: Response): Promise<void> {
+  if (!isAuthorizedMediaProxyRequest(req)) {
+    res.status(403).json({ error: 'Direct external media proxy requests are not permitted.' });
+    return;
+  }
   const isDownloadMode = String(req.query.download || '') === '1' || String(req.query.download || '').toLowerCase() === 'true';
   const requestedFilename = String(req.query.filename || '').trim();
   const fetchMode = String(req.headers['sec-fetch-mode'] || '').toLowerCase();
@@ -1555,6 +1614,8 @@ const GAS_USER_CACHE_TTL_MS: Record<string, { ttlMs: number; swrMs: number }> = 
 
 // User-private writes only invalidate that caller's scoped cache (never stalling other active students)
 const GAS_USER_PRIVATE_MUTATIONS = new Set<string>([
+  'login',
+  'logout',
   'saveExamDraft',
   'clearExamDraft',
   'saveDailyGoalProgress',
@@ -1592,7 +1653,7 @@ const GAS_USER_SHARED_MUTATIONS = new Set<string>([
 
 const GAS_PROXY_READ_CACHE = new Map<string, GasProxyCacheEntry>();
 const GAS_PROXY_INFLIGHT = new Map<string, Promise<{ status: number; text: string; isJson: boolean }>>();
-const GAS_PROXY_CACHE_MAX_ENTRIES = 160;
+const GAS_PROXY_CACHE_MAX_ENTRIES = 300;
 let lastGasWarmTs = 0;
 let lastServerTrafficTs = Date.now();
 
@@ -1870,6 +1931,7 @@ async function handleGasProxy(req: Request, res: Response): Promise<void> {
       storeCacheResult(cacheInfo.cacheKey, cacheInfo.ttlMs, cacheInfo.swrMs, result);
     }
 
+    syncPortalSessionCookieFromGas(req, res, rawBody, result.text);
     sendJsonWithOptionalGzip(req, res, result.status, result.text);
   } catch (err) {
     if (cacheInfo.cacheKey) GAS_PROXY_INFLIGHT.delete(cacheInfo.cacheKey);
@@ -1885,7 +1947,11 @@ async function handleGasProxy(req: Request, res: Response): Promise<void> {
 async function startServer(): Promise<void> {
   const app = express();
   app.disable('x-powered-by');
-  app.use((_req: Request, res: Response, next) => {
+  app.use((req: Request, res: Response, next) => {
+    if (/\.gs$/i.test(req.path || '')) {
+      res.status(404).end();
+      return;
+    }
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
     res.setHeader('Permissions-Policy', 'geolocation=(), payment=(), usb=()');

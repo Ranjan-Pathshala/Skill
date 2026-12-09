@@ -2495,21 +2495,24 @@ window.renderWeeklyStudyPlanner = function() {
             const key = `${st.track}_d${st.selectedDayIdx}_${t.id}`;
             const checked = !!st.completedMap[key];
             const safeTitle = safeEsc(t.title);
-            const iconHex = iconColorMap[t.color] || t.color || '#4f46e5';
+            const safeTaskId = safeEsc(t.id);
+            const safeActionView = safeEsc(t.actionView || 'audio');
+            const safeIcon = /^[a-z0-9-]+$/i.test(String(t.icon || '')) ? String(t.icon) : 'fa-check-circle';
+            const iconHex = iconColorMap[t.color] || (/^#[0-9a-f]{3,8}$/i.test(String(t.color || '')) ? String(t.color) : '#4f46e5');
             const rowBg = checked ? 'rgba(16,185,129,0.08)' : 'var(--background)';
             const rowBorder = checked ? 'rgba(16,185,129,0.35)' : 'var(--border)';
             return `
                 <div style="display:flex; align-items:center; justify-content:space-between; gap:10px; padding:10px 12px; border-radius:10px; border:1px solid ${rowBorder}; background:${rowBg};">
                     <label style="display:flex; align-items:center; gap:10px; cursor:pointer; flex:1; min-width:0; margin:0;">
-                        <input type="checkbox" ${checked ? 'checked' : ''} onchange="toggleWeeklyStudyPlannerTask(${st.selectedDayIdx}, '${t.id}')" style="width:16px; height:16px; accent-color:#4f46e5; flex-shrink:0; margin:0;">
-                        <i class="fas ${t.icon || 'fa-check-circle'}" style="font-size:13px; color:${iconHex}; flex-shrink:0;"></i>
+                        <input type="checkbox" ${checked ? 'checked' : ''} data-day-idx="${Number(st.selectedDayIdx)}" data-task-id="${safeTaskId}" onchange="toggleWeeklyStudyPlannerTask(Number(this.dataset.dayIdx), this.dataset.taskId)" style="width:16px; height:16px; accent-color:#4f46e5; flex-shrink:0; margin:0;">
+                        <i class="fas ${safeIcon}" style="font-size:13px; color:${iconHex}; flex-shrink:0;"></i>
                         <span style="font-size:12.5px; font-weight:700; color:${checked ? 'var(--text-muted)' : 'var(--secondary)'}; text-decoration:${checked ? 'line-through' : 'none'}; line-height:1.35;">${safeTitle}</span>
                     </label>
                     <div style="display:flex; align-items:center; gap:6px; flex-shrink:0;">
-                        <button type="button" class="btn btn-secondary btn-sm" style="padding:4px 10px; min-height:28px; font-size:11px; font-weight:700;" onclick="(function(v){var map={audiodictation:'audio',learning:'learningtyping',typing:'typingtest'};var target=map[v]||v;if(typeof navigateTo==='function'){navigateTo(target,true,true);}})('${t.actionView}')">
+                        <button type="button" class="btn btn-secondary btn-sm" style="padding:4px 10px; min-height:28px; font-size:11px; font-weight:700;" data-action-view="${safeActionView}" onclick="(function(v){var map={audiodictation:'audio',learning:'learningtyping',typing:'typingtest'};var target=map[v]||v;if(typeof navigateTo==='function'){navigateTo(target,true,true);}})(this.dataset.actionView)">
                             Go <i class="fas fa-arrow-right" style="margin-left:3px;"></i>
                         </button>
-                        ${t.isCustom ? `<button type="button" class="btn btn-secondary btn-sm" onclick="removeCustomStudyPlannerTask(${st.selectedDayIdx}, '${t.id}')" title="Remove task" style="padding:4px 8px; min-height:28px; font-size:11px; color:var(--danger);">✕</button>` : ''}
+                        ${t.isCustom ? `<button type="button" class="btn btn-secondary btn-sm" data-day-idx="${Number(st.selectedDayIdx)}" data-task-id="${safeTaskId}" onclick="removeCustomStudyPlannerTask(Number(this.dataset.dayIdx), this.dataset.taskId)" title="Remove task" style="padding:4px 8px; min-height:28px; font-size:11px; color:var(--danger);">✕</button>` : ''}
                     </div>
                 </div>
             `;

@@ -426,7 +426,7 @@ window.syncWeeklyAutoBadgesUI = function() {
         }
     };
 
-window.saveAdminDailyReportPrefsLocal = function() {
+window.syncAdminDailyReportBadgesOnly = function() {
         try {
             const chEl = document.getElementById('admin-daily-report-channel-select');
             const tmEl = document.getElementById('admin-daily-report-time-input');
@@ -457,17 +457,27 @@ window.saveAdminDailyReportPrefsLocal = function() {
               emBadge.textContent = emOn ? 'ON' : 'PAUSED';
               emBadge.style.color = emOn ? '#059669' : '#64748b';
             }
-            // Debounced automatic persistence to Google Sheets so times & channels never live only in localStorage
+            return { chVal, tgTimeVal, emTimeVal, tgOn, emOn };
+        } catch (e) {
+            return null;
+        }
+    };
+
+window.saveAdminDailyReportPrefsLocal = function() {
+        try {
+            const snap = window.syncAdminDailyReportBadgesOnly();
+            if (!snap) return;
+            // Debounced persistence to Google Sheets ONLY on explicit user changes
             if (typeof apiCall === 'function' && portalState.currentUser) {
               clearTimeout(window._rpDailyPrefsSheetSyncTimer);
               window._rpDailyPrefsSheetSyncTimer = setTimeout(() => {
                 apiCall('saveSettings', {
-                  DAILY_DIGEST_CHANNEL: chVal,
-                  DAILY_DIGEST_TIME: tgTimeVal,
-                  DAILY_DIGEST_TG_TIME: tgTimeVal,
-                  DAILY_DIGEST_EMAIL_TIME: emTimeVal,
-                  DAILY_DIGEST_TG_ENABLED: tgOn ? 'Yes' : 'No',
-                  DAILY_DIGEST_EMAIL_ENABLED: emOn ? 'Yes' : 'No'
+                  DAILY_DIGEST_CHANNEL: snap.chVal,
+                  DAILY_DIGEST_TIME: snap.tgTimeVal,
+                  DAILY_DIGEST_TG_TIME: snap.tgTimeVal,
+                  DAILY_DIGEST_EMAIL_TIME: snap.emTimeVal,
+                  DAILY_DIGEST_TG_ENABLED: snap.tgOn ? 'Yes' : 'No',
+                  DAILY_DIGEST_EMAIL_ENABLED: snap.emOn ? 'Yes' : 'No'
                 }, true).catch(() => {});
               }, 600);
             }
@@ -1597,7 +1607,7 @@ window.checkAndSubmitWordOutlineRequest = async function(optionalWord, sourceCon
           statusBox.style.background = 'rgba(245, 158, 11, 0.14)';
           statusBox.style.border = '1px solid #f59e0b';
           statusBox.style.color = '#b45309';
-          statusBox.innerHTML = `<i class="fa-solid fa-circle-check"></i> <strong>Word is already available!</strong> "${wordVal}" already exists in the <strong>Words &amp; Outlines</strong> tab under <em>${existingItem.Subtab || 'General'}</em>. Filtering to show it now...`;
+          statusBox.innerHTML = `<i class="fa-solid fa-circle-check"></i> <strong>Word is already available!</strong> "${escapeHtml(wordVal)}" already exists in the <strong>Words &amp; Outlines</strong> tab under <em>${escapeHtml(existingItem.Subtab || 'General')}</em>. Filtering to show it now...`;
         }
         const searchBox = document.getElementById('words-search') || document.getElementById('search-words');
         if (searchBox && getActiveViewName() === 'words') {
@@ -2406,8 +2416,8 @@ window.hydrateTelegramConfigFromServer = function(serverCfg) {
         const emStopBtn = document.getElementById('suite-email-auto-stop-btn');
         if (tgToggle) tgToggle.checked = Boolean(merged.autoSendEnabled);
         if (emToggle) emToggle.checked = Boolean(merged.emailAutoSendEnabled);
-        if (tgTimeEl && /^\d{2}:\d{2}$/.test(merged.telegramAutoTime)) tgTimeEl.value = merged.telegramAutoTime;
-        if (emTimeEl && /^\d{2}:\d{2}$/.test(merged.emailAutoTime)) emTimeEl.value = merged.emailAutoTime;
+        if (tgTimeEl) tgTimeEl.value = /^\d{2}:\d{2}$/.test(merged.telegramAutoTime) ? merged.telegramAutoTime : '';
+        if (emTimeEl) emTimeEl.value = /^\d{2}:\d{2}$/.test(merged.emailAutoTime) ? merged.emailAutoTime : '';
         if (tgStopBtn) tgStopBtn.textContent = merged.autoSendEnabled ? 'Pause' : 'Restart';
         if (emStopBtn) emStopBtn.textContent = merged.emailAutoSendEnabled ? 'Pause' : 'Restart';
       } catch (_syncErr) {}
@@ -2472,8 +2482,12 @@ window.saveAdminTelegramChannelConfig = async function(silentToggle = false) {
     const botToken = ((botTokenEl || {}).value || '').trim();
     const autoSendEnabled = autoSendEl ? Boolean(autoSendEl.checked) : true;
     const emailAutoSendEnabled = emailAutoEl ? Boolean(emailAutoEl.checked) : true;
-    const telegramAutoTime = (tgAutoTimeEl && /^\d{2}:\d{2}$/.test(tgAutoTimeEl.value)) ? tgAutoTimeEl.value : String(prev.telegramAutoTime || '');
-    const emailAutoTime = (emailAutoTimeEl && /^\d{2}:\d{2}$/.test(emailAutoTimeEl.value)) ? emailAutoTimeEl.value : String(prev.emailAutoTime || '');
+    const telegramAutoTime = tgAutoTimeEl
+      ? (/^\d{2}:\d{2}$/.test(String(tgAutoTimeEl.value || '').trim()) ? String(tgAutoTimeEl.value).trim() : '')
+      : String(prev.telegramAutoTime || '');
+    const emailAutoTime = emailAutoTimeEl
+      ? (/^\d{2}:\d{2}$/.test(String(emailAutoTimeEl.value || '').trim()) ? String(emailAutoTimeEl.value).trim() : '')
+      : String(prev.emailAutoTime || '');
 
     const isExplicitEdit = Boolean(window._isEditingTelegramConfig);
     const channelLink = silentToggle ? (prev.channelLink || '') : (isExplicitEdit ? typedLink : (typedLink || prev.channelLink || ''));
@@ -4334,7 +4348,11 @@ export function captureActiveExamAutosave(syncCloud = false) {
           originTab: window.lastOriginTabBeforeTest || portalState.activeTab || 'dashboard',
           updatedAt: Date.now()
         };
-        localStorage.setItem(AUTOSAVE_TYPING_KEY, JSON.stringify(draftObj));
+        const writeDraft = (k, val) => {
+          if (typeof window.safeStorageSet === 'function') window.safeStorageSet(k, val);
+          else { try { localStorage.setItem(k, val); } catch (_e) {} }
+        };
+        writeDraft(AUTOSAVE_TYPING_KEY, JSON.stringify(draftObj));
         syncExamDraftToCloudNow('typing', examKey, passageTitleStr || titleStr, draftObj, Boolean(syncCloud));
       } else if (audioTransBox && audioTransBox.offsetParent !== null && audioTransBox.value && audioTransBox.value.trim().length > 0) {
         const matId = (portalState.pendingAudioDictationItem && (portalState.pendingAudioDictationItem.ID || portalState.pendingAudioDictationItem.id)) || '';
@@ -4357,7 +4375,8 @@ export function captureActiveExamAutosave(syncCloud = false) {
           remainingSec,
           updatedAt: Date.now()
         };
-        localStorage.setItem(AUTOSAVE_TYPING_KEY, JSON.stringify(draftObj));
+        if (typeof window.safeStorageSet === 'function') window.safeStorageSet(AUTOSAVE_TYPING_KEY, JSON.stringify(draftObj));
+        else { try { localStorage.setItem(AUTOSAVE_TYPING_KEY, JSON.stringify(draftObj)); } catch (_e) {} }
         syncExamDraftToCloudNow('typing', examKey, titleStr, draftObj, Boolean(syncCloud));
       }
 
@@ -4383,7 +4402,8 @@ export function captureActiveExamAutosave(syncCloud = false) {
           timeLeftSec: cbtTimerSec,
           updatedAt: Date.now()
         };
-        localStorage.setItem(AUTOSAVE_CBT_KEY, JSON.stringify(draftObj));
+        if (typeof window.safeStorageSet === 'function') window.safeStorageSet(AUTOSAVE_CBT_KEY, JSON.stringify(draftObj));
+        else { try { localStorage.setItem(AUTOSAVE_CBT_KEY, JSON.stringify(draftObj)); } catch (_e) {} }
         syncExamDraftToCloudNow('cbt', examKey, titleStr, draftObj, Boolean(syncCloud));
       }
     } catch (e) {}
@@ -4577,8 +4597,19 @@ window.restoreExamCrashRecoveryDraft = function(kind) {
         }
         if (typeof window.startTypingExam === 'function') {
           const resumeRules = draft.rules || { examDisplayName: draft.ruleTitle || 'Resumed Test', timeLimit: draft.remainingSec > 30 ? Math.ceil(draft.remainingSec / 60) : 10, backspaceMode: 'on' };
-          window.startTypingExam(fallbackItem, draft.ruleKey || '', resumeRules, true);
-          setTimeout(applyDraftIntoActiveInput, 180);
+          Promise.resolve(window.startTypingExam(fallbackItem, draft.ruleKey || '', resumeRules, true)).then(() => {
+            let tries = 0;
+            const waitTypingReady = () => {
+              const box = document.getElementById('test-user-input') || document.getElementById('audio-transcription-box') || document.getElementById('transcribe-input');
+              if (box || tries >= 25) {
+                applyDraftIntoActiveInput();
+              } else {
+                tries++;
+                setTimeout(waitTypingReady, 100);
+              }
+            };
+            waitTypingReady();
+          });
           return;
         }
       } else if (kind === 'cbt') {
@@ -4603,11 +4634,21 @@ window.restoreExamCrashRecoveryDraft = function(kind) {
           applyCbtNow();
           return;
         }
-        // Directly re-open the CBT test bypassing instructions modal and restore answers + timer!
+        // Directly re-open the CBT test bypassing instructions modal and wait for questions to mount before restoring!
         if (draft.testId && typeof window.startCbtMockTest === 'function') {
           const overrideMins = draft.timeLeftSec > 30 ? Number((draft.timeLeftSec / 60).toFixed(2)) : null;
           Promise.resolve(window.startCbtMockTest(draft.testId, overrideMins, true, true)).then(() => {
-            setTimeout(applyCbtNow, 260);
+            let tries = 0;
+            const waitCbtReady = () => {
+              const ready = Boolean(window.cbtState && window.cbtState.activeTest && Array.isArray(window.cbtState.activeTest.questions) && window.cbtState.activeTest.questions.length > 0);
+              if (ready) {
+                applyCbtNow();
+              } else if (tries < 30) {
+                tries++;
+                setTimeout(waitCbtReady, 120);
+              }
+            };
+            waitCbtReady();
           });
           return;
         }
@@ -4709,38 +4750,54 @@ window.enhanceAllDateInputsForMobile = function(rootNode = document) {
 export function initExamCrashRecoveryHooks() {
     if (window.__rpExamCrashRecoveryInitialized) return;
     window.__rpExamCrashRecoveryInitialized = true;
-    setInterval(captureActiveExamAutosave, 4000);
+    window._rpExamAutosaveIntervalId = setInterval(() => {
+      if (document.hidden) return;
+      if (typeof window.isAnyActiveExamRunning === 'function' && window.isAnyActiveExamRunning()) {
+        captureActiveExamAutosave();
+      }
+    }, 4000);
     document.addEventListener('input', (ev) => {
       if (ev.target && (ev.target.id === 'test-user-input' || ev.target.id === 'audio-transcription-box' || ev.target.id === 'transcribe-input')) {
         captureActiveExamAutosave();
       }
     });
-    window.addEventListener('beforeunload', (ev) => {
-      captureActiveExamAutosave();
-      if (typeof window.isAnyActiveExamRunning === 'function' && window.isAnyActiveExamRunning()) {
-        ev.preventDefault();
-        ev.returnValue = 'You have an active test in progress. Your draft has been saved.';
-        return ev.returnValue;
-      }
-    });
 
-    // Harden exam typing inputs & mobile date inputs automatically whenever views/modals render
-    const hardenScan = () => {
+    // Harden exam typing inputs & mobile date inputs only inside newly added DOM subtrees
+    const hardenRoot = (rootNode) => {
+      if (!rootNode || (rootNode.nodeType !== 1 && rootNode.nodeType !== 9)) return;
       ['test-user-input', 'learning-user-input', 'learning-typing-input', 'transcribe-input', 'audio-transcription-box'].forEach((id) => {
         const el = document.getElementById(id);
-        if (el) window.hardenExamInputAgainstMobileAssist(el);
+        if (el && !el.dataset.rpHardened) {
+          el.dataset.rpHardened = '1';
+          window.hardenExamInputAgainstMobileAssist(el);
+        }
       });
-      window.enhanceAllDateInputsForMobile(document);
+      window.enhanceAllDateInputsForMobile(rootNode);
     };
-    hardenScan();
+    hardenRoot(document);
     try {
+      const pendingRoots = new Set();
       const mo = new MutationObserver((mutations) => {
-        const hasElementAdded = mutations.some((m) => m.addedNodes && m.addedNodes.length > 0);
-        if (!hasElementAdded) return;
+        let added = false;
+        for (const m of mutations) {
+          if (m.addedNodes && m.addedNodes.length > 0) {
+            for (const node of m.addedNodes) {
+              if (node && node.nodeType === 1) {
+                pendingRoots.add(node);
+                added = true;
+              }
+            }
+          }
+        }
+        if (!added) return;
         if (window.__rpDomHardenTimer) clearTimeout(window.__rpDomHardenTimer);
         window.__rpDomHardenTimer = setTimeout(() => {
           window.__rpDomHardenTimer = 0;
-          hardenScan();
+          const batch = Array.from(pendingRoots);
+          pendingRoots.clear();
+          batch.forEach((n) => {
+            if (n.isConnected) hardenRoot(n);
+          });
         }, 180);
       });
       mo.observe(document.body, { childList: true, subtree: true });

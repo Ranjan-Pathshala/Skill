@@ -66,7 +66,13 @@ export const AUTH_NON_RETRY_ACTIONS = {
   'signup': true,
   'login': true,
   'verifyMfaOtp': true,
-  'forgetPassword': true
+  'verifyMobileOtp': true,
+  'verifyWhatsAppOtp': true,
+  'sendMfaOtp': true,
+  'sendMobileVerificationOtp': true,
+  'sendWhatsAppOtp': true,
+  'forgetPassword': true,
+  'updateProfile': true
 };
 
 export const _inFlightReadRequests = new Map();
@@ -1595,13 +1601,15 @@ window.addEventListener("hashchange", () => {
 
 export function updateOnlineStatus() {
       const indicator = document.getElementById('offline-status-indicator');
-      if (!indicator) return;
-      
       if (!navigator.onLine) {
-        indicator.style.display = 'flex';
+        if (indicator) indicator.style.display = 'flex';
         showToast('⚠️ You are currently offline. Changes are saved locally.');
       } else {
-        indicator.style.display = 'none';
+        if (indicator) indicator.style.display = 'none';
+        try {
+          if (typeof flushPendingCloudWrites === 'function') flushPendingCloudWrites();
+          if (typeof window.flushFailedTestSubmissionsQueue === 'function') window.flushFailedTestSubmissionsQueue(true);
+        } catch (_syncErr) {}
       }
     }
 
@@ -1767,55 +1775,9 @@ export async function syncPortalDataInBackground(force = false) {
                 try { localStorage.setItem(`rp_daily_goal_${uid}`, String(goalVal)); } catch (e) {}
               }
             }
-            try {
-              const wkAuto = dashRes.weeklyAutoConfig || {};
-              const wkEmailOn = wkAuto.emailEnabled !== undefined ? Boolean(wkAuto.emailEnabled) : (typeof dashRes.autoWeeklyReportAll === 'boolean' ? dashRes.autoWeeklyReportAll : true);
-              const wkTgOn = wkAuto.telegramEnabled !== undefined ? Boolean(wkAuto.telegramEnabled) : true;
-              const wkTime = wkAuto.emailTime || dashRes.autoWeeklyReportTime || localStorage.getItem('rp_admin_weekly_report_time') || '18:00';
-              const wkTgTime = wkAuto.telegramTime || localStorage.getItem('rp_admin_weekly_report_tg_time') || '18:15';
-              localStorage.setItem('rp_admin_auto_weekly_report_all', wkEmailOn ? 'true' : 'false');
-              localStorage.setItem('rp_admin_auto_weekly_report_tg', wkTgOn ? 'true' : 'false');
-              localStorage.setItem('rp_admin_weekly_report_time', wkTime);
-              localStorage.setItem('rp_admin_weekly_report_tg_time', wkTgTime);
-              const wkChk = document.getElementById('admin-auto-weekly-report-all-chk');
-              const wkTgChk = document.getElementById('admin-auto-weekly-report-tg-chk');
-              const wkTimeEl = document.getElementById('admin-weekly-report-time-input');
-              const wkTgTimeEl = document.getElementById('admin-weekly-report-tg-time-input');
-              if (wkChk) wkChk.checked = wkEmailOn;
-              if (wkTgChk) wkTgChk.checked = wkTgOn;
-              if (wkTimeEl && /^\d{2}:\d{2}$/.test(wkTime)) wkTimeEl.value = wkTime;
-              if (wkTgTimeEl && /^\d{2}:\d{2}$/.test(wkTgTime)) wkTgTimeEl.value = wkTgTime;
-              if (typeof window.syncWeeklyAutoBadgesUI === 'function') window.syncWeeklyAutoBadgesUI();
-            } catch (e) {}
-            try {
-              const dAuto = dashRes.dailyAutoConfig || {};
-              const dailyTgTime = dAuto.telegramTime || dashRes.dailyDigestTime || localStorage.getItem('rp_admin_daily_report_time') || '23:50';
-              const dailyEmailTime = dAuto.emailTime || localStorage.getItem('rp_admin_daily_report_email_time') || '23:55';
-              const dailyCh = dashRes.dailyDigestChannel || localStorage.getItem('rp_admin_daily_report_channel') || 'both';
-              const dTimeEl = document.getElementById('admin-daily-report-time-input');
-              const dEmailTimeEl = document.getElementById('admin-daily-report-email-time-input');
-              const dTgChk = document.getElementById('admin-daily-report-tg-chk');
-              const dEmChk = document.getElementById('admin-daily-report-email-chk');
-              const dChEl = document.getElementById('admin-daily-report-channel-select');
-              if (dTimeEl && /^\d{2}:\d{2}$/.test(dailyTgTime)) dTimeEl.value = dailyTgTime;
-              if (dEmailTimeEl && /^\d{2}:\d{2}$/.test(dailyEmailTime)) dEmailTimeEl.value = dailyEmailTime;
-              if (dTgChk && dAuto.telegramEnabled !== undefined) dTgChk.checked = Boolean(dAuto.telegramEnabled);
-              if (dEmChk && dAuto.emailEnabled !== undefined) dEmChk.checked = Boolean(dAuto.emailEnabled);
-              if (dChEl && ['both', 'telegram', 'email'].includes(dailyCh)) dChEl.value = dailyCh;
-              if (typeof window.saveAdminDailyReportPrefsLocal === 'function') window.saveAdminDailyReportPrefsLocal();
-            } catch (e) {}
-            try {
-              const lrAuto = dashRes.liveRankAutoConfig || JSON.parse(localStorage.getItem('rp_admin_live_rank_auto_cfg') || '{}') || {};
-              const lrTgChk = document.getElementById('admin-live-rank-tg-chk');
-              const lrEmChk = document.getElementById('admin-live-rank-email-chk');
-              const lrTgTm = document.getElementById('admin-live-rank-tg-time-input');
-              const lrEmTm = document.getElementById('admin-live-rank-email-time-input');
-              if (lrTgChk && lrAuto.telegramEnabled !== undefined) lrTgChk.checked = Boolean(lrAuto.telegramEnabled);
-              if (lrEmChk && lrAuto.emailEnabled !== undefined) lrEmChk.checked = Boolean(lrAuto.emailEnabled);
-              if (lrTgTm && typeof lrAuto.telegramTime === 'string') lrTgTm.value = lrAuto.telegramTime;
-              if (lrEmTm && typeof lrAuto.emailTime === 'string') lrEmTm.value = lrAuto.emailTime;
-              if (typeof window.syncLiveRankAutoBadgesUI === 'function') window.syncLiveRankAutoBadgesUI();
-            } catch (e) {}
+            if (typeof window.hydrateAdminAutoSendSchedulesFromServer === 'function') {
+              window.hydrateAdminAutoSendSchedulesFromServer(dashRes);
+            }
             if (dashRes.userCloudState && typeof applyUserCloudStateFromBackend === 'function') {
               applyUserCloudStateFromBackend(dashRes.userCloudState);
             }
@@ -2088,7 +2050,7 @@ export async function initApp() {
         if (notifBtn) notifBtn.style.display = 'none';
         if (notifDrawer) notifDrawer.style.display = 'none';
         renderAuthView();
-        setTimeout(() => { syncPortalDataInBackground(false); }, 250);
+        // Logged-out visitors already get public banners/maintenance/stats via fetchPublicFooterStats() — never fire unauthenticated getDashboardData!
       }
     }
 
@@ -3941,9 +3903,67 @@ export function cancelEditEvaluationRule(silent = false) {
 }
 window.cancelEditEvaluationRule = cancelEditEvaluationRule;
 
-export const fallbackEvaluationRule = null;
-
-export const defaultEvaluationRule = null;
+window.hydrateAdminAutoSendSchedulesFromServer = function(res) {
+  if (!res || typeof res !== 'object') return;
+  try {
+    const wkAuto = res.weeklyAutoConfig || null;
+    if (wkAuto || res.autoWeeklyReportTime || typeof res.autoWeeklyReportAll === 'boolean') {
+      const wkEmailOn = wkAuto && wkAuto.emailEnabled !== undefined ? Boolean(wkAuto.emailEnabled) : (typeof res.autoWeeklyReportAll === 'boolean' ? res.autoWeeklyReportAll : true);
+      const wkTgOn = wkAuto && wkAuto.telegramEnabled !== undefined ? Boolean(wkAuto.telegramEnabled) : true;
+      const wkTime = (wkAuto && /^\d{2}:\d{2}$/.test(String(wkAuto.emailTime || ''))) ? String(wkAuto.emailTime) : (/^\d{2}:\d{2}$/.test(String(res.autoWeeklyReportTime || '')) ? String(res.autoWeeklyReportTime) : (localStorage.getItem('rp_admin_weekly_report_time') || '18:00'));
+      const wkTgTime = (wkAuto && /^\d{2}:\d{2}$/.test(String(wkAuto.telegramTime || ''))) ? String(wkAuto.telegramTime) : (localStorage.getItem('rp_admin_weekly_report_tg_time') || '18:15');
+      localStorage.setItem('rp_admin_auto_weekly_report_all', wkEmailOn ? 'true' : 'false');
+      localStorage.setItem('rp_admin_auto_weekly_report_tg', wkTgOn ? 'true' : 'false');
+      localStorage.setItem('rp_admin_weekly_report_time', wkTime);
+      localStorage.setItem('rp_admin_weekly_report_tg_time', wkTgTime);
+      const wkChk = document.getElementById('admin-auto-weekly-report-all-chk');
+      const wkTgChk = document.getElementById('admin-auto-weekly-report-tg-chk');
+      const wkTimeEl = document.getElementById('admin-weekly-report-time-input');
+      const wkTgTimeEl = document.getElementById('admin-weekly-report-tg-time-input');
+      if (wkChk) wkChk.checked = wkEmailOn;
+      if (wkTgChk) wkTgChk.checked = wkTgOn;
+      if (wkTimeEl && /^\d{2}:\d{2}$/.test(wkTime)) wkTimeEl.value = wkTime;
+      if (wkTgTimeEl && /^\d{2}:\d{2}$/.test(wkTgTime)) wkTgTimeEl.value = wkTgTime;
+      if (typeof window.syncWeeklyAutoBadgesUI === 'function') window.syncWeeklyAutoBadgesUI();
+    }
+  } catch (_e) {}
+  try {
+    const dAuto = res.dailyAutoConfig || null;
+    if (dAuto || res.dailyDigestTime || res.dailyDigestChannel) {
+      const dailyTgTime = (dAuto && /^\d{2}:\d{2}$/.test(String(dAuto.telegramTime || ''))) ? String(dAuto.telegramTime) : (/^\d{2}:\d{2}$/.test(String(res.dailyDigestTime || '')) ? String(res.dailyDigestTime) : (localStorage.getItem('rp_admin_daily_report_time') || '23:50'));
+      const dailyEmailTime = (dAuto && /^\d{2}:\d{2}$/.test(String(dAuto.emailTime || ''))) ? String(dAuto.emailTime) : (localStorage.getItem('rp_admin_daily_report_email_time') || '23:55');
+      const dailyCh = (dAuto && dAuto.channel) || res.dailyDigestChannel || localStorage.getItem('rp_admin_daily_report_channel') || 'both';
+      const dTimeEl = document.getElementById('admin-daily-report-time-input');
+      const dEmailTimeEl = document.getElementById('admin-daily-report-email-time-input');
+      const dTgChk = document.getElementById('admin-daily-report-tg-chk');
+      const dEmChk = document.getElementById('admin-daily-report-email-chk');
+      const dChEl = document.getElementById('admin-daily-report-channel-select');
+      if (dTimeEl && /^\d{2}:\d{2}$/.test(dailyTgTime)) dTimeEl.value = dailyTgTime;
+      if (dEmailTimeEl && /^\d{2}:\d{2}$/.test(dailyEmailTime)) dEmailTimeEl.value = dailyEmailTime;
+      if (dTgChk && dAuto && dAuto.telegramEnabled !== undefined) dTgChk.checked = Boolean(dAuto.telegramEnabled);
+      if (dEmChk && dAuto && dAuto.emailEnabled !== undefined) dEmChk.checked = Boolean(dAuto.emailEnabled);
+      if (dChEl && ['both', 'telegram', 'email'].includes(dailyCh)) dChEl.value = dailyCh;
+      if (typeof window.syncAdminDailyReportBadgesOnly === 'function') window.syncAdminDailyReportBadgesOnly();
+    }
+  } catch (_e) {}
+  try {
+    let fallbackLr = {};
+    try { fallbackLr = JSON.parse(localStorage.getItem('rp_admin_live_rank_auto_cfg') || '{}') || {}; } catch (_p) {}
+    const lrAuto = (res.liveRankAutoConfig && typeof res.liveRankAutoConfig === 'object') ? res.liveRankAutoConfig : fallbackLr;
+    if (lrAuto && Object.keys(lrAuto).length > 0) {
+      const lrTgChk = document.getElementById('admin-live-rank-tg-chk');
+      const lrEmChk = document.getElementById('admin-live-rank-email-chk');
+      const lrTgTm = document.getElementById('admin-live-rank-tg-time-input');
+      const lrEmTm = document.getElementById('admin-live-rank-email-time-input');
+      if (lrTgChk && lrAuto.telegramEnabled !== undefined) lrTgChk.checked = Boolean(lrAuto.telegramEnabled);
+      if (lrEmChk && lrAuto.emailEnabled !== undefined) lrEmChk.checked = Boolean(lrAuto.emailEnabled);
+      if (lrTgTm && typeof lrAuto.telegramTime === 'string') lrTgTm.value = /^\d{2}:\d{2}$/.test(lrAuto.telegramTime) ? lrAuto.telegramTime : '';
+      if (lrEmTm && typeof lrAuto.emailTime === 'string') lrEmTm.value = /^\d{2}:\d{2}$/.test(lrAuto.emailTime) ? lrAuto.emailTime : '';
+      try { localStorage.setItem('rp_admin_live_rank_auto_cfg', JSON.stringify(lrAuto)); } catch (_s) {}
+      if (typeof window.syncLiveRankAutoBadgesUI === 'function') window.syncLiveRankAutoBadgesUI();
+    }
+  } catch (_e) {}
+};
 
 export function syncUnifiedPassingAccuracyAndMarks() {
   const accEl = document.getElementById('eval-passing-accuracy');

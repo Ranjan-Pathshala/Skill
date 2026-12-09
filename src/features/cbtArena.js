@@ -2381,8 +2381,6 @@ window.openCbtQuestionLayoutManagerModal = function() {
 
 window.__cbtNotebookMode = 'bookmarks';
 
-export const DEFAULT_STARTER_CBT_MCQS = [];
-
 window.classifyCbtQuestionSubTopic = function(qObj) {
         if (!qObj) return 'General Aptitude';
         if (qObj.subTopic) return qObj.subTopic;

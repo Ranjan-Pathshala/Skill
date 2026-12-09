@@ -98,12 +98,30 @@ export async function loadAdminData(silentOrForce = false) {
       saveScheduledLiveTestsList(res.scheduledLiveTests, false);
     }
     if (Array.isArray(res.instituteBatches)) {
-      const cleanedServerBatches = res.instituteBatches.filter(b => {
-        const low = String(b || '').trim().toLowerCase();
-        return low && low !== 'general batch' && low !== 'free tier' && low !== 'rp-trail';
+      const batchMapCi = new Map();
+      res.instituteBatches.forEach(b => {
+        const clean = String(b || '').replace(/^[\[\]"'\s]+|[\[\]"'\s]+$/g, '').replace(/\s+/g, ' ').trim();
+        const low = clean.toLowerCase();
+        if (low && low !== '-' && low !== 'all' && low !== 'all_batches' && low !== 'general batch' && low !== 'free tier' && low !== 'rp-trail' && !batchMapCi.has(low)) {
+          batchMapCi.set(low, clean);
+        }
       });
-      const mergedBatches = Array.from(new Set([...getInstituteBatchesList(), ...cleanedServerBatches]));
-      saveInstituteBatchesList(mergedBatches, false);
+      saveInstituteBatchesList(Array.from(batchMapCi.values()), false);
+    }
+    if (Array.isArray(res.users) && res.users.length > 0) {
+      try {
+        const freshBatchMap = {};
+        res.users.forEach(u => {
+          const uid = String((u && (u.UserID || u.userId)) || '').trim();
+          const rawB = u && (u.Batch || u.batch);
+          if (uid && rawB && String(rawB).trim() !== '-') {
+            freshBatchMap[uid] = ensureFreeBatchIncluded(parseBatchListValue(rawB));
+          }
+        });
+        if (Object.keys(freshBatchMap).length > 0) {
+          saveUserBatchAssignmentsMap(freshBatchMap);
+        }
+      } catch (_syncBMapErr) {}
     }
     if (res.batchMonitorsMap && typeof res.batchMonitorsMap === 'object') {
       saveBatchMonitorsMap(mergeBatchMonitorsMaps(getBatchMonitorsMap(), res.batchMonitorsMap));
@@ -124,10 +142,13 @@ export async function loadAdminData(silentOrForce = false) {
     }
     if (res.contentAutoDeletePolicy && typeof res.contentAutoDeletePolicy === 'object') {
       portalState.adminData.contentAutoDeletePolicy = res.contentAutoDeletePolicy;
-      ['admin-autodelete-enable-chk', 'admin-autodelete-days-input', 'admin-autodelete-type-select', 'admin-autodelete-expired-chk'].forEach((elId) => {
+      ['admin-autodelete-enable-chk', 'admin-autodelete-days-input', 'admin-autodelete-type-select', 'admin-autodelete-expired-chk', 'admin-autodelete-time-input'].forEach((elId) => {
         const el = document.getElementById(elId);
         if (el) delete el.dataset.userTouched;
       });
+    }
+    if (typeof window.hydrateAdminAutoSendSchedulesFromServer === 'function') {
+      try { window.hydrateAdminAutoSendSchedulesFromServer(res); } catch (_schedErr) {}
     }
     if (res.telegramConfig && typeof res.telegramConfig === 'object' && typeof window.hydrateTelegramConfigFromServer === 'function') {
       try { window.hydrateTelegramConfigFromServer(res.telegramConfig); } catch (e) {}
@@ -1247,12 +1268,12 @@ export function renderAdminRealtimeNotifications() {
       <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:10px; padding:10px 12px; border-radius:8px; background:${bgCol}; border:1px solid var(--border); border-left:4px solid ${borderCol};">
         <div style="display:flex; flex-direction:column; gap:2px;">
           <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
-            <strong style="font-size:12.5px; color:var(--secondary);">${item.title}</strong>
+            <strong style="font-size:12.5px; color:var(--secondary);">${escapeHtml(item.title || '')}</strong>
             ${item.unread ? `<span style="background:#ef4444; color:#fff; font-size:9px; font-weight:800; padding:1px 6px; border-radius:999px;">NEW</span>` : ''}
           </div>
-          <div style="font-size:12px; color:var(--text); line-height:1.4;">${item.message}</div>
+          <div style="font-size:12px; color:var(--text); line-height:1.4;">${escapeHtml(item.message || '')}</div>
         </div>
-        <span style="font-size:10px; color:var(--text-muted); white-space:nowrap; font-weight:600;">${timeStr}</span>
+        <span style="font-size:10px; color:var(--text-muted); white-space:nowrap; font-weight:600;">${escapeHtml(timeStr)}</span>
       </div>
     `;
   }).join('');
@@ -1781,8 +1802,26 @@ export const USER_BATCH_ASSIGNMENTS_KEY = 'rp_user_batch_map_v2';
 export function getInstituteBatchesList() {
       const seenLower = new Map();
       const addBatchCandidate = (rawVal) => {
-        String(rawVal || '').split(',').forEach(part => {
-          const clean = String(part || '').trim();
+        if (!rawVal) return;
+        let parts = [];
+        if (Array.isArray(rawVal)) {
+          parts = rawVal;
+        } else {
+          const s = String(rawVal || '').trim();
+          if (!s || s === '-') return;
+          if (s.startsWith('[')) {
+            try {
+              const arr = JSON.parse(s);
+              if (Array.isArray(arr)) parts = arr;
+            } catch (_e) {
+              parts = s.split(/[,;|]+/);
+            }
+          } else {
+            parts = s.split(/[,;|]+/);
+          }
+        }
+        parts.forEach(part => {
+          const clean = String(part || '').replace(/^[\[\]"'\s]+|[\[\]"'\s]+$/g, '').replace(/\s+/g, ' ').trim();
           const low = clean.toLowerCase();
           if (!low || low === '-' || low === 'all' || low === 'all_batches' || low === 'general batch' || low === 'free tier' || low === 'rp-trail') {
             return;
@@ -1829,10 +1868,14 @@ export function getInstituteBatchesList() {
     }
 
 export function saveInstituteBatchesList(list, syncToServer = true) {
-      const cleaned = Array.from(new Set((list || []).map(b => String(b || '').trim()).filter(b => {
-        const low = b.toLowerCase();
-        return low && low !== 'general batch' && low !== 'free tier' && low !== 'rp-trail';
-      })));
+      const seenCi = new Map();
+      (list || []).forEach(raw => {
+        const clean = String(raw || '').replace(/^[\[\]"'\s]+|[\[\]"'\s]+$/g, '').replace(/\s+/g, ' ').trim();
+        const low = clean.toLowerCase();
+        if (!low || low === '-' || low === 'all' || low === 'all_batches' || low === 'general batch' || low === 'free tier' || low === 'rp-trail') return;
+        if (!seenCi.has(low)) seenCi.set(low, clean);
+      });
+      const cleaned = Array.from(seenCi.values());
       try {
         localStorage.setItem(INSTITUTE_BATCHES_STORAGE_KEY, JSON.stringify(cleaned));
       } catch (e) {}
@@ -1859,7 +1902,7 @@ export function saveUserBatchAssignmentsMap(map) {
     }
 
 export function normalizeSingleBatchName(name) {
-      const s = String(name || '').trim();
+      const s = String(name || '').replace(/^[\[\]"'\s]+|[\[\]"'\s]+$/g, '').replace(/\s+/g, ' ').trim();
       if (!s || s === '-' || s.toLowerCase() === 'general batch' || s.toLowerCase() === 'free tier' || s.toLowerCase() === 'rp-trail') return 'RP-Trail';
       return s;
     }
@@ -1876,34 +1919,48 @@ export function ensureFreeBatchIncluded(arr) {
           custom.push(n);
         }
       });
-      // Assigned custom batches FIRST, permanent free batch RP-Trail always included
+      // Assigned custom batches FIRST, permanent free batch RP-Trail always included once
       return [...custom, 'RP-Trail'];
     }
 
 export function parseBatchListValue(rawVal) {
       if (!rawVal) return [];
+      let rawItems = [];
       if (Array.isArray(rawVal)) {
-        return Array.from(new Set(rawVal.map(x => normalizeSingleBatchName(x)).filter(Boolean)));
+        rawItems = rawVal;
+      } else {
+        const str = String(rawVal).trim();
+        if (!str || str === '-') return [];
+        if (str.startsWith('[')) {
+          try {
+            const arr = JSON.parse(str);
+            if (Array.isArray(arr)) rawItems = arr;
+          } catch (e) {
+            rawItems = str.split(/[,;|]+/);
+          }
+        } else {
+          rawItems = str.split(/[,;|]+/);
+        }
       }
-      const str = String(rawVal).trim();
-      if (!str || str === '-') return [];
-      if (str.startsWith('[')) {
-        try {
-          const arr = JSON.parse(str);
-          if (Array.isArray(arr)) return Array.from(new Set(arr.map(x => normalizeSingleBatchName(x)).filter(Boolean)));
-        } catch (e) {}
-      }
-      return Array.from(new Set(str.split(',').map(s => normalizeSingleBatchName(s)).filter(Boolean)));
+      const seenCi = new Map();
+      rawItems.forEach(item => {
+        const norm = normalizeSingleBatchName(item);
+        if (!norm) return;
+        const low = norm.toLowerCase();
+        if (!seenCi.has(low)) seenCi.set(low, norm);
+      });
+      return Array.from(seenCi.values());
     }
 
 export function getUserAssignedBatchesList(userId, fallbackFromRecord = '') {
+      // Authoritative server record takes priority so stale localStorage entries never duplicate or override server batches
+      const fromRec = parseBatchListValue(fallbackFromRecord);
+      if (fromRec.length > 0) return ensureFreeBatchIncluded(fromRec);
       const map = getUserBatchAssignmentsMap();
       if (userId && map[String(userId)]) {
         const parsed = parseBatchListValue(map[String(userId)]);
         if (parsed.length > 0) return ensureFreeBatchIncluded(parsed);
       }
-      const fromRec = parseBatchListValue(fallbackFromRecord);
-      if (fromRec.length > 0) return ensureFreeBatchIncluded(fromRec);
       return ['RP-Trail'];
     }
 
@@ -3199,7 +3256,7 @@ export function renderDashboardBatchMonitoringHub() {
                     <div style="font-size:11.5px; font-weight:800; color:var(--secondary);">${window.escapeHtml(st.name)} <span style="font-size:10px; color:var(--text-muted);">(${window.escapeHtml(st.userId)})</span></div>
                     <div style="font-size:10.5px; color:#dc2626; font-weight:700;">Rolling Accuracy ${st.avgAcc}% (${st.testsCount} tests)</div>
                   </div>
-                  <button type="button" class="btn btn-sm" style="background:#ef4444; color:#fff; border:none; font-size:10px; font-weight:800; padding:4px 8px; border-radius:6px;" onclick="sendSingleClickPrivateAutoNudge('${st.userId.replace(/'/g, "\\'")}', '${st.name.replace(/'/g, "\\'")}')">
+                  <button type="button" class="btn btn-sm" style="background:#ef4444; color:#fff; border:none; font-size:10px; font-weight:800; padding:4px 8px; border-radius:6px;" data-nudge-uid="${window.escapeHtml(st.userId)}" data-nudge-name="${window.escapeHtml(st.name)}" onclick="sendSingleClickPrivateAutoNudge(this.dataset.nudgeUid, this.dataset.nudgeName)">
                     Intervene
                   </button>
                 </div>
@@ -4134,9 +4191,10 @@ export function populateAllBatchSelectDropdowns() {
         monitorUserSel.innerHTML = `<option value="">🎖️ Select Student / Member to Appoint as Monitor...</option>` +
           allUsersRaw.map(u => {
             const uid = String(u.UserID || '');
-            const uname = String(u.Name || uid).replace(/"/g, '&quot;');
-            const uBatch = getUserAssignedBatch(uid, u.Batch || u.batch);
-            return `<option value="${uid}" data-uname="${uname}">${u.Name || uid} (${uid} • ${uBatch})</option>`;
+            const safeUid = escapeHtml(uid);
+            const safeUname = escapeHtml(String(u.Name || uid));
+            const safeUBatch = escapeHtml(String(getUserAssignedBatch(uid, u.Batch || u.batch) || ''));
+            return `<option value="${safeUid}" data-uname="${safeUname}">${safeUname} (${safeUid} • ${safeUBatch})</option>`;
           }).join('');
         if ([...monitorUserSel.options].some(o => o.value === prevU)) monitorUserSel.value = prevU;
       }
@@ -4147,7 +4205,7 @@ export function populateAllBatchSelectDropdowns() {
         const uniqueMonitorIds = new Set(appointedMonitorAssignments.map(a => String(a.entry.userId || '').trim().toLowerCase()));
         userFilterSel.innerHTML = `<option value="ALL">👥 Filter Batch: All Batches (${batches.length})</option>` +
           `<option value="MONITORS_ONLY">🎖️ Appointed Batch Monitors (${uniqueMonitorIds.size})</option>` +
-          batches.map(b => `<option value="${b}">${b}</option>`).join('');
+          batches.map(b => `<option value="${escapeHtml(b)}">${escapeHtml(b)}</option>`).join('');
         if ([...userFilterSel.options].some(o => o.value === prevVal)) userFilterSel.value = prevVal;
       }
 
@@ -4399,7 +4457,8 @@ export async function saveUserMultipleBatches(userId, batchesArray, userName = '
         portalState.currentUser.Batch = joinedBatchStr;
         if (!matchedEmail) matchedEmail = String(portalState.currentUser.email || '');
         if (!matchedMobile) matchedMobile = String(portalState.currentUser.mobile || '');
-        localStorage.setItem('steno_user', JSON.stringify(portalState.currentUser));
+        if (typeof window.safeStorageSet === 'function') window.safeStorageSet('steno_user', JSON.stringify(portalState.currentUser));
+        else { try { localStorage.setItem('steno_user', JSON.stringify(portalState.currentUser)); } catch (_e) {} }
         renderDailyPracticeGoalUI();
         if (typeof syncProfileTabUI === 'function') syncProfileTabUI();
       }
@@ -4757,16 +4816,15 @@ export function renderAdminUsers() {
 
       if (paginatedUsers.length === 0) {
         if (window._isLoadingAdminData && allUsersRaw.length === 0) {
-          tbody.innerHTML = `<tr><td colspan="9" style="text-align: center; padding: 20px; color: var(--primary); font-weight: 700;"><span class="mini-spin"></span> Syncing registered users &amp; role permissions from server...</td></tr>`;
+          tbody.innerHTML = `<tr><td colspan="6" style="text-align: center; padding: 20px; color: var(--primary); font-weight: 700;"><span class="mini-spin"></span> Syncing registered users &amp; role permissions from server...</td></tr>`;
         } else {
-          tbody.innerHTML = `<tr><td colspan="9" style="text-align: center; padding: 20px; color: var(--text-muted);">No users match the selected filters. <button type="button" class="btn btn-sm btn-secondary" style="margin-left:8px;" onclick="quickFilterAdminUsersByKpi('ALL', 'ALL')">Reset Filters</button></td></tr>`;
+          tbody.innerHTML = `<tr><td colspan="6" style="text-align: center; padding: 20px; color: var(--text-muted);">No users match the selected filters. <button type="button" class="btn btn-sm btn-secondary" style="margin-left:8px;" onclick="quickFilterAdminUsersByKpi('ALL', 'ALL')">Reset Filters</button></td></tr>`;
         }
         return;
       }
 
       const isSuperAdmin = portalState.currentUser && String(portalState.currentUser.role || '').toLowerCase() === 'superadmin';
       const isAdminOrSuper = portalState.currentUser && ['superadmin', 'admin'].includes(String(portalState.currentUser.role || '').toLowerCase());
-      const availableBatches = typeof getInstituteBatchesList === 'function' ? getInstituteBatchesList() : [];
       window.__adminSessionPasswordCache = window.__adminSessionPasswordCache || {};
 
       paginatedUsers.forEach(u => {
@@ -4785,8 +4843,6 @@ export function renderAdminUsers() {
             : [String(u.Batch || u.batch || 'RP-Trail')];
           const monitorBatchesForUser = typeof getUserMonitorBatchesList === 'function' ? getUserMonitorBatchesList(uId) : [];
           const canEditTarget = isAdminOrSuper && (isSuperAdmin || (uRole !== 'admin' && uRole !== 'superadmin'));
-          const cachedSavedPass = getAdminSavedPassword(uId);
-          const visiblePass = cachedSavedPass || '';
           const isAutoFreeTier = Boolean(u.AutoSwitchedToFreeTier || userBatchesList.every(b => String(b || '').toLowerCase() === 'rp-trail'));
           const safeUidAttr = uId.replace(/\\/g, '\\\\').replace(/'/g, "\\'").replace(/"/g, '&quot;');
           const safePermsAttr = String(uPerms || 'ALL').replace(/\\/g, '\\\\').replace(/'/g, "\\'").replace(/"/g, '&quot;');
@@ -4809,32 +4865,20 @@ export function renderAdminUsers() {
 
           const isEmailVer = safeEmailVer(u);
           const isMobileVer = safeMobVer(u);
-          const cleanStudentMob10 = String(uMobile || '').replace(/[^0-9]/g, '').slice(-10);
-          const passwordCellHtml = visiblePass
-            ? `<div style="display:flex; flex-direction:column; gap:4px; min-width:185px;">
-                <div style="display:flex; align-items:center; gap:4px; flex-wrap:wrap;">
-                  <code id="adm-pass-val-${safeEscape(uId)}" data-revealed="0" class="mono-num" style="font-size:11.5px; font-weight:700; color:var(--secondary); background:var(--background); padding:2px 6px; border-radius:6px; border:1px solid var(--border); user-select:all;">••••••••</code>
-                  <button type="button" class="btn btn-secondary btn-sm" style="padding:2px 6px; min-height:24px; font-size:10.5px;" onclick="toggleAdminRowPasswordReveal('${safeUidAttr}', this)" title="Show / Hide Temporary Password"><i class="fa-solid fa-eye"></i></button>
-                  <button type="button" class="btn btn-secondary btn-sm" style="padding:2px 6px; min-height:24px; font-size:10.5px;" onclick="copyAdminRowPassword('${safeUidAttr}')" title="Copy Temporary Password"><i class="fa-regular fa-copy"></i></button>
-                  ${cleanStudentMob10.length === 10 ? `<button type="button" class="btn btn-success btn-sm" style="padding:2px 6px; min-height:24px; font-size:10.5px;" onclick="window.shareAdminTempPasswordWhatsApp('${safeUidAttr}')" title="Share Temporary Password via WhatsApp"><i class="fa-brands fa-whatsapp"></i></button>` : ''}
-                </div>
-                <div style="font-size:9.5px; color:#059669; font-weight:700;">Session-only temp view (hashed on server)</div>
-                ${canEditTarget ? `<div style="display:flex; gap:4px; flex-wrap:wrap;">
-                  <button type="button" class="btn btn-secondary btn-sm" style="padding:2px 7px; min-height:24px; font-size:10px;" onclick="openAdminEditUserModal('${safeUidAttr}', true)"><i class="fa-solid fa-key"></i> Change</button>
-                  <button type="button" class="btn btn-secondary btn-sm" style="padding:2px 7px; min-height:24px; font-size:10px; color:#4f46e5; border-color:rgba(79,70,229,0.35);" onclick="window.quickResetAndCopyAdminUserPassword('${safeUidAttr}', '${safeNameAttr}')"><i class="fa-solid fa-bolt"></i> Reset &amp; Copy</button>
-                </div>` : ''}
-              </div>`
-            : `<div style="display:flex; flex-direction:column; gap:5px; min-width:185px;">
-                <span class="rp-pass-encrypted-badge" title="Student passwords are stored as one-way hashes and cannot be read back in plaintext. Use Reset & Copy or Set to issue a temporary/new password."><i class="fa-solid fa-shield-halved"></i> Your Preferred Password</span>
-                ${canEditTarget ? `<div style="display:flex; gap:4px; flex-wrap:wrap;">
-                  <button type="button" class="btn btn-primary btn-sm" style="padding:3px 8px; min-height:26px; font-size:10.5px;" onclick="window.quickResetAndCopyAdminUserPassword('${safeUidAttr}', '${safeNameAttr}')" title="Generate a temporary password, save securely, copy to clipboard, and reveal for this session"><i class="fa-solid fa-bolt"></i> Reset &amp; Copy</button>
-                  <button type="button" class="btn btn-secondary btn-sm" style="padding:3px 8px; min-height:26px; font-size:10.5px;" onclick="openAdminEditUserModal('${safeUidAttr}', true)" title="Set a custom password for this user"><i class="fa-solid fa-key"></i> Set</button>
-                </div>` : ''}
-              </div>`;
+
+          const isRowLocked = Boolean(u.AllDevicesLocked || u.allDevicesLocked || uStatus === 'locked');
+          const statusBadgeHtml = uStatus === 'blocked'
+            ? `<span style="display:inline-flex; align-items:center; gap:4px; padding:2px 8px; border-radius:6px; font-size:10.5px; font-weight:800; background:rgba(220,38,38,0.12); color:#dc2626; border:1px solid rgba(220,38,38,0.28); margin-top:4px;" title="Account is suspended — student cannot sign in until unblocked"><i class="fa-solid fa-ban"></i> Blocked</span>`
+            : (isRowLocked
+                ? `<span style="display:inline-flex; align-items:center; gap:4px; padding:2px 8px; border-radius:6px; font-size:10.5px; font-weight:800; background:rgba(190,18,60,0.12); color:#be123c; border:1px solid rgba(190,18,60,0.3); margin-top:4px;" title="All devices locked & active sessions terminated until unlocked"><i class="fa-solid fa-lock"></i> Locked</span>`
+                : `<span style="display:inline-flex; align-items:center; gap:4px; padding:2px 8px; border-radius:6px; font-size:10.5px; font-weight:800; background:rgba(5,150,105,0.12); color:#059669; border:1px solid rgba(5,150,105,0.28); margin-top:4px;" title="Account is active and can sign in normally"><i class="fa-solid fa-circle-check"></i> Active</span>`);
 
           const tr = document.createElement('tr');
           tr.innerHTML = `
-            <td class="mono-num" style="font-weight:700; color:var(--secondary);">${safeEscape(uId)}</td>
+            <td style="min-width: 112px; vertical-align: top;">
+              <div class="mono-num" style="font-weight:700; color:var(--secondary); line-height:1.25;">${safeEscape(uId)}</div>
+              <div>${statusBadgeHtml}</div>
+            </td>
             <td>
               <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
                 <strong style="color:var(--secondary); font-size:13px;">${safeEscape(uName)}</strong>
@@ -4866,16 +4910,19 @@ export function renderAdminUsers() {
               })()}
               ${uRole === 'admin' && parsedRowAdminPerms ? `<div style="font-size:10px; color:var(--primary); font-weight:700; margin-top:1px;">Admin Subtabs: ${safeEscape(parsedRowAdminPerms.subtabs === 'ALL' ? 'ALL' : parsedRowAdminPerms.subtabs.join(', '))} &bull; Upload Types: ${safeEscape(parsedRowAdminPerms.uploadTypes === 'ALL' ? 'ALL' : (parsedRowAdminPerms.uploadTypes.join(', ').toUpperCase() || 'NONE'))} &bull; Batches: ${safeEscape(parsedRowAdminPerms.uploadBatches === 'ALL' ? 'ALL' : (parsedRowAdminPerms.uploadBatches.join(', ') || 'NONE'))}</div>` : ''}
             </td>
-            <td style="word-break:break-all;">
-              <div>${safeEscape(uEmail)}</div>
-              <div style="font-size:10px; font-weight:700; margin-top:2px; color:${isEmailVer ? '#059669' : '#d97706'};">${isEmailVer ? '✓ Email Verified' : '⏳ Pending Email'}</div>
+            <td style="min-width: 205px; word-break: break-word;">
+              <div style="display:flex; flex-direction:column; gap:5px;">
+                <div>
+                  <div style="font-size:12px; font-weight:600; color:var(--secondary); word-break:break-all;"><i class="fa-regular fa-envelope" style="color:var(--primary); font-size:11px; margin-right:4px;"></i>${safeEscape(uEmail)}</div>
+                  <div style="font-size:10px; font-weight:700; margin-top:1px; color:${isEmailVer ? '#059669' : '#d97706'};">${isEmailVer ? '✓ Email Verified' : '⏳ Pending Email'}</div>
+                </div>
+                <div style="border-top:1px dashed var(--border); padding-top:4px;">
+                  <div class="mono-num" style="font-size:12px; font-weight:700; color:var(--secondary);"><i class="fa-solid fa-phone" style="color:#0284c7; font-size:10.5px; margin-right:4px;"></i>${safeEscape(uMobile)}</div>
+                  <div style="font-size:10px; font-weight:700; margin-top:1px; color:${isMobileVer ? '#059669' : '#d97706'};">${isMobileVer ? '✓ Mobile Verified' : '⏳ Pending Mobile'}</div>
+                </div>
+              </div>
             </td>
-            <td class="mono-num">
-              <div>${safeEscape(uMobile)}</div>
-              <div style="font-size:10px; font-weight:700; margin-top:2px; color:${isMobileVer ? '#059669' : '#d97706'};">${isMobileVer ? '✓ Mobile Verified' : '⏳ Pending Mobile'}</div>
-            </td>
-            <td>${passwordCellHtml}</td>
-            <td style="min-width: 190px;">
+            <td style="min-width: 175px;">
               <div style="display:flex; flex-direction:column; gap:6px; align-items:flex-start;">
                 <div style="display:flex; flex-wrap:wrap; gap:4px;">${assignedBadgesHtml}</div>
                 <button type="button" class="btn btn-secondary btn-sm" style="padding:3px 9px; min-height:26px; font-size:11px; font-weight:700; color:#4f46e5; border-color:rgba(79,70,229,0.35); white-space:nowrap;" onclick="openAdminUserBatchManagerModal('${safeUidAttr}')">
@@ -4883,7 +4930,7 @@ export function renderAdminUsers() {
                 </button>
               </div>
             </td>
-            <td style="min-width: 120px;">
+            <td style="min-width: 115px;">
               <select class="form-control" style="padding:4px 8px; min-height:30px; min-width:105px; font-size:12px; font-weight:700; margin:0;" onchange="handleUserRoleSelectChange('${safeUidAttr}', this.value, '${uStatus}', '${safeNameAttr}', '${safePermsAttr}', '${safeStudentPermsAttr}')" ${(!isSuperAdmin && (uRole === 'admin' || uRole === 'superadmin')) ? 'disabled title="Only Superadmin can modify Admin/Superadmin roles"' : ''}>
                 <option value="user" ${uRole==='user'?'selected':''}>User</option>
                 <option value="member" ${uRole==='member'?'selected':''}>Member</option>
@@ -4904,19 +4951,7 @@ export function renderAdminUsers() {
                 </div>`;
               })() : ''}
             </td>
-            <td style="min-width: 108px;">
-              ${(() => {
-                const isRowLocked = Boolean(u.AllDevicesLocked || u.allDevicesLocked || uStatus === 'locked');
-                if (uStatus === 'blocked') {
-                  return `<span style="display:inline-flex; align-items:center; gap:5px; padding:4px 9px; border-radius:6px; font-size:11.5px; font-weight:800; background:rgba(220,38,38,0.12); color:#dc2626; border:1px solid rgba(220,38,38,0.28);" title="Account is suspended — student cannot sign in until unblocked"><i class="fa-solid fa-ban"></i> Blocked</span>`;
-                }
-                if (isRowLocked) {
-                  return `<span style="display:inline-flex; align-items:center; gap:5px; padding:4px 9px; border-radius:6px; font-size:11.5px; font-weight:800; background:rgba(190,18,60,0.12); color:#be123c; border:1px solid rgba(190,18,60,0.3);" title="All devices locked & active sessions terminated until unlocked"><i class="fa-solid fa-lock"></i> Locked</span>`;
-                }
-                return `<span style="display:inline-flex; align-items:center; gap:5px; padding:4px 9px; border-radius:6px; font-size:11.5px; font-weight:800; background:rgba(5,150,105,0.12); color:#059669; border:1px solid rgba(5,150,105,0.28);" title="Account is active and can sign in normally"><i class="fa-solid fa-circle-check"></i> Active</span>`;
-              })()}
-            </td>
-            <td style="min-width: 230px;">
+            <td style="min-width: 205px;">
               ${(() => {
                 let localLocksMap = {};
                 try { localLocksMap = JSON.parse(localStorage.getItem('rp_global_device_locks_v1') || '{}') || {}; } catch (_e) {}
@@ -4953,10 +4988,8 @@ export function renderAdminUsers() {
       });
     }
 
-export const ADMIN_SAVED_PASSWORDS_STORAGE_KEY = 'rp_admin_saved_passwords_v1';
-
 // Proactively remove any legacy plaintext passwords from browser localStorage
-try { localStorage.removeItem(ADMIN_SAVED_PASSWORDS_STORAGE_KEY); } catch (_e) {}
+try { localStorage.removeItem('rp_admin_saved_passwords_v1'); } catch (_e) {}
 
 export function getAdminSavedPassword(userId) {
       const uidKey = String(userId || '').trim();
@@ -5019,6 +5052,9 @@ window.quickResetAndCopyAdminUserPassword = async function(userId, userName = ''
             }
           }
           copyTextWithFallback_(tempPass);
+          if (typeof window.renderAdminEditModalTempPasswordBox === 'function') {
+            window.renderAdminEditModalTempPasswordBox(String(u.UserID || uidStr), true);
+          }
           renderAdminUsers();
           showToast(`✅ Temporary password set & copied for ${cleanName}: ${tempPass} (active sessions revoked)`);
         } else {
@@ -5213,16 +5249,56 @@ export async function saveAdminUserBatchManagerModal() {
       showToast(`✅ Updated batches & monitor roles for ${uName}.`);
     }
 
-export function copyAdminRowPassword(userId) {
-      const plain = getAdminSavedPassword(userId);
-      if (!plain) return;
-      copyTextWithFallback_(plain).then((ok) => {
-        showToast(ok ? '📋 Temporary password copied to clipboard!' : '⚠️ Unable to copy automatically — click the eye icon to view.');
-      });
-    }
+window.renderAdminEditModalTempPasswordBox = function(userId, autoReveal = false) {
+      const uidStr = String(userId || document.getElementById('admin-edit-user-id')?.value || '').trim();
+      const box = document.getElementById('admin-edit-temp-pass-box');
+      const valEl = document.getElementById('admin-edit-temp-pass-val');
+      const revBtn = document.getElementById('admin-edit-temp-pass-reveal-btn');
+      const waBtn = document.getElementById('admin-edit-temp-pass-wa-btn');
+      if (!box || !valEl) return;
+      const plain = getAdminSavedPassword(uidStr);
+      if (!plain) {
+        box.style.display = 'none';
+        valEl.textContent = '••••••••';
+        valEl.setAttribute('data-revealed', '0');
+        return;
+      }
+      box.style.display = 'flex';
+      if (autoReveal) {
+        valEl.textContent = plain;
+        valEl.setAttribute('data-revealed', '1');
+        if (revBtn) revBtn.innerHTML = '<i class="fa-solid fa-eye-slash"></i>';
+      } else {
+        valEl.textContent = '••••••••';
+        valEl.setAttribute('data-revealed', '0');
+        if (revBtn) revBtn.innerHTML = '<i class="fa-solid fa-eye"></i>';
+      }
+      if (waBtn) {
+        const mob10 = String(document.getElementById('admin-edit-user-mobile')?.value || '').replace(/[^0-9]/g, '').slice(-10);
+        waBtn.style.display = mob10.length === 10 ? 'inline-flex' : 'none';
+      }
+    };
 
-export function toggleAdminRowPasswordReveal(userId, btnEl) {
-      const codeEl = document.getElementById('adm-pass-val-' + userId);
+window.resetAndCopyPasswordFromEditModal = async function() {
+      const uidStr = String(document.getElementById('admin-edit-user-id')?.value || '').trim();
+      const nameStr = String(document.getElementById('admin-edit-user-name')?.value || '').trim();
+      if (!uidStr) {
+        showToast('Missing User ID — please re-open the modal.');
+        return;
+      }
+      const btn = document.getElementById('admin-edit-quick-reset-btn');
+      if (btn) { btn.disabled = true; btn.innerHTML = '<span class="mini-spin"></span> Resetting...'; }
+      try {
+        await window.quickResetAndCopyAdminUserPassword(uidStr, nameStr);
+        window.renderAdminEditModalTempPasswordBox(uidStr, true);
+      } finally {
+        if (btn) { btn.disabled = false; btn.innerHTML = '<i class="fa-solid fa-bolt"></i> Reset &amp; Copy Temp Password'; }
+      }
+    };
+
+window.toggleAdminEditModalTempPassReveal = function(btnEl) {
+      const uidStr = String(document.getElementById('admin-edit-user-id')?.value || '').trim();
+      const codeEl = document.getElementById('admin-edit-temp-pass-val');
       if (!codeEl) return;
       const revealed = codeEl.getAttribute('data-revealed') === '1';
       if (revealed) {
@@ -5230,13 +5306,29 @@ export function toggleAdminRowPasswordReveal(userId, btnEl) {
         codeEl.setAttribute('data-revealed', '0');
         if (btnEl) btnEl.innerHTML = '<i class="fa-solid fa-eye"></i>';
       } else {
-        const plain = getAdminSavedPassword(userId);
+        const plain = getAdminSavedPassword(uidStr);
         if (!plain) return;
         codeEl.textContent = plain;
         codeEl.setAttribute('data-revealed', '1');
         if (btnEl) btnEl.innerHTML = '<i class="fa-solid fa-eye-slash"></i>';
       }
-    }
+    };
+
+window.copyAdminEditModalTempPass = function() {
+      const uidStr = String(document.getElementById('admin-edit-user-id')?.value || '').trim();
+      const plain = getAdminSavedPassword(uidStr);
+      if (!plain) return;
+      copyTextWithFallback_(plain).then((ok) => {
+        showToast(ok ? '📋 Temporary password copied to clipboard!' : '⚠️ Unable to copy automatically — click the eye icon to view.');
+      });
+    };
+
+window.shareAdminEditModalTempPassWhatsApp = function() {
+      const uidStr = String(document.getElementById('admin-edit-user-id')?.value || '').trim();
+      if (uidStr && typeof window.shareAdminTempPasswordWhatsApp === 'function') {
+        window.shareAdminTempPasswordWhatsApp(uidStr);
+      }
+    };
 
 export function openAdminEditUserModal(userId, focusPassword) {
       try {
@@ -5277,8 +5369,9 @@ export function openAdminEditUserModal(userId, focusPassword) {
           passInput.type = 'password';
         }
         if (hint) {
-          hint.textContent = 'Current password: Your Preferred Password (securely protected). Enter a new password below to reset it and revoke active sessions.';
+          hint.textContent = 'Current password: Your Preferred Password (securely hashed on server). Use Reset & Copy above or enter a custom password below.';
         }
+        window.renderAdminEditModalTempPasswordBox(u.UserID || '', false);
         if (ev) {
           try { ev.checked = Boolean(u.EmailVerified === true || u.emailVerified === true || (typeof isUserEmailAlreadyVerified === 'function' && isUserEmailAlreadyVerified(u))); } catch (e) { ev.checked = false; }
         }
