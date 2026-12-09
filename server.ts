@@ -80,6 +80,48 @@ function syncPortalSessionCookieFromGas(req: Request, res: Response, rawBody: st
   }
 }
 
+const SENSITIVE_LIVE_OVERRIDE_KEYS = new Set([
+  'passageText',
+  'referenceText',
+  'masterText',
+  'pitmanImageUrl',
+  'questionsJson',
+  'cbtQuestions',
+  'questions',
+]);
+
+function sanitizeGasProxyResponseText(rawBody: string, responseText: string): string {
+  try {
+    const reqObj = JSON.parse(rawBody || '{}') as { action?: string };
+    const action = String(reqObj?.action || '').trim();
+    if (action !== 'getPublicStats') return responseText;
+    const resObj = JSON.parse(responseText || '{}') as { scheduledLiveTests?: unknown[] };
+    if (!resObj || !Array.isArray(resObj.scheduledLiveTests) || resObj.scheduledLiveTests.length === 0) {
+      return responseText;
+    }
+    let mutated = false;
+    resObj.scheduledLiveTests = resObj.scheduledLiveTests.map((entry) => {
+      if (!entry || typeof entry !== 'object') return entry;
+      const rec = entry as Record<string, unknown>;
+      if (rec.customOverrides && typeof rec.customOverrides === 'object') {
+        const cleanOv: Record<string, unknown> = {};
+        for (const [k, v] of Object.entries(rec.customOverrides as Record<string, unknown>)) {
+          if (SENSITIVE_LIVE_OVERRIDE_KEYS.has(k)) {
+            mutated = true;
+            continue;
+          }
+          cleanOv[k] = v;
+        }
+        return { ...rec, customOverrides: Object.keys(cleanOv).length > 0 ? cleanOv : null };
+      }
+      return rec;
+    });
+    return mutated ? JSON.stringify(resObj) : responseText;
+  } catch {
+    return responseText;
+  }
+}
+
 // ============================================================================
 // IN-MEMORY SMALL MEDIA CACHE (images & small PDFs <= 8MB)
 // ============================================================================
@@ -1818,10 +1860,11 @@ async function handleGasProxy(req: Request, res: Response): Promise<void> {
         body: rawBody,
         signal: controller.signal,
       });
-      const text = await upstream.text();
+      const rawText = await upstream.text();
       clearTimeout(timeout);
-      const trimmed = text.trim();
+      const trimmed = rawText.trim();
       const isJson = trimmed.startsWith('{') || trimmed.startsWith('[');
+      const text = isJson ? sanitizeGasProxyResponseText(rawBody, rawText) : rawText;
       return { status: upstream.status, text, isJson };
     } catch (err) {
       clearTimeout(timeout);
@@ -1990,12 +2033,13 @@ async function startServer(): Promise<void> {
         body: JSON.stringify({ action: 'getPublicStats', payload: {} }),
       })
         .then(async (upstream) => {
-          const text = await upstream.text();
-          const trimmed = text.trim();
+          const rawText = await upstream.text();
+          const trimmed = rawText.trim();
           const isJson = trimmed.startsWith('{') || trimmed.startsWith('[');
+          const text = isJson ? sanitizeGasProxyResponseText('{"action":"getPublicStats"}', rawText) : rawText;
           if (upstream.ok && isJson) {
             try {
-              const parsed = JSON.parse(trimmed);
+              const parsed = JSON.parse(text);
               if (parsed && parsed.success === true) {
                 GAS_PROXY_READ_CACHE.set(pubCacheKey, {
                   status: upstream.status,
@@ -2035,7 +2079,8 @@ async function startServer(): Promise<void> {
       body: JSON.stringify({ action: 'getPublicStats', payload: {} }),
     })
       .then(async (upstream) => {
-        const text = await upstream.text();
+        const rawText = await upstream.text();
+        const text = rawText.trim().startsWith('{') ? sanitizeGasProxyResponseText('{"action":"getPublicStats"}', rawText) : rawText;
         if (upstream.ok && text.trim().startsWith('{')) {
           try {
             const parsed = JSON.parse(text.trim());

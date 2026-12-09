@@ -451,7 +451,7 @@ export function showGuidedPwaInstallModal() {
         <div style="background:var(--surface); border:1px solid var(--border); border-radius:14px; max-width:460px; width:100%; padding:20px 22px; box-shadow:0 20px 50px rgba(0,0,0,0.35);">
           <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; margin-bottom:12px;">
             <div style="display:flex; align-items:center; gap:10px;">
-              <img src="https://lh3.googleusercontent.com/d/1NuRUWqMk9uP8FsUCYGsf5Qq9ersIigv_=s192" alt="RP Skill" style="width:36px; height:36px; border-radius:9px;" onerror="this.style.display='none'">
+              <img src="./logo.png" alt="RP Skill" style="width:36px; height:36px; border-radius:9px;" onerror="this.style.display='none'">
               <div>
                 <h4 style="margin:0; font-size:16px; font-weight:800; color:var(--secondary);">Install RP Skill App</h4>
                 <div style="font-size:11.5px; color:var(--text-muted);">Fast offline-ready desktop &amp; mobile shortcut</div>

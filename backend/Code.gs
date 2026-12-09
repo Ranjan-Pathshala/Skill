@@ -5706,7 +5706,7 @@ function handleGetDashboardData(payload) {
     batchMonitors: batchMonitors,
     batchMonitorsMap: batchMonitors,
     batchGroupMessages: batchGroupMessages,
-    scheduledLiveTests: scheduledLiveTests,
+    scheduledLiveTests: stripSensitiveLiveTestOverrides_(scheduledLiveTests, isStaffCaller, false),
     dateSpecificBanners: dateSpecificBanners,
     instituteBatches: instituteBatches,
     batchValidityMap: parseBatchValidityMapSettings(settings),
@@ -5770,7 +5770,7 @@ function handleGetPublicStats(payload) {
   var banner = parseBannerSettings(settings);
   var dashboardCustomBanner = parseDashboardCustomBannerSettings(settings);
   var dateSpecificBanners = parseDateSpecificBannersSettings(settings);
-  var scheduledLiveTests = parseScheduledLiveTestsSettings(settings);
+  var scheduledLiveTests = stripSensitiveLiveTestOverrides_(parseScheduledLiveTestsSettings(settings), false, true);
   var feeConfig = parseFeeConfigSettings(settings);
   var telegramConfig = parseTelegramConfigSettings(settings);
 
@@ -5828,6 +5828,33 @@ function handleGetPublicStats(payload) {
       totalVisits: totalVisitsCount
     }
   };
+}
+
+function stripSensitiveLiveTestOverrides_(list, isPrivileged, stripAll) {
+  if (!Array.isArray(list)) return [];
+  if (isPrivileged && !stripAll) return list;
+  var nowMs = Date.now();
+  var sensitiveKeys = ['passageText', 'referenceText', 'masterText', 'pitmanImageUrl', 'questionsJson', 'cbtQuestions', 'questions'];
+  return list.map(function(item) {
+    if (!item || typeof item !== 'object') return item;
+    var startMs = item.startTime ? new Date(item.startTime).getTime() : 0;
+    var isFutureUpcoming = Boolean(startMs && !isNaN(startMs) && (startMs - nowMs) > 120000);
+    if (!stripAll && !isFutureUpcoming) return item;
+    var copy = {};
+    for (var k in item) {
+      if (Object.prototype.hasOwnProperty.call(item, k)) copy[k] = item[k];
+    }
+    if (copy.customOverrides && typeof copy.customOverrides === 'object') {
+      var cleanOv = {};
+      for (var ok in copy.customOverrides) {
+        if (!Object.prototype.hasOwnProperty.call(copy.customOverrides, ok)) continue;
+        if (sensitiveKeys.indexOf(ok) !== -1) continue;
+        cleanOv[ok] = copy.customOverrides[ok];
+      }
+      copy.customOverrides = Object.keys(cleanOv).length > 0 ? cleanOv : null;
+    }
+    return copy;
+  });
 }
 
 function isTypeMatch(materialType, targetType) {

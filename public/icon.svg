@@ -1,17 +1,10 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 192 192" role="img" aria-label="Ranjan Pathshala Skill Logo">
   <defs>
-    <clipPath id="rpLogoClip">
-      <rect width="192" height="192" rx="36" />
-    </clipPath>
+    <linearGradient id="rpBg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#2563eb" />
+      <stop offset="100%" stop-color="#4f46e5" />
+    </linearGradient>
   </defs>
-  <rect width="192" height="192" rx="36" fill="#ffffff" />
-  <image
-    href="https://lh3.googleusercontent.com/d/1NuRUWqMk9uP8FsUCYGsf5Qq9ersIigv_=s192"
-    x="0"
-    y="0"
-    width="192"
-    height="192"
-    preserveAspectRatio="xMidYMid slice"
-    clip-path="url(#rpLogoClip)"
-  />
+  <rect width="192" height="192" rx="36" fill="url(#rpBg)" />
+  <text x="96" y="114" text-anchor="middle" fill="#ffffff" font-family="system-ui, -apple-system, sans-serif" font-size="76" font-weight="800" letter-spacing="-2">RP</text>
 </svg>
