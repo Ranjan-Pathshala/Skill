@@ -44,8 +44,8 @@
   </div>
 
   <!-- Book Purchase & Format Checkout Modal -->
-  <div class="modal-backdrop" id="book-checkout-modal" style="display: none;" role="dialog" aria-modal="true" aria-labelledby="book-checkout-modal-title">
-    <div class="modal-content" style="max-width: 540px;">
+  <div class="modal-backdrop" id="book-checkout-modal" style="display: none; z-index: 7500; overflow-y: auto;" role="dialog" aria-modal="true" aria-labelledby="book-checkout-modal-title">
+    <div class="modal-content" style="max-width: 540px; max-height: calc(100vh - 32px); margin: auto;">
       <div class="modal-header">
         <span id="book-checkout-modal-title" style="display: inline-flex; align-items: center; gap: 8px;">
           <i class="fa-solid fa-cart-shopping" style="color: var(--primary);"></i> Order Book

@@ -1560,11 +1560,11 @@ export async function handleSaveScheduledLiveTest() {
             ? `✅ Live Test "${customTitle}" updated & saved!`
             : `✅ Scheduled Live Test "${customTitle}" saved & synced!`);
           if ((sendBothImmediately || (sendEmailImmediately && sendTgImmediately)) && savedLiveTestId) {
-            await dispatchLiveTestAutoReminderNow(savedLiveTestId, 'both');
+            dispatchLiveTestAutoReminderNow(savedLiveTestId, 'both', true);
           } else if (sendEmailImmediately && savedLiveTestId) {
-            await dispatchLiveTestAutoReminderNow(savedLiveTestId, 'email');
+            dispatchLiveTestAutoReminderNow(savedLiveTestId, 'email', true);
           } else if (sendTgImmediately && savedLiveTestId) {
-            await dispatchLiveTestAutoReminderNow(savedLiveTestId, 'telegram');
+            dispatchLiveTestAutoReminderNow(savedLiveTestId, 'telegram', true);
           }
         } else {
           showToast(`⚠️ Saved "${customTitle}" locally (cloud sync could not be confirmed).`);
@@ -1749,13 +1749,13 @@ export async function resendLiveTestResultToTelegram(liveTestId) {
       return sendLiveTestResultByChannel(liveTestId, 'telegram');
     }
 
-export async function dispatchLiveTestAutoReminderNow(liveTestId = '', forcedChannel = '') {
+export async function dispatchLiveTestAutoReminderNow(liveTestId = '', forcedChannel = '', silentBackground = false) {
       const chSel = document.getElementById('admin-livetest-reminder-channel-select');
       const deliveryChannel = ['email', 'telegram', 'both'].includes(String(forcedChannel || '').toLowerCase())
         ? String(forcedChannel).toLowerCase()
         : (chSel ? String(chSel.value || 'both').toLowerCase() : 'both');
       const chLabel = deliveryChannel === 'email' ? 'Email Only' : (deliveryChannel === 'telegram' ? 'Telegram Only' : 'Email + Telegram');
-      if (typeof window.showInstantPortalActionLoader === 'function') {
+      if (!silentBackground && typeof window.showInstantPortalActionLoader === 'function') {
         window.showInstantPortalActionLoader(`Dispatching Live Test Reminder (${chLabel})…`, 'Sending Scheduled Live Exam Alerts To Target Students');
       }
       try {
@@ -1778,20 +1778,22 @@ export async function dispatchLiveTestAutoReminderNow(liveTestId = '', forcedCha
           statusMode,
           deliveryChannel,
           force: true
-        }, false);
+        }, Boolean(silentBackground));
         if (typeof showToast === 'function') {
           const ok = Boolean(res && res.success);
-          showToast(
-            (res && res.message) || (ok ? `✅ Live Test Reminder Dispatched Via ${chLabel}!` : '⚠️ Could Not Dispatch Reminder.'),
-            !ok
-          );
+          if (!silentBackground || ok) {
+            showToast(
+              (res && res.message) || (ok ? `✅ Live Test Reminder Dispatched Via ${chLabel}!` : '⚠️ Could Not Dispatch Reminder.'),
+              !ok
+            );
+          }
         }
         return res;
       } catch (_err) {
-        if (typeof showToast === 'function') showToast('⚠️ Failed To Dispatch Live Test Reminder.', true);
+        if (!silentBackground && typeof showToast === 'function') showToast('⚠️ Failed To Dispatch Live Test Reminder.', true);
         return null;
       } finally {
-        if (typeof window.hideInstantPortalActionLoader === 'function') window.hideInstantPortalActionLoader();
+        if (!silentBackground && typeof window.hideInstantPortalActionLoader === 'function') window.hideInstantPortalActionLoader();
       }
     }
 
@@ -2634,13 +2636,6 @@ export function renderDedicatedLiveTestsTab() {
             <span class="mono-num" style="display:inline-flex; align-items:center; gap:4px; padding:3px 8px; border-radius:7px; background:rgba(13,148,136,0.1); color:#0d9488; font-size:11px; font-weight:800;"><i class="fa-solid fa-keyboard"></i> ${meta.strokeCount.toLocaleString()} Strokes</span>
           `;
 
-        const safeLtIdCard = escapeHtml(String(lt.id || '').replace(/\\/g, '\\\\').replace(/'/g, "\\'"));
-        const adminTgRemindHtml = (isAdmin && nowMs < eMs)
-          ? `<button type="button" class="btn btn-secondary btn-sm" style="color:#059669; border-color:rgba(5,150,105,0.45);" onclick="window.dispatchLiveTestAutoReminderNow('${safeLtIdCard}', 'email')" title="Send Reminder on Email Only"><i class="fa-solid fa-envelope"></i> Remind on Email</button>
-             <button type="button" class="btn btn-secondary btn-sm" style="color:#0284c7; border-color:rgba(2,132,199,0.45);" onclick="window.dispatchLiveTestAutoReminderNow('${safeLtIdCard}', 'telegram')" title="Send Reminder on Telegram Only"><i class="fa-brands fa-telegram"></i> Remind on Telegram</button>
-             <button type="button" class="btn btn-secondary btn-sm" style="color:#7c3aed; border-color:rgba(124,58,237,0.45);" onclick="window.dispatchLiveTestAutoReminderNow('${safeLtIdCard}', 'both')" title="Send Reminder on Both Email &amp; Telegram in 1 Click"><i class="fa-solid fa-bell"></i> Remind Both (Email + TG)</button>`
-          : '';
-
         return `
           <div class="rp-lt-card" style="background:var(--surface); border:1px solid ${batchLocked ? 'var(--border)' : (attemptStatus.attempted ? 'rgba(5,150,105,0.45)' : (isLive ? 'rgba(220,38,38,0.45)' : 'var(--border)'))}; border-top:3px solid ${batchLocked ? '#64748b' : (attemptStatus.attempted ? '#059669' : (isLive ? '#dc2626' : catMeta.color))}; border-radius:14px; overflow:hidden; display:flex; flex-direction:column; justify-content:space-between; box-shadow:var(--shadow-sm);">
             <div>
@@ -2665,7 +2660,7 @@ export function renderDedicatedLiveTestsTab() {
                 ${attemptResultBannerHtml}
               </div>
             </div>
-            <div style="display:flex; gap:8px; flex-wrap:wrap; padding:10px 14px; border-top:1px solid var(--border); background:var(--background);">${actionHtml}${adminTgRemindHtml}</div>
+            <div style="display:flex; gap:8px; flex-wrap:wrap; padding:10px 14px; border-top:1px solid var(--border); background:var(--background);">${actionHtml}</div>
           </div>
         `;
       }).join('');

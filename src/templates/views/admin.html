@@ -411,10 +411,14 @@
               <input type="text" id="adm-upload-attached-pdf" class="form-control" placeholder="Paste Google Drive / Direct PDF or Notes link (optional)" style="margin: 0;">
             </div>
             <div>
-              <label for="adm-upload-attached-pdf-downloadable" style="font-size: 11px; font-weight: 700; display: block; margin-bottom: 4px; color: #b91c1c;">Student PDF Download Permission</label>
-              <select id="adm-upload-attached-pdf-downloadable" class="form-control" style="margin: 0;">
-                <option value="No" selected>Protected View-Only (No Student Download)</option>
-                <option value="Yes">Allow Students to Download Lecture PDF</option>
+              <label for="adm-upload-attached-pdf-downloadable" style="font-size: 11px; font-weight: 700; display: block; margin-bottom: 4px; color: #b91c1c;">Lecture PDF Download Permission (User / Member / Admin)</label>
+              <select id="adm-upload-attached-pdf-downloadable" class="form-control" style="margin: 0;" onchange="if(typeof window.syncVideoPdfDownloadPermToMain==='function') window.syncVideoPdfDownloadPermToMain(this.value)">
+                <option value="No" selected>No — Protected View-Only in Website (Superadmin Full Access)</option>
+                <option value="Yes">Yes — Enable Download for User, Member &amp; Admin</option>
+                <option value="ROLES:member,admin">Member &amp; Admin Only (Block User Download)</option>
+                <option value="ROLES:admin">Admin Only (Block User &amp; Member Download)</option>
+                <option value="ROLES:member">Member Only</option>
+                <option value="ROLES:user">User (Student) Only</option>
               </select>
             </div>
           </div>
@@ -524,16 +528,26 @@
           </select>
         </div>
         <div class="form-group" id="group-adm-download-perm">
-          <label>Download Permission (User / Member / Admin) <span class="required-star">*</span></label>
+          <div style="display:flex; justify-content:space-between; align-items:center; gap:6px; flex-wrap:wrap; margin-bottom:4px;">
+            <label style="margin:0;">Download Permission (User / Member / Admin) <span class="required-star">*</span></label>
+            <span id="adm-upload-dl-live-badge" style="font-size:10.5px; font-weight:800; padding:2px 8px; border-radius:6px; background:rgba(100,116,139,0.12); color:var(--text-muted);"><i class="fa-solid fa-lock"></i> View-Only (Default)</span>
+          </div>
           <select id="adm-upload-downloadable" class="form-control" onchange="onAdminUploadDownloadableChange()">
             <option value="No" selected>No — View-Only in Website (Superadmin Has Full Access)</option>
             <option value="Yes">Yes — Enable Download for User, Member &amp; Admin</option>
-            <option value="custom">Custom — Select Specific Roles (User / Member / Admin)</option>
+            <option value="ROLES:member,admin">Member &amp; Admin Only (No User Download)</option>
+            <option value="ROLES:admin">Admin Only (No User or Member Download)</option>
+            <option value="ROLES:member">Member Only</option>
+            <option value="ROLES:user">User (Student) Only</option>
+            <option value="custom">Custom Role Selection (Tick Below)</option>
           </select>
-          <div id="adm-upload-download-roles-wrap" style="display: none; gap: 10px; flex-wrap: wrap; margin-top: 6px; padding: 6px 10px; border-radius: 8px; background: var(--background); border: 1px solid var(--border);">
-            <label style="display:inline-flex; align-items:center; gap:5px; font-size:11.5px; font-weight:700; cursor:pointer;"><input type="checkbox" class="adm-upload-dl-role-chk" value="user" checked> User (Student)</label>
-            <label style="display:inline-flex; align-items:center; gap:5px; font-size:11.5px; font-weight:700; cursor:pointer;"><input type="checkbox" class="adm-upload-dl-role-chk" value="member" checked> Member</label>
-            <label style="display:inline-flex; align-items:center; gap:5px; font-size:11.5px; font-weight:700; cursor:pointer;"><input type="checkbox" class="adm-upload-dl-role-chk" value="admin" checked> Admin</label>
+          <div id="adm-upload-download-roles-wrap" style="display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; margin-top: 6px; padding: 7px 10px; border-radius: 8px; background: var(--background); border: 1px solid var(--border);">
+            <span style="font-size:11px; font-weight:800; color:var(--text-muted);">Allow Download For:</span>
+            <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
+              <label style="display:inline-flex; align-items:center; gap:5px; font-size:11.5px; font-weight:700; cursor:pointer; margin:0;"><input type="checkbox" class="adm-upload-dl-role-chk" value="user" onchange="onAdminUploadDlRoleCheckboxChange()"> User</label>
+              <label style="display:inline-flex; align-items:center; gap:5px; font-size:11.5px; font-weight:700; cursor:pointer; margin:0;"><input type="checkbox" class="adm-upload-dl-role-chk" value="member" onchange="onAdminUploadDlRoleCheckboxChange()"> Member</label>
+              <label style="display:inline-flex; align-items:center; gap:5px; font-size:11.5px; font-weight:700; cursor:pointer; margin:0;"><input type="checkbox" class="adm-upload-dl-role-chk" value="admin" onchange="onAdminUploadDlRoleCheckboxChange()"> Admin</label>
+            </div>
           </div>
         </div>
         <div class="form-group" id="group-adm-target-batch" style="grid-column: 1 / -1;">

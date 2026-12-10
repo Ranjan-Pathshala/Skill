@@ -885,7 +885,7 @@ table tbody tr:hover { background-color: rgba(37, 99, 235, 0.04); }
       display: flex; align-items: center; justify-content: center; color: var(--primary); font-size: 16px;
     }
 
-.modal-backdrop { position: fixed; top: 0; left: 0; right: 0; bottom: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.7); z-index: 2000; display: none; align-items: center; justify-content: center; padding: 16px; backdrop-filter: blur(4px); box-sizing: border-box; }
+.modal-backdrop { position: fixed; top: 0; left: 0; right: 0; bottom: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.7); z-index: 6500; display: none; align-items: center; justify-content: center; padding: 16px; backdrop-filter: blur(4px); box-sizing: border-box; }
 
 .modal-content { background: var(--surface); width: 100%; max-width: 600px; border-radius: var(--radius); max-height: 90vh; display: flex; flex-direction: column; overflow: hidden; box-shadow: 0 20px 40px var(--shadow); position: relative; }
 

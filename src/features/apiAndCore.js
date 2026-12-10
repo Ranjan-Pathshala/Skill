@@ -3589,11 +3589,12 @@ export function showLoader(show, forceReset = false, customLabel = '', instant =
       const subEl = document.getElementById('global-loader-subtext');
 
       if (show) {
+        const resolvedLabel = (typeof customLabel === 'string' && customLabel.trim())
+          ? customLabel.trim()
+          : ((typeof forceReset === 'string' && forceReset.trim()) ? forceReset.trim() : 'Working on your request…');
         _activeLoaderCount++;
         if (textEl) {
-          textEl.textContent = (typeof customLabel === 'string' && customLabel.trim())
-            ? customLabel.trim()
-            : 'Working on your request…';
+          textEl.textContent = resolvedLabel;
         }
         if (subEl) {
           subEl.textContent = 'RP Skill & Ranjan Pathshala Studio';
@@ -3640,18 +3641,17 @@ export function showLoader(show, forceReset = false, customLabel = '', instant =
           _loaderShowDelayTimer = setTimeout(revealLoaderNow, 90);
         }
       } else {
-        _activeLoaderCount = forceReset ? 0 : Math.max(0, _activeLoaderCount - 1);
-        if (_activeLoaderCount > 0 && !forceReset) return;
-        if (forceReset) {
-          _instantActionLoaderActive = false;
-          if (_instantActionLoaderTimer) { clearTimeout(_instantActionLoaderTimer); _instantActionLoaderTimer = null; }
-        }
+        const isForce = Boolean(forceReset === true);
+        _activeLoaderCount = isForce ? 0 : Math.max(0, _activeLoaderCount - 1);
+        if (_activeLoaderCount > 0 && !isForce) return;
+        _instantActionLoaderActive = false;
+        if (_instantActionLoaderTimer) { clearTimeout(_instantActionLoaderTimer); _instantActionLoaderTimer = null; }
         if (_loaderShowDelayTimer) { clearTimeout(_loaderShowDelayTimer); _loaderShowDelayTimer = null; }
         if (_loaderCancelBtnTimer) { clearTimeout(_loaderCancelBtnTimer); _loaderCancelBtnTimer = null; }
         if (_loaderFailsafeTimer) { clearTimeout(_loaderFailsafeTimer); _loaderFailsafeTimer = null; }
         if (_loaderStageTimer) { clearInterval(_loaderStageTimer); _loaderStageTimer = null; }
         if (cancelBtn) cancelBtn.style.display = 'none';
-        if (loader && !_instantActionLoaderActive) {
+        if (loader) {
           loader.classList.remove('rp-loader-instant-active');
           loader.style.display = 'none';
         }
@@ -3690,6 +3690,9 @@ export let _toastHideTimer = null;
 
 
 export function showToast(msg) {
+  if (_activeLoaderCount <= 0 && _instantActionLoaderActive) {
+    hideInstantPortalActionLoader();
+  }
   const toast = document.getElementById("center-toast");
   if (!toast) return;
   // Never display toast popups while any test, PDF, Words viewer, CBT exam, or Touch-Typing studio is open

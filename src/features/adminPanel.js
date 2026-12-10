@@ -31,14 +31,20 @@ export async function loadAdminData(silentOrForce = false) {
   }
   const isSilentCheck = silentOrForce === true;
   if (_inFlightAdminDataPromise) return _inFlightAdminDataPromise;
+  const hasExistingAdminData = Boolean(
+    portalState.adminData &&
+    ((Array.isArray(portalState.adminData.users) && portalState.adminData.users.length > 0) ||
+     (Array.isArray(portalState.adminData.materials) && portalState.adminData.materials.length > 0))
+  );
   // Once loaded, keep existing admin data on rapid tab switches and check silently after cooldown
-  if (isSilentCheck && _lastAdminDataLoadedAt > 0 && portalState.adminData && Array.isArray(portalState.adminData.users) && (Date.now() - _lastAdminDataLoadedAt) < 15000) {
+  if (isSilentCheck && _lastAdminDataLoadedAt > 0 && hasExistingAdminData && (Date.now() - _lastAdminDataLoadedAt) < 15000) {
     return { success: true, cached: true };
   }
+  const useSilentApiCall = isSilentCheck || hasExistingAdminData;
   window._isLoadingAdminData = true;
   _inFlightAdminDataPromise = (async () => {
     try {
-      const res = await apiCall('getAdminData', {}, isSilentCheck);
+      const res = await apiCall('getAdminData', {}, useSilentApiCall);
       window._isLoadingAdminData = false;
       if (res && res.success) {
         _lastAdminDataLoadedAt = Date.now();
@@ -69,7 +75,10 @@ export async function loadAdminData(silentOrForce = false) {
     if (Array.isArray(res.materials)) {
       const incomingMats = res.materials.map(normalizeMaterialRecord);
       const mergedById = new Map();
-      [...(portalState.materialsData || []), ...incomingMats].forEach(m => {
+      const recentOptimisticLocals = (portalState.materialsData || []).filter(m =>
+        m && m.ID && m._uploadTimestamp && (Date.now() - Number(m._uploadTimestamp) < 20000)
+      );
+      [...recentOptimisticLocals, ...incomingMats].forEach(m => {
         if (m && m.ID) mergedById.set(String(m.ID), m);
       });
       res.materials = Array.from(mergedById.values());
@@ -7239,8 +7248,9 @@ export function adjustAdminUploadForm() {
         const hideAccessForTypes = ['homework', 'announcement', 'announcements', 'video', 'videos'];
         const shouldHide = hideAccessForTypes.includes(normalizedType);
         groupAccess.style.display = shouldHide ? 'none' : 'block';
+        const hideDlPermForTypes = ['homework', 'announcement', 'announcements'];
         const groupDlPerm = document.getElementById('group-adm-download-perm');
-        if (groupDlPerm) groupDlPerm.style.display = shouldHide ? 'none' : 'block';
+        if (groupDlPerm) groupDlPerm.style.display = hideDlPermForTypes.includes(normalizedType) ? 'none' : 'block';
       }
 
       if (autoFetchVideoBtn) autoFetchVideoBtn.style.display = 'none';
@@ -7710,10 +7720,10 @@ export async function handleAdminMaterialUpload() {
       const isVideoUploadType = ['videocourse', 'video', 'videos'].includes(String(type || '').toLowerCase().replace(/[-_\s]/g, '').trim());
       const resolvedAttachedPdfUrl = isVideoUploadType ? (rawAttachedPdfInput || '') : '';
       const generalDlSpec = getAdminUploadDownloadableSpec();
-      const rawPdfDlInput = document.getElementById('adm-upload-attached-pdf-downloadable')?.value || 'No';
+      const rawPdfDlInput = String(document.getElementById('adm-upload-attached-pdf-downloadable')?.value || 'No').trim();
       const resolvedPdfDownloadable = (generalDlSpec && generalDlSpec !== 'No')
         ? generalDlSpec
-        : ((isVideoUploadType && resolvedAttachedPdfUrl && String(rawPdfDlInput).toLowerCase() === 'yes') ? 'Yes' : 'No');
+        : ((isVideoUploadType && resolvedAttachedPdfUrl && rawPdfDlInput.toLowerCase() !== 'no') ? rawPdfDlInput : 'No');
 
       const payload = {
         id: editIdSnapshot || undefined,
@@ -8040,11 +8050,7 @@ export function editMaterialItem(id) {
       if (document.getElementById('adm-upload-audio-passage')) document.getElementById('adm-upload-audio-passage').value = isAudioType ? resolvedAudioPassage : '';
       if (document.getElementById('adm-upload-logo')) document.getElementById('adm-upload-logo').value = cleanVal(item.LogoUrl) || '';
       if (document.getElementById('adm-upload-attached-pdf')) document.getElementById('adm-upload-attached-pdf').value = cleanVal(item.AttachedPdfUrl || item.attachedPdfUrl || parsedMetaEarly.AttachedPdfUrl) || '';
-      const pdfDlSel = document.getElementById('adm-upload-attached-pdf-downloadable');
       const rawDl = cleanVal(item.PdfDownloadable || item.pdfDownloadable || parsedMetaEarly.PdfDownloadable || parsedMetaEarly.pdfDownloadable);
-      if (pdfDlSel) {
-        pdfDlSel.value = (rawDl && parseBooleanFlag(rawDl)) ? 'Yes' : 'No';
-      }
       setAdminUploadDownloadableSpec(rawDl || 'No');
 
       // If content or audio master passage is streamed/missing locally, hydrate full record directly from backend!
@@ -8074,7 +8080,6 @@ export function editMaterialItem(id) {
           }
           const freshDl = cleanVal(rec.PdfDownloadable || rec.pdfDownloadable);
           if (freshDl) {
-            if (pdfDlSel) pdfDlSel.value = parseBooleanFlag(freshDl) ? 'Yes' : 'No';
             setAdminUploadDownloadableSpec(freshDl);
           }
           window.__rpEditingOriginalMaterial = { ...window.__rpEditingOriginalMaterial, ...rec };
@@ -8182,23 +8187,97 @@ export function editMaterialItem(id) {
       showToast(`Editing Material: ${item.Title || item.ID}`);
     }
 
+function _updateAdminUploadDlLiveBadgeAndSyncVideoPdf(specStr) {
+      const badge = document.getElementById('adm-upload-dl-live-badge');
+      const parsed = parseMaterialDownloadRolesSpec(specStr || 'No');
+      if (badge) {
+        if (parsed.mode === 'YES') {
+          badge.innerHTML = '<i class="fa-solid fa-download"></i> Download Enabled (All Roles)';
+          badge.style.background = 'rgba(5,150,105,0.12)';
+          badge.style.color = '#059669';
+          badge.style.borderColor = 'rgba(5,150,105,0.35)';
+        } else if (parsed.mode === 'ROLES') {
+          const roleLabels = parsed.roles.map(r => r.charAt(0).toUpperCase() + r.slice(1)).join(', ');
+          badge.innerHTML = `<i class="fa-solid fa-download"></i> Download Enabled (${escapeHtml(roleLabels)})`;
+          badge.style.background = 'rgba(2,132,199,0.12)';
+          badge.style.color = '#0284c7';
+          badge.style.borderColor = 'rgba(2,132,199,0.35)';
+        } else {
+          badge.innerHTML = '<i class="fa-solid fa-lock"></i> Default: View-Only (No Download)';
+          badge.style.background = 'rgba(220,38,38,0.1)';
+          badge.style.color = '#dc2626';
+          badge.style.borderColor = 'rgba(220,38,38,0.28)';
+        }
+      }
+      const pdfDlSel = document.getElementById('adm-upload-attached-pdf-downloadable');
+      if (pdfDlSel) {
+        const matchOpt = Array.from(pdfDlSel.options).find(o => o.value === specStr);
+        pdfDlSel.value = matchOpt ? matchOpt.value : (parsed.mode === 'YES' ? 'Yes' : (parsed.mode === 'ROLES' ? `ROLES:${parsed.roles.join(',')}` : 'No'));
+      }
+    }
+
 export function onAdminUploadDownloadableChange() {
       const sel = document.getElementById('adm-upload-downloadable');
       const wrap = document.getElementById('adm-upload-download-roles-wrap');
-      if (!wrap) return;
-      wrap.style.display = (sel && sel.value === 'custom') ? 'flex' : 'none';
+      const val = String(sel?.value || 'No').trim();
+      if (wrap) wrap.style.display = 'flex';
+      const chks = document.querySelectorAll('#adm-upload-download-roles-wrap .adm-upload-dl-role-chk');
+      if (val === 'No') {
+        chks.forEach(c => { c.checked = false; });
+      } else if (val === 'Yes') {
+        chks.forEach(c => { c.checked = true; });
+      } else if (val.toUpperCase().startsWith('ROLES:')) {
+        const parsed = parseMaterialDownloadRolesSpec(val);
+        const roleSet = new Set(parsed.roles);
+        chks.forEach(c => {
+          c.checked = roleSet.has(String(c.value || '').trim().toLowerCase());
+        });
+      }
+      _updateAdminUploadDlLiveBadgeAndSyncVideoPdf(getAdminUploadDownloadableSpec());
     }
 window.onAdminUploadDownloadableChange = onAdminUploadDownloadableChange;
+
+export function onAdminUploadDlRoleCheckboxChange() {
+      const sel = document.getElementById('adm-upload-downloadable');
+      const roles = Array.from(document.querySelectorAll('#adm-upload-download-roles-wrap .adm-upload-dl-role-chk:checked'))
+        .map(c => String(c.value || '').trim().toLowerCase())
+        .filter(r => r === 'user' || r === 'member' || r === 'admin');
+      let spec = 'No';
+      if (roles.length === 3) {
+        spec = 'Yes';
+      } else if (roles.length > 0) {
+        const ordered = ['user', 'member', 'admin'].filter(r => roles.includes(r));
+        spec = (ordered.length === 2 && ordered[0] === 'member' && ordered[1] === 'admin')
+          ? 'ROLES:member,admin'
+          : `ROLES:${ordered.join(',')}`;
+      }
+      if (sel) {
+        const matchOpt = Array.from(sel.options).find(o => o.value === spec);
+        sel.value = matchOpt ? matchOpt.value : 'custom';
+      }
+      _updateAdminUploadDlLiveBadgeAndSyncVideoPdf(spec);
+    }
+window.onAdminUploadDlRoleCheckboxChange = onAdminUploadDlRoleCheckboxChange;
+
+export function syncVideoPdfDownloadPermToMain(val) {
+      setAdminUploadDownloadableSpec(val || 'No');
+    }
+window.syncVideoPdfDownloadPermToMain = syncVideoPdfDownloadPermToMain;
 
 export function getAdminUploadDownloadableSpec() {
       const sel = document.getElementById('adm-upload-downloadable');
       const mode = String(sel?.value || 'No').trim();
-      if (mode === 'Yes') return 'Yes';
-      if (mode === 'custom') {
-        const roles = Array.from(document.querySelectorAll('#adm-upload-download-roles-wrap .adm-upload-dl-role-chk:checked'))
-          .map(c => String(c.value || '').trim().toLowerCase())
-          .filter(r => r === 'user' || r === 'member' || r === 'admin');
-        if (roles.length === 0) return 'No';
+      const roles = Array.from(document.querySelectorAll('#adm-upload-download-roles-wrap .adm-upload-dl-role-chk:checked'))
+        .map(c => String(c.value || '').trim().toLowerCase())
+        .filter(r => r === 'user' || r === 'member' || r === 'admin');
+      if (mode === 'Yes' || roles.length === 3) return 'Yes';
+      if (mode === 'No' && roles.length === 0) return 'No';
+      if (mode.toUpperCase().startsWith('ROLES:')) {
+        const parsed = parseMaterialDownloadRolesSpec(mode);
+        if (parsed.roles.length === 3) return 'Yes';
+        if (parsed.roles.length > 0) return `ROLES:${parsed.roles.join(',')}`;
+      }
+      if (roles.length > 0) {
         if (roles.length === 3) return 'Yes';
         return `ROLES:${roles.join(',')}`;
       }
@@ -8208,21 +8287,29 @@ export function getAdminUploadDownloadableSpec() {
 export function setAdminUploadDownloadableSpec(rawSpec) {
       const sel = document.getElementById('adm-upload-downloadable');
       const parsed = parseMaterialDownloadRolesSpec(rawSpec);
-      if (!sel) return;
+      const chks = document.querySelectorAll('#adm-upload-download-roles-wrap .adm-upload-dl-role-chk');
       if (parsed.mode === 'YES') {
-        sel.value = 'Yes';
-        document.querySelectorAll('#adm-upload-download-roles-wrap .adm-upload-dl-role-chk').forEach(chk => { chk.checked = true; });
+        if (sel) sel.value = 'Yes';
+        chks.forEach(chk => { chk.checked = true; });
       } else if (parsed.mode === 'ROLES') {
-        sel.value = 'custom';
         const roleSet = new Set(parsed.roles);
-        document.querySelectorAll('#adm-upload-download-roles-wrap .adm-upload-dl-role-chk').forEach(chk => {
+        chks.forEach(chk => {
           chk.checked = roleSet.has(String(chk.value || '').trim().toLowerCase());
         });
+        const canonicalSpec = (parsed.roles.length === 2 && roleSet.has('member') && roleSet.has('admin'))
+          ? 'ROLES:member,admin'
+          : `ROLES:${parsed.roles.join(',')}`;
+        if (sel) {
+          const matchOpt = Array.from(sel.options).find(o => o.value === canonicalSpec);
+          sel.value = matchOpt ? matchOpt.value : 'custom';
+        }
       } else {
-        sel.value = 'No';
-        document.querySelectorAll('#adm-upload-download-roles-wrap .adm-upload-dl-role-chk').forEach(chk => { chk.checked = true; });
+        if (sel) sel.value = 'No';
+        chks.forEach(chk => { chk.checked = false; });
       }
-      onAdminUploadDownloadableChange();
+      const wrap = document.getElementById('adm-upload-download-roles-wrap');
+      if (wrap) wrap.style.display = 'flex';
+      _updateAdminUploadDlLiveBadgeAndSyncVideoPdf(getAdminUploadDownloadableSpec());
     }
 
 export function cancelEditingMaterial(silent = false, _bypassUnsavedGuard = false) {
@@ -9357,10 +9444,21 @@ export function renderAdminMaterialsTable() {
           : (parsedDlSpec.mode === 'ROLES'
               ? `Downloadable (${parsedDlSpec.roles.map(r => r.charAt(0).toUpperCase() + r.slice(1)).join(', ')})`
               : 'View-Only (No Download)');
+        const currentDlSelectVal = parsedDlSpec.mode === 'YES'
+          ? 'Yes'
+          : (parsedDlSpec.mode === 'ROLES'
+              ? ((parsedDlSpec.roles.length === 2 && parsedDlSpec.roles.includes('member') && parsedDlSpec.roles.includes('admin'))
+                  ? 'ROLES:member,admin'
+                  : `ROLES:${parsedDlSpec.roles.join(',')}`)
+              : 'No');
         const targetBatchDisplay = (m.TargetBatch && String(m.TargetBatch).trim() !== '' && String(m.TargetBatch).trim() !== '-' && String(m.TargetBatch).trim().toUpperCase() !== 'ALL')
           ? String(m.TargetBatch).trim()
           : 'All Batches';
         const safeMidAttr = escapeHtml(String(mId || '').replace(/\\/g, '\\\\').replace(/'/g, "\\'"));
+        const knownDlOpts = ['No', 'Yes', 'ROLES:member,admin', 'ROLES:admin', 'ROLES:member', 'ROLES:user'];
+        const extraDlOptHtml = !knownDlOpts.includes(currentDlSelectVal)
+          ? `<option value="${escapeHtml(currentDlSelectVal)}" selected>${escapeHtml(dlBadgeLabel)}</option>`
+          : '';
         html += `<tr>
           <td style="text-align:center;"><input type="checkbox" class="admin-mat-row-chk" value="${escapeHtml(mId)}" ${isChecked ? 'checked' : ''} onchange="toggleAdminMaterialRowSelect('${safeMidAttr}', this.checked)" style="width:16px; height:16px; cursor:pointer;"></td>
           <td class="mono-num">${escapeHtml(mId || '-')}</td>
@@ -9376,11 +9474,22 @@ export function renderAdminMaterialsTable() {
           <td class="mono-num">${scheduleLabel}</td>
           <td>
             <span style="font-weight:700; font-size:11px; text-transform:uppercase;">${escapeHtml(m.AccessLevel || 'user')}</span>
-            <div style="font-size:10px; font-weight:700; margin-top:2px; color:${isPdfDl ? '#059669' : 'var(--text-muted)'};"><i class="fa-solid ${isPdfDl ? 'fa-download' : 'fa-lock'}"></i> ${escapeHtml(dlBadgeLabel)}</div>
+            <div style="margin-top:4px;">
+              <select class="form-control" style="padding:3px 6px; font-size:11px; font-weight:700; height:auto; min-width:155px; border-color:${isPdfDl ? 'rgba(5,150,105,0.45)' : 'var(--border)'}; color:${isPdfDl ? '#059669' : 'var(--text-muted)'};" onchange="window.quickUpdateAdminMaterialDownloadPerm('${safeMidAttr}', this.value)" title="1-Click Change Download Permission">
+                <option value="No" ${currentDlSelectVal === 'No' ? 'selected' : ''}>🔒 No Download (View-Only)</option>
+                <option value="Yes" ${currentDlSelectVal === 'Yes' ? 'selected' : ''}>⬇️ All (User, Member, Admin)</option>
+                <option value="ROLES:member,admin" ${currentDlSelectVal === 'ROLES:member,admin' ? 'selected' : ''}>⬇️ Member &amp; Admin Only</option>
+                <option value="ROLES:admin" ${currentDlSelectVal === 'ROLES:admin' ? 'selected' : ''}>⬇️ Admin Only</option>
+                <option value="ROLES:member" ${currentDlSelectVal === 'ROLES:member' ? 'selected' : ''}>⬇️ Member Only</option>
+                <option value="ROLES:user" ${currentDlSelectVal === 'ROLES:user' ? 'selected' : ''}>⬇️ User Only</option>
+                ${extraDlOptHtml}
+              </select>
+            </div>
           </td>
           <td>
             <div style="display:flex; gap:5px; flex-wrap:wrap;">
               <button type="button" class="btn btn-secondary btn-sm" onclick="window.previewAdminMaterialItem('${safeMidAttr}')" title="Preview material"><i class="fa-solid fa-eye"></i> Preview</button>
+              <button type="button" class="btn btn-secondary btn-sm" style="color:#059669; border-color:rgba(5,150,105,0.4);" onclick="window.downloadAdminMaterialItem('${safeMidAttr}')" title="Download material directly"><i class="fa-solid fa-download"></i> Download</button>
               <button type="button" class="btn btn-primary btn-sm" onclick="editMaterialItem('${safeMidAttr}')">Edit</button>
               <button type="button" class="btn btn-danger btn-sm" onclick="deleteMaterialItem('${safeMidAttr}')">Delete</button>
             </div>
@@ -9392,6 +9501,108 @@ export function renderAdminMaterialsTable() {
       container.innerHTML = html;
       updateAdminMaterialsBulkBarUI();
     }
+
+export async function quickUpdateAdminMaterialDownloadPerm(id, newSpec) {
+      const targetId = String(id || '').trim();
+      if (!targetId) return;
+      const cleanSpec = String(newSpec || 'No').trim() || 'No';
+      const applyToList = (arr) => {
+        if (!Array.isArray(arr)) return null;
+        const found = arr.find(m => String(m.ID || m.id || '').trim() === targetId);
+        if (found) {
+          found.PdfDownloadable = cleanSpec;
+          found.pdfDownloadable = cleanSpec;
+          try {
+            const meta = (found.ExtraMetaJson && found.ExtraMetaJson !== '-') ? JSON.parse(String(found.ExtraMetaJson)) : {};
+            meta.PdfDownloadable = cleanSpec;
+            found.ExtraMetaJson = JSON.stringify(meta);
+          } catch (_e) {}
+        }
+        return found || null;
+      };
+      const item = applyToList(portalState.adminData?.materials)
+        || applyToList(portalState.materialsData)
+        || applyToList(portalState.globalData?.materials);
+      applyToList(portalState.materialsData);
+      applyToList(portalState.globalData?.materials);
+      saveFastPortalCache();
+      renderAdminMaterialsTable();
+
+      if (!item) return;
+      let meta = {};
+      try { if (item.ExtraMetaJson && item.ExtraMetaJson !== '-') meta = JSON.parse(String(item.ExtraMetaJson)); } catch (_e) {}
+      const payload = {
+        id: targetId,
+        materialType: item.Type || 'pdf',
+        title: item.Title || '',
+        subtab: item.Subtab || '-',
+        category: item.Category || '-',
+        cbtEvalRuleKey: item.CbtEvalRuleKey || meta.CbtEvalRuleKey || undefined,
+        contentOrUrl: item.ContentOrUrl || '',
+        thumbnailUrl: item.ThumbnailUrl || '',
+        logoUrl: item.LogoUrl || '',
+        attachedPdfUrl: item.AttachedPdfUrl || meta.AttachedPdfUrl || '',
+        pdfDownloadable: cleanSpec,
+        accessLevel: item.AccessLevel || 'user',
+        targetBatch: item.TargetBatch || meta.TargetBatch || 'ALL',
+        timeLimit: item.TimeLimit || '-',
+        targetDate: item.TargetDate || '-',
+        medium: item.Medium || 'English',
+        difficulty: item.Difficulty || 'Medium',
+        examDate: item.ExamDate || getLocalDateString(),
+        publishAt: item.PublishAt || meta.PublishAt || '',
+        expireAt: item.ExpireAt || meta.ExpireAt || '',
+        autoDeleteDays: item.AutoDeleteDays || meta.AutoDeleteDays || '',
+        autoDeleteAt: item.AutoDeleteAt || meta.AutoDeleteAt || '',
+        mediaStartTime: item.MediaStartTime || meta.MediaStartTime || '',
+        mediaEndTime: item.MediaEndTime || meta.MediaEndTime || '',
+        mergedAudioTracks: item.MergedAudioTracks || meta.MergedAudioTracks || []
+      };
+      showToast(`Download permission updated to ${cleanSpec === 'No' ? 'View-Only (No Download)' : cleanSpec}!`);
+      apiCall('updateMaterial', payload, true).catch(() => {});
+    }
+window.quickUpdateAdminMaterialDownloadPerm = quickUpdateAdminMaterialDownloadPerm;
+
+export function downloadAdminMaterialItem(id) {
+      const targetId = String(id || '').trim();
+      const pools = [
+        ...(Array.isArray(portalState.adminData?.materials) ? portalState.adminData.materials : []),
+        ...(Array.isArray(portalState.materialsData) ? portalState.materialsData : []),
+        ...(Array.isArray(portalState.globalData?.materials) ? portalState.globalData.materials : [])
+      ];
+      const item = pools.find(m => String(m.ID || m.id || '').trim() === targetId);
+      if (!item) {
+        showToast('Material not found.');
+        return;
+      }
+      const tLower = String(item.Type || '').toLowerCase();
+      let meta = {};
+      try { if (item.ExtraMetaJson && item.ExtraMetaJson !== '-') meta = JSON.parse(String(item.ExtraMetaJson)); } catch (_e) {}
+      const attachedPdf = String(item.AttachedPdfUrl || item.attachedPdfUrl || meta.AttachedPdfUrl || '').trim();
+      const rawUrl = ((tLower === 'video' || tLower === 'videos' || tLower === 'videocourse') && attachedPdf && attachedPdf !== '-')
+        ? attachedPdf
+        : String(item.ContentOrUrl || item.Url || item.AudioUrl || '').trim();
+      if (!rawUrl || rawUrl === '-') {
+        showToast('No downloadable file or content found for this item.');
+        return;
+      }
+      if (/^https?:\/\//i.test(rawUrl) && typeof window.downloadItem === 'function') {
+        const dlKind = (tLower === 'audio') ? 'audio' : ((tLower === 'pitman' || tLower === 'word' || tLower === 'words') ? 'image' : 'pdf');
+        window.downloadItem(rawUrl, dlKind, item.AccessLevel || 'user', item.TargetBatch || 'ALL', item.Type || 'pdf', targetId);
+        return;
+      }
+      const blob = new Blob([rawUrl], { type: 'text/plain;charset=utf-8' });
+      const blobUrl = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = blobUrl;
+      a.download = `${String(item.Title || targetId || 'Material').replace(/[^a-zA-Z0-9_-]/g, '_')}.txt`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(blobUrl), 2500);
+      showToast(`Downloading "${item.Title || targetId}"...`);
+    }
+window.downloadAdminMaterialItem = downloadAdminMaterialItem;
 
 export function paginateAdminMaterials(direction) {
       const { filtered } = getFilteredAdminMaterials();
@@ -9412,8 +9623,20 @@ export async function deleteMaterialItem(id, skipConfirm = false) {
       }
       const res = await apiCall('deleteMaterial', { id: id });
       showToast(res.message || 'Material deleted.');
-      if (res.success) {
-        selectedAdminMaterialIds.delete(String(id));
+      if (res && res.success) {
+        const delId = String(id || '').trim();
+        selectedAdminMaterialIds.delete(delId);
+        if (portalState.adminData && Array.isArray(portalState.adminData.materials)) {
+          portalState.adminData.materials = portalState.adminData.materials.filter(m => String(m.ID || m.id || '').trim() !== delId);
+        }
+        if (Array.isArray(portalState.materialsData)) {
+          portalState.materialsData = portalState.materialsData.filter(m => String(m.ID || m.id || '').trim() !== delId);
+        }
+        if (portalState.globalData && Array.isArray(portalState.globalData.materials)) {
+          portalState.globalData.materials = portalState.globalData.materials.filter(m => String(m.ID || m.id || '').trim() !== delId);
+        }
+        saveFastPortalCache();
+        renderAdminMaterialsTable();
         loadAdminData();
       }
     }
@@ -9426,11 +9649,26 @@ export async function handleAddSubtab() {
         showToast('Please select material type and enter subtab name (*).');
         return;
       }
+      const cleanName = name.trim();
 
       try {
-        const res = await apiCall('manageSubtab', { subAction: 'add', type: type, subtabName: name });
+        const res = await apiCall('manageSubtab', { subAction: 'add', type: type, subtabName: cleanName });
         showToast((res && res.message) || 'Subtab processed.');
         if (res && res.success) {
+          const newStb = { ID: res.id || ('STB-' + Date.now()), Type: type, SubtabName: cleanName };
+          if (portalState.adminData && Array.isArray(portalState.adminData.subtabs)) {
+            if (!portalState.adminData.subtabs.some(s => String(s.Type || '').toLowerCase() === type.toLowerCase() && String(s.SubtabName || '').toLowerCase() === cleanName.toLowerCase())) {
+              portalState.adminData.subtabs.unshift(newStb);
+            }
+          }
+          if (Array.isArray(portalState.subtabsData)) {
+            if (!portalState.subtabsData.some(s => String(s.Type || '').toLowerCase() === type.toLowerCase() && String(s.SubtabName || '').toLowerCase() === cleanName.toLowerCase())) {
+              portalState.subtabsData.unshift(newStb);
+            }
+          }
+          saveFastPortalCache();
+          renderAdminSubtabsTable();
+          adjustAdminUploadForm();
           loadAdminData();
         }
       } finally {
@@ -9637,7 +9875,22 @@ export async function confirmInlineEditSubtab(oldTypeArg, oldSubtabNameArg) {
         newSubtabName: newName
       });
       showToast(res.message);
-      if (res.success) loadAdminData();
+      if (res && res.success) {
+        const updateStbList = (arr) => {
+          if (!Array.isArray(arr)) return;
+          arr.forEach(s => {
+            if (String(s.Type || '').toLowerCase() === oldType.toLowerCase() && String(s.SubtabName || '').toLowerCase() === oldSubtabName.toLowerCase()) {
+              s.SubtabName = newName;
+            }
+          });
+        };
+        updateStbList(portalState.adminData?.subtabs);
+        updateStbList(portalState.subtabsData);
+        saveFastPortalCache();
+        renderAdminSubtabsTable();
+        adjustAdminUploadForm();
+        loadAdminData();
+      }
     }
 
 export async function deleteSubtabItem(type, subtabName, skipConfirm = false) {
@@ -9647,7 +9900,22 @@ export async function deleteSubtabItem(type, subtabName, skipConfirm = false) {
       }
       const res = await apiCall('manageSubtab', { subAction: 'delete', type: type, subtabName: subtabName });
       showToast(res.message || `Deleted subtab "${subtabName}".`);
-      if (res.success) loadAdminData();
+      if (res && res.success) {
+        const filterStbList = (arr) => {
+          if (!Array.isArray(arr)) return [];
+          return arr.filter(s => !(String(s.Type || '').toLowerCase() === String(type || '').toLowerCase() && String(s.SubtabName || '').toLowerCase() === String(subtabName || '').toLowerCase()));
+        };
+        if (portalState.adminData && Array.isArray(portalState.adminData.subtabs)) {
+          portalState.adminData.subtabs = filterStbList(portalState.adminData.subtabs);
+        }
+        if (Array.isArray(portalState.subtabsData)) {
+          portalState.subtabsData = filterStbList(portalState.subtabsData);
+        }
+        saveFastPortalCache();
+        renderAdminSubtabsTable();
+        adjustAdminUploadForm();
+        loadAdminData();
+      }
     }
 
 window.toggleAdminBannerSameModeUI = function() {

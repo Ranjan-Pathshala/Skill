@@ -201,8 +201,11 @@ async function ensureBookStoreUpiFeeConfigLoaded() {
 
 export async function loadAndRenderBookStore(forceRefresh = false) {
   const grid = document.getElementById('books-catalog-grid');
-  if (grid && (_bookStoreCatalogCache.length === 0 || forceRefresh)) {
+  if (grid && _bookStoreCatalogCache.length === 0) {
     grid.innerHTML = `<div style="grid-column: 1 / -1; text-align: center; padding: 32px; color: var(--text-muted);"><i class="fa-solid fa-spinner fa-spin"></i> Loading RP Book Store...</div>`;
+  } else if (_bookStoreCatalogCache.length > 0) {
+    renderBookStoreGrid();
+    renderMyBookOrdersList();
   }
 
   try {
@@ -871,7 +874,7 @@ export async function submitBookStoreOrder() {
 
   const btn = document.getElementById('book-checkout-submit-btn');
   if (btn) btn.disabled = true;
-  showLoader(true, 'Submitting your book order...');
+  showLoader(true, false, 'Submitting your book order...');
 
   try {
     const res = await apiCall('submitBookOrder', {
@@ -888,19 +891,27 @@ export async function submitBookStoreOrder() {
       pincode: shippingPincode,
       shippingPincode
     });
+    showLoader(false, true);
     if (res && res.success) {
-      showToast(res.message || 'Book order submitted successfully!', 'success');
+      if (res.order && typeof res.order === 'object') {
+        _bookOrdersCache = [res.order, ..._bookOrdersCache.filter((o) => String(o.orderId || o.OrderID) !== String(res.order.orderId || res.order.OrderID))];
+        portalState.myBookOrders = _bookOrdersCache;
+      }
+      const countBadge = document.getElementById('books-my-orders-count');
+      if (countBadge) countBadge.textContent = String(_bookOrdersCache.length);
       closeBookCheckoutModal();
-      await loadAndRenderBookStore(true);
       const ordersTab = document.querySelector('#books-format-filter-bar .subtab-btn[data-book-filter="orders"]');
       filterBookStoreCatalog('orders', ordersTab);
+      showToast(res.message || 'Book order submitted successfully!', 'success');
+      loadAndRenderBookStore(true);
     } else {
       showToast(res?.message || res?.error || 'Could not place book order.', 'error');
     }
   } catch (e) {
+    showLoader(false, true);
     showToast('Network error while submitting book order.', 'error');
   } finally {
-    showLoader(false);
+    showLoader(false, true);
     if (btn) btn.disabled = false;
   }
 }
@@ -1221,9 +1232,10 @@ export async function handleSaveAdminBookCoupon() {
     ? _adminBookCouponsList.map((c) => (c.code === code ? couponObj : c))
     : [couponObj, ..._adminBookCouponsList];
 
-  showLoader(true, 'Saving book coupon...');
+  showLoader(true, false, 'Saving book coupon...');
   try {
     const res = await apiCall('saveBookCoupons', { coupons: nextList });
+    showLoader(false, true);
     if (res && res.success) {
       _adminBookCouponsList = (Array.isArray(res.coupons) ? res.coupons : nextList).map(normalizeBookCouponRecord);
       _bookCouponsCache = _adminBookCouponsList;
@@ -1235,7 +1247,7 @@ export async function handleSaveAdminBookCoupon() {
       showToast(res?.message || 'Failed to save book coupon.', 'error');
     }
   } finally {
-    showLoader(false);
+    showLoader(false, true);
   }
 }
 
@@ -1243,9 +1255,10 @@ export async function deleteAdminBookCoupon(code) {
   const cleanCode = String(code || '').trim().toUpperCase();
   if (!cleanCode) return;
   const nextList = _adminBookCouponsList.filter((c) => c.code !== cleanCode);
-  showLoader(true, 'Removing coupon...');
+  showLoader(true, false, 'Removing coupon...');
   try {
     const res = await apiCall('saveBookCoupons', { coupons: nextList });
+    showLoader(false, true);
     if (res && res.success) {
       _adminBookCouponsList = (Array.isArray(res.coupons) ? res.coupons : nextList).map(normalizeBookCouponRecord);
       _bookCouponsCache = _adminBookCouponsList;
@@ -1256,7 +1269,7 @@ export async function deleteAdminBookCoupon(code) {
       showToast(res?.message || 'Could not remove coupon.', 'error');
     }
   } finally {
-    showLoader(false);
+    showLoader(false, true);
   }
 }
 
@@ -1266,8 +1279,8 @@ export async function renderAdminBooksManager() {
   onAdminBookCouponScopeChange();
   const booksTbody = document.getElementById('admin-books-table-body');
   const ordersTbody = document.getElementById('admin-book-orders-table-body');
-  if (booksTbody) booksTbody.innerHTML = `<tr><td colspan="6" style="text-align:center; padding:18px; color:var(--text-muted);"><i class="fa-solid fa-spinner fa-spin"></i> Loading books...</td></tr>`;
-  if (ordersTbody) ordersTbody.innerHTML = `<tr><td colspan="7" style="text-align:center; padding:18px; color:var(--text-muted);"><i class="fa-solid fa-spinner fa-spin"></i> Loading orders...</td></tr>`;
+  if (booksTbody && _adminBooksList.length === 0) booksTbody.innerHTML = `<tr><td colspan="6" style="text-align:center; padding:18px; color:var(--text-muted);"><i class="fa-solid fa-spinner fa-spin"></i> Loading books...</td></tr>`;
+  if (ordersTbody && _adminBookOrdersList.length === 0) ordersTbody.innerHTML = `<tr><td colspan="7" style="text-align:center; padding:18px; color:var(--text-muted);"><i class="fa-solid fa-spinner fa-spin"></i> Loading orders...</td></tr>`;
 
   try {
     const [bRes, oRes, cRes] = await Promise.all([
@@ -1387,49 +1400,68 @@ export async function handleSaveAdminBook() {
     return showToast('Please select a Valid Till Date for the Virtual eBook.', 'error');
   }
 
-  showLoader(true, 'Saving book...');
+  showLoader(true, false, 'Saving book...');
   try {
     const res = await apiCall('saveBook', payload);
+    showLoader(false, true);
     if (res && res.success) {
-      showToast(res.message || 'Book saved!', 'success');
+      const savedBook = normalizeBookRecord(res.book || { ...payload, bookId: res.bookId || payload.bookId || ('BK-' + Date.now()) });
+      const existingIdx = _adminBooksList.findIndex((b) => b.bookId === savedBook.bookId);
+      if (existingIdx >= 0) _adminBooksList[existingIdx] = savedBook;
+      else _adminBooksList.unshift(savedBook);
+      _bookStoreCatalogCache = _adminBooksList.filter((b) => b.isActive);
+      portalState.booksCatalog = _adminBooksList;
       resetAdminBookForm();
-      await renderAdminBooksManager();
+      filterAdminBooksCatalog();
+      renderAdminBookCouponBooksChecklist([]);
+      showToast(res.message || 'Book saved!', 'success');
+      renderAdminBooksManager();
     } else {
       showToast(res?.message || res?.error || 'Failed to save book.', 'error');
     }
   } finally {
-    showLoader(false);
+    showLoader(false, true);
   }
 }
 
 export async function deleteAdminBook(bookId) {
   if (!bookId) return;
-  showLoader(true, 'Deleting book...');
+  showLoader(true, false, 'Deleting book...');
   try {
     const res = await apiCall('deleteBook', { bookId, id: bookId });
+    showLoader(false, true);
     if (res && res.success) {
+      _adminBooksList = _adminBooksList.filter((b) => b.bookId !== String(bookId).trim());
+      _bookStoreCatalogCache = _adminBooksList.filter((b) => b.isActive);
+      portalState.booksCatalog = _adminBooksList;
+      filterAdminBooksCatalog();
       showToast('Book deleted from store.', 'success');
-      await renderAdminBooksManager();
+      renderAdminBooksManager();
     } else {
       showToast(res?.message || res?.error || 'Could not delete book.', 'error');
     }
   } finally {
-    showLoader(false);
+    showLoader(false, true);
   }
 }
 
 export async function updateAdminBookOrderStatus(orderId, status) {
   if (!orderId || !status) return;
-  showLoader(true, `Updating order to ${status}...`);
+  showLoader(true, false, `Updating order to ${status}...`);
   try {
     const res = await apiCall('updateBookOrderStatus', { orderId, status });
+    showLoader(false, true);
     if (res && res.success) {
+      _adminBookOrdersList = _adminBookOrdersList.map((o) =>
+        String(o.orderId || o.OrderID) === String(orderId) ? { ...o, status, Status: status } : o
+      );
+      filterAdminBookOrders();
       showToast(`Order ${orderId} marked ${status}.`, 'success');
-      await renderAdminBooksManager();
+      renderAdminBooksManager();
     } else {
       showToast(res?.message || res?.error || 'Could not update order.', 'error');
     }
   } finally {
-    showLoader(false);
+    showLoader(false, true);
   }
 }
