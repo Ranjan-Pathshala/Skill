@@ -1731,7 +1731,7 @@ export function renderPitmanList(filterSubtab = 'ALL') {
           <div style="display:flex; gap:5px; flex-wrap:wrap; margin-top: 6px; width: 100%;">
             ${perms.canView
               ? `<button class="btn btn-primary btn-sm" style="flex: 1; font-size: 11px; padding: 5px 8px;" onclick='startPitmanTestById("${escapeHtml(String(item.ID || item.id || ''))}")'><i class="fa-solid fa-headphones"></i> Transcribe</button>
-                 ${perms.canDownload ? `<button class="btn btn-secondary btn-sm" style="font-size: 11px; padding: 5px 8px;" title="Download Material" onclick="downloadItem('${safeUrl}', '${safeTitle}', '${escapeHtml(String(item.AccessLevel || 'public').toLowerCase())}', '${String(perms.targetBatch || '').replace(/\\/g, '\\\\').replace(/'/g, "\\'")}')"><i class="fa-solid fa-download"></i></button>` : ''}`
+                 ${perms.canDownload ? `<button class="btn btn-secondary btn-sm" style="font-size: 11px; padding: 5px 8px;" title="Download Material" onclick="downloadItem('${safeUrl}', '${safeTitle}', '${escapeHtml(String(item.AccessLevel || 'public').toLowerCase())}', '${String(perms.targetBatch || '').replace(/\\/g, '\\\\').replace(/'/g, "\\'")}', 'image', { materialId: '${escapeHtml(String(item.ID || item.id || '')).replace(/\\/g, '\\\\').replace(/'/g, "\\'")}' })"><i class="fa-solid fa-download"></i></button>` : ''}`
               : `<button class="btn btn-secondary btn-sm" style="flex: 1; width: 100%; font-size: 11px; padding: 5px 8px; background: var(--border); color: var(--text-muted);" onclick="showToast('Access Denied: Restricted to ${safeRoleLabelJs}')"><i class="fa-solid fa-lock"></i> Locked</button>`}
           </div>
         `;
@@ -2192,12 +2192,13 @@ export function renderWords(debounced = false, preserveWindow = false) {
             <img src="${thumbUrl}" loading="lazy" decoding="async" referrerpolicy="no-referrer" class="card-thumb" style="cursor: pointer;" onerror="window.rpHandleImageError && window.rpHandleImageError(this)" onclick="openEmbeddedImageModal('${safeFullUrlForJs}', 'Sl. No. ${serialNo} - ${safeTitle}', '${accessLevel}', '${safeWordBatch}', { playlistSource: 'words', candidateIndex: ${index} })">
           </div>
         `;
+        const safeWordMatId = escapeHtml(String(w.ID || w.id || '').replace(/\\/g, '\\\\').replace(/'/g, "\\'"));
         actionBtnHtml = `
           <div style="display:flex; gap:5px; margin-top:6px; position:relative; z-index:1;">
-            <button type="button" class="btn btn-primary btn-sm" style="flex: 1; font-size: 11px; padding: 5px 8px;" onclick="openEmbeddedImageModal('${safeFullUrlForJs}', 'Sl. No. ${serialNo} - ${safeTitle}', '${accessLevel}', '${safeWordBatch}', { playlistSource: 'words', candidateIndex: ${index} })">
+            <button type="button" class="btn btn-primary btn-sm" style="flex: 1; font-size: 11px; padding: 5px 8px;" onclick="openEmbeddedImageModal('${safeFullUrlForJs}', 'Sl. No. ${serialNo} - ${safeTitle}', '${accessLevel}', '${safeWordBatch}', { playlistSource: 'words', candidateIndex: ${index}, materialId: '${safeWordMatId}' })">
               <i class="fa-solid fa-magnifying-glass-plus"></i> Inspect
             </button>
-            ${canDownload ? `<button type="button" class="btn btn-secondary btn-sm" style="font-size: 11px; padding: 5px 8px;" title="Download Outline Image" onclick="downloadItem('${safeFullUrlForJs}', '${safeTitle}', '${accessLevel}', '${safeWordBatch}', 'image')"><i class="fa-solid fa-download"></i></button>` : ''}
+            ${canDownload ? `<button type="button" class="btn btn-secondary btn-sm" style="font-size: 11px; padding: 5px 8px;" title="Download Outline Image" onclick="downloadItem('${safeFullUrlForJs}', '${safeTitle}', '${accessLevel}', '${safeWordBatch}', 'image', { materialId: '${safeWordMatId}' })"><i class="fa-solid fa-download"></i></button>` : ''}
           </div>
         `;
       } else {
@@ -2447,7 +2448,7 @@ export function checkMaterialAccessPermissions(accessLevelRaw, itemOrTargetBatch
       if (isBatchRestricted && !isInAllottedBatch && role !== 'admin') {
         return { canView: false, canDownload: false, requiredRoleLabel: `Batch: ${rawTargetBatch}`, targetBatch: batchTag };
       }
-      return { canView: true, canDownload: evalCanDownload(true, true), requiredRoleLabel: 'Public (All Users)', targetBatch: batchTag };
+      return { canView: true, canDownload: evalCanDownload(true, false), requiredRoleLabel: 'Public (All Users)', targetBatch: batchTag };
     }
 
     // 3. USER MATERIAL: User, Member, Admin, Superadmin, and Allotted Batch User can open; download controlled by per-material Download Permission
@@ -2586,14 +2587,14 @@ export function renderMaterialsList(type, filterSubtab) {
               <button class="btn btn-primary btn-sm" style="flex:1; font-size:11px; padding:5px 8px;" onclick="startAudioDictationTestById('${safeItemId}')">
                 <i class="fa-solid fa-headphones"></i> Dictation &amp; Transcribe
               </button>
-              ${canDownload ? `<button class="btn btn-secondary btn-sm" style="font-size:11px; padding:5px 8px;" title="Download Audio" onclick="downloadItem('${safeUrl}', '${safeTitle}', '${safeAccess}', '${batchTagSafe}', 'audio')"><i class="fa-solid fa-download"></i></button>` : ''}
+              ${canDownload ? `<button class="btn btn-secondary btn-sm" style="font-size:11px; padding:5px 8px;" title="Download Audio" onclick="downloadItem('${safeUrl}', '${safeTitle}', '${safeAccess}', '${batchTagSafe}', 'audio', { materialId: '${safeItemId}' })"><i class="fa-solid fa-download"></i></button>` : ''}
             </div>
           `;
         } else {
           actionButtonsHtml = `
             <div style="margin-top:6px; display:flex; gap:5px; position:relative; z-index:1;">
               <button type="button" class="btn btn-primary btn-sm" style="flex:1; font-size:11px; padding:5px 8px;" onclick="viewItem('${safeType}', '${safeUrl}', '${safeTitle}', '${safeAccess}', '${batchTagSafe}', '${safeItemId}')"><i class="fa-solid fa-eye"></i> View</button>
-              ${canDownload ? `<button type="button" class="btn btn-secondary btn-sm" style="font-size:11px; padding:5px 8px;" title="Download Material" onclick="downloadItem('${safeUrl}', '${safeTitle}', '${safeAccess}', '${batchTagSafe}', '${safeType}')"><i class="fa-solid fa-download"></i></button>` : `<span style="font-size:9.5px; font-weight:700; color:var(--text-muted); display:inline-flex; align-items:center; padding:0 4px;" title="View Only — Download Disabled"><i class="fa-solid fa-ban" style="margin-right:2px;"></i> View Only</span>`}
+              ${canDownload ? `<button type="button" class="btn btn-secondary btn-sm" style="font-size:11px; padding:5px 8px;" title="Download Material" onclick="downloadItem('${safeUrl}', '${safeTitle}', '${safeAccess}', '${batchTagSafe}', '${safeType}', { materialId: '${safeItemId}' })"><i class="fa-solid fa-download"></i></button>` : `<span style="font-size:9.5px; font-weight:700; color:var(--text-muted); display:inline-flex; align-items:center; padding:0 4px;" title="View Only — Download Disabled"><i class="fa-solid fa-ban" style="margin-right:2px;"></i> View Only</span>`}
             </div>
           `;
         }
@@ -2894,13 +2895,22 @@ async function _readResponseBytesWithProgress(resp, onProgress) {
 export async function downloadItem(url, title, accessLevel = 'public', targetBatch = '', kindHint = '', opts = null) {
     if (typeof isActionBlockedByUnverifiedEmail === 'function' && isActionBlockedByUnverifiedEmail('downloading study materials')) return;
     const matId = opts && opts.materialId ? String(opts.materialId).trim() : '';
+    const unwrappedTargetUrl = unwrapProxyAndNormalizeDownloadUrl(String(url || '').trim());
+    const allKnownMaterials = [
+      ...(Array.isArray(portalState.materialsData) ? portalState.materialsData : []),
+      ...(Array.isArray(portalState.adminData?.materials) ? portalState.adminData.materials : [])
+    ];
     const matchedItem = (matId
-      ? ((portalState.materialsData || []).find((m) => String(m.ID || m.id || '').trim() === matId) || null)
+      ? (allKnownMaterials.find((m) => m && String(m.ID || m.id || '').trim() === matId) || null)
       : null) ||
-      ((portalState.materialsData || []).find((m) => {
+      (allKnownMaterials.find((m) => {
+        if (!m) return false;
         const cUrl = String(m.ContentOrUrl || '').trim();
         const aUrl = String(m.AttachedPdfUrl || m.attachedPdfUrl || '').trim();
-        return (cUrl && cUrl === url) || (aUrl && aUrl === url);
+        const tUrl = String(m.ThumbnailUrl || '').trim();
+        const lUrl = String(m.LogoUrl || '').trim();
+        const candidates = [cUrl, aUrl, tUrl, lUrl].filter(Boolean);
+        return candidates.some((cand) => cand === url || (unwrappedTargetUrl && unwrapProxyAndNormalizeDownloadUrl(cand) === unwrappedTargetUrl));
       }) || null);
     const effectiveDownloadTarget = matchedItem || {
       Type: kindHint || 'pdf',

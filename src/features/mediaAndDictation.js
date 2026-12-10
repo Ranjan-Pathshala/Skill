@@ -3778,7 +3778,7 @@ export function openReferenceVideoModal(rawUrl, title, attachedPdfUrl = '') {
             accessLevel: String(matchedMatForPdf?.AccessLevel || 'user').toLowerCase(),
             targetBatch: String(matchedMatForPdf?.TargetBatch || ''),
             id: String(matchedMatForPdf?.ID || ''),
-            pdfDownloadable: hasExplicitPdfDl ? parseBooleanFlag(rawPdfDlVal) : undefined
+            pdfDownloadable: hasExplicitPdfDl ? String(rawPdfDlVal).trim() : undefined
           }
         : null;
       if (openPdfBtn) {
@@ -3959,7 +3959,7 @@ window.openActiveRefVideoAttachedPdf = function() {
       } catch (_pauseErr) {}
       const pdfOpts = {
         materialId: pdfInfo.id || '',
-        ...(typeof pdfInfo.pdfDownloadable === 'boolean' ? { allowDownloadOverride: pdfInfo.pdfDownloadable } : {})
+        ...(pdfInfo.pdfDownloadable !== undefined ? { allowDownloadOverride: pdfInfo.pdfDownloadable } : {})
       };
       if (typeof openPdfModal === 'function') {
         openPdfModal(pdfInfo.url, pdfInfo.title, pdfInfo.accessLevel || 'user', pdfInfo.targetBatch || '', pdfOpts);
@@ -4670,11 +4670,19 @@ export function openEmbeddedImageModal(imgUrl, title, accessLevel = 'public', ta
         ? normalizedOpts.candidateIndex
         : (matchedCandidate ? matchedCandidate.serialIndex : -1);
 
+      const resolvedEmbedMatId = String(
+        (permItemContext && typeof permItemContext === 'object' && (permItemContext.ID || permItemContext.id)) ||
+        normalizedOpts.materialId ||
+        ''
+      ).trim();
+
       window.__activeEmbeddedImageMeta = {
         url: rawImgUrl,
         title: safeTitle,
         accessLevel: accessLevel || 'public',
         targetBatch: targetBatch || '',
+        materialId: resolvedEmbedMatId,
+        canDownload,
         playlistSource: effectivePlaylistSource,
         candidateIndex: effectiveCandidateIdx
       };
@@ -4728,6 +4736,10 @@ export function openEmbeddedImageModal(imgUrl, title, accessLevel = 'public', ta
 
 export function downloadActiveEmbeddedImage() {
       const meta = window.__activeEmbeddedImageMeta || {};
+      if (meta.canDownload === false) {
+        showToast('Download Disabled: This file is set to Protected View-Only by Admin.');
+        return;
+      }
       const imgElem = document.getElementById('embedded-modal-img');
       const targetUrl = String(meta.url || (imgElem ? imgElem.src : '') || '').trim();
       if (!targetUrl) {
@@ -4740,7 +4752,8 @@ export function downloadActiveEmbeddedImage() {
           meta.title || 'Outline_Image',
           meta.accessLevel || 'public',
           meta.targetBatch || '',
-          'image'
+          'image',
+          { materialId: meta.materialId || '' }
         );
       }
     }
