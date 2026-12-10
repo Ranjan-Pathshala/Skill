@@ -1182,7 +1182,7 @@ export function startTypingExam(item, overrideRuleKey = '', overrideRuleObj = nu
           savedAt: Date.now()
         }));
       } catch (_preErr) {}
-      const cleanExamDate = item.ExamDate ? String(item.ExamDate).split('T')[0] : '';
+      const cleanExamDate = item.ExamDate ? formatLocalDate(item.ExamDate) : '';
       const cleanTitle = String(item.Title || '').trim();
 
       // 👉 Requirement #5: Keep Exam Title (Exam Pattern / Rule Name) distinct from Passage Title (Material Title)
@@ -2032,6 +2032,32 @@ export function renderWords(debounced = false) {
       words = filtered;
     }
 
+    const isVidUrl = (u) => /\.(mp4|webm|mkv|mov|avi|m3u8)(\?.*)?$/i.test(u) || /youtube\.com|youtu\.be|vimeo\.com/i.test(u);
+    const isImgCandidate = (u) => Boolean(u && u !== '-' && (/^https?:\/\/|^data:image\/|^\/|^\./i.test(u)) && !isVidUrl(u));
+
+    if (typeof window !== 'undefined') {
+      window.__rpWordsViewerCandidates = words.map((wItem, idx) => {
+        const dTitle = wItem.Title || wItem.Word || '-';
+        const aLevel = (wItem.AccessLevel || 'public').toLowerCase();
+        const rawThumb = String(wItem.ThumbnailUrl || '').trim();
+        const rawLogo = String(wItem.LogoUrl || '').trim();
+        const rawContent = String(wItem.ContentOrUrl || '').trim();
+        const tTarget = isImgCandidate(rawThumb)
+          ? rawThumb
+          : (isImgCandidate(rawLogo) ? rawLogo : (isImgCandidate(rawContent) ? rawContent : DEFAULT_LOGO_URL));
+        const fTarget = isImgCandidate(rawContent) ? rawContent : tTarget;
+        const fUrl = getUniversalUrl(fTarget, 'image') || DEFAULT_LOGO_URL;
+        return {
+          serialIndex: idx,
+          item: wItem,
+          url: fUrl,
+          title: `Sl. No. ${idx + 1} - ${dTitle}`,
+          accessLevel: aLevel,
+          targetBatch: String(wItem.TargetBatch || wItem.Batch || '')
+        };
+      });
+    }
+
     // Stream cards progressively in lightweight chunks (16 initially, bottom-loaded via IntersectionObserver)
     streamRenderCardsToContainer(grid, words, (w, index) => {
       const card = document.createElement('div');
@@ -2048,8 +2074,6 @@ export function renderWords(debounced = false) {
       const rawWordThumb = String(w.ThumbnailUrl || '').trim();
       const rawWordLogo = String(w.LogoUrl || '').trim();
       const rawWordContent = String(w.ContentOrUrl || '').trim();
-      const isVidUrl = (u) => /\.(mp4|webm|mkv|mov|avi|m3u8)(\?.*)?$/i.test(u) || /youtube\.com|youtu\.be|vimeo\.com/i.test(u);
-      const isImgCandidate = (u) => Boolean(u && u !== '-' && (/^https?:\/\/|^data:image\/|^\/|^\./i.test(u)) && !isVidUrl(u));
       // For Word outlines, display ThumbnailUrl, else LogoUrl, else the actual uploaded outline image (ContentOrUrl)
       const thumbTarget = isImgCandidate(rawWordThumb)
         ? rawWordThumb
@@ -2066,12 +2090,12 @@ export function renderWords(debounced = false) {
         const safeWordBatch = String(perms.targetBatch || '').replace(/\\/g, '\\\\').replace(/'/g, "\\'");
         thumbHtml = `
           <div class="rp-thumb-frame" style="background: #fff !important;">
-            <img src="${thumbUrl}" loading="lazy" decoding="async" referrerpolicy="no-referrer" class="card-thumb" style="cursor: pointer;" onerror="window.rpHandleImageError && window.rpHandleImageError(this)" onclick="openEmbeddedImageModal('${safeFullUrlForJs}', 'Sl. No. ${index + 1} - ${safeTitle}', '${accessLevel}', '${safeWordBatch}')">
+            <img src="${thumbUrl}" loading="lazy" decoding="async" referrerpolicy="no-referrer" class="card-thumb" style="cursor: pointer;" onerror="window.rpHandleImageError && window.rpHandleImageError(this)" onclick="openEmbeddedImageModal('${safeFullUrlForJs}', 'Sl. No. ${index + 1} - ${safeTitle}', '${accessLevel}', '${safeWordBatch}', { playlistSource: 'words', candidateIndex: ${index} })">
           </div>
         `;
         actionBtnHtml = `
           <div style="display:flex; gap:5px; margin-top:6px; position:relative; z-index:1;">
-            <button type="button" class="btn btn-primary btn-sm" style="flex: 1; font-size: 11px; padding: 5px 8px;" onclick="openEmbeddedImageModal('${safeFullUrlForJs}', 'Sl. No. ${index + 1} - ${safeTitle}', '${accessLevel}', '${safeWordBatch}')">
+            <button type="button" class="btn btn-primary btn-sm" style="flex: 1; font-size: 11px; padding: 5px 8px;" onclick="openEmbeddedImageModal('${safeFullUrlForJs}', 'Sl. No. ${index + 1} - ${safeTitle}', '${accessLevel}', '${safeWordBatch}', { playlistSource: 'words', candidateIndex: ${index} })">
               <i class="fa-solid fa-magnifying-glass-plus"></i> Inspect
             </button>
             ${canDownload ? `<button type="button" class="btn btn-secondary btn-sm" style="font-size: 11px; padding: 5px 8px;" title="Download Outline Image" onclick="downloadItem('${safeFullUrlForJs}', '${safeTitle}', '${accessLevel}', '${safeWordBatch}', 'image')"><i class="fa-solid fa-download"></i></button>` : ''}
@@ -2115,7 +2139,7 @@ export function checkMaterialAccessPermissions(accessLevelRaw, itemOrTargetBatch
     const isDateExpired = (rawDateStr) => {
       const s = String(rawDateStr || '').trim();
       if (!s || s === '-') return false;
-      const iso = s.slice(0, 10);
+      const iso = formatLocalDate(s);
       return /^\d{4}-\d{2}-\d{2}$/.test(iso) ? iso < todayIsoLocal : false;
     };
     const isMemberExpired = rawRole === 'member' && isDateExpired(portalState.currentUser?.membershipValidUntil || portalState.currentUser?.MembershipValidUntil);
@@ -2284,7 +2308,14 @@ export function renderMaterialsList(type, filterSubtab) {
       const perms = checkMaterialAccessPermissions(accessLevel, item);
       const canView = perms.canView;
       const canDownload = perms.canDownload;
-      const batchTagSafe = String(perms.targetBatch || '').replace(/\\/g, '\\\\').replace(/'/g, "\\'");
+      const escJsAttr = (val) => escapeHtml(String(val ?? '')
+        .replace(/\\/g, '\\\\')
+        .replace(/'/g, "\\'")
+        .replace(/\r/g, '\\r')
+        .replace(/\n/g, '\\n')
+        .replace(/\u2028/g, '\\u2028')
+        .replace(/\u2029/g, '\\u2029'));
+      const batchTagSafe = escJsAttr(perms.targetBatch || '');
 
       const materialType = String(item.Type || '').toLowerCase();
 
@@ -2295,10 +2326,20 @@ export function renderMaterialsList(type, filterSubtab) {
       const defaultThumb = getThumbnailUrl(item);
       const displayTitle = String(item.Title ?? item.Name ?? item.Word ?? '-');
       const safeTitleHtml = escapeHtml(displayTitle);
-      const safeTitle = displayTitle.replace(/\\/g, '\\\\').replace(/'/g, "\\'").replace(/"/g, '&quot;');
-      const safeUrl = String(item.ContentOrUrl ?? '').replace(/\\/g, '\\\\').replace(/'/g, "\\'");
+      const safeTitle = escJsAttr(displayTitle);
+      const rawMaterialUrl = String(
+        (item.ContentOrUrl && item.ContentOrUrl !== '-')
+          ? item.ContentOrUrl
+          : ((item.AttachedPdfUrl && item.AttachedPdfUrl !== '-')
+            ? item.AttachedPdfUrl
+            : (item.Url || item.PDFUrl || item.FileURL || ''))
+      ).trim();
+      const safeUrl = escJsAttr(rawMaterialUrl);
+      const safeItemId = escJsAttr(item.ID || item.id || '');
+      const safeType = escJsAttr(type || materialType || 'pdf');
+      const safeAccess = escJsAttr(accessLevel);
       const safeRoleHtml = escapeHtml(perms.requiredRoleLabel || '');
-      const safeRoleJs = String(perms.requiredRoleLabel || '').replace(/\\/g, '\\\\').replace(/'/g, "\\'").replace(/"/g, '&quot;');
+      const safeRoleJs = escJsAttr(perms.requiredRoleLabel || '');
 
       let actionButtonsHtml = '';
       let thumbHtml = '';
@@ -2313,17 +2354,17 @@ export function renderMaterialsList(type, filterSubtab) {
         if (materialType === 'audio') {
           actionButtonsHtml = `
             <div style="margin-top:6px; display:flex; gap:5px; position:relative; z-index:1;">
-              <button class="btn btn-primary btn-sm" style="flex:1; font-size:11px; padding:5px 8px;" onclick="startAudioDictationTestById('${escapeHtml(String(item.ID || item.id || ''))}')">
+              <button class="btn btn-primary btn-sm" style="flex:1; font-size:11px; padding:5px 8px;" onclick="startAudioDictationTestById('${safeItemId}')">
                 <i class="fa-solid fa-headphones"></i> Dictation &amp; Transcribe
               </button>
-              ${canDownload ? `<button class="btn btn-secondary btn-sm" style="font-size:11px; padding:5px 8px;" title="Download Audio" onclick="downloadItem('${safeUrl}', '${safeTitle}', '${escapeHtml(accessLevel)}', '${batchTagSafe}', 'audio')"><i class="fa-solid fa-download"></i></button>` : ''}
+              ${canDownload ? `<button class="btn btn-secondary btn-sm" style="font-size:11px; padding:5px 8px;" title="Download Audio" onclick="downloadItem('${safeUrl}', '${safeTitle}', '${safeAccess}', '${batchTagSafe}', 'audio')"><i class="fa-solid fa-download"></i></button>` : ''}
             </div>
           `;
         } else {
           actionButtonsHtml = `
             <div style="margin-top:6px; display:flex; gap:5px; position:relative; z-index:1;">
-              <button class="btn btn-primary btn-sm" style="flex:1; font-size:11px; padding:5px 8px;" onclick="viewItem('${escapeHtml(type)}', '${safeUrl}', '${safeTitle}', '${escapeHtml(accessLevel)}', '${batchTagSafe}')"><i class="fa-solid fa-eye"></i> View</button>
-              ${canDownload ? `<button class="btn btn-secondary btn-sm" style="font-size:11px; padding:5px 8px;" title="Download Material" onclick="downloadItem('${safeUrl}', '${safeTitle}', '${escapeHtml(accessLevel)}', '${batchTagSafe}', '')"><i class="fa-solid fa-download"></i></button>` : `<span style="font-size:9.5px; font-weight:700; color:var(--text-muted); display:inline-flex; align-items:center; padding:0 4px;" title="View Only — Download Disabled"><i class="fa-solid fa-ban" style="margin-right:2px;"></i> View Only</span>`}
+              <button type="button" class="btn btn-primary btn-sm" style="flex:1; font-size:11px; padding:5px 8px;" onclick="viewItem('${safeType}', '${safeUrl}', '${safeTitle}', '${safeAccess}', '${batchTagSafe}', '${safeItemId}')"><i class="fa-solid fa-eye"></i> View</button>
+              ${canDownload ? `<button type="button" class="btn btn-secondary btn-sm" style="font-size:11px; padding:5px 8px;" title="Download Material" onclick="downloadItem('${safeUrl}', '${safeTitle}', '${safeAccess}', '${batchTagSafe}', '${safeType}')"><i class="fa-solid fa-download"></i></button>` : `<span style="font-size:9.5px; font-weight:700; color:var(--text-muted); display:inline-flex; align-items:center; padding:0 4px;" title="View Only — Download Disabled"><i class="fa-solid fa-ban" style="margin-right:2px;"></i> View Only</span>`}
             </div>
           `;
         }
@@ -2369,16 +2410,33 @@ export function renderMaterialsList(type, filterSubtab) {
     });
   }
 
-export function viewItem(type, url, title, accessLevel = 'public', targetBatch = '') {
-    if (typeof isActionBlockedByUnverifiedEmail === 'function' && isActionBlockedByUnverifiedEmail('viewing study materials')) return;
-    const perms = checkMaterialAccessPermissions(accessLevel, { Type: type, TargetBatch: targetBatch });
+export function viewItem(type, url, title, accessLevel = 'public', targetBatch = '', materialId = '') {
+    const cleanMatId = String(materialId || '').trim();
+    const allMats = [
+      ...(Array.isArray(portalState.materialsData) ? portalState.materialsData : []),
+      ...(Array.isArray(portalState.adminData?.materials) ? portalState.adminData.materials : [])
+    ];
+    const matchedMat = (cleanMatId && allMats.find(m => m && String(m.ID || m.id || '').trim() === cleanMatId))
+      || allMats.find(m => m && String(m.Type || '').toLowerCase() === String(type || 'pdf').toLowerCase() && (
+        (url && String(m.ContentOrUrl || m.AttachedPdfUrl || '').trim() === String(url).trim()) ||
+        (title && String(m.Title || m.Name || '').trim() === String(title).trim())
+      ))
+      || null;
+    const matContext = matchedMat
+      ? { ...matchedMat, Type: matchedMat.Type || type, TargetBatch: matchedMat.TargetBatch || targetBatch }
+      : { ID: cleanMatId, Type: type, TargetBatch: targetBatch };
+    const perms = checkMaterialAccessPermissions(accessLevel, matContext);
     if (!perms.canView) {
       showToast(`Access Denied: Restricted to ${perms.requiredRoleLabel}.`);
       return;
     }
 
-    logPortalAction('VIEW_MATERIAL', `Opened & viewed ${type.toUpperCase()} material: ${title} [Access: ${accessLevel}${targetBatch ? ' | Batch: ' + targetBatch : ''}]`);
-    openPdfModal(url, title, accessLevel, targetBatch);
+    const effectiveUrl = (url && url !== '-')
+      ? url
+      : (matchedMat ? String(matchedMat.ContentOrUrl || matchedMat.AttachedPdfUrl || matchedMat.Url || matchedMat.PDFUrl || matchedMat.FileURL || '').trim() : '');
+    const effectiveMatId = cleanMatId || (matchedMat ? String(matchedMat.ID || matchedMat.id || '').trim() : '');
+    logPortalAction('VIEW_MATERIAL', `Opened & viewed ${String(type || 'PDF').toUpperCase()} material: ${title} [Access: ${accessLevel}${targetBatch ? ' | Batch: ' + targetBatch : ''}]`);
+    openPdfModal(effectiveUrl, title, accessLevel, targetBatch, { type: type || 'pdf', materialId: effectiveMatId });
   }
 
 function _looksLikeHtmlBytes(bytes) {
@@ -2607,10 +2665,19 @@ async function _readResponseBytesWithProgress(resp, onProgress) {
 export async function downloadItem(url, title, accessLevel = 'public', targetBatch = '', kindHint = '', opts = null) {
     if (typeof isActionBlockedByUnverifiedEmail === 'function' && isActionBlockedByUnverifiedEmail('downloading study materials')) return;
     const matId = opts && opts.materialId ? String(opts.materialId).trim() : '';
-    const matchedItem = matId
+    const matchedItem = (matId
       ? ((portalState.materialsData || []).find((m) => String(m.ID || m.id || '').trim() === matId) || null)
-      : null;
-    const perms = checkMaterialAccessPermissions(accessLevel, matchedItem || targetBatch);
+      : null) ||
+      ((portalState.materialsData || []).find((m) => {
+        const cUrl = String(m.ContentOrUrl || '').trim();
+        const aUrl = String(m.AttachedPdfUrl || m.attachedPdfUrl || '').trim();
+        return (cUrl && cUrl === url) || (aUrl && aUrl === url);
+      }) || null);
+    const effectiveDownloadTarget = matchedItem || {
+      Type: kindHint || 'pdf',
+      TargetBatch: targetBatch || ''
+    };
+    const perms = checkMaterialAccessPermissions(accessLevel, effectiveDownloadTarget);
     const roleLower = String(portalState.currentUser?.role || '').toLowerCase().trim();
     const hasExplicitOverride = Boolean(
       opts &&
@@ -3788,7 +3855,10 @@ export async function submitStenoTest(event) {
   const userTimeGrossSpeed = Math.round(totalTypedWords / durationMins);
   const userTimeNetSpeed = Math.round(matchingWords / durationMins);
 
-  const activeLiveTestObj = window.activeScheduledLiveTestObj || null;
+  const activeLiveTestObj = window.activeScheduledLiveTestObj
+    || (portalState.pendingAudioDictationItem && portalState.pendingAudioDictationItem._liveTestObj)
+    || (portalState.selectedTypingPassage && portalState.selectedTypingPassage._liveTestObj)
+    || null;
   let liveResultPublishTimeMs = 0;
   let liveResultDisplayMode = 'immediate';
   if (activeLiveTestObj) {
@@ -3917,6 +3987,10 @@ export async function submitStenoTest(event) {
     keystrokeLatencySnapshot: latencySnapshot,
     keystrokeIntervalsSnapshot: intervalsSnapshot,
     liveTestId: activeLiveTestObj ? activeLiveTestObj.id : undefined,
+    LiveTestID: activeLiveTestObj ? activeLiveTestObj.id : undefined,
+    LiveTestId: activeLiveTestObj ? activeLiveTestObj.id : undefined,
+    isLiveTest: Boolean(activeLiveTestObj),
+    IsLiveTest: Boolean(activeLiveTestObj),
     liveResultDisplayMode: liveResultDisplayMode,
     liveResultPublishTimeMs: liveResultPublishTimeMs,
     isCbtExam: false,
@@ -4072,7 +4146,12 @@ export async function submitStenoTest(event) {
   }
 
   if (activeLiveTestObj) {
-    payload.liveTestId = payload.liveTestId || activeLiveTestObj.id || '';
+    const resolvedLtId = payload.liveTestId || activeLiveTestObj.id || 'LIVE';
+    payload.liveTestId = resolvedLtId;
+    payload.LiveTestID = resolvedLtId;
+    payload.LiveTestId = resolvedLtId;
+    payload.isLiveTest = true;
+    payload.IsLiveTest = true;
     payload.liveTestCategory = payload.liveTestCategory || activeLiveTestObj.category || activeLiveTestObj.type || '';
   }
   const activeUserIdForPad = String((portalState.currentUser && portalState.currentUser.userId) || payload.userId || '').trim().toLowerCase();

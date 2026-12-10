@@ -2706,6 +2706,8 @@ export async function launchScheduledLiveTest(liveTestId) {
             cloned.ContentOrUrl = finalText;
           }
         }
+        cloned._liveTestId = String(lt.id || '');
+        cloned._liveTestObj = { ...lt, category: ltCat, type: ltCat, _resolvedEvalRuleKey: resolvedRuleKey, _clonedRule: clonedRule };
         return cloned;
       };
 
@@ -3559,34 +3561,211 @@ export function closeUniversalMediaModal() {
 
 export let customImageZoomLevel = 1;
 
-export function openEmbeddedImageModal(imgUrl, title, accessLevel = 'public', targetBatch = '') {
+function getEntitledWordsImagePlaylist() {
+      const candidates = Array.isArray(window.__rpWordsViewerCandidates) ? window.__rpWordsViewerCandidates : [];
+      if (!candidates.length) return [];
+      const entitled = [];
+      for (let i = 0; i < candidates.length; i++) {
+        const entry = candidates[i];
+        if (!entry || !entry.url) continue;
+        let allowed = true;
+        try {
+          if (typeof checkMaterialAccessPermissions === 'function') {
+            const p = checkMaterialAccessPermissions(entry.accessLevel || 'public', entry.item || entry.targetBatch || '');
+            allowed = Boolean(p && p.canView);
+          }
+        } catch (_e) {
+          allowed = false;
+        }
+        if (allowed) {
+          entitled.push(entry);
+        }
+      }
+      return entitled;
+    }
+
+function syncEmbeddedImageNavControlsUI() {
+      const meta = window.__activeEmbeddedImageMeta || {};
+      const prevBtn = document.getElementById('embedded-image-prev-btn');
+      const nextBtn = document.getElementById('embedded-image-next-btn');
+      const counterEl = document.getElementById('embedded-image-nav-counter');
+      const floatPrev = document.getElementById('embedded-image-floating-prev');
+      const floatNext = document.getElementById('embedded-image-floating-next');
+
+      if (meta.playlistSource !== 'words') {
+        if (prevBtn) prevBtn.style.display = 'none';
+        if (nextBtn) nextBtn.style.display = 'none';
+        if (counterEl) counterEl.style.display = 'none';
+        if (floatPrev) floatPrev.style.display = 'none';
+        if (floatNext) floatNext.style.display = 'none';
+        return;
+      }
+
+      const entitledList = getEntitledWordsImagePlaylist();
+      const activeIdx = entitledList.findIndex((item) => (
+        (typeof meta.candidateIndex === 'number' && item.serialIndex === meta.candidateIndex) ||
+        (item.url === meta.url && item.title === meta.title)
+      ));
+
+      if (entitledList.length <= 1 || activeIdx < 0) {
+        if (prevBtn) prevBtn.style.display = 'none';
+        if (nextBtn) nextBtn.style.display = 'none';
+        if (counterEl) {
+          if (entitledList.length === 1 && activeIdx === 0) {
+            counterEl.innerText = '1 / 1';
+            counterEl.style.display = 'inline-block';
+          } else {
+            counterEl.style.display = 'none';
+          }
+        }
+        if (floatPrev) floatPrev.style.display = 'none';
+        if (floatNext) floatNext.style.display = 'none';
+        return;
+      }
+
+      const hasPrev = activeIdx > 0;
+      const hasNext = activeIdx < entitledList.length - 1;
+      if (prevBtn) {
+        prevBtn.style.display = 'inline-flex';
+        prevBtn.disabled = !hasPrev;
+        prevBtn.style.opacity = hasPrev ? '1' : '0.38';
+      }
+      if (nextBtn) {
+        nextBtn.style.display = 'inline-flex';
+        nextBtn.disabled = !hasNext;
+        nextBtn.style.opacity = hasNext ? '1' : '0.38';
+      }
+      if (counterEl) {
+        counterEl.innerText = `${activeIdx + 1} / ${entitledList.length}`;
+        counterEl.style.display = 'inline-block';
+      }
+      if (floatPrev) {
+        floatPrev.style.display = hasPrev ? 'inline-flex' : 'none';
+      }
+      if (floatNext) {
+        floatNext.style.display = hasNext ? 'inline-flex' : 'none';
+      }
+    }
+
+export function navigateEmbeddedImageModal(delta) {
+      const modal = document.getElementById('embedded-image-modal');
+      if (!modal || modal.style.display === 'none') return;
+      const meta = window.__activeEmbeddedImageMeta || {};
+      if (meta.playlistSource !== 'words') return;
+
+      const entitledList = getEntitledWordsImagePlaylist();
+      if (!entitledList.length) return;
+
+      const currentIdx = entitledList.findIndex((item) => (
+        (typeof meta.candidateIndex === 'number' && item.serialIndex === meta.candidateIndex) ||
+        (item.url === meta.url && item.title === meta.title)
+      ));
+      if (currentIdx < 0) return;
+
+      const step = delta > 0 ? 1 : -1;
+      const targetIdx = currentIdx + step;
+      if (targetIdx < 0) {
+        showToast('ℹ️ You are at the first unlocked outline image.');
+        return;
+      }
+      if (targetIdx >= entitledList.length) {
+        showToast('ℹ️ You have reached the last unlocked outline image.');
+        return;
+      }
+
+      const targetEntry = entitledList[targetIdx];
+      if (!targetEntry) return;
+
+      // Re-verify entitlement right before opening
+      try {
+        if (typeof checkMaterialAccessPermissions === 'function') {
+          const check = checkMaterialAccessPermissions(targetEntry.accessLevel || 'public', targetEntry.item || targetEntry.targetBatch || '');
+          if (!check || !check.canView) {
+            showToast(`🔒 Access Denied: Restricted to ${check?.requiredRoleLabel || 'Authorized Batch'}`);
+            return;
+          }
+        }
+      } catch (_e) {
+        return;
+      }
+
+      openEmbeddedImageModal(
+        targetEntry.url,
+        targetEntry.title,
+        targetEntry.accessLevel || 'public',
+        targetEntry.targetBatch || '',
+        {
+          playlistSource: 'words',
+          candidateIndex: targetEntry.serialIndex,
+          item: targetEntry.item,
+          isInternalPlaylistNav: true
+        }
+      );
+    }
+
+if (typeof window !== 'undefined') {
+  window.navigateEmbeddedImageModal = navigateEmbeddedImageModal;
+}
+
+export function openEmbeddedImageModal(imgUrl, title, accessLevel = 'public', targetBatch = '', opts = null) {
       const modal = document.getElementById('embedded-image-modal');
       const imgElem = document.getElementById('embedded-modal-img');
       if (!modal || !imgElem) return;
-      const titleElem = document.getElementById('embedded-image-title');
-      const dlBtn = document.getElementById('embedded-image-download-btn');
+      const normalizedOpts = (opts && typeof opts === 'object') ? opts : {};
       const rawImgUrl = String(imgUrl || '').trim();
       const safeTitle = String(title || 'Outline Viewer').trim();
+
+      let matchedCandidate = null;
+      if (normalizedOpts.playlistSource === 'words' || Array.isArray(window.__rpWordsViewerCandidates)) {
+        const candidates = Array.isArray(window.__rpWordsViewerCandidates) ? window.__rpWordsViewerCandidates : [];
+        if (typeof normalizedOpts.candidateIndex === 'number' && candidates[normalizedOpts.candidateIndex]) {
+          matchedCandidate = candidates[normalizedOpts.candidateIndex];
+        } else if (rawImgUrl) {
+          matchedCandidate = candidates.find((c) => c && c.url === rawImgUrl && c.title === safeTitle) || null;
+        }
+      }
+
+      const permItemContext = normalizedOpts.item || (matchedCandidate ? matchedCandidate.item : null) || (
+        (normalizedOpts.playlistSource === 'words' || matchedCandidate)
+          ? { Type: 'word', TargetBatch: targetBatch || '' }
+          : (targetBatch || '')
+      );
+
+      let canDownload = true;
+      try {
+        if (typeof checkMaterialAccessPermissions === 'function') {
+          const perms = checkMaterialAccessPermissions(accessLevel || 'public', permItemContext);
+          if (!perms.canView) {
+            showToast(`🔒 Access Denied: Restricted to ${perms.requiredRoleLabel || 'Authorized Batch'}`);
+            return;
+          }
+          canDownload = Boolean(perms.canDownload);
+        }
+      } catch (_e) {}
+
+      const titleElem = document.getElementById('embedded-image-title');
+      const dlBtn = document.getElementById('embedded-image-download-btn');
+
+      const effectivePlaylistSource = normalizedOpts.playlistSource || (matchedCandidate ? 'words' : '');
+      const effectiveCandidateIdx = typeof normalizedOpts.candidateIndex === 'number'
+        ? normalizedOpts.candidateIndex
+        : (matchedCandidate ? matchedCandidate.serialIndex : -1);
 
       window.__activeEmbeddedImageMeta = {
         url: rawImgUrl,
         title: safeTitle,
         accessLevel: accessLevel || 'public',
-        targetBatch: targetBatch || ''
+        targetBatch: targetBatch || '',
+        playlistSource: effectivePlaylistSource,
+        candidateIndex: effectiveCandidateIdx
       };
 
       if (dlBtn) {
-        let canDownload = true;
-        try {
-          if (typeof checkMaterialAccessPermissions === 'function') {
-            canDownload = checkMaterialAccessPermissions(accessLevel || 'public', targetBatch || '').canDownload;
-          }
-        } catch (_e) {}
         dlBtn.style.display = canDownload && rawImgUrl ? 'inline-flex' : 'none';
       }
 
       if (titleElem) titleElem.innerText = safeTitle;
-      if (typeof window.showInstantPortalActionLoader === 'function') {
+      if (!normalizedOpts.isInternalPlaylistNav && typeof window.showInstantPortalActionLoader === 'function') {
         window.showInstantPortalActionLoader('Loading Outline Viewer…', safeTitle, 2800);
       }
       if (imgElem) {
@@ -3606,20 +3785,25 @@ export function openEmbeddedImageModal(imgUrl, title, accessLevel = 'public', ta
         imgElem.src = getUniversalUrl(rawImgUrl, 'image');
         if (imgElem.complete && imgElem.naturalWidth > 0) setTimeout(dismissImgLoader, 120);
       }
-      if (typeof window.toggleCompactViewerChrome === 'function') {
-        window.toggleCompactViewerChrome('embedded-image', false);
-      }
-      if (typeof window.toggleEmbeddedImageToolsBar === 'function') {
-        window.toggleEmbeddedImageToolsBar(false);
+      if (!normalizedOpts.isInternalPlaylistNav) {
+        if (typeof window.toggleCompactViewerChrome === 'function') {
+          window.toggleCompactViewerChrome('embedded-image', false);
+        }
+        if (typeof window.toggleEmbeddedImageToolsBar === 'function') {
+          window.toggleEmbeddedImageToolsBar(false);
+        }
       }
 
       customImageZoomLevel = 1;
       customImageRotationDeg = 0;
       updateImageTransform();
       initImageDragAndPan();
+      syncEmbeddedImageNavControlsUI();
 
-      if (modal) modal.style.display = 'flex';
-      enterImmersiveFullscreenLock('image-modal');
+      if (modal.style.display !== 'flex') {
+        modal.style.display = 'flex';
+        enterImmersiveFullscreenLock('image-modal');
+      }
       renderGlobalWatermark();
     }
 
@@ -3900,7 +4084,40 @@ export async function openPdfModal(pdfUrl, title, accessLevel = 'public', target
       customPdfPageNum = 1;
       customPdfTotalPages = 1;
 
-      const rawUrl = _normalizeExternalDocUrlForReader(pdfUrl);
+      const normalizedOpts = (opts && typeof opts === 'object')
+        ? opts
+        : (typeof opts === 'string' && opts.trim() ? { materialId: opts.trim() } : null);
+      const optMatId = normalizedOpts?.materialId ? String(normalizedOpts.materialId).trim() : '';
+      const initialNormalizedUrl = _normalizeExternalDocUrlForReader(pdfUrl);
+      const allKnownMatsForPdf = [
+        ...(Array.isArray(portalState.materialsData) ? portalState.materialsData : []),
+        ...(Array.isArray(portalState.adminData?.materials) ? portalState.adminData.materials : [])
+      ];
+      const optMatObj = (optMatId
+        ? (allKnownMatsForPdf.find((m) => m && String(m.ID || m.id || '').trim() === optMatId) || null)
+        : null) ||
+        (allKnownMatsForPdf.find((m) => {
+          if (!m) return false;
+          const cUrl = _normalizeExternalDocUrlForReader(m.ContentOrUrl || '');
+          const aUrl = _normalizeExternalDocUrlForReader(m.AttachedPdfUrl || m.attachedPdfUrl || '');
+          if (initialNormalizedUrl && ((cUrl && cUrl === initialNormalizedUrl) || (aUrl && aUrl === initialNormalizedUrl))) return true;
+          if (title && String(m.Title || m.Name || '').trim() === String(title).trim() && String(m.Type || '').toLowerCase() === String(normalizedOpts?.type || 'pdf').toLowerCase()) return true;
+          return false;
+        }) || null);
+      let resolvedInputUrl = pdfUrl;
+      if ((!resolvedInputUrl || resolvedInputUrl === '-' || String(resolvedInputUrl).trim() === '') && optMatObj) {
+        resolvedInputUrl = (optMatObj.ContentOrUrl && optMatObj.ContentOrUrl !== '-')
+          ? optMatObj.ContentOrUrl
+          : ((optMatObj.AttachedPdfUrl && optMatObj.AttachedPdfUrl !== '-')
+            ? optMatObj.AttachedPdfUrl
+            : (optMatObj.Url || optMatObj.PDFUrl || optMatObj.FileURL || ''));
+      } else if (optMatObj && !/^https?:\/\//i.test(initialNormalizedUrl) && !/^data:/i.test(initialNormalizedUrl)) {
+        const altPdf = String(optMatObj.AttachedPdfUrl || optMatObj.attachedPdfUrl || optMatObj.PDFUrl || optMatObj.FileURL || '').trim();
+        if (altPdf && altPdf !== '-' && /^https?:\/\//i.test(_normalizeExternalDocUrlForReader(altPdf))) {
+          resolvedInputUrl = altPdf;
+        }
+      }
+      const rawUrl = _normalizeExternalDocUrlForReader(resolvedInputUrl);
       const isHttpUrl = /^https?:\/\//i.test(rawUrl) || rawUrl.startsWith('/api/media-proxy');
       const isGoogleDrive = isGoogleDriveOrDocsUrl(rawUrl);
       const isImageUrl = /^data:image\//i.test(rawUrl) ||
@@ -3909,19 +4126,17 @@ export async function openPdfModal(pdfUrl, title, accessLevel = 'public', target
       const isOfficeUrl = /\.(docx?|xlsx?|pptx?|odt|ods|odp)(\?.*)?$/i.test(rawUrl);
       const isGoogleWorkspaceDoc = /docs\.google\.com\/(document|spreadsheets|presentation)\/d\/[a-zA-Z0-9_-]+/i.test(rawUrl);
 
-      const normalizedOpts = (opts && typeof opts === 'object')
-        ? opts
-        : (typeof opts === 'string' && opts.trim() ? { materialId: opts.trim() } : null);
-      const optMatId = normalizedOpts?.materialId ? String(normalizedOpts.materialId).trim() : '';
-      const optMatObj = optMatId
-        ? ((portalState.materialsData || []).find((m) => String(m.ID || m.id || '').trim() === optMatId) || null)
-        : null;
+      const effectiveMatTarget = optMatObj || {
+        ID: optMatId,
+        Type: normalizedOpts?.type || 'pdf',
+        TargetBatch: targetBatch || ''
+      };
       const roleLower = String(portalState.currentUser?.role || '').toLowerCase().trim();
       let canViewDoc = true;
       let canDownloadDoc = false;
       try {
         if (typeof checkMaterialAccessPermissions === 'function') {
-          const perms = checkMaterialAccessPermissions(accessLevel || 'public', optMatObj || targetBatch || '');
+          const perms = checkMaterialAccessPermissions(accessLevel || 'public', effectiveMatTarget);
           canViewDoc = perms.canView;
           const hasExplicitDl = Boolean(
             normalizedOpts &&
@@ -4228,7 +4443,7 @@ export async function openPdfModal(pdfUrl, title, accessLevel = 'public', target
               _storePdfBytesInCache(pdfCacheKey, bytes);
               fetchedPdfBytesForBlobFallback = bytes;
               pdfSource = { data: bytes.slice(0) };
-            } else if (isHttpUrl && protectedProxyUrl.startsWith('/api/media-proxy') && window.__RP_MEDIA_PROXY_AVAILABLE__ !== false) {
+            } else if (isHttpUrl) {
               const statusMsgEl = document.getElementById('custom-pdf-status-msg');
               const formatMb = (bytes) => (Number(bytes || 0) / (1024 * 1024)).toFixed(1);
               let knownByteLength = 0;
@@ -4250,11 +4465,12 @@ export async function openPdfModal(pdfUrl, title, accessLevel = 'public', target
                 }
               };
 
-              // 1. Primary: 64KB Range Probe — with automatic plain-GET retry for strict govt/external servers
-              try {
-                if (statusMsgEl) statusMsgEl.innerHTML = renderPdfLoaderHtml('Connecting to Document', 'Establishing secure study stream...', 14, 'indigo');
-                let pResp = await runProxyFetchOnce(true);
-                if (_rpPdfOpenSessionId !== mySessionId) return;
+              // 1. Primary: 64KB Range Probe (when local/Node media proxy is available) — with automatic plain-GET retry
+              if (protectedProxyUrl.startsWith('/api/media-proxy') && window.__RP_MEDIA_PROXY_AVAILABLE__ !== false) {
+                try {
+                  if (statusMsgEl) statusMsgEl.innerHTML = renderPdfLoaderHtml('Connecting to Document', 'Establishing secure study stream...', 14, 'indigo');
+                  let pResp = await runProxyFetchOnce(true);
+                  if (_rpPdfOpenSessionId !== mySessionId) return;
 
                 // Retry without Range header if upstream rejected Range (common on .gov.in / .nic.in servers)
                 if (!pResp.ok && pResp.status !== 202 && pResp.status !== 206 && pResp.status !== 404) {
@@ -4435,7 +4651,8 @@ export async function openPdfModal(pdfUrl, title, accessLevel = 'public', target
                     if (errJson && errJson.error) lastServerPdfErrorMsg = String(errJson.error);
                   } catch (_e) {}
                 }
-              } catch (_serverProxyErr) {}
+                } catch (_serverProxyErr) {}
+              }
 
               if (_rpPdfOpenSessionId !== mySessionId) return;
 
@@ -4929,6 +5146,8 @@ export function handleTestInput() {
       handleTypingInputProgress();
     }
 
+let _lastEmbeddedImageScrollNavAt = 0;
+
 export function initImageDragAndPan() {
       const stage = document.getElementById('embedded-image-scroll-stage');
       if (!stage) return;
@@ -4955,6 +5174,77 @@ export function initImageDragAndPan() {
         stage.scrollLeft = scrollLeftStart - (x - panStartX);
         stage.scrollTop = scrollTopStart - (y - panStartY);
       };
+
+      if (stage.dataset.entitledScrollNavBound !== '1') {
+        stage.dataset.entitledScrollNavBound = '1';
+
+        const triggerScrollStep = (dir) => {
+          const meta = window.__activeEmbeddedImageMeta || {};
+          if (meta.playlistSource !== 'words') return;
+          const now = Date.now();
+          if (now - _lastEmbeddedImageScrollNavAt < 320) return;
+          _lastEmbeddedImageScrollNavAt = now;
+          navigateEmbeddedImageModal(dir);
+        };
+
+        stage.addEventListener('wheel', (e) => {
+          const meta = window.__activeEmbeddedImageMeta || {};
+          if (meta.playlistSource !== 'words') return;
+          if (e.ctrlKey || customImageZoomLevel > 1.05) return;
+          const dx = e.deltaX || 0;
+          const dy = e.deltaY || 0;
+          const dominantDelta = Math.abs(dx) > Math.abs(dy) ? dx : dy;
+          if (Math.abs(dominantDelta) < 22) return;
+          e.preventDefault();
+          triggerScrollStep(dominantDelta > 0 ? 1 : -1);
+        }, { passive: false });
+
+        let touchStartX = 0;
+        let touchStartY = 0;
+        let touchStartTime = 0;
+        let multiTouch = false;
+
+        stage.addEventListener('touchstart', (e) => {
+          if (!e.touches || e.touches.length !== 1) {
+            multiTouch = true;
+            return;
+          }
+          multiTouch = false;
+          touchStartX = e.touches[0].clientX;
+          touchStartY = e.touches[0].clientY;
+          touchStartTime = Date.now();
+        }, { passive: true });
+
+        stage.addEventListener('touchend', (e) => {
+          if (multiTouch || customImageZoomLevel > 1.05 || !e.changedTouches || e.changedTouches.length !== 1) return;
+          const dt = Date.now() - touchStartTime;
+          if (dt > 1000) return;
+          const dx = e.changedTouches[0].clientX - touchStartX;
+          const dy = e.changedTouches[0].clientY - touchStartY;
+          if (Math.abs(dx) >= 34 && Math.abs(dx) >= Math.abs(dy) * 0.9) {
+            triggerScrollStep(dx < 0 ? 1 : -1);
+          } else if (Math.abs(dy) >= 48 && Math.abs(dy) > Math.abs(dx)) {
+            triggerScrollStep(dy < 0 ? 1 : -1);
+          }
+        }, { passive: true });
+      }
+
+      if (typeof window !== 'undefined' && !window.__rpEmbeddedImageKeyNavBound) {
+        window.__rpEmbeddedImageKeyNavBound = true;
+        window.addEventListener('keydown', (e) => {
+          const modal = document.getElementById('embedded-image-modal');
+          if (!modal || modal.style.display === 'none') return;
+          const meta = window.__activeEmbeddedImageMeta || {};
+          if (meta.playlistSource !== 'words') return;
+          if (e.key === 'ArrowRight' || e.key === 'ArrowDown') {
+            e.preventDefault();
+            navigateEmbeddedImageModal(1);
+          } else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') {
+            e.preventDefault();
+            navigateEmbeddedImageModal(-1);
+          }
+        });
+      }
     }
 
 export let customImageRotationDeg = 0;

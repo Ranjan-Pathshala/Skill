@@ -6,11 +6,11 @@
 
 import { portalState } from '../core/state.ts';
 import { onDomReady } from '../core/domReady.ts';
-import { escapeHtml } from '../utils/formatting.ts';
+import { escapeHtml, formatLocalDate } from '../utils/formatting.ts';
 import { filterEligibleCouponsForPlan, isCouponEligibleForBatch, normalizeCouponTargetBatches } from '../utils/feeMath.ts';
 import { SPECIAL_COURSE_MODULES, SPECIAL_COURSE_MODULE_KEYS, buildStudentTabsWithSpecialCourses, getBatchAdmissionStateFromMeta, isBatchEnrollmentClosedFromMeta, resolvePlanAllowedModules } from '../utils/permissions.ts';
 import { getInstituteBatchesList, getUserAssignedBatchesList, loadAdminData, safeNotify, userHasBatchAssigned } from './adminPanel.js';
-import { closeAllDeviceNavMenu, navigateTo } from './authAndNavigation.js';
+import { applyStudentPortalTabPermissions, closeAllDeviceNavMenu, navigateTo } from './authAndNavigation.js';
 import { apiCall, filterRecordsForCurrentUser, mountServerPaginationToolbar, showToast, syncPublicHeaderThemeToggle } from './apiAndCore.js';
 
 function getBatchAdmissionStateClient(batchName) {
@@ -156,9 +156,7 @@ export function getBatchValidityYmdForFee(batchName) {
     const target = String(batchName || '').trim().toLowerCase();
     if (!target || target === 'rp-trail') return '';
     const normalizeYmd = (raw) => {
-      const s = String(raw || '').trim();
-      const m = s.match(/^(\d{4}-\d{2}-\d{2})/);
-      return m ? m[1] : '';
+      return formatLocalDate(raw);
     };
     const maps = [
       typeof window !== 'undefined' ? window.rpBatchMetaMap : null,
@@ -864,7 +862,7 @@ window.renderDashboardExpiryRenewalAlert = function () {
             feeType: 'member',
             batchName: 'ALL_BATCHES',
             planName: cu.membershipPlan || 'Member All-Access Pass',
-            validUntil: String(cu.membershipValidUntil).slice(0, 10),
+            validUntil: formatLocalDate(cu.membershipValidUntil) || String(cu.membershipValidUntil).slice(0, 10),
             daysLeft
           });
         }
@@ -885,7 +883,7 @@ window.renderDashboardExpiryRenewalAlert = function () {
             feeType: 'batch',
             batchName: paidBatch,
             planName: paidBatch,
-            validUntil: String(cu.enrollmentValidUntil).slice(0, 10),
+            validUntil: formatLocalDate(cu.enrollmentValidUntil) || String(cu.enrollmentValidUntil).slice(0, 10),
             daysLeft
           });
         }
@@ -1269,7 +1267,7 @@ window.renderBuyPlansCatalog = async function (mountId = 'buy-plans-catalog-moun
     const _nowBanner = new Date();
     const todayIsoBanner = `${_nowBanner.getFullYear()}-${String(_nowBanner.getMonth() + 1).padStart(2, '0')}-${String(_nowBanner.getDate()).padStart(2, '0')}`;
     const memValidRawBanner = String(cu.membershipValidUntil || cu.MembershipValidUntil || '').trim();
-    const memValidIsoBanner = memValidRawBanner && memValidRawBanner !== '-' ? memValidRawBanner.slice(0, 10) : '';
+    const memValidIsoBanner = memValidRawBanner && memValidRawBanner !== '-' ? (formatLocalDate(memValidRawBanner) || memValidRawBanner.slice(0, 10)) : '';
     const isMemberExpiredBanner = Boolean(roleLow === 'member' && memValidIsoBanner && /^\d{4}-\d{2}-\d{2}$/.test(memValidIsoBanner) && memValidIsoBanner < todayIsoBanner);
     const isActiveMember = (roleLow === 'member' && !isMemberExpiredBanner) || (Boolean(cu.isMemberAllAccess) && !isMemberExpiredBanner);
     const memberScopeText = isActiveMember
@@ -1628,11 +1626,16 @@ window.renderBuyPlansCatalog = async function (mountId = 'buy-plans-catalog-moun
     const comparisonMatrixHtml = compareCols.length > 0 ? `
       <div class="rp-plan-compare-card" id="rp-buy-plans-compare-section">
         <div class="rp-plan-compare-head">
-          <div>
+          <div style="min-width:0; flex:1 1 220px;">
             <h4 style="margin:0; font-size:15px; font-weight:800; color:var(--secondary);"><i class="fa-solid fa-table-columns" style="color:var(--primary);"></i> Compare All Plans Side-by-Side</h4>
             <p style="margin:2px 0 0 0; font-size:12px; color:var(--text-muted);">Compare Free Tier, Member Tiers, and Dedicated Batches across pricing, unlocked sections, and section-scoped test reattempts.</p>
           </div>
-          <span class="tabular-nums" style="font-size:11.5px; font-weight:700; color:var(--text-muted);">${compareCols.length} Plans Compared</span>
+          <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+            <span style="font-size:11px; font-weight:700; color:var(--primary); background:rgba(37,99,235,0.08); border:1px solid rgba(37,99,235,0.2); border-radius:999px; padding:3px 9px; display:inline-flex; align-items:center; gap:5px;">
+              <i class="fa-solid fa-arrows-left-right"></i> Scroll / Swipe Left-Right
+            </span>
+            <span class="tabular-nums" style="font-size:11.5px; font-weight:700; color:var(--text-muted);">${compareCols.length} Plans Compared</span>
+          </div>
         </div>
         <div class="rp-plan-compare-scroll">
           <table class="rp-plan-compare-table">
@@ -4590,6 +4593,9 @@ window.saveAdminFeeConfiguration = async function () {
         }
         const customBatchInp = document.getElementById('adm-fee-custom-batch-name-input');
         if (customBatchInp) customBatchInp.value = '';
+        if (typeof applyStudentPortalTabPermissions === 'function') {
+          try { applyStudentPortalTabPermissions(); } catch (_permErr) {}
+        }
         safeNotify('✅ UPI/QR, Member Plans, Attached Billing Cycles, Batch Plans & Coupons saved successfully!');
         await window.renderAdminFeesManager(false);
       } else {

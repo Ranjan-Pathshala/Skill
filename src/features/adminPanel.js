@@ -8,11 +8,11 @@ import { portalState } from '../core/state.ts';
 import { portalHooks } from '../core/hooks.ts';
 import { onDomReady } from '../core/domReady.ts';
 import { ADMIN_LEADERBOARD_PER_PAGE, ADMIN_USERS_PER_PAGE, DEFAULT_LOGO_URL, apiCall, forceSingleDeviceLogout, getEvaluationRulesForTab, loadSelectedEvaluationRulesIntoForm, logPortalAction, normalizeMaterialRecord, normalizeSubtabRecord, normalizeUserRecord, populateEvalCategoryDropdown, saveFastPortalCache, showToast, singleSessionChannel } from './apiAndCore.js';
-import { ALL_STUDENT_PORTAL_TABS, TAB_DISPLAY_META, evaluateMaintenanceWindowClient, getMaintenanceConfig, getWorkingTabsUnderMaintenance, isTabUnderMaintenance, isUserEmailAlreadyVerified, isUserMobileAlreadyVerified, pushPortalNotification, saveMaintenanceConfigToStorage, sortMaterialsLatestFirst } from './authAndNavigation.js';
+import { ALL_STUDENT_PORTAL_TABS, TAB_DISPLAY_META, applyStudentPortalTabPermissions, evaluateMaintenanceWindowClient, getMaintenanceConfig, getWorkingTabsUnderMaintenance, isTabUnderMaintenance, isUserEmailAlreadyVerified, isUserMobileAlreadyVerified, pushPortalNotification, saveMaintenanceConfigToStorage, sortMaterialsLatestFirst } from './authAndNavigation.js';
 import { getDashboardCustomBannerConfig, getDateSpecificBannersMap, renderDailyPracticeGoalUI, renderDashboardCustomBanner, renderHelpAdminContacts, renderPromoBanner, saveDashboardCustomBannerConfig, saveDateSpecificBannersMap, setupAuthenticatedUI, syncProfileTabUI } from './dashboardAndProfile.js';
 import { autoCalculateAudioWordsAndStrokes, extractYouTubeVideoId, openPdfModal, openReferenceVideoModal, populateLiveTestMaterialOptions, renderAdminEvaluationRulesTable, renderAdminLiveTestsTable, saveScheduledLiveTestsList } from './mediaAndDictation.js';
 import { escapeHtml, formatLocalDate, getLocalDateString, normalizeMediaClipTimeValue, rpSanitizeUrl } from '../utils/formatting.ts';
-import { ALL_ADMIN_UPLOAD_TYPES, SPECIAL_COURSE_MODULE_KEYS, buildStudentTabsWithSpecialCourses, canAdminUploadMaterialScope, encodeAdminPermissionConfig, getBatchAdmissionStateFromMeta, isBatchEnrollmentClosedFromMeta, isMaterialModuleAllowedForUser, normalizeBatchList, normalizeUploadMaterialTypeKey, parseAdminPermissionConfig, parseBooleanFlag } from '../utils/permissions.ts';
+import { ALL_ADMIN_UPLOAD_TYPES, SPECIAL_COURSE_MODULE_KEYS, buildStudentTabsWithSpecialCourses, canAdminUploadMaterialScope, computeEffectiveTabsForUserFromFeeConfig, encodeAdminPermissionConfig, getBatchAdmissionStateFromMeta, isBatchEnrollmentClosedFromMeta, isMaterialModuleAllowedForUser, normalizeBatchList, normalizeUploadMaterialTypeKey, parseAdminPermissionConfig, parseBooleanFlag } from '../utils/permissions.ts';
 import { initLearningTypingTutor, renderVideoCourseList } from './videoAndTutor.js';
 import { getUniversalUrl, renderMaterialsList, renderPitmanList, renderWords } from './typingAndEvaluation.js';
 import { parseCbtQuestionsPayload } from '../utils/cbtParser.ts';
@@ -4720,6 +4720,15 @@ export async function saveUserMultipleBatches(userId, batchesArray, userName = '
       map[String(userId)] = finalArr;
       saveUserBatchAssignmentsMap(map);
 
+      const resolvedBatchTabs = String(
+        computeEffectiveTabsForUserFromFeeConfig({
+          batch: joinedBatchStr,
+          Batch: joinedBatchStr,
+          studentTabPermissions: 'ALL',
+          StudentTabPermissions: 'ALL'
+        }) || 'ALL'
+      );
+
       let matchedEmail = '';
       let matchedMobile = '';
       if (portalState.adminData && Array.isArray(portalState.adminData.users)) {
@@ -4727,6 +4736,8 @@ export async function saveUserMultipleBatches(userId, batchesArray, userName = '
         if (uObj) {
           uObj.Batch = joinedBatchStr;
           uObj.batch = joinedBatchStr;
+          uObj.StudentTabPermissions = resolvedBatchTabs;
+          uObj.studentTabPermissions = resolvedBatchTabs;
           matchedEmail = String(uObj.Email || uObj.email || '');
           matchedMobile = String(uObj.Mobile || uObj.mobile || '');
         }
@@ -4734,10 +4745,13 @@ export async function saveUserMultipleBatches(userId, batchesArray, userName = '
       if (portalState.currentUser && String(portalState.currentUser.userId) === String(userId)) {
         portalState.currentUser.batch = joinedBatchStr;
         portalState.currentUser.Batch = joinedBatchStr;
+        portalState.currentUser.studentTabPermissions = resolvedBatchTabs;
+        portalState.currentUser.StudentTabPermissions = resolvedBatchTabs;
         if (!matchedEmail) matchedEmail = String(portalState.currentUser.email || '');
         if (!matchedMobile) matchedMobile = String(portalState.currentUser.mobile || '');
         if (typeof window.safeStorageSet === 'function') window.safeStorageSet('steno_user', JSON.stringify(portalState.currentUser));
         else { try { localStorage.setItem('steno_user', JSON.stringify(portalState.currentUser)); } catch (_e) {} }
+        if (typeof applyStudentPortalTabPermissions === 'function') applyStudentPortalTabPermissions();
         renderDailyPracticeGoalUI();
         if (typeof syncProfileTabUI === 'function') syncProfileTabUI();
       }
@@ -4756,7 +4770,7 @@ export async function saveUserMultipleBatches(userId, batchesArray, userName = '
       populateAllBatchSelectDropdowns();
       renderAdminUsers();
       logPortalAction('ASSIGN_USER_BATCH', `Updated batches for ${userName || userId}: ${joinedBatchStr}`);
-      apiCall('updateUserBatch', { targetUserId: userId, batchName: joinedBatchStr }, true);
+      apiCall('updateUserBatch', { targetUserId: userId, batchName: joinedBatchStr, studentTabPermissions: resolvedBatchTabs }, true);
     }
 
 export async function createManualBatchZeroInvoice(userId, batchName, userName = '', validityDate = '', opts = {}) {
@@ -11289,16 +11303,38 @@ window.submitAdminOutlineReplyToSheet = async function (reqId, wordText) {
   };
 
 window.getBatchValidityMap = function () {
+    const out = {};
     try {
       const raw = JSON.parse(localStorage.getItem(BATCH_VALIDITY_MAP_KEY) || '{}');
-      return (raw && typeof raw === 'object' && !Array.isArray(raw)) ? raw : {};
-    } catch (e) {
-      return {};
+      if (raw && typeof raw === 'object' && !Array.isArray(raw)) {
+        Object.keys(raw).forEach((k) => {
+          const ymd = formatLocalDate(raw[k]);
+          if (ymd) out[k] = ymd;
+        });
+      }
+    } catch (_e) {}
+    const metaSources = [
+      window.rpBatchMetaMap,
+      portalState.adminData?.batchMetaMap,
+      portalState.globalData?.batchMetaMap
+    ];
+    for (const mp of metaSources) {
+      if (!mp || typeof mp !== 'object') continue;
+      Object.keys(mp).forEach((k) => {
+        const ymd = formatLocalDate(mp[k]?.validityDate);
+        if (ymd) out[k] = ymd;
+      });
     }
+    return out;
   };
 
 window.saveBatchValidityMap = function (mapObj, syncToServer = true) {
-    const clean = (mapObj && typeof mapObj === 'object') ? mapObj : {};
+    const raw = (mapObj && typeof mapObj === 'object') ? mapObj : {};
+    const clean = {};
+    Object.keys(raw).forEach((k) => {
+      const ymd = formatLocalDate(raw[k]);
+      if (ymd) clean[k] = ymd;
+    });
     try { localStorage.setItem(BATCH_VALIDITY_MAP_KEY, JSON.stringify(clean)); } catch (e) {}
     if (syncToServer && typeof apiCall === 'function') {
       apiCall('saveBatchValidityMap', { batchValidityMap: clean }, true);

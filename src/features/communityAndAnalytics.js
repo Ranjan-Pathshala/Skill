@@ -801,11 +801,49 @@ window.exportAdminDailyAllTestResultPdf = function() {
             }
         });
 
+        const scheduledLiveTests = (typeof window.getScheduledLiveTestsList === 'function')
+            ? window.getScheduledLiveTestsList()
+            : (Array.isArray(portalState.globalData?.scheduledLiveTests) ? portalState.globalData.scheduledLiveTests : []);
+
         const classifyRow = (att) => {
-            const name = String(att.ExamName || att.Title || '').toLowerCase();
-            const cat = String(att.ExamCategory || att.TestType || att.TabType || att.Category || att.Type || '').toLowerCase();
-            if (att.IsLiveTest === true || String(att.IsLiveTest || '').toLowerCase() === 'true' || att.LiveTestId || name.includes('[live test]') || cat.includes('live')) return 'live';
-            if (att.isCbtExam === true || String(att.isCbtExam || '').toLowerCase() === 'true' || cat.includes('cbt') || cat.includes('mcq') || /\bcbt\b|\bmcq\b/.test(name)) return 'cbt';
+            const name = String(att.ExamName || att.examName || att.Title || att.title || '').toLowerCase();
+            const passageTitle = String(att.PassageTitle || att.passageTitle || '').toLowerCase();
+            const cat = String(att.ExamCategory || att.examCategory || att.TestType || att.testType || att.TabType || att.tabType || att.Category || att.Type || '').toLowerCase();
+            const notes = String(att.AdditionalNotes || '').toLowerCase();
+            const rawLiveId = String(att.LiveTestID || att.liveTestId || att.LiveTestId || '').trim();
+            const hasValidLiveId = Boolean(rawLiveId && rawLiveId !== '-' && !['none', 'null', 'false', 'undefined'].includes(rawLiveId.toLowerCase()));
+            if (
+                att.IsLiveTest === true ||
+                att.isLiveTest === true ||
+                String(att.IsLiveTest || att.isLiveTest || '').toLowerCase() === 'true' ||
+                hasValidLiveId ||
+                notes.includes('livetestid:') ||
+                name.includes('[live test]') ||
+                name.includes('live test') ||
+                passageTitle.includes('[live test]') ||
+                passageTitle.includes('live test') ||
+                cat.includes('live')
+            ) {
+                return 'live';
+            }
+            if (Array.isArray(scheduledLiveTests) && scheduledLiveTests.length > 0) {
+                const attMatId = String(att.materialId || att.MaterialID || '').trim();
+                const attMs = new Date(String(att.Timestamp || att.Date || '').trim().replace(/^(\d{4}-\d{2}-\d{2})\s+(\d{2}:\d{2})/, '$1T$2')).getTime();
+                for (let i = 0; i < scheduledLiveTests.length; i++) {
+                    const lt = scheduledLiveTests[i];
+                    if (!lt) continue;
+                    const ltId = String(lt.id || '').trim().toLowerCase();
+                    const ltTitle = String(lt.title || '').trim().toLowerCase();
+                    const ltMatId = String(lt.materialId || '').trim();
+                    const sMs = lt.startTime ? new Date(lt.startTime).getTime() : 0;
+                    const eMs = lt.endTime ? (new Date(lt.endTime).getTime() + 1800000) : 0;
+                    const withinWindow = (!sMs || isNaN(sMs) || isNaN(attMs)) ? true : (attMs >= (sMs - 600000) && (!eMs || attMs <= eMs));
+                    if (ltId && (name.includes(ltId) || passageTitle.includes(ltId))) return 'live';
+                    if (withinWindow && ltTitle && ltTitle.length >= 3 && (name.includes(ltTitle) || passageTitle === ltTitle || passageTitle.includes(ltTitle))) return 'live';
+                    if (withinWindow && ltMatId && attMatId && ltMatId === attMatId && !isNaN(attMs) && sMs > 0) return 'live';
+                }
+            }
+            if (att.isCbtExam === true || String(att.IsCbtExam || att.isCbtExam || '').toLowerCase() === 'true' || String(att.IsCbtExam || '').toLowerCase() === 'yes' || cat.includes('cbt') || cat.includes('mcq') || /\bcbt\b|\bmcq\b/.test(name)) return 'cbt';
             if (cat.includes('pitman') || cat.includes('shorthand') || /\bpitman\b/.test(name)) return 'pitman';
             if (cat.includes('audio') || cat.includes('dictation') || cat.includes('steno') || /\baudio\b|dictation/.test(name)) return 'audio';
             if (cat.includes('learning') || cat.includes('studio') || name.includes('learning')) return 'learning';
@@ -836,6 +874,7 @@ window.exportAdminDailyAllTestResultPdf = function() {
             const rowsMarkup = list.length === 0
                 ? `<tr><td colspan="6" style="padding:10px;text-align:center;color:#64748b;font-size:11.5px;">No submissions recorded today in ${escapeHtml(def.label)}.</td></tr>`
                 : list.map((row, idx) => {
+                    const rowIsCbt = isCbt || row.isCbtExam === true || String(row.IsCbtExam || row.isCbtExam || '').toLowerCase() === 'yes' || String(row.IsCbtExam || row.isCbtExam || '').toLowerCase() === 'true';
                     const acc = Number(parseFloat(row.AccuracyPercentage ?? row.Accuracy ?? 0) || 0).toFixed(1);
                     const wpm = Math.round(parseFloat(row.NetSpeed || row.WPM || 0) || 0);
                     const marks = row.MarksObtained !== undefined && row.MarksObtained !== '' && row.MarksObtained !== '-' ? row.MarksObtained : '-';
@@ -846,7 +885,7 @@ window.exportAdminDailyAllTestResultPdf = function() {
                         <td style="padding:6px 8px;border-bottom:1px solid #e2e8f0;font-weight:700;color:#0f172a;">${escapeHtml(row.UserName || row.UserID || 'Student')}</td>
                         <td style="padding:6px 8px;border-bottom:1px solid #e2e8f0;color:#475569;">${escapeHtml(row.Batch || 'RP-Trail')}</td>
                         <td style="padding:6px 8px;border-bottom:1px solid #e2e8f0;color:#334155;">${escapeHtml(String(row.ExamName || 'Test').slice(0, 50))}</td>
-                        <td style="padding:6px 8px;border-bottom:1px solid #e2e8f0;font-weight:700;color:${def.color};">${isCbt ? escapeHtml(`${marks} / ${totMarks}`) : `${wpm} WPM`}</td>
+                        <td style="padding:6px 8px;border-bottom:1px solid #e2e8f0;font-weight:700;color:${def.color};">${rowIsCbt ? escapeHtml(`${marks} / ${totMarks} Marks`) : `${wpm} WPM`}</td>
                         <td style="padding:6px 8px;border-bottom:1px solid #e2e8f0;font-weight:700;color:#059669;">${isCbt ? escapeHtml(st) : `${acc}% (${escapeHtml(st)})`}</td>
                     </tr>`;
                 }).join('');

@@ -1032,6 +1032,18 @@ function resolveCallerContextForMaterials_(payload) {
             }
           }
           var rawPerms = String(users[i].StudentTabPermissions || (prefs && prefs.allowedPortalTabs) || '').trim();
+          if (!rawPerms || rawPerms === '-' || rawPerms.toUpperCase() === 'ALL' || rawPerms === '*') {
+            try {
+              var feeCfgCtx = parseFeeConfigSettings(getSheetData('SETTINGS'));
+              rawPerms = computeUserAllowedTabsFromBatchesServer_(
+                isEnrollExpired ? 'RP-Trail' : users[i].Batch,
+                feeCfgCtx,
+                rawPerms,
+                role,
+                prefs && prefs.membershipPlan
+              );
+            } catch (_fcErr) {}
+          }
           if (rawPerms && rawPerms !== '-') {
             var parsedPerms = rawPerms.split(/[,;|]+/).map(function(p) { return p.trim().toLowerCase(); }).filter(Boolean);
             if (parsedPerms.length > 0 && parsedPerms.indexOf('all') === -1 && parsedPerms.indexOf('*') === -1 && parsedPerms.indexOf('all_tabs') === -1) {
@@ -3435,10 +3447,12 @@ function parseInstituteBatchesMetaSettings(settingsData) {
       var rawAcDate = normalizeSheetDateYmd_(tabRows[t].AdmissionCloseDate);
       var cleanAcDate = (rawAcDate && rawAcDate !== '-') ? rawAcDate : '';
       var dateClosed = Boolean(!manualClosed && bn.toLowerCase() !== 'rp-trail' && cleanAcDate && todayIso > cleanAcDate);
+      var rawCreatedYmd = normalizeSheetDateYmd_(tabRows[t].CreatedAt);
+      var rawValidityYmd = normalizeSheetDateYmd_(tabRows[t].ValidityDate);
       meta[bn] = {
         name: bn,
-        createdAt: (tabRows[t].CreatedAt && tabRows[t].CreatedAt !== '-') ? String(tabRows[t].CreatedAt) : '',
-        validityDate: (tabRows[t].ValidityDate && tabRows[t].ValidityDate !== '-') ? String(tabRows[t].ValidityDate) : '',
+        createdAt: (rawCreatedYmd && rawCreatedYmd !== '-') ? rawCreatedYmd : '',
+        validityDate: (rawValidityYmd && rawValidityYmd !== '-') ? rawValidityYmd : '',
         status: normStatus,
         enrollmentStatus: normStatus,
         admissionCloseDate: cleanAcDate,
@@ -3597,7 +3611,7 @@ function invalidateSheetCache(sheetName) {
   try {
     var cache = DbConnectionManager.getCache();
     if (cache) {
-      cacheRemoveChunked(cache, 'SHEET_CACHE_V36_' + sheetName);
+      cacheRemoveChunked(cache, 'SHEET_CACHE_V37_' + sheetName);
     }
   } catch (e) {}
 }
@@ -3634,7 +3648,7 @@ function getSheetData(sheetName) {
   }
 
   var cache = null;
-  var cacheKey = 'SHEET_CACHE_V36_' + sheetName;
+  var cacheKey = 'SHEET_CACHE_V37_' + sheetName;
   if (CACHEABLE_SHEETS[sheetName]) {
     try {
       cache = DbConnectionManager.getCache();
@@ -3671,6 +3685,7 @@ function getSheetData(sheetName) {
     'ExamName': true, 'UserName': true, 'PassageTitle': true, 'TargetBatch': true,
     'ParentName': true, 'ParentMobile': true, 'ParentEmail': true, 'FeeStatus': true,
     'MembershipPlan': true, 'MembershipValidUntil': true, 'BatchValidUntil': true,
+    'ValidityUntil': true, 'AdmissionCloseDate': true, 'LastActiveDate': true,
     'ReceiptNo': true, 'UTR': true, 'FeeType': true
   };
 
@@ -3678,7 +3693,9 @@ function getSheetData(sheetName) {
     'TargetDate': true, 'ExamDate': true, 'Date': true, 'TypingDate': true,
     'ValidityDate': true, 'ValidUntil': true, 'MembershipValidUntil': true,
     'BatchValidUntil': true, 'EnrollmentValidUntil': true, 'MemberJoinDate': true,
-    'BannerDate': true, 'DueDate': true, 'StartDate': true, 'EndDate': true
+    'BannerDate': true, 'DueDate': true, 'StartDate': true, 'EndDate': true,
+    'ValidityUntil': true, 'AdmissionCloseDate': true, 'LastActiveDate': true,
+    'CreatedAt': true
   };
 
   var DATE_TIME_LOCAL_HEADERS = {
@@ -7539,11 +7556,24 @@ function handleUpdateUserRoleStatus(payload) {
         var batchCol = headers.indexOf('Batch') + 1 || 11;
         normalizedNewBatchesStr = normalizeUserBatchesWithFreeTier(userBatch);
         userSheet.getRange(rowIndex, batchCol).setValue(normalizedNewBatchesStr);
+        users[i].Batch = normalizedNewBatchesStr;
       }
-      if (studentTabPermissions !== undefined || payload.allDevicesLocked !== undefined || payload.deviceBindingStrict !== undefined || payload.resetDeviceLock === true || newRole === 'member' || payload.memberAccessScope !== undefined) {
+      if (userBatch !== undefined || studentTabPermissions !== undefined || payload.allDevicesLocked !== undefined || payload.deviceBindingStrict !== undefined || payload.resetDeviceLock === true || newRole === 'member' || payload.memberAccessScope !== undefined) {
         var existingPrefs = readUserSettingsFromRow(users[i], false);
         if (studentTabPermissions !== undefined) {
           existingPrefs.allowedPortalTabs = studentTabPermissions;
+        } else if (userBatch !== undefined) {
+          try {
+            var feeCfgForBatchAssign = parseFeeConfigSettings(getSheetData('SETTINGS'));
+            existingPrefs.allowedPortalTabs = computeUserAllowedTabsFromBatchesServer_(
+              normalizedNewBatchesStr,
+              feeCfgForBatchAssign,
+              existingPrefs.allowedPortalTabs,
+              newRole || users[i].Role,
+              payload.membershipPlan || existingPrefs.membershipPlan
+            );
+            users[i].StudentTabPermissions = existingPrefs.allowedPortalTabs;
+          } catch (_bPermErr) {}
         }
         if (newRole === 'member' || payload.memberAccessScope !== undefined) {
           existingPrefs.membershipPlan = sanitizeInput(String(payload.membershipPlan || existingPrefs.membershipPlan || 'Member All-Access Pass').trim());
@@ -8160,16 +8190,30 @@ function handleSaveTestHistory(payload) {
     halfMistakes: Number(payload.halfMistakes !== undefined ? payload.halfMistakes : 0),
     totalWeightedMistakes: Number(payload.totalWeightedMistakes !== undefined ? payload.totalWeightedMistakes : (payload.totalErrorCount !== undefined ? payload.totalErrorCount : 0)),
     isCbtExam: Boolean(payload.isCbtExam),
-    liveTestId: payload.liveTestId || '',
+    liveTestId: (function() {
+      var rawLt = String(payload.liveTestId || payload.LiveTestID || payload.LiveTestId || '').trim();
+      return (rawLt && rawLt !== '-') ? rawLt : '';
+    })(),
+    isLiveTest: Boolean(
+      (payload.liveTestId && String(payload.liveTestId).trim() !== '-') ||
+      (payload.LiveTestID && String(payload.LiveTestID).trim() !== '-') ||
+      (payload.LiveTestId && String(payload.LiveTestId).trim() !== '-') ||
+      payload.isLiveTest === true ||
+      payload.IsLiveTest === true ||
+      String(payload.isLiveTest || payload.IsLiveTest || '').toLowerCase() === 'true'
+    ),
     liveResultDisplayMode: payload.liveResultDisplayMode || 'immediate',
     liveResultPublishTimeMs: Number(payload.liveResultPublishTimeMs) || 0
   };
 
   var examBatchLabel = sanitizeInput(String(payload.batch || payload.userBatch || 'RP-Trail').trim() || 'RP-Trail');
   var examRuleLabel = sanitizeInput(String(payload.ruleName || payload.examRule || payload.wordCountRule || '-').trim() || '-');
-  var examCategoryLabel = Boolean(payload.isCbtExam)
+  var baseExamCategoryLabel = Boolean(payload.isCbtExam)
     ? 'CBT MCQ Exam'
     : (String(payload.examCategory || payload.ExamCategory || payload.materialType || payload.sourceType || 'Skill / Typing Test'));
+  var examCategoryLabel = extraHistMeta.isLiveTest
+    ? (String(baseExamCategoryLabel).toLowerCase().indexOf('live') !== -1 ? baseExamCategoryLabel : ('Live Test (' + baseExamCategoryLabel + ')'))
+    : baseExamCategoryLabel;
   var fullMistakesVal = Number(payload.fullMistakes !== undefined ? payload.fullMistakes : ((Number(payload.wrongTyped) || 0) + (Number(payload.wordLeft) || 0) + (Number(payload.extraTyped) || 0) + (Number(payload.verbFormError) || 0) + (Number(payload.singularPluralError) || 0)));
   var halfMistakesVal = Number(payload.halfMistakes !== undefined ? payload.halfMistakes : ((Number(payload.punctuationError || payload.punctuationLeft) || 0) + (Number(payload.capitalError) || 0) + (Number(payload.paraNotChanged) || 0)));
   extraHistMeta.fullMistakes = fullMistakesVal;
@@ -8182,7 +8226,8 @@ function handleSaveTestHistory(payload) {
   var readableNotesParts = [];
   if (payload.proctoringIntegrityScore !== undefined) readableNotesParts.push('Integrity: ' + payload.proctoringIntegrityScore + '%');
   if (payload.proctoringViolations) readableNotesParts.push('Violations: ' + payload.proctoringViolations);
-  if (payload.liveTestId) readableNotesParts.push('LiveTestID: ' + payload.liveTestId);
+  if (extraHistMeta.liveTestId) readableNotesParts.push('LiveTestID: ' + extraHistMeta.liveTestId);
+  else if (extraHistMeta.isLiveTest) readableNotesParts.push('LiveTestID: LIVE');
   if (payload.lineSkipDetected) readableNotesParts.push('LineSkip: ' + (payload.lineSkipCount || 1));
   var readableHistNotes = readableNotesParts.length ? readableNotesParts.join(' | ') : '-';
   var serializedExtraMeta = '-';
@@ -8239,7 +8284,7 @@ function handleSaveTestHistory(payload) {
     'ResultGrade': resultGradeLabel,
     'AdditionalNotes': readableHistNotes,
     'IsCbtExam': Boolean(payload.isCbtExam) ? 'Yes' : 'No',
-    'LiveTestID': defaultDash(payload.liveTestId || '-'),
+    'LiveTestID': defaultDash(extraHistMeta.liveTestId || (extraHistMeta.isLiveTest ? 'LIVE' : '-')),
     'ProctoringScore': payload.proctoringIntegrityScore !== undefined ? payload.proctoringIntegrityScore : 100,
     'ProctoringViolations': payload.proctoringViolations || 0,
     'LineSkipCount': payload.lineSkipCount || 0,
@@ -9163,8 +9208,18 @@ function handleGetDriveFileBase64(payload) {
         var m = allMats[mi];
         if (!isMaterialWithinScheduleWindow(m)) continue;
         var safeM = redactLockedMaterialForCaller_(m, callerMatCtx);
-        if (safeM._isLockedForUser) continue;
-        if (tokenMatch(safeM.FileURL) || tokenMatch(safeM.ThumbnailURL) || tokenMatch(safeM.PDFUrl) || tokenMatch(safeM.AudioURL) || tokenMatch(safeM.LogoURL)) {
+        if (safeM.Locked || safeM._isLockedForUser) continue;
+        if (
+          tokenMatch(safeM.ContentOrUrl) ||
+          tokenMatch(safeM.AttachedPdfUrl) ||
+          tokenMatch(safeM.ThumbnailUrl) ||
+          tokenMatch(safeM.LogoUrl) ||
+          tokenMatch(safeM.FileURL) ||
+          tokenMatch(safeM.ThumbnailURL) ||
+          tokenMatch(safeM.PDFUrl) ||
+          tokenMatch(safeM.AudioURL) ||
+          tokenMatch(safeM.LogoURL)
+        ) {
           authorizedRef = true;
         }
       }
@@ -9172,7 +9227,7 @@ function handleGetDriveFileBase64(payload) {
         var allHw = getSheetData('HOMEWORK') || [];
         for (var hi = 0; hi < allHw.length && !authorizedRef; hi++) {
           var hw = allHw[hi];
-          if (tokenMatch(hw.FileURL) || tokenMatch(hw.AttachmentURL) || tokenMatch(hw.PDFUrl)) authorizedRef = true;
+          if (tokenMatch(hw.Details) || tokenMatch(hw.FileURL) || tokenMatch(hw.AttachmentURL) || tokenMatch(hw.PDFUrl)) authorizedRef = true;
         }
       }
       if (!authorizedRef && callerUid) {
@@ -9314,6 +9369,13 @@ function normalizeSheetDateYmd_(val) {
     try { return Utilities.formatDate(val, DbConnectionManager.getTimeZone(), 'yyyy-MM-dd'); } catch (e) {}
   }
   var s = String(val).trim();
+  if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return s;
+  if (/^\d{4}-\d{2}-\d{2}T.*(?:Z|[+-]\d{2}:?\d{2})$/i.test(s)) {
+    var dtIso = new Date(s);
+    if (!isNaN(dtIso.getTime())) {
+      try { return Utilities.formatDate(dtIso, DbConnectionManager.getTimeZone(), 'yyyy-MM-dd'); } catch (eIso) {}
+    }
+  }
   if (/^\d{4}-\d{2}-\d{2}/.test(s)) return s.slice(0, 10);
   var d = new Date(s);
   if (!isNaN(d.getTime())) {
@@ -12255,15 +12317,44 @@ function _parseUserBatchesListForReport_(rawBatch) {
   return list.length ? list : ['RP-Trail'];
 }
 
-function _classifyDailyReportCategory_(att) {
+function _classifyDailyReportCategory_(att, scheduledLiveTests) {
   var name = String((att && (att.ExamName || att.Title)) || '').toLowerCase();
+  var passageTitle = String((att && (att.PassageTitle || att.passageTitle)) || '').toLowerCase();
   var cat = String((att && (att.ExamCategory || att.TestType || att.TabType || att.Category || att.Type || att.sourceType)) || '').toLowerCase();
-  var ruleKey = String((att && (att.ExamRuleKey || att.RuleKey)) || '').toLowerCase();
-  if ((att && (att.IsLiveTest === true || String(att.IsLiveTest || '').toLowerCase() === 'true' || att.LiveTestId)) ||
-      name.indexOf('[live test]') !== -1 || name.indexOf('live test') !== -1 || cat.indexOf('live') !== -1) {
+  var ruleKey = String((att && (att.ExamRuleKey || att.RuleKey || att.ExamRule || att.ruleKey)) || '').toLowerCase();
+  var notes = String((att && att.AdditionalNotes) || '').toLowerCase();
+  var rawLiveId = String((att && (att.LiveTestID || att.liveTestId || att.LiveTestId)) || '').trim();
+  var hasValidLiveId = Boolean(rawLiveId && rawLiveId !== '-' && rawLiveId.toLowerCase() !== 'none' && rawLiveId.toLowerCase() !== 'null' && rawLiveId.toLowerCase() !== 'false');
+  if ((att && (att.IsLiveTest === true || att.isLiveTest === true || String(att.IsLiveTest || att.isLiveTest || '').toLowerCase() === 'true' || hasValidLiveId)) ||
+      notes.indexOf('livetestid:') !== -1 ||
+      name.indexOf('[live test]') !== -1 || name.indexOf('live test') !== -1 ||
+      passageTitle.indexOf('[live test]') !== -1 || passageTitle.indexOf('live test') !== -1 ||
+      cat.indexOf('live') !== -1) {
     return 'live';
   }
-  if ((att && (att.isCbtExam === true || String(att.isCbtExam || '').toLowerCase() === 'true')) ||
+  if (Array.isArray(scheduledLiveTests) && scheduledLiveTests.length > 0 && att) {
+    var attMatId = String(att.materialId || att.MaterialID || '').trim();
+    var tsNorm = String(att.Timestamp || att.Date || '').trim().replace(/^(\d{4}-\d{2}-\d{2})\s+(\d{2}:\d{2})/, '$1T$2');
+    var attMs = new Date(tsNorm).getTime();
+    for (var lti = 0; lti < scheduledLiveTests.length; lti++) {
+      var lt = scheduledLiveTests[lti];
+      if (!lt) continue;
+      var ltId = String(lt.id || '').trim().toLowerCase();
+      var ltTitle = String(lt.title || '').trim().toLowerCase();
+      var ltMatId = String(lt.materialId || '').trim();
+      var sMs = lt.startTime ? new Date(lt.startTime).getTime() : 0;
+      var eMs = lt.endTime ? (new Date(lt.endTime).getTime() + 1800000) : 0;
+      var withinWindow = (!sMs || isNaN(sMs) || isNaN(attMs)) ? true : (attMs >= (sMs - 600000) && (!eMs || attMs <= eMs));
+      if (ltId && (name.indexOf(ltId) !== -1 || passageTitle.indexOf(ltId) !== -1)) return 'live';
+      if (withinWindow && ltTitle && ltTitle.length >= 3 && (name.indexOf(ltTitle) !== -1 || passageTitle === ltTitle || passageTitle.indexOf(ltTitle) !== -1)) {
+        return 'live';
+      }
+      if (withinWindow && ltMatId && attMatId && ltMatId === attMatId && !isNaN(attMs) && sMs > 0) {
+        return 'live';
+      }
+    }
+  }
+  if ((att && (att.isCbtExam === true || String(att.IsCbtExam || att.isCbtExam || '').toLowerCase() === 'true' || String(att.IsCbtExam || '').toLowerCase() === 'yes')) ||
       cat.indexOf('cbt') !== -1 || cat.indexOf('mcq') !== -1 || ruleKey.indexOf('cbt') !== -1 ||
       /\bcbt\b|\bmcq\b|computer\s*based/.test(name)) {
     return 'cbt';
@@ -12284,7 +12375,7 @@ function _classifyDailyReportCategory_(att) {
   return 'typing';
 }
 
-function _buildDailyCategoryReportArtifacts_(attemptsList, studentsList, userBatchMap, scopeLabel, dateStr, periodLabel) {
+function _buildDailyCategoryReportArtifacts_(attemptsList, studentsList, userBatchMap, scopeLabel, dateStr, periodLabel, scheduledLiveTests) {
   var catDefs = [
     { key: 'audio', label: 'Audio Dictation', icon: '🎧', color: '#0284c7' },
     { key: 'pitman', label: 'Pitman Shorthand', icon: '✍️', color: '#7c3aed' },
@@ -12293,6 +12384,16 @@ function _buildDailyCategoryReportArtifacts_(attemptsList, studentsList, userBat
     { key: 'cbt', label: 'CBT MCQ Exam', icon: '📝', color: '#d97706' },
     { key: 'live', label: 'Scheduled Live Tests', icon: '🔴', color: '#dc2626' }
   ];
+
+  var liveTitleById = {};
+  if (Array.isArray(scheduledLiveTests)) {
+    for (var lIdx = 0; lIdx < scheduledLiveTests.length; lIdx++) {
+      var ltItem = scheduledLiveTests[lIdx];
+      if (ltItem && ltItem.id && ltItem.title) {
+        liveTitleById[String(ltItem.id).trim()] = String(ltItem.title).trim();
+      }
+    }
+  }
 
   var buckets = {};
   for (var c = 0; c < catDefs.length; c++) {
@@ -12311,18 +12412,36 @@ function _buildDailyCategoryReportArtifacts_(attemptsList, studentsList, userBat
     var att = attemptsList[i];
     var uid = String(att.UserID || '').trim();
     if (uid) activeUserSet[uid] = true;
-    var catKey = _classifyDailyReportCategory_(att);
+    var catKey = _classifyDailyReportCategory_(att, scheduledLiveTests);
     var bkt = buckets[catKey] || buckets.typing;
     var wpm = parseFloat(att.NetSpeed || att.WPM || 0) || 0;
     var acc = parseFloat(att.AccuracyPercentage !== undefined ? att.AccuracyPercentage : (att.Accuracy || 0)) || 0;
     var marks = parseFloat(att.MarksObtained !== undefined && att.MarksObtained !== '' && att.MarksObtained !== '-' ? att.MarksObtained : (att.CorrectWords || 0)) || 0;
     var totMarks = parseFloat(att.TotalMarks !== undefined && att.TotalMarks !== '' && att.TotalMarks !== '-' ? att.TotalMarks : (att.TotalWord || 100)) || 100;
     var uBatches = (uid && userBatchMap[uid]) ? userBatchMap[uid].join(', ') : String(att.Batch || 'RP-Trail');
+    var isCbtAttempt = Boolean(
+      att.isCbtExam === true ||
+      String(att.IsCbtExam || att.isCbtExam || '').toLowerCase() === 'yes' ||
+      String(att.IsCbtExam || att.isCbtExam || '').toLowerCase() === 'true' ||
+      String(att.SpeedUnit || '').toLowerCase() === 'marks'
+    );
+    var rawExamLabel = String(att.ExamName || 'Test').trim();
+    var rawPassLabel = String(att.PassageTitle || '').trim();
+    var rawLtId = String(att.LiveTestID || att.liveTestId || att.LiveTestId || '').trim();
+    if (catKey === 'live') {
+      var mappedLtTitle = (rawLtId && liveTitleById[rawLtId]) ? liveTitleById[rawLtId] : '';
+      if (mappedLtTitle && rawExamLabel.toLowerCase().indexOf(mappedLtTitle.toLowerCase()) === -1) {
+        rawExamLabel = mappedLtTitle + ' (' + rawExamLabel + ')';
+      } else if (rawPassLabel && rawPassLabel !== '-' && rawExamLabel.toLowerCase().indexOf(rawPassLabel.toLowerCase()) === -1) {
+        rawExamLabel = rawPassLabel + ' (' + rawExamLabel + ')';
+      }
+    }
     bkt.attempts.push({
       userId: uid,
       name: String(att.UserName || uid || 'Student').trim(),
       batch: uBatches,
-      examName: String(att.ExamName || 'Test').trim(),
+      examName: rawExamLabel,
+      isCbt: isCbtAttempt,
       wpm: Math.round(wpm * 10) / 10,
       accuracy: Math.round(acc * 10) / 10,
       marks: Math.round(marks * 100) / 100,
@@ -12365,7 +12484,7 @@ function _buildDailyCategoryReportArtifacts_(attemptsList, studentsList, userBat
     var avgMarks = cnt > 0 ? Math.round((b.sumMarks / cnt) * 100) / 100 : 0;
 
     b.attempts.sort(function(x, y) {
-      if (def.key === 'cbt') {
+      if (def.key === 'cbt' || (def.key === 'live' && x.isCbt && y.isCbt)) {
         if (y.marks !== x.marks) return y.marks - x.marks;
         return y.accuracy - x.accuracy;
       }
@@ -12397,19 +12516,20 @@ function _buildDailyCategoryReportArtifacts_(attemptsList, studentsList, userBat
     var tgTop = topRows.slice(0, 3);
     for (var ti = 0; ti < tgTop.length; ti++) {
       var rTg = tgTop[ti];
-      var perfTxt = def.key === 'cbt'
-        ? (rTg.marks + '/' + rTg.totalMarks + ' Marks')
+      var perfTxt = (def.key === 'cbt' || rTg.isCbt)
+        ? (rTg.marks + '/' + rTg.totalMarks + ' Marks (' + rTg.accuracy + '%)')
         : (rTg.wpm + ' WPM · ' + rTg.accuracy + '%');
       tgLines.push('   ' + (ti + 1) + '. ' + escapeTelegramHtml(rTg.name) + ' (' + escapeTelegramHtml(rTg.batch) + ') — ' + escapeTelegramHtml(perfTxt));
     }
 
     var rowsHtml = topRows.map(function(row, idx) {
+      var showMarksMode = (def.key === 'cbt' || row.isCbt);
       return '<tr>' +
         '<td style="padding:6px 8px;border-bottom:1px solid #e2e8f0;font-weight:700;">#' + (idx + 1) + '</td>' +
         '<td style="padding:6px 8px;border-bottom:1px solid #e2e8f0;font-weight:700;color:#0f172a;">' + _escapeDailyReportHtml_(row.name) + '</td>' +
         '<td style="padding:6px 8px;border-bottom:1px solid #e2e8f0;color:#475569;">' + _escapeDailyReportHtml_(row.batch) + '</td>' +
-        '<td style="padding:6px 8px;border-bottom:1px solid #e2e8f0;color:#334155;">' + _escapeDailyReportHtml_(row.examName.slice(0, 48)) + '</td>' +
-        '<td style="padding:6px 8px;border-bottom:1px solid #e2e8f0;font-weight:700;color:' + def.color + ';">' + (def.key === 'cbt' ? (row.marks + ' / ' + row.totalMarks) : (row.wpm + ' WPM')) + '</td>' +
+        '<td style="padding:6px 8px;border-bottom:1px solid #e2e8f0;color:#334155;">' + _escapeDailyReportHtml_(row.examName.slice(0, 56)) + '</td>' +
+        '<td style="padding:6px 8px;border-bottom:1px solid #e2e8f0;font-weight:700;color:' + def.color + ';">' + (showMarksMode ? (row.marks + ' / ' + row.totalMarks + ' Marks') : (row.wpm + ' WPM')) + '</td>' +
         '<td style="padding:6px 8px;border-bottom:1px solid #e2e8f0;font-weight:700;color:#059669;">' + (def.key === 'cbt' ? (row.marks + ' Marks') : (row.accuracy + '%')) + '</td>' +
       '</tr>';
     }).join('');
@@ -12422,7 +12542,7 @@ function _buildDailyCategoryReportArtifacts_(attemptsList, studentsList, userBat
         '</div>' +
         '<table style="width:100%;border-collapse:collapse;font-size:12px;">' +
           '<thead><tr style="background:#f1f5f9;color:#475569;text-align:left;">' +
-            '<th style="padding:6px 8px;">Rank</th><th style="padding:6px 8px;">Student</th><th style="padding:6px 8px;">Batch</th><th style="padding:6px 8px;">Test</th><th style="padding:6px 8px;">' + (def.key === 'cbt' ? 'Marks Obtained' : 'Net Speed') + '</th><th style="padding:6px 8px;">' + (def.key === 'cbt' ? 'Total Marks' : 'Accuracy') + '</th>' +
+            '<th style="padding:6px 8px;">Rank</th><th style="padding:6px 8px;">Student</th><th style="padding:6px 8px;">Batch</th><th style="padding:6px 8px;">Test</th><th style="padding:6px 8px;">' + (def.key === 'cbt' ? 'Marks Obtained' : (def.key === 'live' ? 'Net Speed / Marks' : 'Net Speed')) + '</th><th style="padding:6px 8px;">' + (def.key === 'cbt' ? 'Total Marks' : 'Accuracy') + '</th>' +
           '</tr></thead><tbody>' + rowsHtml + '</tbody>' +
         '</table>' +
       '</div>'
@@ -12514,6 +12634,7 @@ function sendAutomatedBatchProgressDigestEmail(periodOpt, batchFilterOpt, payloa
     var settings = getSheetData('SETTINGS');
     var monitorsMap = parseBatchMonitorsSettings(settings);
     var tgCfg = parseTelegramConfigSettings(settings);
+    var scheduledLiveTests = parseScheduledLiveTestsSettings(settings);
     var tz = DbConnectionManager.getTimeZone();
     var targetDateStr = (payloadOpt && payloadOpt.date && /^\d{4}-\d{2}-\d{2}$/.test(String(payloadOpt.date).trim()))
       ? String(payloadOpt.date).trim()
@@ -12574,7 +12695,7 @@ function sendAutomatedBatchProgressDigestEmail(periodOpt, batchFilterOpt, payloa
     var adminStudents = filterStudentsByBatchList(adminAllowed);
     var adminAttempts = filterAttemptsByAllowedBatches(adminAllowed);
     var adminScopeLabel = batchFilter !== 'ALL' ? ('Batch: ' + batchFilter) : 'All Batches (Complete Portal)';
-    var adminDigest = _buildDailyCategoryReportArtifacts_(adminAttempts, adminStudents, userBatchMap, adminScopeLabel, targetDateStr, periodLabel);
+    var adminDigest = _buildDailyCategoryReportArtifacts_(adminAttempts, adminStudents, userBatchMap, adminScopeLabel, targetDateStr, periodLabel, scheduledLiveTests);
 
     var adminEmailsMap = {};
     var adminRolesMap = {};
@@ -12704,7 +12825,7 @@ function sendAutomatedBatchProgressDigestEmail(periodOpt, batchFilterOpt, payloa
         var monStudents = filterStudentsByBatchList(allowedLowerList);
         var monAttempts = filterAttemptsByAllowedBatches(allowedLowerList);
         var monScopeLabel = 'Authorized Batch(es): ' + monInfo.batches.join(', ');
-        var monDigest = _buildDailyCategoryReportArtifacts_(monAttempts, monStudents, userBatchMap, monScopeLabel, targetDateStr, periodLabel);
+        var monDigest = _buildDailyCategoryReportArtifacts_(monAttempts, monStudents, userBatchMap, monScopeLabel, targetDateStr, periodLabel, scheduledLiveTests);
         var monSubject = '📊 RP Skill ' + periodLabel + ' Batch Monitor Report (PDF) [' + monInfo.batches.join(', ') + '] — ' + targetDateStr;
         try {
           var monPdfBlob = buildDailyReportPdfBlob_(monDigest, monInfo.batches.join('_'), false);
@@ -12763,7 +12884,7 @@ function sendAutomatedBatchProgressDigestEmail(periodOpt, batchFilterOpt, payloa
         dispatchedChats[bcChatId.toLowerCase()] = true;
         var bcStudents = filterStudentsByBatchList([bcName.toLowerCase()]);
         var bcAttempts = filterAttemptsByAllowedBatches([bcName.toLowerCase()]);
-        var bcDigest = _buildDailyCategoryReportArtifacts_(bcAttempts, bcStudents, userBatchMap, 'Batch: ' + bcName, targetDateStr, periodLabel);
+        var bcDigest = _buildDailyCategoryReportArtifacts_(bcAttempts, bcStudents, userBatchMap, 'Batch: ' + bcName, targetDateStr, periodLabel, scheduledLiveTests);
         var tgResBatch = sendDailyReportPdfToTelegram_(bcChatId, bcDigest, bcName);
         if (tgResBatch && tgResBatch.success) telegramSentCount++;
       }
@@ -15942,8 +16063,8 @@ function handleGetBatchLeaderboard(payload) {
 
     // Hide expired paid batches from Leaderboard for non-admin accounts whose batch/membership validity has ended
     if (uRoleLow !== 'admin' && uRoleLow !== 'superadmin') {
-      var batchValidStr = String((usr.BatchValidUntil && usr.BatchValidUntil !== '-') ? usr.BatchValidUntil : (uPrefs.enrollmentValidUntil || '')).trim().slice(0, 10);
-      var memValidStr = String((usr.MembershipValidUntil && usr.MembershipValidUntil !== '-') ? usr.MembershipValidUntil : (uPrefs.membershipValidUntil || '')).trim().slice(0, 10);
+      var batchValidStr = normalizeSheetDateYmd_((usr.BatchValidUntil && usr.BatchValidUntil !== '-') ? usr.BatchValidUntil : (uPrefs.enrollmentValidUntil || ''));
+      var memValidStr = normalizeSheetDateYmd_((usr.MembershipValidUntil && usr.MembershipValidUntil !== '-') ? usr.MembershipValidUntil : (uPrefs.membershipValidUntil || ''));
       var hasActiveMember = (uRoleLow === 'member') && (!memValidStr || !/^\d{4}-\d{2}-\d{2}$/.test(memValidStr) || memValidStr >= todayYmd);
       var isBatchExpired = Boolean(batchValidStr && /^\d{4}-\d{2}-\d{2}$/.test(batchValidStr) && batchValidStr < todayYmd);
       if (isBatchExpired && !hasActiveMember) {
@@ -17107,6 +17228,36 @@ function handleSaveFeeConfig(payload) {
     updatedAt: new Date().toISOString()
   };
   writeFeeConfigTabular_(cfg);
+  try {
+    var userSheetSync = DbConnectionManager.getSheet('USERS');
+    var usersSync = getSheetData('USERS') || [];
+    var syncedPermCount = 0;
+    for (var usi = 0; usi < usersSync.length; usi++) {
+      var uRow = usersSync[usi];
+      var uRole = String(uRow.Role || 'user').toLowerCase().trim();
+      if (uRole === 'admin' || uRole === 'superadmin') continue;
+      var uPrefsSync = readUserSettingsFromRow(uRow, false);
+      var curTabsStr = String(uRow.StudentTabPermissions || uPrefsSync.allowedPortalTabs || 'ALL').trim();
+      var computedTabs = computeUserAllowedTabsFromBatchesServer_(
+        uRow.Batch || '',
+        cfg,
+        curTabsStr,
+        uRole,
+        uPrefsSync.membershipPlan || uRow.MembershipPlan || ''
+      );
+      if (computedTabs && computedTabs !== curTabsStr) {
+        uPrefsSync.allowedPortalTabs = computedTabs;
+        uRow.StudentTabPermissions = computedTabs;
+        if (userSheetSync) {
+          syncUserReadableColumns(userSheetSync, usi + 2, uRow, uPrefsSync);
+          syncedPermCount++;
+        }
+      }
+    }
+    if (syncedPermCount > 0) {
+      invalidateSheetCache('USERS');
+    }
+  } catch (_syncPermErr) {}
   handleLogActivity({
     userId: payload._verifiedUserId || 'ADMIN',
     userName: payload.actorName || 'Admin',
@@ -17418,6 +17569,111 @@ function handleSubmitStudentFeePayment(payload) {
 var RP_ALL_SPECIAL_COURSE_MODULES = ['audio', 'pitman', 'words', 'typingtest', 'cbttest', 'videocourse', 'pdf'];
 var RP_BASE_HELPER_TABS = ['dashboard', 'profile', 'buy-plans', 'livetests', 'test', 'batch-leaderboard', 'batchhub', 'attendance-matrix', 'planner-goals', 'feedback'];
 
+function computeUserAllowedTabsFromBatchesServer_(batchStr, feeCfg, existingTabsRaw, roleStr, membershipPlanName) {
+  var cfg = feeCfg || {};
+  var rawBatches = String(batchStr || '').split(/[,;|]+/).map(function(b) { return b.trim(); }).filter(Boolean);
+  var paidBatches = [];
+  for (var bi = 0; bi < rawBatches.length; bi++) {
+    var low = rawBatches[bi].toLowerCase();
+    if (low && low !== 'rp-trail' && low !== 'free tier' && low !== 'general batch' && low !== '-' && low !== 'all' && low !== 'all_batches') {
+      paidBatches.push(rawBatches[bi]);
+    }
+  }
+  var roleLow = String(roleStr || 'user').toLowerCase().trim();
+  var isMember = (roleLow === 'member');
+  if (paidBatches.length === 0 && !isMember) {
+    return String(existingTabsRaw || 'ALL').trim() || 'ALL';
+  }
+  var hasUnrestrictedPlan = false;
+  var hasConfiguredPlan = false;
+  var unionedCourses = [];
+  var collectPlanMods = function(modsArr) {
+    hasConfiguredPlan = true;
+    var arr = Array.isArray(modsArr) ? modsArr : [];
+    if (arr.length === 0) {
+      hasUnrestrictedPlan = true;
+      return;
+    }
+    var hasNone = false;
+    var validCount = 0;
+    for (var mi = 0; mi < arr.length; mi++) {
+      var mTok = String(arr[mi] || '').trim().toLowerCase();
+      if (mTok === 'all' || mTok === '*') {
+        hasUnrestrictedPlan = true;
+        return;
+      }
+      if (mTok === 'none') {
+        hasNone = true;
+        continue;
+      }
+      if (RP_ALL_SPECIAL_COURSE_MODULES.indexOf(mTok) !== -1) {
+        validCount++;
+        if (unionedCourses.indexOf(mTok) === -1) unionedCourses.push(mTok);
+      }
+    }
+    if (!hasNone && validCount >= RP_ALL_SPECIAL_COURSE_MODULES.length) {
+      hasUnrestrictedPlan = true;
+    }
+  };
+
+  if (cfg.batchPlans && typeof cfg.batchPlans === 'object') {
+    for (var pbi = 0; pbi < paidBatches.length; pbi++) {
+      var targetB = paidBatches[pbi].toLowerCase();
+      var matchedPlans = null;
+      for (var bKey in cfg.batchPlans) {
+        if (cfg.batchPlans.hasOwnProperty(bKey) && String(bKey || '').trim().toLowerCase() === targetB) {
+          matchedPlans = cfg.batchPlans[bKey];
+          break;
+        }
+      }
+      if (Array.isArray(matchedPlans) && matchedPlans.length > 0) {
+        collectPlanMods(matchedPlans[0].allowedModules);
+      } else if (cfg.batchFees && typeof cfg.batchFees === 'object') {
+        for (var bfKey in cfg.batchFees) {
+          if (cfg.batchFees.hasOwnProperty(bfKey) && String(bfKey || '').trim().toLowerCase() === targetB) {
+            var bfEntry = cfg.batchFees[bfKey];
+            if (bfEntry && typeof bfEntry === 'object') {
+              collectPlanMods(bfEntry.allowedModules);
+            }
+            break;
+          }
+        }
+      }
+    }
+  }
+
+  if (isMember && Array.isArray(cfg.memberPlans) && cfg.memberPlans.length > 0) {
+    var memPlanLow = String(membershipPlanName || '').toLowerCase().trim();
+    var matchedMem = null;
+    for (var mpi = 0; mpi < cfg.memberPlans.length; mpi++) {
+      var mpNm = String(cfg.memberPlans[mpi].name || '').toLowerCase().trim();
+      if (mpNm && (mpNm === memPlanLow || memPlanLow.indexOf(mpNm) === 0)) {
+        matchedMem = cfg.memberPlans[mpi];
+        break;
+      }
+    }
+    if (!matchedMem) matchedMem = cfg.memberPlans[0];
+    if (matchedMem) {
+      collectPlanMods(matchedMem.allowedModules);
+    }
+  }
+
+  if (!hasConfiguredPlan) {
+    return String(existingTabsRaw || 'ALL').trim() || 'ALL';
+  }
+  if (hasUnrestrictedPlan || unionedCourses.length >= RP_ALL_SPECIAL_COURSE_MODULES.length) {
+    return 'ALL';
+  }
+  if (unionedCourses.length === 0) {
+    return RP_BASE_HELPER_TABS.join(',');
+  }
+  var out = RP_BASE_HELPER_TABS.concat(unionedCourses);
+  if (unionedCourses.indexOf('words') !== -1) out.push('weak-vault');
+  if (unionedCourses.indexOf('cbttest') !== -1) out.push('cbt-revision');
+  if (unionedCourses.indexOf('typingtest') !== -1) out.push('learningtyping');
+  return out.filter(function(v, idx, arr) { return arr.indexOf(v) === idx; }).join(',');
+}
+
 function mergeUserSpecialCoursesServer_(existingTabsRaw, incomingModules, hadExistingPaidAccess) {
   var rawIn = Array.isArray(incomingModules) ? incomingModules : [];
   var hasExplicitNone = rawIn.some(function(x) { return String(x || '').trim().toLowerCase() === 'none'; });
@@ -17520,7 +17776,7 @@ function handleVerifyFeePayment(payload) {
           break;
         }
       }
-      if (!matchedBatchPlanPre && bPreArr.length === 1) matchedBatchPlanPre = bPreArr[0];
+      if (!matchedBatchPlanPre && bPreArr.length > 0) matchedBatchPlanPre = bPreArr[0];
     }
     var isTillBatchValidityPlan = Boolean(
       feeType === 'Batch' && (
@@ -17596,16 +17852,26 @@ function handleVerifyFeePayment(payload) {
       if (String(users[u].UserID) === targetUid) {
         var uRowIdx = u + 2;
         var prefs = readUserSettingsFromRow(users[u], false);
+        var targetRecBatchLow = String(rec.Batch || '').trim().toLowerCase();
         var prevBatchesCheck = normalizeUserBatchesWithFreeTier(users[u].Batch || '').split(',');
-        var hadExistingPaidBatch = false;
+        var otherPaidBatches = [];
         for (var pb = 0; pb < prevBatchesCheck.length; pb++) {
           var pbl = prevBatchesCheck[pb].trim().toLowerCase();
-          if (pbl && pbl !== 'rp-trail' && pbl !== 'free tier' && pbl !== '-') {
-            hadExistingPaidBatch = true;
-            break;
+          if (pbl && pbl !== 'rp-trail' && pbl !== 'free tier' && pbl !== '-' && pbl !== targetRecBatchLow) {
+            otherPaidBatches.push(prevBatchesCheck[pb].trim());
           }
         }
-        var hadExistingPaidAccess = hadExistingPaidBatch || String(users[u].Role || '').toLowerCase().trim() === 'member';
+        var hadOtherPaidAccess = otherPaidBatches.length > 0 || (feeType !== 'Member' && String(users[u].Role || '').toLowerCase().trim() === 'member');
+        var priorResolvedTabs = hadOtherPaidAccess
+          ? computeUserAllowedTabsFromBatchesServer_(
+              otherPaidBatches.join(', '),
+              feeCfg,
+              prefs.allowedPortalTabs,
+              feeType !== 'Member' ? users[u].Role : 'user',
+              prefs.membershipPlan
+            )
+          : prefs.allowedPortalTabs;
+        var hadPriorUnrestrictedAll = hadOtherPaidAccess && String(priorResolvedTabs || '').toUpperCase() === 'ALL';
 
         if (feeType === 'Member') {
           var curRole = String(users[u].Role || 'user').toLowerCase().trim();
@@ -17642,7 +17908,7 @@ function handleVerifyFeePayment(payload) {
           if (payload.studentTabPermissions !== undefined && String(payload.studentTabPermissions).trim()) {
             prefs.allowedPortalTabs = sanitizeInput(String(payload.studentTabPermissions).trim());
           } else if (matchedMemberPlan) {
-            prefs.allowedPortalTabs = mergeUserSpecialCoursesServer_(prefs.allowedPortalTabs, matchedMemberPlan.allowedModules || [], hadExistingPaidAccess);
+            prefs.allowedPortalTabs = mergeUserSpecialCoursesServer_(priorResolvedTabs, matchedMemberPlan.allowedModules || [], hadPriorUnrestrictedAll);
           }
           users[u].StudentTabPermissions = prefs.allowedPortalTabs;
         } else {
@@ -17674,11 +17940,11 @@ function handleVerifyFeePayment(payload) {
                 break;
               }
             }
-            if (!matchedBatchPlan && bPlansArr.length === 1) matchedBatchPlan = bPlansArr[0];
+            if (!matchedBatchPlan && bPlansArr.length > 0) matchedBatchPlan = bPlansArr[0];
             var incomingBatchMods = (matchedBatchPlan && Array.isArray(matchedBatchPlan.allowedModules))
               ? matchedBatchPlan.allowedModules
               : ((feeCfg.batchFees && feeCfg.batchFees[batchName] && Array.isArray(feeCfg.batchFees[batchName].allowedModules)) ? feeCfg.batchFees[batchName].allowedModules : []);
-            prefs.allowedPortalTabs = mergeUserSpecialCoursesServer_(prefs.allowedPortalTabs, incomingBatchMods, hadExistingPaidAccess);
+            prefs.allowedPortalTabs = mergeUserSpecialCoursesServer_(priorResolvedTabs, incomingBatchMods, hadPriorUnrestrictedAll);
           }
           users[u].StudentTabPermissions = prefs.allowedPortalTabs;
         }

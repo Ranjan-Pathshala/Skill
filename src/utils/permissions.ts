@@ -204,11 +204,29 @@ function getTodayIsoLocal(): string {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 }
 
-export function normalizeAdmissionCloseDateYmd(raw: unknown): string {
+export function normalizeDateYmdLocal(raw: unknown): string {
+  if (!raw) return '';
+  if (raw instanceof Date && !Number.isNaN(raw.getTime())) {
+    return `${raw.getFullYear()}-${String(raw.getMonth() + 1).padStart(2, '0')}-${String(raw.getDate()).padStart(2, '0')}`;
+  }
   const s = String(raw ?? '').trim();
   if (!s || s === '-') return '';
+  if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return s;
+  if (/^\d{4}-\d{2}-\d{2}[T\s]\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?$/.test(s)) {
+    return s.slice(0, 10);
+  }
+  if (/^\d{4}-\d{2}-\d{2}T.*(?:Z|[+-]\d{2}:?\d{2})$/i.test(s)) {
+    const d = new Date(s);
+    if (!Number.isNaN(d.getTime())) {
+      return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    }
+  }
   const m = s.match(/^(\d{4}-\d{2}-\d{2})/);
   return m ? m[1] : '';
+}
+
+export function normalizeAdmissionCloseDateYmd(raw: unknown): string {
+  return normalizeDateYmdLocal(raw);
 }
 
 /**
@@ -276,6 +294,175 @@ export interface StudentTabPermissionUser {
   [key: string]: unknown;
 }
 
+export function computeEffectiveTabsForUserFromFeeConfig(
+  userObj: StudentTabPermissionUser | null | undefined,
+  feeConfigOverride?: Record<string, unknown> | null,
+): unknown {
+  if (!userObj) return 'ALL';
+  const rawPerms =
+    userObj.studentTabPermissions ??
+    userObj.StudentTabPermissions ??
+    userObj.preferences?.allowedPortalTabs ??
+    userObj.allowedTabs ??
+    '';
+
+  const parsedRaw = Array.isArray(rawPerms)
+    ? rawPerms.map((s) => String(s ?? '').trim().toLowerCase()).filter(Boolean)
+    : String(rawPerms ?? '')
+        .split(/[,;|]+/)
+        .map((s) => s.trim().toLowerCase())
+        .filter(Boolean);
+
+  const isDefaultAll =
+    parsedRaw.length === 0 ||
+    (parsedRaw.length === 1 && parsedRaw[0] === '-') ||
+    parsedRaw.includes('all') ||
+    parsedRaw.includes('*') ||
+    parsedRaw.includes('all_tabs');
+
+  if (!isDefaultAll) {
+    return rawPerms;
+  }
+
+  const gState = (globalThis as unknown as {
+    portalState?: {
+      globalData?: { feeConfig?: Record<string, unknown> };
+      adminData?: { feeConfig?: Record<string, unknown> };
+    };
+  })?.portalState;
+
+  const feeCfg = (feeConfigOverride ??
+    (userObj as Record<string, unknown>).feeConfig ??
+    gState?.globalData?.feeConfig ??
+    gState?.adminData?.feeConfig ??
+    null) as {
+    batchPlans?: Record<string, Array<{ allowedModules?: unknown }>>;
+    batchFees?: Record<string, { allowedModules?: unknown }>;
+    memberPlans?: Array<{ name?: unknown; allowedModules?: unknown }>;
+  } | null;
+
+  if (!feeCfg || typeof feeCfg !== 'object') {
+    return rawPerms;
+  }
+
+  const todayIso = getTodayIsoLocal();
+  const enrollValYmd = normalizeDateYmdLocal(
+    (userObj as Record<string, unknown>).enrollmentValidUntil ??
+      (userObj as Record<string, unknown>).EnrollmentValidUntil ??
+      (userObj as Record<string, unknown>).BatchValidUntil ??
+      '',
+  );
+  const isEnrollExpired = Boolean(enrollValYmd && todayIso > enrollValYmd);
+
+  const rawBatchStr = isEnrollExpired
+    ? 'RP-Trail'
+    : ((userObj as Record<string, unknown>).batch ?? (userObj as Record<string, unknown>).Batch ?? '');
+  const paidBatches = normalizeBatchList(rawBatchStr).filter((b) => {
+    const low = b.toLowerCase();
+    return low && !['rp-trail', 'free tier', 'free batch', 'free', 'general batch', '-', 'all', 'all_batches', 'none'].includes(low);
+  });
+
+  const roleStr = String(userObj.role ?? userObj.Role ?? 'user').toLowerCase().trim();
+  const memValYmd = normalizeDateYmdLocal(
+    (userObj as Record<string, unknown>).membershipValidUntil ??
+      (userObj as Record<string, unknown>).MembershipValidUntil ??
+      '',
+  );
+  const isMemberActive = roleStr === 'member' && (!memValYmd || todayIso <= memValYmd);
+
+  if (paidBatches.length === 0 && !isMemberActive) {
+    return rawPerms;
+  }
+
+  let hasConfiguredPlan = false;
+  let hasUnrestrictedPlan = false;
+  const unionedCourses = new Set<string>();
+
+  const collectMods = (modsRaw: unknown) => {
+    hasConfiguredPlan = true;
+    const arr = Array.isArray(modsRaw)
+      ? modsRaw
+      : typeof modsRaw === 'string' && modsRaw.trim()
+        ? modsRaw.split(/[,;|]+/)
+        : [];
+    if (arr.length === 0) {
+      hasUnrestrictedPlan = true;
+      return;
+    }
+    let hasNone = false;
+    let validCount = 0;
+    for (const item of arr) {
+      const low = String(item ?? '').trim().toLowerCase();
+      if (low === 'all' || low === '*') {
+        hasUnrestrictedPlan = true;
+        return;
+      }
+      if (low === 'none') {
+        hasNone = true;
+        continue;
+      }
+      const mapped = mapMaterialTypeToCourseModule(low);
+      if (SPECIAL_COURSE_MODULE_KEYS.includes(mapped)) {
+        validCount++;
+        unionedCourses.add(mapped);
+      }
+    }
+    if (!hasNone && validCount >= SPECIAL_COURSE_MODULE_KEYS.length) {
+      hasUnrestrictedPlan = true;
+    }
+  };
+
+  const hasBatchPlansObj = Boolean(feeCfg.batchPlans && typeof feeCfg.batchPlans === 'object');
+  const hasBatchFeesObj = Boolean(feeCfg.batchFees && typeof feeCfg.batchFees === 'object');
+  if (hasBatchPlansObj || hasBatchFeesObj) {
+    for (const pb of paidBatches) {
+      const targetLow = pb.toLowerCase();
+      let matchedBatchPlan = false;
+      if (hasBatchPlansObj && feeCfg.batchPlans) {
+        const matchedKey = Object.keys(feeCfg.batchPlans).find((k) => k.trim().toLowerCase() === targetLow);
+        const plansArr = matchedKey ? feeCfg.batchPlans[matchedKey] : undefined;
+        if (Array.isArray(plansArr) && plansArr.length > 0) {
+          collectMods(plansArr[0]?.allowedModules);
+          matchedBatchPlan = true;
+        }
+      }
+      if (!matchedBatchPlan && hasBatchFeesObj && feeCfg.batchFees) {
+        const bfKey = Object.keys(feeCfg.batchFees).find((k) => k.trim().toLowerCase() === targetLow);
+        if (bfKey && feeCfg.batchFees[bfKey]) {
+          collectMods(feeCfg.batchFees[bfKey]?.allowedModules);
+        }
+      }
+    }
+  }
+
+  if (isMemberActive && Array.isArray(feeCfg.memberPlans) && feeCfg.memberPlans.length > 0) {
+    const userMemPlanLow = String(
+      (userObj as Record<string, unknown>).membershipPlan ??
+        (userObj as Record<string, unknown>).MembershipPlan ??
+        userObj.preferences?.membershipPlan ??
+        '',
+    )
+      .trim()
+      .toLowerCase();
+    const matchedMem =
+      feeCfg.memberPlans.find((mp) => {
+        const nm = String(mp?.name ?? '').trim().toLowerCase();
+        return nm && (nm === userMemPlanLow || userMemPlanLow.startsWith(nm));
+      }) || feeCfg.memberPlans[0];
+    if (matchedMem) {
+      collectMods(matchedMem.allowedModules);
+    }
+  }
+
+  if (!hasConfiguredPlan || hasUnrestrictedPlan || unionedCourses.size >= SPECIAL_COURSE_MODULE_KEYS.length) {
+    return rawPerms;
+  }
+  if (unionedCourses.size === 0) {
+    return [...PORTAL_NON_COURSE_HELPER_TABS].join(',');
+  }
+  return buildStudentTabsWithSpecialCourses(Array.from(unionedCourses), '');
+}
+
 export function resolveAllowedStudentPortalTabs(
   userObj: StudentTabPermissionUser | null | undefined,
   allTabs: readonly string[],
@@ -286,12 +473,7 @@ export function resolveAllowedStudentPortalTabs(
   const roleStr = String(userObj.role ?? userObj.Role ?? 'user').toLowerCase().trim();
   if (roleStr === 'superadmin') return allList;
 
-  const rawPerms =
-    userObj.studentTabPermissions ??
-    userObj.StudentTabPermissions ??
-    userObj.preferences?.allowedPortalTabs ??
-    userObj.allowedTabs ??
-    '';
+  const rawPerms = computeEffectiveTabsForUserFromFeeConfig(userObj);
 
   if (rawPerms === null || rawPerms === undefined || rawPerms === '') {
     return allList;
@@ -634,12 +816,7 @@ export function isMaterialModuleAllowedForUser(
   const moduleKey = mapMaterialTypeToCourseModule(materialTypeOrTab);
   if (!SPECIAL_COURSE_MODULE_KEYS.includes(moduleKey)) return true;
 
-  const rawPerms =
-    userObj.studentTabPermissions ??
-    userObj.StudentTabPermissions ??
-    userObj.preferences?.allowedPortalTabs ??
-    userObj.allowedTabs ??
-    '';
+  const rawPerms = computeEffectiveTabsForUserFromFeeConfig(userObj);
 
   if (rawPerms === null || rawPerms === undefined || String(rawPerms).trim() === '' || String(rawPerms).trim() === '-') {
     return true;
@@ -750,7 +927,7 @@ export function isMemberAllowedForMaterialBatch(
   // Enforce membershipValidUntil expiry for paid/restricted batch access
   const memValidRaw = String(userObj.membershipValidUntil ?? userObj.MembershipValidUntil ?? '').trim();
   if (memValidRaw && memValidRaw !== '-') {
-    const expIso = memValidRaw.slice(0, 10);
+    const expIso = normalizeDateYmdLocal(memValidRaw);
     const parsedExp = /^\d{4}-\d{2}-\d{2}$/.test(expIso)
       ? Date.parse(`${expIso}T23:59:59`)
       : Date.parse(memValidRaw);
@@ -981,7 +1158,7 @@ export function evaluateTestReattemptPermission(
   const isDateStringExpired = (rawVal: unknown): boolean => {
     const s = String(rawVal ?? '').trim();
     if (!s || s === '-') return false;
-    const expIso = s.slice(0, 10);
+    const expIso = normalizeDateYmdLocal(s);
     const validMs = /^\d{4}-\d{2}-\d{2}$/.test(expIso)
       ? Date.parse(`${expIso}T23:59:59`)
       : Date.parse(s);

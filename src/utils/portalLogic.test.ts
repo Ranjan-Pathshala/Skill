@@ -47,6 +47,8 @@ import {
   resolveAttachedPdfDownloadPermission,
   resolvePlanAllowedModules,
   evaluateTestReattemptPermission,
+  normalizeDateYmdLocal,
+  computeEffectiveTabsForUserFromFeeConfig,
 } from './permissions.ts';
 import {
   computeDiscountedFee,
@@ -1206,10 +1208,54 @@ test('evaluateTestReattemptPermission enforces 1-attempt rule on Free/ALL tests 
   );
 });
 
+test('normalizeDateYmdLocal prevents UTC ISO date drift and computeEffectiveTabsForUserFromFeeConfig locks PDF for CBT-only batches', () => {
+  // Plain YYYY-MM-DD stays unchanged
+  assert.equal(normalizeDateYmdLocal('2026-12-31'), '2026-12-31');
+  assert.equal(normalizeDateYmdLocal('2026-12-31 00:00:00'), '2026-12-31');
 
+  // Local midnight Date serialized to ISO string resolves back to the exact local calendar date
+  const localDec31 = new Date(2026, 11, 31, 0, 0, 0);
+  assert.equal(normalizeDateYmdLocal(localDec31.toISOString()), '2026-12-31');
 
+  // If a student is enrolled in a CBT-only batch where only 'cbttest' is ticked in feeConfig,
+  // computeEffectiveTabsForUserFromFeeConfig must restrict StudentTabPermissions even if it was 'ALL'
+  const feeConfig = {
+    batchFees: {
+      'CBT Special Batch': {
+        allowedModules: ['cbttest'],
+      },
+      'Audio + PDF Batch': {
+        allowedModules: ['audio', 'pdf'],
+      },
+    },
+  };
 
+  const cbtOnlyStudent = {
+    role: 'user',
+    batch: 'RP-Trail, CBT Special Batch',
+    studentTabPermissions: 'ALL',
+  };
+  const effectiveCbtTabs = computeEffectiveTabsForUserFromFeeConfig(cbtOnlyStudent, feeConfig);
+  const cbtStudentEffective = { ...cbtOnlyStudent, studentTabPermissions: effectiveCbtTabs };
 
+  assert.equal(isMaterialModuleAllowedForUser(cbtStudentEffective, 'cbttest'), true);
+  assert.equal(isMaterialModuleAllowedForUser(cbtStudentEffective, 'pdf'), false);
+  assert.equal(isMaterialModuleAllowedForUser(cbtStudentEffective, 'words'), false);
+  assert.equal(isMaterialModuleAllowedForUser(cbtStudentEffective, 'videocourse'), false);
+  assert.equal(isMaterialModuleAllowedForUser(cbtStudentEffective, 'audio'), false);
+  assert.equal(isMaterialModuleAllowedForUser(cbtStudentEffective, 'pitman'), false);
+  assert.equal(isMaterialModuleAllowedForUser(cbtStudentEffective, 'typingtest'), false);
 
-
-
+  // If the student also enrolls in 'Audio + PDF Batch', 'pdf' unlocks via union
+  const multiBatchStudent = {
+    role: 'user',
+    batch: 'RP-Trail, CBT Special Batch, Audio + PDF Batch',
+    studentTabPermissions: 'ALL',
+  };
+  const effectiveMultiTabs = computeEffectiveTabsForUserFromFeeConfig(multiBatchStudent, feeConfig);
+  const multiStudentEffective = { ...multiBatchStudent, studentTabPermissions: effectiveMultiTabs };
+  assert.equal(isMaterialModuleAllowedForUser(multiStudentEffective, 'cbttest'), true);
+  assert.equal(isMaterialModuleAllowedForUser(multiStudentEffective, 'audio'), true);
+  assert.equal(isMaterialModuleAllowedForUser(multiStudentEffective, 'pdf'), true);
+  assert.equal(isMaterialModuleAllowedForUser(multiStudentEffective, 'words'), false);
+});

@@ -655,9 +655,15 @@ function _openCbtSscInstructionsModal(found, testId, overrideLiveMinutes) {
           </div>
         `;
         document.body.appendChild(overlay);
-        const closeOverlay = () => overlay.remove();
-        overlay.querySelector('#rp-cbt-inst-close-btn')?.addEventListener('click', closeOverlay);
-        overlay.querySelector('#rp-cbt-inst-cancel-btn')?.addEventListener('click', closeOverlay);
+        const closeOverlay = (cancelled = true) => {
+          overlay.remove();
+          if (cancelled) {
+            window.activeScheduledLiveTestObj = null;
+            window.activeScheduledLiveTestEndTime = null;
+          }
+        };
+        overlay.querySelector('#rp-cbt-inst-close-btn')?.addEventListener('click', () => closeOverlay(true));
+        overlay.querySelector('#rp-cbt-inst-cancel-btn')?.addEventListener('click', () => closeOverlay(true));
         const langPicker = overlay.querySelector('#rp-cbt-default-lang-picker');
         if (langPicker) langPicker.value = activeCbtLang === 'HI' ? 'HI' : 'EN';
         overlay.querySelector('#rp-cbt-inst-begin-btn')?.addEventListener('click', () => {
@@ -665,7 +671,7 @@ function _openCbtSscInstructionsModal(found, testId, overrideLiveMinutes) {
           activeCbtLang = chosen;
           const headerLangSel = document.getElementById('cbt-lang-select');
           if (headerLangSel) headerLangSel.value = chosen === 'HI' ? 'hi' : 'en';
-          closeOverlay();
+          closeOverlay(false);
           startCbtMockTest(testId, overrideLiveMinutes, true);
         });
         return;
@@ -776,7 +782,7 @@ export async function startCbtMockTest(testId, overrideLiveMinutes = null, _skip
       const foundRaw = tests.find(t => t.id === testId || t.ID === testId) || tests[0];
       if (!foundRaw) return;
       // If a paused local or cross-device cloud draft exists for this CBT exam, ask Resume vs Start Fresh!
-      if (!_bypassDraftPrompt && typeof window.promptResumeOrStartFreshDraft === 'function') {
+      if (!_bypassDraftPrompt && !window.activeScheduledLiveTestObj && typeof window.promptResumeOrStartFreshDraft === 'function') {
         try {
           const targetIdStr = String(foundRaw.ID || foundRaw.id || testId || '');
           let matchedDraft = null;
@@ -828,7 +834,12 @@ export async function startCbtMockTest(testId, overrideLiveMinutes = null, _skip
       }
       const found = { ...foundRaw };
       // When launched from a Scheduled Live Test with an explicit Evaluation Rule, strictly enforce that rule's exact timer & scoring settings
-      const activeLiveObj = window.activeScheduledLiveTestObj || null;
+      const activeLiveObj = window.activeScheduledLiveTestObj || foundRaw._liveTestObj || null;
+      if (activeLiveObj) {
+        found._liveTestId = String(activeLiveObj.id || '');
+        found._liveTestObj = activeLiveObj;
+        if (activeLiveObj.title) found.title = activeLiveObj.title;
+      }
       const liveRuleKey = activeLiveObj ? String(activeLiveObj._resolvedEvalRuleKey || activeLiveObj.evalRuleKey || '').trim() : '';
       if (liveRuleKey && typeof getCbtRuleConfigForCategory === 'function') {
         const liveRuleCfg = getCbtRuleConfigForCategory(found.examCategory || '', liveRuleKey);
@@ -1567,6 +1578,86 @@ export function renderCbtQuestion() {
       try { updateCbtConfidenceButtonsUI(); } catch (_uErr) {}
       try { renderCbtSectionsBar(); } catch (_sErr) {}
       try { renderCbtPalette(); } catch (_pErr) {}
+      try { initCbtQuestionSwipeAndScrollNavigation(); } catch (_gErr) {}
+    }
+
+let _lastCbtHorizontalNavAt = 0;
+
+export function initCbtQuestionSwipeAndScrollNavigation() {
+      const stageEl = document.getElementById('cbt-main-exam-screen') || document.querySelector('#view-cbttest .cbt-question-stage') || document.getElementById('cbt-q-content-layout');
+      if (!stageEl || stageEl.dataset.cbtHorizNavBound === '1') return;
+      stageEl.dataset.cbtHorizNavBound = '1';
+      stageEl.style.touchAction = 'pan-y';
+
+      let touchStartX = 0;
+      let touchStartY = 0;
+      let touchStartTime = 0;
+      let touchIgnore = false;
+
+      const isInsideHorizontallyScrollableChild = (target) => {
+        if (!target || typeof target.closest !== 'function') return false;
+        if (target.closest('input, textarea, select, [contenteditable="true"], #cbt-question-palette-grid')) return true;
+        let node = target;
+        while (node && node !== stageEl && node !== document.body) {
+          if (node.scrollWidth > node.clientWidth + 8) {
+            const style = window.getComputedStyle ? window.getComputedStyle(node) : null;
+            const ox = style ? style.overflowX : '';
+            if (ox === 'auto' || ox === 'scroll') return true;
+          }
+          node = node.parentElement;
+        }
+        return false;
+      };
+
+      const triggerCbtHorizontalStep = (dir) => {
+        if (!portalState.activeCbtTest || !window.isCbtExamActive || window.isCbtExamPaused) return;
+        const now = Date.now();
+        if (now - _lastCbtHorizontalNavAt < 300) return;
+        _lastCbtHorizontalNavAt = now;
+        if (dir > 0) {
+          if (typeof window.cbtSaveAndNext === 'function') window.cbtSaveAndNext();
+        } else if (dir < 0) {
+          cbtNavigatePrev();
+        }
+      };
+
+      stageEl.addEventListener('touchstart', (e) => {
+        if (!e.touches || e.touches.length !== 1) {
+          touchIgnore = true;
+          return;
+        }
+        touchIgnore = isInsideHorizontallyScrollableChild(e.target);
+        touchStartX = e.touches[0].clientX;
+        touchStartY = e.touches[0].clientY;
+        touchStartTime = Date.now();
+      }, { passive: true });
+
+      stageEl.addEventListener('touchend', (e) => {
+        if (touchIgnore || !e.changedTouches || e.changedTouches.length !== 1) return;
+        const dt = Date.now() - touchStartTime;
+        if (dt > 1000) return;
+        const dx = e.changedTouches[0].clientX - touchStartX;
+        const dy = e.changedTouches[0].clientY - touchStartY;
+        if (Math.abs(dx) >= 34 && Math.abs(dx) > Math.abs(dy) * 1.15) {
+          // Swipe left (dx < 0) -> Next question; Swipe right (dx > 0) -> Previous question
+          triggerCbtHorizontalStep(dx < 0 ? 1 : -1);
+        }
+      }, { passive: true });
+
+      stageEl.addEventListener('wheel', (e) => {
+        if (!portalState.activeCbtTest || !window.isCbtExamActive || window.isCbtExamPaused) return;
+        if (e.ctrlKey || isInsideHorizontallyScrollableChild(e.target)) return;
+        const absX = Math.abs(e.deltaX || 0);
+        const absY = Math.abs(e.deltaY || 0);
+        // Horizontal trackpad/wheel scroll or Shift+Wheel scroll
+        if (absX >= 26 && absX > absY * 1.25) {
+          e.preventDefault();
+          triggerCbtHorizontalStep(e.deltaX > 0 ? 1 : -1);
+        } else if (e.shiftKey && absY >= 26) {
+          e.preventDefault();
+          triggerCbtHorizontalStep(e.deltaY > 0 ? 1 : -1);
+        }
+      }, { passive: false });
     }
 
 export function selectCbtOption(optIdx) {
@@ -1744,7 +1835,9 @@ export function submitCbtExam() {
       const avgTimeWrong = wrong > 0 ? Math.round(totalTimeWrongSec / wrong) : 0;
       const guessNetMarksImpact = ((guessCorrect * pos) - (guessWrong * neg)).toFixed(2);
 
-      const activeLiveTestObj = window.activeScheduledLiveTestObj || null;
+      const activeLiveTestObj = window.activeScheduledLiveTestObj
+        || (portalState.activeCbtTest && portalState.activeCbtTest._liveTestObj)
+        || null;
       let liveResultPublishTimeMs = 0;
       let liveResultDisplayMode = 'immediate';
       if (activeLiveTestObj) {
@@ -1797,6 +1890,7 @@ export function submitCbtExam() {
       const safeTestTitle = escapeHtml(portalState.activeCbtTest.title || 'CBT Mock Test');
       const cbtHistoryId = `CBT-${Date.now()}-${Math.floor(100 + Math.random() * 900)}`;
       const cbtMatId = String(portalState.activeCbtTest.ID || portalState.activeCbtTest.id || '').trim();
+      const resolvedCbtLiveId = activeLiveTestObj ? (activeLiveTestObj.id || 'LIVE') : undefined;
       const cbtHistoryRecord = {
         historyId: cbtHistoryId,
         HistoryID: cbtHistoryId,
@@ -1806,15 +1900,17 @@ export function submitCbtExam() {
         userName: portalState.currentUser ? portalState.currentUser.name : 'Candidate',
         batch: portalState.currentUser ? (portalState.currentUser.batch || 'General') : 'General',
         isCbtExam: true,
-        examCategory: 'cbt',
-        ExamCategory: 'cbt',
+        isLiveTest: Boolean(activeLiveTestObj),
+        IsLiveTest: Boolean(activeLiveTestObj),
+        examCategory: activeLiveTestObj ? 'live_cbt' : 'cbt',
+        ExamCategory: activeLiveTestObj ? 'Live Test (CBT MCQ Exam)' : 'cbt',
         testType: 'cbttest',
         tabType: 'cbttest',
         sourceType: 'cbt',
         examName: `CBT Exam: ${portalState.activeCbtTest.title}`,
         ExamName: `CBT Exam: ${portalState.activeCbtTest.title}`,
-        passageTitle: portalState.activeCbtTest.examCategory || 'SSC CBT Mock',
-        PassageTitle: portalState.activeCbtTest.examCategory || 'SSC CBT Mock',
+        passageTitle: (activeLiveTestObj && activeLiveTestObj.title) ? activeLiveTestObj.title : (portalState.activeCbtTest.examCategory || 'SSC CBT Mock'),
+        PassageTitle: (activeLiveTestObj && activeLiveTestObj.title) ? activeLiveTestObj.title : (portalState.activeCbtTest.examCategory || 'SSC CBT Mock'),
         timeDuration: `${portalState.activeCbtTest.durationMinutes || 0} Mins`,
         TimeDuration: `${portalState.activeCbtTest.durationMinutes || 0} Mins`,
         timeUsed: `${elapsedMins} mins`,
@@ -1855,7 +1951,9 @@ export function submitCbtExam() {
           avgTimeCorrect,
           avgTimeWrong
         },
-        liveTestId: activeLiveTestObj ? activeLiveTestObj.id : undefined,
+        liveTestId: resolvedCbtLiveId,
+        LiveTestID: resolvedCbtLiveId,
+        LiveTestId: resolvedCbtLiveId,
         liveResultDisplayMode: liveResultDisplayMode,
         liveResultPublishTimeMs: liveResultPublishTimeMs
       };
