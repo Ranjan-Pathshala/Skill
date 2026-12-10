@@ -281,7 +281,7 @@ export function getAllowedAdminUploadBatchesForCurrentUser() {
 export function getAllowedAdminSubtabsForCurrentUser() {
   if (!portalState.currentUser) return [];
   const role = String(portalState.currentUser.role || '').toLowerCase();
-  const allTabs = ['batch-discussion', 'content', 'livetests', 'users', 'fees', 'attendance-matrix', 'outline-replies', 'logs', 'subtabs', 'evaluation', 'banner', 'leaderboard', 'feedback-admin', 'enterprise-ops'];
+  const allTabs = ['batch-discussion', 'content', 'livetests', 'books', 'users', 'fees', 'attendance-matrix', 'outline-replies', 'logs', 'subtabs', 'evaluation', 'banner', 'leaderboard', 'feedback-admin', 'enterprise-ops'];
   if (role === 'superadmin') return allTabs;
   if (role !== 'admin') return [];
 
@@ -564,6 +564,7 @@ export function switchAdminTab(subTab, btn, _bypassUnsavedGuard = false) {
   if (normalizedSub === 'logs') targetId = 'admin-sub-logs';
   if (normalizedSub === 'subtabs') targetId = 'admin-sub-subtabs';
   if (normalizedSub === 'evaluation') targetId = 'admin-sub-evaluation';
+  if (normalizedSub === 'books') targetId = 'admin-sub-books';
   if (normalizedSub === 'enterprise-ops') targetId = 'admin-sub-enterprise-ops';
 
   if (!_bypassUnsavedGuard && typeof window.confirmDiscardUnsavedChanges === 'function') {
@@ -645,6 +646,9 @@ export function triggerAdminRenderer(subTab) {
   if (subTab === 'livetests') {
     populateLiveTestMaterialOptions();
     renderAdminLiveTestsTable();
+  }
+  if (subTab === 'books') {
+    if (typeof window.renderAdminBooksManager === 'function') window.renderAdminBooksManager();
   }
   if (subTab === 'leaderboard') renderAdminLeaderboard();
   if (subTab === 'feedback-admin' || subTab === 'feedback') renderAdminFeedback();
@@ -3403,28 +3407,40 @@ export function renderDashboardBatchMonitoringHub() {
         const latestDirective = directiveMsgs[0];
         if (latestDirective) {
           const timeStr = latestDirective.timestamp ? new Date(latestDirective.timestamp).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : '';
+          const rawMsg = String(latestDirective.message || '').trim();
+          const isLongMsg = rawMsg.length > 140;
+          const safeTag = window.escapeHtml((latestDirective.tag || 'DIRECTIVE').toUpperCase());
+          const safeAuthor = window.escapeHtml(latestDirective.authorName || 'Instructor');
+          const safeRole = window.escapeHtml(latestDirective.authorRole || 'Instructor');
           targetBannerEl.style.display = 'block';
           targetBannerEl.innerHTML = `
-            <div style="display:flex; justify-content:space-between; align-items:flex-start; flex-wrap:wrap; gap:10px;">
-              <div style="flex:1; min-width:220px;">
-                <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap; margin-bottom:4px;">
-                  <span style="background:#0d9488; color:#fff; font-size:9.5px; font-weight:900; padding:2px 8px; border-radius:999px; letter-spacing:0.4px;">
-                    <i class="fa-solid fa-bullhorn"></i> OFFICIAL INSTRUCTOR ${(latestDirective.tag || 'DIRECTIVE').toUpperCase()}
+            <div class="rp-instructor-banner">
+              <div class="rp-instructor-banner-main">
+                <div class="rp-instructor-banner-meta">
+                  <span class="rp-instructor-banner-tag">
+                    <i class="fa-solid fa-bullhorn"></i> OFFICIAL INSTRUCTOR ${safeTag}
                   </span>
-                  <strong style="font-size:12px; color:var(--secondary);">${latestDirective.authorName || 'Instructor'}</strong>
-                  <span style="font-size:10.5px; font-weight:800; color:#0f766e;">(${latestDirective.authorRole || 'Instructor'})</span>
-                  <span style="font-size:10.5px; color:var(--text-muted);">• ${timeStr}</span>
+                  <span class="rp-instructor-banner-author">
+                    <strong>${safeAuthor}</strong>
+                    <span class="rp-instructor-banner-role">(${safeRole})</span>
+                    ${timeStr ? `<span class="rp-instructor-banner-time">· ${window.escapeHtml(timeStr)}</span>` : ''}
+                  </span>
                 </div>
-                <div style="font-size:12.5px; font-weight:700; color:var(--secondary); line-height:1.45;">
-                  ${String(latestDirective.message || '').replace(/</g, '&lt;').replace(/>/g, '&gt;')}
+                <div id="rp-instructor-banner-msg-text" class="rp-instructor-banner-msg${isLongMsg ? ' is-clamped' : ''}">
+                  ${window.escapeHtml(rawMsg)}
                 </div>
+                ${isLongMsg ? `
+                  <button type="button" class="rp-instructor-banner-expand-btn" onclick="toggleInstructorBannerExpand(this)">
+                    Read More <i class="fa-solid fa-chevron-down"></i>
+                  </button>
+                ` : ''}
                 ${formatBatchDiscussionTargetPillsHtml(latestDirective)}
               </div>
-              <div style="display:flex; gap:6px; flex-wrap:wrap;">
-                <button type="button" class="btn btn-sm btn-secondary" style="padding:4px 10px; font-size:11px; font-weight:800; border-color:#0d9488; color:#0d9488;" onclick="switchBatchMonitoringHubTab('comms'); switchBatchCommsChannel('directives');">
+              <div class="rp-instructor-banner-actions">
+                <button type="button" class="btn btn-sm btn-secondary rp-instructor-act-directives" onclick="switchBatchMonitoringHubTab('comms'); switchBatchCommsChannel('directives');">
                   <i class="fa-solid fa-bullhorn"></i> Directives (${directiveMsgs.length})
                 </button>
-                <button type="button" class="btn btn-sm btn-secondary" style="padding:4px 10px; font-size:11px; font-weight:800; border-color:#7c3aed; color:#7c3aed;" onclick="switchBatchMonitoringHubTab('comms'); switchBatchCommsChannel('private_queries');">
+                <button type="button" class="btn btn-sm btn-secondary rp-instructor-act-queries" onclick="switchBatchMonitoringHubTab('comms'); switchBatchCommsChannel('private_queries');">
                   <i class="fa-solid fa-user-shield"></i> Private Queries (${visiblePrivateQueries.length})
                 </button>
               </div>
@@ -3441,10 +3457,10 @@ export function renderDashboardBatchMonitoringHub() {
       if (activeChannel === 'directives') {
         if (directiveMsgs.length === 0) {
           feedEl.innerHTML = `
-            <div style="text-align: center; padding: 18px; color: var(--text-muted); font-size: 12px; border: 1px dashed var(--border); border-radius: 10px;">
+            <div class="rp-batch-msg-card" style="text-align: center; padding: 18px; color: var(--text-muted); font-size: 12px; border: 1px dashed var(--border); border-radius: 10px;">
               <i class="fa-solid fa-bullhorn" style="font-size: 20px; color: #0d9488; margin-bottom: 6px; display: block;"></i>
-              No official Instructor Directives posted in <strong>${activeBatch}</strong> yet.
-              ${!isMonitorForActiveBatch ? `<div style="margin-top:6px;"><button type="button" class="btn btn-sm btn-secondary" style="font-size:11px; color:#7c3aed; border-color:#7c3aed;" onclick="switchBatchCommsChannel('private_queries')"><i class="fa-solid fa-user-shield"></i> Have a question? Send a Private Query to your Batch Monitor</button></div>` : ''}
+              No official Instructor Directives posted in <strong>${window.escapeHtml(activeBatch)}</strong> yet.
+              ${!isMonitorForActiveBatch ? `<div style="margin-top:8px;"><button type="button" class="btn btn-sm btn-secondary" style="font-size:11.5px; color:#7c3aed; border-color:#7c3aed;" onclick="switchBatchCommsChannel('private_queries')"><i class="fa-solid fa-user-shield"></i> Have a question? Send a Private Query to your Batch Monitor</button></div>` : ''}
             </div>
           `;
         } else {
@@ -3452,30 +3468,32 @@ export function renderDashboardBatchMonitoringHub() {
             const canDelete = isMonitorForActiveBatch || String(m.authorId || '') === uid;
             const timeStr = m.timestamp ? new Date(m.timestamp).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : '';
             return `
-              <div style="padding: 10px 12px; border-radius: 10px; background: ${m.pinned ? 'rgba(245, 158, 11, 0.12)' : 'rgba(13, 148, 136, 0.06)'}; border: 1px solid ${m.pinned ? '#f59e0b' : 'rgba(13, 148, 136, 0.28)'}; border-left: 4px solid ${m.pinned ? '#d97706' : '#0d9488'}; display: flex; justify-content: space-between; align-items: flex-start; gap: 10px;">
-                <div style="flex: 1; min-width: 0;">
-                  <div style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-bottom: 3px;">
-                    ${m.pinned ? `<span style="background:#d97706; color:#fff; font-size:9.5px; font-weight:900; padding:1px 6px; border-radius:999px;"><i class="fa-solid fa-thumbtack"></i> PINNED DIRECTIVE</span>` : ''}
-                    <span style="background:#0d9488; color:#fff; font-size:9.5px; font-weight:900; padding:1px 7px; border-radius:999px;">📢 ${window.escapeHtml((m.tag || 'DIRECTIVE').toUpperCase())}</span>
-                    <strong style="font-size: 12px; color: var(--secondary);">${window.escapeHtml(m.authorName || m.authorId)}</strong>
-                    <span style="font-size: 10px; font-weight: 800; padding: 1px 7px; border-radius: 999px; background: #dbeafe; color: #1d4ed8;">${window.escapeHtml(m.authorRole || 'Instructor')}</span>
-                    <span style="font-size: 10px; color: var(--text-muted); margin-left: auto;">${window.escapeHtml(timeStr)}</span>
+              <div class="rp-batch-msg-card" style="padding: 11px 13px; border-radius: 10px; background: ${m.pinned ? 'rgba(245, 158, 11, 0.12)' : 'rgba(13, 148, 136, 0.06)'}; border: 1px solid ${m.pinned ? '#f59e0b' : 'rgba(13, 148, 136, 0.28)'}; border-left: 4px solid ${m.pinned ? '#d97706' : '#0d9488'};">
+                <div class="rp-batch-msg-row">
+                  <div style="flex: 1 1 200px; min-width: 0;">
+                    <div style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-bottom: 5px;">
+                      ${m.pinned ? `<span style="background:#d97706; color:#fff; font-size:9.5px; font-weight:900; padding:2px 7px; border-radius:6px;"><i class="fa-solid fa-thumbtack"></i> PINNED</span>` : ''}
+                      <span style="background:#0d9488; color:#fff; font-size:9.5px; font-weight:900; padding:2px 7px; border-radius:6px;">📢 ${window.escapeHtml((m.tag || 'DIRECTIVE').toUpperCase())}</span>
+                      <strong style="font-size: 12px; color: var(--secondary);">${window.escapeHtml(m.authorName || m.authorId)}</strong>
+                      <span style="font-size: 10px; font-weight: 800; padding: 2px 7px; border-radius: 6px; background: #dbeafe; color: #1d4ed8;">${window.escapeHtml(m.authorRole || 'Instructor')}</span>
+                      <span style="font-size: 10px; color: var(--text-muted); margin-left: auto;">${window.escapeHtml(timeStr)}</span>
+                    </div>
+                    <div class="rp-batch-msg-body">${window.escapeHtml(m.message || '')}</div>
+                    ${formatBatchDiscussionTargetPillsHtml(m)}
                   </div>
-                  <div style="font-size: 12.5px; color: var(--text-main); line-height: 1.45; word-break: break-word;">${window.escapeHtml(m.message || '')}</div>
-                  ${formatBatchDiscussionTargetPillsHtml(m)}
-                </div>
-                ${canDelete ? `
-                  <div style="display: flex; gap: 4px; flex-shrink: 0;">
-                    ${isMonitorForActiveBatch ? `
-                      <button type="button" class="btn btn-sm btn-secondary" style="padding: 2px 6px; font-size: 10px;" title="Pin / Unpin Directive" onclick="togglePinBatchGroupMessage('${window.escapeHtml(String(m.id)).replace(/'/g, "\\'")}', '${window.escapeHtml(activeBatch).replace(/'/g, "\\'")}')">
-                        <i class="fa-solid fa-thumbtack"></i>
+                  ${canDelete ? `
+                    <div class="rp-batch-msg-actions">
+                      ${isMonitorForActiveBatch ? `
+                        <button type="button" class="btn btn-sm btn-secondary rp-table-icon-btn" style="padding: 4px 8px; font-size: 11px;" title="Pin / Unpin Directive" onclick="togglePinBatchGroupMessage('${window.escapeHtml(String(m.id)).replace(/'/g, "\\'")}', '${window.escapeHtml(activeBatch).replace(/'/g, "\\'")}')">
+                          <i class="fa-solid fa-thumbtack"></i>
+                        </button>
+                      ` : ''}
+                      <button type="button" class="btn btn-sm btn-danger rp-table-icon-btn" style="padding: 4px 8px; font-size: 11px;" title="Delete Directive" onclick="deleteBatchGroupMessageById('${window.escapeHtml(String(m.id)).replace(/'/g, "\\'")}', '${window.escapeHtml(activeBatch).replace(/'/g, "\\'")}')">
+                        <i class="fa-solid fa-trash"></i>
                       </button>
-                    ` : ''}
-                    <button type="button" class="btn btn-sm btn-danger" style="padding: 2px 6px; font-size: 10px;" title="Delete Directive" onclick="deleteBatchGroupMessageById('${window.escapeHtml(String(m.id)).replace(/'/g, "\\'")}', '${window.escapeHtml(activeBatch).replace(/'/g, "\\'")}')">
-                      <i class="fa-solid fa-trash"></i>
-                    </button>
-                  </div>
-                ` : ''}
+                    </div>
+                  ` : ''}
+                </div>
               </div>
             `;
           }).join('');
@@ -3484,7 +3502,7 @@ export function renderDashboardBatchMonitoringHub() {
         // Render Private Queries to Appointed Batch Monitor
         if (visiblePrivateQueries.length === 0) {
           feedEl.innerHTML = `
-            <div style="text-align: center; padding: 18px; color: var(--text-muted); font-size: 12px; border: 1px dashed rgba(124,58,237,0.35); border-radius: 10px;">
+            <div class="rp-batch-msg-card" style="text-align: center; padding: 18px; color: var(--text-muted); font-size: 12px; border: 1px dashed rgba(124,58,237,0.35); border-radius: 10px;">
               <i class="fa-solid fa-user-shield" style="font-size: 20px; color: #7c3aed; margin-bottom: 6px; display: block;"></i>
               ${isMonitorForActiveBatch
                 ? `No private student queries in <strong>${window.escapeHtml(activeBatch)}</strong> yet.`
@@ -3499,27 +3517,29 @@ export function renderDashboardBatchMonitoringHub() {
             const timeStr = m.timestamp ? new Date(m.timestamp).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : '';
             const statusVal = String(m.status || 'open').toLowerCase();
             const statusBadge = statusVal === 'resolved'
-              ? `<span style="background:#dcfce7; color:#15803d; font-size:9.5px; font-weight:900; padding:1px 7px; border-radius:999px;"><i class="fa-solid fa-circle-check"></i> RESOLVED</span>`
+              ? `<span style="background:#dcfce7; color:#15803d; font-size:9.5px; font-weight:900; padding:2px 7px; border-radius:6px;"><i class="fa-solid fa-circle-check"></i> RESOLVED</span>`
               : (statusVal === 'replied'
-                  ? `<span style="background:#ede9fe; color:#6d28d9; font-size:9.5px; font-weight:900; padding:1px 7px; border-radius:999px;"><i class="fa-solid fa-reply"></i> MONITOR REPLIED</span>`
-                  : `<span style="background:#fef3c7; color:#b45309; font-size:9.5px; font-weight:900; padding:1px 7px; border-radius:999px;"><i class="fa-regular fa-clock"></i> AWAITING MONITOR</span>`);
+                  ? `<span style="background:#ede9fe; color:#6d28d9; font-size:9.5px; font-weight:900; padding:2px 7px; border-radius:6px;"><i class="fa-solid fa-reply"></i> MONITOR REPLIED</span>`
+                  : `<span style="background:#fef3c7; color:#b45309; font-size:9.5px; font-weight:900; padding:2px 7px; border-radius:6px;"><i class="fa-regular fa-clock"></i> AWAITING MONITOR</span>`);
             return `
-              <div style="padding: 10px 12px; border-radius: 10px; background: rgba(124, 58, 237, 0.05); border: 1px solid rgba(124, 58, 237, 0.28); border-left: 4px solid #7c3aed;">
-                <div style="display: flex; justify-content: space-between; align-items: flex-start; gap: 10px;">
-                  <div style="flex: 1; min-width: 0;">
-                    <div style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-bottom: 4px;">
-                      <span style="background:#7c3aed; color:#fff; font-size:9.5px; font-weight:900; padding:1px 7px; border-radius:999px;"><i class="fa-solid fa-lock"></i> PRIVATE QUERY TO MONITOR</span>
+              <div class="rp-batch-msg-card" style="padding: 11px 13px; border-radius: 10px; background: rgba(124, 58, 237, 0.05); border: 1px solid rgba(124, 58, 237, 0.28); border-left: 4px solid #7c3aed;">
+                <div class="rp-batch-msg-row">
+                  <div style="flex: 1 1 200px; min-width: 0;">
+                    <div style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-bottom: 5px;">
+                      <span style="background:#7c3aed; color:#fff; font-size:9.5px; font-weight:900; padding:2px 7px; border-radius:6px;"><i class="fa-solid fa-lock"></i> PRIVATE QUERY</span>
                       ${statusBadge}
                       <strong style="font-size: 12px; color: var(--secondary);">${window.escapeHtml(m.studentUserName || m.authorName || m.authorId)}</strong>
                       <span style="font-size: 10.5px; color: #6d28d9; font-weight: 800;"><i class="fa-solid fa-arrow-right"></i> To: ${window.escapeHtml(m.recipientMonitorName || monitorDisplayName)}</span>
                       <span style="font-size: 10px; color: var(--text-muted); margin-left: auto;">${window.escapeHtml(timeStr)}</span>
                     </div>
-                    <div style="font-size: 12.5px; color: var(--text-main); line-height: 1.45; word-break: break-word;">${window.escapeHtml(m.message || '')}</div>
+                    <div class="rp-batch-msg-body">${window.escapeHtml(m.message || '')}</div>
                   </div>
                   ${canDelete ? `
-                    <button type="button" class="btn btn-sm btn-danger" style="padding: 2px 6px; font-size: 10px; flex-shrink: 0;" title="Delete Query Thread" onclick="deleteBatchGroupMessageById('${window.escapeHtml(String(m.id)).replace(/'/g, "\\'")}', '${window.escapeHtml(activeBatch).replace(/'/g, "\\'")}')">
-                      <i class="fa-solid fa-trash"></i>
-                    </button>
+                    <div class="rp-batch-msg-actions">
+                      <button type="button" class="btn btn-sm btn-danger rp-table-icon-btn" style="padding: 4px 8px; font-size: 11px;" title="Delete Query Thread" onclick="deleteBatchGroupMessageById('${window.escapeHtml(String(m.id)).replace(/'/g, "\\'")}', '${window.escapeHtml(activeBatch).replace(/'/g, "\\'")}')">
+                        <i class="fa-solid fa-trash"></i>
+                      </button>
+                    </div>
                   ` : ''}
                 </div>
                 ${renderPrivateQueryRepliesHtml(m, activeBatch, canReply)}
@@ -3968,8 +3988,35 @@ export function postAdminBatchDiscussionMessage() {
         tagValue === 'homework' ? 'homework' : 'info',
         'dashboard'
       );
-      logPortalAction('ADMIN_BATCH_DISCUSSION_POST', `Posted [${tagValue.toUpperCase()}] to "${selectedBatch}": ${text.slice(0, 90)}`);
-      showToast(`✅ Official Instructor Directive published to ${selectedBatch === 'ALL_BATCHES' ? 'all batches' : selectedBatch}!`);
+
+      const notifySel = document.getElementById('admin-batch-discussion-notify-channel');
+      const notifyChannel = notifySel ? String(notifySel.value || 'none').toLowerCase() : 'none';
+      if (['email', 'telegram', 'both'].includes(notifyChannel)) {
+        const metaParts = [
+          targetWpm ? `Speed Target: ${targetWpm}` : '',
+          targetAcc ? `Min Accuracy: ${targetAcc}` : '',
+          targetDeadline ? `Deadline: ${targetDeadline}` : ''
+        ].filter(Boolean);
+        const alertTitle = `Batch ${tagValue === 'target' ? 'Study Target' : 'Directive'} (${selectedBatch === 'ALL_BATCHES' ? 'All Batches' : selectedBatch})`;
+        const alertMsg = `📢 <b>${escapeHtml(alertTitle)}</b>\n`
+          + `👤 <b>By:</b> ${escapeHtml(uName)} (${escapeHtml(roleStr)})\n`
+          + (metaParts.length ? `🎯 ${escapeHtml(metaParts.join(' • '))}\n` : '')
+          + `\n${escapeHtml(text)}`;
+        apiCall('sendTelegramBatchWebhookAlert', {
+          targetBatch: selectedBatch === 'ALL_BATCHES' ? 'ALL' : selectedBatch,
+          deliveryChannel: notifyChannel,
+          title: alertTitle,
+          text: alertMsg,
+          actorId: uid,
+          actorName: uName
+        }, true).catch(() => null);
+      }
+
+      logPortalAction('ADMIN_BATCH_DISCUSSION_POST', `Posted [${tagValue.toUpperCase()}] to "${selectedBatch}" (Channel: ${notifyChannel}): ${text.slice(0, 90)}`);
+      const chSuffix = notifyChannel === 'both'
+        ? ' + Email & Telegram'
+        : (notifyChannel === 'email' ? ' + Email' : (notifyChannel === 'telegram' ? ' + Telegram' : ''));
+      showToast(`✅ Official Instructor Directive Published To ${selectedBatch === 'ALL_BATCHES' ? 'All Batches' : selectedBatch}${chSuffix}!`);
     }
 
 export function renderAdminBatchDiscussionBoard(showSyncToast = false) {
@@ -4051,10 +4098,10 @@ export function renderAdminBatchDiscussionBoard(showSyncToast = false) {
           const safeId = escJsAttrPost(m.id || '');
           const safeBatch = escJsAttrPost(m.batchName || selectedBatch);
           return `
-            <div style="padding: 10px 14px; border-radius: 10px; background: ${isPriv ? 'rgba(124,58,237,0.06)' : (m.pinned ? 'rgba(245, 158, 11, 0.10)' : 'var(--background)')}; border: 1px solid ${isPriv ? 'rgba(124,58,237,0.32)' : (m.pinned ? 'rgba(245, 158, 11, 0.45)' : 'var(--border)')}; border-left: 4px solid ${isPriv ? '#7c3aed' : (m.pinned ? '#f59e0b' : '#0d9488')};">
-              <div style="display: flex; justify-content: space-between; align-items: flex-start; gap: 10px;">
-                <div style="flex: 1; min-width: 0;">
-                  <div style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-bottom: 4px;">
+            <div class="rp-batch-msg-card" style="padding: 11px 14px; border-radius: 10px; background: ${isPriv ? 'rgba(124,58,237,0.06)' : (m.pinned ? 'rgba(245, 158, 11, 0.10)' : 'var(--background)')}; border: 1px solid ${isPriv ? 'rgba(124,58,237,0.32)' : (m.pinned ? 'rgba(245, 158, 11, 0.45)' : 'var(--border)')}; border-left: 4px solid ${isPriv ? '#7c3aed' : (m.pinned ? '#f59e0b' : '#0d9488')};">
+              <div class="rp-batch-msg-row">
+                <div style="flex: 1 1 200px; min-width: 0;">
+                  <div style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-bottom: 5px;">
                     ${m.pinned && !isPriv ? `<span style="background:#d97706; color:#fff; font-size:9.5px; font-weight:900; padding:2px 7px; border-radius:6px;"><i class="fa-solid fa-thumbtack"></i> PINNED</span>` : ''}
                     <span style="font-size: 10px; font-weight: 900; padding: 2px 8px; border-radius: 6px; background: ${badge.bg}; color: ${badge.color};">${badge.label}</span>
                     <span style="font-size: 10.5px; font-weight: 800; padding: 2px 8px; border-radius: 6px; background: var(--surface); border: 1px solid var(--border); color: var(--secondary);"><i class="fa-solid fa-users-rectangle" style="color:#0d9488;"></i> ${escapeHtml(m.batchName || 'RP-Trail')}</span>
@@ -4063,16 +4110,16 @@ export function renderAdminBatchDiscussionBoard(showSyncToast = false) {
                     ${isPriv ? `<span style="font-size: 10.5px; font-weight: 800; color: #6d28d9;"><i class="fa-solid fa-arrow-right"></i> To Monitor: ${escapeHtml(m.recipientMonitorName || 'Batch Monitor')}</span>` : ''}
                     <span class="tabular-nums" style="font-size: 10.5px; color: var(--text-muted); margin-left: auto;">${escapeHtml(timeStr)}</span>
                   </div>
-                  <div style="font-size: 12.5px; color: var(--text); line-height: 1.5; word-break: break-word;">${escapeHtml(String(m.message || ''))}</div>
+                  <div class="rp-batch-msg-body">${escapeHtml(String(m.message || ''))}</div>
                   ${formatBatchDiscussionTargetPillsHtml(m)}
                 </div>
-                <div style="display: flex; gap: 5px; flex-shrink: 0;">
+                <div class="rp-batch-msg-actions">
                   ${!isPriv ? `
-                    <button type="button" class="btn btn-sm btn-secondary" style="padding: 3px 7px; font-size: 10.5px;" title="Pin / Unpin Directive" onclick="togglePinBatchGroupMessage('${safeId}', '${safeBatch}')">
+                    <button type="button" class="btn btn-sm btn-secondary rp-table-icon-btn" style="padding: 4px 8px; font-size: 11px;" title="Pin / Unpin Directive" onclick="togglePinBatchGroupMessage('${safeId}', '${safeBatch}')">
                       <i class="fa-solid fa-thumbtack" style="${m.pinned ? 'color:#d97706;' : ''}"></i>
                     </button>
                   ` : ''}
-                  <button type="button" class="btn btn-sm btn-danger" style="padding: 3px 7px; font-size: 10.5px;" title="Delete Item" onclick="deleteBatchGroupMessageById('${safeId}', '${safeBatch}')">
+                  <button type="button" class="btn btn-sm btn-danger rp-table-icon-btn" style="padding: 4px 8px; font-size: 11px;" title="Delete Item" onclick="deleteBatchGroupMessageById('${safeId}', '${safeBatch}')">
                     <i class="fa-solid fa-trash"></i>
                   </button>
                 </div>
@@ -4889,7 +4936,8 @@ export async function createManualBatchZeroInvoice(userId, batchName, userName =
           paymentMode: paymentMode,
           remarks: remarks,
           status: 'Approved',
-          autoApprove: true
+          autoApprove: true,
+          isAdminDirectAllocation: true
         };
         const subRes = await apiCall('submitStudentFeePayment', basePayload, true);
         const serverReceiptNo = (subRes && (subRes.receiptNo || subRes.ReceiptNo)) ? String(subRes.receiptNo || subRes.ReceiptNo) : receiptNo;
@@ -5178,7 +5226,6 @@ export function renderAdminUsers() {
                 ${hasAllAccess ? `<span style="background:rgba(16,185,129,0.15); color:#047857; padding:1px 6px; border-radius:4px; font-size:10px; font-weight:800;">★ All-Access</span>` : ''}
                 ${feeStatusLabel ? `<span style="background:rgba(79,70,229,0.1); color:#4f46e5; padding:1px 6px; border-radius:4px; font-size:10px; font-weight:700;">${safeEscape(feeStatusLabel)}</span>` : ''}
               </div>
-              <div style="font-size:10.5px; color:#0284c7; font-weight:600; margin-top:2px;">Tabs: ${safeEscape(uStudentPerms || 'ALL')}</div>
               <div style="font-size:10.5px; color:${isAutoFreeTier ? '#d97706' : '#059669'}; font-weight:700; margin-top:2px; display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
                 <span><i class="fa-solid fa-calendar-check"></i> <strong id="user-validity-badge-${safeEscape(uId)}">${safeEscape(safeGetValidity(u))}</strong></span>
                 <button type="button" class="btn btn-sm btn-secondary" style="padding:1px 6px; font-size:9.5px; font-weight:700;" onclick="promptAdminQuickExtendUserValidity('${safeUidAttr}', '${safeNameAttr}')">Edit Validity</button>
@@ -5254,7 +5301,7 @@ export function renderAdminUsers() {
                     <div style="display:flex; gap:5px; flex-wrap:nowrap; align-items:center; white-space:nowrap;">
                       ${canEditTarget ? `
                         <button type="button" class="btn btn-secondary btn-sm" style="white-space:nowrap; flex-shrink:0;" onclick="openAdminEditUserModal('${safeUidAttr}', false)" title="Edit Name, Email, Mobile, Parent Details & Password"><i class="fa-solid fa-user-pen"></i> Edit</button>
-                        <button type="button" class="btn btn-primary btn-sm" style="white-space:nowrap; flex-shrink:0;" onclick="openSuperadminPermissionsModal('${safeUidAttr}', '${safeNameAttr}', '${uRole}', '${uStatus}', '${safePermsAttr}', '${safeStudentPermsAttr}')" title="Configure Portal Tabs, Admin Subtabs & Material Upload Scope"><i class="fa-solid fa-key"></i> Tabs</button>
+                        ${isSuperAdmin ? `<button type="button" class="btn btn-primary btn-sm" style="white-space:nowrap; flex-shrink:0;" onclick="openSuperadminPermissionsModal('${safeUidAttr}', '${safeNameAttr}', '${uRole}', '${uStatus}', '${safePermsAttr}', '${safeStudentPermsAttr}')" title="Superadmin Only: Configure Portal Tabs, Admin Subtabs & Material Upload Scope"><i class="fa-solid fa-key"></i> Tabs</button>` : ''}
                       ` : ''}
                       ${canBlockOrLock ? (uStatus === 'blocked'
                         ? `<button type="button" class="btn btn-success btn-sm" style="white-space:nowrap; flex-shrink:0;" onclick="updateUserRole('${safeUidAttr}', '${uRole}', 'active', '${safePermsAttr}', '${safeStudentPermsAttr}')" title="Restore student account login access"><i class="fa-solid fa-unlock"></i> Unblock</button>`
@@ -6252,7 +6299,7 @@ export function openSuperadminPermissionsModal(userId, userName, role, status, p
       const parsedPerms = parseAdminPermissionConfig(mergedRawPerms);
 
       // 2. Populate all 14 Admin Panel Subtabs
-      const allAdminTabs = ['batch-discussion', 'content', 'livetests', 'users', 'fees', 'attendance-matrix', 'outline-replies', 'logs', 'subtabs', 'evaluation', 'banner', 'leaderboard', 'feedback-admin', 'enterprise-ops'];
+      const allAdminTabs = ['batch-discussion', 'content', 'livetests', 'books', 'users', 'fees', 'attendance-matrix', 'outline-replies', 'logs', 'subtabs', 'evaluation', 'banner', 'leaderboard', 'feedback-admin', 'enterprise-ops'];
       const adminList = parsedPerms.subtabs === 'ALL' ? allAdminTabs : parsedPerms.subtabs;
 
       const isAdminRole = roleLower === 'admin' || roleLower === 'superadmin';
@@ -7591,12 +7638,21 @@ export async function handleAdminMaterialUpload() {
           saveFastPortalCache();
           if (typeof renderAdminMaterialsTable === 'function') renderAdminMaterialsTable();
           if (typeof populateLiveTestMaterialOptions === 'function') populateLiveTestMaterialOptions();
-          if (typeof renderMaterialsList === 'function') {
-            ['pdf', 'audio', 'typingtest', 'cbttest'].forEach(t => { try { renderMaterialsList(t); } catch (e) {} });
-          }
-          if (typeof renderPitmanList === 'function') { try { renderPitmanList(); } catch (e) {} }
-          if (typeof renderWords === 'function') { try { renderWords(); } catch (e) {} }
-          if (typeof renderVideoCourseList === 'function') { try { renderVideoCourseList(); } catch (e) {} }
+          // Render the uploaded material type immediately; defer other inactive tabs to keep upload snappy
+          const runTypeRender = (tKey) => {
+            try {
+              if (tKey === 'pitman' && typeof renderPitmanList === 'function') renderPitmanList();
+              else if ((tKey === 'word' || tKey === 'words') && typeof renderWords === 'function') renderWords();
+              else if ((tKey === 'video' || tKey === 'videos' || tKey === 'videocourse') && typeof renderVideoCourseList === 'function') renderVideoCourseList();
+              else if (typeof renderMaterialsList === 'function' && ['pdf', 'audio', 'typingtest', 'cbttest'].includes(tKey)) renderMaterialsList(tKey);
+            } catch (e) {}
+          };
+          runTypeRender(normalizedType);
+          setTimeout(() => {
+            ['pdf', 'audio', 'typingtest', 'cbttest', 'pitman', 'word', 'video'].forEach((tKey) => {
+              if (tKey !== normalizedType) runTypeRender(tKey);
+            });
+          }, 120);
 
           if (typeof pushPortalNotification === 'function') {
             const tabRouteMap = {
@@ -11869,4 +11925,15 @@ export async function saveAdminSystemAutomationSelect(task) {
   }
 }
 
-
+export function toggleInstructorBannerExpand(btnEl) {
+  const banner = btnEl?.closest('.rp-instructor-banner');
+  const msgEl = banner ? banner.querySelector('.rp-instructor-banner-msg') : document.getElementById('rp-instructor-banner-msg-text');
+  if (!msgEl) return;
+  const isNowExpanded = !msgEl.classList.toggle('is-clamped');
+  if (btnEl) {
+    btnEl.innerHTML = isNowExpanded
+      ? 'Show Less <i class="fa-solid fa-chevron-up"></i>'
+      : 'Read More <i class="fa-solid fa-chevron-down"></i>';
+  }
+}
+window.toggleInstructorBannerExpand = toggleInstructorBannerExpand;

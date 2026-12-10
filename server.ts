@@ -25,6 +25,22 @@ function resolveGasEndpoint(): string {
   return DEFAULT_GAS_ENDPOINT;
 }
 
+function validateServerStartupConfig(): void {
+  if (!Number.isFinite(PORT) || PORT <= 0 || PORT > 65535) {
+    throw new Error(`Invalid PORT configuration: ${String(process.env.PORT || '')}`);
+  }
+  const gasUrl = resolveGasEndpoint();
+  try {
+    const parsed = new URL(gasUrl);
+    if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
+      throw new Error('Unsupported protocol');
+    }
+  } catch {
+    console.warn('[Startup Warning] Invalid APPS_SCRIPT_URL configured; falling back to default endpoint.');
+  }
+}
+validateServerStartupConfig();
+
 function getRequestHost(req: Request): string {
   const fwd = String(req.headers['x-forwarded-host'] || '').split(',')[0].trim();
   const host = fwd || String(req.headers.host || '').trim();

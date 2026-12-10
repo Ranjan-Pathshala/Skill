@@ -1990,10 +1990,10 @@ export function populateWordsCategoryDropdown() {
     select.value = portalState.selectedCategoryFilter || 'ALL';
   }
 
-export function renderWords(debounced = false) {
+export function renderWords(debounced = false, preserveWindow = false) {
     if (debounced) {
       clearTimeout(_rpWordsRenderDebounceTimer);
-      _rpWordsRenderDebounceTimer = setTimeout(() => renderWords(false), 110);
+      _rpWordsRenderDebounceTimer = setTimeout(() => renderWords(false, preserveWindow), 110);
       return;
     }
     const grid = document.getElementById('words-grid');
@@ -2010,6 +2010,13 @@ export function renderWords(debounced = false) {
     const catFilter = portalState.selectedCategoryFilter && portalState.selectedCategoryFilter !== 'ALL'
       ? portalState.selectedCategoryFilter.toLowerCase()
       : '';
+
+    const filterSig = `${alpha}|${catFilter}|${search}`;
+    if (!preserveWindow || window._rpWordsLastFilterSig !== filterSig) {
+      window._rpWordsWindowStartIndex = 0;
+      window._rpWordsHighlightSerial = null;
+      window._rpWordsLastFilterSig = filterSig;
+    }
 
     if (alpha !== 'ALL' || catFilter || search) {
       const filtered = [];
@@ -2032,13 +2039,61 @@ export function renderWords(debounced = false) {
       words = filtered;
     }
 
+    // Always place UNLOCKED (accessible) words first on top, followed by locked words below
+    const unlockedEntries = [];
+    const lockedEntries = [];
+    for (let i = 0; i < words.length; i++) {
+      const wItem = words[i];
+      const aLevel = (wItem.AccessLevel || 'public').toLowerCase();
+      const perms = checkMaterialAccessPermissions(aLevel, wItem);
+      const entry = { item: wItem, accessLevel: aLevel, perms };
+      if (perms.canView) unlockedEntries.push(entry);
+      else lockedEntries.push(entry);
+    }
+    const orderedEntries = [...unlockedEntries, ...lockedEntries];
+    const totalWordsCount = orderedEntries.length;
+    const unlockedCount = unlockedEntries.length;
+    window._rpWordsFilteredTotalCount = totalWordsCount;
+
+    // Update Jump-to-Word toolbar stats & dynamic quick jump range chips
+    const summaryBadge = document.getElementById('words-count-summary-badge');
+    if (summaryBadge) {
+      summaryBadge.textContent = `${totalWordsCount.toLocaleString()} Word${totalWordsCount === 1 ? '' : 's'} (${unlockedCount.toLocaleString()} Unlocked)`;
+    }
+    const jumpInput = document.getElementById('words-jump-input');
+    if (jumpInput) {
+      jumpInput.max = String(Math.max(1, totalWordsCount));
+      jumpInput.placeholder = totalWordsCount > 0 ? `1 – ${totalWordsCount}` : '1';
+    }
+    const quickChipsHost = document.getElementById('words-quick-jump-chips');
+    if (quickChipsHost) {
+      if (totalWordsCount <= 25) {
+        quickChipsHost.innerHTML = '';
+      } else {
+        const candidates = [1];
+        const stepCandidates = totalWordsCount >= 1000
+          ? [100, 250, 500, 1000, 1500, 2000, 3000, 5000]
+          : (totalWordsCount >= 250 ? [50, 100, 200, 300, 500, 750] : [25, 50, 100, 150, 200]);
+        stepCandidates.forEach((n) => {
+          if (n > 1 && n < totalWordsCount && candidates.length < 6) candidates.push(n);
+        });
+        if (!candidates.includes(totalWordsCount)) candidates.push(totalWordsCount);
+        const curWinStart = (window._rpWordsWindowStartIndex || 0) + 1;
+        quickChipsHost.innerHTML = candidates.map((n) => {
+          const isCur = Math.abs(curWinStart - n) <= 2;
+          return `<button type="button" class="btn btn-sm ${isCur ? 'btn-primary' : 'btn-secondary'}" style="min-height:26px; padding:2px 8px; font-size:11px; font-weight:800;" onclick="window.jumpToWordNumber(${n})">#${n}</button>`;
+        }).join('');
+      }
+    }
+
     const isVidUrl = (u) => /\.(mp4|webm|mkv|mov|avi|m3u8)(\?.*)?$/i.test(u) || /youtube\.com|youtu\.be|vimeo\.com/i.test(u);
     const isImgCandidate = (u) => Boolean(u && u !== '-' && (/^https?:\/\/|^data:image\/|^\/|^\./i.test(u)) && !isVidUrl(u));
 
     if (typeof window !== 'undefined') {
-      window.__rpWordsViewerCandidates = words.map((wItem, idx) => {
+      window.__rpWordsViewerCandidates = orderedEntries.map((entry, idx) => {
+        const wItem = entry.item;
         const dTitle = wItem.Title || wItem.Word || '-';
-        const aLevel = (wItem.AccessLevel || 'public').toLowerCase();
+        const aLevel = entry.accessLevel;
         const rawThumb = String(wItem.ThumbnailUrl || '').trim();
         const rawLogo = String(wItem.LogoUrl || '').trim();
         const rawContent = String(wItem.ContentOrUrl || '').trim();
@@ -2058,16 +2113,42 @@ export function renderWords(debounced = false) {
       });
     }
 
+    // Windowed start index so jumping to Word #500 or #2000 renders instantly without building 2000 preceding cards
+    const startIndex = Math.max(0, Math.min(Math.max(0, totalWordsCount - 1), Number(window._rpWordsWindowStartIndex || 0)));
+    window._rpWordsWindowStartIndex = startIndex;
+    const winBanner = document.getElementById('words-window-nav-banner');
+    const winLabel = document.getElementById('words-window-nav-label');
+    if (winBanner) {
+      if (startIndex > 0 && totalWordsCount > 0) {
+        winBanner.style.display = 'flex';
+        if (winLabel) {
+          winLabel.innerHTML = `<i class="fa-solid fa-location-dot" style="color:var(--primary);"></i> Jumped to <strong>Word #${startIndex + 1}</strong> of ${totalWordsCount.toLocaleString()} (Unlocked words shown first)`;
+        }
+      } else {
+        winBanner.style.display = 'none';
+      }
+    }
+
+    const visibleEntries = startIndex > 0 ? orderedEntries.slice(startIndex) : orderedEntries;
+    const highlightSerial = Number(window._rpWordsHighlightSerial || 0);
+
     // Stream cards progressively in lightweight chunks (16 initially, bottom-loaded via IntersectionObserver)
-    streamRenderCardsToContainer(grid, words, (w, index) => {
+    streamRenderCardsToContainer(grid, visibleEntries, (entry, relIndex) => {
+      const w = entry.item;
+      const index = startIndex + relIndex;
+      const serialNo = index + 1;
       const card = document.createElement('div');
       card.className = 'card';
+      card.dataset.wordSerial = String(serialNo);
       card.style.position = 'relative';
+      if (highlightSerial === serialNo) {
+        card.classList.add('rp-word-jump-highlight');
+      }
 
       const displayTitle = w.Title || w.Word || '-';
       const safeTitle = displayTitle.replace(/'/g, "\\'").replace(/"/g, '&quot;');
-      const accessLevel = (w.AccessLevel || 'public').toLowerCase();
-      const perms = checkMaterialAccessPermissions(accessLevel, w);
+      const accessLevel = entry.accessLevel;
+      const perms = entry.perms;
       const canView = perms.canView;
       const canDownload = perms.canDownload;
 
@@ -2090,12 +2171,12 @@ export function renderWords(debounced = false) {
         const safeWordBatch = String(perms.targetBatch || '').replace(/\\/g, '\\\\').replace(/'/g, "\\'");
         thumbHtml = `
           <div class="rp-thumb-frame" style="background: #fff !important;">
-            <img src="${thumbUrl}" loading="lazy" decoding="async" referrerpolicy="no-referrer" class="card-thumb" style="cursor: pointer;" onerror="window.rpHandleImageError && window.rpHandleImageError(this)" onclick="openEmbeddedImageModal('${safeFullUrlForJs}', 'Sl. No. ${index + 1} - ${safeTitle}', '${accessLevel}', '${safeWordBatch}', { playlistSource: 'words', candidateIndex: ${index} })">
+            <img src="${thumbUrl}" loading="lazy" decoding="async" referrerpolicy="no-referrer" class="card-thumb" style="cursor: pointer;" onerror="window.rpHandleImageError && window.rpHandleImageError(this)" onclick="openEmbeddedImageModal('${safeFullUrlForJs}', 'Sl. No. ${serialNo} - ${safeTitle}', '${accessLevel}', '${safeWordBatch}', { playlistSource: 'words', candidateIndex: ${index} })">
           </div>
         `;
         actionBtnHtml = `
           <div style="display:flex; gap:5px; margin-top:6px; position:relative; z-index:1;">
-            <button type="button" class="btn btn-primary btn-sm" style="flex: 1; font-size: 11px; padding: 5px 8px;" onclick="openEmbeddedImageModal('${safeFullUrlForJs}', 'Sl. No. ${index + 1} - ${safeTitle}', '${accessLevel}', '${safeWordBatch}', { playlistSource: 'words', candidateIndex: ${index} })">
+            <button type="button" class="btn btn-primary btn-sm" style="flex: 1; font-size: 11px; padding: 5px 8px;" onclick="openEmbeddedImageModal('${safeFullUrlForJs}', 'Sl. No. ${serialNo} - ${safeTitle}', '${accessLevel}', '${safeWordBatch}', { playlistSource: 'words', candidateIndex: ${index} })">
               <i class="fa-solid fa-magnifying-glass-plus"></i> Inspect
             </button>
             ${canDownload ? `<button type="button" class="btn btn-secondary btn-sm" style="font-size: 11px; padding: 5px 8px;" title="Download Outline Image" onclick="downloadItem('${safeFullUrlForJs}', '${safeTitle}', '${accessLevel}', '${safeWordBatch}', 'image')"><i class="fa-solid fa-download"></i></button>` : ''}
@@ -2121,14 +2202,64 @@ export function renderWords(debounced = false) {
 
       card.innerHTML = `
         ${thumbHtml}
-        <div style="font-size: 10px; font-weight: 800; color: var(--primary); margin-bottom: 1px; position: relative; z-index: 1;">Sl. No. ${index + 1}</div>
+        <div style="display:flex; justify-content:space-between; align-items:center; gap:4px; margin-bottom:2px; position:relative; z-index:1;">
+          <span class="mono-num" style="font-size: 10px; font-weight: 800; color: var(--primary);">Sl. No. ${serialNo}</span>
+          ${canView ? `<span style="font-size: 9.5px; font-weight: 800; color: #059669;"><i class="fa-solid fa-lock-open"></i> Unlocked</span>` : `<span style="font-size: 9.5px; font-weight: 800; color: #dc2626;"><i class="fa-solid fa-lock"></i> Locked</span>`}
+        </div>
         <strong style="font-size: 13px; margin-bottom: 2px; line-height: 1.3; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; position: relative; z-index: 1; color: var(--secondary);">${safeTitle}</strong>
         <span class="subtab-badge" style="position:relative; z-index:1; font-size: 10px; padding: 2px 7px;">📁 ${w.Category || 'General'}</span>
         ${actionBtnHtml}
       `;
       return card;
     });
+
+    if (highlightSerial > 0) {
+      requestAnimationFrame(() => {
+        const targetCard = grid.querySelector(`[data-word-serial="${highlightSerial}"]`);
+        if (targetCard && typeof targetCard.scrollIntoView === 'function') {
+          targetCard.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        }
+      });
+    }
   }
+
+window.jumpToWordNumber = function(rawNum) {
+    const total = Number(window._rpWordsFilteredTotalCount || 0);
+    if (total <= 0) {
+      showToast('No words available in the current filter.');
+      return;
+    }
+    const parsed = parseInt(String(rawNum || '').trim(), 10);
+    if (!Number.isFinite(parsed) || parsed < 1) {
+      showToast(`Enter a valid word number between 1 and ${total}.`);
+      return;
+    }
+    const clamped = Math.max(1, Math.min(total, parsed));
+    const inp = document.getElementById('words-jump-input');
+    if (inp) inp.value = String(clamped);
+    window._rpWordsWindowStartIndex = clamped - 1;
+    window._rpWordsHighlightSerial = clamped;
+    const grid = document.getElementById('words-grid');
+    if (grid) {
+      delete grid.dataset.renderedSig;
+      delete grid.dataset.renderedCount;
+    }
+    renderWords(false, true);
+    showToast(`Jumped directly to Word #${clamped} of ${total.toLocaleString()}.`);
+  };
+
+window.resetWordsWindowStart = function() {
+    window._rpWordsWindowStartIndex = 0;
+    window._rpWordsHighlightSerial = null;
+    const inp = document.getElementById('words-jump-input');
+    if (inp) inp.value = '';
+    const grid = document.getElementById('words-grid');
+    if (grid) {
+      delete grid.dataset.renderedSig;
+      delete grid.dataset.renderedCount;
+    }
+    renderWords(false, true);
+  };
 
 export function checkMaterialAccessPermissions(accessLevelRaw, itemOrTargetBatch = null) {
     // Strictly evaluate base role ONLY — Batch Monitors receive ZERO extra material view/download rights
@@ -2195,8 +2326,21 @@ export function checkMaterialAccessPermissions(accessLevelRaw, itemOrTargetBatch
       return { canView: true, canDownload: true, requiredRoleLabel: 'Superadmin Full Access', targetBatch: batchTag };
     }
 
-    // 1B. SPECIAL COURSE / MODULE PERMISSION CHECK (for Students & Members allowed 2+ specific courses)
-    if (isLoggedIn && role !== 'admin' && materialTypeRaw && !isMaterialModuleAllowedForUser(portalState.currentUser, materialTypeRaw)) {
+    // 1B. SPECIAL COURSE / MODULE PERMISSION CHECK (for Students & Members allowed specific courses)
+    // Free / RP-Trail / ALL public-or-user materials remain accessible for 1 attempt in other tabs
+    // until the student enrolls in a batch covering that module (reattempts remain blocked by evaluateTestReattemptPermission).
+    const isOpenFreeTrailInOtherModule = Boolean(
+      isLoggedIn &&
+      (access === 'public' || access === 'user' || access === 'user_viewable') &&
+      (!isBatchRestricted || isFreeTrailMat)
+    );
+    if (
+      isLoggedIn &&
+      role !== 'admin' &&
+      materialTypeRaw &&
+      !isMaterialModuleAllowedForUser(portalState.currentUser, materialTypeRaw) &&
+      !isOpenFreeTrailInOtherModule
+    ) {
       return {
         canView: false,
         canDownload: false,
@@ -4194,6 +4338,16 @@ export async function submitStenoTest(event) {
   window.activeScheduledLiveTestEndTime = null;
   window.activeScheduledLiveTestObj = null;
 
+  if (activeLiveTestObj && activeLiveTestObj._isCombinedStage && typeof window.advanceCombinedLiveTestStage === 'function') {
+    const hasNextStage = window.advanceCombinedLiveTestStage({
+      stageTitle: payload.examName,
+      testType: payload.testType,
+      accuracy: payload.accuracyPercentage,
+      netSpeed: payload.netSpeed
+    });
+    if (hasNextStage) return;
+  }
+
   const originTab = window.lastOriginTabBeforeTest || window.currentActiveViewName || portalState.activeTab || 'dashboard';
   navigateTo(originTab, false, true);
   renderTestHistoryTable();
@@ -5782,126 +5936,115 @@ export function openTestComparison(indexOrItem, _isAsyncHydrated = false) {
             </div>
           </div>
 
-          <div class="rp-sc-action-strip" style="position: relative; z-index: 1; margin-top: 16px;">
-            <button type="button" class="btn btn-sm" style="background: linear-gradient(135deg, #10b981, #059669); color: #fff; border: none; font-weight: 800; padding: 8px 16px; border-radius: 999px; box-shadow: 0 6px 14px rgba(5,150,105,0.32);" onclick="downloadOfficialEvaluatedAnswerSheetPdf()">
+          <div class="rp-sc-action-strip" style="position: relative; z-index: 1; margin-top: 14px; display: flex; flex-wrap: wrap; gap: 8px; align-items: center;">
+            <button type="button" class="btn btn-sm" style="background: #10b981; color: #fff; border: none; font-weight: 800; padding: 8px 14px; border-radius: 8px;" onclick="downloadOfficialEvaluatedAnswerSheetPdf()">
               <i class="fa-solid fa-file-pdf"></i> Download Official PDF
             </button>
-            <button type="button" class="btn btn-sm" style="background: linear-gradient(135deg, #0ea5e9, #2563eb); color: #fff; border: none; font-weight: 800; padding: 8px 16px; border-radius: 999px; box-shadow: 0 6px 14px rgba(37,99,235,0.32);" onclick="dispatchActiveScorecardPdf('email')">
+            <button type="button" class="btn btn-sm" style="background: #2563eb; color: #fff; border: none; font-weight: 800; padding: 8px 14px; border-radius: 8px;" onclick="dispatchActiveScorecardPdf('email')">
               <i class="fa-solid fa-envelope"></i> Email PDF Scorecard
             </button>
-            <button type="button" class="btn btn-sm" style="background: linear-gradient(135deg, #7c3aed, #4f46e5); color: #fff; border: none; font-weight: 800; padding: 8px 16px; border-radius: 999px; box-shadow: 0 6px 14px rgba(79,70,229,0.32);" onclick="scrollToShorthandAnnotationStudio()">
-              <i class="fa-solid fa-pen-nib"></i> Steno Pad &amp; Annotation
+            <button type="button" class="btn btn-sm" style="background: rgba(255,255,255,0.14); color: #fff; border: 1px solid rgba(255,255,255,0.28); font-weight: 700; padding: 8px 13px; border-radius: 8px;" onclick="document.getElementById('comparison-error-legend-bar')?.scrollIntoView({behavior:'smooth', block:'start'})">
+              <i class="fa-solid fa-file-lines"></i> Jump to Passage Diff
             </button>
-            <label class="rp-sc-speed-toggle-pill" for="modal-toggle-time-used" title="Switch speed calculation between Actual User Time and Admin Allotted Duration">
+            <button type="button" class="btn btn-sm" style="background: rgba(255,255,255,0.14); color: #fff; border: 1px solid rgba(255,255,255,0.28); font-weight: 700; padding: 8px 13px; border-radius: 8px;" onclick="scrollToShorthandAnnotationStudio()">
+              <i class="fa-solid fa-pen-nib"></i> Steno Pad
+            </button>
+            <label class="rp-sc-speed-toggle-pill" for="modal-toggle-time-used" title="Switch speed calculation between Actual User Time and Admin Allotted Duration" style="border-radius: 8px;">
               <input type="checkbox" id="modal-toggle-time-used" onchange="toggleModalSpeedView()">
-              <span>Use Allotted Admin Time for Speed</span>
+              <span>Use Allotted Admin Time</span>
             </label>
           </div>
         </div>
 
-        <div style="background: var(--surface); border: 1px solid var(--border); padding: 18px 20px; border-radius: var(--radius); box-shadow: 0 6px 18px var(--shadow);">
-          <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; flex-wrap: wrap; gap: 10px;">
-            <h4 style="color: var(--secondary); display: flex; align-items: center; gap: 8px; margin: 0;">
-              <i class="fa-solid fa-chart-pie" style="color: var(--primary);"></i> Timing, Penalty &amp; Rule Telemetry
+        <!-- Timing, Volume & Rule Summary Band -->
+        <div class="rp-sc-summary-panel" style="background: var(--surface); border: 1px solid var(--border); padding: 16px 18px; border-radius: 12px; display: flex; flex-direction: column; gap: 12px;">
+          <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; border-bottom: 1px solid var(--border); padding-bottom: 10px;">
+            <h4 style="color: var(--secondary); display: flex; align-items: center; gap: 8px; margin: 0; font-size: 14px; font-weight: 800;">
+              <i class="fa-solid fa-gauge-high" style="color: var(--primary);"></i> Speed, Timing &amp; Volume Summary
             </h4>
+            <span class="mono-num" style="font-size: 11.5px; font-weight: 700; color: var(--text-muted);">
+              ${is5StrokeRule ? '5 Strokes = 1 Word' : '1 Space = 1 Word'} · Error Relaxed: ${errorRelaxed} (x${penaltyWord})
+            </span>
           </div>
-          <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(205px, 1fr)); gap: 10px; font-size: 12.5px;" id="modal-summary-metrics-grid">
-            <div style="background: var(--background); border: 1px solid var(--border); padding: 10px 12px; border-radius: 8px;" id="comp-metric-duration"><strong>Allotted Duration:</strong> ${timeDuration}</div>
-            <div style="background: var(--background); border: 1px solid var(--border); padding: 10px 12px; border-radius: 8px;" id="comp-metric-timetaken"><strong>Actual Time Taken:</strong> ${timeTaken}</div>
-            <div style="background: var(--background); border: 1px solid var(--border); padding: 10px 12px; border-radius: 8px;"><strong>Backspace Rule:</strong> ${rules.backspaceMode === 'until_space' ? 'Until Spacebar' : (rules.backspaceMode || 'On').toUpperCase()}${rules.backspaceMode === 'limited' ? ' (Max ' + (rules.backspaceLimit || 15) + ')' : ''}</div>
-            <div style="background: var(--background); border: 1px solid var(--border); padding: 10px 12px; border-radius: 8px;"><strong>Error Relaxed / Penalty:</strong> ${errorRelaxed} (x${penaltyWord})</div>
-            <div style="background: var(--background); border: 1px solid var(--border); padding: 10px 12px; border-radius: 8px;" id="comp-metric-gross"><strong>Gross Speed (User Time):</strong> ${grossUserTime} WPM</div>
-            <div style="background: var(--background); border: 1px solid var(--border); padding: 10px 12px; border-radius: 8px;" id="comp-metric-net"><strong>Net Speed (User Time):</strong> ${netUserTime} WPM</div>
+          <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(175px, 1fr)); gap: 10px; font-size: 12.5px;" id="modal-summary-metrics-grid">
+            <div class="rp-sc-stat-cell" id="comp-metric-duration"><span class="rp-sc-stat-k">Allotted Duration</span><strong class="mono-num rp-sc-stat-v">${timeDuration}</strong></div>
+            <div class="rp-sc-stat-cell" id="comp-metric-timetaken"><span class="rp-sc-stat-k">Actual Time Taken</span><strong class="mono-num rp-sc-stat-v">${timeTaken}</strong></div>
+            <div class="rp-sc-stat-cell" id="comp-metric-gross"><span class="rp-sc-stat-k">Gross Speed (User)</span><strong class="mono-num rp-sc-stat-v">${grossUserTime} WPM</strong></div>
+            <div class="rp-sc-stat-cell" id="comp-metric-net"><span class="rp-sc-stat-k">Net Speed (User)</span><strong class="mono-num rp-sc-stat-v" style="color: var(--primary);">${netUserTime} WPM</strong></div>
+            <div class="rp-sc-stat-cell"><span class="rp-sc-stat-k">Master Passage</span><strong class="mono-num rp-sc-stat-v">${totalWordsMaterial}w · ${totalStrokesMaterial} ch</strong></div>
+            <div class="rp-sc-stat-cell"><span class="rp-sc-stat-k">Typed Volume</span><strong class="mono-num rp-sc-stat-v">${totalWordsUser}w · ${totalStrokesUser} ch</strong></div>
+            <div class="rp-sc-stat-cell"><span class="rp-sc-stat-k">Matched Words</span><strong class="mono-num rp-sc-stat-v" style="color: #059669;">${matchingWords} / ${totalWordsMaterial}</strong></div>
+            <div class="rp-sc-stat-cell"><span class="rp-sc-stat-k">Backspace Rule</span><strong class="rp-sc-stat-v">${rules.backspaceMode === 'until_space' ? 'Until Spacebar' : (rules.backspaceMode || 'On').toUpperCase()}${rules.backspaceMode === 'limited' ? ' (Max ' + (rules.backspaceLimit || 15) + ')' : ''}</strong></div>
           </div>
         </div>
 
-        <div class="rp-scorecard-breakdown-grid" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 12px;">
-          <div class="card" style="border-top: 3px solid var(--info, #3b82f6); padding: 14px;">
-            <h5 style="color: var(--info, #3b82f6); margin-bottom: 6px;"><i class="fa-solid fa-file-lines"></i> Master Passage Stats</h5>
-            <p style="font-size: 12.5px; color: var(--text-muted); margin: 0; line-height: 1.5;">
-              Master Words: <strong>${totalWordsMaterial}</strong> (${refTokens.length} Space Tokens)<br>
-              Master Strokes: <strong>${totalStrokesMaterial}</strong> Characters
-            </p>
+        <!-- Compact Mistake Breakdown Matrix -->
+        <div class="rp-sc-mistakes-panel" style="background: var(--surface); border: 1px solid var(--border); padding: 16px 18px; border-radius: 12px; display: flex; flex-direction: column; gap: 12px;">
+          <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; border-bottom: 1px solid var(--border); padding-bottom: 10px;">
+            <h4 style="color: var(--secondary); display: flex; align-items: center; gap: 8px; margin: 0; font-size: 14px; font-weight: 800;">
+              <i class="fa-solid fa-list-check" style="color: #dc2626;"></i> Category-Wise Mistake Breakdown
+            </h4>
+            <span class="mono-num" style="font-size: 11.5px; font-weight: 700; color: var(--text-muted);">
+              Highest-Mistake Rule Active (${skippedLowerMistakesCount} lower skipped)
+            </span>
           </div>
-          <div class="card" style="border-top: 3px solid var(--secondary); padding: 14px;">
-            <h5 style="color: var(--secondary); margin-bottom: 6px;"><i class="fa-solid fa-keyboard"></i> User Stroke &amp; Volume Stats</h5>
-            <p style="font-size: 12.5px; color: var(--text-muted); margin: 0; line-height: 1.5;">
-              Words Typed: <strong>${totalWordsUser}</strong> (${userTokens.length} Space Tokens)<br>
-              Total Strokes: <strong>${totalStrokesUser}</strong> | Accurate Strokes: <strong style="color:#10b981;">${correctStrokesUser}</strong>
-            </p>
-          </div>
-          <div class="card" style="border-top: 3px solid #10b981; padding: 14px; background: rgba(16, 185, 129, 0.06);">
-            <h5 style="color: #10b981; margin-bottom: 6px;"><i class="fa-solid fa-circle-check"></i> Exact Matched Words: ${matchingWords}</h5>
-            <p style="font-size: 12.5px; color: var(--text); margin: 0; line-height: 1.5;">
-              Matched Ratio: <strong>${matchingWords} / ${totalWordsMaterial}</strong> words<br>
-              Word-Count Mode: <strong>${is5StrokeRule ? '5 Strokes = 1 Word' : '1 Space = 1 Word'}</strong>
-            </p>
-          </div>
-          <div class="card" style="border-top: 3px solid var(--danger); padding: 14px;">
-            <h5 style="color: var(--danger); margin-bottom: 6px;"><i class="fa-solid fa-triangle-exclamation"></i> Spelling / Wrong Word: ${wrongWordsCount}</h5>
-            <p style="font-size: 12.5px; color: var(--text-muted); margin: 0; line-height: 1.5;">Rule: -${deductWrong}/word | Deducted: <strong>-${wrongDeduction}</strong></p>
-          </div>
-          <div class="card" style="border-top: 3px solid #ec4899; padding: 14px;">
-            <h5 style="color: #be185d; margin-bottom: 6px;"><i class="fa-solid fa-spell-check"></i> Verb Form Errors: ${verbFormCount}</h5>
-            <p style="font-size: 12.5px; color: var(--text-muted); margin: 0; line-height: 1.5;">Rule: -${deductVerbForm}/word | Deducted: <strong>-${verbFormDeduction}</strong></p>
-          </div>
-          <div class="card" style="border-top: 3px solid #0284c7; padding: 14px;">
-            <h5 style="color: #0369a1; margin-bottom: 6px;"><i class="fa-solid fa-arrows-left-right"></i> Singular / Plural Errors: ${singularPluralCount}</h5>
-            <p style="font-size: 12.5px; color: var(--text-muted); margin: 0; line-height: 1.5;">Rule: -${deductSingularPlural}/word | Deducted: <strong>-${singularPluralDeduction}</strong></p>
-          </div>
-          <div class="card" style="border-top: 3px solid var(--warning); padding: 14px;">
-            <h5 style="color: var(--warning); margin-bottom: 6px;"><i class="fa-solid fa-book-bookmark"></i> Words Left / Omitted: ${wordsLeftCount}</h5>
-            <p style="font-size: 12.5px; color: var(--text-muted); margin: 0; line-height: 1.5;">Rule: -${deductOmission}/word | Deducted: <strong>-${wordLeftDeduction}</strong></p>
-          </div>
-          <div class="card" style="border-top: 3px solid #7c3aed; padding: 14px;">
-            <h5 style="color: #7c3aed; margin-bottom: 6px;"><i class="fa-solid fa-plus"></i> Extra Words Added: ${extraWordsCount}</h5>
-            <p style="font-size: 12.5px; color: var(--text-muted); margin: 0; line-height: 1.5;">Rule: -${deductExtraWord}/word | Deducted: <strong>-${extraDeduction}</strong></p>
-          </div>
-          <div class="card" style="border-top: 3px solid #06b6d4; padding: 14px;">
-            <h5 style="color: #06b6d4; margin-bottom: 6px;"><i class="fa-solid fa-paragraph"></i> Paragraph Changes: ${paraNotChangedCount}</h5>
-            <p style="font-size: 12.5px; color: var(--text-muted); margin: 0; line-height: 1.5;">Rule: -${deductParaNotChanged}/para | Deducted: <strong>-${paraDeduction}</strong></p>
-          </div>
-          <div class="card" style="border-top: 3px solid #b45309; padding: 14px;">
-            <h5 style="color: #b45309; margin-bottom: 6px;"><i class="fa-solid fa-font"></i> Capitalization Errors: ${capitalErrorCount}</h5>
-            <p style="font-size: 12.5px; color: var(--text-muted); margin: 0; line-height: 1.5;">Rule: -${deductCapital}/word | Deducted: <strong>-${capitalDeduction}</strong></p>
-          </div>
-          <div class="card" style="border-top: 3px solid var(--accent); padding: 14px;">
-            <h5 style="color: var(--accent); margin-bottom: 6px;"><i class="fa-solid fa-pencil"></i> Punctuation Errors: ${totalPunctErrorCount}</h5>
-            <p style="font-size: 12px; color: var(--text-muted); margin: 0; line-height: 1.45;">
-              Extra: ${computedPunctuationErrors.extra} | Left: ${computedPunctuationErrors.left} | Wrong: ${computedPunctuationErrors.wrong}<br>
-              Rule: -${deductPunctuation}/mark | Deducted: <strong>-${punctuationDeduction}</strong>
-            </p>
-          </div>
-          <div class="card" style="border-top: 3px solid #14b8a6; padding: 14px;">
-            <h5 style="color: #0d9488; margin-bottom: 6px;"><i class="fa-solid fa-scale-balanced"></i> Highest Mistake Per Word Rule</h5>
-            <p style="font-size: 12px; color: var(--text-muted); margin: 0; line-height: 1.45;">
-              Active: Highest deduction counted per word.<br>
-              Lower-Value Mistakes Skipped: <strong>${skippedLowerMistakesCount}</strong>
-            </p>
+          <div class="rp-scorecard-breakdown-grid" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(175px, 1fr)); gap: 10px;">
+            <div class="rp-sc-err-tile" style="border-left: 3px solid var(--danger);">
+              <div class="rp-sc-err-head"><span>Wrong / Spelling</span><strong class="mono-num" style="color: var(--danger);">${wrongWordsCount}</strong></div>
+              <div class="rp-sc-err-meta">-${deductWrong}/word · Deducted: <strong>-${wrongDeduction}</strong></div>
+            </div>
+            <div class="rp-sc-err-tile" style="border-left: 3px solid var(--warning);">
+              <div class="rp-sc-err-head"><span>Words Left / Omitted</span><strong class="mono-num" style="color: var(--warning);">${wordsLeftCount}</strong></div>
+              <div class="rp-sc-err-meta">-${deductOmission}/word · Deducted: <strong>-${wordLeftDeduction}</strong></div>
+            </div>
+            <div class="rp-sc-err-tile" style="border-left: 3px solid #7c3aed;">
+              <div class="rp-sc-err-head"><span>Extra Words Added</span><strong class="mono-num" style="color: #7c3aed;">${extraWordsCount}</strong></div>
+              <div class="rp-sc-err-meta">-${deductExtraWord}/word · Deducted: <strong>-${extraDeduction}</strong></div>
+            </div>
+            <div class="rp-sc-err-tile" style="border-left: 3px solid #be185d;">
+              <div class="rp-sc-err-head"><span>Verb Form Errors</span><strong class="mono-num" style="color: #be185d;">${verbFormCount}</strong></div>
+              <div class="rp-sc-err-meta">-${deductVerbForm}/word · Deducted: <strong>-${verbFormDeduction}</strong></div>
+            </div>
+            <div class="rp-sc-err-tile" style="border-left: 3px solid #0284c7;">
+              <div class="rp-sc-err-head"><span>Singular / Plural</span><strong class="mono-num" style="color: #0284c7;">${singularPluralCount}</strong></div>
+              <div class="rp-sc-err-meta">-${deductSingularPlural}/word · Deducted: <strong>-${singularPluralDeduction}</strong></div>
+            </div>
+            <div class="rp-sc-err-tile" style="border-left: 3px solid #b45309;">
+              <div class="rp-sc-err-head"><span>Capitalization</span><strong class="mono-num" style="color: #b45309;">${capitalErrorCount}</strong></div>
+              <div class="rp-sc-err-meta">-${deductCapital}/word · Deducted: <strong>-${capitalDeduction}</strong></div>
+            </div>
+            <div class="rp-sc-err-tile" style="border-left: 3px solid #06b6d4;">
+              <div class="rp-sc-err-head"><span>Paragraph Changes</span><strong class="mono-num" style="color: #0891b2;">${paraNotChangedCount}</strong></div>
+              <div class="rp-sc-err-meta">-${deductParaNotChanged}/para · Deducted: <strong>-${paraDeduction}</strong></div>
+            </div>
+            <div class="rp-sc-err-tile" style="border-left: 3px solid var(--accent);">
+              <div class="rp-sc-err-head"><span>Punctuation</span><strong class="mono-num" style="color: var(--accent);">${totalPunctErrorCount}</strong></div>
+              <div class="rp-sc-err-meta">Ext ${computedPunctuationErrors.extra} · Left ${computedPunctuationErrors.left} · Wr ${computedPunctuationErrors.wrong} (-${punctuationDeduction})</div>
+            </div>
           </div>
         </div>
 
         <!-- Option to Show Complete User Typed Passage -->
-        <div style="background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 14px 18px; display: flex; flex-direction: column; gap: 12px;">
+        <div style="background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 14px 16px; display: flex; flex-direction: column; gap: 10px;">
           <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px;">
             <div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap;">
-              <strong style="color: var(--secondary); font-size: 14px;">
-                <i class="fa-solid fa-file-signature" style="color: var(--primary);"></i> Complete User Typed Passage Option
+              <strong style="color: var(--secondary); font-size: 13.5px;">
+                <i class="fa-solid fa-file-signature" style="color: var(--primary);"></i> Complete Typed Transcript
               </strong>
-              <span style="font-size: 11.5px; color: var(--text-muted); background: var(--background); padding: 3px 10px; border-radius: 999px; border: 1px solid var(--border); font-weight: 700;">
-                📝 ${userTokens.length} Words Typed • ⌨️ ${totalStrokesUser} Characters/Strokes
+              <span class="mono-num" style="font-size: 11.5px; color: var(--text-muted); font-weight: 700;">
+                ${userTokens.length} Words · ${totalStrokesUser} Strokes · ${correctStrokesUser} Accurate Strokes
               </span>
             </div>
             <div style="display: flex; gap: 8px; flex-wrap: wrap;">
               <button type="button" id="btn-toggle-complete-user-passage" class="btn btn-primary btn-sm" onclick="toggleCompleteUserTypedPassagePanel()">
-                <i class="fa-solid fa-eye"></i> Show Complete User Typed Passage
+                <i class="fa-solid fa-eye"></i> Show Full Typed Text
               </button>
               <button type="button" class="btn btn-secondary btn-sm" onclick="copyCompleteUserTypedPassageText()">
-                <i class="fa-solid fa-copy"></i> Copy User Typed Passage
+                <i class="fa-solid fa-copy"></i> Copy Text
               </button>
             </div>
           </div>
-          <div id="complete-user-typed-passage-panel" style="display: none; background: var(--background); border: 1px solid var(--border); border-top: 3px solid var(--primary); padding: 16px; border-radius: 8px; font-family: 'Segoe UI', monospace; font-size: 14px; line-height: 1.75; white-space: pre-wrap; color: var(--text); max-height: 280px; overflow-y: auto;">${(userText || '(No text was typed in this submission)').replace(/</g, '&lt;').replace(/>/g, '&gt;')}</div>
+          <div id="complete-user-typed-passage-panel" style="display: none; background: var(--background); border: 1px solid var(--border); border-top: 3px solid var(--primary); padding: 14px; border-radius: 8px; font-family: 'Segoe UI', monospace; font-size: 13.5px; line-height: 1.75; white-space: pre-wrap; color: var(--text); max-height: 280px; overflow-y: auto;">${(userText || '(No text was typed in this submission)').replace(/</g, '&lt;').replace(/>/g, '&gt;')}</div>
         </div>
 
         <!-- ERROR COLOR LEGEND BAR (Positioned directly before Master Passage & Your Transcription) -->
@@ -6420,14 +6563,16 @@ export function buildOfficialEvaluatedScorecardHtml(d) {
     .cell-val { font-size: 12px; font-weight: 800; color: #0f172a; }
     .m-card-title { font-size: 9.5px; font-weight: 900; text-transform: uppercase; margin-bottom: 4px; display: block; }
     .m-line { font-size: 10.5px; color: #334155; margin-bottom: 2px; }
-    .legend-bar { padding: 8px 10px; background: #f8fafc; border: 1px solid #cbd5e1; border-radius: 8px; margin: 10px 0; font-size: 10px; font-weight: 700; line-height: 1.9; }
+    .legend-bar { padding: 8px 10px; background: #f8fafc; border: 1px solid #cbd5e1; border-radius: 8px; margin: 10px 0; font-size: 10px; font-weight: 700; line-height: 1.9; break-inside: avoid; page-break-inside: avoid; }
     .legend-pill { display: inline-block; padding: 2px 7px; border-radius: 4px; margin: 2px 4px 2px 0; }
-    .diff-stack-card { width: 100%; border: 1.5px solid #94a3b8; border-radius: 10px; padding: 12px 14px; background: #ffffff; margin: 8px 0 12px 0; word-break: break-word; overflow-wrap: anywhere; }
+    .diff-stack-card { width: 100%; border: 1.5px solid #94a3b8; border-radius: 10px; padding: 12px 14px; background: #ffffff; margin: 8px 0 12px 0; word-break: normal; overflow-wrap: break-word; }
     .passage-head { margin: 0 0 8px 0; padding-bottom: 6px; border-bottom: 1.5px solid #e2e8f0; font-size: 12px; font-weight: 900; color: #0f172a; }
     .passage-body { font-size: 11.8px; line-height: 1.9; color: #0f172a; }
     .passage-body-user { font-size: 11.6px; line-height: 1.9; color: #0f172a; font-family: 'Consolas', 'Courier New', monospace; }
-    .pdf-footer { margin-top: 12px; text-align: center; font-size: 10px; color: #64748b; font-weight: 600; }
-    @media print { @page { size: A4 portrait; margin: 10mm; } }
+    .hero-card, .grid-tbl { break-inside: avoid; page-break-inside: avoid; }
+    .exec-note-box { background: ${scIsPassed ? '#f0fdf4' : '#fef2f2'}; border: 1px solid ${scIsPassed ? '#86efac' : '#fca5a5'}; border-left: 4px solid ${scIsPassed ? '#059669' : '#dc2626'}; border-radius: 8px; padding: 9px 12px; margin: 10px 0; font-size: 11px; color: #1e293b; break-inside: avoid; page-break-inside: avoid; }
+    .pdf-footer { margin-top: 14px; padding-top: 8px; border-top: 1px solid #cbd5e1; text-align: center; font-size: 10px; color: #475569; font-weight: 700; }
+    @media print { @page { size: A4 portrait; margin: 10mm; } body { padding: 0; } }
   </style>
 </head>
 <body>
@@ -6470,6 +6615,13 @@ export function buildOfficialEvaluatedScorecardHtml(d) {
       </table>
       <div class="meter-track"><div class="meter-fill"></div></div>
     </div>
+  </div>
+
+  <div class="exec-note-box">
+    <strong>Executive Summary:</strong>
+    ${scIsPassed
+      ? `Candidate qualified under <strong>${escapeHtml(scResolvedRuleName)}</strong> with <strong>${escapeHtml(d.accuracy)}% accuracy</strong> and <strong>${escapeHtml(d.netAdmin)} WPM</strong> net speed (${scTotalMistakes} total error penalty across ${escapeHtml(d.totalWordsUser)} typed words).`
+      : `Candidate scored <strong>${escapeHtml(d.accuracy)}% accuracy</strong> (required: <strong>${escapeHtml(d.passingCutoffPct || 95)}%</strong>) with <strong>${scTotalMistakes} error penalty</strong> (Full: ${scFullMistakes}, Half: ${scHalfMistakes}). Review the color-coded passage diff below to target high-impact mistakes.`}
   </div>
 
   <div class="sec-title">1. Timing, Speed &amp; Evaluation Telemetry</div>
@@ -6519,7 +6671,7 @@ export function buildOfficialEvaluatedScorecardHtml(d) {
     <div class="passage-head" style="color:#1e3a8a;">📄 Master Passage (${escapeHtml(d.totalWordsMaterial)} Words)</div>
     <div class="passage-body">${safeRefHtml}</div>
   </div>
-  <div class="pdf-footer">Officially Evaluated Scorecard — RP Skill | Ranjan Pathshala Portal</div>
+  <div class="pdf-footer">Officially Verified Evaluation Sheet • RP Skill | Ranjan Pathshala Portal • Generated ${escapeHtml(new Date().toLocaleString())}</div>
 </body></html>`;
 }
 
@@ -6680,16 +6832,41 @@ export async function dispatchActiveScorecardPdf(_channel = 'email') {
     return;
   }
 
-  showScorecardTransferOverlay('email', 'Emailing PDF Scorecard...', `Sending color-coded Official Scorecard PDF to ${userEmail}`);
-  const htmlDoc = buildOfficialEvaluatedScorecardHtml(d);
+  showScorecardTransferOverlay('email', 'Emailing PDF Scorecard...', `Generating & sending Official Scorecard PDF to ${userEmail}`);
   const safeFileName = `RP_Skill_Scorecard_${String(d.passageTitle || d.examNameVal || 'Exam').replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 48)}.pdf`;
+
+  let pdfBase64 = '';
+  let fallbackHtml = '';
+  try {
+    const sampleText = `${d.passageTitle || ''} ${d.examNameVal || ''} ${d.annotatedUserHtmlStr || ''} ${d.annotatedRefHtmlStr || ''}`;
+    if (!_rpHasUnsupportedPdfScript(sampleText)) {
+      const built = buildFastVectorScorecardPdfDoc(d);
+      if (built && built.base64) {
+        pdfBase64 = built.base64;
+      }
+    }
+  } catch (_vecEmailErr) {
+    pdfBase64 = '';
+  }
+
+  if (!pdfBase64) {
+    try {
+      const fullHtml = String(buildOfficialEvaluatedScorecardHtml(d) || '');
+      // Only send compact valid HTML if not exceeding GAS payload ceiling (never slice mid-tag)
+      if (fullHtml.length <= 160000) {
+        fallbackHtml = fullHtml;
+      }
+    } catch (_htmlErr) {
+      fallbackHtml = '';
+    }
+  }
 
   try {
     const res = await apiCall('sendScorecardPdf', {
       channel: 'email',
       pdfFileName: safeFileName,
-      pdfBase64: '',
-      scorecardHtml: String(htmlDoc || '').slice(0, 180000),
+      pdfBase64,
+      scorecardHtml: fallbackHtml,
       userId: user.userId || '',
       userName: user.name || 'Student',
       email: userEmail,
@@ -6703,7 +6880,9 @@ export async function dispatchActiveScorecardPdf(_channel = 'email') {
         accuracy: d.accuracy || 0,
         netSpeed: d.netAdmin || 0,
         grossSpeed: d.grossAdmin || 0,
-        isCbtExam: Boolean(d.isCbtExam),
+        timeDuration: d.timeDuration || '-',
+        timeTaken: d.timeTaken || '-',
+        isCbtExam: Boolean(d.isCbt || d.isCbtExam),
         marksObtained: d.marksObtained ?? d.cbtCorrect ?? 0,
         totalMarks: d.totalMarks ?? d.cbtTotalQ ?? 0,
         cbtCorrect: d.cbtCorrect || 0,
@@ -6726,29 +6905,550 @@ export async function dispatchActiveScorecardPdf(_channel = 'email') {
   }
 }
 
+function _rpHasUnsupportedPdfScript(text) {
+  const s = String(text || '');
+  // Standard PDF Helvetica supports ASCII + common Latin-1/punctuation; fall back to iframe rasterizer for Hindi/Devanagari/non-Latin scripts
+  return /[^\u0000-\u00FF\u2013\u2014\u2018\u2019\u201C\u201D\u2022\u20B9\u2192\u2714\u2716]/.test(s);
+}
+
+function _rpCleanPdfText(text) {
+  return String(text || '')
+    .replace(/\u20B9/g, 'Rs.')
+    .replace(/[\u2018\u2019]/g, "'")
+    .replace(/[\u201C\u201D]/g, '"')
+    .replace(/[\u2013\u2014]/g, '-')
+    .replace(/\u2022/g, '|')
+    .replace(/\u2192/g, '->')
+    .replace(/\u2714/g, '[OK]')
+    .replace(/\u2716/g, '[X]')
+    .replace(/[^\x20-\x7E\n]/g, ' ')
+    .replace(/[ \t]+/g, ' ')
+    .trim();
+}
+
+function _rpParseCssColorToRgb(colorStr, fallback = [15, 23, 42]) {
+  const s = String(colorStr || '').trim().toLowerCase();
+  if (!s) return fallback;
+  const hex = s.match(/^#([0-9a-f]{3}|[0-9a-f]{6})$/i);
+  if (hex) {
+    let h = hex[1];
+    if (h.length === 3) h = h.split('').map((c) => c + c).join('');
+    return [parseInt(h.slice(0, 2), 16), parseInt(h.slice(2, 4), 16), parseInt(h.slice(4, 6), 16)];
+  }
+  const rgb = s.match(/rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)/);
+  if (rgb) return [Number(rgb[1]), Number(rgb[2]), Number(rgb[3])];
+  return fallback;
+}
+
+function _rpExtractAnnotatedTokens(htmlStr) {
+  const resolved = resolvePdfColorVars(htmlStr || '');
+  const parser = new DOMParser();
+  const doc = parser.parseFromString(`<div>${resolved}</div>`, 'text/html');
+  const root = doc.body.firstElementChild;
+  const tokens = [];
+
+  const walk = (node, styleCtx) => {
+    if (!node) return;
+    if (node.nodeType === 3) {
+      const raw = String(node.nodeValue || '');
+      if (!raw) return;
+      const parts = raw.split(/(\n)/);
+      for (const part of parts) {
+        if (part === '\n') {
+          tokens.push({ newline: true });
+        } else {
+          const words = part.split(/\s+/).filter(Boolean);
+          for (const w of words) {
+            tokens.push({
+              text: _rpCleanPdfText(w),
+              fg: styleCtx.fg,
+              bg: styleCtx.bg,
+              bold: styleCtx.bold,
+              strike: styleCtx.strike
+            });
+          }
+        }
+      }
+      return;
+    }
+    if (node.nodeType !== 1) return;
+    const tag = node.tagName.toUpperCase();
+    if (tag === 'BR') {
+      tokens.push({ newline: true });
+      return;
+    }
+    const isBlock = tag === 'P' || tag === 'DIV';
+    if (isBlock && tokens.length > 0 && !tokens[tokens.length - 1].newline) {
+      tokens.push({ newline: true });
+    }
+    const nextCtx = { ...styleCtx };
+    const st = node.getAttribute('style') || '';
+    const colorM = st.match(/(?:^|;)\s*color\s*:\s*([^;]+)/i);
+    if (colorM) nextCtx.fg = _rpParseCssColorToRgb(colorM[1], nextCtx.fg);
+    const bgM = st.match(/(?:^|;)\s*background(?:-color)?\s*:\s*([^;]+)/i);
+    if (bgM && !/transparent|none/i.test(bgM[1])) {
+      const parsedBg = _rpParseCssColorToRgb(bgM[1], null);
+      if (parsedBg) {
+        // Blend soft alpha tint over white for crisp PDF readability
+        const alphaM = bgM[1].match(/rgba\([^,]+,[^,]+,[^,]+,\s*([\d.]+)\s*\)/i);
+        const a = alphaM ? Math.min(1, Math.max(0.08, parseFloat(alphaM[1]) || 0.2)) : 0.22;
+        nextCtx.bg = [
+          Math.round(255 * (1 - a) + parsedBg[0] * a),
+          Math.round(255 * (1 - a) + parsedBg[1] * a),
+          Math.round(255 * (1 - a) + parsedBg[2] * a)
+        ];
+      }
+    }
+    if (tag === 'STRONG' || tag === 'B' || /font-weight\s*:\s*(bold|[6-9]00)/i.test(st)) nextCtx.bold = true;
+    if (tag === 'S' || tag === 'DEL' || /line-through/i.test(st)) nextCtx.strike = true;
+
+    for (const child of Array.from(node.childNodes)) {
+      walk(child, nextCtx);
+    }
+    if (isBlock && tokens.length > 0 && !tokens[tokens.length - 1].newline) {
+      tokens.push({ newline: true });
+    }
+  };
+
+  walk(root, { fg: [15, 23, 42], bg: null, bold: false, strike: false });
+  return tokens.filter((t) => t.newline || t.text);
+}
+
+export function buildFastVectorScorecardPdfDoc(rawData) {
+  const d = rawData && typeof rawData === 'object' ? rawData : {};
+  const safeNum = (v, fallback = 0) => {
+    const n = Number(v);
+    return Number.isFinite(n) ? n : fallback;
+  };
+  const pdf = new jsPDF({ orientation: 'p', unit: 'mm', format: 'a4', compress: true });
+  const pageW = pdf.internal.pageSize.getWidth();
+  const pageH = pdf.internal.pageSize.getHeight();
+  const margin = 12;
+  const contentW = pageW - margin * 2;
+  let y = 12;
+
+  const ensureSpace = (needed = 12) => {
+    if (y + needed > pageH - 14) {
+      pdf.addPage();
+      y = 14;
+    }
+  };
+
+  const drawSectionBar = (title) => {
+    ensureSpace(11);
+    pdf.setFillColor(239, 246, 255);
+    pdf.setDrawColor(191, 219, 254);
+    pdf.roundedRect(margin, y, contentW, 7, 1.5, 1.5, 'FD');
+    pdf.setFillColor(37, 99, 235);
+    pdf.rect(margin, y, 1.8, 7, 'F');
+    pdf.setFont('helvetica', 'bold');
+    pdf.setFontSize(8.5);
+    pdf.setTextColor(30, 58, 138);
+    pdf.text(_rpCleanPdfText(title).toUpperCase(), margin + 4.2, y + 4.7);
+    y += 9.5;
+  };
+
+  const candidateName = portalState.currentUser ? (portalState.currentUser.name || 'Candidate') : 'Candidate';
+  const candidateId = portalState.currentUser ? (portalState.currentUser.userId || '-') : '-';
+  const candidateBatch = portalState.currentUser ? (portalState.currentUser.batch || 'General') : 'General';
+
+  if (d.isCbt) {
+    const isPassed = d.status === 'PASSED' || d.status === 'COMPLETED';
+    pdf.setFillColor(30, 27, 75);
+    pdf.roundedRect(margin, y, contentW, 25, 3, 3, 'F');
+    pdf.setTextColor(255, 255, 255);
+    pdf.setFont('helvetica', 'bold');
+    pdf.setFontSize(12);
+    pdf.text('RP SKILL | RANJAN PATHSHALA - OFFICIAL CBT SCORECARD', margin + 4, y + 7.5);
+    pdf.setFont('helvetica', 'normal');
+    pdf.setFontSize(8.5);
+    pdf.setTextColor(226, 232, 240);
+    pdf.text(_rpCleanPdfText(`Candidate: ${candidateName} (${candidateId}) | Batch: ${candidateBatch}`), margin + 4, y + 14);
+    pdf.text(_rpCleanPdfText(`Exam: ${d.examNameVal || '-'} | Category: ${d.passageTitle || '-'} | Date: ${d.submittedTimeStr || d.dateVal || '-'}`), margin + 4, y + 19.5);
+    y += 28;
+
+    const cbtMarksVal = d.marksObtained ?? d.cbtCorrect ?? 0;
+    const cbtTotalMarksVal = d.totalMarks ?? d.cbtTotalQ ?? 0;
+    const cards = [
+      { k: 'STATUS', v: String(d.status || '-'), c: isPassed ? [5, 150, 105] : [220, 38, 38] },
+      { k: 'MARKS OBTAINED', v: `${cbtMarksVal} / ${cbtTotalMarksVal}`, c: [124, 58, 237] },
+      { k: 'CORRECT / TOTAL', v: `${d.cbtCorrect || 0} / ${d.cbtTotalQ || 0}`, c: [5, 150, 105] },
+      { k: 'WRONG / SKIPPED', v: `${d.cbtWrong || 0} / ${d.cbtSkipped || 0}`, c: [220, 38, 38] }
+    ];
+    const cw = (contentW - 6) / 4;
+    cards.forEach((card, i) => {
+      const cx = margin + i * (cw + 2);
+      pdf.setFillColor(248, 250, 252);
+      pdf.setDrawColor(203, 213, 225);
+      pdf.roundedRect(cx, y, cw, 14, 2, 2, 'FD');
+      pdf.setFont('helvetica', 'bold');
+      pdf.setFontSize(7);
+      pdf.setTextColor(100, 116, 139);
+      pdf.text(card.k, cx + cw / 2, y + 4.8, { align: 'center' });
+      pdf.setFontSize(10.5);
+      pdf.setTextColor(card.c[0], card.c[1], card.c[2]);
+      pdf.text(_rpCleanPdfText(card.v), cx + cw / 2, y + 11, { align: 'center' });
+    });
+    y += 18;
+
+    if (Array.isArray(d.cbtReviewRows) && d.cbtReviewRows.length > 0) {
+      drawSectionBar('Question-by-Question Answer Key');
+      d.cbtReviewRows.forEach((r, idx) => {
+        const qLines = pdf.splitTextToSize(_rpCleanPdfText(`Q${r.qNo || (idx + 1)}. ${r.qText || '-'}`), contentW - 6);
+        const ansLine = _rpCleanPdfText(`Your Choice: ${r.userChoice || 'Skipped'}   |   Correct: ${r.correctChoice || '-'}   |   Result: ${r.isCorrect ? 'Correct' : (r.userChoice ? 'Wrong' : 'Skipped')}`);
+        const blockH = qLines.length * 4 + 7.5;
+        ensureSpace(blockH + 2);
+        pdf.setFillColor(idx % 2 === 0 ? 255 : 248, idx % 2 === 0 ? 255 : 250, idx % 2 === 0 ? 255 : 252);
+        pdf.setDrawColor(226, 232, 240);
+        pdf.roundedRect(margin, y, contentW, blockH, 1.5, 1.5, 'FD');
+        pdf.setFont('helvetica', 'bold');
+        pdf.setFontSize(8.2);
+        pdf.setTextColor(15, 23, 42);
+        pdf.text(qLines, margin + 3, y + 4.2);
+        pdf.setFont('helvetica', 'normal');
+        pdf.setFontSize(7.6);
+        pdf.setTextColor(r.isCorrect ? 5 : (r.userChoice ? 220 : 100), r.isCorrect ? 150 : (r.userChoice ? 38 : 116), r.isCorrect ? 105 : (r.userChoice ? 38 : 139));
+        pdf.text(ansLine, margin + 3, y + blockH - 2.2);
+        y += blockH + 1.5;
+      });
+    }
+  } else {
+    const scAccNum = Math.max(0, Math.min(100, parseFloat(d.accuracy) || 0));
+    const scIsPassed = String(d.status || '').toUpperCase() === 'PASSED';
+    const scCompletionPct = Number(d.totalWordsMaterial) > 0
+      ? Math.min(100, Math.round((Number(d.totalWordsUser || 0) / Number(d.totalWordsMaterial)) * 100))
+      : 0;
+    const pdfMistakeTotals = computeRuleMistakeTotals(
+      {
+        wrong: d.wrongWordsCount,
+        omission: d.wordsLeftCount,
+        extra: d.extraWordsCount,
+        verbForm: d.verbFormCount,
+        singularPlural: d.singularPluralCount,
+        capital: d.capitalErrorCount,
+        para: d.paraNotChangedCount,
+        punct: d.totalPunctErrorCount
+      },
+      {
+        deductWrong: d.deductWrong,
+        deductOmission: d.deductOmission,
+        deductExtraWord: d.deductExtraWord,
+        deductVerbForm: d.deductVerbForm,
+        deductSingularPlural: d.deductSingularPlural,
+        deductCapital: d.deductCapital,
+        deductParaNotChanged: d.deductParaNotChanged,
+        deductPunctuation: d.deductPunctuation
+      }
+    );
+    const scFullMistakes = d.fullMistakes !== undefined ? Number(d.fullMistakes) : pdfMistakeTotals.fullMistakes;
+    const scHalfMistakes = d.halfMistakes !== undefined ? Number(d.halfMistakes) : pdfMistakeTotals.halfMistakes;
+    const scTotalMistakes = d.totalWeightedMistakes !== undefined
+      ? Number(d.totalWeightedMistakes)
+      : (d.totalPointsDeducted !== undefined && isFinite(Number(d.totalPointsDeducted))
+        ? Number(d.totalPointsDeducted)
+        : pdfMistakeTotals.totalWeightedMistakes);
+    const scResolvedRuleName = d.ruleName || d.examNameVal || 'Standard Evaluation Rule';
+
+    // Branded Hero Banner
+    pdf.setFillColor(29, 78, 216);
+    pdf.roundedRect(margin, y, contentW, 43, 3, 3, 'F');
+    pdf.setFillColor(30, 27, 75);
+    pdf.roundedRect(margin, y, contentW, 19, 3, 3, 'F');
+    pdf.setTextColor(191, 219, 254);
+    pdf.setFont('helvetica', 'bold');
+    pdf.setFontSize(7.5);
+    pdf.text('RP SKILL | RANJAN PATHSHALA - OFFICIAL EVALUATED SCORECARD', margin + 4, y + 5.2);
+
+    const statusLabel = scIsPassed ? 'QUALIFIED / PASSED' : `NEEDS IMPROVEMENT (${String(d.status || 'FAILED')})`;
+    pdf.setFillColor(scIsPassed ? 5 : 220, scIsPassed ? 150 : 38, scIsPassed ? 105 : 38);
+    pdf.roundedRect(pageW - margin - 46, y + 2.5, 42, 6.5, 3, 3, 'F');
+    pdf.setTextColor(255, 255, 255);
+    pdf.setFontSize(7);
+    pdf.text(_rpCleanPdfText(statusLabel).slice(0, 26), pageW - margin - 25, y + 6.8, { align: 'center' });
+
+    pdf.setFont('helvetica', 'bold');
+    pdf.setFontSize(11.5);
+    pdf.setTextColor(255, 255, 255);
+    pdf.text(_rpCleanPdfText(d.passageTitle || scResolvedRuleName).slice(0, 68), margin + 4, y + 11.2);
+    pdf.setFont('helvetica', 'normal');
+    pdf.setFontSize(7.6);
+    pdf.setTextColor(226, 232, 240);
+    pdf.text(_rpCleanPdfText(`Rule: ${scResolvedRuleName} | Candidate: ${candidateName} (${candidateId}) | Batch: ${candidateBatch}`), margin + 4, y + 16);
+
+    // 6 KPI boxes inside hero
+    const kpis = [
+      { k: 'NET SPEED', v: `${safeNum(d.netAdmin, 0)} WPM` },
+      { k: 'GROSS SPEED', v: `${safeNum(d.grossAdmin, 0)} WPM` },
+      { k: 'ACCURACY', v: `${safeNum(d.accuracy, 0)}%` },
+      { k: 'MISTAKES', v: `${safeNum(scTotalMistakes, 0)} (F:${safeNum(scFullMistakes, 0)} H:${safeNum(scHalfMistakes, 0)})` },
+      { k: 'COMPLETION', v: `${safeNum(scCompletionPct, 0)}%` },
+      { k: 'BACKSPACES', v: `${safeNum(d.totalBackspaces, 0)}` }
+    ];
+    const kw = (contentW - 14) / 6;
+    kpis.forEach((kp, idx) => {
+      const kx = margin + 4 + idx * (kw + 1.2);
+      pdf.setFillColor(255, 255, 255);
+      pdf.roundedRect(kx, y + 21, kw, 12.5, 1.5, 1.5, 'F');
+      pdf.setFont('helvetica', 'bold');
+      pdf.setFontSize(6.2);
+      pdf.setTextColor(71, 85, 105);
+      pdf.text(kp.k, kx + kw / 2, y + 25.2, { align: 'center' });
+      pdf.setFontSize(idx === 3 ? 7.4 : 9.2);
+      pdf.setTextColor(15, 23, 42);
+      pdf.text(_rpCleanPdfText(kp.v), kx + kw / 2, y + 30.8, { align: 'center' });
+    });
+
+    // Precision Meter bar
+    pdf.setFont('helvetica', 'bold');
+    pdf.setFontSize(7);
+    pdf.setTextColor(241, 245, 249);
+    pdf.text(_rpCleanPdfText(`Precision Meter: Matched ${safeNum(d.matchingWords, 0)} / ${safeNum(d.totalWordsMaterial, 0)} Words`), margin + 4, y + 37.5);
+    pdf.text(`${scAccNum.toFixed(2)}% (Cutoff ${safeNum(d.passingCutoffPct, 95)}%)`, pageW - margin - 4, y + 37.5, { align: 'right' });
+    pdf.setFillColor(30, 58, 138);
+    pdf.roundedRect(margin + 4, y + 39, contentW - 8, 2.2, 1, 1, 'F');
+    pdf.setFillColor(scIsPassed ? 52 : 251, scIsPassed ? 211 : 113, scIsPassed ? 153 : 133);
+    pdf.roundedRect(margin + 4, y + 39, Math.max(2, ((contentW - 8) * scAccNum) / 100), 2.2, 1, 1, 'F');
+    y += 46;
+
+    // Executive Summary box
+    const execText = scIsPassed
+      ? `Executive Summary: Candidate qualified under ${scResolvedRuleName} with ${d.accuracy}% accuracy and ${d.netAdmin} WPM net speed (${scTotalMistakes} total error penalty across ${d.totalWordsUser} typed words).`
+      : `Executive Summary: Candidate scored ${d.accuracy}% accuracy (required: ${d.passingCutoffPct || 95}%) with ${scTotalMistakes} error penalty (Full: ${scFullMistakes}, Half: ${scHalfMistakes}). Review the color-coded passage diff below to target high-impact mistakes.`;
+    const execLines = pdf.splitTextToSize(_rpCleanPdfText(execText), contentW - 8);
+    const execH = execLines.length * 3.8 + 5;
+    pdf.setFillColor(scIsPassed ? 240 : 254, scIsPassed ? 253 : 242, scIsPassed ? 244 : 242);
+    pdf.setDrawColor(scIsPassed ? 134 : 252, scIsPassed ? 239 : 165, scIsPassed ? 172 : 165);
+    pdf.roundedRect(margin, y, contentW, execH, 2, 2, 'FD');
+    pdf.setFont('helvetica', 'normal');
+    pdf.setFontSize(8);
+    pdf.setTextColor(30, 41, 59);
+    pdf.text(execLines, margin + 4, y + 4.3);
+    y += execH + 3.5;
+
+    // 1. Timing & Speed Telemetry
+    drawSectionBar('1. Timing, Speed & Evaluation Telemetry');
+    const telCells = [
+      { k: 'ALLOTTED DURATION', v: d.timeDuration || '-' },
+      { k: 'ACTUAL TIME TAKEN', v: d.timeTaken || '-' },
+      { k: 'GROSS / NET (USER)', v: `${d.grossUserTime} / ${d.netUserTime} WPM` },
+      { k: 'BACKSPACE RULE', v: d.backspaceRuleLabel || 'Unlimited' }
+    ];
+    const tw = (contentW - 6) / 4;
+    telCells.forEach((tc, i) => {
+      const tx = margin + i * (tw + 2);
+      pdf.setFillColor(248, 250, 252);
+      pdf.setDrawColor(203, 213, 225);
+      pdf.roundedRect(tx, y, tw, 11.5, 1.5, 1.5, 'FD');
+      pdf.setFont('helvetica', 'bold');
+      pdf.setFontSize(6.4);
+      pdf.setTextColor(100, 116, 139);
+      pdf.text(tc.k, tx + 2.5, y + 4.2);
+      pdf.setFontSize(8.2);
+      pdf.setTextColor(15, 23, 42);
+      pdf.text(_rpCleanPdfText(tc.v).slice(0, 24), tx + 2.5, y + 9.2);
+    });
+    y += 14;
+
+    // 2. Detailed Mistake Breakdown (2x4 grid)
+    drawSectionBar('2. Detailed Mistake Classification & Volume Breakdown');
+    const mistakeCards = [
+      { t: 'MASTER PASSAGE', l1: `Words: ${safeNum(d.totalWordsMaterial, 0)}`, l2: `Strokes: ${safeNum(d.totalStrokesMaterial, 0)}`, c: [29, 78, 216] },
+      { t: 'TYPED VOLUME', l1: `Words: ${safeNum(d.totalWordsUser, 0)}`, l2: `Matched: ${safeNum(d.matchingWords, 0)}`, c: [21, 128, 61] },
+      { t: 'SPELLING / WRONG', l1: `Count: ${safeNum(d.wrongWordsCount, 0)}`, l2: `Deducted: -${safeNum(d.wrongDeduction, 0)}`, c: [220, 38, 38] },
+      { t: 'WORDS OMITTED', l1: `Count: ${safeNum(d.wordsLeftCount, 0)}`, l2: `Deducted: -${safeNum(d.wordLeftDeduction, 0)}`, c: [234, 88, 12] },
+      { t: 'EXTRA WORDS', l1: `Count: ${safeNum(d.extraWordsCount, 0)}`, l2: `Deducted: -${safeNum(d.extraDeduction, 0)}`, c: [147, 51, 234] },
+      { t: 'VERB FORM', l1: `Count: ${safeNum(d.verbFormCount, 0)}`, l2: `Deducted: -${safeNum(d.verbFormDeduction, 0)}`, c: [190, 24, 93] },
+      { t: 'SINGULAR / PLURAL', l1: `Count: ${safeNum(d.singularPluralCount, 0)}`, l2: `Deducted: -${safeNum(d.singularPluralDeduction, 0)}`, c: [3, 105, 161] },
+      { t: 'CASE / PARA / PUNCT', l1: `Case/Para: ${safeNum(d.capitalErrorCount, 0)}/${safeNum(d.paraNotChangedCount, 0)}`, l2: `Punct: ${safeNum(d.totalPunctErrorCount, 0)} (-${safeNum(d.punctuationDeduction, 0)})`, c: [180, 83, 9] }
+    ];
+    for (let rowIdx = 0; rowIdx < 2; rowIdx++) {
+      ensureSpace(15);
+      for (let colIdx = 0; colIdx < 4; colIdx++) {
+        const mc = mistakeCards[rowIdx * 4 + colIdx];
+        const mx = margin + colIdx * (tw + 2);
+        pdf.setFillColor(255, 255, 255);
+        pdf.setDrawColor(203, 213, 225);
+        pdf.roundedRect(mx, y, tw, 13.5, 1.5, 1.5, 'FD');
+        pdf.setFillColor(mc.c[0], mc.c[1], mc.c[2]);
+        pdf.rect(mx, y, tw, 1.2, 'F');
+        pdf.setFont('helvetica', 'bold');
+        pdf.setFontSize(6.5);
+        pdf.setTextColor(mc.c[0], mc.c[1], mc.c[2]);
+        pdf.text(mc.t, mx + 2.2, y + 4.8);
+        pdf.setFont('helvetica', 'normal');
+        pdf.setFontSize(7.4);
+        pdf.setTextColor(51, 65, 85);
+        pdf.text(_rpCleanPdfText(mc.l1), mx + 2.2, y + 8.6);
+        pdf.text(_rpCleanPdfText(mc.l2), mx + 2.2, y + 12.0);
+      }
+      y += 15.2;
+    }
+
+    // Color Legend
+    ensureSpace(10);
+    pdf.setFillColor(248, 250, 252);
+    pdf.setDrawColor(203, 213, 225);
+    pdf.roundedRect(margin, y, contentW, 8.5, 1.5, 1.5, 'FD');
+    const legendItems = [
+      { label: 'Exact Match', c: [6, 95, 70] },
+      { label: 'Wrong/Spell', c: [220, 38, 38] },
+      { label: 'Omitted', c: [154, 52, 18] },
+      { label: 'Extra', c: [124, 58, 237] },
+      { label: 'Verb', c: [190, 24, 93] },
+      { label: 'Sing/Pl', c: [3, 105, 161] },
+      { label: 'Case/Punct', c: [180, 83, 9] }
+    ];
+    let lx = margin + 3;
+    pdf.setFont('helvetica', 'bold');
+    pdf.setFontSize(6.8);
+    pdf.setTextColor(51, 65, 85);
+    pdf.text('KEY:', lx, y + 5.3);
+    lx += 9;
+    legendItems.forEach((li) => {
+      pdf.setFillColor(li.c[0], li.c[1], li.c[2]);
+      pdf.circle(lx + 1, y + 4.4, 1.1, 'F');
+      pdf.setTextColor(li.c[0], li.c[1], li.c[2]);
+      pdf.text(li.label, lx + 3, y + 5.3);
+      lx += pdf.getTextWidth(li.label) + 6.5;
+    });
+    y += 11;
+
+    // 3. Color-Coded Passage Comparison (Fast Vector Word Flow)
+    drawSectionBar('3. Passage Comparison - Your Transcription (Top) & Master Passage (Below)');
+
+    const drawAnnotatedPassage = (title, accentRgb, htmlStr, isMono = false) => {
+      ensureSpace(16);
+      pdf.setFillColor(accentRgb[0], accentRgb[1], accentRgb[2]);
+      pdf.rect(margin, y, contentW, 1.2, 'F');
+      pdf.setFont('helvetica', 'bold');
+      pdf.setFontSize(8.8);
+      pdf.setTextColor(accentRgb[0], accentRgb[1], accentRgb[2]);
+      pdf.text(_rpCleanPdfText(title), margin + 1, y + 5.5);
+      y += 8.2;
+
+      const tokens = _rpExtractAnnotatedTokens(htmlStr);
+      const fontName = isMono ? 'courier' : 'helvetica';
+      const fontSize = isMono ? 8.3 : 8.6;
+      const lineH = 5.1;
+      const spaceW = 1.6;
+      const maxX = pageW - margin;
+      let curX = margin;
+
+      if (tokens.length === 0) {
+        pdf.setFont(fontName, 'normal');
+        pdf.setFontSize(fontSize);
+        pdf.setTextColor(100, 116, 139);
+        pdf.text('(No text recorded)', margin, y);
+        y += 7;
+        return;
+      }
+
+      for (const tok of tokens) {
+        if (tok.newline) {
+          curX = margin;
+          y += lineH;
+          ensureSpace(lineH + 2);
+          continue;
+        }
+        pdf.setFont(fontName, tok.bold ? 'bold' : 'normal');
+        pdf.setFontSize(fontSize);
+        const padX = tok.bg ? 1.1 : 0;
+        const maxTokenW = Math.max(20, contentW - padX * 2);
+        const rawWText = String(tok.text || '');
+        const subChunks = pdf.getTextWidth(rawWText) > maxTokenW
+          ? pdf.splitTextToSize(rawWText, maxTokenW)
+          : [rawWText];
+
+        for (const chunk of subChunks) {
+          const textW = pdf.getTextWidth(chunk);
+          const itemW = textW + padX * 2;
+          if (curX + itemW > maxX && curX > margin) {
+            curX = margin;
+            y += lineH;
+            ensureSpace(lineH + 2);
+          }
+          if (tok.bg) {
+            pdf.setFillColor(tok.bg[0], tok.bg[1], tok.bg[2]);
+            pdf.roundedRect(curX, y - 3.3, itemW, 4.3, 0.7, 0.7, 'F');
+          }
+          pdf.setTextColor(tok.fg[0], tok.fg[1], tok.fg[2]);
+          pdf.text(chunk, curX + padX, y);
+          if (tok.strike) {
+            pdf.setDrawColor(tok.fg[0], tok.fg[1], tok.fg[2]);
+            pdf.setLineWidth(0.22);
+            pdf.line(curX + padX, y - 1.1, curX + padX + textW, y - 1.1);
+          }
+          curX += itemW + spaceW;
+        }
+      }
+      y += 7.5;
+    };
+
+    drawAnnotatedPassage(`Your Transcription - User Passage (${safeNum(d.totalWordsUser, 0)} Words)`, [15, 118, 110], d.annotatedUserHtmlStr || '', true);
+    drawAnnotatedPassage(`Master Passage (${safeNum(d.totalWordsMaterial, 0)} Words)`, [30, 58, 138], d.annotatedRefHtmlStr || '', false);
+  }
+
+  // Add crisp footer with page numbering on every page
+  const totalPages = pdf.getNumberOfPages();
+  const stamp = _rpCleanPdfText(`RP Skill | Ranjan Pathshala Portal - Verified Evaluation Sheet (${new Date().toLocaleDateString()})`);
+  for (let p = 1; p <= totalPages; p++) {
+    pdf.setPage(p);
+    pdf.setDrawColor(203, 213, 225);
+    pdf.setLineWidth(0.2);
+    pdf.line(margin, pageH - 10, pageW - margin, pageH - 10);
+    pdf.setFont('helvetica', 'normal');
+    pdf.setFontSize(7.2);
+    pdf.setTextColor(100, 116, 139);
+    pdf.text(stamp, margin, pageH - 6.2);
+    pdf.text(`Page ${p} of ${totalPages}`, pageW - margin, pageH - 6.2, { align: 'right' });
+  }
+
+  let base64 = '';
+  try {
+    const dataUri = pdf.output('datauristring');
+    const commaIdx = dataUri.indexOf(',');
+    base64 = commaIdx >= 0 ? dataUri.slice(commaIdx + 1) : '';
+  } catch (_b64OutErr) {}
+  return { pdf, base64 };
+}
+
+export function generateFastVectorScorecardPdf(d, safeFileName) {
+  const cleanFileName = String(safeFileName || 'RP_Scorecard.pdf').endsWith('.pdf') ? safeFileName : `${safeFileName}.pdf`;
+  const built = buildFastVectorScorecardPdfDoc(d);
+  built.pdf.save(cleanFileName);
+  return true;
+}
+window.generateFastVectorScorecardPdf = generateFastVectorScorecardPdf;
+
 export async function exportHtmlDocumentToPdf(htmlDoc, safeFileName, overlayTitle = 'Downloading PDF...', overlaySub = '') {
   const cleanFileName = String(safeFileName || 'RP_Report.pdf').endsWith('.pdf') ? safeFileName : `${safeFileName}.pdf`;
   showScorecardTransferOverlay('download', overlayTitle, overlaySub || `Preparing ${cleanFileName}`);
-  let hostEl = null;
+  let iframeEl = null;
   try {
-    const parser = new DOMParser();
-    const parsedDoc = parser.parseFromString(htmlDoc, 'text/html');
-    const styleText = Array.from(parsedDoc.querySelectorAll('style')).map((s) => s.textContent || '').join('\n');
+    // Render inside an isolated offscreen iframe so html2canvas NEVER parses the 400KB main app stylesheet (3x-5x faster!)
+    iframeEl = document.createElement('iframe');
+    iframeEl.setAttribute('aria-hidden', 'true');
+    iframeEl.style.cssText = 'position:fixed; left:-14000px; top:0; width:860px; height:1200px; border:0; background:#ffffff; pointer-events:none; opacity:0;';
+    document.body.appendChild(iframeEl);
 
-    hostEl = document.createElement('div');
-    hostEl.id = 'rp-pdf-offscreen-renderer';
-    hostEl.style.cssText = 'position:fixed; left:-14000px; top:0; width:960px; background:#ffffff; color:#0f172a; z-index:-1; pointer-events:none;';
-    hostEl.innerHTML = `<style>${styleText.replace(/\bbody\b/g, '#rp-pdf-offscreen-body')}</style><div id="rp-pdf-offscreen-body" style="padding:18px; background:#ffffff; color:#0f172a;">${parsedDoc.body ? parsedDoc.body.innerHTML : ''}</div>`;
-    document.body.appendChild(hostEl);
+    const iDoc = iframeEl.contentDocument || iframeEl.contentWindow?.document;
+    if (!iDoc) throw new Error('Could not open isolated PDF iframe');
+    iDoc.open();
+    iDoc.write(htmlDoc);
+    iDoc.close();
 
-    await new Promise((r) => setTimeout(r, 90));
-    const renderRoot = hostEl.querySelector('#rp-pdf-offscreen-body') || hostEl;
+    await new Promise((r) => setTimeout(r, 40));
+    const renderRoot = iDoc.body;
+    const totalH = Math.max(800, renderRoot.scrollHeight + 24);
+    iframeEl.style.height = `${totalH}px`;
+
     const canvas = await html2canvas(renderRoot, {
-      scale: 2,
+      scale: 1.4,
       useCORS: true,
       backgroundColor: '#ffffff',
       logging: false,
-      windowWidth: 960
+      windowWidth: 860,
+      windowHeight: totalH
     });
 
     const pdf = new jsPDF({ orientation: 'p', unit: 'mm', format: 'a4', compress: true });
@@ -6774,7 +7474,7 @@ export async function exportHtmlDocumentToPdf(htmlDoc, safeFileName, overlayTitl
         ctx.fillRect(0, 0, sliceCanvas.width, sliceCanvas.height);
         ctx.drawImage(canvas, 0, offsetY, canvas.width, currentSliceH, 0, 0, canvas.width, currentSliceH);
       }
-      const imgData = sliceCanvas.toDataURL('image/jpeg', 0.94);
+      const imgData = sliceCanvas.toDataURL('image/jpeg', 0.86);
       const renderedH = currentSliceH / pxPerMm;
       if (pageIdx > 0) pdf.addPage();
       pdf.addImage(imgData, 'JPEG', marginMm, marginMm, usableW, renderedH, undefined, 'FAST');
@@ -6784,15 +7484,15 @@ export async function exportHtmlDocumentToPdf(htmlDoc, safeFileName, overlayTitl
 
     pdf.save(cleanFileName);
     updateScorecardTransferOverlayDone(true, 'PDF Downloaded!', cleanFileName);
-    hideScorecardTransferOverlay(1000);
+    hideScorecardTransferOverlay(850);
     return true;
   } catch (err) {
     console.warn('HTML-to-PDF export warning:', err);
     hideScorecardTransferOverlay(0);
     return false;
   } finally {
-    if (hostEl && hostEl.parentNode) {
-      hostEl.parentNode.removeChild(hostEl);
+    if (iframeEl && iframeEl.parentNode) {
+      iframeEl.parentNode.removeChild(iframeEl);
     }
   }
 }
@@ -6805,6 +7505,27 @@ export async function downloadOfficialEvaluatedAnswerSheetPdf() {
     return;
   }
   const safeFileName = `RP_Skill_Scorecard_${String(d.passageTitle || d.examNameVal || 'Exam').replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 48)}.pdf`;
+
+  // Fast Path (<120ms): Use pure vector jsPDF for English/Latin scorecards (no slow html2canvas DOM rasterization!)
+  const sampleText = `${d.passageTitle || ''} ${d.examNameVal || ''} ${d.annotatedRefHtmlStr || ''} ${d.annotatedUserHtmlStr || ''} ${Array.isArray(d.cbtReviewRows) ? d.cbtReviewRows.map((r) => `${r.qText || ''} ${r.userChoice || ''} ${r.correctChoice || ''}`).join(' ') : ''}`;
+  if (!_rpHasUnsupportedPdfScript(sampleText)) {
+    try {
+      showScorecardTransferOverlay('download', 'Generating Official PDF...', safeFileName);
+      await new Promise((r) => requestAnimationFrame(r));
+      const okVector = generateFastVectorScorecardPdf(d, safeFileName);
+      if (okVector) {
+        updateScorecardTransferOverlayDone(true, 'PDF Downloaded Instantly!', safeFileName);
+        hideScorecardTransferOverlay(750);
+        showToast(`✅ Downloaded Official Color-Coded Scorecard PDF (${safeFileName})!`);
+        return;
+      }
+    } catch (vecErr) {
+      console.warn('Fast vector PDF path fallback:', vecErr);
+      hideScorecardTransferOverlay(0);
+    }
+  }
+
+  // Non-ASCII / Hindi Unicode Fast Isolated-Iframe Fallback
   const htmlDoc = buildOfficialEvaluatedScorecardHtml(d);
   const ok = await exportHtmlDocumentToPdf(htmlDoc, safeFileName, 'Downloading Official PDF...', `Preparing ${safeFileName}`);
   if (ok) {
@@ -6825,7 +7546,7 @@ export async function downloadOfficialEvaluatedAnswerSheetPdf() {
     document.body.removeChild(a);
     setTimeout(() => URL.revokeObjectURL(url), 4000);
     updateScorecardTransferOverlayDone(true, 'PDF Downloaded!', generated.fileName);
-    hideScorecardTransferOverlay(1000);
+    hideScorecardTransferOverlay(900);
     showToast(`📄 Downloaded Official Scorecard PDF (${generated.fileName})!`);
   } else {
     hideScorecardTransferOverlay(0);

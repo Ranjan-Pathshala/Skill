@@ -10,12 +10,13 @@ import { onDomReady } from '../core/domReady.ts';
 import { adjustAdminUploadForm, applyAdminTabPermissions, loadAdminData, pushAdminRealtimeNotification, renderAdminMaterialsTable, renderAdminUsers, safeNotify, switchAdminTab } from './adminPanel.js';
 import { autoResetAdminFiltersOnSearch, loadMaterials, loadUserFeedback, renderDashboardUI, renderHelpAdminContacts, renderPitmanSubtabs, renderPromoBanner, renderSubtabs, setupAuthenticatedUI, syncProfileTabUI } from './dashboardAndProfile.js';
 import { escapeHtml, getLocalDateString } from '../utils/formatting.ts';
-import { CLIENT_DEVICE_ID, NOTIFICATION_TTL_24H_MS, apiCall, applyUserCloudStateFromBackend, ensureSessionVerifyLoopRunning, logPortalAction, registerSingleDeviceSession, renderUnsyncedTestRetryBanner, showLoader, showToast, syncPortalDataInBackground, syncUserCloudStateToBackend } from './apiAndCore.js';
+import { CLIENT_DEVICE_ID, CLIENT_DEVICE_NAME, NOTIFICATION_TTL_24H_MS, apiCall, applyUserCloudStateFromBackend, ensureSessionVerifyLoopRunning, fetchPublicFooterStats, logPortalAction, registerSingleDeviceSession, renderUnsyncedTestRetryBanner, showLoader, showToast, syncPortalDataInBackground, syncUserCloudStateToBackend } from './apiAndCore.js';
 import { renderDedicatedLiveTestsTab, renderLiveTestsEverywhere } from './mediaAndDictation.js';
 import { FAKE_INJECTED_RULE_KEYS, initLearningTypingTutor, purgeFakeInjectedRules, renderVideoCourseView, seedRichDemoDataIfNeeded, switchLearningTypingSection } from './videoAndTutor.js';
 import { buildAlphabetBar, initTypingTestWizard, loadTestHistory, populateWordsCategoryDropdown, renderTestHistoryTable, renderWords } from './typingAndEvaluation.js';
 import { renderCbtTestCatalog } from './cbtArena.js';
 import { parseBooleanFlag, resolveAllowedStudentPortalTabs } from '../utils/permissions.ts';
+import { canUserAccessRouteTab, isAdminOrAboveUser } from '../utils/rbac.ts';
 import { isKnownStaticHost } from '../core/config.ts';
 
 const switchHelpTabSection = (...args) => (typeof window.switchHelpTabSection === 'function' ? window.switchHelpTabSection(...args) : undefined);
@@ -32,6 +33,7 @@ export const TAB_DISPLAY_META = {
   'weak-vault': { icon: 'fa-solid fa-vault', label: 'My Weak Outlines Vault' },
   'cbt-revision': { icon: 'fa-solid fa-bookmark', label: 'Saved MCQs & Error Logbook' },
   'livetests': { icon: 'fa-solid fa-tower-broadcast', label: 'Live Tests & Contests' },
+  'books': { icon: 'fa-solid fa-book-open', label: 'RP Book Store' },
   'videocourse': { icon: 'fa-solid fa-clapperboard', label: 'Video Masterclasses' },
   'words': { icon: 'fa-solid fa-pen-nib', label: 'Steno Outlines & Vocab' },
   'pdf': { icon: 'fa-solid fa-book-bookmark', label: 'E-Books & PDF Library' },
@@ -260,19 +262,39 @@ window.currentActiveViewName = 'dashboard';
 export const MAINTENANCE_STORAGE_KEY = 'rp_skill_maintenance_config_v1';
 
 export const ALL_STUDENT_PORTAL_TABS = [
-  'auth', 'dashboard', 'profile', 'buy-plans', 'batch-leaderboard', 'attendance-matrix', 'planner-goals',
+  'auth', 'dashboard', 'profile', 'buy-plans', 'books', 'batch-leaderboard', 'attendance-matrix', 'planner-goals',
   'batchhub', 'weak-vault', 'cbt-revision',
   'livetests', 'videocourse', 'words', 'pdf', 'audio',
   'pitman', 'learningtyping', 'typingtest', 'cbttest', 'test', 'feedback'
 ];
 
 export function getAllowedStudentPortalTabsForUser(userObj) {
+  if (!userObj) return ALL_STUDENT_PORTAL_TABS.slice();
+  const roleStr = String(userObj.role || userObj.Role || 'user').toLowerCase().trim();
+  if (roleStr === 'superadmin' || roleStr === 'admin') return ALL_STUDENT_PORTAL_TABS.slice();
+  // Check if Superadmin explicitly set a custom per-user tab restriction (not ALL / empty).
+  // Partial paid-batch users (e.g., CBT-only) WITHOUT an explicit admin tab restriction keep tabs navigable
+  // so they can access Free / RP-Trail materials in other tabs for 1 attempt (reattempts & paid content remain locked).
+  const explicitRaw =
+    userObj.studentTabPermissions ??
+    userObj.StudentTabPermissions ??
+    userObj.tabPermissions ??
+    userObj.preferences?.studentTabPermissions ??
+    userObj.preferences?.tabPermissions ??
+    '';
+  const explicitList = Array.isArray(explicitRaw)
+    ? explicitRaw.map(s => String(s || '').trim().toLowerCase()).filter(Boolean)
+    : String(explicitRaw || '').split(/[,;|]+/).map(s => s.trim().toLowerCase()).filter(Boolean);
+  const hasExplicitTabLock = explicitList.length > 0 && !explicitList.includes('all') && !explicitList.includes('*') && !explicitList.includes('all_tabs');
+  if (!hasExplicitTabLock) {
+    return ALL_STUDENT_PORTAL_TABS.slice();
+  }
   return resolveAllowedStudentPortalTabs(userObj, ALL_STUDENT_PORTAL_TABS);
 }
 
 export function isStudentPortalTabAllowedForCurrentUser(tabName) {
   const norm = String(tabName || '').toLowerCase().trim();
-  if (!norm || norm === 'dashboard' || norm === 'profile' || norm === 'buy-plans' || norm === 'admin' || norm === 'analytics') return true;
+  if (!norm || norm === 'dashboard' || norm === 'profile' || norm === 'buy-plans' || norm === 'books' || norm === 'admin' || norm === 'analytics') return true;
   if (!portalState.currentUser) return true;
   const allowed = getAllowedStudentPortalTabsForUser(portalState.currentUser);
   return allowed.includes(norm);
@@ -645,11 +667,12 @@ export function navigateTo(tabName, pushHistory = true, fromMenu = false, _bypas
   else if (tabName === 'typing') tabName = 'typingtest';
   else if (tabName === 'help') tabName = 'feedback';
 
-  // Strict Role Security Guard: Never allow non-admin students to open Admin Panel or Analytics via menu search, hash URL, or console
+  // Centralized RBAC Route Guard (single source of truth across superadmin, admin, member, user)
   const __navRoleGuardStr = String(portalState.currentUser.role || 'user').toLowerCase().trim();
-  const __navIsAuthorizedAdmin = (__navRoleGuardStr === 'admin' || __navRoleGuardStr === 'superadmin');
-  if ((tabName === 'admin' || tabName === 'analytics') && !__navIsAuthorizedAdmin) {
-    showToast('🔒 Access Denied: Admin Panel Is Restricted To Authorized Officials Only.');
+  const __navIsAuthorizedAdmin = isAdminOrAboveUser(portalState.currentUser);
+  const __routeGuard = canUserAccessRouteTab(portalState.currentUser, tabName === 'analytics' ? 'admin' : tabName);
+  if (((tabName === 'admin' || tabName === 'analytics') && !__navIsAuthorizedAdmin) || (!__routeGuard.allowed && tabName !== 'analytics' && tabName !== 'batchhub' && tabName !== 'weak-vault' && tabName !== 'cbt-revision')) {
+    showToast(`🔒 Access Denied: ${__routeGuard.reason || 'Admin Panel Is Restricted To Authorized Officials Only.'}`);
     if (typeof logPortalAction === 'function') {
       logPortalAction('ADMIN_ACCESS_BLOCKED', `Blocked unauthorized attempt by role "${__navRoleGuardStr}" to open ${tabName}`);
     }
@@ -825,6 +848,8 @@ export function navigateTo(tabName, pushHistory = true, fromMenu = false, _bypas
         syncPortalDataInBackground(false);
       } else if (tabName === 'buy-plans') {
         if (typeof window.refreshBuyPlansView === 'function') window.refreshBuyPlansView(false);
+      } else if (tabName === 'books') {
+        if (typeof window.loadAndRenderBookStore === 'function') window.loadAndRenderBookStore(false);
       } else if (tabName === 'feedback') {
         if (typeof ensureHelpDeskFeedbackFormVisible === 'function') ensureHelpDeskFeedbackFormVisible();
         if (typeof renderHelpAdminContacts === 'function') renderHelpAdminContacts(true);
@@ -1024,6 +1049,13 @@ export function renderAuthView() {
   // Requirement #13: Top website banner (#announcement-banner) must remain visible after logout / on auth screen
   if (typeof renderPromoBanner === 'function') {
     renderPromoBanner();
+  }
+  // Ensure total site visits & live footer counts stay updated on logged-out / login page
+  if (typeof fetchPublicFooterStats === 'function') {
+    fetchPublicFooterStats();
+  }
+  if (typeof buildAuthShowcaseMarquee === 'function') {
+    buildAuthShowcaseMarquee();
   }
 
   try { portalHooks.emit('afterAuthViewRender'); } catch (_hk) {}
@@ -2073,7 +2105,7 @@ export async function handleLoginSubmit() {
 
       try {
         // Fast single-attempt login (no 40s retry cascade)
-        const res = await apiCall('login', { identifier, password, deviceId: CLIENT_DEVICE_ID, requireMfa: false, mfaVerified: false }, true, 0, 220);
+        const res = await apiCall('login', { identifier, password, deviceId: CLIENT_DEVICE_ID, deviceName: CLIENT_DEVICE_NAME, requireMfa: false, mfaVerified: false }, true, 0, 220);
 
         if (res && (res.success || res.mfaRequired)) {
           const baseUser = (res.user && typeof res.user === 'object') ? { ...res.user } : {
@@ -2169,7 +2201,7 @@ export async function handleLoginSubmit() {
           pushAdminRealtimeNotification({
             type: 'SECURITY_VIOLATION',
             title: '🚨 Failed Login Attempt',
-            message: `Failed login attempt for "${identifier}" from device ${CLIENT_DEVICE_ID}.`,
+            message: `Failed login attempt for "${identifier}" from ${CLIENT_DEVICE_NAME}.`,
             userName: identifier,
             userId: 'ANONYMOUS',
             timestamp: new Date().toISOString()
@@ -3476,15 +3508,201 @@ export function getOrCreateStreamFooterEl(anchorId, streamKey) {
     return footer;
   }
 
+let _activeShowcaseTrackKey = 'all';
+let _showcaseAutoScrollPaused = false;
+let _showcaseHoverPaused = false;
+let _showcaseTouchPausedUntil = 0;
+let _showcaseRafId = 0;
+let _showcaseLastTs = 0;
+let _showcaseSubPixelCarry = 0;
+let _showcaseViewportBound = false;
+
+function _ensureShowcaseAutoScrollLoop() {
+  if (_showcaseRafId || typeof window === 'undefined' || typeof window.requestAnimationFrame !== 'function') return;
+  _showcaseLastTs = 0;
+  const SPEED_PX_PER_SEC = 44;
+
+  const tick = (ts) => {
+    const viewport = document.getElementById('rp-showcase-marquee-viewport');
+    const rail = document.getElementById('rp-showcase-marquee-rail');
+    if (!viewport || !rail || !document.body.contains(viewport)) {
+      _showcaseRafId = 0;
+      return;
+    }
+
+    if (_showcaseLastTs === 0) _showcaseLastTs = ts;
+    const dtSec = Math.min(0.08, Math.max(0, (ts - _showcaseLastTs) / 1000));
+    _showcaseLastTs = ts;
+
+    const authView = document.getElementById('view-auth');
+    const isAuthVisible = !authView || (authView.style.display !== 'none' && authView.offsetParent !== null);
+    const nowMs = Date.now();
+
+    if (
+      isAuthVisible &&
+      !document.hidden &&
+      !_showcaseAutoScrollPaused &&
+      !_showcaseHoverPaused &&
+      nowMs >= _showcaseTouchPausedUntil
+    ) {
+      const firstGroup = rail.querySelector('.rp-showcase-marquee-group');
+      const loopWidth = firstGroup ? firstGroup.offsetWidth : Math.floor(rail.scrollWidth / 2);
+      if (loopWidth > 20 && viewport.scrollWidth > viewport.clientWidth + 4) {
+        _showcaseSubPixelCarry += SPEED_PX_PER_SEC * dtSec;
+        const delta = Math.floor(_showcaseSubPixelCarry);
+        if (delta >= 1) {
+          _showcaseSubPixelCarry -= delta;
+          let nextScroll = viewport.scrollLeft + delta;
+          if (nextScroll >= loopWidth) {
+            nextScroll -= loopWidth;
+          }
+          viewport.scrollLeft = nextScroll;
+        }
+      }
+    }
+
+    _showcaseRafId = window.requestAnimationFrame(tick);
+  };
+
+  _showcaseRafId = window.requestAnimationFrame(tick);
+}
+
+function _bindShowcaseViewportInteractions(viewport) {
+  if (!viewport || _showcaseViewportBound) return;
+  _showcaseViewportBound = true;
+
+  viewport.addEventListener('pointerenter', (e) => {
+    if (e.pointerType === 'mouse') _showcaseHoverPaused = true;
+  }, { passive: true });
+
+  viewport.addEventListener('pointerleave', (e) => {
+    if (e.pointerType === 'mouse') _showcaseHoverPaused = false;
+  }, { passive: true });
+
+  viewport.addEventListener('touchstart', () => {
+    _showcaseTouchPausedUntil = Date.now() + 2500;
+  }, { passive: true });
+
+  viewport.addEventListener('touchend', () => {
+    _showcaseTouchPausedUntil = Date.now() + 1400;
+  }, { passive: true });
+
+  viewport.addEventListener('wheel', () => {
+    _showcaseTouchPausedUntil = Date.now() + 1600;
+  }, { passive: true });
+}
+
+export function buildAuthShowcaseMarquee(trackKey = _activeShowcaseTrackKey) {
+    const showcase = document.getElementById('auth-user-features-showcase');
+    const viewport = document.getElementById('rp-showcase-marquee-viewport');
+    const rail = document.getElementById('rp-showcase-marquee-rail');
+    if (!showcase || !viewport || !rail) return;
+
+    const key = String(trackKey || 'all').trim() || 'all';
+    _activeShowcaseTrackKey = key;
+
+    const sourceTracks = Array.from(showcase.querySelectorAll('.rp-showcase-tracks-source .rp-showcase-track'));
+    const cardsHtmlList = [];
+    sourceTracks.forEach((track) => {
+      const tKey = track.getAttribute('data-track') || '';
+      if (key !== 'all' && tKey !== key) return;
+      const trackNum = track.querySelector('.rp-showcase-track-num')?.textContent?.trim() || '';
+      const trackTitle = track.querySelector('.rp-showcase-track-title')?.textContent?.trim() || '';
+      const accent = track.style.getPropertyValue('--track-accent') || 'var(--primary)';
+      track.querySelectorAll('.auth-user-feature-card').forEach((card) => {
+        const clone = card.cloneNode(true);
+        clone.classList.remove('rp-reveal-ready');
+        clone.classList.add('rp-marquee-feature-card', 'rp-revealed');
+        clone.setAttribute('data-rp-reveal-bound', '1');
+        clone.style.setProperty('--track-accent', accent);
+        clone.style.opacity = '1';
+        clone.style.visibility = 'visible';
+        const topRow = clone.querySelector('.auth-user-feature-card-top');
+        if (topRow && trackNum) {
+          const trackTag = document.createElement('span');
+          trackTag.className = 'rp-marquee-track-label';
+          trackTag.textContent = `Track ${trackNum} · ${trackTitle}`;
+          clone.insertBefore(trackTag, topRow);
+        }
+        cardsHtmlList.push(clone.outerHTML);
+      });
+    });
+
+    if (cardsHtmlList.length === 0) return;
+
+    // Ensure enough cards exist for seamless looping even when filtering a single 4-card track on wide monitors
+    let repeatedCards = cardsHtmlList.slice();
+    while (repeatedCards.length < 8) {
+      repeatedCards = repeatedCards.concat(cardsHtmlList);
+    }
+    const singleSetHtml = repeatedCards.join('');
+    rail.innerHTML = `<div class="rp-showcase-marquee-group">${singleSetHtml}</div><div class="rp-showcase-marquee-group" aria-hidden="true">${singleSetHtml}</div>`;
+
+    viewport.scrollLeft = 0;
+    _showcaseSubPixelCarry = 0;
+    rail.classList.toggle('is-paused', _showcaseAutoScrollPaused);
+    viewport.classList.add('is-ready');
+    _bindShowcaseViewportInteractions(viewport);
+    _ensureShowcaseAutoScrollLoop();
+  }
+
+export function stepAuthShowcaseMarquee(direction = 1) {
+    const viewport = document.getElementById('rp-showcase-marquee-viewport');
+    const rail = document.getElementById('rp-showcase-marquee-rail');
+    if (!viewport || !rail) return;
+    _showcaseTouchPausedUntil = Date.now() + 2200;
+    const firstGroup = rail.querySelector('.rp-showcase-marquee-group');
+    const loopWidth = firstGroup ? firstGroup.offsetWidth : Math.floor(rail.scrollWidth / 2);
+    const stepPx = Math.min(340, Math.max(260, Math.floor(viewport.clientWidth * 0.72)));
+    let target = viewport.scrollLeft + (direction >= 0 ? stepPx : -stepPx);
+    if (loopWidth > 20) {
+      if (target < 0) target = Math.max(0, loopWidth + target);
+      else if (target >= loopWidth) target = target - loopWidth;
+    }
+    viewport.scrollTo({ left: target, behavior: 'smooth' });
+  }
+
+export function toggleAuthShowcaseAutoScroll(btnEl = null) {
+    _showcaseAutoScrollPaused = !_showcaseAutoScrollPaused;
+    _showcaseTouchPausedUntil = 0;
+    const rail = document.getElementById('rp-showcase-marquee-rail');
+    if (rail) rail.classList.toggle('is-paused', _showcaseAutoScrollPaused);
+    const btn = btnEl || document.getElementById('rp-showcase-marquee-toggle-btn');
+    if (btn) {
+      btn.classList.toggle('active', _showcaseAutoScrollPaused);
+      btn.innerHTML = _showcaseAutoScrollPaused
+        ? '<i class="fa-solid fa-play"></i> Resume Scroll'
+        : '<i class="fa-solid fa-pause"></i> Pause Scroll';
+    }
+    if (!_showcaseAutoScrollPaused) {
+      _ensureShowcaseAutoScrollLoop();
+    }
+  }
+
 export function filterAuthShowcaseTrack(trackKey = 'all', btnEl = null) {
     const showcase = document.getElementById('auth-user-features-showcase');
     if (!showcase) return;
     const key = String(trackKey || 'all').trim();
-    showcase.querySelectorAll('.rp-showcase-filter-btn').forEach((btn) => {
+    showcase.querySelectorAll('.rp-showcase-filter-btn:not(.rp-showcase-pause-btn):not(.rp-showcase-step-btn)').forEach((btn) => {
       btn.classList.toggle('active', btnEl ? btn === btnEl : false);
     });
-    showcase.querySelectorAll('.rp-showcase-track').forEach((track) => {
-      const tKey = track.getAttribute('data-track') || '';
-      track.style.display = (key === 'all' || tKey === key) ? 'flex' : 'none';
-    });
+    buildAuthShowcaseMarquee(key);
   }
+
+if (typeof window !== 'undefined') {
+  window.filterAuthShowcaseTrack = filterAuthShowcaseTrack;
+  window.toggleAuthShowcaseAutoScroll = toggleAuthShowcaseAutoScroll;
+  window.stepAuthShowcaseMarquee = stepAuthShowcaseMarquee;
+  window.buildAuthShowcaseMarquee = buildAuthShowcaseMarquee;
+  const _bootShowcaseMarquee = () => {
+    if (document.getElementById('rp-showcase-marquee-rail')) {
+      buildAuthShowcaseMarquee('all');
+    }
+  };
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', _bootShowcaseMarquee, { once: true });
+  } else {
+    queueMicrotask(_bootShowcaseMarquee);
+  }
+}
+

@@ -28,6 +28,32 @@
             <input type="text" id="words-search" class="form-control" placeholder="Search Word ..." oninput="activateAllSubtabs('word')" style="flex: 1; min-width: min(100%, 180px); margin: 0;">
           </div>
           <div class="alphabet-bar" id="alphabet-bar" style="margin-bottom: 0;"></div>
+
+          <!-- DIRECT JUMP TO WORD # & QUICK RANGE NAVIGATOR (Handles large 1,000+ word dictionaries instantaneously) -->
+          <div id="words-jump-toolbar" class="rp-words-jump-bar" style="display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; padding: 8px 10px; border-radius: 10px; background: var(--background); border: 1px solid var(--border);">
+            <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+              <span id="words-count-summary-badge" class="mono-num" style="font-size: 11.5px; font-weight: 800; color: var(--secondary);">0 Words (0 Unlocked)</span>
+              <div id="words-quick-jump-chips" style="display: flex; align-items: center; gap: 5px; flex-wrap: wrap;"></div>
+            </div>
+            <div style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap;">
+              <label for="words-jump-input" style="font-size: 11.5px; font-weight: 800; color: var(--text-muted); margin: 0;">Jump to Word #:</label>
+              <input type="number" id="words-jump-input" class="form-control mono-num" min="1" placeholder="e.g. 250" style="width: 104px; min-height: 32px; padding: 4px 8px; font-size: 12px; margin: 0;" onkeydown="if(event.key==='Enter'){event.preventDefault(); window.jumpToWordNumber && window.jumpToWordNumber(this.value);}">
+              <button type="button" class="btn btn-primary btn-sm" style="min-height: 32px; padding: 4px 11px; font-size: 11.5px;" onclick="window.jumpToWordNumber && window.jumpToWordNumber(document.getElementById('words-jump-input')?.value)">
+                <i class="fa-solid fa-location-arrow"></i> Go
+              </button>
+            </div>
+          </div>
+          <div id="words-window-nav-banner" style="display: none; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; padding: 7px 12px; border-radius: 9px; background: var(--primary-soft, rgba(37,99,235,0.1)); border: 1px solid rgba(37,99,235,0.28); font-size: 12px; font-weight: 700; color: var(--secondary);">
+            <span id="words-window-nav-label">Showing from Word #1</span>
+            <div style="display: flex; gap: 6px; flex-wrap: wrap;">
+              <button type="button" class="btn btn-secondary btn-sm" style="min-height: 28px; padding: 3px 9px; font-size: 11px;" onclick="window.jumpToWordNumber && window.jumpToWordNumber(Math.max(1, (window._rpWordsWindowStartIndex || 0) - 49))">
+                <i class="fa-solid fa-chevron-left"></i> Prev 50
+              </button>
+              <button type="button" class="btn btn-primary btn-sm" style="min-height: 28px; padding: 3px 9px; font-size: 11px;" onclick="window.resetWordsWindowStart && window.resetWordsWindowStart()">
+                <i class="fa-solid fa-angles-up"></i> Back to #1
+              </button>
+            </div>
+          </div>
         </div>
       </div>
 

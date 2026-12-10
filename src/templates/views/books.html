@@ -1,0 +1,119 @@
+<section id="view-books" class="app-view" style="display: none;">
+  <div class="card" style="padding: 16px 18px; margin-bottom: 16px;">
+    <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px; margin-bottom: 14px; padding-bottom: 12px; border-bottom: 1px solid var(--border);">
+      <div>
+        <h2 style="margin: 0; font-size: 18px; font-weight: 800; color: var(--secondary); display: flex; align-items: center; gap: 8px;">
+          <i class="fa-solid fa-book-bookmark" style="color: #0d9488;"></i> RP Book Store (Physical &amp; Virtual eBooks)
+        </h2>
+        <p style="margin: 3px 0 0 0; font-size: 12.5px; color: var(--text-muted);">
+          Order printed shorthand &amp; skill exam books delivered to your address, or unlock instant Virtual eBooks (PDF) inside your portal.
+        </p>
+      </div>
+      <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+        <button type="button" class="btn btn-outline btn-sm" onclick="if(typeof loadAndRenderBookStore==='function') loadAndRenderBookStore(true)">
+          <i class="fa-solid fa-rotate"></i> Refresh Store
+        </button>
+      </div>
+    </div>
+
+    <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; margin-bottom: 14px;">
+      <div class="subtab-bar" id="books-format-filter-bar" style="margin: 0; flex: 1 1 auto;">
+        <button type="button" class="subtab-btn active" data-book-filter="all" onclick="filterBookStoreCatalog('all', this)">All Books</button>
+        <button type="button" class="subtab-btn" data-book-filter="physical" onclick="filterBookStoreCatalog('physical', this)">Physical Copies</button>
+        <button type="button" class="subtab-btn" data-book-filter="virtual" onclick="filterBookStoreCatalog('virtual', this)">Virtual eBooks</button>
+        <button type="button" class="subtab-btn" data-book-filter="orders" onclick="filterBookStoreCatalog('orders', this)">My Orders &amp; eBooks <span id="books-my-orders-count" class="subtab-badge" style="margin-top:0; margin-left:4px;">0</span></button>
+      </div>
+      <div style="flex: 0 1 260px; min-width: 180px;">
+        <input type="text" id="books-search-input" class="form-control" placeholder="Search book title, author, exam..." oninput="renderBookStoreGrid()" aria-label="Search books">
+      </div>
+    </div>
+
+    <div id="books-catalog-section">
+      <div id="books-catalog-grid" class="rp-books-grid">
+        <div style="grid-column: 1 / -1; text-align: center; padding: 32px; color: var(--text-muted);">
+          <i class="fa-solid fa-spinner fa-spin"></i> Loading RP Book Store...
+        </div>
+      </div>
+    </div>
+
+    <div id="books-orders-section" style="display: none;">
+      <div id="books-my-orders-list" style="display: flex; flex-direction: column; gap: 10px;">
+        <div style="text-align: center; padding: 28px; color: var(--text-muted);">No book orders yet.</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Book Purchase & Format Checkout Modal -->
+  <div class="modal-backdrop" id="book-checkout-modal" style="display: none;" role="dialog" aria-modal="true" aria-labelledby="book-checkout-modal-title">
+    <div class="modal-content" style="max-width: 540px;">
+      <div class="modal-header">
+        <span id="book-checkout-modal-title" style="display: inline-flex; align-items: center; gap: 8px;">
+          <i class="fa-solid fa-cart-shopping" style="color: var(--primary);"></i> Order Book
+        </span>
+        <button type="button" class="btn btn-outline btn-sm" onclick="closeBookCheckoutModal()">
+          <i class="fa-solid fa-xmark"></i> Close
+        </button>
+      </div>
+      <div class="modal-body">
+        <form id="book-checkout-form" onsubmit="event.preventDefault(); submitBookStoreOrder();" style="display: flex; flex-direction: column; gap: 12px;">
+          <input type="hidden" id="book-checkout-id" value="">
+          <div id="book-checkout-summary" style="padding: 10px 12px; border-radius: 10px; background: var(--background); border: 1px solid var(--border);"></div>
+
+          <div>
+            <label style="display: block; font-size: 12px; font-weight: 800; color: var(--secondary); margin-bottom: 6px;">1. Choose Format <span class="required-star">*</span></label>
+            <div id="book-checkout-format-options" style="display: flex; flex-direction: column; gap: 8px;"></div>
+          </div>
+
+          <div id="book-checkout-virtual-info" style="display: none; padding: 10px 12px; border-radius: 9px; background: rgba(13, 148, 136, 0.1); border: 1px solid rgba(13, 148, 136, 0.35); font-size: 12px; color: var(--secondary);">
+            <i class="fa-solid fa-bolt" style="color: #0d9488;"></i> <strong>Instant Portal Access:</strong> Once your payment is verified, this Virtual eBook (PDF) will unlock directly inside <strong>My Orders &amp; eBooks</strong>. No shipping address needed.
+          </div>
+
+          <div id="book-checkout-shipping-fields" style="display: none; flex-direction: column; gap: 9px; padding: 12px; border-radius: 10px; background: var(--background); border: 1px solid var(--border);">
+            <div style="font-size: 12px; font-weight: 800; color: var(--secondary);"><i class="fa-solid fa-truck-fast" style="color: var(--primary);"></i> 2. Physical Delivery Address</div>
+            <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 8px;">
+              <div>
+                <label style="font-size: 11px; font-weight: 700; color: var(--text-muted);">Recipient Name *</label>
+                <input type="text" id="book-ship-name" class="form-control" placeholder="Full Name">
+              </div>
+              <div>
+                <label style="font-size: 11px; font-weight: 700; color: var(--text-muted);">Mobile Number *</label>
+                <input type="tel" id="book-ship-phone" class="form-control" placeholder="10-digit mobile">
+              </div>
+            </div>
+            <div>
+              <label style="font-size: 11px; font-weight: 700; color: var(--text-muted);">House / Street / Landmark *</label>
+              <textarea id="book-ship-address" class="form-control" rows="2" placeholder="Complete postal address with landmark"></textarea>
+            </div>
+            <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px;">
+              <div>
+                <label style="font-size: 11px; font-weight: 700; color: var(--text-muted);">City &amp; State *</label>
+                <input type="text" id="book-ship-city" class="form-control" placeholder="e.g. Patna, Bihar">
+              </div>
+              <div>
+                <label style="font-size: 11px; font-weight: 700; color: var(--text-muted);">PIN Code *</label>
+                <input type="text" id="book-ship-pincode" class="form-control" maxlength="10" placeholder="6-digit PIN">
+              </div>
+            </div>
+          </div>
+
+          <div id="book-checkout-upi-info" style="padding: 10px 12px; border-radius: 10px; background: var(--background); border: 1px dashed var(--border-strong, var(--border)); font-size: 12px; color: var(--secondary);"></div>
+
+          <div>
+            <label style="display: block; font-size: 12px; font-weight: 800; color: var(--secondary); margin-bottom: 4px;">Payment / UPI Transaction Reference (UTR) <span class="required-star">*</span></label>
+            <input type="text" id="book-checkout-utr" class="form-control" placeholder="Enter 12-digit UTR / UPI Ref ID (or FREE for ₹0 books)" required>
+          </div>
+
+          <div style="display: flex; justify-content: space-between; align-items: center; gap: 10px; padding-top: 8px; border-top: 1px solid var(--border); flex-wrap: wrap;">
+            <div>
+              <span style="font-size: 11px; color: var(--text-muted); display: block;">Total Payable</span>
+              <strong id="book-checkout-total-price" style="font-size: 18px; color: var(--primary); font-variant-numeric: tabular-nums;">₹0</strong>
+            </div>
+            <button type="submit" id="book-checkout-submit-btn" class="btn btn-primary">
+              <i class="fa-solid fa-check-circle"></i> Place Book Order
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
+  </div>
+</section>

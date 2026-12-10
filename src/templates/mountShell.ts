@@ -26,6 +26,7 @@ import cbttestViewHtml from './views/cbttest.html?raw';
 import testViewHtml from './views/test.html?raw';
 import feedbackViewHtml from './views/feedback.html?raw';
 import buyPlansViewHtml from './views/buy-plans.html?raw';
+import booksViewHtml from './views/books.html?raw';
 import profileViewHtml from './views/profile.html?raw';
 import adminViewHtml from './views/admin.html?raw';
 
@@ -47,6 +48,7 @@ export const PORTAL_VIEWS: ReadonlyArray<{ id: string; html: string }> = [
   { id: 'test', html: testViewHtml },
   { id: 'feedback', html: feedbackViewHtml },
   { id: 'buy-plans', html: buyPlansViewHtml },
+  { id: 'books', html: booksViewHtml },
   { id: 'profile', html: profileViewHtml },
   { id: 'admin', html: adminViewHtml },
 ];

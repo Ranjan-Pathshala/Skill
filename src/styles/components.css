@@ -776,7 +776,7 @@ code, pre, .mono-num { font-family: 'JetBrains Mono', monospace; font-variant-nu
 
 .alpha-btn.active, .alpha-btn:hover { background: var(--primary); color: #fff; border-color: var(--primary); }
 
-@media (max-width: 768px) {
+@media (max-width: 768px) and (orientation: portrait) {
       .grid-cards:not([style*="grid-template-columns"]),
       .video-grid-cards,
       .eval-rule-cards-grid,
@@ -787,9 +787,28 @@ code, pre, .mono-num { font-family: 'JetBrains Mono', monospace; font-variant-nu
       #learning-uploaded-exercises-grid,
       #words-grid,
       #pitman-grid,
-      #video-grid {
+      #video-grid,
+      #books-catalog-grid {
         grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
         gap: 8px !important;
+      }
+    }
+
+@media (max-width: 960px) and (orientation: landscape) {
+      .grid-cards:not([style*="grid-template-columns"]),
+      .video-grid-cards,
+      .eval-rule-cards-grid,
+      #pdf-grid,
+      #videocourse-grid,
+      #audio-grid,
+      #cbttest-grid,
+      #learning-uploaded-exercises-grid,
+      #words-grid,
+      #pitman-grid,
+      #video-grid,
+      #books-catalog-grid {
+        grid-template-columns: repeat(auto-fill, minmax(185px, 1fr)) !important;
+        gap: 10px !important;
       }
     }
 
@@ -907,9 +926,6 @@ table tbody tr:hover { background-color: rgba(37, 99, 235, 0.04); }
       .btn:not(.btn-sm) { min-height: 38px; }
       .btn-sm { min-height: 30px; padding: 5px 10px; line-height: 1.25; }
       .form-control { min-height: 40px; font-size: 14px; }
-      .grid-cards:not([style*="grid-template-columns"]) { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; gap: 8px !important; }
-      .video-grid-cards { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; gap: 8px !important; }
-      .eval-rule-cards-grid { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; gap: 8px !important; }
       .eval-rule-select-card { padding: 8px 9px !important; font-size: 11.5px !important; }
       .brand-title { font-size: 14px; }
       .dashboard-welcome { flex-direction: column; align-items: flex-start !important; gap: 10px; padding: 16px !important; }
@@ -2850,9 +2866,6 @@ body,
 #learning-passage-display::-webkit-scrollbar,
 #transcribe-original-preview::-webkit-scrollbar,
 #live-test-adjusted-passage-preview::-webkit-scrollbar,
-#admin-monthly-attendance-matrix-container::-webkit-scrollbar,
-#student-attendance-calendar-grid::-webkit-scrollbar,
-.rp-att-scroll-wrap::-webkit-scrollbar,
 .rp-visible-scrollbar::-webkit-scrollbar,
 .table-responsive::-webkit-scrollbar {
   display: block !important;
@@ -2868,9 +2881,6 @@ body,
 #learning-passage-display::-webkit-scrollbar-track,
 #transcribe-original-preview::-webkit-scrollbar-track,
 #live-test-adjusted-passage-preview::-webkit-scrollbar-track,
-#admin-monthly-attendance-matrix-container::-webkit-scrollbar-track,
-#student-attendance-calendar-grid::-webkit-scrollbar-track,
-.rp-att-scroll-wrap::-webkit-scrollbar-track,
 .rp-visible-scrollbar::-webkit-scrollbar-track,
 .table-responsive::-webkit-scrollbar-track {
   background: var(--background, #f1f5f9) !important;
@@ -2884,9 +2894,6 @@ body,
 #learning-passage-display::-webkit-scrollbar-thumb,
 #transcribe-original-preview::-webkit-scrollbar-thumb,
 #live-test-adjusted-passage-preview::-webkit-scrollbar-thumb,
-#admin-monthly-attendance-matrix-container::-webkit-scrollbar-thumb,
-#student-attendance-calendar-grid::-webkit-scrollbar-thumb,
-.rp-att-scroll-wrap::-webkit-scrollbar-thumb,
 .rp-visible-scrollbar::-webkit-scrollbar-thumb,
 .table-responsive::-webkit-scrollbar-thumb {
   background: #64748b !important;
@@ -2896,9 +2903,23 @@ body,
 
 #test-material-passage-text::-webkit-scrollbar-thumb:hover,
 #test-user-input::-webkit-scrollbar-thumb:hover,
-.rp-att-scroll-wrap::-webkit-scrollbar-thumb:hover,
 .rp-visible-scrollbar::-webkit-scrollbar-thumb:hover {
   background: var(--primary, #2563eb) !important;
+}
+
+/* Hide redundant scrollbars on horizontal tracks that already have Left/Right navigation buttons */
+#admin-monthly-attendance-matrix-container,
+#student-attendance-calendar-grid,
+.rp-att-scroll-wrap {
+  scrollbar-width: none !important;
+  -ms-overflow-style: none !important;
+}
+#admin-monthly-attendance-matrix-container::-webkit-scrollbar,
+#student-attendance-calendar-grid::-webkit-scrollbar,
+.rp-att-scroll-wrap::-webkit-scrollbar {
+  display: none !important;
+  width: 0 !important;
+  height: 0 !important;
 }
 
 .rp-nav-collapse-btn {

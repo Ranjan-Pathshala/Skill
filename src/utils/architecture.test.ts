@@ -33,20 +33,20 @@ test('all 7 modular CSS stylesheets exist and are imported by src/styles/index.c
   }
 });
 
-test('all 19 HTML views and both modal suites are extracted into src/templates/', () => {
+test('all 20 HTML views and both modal suites are extracted into src/templates/', () => {
   const viewFiles = fs.readdirSync(path.join(ROOT, 'src/templates/views')).filter((f) => f.endsWith('.html'));
-  assert.equal(viewFiles.length, 19, `Expected 19 modular HTML views, found ${viewFiles.length}`);
+  assert.equal(viewFiles.length, 20, `Expected 20 modular HTML views, found ${viewFiles.length}`);
   assert.ok(fs.existsSync(path.join(ROOT, 'src/templates/shell.html')));
   assert.ok(fs.existsSync(path.join(ROOT, 'src/templates/modals/core-modals.html')));
   assert.ok(fs.existsSync(path.join(ROOT, 'src/templates/modals/enterprise-modals.html')));
 });
 
-test('all 11 ES feature modules have zero duplicate exports and zero monkey-patch chains', () => {
+test('all 12 ES feature modules have zero duplicate exports and zero monkey-patch chains', () => {
   const featureDir = path.join(ROOT, 'src/features');
   const files = fs
     .readdirSync(featureDir)
     .filter((f) => f.endsWith('.js') && f !== 'registerHooks.js');
-  assert.equal(files.length, 11, `Expected 11 domain feature modules, found ${files.length}`);
+  assert.equal(files.length, 12, `Expected 12 domain feature modules, found ${files.length}`);
 
   const exportedFnOwners = new Map<string, string>();
   const duplicates: string[] = [];

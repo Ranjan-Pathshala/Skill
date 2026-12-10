@@ -105,7 +105,8 @@ body.cbt-exam-fullscreen-lock #cbt-active-interface .cbt-question-scroll-body {
 #cbt-options-list {
         min-width: 0;
         max-width: 100%;
-        overflow-wrap: anywhere;
+        overflow-wrap: break-word;
+        word-break: normal;
       }
 
 #cbt-question-text img,

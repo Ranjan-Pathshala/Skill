@@ -9,7 +9,7 @@ import { portalHooks } from '../core/hooks.ts';
 import { onDomReady, scheduleFrameTasks } from '../core/domReady.ts';
 import { ALL_STUDENT_PORTAL_TABS, TAB_DISPLAY_META, applyStudentPortalTabPermissions, closeAllDeviceNavMenu, ensureHelpDeskFeedbackFormVisible, getMaintenanceConfig, getUserCustomPreferences, getWorkingTabsUnderMaintenance, isUserEmailAlreadyVerified, markUserEmailVerified, markUserMobileVerified, navigateTo, openAllDeviceNavMenu, renderAuthView, renderNotificationCenterUI, sortMaterialsLatestFirst, startUserEngagementSessionTracker, switchAuthTab, syncUnverifiedEmailPortalLockUI, syncVerifiedBadgesAcrossPortal, toggleNotificationCenterDrawer, updateActiveTabHeaderBadge } from './authAndNavigation.js';
 import { applyAdminTabPermissions, getBatchMonitorsList, getBatchMonitorsMap, getUserAssignedBatch, getUserAssignedBatchesList, getUserMonitorBatchesList, parseBatchListValue, populateAllBatchSelectDropdowns, renderAdminBatchDiscussionBoard, renderAdminFeedback, renderAdminLeaderboard, renderAdminLogs, renderAdminMaterialsTable, renderAdminSubtabsTable, renderAdminUsers, renderDashboardBatchMonitoringHub, userHasBatchAssigned } from './adminPanel.js';
-import { DEFAULT_LOGO_URL, SITE_NAME, apiCall, applyAppTheme, cleanupAllAuthAndSessionResources, clearAllPortalCacheOnLogout, fetchPublicFooterStats, filterRecordsForCurrentUser, flushUserCloudStateSyncNow, isMaterialTypeMatch, logPortalAction, mergeMaterialsByType, normalizeMaterialRecord, renderGlobalWatermark, showToast, syncPortalDataInBackground, syncUserCloudStateToBackend } from './apiAndCore.js';
+import { DEFAULT_LOGO_URL, SITE_NAME, apiCall, applyAppTheme, cleanupAllAuthAndSessionResources, clearAllPortalCacheOnLogout, closeAllOpenPortalModalsOnLogout, fetchPublicFooterStats, filterRecordsForCurrentUser, flushUserCloudStateSyncNow, isMaterialTypeMatch, logPortalAction, mergeMaterialsByType, normalizeMaterialRecord, renderGlobalWatermark, showToast, syncPortalDataInBackground, syncUserCloudStateToBackend } from './apiAndCore.js';
 import { escapeHtml, formatLocalDate, getLocalDateString, rpSanitizeUrl } from '../utils/formatting.ts';
 import { initLearningTypingTutor, renderVideoCourseView, seedRichDemoDataIfNeeded } from './videoAndTutor.js';
 import { renderAdminEvaluationRulesTable, renderLiveTestsEverywhere } from './mediaAndDictation.js';
@@ -569,6 +569,7 @@ export function executeLogout(_bypassUnsavedGuard = false) {
           sessionToken: prevUser.token || prevUser.sessionToken || ''
         }, true);
       }
+      closeAllOpenPortalModalsOnLogout(false);
       cleanupAllAuthAndSessionResources();
       portalState.currentUser = null;
       clearAllPortalCacheOnLogout();
@@ -983,8 +984,16 @@ export function renderDashboardUI() {
       if (document.getElementById('stat-cbt-uploaded')) document.getElementById('stat-cbt-uploaded').innerText = (portalState.globalData.stats && portalState.globalData.stats.totalCbtTests !== undefined && portalState.globalData.stats.totalCbtTests > 0) ? portalState.globalData.stats.totalCbtTests : cbtCount;
       if (document.getElementById('stat-total-tests-given')) document.getElementById('stat-total-tests-given').innerText = totalTestsGivenCount;
 
-      if (document.getElementById('footer-total-users')) document.getElementById('footer-total-users').innerText = (portalState.globalData.stats && portalState.globalData.stats.totalUsers) || 0;
-      if (document.getElementById('footer-total-visits')) document.getElementById('footer-total-visits').innerText = (portalState.globalData.stats && portalState.globalData.stats.totalVisits) || 0;
+      const safeTotalUsers = Math.max(
+        Number(portalState.globalData.totalUsers || 0),
+        Number((portalState.globalData.stats && portalState.globalData.stats.totalUsers) || 0)
+      );
+      const safeTotalVisits = Math.max(
+        Number(portalState.globalData.totalVisits || 0),
+        Number((portalState.globalData.stats && portalState.globalData.stats.totalVisits) || 0)
+      );
+      if (document.getElementById('footer-total-users')) document.getElementById('footer-total-users').innerText = safeTotalUsers;
+      if (document.getElementById('footer-total-visits')) document.getElementById('footer-total-visits').innerText = safeTotalVisits;
 
       // Critical above-the-fold UI renders immediately
       renderPromoBanner();

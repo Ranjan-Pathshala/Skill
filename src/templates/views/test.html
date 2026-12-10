@@ -47,14 +47,14 @@
     <!-- Collapsible Date Range & Server Fetch Drawer (Hidden by default; opened via Date Range button) -->
     <div id="history-date-range-group" style="display: none; margin-bottom: 14px; padding: 12px 14px; border-radius: 12px; background: var(--background); border: 1px solid var(--border);">
       <div style="display: flex; align-items: flex-end; flex-wrap: wrap; gap: 10px; justify-content: space-between;">
-        <div style="display: flex; align-items: flex-end; flex-wrap: wrap; gap: 10px; flex: 1 1 280px; min-width: 0;">
-          <div style="flex: 1 1 140px; min-width: 130px; max-width: 190px;">
+        <div class="rp-history-date-inputs-row" style="display: flex; align-items: flex-end; flex-wrap: wrap; gap: 10px; flex: 1 1 280px; min-width: 0; width: 100%;">
+          <div class="rp-mobile-date-field" style="flex: 1 1 145px; min-width: 135px;">
             <label for="history-start-date" style="display: block; font-size: 11px; font-weight: 800; color: var(--text-muted); margin-bottom: 4px; text-transform: uppercase; letter-spacing: 0.03em;">From Date</label>
-            <input type="date" id="history-start-date" class="form-control" title="Start Date" onchange="window.onHistoryDateFilterChange()" style="width: 100%; min-height: 36px; padding: 6px 10px; font-size: 12.5px; margin: 0;">
+            <input type="date" id="history-start-date" class="form-control rp-date-input-visible" title="Start Date" aria-label="From Date" placeholder="YYYY-MM-DD" onchange="window.onHistoryDateFilterChange()" style="width: 100%; min-height: 40px; padding: 7px 10px; font-size: 13px; margin: 0;">
           </div>
-          <div style="flex: 1 1 140px; min-width: 130px; max-width: 190px;">
+          <div class="rp-mobile-date-field" style="flex: 1 1 145px; min-width: 135px;">
             <label for="history-end-date" style="display: block; font-size: 11px; font-weight: 800; color: var(--text-muted); margin-bottom: 4px; text-transform: uppercase; letter-spacing: 0.03em;">To Date</label>
-            <input type="date" id="history-end-date" class="form-control" title="End Date" onchange="window.onHistoryDateFilterChange()" style="width: 100%; min-height: 36px; padding: 6px 10px; font-size: 12.5px; margin: 0;">
+            <input type="date" id="history-end-date" class="form-control rp-date-input-visible" title="End Date" aria-label="To Date" placeholder="YYYY-MM-DD" onchange="window.onHistoryDateFilterChange()" style="width: 100%; min-height: 40px; padding: 7px 10px; font-size: 13px; margin: 0;">
           </div>
           <div style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap;">
             <button type="button" class="btn btn-primary btn-sm" onclick="window.loadUserHistoryServerPage(true)" title="Fetch History for Selected Date Range" style="min-height: 36px; padding: 6px 13px; font-size: 12px; font-weight: 700;">

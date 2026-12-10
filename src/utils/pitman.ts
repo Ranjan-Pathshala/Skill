@@ -8,21 +8,37 @@ const STOP_WORDS = new Set([
   'before', 'being', 'between', 'under', 'where', 'while', 'shall', 'other',
 ]);
 
+const HINDI_STOP_WORDS = new Set([
+  'और', 'तथा', 'लेकिन', 'परंतु', 'क्योंकि', 'इसलिए', 'इसके', 'उनके', 'हमारे', 'आपके',
+  'द्वारा', 'लिए', 'साथ', 'अथवा', 'यदि', 'अतः', 'एवं', 'किंतु', 'जबकि', 'जिससे',
+]);
+
+function tokenizePassageUnicode(text: string): string[] {
+  const matches = String(text || '').match(/[\p{L}\p{M}]+(?:['’-][\p{L}\p{M}]+)*/gu);
+  if (!matches) return [];
+  return matches
+    .map((w) => w.replace(/^['’-]+|['’-]+$/g, '').trim())
+    .filter(Boolean);
+}
+
 export function extractHardWordsFromPassage(passage: string, limit: number = 50): string[] {
   const safeLimit = Math.max(1, limit);
-  const allTokens = String(passage || '')
-    .split(/[^A-Za-z'-]+/)
-    .map((w) => w.replace(/^['-]+|['-]+$/g, '').trim())
-    .filter((w) => w.length >= 5 && !STOP_WORDS.has(w.toLowerCase()));
+  const allTokens = tokenizePassageUnicode(passage).filter((w) => {
+    const low = w.toLowerCase();
+    return w.length >= 4 && !STOP_WORDS.has(low) && !HINDI_STOP_WORDS.has(low);
+  });
 
   const uniqueLong = new Map<string, string>();
   const uniqueMed = new Map<string, string>();
+  const uniqueShort = new Map<string, string>();
   for (const w of allTokens) {
     const key = w.toLowerCase();
     if (w.length >= 6) {
       if (!uniqueLong.has(key)) uniqueLong.set(key, w);
-    } else if (!uniqueLong.has(key) && !uniqueMed.has(key)) {
-      uniqueMed.set(key, w);
+    } else if (w.length === 5) {
+      if (!uniqueLong.has(key) && !uniqueMed.has(key)) uniqueMed.set(key, w);
+    } else if (!uniqueLong.has(key) && !uniqueMed.has(key) && !uniqueShort.has(key)) {
+      uniqueShort.set(key, w);
     }
   }
 
@@ -36,11 +52,19 @@ export function extractHardWordsFromPassage(passage: string, limit: number = 50)
   const medSorted = Array.from(uniqueMed.values()).sort(
     (a, b) => b.length - a.length || a.localeCompare(b),
   );
-  return [...longSorted, ...medSorted].slice(0, safeLimit);
+  if (longSorted.length + medSorted.length >= safeLimit) {
+    return [...longSorted, ...medSorted].slice(0, safeLimit);
+  }
+
+  const shortSorted = Array.from(uniqueShort.values()).sort(
+    (a, b) => b.length - a.length || a.localeCompare(b),
+  );
+  return [...longSorted, ...medSorted, ...shortSorted].slice(0, safeLimit);
 }
 
 const NON_DIR_COMMON_WORDS = new Set([
   ...STOP_WORDS,
+  ...HINDI_STOP_WORDS,
   'are', 'was', 'has', 'had', 'his', 'her', 'not', 'but', 'you', 'can', 'all',
   'who', 'may', 'its', 'out', 'one', 'two', 'new', 'old', 'our', 'way', 'any',
   'how', 'did', 'set', 'say', 'she', 'him', 'own', 'see', 'now', 'use', 'also',
@@ -66,31 +90,28 @@ export function extractNonDirectoryWordsFromPassage(
   for (const entry of Array.isArray(directoryWords) ? directoryWords : []) {
     const raw = String(entry || '').trim();
     if (!raw) continue;
-    const normFull = raw.toLowerCase().replace(/[^a-z'-]/g, '');
+    const normFull = raw.toLowerCase().replace(/[^\p{L}\p{M}'’-]/gu, '');
     if (normFull) directorySet.add(normFull);
-    for (const part of raw.split(/[^A-Za-z'-]+/)) {
-      const p = part.replace(/^['-]+|['-]+$/g, '').toLowerCase();
+    for (const part of tokenizePassageUnicode(raw)) {
+      const p = part.toLowerCase();
       if (p) directorySet.add(p);
     }
   }
 
   const excludeSet = new Set<string>();
   for (const w of Array.isArray(excludeWords) ? excludeWords : []) {
-    const clean = String(w || '').replace(/^['-]+|['-]+$/g, '').toLowerCase().trim();
+    const clean = String(w || '').replace(/^['’-]+|['’-]+$/g, '').toLowerCase().trim();
     if (clean) excludeSet.add(clean);
   }
 
-  const tokens = String(passage || '')
-    .split(/[^A-Za-z'-]+/)
-    .map((w) => w.replace(/^['-]+|['-]+$/g, '').trim())
-    .filter((w) => {
-      if (w.length < 3) return false;
-      const low = w.toLowerCase();
-      if (!/[a-z]/.test(low)) return false;
-      if (NON_DIR_COMMON_WORDS.has(low)) return false;
-      if (directorySet.has(low) || excludeSet.has(low)) return false;
-      return true;
-    });
+  const tokens = tokenizePassageUnicode(passage).filter((w) => {
+    if (w.length < 3) return false;
+    const low = w.toLowerCase();
+    if (!/\p{L}/u.test(low)) return false;
+    if (NON_DIR_COMMON_WORDS.has(low)) return false;
+    if (directorySet.has(low) || excludeSet.has(low)) return false;
+    return true;
+  });
 
   const primarySeen = new Map<string, string>();
   const shortSeen = new Map<string, string>();

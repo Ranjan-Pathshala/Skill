@@ -19,6 +19,7 @@ import * as cbtArenaMod from '../features/cbtArena.js';
 import * as weakVaultAndPlannerMod from '../features/weakVaultAndPlanner.js';
 import * as communityAndAnalyticsMod from '../features/communityAndAnalytics.js';
 import * as feesAndBillingMod from '../features/feesAndBilling.js';
+import * as bookStoreMod from '../features/bookStore.js';
 
 export function bindPortalGlobals(): void {
   if (typeof window === 'undefined') return;
@@ -40,6 +41,7 @@ export function bindPortalGlobals(): void {
   ...weakVaultAndPlannerMod,
   ...communityAndAnalyticsMod,
   ...feesAndBillingMod,
+  ...bookStoreMod,
   };
 
   const win = window as unknown as Record<string, unknown>;

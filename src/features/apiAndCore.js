@@ -51,7 +51,9 @@ export const READ_ONLY_ACTIONS = {
   'getShorthandPads': true,
   'getShorthandPadAnnotations': true,
   'getFeeInstallmentLedger': true,
-  'getGranularAuditDiffs': true
+  'getGranularAuditDiffs': true,
+  'getBooks': true,
+  'getBookOrders': true
 };
 
 export const NON_CACHEABLE_READ_ACTIONS = {
@@ -103,6 +105,10 @@ export const QUEUEABLE_WRITE_ACTIONS = {
   'appointBatchMonitor': true,
   'updateUserRoleStatus': true,
   'updateUserBatch': true,
+  'saveBook': true,
+  'deleteBook': true,
+  'submitBookOrder': true,
+  'updateBookOrderStatus': true,
   'bulkUpdateUserBatches': true,
   'manageSubtab': true,
   'updateBannerSettings': true,
@@ -689,7 +695,7 @@ export function normalizeAllPortalCollections() {
 
 export function runOneTimeZeroSeedPurge() {
       try {
-        if (!localStorage.getItem('steno_clean_zero_seed_v9')) {
+        if (!localStorage.getItem('steno_clean_zero_seed_v10')) {
           localStorage.removeItem('steno_all_eval_rules');
           localStorage.removeItem('steno_live_scheduled_tests');
           localStorage.removeItem('steno_dashboard_custom_banner');
@@ -698,6 +704,7 @@ export function runOneTimeZeroSeedPurge() {
           localStorage.removeItem('steno_admin_realtime_notifs_v1');
           localStorage.removeItem('steno_fast_cache_v3');
           localStorage.removeItem('rp_portal_fast_cache_v1');
+          localStorage.removeItem(FAST_CACHE_KEY);
           localStorage.removeItem('rp_institute_batches_v2');
           localStorage.removeItem('steno_institute_batches_v1');
           localStorage.removeItem('rp_batch_validity_map_v1');
@@ -722,7 +729,7 @@ export function runOneTimeZeroSeedPurge() {
             }
           } catch (e) { localStorage.removeItem('rp_skill_weak_outlines_vault_v1'); }
 
-          localStorage.setItem('steno_clean_zero_seed_v9', 'true');
+          localStorage.setItem('steno_clean_zero_seed_v10', 'true');
         }
       } catch (e) {}
     }
@@ -1503,7 +1510,7 @@ export function isMaterialTypeMatch(mType, targetType) {
 
 export function mergeMaterialsByType(type, incomingMaterials, incomingSubtabs, options = {}) {
       const normType = String(type || '').toLowerCase().trim();
-      if (Array.isArray(incomingMaterials) && incomingMaterials.length > 0) {
+      if (Array.isArray(incomingMaterials)) {
         const normalizedIncoming = incomingMaterials.map(normalizeMaterialRecord);
         if (!normType || normType === 'all') {
           portalState.materialsData = normalizedIncoming;
@@ -1513,7 +1520,7 @@ export function mergeMaterialsByType(type, incomingMaterials, incomingSubtabs, o
         }
         if (portalState.globalData) portalState.globalData.materials = portalState.materialsData;
       }
-      if (Array.isArray(incomingSubtabs) && incomingSubtabs.length > 0) {
+      if (Array.isArray(incomingSubtabs)) {
         const normalizedSubs = incomingSubtabs.map(normalizeSubtabRecord);
         if (!normType || normType === 'all') {
           portalState.subtabsData = normalizedSubs;
@@ -1820,8 +1827,8 @@ export async function syncPortalDataInBackground(force = false) {
             if (dashRes.dashboardCustomBanner && typeof dashRes.dashboardCustomBanner === 'object') {
               saveDashboardCustomBannerConfig(dashRes.dashboardCustomBanner);
             }
-            if (Array.isArray(dashRes.dateSpecificBanners) && dashRes.dateSpecificBanners.length > 0) {
-              const dbMap = getDateSpecificBannersMap();
+            if (Array.isArray(dashRes.dateSpecificBanners)) {
+              const dbMap = {};
               dashRes.dateSpecificBanners.forEach(b => {
                 if (b && b.date) dbMap[b.date] = b;
               });
@@ -1840,12 +1847,12 @@ export async function syncPortalDataInBackground(force = false) {
               saveInstituteBatchesList(cleanServerBatches, false);
             }
             if (dashRes.batchMonitorsMap && typeof dashRes.batchMonitorsMap === 'object') {
-              saveBatchMonitorsMap(mergeBatchMonitorsMaps(getBatchMonitorsMap(), dashRes.batchMonitorsMap));
+              saveBatchMonitorsMap(dashRes.batchMonitorsMap);
             }
             if (Array.isArray(dashRes.batchGroupMessages)) {
               portalState.globalData.batchGroupMessages = dashRes.batchGroupMessages;
             }
-            if (Array.isArray(dashRes.leaderboardHistory) && dashRes.leaderboardHistory.length > 0) {
+            if (Array.isArray(dashRes.leaderboardHistory)) {
               portalState.globalData.leaderboardHistory = dashRes.leaderboardHistory;
               portalState.globalData.history = dashRes.leaderboardHistory;
             } else if (Array.isArray(dashRes.history) && dashRes.history.length > 0) {
@@ -2192,6 +2199,38 @@ export const CLIENT_DEVICE_ID = (() => {
       return id;
     })();
 
+export function getHumanReadableDeviceName(uaOverride) {
+      const ua = String(uaOverride || (typeof navigator !== 'undefined' ? navigator.userAgent : '') || '');
+      if (!ua) return 'Web Browser';
+      let browser = 'Browser';
+      if (/Edg\//i.test(ua)) browser = 'Microsoft Edge';
+      else if (/OPR\/|Opera/i.test(ua)) browser = 'Opera';
+      else if (/SamsungBrowser/i.test(ua)) browser = 'Samsung Internet';
+      else if (/Firefox\//i.test(ua)) browser = 'Firefox';
+      else if (/Chrome\//i.test(ua) && !/Chromium/i.test(ua)) browser = 'Chrome';
+      else if (/Safari\//i.test(ua) && !/Chrome/i.test(ua)) browser = 'Safari';
+
+      let osLabel = 'Device';
+      if (/iPhone/i.test(ua)) osLabel = 'iPhone (iOS)';
+      else if (/iPad/i.test(ua)) osLabel = 'iPad (iPadOS)';
+      else if (/Android/i.test(ua)) {
+        const modelMatch = ua.match(/Android\s[^;]+;\s*([^;)]+)/i);
+        const rawModel = modelMatch && modelMatch[1] ? modelMatch[1].replace(/\s*Build\/.*$/i, '').trim() : '';
+        osLabel = (rawModel && rawModel.length <= 28 && !/^K$/i.test(rawModel)) ? `${rawModel} (Android)` : 'Android Mobile';
+      } else if (/Windows NT/i.test(ua)) osLabel = 'Windows PC';
+      else if (/Macintosh|Mac OS X/i.test(ua)) osLabel = 'Mac';
+      else if (/CrOS/i.test(ua)) osLabel = 'Chromebook';
+      else if (/Linux/i.test(ua)) osLabel = 'Linux PC';
+
+      return `${browser} on ${osLabel}`;
+    }
+
+export const CLIENT_DEVICE_NAME = getHumanReadableDeviceName();
+if (typeof window !== 'undefined') {
+      window.getHumanReadableDeviceName = getHumanReadableDeviceName;
+      window.CLIENT_DEVICE_NAME = CLIENT_DEVICE_NAME;
+    }
+
 export const singleSessionChannel = (() => {
       try {
         return (typeof BroadcastChannel !== 'undefined') ? new BroadcastChannel('rp_skill_single_session_channel') : null;
@@ -2326,6 +2365,76 @@ export function cleanupAllAuthAndSessionResources() {
         try { window._sharedWarningAudioCtx.close(); } catch (e) {}
         window._sharedWarningAudioCtx = null;
       }
+      // 8. Immediately close & purge ALL open modals/viewers (comparison, PDF, test, CBT, video, etc.)
+      closeAllOpenPortalModalsOnLogout(true);
+    }
+
+export function closeAllOpenPortalModalsOnLogout(preserveSecurityAlert = true) {
+      try {
+        window.isCbtExamActive = false;
+        window.activeTestMaterial = null;
+        window.activeScheduledLiveTestObj = null;
+        window.activeScheduledLiveTestEndTime = null;
+        window._rpActiveCombinedLiveTestState = null;
+
+        // Pause and unload any active audio/video players
+        document.querySelectorAll('audio, video').forEach((mediaEl) => {
+          try {
+            mediaEl.pause();
+            mediaEl.removeAttribute('src');
+            mediaEl.load();
+          } catch (_mErr) {}
+        });
+
+        // Exit fullscreen if active
+        if (document.fullscreenElement && typeof document.exitFullscreen === 'function') {
+          try { document.exitFullscreen().catch(() => {}); } catch (_fsErr) {}
+        }
+
+        // Hide every open modal backdrop/overlay except the security termination alert when preserved
+        document.querySelectorAll('.modal-backdrop, .modal-overlay, [role="dialog"]').forEach((el) => {
+          if (preserveSecurityAlert && el.id === 'session-termination-alert-modal') return;
+          el.classList.add('hidden');
+          if (el.style && el.style.display && el.style.display !== 'none') {
+            el.style.display = 'none';
+          }
+        });
+
+        // Explicitly close and clear sensitive comparison / reader / exam modal bodies so nothing stays visible underneath
+        const sensitiveModalIds = [
+          'comparison-modal',
+          'reader-modal',
+          'test-modal',
+          'cbt-exam-modal',
+          'video-modal',
+          'image-lightbox-modal',
+          'book-checkout-modal'
+        ];
+        sensitiveModalIds.forEach((mid) => {
+          const m = document.getElementById(mid);
+          if (m) {
+            m.classList.add('hidden');
+            m.style.display = '';
+          }
+        });
+
+        const sensitiveBodyIds = [
+          'comparison-modal-body',
+          'reader-modal-body',
+          'test-main-body-container',
+          'video-player-container'
+        ];
+        sensitiveBodyIds.forEach((bid) => {
+          const b = document.getElementById(bid);
+          if (b) b.innerHTML = '';
+        });
+
+        document.body.classList.remove('modal-open', 'cbt-fullscreen-active');
+        document.body.style.overflow = '';
+      } catch (_closeErr) {}
+    }
+if (typeof window !== 'undefined') {
+      window.closeAllOpenPortalModalsOnLogout = closeAllOpenPortalModalsOnLogout;
     }
 
 export function clearAllPortalCacheOnLogout() {
@@ -2456,6 +2565,7 @@ export function forceSingleDeviceLogout(reasonMsg, isBlockedAccount, isDifferent
       if (!portalState.currentUser) return;
       const uid = portalState.currentUser.userId;
       const uname = portalState.currentUser.name;
+      closeAllOpenPortalModalsOnLogout(true);
       cleanupAllAuthAndSessionResources();
       portalState.currentUser = null;
       clearAllPortalCacheOnLogout();
@@ -2463,6 +2573,7 @@ export function forceSingleDeviceLogout(reasonMsg, isBlockedAccount, isDifferent
       renderAuthView();
       switchAuthTab('login');
       if (typeof renderPromoBanner === 'function') renderPromoBanner();
+      if (typeof fetchPublicFooterStats === 'function') fetchPublicFooterStats();
       showSecurityTerminationWarning(reasonMsg, Boolean(isBlockedAccount), isDifferentDeviceFlag);
       showToast((isBlockedAccount ? '🚫 ' : '🔒 ') + (reasonMsg || 'Your session was logged out.'));
     }
@@ -2847,14 +2958,16 @@ export async function _coreApiCall(action, payload = {}, silent = false, retries
       }
 
       const requestSessionToken = (portalState.currentUser && (portalState.currentUser.sessionToken || portalState.currentUser.token)) ? String(portalState.currentUser.sessionToken || portalState.currentUser.token) : '';
+      if (!payload.deviceName) payload.deviceName = CLIENT_DEVICE_NAME;
+      if (!payload.deviceId) payload.deviceId = CLIENT_DEVICE_ID;
       if (portalState.currentUser && portalState.currentUser.userId) {
         if (!payload.requesterId) payload.requesterId = portalState.currentUser.userId;
         if (!payload.requesterName) payload.requesterName = portalState.currentUser.name;
         if (!payload.sessionToken) payload.sessionToken = requestSessionToken;
-        if (!payload.deviceId) payload.deviceId = CLIENT_DEVICE_ID;
         payload.authUserId = portalState.currentUser.userId;
         payload.authSessionToken = requestSessionToken;
         payload.authDeviceId = CLIENT_DEVICE_ID;
+        payload.authDeviceName = CLIENT_DEVICE_NAME;
       }
 
       const execPromise = (async () => {

@@ -617,25 +617,31 @@ window.toggleAdminAutoWeeklyReportToAll = async function(enabled) {
 
 window.triggerAdminSendWeeklyReportToAllNow = async function() {
         const statusEl = document.getElementById('admin-weekly-report-status-msg');
-        if (statusEl) statusEl.innerHTML = '<span style="color:var(--primary); font-weight:800;"><i class="fas fa-spinner fa-spin"></i> Dispatching Weekly Progress Reports to all active students, parents &amp; Telegram...</span>';
+        const chSel = document.getElementById('admin-weekly-report-channel-select');
+        const deliveryChannel = chSel ? String(chSel.value || 'both').toLowerCase() : 'both';
+        const chLabel = deliveryChannel === 'email'
+            ? 'Email Only'
+            : (deliveryChannel === 'telegram' ? 'Telegram Only' : 'Email + Telegram');
+        if (statusEl) statusEl.innerHTML = `<span style="color:var(--primary); font-weight:800;"><i class="fas fa-spinner fa-spin"></i> Dispatching Weekly Progress Reports via ${escapeHtml(chLabel)}...</span>`;
         try {
             if (typeof apiCall === 'function') {
                 const timeStr = getSavedWeeklyReportTimeStr();
                 const res = await apiCall('sendWeeklyReportToAll', {
                     period: 'weekly',
+                    deliveryChannel,
                     autoSendEnabled: true,
-                    emailAutoSendEnabled: true,
-                    telegramAutoSendEnabled: true,
+                    emailAutoSendEnabled: deliveryChannel !== 'telegram',
+                    telegramAutoSendEnabled: deliveryChannel !== 'email',
                     weeklyTime: timeStr
                 });
-                const msg = (res && res.message) || 'Weekly Progress Reports dispatched to all registered student & parent emails!';
-                if (statusEl) statusEl.innerHTML = `<span style="color:#059669; font-weight:800;">✅ ${escapeHtml(msg)}</span>`;
-                if (typeof showToast === 'function') showToast(msg, 'success');
+                const msg = (res && res.message) || `Weekly Progress Reports Dispatched Via ${chLabel}!`;
+                if (statusEl) statusEl.innerHTML = `<span style="color:${res && res.success === false ? '#dc2626' : '#059669'}; font-weight:800;">${res && res.success === false ? '⚠️' : '✅'} ${escapeHtml(msg)}</span>`;
+                if (typeof showToast === 'function') showToast(msg, res && res.success === false ? 'error' : 'success');
                 return;
             }
         } catch (e) {}
-        if (statusEl) statusEl.innerHTML = '<span style="color:#059669; font-weight:800;">✅ Weekly Progress Reports queued &amp; dispatched to all students/parents!</span>';
-        if (typeof showToast === 'function') showToast('📤 Weekly Progress Reports dispatched to all students & parents!', 'success');
+        if (statusEl) statusEl.innerHTML = `<span style="color:#059669; font-weight:800;">✅ Weekly Progress Reports Queued Via ${escapeHtml(chLabel)}!</span>`;
+        if (typeof showToast === 'function') showToast(`📤 Weekly Progress Reports Dispatched Via ${chLabel}!`, 'success');
     };
 
 window.triggerAdminSendDailyCategoryReportNow = async function() {

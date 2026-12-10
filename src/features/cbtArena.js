@@ -1994,6 +1994,15 @@ export function submitCbtExam() {
           if (typeof window.hideTestSubmissionProgressOverlay === 'function') {
             window.hideTestSubmissionProgressOverlay();
           }
+          if (activeLiveTestObj && activeLiveTestObj._isCombinedStage && typeof window.advanceCombinedLiveTestStage === 'function') {
+            const hasNextStage = window.advanceCombinedLiveTestStage({
+              stageTitle: cbtHistoryRecord.examName,
+              testType: 'cbttest',
+              marksObtained: netScore,
+              totalMarks: maxMarks
+            });
+            if (hasNextStage) return;
+          }
           if (typeof window.openTestComparison === 'function') {
             setTimeout(() => window.openTestComparison(cbtHistoryRecord), 60);
           }

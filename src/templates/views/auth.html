@@ -248,10 +248,25 @@
             <button type="button" class="rp-showcase-filter-btn" onclick="filterAuthShowcaseTrack('track-2', this)">02 · Typing &amp; CBT (5)</button>
             <button type="button" class="rp-showcase-filter-btn" onclick="filterAuthShowcaseTrack('track-3', this)">03 · Analytics &amp; Plan (4)</button>
             <button type="button" class="rp-showcase-filter-btn" onclick="filterAuthShowcaseTrack('track-4', this)">04 · Batch &amp; Library (4)</button>
+            <div class="rp-showcase-scroll-controls">
+              <button type="button" class="rp-showcase-filter-btn rp-showcase-step-btn" onclick="stepAuthShowcaseMarquee(-1)" title="Scroll Modules Left" aria-label="Scroll Modules Left">
+                <i class="fa-solid fa-chevron-left"></i>
+              </button>
+              <button type="button" id="rp-showcase-marquee-toggle-btn" class="rp-showcase-filter-btn rp-showcase-pause-btn" onclick="toggleAuthShowcaseAutoScroll(this)" title="Pause or Resume Auto-Scrolling Modules">
+                <i class="fa-solid fa-pause"></i> Pause Scroll
+              </button>
+              <button type="button" class="rp-showcase-filter-btn rp-showcase-step-btn" onclick="stepAuthShowcaseMarquee(1)" title="Scroll Modules Right" aria-label="Scroll Modules Right">
+                <i class="fa-solid fa-chevron-right"></i>
+              </button>
+            </div>
           </div>
         </div>
 
-        <div class="rp-showcase-tracks-stack">
+        <div id="rp-showcase-marquee-viewport" class="rp-showcase-marquee-viewport" aria-label="Auto-scrolling 18 integrated exam modules">
+          <div id="rp-showcase-marquee-rail" class="rp-showcase-marquee-rail"></div>
+        </div>
+
+        <div class="rp-showcase-tracks-stack rp-showcase-tracks-source" aria-hidden="true">
           <!-- TRACK 01: STENOGRAPHY & SHORTHAND STUDIO -->
           <div class="rp-showcase-track" data-track="track-1" style="--track-accent: #2563eb;">
             <div class="rp-showcase-track-head">

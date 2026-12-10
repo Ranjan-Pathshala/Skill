@@ -360,7 +360,7 @@ body.dark-mode #profile-popup label,
       font-weight: 800;
       line-height: 1.28;
       color: var(--secondary);
-      overflow-wrap: anywhere;
+      overflow-wrap: break-word;
     }
 
 .rp-dash-carousel-caption-text {
@@ -369,7 +369,7 @@ body.dark-mode #profile-popup label,
       line-height: 1.38;
       color: var(--text-muted);
       margin-top: 2px;
-      overflow-wrap: anywhere;
+      overflow-wrap: break-word;
     }
 
 .rp-dash-carousel-arrow {
@@ -781,8 +781,8 @@ table td, table th, .stat-value, .tabular-nums,
     flex-wrap: wrap;
     font-family: 'Bricolage Grotesque', 'Plus Jakarta Sans', sans-serif;
     color: #ffffff;
-    overflow-wrap: anywhere;
-    word-break: break-word;
+    overflow-wrap: break-word;
+    word-break: normal;
     max-width: 100%;
   }
 
@@ -815,7 +815,7 @@ table td, table th, .stat-value, .tabular-nums,
     font-size: 13px !important;
     color: rgba(226, 232, 240, 0.9);
     margin: 0;
-    overflow-wrap: anywhere;
+    overflow-wrap: break-word;
   }
 
 .dashboard-welcome.rp-saas-dash-hero .rp-dash-hero-desc strong {

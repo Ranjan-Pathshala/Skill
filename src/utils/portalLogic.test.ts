@@ -15,6 +15,13 @@ import {
   formatAlertTitleCase,
 } from './formatting.ts';
 import {
+  normalizePortalRole,
+  canUserPerformAction,
+  canUserAccessOwnedRecord,
+  canUserAccessRouteTab,
+  isFreeTrailOpenMaterial,
+} from './rbac.ts';
+import {
   areHomophones,
   computeWordDiff,
   detectHomophoneErrors,
@@ -1259,3 +1266,81 @@ test('normalizeDateYmdLocal prevents UTC ISO date drift and computeEffectiveTabs
   assert.equal(isMaterialModuleAllowedForUser(multiStudentEffective, 'pdf'), true);
   assert.equal(isMaterialModuleAllowedForUser(multiStudentEffective, 'words'), false);
 });
+
+test('centralized RBAC cleanly separates superadmin, admin, member, user, and guest permissions & ownership', () => {
+  assert.equal(normalizePortalRole('superadmin'), 'superadmin');
+  assert.equal(normalizePortalRole('ADMIN'), 'admin');
+  assert.equal(normalizePortalRole('Member'), 'member');
+  assert.equal(normalizePortalRole('student'), 'user');
+  assert.equal(normalizePortalRole(''), 'guest');
+
+  const superadmin = { userId: 'sa@rp.in', role: 'superadmin' };
+  const admin = { userId: 'adm@rp.in', role: 'admin' };
+  const member = { userId: 'mem@rp.in', role: 'member' };
+  const user = { userId: 'stu@rp.in', role: 'user' };
+  const guest = null;
+
+  // Superadmin-only actions strictly guarded
+  assert.equal(canUserPerformAction(superadmin, 'updateUserRoleStatus'), true);
+  assert.equal(canUserPerformAction(admin, 'updateUserRoleStatus'), false);
+  assert.equal(canUserPerformAction(superadmin, 'updateStudentTabPermissions'), true);
+  assert.equal(canUserPerformAction(admin, 'updateStudentTabPermissions'), false);
+
+  // Admin & above actions (including Books & Moderation)
+  assert.equal(canUserPerformAction(superadmin, 'saveBook'), true);
+  assert.equal(canUserPerformAction(admin, 'saveBook'), true);
+  assert.equal(canUserPerformAction(member, 'saveBook'), false);
+  assert.equal(canUserPerformAction(user, 'saveBook'), false);
+  assert.equal(canUserPerformAction(guest, 'saveBook'), false);
+
+  // Route-level guards across all 4 roles + guest + books + virtual views
+  assert.equal(canUserAccessRouteTab(guest, 'auth').allowed, true);
+  assert.equal(canUserAccessRouteTab(guest, 'books').allowed, false);
+  assert.equal(canUserAccessRouteTab(guest, 'books').redirectTo, 'auth');
+  assert.equal(canUserAccessRouteTab(user, 'books').allowed, true);
+  assert.equal(canUserAccessRouteTab(user, 'batchhub').allowed, true);
+  assert.equal(canUserAccessRouteTab(user, 'weak-vault').allowed, true);
+  assert.equal(canUserAccessRouteTab(user, 'cbt-revision').allowed, true);
+  assert.equal(canUserAccessRouteTab(user, 'admin').allowed, false);
+  assert.equal(canUserAccessRouteTab(user, 'admin').redirectTo, 'dashboard');
+  assert.equal(canUserAccessRouteTab(member, 'admin').allowed, false);
+  assert.equal(canUserAccessRouteTab(admin, 'admin').allowed, true);
+  assert.equal(canUserAccessRouteTab(superadmin, 'admin').allowed, true);
+
+  // Strict ownership isolation for users & members
+  assert.equal(canUserAccessOwnedRecord(user, 'stu@rp.in'), true);
+  assert.equal(canUserAccessOwnedRecord(user, 'other@rp.in'), false);
+  assert.equal(canUserAccessOwnedRecord(member, 'mem@rp.in'), true);
+  assert.equal(canUserAccessOwnedRecord(member, 'stu@rp.in'), false);
+  assert.equal(canUserAccessOwnedRecord(admin, 'stu@rp.in'), true);
+  assert.equal(canUserAccessOwnedRecord(superadmin, 'stu@rp.in'), true);
+
+  // Free / RP-Trail open material detection for partial paid-batch 1-attempt access
+  assert.equal(isFreeTrailOpenMaterial({ AccessLevel: 'public', TargetBatch: 'RP-Trail' }), true);
+  assert.equal(isFreeTrailOpenMaterial({ AccessLevel: 'user', TargetBatch: 'ALL' }), true);
+  assert.equal(isFreeTrailOpenMaterial({ AccessLevel: 'public', TargetBatch: 'SSC-Paid-Batch' }), false);
+  assert.equal(isFreeTrailOpenMaterial({ AccessLevel: 'paid', TargetBatch: 'RP-Trail' }), false);
+  assert.equal(isFreeTrailOpenMaterial({ AccessLevel: 'admin', TargetBatch: 'ALL' }), false);
+});
+
+test('formatAlertTitleCase capitalizes every word while preserving acronyms, emails, URLs, and emojis', () => {
+  assert.equal(
+    formatAlertTitleCase('failed to save live test settings.'),
+    'Failed To Save Live Test Settings.',
+  );
+  assert.equal(
+    formatAlertTitleCase('✅ live test result PDF sent to telegram (CBT, WPM, SSC)!'),
+    '✅ Live Test Result PDF Sent To Telegram (CBT, WPM, SSC)!',
+  );
+  assert.equal(
+    formatAlertTitleCase('contact admin@rp-skill.in or visit https://ranjanpathshala.in/live now'),
+    'Contact admin@rp-skill.in Or Visit https://ranjanpathshala.in/live Now',
+  );
+  assert.equal(
+    formatAlertTitleCase('15-min auto-reminder dispatched for batch-a'),
+    '15-Min Auto-Reminder Dispatched For Batch-A',
+  );
+  assert.equal(formatAlertTitleCase(''), '');
+});
+
+

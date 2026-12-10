@@ -2787,7 +2787,9 @@ window.submitStudentFeeUtrPayment = async function () {
         utr: utr,
         paymentMode: mode,
         remarks: finalRemarks,
-        isZeroFeeRequest: isZeroFeeRequest
+        isZeroFeeRequest: isZeroFeeRequest,
+        autoApprove: false,
+        isSelfEnrollmentRequest: true
       };
 
       // Re-validate coupon usage limit & batch scope immediately prior to submitting payment
