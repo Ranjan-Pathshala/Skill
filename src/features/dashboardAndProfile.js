@@ -16,6 +16,7 @@ import { renderAdminEvaluationRulesTable, renderLiveTestsEverywhere } from './me
 import { buildAlphabetBar, getUniversalUrl, initTypingTestWizard, populateWordsCategoryDropdown, renderMaterialsList, renderPitmanList, renderWords } from './typingAndEvaluation.js';
 import { renderCbtTestCatalog } from './cbtArena.js';
 import { isGoogleDriveOrDocsUrl } from '../utils/mediaProxy.ts';
+import { resolveAuthoritativeFooterStats } from '../utils/portalStats.ts';
 
 const populateAdminValidityTargetDropdown = (...args) => (typeof window.populateAdminValidityTargetDropdown === 'function' ? window.populateAdminValidityTargetDropdown(...args) : undefined);
 const switchDashboardFocusTab = (...args) => (typeof window.switchDashboardFocusTab === 'function' ? window.switchDashboardFocusTab(...args) : undefined);
@@ -984,16 +985,13 @@ export function renderDashboardUI() {
       if (document.getElementById('stat-cbt-uploaded')) document.getElementById('stat-cbt-uploaded').innerText = (portalState.globalData.stats && portalState.globalData.stats.totalCbtTests !== undefined && portalState.globalData.stats.totalCbtTests > 0) ? portalState.globalData.stats.totalCbtTests : cbtCount;
       if (document.getElementById('stat-total-tests-given')) document.getElementById('stat-total-tests-given').innerText = totalTestsGivenCount;
 
-      const safeTotalUsers = Math.max(
-        Number(portalState.globalData.totalUsers || 0),
-        Number((portalState.globalData.stats && portalState.globalData.stats.totalUsers) || 0)
-      );
-      const safeTotalVisits = Math.max(
-        Number(portalState.globalData.totalVisits || 0),
-        Number((portalState.globalData.stats && portalState.globalData.stats.totalVisits) || 0)
-      );
-      if (document.getElementById('footer-total-users')) document.getElementById('footer-total-users').innerText = safeTotalUsers;
-      if (document.getElementById('footer-total-visits')) document.getElementById('footer-total-visits').innerText = safeTotalVisits;
+      const resolvedFooter = resolveAuthoritativeFooterStats({
+        serverStats: portalState.globalData?.stats || null,
+        topLevelState: portalState.globalData,
+        hasAuthoritativeServerStats: Boolean(portalState.globalData?._authoritativeServerStats)
+      });
+      if (document.getElementById('footer-total-users')) document.getElementById('footer-total-users').innerText = resolvedFooter.totalUsers;
+      if (document.getElementById('footer-total-visits')) document.getElementById('footer-total-visits').innerText = resolvedFooter.totalVisits;
 
       // Critical above-the-fold UI renders immediately
       renderPromoBanner();

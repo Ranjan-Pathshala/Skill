@@ -17,6 +17,7 @@ import { initTypingTestWizard, mergeHistoryTranscriptsPreservingCache, renderTes
 import { isKnownStaticHost, resolveStandaloneBackendUrl } from '../core/config.ts';
 import { escapeHtml, formatAlertTitleCase, normalizeMediaClipTimeValue } from '../utils/formatting.ts';
 import { normalizePunctRuleMode } from '../utils/evaluationEngine.ts';
+import { resolveAuthoritativeFooterStats } from '../utils/portalStats.ts';
 if (typeof window !== 'undefined') window.formatAlertTitleCase = formatAlertTitleCase;
 
 export const READ_ONLY_ACTIONS = {
@@ -1770,6 +1771,31 @@ export async function syncPortalDataInBackground(force = false) {
             _lastDashboardSyncOkTs = Date.now();
             showPortalLoadRetryBanner(false);
             portalState.globalData = { ...portalState.globalData, ...dashRes };
+            if (dashRes.stats && typeof dashRes.stats === 'object') {
+              const resolvedDashStats = resolveAuthoritativeFooterStats({
+                serverStats: dashRes.stats,
+                hasAuthoritativeServerStats: true
+              });
+              portalState.globalData._authoritativeServerStats = true;
+              portalState.globalData.activeUsers = resolvedDashStats.activeUsers;
+              portalState.globalData.totalUsers = resolvedDashStats.totalUsers;
+              portalState.globalData.totalVisits = resolvedDashStats.totalVisits;
+              portalState.globalData.stats = {
+                ...dashRes.stats,
+                activeUsers: resolvedDashStats.activeUsers,
+                totalUsers: resolvedDashStats.totalUsers,
+                totalVisits: resolvedDashStats.totalVisits
+              };
+              try {
+                localStorage.setItem('rp_public_footer_stats_cache_v1', JSON.stringify(resolvedDashStats));
+              } catch (_fsCacheErr) {}
+              const actEl = document.getElementById('footer-active-users');
+              const usrEl = document.getElementById('footer-total-users');
+              const visEl = document.getElementById('footer-total-visits');
+              if (actEl) actEl.textContent = String(resolvedDashStats.activeUsers);
+              if (usrEl) usrEl.textContent = String(resolvedDashStats.totalUsers);
+              if (visEl) visEl.textContent = String(resolvedDashStats.totalVisits);
+            }
             if (dashRes.mandatoryMobileVerification !== undefined) {
               window._rpMandatoryMobileVerification = Boolean(dashRes.mandatoryMobileVerification);
               if (typeof window.syncMandatoryMobileVerificationUI === 'function') {
@@ -2099,55 +2125,56 @@ export async function fetchPublicFooterStats() {
       const userElement = document.getElementById('footer-total-users');
       const visitElement = document.getElementById('footer-total-visits');
 
-      // Hydrate immediately from cached public stats so logged-out visitors never see 0 while fetching
-      try {
-        const cachedRaw = localStorage.getItem('rp_public_footer_stats_cache_v1');
-        if (cachedRaw) {
-          const cachedStats = JSON.parse(cachedRaw);
-          if (cachedStats && typeof cachedStats === 'object') {
-            if (!portalState.globalData) portalState.globalData = {};
-            portalState.globalData.stats = { ...(portalState.globalData.stats || {}), ...cachedStats };
-            const cachedTotal = Number(cachedStats.totalUsers || 0) || 0;
-            const cachedActiveRaw = Number(cachedStats.activeUsers || 0) || 0;
-            const cachedActive = cachedTotal > 0 ? Math.min(cachedTotal, Math.max(1, cachedActiveRaw)) : Math.max(1, cachedActiveRaw);
-            portalState.globalData.activeUsers = cachedActive;
-            portalState.globalData.totalUsers = Math.max(Number(portalState.globalData.totalUsers || 0), cachedTotal);
-            portalState.globalData.totalVisits = Math.max(Number(portalState.globalData.totalVisits || 0), Number(cachedStats.totalVisits || 0));
-            if (activeElement) activeElement.textContent = String(portalState.globalData.activeUsers);
-            if (userElement) userElement.textContent = String(portalState.globalData.totalUsers);
-            if (visitElement) visitElement.textContent = String(portalState.globalData.totalVisits);
+      // Hydrate optimistically from cached public stats ONLY before authoritative server stats arrive
+      if (!portalState.globalData?._authoritativeServerStats) {
+        try {
+          const cachedRaw = localStorage.getItem('rp_public_footer_stats_cache_v1');
+          if (cachedRaw) {
+            const cachedStats = JSON.parse(cachedRaw);
+            if (cachedStats && typeof cachedStats === 'object') {
+              if (!portalState.globalData) portalState.globalData = {};
+              const hydrated = resolveAuthoritativeFooterStats({
+                topLevelState: portalState.globalData,
+                cachedStats,
+                hasAuthoritativeServerStats: false
+              });
+              portalState.globalData.stats = { ...(portalState.globalData.stats || {}), ...cachedStats, ...hydrated };
+              portalState.globalData.activeUsers = hydrated.activeUsers;
+              portalState.globalData.totalUsers = hydrated.totalUsers;
+              portalState.globalData.totalVisits = hydrated.totalVisits;
+              if (activeElement) activeElement.textContent = String(hydrated.activeUsers);
+              if (userElement) userElement.textContent = String(hydrated.totalUsers);
+              if (visitElement) visitElement.textContent = String(hydrated.totalVisits);
+            }
           }
-        }
-      } catch (e) {}
+        } catch (e) {}
+      }
 
       const res = await apiCall('getPublicStats', {}, true);
       if (res && res.success) {
         const rawStats = (res.stats && typeof res.stats === 'object') ? res.stats : res;
-        const totalUsersVal = Number(rawStats.totalUsers ?? rawStats.total_users ?? 0) || 0;
-        const rawActiveVal = Math.max(Number(rawStats.activeUsers ?? rawStats.active_users ?? 0) || 0, 1);
-        const activeUsersVal = totalUsersVal > 0 ? Math.min(totalUsersVal, rawActiveVal) : rawActiveVal;
-        const totalVisitsVal = Number(rawStats.totalVisits ?? rawStats.total_visits ?? 0) || 0;
+        const authoritative = resolveAuthoritativeFooterStats({
+          serverStats: rawStats,
+          hasAuthoritativeServerStats: true
+        });
         if (!portalState.globalData) portalState.globalData = {};
+        portalState.globalData._authoritativeServerStats = true;
         portalState.globalData.stats = {
           ...(portalState.globalData.stats || {}),
           ...(res.stats && typeof res.stats === 'object' ? res.stats : {}),
-          activeUsers: activeUsersVal,
-          totalUsers: totalUsersVal,
-          totalVisits: totalVisitsVal
+          activeUsers: authoritative.activeUsers,
+          totalUsers: authoritative.totalUsers,
+          totalVisits: authoritative.totalVisits
         };
-        portalState.globalData.activeUsers = activeUsersVal;
-        portalState.globalData.totalUsers = Math.max(Number(portalState.globalData.totalUsers || 0), totalUsersVal);
-        portalState.globalData.totalVisits = Math.max(Number(portalState.globalData.totalVisits || 0), totalVisitsVal);
+        portalState.globalData.activeUsers = authoritative.activeUsers;
+        portalState.globalData.totalUsers = authoritative.totalUsers;
+        portalState.globalData.totalVisits = authoritative.totalVisits;
         try {
-          localStorage.setItem('rp_public_footer_stats_cache_v1', JSON.stringify({
-            activeUsers: portalState.globalData.activeUsers,
-            totalUsers: portalState.globalData.totalUsers,
-            totalVisits: portalState.globalData.totalVisits
-          }));
+          localStorage.setItem('rp_public_footer_stats_cache_v1', JSON.stringify(authoritative));
         } catch (e) {}
-        if (activeElement) activeElement.textContent = String(portalState.globalData.activeUsers);
-        if (userElement) userElement.textContent = String(portalState.globalData.totalUsers);
-        if (visitElement) visitElement.textContent = String(portalState.globalData.totalVisits);
+        if (activeElement) activeElement.textContent = String(authoritative.activeUsers);
+        if (userElement) userElement.textContent = String(authoritative.totalUsers);
+        if (visitElement) visitElement.textContent = String(authoritative.totalVisits);
 
         const contacts = res.adminContacts || (res.stats && res.stats.adminContacts);
         if (Array.isArray(contacts) && contacts.length > 0) {

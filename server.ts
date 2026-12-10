@@ -356,11 +356,14 @@ function hashCacheKey(cacheKey: string): string {
   return crypto.createHash('sha1').update(cacheKey).digest('hex');
 }
 
-function removeDiskCacheEntry(cacheKey: string): void {
+function removeDiskCacheEntry(cacheKey: string, preserveFilePath?: string): void {
   const existing = DISK_CACHE_INDEX.get(cacheKey);
   if (!existing) return;
   DISK_CACHE_INDEX.delete(cacheKey);
   totalDiskCacheBytes = Math.max(0, totalDiskCacheBytes - existing.size);
+  if (preserveFilePath && existing.filePath === preserveFilePath) {
+    return;
+  }
   try {
     if (fs.existsSync(existing.filePath)) fs.unlinkSync(existing.filePath);
   } catch {
@@ -385,11 +388,12 @@ function registerDiskCacheFile(cacheKey: string, filePath: string, size: number,
     try { fs.unlinkSync(filePath); } catch {}
     return;
   }
-  removeDiskCacheEntry(cacheKey);
+  // Preserve filePath if the caller just atomically renamed a refreshed temp file onto the same path
+  removeDiskCacheEntry(cacheKey, filePath);
   while (totalDiskCacheBytes + size > MAX_DISK_TOTAL_BYTES && DISK_CACHE_INDEX.size > 0) {
     const oldestKey = DISK_CACHE_INDEX.keys().next().value;
     if (!oldestKey) break;
-    removeDiskCacheEntry(oldestKey);
+    removeDiskCacheEntry(oldestKey, filePath);
   }
   DISK_CACHE_INDEX.set(cacheKey, { filePath, size, contentType, cachedAt: Date.now() });
   totalDiskCacheBytes += size;
@@ -1644,7 +1648,7 @@ interface GasProxyCacheEntry {
 }
 
 const GAS_PUBLIC_CACHE_TTL_MS: Record<string, { ttlMs: number; swrMs: number }> = {
-  getPublicStats: { ttlMs: 45000, swrMs: 240000 },
+  getPublicStats: { ttlMs: 10000, swrMs: 20000 },
   getHelpContacts: { ttlMs: 60000, swrMs: 300000 },
   getEvaluationRules: { ttlMs: 60000, swrMs: 300000 },
   getFeeConfig: { ttlMs: 60000, swrMs: 300000 },
@@ -1800,7 +1804,14 @@ function buildGasProxyCacheInfo(rawBody: string): {
   }
 }
 
-function invalidateGasCacheForScope(scope: 'none' | 'user_private' | 'user_shared' | 'global', tokHash: string): void {
+function invalidateGasCacheForScope(scope: 'none' | 'user_private' | 'user_shared' | 'global', tokHash: string, action?: string): void {
+  if (action === 'login' || action === 'logActivity') {
+    for (const key of Array.from(GAS_PROXY_READ_CACHE.keys())) {
+      if (key.startsWith('pub::getPublicStats::')) {
+        GAS_PROXY_READ_CACHE.delete(key);
+      }
+    }
+  }
   if (scope === 'none') return;
   if (scope === 'global') {
     GAS_PROXY_READ_CACHE.clear();
@@ -1984,8 +1995,8 @@ async function handleGasProxy(req: Request, res: Response): Promise<void> {
       return;
     }
 
-    if (cacheInfo.mutationScope !== 'none') {
-      invalidateGasCacheForScope(cacheInfo.mutationScope, cacheInfo.tokHash);
+    if (cacheInfo.mutationScope !== 'none' || cacheInfo.action === 'logActivity') {
+      invalidateGasCacheForScope(cacheInfo.mutationScope, cacheInfo.tokHash, cacheInfo.action);
     } else if (cacheInfo.cacheKey) {
       storeCacheResult(cacheInfo.cacheKey, cacheInfo.ttlMs, cacheInfo.swrMs, result);
     }
@@ -2450,7 +2461,7 @@ async function startServer(): Promise<void> {
         authSessionToken: sessionToken,
         includeOverall
       }).catch(() => null);
-      if (gasRes && (gasRes.sessionInvalid === true || gasRes.unauthorized === true || gasRes.success === false)) {
+      if (gasRes && (gasRes.sessionInvalid === true || gasRes.unauthorized === true)) {
         WEEKLY_ERROR_TREND_STORE.delete(scopedKey);
         res.status(401).json({ success: false, sessionInvalid: true, message: 'Invalid or expired session.' });
         return;
@@ -2491,7 +2502,7 @@ async function startServer(): Promise<void> {
         return;
       }
       if (!cached) {
-        res.status(503).json({ success: false, message: 'Unable to verify session with portal service right now.' });
+        res.status(503).json({ success: false, message: 'Unable to fetch weekly error trend right now. Please retry.' });
         return;
       }
       const fallbackOverall = includeOverall ? aggregateServerOverallTopWords() : [];
@@ -2527,8 +2538,21 @@ async function startServer(): Promise<void> {
         entries,
       }).catch(() => null);
 
-      if (!gasRes || gasRes.sessionInvalid === true || gasRes.unauthorized === true || gasRes.success !== true) {
+      if (gasRes && (gasRes.sessionInvalid === true || gasRes.unauthorized === true)) {
         res.status(401).json({ success: false, sessionInvalid: true, message: 'Invalid or expired session.' });
+        return;
+      }
+      if (!gasRes) {
+        res.status(503).json({ success: false, message: 'Portal service temporarily unreachable. Please retry.' });
+        return;
+      }
+      if (gasRes.success !== true) {
+        res.status(502).json({
+          success: false,
+          message: typeof gasRes.message === 'string' && gasRes.message.trim()
+            ? gasRes.message
+            : 'Could not save weekly error trend right now. Please retry.'
+        });
         return;
       }
 

@@ -38,14 +38,33 @@ var DbConnectionManager = {
   _tz: null,
   _sheetHandles: {},
   _requestDataCache: {},
+  _sheetHeaders: {},
+  _isWriteLocked: false,
+  _visitsCountCache: null,
   _hasDirtyWrites: false,
   _openedAt: 0,
 
   open: function() {
     this._openedAt = Date.now();
     this._hasDirtyWrites = false;
+    this._isWriteLocked = false;
+    this._visitsCountCache = null;
     this._sheetHandles = {};
     this._requestDataCache = {};
+    this._sheetHeaders = {};
+  },
+
+  setWriteLocked: function(flag) {
+    this._isWriteLocked = Boolean(flag);
+    if (this._isWriteLocked) {
+      // Clear any pre-lock cached rows so writes always read fresh live sheet data
+      this._requestDataCache = {};
+      this._sheetHeaders = {};
+    }
+  },
+
+  isWriteLocked: function() {
+    return Boolean(this._isWriteLocked);
   },
 
   getSpreadsheet: function() {
@@ -86,6 +105,14 @@ var DbConnectionManager = {
     return sheetObj;
   },
 
+  getSheetHeaders: function(sheetName) {
+    return this._sheetHeaders.hasOwnProperty(sheetName) ? this._sheetHeaders[sheetName] : null;
+  },
+
+  setSheetHeaders: function(sheetName, headers) {
+    this._sheetHeaders[sheetName] = headers;
+  },
+
   getRequestRows: function(sheetName) {
     return this._requestDataCache.hasOwnProperty(sheetName) ? this._requestDataCache[sheetName] : null;
   },
@@ -94,10 +121,26 @@ var DbConnectionManager = {
     this._requestDataCache[sheetName] = rows;
   },
 
+  getVisitsCountCache: function() {
+    return this._visitsCountCache;
+  },
+
+  setVisitsCountCache: function(val) {
+    this._visitsCountCache = val;
+  },
+
   markDirty: function(sheetName) {
     this._hasDirtyWrites = true;
-    if (sheetName && this._requestDataCache.hasOwnProperty(sheetName)) {
-      delete this._requestDataCache[sheetName];
+    if (sheetName) {
+      if (this._requestDataCache.hasOwnProperty(sheetName)) {
+        delete this._requestDataCache[sheetName];
+      }
+      if (this._sheetHeaders.hasOwnProperty(sheetName)) {
+        delete this._sheetHeaders[sheetName];
+      }
+      if (sheetName === 'ACTIVITY_LOGS' || sheetName === 'ACTIVITY_LOGS_ARCHIVE') {
+        this._visitsCountCache = null;
+      }
     }
   },
 
@@ -109,11 +152,47 @@ var DbConnectionManager = {
     } catch (flushErr) {}
     this._sheetHandles = {};
     this._requestDataCache = {};
+    this._sheetHeaders = {};
+    this._visitsCountCache = null;
     this._ssHandle = null;
     this._cacheHandle = null;
     this._hasDirtyWrites = false;
+    this._isWriteLocked = false;
+    this._openedAt = 0;
   }
 };
+
+function runWithScriptLockAndDb_(lockTimeoutMs, fn) {
+  var isDirectRun = !DbConnectionManager._openedAt;
+  var alreadyLocked = DbConnectionManager.isWriteLocked();
+  var localLock = null;
+  if (isDirectRun) {
+    DbConnectionManager.open();
+  }
+  try {
+    if (!alreadyLocked) {
+      localLock = LockService.getScriptLock();
+      if (!localLock.tryLock(lockTimeoutMs || 25000)) {
+        return { skipped: true, reason: 'Could not acquire script lock before timeout.' };
+      }
+      DbConnectionManager.setWriteLocked(true);
+    }
+    return fn();
+  } finally {
+    if (localLock) {
+      try {
+        if (DbConnectionManager._hasDirtyWrites) SpreadsheetApp.flush();
+      } catch (_fErr) {}
+      DbConnectionManager.setWriteLocked(false);
+    }
+    if (isDirectRun) {
+      try { DbConnectionManager.close(); } catch (_cErr) {}
+    }
+    if (localLock) {
+      try { localLock.releaseLock(); } catch (_rErr) {}
+    }
+  }
+}
 
 function doGet(e) {
   var params = (e && e.parameter) ? e.parameter : {};
@@ -139,6 +218,9 @@ function rpClientApiBridge(action, payload) {
 
 // Write mutations acquire a script lock; read requests run lock-free in parallel!
 var WRITE_ACTIONS = {
+  'login': true,
+  'logActivity': true,
+  'sendCommunityJoinInvites': true,
   'signup': true,
   'logout': true,
   'forgetPassword': true,
@@ -339,6 +421,7 @@ function dispatchPortalAction(action, payload) {
       if (!lock.tryLock(12000)) {
         return { success: false, message: 'Server Busy Now... Please Try Again Shortly.' };
       }
+      DbConnectionManager.setWriteLocked(true);
     }
 
     initSheetsOnce();
@@ -1997,7 +2080,14 @@ function safeSheetCellValue(val, maxChars) {
   if (typeof val !== 'string') return val;
   var cleaned = val.replace(/\t+/g, ' ');
   if (cleaned.length > limit) {
-    return cleaned.substring(0, limit);
+    cleaned = cleaned.substring(0, limit);
+  }
+  var trimmedLead = cleaned.replace(/^\s+/, '');
+  if (trimmedLead && trimmedLead !== '-') {
+    var firstCh = trimmedLead.charAt(0);
+    if (firstCh === '=' || firstCh === '+' || firstCh === '@' || (firstCh === '-' && !/^-\d+(\.\d+)?$/.test(trimmedLead))) {
+      return "'" + cleaned;
+    }
   }
   return cleaned;
 }
@@ -2061,12 +2151,35 @@ function initSheetsOnce() {
   if (cache && cache.get('RP_SHEETS_INIT_V45') === '1') {
     return;
   }
-  initSheets();
+  var needsLocalLock = !DbConnectionManager.isWriteLocked();
+  var initLock = null;
+  if (needsLocalLock) {
+    initLock = LockService.getScriptLock();
+    if (!initLock.tryLock(10000)) {
+      // Another concurrent execution is initializing sheets right now; skip duplicate init to avoid conflicts
+      return;
+    }
+    DbConnectionManager.setWriteLocked(true);
+  }
   try {
-    migrateLegacyJsonToTabularSheetsOnce_(false);
-  } catch (migErr) {}
-  if (cache) {
-    cache.put('RP_SHEETS_INIT_V45', '1', 21600);
+    if (cache && cache.get('RP_SHEETS_INIT_V45') === '1') {
+      return;
+    }
+    initSheets();
+    try {
+      migrateLegacyJsonToTabularSheetsOnce_(false);
+    } catch (migErr) {}
+    if (cache) {
+      cache.put('RP_SHEETS_INIT_V45', '1', 21600);
+    }
+  } finally {
+    if (initLock) {
+      try {
+        if (DbConnectionManager._hasDirtyWrites) SpreadsheetApp.flush();
+      } catch (_ifErr) {}
+      DbConnectionManager.setWriteLocked(false);
+      try { initLock.releaseLock(); } catch (_irErr) {}
+    }
   }
 }
 
@@ -2460,6 +2573,41 @@ function enforceCleanSheetCellFormatting_(range) {
   } catch (wrapErr) {}
 }
 
+function writeTabularMatrixSafely_(sheet, sheetName, matrix) {
+  if (!sheet || !Array.isArray(matrix) || matrix.length === 0) return;
+  var numCols = Array.isArray(matrix[0]) ? matrix[0].length : 0;
+  if (numCols <= 0) return;
+  var normalized = [];
+  for (var r = 0; r < matrix.length; r++) {
+    var srcRow = Array.isArray(matrix[r]) ? matrix[r] : [];
+    var fixedRow = new Array(numCols);
+    for (var c = 0; c < numCols; c++) {
+      var cellVal = c < srcRow.length ? srcRow[c] : '-';
+      if (cellVal === undefined || cellVal === null || cellVal === '') cellVal = '-';
+      else if (typeof cellVal === 'string') cellVal = safeSheetCellValue(cellVal, 48000);
+      fixedRow[c] = cellVal;
+    }
+    normalized.push(fixedRow);
+  }
+  var prevLastRow = sheet.getLastRow();
+  var prevLastCol = sheet.getLastColumn();
+  var targetRange = sheet.getRange(1, 1, normalized.length, numCols);
+  enforceCleanSheetCellFormatting_(targetRange);
+  // Write the complete replacement matrix FIRST so an exception never leaves the sheet wiped empty
+  targetRange.setValues(normalized);
+  if (prevLastRow > normalized.length) {
+    var clearCols = Math.max(prevLastCol, numCols);
+    if (clearCols > 0) {
+      sheet.getRange(normalized.length + 1, 1, prevLastRow - normalized.length, clearCols).clearContent();
+    }
+  }
+  if (prevLastCol > numCols && normalized.length > 0) {
+    sheet.getRange(1, numCols + 1, normalized.length, prevLastCol - numCols).clearContent();
+  }
+  DbConnectionManager.markDirty(sheetName);
+  invalidateSheetCache(sheetName);
+}
+
 function replaceSheetTabularRows(sheetName, rowObjects) {
   var sheet = getOrCreateSheet(sheetName);
   var headers = ensureSheetHeadersCached(sheet, sheetName);
@@ -2483,12 +2631,7 @@ function replaceSheetTabularRows(sheetName, rowObjects) {
     }
     outRows.push(rowArr);
   }
-  sheet.clearContents();
-  var targetRange = sheet.getRange(1, 1, outRows.length, headers.length);
-  enforceCleanSheetCellFormatting_(targetRange);
-  targetRange.setValues(outRows);
-  DbConnectionManager.markDirty(sheetName);
-  invalidateSheetCache(sheetName);
+  writeTabularMatrixSafely_(sheet, sheetName, outRows);
 }
 
 function replaceUserScopedRows(sheetName, userId, rowObjects) {
@@ -2496,15 +2639,26 @@ function replaceUserScopedRows(sheetName, userId, rowObjects) {
   if (!uid) return;
   var sheet = getOrCreateSheet(sheetName);
   var headers = ensureSheetHeadersCached(sheet, sheetName);
-  var uidColIdx = headers.indexOf('UserID');
-  if (uidColIdx === -1) uidColIdx = 0;
   var existingData = sheet.getDataRange().getValues();
+  var rawHeaders = existingData.length > 0 ? existingData[0] : headers;
+  var rawHeaderIdxByLower = {};
+  for (var rh = 0; rh < rawHeaders.length; rh++) {
+    var rk = String(rawHeaders[rh] || '').trim().toLowerCase();
+    if (rk && rawHeaderIdxByLower[rk] === undefined) rawHeaderIdxByLower[rk] = rh;
+  }
+  var uidColIdx = rawHeaderIdxByLower['userid'] !== undefined ? rawHeaderIdxByLower['userid'] : headers.indexOf('UserID');
+  if (uidColIdx === -1) uidColIdx = 0;
   var keptRows = [headers];
   for (var i = 1; i < existingData.length; i++) {
     if (String(existingData[i][uidColIdx] || '').trim() !== uid) {
-      var padded = existingData[i].slice(0, headers.length);
-      while (padded.length < headers.length) padded.push('-');
-      keptRows.push(padded);
+      var mappedRow = [];
+      for (var hc = 0; hc < headers.length; hc++) {
+        var colLow = String(headers[hc] || '').trim().toLowerCase();
+        var srcIdx = rawHeaderIdxByLower[colLow];
+        var existingCell = (srcIdx !== undefined && srcIdx < existingData[i].length) ? existingData[i][srcIdx] : '-';
+        mappedRow.push(existingCell === undefined || existingCell === null || existingCell === '' ? '-' : existingCell);
+      }
+      keptRows.push(mappedRow);
     }
   }
   var list = Array.isArray(rowObjects) ? rowObjects : [];
@@ -2526,12 +2680,7 @@ function replaceUserScopedRows(sheetName, userId, rowObjects) {
     }
     keptRows.push(rowArr);
   }
-  sheet.clearContents();
-  var targetRange = sheet.getRange(1, 1, keptRows.length, headers.length);
-  enforceCleanSheetCellFormatting_(targetRange);
-  targetRange.setValues(keptRows);
-  DbConnectionManager.markDirty(sheetName);
-  invalidateSheetCache(sheetName);
+  writeTabularMatrixSafely_(sheet, sheetName, keptRows);
 }
 
 // Canonical Batch Helper: Always retains RP-Trail while keeping custom assigned batch(es) FIRST & strictly deduplicated
@@ -2573,26 +2722,17 @@ function normalizeUserBatchesWithFreeTier(rawVal) {
 function ensureSheetHeadersCached(sheet, sheetName) {
   var expectedHeaders = SHEET_SCHEMAS[sheetName] || null;
   if (!sheet || !expectedHeaders || !expectedHeaders.length) return [];
-  var hdrCache = null;
-  var hdrCacheKey = 'SHEET_HDRS_V1_' + String(sheetName || '');
-  try {
-    hdrCache = DbConnectionManager.getCache();
-    if (hdrCache) {
-      var cachedHdrRaw = hdrCache.get(hdrCacheKey);
-      if (cachedHdrRaw) {
-        var parsedHdrs = JSON.parse(cachedHdrRaw);
-        if (Array.isArray(parsedHdrs) && parsedHdrs.length >= expectedHeaders.length) {
-          return parsedHdrs;
-        }
-      }
-    }
-  } catch (_hcErr) {}
+  var reqHdrs = DbConnectionManager.getSheetHeaders(sheetName);
+  if (Array.isArray(reqHdrs) && reqHdrs.length >= expectedHeaders.length) {
+    return reqHdrs.slice();
+  }
   var lastCol = sheet.getLastColumn();
   if (lastCol === 0) {
-    sheet.appendRow(expectedHeaders);
-    enforceCleanSheetCellFormatting_(sheet.getRange(1, 1, 1, expectedHeaders.length));
+    var initRange = sheet.getRange(1, 1, 1, expectedHeaders.length);
+    enforceCleanSheetCellFormatting_(initRange);
+    initRange.setValues([expectedHeaders]);
     DbConnectionManager.markDirty(sheetName);
-    if (hdrCache) { try { hdrCache.put(hdrCacheKey, JSON.stringify(expectedHeaders), 1800); } catch (_hcPut0) {} }
+    DbConnectionManager.setSheetHeaders(sheetName, expectedHeaders.slice());
     return expectedHeaders.slice();
   }
   var existingHeadersRaw = sheet.getRange(1, 1, 1, lastCol).getValues()[0];
@@ -2618,33 +2758,52 @@ function ensureSheetHeadersCached(sheet, sheetName) {
     existingHeaders = existingHeaders.concat(missing);
     DbConnectionManager.markDirty(sheetName);
   }
-  if (hdrCache && existingHeaders.length >= expectedHeaders.length) {
-    try { hdrCache.put(hdrCacheKey, JSON.stringify(existingHeaders), 1800); } catch (_hcPut1) {}
-  }
+  DbConnectionManager.setSheetHeaders(sheetName, existingHeaders.slice());
   return existingHeaders;
 }
 
 function setRowNamedColumns(sheet, sheetName, rowIndex, colMap) {
-  if (!sheet || !rowIndex || !colMap) return;
+  if (!sheet || !rowIndex || rowIndex < 2 || !colMap) return;
   var headers = ensureSheetHeadersCached(sheet, sheetName);
   var headersLower = headers.map(function(h) { return String(h || '').trim().toLowerCase(); });
+  var newColsToAdd = [];
+  var colUpdates = [];
   for (var colName in colMap) {
     if (!colMap.hasOwnProperty(colName)) continue;
     var cleanName = String(colName || '').trim();
+    if (!cleanName) continue;
     var idx = headersLower.indexOf(cleanName.toLowerCase());
     if (idx === -1) {
       headers.push(cleanName);
       headersLower.push(cleanName.toLowerCase());
-      var hdrCell = sheet.getRange(1, headers.length);
-      enforceCleanSheetCellFormatting_(hdrCell);
-      hdrCell.setValue(cleanName);
+      newColsToAdd.push(cleanName);
       idx = headers.length - 1;
     }
-    var cell = sheet.getRange(rowIndex, idx + 1);
-    enforceCleanSheetCellFormatting_(cell);
     var v = colMap[colName];
-    cell.setValue(typeof v === 'string' ? safeSheetCellValue(v, 48500) : v);
+    colUpdates.push({ idx: idx, val: typeof v === 'string' ? safeSheetCellValue(v, 48500) : v });
   }
+  if (!colUpdates.length) return;
+  if (newColsToAdd.length > 0) {
+    var startHdrCol = headers.length - newColsToAdd.length + 1;
+    var newHdrRange = sheet.getRange(1, startHdrCol, 1, newColsToAdd.length);
+    enforceCleanSheetCellFormatting_(newHdrRange);
+    newHdrRange.setValues([newColsToAdd]);
+    DbConnectionManager.setSheetHeaders(sheetName, headers.slice());
+  }
+  if (colUpdates.length === 1) {
+    var singleCell = sheet.getRange(rowIndex, colUpdates[0].idx + 1);
+    enforceCleanSheetCellFormatting_(singleCell);
+    singleCell.setValue(colUpdates[0].val);
+  } else {
+    var rowRange = sheet.getRange(rowIndex, 1, 1, headers.length);
+    var rowVals = rowRange.getValues()[0];
+    for (var u = 0; u < colUpdates.length; u++) {
+      rowVals[colUpdates[u].idx] = colUpdates[u].val;
+    }
+    enforceCleanSheetCellFormatting_(rowRange);
+    rowRange.setValues([rowVals]);
+  }
+  DbConnectionManager.markDirty(sheetName);
 }
 
 function appendMappedSheetRow(sheet, sheetName, colMap) {
@@ -3625,18 +3784,42 @@ function getOrCreateSheet(sheetName, skipHeaderCheck) {
   var ss = DbConnectionManager.getSpreadsheet();
   var expectedHeaders = SHEET_SCHEMAS[sheetName] || null;
 
-  if (!sheet) {
-    sheet = ss.insertSheet(sheetName);
-    DbConnectionManager.setSheet(sheetName, sheet);
-    if (expectedHeaders && expectedHeaders.length > 0) {
-      sheet.appendRow(expectedHeaders);
-      DbConnectionManager.markDirty(sheetName);
+  if (!sheet && ss) {
+    var needsCreateLock = !DbConnectionManager.isWriteLocked();
+    var createLock = null;
+    if (needsCreateLock) {
+      createLock = LockService.getScriptLock();
+      try { createLock.tryLock(8000); } catch (_clErr) {}
+    }
+    try {
+      sheet = ss.getSheetByName(sheetName);
+      if (!sheet) {
+        try {
+          sheet = ss.insertSheet(sheetName);
+        } catch (_insErr) {
+          sheet = ss.getSheetByName(sheetName);
+        }
+      }
+      if (sheet) {
+        DbConnectionManager.setSheet(sheetName, sheet);
+        if (expectedHeaders && expectedHeaders.length > 0 && sheet.getLastColumn() === 0) {
+          var hdrRange = sheet.getRange(1, 1, 1, expectedHeaders.length);
+          enforceCleanSheetCellFormatting_(hdrRange);
+          hdrRange.setValues([expectedHeaders]);
+          DbConnectionManager.markDirty(sheetName);
+          DbConnectionManager.setSheetHeaders(sheetName, expectedHeaders.slice());
+        }
+      }
+    } finally {
+      if (createLock) {
+        try { createLock.releaseLock(); } catch (_crErr) {}
+      }
     }
     return sheet;
   }
 
   // Skip redundant getRange(1,1) header RPC during fast read-only queries
-  if (!skipHeaderCheck && expectedHeaders && expectedHeaders.length > 0) {
+  if (sheet && !skipHeaderCheck && expectedHeaders && expectedHeaders.length > 0) {
     ensureSheetHeadersCached(sheet, sheetName);
   }
   return sheet;
@@ -3749,51 +3932,94 @@ function invalidateSheetCache(sheetName) {
     var cache = DbConnectionManager.getCache();
     if (cache) {
       cacheRemoveChunked(cache, 'SHEET_CACHE_V37_' + sheetName);
+      if (sheetName === 'ACTIVITY_LOGS' || sheetName === 'ACTIVITY_LOGS_ARCHIVE') {
+        cache.remove('RP_FAST_VISITS_V2');
+      }
     }
   } catch (e) {}
 }
 
+function countLoginRowsInSheetFast_(sheetName) {
+  try {
+    var sheet = DbConnectionManager.getSheet(sheetName);
+    if (!sheet) return 0;
+    var lastRow = sheet.getLastRow();
+    var lastCol = sheet.getLastColumn();
+    if (lastRow <= 1 || lastCol <= 0) return 0;
+    var hdrRow = sheet.getRange(1, 1, 1, lastCol).getValues()[0];
+    var actColIdx = -1;
+    for (var c = 0; c < hdrRow.length; c++) {
+      if (String(hdrRow[c] || '').trim().toLowerCase() === 'activitytype') {
+        actColIdx = c + 1;
+        break;
+      }
+    }
+    if (actColIdx === -1) actColIdx = 4;
+    if (actColIdx > lastCol) return 0;
+    var colVals = sheet.getRange(2, actColIdx, lastRow - 1, 1).getValues();
+    var count = 0;
+    for (var i = 0; i < colVals.length; i++) {
+      if (String(colVals[i][0] || '').toUpperCase().trim() === 'LOGIN') {
+        count++;
+      }
+    }
+    return count;
+  } catch (e) {
+    return 0;
+  }
+}
+
 function getFastTotalVisitsCount() {
   try {
-    var props = PropertiesService.getScriptProperties();
-    var rawCached = props.getProperty('RP_TOTAL_LOGIN_VISITS');
-    var cached = parseInt(rawCached || '', 10);
-    var hasValidCached = rawCached !== null && rawCached !== '' && !isNaN(cached) && cached >= 0;
-    var lastSyncMs = parseInt(props.getProperty('RP_TOTAL_LOGIN_VISITS_SYNC_MS') || '0', 10) || 0;
-    var needsReconcile = !hasValidCached || (Date.now() - lastSyncMs > 600000);
-    if (!needsReconcile) return cached;
-
-    var logs = getSheetData('ACTIVITY_LOGS') || [];
-    var logCount = 0;
-    for (var i = 0; i < logs.length; i++) {
-      var act = String(logs[i].ActivityType || '').toUpperCase().trim();
-      if (act === 'LOGIN') logCount++;
+    var reqCached = DbConnectionManager.getVisitsCountCache();
+    if (reqCached !== null && reqCached !== undefined) {
+      return reqCached;
     }
-    var bestCount = Math.max(hasValidCached ? cached : 0, logCount);
-    props.setProperties({
-      'RP_TOTAL_LOGIN_VISITS': String(bestCount),
-      'RP_TOTAL_LOGIN_VISITS_SYNC_MS': String(Date.now())
-    });
-    return bestCount;
+
+    var cache = DbConnectionManager.getCache();
+    if (cache && !DbConnectionManager.isWriteLocked()) {
+      var cachedRaw = cache.get('RP_FAST_VISITS_V2');
+      if (cachedRaw !== null && cachedRaw !== '') {
+        var parsedVal = parseInt(cachedRaw, 10);
+        if (!isNaN(parsedVal) && parsedVal >= 0) {
+          DbConnectionManager.setVisitsCountCache(parsedVal);
+          return parsedVal;
+        }
+      }
+    }
+
+    // Purge legacy ScriptProperties ratchet keys if present so deleted rows always reflect accurately (including 0)
+    try {
+      var props = PropertiesService.getScriptProperties();
+      if (props.getProperty('RP_TOTAL_LOGIN_VISITS') !== null || props.getProperty('RP_TOTAL_LOGIN_VISITS_SYNC_MS') !== null) {
+        props.deleteProperty('RP_TOTAL_LOGIN_VISITS');
+        props.deleteProperty('RP_TOTAL_LOGIN_VISITS_SYNC_MS');
+      }
+    } catch (_propClrErr) {}
+
+    // Single source of truth: live count of LOGIN rows across ACTIVITY_LOGS (+ ACTIVITY_LOGS_ARCHIVE if populated)
+    var exactCount = countLoginRowsInSheetFast_('ACTIVITY_LOGS') + countLoginRowsInSheetFast_('ACTIVITY_LOGS_ARCHIVE');
+    DbConnectionManager.setVisitsCountCache(exactCount);
+    if (cache) {
+      try { cache.put('RP_FAST_VISITS_V2', String(exactCount), 10); } catch (_vcPutErr) {}
+    }
+    return exactCount;
   } catch (e) {
     return 0;
   }
 }
 
 function incrementFastTotalVisitsCount() {
+  // Visits count is derived authoritatively from ACTIVITY_LOGS; invalidate short cache so the new LOGIN row is counted immediately
+  DbConnectionManager.setVisitsCountCache(null);
   try {
-    var props = PropertiesService.getScriptProperties();
-    var rawCached = props.getProperty('RP_TOTAL_LOGIN_VISITS');
-    var parsed = parseInt(rawCached || '', 10);
-    var cur = (rawCached !== null && rawCached !== '' && !isNaN(parsed) && parsed >= 0) ? parsed : getFastTotalVisitsCount();
-    props.setProperties({
-      'RP_TOTAL_LOGIN_VISITS': String(cur + 1),
-      'RP_TOTAL_LOGIN_VISITS_SYNC_MS': String(Date.now())
-    });
+    var cache = DbConnectionManager.getCache();
+    if (cache) cache.remove('RP_FAST_VISITS_V2');
   } catch (e) {}
 }
 
 function getSheetData(sheetName) {
+  var isWriteLocked = DbConnectionManager.isWriteLocked();
   var reqCached = DbConnectionManager.getRequestRows(sheetName);
   if (reqCached !== null) {
     return reqCached;
@@ -3801,7 +4027,8 @@ function getSheetData(sheetName) {
 
   var cache = null;
   var cacheKey = 'SHEET_CACHE_V37_' + sheetName;
-  if (CACHEABLE_SHEETS[sheetName]) {
+  // NEVER read from cross-request CacheService during locked write operations — prevents stale rowIndex corruption!
+  if (!isWriteLocked && CACHEABLE_SHEETS[sheetName]) {
     try {
       cache = DbConnectionManager.getCache();
       var cachedJson = cache ? cacheGetChunked(cache, cacheKey) : null;
@@ -3822,9 +4049,7 @@ function getSheetData(sheetName) {
   var data = sheet.getDataRange().getValues();
   if (data.length <= 1) {
     DbConnectionManager.setRequestRows(sheetName, []);
-    if (cache && CACHEABLE_SHEETS[sheetName]) {
-      try { cachePutChunked(cache, cacheKey, '[]', 240); } catch (_emptyCacheErr) {}
-    }
+    // Do NOT cache empty '[]' for 240s in CacheService so transient/cleared states never poison concurrent readers
     return [];
   }
   var headers = data[0];
@@ -4993,32 +5218,23 @@ function handleLogin(payload, isInternalTrustedCall) {
           if (incomingDeviceId) loginCache.put('ACTIVE_DEV_' + user.UserID, incomingDeviceId, 21600);
         } catch (_sessCacheErr) {}
       }
-      // Fast session persistence: single-cell write for SessionToken unless full row sync is needed
-      var loginWriteLock = LockService.getScriptLock();
-      var hasLoginWriteLock = false;
-      try {
-        hasLoginWriteLock = loginWriteLock.tryLock(1200);
-      } catch (_lockErr) {}
+      // Script lock is already held via WRITE_ACTIONS['login']; persist session cleanly & keep USERS cache consistent
       try {
         if (needsFullRowSync) {
           syncUserReadableColumns(userSheet, rowIndex, user, userPrefs, true, extraLoginCols);
           invalidateSheetCache('USERS');
         } else {
-          var fastHeaders = ensureSheetHeadersCached(userSheet, 'USERS');
-          var fastSessCol = fastHeaders.indexOf('SessionToken') + 1 || 8;
-          userSheet.getRange(rowIndex, fastSessCol).setValue(sessionToken);
-          // Skip wiping USERS cache on token-only login because ACTIVE_SESS_ and SESS_META_ in RAM are already authoritative
+          setRowNamedColumns(userSheet, 'USERS', rowIndex, {
+            'SessionToken': sessionToken,
+            'LastLoginAt': userPrefs.lastLoginAt
+          });
+          invalidateSheetCache('USERS');
         }
       } catch (prefSaveErr) {
         try {
-          var fallbackHeaders = ensureSheetHeadersCached(userSheet, 'USERS');
-          var fallbackSessCol = fallbackHeaders.indexOf('SessionToken') + 1 || 8;
-          userSheet.getRange(rowIndex, fallbackSessCol).setValue(sessionToken);
+          setRowNamedColumns(userSheet, 'USERS', rowIndex, { 'SessionToken': sessionToken });
+          invalidateSheetCache('USERS');
         } catch (_sfErr) {}
-      } finally {
-        if (hasLoginWriteLock) {
-          try { loginWriteLock.releaseLock(); } catch (_relErr) {}
-        }
       }
 
       if ((!isEmailVerified || !isMobileVerified) && !isSilentVerify && !payload.mfaVerified) {
@@ -6744,6 +6960,38 @@ function handleUpdateMaterial(payload) {
   return { success: false, message: 'Item not found for update.' };
 }
 
+function cleanupMaterialChildRows_(idSet) {
+  if (!idSet || typeof idSet !== 'object') return;
+  var hasAny = false;
+  for (var k in idSet) { if (idSet.hasOwnProperty(k)) { hasAny = true; break; } }
+  if (!hasAny) return;
+  var childSheets = ['CBT_QUESTIONS', 'MATERIAL_AUDIO_TRACKS'];
+  for (var c = 0; c < childSheets.length; c++) {
+    var shName = childSheets[c];
+    try {
+      var sh = DbConnectionManager.getSheet(shName);
+      if (!sh || sh.getLastRow() <= 1) continue;
+      var data = sh.getDataRange().getValues();
+      var hdrs = data[0] || [];
+      var midCol = -1;
+      for (var h = 0; h < hdrs.length; h++) {
+        if (String(hdrs[h] || '').trim().toLowerCase() === 'materialid') { midCol = h; break; }
+      }
+      if (midCol === -1) midCol = (shName === 'MATERIAL_AUDIO_TRACKS' ? 1 : 0);
+      var kept = [hdrs];
+      var removed = 0;
+      for (var r = 1; r < data.length; r++) {
+        var rowMid = String(data[r][midCol] || '').trim();
+        if (idSet[rowMid]) removed++;
+        else kept.push(data[r]);
+      }
+      if (removed > 0) {
+        writeTabularMatrixSafely_(sh, shName, kept);
+      }
+    } catch (_childCleanErr) {}
+  }
+}
+
 function handleDeleteMaterial(payload) {
   var id = payload.id;
   var sheetNames = ['MATERIALS', 'HOMEWORK', 'ANNOUNCEMENTS'];
@@ -6757,6 +7005,11 @@ function handleDeleteMaterial(payload) {
         var deletedTitle = String(data[i][4] || data[i][2] || id);
         sheet.deleteRow(i + 1);
         invalidateSheetCache(sheetNames[s]);
+        if (sheetNames[s] === 'MATERIALS') {
+          var singleSet = {};
+          singleSet[String(id || '').trim()] = true;
+          cleanupMaterialChildRows_(singleSet);
+        }
         handleLogActivity({
           userId: payload.actorId || 'ADMIN',
           userName: payload.actorName || 'Admin/Superadmin',
@@ -6784,6 +7037,7 @@ function handleBulkDeleteMaterials(payload) {
   var sheetNames = ['MATERIALS', 'HOMEWORK', 'ANNOUNCEMENTS'];
   var deletedCount = 0;
   var deletedIds = [];
+  var deletedMaterialSet = {};
 
   for (var s = 0; s < sheetNames.length; s++) {
     var sheet = DbConnectionManager.getSheet(sheetNames[s]);
@@ -6797,12 +7051,15 @@ function handleBulkDeleteMaterials(payload) {
         deletedCount++;
         sheetDeleted++;
         deletedIds.push(rowId);
+        if (sheetNames[s] === 'MATERIALS') deletedMaterialSet[rowId] = true;
       }
     }
     if (sheetDeleted > 0) {
       invalidateSheetCache(sheetNames[s]);
     }
   }
+
+  cleanupMaterialChildRows_(deletedMaterialSet);
 
   if (deletedCount > 0) {
     handleLogActivity({
@@ -6851,10 +7108,7 @@ function saveMaterialAudioTracksTabular_(materialId, tracksArr) {
       String(tr.endTime || '-').trim() || '-'
     ]);
   }
-  sheet.clearContents();
-  sheet.getRange(1, 1, kept.length, headers.length).setValues(kept);
-  DbConnectionManager.markDirty('MATERIAL_AUDIO_TRACKS');
-  invalidateSheetCache('MATERIAL_AUDIO_TRACKS');
+  writeTabularMatrixSafely_(sheet, 'MATERIAL_AUDIO_TRACKS', kept);
 }
 
 function parseContentAutoDeletePolicy(settings) {
@@ -7056,7 +7310,9 @@ function handlePurgeExpiredMaterials(payload) {
 }
 
 function runScheduledAutoDeleteMaterials() {
-  return handlePurgeExpiredMaterials({ actorId: 'SYSTEM', actorName: 'Daily Auto-Delete Trigger' });
+  return runWithScriptLockAndDb_(25000, function() {
+    return handlePurgeExpiredMaterials({ actorId: 'SYSTEM', actorName: 'Daily Auto-Delete Trigger' });
+  });
 }
 
 function handleSetupAutoDeleteMaterialsTrigger(payload) {
@@ -7177,8 +7433,7 @@ function handleAdminReplyFeedback(payload) {
 
   for (var i = 1; i < data.length; i++) {
     if (String(data[i][0]) === String(feedbackId)) {
-      sheet.getRange(i + 1, 7).setValue(adminResponse);
-      DbConnectionManager.markDirty('FEEDBACK');
+      setRowNamedColumns(sheet, 'FEEDBACK', i + 1, { 'AdminResponse': adminResponse });
       invalidateSheetCache('FEEDBACK');
       return { success: true, message: 'Admin response saved successfully.' };
     }
@@ -7962,13 +8217,18 @@ function updateMaterialsSubtabName(oldType, oldSubtabName, newType, newSubtabNam
   var normOldType = String(oldType || '').trim().toLowerCase();
   var normOldSub = String(oldSubtabName || '').trim().toLowerCase();
   var data = matSheet.getDataRange().getValues();
+  var hdrs = data.length > 0 ? data[0].map(function(h) { return String(h || '').trim().toLowerCase(); }) : [];
+  var idxType = hdrs.indexOf('type') !== -1 ? hdrs.indexOf('type') : 1;
+  var idxSubtab = hdrs.indexOf('subtab') !== -1 ? hdrs.indexOf('subtab') : 2;
   for (var i = 1; i < data.length; i++) {
-    var rowType = String(data[i][1] || '').trim();
-    var rowSubtab = String(data[i][2] || '').trim();
+    var rowType = String(data[i][idxType] || '').trim();
+    var rowSubtab = String(data[i][idxSubtab] || '').trim();
 
     if (rowType.toLowerCase() === normOldType && rowSubtab.toLowerCase() === normOldSub) {
-      matSheet.getRange(i + 1, 2).setValue(newType);
-      matSheet.getRange(i + 1, 3).setValue(sanitizeInput(newSubtabName));
+      setRowNamedColumns(matSheet, 'MATERIALS', i + 1, {
+        'Type': newType,
+        'Subtab': sanitizeInput(newSubtabName)
+      });
     }
   }
   invalidateSheetCache('MATERIALS');
@@ -8011,11 +8271,11 @@ function handleManageSubtab(payload) {
 
         var incomingNewName = payload.newSubtabName !== undefined ? String(payload.newSubtabName).trim() : '';
         var incomingNewType = payload.newType !== undefined ? String(payload.newType).trim() : '';
-        if (incomingNewName) {
-          sheet.getRange(i + 1, 3).setValue(sanitizeInput(incomingNewName));
-        }
-        if (incomingNewType) {
-          sheet.getRange(i + 1, 2).setValue(incomingNewType);
+        var subUpdate = {};
+        if (incomingNewName) subUpdate['SubtabName'] = sanitizeInput(incomingNewName);
+        if (incomingNewType) subUpdate['Type'] = incomingNewType;
+        if (incomingNewName || incomingNewType) {
+          setRowNamedColumns(sheet, 'SUBTABS', i + 1, subUpdate);
         }
 
         var newSubtabName = incomingNewName || oldSubtabName;
@@ -8052,15 +8312,6 @@ function handleManageSubtab(payload) {
 }
 
 function handleUpdateBannerSettings(payload) {
-  var sheet = getOrCreateSheet('SETTINGS');
-
-  var data = sheet.getDataRange().getValues();
-  var rowsMap = {};
-
-  for (var i = 1; i < data.length; i++) {
-    rowsMap[String(data[i][0]).toUpperCase().trim()] = i + 1;
-  }
-
   var isEnabled = (payload.enabled === true || String(payload.enabled).toLowerCase() === 'true' || String(payload.enabled) === '1');
   var stopTime = (payload.stopTime !== undefined && payload.stopTime !== null && String(payload.stopTime).trim() !== '') ? String(payload.stopTime) : '-';
 
@@ -8081,26 +8332,17 @@ function handleUpdateBannerSettings(payload) {
   var logoutBannerText = sameForBoth ? bannerText : rawLogoutText;
   var startTime = (payload.startTime !== undefined && payload.startTime !== null && String(payload.startTime).trim() !== '') ? String(payload.startTime) : '-';
 
-  var settingsUpdates = {
-    'BANNER_ENABLED': isEnabled,
+  upsertSettingsScalarMap({
+    'BANNER_ENABLED': isEnabled ? 'true' : 'false',
     'BANNER_TEXT': bannerText,
     'LOGOUT_BANNER_TEXT': logoutBannerText,
-    'BANNER_SAME_FOR_BOTH': sameForBoth,
+    'BANNER_SAME_FOR_BOTH': sameForBoth ? 'true' : 'false',
     'BANNER_MODE': bannerMode,
     'BANNER_START_TIME': startTime,
     'BANNER_STOP_TIME': stopTime
-  };
-
-  for (var key in settingsUpdates) {
-    if (rowsMap[key]) {
-      sheet.getRange(rowsMap[key], 2).setValue(settingsUpdates[key]);
-    } else {
-      sheet.appendRow([key, settingsUpdates[key]]);
-    }
-  }
+  });
 
   try { SpreadsheetApp.flush(); } catch (flushErr) {}
-  invalidateSheetCache('SETTINGS');
   handleLogActivity({
     userId: payload.actorId || 'ADMIN',
     userName: payload.actorName || 'Admin/Superadmin',
@@ -8222,13 +8464,6 @@ function handleUpdateDashboardCustomBanner(payload) {
 }
 
 function handleUpdateMaintenanceSettings(payload) {
-  var sheet = getOrCreateSheet('SETTINGS');
-  var data = sheet.getDataRange().getValues();
-  var rowsMap = {};
-  for (var i = 1; i < data.length; i++) {
-    rowsMap[String(data[i][0]).toUpperCase().trim()] = i + 1;
-  }
-
   var isEnabled = (payload.enabled === true || String(payload.enabled).toLowerCase() === 'true' || String(payload.enabled) === '1');
   var mode = payload.mode ? String(payload.mode).trim() : 'full_site';
   var message = (payload.message && String(payload.message).trim() !== '')
@@ -8237,23 +8472,14 @@ function handleUpdateMaintenanceSettings(payload) {
   var workingTabs = Array.isArray(payload.workingTabs) ? payload.workingTabs.join(', ') : (payload.workingTabs || 'dashboard');
   var maintenanceTabs = Array.isArray(payload.maintenanceTabs) ? payload.maintenanceTabs.join(', ') : (payload.maintenanceTabs || '');
 
-  var updates = {
-    'MAINTENANCE_ENABLED': isEnabled,
+  upsertSettingsScalarMap({
+    'MAINTENANCE_ENABLED': isEnabled ? 'true' : 'false',
     'MAINTENANCE_MODE': mode,
     'MAINTENANCE_MESSAGE': message,
     'MAINTENANCE_WORKING_TABS': workingTabs,
     'MAINTENANCE_BLOCKED_TABS': maintenanceTabs
-  };
+  });
 
-  for (var key in updates) {
-    if (rowsMap[key]) {
-      sheet.getRange(rowsMap[key], 2).setValue(updates[key]);
-    } else {
-      sheet.appendRow([key, updates[key]]);
-    }
-  }
-
-  invalidateSheetCache('SETTINGS');
   handleLogActivity({
     userId: payload.actorId || 'ADMIN',
     userName: payload.actorName || 'Admin/Superadmin',
@@ -9240,7 +9466,7 @@ function handleResolveOutlineRequest(payload) {
         var wm = rowMsg.match(/Word:\s*"([^"]+)"/i);
         if (wm && wm[1]) wordText = wm[1].trim();
       }
-      fbSheet.getRange(i + 1, 7).setValue(formattedReply);
+      setRowNamedColumns(fbSheet, 'FEEDBACK', i + 1, { 'AdminResponse': formattedReply });
       updated = true;
       break;
     }
@@ -9645,12 +9871,14 @@ function handleSaveDailyGoalProgress(payload) {
     persistedTests = currentTests;
     persistedStatus = currentStatus;
 
-    sheet.getRange(rowIndex, 5).setValue(currentTarget);
-    sheet.getRange(rowIndex, 6).setValue(currentWords);
-    sheet.getRange(rowIndex, 7).setValue(currentStrokes);
-    sheet.getRange(rowIndex, 8).setValue(currentTests);
-    sheet.getRange(rowIndex, 9).setValue(currentStatus);
-    sheet.getRange(rowIndex, 10).setValue(nowIso);
+    setRowNamedColumns(sheet, 'DAILY_GOALS', rowIndex, {
+      'TargetWords': currentTarget,
+      'WordsCompleted': currentWords,
+      'StrokesCompleted': currentStrokes,
+      'TestsCount': currentTests,
+      'Status': currentStatus,
+      'UpdatedAt': nowIso
+    });
   } else {
     var goalId = 'GOAL-' + Date.now();
     appendMappedSheetRow(sheet, 'DAILY_GOALS', {
@@ -11525,10 +11753,7 @@ function handleVoteBatchPoll(payload) {
         keptVotes.push(['VT-' + pollId + '-' + (pOpt.id || po) + '-' + pv, pollId, String(pOpt.id || ('OPT-' + (po + 1))), vUidVal, vNameVal, vAtVal]);
       }
     }
-    voteSheet.clearContents();
-    voteSheet.getRange(1, 1, keptVotes.length, vHeaders.length).setValues(keptVotes);
-    DbConnectionManager.markDirty('BATCH_POLL_VOTES');
-    invalidateSheetCache('BATCH_POLL_VOTES');
+    writeTabularMatrixSafely_(voteSheet, 'BATCH_POLL_VOTES', keptVotes);
     removeSettingsKey('BATCH_GROUP_MESSAGES_JSON');
   } catch (pvErr) {}
 
@@ -12769,10 +12994,12 @@ function handleSendDailyCategoryTestReport(payload) {
 }
 
 function sendAutomatedBatchProgressDigestEmail(periodOpt, batchFilterOpt, payloadOpt) {
-  var isDirectTrigger = !DbConnectionManager._openedAt;
-  if (isDirectTrigger) {
-    DbConnectionManager.open();
+  if (!DbConnectionManager._openedAt) {
+    return runWithScriptLockAndDb_(25000, function() {
+      return sendAutomatedBatchProgressDigestEmail(periodOpt, batchFilterOpt, payloadOpt);
+    });
   }
+  var isDirectTrigger = false;
   try {
     var period = (typeof periodOpt === 'string' && periodOpt) ? periodOpt : 'daily';
     var periodLabel = period === 'weekly' ? 'Weekly' : 'Daily';
@@ -13072,9 +13299,7 @@ function sendAutomatedBatchProgressDigestEmail(periodOpt, batchFilterOpt, payloa
 }
 
 function runScheduledDailyCategoryDigestTrigger() {
-  var isDirectTrigger = !DbConnectionManager._openedAt;
-  if (isDirectTrigger) DbConnectionManager.open();
-  try {
+  return runWithScriptLockAndDb_(25000, function() {
     var settings = getSheetData('SETTINGS') || [];
     var ch = 'both';
     for (var i = 0; i < settings.length; i++) {
@@ -13091,15 +13316,11 @@ function runScheduledDailyCategoryDigestTrigger() {
       actorId: 'SYSTEM_TRIGGER',
       actorName: 'Automated Daily Report Engine'
     });
-  } finally {
-    if (isDirectTrigger) DbConnectionManager.close();
-  }
+  });
 }
 
 function runScheduledDailyTelegramDigestTrigger() {
-  var isDirectTrigger = !DbConnectionManager._openedAt;
-  if (isDirectTrigger) DbConnectionManager.open();
-  try {
+  return runWithScriptLockAndDb_(25000, function() {
     var settings = getSheetData('SETTINGS') || [];
     var tgOn = true;
     for (var i = 0; i < settings.length; i++) {
@@ -13117,15 +13338,11 @@ function runScheduledDailyTelegramDigestTrigger() {
       actorId: 'SYSTEM_TRIGGER',
       actorName: 'Automated Daily Telegram Trigger'
     });
-  } finally {
-    if (isDirectTrigger) DbConnectionManager.close();
-  }
+  });
 }
 
 function runScheduledDailyEmailDigestTrigger() {
-  var isDirectTrigger = !DbConnectionManager._openedAt;
-  if (isDirectTrigger) DbConnectionManager.open();
-  try {
+  return runWithScriptLockAndDb_(25000, function() {
     var settings = getSheetData('SETTINGS') || [];
     var emOn = true;
     for (var i = 0; i < settings.length; i++) {
@@ -13143,9 +13360,7 @@ function runScheduledDailyEmailDigestTrigger() {
       actorId: 'SYSTEM_TRIGGER',
       actorName: 'Automated Daily Email Trigger'
     });
-  } finally {
-    if (isDirectTrigger) DbConnectionManager.close();
-  }
+  });
 }
 
 function handleSetupDailyDigestTrigger(payload) {
@@ -13235,9 +13450,7 @@ function handleSetupDailyDigestTrigger(payload) {
 }
 
 function runScheduledWeeklyEmailReportTrigger() {
-  var isDirectTrigger = !DbConnectionManager._openedAt;
-  if (isDirectTrigger) DbConnectionManager.open();
-  try {
+  return runWithScriptLockAndDb_(25000, function() {
     var settings = getSheetData('SETTINGS') || [];
     var autoOn = true;
     for (var i = 0; i < settings.length; i++) {
@@ -13249,15 +13462,11 @@ function runScheduledWeeklyEmailReportTrigger() {
     }
     if (!autoOn) return { skipped: true, reason: 'Weekly Email auto report paused.' };
     return handleSendWeeklyReportToAll({ period: 'weekly', autoSendEnabled: true, emailAutoSendEnabled: true, telegramAutoSendEnabled: false, actorId: 'SYSTEM_TRIGGER', actorName: 'Weekly Email Auto Report Trigger' });
-  } finally {
-    if (isDirectTrigger) DbConnectionManager.close();
-  }
+  });
 }
 
 function runScheduledWeeklyTelegramReportTrigger() {
-  var isDirectTrigger = !DbConnectionManager._openedAt;
-  if (isDirectTrigger) DbConnectionManager.open();
-  try {
+  return runWithScriptLockAndDb_(25000, function() {
     var settings = getSheetData('SETTINGS') || [];
     var tgOn = true;
     for (var i = 0; i < settings.length; i++) {
@@ -13269,9 +13478,7 @@ function runScheduledWeeklyTelegramReportTrigger() {
     }
     if (!tgOn) return { skipped: true, reason: 'Weekly Telegram auto report paused.' };
     return handleSendWeeklyReportToAll({ period: 'weekly', autoSendEnabled: true, emailAutoSendEnabled: false, telegramAutoSendEnabled: true, actorId: 'SYSTEM_TRIGGER', actorName: 'Weekly Telegram Auto Report Trigger' });
-  } finally {
-    if (isDirectTrigger) DbConnectionManager.close();
-  }
+  });
 }
 
 function runScheduledWeeklyProgressReportTrigger() {
@@ -13528,9 +13735,7 @@ function handleArchiveOldTestHistoryRows(payload) {
   if (archivedCount > 0) {
     var archStartRow = Math.max(2, archiveSheet.getLastRow() + 1);
     archiveSheet.getRange(archStartRow, 1, archivedCount, archiveHeaders.length).setValues(archivedRows);
-    mainSheet.clearContents();
-    mainSheet.getRange(1, 1, keptRows.length, headers.length).setValues(keptRows);
-    invalidateSheetCache('TEST_HISTORY');
+    writeTabularMatrixSafely_(mainSheet, 'TEST_HISTORY', keptRows);
     invalidateSheetCache('TEST_HISTORY_ARCHIVE');
   }
 
@@ -13555,21 +13760,13 @@ function handleArchiveOldTestHistoryRows(payload) {
 
 // 1B. Automated Monthly Sheet Archival for ACTIVITY_LOGS (>90 days)
 function runMonthlyActivityLogsArchivalTrigger() {
-  var isDirectTrigger = !DbConnectionManager._openedAt;
-  if (isDirectTrigger) {
-    DbConnectionManager.open();
-  }
-  try {
+  return runWithScriptLockAndDb_(25000, function() {
     return handleArchiveOldActivityLogs({
       retentionDays: 90,
       actorId: 'SYSTEM_TRIGGER',
       actorName: 'Monthly Archival Trigger'
     });
-  } finally {
-    if (isDirectTrigger) {
-      DbConnectionManager.close();
-    }
-  }
+  });
 }
 
 function handleArchiveOldActivityLogs(payload) {
@@ -13626,13 +13823,10 @@ function handleArchiveOldActivityLogs(payload) {
 
   var archivedCount = rowsToArchive.length;
   if (archivedCount > 0) {
-    var archStartRow = archiveSheet.getLastRow() + 1;
+    var archStartRow = Math.max(2, archiveSheet.getLastRow() + 1);
     archiveSheet.getRange(archStartRow, 1, archivedCount, expectedCols + 1).setValues(rowsToArchive);
-    mainSheet.clearContents();
-    mainSheet.getRange(1, 1, keptRows.length, headers.length).setValues(keptRows);
-    DbConnectionManager.markDirty('ACTIVITY_LOGS');
+    writeTabularMatrixSafely_(mainSheet, 'ACTIVITY_LOGS', keptRows);
     DbConnectionManager.markDirty('ACTIVITY_LOGS_ARCHIVE');
-    invalidateSheetCache('ACTIVITY_LOGS');
     invalidateSheetCache('ACTIVITY_LOGS_ARCHIVE');
   }
 
@@ -13745,9 +13939,7 @@ function handleSetupMonthlyActivityArchivalTrigger(payload) {
 // V.5: UNIFIED AUTO-SCHEDULED SYSTEM AUTOMATIONS (Backup, History/Log Archival & Live Reminders)
 // =========================================================================
 function runScheduledCloudSpreadsheetBackupTrigger() {
-  var isDirectTrigger = !DbConnectionManager._openedAt;
-  if (isDirectTrigger) DbConnectionManager.open();
-  try {
+  return runWithScriptLockAndDb_(25000, function() {
     var res = handleCreateSpreadsheetBackup({
       actorId: 'SYSTEM_TRIGGER',
       actorName: 'Auto Cloud Backup Trigger'
@@ -13759,15 +13951,11 @@ function runScheduledCloudSpreadsheetBackupTrigger() {
       });
     }
     return res;
-  } finally {
-    if (isDirectTrigger) DbConnectionManager.close();
-  }
+  });
 }
 
 function runScheduledTestHistoryArchivalTrigger() {
-  var isDirectTrigger = !DbConnectionManager._openedAt;
-  if (isDirectTrigger) DbConnectionManager.open();
-  try {
+  return runWithScriptLockAndDb_(25000, function() {
     var res = handleArchiveOldTestHistoryRows({
       daysThreshold: 90,
       actorId: 'SYSTEM_TRIGGER',
@@ -13778,15 +13966,11 @@ function runScheduledTestHistoryArchivalTrigger() {
       'HISTORY_ARCHIVAL_LAST_COUNT': Number((res && res.archivedCount) || 0)
     });
     return res;
-  } finally {
-    if (isDirectTrigger) DbConnectionManager.close();
-  }
+  });
 }
 
 function runScheduledLiveTestAutoReminderTrigger() {
-  var isDirectTrigger = !DbConnectionManager._openedAt;
-  if (isDirectTrigger) DbConnectionManager.open();
-  try {
+  return runWithScriptLockAndDb_(25000, function() {
     var res = handleDispatchLiveTestAutoReminder({
       liveTestId: '',
       minutesBefore: 15,
@@ -13799,9 +13983,7 @@ function runScheduledLiveTestAutoReminderTrigger() {
       'LIVE_REMINDER_TRIGGER_LAST_RUN': new Date().toISOString()
     });
     return res;
-  } finally {
-    if (isDirectTrigger) DbConnectionManager.close();
-  }
+  });
 }
 
 function handleGetSystemAutomationStatus(payload) {
@@ -14976,11 +15158,13 @@ function handleReviewShorthandPad(payload) {
 
       var roleLabel = role === 'superadmin' ? 'Superadmin' : (role === 'admin' ? 'Admin' : 'Batch Monitor');
       var nowIso = new Date().toISOString();
-      sheet.getRange(i + 1, 11).setValue(reviewStatus || 'Reviewed');
-      sheet.getRange(i + 1, 12).setValue(reviewerName);
-      sheet.getRange(i + 1, 13).setValue(roleLabel);
-      sheet.getRange(i + 1, 14).setValue(reviewRemarks || '-');
-      sheet.getRange(i + 1, 15).setValue(nowIso);
+      setRowNamedColumns(sheet, 'SHORTHAND_PADS', i + 1, {
+        'ReviewStatus': reviewStatus || 'Reviewed',
+        'ReviewedBy': reviewerName,
+        'ReviewerRole': roleLabel,
+        'ReviewRemarks': reviewRemarks || '-',
+        'ReviewedAt': nowIso
+      });
       invalidateSheetCache('SHORTHAND_PADS');
 
       handleLogActivity({
@@ -15052,21 +15236,41 @@ function enforceBatchValidityAutoFreeTierForRow(userRow, rowIndex, userSheet, us
       userPrefs.previousBatch = currentBatch;
       userPrefs.autoSwitchedToFreeTier = true;
       userPrefs.autoSwitchedAt = new Date().toISOString();
-      try {
-        if (userSheet && rowIndex >= 2) {
-          setRowNamedColumns(userSheet, 'USERS', rowIndex, { 'Batch': 'RP-Trail' });
-          syncUserReadableColumns(userSheet, rowIndex, userRow, userPrefs);
+      var targetUid = String(userRow.UserID || '').trim();
+      var applySwitch_ = function() {
+        var liveSheet = userSheet || getOrCreateSheet('USERS');
+        var liveRowIdx = rowIndex;
+        if (targetUid && liveSheet) {
+          var liveUsers = getSheetData('USERS');
+          liveRowIdx = -1;
+          for (var lu = 0; lu < liveUsers.length; lu++) {
+            if (String(liveUsers[lu].UserID || '').trim() === targetUid) {
+              liveRowIdx = lu + 2;
+              break;
+            }
+          }
+        }
+        if (liveSheet && liveRowIdx >= 2) {
+          setRowNamedColumns(liveSheet, 'USERS', liveRowIdx, { 'Batch': 'RP-Trail' });
+          syncUserReadableColumns(liveSheet, liveRowIdx, userRow, userPrefs);
           invalidateSheetCache('USERS');
         }
-      } catch (e) {}
+        try {
+          handleLogActivity({
+            userId: targetUid,
+            userName: String(userRow.Name || 'Student'),
+            activityType: 'BATCH_VALIDITY_AUTO_FREE_TIER',
+            details: 'Enrollment validity (' + validUntil + ') expired. Auto-switched from "' + currentBatch + '" to "RP-Trail".'
+          });
+        } catch (e2) {}
+      };
       try {
-        handleLogActivity({
-          userId: String(userRow.UserID || ''),
-          userName: String(userRow.Name || 'Student'),
-          activityType: 'BATCH_VALIDITY_AUTO_FREE_TIER',
-          details: 'Enrollment validity (' + validUntil + ') expired. Auto-switched from "' + currentBatch + '" to "RP-Trail".'
-        });
-      } catch (e2) {}
+        if (DbConnectionManager.isWriteLocked()) {
+          applySwitch_();
+        } else {
+          runWithScriptLockAndDb_(6000, applySwitch_);
+        }
+      } catch (e) {}
       return { switched: true, batch: 'RP-Trail', previousBatch: currentBatch };
     }
   }
@@ -15074,34 +15278,41 @@ function enforceBatchValidityAutoFreeTierForRow(userRow, rowIndex, userSheet, us
 }
 
 function sweepExpiredBatchValiditiesToFreeTier() {
-  var userSheet = getOrCreateSheet('USERS');
-  var users = getSheetData('USERS');
-  if (!users.length) return 0;
-  var todayIso = Utilities.formatDate(new Date(), DbConnectionManager.getTimeZone(), 'yyyy-MM-dd');
-  var switchedCount = 0;
-  for (var i = 0; i < users.length; i++) {
-    var u = users[i];
-    var roleVal = String(u.Role || 'user').toLowerCase().trim();
-    var emailVal = String(u.Email || '').toLowerCase().trim();
-    if (roleVal === 'admin' || roleVal === 'superadmin' || isPrimarySuperadminEmail(emailVal)) continue;
-    var prefs = readUserSettingsFromRow(u, false);
-    var validUntil = String(prefs.enrollmentValidUntil || '').trim();
-    if (!validUntil || validUntil === '-') continue;
-    var rawB = String(u.Batch || '').trim();
-    var curBatch = (!rawB || rawB === '-' || rawB.toLowerCase() === 'general batch' || rawB.toLowerCase() === 'free tier') ? 'RP-Trail' : rawB;
-    if (todayIso > validUntil && curBatch.toLowerCase() !== 'rp-trail') {
-      prefs.previousBatch = curBatch;
-      prefs.autoSwitchedToFreeTier = true;
-      prefs.autoSwitchedAt = new Date().toISOString();
-      setRowNamedColumns(userSheet, 'USERS', i + 2, { 'Batch': 'RP-Trail' });
-      syncUserReadableColumns(userSheet, i + 2, u, prefs);
-      switchedCount++;
+  var doSweep_ = function() {
+    var userSheet = getOrCreateSheet('USERS');
+    var users = getSheetData('USERS');
+    if (!users.length) return 0;
+    var todayIso = Utilities.formatDate(new Date(), DbConnectionManager.getTimeZone(), 'yyyy-MM-dd');
+    var switchedCount = 0;
+    for (var i = 0; i < users.length; i++) {
+      var u = users[i];
+      var roleVal = String(u.Role || 'user').toLowerCase().trim();
+      var emailVal = String(u.Email || '').toLowerCase().trim();
+      if (roleVal === 'admin' || roleVal === 'superadmin' || isPrimarySuperadminEmail(emailVal)) continue;
+      var prefs = readUserSettingsFromRow(u, false);
+      var validUntil = String(prefs.enrollmentValidUntil || '').trim();
+      if (!validUntil || validUntil === '-') continue;
+      var rawB = String(u.Batch || '').trim();
+      var curBatch = (!rawB || rawB === '-' || rawB.toLowerCase() === 'general batch' || rawB.toLowerCase() === 'free tier') ? 'RP-Trail' : rawB;
+      if (todayIso > validUntil && curBatch.toLowerCase() !== 'rp-trail') {
+        prefs.previousBatch = curBatch;
+        prefs.autoSwitchedToFreeTier = true;
+        prefs.autoSwitchedAt = new Date().toISOString();
+        setRowNamedColumns(userSheet, 'USERS', i + 2, { 'Batch': 'RP-Trail' });
+        syncUserReadableColumns(userSheet, i + 2, u, prefs);
+        switchedCount++;
+      }
     }
+    if (switchedCount > 0) {
+      invalidateSheetCache('USERS');
+    }
+    return switchedCount;
+  };
+  if (DbConnectionManager.isWriteLocked()) {
+    return doSweep_();
   }
-  if (switchedCount > 0) {
-    invalidateSheetCache('USERS');
-  }
-  return switchedCount;
+  var lockRes = runWithScriptLockAndDb_(8000, doSweep_);
+  return (typeof lockRes === 'number') ? lockRes : 0;
 }
 
 function handleApplyEnrollmentValidity(payload) {
@@ -20212,8 +20423,10 @@ function handleSaveBook(payload) {
   var isActiveRaw = payload.active !== undefined ? payload.active : payload.isActive;
   var isInactive = (isActiveRaw === false || String(isActiveRaw || '').toLowerCase().trim() === 'no' || String(isActiveRaw || '').toLowerCase().trim() === 'false');
 
-  var existing = [];
-  try { existing = getSheetData('BOOKS') || []; } catch (_eErr) { existing = []; }
+  var existing = getSheetData('BOOKS');
+  if (!Array.isArray(existing)) {
+    return { success: false, message: 'Unable to read BOOKS sheet safely. Please retry.' };
+  }
   var outRows = [];
   var updated = false;
   var newRowObj = {
@@ -20251,8 +20464,10 @@ function handleSaveBook(payload) {
 function handleDeleteBook(payload) {
   var bid = String((payload && (payload.bookId || payload.id)) || '').trim();
   if (!bid) return { success: false, message: 'Book ID is required.' };
-  var existing = [];
-  try { existing = getSheetData('BOOKS') || []; } catch (_dErr) { existing = []; }
+  var existing = getSheetData('BOOKS');
+  if (!Array.isArray(existing)) {
+    return { success: false, message: 'Unable to read BOOKS sheet safely. Please retry.' };
+  }
   var kept = [];
   for (var i = 0; i < existing.length; i++) {
     if (String(existing[i].BookID || '').trim() !== bid) kept.push(existing[i]);
@@ -20320,10 +20535,8 @@ function handleSubmitBookOrder(payload) {
     'CreatedAt': nowIso,
     'UpdatedAt': nowIso
   };
-  var orders = [];
-  try { orders = getSheetData('BOOK_ORDERS') || []; } catch (_oErr) { orders = []; }
-  orders.unshift(rowObj);
-  replaceSheetTabularRows('BOOK_ORDERS', orders);
+  var orderSheet = getOrCreateSheet('BOOK_ORDERS');
+  appendMappedSheetRow(orderSheet, 'BOOK_ORDERS', rowObj);
   invalidateSheetCache('BOOK_ORDERS');
   return {
     success: true,
@@ -20388,20 +20601,27 @@ function handleUpdateBookOrderStatus(payload) {
   if (!oid || validStatuses.indexOf(nextStatus) === -1) {
     return { success: false, message: 'Valid Order ID and status (PENDING/APPROVED/SHIPPED/DELIVERED/REJECTED) required.' };
   }
-  var rows = getSheetData('BOOK_ORDERS') || [];
-  var found = false;
-  var nowIso = new Date().toISOString();
-  for (var i = 0; i < rows.length; i++) {
-    if (String(rows[i].OrderID || '').trim() === oid) {
-      rows[i].Status = nextStatus;
-      if (payload.adminNote !== undefined) rows[i].AdminNote = sanitizeInput(String(payload.adminNote || '-').trim());
-      rows[i].UpdatedAt = nowIso;
-      found = true;
+  var sheet = getOrCreateSheet('BOOK_ORDERS');
+  var data = sheet.getDataRange().getValues();
+  var hdrs = data.length > 0 ? data[0].map(function(h) { return String(h || '').trim().toLowerCase(); }) : [];
+  var oidCol = hdrs.indexOf('orderid') !== -1 ? hdrs.indexOf('orderid') : 0;
+  var foundRowIdx = -1;
+  for (var i = 1; i < data.length; i++) {
+    if (String(data[i][oidCol] || '').trim() === oid) {
+      foundRowIdx = i + 1;
       break;
     }
   }
-  if (!found) return { success: false, message: 'Book order not found.' };
-  replaceSheetTabularRows('BOOK_ORDERS', rows);
+  if (foundRowIdx < 2) return { success: false, message: 'Book order not found.' };
+  var nowIso = new Date().toISOString();
+  var patch = {
+    'Status': nextStatus,
+    'UpdatedAt': nowIso
+  };
+  if (payload.adminNote !== undefined) {
+    patch['AdminNote'] = sanitizeInput(String(payload.adminNote || '-').trim());
+  }
+  setRowNamedColumns(sheet, 'BOOK_ORDERS', foundRowIdx, patch);
   invalidateSheetCache('BOOK_ORDERS');
   return { success: true, message: 'Book order status updated to ' + nextStatus + '.' };
 }

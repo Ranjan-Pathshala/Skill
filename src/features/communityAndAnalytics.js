@@ -8,6 +8,7 @@ import { portalState } from '../core/state.ts';
 import { onDomReady, onWindowLoad } from '../core/domReady.ts';
 import { escapeHtml, formatLocalDate, getLocalDateString, rpSanitizeUrl } from '../utils/formatting.ts';
 import { shouldTriggerAntiScreenshotCurtain } from '../utils/permissions.ts';
+import { resolveAuthoritativeFooterStats } from '../utils/portalStats.ts';
 import { getBatchGroupMessagesMap, getInstituteBatchesList, getUserAssignedBatchesList, getUserBatchAssignmentsMap, getUserMonitorBatchesList, isUserMonitorForBatch, loadAdminData, renderAdminUsers, renderDashboardBatchMonitoringHub, saveBatchGroupMessagesMap, saveUserBatchAssignmentsMap, userHasBatchAssigned } from './adminPanel.js';
 import { apiCall, showToast } from './apiAndCore.js';
 import { makeCommandDeckShowAllData, renderD3WeeklyProgressHeatmap, renderDailyPracticeGoalUI, renderDashboardUI, renderUserPerformanceChart, setupDedicatedTabsAndMoveSections, switchAdminInnerSubtab } from './dashboardAndProfile.js';
@@ -4022,18 +4023,7 @@ window.syncFooterActiveAndTotalUsers = function() {
     } catch (e) {}
     const statsObj = (portalState.globalData && portalState.globalData.stats && typeof portalState.globalData.stats === 'object')
       ? portalState.globalData.stats
-      : {};
-    const domActive = Number(activeEl?.textContent || 0) || 0;
-    const domTotal = Number(totalEl?.textContent || 0) || 0;
-    const domVisits = Number(visitsEl?.textContent || 0) || 0;
-
-    const totalCount = Math.max(
-      allUsers.length,
-      Number(portalState.globalData?.totalUsers || 0) || 0,
-      Number(statsObj.totalUsers || 0) || 0,
-      Number(cachedStats.totalUsers || 0) || 0,
-      domTotal
-    );
+      : null;
 
     const recentCutoffMs = Date.now() - (30 * 60 * 1000);
     const recentlyActiveFromList = allUsers.filter((u) => {
@@ -4044,22 +4034,17 @@ window.syncFooterActiveAndTotalUsers = function() {
       return !isNaN(ms) && ms >= recentCutoffMs;
     }).length;
 
-    const serverActive = Number(statsObj.activeUsers ?? portalState.globalData?.activeUsers ?? 0) || 0;
-    const cachedActive = Number(cachedStats.activeUsers || 0) || 0;
-    const rawActive = serverActive > 0
-      ? serverActive
-      : (recentlyActiveFromList > 0 ? recentlyActiveFromList : (cachedActive > 0 ? cachedActive : (domActive > 0 ? domActive : 1)));
-    const activeCount = totalCount > 0 ? Math.min(totalCount, Math.max(1, rawActive)) : Math.max(1, rawActive);
-
-    const visitsCount = Math.max(
-      Number(portalState.globalData?.totalVisits || 0) || 0,
-      Number(statsObj.totalVisits || 0) || 0,
-      Number(cachedStats.totalVisits || 0) || 0,
-      domVisits
-    );
-    if (activeEl) activeEl.textContent = String(activeCount);
-    if (totalEl) totalEl.textContent = String(totalCount);
-    if (visitsEl) visitsEl.textContent = String(visitsCount);
+    const resolved = resolveAuthoritativeFooterStats({
+      serverStats: statsObj,
+      topLevelState: portalState.globalData,
+      cachedStats,
+      loadedUsersCount: allUsers.length,
+      recentlyActiveFromList,
+      hasAuthoritativeServerStats: Boolean(portalState.globalData?._authoritativeServerStats)
+    });
+    if (activeEl) activeEl.textContent = String(resolved.activeUsers);
+    if (totalEl) totalEl.textContent = String(resolved.totalUsers);
+    if (visitsEl) visitsEl.textContent = String(resolved.totalVisits);
   };
 
 
