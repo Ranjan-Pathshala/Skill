@@ -18,6 +18,7 @@ import { isKnownStaticHost, resolveStandaloneBackendUrl } from '../core/config.t
 import { escapeHtml, formatAlertTitleCase, normalizeMediaClipTimeValue } from '../utils/formatting.ts';
 import { normalizePunctRuleMode } from '../utils/evaluationEngine.ts';
 import { resolveAuthoritativeFooterStats } from '../utils/portalStats.ts';
+import { resolveInitialPortalTab } from '../utils/performanceHelpers.ts';
 if (typeof window !== 'undefined') window.formatAlertTitleCase = formatAlertTitleCase;
 
 export const READ_ONLY_ACTIONS = {
@@ -1599,10 +1600,28 @@ window.addEventListener("popstate", (event) => {
         }
         return;
       }
-      const hashTab = window.location.hash ? window.location.hash.replace("#", "").trim().toLowerCase() : "";
-      const targetTab = (event.state && event.state.tab)
-        ? event.state.tab
-        : (hashTab && document.getElementById(`view-${hashTab}`) ? hashTab : "dashboard");
+      // Close any non-exam viewer/comparison modal when navigating via browser Back/Forward history
+      const openReaderModal = document.getElementById('reader-modal');
+      if (openReaderModal && openReaderModal.style.display !== 'none') {
+        openReaderModal.style.display = 'none';
+        if (typeof window.hideInstantPortalActionLoader === 'function') {
+          window.hideInstantPortalActionLoader();
+        }
+        if (typeof window.exitImmersiveFullscreenLock === 'function') {
+          window.exitImmersiveFullscreenLock();
+        }
+      }
+      if (!portalState.currentUser) {
+        renderAuthView();
+        switchAuthTab('login');
+        return;
+      }
+      const availableTabs = Array.from(document.querySelectorAll('.app-view[id^="view-"]')).map(v => v.id.replace(/^view-/, ''));
+      const roleLow = String(portalState.currentUser?.role || portalState.currentUser?.Role || '').toLowerCase().trim();
+      const isAdminRole = roleLow === 'admin' || roleLow === 'superadmin';
+      const rawHashOrState = (event.state && event.state.tab) ? String(event.state.tab) : String(window.location.hash || '');
+      const resolvedPop = resolveInitialPortalTab(rawHashOrState, '', availableTabs, isAdminRole);
+      const targetTab = resolvedPop.tab;
       const hasDirty = typeof window.getDirtyScopesInside === 'function' && window.getDirtyScopesInside(null, true).length > 0;
       if (hasDirty && typeof window.confirmDiscardUnsavedChanges === 'function' && targetTab !== portalState.activeTab) {
         const curTab = portalState.activeTab || 'dashboard';
@@ -1613,6 +1632,9 @@ window.addEventListener("popstate", (event) => {
         return;
       }
       navigateTo(targetTab, false);
+      if (resolvedPop.profileSubtab && typeof window.switchProfileSubtab === 'function') {
+        window.switchProfileSubtab(resolvedPop.profileSubtab);
+      }
     });
 
 window.addEventListener("hashchange", () => {
@@ -1620,9 +1642,20 @@ window.addEventListener("hashchange", () => {
         if (typeof window.pushActiveExamHistoryGuard === 'function') window.pushActiveExamHistoryGuard(true);
         return;
       }
-      const hashTab = window.location.hash ? window.location.hash.replace("#", "").trim().toLowerCase() : "";
-      if (hashTab && hashTab !== portalState.activeTab && document.getElementById(`view-${hashTab}`)) {
-        navigateTo(hashTab, false);
+      if (!portalState.currentUser) {
+        renderAuthView();
+        switchAuthTab('login');
+        return;
+      }
+      const availableTabs = Array.from(document.querySelectorAll('.app-view[id^="view-"]')).map(v => v.id.replace(/^view-/, ''));
+      const roleLow = String(portalState.currentUser?.role || portalState.currentUser?.Role || '').toLowerCase().trim();
+      const isAdminRole = roleLow === 'admin' || roleLow === 'superadmin';
+      const resolvedHash = resolveInitialPortalTab(window.location.hash || '', '', availableTabs, isAdminRole);
+      if (resolvedHash.tab && resolvedHash.tab !== portalState.activeTab) {
+        navigateTo(resolvedHash.tab, false);
+      }
+      if (resolvedHash.profileSubtab && typeof window.switchProfileSubtab === 'function') {
+        window.switchProfileSubtab(resolvedHash.profileSubtab);
       }
     });
 
@@ -1635,7 +1668,14 @@ export function updateOnlineStatus() {
         if (indicator) indicator.style.display = 'none';
         try {
           if (typeof flushPendingCloudWrites === 'function') flushPendingCloudWrites();
-          if (typeof window.flushFailedTestSubmissionsQueue === 'function') window.flushFailedTestSubmissionsQueue(true);
+          if (typeof window.retryFailedTestSubmissionsNow === 'function') {
+            window.retryFailedTestSubmissionsNow(true);
+          } else if (typeof window.flushFailedTestSubmissionsQueue === 'function') {
+            window.flushFailedTestSubmissionsQueue(true);
+          }
+          if (portalState.currentUser && typeof syncPortalDataInBackground === 'function') {
+            syncPortalDataInBackground(false);
+          }
         } catch (_syncErr) {}
       }
     }
@@ -2073,24 +2113,32 @@ document.addEventListener('visibilitychange', () => {
       }
     });
 
-export async function initApp() {
-      // Probe & warm server-side GAS proxy on http(s) origins (auto-detects static hosts like GitHub Pages)
-      if (!window._rpGasWarmSent && !window._rpGasProxyUnavailable && !isKnownStaticHost() && window.location && /^https?:$/i.test(window.location.protocol)) {
-        window._rpGasWarmSent = true;
-        fetch('/api/gas-warm', { credentials: 'same-origin' })
-          .then(r => (r.ok ? r.json() : null))
-          .then(d => {
-            if (d && d.ok && d.proxyReady) window._rpGasProxyReady = true;
-            else {
-              window._rpGasProxyUnavailable = true;
-              window.__RP_MEDIA_PROXY_AVAILABLE__ = false;
-            }
-          })
-          .catch(() => {
+export function warmGasProxyOnce() {
+      if (window._rpGasWarmSent || window._rpGasProxyUnavailable || isKnownStaticHost()) return;
+      if (!window.location || !/^https?:$/i.test(window.location.protocol)) return;
+      window._rpGasWarmSent = true;
+      fetch('/api/gas-warm', { credentials: 'same-origin' })
+        .then(r => {
+          if (r.status === 404 || r.status === 405) {
             window._rpGasProxyUnavailable = true;
             window.__RP_MEDIA_PROXY_AVAILABLE__ = false;
-          });
-      }
+            return null;
+          }
+          return r.ok ? r.json() : null;
+        })
+        .then(d => {
+          if (d && d.ok && d.proxyReady) {
+            window._rpGasProxyReady = true;
+          }
+        })
+        .catch(() => {
+          // Transient network error — do not permanently disable same-origin /api/gas-proxy
+        });
+    }
+
+export async function initApp() {
+      // Probe & warm server-side GAS proxy once on http(s) origins (auto-detects static hosts like GitHub Pages)
+      warmGasProxyOnce();
       // Stale-while-revalidate: hydrate warm cache once for instant non-blocking UI, then sync fresh data from Google Sheets
       if (!window.__rpFastCacheHydratedOnce) {
         window.__rpFastCacheHydratedOnce = true;
@@ -2105,17 +2153,22 @@ export async function initApp() {
 
       if (portalState.currentUser && (portalState.currentUser.token || portalState.currentUser.userId)) {
         setupAuthenticatedUI();
-        let initialRestoreTab = "dashboard";
-        const hashMatch = window.location.hash ? window.location.hash.replace("#", "").trim().toLowerCase() : "";
-        const savedTab = localStorage.getItem("rp_skill_last_active_tab");
-        if (hashMatch && document.getElementById(`view-${hashMatch}`)) {
-          initialRestoreTab = hashMatch;
-        } else if (savedTab && document.getElementById(`view-${savedTab}`)) {
-          initialRestoreTab = savedTab;
-        }
+        const availableTabs = Array.from(document.querySelectorAll('.app-view[id^="view-"]')).map(v => v.id.replace(/^view-/, ''));
+        const roleLow = String(portalState.currentUser?.role || portalState.currentUser?.Role || '').toLowerCase().trim();
+        const isAdminRole = roleLow === 'admin' || roleLow === 'superadmin';
+        const resolvedInit = resolveInitialPortalTab(
+          window.location.hash || '',
+          localStorage.getItem("rp_skill_last_active_tab") || '',
+          availableTabs,
+          isAdminRole
+        );
+        const initialRestoreTab = resolvedInit.tab;
         // Yield a frame before rendering heavy views so the shell & header paint immediately with zero freeze
         await yieldToMainFrame();
         navigateTo(initialRestoreTab, false);
+        if (resolvedInit.profileSubtab && typeof window.switchProfileSubtab === 'function') {
+          window.switchProfileSubtab(resolvedInit.profileSubtab);
+        }
         if (initialRestoreTab === 'dashboard') {
           requestAnimationFrame(() => renderDashboardUI());
         }
@@ -2952,12 +3005,6 @@ window.retryFailedTestSubmissionsNow = async function(silent = false) {
       }
     };
 
-window.addEventListener('online', () => {
-      flushPendingCloudWrites();
-      window.retryFailedTestSubmissionsNow(true);
-      syncPortalDataInBackground();
-    });
-
 onDomReady(() => {
       renderUnsyncedTestRetryBanner();
     });
@@ -3297,8 +3344,16 @@ export async function _coreApiCall(action, payload = {}, silent = false, retries
               }
             } catch (fetchErr) {
               directErr = fetchErr;
-              // If direct standalone fetch failed due to CORS/network, quickly fall back to same-origin /api/gas-proxy (when not a static host)
-              if (primaryEndpoint !== '/api/gas-proxy' && isLocalOrHostedOrigin && !(fetchErr && fetchErr.name === 'AbortError')) {
+              // If direct standalone fetch failed due to CORS/network (e.g. GAS HTML error page), fall back to same-origin /api/gas-proxy on any non-static http(s) origin
+              const canTrySameOriginProxy = Boolean(
+                primaryEndpoint !== '/api/gas-proxy' &&
+                !isFileProtocol &&
+                !isStaticDeploy &&
+                window.location &&
+                /^https?:$/i.test(window.location.protocol) &&
+                !(fetchErr && fetchErr.name === 'AbortError')
+              );
+              if (canTrySameOriginProxy) {
                 try {
                   replyObj = await executeHttpPost('/api/gas-proxy');
                   parsedJson = replyObj ? parseJsonSafe(replyObj.rawText) : null;

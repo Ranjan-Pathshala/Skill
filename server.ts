@@ -9,7 +9,8 @@ import path from 'node:path';
 import { Readable } from 'node:stream';
 import { fileURLToPath } from 'node:url';
 import zlib from 'node:zlib';
-import { normalizeProxyCachePayload } from './src/utils/performanceHelpers.ts';
+import { diagnoseGasNonJsonResponse, normalizeProxyCachePayload } from './src/utils/performanceHelpers.ts';
+import { DEFAULT_APPS_SCRIPT_URL } from './src/core/config.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -17,13 +18,11 @@ const PORT = Number(process.env.PORT || 3000);
 const IS_PROD = process.env.NODE_ENV === 'production';
 
 const DRIVE_ID_RE = /^[a-zA-Z0-9_-]{10,120}$/;
-const DEFAULT_GAS_ENDPOINT =
-  'https://script.google.com/macros/s/AKfycbwl78VM_WN1YNH8uq2rq2AH1_Ys5O_aWC0tXwqXM9qF9ZCYVNUvT2MhXRffUPIckFMmCQ/exec';
 
 function resolveGasEndpoint(): string {
   const envUrl = String(process.env.APPS_SCRIPT_URL || process.env.VITE_APPS_SCRIPT_URL || '').trim();
   if (/^https?:\/\//i.test(envUrl)) return envUrl;
-  return DEFAULT_GAS_ENDPOINT;
+  return DEFAULT_APPS_SCRIPT_URL;
 }
 
 function validateServerStartupConfig(): void {
@@ -1966,7 +1965,7 @@ async function handleGasProxy(req: Request, res: Response): Promise<void> {
         res.status(shared.status >= 200 && shared.status < 300 ? 502 : shared.status).json({
           success: false,
           networkError: true,
-          message: 'Portal service returned an unexpected response.',
+          message: diagnoseGasNonJsonResponse(shared.text, shared.status),
         });
         return;
       }
@@ -1996,7 +1995,7 @@ async function handleGasProxy(req: Request, res: Response): Promise<void> {
       res.status(result.status >= 200 && result.status < 300 ? 502 : result.status).json({
         success: false,
         networkError: true,
-        message: 'Portal service returned an unexpected response.',
+        message: diagnoseGasNonJsonResponse(result.text, result.status),
       });
       return;
     }
@@ -2048,51 +2047,56 @@ async function startServer(): Promise<void> {
     }
   );
 
+  const warmPublicStatsCache = (gasUrl: string): void => {
+    const pubCacheKey = 'pub::getPublicStats::{}';
+    if (!gasUrl || GAS_PROXY_INFLIGHT.has(pubCacheKey)) return;
+    lastGasWarmTs = Date.now();
+    const warmPromise = fetch(gasUrl, {
+      method: 'POST',
+      redirect: 'follow',
+      headers: {
+        'Content-Type': 'text/plain;charset=utf-8',
+        Accept: 'application/json, text/plain, */*',
+      },
+      body: JSON.stringify({ action: 'getPublicStats', payload: {} }),
+    })
+      .then(async (upstream) => {
+        const rawText = await upstream.text();
+        const trimmed = rawText.trim();
+        const isJson = trimmed.startsWith('{') || trimmed.startsWith('[');
+        const text = isJson ? sanitizeGasProxyResponseText('{"action":"getPublicStats"}', rawText) : rawText;
+        if (upstream.ok && isJson) {
+          try {
+            const parsed = JSON.parse(text);
+            if (parsed && parsed.success === true) {
+              GAS_PROXY_READ_CACHE.set(pubCacheKey, {
+                status: upstream.status,
+                text,
+                cachedAt: Date.now(),
+                ttlMs: GAS_PUBLIC_CACHE_TTL_MS.getPublicStats.ttlMs,
+                swrMs: GAS_PUBLIC_CACHE_TTL_MS.getPublicStats.swrMs,
+              });
+            }
+          } catch {
+            // skip caching malformed payload
+          }
+        }
+        return { status: upstream.status, text, isJson };
+      })
+      .finally(() => {
+        GAS_PROXY_INFLIGHT.delete(pubCacheKey);
+      });
+    GAS_PROXY_INFLIGHT.set(pubCacheKey, warmPromise);
+    warmPromise.catch(() => {});
+  };
+
   app.get('/api/gas-warm', (_req: Request, res: Response) => {
     const gasUrl = resolveGasEndpoint();
     const now = Date.now();
-    const pubCacheKey = 'pub::getPublicStats::{}';
-    const existingCache = GAS_PROXY_READ_CACHE.get(pubCacheKey);
+    const existingCache = GAS_PROXY_READ_CACHE.get('pub::getPublicStats::{}');
     const hasFreshCache = Boolean(existingCache && (now - existingCache.cachedAt) < existingCache.ttlMs);
-    if (gasUrl && !hasFreshCache && !GAS_PROXY_INFLIGHT.has(pubCacheKey) && now - lastGasWarmTs > 45000) {
-      lastGasWarmTs = now;
-      const warmPromise = fetch(gasUrl, {
-        method: 'POST',
-        redirect: 'follow',
-        headers: {
-          'Content-Type': 'text/plain;charset=utf-8',
-          Accept: 'application/json, text/plain, */*',
-        },
-        body: JSON.stringify({ action: 'getPublicStats', payload: {} }),
-      })
-        .then(async (upstream) => {
-          const rawText = await upstream.text();
-          const trimmed = rawText.trim();
-          const isJson = trimmed.startsWith('{') || trimmed.startsWith('[');
-          const text = isJson ? sanitizeGasProxyResponseText('{"action":"getPublicStats"}', rawText) : rawText;
-          if (upstream.ok && isJson) {
-            try {
-              const parsed = JSON.parse(text);
-              if (parsed && parsed.success === true) {
-                GAS_PROXY_READ_CACHE.set(pubCacheKey, {
-                  status: upstream.status,
-                  text,
-                  cachedAt: Date.now(),
-                  ttlMs: GAS_PUBLIC_CACHE_TTL_MS.getPublicStats.ttlMs,
-                  swrMs: GAS_PUBLIC_CACHE_TTL_MS.getPublicStats.swrMs,
-                });
-              }
-            } catch {
-              // skip caching malformed payload
-            }
-          }
-          return { status: upstream.status, text, isJson };
-        })
-        .finally(() => {
-          GAS_PROXY_INFLIGHT.delete(pubCacheKey);
-        });
-      GAS_PROXY_INFLIGHT.set(pubCacheKey, warmPromise);
-      warmPromise.catch(() => {});
+    if (gasUrl && !hasFreshCache && now - lastGasWarmTs > 45000) {
+      warmPublicStatsCache(gasUrl);
     }
     res.json({ ok: true, proxyReady: Boolean(gasUrl) });
   });
@@ -2103,33 +2107,7 @@ async function startServer(): Promise<void> {
     if (now - lastServerTrafficTs > 20 * 60 * 1000) return;
     if (now - lastGasWarmTs < 4 * 60 * 1000) return;
     const gasUrl = resolveGasEndpoint();
-    if (!gasUrl) return;
-    lastGasWarmTs = now;
-    fetch(gasUrl, {
-      method: 'POST',
-      redirect: 'follow',
-      headers: { 'Content-Type': 'text/plain;charset=utf-8', Accept: 'application/json' },
-      body: JSON.stringify({ action: 'getPublicStats', payload: {} }),
-    })
-      .then(async (upstream) => {
-        const rawText = await upstream.text();
-        const text = rawText.trim().startsWith('{') ? sanitizeGasProxyResponseText('{"action":"getPublicStats"}', rawText) : rawText;
-        if (upstream.ok && text.trim().startsWith('{')) {
-          try {
-            const parsed = JSON.parse(text.trim());
-            if (parsed && parsed.success === true) {
-              GAS_PROXY_READ_CACHE.set('pub::getPublicStats::{}', {
-                status: upstream.status,
-                text,
-                cachedAt: Date.now(),
-                ttlMs: GAS_PUBLIC_CACHE_TTL_MS.getPublicStats.ttlMs,
-                swrMs: GAS_PUBLIC_CACHE_TTL_MS.getPublicStats.swrMs,
-              });
-            }
-          } catch {}
-        }
-      })
-      .catch(() => {});
+    if (gasUrl) warmPublicStatsCache(gasUrl);
   }, 4 * 60 * 1000);
   if (typeof keepWarmTimer.unref === 'function') keepWarmTimer.unref();
 

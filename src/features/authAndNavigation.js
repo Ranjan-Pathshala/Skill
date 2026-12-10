@@ -10,7 +10,7 @@ import { onDomReady } from '../core/domReady.ts';
 import { adjustAdminUploadForm, applyAdminTabPermissions, loadAdminData, pushAdminRealtimeNotification, renderAdminMaterialsTable, renderAdminUsers, safeNotify, switchAdminTab } from './adminPanel.js';
 import { autoResetAdminFiltersOnSearch, loadMaterials, loadUserFeedback, renderDashboardUI, renderHelpAdminContacts, renderPitmanSubtabs, renderPromoBanner, renderSubtabs, setupAuthenticatedUI, syncProfileTabUI } from './dashboardAndProfile.js';
 import { escapeHtml, getLocalDateString } from '../utils/formatting.ts';
-import { CLIENT_DEVICE_ID, CLIENT_DEVICE_NAME, NOTIFICATION_TTL_24H_MS, apiCall, applyUserCloudStateFromBackend, ensureSessionVerifyLoopRunning, fetchPublicFooterStats, logPortalAction, registerSingleDeviceSession, renderUnsyncedTestRetryBanner, showLoader, showToast, syncPortalDataInBackground, syncUserCloudStateToBackend } from './apiAndCore.js';
+import { CLIENT_DEVICE_ID, CLIENT_DEVICE_NAME, NOTIFICATION_TTL_24H_MS, apiCall, applyUserCloudStateFromBackend, ensureSessionVerifyLoopRunning, fetchPublicFooterStats, logPortalAction, registerSingleDeviceSession, renderUnsyncedTestRetryBanner, showLoader, showToast, syncPortalDataInBackground, syncUserCloudStateToBackend, warmGasProxyOnce } from './apiAndCore.js';
 import { renderDedicatedLiveTestsTab, renderLiveTestsEverywhere } from './mediaAndDictation.js';
 import { FAKE_INJECTED_RULE_KEYS, initLearningTypingTutor, purgeFakeInjectedRules, renderVideoCourseView, seedRichDemoDataIfNeeded, switchLearningTypingSection } from './videoAndTutor.js';
 import { buildAlphabetBar, initTypingTestWizard, loadTestHistory, populateWordsCategoryDropdown, renderTestHistoryTable, renderWords } from './typingAndEvaluation.js';
@@ -1010,22 +1010,7 @@ function resetTransientViewStateOnTabSwitch(previousTab, nextTab) {
 }
 
 export function renderAuthView() {
-      if (!window._rpGasWarmSent && !window._rpGasProxyUnavailable && !isKnownStaticHost() && window.location && /^https?:$/i.test(window.location.protocol)) {
-        window._rpGasWarmSent = true;
-        fetch('/api/gas-warm', { credentials: 'same-origin' })
-          .then(r => (r.ok ? r.json() : null))
-          .then(d => {
-            if (d && d.ok && d.proxyReady) window._rpGasProxyReady = true;
-            else {
-              window._rpGasProxyUnavailable = true;
-              window.__RP_MEDIA_PROXY_AVAILABLE__ = false;
-            }
-          })
-          .catch(() => {
-            window._rpGasProxyUnavailable = true;
-            window.__RP_MEDIA_PROXY_AVAILABLE__ = false;
-          });
-      }
+  warmGasProxyOnce();
   const navTabs = document.getElementById('main-nav-tabs');
   const authTabsList = document.getElementById('menu-authenticated-tabs-list');
   const headerControls = document.getElementById('header-user-controls');

@@ -1,6 +1,6 @@
 function authorizeAllPortalPermissions() {
   // Trigger consent prompts for every Google Apps Script OAuth scope required by the portal backend
-  SpreadsheetApp.getActiveSpreadsheet();
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
   DriveApp.getRootFolder();
   MailApp.getRemainingDailyQuota();
   UrlFetchApp.fetch("https://api.telegram.org");
@@ -11,6 +11,27 @@ function authorizeAllPortalPermissions() {
   HtmlService.createHtmlOutput("OK");
   LockService.getScriptLock();
   Utilities.newBlob("<html><body>OK</body></html>", "text/html", "perm_check.html").getAs("application/pdf");
+
+  // Immediately create all required database sheets so the spreadsheet does not stay empty with only Sheet1
+  if (!ss) {
+    var fallbackId = '';
+    try { fallbackId = String(PropertiesService.getScriptProperties().getProperty('SPREADSHEET_ID') || '').trim(); } catch (_pErr) {}
+    if (fallbackId) {
+      ss = SpreadsheetApp.openById(fallbackId);
+    }
+  }
+  if (!ss) {
+    throw new Error('No active Google Sheet found. Open your Google Sheet -> Extensions -> Apps Script, paste Code.gs there, and run authorizeAllPortalPermissions() again (or set SPREADSHEET_ID in Script Properties).');
+  }
+  DbConnectionManager.open();
+  try {
+    DbConnectionManager._ssHandle = ss;
+    initSheets();
+    SpreadsheetApp.flush();
+  } finally {
+    DbConnectionManager.close();
+  }
+  return 'Authorized and initialized all portal sheets successfully.';
 }
 
 function authorizeTelegram() {
@@ -70,6 +91,14 @@ var DbConnectionManager = {
   getSpreadsheet: function() {
     if (!this._ssHandle) {
       this._ssHandle = SpreadsheetApp.getActiveSpreadsheet();
+      if (!this._ssHandle) {
+        try {
+          var propId = String(PropertiesService.getScriptProperties().getProperty('SPREADSHEET_ID') || '').trim();
+          if (propId) {
+            this._ssHandle = SpreadsheetApp.openById(propId);
+          }
+        } catch (_spErr) {}
+      }
     }
     return this._ssHandle;
   },
@@ -422,6 +451,10 @@ function dispatchPortalAction(action, payload) {
         return { success: false, message: 'Server Busy Now... Please Try Again Shortly.' };
       }
       DbConnectionManager.setWriteLocked(true);
+    }
+
+    if (!DbConnectionManager.getSpreadsheet()) {
+      return { success: false, message: 'Google Sheet not linked to Apps Script. Open Extensions -> Apps Script from inside your Google Sheet (or set SPREADSHEET_ID in Script Properties) and redeploy.' };
     }
 
     initSheetsOnce();
@@ -3869,7 +3902,8 @@ var CACHEABLE_SHEETS = {
   'HOMEWORK': true,
   'SETTINGS': true,
   'EVALUATION_RULES': true,
-  'FEE_LEDGER': true
+  'FEE_LEDGER': true,
+  'CBT_REVIEW_LOG': true
 };
 
 // Multi-chunk CacheService helpers so sheets larger than 95KB are cached reliably (up to ~680KB)
@@ -8905,15 +8939,11 @@ function handleGetTestHistory(payload) {
   var start = hasCursor ? Math.max(0, parseInt(payload.cursor, 10) || 0) : ((page - 1) * limit);
   var pagedHistory = userHistory.slice(start, start + limit).map(function(h) {
     var isCbtRec = String(h.IsCbtExam || '').toLowerCase() === 'yes' || String(h.ExamName || '').toLowerCase().indexOf('cbt') !== -1;
-    if (isCbtRec && h.HistoryID) {
-      var rev = readCbtReviewLogForHistoryId_(h.HistoryID);
-      if (rev && rev.length > 0) {
-        var c = {};
-        for (var hk in h) c[hk] = h[hk];
-        c.cbtQuestionsReview = rev;
-        c.isCbtExam = true;
-        return c;
-      }
+    if (isCbtRec && !h.isCbtExam) {
+      var c = {};
+      for (var hk in h) c[hk] = h[hk];
+      c.isCbtExam = true;
+      return c;
     }
     return h;
   });
@@ -18868,11 +18898,31 @@ function handleGetTestHistoryDetail(payload) {
   var fallbackDate = String(payload.date || '').trim();
   if (!historyId && !fallbackExam) return { success: false, message: 'History ID required.' };
 
+  var normalizeMatchDateIso = function(val) {
+    if (!val) return '';
+    if (val instanceof Date && !isNaN(val.getTime())) {
+      return Utilities.formatDate(val, DbConnectionManager.getTimeZone(), 'yyyy-MM-dd');
+    }
+    var s = String(val).trim();
+    var isoM = s.match(/^(\d{4}-\d{2}-\d{2})/);
+    if (isoM) return isoM[1];
+    var dmy = s.match(/^(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{4})/);
+    if (dmy) {
+      return dmy[3] + '-' + ('0' + dmy[2]).slice(-2) + '-' + ('0' + dmy[1]).slice(-2);
+    }
+    var parsed = new Date(s);
+    if (!isNaN(parsed.getTime())) {
+      return Utilities.formatDate(parsed, DbConnectionManager.getTimeZone(), 'yyyy-MM-dd');
+    }
+    return s;
+  };
+  var fallbackDateIso = normalizeMatchDateIso(fallbackDate);
+
   var searchSheetRows = function(sheetName) {
     var rows = getSheetData(sheetName);
     for (var i = 0; i < rows.length; i++) {
       var r = rows[i];
-      if (historyId && String(r.HistoryID || '').trim() === historyId) {
+      if (historyId && (String(r.HistoryID || '').trim() === historyId || String(r.TestID || '').trim() === historyId)) {
         return r;
       }
     }
@@ -18881,7 +18931,8 @@ function handleGetTestHistoryDetail(payload) {
         var r2 = rows[j];
         var sameUser = !uid || String(r2.UserID || '').trim() === uid;
         var sameExam = String(r2.ExamName || '').trim().toLowerCase() === fallbackExam;
-        var sameDate = !fallbackDate || String(r2.Date || '').trim() === fallbackDate;
+        var rowDateIso = normalizeMatchDateIso(r2.Date || r2.Timestamp || '');
+        var sameDate = !fallbackDateIso || !rowDateIso || rowDateIso === fallbackDateIso;
         if (sameUser && sameExam && sameDate) return r2;
       }
     }
@@ -18909,7 +18960,16 @@ function handleGetTestHistoryDetail(payload) {
       }
     } catch (_dmErr) {}
   }
-  var isCbtRec = String(recordClone.IsCbtExam || '').toLowerCase() === 'yes' || String(recordClone.ExamName || '').toLowerCase().indexOf('cbt') !== -1;
+  var examLow = String(recordClone.ExamName || '').toLowerCase();
+  var tabLow = String(recordClone.TabType || recordClone.tabType || '').toLowerCase();
+  var isCbtRec = String(recordClone.IsCbtExam || '').toLowerCase() === 'yes' || examLow.indexOf('cbt') !== -1;
+  var isStenoRec = !isCbtRec && (
+    examLow.indexOf('audio') !== -1 ||
+    examLow.indexOf('steno') !== -1 ||
+    examLow.indexOf('pitman') !== -1 ||
+    tabLow === 'audio' ||
+    tabLow === 'pitman'
+  );
   if (isCbtRec && recordClone.HistoryID) {
     var reviewRows = readCbtReviewLogForHistoryId_(recordClone.HistoryID);
     if (reviewRows && reviewRows.length > 0) {
@@ -18917,12 +18977,13 @@ function handleGetTestHistoryDetail(payload) {
       recordClone.isCbtExam = true;
     }
   }
-  // Hydrate matching Shorthand Pad photo from SHORTHAND_PADS sheet when missing on TEST_HISTORY row
-  if (!isCbtRec && (!recordClone.ShorthandPadUrl || recordClone.ShorthandPadUrl === '-')) {
+  // Hydrate matching Shorthand Pad photo ONLY for Steno/Audio/Pitman tests when passage title or historyId actually matches
+  if (isStenoRec && (!recordClone.ShorthandPadUrl || recordClone.ShorthandPadUrl === '-')) {
     try {
       var padsRows = getSheetData('SHORTHAND_PADS') || [];
       var targetUid = String(recordClone.UserID || uid || '').trim().toLowerCase();
       var targetTitle = String(recordClone.PassageTitle || recordClone.ExamName || '').toLowerCase().trim();
+      var targetHid = String(recordClone.HistoryID || '').trim();
       var bestPadUrl = '';
       for (var pi = padsRows.length - 1; pi >= 0; pi--) {
         var pr = padsRows[pi];
@@ -18930,13 +18991,14 @@ function handleGetTestHistoryDetail(payload) {
         var pUrl = String(pr.ImageUrl || pr.PhotoUrl || pr.FileUrl || '').trim();
         if (!pUrl || pUrl === '-') continue;
         if (targetUid && pUid && pUid !== targetUid) continue;
+        if (targetHid && String(pr.HistoryID || pr.TestResultID || '').trim() === targetHid) {
+          bestPadUrl = pUrl;
+          break;
+        }
         var pTitle = String(pr.PassageTitle || pr.MaterialTitle || pr.ExamName || pr.Title || '').toLowerCase().trim();
         if (targetTitle && pTitle && (pTitle.indexOf(targetTitle) !== -1 || targetTitle.indexOf(pTitle) !== -1)) {
           bestPadUrl = pUrl;
           break;
-        }
-        if (!bestPadUrl && targetUid && pUid === targetUid) {
-          bestPadUrl = pUrl;
         }
       }
       if (bestPadUrl) {

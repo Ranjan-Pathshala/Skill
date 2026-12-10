@@ -148,3 +148,111 @@ export function normalizeProxyCachePayload(
   }
   return clean;
 }
+
+/**
+ * Classifies non-JSON HTML responses returned by Google Apps Script Web Apps
+ * so users receive an actionable diagnostic message instead of a generic 502 / Failed to fetch.
+ */
+export function diagnoseGasNonJsonResponse(rawBody: string, status = 502): string {
+  const body = String(rawBody || '');
+  const lower = body.toLowerCase();
+
+  if (
+    lower.includes('script function not found: dopost') ||
+    body.includes('スクリプト関数が見つかりません: doPost')
+  ) {
+    return 'Google Apps Script Web App is missing doPost(). Paste backend/Code.gs into Extensions -> Apps Script, save, and create a NEW deployment (Web app -> Execute as: Me -> Who has access: Anyone), then update APPS_SCRIPT_URL.';
+  }
+
+  if (
+    lower.includes('accounts.google.com') ||
+    lower.includes('servicelogin') ||
+    (lower.includes('sign in') && lower.includes('google'))
+  ) {
+    return 'Google Apps Script Web App requires Google sign-in. Redeploy the Web App with "Who has access: Anyone" and update APPS_SCRIPT_URL.';
+  }
+
+  if (
+    status === 404 ||
+    lower.includes('sorry, unable to open the file') ||
+    lower.includes('page not found')
+  ) {
+    return 'Google Apps Script Web App URL was not found (404). Verify your deployed /exec URL in APPS_SCRIPT_URL.';
+  }
+
+  if (
+    lower.includes('getactivespreadsheet') ||
+    lower.includes('cannot read properties of null')
+  ) {
+    return 'Google Apps Script is not linked to a Google Sheet. Open Extensions -> Apps Script from inside your Google Sheet and redeploy.';
+  }
+
+  return 'Portal backend returned an unexpected non-JSON response. Please verify your Google Apps Script Web App deployment.';
+}
+
+const PORTAL_TAB_ALIASES: Record<string, string> = {
+  history: 'test',
+  docs: 'dashboard',
+  learning: 'learningtyping',
+  typing: 'typingtest',
+  help: 'feedback',
+  'fee-payment-history': 'profile',
+  'buy-plans': 'profile',
+};
+
+/**
+ * Resolves a browser history hash or saved tab name into a valid, permitted portal tab ID.
+ */
+export function resolveInitialPortalTab(
+  rawHash: string,
+  savedTab: string,
+  availableTabIds: readonly string[],
+  isAdminOrAbove: boolean,
+): { tab: string; profileSubtab?: 'history' | 'buy-plans' } {
+  const available = new Set(availableTabIds);
+  const normalize = (raw: string): { tab: string; profileSubtab?: 'history' | 'buy-plans' } | null => {
+    const cleaned = String(raw || '').replace(/^#/, '').trim().toLowerCase();
+    if (!cleaned || cleaned === 'auth') return null;
+    if (cleaned === 'fee-payment-history') {
+      return available.has('profile') ? { tab: 'profile', profileSubtab: 'history' } : null;
+    }
+    if (cleaned === 'buy-plans') {
+      return available.has('profile') ? { tab: 'profile', profileSubtab: 'buy-plans' } : null;
+    }
+    const mapped = PORTAL_TAB_ALIASES[cleaned] || cleaned;
+    if ((mapped === 'admin' || mapped === 'analytics') && !isAdminOrAbove) {
+      return { tab: 'dashboard' };
+    }
+    if (available.has(mapped)) {
+      return { tab: mapped };
+    }
+    return null;
+  };
+
+  return normalize(rawHash) || normalize(savedTab) || { tab: 'dashboard' };
+}
+
+/**
+ * Determines whether opening a test record from History needs an async `getTestHistoryDetail` call.
+ * Typing & Learning attempts with already-loaded transcripts never need a shorthand-pad fetch.
+ */
+export function shouldFetchHistoryDetail(opts: {
+  hasRefText: boolean;
+  hasUserText: boolean;
+  hasPadUrl: boolean;
+  isStenoExam: boolean;
+  isCbtExam: boolean;
+  cbtReviewCount: number;
+  hasFullTranscriptFlag?: boolean;
+  isAsyncHydrated: boolean;
+}): boolean {
+  if (opts.isAsyncHydrated) return false;
+  if (opts.isCbtExam) {
+    return opts.cbtReviewCount === 0;
+  }
+  if (opts.hasFullTranscriptFlag === false) return false;
+  if (!opts.hasRefText || !opts.hasUserText) return true;
+  if (opts.isStenoExam && !opts.hasPadUrl) return true;
+  return false;
+}
+

@@ -19,7 +19,7 @@ import { evaluateTestReattemptPermission, getSpecialCourseLabel, isMaterialModul
 import html2canvas from 'html2canvas';
 import { jsPDF } from 'jspdf';
 import { buildEvaluationTokens, extractTokenPunctuation, getPunctRuleModeLabel, normalizePunctRuleMode, stripAllTokenPunctuation, stripTokenEdgePunctuation } from '../utils/evaluationEngine.ts';
-import { computeTypingHighlightSegments, shouldRecordProctoringViolation } from '../utils/performanceHelpers.ts';
+import { computeTypingHighlightSegments, shouldFetchHistoryDetail, shouldRecordProctoringViolation } from '../utils/performanceHelpers.ts';
 import { ensurePdfLib } from '../utils/lazyScripts.ts';
 
 const openTranscribeExamSelector = (...args) => (typeof window.openTranscribeExamSelector === 'function' ? window.openTranscribeExamSelector(...args) : undefined);
@@ -4974,10 +4974,23 @@ export function openTestComparison(indexOrItem, _isAsyncHydrated = false) {
     const cbtSkipped = historyItem.unansweredCount ?? historyItem.WordLeft ?? historyItem.wordLeft ?? 0;
     const cbtTotalQ = historyItem.TotalWord ?? historyItem.totalWord ?? (Number(cbtCorrect) + Number(cbtWrong) + Number(cbtSkipped));
     const reviewItems = Array.isArray(historyItem.cbtQuestionsReview) ? historyItem.cbtQuestionsReview : [];
-    const historyIdForCbt = String(historyItem.HistoryID || historyItem.historyId || '').trim();
+    const historyIdForCbt = String(historyItem.HistoryID || historyItem.historyId || historyItem.TestID || historyItem.testId || '').trim();
 
-    if (reviewItems.length === 0 && !_isAsyncHydrated && historyIdForCbt) {
-      apiCall('getTestHistoryDetail', { historyId: historyIdForCbt }, true)
+    if (shouldFetchHistoryDetail({
+      hasRefText: Boolean(historyItem.ReferenceText || historyItem.referenceText),
+      hasUserText: Boolean(historyItem.UserTranscription || historyItem.userTranscription),
+      hasPadUrl: true,
+      isStenoExam: false,
+      isCbtExam: true,
+      cbtReviewCount: reviewItems.length,
+      isAsyncHydrated: Boolean(_isAsyncHydrated)
+    }) && (historyIdForCbt || examNameVal !== '-')) {
+      apiCall('getTestHistoryDetail', {
+        historyId: historyIdForCbt,
+        userId: historyItem.UserID || historyItem.userId || (portalState.currentUser && portalState.currentUser.userId) || '',
+        examName: examNameVal,
+        date: historyItem.Date || historyItem.date || historyItem.TypingDate || ''
+      }, true)
         .then((res) => {
           if (activeHydrationToken !== window._rpComparisonHydrationToken) return;
           const detailRec = res && (res.detail || res.record || res);
@@ -4988,9 +5001,19 @@ export function openTestComparison(indexOrItem, _isAsyncHydrated = false) {
               historyItem.passageTitle = detailRec.PassageTitle;
             }
             openTestComparison(historyItem, true);
+          } else {
+            const summaryPre = document.getElementById('rp-cbt-history-summary-pre');
+            if (summaryPre && summaryPre.textContent.includes('Loading complete question breakdown')) {
+              summaryPre.textContent = String(historyItem.UserTranscription || historyItem.userTranscription || 'Detailed question-by-question breakdown is not available for this archived attempt.');
+            }
           }
         })
-        .catch(() => {});
+        .catch(() => {
+          const summaryPre = document.getElementById('rp-cbt-history-summary-pre');
+          if (summaryPre && summaryPre.textContent.includes('Loading complete question breakdown')) {
+            summaryPre.textContent = String(historyItem.UserTranscription || historyItem.userTranscription || 'Unable to load question breakdown right now. Please try again.');
+          }
+        });
     }
 
     const totalReviewed = reviewItems.length;
@@ -5189,7 +5212,7 @@ export function openTestComparison(indexOrItem, _isAsyncHydrated = false) {
               <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); gap: 14px;">
                 <div style="background: var(--background); padding: 14px; border-radius: 8px; border: 1px solid var(--border);">
                   <h5 style="color: var(--secondary); margin: 0 0 8px 0;">📋 Your CBT Exam Summary</h5>
-                  <pre style="white-space: pre-wrap; font-family: inherit; font-size: 13px; color: var(--text); margin: 0;">${escapeHtml(historyItem.UserTranscription || historyItem.userTranscription || 'Loading complete question breakdown...')}</pre>
+                  <pre id="rp-cbt-history-summary-pre" style="white-space: pre-wrap; font-family: inherit; font-size: 13px; color: var(--text); margin: 0;">${escapeHtml(historyItem.UserTranscription || historyItem.userTranscription || (_isAsyncHydrated ? 'Detailed question-by-question breakdown is not available for this attempt.' : 'Loading complete question breakdown...'))}</pre>
                 </div>
                 <div style="background: var(--background); padding: 14px; border-radius: 8px; border: 1px solid var(--border);">
                   <h5 style="color: var(--secondary); margin: 0 0 8px 0;">🔑 Official Answer Key</h5>
@@ -6163,8 +6186,21 @@ export function openTestComparison(indexOrItem, _isAsyncHydrated = false) {
     try { window.injectSideBySideShorthandAnnotationStudio(historyItem); } catch (_padMountErr) {}
   }
 
-  const missingPadUrl = !cleanTextField(historyItem.ShorthandPadUrl || historyItem.shorthandPadUrl || historyItem.padImageUrl || historyItem.PhotoUrl);
-  if ((!refText || !userText || missingPadUrl) && !_isAsyncHydrated && historyItem.HasFullTranscript !== false && portalState.currentUser && typeof apiCall === 'function') {
+  const hasPadUrlNow = Boolean(cleanTextField(historyItem.ShorthandPadUrl || historyItem.shorthandPadUrl || historyItem.padImageUrl || historyItem.PhotoUrl));
+  if (
+    shouldFetchHistoryDetail({
+      hasRefText: Boolean(refText),
+      hasUserText: Boolean(userText),
+      hasPadUrl: hasPadUrlNow,
+      isStenoExam: Boolean(isStenoExam),
+      isCbtExam: false,
+      cbtReviewCount: 0,
+      hasFullTranscriptFlag: historyItem.HasFullTranscript,
+      isAsyncHydrated: Boolean(_isAsyncHydrated)
+    }) &&
+    portalState.currentUser &&
+    typeof apiCall === 'function'
+  ) {
     apiCall('getTestHistoryDetail', {
       userId: historyItem.UserID || historyItem.userId || portalState.currentUser.userId,
       historyId: historyItem.HistoryID || historyItem.historyId || historyItem.TestID || historyItem.testId || '',

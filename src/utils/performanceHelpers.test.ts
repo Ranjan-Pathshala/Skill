@@ -8,6 +8,9 @@ import {
   diffHeaderViewportMetrics,
   computeTotalActiveStudySeconds,
   normalizeProxyCachePayload,
+  diagnoseGasNonJsonResponse,
+  resolveInitialPortalTab,
+  shouldFetchHistoryDetail,
 } from './performanceHelpers.ts';
 
 const ROOT = process.cwd();
@@ -142,5 +145,82 @@ test('startup & backend performance invariants hold across index.html and backen
     apiCode.includes('_publicFooterStatsInFlight'),
     'fetchPublicFooterStats must deduplicate concurrent boot requests',
   );
+  assert.ok(
+    gasCode.includes('initSheets();') && gasCode.includes('SPREADSHEET_ID'),
+    'authorizeAllPortalPermissions must initialize all sheets and support SPREADSHEET_ID fallback',
+  );
 });
+
+test('diagnoseGasNonJsonResponse classifies doPost missing, Google login gate, 404, and unbound sheet errors', () => {
+  const jaDoPost = diagnoseGasNonJsonResponse('<title>エラー</title>スクリプト関数が見つかりません: doPost', 200);
+  assert.match(jaDoPost, /missing doPost/i);
+
+  const enDoPost = diagnoseGasNonJsonResponse('Script function not found: doPost', 200);
+  assert.match(enDoPost, /missing doPost/i);
+
+  const authGate = diagnoseGasNonJsonResponse('<html><a href="https://accounts.google.com/ServiceLogin">Sign in</a></html>', 200);
+  assert.match(authGate, /Who has access: Anyone/i);
+
+  const notFound = diagnoseGasNonJsonResponse('Sorry, unable to open the file at this time.', 404);
+  assert.match(notFound, /404/);
+
+  const unbound = diagnoseGasNonJsonResponse('TypeError: Cannot read properties of null (reading getSheetByName)', 500);
+  assert.match(unbound, /not linked to a Google Sheet/i);
+});
+
+test('resolveInitialPortalTab maps legacy browser history hashes and guards admin routes for students', () => {
+  const tabs = ['dashboard', 'test', 'typingtest', 'learningtyping', 'feedback', 'profile', 'admin'];
+  assert.deepEqual(resolveInitialPortalTab('#history', '', tabs, false), { tab: 'test' });
+  assert.deepEqual(resolveInitialPortalTab('#typing', '', tabs, false), { tab: 'typingtest' });
+  assert.deepEqual(resolveInitialPortalTab('#learning', '', tabs, false), { tab: 'learningtyping' });
+  assert.deepEqual(resolveInitialPortalTab('#help', '', tabs, false), { tab: 'feedback' });
+  assert.deepEqual(resolveInitialPortalTab('#buy-plans', '', tabs, false), { tab: 'profile', profileSubtab: 'buy-plans' });
+  assert.deepEqual(resolveInitialPortalTab('#admin', '', tabs, false), { tab: 'dashboard' });
+  assert.deepEqual(resolveInitialPortalTab('#admin', '', tabs, true), { tab: 'admin' });
+});
+
+test('shouldFetchHistoryDetail avoids redundant shorthand-pad network calls for Typing tests with loaded transcripts', () => {
+  // Typing test already has refText + userText -> NO extra network call needed even without padUrl
+  assert.equal(shouldFetchHistoryDetail({
+    hasRefText: true,
+    hasUserText: true,
+    hasPadUrl: false,
+    isStenoExam: false,
+    isCbtExam: false,
+    cbtReviewCount: 0,
+    isAsyncHydrated: false,
+  }), false);
+
+  // Steno test missing shorthand pad URL -> fetch detail
+  assert.equal(shouldFetchHistoryDetail({
+    hasRefText: true,
+    hasUserText: true,
+    hasPadUrl: false,
+    isStenoExam: true,
+    isCbtExam: false,
+    cbtReviewCount: 0,
+    isAsyncHydrated: false,
+  }), true);
+
+  // CBT test with 0 review items loaded -> fetch detail once, then stop after hydration
+  assert.equal(shouldFetchHistoryDetail({
+    hasRefText: true,
+    hasUserText: true,
+    hasPadUrl: true,
+    isStenoExam: false,
+    isCbtExam: true,
+    cbtReviewCount: 0,
+    isAsyncHydrated: false,
+  }), true);
+  assert.equal(shouldFetchHistoryDetail({
+    hasRefText: true,
+    hasUserText: true,
+    hasPadUrl: true,
+    isStenoExam: false,
+    isCbtExam: true,
+    cbtReviewCount: 0,
+    isAsyncHydrated: true,
+  }), false);
+});
+
 

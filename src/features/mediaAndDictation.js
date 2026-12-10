@@ -11820,30 +11820,6 @@ export function updateVariableSpeedDictationConfig(opts = {}) {
       }
     }
 
-export function prefillTonight8PmBatchContest() {
-      const now = new Date();
-      const start = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 20, 0, 0);
-      if (start.getTime() <= Date.now()) {
-        start.setTime(Date.now() + 5 * 60 * 1000);
-      }
-      const end = new Date(start.getTime() + 10 * 60 * 1000);
-      const toLocalIso = (d) => {
-        const pad = (n) => String(n).padStart(2, '0');
-        return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
-      };
-
-      const titleIn = document.getElementById('live-test-title');
-      const startIn = document.getElementById('live-test-start-time');
-      const endIn = document.getElementById('live-test-end-time');
-      const modeIn = document.getElementById('live-test-result-mode');
-      if (titleIn && !titleIn.value) titleIn.value = '8:00 PM Daily Batch Simultaneous Skill Contest (10-Min Window)';
-      if (startIn) startIn.value = toLocalIso(start);
-      if (endIn) endIn.value = toLocalIso(end);
-      if (modeIn) modeIn.value = 'immediate';
-      if (typeof populateLiveTestMaterialOptions === 'function') populateLiveTestMaterialOptions();
-      showToast('🏆 Loaded 8:00 PM Daily Batch Contest preset (10-Minute Simultaneous Exam Window)!');
-    }
-
 export let _liveLobbyIntervalId = null;
 
 export function openLiveBatchContestLobby(liveTestId) {
@@ -14086,8 +14062,18 @@ export function injectSideBySideShorthandAnnotationStudio(historyItem) {
       };
     }
 
-    // Pull server annotations & shorthand pad image if not yet loaded locally
-    if (typeof apiCall === 'function') {
+    // Pull server annotations & shorthand pad image ONLY for authenticated Steno/Audio/Pitman tests (never for Typing tests)
+    const examNameLowForPad = String(historyItem.ExamName || historyItem.examName || '').toLowerCase();
+    const tabTypeLowForPad = String(historyItem.TabType || historyItem.tabType || '').toLowerCase();
+    const isStenoPadEligible = Boolean(
+      resolvedImg ||
+      examNameLowForPad.includes('audio') ||
+      examNameLowForPad.includes('steno') ||
+      examNameLowForPad.includes('pitman') ||
+      tabTypeLowForPad === 'audio' ||
+      tabTypeLowForPad === 'pitman'
+    );
+    if (typeof apiCall === 'function' && portalState.currentUser && portalState.currentUser.userId && isStenoPadEligible) {
       if (!resolvedImg) {
         apiCall('getShorthandPads', {}, true).then((padRes) => {
           if (padRes && padRes.success && Array.isArray(padRes.pads)) {
