@@ -230,21 +230,20 @@ export function renderVideoCourseList(subtab = 'ALL') {
         } catch (_e) {}
         const rawPdfDlSetting = item.PdfDownloadable ?? item.pdfDownloadable ?? parsedVcMeta?.PdfDownloadable ?? parsedVcMeta?.pdfDownloadable ?? '';
         const hasExplicitPdfDl = String(rawPdfDlSetting ?? '').trim() !== '' && String(rawPdfDlSetting ?? '').trim() !== '-';
-        const pdfDownloadOverrideFlag = hasExplicitPdfDl ? parseBooleanFlag(rawPdfDlSetting) : null;
-        const isSuperadminUser = String(portalState.currentUser?.role || '').toLowerCase().trim() === 'superadmin';
+        const currentUserRole = String(portalState.currentUser?.role || '').toLowerCase().trim();
+        const isSuperadminUser = currentUserRole === 'superadmin';
         const canDownloadAttachedPdf = hasValidPdf && resolveAttachedPdfDownloadPermission({
           canView: vcPerms.canView,
+          role: currentUserRole,
           isSuperadmin: isSuperadminUser,
-          pdfDownloadable: hasExplicitPdfDl ? pdfDownloadOverrideFlag : undefined,
+          pdfDownloadable: hasExplicitPdfDl ? rawPdfDlSetting : undefined,
           fallbackCanDownload: vcPerms.canDownload
         });
-        const pdfStatusText = hasExplicitPdfDl
-          ? (pdfDownloadOverrideFlag ? 'PDF · Downloadable' : 'PDF · View-Only')
-          : (vcPerms.canDownload ? 'PDF · Downloadable' : 'PDF · View-Only');
+        const pdfStatusText = canDownloadAttachedPdf ? 'PDF · Downloadable' : 'PDF · View-Only';
         const safePdfOnClick = escJsAttr(hasValidPdf ? rawAttachedPdf : '');
         const safeMatIdOnClick = escJsAttr(item.ID || item.id || '');
         const pdfOptsExpr = hasExplicitPdfDl
-          ? `{ allowDownloadOverride: ${pdfDownloadOverrideFlag ? 'true' : 'false'}, materialId: '${safeMatIdOnClick}' }`
+          ? `{ allowDownloadOverride: ${canDownloadAttachedPdf ? 'true' : 'false'}, materialId: '${safeMatIdOnClick}' }`
           : `{ materialId: '${safeMatIdOnClick}' }`;
 
         return `

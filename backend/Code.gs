@@ -337,6 +337,7 @@ var WRITE_ACTIONS = {
   'clearExamDraft': true,
   'saveMandatoryMobileVerificationSetting': true,
   'saveBook': true,
+  'saveBookCoupons': true,
   'deleteBook': true,
   'submitBookOrder': true,
   'updateBookOrderStatus': true
@@ -478,7 +479,9 @@ function dispatchPortalAction(action, payload) {
       'verifySession': true,
       'verifySessionToken': true,
       'getMandatoryMobileVerificationSetting': true,
-      'getBooks': true
+      'getBooks': true,
+      'getBookCoupons': true,
+      'validateBookCoupon': true
     };
     var ADMIN_ONLY_ACTIONS = {
       'getAdminData': true,
@@ -547,6 +550,7 @@ function dispatchPortalAction(action, payload) {
       'replyWordOutlineRequest': true,
       'sendCommunityJoinInvites': true,
       'saveBook': true,
+      'saveBookCoupons': true,
       'deleteBook': true,
       'getBookOrders': true,
       'updateBookOrderStatus': true
@@ -560,7 +564,6 @@ function dispatchPortalAction(action, payload) {
       'saveFranchiseBranches': true,
       'configureSystemAutomationTriggers': true,
       'saveContentAutoDeletePolicy': true,
-      'purgeExpiredMaterials': true,
       'saveMandatoryMobileVerificationSetting': true,
       'archiveOldTestHistoryRows': true,
       'archiveOldActivityLogs': true,
@@ -600,7 +603,8 @@ function dispatchPortalAction(action, payload) {
       'getExamDraft': true,
       'clearExamDraft': true,
       'submitBookOrder': true,
-      'getBookOrders': true
+      'getBookOrders': true,
+      'validateBookCoupon': true
     };
 
     var isGuestSafeStream = (action === 'getStreamRecord' && String((payload && payload.collection) || '').toLowerCase().trim() === 'materials');
@@ -1045,6 +1049,15 @@ function dispatchPortalAction(action, payload) {
       case 'deleteBook':
         response = handleDeleteBook(payload);
         break;
+      case 'getBookCoupons':
+        response = handleGetBookCoupons(payload);
+        break;
+      case 'saveBookCoupons':
+        response = handleSaveBookCoupons(payload);
+        break;
+      case 'validateBookCoupon':
+        response = handleValidateBookCoupon(payload);
+        break;
       case 'submitBookOrder':
         response = handleSubmitBookOrder(payload);
         break;
@@ -1218,11 +1231,16 @@ function resolveCallerContextForMaterials_(payload) {
   var memberJoinDate = '';
   var allowedModulesLower = [];
   var hasAllModules = true;
-  if (uid && role !== 'superadmin' && role !== 'admin') {
+  var adminPermissionsRaw = 'ALL';
+  if (uid && role !== 'superadmin') {
     try {
       var users = getSheetData('USERS');
       for (var i = 0; i < users.length; i++) {
         if (String(users[i].UserID || '').trim() === uid) {
+          if (role === 'admin') {
+            adminPermissionsRaw = String(users[i].AdminPermissions || 'ALL').trim();
+            break;
+          }
           var prefs = readUserSettingsFromRow(users[i], false);
           if (role === 'member' && !isMemberAllAccessActive(role, prefs, users[i])) {
             role = 'user';
@@ -1291,8 +1309,87 @@ function resolveCallerContextForMaterials_(payload) {
     memberJoinDate: memberJoinDate,
     batchCreatedAtMap: batchCreatedAtMap,
     hasAllModules: hasAllModules,
-    allowedModulesLower: allowedModulesLower
+    allowedModulesLower: allowedModulesLower,
+    adminPermissionsRaw: adminPermissionsRaw
   };
+}
+
+function canAdminCallerViewMaterialByPerms_(rawPermsStr, access, targetBatches, isAllBatches, materialType) {
+  var raw = String(rawPermsStr || 'ALL').trim();
+  if (!raw || raw === '-' || raw.toUpperCase() === 'ALL' || raw === '*') return true;
+  var segments = raw.split(';').map(function(s) { return s.trim(); }).filter(Boolean);
+  var matFreeSeg = '';
+  var matMemberSeg = '';
+  var matMemberSecsSeg = '';
+  var matBatchesSeg = '';
+  var matBlockedSeg = '';
+  for (var i = 0; i < segments.length; i++) {
+    var seg = segments[i];
+    var up = seg.toUpperCase();
+    if (up.indexOf('MAT_FREE=') === 0) matFreeSeg = seg.slice(9).trim();
+    else if (up.indexOf('MAT_MEMBER=') === 0) matMemberSeg = seg.slice(11).trim();
+    else if (up.indexOf('MAT_MEMBER_SECS=') === 0) matMemberSecsSeg = seg.slice(16).trim();
+    else if (up.indexOf('MAT_BATCHES=') === 0) matBatchesSeg = seg.slice(12).trim();
+    else if (up.indexOf('MAT_BLOCKED=') === 0) matBlockedSeg = seg.slice(12).trim();
+  }
+  var isBoolAllowed = function(v) {
+    var norm = String(v || '').trim().toLowerCase();
+    if (!norm) return true;
+    return norm !== '0' && norm !== 'no' && norm !== 'false' && norm !== 'off' && norm !== 'blocked' && norm !== 'none';
+  };
+  var matAllowFree = isBoolAllowed(matFreeSeg);
+  var matAllowMember = isBoolAllowed(matMemberSeg);
+
+  if (access === 'member' || access === 'member_viewable') {
+    if (!matAllowMember) return false;
+    if (matMemberSecsSeg && matMemberSecsSeg.toUpperCase() !== 'ALL' && matMemberSecsSeg !== '*') {
+      if (matMemberSecsSeg.toUpperCase() === 'NONE') return false;
+      var allowedMemberSecs = matMemberSecsSeg.split(',').map(function(s) {
+        return mapMaterialTypeToSpecialCourseModule_(s.trim());
+      }).filter(Boolean);
+      var matSec = mapMaterialTypeToSpecialCourseModule_(materialType || '');
+      var sevenSecs = ['audio', 'pitman', 'words', 'typingtest', 'cbttest', 'videocourse', 'pdf'];
+      if (sevenSecs.indexOf(matSec) !== -1 && allowedMemberSecs.indexOf(matSec) === -1) {
+        return false;
+      }
+    }
+  }
+
+  var isFreeTrail = (targetBatches || []).some(function(tb) {
+    return tb === 'rp-trail' || tb === 'free tier' || tb === 'free batch' || tb === 'free';
+  });
+  var specificBatches = (targetBatches || []).filter(function(tb) {
+    return tb !== 'rp-trail' && tb !== 'free tier' && tb !== 'free batch' && tb !== 'free' &&
+           tb !== 'all' && tb !== 'all_batches' && tb !== '-' && tb !== 'none' && tb !== 'public' && tb !== 'everyone' && tb !== 'global';
+  });
+  var isFreeOpenMat = isFreeTrail || (isAllBatches && (access === 'public' || access === 'user' || access === 'user_viewable' || access === ''));
+  if (isFreeOpenMat && !matAllowFree && specificBatches.length === 0) {
+    return false;
+  }
+
+  if (matBatchesSeg && matBatchesSeg.toUpperCase() !== 'ALL' && matBatchesSeg !== '*') {
+    var allowedBatchesLower = matBatchesSeg.toUpperCase() === 'NONE'
+      ? []
+      : matBatchesSeg.split(',').map(function(b) { return b.trim().toLowerCase(); }).filter(Boolean);
+    if (specificBatches.length > 0) {
+      var hasPermittedSpecific = specificBatches.some(function(sb) { return allowedBatchesLower.indexOf(sb) !== -1; });
+      var hasPermittedFree = isFreeTrail && matAllowFree;
+      if (!hasPermittedSpecific && !hasPermittedFree) return false;
+    } else if (allowedBatchesLower.length === 0 && !matAllowFree && access !== 'member' && access !== 'member_viewable') {
+      return false;
+    }
+  }
+
+  if (matBlockedSeg && matBlockedSeg.toUpperCase() !== 'NONE' && specificBatches.length > 0) {
+    var blockedLower = matBlockedSeg.split(',').map(function(b) { return b.trim().toLowerCase(); }).filter(Boolean);
+    if (blockedLower.length > 0) {
+      var hasNonBlocked = specificBatches.some(function(sb) { return blockedLower.indexOf(sb) === -1; });
+      var hasPermFree = isFreeTrail && matAllowFree;
+      if (!hasNonBlocked && !hasPermFree) return false;
+    }
+  }
+
+  return true;
 }
 
 function canCallerViewMaterial_(mat, ctx) {
@@ -1301,13 +1398,23 @@ function canCallerViewMaterial_(mat, ctx) {
   if (role === 'superadmin') return true;
   var access = String(mat.AccessLevel || 'public').toLowerCase().trim();
   if (access === 'superadmin' || access === 'superadmin_only') return false;
-  if (role === 'admin') return true;
 
   var rawBatch = String(mat.TargetBatch || mat.Batch || '').trim();
   var targetBatches = rawBatch ? rawBatch.split(/[,;|]+/).map(function(b) { return b.trim().toLowerCase(); }).filter(Boolean) : [];
   var isAllBatches = targetBatches.length === 0 || targetBatches.some(function(b) {
     return b === 'all' || b === 'all_batches' || b === '-' || b === 'none' || b === 'public' || b === 'everyone' || b === 'global';
   });
+
+  if (role === 'admin') {
+    return canAdminCallerViewMaterialByPerms_(ctx.adminPermissionsRaw || 'ALL', access, targetBatches, isAllBatches, mat.Type || mat.materialType || '');
+  }
+
+  // Touch-Typing Studio (learningtyping) drills & uploaded passages are open to all logged-in students across Free Batch (RP-Trail) and all batches
+  var rawMatNorm = String(mat.Type || mat.materialType || '').toLowerCase().replace(/[-_\s]/g, '').trim();
+  if (ctx.uid && role !== 'guest' && rawMatNorm === 'learningtyping' && access !== 'admin' && access !== 'admin_only') {
+    return true;
+  }
+
   var isFreeTrailTarget = Boolean(ctx.uid && role !== 'guest' && targetBatches.some(function(tb) {
     return tb === 'rp-trail' || tb === 'free tier' || tb === 'free batch' || tb === 'free';
   }));
@@ -1324,9 +1431,8 @@ function canCallerViewMaterial_(mat, ctx) {
   if (!isOpenFreeTrailMaterial && ctx.hasAllModules === false && Array.isArray(ctx.allowedModulesLower) && ctx.allowedModulesLower.length > 0) {
     var matModule = mapMaterialTypeToSpecialCourseModule_(mat.Type || mat.materialType || '');
     var specialCourseKeys = ['audio', 'pitman', 'words', 'typingtest', 'cbttest', 'videocourse', 'pdf'];
-    if (specialCourseKeys.indexOf(matModule) !== -1) {
-      var moduleAllowed = ctx.allowedModulesLower.indexOf(matModule) !== -1 ||
-        (matModule === 'typingtest' && ctx.allowedModulesLower.indexOf('learningtyping') !== -1);
+    if (rawMatNorm !== 'learningtyping' && specialCourseKeys.indexOf(matModule) !== -1) {
+      var moduleAllowed = ctx.allowedModulesLower.indexOf(matModule) !== -1;
       if (!moduleAllowed) return false;
     }
   }
@@ -2276,18 +2382,23 @@ var SHEET_SCHEMAS = {
   ],
   'BOOKS': [
     'BookID', 'Title', 'Author', 'Category', 'Description', 'CoverUrl',
-    'FormatType', 'PhysicalPrice', 'VirtualPrice', 'VirtualPdfUrl',
+    'FormatType', 'PhysicalPrice', 'VirtualPrice', 'VirtualPdfUrl', 'VirtualAvailable', 'VirtualDownloadable',
+    'VirtualValidityMode', 'VirtualValidityDays', 'VirtualValidityDate',
     'StockQty', 'Active', 'CreatedAt', 'UpdatedAt'
   ],
   'BOOK_ORDERS': [
     'OrderID', 'UserID', 'UserName', 'UserEmail', 'UserMobile', 'BookID', 'BookTitle',
     'FormatChosen', 'AmountPaid', 'PaymentRef', 'ShippingAddress', 'City', 'Pincode',
-    'Status', 'AdminNote', 'CreatedAt', 'UpdatedAt'
+    'Status', 'AdminNote', 'CreatedAt', 'UpdatedAt', 'CouponCode', 'DiscountAmount', 'ValidUntil'
+  ],
+  'BOOK_COUPONS': [
+    'Code', 'DiscountType', 'Value', 'AppliesTo', 'TargetBookIds', 'FormatScope',
+    'MinAmount', 'MaxUses', 'UsedCount', 'ValidUntil', 'Active', 'Note', 'UpdatedAt'
   ],
   'FEE_PLANS': [
     'PlanID', 'PlanCategory', 'BatchOrPlanName', 'OptionID', 'Cycle', 'OptionLabel',
     'Amount', 'ValidityDays', 'AllowInstallments', 'InstallmentCount', 'FirstInstallmentPercent',
-    'AccessScope', 'IncludedBatches', 'IncludeUpcoming', 'AllowedModules', 'Description', 'UpdatedAt'
+    'AccessScope', 'IncludedBatches', 'IncludeUpcoming', 'AllowedModules', 'IncludedBooks', 'Description', 'UpdatedAt'
   ],
   'FEE_COUPONS': [
     'Code', 'DiscountType', 'Value', 'AppliesTo', 'ApplicableBatches',
@@ -2320,8 +2431,8 @@ var SHEET_SCHEMAS = {
     'AttachedPdfUrl', 'PdfDownloadable'
   ],
   'SUBTABS': ['ID', 'Type', 'SubtabName'],
-  'HOMEWORK': ['ID', 'TargetDate', 'Title', 'Details', 'CreatedDate', 'TargetBatch'],
-  'ANNOUNCEMENTS': ['ID', 'Title', 'Content', 'PostedDate'],
+  'HOMEWORK': ['ID', 'TargetDate', 'Title', 'Details', 'CreatedDate', 'TargetBatch', 'PublishAt', 'ExpireAt', 'AutoDeleteDays', 'AutoDeleteAt'],
+  'ANNOUNCEMENTS': ['ID', 'Title', 'Content', 'PostedDate', 'TargetBatch', 'PublishAt', 'ExpireAt', 'AutoDeleteDays', 'AutoDeleteAt'],
   'FEEDBACK': ['ID', 'UserID', 'UserName', 'Category', 'Message', 'SubmittedDate', 'AdminResponse'],
   'ACTIVITY_LOGS': ['LogID', 'UserID', 'UserName', 'ActivityType', 'Details', 'Timestamp'],
   'ACTIVITY_LOGS_ARCHIVE': ['LogID', 'UserID', 'UserName', 'ActivityType', 'Details', 'Timestamp', 'ArchivedAt'],
@@ -2353,7 +2464,8 @@ var SHEET_SCHEMAS = {
     'ReceiptNo', 'UserID', 'StudentName', 'Batch', 'Branch',
     'AmountPaid', 'PaymentMode', 'ValidityUntil', 'IssuedBy', 'Timestamp',
     'FeeType', 'PlanName', 'ValidityDays', 'UTR', 'Status', 'Remarks', 'ReviewedBy', 'ReviewedAt',
-    'CouponCode', 'DiscountAmount', 'TotalPlanFee', 'InstallmentLabel', 'RemainingBalance'
+    'CouponCode', 'DiscountAmount', 'TotalPlanFee', 'InstallmentLabel', 'RemainingBalance',
+    'IncludedBooks', 'ShippingAddress', 'City', 'Pincode'
   ],
   'AUDIT_DIFF_LOGS': ['AuditID', 'ActorID', 'ActorName', 'TargetType', 'TargetKey', 'BeforeJson', 'AfterJson', 'Summary', 'Timestamp'],
   'SHORTHAND_PADS': ['PadID', 'UserID', 'UserName', 'Batch', 'MaterialID', 'MaterialTitle', 'DiagnosisTag', 'Notes', 'ImageDataOrUrl', 'SubmittedAt', 'ReviewStatus', 'ReviewedBy', 'ReviewerRole', 'ReviewerRemarks', 'ReviewedAt'],
@@ -5533,6 +5645,7 @@ function handleVerifySessionToken(payload) {
               valid: true,
               status: 'active',
               userRole: String(meta.role || 'user'),
+              adminPermissions: String(meta.adminPermissions || 'ALL'),
               batch: String(meta.batch || 'RP-Trail'),
               enrollmentValidUntil: metaValidUntil,
               autoSwitchedToFreeTier: Boolean(meta.autoSwitchedToFreeTier),
@@ -5637,12 +5750,14 @@ function handleVerifySessionToken(payload) {
         sessBatchResolved = sessValidityRes.batch || users[i].Batch;
       }
       var finalBatchClean = normalizeUserBatchesWithFreeTier(sessBatchResolved || 'RP-Trail');
+      var rawAdmPermsSess = String(users[i].AdminPermissions || 'ALL').trim() || 'ALL';
       if (cache && authoritativeToken) {
         try {
           cache.put('SESS_META_' + userId, JSON.stringify({
             token: authoritativeToken,
             deviceId: cachedDev || deviceId || 'WEB-PRIMARY',
             role: verifiedUserRole,
+            adminPermissions: rawAdmPermsSess,
             status: statusVal,
             batch: finalBatchClean,
             validUntil: rawValUntilSess,
@@ -5658,6 +5773,7 @@ function handleVerifySessionToken(payload) {
         valid: true,
         status: statusVal,
         userRole: verifiedUserRole,
+        adminPermissions: rawAdmPermsSess,
         batch: finalBatchClean,
         enrollmentValidUntil: uPrefs.enrollmentValidUntil || '',
         autoSwitchedToFreeTier: Boolean(uPrefs.autoSwitchedToFreeTier),
@@ -6107,6 +6223,8 @@ function handleGetDashboardData(payload) {
   var requestUserId = verifiedOwnUid || (isStaffCaller ? String(payload.userId || '').trim() : '');
   if (!isStaffCaller) {
     materials = materials.filter(function(m) { return isMaterialWithinScheduleWindow(m); });
+    announcements = announcements.filter(function(a) { return isMaterialWithinScheduleWindow(a); });
+    homework = homework.filter(function(h) { return isMaterialWithinScheduleWindow(h); });
   }
   // Keep locked material cards visible with safe metadata while redacting sensitive URLs/passages/CBT keys
   materials = materials.map(function(m) { return redactLockedMaterialForCaller_(m, callerMatCtx); });
@@ -6507,9 +6625,41 @@ function isMaterialWithinScheduleWindow(item) {
   var expStr = String(item.ExpireAt || item.expireAt || '').trim();
   if (expStr && expStr !== '-') {
     var expMs = new Date(expStr).getTime();
-    if (!isNaN(expMs) && nowMs > expMs) return false;
+    if (!isNaN(expMs) && nowMs >= expMs) return false;
+  }
+  var autoDelStr = String(item.AutoDeleteAt || item.autoDeleteAt || '').trim();
+  if (autoDelStr && autoDelStr !== '-') {
+    var autoDelMs = new Date(autoDelStr).getTime();
+    if (!isNaN(autoDelMs) && nowMs >= autoDelMs) return false;
+  }
+  var autoDays = parseInt(String(item.AutoDeleteDays || item.autoDeleteDays || '').trim(), 10) || 0;
+  var createdStr = String(item.CreatedDate || item.PostedDate || item.UploadedDate || item.createdAt || '').trim();
+  if (autoDays > 0 && createdStr && createdStr !== '-') {
+    var createdMs = new Date(createdStr).getTime();
+    if (!isNaN(createdMs) && (nowMs - createdMs) >= (autoDays * 24 * 60 * 60 * 1000)) return false;
   }
   return true;
+}
+
+function resolveIncomingMaterialSchedule_(payload, nowMs) {
+  payload = payload || {};
+  var refMs = nowMs || Date.now();
+  var publishAt = String(payload.publishAt !== undefined ? payload.publishAt : (payload.PublishAt !== undefined ? payload.PublishAt : '')).trim();
+  var expireAt = String(payload.expireAt !== undefined ? payload.expireAt : (payload.ExpireAt !== undefined ? payload.ExpireAt : '')).trim();
+  var autoDeleteDays = String(payload.autoDeleteDays !== undefined ? payload.autoDeleteDays : (payload.AutoDeleteDays !== undefined ? payload.AutoDeleteDays : '')).trim();
+  var autoDeleteAt = String(payload.autoDeleteAt !== undefined ? payload.autoDeleteAt : (payload.AutoDeleteAt !== undefined ? payload.AutoDeleteAt : '')).trim();
+  if ((!autoDeleteAt || autoDeleteAt === '-') && autoDeleteDays && autoDeleteDays !== 'custom' && autoDeleteDays !== '-') {
+    var daysNum = parseInt(autoDeleteDays, 10);
+    if (!isNaN(daysNum) && daysNum > 0) {
+      autoDeleteAt = new Date(refMs + (daysNum * 24 * 60 * 60 * 1000)).toISOString();
+    }
+  }
+  return {
+    PublishAt: publishAt,
+    ExpireAt: expireAt,
+    AutoDeleteDays: autoDeleteDays,
+    AutoDeleteAt: autoDeleteAt
+  };
 }
 
 function handleGetMaterials(payload) {
@@ -6670,21 +6820,31 @@ function handleUploadMaterial(payload) {
     }
   } catch (dupErr) {}
 
+  var resolvedSchedule = resolveIncomingMaterialSchedule_(payload, nowMs);
   if (normalizedType === 'homework') {
     appendMappedSheetRow(sheet, 'HOMEWORK', {
       'ID': id,
       'TargetDate': defaultDash(payload.targetDate),
       'Title': sanitizeInput(payload.title),
       'Details': sanitizeInput(payload.details || payload.contentOrUrl),
-      'CreatedDate': new Date().toISOString(),
-      'TargetBatch': defaultDash(payload.targetBatch || 'ALL_BATCHES')
+      'CreatedDate': new Date(nowMs).toISOString(),
+      'TargetBatch': defaultDash(payload.targetBatch || 'ALL_BATCHES'),
+      'PublishAt': defaultDash(resolvedSchedule.PublishAt || '-'),
+      'ExpireAt': defaultDash(resolvedSchedule.ExpireAt || '-'),
+      'AutoDeleteDays': defaultDash(resolvedSchedule.AutoDeleteDays || '-'),
+      'AutoDeleteAt': defaultDash(resolvedSchedule.AutoDeleteAt || '-')
     });
   } else if (normalizedType === 'announcement') {
     appendMappedSheetRow(sheet, 'ANNOUNCEMENTS', {
       'ID': id,
       'Title': sanitizeInput(payload.title),
       'Content': sanitizeInput(payload.contentOrUrl || payload.content),
-      'PostedDate': new Date().toISOString()
+      'PostedDate': new Date(nowMs).toISOString(),
+      'TargetBatch': defaultDash(payload.targetBatch || 'ALL_BATCHES'),
+      'PublishAt': defaultDash(resolvedSchedule.PublishAt || '-'),
+      'ExpireAt': defaultDash(resolvedSchedule.ExpireAt || '-'),
+      'AutoDeleteDays': defaultDash(resolvedSchedule.AutoDeleteDays || '-'),
+      'AutoDeleteAt': defaultDash(resolvedSchedule.AutoDeleteAt || '-')
     });
   } else {
     var metaObj = {};
@@ -6694,10 +6854,10 @@ function handleUploadMaterial(payload) {
     if (payload.targetBatch) metaObj.TargetBatch = String(payload.targetBatch).trim();
     if (payload.cbtEvalRuleKey) metaObj.CbtEvalRuleKey = String(payload.cbtEvalRuleKey).trim();
     if (payload.questionsCount !== undefined) metaObj.QuestionsCount = payload.questionsCount;
-    if (payload.publishAt !== undefined || payload.PublishAt !== undefined) metaObj.PublishAt = String(payload.publishAt || payload.PublishAt || '').trim();
-    if (payload.expireAt !== undefined || payload.ExpireAt !== undefined) metaObj.ExpireAt = String(payload.expireAt || payload.ExpireAt || '').trim();
-    if (payload.autoDeleteAt !== undefined || payload.AutoDeleteAt !== undefined) metaObj.AutoDeleteAt = String(payload.autoDeleteAt || payload.AutoDeleteAt || '').trim();
-    if (payload.autoDeleteDays !== undefined || payload.AutoDeleteDays !== undefined) metaObj.AutoDeleteDays = String(payload.autoDeleteDays || payload.AutoDeleteDays || '').trim();
+    if (resolvedSchedule.PublishAt || payload.publishAt !== undefined || payload.PublishAt !== undefined) metaObj.PublishAt = resolvedSchedule.PublishAt;
+    if (resolvedSchedule.ExpireAt || payload.expireAt !== undefined || payload.ExpireAt !== undefined) metaObj.ExpireAt = resolvedSchedule.ExpireAt;
+    if (resolvedSchedule.AutoDeleteAt || payload.autoDeleteAt !== undefined || payload.AutoDeleteAt !== undefined) metaObj.AutoDeleteAt = resolvedSchedule.AutoDeleteAt;
+    if (resolvedSchedule.AutoDeleteDays || payload.autoDeleteDays !== undefined || payload.AutoDeleteDays !== undefined) metaObj.AutoDeleteDays = resolvedSchedule.AutoDeleteDays;
     if (payload.mediaStartTime !== undefined || payload.MediaStartTime !== undefined) metaObj.MediaStartTime = String(payload.mediaStartTime !== undefined ? payload.mediaStartTime : payload.MediaStartTime).trim();
     if (payload.mediaEndTime !== undefined || payload.MediaEndTime !== undefined) metaObj.MediaEndTime = String(payload.mediaEndTime !== undefined ? payload.mediaEndTime : payload.MediaEndTime).trim();
     if (Array.isArray(payload.mergedAudioTracks)) {
@@ -6790,8 +6950,18 @@ function handleUploadMaterial(payload) {
       'AttachedPdfUrl': safeSheetCellValue(sanitizeInput(formatDriveUrl(String(payload.attachedPdfUrl || payload.AttachedPdfUrl || metaObj.AttachedPdfUrl || '-').trim() || '-')), 10000),
       'PdfDownloadable': (function() {
         var rawDl = payload.pdfDownloadable !== undefined ? payload.pdfDownloadable : (payload.PdfDownloadable !== undefined ? payload.PdfDownloadable : metaObj.PdfDownloadable);
-        var dlLow = String(rawDl === true ? 'yes' : (rawDl || 'no')).trim().toLowerCase();
-        return (dlLow === 'yes' || dlLow === 'true' || dlLow === '1') ? 'Yes' : 'No';
+        if (rawDl === true) return 'Yes';
+        if (rawDl === false || rawDl === null || rawDl === undefined) return 'No';
+        var dlStr = String(rawDl || 'no').trim();
+        var dlLow = dlStr.toLowerCase();
+        if (dlLow === 'yes' || dlLow === 'true' || dlLow === '1' || dlLow === 'all') return 'Yes';
+        if (dlLow === 'no' || dlLow === 'false' || dlLow === '0' || dlLow === 'none' || dlLow === '-' || !dlLow) return 'No';
+        var cleanedRoles = dlLow.replace(/^roles:\s*/i, '').split(/[,;|]+/).map(function(r) { return r.trim(); }).filter(function(r) {
+          return r === 'user' || r === 'member' || r === 'admin';
+        });
+        if (cleanedRoles.length === 3) return 'Yes';
+        if (cleanedRoles.length > 0) return 'ROLES:' + cleanedRoles.join(',');
+        return 'No';
       })()
     });
     if (Array.isArray(metaObj.MergedAudioTracks) && metaObj.MergedAudioTracks.length > 0) {
@@ -6856,6 +7026,7 @@ function handleUpdateMaterial(payload) {
         var finalThumbOut = '';
         var finalLogoOut = '';
 
+        var updSched = resolveIncomingMaterialSchedule_(payload, Date.now());
         if (sheetNames[s] === 'HOMEWORK') {
           ensureSheetHeadersCached(sheet, 'HOMEWORK');
           var hwUpdates = {};
@@ -6866,6 +7037,12 @@ function handleUpdateMaterial(payload) {
             hwUpdates['Details'] = finalContentOut;
           }
           if (payload.targetBatch !== undefined) hwUpdates['TargetBatch'] = defaultDash(payload.targetBatch);
+          if (payload.publishAt !== undefined || payload.PublishAt !== undefined) hwUpdates['PublishAt'] = defaultDash(updSched.PublishAt || '-');
+          if (payload.expireAt !== undefined || payload.ExpireAt !== undefined) hwUpdates['ExpireAt'] = defaultDash(updSched.ExpireAt || '-');
+          if (payload.autoDeleteDays !== undefined || payload.AutoDeleteDays !== undefined) hwUpdates['AutoDeleteDays'] = defaultDash(updSched.AutoDeleteDays || '-');
+          if (payload.autoDeleteAt !== undefined || payload.AutoDeleteAt !== undefined || payload.autoDeleteDays !== undefined || payload.AutoDeleteDays !== undefined) {
+            hwUpdates['AutoDeleteAt'] = defaultDash(updSched.AutoDeleteAt || '-');
+          }
           setRowNamedColumns(sheet, 'HOMEWORK', rowIndex, hwUpdates);
         } else if (sheetNames[s] === 'ANNOUNCEMENTS') {
           ensureSheetHeadersCached(sheet, 'ANNOUNCEMENTS');
@@ -6874,6 +7051,13 @@ function handleUpdateMaterial(payload) {
           if (payload.contentOrUrl !== undefined || payload.content !== undefined) {
             finalContentOut = sanitizeInput(payload.contentOrUrl !== undefined ? payload.contentOrUrl : payload.content);
             annUpdates['Content'] = finalContentOut;
+          }
+          if (payload.targetBatch !== undefined) annUpdates['TargetBatch'] = defaultDash(payload.targetBatch);
+          if (payload.publishAt !== undefined || payload.PublishAt !== undefined) annUpdates['PublishAt'] = defaultDash(updSched.PublishAt || '-');
+          if (payload.expireAt !== undefined || payload.ExpireAt !== undefined) annUpdates['ExpireAt'] = defaultDash(updSched.ExpireAt || '-');
+          if (payload.autoDeleteDays !== undefined || payload.AutoDeleteDays !== undefined) annUpdates['AutoDeleteDays'] = defaultDash(updSched.AutoDeleteDays || '-');
+          if (payload.autoDeleteAt !== undefined || payload.AutoDeleteAt !== undefined || payload.autoDeleteDays !== undefined || payload.AutoDeleteDays !== undefined) {
+            annUpdates['AutoDeleteAt'] = defaultDash(updSched.AutoDeleteAt || '-');
           }
           setRowNamedColumns(sheet, 'ANNOUNCEMENTS', rowIndex, annUpdates);
         } else {
@@ -7007,8 +7191,23 @@ function handleUpdateMaterial(payload) {
           var finalPdfDownloadableOut = '';
           if (payload.pdfDownloadable !== undefined || payload.PdfDownloadable !== undefined) {
             var rawPdfDlVal = payload.pdfDownloadable !== undefined ? payload.pdfDownloadable : payload.PdfDownloadable;
-            var dlNorm = String(rawPdfDlVal === true ? 'yes' : (rawPdfDlVal || 'no')).trim().toLowerCase();
-            finalPdfDownloadableOut = (dlNorm === 'yes' || dlNorm === 'true' || dlNorm === '1') ? 'Yes' : 'No';
+            if (rawPdfDlVal === true) {
+              finalPdfDownloadableOut = 'Yes';
+            } else if (rawPdfDlVal === false || rawPdfDlVal === null) {
+              finalPdfDownloadableOut = 'No';
+            } else {
+              var dlNorm = String(rawPdfDlVal || 'no').trim().toLowerCase();
+              if (dlNorm === 'yes' || dlNorm === 'true' || dlNorm === '1' || dlNorm === 'all') {
+                finalPdfDownloadableOut = 'Yes';
+              } else if (dlNorm === 'no' || dlNorm === 'false' || dlNorm === '0' || dlNorm === 'none' || dlNorm === '-' || !dlNorm) {
+                finalPdfDownloadableOut = 'No';
+              } else {
+                var updRoles = dlNorm.replace(/^roles:\s*/i, '').split(/[,;|]+/).map(function(r) { return r.trim(); }).filter(function(r) {
+                  return r === 'user' || r === 'member' || r === 'admin';
+                });
+                finalPdfDownloadableOut = updRoles.length === 3 ? 'Yes' : (updRoles.length > 0 ? ('ROLES:' + updRoles.join(',')) : 'No');
+              }
+            }
             matUpdates['PdfDownloadable'] = finalPdfDownloadableOut;
           }
 
@@ -7032,7 +7231,7 @@ function handleUpdateMaterial(payload) {
           thumbnailUrl: finalThumbOut || payload.thumbnailUrl,
           logoUrl: finalLogoOut || payload.logoUrl,
           attachedPdfUrl: finalAttachedPdfOut || payload.attachedPdfUrl || '',
-          pdfDownloadable: finalPdfDownloadableOut || (String(readRowCol('PdfDownloadable') || '').toLowerCase() === 'yes' ? 'Yes' : 'No'),
+          pdfDownloadable: finalPdfDownloadableOut || (String((typeof readRowCol === 'function' ? readRowCol('PdfDownloadable') : '') || '').toLowerCase() === 'yes' ? 'Yes' : 'No'),
           message: 'Material updated successfully.'
         };
       }
@@ -7345,30 +7544,74 @@ function handlePurgeExpiredMaterials(payload) {
     if (matDeleted > 0) invalidateSheetCache('MATERIALS');
   }
 
-  if (maxAgeMs > 0) {
-    var extraSheets = [
-      { name: 'HOMEWORK', type: 'homework', dateCol: 4 },
-      { name: 'ANNOUNCEMENTS', type: 'announcement', dateCol: 3 }
-    ];
-    for (var es = 0; es < extraSheets.length; es++) {
-      var info = extraSheets[es];
-      var typeAllowed = (targetTypes.length === 0 || targetTypes.indexOf('all') !== -1 || targetTypes.indexOf(info.type) !== -1);
-      if (!typeAllowed) continue;
-      var sh = DbConnectionManager.getSheet(info.name);
-      if (!sh) continue;
-      var rows = sh.getDataRange().getValues();
-      var shDel = 0;
-      for (var r = rows.length - 1; r >= 1; r--) {
-        var cMs = new Date(String(rows[r][info.dateCol] || '')).getTime();
-        if (!isNaN(cMs) && (nowMs - cMs) >= maxAgeMs) {
-          deletedIds.push(String(rows[r][0] || ''));
-          sh.deleteRow(r + 1);
-          deletedCount++;
-          shDel++;
+  var hasExplicitTargetTypes = Array.isArray(payload.targetTypes) && payload.targetTypes.length > 0;
+  var extraSheets = [
+    { name: 'HOMEWORK', type: 'homework', fallbackDateCol: 4 },
+    { name: 'ANNOUNCEMENTS', type: 'announcement', fallbackDateCol: 3 }
+  ];
+  for (var es = 0; es < extraSheets.length; es++) {
+    var info = extraSheets[es];
+    var explicitTypeAllowed = !hasExplicitTargetTypes || targetTypes.indexOf('all') !== -1 || targetTypes.indexOf(info.type) !== -1;
+    var policyTypeAllowed = (targetTypes.length === 0 || targetTypes.indexOf('all') !== -1 || targetTypes.indexOf(info.type) !== -1);
+    if (hasExplicitTargetTypes && !explicitTypeAllowed) continue;
+
+    var sh = DbConnectionManager.getSheet(info.name);
+    if (!sh) continue;
+    ensureSheetHeadersCached(sh, info.name);
+    var rows = sh.getDataRange().getValues();
+    if (rows.length <= 1) continue;
+    var hdr = rows[0].map(function(h) { return String(h || '').trim().toLowerCase(); });
+    var colIdxOf = function(names, fallback) {
+      for (var n = 0; n < names.length; n++) {
+        var found = hdr.indexOf(names[n]);
+        if (found !== -1) return found;
+      }
+      return fallback !== undefined ? fallback : -1;
+    };
+    var idIdx = colIdxOf(['id'], 0);
+    var dateIdx = colIdxOf(['createddate', 'posteddate', 'uploadeddate', 'createdat'], info.fallbackDateCol);
+    var expIdx = colIdxOf(['expireat'], -1);
+    var autoDaysIdx = colIdxOf(['autodeletedays'], -1);
+    var autoAtIdx = colIdxOf(['autodeleteat'], -1);
+
+    var shDel = 0;
+    for (var r = rows.length - 1; r >= 1; r--) {
+      var rRow = rows[r];
+      var rShouldDel = false;
+      var rAutoAt = autoAtIdx !== -1 ? String(rRow[autoAtIdx] || '').trim() : '';
+      if (rAutoAt && rAutoAt !== '-') {
+        var rAutoMs = new Date(rAutoAt).getTime();
+        if (!isNaN(rAutoMs) && nowMs >= rAutoMs) rShouldDel = true;
+      }
+      if (!rShouldDel && includeExpired && expIdx !== -1) {
+        var rExpAt = String(rRow[expIdx] || '').trim();
+        if (rExpAt && rExpAt !== '-') {
+          var rExpMs = new Date(rExpAt).getTime();
+          if (!isNaN(rExpMs) && nowMs >= rExpMs) rShouldDel = true;
         }
       }
-      if (shDel > 0) invalidateSheetCache(info.name);
+      if (!rShouldDel && dateIdx !== -1) {
+        var rCreatedStr = String(rRow[dateIdx] || '').trim();
+        if (rCreatedStr && rCreatedStr !== '-') {
+          var cMs = new Date(rCreatedStr).getTime();
+          var rAutoDays = autoDaysIdx !== -1 ? (parseInt(String(rRow[autoDaysIdx] || '').trim(), 10) || 0) : 0;
+          if (!isNaN(cMs)) {
+            if (rAutoDays > 0 && (nowMs - cMs) >= (rAutoDays * 24 * 60 * 60 * 1000)) {
+              rShouldDel = true;
+            } else if (maxAgeMs > 0 && policyTypeAllowed && (nowMs - cMs) >= maxAgeMs) {
+              rShouldDel = true;
+            }
+          }
+        }
+      }
+      if (rShouldDel) {
+        deletedIds.push(String(rRow[idIdx] || ''));
+        sh.deleteRow(r + 1);
+        deletedCount++;
+        shDel++;
+      }
     }
+    if (shDel > 0) invalidateSheetCache(info.name);
   }
 
   if (deletedCount > 0) {
@@ -7659,12 +7902,31 @@ function handleGetAdminData(payload) {
       TargetBatch: h.TargetBatch || 'ALL_BATCHES',
       ContentOrUrl: h.Details || '-',
       AccessLevel: 'public',
-      UploadedDate: h.CreatedDate || '-'
+      UploadedDate: h.CreatedDate || '-',
+      CreatedDate: h.CreatedDate || '-',
+      PublishAt: h.PublishAt || '-',
+      ExpireAt: h.ExpireAt || '-',
+      AutoDeleteDays: h.AutoDeleteDays || '-',
+      AutoDeleteAt: h.AutoDeleteAt || '-'
     };
   });
 
   var announcements = getSheetData('ANNOUNCEMENTS').map(function(a) {
-    return { ID: a.ID, Type: 'announcement', Title: a.Title, Subtab: '-', ContentOrUrl: a.Content || '-', AccessLevel: 'public' };
+    return {
+      ID: a.ID,
+      Type: 'announcement',
+      Title: a.Title,
+      Subtab: '-',
+      TargetBatch: a.TargetBatch || 'ALL_BATCHES',
+      ContentOrUrl: a.Content || '-',
+      AccessLevel: 'public',
+      UploadedDate: a.PostedDate || '-',
+      PostedDate: a.PostedDate || '-',
+      PublishAt: a.PublishAt || '-',
+      ExpireAt: a.ExpireAt || '-',
+      AutoDeleteDays: a.AutoDeleteDays || '-',
+      AutoDeleteAt: a.AutoDeleteAt || '-'
+    };
   });
 
   var allMaterials = materials.concat(homework).concat(announcements);
@@ -17169,6 +17431,76 @@ function normalizeMemberBillingOptionsServer(mp, fallbackIdx) {
   return clean;
 }
 
+function normalizeCouponBatchesServer_(raw) {
+  if (!raw || raw === '-') return [];
+  var items = Array.isArray(raw) ? raw : String(raw).split(/[,;|]/);
+  var out = [];
+  var seen = {};
+  for (var i = 0; i < items.length; i++) {
+    var b = sanitizeInput(String(items[i] || '').trim());
+    var up = b.toUpperCase();
+    if (!b || b === '-' || up === 'ALL' || up === 'ALL_BATCHES') continue;
+    var key = b.toLowerCase();
+    if (seen[key]) continue;
+    seen[key] = true;
+    out.push(b);
+  }
+  return out;
+}
+
+function normalizePlanIncludedBooksServer_(raw) {
+  if (!raw || raw === '-') return [];
+  var items = [];
+  if (Array.isArray(raw)) {
+    items = raw;
+  } else if (typeof raw === 'string') {
+    var trimmed = raw.trim();
+    if (!trimmed || trimmed === '-') return [];
+    if (trimmed.indexOf('[') === 0) {
+      try {
+        var parsed = JSON.parse(trimmed);
+        if (Array.isArray(parsed)) items = parsed;
+      } catch (_pbErr) {
+        items = [];
+      }
+    } else {
+      var parts = trimmed.split(/[,;]+/);
+      for (var pi = 0; pi < parts.length; pi++) {
+        var seg = parts[pi].trim().split(':');
+        var segId = String(seg[0] || '').trim();
+        if (!segId) continue;
+        var rawSegFmt = String(seg[1] || 'virtual').toLowerCase().trim();
+        var segFmt = rawSegFmt === 'both' ? 'both' : (rawSegFmt === 'physical' ? 'physical' : 'virtual');
+        items.push({ bookId: segId, title: segId, formatType: segFmt });
+      }
+    }
+  }
+  var out = [];
+  var seen = {};
+  for (var i = 0; i < items.length; i++) {
+    var entry = items[i];
+    if (!entry || typeof entry !== 'object') continue;
+    var bid = sanitizeInput(String(entry.bookId || entry.id || entry.BookID || '').trim());
+    if (!bid || bid === '-') continue;
+    var rawEntryFmt = String(entry.formatType || entry.format || entry.FormatChosen || 'virtual').toLowerCase().trim();
+    var fmt = rawEntryFmt === 'both' ? 'both' : (rawEntryFmt === 'physical' ? 'physical' : 'virtual');
+    var key = bid.toLowerCase() + ':' + fmt;
+    if (seen[key]) continue;
+    seen[key] = true;
+    out.push({
+      bookId: bid,
+      title: sanitizeInput(String(entry.title || entry.bookTitle || entry.BookTitle || bid).trim()).slice(0, 140) || bid,
+      formatType: fmt
+    });
+  }
+  return out;
+}
+
+function serializePlanIncludedBooksServer_(arr) {
+  var norm = normalizePlanIncludedBooksServer_(arr);
+  return norm.length > 0 ? JSON.stringify(norm) : '-';
+}
+
 function writeFeeConfigTabular_(cfg) {
   if (!cfg || typeof cfg !== 'object') return;
   var nowIso = cfg.updatedAt || new Date().toISOString();
@@ -17209,6 +17541,7 @@ function writeFeeConfigTabular_(cfg) {
         'IncludedBatches': bName,
         'IncludeUpcoming': 'No',
         'AllowedModules': bpModsStr,
+        'IncludedBooks': serializePlanIncludedBooksServer_(bp.includedBooks),
         'Description': String(bp.note || bp.description || '-'),
         'UpdatedAt': nowIso
       });
@@ -17224,6 +17557,7 @@ function writeFeeConfigTabular_(cfg) {
     var mModulesStr = Array.isArray(mp.allowedModules)
       ? (mp.allowedModules.indexOf('none') !== -1 ? 'NONE' : (mp.allowedModules.length > 0 && mp.allowedModules.length < 7 ? mp.allowedModules.join(', ') : 'ALL'))
       : (String(mp.allowedModules || '').trim() || 'ALL');
+    var mBooksStr = serializePlanIncludedBooksServer_(mp.includedBooks);
     for (var oi = 0; oi < mOpts.length; oi++) {
       var opt = mOpts[oi] || {};
       planRows.push({
@@ -17242,6 +17576,7 @@ function writeFeeConfigTabular_(cfg) {
         'IncludedBatches': mBatchesStr || '-',
         'IncludeUpcoming': mp.includeUpcoming ? 'Yes' : 'No',
         'AllowedModules': mModulesStr || 'ALL',
+        'IncludedBooks': mBooksStr,
         'Description': String(opt.note || mp.description || '-'),
         'UpdatedAt': nowIso
       });
@@ -17255,12 +17590,13 @@ function writeFeeConfigTabular_(cfg) {
     var cp = couponsArr[ci] || {};
     var cCode = String(cp.code || '').trim().toUpperCase();
     if (!cCode) continue;
+    var cpBatches = normalizeCouponBatchesServer_(cp.applicableBatches !== undefined ? cp.applicableBatches : cp.targetBatches);
     couponRows.push({
       'Code': cCode,
       'DiscountType': String(cp.discountType || 'FLAT'),
       'Value': Number(cp.value || 0) || 0,
       'AppliesTo': String(cp.appliesTo || 'ALL'),
-      'ApplicableBatches': Array.isArray(cp.applicableBatches) ? (cp.applicableBatches.join(', ') || '-') : (String(cp.applicableBatches || '-') || '-'),
+      'ApplicableBatches': cpBatches.length > 0 ? cpBatches.join(', ') : '-',
       'MinAmount': Number(cp.minAmount || 0) || 0,
       'MaxUses': parseInt(cp.maxUses || 0, 10) || 0,
       'UsedCount': parseInt(cp.usedCount || 0, 10) || 0,
@@ -17344,7 +17680,8 @@ function parseFeeConfigSettings(settings) {
           allowInstallments: isYes(r.AllowInstallments),
           installmentCount: Math.max(2, Math.min(4, parseInt(r.InstallmentCount || 2, 10) || 2)),
           firstInstallmentPercent: Math.max(20, Math.min(80, parseInt(r.FirstInstallmentPercent || 50, 10) || 50)),
-          allowedModules: parsedBpMods
+          allowedModules: parsedBpMods,
+          includedBooks: normalizePlanIncludedBooksServer_(r.IncludedBooks)
         };
         tBatchPlans[nameKey].push(bpItem);
         if (!tBatchFees[nameKey]) {
@@ -17354,7 +17691,8 @@ function parseFeeConfigSettings(settings) {
             note: bpItem.note,
             description: bpItem.description,
             allowInstallments: bpItem.allowInstallments,
-            allowedModules: bpItem.allowedModules
+            allowedModules: bpItem.allowedModules,
+            includedBooks: bpItem.includedBooks
           };
         }
       } else if (cat === 'MEMBER') {
@@ -17378,6 +17716,7 @@ function parseFeeConfigSettings(settings) {
             includedBatches: incB,
             includeUpcoming: isYes(r.IncludeUpcoming) || mScope === 'ALL_PAST_CURRENT_UPCOMING' || mScope === 'CURRENT_AND_UPCOMING',
             allowedModules: parsedMods,
+            includedBooks: normalizePlanIncludedBooksServer_(r.IncludedBooks),
             description: cleanVal(r.Description, '')
           };
           memOrder.push(memById[pid]);
@@ -17400,12 +17739,14 @@ function parseFeeConfigSettings(settings) {
       var crow = tabCouponRows[cr];
       var cCode = cleanVal(crow.Code, '').toUpperCase();
       if (!cCode) continue;
+      var parsedCpBatches = normalizeCouponBatchesServer_(cleanVal(crow.ApplicableBatches, ''));
       tCoupons.push({
         code: cCode,
         discountType: cleanVal(crow.DiscountType, 'FLAT').toUpperCase() === 'PERCENT' ? 'PERCENT' : 'FLAT',
         value: Math.max(0, Number(crow.Value || 0) || 0),
         appliesTo: cleanVal(crow.AppliesTo, 'ALL').toUpperCase(),
-        applicableBatches: cleanVal(crow.ApplicableBatches, '').split(',').map(function(x) { return x.trim(); }).filter(Boolean),
+        applicableBatches: parsedCpBatches,
+        targetBatches: parsedCpBatches,
         minAmount: Math.max(0, Number(crow.MinAmount || 0) || 0),
         maxUses: Math.max(0, parseInt(crow.MaxUses || 0, 10) || 0),
         usedCount: Math.max(0, parseInt(crow.UsedCount || 0, 10) || 0),
@@ -17583,7 +17924,19 @@ function evaluateFeeCouponServer(feeCfg, rawCode, feeType, baseAmount, targetBat
   }
   var maxUses = parseInt(String(match.maxUses || 0), 10) || 0;
   var usedCount = parseInt(String(match.usedCount || 0), 10) || 0;
-  if (maxUses > 0 && usedCount >= maxUses) {
+  var pendingUsesForCode = 0;
+  if (maxUses > 0) {
+    try {
+      var ledRowsForCoupon = getSheetData('FEE_LEDGER') || [];
+      for (var lci = 0; lci < ledRowsForCoupon.length; lci++) {
+        if (String(ledRowsForCoupon[lci].CouponCode || '').trim().toUpperCase() === code &&
+            normalizeFeeStatusLabel(ledRowsForCoupon[lci].Status) === 'Pending') {
+          pendingUsesForCode++;
+        }
+      }
+    } catch (_lcErr) {}
+  }
+  if (maxUses > 0 && (usedCount + pendingUsesForCode) >= maxUses) {
     return { valid: false, discountAmount: 0, netAmount: amt, message: 'Coupon "' + code + '" has reached its maximum usage limit.' };
   }
   var applies = String(match.appliesTo || 'ALL').toUpperCase().trim();
@@ -17591,10 +17944,11 @@ function evaluateFeeCouponServer(feeCfg, rawCode, feeType, baseAmount, targetBat
   if (applies !== 'ALL' && applies !== fType) {
     return { valid: false, discountAmount: 0, netAmount: amt, message: 'Coupon "' + code + '" only applies to ' + applies + ' plans.' };
   }
-  var restrictedBatches = Array.isArray(match.applicableBatches)
-    ? match.applicableBatches.map(function(b) { return String(b || '').trim(); }).filter(Boolean)
-    : String(match.applicableBatches || '').split(',').map(function(b) { return b.trim(); }).filter(Boolean);
-  if (restrictedBatches.length > 0 && fType === 'BATCH') {
+  var restrictedBatches = normalizeCouponBatchesServer_(match.applicableBatches !== undefined ? match.applicableBatches : match.targetBatches);
+  if (restrictedBatches.length > 0) {
+    if (fType !== 'BATCH') {
+      return { valid: false, discountAmount: 0, netAmount: amt, message: 'Coupon "' + code + '" is valid only for batch(es): ' + restrictedBatches.join(', ') + '.' };
+    }
     var tbLower = String(targetBatch || '').trim().toLowerCase();
     var allowedLower = restrictedBatches.map(function(b) { return b.toLowerCase(); });
     if (!tbLower || allowedLower.indexOf(tbLower) === -1) {
@@ -17691,7 +18045,8 @@ function handleSaveFeeConfig(payload) {
           allowInstallments: Boolean(pl.allowInstallments),
           installmentCount: Math.max(2, Math.min(4, parseInt(pl.installmentCount || 2, 10) || 2)),
           firstInstallmentPercent: Math.max(20, Math.min(80, parseInt(pl.firstInstallmentPercent || pl.firstInstallmentPct || 50, 10) || 50)),
-          allowedModules: pMods
+          allowedModules: pMods,
+          includedBooks: normalizePlanIncludedBooksServer_(pl.includedBooks)
         });
       }
       if (cleanArr.length) {
@@ -17702,7 +18057,8 @@ function handleSaveFeeConfig(payload) {
           note: cleanArr[0].note,
           description: cleanArr[0].description,
           allowInstallments: cleanArr[0].allowInstallments,
-          allowedModules: cleanArr[0].allowedModules || []
+          allowedModules: cleanArr[0].allowedModules || [],
+          includedBooks: cleanArr[0].includedBooks || []
         };
       }
     }
@@ -17764,6 +18120,7 @@ function handleSaveFeeConfig(payload) {
         includedBatches: mBatches,
         includeUpcoming: Boolean(mp.includeUpcoming === true || mScope === 'ALL_PAST_CURRENT_UPCOMING' || mScope === 'CURRENT_AND_UPCOMING'),
         allowedModules: mModules,
+        includedBooks: normalizePlanIncludedBooksServer_(mp.includedBooks),
         description: sanitizeInput(String(mp.description || '').trim()).slice(0, 260)
       });
     }
@@ -17815,15 +18172,16 @@ function handleSaveFeeConfig(payload) {
       if (cType === 'PERCENT') cVal = Math.min(100, cVal);
       var cApplies = String(cp.appliesTo || 'ALL').toUpperCase().trim();
       if (cApplies !== 'BATCH' && cApplies !== 'MEMBER') cApplies = 'ALL';
-      var cBatches = Array.isArray(cp.applicableBatches)
-        ? cp.applicableBatches.map(function(b) { return sanitizeInput(String(b || '').trim()); }).filter(Boolean)
-        : String(cp.applicableBatches || '').split(',').map(function(b) { return sanitizeInput(b.trim()); }).filter(Boolean);
+      var rawCpBatches = cp.applicableBatches !== undefined ? cp.applicableBatches : cp.targetBatches;
+      var cBatches = normalizeCouponBatchesServer_(rawCpBatches);
+      if (cBatches.length > 0) cApplies = 'BATCH';
       cleanCoupons.push({
         code: cCode,
         discountType: cType,
         value: cVal,
         appliesTo: cApplies,
         applicableBatches: cBatches,
+        targetBatches: cBatches,
         minAmount: Math.max(0, Number(cp.minAmount) || 0),
         maxUses: Math.max(0, parseInt(String(cp.maxUses || 0), 10) || 0),
         usedCount: Math.max(existingUsedMap[cCode] || 0, parseInt(String(cp.usedCount || 0), 10) || 0),
@@ -17965,6 +18323,7 @@ function handleSubmitStudentFeePayment(payload) {
     }
   }
   var configuredFee = null;
+  var matchedPlanBooks = [];
   var reqBillingCycle = String(payload.billingCycle || '').toLowerCase().trim();
   var reqMainPlanName = String(payload.mainPlanName || '').toLowerCase().trim();
   if (feeType === 'Batch' && feeCfg) {
@@ -17980,6 +18339,9 @@ function handleSubmitStudentFeePayment(payload) {
       }
     }
     if (!matchedBp && bPlansList.length === 1) matchedBp = bPlansList[0];
+    if (matchedBp && Array.isArray(matchedBp.includedBooks) && matchedBp.includedBooks.length > 0) {
+      matchedPlanBooks = normalizePlanIncludedBooksServer_(matchedBp.includedBooks);
+    }
     if (reqBillingCycle === 'till batch validity' || (matchedBp && String(matchedBp.cycle || '').toLowerCase().trim() === 'till batch validity') || planName.toLowerCase().indexOf('till batch') !== -1) {
       var bvYmd = resolveBatchValidityDateServer_(targetBatch, settings);
       var bvDays = computeDaysUntilYmdServer_(bvYmd);
@@ -17993,6 +18355,9 @@ function handleSubmitStudentFeePayment(payload) {
       if (bfRaw !== undefined && bfRaw !== '' && !isNaN(Number(bfRaw))) {
         configuredFee = Math.max(0, Number(bfRaw));
       }
+      if (!matchedPlanBooks.length && bf && Array.isArray(bf.includedBooks)) {
+        matchedPlanBooks = normalizePlanIncludedBooksServer_(bf.includedBooks);
+      }
     }
   } else if (feeType === 'Member' && feeCfg && Array.isArray(feeCfg.memberPlans)) {
     var normPlanLow = planName.toLowerCase().trim();
@@ -18002,6 +18367,9 @@ function handleSubmitStudentFeePayment(payload) {
       var mNameLow = String(mPlan.name || '').toLowerCase().trim();
       var isPlanMatch = (mNameLow && (mNameLow === normPlanLow || mNameLow === reqMainPlanName || normPlanLow.indexOf(mNameLow + ' —') === 0 || normPlanLow.indexOf(mNameLow + ' -') === 0));
       if (!isPlanMatch) continue;
+      if (Array.isArray(mPlan.includedBooks) && mPlan.includedBooks.length > 0) {
+        matchedPlanBooks = normalizePlanIncludedBooksServer_(mPlan.includedBooks);
+      }
       var mOpts = Array.isArray(mPlan.billingOptions) ? mPlan.billingOptions : [];
       var matchedOpt = null;
       for (var moi = 0; moi < mOpts.length; moi++) {
@@ -18022,6 +18390,18 @@ function handleSubmitStudentFeePayment(payload) {
         }
       }
       break;
+    }
+  }
+  if (!matchedPlanBooks.length && payload.includedBooks) {
+    matchedPlanBooks = normalizePlanIncludedBooksServer_(payload.includedBooks);
+  }
+  var hasPhysicalBundledBook = matchedPlanBooks.some(function(bk) { return bk.formatType === 'physical'; });
+  var shipAddrFee = sanitizeInput(String(payload.shippingAddress || '').trim());
+  var shipCityFee = sanitizeInput(String(payload.city || payload.shippingCity || '').trim());
+  var shipPinFee = String(payload.pincode || payload.shippingPincode || '').replace(/\D/g, '').slice(0, 10);
+  if (hasPhysicalBundledBook && !(isStaffCaller && payload.isAdminDirectAllocation === true)) {
+    if (!shipAddrFee || shipPinFee.length < 5) {
+      return { success: false, message: 'Complete shipping address and valid pincode are required because this plan includes Physical Book delivery.' };
     }
   }
 
@@ -18155,7 +18535,11 @@ function handleSubmitStudentFeePayment(payload) {
     'DiscountAmount': discountAmount,
     'TotalPlanFee': netPlanFee,
     'InstallmentLabel': installmentLabel,
-    'RemainingBalance': remainingBalance
+    'RemainingBalance': remainingBalance,
+    'IncludedBooks': serializePlanIncludedBooksServer_(matchedPlanBooks),
+    'ShippingAddress': hasPhysicalBundledBook ? (shipAddrFee || '-') : '-',
+    'City': hasPhysicalBundledBook ? (shipCityFee || '-') : '-',
+    'Pincode': hasPhysicalBundledBook ? (shipPinFee || '-') : '-'
   };
   var rowArr = [];
   for (var h = 0; h < ledgerHeaders.length; h++) {
@@ -18164,6 +18548,18 @@ function handleSubmitStudentFeePayment(payload) {
   }
   sheet.appendRow(rowArr);
   invalidateSheetCache('FEE_LEDGER');
+  if (staffAutoApprove && matchedPlanBooks.length > 0) {
+    var directUserRec = null;
+    for (var du = 0; du < users.length; du++) {
+      if (String(users[du].UserID) === userId) { directUserRec = users[du]; break; }
+    }
+    provisionPlanIncludedBookOrdersServer_({
+      userRow: directUserRec || { UserID: userId, Name: studentName, Email: '', Mobile: '' },
+      receipt: rowMap,
+      includedBooks: matchedPlanBooks,
+      actorName: String(payload.actorName || payload.requesterName || 'Admin')
+    });
+  }
   if (staffAutoApprove && couponCode && Array.isArray(feeCfg.coupons)) {
     var autoCpUpdated = false;
     for (var aci = 0; aci < feeCfg.coupons.length; aci++) {
@@ -18198,7 +18594,7 @@ function handleSubmitStudentFeePayment(payload) {
 }
 
 var RP_ALL_SPECIAL_COURSE_MODULES = ['audio', 'pitman', 'words', 'typingtest', 'cbttest', 'videocourse', 'pdf'];
-var RP_BASE_HELPER_TABS = ['dashboard', 'profile', 'buy-plans', 'livetests', 'test', 'batch-leaderboard', 'batchhub', 'attendance-matrix', 'planner-goals', 'feedback'];
+var RP_BASE_HELPER_TABS = ['dashboard', 'profile', 'buy-plans', 'livetests', 'test', 'batch-leaderboard', 'batchhub', 'attendance-matrix', 'planner-goals', 'weak-vault', 'cbt-revision', 'learningtyping', 'feedback'];
 
 function computeUserAllowedTabsFromBatchesServer_(batchStr, feeCfg, existingTabsRaw, roleStr, membershipPlanName) {
   var cfg = feeCfg || {};
@@ -18212,8 +18608,17 @@ function computeUserAllowedTabsFromBatchesServer_(batchStr, feeCfg, existingTabs
   }
   var roleLow = String(roleStr || 'user').toLowerCase().trim();
   var isMember = (roleLow === 'member');
+  var ensureBaseFreeTabs_ = function(rawStr) {
+    var s = String(rawStr || 'ALL').trim() || 'ALL';
+    if (s.toUpperCase() === 'ALL' || s === '*') return 'ALL';
+    var parts = s.split(/[,;|]+/).map(function(x) { return x.trim().toLowerCase(); }).filter(Boolean);
+    ['dashboard', 'weak-vault', 'learningtyping', 'cbt-revision', 'buy-plans'].forEach(function(reqTab) {
+      if (parts.indexOf(reqTab) === -1) parts.push(reqTab);
+    });
+    return parts.join(',');
+  };
   if (paidBatches.length === 0 && !isMember) {
-    return String(existingTabsRaw || 'ALL').trim() || 'ALL';
+    return ensureBaseFreeTabs_(existingTabsRaw);
   }
   var hasUnrestrictedPlan = false;
   var hasConfiguredPlan = false;
@@ -18290,7 +18695,7 @@ function computeUserAllowedTabsFromBatchesServer_(batchStr, feeCfg, existingTabs
   }
 
   if (!hasConfiguredPlan) {
-    return String(existingTabsRaw || 'ALL').trim() || 'ALL';
+    return ensureBaseFreeTabs_(existingTabsRaw);
   }
   if (hasUnrestrictedPlan || unionedCourses.length >= RP_ALL_SPECIAL_COURSE_MODULES.length) {
     return 'ALL';
@@ -18604,6 +19009,28 @@ function handleVerifyFeePayment(payload) {
         break;
       }
     }
+    var resolvedPlanBooks = normalizePlanIncludedBooksServer_(rec.IncludedBooks);
+    if (!resolvedPlanBooks.length) {
+      if (feeType === 'Member' && matchedMemberPlan && Array.isArray(matchedMemberPlan.includedBooks)) {
+        resolvedPlanBooks = normalizePlanIncludedBooksServer_(matchedMemberPlan.includedBooks);
+      } else if (feeType === 'Batch' && matchedBatchPlanPre && Array.isArray(matchedBatchPlanPre.includedBooks)) {
+        resolvedPlanBooks = normalizePlanIncludedBooksServer_(matchedBatchPlanPre.includedBooks);
+      }
+    }
+    var provisionedBooksCount = 0;
+    if (resolvedPlanBooks.length > 0) {
+      var targetUserForBooks = null;
+      for (var ub = 0; ub < users.length; ub++) {
+        if (String(users[ub].UserID) === targetUid) { targetUserForBooks = users[ub]; break; }
+      }
+      provisionedBooksCount = provisionPlanIncludedBookOrdersServer_({
+        userRow: targetUserForBooks || { UserID: targetUid, Name: rec.StudentName || targetUid, Email: '', Mobile: '' },
+        receipt: rec,
+        includedBooks: resolvedPlanBooks,
+        validityUntil: validityUntil,
+        actorName: reviewerName
+      });
+    }
   } else {
     setRowNamedColumns(sheet, 'FEE_LEDGER', targetRowIdx, {
       'Status': 'Rejected',
@@ -18620,10 +19047,115 @@ function handleVerifyFeePayment(payload) {
     receiptNo: receiptNo,
     status: isApprove ? 'Approved' : 'Rejected',
     validityUntil: validityUntil,
+    provisionedBookOrdersCount: typeof provisionedBooksCount === 'number' ? provisionedBooksCount : 0,
     message: isApprove
-      ? ('Receipt ' + receiptNo + ' Approved! Access activated until ' + validityUntil + '.')
+      ? ('Receipt ' + receiptNo + ' Approved! Access activated until ' + validityUntil + (provisionedBooksCount > 0 ? (' + ' + provisionedBooksCount + ' bundled book(s) unlocked!') : '.'))
       : ('Receipt ' + receiptNo + ' marked as Rejected.')
   };
+}
+
+function provisionPlanIncludedBookOrdersServer_(opts) {
+  opts = opts || {};
+  var userRow = opts.userRow || {};
+  var rec = opts.receipt || {};
+  var booksReq = normalizePlanIncludedBooksServer_(opts.includedBooks);
+  if (!booksReq.length) return 0;
+  var uid = String(userRow.UserID || rec.UserID || '').trim();
+  if (!uid) return 0;
+
+  var catalogRes = handleGetBooks({ includeInactive: true });
+  var catalog = (catalogRes && Array.isArray(catalogRes.books)) ? catalogRes.books : [];
+  var bookById = {};
+  for (var bi = 0; bi < catalog.length; bi++) {
+    bookById[String(catalog[bi].id || '').trim().toLowerCase()] = catalog[bi];
+  }
+
+  var existingOrders = [];
+  try { existingOrders = getSheetData('BOOK_ORDERS') || []; } catch (_eoErr) { existingOrders = []; }
+  var recNo = String(rec.ReceiptNo || rec.ReceiptID || '').trim();
+  var payRefTag = 'FEE:' + (recNo || 'PLAN');
+  var orderSheet = getOrCreateSheet('BOOK_ORDERS');
+  var bookSheet = DbConnectionManager.getSheet('BOOKS');
+  var bookRowsRaw = bookSheet ? (getSheetData('BOOKS') || []) : [];
+  var nowIso = new Date().toISOString();
+  var planDesc = String(rec.PlanName || rec.Batch || 'Plan Bundle').trim();
+  var createdCount = 0;
+
+  for (var i = 0; i < booksReq.length; i++) {
+    var item = booksReq[i];
+    var bidLow = String(item.bookId || '').toLowerCase();
+    var formatsToProvision = item.formatType === 'both'
+      ? ['virtual', 'physical']
+      : [item.formatType === 'physical' ? 'physical' : 'virtual'];
+
+    for (var fi = 0; fi < formatsToProvision.length; fi++) {
+      var fmt = formatsToProvision[fi];
+      var alreadyExists = false;
+      for (var eo = 0; eo < existingOrders.length; eo++) {
+        var er = existingOrders[eo] || {};
+        if (String(er.UserID || '').trim() !== uid) continue;
+        if (String(er.BookID || '').trim().toLowerCase() !== bidLow) continue;
+        if (String(er.FormatChosen || '').trim().toLowerCase() !== fmt) continue;
+        var erStatus = String(er.Status || '').trim().toUpperCase();
+        if (String(er.PaymentRef || '').trim() === payRefTag || (fmt === 'virtual' && (erStatus === 'APPROVED' || erStatus === 'DELIVERED'))) {
+          alreadyExists = true;
+          break;
+        }
+      }
+      if (alreadyExists) continue;
+
+      var catBook = bookById[bidLow] || null;
+      var bookTitle = (catBook && catBook.title) ? catBook.title : item.title;
+      var orderId = 'BKBND-' + Date.now() + '-' + (i + 1) + (formatsToProvision.length > 1 ? ('-' + fmt.charAt(0).toUpperCase()) : '');
+      var shipAddr = fmt === 'physical' ? sanitizeInput(String(rec.ShippingAddress || '-').trim()) : '-';
+      var shipCity = fmt === 'physical' ? sanitizeInput(String(rec.City || '-').trim()) : '-';
+      var shipPin = fmt === 'physical' ? String(rec.Pincode || '-').trim() : '-';
+
+      var rowObj = {
+        'OrderID': orderId,
+        'UserID': uid,
+        'UserName': sanitizeInput(String(userRow.Name || rec.StudentName || uid)),
+        'UserEmail': String(userRow.Email || ''),
+        'UserMobile': String(userRow.Mobile || ''),
+        'BookID': item.bookId,
+        'BookTitle': bookTitle,
+        'FormatChosen': fmt,
+        'AmountPaid': 0,
+        'PaymentRef': payRefTag,
+        'ShippingAddress': shipAddr || '-',
+        'City': shipCity || '-',
+        'Pincode': shipPin || '-',
+        'Status': 'APPROVED',
+        'AdminNote': 'Bundled with ' + planDesc + ' (' + (fmt === 'physical' ? 'Physical Dispatch' : 'Instant Virtual eBook') + ')',
+        'CreatedAt': nowIso,
+        'UpdatedAt': nowIso,
+        'CouponCode': '-',
+        'DiscountAmount': 0,
+        'ValidUntil': fmt === 'virtual' ? String(opts.validityUntil || rec.ValidityUntil || '-') : '-'
+      };
+      appendMappedSheetRow(orderSheet, 'BOOK_ORDERS', rowObj);
+      existingOrders.push(rowObj);
+      createdCount++;
+
+      if (fmt === 'physical' && bookSheet) {
+        for (var br = 0; br < bookRowsRaw.length; br++) {
+          if (String(bookRowsRaw[br].BookID || '').trim().toLowerCase() === bidLow) {
+            var curStock = Math.max(0, Number(bookRowsRaw[br].StockQty || 0) || 0);
+            if (curStock > 0) {
+              setRowNamedColumns(bookSheet, 'BOOKS', br + 2, { 'StockQty': curStock - 1, 'UpdatedAt': nowIso });
+              bookRowsRaw[br].StockQty = curStock - 1;
+              invalidateSheetCache('BOOKS');
+            }
+            break;
+          }
+        }
+      }
+    }
+  }
+  if (createdCount > 0) {
+    invalidateSheetCache('BOOK_ORDERS');
+  }
+  return createdCount;
 }
 
 function handleGetFeeLedger(payload) {
@@ -18691,12 +19223,9 @@ function handleUpdateMemberAccessScope(payload) {
         if (payload.memberAllowedModules.length === 0 || payload.memberAllowedModules.indexOf('ALL') !== -1) {
           updatedStudentTabs = 'ALL';
         } else {
-          var helperTabs = ['dashboard', 'profile', 'buy-plans', 'livetests', 'test', 'batch-leaderboard', 'batchhub', 'attendance-matrix', 'planner-goals', 'feedback'];
+          var helperTabs = RP_BASE_HELPER_TABS.slice();
           var modsClean = payload.memberAllowedModules.map(function(m) { return sanitizeInput(String(m || '').trim().toLowerCase()); }).filter(Boolean);
           var combinedTabs = helperTabs.concat(modsClean);
-          if (modsClean.indexOf('words') !== -1) combinedTabs.push('weak-vault');
-          if (modsClean.indexOf('cbttest') !== -1) combinedTabs.push('cbt-revision');
-          if (modsClean.indexOf('typingtest') !== -1) combinedTabs.push('learningtyping');
           updatedStudentTabs = combinedTabs.filter(function(v, idx, arr) { return arr.indexOf(v) === idx; }).join(',');
         }
         prefs.allowedPortalTabs = updatedStudentTabs;
@@ -18772,6 +19301,55 @@ function handleGetStreamRecord(payload) {
           break;
         }
       }
+      if (!foundMat && isAdmin) {
+        var hwsStream = getSheetData('HOMEWORK');
+        for (var hi = 0; hi < hwsStream.length; hi++) {
+          var hwRow = hwsStream[hi];
+          if (String(hwRow.ID || hwRow.id || '').trim() === targetId) {
+            foundMat = {
+              ID: hwRow.ID,
+              Type: 'homework',
+              Title: hwRow.Title,
+              Subtab: hwRow.TargetDate || '-',
+              TargetDate: hwRow.TargetDate || '-',
+              TargetBatch: hwRow.TargetBatch || 'ALL_BATCHES',
+              ContentOrUrl: hwRow.Details || '-',
+              AccessLevel: 'public',
+              UploadedDate: hwRow.CreatedDate || '-',
+              CreatedDate: hwRow.CreatedDate || '-',
+              PublishAt: hwRow.PublishAt || '-',
+              ExpireAt: hwRow.ExpireAt || '-',
+              AutoDeleteDays: hwRow.AutoDeleteDays || '-',
+              AutoDeleteAt: hwRow.AutoDeleteAt || '-'
+            };
+            break;
+          }
+        }
+      }
+      if (!foundMat && isAdmin) {
+        var annsStream = getSheetData('ANNOUNCEMENTS');
+        for (var ani = 0; ani < annsStream.length; ani++) {
+          var annRow = annsStream[ani];
+          if (String(annRow.ID || annRow.id || '').trim() === targetId) {
+            foundMat = {
+              ID: annRow.ID,
+              Type: 'announcement',
+              Title: annRow.Title,
+              Subtab: '-',
+              TargetBatch: annRow.TargetBatch || 'ALL_BATCHES',
+              ContentOrUrl: annRow.Content || '-',
+              AccessLevel: 'public',
+              UploadedDate: annRow.PostedDate || '-',
+              PostedDate: annRow.PostedDate || '-',
+              PublishAt: annRow.PublishAt || '-',
+              ExpireAt: annRow.ExpireAt || '-',
+              AutoDeleteDays: annRow.AutoDeleteDays || '-',
+              AutoDeleteAt: annRow.AutoDeleteAt || '-'
+            };
+            break;
+          }
+        }
+      }
       return {
         success: Boolean(foundMat),
         collection: collection,
@@ -18838,10 +19416,39 @@ function handleGetStreamRecord(payload) {
   } else if (collection === 'admin_materials') {
     var mats = hydrateCbtMaterialsWithQuestions_(getSheetData('MATERIALS'));
     var hws = getSheetData('HOMEWORK').map(function(h) {
-      return { ID: h.ID, Type: 'homework', Title: h.Title, Subtab: h.TargetDate || '-', ContentOrUrl: h.Details || '-', AccessLevel: 'public' };
+      return {
+        ID: h.ID,
+        Type: 'homework',
+        Title: h.Title,
+        Subtab: h.TargetDate || '-',
+        TargetDate: h.TargetDate || '-',
+        TargetBatch: h.TargetBatch || 'ALL_BATCHES',
+        ContentOrUrl: h.Details || '-',
+        AccessLevel: 'public',
+        UploadedDate: h.CreatedDate || '-',
+        CreatedDate: h.CreatedDate || '-',
+        PublishAt: h.PublishAt || '-',
+        ExpireAt: h.ExpireAt || '-',
+        AutoDeleteDays: h.AutoDeleteDays || '-',
+        AutoDeleteAt: h.AutoDeleteAt || '-'
+      };
     });
     var anns = getSheetData('ANNOUNCEMENTS').map(function(a) {
-      return { ID: a.ID, Type: 'announcement', Title: a.Title, Subtab: '-', ContentOrUrl: a.Content || '-', AccessLevel: 'public' };
+      return {
+        ID: a.ID,
+        Type: 'announcement',
+        Title: a.Title,
+        Subtab: '-',
+        TargetBatch: a.TargetBatch || 'ALL_BATCHES',
+        ContentOrUrl: a.Content || '-',
+        AccessLevel: 'public',
+        UploadedDate: a.PostedDate || '-',
+        PostedDate: a.PostedDate || '-',
+        PublishAt: a.PublishAt || '-',
+        ExpireAt: a.ExpireAt || '-',
+        AutoDeleteDays: a.AutoDeleteDays || '-',
+        AutoDeleteAt: a.AutoDeleteAt || '-'
+      };
     });
     list = mats.concat(hws).concat(anns);
     if (targetId) {
@@ -19539,54 +20146,73 @@ function handleDispatchLiveTestAutoReminder(payload) {
     var lookAheadMs = isAutoTrigger ? (20 * 60 * 1000) : (24 * 60 * 60 * 1000);
     var dispatchedCount = 0;
     var checkedCount = 0;
+    var failReasons = [];
     for (var idx = 0; idx < scheduledList.length; idx++) {
       var item = scheduledList[idx];
       if (!item || !item.id) continue;
+      var stLow = String(item.status || '').toLowerCase().trim();
+      if (stLow === 'hidden' || stLow === 'archived' || stLow === 'deleted') continue;
       var sMs = parseModernTimeMs(item.startTime);
       var eMs = parseModernTimeMs(item.endTime);
-      if (!sMs || (eMs && nowMs > eMs)) continue;
+      if (!sMs || (eMs && nowMs >= eMs)) continue;
       var itemRemMins = Math.max(5, Math.min(180, Number(item.autoReminderMinutes) || 15));
       var effectiveLookAheadMs = isAutoTrigger ? (Math.max(20, itemRemMins + 5) * 60 * 1000) : lookAheadMs;
       var diffMs = sMs - nowMs;
       if (diffMs >= -(10 * 60 * 1000) && diffMs <= effectiveLookAheadMs) {
         checkedCount++;
-        var minsLeft = Math.max(1, Math.min(180, Math.round(Math.max(60000, diffMs) / 60000)));
+        var minsLeft = diffMs <= 0 ? 1 : Math.max(1, Math.min(1440, Math.round(diffMs / 60000)));
         var singleRes = handleDispatchLiveTestAutoReminder({
           liveTestId: item.id,
           title: item.title || 'Scheduled Live Test',
           targetBatch: item.targetBatch || 'ALL',
           category: item.category || 'LIVE TEST',
           minutesBefore: isAutoTrigger ? itemRemMins : minsLeft,
+          statusMode: diffMs <= 0 ? 'live_now' : 'upcoming',
           startTime: item.startTime || '',
           deliveryChannel: reqChan,
           force: forceResend
         });
         if (singleRes && singleRes.success && !singleRes.alreadySent) {
           dispatchedCount++;
+        } else if (singleRes && singleRes.success === false && singleRes.message) {
+          failReasons.push(singleRes.message);
         }
       }
     }
+    var scanOk = (dispatchedCount > 0 || checkedCount === 0 || failReasons.length === 0);
     return {
-      success: true,
+      success: scanOk,
       deliveryChannel: reqChan,
       checkedCount: checkedCount,
       dispatchedCount: dispatchedCount,
+      dispatchedTelegram: (reqChan === 'telegram' || reqChan === 'both') && dispatchedCount > 0,
       message: dispatchedCount > 0
         ? ('Dispatched ' + reqChan.toUpperCase() + ' Reminders For ' + dispatchedCount + ' Upcoming Live Test(s)!')
-        : (checkedCount > 0 ? 'Upcoming Live Test reminders were already dispatched.' : 'No upcoming Live Tests starting in the reminder window.')
+        : (failReasons.length > 0
+          ? failReasons[0]
+          : (checkedCount > 0 ? 'Upcoming Live Test reminders were already dispatched.' : 'No upcoming Live Tests starting in the reminder window.'))
     };
   }
 
   var title = String(payload.title || 'Scheduled Live Test').replace(/[<>]/g, '').trim().slice(0, 140);
   var targetBatch = String(payload.targetBatch || 'ALL').replace(/[<>]/g, '').trim().slice(0, 80);
   var category = String(payload.category || 'LIVE TEST').replace(/[<>]/g, '').trim().toUpperCase().slice(0, 30);
-  var minutesBefore = Math.max(1, Math.min(120, parseInt(payload.minutesBefore, 10) || 15));
   var startTime = String(payload.startTime || '').trim().slice(0, 64);
-  var windowKey = ltId + '::' + minutesBefore + 'm::' + reqChan;
+  var parsedStartMs = parseModernTimeMs(startTime);
+  var computedDiffMins = parsedStartMs ? Math.round((parsedStartMs - Date.now()) / 60000) : NaN;
+  var statusMode = String(payload.statusMode || '').toLowerCase().trim();
+  if (!statusMode && !isNaN(computedDiffMins) && computedDiffMins <= 0) statusMode = 'live_now';
+  var isLiveNowAlert = statusMode === 'live_now';
+  var rawMins = parseInt(payload.minutesBefore, 10);
+  if (isNaN(rawMins) || rawMins <= 0) {
+    rawMins = (!isNaN(computedDiffMins) && computedDiffMins > 0) ? computedDiffMins : 15;
+  }
+  var minutesBefore = Math.max(1, Math.min(1440, rawMins));
+  var windowKey = ltId + '::' + (isLiveNowAlert ? 'live' : (minutesBefore + 'm')) + '::' + reqChan;
   var legacyWindowKey = ltId + '::' + minutesBefore + 'm';
 
   var registry = _readLiveTestReminderRegistry_();
-  if ((registry[windowKey] || (reqChan === 'telegram' && registry[legacyWindowKey])) && !forceResend) {
+  if ((registry[windowKey] || (reqChan === 'telegram' && !isLiveNowAlert && registry[legacyWindowKey])) && !forceResend) {
     var existingRec = registry[windowKey] || registry[legacyWindowKey];
     return {
       success: true,
@@ -19602,24 +20228,48 @@ function handleDispatchLiveTestAutoReminder(payload) {
   var tgDispatched = false;
   var emailDispatched = false;
   var emailedCount = 0;
+  var dispatchErrorMsg = '';
   try {
-    var msgText = '⏰ <b>LIVE TEST REMINDER (' + minutesBefore + ' MIN BEFORE START)</b>\n'
-      + '📌 <b>' + title + '</b> (' + category + ')\n'
-      + '🎯 Target: <b>' + (targetBatch === 'ALL' ? 'All-India Open' : targetBatch) + '</b>\n'
-      + (startTime ? ('🕒 Starts At: ' + startTime + '\n') : '')
-      + '🚀 Open the RP Skill Portal now and enter the Live Countdown Lobby!';
+    var formattedStart = startTime;
+    if (parsedStartMs) {
+      try {
+        formattedStart = Utilities.formatDate(new Date(parsedStartMs), DbConnectionManager.getTimeZone() || 'Asia/Kolkata', 'dd MMM yyyy, hh:mm a');
+      } catch (_fmtErr) {}
+    }
+    var leadTimeText = minutesBefore >= 60
+      ? (Math.floor(minutesBefore / 60) + ' HR ' + (minutesBefore % 60 ? ((minutesBefore % 60) + ' MIN ') : '') + 'BEFORE START')
+      : (minutesBefore + ' MIN BEFORE START');
+    var headlineText = isLiveNowAlert
+      ? '🔴 <b>LIVE TEST STARTED — JOIN NOW!</b>'
+      : ('⏰ <b>LIVE TEST REMINDER (' + leadTimeText + ')</b>');
+    var msgText = headlineText + '\n'
+      + '📌 <b>' + escapeTelegramHtml(title) + '</b> (' + escapeTelegramHtml(category) + ')\n'
+      + '🎯 Target: <b>' + escapeTelegramHtml(targetBatch === 'ALL' ? 'All-India Open' : targetBatch) + '</b>\n'
+      + (formattedStart ? ('🕒 ' + (isLiveNowAlert ? 'Started At: ' : 'Starts At: ') + escapeTelegramHtml(formattedStart) + '\n') : '')
+      + '🚀 Open the RP Skill Portal now and enter the Live Exam Lobby!';
     var dispatchRes = handleSendTelegramBatchWebhookAlert({
       targetBatch: targetBatch === 'ALL' ? '' : targetBatch,
       deliveryChannel: reqChan,
-      subject: '⏰ Live Test Reminder: ' + title + ' (' + minutesBefore + ' Min Before Start)',
+      subject: (isLiveNowAlert ? '🔴 Live Test Started Now: ' : '⏰ Live Test Reminder: ') + title,
       text: msgText
     });
     tgDispatched = Boolean(dispatchRes && Array.isArray(dispatchRes.sentChannels) && dispatchRes.sentChannels.length > 0);
     emailedCount = Number((dispatchRes && dispatchRes.emailedCount) || 0);
     emailDispatched = Boolean((reqChan === 'email' || reqChan === 'both') && emailedCount > 0);
+    if (!tgDispatched && (reqChan === 'telegram' || reqChan === 'both')) {
+      if (dispatchRes && Array.isArray(dispatchRes.failedChannels) && dispatchRes.failedChannels.length > 0) {
+        dispatchErrorMsg = dispatchRes.failedChannels[0];
+      } else if (dispatchRes && dispatchRes.message) {
+        dispatchErrorMsg = String(dispatchRes.message);
+      }
+    }
+    if (!emailDispatched && reqChan === 'email' && dispatchRes && Array.isArray(dispatchRes.emailErrors) && dispatchRes.emailErrors.length > 0) {
+      dispatchErrorMsg = dispatchRes.emailErrors[0];
+    }
   } catch (tgErr) {
     tgDispatched = false;
     emailDispatched = false;
+    dispatchErrorMsg = tgErr ? String(tgErr) : 'Reminder dispatch error';
   }
 
   var record = {
@@ -19639,23 +20289,29 @@ function handleDispatchLiveTestAutoReminder(payload) {
   };
   if (tgDispatched || emailDispatched) {
     registry[windowKey] = record;
-    if (tgDispatched) registry[legacyWindowKey] = record;
+    if (tgDispatched && !isLiveNowAlert) registry[legacyWindowKey] = record;
     _writeLiveTestReminderRegistry_(registry);
   }
 
+  var overallSuccess = reqChan === 'telegram'
+    ? tgDispatched
+    : (reqChan === 'email' ? (emailedCount > 0 || !dispatchErrorMsg) : (tgDispatched || emailDispatched));
+
   var statusParts = [];
-  if (reqChan === 'telegram' || reqChan === 'both') statusParts.push('Telegram: ' + (tgDispatched ? 'Sent' : 'Not Sent'));
+  if (reqChan === 'telegram' || reqChan === 'both') statusParts.push('Telegram: ' + (tgDispatched ? 'Sent' : (dispatchErrorMsg || 'Not Sent')));
   if (reqChan === 'email' || reqChan === 'both') statusParts.push('Email: ' + emailedCount + ' Recipient(s)');
 
   return {
-    success: true,
+    success: overallSuccess,
     alreadySent: false,
     deliveryChannel: reqChan,
     dispatchedTelegram: tgDispatched,
     dispatchedEmail: emailDispatched,
     emailedCount: emailedCount,
     reminder: record,
-    message: 'Live Test Reminder Processed (' + statusParts.join(' • ') + ').'
+    message: overallSuccess
+      ? ('✅ Live Test Reminder Sent (' + statusParts.join(' • ') + ')')
+      : ('⚠️ Reminder Failed (' + statusParts.join(' • ') + ')')
   };
 }
 
@@ -20478,6 +21134,186 @@ function sendAccountLifecycleEmail_(email, name, eventType, details) {
 // =========================================================================
 // RP BOOK STORE — PHYSICAL & VIRTUAL (E-BOOK/PDF) CATALOG & ORDER HANDLERS
 // =========================================================================
+function normalizeBookCouponFormatScopeServer_(raw) {
+  var s = String(raw || 'BOTH').toUpperCase().trim();
+  if (s === 'PHYSICAL' || s === 'PRINTED') return 'PHYSICAL';
+  if (s === 'VIRTUAL' || s === 'EBOOK' || s === 'PDF') return 'VIRTUAL';
+  return 'BOTH';
+}
+
+function getBookCouponsList_(includeInactive) {
+  var rows = [];
+  try { rows = getSheetData('BOOK_COUPONS') || []; } catch (_bcErr) { rows = []; }
+  var out = [];
+  for (var i = 0; i < rows.length; i++) {
+    var r = rows[i] || {};
+    var code = String(r.Code || '').trim().toUpperCase();
+    if (!code || code === '-') continue;
+    var active = String(r.Active || 'Yes').toLowerCase().trim() !== 'no' && String(r.Active || 'Yes').toLowerCase().trim() !== 'false';
+    if (!includeInactive && !active) continue;
+    var targetIds = String(r.TargetBookIds || '').split(/[,;|]/).map(function(x) { return x.trim(); }).filter(function(x) { return x && x !== '-' && x.toUpperCase() !== 'ALL'; });
+    var appliesTo = String(r.AppliesTo || (targetIds.length ? 'SPECIFIC' : 'ALL')).toUpperCase().trim() === 'SPECIFIC' || targetIds.length > 0 ? 'SPECIFIC' : 'ALL';
+    var formatScope = normalizeBookCouponFormatScopeServer_(r.FormatScope || r.formatScope || 'BOTH');
+    var validUntilYmd = (typeof normalizeSheetDateYmd_ === 'function')
+      ? normalizeSheetDateYmd_(r.ValidUntil)
+      : ((r.ValidUntil && String(r.ValidUntil).trim() !== '-') ? String(r.ValidUntil).trim() : '');
+    out.push({
+      code: code,
+      discountType: String(r.DiscountType || 'FLAT').toUpperCase().trim() === 'PERCENT' ? 'PERCENT' : 'FLAT',
+      value: Math.max(0, Number(r.Value || 0) || 0),
+      appliesTo: appliesTo,
+      targetBookIds: targetIds,
+      formatScope: formatScope,
+      minAmount: Math.max(0, Number(r.MinAmount || 0) || 0),
+      maxUses: Math.max(0, parseInt(r.MaxUses || 0, 10) || 0),
+      usedCount: Math.max(0, parseInt(r.UsedCount || 0, 10) || 0),
+      validUntil: validUntilYmd,
+      active: active,
+      note: (r.Note && String(r.Note).trim() !== '-') ? String(r.Note).trim() : '',
+      updatedAt: String(r.UpdatedAt || '')
+    });
+  }
+  return out;
+}
+
+function evaluateBookCouponServer_(coupons, rawCode, bookId, baseAmount, formatType) {
+  var code = String(rawCode || '').trim().toUpperCase();
+  var amt = Math.max(0, Number(baseAmount || 0) || 0);
+  if (!code) return { valid: false, discountAmount: 0, netAmount: amt, message: 'Please enter a coupon code.' };
+  var list = Array.isArray(coupons) ? coupons : getBookCouponsList_(true);
+  var match = null;
+  for (var i = 0; i < list.length; i++) {
+    if (String(list[i].code || '').trim().toUpperCase() === code) {
+      match = list[i];
+      break;
+    }
+  }
+  if (!match) return { valid: false, discountAmount: 0, netAmount: amt, message: 'Book coupon "' + code + '" not found.' };
+  if (match.active === false) return { valid: false, discountAmount: 0, netAmount: amt, message: 'Book coupon "' + code + '" is currently inactive.' };
+  var todayStr = Utilities.formatDate(new Date(), DbConnectionManager.getTimeZone(), 'yyyy-MM-dd');
+  if (match.validUntil && /^\d{4}-\d{2}-\d{2}$/.test(String(match.validUntil)) && String(match.validUntil) < todayStr) {
+    return { valid: false, discountAmount: 0, netAmount: amt, message: 'Book coupon "' + code + '" expired on ' + match.validUntil + '.' };
+  }
+  var maxUses = parseInt(String(match.maxUses || 0), 10) || 0;
+  var usedCount = parseInt(String(match.usedCount || 0), 10) || 0;
+  if (maxUses > 0 && usedCount >= maxUses) {
+    return { valid: false, discountAmount: 0, netAmount: amt, message: 'Book coupon "' + code + '" has reached its maximum usage limit.' };
+  }
+  var targets = Array.isArray(match.targetBookIds) ? match.targetBookIds : [];
+  if (String(match.appliesTo || 'ALL').toUpperCase().trim() === 'SPECIFIC' || targets.length > 0) {
+    var reqBid = String(bookId || '').trim().toLowerCase();
+    var targetLowers = targets.map(function(t) { return String(t || '').trim().toLowerCase(); });
+    if (!reqBid || targetLowers.indexOf(reqBid) === -1) {
+      return { valid: false, discountAmount: 0, netAmount: amt, message: 'Book coupon "' + code + '" is not valid for this selected book.' };
+    }
+  }
+  var fmtScope = normalizeBookCouponFormatScopeServer_(match.formatScope || 'BOTH');
+  var reqFmtUp = String(formatType || '').toUpperCase().trim();
+  if (fmtScope !== 'BOTH' && (reqFmtUp === 'PHYSICAL' || reqFmtUp === 'VIRTUAL')) {
+    if (reqFmtUp !== fmtScope) {
+      var reqLabel = fmtScope === 'PHYSICAL' ? 'Physical Copy' : 'Virtual eBook';
+      return { valid: false, discountAmount: 0, netAmount: amt, message: 'Book coupon "' + code + '" is valid only for ' + reqLabel + ' orders.' };
+    }
+  }
+  var minAmt = Math.max(0, Number(match.minAmount || 0) || 0);
+  if (minAmt > 0 && amt < minAmt) {
+    return { valid: false, discountAmount: 0, netAmount: amt, message: 'Minimum book price of Rs. ' + minAmt + ' required for "' + code + '".' };
+  }
+  var dType = String(match.discountType || 'FLAT').toUpperCase().trim();
+  var val = Math.max(0, Number(match.value || 0) || 0);
+  var discount = dType === 'PERCENT' ? Math.round((amt * Math.min(100, val)) / 100) : Math.round(val);
+  discount = Math.max(0, Math.min(amt, discount));
+  var net = Math.max(0, amt - discount);
+  return {
+    valid: true,
+    code: code,
+    discountType: dType,
+    value: val,
+    formatScope: fmtScope,
+    coupon: match,
+    discountAmount: discount,
+    netAmount: net,
+    message: 'Book coupon "' + code + '" applied! Saved Rs. ' + discount + '.'
+  };
+}
+
+function handleGetBookCoupons(payload) {
+  var includeInactive = Boolean(payload && payload.includeInactive === true && (payload._verifiedRole === 'admin' || payload._verifiedRole === 'superadmin'));
+  return { success: true, coupons: getBookCouponsList_(includeInactive) };
+}
+
+function handleSaveBookCoupons(payload) {
+  payload = payload || {};
+  var rawList = Array.isArray(payload.coupons) ? payload.coupons : [];
+  var nowIso = new Date().toISOString();
+  var existingList = getBookCouponsList_(true);
+  var usedMap = {};
+  for (var ei = 0; ei < existingList.length; ei++) {
+    usedMap[existingList[ei].code] = existingList[ei].usedCount || 0;
+  }
+  var seen = {};
+  var sheetRows = [];
+  for (var i = 0; i < rawList.length; i++) {
+    var c = rawList[i] || {};
+    var code = sanitizeInput(String(c.code || '').trim().toUpperCase().replace(/[^A-Z0-9_-]/g, ''));
+    if (!code || seen[code]) continue;
+    seen[code] = true;
+    var targets = Array.isArray(c.targetBookIds)
+      ? c.targetBookIds.map(function(x) { return String(x || '').trim(); }).filter(Boolean)
+      : String(c.targetBookIds || '').split(/[,;|]/).map(function(x) { return x.trim(); }).filter(Boolean);
+    var appliesTo = (String(c.appliesTo || 'ALL').toUpperCase().trim() === 'SPECIFIC' && targets.length > 0) ? 'SPECIFIC' : 'ALL';
+    if (appliesTo === 'ALL') targets = [];
+    var formatScope = normalizeBookCouponFormatScopeServer_(c.formatScope || c.FormatScope || 'BOTH');
+    var isInactive = c.active === false || String(c.active || 'Yes').toLowerCase().trim() === 'no' || String(c.active || '').toLowerCase().trim() === 'false';
+    var preservedUsed = Math.max(parseInt(c.usedCount || 0, 10) || 0, usedMap[code] || 0);
+    var cleanValidUntil = (typeof normalizeSheetDateYmd_ === 'function')
+      ? (normalizeSheetDateYmd_(c.validUntil) || '-')
+      : defaultDash(c.validUntil || '-');
+    sheetRows.push({
+      'Code': code,
+      'DiscountType': String(c.discountType || 'FLAT').toUpperCase().trim() === 'PERCENT' ? 'PERCENT' : 'FLAT',
+      'Value': Math.max(0, Number(c.value || 0) || 0),
+      'AppliesTo': appliesTo,
+      'TargetBookIds': targets.length ? targets.join(', ') : 'ALL',
+      'FormatScope': formatScope,
+      'MinAmount': Math.max(0, Number(c.minAmount || 0) || 0),
+      'MaxUses': Math.max(0, parseInt(c.maxUses || 0, 10) || 0),
+      'UsedCount': preservedUsed,
+      'ValidUntil': cleanValidUntil,
+      'Active': isInactive ? 'No' : 'Yes',
+      'Note': sanitizeInput(defaultDash(c.note || '-')),
+      'UpdatedAt': nowIso
+    });
+  }
+  replaceSheetTabularRows('BOOK_COUPONS', sheetRows);
+  invalidateSheetCache('BOOK_COUPONS');
+  return { success: true, coupons: getBookCouponsList_(true), message: 'Book store coupons saved (' + sheetRows.length + ').' };
+}
+
+function handleValidateBookCoupon(payload) {
+  payload = payload || {};
+  var coupons = getBookCouponsList_(true);
+  var res = evaluateBookCouponServer_(
+    coupons,
+    payload.couponCode || payload.code,
+    payload.bookId || payload.id || '',
+    payload.baseAmount || payload.amount || 0,
+    payload.formatType || payload.formatChosen || ''
+  );
+  return {
+    success: res.valid,
+    valid: res.valid,
+    code: res.code || '',
+    discountType: res.discountType || 'FLAT',
+    value: res.value || 0,
+    formatScope: res.formatScope || 'BOTH',
+    coupon: res.coupon || null,
+    discountAmount: res.discountAmount || 0,
+    netAmount: res.netAmount || 0,
+    message: res.message
+  };
+}
+
 function handleGetBooks(payload) {
   var rows = [];
   try { rows = getSheetData('BOOKS') || []; } catch (_bErr) { rows = []; }
@@ -20495,6 +21331,15 @@ function handleGetBooks(payload) {
     if (resolvedVirtUrl === '-') resolvedVirtUrl = '';
     var resolvedCoverUrl = formatDriveUrl(String(r.CoverUrl || '').trim());
     if (resolvedCoverUrl === '-') resolvedCoverUrl = '';
+    var virtAvailRaw = String(r.VirtualAvailable || 'Yes').toLowerCase().trim();
+    var virtualAvailable = virtAvailRaw !== 'no' && virtAvailRaw !== 'false' && virtAvailRaw !== '0';
+    var virtDlRaw = String(r.VirtualDownloadable || 'No').toLowerCase().trim();
+    var virtualDownloadable = virtDlRaw === 'yes' || virtDlRaw === 'true' || virtDlRaw === '1' || virtDlRaw === 'allow';
+    var rawValMode = String(r.VirtualValidityMode || 'LIFETIME').toUpperCase().trim();
+    var virtualValidityMode = (rawValMode === 'DAYS' || rawValMode === 'DATE') ? rawValMode : 'LIFETIME';
+    var virtualValidityDays = virtualValidityMode === 'DAYS' ? Math.max(1, parseInt(r.VirtualValidityDays || 365, 10) || 365) : 0;
+    var rawValDate = String(r.VirtualValidityDate || '').trim();
+    var virtualValidityDate = (virtualValidityMode === 'DATE' && rawValDate && rawValDate !== '-') ? normalizeBookCouponDateYmd_(rawValDate) : '';
     books.push({
       id: bid,
       bookId: bid,
@@ -20508,6 +21353,11 @@ function handleGetBooks(payload) {
       virtualPrice: Math.max(0, Number(r.VirtualPrice || 0) || 0),
       virtualPdfUrl: resolvedVirtUrl,
       virtualFileUrl: resolvedVirtUrl,
+      virtualAvailable: virtualAvailable,
+      virtualDownloadable: virtualDownloadable,
+      virtualValidityMode: virtualValidityMode,
+      virtualValidityDays: virtualValidityDays,
+      virtualValidityDate: virtualValidityDate,
       stockQty: Math.max(0, parseInt(r.StockQty || 0, 10) || 0),
       active: isActive,
       isActive: isActive ? 'YES' : 'NO',
@@ -20515,7 +21365,7 @@ function handleGetBooks(payload) {
       updatedAt: String(r.UpdatedAt || '')
     });
   }
-  return { success: true, books: books };
+  return { success: true, books: books, bookCoupons: getBookCouponsList_(includeInactive) };
 }
 
 function handleSaveBook(payload) {
@@ -20531,6 +21381,18 @@ function handleSaveBook(payload) {
   var rawVirtUrl = String(payload.virtualPdfUrl || payload.virtualFileUrl || '').trim();
   var isActiveRaw = payload.active !== undefined ? payload.active : payload.isActive;
   var isInactive = (isActiveRaw === false || String(isActiveRaw || '').toLowerCase().trim() === 'no' || String(isActiveRaw || '').toLowerCase().trim() === 'false');
+  var virtAvailRaw = payload.virtualAvailable;
+  var isVirtUnavailable = (virtAvailRaw === false || String(virtAvailRaw || 'Yes').toLowerCase().trim() === 'no' || String(virtAvailRaw || '').toLowerCase().trim() === 'false');
+  var virtDlInput = payload.virtualDownloadable !== undefined ? payload.virtualDownloadable : payload.VirtualDownloadable;
+  var isVirtDownloadable = (virtDlInput === true || ['yes', 'true', '1', 'allow'].indexOf(String(virtDlInput || 'No').toLowerCase().trim()) !== -1);
+  var rawValMode = String(payload.virtualValidityMode || payload.VirtualValidityMode || 'LIFETIME').toUpperCase().trim();
+  var virtualValidityMode = (rawValMode === 'DAYS' || rawValMode === 'DATE') ? rawValMode : 'LIFETIME';
+  var virtualValidityDays = virtualValidityMode === 'DAYS'
+    ? Math.max(1, parseInt(payload.virtualValidityDays !== undefined ? payload.virtualValidityDays : 365, 10) || 365)
+    : 0;
+  var virtualValidityDate = virtualValidityMode === 'DATE'
+    ? (normalizeBookCouponDateYmd_(payload.virtualValidityDate || payload.VirtualValidityDate || '') || '-')
+    : '-';
 
   var existing = getSheetData('BOOKS');
   if (!Array.isArray(existing)) {
@@ -20549,6 +21411,11 @@ function handleSaveBook(payload) {
     'PhysicalPrice': physPrice,
     'VirtualPrice': virtPrice,
     'VirtualPdfUrl': formatDriveUrl(rawVirtUrl) || '-',
+    'VirtualAvailable': isVirtUnavailable ? 'No' : 'Yes',
+    'VirtualDownloadable': isVirtDownloadable ? 'Yes' : 'No',
+    'VirtualValidityMode': virtualValidityMode,
+    'VirtualValidityDays': virtualValidityDays,
+    'VirtualValidityDate': virtualValidityDate,
     'StockQty': Math.max(0, parseInt(payload.stockQty !== undefined ? payload.stockQty : 50, 10) || 0),
     'Active': isInactive ? 'No' : 'Yes',
     'CreatedAt': String(payload.createdAt || nowIso),
@@ -20605,7 +21472,29 @@ function handleSubmitBookOrder(payload) {
   if (targetBook.formatType !== 'both' && targetBook.formatType !== fmt) {
     return { success: false, message: 'Selected format (' + fmt + ') is not available for this book.' };
   }
-  var expectedPrice = fmt === 'physical' ? targetBook.physicalPrice : targetBook.virtualPrice;
+  if (fmt === 'physical' && Number(targetBook.stockQty || 0) <= 0) {
+    return { success: false, message: 'Physical copy of this book is currently out of stock.' };
+  }
+  if (fmt === 'virtual' && targetBook.virtualAvailable === false) {
+    return { success: false, message: 'Virtual eBook format is currently unavailable for this book.' };
+  }
+
+  var basePrice = fmt === 'physical' ? targetBook.physicalPrice : targetBook.virtualPrice;
+  var reqCoupon = String(payload.couponCode || '').trim().toUpperCase();
+  var discountAmount = 0;
+  var appliedCouponCode = '-';
+  var netPrice = basePrice;
+  if (reqCoupon) {
+    var allCoupons = getBookCouponsList_(true);
+    var couponEval = evaluateBookCouponServer_(allCoupons, reqCoupon, bid, basePrice, fmt);
+    if (!couponEval.valid) {
+      return { success: false, message: couponEval.message || 'Invalid coupon code.' };
+    }
+    discountAmount = couponEval.discountAmount || 0;
+    netPrice = Math.max(0, couponEval.netAmount);
+    appliedCouponCode = couponEval.code || reqCoupon;
+  }
+
   var shippingAddr = sanitizeInput(String(payload.shippingAddress || '').trim());
   var city = sanitizeInput(String(payload.city || payload.shippingCity || '').trim());
   if (!city && shippingAddr.indexOf(',') !== -1) {
@@ -20624,7 +21513,16 @@ function handleSubmitBookOrder(payload) {
   }
   var orderId = 'BKORD-' + Date.now();
   var nowIso = new Date().toISOString();
-  var initialStatus = expectedPrice === 0 ? 'APPROVED' : 'PENDING';
+  var initialStatus = netPrice === 0 ? 'APPROVED' : 'PENDING';
+  var computedValidUntil = '-';
+  if (fmt === 'virtual') {
+    if (targetBook.virtualValidityMode === 'DATE' && targetBook.virtualValidityDate) {
+      computedValidUntil = targetBook.virtualValidityDate;
+    } else if (targetBook.virtualValidityMode === 'DAYS' && Number(targetBook.virtualValidityDays || 0) > 0) {
+      var expDt = new Date(Date.now() + Number(targetBook.virtualValidityDays) * 86400000);
+      computedValidUntil = expDt.getFullYear() + '-' + String(expDt.getMonth() + 1).padStart(2, '0') + '-' + String(expDt.getDate()).padStart(2, '0');
+    }
+  }
   var rowObj = {
     'OrderID': orderId,
     'UserID': uid,
@@ -20634,24 +21532,48 @@ function handleSubmitBookOrder(payload) {
     'BookID': bid,
     'BookTitle': targetBook.title,
     'FormatChosen': fmt,
-    'AmountPaid': expectedPrice,
-    'PaymentRef': sanitizeInput(String(payload.paymentRef || (expectedPrice === 0 ? 'FREE_UNLOCK' : '')).trim()),
+    'AmountPaid': netPrice,
+    'PaymentRef': sanitizeInput(String(payload.paymentRef || (netPrice === 0 ? (appliedCouponCode !== '-' ? ('COUPON:' + appliedCouponCode) : 'FREE_UNLOCK') : '')).trim()),
     'ShippingAddress': fmt === 'physical' ? shippingAddr : '-',
     'City': fmt === 'physical' ? (city || '-') : '-',
     'Pincode': fmt === 'physical' ? pincode : '-',
     'Status': initialStatus,
     'AdminNote': '-',
     'CreatedAt': nowIso,
-    'UpdatedAt': nowIso
+    'UpdatedAt': nowIso,
+    'CouponCode': appliedCouponCode,
+    'DiscountAmount': discountAmount,
+    'ValidUntil': computedValidUntil
   };
   var orderSheet = getOrCreateSheet('BOOK_ORDERS');
   appendMappedSheetRow(orderSheet, 'BOOK_ORDERS', rowObj);
   invalidateSheetCache('BOOK_ORDERS');
+
+  if (appliedCouponCode !== '-') {
+    try {
+      var cRows = getSheetData('BOOK_COUPONS') || [];
+      var cSh = DbConnectionManager.getSheet('BOOK_COUPONS');
+      if (cSh) {
+        ensureSheetHeadersCached(cSh, 'BOOK_COUPONS');
+        for (var ci = 0; ci < cRows.length; ci++) {
+          if (String(cRows[ci].Code || '').trim().toUpperCase() === appliedCouponCode) {
+            var nextUsed = (parseInt(cRows[ci].UsedCount || 0, 10) || 0) + 1;
+            setRowNamedColumns(cSh, 'BOOK_COUPONS', ci + 2, { 'UsedCount': nextUsed, 'UpdatedAt': nowIso });
+            invalidateSheetCache('BOOK_COUPONS');
+            break;
+          }
+        }
+      }
+    } catch (_cuErr) {}
+  }
+
   return {
     success: true,
     orderId: orderId,
     status: initialStatus,
-    message: expectedPrice === 0
+    netAmount: netPrice,
+    discountAmount: discountAmount,
+    message: netPrice === 0
       ? 'Book unlocked immediately!'
       : 'Book order placed! Status will update once payment is verified.'
   };
@@ -20674,6 +21596,8 @@ function handleGetBookOrders(payload) {
     var fmtVal = String(r.FormatChosen || r.FormatType || 'virtual').toLowerCase();
     var amtVal = Number(r.AmountPaid || r.Amount || 0) || 0;
     var pinVal = String(r.Pincode || '');
+    var cCode = String(r.CouponCode || '').trim();
+    var validUntilVal = String(r.ValidUntil || '').trim();
     out.push({
       orderId: oid,
       userId: rowUid,
@@ -20688,6 +21612,8 @@ function handleGetBookOrders(payload) {
       formatType: fmtVal,
       amountPaid: amtVal,
       amount: amtVal,
+      couponCode: cCode === '-' ? '' : cCode,
+      discountAmount: Number(r.DiscountAmount || 0) || 0,
       paymentRef: String(r.PaymentRef || ''),
       shippingAddress: String(r.ShippingAddress || ''),
       city: String(r.City || ''),
@@ -20695,6 +21621,7 @@ function handleGetBookOrders(payload) {
       shippingPincode: pinVal,
       status: String(r.Status || 'PENDING').toUpperCase(),
       adminNote: String(r.AdminNote || ''),
+      validUntil: validUntilVal === '-' ? '' : validUntilVal,
       createdAt: String(r.CreatedAt || ''),
       updatedAt: String(r.UpdatedAt || '')
     });

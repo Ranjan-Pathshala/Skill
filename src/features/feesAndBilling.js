@@ -7,7 +7,7 @@
 import { portalState } from '../core/state.ts';
 import { onDomReady } from '../core/domReady.ts';
 import { escapeHtml, formatLocalDate } from '../utils/formatting.ts';
-import { filterEligibleCouponsForPlan, isCouponEligibleForBatch, normalizeCouponTargetBatches } from '../utils/feeMath.ts';
+import { filterEligibleCouponsForPlan, isCouponEligibleForBatch, normalizeCouponTargetBatches, normalizePlanIncludedBooks } from '../utils/feeMath.ts';
 import { SPECIAL_COURSE_MODULES, SPECIAL_COURSE_MODULE_KEYS, buildStudentTabsWithSpecialCourses, getBatchAdmissionStateFromMeta, isBatchEnrollmentClosedFromMeta, resolvePlanAllowedModules } from '../utils/permissions.ts';
 import { getInstituteBatchesList, getUserAssignedBatchesList, loadAdminData, safeNotify, userHasBatchAssigned } from './adminPanel.js';
 import { applyStudentPortalTabPermissions, closeAllDeviceNavMenu, navigateTo } from './authAndNavigation.js';
@@ -75,6 +75,111 @@ function renderSpecialCoursesBadgesHtml(rawMods) {
     </div>
     <div class="rp-plan-courses-inline-list">${chips}</div>
   </div>`;
+}
+
+function resolveAdminBookCatalogForFees() {
+  const pool = (portalState.adminData && Array.isArray(portalState.adminData.booksCatalog) && portalState.adminData.booksCatalog.length > 0)
+    ? portalState.adminData.booksCatalog
+    : (Array.isArray(portalState.booksCatalog) ? portalState.booksCatalog : []);
+  return pool.map((b) => {
+    const id = String(b.bookId || b.id || b.BookID || '').trim();
+    const title = String(b.title || b.Title || id || 'Untitled Book').trim();
+    const fmt = String(b.formatType || b.FormatType || 'both').toLowerCase().trim();
+    const stock = Math.max(0, Number(b.stockQty ?? b.StockQty ?? 0) || 0);
+    const vRaw = b.virtualAvailable !== undefined ? b.virtualAvailable : (b.VirtualAvailable !== undefined ? b.VirtualAvailable : true);
+    const vAvail = vRaw !== false && !['no', 'false', '0', 'unavailable'].includes(String(vRaw).toLowerCase().trim());
+    return { bookId: id, title, formatType: fmt, stockQty: stock, virtualAvailable: vAvail };
+  }).filter((b) => b.bookId);
+}
+
+function lookupPlanIncludedBooksFromCfg(cfg, feeType, batchName, mainOrPlanName) {
+  if (!cfg || typeof cfg !== 'object') return [];
+  const normType = String(feeType || 'batch').toLowerCase().includes('member') ? 'member' : 'batch';
+  const targetName = String(mainOrPlanName || '').trim().toLowerCase();
+  if (normType === 'member') {
+    const mp = (cfg.memberPlans || []).find((p) => {
+      const nm = String(p.name || '').trim().toLowerCase();
+      return nm && (nm === targetName || targetName.startsWith(nm + ' —') || targetName.startsWith(nm + ' -') || targetName.startsWith(nm + ' ('));
+    });
+    return mp ? normalizePlanIncludedBooks(mp.includedBooks) : [];
+  }
+  const plans = (cfg.batchPlans && cfg.batchPlans[batchName]) ? cfg.batchPlans[batchName] : [];
+  const bp = plans.find((p) => String(p.name || '').trim().toLowerCase() === targetName) || plans[0];
+  return bp ? normalizePlanIncludedBooks(bp.includedBooks) : [];
+}
+
+function renderIncludedBooksBadgesHtml(rawBooks) {
+  const list = normalizePlanIncludedBooks(rawBooks);
+  if (list.length === 0) return '';
+  const catalog = resolveAdminBookCatalogForFees();
+  const chips = list.map((item) => {
+    const cat = catalog.find((c) => c.bookId.toLowerCase() === item.bookId.toLowerCase());
+    const label = (cat && cat.title) ? cat.title : item.title;
+    const isBoth = item.formatType === 'both';
+    const isPhys = item.formatType === 'physical';
+    const icon = isBoth ? 'fa-book-open' : (isPhys ? 'fa-box' : 'fa-file-pdf');
+    const fmtText = isBoth ? 'Virtual eBook + Physical Copy' : (isPhys ? 'Physical Copy' : 'Virtual eBook');
+    const borderCol = isBoth ? 'rgba(79,70,229,0.35)' : (isPhys ? 'rgba(217,119,6,0.35)' : 'rgba(13,148,136,0.35)');
+    const bgCol = isBoth ? 'rgba(79,70,229,0.08)' : (isPhys ? 'rgba(245,158,11,0.08)' : 'rgba(13,148,136,0.08)');
+    const txtCol = isBoth ? '#4f46e5' : (isPhys ? '#b45309' : '#0f766e');
+    return `<span class="rp-plan-course-tag" style="border-color:${borderCol}; background:${bgCol}; color:${txtCol};"><i class="fa-solid ${icon}" style="font-size:10px;"></i> ${escapeHtml(label)} <strong>(${fmtText})</strong></span>`;
+  }).join('');
+  return `<div class="rp-plan-courses-block" style="margin-top:7px;">
+    <div style="font-size:11px; font-weight:800; color:var(--text-muted);">
+      <i class="fa-solid fa-book-open" style="color:#0d9488;"></i> Bundled Books Included (${list.length}):
+    </div>
+    <div class="rp-plan-courses-inline-list">${chips}</div>
+  </div>`;
+}
+
+function renderPlanIncludedBooksSelectorHtml(prefixCls, selectedBooks) {
+  const catalog = resolveAdminBookCatalogForFees();
+  const currentList = normalizePlanIncludedBooks(selectedBooks);
+  const selectedById = {};
+  currentList.forEach((b) => {
+    selectedById[b.bookId.toLowerCase()] = b;
+  });
+  const missingManual = currentList.filter((b) => !catalog.some((c) => c.bookId.toLowerCase() === b.bookId.toLowerCase()));
+  if (catalog.length === 0 && missingManual.length === 0) {
+    return `<div style="font-size:11.5px; color:var(--text-muted);">No books found in RP Book Store yet. Add books under <strong>Admin → RP Book Store</strong> to bundle them with plans.</div>`;
+  }
+  const combined = [
+    ...catalog,
+    ...missingManual.map((m) => ({ bookId: m.bookId, title: m.title, formatType: 'both', stockQty: 0, virtualAvailable: true }))
+  ];
+  return `
+    <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(240px, 1fr)); gap:8px;">
+      ${combined.map((bk) => {
+        const sel = selectedById[bk.bookId.toLowerCase()];
+        const isChecked = Boolean(sel);
+        const defaultFmt = sel
+          ? sel.formatType
+          : ((bk.formatType === 'physical') ? 'physical' : 'virtual');
+        const stockHint = (bk.formatType === 'physical' || bk.formatType === 'both')
+          ? `Stock: ${bk.stockQty}`
+          : 'eBook Only';
+        const virtHint = (bk.formatType === 'virtual' || bk.formatType === 'both')
+          ? (bk.virtualAvailable ? 'eBook Ready' : 'eBook Unavailable')
+          : 'No eBook';
+        return `
+          <div class="rp-plan-book-row ${isChecked ? 'is-checked' : ''}" style="display:flex; align-items:center; justify-content:space-between; gap:8px; padding:7px 9px; border-radius:8px; border:1px solid ${isChecked ? 'var(--primary)' : 'var(--border)'}; background:var(--surface);">
+            <label style="display:flex; align-items:flex-start; gap:7px; margin:0; cursor:pointer; flex:1; min-width:0;">
+              <input type="checkbox" class="adm-${prefixCls}-book-cb" value="${escapeHtml(bk.bookId)}" data-book-title="${escapeHtml(bk.title)}" ${isChecked ? 'checked' : ''} onchange="const row=this.closest('.rp-plan-book-row'); if(row){ row.classList.toggle('is-checked', this.checked); row.style.borderColor=this.checked?'var(--primary)':'var(--border)'; }" style="margin-top:3px;">
+              <span style="min-width:0;">
+                <span style="display:block; font-size:11.5px; font-weight:800; color:var(--secondary); line-height:1.25;">${escapeHtml(bk.title)}</span>
+                <span style="display:block; font-size:10px; color:var(--text-muted); margin-top:1px;">${escapeHtml(virtHint)} · ${escapeHtml(stockHint)}</span>
+              </span>
+            </label>
+            <select class="form-control adm-${prefixCls}-book-fmt" style="width:auto; min-width:118px; min-height:28px; padding:3px 6px; margin:0; font-size:11px;">
+              <option value="virtual" ${defaultFmt === 'virtual' ? 'selected' : ''}>Virtual eBook</option>
+              <option value="physical" ${defaultFmt === 'physical' ? 'selected' : ''}>Physical Copy</option>
+              <option value="both" ${defaultFmt === 'both' ? 'selected' : ''}>Virtual + Physical (Both)</option>
+            </select>
+          </div>
+        `;
+      }).join('')}
+    </div>
+  `;
 }
 
 const COMPARE_REATTEMPT_SECTIONS = [
@@ -392,6 +497,7 @@ export function getResolvedFeeConfig() {
           includedBatchesList: incBatchesArr,
           includeUpcoming: Boolean(p.includeUpcoming || scope === 'ALL_PAST_CURRENT_UPCOMING' || scope === 'CURRENT_AND_UPCOMING'),
           allowedModules: allowedModulesArr,
+          includedBooks: normalizePlanIncludedBooks(p.includedBooks),
           description: String(p.description || '').trim()
         };
       }).filter(p => p.name);
@@ -452,7 +558,8 @@ export function getResolvedFeeConfig() {
             allowInstallments: Boolean(p.allowInstallments),
             installmentCount: Math.max(2, Math.min(4, Number(p.installmentCount || 2) || 2)),
             firstInstallmentPercent: Math.max(20, Math.min(80, Number(p.firstInstallmentPercent ?? p.firstInstallmentPct ?? 50) || 50)),
-            allowedModules: bpMods
+            allowedModules: bpMods,
+            includedBooks: normalizePlanIncludedBooks(p.includedBooks)
           };
         });
       });
@@ -496,6 +603,7 @@ export function getResolvedFeeConfig() {
           const serverUsed = Math.max(0, parseInt(c.usedCount || 0, 10) || 0);
           const localUsed = Math.max(0, Number(localUsageMap[code] || 0) || 0);
           const ledgerUsed = Math.max(0, Number(ledgerUsageMap[code] || 0) || 0);
+          const parsedBatches = normalizeCouponTargetBatches(c.targetBatches || c.applicableBatches || c.batches || c.batchScope);
           return {
             code,
             discountType: String(c.discountType || 'FLAT').toUpperCase() === 'PERCENT' ? 'PERCENT' : 'FLAT',
@@ -503,7 +611,8 @@ export function getResolvedFeeConfig() {
             appliesTo: ['BATCH', 'MEMBER'].includes(String(c.appliesTo || 'ALL').toUpperCase())
               ? String(c.appliesTo).toUpperCase()
               : 'ALL',
-            targetBatches: normalizeCouponTargetBatches(c.targetBatches || c.batches || c.batchScope),
+            targetBatches: parsedBatches,
+            applicableBatches: parsedBatches,
             minAmount: Math.max(0, Number(c.minAmount || 0) || 0),
             maxUses: Math.max(0, parseInt(c.maxUses || 0, 10) || 0),
             usedCount: Math.max(serverUsed, localUsed, ledgerUsed),
@@ -1112,6 +1221,7 @@ window.selectBatchPlanChip = function (batchIdx, planIdx) {
     const noteEl = card.querySelector('.rp-batch-active-note');
     const instBadgeEl = card.querySelector('.rp-batch-inst-badge');
     const coursesWrapEl = card.querySelector('.rp-batch-courses-wrap');
+    const booksWrapEl = card.querySelector('.rp-batch-books-wrap');
     const payBtn = card.querySelector('.rp-batch-pay-cta');
     const isZeroFreePlan = amt <= 0;
     if (priceEl) priceEl.textContent = isZeroFreePlan ? '₹0 (Free)' : ('₹' + amt.toLocaleString('en-IN'));
@@ -1122,12 +1232,13 @@ window.selectBatchPlanChip = function (batchIdx, planIdx) {
     if (instBadgeEl) {
       instBadgeEl.style.display = allowInst && amt > 0 ? 'inline-flex' : 'none';
     }
-    if (coursesWrapEl) {
+    if (coursesWrapEl || booksWrapEl) {
       const cfg = getResolvedFeeConfig();
       const bPlans = (cfg.batchPlans && cfg.batchPlans[bName]) || [];
       const chosenPlan = bPlans[planIdx] || bPlans[0];
       if (chosenPlan) {
-        coursesWrapEl.innerHTML = renderSpecialCoursesBadgesHtml(chosenPlan.allowedModules);
+        if (coursesWrapEl) coursesWrapEl.innerHTML = renderSpecialCoursesBadgesHtml(chosenPlan.allowedModules);
+        if (booksWrapEl) booksWrapEl.innerHTML = renderIncludedBooksBadgesHtml(chosenPlan.includedBooks);
       }
     }
     if (payBtn) {
@@ -1237,11 +1348,16 @@ window.renderBuyPlansCatalog = async function (mountId = 'buy-plans-catalog-moun
       return;
     }
 
-    if (forceFetch && typeof apiCall === 'function') {
-      mount.innerHTML = '<div class="card" style="text-align:center; padding:26px;"><span class="mini-spin"></span> <span style="font-size:13px; font-weight:700; color:var(--primary); margin-left:6px;">Loading latest Batch &amp; Member Plans...</span></div>';
-      const [cfgRes, ledRes] = await Promise.all([
-        apiCall('getFeeConfig', {}, true),
-        apiCall('getFeeLedger', { userId: cu.userId }, true)
+    if ((forceFetch || !Array.isArray(portalState.booksCatalog) || portalState.booksCatalog.length === 0) && typeof apiCall === 'function') {
+      if (forceFetch) {
+        mount.innerHTML = '<div class="card" style="text-align:center; padding:26px;"><span class="mini-spin"></span> <span style="font-size:13px; font-weight:700; color:var(--primary); margin-left:6px;">Loading latest Batch &amp; Member Plans...</span></div>';
+      }
+      const [cfgRes, ledRes, booksRes] = await Promise.all([
+        forceFetch ? apiCall('getFeeConfig', {}, true) : Promise.resolve(null),
+        forceFetch ? apiCall('getFeeLedger', { userId: cu.userId }, true) : Promise.resolve(null),
+        (!Array.isArray(portalState.booksCatalog) || portalState.booksCatalog.length === 0)
+          ? apiCall('getBooks', { includeInactive: false }, true).catch(() => null)
+          : Promise.resolve(null)
       ]);
       portalState.globalData = portalState.globalData || {};
       if (cfgRes && cfgRes.success) {
@@ -1253,6 +1369,9 @@ window.renderBuyPlansCatalog = async function (mountId = 'buy-plans-catalog-moun
       }
       if (ledRes && ledRes.success && Array.isArray(ledRes.ledger || ledRes.rows)) {
         portalState.globalData.userFeeReceipts = mergeManualZeroInvoicesForUser(ledRes.ledger || ledRes.rows, cu);
+      }
+      if (booksRes && booksRes.success && Array.isArray(booksRes.books)) {
+        portalState.booksCatalog = booksRes.books;
       }
     }
 
@@ -1360,6 +1479,7 @@ window.renderBuyPlansCatalog = async function (mountId = 'buy-plans-catalog-moun
               <div><strong>Included Batches (${escapeHtml(batchInfo.scopeLabel)}):</strong></div>
               <div style="margin-top:2px; color:var(--secondary); font-weight:600;">${escapeHtml(batchInfo.displayText)}</div>
               ${renderSpecialCoursesBadgesHtml(mp.allowedModules)}
+              ${renderIncludedBooksBadgesHtml(mp.includedBooks)}
             </div>
             <div class="rp-member-inst-badge" style="display:${firstOpt.allowInstallments && firstOpt.amount > 0 ? 'inline-flex' : 'none'}; align-items:center; gap:5px; margin-top:7px; font-size:11px; font-weight:700; color:#0369a1;">
               <i class="fa-solid fa-layer-group"></i> 2-Part Split Installments Available
@@ -1444,6 +1564,7 @@ window.renderBuyPlansCatalog = async function (mountId = 'buy-plans-catalog-moun
             <div class="rp-plan-included-batches-box">
               <div><strong>Included Batch:</strong> <span style="color:var(--secondary); font-weight:700;">${escapeHtml(bName)}</span> + RP-Trail (Free)</div>
               <div class="rp-batch-courses-wrap">${renderSpecialCoursesBadgesHtml(batchAllowedMods)}</div>
+              <div class="rp-batch-books-wrap">${renderIncludedBooksBadgesHtml(firstPlan.includedBooks)}</div>
             </div>
             <div class="rp-batch-inst-badge" style="display:${firstPlan.allowInstallments && firstPlan.amount > 0 && !isEnrollmentClosed ? 'inline-flex' : 'none'}; align-items:center; gap:5px; margin-top:7px; font-size:11px; font-weight:700; color:#0284c7;">
               <i class="fa-solid fa-layer-group"></i> 2-Part Split Installments Available
@@ -1524,6 +1645,7 @@ window.renderBuyPlansCatalog = async function (mountId = 'buy-plans-catalog-moun
         batchesText: 'RP-Trail Free Tier Only',
         coursesSummaryText: 'Free / Public Pool Only',
         reattemptHtml: '<span style="color:#b45309; font-weight:700;"><i class="fa-solid fa-ban"></i> 1 Attempt Only</span>',
+        booksSummaryText: 'None Included',
         modulesSet: new Set(SPECIAL_COURSE_MODULE_KEYS),
         actionHtml: '<span style="font-size:11px; font-weight:700; color:#059669;"><i class="fa-solid fa-circle-check"></i> Active Free Tier</span>'
       },
@@ -1559,6 +1681,9 @@ window.renderBuyPlansCatalog = async function (mountId = 'buy-plans-catalog-moun
           admissionHtml: '<span style="color:#7c3aed; font-weight:700;"><i class="fa-solid fa-crown"></i> Open</span>',
           batchesText: batchInfo.displayText,
           coursesSummaryText: `${effMods.length} of ${SPECIAL_COURSE_MODULE_KEYS.length} Courses`,
+          booksSummaryText: (mp.includedBooks && mp.includedBooks.length > 0)
+            ? mp.includedBooks.map((bk) => `${bk.title} (${bk.formatType === 'physical' ? 'Physical' : 'Virtual'})`).join(', ')
+            : 'None Included',
           reattemptHtml: formatPlanReattemptCompareHtml(effModsSet, 'Covered Batches'),
           modulesSet: effModsSet,
           actionHtml
@@ -1566,7 +1691,7 @@ window.renderBuyPlansCatalog = async function (mountId = 'buy-plans-catalog-moun
       }),
       ...allBatchNames.map((bName) => {
         const plans = (cfg.batchPlans[bName] && cfg.batchPlans[bName].length > 0) ? cfg.batchPlans[bName] : [];
-        const firstPlan = plans[0] || { name: 'Standard Plan', cycle: 'Custom', amount: 0, validityDays: 90, allowInstallments: false, firstInstallmentPercent: 50, allowedModules: [] };
+        const firstPlan = plans[0] || { name: 'Standard Plan', cycle: 'Custom', amount: 0, validityDays: 90, allowInstallments: false, firstInstallmentPercent: 50, allowedModules: [], includedBooks: [] };
         const firstEffVal = resolveEffectiveBatchPlanValidity(bName, firstPlan);
         const unionMods = plans.length > 0
           ? Array.from(new Set(plans.flatMap((p) => resolveEffectivePlanModules(p.allowedModules))))
@@ -1603,6 +1728,7 @@ window.renderBuyPlansCatalog = async function (mountId = 'buy-plans-catalog-moun
         } else if (plans.length > 0) {
           actionHtml = `<button type="button" class="btn btn-primary btn-sm" style="padding:4px 10px; font-size:11px;" onclick="window.openStudentUpiFeeCheckout('batch', '${safeB}', ${Math.max(0, Number(firstPlan.amount || 0))}, '${safeB} — ${safeFirstPlan}', ${firstEffVal.days}, '${safeFirstPlan}', 'buy-plans-upi-checkout-panel', { allowInstallments: ${firstPlan.allowInstallments && firstPlan.amount > 0 ? 'true' : 'false'}, firstInstallmentPercent: ${firstPlan.firstInstallmentPercent || 50}, billingCycle: '${safeFirstCycle}' })">${firstPlan.amount > 0 ? (alreadyEnrolled ? 'Renew' : 'Buy Batch') : 'Request Free'}</button>`;
         }
+        const unionBooks = normalizePlanIncludedBooks(plans.length > 0 ? plans.flatMap((p) => p.includedBooks || []) : firstPlan.includedBooks);
         return {
           kind: 'batch',
           title: bName,
@@ -1615,6 +1741,9 @@ window.renderBuyPlansCatalog = async function (mountId = 'buy-plans-catalog-moun
           admissionHtml,
           batchesText: `${bName} + RP-Trail (Free)`,
           coursesSummaryText: `${unionMods.length} of ${SPECIAL_COURSE_MODULE_KEYS.length} Courses`,
+          booksSummaryText: unionBooks.length > 0
+            ? unionBooks.map((bk) => `${bk.title} (${bk.formatType === 'physical' ? 'Physical' : 'Virtual'})`).join(', ')
+            : 'None Included',
           reattemptHtml: formatPlanReattemptCompareHtml(unionModsSet, bName),
           modulesSet: unionModsSet,
           actionHtml
@@ -1670,6 +1799,10 @@ window.renderBuyPlansCatalog = async function (mountId = 'buy-plans-catalog-moun
               <tr>
                 <td>Included Batches</td>
                 ${compareCols.map((c) => `<td>${escapeHtml(c.batchesText)}</td>`).join('')}
+              </tr>
+              <tr>
+                <td>Bundled Books</td>
+                ${compareCols.map((c) => `<td style="font-size:11.5px; color:${c.booksSummaryText === 'None Included' ? 'var(--text-muted)' : '#0f766e'}; font-weight:${c.booksSummaryText === 'None Included' ? '500' : '700'};">${escapeHtml(c.booksSummaryText)}</td>`).join('')}
               </tr>
               <tr>
                 <td>Test Reattempts (Opened Sections Only)</td>
@@ -2573,6 +2706,11 @@ window.openStudentUpiFeeCheckout = function (feeType, batchName, amount, planLab
     const origAmt = Math.max(0, Number(options.totalPlanFee || amount || 0) || 0);
     const isBalanceMode = options.mode === 'balance' && Number(options.remainingBalance || 0) > 0;
 
+    const resolvedIncludedBooks = normalizePlanIncludedBooks(
+      options.includedBooks || lookupPlanIncludedBooksFromCfg(cfg, normFeeType, batchName, options.mainPlanName || planName)
+    );
+    const hasPhysicalBundledBook = !isBalanceMode && resolvedIncludedBooks.some((b) => b.formatType === 'physical' || b.formatType === 'both');
+
     _selectedStudentFeePlan = {
       feeType: normFeeType,
       batchName: normFeeType === 'member' ? 'ALL_BATCHES' : batchName,
@@ -2581,6 +2719,8 @@ window.openStudentUpiFeeCheckout = function (feeType, batchName, amount, planLab
       accessScope: options.accessScope || '',
       includedBatches: options.includedBatches || '',
       includeUpcoming: Boolean(options.includeUpcoming),
+      includedBooks: resolvedIncludedBooks,
+      hasPhysicalBundledBook,
       originalAmount: origAmt,
       amount: isBalanceMode ? Number(options.remainingBalance) : origAmt,
       planLabel: planLabel || planName || batchName,
@@ -2612,6 +2752,7 @@ window.openStudentUpiFeeCheckout = function (feeType, batchName, amount, planLab
     const upiNote = `${_selectedStudentFeePlan.planName} (${portalState.currentUser ? portalState.currentUser.userId : ''})`.slice(0, 50);
     const initialUpiLink = (!isInitiallyZero && cfg.upiId) ? buildUpiPaymentLink(cfg.upiId, cfg.payeeName, _selectedStudentFeePlan.amount, upiNote) : '';
     const initialQrSrc = (!isInitiallyZero && (cfg.upiId || cfg.qrImageUrl)) ? buildQrCodeImgSrc(cfg, initialUpiLink) : '';
+    const cuPrefill = portalState.currentUser || {};
 
     panel.style.display = 'block';
     panel.innerHTML = `
@@ -2622,6 +2763,7 @@ window.openStudentUpiFeeCheckout = function (feeType, batchName, amount, planLab
           </div>
           <h4 style="margin:3px 0 0 0; font-size:16px; color:var(--secondary);">${escapeHtml(_selectedStudentFeePlan.planLabel)} · <span id="checkout-header-payable-amt" class="mono-num">${isInitiallyZero ? '₹0 (Free)' : ('₹' + _selectedStudentFeePlan.amount.toLocaleString('en-IN'))}</span></h4>
           <div style="font-size:11.5px; color:var(--secondary); font-weight:700; margin-top:3px;">Included Batches: <span style="font-weight:600; color:var(--text-muted);">${escapeHtml(checkoutBatchInfo)}</span></div>
+          ${(!isBalanceMode && resolvedIncludedBooks.length > 0) ? renderIncludedBooksBadgesHtml(resolvedIncludedBooks) : ''}
           <div style="font-size:11.5px; color:var(--text-muted); margin-top:2px;">${escapeHtml(cfg.paymentInstructions)}</div>
         </div>
         <button type="button" class="btn btn-secondary btn-sm" onclick="document.getElementById('${targetPanelId}').style.display='none'"><i class="fa-solid fa-xmark"></i> Close</button>
@@ -2678,6 +2820,21 @@ window.openStudentUpiFeeCheckout = function (feeType, batchName, amount, planLab
           </div>
 
           <div id="student-fee-checkout-error" style="display:none; padding:9px 12px; border-radius:8px; background:rgba(239,68,68,0.1); border:1px solid rgba(239,68,68,0.35); color:#b91c1c; font-size:12px; font-weight:700;"></div>
+
+          ${hasPhysicalBundledBook ? `
+            <div id="checkout-shipping-fields-wrap" style="padding:10px 12px; border-radius:9px; border:1px solid rgba(217,119,6,0.35); background:rgba(245,158,11,0.06); display:flex; flex-direction:column; gap:8px;">
+              <div style="font-size:12px; font-weight:800; color:#b45309;"><i class="fa-solid fa-truck-fast"></i> Delivery Address for Bundled Physical Book(s)</div>
+              <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px;">
+                <input type="text" id="student-fee-ship-name" class="form-control" value="${escapeHtml(cuPrefill.name || '')}" placeholder="Receiver Name *" style="margin:0; min-height:34px; font-size:12px;">
+                <input type="tel" id="student-fee-ship-phone" class="form-control" value="${escapeHtml(cuPrefill.mobile || '')}" placeholder="Mobile Number *" style="margin:0; min-height:34px; font-size:12px;">
+              </div>
+              <textarea id="student-fee-ship-address" class="form-control" rows="2" placeholder="Full Street / House Address &amp; Landmark *" style="margin:0; font-size:12px;"></textarea>
+              <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px;">
+                <input type="text" id="student-fee-ship-city" class="form-control" placeholder="City / District *" style="margin:0; min-height:34px; font-size:12px;">
+                <input type="text" id="student-fee-ship-pincode" class="form-control mono-num" maxlength="8" placeholder="Pincode (6 digits) *" style="margin:0; min-height:34px; font-size:12px;">
+              </div>
+            </div>
+          ` : ''}
 
           <div id="checkout-payment-fields-wrap" style="display:${isInitiallyZero ? 'none' : 'flex'}; flex-direction:column; gap:11px;">
             <div class="form-group" style="margin:0;">
@@ -2762,6 +2919,23 @@ window.submitStudentFeeUtrPayment = async function () {
       }
     }
 
+    let shipName = '';
+    let shipPhone = '';
+    let shipAddress = '';
+    let shipCity = '';
+    let shipPincode = '';
+    if (_selectedStudentFeePlan.hasPhysicalBundledBook) {
+      shipName = String(document.getElementById('student-fee-ship-name')?.value || '').trim();
+      shipPhone = String(document.getElementById('student-fee-ship-phone')?.value || '').trim();
+      shipAddress = String(document.getElementById('student-fee-ship-address')?.value || '').trim();
+      shipCity = String(document.getElementById('student-fee-ship-city')?.value || '').trim();
+      shipPincode = String(document.getElementById('student-fee-ship-pincode')?.value || '').replace(/\D/g, '').slice(0, 10);
+      if (!shipName || !shipAddress || !shipCity || shipPincode.length < 5) {
+        showCheckoutErr('Please enter your complete delivery Name, Address, City, and Pincode for the included Physical Book.');
+        return;
+      }
+    }
+
     const btn = document.getElementById('student-fee-submit-btn');
     if (btn) { btn.disabled = true; btn.innerHTML = '<span class="mini-spin"></span> Submitting...'; }
     try {
@@ -2789,7 +2963,13 @@ window.submitStudentFeeUtrPayment = async function () {
         remarks: finalRemarks,
         isZeroFeeRequest: isZeroFeeRequest,
         autoApprove: false,
-        isSelfEnrollmentRequest: true
+        isSelfEnrollmentRequest: true,
+        includedBooks: _selectedStudentFeePlan.includedBooks || [],
+        shippingName: shipName,
+        shippingPhone: shipPhone,
+        shippingAddress: shipAddress,
+        city: shipCity,
+        pincode: shipPincode
       };
 
       // Re-validate coupon usage limit & batch scope immediately prior to submitting payment
@@ -2928,6 +3108,17 @@ export function readAdminFeeBuilderInputsIntoState() {
         ? ['none']
         : (checkedModules.length >= SPECIAL_COURSE_MODULE_KEYS.length ? [] : checkedModules);
 
+      const checkedMemberBooks = Array.from(row.querySelectorAll('.adm-mp-book-cb:checked')).map((cb) => {
+        const bookRow = cb.closest('.rp-plan-book-row');
+        const rawFmt = String(bookRow?.querySelector('.adm-mp-book-fmt')?.value || 'virtual').toLowerCase();
+        const fmt = rawFmt === 'both' ? 'both' : (rawFmt === 'physical' ? 'physical' : 'virtual');
+        return {
+          bookId: String(cb.value || '').trim(),
+          title: String(cb.getAttribute('data-book-title') || cb.value || '').trim(),
+          formatType: fmt
+        };
+      }).filter((b) => b.bookId);
+
       _adminFeeBuilderState.memberPlans[idx] = {
         ..._adminFeeBuilderState.memberPlans[idx],
         name: String(row.querySelector('.adm-mp-name')?.value || '').trim(),
@@ -2939,12 +3130,14 @@ export function readAdminFeeBuilderInputsIntoState() {
         includedBatchesList: mergedBatches,
         includeUpcoming: Boolean(row.querySelector('.adm-mp-upcoming')?.checked),
         allowedModules: normalizedModules,
+        includedBooks: checkedMemberBooks,
         description: String(row.querySelector('.adm-mp-desc')?.value || '').trim()
       };
     });
 
-    // Capture Batch-level Included Special Courses checkboxes from active Batch Editor Card
+    // Capture Batch-level Included Special Courses & Bundled Books from active Batch Editor Card
     const batchModulesByName = {};
+    const batchBooksByName = {};
     document.querySelectorAll('#adm-batch-plans-builder [data-batch-card-idx]').forEach((cardEl) => {
       const bIdx = Number(cardEl.getAttribute('data-batch-card-idx'));
       const bName = _adminRenderedBatchKeys[bIdx] || cardEl.getAttribute('data-batch-card-name') || '';
@@ -2958,9 +3151,22 @@ export function readAdminFeeBuilderInputsIntoState() {
           ? ['none']
           : (checkedMods.length >= SPECIAL_COURSE_MODULE_KEYS.length ? [] : checkedMods);
       }
+      const bookCbs = cardEl.querySelectorAll('.adm-bp-book-cb');
+      if (bookCbs.length > 0) {
+        batchBooksByName[bName] = Array.from(cardEl.querySelectorAll('.adm-bp-book-cb:checked')).map((cb) => {
+          const bookRow = cb.closest('.rp-plan-book-row');
+          const rawFmt = String(bookRow?.querySelector('.adm-bp-book-fmt')?.value || 'virtual').toLowerCase();
+          const fmt = rawFmt === 'both' ? 'both' : (rawFmt === 'physical' ? 'physical' : 'virtual');
+          return {
+            bookId: String(cb.value || '').trim(),
+            title: String(cb.getAttribute('data-book-title') || cb.value || '').trim(),
+            formatType: fmt
+          };
+        }).filter((b) => b.bookId);
+      }
     });
 
-    // Capture Batch Plan edits from DOM (including cycle, Installments & Special Courses)
+    // Capture Batch Plan edits from DOM (including cycle, Installments, Special Courses & Bundled Books)
     document.querySelectorAll('#adm-batch-plans-builder [data-bp-batch-idx]').forEach((row) => {
       const bIdx = Number(row.getAttribute('data-bp-batch-idx'));
       const bName = _adminRenderedBatchKeys[bIdx] || row.getAttribute('data-bp-batch') || '';
@@ -2977,6 +3183,9 @@ export function readAdminFeeBuilderInputsIntoState() {
       const resolvedBpMods = batchModulesByName[bName] !== undefined
         ? batchModulesByName[bName]
         : (Array.isArray(_adminFeeBuilderState.batchPlans[bName][idx].allowedModules) ? _adminFeeBuilderState.batchPlans[bName][idx].allowedModules : []);
+      const resolvedBpBooks = batchBooksByName[bName] !== undefined
+        ? batchBooksByName[bName]
+        : normalizePlanIncludedBooks(_adminFeeBuilderState.batchPlans[bName][idx].includedBooks);
       _adminFeeBuilderState.batchPlans[bName][idx] = {
         ..._adminFeeBuilderState.batchPlans[bName][idx],
         cycle: finalCycle,
@@ -2987,16 +3196,26 @@ export function readAdminFeeBuilderInputsIntoState() {
         allowInstallments: Boolean(row.querySelector('.adm-bp-inst')?.checked),
         installmentCount: 2,
         firstInstallmentPercent: Math.max(20, Math.min(80, Number(row.querySelector('.adm-bp-inst-pct')?.value || 50) || 50)),
-        allowedModules: resolvedBpMods
+        allowedModules: resolvedBpMods,
+        includedBooks: resolvedBpBooks
       };
     });
-    // Also persist batch-level special courses even if a batch currently has 0 cycles added yet
+    // Also persist batch-level special courses & bundled books even if a batch currently has 0 cycles added yet
     Object.keys(batchModulesByName).forEach((bName) => {
       _adminFeeBuilderState.batchAllowedModules = _adminFeeBuilderState.batchAllowedModules || {};
       _adminFeeBuilderState.batchAllowedModules[bName] = batchModulesByName[bName];
       if (Array.isArray(_adminFeeBuilderState.batchPlans[bName])) {
         _adminFeeBuilderState.batchPlans[bName].forEach((tier) => {
           tier.allowedModules = batchModulesByName[bName];
+        });
+      }
+    });
+    Object.keys(batchBooksByName).forEach((bName) => {
+      _adminFeeBuilderState.batchIncludedBooks = _adminFeeBuilderState.batchIncludedBooks || {};
+      _adminFeeBuilderState.batchIncludedBooks[bName] = batchBooksByName[bName];
+      if (Array.isArray(_adminFeeBuilderState.batchPlans[bName])) {
+        _adminFeeBuilderState.batchPlans[bName].forEach((tier) => {
+          tier.includedBooks = batchBooksByName[bName];
         });
       }
     });
@@ -3016,6 +3235,7 @@ export function readAdminFeeBuilderInputsIntoState() {
         value: Math.max(0, Number(row.querySelector('.adm-cp-val')?.value || 0) || 0),
         appliesTo: checkedBatches.length > 0 ? 'BATCH' : appliesVal,
         targetBatches: checkedBatches,
+        applicableBatches: checkedBatches,
         minAmount: Math.max(0, Number(row.querySelector('.adm-cp-min')?.value || 0) || 0),
         maxUses: Math.max(0, parseInt(row.querySelector('.adm-cp-max')?.value || 0, 10) || 0),
         validUntil: String(row.querySelector('.adm-cp-exp')?.value || '').trim().slice(0, 10),
@@ -3203,6 +3423,11 @@ window.addAdminBatchPlanRow = function (batchName) {
       : ((_adminFeeBuilderState.batchPlans[batchName][0] && Array.isArray(_adminFeeBuilderState.batchPlans[batchName][0].allowedModules))
           ? _adminFeeBuilderState.batchPlans[batchName][0].allowedModules
           : []);
+    const inheritedBooks = (_adminFeeBuilderState.batchIncludedBooks && Array.isArray(_adminFeeBuilderState.batchIncludedBooks[batchName]))
+      ? _adminFeeBuilderState.batchIncludedBooks[batchName]
+      : ((_adminFeeBuilderState.batchPlans[batchName][0] && Array.isArray(_adminFeeBuilderState.batchPlans[batchName][0].includedBooks))
+          ? _adminFeeBuilderState.batchPlans[batchName][0].includedBooks
+          : []);
     _adminFeeBuilderState.batchPlans[batchName].push({
       id: 'BP-' + Date.now(),
       cycle: 'Custom',
@@ -3213,7 +3438,8 @@ window.addAdminBatchPlanRow = function (batchName) {
       allowInstallments: false,
       installmentCount: 2,
       firstInstallmentPercent: 50,
-      allowedModules: inheritedMods.slice()
+      allowedModules: inheritedMods.slice(),
+      includedBooks: inheritedBooks.map((b) => ({ ...b }))
     });
     _adminEditingFocusKey = `batch:${batchName}`;
     renderAdminFeeBuildersOnly();
@@ -3235,12 +3461,17 @@ window.addAdminBatchStandardTierPresets = function (batchName) {
       : ((_adminFeeBuilderState.batchPlans[batchName][0] && Array.isArray(_adminFeeBuilderState.batchPlans[batchName][0].allowedModules))
           ? _adminFeeBuilderState.batchPlans[batchName][0].allowedModules
           : []);
+    const inheritedBooks = (_adminFeeBuilderState.batchIncludedBooks && Array.isArray(_adminFeeBuilderState.batchIncludedBooks[batchName]))
+      ? _adminFeeBuilderState.batchIncludedBooks[batchName]
+      : ((_adminFeeBuilderState.batchPlans[batchName][0] && Array.isArray(_adminFeeBuilderState.batchPlans[batchName][0].includedBooks))
+          ? _adminFeeBuilderState.batchPlans[batchName][0].includedBooks
+          : []);
     const existingCycles = new Set(_adminFeeBuilderState.batchPlans[batchName].map(p => String(p.cycle || p.name || '').toLowerCase()));
     const ts = Date.now();
     const presets = [
-      { id: 'BP-' + ts + '-M', cycle: 'Monthly', name: 'Monthly Plan', amount: 0, validityDays: 30, note: '30-day rolling batch access', allowInstallments: false, installmentCount: 2, firstInstallmentPercent: 50, allowedModules: inheritedMods.slice() },
-      { id: 'BP-' + ts + '-Q', cycle: 'Quarterly', name: 'Quarterly Plan', amount: 0, validityDays: 90, note: '3-month batch access with priority review', allowInstallments: true, installmentCount: 2, firstInstallmentPercent: 50, allowedModules: inheritedMods.slice() },
-      { id: 'BP-' + ts + '-A', cycle: 'Annual', name: 'Annual Plan', amount: 0, validityDays: 365, note: 'Full-year batch access (best value)', allowInstallments: true, installmentCount: 2, firstInstallmentPercent: 50, allowedModules: inheritedMods.slice() }
+      { id: 'BP-' + ts + '-M', cycle: 'Monthly', name: 'Monthly Plan', amount: 0, validityDays: 30, note: '30-day rolling batch access', allowInstallments: false, installmentCount: 2, firstInstallmentPercent: 50, allowedModules: inheritedMods.slice(), includedBooks: inheritedBooks.map((b) => ({ ...b })) },
+      { id: 'BP-' + ts + '-Q', cycle: 'Quarterly', name: 'Quarterly Plan', amount: 0, validityDays: 90, note: '3-month batch access with priority review', allowInstallments: true, installmentCount: 2, firstInstallmentPercent: 50, allowedModules: inheritedMods.slice(), includedBooks: inheritedBooks.map((b) => ({ ...b })) },
+      { id: 'BP-' + ts + '-A', cycle: 'Annual', name: 'Annual Plan', amount: 0, validityDays: 365, note: 'Full-year batch access (best value)', allowInstallments: true, installmentCount: 2, firstInstallmentPercent: 50, allowedModules: inheritedMods.slice(), includedBooks: inheritedBooks.map((b) => ({ ...b })) }
     ];
     let added = 0;
     presets.forEach((p) => {
@@ -3337,8 +3568,8 @@ window.removeAdminCouponRow = function (idx) {
   };
 
 window.focusEditAdminCoupon = function (idx) {
-    if (typeof window.switchAdminInnerSubtab === 'function') {
-      window.switchAdminInnerSubtab('enterprise', 'branches');
+    if (typeof window.switchAdminFeeSectionTab === 'function') {
+      window.switchAdminFeeSectionTab('upi', true);
     }
     readAdminFeeBuilderInputsIntoState();
     try {
@@ -3394,8 +3625,8 @@ window.filterAdminPublishedPlansDir = function (category) {
   };
 
 window.focusEditAdminFeePlan = function (type, keyOrIdx) {
-    if (typeof window.switchAdminInnerSubtab === 'function') {
-      window.switchAdminInnerSubtab('enterprise', 'branches');
+    if (typeof window.switchAdminFeeSectionTab === 'function') {
+      window.switchAdminFeeSectionTab('plans', true);
     }
     readAdminFeeBuilderInputsIntoState();
     try {
@@ -3466,6 +3697,9 @@ export function renderAdminPublishedPlansDirectory() {
           installments: Boolean(o.allowInstallments && o.amount > 0)
         })),
         includedBatchesText: batchInfo.displayText,
+        includedBooksText: (mp.includedBooks && mp.includedBooks.length > 0)
+          ? mp.includedBooks.map((b) => `${b.title} (${b.formatType === 'both' ? 'Virtual + Physical' : (b.formatType === 'physical' ? 'Physical' : 'Virtual')})`).join(', ')
+          : '',
         scopeLabel: `${batchInfo.scopeLabel} · ${formatSpecialCoursesSummaryText(mp.allowedModules)}`
       });
     });
@@ -3474,6 +3708,7 @@ export function renderAdminPublishedPlansDirectory() {
       const plans = _adminFeeBuilderState.batchPlans[bName];
       if (!Array.isArray(plans) || plans.length === 0) return;
       const bpMods = Array.isArray(plans[0]?.allowedModules) ? plans[0].allowedModules : [];
+      const bpBooks = normalizePlanIncludedBooks(plans[0]?.includedBooks);
       const admState = getBatchAdmissionStateClient(bName);
       const isClosed = admState.isClosed;
       const closeStatusTxt = isClosed
@@ -3495,6 +3730,9 @@ export function renderAdminPublishedPlansDirectory() {
           };
         }),
         includedBatchesText: `${bName} (+ RP-Trail Permanent Free)`,
+        includedBooksText: bpBooks.length > 0
+          ? bpBooks.map((b) => `${b.title} (${b.formatType === 'both' ? 'Virtual + Physical' : (b.formatType === 'physical' ? 'Physical' : 'Virtual')})`).join(', ')
+          : '',
         scopeLabel: `${closeStatusTxt ? `${closeStatusTxt} · ` : ''}${formatSpecialCoursesSummaryText(bpMods)}`
       });
     });
@@ -3560,6 +3798,7 @@ export function renderAdminPublishedPlansDirectory() {
                     <td style="max-width:280px;">
                       <div style="font-size:11px; font-weight:700; color:var(--text-muted);">${escapeHtml(r.scopeLabel)}</div>
                       <div style="font-size:12px; font-weight:700; color:var(--secondary); margin-top:2px; line-height:1.4;">${escapeHtml(r.includedBatchesText)}</div>
+                      ${r.includedBooksText ? `<div style="font-size:11px; font-weight:700; color:#0f766e; margin-top:3px;"><i class="fa-solid fa-book-open"></i> Books: ${escapeHtml(r.includedBooksText)}</div>` : ''}
                     </td>
                     <td style="text-align:right; white-space:nowrap;">
                       <div style="display:inline-flex; gap:6px;">
@@ -3714,6 +3953,14 @@ export function renderAdminFeeBuildersOnly() {
               </div>
             </div>
 
+            <!-- Interactive Included Books Selector (Virtual eBook or Physical Copy) -->
+            <div style="margin-top:10px; padding:10px 12px; border-radius:8px; border:1px solid var(--border); background:var(--background);">
+              <div style="font-size:11.5px; font-weight:800; color:var(--secondary); margin-bottom:6px;">
+                <i class="fa-solid fa-book-open" style="color:#0d9488;"></i> Bundled Books with This Member Plan (Optional — Virtual eBook or Physical Copy)
+              </div>
+              ${renderPlanIncludedBooksSelectorHtml('mp', mp.includedBooks)}
+            </div>
+
             <!-- Attached Monthly / Quarterly / Annual Billing Cycles -->
             <div class="rp-billing-cycles-wrap">
               <div style="font-size:11.5px; font-weight:800; color:var(--secondary); margin-bottom:6px;">
@@ -3824,6 +4071,14 @@ export function renderAdminFeeBuildersOnly() {
               <div style="font-size:10.5px; color:var(--text-muted); margin-top:5px;">
                 If a student enrolls in 2+ Special Course batches, their unlocked courses automatically combine (union) so they access all purchased courses.
               </div>
+            </div>
+
+            <!-- Interactive Bundled Books Selector for Batch Plan (Virtual eBook or Physical Copy) -->
+            <div style="margin-bottom:10px; padding:10px 12px; border-radius:8px; border:1px solid var(--border); background:var(--background);">
+              <div style="font-size:11.5px; font-weight:800; color:var(--secondary); margin-bottom:6px;">
+                <i class="fa-solid fa-book-open" style="color:#0d9488;"></i> Bundled Books for this Batch (Optional — Virtual eBook or Physical Copy)
+              </div>
+              ${renderPlanIncludedBooksSelectorHtml('bp', (_adminFeeBuilderState.batchIncludedBooks && _adminFeeBuilderState.batchIncludedBooks[bName]) || plans[0]?.includedBooks)}
             </div>
 
             ${plans.length > 0 ? `
@@ -4002,7 +4257,7 @@ export function renderAdminFeeBuildersOnly() {
                     const checked = selectedBatchesSet.has(bName.toLowerCase());
                     return `
                       <label class="rp-batch-check-item ${checked ? 'is-checked' : ''}">
-                        <input type="checkbox" class="adm-cp-batch-cb" value="${escapeHtml(bName)}" ${checked ? 'checked' : ''} onchange="this.closest('label').classList.toggle('is-checked', this.checked)">
+                        <input type="checkbox" class="adm-cp-batch-cb" value="${escapeHtml(bName)}" ${checked ? 'checked' : ''} onchange="this.closest('label').classList.toggle('is-checked', this.checked); const box=this.closest('[data-cp-idx]'); if(box){ const sel=box.querySelector('.adm-cp-applies'); const cnt=box.querySelectorAll('.adm-cp-batch-cb:checked').length; if(sel && cnt>0){ sel.value='BATCH'; } }">
                         <span>${escapeHtml(bName)}</span>
                       </label>
                     `;
@@ -4156,9 +4411,12 @@ window.renderAdminFeesManager = async function (forceFetch = false) {
         mount.innerHTML = `<div class="card" style="padding: 20px; text-align: center; color: var(--text-muted); font-size: 13px; font-weight: 700;"><i class="fa-solid fa-spinner fa-spin" style="color: var(--primary); margin-right: 6px;"></i> Loading Batch &amp; Member Fee Settings &amp; Ledger...</div>`;
       }
       try {
-        const [cfgRes, ledRes] = await Promise.all([
+        const [cfgRes, ledRes, booksRes] = await Promise.all([
           apiCall('getFeeConfig', {}, true),
-          apiCall('getFeeLedger', {}, true)
+          apiCall('getFeeLedger', {}, true),
+          (!portalState.adminData?.booksCatalog && (!Array.isArray(portalState.booksCatalog) || portalState.booksCatalog.length === 0))
+            ? apiCall('getBooks', { includeInactive: true }, true).catch(() => null)
+            : Promise.resolve(null)
         ]);
         portalState.adminData = portalState.adminData || {};
         portalState.globalData = portalState.globalData || {};
@@ -4180,6 +4438,10 @@ window.renderAdminFeesManager = async function (forceFetch = false) {
           portalState.adminData.feeLedger = mergeAllManualZeroInvoices(ledRes.ledger || ledRes.rows);
         } else if (!Array.isArray(portalState.adminData.feeLedger)) {
           portalState.adminData.feeLedger = mergeAllManualZeroInvoices([]);
+        }
+        if (booksRes && booksRes.success && Array.isArray(booksRes.books)) {
+          portalState.adminData.booksCatalog = booksRes.books;
+          portalState.booksCatalog = booksRes.books;
         }
       } catch (_feeErr) {
         portalState.adminData = portalState.adminData || {};
@@ -4223,6 +4485,17 @@ window.renderAdminFeesManager = async function (forceFetch = false) {
           const effAmt = getEffectiveFeeAmountPaid(r);
           const remBal = getEffectiveFeeRemainingBalance(r);
           const cleanRem = cleanFeeRemarksForDisplay(r.Remarks);
+          const pendingIncludedBooks = normalizePlanIncludedBooks(r.IncludedBooks || r.includedBooks);
+          const pendingBooksHtml = pendingIncludedBooks.length > 0
+            ? `<div style="margin-top:4px; display:flex; flex-wrap:wrap; gap:4px;">${renderIncludedBooksBadgesHtml(pendingIncludedBooks, cfg)}</div>`
+            : '';
+          const shipAddr = String(r.ShippingAddress || r.shippingAddress || '').trim();
+          const shipCity = String(r.City || r.city || '').trim();
+          const shipPin = String(r.Pincode || r.pincode || '').trim();
+          const hasShipInfo = (shipAddr && shipAddr !== '-') || (shipPin && shipPin !== '-');
+          const shipLineHtml = hasShipInfo
+            ? `<div style="font-size:10.5px; color:#b45309; margin-top:2px;"><i class="fa-solid fa-truck-fast"></i> ${escapeHtml([shipAddr !== '-' ? shipAddr : '', shipCity !== '-' ? shipCity : '', shipPin !== '-' ? shipPin : ''].filter(Boolean).join(', '))}</div>`
+            : '';
           const rejectReasonId = `adm-reject-reason-${pIdx}`;
 
           return `
@@ -4235,6 +4508,7 @@ window.renderAdminFeesManager = async function (forceFetch = false) {
                 <div style="font-size:10.5px; color:var(--text-muted); margin-top:2px;">
                   ${escapeHtml(instLabel)}${couponCode && couponCode !== '-' ? ` · <span style="color:#047857; font-weight:700;">Coupon ${escapeHtml(couponCode)}</span>` : ''}
                 </div>
+                ${pendingBooksHtml}
               </td>
               <td class="mono-num">
                 <div style="font-weight:800;">₹${effAmt.toLocaleString('en-IN')}</div>
@@ -4242,7 +4516,7 @@ window.renderAdminFeesManager = async function (forceFetch = false) {
                   ? `<div style="font-size:10.5px; color:#b45309; font-weight:700;">Bal ₹${remBal.toLocaleString('en-IN')}</div>`
                   : (effAmt === 0 ? `<div style="font-size:10.5px; color:#047857; font-weight:700;">₹0 Paid (Free / Coupon)</div>` : '')}
               </td>
-              <td class="mono-num"><strong>${escapeHtml(r.UTR || '-')}</strong><div style="font-size:11px; color:var(--text-muted);">${escapeHtml(cleanRem)}</div></td>
+              <td class="mono-num"><strong>${escapeHtml(r.UTR || '-')}</strong><div style="font-size:11px; color:var(--text-muted);">${escapeHtml(cleanRem)}</div>${shipLineHtml}</td>
               <td class="mono-num" style="font-size:11.5px;">${escapeHtml(formatReadableFeeDate(r.Timestamp || r.PaymentDate || '-'))}</td>
               <td>
                 <div style="display:flex; flex-direction:column; gap:5px;">
@@ -4509,6 +4783,7 @@ window.saveAdminFeeConfiguration = async function () {
         includedBatchesList: incList,
         includeUpcoming: Boolean(p.includeUpcoming || p.accessScope === 'ALL_PAST_CURRENT_UPCOMING' || p.accessScope === 'CURRENT_AND_UPCOMING'),
         allowedModules: Array.isArray(p.allowedModules) ? p.allowedModules : [],
+        includedBooks: normalizePlanIncludedBooks(p.includedBooks),
         allowInstallments: Boolean(primary.allowInstallments),
         firstInstallmentPercent: Math.max(20, Math.min(80, Number(primary.firstInstallmentPercent ?? primary.firstInstallmentPct ?? 50) || 50)),
         billingOptions
@@ -4524,6 +4799,9 @@ window.saveAdminFeeConfiguration = async function () {
       const fallbackBatchMods = (_adminFeeBuilderState && _adminFeeBuilderState.batchAllowedModules && Array.isArray(_adminFeeBuilderState.batchAllowedModules[bName]))
         ? _adminFeeBuilderState.batchAllowedModules[bName]
         : (Array.isArray(tiers[0]?.allowedModules) ? tiers[0].allowedModules : []);
+      const fallbackBatchBooks = (_adminFeeBuilderState && _adminFeeBuilderState.batchIncludedBooks && Array.isArray(_adminFeeBuilderState.batchIncludedBooks[bName]))
+        ? _adminFeeBuilderState.batchIncludedBooks[bName]
+        : normalizePlanIncludedBooks(tiers[0]?.includedBooks);
       const cleanedTiers = tiers
         .filter((t) => t && (String(t.name || '').trim() || Number(t.amount) >= 0))
         .map((t, tIdx) => {
@@ -4531,6 +4809,7 @@ window.saveAdminFeeConfiguration = async function () {
           const vDays = effSave.days;
           const cycle = effSave.cycle;
           const tierMods = Array.isArray(t.allowedModules) ? t.allowedModules : fallbackBatchMods;
+          const tierBooks = (Array.isArray(t.includedBooks) && t.includedBooks.length > 0) ? t.includedBooks : fallbackBatchBooks;
           return {
             id: String(t.id || `bp_${cleanBatch.toLowerCase().replace(/[^a-z0-9]/g, '_')}_${tIdx + 1}`),
             name: String(t.name || (cycle === 'Till Batch Validity' ? 'Till Batch Validity' : `${cycle} Plan`)).trim(),
@@ -4540,6 +4819,7 @@ window.saveAdminFeeConfiguration = async function () {
             allowInstallments: Boolean(t.allowInstallments),
             firstInstallmentPercent: Math.max(20, Math.min(80, Number(t.firstInstallmentPercent ?? t.firstInstallmentPct ?? 50) || 50)),
             allowedModules: Array.isArray(tierMods) ? tierMods : [],
+            includedBooks: normalizePlanIncludedBooks(tierBooks),
             note: String(t.note || '').trim()
           };
         });
@@ -4547,7 +4827,14 @@ window.saveAdminFeeConfiguration = async function () {
     });
 
     const coupons = (_adminFeeBuilderState && Array.isArray(_adminFeeBuilderState.coupons))
-      ? _adminFeeBuilderState.coupons.filter((c) => String(c.code || '').trim())
+      ? _adminFeeBuilderState.coupons.filter((c) => String(c.code || '').trim()).map((c) => {
+          const tBatches = normalizeCouponTargetBatches(c.targetBatches || c.applicableBatches);
+          return {
+            ...c,
+            targetBatches: tBatches,
+            applicableBatches: tBatches
+          };
+        })
       : [];
     const legacyBatchFees = {};
     Object.keys(batchPlans).forEach((b) => {

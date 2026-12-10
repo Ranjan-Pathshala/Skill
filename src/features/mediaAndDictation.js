@@ -9,7 +9,7 @@ import { portalHooks } from '../core/hooks.ts';
 import { apiCall, getEvaluationRulesForTab, loadSelectedEvaluationRulesIntoForm, logPortalAction, normalizeMaterialRecord, populateSavedRulesQuickDropdown, renderGlobalWatermark, showToast } from './apiAndCore.js';
 import { isActionBlockedByUnverifiedEmail, navigateTo, sortMaterialsLatestFirst } from './authAndNavigation.js';
 import { buildCompleteRuleDetailsGridHtml, getAllAvailableCbtTests, startCbtMockTest } from './cbtArena.js';
-import { PAD_ANNOTATIONS_KEY, getInstituteBatchesList, getUserAssignedBatch, getUserMonitorBatchesList, populateAllBatchSelectDropdowns, probeYouTubeVideoDuration, safeNotify } from './adminPanel.js';
+import { PAD_ANNOTATIONS_KEY, getEffectiveAdminRawPermissionsString, getInstituteBatchesList, getUserAssignedBatch, getUserMonitorBatchesList, populateAllBatchSelectDropdowns, probeYouTubeVideoDuration, safeNotify } from './adminPanel.js';
 import { escapeHtml, formatLiveTestCountdown, getLocalDateString, normalizeMediaClipTimeValue } from '../utils/formatting.ts';
 import { checkMaterialAccessPermissions, getUniversalUrl, handleTypingInputProgress, isElementVisibleInDom, preparePassageForInitialWordsRule, renderMaterialsList, renderPitmanList, renderWords, startPitmanTest, startTestTimer, startTypingExam, toggleMobileExamFocusMode, updateLiveTypingStatusBar, updateTestSubmitMinTimeLockUI } from './typingAndEvaluation.js';
 import { loadLearningLesson, purgeFakeInjectedRules, renderLearningKeyboard, renderVideoCourseList, updateLearningDisplayAndKeyHighlight, updateLearningStudioCompleteRules } from './videoAndTutor.js';
@@ -18,7 +18,7 @@ import { getActiveDictationAudioElement } from './weakVaultAndPlanner.js';
 import { extractHardWordsFromPassage, extractNonDirectoryWordsFromPassage } from '../utils/pitman.ts';
 import { buildProtectedMediaProxyUrl, extractGoogleDriveFileId, isGoogleDriveOrDocsUrl } from '../utils/mediaProxy.ts';
 import { computeNormalizedWordRangeTimeline, mapUnifiedOffsetToTrackTarget, normalizeTrackSegments } from '../utils/audioRangeTimeline.ts';
-import { parseBooleanFlag, resolveAttachedPdfDownloadPermission } from '../utils/permissions.ts';
+import { canAdminViewMaterialScope, parseBooleanFlag, resolveAttachedPdfDownloadPermission } from '../utils/permissions.ts';
 import { ensurePdfJs, ensurePdfLib } from '../utils/lazyScripts.ts';
 
 const enterImmersiveFullscreenLock = (...args) => (typeof window.enterImmersiveFullscreenLock === 'function' ? window.enterImmersiveFullscreenLock(...args) : undefined);
@@ -652,9 +652,11 @@ export function addCombinedLiveTestPartRow(prefill = {}) {
       if (catSel) catSel.addEventListener('change', () => {
         row._stageOverrides = null;
         populateCombinedPartRowOptions(row);
+        if (typeof window.updateLiveTestUploadFieldsByType === 'function') window.updateLiveTestUploadFieldsByType();
       });
       if (matSel) matSel.addEventListener('change', () => {
         row._stageOverrides = null;
+        if (typeof window.updateLiveTestUploadFieldsByType === 'function') window.updateLiveTestUploadFieldsByType();
         updateCombinedLiveTestSummary();
       });
       if (ruleSel) ruleSel.addEventListener('change', () => updateCombinedLiveTestSummary());
@@ -718,7 +720,6 @@ export function populateLiveTestMaterialOptions(skipAutoCopy = false) {
         if (singleMatGroup) singleMatGroup.style.display = 'none';
         if (singleRuleGroup) singleRuleGroup.style.display = 'none';
         if (singleRulePreview) singleRulePreview.style.display = 'flex';
-        if (singleOverridesPanel) singleOverridesPanel.style.display = 'flex';
         matSel.required = false;
         if (ruleSel) ruleSel.required = false;
         if (combinedBuilder) combinedBuilder.style.display = 'block';
@@ -747,7 +748,6 @@ export function populateLiveTestMaterialOptions(skipAutoCopy = false) {
         if (singleMatGroup) singleMatGroup.style.display = '';
         if (singleRuleGroup) singleRuleGroup.style.display = '';
         if (singleRulePreview) singleRulePreview.style.display = 'flex';
-        if (singleOverridesPanel) singleOverridesPanel.style.display = 'flex';
         matSel.required = true;
         if (ruleSel) ruleSel.required = true;
         if (combinedBuilder) combinedBuilder.style.display = 'none';
@@ -912,14 +912,35 @@ window.updateLiveTestUploadFieldsByType = function() {
       const combinedBar = document.getElementById('live-test-combined-stage-studio-bar');
       if (ruleCard) ruleCard.style.display = 'flex';
       if (!panel) return;
-      panel.style.display = 'flex';
+
+      const editingId = String(document.getElementById('live-test-editing-id')?.value || '').trim();
+      const singleMatId = String(document.getElementById('live-test-material-id')?.value || '').trim();
 
       if (cat === 'combined') {
+        const combRows = Array.from(document.querySelectorAll('#live-test-combined-parts-rows .rp-combined-part-row'));
+        const hasSelectedCombinedMat = combRows.some((r) => {
+          const rCat = String(r.querySelector('.rp-comb-part-cat')?.value || '').toLowerCase();
+          const rMat = String(r.querySelector('.rp-comb-part-mat')?.value || '').trim();
+          return rCat !== 'cbttest' && (Boolean(rMat) || Boolean(r._stageOverrides && Object.keys(r._stageOverrides).length > 0));
+        });
+        if (!hasSelectedCombinedMat && !editingId) {
+          panel.style.display = 'none';
+          if (combinedBar) combinedBar.style.display = 'none';
+          return;
+        }
+        panel.style.display = 'flex';
         if (combinedBar) combinedBar.style.display = 'flex';
         _renderCombinedStageStudioBarAndSync();
         return;
       }
       if (combinedBar) combinedBar.style.display = 'none';
+
+      // Keep Live Test Isolated Material Studio hidden until a material is selected (and always hidden for CBT)
+      if (!cat || cat === 'cbttest' || (!singleMatId && !editingId)) {
+        panel.style.display = 'none';
+        return;
+      }
+      panel.style.display = 'flex';
 
       const effectiveCat = cat || 'audio';
       const hideTypeFields = (cat === 'cbttest');
@@ -1372,6 +1393,12 @@ function resetScheduledLiveTestFormBlank() {
       if (reminderEl) reminderEl.value = '';
       const allowReEl = document.getElementById('live-test-allow-reattempt');
       if (allowReEl) allowReEl.value = 'off';
+      const sendEmailNowEl = document.getElementById('live-test-send-email-now');
+      if (sendEmailNowEl) sendEmailNowEl.checked = false;
+      const sendTgNowEl = document.getElementById('live-test-send-telegram-now');
+      if (sendTgNowEl) sendTgNowEl.checked = false;
+      const sendBothNowEl = document.getElementById('live-test-send-both-now');
+      if (sendBothNowEl) sendBothNowEl.checked = false;
       if (grpPub) grpPub.style.display = 'none';
       const combinedBuilder = document.getElementById('live-test-combined-parts-builder');
       const combinedRows = document.getElementById('live-test-combined-parts-rows');
@@ -1461,6 +1488,10 @@ export async function handleSaveScheduledLiveTest() {
           return;
         }
 
+        const sendEmailImmediately = Boolean(document.getElementById('live-test-send-email-now')?.checked);
+        const sendTgImmediately = Boolean(document.getElementById('live-test-send-telegram-now')?.checked);
+        const sendBothImmediately = Boolean(document.getElementById('live-test-send-both-now')?.checked);
+        let savedLiveTestId = editingId || '';
         const list = getScheduledLiveTestsList();
         const durMins = Math.max(1, Math.round((new Date(endTime).getTime() - new Date(startTime).getTime()) / 60000));
         if (editingId) {
@@ -1514,6 +1545,7 @@ export async function handleSaveScheduledLiveTest() {
             createdAt: new Date().toISOString(),
             updatedAt: new Date().toISOString()
           });
+          savedLiveTestId = newEntry.id;
           list.unshift(newEntry);
           if (typeof logPortalAction === 'function') {
             logPortalAction('SCHEDULE_LIVE_TEST', `Scheduled Live Test "${customTitle}" (${cat.toUpperCase()} | Batch: ${targetBatch}) from ${startTime} to ${endTime}`);
@@ -1527,6 +1559,13 @@ export async function handleSaveScheduledLiveTest() {
           showToast(editingId
             ? `✅ Live Test "${customTitle}" updated & saved!`
             : `✅ Scheduled Live Test "${customTitle}" saved & synced!`);
+          if ((sendBothImmediately || (sendEmailImmediately && sendTgImmediately)) && savedLiveTestId) {
+            await dispatchLiveTestAutoReminderNow(savedLiveTestId, 'both');
+          } else if (sendEmailImmediately && savedLiveTestId) {
+            await dispatchLiveTestAutoReminderNow(savedLiveTestId, 'email');
+          } else if (sendTgImmediately && savedLiveTestId) {
+            await dispatchLiveTestAutoReminderNow(savedLiveTestId, 'telegram');
+          }
         } else {
           showToast(`⚠️ Saved "${customTitle}" locally (cloud sync could not be confirmed).`);
         }
@@ -1632,7 +1671,11 @@ export function renderAdminLiveTestsTable() {
                 <button type="button" class="btn btn-primary btn-sm" style="padding:4px 9px; font-size:11px; background:#059669; border-color:#059669; white-space:nowrap; flex:0 0 auto;" onclick="window.sendLiveTestResultByChannel('${safeLtId}', 'email')" title="Send Final Result PDF via Email Only"><i class="fa-solid fa-envelope"></i> Email PDF</button>
                 <button type="button" class="btn btn-primary btn-sm" style="padding:4px 9px; font-size:11px; background:#4f46e5; border-color:#4f46e5; white-space:nowrap; flex:0 0 auto;" onclick="window.sendLiveTestResultByChannel('${safeLtId}', 'both')" title="Send Final Result PDF via Both Email & Telegram"><i class="fa-solid fa-paper-plane"></i> Both</button>
               ` : ''}
-              ${nowMs < eMs ? `<button type="button" class="btn btn-secondary btn-sm" style="padding:4px 9px; font-size:11px; color:#7c3aed; border-color:rgba(124,58,237,0.4); white-space:nowrap; flex:0 0 auto;" onclick="window.dispatchLiveTestAutoReminderNow('${safeLtId}')" title="Dispatch Live Test Reminder Alert"><i class="fa-solid fa-bell"></i> Remind</button>` : ''}
+              ${nowMs < eMs ? `
+                <button type="button" class="btn btn-secondary btn-sm" style="padding:4px 9px; font-size:11px; color:#059669; border-color:rgba(5,150,105,0.45); white-space:nowrap; flex:0 0 auto;" onclick="window.dispatchLiveTestAutoReminderNow('${safeLtId}', 'email')" title="Send Reminder Alert via Email Only"><i class="fa-solid fa-envelope"></i> Email Remind</button>
+                <button type="button" class="btn btn-secondary btn-sm" style="padding:4px 9px; font-size:11px; color:#0284c7; border-color:rgba(2,132,199,0.45); white-space:nowrap; flex:0 0 auto;" onclick="window.dispatchLiveTestAutoReminderNow('${safeLtId}', 'telegram')" title="Send Reminder Alert on Telegram Only"><i class="fa-brands fa-telegram"></i> TG Remind</button>
+                <button type="button" class="btn btn-secondary btn-sm" style="padding:4px 9px; font-size:11px; color:#7c3aed; border-color:rgba(124,58,237,0.4); white-space:nowrap; flex:0 0 auto;" onclick="window.dispatchLiveTestAutoReminderNow('${safeLtId}', 'both')" title="Send Reminder Alert via Email &amp; Telegram in 1 Click"><i class="fa-solid fa-bell"></i> Remind Both (Email+TG)</button>
+              ` : ''}
               <button type="button" class="btn btn-secondary btn-sm" style="padding:4px 9px; font-size:11px; white-space:nowrap; flex:0 0 auto;" onclick="editScheduledLiveTest('${safeLtId}')"><i class="fa-solid fa-pen-to-square"></i> Edit</button>
               <button type="button" class="btn btn-danger btn-sm" style="padding:4px 9px; font-size:11px; white-space:nowrap; flex:0 0 auto;" onclick="deleteScheduledLiveTest('${safeLtId}')" title="Delete Live Test"><i class="fa-solid fa-trash-can"></i></button>
               ${nowMs >= sMs && nowMs < eMs ? `<button type="button" class="btn btn-success btn-sm" style="padding:4px 9px; font-size:11px; white-space:nowrap; flex:0 0 auto;" onclick="launchScheduledLiveTest('${safeLtId}')"><i class="fa-solid fa-play"></i> Launch</button>` : ''}
@@ -1719,21 +1762,33 @@ export async function dispatchLiveTestAutoReminderNow(liveTestId = '', forcedCha
         const cleanId = String(liveTestId || '').trim();
         const ltList = typeof getScheduledLiveTestsList === 'function' ? getScheduledLiveTestsList() : [];
         const matchedLt = cleanId ? ltList.find((x) => String(x && x.id) === cleanId) : null;
+        const startMs = matchedLt && matchedLt.startTime ? new Date(matchedLt.startTime).getTime() : NaN;
+        const diffMins = Number.isFinite(startMs) ? Math.round((startMs - Date.now()) / 60000) : NaN;
+        const statusMode = (Number.isFinite(diffMins) && diffMins <= 0) ? 'live_now' : 'upcoming';
+        const minutesBefore = (Number.isFinite(diffMins) && diffMins > 0)
+          ? Math.max(1, Math.min(1440, diffMins))
+          : (Number(matchedLt?.autoReminderMinutes) || 15);
         const res = await apiCall('dispatchLiveTestAutoReminder', {
           liveTestId: cleanId,
           title: matchedLt ? (matchedLt.title || '') : '',
           targetBatch: matchedLt ? (matchedLt.targetBatch || 'ALL') : 'ALL',
           category: matchedLt ? (matchedLt.category || 'LIVE TEST') : 'LIVE TEST',
           startTime: matchedLt ? (matchedLt.startTime || '') : '',
+          minutesBefore,
+          statusMode,
           deliveryChannel,
           force: true
         }, false);
         if (typeof showToast === 'function') {
-          showToast((res && res.message) || (res && res.success ? `✅ Live Test Reminder Dispatched Via ${chLabel}!` : '⚠️ Could Not Dispatch Reminder.'));
+          const ok = Boolean(res && res.success);
+          showToast(
+            (res && res.message) || (ok ? `✅ Live Test Reminder Dispatched Via ${chLabel}!` : '⚠️ Could Not Dispatch Reminder.'),
+            !ok
+          );
         }
         return res;
       } catch (_err) {
-        if (typeof showToast === 'function') showToast('⚠️ Failed To Dispatch Live Test Reminder.');
+        if (typeof showToast === 'function') showToast('⚠️ Failed To Dispatch Live Test Reminder.', true);
         return null;
       } finally {
         if (typeof window.hideInstantPortalActionLoader === 'function') window.hideInstantPortalActionLoader();
@@ -2378,7 +2433,16 @@ export function renderDedicatedLiveTestsTab() {
 
       const myBatchSet = new Set(String(myBatch || 'RP-Trail').split(/[,;|]/).map(b => b.trim().toLowerCase()).filter(Boolean));
       const isBatchLockedForUser = (lt) => {
-        if (isAdmin) return false;
+        const uRole = String(portalState.currentUser?.role || '').toLowerCase();
+        if (uRole === 'superadmin') return false;
+        if (uRole === 'admin') {
+          const rawAdminPerms = getEffectiveAdminRawPermissionsString(portalState.currentUser);
+          return !canAdminViewMaterialScope(rawAdminPerms, {
+            role: 'admin',
+            accessLevel: 'user',
+            targetBatch: lt.targetBatch || 'ALL'
+          }).allowed;
+        }
         const tb = String(lt.targetBatch || 'ALL').trim();
         if (!tb || tb.toUpperCase() === 'ALL') return false;
         const targets = tb.split(/[,;|]/).map(b => b.trim().toLowerCase()).filter(Boolean);
@@ -2570,6 +2634,13 @@ export function renderDedicatedLiveTestsTab() {
             <span class="mono-num" style="display:inline-flex; align-items:center; gap:4px; padding:3px 8px; border-radius:7px; background:rgba(13,148,136,0.1); color:#0d9488; font-size:11px; font-weight:800;"><i class="fa-solid fa-keyboard"></i> ${meta.strokeCount.toLocaleString()} Strokes</span>
           `;
 
+        const safeLtIdCard = escapeHtml(String(lt.id || '').replace(/\\/g, '\\\\').replace(/'/g, "\\'"));
+        const adminTgRemindHtml = (isAdmin && nowMs < eMs)
+          ? `<button type="button" class="btn btn-secondary btn-sm" style="color:#059669; border-color:rgba(5,150,105,0.45);" onclick="window.dispatchLiveTestAutoReminderNow('${safeLtIdCard}', 'email')" title="Send Reminder on Email Only"><i class="fa-solid fa-envelope"></i> Remind on Email</button>
+             <button type="button" class="btn btn-secondary btn-sm" style="color:#0284c7; border-color:rgba(2,132,199,0.45);" onclick="window.dispatchLiveTestAutoReminderNow('${safeLtIdCard}', 'telegram')" title="Send Reminder on Telegram Only"><i class="fa-brands fa-telegram"></i> Remind on Telegram</button>
+             <button type="button" class="btn btn-secondary btn-sm" style="color:#7c3aed; border-color:rgba(124,58,237,0.45);" onclick="window.dispatchLiveTestAutoReminderNow('${safeLtIdCard}', 'both')" title="Send Reminder on Both Email &amp; Telegram in 1 Click"><i class="fa-solid fa-bell"></i> Remind Both (Email + TG)</button>`
+          : '';
+
         return `
           <div class="rp-lt-card" style="background:var(--surface); border:1px solid ${batchLocked ? 'var(--border)' : (attemptStatus.attempted ? 'rgba(5,150,105,0.45)' : (isLive ? 'rgba(220,38,38,0.45)' : 'var(--border)'))}; border-top:3px solid ${batchLocked ? '#64748b' : (attemptStatus.attempted ? '#059669' : (isLive ? '#dc2626' : catMeta.color))}; border-radius:14px; overflow:hidden; display:flex; flex-direction:column; justify-content:space-between; box-shadow:var(--shadow-sm);">
             <div>
@@ -2594,7 +2665,7 @@ export function renderDedicatedLiveTestsTab() {
                 ${attemptResultBannerHtml}
               </div>
             </div>
-            <div style="display:flex; gap:8px; flex-wrap:wrap; padding:10px 14px; border-top:1px solid var(--border); background:var(--background);">${actionHtml}</div>
+            <div style="display:flex; gap:8px; flex-wrap:wrap; padding:10px 14px; border-top:1px solid var(--border); background:var(--background);">${actionHtml}${adminTgRemindHtml}</div>
           </div>
         `;
       }).join('');
@@ -2610,7 +2681,16 @@ export function renderLiveTestsEverywhere() {
 
       const myBatchSet = new Set(String(myBatch || 'RP-Trail').split(/[,;|]/).map(b => b.trim().toLowerCase()).filter(Boolean));
       const isBatchLockedDash = (lt) => {
-        if (isAdmin) return false;
+        const uRole = String(portalState.currentUser?.role || '').toLowerCase();
+        if (uRole === 'superadmin') return false;
+        if (uRole === 'admin') {
+          const rawAdminPerms = getEffectiveAdminRawPermissionsString(portalState.currentUser);
+          return !canAdminViewMaterialScope(rawAdminPerms, {
+            role: 'admin',
+            accessLevel: 'user',
+            targetBatch: lt.targetBatch || 'ALL'
+          }).allowed;
+        }
         const tb = String(lt.targetBatch || 'ALL').trim();
         if (!tb || tb.toUpperCase() === 'ALL') return false;
         const targets = tb.split(/[,;|]/).map(b => b.trim().toLowerCase()).filter(Boolean);
@@ -4975,20 +5055,26 @@ export async function openPdfModal(pdfUrl, title, accessLevel = 'public', target
       let canViewDoc = true;
       let canDownloadDoc = false;
       try {
-        if (typeof checkMaterialAccessPermissions === 'function') {
+        if (normalizedOpts && normalizedOpts.strictBookDownloadPolicy === true) {
+          canViewDoc = true;
+          canDownloadDoc = Boolean(normalizedOpts.downloadable);
+        } else if (typeof checkMaterialAccessPermissions === 'function') {
           const perms = checkMaterialAccessPermissions(accessLevel || 'public', effectiveMatTarget);
           canViewDoc = perms.canView;
+          const explicitDlVal = normalizedOpts?.allowDownloadOverride !== undefined
+            ? normalizedOpts.allowDownloadOverride
+            : (normalizedOpts?.downloadable !== undefined ? normalizedOpts.downloadable : undefined);
           const hasExplicitDl = Boolean(
-            normalizedOpts &&
-            normalizedOpts.allowDownloadOverride !== undefined &&
-            normalizedOpts.allowDownloadOverride !== null &&
-            String(normalizedOpts.allowDownloadOverride).trim() !== ''
+            explicitDlVal !== undefined &&
+            explicitDlVal !== null &&
+            String(explicitDlVal).trim() !== ''
           );
           canDownloadDoc = hasExplicitDl
             ? resolveAttachedPdfDownloadPermission({
                 canView: perms.canView,
+                role: roleLower,
                 isSuperadmin: roleLower === 'superadmin',
-                pdfDownloadable: normalizedOpts.allowDownloadOverride,
+                pdfDownloadable: explicitDlVal,
                 fallbackCanDownload: perms.canDownload
               })
             : perms.canDownload;
@@ -5007,10 +5093,15 @@ export async function openPdfModal(pdfUrl, title, accessLevel = 'public', target
         targetBatch: targetBatch || '',
         kind: isImageUrl ? 'image' : (isOfficeUrl ? 'file' : 'pdf'),
         materialId: optMatId,
+        canDownloadDoc,
         allowDownloadOverride: normalizedOpts?.allowDownloadOverride
       };
       window.downloadActiveReaderDoc = () => {
         const m = window.__activeReaderDocMeta || {};
+        if (!m.canDownloadDoc) {
+          showToast('Download is disabled for this document (View-Only in Website).');
+          return;
+        }
         if (m.url && typeof window.downloadItem === 'function') {
           window.downloadItem(
             m.url,
@@ -5018,7 +5109,7 @@ export async function openPdfModal(pdfUrl, title, accessLevel = 'public', target
             m.accessLevel || 'public',
             m.targetBatch || '',
             m.kind || '',
-            { materialId: m.materialId || '', allowDownloadOverride: m.allowDownloadOverride }
+            { materialId: m.materialId || '', allowDownloadOverride: m.allowDownloadOverride !== undefined ? m.allowDownloadOverride : 'Yes' }
           );
         }
       };

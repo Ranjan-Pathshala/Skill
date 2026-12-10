@@ -12,7 +12,7 @@ import { ALL_STUDENT_PORTAL_TABS, TAB_DISPLAY_META, applyStudentPortalTabPermiss
 import { getDashboardCustomBannerConfig, getDateSpecificBannersMap, renderDailyPracticeGoalUI, renderDashboardCustomBanner, renderHelpAdminContacts, renderPromoBanner, saveDashboardCustomBannerConfig, saveDateSpecificBannersMap, setupAuthenticatedUI, syncProfileTabUI } from './dashboardAndProfile.js';
 import { autoCalculateAudioWordsAndStrokes, extractYouTubeVideoId, openPdfModal, openReferenceVideoModal, populateLiveTestMaterialOptions, renderAdminEvaluationRulesTable, renderAdminLiveTestsTable, saveScheduledLiveTestsList } from './mediaAndDictation.js';
 import { escapeHtml, formatLocalDate, getLocalDateString, normalizeMediaClipTimeValue, rpSanitizeUrl } from '../utils/formatting.ts';
-import { ALL_ADMIN_UPLOAD_TYPES, SPECIAL_COURSE_MODULE_KEYS, buildStudentTabsWithSpecialCourses, canAdminUploadMaterialScope, computeEffectiveTabsForUserFromFeeConfig, encodeAdminPermissionConfig, getBatchAdmissionStateFromMeta, isBatchEnrollmentClosedFromMeta, isMaterialModuleAllowedForUser, normalizeBatchList, normalizeUploadMaterialTypeKey, parseAdminPermissionConfig, parseBooleanFlag } from '../utils/permissions.ts';
+import { ALL_ADMIN_UPLOAD_TYPES, SPECIAL_COURSE_MODULE_KEYS, buildStudentTabsWithSpecialCourses, canAdminUploadMaterialScope, computeEffectiveTabsForUserFromFeeConfig, encodeAdminPermissionConfig, getBatchAdmissionStateFromMeta, isBatchEnrollmentClosedFromMeta, isMaterialModuleAllowedForUser, normalizeBatchList, normalizeUploadMaterialTypeKey, parseAdminPermissionConfig, parseBooleanFlag, parseMaterialDownloadRolesSpec } from '../utils/permissions.ts';
 import { initLearningTypingTutor, renderVideoCourseList } from './videoAndTutor.js';
 import { getUniversalUrl, renderMaterialsList, renderPitmanList, renderWords } from './typingAndEvaluation.js';
 import { parseCbtQuestionsPayload } from '../utils/cbtParser.ts';
@@ -226,7 +226,7 @@ export function getEffectiveAdminRawPermissionsString(userObj = null) {
   if (!u) return 'ALL';
   const uid = String(u.userId || u.UserID || '').trim();
   const baseRaw = String(u.adminPermissions ?? u.AdminPermissions ?? '').trim();
-  const hasExplicitUploadScope = /;(TYPES|BATCHES)=/i.test(baseRaw);
+  const hasExplicitUploadScope = /;(TYPES|BATCHES|MAT_FREE|MAT_MEMBER|MAT_MEMBER_SECS|MAT_BATCHES|MAT_BLOCKED)=/i.test(baseRaw);
   if (hasExplicitUploadScope) return baseRaw;
 
   // Merge explicit separate fields if backend returns them
@@ -240,7 +240,13 @@ export function getEffectiveAdminRawPermissionsString(userObj = null) {
     const batchesVal = (!explicitBatches || String(explicitBatches).toUpperCase() === 'ALL')
       ? 'ALL'
       : String(explicitBatches).split(',').map(s => s.trim()).filter(Boolean);
-    return encodeAdminPermissionConfig(parsedBase.subtabs, typesVal, batchesVal);
+    return encodeAdminPermissionConfig(parsedBase.subtabs, typesVal, batchesVal, {
+      matAllowFree: parsedBase.matAllowFree,
+      matAllowMember: parsedBase.matAllowMember,
+      matMemberSections: parsedBase.matMemberSections,
+      matBatches: parsedBase.matBatches,
+      matBlockedBatches: parsedBase.matBlockedBatches
+    });
   }
 
   // Fallback to locally stored Superadmin granular upload scope for this userId
@@ -253,7 +259,14 @@ export function getEffectiveAdminRawPermissionsString(userObj = null) {
       return encodeAdminPermissionConfig(
         baseRaw ? parsedBase.subtabs : parsedSaved.subtabs,
         parsedSaved.uploadTypes,
-        parsedSaved.uploadBatches
+        parsedSaved.uploadBatches,
+        {
+          matAllowFree: parsedSaved.matAllowFree,
+          matAllowMember: parsedSaved.matAllowMember,
+          matMemberSections: parsedSaved.matMemberSections,
+          matBatches: parsedSaved.matBatches,
+          matBlockedBatches: parsedSaved.matBlockedBatches
+        }
       );
     }
   }
@@ -4369,6 +4382,23 @@ export function populateAllBatchSelectDropdowns() {
         if ([...matBatchFilterSel.options].some(o => o.value === prevMatB)) matBatchFilterSel.value = prevMatB;
       }
 
+      const suiteCsvBatchSel = document.getElementById('suite-csv-default-batch');
+      if (suiteCsvBatchSel) {
+        const prevCsvB = suiteCsvBatchSel.value || 'RP-Trail';
+        const orderedBatches = ['RP-Trail', ...batches.filter(b => String(b).toLowerCase() !== 'rp-trail')];
+        if (suiteCsvBatchSel.tagName === 'SELECT') {
+          suiteCsvBatchSel.innerHTML = orderedBatches.map(b => {
+            const isFree = String(b).toLowerCase() === 'rp-trail';
+            return `<option value="${escapeHtml(b)}">${isFree ? 'RP-Trail (Free Tier)' : escapeHtml(b)}</option>`;
+          }).join('');
+          if ([...suiteCsvBatchSel.options].some(o => o.value === prevCsvB)) {
+            suiteCsvBatchSel.value = prevCsvB;
+          } else {
+            suiteCsvBatchSel.value = 'RP-Trail';
+          }
+        }
+      }
+
       if (typeof renderAdminBatchDiscussionBoard === 'function') {
         renderAdminBatchDiscussionBoard();
       }
@@ -5166,6 +5196,9 @@ export function renderAdminUsers() {
       const isSuperAdmin = portalState.currentUser && String(portalState.currentUser.role || '').toLowerCase() === 'superadmin';
       const isAdminOrSuper = portalState.currentUser && ['superadmin', 'admin'].includes(String(portalState.currentUser.role || '').toLowerCase());
       window.__adminSessionPasswordCache = window.__adminSessionPasswordCache || {};
+      let localLocksMap = {};
+      try { localLocksMap = JSON.parse(localStorage.getItem('rp_global_device_locks_v1') || '{}') || {}; } catch (_e) {}
+      const rowsFrag = document.createDocumentFragment();
 
       paginatedUsers.forEach(u => {
         try {
@@ -5247,7 +5280,6 @@ export function renderAdminUsers() {
                 }
                 return `<div style="font-size:10px; color:var(--text-muted); font-weight:600; margin-top:2px;">Parent: <strong style="color:var(--secondary);">${safeEscape(parentPreviewName || '-')}</strong>${pMob10 ? ` · ${safeEscape(pMob10)}` : ''}</div>`;
               })()}
-              ${uRole === 'admin' && parsedRowAdminPerms ? `<div style="font-size:10px; color:var(--primary); font-weight:700; margin-top:1px;">Admin Subtabs: ${safeEscape(parsedRowAdminPerms.subtabs === 'ALL' ? 'ALL' : parsedRowAdminPerms.subtabs.join(', '))} &bull; Upload Types: ${safeEscape(parsedRowAdminPerms.uploadTypes === 'ALL' ? 'ALL' : (parsedRowAdminPerms.uploadTypes.join(', ').toUpperCase() || 'NONE'))} &bull; Batches: ${safeEscape(parsedRowAdminPerms.uploadBatches === 'ALL' ? 'ALL' : (parsedRowAdminPerms.uploadBatches.join(', ') || 'NONE'))}</div>` : ''}
             </td>
             <td style="min-width: 205px; word-break: break-word;">
               <div style="display:flex; flex-direction:column; gap:5px;">
@@ -5292,8 +5324,6 @@ export function renderAdminUsers() {
             </td>
             <td style="min-width: 205px;">
               ${(() => {
-                let localLocksMap = {};
-                try { localLocksMap = JSON.parse(localStorage.getItem('rp_global_device_locks_v1') || '{}') || {}; } catch (_e) {}
                 const isDevicesLocked = Boolean(u.AllDevicesLocked || u.allDevicesLocked || uStatus === 'locked' || (localLocksMap[uId] && localLocksMap[uId].locked));
                 const canBlockOrLock = canEditTarget && uRole !== 'superadmin';
                 return `
@@ -5301,7 +5331,7 @@ export function renderAdminUsers() {
                     <div style="display:flex; gap:5px; flex-wrap:nowrap; align-items:center; white-space:nowrap;">
                       ${canEditTarget ? `
                         <button type="button" class="btn btn-secondary btn-sm" style="white-space:nowrap; flex-shrink:0;" onclick="openAdminEditUserModal('${safeUidAttr}', false)" title="Edit Name, Email, Mobile, Parent Details & Password"><i class="fa-solid fa-user-pen"></i> Edit</button>
-                        ${isSuperAdmin ? `<button type="button" class="btn btn-primary btn-sm" style="white-space:nowrap; flex-shrink:0;" onclick="openSuperadminPermissionsModal('${safeUidAttr}', '${safeNameAttr}', '${uRole}', '${uStatus}', '${safePermsAttr}', '${safeStudentPermsAttr}')" title="Superadmin Only: Configure Portal Tabs, Admin Subtabs & Material Upload Scope"><i class="fa-solid fa-key"></i> Tabs</button>` : ''}
+                        ${isSuperAdmin ? `<button type="button" class="btn btn-primary btn-sm" style="white-space:nowrap; flex-shrink:0;" onclick="openSuperadminPermissionsModal('${safeUidAttr}', '${safeNameAttr}', '${uRole}', '${uStatus}', '${safePermsAttr}', '${safeStudentPermsAttr}')" title="${(uRole === 'admin' || uRole === 'superadmin') ? 'Superadmin Only: Configure Portal Tabs, Admin Subtabs & Material Scope' : 'Superadmin Only: Configure Student Portal Tabs & Special Course Access'}"><i class="fa-solid fa-key"></i> Tabs</button>` : ''}
                       ` : ''}
                       ${canBlockOrLock ? (uStatus === 'blocked'
                         ? `<button type="button" class="btn btn-success btn-sm" style="white-space:nowrap; flex-shrink:0;" onclick="updateUserRole('${safeUidAttr}', '${uRole}', 'active', '${safePermsAttr}', '${safeStudentPermsAttr}')" title="Restore student account login access"><i class="fa-solid fa-unlock"></i> Unblock</button>`
@@ -5320,11 +5350,12 @@ export function renderAdminUsers() {
               })()}
             </td>
           `;
-          tbody.appendChild(tr);
+          rowsFrag.appendChild(tr);
         } catch (rowErr) {
           console.error('renderAdminUsers row error:', rowErr);
         }
       });
+      tbody.appendChild(rowsFrag);
     }
 
 // Proactively remove any legacy plaintext passwords from browser localStorage
@@ -6262,6 +6293,35 @@ export function syncSuperadminPermUploadBatchChk(changedChk = null) {
       }
     }
 
+export function onSuperadminMatBatchModeChange() {
+      const modeSel = document.getElementById('admin-mat-batch-mode');
+      const wrap = document.getElementById('superadmin-perm-mat-batches-wrap');
+      const hint = document.getElementById('superadmin-perm-mat-batches-hint');
+      if (!modeSel || !wrap) return;
+      const mode = String(modeSel.value || 'ALL').toUpperCase();
+      if (mode === 'INCLUDE_ONLY' || mode === 'EXCLUDE_BLOCKED') {
+        wrap.style.display = 'flex';
+        if (hint) {
+          hint.textContent = mode === 'INCLUDE_ONLY'
+            ? '✅ Select ONLY the specific batch(es) this Admin is ALLOWED to view:'
+            : '🚫 Select the specific batch(es) this Admin is BLOCKED from viewing:';
+          hint.style.color = mode === 'INCLUDE_ONLY' ? '#059669' : '#dc2626';
+        }
+      } else {
+        wrap.style.display = 'none';
+      }
+    }
+window.onSuperadminMatBatchModeChange = onSuperadminMatBatchModeChange;
+
+export function onSuperadminMatMemberToggleChange() {
+      const allowMemberChk = document.getElementById('admin-mat-allow-member');
+      const wrap = document.getElementById('superadmin-perm-mat-member-sections-wrap');
+      if (!wrap) return;
+      const isEnabled = !allowMemberChk || allowMemberChk.checked;
+      wrap.style.display = isEnabled ? 'flex' : 'none';
+    }
+window.onSuperadminMatMemberToggleChange = onSuperadminMatMemberToggleChange;
+
 export function openSuperadminPermissionsModal(userId, userName, role, status, permsStr = 'ALL', studentPermsStr = 'ALL') {
       const modal = document.getElementById('superadmin-permissions-modal');
       if (!modal) return;
@@ -6270,20 +6330,41 @@ export function openSuperadminPermissionsModal(userId, userName, role, status, p
       document.getElementById('superadmin-perm-target-status').value = status || 'active';
 
       const roleLower = String(role || 'user').toLowerCase();
+      const isAdminRole = roleLower === 'admin' || roleLower === 'superadmin';
+      const modalTitleEl = document.getElementById('superadmin-perm-modal-title');
+      const modalSubtitleEl = document.getElementById('superadmin-perm-modal-subtitle');
       const label = document.getElementById('superadmin-perm-user-label');
+      if (modalTitleEl) {
+        modalTitleEl.innerHTML = isAdminRole
+          ? `<i class="fa-solid fa-user-shield"></i> Portal Navigation &amp; Admin Subtab Access Control`
+          : `<i class="fa-solid fa-compass"></i> Student Portal Navigation &amp; Special Course Access`;
+      }
+      if (modalSubtitleEl) {
+        modalSubtitleEl.innerText = isAdminRole
+          ? 'Configure granular access across all 19 Portal Navigation Tabs, all 15 Admin Panel Subtabs, Upload Types, Upload Batches, and Material Viewing Scope.'
+          : 'Configure which of the 7 Core Special Courses and Companion Portal Tabs are unlocked for this student. (Weak Outline Vault, Touch-Typing Studio & CBT Revision are always available for all batches including Free Batch.)';
+      }
       if (label) {
-        label.innerText = `Configure Portal Tabs, Admin Subtabs & Material Upload Scope for: ${userName || userId} (${roleLower.toUpperCase()})`;
+        label.innerText = isAdminRole
+          ? `Configure Portal Tabs, Admin Subtabs & Material Access/Upload Scope for: ${userName || userId} (${roleLower.toUpperCase()})`
+          : `Configure Student Portal Tabs & Special Course Access for: ${userName || userId} (${roleLower.toUpperCase()})`;
       }
 
       // 1. Populate all Student / Portal Navigation Tabs
-      const allStudentTabs = ALL_STUDENT_PORTAL_TABS;
-      const isStudentAll = !studentPermsStr || String(studentPermsStr).toUpperCase() === 'ALL';
-      const studentList = isStudentAll
+      // Weak Outline Vault ('weak-vault'), Touch-Typing Studio ('learningtyping'), and CBT Revision ('cbt-revision')
+      // are always available for all users in Free Batch (RP-Trail) and all paid batches.
+      const ALWAYS_FREE_OPEN_TABS = ['dashboard', 'weak-vault', 'learningtyping', 'cbt-revision', 'buy-plans'];
+      const allStudentTabs = Array.from(new Set([...ALL_STUDENT_PORTAL_TABS, ...ALWAYS_FREE_OPEN_TABS]));
+      const rawPermsVal = String(studentPermsStr || '').trim();
+      const isStudentAll = !rawPermsVal || rawPermsVal === '-' || rawPermsVal.toUpperCase() === 'ALL' || rawPermsVal === '*';
+      const parsedStudentList = isStudentAll
         ? allStudentTabs
-        : String(studentPermsStr).split(',').map(s => s.trim().toLowerCase()).filter(Boolean);
+        : rawPermsVal.split(/[,;|]+/).map(s => s.trim().toLowerCase()).filter(Boolean);
+      const studentSet = new Set([...parsedStudentList, ...ALWAYS_FREE_OPEN_TABS]);
 
       document.querySelectorAll('.student-portal-tab-chk').forEach(chk => {
-        chk.checked = studentList.includes(chk.value.toLowerCase());
+        const valLow = String(chk.value || '').trim().toLowerCase();
+        chk.checked = studentSet.has(valLow);
       });
 
       // Merge local saved granular upload permissions if present for this user
@@ -6298,14 +6379,16 @@ export function openSuperadminPermissionsModal(userId, userName, role, status, p
       });
       const parsedPerms = parseAdminPermissionConfig(mergedRawPerms);
 
-      // 2. Populate all 14 Admin Panel Subtabs
+      // 2. Populate all Admin Panel Subtabs — completely hide Admin sections for non-admin (student/member) users
       const allAdminTabs = ['batch-discussion', 'content', 'livetests', 'books', 'users', 'fees', 'attendance-matrix', 'outline-replies', 'logs', 'subtabs', 'evaluation', 'banner', 'leaderboard', 'feedback-admin', 'enterprise-ops'];
       const adminList = parsedPerms.subtabs === 'ALL' ? allAdminTabs : parsedPerms.subtabs;
 
-      const isAdminRole = roleLower === 'admin' || roleLower === 'superadmin';
-      ['superadmin-admin-subtabs-perm-box', 'superadmin-admin-upload-types-perm-box', 'superadmin-admin-upload-batches-perm-box'].forEach(boxId => {
+      ['superadmin-admin-subtabs-perm-box', 'superadmin-admin-upload-types-perm-box', 'superadmin-admin-upload-batches-perm-box', 'superadmin-admin-material-access-perm-box'].forEach(boxId => {
         const box = document.getElementById(boxId);
-        if (box) box.style.opacity = isAdminRole ? '1' : '0.55';
+        if (box) {
+          box.style.display = isAdminRole ? 'block' : 'none';
+          box.style.opacity = '1';
+        }
       });
 
       document.querySelectorAll('.admin-perm-chk').forEach(chk => {
@@ -6320,9 +6403,9 @@ export function openSuperadminPermissionsModal(userId, userName, role, status, p
       });
 
       // 4. Populate Allowed Batches for Material Upload
+      const instituteBatches = typeof getInstituteBatchesList === 'function' ? getInstituteBatchesList() : [];
       const batchesGrid = document.getElementById('superadmin-perm-upload-batches-grid');
       if (batchesGrid) {
-        const instituteBatches = typeof getInstituteBatchesList === 'function' ? getInstituteBatchesList() : [];
         const isAllBatchesAllowed = parsedPerms.uploadBatches === 'ALL';
         const allowedBatchLowerSet = new Set(
           Array.isArray(parsedPerms.uploadBatches) ? parsedPerms.uploadBatches.map(b => b.toLowerCase()) : []
@@ -6335,6 +6418,52 @@ export function openSuperadminPermissionsModal(userId, userName, role, status, p
         }).join('');
         batchesGrid.innerHTML = allChip + batchChips;
       }
+
+      // 5. Populate Granular Material Viewing & Access Scope (Admin Only)
+      const allowFreeChk = document.getElementById('admin-mat-allow-free');
+      const allowMemberChk = document.getElementById('admin-mat-allow-member');
+      const matModeSel = document.getElementById('admin-mat-batch-mode');
+      const matBatchesGrid = document.getElementById('superadmin-perm-mat-batches-grid');
+      if (allowFreeChk) allowFreeChk.checked = roleLower === 'superadmin' ? true : Boolean(parsedPerms.matAllowFree);
+      if (allowMemberChk) allowMemberChk.checked = roleLower === 'superadmin' ? true : Boolean(parsedPerms.matAllowMember);
+
+      const allowedMemberSecsSet = (roleLower === 'superadmin' || parsedPerms.matMemberSections === 'ALL')
+        ? new Set(SPECIAL_COURSE_MODULE_KEYS)
+        : new Set(Array.isArray(parsedPerms.matMemberSections) ? parsedPerms.matMemberSections : []);
+      document.querySelectorAll('#superadmin-perm-mat-member-sections-wrap .admin-mat-member-sec-chk').forEach(chk => {
+        const secKey = String(chk.value || '').trim().toLowerCase();
+        chk.checked = roleLower === 'superadmin'
+          ? true
+          : (parsedPerms.matAllowMember ? allowedMemberSecsSet.has(secKey) : false);
+      });
+      onSuperadminMatMemberToggleChange();
+
+      let initialMatMode = 'ALL';
+      let checkedMatBatchLowerSet = new Set();
+      if (roleLower === 'admin') {
+        if (parsedPerms.matBlockedBatches && parsedPerms.matBlockedBatches.length > 0) {
+          initialMatMode = 'EXCLUDE_BLOCKED';
+          checkedMatBatchLowerSet = new Set(parsedPerms.matBlockedBatches.map(b => b.toLowerCase()));
+        } else if (Array.isArray(parsedPerms.matBatches)) {
+          if (parsedPerms.matBatches.length === 0) {
+            initialMatMode = 'NONE';
+          } else {
+            initialMatMode = 'INCLUDE_ONLY';
+            checkedMatBatchLowerSet = new Set(parsedPerms.matBatches.map(b => b.toLowerCase()));
+          }
+        }
+      }
+      if (matModeSel) matModeSel.value = initialMatMode;
+      if (matBatchesGrid) {
+        const paidBatchesList = instituteBatches.filter(b => String(b || '').trim().toLowerCase() !== 'rp-trail');
+        const listToRender = paidBatchesList.length > 0 ? paidBatchesList : instituteBatches;
+        matBatchesGrid.innerHTML = listToRender.map(b => {
+          const safeB = escapeHtml(b);
+          const isChecked = checkedMatBatchLowerSet.has(String(b).toLowerCase());
+          return `<label style="display:inline-flex; align-items:center; gap:6px; font-size:12px; font-weight:600; cursor:pointer; padding:4px 10px; border-radius:8px; background:var(--background); border:1px solid var(--border);"><input type="checkbox" class="admin-mat-batch-chk" value="${safeB}" ${isChecked ? 'checked' : ''}> 👥 ${safeB}</label>`;
+        }).join('');
+      }
+      onSuperadminMatBatchModeChange();
 
       modal.style.display = 'flex';
     }
@@ -6349,6 +6478,9 @@ export async function saveSuperadminPermissionsModal() {
       const totalStudentCheckboxes = document.querySelectorAll('.student-portal-tab-chk').length || 14;
       document.querySelectorAll('.student-portal-tab-chk').forEach(chk => {
         if (chk.checked) selectedStudentTabs.push(chk.value);
+      });
+      ['dashboard', 'weak-vault', 'learningtyping', 'cbt-revision', 'buy-plans'].forEach(reqTab => {
+        if (!selectedStudentTabs.includes(reqTab)) selectedStudentTabs.push(reqTab);
       });
 
       if (selectedStudentTabs.length === 0) {
@@ -6392,10 +6524,50 @@ export async function saveSuperadminPermissionsModal() {
         return;
       }
 
+      // Collect Section 5: Material Viewing & Access Scope (Admin Only)
+      const matAllowFree = roleLower === 'superadmin'
+        ? true
+        : Boolean(document.getElementById('admin-mat-allow-free')?.checked ?? true);
+      const matAllowMemberChk = roleLower === 'superadmin'
+        ? true
+        : Boolean(document.getElementById('admin-mat-allow-member')?.checked ?? true);
+      const checkedMemberSections = Array.from(document.querySelectorAll('#superadmin-perm-mat-member-sections-wrap .admin-mat-member-sec-chk:checked'))
+        .map(c => String(c.value || '').trim().toLowerCase())
+        .filter(Boolean);
+      const matAllowMember = roleLower === 'superadmin'
+        ? true
+        : (matAllowMemberChk && checkedMemberSections.length > 0);
+      const matMemberSections = (roleLower === 'superadmin' || !matAllowMember)
+        ? (matAllowMember ? 'ALL' : [])
+        : (checkedMemberSections.length >= SPECIAL_COURSE_MODULE_KEYS.length ? 'ALL' : checkedMemberSections);
+      const matBatchMode = roleLower === 'superadmin'
+        ? 'ALL'
+        : String(document.getElementById('admin-mat-batch-mode')?.value || 'ALL').toUpperCase();
+      const checkedMatBatches = Array.from(document.querySelectorAll('#superadmin-perm-mat-batches-grid .admin-mat-batch-chk:checked'))
+        .map(c => String(c.value || '').trim())
+        .filter(Boolean);
+
+      if (roleLower === 'admin' && (matBatchMode === 'INCLUDE_ONLY' || matBatchMode === 'EXCLUDE_BLOCKED') && checkedMatBatches.length === 0) {
+        showToast(matBatchMode === 'INCLUDE_ONLY'
+          ? '⚠️ Please select at least one batch to allow (or switch Batch Viewing Policy to Block All Paid-Batch Materials).'
+          : '⚠️ Please select at least one batch to block (or switch Batch Viewing Policy to Allow All Batch Materials).');
+        return;
+      }
+
+      const materialScopeArg = {
+        matAllowFree,
+        matAllowMember,
+        matMemberSections,
+        matBatches: matBatchMode === 'INCLUDE_ONLY'
+          ? checkedMatBatches
+          : (matBatchMode === 'NONE' ? [] : 'ALL'),
+        matBlockedBatches: matBatchMode === 'EXCLUDE_BLOCKED' ? checkedMatBatches : []
+      };
+
       const studentPermsStr = selectedStudentTabs.length >= totalStudentCheckboxes ? 'ALL' : selectedStudentTabs.join(',');
       const subtabsArg = selectedAdminSubtabs.length >= totalAdminCheckboxes ? 'ALL' : selectedAdminSubtabs;
       const adminPermsStr = (roleLower === 'admin' || roleLower === 'superadmin')
-        ? encodeAdminPermissionConfig(subtabsArg, uploadTypesArg, uploadBatchesArg)
+        ? encodeAdminPermissionConfig(subtabsArg, uploadTypesArg, uploadBatchesArg, materialScopeArg)
         : (selectedAdminSubtabs.length > 0 ? selectedAdminSubtabs.join(',') : '');
 
       const uploadTypesStr = uploadTypesArg === 'ALL' ? 'ALL' : (uploadTypesArg.join(',') || 'NONE');
@@ -7065,7 +7237,10 @@ export function adjustAdminUploadForm() {
 
       if (groupAccess) {
         const hideAccessForTypes = ['homework', 'announcement', 'announcements', 'video', 'videos'];
-        groupAccess.style.display = hideAccessForTypes.includes(normalizedType) ? 'none' : 'block';
+        const shouldHide = hideAccessForTypes.includes(normalizedType);
+        groupAccess.style.display = shouldHide ? 'none' : 'block';
+        const groupDlPerm = document.getElementById('group-adm-download-perm');
+        if (groupDlPerm) groupDlPerm.style.display = shouldHide ? 'none' : 'block';
       }
 
       if (autoFetchVideoBtn) autoFetchVideoBtn.style.display = 'none';
@@ -7534,8 +7709,11 @@ export async function handleAdminMaterialUpload() {
       const rawAttachedPdfInput = document.getElementById('adm-upload-attached-pdf')?.value.trim() || '';
       const isVideoUploadType = ['videocourse', 'video', 'videos'].includes(String(type || '').toLowerCase().replace(/[-_\s]/g, '').trim());
       const resolvedAttachedPdfUrl = isVideoUploadType ? (rawAttachedPdfInput || '') : '';
+      const generalDlSpec = getAdminUploadDownloadableSpec();
       const rawPdfDlInput = document.getElementById('adm-upload-attached-pdf-downloadable')?.value || 'No';
-      const resolvedPdfDownloadable = (isVideoUploadType && resolvedAttachedPdfUrl && String(rawPdfDlInput).toLowerCase() === 'yes') ? 'Yes' : 'No';
+      const resolvedPdfDownloadable = (generalDlSpec && generalDlSpec !== 'No')
+        ? generalDlSpec
+        : ((isVideoUploadType && resolvedAttachedPdfUrl && String(rawPdfDlInput).toLowerCase() === 'yes') ? 'Yes' : 'No');
 
       const payload = {
         id: editIdSnapshot || undefined,
@@ -7581,7 +7759,7 @@ export async function handleAdminMaterialUpload() {
           const finalContentUrl = res.contentOrUrl || payload.contentOrUrl;
           const finalThumbUrl = res.thumbnailUrl || payload.thumbnailUrl;
           const finalAttachedPdfUrl = (res.attachedPdfUrl && res.attachedPdfUrl !== '-') ? res.attachedPdfUrl : (resolvedAttachedPdfUrl || '-');
-          const finalPdfDownloadable = res.pdfDownloadable ? (String(res.pdfDownloadable).toLowerCase() === 'yes' ? 'Yes' : 'No') : resolvedPdfDownloadable;
+          const finalPdfDownloadable = res.pdfDownloadable ? String(res.pdfDownloadable).trim() : resolvedPdfDownloadable;
           const newMatObj = {
             ID: resolvedMatId,
             Type: type,
@@ -7602,6 +7780,10 @@ export async function handleAdminMaterialUpload() {
             Medium: payload.medium,
             Difficulty: payload.difficulty,
             ExamDate: payload.examDate,
+            PublishAt: publishAtVal || '-',
+            ExpireAt: expireAtVal || '-',
+            AutoDeleteDays: autoDeleteDaysVal || '-',
+            AutoDeleteAt: autoDeleteAtVal || '-',
             MediaStartTime: mediaStartTimeVal,
             MediaEndTime: mediaEndTimeVal,
             MergedAudioTracks: mergedAudioTracksVal,
@@ -7618,25 +7800,82 @@ export async function handleAdminMaterialUpload() {
               PdfDownloadable: finalPdfDownloadable
             }),
             CreatedAt: nowIso,
+            UploadedDate: nowIso,
             _uploadTimestamp: nowMs
           };
           if (editIdSnapshot) {
-            const replaceInArr = (arr) => {
+            const replaceInArr = (arr, itemObj = newMatObj) => {
               if (!Array.isArray(arr)) return;
               const idx = arr.findIndex(x => String(x.ID || x.id || '').trim() === editIdSnapshot || String(x.ID || x.id || '').trim() === resolvedMatId);
-              if (idx !== -1) arr[idx] = { ...arr[idx], ...newMatObj };
-              else arr.unshift(newMatObj);
+              if (idx !== -1) arr[idx] = { ...arr[idx], ...itemObj };
+              else arr.unshift(itemObj);
             };
             replaceInArr(portalState.materialsData);
             if (portalState.globalData) replaceInArr(portalState.globalData.materials);
             if (portalState.adminData) replaceInArr(portalState.adminData.materials);
+            if (normalizedType === 'homework' && portalState.globalData && Array.isArray(portalState.globalData.homework)) {
+              replaceInArr(portalState.globalData.homework, {
+                ID: resolvedMatId,
+                Title: payload.title,
+                Details: finalContentUrl,
+                TargetDate: payload.targetDate,
+                TargetBatch: payload.targetBatch || 'ALL_BATCHES',
+                CreatedDate: nowIso,
+                PublishAt: publishAtVal || '-',
+                ExpireAt: expireAtVal || '-',
+                AutoDeleteDays: autoDeleteDaysVal || '-',
+                AutoDeleteAt: autoDeleteAtVal || '-'
+              });
+            }
+            if ((normalizedType === 'announcement' || normalizedType === 'announcements') && portalState.globalData && Array.isArray(portalState.globalData.announcements)) {
+              replaceInArr(portalState.globalData.announcements, {
+                ID: resolvedMatId,
+                Title: payload.title,
+                Content: finalContentUrl,
+                PostedDate: nowIso,
+                TargetBatch: payload.targetBatch || 'ALL_BATCHES',
+                PublishAt: publishAtVal || '-',
+                ExpireAt: expireAtVal || '-',
+                AutoDeleteDays: autoDeleteDaysVal || '-',
+                AutoDeleteAt: autoDeleteAtVal || '-'
+              });
+            }
           } else {
             if (Array.isArray(portalState.materialsData)) portalState.materialsData.unshift(newMatObj);
             if (portalState.globalData && Array.isArray(portalState.globalData.materials)) portalState.globalData.materials.unshift(newMatObj);
             if (portalState.adminData && Array.isArray(portalState.adminData.materials)) portalState.adminData.materials.unshift(newMatObj);
+            if (normalizedType === 'homework' && portalState.globalData && Array.isArray(portalState.globalData.homework)) {
+              portalState.globalData.homework.unshift({
+                ID: resolvedMatId,
+                Title: payload.title,
+                Details: finalContentUrl,
+                TargetDate: payload.targetDate,
+                TargetBatch: payload.targetBatch || 'ALL_BATCHES',
+                CreatedDate: nowIso,
+                PublishAt: publishAtVal || '-',
+                ExpireAt: expireAtVal || '-',
+                AutoDeleteDays: autoDeleteDaysVal || '-',
+                AutoDeleteAt: autoDeleteAtVal || '-'
+              });
+            }
+            if ((normalizedType === 'announcement' || normalizedType === 'announcements') && portalState.globalData && Array.isArray(portalState.globalData.announcements)) {
+              portalState.globalData.announcements.unshift({
+                ID: resolvedMatId,
+                Title: payload.title,
+                Content: finalContentUrl,
+                PostedDate: nowIso,
+                TargetBatch: payload.targetBatch || 'ALL_BATCHES',
+                PublishAt: publishAtVal || '-',
+                ExpireAt: expireAtVal || '-',
+                AutoDeleteDays: autoDeleteDaysVal || '-',
+                AutoDeleteAt: autoDeleteAtVal || '-'
+              });
+            }
           }
           saveFastPortalCache();
           if (typeof renderAdminMaterialsTable === 'function') renderAdminMaterialsTable();
+          if (normalizedType === 'homework' && typeof window.renderHomework === 'function') window.renderHomework();
+          if ((normalizedType === 'announcement' || normalizedType === 'announcements') && typeof window.renderAnnouncements === 'function') window.renderAnnouncements();
           if (typeof populateLiveTestMaterialOptions === 'function') populateLiveTestMaterialOptions();
           // Render the uploaded material type immediately; defer other inactive tabs to keep upload snappy
           const runTypeRender = (tKey) => {
@@ -7802,10 +8041,11 @@ export function editMaterialItem(id) {
       if (document.getElementById('adm-upload-logo')) document.getElementById('adm-upload-logo').value = cleanVal(item.LogoUrl) || '';
       if (document.getElementById('adm-upload-attached-pdf')) document.getElementById('adm-upload-attached-pdf').value = cleanVal(item.AttachedPdfUrl || item.attachedPdfUrl || parsedMetaEarly.AttachedPdfUrl) || '';
       const pdfDlSel = document.getElementById('adm-upload-attached-pdf-downloadable');
+      const rawDl = cleanVal(item.PdfDownloadable || item.pdfDownloadable || parsedMetaEarly.PdfDownloadable || parsedMetaEarly.pdfDownloadable);
       if (pdfDlSel) {
-        const rawDl = cleanVal(item.PdfDownloadable || item.pdfDownloadable || parsedMetaEarly.PdfDownloadable || parsedMetaEarly.pdfDownloadable);
         pdfDlSel.value = (rawDl && parseBooleanFlag(rawDl)) ? 'Yes' : 'No';
       }
+      setAdminUploadDownloadableSpec(rawDl || 'No');
 
       // If content or audio master passage is streamed/missing locally, hydrate full record directly from backend!
       const needsStreamHydrate = (
@@ -7832,9 +8072,10 @@ export function editMaterialItem(id) {
             const freshPdf = cleanVal(rec.AttachedPdfUrl || rec.attachedPdfUrl);
             if (freshPdf) pdfEl.value = freshPdf;
           }
-          if (pdfDlSel) {
-            const freshDl = cleanVal(rec.PdfDownloadable || rec.pdfDownloadable);
-            if (freshDl) pdfDlSel.value = parseBooleanFlag(freshDl) ? 'Yes' : 'No';
+          const freshDl = cleanVal(rec.PdfDownloadable || rec.pdfDownloadable);
+          if (freshDl) {
+            if (pdfDlSel) pdfDlSel.value = parseBooleanFlag(freshDl) ? 'Yes' : 'No';
+            setAdminUploadDownloadableSpec(freshDl);
           }
           window.__rpEditingOriginalMaterial = { ...window.__rpEditingOriginalMaterial, ...rec };
           if (typeof autoCalculateWordsAndStrokes === 'function') autoCalculateWordsAndStrokes();
@@ -7941,6 +8182,49 @@ export function editMaterialItem(id) {
       showToast(`Editing Material: ${item.Title || item.ID}`);
     }
 
+export function onAdminUploadDownloadableChange() {
+      const sel = document.getElementById('adm-upload-downloadable');
+      const wrap = document.getElementById('adm-upload-download-roles-wrap');
+      if (!wrap) return;
+      wrap.style.display = (sel && sel.value === 'custom') ? 'flex' : 'none';
+    }
+window.onAdminUploadDownloadableChange = onAdminUploadDownloadableChange;
+
+export function getAdminUploadDownloadableSpec() {
+      const sel = document.getElementById('adm-upload-downloadable');
+      const mode = String(sel?.value || 'No').trim();
+      if (mode === 'Yes') return 'Yes';
+      if (mode === 'custom') {
+        const roles = Array.from(document.querySelectorAll('#adm-upload-download-roles-wrap .adm-upload-dl-role-chk:checked'))
+          .map(c => String(c.value || '').trim().toLowerCase())
+          .filter(r => r === 'user' || r === 'member' || r === 'admin');
+        if (roles.length === 0) return 'No';
+        if (roles.length === 3) return 'Yes';
+        return `ROLES:${roles.join(',')}`;
+      }
+      return 'No';
+    }
+
+export function setAdminUploadDownloadableSpec(rawSpec) {
+      const sel = document.getElementById('adm-upload-downloadable');
+      const parsed = parseMaterialDownloadRolesSpec(rawSpec);
+      if (!sel) return;
+      if (parsed.mode === 'YES') {
+        sel.value = 'Yes';
+        document.querySelectorAll('#adm-upload-download-roles-wrap .adm-upload-dl-role-chk').forEach(chk => { chk.checked = true; });
+      } else if (parsed.mode === 'ROLES') {
+        sel.value = 'custom';
+        const roleSet = new Set(parsed.roles);
+        document.querySelectorAll('#adm-upload-download-roles-wrap .adm-upload-dl-role-chk').forEach(chk => {
+          chk.checked = roleSet.has(String(chk.value || '').trim().toLowerCase());
+        });
+      } else {
+        sel.value = 'No';
+        document.querySelectorAll('#adm-upload-download-roles-wrap .adm-upload-dl-role-chk').forEach(chk => { chk.checked = true; });
+      }
+      onAdminUploadDownloadableChange();
+    }
+
 export function cancelEditingMaterial(silent = false, _bypassUnsavedGuard = false) {
       if (!silent && !_bypassUnsavedGuard && typeof window.confirmDiscardUnsavedChanges === 'function') {
         const uploadCard = document.getElementById('admin-content-upload-card');
@@ -7974,6 +8258,7 @@ export function cancelEditingMaterial(silent = false, _bypassUnsavedGuard = fals
         cbtJsonSt.textContent = 'Paste any public JSON file URL above (or directly in the Questions box below). Questions will load automatically when students launch this test.';
       }
       if (document.getElementById('adm-upload-access')) document.getElementById('adm-upload-access').value = 'user';
+      setAdminUploadDownloadableSpec('No');
       setAdminUploadSelectedBatches('ALL');
       if (document.getElementById('adm-upload-medium')) document.getElementById('adm-upload-medium').value = '';
       if (document.getElementById('adm-upload-difficulty')) document.getElementById('adm-upload-difficulty').value = '';
@@ -8717,12 +9002,29 @@ export function hydrateAdminAutoDeletePolicyUI() {
       allMats.forEach(m => {
         let meta = {};
         try { if (m.ExtraMetaJson && m.ExtraMetaJson !== '-') meta = JSON.parse(String(m.ExtraMetaJson)); } catch (e) {}
-        const autoDelAt = meta.AutoDeleteAt || m.AutoDeleteAt || '';
+        const autoDelAt = (m.AutoDeleteAt && m.AutoDeleteAt !== '-') ? m.AutoDeleteAt : (meta.AutoDeleteAt || '');
+        const autoDelDays = parseInt((m.AutoDeleteDays && m.AutoDeleteDays !== '-') ? m.AutoDeleteDays : (meta.AutoDeleteDays || ''), 10) || 0;
+        const createdRaw = m.UploadedDate || m.CreatedDate || m.PostedDate || m.CreatedAt || '';
+        const expAt = (m.ExpireAt && m.ExpireAt !== '-') ? m.ExpireAt : (meta.ExpireAt || '');
+        let itemScheduled = false;
+        let itemDue = false;
         if (autoDelAt && autoDelAt !== '-') {
-          scheduledCount++;
+          itemScheduled = true;
           const ms = new Date(autoDelAt).getTime();
-          if (!isNaN(ms) && nowMs >= ms) dueCount++;
+          if (!isNaN(ms) && nowMs >= ms) itemDue = true;
         }
+        if (!itemDue && autoDelDays > 0 && createdRaw && createdRaw !== '-') {
+          itemScheduled = true;
+          const cMs = new Date(createdRaw).getTime();
+          if (!isNaN(cMs) && (nowMs - cMs) >= (autoDelDays * 86400000)) itemDue = true;
+        }
+        if (!itemDue && p.deleteExpiredAutomatically && expAt && expAt !== '-') {
+          itemScheduled = true;
+          const eMs = new Date(expAt).getTime();
+          if (!isNaN(eMs) && nowMs >= eMs) itemDue = true;
+        }
+        if (itemScheduled) scheduledCount++;
+        if (itemDue) dueCount++;
       });
       if (sum) {
         const parts = [];
@@ -8731,6 +9033,7 @@ export function hydrateAdminAutoDeletePolicyUI() {
         if (p.scheduleTime) parts.push(`Daily: ${p.scheduleTime}`);
         if (scheduledCount > 0) parts.push(`${scheduledCount} scheduled (${dueCount} due now)`);
         sum.textContent = parts.length ? parts.join(' · ') : 'No auto-delete rules active';
+        sum.style.color = dueCount > 0 ? '#dc2626' : 'var(--text-muted)';
       }
     }
 
@@ -8771,8 +9074,32 @@ export async function runAutoDeleteExpiredMaterialsNow() {
         maxAgeDays: enabled ? defaultDays : 0,
         targetTypes: [targetType]
       });
-      showToast(res?.message || 'Auto-delete check finished.');
+      showToast(res?.message || 'Auto-delete check finished.', !res?.success);
       if (res && res.success && res.deletedCount > 0) {
+        const delSet = new Set((res.deletedIds || []).map(x => String(x || '').trim()).filter(Boolean));
+        if (delSet.size > 0) {
+          if (portalState.adminData && Array.isArray(portalState.adminData.materials)) {
+            portalState.adminData.materials = portalState.adminData.materials.filter(m => !delSet.has(String(m.ID || m.id || '').trim()));
+          }
+          if (Array.isArray(portalState.materialsData)) {
+            portalState.materialsData = portalState.materialsData.filter(m => !delSet.has(String(m.ID || m.id || '').trim()));
+          }
+          if (portalState.globalData) {
+            if (Array.isArray(portalState.globalData.materials)) {
+              portalState.globalData.materials = portalState.globalData.materials.filter(m => !delSet.has(String(m.ID || m.id || '').trim()));
+            }
+            if (Array.isArray(portalState.globalData.homework)) {
+              portalState.globalData.homework = portalState.globalData.homework.filter(h => !delSet.has(String(h.ID || h.id || '').trim()));
+            }
+            if (Array.isArray(portalState.globalData.announcements)) {
+              portalState.globalData.announcements = portalState.globalData.announcements.filter(a => !delSet.has(String(a.ID || a.id || '').trim()));
+            }
+          }
+          saveFastPortalCache();
+          renderAdminMaterialsTable();
+          if (typeof window.renderAnnouncements === 'function') window.renderAnnouncements();
+          if (typeof window.renderHomework === 'function') window.renderHomework();
+        }
         selectedAdminMaterialIds.clear();
         loadAdminData();
       }
@@ -9023,7 +9350,13 @@ export function renderAdminMaterialsTable() {
 
         const hasAttachedPdf = Boolean((m.AttachedPdfUrl && String(m.AttachedPdfUrl).trim() !== '' && String(m.AttachedPdfUrl).trim() !== '-') || m.HasAttachedPdf);
         const rawPdfDl = String(m.PdfDownloadable ?? m.pdfDownloadable ?? meta.PdfDownloadable ?? '').trim();
-        const isPdfDl = rawPdfDl ? parseBooleanFlag(rawPdfDl) : (String(m.AccessLevel || '').toLowerCase() === 'public');
+        const parsedDlSpec = parseMaterialDownloadRolesSpec(rawPdfDl || 'No');
+        const isPdfDl = parsedDlSpec.mode === 'YES' || parsedDlSpec.mode === 'ROLES';
+        const dlBadgeLabel = parsedDlSpec.mode === 'YES'
+          ? 'Downloadable (User, Member, Admin)'
+          : (parsedDlSpec.mode === 'ROLES'
+              ? `Downloadable (${parsedDlSpec.roles.map(r => r.charAt(0).toUpperCase() + r.slice(1)).join(', ')})`
+              : 'View-Only (No Download)');
         const targetBatchDisplay = (m.TargetBatch && String(m.TargetBatch).trim() !== '' && String(m.TargetBatch).trim() !== '-' && String(m.TargetBatch).trim().toUpperCase() !== 'ALL')
           ? String(m.TargetBatch).trim()
           : 'All Batches';
@@ -9034,14 +9367,17 @@ export function renderAdminMaterialsTable() {
           <td><span style="font-weight:700; text-transform:uppercase; font-size:11px; color:var(--primary);">${escapeHtml(m.Type || '-')}</span></td>
           <td>
             <div style="font-weight:700; color:var(--secondary);">${escapeHtml(m.Title || '-')}</div>
-            ${hasAttachedPdf ? `<div style="margin-top:3px; font-size:10.5px; font-weight:700; color:${isPdfDl ? '#059669' : '#b91c1c'};"><i class="fa-solid fa-file-pdf"></i> Lecture PDF (${isPdfDl ? 'Downloadable' : 'View-Only'})</div>` : ''}
+            ${hasAttachedPdf ? `<div style="margin-top:3px; font-size:10.5px; font-weight:700; color:${isPdfDl ? '#059669' : '#b91c1c'};"><i class="fa-solid fa-file-pdf"></i> Lecture PDF (${escapeHtml(dlBadgeLabel)})</div>` : ''}
           </td>
           <td>
             <div>${escapeHtml(m.Subtab || '-')}</div>
             <div style="font-size:10.5px; color:var(--text-muted); margin-top:2px;">Batch: <strong style="color:var(--secondary);">${escapeHtml(targetBatchDisplay)}</strong></div>
           </td>
           <td class="mono-num">${scheduleLabel}</td>
-          <td><span style="font-weight:700; font-size:11px; text-transform:uppercase;">${escapeHtml(m.AccessLevel || 'user')}</span></td>
+          <td>
+            <span style="font-weight:700; font-size:11px; text-transform:uppercase;">${escapeHtml(m.AccessLevel || 'user')}</span>
+            <div style="font-size:10px; font-weight:700; margin-top:2px; color:${isPdfDl ? '#059669' : 'var(--text-muted)'};"><i class="fa-solid ${isPdfDl ? 'fa-download' : 'fa-lock'}"></i> ${escapeHtml(dlBadgeLabel)}</div>
+          </td>
           <td>
             <div style="display:flex; gap:5px; flex-wrap:wrap;">
               <button type="button" class="btn btn-secondary btn-sm" onclick="window.previewAdminMaterialItem('${safeMidAttr}')" title="Preview material"><i class="fa-solid fa-eye"></i> Preview</button>

@@ -3171,13 +3171,48 @@ export function streamRenderCardsToContainer(container, items, buildCardElementF
       }
     }
 
+export function isDashboardNoticeOrHomeworkVisible(item, user) {
+      if (!item || typeof item !== 'object') return false;
+      const nowMs = Date.now();
+      const pubStr = String(item.PublishAt || item.publishAt || '').trim();
+      if (pubStr && pubStr !== '-') {
+        const pubMs = new Date(pubStr).getTime();
+        if (!isNaN(pubMs) && nowMs < pubMs) return false;
+      }
+      const expStr = String(item.ExpireAt || item.expireAt || '').trim();
+      if (expStr && expStr !== '-') {
+        const expMs = new Date(expStr).getTime();
+        if (!isNaN(expMs) && nowMs >= expMs) return false;
+      }
+      const autoDelStr = String(item.AutoDeleteAt || item.autoDeleteAt || '').trim();
+      if (autoDelStr && autoDelStr !== '-') {
+        const adMs = new Date(autoDelStr).getTime();
+        if (!isNaN(adMs) && nowMs >= adMs) return false;
+      }
+      const autoDelDays = parseInt(String(item.AutoDeleteDays || item.autoDeleteDays || '').trim(), 10) || 0;
+      const createdStr = String(item.CreatedDate || item.PostedDate || item.UploadedDate || item.createdAt || '').trim();
+      if (autoDelDays > 0 && createdStr && createdStr !== '-') {
+        const cMs = new Date(createdStr).getTime();
+        if (!isNaN(cMs) && (nowMs - cMs) >= (autoDelDays * 86400000)) return false;
+      }
+      const isStaff = user && (user.role === 'admin' || user.role === 'superadmin');
+      const tb = String(item.TargetBatch || item.targetBatch || 'ALL_BATCHES').trim();
+      if (!isStaff && tb && tb !== '-' && tb.toUpperCase() !== 'ALL_BATCHES' && tb.toUpperCase() !== 'ALL' && user) {
+        if (typeof userHasBatchAssigned === 'function') {
+          return userHasBatchAssigned(user.userId, tb, user.Batch || user.batch);
+        }
+      }
+      return true;
+    }
+
 export function renderAnnouncements() {
       const list = document.getElementById('announcement-list');
       const dotsContainer = document.getElementById('announcement-dots');
       if (!list) return;
       list.innerHTML = '';
       
-      const items = sortMaterialsLatestFirst(portalState.globalData.announcements || []);
+      const rawItems = sortMaterialsLatestFirst(portalState.globalData.announcements || []);
+      const items = rawItems.filter(a => isDashboardNoticeOrHomeworkVisible(a, portalState.currentUser));
       const itemsPerPage = 5;
       const totalPages = Math.ceil(items.length / itemsPerPage) || 1;
 
@@ -3237,7 +3272,7 @@ export function renderAnnouncements() {
 }
 
 export function paginateAnnouncements(dir) {
-      const items = portalState.globalData.announcements || [];
+      const items = (portalState.globalData.announcements || []).filter(a => isDashboardNoticeOrHomeworkVisible(a, portalState.currentUser));
       const itemsPerPage = 5;
       const totalPages = Math.ceil(items.length / itemsPerPage) || 1;
 
@@ -3258,7 +3293,7 @@ export function renderHomework() {
   if (!list) return;
   list.innerHTML = '';
   
-  let items = sortMaterialsLatestFirst(portalState.globalData.homework || []);
+  let items = sortMaterialsLatestFirst(portalState.globalData.homework || []).filter(hw => isDashboardNoticeOrHomeworkVisible(hw, portalState.currentUser));
   if (items.length === 0) {
     list.appendChild(createInlineDataLoadStatusEl(false));
     return;
@@ -3274,16 +3309,7 @@ export function renderHomework() {
   }
   const targetDate = (dateFilterInput && dateFilterInput.value) ? dateFilterInput.value : todayStr;
 
-  const isStaff = portalState.currentUser && (portalState.currentUser.role === 'admin' || portalState.currentUser.role === 'superadmin');
-
   let filteredItems = items.filter(hw => {
-    const hwBatch = hw.TargetBatch || hw.targetBatch || 'ALL_BATCHES';
-    if (!isStaff && hwBatch !== 'ALL_BATCHES' && portalState.currentUser) {
-      const hasBatch = (typeof userHasBatchAssigned === 'function')
-        ? userHasBatchAssigned(portalState.currentUser.userId, hwBatch, portalState.currentUser.Batch || portalState.currentUser.batch)
-        : (typeof getUserAssignedBatch === 'function' ? getUserAssignedBatch(portalState.currentUser.userId) === hwBatch : true);
-      if (!hasBatch) return false;
-    }
     const hwDate = formatDateStr(hw.TargetDate || hw.date || '');
     return hwDate === targetDate;
   });

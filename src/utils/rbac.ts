@@ -46,7 +46,6 @@ export const SUPERADMIN_ONLY_ACTIONS: ReadonlySet<string> = new Set([
   'saveFranchiseBranches',
   'configureSystemAutomationTriggers',
   'saveContentAutoDeletePolicy',
-  'purgeExpiredMaterials',
   'saveMandatoryMobileVerificationSetting',
   'archiveOldTestHistoryRows',
   'archiveOldActivityLogs',
@@ -64,6 +63,7 @@ export const ADMIN_AND_ABOVE_ACTIONS: ReadonlySet<string> = new Set([
   'uploadMaterial',
   'deleteMaterial',
   'bulkDeleteMaterials',
+  'purgeExpiredMaterials',
   'updateMaterial',
   'adminReplyFeedback',
   'updateMemberAccessScope',
@@ -112,6 +112,7 @@ export const ADMIN_AND_ABOVE_ACTIONS: ReadonlySet<string> = new Set([
   'deleteBook',
   'getBookOrders',
   'updateBookOrderStatus',
+  'saveBookCoupons',
 ]);
 
 export const ALL_PORTAL_ROUTE_TABS: ReadonlySet<string> = new Set([

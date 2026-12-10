@@ -295,7 +295,18 @@ export function getAllowedStudentPortalTabsForUser(userObj) {
 
 export function isStudentPortalTabAllowedForCurrentUser(tabName) {
   const norm = String(tabName || '').toLowerCase().trim();
-  if (!norm || norm === 'dashboard' || norm === 'profile' || norm === 'buy-plans' || norm === 'books' || norm === 'admin' || norm === 'analytics') return true;
+  if (
+    !norm ||
+    norm === 'dashboard' ||
+    norm === 'profile' ||
+    norm === 'buy-plans' ||
+    norm === 'books' ||
+    norm === 'weak-vault' ||
+    norm === 'cbt-revision' ||
+    norm === 'learningtyping' ||
+    norm === 'admin' ||
+    norm === 'analytics'
+  ) return true;
   if (!portalState.currentUser) return true;
   const allowed = getAllowedStudentPortalTabsForUser(portalState.currentUser);
   return allowed.includes(norm);

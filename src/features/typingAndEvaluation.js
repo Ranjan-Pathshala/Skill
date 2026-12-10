@@ -11,11 +11,11 @@ import { DEFAULT_LOGO_URL, HISTORY_PER_PAGE, apiCall, filterRecordsForCurrentUse
 import { escapeHtml, formatLocalDate, getLocalDateString } from '../utils/formatting.ts';
 import { isActionBlockedByUnverifiedEmail, navigateTo, sortMaterialsLatestFirst } from './authAndNavigation.js';
 import { configureActiveTestModalChrome, getActiveEvaluationRules, openPdfModal, stopExamHallSynth, triggerRuleReadingTimeBeforeTest } from './mediaAndDictation.js';
-import { checkAndTriggerHighScoreNotification, pushAdminRealtimeNotification, userHasBatchAssigned } from './adminPanel.js';
+import { checkAndTriggerHighScoreNotification, getEffectiveAdminRawPermissionsString, pushAdminRealtimeNotification, userHasBatchAssigned } from './adminPanel.js';
 import { applySavedRuleToEphemeralModal, purgeFakeInjectedRules, resetEphemeralRuleModalDefaults } from './videoAndTutor.js';
 import { buildCompleteRuleDetailsGridHtml } from './cbtArena.js';
 import { buildDriveImageCdnUrl, buildProtectedMediaProxyUrl, extractGoogleDriveFileId, isGoogleDriveOrDocsUrl, unwrapProxyAndNormalizeDownloadUrl } from '../utils/mediaProxy.ts';
-import { evaluateTestReattemptPermission, getSpecialCourseLabel, isMaterialModuleAllowedForUser, isMemberAllowedForMaterialBatch, normalizeBatchList, resolveAttachedPdfDownloadPermission } from '../utils/permissions.ts';
+import { canAdminViewMaterialScope, evaluateTestReattemptPermission, getSpecialCourseLabel, isMaterialModuleAllowedForUser, isMemberAllowedForMaterialBatch, normalizeBatchList, resolveAttachedPdfDownloadPermission, resolveMaterialRoleDownloadPermission } from '../utils/permissions.ts';
 import html2canvas from 'html2canvas';
 import { jsPDF } from 'jspdf';
 import { buildEvaluationTokens, extractTokenPunctuation, getPunctRuleModeLabel, normalizePunctRuleMode, stripAllTokenPunctuation, stripTokenEdgePunctuation } from '../utils/evaluationEngine.ts';
@@ -2338,10 +2338,76 @@ export function checkMaterialAccessPermissions(accessLevelRaw, itemOrTargetBatch
     const materialTypeRaw = itemOrTargetBatch && typeof itemOrTargetBatch === 'object'
       ? (itemOrTargetBatch.Type || itemOrTargetBatch.type || itemOrTargetBatch.materialType || '')
       : '';
+    let rawItemPdfDownloadable = '';
+    if (itemOrTargetBatch && typeof itemOrTargetBatch === 'object') {
+      rawItemPdfDownloadable = String(
+        itemOrTargetBatch.PdfDownloadable ??
+        itemOrTargetBatch.pdfDownloadable ??
+        itemOrTargetBatch.DownloadAllowedRoles ??
+        itemOrTargetBatch.downloadAllowedRoles ??
+        ''
+      ).trim();
+      if ((!rawItemPdfDownloadable || rawItemPdfDownloadable === '-') && itemOrTargetBatch.ExtraMetaJson && itemOrTargetBatch.ExtraMetaJson !== '-') {
+        try {
+          const pm = JSON.parse(String(itemOrTargetBatch.ExtraMetaJson));
+          rawItemPdfDownloadable = String(pm.PdfDownloadable ?? pm.pdfDownloadable ?? '').trim();
+        } catch (_e) {}
+      }
+    }
+    const evalCanDownload = (canViewFlag, fallbackFlag = false) =>
+      resolveMaterialRoleDownloadPermission({
+        canView: Boolean(canViewFlag),
+        role,
+        isSuperadmin: role === 'superadmin',
+        pdfDownloadable: rawItemPdfDownloadable,
+        fallbackCanDownload: Boolean(fallbackFlag)
+      });
 
     // 1. SUPERADMIN GLOBAL OVERRIDE: Can view AND download ALL materials regardless of access level, course, or target batch
     if (role === 'superadmin') {
       return { canView: true, canDownload: true, requiredRoleLabel: 'Superadmin Full Access', targetBatch: batchTag };
+    }
+
+    // 1A. ADMIN MATERIAL VIEWING SCOPE CHECK (Enforce Superadmin restrictions on Free, Member (including 7 sections), Allowed/Blocked Batches)
+    if (role === 'admin') {
+      const effAdminPerms = typeof getEffectiveAdminRawPermissionsString === 'function'
+        ? getEffectiveAdminRawPermissionsString(portalState.currentUser)
+        : (portalState.currentUser?.adminPermissions || portalState.currentUser?.AdminPermissions || 'ALL');
+      const adminViewCheck = canAdminViewMaterialScope(effAdminPerms, {
+        role: 'admin',
+        accessLevel: access,
+        targetBatch: rawTargetBatch,
+        materialType: materialTypeRaw
+      });
+      if (!adminViewCheck.allowed) {
+        return {
+          canView: false,
+          canDownload: false,
+          requiredRoleLabel: adminViewCheck.reason || 'Restricted by Superadmin',
+          targetBatch: batchTag
+        };
+      }
+    }
+
+    // 1A-2. TOUCH-TYPING STUDIO (learningtyping) OPEN ACCESS:
+    // Touch-Typing Studio exercises & passages are available to all logged-in students in Free Batch (RP-Trail) and all batches
+    const normMatType = String(materialTypeRaw || '').toLowerCase().replace(/[-_\s]/g, '').trim();
+    if (
+      isLoggedIn &&
+      role !== 'admin' &&
+      normMatType === 'learningtyping' &&
+      !isServerRedactedLock &&
+      access !== 'admin' &&
+      access !== 'admin_only' &&
+      access !== 'superadmin' &&
+      access !== 'superadmin_only'
+    ) {
+      return {
+        canView: true,
+        canDownload: evalCanDownload(true, false),
+        requiredRoleLabel: 'Touch-Typing Studio (All Batches)',
+        targetBatch: batchTag
+      };
     }
 
     // 1B. SPECIAL COURSE / MODULE PERMISSION CHECK (for Students & Members allowed specific courses)
@@ -2376,46 +2442,46 @@ export function checkMaterialAccessPermissions(accessLevelRaw, itemOrTargetBatch
       return { canView: false, canDownload: false, requiredRoleLabel: lockLbl, targetBatch: batchTag };
     }
 
-    // 2. PUBLIC MATERIAL: All can open & download (if batch-restricted, only allotted batch users can open/download; card still visible to all)
+    // 2. PUBLIC MATERIAL: All can open; download controlled by material Download Permission (default No, or Yes / Role-specific)
     if (access === 'public') {
       if (isBatchRestricted && !isInAllottedBatch && role !== 'admin') {
         return { canView: false, canDownload: false, requiredRoleLabel: `Batch: ${rawTargetBatch}`, targetBatch: batchTag };
       }
-      return { canView: true, canDownload: true, requiredRoleLabel: 'Public (All Users)', targetBatch: batchTag };
+      return { canView: true, canDownload: evalCanDownload(true, true), requiredRoleLabel: 'Public (All Users)', targetBatch: batchTag };
     }
 
-    // 3. USER MATERIAL: User, Member, Admin, Superadmin, and Allotted Batch User can open; NO ONE can download (except Superadmin)
+    // 3. USER MATERIAL: User, Member, Admin, Superadmin, and Allotted Batch User can open; download controlled by per-material Download Permission
     if (access === 'user' || access === 'user_viewable') {
       const canView = isBatchRestricted
         ? (isLoggedIn && (isInAllottedBatch || role === 'admin'))
         : (isLoggedIn && ['user', 'member', 'admin'].includes(role));
       return {
         canView,
-        canDownload: false,
-        requiredRoleLabel: isBatchRestricted ? `Batch: ${rawTargetBatch} (User+)` : 'Registered Users (View Only)',
+        canDownload: evalCanDownload(canView, false),
+        requiredRoleLabel: isBatchRestricted ? `Batch: ${rawTargetBatch} (User+)` : 'Registered Users',
         targetBatch: batchTag
       };
     }
 
-    // 4. MEMBER MATERIAL: Member, Admin, Superadmin, and Allotted Paid-Batch Student can open; NO ONE can download (except Superadmin)
+    // 4. MEMBER MATERIAL: Member, Admin, Superadmin, and Allotted Paid-Batch Student can open; download controlled by per-material Download Permission
     if (access === 'member' || access === 'member_viewable') {
       const canView = isBatchRestricted
         ? (((role === 'member' || !isFreeTrailMat) && isLoggedIn && isInAllottedBatch) || role === 'admin')
         : (role === 'member' || role === 'admin');
       return {
         canView,
-        canDownload: false,
+        canDownload: evalCanDownload(canView, false),
         requiredRoleLabel: isBatchRestricted ? `Batch: ${rawTargetBatch} (Members Only)` : 'Members & Admins Only',
         targetBatch: batchTag
       };
     }
 
-    // 5. ADMIN MATERIAL: Admin, Superadmin, and Allotted Batch User can open; NO ONE can download (except Superadmin)
+    // 5. ADMIN MATERIAL: Admin, Superadmin, and Allotted Batch User can open; download controlled by per-material Download Permission
     if (access === 'admin' || access === 'admin_only') {
       const canView = (role === 'admin') || (isBatchRestricted && isLoggedIn && isInAllottedBatch);
       return {
         canView,
-        canDownload: false,
+        canDownload: evalCanDownload(canView, false),
         requiredRoleLabel: isBatchRestricted ? `Admin / Batch: ${rawTargetBatch}` : 'Admins & Superadmin Only',
         targetBatch: batchTag
       };
@@ -2431,10 +2497,11 @@ export function checkMaterialAccessPermissions(accessLevelRaw, itemOrTargetBatch
       };
     }
 
-    // Default safe fallback: logged-in view only, no download
+    // Default safe fallback: logged-in view only, download controlled by per-material Download Permission
+    const fallbackCanView = isLoggedIn && (!isBatchRestricted || isInAllottedBatch || role === 'admin');
     return {
-      canView: isLoggedIn && (!isBatchRestricted || isInAllottedBatch || role === 'admin'),
-      canDownload: false,
+      canView: fallbackCanView,
+      canDownload: evalCanDownload(fallbackCanView, false),
       requiredRoleLabel: isBatchRestricted ? `Batch: ${rawTargetBatch}` : 'Registered Users',
       targetBatch: batchTag
     };
@@ -2850,6 +2917,7 @@ export async function downloadItem(url, title, accessLevel = 'public', targetBat
     const effectiveCanDownload = hasExplicitOverride
       ? resolveAttachedPdfDownloadPermission({
           canView: perms.canView,
+          role: roleLower,
           isSuperadmin: roleLower === 'superadmin',
           pdfDownloadable: opts.allowDownloadOverride,
           fallbackCanDownload: perms.canDownload

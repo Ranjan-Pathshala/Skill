@@ -321,7 +321,8 @@ export function computeEffectiveTabsForUserFromFeeConfig(
     parsedRaw.includes('all_tabs');
 
   if (!isDefaultAll) {
-    return rawPerms;
+    const ensuredSet = new Set<string>(['dashboard', 'weak-vault', 'learningtyping', 'cbt-revision', 'buy-plans', ...parsedRaw]);
+    return Array.isArray(rawPerms) ? Array.from(ensuredSet) : Array.from(ensuredSet).join(',');
   }
 
   const gState = (globalThis as unknown as {
@@ -499,10 +500,10 @@ export function resolveAllowedStudentPortalTabs(
   allowed.add('dashboard');
   allowed.add('profile');
   allowed.add('buy-plans');
+  allowed.add('weak-vault');
+  allowed.add('cbt-revision');
+  allowed.add('learningtyping');
 
-  // Keep companion dedicated views accessible when their parent feature tab is allowed
-  if (allowed.has('words')) allowed.add('weak-vault');
-  if (allowed.has('cbttest')) allowed.add('cbt-revision');
   if (allowed.has('batch-leaderboard')) allowed.add('batchhub');
   if (allowed.has('test') || allowed.has('dashboard')) {
     allowed.add('attendance-matrix');
@@ -597,10 +598,23 @@ export const ALL_ADMIN_UPLOAD_TYPES = [
   'announcement',
 ] as const;
 
+export interface AdminMaterialViewScopeInput {
+  matAllowFree?: boolean;
+  matAllowMember?: boolean;
+  matMemberSections?: 'ALL' | string[];
+  matBatches?: 'ALL' | string[];
+  matBlockedBatches?: string[];
+}
+
 export interface ParsedAdminPermissionConfig {
   subtabs: 'ALL' | string[];
   uploadTypes: 'ALL' | string[];
   uploadBatches: 'ALL' | string[];
+  matAllowFree: boolean;
+  matAllowMember: boolean;
+  matMemberSections: 'ALL' | string[];
+  matBatches: 'ALL' | string[];
+  matBlockedBatches: string[];
 }
 
 export function normalizeUploadMaterialTypeKey(rawType: unknown): string {
@@ -614,13 +628,27 @@ export function normalizeUploadMaterialTypeKey(rawType: unknown): string {
 export function parseAdminPermissionConfig(rawPermsStr: unknown): ParsedAdminPermissionConfig {
   const raw = String(rawPermsStr ?? '').trim();
   if (!raw || raw.toUpperCase() === 'ALL' || raw === '*') {
-    return { subtabs: 'ALL', uploadTypes: 'ALL', uploadBatches: 'ALL' };
+    return {
+      subtabs: 'ALL',
+      uploadTypes: 'ALL',
+      uploadBatches: 'ALL',
+      matAllowFree: true,
+      matAllowMember: true,
+      matMemberSections: 'ALL',
+      matBatches: 'ALL',
+      matBlockedBatches: [],
+    };
   }
 
   const segments = raw.split(';').map((s) => s.trim()).filter(Boolean);
   let subtabsSegment = '';
   let typesSegment = '';
   let batchesSegment = '';
+  let matFreeSeg = '';
+  let matMemberSeg = '';
+  let matMemberSecsSeg = '';
+  let matBatchesSeg = '';
+  let matBlockedSeg = '';
 
   for (const seg of segments) {
     const upper = seg.toUpperCase();
@@ -628,6 +656,16 @@ export function parseAdminPermissionConfig(rawPermsStr: unknown): ParsedAdminPer
       typesSegment = seg.slice(6).trim();
     } else if (upper.startsWith('BATCHES=')) {
       batchesSegment = seg.slice(8).trim();
+    } else if (upper.startsWith('MAT_FREE=')) {
+      matFreeSeg = seg.slice(9).trim();
+    } else if (upper.startsWith('MAT_MEMBER=')) {
+      matMemberSeg = seg.slice(11).trim();
+    } else if (upper.startsWith('MAT_MEMBER_SECS=')) {
+      matMemberSecsSeg = seg.slice(16).trim();
+    } else if (upper.startsWith('MAT_BATCHES=')) {
+      matBatchesSeg = seg.slice(12).trim();
+    } else if (upper.startsWith('MAT_BLOCKED=')) {
+      matBlockedSeg = seg.slice(12).trim();
     } else if (!subtabsSegment) {
       subtabsSegment = seg;
     }
@@ -653,13 +691,56 @@ export function parseAdminPermissionConfig(rawPermsStr: unknown): ParsedAdminPer
       : uploadTypesRaw.map((t) => normalizeUploadMaterialTypeKey(t)).filter(Boolean);
   const uploadBatches = parseListOrAll(batchesSegment || 'ALL', false);
 
-  return { subtabs, uploadTypes, uploadBatches };
+  const parseBoolPerm = (val: string): boolean => {
+    const norm = String(val || '').trim().toLowerCase();
+    if (!norm) return true;
+    return !['0', 'no', 'false', 'off', 'blocked', 'none'].includes(norm);
+  };
+
+  const matAllowFree = parseBoolPerm(matFreeSeg);
+  let matAllowMember = parseBoolPerm(matMemberSeg);
+  const matMemberSecsRaw = parseListOrAll(matMemberSecsSeg || 'ALL', true);
+  let matMemberSections: 'ALL' | string[] = 'ALL';
+  if (!matAllowMember) {
+    matMemberSections = [];
+  } else if (matMemberSecsRaw !== 'ALL') {
+    const mappedSecs = Array.from(
+      new Set(
+        matMemberSecsRaw
+          .map((s) => mapMaterialTypeToCourseModule(s))
+          .filter((k) => SPECIAL_COURSE_MODULE_KEYS.includes(k)),
+      ),
+    );
+    if (mappedSecs.length === 0) {
+      matMemberSections = [];
+      matAllowMember = false;
+    } else if (mappedSecs.length >= SPECIAL_COURSE_MODULE_KEYS.length) {
+      matMemberSections = 'ALL';
+    } else {
+      matMemberSections = mappedSecs;
+    }
+  }
+  const matBatches = parseListOrAll(matBatchesSeg || 'ALL', false);
+  const matBlockedRaw = parseListOrAll(matBlockedSeg || 'NONE', false);
+  const matBlockedBatches = matBlockedRaw === 'ALL' ? [] : matBlockedRaw;
+
+  return {
+    subtabs,
+    uploadTypes,
+    uploadBatches,
+    matAllowFree,
+    matAllowMember,
+    matMemberSections,
+    matBatches,
+    matBlockedBatches,
+  };
 }
 
 export function encodeAdminPermissionConfig(
   subtabs: 'ALL' | string[],
   uploadTypes: 'ALL' | string[] = 'ALL',
   uploadBatches: 'ALL' | string[] = 'ALL',
+  materialScope?: AdminMaterialViewScopeInput,
 ): string {
   const subPart =
     subtabs === 'ALL'
@@ -682,7 +763,137 @@ export function encodeAdminPermissionConfig(
         ? `BATCHES=${uploadBatches.map((b) => String(b).trim()).filter(Boolean).join(',')}`
         : 'BATCHES=NONE';
 
-  return [subPart, typePart, batchPart].filter(Boolean).join(';');
+  const matFreePart = materialScope && materialScope.matAllowFree === false ? 'MAT_FREE=0' : '';
+  const rawMemberSecs = materialScope?.matMemberSections;
+  const cleanMemberSecs = Array.isArray(rawMemberSecs)
+    ? Array.from(
+        new Set(
+          rawMemberSecs
+            .map((s) => mapMaterialTypeToCourseModule(s))
+            .filter((k) => SPECIAL_COURSE_MODULE_KEYS.includes(k)),
+        ),
+      )
+    : null;
+  const isMemberCompletelyOff =
+    (materialScope && materialScope.matAllowMember === false) ||
+    (cleanMemberSecs !== null && cleanMemberSecs.length === 0);
+  const matMemberPart = isMemberCompletelyOff ? 'MAT_MEMBER=0' : '';
+  const matMemberSecsPart =
+    !isMemberCompletelyOff &&
+    cleanMemberSecs !== null &&
+    cleanMemberSecs.length > 0 &&
+    cleanMemberSecs.length < SPECIAL_COURSE_MODULE_KEYS.length
+      ? `MAT_MEMBER_SECS=${cleanMemberSecs.join(',')}`
+      : '';
+  const matBatchesVal = materialScope?.matBatches;
+  const matBatchesPart =
+    matBatchesVal === undefined || matBatchesVal === 'ALL'
+      ? ''
+      : Array.isArray(matBatchesVal) && matBatchesVal.length > 0
+        ? `MAT_BATCHES=${matBatchesVal.map((b) => String(b).trim()).filter(Boolean).join(',')}`
+        : 'MAT_BATCHES=NONE';
+  const matBlockedArr = Array.isArray(materialScope?.matBlockedBatches)
+    ? materialScope!.matBlockedBatches.map((b) => String(b).trim()).filter(Boolean)
+    : [];
+  const matBlockedPart = matBlockedArr.length > 0 ? `MAT_BLOCKED=${matBlockedArr.join(',')}` : '';
+
+  return [subPart, typePart, batchPart, matFreePart, matMemberPart, matMemberSecsPart, matBatchesPart, matBlockedPart]
+    .filter(Boolean)
+    .join(';');
+}
+
+export function canAdminViewMaterialScope(
+  rawPermsStr: unknown,
+  opts: {
+    role?: unknown;
+    accessLevel?: unknown;
+    targetBatch?: unknown;
+    materialType?: unknown;
+  } = {},
+): { allowed: boolean; reason: string } {
+  const roleLower = String(opts.role || 'admin').toLowerCase().trim();
+  if (roleLower === 'superadmin') return { allowed: true, reason: '' };
+  if (roleLower !== 'admin') return { allowed: true, reason: '' };
+
+  const parsed = parseAdminPermissionConfig(rawPermsStr);
+  const access = String(opts.accessLevel || 'public').toLowerCase().trim();
+  if (access === 'superadmin' || access === 'superadmin_only') {
+    return { allowed: false, reason: 'Superadmin Only' };
+  }
+
+  if (access === 'member' || access === 'member_viewable') {
+    if (!parsed.matAllowMember) {
+      return {
+        allowed: false,
+        reason: 'Blocked by Superadmin: Member-Level Materials Disabled',
+      };
+    }
+    if (parsed.matMemberSections !== 'ALL' && opts.materialType !== undefined && opts.materialType !== null && String(opts.materialType).trim() !== '') {
+      const courseSec = mapMaterialTypeToCourseModule(opts.materialType);
+      if (SPECIAL_COURSE_MODULE_KEYS.includes(courseSec) && !parsed.matMemberSections.includes(courseSec)) {
+        return {
+          allowed: false,
+          reason: `Blocked by Superadmin: Member Materials Disabled for ${getSpecialCourseLabel(courseSec)}`,
+        };
+      }
+    }
+  }
+
+  const targetBatchesList = normalizeBatchList(opts.targetBatch);
+  const isAllBatches =
+    targetBatchesList.length === 0 ||
+    targetBatchesList.some((b) => ['all', 'all_batches', '-', 'none', 'public', 'everyone', 'global'].includes(b.toLowerCase()));
+  const freeTokens = new Set(['rp-trail', 'free tier', 'free batch', 'free']);
+  const isFreeTrailBatch = targetBatchesList.some((b) => freeTokens.has(b.toLowerCase()));
+  const specificBatches = targetBatchesList.filter(
+    (b) =>
+      !freeTokens.has(b.toLowerCase()) &&
+      !['all', 'all_batches', '-', 'none', 'public', 'everyone', 'global'].includes(b.toLowerCase()),
+  );
+
+  const isFreeOpenMaterial =
+    isFreeTrailBatch ||
+    (isAllBatches && (access === 'public' || access === 'user' || access === 'user_viewable' || access === ''));
+
+  if (isFreeOpenMaterial && !parsed.matAllowFree && specificBatches.length === 0) {
+    return {
+      allowed: false,
+      reason: 'Blocked by Superadmin: Free / RP-Trail Materials Disabled',
+    };
+  }
+
+  if (parsed.matBatches !== 'ALL') {
+    const allowedSet = new Set(parsed.matBatches.map((b) => b.toLowerCase()));
+    if (specificBatches.length > 0) {
+      const hasPermittedSpecific = specificBatches.some((b) => allowedSet.has(b.toLowerCase()));
+      const hasPermittedFree = isFreeTrailBatch && parsed.matAllowFree;
+      if (!hasPermittedSpecific && !hasPermittedFree) {
+        return {
+          allowed: false,
+          reason: `Blocked by Superadmin: Batch Restricted (${specificBatches.join(', ')})`,
+        };
+      }
+    } else if (allowedSet.size === 0 && !parsed.matAllowFree && access !== 'member' && access !== 'member_viewable') {
+      return {
+        allowed: false,
+        reason: 'Blocked by Superadmin: Batch Material Access Disabled',
+      };
+    }
+  }
+
+  if (parsed.matBlockedBatches.length > 0 && specificBatches.length > 0) {
+    const blockedSet = new Set(parsed.matBlockedBatches.map((b) => b.toLowerCase()));
+    const hasNonBlockedBatch = specificBatches.some((b) => !blockedSet.has(b.toLowerCase()));
+    const hasPermittedFree = isFreeTrailBatch && parsed.matAllowFree;
+    if (!hasNonBlockedBatch && !hasPermittedFree) {
+      return {
+        allowed: false,
+        reason: `Blocked by Superadmin: Batch Blocked (${specificBatches.join(', ')})`,
+      };
+    }
+  }
+
+  return { allowed: true, reason: '' };
 }
 
 export function canAdminUploadMaterialScope(
@@ -784,6 +995,9 @@ export const PORTAL_NON_COURSE_HELPER_TABS: readonly string[] = [
   'batchhub',
   'attendance-matrix',
   'planner-goals',
+  'weak-vault',
+  'cbt-revision',
+  'learningtyping',
   'feedback',
 ];
 
@@ -813,6 +1027,11 @@ export function isMaterialModuleAllowedForUser(
   const roleStr = String(userObj.role ?? userObj.Role ?? 'user').toLowerCase().trim();
   if (roleStr === 'superadmin' || roleStr === 'admin') return true;
 
+  const rawNorm = String(materialTypeOrTab || '').toLowerCase().replace(/[-_\s]/g, '').trim();
+  if (rawNorm === 'learningtyping' || rawNorm === 'weakvault' || rawNorm === 'cbtrevision') {
+    return true;
+  }
+
   const moduleKey = mapMaterialTypeToCourseModule(materialTypeOrTab);
   if (!SPECIAL_COURSE_MODULE_KEYS.includes(moduleKey)) return true;
 
@@ -839,7 +1058,6 @@ export function isMaterialModuleAllowedForUser(
   }
 
   if (parsed.includes(moduleKey)) return true;
-  if (moduleKey === 'typingtest' && parsed.includes('learningtyping')) return true;
   return false;
 }
 
@@ -990,39 +1208,74 @@ export function isMemberAllowedForMaterialBatch(
   return false;
 }
 
+export function parseMaterialDownloadRolesSpec(rawSpec: unknown): {
+  mode: 'NO' | 'YES' | 'ROLES' | 'UNSET';
+  roles: Array<'user' | 'member' | 'admin'>;
+} {
+  if (rawSpec === true) {
+    return { mode: 'YES', roles: ['user', 'member', 'admin'] };
+  }
+  if (rawSpec === false) {
+    return { mode: 'NO', roles: [] };
+  }
+  const str = String(rawSpec ?? '').trim();
+  if (!str || str === '-') {
+    return { mode: 'UNSET', roles: [] };
+  }
+  const low = str.toLowerCase();
+  if (['yes', 'true', '1', 'allow', 'allowed', 'downloadable', 'all'].includes(low)) {
+    return { mode: 'YES', roles: ['user', 'member', 'admin'] };
+  }
+  if (['no', 'false', '0', 'deny', 'denied', 'none', 'viewonly', 'view-only', 'view_only'].includes(low)) {
+    return { mode: 'NO', roles: [] };
+  }
+  const stripped = low.replace(/^roles:\s*/i, '');
+  const roles = Array.from(
+    new Set(
+      stripped
+        .split(/[,;|]+/)
+        .map((r) => r.trim())
+        .filter((r): r is 'user' | 'member' | 'admin' => r === 'user' || r === 'member' || r === 'admin'),
+    ),
+  );
+  if (roles.length >= 3) {
+    return { mode: 'YES', roles: ['user', 'member', 'admin'] };
+  }
+  if (roles.length > 0) {
+    return { mode: 'ROLES', roles };
+  }
+  return { mode: 'NO', roles: [] };
+}
+
+export function resolveMaterialRoleDownloadPermission(params: {
+  canView: boolean;
+  role?: unknown;
+  isSuperadmin?: boolean;
+  pdfDownloadable?: unknown;
+  fallbackCanDownload?: boolean;
+}): boolean {
+  if (!params || !params.canView) return false;
+  const roleLow = String(params.role ?? '').toLowerCase().trim();
+  if (params.isSuperadmin || roleLow === 'superadmin') return true;
+  const parsed = parseMaterialDownloadRolesSpec(params.pdfDownloadable);
+  if (parsed.mode === 'NO') return false;
+  if (parsed.mode === 'YES') return true;
+  if (parsed.mode === 'ROLES') {
+    const normalizedCallerRole: 'user' | 'member' | 'admin' =
+      roleLow === 'admin' ? 'admin' : (roleLow === 'member' ? 'member' : 'user');
+    return parsed.roles.includes(normalizedCallerRole);
+  }
+  return Boolean(params.fallbackCanDownload);
+}
+
 export function resolveAttachedPdfDownloadPermission(params: {
   canView: boolean;
+  role?: unknown;
   isSuperadmin?: boolean;
   pdfDownloadable?: unknown;
   fallbackCanDownload: boolean;
 }): boolean {
-  if (!params || !params.canView) return false;
-  if (params.isSuperadmin) return true;
-  const raw = params.pdfDownloadable;
-  if (typeof raw === 'boolean') return raw;
-  const normalized = String(raw ?? '').trim().toLowerCase();
-  if (
-    normalized === 'yes' ||
-    normalized === 'true' ||
-    normalized === '1' ||
-    normalized === 'allow' ||
-    normalized === 'allowed' ||
-    normalized === 'downloadable'
-  ) {
-    return true;
-  }
-  if (
-    normalized === 'no' ||
-    normalized === 'false' ||
-    normalized === '0' ||
-    normalized === 'deny' ||
-    normalized === 'denied' ||
-    normalized === 'viewonly' ||
-    normalized === 'view-only'
-  ) {
-    return false;
-  }
-  return Boolean(params.fallbackCanDownload);
+  return resolveMaterialRoleDownloadPermission(params);
 }
 
 /**

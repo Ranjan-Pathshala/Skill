@@ -4581,7 +4581,8 @@
   /* Multicolour Dictation Studio Cards & Dark-Mode Parity */
   #rp-dictation-word-range-card,
   #stenoshala-exercise-hard-words-card,
-  #rp-dictation-practice-tools-grid > div {
+  #rp-dictation-practice-tools-grid,
+  #rp-dictation-shorthand-pad-card {
     position: relative;
     overflow: hidden;
     box-shadow: 0 8px 24px -10px rgba(15, 23, 42, 0.12);
@@ -4590,7 +4591,8 @@
 
   #rp-dictation-word-range-card::before,
   #stenoshala-exercise-hard-words-card::before,
-  #rp-dictation-practice-tools-grid > div::before {
+  #rp-dictation-practice-tools-grid::before,
+  #rp-dictation-shorthand-pad-card::before {
     content: "";
     position: absolute;
     top: 0;
@@ -4608,8 +4610,12 @@
     background: linear-gradient(90deg, #059669, #0d9488, #0284c7);
   }
 
-  #rp-dictation-practice-tools-grid > div::before {
+  #rp-dictation-practice-tools-grid::before {
     background: linear-gradient(90deg, #e11d48, #f59e0b, #4f46e5);
+  }
+
+  #rp-dictation-shorthand-pad-card::before {
+    background: linear-gradient(90deg, #2563eb, #0284c7, #10b981);
   }
 
   #rp-pyramid-config-card {
@@ -4621,7 +4627,9 @@
   }
 
   #rp-dictation-tts-punct-card {
-    border-top: 3px solid #10b981 !important;
+    border-top: 1px dashed var(--border) !important;
+    padding-top: 8px !important;
+    margin-top: 2px !important;
   }
 
   #rp-dictation-exam-hall-noise-card {
@@ -4632,8 +4640,10 @@
   body.dark-mode #rp-dictation-word-range-card,
   [data-theme="dark"] #stenoshala-exercise-hard-words-card,
   body.dark-mode #stenoshala-exercise-hard-words-card,
-  [data-theme="dark"] #rp-dictation-practice-tools-grid > div,
-  body.dark-mode #rp-dictation-practice-tools-grid > div {
+  [data-theme="dark"] #rp-dictation-practice-tools-grid,
+  body.dark-mode #rp-dictation-practice-tools-grid,
+  [data-theme="dark"] #rp-dictation-shorthand-pad-card,
+  body.dark-mode #rp-dictation-shorthand-pad-card {
     box-shadow: 0 12px 30px -10px rgba(0, 0, 0, 0.52);
   }
 
@@ -5118,8 +5128,32 @@ body.dark-mode .rp-studio-loader-card {
   gap: clamp(14px, 1.8vw, 22px) !important;
 }
 
-.form-group {
+.form-group:not([style*="margin: 0"]):not([style*="margin:0"]):not([style*="margin-bottom: 0"]):not([style*="margin-bottom:0"]) {
   margin-bottom: 16px !important;
+}
+
+#admin-subtab-form {
+  align-items: end !important;
+}
+
+#admin-subtab-form .form-group {
+  margin-bottom: 0 !important;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+}
+
+#admin-subtab-form .form-group label {
+  margin-bottom: 6px !important;
+  line-height: 1.3;
+}
+
+#admin-subtab-form .form-control,
+#admin-subtab-form .btn {
+  height: 42px !important;
+  min-height: 42px !important;
+  margin: 0 !important;
+  box-sizing: border-box !important;
 }
 
 .form-control,

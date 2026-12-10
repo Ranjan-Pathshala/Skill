@@ -2377,22 +2377,30 @@ async function startServer(): Promise<void> {
       }
 
       const minutesBeforeRaw = Number(body.minutesBefore ?? 15);
-      const minutesBefore = Number.isFinite(minutesBeforeRaw) ? Math.max(1, Math.min(120, Math.round(minutesBeforeRaw))) : 15;
+      const minutesBefore = Number.isFinite(minutesBeforeRaw) ? Math.max(1, Math.min(1440, Math.round(minutesBeforeRaw))) : 15;
+      const isVerifiedAdmin = sessionCheck.role === 'admin' || sessionCheck.role === 'superadmin';
+      const wantsTelegram = isVerifiedAdmin && body.dispatchTelegram === true;
+      const forceDispatch = wantsTelegram && body.force === true;
+      const requestedChannelRaw = sanitizeShortText(body.deliveryChannel || (wantsTelegram ? 'telegram' : 'both'), 20).toLowerCase();
+      const deliveryChannel = (requestedChannelRaw === 'email' || requestedChannelRaw === 'telegram' || requestedChannelRaw === 'both')
+        ? requestedChannelRaw
+        : 'telegram';
       const key = `${liveTestId}::${minutesBefore}m`;
       const existing = LIVE_TEST_REMINDER_STORE.get(key);
-      if (existing) {
-        res.json({ success: true, alreadySent: true, reminder: existing });
+      if (existing && !forceDispatch && !(wantsTelegram && !existing.dispatchedTelegram)) {
+        res.json({ success: true, alreadySent: true, dispatchedTelegram: Boolean(existing.dispatchedTelegram), reminder: existing });
         return;
       }
       const title = sanitizeShortText(body.title || 'Scheduled Live Test', 140);
       const category = sanitizeShortText(body.category || 'LIVE TEST', 30).toUpperCase();
       const targetBatch = sanitizeShortText(body.targetBatch || 'ALL', 80);
       const startTime = sanitizeShortText(body.startTime || '', 64);
+      const statusMode = sanitizeShortText(body.statusMode || '', 24).toLowerCase();
 
-      let dispatchedTelegram = false;
-      const isVerifiedAdmin = sessionCheck.role === 'admin' || sessionCheck.role === 'superadmin';
-      if (isVerifiedAdmin && body.dispatchTelegram === true) {
-        const gasRes = await forwardGasActionSafe('dispatchLiveTestAutoReminder', {
+      let dispatchedTelegram = Boolean(existing?.dispatchedTelegram);
+      let gasRes: Record<string, unknown> | null = null;
+      if (wantsTelegram) {
+        gasRes = await forwardGasActionSafe('dispatchLiveTestAutoReminder', {
           authUserId,
           authSessionToken,
           liveTestId,
@@ -2401,6 +2409,9 @@ async function startServer(): Promise<void> {
           targetBatch,
           minutesBefore,
           startTime,
+          statusMode,
+          deliveryChannel,
+          force: forceDispatch || Boolean(existing && !existing.dispatchedTelegram),
         });
         dispatchedTelegram = Boolean(gasRes && gasRes.dispatchedTelegram);
       }
@@ -2417,13 +2428,23 @@ async function startServer(): Promise<void> {
         sentAtMs: Date.now(),
         sentAt: new Date().toISOString(),
       };
-      if (LIVE_TEST_REMINDER_STORE.size >= MAX_REMINDER_RECORDS) {
-        const oldestKey = LIVE_TEST_REMINDER_STORE.keys().next().value;
-        if (oldestKey) LIVE_TEST_REMINDER_STORE.delete(oldestKey);
+      if (!wantsTelegram || dispatchedTelegram) {
+        if (LIVE_TEST_REMINDER_STORE.size >= MAX_REMINDER_RECORDS) {
+          const oldestKey = LIVE_TEST_REMINDER_STORE.keys().next().value;
+          if (oldestKey) LIVE_TEST_REMINDER_STORE.delete(oldestKey);
+        }
+        LIVE_TEST_REMINDER_STORE.set(key, record);
       }
-      LIVE_TEST_REMINDER_STORE.set(key, record);
+      const gasSuccess = gasRes ? (gasRes.success !== false) : true;
+      const gasMsg = gasRes && typeof gasRes.message === 'string' ? gasRes.message : '';
       res.setHeader('Cache-Control', 'no-store');
-      res.json({ success: true, alreadySent: false, dispatchedTelegram, reminder: record });
+      res.json({
+        success: wantsTelegram ? gasSuccess : true,
+        alreadySent: false,
+        dispatchedTelegram,
+        reminder: record,
+        ...(gasMsg ? { message: gasMsg } : {}),
+      });
     } catch {
       res.status(500).json({ success: false, message: 'Unable to record live test reminder.' });
     }

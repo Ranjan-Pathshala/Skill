@@ -55,6 +55,8 @@ export const READ_ONLY_ACTIONS = {
   'getFeeInstallmentLedger': true,
   'getGranularAuditDiffs': true,
   'getBooks': true,
+  'getBookCoupons': true,
+  'validateBookCoupon': true,
   'getBookOrders': true,
   'getMandatoryMobileVerificationSetting': true
 };
@@ -64,7 +66,8 @@ export const NON_CACHEABLE_READ_ACTIONS = {
   'logActivity': true,
   'verifySessionToken': true,
   'getBatchGroupMessages': true,
-  'validateFeeCoupon': true
+  'validateFeeCoupon': true,
+  'validateBookCoupon': true
 };
 
 export const AUTH_NON_RETRY_ACTIONS = {
@@ -109,6 +112,7 @@ export const QUEUEABLE_WRITE_ACTIONS = {
   'updateUserRoleStatus': true,
   'updateUserBatch': true,
   'saveBook': true,
+  'saveBookCoupons': true,
   'deleteBook': true,
   'submitBookOrder': true,
   'updateBookOrderStatus': true,
@@ -2735,6 +2739,21 @@ export async function verifyUserSession(forceRemote = false) {
                 ? '🔒 Your account has been locked across all devices by the Administrator.'
                 : '⚠️ Security Alert: Your account was signed in on another device. Cross-device lock is active (only 1 device allowed).');
               forceSingleDeviceLogout(msg, isBlocked, Boolean(checkRes.differentDevice || checkRes.reason === 'DIFFERENT_DEVICE_LOGIN'));
+            } else if (checkRes && checkRes.valid === true && portalState.currentUser) {
+              let userChanged = false;
+              if (checkRes.adminPermissions && String(portalState.currentUser.adminPermissions || '') !== String(checkRes.adminPermissions)) {
+                portalState.currentUser.adminPermissions = String(checkRes.adminPermissions);
+                portalState.currentUser.AdminPermissions = String(checkRes.adminPermissions);
+                userChanged = true;
+              }
+              if (checkRes.userRole && String(portalState.currentUser.role || '').toLowerCase() !== String(checkRes.userRole).toLowerCase()) {
+                portalState.currentUser.role = String(checkRes.userRole).toLowerCase();
+                userChanged = true;
+              }
+              if (userChanged) {
+                try { localStorage.setItem('rp_skill_user', JSON.stringify(portalState.currentUser)); } catch (_uSyncErr) {}
+                if (typeof window.applyAdminGranularPermissionsUI === 'function') window.applyAdminGranularPermissionsUI();
+              }
             }
           } finally {
             _sessionVerifyInFlightPromise = null;
@@ -5605,11 +5624,13 @@ window.streamCollectionOneByOne = async function (opts) {
 if (portalHooks && typeof portalHooks.on === 'function' && !window._rpCrossPortalSyncHookWired) {
   window._rpCrossPortalSyncHookWired = true;
   const CROSS_PORTAL_MUTATION_ACTIONS = new Set([
-    'uploadMaterial', 'updateMaterial', 'deleteMaterial', 'bulkDeleteMaterials',
-    'createSubtab', 'deleteSubtab', 'renameSubtab',
+    'uploadMaterial', 'updateMaterial', 'deleteMaterial', 'bulkDeleteMaterials', 'purgeExpiredMaterials',
+    'createSubtab', 'deleteSubtab', 'renameSubtab', 'manageSubtab',
     'saveEvaluationRules', 'deleteEvaluationRule',
     'saveScheduledLiveTests', 'saveInstituteBatches', 'renameInstituteBatch', 'toggleBatchEnrollment', 'deleteInstituteBatch',
-    'saveMaintenance', 'saveDashboardCustomBanner', 'saveDateSpecificBanners'
+    'saveMaintenance', 'saveDashboardCustomBanner', 'saveDateSpecificBanners',
+    'saveBook', 'saveBookCoupons', 'deleteBook', 'submitBookOrder', 'updateBookOrderStatus',
+    'saveFeeConfig', 'submitStudentFeePayment', 'verifyFeePayment'
   ]);
   portalHooks.on('afterApiSuccess', (action) => {
     if (!CROSS_PORTAL_MUTATION_ACTIONS.has(action)) return;

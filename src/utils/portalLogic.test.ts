@@ -44,6 +44,7 @@ import {
   parseAdminPermissionConfig,
   encodeAdminPermissionConfig,
   canAdminUploadMaterialScope,
+  canAdminViewMaterialScope,
   matchesMultiBatchTarget,
   SPECIAL_COURSE_MODULES,
   isMaterialModuleAllowedForUser,
@@ -52,6 +53,8 @@ import {
   mergeSpecialCoursePermissions,
   isBatchEnrollmentClosedFromMeta,
   resolveAttachedPdfDownloadPermission,
+  parseMaterialDownloadRolesSpec,
+  resolveMaterialRoleDownloadPermission,
   resolvePlanAllowedModules,
   evaluateTestReattemptPermission,
   normalizeDateYmdLocal,
@@ -63,6 +66,13 @@ import {
   buildUpiPaymentUri,
   daysUntilExpiry,
   filterEligibleCouponsForPlan,
+  computeBookCouponDiscount,
+  filterEligibleBookCoupons,
+  normalizeBookCouponFormatScope,
+  isBookCouponEligibleForFormat,
+  normalizePlanIncludedBooks,
+  computeDirectVirtualBookValidUntilYmd,
+  evaluateVirtualBookOrderValidity,
 } from './feeMath.ts';
 import {
   extractHardWordsFromPassage,
@@ -1021,7 +1031,22 @@ test('resolvePlanAllowedModules distinguishes explicit NONE, subset, and ALL/leg
   assert.deepEqual(resolvePlanAllowedModules('pitman, typingtest'), ['pitman', 'typingtest']);
   assert.equal(resolvePlanAllowedModules([]).length, SPECIAL_COURSE_MODULES.length);
   assert.equal(resolvePlanAllowedModules('ALL').length, SPECIAL_COURSE_MODULES.length);
-  assert.deepEqual(mergeSpecialCoursePermissions('ALL', ['none'], false), 'dashboard,profile,buy-plans,livetests,test,batch-leaderboard,batchhub,attendance-matrix,planner-goals,feedback');
+  assert.deepEqual(
+    mergeSpecialCoursePermissions('ALL', ['none'], false),
+    'dashboard,profile,buy-plans,livetests,test,batch-leaderboard,batchhub,attendance-matrix,planner-goals,weak-vault,cbt-revision,learningtyping,feedback',
+  );
+  const restrictedZeroCourseStudent = {
+    role: 'user',
+    batch: 'RP-Trail',
+    studentTabPermissions: mergeSpecialCoursePermissions('ALL', ['none'], false),
+  };
+  assert.equal(isMaterialModuleAllowedForUser(restrictedZeroCourseStudent, 'learningtyping'), true);
+  assert.equal(isMaterialModuleAllowedForUser(restrictedZeroCourseStudent, 'weak-vault'), true);
+  assert.equal(isMaterialModuleAllowedForUser(restrictedZeroCourseStudent, 'cbt-revision'), true);
+  const resolvedZeroTabs = resolveAllowedStudentPortalTabs(restrictedZeroCourseStudent, ['dashboard', 'weak-vault', 'cbt-revision', 'learningtyping', 'cbttest', 'audio']);
+  assert.equal(resolvedZeroTabs.includes('weak-vault'), true);
+  assert.equal(resolvedZeroTabs.includes('cbt-revision'), true);
+  assert.equal(resolvedZeroTabs.includes('learningtyping'), true);
 });
 
 test('evaluateTestReattemptPermission enforces 1-attempt rule on Free/ALL tests and unlocks batch-contained reattempts', () => {
@@ -1343,4 +1368,538 @@ test('formatAlertTitleCase capitalizes every word while preserving acronyms, ema
   assert.equal(formatAlertTitleCase(''), '');
 });
 
+test('Book Store coupons validate ALL vs SPECIFIC book targets, ₹0 discounts, limits, and plan bundled books normalize cleanly', () => {
+  const bookCoupons = [
+    {
+      code: 'BOOKALL20',
+      discountType: 'PERCENT',
+      value: 20,
+      appliesTo: 'ALL',
+      targetBookIds: [],
+      minAmount: 100,
+      maxUses: 10,
+      usedCount: 2,
+      active: true,
+    },
+    {
+      code: 'PITMANFREE',
+      discountType: 'PERCENT',
+      value: 100,
+      appliesTo: 'SPECIFIC',
+      targetBookIds: ['BK-PITMAN-01'],
+      minAmount: 0,
+      maxUses: 5,
+      usedCount: 1,
+      active: true,
+    },
+    {
+      code: 'EXPIREDBOOK',
+      discountType: 'FLAT',
+      value: 50,
+      appliesTo: 'ALL',
+      validUntil: '2025-01-01',
+      active: true,
+    },
+  ];
+  const nowMs = Date.parse('2026-06-15T12:00:00Z');
+
+  // Specific coupon unlocks 100% off (₹0 net) ONLY for BK-PITMAN-01
+  const freeBookRes = computeBookCouponDiscount(299, bookCoupons[1], 'BK-PITMAN-01', nowMs);
+  assert.equal(freeBookRes.valid, true);
+  assert.equal(freeBookRes.discountAmount, 299);
+  assert.equal(freeBookRes.netAmount, 0);
+
+  const wrongBookRes = computeBookCouponDiscount(299, bookCoupons[1], 'BK-DICT-02', nowMs);
+  assert.equal(wrongBookRes.valid, false);
+  assert.equal(wrongBookRes.discountAmount, 0);
+
+  const eligibleForPitman = filterEligibleBookCoupons(bookCoupons, 'BK-PITMAN-01', 299, nowMs);
+  assert.deepEqual(eligibleForPitman.map((c) => c.code), ['BOOKALL20', 'PITMANFREE']);
+
+  const eligibleForOther = filterEligibleBookCoupons(bookCoupons, 'BK-DICT-02', 299, nowMs);
+  assert.deepEqual(eligibleForOther.map((c) => c.code), ['BOOKALL20']);
+
+  // Plan included books normalization supports JSON strings, arrays, and colon notation while deduplicating per format
+  assert.deepEqual(
+    normalizePlanIncludedBooks(
+      JSON.stringify([
+        { bookId: 'BK-1', title: 'Pitman Key', formatType: 'virtual' },
+        { bookId: 'BK-1', title: 'Pitman Key', formatType: 'virtual' },
+        { bookId: 'BK-1', title: 'Pitman Key', formatType: 'physical' },
+      ]),
+    ),
+    [
+      { bookId: 'BK-1', title: 'Pitman Key', formatType: 'virtual' },
+      { bookId: 'BK-1', title: 'Pitman Key', formatType: 'physical' },
+    ],
+  );
+  assert.deepEqual(normalizePlanIncludedBooks('BK-10:physical, BK-11:virtual'), [
+    { bookId: 'BK-10', title: 'BK-10', formatType: 'physical' },
+    { bookId: 'BK-11', title: 'BK-11', formatType: 'virtual' },
+  ]);
+
+  // applicableBatches alias works identically to targetBatches for batch fee coupons
+  const legacyCoupons = [
+    {
+      code: 'COURTONLY',
+      discountType: 'FLAT',
+      value: 200,
+      appliesTo: 'BATCH',
+      applicableBatches: ['High Court Batch'],
+      active: true,
+    },
+  ];
+  assert.deepEqual(
+    filterEligibleCouponsForPlan(legacyCoupons, 'Batch Fee', 999, nowMs, 'High Court Batch').map((c) => c.code),
+    ['COURTONLY'],
+  );
+  assert.deepEqual(
+    filterEligibleCouponsForPlan(legacyCoupons, 'Batch Fee', 999, nowMs, 'SSC 80 WPM').map((c) => c.code),
+    [],
+  );
+  assert.deepEqual(
+    filterEligibleCouponsForPlan(legacyCoupons, 'Member Fee', 999, nowMs, 'High Court Batch').map((c) => c.code),
+    [],
+  );
+
+  // Book coupon formatScope (PHYSICAL, VIRTUAL, BOTH)
+  assert.equal(normalizeBookCouponFormatScope('physical'), 'PHYSICAL');
+  assert.equal(normalizeBookCouponFormatScope('virtual'), 'VIRTUAL');
+  assert.equal(normalizeBookCouponFormatScope('ebook'), 'VIRTUAL');
+  assert.equal(normalizeBookCouponFormatScope('both'), 'BOTH');
+
+  const formatCoupons = [
+    { code: 'PHYS50', discountType: 'FLAT', value: 50, appliesTo: 'ALL', formatScope: 'PHYSICAL', active: true },
+    { code: 'EBOOK30', discountType: 'FLAT', value: 30, appliesTo: 'ALL', formatScope: 'VIRTUAL', active: true },
+    { code: 'BOTH40', discountType: 'FLAT', value: 40, appliesTo: 'ALL', formatScope: 'BOTH', active: true },
+  ];
+  assert.equal(isBookCouponEligibleForFormat(formatCoupons[0], 'physical'), true);
+  assert.equal(isBookCouponEligibleForFormat(formatCoupons[0], 'virtual'), false);
+  assert.equal(isBookCouponEligibleForFormat(formatCoupons[1], 'virtual'), true);
+  assert.equal(isBookCouponEligibleForFormat(formatCoupons[1], 'physical'), false);
+  assert.equal(isBookCouponEligibleForFormat(formatCoupons[2], 'physical'), true);
+  assert.equal(isBookCouponEligibleForFormat(formatCoupons[2], 'virtual'), true);
+
+  assert.equal(computeBookCouponDiscount(300, formatCoupons[0], 'BK-1', nowMs, 'physical').valid, true);
+  assert.equal(computeBookCouponDiscount(300, formatCoupons[0], 'BK-1', nowMs, 'virtual').valid, false);
+  assert.equal(computeBookCouponDiscount(300, formatCoupons[1], 'BK-1', nowMs, 'virtual').valid, true);
+  assert.equal(computeBookCouponDiscount(300, formatCoupons[1], 'BK-1', nowMs, 'physical').valid, false);
+
+  assert.deepEqual(
+    filterEligibleBookCoupons(formatCoupons, 'BK-1', 300, nowMs, 'physical').map((c) => c.code),
+    ['PHYS50', 'BOTH40'],
+  );
+  assert.deepEqual(
+    filterEligibleBookCoupons(formatCoupons, 'BK-1', 300, nowMs, 'virtual').map((c) => c.code),
+    ['EBOOK30', 'BOTH40'],
+  );
+
+  // Plan included books supports 'both' (Virtual + Physical)
+  assert.deepEqual(
+    normalizePlanIncludedBooks([
+      { bookId: 'BK-BOTH', title: 'Complete Steno Kit', formatType: 'both' },
+      { bookId: 'BK-VIRT', title: 'Dictation eBook', formatType: 'virtual' },
+    ]),
+    [
+      { bookId: 'BK-BOTH', title: 'Complete Steno Kit', formatType: 'both' },
+      { bookId: 'BK-VIRT', title: 'Dictation eBook', formatType: 'virtual' },
+    ],
+  );
+  assert.deepEqual(normalizePlanIncludedBooks('BK-10:both, BK-11:physical'), [
+    { bookId: 'BK-10', title: 'BK-10', formatType: 'both' },
+    { bookId: 'BK-11', title: 'BK-11', formatType: 'physical' },
+  ]);
+});
+
+test('Admin Material Viewing Scope Controls: allow/block specific batches, free materials, and member materials', () => {
+  // 1. Default ALL admin can view everything
+  assert.equal(
+    canAdminViewMaterialScope('ALL', { role: 'admin', accessLevel: 'user', targetBatch: 'SSC 80 WPM' }).allowed,
+    true,
+  );
+  assert.equal(
+    canAdminViewMaterialScope('ALL', { role: 'admin', accessLevel: 'member', targetBatch: 'ALL' }).allowed,
+    true,
+  );
+
+  // 2. Admin restricted to specific batch ("SSC 80 WPM") + Free materials, blocked from Member materials
+  const encodedSpecificAndFree = encodeAdminPermissionConfig(
+    ['dashboard', 'materials'],
+    'ALL',
+    'ALL',
+    {
+      matAllowFree: true,
+      matAllowMember: false,
+      matBatches: ['SSC 80 WPM'],
+      matBlockedBatches: [],
+    },
+  );
+  const parsed1 = parseAdminPermissionConfig(encodedSpecificAndFree);
+  assert.equal(parsed1.matAllowFree, true);
+  assert.equal(parsed1.matAllowMember, false);
+  assert.deepEqual(parsed1.matBatches, ['SSC 80 WPM']);
+
+  // Can view SSC 80 WPM batch material
+  assert.equal(
+    canAdminViewMaterialScope(encodedSpecificAndFree, {
+      role: 'admin',
+      accessLevel: 'user',
+      targetBatch: 'SSC 80 WPM',
+    }).allowed,
+    true,
+  );
+  // Blocked from High Court Batch material
+  assert.equal(
+    canAdminViewMaterialScope(encodedSpecificAndFree, {
+      role: 'admin',
+      accessLevel: 'user',
+      targetBatch: 'High Court Batch',
+    }).allowed,
+    false,
+  );
+  // Can view Free / RP-Trail material
+  assert.equal(
+    canAdminViewMaterialScope(encodedSpecificAndFree, {
+      role: 'admin',
+      accessLevel: 'public',
+      targetBatch: 'RP-Trail',
+    }).allowed,
+    true,
+  );
+  // Blocked from Member material
+  assert.equal(
+    canAdminViewMaterialScope(encodedSpecificAndFree, {
+      role: 'admin',
+      accessLevel: 'member',
+      targetBatch: 'ALL',
+    }).allowed,
+    false,
+  );
+  // Superadmin always bypasses restrictions
+  assert.equal(
+    canAdminViewMaterialScope(encodedSpecificAndFree, {
+      role: 'superadmin',
+      accessLevel: 'member',
+      targetBatch: 'High Court Batch',
+    }).allowed,
+    true,
+  );
+
+  // 3. Admin with specific blocked batch ("Secret Court Batch") and Free materials blocked
+  const encodedBlockedBatch = encodeAdminPermissionConfig(
+    ['dashboard'],
+    'ALL',
+    'ALL',
+    {
+      matAllowFree: false,
+      matAllowMember: true,
+      matBatches: 'ALL',
+      matBlockedBatches: ['Secret Court Batch'],
+    },
+  );
+  assert.equal(
+    canAdminViewMaterialScope(encodedBlockedBatch, {
+      role: 'admin',
+      accessLevel: 'user',
+      targetBatch: 'Secret Court Batch',
+    }).allowed,
+    false,
+  );
+  assert.equal(
+    canAdminViewMaterialScope(encodedBlockedBatch, {
+      role: 'admin',
+      accessLevel: 'user',
+      targetBatch: 'SSC 100 WPM',
+    }).allowed,
+    true,
+  );
+  assert.equal(
+    canAdminViewMaterialScope(encodedBlockedBatch, {
+      role: 'admin',
+      accessLevel: 'public',
+      targetBatch: 'RP-Trail',
+    }).allowed,
+    false,
+  );
+});
+
+test('evaluateVirtualBookOrderValidity enforces batch/membership plan validity on plan-bundled virtual books while keeping direct purchases active', () => {
+  const nowMs = Date.parse('2026-12-10T10:00:00Z');
+
+  // 1. Direct RP Book Store purchase stays valid regardless of student's batch/plan expiry
+  const directOrder = {
+    orderId: 'BKORD-1001',
+    bookId: 'BK-PITMAN-01',
+    formatType: 'virtual',
+    paymentRef: 'UTR1234567890',
+    status: 'APPROVED',
+  };
+  const expiredFreeTierUser = {
+    userId: 'U-1',
+    role: 'user',
+    batch: 'RP-Trail',
+    enrollmentValidUntil: '2026-11-01',
+  };
+  const directValidity = evaluateVirtualBookOrderValidity(directOrder, expiredFreeTierUser, nowMs);
+  assert.equal(directValidity.isBundled, false);
+  assert.equal(directValidity.isValid, true);
+
+  // 2. Plan-bundled virtual book (FEE: receipt) is valid while student's batch/plan is active
+  const bundledOrderActive = {
+    orderId: 'BKBND-2001',
+    bookId: 'BK-PITMAN-01',
+    formatType: 'virtual',
+    paymentRef: 'FEE:RCPT-900',
+    adminNote: 'Bundled with SSC 80 WPM (Instant Virtual eBook)',
+    validUntil: '2027-03-31',
+    status: 'APPROVED',
+  };
+  const activeBatchUser = {
+    userId: 'U-2',
+    role: 'user',
+    batch: 'RP-Trail, SSC 80 WPM',
+    enrollmentValidUntil: '2027-03-31',
+  };
+  const activeBundleValidity = evaluateVirtualBookOrderValidity(bundledOrderActive, activeBatchUser, nowMs);
+  assert.equal(activeBundleValidity.isBundled, true);
+  assert.equal(activeBundleValidity.isValid, true);
+  assert.equal(activeBundleValidity.validUntilYmd, '2027-03-31');
+
+  // 3. Plan-bundled virtual book expires once order.validUntil or user batch/membership validity passes
+  const bundledOrderExpired = {
+    orderId: 'BKBND-2002',
+    bookId: 'BK-PITMAN-01',
+    formatType: 'virtual',
+    paymentRef: 'FEE:RCPT-800',
+    adminNote: 'Bundled with SSC 80 WPM (Instant Virtual eBook)',
+    validUntil: '2026-11-30',
+    status: 'APPROVED',
+  };
+  const expiredBundleValidity = evaluateVirtualBookOrderValidity(bundledOrderExpired, activeBatchUser, nowMs);
+  assert.equal(expiredBundleValidity.isBundled, true);
+  assert.equal(expiredBundleValidity.isValid, false);
+
+  // 4. Plan-bundled virtual book without explicit order.validUntil also expires if user's batch/plan expired
+  const legacyBundledOrderNoDate = {
+    orderId: 'BKBND-2003',
+    bookId: 'BK-PITMAN-01',
+    formatType: 'virtual',
+    paymentRef: 'FEE:RCPT-700',
+    status: 'APPROVED',
+  };
+  const legacyExpiredValidity = evaluateVirtualBookOrderValidity(legacyBundledOrderNoDate, expiredFreeTierUser, nowMs);
+  assert.equal(legacyExpiredValidity.isBundled, true);
+  assert.equal(legacyExpiredValidity.isValid, false);
+});
+
+test('computeEffectiveTabsForUserFromFeeConfig and resolveAllowedStudentPortalTabs always include weak-vault, learningtyping, and cbt-revision even for legacy explicit tab strings', () => {
+  const legacyUserWithOldSavedTabs = {
+    role: 'user',
+    batch: 'RP-Trail, SSC 80 WPM',
+    studentTabPermissions: 'dashboard,audio,pitman,test',
+  };
+  const effectiveStr = String(computeEffectiveTabsForUserFromFeeConfig(legacyUserWithOldSavedTabs));
+  const tabs = effectiveStr.split(',').map((s) => s.trim());
+  assert.equal(tabs.includes('weak-vault'), true);
+  assert.equal(tabs.includes('learningtyping'), true);
+  assert.equal(tabs.includes('cbt-revision'), true);
+  assert.equal(tabs.includes('audio'), true);
+  assert.equal(tabs.includes('pitman'), true);
+});
+
+test('direct virtual book purchase validity supports LIFETIME, DAYS after purchase, and specific DATE', () => {
+  const nowMs = new Date('2026-12-10T10:00:00Z').getTime();
+  const buyer = { email: 'student@rp.com', validUntil: '2026-01-01' };
+
+  // 1. LIFETIME mode
+  const lifetimeBook = { virtualValidityMode: 'LIFETIME', virtualValidityDays: 0, virtualValidityDate: '' };
+  assert.equal(computeDirectVirtualBookValidUntilYmd(lifetimeBook, '2026-12-01', nowMs), '');
+  const lifetimeValidity = evaluateVirtualBookOrderValidity(
+    { orderId: 'BK-01', formatType: 'virtual', paymentRef: 'UTR111', createdAt: '2026-12-01', status: 'APPROVED' },
+    buyer,
+    nowMs,
+    lifetimeBook,
+  );
+  assert.equal(lifetimeValidity.isValid, true);
+  assert.equal(lifetimeValidity.validUntilYmd, '');
+
+  // 2. DAYS mode (30 days after purchase on 2026-12-01 => 2026-12-31)
+  const daysBook = { virtualValidityMode: 'DAYS', virtualValidityDays: 30, virtualValidityDate: '' };
+  const computedDaysYmd = computeDirectVirtualBookValidUntilYmd(daysBook, '2026-12-01T00:00:00Z', nowMs);
+  assert.equal(computedDaysYmd, '2026-12-31');
+  const activeDaysValidity = evaluateVirtualBookOrderValidity(
+    { orderId: 'BK-02', formatType: 'virtual', paymentRef: 'UTR222', createdAt: '2026-12-01T00:00:00Z', status: 'APPROVED' },
+    buyer,
+    nowMs,
+    daysBook,
+  );
+  assert.equal(activeDaysValidity.isValid, true);
+  assert.equal(activeDaysValidity.validUntilYmd, '2026-12-31');
+
+  // Expired DAYS purchase (purchased 2026-10-01 + 30 days => 2026-10-31 < 2026-12-10)
+  const expiredDaysValidity = evaluateVirtualBookOrderValidity(
+    { orderId: 'BK-03', formatType: 'virtual', paymentRef: 'UTR333', createdAt: '2026-10-01T00:00:00Z', status: 'APPROVED' },
+    buyer,
+    nowMs,
+    daysBook,
+  );
+  assert.equal(expiredDaysValidity.isValid, false);
+  assert.equal(expiredDaysValidity.validUntilYmd, '2026-10-31');
+
+  // 3. DATE mode (specific fixed date)
+  const futureDateBook = { virtualValidityMode: 'DATE', virtualValidityDays: 0, virtualValidityDate: '2027-06-30' };
+  assert.equal(computeDirectVirtualBookValidUntilYmd(futureDateBook, '2026-12-01', nowMs), '2027-06-30');
+  const activeDateValidity = evaluateVirtualBookOrderValidity(
+    { orderId: 'BK-04', formatType: 'virtual', paymentRef: 'UTR444', createdAt: '2026-12-01', status: 'APPROVED' },
+    buyer,
+    nowMs,
+    futureDateBook,
+  );
+  assert.equal(activeDateValidity.isValid, true);
+  assert.equal(activeDateValidity.validUntilYmd, '2027-06-30');
+
+  const pastDateBook = { virtualValidityMode: 'DATE', virtualValidityDays: 0, virtualValidityDate: '2026-11-15' };
+  const expiredDateValidity = evaluateVirtualBookOrderValidity(
+    { orderId: 'BK-05', formatType: 'virtual', paymentRef: 'UTR555', createdAt: '2026-10-01', status: 'APPROVED' },
+    buyer,
+    nowMs,
+    pastDateBook,
+  );
+  assert.equal(expiredDateValidity.isValid, false);
+  assert.equal(expiredDateValidity.validUntilYmd, '2026-11-15');
+});
+
+test('canAdminViewMaterialScope supports 7-section blocking for Member-level materials via MAT_MEMBER_SECS', () => {
+  const encodedPerms = encodeAdminPermissionConfig(
+    ['upload', 'materials'],
+    ['audio', 'pitman', 'cbttest'],
+    'ALL',
+    {
+      matAllowFree: true,
+      matAllowMember: true,
+      matMemberSections: ['audio', 'pitman'],
+      matBatches: 'ALL',
+    },
+  );
+  const parsed = parseAdminPermissionConfig(encodedPerms);
+  assert.deepEqual(parsed.matMemberSections, ['audio', 'pitman']);
+
+  // Admin can view member-level material in allowed sections (audio, pitman)
+  assert.equal(
+    canAdminViewMaterialScope(encodedPerms, {
+      role: 'admin',
+      accessLevel: 'member',
+      materialType: 'audio',
+    }).allowed,
+    true,
+  );
+  assert.equal(
+    canAdminViewMaterialScope(encodedPerms, {
+      role: 'admin',
+      accessLevel: 'member',
+      materialType: 'pitman',
+    }).allowed,
+    true,
+  );
+
+  // Admin is blocked from viewing member-level material in unchecked sections (cbttest, typingtest, words, videocourse, pdf)
+  for (const blockedSec of ['cbttest', 'typingtest', 'words', 'videocourse', 'pdf']) {
+    assert.equal(
+      canAdminViewMaterialScope(encodedPerms, {
+        role: 'admin',
+        accessLevel: 'member',
+        materialType: blockedSec,
+      }).allowed,
+      false,
+    );
+  }
+
+  // Superadmin always has access across all 7 sections
+  assert.equal(
+    canAdminViewMaterialScope(encodedPerms, {
+      role: 'superadmin',
+      accessLevel: 'member',
+      materialType: 'cbttest',
+    }).allowed,
+    true,
+  );
+});
+
+test('resolveMaterialRoleDownloadPermission enforces per-material download permission for user, member, and admin (default No, Superadmin always allowed)', () => {
+  // 1. Default 'No' blocks user, member, and admin from downloading, while superadmin is always allowed
+  assert.equal(
+    resolveMaterialRoleDownloadPermission({
+      role: 'user',
+      canView: true,
+      pdfDownloadable: 'No',
+    }),
+    false,
+  );
+  assert.equal(
+    resolveMaterialRoleDownloadPermission({
+      role: 'member',
+      canView: true,
+      pdfDownloadable: 'No',
+    }),
+    false,
+  );
+  assert.equal(
+    resolveMaterialRoleDownloadPermission({
+      role: 'admin',
+      canView: true,
+      pdfDownloadable: 'No',
+    }),
+    false,
+  );
+  assert.equal(
+    resolveMaterialRoleDownloadPermission({
+      role: 'superadmin',
+      canView: true,
+      pdfDownloadable: 'No',
+    }),
+    true,
+  );
+
+  // 2. 'Yes' enables download for user, member, and admin when they can view the material
+  for (const r of ['user', 'member', 'admin']) {
+    assert.equal(
+      resolveMaterialRoleDownloadPermission({
+        role: r,
+        canView: true,
+        pdfDownloadable: 'Yes',
+      }),
+      true,
+    );
+  }
+
+  // 3. Custom role specification 'ROLES:member,admin' allows member and admin, but blocks user
+  const parsedSpec = parseMaterialDownloadRolesSpec('ROLES:member,admin');
+  assert.equal(parsedSpec.mode, 'ROLES');
+  assert.deepEqual(parsedSpec.roles, ['member', 'admin']);
+
+  assert.equal(
+    resolveMaterialRoleDownloadPermission({
+      role: 'user',
+      canView: true,
+      pdfDownloadable: 'ROLES:member,admin',
+    }),
+    false,
+  );
+  assert.equal(
+    resolveMaterialRoleDownloadPermission({
+      role: 'member',
+      canView: true,
+      pdfDownloadable: 'ROLES:member,admin',
+    }),
+    true,
+  );
+  assert.equal(
+    resolveMaterialRoleDownloadPermission({
+      role: 'admin',
+      canView: true,
+      pdfDownloadable: 'ROLES:member,admin',
+    }),
+    true,
+  );
+});
 
