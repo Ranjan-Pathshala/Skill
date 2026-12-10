@@ -8501,10 +8501,12 @@ export async function mergeSelectedLocalAudioFiles() {
       if (btn) btn.disabled = true;
       if (statusEl) statusEl.innerHTML = `<i class="fa-solid fa-spinner fa-spin"></i> Decoding &amp; merging ${files.length} audio files...`;
 
+      let mergeAudioCtx = null;
       try {
         const AudioCtx = window.AudioContext || window.webkitAudioContext;
         if (!AudioCtx) throw new Error('Web Audio API is not supported in this browser.');
         const ctx = new AudioCtx();
+        mergeAudioCtx = ctx;
         const decoded = [];
         for (let i = 0; i < files.length; i++) {
           const arrBuf = await files[i].arrayBuffer();
@@ -8540,7 +8542,6 @@ export async function mergeSelectedLocalAudioFiles() {
 
         const durLabel = window.formatMediaClipSec(mergedBuffer.duration);
         const sizeMb = (wavBlob.size / (1024 * 1024)).toFixed(2);
-        try { await ctx.close(); } catch (e) {}
 
         if (statusEl) {
           statusEl.innerHTML = `<span style="color:#059669; font-weight:800;"><i class="fa-solid fa-circle-check"></i> Successfully merged ${files.length} audio files! Total Length: ${durLabel} (${sizeMb} MB)</span>`;
@@ -8566,6 +8567,9 @@ export async function mergeSelectedLocalAudioFiles() {
         if (statusEl) statusEl.innerHTML = `<span style="color:#dc2626; font-weight:700;">Failed to merge audio files: ${safeErr}</span>`;
         showToast('⚠️ Could not decode one of the selected audio files. Try standard MP3/WAV files.');
       } finally {
+        if (mergeAudioCtx) {
+          try { await mergeAudioCtx.close(); } catch (e) {}
+        }
         if (btn) btn.disabled = false;
       }
     }
@@ -10830,6 +10834,7 @@ window.cancelEditAdminFranchiseBranch = function() {
 window.loadAdminFranchiseBranches = async function(forceRefresh = false) {
   hydrateFranchiseBranchesFromLocalCache();
   renderFranchiseBranchesListOnly();
+  if (!forceRefresh && (!portalState.currentUser || !portalState.currentUser.userId)) return;
   if (_franchiseBranchesFetchInFlight) return;
   if (!forceRefresh && _franchiseBranchesLastFetchedAt > 0 && (Date.now() - _franchiseBranchesLastFetchedAt) < 15000) return;
   if (typeof apiCall !== 'function') return;
@@ -10872,6 +10877,9 @@ window.deleteAdminFranchiseBranch = async function(idx) {
 
 window.renderAdminEnterpriseOpsSubtab = function() {
     renderFranchiseBranchesListOnly();
+    const roleLow = String(portalState.currentUser?.role || portalState.currentUser?.Role || '').toLowerCase().trim();
+    const isAdminSession = Boolean(portalState.currentUser && portalState.currentUser.userId && (roleLow === 'admin' || roleLow === 'superadmin'));
+    if (!isAdminSession) return;
     if (typeof window.loadAdminFranchiseBranches === 'function') {
       window.loadAdminFranchiseBranches(false);
     }
@@ -10915,6 +10923,10 @@ window.toggleMandatoryMobileVerificationSetting = async function(enabled) {
   };
 
 window.loadAdminWhatsAppGatewayConfig = async function() {
+    const roleLow = String(portalState.currentUser?.role || portalState.currentUser?.Role || '').toLowerCase().trim();
+    if (!portalState.currentUser || !portalState.currentUser.userId || (roleLow !== 'admin' && roleLow !== 'superadmin')) {
+      return;
+    }
     const urlEl = document.getElementById('admin-whatsapp-webhook-url');
     const stEl = document.getElementById('admin-whatsapp-gateway-status');
     try {

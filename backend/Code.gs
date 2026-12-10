@@ -4018,6 +4018,35 @@ function incrementFastTotalVisitsCount() {
   } catch (e) {}
 }
 
+function getLastSheetRowsFast_(sheetName, maxTailRows) {
+  var limit = Math.max(1, parseInt(maxTailRows, 10) || 120);
+  var reqCached = DbConnectionManager.getRequestRows(sheetName);
+  if (reqCached !== null) {
+    return reqCached.length > limit ? reqCached.slice(reqCached.length - limit) : reqCached;
+  }
+  var sheet = DbConnectionManager.getSheet(sheetName);
+  if (!sheet) return [];
+  var lastRow = sheet.getLastRow();
+  var lastCol = sheet.getLastColumn();
+  if (lastRow <= 1 || lastCol <= 0) return [];
+  var headers = sheet.getRange(1, 1, 1, lastCol).getValues()[0];
+  var startRow = Math.max(2, lastRow - limit + 1);
+  var numRows = lastRow - startRow + 1;
+  var vals = sheet.getRange(startRow, 1, numRows, lastCol).getValues();
+  var rows = [];
+  for (var i = 0; i < vals.length; i++) {
+    var row = {};
+    for (var j = 0; j < headers.length; j++) {
+      var colName = headers[j];
+      if (!colName) continue;
+      var v = vals[i][j];
+      row[colName] = (v === '' || v === null || v === undefined) ? '-' : v;
+    }
+    rows.push(row);
+  }
+  return rows;
+}
+
 function getSheetData(sheetName) {
   var isWriteLocked = DbConnectionManager.isWriteLocked();
   var reqCached = DbConnectionManager.getRequestRows(sheetName);
@@ -6199,6 +6228,28 @@ function handleGetDashboardData(payload) {
       }).reverse().slice(0, 50)
     : [];
 
+  var matCounts = {
+    pdf: 0,
+    word: 0,
+    audio: 0,
+    typingtest: 0,
+    pitman: 0,
+    videocourse: 0,
+    learningtyping: 0,
+    cbttest: 0
+  };
+  for (var mc = 0; mc < materials.length; mc++) {
+    var mt = materials[mc] && materials[mc].Type;
+    if (isTypeMatch(mt, 'pdf')) matCounts.pdf++;
+    else if (isTypeMatch(mt, 'word')) matCounts.word++;
+    else if (isTypeMatch(mt, 'audio')) matCounts.audio++;
+    else if (isTypeMatch(mt, 'typingtest')) matCounts.typingtest++;
+    else if (isTypeMatch(mt, 'pitman')) matCounts.pitman++;
+    else if (isTypeMatch(mt, 'videocourse')) matCounts.videocourse++;
+    else if (isTypeMatch(mt, 'learningtyping')) matCounts.learningtyping++;
+    else if (isTypeMatch(mt, 'cbttest')) matCounts.cbttest++;
+  }
+
   return {
     success: true,
     announcements: announcements.slice(0, 15),
@@ -6207,7 +6258,6 @@ function handleGetDashboardData(payload) {
     subtabs: subtabs,
     evaluationRulesMap: evalRulesRes.rulesMap || {},
     history: lightRecentHistory,
-    leaderboardHistory: lightRecentHistory,
     userHistory: userHistory,
     mandatoryMobileVerification: isMandatoryMobileVerificationEnabled(),
     examDrafts: effectiveOwnUid ? (handleGetExamDraft({ _verifiedUserId: effectiveOwnUid }).drafts || []) : [],
@@ -6237,10 +6287,8 @@ function handleGetDashboardData(payload) {
     userCloudState: userCloudState,
     currentUserBatchStatus: currentUserBatchStatus,
     users: batchStudentRoster,
-    batchStudentRoster: batchStudentRoster,
     adminContacts: adminContacts,
     batchMonitors: batchMonitors,
-    batchMonitorsMap: batchMonitors,
     batchGroupMessages: batchGroupMessages,
     scheduledLiveTests: stripSensitiveLiveTestOverrides_(scheduledLiveTests, isStaffCaller, false),
     dateSpecificBanners: dateSpecificBanners,
@@ -6250,14 +6298,14 @@ function handleGetDashboardData(payload) {
     feeConfig: feeConfig,
     userFeeReceipts: userFeeReceipts,
     stats: {
-      totalPdfs: materials.filter(function(m) { return isTypeMatch(m.Type, 'pdf'); }).length,
-      totalWords: materials.filter(function(m) { return isTypeMatch(m.Type, 'word'); }).length,
-      totalAudios: materials.filter(function(m) { return isTypeMatch(m.Type, 'audio'); }).length,
-      totalTypingTests: materials.filter(function(m) { return isTypeMatch(m.Type, 'typingtest'); }).length,
-      totalPitmanBooks: materials.filter(function(m) { return isTypeMatch(m.Type, 'pitman'); }).length,
-      totalVideoCourses: materials.filter(function(m) { return isTypeMatch(m.Type, 'videocourse'); }).length,
-      totalLearningDrills: materials.filter(function(m) { return isTypeMatch(m.Type, 'learningtyping'); }).length,
-      totalCbtTests: materials.filter(function(m) { return isTypeMatch(m.Type, 'cbttest'); }).length,
+      totalPdfs: matCounts.pdf,
+      totalWords: matCounts.word,
+      totalAudios: matCounts.audio,
+      totalTypingTests: matCounts.typingtest,
+      totalPitmanBooks: matCounts.pitman,
+      totalVideoCourses: matCounts.videocourse,
+      totalLearningDrills: matCounts.learningtyping,
+      totalCbtTests: matCounts.cbttest,
       totalTestsGiven: allHistory.length,
       userTestsGiven: userHistoryFull.length,
       totalUsers: usersList.length,
@@ -6326,9 +6374,8 @@ function handleGetPublicStats(payload) {
     }
   }
   try {
-    var recentActs = getSheetData('ACTIVITY_LOGS');
-    var startActIdx = Math.max(0, recentActs.length - 120);
-    for (var ra = startActIdx; ra < recentActs.length; ra++) {
+    var recentActs = getLastSheetRowsFast_('ACTIVITY_LOGS', 120);
+    for (var ra = 0; ra < recentActs.length; ra++) {
       var actRow = recentActs[ra];
       var actTsRaw = actRow.Timestamp || actRow.Date || actRow.CreatedAt || '';
       var actMs = actTsRaw ? new Date(actTsRaw).getTime() : 0;

@@ -54,7 +54,8 @@ export const READ_ONLY_ACTIONS = {
   'getFeeInstallmentLedger': true,
   'getGranularAuditDiffs': true,
   'getBooks': true,
-  'getBookOrders': true
+  'getBookOrders': true,
+  'getMandatoryMobileVerificationSetting': true
 };
 
 export const NON_CACHEABLE_READ_ACTIONS = {
@@ -736,6 +737,7 @@ export function runOneTimeZeroSeedPurge() {
     }
 
 export function hydrateFastPortalCache() {
+      if (typeof window !== 'undefined') window.__rpFastCacheHydratedOnce = true;
       runOneTimeZeroSeedPurge();
       try {
         const raw = localStorage.getItem(FAST_CACHE_KEY);
@@ -1872,8 +1874,16 @@ export async function syncPortalDataInBackground(force = false) {
               if (portalState.adminData) portalState.adminData.instituteBatches = cleanServerBatches;
               saveInstituteBatchesList(cleanServerBatches, false);
             }
-            if (dashRes.batchMonitorsMap && typeof dashRes.batchMonitorsMap === 'object') {
-              saveBatchMonitorsMap(dashRes.batchMonitorsMap);
+            const srvMonitorsMap = (dashRes.batchMonitorsMap && typeof dashRes.batchMonitorsMap === 'object')
+              ? dashRes.batchMonitorsMap
+              : ((dashRes.batchMonitors && typeof dashRes.batchMonitors === 'object') ? dashRes.batchMonitors : null);
+            if (srvMonitorsMap) {
+              portalState.globalData.batchMonitors = srvMonitorsMap;
+              portalState.globalData.batchMonitorsMap = srvMonitorsMap;
+              saveBatchMonitorsMap(srvMonitorsMap);
+            }
+            if (!Array.isArray(dashRes.batchStudentRoster) && Array.isArray(dashRes.users)) {
+              portalState.globalData.batchStudentRoster = dashRes.users;
             }
             if (Array.isArray(dashRes.batchGroupMessages)) {
               portalState.globalData.batchGroupMessages = dashRes.batchGroupMessages;
@@ -2120,7 +2130,10 @@ export async function initApp() {
       }
     }
 
-export async function fetchPublicFooterStats() {
+let _publicFooterStatsInFlight = null;
+let _lastPublicFooterStatsFetchAt = 0;
+
+export async function fetchPublicFooterStats(force = false) {
       const activeElement = document.getElementById('footer-active-users');
       const userElement = document.getElementById('footer-total-users');
       const visitElement = document.getElementById('footer-total-visits');
@@ -2150,7 +2163,18 @@ export async function fetchPublicFooterStats() {
         } catch (e) {}
       }
 
-      const res = await apiCall('getPublicStats', {}, true);
+      if (_publicFooterStatsInFlight) {
+        return _publicFooterStatsInFlight;
+      }
+      if (!force && _lastPublicFooterStatsFetchAt > 0 && (Date.now() - _lastPublicFooterStatsFetchAt) < 15000) {
+        if (typeof renderPromoBanner === 'function') renderPromoBanner();
+        return null;
+      }
+
+      _lastPublicFooterStatsFetchAt = Date.now();
+      _publicFooterStatsInFlight = (async () => {
+        try {
+          const res = await apiCall('getPublicStats', {}, true);
       if (res && res.success) {
         const rawStats = (res.stats && typeof res.stats === 'object') ? res.stats : res;
         const authoritative = resolveAuthoritativeFooterStats({
@@ -2214,6 +2238,11 @@ export async function fetchPublicFooterStats() {
       if (typeof window.renderWebsiteTelegramChannelBanner === 'function') {
         try { window.renderWebsiteTelegramChannelBanner(); } catch (e) {}
       }
+        } finally {
+          _publicFooterStatsInFlight = null;
+        }
+      })();
+      return _publicFooterStatsInFlight;
     }
 
 export const CLIENT_DEVICE_ID = (() => {
@@ -2605,7 +2634,10 @@ export function forceSingleDeviceLogout(reasonMsg, isBlockedAccount, isDifferent
       showToast((isBlockedAccount ? '🚫 ' : '🔒 ') + (reasonMsg || 'Your session was logged out.'));
     }
 
-export async function verifyUserSession() {
+let _sessionVerifyInFlightPromise = null;
+let _lastRemoteSessionVerifyAtMs = 0;
+
+export async function verifyUserSession(forceRemote = false) {
       if (!portalState.currentUser || !portalState.currentUser.userId) return;
       try {
         const uidStr = String(portalState.currentUser.userId).trim();
@@ -2626,22 +2658,36 @@ export async function verifyUserSession() {
       if (document.hidden) return;
       // Give freshly established logins an 8s propagation grace window before polling session token
       if (window._lastSuccessfulLoginAt && (Date.now() - window._lastSuccessfulLoginAt) < 8000) return;
+      const nowMs = Date.now();
+      if (!forceRemote && _lastRemoteSessionVerifyAtMs > 0 && (nowMs - _lastRemoteSessionVerifyAtMs) < 15000) {
+        return;
+      }
+      if (_sessionVerifyInFlightPromise) {
+        return _sessionVerifyInFlightPromise;
+      }
       const sessToken = portalState.currentUser.sessionToken || portalState.currentUser.token;
       if (sessToken) {
-        const checkRes = await apiCall('verifySessionToken', {
-          userId: portalState.currentUser.userId,
-          sessionToken: sessToken,
-          deviceId: CLIENT_DEVICE_ID
-        }, true);
-        if (checkRes && (checkRes.valid === false || checkRes.sessionInvalid === true || checkRes.blocked === true || checkRes.lockedAcrossDevices === true || checkRes.differentDevice === true)) {
-          if (!portalState.currentUser || (portalState.currentUser.sessionToken || portalState.currentUser.token) !== sessToken) return;
-          const isBlocked = Boolean(checkRes.blocked || checkRes.lockedAcrossDevices || checkRes.reason === 'ACCOUNT_BLOCKED' || checkRes.reason === 'DEVICE_LOCKED');
-          const msg = checkRes.message || (isBlocked
-            ? '🔒 Your account has been locked across all devices by the Administrator.'
-            : '⚠️ Security Alert: Your account was signed in on another device. Cross-device lock is active (only 1 device allowed).');
-          forceSingleDeviceLogout(msg, isBlocked, Boolean(checkRes.differentDevice || checkRes.reason === 'DIFFERENT_DEVICE_LOGIN'));
-          return;
-        }
+        _lastRemoteSessionVerifyAtMs = nowMs;
+        _sessionVerifyInFlightPromise = (async () => {
+          try {
+            const checkRes = await apiCall('verifySessionToken', {
+              userId: portalState.currentUser.userId,
+              sessionToken: sessToken,
+              deviceId: CLIENT_DEVICE_ID
+            }, true);
+            if (checkRes && (checkRes.valid === false || checkRes.sessionInvalid === true || checkRes.blocked === true || checkRes.lockedAcrossDevices === true || checkRes.differentDevice === true)) {
+              if (!portalState.currentUser || (portalState.currentUser.sessionToken || portalState.currentUser.token) !== sessToken) return;
+              const isBlocked = Boolean(checkRes.blocked || checkRes.lockedAcrossDevices || checkRes.reason === 'ACCOUNT_BLOCKED' || checkRes.reason === 'DEVICE_LOCKED');
+              const msg = checkRes.message || (isBlocked
+                ? '🔒 Your account has been locked across all devices by the Administrator.'
+                : '⚠️ Security Alert: Your account was signed in on another device. Cross-device lock is active (only 1 device allowed).');
+              forceSingleDeviceLogout(msg, isBlocked, Boolean(checkRes.differentDevice || checkRes.reason === 'DIFFERENT_DEVICE_LOGIN'));
+            }
+          } finally {
+            _sessionVerifyInFlightPromise = null;
+          }
+        })();
+        return _sessionVerifyInFlightPromise;
       }
     }
 
@@ -2649,21 +2695,21 @@ export function ensureSessionVerifyLoopRunning() {
       if (window._sessionVerifyIntervalId) clearInterval(window._sessionVerifyIntervalId);
       window._sessionVerifyIntervalId = setInterval(() => {
         if (portalState.currentUser && portalState.currentUser.userId && !document.hidden) {
-          verifyUserSession();
+          verifyUserSession(false);
         }
       }, 45000);
     }
 
 ensureSessionVerifyLoopRunning();
 
-window.addEventListener('focus', () => { if (portalState.currentUser) verifyUserSession(); });
+window.addEventListener('focus', () => { if (portalState.currentUser) verifyUserSession(false); });
 
-document.addEventListener('visibilitychange', () => { if (!document.hidden && portalState.currentUser) verifyUserSession(); });
+document.addEventListener('visibilitychange', () => { if (!document.hidden && portalState.currentUser) verifyUserSession(false); });
 
 window.addEventListener('storage', (ev) => {
       if (!portalState.currentUser || !portalState.currentUser.userId) return;
       if (ev.key === 'rp_blocked_users_map' || ev.key === 'rp_global_device_locks_v1' || ev.key === 'rp_skill_user') {
-        verifyUserSession();
+        verifyUserSession(true);
       }
     });
 

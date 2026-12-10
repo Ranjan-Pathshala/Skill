@@ -18,6 +18,7 @@ import { renderCbtTestCatalog } from './cbtArena.js';
 import { parseBooleanFlag, resolveAllowedStudentPortalTabs } from '../utils/permissions.ts';
 import { canUserAccessRouteTab, isAdminOrAboveUser } from '../utils/rbac.ts';
 import { isKnownStaticHost } from '../core/config.ts';
+import { computeTotalActiveStudySeconds } from '../utils/performanceHelpers.ts';
 
 const switchHelpTabSection = (...args) => (typeof window.switchHelpTabSection === 'function' ? window.switchHelpTabSection(...args) : undefined);
 
@@ -237,7 +238,7 @@ export function initDashboardAutoCarousels() {
     }
     if (carouselAutoTimers[id]) clearInterval(carouselAutoTimers[id]);
     carouselAutoTimers[id] = setInterval(() => {
-      if (portalState.activeTab !== 'dashboard' || carouselPauseFlags[id]) return;
+      if (document.hidden || !portalState.currentUser || portalState.activeTab !== 'dashboard' || carouselPauseFlags[id] || isImmersiveNavLocked()) return;
       const container = document.getElementById(id);
       if (!container || container.offsetParent === null) return;
       scrollDashboardCarousel(id, 1);
@@ -2885,35 +2886,70 @@ export function saveEngagementAnalyticsState(state) {
       } catch (e) {}
     }
 
+let _lastEngagementFlushAtMs = 0;
+
+function flushEngagementDeltaToStorage(elapsedSec) {
+      if (!portalState.currentUser || elapsedSec <= 0) return;
+      const data = getEngagementAnalyticsState();
+      data.totalActiveSeconds = (parseInt(data.totalActiveSeconds, 10) || 0) + elapsedSec;
+      const activeView = document.querySelector('.app-view.active-view');
+      const activeTabId = activeView ? activeView.id.replace('view-', '') : (portalState.activeTab || 'dashboard');
+      if (!data.moduleSeconds) data.moduleSeconds = {};
+      data.moduleSeconds[activeTabId] = (parseInt(data.moduleSeconds[activeTabId], 10) || 0) + elapsedSec;
+      saveEngagementAnalyticsState(data);
+    }
+
 export function startUserEngagementSessionTracker() {
       _sessionStartedAtMs = Date.now();
+      _lastEngagementFlushAtMs = _sessionStartedAtMs;
       const st = getEngagementAnalyticsState();
       st.sessionsCount = (parseInt(st.sessionsCount, 10) || 0) + 1;
       saveEngagementAnalyticsState(st);
 
       if (portalState._sessionEngagementTimer) clearInterval(portalState._sessionEngagementTimer);
       portalState._sessionEngagementTimer = setInterval(() => {
-        if (document.hidden || !portalState.currentUser) return;
-        const data = getEngagementAnalyticsState();
-        data.totalActiveSeconds = (parseInt(data.totalActiveSeconds, 10) || 0) + 5;
-        const activeView = document.querySelector('.app-view.active-view');
-        const activeTabId = activeView ? activeView.id.replace('view-', '') : (portalState.activeTab || 'dashboard');
-        if (!data.moduleSeconds) data.moduleSeconds = {};
-        data.moduleSeconds[activeTabId] = (parseInt(data.moduleSeconds[activeTabId], 10) || 0) + 5;
-        saveEngagementAnalyticsState(data);
+        if (document.hidden || !portalState.currentUser) {
+          _lastEngagementFlushAtMs = Date.now();
+          return;
+        }
+        const now = Date.now();
+        const deltaSec = Math.min(30, Math.max(1, Math.round((now - _lastEngagementFlushAtMs) / 1000)));
+        _lastEngagementFlushAtMs = now;
+        flushEngagementDeltaToStorage(deltaSec);
         if (portalState.activeTab === 'dashboard') {
           renderUserEngagementAnalyticsDashboard(false);
         }
-      }, 5000);
+      }, 15000);
+      if (!window.__rpEngagementFlushBound) {
+        window.__rpEngagementFlushBound = true;
+        const flushOnLeave = () => {
+          if (!portalState.currentUser || !_lastEngagementFlushAtMs) return;
+          const now = Date.now();
+          const deltaSec = Math.min(30, Math.floor((now - _lastEngagementFlushAtMs) / 1000));
+          if (deltaSec > 0) {
+            _lastEngagementFlushAtMs = now;
+            flushEngagementDeltaToStorage(deltaSec);
+          }
+        };
+        document.addEventListener('visibilitychange', () => {
+          if (document.hidden) flushOnLeave();
+          else _lastEngagementFlushAtMs = Date.now();
+        });
+        window.addEventListener('pagehide', flushOnLeave);
+      }
       renderUserEngagementAnalyticsDashboard(false);
     }
 
 export function renderUserEngagementAnalyticsDashboard(showFeedbackToast = false) {
       const data = getEngagementAnalyticsState();
-      const curSessionSec = Math.max(1, Math.floor((Date.now() - _sessionStartedAtMs) / 1000));
+      const nowMs = Date.now();
+      const curSessionSec = Math.max(1, Math.floor((nowMs - _sessionStartedAtMs) / 1000));
       const curMins = Math.floor(curSessionSec / 60);
       const curRemSec = curSessionSec % 60;
-      const totalSecs = (parseInt(data.totalActiveSeconds, 10) || 0) + curSessionSec;
+      const unflushedSec = (!document.hidden && _lastEngagementFlushAtMs > 0)
+        ? Math.min(30, Math.max(0, Math.floor((nowMs - _lastEngagementFlushAtMs) / 1000)))
+        : 0;
+      const totalSecs = computeTotalActiveStudySeconds(data.totalActiveSeconds, unflushedSec);
       const totalMins = Math.max(1, Math.round(totalSecs / 60));
       const totalHrs = Math.floor(totalMins / 60);
       const remMins = totalMins % 60;

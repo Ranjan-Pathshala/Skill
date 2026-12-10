@@ -9,6 +9,7 @@ import path from 'node:path';
 import { Readable } from 'node:stream';
 import { fileURLToPath } from 'node:url';
 import zlib from 'node:zlib';
+import { normalizeProxyCachePayload } from './src/utils/performanceHelpers.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -1160,7 +1161,15 @@ async function handleMediaProxy(req: Request, res: Response): Promise<void> {
           new Promise<null>((resolve) => setTimeout(() => resolve(null), isPdfLike ? 45000 : 12000)),
         ]);
         if (readyEntry && fs.existsSync(readyEntry.filePath)) {
-          serveDiskCacheEntry(readyEntry, req, res, kind, isHead, rangeHeader);
+          serveDiskCacheEntry(
+            readyEntry,
+            req,
+            res,
+            kind,
+            isHead,
+            rangeHeader,
+            isDownloadMode ? buildSafeAttachmentHeader(requestedFilename, readyEntry.contentType) : undefined,
+          );
           return;
         }
       } catch {
@@ -1740,11 +1749,7 @@ function buildGasProxyCacheInfo(rawBody: string): {
 
     const pubCfg = GAS_PUBLIC_CACHE_TTL_MS[action];
     if (pubCfg) {
-      const cleanPayload: Record<string, unknown> = {};
-      for (const k of Object.keys(payload).sort()) {
-        if (k === 'authSessionToken' || k === 'sessionToken' || k === 'authDeviceId' || k === 'deviceId') continue;
-        cleanPayload[k] = payload[k];
-      }
+      const cleanPayload = normalizeProxyCachePayload(payload, true);
       return {
         action,
         cacheKey: `pub::${action}::${JSON.stringify(cleanPayload)}`,
@@ -1758,11 +1763,7 @@ function buildGasProxyCacheInfo(rawBody: string): {
     const userCfg = GAS_USER_CACHE_TTL_MS[action];
     if (userCfg) {
       if (!tokHash) return { action, cacheKey: null, tokHash: '', ttlMs: 0, swrMs: 0, mutationScope: 'none' };
-      const cleanPayload: Record<string, unknown> = {};
-      for (const k of Object.keys(payload).sort()) {
-        if (k === 'authSessionToken' || k === 'sessionToken' || k === 'authDeviceId' || k === 'deviceId') continue;
-        cleanPayload[k] = payload[k];
-      }
+      const cleanPayload = normalizeProxyCachePayload(payload, false);
       return {
         action,
         cacheKey: `usr::${tokHash}::${action}::${JSON.stringify(cleanPayload)}`,
@@ -1804,7 +1805,12 @@ function buildGasProxyCacheInfo(rawBody: string): {
   }
 }
 
+const SESSION_VERIFY_CACHE = new Map<string, { valid: boolean; role: string; expiresAt: number }>();
+
 function invalidateGasCacheForScope(scope: 'none' | 'user_private' | 'user_shared' | 'global', tokHash: string, action?: string): void {
+  if (action === 'logout' || action === 'login' || action === 'blockUser' || action === 'lockUserDevices' || action === 'deleteUser' || action === 'updateUser' || scope === 'global') {
+    SESSION_VERIFY_CACHE.clear();
+  }
   if (action === 'login' || action === 'logActivity') {
     for (const key of Array.from(GAS_PROXY_READ_CACHE.keys())) {
       if (key.startsWith('pub::getPublicStats::')) {
@@ -2313,6 +2319,11 @@ async function startServer(): Promise<void> {
     if (!userId || !sessionToken || userId.toUpperCase() === 'GUEST') {
       return { valid: false, role: '' };
     }
+    const verifyKey = buildScopedUserKey(userId, sessionToken);
+    const cached = SESSION_VERIFY_CACHE.get(verifyKey);
+    if (cached && cached.expiresAt > Date.now()) {
+      return { valid: cached.valid, role: cached.role };
+    }
     const res = await forwardGasActionSafe('verifySessionToken', {
       userId,
       authUserId: userId,
@@ -2321,8 +2332,15 @@ async function startServer(): Promise<void> {
       strictAuth: true,
     });
     if (res && res.valid === true) {
-      return { valid: true, role: String(res.userRole || 'user').toLowerCase().trim() };
+      const verified = { valid: true, role: String(res.userRole || 'user').toLowerCase().trim() };
+      if (SESSION_VERIFY_CACHE.size >= 400) {
+        const oldest = SESSION_VERIFY_CACHE.keys().next().value;
+        if (oldest) SESSION_VERIFY_CACHE.delete(oldest);
+      }
+      SESSION_VERIFY_CACHE.set(verifyKey, { ...verified, expiresAt: Date.now() + 15000 });
+      return verified;
     }
+    SESSION_VERIFY_CACHE.delete(verifyKey);
     return { valid: false, role: '' };
   };
 
@@ -2666,6 +2684,8 @@ async function startServer(): Promise<void> {
       setHeaders: (res, filePath) => {
         if (filePath.includes(`${path.sep}assets${path.sep}`)) {
           res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+        } else if (/\.(png|jpg|jpeg|webp|svg|ico|woff2?)$/i.test(filePath)) {
+          res.setHeader('Cache-Control', 'public, max-age=3600');
         }
       },
     }));

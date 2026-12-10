@@ -19,6 +19,7 @@ import { extractHardWordsFromPassage, extractNonDirectoryWordsFromPassage } from
 import { buildProtectedMediaProxyUrl, extractGoogleDriveFileId, isGoogleDriveOrDocsUrl } from '../utils/mediaProxy.ts';
 import { computeNormalizedWordRangeTimeline, mapUnifiedOffsetToTrackTarget, normalizeTrackSegments } from '../utils/audioRangeTimeline.ts';
 import { parseBooleanFlag, resolveAttachedPdfDownloadPermission } from '../utils/permissions.ts';
+import { ensurePdfJs, ensurePdfLib } from '../utils/lazyScripts.ts';
 
 const enterImmersiveFullscreenLock = (...args) => (typeof window.enterImmersiveFullscreenLock === 'function' ? window.enterImmersiveFullscreenLock(...args) : undefined);
 const exitImmersiveFullscreenLock = (...args) => (typeof window.exitImmersiveFullscreenLock === 'function' ? window.exitImmersiveFullscreenLock(...args) : undefined);
@@ -4689,6 +4690,7 @@ export let customPdfRendering = false;
 export let customPdfRawEmbedUrl = '';
 
 export async function buildInteractiveStudyPdfBytes(docTitle, sourceUrl) {
+      await ensurePdfLib();
       if (typeof PDFLib === 'undefined' || !PDFLib.PDFDocument) return null;
       const pdfDoc = await PDFLib.PDFDocument.create();
       const fontBold = await pdfDoc.embedFont(PDFLib.StandardFonts.HelveticaBold);
@@ -5240,6 +5242,7 @@ export async function openPdfModal(pdfUrl, title, accessLevel = 'public', target
       };
 
       try {
+        await ensurePdfJs();
         if (typeof pdfjsLib !== 'undefined') {
           if (pdfjsLib.GlobalWorkerOptions && !pdfjsLib.GlobalWorkerOptions.workerSrc) {
             pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
@@ -12609,6 +12612,7 @@ window.adjustShorthandPadLightboxZoom = function(delta) {
     };
 
 window.loadShorthandPadsFromServer = async function(targetContext = 'batchhub', showToastOnDone = false) {
+        if (!portalState.currentUser || !portalState.currentUser.userId) return;
         const listEl = document.getElementById(targetContext === 'admin' ? 'admin-shorthand-pads-list' : 'batchhub-shorthand-pads-list');
         if (listEl) {
             listEl.innerHTML = '<div style="grid-column: 1 / -1; text-align: center; padding: 20px; color: var(--text-muted); font-size: 12.5px;"><i class="fa-solid fa-spinner fa-spin"></i> Loading shorthand pad submissions from server...</div>';

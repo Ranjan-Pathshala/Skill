@@ -3469,8 +3469,8 @@ onDomReady(function() {
   })();
 
 onDomReady(function() {
-    window.renderAdminEnterpriseOpsSubtab();
     setTimeout(() => {
+      if (!portalState.currentUser || !portalState.currentUser.userId) return;
       window.renderBatchShorthandDoubtWall();
       if (typeof renderDashboardBatchMonitoringHub === 'function') {
         renderDashboardBatchMonitoringHub();
@@ -4132,7 +4132,7 @@ window.switchBatchHubSubtab = function() {
     if (typeof window.renderBatchPollsWidget === 'function') {
       window.renderBatchPollsWidget();
     }
-    if (typeof window.loadShorthandPadsFromServer === 'function') {
+    if (typeof window.loadShorthandPadsFromServer === 'function' && portalState.currentUser && portalState.currentUser.userId && portalState.activeTab === 'batchhub') {
       window.loadShorthandPadsFromServer('batchhub', false);
     }
     if (typeof window.renderBatchShorthandDoubtWall === 'function') {
@@ -4846,9 +4846,14 @@ export function initExamCrashRecoveryHooks() {
         captureActiveExamAutosave();
       }
     }, 4000);
+    let _inputAutosaveTimer = 0;
     document.addEventListener('input', (ev) => {
       if (ev.target && (ev.target.id === 'test-user-input' || ev.target.id === 'audio-transcription-box' || ev.target.id === 'transcribe-input')) {
-        captureActiveExamAutosave();
+        if (_inputAutosaveTimer) clearTimeout(_inputAutosaveTimer);
+        _inputAutosaveTimer = setTimeout(() => {
+          _inputAutosaveTimer = 0;
+          captureActiveExamAutosave();
+        }, 1500);
       }
     });
 

@@ -23,6 +23,7 @@ import { registerPortalHooks } from './features/registerHooks.js';
 import { installAntiNewTabMaterialGuards } from './utils/mediaProxy.ts';
 import { initUniversalSearchableSelects } from './utils/searchableSelect.ts';
 import { initGlobalUnsavedGuard } from './core/unsavedGuard.ts';
+import { diffHeaderViewportMetrics, type HeaderViewportMetrics } from './utils/performanceHelpers.ts';
 
 mountPortalShell();
 bindStateToWindow();
@@ -91,11 +92,36 @@ function initScrollRevealAnimations(): void {
   const viewport = document.getElementById('app-viewport');
   if (viewport && 'MutationObserver' in window) {
     let timer: number | undefined;
-    const mo = new MutationObserver(() => {
+    const pendingRoots = new Set<Element>();
+    const mo = new MutationObserver((mutations) => {
+      if (
+        document.body.classList.contains('immersive-fullscreen-lock') ||
+        document.body.classList.contains('cbt-exam-fullscreen-lock') ||
+        document.body.classList.contains('rp-learning-practice-active')
+      ) {
+        return;
+      }
+      let hasElementAdds = false;
+      for (let i = 0; i < mutations.length; i++) {
+        const added = mutations[i].addedNodes;
+        for (let j = 0; j < added.length; j++) {
+          const node = added[j];
+          if (node && node.nodeType === 1) {
+            pendingRoots.add(node as Element);
+            hasElementAdds = true;
+          }
+        }
+      }
+      if (!hasElementAdds) return;
       if (timer) window.clearTimeout(timer);
       timer = window.setTimeout(() => {
         timer = undefined;
-        observeTargets(viewport);
+        const batch = Array.from(pendingRoots);
+        pendingRoots.clear();
+        for (let k = 0; k < batch.length; k++) {
+          const el = batch[k];
+          if (el.isConnected) observeTargets(el);
+        }
       }, 180);
     });
     mo.observe(viewport, { childList: true, subtree: true });
@@ -107,8 +133,14 @@ initScrollRevealAnimations();
 function initStickyHeaderNavSync(): void {
   if (typeof window === 'undefined' || typeof document === 'undefined') return;
   let rafId = 0;
+  let lastMetrics: HeaderViewportMetrics | null = null;
+  const cachedHeaderEl = document.querySelector('header');
+  const isTouchDeviceStatic =
+    (typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches) ||
+    /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent || '');
 
-  const syncViewportVars = () => {
+  const syncHeaderBottom = () => {
+    rafId = 0;
     const vv = window.visualViewport;
     const innerH = window.innerHeight || document.documentElement.clientHeight || 0;
     const vvH = vv && vv.height ? vv.height : innerH;
@@ -116,27 +148,34 @@ function initStickyHeaderNavSync(): void {
     const clampedH = innerH > 0 ? Math.min(vvH, innerH) : vvH;
     const vvh = Math.max(240, Math.round(clampedH));
     const vvTop = Math.max(0, Math.round(vv ? vv.offsetTop : 0));
-    document.documentElement.style.setProperty('--rp-vvh', `${vvh}px`);
-    document.documentElement.style.setProperty('--rp-vv-top', `${vvTop}px`);
-    const isTouchDevice = (typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches)
-      || /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent || '');
     const baselineH = Math.max(innerH, window.screen ? window.screen.height * 0.72 : 0, 560);
     const activeTag = document.activeElement ? document.activeElement.tagName : '';
     const inputFocused = activeTag === 'TEXTAREA' || activeTag === 'INPUT';
-    const isShortVkb = isTouchDevice && (Boolean(vv && vv.height < baselineH * 0.76) || (inputFocused && vvh < 540));
-    document.body.classList.toggle('rp-vkb-open', isShortVkb);
-  };
+    const isShortVkb = isTouchDeviceStatic && (Boolean(vv && vv.height < baselineH * 0.76) || (inputFocused && vvh < 540));
 
-  const syncHeaderBottom = () => {
-    rafId = 0;
-    syncViewportVars();
-    const headerEl = document.querySelector('header');
-    if (!headerEl) return;
-    const rect = headerEl.getBoundingClientRect();
-    // Floor rect.bottom so sub-pixel rounding never opens a hairline gap between header and sidebar
-    const bottomPx = Math.max(0, Math.floor(rect.bottom));
-    document.documentElement.style.setProperty('--rp-header-bottom', `${bottomPx}px`);
-    headerEl.classList.toggle('rp-header-scrolled', window.scrollY > 4);
+    const headerEl = cachedHeaderEl && cachedHeaderEl.isConnected ? cachedHeaderEl : document.querySelector('header');
+    const bottomPx = headerEl ? Math.max(0, Math.floor(headerEl.getBoundingClientRect().bottom)) : 0;
+    const isScrolled = window.scrollY > 4;
+
+    const nextMetrics: HeaderViewportMetrics = {
+      vvh,
+      vvTop,
+      headerBottom: bottomPx,
+      isShortVkb,
+      isScrolled,
+    };
+    const diff = diffHeaderViewportMetrics(lastMetrics, nextMetrics);
+    if (!diff.anyChanged) return;
+    lastMetrics = nextMetrics;
+
+    const rootStyle = document.documentElement.style;
+    if (diff.changedVvh) rootStyle.setProperty('--rp-vvh', `${vvh}px`);
+    if (diff.changedVvTop) rootStyle.setProperty('--rp-vv-top', `${vvTop}px`);
+    if (diff.changedVkb) document.body.classList.toggle('rp-vkb-open', isShortVkb);
+    if (headerEl) {
+      if (diff.changedHeaderBottom) rootStyle.setProperty('--rp-header-bottom', `${bottomPx}px`);
+      if (diff.changedScrolled) headerEl.classList.toggle('rp-header-scrolled', isScrolled);
+    }
   };
 
   (window as unknown as Record<string, unknown>).__syncRpHeaderBottom = syncHeaderBottom;

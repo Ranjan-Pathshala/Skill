@@ -19,6 +19,8 @@ import { evaluateTestReattemptPermission, getSpecialCourseLabel, isMaterialModul
 import html2canvas from 'html2canvas';
 import { jsPDF } from 'jspdf';
 import { buildEvaluationTokens, extractTokenPunctuation, getPunctRuleModeLabel, normalizePunctRuleMode, stripAllTokenPunctuation, stripTokenEdgePunctuation } from '../utils/evaluationEngine.ts';
+import { computeTypingHighlightSegments, shouldRecordProctoringViolation } from '../utils/performanceHelpers.ts';
+import { ensurePdfLib } from '../utils/lazyScripts.ts';
 
 const openTranscribeExamSelector = (...args) => (typeof window.openTranscribeExamSelector === 'function' ? window.openTranscribeExamSelector(...args) : undefined);
 const enterImmersiveFullscreenLock = (...args) => (typeof window.enterImmersiveFullscreenLock === 'function' ? window.enterImmersiveFullscreenLock(...args) : undefined);
@@ -1592,21 +1594,37 @@ export function handleTypingInputProgress() {
       const activeIdx = Math.min(typed.length, Math.max(0, ref.length - 1));
 
       if (rules.highlightMode === 'on') {
-        const escCh = (ch) => ch === '&' ? '&amp;' : ch === '<' ? '&lt;' : ch === '>' ? '&gt;' : ch;
-        let highlightedHtml = '';
-        for (let i = 0; i < ref.length; i++) {
-          const ch = escCh(ref[i]);
-          const idAttr = (i === activeIdx) ? ' id="rp-active-typing-char"' : '';
-          if (i < typed.length) {
-            // Keep typed characters neutral so wrong words are never highlighted during live exam typing
-            highlightedHtml += `<span${idAttr} style="color: var(--text-muted);">${ch}</span>`;
-          } else if (i === activeIdx) {
-            highlightedHtml += `<span${idAttr} style="border-bottom: 2px solid var(--primary); font-weight: 700;">${ch}</span>`;
-          } else {
-            highlightedHtml += `<span>${ch}</span>`;
-          }
+        const seg = computeTypingHighlightSegments(ref, typed.length);
+        let beforeSpan = passageContainer.firstElementChild;
+        let activeSpan = beforeSpan ? beforeSpan.nextElementSibling : null;
+        let afterSpan = activeSpan ? activeSpan.nextElementSibling : null;
+        const hasFastTriple = Boolean(
+          passageContainer.dataset.rpFastHighlight === '1' &&
+          beforeSpan &&
+          activeSpan &&
+          activeSpan.id === 'rp-active-typing-char' &&
+          afterSpan &&
+          passageContainer.childElementCount === 3
+        );
+        if (!hasFastTriple) {
+          passageContainer.textContent = '';
+          beforeSpan = document.createElement('span');
+          beforeSpan.style.color = 'var(--text-muted)';
+          activeSpan = document.createElement('span');
+          activeSpan.id = 'rp-active-typing-char';
+          afterSpan = document.createElement('span');
+          passageContainer.append(beforeSpan, activeSpan, afterSpan);
+          passageContainer.dataset.rpFastHighlight = '1';
         }
-        passageContainer.innerHTML = highlightedHtml;
+        if (beforeSpan.textContent !== seg.beforeText) beforeSpan.textContent = seg.beforeText;
+        if (activeSpan.textContent !== seg.activeChar) activeSpan.textContent = seg.activeChar;
+        const nextActiveStyle = seg.activeIsCompleted
+          ? 'color: var(--text-muted);'
+          : 'border-bottom: 2px solid var(--primary); font-weight: 700;';
+        if (activeSpan.getAttribute('style') !== nextActiveStyle) {
+          activeSpan.setAttribute('style', nextActiveStyle);
+        }
+        if (afterSpan.textContent !== seg.afterText) afterSpan.textContent = seg.afterText;
       }
 
       if (rules.autoScrollMode === 'on') {
@@ -3015,6 +3033,9 @@ export async function downloadItem(url, title, accessLevel = 'public', targetBat
         const meta = _detectDownloadMimeAndExt(downloadedBytes, detectedContentType, rawUrl, inferredKind);
         const finalFileName = `${baseName}.${meta.ext}`;
 
+        if (meta.isPdf) {
+          await ensurePdfLib();
+        }
         if (meta.isPdf && typeof PDFLib !== 'undefined' && PDFLib.PDFDocument) {
           _updateDownloadProgressHud({
             title: finalFileName,
@@ -3079,6 +3100,9 @@ export async function downloadItem(url, title, accessLevel = 'public', targetBat
 
       // 7. Plain text content: synthesize a clean multi-page PDF
       const looksLikePathOrUrl = /^(\/|\.\/|\.\.\/|https?:|blob:|data:|api\/)/i.test(rawUrl);
+      if (rawUrl && !isHttp && !looksLikePathOrUrl) {
+        await ensurePdfLib();
+      }
       if (rawUrl && !isHttp && !looksLikePathOrUrl && typeof PDFLib !== 'undefined' && PDFLib.PDFDocument) {
         _updateDownloadProgressHud({
           title: `${baseName}.pdf`,
@@ -6676,7 +6700,9 @@ export function buildOfficialEvaluatedScorecardHtml(d) {
 }
 
 export async function generateDetailedScorecardPdfBase64(d) {
-  if (!d || typeof PDFLib === 'undefined' || !PDFLib.PDFDocument) return null;
+  if (!d) return null;
+  await ensurePdfLib();
+  if (typeof PDFLib === 'undefined' || !PDFLib.PDFDocument) return null;
   try {
     const pdfDoc = await PDFLib.PDFDocument.create();
     const fontRegular = await pdfDoc.embedFont(PDFLib.StandardFonts.Helvetica);
@@ -7658,25 +7684,35 @@ export function isElementVisibleInDom(el) {
     }
 
 export function recordProctoringViolation(kind, detail) {
-        const modalOpen = isElementVisibleInDom(document.getElementById('active-test-modal'));
-        const audioView = document.getElementById('view-audio') || document.getElementById('view-audiodictation');
-        const audioBox = document.getElementById('test-user-input') || document.getElementById('audio-transcription-box');
-        const audioTranscribing = Boolean(audioBox && !audioBox.disabled && isElementVisibleInDom(audioView));
-        const cbtContainer = document.getElementById('cbt-active-interface') || document.getElementById('cbt-active-exam-container');
-        const cbtView = document.getElementById('view-cbttest');
-        const cbtActive = isElementVisibleInDom(cbtContainer) && isElementVisibleInDom(cbtView);
-
-        if (!window.__proctoringState.active && (modalOpen || audioTranscribing || cbtActive)) {
-            window.__proctoringState.active = true;
+        if (!window.__proctoringState) {
+            window.__proctoringState = { active: false, context: 'Skill Evaluation', focusLosses: 0, fullscreenExits: 0, events: [], lastFocusLossAtMs: 0 };
         }
-        if (!window.__proctoringState.active) return;
-
-        const nowStr = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+        // Fast-exit when proctoring is inactive and no exam overlay/view is active (avoids forced style recalcs on every blur)
+        if (!window.__proctoringState.active) {
+            const modalOpen = isElementVisibleInDom(document.getElementById('active-test-modal'));
+            const audioView = document.getElementById('view-audio') || document.getElementById('view-audiodictation');
+            const audioBox = document.getElementById('test-user-input') || document.getElementById('audio-transcription-box');
+            const audioTranscribing = Boolean(audioBox && !audioBox.disabled && isElementVisibleInDom(audioView));
+            const cbtContainer = document.getElementById('cbt-active-interface') || document.getElementById('cbt-active-exam-container');
+            const cbtView = document.getElementById('view-cbttest');
+            const cbtActive = isElementVisibleInDom(cbtContainer) && isElementVisibleInDom(cbtView);
+            if (modalOpen || audioTranscribing || cbtActive) {
+                window.__proctoringState.active = true;
+            } else {
+                return;
+            }
+        }
+        const nowMs = Date.now();
+        if (!shouldRecordProctoringViolation(kind, nowMs, Number(window.__proctoringState.lastFocusLossAtMs || 0), 1500)) {
+            return;
+        }
         if (kind === 'focus') {
+            window.__proctoringState.lastFocusLossAtMs = nowMs;
             window.__proctoringState.focusLosses++;
         } else if (kind === 'fullscreen') {
             window.__proctoringState.fullscreenExits++;
         }
+        const nowStr = new Date(nowMs).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
         window.__proctoringState.events.push({ kind, detail, time: nowStr });
         updateLiveProctoringBadges();
     }

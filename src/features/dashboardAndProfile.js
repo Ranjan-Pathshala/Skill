@@ -17,6 +17,7 @@ import { buildAlphabetBar, getUniversalUrl, initTypingTestWizard, populateWordsC
 import { renderCbtTestCatalog } from './cbtArena.js';
 import { isGoogleDriveOrDocsUrl } from '../utils/mediaProxy.ts';
 import { resolveAuthoritativeFooterStats } from '../utils/portalStats.ts';
+import { ensureChartJs, ensureD3 } from '../utils/lazyScripts.ts';
 
 const populateAdminValidityTargetDropdown = (...args) => (typeof window.populateAdminValidityTargetDropdown === 'function' ? window.populateAdminValidityTargetDropdown(...args) : undefined);
 const switchDashboardFocusTab = (...args) => (typeof window.switchDashboardFocusTab === 'function' ? window.switchDashboardFocusTab(...args) : undefined);
@@ -1289,6 +1290,15 @@ export function resumeDashboardCarouselAutoScroll(intervalMs) {
       if (_dashBannerSlidesTotal > 1) {
         const ms = Math.max(2000, Math.min(30000, Number(intervalMs) || 4000));
         _dashBannerCycleTimer = setInterval(() => {
+          if (
+            document.hidden ||
+            !portalState.currentUser ||
+            portalState.activeTab !== 'dashboard' ||
+            document.body.classList.contains('immersive-fullscreen-lock') ||
+            document.body.classList.contains('cbt-exam-fullscreen-lock')
+          ) {
+            return;
+          }
           stepDashboardCarousel(1);
         }, ms);
       }
@@ -1628,7 +1638,16 @@ export function startToppersCarouselAutoScroll() {
         _toppersAutoScrollTimer = null;
       }
       _toppersAutoScrollTimer = setInterval(() => {
-        if (_isToppersAutoScrollPaused) return;
+        if (
+          _isToppersAutoScrollPaused ||
+          document.hidden ||
+          !portalState.currentUser ||
+          portalState.activeTab !== 'dashboard' ||
+          document.body.classList.contains('immersive-fullscreen-lock') ||
+          document.body.classList.contains('cbt-exam-fullscreen-lock')
+        ) {
+          return;
+        }
         const track = document.getElementById('toppers-autoscroll-track');
         if (!track || track.offsetParent === null) return;
         if (track.scrollWidth <= track.clientWidth + 4) return;
@@ -1935,7 +1954,15 @@ export function resetHeatmapToTodayCalendar() {
 
 export function renderD3WeeklyProgressHeatmap() {
       const container = document.getElementById('d3-weekly-heatmap-svg-container');
-      if (!container || typeof d3 === 'undefined') return;
+      if (!container) return;
+      if (typeof d3 === 'undefined') {
+        ensureD3().then((ok) => {
+          if (ok && document.getElementById('d3-weekly-heatmap-svg-container')) {
+            renderD3WeeklyProgressHeatmap();
+          }
+        });
+        return;
+      }
 
       const yearSelect = document.getElementById('heatmap-year-select');
       const monthSelect = document.getElementById('heatmap-month-select');
@@ -2828,7 +2855,14 @@ export function renderUserPerformanceChart() {
       const accuracyData = sortedHistory.map(h => parseFloat(h.AccuracyPercentage || h.accuracyPercentage || 0));
       const speedData = sortedHistory.map(h => parseFloat(h.NetSpeed || h.netSpeed || 0));
 
-      if (typeof Chart === 'undefined') return;
+      if (typeof Chart === 'undefined') {
+        ensureChartJs().then((ok) => {
+          if (ok && document.getElementById('user-performance-chart')) {
+            renderUserPerformanceChart();
+          }
+        });
+        return;
+      }
       if (window.myPerformanceChart instanceof Chart) {
         window.myPerformanceChart.destroy();
       }
@@ -4156,7 +4190,7 @@ export function switchAdminInnerSubtab(sectionKey, subKey, _bypassUnsavedGuard =
         if (pBranches) pBranches.style.display = (isAll || mode === 'branches') ? '' : 'none';
         if (pOnboard) pOnboard.style.display = (isAll || mode === 'onboarding') ? '' : 'none';
         if (pWebhook) pWebhook.style.display = (isAll || mode === 'community') ? '' : 'none';
-        if (typeof window.renderAdminEnterpriseOpsSubtab === 'function') {
+        if (typeof window.renderAdminEnterpriseOpsSubtab === 'function' && portalState.currentUser && portalState.activeTab === 'admin') {
           try { window.renderAdminEnterpriseOpsSubtab(); } catch (_e) {}
         }
       }
