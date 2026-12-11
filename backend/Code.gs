@@ -8076,6 +8076,9 @@ function handleGetAdminData(payload) {
     }
   }
   if (!attendanceActivityMap || typeof attendanceActivityMap !== 'object') {
+    if (!hasDateBounds && users.length === 0 && allHistory.length === 0 && allLogs.length === 0) {
+      attendanceActivityMap = {};
+    } else {
     var rawFullHistoryForAtt = hasDateBounds ? getSheetData('TEST_HISTORY') : allHistory;
     var rawDailyGoalsForAtt = getSheetData('DAILY_GOALS');
     var rawLogsForAtt = hasDateBounds ? getSheetData('ACTIVITY_LOGS') : allLogs;
@@ -8134,6 +8137,7 @@ function handleGetAdminData(payload) {
         var attCacheSave = CacheService.getScriptCache();
         if (attCacheSave) cachePutChunked(attCacheSave, 'RP_ATTENDANCE_MAP_V1', JSON.stringify(attendanceActivityMap), 300);
       } catch (_attSaveErr) {}
+    }
     }
   }
 
@@ -8204,7 +8208,7 @@ function handleGetAdminData(payload) {
     try {
       var snapSaveCache = CacheService.getScriptCache();
       if (snapSaveCache) {
-        cachePutChunked(snapSaveCache, 'RP_ADMIN_DATA_SNAP_V1', JSON.stringify(adminResultObj), 45);
+        cachePutChunked(snapSaveCache, 'RP_ADMIN_DATA_SNAP_V1', JSON.stringify(adminResultObj), 180);
       }
     } catch (_snapSaveErr) {}
   }

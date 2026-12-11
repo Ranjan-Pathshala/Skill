@@ -12,7 +12,7 @@ import { configureActiveTestModalChrome, extractYouTubeVideoId, openLearningStud
 import { probeYouTubeVideoDuration } from './adminPanel.js';
 import { checkMaterialAccessPermissions, preparePassageForInitialWordsRule, startTestTimer, updateLiveTypingStatusBar, updateTestSubmitMinTimeLockUI } from './typingAndEvaluation.js';
 import { buildProtectedMediaProxyUrl, isGoogleDriveOrDocsUrl } from '../utils/mediaProxy.ts';
-import { escapeHtml } from '../utils/formatting.ts';
+import { escapeHtml, rpSanitizeUrl } from '../utils/formatting.ts';
 import { parseBooleanFlag, resolveAttachedPdfDownloadPermission } from '../utils/permissions.ts';
 
 const populateEphemeralPresetRulesDropdown = (...args) => (typeof window.populateEphemeralPresetRulesDropdown === 'function' ? window.populateEphemeralPresetRulesDropdown(...args) : undefined);

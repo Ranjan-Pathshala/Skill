@@ -1,8 +1,10 @@
 /**
  * Modular HTML Shell, View & Modal Template Mounter.
  *
- * Keeps index.html lean (~50 lines) while loading each of the 18 portal views
- * and both modal suites from dedicated HTML partial files via Vite raw imports.
+ * Keeps index.html lean (~50 lines), mounts student/core views immediately,
+ * and lazy-mounts the heavy Admin Control Center (admin.html, ~320 KB) on demand
+ * or silently in the background for authenticated admins so initial page load
+ * stays fast for every visitor.
  */
 
 import shellHtml from './shell.html?raw';
@@ -28,7 +30,12 @@ import feedbackViewHtml from './views/feedback.html?raw';
 import buyPlansViewHtml from './views/buy-plans.html?raw';
 import booksViewHtml from './views/books.html?raw';
 import profileViewHtml from './views/profile.html?raw';
-import adminViewHtml from './views/admin.html?raw';
+
+const ADMIN_PLACEHOLDER_HTML =
+  '<section id="view-admin" class="app-view" style="display: none;" data-rp-admin-mounted="0">' +
+  '<div style="padding: 40px 20px; text-align: center; color: var(--text-muted); font-size: 13px; font-weight: 600;">' +
+  '<i class="fa-solid fa-spinner fa-spin" style="margin-right: 8px; color: var(--primary);"></i>Preparing Admin Control Center…' +
+  '</div></section>';
 
 export const PORTAL_VIEWS: ReadonlyArray<{ id: string; html: string }> = [
   { id: 'auth', html: authViewHtml },
@@ -50,11 +57,82 @@ export const PORTAL_VIEWS: ReadonlyArray<{ id: string; html: string }> = [
   { id: 'buy-plans', html: buyPlansViewHtml },
   { id: 'books', html: booksViewHtml },
   { id: 'profile', html: profileViewHtml },
-  { id: 'admin', html: adminViewHtml },
+  { id: 'admin', html: ADMIN_PLACEHOLDER_HTML },
 ];
 
+let _adminMountPromise: Promise<boolean> | null = null;
+
+export function isAdminViewMounted(): boolean {
+  if (typeof document === 'undefined') return false;
+  const el = document.getElementById('view-admin');
+  return Boolean(el && el.dataset.rpAdminMounted === '1');
+}
+
 /**
- * Mounts the modular shell, all 18 portal views, and both modal suites into #app-root.
+ * Dynamically imports and mounts views/admin.html into #view-admin exactly once.
+ * Preserves the current visibility style of #view-admin if the user already clicked into Admin.
+ */
+export async function ensureAdminViewMounted(): Promise<boolean> {
+  if (typeof document === 'undefined') return false;
+  if (isAdminViewMounted()) return true;
+  if (_adminMountPromise) return _adminMountPromise;
+
+  _adminMountPromise = (async () => {
+    try {
+      const mod = await import('./views/admin.html?raw');
+      const html = typeof mod?.default === 'string' ? mod.default : '';
+      if (!html) return false;
+
+      const existing = document.getElementById('view-admin');
+      const wasVisible = Boolean(existing && (existing.classList.contains('active-view') || (existing.style.display && existing.style.display !== 'none')));
+
+      const tpl = document.createElement('template');
+      tpl.innerHTML = html.trim();
+      const freshAdminEl = tpl.content.firstElementChild as HTMLElement | null;
+      if (!freshAdminEl) return false;
+
+      let mountedEl: HTMLElement | null = null;
+      if (existing) {
+        existing.innerHTML = freshAdminEl.innerHTML;
+        freshAdminEl.classList.forEach((cls) => existing.classList.add(cls));
+        existing.dataset.rpAdminMounted = '1';
+        if (wasVisible) {
+          existing.style.display = 'block';
+          existing.classList.add('active-view');
+        }
+        mountedEl = existing;
+      } else {
+        freshAdminEl.dataset.rpAdminMounted = '1';
+        freshAdminEl.style.display = wasVisible ? 'block' : 'none';
+        if (wasVisible) freshAdminEl.classList.add('active-view');
+        const viewport = document.getElementById('app-viewport');
+        if (viewport) viewport.appendChild(freshAdminEl);
+        mountedEl = freshAdminEl;
+      }
+
+      const w = window as unknown as Record<string, unknown>;
+      if (mountedEl && typeof w.injectClearIconsToInputs === 'function') {
+        try { (w.injectClearIconsToInputs as (root?: ParentNode) => void)(mountedEl); } catch { /* ignore */ }
+      }
+      if (mountedEl && typeof w.refreshAllDateInputStates === 'function') {
+        try { (w.refreshAllDateInputStates as (root?: ParentNode) => void)(mountedEl); } catch { /* ignore */ }
+      }
+      return true;
+    } catch (err) {
+      console.warn('[RP Skill] Lazy admin view mount failed:', err);
+      return false;
+    } finally {
+      if (!isAdminViewMounted()) {
+        _adminMountPromise = null;
+      }
+    }
+  })();
+
+  return _adminMountPromise;
+}
+
+/**
+ * Mounts the modular shell, core portal views, and both modal suites into #app-root.
  * Safe to call once on app boot; idempotent if already mounted.
  */
 export function mountPortalShell(): void {
@@ -74,4 +152,10 @@ export function mountPortalShell(): void {
   }
 
   root.dataset.rpMounted = '1';
+
+  if (typeof window !== 'undefined') {
+    const w = window as unknown as Record<string, unknown>;
+    w.ensureAdminViewMounted = ensureAdminViewMounted;
+    w.isAdminViewMounted = isAdminViewMounted;
+  }
 }

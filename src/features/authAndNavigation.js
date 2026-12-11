@@ -20,6 +20,7 @@ import { canUserAccessRouteTab, isAdminOrAboveUser } from '../utils/rbac.ts';
 import { isKnownStaticHost } from '../core/config.ts';
 import { computeTotalActiveStudySeconds } from '../utils/performanceHelpers.ts';
 import { prewarmPdfJs } from '../utils/lazyScripts.ts';
+import { ensureAdminViewMounted, isAdminViewMounted } from '../templates/mountShell.ts';
 
 const switchHelpTabSection = (...args) => (typeof window.switchHelpTabSection === 'function' ? window.switchHelpTabSection(...args) : undefined);
 
@@ -869,22 +870,35 @@ export function navigateTo(tabName, pushHistory = true, fromMenu = false, _bypas
       if (typeof renderHelpAdminContacts === 'function') renderHelpAdminContacts(true);
       loadUserFeedback();
     } else if (tabName === 'admin') {
-      if (typeof applyAdminTabPermissions === 'function') applyAdminTabPermissions();
-      const activeSubBtn = document.querySelector('#admin-main-subtab-bar .subtab-btn.active');
-      const activeSubKey = activeSubBtn?.getAttribute('data-admin-subtab') || 'content';
-      try {
-        if (activeSubKey === 'content') {
-          renderAdminMaterialsTable();
-          adjustAdminUploadForm();
-        } else if (typeof window.triggerAdminRenderer === 'function') {
-          window.triggerAdminRenderer(activeSubKey);
-        } else if (activeSubKey === 'users') {
-          renderAdminUsers();
-        } else if (activeSubKey === 'fees' && typeof window.renderAdminFeesManager === 'function') {
-          window.renderAdminFeesManager(true);
-        }
-      } catch (e) {}
-      loadAdminData(true);
+      const renderMountedAdminNow = () => {
+        if (typeof applyAdminTabPermissions === 'function') applyAdminTabPermissions();
+        const activeSubBtn = document.querySelector('#admin-main-subtab-bar .subtab-btn.active');
+        const activeSubKey = activeSubBtn?.getAttribute('data-admin-subtab') || 'content';
+        try {
+          if (activeSubKey === 'content') {
+            renderAdminMaterialsTable();
+            adjustAdminUploadForm();
+          } else if (typeof window.triggerAdminRenderer === 'function') {
+            window.triggerAdminRenderer(activeSubKey);
+          } else if (activeSubKey === 'users') {
+            renderAdminUsers();
+          } else if (activeSubKey === 'fees' && typeof window.renderAdminFeesManager === 'function') {
+            window.renderAdminFeesManager(true);
+          }
+        } catch (e) {}
+        loadAdminData(true);
+      };
+      if (isAdminViewMounted()) {
+        renderMountedAdminNow();
+      } else {
+        // Start fetching Admin data in parallel with mounting admin.html so both finish together
+        loadAdminData(true);
+        ensureAdminViewMounted().then((mounted) => {
+          if (mounted && portalState.activeTab === 'admin') {
+            renderMountedAdminNow();
+          }
+        });
+      }
     }
     if (typeof window.refreshAllDateInputStates === 'function') {
       window.refreshAllDateInputStates();
@@ -2027,6 +2041,14 @@ export function completePortalLoginSuccess(userObj, passwordStr, forceMarkVerifi
           if (typeof syncPortalDataInBackground === 'function') syncPortalDataInBackground(true);
         } catch (_syncErr) {}
       }, 60);
+      // Pre-mount & pre-warm Admin Control Center silently for Admin/Superadmin so opening Admin is instant
+      const loginRoleLow = String(portalState.currentUser?.role || portalState.currentUser?.Role || '').toLowerCase().trim();
+      if (loginRoleLow === 'admin' || loginRoleLow === 'superadmin') {
+        setTimeout(() => {
+          try { ensureAdminViewMounted(); } catch (_amErr) {}
+          try { loadAdminData(true); } catch (_adErr) {}
+        }, 350);
+      }
       const mobileMandatory = Boolean(window._rpMandatoryMobileVerification || (portalState.globalData && portalState.globalData.mandatoryMobileVerification));
       const needsMobileBlock = mobileMandatory && !wasMobileVerified;
       // Defer non-critical demo seeding, audit & notification calls so Dashboard renders instantaneously (0ms wait)

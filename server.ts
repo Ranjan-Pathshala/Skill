@@ -1756,9 +1756,9 @@ const GAS_PUBLIC_CACHE_TTL_MS: Record<string, { ttlMs: number; swrMs: number }> 
 };
 
 const GAS_USER_CACHE_TTL_MS: Record<string, { ttlMs: number; swrMs: number }> = {
-  getDashboardData: { ttlMs: 30000, swrMs: 300000 },
-  getMaterials: { ttlMs: 45000, swrMs: 300000 },
-  getAdminData: { ttlMs: 45000, swrMs: 300000 },
+  getDashboardData: { ttlMs: 45000, swrMs: 600000 },
+  getMaterials: { ttlMs: 60000, swrMs: 600000 },
+  getAdminData: { ttlMs: 60000, swrMs: 600000 },
   getBatchLeaderboard: { ttlMs: 35000, swrMs: 300000 },
   getTestHistory: { ttlMs: 30000, swrMs: 240000 },
   getUserHistory: { ttlMs: 30000, swrMs: 240000 },
@@ -1828,6 +1828,7 @@ function buildGasProxyCacheInfo(rawBody: string): {
   tokHash: string;
   ttlMs: number;
   swrMs: number;
+  forceFresh: boolean;
   mutationScope: 'none' | 'user_private' | 'user_shared' | 'global';
 } {
   try {
@@ -1836,7 +1837,8 @@ function buildGasProxyCacheInfo(rawBody: string): {
     const payload = (parsed?.payload && typeof parsed.payload === 'object' && !Array.isArray(parsed.payload))
       ? (parsed.payload as Record<string, unknown>)
       : {};
-    if (!action) return { action: '', cacheKey: null, tokHash: '', ttlMs: 0, swrMs: 0, mutationScope: 'none' };
+    if (!action) return { action: '', cacheKey: null, tokHash: '', ttlMs: 0, swrMs: 0, forceFresh: false, mutationScope: 'none' };
+    const forceFresh = payload.forceFresh === true;
 
     const tok = String(payload.authSessionToken || payload.sessionToken || '').trim();
     const tokHash = tok ? crypto.createHash('sha256').update(tok).digest('hex').slice(0, 24) : '';
@@ -1844,26 +1846,30 @@ function buildGasProxyCacheInfo(rawBody: string): {
     const pubCfg = GAS_PUBLIC_CACHE_TTL_MS[action];
     if (pubCfg) {
       const cleanPayload = normalizeProxyCachePayload(payload, true);
+      delete cleanPayload.forceFresh;
       return {
         action,
         cacheKey: `pub::${action}::${JSON.stringify(cleanPayload)}`,
         tokHash,
         ttlMs: pubCfg.ttlMs,
         swrMs: pubCfg.swrMs,
+        forceFresh,
         mutationScope: 'none',
       };
     }
 
     const userCfg = GAS_USER_CACHE_TTL_MS[action];
     if (userCfg) {
-      if (!tokHash) return { action, cacheKey: null, tokHash: '', ttlMs: 0, swrMs: 0, mutationScope: 'none' };
+      if (!tokHash) return { action, cacheKey: null, tokHash: '', ttlMs: 0, swrMs: 0, forceFresh: false, mutationScope: 'none' };
       const cleanPayload = normalizeProxyCachePayload(payload, false);
+      delete cleanPayload.forceFresh;
       return {
         action,
         cacheKey: `usr::${tokHash}::${action}::${JSON.stringify(cleanPayload)}`,
         tokHash,
         ttlMs: userCfg.ttlMs,
         swrMs: userCfg.swrMs,
+        forceFresh,
         mutationScope: 'none',
       };
     }
@@ -1885,17 +1891,17 @@ function buildGasProxyCacheInfo(rawBody: string): {
       action === 'logActivity';
 
     if (isReadOnlyNonCached) {
-      return { action, cacheKey: null, tokHash, ttlMs: 0, swrMs: 0, mutationScope: 'none' };
+      return { action, cacheKey: null, tokHash, ttlMs: 0, swrMs: 0, forceFresh: false, mutationScope: 'none' };
     }
     if (GAS_USER_PRIVATE_MUTATIONS.has(action)) {
-      return { action, cacheKey: null, tokHash, ttlMs: 0, swrMs: 0, mutationScope: 'user_private' };
+      return { action, cacheKey: null, tokHash, ttlMs: 0, swrMs: 0, forceFresh: false, mutationScope: 'user_private' };
     }
     if (GAS_USER_SHARED_MUTATIONS.has(action)) {
-      return { action, cacheKey: null, tokHash, ttlMs: 0, swrMs: 0, mutationScope: 'user_shared' };
+      return { action, cacheKey: null, tokHash, ttlMs: 0, swrMs: 0, forceFresh: false, mutationScope: 'user_shared' };
     }
-    return { action, cacheKey: null, tokHash, ttlMs: 0, swrMs: 0, mutationScope: 'global' };
+    return { action, cacheKey: null, tokHash, ttlMs: 0, swrMs: 0, forceFresh: false, mutationScope: 'global' };
   } catch {
-    return { action: '', cacheKey: null, tokHash: '', ttlMs: 0, swrMs: 0, mutationScope: 'none' };
+    return { action: '', cacheKey: null, tokHash: '', ttlMs: 0, swrMs: 0, forceFresh: false, mutationScope: 'none' };
   }
 }
 
@@ -2037,7 +2043,7 @@ async function handleGasProxy(req: Request, res: Response): Promise<void> {
   };
 
   // Serve cached read immediately when fresh OR stale-while-revalidate (with silent background refresh)
-  if (cacheInfo.cacheKey) {
+  if (cacheInfo.cacheKey && !cacheInfo.forceFresh) {
     const cached = GAS_PROXY_READ_CACHE.get(cacheInfo.cacheKey);
     if (cached) {
       const age = Date.now() - cached.cachedAt;
@@ -2068,7 +2074,7 @@ async function handleGasProxy(req: Request, res: Response): Promise<void> {
   }
 
   // Coalesce identical concurrent read requests so GAS only runs once
-  if (cacheInfo.cacheKey && GAS_PROXY_INFLIGHT.has(cacheInfo.cacheKey)) {
+  if (cacheInfo.cacheKey && !cacheInfo.forceFresh && GAS_PROXY_INFLIGHT.has(cacheInfo.cacheKey)) {
     try {
       const shared = await GAS_PROXY_INFLIGHT.get(cacheInfo.cacheKey)!;
       if (!shared.isJson) {

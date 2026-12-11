@@ -302,12 +302,7 @@ initGlobalCrashRecoveryBoundary();
 function initPwaAndMobileDateEnhancers(): void {
   if (typeof window === 'undefined' || typeof document === 'undefined') return;
 
-  // 1. Register production Service Worker for aggressive asset caching & PWA installability
-  if ('serviceWorker' in navigator && (window.location.protocol === 'https:' || window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1')) {
-    window.addEventListener('load', () => {
-      navigator.serviceWorker.register('/sw.js', { scope: '/' }).catch(() => {});
-    });
-  }
+  // 1. Service Worker registration is handled once in apiAndCore.js (registerPwaServiceWorker) using relative ./sw.js
 
   // 2. Wire In-App PWA Install button (auto-hides in standalone mode; supports Chromium & iOS Safari)
   const installBtn = document.getElementById('rp-pwa-install-btn');
@@ -452,10 +447,44 @@ function initPwaAndMobileDateEnhancers(): void {
   (window as unknown as Record<string, unknown>).refreshAllDateInputStates = syncDateInputs;
   syncDateInputs();
   if ('MutationObserver' in window) {
-    let dateSyncTimer: number | undefined;
-    const dateMo = new MutationObserver(() => {
-      if (dateSyncTimer) window.clearTimeout(dateSyncTimer);
-      dateSyncTimer = window.setTimeout(() => syncDateInputs(), 140);
+    const pendingRoots = new Set<Element>();
+    let rafId = 0;
+    const flushPendingDateRoots = () => {
+      rafId = 0;
+      pendingRoots.forEach((el) => {
+        if (!el.isConnected) return;
+        if (el.matches('input[type="date"], input[type="month"], input[type="datetime-local"]')) {
+          const inp = el as HTMLInputElement;
+          syncSingleDateInput(inp);
+          if (!inp.dataset.rpDateBound) {
+            inp.dataset.rpDateBound = '1';
+            const onVal = () => syncSingleDateInput(inp);
+            inp.addEventListener('change', onVal);
+            inp.addEventListener('input', onVal);
+            inp.addEventListener('blur', onVal);
+            inp.addEventListener('focus', onVal);
+          }
+        } else {
+          syncDateInputs(el);
+        }
+      });
+      pendingRoots.clear();
+    };
+    const dateMo = new MutationObserver((mutations) => {
+      let queued = false;
+      for (const m of mutations) {
+        if (!m.addedNodes || m.addedNodes.length === 0) continue;
+        for (let i = 0; i < m.addedNodes.length; i++) {
+          const node = m.addedNodes[i];
+          if (node.nodeType === 1) {
+            pendingRoots.add(node as Element);
+            queued = true;
+          }
+        }
+      }
+      if (queued && !rafId) {
+        rafId = window.requestAnimationFrame(flushPendingDateRoots);
+      }
     });
     dateMo.observe(document.body, { childList: true, subtree: true });
   }

@@ -413,7 +413,7 @@ window.adminApplyEnrollmentValidity = async function() {
                     resetCustomDateField();
                     if (noteEl) noteEl.textContent = `✅ ${res.message || ('Applied Enrollment Validity (' + label + ')')}`;
                     if (typeof showToast === 'function') showToast(res.message || `✅ Enrollment Validity updated: ${label}`, 'success');
-                    if (typeof loadAdminData === 'function') loadAdminData();
+                    if (typeof loadAdminData === 'function') loadAdminData(true);
                     return;
                 }
             }
@@ -1275,11 +1275,10 @@ window.renderAdminMonthlyAttendanceMatrix = function() {
         const __canLoadAdminMatrix = Boolean(window.currentUser && (__attRole === 'admin' || __attRole === 'superadmin'));
         if (!__canLoadAdminMatrix) return;
 
-        if (users.length === 0 && !window.__attMatrixAutoLoadAttempted && typeof window.loadAdminData === 'function') {
+        if (users.length === 0 && !window.__attMatrixAutoLoadAttempted && !window._rpAdminDataLoadedOnce && typeof window.loadAdminData === 'function') {
             window.__attMatrixAutoLoadAttempted = true;
             container.innerHTML = `<div style="padding: 28px 18px; text-align: center; color: var(--text-muted); font-size: 13px; font-weight: 600;"><i class="fa-solid fa-spinner fa-spin"></i> Loading student attendance matrix...</div>`;
-            window.loadAdminData().then(() => {
-                window.__attMatrixAutoLoadAttempted = false;
+            window.loadAdminData(true).then(() => {
                 if (typeof window.renderAdminMonthlyAttendanceMatrix === 'function') window.renderAdminMonthlyAttendanceMatrix();
             });
             return;

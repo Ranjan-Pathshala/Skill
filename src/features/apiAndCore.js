@@ -1552,8 +1552,6 @@ onDomReady(() => {
       safeBoot(() => fetchPublicFooterStats());
       safeBoot(() => injectClearIconsToInputs());
       safeBoot(() => renderGlobalWatermark());
-      safeBoot(() => populateEvalCategoryDropdown());
-      safeBoot(() => loadSelectedEvaluationRulesIntoForm());
 
       window.addEventListener('online', updateOnlineStatus);
       window.addEventListener('offline', updateOnlineStatus);
@@ -2177,6 +2175,18 @@ export async function initApp() {
           requestAnimationFrame(() => renderDashboardUI());
         }
         setTimeout(() => { syncPortalDataInBackground(false); }, 250);
+        if (isAdminRole && initialRestoreTab !== 'admin') {
+          setTimeout(() => {
+            try {
+              if (typeof window.ensureAdminViewMounted === 'function') {
+                window.ensureAdminViewMounted();
+              }
+              if (typeof window.loadAdminData === 'function') {
+                window.loadAdminData(true);
+              }
+            } catch (_admWarmErr) {}
+          }, 450);
+        }
       } else {
         const notifBtn = document.getElementById('header-notification-bell-btn');
         const notifDrawer = document.getElementById('notification-center-drawer');
@@ -3120,9 +3130,12 @@ export async function _coreApiCall(action, payload = {}, silent = false, retries
           saveBook: 'Saving book to RP Book Store…',
           deleteBook: 'Removing book from store…',
           updateBookOrderStatus: 'Updating book order status…',
-          saveBookCoupons: 'Saving book coupon…'
+          saveBookCoupons: 'Saving book coupon…',
+          requestBookRefund: 'Submitting refund request…',
+          saveBookOrderTracking: 'Saving courier tracking details…',
+          reviewBookRefund: 'Updating refund decision…'
         };
-        showLoader(true, false, friendlyApiLabels[action] || 'Working on your request…', true);
+        showLoader(true, false, friendlyApiLabels[action] || 'Working on your request…', false);
       } else if (portalState.currentUser && !ALWAYS_SILENT_ACTIONS[action]) {
         setBackgroundSyncIndicator(true, 'Syncing portal data...');
       }
@@ -3668,7 +3681,7 @@ export function showLoader(show, forceReset = false, customLabel = '', instant =
         if (instant !== false) {
           revealLoaderNow();
         } else {
-          _loaderShowDelayTimer = setTimeout(revealLoaderNow, 40);
+          _loaderShowDelayTimer = setTimeout(revealLoaderNow, 280);
         }
       } else {
         const isForce = Boolean(forceReset === true);

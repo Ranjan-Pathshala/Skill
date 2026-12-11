@@ -2158,8 +2158,8 @@ function _resolveLiveTestCardMeta(lt) {
 
       const ruleKey = resolveLiveTestEvaluationRuleKey(lt);
       const ruleObj = (ruleKey && portalState.allEvaluationRules && portalState.allEvaluationRules[ruleKey]) ? portalState.allEvaluationRules[ruleKey] : null;
-      const evalRuleName = (ruleObj && (ruleObj.examDisplayName || ruleObj.examTitle)) || (lt && lt.evalRuleKey) || 'Standard Exam Rule';
-      const evalDuration = (ruleObj && (ruleObj.timeLimit || ruleObj.durationMinutes)) || (cat === 'cbttest' ? 60 : 10);
+      const evalRuleName = (ruleObj && (ruleObj.examDisplayName || ruleObj.examTitle)) || (lt && lt.evalRuleKey) || 'No Rule Linked';
+      const evalDuration = (ruleObj && (ruleObj.timeLimit || ruleObj.durationMinutes)) || 0;
 
       let thumbUrl = '';
       if (cat === 'pitman') {

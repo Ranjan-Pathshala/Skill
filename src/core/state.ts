@@ -60,7 +60,7 @@ export interface PortalState {
   logsPage: number;
   selectedAlphabet: string;
   selectedCategoryFilter: string;
-  currentSubtabFilter: string;
+  currentSubtabFilter: Record<string, string>;
   testPhotoZoom: number;
   testBackspaces: number;
   testStartTime: number | null;
@@ -150,12 +150,20 @@ export const portalState: PortalState = {
   logsPage: 1,
   selectedAlphabet: 'ALL',
   selectedCategoryFilter: 'ALL',
-  currentSubtabFilter: 'ALL',
+  currentSubtabFilter: {
+    pdf: 'ALL',
+    audio: 'ALL',
+    pitman: 'ALL',
+    typingtest: 'ALL',
+    videocourse: 'ALL',
+    cbttest: 'ALL',
+    learningtyping: 'ALL',
+  },
   testPhotoZoom: 1,
   testBackspaces: 0,
   testStartTime: null,
   currentExamName: '',
-  testDurationMinutes: 10,
+  testDurationMinutes: 0,
   testTimerInterval: null,
   currentReferenceText: '',
   activeTestSubtabKey: '',

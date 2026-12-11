@@ -6,6 +6,12 @@
     </div>
     <div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap;">
       <span id="admin-permission-summary-text" style="color: var(--text-muted); font-weight: 700;">Full Administrative Access (Can manage Admins &amp; Subtab Permissions)</span>
+      <span id="admin-live-sync-pill" style="display: none; align-items: center; gap: 6px; padding: 3px 10px; border-radius: 999px; font-size: 11px; font-weight: 800; background: rgba(37,99,235,0.12); color: var(--primary);">
+        <i class="fa-solid fa-arrows-rotate fa-spin"></i> <span id="admin-live-sync-pill-text">Syncing latest data…</span>
+      </span>
+      <button type="button" id="admin-manual-refresh-btn" class="btn btn-secondary btn-sm" style="min-height: 28px; padding: 3px 10px; font-size: 11.5px; font-weight: 800;" onclick="loadAdminData(true, { forceFresh: true })" title="Refresh Admin Data">
+        <i class="fa-solid fa-rotate"></i> Refresh
+      </button>
     </div>
   </div>
 
@@ -716,7 +722,7 @@
             </label>
             <div>
               <label style="font-size: 11px; font-weight: 700; display: block; margin-bottom: 3px;">Daily Auto-Delete Time (IST)</label>
-              <input type="time" id="admin-autodelete-time-input" class="form-control" value="01:00" style="min-height: 34px; padding: 5px 10px; font-size: 12px; font-weight: 700;">
+              <input type="time" id="admin-autodelete-time-input" class="form-control" value="" style="min-height: 34px; padding: 5px 10px; font-size: 12px; font-weight: 700;">
             </div>
           </div>
           <div style="display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px;">
@@ -763,7 +769,7 @@
           <button type="button" class="btn btn-secondary btn-sm" onclick="if(typeof sendBulkVerificationRemindersNow==='function') sendBulkVerificationRemindersNow()" title="Email verification reminders to unverified / bulk-added students">
             <i class="fa-solid fa-envelope-circle-check"></i> Remind Unverified Students
           </button>
-          <button type="button" class="btn btn-primary btn-sm" onclick="loadAdminData().then(() => { renderAdminUsers(); showToast('Synced latest Users & Permissions from server.'); })">
+          <button type="button" class="btn btn-primary btn-sm" onclick="loadAdminData(true, { forceFresh: true }).then(() => { renderAdminUsers(); showToast('Synced latest Users & Permissions from server.'); })">
             <i class="fa-solid fa-rotate"></i> Sync Users
           </button>
         </div>
@@ -931,25 +937,25 @@
             <!-- Email Auto-Send (Sunday) -->
             <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap;">
               <label style="display: inline-flex; align-items: center; gap: 7px; font-size: 12px; font-weight: 700; color: var(--secondary); cursor: pointer; margin: 0;">
-                <input type="checkbox" id="admin-auto-weekly-report-all-chk" checked onchange="toggleAdminAutoWeeklyReportToAll(this.checked)" style="width: 15px; height: 15px; accent-color: #059669; margin: 0;">
+                <input type="checkbox" id="admin-auto-weekly-report-all-chk" onchange="toggleAdminAutoWeeklyReportToAll(this.checked)" style="width: 15px; height: 15px; accent-color: #059669; margin: 0;">
                 <span><i class="fa-solid fa-envelope" style="color: #059669;"></i> Email (Every Sunday)</span>
               </label>
               <div style="display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap;">
-                <input type="time" id="admin-weekly-report-time-input" class="form-control" value="18:00" onchange="if(typeof window.saveAdminWeeklyReportScheduleTime==='function') window.saveAdminWeeklyReportScheduleTime(this.value)" style="width: auto; min-width: 98px; min-height: 28px; padding: 2px 6px; font-size: 11.5px; font-weight: 700; margin: 0;">
-                <button type="button" id="admin-weekly-email-toggle-btn" class="btn btn-secondary btn-sm" style="min-height: 26px; padding: 2px 8px; font-size: 10.5px; font-weight: 800;" onclick="if(typeof window.toggleAdminAutoWeeklyChannel==='function') window.toggleAdminAutoWeeklyChannel('email')">Pause</button>
-                <span id="admin-weekly-report-auto-badge" style="font-size: 10.5px; font-weight: 800; color: #059669; padding: 2px 7px; border-radius: 6px; background: rgba(16,185,129,0.14);">EMAIL: ON</span>
+                <input type="time" id="admin-weekly-report-time-input" class="form-control" value="" onchange="if(typeof window.saveAdminWeeklyReportScheduleTime==='function') window.saveAdminWeeklyReportScheduleTime(this.value)" style="width: auto; min-width: 98px; min-height: 28px; padding: 2px 6px; font-size: 11.5px; font-weight: 700; margin: 0;">
+                <button type="button" id="admin-weekly-email-toggle-btn" class="btn btn-secondary btn-sm" style="min-height: 26px; padding: 2px 8px; font-size: 10.5px; font-weight: 800;" onclick="if(typeof window.toggleAdminAutoWeeklyChannel==='function') window.toggleAdminAutoWeeklyChannel('email')">Enable</button>
+                <span id="admin-weekly-report-auto-badge" style="font-size: 10.5px; font-weight: 800; color: var(--text-muted); padding: 2px 7px; border-radius: 6px; background: var(--background);">EMAIL: OFF</span>
               </div>
             </div>
             <!-- Telegram Auto-Send (Sunday) -->
             <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; padding-top: 7px; border-top: 1px dashed var(--border);">
               <label style="display: inline-flex; align-items: center; gap: 7px; font-size: 12px; font-weight: 700; color: var(--secondary); cursor: pointer; margin: 0;">
-                <input type="checkbox" id="admin-auto-weekly-report-tg-chk" checked onchange="if(typeof window.toggleAdminAutoWeeklyChannel==='function') window.toggleAdminAutoWeeklyChannel('telegram', this.checked)" style="width: 15px; height: 15px; accent-color: #0284c7; margin: 0;">
+                <input type="checkbox" id="admin-auto-weekly-report-tg-chk" onchange="if(typeof window.toggleAdminAutoWeeklyChannel==='function') window.toggleAdminAutoWeeklyChannel('telegram', this.checked)" style="width: 15px; height: 15px; accent-color: #0284c7; margin: 0;">
                 <span><i class="fa-brands fa-telegram" style="color: #0284c7;"></i> Telegram (Every Sunday)</span>
               </label>
               <div style="display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap;">
-                <input type="time" id="admin-weekly-report-tg-time-input" class="form-control" value="18:15" onchange="if(typeof window.saveAdminWeeklyAutoConfig==='function') window.saveAdminWeeklyAutoConfig()" style="width: auto; min-width: 98px; min-height: 28px; padding: 2px 6px; font-size: 11.5px; font-weight: 700; margin: 0;">
-                <button type="button" id="admin-weekly-tg-toggle-btn" class="btn btn-secondary btn-sm" style="min-height: 26px; padding: 2px 8px; font-size: 10.5px; font-weight: 800;" onclick="if(typeof window.toggleAdminAutoWeeklyChannel==='function') window.toggleAdminAutoWeeklyChannel('telegram')">Pause</button>
-                <span id="admin-weekly-tg-auto-badge" style="font-size: 10.5px; font-weight: 800; color: #0284c7; padding: 2px 7px; border-radius: 6px; background: rgba(2,132,199,0.14);">TG: ON</span>
+                <input type="time" id="admin-weekly-report-tg-time-input" class="form-control" value="" onchange="if(typeof window.saveAdminWeeklyAutoConfig==='function') window.saveAdminWeeklyAutoConfig()" style="width: auto; min-width: 98px; min-height: 28px; padding: 2px 6px; font-size: 11.5px; font-weight: 700; margin: 0;">
+                <button type="button" id="admin-weekly-tg-toggle-btn" class="btn btn-secondary btn-sm" style="min-height: 26px; padding: 2px 8px; font-size: 10.5px; font-weight: 800;" onclick="if(typeof window.toggleAdminAutoWeeklyChannel==='function') window.toggleAdminAutoWeeklyChannel('telegram')">Enable</button>
+                <span id="admin-weekly-tg-auto-badge" style="font-size: 10.5px; font-weight: 800; color: var(--text-muted); padding: 2px 7px; border-radius: 6px; background: var(--background);">TG: OFF</span>
               </div>
             </div>
           </div>
@@ -1005,25 +1011,25 @@
             <!-- Daily Telegram Auto-Send -->
             <div style="display: flex; justify-content: space-between; align-items: center; gap: 6px; flex-wrap: wrap;">
               <label style="display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 700; color: var(--secondary); cursor: pointer; margin: 0;">
-                <input type="checkbox" id="admin-daily-report-tg-chk" checked onchange="if(typeof window.toggleAdminDailyAutoChannel==='function') window.toggleAdminDailyAutoChannel('telegram', this.checked)" style="width: 15px; height: 15px; accent-color: #0284c7; margin: 0;">
+                <input type="checkbox" id="admin-daily-report-tg-chk" onchange="if(typeof window.toggleAdminDailyAutoChannel==='function') window.toggleAdminDailyAutoChannel('telegram', this.checked)" style="width: 15px; height: 15px; accent-color: #0284c7; margin: 0;">
                 <span><i class="fa-brands fa-telegram" style="color: #0284c7;"></i> Telegram Auto</span>
               </label>
               <div style="display: inline-flex; align-items: center; gap: 5px; flex-wrap: wrap;">
-                <input type="time" id="admin-daily-report-time-input" class="form-control" value="23:50" onchange="if(typeof window.saveAdminDailyReportPrefsLocal==='function') window.saveAdminDailyReportPrefsLocal()" style="width: auto; min-width: 95px; min-height: 28px; padding: 2px 5px; font-size: 11.5px; font-weight: 700; margin: 0;">
-                <button type="button" id="admin-daily-tg-toggle-btn" class="btn btn-secondary btn-sm" style="min-height: 26px; padding: 2px 8px; font-size: 10.5px; font-weight: 800;" onclick="if(typeof window.toggleAdminDailyAutoChannel==='function') window.toggleAdminDailyAutoChannel('telegram')">Pause</button>
-                <span id="admin-daily-tg-badge" style="font-size: 10.5px; font-weight: 800; color: #0284c7; background: rgba(2,132,199,0.12); padding: 2px 6px; border-radius: 6px;">ON</span>
+                <input type="time" id="admin-daily-report-time-input" class="form-control" value="" onchange="if(typeof window.saveAdminDailyReportPrefsLocal==='function') window.saveAdminDailyReportPrefsLocal()" style="width: auto; min-width: 95px; min-height: 28px; padding: 2px 5px; font-size: 11.5px; font-weight: 700; margin: 0;">
+                <button type="button" id="admin-daily-tg-toggle-btn" class="btn btn-secondary btn-sm" style="min-height: 26px; padding: 2px 8px; font-size: 10.5px; font-weight: 800;" onclick="if(typeof window.toggleAdminDailyAutoChannel==='function') window.toggleAdminDailyAutoChannel('telegram')">Enable</button>
+                <span id="admin-daily-tg-badge" style="font-size: 10.5px; font-weight: 800; color: var(--text-muted); background: var(--background); padding: 2px 6px; border-radius: 6px;">OFF</span>
               </div>
             </div>
             <!-- Daily Email Auto-Send -->
             <div style="display: flex; justify-content: space-between; align-items: center; gap: 6px; flex-wrap: wrap;">
               <label style="display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 700; color: var(--secondary); cursor: pointer; margin: 0;">
-                <input type="checkbox" id="admin-daily-report-email-chk" checked onchange="if(typeof window.toggleAdminDailyAutoChannel==='function') window.toggleAdminDailyAutoChannel('email', this.checked)" style="width: 15px; height: 15px; accent-color: #059669; margin: 0;">
+                <input type="checkbox" id="admin-daily-report-email-chk" onchange="if(typeof window.toggleAdminDailyAutoChannel==='function') window.toggleAdminDailyAutoChannel('email', this.checked)" style="width: 15px; height: 15px; accent-color: #059669; margin: 0;">
                 <span><i class="fa-solid fa-envelope" style="color: #059669;"></i> Email Auto</span>
               </label>
               <div style="display: inline-flex; align-items: center; gap: 5px; flex-wrap: wrap;">
-                <input type="time" id="admin-daily-report-email-time-input" class="form-control" value="23:55" onchange="if(typeof window.saveAdminDailyReportPrefsLocal==='function') window.saveAdminDailyReportPrefsLocal()" style="width: auto; min-width: 95px; min-height: 28px; padding: 2px 5px; font-size: 11.5px; font-weight: 700; margin: 0;">
-                <button type="button" id="admin-daily-email-toggle-btn" class="btn btn-secondary btn-sm" style="min-height: 26px; padding: 2px 8px; font-size: 10.5px; font-weight: 800;" onclick="if(typeof window.toggleAdminDailyAutoChannel==='function') window.toggleAdminDailyAutoChannel('email')">Pause</button>
-                <span id="admin-daily-email-badge" style="font-size: 10.5px; font-weight: 800; color: #059669; background: rgba(16,185,129,0.12); padding: 2px 6px; border-radius: 6px;">ON</span>
+                <input type="time" id="admin-daily-report-email-time-input" class="form-control" value="" onchange="if(typeof window.saveAdminDailyReportPrefsLocal==='function') window.saveAdminDailyReportPrefsLocal()" style="width: auto; min-width: 95px; min-height: 28px; padding: 2px 5px; font-size: 11.5px; font-weight: 700; margin: 0;">
+                <button type="button" id="admin-daily-email-toggle-btn" class="btn btn-secondary btn-sm" style="min-height: 26px; padding: 2px 8px; font-size: 10.5px; font-weight: 800;" onclick="if(typeof window.toggleAdminDailyAutoChannel==='function') window.toggleAdminDailyAutoChannel('email')">Enable</button>
+                <span id="admin-daily-email-badge" style="font-size: 10.5px; font-weight: 800; color: var(--text-muted); background: var(--background); padding: 2px 6px; border-radius: 6px;">OFF</span>
               </div>
             </div>
           </div>
@@ -1242,7 +1248,7 @@
           <select id="admin-attendance-batch-filter" class="form-control" style="width: auto; padding: 4px 8px; font-size: 12px; margin: 0;" onchange="renderAdminMonthlyAttendanceMatrix()">
             <option value="ALL">All Batches</option>
           </select>
-          <button type="button" class="btn btn-secondary btn-sm" onclick="if(typeof loadAdminData==='function'){ loadAdminData().then(() => renderAdminMonthlyAttendanceMatrix()); } else { renderAdminMonthlyAttendanceMatrix(); }">
+          <button type="button" class="btn btn-secondary btn-sm" onclick="if(typeof loadAdminData==='function'){ loadAdminData(true, { forceFresh: true }).then(() => renderAdminMonthlyAttendanceMatrix()); } else { renderAdminMonthlyAttendanceMatrix(); }">
             <i class="fa-solid fa-rotate"></i> Refresh
           </button>
           <button type="button" class="btn btn-primary btn-sm" style="background: #059669; border-color: #059669;" onclick="exportAdminMonthlyAttendanceMatrixCSV()">
@@ -3362,11 +3368,11 @@
             <div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px;">
               <div class="form-group" style="margin:0;">
                 <label>Physical Price (₹)</label>
-                <input type="number" id="admin-book-physical-price" class="form-control" min="0" step="1" value="299">
+                <input type="number" id="admin-book-physical-price" class="form-control" min="0" step="1" value="" placeholder="Enter price (₹)">
               </div>
               <div class="form-group" style="margin:0;">
                 <label>Stock Quantity</label>
-                <input type="number" id="admin-book-stock-qty" class="form-control" min="0" step="1" value="50">
+                <input type="number" id="admin-book-stock-qty" class="form-control" min="0" step="1" value="" placeholder="Enter stock qty">
               </div>
             </div>
           </div>
@@ -3376,7 +3382,7 @@
             <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px;">
               <div class="form-group" style="margin:0;">
                 <label>eBook Price (₹)</label>
-                <input type="number" id="admin-book-virtual-price" class="form-control" min="0" step="1" value="149">
+                <input type="number" id="admin-book-virtual-price" class="form-control" min="0" step="1" value="" placeholder="Enter price (₹)">
               </div>
               <div class="form-group" style="margin:0;">
                 <label>Virtual eBook Availability</label>
@@ -3402,7 +3408,7 @@
               </div>
               <div id="admin-book-virtual-validity-days-wrap" class="form-group" style="margin:0; display:none;">
                 <label>Valid Days After Purchase</label>
-                <input type="number" id="admin-book-virtual-validity-days" class="form-control" min="1" max="3650" step="1" value="365" placeholder="e.g. 90, 180, 365">
+                <input type="number" id="admin-book-virtual-validity-days" class="form-control" min="1" max="3650" step="1" value="" placeholder="e.g. 90, 180, 365">
               </div>
               <div id="admin-book-virtual-validity-date-wrap" class="form-group" style="margin:0; display:none;">
                 <label>Valid Till Specific Date</label>

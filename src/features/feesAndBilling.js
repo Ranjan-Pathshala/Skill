@@ -3613,7 +3613,7 @@ window.addAdminCouponRow = function () {
     _adminFeeBuilderState.coupons.push({
       code: '',
       discountType: 'FLAT',
-      value: 100,
+      value: 0,
       appliesTo: 'ALL',
       targetBatches: [],
       minAmount: 0,
@@ -5039,7 +5039,7 @@ window.adminVerifyFeePayment = async function (receiptNo, decision, reasonInputI
       }
       safeNotify(res.message || (isApprove ? '✅ Payment Approved & Access Activated!' : 'Payment Marked Rejected.'));
       await window.renderAdminFeesManager(true);
-      if (typeof loadAdminData === 'function') loadAdminData();
+      if (typeof loadAdminData === 'function') loadAdminData(true);
     } else {
       safeNotify((res && res.message) || 'Failed To Update Fee Verification Status.');
     }

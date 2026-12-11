@@ -26,7 +26,55 @@ const ADMIN_FAST_CACHE_KEY = 'rp_admin_fast_cache_v1';
 const ADMIN_FAST_CACHE_TTL_MS = 15 * 60 * 1000;
 
 let _lastAdminDataLoadedAt = 0;
+let _hasLoadedAdminDataOnce = false;
 let _inFlightAdminDataPromise = null;
+
+function setAdminLiveSyncIndicator(isSyncing, labelText = '') {
+  try {
+    const pill = document.getElementById('admin-live-sync-pill');
+    const txt = document.getElementById('admin-live-sync-text');
+    const btn = document.getElementById('admin-manual-refresh-btn');
+    if (pill) {
+      pill.style.display = isSyncing ? 'inline-flex' : 'none';
+    }
+    if (txt && labelText) {
+      txt.textContent = labelText;
+    }
+    if (btn) {
+      btn.disabled = Boolean(isSyncing);
+      const icon = btn.querySelector('i');
+      if (icon) icon.classList.toggle('fa-spin', Boolean(isSyncing));
+    }
+  } catch (_e) {}
+}
+
+function seedAdminDataFromGlobalDataIfEmpty() {
+  try {
+    const gd = portalState.globalData || {};
+    if (!portalState.adminData || typeof portalState.adminData !== 'object') {
+      portalState.adminData = { users: [], logs: [], feedback: [], materials: [], subtabs: [], history: [] };
+    }
+    const ad = portalState.adminData;
+    if ((!Array.isArray(ad.materials) || ad.materials.length === 0) && Array.isArray(portalState.materialsData) && portalState.materialsData.length > 0) {
+      ad.materials = portalState.materialsData;
+    }
+    if ((!Array.isArray(ad.subtabs) || ad.subtabs.length === 0) && Array.isArray(portalState.subtabsData) && portalState.subtabsData.length > 0) {
+      ad.subtabs = portalState.subtabsData;
+    }
+    if (!ad.feeConfig && gd.feeConfig && typeof gd.feeConfig === 'object') {
+      ad.feeConfig = gd.feeConfig;
+    }
+    if (!ad.banner && gd.banner && typeof gd.banner === 'object') {
+      ad.banner = gd.banner;
+    }
+    if (!ad.batchMetaMap && gd.batchMetaMap && typeof gd.batchMetaMap === 'object') {
+      ad.batchMetaMap = gd.batchMetaMap;
+    }
+    if (!ad.evaluationRulesMap && portalState.allEvaluationRules && typeof portalState.allEvaluationRules === 'object') {
+      ad.evaluationRulesMap = portalState.allEvaluationRules;
+    }
+  } catch (_e) {}
+}
 
 function hydrateAdminDataFromFastCache() {
   try {
@@ -75,14 +123,16 @@ function saveAdminDataToFastCache(dataObj) {
   } catch (_e) {}
 }
 
-export async function loadAdminData(silentOrForce = false) {
+export async function loadAdminData(silentOrForce = false, options = {}) {
   const __adminRole = String((portalState.currentUser && (portalState.currentUser.role || portalState.currentUser.Role)) || '').toLowerCase().trim();
   if (!portalState.currentUser || (__adminRole !== 'admin' && __adminRole !== 'superadmin')) {
     return { success: false, skipped: true };
   }
-  const isSilentCheck = silentOrForce === true;
-  // Hydrate cached admin snapshot immediately so Admin Control Center renders in <20ms even after full page reload
+  const forceFresh = Boolean(options && options.forceFresh === true);
+  const isSilentCheck = silentOrForce === true && !forceFresh;
+  // Seed immediately from fast local cache and already-loaded globalData so Admin paints in 0ms
   const hydratedNow = hydrateAdminDataFromFastCache();
+  seedAdminDataFromGlobalDataIfEmpty();
   if (hydratedNow && !window._rpAdminFastPaintedOnce) {
     window._rpAdminFastPaintedOnce = true;
     const activeSubBtn0 = document.querySelector('#admin-main-subtab-bar .subtab-btn.active');
@@ -98,25 +148,23 @@ export async function loadAdminData(silentOrForce = false) {
       } catch (_pErr) {}
     });
   }
-  if (_inFlightAdminDataPromise) return _inFlightAdminDataPromise;
-  const hasExistingAdminData = Boolean(
-    portalState.adminData &&
-    ((Array.isArray(portalState.adminData.users) && portalState.adminData.users.length > 0) ||
-     (Array.isArray(portalState.adminData.materials) && portalState.adminData.materials.length > 0))
-  );
-  // Once loaded, keep existing admin data on rapid tab switches and check silently after 45s cooldown
-  if (isSilentCheck && _lastAdminDataLoadedAt > 0 && hasExistingAdminData && (Date.now() - _lastAdminDataLoadedAt) < 45000) {
+  if (_inFlightAdminDataPromise && !forceFresh) return _inFlightAdminDataPromise;
+  // Once loaded (even if the portal has 0 materials/users), keep data across rapid tab switches during 45s cooldown
+  if (isSilentCheck && _hasLoadedAdminDataOnce && _lastAdminDataLoadedAt > 0 && (Date.now() - _lastAdminDataLoadedAt) < 45000) {
     return { success: true, cached: true };
   }
-  // Never block login or background sync with a fullscreen Admin loader; only show loader on explicit foreground admin tab open with empty cache
-  const useSilentApiCall = isSilentCheck || hasExistingAdminData;
+  // Never block the entire screen with a fullscreen loader for Admin reads — use the sleek inline sync pill instead
   window._isLoadingAdminData = true;
+  setAdminLiveSyncIndicator(true, forceFresh ? 'Refreshing latest data…' : 'Syncing live data…');
   _inFlightAdminDataPromise = (async () => {
     try {
-      const res = await apiCall('getAdminData', {}, useSilentApiCall);
+      const reqPayload = forceFresh ? { forceFresh: true } : {};
+      const res = await apiCall('getAdminData', reqPayload, true);
       window._isLoadingAdminData = false;
       if (res && res.success) {
         _lastAdminDataLoadedAt = Date.now();
+        _hasLoadedAdminDataOnce = true;
+        window._rpAdminDataLoadedOnce = true;
         const existingLocalLogs = (portalState.adminData && Array.isArray(portalState.adminData.logs)) ? portalState.adminData.logs : [];
         portalState.adminData = res;
     if (!Array.isArray(portalState.adminData.users)) portalState.adminData.users = [];
@@ -154,7 +202,7 @@ export async function loadAdminData(silentOrForce = false) {
       portalState.materialsData = res.materials;
       if (portalState.globalData) portalState.globalData.materials = res.materials;
     }
-    if (Array.isArray(res.subtabs) && res.subtabs.length > 0) {
+    if (Array.isArray(res.subtabs)) {
       res.subtabs = res.subtabs.map(normalizeSubtabRecord);
       portalState.subtabsData = res.subtabs;
       if (portalState.globalData) portalState.globalData.subtabs = res.subtabs;
@@ -165,14 +213,14 @@ export async function loadAdminData(silentOrForce = false) {
     if (res.dashboardCustomBanner && typeof res.dashboardCustomBanner === 'object') {
       saveDashboardCustomBannerConfig(res.dashboardCustomBanner);
     }
-    if (Array.isArray(res.dateSpecificBanners) && res.dateSpecificBanners.length > 0) {
-      const dbMap = getDateSpecificBannersMap();
+    if (Array.isArray(res.dateSpecificBanners)) {
+      const dbMap = {};
       res.dateSpecificBanners.forEach(b => {
         if (b && b.date) dbMap[b.date] = b;
       });
       saveDateSpecificBannersMap(dbMap, false);
     }
-    if (Array.isArray(res.scheduledLiveTests) && res.scheduledLiveTests.length > 0) {
+    if (Array.isArray(res.scheduledLiveTests)) {
       saveScheduledLiveTestsList(res.scheduledLiveTests, false);
     }
     if (Array.isArray(res.instituteBatches)) {
@@ -269,6 +317,7 @@ export async function loadAdminData(silentOrForce = false) {
   } finally {
     window._isLoadingAdminData = false;
     _inFlightAdminDataPromise = null;
+    setAdminLiveSyncIndicator(false);
   }
   })();
   return _inFlightAdminDataPromise;
@@ -708,12 +757,9 @@ export function switchAdminTab(subTab, btn, _bypassUnsavedGuard = false) {
     setTimeout(window.updateAdminSubtabsScrollButtons, 220);
   }
 
-  // Zero-delay instant admin subtab switch (never block UI with artificial spinner overlays)
+  // Zero-delay instant admin subtab switch (never block UI or refetch endlessly on an empty portal)
   triggerAdminRenderer(normalizedSub);
-  const needsServerLoad = !portalState.adminData
-    || !Array.isArray(portalState.adminData.materials) || portalState.adminData.materials.length === 0
-    || !Array.isArray(portalState.adminData.users) || portalState.adminData.users.length === 0;
-  if (needsServerLoad && !window._isLoadingAdminData) {
+  if (!_hasLoadedAdminDataOnce && !window._isLoadingAdminData) {
     loadAdminData(true).then(() => {
       triggerAdminRenderer(normalizedSub);
     });
@@ -4857,7 +4903,7 @@ export async function confirmRenameInstituteBatch() {
             try { window.renderBuyPlansCatalog('buy-plans-catalog-mount', false); } catch (_e) {}
           }
           showToast(res.message || `✅ Batch "${newName}" updated and synced to cloud.`);
-          if (typeof loadAdminData === 'function') loadAdminData();
+          if (typeof loadAdminData === 'function') loadAdminData(true);
         } else {
           showToast(res?.message || `⚠️ Local update applied, server sync returned a warning.`);
         }
@@ -7333,7 +7379,7 @@ export async function submitAdminFeedbackInlineReply() {
         if (drawer) drawer.style.display = 'none';
         renderAdminFeedback();
         showToast((res && res.message) || '✅ Official reply saved and published to student!');
-        if (res && res.success) loadAdminData();
+        if (res && res.success) loadAdminData(true);
       } finally {
         if (inputEl) inputEl.value = '';
         if (targetIdEl) targetIdEl.value = '';
@@ -7815,10 +7861,9 @@ export async function handleAdminMaterialUpload() {
           }
         } catch (e) {}
       }
-      let timeLimitVal = (rawTimeLimit !== undefined && rawTimeLimit !== '' && !isNaN(rawTimeLimit)) ? rawTimeLimit : '5';
+      let timeLimitVal = (rawTimeLimit !== undefined && rawTimeLimit !== '' && !isNaN(rawTimeLimit)) ? String(rawTimeLimit) : '';
       if (normalizedType === 'videocourse' || normalizedType === 'video') {
-        // Never force '5' Mins on Video Courses if duration wasn't manually entered; use auto-detected/cached duration or '' so card probes it live
-        if (rawTimeLimit && rawTimeLimit !== '5' && !isNaN(rawTimeLimit) && Number(rawTimeLimit) > 0) {
+        if (rawTimeLimit && !isNaN(rawTimeLimit) && Number(rawTimeLimit) > 0) {
           timeLimitVal = String(rawTimeLimit);
         } else if (cachedVideoDur) {
           timeLimitVal = cachedVideoDur;
@@ -7828,13 +7873,15 @@ export async function handleAdminMaterialUpload() {
       } else if (normalizedType === 'learningtyping') {
         timeLimitVal = '0';
       } else if (normalizedType === 'cbttest' && selectedCbtEvalRuleKey && portalState.allEvaluationRules[selectedCbtEvalRuleKey]) {
-        timeLimitVal = String(portalState.allEvaluationRules[selectedCbtEvalRuleKey].timeLimit || 60);
+        const ruleTl = Number(portalState.allEvaluationRules[selectedCbtEvalRuleKey].timeLimit || 0);
+        timeLimitVal = ruleTl > 0 ? String(ruleTl) : '';
       } else if (['audio', 'pitman', 'typingtest', 'cbttest'].includes(normalizedType)) {
         const cleanSub = (subtabVal && subtabVal !== '-' && subtabVal !== 'ALL') ? subtabVal.toLowerCase().replace(/\s+/g, '_') : '';
         const evalRuleObj = (cleanSub && portalState.allEvaluationRules[`${normalizedType}_${cleanSub}`])
           ? portalState.allEvaluationRules[`${normalizedType}_${cleanSub}`]
           : getEvaluationRulesForTab(normalizedType);
-        timeLimitVal = String(evalRuleObj?.timeLimit || 10);
+        const ruleTl = Number(evalRuleObj?.timeLimit || 0);
+        if (!timeLimitVal && ruleTl > 0) timeLimitVal = String(ruleTl);
       }
 
       const isAccessHidden = ['homework', 'announcement', 'announcements', 'video', 'videos'].includes(normalizedType);
@@ -8179,7 +8226,7 @@ export async function handleAdminMaterialUpload() {
               payload.targetBatch || ''
             );
           }
-          loadAdminData();
+          loadAdminData(true);
         }
       } finally {
         // Requirement #1: Always clear ALL form fields & selections after posting/uploading (success OR failure)
@@ -8197,7 +8244,7 @@ export function editMaterialItem(id) {
       const matches = pools.filter(m => String(m.ID || m.id || '').trim() === targetId);
       if (!matches.length) {
         showToast('Could not locate this material for editing. Refreshing catalog...');
-        loadAdminData();
+        loadAdminData(true, { forceFresh: true });
         return;
       }
 
@@ -9296,7 +9343,7 @@ export async function confirmBulkDeleteSelectedMaterials() {
           selectedAdminMaterialIds.clear();
           saveFastPortalCache();
           renderAdminMaterialsTable();
-          loadAdminData();
+          loadAdminData(true);
         }
       } finally {
         if (delBtn) {
@@ -9426,7 +9473,7 @@ export async function runAutoDeleteExpiredMaterialsNow() {
           if (typeof window.renderHomework === 'function') window.renderHomework();
         }
         selectedAdminMaterialIds.clear();
-        loadAdminData();
+        loadAdminData(true);
       }
     }
 
@@ -9875,7 +9922,7 @@ export async function deleteMaterialItem(id, skipConfirm = false) {
         }
         saveFastPortalCache();
         renderAdminMaterialsTable();
-        loadAdminData();
+        loadAdminData(true);
       }
     }
 
@@ -9907,7 +9954,7 @@ export async function handleAddSubtab() {
           saveFastPortalCache();
           renderAdminSubtabsTable();
           adjustAdminUploadForm();
-          loadAdminData();
+          loadAdminData(true);
         }
       } finally {
         // Requirement #1: Always clear textbox & dropdown selection on success OR failure
@@ -10127,7 +10174,7 @@ export async function confirmInlineEditSubtab(oldTypeArg, oldSubtabNameArg) {
         saveFastPortalCache();
         renderAdminSubtabsTable();
         adjustAdminUploadForm();
-        loadAdminData();
+        loadAdminData(true);
       }
     }
 
@@ -10152,7 +10199,7 @@ export async function deleteSubtabItem(type, subtabName, skipConfirm = false) {
         saveFastPortalCache();
         renderAdminSubtabsTable();
         adjustAdminUploadForm();
-        loadAdminData();
+        loadAdminData(true);
       }
     }
 
@@ -11454,7 +11501,7 @@ window.runBulkCsvStudentOnboarding = async function() {
         }
         if (typeof window.renderAdminFeesManager === 'function') window.renderAdminFeesManager(true);
         if (typeof showToast === 'function') showToast(res.message || `🎓 Onboarded ${res.createdCount || rows.length} Students Successfully!`);
-        if (typeof loadAdminData === 'function') loadAdminData();
+        if (typeof loadAdminData === 'function') loadAdminData(true);
         return;
       }
       if (outEl) outEl.innerHTML = `❌ ${escapeHtml((res && res.message) || 'Bulk onboarding failed.')}`;

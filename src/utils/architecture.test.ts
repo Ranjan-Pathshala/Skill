@@ -295,5 +295,63 @@ test('Portal upgrades: F11 native fullscreen, CBT candidate card & palette submi
   );
 });
 
+test('Zero preloaded samples/default rules and fast non-blocking Admin Panel architecture', () => {
+  const plannerHtml = fs.readFileSync(path.join(ROOT, 'src/templates/views/planner-goals.html'), 'utf8');
+  assert.ok(!plannerHtml.includes('value="1000"'), 'planner-goals.html must not pre-fill a default 1000 words daily goal');
+
+  const learningHtml = fs.readFileSync(path.join(ROOT, 'src/templates/views/learningtyping.html'), 'utf8');
+  assert.ok(!learningHtml.includes('value="20"'), 'learningtyping.html must not pre-fill a default 20 backspace limit');
+
+  const adminHtml = fs.readFileSync(path.join(ROOT, 'src/templates/views/admin.html'), 'utf8');
+  assert.ok(!adminHtml.includes('value="299"'), 'admin.html must not pre-fill default physical book price');
+  assert.ok(!adminHtml.includes('value="149"'), 'admin.html must not pre-fill default virtual book price');
+  assert.ok(!/id="admin-book-virtual-validity-days"[^>]*value="365"/.test(adminHtml), 'admin.html must not pre-fill default 365-day virtual validity');
+  assert.ok(adminHtml.includes('id="admin-live-sync-pill"'), 'admin.html must include non-blocking inline live sync indicator');
+
+  const cbtJs = fs.readFileSync(path.join(ROOT, 'src/features/cbtArena.js'), 'utf8');
+  assert.ok(!cbtJs.includes('Load Sample Format'), 'cbtArena.js must not include sample MCQ loader button');
+  assert.ok(!cbtJs.includes('What is the capital of India'), 'cbtArena.js must not embed sample MCQ content');
+
+  const mountShellTs = fs.readFileSync(path.join(ROOT, 'src/templates/mountShell.ts'), 'utf8');
+  assert.ok(
+    mountShellTs.includes('export async function ensureAdminViewMounted') &&
+    !mountShellTs.includes("import adminViewHtml from './views/admin.html?raw'"),
+    'mountShell.ts must lazy-load heavy admin.html on demand instead of bundling it synchronously on initial boot',
+  );
+
+  const apiCoreJs = fs.readFileSync(path.join(ROOT, 'src/features/apiAndCore.js'), 'utf8');
+  assert.ok(
+    apiCoreJs.includes('setTimeout(revealLoaderNow, 280)'),
+    'apiAndCore.js must debounce fullscreen loader reveal by 280ms so fast requests never flash a blocking overlay',
+  );
+
+  const adminJs = fs.readFileSync(path.join(ROOT, 'src/features/adminPanel.js'), 'utf8');
+  assert.ok(
+    adminJs.includes("apiCall('getAdminData', reqPayload, true)") &&
+    adminJs.includes('setAdminLiveSyncIndicator(') &&
+    !adminJs.includes('loadAdminData()'),
+    'adminPanel.js must load Admin data non-blockingly via inline sync indicator and zero foreground loadAdminData() calls',
+  );
+
+  const stateTs = fs.readFileSync(path.join(ROOT, 'src/core/state.ts'), 'utf8');
+  assert.ok(
+    stateTs.includes('currentSubtabFilter: Record<string, string>') &&
+    stateTs.includes('testDurationMinutes: 0'),
+    'state.ts must initialize currentSubtabFilter as an object map and testDurationMinutes as 0',
+  );
+
+  const videoJs = fs.readFileSync(path.join(ROOT, 'src/features/videoAndTutor.js'), 'utf8');
+  assert.ok(
+    videoJs.includes('rpSanitizeUrl'),
+    'videoAndTutor.js must import rpSanitizeUrl from formatting.ts',
+  );
+
+  const serverTs = fs.readFileSync(path.join(ROOT, 'server.ts'), 'utf8');
+  assert.ok(
+    serverTs.includes('forceFresh') && serverTs.includes('!cacheInfo.forceFresh'),
+    'server.ts proxy cache must honor forceFresh bypass on explicit manual refresh',
+  );
+});
+
 
 

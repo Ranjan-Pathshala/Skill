@@ -610,9 +610,11 @@ function _openCbtSscInstructionsModal(found, testId, overrideLiveMinutes) {
       if (overlay) overlay.remove();
 
       const totalQ = Array.isArray(found.questions) ? found.questions.length : 0;
-      const mins = Number(found.durationMinutes || 30);
-      const posMarks = found.positiveMarks ?? 1;
-      const negMarks = found.negativeMarks ?? 0.25;
+      const mins = Number(found.durationMinutes || 0);
+      const posMarks = (found.positiveMarks !== undefined && found.positiveMarks !== null) ? found.positiveMarks : null;
+      const negMarks = (found.negativeMarks !== undefined && found.negativeMarks !== null) ? found.negativeMarks : null;
+      const marksLabel = (posMarks !== null && negMarks !== null) ? `+${posMarks}/-${negMarks}` : 'Rule Not Set';
+      const durationLabel = mins > 0 ? `${mins}m` : 'Not Set';
       const sections = [...new Set((found.questions || []).map(q => q.section || 'General'))];
       const isSectionalLock = found.cbtTimerMode === 'sectional' && found.cbtSectionLockMode === 'locked';
       const isLiveCbtDirect = Boolean(window.activeScheduledLiveTestObj);
@@ -634,8 +636,8 @@ function _openCbtSscInstructionsModal(found, testId, overrideLiveMinutes) {
             <div style="padding:18px 20px; display:flex; flex-direction:column; gap:14px;">
               <div style="display:grid; grid-template-columns:repeat(3, 1fr); gap:8px; text-align:center;">
                 <div style="background:var(--background); border:1px solid var(--border); border-radius:10px; padding:8px;"><div style="font-size:10px; color:var(--text-muted); font-weight:700;">Questions</div><strong class="mono-num" style="font-size:15px; color:var(--primary);">${totalQ}</strong></div>
-                <div style="background:var(--background); border:1px solid var(--border); border-radius:10px; padding:8px;"><div style="font-size:10px; color:var(--text-muted); font-weight:700;">Duration</div><strong class="mono-num" style="font-size:15px; color:var(--secondary);">${mins}m</strong></div>
-                <div style="background:var(--background); border:1px solid var(--border); border-radius:10px; padding:8px;"><div style="font-size:10px; color:var(--text-muted); font-weight:700;">Marks</div><strong class="mono-num" style="font-size:13.5px; color:#059669;">+${posMarks}/-${negMarks}</strong></div>
+                <div style="background:var(--background); border:1px solid var(--border); border-radius:10px; padding:8px;"><div style="font-size:10px; color:var(--text-muted); font-weight:700;">Duration</div><strong class="mono-num" style="font-size:15px; color:var(--secondary);">${escapeHtml(durationLabel)}</strong></div>
+                <div style="background:var(--background); border:1px solid var(--border); border-radius:10px; padding:8px;"><div style="font-size:10px; color:var(--text-muted); font-weight:700;">Marks</div><strong class="mono-num" style="font-size:13.5px; color:#059669;">${escapeHtml(marksLabel)}</strong></div>
               </div>
               <div style="background:rgba(79,70,229,0.08); border:1.5px solid rgba(79,70,229,0.3); border-radius:12px; padding:14px;">
                 <label for="rp-cbt-default-lang-picker" style="display:block; margin:0 0 8px 0; font-weight:800; color:var(--secondary); font-size:13.5px;">
@@ -1554,8 +1556,8 @@ export function renderCbtQuestion() {
         }
       }
 
-      if (posBadge) posBadge.innerText = `+${portalState.activeCbtTest.positiveMarks ?? 1.0}`;
-      if (negBadge) negBadge.innerText = `-${portalState.activeCbtTest.negativeMarks ?? 0.25}`;
+      if (posBadge) posBadge.innerText = portalState.activeCbtTest.positiveMarks !== undefined && portalState.activeCbtTest.positiveMarks !== null ? `+${portalState.activeCbtTest.positiveMarks}` : 'Rule Not Set';
+      if (negBadge) negBadge.innerText = portalState.activeCbtTest.negativeMarks !== undefined && portalState.activeCbtTest.negativeMarks !== null ? `-${portalState.activeCbtTest.negativeMarks}` : 'Rule Not Set';
 
       const rawOptions = effectiveQLang === 'HI' ? (q.optionsHi || q.optionsEn || q.options || []) : (q.optionsEn || q.options || []);
       const options = Array.isArray(rawOptions) ? rawOptions : [];
@@ -2215,7 +2217,7 @@ export function openBulkCbtQuestionImporterModal() {
               <button type="button" class="btn btn-secondary btn-sm" onclick="document.getElementById('bulk-cbt-importer-modal').style.display='none'">✕</button>
             </div>
             <div style="display: flex; gap: 10px; flex-wrap: wrap; align-items: center; margin-bottom: 10px;">
-              <input type="text" id="bulk-cbt-default-section" class="form-control" value="General Intelligence & Reasoning" placeholder="Default Section Name" style="flex: 1; min-width: 180px; margin: 0;">
+              <input type="text" id="bulk-cbt-default-section" class="form-control" value="" placeholder="Section Name (optional)" style="flex: 1; min-width: 180px; margin: 0;">
               <select id="bulk-cbt-default-layout" class="form-control" style="width: auto; min-width: 185px; margin: 0; font-size: 12px; font-weight: 700;" title="Default Layout for imported questions (can be overridden per question using Layout: split)">
                 <option value="standard" selected>Layout: Standard (Stacked)</option>
                 <option value="split">Layout: Split L/R (Passage Left / Options Right)</option>
@@ -2224,9 +2226,8 @@ export function openBulkCbtQuestionImporterModal() {
                 <i class="fa-solid fa-file-csv" style="color: #059669;"></i> Upload CSV / JSON File
                 <input type="file" accept=".csv,.json,.txt" style="display: none;" onchange="handleBulkCbtFileUpload(event)">
               </label>
-              <button type="button" class="btn btn-secondary btn-sm" onclick="loadSampleBulkMcqFormat()">Load Sample Format</button>
             </div>
-            <textarea id="bulk-cbt-raw-paste-input" class="form-control" rows="9" style="font-family: monospace; font-size: 12px;" placeholder="Paste numbered MCQs here (optional: Passage: ... and Layout: split per question), e.g.:&#10;1. Which article of the Indian Constitution deals with Official Language?&#10;(A) Article 343&#10;(B) Article 352&#10;(C) Article 360&#10;(D) Article 370&#10;Ans: A&#10;Layout: standard&#10;Exp: Article 343(1) declares Hindi in Devanagari script as the official language."></textarea>
+            <textarea id="bulk-cbt-raw-paste-input" class="form-control" rows="9" style="font-family: monospace; font-size: 12px;" placeholder="Paste numbered MCQs or upload CSV/JSON here (optional: Passage: ... and Layout: split per question)..."></textarea>
             <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; margin-top: 12px;">
               <span id="bulk-cbt-parse-status" style="font-size: 12px; font-weight: 800; color: var(--primary);">Ready to parse MCQs</span>
               <div style="display: flex; gap: 8px;">
@@ -2243,9 +2244,7 @@ export function openBulkCbtQuestionImporterModal() {
     }
 
 export function loadSampleBulkMcqFormat() {
-      const inp = document.getElementById('bulk-cbt-raw-paste-input');
-      if (!inp) return;
-      inp.value = `1. In Pitman Shorthand, which stroke is written downward at a 60-degree angle?\n(A) P / B\n(B) T / D\n(C) Ch / J\n(D) K / G\nAns: C\nLayout: standard\nExp: Chay and Jay are straight downstrokes written at 60 degrees from the horizontal.\n\n2. Select the most appropriate option to fill in blank (1).\nPassage: In the following passage, some words have been deleted. Good stenographers maintain ___ (1) accuracy under high dictation speed.\n(A) consistent\n(B) careless\n(C) random\n(D) fragile\nAns: A\nLayout: split\nExp: Consistent accuracy is essential for parliamentary reporting.`;
+      showToast('Paste your own numbered MCQs or upload a CSV / JSON file directly.');
     }
 
 export function handleBulkCbtFileUpload(event) {
@@ -2263,7 +2262,7 @@ export function handleBulkCbtFileUpload(event) {
 
 export function parseAndApplyBulkCbtQuestions() {
       const raw = (document.getElementById('bulk-cbt-raw-paste-input')?.value || '').trim();
-      const defaultSection = (document.getElementById('bulk-cbt-default-section')?.value || 'General Awareness').trim();
+      const defaultSection = (document.getElementById('bulk-cbt-default-section')?.value || '').trim() || 'General';
       const defaultSplit = (document.getElementById('bulk-cbt-default-layout')?.value || 'standard') === 'split';
       if (!raw) {
         showToast('⚠️ Please paste raw MCQs or upload a CSV/JSON file first.');
@@ -2332,7 +2331,7 @@ export function parseAndApplyBulkCbtQuestions() {
       }
 
       if (parsedQuestions.length === 0) {
-        showToast('⚠️ Could not detect questions. Click "Load Sample Format" to see the supported format.');
+        showToast('⚠️ Could not detect questions. Check numbered Q1/A/B/C/D/Ans format or upload a valid CSV/JSON file.');
         return;
       }
 
@@ -3560,33 +3559,41 @@ export function buildCompleteRuleDetailsGridHtml(key, r) {
     }
     const dispName = escapeHtml(r.examDisplayName || r.examTitle || key || 'Evaluation Rule');
     const isCbt = String(r.tabType || '').toLowerCase() === 'cbttest' || String(key || '').toLowerCase().startsWith('cbttest');
+    const showVal = (v, suffix = '') => (v !== undefined && v !== null && v !== '' ? `${escapeHtml(v)}${suffix}` : 'Not Set');
     if (isCbt) {
-      const posMarks = r.cbtCorrectMarks ?? r.positiveMarks ?? 1;
-      const negMarks = r.cbtWrongMarks ?? r.negativeMarks ?? 0.25;
-      const totalM = r.totalMarks ?? 100;
-      const passM = r.cbtPassingMarks ?? r.passingMarks ?? 40;
+      const posMarks = r.cbtCorrectMarks ?? r.positiveMarks;
+      const negMarks = r.cbtWrongMarks ?? r.negativeMarks;
+      const totalM = r.totalMarks;
+      const passM = r.cbtPassingMarks ?? r.passingMarks;
+      const durVal = r.timeLimit || r.durationMinutes;
+      const perSecTime = r.cbtPerSectionTiming || r.cbtDefaultSectionTime;
       const timerMode = r.cbtTimerMode === 'sectional'
-        ? `Sectional Timer (${r.cbtPerSectionTiming || r.cbtDefaultSectionTime || 15}m/Sec)`
-        : `Overall Exam Timer (${r.timeLimit || r.durationMinutes || 60} Mins)`;
+        ? `Sectional Timer (${showVal(perSecTime, 'm/Sec')})`
+        : `Overall Exam Timer (${showVal(durVal, ' Mins')})`;
       const lockMode = r.cbtSectionLockMode === 'locked' ? 'Locked (Auto-Advance)' : 'Free Section Switching';
       const secGroups = Array.isArray(r.cbtSectionGroups) ? r.cbtSectionGroups : [];
       const secSummary = secGroups.length > 0
-        ? secGroups.map((g, i) => `${i + 1}. ${escapeHtml(g.displayName || g.sec1 || 'Section')}${g.sec2 ? ` + ${escapeHtml(g.sec2)}` : ''} (${g.questionCount || r.cbtQuestionsPerSection || 25}Q · ${g.timeMinutes || r.cbtPerSectionTiming || 15}m)`).join(' | ')
-        : `${r.cbtNumSections || 4} Sections × ${r.cbtQuestionsPerSection || 25} Qs (${r.cbtPerSectionTiming || r.cbtDefaultSectionTime || 15}m/Sec)`;
+        ? secGroups.map((g, i) => `${i + 1}. ${escapeHtml(g.displayName || g.sec1 || 'Section')}${g.sec2 ? ` + ${escapeHtml(g.sec2)}` : ''} (${showVal(g.questionCount || r.cbtQuestionsPerSection, 'Q')} · ${showVal(g.timeMinutes || perSecTime, 'm')})`).join(' | ')
+        : (r.cbtNumSections || r.cbtQuestionsPerSection
+            ? `${showVal(r.cbtNumSections)} Sections × ${showVal(r.cbtQuestionsPerSection)} Qs (${showVal(perSecTime, 'm/Sec')})`
+            : 'Not Configured');
+      const marksPill = (posMarks !== undefined && posMarks !== null && negMarks !== undefined && negMarks !== null)
+        ? `+${escapeHtml(posMarks)} / -${escapeHtml(negMarks)} Marks`
+        : 'Marking Not Set';
       return `
         <div style="grid-column: 1 / -1; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; border-bottom:1px solid rgba(79,70,229,0.25); padding-bottom:8px; margin-bottom:4px;">
           <div>
             <span style="background:#7c3aed; color:#fff; font-size:10px; font-weight:800; padding:2px 8px; border-radius:999px;">COMPLETE CBT EVALUATION RULE</span>
-            <div style="font-size:14px; font-weight:900; color:var(--secondary); margin-top:3px;">⚖️ ${escapeHtml(dispName)}</div>
+            <div style="font-size:14px; font-weight:900; color:var(--secondary); margin-top:3px;">⚖️ ${dispName}</div>
           </div>
           <span style="background:rgba(16,185,129,0.14); color:#059669; font-weight:800; font-size:11.5px; padding:4px 10px; border-radius:8px;">
-            ⏱️ ${escapeHtml(r.timeLimit || r.durationMinutes || 60)} Mins • +${escapeHtml(posMarks)} / -${escapeHtml(negMarks)} Marks
+            ⏱️ ${showVal(durVal, ' Mins')} • ${marksPill}
           </span>
         </div>
-        <div style="min-width:0; overflow-wrap:anywhere;"><strong>1. Exam / Rule Name:</strong> ${escapeHtml(dispName)}</div>
+        <div style="min-width:0; overflow-wrap:anywhere;"><strong>1. Exam / Rule Name:</strong> ${dispName}</div>
         <div style="min-width:0; overflow-wrap:anywhere;"><strong>2. Timer Mode:</strong> ${escapeHtml(timerMode)}</div>
-        <div style="min-width:0; overflow-wrap:anywhere;"><strong>3. Marking Scheme:</strong> +${escapeHtml(posMarks)} Correct / -${escapeHtml(negMarks)} Wrong</div>
-        <div style="min-width:0; overflow-wrap:anywhere;"><strong>4. Total / Passing Marks:</strong> ${escapeHtml(totalM)} / ${escapeHtml(passM)} Marks</div>
+        <div style="min-width:0; overflow-wrap:anywhere;"><strong>3. Marking Scheme:</strong> +${showVal(posMarks)} Correct / -${showVal(negMarks)} Wrong</div>
+        <div style="min-width:0; overflow-wrap:anywhere;"><strong>4. Total / Passing Marks:</strong> ${showVal(totalM)} / ${showVal(passM)} Marks</div>
         <div style="min-width:0; overflow-wrap:anywhere;"><strong>5. Section Lock Mode:</strong> ${escapeHtml(lockMode)}</div>
         <div style="min-width:0; overflow-wrap:anywhere;"><strong>6. Min Submit Time:</strong> ${Number(r.minSubmitTimeSec || r.minTimeSeconds || 0)}s</div>
         <div style="grid-column: 1 / -1; min-width:0; overflow-wrap:anywhere;"><strong>7. Section Arrangement:</strong> ${secSummary}</div>
@@ -3594,9 +3601,9 @@ export function buildCompleteRuleDetailsGridHtml(key, r) {
     }
 
     const bsInfo = r.backspaceMode === 'limited'
-      ? 'Limited (' + (r.backspaceLimit || 20) + ' Max)'
-      : (r.backspaceMode === 'until_space' ? 'Current Word Only (Until Space)' : String(r.backspaceMode || 'on').toUpperCase());
-    const wordMode = r.wordCountRule === '5stroke' ? '5 Strokes = 1 Word (SSC Standard)' : '1 Space = 1 Word (Actual Words)';
+      ? 'Limited (' + showVal(r.backspaceLimit) + ' Max)'
+      : (r.backspaceMode === 'until_space' ? 'Current Word Only (Until Space)' : String(r.backspaceMode || 'Not Set').toUpperCase());
+    const wordMode = r.wordCountRule === '5stroke' ? '5 Strokes = 1 Word' : (r.wordCountRule ? '1 Space = 1 Word (Actual Words)' : 'Not Set');
     const punctMode = getPunctRuleModeLabel(r.punctRuleMode, false);
     const minInitialVal = parseInt(r.minInitialWordsShown || r.initialWords, 10) || 0;
     const minInitialUnit = r.wordCountRule === '5stroke' ? 'Strokes' : 'Words';
@@ -3606,24 +3613,24 @@ export function buildCompleteRuleDetailsGridHtml(key, r) {
       <div style="grid-column: 1 / -1; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; border-bottom:1px solid rgba(79,70,229,0.25); padding-bottom:8px; margin-bottom:4px;">
         <div>
           <span style="background:#4f46e5; color:#fff; font-size:10px; font-weight:800; padding:2px 8px; border-radius:999px;">SELECTED EVALUATION RULE DETAILS (COMPLETE PARAMETERS)</span>
-          <div style="font-size:14.5px; font-weight:900; color:var(--secondary); margin-top:3px;">⚖️ ${escapeHtml(dispName)}</div>
+          <div style="font-size:14.5px; font-weight:900; color:var(--secondary); margin-top:3px;">⚖️ ${dispName}</div>
         </div>
         <span style="background:rgba(16,185,129,0.14); color:#059669; font-weight:800; font-size:11.5px; padding:4px 10px; border-radius:8px;">
-          ⏱️ ${escapeHtml(r.timeLimit || 10)} Mins • 🎯 Pass Accuracy: ${escapeHtml(r.passingAccuracy ?? 90)}%
+          ⏱️ ${showVal(r.timeLimit, ' Mins')} • 🎯 Pass Accuracy: ${showVal(r.passingAccuracy, '%')}
         </span>
       </div>
-      <div style="min-width:0; overflow-wrap:anywhere;"><strong>1. Exam Name:</strong> ${escapeHtml(dispName)}</div>
-      <div style="min-width:0; overflow-wrap:anywhere;"><strong>2. Duration &amp; Min Submit:</strong> ${escapeHtml(r.timeLimit || 10)} Mins (Min Submit: ${Number(r.minSubmitTimeSec || r.minTimeSeconds || 0)}s)</div>
+      <div style="min-width:0; overflow-wrap:anywhere;"><strong>1. Exam Name:</strong> ${dispName}</div>
+      <div style="min-width:0; overflow-wrap:anywhere;"><strong>2. Duration &amp; Min Submit:</strong> ${showVal(r.timeLimit, ' Mins')} (Min Submit: ${Number(r.minSubmitTimeSec || r.minTimeSeconds || 0)}s)</div>
       <div style="min-width:0; overflow-wrap:anywhere;"><strong>3. Word Count Rule:</strong> ${escapeHtml(wordMode)}</div>
-      <div style="min-width:0; overflow-wrap:anywhere;"><strong>4. Total / Passing Marks:</strong> ${escapeHtml(r.totalMarks ?? 100)} / ${escapeHtml(r.passingMarks ?? 40)} Marks</div>
-      <div style="min-width:0; overflow-wrap:anywhere;"><strong>5. Passing Accuracy:</strong> ${escapeHtml(r.passingAccuracy ?? 90)}% (Ignored Error Grace: ${escapeHtml(r.ignoredErrorPct ?? r.ignoreErrorPct ?? 0)}%)</div>
+      <div style="min-width:0; overflow-wrap:anywhere;"><strong>4. Total / Passing Marks:</strong> ${showVal(r.totalMarks)} / ${showVal(r.passingMarks)} Marks</div>
+      <div style="min-width:0; overflow-wrap:anywhere;"><strong>5. Passing Accuracy:</strong> ${showVal(r.passingAccuracy, '%')} (Ignored Error Grace: ${showVal(r.ignoredErrorPct ?? r.ignoreErrorPct ?? 0, '%')})</div>
       <div style="min-width:0; overflow-wrap:anywhere;"><strong>6. Backspace Rule:</strong> ${escapeHtml(bsInfo)}</div>
-      <div style="min-width:0; overflow-wrap:anywhere;"><strong>7. Highlight &amp; Auto-Scroll:</strong> Highlight ${escapeHtml(String(r.highlightMode || 'on').toUpperCase())} • Scroll ${escapeHtml(String(r.autoScrollMode || 'on').toUpperCase())}</div>
-      <div style="min-width:0; overflow-wrap:anywhere;"><strong>8. Full / Half Mistake Weight:</strong> Full ${escapeHtml(r.fullMistakeWeight ?? 1)} / Half ${escapeHtml(r.halfMistakeWeight ?? 0.5)} (Wrong -${escapeHtml(r.deductWrong ?? 1)}, Omit -${escapeHtml(r.deductOmission ?? 1)})</div>
-      <div style="min-width:0; overflow-wrap:anywhere;"><strong>9. Extra / Verb / Sing-Plural:</strong> -${escapeHtml(r.deductExtraWord ?? 0.5)} / -${escapeHtml(r.deductVerb ?? r.deductVerbForm ?? 0.5)} / -${escapeHtml(r.deductSingularPlural ?? 0.5)}</div>
-      <div style="min-width:0; overflow-wrap:anywhere;"><strong>10. Punctuation Rule:</strong> ${escapeHtml(punctMode)} (-${escapeHtml(r.deductPunctuation ?? 0.5)})</div>
-      <div style="min-width:0; overflow-wrap:anywhere;"><strong>11. Capital / Para Change:</strong> -${escapeHtml(r.deductCapital ?? 0.25)} / -${escapeHtml(r.deductParaChange ?? r.deductParaNotChanged ?? 0.5)}</div>
-      <div style="min-width:0; overflow-wrap:anywhere;"><strong>12. Min Gross Stroke &amp; View:</strong> ${escapeHtml(r.minGrossStrokePct ?? 0)}% • ${escapeHtml(minInitialLabel)}</div>
+      <div style="min-width:0; overflow-wrap:anywhere;"><strong>7. Highlight &amp; Auto-Scroll:</strong> Highlight ${escapeHtml(String(r.highlightMode || 'Not Set').toUpperCase())} • Scroll ${escapeHtml(String(r.autoScrollMode || 'Not Set').toUpperCase())}</div>
+      <div style="min-width:0; overflow-wrap:anywhere;"><strong>8. Full / Half Mistake Weight:</strong> Full ${showVal(r.fullMistakeWeight)} / Half ${showVal(r.halfMistakeWeight)} (Wrong -${showVal(r.deductWrong)}, Omit -${showVal(r.deductOmission)})</div>
+      <div style="min-width:0; overflow-wrap:anywhere;"><strong>9. Extra / Verb / Sing-Plural:</strong> -${showVal(r.deductExtraWord)} / -${showVal(r.deductVerb ?? r.deductVerbForm)} / -${showVal(r.deductSingularPlural)}</div>
+      <div style="min-width:0; overflow-wrap:anywhere;"><strong>10. Punctuation Rule:</strong> ${escapeHtml(punctMode)} (-${showVal(r.deductPunctuation)})</div>
+      <div style="min-width:0; overflow-wrap:anywhere;"><strong>11. Capital / Para Change:</strong> -${showVal(r.deductCapital)} / -${showVal(r.deductParaChange ?? r.deductParaNotChanged)}</div>
+      <div style="min-width:0; overflow-wrap:anywhere;"><strong>12. Min Gross Stroke &amp; View:</strong> ${showVal(r.minGrossStrokePct ?? 0, '%')} • ${escapeHtml(minInitialLabel)}</div>
     `;
   }
 
