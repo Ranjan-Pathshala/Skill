@@ -299,3 +299,168 @@ function initGlobalCrashRecoveryBoundary(): void {
 
 initGlobalCrashRecoveryBoundary();
 
+function initPwaAndMobileDateEnhancers(): void {
+  if (typeof window === 'undefined' || typeof document === 'undefined') return;
+
+  // 1. Register production Service Worker for aggressive asset caching & PWA installability
+  if ('serviceWorker' in navigator && (window.location.protocol === 'https:' || window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1')) {
+    window.addEventListener('load', () => {
+      navigator.serviceWorker.register('/sw.js', { scope: '/' }).catch(() => {});
+    });
+  }
+
+  // 2. Wire In-App PWA Install button (auto-hides in standalone mode; supports Chromium & iOS Safari)
+  const installBtn = document.getElementById('rp-pwa-install-btn');
+  const isStandalone =
+    (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches) ||
+    Boolean((window.navigator as unknown as { standalone?: boolean }).standalone);
+  const isIos = /iphone|ipad|ipod/i.test(navigator.userAgent || '');
+  let deferredInstallEvent: { prompt: () => Promise<void>; userChoice: Promise<{ outcome: string }> } | null = null;
+
+  const updateInstallVisibility = () => {
+    if (!installBtn) return;
+    if (isStandalone) {
+      installBtn.style.display = 'none';
+      return;
+    }
+    if (deferredInstallEvent || isIos) {
+      installBtn.style.display = 'inline-flex';
+    }
+  };
+
+  window.addEventListener('beforeinstallprompt', (e) => {
+    e.preventDefault();
+    deferredInstallEvent = e as unknown as { prompt: () => Promise<void>; userChoice: Promise<{ outcome: string }> };
+    updateInstallVisibility();
+  });
+
+  window.addEventListener('appinstalled', () => {
+    deferredInstallEvent = null;
+    if (installBtn) installBtn.style.display = 'none';
+    const w = window as unknown as Record<string, unknown>;
+    if (typeof w.showToast === 'function') {
+      (w.showToast as (m: string) => void)('RP Skill App installed! Launch anytime from your Home Screen.');
+    }
+  });
+
+  if (installBtn) {
+    updateInstallVisibility();
+    installBtn.addEventListener('click', async () => {
+      if (deferredInstallEvent) {
+        try {
+          await deferredInstallEvent.prompt();
+          const choice = await deferredInstallEvent.userChoice;
+          if (choice && choice.outcome === 'accepted') {
+            deferredInstallEvent = null;
+            installBtn.style.display = 'none';
+          }
+        } catch {
+          // ignore user dismissal
+        }
+        return;
+      }
+      if (isIos) {
+        const w = window as unknown as Record<string, unknown>;
+        if (typeof w.showToast === 'function') {
+          (w.showToast as (m: string) => void)('To install on iPhone/iPad: tap Share (↑) in Safari, then tap "Add to Home Screen".');
+        }
+      }
+    });
+  }
+
+  // 3. Offline / Online connectivity indicator sync
+  const syncOnlineIndicator = () => {
+    const el = document.getElementById('offline-status-indicator');
+    if (el) el.style.display = navigator.onLine ? 'none' : 'inline-flex';
+  };
+  syncOnlineIndicator();
+  window.addEventListener('online', syncOnlineIndicator);
+  window.addEventListener('offline', syncOnlineIndicator);
+
+  // 4. Universal Desktop & Mobile <input type="date|month|datetime-local"> placeholder enhancer (never renders blank!)
+  const resolveDatePlaceholder = (inp: HTMLInputElement): string => {
+    const direct = inp.getAttribute('placeholder') || inp.getAttribute('aria-label') || inp.getAttribute('title');
+    if (direct && direct.trim()) return direct.trim();
+    if (inp.id) {
+      const safeId = inp.id.replace(/"/g, '\\"');
+      const lbl = document.querySelector(`label[for="${safeId}"]`);
+      const lblText = lbl?.textContent?.replace(/[*:\s]+$/g, '').trim();
+      if (lblText && lblText.length <= 32) return lblText;
+      const low = inp.id.toLowerCase();
+      if (low.includes('from') || low.includes('start')) return 'From Date';
+      if (low.includes('to') || low.includes('end')) return 'To Date';
+      if (low.includes('valid') || low.includes('expir')) return 'Valid Until';
+      if (low.includes('dob') || low.includes('birth')) return 'Date of Birth';
+      if (low.includes('month')) return 'Select Month';
+    }
+    if (inp.type === 'month') return 'Select Month';
+    if (inp.type === 'datetime-local') return 'Select Date & Time';
+    return 'Select Date';
+  };
+
+  const syncSingleDateInput = (inp: HTMLInputElement) => {
+    if (!inp.getAttribute('data-rp-date-ph')) {
+      inp.setAttribute('data-rp-date-ph', resolveDatePlaceholder(inp));
+    }
+    inp.classList.add('rp-date-input-visible');
+    const hasVal = Boolean(inp.value && String(inp.value).trim());
+    const nextState = hasVal ? '1' : '0';
+    if (inp.getAttribute('data-has-value') !== nextState) {
+      inp.setAttribute('data-has-value', nextState);
+    }
+  };
+
+  const syncDateInputs = (root: ParentNode = document) => {
+    const inputs = root.querySelectorAll<HTMLInputElement>('input[type="date"], input[type="month"], input[type="datetime-local"]');
+    inputs.forEach((inp) => {
+      syncSingleDateInput(inp);
+      if (!inp.dataset.rpDateBound) {
+        inp.dataset.rpDateBound = '1';
+        const onVal = () => syncSingleDateInput(inp);
+        inp.addEventListener('change', onVal);
+        inp.addEventListener('input', onVal);
+        inp.addEventListener('blur', onVal);
+        inp.addEventListener('focus', onVal);
+      }
+    });
+  };
+
+  // Intercept programmatic `dateInput.value = '...'` updates so modals/resets immediately refresh visible date state
+  try {
+    const desc = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value');
+    if (desc && desc.set && desc.get && !(window as unknown as Record<string, unknown>).__rpDateValHooked) {
+      (window as unknown as Record<string, unknown>).__rpDateValHooked = true;
+      Object.defineProperty(HTMLInputElement.prototype, 'value', {
+        configurable: true,
+        enumerable: desc.enumerable,
+        get() {
+          return desc.get!.call(this);
+        },
+        set(val: string) {
+          desc.set!.call(this, val);
+          const t = this.type;
+          if (t === 'date' || t === 'month' || t === 'datetime-local') {
+            syncSingleDateInput(this);
+          }
+        },
+      });
+    }
+  } catch {
+    // ignore if browser locks HTMLInputElement.prototype.value
+  }
+
+  (window as unknown as Record<string, unknown>).refreshAllDateInputStates = syncDateInputs;
+  syncDateInputs();
+  if ('MutationObserver' in window) {
+    let dateSyncTimer: number | undefined;
+    const dateMo = new MutationObserver(() => {
+      if (dateSyncTimer) window.clearTimeout(dateSyncTimer);
+      dateSyncTimer = window.setTimeout(() => syncDateInputs(), 140);
+    });
+    dateMo.observe(document.body, { childList: true, subtree: true });
+  }
+}
+
+initPwaAndMobileDateEnhancers();
+
+

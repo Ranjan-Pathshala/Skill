@@ -21,6 +21,7 @@ import { jsPDF } from 'jspdf';
 import { buildEvaluationTokens, extractTokenPunctuation, getPunctRuleModeLabel, normalizePunctRuleMode, stripAllTokenPunctuation, stripTokenEdgePunctuation } from '../utils/evaluationEngine.ts';
 import { computeTypingHighlightSegments, shouldFetchHistoryDetail, shouldRecordProctoringViolation } from '../utils/performanceHelpers.ts';
 import { ensurePdfLib } from '../utils/lazyScripts.ts';
+import { computeBatchAndAllIndiaPercentile, formatCleanSubmissionTimestamp, formatTypingPassageOptionLabel, reconcileScorecardErrors } from '../utils/enterpriseHelpers.ts';
 
 const openTranscribeExamSelector = (...args) => (typeof window.openTranscribeExamSelector === 'function' ? window.openTranscribeExamSelector(...args) : undefined);
 const enterImmersiveFullscreenLock = (...args) => (typeof window.enterImmersiveFullscreenLock === 'function' ? window.enterImmersiveFullscreenLock(...args) : undefined);
@@ -244,7 +245,7 @@ export function filterTypingWizardPassagesDropdown() {
           opt.value = index;
           const passageWordsCount = countMasterPassageWords(item.ContentOrUrl);
           const passageStrokesCount = countMasterPassageStrokes(item.ContentOrUrl);
-          opt.innerText = `Master Passage: ${item.Title} (${passageWordsCount} Words • ${passageStrokesCount} Total Strokes • ${item.Difficulty || 'Medium'})`;
+          opt.innerText = formatTypingPassageOptionLabel(item.Title, passageWordsCount, passageStrokesCount, item.Difficulty || 'Medium');
           passageSelect.appendChild(opt);
         });
       }
@@ -573,9 +574,8 @@ export function onTypingDateSelected() {
           const perms = checkMaterialAccessPermissions(item.AccessLevel, item);
           const passageWordsCount = countMasterPassageWords(item.ContentOrUrl);
           const passageStrokesCount = countMasterPassageStrokes(item.ContentOrUrl);
-          const batchSuffix = perms.targetBatch ? ` • 🎯 ${perms.targetBatch}` : ' • 🌐 ALL';
           const lockPrefix = perms.canView ? '' : `🔒 [Locked: ${perms.requiredRoleLabel}] `;
-          opt.innerText = `${lockPrefix}Master Passage: ${item.Title} (${passageWordsCount} Words • ${passageStrokesCount} Total Strokes • ${item.Difficulty || 'Medium'}${batchSuffix})`;
+          opt.innerText = formatTypingPassageOptionLabel(item.Title, passageWordsCount, passageStrokesCount, item.Difficulty || 'Medium', lockPrefix);
           passageSelect.appendChild(opt);
         });
       }
@@ -657,10 +657,10 @@ export function onTypingPassageSelected() {
       if (summaryDiv) {
         summaryDiv.innerHTML = `
           <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 6px 14px; font-size: 12.5px;">
-            <div><strong>Language Medium:</strong> ${portalState.selectedTypingPassage.Medium || 'English'}</div>
-            <div><strong>Selected Exam Rule:</strong> <span style="color:var(--primary); font-weight:800;">${rules.examDisplayName || portalState.selectedTypingExam || 'General Typing'}</span></div>
-            <div><strong>Master Passage Title:</strong> ${portalState.selectedTypingPassage.Title}</div>
-            <div><strong>Exam Date:</strong> ${(portalState.selectedTypingPassage.ExamDate || portalState.selectedTypingDate).substring(0, 10)}</div>
+            <div><strong>Language Medium:</strong> ${escapeHtml(portalState.selectedTypingPassage.Medium || 'English')}</div>
+            <div><strong>Selected Exam Rule:</strong> <span style="color:var(--primary); font-weight:800;">${escapeHtml(rules.examDisplayName || portalState.selectedTypingExam || 'General Typing')}</span></div>
+            <div><strong>Passage Title:</strong> ${escapeHtml(portalState.selectedTypingPassage.Title || '')}</div>
+            <div><strong>Exam Date:</strong> ${escapeHtml((portalState.selectedTypingPassage.ExamDate || portalState.selectedTypingDate || '').substring(0, 10))}</div>
             <div><strong>Passage Length:</strong> ${totalWords} Words • ${text.length} Total Strokes</div>
             <div><strong>Time Limit:</strong> ${totalDuration} Minutes | <strong>Min Submit Lock:</strong> ${rules.minTimeSeconds || 0}s</div>
             <div><strong>Total Marks:</strong> ${rules.totalMarks ?? 100} | <strong>Passing Cutoff:</strong> ${rules.passingAccuracy ?? rules.passingMarks ?? 85}% (${rules.passingMarks ?? 85} Marks)</div>
@@ -4435,6 +4435,9 @@ export async function submitStenoTest(event) {
   if (activeLiveTestObj && typeof window.recordUserLiveTestAttempt === 'function') {
     window.recordUserLiveTestAttempt(activeLiveTestObj, payload);
   }
+  if (typeof window.stopLiveExamProctoringHeartbeat === 'function') {
+    window.stopLiveExamProctoringHeartbeat('submitted');
+  }
   window.isCountUpTimerMode = false;
   window._rpTypingScrollbarOnlyActive = false;
   window.activeScheduledLiveTestEndTime = null;
@@ -6563,7 +6566,9 @@ export function toggleModalSpeedView() {
   const userGross = historyItem.userTimeGrossSpeed || Math.round(totalTyped / userMinutes);
   const userNet = historyItem.userTimeNetSpeed || Math.round(matchingWords / userMinutes);
 
-  const submittedFull = historyItem.TimeUsed || historyItem.timeUsed || `${userMinutes} mins (Submitted at ${historyItem.submissionTime || '-'})`;
+  const rawSubmittedAt = historyItem.submissionTime || historyItem.Timestamp || historyItem.timestamp || '-';
+  const cleanSubmittedAt = formatCleanSubmissionTimestamp(rawSubmittedAt);
+  const submittedFull = historyItem.TimeUsed || historyItem.timeUsed || `${userMinutes} mins (Submitted at ${cleanSubmittedAt})`;
 
   const grossEl = document.getElementById('comp-metric-gross');
   const netEl = document.getElementById('comp-metric-net');
@@ -6581,8 +6586,8 @@ export function toggleModalSpeedView() {
   }
   if (timeEl) {
     timeEl.innerHTML = isChecked
-      ? `<strong style="color: var(--primary);">Actual Time Used & Submitted:</strong> ${submittedFull}`
-      : `<strong>Time Used & Submitted:</strong> ${submittedFull}`;
+      ? `<strong style="color: var(--primary);">Actual Time Used & Submitted:</strong> ${escapeHtml(submittedFull)}`
+      : `<strong>Time Used & Submitted:</strong> ${escapeHtml(submittedFull)}`;
   }
 }
 
@@ -7280,14 +7285,36 @@ export function buildFastVectorScorecardPdfDoc(rawData) {
         deductPunctuation: d.deductPunctuation
       }
     );
-    const scFullMistakes = d.fullMistakes !== undefined ? Number(d.fullMistakes) : pdfMistakeTotals.fullMistakes;
-    const scHalfMistakes = d.halfMistakes !== undefined ? Number(d.halfMistakes) : pdfMistakeTotals.halfMistakes;
-    const scTotalMistakes = d.totalWeightedMistakes !== undefined
+    const rawFullMistakes = d.fullMistakes !== undefined ? Number(d.fullMistakes) : pdfMistakeTotals.fullMistakes;
+    const rawHalfMistakes = d.halfMistakes !== undefined ? Number(d.halfMistakes) : pdfMistakeTotals.halfMistakes;
+    const rawTotalMistakes = d.totalWeightedMistakes !== undefined
       ? Number(d.totalWeightedMistakes)
       : (d.totalPointsDeducted !== undefined && isFinite(Number(d.totalPointsDeducted))
         ? Number(d.totalPointsDeducted)
         : pdfMistakeTotals.totalWeightedMistakes);
+    const reconciledErrors = reconcileScorecardErrors(rawFullMistakes, rawHalfMistakes, rawTotalMistakes);
+    const scFullMistakes = reconciledErrors.full;
+    const scHalfMistakes = reconciledErrors.half;
+    const scTotalMistakes = reconciledErrors.total;
     const scResolvedRuleName = d.ruleName || d.examNameVal || 'Standard Evaluation Rule';
+    const scSubmittedClean = formatCleanSubmissionTimestamp(d.submissionTime || d.timestamp || d.Timestamp || new Date().toISOString());
+
+    // Compute Batch vs All-India Percentile from cached global test history
+    const scRankStats = (() => {
+      try {
+        const allHist = Array.isArray(portalState.globalData?.testHistory) ? portalState.globalData.testHistory : (Array.isArray(portalState.testHistoryData) ? portalState.testHistoryData : []);
+        const curExamNorm = String(d.passageTitle || d.examNameVal || '').trim().toLowerCase();
+        const peerRows = allHist.filter(h => {
+          const ex = String(h.ExamName || h.examName || '').trim().toLowerCase();
+          return !curExamNorm || ex === curExamNorm || ex.includes(curExamNorm) || curExamNorm.includes(ex);
+        }).map(h => ({
+          userId: String(h.UserID || h.userId || ''),
+          batch: String(h.Batch || h.batch || 'RP-Trail'),
+          score: Number(h.AccuracyPercentage ?? h.accuracyPercentage ?? 0)
+        }));
+        return computeBatchAndAllIndiaPercentile(peerRows, Number(d.accuracy || 0), candidateBatch, candidateId);
+      } catch (_e) { return null; }
+    })();
 
     // Branded Hero Banner
     pdf.setFillColor(29, 78, 216);
@@ -7311,16 +7338,19 @@ export function buildFastVectorScorecardPdfDoc(rawData) {
     pdf.setTextColor(255, 255, 255);
     pdf.text(_rpCleanPdfText(d.passageTitle || scResolvedRuleName).slice(0, 68), margin + 4, y + 11.2);
     pdf.setFont('helvetica', 'normal');
-    pdf.setFontSize(7.6);
+    pdf.setFontSize(7.4);
     pdf.setTextColor(226, 232, 240);
-    pdf.text(_rpCleanPdfText(`Rule: ${scResolvedRuleName} | Candidate: ${candidateName} (${candidateId}) | Batch: ${candidateBatch}`), margin + 4, y + 16);
+    const rankBannerPart = scRankStats && scRankStats.allIndiaTotal > 1
+      ? ` | Batch: #${scRankStats.batchRank}/${scRankStats.batchTotal} (${scRankStats.batchPercentile}%ile) · All-India: #${scRankStats.allIndiaRank}/${scRankStats.allIndiaTotal} (${scRankStats.allIndiaPercentile}%ile)`
+      : '';
+    pdf.text(_rpCleanPdfText(`Candidate: ${candidateName} (${candidateId}) | Batch: ${candidateBatch} | Submitted: ${scSubmittedClean}${rankBannerPart}`).slice(0, 125), margin + 4, y + 16);
 
     // 6 KPI boxes inside hero
     const kpis = [
       { k: 'NET SPEED', v: `${safeNum(d.netAdmin, 0)} WPM` },
       { k: 'GROSS SPEED', v: `${safeNum(d.grossAdmin, 0)} WPM` },
       { k: 'ACCURACY', v: `${safeNum(d.accuracy, 0)}%` },
-      { k: 'MISTAKES', v: `${safeNum(scTotalMistakes, 0)} (F:${safeNum(scFullMistakes, 0)} H:${safeNum(scHalfMistakes, 0)})` },
+      { k: 'MISTAKES', v: reconciledErrors.display },
       { k: 'COMPLETION', v: `${safeNum(scCompletionPct, 0)}%` },
       { k: 'BACKSPACES', v: `${safeNum(d.totalBackspaces, 0)}` }
     ];

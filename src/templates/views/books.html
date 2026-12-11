@@ -21,6 +21,7 @@
         <button type="button" class="subtab-btn active" data-book-filter="all" onclick="filterBookStoreCatalog('all', this)">All Books</button>
         <button type="button" class="subtab-btn" data-book-filter="physical" onclick="filterBookStoreCatalog('physical', this)">Physical Copies</button>
         <button type="button" class="subtab-btn" data-book-filter="virtual" onclick="filterBookStoreCatalog('virtual', this)">Virtual eBooks</button>
+        <button type="button" class="subtab-btn" data-book-filter="wishlist" onclick="filterBookStoreCatalog('wishlist', this)"><i class="fa-solid fa-heart" style="color:#e11d48;"></i> Saved <span id="books-wishlist-count" class="subtab-badge" style="margin-top:0; margin-left:4px;">0</span></button>
         <button type="button" class="subtab-btn" data-book-filter="orders" onclick="filterBookStoreCatalog('orders', this)">My Orders &amp; eBooks <span id="books-my-orders-count" class="subtab-badge" style="margin-top:0; margin-left:4px;">0</span></button>
       </div>
       <div style="flex: 0 1 260px; min-width: 180px;">
@@ -60,8 +61,12 @@
           <div id="book-checkout-summary" style="padding: 10px 12px; border-radius: 10px; background: var(--background); border: 1px solid var(--border);"></div>
 
           <div>
-            <label style="display: block; font-size: 12px; font-weight: 800; color: var(--secondary); margin-bottom: 6px;">1. Choose Format <span class="required-star">*</span></label>
+            <label style="display: block; font-size: 12px; font-weight: 800; color: var(--secondary); margin-bottom: 6px;">1. Choose Format or Value Combo <span class="required-star">*</span></label>
             <div id="book-checkout-format-options" style="display: flex; flex-direction: column; gap: 8px;"></div>
+            <label id="book-checkout-batch-bundle-wrap" style="display: none; align-items: center; gap: 8px; margin-top: 8px; padding: 8px 10px; border-radius: 8px; background: rgba(16,185,129,0.09); border: 1px dashed rgba(5,150,105,0.45); font-size: 11.5px; font-weight: 700; color: #047857; cursor: pointer;">
+              <input type="checkbox" id="book-checkout-include-batch" onchange="onBookCheckoutComboToggle()" style="width: 15px; height: 15px;">
+              <span><i class="fa-solid fa-layer-group"></i> Bundle with Active Batch Plan (Unlock Extra 20% Combo Discount!)</span>
+            </label>
           </div>
 
           <div id="book-checkout-virtual-info" style="display: none; padding: 10px 12px; border-radius: 9px; background: rgba(13, 148, 136, 0.1); border: 1px solid rgba(13, 148, 136, 0.35); font-size: 12px; color: var(--secondary);">
@@ -126,6 +131,42 @@
             </button>
           </div>
         </form>
+      </div>
+    </div>
+  </div>
+
+  <!-- Customer Reviews & Star Rating Modal -->
+  <div class="modal-backdrop" id="book-reviews-modal" style="display: none; z-index: 7600; overflow-y: auto;" role="dialog" aria-modal="true" aria-labelledby="book-reviews-modal-title">
+    <div class="modal-content" style="max-width: 560px; max-height: calc(100vh - 32px); margin: auto;">
+      <div class="modal-header">
+        <span id="book-reviews-modal-title" style="display: inline-flex; align-items: center; gap: 8px;">
+          <i class="fa-solid fa-star" style="color: #f59e0b;"></i> Reader Reviews &amp; Ratings
+        </span>
+        <button type="button" class="btn btn-outline btn-sm" onclick="closeBookReviewsModal()">
+          <i class="fa-solid fa-xmark"></i> Close
+        </button>
+      </div>
+      <div class="modal-body" style="display: flex; flex-direction: column; gap: 14px;">
+        <input type="hidden" id="book-review-target-id" value="">
+        <div id="book-reviews-summary-bar" style="padding: 10px 12px; border-radius: 10px; background: var(--background); border: 1px solid var(--border); display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px;"></div>
+        <form id="book-review-form" onsubmit="event.preventDefault(); submitBookReview();" style="padding: 12px; border-radius: 10px; background: var(--background); border: 1px solid var(--border); display: flex; flex-direction: column; gap: 8px;">
+          <div style="font-size: 12px; font-weight: 800; color: var(--secondary);">Write a Review</div>
+          <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+            <label style="font-size: 11.5px; font-weight: 700; color: var(--text-muted); margin: 0;">Your Rating:</label>
+            <select id="book-review-rating-input" class="form-control" style="width: auto; min-width: 140px; min-height: 34px; padding: 4px 8px; font-size: 12px; font-weight: 700;">
+              <option value="5">★★★★★ (5 - Excellent)</option>
+              <option value="4">★★★★☆ (4 - Very Good)</option>
+              <option value="3">★★★☆☆ (3 - Good)</option>
+              <option value="2">★★☆☆☆ (2 - Fair)</option>
+              <option value="1">★☆☆☆☆ (1 - Needs Work)</option>
+            </select>
+          </div>
+          <textarea id="book-review-text-input" class="form-control" rows="2" maxlength="400" placeholder="Share how this book helped your stenography / typing exam preparation..."></textarea>
+          <div style="display: flex; justify-content: flex-end;">
+            <button type="submit" id="book-review-submit-btn" class="btn btn-primary btn-sm"><i class="fa-solid fa-paper-plane"></i> Submit Review</button>
+          </div>
+        </form>
+        <div id="book-reviews-list" style="display: flex; flex-direction: column; gap: 8px; max-height: 300px; overflow-y: auto;"></div>
       </div>
     </div>
   </div>

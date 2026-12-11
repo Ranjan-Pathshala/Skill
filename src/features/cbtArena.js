@@ -15,6 +15,7 @@ import { parseCbtQuestionsPayload } from '../utils/cbtParser.ts';
 import { autoCalculateWordsAndStrokes, checkAndTriggerHighScoreNotification, pushAdminRealtimeNotification } from './adminPanel.js';
 import { CBT_BOOKMARKS_STORAGE_KEY, CBT_MISTAKES_STORAGE_KEY } from './weakVaultAndPlanner.js';
 import { getPunctRuleModeLabel } from '../utils/evaluationEngine.ts';
+import { computeBatchAndAllIndiaPercentile, computeCbtSectionTimeAnalytics } from '../utils/enterpriseHelpers.ts';
 
 const renderCbtSectionsBar = (...args) => (typeof window.renderCbtSectionsBar === 'function' ? window.renderCbtSectionsBar(...args) : undefined);
 const renderCbtPalette = (...args) => (typeof window.renderCbtPalette === 'function' ? window.renderCbtPalette(...args) : undefined);
@@ -1871,6 +1872,9 @@ export function submitCbtExam() {
       window.isCbtExamActive = false;
       window.activeScheduledLiveTestEndTime = null;
       window.activeScheduledLiveTestObj = null;
+      if (typeof window.stopLiveExamProctoringHeartbeat === 'function') {
+        window.stopLiveExamProctoringHeartbeat('submitted');
+      }
       if (typeof window.stopExamProctoringMonitor === 'function') {
         try { window.stopExamProctoringMonitor(); } catch (_p) {}
       }
@@ -1974,6 +1978,41 @@ export function submitCbtExam() {
             </div>
           `;
         } else {
+          const sectionBreakdown = computeCbtSectionTimeAnalytics(cbtQuestionsReview);
+          const allHistPool = Array.isArray(portalState.allTestHistoryList) ? portalState.allTestHistoryList : [];
+          const peerCbtRows = allHistPool
+            .filter((h) => String(h.TestType || h.testType || '').toLowerCase().includes('cbt'))
+            .map((h) => ({
+              userId: String(h.UserID || h.userId || ''),
+              batch: String(h.Batch || h.batch || 'RP-Trail'),
+              score: Number(h.MarksObtained ?? h.marksObtained ?? h.AccuracyPercentage ?? 0)
+            }));
+          const myBatchStr = portalState.currentUser?.batch || 'RP-Trail';
+          const myUidStr = portalState.currentUser?.userId || 'GUEST';
+          const percentileInfo = computeBatchAndAllIndiaPercentile(peerCbtRows, Number(netScore || 0), myBatchStr, myUidStr);
+          const secTableHtml = sectionBreakdown.length > 0 ? `
+            <div style="width:100%; max-width:680px; text-align:left; margin-top:6px; border:1px solid var(--border); border-radius:10px; overflow:hidden; background:var(--background);">
+              <div style="padding:8px 12px; font-size:12px; font-weight:800; color:var(--secondary); border-bottom:1px solid var(--border);"><i class="fa-solid fa-stopwatch" style="color:var(--primary);"></i> Section-Wise Time Management &amp; Accuracy Analytics</div>
+              <div style="overflow-x:auto;">
+                <table style="width:100%; border-collapse:collapse; font-size:11.5px;">
+                  <thead><tr style="background:var(--surface); border-bottom:1px solid var(--border);"><th style="padding:6px 10px;">Section</th><th style="padding:6px 10px;">Time Spent</th><th style="padding:6px 10px;">Attempted</th><th style="padding:6px 10px;">Correct</th><th style="padding:6px 10px;">Accuracy</th></tr></thead>
+                  <tbody>
+                    ${sectionBreakdown.map((sb) => `<tr style="border-bottom:1px solid var(--border);"><td style="padding:6px 10px; font-weight:700;">${escapeHtml(sb.section)}</td><td class="mono-num" style="padding:6px 10px; color:var(--primary); font-weight:800;">${sb.minutesSpent} min (${sb.secondsSpent}s)</td><td class="mono-num" style="padding:6px 10px;">${sb.attempted}/${sb.totalQuestions}</td><td class="mono-num" style="padding:6px 10px; color:#059669; font-weight:700;">${sb.correct}</td><td class="mono-num" style="padding:6px 10px; font-weight:800;">${sb.accuracyPct}%</td></tr>`).join('')}
+                  </tbody>
+                </table>
+              </div>
+            </div>` : '';
+          const percentileHtml = `
+            <div style="display:flex; gap:10px; flex-wrap:wrap; justify-content:center; width:100%; max-width:680px;">
+              <div style="flex:1 1 200px; padding:8px 12px; border-radius:9px; background:rgba(37,99,235,0.08); border:1px solid rgba(37,99,235,0.25); font-size:12px;">
+                <div style="color:var(--text-muted); font-size:10.5px; font-weight:700;">BATCH RANK (${escapeHtml(myBatchStr)})</div>
+                <strong style="color:var(--primary); font-size:14px;">#${percentileInfo.batchRank} of ${percentileInfo.batchTotal} · ${percentileInfo.batchPercentile}%ile</strong>
+              </div>
+              <div style="flex:1 1 200px; padding:8px 12px; border-radius:9px; background:rgba(16,185,129,0.09); border:1px solid rgba(16,185,129,0.28); font-size:12px;">
+                <div style="color:var(--text-muted); font-size:10.5px; font-weight:700;">ALL-INDIA PORTAL PERCENTILE</div>
+                <strong style="color:#059669; font-size:14px;">#${percentileInfo.allIndiaRank} of ${percentileInfo.allIndiaTotal} · ${percentileInfo.allIndiaPercentile}%ile</strong>
+              </div>
+            </div>`;
           resSec.innerHTML = `
             <div style="display:flex; flex-direction:column; align-items:center; justify-content:center; padding:30px 22px; text-align:center; background:var(--surface); border:1.5px solid var(--border); border-radius:16px; gap:12px;">
               <div style="width:58px; height:58px; border-radius:50%; background:rgba(16,185,129,0.14); color:#059669; display:flex; align-items:center; justify-content:center; font-size:26px;">
@@ -1981,6 +2020,8 @@ export function submitCbtExam() {
               </div>
               <h3 style="margin:0; color:var(--secondary);">${safeTestTitle} — Submitted!</h3>
               <div style="font-size:14px; font-weight:800; color:var(--primary);">Score: ${netScore} / ${maxMarks} Marks • Correct: ${correct} • Wrong: ${wrong} • Unattempted: ${unattempted}</div>
+              ${percentileHtml}
+              ${secTableHtml}
               <div style="display:flex; gap:10px; flex-wrap:wrap; justify-content:center; margin-top:4px;">
                 <button type="button" class="btn btn-primary" onclick="if(window._lastSubmittedCbtRecord && typeof window.openTestComparison==='function') window.openTestComparison(window._lastSubmittedCbtRecord);">
                   <i class="fa-solid fa-file-invoice"></i> View Official CBT Scorecard

@@ -12,6 +12,8 @@ import { SPECIAL_COURSE_MODULES, SPECIAL_COURSE_MODULE_KEYS, buildStudentTabsWit
 import { getInstituteBatchesList, getUserAssignedBatchesList, loadAdminData, safeNotify, userHasBatchAssigned } from './adminPanel.js';
 import { applyStudentPortalTabPermissions, closeAllDeviceNavMenu, navigateTo } from './authAndNavigation.js';
 import { apiCall, filterRecordsForCurrentUser, mountServerPaginationToolbar, showToast, syncPublicHeaderThemeToggle } from './apiAndCore.js';
+import { computeGstInvoiceBreakdown } from '../utils/enterpriseHelpers.ts';
+import { jsPDF } from 'jspdf';
 
 function getBatchAdmissionStateClient(batchName) {
   const metaMap = (window.rpBatchMetaMap && typeof window.rpBatchMetaMap === 'object' && Object.keys(window.rpBatchMetaMap).length > 0)
@@ -2074,13 +2076,86 @@ export function renderStudentFeeHistoryRowsOnly() {
           </td>
           <td>
             ${normSt === 'Approved'
-              ? `<button type="button" class="btn btn-primary btn-sm" style="white-space:nowrap; font-size:11.5px;" onclick="window.openPrintableFeeReceipt('${safeRid}')"><i class="fa-solid fa-file-pdf"></i> Receipt</button>`
+              ? `<div style="display:inline-flex; gap:5px; flex-wrap:nowrap; white-space:nowrap;">
+                  <button type="button" class="btn btn-primary btn-sm" style="white-space:nowrap; font-size:11px;" onclick="window.openPrintableFeeReceipt('${safeRid}')"><i class="fa-solid fa-receipt"></i> Receipt</button>
+                  <button type="button" class="btn btn-outline btn-sm" style="white-space:nowrap; font-size:11px; color:#047857; border-color:rgba(5,150,105,0.4);" onclick="downloadFeeReceiptGstInvoicePdf('${safeRid}')" title="Download Automated GST Tax Invoice PDF"><i class="fa-solid fa-file-pdf"></i> GST PDF</button>
+                </div>`
               : `<span style="font-size:11px; color:var(--text-muted); white-space:nowrap;">${normSt === 'Pending' ? 'Awaiting Approval' : '—'}</span>`}
           </td>
         </tr>
       `;
     }).join('');
   }
+
+export function downloadFeeReceiptGstInvoicePdf(receiptNo) {
+  const rec = findFeeReceiptRecordById(receiptNo);
+  if (!rec) {
+    showToast('Fee receipt record not found.', 'error');
+    return;
+  }
+  const amtPaid = getEffectiveFeeAmountPaid(rec);
+  const gst = computeGstInvoiceBreakdown(amtPaid, 'batch_fee');
+  const rid = String(rec.ReceiptNo || rec.ReceiptID || receiptNo || 'FEE').trim();
+  const pdf = new jsPDF({ unit: 'mm', format: 'a4' });
+  pdf.setFillColor(29, 78, 216);
+  pdf.rect(0, 0, 210, 32, 'F');
+  pdf.setTextColor(255, 255, 255);
+  pdf.setFont('helvetica', 'bold');
+  pdf.setFontSize(16);
+  pdf.text('RP SKILL & RANJAN PATHSHALA', 14, 14);
+  pdf.setFontSize(10);
+  pdf.setFont('helvetica', 'normal');
+  pdf.text('OFFICIAL FEE RECEIPT & GST TAX INVOICE', 14, 21);
+  pdf.text(`Receipt No: ${rid}`, 142, 14);
+  pdf.text(`Date: ${formatReadableFeeDate(rec.Timestamp || rec.PaymentDate || new Date())}`, 142, 21);
+
+  pdf.setTextColor(15, 23, 42);
+  pdf.setFont('helvetica', 'bold');
+  pdf.setFontSize(11);
+  pdf.text('Student Details:', 14, 44);
+  pdf.setFont('helvetica', 'normal');
+  pdf.setFontSize(10);
+  pdf.text(`Name: ${rec.UserName || rec.Name || portalState.currentUser?.name || 'Student'}`, 14, 51);
+  pdf.text(`User ID: ${rec.UserID || portalState.currentUser?.userId || '-'}`, 14, 57);
+  pdf.text(`Batch / Plan: ${rec.PlanName || rec.Batch || 'Tuition Fee'}`, 14, 63);
+  pdf.text(`UTR / Ref: ${rec.UTR || '-'} (${rec.PaymentMode || 'UPI'})`, 14, 69);
+
+  let y = 82;
+  pdf.setFillColor(241, 245, 249);
+  pdf.rect(14, y, 182, 9, 'F');
+  pdf.setFont('helvetica', 'bold');
+  pdf.text('Course / Fee Description', 17, y + 6);
+  pdf.text('SAC Code', 110, y + 6);
+  pdf.text('GST (18%)', 138, y + 6);
+  pdf.text('Taxable (INR)', 166, y + 6);
+  y += 14;
+  pdf.setFont('helvetica', 'normal');
+  pdf.text(`${String(rec.PlanName || rec.Batch || 'Institute Batch Fee').slice(0, 46)}`, 17, y);
+  pdf.text(gst.hsnOrSac, 110, y);
+  pdf.text(`Rs. ${gst.gstTotalAmount.toFixed(2)}`, 138, y);
+  pdf.text(`Rs. ${gst.taxableAmount.toFixed(2)}`, 166, y);
+
+  y += 14;
+  pdf.line(14, y, 196, y);
+  y += 8;
+  pdf.text(`Taxable Value: Rs. ${gst.taxableAmount.toFixed(2)}`, 130, y);
+  y += 6;
+  pdf.text(`CGST (9%): Rs. ${gst.cgstAmount.toFixed(2)}`, 130, y);
+  y += 6;
+  pdf.text(`SGST (9%): Rs. ${gst.sgstAmount.toFixed(2)}`, 130, y);
+  y += 8;
+  pdf.setFont('helvetica', 'bold');
+  pdf.setFontSize(12);
+  pdf.text(`TOTAL PAID: Rs. ${gst.grossTotal.toFixed(2)}`, 130, y);
+  y += 16;
+  pdf.setFontSize(9);
+  pdf.setFont('helvetica', 'normal');
+  pdf.setTextColor(100, 116, 139);
+  pdf.text(`Valid Until: ${rec.ValidityUntil || rec.ValidUntil || '-'} | Computer-generated official fee tax invoice.`, 14, y);
+  pdf.save(`RP_Fee_GST_Invoice_${rid.replace(/[^a-zA-Z0-9_-]/g, '_')}.pdf`);
+  showToast('📄 Official Fee GST Tax Invoice PDF downloaded!', 'success');
+}
+window.downloadFeeReceiptGstInvoicePdf = downloadFeeReceiptGstInvoicePdf;
 
 window.renderFeePaymentHistorySubtab = async function (mountId = 'buy-plans-history-mount', forceStream = true) {
     const mount = document.getElementById(mountId);

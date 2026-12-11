@@ -19,6 +19,7 @@ import { parseBooleanFlag, resolveAllowedStudentPortalTabs } from '../utils/perm
 import { canUserAccessRouteTab, isAdminOrAboveUser } from '../utils/rbac.ts';
 import { isKnownStaticHost } from '../core/config.ts';
 import { computeTotalActiveStudySeconds } from '../utils/performanceHelpers.ts';
+import { prewarmPdfJs } from '../utils/lazyScripts.ts';
 
 const switchHelpTabSection = (...args) => (typeof window.switchHelpTabSection === 'function' ? window.switchHelpTabSection(...args) : undefined);
 
@@ -809,95 +810,85 @@ export function navigateTo(tabName, pushHistory = true, fromMenu = false, _bypas
 
   try { window.scrollTo({ top: 0, behavior: 'auto' }); } catch (e) {}
 
-  const tabDisplayLabel = (TAB_DISPLAY_META[tabName] && TAB_DISPLAY_META[tabName].label) ? TAB_DISPLAY_META[tabName].label : tabName.toUpperCase();
-  if ((previousTab && previousTab !== tabName) || fromMenu) {
-    if (typeof window.showInstantPortalActionLoader === 'function') {
-      window.showInstantPortalActionLoader(`Opening ${tabDisplayLabel}…`, 'RP Skill & Ranjan Pathshala Studio', 480);
-    }
+  // Zero-delay non-blocking tab switch — paint switched view immediately with no artificial loader overlay
+  if (tabName === 'pdf' || tabName === 'books' || tabName === 'pitman' || tabName === 'audio') {
+    prewarmPdfJs();
   }
-
-  // Requirement #7: Non-blocking tab switch — let the browser paint the switched tab first, then stream cards progressively
   const navSwitchToken = (window._activeNavSwitchToken = (window._activeNavSwitchToken || 0) + 1);
   requestAnimationFrame(() => {
-    setTimeout(() => {
-      if (window._activeNavSwitchToken !== navSwitchToken) return;
-      logPortalAction('TAB_SWITCH', `Navigated to tab via Menu: ${TAB_DISPLAY_META[tabName]?.label || tabName}`);
+    if (window._activeNavSwitchToken !== navSwitchToken) return;
+    logPortalAction('TAB_SWITCH', `Navigated to tab via Menu: ${TAB_DISPLAY_META[tabName]?.label || tabName}`);
 
-      if (tabName === 'dashboard') {
-        renderDashboardUI();
-        initDashboardAutoCarousels();
-        if (typeof renderLiveTestsEverywhere === 'function') renderLiveTestsEverywhere();
-        syncPortalDataInBackground();
-      } else if (tabName === 'livetests') {
-        if (typeof renderDedicatedLiveTestsTab === 'function') renderDedicatedLiveTestsTab();
-        syncPortalDataInBackground();
-      } else if (tabName === 'videocourse') {
-        if (typeof renderVideoCourseView === 'function') renderVideoCourseView();
-        loadMaterials('videocourse', true);
-      } else if (tabName === 'words') {
-        // Single lightweight pass: build alphabet bar once, populate cached categories, and let loadMaterials render once without double work
-        buildAlphabetBar();
-        populateWordsCategoryDropdown();
-        loadMaterials('word', true);
-      } else if (tabName === 'pdf') {
-        renderSubtabs('pdf');
-        loadMaterials('pdf', true);
-      } else if (tabName === 'audio') {
-        renderSubtabs('audio');
-        loadMaterials('audio', true);
-      } else if (tabName === 'pitman') {
-        renderPitmanSubtabs();
-        loadMaterials('pitman', true);
-      } else if (tabName === 'learningtyping') {
-        if (typeof initLearningTypingTutor === 'function') initLearningTypingTutor();
-        if (typeof switchLearningTypingSection === 'function') switchLearningTypingSection('none', null);
-        loadMaterials('learningtyping', true);
-      } else if (tabName === 'typingtest') {
-        initTypingTestWizard();
-        loadMaterials('typingtest', true);
-      } else if (tabName === 'cbttest') {
-        if (typeof renderCbtTestCatalog === 'function') renderCbtTestCatalog();
-        loadMaterials('cbttest', true);
-      } else if (tabName === 'test') {
-        renderTestHistoryTable();
-        loadTestHistory(true);
-      } else if (tabName === 'profile') {
-        if (typeof syncProfileTabUI === 'function') syncProfileTabUI();
-        if (typeof window.renderProfileFeesSection === 'function') window.renderProfileFeesSection(false);
-        syncPortalDataInBackground(false);
-      } else if (tabName === 'buy-plans') {
-        if (typeof window.refreshBuyPlansView === 'function') window.refreshBuyPlansView(false);
-      } else if (tabName === 'books') {
-        if (typeof window.loadAndRenderBookStore === 'function') window.loadAndRenderBookStore(false);
-      } else if (tabName === 'feedback') {
-        if (typeof ensureHelpDeskFeedbackFormVisible === 'function') ensureHelpDeskFeedbackFormVisible();
-        if (typeof renderHelpAdminContacts === 'function') renderHelpAdminContacts(true);
-        loadUserFeedback();
-      } else if (tabName === 'admin') {
-        if (typeof applyAdminTabPermissions === 'function') applyAdminTabPermissions();
-        const activeSubBtn = document.querySelector('#admin-main-subtab-bar .subtab-btn.active');
-        const activeSubKey = activeSubBtn?.getAttribute('data-admin-subtab') || 'content';
-        // Render ONLY the currently visible admin subtab (lazy-render other subtabs on click to prevent UI hang)
-        try {
-          if (activeSubKey === 'content') {
-            renderAdminMaterialsTable();
-            adjustAdminUploadForm();
-          } else if (typeof window.triggerAdminRenderer === 'function') {
-            window.triggerAdminRenderer(activeSubKey);
-          } else if (activeSubKey === 'users') {
-            renderAdminUsers();
-          } else if (activeSubKey === 'fees' && typeof window.renderAdminFeesManager === 'function') {
-            window.renderAdminFeesManager(true);
-          }
-        } catch (e) {}
-        loadAdminData(true);
-      }
-      setTimeout(() => {
-        if (window._activeNavSwitchToken === navSwitchToken && typeof window.hideInstantPortalActionLoader === 'function') {
-          window.hideInstantPortalActionLoader();
+    if (tabName === 'dashboard') {
+      renderDashboardUI();
+      initDashboardAutoCarousels();
+      if (typeof renderLiveTestsEverywhere === 'function') renderLiveTestsEverywhere();
+      syncPortalDataInBackground();
+    } else if (tabName === 'livetests') {
+      if (typeof renderDedicatedLiveTestsTab === 'function') renderDedicatedLiveTestsTab();
+      syncPortalDataInBackground();
+    } else if (tabName === 'videocourse') {
+      if (typeof renderVideoCourseView === 'function') renderVideoCourseView();
+      loadMaterials('videocourse', true);
+    } else if (tabName === 'words') {
+      buildAlphabetBar();
+      populateWordsCategoryDropdown();
+      loadMaterials('word', true);
+    } else if (tabName === 'pdf') {
+      renderSubtabs('pdf');
+      loadMaterials('pdf', true);
+    } else if (tabName === 'audio') {
+      renderSubtabs('audio');
+      loadMaterials('audio', true);
+    } else if (tabName === 'pitman') {
+      renderPitmanSubtabs();
+      loadMaterials('pitman', true);
+    } else if (tabName === 'learningtyping') {
+      if (typeof initLearningTypingTutor === 'function') initLearningTypingTutor();
+      if (typeof switchLearningTypingSection === 'function') switchLearningTypingSection('none', null);
+      loadMaterials('learningtyping', true);
+    } else if (tabName === 'typingtest') {
+      initTypingTestWizard();
+      loadMaterials('typingtest', true);
+    } else if (tabName === 'cbttest') {
+      if (typeof renderCbtTestCatalog === 'function') renderCbtTestCatalog();
+      loadMaterials('cbttest', true);
+    } else if (tabName === 'test') {
+      renderTestHistoryTable();
+      loadTestHistory(true);
+    } else if (tabName === 'profile') {
+      if (typeof syncProfileTabUI === 'function') syncProfileTabUI();
+      if (typeof window.renderProfileFeesSection === 'function') window.renderProfileFeesSection(false);
+      syncPortalDataInBackground(false);
+    } else if (tabName === 'buy-plans') {
+      if (typeof window.refreshBuyPlansView === 'function') window.refreshBuyPlansView(false);
+    } else if (tabName === 'books') {
+      if (typeof window.loadAndRenderBookStore === 'function') window.loadAndRenderBookStore(false);
+    } else if (tabName === 'feedback') {
+      if (typeof ensureHelpDeskFeedbackFormVisible === 'function') ensureHelpDeskFeedbackFormVisible();
+      if (typeof renderHelpAdminContacts === 'function') renderHelpAdminContacts(true);
+      loadUserFeedback();
+    } else if (tabName === 'admin') {
+      if (typeof applyAdminTabPermissions === 'function') applyAdminTabPermissions();
+      const activeSubBtn = document.querySelector('#admin-main-subtab-bar .subtab-btn.active');
+      const activeSubKey = activeSubBtn?.getAttribute('data-admin-subtab') || 'content';
+      try {
+        if (activeSubKey === 'content') {
+          renderAdminMaterialsTable();
+          adjustAdminUploadForm();
+        } else if (typeof window.triggerAdminRenderer === 'function') {
+          window.triggerAdminRenderer(activeSubKey);
+        } else if (activeSubKey === 'users') {
+          renderAdminUsers();
+        } else if (activeSubKey === 'fees' && typeof window.renderAdminFeesManager === 'function') {
+          window.renderAdminFeesManager(true);
         }
-      }, 170);
-    }, 0);
+      } catch (e) {}
+      loadAdminData(true);
+    }
+    if (typeof window.refreshAllDateInputStates === 'function') {
+      window.refreshAllDateInputStates();
+    }
   });
 
   try { portalHooks.emit('afterNavigate', tabName); } catch (_hk) {}

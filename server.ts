@@ -47,15 +47,99 @@ function getRequestHost(req: Request): string {
   return host.toLowerCase();
 }
 
+const SESSION_COOKIE_SECRET =
+  process.env.SESSION_COOKIE_SECRET ||
+  crypto.createHash('sha256').update(String(process.env.APPS_SCRIPT_URL || DEFAULT_APPS_SCRIPT_URL || 'rp-skill-portal-secret')).digest('hex');
+
+function getClientIp(req: Request): string {
+  const fwd = String(req.headers['x-forwarded-for'] || '').split(',')[0].trim();
+  const real = String(req.headers['x-real-ip'] || '').trim();
+  const raw = fwd || real || String(req.socket?.remoteAddress || req.ip || 'unknown').trim();
+  return raw.replace(/^::ffff:/, '').slice(0, 64) || 'unknown';
+}
+
+function createSignedPortalSid(): string {
+  const ts = Date.now().toString(36);
+  const nonce = crypto.randomBytes(10).toString('hex');
+  const payload = `${ts}.${nonce}`;
+  const sig = crypto.createHmac('sha256', SESSION_COOKIE_SECRET).update(payload).digest('hex').slice(0, 24);
+  return `${payload}.${sig}`;
+}
+
+function verifySignedPortalSid(token: string): boolean {
+  const parts = String(token || '').trim().split('.');
+  if (parts.length !== 3) return false;
+  const [ts, nonce, sig] = parts;
+  if (!ts || !nonce || !sig) return false;
+  const issuedMs = parseInt(ts, 36);
+  if (!Number.isFinite(issuedMs) || Date.now() - issuedMs > 7 * 24 * 60 * 60 * 1000) return false;
+  const expected = crypto.createHmac('sha256', SESSION_COOKIE_SECRET).update(`${ts}.${nonce}`).digest('hex').slice(0, 24);
+  try {
+    return crypto.timingSafeEqual(Buffer.from(sig, 'utf8'), Buffer.from(expected, 'utf8'));
+  } catch {
+    return false;
+  }
+}
+
+function createIpRateLimiter(maxRequests: number, windowMs: number) {
+  const buckets = new Map<string, { count: number; resetAt: number }>();
+  const cleanupTimer = setInterval(() => {
+    const now = Date.now();
+    for (const [k, v] of buckets.entries()) {
+      if (now >= v.resetAt) buckets.delete(k);
+    }
+  }, Math.max(30000, windowMs));
+  if (typeof cleanupTimer.unref === 'function') cleanupTimer.unref();
+
+  return (req: Request, res: Response, next: () => void): void => {
+    const ip = getClientIp(req);
+    const now = Date.now();
+    let entry = buckets.get(ip);
+    if (!entry || now >= entry.resetAt) {
+      entry = { count: 1, resetAt: now + windowMs };
+      buckets.set(ip, entry);
+      next();
+      return;
+    }
+    entry.count += 1;
+    if (entry.count > maxRequests) {
+      const retrySec = Math.max(1, Math.ceil((entry.resetAt - now) / 1000));
+      res.setHeader('Retry-After', String(retrySec));
+      res.status(429).json({
+        success: false,
+        rateLimited: true,
+        message: `Too many requests. Please wait ${retrySec}s and try again.`,
+      });
+      return;
+    }
+    next();
+  };
+}
+
 function hasPortalSessionCookie(req: Request): boolean {
   const cookieHeader = String(req.headers.cookie || '');
-  return /(?:^|;\s*)rp_portal_sid=1(?:;|$)/.test(cookieHeader);
+  const match = cookieHeader.match(/(?:^|;\s*)rp_portal_sid=([^;]+)/);
+  if (!match || !match[1]) return false;
+  return verifySignedPortalSid(decodeURIComponent(match[1].trim()));
 }
 
 function isAuthorizedMediaProxyRequest(req: Request): boolean {
   const secFetchSite = String(req.headers['sec-fetch-site'] || '').trim().toLowerCase();
+  const secFetchMode = String(req.headers['sec-fetch-mode'] || '').trim().toLowerCase();
+  const secFetchDest = String(req.headers['sec-fetch-dest'] || '').trim().toLowerCase();
   if (secFetchSite === 'same-origin' || secFetchSite === 'same-site') return true;
   if (hasPortalSessionCookie(req)) return true;
+
+  // Embedded preview iframes & privacy browsers may strip Referer or send cross-site Fetch metadata
+  // for legitimate subresource fetches (PDF.js fetch, <img>, <audio>, <video>, inline iframe).
+  // Top-level direct tab navigation (mode=navigate, dest=document) is still strictly blocked below.
+  if (
+    secFetchMode &&
+    secFetchMode !== 'navigate' &&
+    ['empty', 'iframe', 'embed', 'object', 'image', 'audio', 'video'].includes(secFetchDest)
+  ) {
+    return true;
+  }
 
   const reqHost = getRequestHost(req);
   if (reqHost) {
@@ -89,7 +173,8 @@ function syncPortalSessionCookieFromGas(req: Request, res: Response, rawBody: st
     }
     const isAuthAction = action === 'login' || action === 'verifySession' || action === 'verifySessionToken' || action === 'getDashboardData';
     if (isAuthAction && (resObj?.success === true || resObj?.valid === true)) {
-      res.setHeader('Set-Cookie', `rp_portal_sid=1; ${cookieFlags}; Max-Age=86400`);
+      const signedSid = createSignedPortalSid();
+      res.setHeader('Set-Cookie', `rp_portal_sid=${encodeURIComponent(signedSid)}; ${cookieFlags}; Max-Age=86400`);
     }
   } catch {
     // ignore non-JSON payloads
@@ -148,8 +233,8 @@ interface CachedMediaEntry {
 }
 const MEDIA_PROXY_CACHE = new Map<string, CachedMediaEntry>();
 const MEDIA_CACHE_TTL_MS = 15 * 60 * 1000;
-const MAX_SINGLE_CACHED_BYTES = 8 * 1024 * 1024;
-const MAX_TOTAL_CACHED_BYTES = 24 * 1024 * 1024;
+const MAX_SINGLE_CACHED_BYTES = 12 * 1024 * 1024;
+const MAX_TOTAL_CACHED_BYTES = 36 * 1024 * 1024;
 let totalCachedMediaBytes = 0;
 
 function getCachedMedia(cacheKey: string): CachedMediaEntry | null {
@@ -1188,7 +1273,8 @@ async function handleMediaProxy(req: Request, res: Response): Promise<void> {
 
   for (const candidate of candidateUrls) {
     const reqCtrl = new AbortController();
-    const reqTimer = setTimeout(() => reqCtrl.abort(), 60000);
+    // Fast 15s per-candidate timeout so slow/blocked mirrors fail over quickly instead of hanging 60-180s
+    const reqTimer = setTimeout(() => reqCtrl.abort(), 15000);
     try {
       // First contact with Range if requested; if strict govt/external servers reject Range (400/403/405/416/500/501), automatically retry without Range!
       let resp = await fetchAnonymously(candidate, upstreamRangeHeader, reqCtrl.signal);
@@ -1339,9 +1425,10 @@ async function handleMediaProxy(req: Request, res: Response): Promise<void> {
     });
   }
 
-  // If this was a Range probe for a HUGE PDF (>25MB) and upstream refused Range (returned 200 OK instead of 206):
-  // Download cleanly to /tmp disk cache (up to 550MB) in background and return 202 so the client shows live MB progress and never crashes browser RAM!
-  if (cacheKey && isPdfLike && isRangeProbe && finalResp.status === 200 && (parsedLen === 0 || parsedLen > 25 * 1024 * 1024) && parsedLen <= MAX_DISK_SINGLE_BYTES) {
+  // If this was a Range probe for a confirmed HUGE PDF (>25MB) and upstream refused Range (returned 200 OK instead of 206):
+  // Download cleanly to /tmp disk cache (up to 550MB) in background and return 202 so the client shows live MB progress and never crashes browser RAM.
+  // IMPORTANT: Never trigger 202 when parsedLen === 0 (chunked transfer encoding on small/medium PDFs); stream those immediately!
+  if (cacheKey && isPdfLike && isRangeProbe && finalResp.status === 200 && parsedLen > 25 * 1024 * 1024 && parsedLen <= MAX_DISK_SINGLE_BYTES) {
     ensureDiskCacheDir();
     const keyHash = hashCacheKey(cacheKey);
     const bgTmpPath = path.join(DISK_CACHE_DIR, `${keyHash}-${Date.now()}.part`);
@@ -1441,8 +1528,8 @@ async function handleMediaProxy(req: Request, res: Response): Promise<void> {
     return;
   }
 
-  // Fast memory cache for small PDFs/audio/images <= 8MB
-  if (cacheKey && !upstreamRangeHeader && finalResp.status === 200 && parsedLen > 0 && parsedLen <= MAX_SINGLE_CACHED_BYTES) {
+  // Fast memory cache for small/medium PDFs, audio, and images <= 12MB (also handles 200 OK responses to Range probes in one round-trip)
+  if (cacheKey && finalResp.status === 200 && parsedLen > 0 && parsedLen <= MAX_SINGLE_CACHED_BYTES) {
     try {
       const ab = await finalResp.arrayBuffer();
       const buf = Buffer.from(ab);
@@ -1656,30 +1743,38 @@ interface GasProxyCacheEntry {
 }
 
 const GAS_PUBLIC_CACHE_TTL_MS: Record<string, { ttlMs: number; swrMs: number }> = {
-  getPublicStats: { ttlMs: 10000, swrMs: 20000 },
+  getPublicStats: { ttlMs: 15000, swrMs: 60000 },
   getHelpContacts: { ttlMs: 60000, swrMs: 300000 },
   getEvaluationRules: { ttlMs: 60000, swrMs: 300000 },
   getFeeConfig: { ttlMs: 60000, swrMs: 300000 },
   getFranchiseBranches: { ttlMs: 60000, swrMs: 300000 },
   getMandatoryMobileVerificationSetting: { ttlMs: 60000, swrMs: 300000 },
+  getBooks: { ttlMs: 45000, swrMs: 300000 },
+  getBookReviews: { ttlMs: 45000, swrMs: 300000 },
+  getVideoCourses: { ttlMs: 45000, swrMs: 300000 },
+  getLiveTests: { ttlMs: 30000, swrMs: 180000 },
 };
 
 const GAS_USER_CACHE_TTL_MS: Record<string, { ttlMs: number; swrMs: number }> = {
-  getDashboardData: { ttlMs: 20000, swrMs: 90000 },
-  getMaterials: { ttlMs: 25000, swrMs: 120000 },
-  getAdminData: { ttlMs: 15000, swrMs: 45000 },
-  getBatchLeaderboard: { ttlMs: 25000, swrMs: 90000 },
-  getTestHistory: { ttlMs: 20000, swrMs: 60000 },
-  getUserHistory: { ttlMs: 20000, swrMs: 60000 },
-  getDailyGoalProgress: { ttlMs: 20000, swrMs: 60000 },
-  getFeeLedger: { ttlMs: 20000, swrMs: 60000 },
-  getFeedbackHistory: { ttlMs: 20000, swrMs: 60000 },
-  getShorthandPads: { ttlMs: 20000, swrMs: 60000 },
-  getShorthandPadAnnotations: { ttlMs: 20000, swrMs: 60000 },
-  getOutlineRequests: { ttlMs: 20000, swrMs: 60000 },
-  getWordOutlineRequests: { ttlMs: 20000, swrMs: 60000 },
-  getBatchGroupMessages: { ttlMs: 10000, swrMs: 30000 },
-  getSystemAutomationStatus: { ttlMs: 20000, swrMs: 60000 },
+  getDashboardData: { ttlMs: 30000, swrMs: 300000 },
+  getMaterials: { ttlMs: 45000, swrMs: 300000 },
+  getAdminData: { ttlMs: 45000, swrMs: 300000 },
+  getBatchLeaderboard: { ttlMs: 35000, swrMs: 300000 },
+  getTestHistory: { ttlMs: 30000, swrMs: 240000 },
+  getUserHistory: { ttlMs: 30000, swrMs: 240000 },
+  getDailyGoalProgress: { ttlMs: 30000, swrMs: 180000 },
+  getFeeLedger: { ttlMs: 30000, swrMs: 180000 },
+  getFeedbackHistory: { ttlMs: 30000, swrMs: 180000 },
+  getShorthandPads: { ttlMs: 30000, swrMs: 180000 },
+  getShorthandPadAnnotations: { ttlMs: 30000, swrMs: 180000 },
+  getOutlineRequests: { ttlMs: 30000, swrMs: 180000 },
+  getWordOutlineRequests: { ttlMs: 30000, swrMs: 180000 },
+  getBatchGroupMessages: { ttlMs: 12000, swrMs: 45000 },
+  getSystemAutomationStatus: { ttlMs: 30000, swrMs: 180000 },
+  getBookOrders: { ttlMs: 30000, swrMs: 240000 },
+  getBookCoupons: { ttlMs: 45000, swrMs: 300000 },
+  getAdminAuditLogs: { ttlMs: 30000, swrMs: 180000 },
+  getStudentWishlist: { ttlMs: 30000, swrMs: 240000 },
 };
 
 // User-private writes only invalidate that caller's scoped cache (never stalling other active students)
@@ -1877,6 +1972,21 @@ async function handleGasProxy(req: Request, res: Response): Promise<void> {
 
   const rawBody = typeof req.body === 'string' ? req.body : JSON.stringify(req.body || {});
   const cacheInfo = buildGasProxyCacheInfo(rawBody);
+  const clientIp = getClientIp(req);
+  let forwardedBody = rawBody;
+  try {
+    const parsedReq = JSON.parse(rawBody || '{}');
+    if (parsedReq && typeof parsedReq === 'object' && !Array.isArray(parsedReq)) {
+      if (parsedReq.payload && typeof parsedReq.payload === 'object' && !Array.isArray(parsedReq.payload)) {
+        parsedReq.payload._clientIp = clientIp;
+      } else {
+        parsedReq._clientIp = clientIp;
+      }
+      forwardedBody = JSON.stringify(parsedReq);
+    }
+  } catch {
+    forwardedBody = rawBody;
+  }
 
   const fetchUpstream = async (): Promise<{ status: number; text: string; isJson: boolean }> => {
     const controller = new AbortController();
@@ -1889,7 +1999,7 @@ async function handleGasProxy(req: Request, res: Response): Promise<void> {
           'Content-Type': 'text/plain;charset=utf-8',
           Accept: 'application/json, text/plain, */*',
         },
-        body: rawBody,
+        body: forwardedBody,
         signal: controller.signal,
       });
       const rawText = await upstream.text();
@@ -2030,12 +2140,97 @@ async function startServer(): Promise<void> {
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
     res.setHeader('Permissions-Policy', 'geolocation=(), payment=(), usb=()');
+    if (!req.path.startsWith('/api/')) {
+      res.setHeader(
+        'Content-Security-Policy',
+        "default-src 'self' https: data: blob:; script-src 'self' 'unsafe-inline' 'unsafe-eval' https://cdnjs.cloudflare.com https://cdn.jsdelivr.net https://d3js.org https://www.youtube.com https://s.ytimg.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://cdnjs.cloudflare.com; img-src 'self' data: blob: https:; font-src 'self' data: https://fonts.gstatic.com https://cdnjs.cloudflare.com; connect-src 'self' https: ws: wss: blob: data:; frame-src 'self' blob: data: https://www.youtube.com https://www.youtube-nocookie.com https://docs.google.com https://drive.google.com; media-src 'self' blob: data: https:; worker-src 'self' blob: https://cdnjs.cloudflare.com;"
+      );
+    }
     next();
+  });
+
+  const apiGasLimiter = createIpRateLimiter(180, 60 * 1000);
+  const apiMediaLimiter = createIpRateLimiter(240, 60 * 1000);
+  const apiAuxLimiter = createIpRateLimiter(120, 60 * 1000);
+
+  // Real-Time Live Exam Proctoring Heartbeat Store (in-memory, auto-pruned after 45s)
+  interface ProctoringSession {
+    userId: string;
+    userName: string;
+    batch: string;
+    liveTestId: string;
+    liveTestTitle: string;
+    examType: string;
+    tabSwitches: number;
+    lastSeenMs: number;
+    startedAtMs: number;
+    ip: string;
+  }
+  const LIVE_PROCTORING_SESSIONS = new Map<string, ProctoringSession>();
+  const PROCTORING_TTL_MS = 45 * 1000;
+
+  app.post('/api/proctoring-heartbeat', apiAuxLimiter, express.json({ limit: '16kb' }), (req: Request, res: Response) => {
+    const body = (req.body || {}) as Record<string, unknown>;
+    const userId = String(body.userId || '').trim().slice(0, 80);
+    const liveTestId = String(body.liveTestId || body.testId || '').trim().slice(0, 80);
+    if (!userId || !liveTestId) {
+      res.status(400).json({ success: false, message: 'userId and liveTestId required.' });
+      return;
+    }
+    const key = `${liveTestId}::${userId}`;
+    if (body.status === 'ended' || body.status === 'submitted' || body.ended === true) {
+      LIVE_PROCTORING_SESSIONS.delete(key);
+      res.json({ success: true, active: false });
+      return;
+    }
+    const now = Date.now();
+    const prev = LIVE_PROCTORING_SESSIONS.get(key);
+    LIVE_PROCTORING_SESSIONS.set(key, {
+      userId,
+      userName: String(body.userName || prev?.userName || 'Student').trim().slice(0, 80),
+      batch: String(body.batch || prev?.batch || 'General').trim().slice(0, 80),
+      liveTestId,
+      liveTestTitle: String(body.liveTestTitle || body.testTitle || prev?.liveTestTitle || 'Live Exam').trim().slice(0, 140),
+      examType: String(body.examType || body.examCategory || prev?.examType || 'LIVE').trim().slice(0, 32),
+      tabSwitches: Math.max(0, Number(body.tabSwitches ?? prev?.tabSwitches ?? 0) || 0),
+      lastSeenMs: now,
+      startedAtMs: prev?.startedAtMs || now,
+      ip: getClientIp(req),
+    });
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({ success: true, active: true, serverTimeMs: now });
+  });
+
+  app.get('/api/proctoring-heartbeat', apiAuxLimiter, (req: Request, res: Response) => {
+    const now = Date.now();
+    const activeCandidates: Array<ProctoringSession & { activeSeconds: number }> = [];
+    const byTest: Record<string, { liveTestId: string; title: string; count: number; flaggedCount: number }> = {};
+    for (const [k, s] of LIVE_PROCTORING_SESSIONS.entries()) {
+      if (now - s.lastSeenMs > PROCTORING_TTL_MS) {
+        LIVE_PROCTORING_SESSIONS.delete(k);
+        continue;
+      }
+      activeCandidates.push({ ...s, activeSeconds: Math.max(1, Math.round((now - s.startedAtMs) / 1000)) });
+      if (!byTest[s.liveTestId]) {
+        byTest[s.liveTestId] = { liveTestId: s.liveTestId, title: s.liveTestTitle, count: 0, flaggedCount: 0 };
+      }
+      byTest[s.liveTestId].count += 1;
+      if (s.tabSwitches > 0) byTest[s.liveTestId].flaggedCount += 1;
+    }
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({
+      success: true,
+      totalActive: activeCandidates.length,
+      byTest: Object.values(byTest),
+      candidates: activeCandidates.sort((a, b) => b.tabSwitches - a.tabSwitches || b.lastSeenMs - a.lastSeenMs),
+      updatedAt: new Date(now).toISOString(),
+    });
   });
 
   // Fast server-side Apps Script proxy & warm-up route (reuses server HTTP connections, caches safe reads & gzips JSON)
   app.post(
     '/api/gas-proxy',
+    apiGasLimiter,
     express.json({ limit: '15mb' }),
     express.text({ limit: '15mb', type: 'text/*' }),
     (req: Request, res: Response) => {
@@ -2327,7 +2522,7 @@ async function startServer(): Promise<void> {
     res.json({ ok: true, service: 'rp-skill-portal', ts: new Date().toISOString(), uptimeSec: Math.round(process.uptime()) });
   });
 
-  app.get('/api/live-test-reminders', async (req: Request, res: Response) => {
+  app.get('/api/live-test-reminders', apiAuxLimiter, async (req: Request, res: Response) => {
     const authUserId = sanitizeShortText(req.header('x-rp-user-id') || (req.query?.authUserId as string) || '', 80);
     const authSessionToken = sanitizeShortText(req.header('x-rp-session-token') || (req.query?.authSessionToken as string) || '', 180);
     if (!authUserId || !authSessionToken || authUserId.toUpperCase() === 'GUEST') {
@@ -2354,7 +2549,7 @@ async function startServer(): Promise<void> {
     res.json({ success: true, reminders: active.slice(0, 60) });
   });
 
-  app.post('/api/live-test-reminders', express.json({ limit: '128kb' }), async (req: Request, res: Response) => {
+  app.post('/api/live-test-reminders', apiAuxLimiter, express.json({ limit: '128kb' }), async (req: Request, res: Response) => {
     try {
       const body = (req.body && typeof req.body === 'object') ? (req.body as Record<string, unknown>) : {};
       const authUserId = sanitizeShortText(req.header('x-rp-user-id') || body.authUserId || '', 80);
@@ -2385,7 +2580,8 @@ async function startServer(): Promise<void> {
       const deliveryChannel = (requestedChannelRaw === 'email' || requestedChannelRaw === 'telegram' || requestedChannelRaw === 'both')
         ? requestedChannelRaw
         : 'telegram';
-      const key = `${liveTestId}::${minutesBefore}m`;
+      const statusMode = sanitizeShortText(body.statusMode || '', 24).toLowerCase();
+      const key = `${liveTestId}::${statusMode || 'upcoming'}::${minutesBefore}m::${deliveryChannel}`;
       const existing = LIVE_TEST_REMINDER_STORE.get(key);
       if (existing && !forceDispatch && !(wantsTelegram && !existing.dispatchedTelegram)) {
         res.json({ success: true, alreadySent: true, dispatchedTelegram: Boolean(existing.dispatchedTelegram), reminder: existing });
@@ -2395,7 +2591,6 @@ async function startServer(): Promise<void> {
       const category = sanitizeShortText(body.category || 'LIVE TEST', 30).toUpperCase();
       const targetBatch = sanitizeShortText(body.targetBatch || 'ALL', 80);
       const startTime = sanitizeShortText(body.startTime || '', 64);
-      const statusMode = sanitizeShortText(body.statusMode || '', 24).toLowerCase();
 
       let dispatchedTelegram = Boolean(existing?.dispatchedTelegram);
       let gasRes: Record<string, unknown> | null = null;
@@ -2450,7 +2645,7 @@ async function startServer(): Promise<void> {
     }
   });
 
-  app.get('/api/weekly-error-trend', async (req: Request, res: Response) => {
+  app.get('/api/weekly-error-trend', apiAuxLimiter, async (req: Request, res: Response) => {
     try {
       const userId = sanitizeShortText(req.header('x-rp-user-id') || req.query.userId || '', 80);
       const sessionToken = sanitizeShortText(req.header('x-rp-session-token') || '', 180);
@@ -2534,7 +2729,7 @@ async function startServer(): Promise<void> {
     }
   });
 
-  app.post('/api/weekly-error-trend', express.json({ limit: '256kb' }), async (req: Request, res: Response) => {
+  app.post('/api/weekly-error-trend', apiAuxLimiter, express.json({ limit: '256kb' }), async (req: Request, res: Response) => {
     try {
       const body = (req.body && typeof req.body === 'object') ? (req.body as Record<string, unknown>) : {};
       const userId = sanitizeShortText(req.header('x-rp-user-id') || body.userId || body.authUserId || '', 80);
@@ -2624,7 +2819,7 @@ async function startServer(): Promise<void> {
     });
   });
 
-  app.get('/api/media-proxy', (req: Request, res: Response) => {
+  app.get('/api/media-proxy', apiMediaLimiter, (req: Request, res: Response) => {
     handleMediaProxy(req, res).catch(() => {
       if (!res.headersSent) {
         res.status(500).json({ error: 'Media proxy error' });

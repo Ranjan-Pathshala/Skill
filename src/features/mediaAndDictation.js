@@ -20,6 +20,7 @@ import { buildProtectedMediaProxyUrl, extractGoogleDriveFileId, isGoogleDriveOrD
 import { computeNormalizedWordRangeTimeline, mapUnifiedOffsetToTrackTarget, normalizeTrackSegments } from '../utils/audioRangeTimeline.ts';
 import { canAdminViewMaterialScope, parseBooleanFlag, resolveAttachedPdfDownloadPermission } from '../utils/permissions.ts';
 import { ensurePdfJs, ensurePdfLib } from '../utils/lazyScripts.ts';
+import { normalizeUniversalSourceUrl } from '../utils/enterpriseHelpers.ts';
 
 const enterImmersiveFullscreenLock = (...args) => (typeof window.enterImmersiveFullscreenLock === 'function' ? window.enterImmersiveFullscreenLock(...args) : undefined);
 const exitImmersiveFullscreenLock = (...args) => (typeof window.exitImmersiveFullscreenLock === 'function' ? window.exitImmersiveFullscreenLock(...args) : undefined);
@@ -3078,9 +3079,9 @@ export function checkAndRenderLiveTestAutoReminders(preFilteredList = null) {
         }
       } catch (notifErr) {}
 
-      // Sync reminder dispatch cleanly with backend (Admin triggers optional batch Telegram alert once)
-      const serverKey = `${lt.id}::${remMins}m`;
-      if (!_RP_SERVER_DISPATCHED_REMINDERS.has(serverKey) && phase === 'upcoming' && !window._rpGasProxyUnavailable) {
+      // Sync reminder dispatch cleanly with backend (each live test & phase uses its own unique server key)
+      const serverKey = `${lt.id}::${phase}::${remMins}m`;
+      if (!_RP_SERVER_DISPATCHED_REMINDERS.has(serverKey) && (phase === 'upcoming' || phase === 'live_now') && !window._rpGasProxyUnavailable) {
         _RP_SERVER_DISPATCHED_REMINDERS.add(serverKey);
         fetch('/api/live-test-reminders', {
           method: 'POST',
@@ -3095,6 +3096,7 @@ export function checkAndRenderLiveTestAutoReminders(preFilteredList = null) {
             category: lt.category,
             targetBatch: lt.targetBatch || 'ALL',
             minutesBefore: remMins,
+            statusMode: phase,
             startTime: new Date(sMs).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' }),
             authUserId: uid,
             authSessionToken: sessionToken,
@@ -3468,6 +3470,9 @@ export async function launchScheduledLiveTest(liveTestId) {
       };
       window.activeScheduledLiveTestObj = { ...lt, category: ltCat, type: ltCat, _resolvedEvalRuleKey: resolvedRuleKey, _clonedRule: clonedRule };
       window.activeScheduledLiveTestEndTime = eMs;
+      if (typeof window.startLiveExamProctoringHeartbeat === 'function') {
+        window.startLiveExamProctoringHeartbeat(window.activeScheduledLiveTestObj);
+      }
       const matsPool = allKnownMats();
 
       if (ltCat === 'cbttest') {
@@ -3590,6 +3595,9 @@ export async function launchCombinedLiveTestStage(stageIdx) {
         _combinedTotalStages: total
       };
       window.activeScheduledLiveTestEndTime = eMs;
+      if (typeof window.startLiveExamProctoringHeartbeat === 'function') {
+        window.startLiveExamProctoringHeartbeat(window.activeScheduledLiveTestObj);
+      }
 
       const sliceStagePassage = (text, wordFrom, wordTo) => {
         const clean = String(text || '').trim();
@@ -3793,7 +3801,8 @@ export function openReferenceVideoModal(rawUrl, title, attachedPdfUrl = '') {
         window.showInstantPortalActionLoader('Loading Video Player…', cleanTitle || 'Reference Video', 900);
       }
 
-      let url = cleanRawUrl;
+      const normalizedVidInfo = normalizeUniversalSourceUrl(cleanRawUrl, 'video');
+      let url = normalizedVidInfo.normalizedUrl || cleanRawUrl;
       let mediaHtml = '';
       const ytClipQuery = typeof window.buildYouTubeClipQueryParams === 'function'
         ? window.buildYouTubeClipQueryParams(clipCfg.startSec, clipCfg.endSec)
@@ -3817,12 +3826,12 @@ export function openReferenceVideoModal(rawUrl, title, attachedPdfUrl = '') {
         </div>
       `;
 
-      if (url.includes('youtube.com') || url.includes('youtu.be')) {
-        let videoId = '';
-        if (url.includes('watch?v=')) videoId = url.split('watch?v=')[1]?.split('&')[0];
-        else if (url.includes('youtu.be/')) videoId = url.split('youtu.be/')[1]?.split('?')[0];
-        else if (url.includes('embed/')) videoId = url.split('embed/')[1]?.split('?')[0];
-        else if (url.includes('shorts/')) videoId = url.split('shorts/')[1]?.split('?')[0];
+      if (normalizedVidInfo.sourceType === 'youtube' || url.includes('youtube.com') || url.includes('youtu.be')) {
+        let videoId = normalizedVidInfo.youtubeId || '';
+        if (!videoId && url.includes('watch?v=')) videoId = url.split('watch?v=')[1]?.split('&')[0];
+        else if (!videoId && url.includes('youtu.be/')) videoId = url.split('youtu.be/')[1]?.split('?')[0];
+        else if (!videoId && url.includes('embed/')) videoId = url.split('embed/')[1]?.split('?')[0];
+        else if (!videoId && url.includes('shorts/')) videoId = url.split('shorts/')[1]?.split('?')[0];
         const safeYtId = String(videoId || '').replace(/[^a-zA-Z0-9_-]/g, '');
 
         if (safeYtId) {
@@ -3834,30 +3843,19 @@ export function openReferenceVideoModal(rawUrl, title, attachedPdfUrl = '') {
           `;
         }
       } else if (isGoogleDriveOrDocsUrl(url)) {
-        const fileId = extractGoogleDriveFileId(url);
-        if (fileId) {
-          const proxiedVideoUrl = buildProtectedMediaProxyUrl(url, 'video');
-          mediaHtml = `
-            <div style="position: relative; width: 100%; height: 100%; background: #000; display: flex; flex-direction: column; min-height: 0;" oncontextmenu="return false;">
-              ${jumpBarHtml}
-              <video id="ref-html5-video-player" controls autoplay playsinline controlsList="nodownload noplaybackrate" disablePictureInPicture oncontextmenu="return false;" style="width:100%; flex:1; min-height:0; object-fit: contain;" src="${escapeHtml(proxiedVideoUrl)}" onerror="const e=document.getElementById('ref-protected-video-err'); if(e) e.style.display='flex';"></video>
-              <div id="ref-protected-video-err" style="display:none; position:absolute; inset:0; align-items:center; justify-content:center; padding:24px; text-align:center; color:#e2e8f0; background:rgba(15,23,42,0.92); font-size:13px; flex-direction:column; gap:10px;">
-                <i class="fa-solid fa-shield-halved" style="font-size:28px; color:#38bdf8;"></i>
-                <strong>Protected video stream unavailable</strong>
-                <span style="color:#94a3b8; max-width:380px;">Ensure the source file is shared as "Anyone with the link" on Google Drive so the portal server can stream it privately without exposing Drive.</span>
-              </div>
+        const proxiedVideoUrl = buildProtectedMediaProxyUrl(url, 'video');
+        mediaHtml = `
+          <div style="position: relative; width: 100%; height: 100%; background: #000; display: flex; flex-direction: column; min-height: 0;" oncontextmenu="return false;">
+            ${jumpBarHtml}
+            <video id="ref-html5-video-player" controls autoplay playsinline controlsList="nodownload noplaybackrate" disablePictureInPicture oncontextmenu="return false;" style="width:100%; flex:1; min-height:0; object-fit: contain;" src="${escapeHtml(proxiedVideoUrl)}" onerror="const e=document.getElementById('ref-protected-video-err'); if(e) e.style.display='flex';"></video>
+            <div id="ref-protected-video-err" style="display:none; position:absolute; inset:0; align-items:center; justify-content:center; padding:24px; text-align:center; color:#e2e8f0; background:rgba(15,23,42,0.92); font-size:13px; flex-direction:column; gap:10px;">
+              <i class="fa-solid fa-shield-halved" style="font-size:28px; color:#38bdf8;"></i>
+              <strong>Protected video stream unavailable</strong>
+              <span style="color:#94a3b8; max-width:380px;">Ensure the source file is shared as "Anyone with the link" so the portal server can stream it privately without exposing Drive or leaving any sharing footprint.</span>
             </div>
-          `;
-        } else {
-          const proxiedGeneric = buildProtectedMediaProxyUrl(url, 'video');
-          mediaHtml = `
-            <div style="width:100%; height:100%; display:flex; flex-direction:column; background:#000; min-height: 0;" oncontextmenu="return false;">
-              ${jumpBarHtml}
-              <video id="ref-html5-video-player" controls autoplay playsinline controlsList="nodownload" disablePictureInPicture oncontextmenu="return false;" style="width:100%; flex:1; min-height:0; object-fit: contain;" src="${escapeHtml(proxiedGeneric)}"></video>
-            </div>
-          `;
-        }
-      } else if (url.match(/\.(mp4|webm|ogg|mov)(\?.*)?$/i) || url.includes('raw.githubusercontent.com') || /^https?:\/\//i.test(url)) {
+          </div>
+        `;
+      } else if (url.match(/\.(mp4|webm|ogg|mov)(\?.*)?$/i) || normalizedVidInfo.sourceType === 'github' || normalizedVidInfo.sourceType === 'govt' || /^https?:\/\//i.test(url)) {
         const proxiedDirect = buildProtectedMediaProxyUrl(url, 'video');
         mediaHtml = `
           <div style="width:100%; height:100%; display:flex; flex-direction:column; background:#000; min-height: 0;" oncontextmenu="return false;">
@@ -5045,7 +5043,8 @@ export async function openPdfModal(pdfUrl, title, accessLevel = 'public', target
           resolvedInputUrl = altPdf;
         }
       }
-      const rawUrl = _normalizeExternalDocUrlForReader(resolvedInputUrl);
+      const normalizedDocInfo = normalizeUniversalSourceUrl(_normalizeExternalDocUrlForReader(resolvedInputUrl), 'pdf');
+      const rawUrl = normalizedDocInfo.normalizedUrl || _normalizeExternalDocUrlForReader(resolvedInputUrl);
       const isHttpUrl = /^https?:\/\//i.test(rawUrl) || rawUrl.startsWith('/api/media-proxy');
       const isGoogleDrive = isGoogleDriveOrDocsUrl(rawUrl);
       const isImageUrl = /^data:image\//i.test(rawUrl) ||
@@ -5053,6 +5052,8 @@ export async function openPdfModal(pdfUrl, title, accessLevel = 'public', target
         /^https?:\/\/lh\d\.googleusercontent\.com\//i.test(rawUrl);
       const isOfficeUrl = /\.(docx?|xlsx?|pptx?|odt|ods|odp)(\?.*)?$/i.test(rawUrl);
       const isGoogleWorkspaceDoc = /docs\.google\.com\/(document|spreadsheets|presentation)\/d\/[a-zA-Z0-9_-]+/i.test(rawUrl);
+      const maxPreviewPages = Number(normalizedOpts?.maxPreviewPages || 0) > 0 ? Math.max(1, Math.floor(Number(normalizedOpts.maxPreviewPages))) : 0;
+      const previewBookId = String(normalizedOpts?.previewBookId || '').trim();
 
       const effectiveMatTarget = optMatObj || {
         ID: optMatId,
@@ -5065,7 +5066,7 @@ export async function openPdfModal(pdfUrl, title, accessLevel = 'public', target
       try {
         if (normalizedOpts && normalizedOpts.strictBookDownloadPolicy === true) {
           canViewDoc = true;
-          canDownloadDoc = Boolean(normalizedOpts.downloadable);
+          canDownloadDoc = Boolean(normalizedOpts.downloadable) && !maxPreviewPages;
         } else if (typeof checkMaterialAccessPermissions === 'function') {
           const perms = checkMaterialAccessPermissions(accessLevel || 'public', effectiveMatTarget);
           canViewDoc = perms.canView;
@@ -5077,7 +5078,7 @@ export async function openPdfModal(pdfUrl, title, accessLevel = 'public', target
             explicitDlVal !== null &&
             String(explicitDlVal).trim() !== ''
           );
-          canDownloadDoc = hasExplicitDl
+          canDownloadDoc = maxPreviewPages ? false : (hasExplicitDl
             ? resolveAttachedPdfDownloadPermission({
                 canView: perms.canView,
                 role: roleLower,
@@ -5085,7 +5086,7 @@ export async function openPdfModal(pdfUrl, title, accessLevel = 'public', target
                 pdfDownloadable: explicitDlVal,
                 fallbackCanDownload: perms.canDownload
               })
-            : perms.canDownload;
+            : perms.canDownload);
         }
       } catch (_e) {}
 
@@ -5102,6 +5103,8 @@ export async function openPdfModal(pdfUrl, title, accessLevel = 'public', target
         kind: isImageUrl ? 'image' : (isOfficeUrl ? 'file' : 'pdf'),
         materialId: optMatId,
         canDownloadDoc,
+        maxPreviewPages,
+        previewBookId,
         allowDownloadOverride: normalizedOpts?.allowDownloadOverride
       };
       window.downloadActiveReaderDoc = () => {
@@ -5192,6 +5195,7 @@ export async function openPdfModal(pdfUrl, title, accessLevel = 'public', target
             <div class="global-watermark-layer" style="opacity: 0.12; z-index: 10; pointer-events: none;"></div>
             <div id="custom-pdf-scroll-container" oncontextmenu="return false;" style="width: 100%; flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; touch-action: pan-x pan-y; background: linear-gradient(180deg, #eef2ff 0%, #f1f5f9 36%, #f8fafc 100%) !important; display: block; text-align: center; padding: 8px; position: relative; z-index: 5; -webkit-overflow-scrolling: touch;">
               <div id="custom-pdf-status-msg" class="rp-pdf-loader-host">${renderPdfLoaderHtml('Opening Study Material', docTitle, null, 'indigo')}</div>
+              ${maxPreviewPages > 0 ? `<div id="custom-pdf-preview-cap-banner" style="max-width:720px; margin:0 auto 10px auto; padding:10px 14px; border-radius:10px; background:linear-gradient(135deg,#fffbeb,#fef3c7); border:1px solid #f59e0b; color:#92400e; display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:8px; font-size:12px; font-weight:700; text-align:left;"><span><i class="fa-solid fa-eye"></i> Free Sample Preview (First ${maxPreviewPages} Pages) — Pinch to zoom or swipe left/right to turn pages.</span>${previewBookId ? `<button type="button" class="btn btn-primary btn-sm" style="padding:4px 12px; font-size:11.5px;" onclick="closeModal(); window.openBookCheckoutModal && window.openBookCheckoutModal('${escapeHtml(previewBookId)}', 'virtual')"><i class="fa-solid fa-lock-open"></i> Buy Full eBook</button>` : ''}</div>` : ''}
               <div id="pdf-zoomable-wrapper" style="background: #ffffff; box-shadow: 0 8px 26px rgba(15, 23, 42, 0.12); border: 1px solid #cbd5e1; border-radius: 6px; display: inline-block; margin: 0 auto; position: relative; vertical-align: top;">
                 <canvas id="custom-pdf-canvas" style="display: block; background: #ffffff;"></canvas>
               </div>
@@ -5199,6 +5203,7 @@ export async function openPdfModal(pdfUrl, title, accessLevel = 'public', target
             </div>
           </div>
         `;
+        bindPdfTouchGestures();
       }
 
       if (modal) {
@@ -5293,40 +5298,16 @@ export async function openPdfModal(pdfUrl, title, accessLevel = 'public', target
           `;
         }
 
-        // Static deploy / proxy-unavailable fallback for Google Drive, GitHub, or Govt docs
-        if (isGoogleWorkspaceDoc) {
-          const gwsPreview = rawUrl.replace(/\/(edit|view|copy).*$/i, '/preview');
-          return `
-            <div style="position:relative; width:100%; height:100%; background:#ffffff;">
-              <iframe id="custom-pdf-embed-iframe" src="${escapeHtml(gwsPreview)}" title="${escapeHtml(docTitle)}" style="width:100%; height:100%; border:none; display:block; background:#ffffff;"></iframe>
-            </div>
-          `;
-        }
-        if (isGoogleDrive) {
-          const driveId = extractGoogleDriveFileId(rawUrl);
-          if (driveId) {
-            return `
-              <div style="position:relative; width:100%; height:100%; background:#ffffff;">
-                <iframe id="custom-pdf-embed-iframe" src="https://drive.google.com/file/d/${encodeURIComponent(driveId)}/preview" title="${escapeHtml(docTitle)}" style="width:100%; height:100%; border:none; display:block; background:#ffffff;"></iframe>
-              </div>
-            `;
-          }
-        }
-        if (/^https?:\/\//i.test(rawUrl) && !customErrMsg) {
-          const gviewUrl = `https://docs.google.com/gview?embedded=true&url=${encodeURIComponent(rawUrl)}`;
-          return `
-            <div style="position:relative; width:100%; height:100%; background:#ffffff;">
-              <iframe id="custom-pdf-embed-iframe" src="${escapeHtml(gviewUrl)}" title="${escapeHtml(docTitle)}" style="width:100%; height:100%; border:none; display:block; background:#ffffff;"></iframe>
-            </div>
-          `;
-        }
-
+        // Strictly avoid direct Google Drive /preview iframes so zero "Shared with me" footprint or "Open in new tab" Drive button ever appears.
         return `
           <div style="display:flex; flex-direction:column; align-items:center; justify-content:center; height:100%; padding:28px; text-align:center; color:#334155; gap:10px;">
-            <i class="fa-solid fa-file-circle-exclamation" style="font-size:32px; color:#d97706;"></i>
-            <strong style="font-size:15px;">Unable to Render Inline Preview</strong>
-            <span style="font-size:13px; color:#475569; max-width:480px; line-height:1.55;">${escapeHtml(customErrMsg || 'This document source restricts inline embedding or requires public "Anyone with the link" access.')}</span>
-            ${dlActionHtml}
+            <i class="fa-solid fa-shield-halved" style="font-size:32px; color:#2563eb;"></i>
+            <strong style="font-size:15px;">Protected Private Document Reader</strong>
+            <span style="font-size:13px; color:#475569; max-width:480px; line-height:1.55;">${escapeHtml(customErrMsg || 'This PDF is streamed strictly through the private portal proxy (no Google Drive sharing footprint or external tab). Please verify the source link is set to "Anyone with the link" or hosted on GitHub / official website, then retry.')}</span>
+            <div style="display:flex; gap:8px; flex-wrap:wrap; justify-content:center; margin-top:4px;">
+              <button type="button" class="btn btn-secondary btn-sm" onclick="openPdfModal(window.__activeReaderDocMeta?.url || '', window.__activeReaderDocMeta?.title || 'Document', window.__activeReaderDocMeta?.accessLevel || 'public', window.__activeReaderDocMeta?.targetBatch || '')"><i class="fa-solid fa-rotate-right"></i> Retry Stream</button>
+              ${dlActionHtml}
+            </div>
           </div>
         `;
       };
@@ -5392,7 +5373,7 @@ export async function openPdfModal(pdfUrl, title, accessLevel = 'public', target
               const runProxyFetchOnce = async (useRange) => {
                 const probeCtrl = new AbortController();
                 _rpActivePdfProbeController = probeCtrl;
-                const probeTimer = setTimeout(() => probeCtrl.abort(), 90000);
+                const probeTimer = setTimeout(() => probeCtrl.abort(), useRange ? 16000 : 24000);
                 try {
                   return await fetch(protectedProxyUrl, {
                     credentials: 'same-origin',
@@ -5621,8 +5602,8 @@ export async function openPdfModal(pdfUrl, title, accessLevel = 'public', target
                 } catch (_corsErr) {}
               }
 
-              // 3. Google Drive Cloud Relay fallback for Drive PDFs/images when server proxy is unavailable
-              if (!customPdfDoc && !pdfSource && isGoogleDrive && (!knownByteLength || knownByteLength < 10 * 1024 * 1024)) {
+              // 3. Google Drive Cloud Relay fallback for Drive PDFs/images when server proxy is unavailable or slow
+              if (!customPdfDoc && !pdfSource && isGoogleDrive && (!knownByteLength || knownByteLength < 25 * 1024 * 1024)) {
                 try {
                   if (statusMsgEl) statusMsgEl.innerHTML = renderPdfLoaderHtml('Fetching Study Document', 'Loading via secure cloud relay...', 52, 'violet');
                   const proxyRes = await apiCall('getDriveFileBase64', { fileUrl: rawUrl, url: rawUrl }, true);
@@ -5662,22 +5643,40 @@ export async function openPdfModal(pdfUrl, title, accessLevel = 'public', target
 
           if (!customPdfDoc && pdfSource) {
             const statusMsgEl = document.getElementById('custom-pdf-status-msg');
-            if (statusMsgEl) statusMsgEl.innerHTML = `<i class="fa-solid fa-spinner fa-spin" style="color:var(--primary); margin-right:6px;"></i> Rendering Page 1...`;
-            const loadingTask = pdfjsLib.getDocument({
-              ...pdfSource,
-              cMapUrl: 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/cmaps/',
-              cMapPacked: true
-            });
-            if (pdfSource.range && typeof pdfSource.range.transportReady === 'function') {
-              pdfSource.range.transportReady();
+            if (statusMsgEl) statusMsgEl.innerHTML = renderPdfLoaderHtml('Rendering Page 1', 'Preparing crisp document view...', 90, 'teal');
+            const loadWithPdfJs = async (disableWorkerFlag) => {
+              const task = pdfjsLib.getDocument({
+                ...pdfSource,
+                disableWorker: Boolean(disableWorkerFlag),
+                cMapUrl: 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/cmaps/',
+                cMapPacked: true
+              });
+              if (pdfSource.range && typeof pdfSource.range.transportReady === 'function') {
+                pdfSource.range.transportReady();
+              }
+              return await Promise.race([
+                task.promise,
+                new Promise((_, reject) => setTimeout(() => reject(new Error('PDF_PARSE_TIMEOUT')), 15000))
+              ]);
+            };
+            try {
+              customPdfDoc = await loadWithPdfJs(false);
+            } catch (_workerErr) {
+              if (_rpPdfOpenSessionId !== mySessionId) return;
+              // Retry without web worker if CDN worker failed/stalled in strict browser/iframe
+              if (pdfSource.data) {
+                pdfSource = { data: fetchedPdfBytesForBlobFallback ? fetchedPdfBytesForBlobFallback.slice(0) : pdfSource.data };
+              }
+              customPdfDoc = await loadWithPdfJs(true);
             }
-            customPdfDoc = await loadingTask.promise;
             if (_rpPdfOpenSessionId !== mySessionId) return;
             _storePdfDocInCache(pdfCacheKey, customPdfDoc);
           }
 
           if (customPdfDoc) {
-            customPdfTotalPages = customPdfDoc.numPages || 1;
+            const rawNumPages = customPdfDoc.numPages || 1;
+            const previewCap = Number(window.__activeReaderDocMeta?.maxPreviewPages || 0);
+            customPdfTotalPages = previewCap > 0 ? Math.min(rawNumPages, previewCap) : rawNumPages;
             customPdfPageNum = 1;
             const statusMsg = document.getElementById('custom-pdf-status-msg');
             if (statusMsg) statusMsg.style.display = 'none';
@@ -5726,6 +5725,122 @@ export async function openPdfModal(pdfUrl, title, accessLevel = 'public', target
       updateCustomPdfIndicatorOnly();
     }
 
+function bindPdfTouchGestures() {
+      const container = document.getElementById('custom-pdf-scroll-container');
+      if (!container || container.dataset.rpPdfGesturesBound === '1') return;
+      container.dataset.rpPdfGesturesBound = '1';
+
+      let pinchStartDist = 0;
+      let pinchStartZoom = 1;
+      let isPinching = false;
+      let swipeStartX = 0;
+      let swipeStartY = 0;
+      let swipeStartTime = 0;
+      let isPanDragging = false;
+      let panStartX = 0;
+      let panStartY = 0;
+      let panScrollLeft = 0;
+      let panScrollTop = 0;
+      let lastTapTime = 0;
+
+      const calcDist = (t1, t2) => Math.hypot(t2.clientX - t1.clientX, t2.clientY - t1.clientY);
+
+      container.addEventListener('touchstart', (e) => {
+        if (!e.touches) return;
+        if (e.touches.length === 2) {
+          isPinching = true;
+          isPanDragging = false;
+          pinchStartDist = Math.max(10, calcDist(e.touches[0], e.touches[1]));
+          pinchStartZoom = pdfZoomLevel || 1;
+          return;
+        }
+        if (e.touches.length === 1) {
+          isPinching = false;
+          swipeStartX = e.touches[0].clientX;
+          swipeStartY = e.touches[0].clientY;
+          swipeStartTime = Date.now();
+          if (pdfZoomLevel > 1.05) {
+            isPanDragging = true;
+            panStartX = e.touches[0].clientX;
+            panStartY = e.touches[0].clientY;
+            panScrollLeft = container.scrollLeft;
+            panScrollTop = container.scrollTop;
+          } else {
+            isPanDragging = false;
+          }
+        }
+      }, { passive: true });
+
+      container.addEventListener('touchmove', (e) => {
+        if (!e.touches) return;
+        if (isPinching && e.touches.length === 2) {
+          e.preventDefault();
+          const dist = calcDist(e.touches[0], e.touches[1]);
+          const ratio = dist / Math.max(10, pinchStartDist);
+          const nextZoom = Math.max(0.5, Math.min(3.5, +(pinchStartZoom * ratio).toFixed(2)));
+          const wrap = document.getElementById('pdf-zoomable-wrapper');
+          if (wrap) {
+            wrap.style.transformOrigin = 'top center';
+            wrap.style.transform = `scale(${(nextZoom / Math.max(0.5, pdfZoomLevel || 1)).toFixed(3)})`;
+          }
+          container.dataset.rpPendingPinchZoom = String(nextZoom);
+          return;
+        }
+        if (isPanDragging && e.touches.length === 1 && pdfZoomLevel > 1.05) {
+          const dx = e.touches[0].clientX - panStartX;
+          const dy = e.touches[0].clientY - panStartY;
+          container.scrollLeft = panScrollLeft - dx;
+          container.scrollTop = panScrollTop - dy;
+        }
+      }, { passive: false });
+
+      container.addEventListener('touchend', (e) => {
+        if (isPinching && (!e.touches || e.touches.length < 2)) {
+          isPinching = false;
+          const wrap = document.getElementById('pdf-zoomable-wrapper');
+          if (wrap) wrap.style.transform = '';
+          const pendingZoom = parseFloat(container.dataset.rpPendingPinchZoom || '');
+          delete container.dataset.rpPendingPinchZoom;
+          if (Number.isFinite(pendingZoom) && Math.abs(pendingZoom - pdfZoomLevel) >= 0.04) {
+            pdfZoomLevel = Math.max(0.5, Math.min(3.5, +pendingZoom.toFixed(2)));
+            if (customPdfDoc) renderCustomPdfPage(customPdfPageNum);
+            else applyFallbackPdfZoomLayout();
+            updateCustomPdfIndicatorOnly();
+          }
+          return;
+        }
+        isPanDragging = false;
+        if (!e.changedTouches || e.changedTouches.length !== 1) return;
+        const dt = Date.now() - swipeStartTime;
+        const dx = e.changedTouches[0].clientX - swipeStartX;
+        const dy = e.changedTouches[0].clientY - swipeStartY;
+
+        // Double-tap quick zoom toggle (100% <-> 175%)
+        if (dt < 260 && Math.abs(dx) < 12 && Math.abs(dy) < 12) {
+          const now = Date.now();
+          if (now - lastTapTime < 300) {
+            lastTapTime = 0;
+            pdfZoomLevel = pdfZoomLevel > 1.15 ? 1.0 : 1.75;
+            if (customPdfDoc) renderCustomPdfPage(customPdfPageNum);
+            else applyFallbackPdfZoomLayout();
+            updateCustomPdfIndicatorOnly();
+            return;
+          }
+          lastTapTime = now;
+          return;
+        }
+
+        // Horizontal finger swipe left/right to turn PDF pages
+        if (dt < 750 && Math.abs(dx) >= 48 && Math.abs(dx) > Math.abs(dy) * 1.35) {
+          const atLeftEdge = container.scrollLeft <= 6;
+          const atRightEdge = (container.scrollLeft + container.clientWidth) >= (container.scrollWidth - 8);
+          if (pdfZoomLevel <= 1.08 || (dx < 0 && atRightEdge) || (dx > 0 && atLeftEdge)) {
+            changeCustomPdfPage(dx < 0 ? 1 : -1);
+          }
+        }
+      }, { passive: true });
+    }
+
 export function updateCustomPdfIndicatorOnly() {
       const pageInput = document.getElementById('custom-pdf-page-input');
       if (pageInput) {
@@ -5743,9 +5858,15 @@ export function updateCustomPdfIndicatorOnly() {
     }
 
 export function jumpToCustomPdfPage(rawPage) {
-      const total = customPdfDoc ? (customPdfDoc.numPages || 1) : (customPdfTotalPages || 1);
+      const previewCap = Number(window.__activeReaderDocMeta?.maxPreviewPages || 0);
+      const rawTotal = customPdfDoc ? (customPdfDoc.numPages || 1) : (customPdfTotalPages || 1);
+      const total = previewCap > 0 ? Math.min(rawTotal, previewCap) : rawTotal;
       customPdfTotalPages = total;
-      const target = Math.max(1, Math.min(total, parseInt(String(rawPage || '1'), 10) || 1));
+      const requested = parseInt(String(rawPage || '1'), 10) || 1;
+      if (previewCap > 0 && requested > previewCap) {
+        showToast(`Free preview is limited to the first ${previewCap} pages. Purchase the eBook to unlock all pages!`);
+      }
+      const target = Math.max(1, Math.min(total, requested));
       customPdfPageNum = target;
       if (customPdfDoc) {
         renderCustomPdfPage(customPdfPageNum);
@@ -5877,10 +5998,19 @@ export async function renderCustomPdfPage(pageNum) {
     }
 
 export function changeCustomPdfPage(delta) {
-      const total = customPdfDoc ? (customPdfDoc.numPages || 1) : (customPdfTotalPages || 1);
+      const previewCap = Number(window.__activeReaderDocMeta?.maxPreviewPages || 0);
+      const rawTotal = customPdfDoc ? (customPdfDoc.numPages || 1) : (customPdfTotalPages || 1);
+      const total = previewCap > 0 ? Math.min(rawTotal, previewCap) : rawTotal;
       customPdfTotalPages = total;
       const next = customPdfPageNum + delta;
-      if (next < 1 || next > total) {
+      if (next < 1) {
+        updateCustomPdfIndicatorOnly();
+        return;
+      }
+      if (next > total) {
+        if (previewCap > 0 && rawTotal > previewCap) {
+          showToast(`Free sample ends at page ${previewCap}. Buy the full eBook to read all ${rawTotal} pages!`);
+        }
         updateCustomPdfIndicatorOnly();
         return;
       }
@@ -6013,6 +6143,9 @@ export function cancelStenoTest(forceSkipPrompt = false) {
         if (typeof window.stopLiveReadAloudChecker === 'function') {
           window.stopLiveReadAloudChecker(false);
         }
+        if (typeof window.stopLiveExamProctoringHeartbeat === 'function') {
+          window.stopLiveExamProctoringHeartbeat('ended');
+        }
         window.isCountUpTimerMode = false;
         window._rpTypingScrollbarOnlyActive = false;
         window.activeScheduledLiveTestEndTime = null;
@@ -6143,9 +6276,25 @@ export function initImageDragAndPan() {
         let touchStartY = 0;
         let touchStartTime = 0;
         let multiTouch = false;
+        let pinchStartDist = 0;
+        let pinchStartZoom = 1;
+        let isTouchPanning = false;
+        let touchPanScrollLeft = 0;
+        let touchPanScrollTop = 0;
+        let lastImgTapAt = 0;
+
+        const calcTouchDist = (t1, t2) => Math.hypot(t2.clientX - t1.clientX, t2.clientY - t1.clientY);
 
         stage.addEventListener('touchstart', (e) => {
-          if (!e.touches || e.touches.length !== 1) {
+          if (!e.touches) return;
+          if (e.touches.length === 2) {
+            multiTouch = true;
+            isTouchPanning = false;
+            pinchStartDist = Math.max(10, calcTouchDist(e.touches[0], e.touches[1]));
+            pinchStartZoom = customImageZoomLevel || 1;
+            return;
+          }
+          if (e.touches.length !== 1) {
             multiTouch = true;
             return;
           }
@@ -6153,14 +6302,56 @@ export function initImageDragAndPan() {
           touchStartX = e.touches[0].clientX;
           touchStartY = e.touches[0].clientY;
           touchStartTime = Date.now();
+          if (customImageZoomLevel > 1.05) {
+            isTouchPanning = true;
+            touchPanScrollLeft = stage.scrollLeft;
+            touchPanScrollTop = stage.scrollTop;
+          } else {
+            isTouchPanning = false;
+          }
         }, { passive: true });
 
+        stage.addEventListener('touchmove', (e) => {
+          if (!e.touches) return;
+          if (e.touches.length === 2) {
+            e.preventDefault();
+            multiTouch = true;
+            const curDist = calcTouchDist(e.touches[0], e.touches[1]);
+            const scaleFactor = curDist / Math.max(10, pinchStartDist);
+            customImageZoomLevel = Math.max(0.5, Math.min(4.0, +(pinchStartZoom * scaleFactor).toFixed(2)));
+            updateImageTransform();
+            return;
+          }
+          if (isTouchPanning && e.touches.length === 1 && customImageZoomLevel > 1.05) {
+            const dx = e.touches[0].clientX - touchStartX;
+            const dy = e.touches[0].clientY - touchStartY;
+            stage.scrollLeft = touchPanScrollLeft - dx;
+            stage.scrollTop = touchPanScrollTop - dy;
+          }
+        }, { passive: false });
+
         stage.addEventListener('touchend', (e) => {
-          if (multiTouch || customImageZoomLevel > 1.05 || !e.changedTouches || e.changedTouches.length !== 1) return;
+          isTouchPanning = false;
+          if (multiTouch) {
+            if (!e.touches || e.touches.length === 0) multiTouch = false;
+            return;
+          }
+          if (!e.changedTouches || e.changedTouches.length !== 1) return;
           const dt = Date.now() - touchStartTime;
-          if (dt > 1000) return;
           const dx = e.changedTouches[0].clientX - touchStartX;
           const dy = e.changedTouches[0].clientY - touchStartY;
+          if (dt < 260 && Math.abs(dx) < 12 && Math.abs(dy) < 12) {
+            const now = Date.now();
+            if (now - lastImgTapAt < 300) {
+              lastImgTapAt = 0;
+              customImageZoomLevel = customImageZoomLevel > 1.15 ? 1.0 : 2.0;
+              updateImageTransform();
+              return;
+            }
+            lastImgTapAt = now;
+            return;
+          }
+          if (customImageZoomLevel > 1.05 || dt > 1000) return;
           if (Math.abs(dx) >= 34 && Math.abs(dx) >= Math.abs(dy) * 0.9) {
             triggerScrollStep(dx < 0 ? 1 : -1);
           } else if (Math.abs(dy) >= 48 && Math.abs(dy) > Math.abs(dx)) {
@@ -6186,6 +6377,50 @@ export function initImageDragAndPan() {
         });
       }
     }
+
+let _rpProctorHbTimer = null;
+let _rpProctorHbCtx = null;
+
+function _sendLiveExamProctorBeat(statusVal = 'active') {
+  try {
+    const u = portalState.currentUser;
+    const lt = _rpProctorHbCtx || window.activeScheduledLiveTestObj;
+    if (!u || !u.userId || u.userId === 'GUEST' || !lt) return;
+    fetch('/api/proctoring-heartbeat', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        userId: u.userId,
+        userName: u.name || u.userId,
+        batch: u.batch || 'RP-Trail',
+        liveTestId: String(lt.id || lt.title || 'LIVE_TEST'),
+        liveTestTitle: String(lt.title || 'Live Exam'),
+        examType: String(lt.category || 'Exam'),
+        tabSwitches: Number(window._rpExamTabSwitchCount || 0),
+        status: statusVal
+      })
+    }).catch(() => {});
+  } catch (_e) {}
+}
+
+export function startLiveExamProctoringHeartbeat(ltObj) {
+  if (_rpProctorHbTimer) { clearInterval(_rpProctorHbTimer); _rpProctorHbTimer = null; }
+  _rpProctorHbCtx = ltObj || window.activeScheduledLiveTestObj || null;
+  if (!_rpProctorHbCtx) return;
+  _sendLiveExamProctorBeat('active');
+  _rpProctorHbTimer = setInterval(() => _sendLiveExamProctorBeat('active'), 15000);
+}
+
+export function stopLiveExamProctoringHeartbeat(statusVal = 'ended') {
+  if (_rpProctorHbTimer) { clearInterval(_rpProctorHbTimer); _rpProctorHbTimer = null; }
+  _sendLiveExamProctorBeat(statusVal);
+  _rpProctorHbCtx = null;
+}
+
+if (typeof window !== 'undefined') {
+  window.startLiveExamProctoringHeartbeat = startLiveExamProctoringHeartbeat;
+  window.stopLiveExamProctoringHeartbeat = stopLiveExamProctoringHeartbeat;
+}
 
 export let customImageRotationDeg = 0;
 

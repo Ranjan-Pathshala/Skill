@@ -3659,10 +3659,10 @@ export function showLoader(show, forceReset = false, customLabel = '', instant =
             if (_activeLoaderCount <= 0) return;
             const btn = document.getElementById('global-loader-cancel-btn');
             if (btn) btn.style.display = 'inline-flex';
-          }, 8000);
+          }, 4500);
           _loaderFailsafeTimer = setTimeout(() => {
             showLoader(false, true);
-          }, 35000);
+          }, 18000);
         };
 
         if (instant !== false) {

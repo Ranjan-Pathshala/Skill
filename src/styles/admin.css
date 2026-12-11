@@ -3,12 +3,12 @@
 .grid-cards > .card,
     .video-grid-cards > .card,
     #view-admin .admin-tab-body > .card {
-      animation: cardSmoothReveal 0.28s cubic-bezier(0.16, 1, 0.3, 1) both;
+      opacity: 1;
     }
 
 /* Requirement #10: Clean, Uniform Vertical & Horizontal Alignment Across All Admin Panel Sections */
     #view-admin .admin-tab-body {
-      animation: viewSmoothTransition 0.24s cubic-bezier(0.16, 1, 0.3, 1);
+      opacity: 1;
     }
 
 #view-admin .card {

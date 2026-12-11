@@ -368,14 +368,10 @@
     box-shadow: 0 8px 20px -4px rgba(29, 78, 216, 0.56) !important;
   }
 
-  /* View Entrance Animation & Live Dot Pulse (opacity-only to keep desktop text razor-sharp) */
-  @keyframes rpViewFadeSlide {
-    from { opacity: 0; }
-    to { opacity: 1; }
-  }
+  /* Views paint immediately on frame 0 (no opacity:0 blank flash on tab switch) */
   .app-view[style*="display: block"],
   .app-view[style*="display: flex"] {
-    animation: rpViewFadeSlide 0.22s ease-out;
+    opacity: 1;
   }
 
   @keyframes rpLiveDotPulse {
@@ -503,7 +499,7 @@
   }
 
   .app-view.rp-view-enter {
-    animation: rpViewReveal 200ms ease-out;
+    opacity: 1;
   }
 
   .auth-form-box form.rp-form-enter {
@@ -5113,7 +5109,7 @@ body.dark-mode .rp-studio-loader-card {
 }
 
 .app-view {
-  animation: rpViewFadeSlide 0.22s cubic-bezier(0.16, 1, 0.3, 1);
+  opacity: 1;
 }
 
 .app-view > .card,
@@ -5216,9 +5212,6 @@ input[type="datetime-local"] {
   background-size: 16px 16px;
 }
 
-input[type="date"]::before,
-input[type="month"]::before,
-input[type="datetime-local"]::before,
 input[type="date"]::after,
 input[type="month"]::after,
 input[type="datetime-local"]::after {
@@ -5823,8 +5816,10 @@ header {
     gap: 10px !important;
   }
   .rp-dictation-step1-title-block {
+    flex: 0 0 auto !important;
     width: 100% !important;
     min-width: 0 !important;
+    min-height: 0 !important;
   }
   .rp-dictation-step1-actions {
     width: 100% !important;
@@ -6086,13 +6081,6 @@ body.dark-mode .rp-date-input-visible {
     min-width: 0 !important;
     width: 100% !important;
   }
-  input[type="date"].rp-date-input-visible:not(:valid):not(:focus)::before,
-  input[type="date"].rp-date-input-visible[value=""]::before {
-    content: attr(placeholder);
-    color: var(--text-muted);
-    margin-right: 4px;
-    font-size: 12px;
-  }
 }
 
 /* #10 RP Book Store Catalog & Checkout Styles */
@@ -6326,6 +6314,11 @@ body.dark-mode .rp-book-format-option.is-selected {
   grid-template-columns: minmax(0, 1fr) !important;
 }
 @media (max-width: 900px) {
+  .rp-dictation-step1-title-block {
+    flex: 0 0 auto !important;
+    width: 100% !important;
+    min-height: 0 !important;
+  }
   .rp-dictation-cockpit-grid,
   .rp-dictation-optional-bar {
     grid-template-columns: minmax(0, 1fr);
@@ -7227,3 +7220,352 @@ body.dark-mode .card th,
 body.dark-mode .card td {
   color: #e2e8f0;
 }
+
+/* ==========================================================================
+   UNIVERSAL DESKTOP & MOBILE DATE/MONTH/DATETIME INPUT PLACEHOLDERS (NEVER BLANK)
+   ========================================================================== */
+input[type="date"].rp-date-input-visible,
+input[type="month"].rp-date-input-visible,
+input[type="datetime-local"].rp-date-input-visible {
+  position: relative;
+  min-height: 38px;
+  min-width: 148px;
+  color: var(--text-main, #0f172a) !important;
+  -webkit-text-fill-color: var(--text-main, #0f172a) !important;
+}
+[data-theme="dark"] input[type="date"].rp-date-input-visible,
+[data-theme="dark"] input[type="month"].rp-date-input-visible,
+[data-theme="dark"] input[type="datetime-local"].rp-date-input-visible,
+body.dark-mode input[type="date"].rp-date-input-visible,
+body.dark-mode input[type="month"].rp-date-input-visible,
+body.dark-mode input[type="datetime-local"].rp-date-input-visible {
+  color: #f8fafc !important;
+  -webkit-text-fill-color: #f8fafc !important;
+}
+/* WebKit/Blink engines (Chrome, Edge, Safari, iOS, Android) support ::before on date inputs;
+   Firefox keeps its native visible dd/mm/yyyy text without ever becoming transparent. */
+@supports not (-moz-appearance: none) {
+  input[type="date"].rp-date-input-visible[data-has-value="0"][data-rp-date-ph]:not(:focus),
+  input[type="month"].rp-date-input-visible[data-has-value="0"][data-rp-date-ph]:not(:focus),
+  input[type="datetime-local"].rp-date-input-visible[data-has-value="0"][data-rp-date-ph]:not(:focus) {
+    color: transparent !important;
+    -webkit-text-fill-color: transparent !important;
+  }
+  input[type="date"].rp-date-input-visible[data-has-value="0"][data-rp-date-ph]:not(:focus)::-webkit-datetime-edit,
+  input[type="month"].rp-date-input-visible[data-has-value="0"][data-rp-date-ph]:not(:focus)::-webkit-datetime-edit,
+  input[type="datetime-local"].rp-date-input-visible[data-has-value="0"][data-rp-date-ph]:not(:focus)::-webkit-datetime-edit,
+  input[type="date"].rp-date-input-visible[data-has-value="0"][data-rp-date-ph]:not(:focus)::-webkit-datetime-edit-text,
+  input[type="date"].rp-date-input-visible[data-has-value="0"][data-rp-date-ph]:not(:focus)::-webkit-datetime-edit-day-field,
+  input[type="date"].rp-date-input-visible[data-has-value="0"][data-rp-date-ph]:not(:focus)::-webkit-datetime-edit-month-field,
+  input[type="date"].rp-date-input-visible[data-has-value="0"][data-rp-date-ph]:not(:focus)::-webkit-datetime-edit-year-field,
+  input[type="month"].rp-date-input-visible[data-has-value="0"][data-rp-date-ph]:not(:focus)::-webkit-datetime-edit-month-field,
+  input[type="month"].rp-date-input-visible[data-has-value="0"][data-rp-date-ph]:not(:focus)::-webkit-datetime-edit-year-field,
+  input[type="datetime-local"].rp-date-input-visible[data-has-value="0"][data-rp-date-ph]:not(:focus)::-webkit-datetime-edit-fields-wrapper {
+    color: transparent !important;
+    -webkit-text-fill-color: transparent !important;
+  }
+  input[type="date"].rp-date-input-visible[data-has-value="0"][data-rp-date-ph]:not(:focus)::before,
+  input[type="month"].rp-date-input-visible[data-has-value="0"][data-rp-date-ph]:not(:focus)::before,
+  input[type="datetime-local"].rp-date-input-visible[data-has-value="0"][data-rp-date-ph]:not(:focus)::before {
+    content: attr(data-rp-date-ph) !important;
+    display: inline-flex !important;
+    align-items: center;
+    color: #475569 !important;
+    -webkit-text-fill-color: #475569 !important;
+    font-size: 12.5px;
+    font-weight: 600;
+    position: absolute;
+    left: 11px;
+    top: 50%;
+    transform: translateY(-50%);
+    pointer-events: none;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    max-width: calc(100% - 38px);
+  }
+  [data-theme="dark"] input[type="date"].rp-date-input-visible[data-has-value="0"][data-rp-date-ph]:not(:focus)::before,
+  [data-theme="dark"] input[type="month"].rp-date-input-visible[data-has-value="0"][data-rp-date-ph]:not(:focus)::before,
+  [data-theme="dark"] input[type="datetime-local"].rp-date-input-visible[data-has-value="0"][data-rp-date-ph]:not(:focus)::before,
+  body.dark-mode input[type="date"].rp-date-input-visible[data-has-value="0"][data-rp-date-ph]:not(:focus)::before,
+  body.dark-mode input[type="month"].rp-date-input-visible[data-has-value="0"][data-rp-date-ph]:not(:focus)::before,
+  body.dark-mode input[type="datetime-local"].rp-date-input-visible[data-has-value="0"][data-rp-date-ph]:not(:focus)::before {
+    color: #94a3b8 !important;
+    -webkit-text-fill-color: #94a3b8 !important;
+  }
+  input[type="date"].rp-date-input-visible[data-has-value="1"]::before,
+  input[type="month"].rp-date-input-visible[data-has-value="1"]::before,
+  input[type="datetime-local"].rp-date-input-visible[data-has-value="1"]::before,
+  input[type="date"].rp-date-input-visible:focus::before,
+  input[type="month"].rp-date-input-visible:focus::before,
+  input[type="datetime-local"].rp-date-input-visible:focus::before {
+    content: none !important;
+    display: none !important;
+  }
+}
+
+/* ==========================================================================
+   OUTLINE IMAGE VIEWER & PDF READER TOOLBAR TOUCH TARGETS (ZERO CLIPPING)
+   ========================================================================== */
+.rp-outline-viewer-bar .rp-viewer-ico-btn,
+#reader-modal-top-bar .rp-viewer-ico-btn {
+  min-width: 34px !important;
+  min-height: 34px !important;
+  width: auto;
+  padding: 0 8px;
+  flex-shrink: 0 !important;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+@media (max-width: 640px) {
+  .rp-mobile-hide-label {
+    display: none !important;
+  }
+  .rp-outline-viewer-bar {
+    padding: 6px 8px !important;
+    row-gap: 6px !important;
+  }
+  .rp-outline-viewer-title-wrap {
+    flex: 1 1 100% !important;
+  }
+  .rp-outline-viewer-controls {
+    width: 100% !important;
+    max-width: 100% !important;
+    flex-wrap: wrap !important;
+    overflow-x: visible !important;
+    gap: 4px !important;
+    justify-content: flex-start !important;
+  }
+  .rp-outline-viewer-bar .rp-viewer-ico-btn,
+  #reader-modal-top-bar .rp-viewer-ico-btn {
+    min-width: 32px !important;
+    min-height: 32px !important;
+    padding: 0 6px !important;
+  }
+  .rp-outline-viewer-bar .rp-exit-fs-btn,
+  #reader-modal-top-bar .rp-exit-fs-btn {
+    min-width: 32px !important;
+    min-height: 32px !important;
+    padding: 0 8px !important;
+  }
+}
+
+/* Admin Content Uploaded Table — Horizontal Single-Row Action Bar */
+.rp-admin-content-actions {
+  display: inline-flex !important;
+  flex-direction: row !important;
+  flex-wrap: nowrap !important;
+  align-items: center !important;
+  gap: 5px !important;
+  white-space: nowrap !important;
+}
+.rp-admin-content-actions .btn {
+  flex-shrink: 0 !important;
+  white-space: nowrap !important;
+}
+
+/* ==========================================================================
+   PORTRAIT & LANDSCAPE RESPONSIVE POLISH (MOBILE + TABLET + DESKTOP)
+   ========================================================================== */
+@media (orientation: landscape) and (max-height: 540px) {
+  .app-header {
+    padding-top: 4px !important;
+    padding-bottom: 4px !important;
+    min-height: 46px !important;
+  }
+  .rp-outline-viewer-bar,
+  #reader-modal-top-bar,
+  #ref-video-top-bar {
+    min-height: 38px !important;
+    padding: 4px 8px !important;
+    flex-wrap: nowrap !important;
+  }
+  .rp-outline-viewer-title-wrap {
+    flex: 0 1 160px !important;
+  }
+  .rp-outline-viewer-bar .rp-viewer-ico-btn,
+  #reader-modal-top-bar .rp-viewer-ico-btn {
+    min-width: 32px !important;
+    min-height: 30px !important;
+  }
+  .modal-backdrop {
+    padding: 6px !important;
+    align-items: flex-start !important;
+    overflow-y: auto !important;
+  }
+  .modal-backdrop > .modal-content {
+    max-height: calc(100dvh - 12px) !important;
+  }
+  #embedded-image-modal,
+  #reader-modal,
+  #reference-video-modal,
+  #active-test-modal {
+    padding: 0 !important;
+  }
+  #embedded-image-modal > .modal-content,
+  #reader-modal > .modal-content,
+  #reference-video-modal > .modal-content,
+  #active-test-modal > .modal-content {
+    max-height: 100dvh !important;
+    height: 100dvh !important;
+  }
+  .rp-books-catalog-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+  }
+}
+
+/* PWA Install Button styling */
+#rp-pwa-install-btn {
+  transition: transform 0.16s ease, box-shadow 0.16s ease;
+}
+#rp-pwa-install-btn:hover {
+  transform: translateY(-1px);
+  box-shadow: 0 4px 12px rgba(37, 99, 235, 0.22);
+}
+
+/* ==========================================================================
+   GLOBAL VISUAL POLISH — COLOR HARMONY, ELEVATION, MICRO-INTERACTIONS
+   ========================================================================== */
+
+/* Crisp surface cards with subtle depth & hover refinement */
+.card {
+  transition: box-shadow 0.22s ease, border-color 0.22s ease, transform 0.22s ease;
+  box-shadow: 0 2px 10px -3px rgba(15, 23, 42, 0.06), 0 1px 3px rgba(15, 23, 42, 0.04);
+}
+.card:hover {
+  box-shadow: 0 10px 26px -10px rgba(37, 99, 235, 0.14), 0 2px 6px rgba(15, 23, 42, 0.05);
+}
+[data-theme="dark"] .card,
+body.dark-mode .card {
+  box-shadow: 0 4px 16px -4px rgba(0, 0, 0, 0.36);
+}
+[data-theme="dark"] .card:hover,
+body.dark-mode .card:hover {
+  border-color: rgba(96, 165, 250, 0.35);
+  box-shadow: 0 12px 28px -10px rgba(37, 99, 235, 0.26);
+}
+
+/* Interactive stat tiles, topper cards & book cards hover elevation */
+.stat-card,
+.rp-topper-card,
+.rp-quick-launch-tile,
+.book-card {
+  transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.2s ease, border-color 0.2s ease !important;
+}
+.stat-card:hover,
+.rp-topper-card:hover,
+.rp-quick-launch-tile:hover,
+.book-card:hover {
+  transform: translateY(-3px);
+  box-shadow: 0 14px 28px -12px rgba(37, 99, 235, 0.22) !important;
+  border-color: rgba(37, 99, 235, 0.42) !important;
+}
+
+/* Tactile buttons with refined color gradient & press feedback */
+.btn {
+  transition: transform 0.14s ease, box-shadow 0.18s ease, background-color 0.18s ease, border-color 0.18s ease, filter 0.18s ease;
+}
+.btn:active:not(:disabled) {
+  transform: translateY(1px) scale(0.985);
+}
+.btn-primary {
+  background: linear-gradient(135deg, #2563eb 0%, #4f46e5 100%) !important;
+  box-shadow: 0 4px 12px -2px rgba(37, 99, 235, 0.34);
+}
+.btn-primary:hover:not(:disabled) {
+  filter: brightness(1.06);
+  box-shadow: 0 7px 18px -3px rgba(37, 99, 235, 0.44);
+  transform: translateY(-1px);
+}
+.btn-success {
+  background: linear-gradient(135deg, #059669 0%, #10b981 100%) !important;
+  box-shadow: 0 4px 12px -2px rgba(5, 150, 105, 0.3);
+}
+.btn-success:hover:not(:disabled) {
+  filter: brightness(1.06);
+  transform: translateY(-1px);
+}
+.btn-secondary:hover:not(:disabled) {
+  border-color: rgba(37, 99, 235, 0.48);
+  box-shadow: 0 3px 10px -2px rgba(37, 99, 235, 0.14);
+}
+
+/* Subtab navigation bar active indicator glow */
+.subtab-btn {
+  transition: box-shadow 0.18s ease, transform 0.14s ease;
+}
+.subtab-btn:hover:not(.active) {
+  background: rgba(37, 99, 235, 0.08);
+  color: var(--primary, #2563eb);
+}
+.subtab-btn.active {
+  background: linear-gradient(135deg, #2563eb 0%, #4f46e5 100%) !important;
+  color: #ffffff !important;
+  box-shadow: 0 4px 12px -2px rgba(37, 99, 235, 0.36);
+}
+
+/* Crisp data tables & leaderboard row hover + podium tint */
+.table-container table tbody tr {
+  transition: background-color 0.15s ease;
+}
+.table-container table tbody tr:hover {
+  background-color: rgba(37, 99, 235, 0.055) !important;
+}
+[data-theme="dark"] .table-container table tbody tr:hover,
+body.dark-mode .table-container table tbody tr:hover {
+  background-color: rgba(56, 189, 248, 0.09) !important;
+}
+.table-container table thead th {
+  font-size: 11.5px;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+  color: var(--text-muted, #475569);
+  background: linear-gradient(180deg, rgba(241, 245, 249, 0.92) 0%, rgba(248, 250, 252, 0.96) 100%);
+}
+[data-theme="dark"] .table-container table thead th,
+body.dark-mode .table-container table thead th {
+  color: #cbd5e1;
+  background: linear-gradient(180deg, rgba(30, 41, 59, 0.95) 0%, rgba(15, 23, 42, 0.98) 100%);
+}
+
+/* Form controls accessible focus ring */
+.form-control:focus,
+select.form-control:focus,
+input[type="date"]:focus,
+input[type="month"]:focus,
+input[type="datetime-local"]:focus {
+  border-color: #2563eb !important;
+  box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.18) !important;
+  outline: none !important;
+}
+[data-theme="dark"] .form-control:focus,
+body.dark-mode .form-control:focus {
+  border-color: #38bdf8 !important;
+  box-shadow: 0 0 0 3px rgba(56, 189, 248, 0.22) !important;
+}
+
+/* Leaderboard KPI cards color hierarchy */
+#batch-lb-kpi-strip > div:nth-child(1) { border-top: 3px solid #2563eb; }
+#batch-lb-kpi-strip > div:nth-child(2) { border-top: 3px solid #0284c7; }
+#batch-lb-kpi-strip > div:nth-child(3) { border-top: 3px solid #059669; }
+#batch-lb-kpi-strip > div:nth-child(4) { border-top: 3px solid #d97706; }
+
+/* Custom sleek scrollbars for tables & modals */
+.table-container::-webkit-scrollbar,
+.modal-content::-webkit-scrollbar {
+  width: 7px;
+  height: 7px;
+}
+.table-container::-webkit-scrollbar-thumb,
+.modal-content::-webkit-scrollbar-thumb {
+  background: rgba(100, 116, 139, 0.35);
+  border-radius: 999px;
+}
+.table-container::-webkit-scrollbar-thumb:hover,
+.modal-content::-webkit-scrollbar-thumb:hover {
+  background: rgba(37, 99, 235, 0.55);
+}
+
+

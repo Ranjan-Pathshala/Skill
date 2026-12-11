@@ -17,14 +17,61 @@ import {
   buildUpiPaymentLink,
   buildQrCodeImgSrc
 } from './feesAndBilling.js';
+import {
+  computeComboBundleDiscount,
+  computeCouponUsageAnalytics,
+  computeGstInvoiceBreakdown,
+  findLowStockBooks,
+  normalizeUniversalSourceUrl
+} from '../utils/enterpriseHelpers.ts';
+import { buildProtectedMediaProxyUrl } from '../utils/mediaProxy.ts';
+import { ensurePdfLib } from '../utils/lazyScripts.ts';
+import { jsPDF } from 'jspdf';
+
+const BOOK_WISHLIST_STORAGE_KEY = 'rp_book_wishlist_v1';
 
 let _bookStoreCatalogCache = [];
 let _bookOrdersCache = [];
 let _bookCouponsCache = [];
+let _bookReviewsCacheMap = {};
 let _activeBookFilter = 'all';
 let _selectedCheckoutFormat = 'virtual';
 let _activeBookCoupon = null;
 let _feeConfigLoadedForBooks = false;
+
+function readBookWishlistSet() {
+  try {
+    const raw = localStorage.getItem(BOOK_WISHLIST_STORAGE_KEY);
+    const arr = raw ? JSON.parse(raw) : [];
+    return new Set(Array.isArray(arr) ? arr.map(String) : []);
+  } catch (_e) {
+    return new Set();
+  }
+}
+
+function saveBookWishlistSet(setObj) {
+  try {
+    localStorage.setItem(BOOK_WISHLIST_STORAGE_KEY, JSON.stringify(Array.from(setObj).slice(-100)));
+  } catch (_e) {}
+  const badge = document.getElementById('books-wishlist-count');
+  if (badge) badge.textContent = String(setObj.size);
+}
+
+export function toggleBookWishlist(bookId) {
+  const cleanId = String(bookId || '').trim();
+  if (!cleanId) return;
+  const setObj = readBookWishlistSet();
+  if (setObj.has(cleanId)) {
+    setObj.delete(cleanId);
+    showToast('Removed book from Saved Wishlist.');
+  } else {
+    setObj.add(cleanId);
+    showToast('❤️ Saved book to your Wishlist!');
+  }
+  saveBookWishlistSet(setObj);
+  renderBookStoreGrid();
+}
+window.toggleBookWishlist = toggleBookWishlist;
 
 export function resolveBookCoverUrl(rawUrl) {
   const s = String(rawUrl || '').trim();
@@ -160,6 +207,21 @@ export function getBookAvailableFormats(book) {
       available: b.virtualAvailable !== false
     });
   }
+  if (b.formatType === 'both' && b.stockQty > 0 && b.virtualAvailable !== false) {
+    const comboCalc = computeComboBundleDiscount({
+      hasPhysicalBook: true,
+      hasVirtualBook: true,
+      hasBatchPlan: false,
+      subtotal: b.physicalPrice + b.virtualPrice
+    });
+    out.push({
+      key: 'combo',
+      label: `Physical + Virtual Combo (Save ${comboCalc.discountPercent}%)`,
+      price: comboCalc.netAmount,
+      mrpPrice: b.physicalPrice + b.virtualPrice,
+      available: true
+    });
+  }
   return out;
 }
 
@@ -243,6 +305,8 @@ export async function loadAndRenderBookStore(silentBackground = false) {
 
   const countBadge = document.getElementById('books-my-orders-count');
   if (countBadge) countBadge.textContent = String(_bookOrdersCache.length);
+  const wishBadge = document.getElementById('books-wishlist-count');
+  if (wishBadge) wishBadge.textContent = String(readBookWishlistSet().size);
 
   renderBookStoreGrid();
   renderMyBookOrdersList();
@@ -270,10 +334,15 @@ export function renderBookStoreGrid() {
   const grid = document.getElementById('books-catalog-grid');
   if (!grid) return;
 
+  const wishlistSet = readBookWishlistSet();
+  const wishBadge = document.getElementById('books-wishlist-count');
+  if (wishBadge) wishBadge.textContent = String(wishlistSet.size);
+
   const query = String(document.getElementById('books-search-input')?.value || '').toLowerCase().trim();
   const filtered = _bookStoreCatalogCache.filter((b) => {
     if (_activeBookFilter === 'physical' && b.formatType !== 'physical' && b.formatType !== 'both') return false;
     if (_activeBookFilter === 'virtual' && b.formatType !== 'virtual' && b.formatType !== 'both') return false;
+    if (_activeBookFilter === 'wishlist' && !wishlistSet.has(b.bookId)) return false;
     if (query) {
       const hay = `${b.title} ${b.author} ${b.category} ${b.description}`.toLowerCase();
       if (!hay.includes(query)) return false;
@@ -284,9 +353,9 @@ export function renderBookStoreGrid() {
   if (filtered.length === 0) {
     grid.innerHTML = `
       <div style="grid-column: 1 / -1; text-align: center; padding: 36px 16px; border: 1px dashed var(--border); border-radius: 12px; color: var(--text-muted);">
-        <i class="fa-solid fa-book-open" style="font-size: 28px; opacity: 0.45; margin-bottom: 8px; display: block;"></i>
-        <strong>No books match this filter yet.</strong>
-        <div style="font-size: 12px; margin-top: 4px;">Check back soon or switch the format filter above.</div>
+        <i class="fa-solid ${ _activeBookFilter === 'wishlist' ? 'fa-heart' : 'fa-book-open' }" style="font-size: 28px; opacity: 0.45; margin-bottom: 8px; display: block;"></i>
+        <strong>${_activeBookFilter === 'wishlist' ? 'Your Saved Wishlist is empty.' : 'No books match this filter yet.'}</strong>
+        <div style="font-size: 12px; margin-top: 4px;">${_activeBookFilter === 'wishlist' ? 'Tap the heart icon on any book to bookmark it for later.' : 'Check back soon or switch the format filter above.'}</div>
       </div>`;
     return;
   }
@@ -303,9 +372,17 @@ export function renderBookStoreGrid() {
     const buyLabel = unlockedVirtual
       ? (canBuyPhysical ? 'Buy Physical' : 'Physical Out of Stock')
       : (noFormatPurchasable ? 'Currently Unavailable' : 'Buy Book');
+    const isWishlisted = wishlistSet.has(b.bookId);
+    const revCache = _bookReviewsCacheMap[b.bookId];
+    const avgRatingText = revCache && revCache.count > 0 ? `${revCache.avg.toFixed(1)} (${revCache.count})` : 'Reviews';
+    const hasSamplePreview = hasVirtual && b.virtualFileUrl && b.virtualFileUrl !== '-';
+    const safeBid = escapeHtml(b.bookId);
 
     return `
-      <article class="rp-book-card">
+      <article class="rp-book-card" style="position:relative;">
+        <button type="button" onclick="toggleBookWishlist('${safeBid}')" title="${isWishlisted ? 'Remove from Saved Wishlist' : 'Save to Wishlist'}" aria-label="Toggle Wishlist" style="position:absolute; top:10px; right:10px; z-index:4; width:32px; height:32px; border-radius:999px; border:1px solid var(--border); background:var(--surface); color:${isWishlisted ? '#e11d48' : 'var(--text-muted)'}; display:inline-flex; align-items:center; justify-content:center; cursor:pointer; box-shadow:0 2px 8px rgba(15,23,42,0.12);">
+          <i class="${isWishlisted ? 'fa-solid' : 'fa-regular'} fa-heart"></i>
+        </button>
         <div class="rp-book-cover">
           ${safeCover
             ? `<img src="${escapeHtml(safeCover)}" alt="${escapeHtml(b.title)}" loading="lazy" referrerpolicy="no-referrer" onerror="this.style.display='none'; this.nextElementSibling.style.display='flex';">
@@ -315,16 +392,18 @@ export function renderBookStoreGrid() {
         </div>
         <div style="display:flex; justify-content:space-between; align-items:center; gap:6px; flex-wrap:wrap;">
           <span style="font-size: 10.5px; font-weight: 800; color: var(--primary);">${escapeHtml(b.category)}</span>
-          <span style="font-size: 10px; font-weight: 700; color: var(--text-muted);">${escapeHtml(getBookFormatLabel(b.formatType))}</span>
+          <button type="button" onclick="openBookReviewsModal('${safeBid}')" style="background:rgba(245,158,11,0.12); color:#b45309; border:1px solid rgba(245,158,11,0.35); border-radius:6px; padding:1px 7px; font-size:10px; font-weight:800; cursor:pointer; display:inline-flex; align-items:center; gap:4px;" title="Read or write book reviews">
+            <i class="fa-solid fa-star" style="color:#f59e0b;"></i> ${escapeHtml(avgRatingText)}
+          </button>
         </div>
         <h3 style="margin: 0; font-size: 14.5px; font-weight: 800; color: var(--secondary); line-height: 1.3;">${escapeHtml(b.title)}</h3>
-        <div style="font-size: 11.5px; color: var(--text-muted); font-weight: 600;">By ${escapeHtml(b.author)}</div>
+        <div style="font-size: 11.5px; color: var(--text-muted); font-weight: 600;">By ${escapeHtml(b.author)} · ${escapeHtml(getBookFormatLabel(b.formatType))}</div>
         ${b.description ? `<p style="margin: 0; font-size: 12px; color: var(--text-muted); line-height: 1.45; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;">${escapeHtml(b.description)}</p>` : ''}
         <div class="rp-book-price-box" style="margin-top: auto;">
           ${hasPhysical ? `
             <div class="rp-book-price-row">
               <span style="color: var(--text-muted); font-weight: 700;"><i class="fa-solid fa-box"></i> Physical Copy</span>
-              <strong style="color: var(--secondary);">₹${b.physicalPrice.toLocaleString('en-IN')}${b.stockQty <= 0 ? ' <span style="color:#dc2626; font-size:10px;">(Out of stock)</span>' : ''}</strong>
+              <strong style="color: var(--secondary);">₹${b.physicalPrice.toLocaleString('en-IN')}${b.stockQty <= 0 ? ' <span style="color:#dc2626; font-size:10px;">(Out of stock)</span>' : (b.stockQty < 10 ? ` <span style="color:#d97706; font-size:10px;">(Only ${b.stockQty} left!)</span>` : '')}</strong>
             </div>` : ''}
           ${hasVirtual ? `
             <div class="rp-book-price-row">
@@ -333,16 +412,24 @@ export function renderBookStoreGrid() {
             </div>
             <div style="font-size:10.5px; color:var(--text-muted); font-weight:700; display:flex; justify-content:space-between; align-items:center; gap:6px; padding-top:2px;">
               <span><i class="fa-solid fa-clock" style="color:#0d9488;"></i> ${escapeHtml(formatBookVirtualValidityLabel(b))}</span>
-              <span>${b.virtualDownloadable ? 'PDF Download Allowed' : 'Website Reader'}</span>
+              <span>${b.virtualDownloadable ? 'Watermarked PDF DL' : 'Website Reader'}</span>
             </div>` : ''}
         </div>
         <div style="display:flex; gap:6px; flex-wrap:wrap; margin-top: 2px;">
+          ${hasSamplePreview && !unlockedVirtual ? `
+            <button type="button" class="btn btn-outline btn-sm" style="flex:1 1 100%; font-size:11.5px; border-color:rgba(13,148,136,0.45); color:#0f766e;" onclick="openBookFreeSamplePreview('${safeBid}')">
+              <i class="fa-solid fa-eye"></i> Free 3-Page Sample Preview
+            </button>` : ''}
           ${unlockedVirtual ? `
-            <button type="button" class="btn btn-success btn-sm" style="flex:1;" onclick="openPurchasedVirtualBook('${escapeHtml(b.bookId)}')">
+            <button type="button" class="btn btn-success btn-sm" style="flex:1;" onclick="openPurchasedVirtualBook('${safeBid}')">
               <i class="fa-solid fa-book-open-reader"></i> Read eBook
             </button>` : ''}
+          ${unlockedVirtual && b.virtualDownloadable ? `
+            <button type="button" class="btn btn-outline btn-sm" style="font-size:11.5px; color:#047857; border-color:rgba(5,150,105,0.4);" onclick="downloadWatermarkedVirtualBook('${safeBid}')" title="Download Personalized Watermarked PDF">
+              <i class="fa-solid fa-file-arrow-down"></i> PDF
+            </button>` : ''}
           ${(!unlockedVirtual || hasPhysical) ? `
-            <button type="button" class="btn btn-primary btn-sm" style="flex:1;" ${buyDisabled ? 'disabled' : ''} onclick="openBookCheckoutModal('${escapeHtml(b.bookId)}')">
+            <button type="button" class="btn btn-primary btn-sm" style="flex:1;" ${buyDisabled ? 'disabled' : ''} onclick="openBookCheckoutModal('${safeBid}')">
               <i class="fa-solid fa-cart-shopping"></i> ${escapeHtml(buyLabel)}
             </button>` : ''}
         </div>
@@ -377,6 +464,12 @@ export function renderMyBookOrdersList() {
       ? (bookMeta?.virtualDownloadable ? 'Website Reader + Download Allowed' : 'Website View-Only (No Download)')
       : '';
 
+    const oid = String(o.orderId || o.OrderID || '').trim();
+    const courierName = String(o.courierName || o.CourierName || '').trim();
+    const trackingNo = String(o.trackingNumber || o.TrackingNumber || '').trim();
+    const refundSt = String(o.refundStatus || o.RefundStatus || '').trim();
+    const canRequestRefund = !refundSt && sLow !== 'rejected' && sLow !== 'refunded';
+
     return `
       <div style="padding: 12px 14px; border-radius: 12px; border: 1px solid var(--border); background: var(--background); display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px;">
         <div style="min-width: 0; flex: 1 1 240px;">
@@ -384,22 +477,36 @@ export function renderMyBookOrdersList() {
             <strong style="font-size: 14px; color: var(--secondary);">${escapeHtml(o.bookTitle || o.BookTitle || 'Book Order')}</strong>
             <span style="font-size: 10.5px; font-weight: 800; padding: 2px 8px; border-radius: 6px; background: ${statusColor}1a; color: ${statusColor};">${escapeHtml(status)}</span>
             ${couponCode && couponCode !== '-' ? `<span style="font-size: 10px; font-weight: 800; padding: 2px 7px; border-radius: 6px; background: rgba(13,148,136,0.12); color: #0f766e;"><i class="fa-solid fa-ticket"></i> ${escapeHtml(couponCode)}${discountAmt > 0 ? ` (-₹${discountAmt})` : ''}</span>` : ''}
+            ${refundSt ? `<span style="font-size: 10px; font-weight: 800; padding: 2px 7px; border-radius: 6px; background: rgba(217,119,6,0.14); color: #b45309;"><i class="fa-solid fa-rotate-left"></i> Refund: ${escapeHtml(refundSt)}</span>` : ''}
             ${fmt === 'virtual' && validityState.reason ? `<span style="font-size: 10px; font-weight: 800; padding: 2px 7px; border-radius: 6px; background: ${validityState.isValid ? 'rgba(37,99,235,0.12)' : 'rgba(220,38,38,0.12)'}; color: ${validityState.isValid ? '#1d4ed8' : '#dc2626'};"><i class="fa-solid ${validityState.isValid ? 'fa-clock' : 'fa-calendar-xmark'}"></i> ${escapeHtml(validityState.reason)}</span>` : ''}
           </div>
           <div style="font-size: 11.5px; color: var(--text-muted); margin-top: 4px; display:flex; gap:10px; flex-wrap:wrap; font-variant-numeric: tabular-nums;">
-            <span>Order: <strong>${escapeHtml(o.orderId || o.OrderID || '')}</strong></span>
-            <span>Format: <strong>${fmt === 'physical' ? 'Physical Copy' : 'Virtual eBook'}</strong></span>
+            <span>Order: <strong>${escapeHtml(oid)}</strong></span>
+            <span>Format: <strong>${fmt === 'physical' ? 'Physical Copy' : (fmt === 'combo' ? 'Physical + Virtual Combo' : 'Virtual eBook')}</strong></span>
             <span>Paid: <strong>₹${amount.toLocaleString('en-IN')}</strong></span>
             <span>Ref: <strong>${escapeHtml(o.paymentRef || o.PaymentRef || '-')}</strong></span>
             ${dlModeLabel ? `<span>Mode: <strong>${escapeHtml(dlModeLabel)}</strong></span>` : ''}
           </div>
+          ${courierName || trackingNo ? `<div style="font-size: 11.5px; color: #1d4ed8; margin-top: 4px; font-weight: 700;"><i class="fa-solid fa-truck-fast"></i> Courier: ${escapeHtml(courierName || 'Partner')} · Tracking ID: <code style="background:var(--surface); padding:1px 6px; border-radius:4px; border:1px solid var(--border);">${escapeHtml(trackingNo || '-')}</code></div>` : ''}
           ${o.shippingAddress || o.ShippingAddress ? `<div style="font-size: 11px; color: var(--text-muted); margin-top: 3px;"><i class="fa-solid fa-location-dot"></i> ${escapeHtml(o.shippingAddress || o.ShippingAddress)}</div>` : ''}
           ${o.adminNote || o.AdminNote ? `<div style="font-size: 11px; color: var(--primary); margin-top: 3px; font-weight: 700;"><i class="fa-solid fa-circle-info"></i> ${escapeHtml(o.adminNote || o.AdminNote)}</div>` : ''}
         </div>
-        <div>
+        <div style="display:flex; gap:6px; flex-wrap:wrap; align-items:center;">
           ${canReadVirtual ? `
             <button type="button" class="btn btn-success btn-sm" onclick="openPurchasedVirtualBook('${escapeHtml(o.bookId || o.BookID || '')}', '${escapeHtml(o.virtualFileUrl || '')}')">
-              <i class="fa-solid fa-book-open-reader"></i> Open in Website Reader
+              <i class="fa-solid fa-book-open-reader"></i> Read eBook
+            </button>` : ''}
+          ${canReadVirtual && bookMeta?.virtualDownloadable ? `
+            <button type="button" class="btn btn-outline btn-sm" onclick="downloadWatermarkedVirtualBook('${escapeHtml(o.bookId || o.BookID || '')}')" title="Download digitally watermarked PDF">
+              <i class="fa-solid fa-file-shield"></i> Watermarked PDF
+            </button>` : ''}
+          ${isApprovedStatus ? `
+            <button type="button" class="btn btn-secondary btn-sm" onclick="downloadBookOrderGstInvoicePdf('${escapeHtml(oid)}')" title="Download Official GST Tax Invoice PDF">
+              <i class="fa-solid fa-file-invoice"></i> GST Invoice
+            </button>` : ''}
+          ${canRequestRefund ? `
+            <button type="button" class="btn btn-outline btn-sm" style="color:#b45309; border-color:rgba(217,119,6,0.4);" onclick="requestStudentBookRefund('${escapeHtml(oid)}')" title="Request Cancellation or Refund">
+              <i class="fa-solid fa-rotate-left"></i> Refund / Cancel
             </button>` : ''}
           ${isExpiredVirtual ? `
             <button type="button" class="btn btn-secondary btn-sm" disabled title="${escapeHtml(validityState.reason || 'Validity Expired')}" style="opacity:0.7; cursor:not-allowed; color:#dc2626;">
@@ -409,6 +516,259 @@ export function renderMyBookOrdersList() {
       </div>`;
   }).join('');
 }
+
+export function openBookFreeSamplePreview(bookId) {
+  const cleanId = String(bookId || '').trim();
+  const book = _bookStoreCatalogCache.find((b) => b.bookId === cleanId);
+  if (!book || !book.virtualFileUrl) {
+    showToast('Sample preview PDF is not available for this book.', 'warning');
+    return;
+  }
+  if (typeof window.openPdfModal === 'function') {
+    window.openPdfModal(book.virtualFileUrl, `${book.title} (Free 3-Page Sample)`, 'public', 'BOOK_SAMPLE', {
+      materialId: book.bookId,
+      downloadable: false,
+      strictBookDownloadPolicy: true,
+      maxPreviewPages: 3,
+      previewBookId: book.bookId
+    });
+  }
+}
+window.openBookFreeSamplePreview = openBookFreeSamplePreview;
+
+export async function downloadWatermarkedVirtualBook(bookId) {
+  const cleanId = String(bookId || '').trim();
+  const book = _bookStoreCatalogCache.find((b) => b.bookId === cleanId);
+  const validOrder = getApprovedVirtualOrderForBook(cleanId);
+  const roleLow = String(portalState.currentUser?.role || '').toLowerCase();
+  if (!validOrder && roleLow !== 'admin' && roleLow !== 'superadmin') {
+    return showToast('Purchase & verify this Virtual eBook to download.', 'error');
+  }
+  const rawUrl = String(validOrder?.virtualFileUrl || book?.virtualFileUrl || '').trim();
+  if (!rawUrl || rawUrl === '-') return showToast('eBook PDF link missing.', 'error');
+  showLoader(true, false, 'Stamping your digital watermark onto eBook PDF…');
+  try {
+    const norm = normalizeUniversalSourceUrl(rawUrl, 'pdf');
+    const fetchUrl = buildProtectedMediaProxyUrl(norm.normalizedUrl || rawUrl, 'pdf');
+    const resp = await fetch(fetchUrl, { credentials: 'same-origin' });
+    if (!resp.ok) throw new Error('Could not fetch eBook PDF stream.');
+    const rawBytes = new Uint8Array(await resp.arrayBuffer());
+    await ensurePdfLib();
+    const pdfLib = window.PDFLib;
+    let outBytes = rawBytes;
+    if (pdfLib && pdfLib.PDFDocument) {
+      const pdfDoc = await pdfLib.PDFDocument.load(rawBytes, { ignoreEncryption: true });
+      const font = await pdfDoc.embedFont(pdfLib.StandardFonts.HelveticaBold);
+      const u = portalState.currentUser || {};
+      const stampText = `RP SKILL LICENSED TO: ${u.name || 'Student'} | ${u.email || u.userId || ''} | ${u.mobile || u.phone || ''}`;
+      const pages = pdfDoc.getPages();
+      pages.forEach((p) => {
+        const { width, height } = p.getSize();
+        p.drawText(stampText.slice(0, 95), {
+          x: 24,
+          y: 14,
+          size: 8.5,
+          font,
+          color: pdfLib.rgb(0.82, 0.14, 0.14),
+          opacity: 0.72
+        });
+        p.drawText(stampText.slice(0, 70), {
+          x: Math.max(24, width * 0.12),
+          y: height * 0.48,
+          size: 16,
+          font,
+          color: pdfLib.rgb(0.45, 0.5, 0.6),
+          opacity: 0.16,
+          rotate: pdfLib.degrees(32)
+        });
+      });
+      outBytes = await pdfDoc.save();
+    }
+    const blob = new Blob([outBytes], { type: 'application/pdf' });
+    const dlUrl = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = dlUrl;
+    a.download = `${String(book?.title || 'RP_Virtual_eBook').replace(/[^a-zA-Z0-9_-]/g, '_')}_Watermarked.pdf`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(dlUrl), 3000);
+    showToast('✅ Downloaded watermarked Virtual eBook PDF!', 'success');
+  } catch (err) {
+    console.warn('Watermarked PDF download error:', err);
+    showToast('Could not generate watermarked download. Try opening in the Website Reader.', 'error');
+  } finally {
+    showLoader(false, true);
+  }
+}
+window.downloadWatermarkedVirtualBook = downloadWatermarkedVirtualBook;
+
+export function downloadBookOrderGstInvoicePdf(orderId) {
+  const cleanId = String(orderId || '').trim();
+  const order = _bookOrdersCache.find((o) => String(o.orderId || o.OrderID || '').trim() === cleanId)
+    || _adminBookOrdersList.find((o) => String(o.orderId || o.OrderID || '').trim() === cleanId);
+  if (!order) return showToast('Order record not found for invoice.', 'error');
+  const fmt = String(order.formatType || order.formatChosen || order.FormatType || 'virtual').toLowerCase();
+  const grossAmt = Number(order.amount ?? order.amountPaid ?? order.Amount ?? order.AmountPaid ?? 0) || 0;
+  const gst = computeGstInvoiceBreakdown(grossAmt, fmt === 'physical' ? 'physical_book' : 'virtual_ebook');
+  const pdf = new jsPDF({ unit: 'mm', format: 'a4' });
+  pdf.setFillColor(15, 23, 42);
+  pdf.rect(0, 0, 210, 32, 'F');
+  pdf.setTextColor(255, 255, 255);
+  pdf.setFont('helvetica', 'bold');
+  pdf.setFontSize(16);
+  pdf.text('RP SKILL & RANJAN PATHSHALA', 14, 14);
+  pdf.setFontSize(10);
+  pdf.setFont('helvetica', 'normal');
+  pdf.text('OFFICIAL TAX INVOICE (GST COMPLIANT)', 14, 21);
+  pdf.text(`Invoice No: INV-${cleanId}`, 145, 14);
+  pdf.text(`Date: ${formatLocalDate(order.createdAt || order.CreatedAt || new Date())}`, 145, 21);
+
+  pdf.setTextColor(15, 23, 42);
+  pdf.setFontSize(11);
+  pdf.setFont('helvetica', 'bold');
+  pdf.text('Billed To:', 14, 44);
+  pdf.setFont('helvetica', 'normal');
+  pdf.setFontSize(10);
+  pdf.text(`Student: ${order.userName || order.UserName || portalState.currentUser?.name || 'Student'}`, 14, 51);
+  pdf.text(`Email: ${order.userEmail || order.UserEmail || portalState.currentUser?.email || '-'}`, 14, 57);
+  pdf.text(`Order Ref / UTR: ${order.paymentRef || order.PaymentRef || '-'}`, 14, 63);
+  if (order.shippingAddress || order.ShippingAddress) {
+    pdf.text(`Address: ${String(order.shippingAddress || order.ShippingAddress).slice(0, 85)}`, 14, 69);
+  }
+
+  let y = 82;
+  pdf.setFillColor(241, 245, 249);
+  pdf.rect(14, y, 182, 9, 'F');
+  pdf.setFont('helvetica', 'bold');
+  pdf.text('Item Description', 17, y + 6);
+  pdf.text('HSN/SAC', 110, y + 6);
+  pdf.text('GST Rate', 138, y + 6);
+  pdf.text('Amount (INR)', 166, y + 6);
+  y += 14;
+  pdf.setFont('helvetica', 'normal');
+  pdf.text(`${String(order.bookTitle || order.BookTitle || 'Book').slice(0, 48)} (${fmt.toUpperCase()})`, 17, y);
+  pdf.text(gst.hsnOrSac, 110, y);
+  pdf.text(`${gst.gstRatePercent}%`, 138, y);
+  pdf.text(`Rs. ${gst.taxableAmount.toFixed(2)}`, 166, y);
+
+  y += 14;
+  pdf.line(14, y, 196, y);
+  y += 8;
+  pdf.text(`Taxable Value: Rs. ${gst.taxableAmount.toFixed(2)}`, 130, y);
+  y += 6;
+  pdf.text(`CGST (${(gst.gstRatePercent / 2).toFixed(0)}%): Rs. ${gst.cgstAmount.toFixed(2)}`, 130, y);
+  y += 6;
+  pdf.text(`SGST (${(gst.gstRatePercent / 2).toFixed(0)}%): Rs. ${gst.sgstAmount.toFixed(2)}`, 130, y);
+  y += 8;
+  pdf.setFont('helvetica', 'bold');
+  pdf.setFontSize(12);
+  pdf.text(`GRAND TOTAL: Rs. ${gst.grossTotal.toFixed(2)}`, 130, y);
+  y += 16;
+  pdf.setFontSize(9);
+  pdf.setFont('helvetica', 'normal');
+  pdf.setTextColor(100, 116, 139);
+  pdf.text('Note: Printed books are GST-exempt (0% under HSN 4901). This is a computer-generated invoice.', 14, y);
+  pdf.save(`RP_GST_Invoice_${cleanId}.pdf`);
+  showToast('📄 Official GST Tax Invoice PDF downloaded!', 'success');
+}
+window.downloadBookOrderGstInvoicePdf = downloadBookOrderGstInvoicePdf;
+
+export async function requestStudentBookRefund(orderId) {
+  const cleanId = String(orderId || '').trim();
+  if (!cleanId) return;
+  const reason = window.prompt('Please enter your reason for cancellation / refund request:', 'Ordered by mistake / Need format change');
+  if (reason === null) return;
+  showLoader(true, false, 'Submitting refund request...');
+  try {
+    const res = await apiCall('requestBookRefund', { orderId: cleanId, reason: String(reason || '').trim() });
+    showLoader(false, true);
+    if (res && res.success) {
+      _bookOrdersCache = _bookOrdersCache.map((o) =>
+        String(o.orderId || o.OrderID) === cleanId ? { ...o, refundStatus: 'Requested', RefundStatus: 'Requested', refundReason: reason } : o
+      );
+      renderMyBookOrdersList();
+      showToast(res.message || 'Refund request submitted for admin review!', 'success');
+    } else {
+      showToast(res?.message || 'Could not submit refund request.', 'error');
+    }
+  } finally {
+    showLoader(false, true);
+  }
+}
+window.requestStudentBookRefund = requestStudentBookRefund;
+
+export async function openBookReviewsModal(bookId) {
+  const cleanId = String(bookId || '').trim();
+  const book = _bookStoreCatalogCache.find((b) => b.bookId === cleanId);
+  const modal = document.getElementById('book-reviews-modal');
+  const titleEl = document.getElementById('book-reviews-modal-title');
+  const idEl = document.getElementById('book-review-target-id');
+  const listEl = document.getElementById('book-reviews-list');
+  const sumEl = document.getElementById('book-reviews-summary-bar');
+  if (!modal || !book) return;
+  if (idEl) idEl.value = cleanId;
+  if (titleEl) titleEl.innerHTML = `<i class="fa-solid fa-star" style="color:#f59e0b;"></i> Reviews: ${escapeHtml(book.title)}`;
+  if (listEl) listEl.innerHTML = `<div style="text-align:center; padding:16px; color:var(--text-muted);"><i class="fa-solid fa-spinner fa-spin"></i> Loading verified reviews...</div>`;
+  modal.style.display = 'flex';
+  try {
+    const res = await apiCall('getBookReviews', { bookId: cleanId }, true);
+    const reviews = (res && res.success && Array.isArray(res.reviews)) ? res.reviews : [];
+    const avg = Number(res?.avgRating || 0);
+    _bookReviewsCacheMap[cleanId] = { avg, count: reviews.length, reviews };
+    if (sumEl) {
+      sumEl.innerHTML = `
+        <div><strong style="font-size:15px; color:var(--secondary);">${avg > 0 ? avg.toFixed(1) : 'New'} ★</strong> <span style="font-size:12px; color:var(--text-muted);">(${reviews.length} reader review${reviews.length === 1 ? '' : 's'})</span></div>
+        <span style="font-size:11px; color:#059669; font-weight:700;"><i class="fa-solid fa-circle-check"></i> Verified buyers get a badge automatically</span>`;
+    }
+    if (listEl) {
+      listEl.innerHTML = reviews.length === 0
+        ? `<div style="text-align:center; padding:18px; color:var(--text-muted); font-size:12.5px;">No reviews yet. Be the first reader to rate this book!</div>`
+        : reviews.map((rv) => `
+          <div style="padding:10px 12px; border-radius:9px; border:1px solid var(--border); background:var(--surface);">
+            <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
+              <strong style="font-size:12.5px; color:var(--secondary);">${escapeHtml(rv.userName || 'Student')} ${rv.verifiedBuyer ? '<span style="font-size:10px; color:#059669; background:rgba(16,185,129,0.12); padding:1px 6px; border-radius:4px; margin-left:4px;"><i class="fa-solid fa-badge-check"></i> Verified Buyer</span>' : ''}</strong>
+              <span style="color:#f59e0b; font-size:12px; font-weight:800;">${'★'.repeat(Math.max(1, Math.min(5, Number(rv.rating || 5))))}</span>
+            </div>
+            ${rv.reviewText ? `<p style="margin:5px 0 0 0; font-size:12px; color:var(--text-muted); line-height:1.45;">${escapeHtml(rv.reviewText)}</p>` : ''}
+          </div>`).join('');
+    }
+    renderBookStoreGrid();
+  } catch (_e) {
+    if (listEl) listEl.innerHTML = `<div style="text-align:center; padding:14px; color:var(--text-muted);">Could not load reviews right now.</div>`;
+  }
+}
+window.openBookReviewsModal = openBookReviewsModal;
+
+export function closeBookReviewsModal() {
+  const modal = document.getElementById('book-reviews-modal');
+  if (modal) modal.style.display = 'none';
+}
+window.closeBookReviewsModal = closeBookReviewsModal;
+
+export async function submitBookReview() {
+  const bookId = String(document.getElementById('book-review-target-id')?.value || '').trim();
+  const rating = parseInt(String(document.getElementById('book-review-rating-input')?.value || '5'), 10) || 5;
+  const reviewText = String(document.getElementById('book-review-text-input')?.value || '').trim();
+  if (!bookId) return;
+  if (!portalState.currentUser?.userId) return showToast('Please log in to post a review.', 'warning');
+  const btn = document.getElementById('book-review-submit-btn');
+  if (btn) btn.disabled = true;
+  try {
+    const res = await apiCall('saveBookReview', { bookId, rating, reviewText });
+    if (res && res.success) {
+      const txtEl = document.getElementById('book-review-text-input');
+      if (txtEl) txtEl.value = '';
+      showToast('⭐ Thank you! Your book review has been published.', 'success');
+      openBookReviewsModal(bookId);
+    } else {
+      showToast(res?.message || 'Could not submit review.', 'error');
+    }
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+}
+window.submitBookReview = submitBookReview;
 
 export function openPurchasedVirtualBook(bookId, directUrl = '') {
   const cleanBookId = String(bookId || '').trim();
@@ -445,8 +805,25 @@ export function openPurchasedVirtualBook(bookId, directUrl = '') {
 
 function getSelectedCheckoutBasePrice(book) {
   if (!book) return 0;
+  if (_selectedCheckoutFormat === 'combo') {
+    const includeBatch = Boolean(document.getElementById('book-checkout-include-batch')?.checked);
+    const combo = computeComboBundleDiscount({
+      hasPhysicalBook: true,
+      hasVirtualBook: true,
+      hasBatchPlan: includeBatch,
+      subtotal: Number(book.physicalPrice || 0) + Number(book.virtualPrice || 0)
+    });
+    return combo.netAmount;
+  }
   return _selectedCheckoutFormat === 'physical' ? Number(book.physicalPrice || 0) : Number(book.virtualPrice || 0);
 }
+
+export function onBookCheckoutComboToggle() {
+  const bookId = String(document.getElementById('book-checkout-id')?.value || '').trim();
+  const book = _bookStoreCatalogCache.find((b) => b.bookId === bookId) || null;
+  updateBookCheckoutTotalDisplay(book);
+}
+window.onBookCheckoutComboToggle = onBookCheckoutComboToggle;
 
 function renderBookCheckoutEligibleCoupons(book) {
   const wrap = document.getElementById('book-checkout-eligible-coupons');
@@ -814,8 +1191,11 @@ export function onBookCheckoutFormatChange(fmtKey, bookId) {
 
   const shipBox = document.getElementById('book-checkout-shipping-fields');
   const virtBox = document.getElementById('book-checkout-virtual-info');
-  if (shipBox) shipBox.style.display = _selectedCheckoutFormat === 'physical' ? 'flex' : 'none';
-  if (virtBox) virtBox.style.display = _selectedCheckoutFormat === 'virtual' ? 'block' : 'none';
+  const batchBundleWrap = document.getElementById('book-checkout-batch-bundle-wrap');
+  const isCombo = _selectedCheckoutFormat === 'combo';
+  if (shipBox) shipBox.style.display = (_selectedCheckoutFormat === 'physical' || isCombo) ? 'flex' : 'none';
+  if (virtBox) virtBox.style.display = (_selectedCheckoutFormat === 'virtual' || isCombo) ? 'block' : 'none';
+  if (batchBundleWrap) batchBundleWrap.style.display = isCombo ? 'flex' : 'none';
 
   updateBookCheckoutTotalDisplay(book || null);
 }
@@ -830,11 +1210,13 @@ export async function submitBookStoreOrder() {
   const book = _bookStoreCatalogCache.find((b) => b.bookId === bookId);
   if (!book) return showToast('Book not found.', 'error');
 
-  const formatType = _selectedCheckoutFormat === 'physical' ? 'physical' : 'virtual';
-  if (formatType === 'physical' && book.stockQty <= 0) {
+  const formatType = _selectedCheckoutFormat === 'combo'
+    ? 'combo'
+    : (_selectedCheckoutFormat === 'physical' ? 'physical' : 'virtual');
+  if ((formatType === 'physical' || formatType === 'combo') && book.stockQty <= 0) {
     return showToast('Physical copy of this book is currently out of stock.', 'error');
   }
-  if (formatType === 'virtual' && book.virtualAvailable === false) {
+  if ((formatType === 'virtual' || formatType === 'combo') && book.virtualAvailable === false) {
     return showToast('Virtual eBook format is currently unavailable for this book.', 'error');
   }
 
@@ -862,7 +1244,7 @@ export async function submitBookStoreOrder() {
   let shippingCity = '';
   let shippingPincode = '';
 
-  if (formatType === 'physical') {
+  if (formatType === 'physical' || formatType === 'combo') {
     shippingName = String(document.getElementById('book-ship-name')?.value || '').trim();
     shippingPhone = String(document.getElementById('book-ship-phone')?.value || '').trim();
     const addr = String(document.getElementById('book-ship-address')?.value || '').trim();
@@ -1022,21 +1404,36 @@ export function filterAdminBooksCatalog() {
     return;
   }
 
-  booksTbody.innerHTML = filtered.map((b) => `
+  const lowStockMount = document.getElementById('admin-books-low-stock-alert');
+  if (lowStockMount) {
+    const lowList = findLowStockBooks(_adminBooksList, 10);
+    if (lowList.length > 0) {
+      lowStockMount.style.display = 'flex';
+      lowStockMount.innerHTML = `<i class="fa-solid fa-triangle-exclamation" style="color:#dc2626;"></i> <span><strong>Low Inventory Alert:</strong> ${lowList.length} physical book(s) below 10 units — ${lowList.map((b) => `${escapeHtml(b.title)} (${b.stockQty} left)`).join(', ')}</span>`;
+    } else {
+      lowStockMount.style.display = 'none';
+      lowStockMount.innerHTML = '';
+    }
+  }
+
+  booksTbody.innerHTML = filtered.map((b) => {
+    const isLowStock = b.formatType !== 'virtual' && b.stockQty < 10;
+    return `
     <tr>
       <td>
         <strong style="color: var(--secondary);">${escapeHtml(b.title)}</strong>
         <div style="font-size:11px; color:var(--text-muted);">${escapeHtml(b.author)} · ${escapeHtml(b.category)}</div>
       </td>
       <td>${escapeHtml(getBookFormatLabel(b.formatType))}</td>
-      <td class="mono-num">${b.formatType !== 'virtual' ? `₹${b.physicalPrice} <span style="font-size:10px;color:${b.stockQty > 0 ? 'var(--text-muted)' : '#dc2626'};">(${b.stockQty})</span>` : '—'}</td>
+      <td class="mono-num">${b.formatType !== 'virtual' ? `₹${b.physicalPrice} <span style="font-size:10px; font-weight:800; color:${isLowStock ? '#dc2626' : 'var(--text-muted)'};">(${b.stockQty}${isLowStock ? ' · LOW!' : ''})</span>` : '—'}</td>
       <td class="mono-num">${b.formatType !== 'physical' ? `₹${b.virtualPrice} ${b.virtualAvailable ? '<span style="font-size:10px;color:#059669;font-weight:700;">(Open)</span>' : '<span style="font-size:10px;color:#dc2626;font-weight:700;">(Unavailable)</span>'} <div style="font-size:10px;color:${b.virtualDownloadable ? '#0284c7' : '#64748b'};font-weight:700;">${b.virtualDownloadable ? 'Download Allowed' : 'Website View-Only'} · ${escapeHtml(formatBookVirtualValidityLabel(b))}</div>` : '—'}</td>
       <td>${b.isActive ? '<span style="color:#059669; font-weight:800;">Active</span>' : '<span style="color:#dc2626; font-weight:800;">Hidden</span>'}</td>
       <td style="white-space: nowrap;">
         <button type="button" class="btn btn-outline btn-sm" onclick="editAdminBook('${escapeHtml(b.bookId)}')"><i class="fa-solid fa-pen"></i> Edit</button>
         <button type="button" class="btn btn-danger btn-sm" onclick="deleteAdminBook('${escapeHtml(b.bookId)}')"><i class="fa-solid fa-trash"></i></button>
       </td>
-    </tr>`).join('');
+    </tr>`;
+  }).join('');
 }
 window.filterAdminBooksCatalog = filterAdminBooksCatalog;
 
@@ -1071,6 +1468,11 @@ export function filterAdminBookOrders() {
     const shipName = o.shippingName || o.userName || o.UserName || '';
     const shipPhone = o.shippingPhone || o.userMobile || o.UserMobile || '';
     const shipPin = o.shippingPincode || o.pincode || o.Pincode || '';
+    const courierName = String(o.courierName || o.CourierName || '').trim();
+    const trackingNo = String(o.trackingNumber || o.TrackingNumber || '').trim();
+    const refundSt = String(o.refundStatus || o.RefundStatus || '').trim();
+    const refundReason = String(o.refundReason || o.RefundReason || '').trim();
+    const isPhys = fmt === 'physical' || fmt === 'combo';
     return `
       <tr>
         <td class="mono-num" style="font-size:11.5px; font-weight:700;">${escapeHtml(oid)}</td>
@@ -1080,21 +1482,82 @@ export function filterAdminBookOrders() {
         </td>
         <td>
           <strong>${escapeHtml(o.bookTitle || o.BookTitle || '')}</strong>
-          <div style="font-size:11px; color:var(--text-muted);">${fmt === 'physical' ? 'Physical Copy' : 'Virtual eBook'} · ₹${amt}${couponCode && couponCode !== '-' ? ` · ${escapeHtml(couponCode)}` : ''}</div>
+          <div style="font-size:11px; color:var(--text-muted);">${fmt === 'physical' ? 'Physical Copy' : (fmt === 'combo' ? 'Physical + Virtual Combo' : 'Virtual eBook')} · ₹${amt}${couponCode && couponCode !== '-' ? ` · ${escapeHtml(couponCode)}` : ''}</div>
         </td>
         <td class="mono-num" style="font-size:11.5px;">${escapeHtml(o.paymentRef || o.PaymentRef || '-')}</td>
-        <td style="font-size:11px; max-width:210px;">${fmt === 'physical' ? escapeHtml(`${shipName}${shipPhone ? ` (${shipPhone})` : ''} - ${o.shippingAddress || ''} ${shipPin}`) : '<span style="color:#0d9488; font-weight:700;">Digital Unlock</span>'}</td>
-        <td><strong style="color:${stColor};">${escapeHtml(st)}</strong></td>
-        <td style="white-space: nowrap; display:flex; gap:4px; flex-wrap:wrap;">
-          <button type="button" class="btn btn-success btn-sm" onclick="updateAdminBookOrderStatus('${escapeHtml(oid)}', 'Approved')">Approve</button>
-          ${fmt === 'physical' ? `<button type="button" class="btn btn-primary btn-sm" onclick="updateAdminBookOrderStatus('${escapeHtml(oid)}', 'Shipped')">Shipped</button>
-          <button type="button" class="btn btn-outline btn-sm" onclick="updateAdminBookOrderStatus('${escapeHtml(oid)}', 'Delivered')">Delivered</button>` : ''}
-          <button type="button" class="btn btn-danger btn-sm" onclick="updateAdminBookOrderStatus('${escapeHtml(oid)}', 'Rejected')">Reject</button>
+        <td style="font-size:11px; max-width:240px;">
+          ${isPhys ? `
+            <div>${escapeHtml(`${shipName}${shipPhone ? ` (${shipPhone})` : ''} - ${o.shippingAddress || ''} ${shipPin}`)}</div>
+            <div style="display:flex; gap:4px; margin-top:5px; flex-wrap:wrap;">
+              <input type="text" id="courier-name-${escapeHtml(oid)}" value="${escapeHtml(courierName)}" placeholder="Courier (India Post/DTDC)" class="form-control" style="padding:2px 6px; font-size:10.5px; height:26px; width:108px;">
+              <input type="text" id="tracking-no-${escapeHtml(oid)}" value="${escapeHtml(trackingNo)}" placeholder="Tracking ID" class="form-control" style="padding:2px 6px; font-size:10.5px; height:26px; width:100px;">
+              <button type="button" class="btn btn-secondary btn-sm" style="padding:2px 7px; font-size:10px; min-height:26px;" onclick="saveAdminBookOrderTracking('${escapeHtml(oid)}')">Save Track</button>
+            </div>` : '<span style="color:#0d9488; font-weight:700;">Digital Unlock</span>'}
+        </td>
+        <td>
+          <strong style="color:${stColor};">${escapeHtml(st)}</strong>
+          ${refundSt ? `<div style="font-size:10.5px; color:#b45309; font-weight:800; margin-top:3px;">Refund: ${escapeHtml(refundSt)}${refundReason ? ` (${escapeHtml(refundReason.slice(0, 36))})` : ''}</div>` : ''}
+        </td>
+        <td style="white-space: nowrap;">
+          <div style="display:flex; gap:4px; flex-wrap:wrap;">
+            <button type="button" class="btn btn-success btn-sm" onclick="updateAdminBookOrderStatus('${escapeHtml(oid)}', 'Approved')">Approve</button>
+            ${isPhys ? `<button type="button" class="btn btn-primary btn-sm" onclick="updateAdminBookOrderStatus('${escapeHtml(oid)}', 'Shipped')">Shipped</button>
+            <button type="button" class="btn btn-outline btn-sm" onclick="updateAdminBookOrderStatus('${escapeHtml(oid)}', 'Delivered')">Delivered</button>` : ''}
+            <button type="button" class="btn btn-danger btn-sm" onclick="updateAdminBookOrderStatus('${escapeHtml(oid)}', 'Rejected')">Reject</button>
+            ${refundSt.toLowerCase() === 'requested' ? `
+              <button type="button" class="btn btn-sm" style="background:#f59e0b; color:#fff; border:none;" onclick="reviewAdminBookRefund('${escapeHtml(oid)}', 'Approved')">Approve Refund</button>
+              <button type="button" class="btn btn-outline btn-sm" onclick="reviewAdminBookRefund('${escapeHtml(oid)}', 'Rejected')">Reject Refund</button>` : ''}
+          </div>
         </td>
       </tr>`;
   }).join('');
 }
 window.filterAdminBookOrders = filterAdminBookOrders;
+
+export async function saveAdminBookOrderTracking(orderId) {
+  const cleanId = String(orderId || '').trim();
+  const courierName = String(document.getElementById(`courier-name-${cleanId}`)?.value || '').trim();
+  const trackingNumber = String(document.getElementById(`tracking-no-${cleanId}`)?.value || '').trim();
+  if (!courierName && !trackingNumber) return showToast('Enter courier partner or tracking ID first.', 'warning');
+  showLoader(true, false, 'Saving courier tracking details...');
+  try {
+    const res = await apiCall('saveBookOrderTracking', { orderId: cleanId, courierName, trackingNumber });
+    showLoader(false, true);
+    if (res && res.success) {
+      _adminBookOrdersList = _adminBookOrdersList.map((o) =>
+        String(o.orderId || o.OrderID) === cleanId ? { ...o, courierName, trackingNumber, status: 'Shipped', Status: 'Shipped' } : o
+      );
+      filterAdminBookOrders();
+      showToast(`🚚 Courier tracking saved for ${cleanId}!`, 'success');
+    } else {
+      showToast(res?.message || 'Could not save tracking info.', 'error');
+    }
+  } finally {
+    showLoader(false, true);
+  }
+}
+window.saveAdminBookOrderTracking = saveAdminBookOrderTracking;
+
+export async function reviewAdminBookRefund(orderId, decision) {
+  const cleanId = String(orderId || '').trim();
+  showLoader(true, false, `Marking refund ${decision}...`);
+  try {
+    const res = await apiCall('reviewBookRefund', { orderId: cleanId, decision });
+    showLoader(false, true);
+    if (res && res.success) {
+      _adminBookOrdersList = _adminBookOrdersList.map((o) =>
+        String(o.orderId || o.OrderID) === cleanId ? { ...o, refundStatus: decision, status: decision === 'Approved' ? 'Refunded' : o.status } : o
+      );
+      filterAdminBookOrders();
+      showToast(`Refund request for ${cleanId} marked ${decision}.`, 'success');
+    } else {
+      showToast(res?.message || 'Could not update refund status.', 'error');
+    }
+  } finally {
+    showLoader(false, true);
+  }
+}
+window.reviewAdminBookRefund = reviewAdminBookRefund;
 
 export function onAdminBookCouponScopeChange() {
   const scope = String(document.getElementById('admin-book-coupon-scope')?.value || 'ALL').toUpperCase();
@@ -1143,6 +1606,7 @@ export function renderAdminBookCouponsTable() {
     return;
   }
   const titleMap = new Map(_adminBooksList.map((b) => [b.bookId, b.title]));
+  const analyticsMap = computeCouponUsageAnalytics(_adminBookOrdersList);
   tbody.innerHTML = _adminBookCouponsList.map((c) => {
     const discTxt = c.discountType === 'PERCENT' ? `${c.value}% OFF` : `₹${c.value} OFF`;
     const scopeTxt = c.appliesTo === 'SPECIFIC' && c.targetBookIds.length
@@ -1151,9 +1615,11 @@ export function renderAdminBookCouponsTable() {
     const fmtScope = normalizeBookCouponFormatScope(c.formatScope);
     const fmtBadgeTxt = fmtScope === 'PHYSICAL' ? 'Physical Copy Only' : (fmtScope === 'VIRTUAL' ? 'Virtual eBook Only' : 'Physical + Virtual (Both)');
     const fmtBadgeColor = fmtScope === 'PHYSICAL' ? '#d97706' : (fmtScope === 'VIRTUAL' ? '#0d9488' : '#2563eb');
+    const stat = analyticsMap[c.code] || { redemptions: c.usedCount || 0, revenueGenerated: 0, totalDiscountGiven: 0 };
+    const effectiveRedemptions = Math.max(Number(c.usedCount || 0), stat.redemptions);
     const rulesTxt = [
       c.minAmount > 0 ? `Min ₹${c.minAmount}` : 'No min',
-      c.maxUses > 0 ? `Used ${c.usedCount}/${c.maxUses}` : `Used ${c.usedCount}`,
+      c.maxUses > 0 ? `Used ${effectiveRedemptions}/${c.maxUses}` : `Used ${effectiveRedemptions}`,
       c.validUntil ? `Exp: ${c.validUntil}` : 'No expiry'
     ].join(' · ');
     return `
@@ -1164,7 +1630,10 @@ export function renderAdminBookCouponsTable() {
           <div>${escapeHtml(scopeTxt)}</div>
           <span style="display:inline-block; margin-top:2px; font-size:10px; font-weight:800; padding:1px 6px; border-radius:5px; background:${fmtBadgeColor}15; color:${fmtBadgeColor};">${escapeHtml(fmtBadgeTxt)}</span>
         </td>
-        <td style="font-size:11px; color:var(--text-muted);">${escapeHtml(rulesTxt)}</td>
+        <td style="font-size:11px; color:var(--text-muted);">
+          <div>${escapeHtml(rulesTxt)}</div>
+          <div style="margin-top:3px; font-weight:800; color:#059669;" class="mono-num">Rev: ₹${stat.revenueGenerated.toLocaleString('en-IN')} · Disc: ₹${stat.totalDiscountGiven.toLocaleString('en-IN')}</div>
+        </td>
         <td>${c.active ? '<span style="color:#059669; font-weight:800;">Active</span>' : '<span style="color:#dc2626; font-weight:800;">Disabled</span>'}</td>
         <td style="white-space:nowrap;">
           <button type="button" class="btn btn-outline btn-sm" onclick="editAdminBookCoupon('${escapeHtml(c.code)}')"><i class="fa-solid fa-pen"></i> Edit</button>

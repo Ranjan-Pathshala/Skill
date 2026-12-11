@@ -16,13 +16,64 @@ import { ALL_ADMIN_UPLOAD_TYPES, SPECIAL_COURSE_MODULE_KEYS, buildStudentTabsWit
 import { initLearningTypingTutor, renderVideoCourseList } from './videoAndTutor.js';
 import { getUniversalUrl, renderMaterialsList, renderPitmanList, renderWords } from './typingAndEvaluation.js';
 import { parseCbtQuestionsPayload } from '../utils/cbtParser.ts';
+import { computeLeaderboardDualSpeeds } from '../utils/enterpriseHelpers.ts';
 
 const loadShorthandPadsFromServer = (...args) => (typeof window.loadShorthandPadsFromServer === 'function' ? window.loadShorthandPadsFromServer(...args) : undefined);
 
 export let editingMaterialId = null;
 
+const ADMIN_FAST_CACHE_KEY = 'rp_admin_fast_cache_v1';
+const ADMIN_FAST_CACHE_TTL_MS = 15 * 60 * 1000;
+
 let _lastAdminDataLoadedAt = 0;
 let _inFlightAdminDataPromise = null;
+
+function hydrateAdminDataFromFastCache() {
+  try {
+    if (portalState.adminData && Array.isArray(portalState.adminData.users) && portalState.adminData.users.length > 0) {
+      return true;
+    }
+    const raw = localStorage.getItem(ADMIN_FAST_CACHE_KEY);
+    if (!raw) return false;
+    const parsed = JSON.parse(raw);
+    if (!parsed || !parsed.data || (Date.now() - Number(parsed.savedAt || 0)) > ADMIN_FAST_CACHE_TTL_MS) {
+      return false;
+    }
+    const uid = String(portalState.currentUser?.userId || portalState.currentUser?.UserID || '').trim().toLowerCase();
+    if (parsed.ownerId && uid && parsed.ownerId !== uid) return false;
+    portalState.adminData = parsed.data;
+    if (Array.isArray(parsed.data.materials) && parsed.data.materials.length > 0 && (!Array.isArray(portalState.materialsData) || portalState.materialsData.length === 0)) {
+      portalState.materialsData = parsed.data.materials;
+    }
+    if (Array.isArray(parsed.data.subtabs) && parsed.data.subtabs.length > 0 && (!Array.isArray(portalState.subtabsData) || portalState.subtabsData.length === 0)) {
+      portalState.subtabsData = parsed.data.subtabs;
+    }
+    return true;
+  } catch (_e) {
+    return false;
+  }
+}
+
+function saveAdminDataToFastCache(dataObj) {
+  try {
+    if (!dataObj || typeof dataObj !== 'object') return;
+    const uid = String(portalState.currentUser?.userId || portalState.currentUser?.UserID || '').trim().toLowerCase();
+    // Keep cache compact (<1.5MB) so localStorage stays super fast
+    const compactSnap = {
+      ...dataObj,
+      users: Array.isArray(dataObj.users) ? dataObj.users.slice(0, 600) : [],
+      materials: Array.isArray(dataObj.materials) ? dataObj.materials.slice(0, 500) : [],
+      logs: Array.isArray(dataObj.logs) ? dataObj.logs.slice(0, 120) : [],
+      history: Array.isArray(dataObj.history) ? dataObj.history.slice(0, 150) : [],
+      feedback: Array.isArray(dataObj.feedback) ? dataObj.feedback.slice(0, 120) : [],
+      feeLedger: Array.isArray(dataObj.feeLedger) ? dataObj.feeLedger.slice(0, 150) : []
+    };
+    const serialized = JSON.stringify({ savedAt: Date.now(), ownerId: uid, data: compactSnap });
+    if (serialized.length <= 1800000) {
+      localStorage.setItem(ADMIN_FAST_CACHE_KEY, serialized);
+    }
+  } catch (_e) {}
+}
 
 export async function loadAdminData(silentOrForce = false) {
   const __adminRole = String((portalState.currentUser && (portalState.currentUser.role || portalState.currentUser.Role)) || '').toLowerCase().trim();
@@ -30,18 +81,35 @@ export async function loadAdminData(silentOrForce = false) {
     return { success: false, skipped: true };
   }
   const isSilentCheck = silentOrForce === true;
+  // Hydrate cached admin snapshot immediately so Admin Control Center renders in <20ms even after full page reload
+  const hydratedNow = hydrateAdminDataFromFastCache();
+  if (hydratedNow && !window._rpAdminFastPaintedOnce) {
+    window._rpAdminFastPaintedOnce = true;
+    const activeSubBtn0 = document.querySelector('#admin-main-subtab-bar .subtab-btn.active');
+    const activeSubKey0 = activeSubBtn0?.getAttribute('data-admin-subtab') || 'content';
+    requestAnimationFrame(() => {
+      try {
+        if (activeSubKey0 === 'content') {
+          populateAdminSubtabsDropdown();
+          renderAdminMaterialsTable();
+        } else {
+          triggerAdminRenderer(activeSubKey0);
+        }
+      } catch (_pErr) {}
+    });
+  }
   if (_inFlightAdminDataPromise) return _inFlightAdminDataPromise;
   const hasExistingAdminData = Boolean(
     portalState.adminData &&
     ((Array.isArray(portalState.adminData.users) && portalState.adminData.users.length > 0) ||
      (Array.isArray(portalState.adminData.materials) && portalState.adminData.materials.length > 0))
   );
-  // Once loaded, keep existing admin data on rapid tab switches and check silently after cooldown
-  if (isSilentCheck && _lastAdminDataLoadedAt > 0 && hasExistingAdminData && (Date.now() - _lastAdminDataLoadedAt) < 15000) {
+  // Once loaded, keep existing admin data on rapid tab switches and check silently after 45s cooldown
+  if (isSilentCheck && _lastAdminDataLoadedAt > 0 && hasExistingAdminData && (Date.now() - _lastAdminDataLoadedAt) < 45000) {
     return { success: true, cached: true };
   }
-  // Show the animated loader when adminData is not yet loaded in memory, and refresh silently in background when data is already rendered
-  const useSilentApiCall = hasExistingAdminData ? true : false;
+  // Never block login or background sync with a fullscreen Admin loader; only show loader on explicit foreground admin tab open with empty cache
+  const useSilentApiCall = isSilentCheck || hasExistingAdminData;
   window._isLoadingAdminData = true;
   _inFlightAdminDataPromise = (async () => {
     try {
@@ -178,6 +246,7 @@ export async function loadAdminData(silentOrForce = false) {
       try { window.loadAdminFranchiseBranches(false); } catch (e) {}
     }
     saveFastPortalCache();
+    saveAdminDataToFastCache(portalState.adminData);
 
     applyAdminTabPermissions();
 
@@ -639,24 +708,15 @@ export function switchAdminTab(subTab, btn, _bypassUnsavedGuard = false) {
     setTimeout(window.updateAdminSubtabsScrollButtons, 220);
   }
 
-  if (typeof window.showInstantPortalActionLoader === 'function') {
-    const friendlyAdminSubLabel = (btn && btn.textContent ? btn.textContent.trim() : normalizedSub.toUpperCase());
-    window.showInstantPortalActionLoader(`Opening ${friendlyAdminSubLabel}…`, 'Admin Control Center', 420);
-  }
-
+  // Zero-delay instant admin subtab switch (never block UI with artificial spinner overlays)
   triggerAdminRenderer(normalizedSub);
   const needsServerLoad = !portalState.adminData
     || !Array.isArray(portalState.adminData.materials) || portalState.adminData.materials.length === 0
     || !Array.isArray(portalState.adminData.users) || portalState.adminData.users.length === 0;
   if (needsServerLoad && !window._isLoadingAdminData) {
-    loadAdminData().then(() => {
+    loadAdminData(true).then(() => {
       triggerAdminRenderer(normalizedSub);
-      if (typeof window.hideInstantPortalActionLoader === 'function') window.hideInstantPortalActionLoader();
     });
-  } else {
-    setTimeout(() => {
-      if (typeof window.hideInstantPortalActionLoader === 'function') window.hideInstantPortalActionLoader();
-    }, 160);
   }
 
   try { portalHooks.emit('afterAdminTabSwitch', subTab, btn); } catch (_hk) {}
@@ -711,6 +771,14 @@ export function triggerAdminRenderer(subTab) {
       loadSelectedEvaluationRulesIntoForm();
     }
     renderAdminEvaluationRulesTable();
+  }
+  if (subTab === 'enterprise-ops') {
+    if (typeof window.renderAdminEnterpriseOpsSubtab === 'function') {
+      window.renderAdminEnterpriseOpsSubtab();
+    }
+  }
+  if (typeof window.refreshAllDateInputStates === 'function') {
+    window.refreshAllDateInputStates();
   }
   if (subTab === 'content') {
     populateAllBatchSelectDropdowns();
@@ -1447,14 +1515,15 @@ export function renderAdminLeaderboard() {
 
   let html = `
     <div class="table-container">
-    <table style="width:100%; min-width:780px; border-collapse:collapse; font-size:12.5px;">
+    <table style="width:100%; min-width:880px; border-collapse:collapse; font-size:12.5px;">
       <thead>
         <tr style="background: var(--background); border-bottom: 2px solid var(--border); text-align: left;">
           <th style="padding: 10px 12px;">Rank</th>
           <th style="padding: 10px 12px;">Candidate</th>
-          <th style="padding: 10px 12px;">Exam / Exercise</th>
+          <th style="padding: 10px 12px;">Exercise Name &amp; Rule</th>
           <th style="padding: 10px 12px;">Date</th>
-          <th style="padding: 10px 12px;">Net / Gross Speed</th>
+          <th style="padding: 10px 12px;">Submitted-Time Speed</th>
+          <th style="padding: 10px 12px;">Allotted-Time Speed</th>
           <th style="padding: 10px 12px;">Accuracy</th>
           <th style="padding: 10px 12px;">Marks</th>
           <th style="padding: 10px 12px;">Status</th>
@@ -1469,36 +1538,44 @@ export function renderAdminLeaderboard() {
     const globalRank = globalIdx + 1;
     const uName = escapeHtml(h.UserName || h.userName || 'Student');
     const uId = escapeHtml(h.UserID || h.userId || '-');
-    const eName = escapeHtml(h.ExamName || h.examName || '-');
+    const dual = computeLeaderboardDualSpeeds(h);
+    const eName = escapeHtml(dual.exerciseName || h.ExamName || h.examName || '-');
+    const rName = escapeHtml(dual.ruleName || '');
     const rawDate = h.Date || h.date || h.typingDate || '';
     const dateStr = escapeHtml(formatLocalDate(rawDate) || '-');
     const acc = parseFloat(h.AccuracyPercentage ?? h.accuracyPercentage ?? 0).toFixed(1);
     const marks = escapeHtml(h.MarksObtained ?? h.marksObtained ?? '-');
-    const netSpd = h.NetSpeed ?? h.netSpeed ?? 0;
-    const grossSpd = h.GrossSpeed ?? h.grossSpeed ?? netSpd;
+    const grossSpd = h.GrossSpeed ?? h.grossSpeed ?? dual.allottedSpeed;
     const status = String(h.Status || h.status || 'FAILED').toUpperCase();
     const isPassed = status === 'PASSED';
 
     const rankBadge = globalRank === 1
-      ? `<span style="background:linear-gradient(135deg,#f59e0b,#d97706); color:#fff; padding:2px 8px; border-radius:999px; font-weight:900;">🥇 #1</span>`
+      ? `<span style="background:linear-gradient(135deg,#f59e0b,#d97706); color:#fff; padding:2px 9px; border-radius:999px; font-weight:900; white-space:nowrap; display:inline-flex; align-items:center; gap:3px;">🥇 #1</span>`
       : (globalRank === 2
-        ? `<span style="background:#94a3b8; color:#fff; padding:2px 8px; border-radius:999px; font-weight:900;">🥈 #2</span>`
+        ? `<span style="background:#94a3b8; color:#fff; padding:2px 9px; border-radius:999px; font-weight:900; white-space:nowrap; display:inline-flex; align-items:center; gap:3px;">🥈 #2</span>`
         : (globalRank === 3
-          ? `<span style="background:#b45309; color:#fff; padding:2px 8px; border-radius:999px; font-weight:900;">🥉 #3</span>`
-          : `<strong class="mono-num">#${globalRank}</strong>`));
+          ? `<span style="background:#b45309; color:#fff; padding:2px 9px; border-radius:999px; font-weight:900; white-space:nowrap; display:inline-flex; align-items:center; gap:3px;">🥉 #3</span>`
+          : `<strong class="mono-num" style="white-space:nowrap;">#${globalRank}</strong>`));
 
     html += `
       <tr style="border-bottom: 1px solid var(--border); ${globalRank <= 3 ? 'background: rgba(245,158,11,0.04);' : ''}">
-        <td style="padding: 9px 12px;">${rankBadge}</td>
+        <td style="padding: 9px 12px; white-space: nowrap;">${rankBadge}</td>
         <td style="padding: 9px 12px;">
           <strong style="color: var(--secondary);">${uName}</strong>
           <div style="font-size: 10.5px; color: var(--text-muted);" class="mono-num">${uId}</div>
         </td>
-        <td style="padding: 9px 12px; font-weight: 700; color: var(--secondary);">${eName}</td>
-        <td style="padding: 9px 12px; font-size: 11.5px; color: var(--text-muted);" class="mono-num">${dateStr}</td>
+        <td style="padding: 9px 12px;">
+          <div style="font-weight: 700; color: var(--secondary);">${eName}</div>
+          ${rName ? `<div style="font-size: 10.5px; color: #4f46e5; font-weight: 600;">${rName}</div>` : ''}
+        </td>
+        <td style="padding: 9px 12px; font-size: 11.5px; color: var(--text-muted); white-space: nowrap;" class="mono-num">${dateStr}</td>
         <td style="padding: 9px 12px;" class="mono-num">
-          <strong style="color: var(--primary);">${netSpd} WPM</strong>
-          <span style="font-size: 10.5px; color: var(--text-muted);">(${grossSpd} Gross)</span>
+          <strong style="color: #0284c7;">${dual.submittedSpeed} WPM</strong>
+          <div style="font-size: 10.5px; color: var(--text-muted);">${dual.timeUsedLabel !== '—' ? `Taken: ${escapeHtml(dual.timeUsedLabel)}` : 'User Time'}</div>
+        </td>
+        <td style="padding: 9px 12px;" class="mono-num">
+          <strong style="color: var(--primary);">${dual.allottedSpeed} WPM</strong>
+          <div style="font-size: 10.5px; color: var(--text-muted);">${dual.timeAllottedLabel !== '—' ? `Allotted: ${escapeHtml(dual.timeAllottedLabel)}` : `Gross: ${grossSpd}`}</div>
         </td>
         <td style="padding: 9px 12px; font-weight: 800; color: ${parseFloat(acc) >= 92 ? '#059669' : '#d97706'};" class="mono-num">${acc}%</td>
         <td style="padding: 9px 12px; font-weight: 800;" class="mono-num">${marks}</td>
@@ -5861,6 +5938,31 @@ export async function saveAdminEditedUserDetails() {
               };
             }
           }
+          const targetUidLower = String(userId || '').trim().toLowerCase();
+          const syncNameRows = (arr) => {
+            if (!Array.isArray(arr) || !targetUidLower) return;
+            arr.forEach((r) => {
+              if (!r) return;
+              const rUid = String(r.UserID || r.userId || '').trim().toLowerCase();
+              if (rUid === targetUidLower) {
+                if ('Name' in r) r.Name = name;
+                if ('name' in r) r.name = name;
+                if ('UserName' in r) r.UserName = name;
+                if ('userName' in r) r.userName = name;
+                if ('StudentName' in r) r.StudentName = name;
+              }
+            });
+          };
+          syncNameRows(portalState.adminData?.testHistory);
+          syncNameRows(portalState.globalData?.testHistory);
+          syncNameRows(portalState.testHistoryData);
+          if (portalState.currentUser && String(portalState.currentUser.userId || '').trim().toLowerCase() === targetUidLower) {
+            portalState.currentUser.name = name;
+            portalState.currentUser.email = email;
+            portalState.currentUser.mobile = mobile;
+            try { localStorage.setItem('steno_user', JSON.stringify(portalState.currentUser)); } catch (_e) {}
+            setupAuthenticatedUI();
+          }
           if (typeof window.markPortalScopeClean === 'function') window.markPortalScopeClean('#admin-edit-user-modal', false);
           renderAdminUsers();
           closeAdminEditUserModal(true);
@@ -6762,10 +6864,17 @@ export function getFilteredAdminLogs() {
       const rawLogs = (portalState.adminData && Array.isArray(portalState.adminData.logs)) ? portalState.adminData.logs : [];
       const searchEl = document.getElementById('admin-search-logs');
       const typeFilterEl = document.getElementById('admin-filter-log-type');
+      const roleFilterEl = document.getElementById('admin-filter-log-role');
       const search = searchEl ? searchEl.value.toLowerCase().trim() : '';
       const typeFilter = typeFilterEl ? typeFilterEl.value.toUpperCase().trim() : 'ALL';
+      const roleFilter = roleFilterEl ? roleFilterEl.value.toLowerCase().trim() : 'all';
 
       return rawLogs.filter(l => {
+        if (roleFilter && roleFilter !== 'all') {
+          const rStr = String(l.UserRole || l.Role || '').toLowerCase().trim();
+          const uStr = String(l.UserName || '').toLowerCase();
+          if (rStr !== roleFilter && !uStr.includes(roleFilter)) return false;
+        }
         if (typeFilter !== 'ALL') {
           const act = String(l.ActivityType || '').toUpperCase();
           if (typeFilter === 'TEST_GIVEN') {
@@ -6777,7 +6886,7 @@ export function getFilteredAdminLogs() {
           }
         }
         if (search) {
-          const hay = `${l.LogID || ''} ${l.UserName || ''} ${l.UserID || ''} ${l.ActivityType || ''} ${l.Details || ''} ${l.Timestamp || ''}`.toLowerCase();
+          const hay = `${l.LogID || ''} ${l.UserName || ''} ${l.UserID || ''} ${l.UserRole || ''} ${l.IPAddress || l.ipAddress || ''} ${l.ActivityType || ''} ${l.Details || ''} ${l.Timestamp || ''}`.toLowerCase();
           return hay.includes(search);
         }
         return true;
@@ -6809,7 +6918,7 @@ export function renderAdminLogs() {
       const paginatedLogs = logs.slice(startIndex, startIndex + ADMIN_LOGS_PER_PAGE);
 
       if (paginatedLogs.length === 0) {
-        tbody.innerHTML = `<tr><td colspan="5" style="text-align: center; color: var(--text-muted);">No security or activity logs match your filter.</td></tr>`;
+        tbody.innerHTML = `<tr><td colspan="6" style="text-align: center; color: var(--text-muted);">No security or activity logs match your filter.</td></tr>`;
         return;
       }
 
@@ -6830,10 +6939,13 @@ export function renderAdminLogs() {
       paginatedLogs.forEach(l => {
         const tr = document.createElement('tr');
         const tsDisplay = fmtSafeLogTs(l.Timestamp);
-        const canonicalActor = normActor(l.UserName || '', l.UserRole || '');
+        const roleLabel = String(l.UserRole || l.Role || '').trim();
+        const canonicalActor = normActor(l.UserName || '', roleLabel);
+        const ipDisplay = String(l.IPAddress || l.ipAddress || l.ClientIP || '-').trim() || '-';
         tr.innerHTML = `
           <td><code>${escapeHtml(l.LogID || '')}</code></td>
-          <td><strong>${escapeHtml(canonicalActor)}</strong></td>
+          <td><strong>${escapeHtml(canonicalActor)}</strong>${roleLabel ? `<div style="font-size:10px; font-weight:800; color:var(--primary); text-transform:uppercase;">${escapeHtml(roleLabel)}</div>` : ''}</td>
+          <td class="mono-num" style="font-size:11px; white-space:nowrap;">${escapeHtml(ipDisplay)}</td>
           <td><span class="subtab-badge">${escapeHtml(l.ActivityType || '')}</span></td>
           <td>${escapeHtml(l.Details || '')}</td>
           <td class="mono-num" style="white-space:nowrap;">${escapeHtml(tsDisplay)}</td>
@@ -6865,7 +6977,7 @@ export function exportAdminLogsToCSV() {
       if (typeof logPortalAction === 'function') {
         logPortalAction('EXPORT_LOGS_CSV', `Exported ${logs.length} audit log records to CSV`);
       }
-      const headers = ['LogID', 'UserID', 'UserName', 'ActivityType', 'Details', 'Timestamp'];
+      const headers = ['LogID', 'UserID', 'UserName', 'UserRole', 'IPAddress', 'ActivityType', 'Details', 'Timestamp'];
       const escapeCsv = (val) => {
         let s = String(val ?? '');
         if (/^[=+\-@\t\r]/.test(s)) s = `'${s}`;
@@ -6883,6 +6995,8 @@ export function exportAdminLogsToCSV() {
         escapeCsv(l.LogID || ''),
         escapeCsv(l.UserID || ''),
         escapeCsv(normActor(l.UserName || '', l.UserRole || '')),
+        escapeCsv(l.UserRole || l.Role || ''),
+        escapeCsv(l.IPAddress || l.ipAddress || '-'),
         escapeCsv(l.ActivityType || ''),
         escapeCsv(l.Details || ''),
         escapeCsv(safeIsoTimestamp(l.Timestamp))
@@ -6900,6 +7014,119 @@ export function exportAdminLogsToCSV() {
       URL.revokeObjectURL(url);
       showToast(`✅ Exported ${logs.length} audit logs to CSV!`);
     }
+
+/* ==========================================================================
+   BULK STUDENT PROMOTION WIZARD & LIVE EXAM PROCTORING MONITOR
+   ========================================================================== */
+export function toggleBulkStudentPromotionWizard(forceState) {
+      const card = document.getElementById('admin-bulk-promotion-wizard-card');
+      if (!card) return;
+      const show = forceState !== undefined ? Boolean(forceState) : (card.style.display === 'none' || !card.style.display);
+      card.style.display = show ? 'block' : 'none';
+      if (show) {
+        const batches = typeof getInstituteBatchesList === 'function' ? getInstituteBatchesList() : ['RP-Trail'];
+        const optsHtml = `<option value="">-- Select Batch --</option>` + batches.map((b) => `<option value="${escapeHtml(b)}">${escapeHtml(b)}</option>`).join('');
+        const srcEl = document.getElementById('bulk-promote-source-batch');
+        const tgtEl = document.getElementById('bulk-promote-target-batch');
+        if (srcEl) srcEl.innerHTML = optsHtml;
+        if (tgtEl) tgtEl.innerHTML = optsHtml;
+        previewBulkStudentPromotionCount();
+      }
+    }
+window.toggleBulkStudentPromotionWizard = toggleBulkStudentPromotionWizard;
+
+export function previewBulkStudentPromotionCount() {
+      const src = String(document.getElementById('bulk-promote-source-batch')?.value || '').trim().toLowerCase();
+      const hint = document.getElementById('bulk-promote-preview-hint');
+      if (!hint) return;
+      if (!src) {
+        hint.textContent = 'Select a source batch to preview eligible students.';
+        return;
+      }
+      const users = Array.isArray(portalState.adminData?.users) ? portalState.adminData.users : [];
+      const count = users.filter((u) => {
+        const role = String(u.Role || u.role || 'user').toLowerCase();
+        if (role === 'admin' || role === 'superadmin') return false;
+        const bList = normalizeBatchList(u.Batch || u.batch || '').map((x) => x.toLowerCase());
+        return bList.includes(src);
+      }).length;
+      hint.textContent = `📊 ${count} student account(s) currently enrolled in "${document.getElementById('bulk-promote-source-batch')?.value || ''}" will be promoted.`;
+    }
+window.previewBulkStudentPromotionCount = previewBulkStudentPromotionCount;
+
+export async function executeBulkStudentPromotionWizard() {
+      const sourceBatch = String(document.getElementById('bulk-promote-source-batch')?.value || '').trim();
+      const targetBatch = String(document.getElementById('bulk-promote-target-batch')?.value || '').trim();
+      const mode = String(document.getElementById('bulk-promote-mode')?.value || 'replace').trim();
+      const newValidityDate = String(document.getElementById('bulk-promote-validity-date')?.value || '').trim();
+      if (!sourceBatch || !targetBatch) return showToast('Please select both Source Batch and Target Batch.', 'warning');
+      if (sourceBatch.toLowerCase() === targetBatch.toLowerCase()) return showToast('Source and Target batch must be different.', 'warning');
+      const btn = document.getElementById('btn-run-bulk-promote');
+      if (btn) btn.disabled = true;
+      try {
+        const res = await apiCall('bulkPromoteBatchUsers', { sourceBatch, targetBatch, mode, newValidityDate });
+        if (res && res.success) {
+          showToast(res.message || `✅ Promoted ${res.promotedCount || 0} student(s) to ${targetBatch}!`, 'success');
+          toggleBulkStudentPromotionWizard(false);
+          loadAdminData(true).then(() => renderAdminUsers());
+        } else {
+          showToast(res?.message || 'Could not complete bulk batch promotion.', 'error');
+        }
+      } finally {
+        if (btn) btn.disabled = false;
+      }
+    }
+window.executeBulkStudentPromotionWizard = executeBulkStudentPromotionWizard;
+
+let _adminProctorPollTimer = null;
+
+export async function refreshAdminLiveProctoringMonitor() {
+      const badge = document.getElementById('admin-proctor-live-count-badge');
+      const details = document.getElementById('admin-proctor-live-details');
+      if (!badge || !details) return;
+      try {
+        const resp = await fetch('/api/proctoring-heartbeat', { credentials: 'same-origin' });
+        const data = await resp.json();
+        const total = Number(data?.totalActive || 0);
+        badge.textContent = `${total} Active Now`;
+        badge.style.background = total > 0 ? 'rgba(16,185,129,0.16)' : 'rgba(100,116,139,0.12)';
+        badge.style.color = total > 0 ? '#059669' : '#64748b';
+        const candidates = Array.isArray(data?.candidates) ? data.candidates : [];
+        if (candidates.length === 0) {
+          details.innerHTML = `<span style="color:var(--text-muted);">No students are currently inside a live exam right now. Last checked: ${new Date().toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', second: '2-digit' })}</span>`;
+          return;
+        }
+        details.innerHTML = `
+          <div style="display:flex; flex-wrap:wrap; gap:8px; margin-bottom:8px;">
+            ${Object.values(data.byTest || {}).map((t) => `<span style="padding:3px 9px; border-radius:7px; background:rgba(37,99,235,0.1); color:var(--primary); font-weight:800; font-size:11.5px;">${escapeHtml(t.title || 'Live Exam')}: ${t.count} active</span>`).join('')}
+          </div>
+          <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(220px, 1fr)); gap:8px;">
+            ${candidates.map((c) => `
+              <div style="padding:8px 10px; border-radius:8px; border:1px solid ${Number(c.tabSwitches || 0) > 0 ? 'rgba(220,38,38,0.45)' : 'var(--border)'}; background:var(--background); font-size:11.5px;">
+                <div style="font-weight:800; color:var(--secondary);">${escapeHtml(c.userName || c.userId)} <span style="font-weight:600; color:var(--text-muted);">(${escapeHtml(c.batch || 'RP-Trail')})</span></div>
+                <div style="color:var(--text-muted); margin-top:2px;">Exam: ${escapeHtml(c.liveTestTitle || 'Live Exam')}</div>
+                <div style="margin-top:2px; font-weight:800; color:${Number(c.tabSwitches || 0) > 0 ? '#dc2626' : '#059669'};">Tab Switches: ${Number(c.tabSwitches || 0)} · Active ${Number(c.secondsSinceSeen || 0)}s ago</div>
+              </div>`).join('')}
+          </div>`;
+      } catch (_e) {
+        details.innerHTML = `<span style="color:var(--text-muted);">Live proctoring telemetry is ready when the portal server is online.</span>`;
+      }
+    }
+window.refreshAdminLiveProctoringMonitor = refreshAdminLiveProctoringMonitor;
+
+export function toggleAdminProctoringAutoPoll() {
+      const btn = document.getElementById('admin-proctor-autopoll-btn');
+      if (_adminProctorPollTimer) {
+        clearInterval(_adminProctorPollTimer);
+        _adminProctorPollTimer = null;
+        if (btn) btn.innerHTML = '<i class="fa-solid fa-play"></i> Auto-Poll (8s)';
+        return;
+      }
+      refreshAdminLiveProctoringMonitor();
+      _adminProctorPollTimer = setInterval(refreshAdminLiveProctoringMonitor, 8000);
+      if (btn) btn.innerHTML = '<i class="fa-solid fa-stop" style="color:#dc2626;"></i> Stop Live Poll';
+    }
+window.toggleAdminProctoringAutoPoll = toggleAdminProctoringAutoPoll;
 
 export function getFilteredAdminFeedbackList() {
   const rawFeedback = portalState.adminData ? (portalState.adminData.feedback || portalState.adminData.feedbackList || []) : [];
@@ -9483,13 +9710,13 @@ export function renderAdminMaterialsTable() {
             <div style="font-size:10.5px; color:var(--text-muted); margin-top:2px;">Batch: <strong style="color:var(--secondary);">${escapeHtml(targetBatchDisplay)}</strong></div>
           </td>
           <td class="mono-num">${scheduleLabel}</td>
-          <td>
+          <td style="white-space:nowrap;">
             <span style="font-weight:700; font-size:11px; text-transform:uppercase;">${escapeHtml(m.AccessLevel || 'user')}</span>
             <div style="margin-top:4px;">
-              <select class="form-control" style="padding:3px 6px; font-size:11px; font-weight:700; height:auto; min-width:155px; border-color:${isPdfDl ? 'rgba(5,150,105,0.45)' : 'var(--border)'}; color:${isPdfDl ? '#059669' : 'var(--text-muted)'};" onchange="window.quickUpdateAdminMaterialDownloadPerm('${safeMidAttr}', this.value)" title="1-Click Change Download Permission">
-                <option value="No" ${currentDlSelectVal === 'No' ? 'selected' : ''}>🔒 No Download (View-Only)</option>
-                <option value="Yes" ${currentDlSelectVal === 'Yes' ? 'selected' : ''}>⬇️ All (User, Member, Admin)</option>
-                <option value="ROLES:member,admin" ${currentDlSelectVal === 'ROLES:member,admin' ? 'selected' : ''}>⬇️ Member &amp; Admin Only</option>
+              <select class="form-control" style="padding:3px 6px; font-size:11px; font-weight:700; height:auto; width:148px; max-width:155px; border-color:${isPdfDl ? 'rgba(5,150,105,0.45)' : 'var(--border)'}; color:${isPdfDl ? '#059669' : 'var(--text-muted)'};" onchange="window.quickUpdateAdminMaterialDownloadPerm('${safeMidAttr}', this.value)" title="1-Click Change Download Permission">
+                <option value="No" ${currentDlSelectVal === 'No' ? 'selected' : ''}>🔒 View-Only</option>
+                <option value="Yes" ${currentDlSelectVal === 'Yes' ? 'selected' : ''}>⬇️ All Roles</option>
+                <option value="ROLES:member,admin" ${currentDlSelectVal === 'ROLES:member,admin' ? 'selected' : ''}>⬇️ Member &amp; Admin</option>
                 <option value="ROLES:admin" ${currentDlSelectVal === 'ROLES:admin' ? 'selected' : ''}>⬇️ Admin Only</option>
                 <option value="ROLES:member" ${currentDlSelectVal === 'ROLES:member' ? 'selected' : ''}>⬇️ Member Only</option>
                 <option value="ROLES:user" ${currentDlSelectVal === 'ROLES:user' ? 'selected' : ''}>⬇️ User Only</option>
@@ -9497,12 +9724,12 @@ export function renderAdminMaterialsTable() {
               </select>
             </div>
           </td>
-          <td>
-            <div style="display:flex; gap:5px; flex-wrap:wrap;">
-              <button type="button" class="btn btn-secondary btn-sm" onclick="window.previewAdminMaterialItem('${safeMidAttr}')" title="Preview material"><i class="fa-solid fa-eye"></i> Preview</button>
-              <button type="button" class="btn btn-secondary btn-sm" style="color:#059669; border-color:rgba(5,150,105,0.4);" onclick="window.downloadAdminMaterialItem('${safeMidAttr}')" title="Download material directly"><i class="fa-solid fa-download"></i> Download</button>
-              <button type="button" class="btn btn-primary btn-sm" onclick="editMaterialItem('${safeMidAttr}')">Edit</button>
-              <button type="button" class="btn btn-danger btn-sm" onclick="deleteMaterialItem('${safeMidAttr}')">Delete</button>
+          <td style="white-space:nowrap; vertical-align:middle;">
+            <div class="rp-admin-content-actions" style="display:inline-flex; align-items:center; gap:5px; flex-wrap:nowrap; white-space:nowrap;">
+              <button type="button" class="btn btn-secondary btn-sm" style="padding:4px 8px; font-size:11px; white-space:nowrap;" onclick="window.previewAdminMaterialItem('${safeMidAttr}')" title="Preview material"><i class="fa-solid fa-eye"></i> Preview</button>
+              <button type="button" class="btn btn-secondary btn-sm" style="padding:4px 8px; font-size:11px; white-space:nowrap; color:#059669; border-color:rgba(5,150,105,0.4);" onclick="window.downloadAdminMaterialItem('${safeMidAttr}')" title="Download material directly"><i class="fa-solid fa-download"></i> Download</button>
+              <button type="button" class="btn btn-primary btn-sm" style="padding:4px 8px; font-size:11px; white-space:nowrap;" onclick="editMaterialItem('${safeMidAttr}')">Edit</button>
+              <button type="button" class="btn btn-danger btn-sm" style="padding:4px 8px; font-size:11px; white-space:nowrap;" onclick="deleteMaterialItem('${safeMidAttr}')">Delete</button>
             </div>
           </td>
         </tr>`;

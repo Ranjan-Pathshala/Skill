@@ -17,6 +17,7 @@ import { removeUselessPreTranscribeToolbars, renderCbtQuestion, updateCbtRevisio
 import { renderWords } from './typingAndEvaluation.js';
 import { closeAllDeviceNavMenu, syncAuthHeaderAndMenuVisibility } from './authAndNavigation.js';
 import { purgeFakeInjectedRules } from './videoAndTutor.js';
+import { computeLeaderboardDualSpeeds } from '../utils/enterpriseHelpers.ts';
 
 const getActiveViewName = () => (typeof window.currentActiveViewName === 'string' && window.currentActiveViewName ? window.currentActiveViewName : (portalState.activeTab || ''));
 const renderWeeklyStudyPlanner = (...args) => (typeof window.renderWeeklyStudyPlanner === 'function' ? window.renderWeeklyStudyPlanner(...args) : undefined);
@@ -4829,11 +4830,9 @@ window.hardenExamInputAgainstMobileAssist = function(el) {
 
 window.enhanceAllDateInputsForMobile = function(rootNode = document) {
     try {
-      const inputs = rootNode.querySelectorAll('input[type="date"], input[type="month"], input[type="datetime-local"]');
-      inputs.forEach((inp) => {
-        inp.classList.remove('rp-date-is-empty');
-        if (inp.hasAttribute('data-date-placeholder')) inp.removeAttribute('data-date-placeholder');
-      });
+      if (typeof window.refreshAllDateInputStates === 'function') {
+        window.refreshAllDateInputStates(rootNode);
+      }
     } catch (_e) {}
   };
 
@@ -5170,25 +5169,11 @@ export function computeLocalBatchLeaderboard(targetBatch, daysWindow) {
       const acc = Number.isFinite(parsedAcc) ? Math.max(0, Math.min(100, parsedAcc)) : 0;
       if (netWpm <= 0 && acc <= 0) return;
 
-      const rawExamTitle = String(r.ExamName || r.examName || '').trim();
-      const explicitExercise = String(r.PassageTitle || r.passageTitle || r.ExerciseName || r.exerciseName || r.MaterialTitle || r.materialTitle || r.Title || r.title || '').trim();
-      const explicitRule = String(r.RuleName || r.ruleName || r.EvaluationRule || r.evaluationRule || r.EvalRuleName || r.Subtab || r.subtab || '').trim();
-      let exerciseName = explicitExercise;
-      let ruleName = explicitRule;
-      if (!exerciseName && rawExamTitle) {
-        if (rawExamTitle.includes('|')) {
-          const pts = rawExamTitle.split('|').map(s => s.trim()).filter(Boolean);
-          ruleName = ruleName || pts[0];
-          exerciseName = pts.slice(1).join(' | ');
-        } else {
-          exerciseName = rawExamTitle;
-        }
-      }
-      if (!ruleName && rawExamTitle) {
-        ruleName = rawExamTitle.replace(/^(Audio Dictation|Pitman Test|Typing Test|Learning Test):\s*/i, '').trim();
-      }
-      exerciseName = exerciseName || 'Practice Exercise';
-      ruleName = ruleName || 'Standard Rule';
+      const dual = computeLeaderboardDualSpeeds(r);
+      const exerciseName = dual.exerciseName;
+      const ruleName = dual.ruleName;
+      const allottedWpm = dual.allottedSpeed || netWpm;
+      const submittedWpm = dual.submittedSpeed || allottedWpm;
 
       if (!agg[uidKey]) {
         agg[uidKey] = {
@@ -5197,8 +5182,10 @@ export function computeLocalBatchLeaderboard(targetBatch, daysWindow) {
           batch: (targetBatch && targetBatch !== 'ALL') ? targetBatch : (userBatches[0] || 'RP-Trail'),
           testsCount: 0,
           wpmSum: 0,
+          submittedWpmSum: 0,
           accSum: 0,
           bestWpm: 0,
+          bestSubmittedWpm: 0,
           lastTestDate: '',
           lastTestTs: 0,
           tests: []
@@ -5206,9 +5193,11 @@ export function computeLocalBatchLeaderboard(targetBatch, daysWindow) {
       }
       const entry = agg[uidKey];
       entry.testsCount += 1;
-      entry.wpmSum += netWpm;
+      entry.wpmSum += allottedWpm;
+      entry.submittedWpmSum += submittedWpm;
       entry.accSum += acc;
-      if (netWpm > entry.bestWpm) entry.bestWpm = netWpm;
+      if (allottedWpm > entry.bestWpm) entry.bestWpm = allottedWpm;
+      if (submittedWpm > entry.bestSubmittedWpm) entry.bestSubmittedWpm = submittedWpm;
       if (ts > entry.lastTestTs || (!entry.lastTestDate && rawDate)) {
         entry.lastTestTs = ts;
         entry.lastTestDate = String(rawDate);
@@ -5216,7 +5205,11 @@ export function computeLocalBatchLeaderboard(targetBatch, daysWindow) {
       entry.tests.push({
         exerciseName,
         ruleName,
-        netWpm: Number(netWpm.toFixed(1)),
+        netWpm: Number(allottedWpm.toFixed(1)),
+        allottedWpm: Number(allottedWpm.toFixed(1)),
+        submittedWpm: Number(submittedWpm.toFixed(1)),
+        timeUsedLabel: dual.timeUsedLabel,
+        timeAllottedLabel: dual.timeAllottedLabel,
         accuracy: Number(acc.toFixed(1)),
         dateStr: rawDate ? String(rawDate).split('T')[0] : '',
         ts
@@ -5226,8 +5219,10 @@ export function computeLocalBatchLeaderboard(targetBatch, daysWindow) {
     const rows = Object.values(agg).map((e) => {
       const safeTestsCount = Math.max(1, Number(e.testsCount || 0));
       const avgWpm = Number((e.wpmSum / safeTestsCount).toFixed(1));
+      const avgSubmittedWpm = Number((e.submittedWpmSum / safeTestsCount).toFixed(1));
       const avgAcc = Number((e.accSum / safeTestsCount).toFixed(1));
       const bestWpm = Number(Math.max(e.bestWpm, avgWpm).toFixed(1));
+      const bestSubmittedWpm = Number(Math.max(e.bestSubmittedWpm, avgSubmittedWpm).toFixed(1));
       const sortedTests = (e.tests || []).slice().sort((a, b) => (b.ts || 0) - (a.ts || 0));
       return {
         userId: e.userId,
@@ -5235,8 +5230,11 @@ export function computeLocalBatchLeaderboard(targetBatch, daysWindow) {
         batch: e.batch,
         testsCount: e.testsCount,
         avgWpm,
+        avgAllottedWpm: avgWpm,
+        avgSubmittedWpm,
         avgAcc,
         bestWpm,
+        bestSubmittedWpm,
         tests: sortedTests,
         lastTestDate: e.lastTestDate
       };
@@ -5309,10 +5307,27 @@ window.renderBatchLeaderboardTab = async function (forceServerFetch = false) {
       return Number.isFinite(n) ? n : 0;
     };
     const normalizeServerRow = (r, idx) => {
-      const avgWpm = Number(Math.max(0, Math.min(250, parseNum(r.avgWpm ?? r.AvgWPM ?? r.avgNetWpm ?? r.netWpm ?? r.NetWPM ?? r.wpm ?? r.WPM))).toFixed(1));
+      const avgWpm = Number(Math.max(0, Math.min(250, parseNum(r.avgAllottedWpm ?? r.avgWpm ?? r.AvgWPM ?? r.avgNetWpm ?? r.netWpm ?? r.NetWPM ?? r.wpm ?? r.WPM))).toFixed(1));
+      const avgSubmittedWpmRaw = parseNum(r.avgSubmittedWpm ?? r.AvgSubmittedWPM ?? r.avgUserTimeWpm);
+      const avgSubmittedWpm = Number(Math.max(0, Math.min(250, avgSubmittedWpmRaw > 0 ? avgSubmittedWpmRaw : avgWpm)).toFixed(1));
       const avgAcc = Number(Math.max(0, Math.min(100, parseNum(r.avgAcc ?? r.AvgAcc ?? r.avgAccuracy ?? r.accuracy ?? r.Accuracy))).toFixed(1));
       const bestWpm = Number(Math.max(avgWpm, Math.min(250, parseNum(r.bestWpm ?? r.BestWPM ?? r.peakWpm ?? avgWpm))).toFixed(1));
       const testsCount = Math.max(1, parseInt(r.testsCount ?? r.TestsCount ?? r.tests ?? r.count ?? 1, 10) || 1);
+      const normTests = Array.isArray(r.tests)
+        ? r.tests.map((t) => {
+            const d = computeLeaderboardDualSpeeds(t);
+            return {
+              ...t,
+              exerciseName: t.exerciseName || d.exerciseName,
+              ruleName: t.ruleName || d.ruleName,
+              allottedWpm: Number((t.allottedWpm ?? t.netWpm ?? d.allottedSpeed ?? 0)),
+              submittedWpm: Number((t.submittedWpm ?? d.submittedSpeed ?? t.netWpm ?? 0)),
+              timeUsedLabel: t.timeUsedLabel || d.timeUsedLabel,
+              timeAllottedLabel: t.timeAllottedLabel || d.timeAllottedLabel,
+              accuracy: Number(t.accuracy ?? 0)
+            };
+          })
+        : [];
       return {
         rank: Number(r.rank ?? r.Rank ?? (idx + 1)) || (idx + 1),
         userId: String(r.userId ?? r.UserID ?? r.id ?? '').trim(),
@@ -5320,9 +5335,11 @@ window.renderBatchLeaderboardTab = async function (forceServerFetch = false) {
         batch: String(r.batch ?? r.Batch ?? (effectiveBatch !== 'ALL' ? effectiveBatch : 'RP-Trail')).trim() || 'RP-Trail',
         testsCount,
         avgWpm,
+        avgAllottedWpm: avgWpm,
+        avgSubmittedWpm,
         avgAcc,
         bestWpm,
-        tests: Array.isArray(r.tests) ? r.tests : [],
+        tests: normTests,
         lastTestDate: String(r.lastTestDate ?? r.LastTestDate ?? '').trim()
       };
     };
@@ -5481,51 +5498,72 @@ window.renderBatchLeaderboardTab = async function (forceServerFetch = false) {
       return;
     }
 
-    // Standings Table — Score column removed; ALL user tests shown with Exercise Name & Evaluation Rule Name
+    // Standings Table — Exercise Name + Dual Speed (Submitted-Time WPM & Allotted-Time WPM) clearly displayed
     tableMount.innerHTML = `
       <div class="table-container">
-      <table class="data-table" style="width: 100%; min-width: 760px; border-collapse: collapse; font-size: 12.5px;">
+      <table class="data-table rp-leaderboard-table" style="width: 100%; min-width: 880px; border-collapse: collapse; font-size: 12.5px;">
         <thead>
           <tr>
             <th style="text-align: left; padding: 10px 12px;">Rank</th>
             <th style="text-align: left; padding: 10px 12px;">Student</th>
             <th style="text-align: left; padding: 10px 12px;">Batch</th>
             <th style="text-align: right; padding: 10px 12px;">Tests (${daysWindow}d)</th>
-            <th style="text-align: right; padding: 10px 12px;">Avg Net WPM</th>
+            <th style="text-align: right; padding: 10px 12px;" title="Speed calculated according to actual user submitted time">Submitted-Time Speed</th>
+            <th style="text-align: right; padding: 10px 12px;" title="Speed calculated according to total time allotted">Allotted-Time Speed</th>
             <th style="text-align: right; padding: 10px 12px;">Avg Accuracy</th>
-            <th style="text-align: right; padding: 10px 12px;">Best WPM</th>
-            <th style="text-align: left; padding: 10px 12px; min-width: 260px;">Tests Given (Exercise &amp; Rule)</th>
+            <th style="text-align: left; padding: 10px 12px; min-width: 300px;">Exercise Name &amp; Test Breakdown</th>
           </tr>
         </thead>
         <tbody>
           ${visibleRows.map((r) => {
             const isMe = cuId && String(r.userId) === cuId;
             const testsArr = Array.isArray(r.tests) ? r.tests : [];
+            const avgSubSpd = Number(r.avgSubmittedWpm ?? r.avgWpm ?? 0).toFixed(1);
+            const avgAllotSpd = Number(r.avgAllottedWpm ?? r.avgWpm ?? 0).toFixed(1);
+            const medalStr = r.rank === 1 ? '🥇 #1' : (r.rank === 2 ? '🥈 #2' : (r.rank === 3 ? '🥉 #3' : `#${r.rank}`));
             const testsListHtml = testsArr.length > 0
-              ? `<div style="display:flex; flex-direction:column; gap:5px; max-height:165px; overflow-y:auto; padding-right:4px;">
-                  ${testsArr.map((t, ti) => `
-                    <div style="display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:6px; background:var(--background); border:1px solid var(--border); border-radius:8px; padding:5px 8px; font-size:11.5px;">
-                      <div style="min-width:0; flex:1;">
-                        <span style="font-weight:800; color:var(--secondary);">${ti + 1}. ${escapeHtml(t.exerciseName || 'Exercise')}</span>
-                        <span style="display:inline-block; margin-left:6px; font-size:10.5px; font-weight:700; color:#4f46e5; background:rgba(79,70,229,0.1); padding:1px 6px; border-radius:6px;">${escapeHtml(t.ruleName || 'Standard Rule')}</span>
+              ? `<div style="display:flex; flex-direction:column; gap:6px; max-height:185px; overflow-y:auto; padding-right:4px;">
+                  ${testsArr.map((t, ti) => {
+                    const tSub = Number(t.submittedWpm ?? t.netWpm ?? 0).toFixed(1);
+                    const tAllot = Number(t.allottedWpm ?? t.netWpm ?? 0).toFixed(1);
+                    const usedLbl = t.timeUsedLabel && t.timeUsedLabel !== '—' ? t.timeUsedLabel : '';
+                    const allotLbl = t.timeAllottedLabel && t.timeAllottedLabel !== '—' ? t.timeAllottedLabel : '';
+                    return `
+                      <div style="display:flex; flex-direction:column; gap:3px; background:var(--background); border:1px solid var(--border); border-radius:8px; padding:6px 9px; font-size:11.5px;">
+                        <div style="display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:6px;">
+                          <div style="min-width:0; flex:1;">
+                            <span style="font-weight:800; color:var(--secondary);">${ti + 1}. ${escapeHtml(t.exerciseName || 'Practice Exercise')}</span>
+                            <span style="display:inline-block; margin-left:5px; font-size:10px; font-weight:700; color:#4f46e5; background:rgba(79,70,229,0.1); padding:1px 6px; border-radius:5px;">${escapeHtml(t.ruleName || 'Standard Rule')}</span>
+                          </div>
+                          <span class="mono-num" style="font-size:11px; font-weight:800; color:#059669; white-space:nowrap;">${t.accuracy ?? 0}% Acc</span>
+                        </div>
+                        <div class="mono-num" style="display:flex; flex-wrap:wrap; gap:10px; font-size:10.8px; color:var(--text-muted);">
+                          <span style="color:#0284c7; font-weight:700;">Submitted Time: <strong>${tSub} WPM</strong>${usedLbl ? ` (${escapeHtml(usedLbl)})` : ''}</span>
+                          <span style="color:#4f46e5; font-weight:700;">Allotted Time: <strong>${tAllot} WPM</strong>${allotLbl ? ` (${escapeHtml(allotLbl)})` : ''}</span>
+                        </div>
                       </div>
-                      <span class="mono-num" style="font-size:11px; font-weight:800; color:#059669; white-space:nowrap;">${t.netWpm ?? 0} WPM · ${t.accuracy ?? 0}%</span>
-                    </div>
-                  `).join('')}
+                    `;
+                  }).join('')}
                 </div>`
               : `<span style="font-size:11.5px; color:var(--text-muted);">${r.testsCount} test${r.testsCount === 1 ? '' : 's'} recorded</span>`;
             return `
               <tr style="${isMe ? 'background: rgba(37, 99, 235, 0.08); font-weight: 700;' : ''}">
-                <td style="padding: 10px 12px; font-variant-numeric: tabular-nums; font-weight: 800; color: ${r.rank <= 3 ? '#d97706' : 'var(--secondary)'}; vertical-align:top;">#${r.rank}</td>
+                <td style="padding: 10px 12px; font-variant-numeric: tabular-nums; font-weight: 800; color: ${r.rank <= 3 ? '#d97706' : 'var(--secondary)'}; vertical-align:top; white-space:nowrap;">${medalStr}</td>
                 <td style="padding: 10px 12px; vertical-align:top;">
                   <div style="font-weight: 700; color: var(--secondary);">${escapeHtml(r.name)}${isMe ? ' <span style="color: var(--primary); font-size: 11px;">(You)</span>' : ''}</div>
                   <div style="font-size: 11px; color: var(--text-muted);">${escapeHtml(r.userId)}</div>
                 </td>
                 <td style="padding: 10px 12px; color: var(--text-muted); vertical-align:top;">${escapeHtml(r.batch)}</td>
                 <td style="padding: 10px 12px; text-align: right; font-variant-numeric: tabular-nums; vertical-align:top;">${r.testsCount}</td>
-                <td style="padding: 10px 12px; text-align: right; font-variant-numeric: tabular-nums; font-weight: 800; color: var(--primary); vertical-align:top;">${r.avgWpm}</td>
+                <td style="padding: 10px 12px; text-align: right; font-variant-numeric: tabular-nums; vertical-align:top;">
+                  <div style="font-weight: 800; color: #0284c7;">${avgSubSpd} WPM</div>
+                  <div style="font-size: 10.5px; color: var(--text-muted);">User Time</div>
+                </td>
+                <td style="padding: 10px 12px; text-align: right; font-variant-numeric: tabular-nums; vertical-align:top;">
+                  <div style="font-weight: 800; color: var(--primary);">${avgAllotSpd} WPM</div>
+                  <div style="font-size: 10.5px; color: var(--text-muted);">Best: ${r.bestWpm}</div>
+                </td>
                 <td style="padding: 10px 12px; text-align: right; font-variant-numeric: tabular-nums; font-weight: 700; color: #059669; vertical-align:top;">${r.avgAcc}%</td>
-                <td style="padding: 10px 12px; text-align: right; font-variant-numeric: tabular-nums; vertical-align:top;">${r.bestWpm}</td>
                 <td style="padding: 10px 12px; vertical-align:top;">${testsListHtml}</td>
               </tr>
             `;

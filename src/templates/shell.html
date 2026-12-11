@@ -75,6 +75,11 @@
         </div>
 
         <div style="display: flex; align-items: center; gap: 8px; flex-wrap: nowrap; flex-shrink: 0;">
+          <!-- Progressive Web App (PWA) In-App Install Button (auto-hides when installed/standalone) -->
+          <button type="button" id="rp-pwa-install-btn" class="btn btn-sm" style="display: none; align-items: center; gap: 5px; padding: 5px 10px; min-height: 32px; font-size: 11.5px; font-weight: 800; border-radius: 10px; background: rgba(255,255,255,0.16); color: #ffffff; border: 1px solid rgba(255,255,255,0.34); white-space: nowrap; cursor: pointer;" title="Install RP Skill as an App" aria-label="Install App">
+            <i class="fa-solid fa-mobile-screen-button"></i> <span class="rp-pwa-install-label">Install App</span>
+          </button>
+
           <!-- Notification Bell Icon with 7-Day Upload & Live Alerts (Visible Only When Logged In) -->
           <button type="button" id="header-notification-bell-btn" class="rp-notif-bell-btn" style="display: none;" onclick="toggleNotificationCenterDrawer()" title="Upload & Live Alerts (Auto-removed after 7 days)" aria-label="Notifications">
             <svg class="rp-notif-icon" viewBox="0 0 24 24" fill="none" aria-hidden="true">

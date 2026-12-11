@@ -340,7 +340,12 @@ var WRITE_ACTIONS = {
   'saveBookCoupons': true,
   'deleteBook': true,
   'submitBookOrder': true,
-  'updateBookOrderStatus': true
+  'updateBookOrderStatus': true,
+  'bulkPromoteBatchUsers': true,
+  'saveBookOrderTracking': true,
+  'requestBookRefund': true,
+  'reviewBookRefund': true,
+  'saveBookReview': true
 };
 
 function formatAlertTitleCase_(rawText) {
@@ -553,7 +558,10 @@ function dispatchPortalAction(action, payload) {
       'saveBookCoupons': true,
       'deleteBook': true,
       'getBookOrders': true,
-      'updateBookOrderStatus': true
+      'updateBookOrderStatus': true,
+      'bulkPromoteBatchUsers': true,
+      'saveBookOrderTracking': true,
+      'reviewBookRefund': true
     };
     var SUPERADMIN_ONLY_ACTIONS = {
       'createSpreadsheetBackup': true,
@@ -603,6 +611,9 @@ function dispatchPortalAction(action, payload) {
       'getExamDraft': true,
       'clearExamDraft': true,
       'submitBookOrder': true,
+      'requestBookRefund': true,
+      'saveBookReview': true,
+      'getBookReviews': true,
       'getBookOrders': true,
       'validateBookCoupon': true
     };
@@ -1063,6 +1074,24 @@ function dispatchPortalAction(action, payload) {
         break;
       case 'getBookOrders':
         response = handleGetBookOrders(payload);
+        break;
+      case 'bulkPromoteBatchUsers':
+        response = handleBulkPromoteBatchUsers(payload);
+        break;
+      case 'saveBookOrderTracking':
+        response = handleSaveBookOrderTracking(payload);
+        break;
+      case 'requestBookRefund':
+        response = handleRequestBookRefund(payload);
+        break;
+      case 'reviewBookRefund':
+        response = handleReviewBookRefund(payload);
+        break;
+      case 'saveBookReview':
+        response = handleSaveBookReview(payload);
+        break;
+      case 'getBookReviews':
+        response = handleGetBookReviews(payload);
         break;
       case 'updateBookOrderStatus':
         response = handleUpdateBookOrderStatus(payload);
@@ -1982,6 +2011,14 @@ function resolveTelegramTargetsForBatch_(tgCfg, targetBatchRaw, strictBatchOnly)
   return targets;
 }
 
+function sanitizeTelegramTextClean_(text) {
+  return String(text || '')
+    .replace(/&nbsp;/gi, ' ')
+    .replace(/\u00A0/g, ' ')
+    .replace(/[ \t]{2,}/g, ' ')
+    .trim();
+}
+
 function dispatchServerTelegramNotificationSafe(title, bodyText, tagLabel, targetBatch) {
   try {
     var settings = getSheetData('SETTINGS');
@@ -1998,27 +2035,27 @@ function dispatchServerTelegramNotificationSafe(title, bodyText, tagLabel, targe
     if (!targets.length) {
       return { skipped: true, reason: 'No Telegram channel chat ID configured for target batch.' };
     }
-    var cleanTitle = String(title || 'RP Skill Portal Update').trim();
-    var cleanBody = String(bodyText || '').trim();
-    if (cleanBody.length > 700) cleanBody = cleanBody.slice(0, 700) + '...';
-    var cleanTag = String(tagLabel || '').trim();
+    var cleanTitle = sanitizeTelegramTextClean_(title || 'RP Skill Portal Update');
+    var cleanBody = sanitizeTelegramTextClean_(bodyText || '');
+    if (cleanBody.length > 900) cleanBody = cleanBody.slice(0, 900) + '...';
+    var cleanTag = sanitizeTelegramTextClean_(tagLabel || '');
     var tgUrl = 'https://api.telegram.org/bot' + botToken + '/sendMessage';
     var requests = [];
     for (var t = 0; t < targets.length; t++) {
       var tgt = targets[t];
       if (!tgt || !tgt.chatId) continue;
       var msgParts = [];
-      if (cleanTag) msgParts.push('<b>[' + escapeTelegramHtml(cleanTag) + ']</b>');
+      if (cleanTag) msgParts.push('🏷️ <b>[' + escapeTelegramHtml(cleanTag) + ']</b>');
       msgParts.push('<b>' + escapeTelegramHtml(cleanTitle) + '</b>');
       if (cleanBody && cleanBody !== '-') msgParts.push(escapeTelegramHtml(cleanBody));
-      if (tgt.channelLink) msgParts.push('🔗 <a href="' + escapeTelegramHtml(tgt.channelLink) + '">Join ' + escapeTelegramHtml(tgt.label || 'Official Channel') + '</a>');
+      if (tgt.channelLink) msgParts.push('🔗 <a href="' + escapeTelegramHtml(tgt.channelLink) + '">Open ' + escapeTelegramHtml(tgt.label || 'Official Channel') + '</a>');
       requests.push({
         url: tgUrl,
         method: 'post',
         contentType: 'application/json',
         payload: JSON.stringify({
           chat_id: String(tgt.chatId).trim(),
-          text: msgParts.join('\n\n'),
+          text: sanitizeTelegramTextClean_(msgParts.join('\n\n')),
           parse_mode: 'HTML',
           disable_web_page_preview: true
         }),
@@ -2389,7 +2426,11 @@ var SHEET_SCHEMAS = {
   'BOOK_ORDERS': [
     'OrderID', 'UserID', 'UserName', 'UserEmail', 'UserMobile', 'BookID', 'BookTitle',
     'FormatChosen', 'AmountPaid', 'PaymentRef', 'ShippingAddress', 'City', 'Pincode',
-    'Status', 'AdminNote', 'CreatedAt', 'UpdatedAt', 'CouponCode', 'DiscountAmount', 'ValidUntil'
+    'Status', 'AdminNote', 'CreatedAt', 'UpdatedAt', 'CouponCode', 'DiscountAmount', 'ValidUntil',
+    'CourierPartner', 'TrackingNumber', 'RefundStatus', 'RefundReason', 'RefundNote'
+  ],
+  'BOOK_REVIEWS': [
+    'ReviewID', 'BookID', 'UserID', 'UserName', 'Rating', 'Comment', 'VerifiedBuyer', 'CreatedAt'
   ],
   'BOOK_COUPONS': [
     'Code', 'DiscountType', 'Value', 'AppliesTo', 'TargetBookIds', 'FormatScope',
@@ -2434,8 +2475,8 @@ var SHEET_SCHEMAS = {
   'HOMEWORK': ['ID', 'TargetDate', 'Title', 'Details', 'CreatedDate', 'TargetBatch', 'PublishAt', 'ExpireAt', 'AutoDeleteDays', 'AutoDeleteAt'],
   'ANNOUNCEMENTS': ['ID', 'Title', 'Content', 'PostedDate', 'TargetBatch', 'PublishAt', 'ExpireAt', 'AutoDeleteDays', 'AutoDeleteAt'],
   'FEEDBACK': ['ID', 'UserID', 'UserName', 'Category', 'Message', 'SubmittedDate', 'AdminResponse'],
-  'ACTIVITY_LOGS': ['LogID', 'UserID', 'UserName', 'ActivityType', 'Details', 'Timestamp'],
-  'ACTIVITY_LOGS_ARCHIVE': ['LogID', 'UserID', 'UserName', 'ActivityType', 'Details', 'Timestamp', 'ArchivedAt'],
+  'ACTIVITY_LOGS': ['LogID', 'UserID', 'UserName', 'ActivityType', 'Details', 'Timestamp', 'UserRole', 'IPAddress'],
+  'ACTIVITY_LOGS_ARCHIVE': ['LogID', 'UserID', 'UserName', 'ActivityType', 'Details', 'Timestamp', 'UserRole', 'IPAddress', 'ArchivedAt'],
   'TEST_HISTORY': [
     'HistoryID', 'UserID', 'UserName', 'ExamName', 'PassageTitle', 'TimeDuration',
     'ErrorRelaxed', 'PenaltyWord', 'Date', 'GrossSpeed',
@@ -4015,7 +4056,14 @@ var CACHEABLE_SHEETS = {
   'SETTINGS': true,
   'EVALUATION_RULES': true,
   'FEE_LEDGER': true,
-  'CBT_REVIEW_LOG': true
+  'CBT_REVIEW_LOG': true,
+  'ACTIVITY_LOGS': true,
+  'BOOKS': true,
+  'BOOK_ORDERS': true,
+  'BOOK_REVIEWS': true,
+  'BOOK_COUPONS': true,
+  'BOOK_WISHLIST': true,
+  'ADMIN_AUDIT_LOGS': true
 };
 
 // Multi-chunk CacheService helpers so sheets larger than 95KB are cached reliably (up to ~680KB)
@@ -4078,6 +4126,9 @@ function invalidateSheetCache(sheetName) {
     var cache = DbConnectionManager.getCache();
     if (cache) {
       cacheRemoveChunked(cache, 'SHEET_CACHE_V37_' + sheetName);
+      if (sheetName !== 'USER_PREFERENCES' && sheetName !== 'EXAM_DRAFTS') {
+        cacheRemoveChunked(cache, 'RP_ADMIN_DATA_SNAP_V1');
+      }
       if (sheetName === 'ACTIVITY_LOGS' || sheetName === 'ACTIVITY_LOGS_ARCHIVE') {
         cache.remove('RP_FAST_VISITS_V2');
       }
@@ -6105,6 +6156,7 @@ function handleUpdateProfile(payload) {
       }, existingPrefs);
 
       invalidateSheetCache('USERS');
+      try { propagateUserIdentityAcrossSheets_(userId, name, ''); } catch (_propErr) {}
 
       var plainText =
         'Hello ' + name + ',\n\n' +
@@ -6988,14 +7040,35 @@ function handleUploadMaterial(payload) {
         dispatchServerTelegramNotificationSafe('📝 New Daily Homework (' + defaultDash(payload.targetDate) + '): ' + (payload.title || 'Homework'), payload.details || payload.contentOrUrl || '', 'HOMEWORK • ' + targetBatchForTg, targetBatchForTg);
       }
     } else if (normalizedType === 'audio' || normalizedType === 'typingtest' || normalizedType === 'cbttest' || normalizedType === 'pitman' || normalizedType === 'pdf' || normalizedType === 'video' || normalizedType === 'learningtyping' || normalizedType === 'word') {
-      var matTypeLabel = normalizedType === 'audio' ? 'AUDIO DICTATION'
-        : (normalizedType === 'cbttest' ? 'CBT EXAM'
-        : (normalizedType === 'typingtest' ? 'TYPING TEST'
-        : (normalizedType === 'pitman' ? 'PITMAN SHORTHAND'
-        : (normalizedType === 'pdf' ? 'PDF / E-BOOK'
-        : (normalizedType === 'video' ? 'VIDEO LECTURE'
-        : (normalizedType === 'learningtyping' ? 'LEARNING PASSAGE' : 'OUTLINES / VOCAB'))))));
-      dispatchServerTelegramNotificationSafe('📚 New ' + matTypeLabel + ' Uploaded: ' + (payload.title || 'Material'), (payload.category ? ('Category: ' + payload.category + ' | ') : '') + 'Subtab: ' + (payload.subtab || '-'), targetBatchForTg, targetBatchForTg);
+      var matTypeIcon = normalizedType === 'audio' ? '🎧'
+        : (normalizedType === 'cbttest' ? '💻'
+        : (normalizedType === 'typingtest' ? '⌨️'
+        : (normalizedType === 'pitman' ? '✍️'
+        : (normalizedType === 'pdf' ? '📄'
+        : (normalizedType === 'video' ? '🎬'
+        : (normalizedType === 'learningtyping' ? '🎓' : '📖'))))));
+      var matTypeLabel = normalizedType === 'audio' ? 'Audio Dictation'
+        : (normalizedType === 'cbttest' ? 'CBT Mock Test'
+        : (normalizedType === 'typingtest' ? 'Skill Typing Passage'
+        : (normalizedType === 'pitman' ? 'Pitman Shorthand'
+        : (normalizedType === 'pdf' ? 'PDF / Study Notes'
+        : (normalizedType === 'video' ? 'Video Lecture'
+        : (normalizedType === 'learningtyping' ? 'Learning Typing Lesson' : 'Hard Words & Outlines'))))));
+      var batchNice = (targetBatchForTg === 'ALL_BATCHES' || targetBatchForTg === 'ALL') ? 'All Batches' : targetBatchForTg;
+      var accessNice = String(payload.accessLevel || 'user').toUpperCase();
+      var richLines = [
+        '📂 Section: ' + (payload.subtab || payload.category || 'General'),
+        '🎯 Batch: ' + batchNice + ' | 🔐 Access: ' + accessNice
+      ];
+      if (payload.difficulty && payload.difficulty !== '-') richLines.push('⚡ Difficulty: ' + payload.difficulty);
+      if (payload.examDate && payload.examDate !== '-') richLines.push('📅 Exam Date: ' + payload.examDate);
+      richLines.push('🚀 Open RP Skill | Ranjan Pathshala Portal to access it now!');
+      dispatchServerTelegramNotificationSafe(
+        matTypeIcon + ' New ' + matTypeLabel + ': ' + (payload.title || 'Study Material'),
+        richLines.join('\n'),
+        'NEW UPLOAD • ' + batchNice,
+        targetBatchForTg
+      );
     }
   }
 
@@ -7702,18 +7775,25 @@ function handleLogActivity(payload) {
   if (!isStaffOrInternal && /^(ADMIN_|SUPERADMIN_|SECURITY_|BACKUP_|ARCHIVE_|ROLE_|FEE_VERIFY)/i.test(rawActType)) {
     rawActType = 'USER_EVENT';
   }
+  var clientIp = String(payload._clientIp || payload.ipAddress || payload.IPAddress || '').trim().slice(0, 64) || '-';
   var logId = 'LOG-' + Date.now() + '-' + Math.floor(100 + Math.random() * 900);
   var actorLabel = formatCanonicalActivityActor_(payload.userName || 'Anonymous', effectiveRole);
+  var detailsWithIp = sanitizeInput(payload.details);
+  if (clientIp !== '-' && detailsWithIp.indexOf('[IP:') === -1) {
+    detailsWithIp = detailsWithIp + ' [IP:' + clientIp + ']';
+  }
   appendMappedSheetRow(sheet, 'ACTIVITY_LOGS', {
     'LogID': logId,
     'UserID': effectiveUid,
     'UserName': sanitizeInput(actorLabel),
+    'UserRole': effectiveRole || 'user',
+    'IPAddress': clientIp,
     'ActivityType': defaultDash(rawActType),
-    'Details': sanitizeInput(payload.details),
+    'Details': detailsWithIp,
     'Timestamp': new Date().toISOString()
   });
   invalidateSheetCache('ACTIVITY_LOGS');
-  return { success: true, logId: logId };
+  return { success: true, logId: logId, ipAddress: clientIp };
 }
 
 function handleSubmitFeedback(payload) {
@@ -7767,6 +7847,25 @@ function handleAdminReplyFeedback(payload) {
 
 function handleGetAdminData(payload) {
   payload = payload || {};
+  var isDefaultAdminSnap = !payload.forceFresh &&
+    !payload.startDate && !payload.endDate &&
+    !(parseInt(payload.daysWindow || 0, 10) > 0) &&
+    (payload.logsCursor === undefined || payload.logsCursor === null || payload.logsCursor === '') &&
+    (payload.historyCursor === undefined || payload.historyCursor === null || payload.historyCursor === '') &&
+    (!payload.logsPage || parseInt(payload.logsPage, 10) <= 1) &&
+    (!payload.historyPage || parseInt(payload.historyPage, 10) <= 1) &&
+    !(parseInt(payload.usersLimit || 0, 10) > 0) &&
+    !(parseInt(payload.materialsLimit || 0, 10) > 0);
+  if (isDefaultAdminSnap) {
+    try {
+      var snapCache = CacheService.getScriptCache();
+      var cachedSnapStr = snapCache ? cacheGetChunked(snapCache, 'RP_ADMIN_DATA_SNAP_V1') : null;
+      if (cachedSnapStr) {
+        var parsedSnap = JSON.parse(cachedSnapStr);
+        if (parsedSnap && parsedSnap.success) return parsedSnap;
+      }
+    } catch (_snapReadErr) {}
+  }
   // Automatically sweep expired batch enrollments into Free Tier at most once every 30 minutes (keeps Admin Panel load fast)
   try {
     var sweepCache = CacheService.getScriptCache();
@@ -7850,7 +7949,14 @@ function handleGetAdminData(payload) {
     if (!isNaN(eParsed)) endBoundMs = eParsed;
   }
 
-  var allLogs = getSheetData('ACTIVITY_LOGS').slice().reverse();
+  var logsLimit = Math.min(500, Math.max(25, parseInt(payload.logsLimit || 150, 10) || 150));
+  var hasLogsCursor = payload.logsCursor !== undefined && payload.logsCursor !== null && payload.logsCursor !== '';
+  var logsPage = Math.max(1, parseInt(payload.logsPage || 1, 10) || 1);
+  var logsStart = hasLogsCursor ? Math.max(0, parseInt(payload.logsCursor, 10) || 0) : ((logsPage - 1) * logsLimit);
+  var useFastLogsTail = !(startBoundMs > 0 || endBoundMs > 0) && logsStart === 0;
+  var allLogs = useFastLogsTail
+    ? getLastSheetRowsFast_('ACTIVITY_LOGS', Math.max(logsLimit + 100, 260)).slice().reverse()
+    : getSheetData('ACTIVITY_LOGS').slice().reverse();
   if (startBoundMs > 0 || endBoundMs > 0) {
     allLogs = allLogs.filter(function(l) {
       var ts = new Date(l.Timestamp || l.Date || 0).getTime();
@@ -7862,10 +7968,6 @@ function handleGetAdminData(payload) {
   }
   var totalLogsCount = allLogs.length;
   var violationCount = allLogs.filter(function(l) { return l.ActivityType === 'SECURITY_VIOLATION'; }).length;
-  var logsLimit = Math.min(500, Math.max(25, parseInt(payload.logsLimit || 150, 10) || 150));
-  var hasLogsCursor = payload.logsCursor !== undefined && payload.logsCursor !== null && payload.logsCursor !== '';
-  var logsPage = Math.max(1, parseInt(payload.logsPage || 1, 10) || 1);
-  var logsStart = hasLogsCursor ? Math.max(0, parseInt(payload.logsCursor, 10) || 0) : ((logsPage - 1) * logsLimit);
   var logs = allLogs.slice(logsStart, logsStart + logsLimit);
   var logsHasMore = (logsStart + logs.length) < totalLogsCount;
   var logsNextCursor = logsHasMore ? (logsStart + logs.length) : null;
@@ -7873,7 +7975,14 @@ function handleGetAdminData(payload) {
   var feedback = getSheetData('FEEDBACK').slice().reverse();
   var materials = hydrateCbtMaterialsWithQuestions_(getSheetData('MATERIALS'));
 
-  var allHistory = getSheetData('TEST_HISTORY').slice().reverse();
+  var historyLimit = Math.min(500, Math.max(25, parseInt(payload.historyLimit || 150, 10) || 150));
+  var hasHistoryCursor = payload.historyCursor !== undefined && payload.historyCursor !== null && payload.historyCursor !== '';
+  var historyPage = Math.max(1, parseInt(payload.historyPage || 1, 10) || 1);
+  var historyStart = hasHistoryCursor ? Math.max(0, parseInt(payload.historyCursor, 10) || 0) : ((historyPage - 1) * historyLimit);
+  var useFastHistoryTail = !(startBoundMs > 0 || endBoundMs > 0) && historyStart === 0;
+  var allHistory = useFastHistoryTail
+    ? getLastSheetRowsFast_('TEST_HISTORY', Math.max(historyLimit + 100, 260)).slice().reverse()
+    : getSheetData('TEST_HISTORY').slice().reverse();
   if (startBoundMs > 0 || endBoundMs > 0) {
     allHistory = allHistory.filter(function(h) {
       var ts = new Date(h.Date || h.Timestamp || 0).getTime();
@@ -7884,10 +7993,6 @@ function handleGetAdminData(payload) {
     });
   }
   var totalHistoryCount = allHistory.length;
-  var historyLimit = Math.min(500, Math.max(25, parseInt(payload.historyLimit || 150, 10) || 150));
-  var hasHistoryCursor = payload.historyCursor !== undefined && payload.historyCursor !== null && payload.historyCursor !== '';
-  var historyPage = Math.max(1, parseInt(payload.historyPage || 1, 10) || 1);
-  var historyStart = hasHistoryCursor ? Math.max(0, parseInt(payload.historyCursor, 10) || 0) : ((historyPage - 1) * historyLimit);
   var history = allHistory.slice(historyStart, historyStart + historyLimit).map(projectLightweightHistoryRow);
   var historyHasMore = (historyStart + history.length) < totalHistoryCount;
   var historyNextCursor = historyHasMore ? (historyStart + history.length) : null;
@@ -8044,7 +8149,7 @@ function handleGetAdminData(payload) {
   var pagedMaterials = materialsLimit > 0 ? allMaterials.slice(materialsOffset, materialsOffset + materialsLimit) : allMaterials;
   var materialsHasMore = materialsLimit > 0 ? (materialsOffset + pagedMaterials.length) < totalMaterialsCount : false;
 
-  return {
+  var adminResultObj = {
     success: true,
     users: pagedUsers,
     totalUsersCount: totalUsersCount,
@@ -8095,6 +8200,15 @@ function handleGetAdminData(payload) {
     dailyAutoConfig: adminAutoSched.dailyAutoConfig,
     liveRankAutoConfig: adminAutoSched.liveRankAutoConfig
   };
+  if (isDefaultAdminSnap) {
+    try {
+      var snapSaveCache = CacheService.getScriptCache();
+      if (snapSaveCache) {
+        cachePutChunked(snapSaveCache, 'RP_ADMIN_DATA_SNAP_V1', JSON.stringify(adminResultObj), 45);
+      }
+    } catch (_snapSaveErr) {}
+  }
+  return adminResultObj;
 }
 
 function handleAdminUpdateUserDetails(payload) {
@@ -8213,6 +8327,7 @@ function handleAdminUpdateUserDetails(payload) {
   }, prefs);
 
   invalidateSheetCache('USERS');
+  try { propagateUserIdentityAcrossSheets_(targetUserId, newName, ''); } catch (_propAdminErr) {}
   handleLogActivity({
     userId: requesterId || 'ADMIN',
     userName: payload.actorName || 'Admin/Superadmin',
@@ -15831,16 +15946,22 @@ function handleGetAdminLiveTestRanks(payload) {
     var wrongTypedVal = parseFloat(row.WrongTyped || 0) || 0;
     var wordLeftVal = parseFloat(row.WordLeft || 0) || 0;
     var extraTypedVal = parseFloat(row.ExtraTyped || 0) || 0;
+    var fullMistakesVal = parseFloat(row.FullMistakes || 0) || 0;
+    var halfMistakesVal = parseFloat(row.HalfMistakes || 0) || 0;
     var computedErrs = wrongTypedVal + wordLeftVal + extraTypedVal;
-    var errs = row.TotalErrors !== undefined && row.TotalErrors !== '' && row.TotalErrors !== '-'
-      ? (parseFloat(row.TotalErrors || 0) || 0)
-      : computedErrs;
+    var errs = (fullMistakesVal > 0 || halfMistakesVal > 0)
+      ? Math.round((fullMistakesVal + halfMistakesVal * 0.5) * 100) / 100
+      : (row.TotalWeightedMistakes !== undefined && row.TotalWeightedMistakes !== '' && row.TotalWeightedMistakes !== '-'
+          ? (parseFloat(row.TotalWeightedMistakes || 0) || 0)
+          : (row.TotalErrors !== undefined && row.TotalErrors !== '' && row.TotalErrors !== '-'
+              ? (parseFloat(row.TotalErrors || 0) || 0)
+              : computedErrs));
     var correctWordsVal = parseFloat(row.CorrectWords !== undefined ? row.CorrectWords : 0) || 0;
     var marksObtVal = parseFloat(row.MarksObtained !== undefined ? row.MarksObtained : acc) || 0;
     var totalMarksVal = parseFloat(row.TotalMarks !== undefined ? row.TotalMarks : 100) || 100;
     var timeUsedVal = String((row.TimeUsed && row.TimeUsed !== '-') ? row.TimeUsed : ((row.TimeTaken && row.TimeTaken !== '-') ? row.TimeTaken : '-')).trim();
-    var resolvedDisplayName = String(row.UserName || userNameMap[rowUid] || rowUid);
-    var resolvedTime = String(row.Timestamp || '');
+    var resolvedDisplayName = String(userNameMap[rowUid] || row.UserName || rowUid);
+    var resolvedTime = formatCleanSheetTimestamp_(row.Timestamp);
     var candidateObj = {
       userId: rowUid,
       name: resolvedDisplayName,
@@ -15857,8 +15978,8 @@ function handleGetAdminLiveTestRanks(payload) {
       wordLeft: wordLeftVal,
       extraTyped: extraTypedVal,
       totalErrors: errs,
-      fullMistakes: parseFloat(row.FullMistakes || 0) || 0,
-      halfMistakes: parseFloat(row.HalfMistakes || 0) || 0,
+      fullMistakes: fullMistakesVal,
+      halfMistakes: halfMistakesVal,
       marksObtained: marksObtVal,
       totalMarks: totalMarksVal,
       timeUsed: timeUsedVal,
@@ -16159,10 +16280,10 @@ function publishSingleEndedLiveTestRankList_(lt, forceRepublish, telegramOnly, d
         '📌 <b>Test:</b> ' + escapeTelegramHtml(testTitle) + ' (' + escapeTelegramHtml(catUpper) + ')',
         '🎯 <b>Batch:</b> ' + escapeTelegramHtml(batchDisplay),
         '⏰ <b>Window:</b> ' + escapeTelegramHtml(startLabel + ' → ' + endLabel),
-        '👥 <b>Submissions:</b> ' + ranks.length + ' &nbsp;|&nbsp; ✅ <b>Qualified:</b> ' + qualifiedCount + ' (' + passRatePct + '%)',
+        '👥 <b>Submissions:</b> ' + ranks.length + ' | ✅ <b>Qualified:</b> ' + qualifiedCount + ' (' + passRatePct + '%)',
         '📄 <i>Open the attached Official Rank List PDF for the complete merit sheet.</i>'
       ];
-      var tgPdfCaption = captionLines.join('\n').slice(0, 1000);
+      var tgPdfCaption = sanitizeTelegramTextClean_(captionLines.join('\n')).slice(0, 1000);
 
       for (var t = 0; t < tgTargets.length; t++) {
         var tgt = tgTargets[t];
@@ -16182,8 +16303,8 @@ function publishSingleEndedLiveTestRankList_(lt, forceRepublish, telegramOnly, d
     }
   }
 
-  // 2. Superadmin Email Report (Executive Summary ONLY in body; complete rank sheet ONLY in attached PDF)
-  var superadminEmails = shouldSendEmail ? getAllSuperadminEmailsForReports_() : [];
+  // 2. Superadmin, Admin & Batch Monitor Email Report (PDF Attached)
+  var superadminEmails = shouldSendEmail ? getStaffAndBatchMonitorEmails_(isAllBatch ? 'ALL' : targetBatchRaw) : [];
   var emailedTo = [];
   var emailErrors = [];
   var participantEmailedCount = 0;
@@ -16389,15 +16510,39 @@ function handlePublishLiveTestRankList(payload) {
       : singleRes;
   }
 
-  var published = [];
+  var dueEndedTests = [];
   for (var j = 0; j < liveTests.length; j++) {
     var lt = liveTests[j];
     var eMs = lt && lt.endTime ? new Date(lt.endTime).getTime() : 0;
     if (!eMs || isNaN(eMs)) continue;
     var ageMs = Date.now() - eMs;
     if (ageMs >= 0 && ageMs <= 48 * 3600000) {
-      var r = publishSingleEndedLiveTestRankList_(lt, forceRepublish, reqChan === 'telegram', reqChan);
-      if (r && r.success) published.push(r);
+      dueEndedTests.push(lt);
+    }
+  }
+
+  // Two-pass dispatch so multiple simultaneous ended live tests ALL send their Telegram PDFs
+  // immediately (Pass 1) before participant email loops run (Pass 2), preventing Test #1 emails from timing out Test #2!
+  var published = [];
+  var publishedIdMap = {};
+  if (reqChan === 'both' || reqChan === 'telegram') {
+    for (var tj = 0; tj < dueEndedTests.length; tj++) {
+      var tgR = publishSingleEndedLiveTestRankList_(dueEndedTests[tj], forceRepublish, true, 'telegram');
+      if (tgR && tgR.success) {
+        published.push(tgR);
+        publishedIdMap[String(dueEndedTests[tj].id)] = true;
+      }
+    }
+  }
+  if (reqChan === 'both' || reqChan === 'email') {
+    var emailPassStartMs = Date.now();
+    for (var ej = 0; ej < dueEndedTests.length; ej++) {
+      if ((Date.now() - emailPassStartMs) > 120000) break;
+      var emR = publishSingleEndedLiveTestRankList_(dueEndedTests[ej], forceRepublish, false, 'email');
+      if (emR && emR.success && !publishedIdMap[String(dueEndedTests[ej].id)]) {
+        published.push(emR);
+        publishedIdMap[String(dueEndedTests[ej].id)] = true;
+      }
     }
   }
   return {
@@ -17005,6 +17150,50 @@ function handleGetBatchLeaderboard(payload) {
     var acc = parseFloat(row.AccuracyPercentage !== undefined ? row.AccuracyPercentage : (row.Accuracy || 0)) || 0;
     if (wpm <= 0 && acc <= 0) continue;
 
+    var parseDurSecs_ = function(rawVal, defaultUnit) {
+      if (rawVal === null || rawVal === undefined) return 0;
+      if (typeof rawVal === 'number') {
+        return rawVal > 0 ? Math.round(defaultUnit === 'min' ? rawVal * 60 : rawVal) : 0;
+      }
+      var s = String(rawVal).trim();
+      if (!s || s === '-') return 0;
+      var hm = s.match(/(?:(\d+(?:\.\d+)?)\s*h(?:ours?|rs?)?)?\s*(?:(\d+(?:\.\d+)?)\s*m(?:in(?:ute)?s?)?)?\s*(?:(\d+(?:\.\d+)?)\s*s(?:ec(?:ond)?s?)?)?$/i);
+      if (hm && (hm[1] || hm[2] || hm[3])) {
+        var tot = (parseFloat(hm[1] || '0') || 0) * 3600 + (parseFloat(hm[2] || '0') || 0) * 60 + (parseFloat(hm[3] || '0') || 0);
+        if (tot > 0) return Math.round(tot);
+      }
+      var cm = s.match(/^(\d+):(\d{1,2})(?::(\d{1,2}))?$/);
+      if (cm) {
+        return cm[3] !== undefined ? (Number(cm[1]) * 3600 + Number(cm[2]) * 60 + Number(cm[3])) : (Number(cm[1]) * 60 + Number(cm[2]));
+      }
+      var nv = parseFloat(s.replace(/[^0-9.]/g, ''));
+      if (!isFinite(nv) || nv <= 0) return 0;
+      if (/sec|s$/i.test(s) && !/min/i.test(s)) return Math.round(nv);
+      if (/min|m$/i.test(s)) return Math.round(nv * 60);
+      return Math.round(defaultUnit === 'min' ? nv * 60 : nv);
+    };
+    var allottedSecs = parseDurSecs_(row.TimeDuration || row.AllottedTime || '', 'min');
+    var usedSecs = parseDurSecs_(row.TimeUsed || row.SubmittedTime || '', 'sec');
+    var explicitUserWpm = parseFloat(row.UserTimeNetSpeed || row.SubmittedWPM || 0) || 0;
+    var submittedWpm = explicitUserWpm > 0
+      ? Math.min(250, Math.round(explicitUserWpm * 10) / 10)
+      : (wpm > 0 && usedSecs > 0 && allottedSecs > 0 ? Math.min(250, Math.round((wpm * (allottedSecs / usedSecs)) * 10) / 10) : wpm);
+
+    var rawExamTitle = String(row.ExamName || '').trim();
+    var exTitle = String(row.PassageTitle || row.ExerciseName || row.MaterialTitle || '').replace(/^Master\s+Passage:\s*/i, '').trim();
+    var rName = String(row.ExamRule || row.RuleName || '').trim();
+    if ((!exTitle || exTitle === '-') && rawExamTitle && rawExamTitle !== '-') {
+      if (rawExamTitle.indexOf('|') !== -1) {
+        var eParts = rawExamTitle.split('|').map(function(p) { return p.trim(); }).filter(Boolean);
+        if ((!rName || rName === '-') && eParts.length > 1) rName = eParts[0];
+        exTitle = eParts.length > 1 ? eParts.slice(1).join(' | ') : eParts[0];
+      } else {
+        exTitle = rawExamTitle;
+      }
+    }
+    if (!exTitle || exTitle === '-') exTitle = 'Practice Exercise';
+    if (!rName || rName === '-') rName = 'Standard Rule';
+
     var userBatches = uInfo.batches;
     for (var bIdx = 0; bIdx < userBatches.length; bIdx++) {
       var bName = userBatches[bIdx];
@@ -17022,21 +17211,38 @@ function handleGetBatchLeaderboard(payload) {
           batch: bName,
           testsCount: 0,
           totalWpm: 0,
+          totalSubmittedWpm: 0,
           totalAcc: 0,
           bestWpm: 0,
+          bestSubmittedWpm: 0,
           bestAcc: 0,
-          lastTestDate: ''
+          lastTestDate: '',
+          tests: []
         };
       }
       var bucket = aggByBatchUser[compositeKey];
       bucket.testsCount += 1;
       bucket.totalWpm += wpm;
+      bucket.totalSubmittedWpm += submittedWpm;
       bucket.totalAcc += acc;
       if (wpm > bucket.bestWpm) bucket.bestWpm = wpm;
+      if (submittedWpm > bucket.bestSubmittedWpm) bucket.bestSubmittedWpm = submittedWpm;
       if (acc > bucket.bestAcc) bucket.bestAcc = acc;
       if (!bucket.lastTestDate || rowMs > new Date(bucket.lastTestDate).getTime()) {
         bucket.lastTestDate = String(rawDate);
       }
+      bucket.tests.push({
+        exerciseName: exTitle,
+        ruleName: rName,
+        netWpm: Math.round(wpm * 10) / 10,
+        allottedWpm: Math.round(wpm * 10) / 10,
+        submittedWpm: Math.round(submittedWpm * 10) / 10,
+        timeUsed: String(row.TimeUsed && row.TimeUsed !== '-' ? row.TimeUsed : ''),
+        timeAllotted: String(row.TimeDuration && row.TimeDuration !== '-' ? row.TimeDuration : ''),
+        accuracy: Math.round(acc * 10) / 10,
+        dateStr: String(rawDate || '').split('T')[0],
+        ts: rowMs
+      });
     }
   }
 
@@ -17046,8 +17252,11 @@ function handleGetBatchLeaderboard(payload) {
     if (!aggByBatchUser.hasOwnProperty(key)) continue;
     var rec = aggByBatchUser[key];
     var avgWpm = Math.round((rec.totalWpm / rec.testsCount) * 10) / 10;
+    var avgSubmittedWpm = Math.round((rec.totalSubmittedWpm / rec.testsCount) * 10) / 10;
     var avgAcc = Math.round((rec.totalAcc / rec.testsCount) * 10) / 10;
     var score = Math.round(((avgAcc * 0.55) + (Math.min(120, avgWpm) * 0.45)) * 100) / 100;
+    rec.tests.sort(function(a, b) { return (b.ts || 0) - (a.ts || 0); });
+    var recentTests = rec.tests.slice(0, 15);
     if (!grouped[rec.batch]) grouped[rec.batch] = [];
     var rowItem = {
       userId: rec.userId,
@@ -17056,12 +17265,16 @@ function handleGetBatchLeaderboard(payload) {
       batch: rec.batch,
       testsCount: rec.testsCount,
       avgWpm: avgWpm,
+      avgAllottedWpm: avgWpm,
+      avgSubmittedWpm: avgSubmittedWpm,
       avgAcc: avgAcc,
       avgAccuracy: avgAcc,
       bestWpm: Math.round(rec.bestWpm * 10) / 10,
+      bestSubmittedWpm: Math.round(rec.bestSubmittedWpm * 10) / 10,
       bestAccuracy: Math.round(rec.bestAcc * 10) / 10,
       compositeScore: score,
-      lastTestDate: rec.lastTestDate
+      lastTestDate: rec.lastTestDate,
+      tests: recentTests
     };
     grouped[rec.batch].push(rowItem);
     flatLeaderboard.push(rowItem);
@@ -17094,12 +17307,16 @@ function handleGetBatchLeaderboard(payload) {
       batch: entry.batch,
       testsCount: entry.testsCount,
       avgWpm: entry.avgWpm,
+      avgAllottedWpm: entry.avgAllottedWpm,
+      avgSubmittedWpm: entry.avgSubmittedWpm,
       avgAcc: entry.avgAcc,
       avgAccuracy: entry.avgAccuracy,
       bestWpm: entry.bestWpm,
+      bestSubmittedWpm: entry.bestSubmittedWpm,
       bestAccuracy: entry.bestAccuracy,
       compositeScore: entry.compositeScore,
-      lastTestDate: entry.lastTestDate
+      lastTestDate: entry.lastTestDate,
+      tests: entry.tests
     };
   });
 
@@ -20144,9 +20361,7 @@ function handleDispatchLiveTestAutoReminder(payload) {
     var scheduledList = parseScheduledLiveTestsSettings(settingsRows) || [];
     var nowMs = Date.now();
     var lookAheadMs = isAutoTrigger ? (20 * 60 * 1000) : (24 * 60 * 60 * 1000);
-    var dispatchedCount = 0;
-    var checkedCount = 0;
-    var failReasons = [];
+    var dueReminderTests = [];
     for (var idx = 0; idx < scheduledList.length; idx++) {
       var item = scheduledList[idx];
       if (!item || !item.id) continue;
@@ -20159,23 +20374,58 @@ function handleDispatchLiveTestAutoReminder(payload) {
       var effectiveLookAheadMs = isAutoTrigger ? (Math.max(20, itemRemMins + 5) * 60 * 1000) : lookAheadMs;
       var diffMs = sMs - nowMs;
       if (diffMs >= -(10 * 60 * 1000) && diffMs <= effectiveLookAheadMs) {
-        checkedCount++;
         var minsLeft = diffMs <= 0 ? 1 : Math.max(1, Math.min(1440, Math.round(diffMs / 60000)));
-        var singleRes = handleDispatchLiveTestAutoReminder({
-          liveTestId: item.id,
-          title: item.title || 'Scheduled Live Test',
-          targetBatch: item.targetBatch || 'ALL',
-          category: item.category || 'LIVE TEST',
+        dueReminderTests.push({
+          item: item,
           minutesBefore: isAutoTrigger ? itemRemMins : minsLeft,
-          statusMode: diffMs <= 0 ? 'live_now' : 'upcoming',
-          startTime: item.startTime || '',
-          deliveryChannel: reqChan,
+          statusMode: diffMs <= 0 ? 'live_now' : 'upcoming'
+        });
+      }
+    }
+    var dispatchedCount = 0;
+    var checkedCount = dueReminderTests.length;
+    var failReasons = [];
+    // Pass 1: Dispatch ALL Telegram reminders immediately so multiple concurrent tests never stall behind emails
+    if (reqChan === 'telegram' || reqChan === 'both') {
+      for (var ti = 0; ti < dueReminderTests.length; ti++) {
+        var dItem = dueReminderTests[ti];
+        var tgSingle = handleDispatchLiveTestAutoReminder({
+          liveTestId: dItem.item.id,
+          title: dItem.item.title || 'Scheduled Live Test',
+          targetBatch: dItem.item.targetBatch || 'ALL',
+          category: dItem.item.category || 'LIVE TEST',
+          minutesBefore: dItem.minutesBefore,
+          statusMode: dItem.statusMode,
+          startTime: dItem.item.startTime || '',
+          deliveryChannel: 'telegram',
           force: forceResend
         });
-        if (singleRes && singleRes.success && !singleRes.alreadySent) {
+        if (tgSingle && tgSingle.success && !tgSingle.alreadySent) {
           dispatchedCount++;
-        } else if (singleRes && singleRes.success === false && singleRes.message) {
-          failReasons.push(singleRes.message);
+        } else if (tgSingle && tgSingle.success === false && tgSingle.message) {
+          failReasons.push(tgSingle.message);
+        }
+      }
+    }
+    // Pass 2: Dispatch Email reminders for all due tests
+    if (reqChan === 'email' || reqChan === 'both') {
+      for (var ei = 0; ei < dueReminderTests.length; ei++) {
+        var eItem = dueReminderTests[ei];
+        var emSingle = handleDispatchLiveTestAutoReminder({
+          liveTestId: eItem.item.id,
+          title: eItem.item.title || 'Scheduled Live Test',
+          targetBatch: eItem.item.targetBatch || 'ALL',
+          category: eItem.item.category || 'LIVE TEST',
+          minutesBefore: eItem.minutesBefore,
+          statusMode: eItem.statusMode,
+          startTime: eItem.item.startTime || '',
+          deliveryChannel: 'email',
+          force: forceResend
+        });
+        if (emSingle && emSingle.success && !emSingle.alreadySent && reqChan === 'email') {
+          dispatchedCount++;
+        } else if (emSingle && emSingle.success === false && emSingle.message) {
+          failReasons.push(emSingle.message);
         }
       }
     }
@@ -21004,22 +21254,38 @@ function handleSendScorecardPdf(payload) {
     return { success: false, message: 'Failed to generate Scorecard PDF document.' };
   }
 
-  // Strictly Email-Only to the requesting user (NEVER broadcast individual scorecards to Telegram or other users)
+  // Send official PDF scorecard to the student AND copy Batch Monitor(s) + Admin(s)
   if (!targetEmail || targetEmail.indexOf('@') < 1) {
     return { success: false, message: 'No valid email address found on your profile.' };
   }
   try {
     var scGreet = buildRoleTaggedGreetingParts_(targetEmail, userName, '');
-    MailApp.sendEmail({
+    var staffCopies = [];
+    try {
+      var staffList = getStaffAndBatchMonitorEmails_(mergedData.batch);
+      var targetLow = targetEmail.toLowerCase();
+      for (var scIdx = 0; scIdx < staffList.length; scIdx++) {
+        if (staffList[scIdx] && staffList[scIdx] !== targetLow) {
+          staffCopies.push(staffList[scIdx]);
+        }
+      }
+    } catch (_stCopyErr) {}
+
+    var mailPayload = {
       to: targetEmail,
       subject: 'RP Skill Official Scorecard PDF — ' + mergedData.passageTitle + ' (' + mergedData.accuracy + '% Accuracy)',
-      body: scGreet.plainLine + '\n\nAttached is your official color-coded Detailed Scorecard PDF from RP Skill | Ranjan Pathshala.\n\nExercise: ' + mergedData.passageTitle + '\nRule: ' + mergedData.examName + '\nAccuracy: ' + mergedData.accuracy + '%\nNet Speed: ' + mergedData.netSpeed + ' WPM\nStatus: ' + mergedData.status + '\n\nBest Regards,\nRP Skill | Ranjan Pathshala',
-      htmlBody: '<div style="font-family:Arial,sans-serif;color:#0f172a;max-width:600px;">' + scGreet.htmlBanner + '<div style="background:linear-gradient(135deg,#1e1b4b,#2563eb,#0d9488);color:#fff;padding:16px 20px;border-radius:10px;"><h2 style="margin:0;font-size:18px;">RP Skill | Ranjan Pathshala</h2><p style="margin:4px 0 0;font-size:13px;opacity:0.9;">Official Color-Coded Scorecard PDF</p></div><p style="margin-top:14px;">Your official color-coded Detailed Scorecard PDF for <strong>' + escapeTelegramHtml(mergedData.passageTitle) + '</strong> is attached to this email.</p><p><strong>Status:</strong> ' + escapeTelegramHtml(mergedData.status) + ' | <strong>Accuracy:</strong> ' + mergedData.accuracy + '% | <strong>Net Speed:</strong> ' + mergedData.netSpeed + ' WPM</p></div>',
+      body: scGreet.plainLine + '\n\nAttached is the official color-coded Detailed Scorecard PDF from RP Skill | Ranjan Pathshala.\n\nCandidate: ' + mergedData.userName + ' (' + mergedData.userId + ')\nBatch: ' + mergedData.batch + '\nExercise: ' + mergedData.passageTitle + '\nRule: ' + mergedData.examName + '\nAccuracy: ' + mergedData.accuracy + '%\nNet Speed: ' + mergedData.netSpeed + ' WPM\nStatus: ' + mergedData.status + '\n\nBest Regards,\nRP Skill | Ranjan Pathshala',
+      htmlBody: '<div style="font-family:Arial,sans-serif;color:#0f172a;max-width:600px;">' + scGreet.htmlBanner + '<div style="background:linear-gradient(135deg,#1e1b4b,#2563eb,#0d9488);color:#fff;padding:16px 20px;border-radius:10px;"><h2 style="margin:0;font-size:18px;">RP Skill | Ranjan Pathshala</h2><p style="margin:4px 0 0;font-size:13px;opacity:0.9;">Official Color-Coded Scorecard PDF</p></div><p style="margin-top:14px;">Official color-coded Detailed Scorecard PDF for <strong>' + escapeTelegramHtml(mergedData.userName) + '</strong> — <strong>' + escapeTelegramHtml(mergedData.passageTitle) + '</strong> (Batch: ' + escapeTelegramHtml(mergedData.batch) + ') is attached.</p><p><strong>Status:</strong> ' + escapeTelegramHtml(mergedData.status) + ' | <strong>Accuracy:</strong> ' + mergedData.accuracy + '% | <strong>Net Speed:</strong> ' + mergedData.netSpeed + ' WPM</p></div>',
       attachments: [pdfBlob]
-    });
+    };
+    if (staffCopies.length > 0 && payload.includeStaffCopy !== false) {
+      mailPayload.bcc = staffCopies.slice(0, 25).join(',');
+    }
+    MailApp.sendEmail(mailPayload);
     return {
       success: true,
-      message: 'Official Color-Coded Scorecard PDF emailed to ' + targetEmail + '.'
+      copiedCount: staffCopies.length,
+      message: 'Official Scorecard PDF emailed to ' + targetEmail + (staffCopies.length > 0 ? (' (and copied to ' + staffCopies.length + ' Batch Monitor/Admin).') : '.')
     };
   } catch (eErr) {
     return {
@@ -21621,6 +21887,11 @@ function handleGetBookOrders(payload) {
       shippingPincode: pinVal,
       status: String(r.Status || 'PENDING').toUpperCase(),
       adminNote: String(r.AdminNote || ''),
+      courierPartner: String(r.CourierPartner || '') === '-' ? '' : String(r.CourierPartner || ''),
+      trackingNumber: String(r.TrackingNumber || '') === '-' ? '' : String(r.TrackingNumber || ''),
+      refundStatus: String(r.RefundStatus || '') === '-' ? '' : String(r.RefundStatus || ''),
+      refundReason: String(r.RefundReason || '') === '-' ? '' : String(r.RefundReason || ''),
+      refundNote: String(r.RefundNote || '') === '-' ? '' : String(r.RefundNote || ''),
       validUntil: validUntilVal === '-' ? '' : validUntilVal,
       createdAt: String(r.CreatedAt || ''),
       updatedAt: String(r.UpdatedAt || '')
@@ -21633,9 +21904,9 @@ function handleUpdateBookOrderStatus(payload) {
   payload = payload || {};
   var oid = String(payload.orderId || '').trim();
   var nextStatus = String(payload.status || '').toUpperCase().trim();
-  var validStatuses = ['PENDING', 'APPROVED', 'SHIPPED', 'DELIVERED', 'REJECTED'];
+  var validStatuses = ['PENDING', 'APPROVED', 'SHIPPED', 'DELIVERED', 'REJECTED', 'CANCELLED', 'REFUNDED'];
   if (!oid || validStatuses.indexOf(nextStatus) === -1) {
-    return { success: false, message: 'Valid Order ID and status (PENDING/APPROVED/SHIPPED/DELIVERED/REJECTED) required.' };
+    return { success: false, message: 'Valid Order ID and status required.' };
   }
   var sheet = getOrCreateSheet('BOOK_ORDERS');
   var data = sheet.getDataRange().getValues();
@@ -21657,10 +21928,354 @@ function handleUpdateBookOrderStatus(payload) {
   if (payload.adminNote !== undefined) {
     patch['AdminNote'] = sanitizeInput(String(payload.adminNote || '-').trim());
   }
+  if (payload.courierPartner !== undefined) {
+    patch['CourierPartner'] = sanitizeInput(String(payload.courierPartner || '-').trim());
+  }
+  if (payload.trackingNumber !== undefined) {
+    patch['TrackingNumber'] = sanitizeInput(String(payload.trackingNumber || '-').trim());
+  }
   setRowNamedColumns(sheet, 'BOOK_ORDERS', foundRowIdx, patch);
   invalidateSheetCache('BOOK_ORDERS');
   return { success: true, message: 'Book order status updated to ' + nextStatus + '.' };
 }
+
+// ============================================================================
+// CLEAN TIMESTAMP, STAFF/MONITOR RECIPIENT & IDENTITY PROPAGATION HELPERS
+// ============================================================================
+function formatCleanSheetTimestamp_(rawVal) {
+  if (!rawVal || rawVal === '-') return '-';
+  try {
+    var tz = DbConnectionManager.getTimeZone() || 'Asia/Kolkata';
+    var dt = (rawVal instanceof Date) ? rawVal : new Date(String(rawVal).replace(/^(\d{4}-\d{2}-\d{2})\s+(\d{2}:\d{2})/, '$1T$2'));
+    if (!isNaN(dt.getTime())) {
+      return Utilities.formatDate(dt, tz, 'dd MMM yyyy, hh:mm a');
+    }
+  } catch (_dtErr) {}
+  return String(rawVal).replace(/\s*GMT[+-]\d{4}\s*\([^)]*\)/gi, '').trim() || '-';
+}
+
+function getStaffAndBatchMonitorEmails_(targetBatch) {
+  var list = [];
+  var seen = {};
+  var addEmail = function(e) {
+    var clean = String(e || '').toLowerCase().trim();
+    if (!clean || clean.indexOf('@') === -1 || seen[clean]) return;
+    seen[clean] = true;
+    list.push(clean);
+  };
+  var saList = getAllSuperadminEmailsForReports_();
+  for (var s = 0; s < saList.length; s++) addEmail(saList[s]);
+
+  var targetBatchLow = String(targetBatch || '').toLowerCase().trim();
+  var isAll = (!targetBatchLow || targetBatchLow === 'all' || targetBatchLow === 'all_batches' || targetBatchLow === '-' || targetBatchLow === 'general');
+  try {
+    var users = getSheetData('USERS') || [];
+    var settings = getSheetData('SETTINGS') || [];
+    var monitorIdSet = {};
+    for (var st = 0; st < settings.length; st++) {
+      var k = String(settings[st].Key || '').trim();
+      if (k === 'BATCH_MONITORS_JSON' || k === 'BATCH_MONITOR_MAP') {
+        try {
+          var parsedMon = JSON.parse(String(settings[st].Value || '{}'));
+          for (var bKey in parsedMon) {
+            if (!parsedMon.hasOwnProperty(bKey)) continue;
+            if (!isAll && String(bKey).toLowerCase().trim() !== targetBatchLow) continue;
+            var entries = Array.isArray(parsedMon[bKey]) ? parsedMon[bKey] : [parsedMon[bKey]];
+            for (var ei = 0; ei < entries.length; ei++) {
+              var mVal = entries[ei];
+              var mUid = (typeof mVal === 'object' && mVal) ? String(mVal.userId || mVal.UserID || '') : String(mVal || '');
+              if (mUid) monitorIdSet[mUid.trim()] = true;
+            }
+          }
+        } catch (_mParseErr) {}
+      }
+    }
+    for (var i = 0; i < users.length; i++) {
+      var u = users[i] || {};
+      var statusLow = String(u.Status || '').toLowerCase().trim();
+      if (statusLow === 'suspended' || statusLow === 'rejected' || statusLow === 'blocked') continue;
+      var roleLow = String(u.Role || '').toLowerCase().trim();
+      var uid = String(u.UserID || '').trim();
+      if (roleLow === 'superadmin' || roleLow === 'admin') {
+        addEmail(u.Email);
+      } else if (roleLow === 'monitor' || monitorIdSet[uid]) {
+        if (isAll) {
+          addEmail(u.Email);
+        } else {
+          var uBatchLow = String(u.Batch || '').toLowerCase();
+          if (monitorIdSet[uid] || uBatchLow.split(/[,;|]+/).some(function(b) { return b.trim() === targetBatchLow; })) {
+            addEmail(u.Email);
+          }
+        }
+      }
+    }
+  } catch (_staffErr) {}
+  return list;
+}
+
+function propagateUserIdentityAcrossSheets_(userId, newName, newBatch) {
+  var uid = String(userId || '').trim();
+  if (!uid || (!newName && !newBatch)) return;
+  var targets = [
+    { sheetName: 'TEST_HISTORY', idCol: 'UserID', nameCol: 'UserName', batchCol: 'Batch' },
+    { sheetName: 'FEE_LEDGER', idCol: 'UserID', nameCol: 'UserName', batchCol: 'Batch' },
+    { sheetName: 'BOOK_ORDERS', idCol: 'UserID', nameCol: 'UserName', batchCol: '' },
+    { sheetName: 'BATCH_MESSAGES', idCol: 'UserID', nameCol: 'UserName', batchCol: '' },
+    { sheetName: 'FEEDBACK', idCol: 'UserID', nameCol: 'UserName', batchCol: '' }
+  ];
+  for (var t = 0; t < targets.length; t++) {
+    try {
+      var spec = targets[t];
+      var sh = DbConnectionManager.getSheet(spec.sheetName);
+      if (!sh) continue;
+      var data = sh.getDataRange().getValues();
+      if (data.length < 2) continue;
+      var hdrs = data[0].map(function(h) { return String(h || '').trim(); });
+      var idIdx = hdrs.indexOf(spec.idCol);
+      var nameIdx = spec.nameCol ? hdrs.indexOf(spec.nameCol) : -1;
+      var batchIdx = spec.batchCol ? hdrs.indexOf(spec.batchCol) : -1;
+      if (idIdx === -1 || (nameIdx === -1 && batchIdx === -1)) continue;
+      var changed = false;
+      for (var r = 1; r < data.length; r++) {
+        if (String(data[r][idIdx] || '').trim() === uid) {
+          if (newName && nameIdx !== -1 && String(data[r][nameIdx] || '') !== newName) {
+            sh.getRange(r + 1, nameIdx + 1).setValue(newName);
+            changed = true;
+          }
+          if (newBatch && batchIdx !== -1 && String(data[r][batchIdx] || '') !== newBatch) {
+            sh.getRange(r + 1, batchIdx + 1).setValue(newBatch);
+            changed = true;
+          }
+        }
+      }
+      if (changed) invalidateSheetCache(spec.sheetName);
+    } catch (_propSheetErr) {}
+  }
+}
+
+// ============================================================================
+// ENTERPRISE HANDLERS: BULK PROMOTION, COURIER TRACKING, REFUNDS & REVIEWS
+// ============================================================================
+function handleBulkPromoteBatchUsers(payload) {
+  payload = payload || {};
+  var sourceBatch = String(payload.sourceBatch || '').trim();
+  var targetBatch = String(payload.targetBatch || '').trim();
+  var mode = String(payload.mode || 'replace').toLowerCase().trim(); // 'replace' | 'add'
+  var nextRole = String(payload.nextRole || '').toLowerCase().trim();
+  var validUntil = String(payload.validUntil || '').trim();
+  if (!sourceBatch || !targetBatch) {
+    return { success: false, message: 'Source batch and target batch are required.' };
+  }
+  var userSheet = getOrCreateSheet('USERS');
+  var users = getSheetData('USERS') || [];
+  var headers = ensureSheetHeadersCached(userSheet, 'USERS');
+  var batchCol = headers.indexOf('Batch') + 1;
+  var roleCol = headers.indexOf('Role') + 1;
+  var srcLow = sourceBatch.toLowerCase();
+  var promotedCount = 0;
+
+  for (var i = 0; i < users.length; i++) {
+    var u = users[i] || {};
+    var uRole = String(u.Role || 'user').toLowerCase().trim();
+    if (uRole === 'admin' || uRole === 'superadmin') continue;
+    var existingBatches = String(u.Batch || '').split(/[,;|]+/).map(function(b) { return b.trim(); }).filter(Boolean);
+    var hasSource = existingBatches.some(function(b) { return b.toLowerCase() === srcLow; });
+    if (!hasSource) continue;
+
+    var nextBatches = mode === 'add'
+      ? existingBatches.slice()
+      : existingBatches.filter(function(b) { return b.toLowerCase() !== srcLow; });
+    if (!nextBatches.some(function(b) { return b.toLowerCase() === targetBatch.toLowerCase(); })) {
+      nextBatches.push(targetBatch);
+    }
+    var finalBatchStr = normalizeUserBatchesWithFreeTier(nextBatches.join(', '));
+    var rowIdx = i + 2;
+    if (batchCol > 0) userSheet.getRange(rowIdx, batchCol).setValue(finalBatchStr);
+    if (nextRole && (nextRole === 'user' || nextRole === 'member') && roleCol > 0) {
+      userSheet.getRange(rowIdx, roleCol).setValue(nextRole);
+    }
+    if (validUntil) {
+      var prefs = readUserSettingsFromRow(u, false);
+      prefs.enrollmentValidUntil = validUntil;
+      if (nextRole === 'member') prefs.membershipValidUntil = validUntil;
+      syncUserReadableColumns(userSheet, rowIdx, {
+        UserID: u.UserID,
+        Name: u.Name,
+        Email: u.Email,
+        Mobile: u.Mobile,
+        Role: (nextRole === 'user' || nextRole === 'member') ? nextRole : u.Role
+      }, prefs);
+    }
+    promotedCount++;
+  }
+  invalidateSheetCache('USERS');
+  handleLogActivity({
+    userId: payload._verifiedUserId || 'ADMIN',
+    userName: payload.actorName || 'Admin',
+    userRole: payload._verifiedRole || 'admin',
+    _clientIp: payload._clientIp || '',
+    activityType: 'BULK_STUDENT_PROMOTION',
+    details: 'Promoted ' + promotedCount + ' student(s) from "' + sourceBatch + '" to "' + targetBatch + '" (' + mode + (validUntil ? (', valid till ' + validUntil) : '') + ')'
+  });
+  return {
+    success: true,
+    promotedCount: promotedCount,
+    message: 'Promoted ' + promotedCount + ' student(s) from ' + sourceBatch + ' to ' + targetBatch + '.'
+  };
+}
+
+function handleSaveBookOrderTracking(payload) {
+  payload = payload || {};
+  var oid = String(payload.orderId || '').trim();
+  var courierPartner = sanitizeInput(String(payload.courierPartner || '').trim());
+  var trackingNumber = sanitizeInput(String(payload.trackingNumber || '').trim());
+  if (!oid || !courierPartner || !trackingNumber) {
+    return { success: false, message: 'Order ID, Courier Partner, and Tracking Number are required.' };
+  }
+  var res = handleUpdateBookOrderStatus({
+    orderId: oid,
+    status: String(payload.status || 'SHIPPED').toUpperCase(),
+    courierPartner: courierPartner,
+    trackingNumber: trackingNumber,
+    adminNote: 'Dispatched via ' + courierPartner + ' (Tracking: ' + trackingNumber + ')'
+  });
+  if (res && res.success) {
+    handleLogActivity({
+      userId: payload._verifiedUserId || 'ADMIN',
+      userName: payload.actorName || 'Admin',
+      userRole: payload._verifiedRole || 'admin',
+      _clientIp: payload._clientIp || '',
+      activityType: 'BOOK_COURIER_ASSIGNED',
+      details: 'Order ' + oid + ' assigned to ' + courierPartner + ' | Tracking ID: ' + trackingNumber
+    });
+  }
+  return res;
+}
+
+function handleRequestBookRefund(payload) {
+  payload = payload || {};
+  var oid = String(payload.orderId || '').trim();
+  var reason = sanitizeInput(String(payload.reason || 'Student requested cancellation / refund').trim());
+  var uid = String(payload._verifiedUserId || payload.userId || '').trim();
+  if (!oid || !uid) return { success: false, message: 'Order ID and valid session required.' };
+  var sheet = getOrCreateSheet('BOOK_ORDERS');
+  var data = sheet.getDataRange().getValues();
+  var hdrs = data.length > 0 ? data[0].map(function(h) { return String(h || '').trim().toLowerCase(); }) : [];
+  var oidCol = hdrs.indexOf('orderid') !== -1 ? hdrs.indexOf('orderid') : 0;
+  var uidCol = hdrs.indexOf('userid') !== -1 ? hdrs.indexOf('userid') : 1;
+  var foundRowIdx = -1;
+  for (var i = 1; i < data.length; i++) {
+    if (String(data[i][oidCol] || '').trim() === oid && String(data[i][uidCol] || '').trim() === uid) {
+      foundRowIdx = i + 1;
+      break;
+    }
+  }
+  if (foundRowIdx < 2) return { success: false, message: 'Order not found for your account.' };
+  setRowNamedColumns(sheet, 'BOOK_ORDERS', foundRowIdx, {
+    'RefundStatus': 'REQUESTED',
+    'RefundReason': reason,
+    'UpdatedAt': new Date().toISOString()
+  });
+  invalidateSheetCache('BOOK_ORDERS');
+  return { success: true, message: 'Refund / cancellation request submitted for Admin review.' };
+}
+
+function handleReviewBookRefund(payload) {
+  payload = payload || {};
+  var oid = String(payload.orderId || '').trim();
+  var decision = String(payload.decision || '').toUpperCase().trim();
+  var note = sanitizeInput(String(payload.note || '').trim());
+  if (!oid || (decision !== 'APPROVED' && decision !== 'REJECTED')) {
+    return { success: false, message: 'Order ID and decision (APPROVED/REJECTED) required.' };
+  }
+  var sheet = getOrCreateSheet('BOOK_ORDERS');
+  var data = sheet.getDataRange().getValues();
+  var hdrs = data.length > 0 ? data[0].map(function(h) { return String(h || '').trim().toLowerCase(); }) : [];
+  var oidCol = hdrs.indexOf('orderid') !== -1 ? hdrs.indexOf('orderid') : 0;
+  var foundRowIdx = -1;
+  for (var i = 1; i < data.length; i++) {
+    if (String(data[i][oidCol] || '').trim() === oid) {
+      foundRowIdx = i + 1;
+      break;
+    }
+  }
+  if (foundRowIdx < 2) return { success: false, message: 'Book order not found.' };
+  var patch = {
+    'RefundStatus': decision,
+    'RefundNote': note || (decision === 'APPROVED' ? 'Refund approved by Admin' : 'Refund request declined'),
+    'UpdatedAt': new Date().toISOString()
+  };
+  if (decision === 'APPROVED') patch['Status'] = 'REFUNDED';
+  setRowNamedColumns(sheet, 'BOOK_ORDERS', foundRowIdx, patch);
+  invalidateSheetCache('BOOK_ORDERS');
+  handleLogActivity({
+    userId: payload._verifiedUserId || 'ADMIN',
+    userName: payload.actorName || 'Admin',
+    userRole: payload._verifiedRole || 'admin',
+    _clientIp: payload._clientIp || '',
+    activityType: 'BOOK_REFUND_' + decision,
+    details: 'Order ' + oid + ' refund ' + decision + (note ? (' | ' + note) : '')
+  });
+  return { success: true, message: 'Refund request ' + decision.toLowerCase() + ' for order ' + oid + '.' };
+}
+
+function handleSaveBookReview(payload) {
+  payload = payload || {};
+  var bid = String(payload.bookId || '').trim();
+  var uid = String(payload._verifiedUserId || payload.userId || '').trim();
+  var rating = Math.max(1, Math.min(5, Math.round(Number(payload.rating || 5))));
+  var comment = sanitizeInput(String(payload.comment || '').trim()).slice(0, 600);
+  if (!bid || !uid) return { success: false, message: 'Book ID and user session required.' };
+
+  // Verify buyer has a valid order for this book
+  var orders = getSheetData('BOOK_ORDERS') || [];
+  var isVerifiedBuyer = orders.some(function(o) {
+    var st = String(o.Status || '').toUpperCase();
+    return String(o.UserID || '').trim() === uid && String(o.BookID || '').trim() === bid && st !== 'REJECTED' && st !== 'CANCELLED' && st !== 'REFUNDED';
+  });
+  var roleLow = String(payload._verifiedRole || '').toLowerCase();
+  if (!isVerifiedBuyer && roleLow !== 'admin' && roleLow !== 'superadmin') {
+    return { success: false, message: 'Only verified buyers of this book can submit a rating and review.' };
+  }
+
+  var sheet = getOrCreateSheet('BOOK_REVIEWS', true);
+  appendMappedSheetRow(sheet, 'BOOK_REVIEWS', {
+    'ReviewID': 'REV-' + Date.now(),
+    'BookID': bid,
+    'UserID': uid,
+    'UserName': sanitizeInput(String(payload.userName || 'Verified Buyer')),
+    'Rating': rating,
+    'Comment': comment || '-',
+    'VerifiedBuyer': isVerifiedBuyer ? 'YES' : 'ADMIN',
+    'CreatedAt': new Date().toISOString()
+  });
+  invalidateSheetCache('BOOK_REVIEWS');
+  return { success: true, message: 'Thank you! Your verified review has been published.' };
+}
+
+function handleGetBookReviews(payload) {
+  payload = payload || {};
+  var bid = String(payload.bookId || '').trim();
+  var rows = [];
+  try { rows = getSheetData('BOOK_REVIEWS') || []; } catch (_rErr) { rows = []; }
+  var out = [];
+  for (var i = 0; i < rows.length; i++) {
+    var r = rows[i] || {};
+    if (bid && String(r.BookID || '').trim() !== bid) continue;
+    out.push({
+      reviewId: String(r.ReviewID || ''),
+      bookId: String(r.BookID || ''),
+      userId: String(r.UserID || ''),
+      userName: String(r.UserName || 'Verified Buyer'),
+      rating: Math.max(1, Math.min(5, Number(r.Rating || 5))),
+      comment: String(r.Comment || ''),
+      verifiedBuyer: String(r.VerifiedBuyer || 'YES') !== 'NO',
+      createdAt: String(r.CreatedAt || '')
+    });
+  }
+  return { success: true, reviews: out.reverse() };
+}
+
 
 
 

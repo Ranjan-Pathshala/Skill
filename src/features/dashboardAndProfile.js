@@ -18,6 +18,7 @@ import { renderCbtTestCatalog } from './cbtArena.js';
 import { isGoogleDriveOrDocsUrl } from '../utils/mediaProxy.ts';
 import { resolveAuthoritativeFooterStats } from '../utils/portalStats.ts';
 import { ensureChartJs, ensureD3 } from '../utils/lazyScripts.ts';
+import { computeLeaderboardDualSpeeds } from '../utils/enterpriseHelpers.ts';
 
 const populateAdminValidityTargetDropdown = (...args) => (typeof window.populateAdminValidityTargetDropdown === 'function' ? window.populateAdminValidityTargetDropdown(...args) : undefined);
 const switchDashboardFocusTab = (...args) => (typeof window.switchDashboardFocusTab === 'function' ? window.switchDashboardFocusTab(...args) : undefined);
@@ -539,6 +540,28 @@ export async function confirmProfileUpdateWithOtp() {
           delete portalState.currentUser.password;
 
           localStorage.setItem('steno_user', JSON.stringify(portalState.currentUser));
+          // Propagate updated identity everywhere in client-side caches immediately
+          const updatedUidStr = String(portalState.currentUser.userId || '').trim().toLowerCase();
+          const syncIdentityInRows = (rows) => {
+            if (!Array.isArray(rows) || !updatedUidStr) return;
+            rows.forEach((row) => {
+              if (!row) return;
+              const rUid = String(row.UserID || row.userId || '').trim().toLowerCase();
+              if (rUid === updatedUidStr) {
+                if ('Name' in row) row.Name = payload.name;
+                if ('name' in row) row.name = payload.name;
+                if ('UserName' in row) row.UserName = payload.name;
+                if ('userName' in row) row.userName = payload.name;
+                if ('StudentName' in row) row.StudentName = payload.name;
+                if ('Email' in row) row.Email = payload.email;
+                if ('Mobile' in row) row.Mobile = payload.mobile;
+              }
+            });
+          };
+          syncIdentityInRows(portalState.testHistoryData);
+          syncIdentityInRows(portalState.globalData?.testHistory);
+          syncIdentityInRows(portalState.adminData?.users);
+          syncIdentityInRows(portalState.adminData?.testHistory);
           logPortalAction('PROFILE_UPDATE_2FA', `Updated profile settings with verified Email + WhatsApp 2FA for ${payload.name}`);
           _pendingProfileUpdatePayload = null;
           cancelProfileUpdateOtpStep();
@@ -1724,12 +1747,14 @@ export function renderUserDashboardLeaderboards() {
           `;
         }
 
+        const dualTop = computeLeaderboardDualSpeeds(topEntry);
+        const topExName = dualTop.exerciseName || cleanLeaderboardExamTitle(topEntry.ExamName || topEntry.examName);
         const speedOrMarks = cd.key === 'cbt'
           ? `${topEntry.MarksObtained || 0}/${topEntry.TotalMarks || 100} Marks`
-          : `${topEntry.NetSpeed || 0} WPM`;
+          : `${dualTop.submittedSpeed} / ${dualTop.allottedSpeed} WPM`;
 
         return `
-          <div class="rp-topper-card" onclick="openTodayCompleteLeaderboardModal('${cd.key}')" title="Click to open full ${cd.label} standings" style="flex: 0 0 265px; min-width: 255px; cursor: pointer; background: linear-gradient(155deg, ${cd.tint} 0%, var(--surface) 62%); border: 1px solid var(--border); border-top: 3px solid ${cd.color}; border-radius: 12px; padding: 14px; display: flex; flex-direction: column; justify-content: space-between; gap: 6px; scroll-snap-align: start;">
+          <div class="rp-topper-card" onclick="openTodayCompleteLeaderboardModal('${cd.key}')" title="Click to open full ${cd.label} standings (Submitted-Time / Allotted-Time WPM)" style="flex: 0 0 265px; min-width: 255px; cursor: pointer; background: linear-gradient(155deg, ${cd.tint} 0%, var(--surface) 62%); border: 1px solid var(--border); border-top: 3px solid ${cd.color}; border-radius: 12px; padding: 14px; display: flex; flex-direction: column; justify-content: space-between; gap: 6px; scroll-snap-align: start;">
             <div style="display: flex; justify-content: space-between; align-items: center; gap: 6px;">
               <span style="font-size: 11px; font-weight: 800; color: ${cd.color}; text-transform: uppercase;">${cd.icon} ${cd.label}</span>
               <span style="font-size: 10.5px; font-weight: 800; color: #b45309; background: rgba(245,158,11,0.16); padding: 2px 7px; border-radius: 6px;">🥇 #1</span>
@@ -1738,15 +1763,15 @@ export function renderUserDashboardLeaderboards() {
               ${escapeHtml(topEntry.UserName || topEntry.userName || 'Topper Student')}
             </div>
             <div style="font-size: 11px; font-weight: 600; color: var(--text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">
-              ${escapeHtml(cleanLeaderboardExamTitle(topEntry.ExamName || topEntry.examName))}
+              ${escapeHtml(topExName)}
             </div>
-            <div style="display: flex; justify-content: space-between; align-items: center; padding-top: 8px; margin-top: 4px; border-top: 1px dashed var(--border); font-size: 12px; font-variant-numeric: tabular-nums;">
+            <div style="display: flex; justify-content: space-between; align-items: center; padding-top: 8px; margin-top: 4px; border-top: 1px dashed var(--border); font-size: 11.5px; font-variant-numeric: tabular-nums; gap: 6px;">
               ${cd.key === 'cbt'
                 ? `<span style="font-weight: 800; color: var(--success);">🏆 ${topEntry.MarksObtained || 0}/${topEntry.TotalMarks || 100} Marks</span><span style="font-weight: 800; color: ${cd.color};">✔ ${topEntry.CorrectWords ?? topEntry.correctCount ?? '-'} Correct</span>`
-                : `<span style="font-weight: 800; color: var(--success);">🎯 ${topEntry.AccuracyPercentage || 0}% Acc</span><span style="font-weight: 800; color: ${cd.color};">⚡ ${speedOrMarks}</span>`}
+                : `<span style="font-weight: 800; color: var(--success);">🎯 ${topEntry.AccuracyPercentage || 0}%</span><span style="font-weight: 800; color: ${cd.color};" title="Submitted Time WPM / Allotted Time WPM">⚡ ${speedOrMarks}</span>`}
             </div>
             <div style="display: flex; justify-content: space-between; align-items: center; font-size: 10.5px; font-weight: 700; color: var(--text-muted); margin-top: 2px; font-variant-numeric: tabular-nums;">
-              <span>${cd.label} Only</span>
+              <span>${cd.key === 'cbt' ? `${cd.label} Only` : 'User / Allotted WPM'}</span>
               <span style="color: var(--primary); font-weight: 800;">${myRankBadge}</span>
             </div>
           </div>
@@ -1902,7 +1927,8 @@ export function renderTodayFullLeaderboardModalTable(category = 'ALL', btn = nul
 
         const isMe = portalState.currentUser && (String(h.UserID || h.userId || '') === String(portalState.currentUser.userId || '') || String(h.UserName || h.userName || '').toLowerCase() === String(portalState.currentUser.name || '').toLowerCase());
         const medal = rank === 1 ? '🥇 #1' : (rank === 2 ? '🥈 #2' : (rank === 3 ? '🥉 #3' : `#${rank}`));
-        const exerciseTitle = resolveLeaderboardExerciseName(h);
+        const dual = computeLeaderboardDualSpeeds(h);
+        const exerciseTitle = resolveLeaderboardExerciseName(h) || dual.exerciseName;
         const marksCol = `${escapeHtml(h.MarksObtained ?? h.CorrectWords ?? 0)} / ${escapeHtml(h.TotalMarks ?? h.TotalWord ?? 100)} Marks`;
         return `
           <tr style="${isMe ? 'background: rgba(79,70,229,0.1); font-weight: 700;' : ''}">
@@ -1911,22 +1937,28 @@ export function renderTodayFullLeaderboardModalTable(category = 'ALL', btn = nul
             <td>${catBadge}</td>
             <td style="font-weight:700; color:var(--secondary);">${escapeHtml(exerciseTitle)}</td>
             <td class="mono-num" style="color:${catType === 'cbt' ? '#7c3aed' : '#16a34a'}; font-weight:800;">${catType === 'cbt' ? marksCol : escapeHtml(h.AccuracyPercentage || 0) + '%'}</td>
-            <td class="mono-num" style="color:var(--primary); font-weight:800;">${catType === 'cbt' ? escapeHtml((h.CorrectWords ?? h.correctCount ?? '-') + ' / ' + (h.TotalWord ?? '-')) : escapeHtml(h.NetSpeed || 0) + ' WPM'}</td>
+            <td class="mono-num" style="color:#0284c7; font-weight:800;">
+              ${catType === 'cbt' ? escapeHtml((h.CorrectWords ?? h.correctCount ?? '-') + ' / ' + (h.TotalWord ?? '-')) : `${dual.submittedSpeed} WPM${dual.timeUsedLabel !== '—' ? `<div style="font-size:10px; font-weight:600; color:var(--text-muted);">${escapeHtml(dual.timeUsedLabel)}</div>` : ''}`}
+            </td>
+            <td class="mono-num" style="color:var(--primary); font-weight:800;">
+              ${catType === 'cbt' ? (dual.timeUsedLabel !== '—' ? escapeHtml(dual.timeUsedLabel) : '—') : `${dual.allottedSpeed} WPM${dual.timeAllottedLabel !== '—' ? `<div style="font-size:10px; font-weight:600; color:var(--text-muted);">${escapeHtml(dual.timeAllottedLabel)}</div>` : ''}`}
+            </td>
           </tr>
         `;
       }).join('');
 
       wrapEl.innerHTML = `
         <div class="table-container">
-        <table border="1" borderColor="var(--border)" cellpadding="9" style="width:100%; min-width:580px; border-collapse:collapse; font-size:12px;">
+        <table border="1" borderColor="var(--border)" cellpadding="9" style="width:100%; min-width:680px; border-collapse:collapse; font-size:12px;">
           <thead style="background: var(--background);">
             <tr>
               <th>Rank</th>
               <th>Candidate Name</th>
               <th>Category</th>
-              <th>Exercise</th>
+              <th>Exercise Name</th>
               <th>${isCbtTableOnly ? 'Marks Obtained' : 'Accuracy / Marks'}</th>
-              <th>${isCbtTableOnly ? 'Correct / Total Q' : 'Net Speed'}</th>
+              <th>${isCbtTableOnly ? 'Correct / Total Q' : 'Submitted-Time Speed'}</th>
+              <th>${isCbtTableOnly ? 'Time Taken' : 'Allotted-Time Speed'}</th>
             </tr>
           </thead>
           <tbody>${rowsHtml}</tbody>
@@ -3503,7 +3535,7 @@ export async function loadMaterials(type, silent = true) {
       // If this tab's data is already loaded, keep it as-is and silently check for newly updated records
       if (alreadyHasLoadedData) {
         const now = Date.now();
-        if (silent && tabState && (now - tabState.checkedAt) < 10000) {
+        if (silent && tabState && (now - tabState.checkedAt) < 60000) {
           return;
         }
         if (_inFlightMaterialChecks[normType]) {

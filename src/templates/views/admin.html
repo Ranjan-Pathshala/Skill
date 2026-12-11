@@ -721,7 +721,6 @@
           </div>
           <div style="display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px;">
             <button type="button" class="btn btn-primary btn-sm" onclick="saveAdminContentAutoDeletePolicy()"><i class="fa-solid fa-floppy-disk"></i> Save Auto-Delete Policy</button>
-            <button type="button" class="btn btn-danger btn-sm" onclick="runAutoDeleteExpiredMaterialsNow()"><i class="fa-solid fa-broom"></i> Run Auto-Delete Now</button>
             <button type="button" class="btn btn-secondary btn-sm" onclick="scheduleDailyAutoDeleteTrigger()"><i class="fa-solid fa-calendar-check"></i> Schedule Daily Auto-Delete Trigger</button>
           </div>
         </div>
@@ -758,6 +757,9 @@
           </p>
         </div>
         <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+          <button type="button" class="btn btn-outline btn-sm" style="border-color:#4f46e5; color:#4f46e5; font-weight:700;" onclick="toggleBulkStudentPromotionWizard()" title="One-click batch-to-batch student promotion">
+            <i class="fa-solid fa-wand-magic-sparkles"></i> Bulk Promote Batch
+          </button>
           <button type="button" class="btn btn-secondary btn-sm" onclick="if(typeof sendBulkVerificationRemindersNow==='function') sendBulkVerificationRemindersNow()" title="Email verification reminders to unverified / bulk-added students">
             <i class="fa-solid fa-envelope-circle-check"></i> Remind Unverified Students
           </button>
@@ -765,6 +767,41 @@
             <i class="fa-solid fa-rotate"></i> Sync Users
           </button>
         </div>
+      </div>
+
+      <!-- Bulk Student Promotion Wizard Drawer -->
+      <div id="admin-bulk-promotion-wizard-card" style="display: none; margin-bottom: 14px; padding: 14px; border-radius: 12px; background: rgba(79,70,229,0.06); border: 1.5px solid rgba(79,70,229,0.32);">
+        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:10px;">
+          <strong style="font-size:13.5px; color:var(--secondary);"><i class="fa-solid fa-graduation-cap" style="color:#4f46e5;"></i> Bulk Student Promotion Wizard (1-Click Batch-to-Batch Promotion)</strong>
+          <button type="button" class="btn btn-outline btn-sm" style="padding:2px 8px; font-size:11px;" onclick="toggleBulkStudentPromotionWizard(false)">Close</button>
+        </div>
+        <div style="display:grid; grid-template-columns: repeat(auto-fit, minmax(175px, 1fr)); gap:10px; align-items:end;">
+          <div>
+            <label style="font-size:11px; font-weight:700; display:block; margin-bottom:3px;">From Source Batch *</label>
+            <select id="bulk-promote-source-batch" class="form-control" onchange="previewBulkStudentPromotionCount()" style="min-height:34px; font-size:12px;"></select>
+          </div>
+          <div>
+            <label style="font-size:11px; font-weight:700; display:block; margin-bottom:3px;">To Target Batch *</label>
+            <select id="bulk-promote-target-batch" class="form-control" style="min-height:34px; font-size:12px;"></select>
+          </div>
+          <div>
+            <label style="font-size:11px; font-weight:700; display:block; margin-bottom:3px;">Enrollment Mode</label>
+            <select id="bulk-promote-mode" class="form-control" style="min-height:34px; font-size:12px;">
+              <option value="replace">Replace Source Batch (Promote)</option>
+              <option value="add">Keep Both Batches (Multi-Batch)</option>
+            </select>
+          </div>
+          <div>
+            <label style="font-size:11px; font-weight:700; display:block; margin-bottom:3px;">Optional New Validity Till</label>
+            <input type="date" id="bulk-promote-validity-date" class="form-control" style="min-height:34px; font-size:12px;">
+          </div>
+          <div>
+            <button type="button" id="btn-run-bulk-promote" class="btn btn-primary btn-sm" style="width:100%; min-height:34px; font-weight:800;" onclick="executeBulkStudentPromotionWizard()">
+              <i class="fa-solid fa-rocket"></i> Promote Now
+            </button>
+          </div>
+        </div>
+        <div id="bulk-promote-preview-hint" style="font-size:11.5px; font-weight:700; color:#4f46e5; margin-top:8px;">Select a source batch to preview eligible students.</div>
       </div>
 
       <!-- Role & Status Summary KPI Bar (Click any card to filter) -->
@@ -1263,8 +1300,16 @@
       </div>
 
       <div style="display: flex; gap: 10px; flex-wrap: wrap; margin-bottom: 12px;">
-        <input type="text" id="admin-search-logs" class="form-control" placeholder="🔍 Search logs by User, Role, Action, or Details..." onclick="autoResetAdminFiltersOnSearch('admin-search-logs')" onfocus="autoResetAdminFiltersOnSearch('admin-search-logs')" oninput="autoResetAdminFiltersOnSearch('admin-search-logs'); logsPage = 1; renderAdminLogs();" style="flex: 1; min-width: 220px;">
-        <select id="admin-filter-log-type" class="form-control" onchange="logsPage = 1; renderAdminLogs();" style="max-width: 220px;">
+        <input type="text" id="admin-search-logs" class="form-control" placeholder="🔍 Search logs by User, Role, IP Address, Action, or Details..." onclick="autoResetAdminFiltersOnSearch('admin-search-logs')" onfocus="autoResetAdminFiltersOnSearch('admin-search-logs')" oninput="autoResetAdminFiltersOnSearch('admin-search-logs'); logsPage = 1; renderAdminLogs();" style="flex: 1; min-width: 220px;">
+        <select id="admin-filter-log-role" class="form-control" onchange="logsPage = 1; renderAdminLogs();" style="max-width: 175px;">
+          <option value="ALL">All Staff &amp; User Roles</option>
+          <option value="superadmin">Superadmin Only</option>
+          <option value="admin">Admin Staff Only</option>
+          <option value="monitor">Batch Monitors</option>
+          <option value="member">Members</option>
+          <option value="user">Students / Users</option>
+        </select>
+        <select id="admin-filter-log-type" class="form-control" onchange="logsPage = 1; renderAdminLogs();" style="max-width: 210px;">
           <option value="ALL">All Activity Types</option>
           <option value="TAB_SWITCH">Tab Switches</option>
           <option value="VIEW_MATERIAL">Opened / Viewed Material</option>
@@ -1274,7 +1319,7 @@
           <option value="USER_PERMISSION_CHANGE">User Role / Permission Changes</option>
           <option value="BANNER_TOGGLE">Banner Toggles</option>
           <option value="MATERIAL_UPLOAD">Material Uploads / Edits</option>
-          <option value="LOGIN">Logins & Single-Device Locks</option>
+          <option value="LOGIN">Logins &amp; Single-Device Locks</option>
           <option value="SECURITY_VIOLATION">Security Violations</option>
         </select>
       </div>
@@ -1283,7 +1328,7 @@
         <table style="width: 100%; border-collapse: collapse; font-size: 12px;" border="1" borderColor="var(--border)" cellpadding="8">
           <thead>
             <tr style="background: var(--border);">
-              <th>LogID</th><th>User & Role</th><th>Activity Type</th><th>Action Details</th><th>Timestamp</th>
+              <th>LogID</th><th>User &amp; Role</th><th>IP Address</th><th>Activity Type</th><th>Action Details</th><th>Timestamp</th>
             </tr>
           </thead>
           <tbody id="admin-logs-tbody"></tbody>
@@ -1838,6 +1883,24 @@
 
   <!-- 5B. Admin Live Scheduled Tests & Rank Viewer Tab (Audio, Pitman Book, Typing Test, CBT Exam) -->
   <div id="admin-sub-livetests" class="admin-tab-body" style="display: none;">
+    <!-- Real-Time Live Exam Proctoring Monitor Widget -->
+    <div id="admin-live-proctoring-monitor-card" class="card" style="max-width: 1020px; margin: 0 auto 14px auto; padding: 14px 18px; border-left: 4px solid #dc2626;">
+      <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
+        <div>
+          <h4 style="margin:0; font-size:15px; font-weight:800; color:var(--secondary); display:flex; align-items:center; gap:8px;">
+            <i class="fa-solid fa-radar" style="color:#dc2626;"></i> Live Exam Proctoring Monitor
+            <span id="admin-proctor-live-count-badge" class="mono-num" style="font-size:11.5px; font-weight:900; padding:2px 9px; border-radius:999px; background:rgba(220,38,38,0.12); color:#dc2626;">0 Active Now</span>
+          </h4>
+          <p style="margin:2px 0 0 0; font-size:11.5px; color:var(--text-muted);">Tracks live candidates currently inside active tests, batch distribution, and tab-switch warnings in real time.</p>
+        </div>
+        <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
+          <button type="button" class="btn btn-secondary btn-sm" onclick="refreshAdminLiveProctoringMonitor()"><i class="fa-solid fa-rotate"></i> Refresh Live Count</button>
+          <button type="button" id="admin-proctor-autopoll-btn" class="btn btn-outline btn-sm" onclick="toggleAdminProctoringAutoPoll()"><i class="fa-solid fa-play"></i> Auto-Poll (8s)</button>
+        </div>
+      </div>
+      <div id="admin-proctor-live-details" style="margin-top:10px; font-size:12px; color:var(--text-muted);">Click "Refresh Live Count" or enable Auto-Poll during a scheduled live test to monitor active candidates.</div>
+    </div>
+
     <div class="card" style="max-width: 1020px; margin: 0 auto 16px auto; padding: 16px 18px;">
       <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; margin-bottom: 12px; padding-bottom: 10px; border-bottom: 1px solid var(--border);">
         <div>
@@ -3156,7 +3219,7 @@
                 <span id="admin-branch-kpi-pill" style="font-size: 10.5px; font-weight: 800; color: #7c3aed; background: rgba(124,58,237,0.1); border: 1px solid rgba(124,58,237,0.28); border-radius: 999px; padding: 2px 9px;">0 Branches · 0 Students</span>
               </div>
               <input type="hidden" id="admin-branch-edit-idx" value="">
-              <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(135px, 1fr)); gap: 6px; margin-bottom: 6px;">
+              <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(185px, 1fr)); gap: 8px; margin-bottom: 8px;">
                 <input type="text" id="admin-branch-name-input" class="form-control" style="font-size: 11.5px; padding: 5px 8px; margin: 0;" placeholder="Branch Name * (e.g. Main Campus)">
                 <input type="text" id="admin-branch-city-input" class="form-control" style="font-size: 11.5px; padding: 5px 8px; margin: 0;" placeholder="City / Location *">
                 <input type="text" id="admin-branch-head-input" class="form-control" style="font-size: 11.5px; padding: 5px 8px; margin: 0;" placeholder="Center Head / Manager">
@@ -3380,6 +3443,7 @@
           </select>
         </div>
       </div>
+      <div id="admin-books-low-stock-alert" style="display: none; align-items: center; gap: 8px; padding: 10px 12px; margin-bottom: 12px; border-radius: 9px; background: rgba(220,38,38,0.08); border: 1px solid rgba(220,38,38,0.35); color: #b91c1c; font-size: 12px;"></div>
       <div class="table-responsive">
         <table>
           <thead>
