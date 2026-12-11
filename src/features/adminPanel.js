@@ -40,7 +40,8 @@ export async function loadAdminData(silentOrForce = false) {
   if (isSilentCheck && _lastAdminDataLoadedAt > 0 && hasExistingAdminData && (Date.now() - _lastAdminDataLoadedAt) < 15000) {
     return { success: true, cached: true };
   }
-  const useSilentApiCall = isSilentCheck || hasExistingAdminData;
+  // Show the animated loader when adminData is not yet loaded in memory, and refresh silently in background when data is already rendered
+  const useSilentApiCall = hasExistingAdminData ? true : false;
   window._isLoadingAdminData = true;
   _inFlightAdminDataPromise = (async () => {
     try {
@@ -638,6 +639,11 @@ export function switchAdminTab(subTab, btn, _bypassUnsavedGuard = false) {
     setTimeout(window.updateAdminSubtabsScrollButtons, 220);
   }
 
+  if (typeof window.showInstantPortalActionLoader === 'function') {
+    const friendlyAdminSubLabel = (btn && btn.textContent ? btn.textContent.trim() : normalizedSub.toUpperCase());
+    window.showInstantPortalActionLoader(`Opening ${friendlyAdminSubLabel}…`, 'Admin Control Center', 420);
+  }
+
   triggerAdminRenderer(normalizedSub);
   const needsServerLoad = !portalState.adminData
     || !Array.isArray(portalState.adminData.materials) || portalState.adminData.materials.length === 0
@@ -645,7 +651,12 @@ export function switchAdminTab(subTab, btn, _bypassUnsavedGuard = false) {
   if (needsServerLoad && !window._isLoadingAdminData) {
     loadAdminData().then(() => {
       triggerAdminRenderer(normalizedSub);
+      if (typeof window.hideInstantPortalActionLoader === 'function') window.hideInstantPortalActionLoader();
     });
+  } else {
+    setTimeout(() => {
+      if (typeof window.hideInstantPortalActionLoader === 'function') window.hideInstantPortalActionLoader();
+    }, 160);
   }
 
   try { portalHooks.emit('afterAdminTabSwitch', subTab, btn); } catch (_hk) {}

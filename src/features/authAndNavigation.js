@@ -809,6 +809,13 @@ export function navigateTo(tabName, pushHistory = true, fromMenu = false, _bypas
 
   try { window.scrollTo({ top: 0, behavior: 'auto' }); } catch (e) {}
 
+  const tabDisplayLabel = (TAB_DISPLAY_META[tabName] && TAB_DISPLAY_META[tabName].label) ? TAB_DISPLAY_META[tabName].label : tabName.toUpperCase();
+  if ((previousTab && previousTab !== tabName) || fromMenu) {
+    if (typeof window.showInstantPortalActionLoader === 'function') {
+      window.showInstantPortalActionLoader(`Opening ${tabDisplayLabel}…`, 'RP Skill & Ranjan Pathshala Studio', 480);
+    }
+  }
+
   // Requirement #7: Non-blocking tab switch — let the browser paint the switched tab first, then stream cards progressively
   const navSwitchToken = (window._activeNavSwitchToken = (window._activeNavSwitchToken || 0) + 1);
   requestAnimationFrame(() => {
@@ -885,6 +892,11 @@ export function navigateTo(tabName, pushHistory = true, fromMenu = false, _bypas
         } catch (e) {}
         loadAdminData(true);
       }
+      setTimeout(() => {
+        if (window._activeNavSwitchToken === navSwitchToken && typeof window.hideInstantPortalActionLoader === 'function') {
+          window.hideInstantPortalActionLoader();
+        }
+      }, 170);
     }, 0);
   });
 

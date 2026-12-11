@@ -3072,27 +3072,58 @@ export async function _coreApiCall(action, payload = {}, silent = false, retries
         }
       }
 
-      const useSilent = silent || isReadAction;
+      const ALWAYS_SILENT_ACTIONS = {
+        logActivity: true,
+        verifySessionToken: true,
+        getPublicStats: true,
+        getBatchGroupMessages: true,
+        getStreamRecord: true,
+        syncUserCloudState: true
+      };
+      const isExplicitSilent = Boolean(
+        silent === true ||
+        (silent && typeof silent === 'object' && silent.silent === true) ||
+        ALWAYS_SILENT_ACTIONS[action]
+      );
+      const useSilent = isExplicitSilent;
       if (!useSilent) {
         const friendlyApiLabels = {
           login: 'Signing you in…',
+          signup: 'Creating your account…',
           register: 'Creating your account…',
           verifyEmailOtp: 'Verifying OTP code…',
+          verifyMfaOtp: 'Verifying security code…',
           saveTestHistory: 'Saving official test result…',
           saveEvaluationRules: 'Saving evaluation rule…',
           uploadMaterial: 'Uploading study material…',
           updateMaterial: 'Updating study material…',
           deleteMaterial: 'Removing study material…',
+          bulkDeleteMaterials: 'Removing selected materials…',
+          manageSubtab: 'Updating subtab directory…',
           uploadShorthandPad: 'Uploading shorthand pad photo…',
           saveShorthandPadAnnotation: 'Saving pad annotation…',
           emailResultScorecard: 'Emailing official PDF scorecard…',
           sendTelegramReport: 'Dispatching Telegram PDF report…',
           scheduleLiveTest: 'Publishing live exam schedule…',
+          dispatchLiveTestAutoReminder: 'Dispatching Live Test reminder…',
           getAdminData: 'Loading Admin Control Center…',
-          getTestDetail: 'Fetching detailed transcript & result…'
+          getTestDetail: 'Fetching detailed transcript & result…',
+          getTestHistoryDetail: 'Fetching detailed transcript & result…',
+          getUserHistory: 'Loading test history…',
+          getTestHistory: 'Loading test history…',
+          getMaterials: 'Loading study materials…',
+          getDashboardData: 'Loading workspace dashboard…',
+          getBooks: 'Loading RP Book Store…',
+          getBookOrders: 'Loading book orders…',
+          getBookCoupons: 'Loading book coupons…',
+          submitBookOrder: 'Submitting your book order…',
+          saveBook: 'Saving book to RP Book Store…',
+          deleteBook: 'Removing book from store…',
+          updateBookOrderStatus: 'Updating book order status…',
+          saveBookCoupons: 'Saving book coupon…'
         };
-        showLoader(true, false, friendlyApiLabels[action] || 'Working on your request…');
-      } else if (portalState.currentUser && action !== 'logActivity' && action !== 'verifySessionToken' && action !== 'getBatchGroupMessages' && action !== 'getStreamRecord') {
+        showLoader(true, false, friendlyApiLabels[action] || 'Working on your request…', true);
+      } else if (portalState.currentUser && !ALWAYS_SILENT_ACTIONS[action]) {
         setBackgroundSyncIndicator(true, 'Syncing portal data...');
       }
 
@@ -3546,7 +3577,7 @@ let _loaderStageTimer = null;
 let _instantActionLoaderTimer = null;
 let _instantActionLoaderActive = false;
 
-export function showInstantPortalActionLoader(title = 'Opening Workspace…', subtitle = 'RP Skill & Ranjan Pathshala Studio', maxMs = 4500) {
+export function showInstantPortalActionLoader(title = 'Opening Workspace…', subtitle = 'RP Skill & Ranjan Pathshala Studio', maxMs = 1600) {
       const loader = document.getElementById('global-loader');
       const textEl = document.getElementById('global-loader-text');
       const subEl = document.getElementById('global-loader-subtext');
@@ -3559,7 +3590,7 @@ export function showInstantPortalActionLoader(title = 'Opening Workspace…', su
       loader.classList.add('rp-loader-instant-active');
       loader.style.display = 'flex';
       if (_instantActionLoaderTimer) clearTimeout(_instantActionLoaderTimer);
-      const safeMax = Math.max(400, Math.min(8000, Number(maxMs) || 4500));
+      const safeMax = Math.max(160, Math.min(6000, Number(maxMs) || 1600));
       _instantActionLoaderTimer = setTimeout(() => {
         hideInstantPortalActionLoader();
       }, safeMax);
@@ -3582,7 +3613,7 @@ export function hideInstantPortalActionLoader() {
 window.showInstantPortalActionLoader = showInstantPortalActionLoader;
 window.hideInstantPortalActionLoader = hideInstantPortalActionLoader;
 
-export function showLoader(show, forceReset = false, customLabel = '', instant = false) {
+export function showLoader(show, forceReset = false, customLabel = '', instant = true) {
       const loader = document.getElementById('global-loader');
       const cancelBtn = document.getElementById('global-loader-cancel-btn');
       const textEl = document.getElementById('global-loader-text');
@@ -3600,7 +3631,7 @@ export function showLoader(show, forceReset = false, customLabel = '', instant =
           subEl.textContent = 'RP Skill & Ranjan Pathshala Studio';
         }
         if (loader && loader.style.display === 'flex' && !_instantActionLoaderActive) return;
-        if (_loaderShowDelayTimer) clearTimeout(_loaderShowDelayTimer);
+        if (_loaderShowDelayTimer) { clearTimeout(_loaderShowDelayTimer); _loaderShowDelayTimer = null; }
         if (_loaderCancelBtnTimer) { clearTimeout(_loaderCancelBtnTimer); _loaderCancelBtnTimer = null; }
         if (_loaderFailsafeTimer) { clearTimeout(_loaderFailsafeTimer); _loaderFailsafeTimer = null; }
         if (_loaderStageTimer) { clearInterval(_loaderStageTimer); _loaderStageTimer = null; }
@@ -3623,35 +3654,36 @@ export function showLoader(show, forceReset = false, customLabel = '', instant =
             const sEl = document.getElementById('global-loader-subtext');
             if (sEl) sEl.textContent = stageNotes[stageIdx % stageNotes.length];
             stageIdx++;
-          }, 2400);
+          }, 1800);
           _loaderCancelBtnTimer = setTimeout(() => {
             if (_activeLoaderCount <= 0) return;
             const btn = document.getElementById('global-loader-cancel-btn');
             if (btn) btn.style.display = 'inline-flex';
-          }, 10000);
+          }, 8000);
           _loaderFailsafeTimer = setTimeout(() => {
             showLoader(false, true);
-          }, 45000);
+          }, 35000);
         };
 
-        if (instant) {
+        if (instant !== false) {
           revealLoaderNow();
         } else {
-          // Short 90ms debounce prevents flicker on cached responses while avoiding any perceived hang
-          _loaderShowDelayTimer = setTimeout(revealLoaderNow, 90);
+          _loaderShowDelayTimer = setTimeout(revealLoaderNow, 40);
         }
       } else {
         const isForce = Boolean(forceReset === true);
         _activeLoaderCount = isForce ? 0 : Math.max(0, _activeLoaderCount - 1);
         if (_activeLoaderCount > 0 && !isForce) return;
-        _instantActionLoaderActive = false;
-        if (_instantActionLoaderTimer) { clearTimeout(_instantActionLoaderTimer); _instantActionLoaderTimer = null; }
+        if (isForce) {
+          _instantActionLoaderActive = false;
+          if (_instantActionLoaderTimer) { clearTimeout(_instantActionLoaderTimer); _instantActionLoaderTimer = null; }
+        }
         if (_loaderShowDelayTimer) { clearTimeout(_loaderShowDelayTimer); _loaderShowDelayTimer = null; }
         if (_loaderCancelBtnTimer) { clearTimeout(_loaderCancelBtnTimer); _loaderCancelBtnTimer = null; }
         if (_loaderFailsafeTimer) { clearTimeout(_loaderFailsafeTimer); _loaderFailsafeTimer = null; }
         if (_loaderStageTimer) { clearInterval(_loaderStageTimer); _loaderStageTimer = null; }
         if (cancelBtn) cancelBtn.style.display = 'none';
-        if (loader) {
+        if (loader && !_instantActionLoaderActive) {
           loader.classList.remove('rp-loader-instant-active');
           loader.style.display = 'none';
         }
@@ -3690,9 +3722,6 @@ export let _toastHideTimer = null;
 
 
 export function showToast(msg) {
-  if (_activeLoaderCount <= 0 && _instantActionLoaderActive) {
-    hideInstantPortalActionLoader();
-  }
   const toast = document.getElementById("center-toast");
   if (!toast) return;
   // Never display toast popups while any test, PDF, Words viewer, CBT exam, or Touch-Typing studio is open

@@ -199,19 +199,21 @@ async function ensureBookStoreUpiFeeConfigLoaded() {
   return getResolvedFeeConfig();
 }
 
-export async function loadAndRenderBookStore(forceRefresh = false) {
+export async function loadAndRenderBookStore(silentBackground = false) {
   const grid = document.getElementById('books-catalog-grid');
-  if (grid && _bookStoreCatalogCache.length === 0) {
+  const isInitialLoad = _bookStoreCatalogCache.length === 0;
+  if (grid && isInitialLoad) {
     grid.innerHTML = `<div style="grid-column: 1 / -1; text-align: center; padding: 32px; color: var(--text-muted);"><i class="fa-solid fa-spinner fa-spin"></i> Loading RP Book Store...</div>`;
-  } else if (_bookStoreCatalogCache.length > 0) {
+  } else if (!isInitialLoad) {
     renderBookStoreGrid();
     renderMyBookOrdersList();
   }
 
+  const useSilentFetch = Boolean(silentBackground) || !isInitialLoad;
   try {
     const [booksRes, ordersRes] = await Promise.all([
-      apiCall('getBooks', { includeInactive: false }, { silent: true }),
-      portalState.currentUser?.email ? apiCall('getBookOrders', { scope: 'mine' }, { silent: true }) : Promise.resolve({ success: true, orders: [] }),
+      apiCall('getBooks', { includeInactive: false }, useSilentFetch),
+      portalState.currentUser?.email ? apiCall('getBookOrders', { scope: 'mine' }, true) : Promise.resolve({ success: true, orders: [] }),
       ensureBookStoreUpiFeeConfigLoaded()
     ]);
 
@@ -224,7 +226,7 @@ export async function loadAndRenderBookStore(forceRefresh = false) {
       portalState.bookCoupons = _bookCouponsCache;
     } else {
       try {
-        const cRes = await apiCall('getBookCoupons', { includeInactive: false }, { silent: true });
+        const cRes = await apiCall('getBookCoupons', { includeInactive: false }, true);
         if (cRes && Array.isArray(cRes.coupons)) {
           _bookCouponsCache = cRes.coupons.map(normalizeBookCouponRecord).filter((c) => c.code);
           portalState.bookCoupons = _bookCouponsCache;
@@ -1273,20 +1275,22 @@ export async function deleteAdminBookCoupon(code) {
   }
 }
 
-export async function renderAdminBooksManager() {
+export async function renderAdminBooksManager(silentBackground = false) {
   toggleAdminBookFormatFields();
   updateAdminBookCoverPreview();
   onAdminBookCouponScopeChange();
   const booksTbody = document.getElementById('admin-books-table-body');
   const ordersTbody = document.getElementById('admin-book-orders-table-body');
+  const isInitialAdminBooksLoad = _adminBooksList.length === 0 && _adminBookOrdersList.length === 0;
   if (booksTbody && _adminBooksList.length === 0) booksTbody.innerHTML = `<tr><td colspan="6" style="text-align:center; padding:18px; color:var(--text-muted);"><i class="fa-solid fa-spinner fa-spin"></i> Loading books...</td></tr>`;
   if (ordersTbody && _adminBookOrdersList.length === 0) ordersTbody.innerHTML = `<tr><td colspan="7" style="text-align:center; padding:18px; color:var(--text-muted);"><i class="fa-solid fa-spinner fa-spin"></i> Loading orders...</td></tr>`;
 
+  const useSilentFetch = Boolean(silentBackground) || !isInitialAdminBooksLoad;
   try {
     const [bRes, oRes, cRes] = await Promise.all([
-      apiCall('getBooks', { includeInactive: true }, { silent: true }),
-      apiCall('getBookOrders', { scope: 'all' }, { silent: true }),
-      apiCall('getBookCoupons', { includeInactive: true }, { silent: true })
+      apiCall('getBooks', { includeInactive: true }, useSilentFetch),
+      apiCall('getBookOrders', { scope: 'all' }, true),
+      apiCall('getBookCoupons', { includeInactive: true }, true)
     ]);
     _adminBooksList = (bRes && bRes.success && Array.isArray(bRes.books)) ? bRes.books.map(normalizeBookRecord) : [];
     portalState.booksCatalog = _adminBooksList;
@@ -1415,7 +1419,7 @@ export async function handleSaveAdminBook() {
       filterAdminBooksCatalog();
       renderAdminBookCouponBooksChecklist([]);
       showToast(res.message || 'Book saved!', 'success');
-      renderAdminBooksManager();
+      renderAdminBooksManager(true);
     } else {
       showToast(res?.message || res?.error || 'Failed to save book.', 'error');
     }
@@ -1436,7 +1440,7 @@ export async function deleteAdminBook(bookId) {
       portalState.booksCatalog = _adminBooksList;
       filterAdminBooksCatalog();
       showToast('Book deleted from store.', 'success');
-      renderAdminBooksManager();
+      renderAdminBooksManager(true);
     } else {
       showToast(res?.message || res?.error || 'Could not delete book.', 'error');
     }
@@ -1457,7 +1461,7 @@ export async function updateAdminBookOrderStatus(orderId, status) {
       );
       filterAdminBookOrders();
       showToast(`Order ${orderId} marked ${status}.`, 'success');
-      renderAdminBooksManager();
+      renderAdminBooksManager(true);
     } else {
       showToast(res?.message || res?.error || 'Could not update order.', 'error');
     }
