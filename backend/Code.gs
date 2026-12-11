@@ -34,6 +34,34 @@ function authorizeAllPortalPermissions() {
   return 'Authorized and initialized all portal sheets successfully.';
 }
 
+/**
+ * 1-Click Sheet & Header Repair Utility (safe to run anytime from Apps Script editor).
+ * Creates any missing sheets and repairs any missing/blank Row-1 headers without touching data.
+ */
+function setupAndRepairAllSheets() {
+  DbConnectionManager.open();
+  try {
+    var ss = DbConnectionManager.getSpreadsheet();
+    if (!ss) {
+      throw new Error('No active Google Sheet found. Bind Code.gs to your Google Sheet or set SPREADSHEET_ID in Script Properties.');
+    }
+    var report = initSheets(true);
+    try {
+      var cache = DbConnectionManager.getCache();
+      if (cache) {
+        var ssKey = DbConnectionManager.getSpreadsheetCacheTag();
+        cache.put('RP_SHEETS_INIT_V46_' + ssKey, '1', 21600);
+        cacheRemoveChunked(cache, 'RP_ADMIN_DATA_SNAP_V2_' + ssKey);
+        cacheRemoveChunked(cache, 'RP_ATTENDANCE_MAP_V2_' + ssKey);
+      }
+    } catch (_cErr) {}
+    SpreadsheetApp.flush();
+    return report;
+  } finally {
+    DbConnectionManager.close();
+  }
+}
+
 function authorizeTelegram() {
   return authorizeAllPortalPermissions();
 }
@@ -55,9 +83,11 @@ function authorizeTelegram() {
  */
 var DbConnectionManager = {
   _ssHandle: null,
+  _ssIdCache: '',
   _cacheHandle: null,
   _tz: null,
   _sheetHandles: {},
+  _sheetsPreloaded: false,
   _requestDataCache: {},
   _sheetHeaders: {},
   _isWriteLocked: false,
@@ -71,8 +101,10 @@ var DbConnectionManager = {
     this._isWriteLocked = false;
     this._visitsCountCache = null;
     this._sheetHandles = {};
+    this._sheetsPreloaded = false;
     this._requestDataCache = {};
     this._sheetHeaders = {};
+    this._ssIdCache = '';
   },
 
   setWriteLocked: function(flag) {
@@ -103,6 +135,30 @@ var DbConnectionManager = {
     return this._ssHandle;
   },
 
+  getSpreadsheetCacheTag: function() {
+    if (this._ssIdCache) return this._ssIdCache;
+    var ss = this.getSpreadsheet();
+    var rawId = '';
+    try { rawId = ss ? String(ss.getId() || '').trim() : ''; } catch (_idErr) {}
+    this._ssIdCache = rawId ? rawId.replace(/[^A-Za-z0-9_-]/g, '').slice(-16) : 'DEFAULT';
+    return this._ssIdCache;
+  },
+
+  preloadSheets: function() {
+    if (this._sheetsPreloaded) return this._sheetHandles;
+    var ss = this.getSpreadsheet();
+    if (!ss) return this._sheetHandles;
+    try {
+      var list = ss.getSheets();
+      for (var i = 0; i < list.length; i++) {
+        var sh = list[i];
+        if (sh) this._sheetHandles[sh.getName()] = sh;
+      }
+      this._sheetsPreloaded = true;
+    } catch (_preErr) {}
+    return this._sheetHandles;
+  },
+
   getCache: function() {
     if (!this._cacheHandle) {
       try {
@@ -122,11 +178,19 @@ var DbConnectionManager = {
   },
 
   getSheet: function(sheetName) {
-    if (!this._sheetHandles[sheetName]) {
-      var ss = this.getSpreadsheet();
-      this._sheetHandles[sheetName] = ss ? ss.getSheetByName(sheetName) : null;
+    if (this._sheetHandles.hasOwnProperty(sheetName)) {
+      return this._sheetHandles[sheetName];
     }
-    return this._sheetHandles[sheetName];
+    if (!this._sheetsPreloaded) {
+      this.preloadSheets();
+      if (this._sheetHandles.hasOwnProperty(sheetName)) {
+        return this._sheetHandles[sheetName];
+      }
+    }
+    var ss = this.getSpreadsheet();
+    var found = ss ? ss.getSheetByName(sheetName) : null;
+    this._sheetHandles[sheetName] = found;
+    return found;
   },
 
   setSheet: function(sheetName, sheetObj) {
@@ -180,10 +244,12 @@ var DbConnectionManager = {
       }
     } catch (flushErr) {}
     this._sheetHandles = {};
+    this._sheetsPreloaded = false;
     this._requestDataCache = {};
     this._sheetHeaders = {};
     this._visitsCountCache = null;
     this._ssHandle = null;
+    this._ssIdCache = '';
     this._cacheHandle = null;
     this._hasDirtyWrites = false;
     this._isWriteLocked = false;
@@ -1560,7 +1626,14 @@ function handleSaveExamDraft(payload) {
     }
   }
   if (!updated) {
-    sheet.appendRow([uid, examKey, draftType, title, draftJson, nowIso]);
+    appendMappedSheetRow(sheet, 'EXAM_DRAFTS', {
+      'UserID': uid,
+      'ExamKey': examKey,
+      'DraftType': draftType,
+      'Title': title,
+      'DraftJson': draftJson,
+      'UpdatedAt': nowIso
+    });
   }
   invalidateSheetCache('EXAM_DRAFTS');
   return { success: true, examKey: examKey, updatedAt: nowIso, message: 'Exam draft synced to cloud.' };
@@ -1701,28 +1774,14 @@ function handleSaveWhatsAppGatewayConfig(payload) {
     }
   } catch (e) {}
   try {
-    var sheet = getOrCreateSheet('SETTINGS');
-    var data = sheet.getDataRange().getValues();
-    var upsert = function(keyName, valStr) {
-      var foundRow = 0;
-      for (var r = 1; r < data.length; r++) {
-        if (String(data[r][0] || '').toUpperCase().trim() === keyName) {
-          foundRow = r + 1;
-          break;
-        }
-      }
-      if (foundRow > 0) {
-        sheet.getRange(foundRow, 2).setValue(valStr);
-      } else {
-        sheet.appendRow([keyName, valStr]);
-      }
+    var waSettingsMap = {
+      'WHATSAPP_GATEWAY_WEBHOOK_URL': webhookUrl || '-',
+      'REQUIRE_WHATSAPP_OTP_ON_SIGNUP': requireOnSignup ? 'true' : 'false'
     };
-    upsert('WHATSAPP_GATEWAY_WEBHOOK_URL', webhookUrl);
-    upsert('REQUIRE_WHATSAPP_OTP_ON_SIGNUP', requireOnSignup ? 'true' : 'false');
     if (hasMandatoryFlag) {
-      upsert('MANDATORY_MOBILE_VERIFICATION', mandatoryMobileFlag ? 'true' : 'false');
+      waSettingsMap['MANDATORY_MOBILE_VERIFICATION'] = mandatoryMobileFlag ? 'true' : 'false';
     }
-    invalidateSheetCache('SETTINGS');
+    upsertSettingsScalarMap(waSettingsMap);
   } catch (e2) {}
   return {
     success: true,
@@ -2189,9 +2248,6 @@ function appendApprovedManualZeroFeeInvoiceServer(opts) {
     var utr = 'MANUAL-0-' + Date.now().toString().slice(-6) + '-' + Math.floor(100 + Math.random() * 899);
     var remarks = sanitizeInput(String(opts.remarks || ('Manual ' + feeType + ' allocation by ' + actor + ' without fee request [₹0 Official Invoice]')).trim()).slice(0, 300);
 
-    var ledgerHeaders = sheet.getLastColumn() > 0
-      ? sheet.getRange(1, 1, 1, sheet.getLastColumn()).getValues()[0]
-      : SHEET_SCHEMAS['FEE_LEDGER'];
     var rowMap = {
       'ReceiptNo': receiptNo,
       'UserID': uid,
@@ -2205,7 +2261,7 @@ function appendApprovedManualZeroFeeInvoiceServer(opts) {
       'Timestamp': nowIso,
       'FeeType': feeType,
       'PlanName': planName,
-      'ValidityDays': opts.validityDays || 365,
+      'ValidityDays': opts.validityDays || '-',
       'UTR': utr,
       'Status': 'Approved',
       'Remarks': remarks,
@@ -2215,14 +2271,13 @@ function appendApprovedManualZeroFeeInvoiceServer(opts) {
       'DiscountAmount': 0,
       'TotalPlanFee': 0,
       'InstallmentLabel': 'Official ₹0 Allocation',
-      'RemainingBalance': 0
+      'RemainingBalance': 0,
+      'IncludedBooks': '-',
+      'ShippingAddress': '-',
+      'City': '-',
+      'Pincode': '-'
     };
-    var rowArr = [];
-    for (var h = 0; h < ledgerHeaders.length; h++) {
-      var col = String(ledgerHeaders[h] || '').trim();
-      rowArr.push(rowMap[col] !== undefined ? rowMap[col] : '-');
-    }
-    sheet.appendRow(rowArr);
+    appendMappedSheetRow(sheet, 'FEE_LEDGER', rowMap);
     invalidateSheetCache('FEE_LEDGER');
     return {
       ReceiptNo: receiptNo,
@@ -2324,29 +2379,36 @@ function formatDriveUrl(url) {
 
 function initSheetsOnce() {
   var cache = DbConnectionManager.getCache();
-  if (cache && cache.get('RP_SHEETS_INIT_V45') === '1') {
-    return;
+  var ssTag = DbConnectionManager.getSpreadsheetCacheTag();
+  var initCacheKey = 'RP_SHEETS_INIT_V46_' + ssTag;
+  if (cache && cache.get(initCacheKey) === '1') {
+    // Fast sanity verify in 1 RPC: confirm core USERS sheet actually exists on this spreadsheet
+    DbConnectionManager.preloadSheets();
+    if (DbConnectionManager.getSheet('USERS') && DbConnectionManager.getSheet('SETTINGS')) {
+      return;
+    }
   }
   var needsLocalLock = !DbConnectionManager.isWriteLocked();
   var initLock = null;
   if (needsLocalLock) {
     initLock = LockService.getScriptLock();
-    if (!initLock.tryLock(10000)) {
-      // Another concurrent execution is initializing sheets right now; skip duplicate init to avoid conflicts
+    if (!initLock.tryLock(25000)) {
+      // Another concurrent execution is initializing sheets right now
       return;
     }
     DbConnectionManager.setWriteLocked(true);
   }
   try {
-    if (cache && cache.get('RP_SHEETS_INIT_V45') === '1') {
+    DbConnectionManager.preloadSheets();
+    if (cache && cache.get(initCacheKey) === '1' && DbConnectionManager.getSheet('USERS') && DbConnectionManager.getSheet('SETTINGS')) {
       return;
     }
-    initSheets();
+    var initReport = initSheets(false);
     try {
       migrateLegacyJsonToTabularSheetsOnce_(false);
     } catch (migErr) {}
-    if (cache) {
-      cache.put('RP_SHEETS_INIT_V45', '1', 21600);
+    if (cache && initReport && initReport.allReady) {
+      cache.put(initCacheKey, '1', 21600);
     }
   } finally {
     if (initLock) {
@@ -2656,6 +2718,7 @@ function parseAutoSendScheduleSettings_(settings) {
 // Clean 1-Value-Per-Cell Tabular Storage Helpers (Zero JSON in cells except EVALUATION_RULES)
 function upsertSettingScalar(keyName, scalarValue) {
   var sheet = getOrCreateSheet('SETTINGS');
+  ensureSheetHeadersCached(sheet, 'SETTINGS');
   var data = sheet.getDataRange().getValues();
   var upperKey = String(keyName || '').toUpperCase().trim();
   if (!upperKey) return;
@@ -2678,7 +2741,7 @@ function upsertSettingScalar(keyName, scalarValue) {
       sheet.deleteRow(matchingRows[d]);
     }
   } else {
-    var nextRow = sheet.getLastRow() + 1;
+    var nextRow = Math.max(2, sheet.getLastRow() + 1);
     var rowRange = sheet.getRange(nextRow, 1, 1, 2);
     try { sheet.getRange(nextRow, 2).setNumberFormat('@'); } catch (_nfErr2) {}
     rowRange.setValues([[upperKey, cleanVal]]);
@@ -2690,6 +2753,7 @@ function upsertSettingScalar(keyName, scalarValue) {
 function upsertSettingsScalarMap(kvMap) {
   if (!kvMap || typeof kvMap !== 'object') return;
   var sheet = getOrCreateSheet('SETTINGS');
+  ensureSheetHeadersCached(sheet, 'SETTINGS');
   var data = sheet.getDataRange().getValues();
   var rowLookup = {};
   var dupRowsToDelete = [];
@@ -2720,7 +2784,7 @@ function upsertSettingsScalarMap(kvMap) {
     }
   }
   if (toAppend.length > 0) {
-    var startRow = sheet.getLastRow() + 1;
+    var startRow = Math.max(2, sheet.getLastRow() + 1);
     try { sheet.getRange(startRow, 2, toAppend.length, 1).setNumberFormat('@'); } catch (_nfErr4) {}
     sheet.getRange(startRow, 1, toAppend.length, 2).setValues(toAppend);
   }
@@ -2910,7 +2974,19 @@ function ensureSheetHeadersCached(sheet, sheetName) {
   if (!sheet || !expectedHeaders || !expectedHeaders.length) return [];
   var reqHdrs = DbConnectionManager.getSheetHeaders(sheetName);
   if (Array.isArray(reqHdrs) && reqHdrs.length >= expectedHeaders.length) {
-    return reqHdrs.slice();
+    var reqLowerSet = {};
+    for (var ri = 0; ri < reqHdrs.length; ri++) {
+      var rk = String(reqHdrs[ri] || '').trim().toLowerCase();
+      if (rk) reqLowerSet[rk] = true;
+    }
+    var allPresentInCache = true;
+    for (var ei = 0; ei < expectedHeaders.length; ei++) {
+      if (!reqLowerSet[String(expectedHeaders[ei] || '').trim().toLowerCase()]) {
+        allPresentInCache = false;
+        break;
+      }
+    }
+    if (allPresentInCache) return reqHdrs.slice();
   }
   var lastCol = sheet.getLastColumn();
   if (lastCol === 0) {
@@ -2924,10 +3000,23 @@ function ensureSheetHeadersCached(sheet, sheetName) {
   var existingHeadersRaw = sheet.getRange(1, 1, 1, lastCol).getValues()[0];
   var existingHeaders = [];
   var existingLowerMap = {};
+  var lastNonEmptyCol = 0;
   for (var eh = 0; eh < existingHeadersRaw.length; eh++) {
     var cleanH = String(existingHeadersRaw[eh] || '').trim();
     existingHeaders.push(cleanH);
-    if (cleanH) existingLowerMap[cleanH.toLowerCase()] = true;
+    if (cleanH) {
+      existingLowerMap[cleanH.toLowerCase()] = true;
+      lastNonEmptyCol = eh + 1;
+    }
+  }
+  // If row 1 is completely blank (even if lastCol > 0), write canonical headers at column 1 instead of shifting right
+  if (lastNonEmptyCol === 0) {
+    var repairRange = sheet.getRange(1, 1, 1, expectedHeaders.length);
+    enforceCleanSheetCellFormatting_(repairRange);
+    repairRange.setValues([expectedHeaders]);
+    DbConnectionManager.markDirty(sheetName);
+    DbConnectionManager.setSheetHeaders(sheetName, expectedHeaders.slice());
+    return expectedHeaders.slice();
   }
   var missing = [];
   for (var h = 0; h < expectedHeaders.length; h++) {
@@ -2938,10 +3027,11 @@ function ensureSheetHeadersCached(sheet, sheetName) {
     }
   }
   if (missing.length > 0) {
-    var newHdrRange = sheet.getRange(1, lastCol + 1, 1, missing.length);
+    var trimmedHeaders = existingHeaders.slice(0, lastNonEmptyCol);
+    var newHdrRange = sheet.getRange(1, lastNonEmptyCol + 1, 1, missing.length);
     enforceCleanSheetCellFormatting_(newHdrRange);
     newHdrRange.setValues([missing]);
-    existingHeaders = existingHeaders.concat(missing);
+    existingHeaders = trimmedHeaders.concat(missing);
     DbConnectionManager.markDirty(sheetName);
   }
   DbConnectionManager.setSheetHeaders(sheetName, existingHeaders.slice());
@@ -3157,26 +3247,34 @@ function saveCbtReviewLogTabular_(historyId, reviewArr) {
   for (var i = 0; i < reviewArr.length; i++) {
     var q = reviewArr[i] || {};
     var opts = Array.isArray(q.options) ? q.options : [];
-    rowsToAppend.push([
-      hid,
-      i + 1,
-      sanitizeInput(String(q.section || 'General').trim()),
-      sanitizeInput(String(q.subTopic || q.section || 'General').trim()),
-      safeSheetCellValue(sanitizeInput(String(q.q || q.qEn || '').trim()), 2000),
-      safeSheetCellValue(sanitizeInput(String(opts[0] !== undefined ? opts[0] : '-').trim()), 800),
-      safeSheetCellValue(sanitizeInput(String(opts[1] !== undefined ? opts[1] : '-').trim()), 800),
-      safeSheetCellValue(sanitizeInput(String(opts[2] !== undefined ? opts[2] : '-').trim()), 800),
-      safeSheetCellValue(sanitizeInput(String(opts[3] !== undefined ? opts[3] : '-').trim()), 800),
-      q.correctAnswer !== undefined ? Number(q.correctAnswer) : 0,
-      q.userChoice !== undefined ? Number(q.userChoice) : -1,
-      q.timeSpentSec !== undefined ? Number(q.timeSpentSec) : 0,
-      sanitizeInput(String(q.confidenceTag || 'none').trim()),
-      safeSheetCellValue(sanitizeInput(String(q.explanation || '-').trim()), 1500)
-    ]);
+    var rowMap = {
+      'HistoryID': hid,
+      'QuestionNo': i + 1,
+      'Section': sanitizeInput(String(q.section || 'General').trim()),
+      'SubTopic': sanitizeInput(String(q.subTopic || q.section || 'General').trim()),
+      'QuestionText': safeSheetCellValue(sanitizeInput(String(q.q || q.qEn || '').trim()), 2000),
+      'OptionA': safeSheetCellValue(sanitizeInput(String(opts[0] !== undefined ? opts[0] : '-').trim()), 800),
+      'OptionB': safeSheetCellValue(sanitizeInput(String(opts[1] !== undefined ? opts[1] : '-').trim()), 800),
+      'OptionC': safeSheetCellValue(sanitizeInput(String(opts[2] !== undefined ? opts[2] : '-').trim()), 800),
+      'OptionD': safeSheetCellValue(sanitizeInput(String(opts[3] !== undefined ? opts[3] : '-').trim()), 800),
+      'CorrectIndex': q.correctAnswer !== undefined ? Number(q.correctAnswer) : 0,
+      'UserChoice': q.userChoice !== undefined ? Number(q.userChoice) : -1,
+      'TimeSpentSec': q.timeSpentSec !== undefined ? Number(q.timeSpentSec) : 0,
+      'ConfidenceTag': sanitizeInput(String(q.confidenceTag || 'none').trim()),
+      'Explanation': safeSheetCellValue(sanitizeInput(String(q.explanation || '-').trim()), 1500)
+    };
+    var mappedRow = [];
+    for (var hc = 0; hc < headers.length; hc++) {
+      var colName = String(headers[hc] || '').trim();
+      mappedRow.push(rowMap.hasOwnProperty(colName) ? rowMap[colName] : '-');
+    }
+    rowsToAppend.push(mappedRow);
   }
   if (rowsToAppend.length > 0) {
-    var startRow = sheet.getLastRow() + 1;
-    sheet.getRange(startRow, 1, rowsToAppend.length, headers.length).setValues(rowsToAppend);
+    var startRow = Math.max(2, sheet.getLastRow() + 1);
+    var outRange = sheet.getRange(startRow, 1, rowsToAppend.length, headers.length);
+    enforceCleanSheetCellFormatting_(outRange);
+    outRange.setValues(rowsToAppend);
     DbConnectionManager.markDirty('CBT_REVIEW_LOG');
     invalidateSheetCache('CBT_REVIEW_LOG');
   }
@@ -3892,21 +3990,20 @@ function syncUserReadableColumns(sheet, rowIndex, userObj, prefs, skipCloudState
 }
 
 function appendUserRowClean(userSheet, userObj, prefsObj) {
-  var headers = userSheet.getLastColumn() > 0
-    ? userSheet.getRange(1, 1, 1, userSheet.getLastColumn()).getValues()[0]
-    : SHEET_SCHEMAS['USERS'];
-  var rowVals = [];
+  var headers = ensureSheetHeadersCached(userSheet, 'USERS');
+  var cleanMap = {};
   for (var c = 0; c < headers.length; c++) {
     var h = String(headers[c] || '').trim();
+    if (!h) continue;
     if (h === 'UserPreferencesJson') {
-      rowVals.push('-');
+      cleanMap[h] = '-';
     } else if (userObj[h] !== undefined) {
-      rowVals.push(userObj[h]);
+      cleanMap[h] = userObj[h];
     } else {
-      rowVals.push('-');
+      cleanMap[h] = '-';
     }
   }
-  userSheet.appendRow(rowVals);
+  appendMappedSheetRow(userSheet, 'USERS', cleanMap);
   var newRowIdx = userSheet.getLastRow();
   syncUserReadableColumns(userSheet, newRowIdx, userObj, prefsObj || {});
   return newRowIdx;
@@ -3988,12 +4085,8 @@ function getOrCreateSheet(sheetName, skipHeaderCheck) {
       }
       if (sheet) {
         DbConnectionManager.setSheet(sheetName, sheet);
-        if (expectedHeaders && expectedHeaders.length > 0 && sheet.getLastColumn() === 0) {
-          var hdrRange = sheet.getRange(1, 1, 1, expectedHeaders.length);
-          enforceCleanSheetCellFormatting_(hdrRange);
-          hdrRange.setValues([expectedHeaders]);
-          DbConnectionManager.markDirty(sheetName);
-          DbConnectionManager.setSheetHeaders(sheetName, expectedHeaders.slice());
+        if (expectedHeaders && expectedHeaders.length > 0) {
+          ensureSheetHeadersCached(sheet, sheetName);
         }
       }
     } finally {
@@ -4004,22 +4097,54 @@ function getOrCreateSheet(sheetName, skipHeaderCheck) {
     return sheet;
   }
 
-  // Skip redundant getRange(1,1) header RPC during fast read-only queries
-  if (sheet && !skipHeaderCheck && expectedHeaders && expectedHeaders.length > 0) {
-    ensureSheetHeadersCached(sheet, sheetName);
+  if (sheet && expectedHeaders && expectedHeaders.length > 0) {
+    // Always heal empty/headerless sheets even when skipHeaderCheck is true!
+    if (!skipHeaderCheck || sheet.getLastColumn() === 0) {
+      ensureSheetHeadersCached(sheet, sheetName);
+    }
   }
   return sheet;
 }
 
-function initSheets() {
+function initSheets(forceFormatAll) {
+  var ss = DbConnectionManager.getSpreadsheet();
+  if (!ss) return { allReady: false, created: 0, repaired: 0, total: 0 };
+  DbConnectionManager.preloadSheets();
+  var createdCount = 0;
+  var repairedCount = 0;
+  var totalCount = 0;
+  var allReady = true;
   for (var sheetName in SHEET_SCHEMAS) {
-    var sh = getOrCreateSheet(sheetName);
+    if (!SHEET_SCHEMAS.hasOwnProperty(sheetName)) continue;
+    totalCount++;
     try {
-      if (sh && sh.getLastRow() > 0 && sh.getLastColumn() > 0) {
-        enforceCleanSheetCellFormatting_(sh.getRange(1, 1, sh.getLastRow(), sh.getLastColumn()));
+      var existed = Boolean(DbConnectionManager.getSheet(sheetName));
+      var sh = existed ? DbConnectionManager.getSheet(sheetName) : getOrCreateSheet(sheetName, false);
+      if (!existed && sh) createdCount++;
+      if (!sh) {
+        allReady = false;
+        continue;
       }
-    } catch (fmtErr) {}
+      var expected = SHEET_SCHEMAS[sheetName];
+      if (expected && expected.length > 0) {
+        var prevDirty = DbConnectionManager._hasDirtyWrites;
+        ensureSheetHeadersCached(sh, sheetName);
+        if (!prevDirty && DbConnectionManager._hasDirtyWrites && existed) {
+          repairedCount++;
+        }
+      }
+      if (forceFormatAll === true) {
+        try {
+          if (sh.getLastRow() > 0 && sh.getLastColumn() > 0) {
+            enforceCleanSheetCellFormatting_(sh.getRange(1, 1, sh.getLastRow(), sh.getLastColumn()));
+          }
+        } catch (fmtErr) {}
+      }
+    } catch (_shInitErr) {
+      allReady = false;
+    }
   }
+  return { allReady: allReady, created: createdCount, repaired: repairedCount, total: totalCount };
 }
 
 var CACHEABLE_SHEETS = {
@@ -4043,10 +4168,12 @@ var CACHEABLE_SHEETS = {
   'BATCH_POLL_OPTIONS': true,
   'BATCH_POLL_VOTES': true,
   'SHORTHAND_ANNOTATIONS': true,
+  'SHORTHAND_PADS': true,
   'MATERIAL_AUDIO_TRACKS': true,
   'MATERIALS': true,
   'CBT_QUESTIONS': true,
   'TEST_HISTORY': true,
+  'TEST_HISTORY_ARCHIVE': true,
   'EXAM_DRAFTS': true,
   'DAILY_GOALS': true,
   'FEEDBACK': true,
@@ -4058,12 +4185,13 @@ var CACHEABLE_SHEETS = {
   'FEE_LEDGER': true,
   'CBT_REVIEW_LOG': true,
   'ACTIVITY_LOGS': true,
+  'ACTIVITY_LOGS_ARCHIVE': true,
+  'AUDIT_DIFF_LOGS': true,
+  'TELEGRAM_CHANNELS': true,
   'BOOKS': true,
   'BOOK_ORDERS': true,
   'BOOK_REVIEWS': true,
-  'BOOK_COUPONS': true,
-  'BOOK_WISHLIST': true,
-  'ADMIN_AUDIT_LOGS': true
+  'BOOK_COUPONS': true
 };
 
 // Multi-chunk CacheService helpers so sheets larger than 95KB are cached reliably (up to ~680KB)
@@ -4125,12 +4253,16 @@ function invalidateSheetCache(sheetName) {
   try {
     var cache = DbConnectionManager.getCache();
     if (cache) {
-      cacheRemoveChunked(cache, 'SHEET_CACHE_V37_' + sheetName);
+      var ssTag = DbConnectionManager.getSpreadsheetCacheTag();
+      cacheRemoveChunked(cache, 'SHEET_CACHE_V38_' + ssTag + '_' + sheetName);
       if (sheetName !== 'USER_PREFERENCES' && sheetName !== 'EXAM_DRAFTS') {
-        cacheRemoveChunked(cache, 'RP_ADMIN_DATA_SNAP_V1');
+        cacheRemoveChunked(cache, 'RP_ADMIN_DATA_SNAP_V2_' + ssTag);
+      }
+      if (sheetName === 'ACTIVITY_LOGS' || sheetName === 'ACTIVITY_LOGS_ARCHIVE' || sheetName === 'TEST_HISTORY' || sheetName === 'DAILY_GOALS') {
+        cacheRemoveChunked(cache, 'RP_ATTENDANCE_MAP_V2_' + ssTag);
       }
       if (sheetName === 'ACTIVITY_LOGS' || sheetName === 'ACTIVITY_LOGS_ARCHIVE') {
-        cache.remove('RP_FAST_VISITS_V2');
+        cache.remove('RP_FAST_VISITS_V3_' + ssTag);
       }
     }
   } catch (e) {}
@@ -4174,8 +4306,9 @@ function getFastTotalVisitsCount() {
     }
 
     var cache = DbConnectionManager.getCache();
+    var visitsCacheKey = 'RP_FAST_VISITS_V3_' + DbConnectionManager.getSpreadsheetCacheTag();
     if (cache && !DbConnectionManager.isWriteLocked()) {
-      var cachedRaw = cache.get('RP_FAST_VISITS_V2');
+      var cachedRaw = cache.get(visitsCacheKey);
       if (cachedRaw !== null && cachedRaw !== '') {
         var parsedVal = parseInt(cachedRaw, 10);
         if (!isNaN(parsedVal) && parsedVal >= 0) {
@@ -4198,7 +4331,7 @@ function getFastTotalVisitsCount() {
     var exactCount = countLoginRowsInSheetFast_('ACTIVITY_LOGS') + countLoginRowsInSheetFast_('ACTIVITY_LOGS_ARCHIVE');
     DbConnectionManager.setVisitsCountCache(exactCount);
     if (cache) {
-      try { cache.put('RP_FAST_VISITS_V2', String(exactCount), 10); } catch (_vcPutErr) {}
+      try { cache.put(visitsCacheKey, String(exactCount), 20); } catch (_vcPutErr) {}
     }
     return exactCount;
   } catch (e) {
@@ -4211,7 +4344,7 @@ function incrementFastTotalVisitsCount() {
   DbConnectionManager.setVisitsCountCache(null);
   try {
     var cache = DbConnectionManager.getCache();
-    if (cache) cache.remove('RP_FAST_VISITS_V2');
+    if (cache) cache.remove('RP_FAST_VISITS_V3_' + DbConnectionManager.getSpreadsheetCacheTag());
   } catch (e) {}
 }
 
@@ -4252,7 +4385,7 @@ function getSheetData(sheetName) {
   }
 
   var cache = null;
-  var cacheKey = 'SHEET_CACHE_V37_' + sheetName;
+  var cacheKey = 'SHEET_CACHE_V38_' + DbConnectionManager.getSpreadsheetCacheTag() + '_' + sheetName;
   // NEVER read from cross-request CacheService during locked write operations — prevents stale rowIndex corruption!
   if (!isWriteLocked && CACHEABLE_SHEETS[sheetName]) {
     try {
@@ -4266,7 +4399,7 @@ function getSheetData(sheetName) {
     } catch (e) {}
   }
 
-  // Fast read path: skip extra header-write RPC when sheet already exists
+  // Fast read path: reuse preloaded sheet handles (1 RPC per request)
   var sheet = DbConnectionManager.getSheet(sheetName);
   if (!sheet) {
     sheet = getOrCreateSheet(sheetName, false);
@@ -4274,8 +4407,23 @@ function getSheetData(sheetName) {
   if (!sheet) return [];
   var data = sheet.getDataRange().getValues();
   if (data.length <= 1) {
+    // Auto-heal missing/blank row-1 headers if a brand-new or manually-added tab is completely empty
+    var hasValidHeaderRow = Boolean(
+      data.length === 1 &&
+      Array.isArray(data[0]) &&
+      data[0].some(function(cell) { return String(cell || '').trim() !== ''; })
+    );
+    if (!hasValidHeaderRow && SHEET_SCHEMAS[sheetName]) {
+      try {
+        ensureSheetHeadersCached(sheet, sheetName);
+        hasValidHeaderRow = true;
+      } catch (_hdrHealErr) {}
+    }
     DbConnectionManager.setRequestRows(sheetName, []);
-    // Do NOT cache empty '[]' for 240s in CacheService so transient/cleared states never poison concurrent readers
+    // Cache legitimately empty sheets briefly (90s) so fresh spreadsheets load 10x faster; every write calls invalidateSheetCache()
+    if (!isWriteLocked && hasValidHeaderRow && cache && CACHEABLE_SHEETS[sheetName]) {
+      try { cachePutChunked(cache, cacheKey, '[]', 90); } catch (_emptyCacheErr) {}
+    }
     return [];
   }
   var headers = data[0];
@@ -7353,9 +7501,18 @@ function handleDeleteMaterial(payload) {
     var sheet = DbConnectionManager.getSheet(sheetNames[s]);
     if (!sheet) continue;
     var data = sheet.getDataRange().getValues();
+    var hdrs = data.length > 0 ? data[0] : [];
+    var titleColIdx = -1;
+    for (var hc = 0; hc < hdrs.length; hc++) {
+      var hLow = String(hdrs[hc] || '').trim().toLowerCase();
+      if (hLow === 'title') {
+        titleColIdx = hc;
+        break;
+      }
+    }
     for (var i = 1; i < data.length; i++) {
       if (String(data[i][0]) === String(id)) {
-        var deletedTitle = String(data[i][4] || data[i][2] || id);
+        var deletedTitle = String((titleColIdx >= 0 ? data[i][titleColIdx] : '') || data[i][4] || data[i][2] || id);
         sheet.deleteRow(i + 1);
         invalidateSheetCache(sheetNames[s]);
         if (sheetNames[s] === 'MATERIALS') {
@@ -7856,10 +8013,14 @@ function handleGetAdminData(payload) {
     (!payload.historyPage || parseInt(payload.historyPage, 10) <= 1) &&
     !(parseInt(payload.usersLimit || 0, 10) > 0) &&
     !(parseInt(payload.materialsLimit || 0, 10) > 0);
+  var ssTag = DbConnectionManager.getSpreadsheetCacheTag();
+  var adminSnapKey = 'RP_ADMIN_DATA_SNAP_V2_' + ssTag;
+  var sweepLockKey = 'RP_BATCH_EXPIRY_SWEEP_V2_' + ssTag;
+  var attMapKey = 'RP_ATTENDANCE_MAP_V2_' + ssTag;
   if (isDefaultAdminSnap) {
     try {
       var snapCache = CacheService.getScriptCache();
-      var cachedSnapStr = snapCache ? cacheGetChunked(snapCache, 'RP_ADMIN_DATA_SNAP_V1') : null;
+      var cachedSnapStr = snapCache ? cacheGetChunked(snapCache, adminSnapKey) : null;
       if (cachedSnapStr) {
         var parsedSnap = JSON.parse(cachedSnapStr);
         if (parsedSnap && parsedSnap.success) return parsedSnap;
@@ -7869,8 +8030,8 @@ function handleGetAdminData(payload) {
   // Automatically sweep expired batch enrollments into Free Tier at most once every 30 minutes (keeps Admin Panel load fast)
   try {
     var sweepCache = CacheService.getScriptCache();
-    if (!sweepCache.get('RP_BATCH_EXPIRY_SWEEP_LOCK')) {
-      sweepCache.put('RP_BATCH_EXPIRY_SWEEP_LOCK', '1', 1800);
+    if (!sweepCache.get(sweepLockKey)) {
+      sweepCache.put(sweepLockKey, '1', 1800);
       sweepExpiredBatchValiditiesToFreeTier();
     }
   } catch (sweepErr) {}
@@ -8069,7 +8230,7 @@ function handleGetAdminData(payload) {
   if (!hasDateBounds) {
     try {
       var attCache = CacheService.getScriptCache();
-      var cachedAtt = attCache ? cacheGetChunked(attCache, 'RP_ATTENDANCE_MAP_V1') : null;
+      var cachedAtt = attCache ? cacheGetChunked(attCache, attMapKey) : null;
       if (cachedAtt) attendanceActivityMap = JSON.parse(cachedAtt);
     } catch (_attCacheErr) {
       attendanceActivityMap = null;
@@ -8135,7 +8296,7 @@ function handleGetAdminData(payload) {
     if (!hasDateBounds) {
       try {
         var attCacheSave = CacheService.getScriptCache();
-        if (attCacheSave) cachePutChunked(attCacheSave, 'RP_ATTENDANCE_MAP_V1', JSON.stringify(attendanceActivityMap), 300);
+        if (attCacheSave) cachePutChunked(attCacheSave, attMapKey, JSON.stringify(attendanceActivityMap), 300);
       } catch (_attSaveErr) {}
     }
     }
@@ -8208,7 +8369,7 @@ function handleGetAdminData(payload) {
     try {
       var snapSaveCache = CacheService.getScriptCache();
       if (snapSaveCache) {
-        cachePutChunked(snapSaveCache, 'RP_ADMIN_DATA_SNAP_V1', JSON.stringify(adminResultObj), 180);
+        cachePutChunked(snapSaveCache, adminSnapKey, JSON.stringify(adminResultObj), 180);
       }
     } catch (_snapSaveErr) {}
   }
@@ -9148,16 +9309,11 @@ function handleSaveTestHistory(payload) {
     'LineSkipCount': payload.lineSkipCount || 0,
     'UserTimeNetSpeed': payload.userTimeNetSpeed !== undefined ? payload.userTimeNetSpeed : (payload.netSpeed || 0)
   };
-  var mappedHistoryRow = [];
-  for (var hh = 0; hh < historyHeaders.length; hh++) {
-    var hCol = String(historyHeaders[hh] || '').trim();
-    mappedHistoryRow.push(historyRowMap[hCol] !== undefined ? historyRowMap[hCol] : '-');
-  }
   // Fast deduplication guard via CacheService (avoids reading full TEST_HISTORY transcripts on every submission)
   if (fastCache) {
     try { fastCache.put(dedupKey, '1', 600); } catch (_dkErr) {}
   }
-  sheet.appendRow(mappedHistoryRow);
+  appendMappedSheetRow(sheet, 'TEST_HISTORY', historyRowMap);
   // Persist full CBT question-by-question review in clean tabular CBT_REVIEW_LOG (zero truncation!)
   if (Boolean(payload.isCbtExam) && Array.isArray(payload.cbtQuestionsReview) && payload.cbtQuestionsReview.length > 0) {
     try {
@@ -9477,7 +9633,8 @@ function handleSaveEvaluationRules(payload) {
   }
   
   var sheet = getOrCreateSheet('EVALUATION_RULES');
-  
+  ensureSheetHeadersCached(sheet, 'EVALUATION_RULES');
+
   var data = sheet.getDataRange().getValues();
   for (var i = 1; i < data.length; i++) {
     var existingKey = String(data[i][0]).trim();
@@ -9493,7 +9650,7 @@ function handleSaveEvaluationRules(payload) {
         });
         return { success: true, message: 'Evaluation rule deleted successfully.' };
       }
-      sheet.getRange(i + 1, 1).setValue(ruleKey); 
+      sheet.getRange(i + 1, 1).setValue(ruleKey);
       sheet.getRange(i + 1, 2).setValue(ruleJson);
       invalidateSheetCache('EVALUATION_RULES');
       handleLogActivity({
@@ -9505,9 +9662,9 @@ function handleSaveEvaluationRules(payload) {
       return { success: true, message: 'Exam Evaluation rule updated successfully.' };
     }
   }
-  
+
   if (ruleJson && ruleJson !== '') {
-    sheet.appendRow([ruleKey, ruleJson]);
+    appendMappedSheetRow(sheet, 'EVALUATION_RULES', { 'RuleKey': ruleKey, 'RuleJson': ruleJson });
   }
   invalidateSheetCache('EVALUATION_RULES');
   handleLogActivity({
@@ -9939,12 +10096,8 @@ function handleResolveOutlineRequest(payload) {
   if (publishToLibrary && wordText) {
     try {
       var matSheet = getOrCreateSheet('MATERIALS');
-      ensureSheetHeadersCached(matSheet, 'MATERIALS');
       publishedMaterialId = 'WORD-' + Date.now();
       var todayStr = getScriptLocalDate();
-      var matHeaders = matSheet.getLastColumn() > 0
-        ? matSheet.getRange(1, 1, 1, matSheet.getLastColumn()).getValues()[0]
-        : SHEET_SCHEMAS['MATERIALS'];
       var matMap = {
         'ID': publishedMaterialId,
         'Type': 'word',
@@ -9975,12 +10128,7 @@ function handleResolveOutlineRequest(payload) {
         'AttachedPdfUrl': '-',
         'PdfDownloadable': 'No'
       };
-      var matRow = [];
-      for (var mh = 0; mh < matHeaders.length; mh++) {
-        var colKey = String(matHeaders[mh] || '').trim();
-        matRow.push(matMap[colKey] !== undefined ? matMap[colKey] : '-');
-      }
-      matSheet.appendRow(matRow);
+      appendMappedSheetRow(matSheet, 'MATERIALS', matMap);
       invalidateSheetCache('MATERIALS');
     } catch (matErr) {}
   }
@@ -11426,6 +11574,7 @@ function writeInstituteBatchesTabular_(batchesArr, valMap, metaMap) {
 
 function upsertSettingsJsonKey(keyName, jsonValue) {
   var sheet = getOrCreateSheet('SETTINGS');
+  ensureSheetHeadersCached(sheet, 'SETTINGS');
   var data = sheet.getDataRange().getValues();
   var rowIdx = 0;
   var upperKey = String(keyName).toUpperCase().trim();
@@ -11439,7 +11588,7 @@ function upsertSettingsJsonKey(keyName, jsonValue) {
   if (rowIdx > 0) {
     sheet.getRange(rowIdx, 2).setValue(safeReadable);
   } else {
-    sheet.appendRow([upperKey, safeReadable]);
+    appendMappedSheetRow(sheet, 'SETTINGS', { 'Key': upperKey, 'Value': safeReadable });
   }
   invalidateSheetCache('SETTINGS');
 }
@@ -14260,19 +14409,38 @@ function handleArchiveOldActivityLogs(payload) {
     };
   }
 
+  ensureSheetHeadersCached(mainSheet, 'ACTIVITY_LOGS');
+  var archiveHeaders = ensureSheetHeadersCached(archiveSheet, 'ACTIVITY_LOGS_ARCHIVE');
+  if (!archiveHeaders || !archiveHeaders.length) {
+    archiveHeaders = SHEET_SCHEMAS['ACTIVITY_LOGS_ARCHIVE'];
+  }
   var headers = data[0];
   var keptRows = [headers];
   var rowsToArchive = [];
-  var expectedCols = SHEET_SCHEMAS['ACTIVITY_LOGS'].length;
+  var mainHeaderMap = {};
+  for (var mhIdx = 0; mhIdx < headers.length; mhIdx++) {
+    var mhk = String(headers[mhIdx] || '').trim().toLowerCase();
+    if (mhk) mainHeaderMap[mhk] = mhIdx;
+  }
+  var tsColIdx = mainHeaderMap['timestamp'] !== undefined ? mainHeaderMap['timestamp'] : 5;
 
   for (var i = 1; i < data.length; i++) {
     var row = data[i];
-    var tsVal = row[5] || '';
+    var tsVal = row[tsColIdx] || '';
     var parsedTs = new Date(tsVal).getTime();
     if (!isNaN(parsedTs) && parsedTs > 0 && parsedTs < cutoffMs) {
-      var archRow = row.slice(0, expectedCols);
-      while (archRow.length < expectedCols) archRow.push('-');
-      archRow.push(nowIso);
+      var archRow = [];
+      for (var ah = 0; ah < archiveHeaders.length; ah++) {
+        var ahLow = String(archiveHeaders[ah] || '').trim().toLowerCase();
+        if (ahLow === 'archivedat') {
+          archRow.push(nowIso);
+        } else if (mainHeaderMap[ahLow] !== undefined) {
+          var cellV = row[mainHeaderMap[ahLow]];
+          archRow.push(cellV !== undefined && cellV !== '' ? cellV : '-');
+        } else {
+          archRow.push('-');
+        }
+      }
       rowsToArchive.push(archRow);
     } else {
       keptRows.push(row);
@@ -14282,7 +14450,7 @@ function handleArchiveOldActivityLogs(payload) {
   var archivedCount = rowsToArchive.length;
   if (archivedCount > 0) {
     var archStartRow = Math.max(2, archiveSheet.getLastRow() + 1);
-    archiveSheet.getRange(archStartRow, 1, archivedCount, expectedCols + 1).setValues(rowsToArchive);
+    archiveSheet.getRange(archStartRow, 1, archivedCount, archiveHeaders.length).setValues(rowsToArchive);
     writeTabularMatrixSafely_(mainSheet, 'ACTIVITY_LOGS', keptRows);
     DbConnectionManager.markDirty('ACTIVITY_LOGS_ARCHIVE');
     invalidateSheetCache('ACTIVITY_LOGS_ARCHIVE');
@@ -14722,12 +14890,7 @@ function handleSaveFeeInstallmentRecord(payload) {
     'InstallmentLabel': installmentNo,
     'RemainingBalance': dueAmount
   };
-  var rowArr = [];
-  for (var h = 0; h < ledgerHeaders.length; h++) {
-    var col = String(ledgerHeaders[h] || '').trim();
-    rowArr.push(rowMap[col] !== undefined ? rowMap[col] : '-');
-  }
-  sheet.appendRow(rowArr);
+  appendMappedSheetRow(sheet, 'FEE_LEDGER', rowMap);
   invalidateSheetCache('FEE_LEDGER');
 
   return {
@@ -15620,7 +15783,7 @@ function handleReviewShorthandPad(payload) {
         'ReviewStatus': reviewStatus || 'Reviewed',
         'ReviewedBy': reviewerName,
         'ReviewerRole': roleLabel,
-        'ReviewRemarks': reviewRemarks || '-',
+        'ReviewerRemarks': reviewRemarks || '-',
         'ReviewedAt': nowIso
       });
       invalidateSheetCache('SHORTHAND_PADS');
@@ -18762,12 +18925,7 @@ function handleSubmitStudentFeePayment(payload) {
     'City': hasPhysicalBundledBook ? (shipCityFee || '-') : '-',
     'Pincode': hasPhysicalBundledBook ? (shipPinFee || '-') : '-'
   };
-  var rowArr = [];
-  for (var h = 0; h < ledgerHeaders.length; h++) {
-    var col = String(ledgerHeaders[h] || '').trim();
-    rowArr.push(rowMap[col] !== undefined ? rowMap[col] : '-');
-  }
-  sheet.appendRow(rowArr);
+  appendMappedSheetRow(sheet, 'FEE_LEDGER', rowMap);
   invalidateSheetCache('FEE_LEDGER');
   if (staffAutoApprove && matchedPlanBooks.length > 0) {
     var directUserRec = null;
@@ -19845,9 +20003,11 @@ function handleGetTestHistoryDetail(payload) {
 // =========================================================================
 function migrateLegacyJsonToTabularSheetsOnce_(forceRun) {
   var props = null;
+  var ssTag = DbConnectionManager.getSpreadsheetCacheTag();
+  var migPropKey = 'RP_TABULAR_V2_MIGRATED_' + ssTag;
   try {
     props = PropertiesService.getScriptProperties();
-    if (!forceRun && props.getProperty('RP_TABULAR_V2_MIGRATED') === 'DONE') {
+    if (!forceRun && (props.getProperty(migPropKey) === 'DONE' || props.getProperty('RP_TABULAR_V2_MIGRATED') === 'DONE')) {
       return { skipped: true, message: 'Tabular migration already completed.' };
     }
   } catch (e) {}
@@ -19855,6 +20015,21 @@ function migrateLegacyJsonToTabularSheetsOnce_(forceRun) {
   var migrated = [];
   var settingsRows = [];
   try { settingsRows = getSheetData('SETTINGS') || []; } catch (sErr) {}
+  // Fast-path for brand-new empty spreadsheets: skip scanning 15 legacy sheets when nothing exists yet
+  if (!forceRun && settingsRows.length === 0) {
+    try {
+      var uSheetCheck = DbConnectionManager.getSheet('USERS');
+      var mSheetCheck = DbConnectionManager.getSheet('MATERIALS');
+      var hasAnyLegacyData = Boolean(
+        (uSheetCheck && uSheetCheck.getLastRow() > 1) ||
+        (mSheetCheck && mSheetCheck.getLastRow() > 1)
+      );
+      if (!hasAnyLegacyData) {
+        if (props) props.setProperty(migPropKey, 'DONE');
+        return { skipped: true, message: 'Brand-new spreadsheet detected; no legacy data to migrate.' };
+      }
+    } catch (_fastSkipErr) {}
+  }
   var settingsLookup = {};
   for (var si = 0; si < settingsRows.length; si++) {
     var sk = String(settingsRows[si].Key || '').toUpperCase().trim();
@@ -20279,7 +20454,7 @@ function migrateLegacyJsonToTabularSheetsOnce_(forceRun) {
   } catch (e15) {}
 
   try {
-    if (props) props.setProperty('RP_TABULAR_V2_MIGRATED', 'DONE');
+    if (props) props.setProperty(migPropKey, 'DONE');
     SpreadsheetApp.flush();
   } catch (eEnd) {}
 
@@ -21670,13 +21845,17 @@ function handleSaveBook(payload) {
   }
   var outRows = [];
   var updated = false;
+  var rawCoverUrl = String(payload.coverUrl || '').trim();
+  if (rawCoverUrl && rawCoverUrl.indexOf('data:image/') === 0) {
+    rawCoverUrl = offloadBase64ImageToDrive_(rawCoverUrl, 'Book_Covers', 'BookCover');
+  }
   var newRowObj = {
     'BookID': bid,
     'Title': title,
     'Author': sanitizeInput(String(payload.author || 'Ranjan Pathshala').trim()),
     'Category': sanitizeInput(String(payload.category || 'Shorthand & Typing').trim()),
     'Description': safeSheetCellValue(sanitizeInput(String(payload.description || '').trim()), 4000),
-    'CoverUrl': formatDriveUrl(String(payload.coverUrl || '').trim()) || '-',
+    'CoverUrl': formatDriveUrl(rawCoverUrl) || '-',
     'FormatType': fmt,
     'PhysicalPrice': physPrice,
     'VirtualPrice': virtPrice,

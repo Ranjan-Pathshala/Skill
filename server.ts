@@ -1792,18 +1792,17 @@ const GAS_USER_PRIVATE_MUTATIONS = new Set<string>([
   'saveParentDetails',
   'updateOwnContactBeforeVerify',
   'sendMfaOtp',
-  'verifyMfaOtp',
   'sendMobileVerificationOtp',
   'verifyMobileOtp',
   'sendWhatsAppOtp',
   'verifyWhatsAppOtp',
   'sendScorecardPdf',
   'sendCommunityJoinInvites',
-  'validateFeeCoupon',
 ]);
 
 // Student actions that affect leaderboard/admin views but not static public rules/materials
 const GAS_USER_SHARED_MUTATIONS = new Set<string>([
+  'verifyMfaOtp',
   'saveTestHistory',
   'submitFeedback',
   'uploadShorthandPad',
@@ -1822,7 +1821,11 @@ const GAS_PROXY_CACHE_MAX_ENTRIES = 300;
 let lastGasWarmTs = 0;
 let lastServerTrafficTs = Date.now();
 
-function buildGasProxyCacheInfo(rawBody: string): {
+function getGasEndpointCacheTag(gasUrl: string): string {
+  return crypto.createHash('sha1').update(String(gasUrl || 'default')).digest('hex').slice(0, 10);
+}
+
+function buildGasProxyCacheInfo(rawBody: string, gasUrl: string): {
   action: string;
   cacheKey: string | null;
   tokHash: string;
@@ -1839,6 +1842,7 @@ function buildGasProxyCacheInfo(rawBody: string): {
       : {};
     if (!action) return { action: '', cacheKey: null, tokHash: '', ttlMs: 0, swrMs: 0, forceFresh: false, mutationScope: 'none' };
     const forceFresh = payload.forceFresh === true;
+    const epTag = getGasEndpointCacheTag(gasUrl);
 
     const tok = String(payload.authSessionToken || payload.sessionToken || '').trim();
     const tokHash = tok ? crypto.createHash('sha256').update(tok).digest('hex').slice(0, 24) : '';
@@ -1849,7 +1853,7 @@ function buildGasProxyCacheInfo(rawBody: string): {
       delete cleanPayload.forceFresh;
       return {
         action,
-        cacheKey: `pub::${action}::${JSON.stringify(cleanPayload)}`,
+        cacheKey: `${epTag}::pub::${action}::${JSON.stringify(cleanPayload)}`,
         tokHash,
         ttlMs: pubCfg.ttlMs,
         swrMs: pubCfg.swrMs,
@@ -1865,7 +1869,7 @@ function buildGasProxyCacheInfo(rawBody: string): {
       delete cleanPayload.forceFresh;
       return {
         action,
-        cacheKey: `usr::${tokHash}::${action}::${JSON.stringify(cleanPayload)}`,
+        cacheKey: `${epTag}::usr::${tokHash}::${action}::${JSON.stringify(cleanPayload)}`,
         tokHash,
         ttlMs: userCfg.ttlMs,
         swrMs: userCfg.swrMs,
@@ -1879,6 +1883,11 @@ function buildGasProxyCacheInfo(rawBody: string): {
       action === 'verifySession' ||
       action === 'getStreamRecord' ||
       action === 'getTestHistoryDetail' ||
+      action === 'getUserHistory' ||
+      action === 'getTestHistory' ||
+      action === 'getBookReviews' ||
+      action === 'validateBookCoupon' ||
+      action === 'validateFeeCoupon' ||
       action === 'getAdminLiveTestRanks' ||
       action === 'getDriveFileBase64' ||
       action === 'getExamDraft' ||
@@ -1908,12 +1917,12 @@ function buildGasProxyCacheInfo(rawBody: string): {
 const SESSION_VERIFY_CACHE = new Map<string, { valid: boolean; role: string; expiresAt: number }>();
 
 function invalidateGasCacheForScope(scope: 'none' | 'user_private' | 'user_shared' | 'global', tokHash: string, action?: string): void {
-  if (action === 'logout' || action === 'login' || action === 'blockUser' || action === 'lockUserDevices' || action === 'deleteUser' || action === 'updateUser' || scope === 'global') {
+  if (action === 'logout' || action === 'login' || action === 'verifyMfaOtp' || action === 'signup' || action === 'blockUser' || action === 'lockUserDevices' || action === 'deleteUser' || action === 'updateUser' || scope === 'global') {
     SESSION_VERIFY_CACHE.clear();
   }
-  if (action === 'login' || action === 'logActivity') {
+  if (action === 'login' || action === 'logActivity' || action === 'verifyMfaOtp' || action === 'signup') {
     for (const key of Array.from(GAS_PROXY_READ_CACHE.keys())) {
-      if (key.startsWith('pub::getPublicStats::')) {
+      if (key.includes('::pub::getPublicStats::')) {
         GAS_PROXY_READ_CACHE.delete(key);
       }
     }
@@ -1923,9 +1932,9 @@ function invalidateGasCacheForScope(scope: 'none' | 'user_private' | 'user_share
     GAS_PROXY_READ_CACHE.clear();
     return;
   }
-  const userPrefix = tokHash ? `usr::${tokHash}::` : '';
+  const userMarker = tokHash ? `::usr::${tokHash}::` : '';
   for (const key of Array.from(GAS_PROXY_READ_CACHE.keys())) {
-    if (userPrefix && key.startsWith(userPrefix)) {
+    if (userMarker && key.includes(userMarker)) {
       GAS_PROXY_READ_CACHE.delete(key);
       continue;
     }
@@ -1977,7 +1986,7 @@ async function handleGasProxy(req: Request, res: Response): Promise<void> {
   }
 
   const rawBody = typeof req.body === 'string' ? req.body : JSON.stringify(req.body || {});
-  const cacheInfo = buildGasProxyCacheInfo(rawBody);
+  const cacheInfo = buildGasProxyCacheInfo(rawBody, gasUrl);
   const clientIp = getClientIp(req);
   let forwardedBody = rawBody;
   try {
@@ -2249,7 +2258,7 @@ async function startServer(): Promise<void> {
   );
 
   const warmPublicStatsCache = (gasUrl: string): void => {
-    const pubCacheKey = 'pub::getPublicStats::{}';
+    const pubCacheKey = `${getGasEndpointCacheTag(gasUrl)}::pub::getPublicStats::{}`;
     if (!gasUrl || GAS_PROXY_INFLIGHT.has(pubCacheKey)) return;
     lastGasWarmTs = Date.now();
     const warmPromise = fetch(gasUrl, {
@@ -2294,7 +2303,8 @@ async function startServer(): Promise<void> {
   app.get('/api/gas-warm', (_req: Request, res: Response) => {
     const gasUrl = resolveGasEndpoint();
     const now = Date.now();
-    const existingCache = GAS_PROXY_READ_CACHE.get('pub::getPublicStats::{}');
+    const pubCacheKey = `${getGasEndpointCacheTag(gasUrl)}::pub::getPublicStats::{}`;
+    const existingCache = GAS_PROXY_READ_CACHE.get(pubCacheKey);
     const hasFreshCache = Boolean(existingCache && (now - existingCache.cachedAt) < existingCache.ttlMs);
     if (gasUrl && !hasFreshCache && now - lastGasWarmTs > 45000) {
       warmPublicStatsCache(gasUrl);

@@ -733,8 +733,9 @@ export function navigateTo(tabName, pushHistory = true, fromMenu = false, _bypas
   if (tabName === 'analytics') {
     navigateTo('admin', pushHistory, fromMenu, true);
     const analyticsSubBtn = document.querySelector('#admin-main-subtab-bar .subtab-btn[data-admin-subtab="analytics"]');
+    const fallbackSubBtn = document.querySelector('#admin-main-subtab-bar .subtab-btn[data-admin-subtab="leaderboard"]');
     if (typeof switchAdminTab === 'function') {
-      switchAdminTab('analytics', analyticsSubBtn || null, true);
+      switchAdminTab(analyticsSubBtn ? 'analytics' : 'leaderboard', analyticsSubBtn || fallbackSubBtn || null, true);
     }
     return;
   }

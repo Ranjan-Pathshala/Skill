@@ -699,14 +699,14 @@ window.fetchWeeklyErrorTrendFromBackendOnce = function() {
             const incomingOverall = Array.isArray(data.overallTopWords)
                 ? data.overallTopWords
                 : (Array.isArray(data.weeklyErrorTrend?.overallTopWords) ? data.weeklyErrorTrend.overallTopWords : null);
-            if (Array.isArray(incomingOverall) && incomingOverall.length > 0) {
+            if (Array.isArray(incomingOverall)) {
                 _weeklyTrendOverallEntries = incomingOverall;
-                updated = true;
+                if (incomingOverall.length > 0) updated = true;
             }
             if (updated && typeof window.renderDashboardWeeklyErrorTrendSummary === 'function') {
                 window.renderDashboardWeeklyErrorTrendSummary(true);
             }
-            return Boolean(Array.isArray(incomingOverall) && incomingOverall.length > 0);
+            return Boolean(data.success && Array.isArray(incomingOverall));
         };
 
         const fetchExpressFallback = () => {

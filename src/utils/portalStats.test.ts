@@ -186,3 +186,138 @@ test('backend/Code.gs runtime behavior: safeSheetCellValue prevents formula inje
   assert.equal(getFastTotalVisitsCount(), 0);
   DbConnectionManager.close();
 });
+
+test('backend/Code.gs new-sheet resilience: zero raw appendRow, 1-to-1 CACHEABLE_SHEETS, and header auto-healing', () => {
+  const source = fs.readFileSync(CODE_GS_PATH, 'utf8');
+
+  // 1. Zero raw .appendRow() calls — all writes go through header-safe appendMappedSheetRow()
+  const appendRowMatches = source.match(/\.appendRow\s*\(/g) || [];
+  assert.equal(appendRowMatches.length, 0, 'backend/Code.gs must not call raw .appendRow()');
+
+  // 2. Zero legacy un-scoped cache keys or ReviewerRemarks typo
+  assert.equal((source.match(/SHEET_CACHE_V37_|RP_ADMIN_DATA_SNAP_V1|RP_SHEETS_INIT_V45|RP_ATTENDANCE_MAP_V1|RP_BATCH_EXPIRY_SWEEP_LOCK/g) || []).length, 0);
+  assert.equal((source.match(/['"]ReviewRemarks['"]/g) || []).length, 0, 'SHORTHAND_PADS must use ReviewerRemarks');
+
+  // 3. Runtime VM checks for schema parity, blank-row-1 header healing, and spreadsheet-ID cache isolation
+  let activeSpreadsheetId = 'SHEET_OLD_1234567890';
+  const createMutableMockSheet = (name: string, initialRows: unknown[][]) => {
+    const rows = initialRows.map((r) => r.slice());
+    return {
+      getName: () => name,
+      getLastRow: () => rows.length,
+      getLastColumn: () => rows.reduce((m, r) => Math.max(m, r.length), 0),
+      getMaxColumns: () => Math.max(26, rows.reduce((m, r) => Math.max(m, r.length), 0)),
+      getDataRange: () => ({
+        getValues: () => (rows.length ? rows.map((r) => r.slice()) : [['']]),
+      }),
+      getRange: (r: number, c: number, numR = 1, numC = 1) => ({
+        getValues: () => {
+          const out: unknown[][] = [];
+          for (let i = 0; i < numR; i++) {
+            const row = rows[r - 1 + i] || [];
+            const slice: unknown[] = [];
+            for (let j = 0; j < numC; j++) slice.push(row[c - 1 + j] ?? '');
+            out.push(slice);
+          }
+          return out;
+        },
+        setValues: (vals: unknown[][]) => {
+          for (let i = 0; i < vals.length; i++) {
+            const rIdx = r - 1 + i;
+            while (rows.length <= rIdx) rows.push([]);
+            for (let j = 0; j < vals[i].length; j++) {
+              rows[rIdx][c - 1 + j] = vals[i][j];
+            }
+          }
+        },
+        setFontWeight: function() { return this; },
+        setBackground: function() { return this; },
+        setFontColor: function() { return this; },
+        setFontFamily: function() { return this; },
+        setFontSize: function() { return this; },
+        setVerticalAlignment: function() { return this; },
+        setHorizontalAlignment: function() { return this; },
+        setWrap: function() { return this; },
+      }),
+      setFrozenRows: () => {},
+      _rows: rows,
+    };
+  };
+
+  const mockSheets: Record<string, ReturnType<typeof createMutableMockSheet>> = {
+    USERS: createMutableMockSheet('USERS', [['', '', '']]), // Blank row 1 bug repro!
+    SETTINGS: createMutableMockSheet('SETTINGS', [['Key']]), // Partial header repro!
+  };
+  const cacheStore: Record<string, string> = {};
+
+  const sandbox: Record<string, unknown> = {
+    SpreadsheetApp: {
+      getActiveSpreadsheet: () => ({
+        getId: () => activeSpreadsheetId,
+        getSheets: () => Object.values(mockSheets),
+        getSheetByName: (name: string) => mockSheets[name] || null,
+        insertSheet: (name: string) => {
+          mockSheets[name] = createMutableMockSheet(name, []);
+          return mockSheets[name];
+        },
+      }),
+      flush: () => {},
+    },
+    CacheService: {
+      getScriptCache: () => ({
+        get: (k: string) => (Object.prototype.hasOwnProperty.call(cacheStore, k) ? cacheStore[k] : null),
+        put: (k: string, v: string) => { cacheStore[k] = String(v); },
+        remove: (k: string) => { delete cacheStore[k]; },
+        removeAll: (ks: string[]) => { ks.forEach((k) => delete cacheStore[k]); },
+      }),
+    },
+    PropertiesService: {
+      getScriptProperties: () => ({
+        getProperty: () => null,
+        setProperty: () => {},
+        deleteProperty: () => {},
+      }),
+    },
+    Session: { getScriptTimeZone: () => 'Asia/Kolkata' },
+  };
+
+  vm.createContext(sandbox);
+  vm.runInContext(source, sandbox);
+
+  const SHEET_SCHEMAS = sandbox.SHEET_SCHEMAS as Record<string, string[]>;
+  const CACHEABLE_SHEETS = sandbox.CACHEABLE_SHEETS as Record<string, number>;
+  const schemaKeys = Object.keys(SHEET_SCHEMAS).sort();
+  const cacheKeys = Object.keys(CACHEABLE_SHEETS).sort();
+  assert.deepEqual(cacheKeys, schemaKeys, 'CACHEABLE_SHEETS must match SHEET_SCHEMAS 1-to-1');
+
+  const DbConnectionManager = sandbox.DbConnectionManager as { open: () => void; close: () => void; getSpreadsheetCacheTag: () => string };
+  const ensureSheetHeadersCached = sandbox.ensureSheetHeadersCached as (sheet: unknown, name: string) => string[];
+  const getSheetData = sandbox.getSheetData as (name: string) => unknown[];
+
+  DbConnectionManager.open();
+  const tagOld = DbConnectionManager.getSpreadsheetCacheTag();
+  // Blank row 1 in USERS must write headers starting at column 1 (index 0), never shifted to column 4!
+  const healedUsersHeaders = ensureSheetHeadersCached(mockSheets.USERS, 'USERS');
+  assert.equal(healedUsersHeaders[0], 'UserID');
+  assert.equal(mockSheets.USERS._rows[0][0], 'UserID');
+  assert.equal(mockSheets.USERS._rows[0].length, SHEET_SCHEMAS.USERS.length);
+
+  // Partial header in SETTINGS must append missing 'Value' at column 2 (index 1)
+  const healedSettingsHeaders = ensureSheetHeadersCached(mockSheets.SETTINGS, 'SETTINGS');
+  assert.deepEqual(Array.from(healedSettingsHeaders), ['Key', 'Value']);
+
+  // Reading empty sheet caches '[]' under spreadsheet-scoped key
+  const emptyRows = getSheetData('SETTINGS');
+  assert.deepEqual(Array.from(emptyRows), []);
+  const scopedKeyOld = `SHEET_CACHE_V38_${tagOld}_SETTINGS`;
+  assert.equal(cacheStore[`${scopedKeyOld}_0`], '[]');
+  DbConnectionManager.close();
+
+  // Switching to a brand-new spreadsheet ID must produce a distinct cache tag
+  activeSpreadsheetId = 'SHEET_BRAND_NEW_999999';
+  DbConnectionManager.open();
+  const tagNew = DbConnectionManager.getSpreadsheetCacheTag();
+  assert.notEqual(tagNew, tagOld);
+  DbConnectionManager.close();
+});
+

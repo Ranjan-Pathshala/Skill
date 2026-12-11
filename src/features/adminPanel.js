@@ -234,7 +234,7 @@ export async function loadAdminData(silentOrForce = false, options = {}) {
       });
       saveInstituteBatchesList(Array.from(batchMapCi.values()), false);
     }
-    if (Array.isArray(res.users) && res.users.length > 0) {
+    if (Array.isArray(res.users)) {
       try {
         const freshBatchMap = {};
         res.users.forEach(u => {
@@ -244,9 +244,7 @@ export async function loadAdminData(silentOrForce = false, options = {}) {
             freshBatchMap[uid] = ensureFreeBatchIncluded(parseBatchListValue(rawB));
           }
         });
-        if (Object.keys(freshBatchMap).length > 0) {
-          saveUserBatchAssignmentsMap(freshBatchMap);
-        }
+        saveUserBatchAssignmentsMap(freshBatchMap);
       } catch (_syncBMapErr) {}
     }
     if (res.batchMonitorsMap && typeof res.batchMonitorsMap === 'object') {

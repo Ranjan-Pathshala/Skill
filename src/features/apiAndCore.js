@@ -1933,7 +1933,7 @@ export async function syncPortalDataInBackground(force = false) {
             if (Array.isArray(dashRes.leaderboardHistory)) {
               portalState.globalData.leaderboardHistory = dashRes.leaderboardHistory;
               portalState.globalData.history = dashRes.leaderboardHistory;
-            } else if (Array.isArray(dashRes.history) && dashRes.history.length > 0) {
+            } else if (Array.isArray(dashRes.history)) {
               portalState.globalData.leaderboardHistory = dashRes.history;
               portalState.globalData.history = dashRes.history;
             }

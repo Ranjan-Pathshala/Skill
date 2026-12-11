@@ -1141,7 +1141,7 @@ export function openBookCheckoutModal(bookId) {
   const nameEl = document.getElementById('book-ship-name');
   const phoneEl = document.getElementById('book-ship-phone');
   if (nameEl && !nameEl.value) nameEl.value = portalState.currentUser?.name || '';
-  if (phoneEl && !phoneEl.value) phoneEl.value = portalState.currentUser?.phone || '';
+  if (phoneEl && !phoneEl.value) phoneEl.value = portalState.currentUser?.mobile || portalState.currentUser?.phone || '';
   const utrEl = document.getElementById('book-checkout-utr');
   if (utrEl) utrEl.value = '';
 
@@ -1154,7 +1154,7 @@ export function openBookCheckoutModal(bookId) {
   });
 
   if (_bookCouponsCache.length === 0) {
-    apiCall('getBookCoupons', { includeInactive: false }, { silent: true })
+    apiCall('getBookCoupons', { includeInactive: false }, true)
       .then((cRes) => {
         if (cRes && Array.isArray(cRes.coupons)) {
           _bookCouponsCache = cRes.coupons.map(normalizeBookCouponRecord).filter((c) => c.code);
