@@ -216,7 +216,9 @@ export const DEFAULT_LOGO_DRIVE_ID = '1NuRUWqMk9uP8FsUCYGsf5Qq9ersIigv_';
 
 export const DEFAULT_LOGO_CDN_URL = `https://lh3.googleusercontent.com/d/${DEFAULT_LOGO_DRIVE_ID}=s512`;
 
-export const DEFAULT_LOGO_URL = `/api/media-proxy?driveId=${DEFAULT_LOGO_DRIVE_ID}&kind=image`;
+export const DEFAULT_LOGO_URL = (typeof window !== 'undefined' && typeof isKnownStaticHost === 'function' && isKnownStaticHost())
+  ? DEFAULT_LOGO_CDN_URL
+  : `/api/media-proxy?driveId=${DEFAULT_LOGO_DRIVE_ID}&kind=image`;
 
 export const FAST_CACHE_KEY = 'steno_fast_cache_v3';
 
@@ -305,7 +307,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
 
   const swapBrokenProxyMediaForStaticHost = () => {
     document.querySelectorAll('img[src*="/api/media-proxy"]').forEach((img) => {
-      if (!img.complete || img.naturalWidth === 0) {
+      if (window.__RP_MEDIA_PROXY_AVAILABLE__ === false || !img.complete || img.naturalWidth === 0) {
         window.rpHandleImageError(img, true);
       }
     });
@@ -5412,6 +5414,7 @@ window.rpAudioCacheManager = (function () {
 
     async function prebufferUrl(url) {
       if (!isCacheableHttpAudio(url)) return null;
+      if (String(url).startsWith('/api/media-proxy') && window.__RP_MEDIA_PROXY_AVAILABLE__ === false) return null;
       if (blobUrlMap.has(url)) return blobUrlMap.get(url);
       if (inFlightMap.has(url)) return inFlightMap.get(url);
 

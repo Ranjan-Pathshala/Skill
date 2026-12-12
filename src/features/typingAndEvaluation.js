@@ -19,7 +19,7 @@ import { canAdminViewMaterialScope, evaluateTestReattemptPermission, getSpecialC
 import { buildEvaluationTokens, extractTokenPunctuation, getPunctRuleModeLabel, normalizePunctRuleMode, stripAllTokenPunctuation, stripTokenEdgePunctuation } from '../utils/evaluationEngine.ts';
 import { computeTypingHighlightSegments, shouldFetchHistoryDetail, shouldRecordProctoringViolation } from '../utils/performanceHelpers.ts';
 import { ensurePdfLib } from '../utils/lazyScripts.ts';
-import { computeBatchAndAllIndiaPercentile, formatCleanSubmissionTimestamp, formatTypingPassageOptionLabel, reconcileScorecardErrors } from '../utils/enterpriseHelpers.ts';
+import { computeBatchAndAllIndiaPercentile, formatCleanSubmissionTimestamp, formatTypingPassageOptionLabel, normalizeUniversalSourceUrl, reconcileScorecardErrors } from '../utils/enterpriseHelpers.ts';
 import { computeDualTimeSpeedSummary } from '../utils/portalStats.ts';
 
 const openTranscribeExamSelector = (...args) => (typeof window.openTranscribeExamSelector === 'function' ? window.openTranscribeExamSelector(...args) : undefined);
@@ -3140,7 +3140,13 @@ export async function downloadItem(url, title, accessLevel = 'public', targetBat
           if (hdCdn) corsCandidates.push(hdCdn);
         }
         if (!isGoogleDriveOrDocsUrl(rawUrl) || !driveId) {
-          corsCandidates.push(rawUrl);
+          const normDownload = normalizeUniversalSourceUrl(rawUrl, inferredKind);
+          if (normDownload && normDownload.normalizedUrl) {
+            corsCandidates.push(normDownload.normalizedUrl);
+          }
+          if (!corsCandidates.includes(rawUrl)) {
+            corsCandidates.push(rawUrl);
+          }
         }
         for (const candUrl of corsCandidates) {
           try {
@@ -3336,7 +3342,11 @@ export async function downloadItem(url, title, accessLevel = 'public', targetBat
 
 export function getUniversalUrl(url, type = 'default') {
     const rawStr = (url !== undefined && url !== null) ? String(url).trim() : '';
-    if (!rawStr || rawStr === '' || rawStr === '-') return DEFAULT_LOGO_URL;
+    if (!rawStr || rawStr === '' || rawStr === '-') {
+      return (typeof window !== 'undefined' && window.__RP_MEDIA_PROXY_AVAILABLE__ === false)
+        ? buildDriveImageCdnUrl('1NuRUWqMk9uP8FsUCYGsf5Qq9ersIigv_', 512)
+        : DEFAULT_LOGO_URL;
+    }
     let processedUrl = rawStr;
 
     if (processedUrl.startsWith('/api/media-proxy')) {

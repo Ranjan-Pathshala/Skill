@@ -1917,3 +1917,38 @@ test('resolveMaterialRoleDownloadPermission enforces per-material download permi
   );
 });
 
+test('mediaProxy resolves direct CDN/preview/download URLs for all media kinds on static hosts', () => {
+  const hadWindow = Object.prototype.hasOwnProperty.call(globalThis, 'window');
+  const prevWindow = (globalThis as unknown as Record<string, unknown>).window;
+  try {
+    (globalThis as unknown as Record<string, unknown>).window = { __RP_MEDIA_PROXY_AVAILABLE__: false };
+    assert.equal(
+      buildProtectedMediaProxyUrl('https://drive.google.com/file/d/1AbCdEfGhIjKlMnOp/view', 'image'),
+      'https://lh3.googleusercontent.com/d/1AbCdEfGhIjKlMnOp=s1600',
+    );
+    assert.equal(
+      buildProtectedMediaProxyUrl('https://drive.google.com/file/d/1AbCdEfGhIjKlMnOp/view', 'audio'),
+      'https://drive.google.com/uc?export=download&id=1AbCdEfGhIjKlMnOp',
+    );
+    assert.equal(
+      buildProtectedMediaProxyUrl('https://docs.google.com/document/d/1DocId1234567890/edit', 'doc'),
+      'https://docs.google.com/document/d/1DocId1234567890/preview',
+    );
+    assert.equal(
+      buildProtectedMediaProxyUrl('https://github.com/user/repo/blob/main/docs/syllabus.pdf', 'pdf'),
+      'https://raw.githubusercontent.com/user/repo/main/docs/syllabus.pdf',
+    );
+    assert.equal(
+      buildProtectedMediaProxyUrl('/api/media-proxy?driveId=1AbCdEfGhIjKlMnOp&kind=pdf', 'pdf'),
+      'https://drive.google.com/uc?export=download&id=1AbCdEfGhIjKlMnOp',
+    );
+  } finally {
+    if (hadWindow) {
+      (globalThis as unknown as Record<string, unknown>).window = prevWindow;
+    } else {
+      delete (globalThis as unknown as Record<string, unknown>).window;
+    }
+  }
+});
+
+

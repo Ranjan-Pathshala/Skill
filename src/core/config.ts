@@ -6,7 +6,9 @@
  * 3. VITE_APPS_SCRIPT_URL environment variable (optional standalone override)
  */
 
-export const DEFAULT_APPS_SCRIPT_URL = '';
+// Public Google Apps Script Web App endpoint (required for static hosts like GitHub Pages where /api/gas-proxy is unavailable)
+export const DEFAULT_APPS_SCRIPT_URL =
+  'https://script.google.com/macros/s/AKfycbxXal1BoqRmOJpAYUpg6g-wQeFm-vkpbJddk0dhVNB64mA-q_CuROyYTJlyVK__0dRMMw/exec';
 
 export function isKnownStaticHost(): boolean {
   if (typeof window === 'undefined' || !window.location) return false;
@@ -17,7 +19,12 @@ export function isKnownStaticHost(): boolean {
     host.endsWith('.gitlab.io') ||
     host.endsWith('.surge.sh') ||
     host.endsWith('.neocities.org') ||
-    host.endsWith('.bitbucket.io')
+    host.endsWith('.bitbucket.io') ||
+    host.endsWith('.pages.dev') ||
+    host.endsWith('.netlify.app') ||
+    host.endsWith('.web.app') ||
+    host.endsWith('.firebaseapp.com') ||
+    host.endsWith('.vercel.app')
   );
 }
 
@@ -29,6 +36,14 @@ export function resolveStandaloneBackendUrl(): string {
 
   if (envUrl && /^https?:\/\//i.test(String(envUrl).trim())) {
     return String(envUrl).trim();
+  }
+  if (typeof document !== 'undefined') {
+    const metaUrl = document
+      .querySelector('meta[name="rp-apps-script-url"]')
+      ?.getAttribute('content');
+    if (metaUrl && /^https:\/\/script\.google\.com\/macros\/s\//i.test(metaUrl.trim())) {
+      return metaUrl.trim();
+    }
   }
   return DEFAULT_APPS_SCRIPT_URL;
 }

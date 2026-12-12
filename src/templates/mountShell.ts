@@ -7,6 +7,7 @@
  * stays fast for every visitor.
  */
 
+import { isKnownStaticHost } from '../core/config.ts';
 import shellHtml from './shell.html?raw';
 import coreModalsHtml from './modals/core-modals.html?raw';
 import enterpriseModalsHtml from './modals/enterprise-modals.html?raw';
@@ -139,7 +140,18 @@ export function mountPortalShell(): void {
   const root = document.getElementById('app-root');
   if (!root || root.dataset.rpMounted === '1') return;
 
-  root.innerHTML = shellHtml;
+  let effectiveShellHtml = shellHtml;
+  if (typeof window !== 'undefined' && isKnownStaticHost()) {
+    const w = window as unknown as Record<string, unknown>;
+    w.__RP_MEDIA_PROXY_AVAILABLE__ = false;
+    w._rpGasProxyUnavailable = true;
+    effectiveShellHtml = effectiveShellHtml.replace(
+      'src="/api/media-proxy?driveId=1NuRUWqMk9uP8FsUCYGsf5Qq9ersIigv_&kind=image"',
+      'src="./logo.png"'
+    );
+  }
+
+  root.innerHTML = effectiveShellHtml;
 
   const viewport = document.getElementById('app-viewport');
   if (viewport) {

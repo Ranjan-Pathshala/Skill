@@ -113,9 +113,17 @@ export function buildProtectedMediaProxyUrl(rawUrl: string, kind: ProtectedMedia
   const proxyUnavailable = typeof window !== 'undefined' && (window as unknown as { __RP_MEDIA_PROXY_AVAILABLE__?: boolean }).__RP_MEDIA_PROXY_AVAILABLE__ === false;
 
   if (s.startsWith('/api/media-proxy') || s.startsWith('./api/media-proxy')) {
-    if (proxyUnavailable && kind === 'image') {
+    if (proxyUnavailable) {
       const id = extractDriveIdFromProxyOrUrl(s);
-      if (id) return buildDriveImageCdnUrl(id);
+      if (id) {
+        if (kind === 'image') return buildDriveImageCdnUrl(id);
+        if (kind === 'doc') return `https://docs.google.com/document/d/${encodeURIComponent(id)}/preview`;
+        if (kind === 'slides') return `https://docs.google.com/presentation/d/${encodeURIComponent(id)}/preview`;
+        if (kind === 'sheets') return `https://docs.google.com/spreadsheets/d/${encodeURIComponent(id)}/preview`;
+        return `https://drive.google.com/uc?export=download&id=${encodeURIComponent(id)}`;
+      }
+      const unwrapped = unwrapProxyAndNormalizeDownloadUrl(s);
+      if (unwrapped && /^https?:\/\//i.test(unwrapped)) return unwrapped;
     }
     return s;
   }
@@ -123,8 +131,12 @@ export function buildProtectedMediaProxyUrl(rawUrl: string, kind: ProtectedMedia
   const driveId = extractGoogleDriveFileId(s);
   if (driveId) {
     const resolvedKind = detectProtectedDriveKind(s, kind);
-    if (proxyUnavailable && resolvedKind === 'image') {
-      return buildDriveImageCdnUrl(driveId);
+    if (proxyUnavailable) {
+      if (resolvedKind === 'image') return buildDriveImageCdnUrl(driveId);
+      if (resolvedKind === 'doc') return `https://docs.google.com/document/d/${encodeURIComponent(driveId)}/preview`;
+      if (resolvedKind === 'slides') return `https://docs.google.com/presentation/d/${encodeURIComponent(driveId)}/preview`;
+      if (resolvedKind === 'sheets') return `https://docs.google.com/spreadsheets/d/${encodeURIComponent(driveId)}/preview`;
+      return `https://drive.google.com/uc?export=download&id=${encodeURIComponent(driveId)}`;
     }
     return `/api/media-proxy?driveId=${encodeURIComponent(driveId)}&kind=${encodeURIComponent(resolvedKind)}`;
   }
@@ -150,7 +162,7 @@ export function buildProtectedMediaProxyUrl(rawUrl: string, kind: ProtectedMedia
     } catch {
       return '';
     }
-    if (proxyUnavailable && kind === 'image') {
+    if (proxyUnavailable) {
       return normalized;
     }
     return `/api/media-proxy?url=${encodeURIComponent(normalized)}&kind=${encodeURIComponent(kind)}`;

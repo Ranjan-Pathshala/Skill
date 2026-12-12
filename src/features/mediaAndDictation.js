@@ -5348,11 +5348,14 @@ export async function openPdfModal(pdfUrl, title, accessLevel = 'public', target
         }
 
         // Strictly avoid direct Google Drive /preview iframes so zero "Shared with me" footprint or "Open in new tab" Drive button ever appears.
+        const defaultReaderMsg = window.__RP_MEDIA_PROXY_AVAILABLE__ === false
+          ? 'This document could not be loaded directly in the browser (files over 15 MB or private/CORS-restricted links require the streaming server or a CORS-enabled PDF link). You can retry or use Download Material below if enabled.'
+          : 'This PDF is streamed strictly through the private portal proxy (no Google Drive sharing footprint or external tab). Please verify the source link is set to "Anyone with the link" or hosted on GitHub / official website, then retry.';
         return `
           <div style="display:flex; flex-direction:column; align-items:center; justify-content:center; height:100%; padding:28px; text-align:center; color:#334155; gap:10px;">
             <i class="fa-solid fa-shield-halved" style="font-size:32px; color:#2563eb;"></i>
             <strong style="font-size:15px;">Protected Private Document Reader</strong>
-            <span style="font-size:13px; color:#475569; max-width:480px; line-height:1.55;">${escapeHtml(customErrMsg || 'This PDF is streamed strictly through the private portal proxy (no Google Drive sharing footprint or external tab). Please verify the source link is set to "Anyone with the link" or hosted on GitHub / official website, then retry.')}</span>
+            <span style="font-size:13px; color:#475569; max-width:480px; line-height:1.55;">${escapeHtml(customErrMsg || defaultReaderMsg)}</span>
             <div style="display:flex; gap:8px; flex-wrap:wrap; justify-content:center; margin-top:4px;">
               <button type="button" class="btn btn-secondary btn-sm" onclick="openPdfModal(window.__activeReaderDocMeta?.url || '', window.__activeReaderDocMeta?.title || 'Document', window.__activeReaderDocMeta?.accessLevel || 'public', window.__activeReaderDocMeta?.targetBatch || '')"><i class="fa-solid fa-rotate-right"></i> Retry Stream</button>
               ${dlActionHtml}
@@ -5860,8 +5863,9 @@ export async function openPdfModal(pdfUrl, title, accessLevel = 'public', target
                 } catch (_corsErr) {}
               }
 
-              // 3. Google Drive Cloud Relay fallback for Drive PDFs/images when server proxy is unavailable or slow
-              if (!customPdfDoc && !pdfSource && isGoogleDrive && (!knownByteLength || knownByteLength < 25 * 1024 * 1024)) {
+              // 3. Google Apps Script Cloud Relay fallback for Drive PDFs/images and static-host non-CORS PDFs (< 15-25 MB)
+              const canTryCloudRelay = isGoogleDrive || window.__RP_MEDIA_PROXY_AVAILABLE__ === false;
+              if (!customPdfDoc && !pdfSource && canTryCloudRelay && (!knownByteLength || knownByteLength < 25 * 1024 * 1024)) {
                 try {
                   if (statusMsgEl) startPdfProgressTrickle(76, 'Fetching Study Document', 'Loading via secure cloud relay...', 'violet', 400);
                   const proxyRes = await apiCall('getDriveFileBase64', { fileUrl: rawUrl, url: rawUrl }, true);
@@ -6683,6 +6687,7 @@ let _rpProctorHbCtx = null;
 
 function _sendLiveExamProctorBeat(statusVal = 'active') {
   try {
+    if (window._rpGasProxyUnavailable || (typeof window.isKnownStaticHost === 'function' && window.isKnownStaticHost())) return;
     const u = portalState.currentUser;
     const lt = _rpProctorHbCtx || window.activeScheduledLiveTestObj;
     if (!u || !u.userId || u.userId === 'GUEST' || !u.sessionToken || !lt) return;

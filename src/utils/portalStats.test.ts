@@ -508,11 +508,12 @@ test('Pre-launch full audit, UX isolation, security & performance invariants', (
   assert.ok(authNav.includes("'transcribe-exam-select-modal'"), 'resetTransientViewStateOnTabSwitch must close transcribe-exam-select-modal');
   assert.ok(bookJs.includes('window.resetBookStoreFilters = resetBookStoreFilters'), 'bookStore.js must expose resetBookStoreFilters for clean tab switching');
 
-  // 4. Server route hardening & zero client hardcoded GAS URL
+  // 4. Server route hardening & GitHub Pages + Apps Script static-host routing
   const configTs = fs.readFileSync(path.resolve(process.cwd(), 'src/core/config.ts'), 'utf8');
   const serverSrc = fs.readFileSync(path.resolve(process.cwd(), 'server.ts'), 'utf8');
   const gasSrc = fs.readFileSync(path.resolve(process.cwd(), 'backend/Code.gs'), 'utf8');
-  assert.ok(!configTs.includes('script.google.com/macros/s/'), 'src/core/config.ts must not expose a raw Apps Script deployment URL');
+  assert.ok(configTs.includes("https://script.google.com/macros/s/") && configTs.includes('resolveStandaloneBackendUrl'), 'src/core/config.ts must export DEFAULT_APPS_SCRIPT_URL and resolveStandaloneBackendUrl for GitHub Pages deployments');
+  assert.ok(configTs.includes("host.endsWith('.github.io')") && configTs.includes("host.endsWith('.pages.dev')"), 'isKnownStaticHost must recognize GitHub Pages and static CDN hosts');
   assert.ok(serverSrc.includes("app.head('/api/media-proxy', apiMediaLimiter"), 'HEAD /api/media-proxy must be rate-limited');
   assert.ok(serverSrc.includes('verifySessionWithGas') && serverSrc.includes('LIVE_PROCTORING_SESSIONS'), 'Proctoring heartbeat routes must authenticate caller sessions');
   assert.ok(gasSrc.includes('trim().length >= 6'), 'backend/Code.gs isValidPassword must enforce at least 6 characters');
@@ -522,6 +523,7 @@ test('Pre-launch full audit, UX isolation, security & performance invariants', (
   const typingJs = fs.readFileSync(path.resolve(process.cwd(), 'src/features/typingAndEvaluation.js'), 'utf8');
   const feesJs = fs.readFileSync(path.resolve(process.cwd(), 'src/features/feesAndBilling.js'), 'utf8');
   const dashJs = fs.readFileSync(path.resolve(process.cwd(), 'src/features/dashboardAndProfile.js'), 'utf8');
+  const mountShellTs = fs.readFileSync(path.resolve(process.cwd(), 'src/templates/mountShell.ts'), 'utf8');
   assert.ok(adminJs.includes('CBT Question Preview Unavailable'), 'Admin Preview must render visible warning when remote CBT JSON fails');
   assert.ok(adminJs.includes('Expiry Date/Time must be after the Publish Date/Time'), 'Material upload must validate schedule dates');
   assert.ok(!typingJs.includes("import { jsPDF } from 'jspdf'"), 'typingAndEvaluation.js must lazy-load jspdf instead of static import');
@@ -531,4 +533,12 @@ test('Pre-launch full audit, UX isolation, security & performance invariants', (
   assert.ok(dashJs.includes('_feedbackSubmitting'), 'handleFeedbackSubmit must guard against rapid duplicate submissions');
   assert.ok(feesJs.includes('_submittingStudentFeeUtr'), 'submitStudentFeeUtrPayment must guard against rapid duplicate submissions');
   assert.ok(bookJs.includes('_submittingBookOrder'), 'submitBookStoreOrder must guard against rapid duplicate submissions');
+
+  // 6. Static host (/api/* bypass) & GitHub Pages compatibility guards
+  const mediaSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/features/mediaAndDictation.js'), 'utf8');
+  assert.ok(mountShellTs.includes("isKnownStaticHost()") && mountShellTs.includes('./logo.png'), 'mountShell.ts must avoid 404 /api/media-proxy calls for #app-logo on static hosts');
+  assert.ok(mediaSrc.includes('_rpGasProxyUnavailable') && mediaSrc.includes('canTryCloudRelay'), 'mediaAndDictation.js must guard proctoring /api/ calls and enable Apps Script PDF relay fallback on static hosts');
+  assert.ok(adminJs.includes("Apps Script Mode"), 'adminPanel.js proctoring monitor must gracefully report Apps Script Mode on static hosts');
+  assert.ok(authNav.includes("isKnownStaticHost()"), 'authAndNavigation.js must guard /api/download routes on static hosts');
+  assert.ok(apiCore.includes("DEFAULT_LOGO_CDN_URL"), 'apiAndCore.js must provide CDN logo fallback on static hosts');
 });

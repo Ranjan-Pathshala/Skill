@@ -7135,6 +7135,13 @@ export async function refreshAdminLiveProctoringMonitor() {
       const details = document.getElementById('admin-proctor-live-details');
       if (!badge || !details) return;
       try {
+        if (window._rpGasProxyUnavailable || (typeof window.isKnownStaticHost === 'function' && window.isKnownStaticHost())) {
+          badge.textContent = 'Apps Script Mode';
+          badge.style.background = 'rgba(100,116,139,0.12)';
+          badge.style.color = '#64748b';
+          details.innerHTML = `<span style="color:var(--text-muted);">Live proctoring telemetry requires the optional Node server runtime. Apps Script backend is active.</span>`;
+          return;
+        }
         const u = portalState.currentUser;
         if (!u || !u.userId || !u.sessionToken) return;
         const resp = await fetch('/api/proctoring-heartbeat', {
@@ -9743,13 +9750,31 @@ window.previewAdminMaterialItem = async function (id) {
             fetchUrl = fetchUrl.replace('github.com', 'raw.githubusercontent.com').replace('/blob/', '/');
           }
           const driveMatch = fetchUrl.match(/\/d\/([a-zA-Z0-9_-]+)/) || fetchUrl.match(/[?&]id=([a-zA-Z0-9_-]+)/);
-          const proxyUrl = driveMatch && driveMatch[1]
-            ? `/api/media-proxy?driveId=${encodeURIComponent(driveMatch[1])}&kind=file`
-            : `/api/media-proxy?url=${encodeURIComponent(fetchUrl)}&kind=file`;
-          const resp = await fetch(proxyUrl, { credentials: 'same-origin' });
-          if (resp.ok) {
-            const remoteText = await resp.text();
-            if (remoteText && (remoteText.trim().startsWith('[') || remoteText.trim().startsWith('{'))) {
+          let remoteText = '';
+          let lastErrStatus = 0;
+          if (window.__RP_MEDIA_PROXY_AVAILABLE__ !== false) {
+            const proxyUrl = driveMatch && driveMatch[1]
+              ? `/api/media-proxy?driveId=${encodeURIComponent(driveMatch[1])}&kind=file`
+              : `/api/media-proxy?url=${encodeURIComponent(fetchUrl)}&kind=file`;
+            const resp = await fetch(proxyUrl, { credentials: 'same-origin' });
+            lastErrStatus = resp.status;
+            if (resp.ok) remoteText = await resp.text();
+          }
+          if (!remoteText && driveMatch && driveMatch[1] && typeof apiCall === 'function') {
+            const gasRes = await apiCall('getDriveFileBase64', { fileUrl: primaryMediaUrl, url: primaryMediaUrl, fileId: driveMatch[1] }, true);
+            if (gasRes && gasRes.success && gasRes.base64) {
+              const binStr = atob(gasRes.base64);
+              const bytes = Uint8Array.from(binStr, (c) => c.charCodeAt(0));
+              remoteText = new TextDecoder('utf-8').decode(bytes);
+            }
+          }
+          if (!remoteText && !driveMatch) {
+            const directResp = await fetch(fetchUrl, { cache: 'no-store' });
+            lastErrStatus = directResp.status;
+            if (directResp.ok) remoteText = await directResp.text();
+          }
+          if (remoteText) {
+            if (remoteText.trim().startsWith('[') || remoteText.trim().startsWith('{')) {
               const rp = JSON.parse(remoteText);
               cbtQuestions = Array.isArray(rp) ? rp : (Array.isArray(rp?.questions) ? rp.questions : []);
               if (cbtQuestions.length === 0) {
@@ -9759,7 +9784,7 @@ window.previewAdminMaterialItem = async function (id) {
               remoteCbtLoadError = 'The linked CBT URL did not return valid JSON (check sharing permissions or raw file link).';
             }
           } else {
-            remoteCbtLoadError = `Could not fetch linked CBT JSON (HTTP ${resp.status}). Verify the link is publicly readable.`;
+            remoteCbtLoadError = `Could not fetch linked CBT JSON${lastErrStatus ? ` (HTTP ${lastErrStatus})` : ''}. Verify the link is publicly readable.`;
           }
         } catch (_rcbtErr) {
           remoteCbtLoadError = 'Network or JSON parsing error while loading remote CBT questions. Verify the file format and link.';

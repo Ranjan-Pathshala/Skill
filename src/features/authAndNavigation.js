@@ -1150,6 +1150,10 @@ document.addEventListener('keydown', (ev) => {
         setTimeout(() => { URL.revokeObjectURL(url); a.remove(); }, 1500);
       } catch (err) {}
     };
+    if (window._rpGasProxyUnavailable || (typeof window.isKnownStaticHost === 'function' && window.isKnownStaticHost())) {
+      if (typeof showToast === 'function') showToast('Source bundle download is available when running the Node server.');
+      return;
+    }
     triggerDirect('/api/download/indexa', 'Indexa.html').then(() => setTimeout(() => triggerDirect('/api/download/code-gs', 'Code.gs'), 450));
   }
 });

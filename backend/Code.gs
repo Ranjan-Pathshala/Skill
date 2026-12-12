@@ -10203,7 +10203,7 @@ function handleGetDriveFileBase64(payload) {
       if (rawUrl && s === rawUrl) return true;
       return false;
     };
-    var authorizedRef = false;
+    var authorizedRef = (fileId === '1NuRUWqMk9uP8FsUCYGsf5Qq9ersIigv_');
     try {
       var callerMatCtx = resolveCallerContextForMaterials_(payload);
       var allMats = getSheetData('MATERIALS') || [];
