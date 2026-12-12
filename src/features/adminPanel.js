@@ -9621,6 +9621,7 @@ window.resetAdminMaterialsFilters = function () {
 
 window.previewAdminMaterialItem = async function (id) {
       const targetId = String(id || '').trim();
+      const startTabEpoch = window._rpTabActionEpoch || 0;
       const allSources = [
         ...(Array.isArray(portalState.adminData?.materials) ? portalState.adminData.materials : []),
         ...(Array.isArray(portalState.materialsData) ? portalState.materialsData : []),
@@ -9659,8 +9660,12 @@ window.previewAdminMaterialItem = async function (id) {
         )
       );
       if (needsHydrate) {
+        if (typeof window.showInstantPortalActionLoader === 'function') {
+          window.showInstantPortalActionLoader('Loading Material Preview…', String(item.Title || item.Name || 'Fetching Full Record'), 4000);
+        }
         try {
           const sRes = await apiCall('getStreamRecord', { collection: 'materials', id: targetId, includeScheduled: true }, true);
+          if ((window._rpTabActionEpoch || 0) !== startTabEpoch) return;
           const rec = sRes && (sRes.record || sRes.material || sRes.data);
           if (rec && typeof rec === 'object') {
             Object.keys(rec).forEach(k => {
@@ -9676,6 +9681,7 @@ window.previewAdminMaterialItem = async function (id) {
           }
         } catch (_e) {}
       }
+      if ((window._rpTabActionEpoch || 0) !== startTabEpoch) return;
 
       let meta = {};
       try {
@@ -9756,15 +9762,24 @@ window.previewAdminMaterialItem = async function (id) {
           const driveMatch = fetchUrl.match(/\/d\/([a-zA-Z0-9_-]+)/) || fetchUrl.match(/[?&]id=([a-zA-Z0-9_-]+)/);
           let remoteText = '';
           let lastErrStatus = 0;
+          const timedPreviewFetch = async (url, init = {}, ms = 12000) => {
+            const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+            const timer = ctrl ? setTimeout(() => { try { ctrl.abort(); } catch (_a) {} }, ms) : null;
+            try {
+              return await fetch(url, { ...init, ...(ctrl ? { signal: ctrl.signal } : {}) });
+            } finally {
+              if (timer) clearTimeout(timer);
+            }
+          };
           if (window.__RP_MEDIA_PROXY_AVAILABLE__ !== false) {
             const proxyUrl = driveMatch && driveMatch[1]
               ? `/api/media-proxy?driveId=${encodeURIComponent(driveMatch[1])}&kind=file`
               : `/api/media-proxy?url=${encodeURIComponent(fetchUrl)}&kind=file`;
-            const resp = await fetch(proxyUrl, { credentials: 'same-origin' });
+            const resp = await timedPreviewFetch(proxyUrl, { credentials: 'same-origin' });
             lastErrStatus = resp.status;
             if (resp.ok) remoteText = await resp.text();
           }
-          if (!remoteText && driveMatch && driveMatch[1] && typeof apiCall === 'function') {
+          if (!remoteText && (window._rpTabActionEpoch || 0) === startTabEpoch && driveMatch && driveMatch[1] && typeof apiCall === 'function') {
             const gasRes = await apiCall('getDriveFileBase64', { fileUrl: primaryMediaUrl, url: primaryMediaUrl, fileId: driveMatch[1] }, true);
             if (gasRes && gasRes.success && gasRes.base64) {
               const binStr = atob(gasRes.base64);
@@ -9772,8 +9787,8 @@ window.previewAdminMaterialItem = async function (id) {
               remoteText = new TextDecoder('utf-8').decode(bytes);
             }
           }
-          if (!remoteText && !driveMatch) {
-            const directResp = await fetch(fetchUrl, { cache: 'no-store' });
+          if (!remoteText && (window._rpTabActionEpoch || 0) === startTabEpoch && !driveMatch) {
+            const directResp = await timedPreviewFetch(fetchUrl, { cache: 'no-store' });
             lastErrStatus = directResp.status;
             if (directResp.ok) remoteText = await directResp.text();
           }
@@ -9794,6 +9809,10 @@ window.previewAdminMaterialItem = async function (id) {
           remoteCbtLoadError = 'Network or JSON parsing error while loading remote CBT questions. Verify the file format and link.';
         }
       }
+      if (typeof window.hideInstantPortalActionLoader === 'function') {
+        window.hideInstantPortalActionLoader();
+      }
+      if ((window._rpTabActionEpoch || 0) !== startTabEpoch) return;
 
       const dictationText = String(
         item.MasterPassage ||

@@ -10,7 +10,7 @@ import { onDomReady } from '../core/domReady.ts';
 import { adjustAdminUploadForm, applyAdminTabPermissions, loadAdminData, pushAdminRealtimeNotification, renderAdminMaterialsTable, renderAdminUsers, safeNotify, switchAdminTab } from './adminPanel.js';
 import { autoResetAdminFiltersOnSearch, loadMaterials, loadUserFeedback, renderDashboardUI, renderHelpAdminContacts, renderPitmanSubtabs, renderPromoBanner, renderSubtabs, setupAuthenticatedUI, syncProfileTabUI } from './dashboardAndProfile.js';
 import { escapeHtml, getLocalDateString } from '../utils/formatting.ts';
-import { CLIENT_DEVICE_ID, CLIENT_DEVICE_NAME, NOTIFICATION_TTL_24H_MS, apiCall, applyUserCloudStateFromBackend, ensureSessionVerifyLoopRunning, fetchPublicFooterStats, logPortalAction, registerSingleDeviceSession, renderUnsyncedTestRetryBanner, showLoader, showToast, syncPortalDataInBackground, syncUserCloudStateToBackend, warmGasProxyOnce } from './apiAndCore.js';
+import { CLIENT_DEVICE_ID, CLIENT_DEVICE_NAME, NOTIFICATION_TTL_24H_MS, apiCall, applyUserCloudStateFromBackend, cancelPendingTabOpenActions, ensureSessionVerifyLoopRunning, fetchPublicFooterStats, logPortalAction, registerSingleDeviceSession, renderUnsyncedTestRetryBanner, showLoader, showToast, syncPortalDataInBackground, syncUserCloudStateToBackend, warmGasProxyOnce } from './apiAndCore.js';
 import { renderDedicatedLiveTestsTab, renderLiveTestsEverywhere } from './mediaAndDictation.js';
 import { FAKE_INJECTED_RULE_KEYS, initLearningTypingTutor, purgeFakeInjectedRules, renderVideoCourseView, seedRichDemoDataIfNeeded, switchLearningTypingSection } from './videoAndTutor.js';
 import { buildAlphabetBar, initTypingTestWizard, loadTestHistory, populateWordsCategoryDropdown, renderTestHistoryTable, renderWords } from './typingAndEvaluation.js';
@@ -911,10 +911,16 @@ export function navigateTo(tabName, pushHistory = true, fromMenu = false, _bypas
 
 function resetTransientViewStateOnTabSwitch(previousTab, nextTab) {
   try {
+    // 0. Cancel any in-flight PDF probes, comparison hydrations, preview fetches, or pending open modals from the previous tab
+    if (typeof cancelPendingTabOpenActions === 'function') {
+      try { cancelPendingTabOpenActions(); } catch (_cErr) {}
+    }
+
     // 1. Close non-exam overlays/drawers so navigating away never leaves stale popups behind
     const notifDrawer = document.getElementById('notification-center-drawer');
     if (notifDrawer && notifDrawer.style.display !== 'none') notifDrawer.style.display = 'none';
 
+    let closedAnyImmersiveModal = false;
     [
       'reader-modal',
       'embedded-image-modal',
@@ -930,10 +936,18 @@ function resetTransientViewStateOnTabSwitch(previousTab, nextTab) {
       const m = document.getElementById(modalId);
       if (m && m.style.display && m.style.display !== 'none') {
         m.style.display = 'none';
+        if (modalId === 'reader-modal' || modalId === 'embedded-image-modal' || modalId === 'reference-video-modal' || modalId === 'audio-player-modal') {
+          closedAnyImmersiveModal = true;
+        }
       }
     });
     const previewOv = document.getElementById('rp-admin-material-preview-overlay');
     if (previewOv) previewOv.remove();
+    const pwaGuideModal = document.getElementById('rp-pwa-install-guide-modal');
+    if (pwaGuideModal) pwaGuideModal.remove();
+    if (closedAnyImmersiveModal && typeof window.exitImmersiveFullscreenLock === 'function') {
+      try { window.exitImmersiveFullscreenLock(); } catch (_fsErr) {}
+    }
     if (typeof window.syncPortalModalScrollLock === 'function') {
       try { window.syncPortalModalScrollLock(); } catch (_slErr) {}
     }

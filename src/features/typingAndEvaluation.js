@@ -5061,6 +5061,7 @@ export function openTestComparison(indexOrItem, _isAsyncHydrated = false) {
     window._rpComparisonHydrationToken = (window._rpComparisonHydrationToken || 0) + 1;
   }
   const activeHydrationToken = window._rpComparisonHydrationToken;
+  const startTabEpoch = window._rpTabActionEpoch || 0;
 
   // 👉 REQUIREMENT #3: Prevent viewing locked Live Test results before publish time
   const publishMs = Number(historyItem.liveResultPublishTimeMs || 0);
@@ -5139,7 +5140,9 @@ export function openTestComparison(indexOrItem, _isAsyncHydrated = false) {
         date: historyItem.Date || historyItem.date || historyItem.TypingDate || ''
       }, true)
         .then((res) => {
-          if (activeHydrationToken !== window._rpComparisonHydrationToken) return;
+          if (activeHydrationToken !== window._rpComparisonHydrationToken || startTabEpoch !== (window._rpTabActionEpoch || 0)) return;
+          const modalNow = document.getElementById('reader-modal');
+          if (!modalNow || modalNow.style.display === 'none') return;
           const detailRec = res && (res.detail || res.record || res);
           if (res && res.success && detailRec && Array.isArray(detailRec.cbtQuestionsReview) && detailRec.cbtQuestionsReview.length > 0) {
             historyItem.cbtQuestionsReview = detailRec.cbtQuestionsReview;
@@ -6358,7 +6361,7 @@ export function openTestComparison(indexOrItem, _isAsyncHydrated = false) {
       date: historyItem.Date || historyItem.date || historyItem.TypingDate || '',
       submissionTime: historyItem.submissionTime || historyItem.SubmissionTime || ''
     }, true).then((detailRes) => {
-      if (window._rpComparisonHydrationToken !== activeHydrationToken) return;
+      if (window._rpComparisonHydrationToken !== activeHydrationToken || startTabEpoch !== (window._rpTabActionEpoch || 0)) return;
       const modalNow = document.getElementById('reader-modal');
       if (!modalNow || modalNow.style.display === 'none') return;
       const detail = detailRes && (detailRes.detail || detailRes.record || detailRes);

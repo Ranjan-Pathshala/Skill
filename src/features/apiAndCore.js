@@ -429,73 +429,136 @@ export let deferredPwaPrompt = null;
 
 export function isRunningAsInstalledPwa() {
       try {
+        const dm = (q) => Boolean(window.matchMedia && window.matchMedia(q).matches);
         return Boolean(
-          (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches) ||
-          window.navigator.standalone === true
+          dm('(display-mode: standalone)') ||
+          dm('(display-mode: minimal-ui)') ||
+          dm('(display-mode: fullscreen)') ||
+          dm('(display-mode: window-controls-overlay)') ||
+          window.navigator.standalone === true ||
+          String(document.referrer || '').startsWith('android-app://')
         );
       } catch (e) {
         return false;
       }
     }
 
+export async function isPwaAlreadyInstalledOnDevice() {
+      if (isRunningAsInstalledPwa()) return true;
+      try {
+        if (localStorage.getItem('rp_pwa_installed_on_device') === '1' && !deferredPwaPrompt) {
+          return true;
+        }
+      } catch (_e) {}
+      try {
+        if (typeof navigator !== 'undefined' && typeof navigator.getInstalledRelatedApps === 'function') {
+          const related = await navigator.getInstalledRelatedApps();
+          if (Array.isArray(related) && related.length > 0) return true;
+        }
+      } catch (_e) {}
+      return false;
+    }
+
 export function syncPwaInstallButtonVisibility() {
       const standalone = isRunningAsInstalledPwa();
       const drawerBtn = document.getElementById('pwa-install-btn');
-      if (drawerBtn) {
-        drawerBtn.style.display = standalone ? 'none' : 'inline-flex';
+      if (!drawerBtn) return;
+      if (standalone) {
+        drawerBtn.style.display = 'none';
+        return;
+      }
+      drawerBtn.style.display = 'inline-flex';
+      const setBtnLabel = (alreadyInstalled) => {
+        if (deferredPwaPrompt || !alreadyInstalled) {
+          drawerBtn.innerHTML = '<i class="fa-solid fa-download"></i><span>Install App</span>';
+          drawerBtn.title = 'Install RP Skill Portal as a Desktop / Mobile App';
+        } else {
+          drawerBtn.innerHTML = '<i class="fa-solid fa-mobile-screen-button"></i><span>App Installed · Guide</span>';
+          drawerBtn.title = 'RP Skill App is installed on this device — tap for quick open guide';
+        }
+      };
+      let storedInstalled = false;
+      try {
+        storedInstalled = localStorage.getItem('rp_pwa_installed_on_device') === '1';
+      } catch (_e) {}
+      setBtnLabel(storedInstalled);
+      if (!deferredPwaPrompt && typeof navigator !== 'undefined' && typeof navigator.getInstalledRelatedApps === 'function') {
+        navigator.getInstalledRelatedApps()
+          .then((apps) => {
+            if (Array.isArray(apps) && apps.length > 0) {
+              try { localStorage.setItem('rp_pwa_installed_on_device', '1'); } catch (_e) {}
+              setBtnLabel(true);
+            }
+          })
+          .catch(() => {});
       }
     }
 
 window.addEventListener('beforeinstallprompt', (e) => {
       e.preventDefault();
       deferredPwaPrompt = e;
+      try { localStorage.removeItem('rp_pwa_installed_on_device'); } catch (_e) {}
       syncPwaInstallButtonVisibility();
     });
 
 window.addEventListener('appinstalled', () => {
       deferredPwaPrompt = null;
+      try { localStorage.setItem('rp_pwa_installed_on_device', '1'); } catch (_e) {}
       syncPwaInstallButtonVisibility();
       const drawerBtn = document.getElementById('pwa-install-btn');
-      if (drawerBtn) drawerBtn.style.display = 'none';
-      showToast('✅ RP Skill Portal installed as an App!');
+      if (drawerBtn && isRunningAsInstalledPwa()) drawerBtn.style.display = 'none';
+      showToast('✅ RP Skill Portal installed! Open it anytime from your Home Screen or Apps menu.');
     });
 
-export function showGuidedPwaInstallModal() {
+export function showGuidedPwaInstallModal(alreadyInstalled = false) {
       const existing = document.getElementById('rp-pwa-install-guide-modal');
       if (existing) existing.remove();
+      try {
+        if (window.innerWidth < 1024 && typeof window.closeAllDeviceNavMenu === 'function') {
+          window.closeAllDeviceNavMenu(true, false);
+        }
+      } catch (_e) {}
       const ua = navigator.userAgent || '';
       const isIos = /iPad|iPhone|iPod/.test(ua) && !window.MSStream;
       const isAndroid = /Android/i.test(ua);
       const isEmbedded = (() => { try { return window.parent && window.parent !== window; } catch { return true; } })();
-      const stepsHtml = isIos
+      const stepsHtml = alreadyInstalled
         ? `<ol style="margin:0; padding-left:18px; line-height:1.7; font-size:13px; color:var(--text-main);">
-             <li>Open this portal directly in <strong>Safari</strong>.</li>
-             <li>Tap the <strong>Share</strong> icon <span style="font-weight:800;">(↑)</span> at the bottom toolbar.</li>
-             <li>Scroll down and tap <strong>Add to Home Screen</strong>, then tap <strong>Add</strong>.</li>
+             <li><strong>RP Skill is already installed</strong> on this device, so browsers hide the second install prompt.</li>
+             <li>${isAndroid
+               ? 'Open <strong>RP Skill</strong> directly from your phone <strong>Home Screen / App Drawer</strong>, or tap Chrome Menu <strong>(⋮) → Open in RP Skill</strong>.'
+               : 'Click the <strong>Open in RP Skill</strong> monitor icon on the right side of Chrome / Edge address bar, or open it from your Desktop / Applications menu.'}</li>
+             <li>If the Home Screen shortcut was deleted and won’t reinstall, clear site app data or tap <strong>Browser Menu (⋮) → Open / Install App</strong> after refreshing this page.</li>
            </ol>`
-        : (isAndroid
+        : (isIos
           ? `<ol style="margin:0; padding-left:18px; line-height:1.7; font-size:13px; color:var(--text-main);">
-               ${isEmbedded ? '<li>Open this portal in a regular <strong>Chrome / Edge</strong> tab (outside preview frames).</li>' : ''}
-               <li>Tap the <strong>Browser Menu (⋮)</strong> at the top-right corner of Chrome / Edge.</li>
-               <li>Tap <strong>Install app</strong> or <strong>Add to Home screen</strong>.</li>
-               <li>Confirm <strong>Install</strong> to add the RP Skill app icon to your Home Screen.</li>
+               <li>Open this portal directly in <strong>Safari</strong>.</li>
+               <li>Tap the <strong>Share</strong> icon <span style="font-weight:800;">(↑)</span> at the bottom toolbar.</li>
+               <li>Scroll down and tap <strong>Add to Home Screen</strong>, then tap <strong>Add</strong>.</li>
              </ol>`
-          : `<ol style="margin:0; padding-left:18px; line-height:1.7; font-size:13px; color:var(--text-main);">
-               ${isEmbedded ? '<li>Open the portal directly in a standalone <strong>Chrome, Edge, or Brave</strong> browser tab (browsers block app install inside embedded preview frames).</li>' : ''}
-               <li>Click the <strong>Install App</strong> icon <i class="fa-solid fa-download"></i> on the right side of the browser address bar.</li>
-               <li>Or open Browser Menu <strong>(⋮) → Cast, save, and share → Install RP Skill</strong>.</li>
-             </ol>`);
+          : (isAndroid
+            ? `<ol style="margin:0; padding-left:18px; line-height:1.7; font-size:13px; color:var(--text-main);">
+                 ${isEmbedded ? '<li>Open this portal in a regular <strong>Chrome / Edge</strong> tab (outside preview frames).</li>' : ''}
+                 <li>Tap the <strong>Browser Menu (⋮)</strong> at the top-right corner of Chrome / Edge.</li>
+                 <li>Tap <strong>Install app</strong> or <strong>Add to Home screen</strong>.</li>
+                 <li>Confirm <strong>Install</strong> to add the RP Skill app icon to your Home Screen.</li>
+               </ol>`
+            : `<ol style="margin:0; padding-left:18px; line-height:1.7; font-size:13px; color:var(--text-main);">
+                 ${isEmbedded ? '<li>Open the portal directly in a standalone <strong>Chrome, Edge, or Brave</strong> browser tab (browsers block app install inside embedded preview frames).</li>' : ''}
+                 <li>Click the <strong>Install App</strong> icon <i class="fa-solid fa-download"></i> on the right side of the browser address bar.</li>
+                 <li>Or open Browser Menu <strong>(⋮) → Cast, save, and share → Install RP Skill</strong>.</li>
+               </ol>`));
       const overlay = document.createElement('div');
       overlay.id = 'rp-pwa-install-guide-modal';
-      overlay.style.cssText = 'position:fixed; inset:0; z-index:99999; background:rgba(15,23,42,0.72); backdrop-filter:blur(4px); display:flex; align-items:center; justify-content:center; padding:16px;';
+      overlay.style.cssText = 'position:fixed; inset:0; z-index:100020; background:rgba(15,23,42,0.72); backdrop-filter:blur(4px); display:flex; align-items:center; justify-content:center; padding:16px;';
       overlay.innerHTML = `
         <div style="background:var(--surface); border:1px solid var(--border); border-radius:14px; max-width:460px; width:100%; max-height:90dvh; overflow-y:auto; padding:20px 22px; box-shadow:0 20px 50px rgba(0,0,0,0.35);">
           <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; margin-bottom:12px;">
             <div style="display:flex; align-items:center; gap:10px;">
               <img src="./pwa-192x192.png" alt="RP Skill" style="width:40px; height:40px; border-radius:10px; border:1px solid var(--border); object-fit:contain; background:#fff;" onerror="this.src='./logo.png'">
               <div>
-                <h4 style="margin:0; font-size:16px; font-weight:800; color:var(--secondary);">Install RP Skill App</h4>
-                <div style="font-size:11.5px; color:var(--text-muted);">Fast offline-ready desktop &amp; mobile app</div>
+                <h4 style="margin:0; font-size:16px; font-weight:800; color:var(--secondary);">${alreadyInstalled ? 'RP Skill App Installed' : 'Install RP Skill App'}</h4>
+                <div style="font-size:11.5px; color:var(--text-muted);">${alreadyInstalled ? 'How to open your installed app window' : 'Fast offline-ready desktop &amp; mobile app'}</div>
               </div>
             </div>
             <button type="button" class="btn btn-secondary btn-sm" onclick="document.getElementById('rp-pwa-install-guide-modal')?.remove()">✕</button>
@@ -526,6 +589,7 @@ export async function triggerPwaInstall() {
           const choice = await deferredPwaPrompt.userChoice;
           if (choice && choice.outcome === 'accepted') {
             deferredPwaPrompt = null;
+            try { localStorage.setItem('rp_pwa_installed_on_device', '1'); } catch (_e) {}
             syncPwaInstallButtonVisibility();
             return;
           }
@@ -534,18 +598,19 @@ export async function triggerPwaInstall() {
           }
         } catch (e) {}
       }
-      // Show clear step-by-step install guide immediately (and notify same-origin parent if present)
+      const alreadyInstalled = await isPwaAlreadyInstalledOnDevice();
+      // Notify same-origin parent if present, and show tailored install vs already-installed open guide
       try {
         if (window.parent && window.parent !== window) {
           window.parent.postMessage({ type: 'TRIGGER_PWA_INSTALL' }, window.location.origin);
         }
       } catch (e) {}
-      showGuidedPwaInstallModal();
+      showGuidedPwaInstallModal(alreadyInstalled);
     }
 
 window.addEventListener('message', (ev) => {
       if (ev && ev.data && ev.data.type === 'PWA_INSTALL_FALLBACK_GUIDE') {
-        showGuidedPwaInstallModal();
+        isPwaAlreadyInstalledOnDevice().then((installed) => showGuidedPwaInstallModal(installed));
       }
     });
 
@@ -554,8 +619,8 @@ export function registerPwaServiceWorker() {
       const isAppsScriptHost = (typeof google !== 'undefined' && google && google.script && google.script.run);
       if (window.__RP_PREVIEW_PROXY__ || isAppsScriptHost) return;
       if (!('serviceWorker' in navigator)) return;
-      // Register v5 scope-relative Service Worker (strictly bypasses Vite dev modules & APIs while enabling full PWA installability)
-      navigator.serviceWorker.register('./sw.js', { scope: './' })
+      // Register v7 scope-relative Service Worker (caches app shell & bundles for reliable installed launches while bypassing dev modules & APIs)
+      navigator.serviceWorker.register('./sw.js', { scope: './', updateViaCache: 'none' })
         .then((reg) => {
           if (reg && typeof reg.update === 'function') reg.update().catch(() => {});
         })
@@ -2214,7 +2279,7 @@ export async function initApp() {
         if (initialRestoreTab === 'dashboard') {
           requestAnimationFrame(() => renderDashboardUI());
         }
-        setTimeout(() => { syncPortalDataInBackground(false); }, 250);
+        requestAnimationFrame(() => { syncPortalDataInBackground(false); });
         if (isAdminRole && initialRestoreTab !== 'admin') {
           setTimeout(() => {
             try {
@@ -2225,7 +2290,7 @@ export async function initApp() {
                 window.loadAdminData(true);
               }
             } catch (_admWarmErr) {}
-          }, 450);
+          }, 250);
         }
       } else {
         const notifBtn = document.getElementById('header-notification-bell-btn');
@@ -2464,6 +2529,44 @@ export function registerSingleDeviceSession(userObj) {
     }
 
 window._activeApiControllers = new Set();
+
+window._rpTabActionEpoch = 1;
+
+export function cancelPendingTabOpenActions() {
+      window._rpTabActionEpoch = (window._rpTabActionEpoch || 0) + 1;
+      window._rpComparisonHydrationToken = (window._rpComparisonHydrationToken || 0) + 1;
+      if (typeof window.abortActivePdfLoading === 'function') {
+        try { window.abortActivePdfLoading(); } catch (_e) {}
+      }
+      if (typeof hideInstantPortalActionLoader === 'function') {
+        try { hideInstantPortalActionLoader(); } catch (_e) {}
+      }
+      // Invalidate any lingering tab material streams from the previous tab before new streams start
+      try {
+        if (typeof _activeStreamTokens === 'object' && _activeStreamTokens) {
+          Object.keys(_activeStreamTokens).forEach((k) => {
+            _activeStreamTokens[k] = (_activeStreamTokens[k] || 0) + 1;
+          });
+        }
+        document.querySelectorAll('.rp-stream-status-footer.is-loading').forEach((el) => {
+          el.style.display = 'none';
+        });
+      } catch (_stErr) {}
+      // Abort foreground modal/preview/tab-read fetches triggered on the previous tab
+      if (window._activeApiControllers && window._activeApiControllers.size > 0) {
+        Array.from(window._activeApiControllers).forEach((ctrl) => {
+          if (ctrl && ctrl._rpCancelOnNav === true) {
+            try {
+              ctrl._rpUserCancelled = true;
+              ctrl.abort();
+            } catch (_e) {}
+            window._activeApiControllers.delete(ctrl);
+          }
+        });
+      }
+    }
+
+window.cancelPendingTabOpenActions = cancelPendingTabOpenActions;
 
 window._sessionVerifyIntervalId = null;
 
@@ -3216,14 +3319,47 @@ export async function _coreApiCall(action, payload = {}, silent = false, retries
         payload.authDeviceName = CLIENT_DEVICE_NAME;
       }
 
+      const NAV_CANCELLABLE_READ_ACTIONS = {
+        getMaterials: true,
+        getStreamRecord: true,
+        getEvaluationRules: true,
+        getTestDetail: true,
+        getTestHistoryDetail: true,
+        getUserHistory: true,
+        getTestHistory: true,
+        getBookReviews: true,
+        getDriveFileBase64: true,
+        getAdminLiveTestRanks: true,
+        getAdminData: true,
+        getFeeConfig: true,
+        getFeeLedger: true,
+        getBookOrders: true,
+        getBookCoupons: true,
+        getFeedbackHistory: true,
+        getShorthandPads: true,
+        getShorthandPadAnnotations: true,
+        getHelpContacts: true
+      };
+      const HEAVY_TIMEOUT_ACTIONS = {
+        getDashboardData: true,
+        getAdminData: true,
+        getDriveFileBase64: true,
+        saveTestHistory: true,
+        uploadAudioToDrive: true,
+        uploadFileToDrive: true
+      };
+
       const execPromise = (async () => {
         const controller = new AbortController();
         controller._rpUserCancelled = false;
         controller._rpTimedOut = false;
+        controller._rpCancelOnNav = Boolean(NAV_CANCELLABLE_READ_ACTIONS[action]);
         if (window._activeApiControllers && action !== 'logout' && action !== 'logActivity') {
           window._activeApiControllers.add(controller);
         }
-        const timeoutMs = isReadAction ? 28000 : 40000;
+        const timeoutMs = isReadAction
+          ? (HEAVY_TIMEOUT_ACTIONS[action] ? 26000 : 15000)
+          : 40000;
         const timeoutId = setTimeout(() => {
           controller._rpTimedOut = true;
           controller.abort();
@@ -5644,7 +5780,7 @@ window.streamCollectionOneByOne = async function (opts) {
     let loadedCount = 0;
     let totalHint = 0;
     const maxSafetySteps = 600;
-    const chunkSize = 40;
+    const chunkSize = 120;
 
     async function deliverChunk(batchItems, startIdx) {
       if (!batchItems || batchItems.length === 0) return;

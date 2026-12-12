@@ -969,6 +969,7 @@ export async function startCbtMockTest(testId, overrideLiveMinutes = null, _skip
       const liveRuleKey = activeLiveObj ? String(activeLiveObj._resolvedEvalRuleKey || activeLiveObj.evalRuleKey || '').trim() : '';
 
       // ALWAYS ensure evaluation rules are fetched from backend before allowing any non-practice CBT exam to start
+      const startTabEpoch = window._rpTabActionEpoch || 0;
       const isPracticeSession = Boolean(found.isPracticeSession);
       if (!isPracticeSession && (!found.hasValidRule || !_hasAnyCbtRuleInState())) {
         if (typeof window.showInstantPortalActionLoader === 'function') {
@@ -978,6 +979,7 @@ export async function startCbtMockTest(testId, overrideLiveMinutes = null, _skip
         if (typeof window.hideInstantPortalActionLoader === 'function') {
           window.hideInstantPortalActionLoader();
         }
+        if ((window._rpTabActionEpoch || 0) !== startTabEpoch) return;
       }
 
       const resolvedRuleKey = liveRuleKey || found.cbtEvalRuleKey || found.CbtEvalRule || found.cbtEvalRule || '';
@@ -1037,6 +1039,15 @@ export async function startCbtMockTest(testId, overrideLiveMinutes = null, _skip
       if (typeof window.showInstantPortalActionLoader === 'function') {
         window.showInstantPortalActionLoader('Loading CBT Exam…', found.title || 'Preparing Question Paper', 4000);
       }
+      const timedCbtFetch = async (url, init = {}, ms = 12000) => {
+        const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+        const timer = ctrl ? setTimeout(() => { try { ctrl.abort(); } catch (_a) {} }, ms) : null;
+        try {
+          return await fetch(url, { ...init, ...(ctrl ? { signal: ctrl.signal } : {}) });
+        } finally {
+          if (timer) clearTimeout(timer);
+        }
+      };
       // If this CBT exam stores a remote JSON URL instead of inline questions, fetch & parse it on demand
       if ((!Array.isArray(found.questions) || found.questions.length === 0) && found.remoteQuestionsUrl) {
         try {
@@ -1046,11 +1057,11 @@ export async function startCbtMockTest(testId, overrideLiveMinutes = null, _skip
             const driveMatch = rUrl.match(/\/d\/([a-zA-Z0-9_-]+)/) || rUrl.match(/[?&]id=([a-zA-Z0-9_-]+)/);
             if (driveMatch && driveMatch[1] && window.__RP_MEDIA_PROXY_AVAILABLE__ !== false) {
               try {
-                const pResp = await fetch(`/api/media-proxy?driveId=${encodeURIComponent(driveMatch[1])}&kind=file`, { credentials: 'same-origin' });
+                const pResp = await timedCbtFetch(`/api/media-proxy?driveId=${encodeURIComponent(driveMatch[1])}&kind=file`, { credentials: 'same-origin' });
                 if (pResp.ok) remoteText = await pResp.text();
               } catch (_proxyErr) {}
             }
-            if (!remoteText) {
+            if (!remoteText && (window._rpTabActionEpoch || 0) === startTabEpoch) {
               const proxyRes = await apiCall('getDriveFileBase64', { fileUrl: rUrl, url: rUrl }, true);
               if (proxyRes && proxyRes.success && proxyRes.base64) {
                 const binStr = atob(proxyRes.base64);
@@ -1068,16 +1079,20 @@ export async function startCbtMockTest(testId, overrideLiveMinutes = null, _skip
             }
             if (window.__RP_MEDIA_PROXY_AVAILABLE__ !== false) {
               try {
-                const resp = await fetch(`/api/media-proxy?url=${encodeURIComponent(fetchUrl)}&kind=file`, { credentials: 'same-origin' });
+                const resp = await timedCbtFetch(`/api/media-proxy?url=${encodeURIComponent(fetchUrl)}&kind=file`, { credentials: 'same-origin' });
                 if (resp.ok) remoteText = await resp.text();
               } catch (_proxyErr) {}
             }
-            if (!remoteText) {
+            if (!remoteText && (window._rpTabActionEpoch || 0) === startTabEpoch) {
               try {
-                const directResp = await fetch(fetchUrl);
+                const directResp = await timedCbtFetch(fetchUrl);
                 if (directResp.ok) remoteText = await directResp.text();
               } catch (_directErr) {}
             }
+          }
+          if ((window._rpTabActionEpoch || 0) !== startTabEpoch) {
+            if (typeof window.hideInstantPortalActionLoader === 'function') window.hideInstantPortalActionLoader();
+            return;
           }
           const remoteParsed = parseCbtQuestionsPayload(remoteText);
           if (remoteParsed.questions.length > 0) {
@@ -1088,12 +1103,21 @@ export async function startCbtMockTest(testId, overrideLiveMinutes = null, _skip
         } catch (err) {
           console.warn('Failed to fetch remote CBT questions:', err);
         }
+        if ((window._rpTabActionEpoch || 0) !== startTabEpoch) {
+          if (typeof window.hideInstantPortalActionLoader === 'function') window.hideInstantPortalActionLoader();
+          return;
+        }
         if (!Array.isArray(found.questions) || found.questions.length === 0) {
           if (typeof window.hideInstantPortalActionLoader === 'function') window.hideInstantPortalActionLoader();
           if (typeof window.exitExamNativeFullscreen === 'function') window.exitExamNativeFullscreen();
           showToast('⚠️ Could not load CBT questions from the configured link.');
           return;
         }
+      }
+
+      if ((window._rpTabActionEpoch || 0) !== startTabEpoch) {
+        if (typeof window.hideInstantPortalActionLoader === 'function') window.hideInstantPortalActionLoader();
+        return;
       }
 
       if (!Array.isArray(found.questions) || found.questions.length === 0) {

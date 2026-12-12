@@ -698,7 +698,14 @@ export async function downloadWatermarkedVirtualBook(bookId) {
   try {
     const norm = normalizeUniversalSourceUrl(rawUrl, 'pdf');
     const fetchUrl = buildProtectedMediaProxyUrl(norm.normalizedUrl || rawUrl, 'pdf');
-    const resp = await fetch(fetchUrl, { credentials: 'same-origin' });
+    const dlCtrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    const dlTimer = dlCtrl ? setTimeout(() => { try { dlCtrl.abort(); } catch (_a) {} }, 20000) : null;
+    let resp;
+    try {
+      resp = await fetch(fetchUrl, { credentials: 'same-origin', ...(dlCtrl ? { signal: dlCtrl.signal } : {}) });
+    } finally {
+      if (dlTimer) clearTimeout(dlTimer);
+    }
     if (!resp.ok) throw new Error('Could not fetch eBook PDF stream.');
     const rawBytes = new Uint8Array(await resp.arrayBuffer());
     await ensurePdfLib();
@@ -911,12 +918,15 @@ export async function openBookReviewsModal(bookId) {
   const listEl = document.getElementById('book-reviews-list');
   const sumEl = document.getElementById('book-reviews-summary-bar');
   if (!modal || !book) return;
+  const startTabEpoch = window._rpTabActionEpoch || 0;
   if (idEl) idEl.value = cleanId;
   if (titleEl) titleEl.innerHTML = `<i class="fa-solid fa-star" style="color:#f59e0b;"></i> Reviews: ${escapeHtml(book.title)}`;
   if (listEl) listEl.innerHTML = `<div style="display:flex; flex-direction:column; gap:8px; padding:8px 0;"><div class="rp-skel rp-skel-box" style="height:56px;"></div><div class="rp-skel rp-skel-box" style="height:56px;"></div></div>`;
   modal.style.display = 'flex';
   try {
     const res = await apiCall('getBookReviews', { bookId: cleanId }, true);
+    if ((window._rpTabActionEpoch || 0) !== startTabEpoch) return;
+    if (res && res.aborted) return;
     const reviews = (res && res.success && Array.isArray(res.reviews)) ? res.reviews : [];
     const avg = Number(res?.avgRating || 0);
     _bookReviewsCacheMap[cleanId] = { avg, count: reviews.length, reviews };
@@ -939,6 +949,7 @@ export async function openBookReviewsModal(bookId) {
     }
     renderBookStoreGrid();
   } catch (_e) {
+    if ((window._rpTabActionEpoch || 0) !== startTabEpoch) return;
     if (listEl) listEl.innerHTML = `<div style="text-align:center; padding:14px; color:var(--text-muted);">Could not load reviews right now.</div>`;
   }
 }

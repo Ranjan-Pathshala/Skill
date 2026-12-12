@@ -1,11 +1,13 @@
 /**
  * RP Skill | Ranjan Pathshala — Production PWA Service Worker
- * Scope-relative precaching, zero dev-module interference, and resilient navigation fallback.
+ * Scope-relative precaching (shell + Vite assets), instant navigation fallback on slow networks,
+ * safe redirect normalization for standalone WebAPK launches, and zero dev-module interference.
  */
 
-const CACHE_VERSION = 'rp-skill-v6-2026';
+const CACHE_VERSION = 'rp-skill-v7-2026';
 const SHELL_CACHE = `${CACHE_VERSION}-shell`;
 const ASSET_CACHE = `${CACHE_VERSION}-assets`;
+const NAVIGATE_NETWORK_TIMEOUT_MS = 2200;
 
 const PRECACHE_REL_PATHS = [
   './',
@@ -33,23 +35,78 @@ function resolveInScope(relPath) {
   }
 }
 
+function toCleanResponse(res) {
+  if (!res || !res.redirected) return res;
+  try {
+    return new Response(res.body, {
+      status: res.status || 200,
+      statusText: res.statusText || 'OK',
+      headers: new Headers(res.headers),
+    });
+  } catch {
+    return res;
+  }
+}
+
+function extractLocalBundleAssetUrls(htmlText) {
+  const urls = new Set();
+  const str = String(htmlText || '');
+  if (!str) return [];
+  const regex = /(?:src|href)=["'](\.?\/assets\/[^"']+|assets\/[^"']+)["']/gi;
+  let match;
+  while ((match = regex.exec(str)) !== null) {
+    const rawRel = String(match[1] || '').trim();
+    if (!rawRel) continue;
+    const normalized = rawRel.startsWith('./') || rawRel.startsWith('/') ? rawRel : `./${rawRel}`;
+    urls.add(resolveInScope(normalized.startsWith('/') ? `.${normalized}` : normalized));
+  }
+  return Array.from(urls);
+}
+
+async function precacheAssetsFromIndexHtml(htmlText) {
+  const assetUrls = extractLocalBundleAssetUrls(htmlText);
+  if (!assetUrls.length) return;
+  const assetCache = await caches.open(ASSET_CACHE);
+  await Promise.allSettled(
+    assetUrls.map(async (assetUrl) => {
+      const existing = await assetCache.match(assetUrl, { ignoreSearch: true });
+      if (existing) return;
+      const res = await fetch(assetUrl, { cache: 'no-cache' });
+      if (res && res.ok) {
+        await assetCache.put(assetUrl, toCleanResponse(res));
+      }
+    })
+  );
+}
+
 self.addEventListener('install', (event) => {
   self.skipWaiting();
-  event.waitUntil(
-    caches.open(SHELL_CACHE).then((cache) =>
-      Promise.allSettled(
-        PRECACHE_REL_PATHS.map((p) => {
-          const target = resolveInScope(p);
-          return fetch(target, { cache: 'no-cache' })
-            .then((res) => {
-              if (res && res.ok) return cache.put(target, res);
-              return null;
-            })
-            .catch(() => null);
-        })
-      )
-    )
-  );
+  event.waitUntil((async () => {
+    const shellCache = await caches.open(SHELL_CACHE);
+    let indexHtmlText = '';
+    await Promise.allSettled(
+      PRECACHE_REL_PATHS.map(async (p) => {
+        const target = resolveInScope(p);
+        try {
+          const res = await fetch(target, { cache: 'no-cache' });
+          if (res && res.ok) {
+            const clean = toCleanResponse(res);
+            if (p === './index.html' || p === './') {
+              try {
+                const cloneForParse = clean.clone();
+                const parsed = await cloneForParse.text();
+                if (parsed && parsed.includes('<html')) indexHtmlText = parsed;
+              } catch {}
+            }
+            await shellCache.put(target, clean);
+          }
+        } catch {}
+      })
+    );
+    if (indexHtmlText) {
+      await precacheAssetsFromIndexHtml(indexHtmlText).catch(() => {});
+    }
+  })());
 });
 
 self.addEventListener('activate', (event) => {
@@ -63,6 +120,18 @@ self.addEventListener('activate', (event) => {
     ).then(() => self.clients.claim())
   );
 });
+
+async function getCachedShellFallback() {
+  const cache = await caches.open(SHELL_CACHE);
+  return (
+    (await cache.match(resolveInScope('./index.html'), { ignoreSearch: true })) ||
+    (await cache.match(resolveInScope('./'), { ignoreSearch: true })) ||
+    new Response(
+      '<!doctype html><html><body style="font-family:sans-serif;padding:24px;text-align:center;"><h2>Offline</h2><p>Please check your internet connection and reload RP Skill.</p></body></html>',
+      { status: 503, headers: { 'Content-Type': 'text/html; charset=utf-8' } }
+    )
+  );
+}
 
 self.addEventListener('fetch', (event) => {
   const req = event.request;
@@ -98,29 +167,40 @@ self.addEventListener('fetch', (event) => {
   const isSameOrigin = url.origin === self.location.origin;
   const isTrustedCdn = CACHEABLE_CDN_HOSTS.some((h) => url.hostname === h || url.hostname.endsWith('.' + h));
 
-  // Network-first with scope-relative cached shell fallback for HTML navigations
+  // Fast-start Network-first (2.2s timeout) with cached HTML + bundle fallback for installed PWA & browser navigations
   if (isSameOrigin && req.mode === 'navigate') {
-    event.respondWith(
-      fetch(req)
-        .then((res) => {
+    event.respondWith((async () => {
+      const networkPromise = fetch(req, { cache: 'no-cache' })
+        .then(async (res) => {
           if (res && res.status === 200) {
-            const copy = res.clone();
-            caches.open(SHELL_CACHE).then((c) => c.put(resolveInScope('./index.html'), copy)).catch(() => {});
+            const clean = toCleanResponse(res);
+            const copyForCache = clean.clone();
+            const copyForAssets = clean.clone();
+            caches.open(SHELL_CACHE).then((c) => c.put(resolveInScope('./index.html'), copyForCache)).catch(() => {});
+            copyForAssets.text().then((html) => precacheAssetsFromIndexHtml(html)).catch(() => {});
+            return clean;
           }
-          return res;
+          return toCleanResponse(res);
         })
-        .catch(async () => {
-          const cache = await caches.open(SHELL_CACHE);
-          return (
-            (await cache.match(resolveInScope('./index.html'))) ||
-            (await cache.match(resolveInScope('./'))) ||
-            new Response('<!doctype html><html><body style="font-family:sans-serif;padding:24px;text-align:center;"><h2>Offline</h2><p>Please check your internet connection and reload RP Skill.</p></body></html>', {
-              status: 503,
-              headers: { 'Content-Type': 'text/html; charset=utf-8' }
-            })
-          );
-        })
-    );
+        .catch(() => null);
+
+      const timeoutPromise = new Promise((resolve) => {
+        setTimeout(() => resolve('TIMEOUT'), NAVIGATE_NETWORK_TIMEOUT_MS);
+      });
+
+      const first = await Promise.race([networkPromise, timeoutPromise]);
+      if (first && first !== 'TIMEOUT') {
+        return first;
+      }
+
+      const cached = await getCachedShellFallback();
+      if (cached && cached.status === 200) {
+        return cached;
+      }
+
+      const awaitedNet = await networkPromise;
+      return awaitedNet || cached;
+    })());
     return;
   }
 
@@ -132,14 +212,16 @@ self.addEventListener('fetch', (event) => {
   if (isStaticAsset) {
     event.respondWith(
       caches.open(ASSET_CACHE).then(async (cache) => {
-        const cached = await cache.match(req);
+        const cached = (await cache.match(req)) || (await cache.match(req, { ignoreSearch: true }));
         if (cached) return cached;
         try {
           const fresh = await fetch(req);
           if (fresh && (fresh.status === 200 || fresh.type === 'opaque')) {
-            cache.put(req, fresh.clone()).catch(() => {});
+            const clean = toCleanResponse(fresh);
+            cache.put(req, clean.clone()).catch(() => {});
+            return clean;
           }
-          return fresh;
+          return toCleanResponse(fresh);
         } catch {
           return cached || Response.error();
         }

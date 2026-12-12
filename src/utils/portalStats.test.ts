@@ -560,3 +560,37 @@ test('Fast-load & runtime hardening invariants: non-blocking fonts, Apps Script 
   assert.ok(gasSrc.includes("cache.remove('RP_PUBLIC_STATS_V1_' + ssTag)"), 'invalidateSheetCache must purge RP_PUBLIC_STATS_V1_ cache on relevant writes');
 });
 
+test('Tab-navigation cancellation, fast open timeouts & installed PWA reliability invariants', () => {
+  const apiCore = fs.readFileSync(path.resolve(process.cwd(), 'src/features/apiAndCore.js'), 'utf8');
+  const authNav = fs.readFileSync(path.resolve(process.cwd(), 'src/features/authAndNavigation.js'), 'utf8');
+  const mediaJs = fs.readFileSync(path.resolve(process.cwd(), 'src/features/mediaAndDictation.js'), 'utf8');
+  const cbtJs = fs.readFileSync(path.resolve(process.cwd(), 'src/features/cbtArena.js'), 'utf8');
+  const typingJs = fs.readFileSync(path.resolve(process.cwd(), 'src/features/typingAndEvaluation.js'), 'utf8');
+  const bookJs = fs.readFileSync(path.resolve(process.cwd(), 'src/features/bookStore.js'), 'utf8');
+  const adminJs = fs.readFileSync(path.resolve(process.cwd(), 'src/features/adminPanel.js'), 'utf8');
+  const dashJs = fs.readFileSync(path.resolve(process.cwd(), 'src/features/dashboardAndProfile.js'), 'utf8');
+  const swJs = fs.readFileSync(path.resolve(process.cwd(), 'public/sw.js'), 'utf8');
+  const manifestJson = JSON.parse(fs.readFileSync(path.resolve(process.cwd(), 'public/manifest.json'), 'utf8'));
+
+  // 1. Navigation epoch & pending async action cancellation on tab switch
+  assert.ok(apiCore.includes('cancelPendingTabOpenActions'), 'apiAndCore.js must export cancelPendingTabOpenActions');
+  assert.ok(apiCore.includes('_rpCancelOnNav'), 'apiAndCore.js must tag cancellable interactive reads with _rpCancelOnNav');
+  assert.ok(apiCore.includes('const chunkSize = 120;'), 'streamCollectionOneByOne must use chunkSize 120 to cut sequential roundtrips');
+  assert.ok(authNav.includes('cancelPendingTabOpenActions()'), 'resetTransientViewStateOnTabSwitch must cancel pending open actions on tab switch');
+  assert.ok(mediaJs.includes('runTimedDirectCorsFetch') && mediaJs.includes('startTabEpoch'), 'openPdfModal must abort direct CORS fetches and guard against tab switches');
+  assert.ok(cbtJs.includes('timedCbtFetch') && cbtJs.includes('startTabEpoch'), 'startCbtMockTest must guard against tab switches and time out hung fetches');
+  assert.ok(typingJs.includes('startTabEpoch !== (window._rpTabActionEpoch || 0)'), 'openTestComparison must abort async hydration if user switched tabs');
+  assert.ok(bookJs.includes('startTabEpoch') && bookJs.includes('dlCtrl.abort()'), 'bookStore.js must guard review hydration and timeout ebook fetches');
+  assert.ok(adminJs.includes('timedPreviewFetch') && adminJs.includes('startTabEpoch'), 'previewAdminMaterialItem must guard against tab switches and timeout remote fetches');
+  assert.ok(dashJs.includes('_inFlightDashboardSyncPromise'), 'loadMaterials must coalesce with active dashboard sync before firing redundant stream loops');
+
+  // 2. Installed PWA detection, manifest launch_handler, and v7 Service Worker asset precaching & navigate timeout fallback
+  assert.ok(apiCore.includes('(display-mode: minimal-ui)') && apiCore.includes('isPwaAlreadyInstalledOnDevice'), 'apiAndCore.js must detect all PWA display modes and already-installed state');
+  assert.ok(apiCore.includes("updateViaCache: 'none'"), 'Service Worker registration must use updateViaCache: none');
+  assert.ok(swJs.includes("const CACHE_VERSION = 'rp-skill-v7-2026'"), 'public/sw.js must be bumped to rp-skill-v7-2026');
+  assert.ok(swJs.includes('precacheAssetsFromIndexHtml') && swJs.includes('NAVIGATE_NETWORK_TIMEOUT_MS'), 'public/sw.js must precache Vite bundle assets and enforce fast navigate fallback timeout');
+  assert.ok(swJs.includes('toCleanResponse'), 'public/sw.js must strip redirected flag cleanly on standalone PWA navigation');
+  assert.ok(Array.isArray(manifestJson.launch_handler?.client_mode), 'manifest.json must configure launch_handler.client_mode for reliable app launch');
+});
+
+

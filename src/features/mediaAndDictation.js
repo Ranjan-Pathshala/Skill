@@ -1875,6 +1875,7 @@ export function inspectAdminLiveTestRanks(liveTestId) {
     }
 
 export async function loadAdminLiveTestRanks(forceServer = true) {
+      const startTabEpoch = window._rpTabActionEpoch || 0;
       const sel = document.getElementById('admin-livetest-rank-select');
       const tbody = document.getElementById('admin-livetest-ranks-tbody');
       const summaryEl = document.getElementById('admin-livetest-ranks-summary');
@@ -1901,11 +1902,14 @@ export async function loadAdminLiveTestRanks(forceServer = true) {
             startTime: ltObj.startTime || '',
             endTime: ltObj.endTime || ''
           });
+          if ((window._rpTabActionEpoch || 0) !== startTabEpoch) return;
+          if (res && res.aborted) return;
           if (res && res.success && Array.isArray(res.ranks)) {
             serverRanks = res.ranks;
           }
         } catch (e) {}
       }
+      if ((window._rpTabActionEpoch || 0) !== startTabEpoch) return;
 
       if (!serverRanks) {
         // Fallback: compute locally from adminData.history
@@ -3372,6 +3376,7 @@ export async function launchScheduledLiveTest(liveTestId) {
         showToast('🛑 This Live Test window has already ended.');
         return;
       }
+      const startTabEpoch = window._rpTabActionEpoch || 0;
       if (typeof window.showInstantPortalActionLoader === 'function') {
         window.showInstantPortalActionLoader('Launching Live Exam…', lt.title || 'Preparing Live Exam Room', 2400);
       }
@@ -3402,6 +3407,7 @@ export async function launchScheduledLiveTest(liveTestId) {
       if (lt.materialId && !allKnownMats().some(m => String(m.ID || m.id) === String(lt.materialId))) {
         try {
           const matRes = await apiCall('getMaterials', { type: 'all', includeScheduled: true }, true);
+          if ((window._rpTabActionEpoch || 0) !== startTabEpoch) return;
           if (matRes && matRes.success && Array.isArray(matRes.materials) && matRes.materials.length > 0) {
             const byId = new Map();
             [...(portalState.materialsData || []), ...matRes.materials.map(m => normalizeMaterialRecord(m))].forEach(m => {
@@ -3411,6 +3417,7 @@ export async function launchScheduledLiveTest(liveTestId) {
           }
         } catch (_fetchErr) {}
       }
+      if ((window._rpTabActionEpoch || 0) !== startTabEpoch) return;
 
       const resolvedRuleKey = resolveLiveTestEvaluationRuleKey(lt);
       const ov = lt.customOverrides || {};
@@ -5039,6 +5046,7 @@ export const openModal = openPdfModal;
 export async function openPdfModal(pdfUrl, title, accessLevel = 'public', targetBatch = '', opts = null) {
       abortActivePdfLoading();
       const mySessionId = _rpPdfOpenSessionId;
+      const startTabEpoch = window._rpTabActionEpoch || 0;
 
       const modal = document.getElementById('reader-modal');
       const body = document.getElementById('modal-viewport');
@@ -5524,7 +5532,17 @@ export async function openPdfModal(pdfUrl, title, accessLevel = 'public', target
                   await new Promise((r) => setTimeout(r, 700));
                   if (_rpPdfOpenSessionId !== mySessionId) return false;
                   try {
-                    const sResp = await fetch(statusUrl, { credentials: 'same-origin' });
+                    const sCtrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+                    if (sCtrl) _rpActivePdfProbeController = sCtrl;
+                    const sTimer = sCtrl ? setTimeout(() => { try { sCtrl.abort(); } catch (_a) {} }, 6000) : null;
+                    let sResp;
+                    try {
+                      sResp = await fetch(statusUrl, { credentials: 'same-origin', ...(sCtrl ? { signal: sCtrl.signal } : {}) });
+                    } finally {
+                      if (sTimer) clearTimeout(sTimer);
+                      if (sCtrl && _rpActivePdfProbeController === sCtrl) _rpActivePdfProbeController = null;
+                    }
+                    if (_rpPdfOpenSessionId !== mySessionId || (window._rpTabActionEpoch || 0) !== startTabEpoch) return false;
                     const sJson = await sResp.json();
                     if (sJson.status === 'ready') {
                       if (Number(sJson.totalBytes || 0) > 0) knownByteLength = Number(sJson.totalBytes);
@@ -5787,15 +5805,27 @@ export async function openPdfModal(pdfUrl, title, accessLevel = 'public', target
                 } catch (_serverProxyErr) {}
               }
 
-              if (_rpPdfOpenSessionId !== mySessionId) return;
+              if (_rpPdfOpenSessionId !== mySessionId || (window._rpTabActionEpoch || 0) !== startTabEpoch) return;
 
               // 2. Direct CORS fetch fallback (try 64KB Range first for up to 400 MB CORS PDFs, then full CORS fetch for <=35MB)
               if (!customPdfDoc && !pdfSource && !nonPdfFallbackType && /^https?:\/\//i.test(rawUrl) && !isGoogleDrive) {
                 try {
                   let directRangeHandled = false;
+                  let corsBlockedOnRange = false;
+                  const runTimedDirectCorsFetch = async (initOpts, timeoutMs) => {
+                    const ctrl = new AbortController();
+                    _rpActivePdfProbeController = ctrl;
+                    const timer = setTimeout(() => { try { ctrl.abort(); } catch (_a) {} }, timeoutMs);
+                    try {
+                      return await fetch(rawUrl, { ...initOpts, signal: ctrl.signal });
+                    } finally {
+                      clearTimeout(timer);
+                      if (_rpActivePdfProbeController === ctrl) _rpActivePdfProbeController = null;
+                    }
+                  };
                   try {
-                    const rangeResp = await fetch(rawUrl, { mode: 'cors', headers: { Range: 'bytes=0-65535' } });
-                    if (_rpPdfOpenSessionId !== mySessionId) return;
+                    const rangeResp = await runTimedDirectCorsFetch({ mode: 'cors', headers: { Range: 'bytes=0-65535' } }, 8500);
+                    if (_rpPdfOpenSessionId !== mySessionId || (window._rpTabActionEpoch || 0) !== startTabEpoch) return;
                     if (rangeResp.status === 206) {
                       const cr = String(rangeResp.headers.get('content-range') || '');
                       const crMatch = cr.match(/bytes\s+\d+-\d+\/(\d+)/i);
@@ -5831,11 +5861,15 @@ export async function openPdfModal(pdfUrl, title, accessLevel = 'public', target
                         directRangeHandled = true;
                       }
                     }
-                  } catch (_corsRangeErr) {}
+                  } catch (corsRangeErr) {
+                    if (corsRangeErr && corsRangeErr.name === 'TypeError') {
+                      corsBlockedOnRange = true;
+                    }
+                  }
 
-                  if (!directRangeHandled) {
-                    const directResp = await fetch(rawUrl, { mode: 'cors' });
-                    if (_rpPdfOpenSessionId !== mySessionId) return;
+                  if (!directRangeHandled && !corsBlockedOnRange && _rpPdfOpenSessionId === mySessionId && (window._rpTabActionEpoch || 0) === startTabEpoch) {
+                    const directResp = await runTimedDirectCorsFetch({ mode: 'cors' }, 14000);
+                    if (_rpPdfOpenSessionId !== mySessionId || (window._rpTabActionEpoch || 0) !== startTabEpoch) return;
                     if (directResp.ok) {
                       const cLen = Number(directResp.headers.get('content-length') || 0);
                       if (cLen > 45 * 1024 * 1024) {
@@ -5843,6 +5877,7 @@ export async function openPdfModal(pdfUrl, title, accessLevel = 'public', target
                         lastServerPdfErrorMsg = `This large PDF (${formatMb(cLen)} MB) requires server Range streaming to open without downloading.`;
                       } else {
                         const ab = await directResp.arrayBuffer();
+                        if (_rpPdfOpenSessionId !== mySessionId || (window._rpTabActionEpoch || 0) !== startTabEpoch) return;
                         const bytes = new Uint8Array(ab);
                         const imgMime = _detectImageMagicBytes(bytes);
                         if (imgMime) {
@@ -5865,12 +5900,12 @@ export async function openPdfModal(pdfUrl, title, accessLevel = 'public', target
 
               // 3. Google Apps Script Cloud Relay fallback for Drive PDFs/images and static-host non-CORS PDFs (< 15-25 MB)
               const canTryCloudRelay = isGoogleDrive || window.__RP_MEDIA_PROXY_AVAILABLE__ === false;
-              if (!customPdfDoc && !pdfSource && canTryCloudRelay && (!knownByteLength || knownByteLength < 25 * 1024 * 1024)) {
+              if (!customPdfDoc && !pdfSource && _rpPdfOpenSessionId === mySessionId && (window._rpTabActionEpoch || 0) === startTabEpoch && canTryCloudRelay && (!knownByteLength || knownByteLength < 25 * 1024 * 1024)) {
                 try {
                   if (statusMsgEl) startPdfProgressTrickle(76, 'Fetching Study Document', 'Loading via secure cloud relay...', 'violet', 400);
                   const proxyRes = await apiCall('getDriveFileBase64', { fileUrl: rawUrl, url: rawUrl }, true);
                   stopPdfProgressTrickle();
-                  if (_rpPdfOpenSessionId !== mySessionId) return;
+                  if (_rpPdfOpenSessionId !== mySessionId || (window._rpTabActionEpoch || 0) !== startTabEpoch) return;
                   if (proxyRes && proxyRes.success && proxyRes.base64) {
                     const binStr = atob(proxyRes.base64);
                     const bytes = new Uint8Array(binStr.length);
@@ -5998,7 +6033,7 @@ export async function openPdfModal(pdfUrl, title, accessLevel = 'public', target
       } catch (err) {
         console.warn('PDF Canvas fallback activated:', err);
       }
-      if (_rpPdfOpenSessionId !== mySessionId) return;
+      if (_rpPdfOpenSessionId !== mySessionId || (window._rpTabActionEpoch || 0) !== startTabEpoch) return;
 
       // Full-viewport fallback inside #custom-pdf-fallback-frame
       const statusMsg = document.getElementById('custom-pdf-status-msg');
