@@ -7,7 +7,7 @@
 import { portalState } from '../core/state.ts';
 import { portalHooks } from '../core/hooks.ts';
 import { buildComparisonHeatmapHtml, countMasterPassageStrokes, countMasterPassageWords, createInlineDataLoadStatusEl, getThumbnailUrl, getWatermarkText, renderDailyPracticeGoalUI, renderDashboardUI, streamRenderCardsToContainer, updateTypingWizardStepPills } from './dashboardAndProfile.js';
-import { DEFAULT_LOGO_URL, HISTORY_PER_PAGE, apiCall, filterRecordsForCurrentUser, getEvaluationRulesForTab, isMaterialTypeMatch, logPortalAction, mergeMaterialsByType, renderGlobalWatermark, saveFastPortalCache, showToast } from './apiAndCore.js';
+import { DEFAULT_LOGO_URL, HISTORY_PER_PAGE, acquireMaterialOpenLock, apiCall, filterRecordsForCurrentUser, getEvaluationRulesForTab, isMaterialPayloadHydrated, isMaterialTypeMatch, logPortalAction, mergeMaterialsByType, releaseMaterialOpenLock, renderGlobalWatermark, resolveOrHydrateMaterialRecord, saveFastPortalCache, showToast } from './apiAndCore.js';
 import { escapeHtml, formatLocalDate, getLocalDateString } from '../utils/formatting.ts';
 import { isActionBlockedByUnverifiedEmail, navigateTo, sortMaterialsLatestFirst } from './authAndNavigation.js';
 import { configureActiveTestModalChrome, getActiveEvaluationRules, openPdfModal, stopExamHallSynth, triggerRuleReadingTimeBeforeTest } from './mediaAndDictation.js';
@@ -1090,9 +1090,32 @@ export function canUserStartOrReattemptTest(opts = {}) {
 }
 window.canUserStartOrReattemptTest = canUserStartOrReattemptTest;
 
-export function startTypingExam(item, overrideRuleKey = '', overrideRuleObj = null, _bypassDraftPrompt = false) {
+export async function startTypingExam(item, overrideRuleKey = '', overrideRuleObj = null, _bypassDraftPrompt = false) {
       if (!item || typeof item !== 'object') {
         if (typeof showToast === 'function') showToast('Typing passage not found.');
+        return;
+      }
+      const startTabEpoch = window._rpTabActionEpoch || 0;
+      const itemMatId = String(item.ID || item.id || '').trim();
+      const rawPassageVal = String(item.ContentOrUrl || '').trim();
+      if ((!rawPassageVal || rawPassageVal === '-' || rawPassageVal.startsWith('STREAM_REF:')) && itemMatId) {
+        if (typeof window.showInstantPortalActionLoader === 'function') {
+          window.showInstantPortalActionLoader('Loading Typing Passage…', item.Title || 'Syncing passage text', 12000);
+        }
+        try {
+          const hydrated = await resolveOrHydrateMaterialRecord(item, { type: 'typingtest', materialId: itemMatId });
+          if ((window._rpTabActionEpoch || 0) !== startTabEpoch) return;
+          if (hydrated && isMaterialPayloadHydrated(hydrated, 'typingtest')) {
+            item = { ...hydrated, ...(item._liveTestObj ? { _liveTestId: item._liveTestId, _liveTestObj: item._liveTestObj } : {}) };
+          }
+        } finally {
+          if (typeof window.hideInstantPortalActionLoader === 'function') window.hideInstantPortalActionLoader();
+        }
+      }
+      if (!String(item.ContentOrUrl || '').trim() || String(item.ContentOrUrl || '').trim() === '-' || String(item.ContentOrUrl || '').trim().startsWith('STREAM_REF:')) {
+        if (typeof showToast === 'function') {
+          showToast(window.isPortalDataLoading ? 'This typing passage is still syncing. Please try again in a moment.' : 'Typing passage text is not available yet.');
+        }
         return;
       }
       if (!window.activeScheduledLiveTestObj) {
@@ -1728,7 +1751,8 @@ export function renderPitmanList(filterSubtab = 'ALL') {
         const batchBadgeStr = perms.targetBatch ? ` • 🎯 ${escapeHtml(perms.targetBatch)}` : '';
         const safeRoleLabelHtml = escapeHtml(perms.requiredRoleLabel || '');
         const safeRoleLabelJs = String(perms.requiredRoleLabel || '').replace(/\\/g, '\\\\').replace(/'/g, "\\'").replace(/"/g, '&quot;');
-        const safeUrl = String(item.ThumbnailUrl || item.LogoUrl || item.ContentOrUrl || '').replace(/\\/g, '\\\\').replace(/'/g, "\\'");
+        const pitmanMatId = escapeHtml(String(item.ID || item.id || ''));
+        const isPitmanSyncing = Boolean(window.isPortalDataLoading) && !isMaterialPayloadHydrated(item, 'pitman');
 
         card.innerHTML = `
           <div class="rp-thumb-frame" style="${perms.canView ? '' : 'cursor:pointer; position:relative;'}" ${perms.canView ? '' : `onclick="showToast('Access Denied: Restricted to ${safeRoleLabelJs}')"`}>
@@ -1740,7 +1764,7 @@ export function renderPitmanList(filterSubtab = 'ALL') {
           <span class="subtab-badge" style="margin-top: 2px; font-size: 10px; padding: 2px 7px; background: rgba(16, 185, 129, 0.12); color: #059669; font-weight: 800;">📝 ${pitmanWordsCount} W • ⌨️ ${pitmanStrokesCount} Strokes</span>
           <div style="display:flex; gap:5px; flex-wrap:wrap; margin-top: 6px; width: 100%;">
             ${perms.canView
-              ? `<button class="btn btn-primary btn-sm" style="flex: 1; font-size: 11px; padding: 5px 8px;" onclick='startPitmanTestById("${escapeHtml(String(item.ID || item.id || ''))}")'><i class="fa-solid fa-headphones"></i> Transcribe</button>
+              ? `<button class="btn btn-primary btn-sm" ${isPitmanSyncing ? 'data-rp-syncing="1"' : ''} style="flex: 1; font-size: 11px; padding: 5px 8px;" onclick='startPitmanTestById("${pitmanMatId}")'>${isPitmanSyncing ? '<i class="fa-solid fa-spinner fa-spin"></i> Syncing…' : '<i class="fa-solid fa-headphones"></i> Transcribe'}</button>
                  ${perms.canDownload ? `<button class="btn btn-secondary btn-sm" style="font-size: 11px; padding: 5px 8px;" title="Download Material" onclick="downloadItem('${safeUrl}', '${safeTitle}', '${escapeHtml(String(item.AccessLevel || 'public').toLowerCase())}', '${String(perms.targetBatch || '').replace(/\\/g, '\\\\').replace(/'/g, "\\'")}', 'image', { materialId: '${escapeHtml(String(item.ID || item.id || '')).replace(/\\/g, '\\\\').replace(/'/g, "\\'")}' })"><i class="fa-solid fa-download"></i></button>` : ''}`
               : `<button class="btn btn-secondary btn-sm" style="flex: 1; width: 100%; font-size: 11px; padding: 5px 8px; background: var(--border); color: var(--text-muted);" onclick="showToast('Access Denied: Restricted to ${safeRoleLabelJs}')"><i class="fa-solid fa-lock"></i> Locked</button>`}
           </div>
@@ -1749,25 +1773,43 @@ export function renderPitmanList(filterSubtab = 'ALL') {
       });
     }
 
-export function startPitmanTestById(id) {
+export async function startPitmanTestById(id) {
       if (typeof isActionBlockedByUnverifiedEmail === 'function' && isActionBlockedByUnverifiedEmail('starting a Pitman Shorthand Test')) return;
-      const item = portalState.materialsData.find(m => String(m.ID || m.id) === String(id));
-      if (!item) {
-        showToast('Pitman exercise material not found.');
-        return;
+      const cleanId = String(id || '').trim();
+      const lockKey = `pitman:${cleanId || 'generic'}`;
+      if (!acquireMaterialOpenLock(lockKey, 12000)) return;
+      const startTabEpoch = window._rpTabActionEpoch || 0;
+      let item = portalState.materialsData.find(m => String(m.ID || m.id) === cleanId) || null;
+      try {
+        if (!item || !isMaterialPayloadHydrated(item, 'pitman')) {
+          if (typeof window.showInstantPortalActionLoader === 'function') {
+            window.showInstantPortalActionLoader('Loading Shorthand Exercise…', item?.Title || 'Preparing Pitman Exercise', 12000);
+          }
+          item = await resolveOrHydrateMaterialRecord(item || cleanId, { type: 'pitman', materialId: cleanId }) || item;
+          if ((window._rpTabActionEpoch || 0) !== startTabEpoch) return;
+        }
+        if (!item || !isMaterialPayloadHydrated(item, 'pitman')) {
+          showToast(window.isPortalDataLoading ? 'This Pitman exercise is still syncing. Please try again in a moment.' : 'Pitman exercise material not found.');
+          return;
+        }
+        const perms = checkMaterialAccessPermissions(item.AccessLevel, item);
+        if (!perms.canView) {
+          showToast(`Access Denied: Restricted to ${perms.requiredRoleLabel}.`);
+          return;
+        }
+        if (!window.activeScheduledLiveTestObj && !canUserStartOrReattemptTest({ materialId: item.ID || item.id, title: item.Title || item.title, material: item, moduleType: 'pitman' })) {
+          return;
+        }
+        window.lastOriginTabBeforeTest = 'pitman';
+        portalState.pendingAudioDictationItem = item;
+        window.pendingPitmanDirectLaunch = true;
+        openTranscribeExamSelector('pitman');
+      } finally {
+        releaseMaterialOpenLock(lockKey);
+        if (typeof window.hideInstantPortalActionLoader === 'function') {
+          window.hideInstantPortalActionLoader();
+        }
       }
-      const perms = checkMaterialAccessPermissions(item.AccessLevel, item);
-      if (!perms.canView) {
-        showToast(`Access Denied: Restricted to ${perms.requiredRoleLabel}.`);
-        return;
-      }
-      if (!window.activeScheduledLiveTestObj && !canUserStartOrReattemptTest({ materialId: item.ID || item.id, title: item.Title || item.title, material: item, moduleType: 'pitman' })) {
-        return;
-      }
-      window.lastOriginTabBeforeTest = 'pitman';
-      portalState.pendingAudioDictationItem = item;
-      window.pendingPitmanDirectLaunch = true;
-      openTranscribeExamSelector('pitman');
     }
 
 export function startPitmanTest(item, overrideRuleKey) {
@@ -2197,16 +2239,17 @@ export function renderWords(debounced = false, preserveWindow = false) {
       if (canView) {
         const safeFullUrlForJs = fullContentUrl.replace(/\\/g, '\\\\').replace(/'/g, "\\'");
         const safeWordBatch = String(perms.targetBatch || '').replace(/\\/g, '\\\\').replace(/'/g, "\\'");
+        const safeWordMatId = escapeHtml(String(w.ID || w.id || '').replace(/\\/g, '\\\\').replace(/'/g, "\\'"));
+        const isWordSyncing = Boolean(window.isPortalDataLoading) && !isMaterialPayloadHydrated(w, 'word');
         thumbHtml = `
           <div class="rp-thumb-frame" style="background: #fff !important;">
-            <img src="${thumbUrl}" loading="lazy" decoding="async" referrerpolicy="no-referrer" class="card-thumb" style="cursor: pointer;" onerror="window.rpHandleImageError && window.rpHandleImageError(this)" onclick="openEmbeddedImageModal('${safeFullUrlForJs}', 'Sl. No. ${serialNo} - ${safeTitle}', '${accessLevel}', '${safeWordBatch}', { playlistSource: 'words', candidateIndex: ${index} })">
+            <img src="${thumbUrl}" loading="lazy" decoding="async" referrerpolicy="no-referrer" class="card-thumb" style="cursor: pointer;" onerror="window.rpHandleImageError && window.rpHandleImageError(this)" onclick="openEmbeddedImageModal('${safeFullUrlForJs}', 'Sl. No. ${serialNo} - ${safeTitle}', '${accessLevel}', '${safeWordBatch}', { playlistSource: 'words', candidateIndex: ${index}, materialId: '${safeWordMatId}' })">
           </div>
         `;
-        const safeWordMatId = escapeHtml(String(w.ID || w.id || '').replace(/\\/g, '\\\\').replace(/'/g, "\\'"));
         actionBtnHtml = `
           <div style="display:flex; gap:5px; margin-top:6px; position:relative; z-index:1;">
-            <button type="button" class="btn btn-primary btn-sm" style="flex: 1; font-size: 11px; padding: 5px 8px;" onclick="openEmbeddedImageModal('${safeFullUrlForJs}', 'Sl. No. ${serialNo} - ${safeTitle}', '${accessLevel}', '${safeWordBatch}', { playlistSource: 'words', candidateIndex: ${index}, materialId: '${safeWordMatId}' })">
-              <i class="fa-solid fa-magnifying-glass-plus"></i> Inspect
+            <button type="button" class="btn btn-primary btn-sm" ${isWordSyncing ? 'data-rp-syncing="1"' : ''} style="flex: 1; font-size: 11px; padding: 5px 8px;" onclick="openEmbeddedImageModal('${safeFullUrlForJs}', 'Sl. No. ${serialNo} - ${safeTitle}', '${accessLevel}', '${safeWordBatch}', { playlistSource: 'words', candidateIndex: ${index}, materialId: '${safeWordMatId}' })">
+              ${isWordSyncing ? '<i class="fa-solid fa-spinner fa-spin"></i> Syncing…' : '<i class="fa-solid fa-magnifying-glass-plus"></i> Inspect'}
             </button>
             ${canDownload ? `<button type="button" class="btn btn-secondary btn-sm" style="font-size: 11px; padding: 5px 8px;" title="Download Outline Image" onclick="downloadItem('${safeFullUrlForJs}', '${safeTitle}', '${accessLevel}', '${safeWordBatch}', 'image', { materialId: '${safeWordMatId}' })"><i class="fa-solid fa-download"></i></button>` : ''}
           </div>
@@ -2591,11 +2634,12 @@ export function renderMaterialsList(type, filterSubtab) {
           </div>
         `;
         
+        const isMatSyncing = Boolean(window.isPortalDataLoading) && !isMaterialPayloadHydrated(item, normalizedTargetType || materialType);
         if (materialType === 'audio') {
           actionButtonsHtml = `
             <div style="margin-top:6px; display:flex; gap:5px; position:relative; z-index:1;">
-              <button class="btn btn-primary btn-sm" style="flex:1; font-size:11px; padding:5px 8px;" onclick="startAudioDictationTestById('${safeItemId}')">
-                <i class="fa-solid fa-headphones"></i> Dictation &amp; Transcribe
+              <button class="btn btn-primary btn-sm" ${isMatSyncing ? 'data-rp-syncing="1"' : ''} style="flex:1; font-size:11px; padding:5px 8px;" onclick="startAudioDictationTestById('${safeItemId}')">
+                ${isMatSyncing ? '<i class="fa-solid fa-spinner fa-spin"></i> Syncing…' : '<i class="fa-solid fa-headphones"></i> Dictation &amp; Transcribe'}
               </button>
               ${canDownload ? `<button class="btn btn-secondary btn-sm" style="font-size:11px; padding:5px 8px;" title="Download Audio" onclick="downloadItem('${safeUrl}', '${safeTitle}', '${safeAccess}', '${batchTagSafe}', 'audio', { materialId: '${safeItemId}' })"><i class="fa-solid fa-download"></i></button>` : ''}
             </div>
@@ -2603,7 +2647,7 @@ export function renderMaterialsList(type, filterSubtab) {
         } else {
           actionButtonsHtml = `
             <div style="margin-top:6px; display:flex; gap:5px; position:relative; z-index:1;">
-              <button type="button" class="btn btn-primary btn-sm" style="flex:1; font-size:11px; padding:5px 8px;" onclick="viewItem('${safeType}', '${safeUrl}', '${safeTitle}', '${safeAccess}', '${batchTagSafe}', '${safeItemId}')"><i class="fa-solid fa-eye"></i> View</button>
+              <button type="button" class="btn btn-primary btn-sm" ${isMatSyncing ? 'data-rp-syncing="1"' : ''} style="flex:1; font-size:11px; padding:5px 8px;" onclick="viewItem('${safeType}', '${safeUrl}', '${safeTitle}', '${safeAccess}', '${batchTagSafe}', '${safeItemId}')">${isMatSyncing ? '<i class="fa-solid fa-spinner fa-spin"></i> Syncing…' : '<i class="fa-solid fa-eye"></i> View'}</button>
               ${canDownload ? `<button type="button" class="btn btn-secondary btn-sm" style="font-size:11px; padding:5px 8px;" title="Download Material" onclick="downloadItem('${safeUrl}', '${safeTitle}', '${safeAccess}', '${batchTagSafe}', '${safeType}', { materialId: '${safeItemId}' })"><i class="fa-solid fa-download"></i></button>` : `<span style="font-size:9.5px; font-weight:700; color:var(--text-muted); display:inline-flex; align-items:center; padding:0 4px;" title="View Only — Download Disabled"><i class="fa-solid fa-ban" style="margin-right:2px;"></i> View Only</span>`}
             </div>
           `;
@@ -2650,33 +2694,64 @@ export function renderMaterialsList(type, filterSubtab) {
     });
   }
 
-export function viewItem(type, url, title, accessLevel = 'public', targetBatch = '', materialId = '') {
+export async function viewItem(type, url, title, accessLevel = 'public', targetBatch = '', materialId = '') {
     const cleanMatId = String(materialId || '').trim();
-    const allMats = [
-      ...(Array.isArray(portalState.materialsData) ? portalState.materialsData : []),
-      ...(Array.isArray(portalState.adminData?.materials) ? portalState.adminData.materials : [])
-    ];
-    const matchedMat = (cleanMatId && allMats.find(m => m && String(m.ID || m.id || '').trim() === cleanMatId))
-      || allMats.find(m => m && String(m.Type || '').toLowerCase() === String(type || 'pdf').toLowerCase() && (
-        (url && String(m.ContentOrUrl || m.AttachedPdfUrl || '').trim() === String(url).trim()) ||
-        (title && String(m.Title || m.Name || '').trim() === String(title).trim())
-      ))
-      || null;
-    const matContext = matchedMat
-      ? { ...matchedMat, Type: matchedMat.Type || type, TargetBatch: matchedMat.TargetBatch || targetBatch }
-      : { ID: cleanMatId, Type: type, TargetBatch: targetBatch };
-    const perms = checkMaterialAccessPermissions(accessLevel, matContext);
-    if (!perms.canView) {
-      showToast(`Access Denied: Restricted to ${perms.requiredRoleLabel}.`);
-      return;
-    }
+    const lockKey = `view:${cleanMatId || String(type || 'pdf') + ':' + String(title || url || '').slice(0, 48)}`;
+    if (!acquireMaterialOpenLock(lockKey, 12000)) return;
+    const startTabEpoch = window._rpTabActionEpoch || 0;
+    try {
+      const findMatchedMat = () => {
+        const allMats = [
+          ...(Array.isArray(portalState.materialsData) ? portalState.materialsData : []),
+          ...(Array.isArray(portalState.adminData?.materials) ? portalState.adminData.materials : [])
+        ];
+        return (cleanMatId && allMats.find(m => m && String(m.ID || m.id || '').trim() === cleanMatId))
+          || allMats.find(m => m && String(m.Type || '').toLowerCase() === String(type || 'pdf').toLowerCase() && (
+            (url && String(m.ContentOrUrl || m.AttachedPdfUrl || '').trim() === String(url).trim()) ||
+            (title && String(m.Title || m.Name || '').trim() === String(title).trim())
+          ))
+          || null;
+      };
 
-    const effectiveUrl = (url && url !== '-')
-      ? url
-      : (matchedMat ? String(matchedMat.ContentOrUrl || matchedMat.AttachedPdfUrl || matchedMat.Url || matchedMat.PDFUrl || matchedMat.FileURL || '').trim() : '');
-    const effectiveMatId = cleanMatId || (matchedMat ? String(matchedMat.ID || matchedMat.id || '').trim() : '');
-    logPortalAction('VIEW_MATERIAL', `Opened & viewed ${String(type || 'PDF').toUpperCase()} material: ${title} [Access: ${accessLevel}${targetBatch ? ' | Batch: ' + targetBatch : ''}]`);
-    openPdfModal(effectiveUrl, title, accessLevel, targetBatch, { type: type || 'pdf', materialId: effectiveMatId });
+      let matchedMat = findMatchedMat();
+      const rawArgUrl = String(url || '').trim();
+      const hasValidArgUrl = Boolean(rawArgUrl && rawArgUrl !== '-' && !rawArgUrl.startsWith('STREAM_REF:'));
+      if (!hasValidArgUrl && (!matchedMat || !isMaterialPayloadHydrated(matchedMat, type || 'pdf'))) {
+        if (typeof window.showInstantPortalActionLoader === 'function') {
+          window.showInstantPortalActionLoader('Loading Material…', title || 'Preparing document', 12000);
+        }
+        matchedMat = await resolveOrHydrateMaterialRecord(matchedMat || cleanMatId, { type: type || 'pdf', materialId: cleanMatId }) || findMatchedMat();
+        if ((window._rpTabActionEpoch || 0) !== startTabEpoch) return;
+      }
+
+      const matContext = matchedMat
+        ? { ...matchedMat, Type: matchedMat.Type || type, TargetBatch: matchedMat.TargetBatch || targetBatch }
+        : { ID: cleanMatId, Type: type, TargetBatch: targetBatch };
+      const perms = checkMaterialAccessPermissions(accessLevel, matContext);
+      if (!perms.canView) {
+        showToast(`Access Denied: Restricted to ${perms.requiredRoleLabel}.`);
+        return;
+      }
+
+      const matUrl = matchedMat
+        ? String(matchedMat.ContentOrUrl || matchedMat.AttachedPdfUrl || matchedMat.Url || matchedMat.PDFUrl || matchedMat.FileURL || '').trim()
+        : '';
+      const effectiveUrl = hasValidArgUrl
+        ? rawArgUrl
+        : ((matUrl && matUrl !== '-' && !matUrl.startsWith('STREAM_REF:')) ? matUrl : '');
+      const effectiveMatId = cleanMatId || (matchedMat ? String(matchedMat.ID || matchedMat.id || '').trim() : '');
+      if (!effectiveUrl) {
+        showToast(window.isPortalDataLoading ? 'Material is still syncing — please tap View again in a moment.' : 'Material link or content is not available yet.');
+        return;
+      }
+      logPortalAction('VIEW_MATERIAL', `Opened & viewed ${String(type || 'PDF').toUpperCase()} material: ${title} [Access: ${accessLevel}${targetBatch ? ' | Batch: ' + targetBatch : ''}]`);
+      await openPdfModal(effectiveUrl, title, accessLevel, targetBatch, { type: type || 'pdf', materialId: effectiveMatId });
+    } finally {
+      releaseMaterialOpenLock(lockKey);
+      if (typeof window.hideInstantPortalActionLoader === 'function') {
+        window.hideInstantPortalActionLoader();
+      }
+    }
   }
 
 function _looksLikeHtmlBytes(bytes) {

@@ -5,7 +5,7 @@
  */
 
 import { portalState } from '../core/state.ts';
-import { DEFAULT_LOGO_URL, getEvaluationRulesForTab, isMaterialTypeMatch, showToast, syncUserCloudStateToBackend } from './apiAndCore.js';
+import { DEFAULT_LOGO_URL, acquireMaterialOpenLock, getEvaluationRulesForTab, isMaterialPayloadHydrated, isMaterialTypeMatch, releaseMaterialOpenLock, resolveOrHydrateMaterialRecord, showToast, syncUserCloudStateToBackend } from './apiAndCore.js';
 import { sortMaterialsLatestFirst } from './authAndNavigation.js';
 import { countMasterPassageStrokes, countMasterPassageWords, createInlineDataLoadStatusEl, getThumbnailUrl, streamRenderCardsToContainer } from './dashboardAndProfile.js';
 import { configureActiveTestModalChrome, extractYouTubeVideoId, openLearningStudioSetupScreen, triggerExamHallKeyClick } from './mediaAndDictation.js';
@@ -239,12 +239,12 @@ export function renderVideoCourseList(subtab = 'ALL') {
           pdfDownloadable: hasExplicitPdfDl ? rawPdfDlSetting : undefined,
           fallbackCanDownload: vcPerms.canDownload
         });
-        const pdfStatusText = canDownloadAttachedPdf ? 'PDF · Downloadable' : 'PDF · View-Only';
         const safePdfOnClick = escJsAttr(hasValidPdf ? rawAttachedPdf : '');
         const safeMatIdOnClick = escJsAttr(item.ID || item.id || '');
         const pdfOptsExpr = hasExplicitPdfDl
           ? `{ allowDownloadOverride: ${canDownloadAttachedPdf ? 'true' : 'false'}, materialId: '${safeMatIdOnClick}' }`
           : `{ materialId: '${safeMatIdOnClick}' }`;
+        const isVcSyncing = Boolean(window.isPortalDataLoading) && !isMaterialPayloadHydrated(item, 'videocourse');
 
         return `
           <div class="card" style="display: flex; flex-direction: column; justify-content: space-between; gap: 6px; border-top: 3px solid var(--primary); min-width: 0;">
@@ -270,10 +270,10 @@ export function renderVideoCourseList(subtab = 'ALL') {
             </div>
             <div class="rp-vc-actions-row">
               ${vcPerms.canView
-                ? `<button type="button" class="btn btn-primary btn-sm rp-vc-btn-play" style="flex: 1; font-size: 11px; padding: 5px 7px;" onclick="openReferenceVideoModal('${safeUrlOnClick}', '${safeTitleOnClick}', '${safePdfOnClick}')">
-                    <i class="fa-solid fa-circle-play"></i> Video
+                ? `<button type="button" class="btn btn-primary btn-sm rp-vc-btn-play" ${isVcSyncing ? 'data-rp-syncing="1"' : ''} style="flex: 1; font-size: 11px; padding: 5px 7px;" onclick="openReferenceVideoModal('${safeUrlOnClick}', '${safeTitleOnClick}', '${safePdfOnClick}', '${safeMatIdOnClick}')">
+                    ${isVcSyncing ? '<i class="fa-solid fa-spinner fa-spin"></i> Syncing…' : '<i class="fa-solid fa-circle-play"></i> Video'}
                   </button>
-                  <button type="button" class="btn btn-secondary btn-sm rp-vc-btn-audio" style="font-size: 11px; padding: 5px 7px;" title="Audio-Only Mode with Interactive Timeline Seek Bar" onclick="window.openUniversalMediaViewer('${safeUrlOnClick}', '${safeTitleOnClick}', true)">
+                  <button type="button" class="btn btn-secondary btn-sm rp-vc-btn-audio" style="font-size: 11px; padding: 5px 7px;" title="Audio-Only Mode with Interactive Timeline Seek Bar" onclick="window.openUniversalMediaViewer('${safeUrlOnClick}', '${safeTitleOnClick}', true, '${safeMatIdOnClick}')">
                     <i class="fa-solid fa-headphones"></i> Audio
                   </button>
                   ${hasValidPdf ? `<button type="button" class="btn btn-secondary btn-sm rp-vc-btn-pdf" style="font-size: 11px; padding: 5px 8px; color: #b91c1c; background: rgba(220,38,38,0.08); border-color: rgba(220,38,38,0.4); font-weight: 800;" title="Open Attached Lecture PDF" onclick="openPdfModal('${safePdfOnClick}', '${safeTitleOnClick} — Lecture PDF', '${escJsAttr(vcAccess)}', '${vcBatchSafe}', ${pdfOptsExpr})"><i class="fa-solid fa-file-pdf"></i> PDF</button>` : ''}
@@ -540,6 +540,7 @@ export function renderLearningUploadedExercisesGrid() {
         const rawExId = String(ex.ID || ex.id || '');
         const safeExIdJs = rawExId.replace(/\\/g, '\\\\').replace(/'/g, "\\'");
         const safeExIdAttr = escapeHtml(safeExIdJs);
+        const isExSyncing = Boolean(window.isPortalDataLoading) && !isMaterialPayloadHydrated(ex, 'learningtyping');
         return `
           <div class="card" style="display:flex; flex-direction:column; justify-content:space-between; gap:6px; border-left: 3px solid #10b981;">
             <div>
@@ -562,8 +563,8 @@ export function renderLearningUploadedExercisesGrid() {
               <button type="button" class="btn btn-secondary btn-sm" style="flex:1; font-size:10.5px; padding:4px 6px;" onclick="loadLearningLesson('custom_${safeExIdAttr}'); window._activeLearningSectionMode='none'; switchLearningTypingSection('studio', document.getElementById('learning-tab-btn-studio'));">
                 <i class="fa-solid fa-keyboard"></i> Studio
               </button>
-              <button type="button" class="btn btn-primary btn-sm" style="flex:1; font-size:10.5px; padding:4px 6px;" onclick="openLearningEphemeralRuleModal('${safeExIdAttr}')">
-                <i class="fa-solid fa-sliders"></i> Custom Test
+              <button type="button" class="btn btn-primary btn-sm" ${isExSyncing ? 'data-rp-syncing="1"' : ''} style="flex:1; font-size:10.5px; padding:4px 6px;" onclick="openLearningEphemeralRuleModal('${safeExIdAttr}')">
+                ${isExSyncing ? '<i class="fa-solid fa-spinner fa-spin"></i> Syncing…' : '<i class="fa-solid fa-sliders"></i> Custom Test'}
               </button>
             </div>
           </div>
@@ -671,28 +672,46 @@ if (typeof window !== 'undefined') {
       window.closeLearningEphemeralRuleModal = closeLearningEphemeralRuleModal;
     }
 
-export function openLearningEphemeralRuleModal(exId) {
-      const item = (portalState.materialsData || []).find(m => String(m.ID || m.id) === String(exId));
-      if (!item) {
-        showToast('Learning exercise not found.');
-        return;
-      }
-      portalState.pendingEphemeralLearningItem = item;
-      resetEphemeralRuleModalDefaults();
-      populateEphemeralPresetRulesDropdown();
+export async function openLearningEphemeralRuleModal(exId) {
+      const cleanId = String(exId || '').trim();
+      const lockKey = `learn:${cleanId || 'generic'}`;
+      if (!acquireMaterialOpenLock(lockKey, 10000)) return;
+      const startTabEpoch = window._rpTabActionEpoch || 0;
+      let item = (portalState.materialsData || []).find(m => String(m.ID || m.id) === cleanId) || null;
+      try {
+        if (!item || !isMaterialPayloadHydrated(item, 'learningtyping')) {
+          if (typeof window.showInstantPortalActionLoader === 'function') {
+            window.showInstantPortalActionLoader('Loading Exercise…', item?.Title || 'Preparing practice text', 12000);
+          }
+          item = await resolveOrHydrateMaterialRecord(item || cleanId, { type: 'learningtyping', materialId: cleanId }) || item;
+          if ((window._rpTabActionEpoch || 0) !== startTabEpoch) return;
+        }
+        if (!item || !isMaterialPayloadHydrated(item, 'learningtyping')) {
+          showToast(window.isPortalDataLoading ? 'This exercise is still syncing. Please try again in a moment.' : 'Learning exercise not found.');
+          return;
+        }
+        portalState.pendingEphemeralLearningItem = item;
+        resetEphemeralRuleModalDefaults();
+        populateEphemeralPresetRulesDropdown();
 
-      const titleEl = document.getElementById('learning-ephemeral-exercise-title');
-      if (titleEl) {
-        titleEl.innerText = `Exercise: ${item.Title} (${item.Medium || 'English'})`;
-      }
+        const titleEl = document.getElementById('learning-ephemeral-exercise-title');
+        if (titleEl) {
+          titleEl.innerText = `Exercise: ${item.Title} (${item.Medium || 'English'})`;
+        }
 
-      const modal = document.getElementById('learning-ephemeral-rule-modal');
-      if (modal) modal.style.display = 'flex';
-      if (typeof window.requestExamNativeFullscreen === 'function') {
-        window.requestExamNativeFullscreen(true);
-      }
-      if (typeof enterImmersiveFullscreenLock === 'function') {
-        enterImmersiveFullscreenLock('learning-rule-modal');
+        const modal = document.getElementById('learning-ephemeral-rule-modal');
+        if (modal) modal.style.display = 'flex';
+        if (typeof window.requestExamNativeFullscreen === 'function') {
+          window.requestExamNativeFullscreen(true);
+        }
+        if (typeof enterImmersiveFullscreenLock === 'function') {
+          enterImmersiveFullscreenLock('learning-rule-modal');
+        }
+      } finally {
+        releaseMaterialOpenLock(lockKey);
+        if (typeof window.hideInstantPortalActionLoader === 'function') {
+          window.hideInstantPortalActionLoader();
+        }
       }
     }
 

@@ -216,9 +216,7 @@ export const DEFAULT_LOGO_DRIVE_ID = '1NuRUWqMk9uP8FsUCYGsf5Qq9ersIigv_';
 
 export const DEFAULT_LOGO_CDN_URL = `https://lh3.googleusercontent.com/d/${DEFAULT_LOGO_DRIVE_ID}=s512`;
 
-export const DEFAULT_LOGO_URL = (typeof window !== 'undefined' && typeof isKnownStaticHost === 'function' && isKnownStaticHost())
-  ? DEFAULT_LOGO_CDN_URL
-  : `/api/media-proxy?driveId=${DEFAULT_LOGO_DRIVE_ID}&kind=image`;
+export const DEFAULT_LOGO_URL = './logo.png';
 
 export const FAST_CACHE_KEY = 'steno_fast_cache_v3';
 
@@ -275,21 +273,21 @@ window.rpHandleImageError = function(imgEl, allowLogoFallback = true) {
         imgEl.src = `data:${mime};base64,${res.base64}`;
       } else if (allowLogoFallback && driveId !== DEFAULT_LOGO_DRIVE_ID) {
         imgEl.dataset.rpImgStage = '5';
-        imgEl.src = DEFAULT_LOGO_CDN_URL;
+        imgEl.src = DEFAULT_LOGO_URL;
       }
     }).catch(() => {
       if (allowLogoFallback && driveId !== DEFAULT_LOGO_DRIVE_ID) {
         imgEl.dataset.rpImgStage = '5';
-        imgEl.src = DEFAULT_LOGO_CDN_URL;
+        imgEl.src = DEFAULT_LOGO_URL;
       }
     });
     return;
   }
 
-  // Stage 5: Final brand logo fallback via reliable CDN
-  if (stage < 5 && allowLogoFallback && currentSrc !== DEFAULT_LOGO_CDN_URL) {
+  // Stage 5: Final instant local brand logo fallback (or CDN if local failed)
+  if (stage < 5 && allowLogoFallback) {
     imgEl.dataset.rpImgStage = '5';
-    imgEl.src = DEFAULT_LOGO_CDN_URL;
+    imgEl.src = currentSrc.endsWith('logo.png') ? DEFAULT_LOGO_CDN_URL : DEFAULT_LOGO_URL;
     return;
   }
 
@@ -614,18 +612,232 @@ window.addEventListener('message', (ev) => {
       }
     });
 
+export function applyPendingSwUpdateIfReady() {
+      if (!window.__rpPendingSwUpdateReload) return false;
+      if (typeof window.isAnyActiveExamRunning === 'function' && window.isAnyActiveExamRunning()) return false;
+      window.__rpPendingSwUpdateReload = false;
+      if (typeof showToast === 'function') {
+        showToast('🔄 Updating RP Skill app to the latest version…');
+      }
+      setTimeout(() => window.location.reload(), 650);
+      return true;
+    }
+if (typeof window !== 'undefined') {
+  window.applyPendingSwUpdateIfReady = applyPendingSwUpdateIfReady;
+}
+
 export function registerPwaServiceWorker() {
       syncPwaInstallButtonVisibility();
       const isAppsScriptHost = (typeof google !== 'undefined' && google && google.script && google.script.run);
       if (window.__RP_PREVIEW_PROXY__ || isAppsScriptHost) return;
       if (!('serviceWorker' in navigator)) return;
-      // Register v7 scope-relative Service Worker (caches app shell & bundles for reliable installed launches while bypassing dev modules & APIs)
+
+      let _swReloading = false;
+      let _lastSwUpdateCheckAt = Date.now();
+      const triggerSafeUpdateReload = () => {
+        if (_swReloading) return;
+        if (typeof window.isAnyActiveExamRunning === 'function' && window.isAnyActiveExamRunning()) {
+          window.__rpPendingSwUpdateReload = true;
+          if (typeof showToast === 'function') {
+            showToast('🔄 A new app update is ready and will apply automatically after your active exam.');
+          }
+          return;
+        }
+        _swReloading = true;
+        if (typeof showToast === 'function') {
+          showToast('🔄 RP Skill updated to the latest version — refreshing…');
+        }
+        setTimeout(() => window.location.reload(), 650);
+      };
+
+      if (!window.__rpSwControllerChangeBound) {
+        window.__rpSwControllerChangeBound = true;
+        const hadControllerAtBoot = Boolean(navigator.serviceWorker.controller);
+        navigator.serviceWorker.addEventListener('controllerchange', () => {
+          if (hadControllerAtBoot || window.__rpSwUpdateRequested) {
+            triggerSafeUpdateReload();
+          }
+        });
+      }
+
+      // Register v7 scope-relative Service Worker (caches shell/assets & automatically promotes new builds cleanly)
       navigator.serviceWorker.register('./sw.js', { scope: './', updateViaCache: 'none' })
         .then((reg) => {
-          if (reg && typeof reg.update === 'function') reg.update().catch(() => {});
+          if (!reg) return;
+          const activateWaitingWorker = (worker) => {
+            if (!worker) return;
+            window.__rpSwUpdateRequested = true;
+            try { worker.postMessage({ type: 'SKIP_WAITING' }); } catch (_e) {}
+          };
+          if (reg.waiting && navigator.serviceWorker.controller) {
+            activateWaitingWorker(reg.waiting);
+          }
+          reg.addEventListener('updatefound', () => {
+            const nw = reg.installing;
+            if (!nw) return;
+            nw.addEventListener('statechange', () => {
+              if (nw.state === 'installed' && navigator.serviceWorker.controller) {
+                activateWaitingWorker(nw);
+              }
+            });
+          });
+          if (typeof reg.update === 'function') reg.update().catch(() => {});
+          if (!window.__rpSwVisibilityCheckBound) {
+            window.__rpSwVisibilityCheckBound = true;
+            document.addEventListener('visibilitychange', () => {
+              if (!document.hidden && (Date.now() - _lastSwUpdateCheckAt) > 180000) {
+                _lastSwUpdateCheckAt = Date.now();
+                reg.update().catch(() => {});
+              }
+            });
+            window.addEventListener('online', () => {
+              _lastSwUpdateCheckAt = Date.now();
+              reg.update().catch(() => {});
+            });
+          }
         })
         .catch(() => {});
     }
+
+const _inFlightMaterialHydrations = new Map();
+const _activeMaterialOpenLocks = new Map();
+
+export function acquireMaterialOpenLock(lockKey, ttlMs = 15000) {
+      const k = String(lockKey || '').trim();
+      if (!k) return true;
+      const prev = _activeMaterialOpenLocks.get(k);
+      if (prev && (Date.now() - prev.ts) < ttlMs) return false;
+      _activeMaterialOpenLocks.set(k, { ts: Date.now() });
+      return true;
+    }
+
+export function releaseMaterialOpenLock(lockKey) {
+      const k = String(lockKey || '').trim();
+      if (k) _activeMaterialOpenLocks.delete(k);
+    }
+
+export function isMaterialPayloadHydrated(item, typeHint = '') {
+      if (!item || typeof item !== 'object') return false;
+      if (item.Locked === true) return true;
+      const t = String(typeHint || item.Type || item.type || '').toLowerCase().trim();
+      const cleanStr = (v) => {
+        const s = String(v ?? '').trim();
+        if (!s || s === '-' || s.startsWith('STREAM_REF:')) return '';
+        return s;
+      };
+      const cUrl = cleanStr(item.ContentOrUrl);
+      const aPdf = cleanStr(item.AttachedPdfUrl || item.attachedPdfUrl);
+      const thumb = cleanStr(item.ThumbnailUrl);
+      const logo = cleanStr(item.LogoUrl);
+      const voice = cleanStr(item.VoiceUrl || item.AudioUrl);
+      const extraUrl = cleanStr(item.Url || item.PDFUrl || item.FileURL);
+
+      if (t === 'cbttest' || t === 'cbt') {
+        return Boolean((Array.isArray(item.Questions) && item.Questions.length > 0) || cUrl || cleanStr(item.QuestionsUrl));
+      }
+      if (t === 'pitman' || t === 'pitmanbook') {
+        return Boolean(thumb || logo || cUrl);
+      }
+      if (t === 'audio' || t === 'audios') {
+        return Boolean(voice || cUrl || thumb);
+      }
+      if (t === 'word' || t === 'words') {
+        return Boolean(thumb || logo || cUrl);
+      }
+      if (t === 'videocourse' || t === 'videocourses' || t === 'video' || t === 'videos' || t === 'referencevideo') {
+        return Boolean(cUrl || aPdf || extraUrl);
+      }
+      if (t === 'typingtest' || t === 'typing' || t === 'learningtyping' || t === 'learning') {
+        return Boolean(cUrl);
+      }
+      return Boolean(cUrl || aPdf || extraUrl || thumb);
+    }
+
+export async function resolveOrHydrateMaterialRecord(idOrItem, opts = {}) {
+      const startEpoch = window._rpTabActionEpoch || 0;
+      const itemObj = (idOrItem && typeof idOrItem === 'object') ? idOrItem : null;
+      const matId = String(
+        (itemObj && (itemObj.ID || itemObj.id || itemObj.MaterialID)) ||
+        (typeof idOrItem === 'string' ? idOrItem : '') ||
+        opts.materialId ||
+        ''
+      ).trim();
+      const hintType = String(opts.type || (itemObj && (itemObj.Type || itemObj.type)) || '').toLowerCase().trim();
+
+      const findInState = () => {
+        const pools = [
+          Array.isArray(portalState.materialsData) ? portalState.materialsData : [],
+          Array.isArray(portalState.adminData?.materials) ? portalState.adminData.materials : [],
+          Array.isArray(portalState.globalData?.materials) ? portalState.globalData.materials : []
+        ];
+        if (matId) {
+          for (const arr of pools) {
+            const hit = arr.find((m) => m && String(m.ID || m.id || '').trim() === matId);
+            if (hit) return hit;
+          }
+        }
+        if (itemObj) return itemObj;
+        return null;
+      };
+
+      let current = findInState();
+      if (current && isMaterialPayloadHydrated(current, hintType)) {
+        return current;
+      }
+
+      if (_inFlightDashboardSyncPromise && !opts.skipSyncWait) {
+        try {
+          await Promise.race([
+            _inFlightDashboardSyncPromise.catch(() => null),
+            new Promise((resolve) => setTimeout(resolve, 4200))
+          ]);
+        } catch (_swErr) {}
+        if ((window._rpTabActionEpoch || 0) !== startEpoch) return null;
+        current = findInState();
+        if (current && isMaterialPayloadHydrated(current, hintType)) {
+          return current;
+        }
+      }
+
+      if (!matId) return current;
+      if (_inFlightMaterialHydrations.has(matId)) {
+        return _inFlightMaterialHydrations.get(matId);
+      }
+
+      const fetchPromise = (async () => {
+        try {
+          const res = await apiCall('getStreamRecord', { collection: 'materials', id: matId }, true, 1, 500);
+          if ((window._rpTabActionEpoch || 0) !== startEpoch) return null;
+          const rec = (res && res.success)
+            ? (res.record || res.item || (Array.isArray(res.items) ? res.items[0] : null))
+            : null;
+          if (rec && typeof rec === 'object') {
+            const norm = normalizeMaterialRecord({ ...rec });
+            if (!Array.isArray(portalState.materialsData)) portalState.materialsData = [];
+            const idx = portalState.materialsData.findIndex((m) => m && String(m.ID || m.id || '').trim() === matId);
+            if (idx >= 0) portalState.materialsData[idx] = norm;
+            else portalState.materialsData.push(norm);
+            if (portalState.globalData) portalState.globalData.materials = portalState.materialsData;
+            saveFastPortalCache();
+            return norm;
+          }
+          return findInState();
+        } catch (_err) {
+          return findInState();
+        } finally {
+          _inFlightMaterialHydrations.delete(matId);
+        }
+      })();
+      _inFlightMaterialHydrations.set(matId, fetchPromise);
+      return fetchPromise;
+    }
+
+if (typeof window !== 'undefined') {
+  window.acquireMaterialOpenLock = acquireMaterialOpenLock;
+  window.releaseMaterialOpenLock = releaseMaterialOpenLock;
+  window.isMaterialPayloadHydrated = isMaterialPayloadHydrated;
+  window.resolveOrHydrateMaterialRecord = resolveOrHydrateMaterialRecord;
+}
 
 export function isRecordOwnedByCurrentUser(rec, user = portalState.currentUser) {
       if (!rec || typeof rec !== 'object' || !user) return false;
@@ -1896,7 +2108,7 @@ export async function syncPortalDataInBackground(force = false) {
         return `${len}|${parts.join('~')}`;
       };
 
-      const prevMatsSig = buildQuickListSig(portalState.materialsData, m => `${m.ID || ''}:${m.Type || ''}:${m.Title || ''}:${m.Subtab || ''}:${m.AccessLevel || ''}:${m.ContentOrUrl || ''}`);
+      const prevMatsSig = buildQuickListSig(portalState.materialsData, m => `${m.ID || ''}:${m.Type || ''}:${m.Title || ''}:${m.Subtab || ''}:${m.AccessLevel || ''}:${m.ContentOrUrl || ''}:${m.AttachedPdfUrl || ''}:${m.ThumbnailUrl || ''}:${m.VoiceUrl || ''}:${m.Locked ? 1 : 0}`);
       const prevSubtabsSig = buildQuickListSig(portalState.subtabsData, s => `${s.ID || ''}:${s.Type || ''}:${s.SubtabName || ''}`);
       const prevUserHistSig = buildQuickListSig(portalState.allTestHistoryList, h => `${h.TestID || h.testId || ''}:${h.Date || h.date || ''}:${h.Accuracy || h.accuracy || ''}:${h.NetWPM || h.netWpm || h.score || ''}`);
       const prevGlobalHistSig = buildQuickListSig(portalState.globalData?.leaderboardHistory || portalState.globalData?.history, h => `${h.TestID || h.testId || ''}:${h.UserID || h.userId || ''}:${h.Accuracy || h.accuracy || ''}`);
@@ -2124,7 +2336,7 @@ export async function syncPortalDataInBackground(force = false) {
             }
 
             // Compute post-sync signatures so already-loaded tabs only re-render when new/updated data arrives
-            const nextMatsSig = buildQuickListSig(portalState.materialsData, m => `${m.ID || ''}:${m.Type || ''}:${m.Title || ''}:${m.Subtab || ''}:${m.AccessLevel || ''}:${m.ContentOrUrl || ''}`);
+            const nextMatsSig = buildQuickListSig(portalState.materialsData, m => `${m.ID || ''}:${m.Type || ''}:${m.Title || ''}:${m.Subtab || ''}:${m.AccessLevel || ''}:${m.ContentOrUrl || ''}:${m.AttachedPdfUrl || ''}:${m.ThumbnailUrl || ''}:${m.VoiceUrl || ''}:${m.Locked ? 1 : 0}`);
             const nextSubtabsSig = buildQuickListSig(portalState.subtabsData, s => `${s.ID || ''}:${s.Type || ''}:${s.SubtabName || ''}`);
             const nextUserHistSig = buildQuickListSig(portalState.allTestHistoryList, h => `${h.TestID || h.testId || ''}:${h.Date || h.date || ''}:${h.Accuracy || h.accuracy || ''}:${h.NetWPM || h.netWpm || h.score || ''}`);
             const nextGlobalHistSig = buildQuickListSig(portalState.globalData?.leaderboardHistory || portalState.globalData?.history, h => `${h.TestID || h.testId || ''}:${h.UserID || h.userId || ''}:${h.Accuracy || h.accuracy || ''}`);
@@ -2133,7 +2345,11 @@ export async function syncPortalDataInBackground(force = false) {
             const nextReceiptsSig = buildQuickListSig(portalState.globalData?.userFeeReceipts, r => `${r.ReceiptID || r.receiptId || ''}:${r.Amount || r.amount || ''}:${r.Status || r.status || ''}`);
             const nextBatchStr = String(portalState.currentUser?.batch || '') + '|' + String(portalState.currentUser?.membershipPlan || '') + '|' + String(portalState.currentUser?.feeStatus || '');
 
-            const materialsChanged = force || nextMatsSig !== prevMatsSig || nextSubtabsSig !== prevSubtabsSig;
+            // Clear global loading flag BEFORE re-rendering views so "Syncing…" badges immediately flip to ready actions
+            setBackgroundSyncIndicator(false);
+
+            const hasPendingSyncingCards = Boolean(typeof document !== 'undefined' && document.querySelector('[data-rp-syncing="1"]'));
+            const materialsChanged = force || hasPendingSyncingCards || nextMatsSig !== prevMatsSig || nextSubtabsSig !== prevSubtabsSig;
             const userHistoryChanged = force || nextUserHistSig !== prevUserHistSig;
             const globalHistoryChanged = force || nextGlobalHistSig !== prevGlobalHistSig;
             const liveChanged = force || nextLiveSig !== prevLiveSig;
@@ -2208,6 +2424,16 @@ export async function syncPortalDataInBackground(force = false) {
         } finally {
           setBackgroundSyncIndicator(false);
           _inFlightDashboardSyncPromise = null;
+          if (typeof document !== 'undefined' && document.querySelector('[data-rp-syncing="1"]')) {
+            if (portalState.activeTab === 'pdf') renderSubtabs('pdf');
+            else if (portalState.activeTab === 'audio') renderSubtabs('audio');
+            else if (portalState.activeTab === 'pitman' && typeof renderPitmanSubtabs === 'function') renderPitmanSubtabs();
+            else if (portalState.activeTab === 'words' && typeof renderWords === 'function') renderWords();
+            else if (portalState.activeTab === 'videocourse' && typeof renderVideoCourseView === 'function') renderVideoCourseView();
+            else if (portalState.activeTab === 'cbttest' && !window.isCbtExamActive && typeof renderCbtTestCatalog === 'function') renderCbtTestCatalog();
+            else if (portalState.activeTab === 'learningtyping' && typeof initLearningTypingTutor === 'function') initLearningTypingTutor();
+            else if (portalState.activeTab === 'dashboard' && typeof renderDashboardUI === 'function') renderDashboardUI();
+          }
         }
       })();
       return _inFlightDashboardSyncPromise;

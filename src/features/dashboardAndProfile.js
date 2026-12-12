@@ -9,7 +9,7 @@ import { portalHooks } from '../core/hooks.ts';
 import { onDomReady, scheduleFrameTasks } from '../core/domReady.ts';
 import { ALL_STUDENT_PORTAL_TABS, TAB_DISPLAY_META, applyStudentPortalTabPermissions, closeAllDeviceNavMenu, ensureHelpDeskFeedbackFormVisible, getMaintenanceConfig, getUserCustomPreferences, getWorkingTabsUnderMaintenance, isUserEmailAlreadyVerified, markUserEmailVerified, markUserMobileVerified, navigateTo, openAllDeviceNavMenu, renderAuthView, renderNotificationCenterUI, sortMaterialsLatestFirst, startUserEngagementSessionTracker, switchAuthTab, syncUnverifiedEmailPortalLockUI, syncVerifiedBadgesAcrossPortal, toggleNotificationCenterDrawer, updateActiveTabHeaderBadge } from './authAndNavigation.js';
 import { applyAdminTabPermissions, getBatchMonitorsList, getBatchMonitorsMap, getUserAssignedBatch, getUserAssignedBatchesList, getUserMonitorBatchesList, parseBatchListValue, populateAllBatchSelectDropdowns, renderAdminBatchDiscussionBoard, renderAdminFeedback, renderAdminLeaderboard, renderAdminLogs, renderAdminMaterialsTable, renderAdminSubtabsTable, renderAdminUsers, renderDashboardBatchMonitoringHub, userHasBatchAssigned } from './adminPanel.js';
-import { DEFAULT_LOGO_URL, SITE_NAME, _inFlightDashboardSyncPromise, apiCall, applyAppTheme, cleanupAllAuthAndSessionResources, clearAllPortalCacheOnLogout, closeAllOpenPortalModalsOnLogout, fetchPublicFooterStats, filterRecordsForCurrentUser, flushUserCloudStateSyncNow, isMaterialTypeMatch, logPortalAction, mergeMaterialsByType, normalizeMaterialRecord, renderGlobalWatermark, showToast, syncPortalDataInBackground, syncUserCloudStateToBackend } from './apiAndCore.js';
+import { DEFAULT_LOGO_URL, SITE_NAME, _inFlightDashboardSyncPromise, apiCall, applyAppTheme, cleanupAllAuthAndSessionResources, clearAllPortalCacheOnLogout, closeAllOpenPortalModalsOnLogout, fetchPublicFooterStats, filterRecordsForCurrentUser, flushUserCloudStateSyncNow, isMaterialPayloadHydrated, isMaterialTypeMatch, logPortalAction, mergeMaterialsByType, normalizeMaterialRecord, renderGlobalWatermark, showToast, syncPortalDataInBackground, syncUserCloudStateToBackend } from './apiAndCore.js';
 import { escapeHtml, formatLocalDate, getLocalDateString, rpSanitizeUrl } from '../utils/formatting.ts';
 import { initLearningTypingTutor, renderVideoCourseView, seedRichDemoDataIfNeeded } from './videoAndTutor.js';
 import { renderAdminEvaluationRulesTable, renderLiveTestsEverywhere } from './mediaAndDictation.js';
@@ -3108,11 +3108,20 @@ export function streamRenderCardsToContainer(container, items, buildCardElementF
         return;
       }
 
-      // Anti-flicker #1: Only skip re-render if real rendered cards (excluding loading/status banners) match exact list!
       const renderedCardNodesCount = Array.from(container.children).filter(
         (ch) => !ch.classList.contains('inline-data-load-status')
       ).length;
-      if (prevSig && prevSig === newSig && prevCount >= safeItems.length && renderedCardNodesCount >= safeItems.length) {
+      const currLoadingState = String(Boolean(window.isPortalDataLoading));
+      const prevLoadingState = container.dataset.renderedLoadingState || '';
+      const hasSyncingPlaceholder = Boolean(container.querySelector('[data-rp-syncing="1"]'));
+      if (
+        prevSig &&
+        prevSig === newSig &&
+        prevCount >= safeItems.length &&
+        renderedCardNodesCount >= safeItems.length &&
+        prevLoadingState === currLoadingState &&
+        !hasSyncingPlaceholder
+      ) {
         const allStatuses = Array.from(container.querySelectorAll('.inline-data-load-status'));
         const existingStatus = allStatuses[allStatuses.length - 1] || null;
         allStatuses.slice(0, -1).forEach((dup) => dup.remove());
@@ -3168,6 +3177,7 @@ export function streamRenderCardsToContainer(container, items, buildCardElementF
       container.dataset.renderedSig = newSig;
       container.dataset.renderedFirstKey = currFirstKey;
       container.dataset.renderedCount = String(cursor);
+      container.dataset.renderedLoadingState = currLoadingState;
 
       const updateBottomStatus = () => {
         if (!statusEl) return;
@@ -3487,13 +3497,16 @@ export function renderVideoReferences() {
         const escJsVal = (v) => escapeHtml(String(v ?? '').replace(/\\/g, '\\\\').replace(/'/g, "\\'").replace(/\r/g, '\\r').replace(/\n/g, '\\n'));
         const safeUrl = escJsVal(vid.ContentOrUrl || '');
         const safeTitle = escJsVal(vid.Title || '');
+        const safeAttachedPdf = escJsVal(vid.AttachedPdfUrl || vid.attachedPdfUrl || '');
+        const safeMatId = escJsVal(vid.ID || vid.id || '');
+        const isVidSyncing = Boolean(window.isPortalDataLoading) && !isMaterialPayloadHydrated(vid, 'video');
 
         card.innerHTML = `
           <div class="rp-thumb-frame">
             <img src="${escapeHtml(typeof window.rpSanitizeUrl === 'function' ? window.rpSanitizeUrl(thumbUrl, 'image') : thumbUrl)}" class="card-thumb" loading="lazy" decoding="async" referrerpolicy="no-referrer" onerror="window.rpHandleImageError && window.rpHandleImageError(this)">
           </div>
           <strong style="color:var(--secondary); font-size:12.5px; margin: 4px 0; line-height: 1.3; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;">${escapeHtml(vid.Title || '')}</strong>
-          <button class="btn btn-primary btn-sm" style="margin-top:auto; width: 100%; font-size: 11px; padding: 5px 8px;" onclick="openReferenceVideoModal('${safeUrl}', '${safeTitle}')"><i class="fa-solid fa-play"></i> Watch</button>
+          <button class="btn btn-primary btn-sm" ${isVidSyncing ? 'data-rp-syncing="1"' : ''} style="margin-top:auto; width: 100%; font-size: 11px; padding: 5px 8px;" onclick="openReferenceVideoModal('${safeUrl}', '${safeTitle}', '${safeAttachedPdf}', '${safeMatId}')">${isVidSyncing ? '<i class="fa-solid fa-spinner fa-spin"></i> Syncing…' : '<i class="fa-solid fa-play"></i> Watch'}</button>
         `;
         return card;
       }, 1);
@@ -3607,7 +3620,7 @@ export async function loadMaterials(type, silent = true) {
         const startEpoch = window._rpTabActionEpoch || 0;
         await Promise.race([
           _inFlightDashboardSyncPromise.catch(() => null),
-          new Promise((resolve) => setTimeout(resolve, 1800))
+          new Promise((resolve) => setTimeout(resolve, 3400))
         ]);
         if ((window._rpTabActionEpoch || 0) !== startEpoch) return;
         const syncedForType = (Array.isArray(portalState.materialsData) ? portalState.materialsData : [])

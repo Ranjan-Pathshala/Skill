@@ -8,8 +8,8 @@
   "display": "standalone",
   "display_override": ["standalone", "minimal-ui"],
   "orientation": "any",
-  "background_color": "#0f172a",
-  "theme_color": "#2563eb",
+  "background_color": "#0b1647",
+  "theme_color": "#1e40af",
   "categories": ["education", "productivity"],
   "launch_handler": {
     "client_mode": ["focus-existing", "auto"]

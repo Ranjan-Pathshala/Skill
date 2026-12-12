@@ -6,7 +6,7 @@
 
 import { portalState } from '../core/state.ts';
 import { portalHooks } from '../core/hooks.ts';
-import { apiCall, getEvaluationRulesForTab, loadSelectedEvaluationRulesIntoForm, logPortalAction, normalizeMaterialRecord, populateSavedRulesQuickDropdown, renderGlobalWatermark, showToast } from './apiAndCore.js';
+import { DEFAULT_LOGO_URL, acquireMaterialOpenLock, apiCall, getEvaluationRulesForTab, isMaterialPayloadHydrated, loadSelectedEvaluationRulesIntoForm, logPortalAction, normalizeMaterialRecord, populateSavedRulesQuickDropdown, releaseMaterialOpenLock, renderGlobalWatermark, resolveOrHydrateMaterialRecord, showToast } from './apiAndCore.js';
 import { isActionBlockedByUnverifiedEmail, navigateTo, sortMaterialsLatestFirst } from './authAndNavigation.js';
 import { buildCompleteRuleDetailsGridHtml, getAllAvailableCbtTests, startCbtMockTest } from './cbtArena.js';
 import { PAD_ANNOTATIONS_KEY, getEffectiveAdminRawPermissionsString, getInstituteBatchesList, getUserAssignedBatch, getUserMonitorBatchesList, populateAllBatchSelectDropdowns, probeYouTubeVideoDuration, safeNotify } from './adminPanel.js';
@@ -3777,78 +3777,98 @@ document.addEventListener('click', function(event) {
       }
     });
 
-export function openReferenceVideoModal(rawUrl, title, attachedPdfUrl = '') {
-      const cleanRawUrl = String(rawUrl ?? '').trim();
+export async function openReferenceVideoModal(rawUrl, title, attachedPdfUrl = '', materialId = '') {
       const cleanTitle = String(title ?? '').trim();
-      if (!cleanRawUrl || cleanRawUrl === '-') {
-        showToast('Invalid or missing video link.');
-        return;
-      }
-
-      // Close #reader-modal if switching from Audio-Only mode so two fullscreen overlays never collide on mobile
-      const readerModal = document.getElementById('reader-modal');
-      if (readerModal && readerModal.style.display && readerModal.style.display !== 'none') {
-        if (typeof window.closeModal === 'function') {
-          try { window.closeModal(); } catch (_e) {}
-        } else {
-          readerModal.style.display = 'none';
-        }
-      }
-
-      const modal = document.getElementById('reference-video-modal');
-      const viewport = document.getElementById('ref-video-modal-viewport');
-      const titleElem = document.getElementById('ref-video-modal-title');
-      const openPdfBtn = document.getElementById('ref-video-open-pdf-btn');
-
-      // Resolve optional Attached Lecture PDF from argument or matched video material record
-      const matchedMatForPdf = (portalState.materialsData || []).find(
-        (m) => String(m?.ContentOrUrl || '').trim() === cleanRawUrl || (cleanTitle && String(m?.Title || '').trim() === cleanTitle)
-      ) || null;
-      let matchedPdfMeta = {};
+      const cleanMatId = String(materialId ?? '').trim();
+      const lockKey = `video:${cleanMatId || cleanTitle.slice(0, 48) || 'stream'}`;
+      if (!acquireMaterialOpenLock(lockKey, 10000)) return;
+      const startTabEpoch = window._rpTabActionEpoch || 0;
+      let cleanRawUrl = String(rawUrl ?? '').trim();
+      let hydratedMat = null;
       try {
-        if (matchedMatForPdf?.ExtraMetaJson && matchedMatForPdf.ExtraMetaJson !== '-') {
-          matchedPdfMeta = typeof matchedMatForPdf.ExtraMetaJson === 'object'
-            ? matchedMatForPdf.ExtraMetaJson
-            : JSON.parse(String(matchedMatForPdf.ExtraMetaJson));
-        }
-      } catch (_e) {}
-      const rawPdfDlVal = matchedMatForPdf?.PdfDownloadable ?? matchedMatForPdf?.pdfDownloadable ?? matchedPdfMeta?.PdfDownloadable ?? matchedPdfMeta?.pdfDownloadable ?? '';
-      const hasExplicitPdfDl = String(rawPdfDlVal ?? '').trim() !== '' && String(rawPdfDlVal ?? '').trim() !== '-';
-      const resolvedAttachedPdf = String(
-        (attachedPdfUrl && attachedPdfUrl !== '-' ? attachedPdfUrl : '') ||
-        (matchedMatForPdf && matchedMatForPdf.AttachedPdfUrl && matchedMatForPdf.AttachedPdfUrl !== '-' ? matchedMatForPdf.AttachedPdfUrl : '') ||
-        (matchedMatForPdf && matchedMatForPdf.attachedPdfUrl && matchedMatForPdf.attachedPdfUrl !== '-' ? matchedMatForPdf.attachedPdfUrl : '') ||
-        ''
-      ).trim();
-      window._activeRefVideoAttachedPdf = resolvedAttachedPdf
-        ? {
-            url: resolvedAttachedPdf,
-            title: `${cleanTitle || 'Video Lecture'} — Lecture PDF`,
-            accessLevel: String(matchedMatForPdf?.AccessLevel || 'user').toLowerCase(),
-            targetBatch: String(matchedMatForPdf?.TargetBatch || ''),
-            id: String(matchedMatForPdf?.ID || ''),
-            pdfDownloadable: hasExplicitPdfDl ? String(rawPdfDlVal).trim() : undefined
+        const needsHydration = (!cleanRawUrl || cleanRawUrl === '-' || cleanRawUrl.startsWith('STREAM_REF:')) && (cleanMatId || cleanTitle);
+        if (needsHydration) {
+          if (typeof window.showInstantPortalActionLoader === 'function') {
+            window.showInstantPortalActionLoader('Loading Video Lecture…', cleanTitle || 'Syncing video link', 12000);
           }
-        : null;
-      if (openPdfBtn) {
-        openPdfBtn.style.display = resolvedAttachedPdf ? 'inline-flex' : 'none';
-      }
+          hydratedMat = await resolveOrHydrateMaterialRecord(cleanMatId || { Title: cleanTitle, Type: 'video' }, { type: 'video', materialId: cleanMatId });
+          if ((window._rpTabActionEpoch || 0) !== startTabEpoch) return;
+          if (hydratedMat) {
+            const hUrl = String(hydratedMat.ContentOrUrl || hydratedMat.Url || hydratedMat.FileURL || '').trim();
+            if (hUrl && hUrl !== '-' && !hUrl.startsWith('STREAM_REF:')) {
+              cleanRawUrl = hUrl;
+            }
+          }
+        }
+        if (!cleanRawUrl || cleanRawUrl === '-' || cleanRawUrl.startsWith('STREAM_REF:')) {
+          showToast(window.isPortalDataLoading ? 'This video is still syncing. Please try again in a moment.' : 'Invalid or missing video link.');
+          return;
+        }
 
-      const clipCfg = typeof window.resolveMaterialMediaClipConfig === 'function'
-        ? window.resolveMaterialMediaClipConfig(cleanRawUrl, cleanTitle)
-        : { startSec: null, endSec: null, startLabel: '', endLabel: '' };
-      const clipLabelText = (clipCfg.startLabel || clipCfg.endLabel)
-        ? ` [Clip: ${clipCfg.startLabel || '00:00'} – ${clipCfg.endLabel || 'End'}]`
-        : '';
+        // Close #reader-modal if switching from Audio-Only mode so two fullscreen overlays never collide on mobile
+        const readerModal = document.getElementById('reader-modal');
+        if (readerModal && readerModal.style.display && readerModal.style.display !== 'none') {
+          if (typeof window.closeModal === 'function') {
+            try { window.closeModal(); } catch (_e) {}
+          } else {
+            readerModal.style.display = 'none';
+          }
+        }
 
-      if (titleElem) titleElem.innerText = (cleanTitle || 'Reference Video') + clipLabelText;
-      if (!modal || !viewport) return;
-      if (typeof window.showInstantPortalActionLoader === 'function') {
-        window.showInstantPortalActionLoader('Loading Video Player…', cleanTitle || 'Reference Video', 900);
-      }
+        const modal = document.getElementById('reference-video-modal');
+        const viewport = document.getElementById('ref-video-modal-viewport');
+        const titleElem = document.getElementById('ref-video-modal-title');
+        const openPdfBtn = document.getElementById('ref-video-open-pdf-btn');
 
-      const normalizedVidInfo = normalizeUniversalSourceUrl(cleanRawUrl, 'video');
-      let url = normalizedVidInfo.normalizedUrl || cleanRawUrl;
+        // Resolve optional Attached Lecture PDF from argument or matched video material record
+        const matchedMatForPdf = hydratedMat || (portalState.materialsData || []).find(
+          (m) => (cleanMatId && String(m?.ID || m?.id || '').trim() === cleanMatId) || String(m?.ContentOrUrl || '').trim() === cleanRawUrl || (cleanTitle && String(m?.Title || '').trim() === cleanTitle)
+        ) || null;
+        let matchedPdfMeta = {};
+        try {
+          if (matchedMatForPdf?.ExtraMetaJson && matchedMatForPdf.ExtraMetaJson !== '-') {
+            matchedPdfMeta = typeof matchedMatForPdf.ExtraMetaJson === 'object'
+              ? matchedMatForPdf.ExtraMetaJson
+              : JSON.parse(String(matchedMatForPdf.ExtraMetaJson));
+          }
+        } catch (_e) {}
+        const rawPdfDlVal = matchedMatForPdf?.PdfDownloadable ?? matchedMatForPdf?.pdfDownloadable ?? matchedPdfMeta?.PdfDownloadable ?? matchedPdfMeta?.pdfDownloadable ?? '';
+        const hasExplicitPdfDl = String(rawPdfDlVal ?? '').trim() !== '' && String(rawPdfDlVal ?? '').trim() !== '-';
+        const resolvedAttachedPdf = String(
+          (attachedPdfUrl && attachedPdfUrl !== '-' ? attachedPdfUrl : '') ||
+          (matchedMatForPdf && matchedMatForPdf.AttachedPdfUrl && matchedMatForPdf.AttachedPdfUrl !== '-' ? matchedMatForPdf.AttachedPdfUrl : '') ||
+          (matchedMatForPdf && matchedMatForPdf.attachedPdfUrl && matchedMatForPdf.attachedPdfUrl !== '-' ? matchedMatForPdf.attachedPdfUrl : '') ||
+          ''
+        ).trim();
+        window._activeRefVideoAttachedPdf = resolvedAttachedPdf
+          ? {
+              url: resolvedAttachedPdf,
+              title: `${cleanTitle || 'Video Lecture'} — Lecture PDF`,
+              accessLevel: String(matchedMatForPdf?.AccessLevel || 'user').toLowerCase(),
+              targetBatch: String(matchedMatForPdf?.TargetBatch || ''),
+              id: String(matchedMatForPdf?.ID || ''),
+              pdfDownloadable: hasExplicitPdfDl ? String(rawPdfDlVal).trim() : undefined
+            }
+          : null;
+        if (openPdfBtn) {
+          openPdfBtn.style.display = resolvedAttachedPdf ? 'inline-flex' : 'none';
+        }
+
+        const clipCfg = typeof window.resolveMaterialMediaClipConfig === 'function'
+          ? window.resolveMaterialMediaClipConfig(cleanRawUrl, cleanTitle)
+          : { startSec: null, endSec: null, startLabel: '', endLabel: '' };
+        const clipLabelText = (clipCfg.startLabel || clipCfg.endLabel)
+          ? ` [Clip: ${clipCfg.startLabel || '00:00'} – ${clipCfg.endLabel || 'End'}]`
+          : '';
+
+        if (titleElem) titleElem.innerText = (cleanTitle || 'Reference Video') + clipLabelText;
+        if (!modal || !viewport) return;
+        if (typeof window.showInstantPortalActionLoader === 'function') {
+          window.showInstantPortalActionLoader('Loading Video Player…', cleanTitle || 'Reference Video', 900);
+        }
+
+        const normalizedVidInfo = normalizeUniversalSourceUrl(cleanRawUrl, 'video');
+        let url = normalizedVidInfo.normalizedUrl || cleanRawUrl;
       let mediaHtml = '';
       const ytClipQuery = typeof window.buildYouTubeClipQueryParams === 'function'
         ? window.buildYouTubeClipQueryParams(clipCfg.startSec, clipCfg.endSec)
@@ -3966,6 +3986,12 @@ export function openReferenceVideoModal(rawUrl, title, attachedPdfUrl = '') {
 
       if (portalState.currentUser) {
         apiCall('logActivity', { userId: portalState.currentUser.userId, userName: portalState.currentUser.name, activityType: 'WATCH_VIDEO', details: title });
+      }
+      } finally {
+        releaseMaterialOpenLock(lockKey);
+        if (typeof window.hideInstantPortalActionLoader === 'function') {
+          window.hideInstantPortalActionLoader();
+        }
       }
     }
 
@@ -4665,13 +4691,39 @@ if (typeof window !== 'undefined') {
   window.navigateEmbeddedImageModal = navigateEmbeddedImageModal;
 }
 
-export function openEmbeddedImageModal(imgUrl, title, accessLevel = 'public', targetBatch = '', opts = null) {
+export async function openEmbeddedImageModal(imgUrl, title, accessLevel = 'public', targetBatch = '', opts = null) {
       const modal = document.getElementById('embedded-image-modal');
       const imgElem = document.getElementById('embedded-modal-img');
       if (!modal || !imgElem) return;
       const normalizedOpts = (opts && typeof opts === 'object') ? opts : {};
-      const rawImgUrl = String(imgUrl || '').trim();
+      const startTabEpoch = window._rpTabActionEpoch || 0;
+      let rawImgUrl = String(imgUrl || '').trim();
       const safeTitle = String(title || 'Outline Viewer').trim();
+      const optMatId = String(normalizedOpts.materialId || normalizedOpts.item?.ID || normalizedOpts.item?.id || '').trim();
+      let hydratedItem = normalizedOpts.item || null;
+      const looksUnreadyImg = !rawImgUrl || rawImgUrl === '-' || rawImgUrl.startsWith('STREAM_REF:') || rawImgUrl === DEFAULT_LOGO_URL || rawImgUrl === './logo.png';
+      if (looksUnreadyImg && optMatId) {
+        if (typeof window.showInstantPortalActionLoader === 'function') {
+          window.showInstantPortalActionLoader('Loading Outline Viewer…', safeTitle, 10000);
+        }
+        const rec = await resolveOrHydrateMaterialRecord(hydratedItem || optMatId, { type: 'word', materialId: optMatId });
+        if ((window._rpTabActionEpoch || 0) !== startTabEpoch) {
+          if (typeof window.hideInstantPortalActionLoader === 'function') window.hideInstantPortalActionLoader();
+          return;
+        }
+        if (rec) {
+          hydratedItem = rec;
+          const recUrl = String(rec.ContentOrUrl || rec.ThumbnailUrl || rec.LogoUrl || '').trim();
+          if (recUrl && recUrl !== '-' && !recUrl.startsWith('STREAM_REF:')) {
+            rawImgUrl = recUrl;
+          }
+        }
+      }
+      if (!rawImgUrl || rawImgUrl === '-' || rawImgUrl.startsWith('STREAM_REF:')) {
+        if (typeof window.hideInstantPortalActionLoader === 'function') window.hideInstantPortalActionLoader();
+        showToast(window.isPortalDataLoading ? 'Outline image is still syncing — please tap Inspect again in a moment.' : 'Outline image not available.');
+        return;
+      }
 
       let matchedCandidate = null;
       if (normalizedOpts.playlistSource === 'words' || Array.isArray(window.__rpWordsViewerCandidates)) {
@@ -4683,7 +4735,7 @@ export function openEmbeddedImageModal(imgUrl, title, accessLevel = 'public', ta
         }
       }
 
-      const permItemContext = normalizedOpts.item || (matchedCandidate ? matchedCandidate.item : null) || (
+      const permItemContext = hydratedItem || (matchedCandidate ? matchedCandidate.item : null) || (
         (normalizedOpts.playlistSource === 'words' || matchedCandidate)
           ? { Type: 'word', TargetBatch: targetBatch || '' }
           : (targetBatch || '')
@@ -4694,6 +4746,7 @@ export function openEmbeddedImageModal(imgUrl, title, accessLevel = 'public', ta
         if (typeof checkMaterialAccessPermissions === 'function') {
           const perms = checkMaterialAccessPermissions(accessLevel || 'public', permItemContext);
           if (!perms.canView) {
+            if (typeof window.hideInstantPortalActionLoader === 'function') window.hideInstantPortalActionLoader();
             showToast(`🔒 Access Denied: Restricted to ${perms.requiredRoleLabel || 'Authorized Batch'}`);
             return;
           }
@@ -4711,7 +4764,7 @@ export function openEmbeddedImageModal(imgUrl, title, accessLevel = 'public', ta
 
       const resolvedEmbedMatId = String(
         (permItemContext && typeof permItemContext === 'object' && (permItemContext.ID || permItemContext.id)) ||
-        normalizedOpts.materialId ||
+        optMatId ||
         ''
       ).trim();
 
@@ -5056,10 +5109,7 @@ export async function openPdfModal(pdfUrl, title, accessLevel = 'public', target
 
       if (titleEl) titleEl.innerText = docTitle;
       if (typeof window.showInstantPortalActionLoader === 'function') {
-        window.showInstantPortalActionLoader('Opening PDF Document…', docTitle, 1800);
-        setTimeout(() => {
-          if (typeof window.hideInstantPortalActionLoader === 'function') window.hideInstantPortalActionLoader();
-        }, 420);
+        window.showInstantPortalActionLoader('Loading Document…', docTitle, 12000);
       }
       pdfZoomLevel = 1.0;
       customPdfDoc = null;
@@ -5071,36 +5121,67 @@ export async function openPdfModal(pdfUrl, title, accessLevel = 'public', target
         : (typeof opts === 'string' && opts.trim() ? { materialId: opts.trim() } : null);
       const optMatId = normalizedOpts?.materialId ? String(normalizedOpts.materialId).trim() : '';
       const initialNormalizedUrl = _normalizeExternalDocUrlForReader(pdfUrl);
-      const allKnownMatsForPdf = [
-        ...(Array.isArray(portalState.materialsData) ? portalState.materialsData : []),
-        ...(Array.isArray(portalState.adminData?.materials) ? portalState.adminData.materials : [])
-      ];
-      const optMatObj = (optMatId
-        ? (allKnownMatsForPdf.find((m) => m && String(m.ID || m.id || '').trim() === optMatId) || null)
-        : null) ||
-        (allKnownMatsForPdf.find((m) => {
-          if (!m) return false;
-          const cUrl = _normalizeExternalDocUrlForReader(m.ContentOrUrl || '');
-          const aUrl = _normalizeExternalDocUrlForReader(m.AttachedPdfUrl || m.attachedPdfUrl || '');
-          if (initialNormalizedUrl && ((cUrl && cUrl === initialNormalizedUrl) || (aUrl && aUrl === initialNormalizedUrl))) return true;
-          if (title && String(m.Title || m.Name || '').trim() === String(title).trim() && String(m.Type || '').toLowerCase() === String(normalizedOpts?.type || 'pdf').toLowerCase()) return true;
-          return false;
-        }) || null);
+      const findOptMat = () => {
+        const allKnownMatsForPdf = [
+          ...(Array.isArray(portalState.materialsData) ? portalState.materialsData : []),
+          ...(Array.isArray(portalState.adminData?.materials) ? portalState.adminData.materials : [])
+        ];
+        return (optMatId
+          ? (allKnownMatsForPdf.find((m) => m && String(m.ID || m.id || '').trim() === optMatId) || null)
+          : null) ||
+          (allKnownMatsForPdf.find((m) => {
+            if (!m) return false;
+            const cUrl = _normalizeExternalDocUrlForReader(m.ContentOrUrl || '');
+            const aUrl = _normalizeExternalDocUrlForReader(m.AttachedPdfUrl || m.attachedPdfUrl || '');
+            if (initialNormalizedUrl && ((cUrl && cUrl === initialNormalizedUrl) || (aUrl && aUrl === initialNormalizedUrl))) return true;
+            if (title && String(m.Title || m.Name || '').trim() === String(title).trim() && String(m.Type || '').toLowerCase() === String(normalizedOpts?.type || 'pdf').toLowerCase()) return true;
+            return false;
+          }) || null);
+      };
+      let optMatObj = findOptMat();
       let resolvedInputUrl = pdfUrl;
-      if ((!resolvedInputUrl || resolvedInputUrl === '-' || String(resolvedInputUrl).trim() === '') && optMatObj) {
+      const isRawRefMissing = (u) => {
+        const s = String(u || '').trim();
+        return !s || s === '-' || s.startsWith('STREAM_REF:');
+      };
+      if (isRawRefMissing(resolvedInputUrl) && optMatObj) {
         resolvedInputUrl = (optMatObj.ContentOrUrl && optMatObj.ContentOrUrl !== '-')
           ? optMatObj.ContentOrUrl
           : ((optMatObj.AttachedPdfUrl && optMatObj.AttachedPdfUrl !== '-')
             ? optMatObj.AttachedPdfUrl
             : (optMatObj.Url || optMatObj.PDFUrl || optMatObj.FileURL || ''));
-      } else if (optMatObj && !/^https?:\/\//i.test(initialNormalizedUrl) && !/^data:/i.test(initialNormalizedUrl)) {
+      }
+      if (isRawRefMissing(resolvedInputUrl) && optMatId) {
+        const hydratedDoc = await resolveOrHydrateMaterialRecord(optMatObj || optMatId, {
+          type: normalizedOpts?.type || 'pdf',
+          materialId: optMatId
+        });
+        if (_rpPdfOpenSessionId !== mySessionId || (window._rpTabActionEpoch || 0) !== startTabEpoch) {
+          if (typeof window.hideInstantPortalActionLoader === 'function') window.hideInstantPortalActionLoader();
+          return;
+        }
+        if (hydratedDoc) {
+          optMatObj = hydratedDoc;
+          resolvedInputUrl = (hydratedDoc.ContentOrUrl && hydratedDoc.ContentOrUrl !== '-')
+            ? hydratedDoc.ContentOrUrl
+            : ((hydratedDoc.AttachedPdfUrl && hydratedDoc.AttachedPdfUrl !== '-')
+              ? hydratedDoc.AttachedPdfUrl
+              : (hydratedDoc.Url || hydratedDoc.PDFUrl || hydratedDoc.FileURL || ''));
+        }
+      }
+      if (optMatObj && !/^https?:\/\//i.test(initialNormalizedUrl) && !/^data:/i.test(initialNormalizedUrl)) {
         const altPdf = String(optMatObj.AttachedPdfUrl || optMatObj.attachedPdfUrl || optMatObj.PDFUrl || optMatObj.FileURL || '').trim();
-        if (altPdf && altPdf !== '-' && /^https?:\/\//i.test(_normalizeExternalDocUrlForReader(altPdf))) {
+        if (altPdf && altPdf !== '-' && !altPdf.startsWith('STREAM_REF:') && /^https?:\/\//i.test(_normalizeExternalDocUrlForReader(altPdf))) {
           resolvedInputUrl = altPdf;
         }
       }
       const normalizedDocInfo = normalizeUniversalSourceUrl(_normalizeExternalDocUrlForReader(resolvedInputUrl), 'pdf');
       const rawUrl = normalizedDocInfo.normalizedUrl || _normalizeExternalDocUrlForReader(resolvedInputUrl);
+      if (!rawUrl || rawUrl === '-' || rawUrl.startsWith('STREAM_REF:')) {
+        if (typeof window.hideInstantPortalActionLoader === 'function') window.hideInstantPortalActionLoader();
+        showToast(window.isPortalDataLoading ? 'This document is still syncing — please try opening it again in a moment.' : 'Document link or content is not available yet.');
+        return;
+      }
       const isHttpUrl = /^https?:\/\//i.test(rawUrl) || rawUrl.startsWith('/api/media-proxy');
       const isGoogleDrive = isGoogleDriveOrDocsUrl(rawUrl);
       const isImageUrl = /^data:image\//i.test(rawUrl) ||
@@ -5147,6 +5228,7 @@ export async function openPdfModal(pdfUrl, title, accessLevel = 'public', target
       } catch (_e) {}
 
       if (!canViewDoc) {
+        if (typeof window.hideInstantPortalActionLoader === 'function') window.hideInstantPortalActionLoader();
         showToast('Access Denied: You do not have permission to view this document.');
         return;
       }
@@ -5269,6 +5351,9 @@ export async function openPdfModal(pdfUrl, title, accessLevel = 'public', target
         modal.style.setProperty('background-color', '#ffffff', 'important');
         modal.style.setProperty('color-scheme', 'light', 'important');
       }
+      if (typeof window.hideInstantPortalActionLoader === 'function') {
+        window.hideInstantPortalActionLoader();
+      }
       enterImmersiveFullscreenLock('pdf-modal');
       renderGlobalWatermark();
 
@@ -5383,6 +5468,7 @@ export async function openPdfModal(pdfUrl, title, accessLevel = 'public', target
 
       try {
         await ensurePdfJs();
+        if (_rpPdfOpenSessionId !== mySessionId || (window._rpTabActionEpoch || 0) !== startTabEpoch) return;
         if (typeof pdfjsLib !== 'undefined') {
           if (pdfjsLib.GlobalWorkerOptions && !pdfjsLib.GlobalWorkerOptions.workerSrc) {
             pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
@@ -5513,11 +5599,15 @@ export async function openPdfModal(pdfUrl, title, accessLevel = 'public', target
                   ? { 'X-RP-Range-Probe': '1' }
                   : (useRange ? { Range: 'bytes=0-65535', 'X-RP-Range-Probe': '1' } : {});
                 try {
-                  return await fetch(targetUrl, {
+                  const resp = await fetch(targetUrl, {
                     credentials: 'same-origin',
                     headers: hdrs,
                     signal: probeCtrl.signal
                   });
+                  if (resp && (resp.status === 404 || resp.status === 405)) {
+                    window.__RP_MEDIA_PROXY_AVAILABLE__ = false;
+                  }
+                  return resp;
                 } finally {
                   clearTimeout(probeTimer);
                   if (_rpActivePdfProbeController === probeCtrl) _rpActivePdfProbeController = null;
@@ -5790,11 +5880,11 @@ export async function openPdfModal(pdfUrl, title, accessLevel = 'public', target
                   stopPdfProgressTrickle();
                   if (_rpPdfOpenSessionId !== mySessionId) return;
 
-                  // Retry using prepare mode if upstream rejected Range (common on .gov.in / .nic.in servers)
-                  if (!pResp.ok && pResp.status !== 202 && pResp.status !== 206 && pResp.status !== 404) {
+                  // Retry using prepare mode if upstream rejected Range (common on .gov.in / .nic.in servers), but never when proxy route is unavailable (404/405)
+                  if (!pResp.ok && pResp.status !== 202 && pResp.status !== 206 && pResp.status !== 404 && pResp.status !== 405 && window.__RP_MEDIA_PROXY_AVAILABLE__ !== false) {
                     try {
                       const prepResp = await runProxyFetchOnce(false, true);
-                      if (_rpPdfOpenSessionId !== mySessionId) return;
+                      if (_rpPdfOpenSessionId !== mySessionId || (window._rpTabActionEpoch || 0) !== startTabEpoch) return;
                       if (prepResp.ok || prepResp.status === 206 || prepResp.status === 202) pResp = prepResp;
                     } catch (_plainErr) {}
                   }
@@ -5824,7 +5914,7 @@ export async function openPdfModal(pdfUrl, title, accessLevel = 'public', target
                     }
                   };
                   try {
-                    const rangeResp = await runTimedDirectCorsFetch({ mode: 'cors', headers: { Range: 'bytes=0-65535' } }, 8500);
+                    const rangeResp = await runTimedDirectCorsFetch({ mode: 'cors', headers: { Range: 'bytes=0-65535' } }, 5000);
                     if (_rpPdfOpenSessionId !== mySessionId || (window._rpTabActionEpoch || 0) !== startTabEpoch) return;
                     if (rangeResp.status === 206) {
                       const cr = String(rangeResp.headers.get('content-range') || '');
@@ -5868,7 +5958,7 @@ export async function openPdfModal(pdfUrl, title, accessLevel = 'public', target
                   }
 
                   if (!directRangeHandled && !corsBlockedOnRange && _rpPdfOpenSessionId === mySessionId && (window._rpTabActionEpoch || 0) === startTabEpoch) {
-                    const directResp = await runTimedDirectCorsFetch({ mode: 'cors' }, 14000);
+                    const directResp = await runTimedDirectCorsFetch({ mode: 'cors' }, 9000);
                     if (_rpPdfOpenSessionId !== mySessionId || (window._rpTabActionEpoch || 0) !== startTabEpoch) return;
                     if (directResp.ok) {
                       const cLen = Number(directResp.headers.get('content-length') || 0);
@@ -6491,6 +6581,9 @@ export function cancelStenoTest(forceSkipPrompt = false) {
         window.activeScheduledLiveTestObj = null;
         updateTestSubmitMinTimeLockUI(999999);
         showToast('Exited test & stopped all audio playback.');
+        if (typeof window.applyPendingSwUpdateIfReady === 'function' && window.applyPendingSwUpdateIfReady()) {
+          return;
+        }
         const returnTab = window.lastOriginTabBeforeTest || window.currentActiveViewName || portalState.activeTab || 'dashboard';
         navigateTo(returnTab, false, true);
       } catch (err) {
@@ -10560,15 +10653,27 @@ export async function submitLearningStudioPracticeResult() {
       } catch (e) {}
     }
 
-export function startAudioDictationTestById(id, overrideItemObj = null, isLiveLaunch = false) {
+export async function startAudioDictationTestById(id, overrideItemObj = null, isLiveLaunch = false) {
       if (typeof isActionBlockedByUnverifiedEmail === 'function' && isActionBlockedByUnverifiedEmail('starting an Audio Dictation Test')) return;
       if (!isLiveLaunch) {
         window.activeScheduledLiveTestObj = null;
         window.activeScheduledLiveTestEndTime = null;
       }
-      const item = overrideItemObj || portalState.materialsData.find(m => String(m.ID || m.id) === String(id));
-      if (!item) {
-        showToast('Audio dictation exercise not found.');
+      const cleanId = String(id || overrideItemObj?.ID || overrideItemObj?.id || '').trim();
+      const lockKey = `audio:${cleanId || 'generic'}`;
+      if (!acquireMaterialOpenLock(lockKey, 12000)) return;
+      const startTabEpoch = window._rpTabActionEpoch || 0;
+      try {
+      let item = overrideItemObj || portalState.materialsData.find(m => String(m.ID || m.id) === cleanId) || null;
+      if (!item || !isMaterialPayloadHydrated(item, 'audio')) {
+        if (typeof window.showInstantPortalActionLoader === 'function') {
+          window.showInstantPortalActionLoader('Loading Audio Dictation…', item?.Title || 'Syncing audio & passage', 12000);
+        }
+        item = await resolveOrHydrateMaterialRecord(item || cleanId, { type: 'audio', materialId: cleanId }) || item;
+        if ((window._rpTabActionEpoch || 0) !== startTabEpoch) return;
+      }
+      if (!item || !isMaterialPayloadHydrated(item, 'audio')) {
+        showToast(window.isPortalDataLoading ? 'This dictation material is still syncing. Please try again in a moment.' : 'Audio dictation exercise not found.');
         return;
       }
 
@@ -11334,6 +11439,12 @@ export function startAudioDictationTestById(id, overrideItemObj = null, isLiveLa
       }
     
   try { portalHooks.emit('afterAudioDictationStart', ...arguments); } catch (_hk) {}
+      } finally {
+        releaseMaterialOpenLock(lockKey);
+        if (typeof window.hideInstantPortalActionLoader === 'function') {
+          window.hideInstantPortalActionLoader();
+        }
+      }
 }
 
 window.switchDictationMergedTrack = function(nextIdx, autoPlayNow = true, seekOffsetWithinTrackSec = 0, switchOpts = {}) {
@@ -14050,12 +14161,31 @@ window.toggleUniversalAudioJumpToolbar = function() {
     }
   };
 
-window.openUniversalMediaViewer = function(rawUrl, title, isVideoCourseAudioMode = false) {
+window.openUniversalMediaViewer = async function(rawUrl, title, isVideoCourseAudioMode = false, materialId = '') {
     if (typeof isActionBlockedByUnverifiedEmail === 'function' && isActionBlockedByUnverifiedEmail('opening this media file')) return;
-    if (!rawUrl || rawUrl === '-') {
-      showToast('No media link available for this item.');
+    const cleanMatId = String(materialId || '').trim();
+    const startTabEpoch = window._rpTabActionEpoch || 0;
+    let effectiveRawUrl = String(rawUrl || '').trim();
+    if ((!effectiveRawUrl || effectiveRawUrl === '-' || effectiveRawUrl.startsWith('STREAM_REF:')) && cleanMatId) {
+      if (typeof window.showInstantPortalActionLoader === 'function') {
+        window.showInstantPortalActionLoader('Loading Media…', title || 'Syncing audio stream', 12000);
+      }
+      try {
+        const rec = await resolveOrHydrateMaterialRecord(cleanMatId, { type: 'videocourse', materialId: cleanMatId });
+        if ((window._rpTabActionEpoch || 0) !== startTabEpoch) return;
+        const rUrl = rec ? String(rec.ContentOrUrl || rec.VoiceUrl || rec.AudioUrl || '').trim() : '';
+        if (rUrl && rUrl !== '-' && !rUrl.startsWith('STREAM_REF:')) {
+          effectiveRawUrl = rUrl;
+        }
+      } finally {
+        if (typeof window.hideInstantPortalActionLoader === 'function') window.hideInstantPortalActionLoader();
+      }
+    }
+    if (!effectiveRawUrl || effectiveRawUrl === '-' || effectiveRawUrl.startsWith('STREAM_REF:')) {
+      showToast(window.isPortalDataLoading ? 'This media item is still syncing — please try again in a moment.' : 'No media link available for this item.');
       return;
     }
+    rawUrl = effectiveRawUrl;
 
     const modal = document.getElementById('reader-modal');
     const viewport = document.getElementById('modal-viewport');

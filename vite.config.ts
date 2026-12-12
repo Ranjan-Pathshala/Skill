@@ -21,6 +21,16 @@ export default defineConfig(() => {
           if (fs.existsSync(distDir) && fs.existsSync(srcAssets)) {
             fs.cpSync(srcAssets, distAssets, { recursive: true, force: true });
           }
+          const distSwPath = path.resolve(distDir, 'sw.js');
+          if (fs.existsSync(distSwPath)) {
+            const buildStamp = Date.now().toString(36);
+            const rawSw = fs.readFileSync(distSwPath, 'utf8');
+            const stampedSw = rawSw.replace(
+              /const CACHE_VERSION\s*=\s*'rp-skill-v7-2026';/,
+              `const CACHE_VERSION = 'rp-skill-v7-${buildStamp}';`
+            );
+            fs.writeFileSync(distSwPath, stampedSw, 'utf8');
+          }
         },
       },
     ],

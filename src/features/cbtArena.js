@@ -6,7 +6,7 @@
 
 import { portalState } from '../core/state.ts';
 import { portalHooks } from '../core/hooks.ts';
-import { DEFAULT_LOGO_URL, apiCall, getEvaluationRulesForTab, isMaterialTypeMatch, logPortalAction, showToast, syncUserCloudStateToBackend } from './apiAndCore.js';
+import { DEFAULT_LOGO_URL, apiCall, getEvaluationRulesForTab, isMaterialPayloadHydrated, isMaterialTypeMatch, logPortalAction, resolveOrHydrateMaterialRecord, showToast, syncUserCloudStateToBackend } from './apiAndCore.js';
 import { closeAllDeviceNavMenu, isActionBlockedByUnverifiedEmail, navigateTo, sortMaterialsLatestFirst } from './authAndNavigation.js';
 import { createInlineDataLoadStatusEl, getThumbnailUrl, isCbtSectionAutoLockActive, streamRenderCardsToContainer } from './dashboardAndProfile.js';
 import { checkMaterialAccessPermissions, getUniversalUrl, renderTestHistoryTable } from './typingAndEvaluation.js';
@@ -563,9 +563,12 @@ export function renderCbtTestCatalog() {
             ${windowBanner}
           </div>
           ${cbtPerms.canView
-            ? `<button class="btn btn-primary btn-sm" style="width: 100%; font-size: 11px; padding: 5px 8px; margin-top: 4px;" onclick="startCbtMockTest('${escapeHtml(String(t.id || ''))}')">
-                <i class="fa-solid fa-desktop"></i> Start CBT Exam
-              </button>`
+            ? (() => {
+                const isCbtHydrating = Boolean(window.isPortalDataLoading) && !Boolean(t.Locked) && (!Array.isArray(t.questions) || t.questions.length === 0) && !t.remoteQuestionsUrl;
+                return `<button class="btn btn-primary btn-sm" ${isCbtHydrating ? 'data-rp-syncing="1"' : ''} style="width: 100%; font-size: 11px; padding: 5px 8px; margin-top: 4px;" onclick="startCbtMockTest('${escapeHtml(String(t.id || ''))}')">
+                  ${isCbtHydrating ? '<i class="fa-solid fa-spinner fa-spin"></i> Syncing…' : '<i class="fa-solid fa-desktop"></i> Start CBT Exam'}
+                </button>`;
+              })()
             : `<button class="btn btn-secondary btn-sm" style="width: 100%; font-size: 11px; padding: 5px 8px; margin-top: 4px; background: var(--border); color: var(--text-muted);" onclick="showToast('Access Denied: Restricted to ${safeCbtRoleJs}')">
                 <i class="fa-solid fa-lock"></i> Locked (${safeCbtRoleHtml})
               </button>`}
@@ -904,9 +907,28 @@ function _openCbtSscInstructionsModal(found, testId, overrideLiveMinutes) {
 
 export async function startCbtMockTest(testId, overrideLiveMinutes = null, _skipInstructions = false, _bypassDraftPrompt = false) {
       if (typeof isActionBlockedByUnverifiedEmail === 'function' && isActionBlockedByUnverifiedEmail('starting a CBT Mock Exam')) return;
-      const tests = getAllAvailableCbtTests();
-      const foundRaw = tests.find(t => t.id === testId || t.ID === testId) || tests[0];
-      if (!foundRaw) return;
+      const startTabEpoch = window._rpTabActionEpoch || 0;
+      let tests = getAllAvailableCbtTests();
+      let foundRaw = tests.find(t => t.id === testId || t.ID === testId) || tests[0];
+      const rawMatId = String(foundRaw?.ID || foundRaw?.id || testId || '').replace(/^custom_cbt_/, '').trim();
+      const needsHydrate = !foundRaw || ((!Array.isArray(foundRaw.questions) || foundRaw.questions.length === 0) && !foundRaw.remoteQuestionsUrl && rawMatId);
+      if (needsHydrate && rawMatId) {
+        if (typeof window.showInstantPortalActionLoader === 'function') {
+          window.showInstantPortalActionLoader('Loading CBT Exam…', foundRaw?.title || 'Syncing questions…', 10000);
+        }
+        await resolveOrHydrateMaterialRecord(rawMatId, { type: 'cbttest', materialId: rawMatId });
+        if ((window._rpTabActionEpoch || 0) !== startTabEpoch) {
+          if (typeof window.hideInstantPortalActionLoader === 'function') window.hideInstantPortalActionLoader();
+          return;
+        }
+        tests = getAllAvailableCbtTests();
+        foundRaw = tests.find(t => t.id === testId || t.ID === testId) || foundRaw || tests[0];
+        if (typeof window.hideInstantPortalActionLoader === 'function') window.hideInstantPortalActionLoader();
+      }
+      if (!foundRaw) {
+        showToast(window.isPortalDataLoading ? 'This CBT exam is still syncing. Please try again in a moment.' : 'CBT mock exam not found.');
+        return;
+      }
       // If a paused local or cross-device cloud draft exists for this CBT exam, ask Resume vs Start Fresh!
       if (!_bypassDraftPrompt && !window.activeScheduledLiveTestObj && typeof window.promptResumeOrStartFreshDraft === 'function') {
         try {
@@ -969,7 +991,6 @@ export async function startCbtMockTest(testId, overrideLiveMinutes = null, _skip
       const liveRuleKey = activeLiveObj ? String(activeLiveObj._resolvedEvalRuleKey || activeLiveObj.evalRuleKey || '').trim() : '';
 
       // ALWAYS ensure evaluation rules are fetched from backend before allowing any non-practice CBT exam to start
-      const startTabEpoch = window._rpTabActionEpoch || 0;
       const isPracticeSession = Boolean(found.isPracticeSession);
       if (!isPracticeSession && (!found.hasValidRule || !_hasAnyCbtRuleInState())) {
         if (typeof window.showInstantPortalActionLoader === 'function') {
@@ -2389,6 +2410,9 @@ export function exitCbtExam(preserveDraft = false) {
           window.exitExamNativeFullscreen();
         } else if (document.fullscreenElement && document.exitFullscreen) {
           document.exitFullscreen().catch(() => {});
+        }
+        if (typeof window.applyPendingSwUpdateIfReady === 'function') {
+          window.applyPendingSwUpdateIfReady();
         }
 
         if (typeof logPortalAction === 'function') {

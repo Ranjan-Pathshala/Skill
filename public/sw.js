@@ -71,13 +71,19 @@ async function precacheAssetsFromIndexHtml(htmlText) {
     assetUrls.map(async (assetUrl) => {
       const existing = await assetCache.match(assetUrl, { ignoreSearch: true });
       if (existing) return;
-      const res = await fetch(assetUrl, { cache: 'no-cache' });
+      const res = await fetch(assetUrl, { cache: 'no-store' });
       if (res && res.ok) {
         await assetCache.put(assetUrl, toCleanResponse(res));
       }
     })
   );
 }
+
+self.addEventListener('message', (event) => {
+  if (event && event.data && event.data.type === 'SKIP_WAITING') {
+    self.skipWaiting();
+  }
+});
 
 self.addEventListener('install', (event) => {
   self.skipWaiting();
@@ -88,7 +94,7 @@ self.addEventListener('install', (event) => {
       PRECACHE_REL_PATHS.map(async (p) => {
         const target = resolveInScope(p);
         try {
-          const res = await fetch(target, { cache: 'no-cache' });
+          const res = await fetch(target, { cache: 'no-store' });
           if (res && res.ok) {
             const clean = toCleanResponse(res);
             if (p === './index.html' || p === './') {
@@ -170,7 +176,7 @@ self.addEventListener('fetch', (event) => {
   // Fast-start Network-first (2.2s timeout) with cached HTML + bundle fallback for installed PWA & browser navigations
   if (isSameOrigin && req.mode === 'navigate') {
     event.respondWith((async () => {
-      const networkPromise = fetch(req, { cache: 'no-cache' })
+      const networkPromise = fetch(req, { cache: 'no-store' })
         .then(async (res) => {
           if (res && res.status === 200) {
             const clean = toCleanResponse(res);

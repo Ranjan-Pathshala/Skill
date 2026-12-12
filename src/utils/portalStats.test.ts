@@ -593,4 +593,48 @@ test('Tab-navigation cancellation, fast open timeouts & installed PWA reliabilit
   assert.ok(Array.isArray(manifestJson.launch_handler?.client_mode), 'manifest.json must configure launch_handler.client_mode for reliable app launch');
 });
 
+test('Pre-launch readiness: PWA auto-updates, on-demand material hydration, clean PDF loader, and verified PNG emblem assets', () => {
+  const apiCore = fs.readFileSync(path.resolve(process.cwd(), 'src/features/apiAndCore.js'), 'utf8');
+  const typingJs = fs.readFileSync(path.resolve(process.cwd(), 'src/features/typingAndEvaluation.js'), 'utf8');
+  const mediaJs = fs.readFileSync(path.resolve(process.cwd(), 'src/features/mediaAndDictation.js'), 'utf8');
+  const videoJs = fs.readFileSync(path.resolve(process.cwd(), 'src/features/videoAndTutor.js'), 'utf8');
+  const cbtJs = fs.readFileSync(path.resolve(process.cwd(), 'src/features/cbtArena.js'), 'utf8');
+  const dashJs = fs.readFileSync(path.resolve(process.cwd(), 'src/features/dashboardAndProfile.js'), 'utf8');
+  const swJs = fs.readFileSync(path.resolve(process.cwd(), 'public/sw.js'), 'utf8');
+  const viteCfg = fs.readFileSync(path.resolve(process.cwd(), 'vite.config.ts'), 'utf8');
+
+  // 1. Auto-update Service Worker infrastructure + build cache version stamping
+  assert.ok(swJs.includes('SKIP_WAITING') && swJs.includes("cache: 'no-store'"), 'public/sw.js must support SKIP_WAITING and no-store CDN cache bypass');
+  assert.ok(viteCfg.includes('dist/sw.js') || viteCfg.includes("'sw.js'") || viteCfg.includes('sw.js'), 'vite.config.ts must stamp unique per-build CACHE_VERSION into dist/sw.js');
+  assert.ok(apiCore.includes('applyPendingSwUpdateIfReady') && apiCore.includes('controllerchange'), 'apiAndCore.js must handle exam-safe automatic SW update activation');
+  assert.ok(mediaJs.includes('applyPendingSwUpdateIfReady') && cbtJs.includes('applyPendingSwUpdateIfReady'), 'Exiting an active exam must apply deferred PWA updates');
+
+  // 2. Material readiness, syncing badges & single-flight on-demand hydration
+  assert.ok(apiCore.includes('resolveOrHydrateMaterialRecord') && apiCore.includes('isMaterialPayloadHydrated') && apiCore.includes('acquireMaterialOpenLock'), 'apiAndCore.js must provide single-flight material hydration and click locks');
+  assert.ok(typingJs.includes('resolveOrHydrateMaterialRecord') && typingJs.includes('data-rp-syncing="1"'), 'typingAndEvaluation.js must show syncing state and hydrate unhydrated materials on demand');
+  assert.ok(mediaJs.includes('resolveOrHydrateMaterialRecord') && mediaJs.includes('window.__RP_MEDIA_PROXY_AVAILABLE__ = false'), 'mediaAndDictation.js must hydrate materials on demand and short-circuit on HTTP 404/405');
+  assert.ok(!mediaJs.includes('setTimeout(() => {\n          if (typeof window.hideInstantPortalActionLoader'), 'openPdfModal must not prematurely hide loader at 420ms while PDF engine/network is still busy');
+  assert.ok(videoJs.includes('resolveOrHydrateMaterialRecord') && cbtJs.includes('resolveOrHydrateMaterialRecord'), 'videoAndTutor.js and cbtArena.js must hydrate unhydrated materials on click');
+  assert.ok(dashJs.includes('renderedLoadingState') && dashJs.includes('data-rp-syncing="1"'), 'dashboardAndProfile.js must re-render syncing cards once background loading finishes');
+
+  // 3. Valid PNG icon assets with expected IHDR dimensions
+  const expectedIcons = [
+    { file: 'public/logo.png', w: 256, h: 256 },
+    { file: 'public/pwa-192x192.png', w: 192, h: 192 },
+    { file: 'public/pwa-512x512.png', w: 512, h: 512 },
+    { file: 'public/pwa-maskable-512x512.png', w: 512, h: 512 },
+    { file: 'public/apple-touch-icon.png', w: 180, h: 180 }
+  ];
+  for (const ic of expectedIcons) {
+    const buf = fs.readFileSync(path.resolve(process.cwd(), ic.file));
+    assert.strictEqual(buf[0], 0x89, `${ic.file} must start with PNG magic signature`);
+    assert.strictEqual(buf.toString('ascii', 1, 4), 'PNG', `${ic.file} must be valid PNG`);
+    const width = buf.readUInt32BE(16);
+    const height = buf.readUInt32BE(20);
+    assert.strictEqual(width, ic.w, `${ic.file} width must be ${ic.w}`);
+    assert.strictEqual(height, ic.h, `${ic.file} height must be ${ic.h}`);
+  }
+});
+
+
 
