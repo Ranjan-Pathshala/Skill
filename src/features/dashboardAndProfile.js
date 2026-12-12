@@ -19,6 +19,7 @@ import { isGoogleDriveOrDocsUrl } from '../utils/mediaProxy.ts';
 import { resolveAuthoritativeFooterStats } from '../utils/portalStats.ts';
 import { ensureChartJs, ensureD3 } from '../utils/lazyScripts.ts';
 import { computeLeaderboardDualSpeeds } from '../utils/enterpriseHelpers.ts';
+import { registerCardBoundaryRetryHandler, renderCardBoundaryNode } from '../utils/cardErrorBoundary.ts';
 
 const populateAdminValidityTargetDropdown = (...args) => (typeof window.populateAdminValidityTargetDropdown === 'function' ? window.populateAdminValidityTargetDropdown(...args) : undefined);
 const switchDashboardFocusTab = (...args) => (typeof window.switchDashboardFocusTab === 'function' ? window.switchDashboardFocusTab(...args) : undefined);
@@ -3075,24 +3076,34 @@ export function streamRenderCardsToContainer(container, items, buildCardElementF
       const prevFirstKey = container.dataset.renderedFirstKey || '';
       const currFirstKey = len > 0 ? pickKey(safeItems[0], 0) : '';
 
+      const containerRetryKey = `stream:${container.id || 'materials'}`;
+      registerCardBoundaryRetryHandler(containerRetryKey, () => {
+        delete container.dataset.renderedSig;
+        delete container.dataset.renderedCount;
+        const tab = String(portalState.activeTab || '').toLowerCase();
+        if (tab === 'pitman' && typeof renderPitmanList === 'function') {
+          renderPitmanList(portalState.currentSubtabFilter?.pitman || 'ALL');
+        } else if (tab === 'cbttest' && typeof renderCbtTestCatalog === 'function') {
+          renderCbtTestCatalog();
+        } else if (tab === 'videocourse' && typeof renderVideoCourseView === 'function') {
+          renderVideoCourseView();
+        } else if (tab === 'words' && typeof renderWords === 'function') {
+          renderWords();
+        } else if (['audio', 'pdf'].includes(tab) && typeof renderMaterialsList === 'function') {
+          renderMaterialsList(tab, portalState.currentSubtabFilter?.[tab] || 'ALL');
+        } else if (typeof syncPortalDataInBackground === 'function') {
+          syncPortalDataInBackground(true);
+        }
+      });
+
       const buildNodeFromItem = (item, index) => {
-        let cardEl = null;
-        try {
-          cardEl = buildCardElementFn(item, index);
-        } catch (cardErr) {
-          console.error('Error building card for item:', item, cardErr);
-        }
-        if (!cardEl) return null;
-        if (typeof cardEl === 'string') {
-          const tempWrapper = document.createElement('div');
-          tempWrapper.innerHTML = cardEl.trim();
-          const frag = document.createDocumentFragment();
-          while (tempWrapper.firstElementChild) {
-            frag.appendChild(tempWrapper.firstElementChild);
-          }
-          return frag;
-        }
-        return (cardEl instanceof Node) ? cardEl : null;
+        const cardTitle = String(item?.Title || item?.title || item?.Name || item?.name || item?.Word || 'Material Card');
+        const cardId = String(item?.ID || item?.id || index);
+        const cardKind = String(item?.Type || item?.type || container.id || 'Material');
+        return renderCardBoundaryNode(
+          { kind: cardKind, id: cardId, title: cardTitle, retryKey: containerRetryKey },
+          () => buildCardElementFn(item, index)
+        );
       };
 
       if (safeItems.length === 0) {
@@ -4514,6 +4525,7 @@ if (document.readyState === 'loading') {
     }
 
 window.addEventListener('message', (event) => {
+      if (!event || event.origin !== window.location.origin) return;
       if (event.data && (event.data.type === 'SET_RP_THEME' || event.data.type === 'SET_RP_SKILL_THEME')) {
         applyAppTheme(event.data.theme);
       }

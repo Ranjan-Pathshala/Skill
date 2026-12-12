@@ -25,6 +25,7 @@
     <link rel="icon" type="image/png" sizes="512x512" href="./pwa-512x512.png" />
     <link rel="icon" type="image/png" sizes="256x256" href="./logo.png" />
     <link rel="shortcut icon" type="image/png" href="./pwa-192x192.png" />
+    <link rel="preload" as="image" href="./logo.png" fetchpriority="high" />
     <link rel="preconnect" href="https://cdnjs.cloudflare.com" crossorigin />
     <link rel="dns-prefetch" href="https://cdn.jsdelivr.net" />
     <link rel="dns-prefetch" href="https://d3js.org" />
@@ -56,9 +57,17 @@
         rel="stylesheet"
       />
     </noscript>
+    <script>(function(){try{if(localStorage.getItem('steno_theme')==='dark'){document.documentElement.setAttribute('data-theme','dark');var m=document.getElementById('meta-theme-color');if(m)m.setAttribute('content','#0f172a');}}catch(_e){}})();</script>
   </head>
   <body>
-    <div id="app-root"></div>
+    <div id="app-root">
+      <div id="rp-boot-splash" role="status" aria-label="Loading RP Skill Portal" style="min-height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;padding:24px;text-align:center;font-family:system-ui,-apple-system,sans-serif;">
+        <img src="./logo.png" alt="RP Skill Logo" width="72" height="72" decoding="async" fetchpriority="high" />
+        <strong>RP Skill &amp; Ranjan Pathshala</strong>
+        <span>Loading portal workspace…</span>
+        <div class="rp-boot-bar" aria-hidden="true"><span></span></div>
+      </div>
+    </div>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>

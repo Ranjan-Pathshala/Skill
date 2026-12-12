@@ -636,5 +636,70 @@ test('Pre-launch readiness: PWA auto-updates, on-demand material hydration, clea
   }
 });
 
+test('Live Test hydration, no-tab-jump, Step 1 word-range removal, and fast-load invariants hold', () => {
+  const apiCore = fs.readFileSync(path.resolve(process.cwd(), 'src/features/apiAndCore.js'), 'utf8');
+  const mediaJs = fs.readFileSync(path.resolve(process.cwd(), 'src/features/mediaAndDictation.js'), 'utf8');
+  const typingJs = fs.readFileSync(path.resolve(process.cwd(), 'src/features/typingAndEvaluation.js'), 'utf8');
+  const cbtJs = fs.readFileSync(path.resolve(process.cwd(), 'src/features/cbtArena.js'), 'utf8');
+  const videoJs = fs.readFileSync(path.resolve(process.cwd(), 'src/features/videoAndTutor.js'), 'utf8');
+  const swJs = fs.readFileSync(path.resolve(process.cwd(), 'public/sw.js'), 'utf8');
+  const indexHtml = fs.readFileSync(path.resolve(process.cwd(), 'index.html'), 'utf8');
+
+  // 1. Deferred payload tokens & rule hydration + real background refresh hooks
+  assert.ok(apiCore.includes('ensureEvaluationRulesHydrated'), 'apiAndCore.js must provide ensureEvaluationRulesHydrated');
+  assert.ok(apiCore.includes('CBT_SHEET:') && apiCore.includes('STREAM_REF:'), 'isMaterialPayloadHydrated must detect deferred STREAM_REF: and CBT_SHEET: tokens');
+  assert.ok(!apiCore.includes('renderLiveTestsHub('), 'apiAndCore.js must not call non-existent renderLiveTestsHub');
+  assert.ok(!apiCore.includes('window.renderTestHistory('), 'apiAndCore.js must call renderTestHistoryTable, not non-existent renderTestHistory');
+  assert.ok(apiCore.includes('renderDedicatedLiveTestsTab') && apiCore.includes('renderTestHistoryTable'), 'background sync must refresh Live Tests and Test History tables');
+
+  // 2. Live Test launch safety: click lock, hydration, valid CBT overrideLiveMinutes, and no forced non-CBT tab switch
+  assert.ok(mediaJs.includes('`livetest:${') && mediaJs.includes('acquireMaterialOpenLock(lockKey, 15000)'), 'launchScheduledLiveTest must guard against double-clicks with acquireMaterialOpenLock');
+  assert.ok(mediaJs.includes('ensureEvaluationRulesHydrated'), 'launchScheduledLiveTest must hydrate evaluation rules before launch');
+  assert.ok(!mediaJs.includes('startCbtMockTest(targetMat.ID, true, lt.durationMins, resolvedRuleKey)'), 'Live CBT must never pass ruleKey string as overrideLiveMinutes');
+  assert.ok(!mediaJs.includes("navigateTo('audio', false, true)"), 'Live Audio/Dictation must stay on origin tab instead of jumping to audio tab');
+  assert.ok(!mediaJs.includes("navigateTo('pitman', false, true)"), 'Live Pitman must stay on origin tab instead of jumping to pitman tab');
+  assert.ok(!mediaJs.includes("navigateTo('typingtest', false, true)"), 'Live Typing must stay on origin tab instead of jumping to typingtest tab');
+
+  // 3. Live Test end/exit stays on origin tab
+  assert.ok(cbtJs.includes('_rpLastCbtLiveOriginTab') && cbtJs.includes('Back to Live Tests'), 'CBT exam exit must return to Live Tests origin tab');
+  assert.ok(typingJs.includes('portalState.activeTab !== originTab'), 'submitStenoTest must avoid unnecessary tab jumps when already on origin tab');
+
+  // 4. Step 1 of 2 removes Word Range UI and Word X-Y text during Live Tests
+  assert.ok(mediaJs.includes('const isLiveExamRender = Boolean(window.activeScheduledLiveTestObj);'), 'Step 1 dictation studio must detect Live Test mode');
+  assert.ok(mediaJs.includes("${isLiveExamRender ? '' : `") && !mediaJs.includes('Word Range Configured by Admin'), 'Live Test Step 1 must omit the Word Range card completely');
+
+  // 5. Video Course attached PDF hydration + 0ms SW precache hit + logo preload
+  assert.ok(videoJs.includes('preferAttachedPdf: true') && mediaJs.includes('preferAttachedPdf'), 'Video Course attached PDF clicks must prefer AttachedPdfUrl during hydration');
+  assert.ok(swJs.includes('await caches.match(req)'), 'sw.js static asset handler must hit precached SHELL_CACHE icons immediately');
+  assert.ok(indexHtml.includes('rel="preload" as="image" href="./logo.png"'), 'index.html must preload ./logo.png');
+});
+
+test('Deep production hardening: strict postMessage origins, sanitized cover URLs, Brotli compression, and proxy resilience', () => {
+  const serverTs = fs.readFileSync(path.resolve(process.cwd(), 'server.ts'), 'utf8');
+  const bookJs = fs.readFileSync(path.resolve(process.cwd(), 'src/features/bookStore.js'), 'utf8');
+  const apiCore = fs.readFileSync(path.resolve(process.cwd(), 'src/features/apiAndCore.js'), 'utf8');
+  const dashJs = fs.readFileSync(path.resolve(process.cwd(), 'src/features/dashboardAndProfile.js'), 'utf8');
+  const mediaJs = fs.readFileSync(path.resolve(process.cwd(), 'src/features/mediaAndDictation.js'), 'utf8');
+  const commJs = fs.readFileSync(path.resolve(process.cwd(), 'src/features/communityAndAnalytics.js'), 'utf8');
+  const lazyTs = fs.readFileSync(path.resolve(process.cwd(), 'src/utils/lazyScripts.ts'), 'utf8');
+
+  // 1. Server Brotli + trust proxy + clean /api/* 404 + sw.js no-store + no query session token
+  assert.ok(serverTs.includes("app.set('trust proxy', 1)"), 'server.ts must enable trust proxy for reverse-proxy HTTPS/IP accuracy');
+  assert.ok(serverTs.includes('zlib.brotliCompress') && serverTs.includes('zlib.brotliCompressSync'), 'server.ts must serve Brotli compression for JSON and static assets');
+  assert.ok(serverTs.includes("app.all('/api/*'"), 'server.ts must return 404 JSON for unknown /api/* routes');
+  assert.ok(!serverTs.includes('req.query?.authSessionToken'), 'server.ts must not accept session tokens in URL query parameters');
+  assert.ok(serverTs.includes("const isSw = cleanPath === '/sw.js'"), 'server.ts compressed static handler must preserve no-store cache headers for sw.js');
+
+  // 2. Client security & reliability
+  assert.ok(!bookJs.includes('rpSanitizeUrl(s, { allowDrive: true }) || s'), 'resolveBookCoverUrl must never fall back to unsanitized URLs');
+  assert.ok(apiCore.includes('if (!ev || ev.origin !== window.location.origin) return;'), 'apiAndCore.js postMessage listener must verify same-origin');
+  assert.ok(dashJs.includes('if (!event || event.origin !== window.location.origin) return;'), 'dashboardAndProfile.js theme postMessage listener must verify same-origin');
+  assert.ok(!mediaJs.includes("evt.origin.includes('youtube.com')"), 'YouTube postMessage listeners must use strict hostname parsing');
+  assert.ok(!commJs.includes("document.addEventListener('DOMContentLoaded'"), 'communityAndAnalytics.js must use onDomReady instead of raw DOMContentLoaded');
+  assert.ok(lazyTs.includes('chart.js@4.4.4') && lazyTs.includes('chartJsMirror') && lazyTs.includes('d3Mirror'), 'lazyScripts.ts must pin Chart.js and provide CDN fallback mirrors');
+});
+
+
+
 
 

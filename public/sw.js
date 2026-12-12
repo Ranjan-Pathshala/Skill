@@ -218,7 +218,11 @@ self.addEventListener('fetch', (event) => {
   if (isStaticAsset) {
     event.respondWith(
       caches.open(ASSET_CACHE).then(async (cache) => {
-        const cached = (await cache.match(req)) || (await cache.match(req, { ignoreSearch: true }));
+        const cached =
+          (await cache.match(req)) ||
+          (await cache.match(req, { ignoreSearch: true })) ||
+          (await caches.match(req)) ||
+          (await caches.match(req, { ignoreSearch: true }));
         if (cached) return cached;
         try {
           const fresh = await fetch(req);

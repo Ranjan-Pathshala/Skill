@@ -8,6 +8,7 @@
 
 import { resolveStandaloneBackendUrl } from '../core/config.ts';
 import { escapeHtml, rpSanitizeUrl, getLocalDateString, formatLocalDate, normalizeMediaClipTimeValue } from '../utils/formatting.ts';
+import { rpRetryCardBoundary } from '../utils/cardErrorBoundary.ts';
 import * as apiAndCoreMod from '../features/apiAndCore.js';
 import * as authAndNavigationMod from '../features/authAndNavigation.js';
 import * as dashboardAndProfileMod from '../features/dashboardAndProfile.js';
@@ -30,6 +31,7 @@ export function bindPortalGlobals(): void {
   getLocalDateString,
   formatLocalDate,
   normalizeMediaClipTimeValue,
+  rpRetryCardBoundary,
   ...apiAndCoreMod,
   ...authAndNavigationMod,
   ...dashboardAndProfileMod,

@@ -13,7 +13,7 @@ import { initLearningTypingTutor, renderVideoCourseView, toggleKeystrokeLatencyH
 import { renderCbtTestCatalog, updateCbtRevisionCountsUI } from './cbtArena.js';
 import { getDateSpecificBannersMap, getWatermarkText, refreshVisibleDataLoadFooters, renderDashboardFreeTierNotice, renderDashboardUI, renderHelpAdminContacts, renderPitmanSubtabs, renderPromoBanner, renderSubtabs, saveDashboardCustomBannerConfig, saveDateSpecificBannersMap, setupAuthenticatedUI, syncProfileTabUI } from './dashboardAndProfile.js';
 import { classifyAndConvertVoiceMediaUrl, deleteEvaluationRuleByKey, populateLiveTestMaterialOptions, renderAdminEvaluationRulesTable, saveScheduledLiveTestsList } from './mediaAndDictation.js';
-import { initTypingTestWizard, mergeHistoryTranscriptsPreservingCache, renderTestHistoryTable, renderWords } from './typingAndEvaluation.js';
+import { initTypingTestWizard, mergeHistoryTranscriptsPreservingCache, renderMaterialsList, renderPitmanList, renderTestHistoryTable, renderWords } from './typingAndEvaluation.js';
 import { isKnownStaticHost, resolveStandaloneBackendUrl } from '../core/config.ts';
 import { escapeHtml, formatAlertTitleCase, normalizeMediaClipTimeValue } from '../utils/formatting.ts';
 import { normalizePunctRuleMode } from '../utils/evaluationEngine.ts';
@@ -328,21 +328,28 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       swapBrokenProxyMediaForStaticHost();
     }
   } else {
-    // Non-blocking startup probe to detect whether Express /api/media-proxy is active (vs static deploy)
+    // Non-blocking startup probe: only permanently disable Express proxies on explicit 404/405 static-host responses
     window.__RP_MEDIA_PROXY_AVAILABLE__ = true;
-    fetch('/api/health', { method: 'GET', cache: 'no-store' })
+    window._rpGasWarmSent = true;
+    fetch('/api/gas-warm', { method: 'GET', credentials: 'same-origin', cache: 'no-store' })
       .then((r) => {
-        if (!r.ok) throw new Error('no-proxy');
-        return r.json();
+        if (r.status === 404 || r.status === 405) {
+          window.__RP_MEDIA_PROXY_AVAILABLE__ = false;
+          window._rpGasProxyUnavailable = true;
+          swapBrokenProxyMediaForStaticHost();
+          return null;
+        }
+        return r.ok ? r.json() : null;
       })
       .then((j) => {
-        if (!j || (!j.ok && j.status !== 'ok')) throw new Error('no-proxy');
-        window.__RP_MEDIA_PROXY_AVAILABLE__ = true;
+        if (j && (j.ok || j.proxyReady)) {
+          window.__RP_MEDIA_PROXY_AVAILABLE__ = true;
+          window._rpGasProxyReady = Boolean(j.proxyReady);
+          window._rpGasWarmSent = true;
+        }
       })
       .catch(() => {
-        window.__RP_MEDIA_PROXY_AVAILABLE__ = false;
-        window._rpGasProxyUnavailable = true;
-        swapBrokenProxyMediaForStaticHost();
+        // Transient network hiccup — keep same-origin proxy enabled for subsequent requests
       });
   }
 }
@@ -607,7 +614,8 @@ export async function triggerPwaInstall() {
     }
 
 window.addEventListener('message', (ev) => {
-      if (ev && ev.data && ev.data.type === 'PWA_INSTALL_FALLBACK_GUIDE') {
+      if (!ev || ev.origin !== window.location.origin) return;
+      if (ev.data && ev.data.type === 'PWA_INSTALL_FALLBACK_GUIDE') {
         isPwaAlreadyInstalledOnDevice().then((installed) => showGuidedPwaInstallModal(installed));
       }
     });
@@ -716,13 +724,34 @@ export function releaseMaterialOpenLock(lockKey) {
       if (k) _activeMaterialOpenLocks.delete(k);
     }
 
+const _isDeferredPayloadRef = (v) => {
+      const s = String(v ?? '').trim();
+      return s.startsWith('STREAM_REF:') || s.startsWith('CBT_SHEET:');
+    };
+
 export function isMaterialPayloadHydrated(item, typeHint = '') {
       if (!item || typeof item !== 'object') return false;
       if (item.Locked === true) return true;
       const t = String(typeHint || item.Type || item.type || '').toLowerCase().trim();
+      const rawFields = [
+        item.ContentOrUrl,
+        item.AttachedPdfUrl || item.attachedPdfUrl,
+        item.ThumbnailUrl,
+        item.VoiceUrl || item.AudioUrl,
+        item.QuestionsUrl
+      ];
+      if (rawFields.some(_isDeferredPayloadRef)) {
+        // For CBT, if parsed questions array is already hydrated, allow it even if ContentOrUrl holds a CBT_SHEET pointer
+        if (t === 'cbttest' || t === 'cbt') {
+          const hasParsedQs = (Array.isArray(item.Questions) && item.Questions.length > 0) ||
+            (Array.isArray(item.CbtQuestions) && item.CbtQuestions.length > 0);
+          if (hasParsedQs && !_isDeferredPayloadRef(item.QuestionsUrl)) return true;
+        }
+        return false;
+      }
       const cleanStr = (v) => {
         const s = String(v ?? '').trim();
-        if (!s || s === '-' || s.startsWith('STREAM_REF:')) return '';
+        if (!s || s === '-' || _isDeferredPayloadRef(s)) return '';
         return s;
       };
       const cUrl = cleanStr(item.ContentOrUrl);
@@ -733,16 +762,21 @@ export function isMaterialPayloadHydrated(item, typeHint = '') {
       const extraUrl = cleanStr(item.Url || item.PDFUrl || item.FileURL);
 
       if (t === 'cbttest' || t === 'cbt') {
-        return Boolean((Array.isArray(item.Questions) && item.Questions.length > 0) || cUrl || cleanStr(item.QuestionsUrl));
+        return Boolean(
+          (Array.isArray(item.Questions) && item.Questions.length > 0) ||
+          (Array.isArray(item.CbtQuestions) && item.CbtQuestions.length > 0) ||
+          cUrl ||
+          cleanStr(item.QuestionsUrl)
+        );
       }
       if (t === 'pitman' || t === 'pitmanbook') {
-        return Boolean(thumb || logo || cUrl);
+        return Boolean(thumb || cUrl || logo);
       }
       if (t === 'audio' || t === 'audios') {
         return Boolean(voice || cUrl || thumb);
       }
       if (t === 'word' || t === 'words') {
-        return Boolean(thumb || logo || cUrl);
+        return Boolean(thumb || cUrl || logo);
       }
       if (t === 'videocourse' || t === 'videocourses' || t === 'video' || t === 'videos' || t === 'referencevideo') {
         return Boolean(cUrl || aPdf || extraUrl);
@@ -753,8 +787,55 @@ export function isMaterialPayloadHydrated(item, typeHint = '') {
       return Boolean(cUrl || aPdf || extraUrl || thumb);
     }
 
+let _inFlightEvalRulesHydration = null;
+
+export async function ensureEvaluationRulesHydrated(requiredRuleKey = '') {
+      const rules = portalState.allEvaluationRules;
+      const hasRules = Boolean(rules && typeof rules === 'object' && Object.keys(rules).length > 0);
+      const reqKey = String(requiredRuleKey || '').trim();
+      const hasRequired = !reqKey || Boolean(hasRules && (
+        rules[reqKey] ||
+        Object.keys(rules).some((k) => String(k).toLowerCase() === reqKey.toLowerCase())
+      ));
+      if (hasRules && hasRequired) return portalState.allEvaluationRules;
+
+      if (_inFlightDashboardSyncPromise) {
+        try {
+          await Promise.race([
+            _inFlightDashboardSyncPromise.catch(() => null),
+            new Promise((resolve) => setTimeout(resolve, 4500))
+          ]);
+        } catch (_wErr) {}
+        const afterSync = portalState.allEvaluationRules;
+        const okAfterSync = Boolean(afterSync && typeof afterSync === 'object' && Object.keys(afterSync).length > 0 && (
+          !reqKey || afterSync[reqKey] || Object.keys(afterSync).some((k) => String(k).toLowerCase() === reqKey.toLowerCase())
+        ));
+        if (okAfterSync) return portalState.allEvaluationRules;
+      }
+
+      if (_inFlightEvalRulesHydration) return _inFlightEvalRulesHydration;
+      _inFlightEvalRulesHydration = (async () => {
+        try {
+          const res = await apiCall('getEvaluationRules', {}, true, 1, 450);
+          const incomingMap = (res && res.success)
+            ? (res.rulesMap || res.evaluationRulesMap || res.rules || null)
+            : null;
+          if (incomingMap && typeof incomingMap === 'object' && Object.keys(incomingMap).length > 0) {
+            portalState.allEvaluationRules = { ...(portalState.allEvaluationRules || {}), ...incomingMap };
+            try { localStorage.setItem('steno_all_eval_rules', JSON.stringify(portalState.allEvaluationRules)); } catch (_lsErr) {}
+          }
+        } catch (_erErr) {
+        } finally {
+          _inFlightEvalRulesHydration = null;
+        }
+        return portalState.allEvaluationRules || {};
+      })();
+      return _inFlightEvalRulesHydration;
+    }
+
 export async function resolveOrHydrateMaterialRecord(idOrItem, opts = {}) {
       const startEpoch = window._rpTabActionEpoch || 0;
+      const ignoreEpoch = Boolean(opts && opts.ignoreEpoch);
       const itemObj = (idOrItem && typeof idOrItem === 'object') ? idOrItem : null;
       const matId = String(
         (itemObj && (itemObj.ID || itemObj.id || itemObj.MaterialID)) ||
@@ -789,10 +870,10 @@ export async function resolveOrHydrateMaterialRecord(idOrItem, opts = {}) {
         try {
           await Promise.race([
             _inFlightDashboardSyncPromise.catch(() => null),
-            new Promise((resolve) => setTimeout(resolve, 4200))
+            new Promise((resolve) => setTimeout(resolve, 4500))
           ]);
         } catch (_swErr) {}
-        if ((window._rpTabActionEpoch || 0) !== startEpoch) return null;
+        if (!ignoreEpoch && (window._rpTabActionEpoch || 0) !== startEpoch) return null;
         current = findInState();
         if (current && isMaterialPayloadHydrated(current, hintType)) {
           return current;
@@ -801,13 +882,14 @@ export async function resolveOrHydrateMaterialRecord(idOrItem, opts = {}) {
 
       if (!matId) return current;
       if (_inFlightMaterialHydrations.has(matId)) {
-        return _inFlightMaterialHydrations.get(matId);
+        const shared = await _inFlightMaterialHydrations.get(matId);
+        if (!ignoreEpoch && (window._rpTabActionEpoch || 0) !== startEpoch) return null;
+        return shared;
       }
 
       const fetchPromise = (async () => {
         try {
           const res = await apiCall('getStreamRecord', { collection: 'materials', id: matId }, true, 1, 500);
-          if ((window._rpTabActionEpoch || 0) !== startEpoch) return null;
           const rec = (res && res.success)
             ? (res.record || res.item || (Array.isArray(res.items) ? res.items[0] : null))
             : null;
@@ -829,7 +911,9 @@ export async function resolveOrHydrateMaterialRecord(idOrItem, opts = {}) {
         }
       })();
       _inFlightMaterialHydrations.set(matId, fetchPromise);
-      return fetchPromise;
+      const resolved = await fetchPromise;
+      if (!ignoreEpoch && (window._rpTabActionEpoch || 0) !== startEpoch) return null;
+      return resolved;
     }
 
 if (typeof window !== 'undefined') {
@@ -837,6 +921,7 @@ if (typeof window !== 'undefined') {
   window.releaseMaterialOpenLock = releaseMaterialOpenLock;
   window.isMaterialPayloadHydrated = isMaterialPayloadHydrated;
   window.resolveOrHydrateMaterialRecord = resolveOrHydrateMaterialRecord;
+  window.ensureEvaluationRulesHydrated = ensureEvaluationRulesHydrated;
 }
 
 export function isRecordOwnedByCurrentUser(rec, user = portalState.currentUser) {
@@ -2118,6 +2203,13 @@ export async function syncPortalDataInBackground(force = false) {
       const prevBatchStr = String(portalState.currentUser?.batch || '') + '|' + String(portalState.currentUser?.membershipPlan || '') + '|' + String(portalState.currentUser?.feeStatus || '');
 
       _inFlightDashboardSyncPromise = (async () => {
+        let syncIndicatorReleased = false;
+        const releaseSyncIndicatorOnce = () => {
+          if (!syncIndicatorReleased) {
+            syncIndicatorReleased = true;
+            setBackgroundSyncIndicator(false);
+          }
+        };
         setBackgroundSyncIndicator(true, 'Checking for latest portal updates...');
         try {
           if (typeof flushPendingCloudWrites === 'function') {
@@ -2196,7 +2288,32 @@ export async function syncPortalDataInBackground(force = false) {
               try { window.renderDailyPracticeGoalUI(); } catch (e) {}
             }
             if (Array.isArray(dashRes.materials)) {
-              const incomingMats = dashRes.materials.map(normalizeMaterialRecord);
+              const prevHydratedById = new Map();
+              (portalState.materialsData || []).forEach((pm) => {
+                const pid = String(pm && (pm.ID || pm.id) || '').trim();
+                if (pid) prevHydratedById.set(pid, pm);
+              });
+              const incomingMats = dashRes.materials.map((rawMat) => {
+                const norm = normalizeMaterialRecord(rawMat);
+                const idKey = String(norm && (norm.ID || norm.id) || '').trim();
+                const prevMat = idKey ? prevHydratedById.get(idKey) : null;
+                if (prevMat) {
+                  ['ContentOrUrl', 'ThumbnailUrl', 'VoiceUrl', 'AudioUrl', 'AttachedPdfUrl', 'QuestionsUrl'].forEach((fld) => {
+                    const incVal = String(norm[fld] ?? '').trim();
+                    const prevVal = String(prevMat[fld] ?? '').trim();
+                    if ((!incVal || _isDeferredPayloadRef(incVal)) && prevVal && !_isDeferredPayloadRef(prevVal)) {
+                      norm[fld] = prevMat[fld];
+                    }
+                  });
+                  if ((!Array.isArray(norm.Questions) || !norm.Questions.length) && Array.isArray(prevMat.Questions) && prevMat.Questions.length) {
+                    norm.Questions = prevMat.Questions;
+                  }
+                  if ((!Array.isArray(norm.CbtQuestions) || !norm.CbtQuestions.length) && Array.isArray(prevMat.CbtQuestions) && prevMat.CbtQuestions.length) {
+                    norm.CbtQuestions = prevMat.CbtQuestions;
+                  }
+                }
+                return norm;
+              });
               portalState.materialsData = incomingMats;
               portalState.globalData.materials = portalState.materialsData;
             }
@@ -2345,15 +2462,15 @@ export async function syncPortalDataInBackground(force = false) {
             const nextReceiptsSig = buildQuickListSig(portalState.globalData?.userFeeReceipts, r => `${r.ReceiptID || r.receiptId || ''}:${r.Amount || r.amount || ''}:${r.Status || r.status || ''}`);
             const nextBatchStr = String(portalState.currentUser?.batch || '') + '|' + String(portalState.currentUser?.membershipPlan || '') + '|' + String(portalState.currentUser?.feeStatus || '');
 
-            // Clear global loading flag BEFORE re-rendering views so "Syncing…" badges immediately flip to ready actions
-            setBackgroundSyncIndicator(false);
+            // Clear global loading flag ONCE BEFORE re-rendering views so "Syncing…" badges immediately flip to ready actions
+            releaseSyncIndicatorOnce();
 
             const hasPendingSyncingCards = Boolean(typeof document !== 'undefined' && document.querySelector('[data-rp-syncing="1"]'));
             const materialsChanged = force || hasPendingSyncingCards || nextMatsSig !== prevMatsSig || nextSubtabsSig !== prevSubtabsSig;
             const userHistoryChanged = force || nextUserHistSig !== prevUserHistSig;
             const globalHistoryChanged = force || nextGlobalHistSig !== prevGlobalHistSig;
             const liveChanged = force || nextLiveSig !== prevLiveSig;
-            const dashChanged = force || materialsChanged || userHistoryChanged || nextAnnSig !== prevAnnSig || nextBatchStr !== prevBatchStr;
+            const dashChanged = force || materialsChanged || liveChanged || userHistoryChanged || nextAnnSig !== prevAnnSig || nextBatchStr !== prevBatchStr;
             const profileChanged = force || nextBatchStr !== prevBatchStr || nextReceiptsSig !== prevReceiptsSig;
 
             if (portalState.activeTab === 'dashboard') {
@@ -2389,9 +2506,14 @@ export async function syncPortalDataInBackground(force = false) {
             } else if (portalState.activeTab === 'cbttest') {
               if (materialsChanged && !window.isCbtExamActive && typeof renderCbtTestCatalog === 'function') renderCbtTestCatalog();
             } else if (portalState.activeTab === 'livetests') {
-              if ((liveChanged || materialsChanged) && typeof window.renderLiveTestsHub === 'function') window.renderLiveTestsHub();
+              if (liveChanged || materialsChanged) {
+                const ltGrid = document.getElementById('dedicated-livetests-grid');
+                if (ltGrid && ltGrid.dataset) ltGrid.dataset.rpRenderSig = '';
+                if (typeof window.renderDedicatedLiveTestsTab === 'function') window.renderDedicatedLiveTestsTab();
+                if (typeof window.renderLiveTestsEverywhere === 'function') window.renderLiveTestsEverywhere();
+              }
             } else if (portalState.activeTab === 'test') {
-              if (userHistoryChanged && typeof window.renderTestHistory === 'function') window.renderTestHistory();
+              if (userHistoryChanged && typeof window.renderTestHistoryTable === 'function') window.renderTestHistoryTable();
             } else if (portalState.activeTab === 'weak-vault') {
               if (userHistoryChanged && typeof window.renderWeakWordsVaultTab === 'function') window.renderWeakWordsVaultTab();
             } else if (portalState.activeTab === 'cbt-revision') {
@@ -2422,7 +2544,7 @@ export async function syncPortalDataInBackground(force = false) {
           }
           return dashRes;
         } finally {
-          setBackgroundSyncIndicator(false);
+          releaseSyncIndicatorOnce();
           _inFlightDashboardSyncPromise = null;
           if (typeof document !== 'undefined' && document.querySelector('[data-rp-syncing="1"]')) {
             if (portalState.activeTab === 'pdf') renderSubtabs('pdf');
@@ -2431,7 +2553,14 @@ export async function syncPortalDataInBackground(force = false) {
             else if (portalState.activeTab === 'words' && typeof renderWords === 'function') renderWords();
             else if (portalState.activeTab === 'videocourse' && typeof renderVideoCourseView === 'function') renderVideoCourseView();
             else if (portalState.activeTab === 'cbttest' && !window.isCbtExamActive && typeof renderCbtTestCatalog === 'function') renderCbtTestCatalog();
+            else if (portalState.activeTab === 'typingtest' && typeof initTypingTestWizard === 'function') initTypingTestWizard();
             else if (portalState.activeTab === 'learningtyping' && typeof initLearningTypingTutor === 'function') initLearningTypingTutor();
+            else if (portalState.activeTab === 'livetests') {
+              const ltGrid = document.getElementById('dedicated-livetests-grid');
+              if (ltGrid && ltGrid.dataset) ltGrid.dataset.rpRenderSig = '';
+              if (typeof window.renderDedicatedLiveTestsTab === 'function') window.renderDedicatedLiveTestsTab();
+              if (typeof window.renderLiveTestsEverywhere === 'function') window.renderLiveTestsEverywhere();
+            }
             else if (portalState.activeTab === 'dashboard' && typeof renderDashboardUI === 'function') renderDashboardUI();
           }
         }
@@ -2496,6 +2625,8 @@ export async function initApp() {
           isAdminRole
         );
         const initialRestoreTab = resolvedInit.tab;
+        // Start network sync immediately in parallel with first paint so fresh Sheets data arrives sooner
+        syncPortalDataInBackground(false);
         // Yield a frame before rendering heavy views so the shell & header paint immediately with zero freeze
         await yieldToMainFrame();
         navigateTo(initialRestoreTab, false);
@@ -2505,7 +2636,6 @@ export async function initApp() {
         if (initialRestoreTab === 'dashboard') {
           requestAnimationFrame(() => renderDashboardUI());
         }
-        requestAnimationFrame(() => { syncPortalDataInBackground(false); });
         if (isAdminRole && initialRestoreTab !== 'admin') {
           setTimeout(() => {
             try {
@@ -5786,21 +5916,26 @@ window.rpAudioCacheManager = (function () {
       if (inFlightMap.has(url)) return inFlightMap.get(url);
 
       const job = (async () => {
+        const prebufCtrl = new AbortController();
+        const prebufTimer = setTimeout(() => { try { prebufCtrl.abort(); } catch (_a) {} }, 18000);
         try {
           const isSameOriginProxy = String(url).startsWith('/api/media-proxy');
+          const fetchOpts = isSameOriginProxy
+            ? { credentials: 'same-origin', signal: prebufCtrl.signal }
+            : { mode: 'cors', signal: prebufCtrl.signal };
           let cachedResp = null;
           if (typeof caches !== 'undefined' && caches && typeof caches.open === 'function') {
             const cache = await caches.open(CACHE_NAME);
             cachedResp = await cache.match(url);
             if (!cachedResp) {
-              const fetched = await fetch(url, isSameOriginProxy ? { credentials: 'same-origin' } : { mode: 'cors' });
+              const fetched = await fetch(url, fetchOpts);
               if (fetched && fetched.ok) {
                 await cache.put(url, fetched.clone());
                 cachedResp = fetched;
               }
             }
           } else {
-            const fetched = await fetch(url, isSameOriginProxy ? { credentials: 'same-origin' } : { mode: 'cors' });
+            const fetched = await fetch(url, fetchOpts);
             if (fetched && fetched.ok) cachedResp = fetched;
           }
           if (cachedResp) {
@@ -5820,6 +5955,7 @@ window.rpAudioCacheManager = (function () {
             probe.load();
           } catch (innerErr) {}
         } finally {
+          clearTimeout(prebufTimer);
           inFlightMap.delete(url);
         }
         return null;

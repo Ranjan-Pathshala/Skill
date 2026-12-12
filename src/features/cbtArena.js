@@ -10,7 +10,7 @@ import { DEFAULT_LOGO_URL, apiCall, getEvaluationRulesForTab, isMaterialPayloadH
 import { closeAllDeviceNavMenu, isActionBlockedByUnverifiedEmail, navigateTo, sortMaterialsLatestFirst } from './authAndNavigation.js';
 import { createInlineDataLoadStatusEl, getThumbnailUrl, isCbtSectionAutoLockActive, streamRenderCardsToContainer } from './dashboardAndProfile.js';
 import { checkMaterialAccessPermissions, getUniversalUrl, renderTestHistoryTable } from './typingAndEvaluation.js';
-import { escapeHtml, getLocalDateString } from '../utils/formatting.ts';
+import { escapeHtml, getLocalDateString, rpSanitizeUrl } from '../utils/formatting.ts';
 import { parseCbtQuestionsPayload } from '../utils/cbtParser.ts';
 import { autoCalculateWordsAndStrokes, checkAndTriggerHighScoreNotification, pushAdminRealtimeNotification } from './adminPanel.js';
 import { CBT_BOOKMARKS_STORAGE_KEY, CBT_MISTAKES_STORAGE_KEY } from './weakVaultAndPlanner.js';
@@ -878,9 +878,22 @@ function _openCbtSscInstructionsModal(found, testId, overrideLiveMinutes) {
       `;
       document.body.appendChild(overlay);
 
-      const closeOverlay = () => overlay.remove();
-      overlay.querySelector('#rp-cbt-inst-close-btn')?.addEventListener('click', closeOverlay);
-      overlay.querySelector('#rp-cbt-inst-cancel-btn')?.addEventListener('click', closeOverlay);
+      const closeOverlay = (cancelledByUser = false) => {
+        overlay.remove();
+        if (cancelledByUser && window.activeScheduledLiveTestObj && !window.isCbtExamActive) {
+          const liveOrigin = window.activeScheduledLiveTestObj._originTab || window.lastOriginTabBeforeTest || 'livetests';
+          window.activeScheduledLiveTestObj = null;
+          window.activeScheduledLiveTestEndTime = null;
+          if (typeof window.stopLiveExamProctoringHeartbeat === 'function') {
+            try { window.stopLiveExamProctoringHeartbeat('ended'); } catch (_hbErr) {}
+          }
+          if (portalState.activeTab !== liveOrigin && typeof navigateTo === 'function') {
+            navigateTo(liveOrigin, false, false);
+          }
+        }
+      };
+      overlay.querySelector('#rp-cbt-inst-close-btn')?.addEventListener('click', () => closeOverlay(true));
+      overlay.querySelector('#rp-cbt-inst-cancel-btn')?.addEventListener('click', () => closeOverlay(true));
 
       const chk = overlay.querySelector('#rp-cbt-inst-confirm-chk');
       const beginBtn = overlay.querySelector('#rp-cbt-inst-begin-btn');
@@ -900,29 +913,40 @@ function _openCbtSscInstructionsModal(found, testId, overrideLiveMinutes) {
         activeCbtLang = chosen;
         const headerLangSel = document.getElementById('cbt-lang-select');
         if (headerLangSel) headerLangSel.value = chosen === 'HI' ? 'hi' : 'en';
-        closeOverlay();
+        closeOverlay(false);
         startCbtMockTest(testId, overrideLiveMinutes, true);
       });
     }
 
 export async function startCbtMockTest(testId, overrideLiveMinutes = null, _skipInstructions = false, _bypassDraftPrompt = false) {
       if (typeof isActionBlockedByUnverifiedEmail === 'function' && isActionBlockedByUnverifiedEmail('starting a CBT Mock Exam')) return;
+      const cleanTargetId = String(testId || '').trim();
+      const lockKey = `cbt:${cleanTargetId || 'generic'}:${_skipInstructions ? 'run' : 'init'}`;
+      if (typeof window.acquireMaterialOpenLock === 'function' && !window.acquireMaterialOpenLock(lockKey, 12000)) return;
+      const isLiveCbtLaunch = Boolean(window.activeScheduledLiveTestObj);
       const startTabEpoch = window._rpTabActionEpoch || 0;
+      const safeOverrideMins = (overrideLiveMinutes !== null && overrideLiveMinutes !== undefined && overrideLiveMinutes !== '' && Number.isFinite(Number(overrideLiveMinutes)) && Number(overrideLiveMinutes) > 0)
+        ? Number(overrideLiveMinutes)
+        : null;
+      try {
       let tests = getAllAvailableCbtTests();
-      let foundRaw = tests.find(t => t.id === testId || t.ID === testId) || tests[0];
-      const rawMatId = String(foundRaw?.ID || foundRaw?.id || testId || '').replace(/^custom_cbt_/, '').trim();
+      const matchTestById = (arr) => cleanTargetId
+        ? arr.find(t => String(t.id || '').trim() === cleanTargetId || String(t.ID || '').trim() === cleanTargetId)
+        : arr[0];
+      let foundRaw = matchTestById(tests);
+      const rawMatId = String(foundRaw?.ID || foundRaw?.id || cleanTargetId || '').replace(/^custom_cbt_/, '').trim();
       const needsHydrate = !foundRaw || ((!Array.isArray(foundRaw.questions) || foundRaw.questions.length === 0) && !foundRaw.remoteQuestionsUrl && rawMatId);
       if (needsHydrate && rawMatId) {
         if (typeof window.showInstantPortalActionLoader === 'function') {
           window.showInstantPortalActionLoader('Loading CBT Exam…', foundRaw?.title || 'Syncing questions…', 10000);
         }
-        await resolveOrHydrateMaterialRecord(rawMatId, { type: 'cbttest', materialId: rawMatId });
-        if ((window._rpTabActionEpoch || 0) !== startTabEpoch) {
+        await resolveOrHydrateMaterialRecord(rawMatId, { type: 'cbttest', materialId: rawMatId, ignoreEpoch: isLiveCbtLaunch });
+        if (!isLiveCbtLaunch && (window._rpTabActionEpoch || 0) !== startTabEpoch) {
           if (typeof window.hideInstantPortalActionLoader === 'function') window.hideInstantPortalActionLoader();
           return;
         }
         tests = getAllAvailableCbtTests();
-        foundRaw = tests.find(t => t.id === testId || t.ID === testId) || foundRaw || tests[0];
+        foundRaw = matchTestById(tests) || foundRaw;
         if (typeof window.hideInstantPortalActionLoader === 'function') window.hideInstantPortalActionLoader();
       }
       if (!foundRaw) {
@@ -1000,7 +1024,7 @@ export async function startCbtMockTest(testId, overrideLiveMinutes = null, _skip
         if (typeof window.hideInstantPortalActionLoader === 'function') {
           window.hideInstantPortalActionLoader();
         }
-        if ((window._rpTabActionEpoch || 0) !== startTabEpoch) return;
+        if (!isLiveCbtLaunch && (window._rpTabActionEpoch || 0) !== startTabEpoch) return;
       }
 
       const resolvedRuleKey = liveRuleKey || found.cbtEvalRuleKey || found.CbtEvalRule || found.cbtEvalRule || '';
@@ -1104,14 +1128,14 @@ export async function startCbtMockTest(testId, overrideLiveMinutes = null, _skip
                 if (resp.ok) remoteText = await resp.text();
               } catch (_proxyErr) {}
             }
-            if (!remoteText && (window._rpTabActionEpoch || 0) === startTabEpoch) {
+            if (!remoteText && (isLiveCbtLaunch || (window._rpTabActionEpoch || 0) === startTabEpoch)) {
               try {
                 const directResp = await timedCbtFetch(fetchUrl);
                 if (directResp.ok) remoteText = await directResp.text();
               } catch (_directErr) {}
             }
           }
-          if ((window._rpTabActionEpoch || 0) !== startTabEpoch) {
+          if (!isLiveCbtLaunch && (window._rpTabActionEpoch || 0) !== startTabEpoch) {
             if (typeof window.hideInstantPortalActionLoader === 'function') window.hideInstantPortalActionLoader();
             return;
           }
@@ -1124,7 +1148,7 @@ export async function startCbtMockTest(testId, overrideLiveMinutes = null, _skip
         } catch (err) {
           console.warn('Failed to fetch remote CBT questions:', err);
         }
-        if ((window._rpTabActionEpoch || 0) !== startTabEpoch) {
+        if (!isLiveCbtLaunch && (window._rpTabActionEpoch || 0) !== startTabEpoch) {
           if (typeof window.hideInstantPortalActionLoader === 'function') window.hideInstantPortalActionLoader();
           return;
         }
@@ -1136,7 +1160,7 @@ export async function startCbtMockTest(testId, overrideLiveMinutes = null, _skip
         }
       }
 
-      if ((window._rpTabActionEpoch || 0) !== startTabEpoch) {
+      if (!isLiveCbtLaunch && (window._rpTabActionEpoch || 0) !== startTabEpoch) {
         if (typeof window.hideInstantPortalActionLoader === 'function') window.hideInstantPortalActionLoader();
         return;
       }
@@ -1151,7 +1175,7 @@ export async function startCbtMockTest(testId, overrideLiveMinutes = null, _skip
       if (typeof window.hideInstantPortalActionLoader === 'function') window.hideInstantPortalActionLoader();
       // Show SSC/TCS Pre-Exam Instructions & Language Picker before launching the timer
       if (!_skipInstructions) {
-        _openCbtSscInstructionsModal(found, testId, overrideLiveMinutes);
+        _openCbtSscInstructionsModal(found, testId, safeOverrideMins);
         return;
       }
 
@@ -1164,10 +1188,15 @@ export async function startCbtMockTest(testId, overrideLiveMinutes = null, _skip
         window.isCbtExamActive = true;
         window.cbtExamStartedAtMs = Date.now();
         if (typeof navigateTo === 'function' && portalState.activeTab !== 'cbttest') {
-          navigateTo('cbttest', false, true);
+          navigateTo('cbttest', false, false);
         }
 
-      window.lastOriginTabBeforeTest = 'cbttest';
+      if (!activeLiveObj) {
+        window.lastOriginTabBeforeTest = 'cbttest';
+      } else {
+        window.lastOriginTabBeforeTest = activeLiveObj._originTab || window.lastOriginTabBeforeTest || 'livetests';
+      }
+      overrideLiveMinutes = safeOverrideMins;
       const cbtHallChk = document.getElementById('cbt-header-hall-sound-chk');
       if (cbtHallChk) cbtHallChk.checked = Boolean(portalState.isExamHallSoundActive);
       const cbtHallProf = document.getElementById('cbt-header-hall-profile-select');
@@ -1590,6 +1619,10 @@ export async function startCbtMockTest(testId, overrideLiveMinutes = null, _skip
       }
 
   try { portalHooks.emit('afterCbtTestStart', ...arguments); } catch (_hk) {}
+      } finally {
+        if (typeof window.releaseMaterialOpenLock === 'function') window.releaseMaterialOpenLock(lockKey);
+        if (typeof window.hideInstantPortalActionLoader === 'function') window.hideInstantPortalActionLoader();
+      }
 }
 
 export function renderCurrentCbtQuestion() {
@@ -2197,6 +2230,12 @@ export function submitCbtExam(forceAutoSubmit = false) {
         liveResultPublishTimeMs: liveResultPublishTimeMs
       };
       window._lastSubmittedCbtRecord = cbtHistoryRecord;
+      window._rpLastCbtLiveOriginTab = activeLiveTestObj
+        ? (activeLiveTestObj._originTab || window.lastOriginTabBeforeTest || 'livetests')
+        : '';
+      const backBtnLabel = activeLiveTestObj
+        ? (window._rpLastCbtLiveOriginTab === 'dashboard' ? 'Back to Dashboard' : 'Back to Live Tests')
+        : 'Back to CBT Mock Catalog';
 
       if (resSec) {
         resSec.style.display = 'block';
@@ -2209,12 +2248,23 @@ export function submitCbtExam(forceAutoSubmit = false) {
               <div style="background:rgba(245,158,11,0.12); border:1px solid rgba(245,158,11,0.4); color:#b45309; padding:12px 18px; border-radius:10px; font-size:13px; font-weight:700; margin-bottom:18px;">
                 🔒 As configured by Admin Panel, the CBT Scorecard &amp; Solutions will be displayed at: <strong>${pubStr}</strong>
               </div>
-              <button class="btn btn-primary" onclick="exitCbtExam()"><i class="fa-solid fa-arrow-left"></i> Back to CBT Mock Catalog</button>
+              <button class="btn btn-primary" onclick="exitCbtExam()"><i class="fa-solid fa-arrow-left"></i> ${backBtnLabel}</button>
             </div>
           `;
         } else {
-          const sectionBreakdown = computeCbtSectionTimeAnalytics(cbtQuestionsReview);
+          const cbtSectionSecondsMap = {};
+          const cbtAnswerMap = {};
+          (cbtQuestionsReview || []).forEach((qr, qIdx) => {
+            const secName = String(qr?.section || 'General').trim() || 'General';
+            cbtSectionSecondsMap[secName] = (cbtSectionSecondsMap[secName] || 0) + Math.max(0, Number(qr?.timeSpentSec || 0));
+            if (qr && qr.userChoice !== undefined && qr.userChoice !== null && qr.userChoice !== -1) {
+              cbtAnswerMap[qIdx] = qr.userChoice;
+            }
+          });
+          const sectionBreakdown = computeCbtSectionTimeAnalytics(cbtQuestionsReview, cbtAnswerMap, cbtSectionSecondsMap);
           const allHistPool = Array.isArray(portalState.allTestHistoryList) ? portalState.allTestHistoryList : [];
+          const myBatchStr = portalState.currentUser?.batch || 'RP-Trail';
+          const myUidStr = portalState.currentUser?.userId || 'GUEST';
           const peerCbtRows = allHistPool
             .filter((h) => String(h.TestType || h.testType || '').toLowerCase().includes('cbt'))
             .map((h) => ({
@@ -2222,9 +2272,12 @@ export function submitCbtExam(forceAutoSubmit = false) {
               batch: String(h.Batch || h.batch || 'RP-Trail'),
               score: Number(h.MarksObtained ?? h.marksObtained ?? h.AccuracyPercentage ?? 0)
             }));
-          const myBatchStr = portalState.currentUser?.batch || 'RP-Trail';
-          const myUidStr = portalState.currentUser?.userId || 'GUEST';
-          const percentileInfo = computeBatchAndAllIndiaPercentile(peerCbtRows, Number(netScore || 0), myBatchStr, myUidStr);
+          peerCbtRows.push({
+            userId: String(myUidStr),
+            batch: String(myBatchStr),
+            score: Number(netScore || 0)
+          });
+          const percentileInfo = computeBatchAndAllIndiaPercentile(peerCbtRows, String(myUidStr), String(myBatchStr));
           const secTableHtml = sectionBreakdown.length > 0 ? `
             <div style="width:100%; max-width:680px; text-align:left; margin-top:6px; border:1px solid var(--border); border-radius:10px; overflow:hidden; background:var(--background);">
               <div style="padding:8px 12px; font-size:12px; font-weight:800; color:var(--secondary); border-bottom:1px solid var(--border);"><i class="fa-solid fa-stopwatch" style="color:var(--primary);"></i> Section-Wise Time Management &amp; Accuracy Analytics</div>
@@ -2232,7 +2285,7 @@ export function submitCbtExam(forceAutoSubmit = false) {
                 <table style="width:100%; border-collapse:collapse; font-size:11.5px;">
                   <thead><tr style="background:var(--surface); border-bottom:1px solid var(--border);"><th style="padding:6px 10px;">Section</th><th style="padding:6px 10px;">Time Spent</th><th style="padding:6px 10px;">Attempted</th><th style="padding:6px 10px;">Correct</th><th style="padding:6px 10px;">Accuracy</th></tr></thead>
                   <tbody>
-                    ${sectionBreakdown.map((sb) => `<tr style="border-bottom:1px solid var(--border);"><td style="padding:6px 10px; font-weight:700;">${escapeHtml(sb.section)}</td><td class="mono-num" style="padding:6px 10px; color:var(--primary); font-weight:800;">${sb.minutesSpent} min (${sb.secondsSpent}s)</td><td class="mono-num" style="padding:6px 10px;">${sb.attempted}/${sb.totalQuestions}</td><td class="mono-num" style="padding:6px 10px; color:#059669; font-weight:700;">${sb.correct}</td><td class="mono-num" style="padding:6px 10px; font-weight:800;">${sb.accuracyPct}%</td></tr>`).join('')}
+                    ${sectionBreakdown.map((sb) => `<tr style="border-bottom:1px solid var(--border);"><td style="padding:6px 10px; font-weight:700;">${escapeHtml(sb.section)}</td><td class="mono-num" style="padding:6px 10px; color:var(--primary); font-weight:800;">${sb.timeMinutes} min (${sb.timeSeconds}s)</td><td class="mono-num" style="padding:6px 10px;">${sb.attempted}/${sb.totalQuestions}</td><td class="mono-num" style="padding:6px 10px; color:#059669; font-weight:700;">${sb.correct}</td><td class="mono-num" style="padding:6px 10px; font-weight:800;">${sb.accuracyPct}%</td></tr>`).join('')}
                   </tbody>
                 </table>
               </div>
@@ -2262,7 +2315,7 @@ export function submitCbtExam(forceAutoSubmit = false) {
                   <i class="fa-solid fa-file-invoice"></i> View Official CBT Scorecard
                 </button>
                 <button type="button" class="btn btn-secondary" onclick="exitCbtExam()">
-                  <i class="fa-solid fa-arrow-left"></i> Back to CBT Mock Catalog
+                  <i class="fa-solid fa-arrow-left"></i> ${backBtnLabel}
                 </button>
               </div>
             </div>
@@ -2394,10 +2447,22 @@ export function exitCbtExam(preserveDraft = false) {
         if (resSec) resSec.style.display = 'none';
         if (catSec) catSec.style.display = 'block';
 
+        const wasLiveCbt = Boolean(
+          window.activeScheduledLiveTestObj ||
+          portalState.activeCbtTest?._liveTestObj ||
+          window._rpLastCbtLiveOriginTab
+        );
+        const liveReturnTab = window.activeScheduledLiveTestObj?._originTab ||
+          portalState.activeCbtTest?._liveTestObj?._originTab ||
+          window._rpLastCbtLiveOriginTab ||
+          window.lastOriginTabBeforeTest ||
+          'livetests';
+
         window.isCbtExamActive = false;
         portalState.activeCbtTest = null;
         window.activeScheduledLiveTestEndTime = null;
         window.activeScheduledLiveTestObj = null;
+        window._rpLastCbtLiveOriginTab = '';
 
         document.body.classList.remove('cbt-exam-fullscreen-lock');
         document.body.classList.remove('immersive-fullscreen-lock');
@@ -2416,20 +2481,31 @@ export function exitCbtExam(preserveDraft = false) {
         }
 
         if (typeof logPortalAction === 'function') {
-          logPortalAction('EXIT_CBT_EXAM', 'Exited CBT Exam to CBT Catalog');
+          logPortalAction('EXIT_CBT_EXAM', wasLiveCbt ? `Exited Live CBT Exam to ${liveReturnTab}` : 'Exited CBT Exam to CBT Catalog');
         }
-        try {
-          if (typeof renderCbtTestCatalog === 'function') renderCbtTestCatalog();
-        } catch (catErr) {
-          console.warn('CBT catalog render warning on exit:', catErr);
-        }
-        if (portalState.activeTab !== 'cbttest' && typeof navigateTo === 'function') {
-          navigateTo('cbttest', false, true);
+        if (wasLiveCbt) {
+          if (portalState.activeTab !== liveReturnTab && typeof navigateTo === 'function') {
+            navigateTo(liveReturnTab, false, false);
+          }
+          const ltGrid = document.getElementById('dedicated-livetests-grid');
+          if (ltGrid && ltGrid.dataset) ltGrid.dataset.rpRenderSig = '';
+          if (typeof window.renderDedicatedLiveTestsTab === 'function') window.renderDedicatedLiveTestsTab();
+          if (typeof window.renderLiveTestsEverywhere === 'function') window.renderLiveTestsEverywhere();
+        } else {
+          try {
+            if (typeof renderCbtTestCatalog === 'function') renderCbtTestCatalog();
+          } catch (catErr) {
+            console.warn('CBT catalog render warning on exit:', catErr);
+          }
+          if (portalState.activeTab !== 'cbttest' && typeof navigateTo === 'function') {
+            navigateTo('cbttest', false, true);
+          }
         }
       } catch (exitErr) {
         console.error('CBT exit recovery fallback:', exitErr);
         window.isCbtExamActive = false;
         portalState.activeCbtTest = null;
+        window._rpLastCbtLiveOriginTab = '';
         document.body.classList.remove('cbt-exam-fullscreen-lock', 'immersive-fullscreen-lock');
         document.documentElement.classList.remove('rp-scroll-locked');
         document.documentElement.style.overflow = '';

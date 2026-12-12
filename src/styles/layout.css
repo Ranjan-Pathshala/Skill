@@ -10,6 +10,52 @@ html, body { background-color: var(--background); color: var(--text); min-height
       flex: 1 0 auto;
     }
 
+#rp-boot-splash {
+      background: var(--background, #f8fafc);
+      color: var(--text, #0f172a);
+    }
+
+#rp-boot-splash img {
+      width: 72px;
+      height: 72px;
+      border-radius: 16px;
+      object-fit: contain;
+      box-shadow: 0 10px 28px rgba(37, 99, 235, 0.18);
+    }
+
+#rp-boot-splash strong {
+      font-weight: 800;
+      font-size: 17px;
+      letter-spacing: -0.01em;
+    }
+
+#rp-boot-splash > span {
+      font-size: 12.5px;
+      color: var(--text-muted, #64748b);
+    }
+
+#rp-boot-splash .rp-boot-bar {
+      width: 164px;
+      height: 4px;
+      border-radius: 999px;
+      background: rgba(37, 99, 235, 0.16);
+      overflow: hidden;
+    }
+
+#rp-boot-splash .rp-boot-bar > span {
+      display: block;
+      width: 48%;
+      height: 100%;
+      border-radius: 999px;
+      background: linear-gradient(90deg, #2563eb, #0ea5e9);
+      animation: rpBootSlide 1.1s ease-in-out infinite;
+    }
+
+@keyframes rpBootSlide {
+      0% { transform: translateX(-110%); }
+      100% { transform: translateX(220%); }
+    }
+
 header {
       background-color: var(--surface);
       border-bottom: 1px solid var(--border);

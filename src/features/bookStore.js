@@ -27,6 +27,7 @@ import {
 } from '../utils/enterpriseHelpers.ts';
 import { buildProtectedMediaProxyUrl } from '../utils/mediaProxy.ts';
 import { ensurePdfLib } from '../utils/lazyScripts.ts';
+import { registerCardBoundaryRetryHandler, renderCardBoundaryHtml, renderSectionBoundary } from '../utils/cardErrorBoundary.ts';
 
 const BOOK_WISHLIST_STORAGE_KEY = 'rp_book_wishlist_v1';
 
@@ -103,7 +104,7 @@ export function resolveBookCoverUrl(rawUrl) {
   if (/drive\.google\.com/i.test(s) && driveIdMatch && driveIdMatch[1]) {
     return `https://lh3.googleusercontent.com/d/${driveIdMatch[1]}=s1200`;
   }
-  return rpSanitizeUrl(s, { allowDrive: true }) || s;
+  return rpSanitizeUrl(s);
 }
 
 function getBookFormatLabel(formatType) {
@@ -451,6 +452,8 @@ function getBookSortEffectivePrice(b) {
 export function renderBookStoreGrid() {
   const grid = document.getElementById('books-catalog-grid');
   if (!grid) return;
+  registerCardBoundaryRetryHandler('bookstore', () => renderBookStoreGrid());
+  renderSectionBoundary(grid, { kind: 'Book Store', title: 'Book catalog couldn\u2019t load right now', retryKey: 'bookstore' }, () => {
 
   const wishlistSet = readBookWishlistSet();
   const wishBadge = document.getElementById('books-wishlist-count');
@@ -500,7 +503,9 @@ export function renderBookStoreGrid() {
     return;
   }
 
-  grid.innerHTML = filtered.map((b) => {
+  grid.innerHTML = filtered.map((b, bIdx) => renderCardBoundaryHtml(
+    { kind: 'Book', id: String(b?.bookId || bIdx), title: String(b?.title || 'Book'), retryKey: 'bookstore' },
+    () => {
     const safeCover = b.coverUrl ? resolveBookCoverUrl(b.coverUrl) : '';
     const unlockedVirtual = getApprovedVirtualOrderForBook(b.bookId);
     const hasPhysical = b.formatType === 'physical' || b.formatType === 'both';
@@ -581,7 +586,8 @@ export function renderBookStoreGrid() {
             </button>` : ''}
         </div>
       </article>`;
-  }).join('');
+  })).join('');
+  });
 }
 
 export function renderMyBookOrdersList() {
@@ -1558,7 +1564,7 @@ export function switchAdminBooksSection(section = 'all', btnEl = null) {
     if (el) el.style.display = (_adminBooksActiveSection === 'all' || _adminBooksActiveSection === key) ? '' : 'none';
   });
   document.querySelectorAll('#admin-sub-books .rp-books-ws-btn').forEach((b) => {
-    const active = b.getAttribute('data-books-sec') === _adminBooksActiveSection || (btnEl && b === btnEl);
+    const active = Boolean(b.getAttribute('data-books-sec') === _adminBooksActiveSection || (btnEl && b === btnEl));
     b.classList.toggle('btn-primary', active);
     b.classList.toggle('btn-secondary', !active);
     b.classList.toggle('is-active', active);

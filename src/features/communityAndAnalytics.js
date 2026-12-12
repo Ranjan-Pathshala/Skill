@@ -6083,13 +6083,11 @@ window.handleUnifiedAttendanceCalendarKeydown = function (ev, currentDay, daysIn
     }
   };
 
-  if (typeof document !== 'undefined') {
-    document.addEventListener('DOMContentLoaded', () => {
-      setTimeout(() => {
-        if (typeof window.refreshPortalDevicePermissionsStatus === 'function') {
-          window.refreshPortalDevicePermissionsStatus();
-        }
-      }, 600);
-    });
-  }
+  onDomReady(() => {
+    setTimeout(() => {
+      if (typeof window.refreshPortalDevicePermissionsStatus === 'function') {
+        window.refreshPortalDevicePermissionsStatus();
+      }
+    }, 600);
+  });
 

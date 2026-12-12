@@ -2002,6 +2002,23 @@ function sendJsonWithOptionalGzip(req: Request, res: Response, status: number, t
   res.setHeader('Vary', 'Accept-Encoding');
   res.setHeader('Content-Type', 'application/json; charset=utf-8');
   const acceptEnc = String(req.headers['accept-encoding'] || '').toLowerCase();
+  if (text.length > 1024 && acceptEnc.includes('br')) {
+    zlib.brotliCompress(
+      Buffer.from(text, 'utf8'),
+      { params: { [zlib.constants.BROTLI_PARAM_QUALITY]: 4 } },
+      (err, brBuf) => {
+        if (err || res.headersSent) {
+          if (!res.headersSent) res.status(status).send(text);
+          return;
+        }
+        res.status(status);
+        res.setHeader('Content-Encoding', 'br');
+        res.setHeader('Content-Length', String(brBuf.length));
+        res.end(brBuf);
+      }
+    );
+    return;
+  }
   if (text.length > 1024 && acceptEnc.includes('gzip')) {
     zlib.gzip(Buffer.from(text, 'utf8'), { level: 6 }, (err, gzBuf) => {
       if (err || res.headersSent) {
@@ -2188,6 +2205,7 @@ async function handleGasProxy(req: Request, res: Response): Promise<void> {
 async function startServer(): Promise<void> {
   const app = express();
   app.disable('x-powered-by');
+  app.set('trust proxy', 1);
   app.use((req: Request, res: Response, next) => {
     if (/\.gs$/i.test(req.path || '')) {
       res.status(404).end();
@@ -2618,8 +2636,8 @@ async function startServer(): Promise<void> {
   });
 
   app.get('/api/live-test-reminders', apiAuxLimiter, async (req: Request, res: Response) => {
-    const authUserId = sanitizeShortText(req.header('x-rp-user-id') || (req.query?.authUserId as string) || '', 80);
-    const authSessionToken = sanitizeShortText(req.header('x-rp-session-token') || (req.query?.authSessionToken as string) || '', 180);
+    const authUserId = sanitizeShortText(req.header('x-rp-user-id') || '', 80);
+    const authSessionToken = sanitizeShortText(req.header('x-rp-session-token') || '', 180);
     if (!authUserId || !authSessionToken || authUserId.toUpperCase() === 'GUEST') {
       res.status(401).json({ success: false, message: 'Authentication required.' });
       return;
@@ -2922,6 +2940,11 @@ async function startServer(): Promise<void> {
     });
   });
 
+  app.all('/api/*', (_req: Request, res: Response) => {
+    res.setHeader('Cache-Control', 'no-store');
+    res.status(404).json({ success: false, message: 'API route not found.' });
+  });
+
   if (!IS_PROD) {
     const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
@@ -2931,7 +2954,7 @@ async function startServer(): Promise<void> {
     app.use(vite.middlewares);
   } else {
     const distDir = path.resolve(__dirname, 'dist');
-    const STATIC_GZIP_CACHE = new Map<string, { gz: Buffer; contentType: string; isHashed: boolean }>();
+    const STATIC_COMPRESSED_CACHE = new Map<string, { br?: Buffer; gz?: Buffer; contentType: string; cacheControl: string }>();
     const COMPRESSIBLE_EXT_MIME: Record<string, string> = {
       '.js': 'application/javascript; charset=utf-8',
       '.mjs': 'application/javascript; charset=utf-8',
@@ -2943,7 +2966,9 @@ async function startServer(): Promise<void> {
     app.use((req: Request, res: Response, next) => {
       if (req.method !== 'GET' && req.method !== 'HEAD') { next(); return; }
       const acceptEnc = String(req.headers['accept-encoding'] || '').toLowerCase();
-      if (!acceptEnc.includes('gzip')) { next(); return; }
+      const wantsBr = acceptEnc.includes('br');
+      const wantsGz = acceptEnc.includes('gzip');
+      if (!wantsBr && !wantsGz) { next(); return; }
       const cleanPath = req.path === '/' ? '/index.html' : req.path;
       if (cleanPath.includes('\0')) { next(); return; }
       const ext = path.extname(cleanPath).toLowerCase();
@@ -2951,22 +2976,40 @@ async function startServer(): Promise<void> {
       if (!mime) { next(); return; }
       const resolved = path.resolve(distDir, '.' + cleanPath);
       if (!resolved.startsWith(distDir + path.sep)) { next(); return; }
-      let entry = STATIC_GZIP_CACHE.get(resolved);
+      let entry = STATIC_COMPRESSED_CACHE.get(resolved);
       if (!entry) {
         if (!fs.existsSync(resolved) || !fs.statSync(resolved).isFile()) { next(); return; }
         const raw = fs.readFileSync(resolved);
         if (raw.byteLength < 1024) { next(); return; }
-        const gz = zlib.gzipSync(raw, { level: 6 });
+        const isSw = cleanPath === '/sw.js' || resolved.endsWith(`${path.sep}sw.js`);
         const isHashed = cleanPath.startsWith('/assets/');
-        entry = { gz, contentType: mime, isHashed };
-        if (STATIC_GZIP_CACHE.size < 120) STATIC_GZIP_CACHE.set(resolved, entry);
+        const cacheControl = isSw
+          ? 'no-cache, no-store, must-revalidate'
+          : (isHashed ? 'public, max-age=31536000, immutable' : 'no-cache');
+        entry = { contentType: mime, cacheControl };
+        if (STATIC_COMPRESSED_CACHE.size < 160) STATIC_COMPRESSED_CACHE.set(resolved, entry);
+        if (wantsBr) {
+          entry.br = zlib.brotliCompressSync(raw, { params: { [zlib.constants.BROTLI_PARAM_QUALITY]: 6 } });
+        }
+        if (wantsGz || !entry.br) {
+          entry.gz = zlib.gzipSync(raw, { level: 6 });
+        }
+      } else {
+        if (wantsBr && !entry.br && fs.existsSync(resolved)) {
+          entry.br = zlib.brotliCompressSync(fs.readFileSync(resolved), { params: { [zlib.constants.BROTLI_PARAM_QUALITY]: 6 } });
+        } else if (!wantsBr && wantsGz && !entry.gz && fs.existsSync(resolved)) {
+          entry.gz = zlib.gzipSync(fs.readFileSync(resolved), { level: 6 });
+        }
       }
+      const useBr = wantsBr && Boolean(entry.br);
+      const payload = useBr ? entry.br! : entry.gz;
+      if (!payload) { next(); return; }
       res.setHeader('Content-Type', entry.contentType);
-      res.setHeader('Content-Encoding', 'gzip');
+      res.setHeader('Content-Encoding', useBr ? 'br' : 'gzip');
       res.setHeader('Vary', 'Accept-Encoding');
-      res.setHeader('Cache-Control', entry.isHashed ? 'public, max-age=31536000, immutable' : 'no-cache');
-      res.setHeader('Content-Length', String(entry.gz.byteLength));
-      res.status(200).end(req.method === 'HEAD' ? undefined : entry.gz);
+      res.setHeader('Cache-Control', entry.cacheControl);
+      res.setHeader('Content-Length', String(payload.byteLength));
+      res.status(200).end(req.method === 'HEAD' ? undefined : payload);
     });
     app.use(express.static(distDir, {
       index: false,
@@ -2980,19 +3023,29 @@ async function startServer(): Promise<void> {
         }
       },
     }));
+    let cachedIndexBr: Buffer | null = null;
     let cachedIndexGz: Buffer | null = null;
     app.get('*', (req: Request, res: Response) => {
       const indexPath = path.join(distDir, 'index.html');
       if (fs.existsSync(indexPath)) {
         res.setHeader('Cache-Control', 'no-cache');
         const acceptEnc = String(req.headers['accept-encoding'] || '').toLowerCase();
+        if (acceptEnc.includes('br')) {
+          if (!cachedIndexBr) cachedIndexBr = zlib.brotliCompressSync(fs.readFileSync(indexPath), { params: { [zlib.constants.BROTLI_PARAM_QUALITY]: 6 } });
+          res.setHeader('Content-Type', 'text/html; charset=utf-8');
+          res.setHeader('Content-Encoding', 'br');
+          res.setHeader('Vary', 'Accept-Encoding');
+          res.setHeader('Content-Length', String(cachedIndexBr.byteLength));
+          res.status(200).end(req.method === 'HEAD' ? undefined : cachedIndexBr);
+          return;
+        }
         if (acceptEnc.includes('gzip')) {
           if (!cachedIndexGz) cachedIndexGz = zlib.gzipSync(fs.readFileSync(indexPath), { level: 6 });
           res.setHeader('Content-Type', 'text/html; charset=utf-8');
           res.setHeader('Content-Encoding', 'gzip');
           res.setHeader('Vary', 'Accept-Encoding');
           res.setHeader('Content-Length', String(cachedIndexGz.byteLength));
-          res.status(200).end(cachedIndexGz);
+          res.status(200).end(req.method === 'HEAD' ? undefined : cachedIndexGz);
           return;
         }
         res.sendFile(indexPath);
@@ -3021,6 +3074,12 @@ async function startServer(): Promise<void> {
 
   app.listen(PORT, '0.0.0.0', () => {
     console.log(`RP Skill Portal server listening on http://0.0.0.0:${PORT}`);
+    // Pre-warm public stats cache once shortly after boot so the first visitor gets an instant cache hit
+    const bootWarmTimer = setTimeout(() => {
+      const gasUrl = resolveGasEndpoint();
+      if (gasUrl) warmPublicStatsCache(gasUrl);
+    }, 1500);
+    if (typeof bootWarmTimer.unref === 'function') bootWarmTimer.unref();
   });
 }
 

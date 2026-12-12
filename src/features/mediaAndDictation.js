@@ -21,6 +21,7 @@ import { computeNormalizedWordRangeTimeline, mapUnifiedOffsetToTrackTarget, norm
 import { canAdminViewMaterialScope, parseBooleanFlag, resolveAttachedPdfDownloadPermission } from '../utils/permissions.ts';
 import { ensurePdfJs, ensurePdfLib } from '../utils/lazyScripts.ts';
 import { normalizeUniversalSourceUrl } from '../utils/enterpriseHelpers.ts';
+import { registerCardBoundaryRetryHandler, renderCardBoundaryHtml, renderSectionBoundary } from '../utils/cardErrorBoundary.ts';
 
 const enterImmersiveFullscreenLock = (...args) => (typeof window.enterImmersiveFullscreenLock === 'function' ? window.enterImmersiveFullscreenLock(...args) : undefined);
 const exitImmersiveFullscreenLock = (...args) => (typeof window.exitImmersiveFullscreenLock === 'function' ? window.exitImmersiveFullscreenLock(...args) : undefined);
@@ -2455,21 +2456,53 @@ window.openMyLiveTestScorecard = function(liveTestId) {
       openLiveBatchMeritListModal(liveTestId);
     };
 
+function _isLiveTestMaterialHydratedForCard(lt) {
+      if (!lt) return true;
+      const catLow = normalizeLiveTestCategoryKey(lt.category || lt.type, lt);
+      if (catLow === 'combined' && Array.isArray(lt.combinedParts) && lt.combinedParts.length > 0) {
+        return lt.combinedParts.every((part) => {
+          const pOv = part && part.customOverrides;
+          if (pOv && pOv.passageText && String(pOv.passageText).trim()) return true;
+          const pMatId = String((part && part.materialId) || '').trim();
+          if (!pMatId) return true;
+          const pMat = (portalState.materialsData || []).find((m) => m && String(m.ID || m.id || '').trim() === pMatId);
+          return Boolean(pMat && isMaterialPayloadHydrated(pMat, part.category || ''));
+        });
+      }
+      if (lt.customOverrides && lt.customOverrides.passageText && String(lt.customOverrides.passageText).trim()) {
+        return true;
+      }
+      const matId = String(lt.materialId || '').trim();
+      if (!matId) return true;
+      const mat = (portalState.materialsData || []).find((m) => m && String(m.ID || m.id || '').trim() === matId);
+      return Boolean(mat && isMaterialPayloadHydrated(mat, catLow));
+    }
+
 function _buildLiveTestListStructuralSig(items, nowMs, extraPrefix = '') {
-      return extraPrefix + '|' + (items || []).map(lt => {
+      const loadingFlag = window.isPortalDataLoading ? 1 : 0;
+      const matsCount = Array.isArray(portalState.materialsData) ? portalState.materialsData.length : 0;
+      return `${extraPrefix}|L=${loadingFlag}|M=${matsCount}|` + (items || []).map(lt => {
         const sMs = new Date(lt.startTime).getTime();
         const eMs = new Date(lt.endTime).getTime();
         const phase = nowMs < sMs ? 'up' : (nowMs < eMs ? 'live' : 'end');
         const ann = getLiveTestResultAnnouncementState(lt);
         const stInfo = _collectLiveTestParticipantsAndUserStatus(lt);
+        const matReady = _isLiveTestMaterialHydratedForCard(lt) ? 1 : 0;
+        const meta = _resolveLiveTestCardMeta(lt);
         const ovSig = lt.customOverrides ? `${lt.customOverrides.wordFrom || ''}-${lt.customOverrides.wordTo || ''}-${(lt.customOverrides.passageText || '').length}` : '';
-        return `${lt.id}:${phase}:${ann.announced ? 1 : 0}:${stInfo.attempted ? 1 : 0}:${stInfo.userRank}/${stInfo.totalParticipants}:${lt.category}:${lt.title}:${lt.targetBatch}:${lt.evalRuleKey || ''}:${lt.materialId || ''}:${ovSig}`;
+        return `${lt.id}:${phase}:${ann.announced ? 1 : 0}:${stInfo.attempted ? 1 : 0}:${stInfo.userRank}/${stInfo.totalParticipants}:${matReady}:${meta.wordCount || 0}:${meta.questionCount || 0}:${lt.category}:${lt.title}:${lt.targetBatch}:${lt.evalRuleKey || ''}:${lt.materialId || ''}:${ovSig}`;
       }).join('||');
     }
 
 export function renderDedicatedLiveTestsTab() {
       const grid = document.getElementById('dedicated-livetests-grid');
       if (!grid) return;
+      registerCardBoundaryRetryHandler('livetests', () => {
+        const g = document.getElementById('dedicated-livetests-grid');
+        if (g) delete g.dataset.rpRenderSig;
+        renderDedicatedLiveTestsTab();
+      });
+      renderSectionBoundary(grid, { kind: 'Live Tests', title: 'Live Tests couldn\u2019t load right now', retryKey: 'livetests' }, () => {
       const rawList = getScheduledLiveTestsList();
       const nowMs = Date.now();
       const isAdmin = portalState.currentUser && ['admin', 'superadmin'].includes(String(portalState.currentUser.role || '').toLowerCase());
@@ -2585,7 +2618,9 @@ export function renderDedicatedLiveTestsTab() {
         return;
       }
 
-      grid.innerHTML = filtered.map(lt => {
+      grid.innerHTML = filtered.map((lt, ltIdx) => renderCardBoundaryHtml(
+        { kind: 'Live Test', id: String(lt?.id || ltIdx), title: String(lt?.title || 'Live Test'), retryKey: 'livetests' },
+        () => {
         const sMs = new Date(lt.startTime).getTime();
         const eMs = new Date(lt.endTime).getTime();
         const isLive = nowMs >= sMs && nowMs < eMs;
@@ -2655,9 +2690,10 @@ export function renderDedicatedLiveTestsTab() {
         } else if (isLive) {
           const secsLeft = Math.max(0, Math.floor((eMs - nowMs) / 1000));
           const leftLabel = formatLiveTestCountdown(secsLeft);
+          const isMatSyncing = Boolean(window.isPortalDataLoading && !_isLiveTestMaterialHydratedForCard(lt));
           statusHtml = `<span class="mono-num" style="color:#dc2626; font-weight:800; font-size:11.5px;"><i class="fa-solid fa-circle" style="font-size:8px; margin-right:3px;"></i><span data-lt-countdown="${escapeHtml(lt.id)}" data-lt-mode="live" data-lt-target-ms="${eMs}" data-lt-prefix="LIVE • " data-lt-suffix="">LIVE • ${leftLabel}</span></span>`;
           actionHtml = `
-            <button type="button" class="btn btn-danger btn-sm" onclick="launchScheduledLiveTest('${lt.id}')"><i class="fa-solid fa-bolt"></i> Start Live Test</button>
+            <button type="button" class="btn btn-danger btn-sm" ${isMatSyncing ? 'data-rp-syncing="1"' : ''} onclick="launchScheduledLiveTest('${lt.id}')"><i class="fa-solid ${isMatSyncing ? 'fa-spinner fa-spin' : 'fa-bolt'}"></i> ${isMatSyncing ? 'Syncing… (Tap to Open)' : 'Start Live Test'}</button>
           `;
         } else if (isUp) {
           const secsUntil = Math.max(1, Math.floor((sMs - nowMs) / 1000));
@@ -2707,7 +2743,8 @@ export function renderDedicatedLiveTestsTab() {
             <div style="display:flex; gap:8px; flex-wrap:wrap; padding:10px 14px; border-top:1px solid var(--border); background:var(--background);">${actionHtml}</div>
           </div>
         `;
-      }).join('');
+      })).join('');
+      });
     }
 
 export function renderLiveTestsEverywhere() {
@@ -2805,7 +2842,9 @@ export function renderLiveTestsEverywhere() {
           </div>
         `;
 
-        const cardsHtml = items.map(lt => {
+        const cardsHtml = items.map((lt, ltIdx) => renderCardBoundaryHtml(
+          { kind: 'Live Test', id: String(lt?.id || ltIdx), title: String(lt?.title || 'Live Test'), retryKey: 'dashboard-livetests', compact: true },
+          () => {
           const sMs = new Date(lt.startTime).getTime();
           const eMs = new Date(lt.endTime).getTime();
           const isUpcoming = nowMs < sMs;
@@ -2852,8 +2891,9 @@ export function renderLiveTestsEverywhere() {
             actionBtn = `<button class="btn btn-primary btn-sm" style="background:#d97706; border-color:#d97706;" onclick="openLiveBatchContestLobby('${safeLtIdAttr}')"><i class="fa-solid fa-hourglass-start"></i> Enter Lobby</button>`;
           } else if (isLiveNow) {
             const secsLeft = Math.max(0, Math.floor((eMs - nowMs) / 1000));
+            const isMatSyncingDash = Boolean(window.isPortalDataLoading && !_isLiveTestMaterialHydratedForCard(lt));
             timeBadge = `<span class="mono-num" style="color:#059669; font-size:11.5px; font-weight:800;" data-lt-countdown="${escapeHtml(lt.id)}" data-lt-mode="live" data-lt-target-ms="${eMs}" data-lt-prefix="● LIVE NOW (" data-lt-suffix=" left)">● LIVE NOW (${formatLiveTestCountdown(secsLeft)} left)</span>`;
-            actionBtn = `<div style="display:flex; gap:6px; flex-wrap:wrap;"><button class="btn btn-danger btn-sm" onclick="launchScheduledLiveTest('${safeLtIdAttr}')"><i class="fa-solid fa-bolt"></i> Start Now</button></div>`;
+            actionBtn = `<div style="display:flex; gap:6px; flex-wrap:wrap;"><button class="btn btn-danger btn-sm" ${isMatSyncingDash ? 'data-rp-syncing="1"' : ''} onclick="launchScheduledLiveTest('${safeLtIdAttr}')"><i class="fa-solid ${isMatSyncingDash ? 'fa-spinner fa-spin' : 'fa-bolt'}"></i> ${isMatSyncingDash ? 'Syncing…' : 'Start Now'}</button></div>`;
           } else {
             timeBadge = `<span style="color:var(--text-muted); font-size:11.5px; font-weight:700;">Ended (${new Date(eMs).toLocaleTimeString([], {hour:'2-digit', minute:'2-digit'})})</span>`;
             actionBtn = `<span style="font-size:11px; font-weight:700; color:var(--text-muted); display:inline-flex; align-items:center; gap:4px;"><i class="fa-solid fa-lock"></i> Ranks Locked</span>`;
@@ -2887,28 +2927,36 @@ export function renderLiveTestsEverywhere() {
               <div class="rp-dash-live-strip-actions">${actionBtn}</div>
             </div>
           `;
-        }).join('');
+        })).join('');
         return `${headerBarHtml}<div class="rp-dash-live-strip-list">${cardsHtml}</div>`;
       };
 
+      registerCardBoundaryRetryHandler('dashboard-livetests', () => {
+        const el = document.getElementById('dashboard-live-tests-strip');
+        if (el) delete el.dataset.rpRenderSig;
+        renderLiveTestsEverywhere();
+      });
+
       const renderStripWithoutBlink = (el, items, keyPrefix) => {
         if (!el) return;
-        if (items.length > 0) {
-          el.style.display = 'block';
-          const sig = _buildLiveTestListStructuralSig(items, nowMs, `${keyPrefix}:tot=${sortedFullList.length}:exp=${isDashExpanded ? 1 : 0}`);
-          if (el.dataset.rpRenderSig === sig) {
-            _updateLiveTestCountdownsInPlace(el, nowMs);
+        renderSectionBoundary(el, { kind: 'Live Tests Strip', title: 'Live Tests strip paused', retryKey: 'dashboard-livetests' }, () => {
+          if (items.length > 0) {
+            el.style.display = 'block';
+            const sig = _buildLiveTestListStructuralSig(items, nowMs, `${keyPrefix}:tot=${sortedFullList.length}:exp=${isDashExpanded ? 1 : 0}`);
+            if (el.dataset.rpRenderSig === sig) {
+              _updateLiveTestCountdownsInPlace(el, nowMs);
+            } else {
+              el.dataset.rpRenderSig = sig;
+              el.innerHTML = buildStripHtml(items);
+            }
           } else {
-            el.dataset.rpRenderSig = sig;
-            el.innerHTML = buildStripHtml(items);
+            if (el.dataset.rpRenderSig !== 'EMPTY') {
+              el.dataset.rpRenderSig = 'EMPTY';
+              el.style.display = 'none';
+              el.innerHTML = '';
+            }
           }
-        } else {
-          if (el.dataset.rpRenderSig !== 'EMPTY') {
-            el.dataset.rpRenderSig = 'EMPTY';
-            el.style.display = 'none';
-            el.innerHTML = '';
-          }
-        }
+        });
       };
 
       renderStripWithoutBlink(document.getElementById('dashboard-live-tests-strip'), dashVisibleItems, 'dash');
@@ -3328,263 +3376,320 @@ function resolveLiveTestEvaluationRuleKey(lt) {
 
 export async function launchScheduledLiveTest(liveTestId) {
       const targetId = String(liveTestId || '').trim();
-      const list = getScheduledLiveTestsList();
-      const rawLt = list.find(x => String(x.id) === targetId);
-      const lt = normalizeScheduledLiveTestRecord(rawLt);
-      if (!lt) {
-        showToast('Scheduled Live Test not found.');
-        return;
-      }
-      const isLauncherAdmin = portalState.currentUser && ['admin', 'superadmin'].includes(String(portalState.currentUser.role || '').toLowerCase());
-      const tbLaunch = String(lt.targetBatch || 'ALL').trim();
-      if (!isLauncherAdmin && tbLaunch && tbLaunch.toUpperCase() !== 'ALL') {
-        const myBatchLaunch = portalState.currentUser && typeof getUserAssignedBatch === 'function'
-          ? getUserAssignedBatch(portalState.currentUser.userId || portalState.currentUser.mobile, portalState.currentUser.batch || portalState.currentUser.Batch)
-          : 'RP-Trail';
-        const mySetLaunch = new Set(String(myBatchLaunch || 'RP-Trail').split(/[,;|]/).map(b => b.trim().toLowerCase()).filter(Boolean));
-        const targetsLaunch = tbLaunch.split(/[,;|]/).map(b => b.trim().toLowerCase()).filter(Boolean);
-        if (!targetsLaunch.some(t => t === 'all' || mySetLaunch.has(t))) {
-          showToast(`🔒 Locked: This Live Test is restricted to Batch: ${tbLaunch}.`);
-          return;
-        }
-      }
-      const nowMs = Date.now();
-      const sMs = new Date(lt.startTime).getTime();
-      const eMs = new Date(lt.endTime).getTime();
-      const existingAttempt = _collectLiveTestParticipantsAndUserStatus(lt);
-      const isFreeTierUser = (typeof window.isUserFreeTierOnly === 'function') ? window.isUserFreeTierOnly() : false;
-      const canReattemptThisLiveTest = nowMs < eMs && (lt.reattemptScope === 'all' || (Boolean(lt.allowReattempt) && !isFreeTierUser));
-      if (existingAttempt.attempted && !canReattemptThisLiveTest) {
-        const ann = getLiveTestResultAnnouncementState(lt);
-        if (isFreeTierUser && lt.reattemptScope !== 'all') {
-          showToast('Free Tier (RP-Trail) allows 1 attempt per Live Test unless Admin enables "All Batches" reattempt. Showing your Live Result.');
-        } else if (nowMs < eMs && !lt.allowReattempt) {
-          showToast('Reattempt is disabled by Admin for this Live Test. Showing your submission status.');
-        } else if (ann.announced) {
-          showToast('✅ You have already submitted this Live Test. Showing your Live Result & Rank.');
-        } else {
-          showToast(`✅ You have already submitted this Live Test. Result announces on ${ann.publishTimeLabel}.`);
-        }
-        openLiveBatchMeritListModal(lt.id);
-        return;
-      }
-      if (nowMs < sMs) {
-        showToast(`⏳ This Live Test has not started yet. Starts at ${new Date(sMs).toLocaleTimeString()}.`);
-        return;
-      }
-      if (nowMs >= eMs) {
-        showToast('🛑 This Live Test window has already ended.');
-        return;
-      }
-      const startTabEpoch = window._rpTabActionEpoch || 0;
-      if (typeof window.showInstantPortalActionLoader === 'function') {
-        window.showInstantPortalActionLoader('Launching Live Exam…', lt.title || 'Preparing Live Exam Room', 2400);
-      }
-
-      const ltCat = normalizeLiveTestCategoryKey(lt.category || lt.type, lt) || 'typingtest';
-
-      // Item #14: Combined Multi-Type Live Test Orchestrator (2+ sequential test stages inside one live exam)
-      if (ltCat === 'combined' && Array.isArray(lt.combinedParts) && lt.combinedParts.length >= 2) {
-        window._rpActiveCombinedLiveTestState = {
-          liveTest: lt,
-          parts: lt.combinedParts.slice(),
-          currentIndex: 0,
-          results: []
-        };
-        await launchCombinedLiveTestStage(0);
-        return;
-      }
-
-      const allKnownMats = () => {
-        const map = new Map();
-        [...(portalState.materialsData || []), ...((portalState.adminData && portalState.adminData.materials) || [])].forEach(m => {
-          if (m && (m.ID || m.id)) map.set(String(m.ID || m.id), m);
-        });
-        return Array.from(map.values());
-      };
-
-      // If target material is not yet cached locally, pull fresh materials from Google Sheets before launching!
-      if (lt.materialId && !allKnownMats().some(m => String(m.ID || m.id) === String(lt.materialId))) {
-        try {
-          const matRes = await apiCall('getMaterials', { type: 'all', includeScheduled: true }, true);
-          if ((window._rpTabActionEpoch || 0) !== startTabEpoch) return;
-          if (matRes && matRes.success && Array.isArray(matRes.materials) && matRes.materials.length > 0) {
-            const byId = new Map();
-            [...(portalState.materialsData || []), ...matRes.materials.map(m => normalizeMaterialRecord(m))].forEach(m => {
-              if (m && (m.ID || m.id)) byId.set(String(m.ID || m.id), m);
-            });
-            portalState.materialsData = Array.from(byId.values());
-          }
-        } catch (_fetchErr) {}
-      }
-      if ((window._rpTabActionEpoch || 0) !== startTabEpoch) return;
-
-      const resolvedRuleKey = resolveLiveTestEvaluationRuleKey(lt);
-      const ov = lt.customOverrides || {};
-      const baseRuleObj = (resolvedRuleKey && portalState.allEvaluationRules && portalState.allEvaluationRules[resolvedRuleKey])
-        ? portalState.allEvaluationRules[resolvedRuleKey]
-        : null;
-      const isAudioLiveCat = ltCat === 'audio';
-      const clonedRule = baseRuleObj ? {
-        ...baseRuleObj,
-        ...(isAudioLiveCat && ov.readingTimeMinutes !== null && ov.readingTimeMinutes !== undefined && String(ov.readingTimeMinutes) !== ''
-          ? { readingTimeMinutes: Number(ov.readingTimeMinutes) }
-          : {})
-      } : null;
-
-      const slicePassageByWordRange = (text, wordFrom, wordTo) => {
-        const clean = String(text || '').trim();
-        if (!clean) return '';
-        const fRaw = parseInt(String(wordFrom || ''), 10);
-        const tRaw = parseInt(String(wordTo || ''), 10);
-        if (!Number.isFinite(fRaw) && !Number.isFinite(tRaw)) return clean;
-        const wordsArr = clean.split(/\s+/).filter(Boolean);
-        if (wordsArr.length === 0) return clean;
-        const fW = (Number.isFinite(fRaw) && fRaw >= 1) ? Math.min(wordsArr.length, fRaw) : 1;
-        const tW = (Number.isFinite(tRaw) && tRaw >= fW) ? Math.min(wordsArr.length, tRaw) : wordsArr.length;
-        return wordsArr.slice(fW - 1, tW).join(' ');
-      };
-
-      const cloneMaterialWithOverrides = (origMat, catKind = 'typingtest') => {
-        if (!origMat) return null;
-        const cloned = normalizeMaterialRecord({ ...origMat });
-        const normKind = normalizeLiveTestCategoryKey(catKind || origMat.Type, lt) || 'typingtest';
-        if (lt.title) cloned.Title = lt.title;
-        if (normKind === 'pitman' && ov.pitmanImageUrl && String(ov.pitmanImageUrl).trim()) {
-          cloned.ThumbnailUrl = String(ov.pitmanImageUrl).trim();
-        }
-        if (normKind === 'audio') {
-          let extraObj = {};
-          if (cloned.ExtraMetaJson && cloned.ExtraMetaJson !== '-') {
-            if (typeof cloned.ExtraMetaJson === 'object') extraObj = { ...cloned.ExtraMetaJson };
-            else {
-              try { extraObj = JSON.parse(String(cloned.ExtraMetaJson)); } catch (_pe) {}
-            }
-          }
-          if (ov.mediaStartTime !== undefined && ov.mediaStartTime !== null && String(ov.mediaStartTime).trim() !== '') {
-            const normS = normalizeMediaClipTimeValue(ov.mediaStartTime);
-            cloned.MediaStartTime = normS;
-            extraObj.MediaStartTime = normS;
-          }
-          if (ov.mediaEndTime !== undefined && ov.mediaEndTime !== null && String(ov.mediaEndTime).trim() !== '') {
-            const normE = normalizeMediaClipTimeValue(ov.mediaEndTime);
-            cloned.MediaEndTime = normE;
-            extraObj.MediaEndTime = normE;
-          }
-          if (Array.isArray(ov.mergedAudioTracks) && ov.mergedAudioTracks.length > 0) {
-            const normMerged = ov.mergedAudioTracks.map(tr => ({
-              ...tr,
-              startTime: normalizeMediaClipTimeValue(tr && (tr.startTime ?? tr.startSec)),
-              endTime: normalizeMediaClipTimeValue(tr && (tr.endTime ?? tr.endSec))
-            }));
-            cloned.MergedAudioTracks = normMerged;
-            extraObj.MergedAudioTracks = normMerged;
-          }
-          if (Object.keys(extraObj).length > 0) {
-            cloned.ExtraMetaJson = JSON.stringify(extraObj);
-          }
-        }
-        const extractedOrig = _extractLiveMaterialDetails(cloned, normKind);
-        const effectiveBasePassage = (ov.passageText && String(ov.passageText).trim())
-          ? String(ov.passageText).trim()
-          : extractedOrig.passage;
-
-        if (effectiveBasePassage) {
-          if (normKind === 'audio') {
-            // Audio keeps full edited passage so wordFrom/wordTo syncs audio time-snap, TTS, AND transcription
-            if (cloned.ThumbnailUrl && !_isLiveMediaUrlString(cloned.ThumbnailUrl)) {
-              cloned.ThumbnailUrl = effectiveBasePassage;
-            } else if (!_isLiveMediaUrlString(cloned.ContentOrUrl)) {
-              cloned.ContentOrUrl = effectiveBasePassage;
-            } else {
-              cloned.ThumbnailUrl = effectiveBasePassage;
-            }
-          } else {
-            // Typing & Pitman immediately slice by wordFrom/wordTo if specified!
-            const finalText = slicePassageByWordRange(effectiveBasePassage, ov.wordFrom, ov.wordTo);
-            cloned.ContentOrUrl = finalText;
-          }
-        }
-        cloned._liveTestId = String(lt.id || '');
-        cloned._liveTestObj = { ...lt, category: ltCat, type: ltCat, _resolvedEvalRuleKey: resolvedRuleKey, _clonedRule: clonedRule };
-        return cloned;
-      };
+      const lockKey = `livetest:${targetId || 'generic'}`;
+      if (!acquireMaterialOpenLock(lockKey, 15000)) return;
 
       const clearStuckLiveTestState = () => {
         window.activeScheduledLiveTestObj = null;
         window.activeScheduledLiveTestEndTime = null;
+        if (typeof window.stopLiveExamProctoringHeartbeat === 'function') {
+          try { window.stopLiveExamProctoringHeartbeat('ended'); } catch (_hbErr) {}
+        }
       };
-      window.activeScheduledLiveTestObj = { ...lt, category: ltCat, type: ltCat, _resolvedEvalRuleKey: resolvedRuleKey, _clonedRule: clonedRule };
-      window.activeScheduledLiveTestEndTime = eMs;
-      if (typeof window.startLiveExamProctoringHeartbeat === 'function') {
-        window.startLiveExamProctoringHeartbeat(window.activeScheduledLiveTestObj);
-      }
-      const matsPool = allKnownMats();
 
-      if (ltCat === 'cbttest') {
-        window.lastOriginTabBeforeTest = portalState.activeTab === 'livetests' ? 'livetests' : 'cbttest';
-        navigateTo('cbttest', false, true);
-        const cbtList = typeof getAllAvailableCbtTests === 'function' ? getAllAvailableCbtTests() : [];
-        const targetCbt = cbtList.find(t => String(t.ID || t.id) === String(lt.materialId)) || cbtList[0];
-        if (targetCbt) {
-          startCbtMockTest(targetCbt.ID || targetCbt.id, resolvedRuleKey || null);
+      try {
+        const list = getScheduledLiveTestsList();
+        const rawLt = list.find(x => String(x.id) === targetId);
+        const lt = normalizeScheduledLiveTestRecord(rawLt);
+        if (!lt) {
+          showToast('Scheduled Live Test not found.');
+          return;
+        }
+        const isLauncherAdmin = portalState.currentUser && ['admin', 'superadmin'].includes(String(portalState.currentUser.role || '').toLowerCase());
+        const tbLaunch = String(lt.targetBatch || 'ALL').trim();
+        if (!isLauncherAdmin && tbLaunch && tbLaunch.toUpperCase() !== 'ALL') {
+          const myBatchLaunch = portalState.currentUser && typeof getUserAssignedBatch === 'function'
+            ? getUserAssignedBatch(portalState.currentUser.userId || portalState.currentUser.mobile, portalState.currentUser.batch || portalState.currentUser.Batch)
+            : 'RP-Trail';
+          const mySetLaunch = new Set(String(myBatchLaunch || 'RP-Trail').split(/[,;|]/).map(b => b.trim().toLowerCase()).filter(Boolean));
+          const targetsLaunch = tbLaunch.split(/[,;|]/).map(b => b.trim().toLowerCase()).filter(Boolean);
+          if (!targetsLaunch.some(t => t === 'all' || mySetLaunch.has(t))) {
+            showToast(`🔒 Locked: This Live Test is restricted to Batch: ${tbLaunch}.`);
+            return;
+          }
+        }
+        const nowMs = Date.now();
+        const sMs = new Date(lt.startTime).getTime();
+        const eMs = new Date(lt.endTime).getTime();
+        const existingAttempt = _collectLiveTestParticipantsAndUserStatus(lt);
+        const isFreeTierUser = (typeof window.isUserFreeTierOnly === 'function') ? window.isUserFreeTierOnly() : false;
+        const canReattemptThisLiveTest = nowMs < eMs && (lt.reattemptScope === 'all' || (Boolean(lt.allowReattempt) && !isFreeTierUser));
+        if (existingAttempt.attempted && !canReattemptThisLiveTest) {
+          const ann = getLiveTestResultAnnouncementState(lt);
+          if (isFreeTierUser && lt.reattemptScope !== 'all') {
+            showToast('Free Tier (RP-Trail) allows 1 attempt per Live Test unless Admin enables "All Batches" reattempt. Showing your Live Result.');
+          } else if (nowMs < eMs && !lt.allowReattempt) {
+            showToast('Reattempt is disabled by Admin for this Live Test. Showing your submission status.');
+          } else if (ann.announced) {
+            showToast('✅ You have already submitted this Live Test. Showing your Live Result & Rank.');
+          } else {
+            showToast(`✅ You have already submitted this Live Test. Result announces on ${ann.publishTimeLabel}.`);
+          }
+          openLiveBatchMeritListModal(lt.id);
+          return;
+        }
+        if (nowMs < sMs) {
+          showToast(`⏳ This Live Test has not started yet. Starts at ${new Date(sMs).toLocaleTimeString()}.`);
+          return;
+        }
+        if (nowMs >= eMs) {
+          showToast('🛑 This Live Test window has already ended.');
+          return;
+        }
+
+        const originTabBeforeLive = portalState.activeTab || 'livetests';
+        window.lastOriginTabBeforeTest = originTabBeforeLive;
+
+        if (typeof window.showInstantPortalActionLoader === 'function') {
+          window.showInstantPortalActionLoader('Launching Live Exam…', lt.title || 'Preparing Live Exam Room', 12000);
+        }
+
+        const ltCat = normalizeLiveTestCategoryKey(lt.category || lt.type, lt) || 'typingtest';
+
+        // Ensure evaluation rules are loaded from server/cache before resolving rule key
+        if (typeof window.ensureEvaluationRulesHydrated === 'function') {
+          await window.ensureEvaluationRulesHydrated(lt.evalRuleKey || '');
+        }
+
+        // Item #14: Combined Multi-Type Live Test Orchestrator (2+ sequential test stages inside one live exam)
+        if (ltCat === 'combined' && Array.isArray(lt.combinedParts) && lt.combinedParts.length >= 2) {
+          window._rpActiveCombinedLiveTestState = {
+            liveTest: lt,
+            parts: lt.combinedParts.slice(),
+            currentIndex: 0,
+            results: [],
+            originTab: originTabBeforeLive
+          };
+          await launchCombinedLiveTestStage(0);
+          return;
+        }
+
+        const allKnownMats = () => {
+          const map = new Map();
+          [...(portalState.materialsData || []), ...((portalState.adminData && portalState.adminData.materials) || [])].forEach(m => {
+            if (m && (m.ID || m.id)) map.set(String(m.ID || m.id), m);
+          });
+          return Array.from(map.values());
+        };
+
+        const hydrateTargetLiveMaterial = async (matId, catType) => {
+          const cleanMatId = String(matId || '').trim();
+          let existing = cleanMatId ? allKnownMats().find(m => String(m.ID || m.id) === cleanMatId) : null;
+          if (existing && isMaterialPayloadHydrated(existing, catType)) return existing;
+
+          if (cleanMatId && typeof resolveOrHydrateMaterialRecord === 'function') {
+            const hydrated = await resolveOrHydrateMaterialRecord(existing || cleanMatId, {
+              type: catType,
+              materialId: cleanMatId,
+              ignoreEpoch: true
+            });
+            if (hydrated && isMaterialPayloadHydrated(hydrated, catType)) return hydrated;
+            if (hydrated) existing = hydrated;
+          }
+
+          if (!existing || !isMaterialPayloadHydrated(existing, catType)) {
+            try {
+              const matRes = await apiCall('getMaterials', { type: 'all', includeScheduled: true }, true);
+              if (matRes && matRes.success && Array.isArray(matRes.materials) && matRes.materials.length > 0) {
+                const byId = new Map();
+                [...(portalState.materialsData || []), ...matRes.materials.map(m => normalizeMaterialRecord(m))].forEach(m => {
+                  if (m && (m.ID || m.id)) byId.set(String(m.ID || m.id), m);
+                });
+                portalState.materialsData = Array.from(byId.values());
+                if (portalState.globalData) portalState.globalData.materials = portalState.materialsData;
+              }
+            } catch (_fetchErr) {}
+            if (cleanMatId) {
+              existing = allKnownMats().find(m => String(m.ID || m.id) === cleanMatId) || existing;
+              if (existing && !isMaterialPayloadHydrated(existing, catType) && typeof resolveOrHydrateMaterialRecord === 'function') {
+                existing = await resolveOrHydrateMaterialRecord(existing, {
+                  type: catType,
+                  materialId: cleanMatId,
+                  ignoreEpoch: true,
+                  skipSyncWait: true
+                }) || existing;
+              }
+            }
+          }
+          return existing;
+        };
+
+        const ov = lt.customOverrides || {};
+        const hasCustomOverridePassage = Boolean(ov.passageText && String(ov.passageText).trim());
+        const hydratedLinkedMat = lt.materialId ? await hydrateTargetLiveMaterial(lt.materialId, ltCat) : null;
+
+        const resolvedRuleKey = resolveLiveTestEvaluationRuleKey(lt);
+        const baseRuleObj = (resolvedRuleKey && portalState.allEvaluationRules && portalState.allEvaluationRules[resolvedRuleKey])
+          ? portalState.allEvaluationRules[resolvedRuleKey]
+          : null;
+        const isAudioLiveCat = ltCat === 'audio';
+        const clonedRule = baseRuleObj ? {
+          ...baseRuleObj,
+          ...(isAudioLiveCat && ov.readingTimeMinutes !== null && ov.readingTimeMinutes !== undefined && String(ov.readingTimeMinutes) !== ''
+            ? { readingTimeMinutes: Number(ov.readingTimeMinutes) }
+            : {})
+        } : null;
+
+        const slicePassageByWordRange = (text, wordFrom, wordTo) => {
+          const clean = String(text || '').trim();
+          if (!clean) return '';
+          const fRaw = parseInt(String(wordFrom || ''), 10);
+          const tRaw = parseInt(String(wordTo || ''), 10);
+          if (!Number.isFinite(fRaw) && !Number.isFinite(tRaw)) return clean;
+          const wordsArr = clean.split(/\s+/).filter(Boolean);
+          if (wordsArr.length === 0) return clean;
+          const fW = (Number.isFinite(fRaw) && fRaw >= 1) ? Math.min(wordsArr.length, fRaw) : 1;
+          const tW = (Number.isFinite(tRaw) && tRaw >= fW) ? Math.min(wordsArr.length, tRaw) : wordsArr.length;
+          return wordsArr.slice(fW - 1, tW).join(' ');
+        };
+
+        const cloneMaterialWithOverrides = (origMat, catKind = 'typingtest') => {
+          if (!origMat) return null;
+          const cloned = normalizeMaterialRecord({ ...origMat });
+          const normKind = normalizeLiveTestCategoryKey(catKind || origMat.Type, lt) || 'typingtest';
+          if (lt.title) cloned.Title = lt.title;
+          if (normKind === 'pitman' && ov.pitmanImageUrl && String(ov.pitmanImageUrl).trim()) {
+            cloned.ThumbnailUrl = String(ov.pitmanImageUrl).trim();
+          }
+          if (normKind === 'audio') {
+            let extraObj = {};
+            if (cloned.ExtraMetaJson && cloned.ExtraMetaJson !== '-') {
+              if (typeof cloned.ExtraMetaJson === 'object') extraObj = { ...cloned.ExtraMetaJson };
+              else {
+                try { extraObj = JSON.parse(String(cloned.ExtraMetaJson)); } catch (_pe) {}
+              }
+            }
+            if (ov.mediaStartTime !== undefined && ov.mediaStartTime !== null && String(ov.mediaStartTime).trim() !== '') {
+              const normS = normalizeMediaClipTimeValue(ov.mediaStartTime);
+              cloned.MediaStartTime = normS;
+              extraObj.MediaStartTime = normS;
+            }
+            if (ov.mediaEndTime !== undefined && ov.mediaEndTime !== null && String(ov.mediaEndTime).trim() !== '') {
+              const normE = normalizeMediaClipTimeValue(ov.mediaEndTime);
+              cloned.MediaEndTime = normE;
+              extraObj.MediaEndTime = normE;
+            }
+            if (Array.isArray(ov.mergedAudioTracks) && ov.mergedAudioTracks.length > 0) {
+              const normMerged = ov.mergedAudioTracks.map(tr => ({
+                ...tr,
+                startTime: normalizeMediaClipTimeValue(tr && (tr.startTime ?? tr.startSec)),
+                endTime: normalizeMediaClipTimeValue(tr && (tr.endTime ?? tr.endSec))
+              }));
+              cloned.MergedAudioTracks = normMerged;
+              extraObj.MergedAudioTracks = normMerged;
+            }
+            if (Object.keys(extraObj).length > 0) {
+              cloned.ExtraMetaJson = JSON.stringify(extraObj);
+            }
+          }
+          const extractedOrig = _extractLiveMaterialDetails(cloned, normKind);
+          const effectiveBasePassage = hasCustomOverridePassage
+            ? String(ov.passageText).trim()
+            : extractedOrig.passage;
+
+          if (effectiveBasePassage) {
+            if (normKind === 'audio') {
+              // Audio keeps full edited passage so wordFrom/wordTo syncs audio time-snap, TTS, AND transcription
+              if (cloned.ThumbnailUrl && !_isLiveMediaUrlString(cloned.ThumbnailUrl)) {
+                cloned.ThumbnailUrl = effectiveBasePassage;
+              } else if (!_isLiveMediaUrlString(cloned.ContentOrUrl)) {
+                cloned.ContentOrUrl = effectiveBasePassage;
+              } else {
+                cloned.ThumbnailUrl = effectiveBasePassage;
+              }
+            } else {
+              // Typing & Pitman immediately slice by wordFrom/wordTo if specified!
+              const finalText = slicePassageByWordRange(effectiveBasePassage, ov.wordFrom, ov.wordTo);
+              cloned.ContentOrUrl = finalText;
+            }
+          }
+          cloned._liveTestId = String(lt.id || '');
+          cloned._liveTestObj = { ...lt, category: ltCat, type: ltCat, _resolvedEvalRuleKey: resolvedRuleKey, _clonedRule: clonedRule, _originTab: originTabBeforeLive };
+          return cloned;
+        };
+
+        window.activeScheduledLiveTestObj = { ...lt, category: ltCat, type: ltCat, _resolvedEvalRuleKey: resolvedRuleKey, _clonedRule: clonedRule, _originTab: originTabBeforeLive };
+        window.activeScheduledLiveTestEndTime = eMs;
+        if (typeof window.startLiveExamProctoringHeartbeat === 'function') {
+          window.startLiveExamProctoringHeartbeat(window.activeScheduledLiveTestObj);
+        }
+        const matsPool = allKnownMats();
+
+        if (ltCat === 'cbttest') {
+          const cbtList = typeof getAllAvailableCbtTests === 'function' ? getAllAvailableCbtTests() : [];
+          const targetCbt = lt.materialId
+            ? (hydratedLinkedMat || cbtList.find(t => String(t.ID || t.id) === String(lt.materialId)))
+            : cbtList[0];
+          if (targetCbt) {
+            window.lastOriginTabBeforeTest = originTabBeforeLive;
+            if (portalState.activeTab !== 'cbttest') {
+              navigateTo('cbttest', false, false);
+            }
+            await startCbtMockTest(targetCbt.ID || targetCbt.id, null);
+          } else {
+            clearStuckLiveTestState();
+            showToast(lt.materialId ? 'This Live CBT exam is still syncing from server. Please try again in a moment.' : 'No CBT exam material has been uploaded for this live test yet.', 'warning');
+          }
+        } else if (ltCat === 'pitman') {
+          let foundPitman = hydratedLinkedMat
+            || (lt.materialId ? matsPool.find(m => String(m.ID || m.id) === String(lt.materialId)) : matsPool.find(m => String(m.Type || '').toLowerCase() === 'pitman'));
+          if (!foundPitman && hasCustomOverridePassage) {
+            foundPitman = { ID: lt.materialId || lt.id, Type: 'pitman', Title: lt.title, ContentOrUrl: ov.passageText, ThumbnailUrl: ov.pitmanImageUrl || '', AccessLevel: 'public' };
+          }
+          if (!foundPitman || (!hasCustomOverridePassage && !isMaterialPayloadHydrated(foundPitman, 'pitman'))) {
+            clearStuckLiveTestState();
+            showToast('This Live Pitman exercise is still syncing from server. Please try again in a moment.', 'warning');
+            return;
+          }
+          if (resolvedRuleKey && clonedRule) {
+            window.lastOriginTabBeforeTest = originTabBeforeLive;
+            window.currentExamRules = clonedRule;
+            await startPitmanTest(cloneMaterialWithOverrides(foundPitman, 'pitman'), resolvedRuleKey);
+          } else {
+            clearStuckLiveTestState();
+            showToast('No evaluation rule is configured for this Live Pitman Test yet.', 'warning');
+          }
+        } else if (ltCat === 'audio') {
+          let foundAudio = hydratedLinkedMat
+            || (lt.materialId ? matsPool.find(m => String(m.ID || m.id) === String(lt.materialId)) : matsPool.find(m => String(m.Type || '').toLowerCase() === 'audio'));
+          if (!foundAudio && hasCustomOverridePassage) {
+            foundAudio = { ID: lt.materialId || lt.id, Type: 'audio', Title: lt.title, ContentOrUrl: '', ThumbnailUrl: ov.passageText, AccessLevel: 'public' };
+          }
+          if (!foundAudio || (!hasCustomOverridePassage && !isMaterialPayloadHydrated(foundAudio, 'audio'))) {
+            clearStuckLiveTestState();
+            showToast('This Live Audio dictation is still syncing from server. Please try again in a moment.', 'warning');
+            return;
+          }
+          window.lastOriginTabBeforeTest = originTabBeforeLive;
+          const liveAudioClone = cloneMaterialWithOverrides(foundAudio, 'audio');
+          await startAudioDictationTestById(foundAudio.ID || foundAudio.id, liveAudioClone, true);
         } else {
-          clearStuckLiveTestState();
-          showToast('No CBT exam material has been uploaded for this live test yet.', 'warning');
+          let foundPassage = hydratedLinkedMat
+            || (lt.materialId ? matsPool.find(m => String(m.ID || m.id) === String(lt.materialId)) : matsPool.find(m => String(m.Type || '').toLowerCase() === 'typingtest'));
+          if (!foundPassage && hasCustomOverridePassage) {
+            foundPassage = { ID: lt.materialId || lt.id, Type: 'typingtest', Title: lt.title, ContentOrUrl: ov.passageText, AccessLevel: 'public' };
+          }
+          if (!foundPassage || (!hasCustomOverridePassage && !isMaterialPayloadHydrated(foundPassage, 'typingtest'))) {
+            clearStuckLiveTestState();
+            showToast('This Live Typing passage is still syncing from server. Please try again in a moment.', 'warning');
+            return;
+          }
+          window.lastOriginTabBeforeTest = originTabBeforeLive;
+          if (resolvedRuleKey && clonedRule) {
+            portalState.selectedTypingExam = clonedRule.examDisplayName || clonedRule.examTitle || resolvedRuleKey.replace(/^typingtest_/, '');
+            window.currentExamRules = clonedRule;
+          }
+          await startTypingExam(cloneMaterialWithOverrides(foundPassage, 'typingtest'), resolvedRuleKey, clonedRule);
         }
-      } else if (ltCat === 'pitman') {
-        window.lastOriginTabBeforeTest = portalState.activeTab === 'livetests' ? 'livetests' : 'pitman';
-        navigateTo('pitman', false, true);
-        let foundPitman = matsPool.find(m => String(m.ID || m.id) === String(lt.materialId))
-          || matsPool.find(m => String(m.Type || '').toLowerCase() === 'pitman');
-        if (!foundPitman && ov.passageText) {
-          foundPitman = { ID: lt.materialId || lt.id, Type: 'pitman', Title: lt.title, ContentOrUrl: ov.passageText, ThumbnailUrl: ov.pitmanImageUrl || '', AccessLevel: 'public' };
+      } catch (err) {
+        console.error('launchScheduledLiveTest error:', err);
+        clearStuckLiveTestState();
+        showToast('Could not open Live Test right now. Please wait a moment and try again.', 'warning');
+      } finally {
+        releaseMaterialOpenLock(lockKey);
+        if (typeof window.hideInstantPortalActionLoader === 'function') {
+          window.hideInstantPortalActionLoader();
         }
-        if (!foundPitman) {
-          clearStuckLiveTestState();
-          showToast('No Pitman Book exercise has been uploaded for this live test yet. Please upload a Pitman exercise first.', 'warning');
-          return;
-        }
-        if (resolvedRuleKey && clonedRule) {
-          window.currentExamRules = clonedRule;
-          startPitmanTest(cloneMaterialWithOverrides(foundPitman, 'pitman'), resolvedRuleKey);
-        } else {
-          clearStuckLiveTestState();
-          showToast('No evaluation rule is configured for this Live Pitman Test yet.', 'warning');
-        }
-      } else if (ltCat === 'audio') {
-        window.lastOriginTabBeforeTest = portalState.activeTab === 'livetests' ? 'livetests' : 'audio';
-        navigateTo('audio', false, true);
-        let foundAudio = matsPool.find(m => String(m.ID || m.id) === String(lt.materialId))
-          || matsPool.find(m => String(m.Type || '').toLowerCase() === 'audio');
-        if (!foundAudio && ov.passageText) {
-          foundAudio = { ID: lt.materialId || lt.id, Type: 'audio', Title: lt.title, ContentOrUrl: '', ThumbnailUrl: ov.passageText, AccessLevel: 'public' };
-        }
-        if (!foundAudio) {
-          clearStuckLiveTestState();
-          showToast('No audio dictation material has been uploaded for this live test yet.', 'warning');
-          return;
-        }
-        const liveAudioClone = cloneMaterialWithOverrides(foundAudio, 'audio');
-        startAudioDictationTestById(foundAudio.ID || foundAudio.id, liveAudioClone, true);
-      } else {
-        window.lastOriginTabBeforeTest = portalState.activeTab === 'livetests' ? 'livetests' : 'typingtest';
-        navigateTo('typingtest', false, true);
-        let foundPassage = matsPool.find(m => String(m.ID || m.id) === String(lt.materialId))
-          || matsPool.find(m => String(m.Type || '').toLowerCase() === 'typingtest');
-        if (!foundPassage && ov.passageText) {
-          foundPassage = { ID: lt.materialId || lt.id, Type: 'typingtest', Title: lt.title, ContentOrUrl: ov.passageText, AccessLevel: 'public' };
-        }
-        if (!foundPassage) {
-          clearStuckLiveTestState();
-          showToast('No typing passage has been uploaded for this live test yet.', 'warning');
-          return;
-        }
-        if (resolvedRuleKey && clonedRule) {
-          portalState.selectedTypingExam = clonedRule.examDisplayName || clonedRule.examTitle || resolvedRuleKey.replace(/^typingtest_/, '');
-          window.currentExamRules = clonedRule;
-        }
-        startTypingExam(cloneMaterialWithOverrides(foundPassage, 'typingtest'), resolvedRuleKey, clonedRule);
       }
     }
 
@@ -3597,6 +3702,8 @@ export async function launchCombinedLiveTestStage(stageIdx) {
       const parentLt = state.liveTest;
       const stage = state.parts[stageIdx];
       const total = state.parts.length;
+      const originTabBeforeLive = state.originTab || window.lastOriginTabBeforeTest || portalState.activeTab || 'livetests';
+      window.lastOriginTabBeforeTest = originTabBeforeLive;
       state.currentIndex = stageIdx;
       const stageCat = normalizeLiveTestCategoryKey(stage.category || 'typingtest') || 'typingtest';
       const stageOv = (stage.customOverrides && typeof stage.customOverrides === 'object') ? { ...stage.customOverrides } : null;
@@ -3615,6 +3722,13 @@ export async function launchCombinedLiveTestStage(stageIdx) {
         _combinedStageIndex: stageIdx,
         _combinedTotalStages: total
       });
+
+      if (typeof window.ensureEvaluationRulesHydrated === 'function') {
+        await window.ensureEvaluationRulesHydrated(stageLt.evalRuleKey || '');
+      }
+      if (stage.materialId && typeof resolveOrHydrateMaterialRecord === 'function') {
+        await resolveOrHydrateMaterialRecord(stage.materialId, { type: stageCat, materialId: stage.materialId, ignoreEpoch: true });
+      }
 
       showToast(`Launching Stage ${stageIdx + 1} of ${total}: ${stage.label || stageCat.toUpperCase()}`, 'info');
       const eMs = new Date(parentLt.endTime).getTime();
@@ -3635,6 +3749,7 @@ export async function launchCombinedLiveTestStage(stageIdx) {
         customOverrides: stageOv,
         _resolvedEvalRuleKey: resolvedRuleKey,
         _clonedRule: clonedStageRule,
+        _originTab: originTabBeforeLive,
         _isCombinedStage: true,
         _combinedParentId: parentLt.id,
         _combinedStageIndex: stageIdx,
@@ -3687,45 +3802,46 @@ export async function launchCombinedLiveTestStage(stageIdx) {
       ];
 
       if (stageCat === 'cbttest') {
-        navigateTo('cbttest', false, true);
+        if (portalState.activeTab !== 'cbttest') {
+          navigateTo('cbttest', false, false);
+        }
         const cbtList = typeof getAllAvailableCbtTests === 'function' ? getAllAvailableCbtTests() : [];
-        const targetCbt = cbtList.find(t => String(t.ID || t.id) === String(stage.materialId)) || cbtList[0];
+        const targetCbt = stage.materialId
+          ? cbtList.find(t => String(t.ID || t.id) === String(stage.materialId))
+          : cbtList[0];
         if (targetCbt) {
-          startCbtMockTest(targetCbt.ID || targetCbt.id, resolvedRuleKey || null);
+          await startCbtMockTest(targetCbt.ID || targetCbt.id, null);
         } else {
           showToast(`Stage ${stageIdx + 1} CBT material missing. Skipping to next stage.`, 'warning');
           advanceCombinedLiveTestStage({ stageTitle: stageLt.title, skipped: true });
         }
       } else if (stageCat === 'pitman') {
-        navigateTo('pitman', false, true);
         const foundPitman = matsPool.find(m => String(m.ID || m.id) === String(stage.materialId));
         if (foundPitman && resolvedRuleKey && clonedStageRule) {
           const clonedPit = applyStageOverridesToMaterial(foundPitman, 'pitman');
           window.currentExamRules = { ...clonedStageRule };
-          startPitmanTest({ ...clonedPit, _liveTestId: stageLt.id, _liveTestObj: window.activeScheduledLiveTestObj }, resolvedRuleKey);
+          await startPitmanTest({ ...clonedPit, _liveTestId: stageLt.id, _liveTestObj: window.activeScheduledLiveTestObj }, resolvedRuleKey);
         } else {
           showToast(`Stage ${stageIdx + 1} Pitman material/rule missing.`, 'warning');
           advanceCombinedLiveTestStage({ stageTitle: stageLt.title, skipped: true });
         }
       } else if (stageCat === 'audio') {
-        navigateTo('audio', false, true);
         const foundAudio = matsPool.find(m => String(m.ID || m.id) === String(stage.materialId));
         if (foundAudio) {
           const clonedAud = applyStageOverridesToMaterial(foundAudio, 'audio');
-          startAudioDictationTestById(foundAudio.ID || foundAudio.id, { ...clonedAud, _liveTestId: stageLt.id, _liveTestObj: window.activeScheduledLiveTestObj }, true);
+          await startAudioDictationTestById(foundAudio.ID || foundAudio.id, { ...clonedAud, _liveTestId: stageLt.id, _liveTestObj: window.activeScheduledLiveTestObj }, true);
         } else {
           showToast(`Stage ${stageIdx + 1} Audio material missing.`, 'warning');
           advanceCombinedLiveTestStage({ stageTitle: stageLt.title, skipped: true });
         }
       } else {
-        navigateTo('typingtest', false, true);
         const foundTyping = matsPool.find(m => String(m.ID || m.id) === String(stage.materialId));
         if (foundTyping) {
           const clonedTyp = applyStageOverridesToMaterial(foundTyping, 'typingtest');
           if (resolvedRuleKey && clonedStageRule) {
             window.currentExamRules = { ...clonedStageRule };
           }
-          startTypingExam({ ...clonedTyp, _liveTestId: stageLt.id, _liveTestObj: window.activeScheduledLiveTestObj }, resolvedRuleKey, clonedStageRule);
+          await startTypingExam({ ...clonedTyp, _liveTestId: stageLt.id, _liveTestObj: window.activeScheduledLiveTestObj }, resolvedRuleKey, clonedStageRule);
         } else {
           showToast(`Stage ${stageIdx + 1} Typing passage missing.`, 'warning');
           advanceCombinedLiveTestStage({ stageTitle: stageLt.title, skipped: true });
@@ -4146,8 +4262,9 @@ export function startUniversalAudioTimeBarSync() {
         window.__rpUniversalYtMsgListenerBound = true;
         window.addEventListener('message', (evt) => {
           try {
-            if (!evt || typeof evt.data !== 'string') return;
-            if (!evt.origin || !evt.origin.includes('youtube.com')) return;
+            if (!evt || typeof evt.data !== 'string' || !evt.origin) return;
+            const ytHost = new URL(evt.origin).hostname.toLowerCase();
+            if (ytHost !== 'www.youtube.com' && ytHost !== 'youtube.com' && ytHost !== 'www.youtube-nocookie.com' && ytHost !== 'youtube-nocookie.com') return;
             const parsed = JSON.parse(evt.data);
             if (!parsed || !parsed.info) return;
             const hiddenYt = document.getElementById('hidden-youtube-audio');
@@ -5144,16 +5261,27 @@ export async function openPdfModal(pdfUrl, title, accessLevel = 'public', target
         const s = String(u || '').trim();
         return !s || s === '-' || s.startsWith('STREAM_REF:');
       };
+      const preferAttachedPdf = Boolean(normalizedOpts && normalizedOpts.preferAttachedPdf);
+      const pickDocUrlFromRecord = (rec) => {
+        if (!rec || typeof rec !== 'object') return '';
+        const attached = String(rec.AttachedPdfUrl || rec.attachedPdfUrl || rec.PDFUrl || rec.FileURL || '').trim();
+        const primary = String(rec.ContentOrUrl || '').trim();
+        const fallback = String(rec.Url || '').trim();
+        if (preferAttachedPdf) {
+          if (attached && attached !== '-' && !attached.startsWith('STREAM_REF:')) return attached;
+          return '';
+        }
+        if (primary && primary !== '-' && !primary.startsWith('STREAM_REF:')) return primary;
+        if (attached && attached !== '-' && !attached.startsWith('STREAM_REF:')) return attached;
+        if (fallback && fallback !== '-' && !fallback.startsWith('STREAM_REF:')) return fallback;
+        return '';
+      };
       if (isRawRefMissing(resolvedInputUrl) && optMatObj) {
-        resolvedInputUrl = (optMatObj.ContentOrUrl && optMatObj.ContentOrUrl !== '-')
-          ? optMatObj.ContentOrUrl
-          : ((optMatObj.AttachedPdfUrl && optMatObj.AttachedPdfUrl !== '-')
-            ? optMatObj.AttachedPdfUrl
-            : (optMatObj.Url || optMatObj.PDFUrl || optMatObj.FileURL || ''));
+        resolvedInputUrl = pickDocUrlFromRecord(optMatObj);
       }
       if (isRawRefMissing(resolvedInputUrl) && optMatId) {
         const hydratedDoc = await resolveOrHydrateMaterialRecord(optMatObj || optMatId, {
-          type: normalizedOpts?.type || 'pdf',
+          type: preferAttachedPdf ? 'videocourse' : (normalizedOpts?.type || 'pdf'),
           materialId: optMatId
         });
         if (_rpPdfOpenSessionId !== mySessionId || (window._rpTabActionEpoch || 0) !== startTabEpoch) {
@@ -5162,11 +5290,7 @@ export async function openPdfModal(pdfUrl, title, accessLevel = 'public', target
         }
         if (hydratedDoc) {
           optMatObj = hydratedDoc;
-          resolvedInputUrl = (hydratedDoc.ContentOrUrl && hydratedDoc.ContentOrUrl !== '-')
-            ? hydratedDoc.ContentOrUrl
-            : ((hydratedDoc.AttachedPdfUrl && hydratedDoc.AttachedPdfUrl !== '-')
-              ? hydratedDoc.AttachedPdfUrl
-              : (hydratedDoc.Url || hydratedDoc.PDFUrl || hydratedDoc.FileURL || ''));
+          resolvedInputUrl = pickDocUrlFromRecord(hydratedDoc);
         }
       }
       if (optMatObj && !/^https?:\/\//i.test(initialNormalizedUrl) && !/^data:/i.test(initialNormalizedUrl)) {
@@ -5503,13 +5627,17 @@ export async function openPdfModal(pdfUrl, title, accessLevel = 'public', target
 
           if (!customPdfDoc && !pdfSource) {
             if (rawUrl.startsWith('data:application/pdf;base64,')) {
-              const b64 = rawUrl.split(',')[1] || '';
-              const binStr = atob(b64);
-              const bytes = new Uint8Array(binStr.length);
-              for (let i = 0; i < binStr.length; i++) bytes[i] = binStr.charCodeAt(i);
-              _storePdfBytesInCache(pdfCacheKey, bytes);
-              fetchedPdfBytesForBlobFallback = bytes;
-              pdfSource = { data: bytes.slice(0) };
+              try {
+                const b64 = (rawUrl.split(',')[1] || '').replace(/\s+/g, '');
+                const binStr = atob(b64);
+                const bytes = new Uint8Array(binStr.length);
+                for (let i = 0; i < binStr.length; i++) bytes[i] = binStr.charCodeAt(i);
+                _storePdfBytesInCache(pdfCacheKey, bytes);
+                fetchedPdfBytesForBlobFallback = bytes;
+                pdfSource = { data: bytes.slice(0) };
+              } catch (_b64Err) {
+                throw new Error('Embedded PDF data is malformed or incomplete.');
+              }
             } else if (isHttpUrl) {
               const statusMsgEl = document.getElementById('custom-pdf-status-msg');
               const formatMb = (bytes) => (Number(bytes || 0) / (1024 * 1024)).toFixed(1);
@@ -6550,7 +6678,7 @@ export function cancelStenoTest(forceSkipPrompt = false) {
         window._activeSurgeWpmDelta = 0;
 
         stopAllPortalAudioAndMediaPlayback();
-        if (typeof toggleMobileExamFocusMode === 'function') toggleMobileExamFocusMode(false);
+        if (typeof toggleMobileExamFocusMode === 'function') toggleMobileExamFocusMode();
 
         if (document.fullscreenElement) {
           document.exitFullscreen().catch(() => {});
@@ -6575,17 +6703,28 @@ export function cancelStenoTest(forceSkipPrompt = false) {
         if (typeof window.stopLiveExamProctoringHeartbeat === 'function') {
           window.stopLiveExamProctoringHeartbeat('ended');
         }
+        const wasLiveTest = Boolean(window.activeScheduledLiveTestObj);
+        const liveOriginTab = window.activeScheduledLiveTestObj?._originTab || '';
         window.isCountUpTimerMode = false;
         window._rpTypingScrollbarOnlyActive = false;
         window.activeScheduledLiveTestEndTime = null;
         window.activeScheduledLiveTestObj = null;
+        window._rpActiveCombinedLiveTestState = null;
         updateTestSubmitMinTimeLockUI(999999);
         showToast('Exited test & stopped all audio playback.');
         if (typeof window.applyPendingSwUpdateIfReady === 'function' && window.applyPendingSwUpdateIfReady()) {
           return;
         }
-        const returnTab = window.lastOriginTabBeforeTest || window.currentActiveViewName || portalState.activeTab || 'dashboard';
-        navigateTo(returnTab, false, true);
+        const returnTab = liveOriginTab || window.lastOriginTabBeforeTest || window.currentActiveViewName || portalState.activeTab || 'dashboard';
+        if (portalState.activeTab !== returnTab) {
+          navigateTo(returnTab, false, !wasLiveTest);
+        }
+        if (wasLiveTest || returnTab === 'livetests') {
+          const ltGrid = document.getElementById('dedicated-livetests-grid');
+          if (ltGrid && ltGrid.dataset) ltGrid.dataset.rpRenderSig = '';
+          if (typeof renderDedicatedLiveTestsTab === 'function') renderDedicatedLiveTestsTab();
+          if (typeof renderLiveTestsEverywhere === 'function') renderLiveTestsEverywhere();
+        }
       } catch (err) {
         console.error('cancelStenoTest error:', err);
         stopAllPortalAudioAndMediaPlayback();
@@ -8075,8 +8214,9 @@ if (!window.__rpYtInfoMessageListenerAttached) {
       window.__rpYtInfoMessageListenerAttached = true;
       window.addEventListener('message', (ev) => {
         try {
-          if (!ev || typeof ev.data !== 'string') return;
-          if (!ev.origin || !/youtube\.com|youtube-nocookie\.com/i.test(ev.origin)) return;
+          if (!ev || typeof ev.data !== 'string' || !ev.origin) return;
+          const ytOriginHost = new URL(ev.origin).hostname.toLowerCase();
+          if (ytOriginHost !== 'www.youtube.com' && ytOriginHost !== 'youtube.com' && ytOriginHost !== 'www.youtube-nocookie.com' && ytOriginHost !== 'youtube-nocookie.com') return;
           const parsed = JSON.parse(ev.data);
           if (parsed && parsed.event === 'infoDelivery' && parsed.info) {
             const vp = window.__rpDictationVirtualProgress;
@@ -8438,7 +8578,7 @@ window.updateDictationClipDurationDisplay = function(audioElArg) {
       }
 
       if (snapHintEl) {
-        const rangeTag = (rangeInfo && rangeInfo.isPartialRange) ? ` · Words ${rangeInfo.fromW}–${rangeInfo.toW}` : '';
+        const rangeTag = (rangeInfo && rangeInfo.isPartialRange && !window.activeScheduledLiveTestObj) ? ` · Words ${rangeInfo.fromW}–${rangeInfo.toW}` : '';
         if (displayTotal !== null && isFinite(displayTotal) && displayTotal > 0) {
           snapHintEl.textContent = `Time Snap: ${fmt(displayTotal)} @ ${activeWpm} WPM (${effectiveRate.toFixed(2)}x)${rangeTag}`;
         } else {
@@ -8571,7 +8711,7 @@ function _syncActiveWordRangeToLiveReadAloudAndClock() {
       if (statsBadge && rangeInfo && rangeInfo.total > 0) {
         const activeW = rangeInfo.sliceWords.length;
         const activeS = rangeInfo.sliceText.length;
-        statsBadge.textContent = rangeInfo.isPartialRange
+        statsBadge.textContent = (rangeInfo.isPartialRange && !window.activeScheduledLiveTestObj)
           ? `Words ${rangeInfo.fromW}–${rangeInfo.toW} · ${activeW} Words · ${activeS} Strokes`
           : `${activeW} Words · ${activeS} Strokes`;
       }
@@ -10669,8 +10809,8 @@ export async function startAudioDictationTestById(id, overrideItemObj = null, is
         if (typeof window.showInstantPortalActionLoader === 'function') {
           window.showInstantPortalActionLoader('Loading Audio Dictation…', item?.Title || 'Syncing audio & passage', 12000);
         }
-        item = await resolveOrHydrateMaterialRecord(item || cleanId, { type: 'audio', materialId: cleanId }) || item;
-        if ((window._rpTabActionEpoch || 0) !== startTabEpoch) return;
+        item = await resolveOrHydrateMaterialRecord(item || cleanId, { type: 'audio', materialId: cleanId, ignoreEpoch: Boolean(isLiveLaunch || window.activeScheduledLiveTestObj) }) || item;
+        if (!isLiveLaunch && !window.activeScheduledLiveTestObj && (window._rpTabActionEpoch || 0) !== startTabEpoch) return;
       }
       if (!item || !isMaterialPayloadHydrated(item, 'audio')) {
         showToast(window.isPortalDataLoading ? 'This dictation material is still syncing. Please try again in a moment.' : 'Audio dictation exercise not found.');
@@ -10691,13 +10831,20 @@ export async function startAudioDictationTestById(id, overrideItemObj = null, is
 
       portalState.pendingAudioDictationItem = item;
       window.pendingPitmanDirectLaunch = false;
-      window.lastOriginTabBeforeTest = 'audio';
+      if (!isLiveLaunch && !window.activeScheduledLiveTestObj) {
+        window.lastOriginTabBeforeTest = portalState.activeTab || 'audio';
+      }
       if (typeof window.pushActiveExamHistoryGuard === 'function') window.pushActiveExamHistoryGuard();
       window.isCountUpTimerMode = false;
       portalState.currentExamName = `Audio Dictation: ${item.Title}`;
-      portalState.currentReferenceText = (item.ThumbnailUrl && item.ThumbnailUrl !== '-' && !item.ThumbnailUrl.startsWith('http'))
-        ? item.ThumbnailUrl
-        : (item.ContentOrUrl && !item.ContentOrUrl.startsWith('http') ? item.ContentOrUrl : '');
+      const _isUsableDictationText = (rawVal) => {
+        const s = String(rawVal ?? '').trim();
+        if (!s || s === '-') return false;
+        return !/^(https?:\/\/|\/|\.\/|data:|blob:|STREAM_REF:|CBT_SHEET:)/i.test(s);
+      };
+      portalState.currentReferenceText = _isUsableDictationText(item.ThumbnailUrl)
+        ? String(item.ThumbnailUrl).trim()
+        : (_isUsableDictationText(item.ContentOrUrl) ? String(item.ContentOrUrl).trim() : '');
       window.fullMasterPassageText = portalState.currentReferenceText;
       window.showingCompletePassageOverride = false;
       window.__originalModalRefPlainText = portalState.currentReferenceText;
@@ -10812,8 +10959,9 @@ export async function startAudioDictationTestById(id, overrideItemObj = null, is
 
       const mainBody = document.getElementById('test-main-body-container');
       if (!mainBody) return;
+      const isLiveExamRender = Boolean(window.activeScheduledLiveTestObj);
       mainBody.innerHTML = `
-        <div class="rp-dictation-studio-shell rp-dictation-compact-shell${window.activeScheduledLiveTestObj ? ' is-live-exam-mode' : ''}">
+        <div class="rp-dictation-studio-shell rp-dictation-compact-shell${isLiveExamRender ? ' is-live-exam-mode' : ''}">
           <!-- 5-Second Countdown Live Banner -->
           <div id="modal-5sec-countdown-live-banner" style="display: none; align-items: center; justify-content: center; gap: 10px; background: linear-gradient(90deg, #dc2626, #ea580c); color: #fff; padding: 8px 14px; border-radius: 10px; font-size: 13px; font-weight: 800;">
             <i class="fa-solid fa-bell"></i> <span>Get Ready — Dictation starts in 5...</span>
@@ -11035,7 +11183,7 @@ export async function startAudioDictationTestById(id, overrideItemObj = null, is
               </div>
             </div>
 
-            <!-- COLUMN 2: WORD RANGE, AUTO-PAUSE & TRANSCRIPTION -->
+            ${isLiveExamRender ? '' : `<!-- COLUMN 2: WORD RANGE, AUTO-PAUSE & TRANSCRIPTION (Practice Mode Only) -->
             <div id="rp-dictation-word-range-card" class="rp-dictation-panel-card">
               <div class="rp-dictation-panel-head">
                 <span class="rp-dictation-panel-title"><i class="fa-solid fa-sliders" style="color: #0284c7;"></i> 2. Word Range &amp; Auto-Pause</span>
@@ -11075,7 +11223,7 @@ export async function startAudioDictationTestById(id, overrideItemObj = null, is
                 <div id="dictation-transcription-range-meta" style="font-size: 11px; font-weight: 800; color: var(--primary);"></div>
                 <div id="dictation-transcription-preview-text" style="max-height: 150px; overflow-y: auto; padding: 9px; border-radius: 9px; background: var(--background); border: 1px solid var(--border); font-size: 12px; line-height: 1.65; color: var(--secondary);"></div>
               </div>
-            </div>
+            </div>`}
           </div>
 
           <!-- VISIBLE PRACTICE & PAD TOOLS ROW (Read-Aloud Checker + Shorthand Pad Photo) -->
@@ -11216,14 +11364,10 @@ export async function startAudioDictationTestById(id, overrideItemObj = null, is
       // while KEEPING Exam Hall Ambient Noise & Upload Shorthand Pad Photo fully usable!
       if (window.activeScheduledLiveTestObj) {
         const liveOv = window.activeScheduledLiveTestObj.customOverrides || {};
-        // 1. Apply Admin pre-chosen Word Range FIRST so initial auto-play / voice mode strictly respects the configured word slice!
+        // 1. Apply Admin pre-chosen word slice internally (NO Word Range UI or text displayed in Live Test Step 1 of 2!)
         if ((liveOv.wordFrom || liveOv.wordTo) && refWordsCount > 0) {
           const fW = Math.max(1, Math.min(refWordsCount, Number(liveOv.wordFrom) || 1));
           const tW = Math.max(fW, Math.min(refWordsCount, Number(liveOv.wordTo) || refWordsCount));
-          const fInp = document.getElementById('dict-trans-from-word');
-          const tInp = document.getElementById('dict-trans-to-word');
-          if (fInp) fInp.value = String(fW);
-          if (tInp) tInp.value = String(tW);
           if (window.__rpWordPauseState) {
             window.__rpWordPauseState.fromWord = fW;
             window.__rpWordPauseState.toWord = tW;
@@ -11233,14 +11377,13 @@ export async function startAudioDictationTestById(id, overrideItemObj = null, is
             window.__rpWordPauseState.startAtSec = null;
             window.__rpWordPauseState.stopAtSec = null;
           }
-          window.normalizeDictationWordInputs();
           _syncWordPauseStateToUnifiedWindow();
           const rangeInfoLive = _getSelectedDictationRangeInfo();
           const statsBadge = document.getElementById('dictation-studio-word-stroke-stats');
           if (statsBadge && rangeInfoLive && rangeInfoLive.sliceText) {
             const activeW = rangeInfoLive.sliceWords.length;
             const activeS = rangeInfoLive.sliceText.length;
-            statsBadge.textContent = `Words ${rangeInfoLive.fromW}–${rangeInfoLive.toW} · ${activeW} Words · ${activeS} Strokes`;
+            statsBadge.textContent = `${activeW} Words · ${activeS} Strokes`;
           }
         }
         // 2. Apply Admin pre-chosen WPM Speed (silently — WPM speed UI is hidden from student!)
@@ -12369,13 +12512,17 @@ export function confirmExamAndStartTranscription(overrideRuleKey = '') {
         if (hasExplicitWordRangeSelected) {
           portalState.currentReferenceText = rangeInfo.sliceText;
           window.fullMasterPassageText = rangeInfo.sliceText;
-          window.__activeMasterWordRangeLabel = `Words ${effectiveFrom}–${effectiveTo}`;
-          if (!portalState.currentExamName.includes(`Words ${effectiveFrom}–${effectiveTo}`)) {
-            portalState.currentExamName = `${portalState.currentExamName} (Words ${effectiveFrom}–${effectiveTo})`;
-            const tEl = document.getElementById('test-modal-title');
-            if (tEl) tEl.innerText = portalState.currentExamName;
+          if (!window.activeScheduledLiveTestObj) {
+            window.__activeMasterWordRangeLabel = `Words ${effectiveFrom}–${effectiveTo}`;
+            if (!portalState.currentExamName.includes(`Words ${effectiveFrom}–${effectiveTo}`)) {
+              portalState.currentExamName = `${portalState.currentExamName} (Words ${effectiveFrom}–${effectiveTo})`;
+              const tEl = document.getElementById('test-modal-title');
+              if (tEl) tEl.innerText = portalState.currentExamName;
+            }
+            activeWordRangeBadgeHtml = ` · <span style="color:#059669; font-weight:900;">Master Range: Words ${effectiveFrom}–${effectiveTo} (${effectiveTo - effectiveFrom + 1}w)</span>`;
+          } else {
+            window.__activeMasterWordRangeLabel = '';
           }
-          activeWordRangeBadgeHtml = ` · <span style="color:#059669; font-weight:900;">Master Range: Words ${effectiveFrom}–${effectiveTo} (${effectiveTo - effectiveFrom + 1}w)</span>`;
         } else {
           portalState.currentReferenceText = baseFullPassage;
           window.fullMasterPassageText = baseFullPassage;
@@ -12731,6 +12878,15 @@ export function openLiveBatchContestLobby(liveTestId) {
           }
         });
         document.body.appendChild(modal);
+      }
+
+      // Pre-warm linked material & evaluation rules in background while user waits in the Countdown Lobby
+      if (lt.materialId && typeof resolveOrHydrateMaterialRecord === 'function') {
+        const lobbyCat = normalizeLiveTestCategoryKey(lt.category || lt.type, lt) || '';
+        resolveOrHydrateMaterialRecord(lt.materialId, { type: lobbyCat, materialId: lt.materialId, ignoreEpoch: true }).catch(() => {});
+      }
+      if (typeof window.ensureEvaluationRulesHydrated === 'function') {
+        window.ensureEvaluationRulesHydrated(lt.evalRuleKey || '').catch(() => {});
       }
 
       const sMs = new Date(lt.startTime).getTime();

@@ -8803,10 +8803,14 @@ window.verifyAndBindCbtJsonLink = async function() {
           const fetchTarget = driveMatch && driveMatch[1]
             ? `/api/media-proxy?driveId=${encodeURIComponent(driveMatch[1])}&kind=raw`
             : `/api/media-proxy?url=${encodeURIComponent(normalized)}&kind=raw`;
+          const pCtrl = new AbortController();
+          const pTimer = setTimeout(() => { try { pCtrl.abort(); } catch (_a) {} }, 18000);
           try {
-            const resp = await fetch(fetchTarget, { cache: 'no-store' });
+            const resp = await fetch(fetchTarget, { cache: 'no-store', signal: pCtrl.signal });
             if (resp.ok) rawText = await resp.text();
-          } catch (_proxyErr) {}
+          } catch (_proxyErr) {} finally {
+            clearTimeout(pTimer);
+          }
         }
 
         if (!rawText && driveMatch && driveMatch[1] && typeof apiCall === 'function') {
@@ -8819,11 +8823,17 @@ window.verifyAndBindCbtJsonLink = async function() {
         }
 
         if (!rawText && !driveMatch) {
-          const directResp = await fetch(normalized, { cache: 'no-store' });
-          if (!directResp.ok) {
-            throw new Error(`Could not download JSON file (HTTP ${directResp.status}). Ensure link sharing is set to public.`);
+          const dCtrl = new AbortController();
+          const dTimer = setTimeout(() => { try { dCtrl.abort(); } catch (_a) {} }, 18000);
+          try {
+            const directResp = await fetch(normalized, { cache: 'no-store', signal: dCtrl.signal });
+            if (!directResp.ok) {
+              throw new Error(`Could not download JSON file (HTTP ${directResp.status}). Ensure link sharing is set to public.`);
+            }
+            rawText = await directResp.text();
+          } finally {
+            clearTimeout(dTimer);
           }
-          rawText = await directResp.text();
         }
 
         if (!rawText || !rawText.trim()) {

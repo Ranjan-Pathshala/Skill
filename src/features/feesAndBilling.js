@@ -9,7 +9,7 @@ import { onDomReady } from '../core/domReady.ts';
 import { escapeHtml, formatLocalDate } from '../utils/formatting.ts';
 import { filterEligibleCouponsForPlan, isCouponEligibleForBatch, normalizeCouponTargetBatches, normalizePlanIncludedBooks } from '../utils/feeMath.ts';
 import { SPECIAL_COURSE_MODULES, SPECIAL_COURSE_MODULE_KEYS, buildStudentTabsWithSpecialCourses, getBatchAdmissionStateFromMeta, isBatchEnrollmentClosedFromMeta, resolvePlanAllowedModules } from '../utils/permissions.ts';
-import { getInstituteBatchesList, getUserAssignedBatchesList, loadAdminData, safeNotify, userHasBatchAssigned } from './adminPanel.js';
+import { getInstituteBatchesList, getUserAssignedBatchesList, loadAdminData, safeNotify, saveInstituteBatchesList, userHasBatchAssigned } from './adminPanel.js';
 import { applyStudentPortalTabPermissions, closeAllDeviceNavMenu, navigateTo } from './authAndNavigation.js';
 import { apiCall, filterRecordsForCurrentUser, mountServerPaginationToolbar, showToast, syncPublicHeaderThemeToggle } from './apiAndCore.js';
 import { computeGstInvoiceBreakdown } from '../utils/enterpriseHelpers.ts';

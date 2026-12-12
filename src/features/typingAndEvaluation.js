@@ -1095,16 +1095,20 @@ export async function startTypingExam(item, overrideRuleKey = '', overrideRuleOb
         if (typeof showToast === 'function') showToast('Typing passage not found.');
         return;
       }
+      const isLiveTypingLaunch = Boolean(window.activeScheduledLiveTestObj);
       const startTabEpoch = window._rpTabActionEpoch || 0;
       const itemMatId = String(item.ID || item.id || '').trim();
+      const lockKey = `typing:${itemMatId || 'generic'}:${_bypassDraftPrompt ? 'fresh' : 'init'}`;
+      if (typeof window.acquireMaterialOpenLock === 'function' && !window.acquireMaterialOpenLock(lockKey, 12000)) return;
+      try {
       const rawPassageVal = String(item.ContentOrUrl || '').trim();
       if ((!rawPassageVal || rawPassageVal === '-' || rawPassageVal.startsWith('STREAM_REF:')) && itemMatId) {
         if (typeof window.showInstantPortalActionLoader === 'function') {
           window.showInstantPortalActionLoader('Loading Typing Passage…', item.Title || 'Syncing passage text', 12000);
         }
         try {
-          const hydrated = await resolveOrHydrateMaterialRecord(item, { type: 'typingtest', materialId: itemMatId });
-          if ((window._rpTabActionEpoch || 0) !== startTabEpoch) return;
+          const hydrated = await resolveOrHydrateMaterialRecord(item, { type: 'typingtest', materialId: itemMatId, ignoreEpoch: isLiveTypingLaunch });
+          if (!isLiveTypingLaunch && (window._rpTabActionEpoch || 0) !== startTabEpoch) return;
           if (hydrated && isMaterialPayloadHydrated(hydrated, 'typingtest')) {
             item = { ...hydrated, ...(item._liveTestObj ? { _liveTestId: item._liveTestId, _liveTestObj: item._liveTestObj } : {}) };
           }
@@ -1186,13 +1190,19 @@ export async function startTypingExam(item, overrideRuleKey = '', overrideRuleOb
       const cleanExamNameKey = portalState.selectedTypingExam ? portalState.selectedTypingExam.replace(/[^a-zA-Z0-9_]/g, '_') : 'General';
       const evaluationKey = liveRuleKey || `typingtest_${cleanExamNameKey}`;
       
-      const baseRules = overrideRuleObj
+      let baseRules = overrideRuleObj
         || (window.activeScheduledLiveTestObj && window.activeScheduledLiveTestObj._clonedRule)
         || (liveRuleKey ? getEvaluationRulesForTab(liveRuleKey) : null)
         || getEvaluationRulesForTab(evaluationKey)
         || window.currentExamRules;
+      if (!baseRules && typeof window.ensureEvaluationRulesHydrated === 'function') {
+        await window.ensureEvaluationRulesHydrated(evaluationKey);
+        baseRules = (liveRuleKey ? getEvaluationRulesForTab(liveRuleKey) : null)
+          || getEvaluationRulesForTab(evaluationKey)
+          || window.currentExamRules;
+      }
       if (!baseRules) {
-        showToast('No evaluation rule is there');
+        showToast('No evaluation rule is configured for this exam yet.');
         return;
       }
       if (typeof window.requestExamNativeFullscreen === 'function') window.requestExamNativeFullscreen(true);
@@ -1201,7 +1211,9 @@ export async function startTypingExam(item, overrideRuleKey = '', overrideRuleOb
 
       // Ensure any prior audio dictation session cannot leak into a Typing Skill Test submission
       portalState.pendingAudioDictationItem = null;
-      window.lastOriginTabBeforeTest = window.activeScheduledLiveTestObj ? 'livetests' : 'typingtest';
+      window.lastOriginTabBeforeTest = window.activeScheduledLiveTestObj
+        ? (window.activeScheduledLiveTestObj._originTab || window.lastOriginTabBeforeTest || 'livetests')
+        : (portalState.activeTab || 'typingtest');
       window.isCountUpTimerMode = false;
       window.currentExamRules = rules;
       window.isBackspaceAllowed = (rules.backspaceMode !== 'off');
@@ -1369,6 +1381,10 @@ export async function startTypingExam(item, overrideRuleKey = '', overrideRuleOb
       if (testModal) testModal.style.display = 'flex';
       if (typeof enterImmersiveFullscreenLock === 'function') enterImmersiveFullscreenLock('active-test-modal');
       updateLiveTypingStatusBar('Ready - Press any key');
+      } finally {
+        if (typeof window.releaseMaterialOpenLock === 'function') window.releaseMaterialOpenLock(lockKey);
+        if (typeof window.hideInstantPortalActionLoader === 'function') window.hideInstantPortalActionLoader();
+      }
     }
 
 export function enableActiveExamScrollbarOnlyMode(scrollTargets = []) {
@@ -1752,6 +1768,8 @@ export function renderPitmanList(filterSubtab = 'ALL') {
         const safeRoleLabelHtml = escapeHtml(perms.requiredRoleLabel || '');
         const safeRoleLabelJs = String(perms.requiredRoleLabel || '').replace(/\\/g, '\\\\').replace(/'/g, "\\'").replace(/"/g, '&quot;');
         const pitmanMatId = escapeHtml(String(item.ID || item.id || ''));
+        const rawPitmanDlUrl = String(item.ThumbnailUrl || item.ContentOrUrl || item.Url || '').trim();
+        const safeUrl = escapeHtml(rawPitmanDlUrl.replace(/\\/g, '\\\\').replace(/'/g, "\\'"));
         const isPitmanSyncing = Boolean(window.isPortalDataLoading) && !isMaterialPayloadHydrated(item, 'pitman');
 
         card.innerHTML = `
@@ -1812,10 +1830,18 @@ export async function startPitmanTestById(id) {
       }
     }
 
-export function startPitmanTest(item, overrideRuleKey) {
+export async function startPitmanTest(item, overrideRuleKey) {
       if (!item || typeof item !== 'object') {
         if (typeof showToast === 'function') showToast('Pitman exercise not found.');
         return;
+      }
+      const isLivePitmanLaunch = Boolean(window.activeScheduledLiveTestObj);
+      const pitMatId = String(item.ID || item.id || '').trim();
+      if (pitMatId && typeof isMaterialPayloadHydrated === 'function' && !isMaterialPayloadHydrated(item, 'pitman') && typeof resolveOrHydrateMaterialRecord === 'function') {
+        const hydratedPit = await resolveOrHydrateMaterialRecord(item, { type: 'pitman', materialId: pitMatId, ignoreEpoch: isLivePitmanLaunch });
+        if (hydratedPit && isMaterialPayloadHydrated(hydratedPit, 'pitman')) {
+          item = { ...hydratedPit, ...(item._liveTestObj ? { _liveTestId: item._liveTestId, _liveTestObj: item._liveTestObj } : {}) };
+        }
       }
       if (!window.activeScheduledLiveTestObj && !canUserStartOrReattemptTest({ materialId: item.ID || item.id, title: item.Title || item.title, material: item, moduleType: 'pitman' })) {
         return;
@@ -1826,7 +1852,9 @@ export function startPitmanTest(item, overrideRuleKey) {
         return;
       }
 
-      window.lastOriginTabBeforeTest = window.activeScheduledLiveTestObj ? 'livetests' : 'pitman';
+      window.lastOriginTabBeforeTest = window.activeScheduledLiveTestObj
+        ? (window.activeScheduledLiveTestObj._originTab || window.lastOriginTabBeforeTest || 'livetests')
+        : (portalState.activeTab || 'pitman');
       window.isCountUpTimerMode = false;
       window.showingCompletePassageOverride = false;
       portalState.pendingAudioDictationItem = item;
@@ -1837,11 +1865,15 @@ export function startPitmanTest(item, overrideRuleKey) {
             ? `pitman_${cleanPitmanSubtab}`
             : '');
 
-      const basePitmanRules = (window.activeScheduledLiveTestObj && window.activeScheduledLiveTestObj._clonedRule)
+      let basePitmanRules = (window.activeScheduledLiveTestObj && window.activeScheduledLiveTestObj._clonedRule)
         || (portalState.activeTestSubtabKey ? getEvaluationRulesForTab(portalState.activeTestSubtabKey) : null);
+      if (!basePitmanRules && typeof window.ensureEvaluationRulesHydrated === 'function') {
+        await window.ensureEvaluationRulesHydrated(portalState.activeTestSubtabKey || '');
+        basePitmanRules = (portalState.activeTestSubtabKey ? getEvaluationRulesForTab(portalState.activeTestSubtabKey) : null);
+      }
       const rules = basePitmanRules ? { ...basePitmanRules } : null;
       if (!rules) {
-        showToast('No evaluation rule is there');
+        showToast('No evaluation rule is configured for this Pitman exercise yet.');
         return;
       }
       if (typeof window.requestExamNativeFullscreen === 'function') window.requestExamNativeFullscreen(true);
@@ -3120,13 +3152,17 @@ export async function downloadItem(url, title, accessLevel = 'public', targetBat
 
       // 2. Handle Blob URI directly
       if (!downloadedBytes && rawUrl.startsWith('blob:')) {
+        const blobCtrl = new AbortController();
+        const blobTimer = setTimeout(() => { try { blobCtrl.abort(); } catch (_a) {} }, 15000);
         try {
-          const resp = await fetch(rawUrl);
+          const resp = await fetch(rawUrl, { signal: blobCtrl.signal });
           if (resp.ok) {
             detectedContentType = String(resp.headers.get('content-type') || '');
             downloadedBytes = new Uint8Array(await resp.arrayBuffer());
           }
-        } catch (_blobErr) {}
+        } catch (_blobErr) {} finally {
+          clearTimeout(blobTimer);
+        }
       }
 
       // 3. Primary path for HTTP/HTTPS URLs: protected stream proxy with live byte progress
@@ -3142,8 +3178,10 @@ export async function downloadItem(url, title, accessLevel = 'public', targetBat
         : '';
 
       if (!downloadedBytes && isHttp && proxyDownloadUrl && window.__RP_MEDIA_PROXY_AVAILABLE__ !== false) {
+        const proxyCtrl = new AbortController();
+        const proxyTimer = setTimeout(() => { try { proxyCtrl.abort(); } catch (_a) {} }, 45000);
         try {
-          const resp = await fetch(proxyDownloadUrl, { credentials: 'same-origin' });
+          const resp = await fetch(proxyDownloadUrl, { credentials: 'same-origin', signal: proxyCtrl.signal });
           if (resp.ok) {
             const ct = String(resp.headers.get('content-type') || '').toLowerCase();
             const cLen = Number(resp.headers.get('content-length') || 0);
@@ -3185,7 +3223,9 @@ export async function downloadItem(url, title, accessLevel = 'public', targetBat
               }
             }
           }
-        } catch (_proxyErr) {}
+        } catch (_proxyErr) {} finally {
+          clearTimeout(proxyTimer);
+        }
       }
 
       // 4. Cloud Relay fallback
@@ -3235,8 +3275,10 @@ export async function downloadItem(url, title, accessLevel = 'public', targetBat
           }
         }
         for (const candUrl of corsCandidates) {
+          const corsCtrl = new AbortController();
+          const corsTimer = setTimeout(() => { try { corsCtrl.abort(); } catch (_a) {} }, 30000);
           try {
-            const directResp = await fetch(candUrl, { mode: 'cors' });
+            const directResp = await fetch(candUrl, { mode: 'cors', signal: corsCtrl.signal });
             if (directResp.ok) {
               const ct = String(directResp.headers.get('content-type') || '').toLowerCase();
               if (!ct.includes('text/html')) {
@@ -3257,7 +3299,9 @@ export async function downloadItem(url, title, accessLevel = 'public', targetBat
                 }
               }
             }
-          } catch (_corsErr) {}
+          } catch (_corsErr) {} finally {
+            clearTimeout(corsTimer);
+          }
         }
       }
 
@@ -3389,8 +3433,10 @@ export async function downloadItem(url, title, accessLevel = 'public', targetBat
 
       // 8. Final verified streaming attachment fallback (NEVER save an HTML error/SPA page as a file!)
       if (proxyDownloadUrl && window.__RP_MEDIA_PROXY_AVAILABLE__ !== false) {
+        const headCtrl = new AbortController();
+        const headTimer = setTimeout(() => { try { headCtrl.abort(); } catch (_a) {} }, 12000);
         try {
-          const headCheck = await fetch(proxyDownloadUrl, { method: 'HEAD', credentials: 'same-origin' });
+          const headCheck = await fetch(proxyDownloadUrl, { method: 'HEAD', credentials: 'same-origin', signal: headCtrl.signal });
           const headCt = String(headCheck.headers.get('content-type') || '').toLowerCase();
           if (headCheck.ok && !headCt.includes('text/html') && !headCt.includes('application/json')) {
             const directLink = document.createElement('a');
@@ -3403,7 +3449,9 @@ export async function downloadItem(url, title, accessLevel = 'public', targetBat
             pushHud('Verified file download started', 100, 'done', safeFileNameWithExt);
             return;
           }
-        } catch (_headErr) {}
+        } catch (_headErr) {} finally {
+          clearTimeout(headTimer);
+        }
       }
 
       _updateDownloadProgressHud({
@@ -3522,7 +3570,7 @@ export function closeModal() {
       const originTab = window.lastOriginTabBeforeTest || window.currentActiveViewName || portalState.activeTab || 'dashboard';
       window._returnToOriginTabOnCloseComparison = false;
       if (portalState.activeTab !== originTab) {
-        navigateTo(originTab, false, true);
+        navigateTo(originTab, false, false);
       }
     }
   }
@@ -4606,10 +4654,14 @@ export async function submitStenoTest(event) {
     if (hasNextStage) return;
   }
 
-  const originTab = window.lastOriginTabBeforeTest || window.currentActiveViewName || portalState.activeTab || 'dashboard';
-  navigateTo(originTab, false, true);
+  const originTab = activeLiveTestObj?._originTab || window.lastOriginTabBeforeTest || window.currentActiveViewName || portalState.activeTab || 'dashboard';
+  if (portalState.activeTab !== originTab) {
+    navigateTo(originTab, false, !activeLiveTestObj);
+  }
   renderTestHistoryTable();
   if (activeLiveTestObj) {
+    const ltGrid = document.getElementById('dedicated-livetests-grid');
+    if (ltGrid && ltGrid.dataset) ltGrid.dataset.rpRenderSig = '';
     if (typeof window.renderLiveTestsEverywhere === 'function') window.renderLiveTestsEverywhere();
     if (typeof window.renderDedicatedLiveTestsTab === 'function') window.renderDedicatedLiveTestsTab();
   }
@@ -7434,7 +7486,12 @@ export async function buildFastVectorScorecardPdfDoc(rawData) {
           batch: String(h.Batch || h.batch || 'RP-Trail'),
           score: Number(h.AccuracyPercentage ?? h.accuracyPercentage ?? 0)
         }));
-        return computeBatchAndAllIndiaPercentile(peerRows, Number(d.accuracy || 0), candidateBatch, candidateId);
+        peerRows.push({
+          userId: String(candidateId || 'GUEST'),
+          batch: String(candidateBatch || 'RP-Trail'),
+          score: Number(d.accuracy || 0)
+        });
+        return computeBatchAndAllIndiaPercentile(peerRows, String(candidateId || 'GUEST'), String(candidateBatch || 'RP-Trail'));
       } catch (_e) { return null; }
     })();
 

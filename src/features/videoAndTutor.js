@@ -242,8 +242,8 @@ export function renderVideoCourseList(subtab = 'ALL') {
         const safePdfOnClick = escJsAttr(hasValidPdf ? rawAttachedPdf : '');
         const safeMatIdOnClick = escJsAttr(item.ID || item.id || '');
         const pdfOptsExpr = hasExplicitPdfDl
-          ? `{ allowDownloadOverride: ${canDownloadAttachedPdf ? 'true' : 'false'}, materialId: '${safeMatIdOnClick}' }`
-          : `{ materialId: '${safeMatIdOnClick}' }`;
+          ? `{ allowDownloadOverride: ${canDownloadAttachedPdf ? 'true' : 'false'}, materialId: '${safeMatIdOnClick}', preferAttachedPdf: true }`
+          : `{ materialId: '${safeMatIdOnClick}', preferAttachedPdf: true }`;
         const isVcSyncing = Boolean(window.isPortalDataLoading) && !isMaterialPayloadHydrated(item, 'videocourse');
 
         return `

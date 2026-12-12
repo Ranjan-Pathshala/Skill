@@ -358,17 +358,19 @@ export interface CbtSectionTimeRow {
 }
 
 export function computeCbtSectionTimeAnalytics(
-  questions: Array<{ section?: string; subject?: string; answer?: string; correctAnswer?: string; correctIndex?: number }>,
-  userAnswers: Record<number, string | number | null | undefined>,
-  sectionSecondsMap: Record<string, number>
+  questions: Array<{ section?: string; subject?: string; answer?: string; correctAnswer?: string | number; correctIndex?: number }>,
+  userAnswers: Record<number, string | number | null | undefined> = {},
+  sectionSecondsMap: Record<string, number> = {}
 ): CbtSectionTimeRow[] {
+  const safeAnswers = userAnswers && typeof userAnswers === 'object' ? userAnswers : {};
+  const safeSecMap = sectionSecondsMap && typeof sectionSecondsMap === 'object' ? sectionSecondsMap : {};
   const map = new Map<string, { total: number; attempted: number; correct: number; wrong: number }>();
   (questions || []).forEach((q, idx) => {
-    const sec = String(q.section || q.subject || 'General').trim() || 'General';
+    const sec = String(q?.section || q?.subject || 'General').trim() || 'General';
     if (!map.has(sec)) map.set(sec, { total: 0, attempted: 0, correct: 0, wrong: 0 });
     const rec = map.get(sec)!;
     rec.total += 1;
-    const ua = userAnswers[idx];
+    const ua = safeAnswers[idx];
     if (ua !== undefined && ua !== null && String(ua).trim() !== '') {
       rec.attempted += 1;
       const expected = q.correctAnswer ?? q.answer ?? q.correctIndex;
@@ -381,7 +383,7 @@ export function computeCbtSectionTimeAnalytics(
   });
 
   return Array.from(map.entries()).map(([section, stats]) => {
-    const timeSeconds = Math.max(0, Math.round(Number(sectionSecondsMap[section] || 0)));
+    const timeSeconds = Math.max(0, Math.round(Number(safeSecMap[section] || 0)));
     const timeMinutes = Math.round((timeSeconds / 60) * 100) / 100;
     const avgSecPerQuestion = stats.attempted > 0 ? Math.round((timeSeconds / stats.attempted) * 10) / 10 : 0;
     const accuracyPct = stats.attempted > 0 ? Math.round((stats.correct / stats.attempted) * 1000) / 10 : 0;

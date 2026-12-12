@@ -6,12 +6,15 @@
 
 const CDN_SCRIPTS = {
   pdfLib: 'https://cdnjs.cloudflare.com/ajax/libs/pdf-lib/1.17.1/pdf-lib.min.js',
+  pdfLibMirror: 'https://cdn.jsdelivr.net/npm/pdf-lib@1.17.1/dist/pdf-lib.min.js',
   pdfJs: 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js',
   pdfJsMirror: 'https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.min.js',
   pdfJsWorker: 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js',
   pdfJsWorkerMirror: 'https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.worker.min.js',
   d3: 'https://d3js.org/d3.v7.min.js',
-  chartJs: 'https://cdn.jsdelivr.net/npm/chart.js',
+  d3Mirror: 'https://cdnjs.cloudflare.com/ajax/libs/d3/7.9.0/d3.min.js',
+  chartJs: 'https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js',
+  chartJsMirror: 'https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.4/chart.umd.min.js',
 } as const;
 
 const inFlightLoads = new Map<string, Promise<boolean>>();
@@ -104,7 +107,11 @@ async function resolveFastPdfWorkerSrc(): Promise<string> {
       }
     }
     return CDN_SCRIPTS.pdfJsWorker;
-  })();
+  })().finally(() => {
+    if (!cachedPdfWorkerBlobUrl) {
+      pdfWorkerBlobPromise = null;
+    }
+  });
   return pdfWorkerBlobPromise;
 }
 
@@ -113,6 +120,7 @@ export async function ensurePdfLib(): Promise<boolean> {
     'pdfLib',
     CDN_SCRIPTS.pdfLib,
     () => typeof window !== 'undefined' && Boolean((window as unknown as Record<string, unknown>).PDFLib),
+    CDN_SCRIPTS.pdfLibMirror,
   );
 }
 
@@ -145,6 +153,7 @@ export async function ensureD3(): Promise<boolean> {
     'd3',
     CDN_SCRIPTS.d3,
     () => typeof window !== 'undefined' && Boolean((window as unknown as Record<string, unknown>).d3),
+    CDN_SCRIPTS.d3Mirror,
   );
 }
 
@@ -153,5 +162,6 @@ export async function ensureChartJs(): Promise<boolean> {
     'chartJs',
     CDN_SCRIPTS.chartJs,
     () => typeof window !== 'undefined' && Boolean((window as unknown as Record<string, unknown>).Chart),
+    CDN_SCRIPTS.chartJsMirror,
   );
 }

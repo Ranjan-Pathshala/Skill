@@ -3817,7 +3817,8 @@ if (typeof window !== 'undefined') {
   window.stepAuthShowcaseMarquee = stepAuthShowcaseMarquee;
   window.buildAuthShowcaseMarquee = buildAuthShowcaseMarquee;
   const _bootShowcaseMarquee = () => {
-    if (document.getElementById('rp-showcase-marquee-rail')) {
+    const rail = document.getElementById('rp-showcase-marquee-rail');
+    if (rail && rail.children.length === 0) {
       buildAuthShowcaseMarquee('all');
     }
   };
