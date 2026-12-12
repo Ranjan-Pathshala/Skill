@@ -6497,9 +6497,12 @@ window.onSuperadminMatMemberToggleChange = onSuperadminMatMemberToggleChange;
 export function openSuperadminPermissionsModal(userId, userName, role, status, permsStr = 'ALL', studentPermsStr = 'ALL') {
       const modal = document.getElementById('superadmin-permissions-modal');
       if (!modal) return;
-      document.getElementById('superadmin-perm-target-userid').value = userId;
-      document.getElementById('superadmin-perm-target-role').value = role || 'user';
-      document.getElementById('superadmin-perm-target-status').value = status || 'active';
+      const uidInp = document.getElementById('superadmin-perm-target-userid');
+      const roleInp = document.getElementById('superadmin-perm-target-role');
+      const statusInp = document.getElementById('superadmin-perm-target-status');
+      if (uidInp) uidInp.value = userId;
+      if (roleInp) roleInp.value = role || 'user';
+      if (statusInp) statusInp.value = status || 'active';
 
       const roleLower = String(role || 'user').toLowerCase();
       const isAdminRole = roleLower === 'admin' || roleLower === 'superadmin';
@@ -6641,9 +6644,10 @@ export function openSuperadminPermissionsModal(userId, userName, role, status, p
     }
 
 export async function saveSuperadminPermissionsModal() {
-      const userId = document.getElementById('superadmin-perm-target-userid').value;
-      const role = document.getElementById('superadmin-perm-target-role').value || 'user';
-      const status = document.getElementById('superadmin-perm-target-status').value || 'active';
+      const userId = document.getElementById('superadmin-perm-target-userid')?.value || '';
+      const role = document.getElementById('superadmin-perm-target-role')?.value || 'user';
+      const status = document.getElementById('superadmin-perm-target-status')?.value || 'active';
+      if (!userId) return;
       const roleLower = String(role || 'user').toLowerCase();
 
       const selectedStudentTabs = [];
@@ -7834,8 +7838,8 @@ export function applyLearningFingerRowTemplatePreset(focusVal) {
     }
 
 export async function handleAdminMaterialUpload() {
-      const type = document.getElementById('adm-upload-type').value;
-      const title = document.getElementById('adm-upload-title').value.trim();
+      const type = document.getElementById('adm-upload-type')?.value || '';
+      const title = (document.getElementById('adm-upload-title')?.value || '').trim();
       const medium = document.getElementById('adm-upload-medium')?.value || 'English';
 
       if (!type) {
@@ -7863,7 +7867,7 @@ export async function handleAdminMaterialUpload() {
           subtabVal = isGenericOrStudioSub ? '-' : explicitSub;
         }
       } else {
-        subtabVal = document.getElementById('adm-upload-subtab').value || '-';
+        subtabVal = document.getElementById('adm-upload-subtab')?.value || '-';
       }
 
       const audioPassage = document.getElementById('adm-upload-audio-passage')?.value.trim() || '-';
@@ -10428,8 +10432,8 @@ export async function deleteMaterialItem(id, skipConfirm = false) {
     }
 
 export async function handleAddSubtab() {
-      const type = document.getElementById('new-subtab-type').value;
-      const name = document.getElementById('new-subtab-name').value;
+      const type = document.getElementById('new-subtab-type')?.value || '';
+      const name = document.getElementById('new-subtab-name')?.value || '';
 
       if (!type || !name.trim()) {
         showToast('Please select material type and enter subtab name (*).');

@@ -1585,12 +1585,16 @@ onDomReady(() => {
       safeBoot(() => hydrateFastPortalCache());
       safeBoot(() => initApp());
       safeBoot(() => fetchPublicFooterStats());
-      safeBoot(() => injectClearIconsToInputs());
-      safeBoot(() => renderGlobalWatermark());
+      requestAnimationFrame(() => {
+        setTimeout(() => {
+          safeBoot(() => injectClearIconsToInputs());
+          safeBoot(() => renderGlobalWatermark());
+        }, 0);
+      });
 
-      window.addEventListener('online', updateOnlineStatus);
-      window.addEventListener('offline', updateOnlineStatus);
-      safeBoot(() => updateOnlineStatus());
+      window.addEventListener('online', () => updateOnlineStatus(false));
+      window.addEventListener('offline', () => updateOnlineStatus(false));
+      safeBoot(() => updateOnlineStatus(true));
 
       const syncFsStatusAndTaskbar = () => {
         const isFs = Boolean(document.fullscreenElement || document.webkitFullscreenElement || document.msFullscreenElement);
@@ -1696,13 +1700,14 @@ window.addEventListener("hashchange", () => {
       }
     });
 
-export function updateOnlineStatus() {
+export function updateOnlineStatus(isInitialBoot = false) {
       const indicator = document.getElementById('offline-status-indicator');
       if (!navigator.onLine) {
         if (indicator) indicator.style.display = 'flex';
         showToast('⚠️ You are currently offline. Changes are saved locally.');
       } else {
         if (indicator) indicator.style.display = 'none';
+        if (isInitialBoot) return;
         try {
           if (typeof flushPendingCloudWrites === 'function') flushPendingCloudWrites();
           if (typeof window.retryFailedTestSubmissionsNow === 'function') {

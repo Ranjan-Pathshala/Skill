@@ -3,7 +3,7 @@
  * Scope-relative precaching, zero dev-module interference, and resilient navigation fallback.
  */
 
-const CACHE_VERSION = 'rp-skill-v5-2026';
+const CACHE_VERSION = 'rp-skill-v6-2026';
 const SHELL_CACHE = `${CACHE_VERSION}-shell`;
 const ASSET_CACHE = `${CACHE_VERSION}-assets`;
 

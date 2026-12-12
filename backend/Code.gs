@@ -4287,6 +4287,9 @@ function invalidateSheetCache(sheetName) {
       if (sheetName === 'ACTIVITY_LOGS' || sheetName === 'ACTIVITY_LOGS_ARCHIVE') {
         cache.remove('RP_FAST_VISITS_V3_' + ssTag);
       }
+      if (sheetName === 'SETTINGS' || sheetName === 'USERS' || sheetName === 'ACTIVITY_LOGS' || sheetName === 'ACTIVITY_LOGS_ARCHIVE') {
+        cache.remove('RP_PUBLIC_STATS_V1_' + ssTag);
+      }
     }
   } catch (e) {}
 }
@@ -6722,6 +6725,22 @@ function handleGetDashboardData(payload) {
 }
 
 function handleGetPublicStats(payload) {
+  var pubCacheKey = '';
+  var pubCache = null;
+  try {
+    pubCache = DbConnectionManager.getCache();
+    if (pubCache) {
+      pubCacheKey = 'RP_PUBLIC_STATS_V1_' + DbConnectionManager.getSpreadsheetCacheTag();
+      var cachedPubJson = pubCache.get(pubCacheKey);
+      if (cachedPubJson) {
+        var cachedPubObj = JSON.parse(cachedPubJson);
+        if (cachedPubObj && cachedPubObj.success) {
+          return cachedPubObj;
+        }
+      }
+    }
+  } catch (_pubCacheReadErr) {}
+
   var usersList = getSheetData('USERS');
   var settings = getSheetData('SETTINGS');
   var totalVisitsCount = getFastTotalVisitsCount();
@@ -6770,7 +6789,7 @@ function handleGetPublicStats(payload) {
     activeUsersCount = 1;
   }
 
-  return {
+  var publicStatsResp = {
     success: true,
     adminContacts: adminContacts,
     maintenance: maintenance,
@@ -6786,6 +6805,15 @@ function handleGetPublicStats(payload) {
       totalVisits: totalVisitsCount
     }
   };
+  try {
+    if (pubCache && pubCacheKey) {
+      var serializedPub = JSON.stringify(publicStatsResp);
+      if (serializedPub && serializedPub.length < 95000) {
+        pubCache.put(pubCacheKey, serializedPub, 45);
+      }
+    }
+  } catch (_pubCacheWriteErr) {}
+  return publicStatsResp;
 }
 
 function stripSensitiveLiveTestOverrides_(list, isPrivileged, stripAll) {

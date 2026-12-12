@@ -72,11 +72,13 @@ export function setupAuthenticatedUI() {
       const headerUserRoleEl = document.getElementById('header-user-role');
       if (headerUserRoleEl) headerUserRoleEl.innerText = roleStr === 'superadmin' ? 'SUPERADMIN' : roleStr.toUpperCase();
 
-      if (document.getElementById('dash-user-name')) {
-        document.getElementById('dash-user-name').innerText = userName;
+      const dashUserEl = document.getElementById('dash-user-name');
+      if (dashUserEl) {
+        dashUserEl.innerText = userName;
       }
-      if (document.getElementById('dash-current-date')) {
-        document.getElementById('dash-current-date').innerText = new Date().toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' });
+      const dashDateEl = document.getElementById('dash-current-date');
+      if (dashDateEl) {
+        dashDateEl.innerText = new Date().toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' });
       }
 
       const isAdminOrSuper = (roleStr === 'admin' || roleStr === 'superadmin');

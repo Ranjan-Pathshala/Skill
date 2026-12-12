@@ -542,3 +542,21 @@ test('Pre-launch full audit, UX isolation, security & performance invariants', (
   assert.ok(authNav.includes("isKnownStaticHost()"), 'authAndNavigation.js must guard /api/download routes on static hosts');
   assert.ok(apiCore.includes("DEFAULT_LOGO_CDN_URL"), 'apiAndCore.js must provide CDN logo fallback on static hosts');
 });
+
+test('Fast-load & runtime hardening invariants: non-blocking fonts, Apps Script public-stats cache, safe INR formatting, and idempotent listeners', () => {
+  const indexHtml = fs.readFileSync(path.resolve(process.cwd(), 'index.html'), 'utf8');
+  assert.match(indexHtml, /fonts\.googleapis\.com[\s\S]*media="print"/, 'Google Fonts stylesheet must load non-blocking with media="print"');
+
+  const apiCore = fs.readFileSync(path.resolve(process.cwd(), 'src/features/apiAndCore.js'), 'utf8');
+  assert.ok(apiCore.includes('updateOnlineStatus(true)'), 'Boot must pass isInitialBoot=true so updateOnlineStatus does not trigger duplicate initial sync');
+  assert.ok(apiCore.includes('requestAnimationFrame'), 'Boot must defer non-critical input clear-icon scanning until after first paint');
+
+  const feesJs = fs.readFileSync(path.resolve(process.cwd(), 'src/features/feesAndBilling.js'), 'utf8');
+  assert.ok(feesJs.includes('__rpHeaderSpotlightBound'), 'initRpHeaderAndSpotlightEffects must guard against duplicate document listeners');
+  assert.ok(!feesJs.match(/\b(?:amount|totalPaid|totalPlanFee|remainingBalance)\.toLocaleString\(/), 'feesAndBilling.js must coerce numeric fields with Number(... || 0) before calling toLocaleString');
+
+  const gasSrc = fs.readFileSync(CODE_GS_PATH, 'utf8');
+  assert.ok(gasSrc.includes('RP_PUBLIC_STATS_V1_'), 'backend/Code.gs handleGetPublicStats must use CacheService caching');
+  assert.ok(gasSrc.includes("cache.remove('RP_PUBLIC_STATS_V1_' + ssTag)"), 'invalidateSheetCache must purge RP_PUBLIC_STATS_V1_ cache on relevant writes');
+});
+

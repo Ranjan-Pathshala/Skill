@@ -1122,8 +1122,8 @@ export function switchAuthTab(type) {
   const signupErr = document.getElementById('signup-error-box');
   if (signupErr) signupErr.style.display = 'none';
 
-  document.getElementById('btn-show-login').classList.toggle('active', type === 'login');
-  document.getElementById('btn-show-signup').classList.toggle('active', type === 'signup');
+  document.getElementById('btn-show-login')?.classList.toggle('active', type === 'login');
+  document.getElementById('btn-show-signup')?.classList.toggle('active', type === 'signup');
 }
 
 document.addEventListener('keydown', (ev) => {
@@ -2454,8 +2454,8 @@ portalState._forgetPasswordInProgress = false;
 
 export async function handleForgetPasswordSubmit() {
       if (portalState._forgetPasswordInProgress) return;
-      const email = document.getElementById('forget-email').value.trim().toLowerCase();
-      const rawMobile = document.getElementById('forget-mobile').value.trim();
+      const email = String(document.getElementById('forget-email')?.value || '').trim().toLowerCase();
+      const rawMobile = String(document.getElementById('forget-mobile')?.value || '').trim();
       const mobile = rawMobile.replace(/\D/g, '').slice(-10);
       if (!email || mobile.length !== 10) {
         showToast('Please Enter Both Your Registered Email ID & Valid 10-Digit Mobile Number.');

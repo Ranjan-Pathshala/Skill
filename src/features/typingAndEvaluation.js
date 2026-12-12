@@ -260,11 +260,10 @@ export async function initTypingTestWizard() {
         }
       }
 
-      document.getElementById('typing-step-2').style.display = 'none';
-      document.getElementById('typing-step-3').style.display = 'none';
-      document.getElementById('typing-step-4').style.display = 'none';
-      document.getElementById('typing-step-5').style.display = 'none';
-      document.getElementById('typing-reset-wizard-btn').style.display = 'none';
+      ['typing-step-2', 'typing-step-3', 'typing-step-4', 'typing-step-5', 'typing-reset-wizard-btn'].forEach(id => {
+        const el = document.getElementById(id);
+        if (el) el.style.display = 'none';
+      });
       const previewBox = document.getElementById('typing-passage-preview-box');
       if (previewBox) previewBox.style.display = 'none';
       
@@ -280,7 +279,7 @@ export async function initTypingTestWizard() {
 
 export function onTypingMediumSelected() {
       const mediumSelect = document.getElementById('typing-select-medium');
-      portalState.selectedTypingMedium = mediumSelect.value;
+      portalState.selectedTypingMedium = mediumSelect ? mediumSelect.value : '';
       if (!portalState.selectedTypingMedium) return;
 
       const hindiBar = document.getElementById('typing-centre-hindi-keymap-bar');
@@ -302,23 +301,28 @@ export function onTypingMediumSelected() {
       });
 
       const mergedExamNames = Array.from(uniqueNamesSet);
-      if (mergedExamNames.length === 0) {
-        examSelect.innerHTML = '<option value="" disabled selected>No evaluation rule is there</option>';
-      } else {
-        examSelect.innerHTML = '<option value="" disabled selected>-- Select Exam Name / Evaluation Rule --</option>';
-        mergedExamNames.forEach(name => {
-          const opt = document.createElement('option');
-          opt.value = name;
-          opt.innerText = name;
-          examSelect.appendChild(opt);
-        });
+      if (examSelect) {
+        if (mergedExamNames.length === 0) {
+          examSelect.innerHTML = '<option value="" disabled selected>No evaluation rule is there</option>';
+        } else {
+          examSelect.innerHTML = '<option value="" disabled selected>-- Select Exam Name / Evaluation Rule --</option>';
+          mergedExamNames.forEach(name => {
+            const opt = document.createElement('option');
+            opt.value = name;
+            opt.innerText = name;
+            examSelect.appendChild(opt);
+          });
+        }
       }
 
-      document.getElementById('typing-step-2').style.display = 'block';
-      document.getElementById('typing-step-3').style.display = 'none';
-      document.getElementById('typing-step-4').style.display = 'none';
-      document.getElementById('typing-step-5').style.display = 'none';
-      document.getElementById('typing-reset-wizard-btn').style.display = 'inline-flex';
+      const tStep2 = document.getElementById('typing-step-2');
+      if (tStep2) tStep2.style.display = 'block';
+      ['typing-step-3', 'typing-step-4', 'typing-step-5'].forEach(id => {
+        const el = document.getElementById(id);
+        if (el) el.style.display = 'none';
+      });
+      const resetBtn = document.getElementById('typing-reset-wizard-btn');
+      if (resetBtn) resetBtn.style.display = 'inline-flex';
       updateTypingWizardStepPills(2);
     
   try { portalHooks.emit('afterTypingMediumSelected'); } catch (_hk) {}
@@ -510,9 +514,12 @@ export function onTypingExamSelected() {
         _typingCalMonth = now.getMonth();
       }
 
-      document.getElementById('typing-step-3').style.display = 'block';
-      document.getElementById('typing-step-4').style.display = 'none';
-      document.getElementById('typing-step-5').style.display = 'none';
+      const tStep3 = document.getElementById('typing-step-3');
+      if (tStep3) tStep3.style.display = 'block';
+      const tStep4 = document.getElementById('typing-step-4');
+      if (tStep4) tStep4.style.display = 'none';
+      const tStep5 = document.getElementById('typing-step-5');
+      if (tStep5) tStep5.style.display = 'none';
       toggleTypingDateCalendarPopover(true);
       updateTypingWizardStepPills(3);
     }
@@ -561,36 +568,40 @@ export function onTypingDateSelected() {
       const sortedTypingItems = sortMaterialsLatestFirst(typingItems);
       portalState.currentTypingPassagesCache = sortedTypingItems;
 
-      passageSelect.innerHTML = '<option value="" disabled selected>-- Select Exam Material --</option>';
-      
-      if (sortedTypingItems.length === 0) {
-        passageSelect.innerHTML = '<option value="" disabled selected>-- No passages found for this date & exam --</option>';
-        showToast('No exam materials found for the selected date and exam subtab.');
-      } else {
-        sortedTypingItems.forEach((item, index) => {
-          const opt = document.createElement('option');
-          opt.value = index;
-          const perms = checkMaterialAccessPermissions(item.AccessLevel, item);
-          const passageWordsCount = countMasterPassageWords(item.ContentOrUrl);
-          const passageStrokesCount = countMasterPassageStrokes(item.ContentOrUrl);
-          const lockPrefix = perms.canView ? '' : `🔒 [Locked: ${perms.requiredRoleLabel}] `;
-          opt.innerText = formatTypingPassageOptionLabel(item.Title, passageWordsCount, passageStrokesCount, item.Difficulty || 'Medium', lockPrefix);
-          passageSelect.appendChild(opt);
-        });
+      if (passageSelect) {
+        passageSelect.innerHTML = '<option value="" disabled selected>-- Select Exam Material --</option>';
+        
+        if (sortedTypingItems.length === 0) {
+          passageSelect.innerHTML = '<option value="" disabled selected>-- No passages found for this date & exam --</option>';
+          showToast('No exam materials found for the selected date and exam subtab.');
+        } else {
+          sortedTypingItems.forEach((item, index) => {
+            const opt = document.createElement('option');
+            opt.value = index;
+            const perms = checkMaterialAccessPermissions(item.AccessLevel, item);
+            const passageWordsCount = countMasterPassageWords(item.ContentOrUrl);
+            const passageStrokesCount = countMasterPassageStrokes(item.ContentOrUrl);
+            const lockPrefix = perms.canView ? '' : `🔒 [Locked: ${perms.requiredRoleLabel}] `;
+            opt.innerText = formatTypingPassageOptionLabel(item.Title, passageWordsCount, passageStrokesCount, item.Difficulty || 'Medium', lockPrefix);
+            passageSelect.appendChild(opt);
+          });
+        }
       }
 
       // Dropdown-only Step 4 passage selection (no duplicate card grid below dropdown)
       const legacyStep4Cards = document.getElementById('typing-step-4-passage-cards');
       if (legacyStep4Cards) legacyStep4Cards.remove();
 
-      document.getElementById('typing-step-4').style.display = 'block';
-      document.getElementById('typing-step-5').style.display = 'none';
+      const tStep4El = document.getElementById('typing-step-4');
+      if (tStep4El) tStep4El.style.display = 'block';
+      const tStep5El = document.getElementById('typing-step-5');
+      if (tStep5El) tStep5El.style.display = 'none';
       updateTypingWizardStepPills(4);
     }
 
 export function onTypingPassageSelected() {
       const passageSelect = document.getElementById('typing-select-passage');
-      const rawVal = passageSelect.value;
+      const rawVal = passageSelect ? passageSelect.value : '';
       if (rawVal === '' || rawVal === null || rawVal === undefined) return;
       
       const idx = parseInt(rawVal, 10);

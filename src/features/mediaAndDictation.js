@@ -6941,7 +6941,7 @@ export async function deleteEvaluationRuleByKey(key, skipConfirm = false) {
     }
 
 export function autoCalculateAudioWordsAndStrokes() {
-      const text = document.getElementById('adm-upload-audio-passage').value || '';
+      const text = document.getElementById('adm-upload-audio-passage')?.value || '';
       const statsElem = document.getElementById('adm-audio-auto-stats');
       if (!statsElem) return;
 
