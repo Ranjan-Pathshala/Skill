@@ -16,12 +16,11 @@ import { applySavedRuleToEphemeralModal, purgeFakeInjectedRules, resetEphemeralR
 import { buildCompleteRuleDetailsGridHtml } from './cbtArena.js';
 import { buildDriveImageCdnUrl, buildProtectedMediaProxyUrl, extractGoogleDriveFileId, isGoogleDriveOrDocsUrl, unwrapProxyAndNormalizeDownloadUrl } from '../utils/mediaProxy.ts';
 import { canAdminViewMaterialScope, evaluateTestReattemptPermission, getSpecialCourseLabel, isMaterialModuleAllowedForUser, isMemberAllowedForMaterialBatch, normalizeBatchList, resolveAttachedPdfDownloadPermission, resolveMaterialRoleDownloadPermission } from '../utils/permissions.ts';
-import html2canvas from 'html2canvas';
-import { jsPDF } from 'jspdf';
 import { buildEvaluationTokens, extractTokenPunctuation, getPunctRuleModeLabel, normalizePunctRuleMode, stripAllTokenPunctuation, stripTokenEdgePunctuation } from '../utils/evaluationEngine.ts';
 import { computeTypingHighlightSegments, shouldFetchHistoryDetail, shouldRecordProctoringViolation } from '../utils/performanceHelpers.ts';
 import { ensurePdfLib } from '../utils/lazyScripts.ts';
 import { computeBatchAndAllIndiaPercentile, formatCleanSubmissionTimestamp, formatTypingPassageOptionLabel, reconcileScorecardErrors } from '../utils/enterpriseHelpers.ts';
+import { computeDualTimeSpeedSummary } from '../utils/portalStats.ts';
 
 const openTranscribeExamSelector = (...args) => (typeof window.openTranscribeExamSelector === 'function' ? window.openTranscribeExamSelector(...args) : undefined);
 const enterImmersiveFullscreenLock = (...args) => (typeof window.enterImmersiveFullscreenLock === 'function' ? window.enterImmersiveFullscreenLock(...args) : undefined);
@@ -908,7 +907,7 @@ export function applyTypingSplitLayoutMode(mode = 'top', isUserToggle = false) {
     pitmanSplitEl.classList.toggle('rp-pitman-split-top', resolved !== 'left');
     pitmanSplitEl.dataset.layoutMode = resolved;
     if (isUserToggle) {
-      try { localStorage.setItem('rp_pitman_layout_mode_v1', resolved); } catch (_e) {}
+      try { sessionStorage.setItem('rp_pitman_layout_mode_v1', resolved); } catch (_e) {}
     }
   }
   window._rpActiveTypingSplitLayout = resolved;
@@ -1722,7 +1721,7 @@ export function renderPitmanList(filterSubtab = 'ALL') {
 
         card.innerHTML = `
           <div class="rp-thumb-frame" style="${perms.canView ? '' : 'cursor:pointer; position:relative;'}" ${perms.canView ? '' : `onclick="showToast('Access Denied: Restricted to ${safeRoleLabelJs}')"`}>
-            <img src="${thumbUrl}" loading="lazy" decoding="async" referrerpolicy="no-referrer" class="card-thumb" style="${perms.canView ? '' : 'filter:blur(6px); opacity:0.65;'}" onerror="window.rpHandleImageError && window.rpHandleImageError(this)">
+            <img src="${escapeHtml(typeof window.rpSanitizeUrl === 'function' ? window.rpSanitizeUrl(thumbUrl, 'image') : thumbUrl)}" loading="lazy" decoding="async" referrerpolicy="no-referrer" class="card-thumb" style="${perms.canView ? '' : 'filter:blur(6px); opacity:0.65;'}" onerror="window.rpHandleImageError && window.rpHandleImageError(this)">
             ${perms.canView ? '' : `<div style="position:absolute; inset:0; display:flex; align-items:center; justify-content:center; background:rgba(15,23,42,0.38);"><span style="color:#fff; font-weight:700; font-size:10.5px; background:rgba(220,38,38,0.92); padding:3px 8px; border-radius:6px;"><i class="fa-solid fa-lock"></i> ${safeRoleLabelHtml}</span></div>`}
           </div>
           <strong style="margin: 2px 0; color: var(--secondary); font-size: 13px; line-height: 1.32; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;">${safeTitleHtml}</strong>
@@ -1864,7 +1863,7 @@ export function startPitmanTest(item, overrideRuleKey) {
             <div id="test-photo-stage">
               <div class="global-watermark-layer" style="opacity: 0.16; z-index: 2; pointer-events: none;"></div>
               <div id="test-photo-zoom-wrapper">
-                <img id="test-pitman-img" src="${pitmanThumbUrl}" referrerpolicy="no-referrer" alt="Pitman Shorthand Plate" onerror="window.rpHandleImageError && window.rpHandleImageError(this)">
+                <img id="test-pitman-img" src="${escapeHtml(typeof window.rpSanitizeUrl === 'function' ? window.rpSanitizeUrl(pitmanThumbUrl, 'image') : pitmanThumbUrl)}" referrerpolicy="no-referrer" alt="Pitman Shorthand Plate" onerror="window.rpHandleImageError && window.rpHandleImageError(this)">
               </div>
             </div>
           </div>
@@ -1899,7 +1898,7 @@ export function startPitmanTest(item, overrideRuleKey) {
       const fontSizeBadge = document.getElementById('test-header-font-size-badge');
       if (fontSizeBadge) fontSizeBadge.textContent = initPitmanFontSize + 'px';
       let savedPitmanLayout = '';
-      try { savedPitmanLayout = localStorage.getItem('rp_pitman_layout_mode_v1') || ''; } catch (_e) {}
+      try { savedPitmanLayout = sessionStorage.getItem('rp_pitman_layout_mode_v1') || ''; } catch (_e) {}
       const defaultPitmanLayout = savedPitmanLayout
         || (rules.layoutPosition ? normalizeTypingSplitLayoutMode(rules.layoutPosition) : (window.innerWidth <= 768 ? 'top' : 'left'));
       applyTypingSplitLayoutMode(defaultPitmanLayout, false);
@@ -2204,7 +2203,7 @@ export function renderWords(debounced = false, preserveWindow = false) {
       } else {
         thumbHtml = `
           <div class="rp-thumb-frame" style="cursor: pointer;" onclick="showToast('Access Denied: Restricted to ${perms.requiredRoleLabel.replace(/'/g, "\\'")}')">
-            <img src="${thumbUrl}" loading="lazy" decoding="async" referrerpolicy="no-referrer" class="card-thumb" style="filter: blur(6px); opacity: 0.7;" onerror="window.rpHandleImageError && window.rpHandleImageError(this)">
+            <img src="${escapeHtml(typeof window.rpSanitizeUrl === 'function' ? window.rpSanitizeUrl(thumbUrl, 'image') : thumbUrl)}" loading="lazy" decoding="async" referrerpolicy="no-referrer" class="card-thumb" style="filter: blur(6px); opacity: 0.7;" onerror="window.rpHandleImageError && window.rpHandleImageError(this)">
             <div style="position: absolute; top: 0; left: 0; width: 100%; height: 100%; display: flex; align-items: center; justify-content: center; background: rgba(0,0,0,0.3);">
               <span style="color: #fff; font-weight: 700; font-size: 10.5px; background: rgba(239,68,68,0.88); padding: 3px 8px; border-radius: 6px; display: flex; align-items: center; gap: 4px;">
                 <i class="fa-solid fa-lock"></i> ${perms.requiredRoleLabel}
@@ -2577,7 +2576,7 @@ export function renderMaterialsList(type, filterSubtab) {
       if (canView) {
         thumbHtml = `
           <div class="rp-thumb-frame" style="background: #fff !important;">
-            <img src="${defaultThumb}" loading="lazy" decoding="async" referrerpolicy="no-referrer" class="card-thumb" onerror="window.rpHandleImageError && window.rpHandleImageError(this)">
+            <img src="${escapeHtml(typeof window.rpSanitizeUrl === 'function' ? window.rpSanitizeUrl(defaultThumb, 'image') : defaultThumb)}" loading="lazy" decoding="async" referrerpolicy="no-referrer" class="card-thumb" onerror="window.rpHandleImageError && window.rpHandleImageError(this)">
           </div>
         `;
         
@@ -2601,7 +2600,7 @@ export function renderMaterialsList(type, filterSubtab) {
       } else {
         thumbHtml = `
           <div class="rp-thumb-frame" style="cursor: pointer;" onclick="showToast('Access Denied: Restricted to ${safeRoleJs}')">
-            <img src="${defaultThumb}" loading="lazy" decoding="async" referrerpolicy="no-referrer" class="card-thumb" style="filter: blur(6px); opacity: 0.7;" onerror="window.rpHandleImageError && window.rpHandleImageError(this)">
+            <img src="${escapeHtml(typeof window.rpSanitizeUrl === 'function' ? window.rpSanitizeUrl(defaultThumb, 'image') : defaultThumb)}" loading="lazy" decoding="async" referrerpolicy="no-referrer" class="card-thumb" style="filter: blur(6px); opacity: 0.7;" onerror="window.rpHandleImageError && window.rpHandleImageError(this)">
             <div style="position: absolute; top: 0; left: 0; width: 100%; height: 100%; display: flex; align-items: center; justify-content: center; background: rgba(0,0,0,0.3);">
               <span style="color: #fff; font-weight: 700; font-size: 10.5px; background: rgba(239,68,68,0.88); padding: 3px 8px; border-radius: 6px; display: flex; align-items: center; gap: 4px;">
                 <i class="fa-solid fa-lock"></i> ${safeRoleHtml}
@@ -2956,14 +2955,66 @@ export async function downloadItem(url, title, accessLevel = 'public', targetBat
     );
     const displayLabel = String(title || baseName);
     const formatSizeMb = (b) => b >= 1048576 ? `${(b / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(b / 1024))} KB`;
+    const _hasPdfMagicHeader = (bytes) => {
+      if (!bytes || bytes.byteLength < 8) return false;
+      const limit = Math.min(bytes.byteLength - 4, 1024);
+      for (let i = 0; i <= limit; i++) {
+        if (bytes[i] === 0x25 && bytes[i + 1] === 0x50 && bytes[i + 2] === 0x44 && bytes[i + 3] === 0x46 && bytes[i + 4] === 0x2D) {
+          return true;
+        }
+      }
+      return false;
+    };
+    const _isValidDownloadedPayload = (bytes, ctStr) => {
+      if (!bytes || bytes.byteLength < 32) return false;
+      if (_looksLikeHtmlBytes(bytes)) return false;
+      if (inferredKind === 'pdf' && !/^image\/|^audio\//i.test(ctStr || '')) {
+        const metaCheck = _detectDownloadMimeAndExt(bytes, ctStr, rawUrl, inferredKind);
+        if (metaCheck.ext === 'pdf' && !_hasPdfMagicHeader(bytes)) return false;
+      }
+      return true;
+    };
 
-    _updateDownloadProgressHud({
-      title: displayLabel,
-      stage: 'Connecting to secure study stream...',
-      pct: 12,
-      kind: inferredKind,
-      status: 'loading'
-    });
+    let currentHudPct = 8;
+    let currentHudStage = 'Connecting to secure study stream...';
+    let trickleTimer = null;
+    const pushHud = (stage, pct = null, status = 'loading', titleOverride = '') => {
+      if (typeof stage === 'string' && stage) currentHudStage = stage;
+      if (typeof pct === 'number' && !isNaN(pct)) {
+        currentHudPct = Math.max(currentHudPct, Math.min(100, Math.round(pct)));
+      }
+      _updateDownloadProgressHud({
+        title: titleOverride || displayLabel,
+        stage: currentHudStage,
+        pct: currentHudPct,
+        kind: inferredKind,
+        status
+      });
+    };
+    const startProgressTrickle = (capPct = 78, stepPct = 3) => {
+      if (trickleTimer) clearInterval(trickleTimer);
+      trickleTimer = setInterval(() => {
+        if (currentHudPct < capPct) {
+          currentHudPct = Math.min(capPct, currentHudPct + stepPct);
+          _updateDownloadProgressHud({
+            title: displayLabel,
+            stage: currentHudStage,
+            pct: currentHudPct,
+            kind: inferredKind,
+            status: 'loading'
+          });
+        }
+      }, 320);
+    };
+    const stopProgressTrickle = () => {
+      if (trickleTimer) {
+        clearInterval(trickleTimer);
+        trickleTimer = null;
+      }
+    };
+
+    pushHud('Connecting to secure study stream...', 8, 'loading');
+    startProgressTrickle(36, 3);
     try {
       let downloadedBytes = null;
       let detectedContentType = '';
@@ -2973,7 +3024,8 @@ export async function downloadItem(url, title, accessLevel = 'public', targetBat
         const match = rawUrl.match(/^data:([^;]+);base64,(.*)$/i);
         if (match) {
           detectedContentType = match[1] || '';
-          const bin = atob(match[2] || '');
+          const cleanedB64 = String(match[2] || '').replace(/\s+/g, '');
+          const bin = atob(cleanedB64);
           const bytes = new Uint8Array(bin.length);
           for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
           downloadedBytes = bytes;
@@ -2995,8 +3047,12 @@ export async function downloadItem(url, title, accessLevel = 'public', targetBat
       const isHttp = /^https?:\/\//i.test(rawUrl);
       const driveId = isHttp ? extractGoogleDriveFileId(rawUrl) : '';
       const proxyBase = isHttp ? buildProtectedMediaProxyUrl(rawUrl, inferredKind) : '';
+      const defaultFileExt = inferredKind === 'image' ? 'png' : (inferredKind === 'audio' ? 'mp3' : 'pdf');
+      const safeFileNameWithExt = /\.[a-z0-9]{2,5}$/i.test(baseName) && !/\.html?$/i.test(baseName)
+        ? baseName
+        : `${baseName.replace(/\.html?$/i, '')}.${defaultFileExt}`;
       const proxyDownloadUrl = (proxyBase && proxyBase.startsWith('/api/media-proxy'))
-        ? `${proxyBase}${proxyBase.includes('?') ? '&' : '?'}download=1&filename=${encodeURIComponent(baseName)}`
+        ? `${proxyBase}${proxyBase.includes('?') ? '&' : '?'}download=1&filename=${encodeURIComponent(safeFileNameWithExt)}`
         : '';
 
       if (!downloadedBytes && isHttp && proxyDownloadUrl && window.__RP_MEDIA_PROXY_AVAILABLE__ !== false) {
@@ -3004,18 +3060,40 @@ export async function downloadItem(url, title, accessLevel = 'public', targetBat
           const resp = await fetch(proxyDownloadUrl, { credentials: 'same-origin' });
           if (resp.ok) {
             const ct = String(resp.headers.get('content-type') || '').toLowerCase();
-            if (!ct.includes('text/html')) {
+            const cLen = Number(resp.headers.get('content-length') || 0);
+            const isHtmlOrJson = ct.includes('text/html') || ct.includes('application/json');
+            if (!isHtmlOrJson) {
+              // Large PDF/media (>35 MB, up to 400 MB): verified non-HTML binary! Hand off directly to browser disk stream with .pdf filename to avoid RAM crashes.
+              if (cLen > 35 * 1024 * 1024) {
+                stopProgressTrickle();
+                try { await resp.body?.cancel(); } catch (_c) {}
+                const directLink = document.createElement('a');
+                directLink.href = proxyDownloadUrl;
+                directLink.download = safeFileNameWithExt;
+                directLink.style.display = 'none';
+                document.body.appendChild(directLink);
+                directLink.click();
+                directLink.remove();
+                pushHud(`Streaming ${formatSizeMb(cLen)} directly to your device...`, 100, 'done', safeFileNameWithExt);
+                return;
+              }
+              stopProgressTrickle();
+              let unknownChunkStep = Math.max(currentHudPct, 18);
               const candidateBytes = await _readResponseBytesWithProgress(resp, (rec, tot) => {
-                const pctVal = tot > 0 ? Math.min(84, 15 + Math.round((rec / tot) * 69)) : null;
-                _updateDownloadProgressHud({
-                  title: displayLabel,
-                  stage: tot > 0 ? `Downloading ${formatSizeMb(rec)} / ${formatSizeMb(tot)}` : `Downloading ${formatSizeMb(rec)}...`,
-                  pct: pctVal,
-                  kind: inferredKind,
-                  status: 'loading'
-                });
+                let pctVal;
+                if (tot > 0) {
+                  pctVal = Math.min(86, 15 + Math.round((rec / tot) * 71));
+                } else {
+                  unknownChunkStep = Math.min(84, unknownChunkStep + 3);
+                  pctVal = unknownChunkStep;
+                }
+                pushHud(
+                  tot > 0 ? `Downloading ${formatSizeMb(rec)} / ${formatSizeMb(tot)}` : `Downloading ${formatSizeMb(rec)}...`,
+                  pctVal,
+                  'loading'
+                );
               });
-              if (candidateBytes.byteLength > 16 && !_looksLikeHtmlBytes(candidateBytes)) {
+              if (_isValidDownloadedPayload(candidateBytes, ct)) {
                 downloadedBytes = candidateBytes;
                 detectedContentType = ct;
               }
@@ -3027,28 +3105,29 @@ export async function downloadItem(url, title, accessLevel = 'public', targetBat
       // 4. Cloud Relay fallback
       if (!downloadedBytes && isHttp) {
         try {
-          _updateDownloadProgressHud({
-            title: displayLabel,
-            stage: 'Fetching file via cloud relay...',
-            pct: 48,
-            kind: inferredKind,
-            status: 'loading'
-          });
+          pushHud('Fetching file via cloud relay...', Math.max(currentHudPct, 42), 'loading');
+          startProgressTrickle(76, 3);
           const proxyRes = await apiCall('getDriveFileBase64', {
             fileUrl: rawUrl,
             url: rawUrl,
             fileId: driveId || ''
           }, true);
+          stopProgressTrickle();
           if (proxyRes && proxyRes.success && proxyRes.base64) {
-            const bin = atob(proxyRes.base64);
+            const cleanedB64 = String(proxyRes.base64).replace(/^data:[^;]+;base64,/i, '').replace(/\s+/g, '');
+            const bin = atob(cleanedB64);
             const bytes = new Uint8Array(bin.length);
             for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
-            if (bytes.byteLength > 16 && !_looksLikeHtmlBytes(bytes)) {
+            const relayCt = String(proxyRes.mimeType || '');
+            if (_isValidDownloadedPayload(bytes, relayCt)) {
               downloadedBytes = bytes;
-              detectedContentType = String(proxyRes.mimeType || '');
+              detectedContentType = relayCt;
+              pushHud(`Received ${formatSizeMb(bytes.byteLength)} from cloud relay`, 84, 'loading');
             }
           }
-        } catch (_gasErr) {}
+        } catch (_gasErr) {
+          stopProgressTrickle();
+        }
       }
 
       // 5. Fallback: Direct CORS fetch
@@ -3069,17 +3148,17 @@ export async function downloadItem(url, title, accessLevel = 'public', targetBat
             if (directResp.ok) {
               const ct = String(directResp.headers.get('content-type') || '').toLowerCase();
               if (!ct.includes('text/html')) {
+                stopProgressTrickle();
+                let directStep = Math.max(currentHudPct, 30);
                 const candidateBytes = await _readResponseBytesWithProgress(directResp, (rec, tot) => {
-                  const pctVal = tot > 0 ? Math.min(84, 25 + Math.round((rec / tot) * 59)) : null;
-                  _updateDownloadProgressHud({
-                    title: displayLabel,
-                    stage: tot > 0 ? `Downloading ${formatSizeMb(rec)} / ${formatSizeMb(tot)}` : `Downloading ${formatSizeMb(rec)}...`,
-                    pct: pctVal,
-                    kind: inferredKind,
-                    status: 'loading'
-                  });
+                  const pctVal = tot > 0 ? Math.min(86, 25 + Math.round((rec / tot) * 61)) : (directStep = Math.min(84, directStep + 3));
+                  pushHud(
+                    tot > 0 ? `Downloading ${formatSizeMb(rec)} / ${formatSizeMb(tot)}` : `Downloading ${formatSizeMb(rec)}...`,
+                    pctVal,
+                    'loading'
+                  );
                 });
-                if (candidateBytes.byteLength > 16 && !_looksLikeHtmlBytes(candidateBytes)) {
+                if (_isValidDownloadedPayload(candidateBytes, ct)) {
                   downloadedBytes = candidateBytes;
                   detectedContentType = ct;
                   break;
@@ -3090,89 +3169,67 @@ export async function downloadItem(url, title, accessLevel = 'public', targetBat
         }
       }
 
+      stopProgressTrickle();
+
       // 5b. In-DOM rendered <img> canvas fallback
       if (!downloadedBytes && inferredKind === 'image') {
         const renderedBlob = await _tryExportRenderedImageToBlob(rawUrl);
         if (renderedBlob) {
           _triggerBrowserBlobDownload(renderedBlob, `${baseName}.png`);
-          _updateDownloadProgressHud({
-            title: `${baseName}.png`,
-            stage: 'Saved to your device',
-            pct: 100,
-            kind: 'image',
-            status: 'done'
-          });
+          pushHud('Saved to your device', 100, 'done', `${baseName}.png`);
           return;
         }
       }
 
-      // 6. Save downloaded bytes cleanly with accurate extension (watermark ONLY genuine PDFs!)
+      // 6. Save downloaded bytes cleanly with accurate extension (NEVER corrupt encrypted or complex PDFs!)
       if (downloadedBytes && downloadedBytes.byteLength > 0) {
         const meta = _detectDownloadMimeAndExt(downloadedBytes, detectedContentType, rawUrl, inferredKind);
         const finalFileName = `${baseName}.${meta.ext}`;
 
-        if (meta.isPdf) {
+        if (meta.isPdf && _hasPdfMagicHeader(downloadedBytes)) {
           await ensurePdfLib();
         }
-        if (meta.isPdf && typeof PDFLib !== 'undefined' && PDFLib.PDFDocument) {
-          _updateDownloadProgressHud({
-            title: finalFileName,
-            stage: `Applying watermark & finalizing (${formatSizeMb(downloadedBytes.byteLength)})...`,
-            pct: 92,
-            kind: 'pdf',
-            status: 'securing'
-          });
+        if (meta.isPdf && _hasPdfMagicHeader(downloadedBytes) && typeof PDFLib !== 'undefined' && PDFLib.PDFDocument) {
+          pushHud(`Verifying & finalizing PDF (${formatSizeMb(downloadedBytes.byteLength)})...`, 90, 'securing', finalFileName);
           try {
-            const pdfDoc = await PDFLib.PDFDocument.load(downloadedBytes, { ignoreEncryption: true });
-            const helveticaFont = await pdfDoc.embedFont(PDFLib.StandardFonts.HelveticaBold);
+            // Strictly load WITHOUT ignoreEncryption:true — saving with ignoreEncryption:true corrupts encrypted/protected PDFs!
+            const pdfDoc = await PDFLib.PDFDocument.load(downloadedBytes);
             const pages = pdfDoc.getPages();
-            const watermarkText = getWatermarkText();
-
-            pages.forEach(page => {
-              const { width, height } = page.getSize();
-              const fontSize = 11;
-              const textWidth = helveticaFont.widthOfTextAtSize(watermarkText, fontSize);
-              page.drawText(watermarkText, {
-                x: Math.max(20, (width - textWidth) / 2),
-                y: height - 20,
-                size: fontSize,
-                font: helveticaFont,
-                color: PDFLib.rgb(0.85, 0.1, 0.1),
-                opacity: 0.85
+            if (!pdfDoc.isEncrypted && Array.isArray(pages) && pages.length > 0) {
+              const helveticaFont = await pdfDoc.embedFont(PDFLib.StandardFonts.HelveticaBold);
+              const rawWm = String(getWatermarkText() || 'RP Skill Portal');
+              const safeAsciiWm = rawWm.replace(/[^\x20-\x7E]/g, ' ').replace(/\s+/g, ' ').trim() || 'RP Skill Portal';
+              pages.forEach(page => {
+                const { width, height } = page.getSize();
+                const fontSize = 10.5;
+                const textWidth = helveticaFont.widthOfTextAtSize(safeAsciiWm, fontSize);
+                page.drawText(safeAsciiWm, {
+                  x: Math.max(18, (width - textWidth) / 2),
+                  y: Math.max(14, height - 20),
+                  size: fontSize,
+                  font: helveticaFont,
+                  color: PDFLib.rgb(0.85, 0.1, 0.1),
+                  opacity: 0.85
+                });
               });
-            });
-
-            const watermarkedBytes = await pdfDoc.save();
-            _triggerBrowserBlobDownload(new Blob([watermarkedBytes], { type: 'application/pdf' }), finalFileName);
-            _updateDownloadProgressHud({
-              title: finalFileName,
-              stage: `PDF saved (${pages.length} page${pages.length === 1 ? '' : 's'})`,
-              pct: 100,
-              kind: 'pdf',
-              status: 'done'
-            });
-            return;
+              pushHud('Saving verified PDF to your device...', 96, 'securing', finalFileName);
+              const watermarkedBytes = await pdfDoc.save();
+              if (watermarkedBytes && watermarkedBytes.byteLength >= Math.min(256, downloadedBytes.byteLength) && _hasPdfMagicHeader(watermarkedBytes)) {
+                _triggerBrowserBlobDownload(new Blob([watermarkedBytes], { type: 'application/pdf' }), finalFileName);
+                pushHud(`PDF saved (${pages.length} page${pages.length === 1 ? '' : 's'})`, 100, 'done', finalFileName);
+                return;
+              }
+            }
           } catch (_watermarkErr) {
-            _triggerBrowserBlobDownload(new Blob([downloadedBytes], { type: 'application/pdf' }), finalFileName);
-            _updateDownloadProgressHud({
-              title: finalFileName,
-              stage: `PDF saved (${formatSizeMb(downloadedBytes.byteLength)})`,
-              pct: 100,
-              kind: 'pdf',
-              status: 'done'
-            });
-            return;
+            // Encrypted or non-standard PDF — fall back cleanly to the exact original untouched PDF bytes!
           }
+          _triggerBrowserBlobDownload(new Blob([downloadedBytes], { type: 'application/pdf' }), finalFileName);
+          pushHud(`PDF saved (${formatSizeMb(downloadedBytes.byteLength)})`, 100, 'done', finalFileName);
+          return;
         }
 
         _triggerBrowserBlobDownload(new Blob([downloadedBytes], { type: meta.mime }), finalFileName);
-        _updateDownloadProgressHud({
-          title: finalFileName,
-          stage: `Saved (${formatSizeMb(downloadedBytes.byteLength)})`,
-          pct: 100,
-          kind: inferredKind,
-          status: 'done'
-        });
+        pushHud(`Saved (${formatSizeMb(downloadedBytes.byteLength)})`, 100, 'done', finalFileName);
         return;
       }
 
@@ -3205,7 +3262,8 @@ export async function downloadItem(url, title, accessLevel = 'public', targetBat
         });
         if (curLine.trim()) lines.push(curLine.trim());
 
-        const watermarkText = getWatermarkText();
+        const safeAscii = (s) => String(s || '').replace(/[^\x20-\x7E]/g, ' ').replace(/\s+/g, ' ').trim();
+        const watermarkText = safeAscii(getWatermarkText()) || 'RP Skill Portal';
         const wmSize = 10;
         const wmWidth = fontBold.widthOfTextAtSize(watermarkText, wmSize);
         const linesPerPage = 36;
@@ -3220,43 +3278,40 @@ export async function downloadItem(url, title, accessLevel = 'public', targetBat
             color: PDFLib.rgb(0.85, 0.1, 0.1),
             opacity: 0.85
           });
-          page.drawText(`${title || 'Study Material'} (Page ${p + 1} of ${totalPages})`, { x: 45, y: 795, size: 13, font: fontBold, color: PDFLib.rgb(0.1, 0.15, 0.35) });
+          page.drawText(safeAscii(`${title || 'Study Material'} (Page ${p + 1} of ${totalPages})`), { x: 45, y: 795, size: 13, font: fontBold, color: PDFLib.rgb(0.1, 0.15, 0.35) });
           const slice = lines.slice(p * linesPerPage, (p + 1) * linesPerPage);
           let y = 760;
           slice.forEach(ln => {
-            page.drawText(ln, { x: 45, y, size: 10.5, font: fontReg, color: PDFLib.rgb(0.1, 0.1, 0.1) });
+            const cleanLn = safeAscii(ln);
+            if (cleanLn) {
+              page.drawText(cleanLn, { x: 45, y, size: 10.5, font: fontReg, color: PDFLib.rgb(0.1, 0.1, 0.1) });
+            }
             y -= 19;
           });
         }
         const pdfBytes = await pdfDoc.save();
         _triggerBrowserBlobDownload(new Blob([pdfBytes], { type: 'application/pdf' }), `${baseName}.pdf`);
-        _updateDownloadProgressHud({
-          title: `${baseName}.pdf`,
-          stage: `PDF generated (${totalPages} page${totalPages === 1 ? '' : 's'})`,
-          pct: 100,
-          kind: 'pdf',
-          status: 'done'
-        });
+        pushHud(`PDF generated (${totalPages} page${totalPages === 1 ? '' : 's'})`, 100, 'done', `${baseName}.pdf`);
         return;
       }
 
-      // 8. Final streaming attachment fallback via hidden anchor
-      if (proxyDownloadUrl) {
-        const directLink = document.createElement('a');
-        directLink.href = proxyDownloadUrl;
-        directLink.download = baseName;
-        directLink.style.display = 'none';
-        document.body.appendChild(directLink);
-        directLink.click();
-        directLink.remove();
-        _updateDownloadProgressHud({
-          title: displayLabel,
-          stage: 'Download handed off to browser',
-          pct: 100,
-          kind: inferredKind,
-          status: 'done'
-        });
-        return;
+      // 8. Final verified streaming attachment fallback (NEVER save an HTML error/SPA page as a file!)
+      if (proxyDownloadUrl && window.__RP_MEDIA_PROXY_AVAILABLE__ !== false) {
+        try {
+          const headCheck = await fetch(proxyDownloadUrl, { method: 'HEAD', credentials: 'same-origin' });
+          const headCt = String(headCheck.headers.get('content-type') || '').toLowerCase();
+          if (headCheck.ok && !headCt.includes('text/html') && !headCt.includes('application/json')) {
+            const directLink = document.createElement('a');
+            directLink.href = proxyDownloadUrl;
+            directLink.download = safeFileNameWithExt;
+            directLink.style.display = 'none';
+            document.body.appendChild(directLink);
+            directLink.click();
+            directLink.remove();
+            pushHud('Verified file download started', 100, 'done', safeFileNameWithExt);
+            return;
+          }
+        } catch (_headErr) {}
       }
 
       _updateDownloadProgressHud({
@@ -3274,6 +3329,8 @@ export async function downloadItem(url, title, accessLevel = 'public', targetBat
         kind: inferredKind,
         status: 'error'
       });
+    } finally {
+      stopProgressTrickle();
     }
   }
 
@@ -4817,12 +4874,11 @@ export function renderTestHistoryTable() {
           <th>Date</th>
           <th>Exam / Exercise Name</th>
           <th>Correct / Total Words</th>
-          <th>${useTimeToggle ? 'Time Used' : 'Gross Spd (Admin Time)'}</th>
-          <th>${useTimeToggle ? 'Speed View (User Time)' : 'Net Spd (Admin Time)'}</th>
+          <th title="Speed calculated against Admin Allotted Rule Duration">Speed (Rule / Admin Time)</th>
+          <th title="Speed calculated against Actual Time Used by Candidate">Speed (User Time)</th>
           <th>Accuracy / Marks</th>
-          <th>Time Submitted</th>
           <th>Status</th>
-          <th>Action</th>
+          <th style="white-space:nowrap;">Action</th>
         </tr>
       </thead>
       <tbody>
@@ -4856,11 +4912,11 @@ export function renderTestHistoryTable() {
             <strong>🔴 LIVE: ${safeExamName}</strong>
             ${exerciseSubLine}
           </td>
-          <td colspan="5" style="text-align:center; color:#b45309; font-weight:700; background:rgba(245,158,11,0.08);">
+          <td colspan="4" style="text-align:center; color:#b45309; font-weight:700; background:rgba(245,158,11,0.08);">
             🔒 Live Test Result Locked — Announces on ${unlockStr}
           </td>
           <td><span class="role-badge" style="background:#f59e0b;">⏳ SCHEDULED</span></td>
-          <td><button class="btn btn-sm btn-secondary" disabled>🔒 Locked</button></td>
+          <td style="white-space:nowrap;"><button class="btn btn-sm btn-secondary rp-view-material-btn" disabled>🔒 Locked</button></td>
         </tr>
       `;
       return;
@@ -4897,45 +4953,35 @@ export function renderTestHistoryTable() {
             </span>
           </td>
           <td><strong style="color:#7c3aed;">${escapeHtml(cbtMarksObt)} / ${escapeHtml(cbtTotalMarks)} Marks</strong></td>
-          <td>${safeSubmittedTimestamp}</td>
-          <td><span class="role-badge" style="background: ${statusBg};">${safeStatus}</span></td>
-          <td><button class="btn btn-sm btn-primary rp-view-material-btn" style="background:#7c3aed; white-space:nowrap; flex-shrink:0;" onclick="openTestComparison(${globalIndex})"><i class="fa-solid fa-square-poll-vertical"></i> View CBT Scorecard</button></td>
+          <td style="white-space:nowrap;"><span class="role-badge" style="background: ${statusBg};">${safeStatus}</span></td>
+          <td style="white-space:nowrap;"><button class="btn btn-sm btn-primary rp-view-material-btn" style="background:#7c3aed; white-space:nowrap; flex-shrink:0;" onclick="openTestComparison(${globalIndex})"><i class="fa-solid fa-square-poll-vertical"></i> View CBT Scorecard</button></td>
         </tr>
       `;
       return;
     }
 
-    let adminMinutes = 5;
-    const timeDurStr = String(h.TimeDuration || h.timeDuration || '5').toLowerCase();
-    const durMatch = timeDurStr.match(/([\d.]+)/);
-    if (durMatch && durMatch[1]) adminMinutes = parseFloat(durMatch[1]);
-    if (!adminMinutes || adminMinutes <= 0) adminMinutes = 5;
-
-    let userMinutes = adminMinutes;
-    const timeTakenStr = String(h.TimeTaken || h.timeTaken || h.TimeUsed || h.timeUsed || '').toLowerCase();
-    const takenMatch = timeTakenStr.match(/([\d.]+)/);
-    if (takenMatch && takenMatch[1]) userMinutes = parseFloat(takenMatch[1]);
-    if (!userMinutes || userMinutes <= 0) userMinutes = 0.01;
-
+    const dualSpeed = computeDualTimeSpeedSummary(h);
     const totalWords = parseFloat(h.TotalWord || h.totalWord || h.TotalWordsOriginal || h.totalWordsOriginal || 0);
     const totalTyped = parseFloat(h.TotalTypedWords || h.totalTypedWords || totalWords || 0);
-    const correctWords = (h.CorrectWords !== undefined && h.CorrectWords !== '-') 
-      ? parseFloat(h.CorrectWords) 
+    const correctWords = (h.CorrectWords !== undefined && h.CorrectWords !== '-')
+      ? parseFloat(h.CorrectWords)
       : (h.correctWords !== undefined ? parseFloat(h.correctWords) : Math.round((accuracy / 100) * (totalWords || totalTyped)));
 
-    const adminGross = h.GrossSpeed ?? h.grossSpeed ?? Math.round(totalTyped / adminMinutes);
-    const adminNet = h.NetSpeed ?? h.netSpeed ?? Math.round(correctWords / adminMinutes);
+    const ruleSpeedCell = `
+      <div class="rp-dual-speed-stack">
+        <span class="rp-speed-chip is-rule ${!useTimeToggle ? 'is-active-highlight' : ''}">
+          <span>Net: <strong>${escapeHtml(dualSpeed.adminNetWpm)}</strong> · Gross: <strong>${escapeHtml(dualSpeed.adminGrossWpm)}</strong> WPM</span>
+        </span>
+        <small class="mono-num" style="color:var(--text-muted); font-size:10.5px;"><i class="fa-regular fa-clock"></i> Rule: ${escapeHtml(dualSpeed.timeDurationLabel)}</small>
+      </div>`;
 
-    const userGross = h.userTimeGrossSpeed ?? Math.round(totalTyped / userMinutes);
-    const userNet = h.userTimeNetSpeed ?? Math.round(correctWords / userMinutes);
-
-    let col3Content = `${escapeHtml(adminGross)} WPM`;
-    let col4Content = `${escapeHtml(adminNet)} WPM`;
-
-    if (useTimeToggle) {
-      col3Content = `<span style="color: var(--primary); font-weight: 700;">${escapeHtml(timeTakenStr || (userMinutes + ' mins'))}</span>`;
-      col4Content = `Gross: ${escapeHtml(userGross)} | Net: ${escapeHtml(userNet)} WPM`;
-    }
+    const userSpeedCell = `
+      <div class="rp-dual-speed-stack">
+        <span class="rp-speed-chip is-user ${useTimeToggle ? 'is-active-highlight' : ''}">
+          <span>Net: <strong>${escapeHtml(dualSpeed.userNetWpm)}</strong> · Gross: <strong>${escapeHtml(dualSpeed.userGrossWpm)}</strong> WPM</span>
+        </span>
+        <small class="mono-num" style="color:var(--text-muted); font-size:10.5px;"><i class="fa-solid fa-stopwatch"></i> Used: ${escapeHtml(dualSpeed.timeTakenLabel)}</small>
+      </div>`;
 
     const stBg = status === 'PASSED' ? 'var(--success)' : 'var(--danger)';
     html += `
@@ -4946,12 +4992,11 @@ export function renderTestHistoryTable() {
           ${exerciseSubLine}
         </td>
         <td><strong style="color: var(--success);">${escapeHtml(correctWords)}</strong> / ${escapeHtml(totalWords || '-')}</td>
-        <td>${col3Content}</td>
-        <td>${col4Content}</td>
-        <td>${escapeHtml(accuracy)}%</td>
-        <td>${safeSubmittedTimestamp}</td>
-        <td><span class="role-badge" style="background: ${stBg};">${safeStatus}</span></td>
-        <td><button class="btn btn-sm btn-primary rp-view-material-btn" style="white-space:nowrap; flex-shrink:0;" onclick="openTestComparison(${globalIndex})">View Material &amp; Typed</button></td>
+        <td>${ruleSpeedCell}</td>
+        <td>${userSpeedCell}</td>
+        <td style="white-space:nowrap;">${escapeHtml(accuracy)}%</td>
+        <td style="white-space:nowrap;"><span class="role-badge" style="background: ${stBg};">${safeStatus}</span></td>
+        <td style="white-space:nowrap;"><button class="btn btn-sm btn-primary rp-view-material-btn" style="white-space:nowrap; flex-shrink:0;" onclick="openTestComparison(${globalIndex})">View Material &amp; Typed</button></td>
       </tr>
     `;
   });
@@ -6026,19 +6071,21 @@ export function openTestComparison(indexOrItem, _isAsyncHydrated = false) {
           </div>
 
           <div class="rp-sc-kpi-row" style="position: relative; z-index: 1;">
-            <div class="rp-sc-kpi-tile" style="background: rgba(16,185,129,0.22); border-color: rgba(16,185,129,0.45);">
-              <span class="rp-sc-kpi-label" style="color: #d1fae5;">Net Speed (Admin)</span>
+            <div class="rp-sc-kpi-tile" style="background: rgba(16,185,129,0.24); border-color: rgba(16,185,129,0.5);">
+              <span class="rp-sc-kpi-label" style="color: #d1fae5;">Net Speed (Rule Time)</span>
               <span class="rp-sc-kpi-val" style="color: #ffffff;">${netAdmin} <small style="font-size:13px; opacity:0.85;">WPM</small></span>
+              <span style="display:block; font-size:10.5px; color:#d1fae5; font-weight:700; margin-top:2px;">Gross: ${grossAdmin} WPM · ${escapeHtml(timeDuration)}</span>
             </div>
-            <div class="rp-sc-kpi-tile" style="background: rgba(56,189,248,0.2); border-color: rgba(56,189,248,0.42);">
-              <span class="rp-sc-kpi-label" style="color: #e0f2fe;">Gross Speed</span>
-              <span class="rp-sc-kpi-val" style="color: #ffffff;">${grossAdmin} <small style="font-size:13px; opacity:0.85;">WPM</small></span>
+            <div class="rp-sc-kpi-tile" style="background: rgba(14,165,233,0.24); border-color: rgba(56,189,248,0.5);">
+              <span class="rp-sc-kpi-label" style="color: #e0f2fe;">Net Speed (User Time)</span>
+              <span class="rp-sc-kpi-val" style="color: #ffffff;">${netUserTime} <small style="font-size:13px; opacity:0.85;">WPM</small></span>
+              <span style="display:block; font-size:10.5px; color:#e0f2fe; font-weight:700; margin-top:2px;">Gross: ${grossUserTime} WPM · ${escapeHtml(timeTaken)}</span>
             </div>
             <div class="rp-sc-kpi-tile" style="background: rgba(255,255,255,0.16); border-color: rgba(255,255,255,0.28);">
-              <span class="rp-sc-kpi-label" style="color: rgba(255,255,255,0.85);">Accuracy Achieved</span>
+              <span class="rp-sc-kpi-label" style="color: rgba(255,255,255,0.9);">Accuracy Achieved</span>
               <span class="rp-sc-kpi-val" style="color: #ffffff;">${accuracy}%</span>
             </div>
-            <div class="rp-sc-kpi-tile" style="background: rgba(244,63,94,0.22); border-color: rgba(244,63,94,0.42);">
+            <div class="rp-sc-kpi-tile" style="background: rgba(244,63,94,0.24); border-color: rgba(244,63,94,0.45);">
               <span class="rp-sc-kpi-label" style="color: #ffe4e6;">Total Mistakes</span>
               <span class="rp-sc-kpi-val" style="color: #ffffff;">${scTotalMistakesCount}</span>
               <span style="display:block; font-size:10.5px; color:#ffe4e6; font-weight:700; margin-top:2px;">Full: ${fullMistakesVal} • Half: ${halfMistakesVal}</span>
@@ -6071,15 +6118,15 @@ export function openTestComparison(indexOrItem, _isAsyncHydrated = false) {
             <button type="button" class="btn btn-sm" style="background: #2563eb; color: #fff; border: none; font-weight: 800; padding: 8px 14px; border-radius: 8px;" onclick="dispatchActiveScorecardPdf('email')">
               <i class="fa-solid fa-envelope"></i> Email PDF Scorecard
             </button>
-            <button type="button" class="btn btn-sm" style="background: rgba(255,255,255,0.14); color: #fff; border: 1px solid rgba(255,255,255,0.28); font-weight: 700; padding: 8px 13px; border-radius: 8px;" onclick="document.getElementById('comparison-error-legend-bar')?.scrollIntoView({behavior:'smooth', block:'start'})">
+            <button type="button" id="sc-jump-diff-btn" class="btn btn-sm rp-sc-ghost-btn rp-sc-diff-btn" onclick="document.getElementById('comparison-error-legend-bar')?.scrollIntoView({behavior:'smooth', block:'start'})">
               <i class="fa-solid fa-file-lines"></i> Jump to Passage Diff
             </button>
-            <button type="button" class="btn btn-sm" style="background: rgba(255,255,255,0.14); color: #fff; border: 1px solid rgba(255,255,255,0.28); font-weight: 700; padding: 8px 13px; border-radius: 8px;" onclick="scrollToShorthandAnnotationStudio()">
+            <button type="button" id="sc-steno-pad-btn" class="btn btn-sm rp-sc-steno-btn" onclick="scrollToShorthandAnnotationStudio()">
               <i class="fa-solid fa-pen-nib"></i> Steno Pad
             </button>
-            <label class="rp-sc-speed-toggle-pill" for="modal-toggle-time-used" title="Switch speed calculation between Actual User Time and Admin Allotted Duration" style="border-radius: 8px;">
+            <label class="rp-sc-speed-toggle-pill" for="modal-toggle-time-used" title="Emphasize Rule/Admin Speed or User Speed in summary grid below" style="border-radius: 8px;">
               <input type="checkbox" id="modal-toggle-time-used" onchange="toggleModalSpeedView()">
-              <span>Use Allotted Admin Time</span>
+              <span>Highlight Rule Time</span>
             </label>
           </div>
         </div>
@@ -6088,17 +6135,17 @@ export function openTestComparison(indexOrItem, _isAsyncHydrated = false) {
         <div class="rp-sc-summary-panel" style="background: var(--surface); border: 1px solid var(--border); padding: 16px 18px; border-radius: 12px; display: flex; flex-direction: column; gap: 12px;">
           <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; border-bottom: 1px solid var(--border); padding-bottom: 10px;">
             <h4 style="color: var(--secondary); display: flex; align-items: center; gap: 8px; margin: 0; font-size: 14px; font-weight: 800;">
-              <i class="fa-solid fa-gauge-high" style="color: var(--primary);"></i> Speed, Timing &amp; Volume Summary
+              <i class="fa-solid fa-gauge-high" style="color: var(--primary);"></i> Speed, Timing &amp; Volume Summary (Rule Time &amp; User Time)
             </h4>
             <span class="mono-num" style="font-size: 11.5px; font-weight: 700; color: var(--text-muted);">
               ${is5StrokeRule ? '5 Strokes = 1 Word' : '1 Space = 1 Word'} · Error Relaxed: ${errorRelaxed} (x${penaltyWord})
             </span>
           </div>
           <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(175px, 1fr)); gap: 10px; font-size: 12.5px;" id="modal-summary-metrics-grid">
-            <div class="rp-sc-stat-cell" id="comp-metric-duration"><span class="rp-sc-stat-k">Allotted Duration</span><strong class="mono-num rp-sc-stat-v">${timeDuration}</strong></div>
-            <div class="rp-sc-stat-cell" id="comp-metric-timetaken"><span class="rp-sc-stat-k">Actual Time Taken</span><strong class="mono-num rp-sc-stat-v">${timeTaken}</strong></div>
-            <div class="rp-sc-stat-cell" id="comp-metric-gross"><span class="rp-sc-stat-k">Gross Speed (User)</span><strong class="mono-num rp-sc-stat-v">${grossUserTime} WPM</strong></div>
-            <div class="rp-sc-stat-cell" id="comp-metric-net"><span class="rp-sc-stat-k">Net Speed (User)</span><strong class="mono-num rp-sc-stat-v" style="color: var(--primary);">${netUserTime} WPM</strong></div>
+            <div class="rp-sc-stat-cell" id="comp-metric-duration"><span class="rp-sc-stat-k">Allotted Duration (Rule)</span><strong class="mono-num rp-sc-stat-v">${escapeHtml(timeDuration)}</strong></div>
+            <div class="rp-sc-stat-cell" id="comp-metric-timetaken"><span class="rp-sc-stat-k">Actual Time Taken (User)</span><strong class="mono-num rp-sc-stat-v">${escapeHtml(timeTaken)}</strong></div>
+            <div class="rp-sc-stat-cell" id="comp-metric-gross"><span class="rp-sc-stat-k">Speed — Rule Time (${escapeHtml(timeDuration)})</span><strong class="mono-num rp-sc-stat-v" style="color: var(--primary);">Net ${netAdmin} · Gross ${grossAdmin} WPM</strong></div>
+            <div class="rp-sc-stat-cell" id="comp-metric-net"><span class="rp-sc-stat-k">Speed — User Time (${escapeHtml(timeTaken)})</span><strong class="mono-num rp-sc-stat-v" style="color: #0d9488;">Net ${netUserTime} · Gross ${grossUserTime} WPM</strong></div>
             <div class="rp-sc-stat-cell"><span class="rp-sc-stat-k">Master Passage</span><strong class="mono-num rp-sc-stat-v">${totalWordsMaterial}w · ${totalStrokesMaterial} ch</strong></div>
             <div class="rp-sc-stat-cell"><span class="rp-sc-stat-k">Typed Volume</span><strong class="mono-num rp-sc-stat-v">${totalWordsUser}w · ${totalStrokesUser} ch</strong></div>
             <div class="rp-sc-stat-cell"><span class="rp-sc-stat-k">Matched Words</span><strong class="mono-num rp-sc-stat-v" style="color: #059669;">${matchingWords} / ${totalWordsMaterial}</strong></div>
@@ -6539,55 +6586,29 @@ export function copyCompleteUserTypedPassageText() {
 export function toggleModalSpeedView() {
   const isChecked = document.getElementById('modal-toggle-time-used')?.checked || false;
   const historyItem = window._currentComparisonItem;
-
   if (!historyItem) return;
 
-  let adminMinutes = 5;
-  const timeDurStr = String(historyItem.TimeDuration || historyItem.timeDuration || '5').toLowerCase();
-  const durMatch = timeDurStr.match(/([\d.]+)/);
-  if (durMatch && durMatch[1]) adminMinutes = parseFloat(durMatch[1]);
-  if (!adminMinutes || adminMinutes <= 0) adminMinutes = 5;
-
-  let userMinutes = adminMinutes;
-  const timeTakenStr = String(historyItem.TimeTaken || historyItem.timeTaken || historyItem.TimeUsed || historyItem.timeUsed || '').toLowerCase();
-  const takenMatch = timeTakenStr.match(/([\d.]+)/);
-  if (takenMatch && takenMatch[1]) userMinutes = parseFloat(takenMatch[1]);
-  if (!userMinutes || userMinutes <= 0) userMinutes = 0.01;
-
-  const totalTyped = parseFloat(historyItem.TotalTypedWords || historyItem.totalTypedWords || historyItem.TotalWord || historyItem.totalWord || 0);
-  const accuracy = parseFloat(historyItem.AccuracyPercentage || historyItem.accuracyPercentage || 0);
-  const matchingWords = (historyItem.CorrectWords !== undefined && historyItem.CorrectWords !== '-')
-    ? parseFloat(historyItem.CorrectWords)
-    : (historyItem.correctWords !== undefined ? parseFloat(historyItem.correctWords) : Math.round((accuracy / 100) * (totalTyped || 100)));
-
-  const adminGross = Math.round(totalTyped / adminMinutes);
-  const adminNet = Math.round(matchingWords / adminMinutes);
-
-  const userGross = historyItem.userTimeGrossSpeed || Math.round(totalTyped / userMinutes);
-  const userNet = historyItem.userTimeNetSpeed || Math.round(matchingWords / userMinutes);
-
+  const dual = computeDualTimeSpeedSummary(historyItem);
   const rawSubmittedAt = historyItem.submissionTime || historyItem.Timestamp || historyItem.timestamp || '-';
   const cleanSubmittedAt = formatCleanSubmissionTimestamp(rawSubmittedAt);
-  const submittedFull = historyItem.TimeUsed || historyItem.timeUsed || `${userMinutes} mins (Submitted at ${cleanSubmittedAt})`;
+  const submittedFull = historyItem.TimeUsed || historyItem.timeUsed || `${dual.timeTakenLabel} (${cleanSubmittedAt})`;
 
-  const grossEl = document.getElementById('comp-metric-gross');
-  const netEl = document.getElementById('comp-metric-net');
+  const ruleSpeedEl = document.getElementById('comp-metric-gross');
+  const userSpeedEl = document.getElementById('comp-metric-net');
   const timeEl = document.getElementById('comp-metric-timetaken');
 
-  if (grossEl) {
-    grossEl.innerHTML = isChecked
-      ? `<strong style="color: var(--primary);">Gross Speed (Time Used: ${userMinutes}m):</strong> <strong>${userGross} WPM</strong>`
-      : `<strong>Gross Speed (Admin Time: ${adminMinutes}m):</strong> ${adminGross} WPM`;
+  if (ruleSpeedEl) {
+    ruleSpeedEl.style.borderColor = isChecked ? 'var(--primary)' : '';
+    ruleSpeedEl.style.background = isChecked ? 'rgba(37, 99, 235, 0.08)' : '';
+    ruleSpeedEl.innerHTML = `<span class="rp-sc-stat-k">Speed — Rule Time (${escapeHtml(dual.timeDurationLabel)})</span><strong class="mono-num rp-sc-stat-v" style="color: var(--primary);">Net ${dual.adminNetWpm} · Gross ${dual.adminGrossWpm} WPM</strong>`;
   }
-  if (netEl) {
-    netEl.innerHTML = isChecked
-      ? `<strong style="color: var(--success);">Net Speed (Time Used: ${userMinutes}m):</strong> <strong>${userNet} WPM</strong>`
-      : `<strong>Net Speed (Admin Time: ${adminMinutes}m):</strong> ${adminNet} WPM`;
+  if (userSpeedEl) {
+    userSpeedEl.style.borderColor = !isChecked ? '#0d9488' : '';
+    userSpeedEl.style.background = !isChecked ? 'rgba(13, 148, 136, 0.08)' : '';
+    userSpeedEl.innerHTML = `<span class="rp-sc-stat-k">Speed — User Time (${escapeHtml(dual.timeTakenLabel)})</span><strong class="mono-num rp-sc-stat-v" style="color: #0d9488;">Net ${dual.userNetWpm} · Gross ${dual.userGrossWpm} WPM</strong>`;
   }
   if (timeEl) {
-    timeEl.innerHTML = isChecked
-      ? `<strong style="color: var(--primary);">Actual Time Used & Submitted:</strong> ${escapeHtml(submittedFull)}`
-      : `<strong>Time Used & Submitted:</strong> ${escapeHtml(submittedFull)}`;
+    timeEl.innerHTML = `<span class="rp-sc-stat-k">Actual Time Taken (User)</span><strong class="mono-num rp-sc-stat-v">${escapeHtml(submittedFull)}</strong>`;
   }
 }
 
@@ -6741,8 +6762,8 @@ export function buildOfficialEvaluatedScorecardHtml(d) {
     </table>
     <table class="hero-kpi-tbl">
       <tr>
-        <td style="background: rgba(16,185,129,0.28);"><span class="hero-kpi-label" style="color: #d1fae5;">Net Speed (Admin)</span><span class="hero-kpi-val">${escapeHtml(d.netAdmin)} WPM</span></td>
-        <td style="background: rgba(56,189,248,0.26);"><span class="hero-kpi-label" style="color: #e0f2fe;">Gross Speed</span><span class="hero-kpi-val">${escapeHtml(d.grossAdmin)} WPM</span></td>
+        <td style="background: rgba(16,185,129,0.28);"><span class="hero-kpi-label" style="color: #d1fae5;">Net Speed (Rule)</span><span class="hero-kpi-val">${escapeHtml(d.netAdmin)} WPM</span><span style="display:block;font-size:9px;color:#d1fae5;font-weight:700;margin-top:2px;">Gross: ${escapeHtml(d.grossAdmin)} WPM</span></td>
+        <td style="background: rgba(14,165,233,0.28);"><span class="hero-kpi-label" style="color: #e0f2fe;">Net Speed (User)</span><span class="hero-kpi-val">${escapeHtml(d.netUserTime)} WPM</span><span style="display:block;font-size:9px;color:#e0f2fe;font-weight:700;margin-top:2px;">Gross: ${escapeHtml(d.grossUserTime)} WPM</span></td>
         <td style="background: rgba(255,255,255,0.18);"><span class="hero-kpi-label" style="color: #f1f5f9;">Accuracy</span><span class="hero-kpi-val">${escapeHtml(d.accuracy)}%</span></td>
         <td style="background: rgba(244,63,94,0.28);"><span class="hero-kpi-label" style="color: #ffe4e6;">Total Mistakes</span><span class="hero-kpi-val">${scTotalMistakes}</span><span style="display:block;font-size:9px;color:#ffe4e6;font-weight:700;margin-top:2px;">Full: ${scFullMistakes} • Half: ${scHalfMistakes}</span></td>
         <td style="background: rgba(168,85,247,0.28);"><span class="hero-kpi-label" style="color: #f3e8ff;">Completion</span><span class="hero-kpi-val">${scCompletionPct}%</span></td>
@@ -6763,17 +6784,18 @@ export function buildOfficialEvaluatedScorecardHtml(d) {
   <div class="exec-note-box">
     <strong>Executive Summary:</strong>
     ${scIsPassed
-      ? `Candidate qualified under <strong>${escapeHtml(scResolvedRuleName)}</strong> with <strong>${escapeHtml(d.accuracy)}% accuracy</strong> and <strong>${escapeHtml(d.netAdmin)} WPM</strong> net speed (${scTotalMistakes} total error penalty across ${escapeHtml(d.totalWordsUser)} typed words).`
-      : `Candidate scored <strong>${escapeHtml(d.accuracy)}% accuracy</strong> (required: <strong>${escapeHtml(d.passingCutoffPct || 95)}%</strong>) with <strong>${scTotalMistakes} error penalty</strong> (Full: ${scFullMistakes}, Half: ${scHalfMistakes}). Review the color-coded passage diff below to target high-impact mistakes.`}
+      ? `Candidate qualified under <strong>${escapeHtml(scResolvedRuleName)}</strong> with <strong>${escapeHtml(d.accuracy)}% accuracy</strong>, <strong>${escapeHtml(d.netAdmin)} WPM</strong> (Rule Time) and <strong>${escapeHtml(d.netUserTime)} WPM</strong> (User Time) net speed (${scTotalMistakes} total error penalty across ${escapeHtml(d.totalWordsUser)} typed words).`
+      : `Candidate scored <strong>${escapeHtml(d.accuracy)}% accuracy</strong> (required: <strong>${escapeHtml(d.passingCutoffPct || 95)}%</strong>), <strong>${escapeHtml(d.netAdmin)} WPM</strong> (Rule Time) &amp; <strong>${escapeHtml(d.netUserTime)} WPM</strong> (User Time) with <strong>${scTotalMistakes} error penalty</strong> (Full: ${scFullMistakes}, Half: ${scHalfMistakes}). Review the color-coded passage diff below to target high-impact mistakes.`}
   </div>
 
-  <div class="sec-title">1. Timing, Speed &amp; Evaluation Telemetry</div>
+  <div class="sec-title">1. Timing, Dual Speed &amp; Evaluation Telemetry</div>
   <table class="grid-tbl">
     <tr>
-      <td style="width:25%;"><span class="cell-label">Allotted Duration</span><span class="cell-val">${escapeHtml(d.timeDuration || '-')}</span></td>
-      <td style="width:25%;"><span class="cell-label">Actual Time Taken</span><span class="cell-val">${escapeHtml(d.timeTaken || '-')}</span></td>
-      <td style="width:25%;"><span class="cell-label">Gross / Net (User Time)</span><span class="cell-val" style="color:#0d9488;">${escapeHtml(d.grossUserTime)} / ${escapeHtml(d.netUserTime)} WPM</span></td>
-      <td style="width:25%;"><span class="cell-label">Backspace Rule</span><span class="cell-val">${escapeHtml(d.backspaceRuleLabel || 'Unlimited')}</span></td>
+      <td style="width:20%;"><span class="cell-label">Rule Duration</span><span class="cell-val">${escapeHtml(d.timeDuration || '-')}</span></td>
+      <td style="width:20%;"><span class="cell-label">User Time Taken</span><span class="cell-val">${escapeHtml(d.timeTaken || '-')}</span></td>
+      <td style="width:22%;"><span class="cell-label">Rule Speed (Net / Gross)</span><span class="cell-val" style="color:#1d4ed8;">${escapeHtml(d.netAdmin)} / ${escapeHtml(d.grossAdmin)} WPM</span></td>
+      <td style="width:22%;"><span class="cell-label">User Speed (Net / Gross)</span><span class="cell-val" style="color:#0d9488;">${escapeHtml(d.netUserTime)} / ${escapeHtml(d.grossUserTime)} WPM</span></td>
+      <td style="width:16%;"><span class="cell-label">Backspace Rule</span><span class="cell-val">${escapeHtml(d.backspaceRuleLabel || 'Unlimited')}</span></td>
     </tr>
   </table>
 
@@ -6889,8 +6911,8 @@ export async function generateDetailedScorecardPdfBase64(d) {
         });
       }
     } else {
-      drawWrapped(`RESULT: ${d.status || '-'}   |   NET SPEED: ${d.netAdmin} WPM   |   GROSS SPEED: ${d.grossAdmin} WPM   |   ACCURACY: ${d.accuracy}%`, 10.5, true, d.status === 'PASSED' ? PDFLib.rgb(0.02, 0.48, 0.32) : PDFLib.rgb(0.75, 0.12, 0.16));
-      drawWrapped(`Allotted: ${d.timeDuration}   |   Time Taken: ${d.timeTaken}   |   User Net Speed: ${d.netUserTime} WPM   |   Passing Cutoff: ${d.passingCutoffPct}%`, 9.2, false);
+      drawWrapped(`RESULT: ${d.status || '-'}   |   ACCURACY: ${d.accuracy}%   |   PASSING CUTOFF: ${d.passingCutoffPct}%`, 10.5, true, d.status === 'PASSED' ? PDFLib.rgb(0.02, 0.48, 0.32) : PDFLib.rgb(0.75, 0.12, 0.16));
+      drawWrapped(`RULE TIME (${d.timeDuration}): Net Speed ${d.netAdmin} WPM | Gross Speed ${d.grossAdmin} WPM   ||   USER TIME (${d.timeTaken}): Net Speed ${d.netUserTime} WPM | Gross Speed ${d.grossUserTime} WPM`, 9.2, true);
       y -= 6;
       drawWrapped('MISTAKE & VOLUME BREAKDOWN', 11, true, PDFLib.rgb(0.12, 0.25, 0.65));
       drawWrapped(`Master Words: ${d.totalWordsMaterial} | Typed Words: ${d.totalWordsUser} | Exact Matched: ${d.matchingWords} | Backspaces: ${d.totalBackspaces}`, 9, false);
@@ -6985,7 +7007,7 @@ export async function dispatchActiveScorecardPdf(_channel = 'email') {
   try {
     const sampleText = `${d.passageTitle || ''} ${d.examNameVal || ''} ${d.annotatedUserHtmlStr || ''} ${d.annotatedRefHtmlStr || ''}`;
     if (!_rpHasUnsupportedPdfScript(sampleText)) {
-      const built = buildFastVectorScorecardPdfDoc(d);
+      const built = await buildFastVectorScorecardPdfDoc(d);
       if (built && built.base64) {
         pdfBase64 = built.base64;
       }
@@ -7159,7 +7181,8 @@ function _rpExtractAnnotatedTokens(htmlStr) {
   return tokens.filter((t) => t.newline || t.text);
 }
 
-export function buildFastVectorScorecardPdfDoc(rawData) {
+export async function buildFastVectorScorecardPdfDoc(rawData) {
+  const { jsPDF } = await import('jspdf');
   const d = rawData && typeof rawData === 'object' ? rawData : {};
   const safeNum = (v, fallback = 0) => {
     const n = Number(v);
@@ -7582,9 +7605,9 @@ export function buildFastVectorScorecardPdfDoc(rawData) {
   return { pdf, base64 };
 }
 
-export function generateFastVectorScorecardPdf(d, safeFileName) {
+export async function generateFastVectorScorecardPdf(d, safeFileName) {
   const cleanFileName = String(safeFileName || 'RP_Scorecard.pdf').endsWith('.pdf') ? safeFileName : `${safeFileName}.pdf`;
-  const built = buildFastVectorScorecardPdfDoc(d);
+  const built = await buildFastVectorScorecardPdfDoc(d);
   built.pdf.save(cleanFileName);
   return true;
 }
@@ -7595,6 +7618,10 @@ export async function exportHtmlDocumentToPdf(htmlDoc, safeFileName, overlayTitl
   showScorecardTransferOverlay('download', overlayTitle, overlaySub || `Preparing ${cleanFileName}`);
   let iframeEl = null;
   try {
+    const [{ default: html2canvas }, { jsPDF }] = await Promise.all([
+      import('html2canvas'),
+      import('jspdf')
+    ]);
     // Render inside an isolated offscreen iframe so html2canvas NEVER parses the 400KB main app stylesheet (3x-5x faster!)
     iframeEl = document.createElement('iframe');
     iframeEl.setAttribute('aria-hidden', 'true');
@@ -7682,7 +7709,7 @@ export async function downloadOfficialEvaluatedAnswerSheetPdf() {
     try {
       showScorecardTransferOverlay('download', 'Generating Official PDF...', safeFileName);
       await new Promise((r) => requestAnimationFrame(r));
-      const okVector = generateFastVectorScorecardPdf(d, safeFileName);
+      const okVector = await generateFastVectorScorecardPdf(d, safeFileName);
       if (okVector) {
         updateScorecardTransferOverlayDone(true, 'PDF Downloaded Instantly!', safeFileName);
         hideScorecardTransferOverlay(750);

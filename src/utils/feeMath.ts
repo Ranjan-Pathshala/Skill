@@ -493,6 +493,18 @@ function normalizeOrderDateYmdLocal(raw: unknown): string {
   const s = String(raw).trim();
   if (!s || s === '-') return '';
   if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return s;
+  if (/^\d{4}-\d{2}-\d{2}[T\s]/.test(s) && !/(?:Z|[+-]\d{2}:?\d{2})$/i.test(s)) {
+    return s.slice(0, 10);
+  }
+  const dmyMatch = s.match(/^(\d{1,2})[/-](\d{1,2})[/-](\d{4})$/);
+  if (dmyMatch) {
+    const day = Number(dmyMatch[1]);
+    const mon = Number(dmyMatch[2]);
+    const yr = Number(dmyMatch[3]);
+    if (mon >= 1 && mon <= 12 && day >= 1 && day <= 31) {
+      return `${yr}-${String(mon).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+    }
+  }
   const d = new Date(s);
   if (Number.isNaN(d.getTime())) return '';
   const yyyy = d.getFullYear();
@@ -551,10 +563,13 @@ export function evaluateVirtualBookOrderValidity(
   const orderValidUntilYmd = isExplicitLifetime ? '' : normalizeOrderDateYmdLocal(rawOrderValidStr);
 
   if (!isBundled) {
-    const fallbackBookUntilYmd = (!isExplicitLifetime && !orderValidUntilYmd && bookMeta)
+    const bookMode = String(bookMeta?.virtualValidityMode ?? bookMeta?.VirtualValidityMode ?? '').toUpperCase().trim();
+    const bookRuleUntilYmd = bookMeta
       ? computeDirectVirtualBookValidUntilYmd(bookMeta, order.createdAt ?? order.CreatedAt ?? order.updatedAt ?? order.UpdatedAt, nowMs)
       : '';
-    const effectiveDirectUntilYmd = orderValidUntilYmd || fallbackBookUntilYmd;
+    const effectiveDirectUntilYmd = (bookMode === 'DATE' && bookRuleUntilYmd)
+      ? bookRuleUntilYmd
+      : (!isExplicitLifetime ? (orderValidUntilYmd || bookRuleUntilYmd) : '');
     if (effectiveDirectUntilYmd) {
       if (todayYmd > effectiveDirectUntilYmd) {
         return {

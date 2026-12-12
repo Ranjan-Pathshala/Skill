@@ -437,12 +437,10 @@ export function isRunningAsInstalledPwa() {
     }
 
 export function syncPwaInstallButtonVisibility() {
-      const btn = document.getElementById('pwa-install-btn');
-      if (!btn) return;
-      if (isRunningAsInstalledPwa()) {
-        btn.style.display = 'none';
-      } else {
-        btn.style.display = 'inline-flex';
+      const standalone = isRunningAsInstalledPwa();
+      const drawerBtn = document.getElementById('pwa-install-btn');
+      if (drawerBtn) {
+        drawerBtn.style.display = standalone ? 'none' : 'inline-flex';
       }
     }
 
@@ -454,8 +452,9 @@ window.addEventListener('beforeinstallprompt', (e) => {
 
 window.addEventListener('appinstalled', () => {
       deferredPwaPrompt = null;
-      const btn = document.getElementById('pwa-install-btn');
-      if (btn) btn.style.display = 'none';
+      syncPwaInstallButtonVisibility();
+      const drawerBtn = document.getElementById('pwa-install-btn');
+      if (drawerBtn) drawerBtn.style.display = 'none';
       showToast('✅ RP Skill Portal installed as an App!');
     });
 
@@ -465,34 +464,36 @@ export function showGuidedPwaInstallModal() {
       const ua = navigator.userAgent || '';
       const isIos = /iPad|iPhone|iPod/.test(ua) && !window.MSStream;
       const isAndroid = /Android/i.test(ua);
+      const isEmbedded = (() => { try { return window.parent && window.parent !== window; } catch { return true; } })();
       const stepsHtml = isIos
         ? `<ol style="margin:0; padding-left:18px; line-height:1.7; font-size:13px; color:var(--text-main);">
-             <li>Open this portal in <strong>Safari</strong> (tap the link outside in-app browsers if needed).</li>
+             <li>Open this portal directly in <strong>Safari</strong>.</li>
              <li>Tap the <strong>Share</strong> icon <span style="font-weight:800;">(↑)</span> at the bottom toolbar.</li>
              <li>Scroll down and tap <strong>Add to Home Screen</strong>, then tap <strong>Add</strong>.</li>
            </ol>`
         : (isAndroid
           ? `<ol style="margin:0; padding-left:18px; line-height:1.7; font-size:13px; color:var(--text-main);">
+               ${isEmbedded ? '<li>Open this portal in a regular <strong>Chrome / Edge</strong> tab (outside preview frames).</li>' : ''}
                <li>Tap the <strong>Browser Menu (⋮)</strong> at the top-right corner of Chrome / Edge.</li>
                <li>Tap <strong>Install app</strong> or <strong>Add to Home screen</strong>.</li>
-               <li>Confirm <strong>Install</strong> to launch RP Skill as a standalone app.</li>
+               <li>Confirm <strong>Install</strong> to add the RP Skill app icon to your Home Screen.</li>
              </ol>`
           : `<ol style="margin:0; padding-left:18px; line-height:1.7; font-size:13px; color:var(--text-main);">
-               <li>Open the portal directly in Chrome, Edge, or Brave (click <strong>Open Fullscreen</strong> if viewing inside a preview frame).</li>
+               ${isEmbedded ? '<li>Open the portal directly in a standalone <strong>Chrome, Edge, or Brave</strong> browser tab (browsers block app install inside embedded preview frames).</li>' : ''}
                <li>Click the <strong>Install App</strong> icon <i class="fa-solid fa-download"></i> on the right side of the browser address bar.</li>
-               <li>Alternatively open Browser Menu <strong>(⋮) → Cast, save, and share → Install RP Skill</strong>.</li>
+               <li>Or open Browser Menu <strong>(⋮) → Cast, save, and share → Install RP Skill</strong>.</li>
              </ol>`);
       const overlay = document.createElement('div');
       overlay.id = 'rp-pwa-install-guide-modal';
       overlay.style.cssText = 'position:fixed; inset:0; z-index:99999; background:rgba(15,23,42,0.72); backdrop-filter:blur(4px); display:flex; align-items:center; justify-content:center; padding:16px;';
       overlay.innerHTML = `
-        <div style="background:var(--surface); border:1px solid var(--border); border-radius:14px; max-width:460px; width:100%; padding:20px 22px; box-shadow:0 20px 50px rgba(0,0,0,0.35);">
+        <div style="background:var(--surface); border:1px solid var(--border); border-radius:14px; max-width:460px; width:100%; max-height:90dvh; overflow-y:auto; padding:20px 22px; box-shadow:0 20px 50px rgba(0,0,0,0.35);">
           <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; margin-bottom:12px;">
             <div style="display:flex; align-items:center; gap:10px;">
-              <img src="./logo.png" alt="RP Skill" style="width:36px; height:36px; border-radius:9px;" onerror="this.style.display='none'">
+              <img src="./pwa-192x192.png" alt="RP Skill" style="width:40px; height:40px; border-radius:10px; border:1px solid var(--border); object-fit:contain; background:#fff;" onerror="this.src='./logo.png'">
               <div>
                 <h4 style="margin:0; font-size:16px; font-weight:800; color:var(--secondary);">Install RP Skill App</h4>
-                <div style="font-size:11.5px; color:var(--text-muted);">Fast offline-ready desktop &amp; mobile shortcut</div>
+                <div style="font-size:11.5px; color:var(--text-muted);">Fast offline-ready desktop &amp; mobile app</div>
               </div>
             </div>
             <button type="button" class="btn btn-secondary btn-sm" onclick="document.getElementById('rp-pwa-install-guide-modal')?.remove()">✕</button>
@@ -519,29 +520,25 @@ export async function triggerPwaInstall() {
       }
       if (deferredPwaPrompt) {
         try {
-          deferredPwaPrompt.prompt();
-          const { outcome } = await deferredPwaPrompt.userChoice;
-          if (outcome === 'accepted') {
+          await deferredPwaPrompt.prompt();
+          const choice = await deferredPwaPrompt.userChoice;
+          if (choice && choice.outcome === 'accepted') {
             deferredPwaPrompt = null;
             syncPwaInstallButtonVisibility();
+            return;
           }
-          return;
+          if (choice && choice.outcome === 'dismissed') {
+            return;
+          }
         } catch (e) {}
       }
-      // If hosted inside the parent app shell iframe, delegate native install prompt to top frame
-      let delegatedToParent = false;
+      // Show clear step-by-step install guide immediately (and notify same-origin parent if present)
       try {
         if (window.parent && window.parent !== window) {
           window.parent.postMessage({ type: 'TRIGGER_PWA_INSTALL' }, window.location.origin);
-          delegatedToParent = true;
         }
       } catch (e) {}
-      if (!delegatedToParent) {
-        showGuidedPwaInstallModal();
-      } else {
-        // Wait briefly for parent shell to respond; if parent has no native prompt, parent handles or shows its install guide
-        showToast('📲 Opening RP Skill App installer...');
-      }
+      showGuidedPwaInstallModal();
     }
 
 window.addEventListener('message', (ev) => {
@@ -554,9 +551,13 @@ export function registerPwaServiceWorker() {
       syncPwaInstallButtonVisibility();
       const isAppsScriptHost = (typeof google !== 'undefined' && google && google.script && google.script.run);
       if (window.__RP_PREVIEW_PROXY__ || isAppsScriptHost) return;
-      if ('serviceWorker' in navigator) {
-        navigator.serviceWorker.register('./sw.js', { scope: './' }).catch(() => {});
-      }
+      if (!('serviceWorker' in navigator)) return;
+      // Register v5 scope-relative Service Worker (strictly bypasses Vite dev modules & APIs while enabling full PWA installability)
+      navigator.serviceWorker.register('./sw.js', { scope: './' })
+        .then((reg) => {
+          if (reg && typeof reg.update === 'function') reg.update().catch(() => {});
+        })
+        .catch(() => {});
     }
 
 export function isRecordOwnedByCurrentUser(rec, user = portalState.currentUser) {
@@ -748,9 +749,13 @@ export function hydrateFastPortalCache() {
         const raw = localStorage.getItem(FAST_CACHE_KEY);
         if (raw) {
           const parsed = JSON.parse(raw);
+          const currentUid = String(portalState.currentUser?.userId || '').trim().toLowerCase();
+          const cachedOwner = String(parsed?.ownerUserId || '').trim().toLowerCase();
+          // Never hydrate another user's or previous unowned session's cache
+          const ownerMatches = Boolean(currentUid && cachedOwner && currentUid === cachedOwner);
           const ageMs = Date.now() - Number(parsed && parsed.savedAt ? parsed.savedAt : 0);
           const maxStaleMs = 6 * 60 * 60 * 1000; // 6 hours warm window
-          if (parsed && ageMs >= 0 && ageMs < maxStaleMs) {
+          if (parsed && ownerMatches && ageMs >= 0 && ageMs < maxStaleMs) {
             if (parsed.globalData && typeof parsed.globalData === 'object') {
               portalState.globalData = { ...portalState.globalData, ...parsed.globalData };
             }
@@ -765,7 +770,7 @@ export function hydrateFastPortalCache() {
             if (Array.isArray(parsed.allTestHistoryList)) {
               portalState.allTestHistoryList = portalState.currentUser
                 ? filterRecordsForCurrentUser(parsed.allTestHistoryList, portalState.currentUser)
-                : parsed.allTestHistoryList;
+                : [];
               if (portalState.globalData) {
                 portalState.globalData.userHistory = portalState.allTestHistoryList;
                 if (!Array.isArray(portalState.globalData.history) || portalState.globalData.history.length === 0) {
@@ -777,9 +782,14 @@ export function hydrateFastPortalCache() {
               portalState.globalData.userFeeReceipts = filterRecordsForCurrentUser(portalState.globalData.userFeeReceipts, portalState.currentUser);
             }
             if (Array.isArray(parsed.adminUsers) && parsed.adminUsers.length > 0) {
-              portalState.adminData = portalState.adminData || {};
-              portalState.adminData.users = parsed.adminUsers;
+              const roleLow = String(portalState.currentUser?.role || '').toLowerCase();
+              if (roleLow === 'admin' || roleLow === 'superadmin') {
+                portalState.adminData = portalState.adminData || {};
+                portalState.adminData.users = parsed.adminUsers;
+              }
             }
+          } else if (parsed && currentUid && cachedOwner && currentUid !== cachedOwner) {
+            try { localStorage.removeItem(FAST_CACHE_KEY); } catch (_rmErr) {}
           }
         }
       } catch (e) {}
@@ -814,7 +824,10 @@ function flushFastPortalCacheNow() {
         delete slimGlobal.history;
         delete slimGlobal.userHistory;
 
+        const currentUid = String(portalState.currentUser?.userId || '').trim();
+        if (!currentUid) return;
         const payload = {
+          ownerUserId: currentUid,
           globalData: slimGlobal,
           materialsData: portalState.materialsData || [],
           subtabsData: portalState.subtabsData || [],
@@ -1040,18 +1053,38 @@ export function applyUserCloudStateFromBackend(cloudState) {
           window.isKeystrokeLatencyHeatmapEnabled = cloudState.heatmapOn;
           localStorage.setItem('steno_latency_heatmap_on', cloudState.heatmapOn ? 'true' : 'false');
         }
-        if (cloudState.customPrefs && typeof cloudState.customPrefs === 'object') {
+        const topDismissed = Array.isArray(cloudState.dismissedCommunityInvites) ? cloudState.dismissedCommunityInvites : [];
+        if ((cloudState.customPrefs && typeof cloudState.customPrefs === 'object') || topDismissed.length > 0) {
           const existing = typeof getUserCustomPreferences === 'function' ? getUserCustomPreferences() : {};
           const existingDismissed = Array.isArray(existing.dismissedCommunityInvites) ? existing.dismissedCommunityInvites : [];
-          const incomingDismissed = Array.isArray(cloudState.customPrefs.dismissedCommunityInvites) ? cloudState.customPrefs.dismissedCommunityInvites : [];
+          const incomingDismissed = Array.isArray(cloudState.customPrefs?.dismissedCommunityInvites) ? cloudState.customPrefs.dismissedCommunityInvites : [];
+          const mergedDismissed = Array.from(new Set([...existingDismissed, ...incomingDismissed, ...topDismissed].map(String).filter(Boolean))).slice(-180);
           const merged = {
             ...existing,
-            ...cloudState.customPrefs,
-            dismissedCommunityInvites: Array.from(new Set([...existingDismissed, ...incomingDismissed])).slice(-120)
+            ...(cloudState.customPrefs && typeof cloudState.customPrefs === 'object' ? cloudState.customPrefs : {}),
+            dismissedCommunityInvites: mergedDismissed
           };
           localStorage.setItem('steno_user_custom_prefs', JSON.stringify(merged));
+          if (mergedDismissed.length > 0) {
+            try {
+              const emailLow = String(cu.email || cu.Email || '').trim().toLowerCase();
+              const targetDismissKeys = [
+                scopeUid ? `rp_dismissed_community_invites_v1::${scopeUid}` : '',
+                emailLow ? `rp_dismissed_community_invites_v1::${emailLow}` : '',
+                'rp_dismissed_community_invites_v1::all'
+              ].filter(Boolean);
+              targetDismissKeys.forEach((dk) => {
+                try {
+                  const prev = JSON.parse(localStorage.getItem(dk) || '[]');
+                  const next = Array.from(new Set([...(Array.isArray(prev) ? prev.map(String) : []), ...mergedDismissed])).slice(-180);
+                  localStorage.setItem(dk, JSON.stringify(next));
+                } catch (_de) {}
+              });
+            } catch (_de2) {}
+          }
           if (portalState.currentUser) {
             portalState.currentUser.preferences = merged;
+            portalState.currentUser.dismissedCommunityInvites = mergedDismissed;
             try { localStorage.setItem('steno_user', JSON.stringify(portalState.currentUser)); } catch (_ue) {}
           }
           if (typeof window.renderStudentCommunityInviteBanner === 'function') {
@@ -2576,17 +2609,37 @@ export function clearAllPortalCacheOnLogout() {
           'rp_skill_weak_outlines_vault_v1',
           'rp_skill_cbt_saved_mcqs_v1',
           'rp_skill_cbt_mistake_bank_v1',
+          'rp_active_test_autosave_v1',
+          'rp_active_cbt_autosave_v1',
+          'rp_active_typing_offline_bundle_v1',
+          'rp_active_cbt_offline_bundle_v1',
+          'rp_test_transcript_cache_v1',
+          'rp_pitman_layout_mode_v1',
+          'rp_pyramid_config_v1',
+          'rp_book_store_fast_cache_v1',
+          'rp_book_wishlist_v1',
+          'rp_attempt_latency_cache_v1',
+          'rp_eval_rules_cache_v1',
+          'rp_live_scheduled_tests_v1',
           'steno_test_history',
           'steno_login_attempts'
         ];
         keysToRemove.forEach(k => {
           try { localStorage.removeItem(k); } catch (e) {}
         });
-        // Also remove any per-user daily goal or ephemeral keys in localStorage
+        // Also remove any per-user daily goal, live-test attempt, or ephemeral session keys in localStorage
         const allLocalKeys = [];
         for (let i = 0; i < localStorage.length; i++) {
           const k = localStorage.key(i);
-          if (k && (k.startsWith('rp_daily_goal_') || k.startsWith('steno_') || k.startsWith('rp_client_'))) {
+          if (
+            k &&
+            (k.startsWith('rp_daily_goal_') ||
+              k.startsWith('rp_live_test_attempts_') ||
+              k.startsWith('rp_active_') ||
+              k.startsWith('rp_client_') ||
+              k.startsWith('rp_portal_') ||
+              k.startsWith('steno_'))
+          ) {
             allLocalKeys.push(k);
           }
         }
@@ -2603,7 +2656,10 @@ export function clearAllPortalCacheOnLogout() {
           }).catch(() => {});
         }
       } catch (e) {}
-      // Reset in-memory cached state so no stale data persists after logout
+      // Reset in-memory cached state & transient subtab/mode filters so no previous session state persists
+      portalState.currentSubtabFilter = { audio: 'ALL', pdf: 'ALL', pitman: 'ALL', videocourse: 'ALL', cbttest: 'ALL' };
+      window.activeScheduledLiveTestObj = null;
+      window._rpActiveTypingSplitLayout = '';
       portalState.globalData = {
         stats: { activeUsers: 0, materialsCount: 0, testsTaken: 0 },
         homework: [],
@@ -3636,17 +3692,20 @@ export function showLoader(show, forceReset = false, customLabel = '', instant =
         const resolvedLabel = (typeof customLabel === 'string' && customLabel.trim())
           ? customLabel.trim()
           : ((typeof forceReset === 'string' && forceReset.trim()) ? forceReset.trim() : 'Working on your request…');
-        _activeLoaderCount++;
+        _activeLoaderCount = Math.min(20, _activeLoaderCount + 1);
         if (textEl) {
           textEl.textContent = resolvedLabel;
         }
         if (subEl) {
           subEl.textContent = 'RP Skill & Ranjan Pathshala Studio';
         }
+        if (_loaderFailsafeTimer) { clearTimeout(_loaderFailsafeTimer); _loaderFailsafeTimer = null; }
+        _loaderFailsafeTimer = setTimeout(() => {
+          showLoader(false, true);
+        }, 12000);
         if (loader && loader.style.display === 'flex' && !_instantActionLoaderActive) return;
         if (_loaderShowDelayTimer) { clearTimeout(_loaderShowDelayTimer); _loaderShowDelayTimer = null; }
         if (_loaderCancelBtnTimer) { clearTimeout(_loaderCancelBtnTimer); _loaderCancelBtnTimer = null; }
-        if (_loaderFailsafeTimer) { clearTimeout(_loaderFailsafeTimer); _loaderFailsafeTimer = null; }
         if (_loaderStageTimer) { clearInterval(_loaderStageTimer); _loaderStageTimer = null; }
         if (cancelBtn) cancelBtn.style.display = 'none';
 
@@ -3663,7 +3722,11 @@ export function showLoader(show, forceReset = false, customLabel = '', instant =
           let stageIdx = 0;
           if (_loaderStageTimer) { clearInterval(_loaderStageTimer); _loaderStageTimer = null; }
           _loaderStageTimer = setInterval(() => {
-            if (_activeLoaderCount <= 0) return;
+            if (_activeLoaderCount <= 0) {
+              clearInterval(_loaderStageTimer);
+              _loaderStageTimer = null;
+              return;
+            }
             const sEl = document.getElementById('global-loader-subtext');
             if (sEl) sEl.textContent = stageNotes[stageIdx % stageNotes.length];
             stageIdx++;
@@ -3672,10 +3735,7 @@ export function showLoader(show, forceReset = false, customLabel = '', instant =
             if (_activeLoaderCount <= 0) return;
             const btn = document.getElementById('global-loader-cancel-btn');
             if (btn) btn.style.display = 'inline-flex';
-          }, 4500);
-          _loaderFailsafeTimer = setTimeout(() => {
-            showLoader(false, true);
-          }, 18000);
+          }, 3200);
         };
 
         if (instant !== false) {
@@ -3687,16 +3747,14 @@ export function showLoader(show, forceReset = false, customLabel = '', instant =
         const isForce = Boolean(forceReset === true);
         _activeLoaderCount = isForce ? 0 : Math.max(0, _activeLoaderCount - 1);
         if (_activeLoaderCount > 0 && !isForce) return;
-        if (isForce) {
-          _instantActionLoaderActive = false;
-          if (_instantActionLoaderTimer) { clearTimeout(_instantActionLoaderTimer); _instantActionLoaderTimer = null; }
-        }
+        _instantActionLoaderActive = false;
+        if (_instantActionLoaderTimer) { clearTimeout(_instantActionLoaderTimer); _instantActionLoaderTimer = null; }
         if (_loaderShowDelayTimer) { clearTimeout(_loaderShowDelayTimer); _loaderShowDelayTimer = null; }
         if (_loaderCancelBtnTimer) { clearTimeout(_loaderCancelBtnTimer); _loaderCancelBtnTimer = null; }
         if (_loaderFailsafeTimer) { clearTimeout(_loaderFailsafeTimer); _loaderFailsafeTimer = null; }
         if (_loaderStageTimer) { clearInterval(_loaderStageTimer); _loaderStageTimer = null; }
         if (cancelBtn) cancelBtn.style.display = 'none';
-        if (loader && !_instantActionLoaderActive) {
+        if (loader) {
           loader.classList.remove('rp-loader-instant-active');
           loader.style.display = 'none';
         }
@@ -4413,8 +4471,8 @@ export function toggleCbtSectionalTimerConfigUI() {
     defTimeGrp.style.opacity = isSectional ? '1' : '0.65';
   }
   if (lockGrp) {
-    lockGrp.style.display = isSectional ? 'block' : 'none';
-    lockGrp.style.opacity = isSectional ? '1' : '0.65';
+    lockGrp.style.display = 'block';
+    lockGrp.style.opacity = '1';
   }
   const secTimingOptEl = document.getElementById('eval-cbt-section-timing-option');
   if (secTimingOptEl) {
@@ -4428,15 +4486,18 @@ export function toggleCbtPerSectionTimingField() {
   const timingWrap = document.getElementById('group-eval-cbt-per-section-timing');
   const timingInput = document.getElementById('eval-cbt-per-section-timing');
   const timerModeEl = document.getElementById('eval-cbt-timer-mode');
+  const lockGrp = document.getElementById('group-eval-cbt-sec-nav-mode') || document.getElementById('group-eval-cbt-sec-lock-mode');
+  if (lockGrp) {
+    lockGrp.style.display = 'block';
+    lockGrp.style.opacity = '1';
+  }
   if (opt === 'no_section_timing') {
     if (timingWrap) timingWrap.style.display = 'none';
     if (timingInput) timingInput.value = '0';
     if (timerModeEl && timerModeEl.value === 'sectional') {
       timerModeEl.value = 'full';
       const defTimeGrp = document.getElementById('group-eval-cbt-default-sec-time');
-      const lockGrp = document.getElementById('group-eval-cbt-sec-nav-mode');
       if (defTimeGrp) defTimeGrp.style.display = 'none';
-      if (lockGrp) lockGrp.style.display = 'none';
     }
   } else {
     if (timingWrap) timingWrap.style.display = 'block';
@@ -4446,9 +4507,7 @@ export function toggleCbtPerSectionTimingField() {
     if (timerModeEl) {
       timerModeEl.value = 'sectional';
       const defTimeGrp = document.getElementById('group-eval-cbt-default-sec-time');
-      const lockGrp = document.getElementById('group-eval-cbt-sec-nav-mode');
       if (defTimeGrp) defTimeGrp.style.display = 'block';
-      if (lockGrp) lockGrp.style.display = 'block';
     }
   }
 }
@@ -5472,17 +5531,27 @@ window.syncExtendedCloudStateToSheets = function () {
     return syncUserCloudStateToBackend({}, true);
   };
 
+function _hasExistingInlineDoneBannerForAnchor(anchorId) {
+    if (!anchorId) return false;
+    const anchor = document.getElementById(anchorId);
+    if (!anchor) return false;
+    if (anchor.querySelector('.inline-data-load-status.done')) return true;
+    const prev = anchor.previousElementSibling;
+    if (prev && prev.querySelector && prev.querySelector('.inline-data-load-status.done')) return true;
+    return false;
+  }
+
 window.renderStaticStreamDoneFooter = function (anchorId, count, labelSingular, onStreamRefresh) {
     const footer = getOrCreateStreamFooterEl(anchorId, anchorId);
     if (!footer) return;
     const n = Number(count) || 0;
-    if (n <= 0 && typeof onStreamRefresh !== 'function') {
+    if (n <= 0) {
       footer.style.display = 'none';
       footer.innerHTML = '';
       return;
     }
-    if (n <= 0) {
-      // Keep empty state clean without showing alarming "No more data (0 loaded)" banners
+    // Prevent duplicate "All Material Loaded" banners when card grid already renders an inline done footer
+    if (_hasExistingInlineDoneBannerForAnchor(anchorId) && typeof onStreamRefresh !== 'function') {
       footer.style.display = 'none';
       footer.innerHTML = '';
       return;
@@ -5534,7 +5603,7 @@ window.streamCollectionOneByOne = async function (opts) {
     const setFooterDone = (loadedCount) => {
       if (!footer || _activeStreamTokens[key] !== token) return;
       const n = Number(loadedCount) || 0;
-      if (n <= 0) {
+      if (n <= 0 || _hasExistingInlineDoneBannerForAnchor(anchorId)) {
         footer.style.display = 'none';
         footer.innerHTML = '';
         return;

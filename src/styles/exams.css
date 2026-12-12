@@ -279,13 +279,14 @@ body.cbt-exam-fullscreen-lock #cbt-active-interface .cbt-palette-aside {
       }
 
 @media (max-width: 1023px) {
-        body.cbt-exam-fullscreen-lock #cbt-active-interface .cbt-palette-aside {
+        #cbt-active-interface:not(.rp-cbt-palette-hidden) .cbt-palette-aside,
+        body.cbt-exam-fullscreen-lock #cbt-active-interface:not(.rp-cbt-palette-hidden) .cbt-palette-aside {
           position: fixed !important;
           top: 0 !important;
           right: 0 !important;
           bottom: env(safe-area-inset-bottom, 0px) !important;
-          width: min(310px, 86vw) !important;
-          max-width: 86vw !important;
+          width: var(--rp-cbt-palette-mobile-w, min(290px, 84vw)) !important;
+          max-width: 84vw !important;
           flex: none !important;
           height: auto !important;
           z-index: 99999 !important;
@@ -350,14 +351,47 @@ body.cbt-exam-fullscreen-lock #cbt-active-interface .cbt-palette-aside {
 .rp-cbt-palette-edge-arrow:hover {
         background: #1d4ed8;
       }
+#cbt-active-interface {
+        --rp-cbt-palette-mobile-w: min(290px, 84vw);
+      }
+#cbt-active-interface #cbt-pause-exam-btn,
+#cbt-active-interface .rp-cbt-pause-btn {
+        background: #f59e0b !important;
+        color: #0f172a !important;
+        border: 1.5px solid #b45309 !important;
+        font-size: 11px !important;
+        font-weight: 800 !important;
+        padding: 3px 10px !important;
+        min-height: 27px !important;
+        white-space: nowrap !important;
+        border-radius: 6px !important;
+        box-shadow: 0 2px 6px rgba(180, 83, 9, 0.28) !important;
+        display: inline-flex !important;
+        align-items: center !important;
+        gap: 5px !important;
+      }
+#cbt-active-interface #cbt-pause-exam-btn:hover,
+#cbt-active-interface .rp-cbt-pause-btn:hover {
+        background: #d97706 !important;
+        color: #ffffff !important;
+        border-color: #92400e !important;
+      }
+#cbt-active-interface #cbt-pause-exam-btn.is-paused-state,
+#cbt-active-interface .rp-cbt-pause-btn.is-paused-state {
+        background: #059669 !important;
+        color: #ffffff !important;
+        border-color: #047857 !important;
+        box-shadow: 0 2px 8px rgba(5, 150, 105, 0.35) !important;
+      }
 #cbt-active-interface.rp-cbt-palette-hidden .rp-cbt-palette-edge-arrow {
         right: 0 !important;
         left: auto !important;
       }
 @media (max-width: 1023px) {
         #cbt-active-interface:not(.rp-cbt-palette-hidden) .rp-cbt-palette-edge-arrow {
-          position: fixed;
-          right: min(310px, 86vw);
+          position: fixed !important;
+          right: var(--rp-cbt-palette-mobile-w, min(290px, 84vw)) !important;
+          left: auto !important;
           z-index: 100002;
         }
         #cbt-active-interface.rp-cbt-palette-hidden .rp-cbt-palette-edge-arrow {
@@ -1413,69 +1447,144 @@ body.reading-time-fullscreen-lock header,
     }
   }
 
-  /* Touch-Typing Studio & Finger Guide: Mobile Landscape Crash/Clip Prevention */
-  @media (orientation: landscape) and (max-height: 580px) {
+  /* Touch-Typing Studio & Finger Guide: Landscape Side-by-Side Workspace (Active Practice Screen ONLY — never leaks onto Setup Screen) */
+  @media (orientation: landscape) and (max-height: 680px), (orientation: landscape) and (max-width: 1024px) {
     .rp-studio-fullscreen-active,
-    #learning-studio-screen-practice.rp-practice-fs-on,
-    #learning-studio-screen-practice {
+    #learning-studio-screen-practice.rp-practice-fs-on {
       padding: 6px 10px 14px !important;
       gap: 6px !important;
       overflow-y: auto !important;
       overflow-x: hidden !important;
       overscroll-behavior: contain;
+      justify-content: flex-start !important;
+      align-items: stretch !important;
+      display: flex !important;
+      flex-direction: column !important;
     }
-    #learning-studio-screen-practice .rp-learning-practice-topbar {
-      padding: 5px 8px !important;
+    #learning-studio-screen-practice.rp-practice-fs-on > * {
+      flex-shrink: 0 !important;
+    }
+    #learning-studio-screen-practice.rp-practice-fs-on .rp-learning-practice-topbar {
+      padding: 4px 8px !important;
       gap: 6px !important;
+      flex-wrap: nowrap !important;
+      overflow-x: auto !important;
+      min-height: 32px !important;
     }
-    #learning-studio-screen-practice .rp-learning-practice-title {
-      font-size: 11px !important;
+    #learning-studio-screen-practice.rp-practice-fs-on .rp-learning-practice-title {
+      display: none !important;
     }
-    #learning-studio-screen-practice .rp-learning-practice-actions {
+    #learning-studio-screen-practice.rp-practice-fs-on .rp-learning-practice-actions {
       gap: 4px !important;
       width: auto !important;
+      flex-wrap: nowrap !important;
+      flex-shrink: 0 !important;
+      margin-left: auto !important;
     }
-    #learning-studio-screen-practice .rp-learning-practice-actions .btn {
+    #learning-studio-screen-practice.rp-practice-fs-on .rp-learning-practice-actions .btn {
       font-size: 10.5px !important;
-      padding: 4px 7px !important;
+      padding: 3px 7px !important;
       min-height: 26px !important;
+      white-space: nowrap !important;
+      flex: 0 0 auto !important;
     }
-    #learning-studio-screen-practice .rp-learning-telemetry-grid {
-      grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
-      gap: 5px !important;
+    #learning-studio-screen-practice.rp-practice-fs-on .rp-learning-telemetry-grid {
+      grid-template-columns: repeat(6, minmax(0, 1fr)) !important;
+      gap: 4px !important;
     }
-    #learning-studio-screen-practice .rp-learning-telemetry-grid > div {
-      padding: 4px 7px !important;
+    #learning-studio-screen-practice.rp-practice-fs-on .rp-learning-telemetry-grid > div {
+      padding: 3px 6px !important;
+      border-radius: 7px !important;
+      min-width: 0 !important;
     }
-    #learning-studio-screen-practice #learning-target-display {
-      min-height: 46px !important;
-      max-height: 78px !important;
-      padding: 6px 9px !important;
+    #learning-studio-screen-practice.rp-practice-fs-on .rp-learning-telemetry-grid > div i,
+    #learning-studio-screen-practice.rp-practice-fs-on .rp-learning-telemetry-grid > div > span:not(#learn-status-badge),
+    #learning-studio-screen-practice.rp-practice-fs-on #learn-words-strokes-sub,
+    #learning-studio-screen-practice.rp-practice-fs-on #learn-status-badge {
+      display: none !important;
+    }
+    #learning-studio-screen-practice.rp-practice-fs-on .rp-learning-telemetry-grid .mono-num {
+      font-size: 12px !important;
+      line-height: 1.15 !important;
+    }
+    #learning-studio-screen-practice.rp-practice-fs-on #learning-studio-workspace-split {
+      display: grid !important;
+      grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) !important;
+      grid-template-rows: auto 4px !important;
+      gap: 5px 8px !important;
+      align-items: stretch !important;
+      flex: 0 0 auto !important;
+      width: 100% !important;
+      min-height: 98px !important;
+      overflow: visible !important;
+    }
+    #learning-studio-screen-practice.rp-practice-fs-on #learning-studio-workspace-split > div:not(#learning-target-display) {
+      grid-column: 1 / -1 !important;
+      grid-row: 2 !important;
+      height: 4px !important;
+    }
+    #learning-studio-screen-practice.rp-practice-fs-on #learning-target-display {
+      grid-column: 1 !important;
+      grid-row: 1 !important;
+      display: block !important;
+      width: 100% !important;
+      min-height: 88px !important;
+      height: clamp(92px, 34dvh, 145px) !important;
+      max-height: 155px !important;
+      padding: 7px 10px !important;
       font-size: 13.5px !important;
       line-height: 1.45 !important;
-      flex: 0 0 auto !important;
+      overflow-y: auto !important;
+      visibility: visible !important;
+      opacity: 1 !important;
     }
-    #learning-studio-screen-practice #learning-user-input {
-      min-height: 46px !important;
-      max-height: 78px !important;
-      padding: 6px 9px !important;
+    #learning-studio-screen-practice.rp-practice-fs-on #learning-user-input {
+      grid-column: 2 !important;
+      grid-row: 1 !important;
+      display: block !important;
+      width: 100% !important;
+      min-height: 88px !important;
+      height: clamp(92px, 34dvh, 145px) !important;
+      max-height: 155px !important;
+      padding: 7px 10px !important;
       font-size: 13.5px !important;
-      flex: 0 0 auto !important;
+      line-height: 1.45 !important;
+      resize: none !important;
+      visibility: visible !important;
+      opacity: 1 !important;
     }
-    #learning-studio-screen-practice .rp-learning-keyboard-card {
-      padding: 6px !important;
+    #learning-studio-screen-practice.rp-practice-fs-on .rp-learning-keyboard-card {
+      padding: 6px 8px !important;
       overflow-x: hidden !important;
       flex-shrink: 0 !important;
     }
-    #learning-studio-screen-practice .rp-vkb-key {
-      height: 24px !important;
-      min-height: 22px !important;
-      font-size: 10px !important;
+    #learning-studio-screen-practice.rp-practice-fs-on .rp-vkb-key {
+      height: 22px !important;
+      min-height: 20px !important;
+      font-size: 9.5px !important;
       padding: 0 3px !important;
     }
-    #learning-section-studio-card {
+    body:not(.rp-learning-practice-active) #learning-section-studio-card {
       max-width: 100% !important;
       overflow-x: hidden !important;
+    }
+  }
+
+  /* Ultra-short Landscape Viewport (when mobile on-screen keyboard is open): keep Material & User Boxes front-and-center */
+  @media (orientation: landscape) and (max-height: 360px) {
+    #learning-studio-screen-practice.rp-practice-fs-on .rp-learning-telemetry-grid {
+      display: none !important;
+    }
+    #learning-studio-screen-practice.rp-practice-fs-on #learning-target-display,
+    #learning-studio-screen-practice.rp-practice-fs-on #learning-user-input {
+      min-height: 76px !important;
+      height: clamp(78px, 46dvh, 118px) !important;
+      max-height: 125px !important;
+      font-size: 13px !important;
+      padding: 6px 8px !important;
+    }
+    #learning-studio-screen-practice.rp-practice-fs-on #keystroke-rhythm-heatmap-card {
+      display: none !important;
     }
   }
 
@@ -2112,12 +2221,12 @@ body.cbt-exam-fullscreen-lock #rp-student-quick-jump-bar,
   }
   body.cbt-exam-fullscreen-lock #cbt-active-interface.rp-cbt-theme-ssc:not(.rp-cbt-palette-hidden) .cbt-palette-aside {
     width: 236px !important;
-    max-width: 248px !important;
+    max-width: 236px !important;
     flex: 0 0 236px !important;
     padding: 8px 9px !important;
   }
   #cbt-active-interface.rp-cbt-theme-ssc:not(.rp-cbt-palette-hidden) .rp-cbt-palette-edge-arrow {
-    right: 236px;
+    right: 236px !important;
   }
   #cbt-active-interface.rp-cbt-theme-ssc.rp-cbt-palette-hidden .rp-cbt-palette-edge-arrow {
     right: 0 !important;
@@ -2383,7 +2492,7 @@ body.cbt-exam-fullscreen-lock #rp-student-quick-jump-bar,
     opacity: 0.94 !important;
   }
   #cbt-active-interface.rp-cbt-theme-ssc:not(.rp-cbt-palette-hidden) .rp-cbt-palette-edge-arrow {
-    right: min(310px, 86vw) !important;
+    right: var(--rp-cbt-palette-mobile-w, min(290px, 84vw)) !important;
     left: auto !important;
   }
 }
@@ -2638,6 +2747,29 @@ body.cbt-exam-fullscreen-lock #rp-student-quick-jump-bar,
   border-color: #115e59 !important;
 }
 
+.rp-cbt-palette-submit-btn:disabled,
+.rp-cbt-palette-submit-btn.is-locked-until-sections-done,
+.rp-cbt-btn-submit:disabled,
+.rp-cbt-btn-submit.is-locked-until-sections-done {
+  background: #94a3b8 !important;
+  border-color: #64748b !important;
+  color: #f8fafc !important;
+  opacity: 0.62 !important;
+  cursor: not-allowed !important;
+  pointer-events: auto !important;
+  box-shadow: none !important;
+}
+
+.rp-cbt-palette-submit-btn.is-ready-to-submit,
+.rp-cbt-btn-submit.is-ready-to-submit {
+  background: linear-gradient(135deg, #16a34a, #15803d) !important;
+  border-color: #166534 !important;
+  color: #ffffff !important;
+  opacity: 1 !important;
+  cursor: pointer !important;
+  box-shadow: 0 6px 18px rgba(22, 163, 74, 0.35) !important;
+}
+
 .rp-cbt-mobile-sec-submit-btn {
   display: none;
   flex-shrink: 0;
@@ -2777,7 +2909,7 @@ body.cbt-exam-fullscreen-lock #rp-student-quick-jump-bar,
     opacity: 0.94 !important;
   }
   #cbt-active-interface.rp-cbt-theme-tcs:not(.rp-cbt-palette-hidden) .rp-cbt-palette-edge-arrow {
-    right: min(310px, 86vw) !important;
+    right: var(--rp-cbt-palette-mobile-w, min(290px, 84vw)) !important;
     left: auto !important;
   }
 }
@@ -2878,3 +3010,31 @@ body.cbt-exam-fullscreen-lock #rp-student-quick-jump-bar,
   100% { transform: translateX(250%); }
 }
 
+/* Final Unified Mobile CBT Palette & Edge-Arrow Flush Alignment (0px Gap in SSC & TCS) */
+@media (max-width: 1023px) {
+  #cbt-active-interface:not(.rp-cbt-palette-hidden) .cbt-palette-aside,
+  #cbt-active-interface.rp-cbt-theme-ssc:not(.rp-cbt-palette-hidden) .cbt-palette-aside,
+  #cbt-active-interface.rp-cbt-theme-tcs:not(.rp-cbt-palette-hidden) .cbt-palette-aside,
+  body.cbt-exam-fullscreen-lock #cbt-active-interface:not(.rp-cbt-palette-hidden) .cbt-palette-aside,
+  body.cbt-exam-fullscreen-lock #cbt-active-interface.rp-cbt-theme-ssc:not(.rp-cbt-palette-hidden) .cbt-palette-aside,
+  body.cbt-exam-fullscreen-lock #cbt-active-interface.rp-cbt-theme-tcs:not(.rp-cbt-palette-hidden) .cbt-palette-aside {
+    position: fixed !important;
+    top: 0 !important;
+    right: 0 !important;
+    bottom: env(safe-area-inset-bottom, 0px) !important;
+    width: var(--rp-cbt-palette-mobile-w, min(290px, 84vw)) !important;
+    min-width: var(--rp-cbt-palette-mobile-w, min(290px, 84vw)) !important;
+    max-width: 84vw !important;
+    flex: none !important;
+    height: auto !important;
+    z-index: 99999 !important;
+  }
+  #cbt-active-interface:not(.rp-cbt-palette-hidden) .rp-cbt-palette-edge-arrow,
+  #cbt-active-interface.rp-cbt-theme-ssc:not(.rp-cbt-palette-hidden) .rp-cbt-palette-edge-arrow,
+  #cbt-active-interface.rp-cbt-theme-tcs:not(.rp-cbt-palette-hidden) .rp-cbt-palette-edge-arrow {
+    position: fixed !important;
+    right: var(--rp-cbt-palette-mobile-w, min(290px, 84vw)) !important;
+    left: auto !important;
+    z-index: 100002 !important;
+  }
+}

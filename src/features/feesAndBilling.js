@@ -13,7 +13,7 @@ import { getInstituteBatchesList, getUserAssignedBatchesList, loadAdminData, saf
 import { applyStudentPortalTabPermissions, closeAllDeviceNavMenu, navigateTo } from './authAndNavigation.js';
 import { apiCall, filterRecordsForCurrentUser, mountServerPaginationToolbar, showToast, syncPublicHeaderThemeToggle } from './apiAndCore.js';
 import { computeGstInvoiceBreakdown } from '../utils/enterpriseHelpers.ts';
-import { jsPDF } from 'jspdf';
+import { formatInr, sanitizePdfText } from '../utils/portalStats.ts';
 
 function getBatchAdmissionStateClient(batchName) {
   const metaMap = (window.rpBatchMetaMap && typeof window.rpBatchMetaMap === 'object' && Object.keys(window.rpBatchMetaMap).length > 0)
@@ -1433,17 +1433,17 @@ window.renderBuyPlansCatalog = async function (mountId = 'buy-plans-catalog-moun
     `;
 
     const batchColorThemes = [
-      { accent: '#2563eb', border: 'rgba(37, 99, 235, 0.32)', gradient: 'linear-gradient(135deg, #2563eb 0%, #06b6d4 100%)', bg: 'linear-gradient(165deg, rgba(37, 99, 235, 0.08) 0%, rgba(6, 182, 212, 0.04) 48%, var(--surface) 100%)', icon: 'fa-graduation-cap' },
-      { accent: '#059669', border: 'rgba(5, 150, 105, 0.32)', gradient: 'linear-gradient(135deg, #059669 0%, #14b8a6 100%)', bg: 'linear-gradient(165deg, rgba(5, 150, 105, 0.08) 0%, rgba(20, 184, 166, 0.04) 48%, var(--surface) 100%)', icon: 'fa-bolt' },
-      { accent: '#ea580c', border: 'rgba(234, 88, 12, 0.32)', gradient: 'linear-gradient(135deg, #ea580c 0%, #f59e0b 100%)', bg: 'linear-gradient(165deg, rgba(234, 88, 12, 0.08) 0%, rgba(245, 158, 11, 0.04) 48%, var(--surface) 100%)', icon: 'fa-fire' },
-      { accent: '#e11d48', border: 'rgba(225, 29, 72, 0.3)', gradient: 'linear-gradient(135deg, #e11d48 0%, #f43f5e 55%, #fb7185 100%)', bg: 'linear-gradient(165deg, rgba(225, 29, 72, 0.08) 0%, rgba(251, 113, 133, 0.04) 48%, var(--surface) 100%)', icon: 'fa-award' },
-      { accent: '#4f46e5', border: 'rgba(79, 70, 229, 0.32)', gradient: 'linear-gradient(135deg, #4f46e5 0%, #8b5cf6 100%)', bg: 'linear-gradient(165deg, rgba(79, 70, 229, 0.08) 0%, rgba(139, 92, 246, 0.04) 48%, var(--surface) 100%)', icon: 'fa-book-open' }
+      { accent: '#2563eb', border: 'var(--border)', gradient: 'linear-gradient(90deg, #2563eb 0%, #0284c7 100%)', bg: 'var(--surface)', icon: 'fa-graduation-cap' },
+      { accent: '#0d9488', border: 'var(--border)', gradient: 'linear-gradient(90deg, #0d9488 0%, #059669 100%)', bg: 'var(--surface)', icon: 'fa-bolt' },
+      { accent: '#d97706', border: 'var(--border)', gradient: 'linear-gradient(90deg, #d97706 0%, #ea580c 100%)', bg: 'var(--surface)', icon: 'fa-fire' },
+      { accent: '#0284c7', border: 'var(--border)', gradient: 'linear-gradient(90deg, #0284c7 0%, #4f46e5 100%)', bg: 'var(--surface)', icon: 'fa-award' },
+      { accent: '#4f46e5', border: 'var(--border)', gradient: 'linear-gradient(90deg, #4f46e5 0%, #2563eb 100%)', bg: 'var(--surface)', icon: 'fa-book-open' }
     ];
 
     const memberTierThemes = [
-      'linear-gradient(135deg, #7c3aed 0%, #db2777 65%, #f59e0b 100%)',
-      'linear-gradient(135deg, #6d28d9 0%, #2563eb 55%, #06b6d4 100%)',
-      'linear-gradient(135deg, #be185d 0%, #7c3aed 60%, #4f46e5 100%)'
+      { accent: '#4f46e5', gradient: 'linear-gradient(90deg, #1d4ed8 0%, #0d9488 100%)' },
+      { accent: '#0f766e', gradient: 'linear-gradient(90deg, #0f766e 0%, #2563eb 100%)' },
+      { accent: '#1e40af', gradient: 'linear-gradient(90deg, #1e40af 0%, #0284c7 100%)' }
     ];
 
     // Merged Member Main Plan Cards (with attached Monthly / Quarterly / Annual billing cycle selector + explicit Included Batches)
@@ -1452,8 +1452,9 @@ window.renderBuyPlansCatalog = async function (mountId = 'buy-plans-catalog-moun
         ? mp.billingOptions
         : [{ id: 'mo-1', cycle: 'Annual', label: 'Standard', amount: mp.amount || 0, validityDays: mp.validityDays || 365, note: '', allowInstallments: false, firstInstallmentPercent: 50 }];
       const firstOpt = opts[0];
+      const minOptPrice = Math.min(...opts.map((o) => Math.max(0, Number(o.amount || 0))));
       const batchInfo = resolvePlanIncludedBatches(mp, allBatchNames);
-      const tierGrad = memberTierThemes[mIdx % memberTierThemes.length];
+      const tierTheme = memberTierThemes[mIdx % memberTierThemes.length];
       const fullFirstTitle = opts.length > 1 ? `${mp.name} — ${firstOpt.label}` : mp.name;
       const safeFullTitle = escapeHtml(fullFirstTitle).replace(/'/g, "\\'");
       const safeMainName = escapeHtml(mp.name).replace(/'/g, "\\'");
@@ -1461,11 +1462,11 @@ window.renderBuyPlansCatalog = async function (mountId = 'buy-plans-catalog-moun
       const safeScope = escapeHtml(mp.accessScope || 'ALL_PAST_CURRENT_UPCOMING').replace(/'/g, "\\'");
       const safeIncBatches = escapeHtml(mp.includedBatches || '').replace(/'/g, "\\'");
       return `
-        <div class="rp-plan-card is-member-tier" data-plan-category="member" data-buy-member-card="${mIdx}" style="--plan-gradient:${tierGrad};">
+        <div class="rp-plan-card is-member-tier" data-plan-category="member" data-buy-member-card="${mIdx}" data-plan-title="${escapeHtml(String(mp.name || '').toLowerCase())}" data-min-price="${minOptPrice}" data-sort-order="${mIdx}" style="--plan-accent:${tierTheme.accent}; --plan-gradient:${tierTheme.gradient};">
           <div>
             <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:8px; flex-wrap:wrap;">
               <span class="rp-plan-type-badge"><i class="fa-solid fa-crown"></i> Member Plan</span>
-              <span style="font-size:11px; font-weight:700; color:#7c3aed;">${opts.length} Billing Option${opts.length === 1 ? '' : 's'}</span>
+              <span style="font-size:11px; font-weight:700; color:var(--primary);">${opts.length} Billing Option${opts.length === 1 ? '' : 's'}</span>
             </div>
             <div style="font-size:16.5px; font-weight:900; color:var(--secondary); line-height:1.25;">${escapeHtml(mp.name)}</div>
             ${opts.length > 1 ? `
@@ -1512,12 +1513,15 @@ window.renderBuyPlansCatalog = async function (mountId = 'buy-plans-catalog-moun
       `;
     }).join('');
 
+    const totalMemberCount = (cfg.memberPlans || []).length;
+
     // Merged Individual Batch Multi-Plan Cards (with Monthly / Quarterly / Annual cycle selector, Special Courses & Enrollment Status)
     const batchCardsHtml = allBatchNames.map((bName, bIdx) => {
       const plans = (cfg.batchPlans[bName] && cfg.batchPlans[bName].length > 0)
         ? cfg.batchPlans[bName]
         : [];
       const firstPlan = plans[0] || { name: 'Standard Plan', cycle: 'Custom', amount: 0, validityDays: 90, note: 'Contact Admin for pricing.', allowInstallments: false, firstInstallmentPercent: 50, allowedModules: [] };
+      const minBatchPrice = plans.length > 0 ? Math.min(...plans.map((p) => Math.max(0, Number(p.amount || 0)))) : 99999999;
       const firstEffVal = resolveEffectiveBatchPlanValidity(bName, firstPlan);
       const batchAllowedMods = Array.isArray(firstPlan.allowedModules) ? firstPlan.allowedModules : [];
       const alreadyEnrolled = (typeof userHasBatchAssigned === 'function')
@@ -1536,7 +1540,7 @@ window.renderBuyPlansCatalog = async function (mountId = 'buy-plans-catalog-moun
       const theme = batchColorThemes[bIdx % batchColorThemes.length];
 
       return `
-        <div class="rp-plan-card ${alreadyEnrolled ? 'is-enrolled' : ''} ${pendingBatchReq ? 'is-pending-request' : ''} ${isEnrollmentClosed ? 'is-enrollment-closed' : ''}" data-plan-category="batch" data-buy-batch-card="${bIdx}" data-batch-name="${escapeHtml(bName)}" style="--plan-accent:${theme.accent}; --plan-border:${isEnrollmentClosed ? 'rgba(220, 38, 38, 0.45)' : (pendingBatchReq ? 'rgba(245, 158, 11, 0.55)' : (alreadyEnrolled ? 'rgba(16, 185, 129, 0.5)' : theme.border))}; --plan-gradient:${theme.gradient}; --plan-bg:${theme.bg};">
+        <div class="rp-plan-card ${alreadyEnrolled ? 'is-enrolled' : ''} ${pendingBatchReq ? 'is-pending-request' : ''} ${isEnrollmentClosed ? 'is-enrollment-closed' : ''}" data-plan-category="batch" data-buy-batch-card="${bIdx}" data-batch-name="${escapeHtml(bName)}" data-plan-title="${escapeHtml(String(bName || '').toLowerCase())}" data-min-price="${minBatchPrice}" data-sort-order="${totalMemberCount + bIdx}" style="--plan-accent:${theme.accent}; --plan-border:${isEnrollmentClosed ? 'rgba(220, 38, 38, 0.45)' : (pendingBatchReq ? 'rgba(245, 158, 11, 0.55)' : (alreadyEnrolled ? 'rgba(16, 185, 129, 0.5)' : theme.border))}; --plan-gradient:${theme.gradient}; --plan-bg:${theme.bg};">
           <div>
             <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:8px; flex-wrap:wrap;">
               <span class="rp-plan-type-badge"><i class="fa-solid ${theme.icon}"></i> Batch Plan</span>
@@ -1612,22 +1616,51 @@ window.renderBuyPlansCatalog = async function (mountId = 'buy-plans-catalog-moun
       `;
     }).join('');
 
-    const totalMemberCount = (cfg.memberPlans || []).length;
     const totalBatchCount = allBatchNames.length;
     const hasAnyPlans = (totalMemberCount + totalBatchCount) > 0;
+    let activeCategoryFilter = 'all';
 
     window.filterMergedBuyPlansGrid = function (category) {
       const container = document.getElementById('rp-merged-plans-hub-container');
       if (!container) return;
+      if (typeof category === 'string' && category.trim()) {
+        activeCategoryFilter = category.trim().toLowerCase();
+      }
       container.querySelectorAll('.rp-merged-plan-filter-btn').forEach((btn) => {
-        btn.classList.toggle('is-active', btn.getAttribute('data-filter') === category);
+        btn.classList.toggle('is-active', btn.getAttribute('data-filter') === activeCategoryFilter);
       });
+      const q = String(document.getElementById('rp-buy-plans-search')?.value || '').trim().toLowerCase();
+      const sortMode = String(document.getElementById('rp-buy-plans-sort')?.value || 'recommended').trim().toLowerCase();
+      const grid = container.querySelector('.rp-merged-plans-grid');
+      const cards = Array.from(container.querySelectorAll('.rp-plan-card[data-plan-category]'));
+      cards.sort((a, b) => {
+        if (sortMode === 'price-asc') {
+          return Number(a.getAttribute('data-min-price') || 0) - Number(b.getAttribute('data-min-price') || 0);
+        }
+        if (sortMode === 'price-desc') {
+          return Number(b.getAttribute('data-min-price') || 0) - Number(a.getAttribute('data-min-price') || 0);
+        }
+        if (sortMode === 'title-asc') {
+          return String(a.getAttribute('data-plan-title') || '').localeCompare(String(b.getAttribute('data-plan-title') || ''));
+        }
+        return Number(a.getAttribute('data-sort-order') || 0) - Number(b.getAttribute('data-sort-order') || 0);
+      });
+      if (grid) {
+        cards.forEach((card) => grid.appendChild(card));
+      }
       let visibleCount = 0;
-      container.querySelectorAll('.rp-plan-card[data-plan-category]').forEach((card) => {
-        const show = category === 'all' || card.getAttribute('data-plan-category') === category;
+      cards.forEach((card) => {
+        const catMatch = activeCategoryFilter === 'all' || card.getAttribute('data-plan-category') === activeCategoryFilter;
+        const textHay = `${card.getAttribute('data-plan-title') || ''} ${card.textContent || ''}`.toLowerCase();
+        const searchMatch = !q || textHay.includes(q);
+        const show = catMatch && searchMatch;
         card.style.display = show ? 'flex' : 'none';
         if (show) visibleCount++;
       });
+      const countEl = document.getElementById('rp-merged-plans-visible-count');
+      if (countEl) {
+        countEl.textContent = `${visibleCount} Plan${visibleCount === 1 ? '' : 's'} Shown`;
+      }
       const emptyBox = document.getElementById('rp-merged-plans-empty-state');
       if (emptyBox) {
         emptyBox.style.display = visibleCount === 0 ? 'block' : 'none';
@@ -1672,7 +1705,7 @@ window.renderBuyPlansCatalog = async function (mountId = 'buy-plans-catalog-moun
         const anyInst = opts.some((o) => o.allowInstallments && o.amount > 0);
         const actionHtml = pendingMemberReq
           ? '<span style="font-size:11px; font-weight:700; color:#d97706;"><i class="fa-solid fa-hourglass-half"></i> Pending</span>'
-          : `<button type="button" class="btn btn-primary btn-sm" style="padding:4px 10px; font-size:11px; background:#7c3aed; border-color:#7c3aed;" onclick="window.openStudentUpiFeeCheckout('member', 'ALL_BATCHES', ${Math.max(0, Number(firstOpt.amount || 0))}, '${safeFullTitle}', ${firstOpt.validityDays}, '${safeFullTitle}', 'buy-plans-upi-checkout-panel', { mainPlanName: '${safeMainName}', billingCycle: '${safeCycle}', accessScope: '${safeScope}', includedBatches: '${safeIncBatches}', includeUpcoming: ${mp.includeUpcoming ? 'true' : 'false'}, allowInstallments: ${firstOpt.allowInstallments && firstOpt.amount > 0 ? 'true' : 'false'}, firstInstallmentPercent: ${firstOpt.firstInstallmentPercent || 50} })">${firstOpt.amount > 0 ? 'Buy Plan' : 'Request Free'}</button>`;
+          : `<button type="button" class="btn btn-primary btn-sm" style="padding:4px 10px; font-size:11px;" onclick="window.openStudentUpiFeeCheckout('member', 'ALL_BATCHES', ${Math.max(0, Number(firstOpt.amount || 0))}, '${safeFullTitle}', ${firstOpt.validityDays}, '${safeFullTitle}', 'buy-plans-upi-checkout-panel', { mainPlanName: '${safeMainName}', billingCycle: '${safeCycle}', accessScope: '${safeScope}', includedBatches: '${safeIncBatches}', includeUpcoming: ${mp.includeUpcoming ? 'true' : 'false'}, allowInstallments: ${firstOpt.allowInstallments && firstOpt.amount > 0 ? 'true' : 'false'}, firstInstallmentPercent: ${firstOpt.firstInstallmentPercent || 50} })">${firstOpt.amount > 0 ? 'Buy Plan' : 'Request Free'}</button>`;
         return {
           kind: 'member',
           title: mp.name,
@@ -1680,7 +1713,7 @@ window.renderBuyPlansCatalog = async function (mountId = 'buy-plans-catalog-moun
           cyclesHtml,
           validityText: `${firstOpt.validityDays}${opts.length > 1 ? '+' : ''} Days`,
           installmentsText: anyInst ? '2-Part Split Available' : 'Full Payment',
-          admissionHtml: '<span style="color:#7c3aed; font-weight:700;"><i class="fa-solid fa-crown"></i> Open</span>',
+          admissionHtml: '<span style="color:var(--primary); font-weight:700;"><i class="fa-solid fa-crown"></i> Open</span>',
           batchesText: batchInfo.displayText,
           coursesSummaryText: `${effMods.length} of ${SPECIAL_COURSE_MODULE_KEYS.length} Courses`,
           booksSummaryText: (mp.includedBooks && mp.includedBooks.length > 0)
@@ -1872,15 +1905,30 @@ window.renderBuyPlansCatalog = async function (mountId = 'buy-plans-catalog-moun
         </div>
         <div class="rp-merged-plans-body">
           ${hasAnyPlans ? `
+            <div class="rp-merged-plans-controls">
+              <div class="rp-buy-plans-search-wrap">
+                <i class="fa-solid fa-magnifying-glass"></i>
+                <input type="search" id="rp-buy-plans-search" class="form-control" placeholder="Search batches, member passes, included books or courses..." oninput="window.filterMergedBuyPlansGrid()" />
+              </div>
+              <div class="rp-buy-plans-controls-right">
+                <select id="rp-buy-plans-sort" class="form-control rp-buy-plans-sort" onchange="window.filterMergedBuyPlansGrid()">
+                  <option value="recommended">Sort: Recommended</option>
+                  <option value="price-asc">Price: Low to High</option>
+                  <option value="price-desc">Price: High to Low</option>
+                  <option value="title-asc">Name: A to Z</option>
+                </select>
+                <span id="rp-merged-plans-visible-count" class="tabular-nums rp-buy-plans-count">${totalMemberCount + totalBatchCount} Plans Shown</span>
+              </div>
+            </div>
             <div class="rp-merged-plans-grid">
               ${memberCardsHtml}
               ${batchCardsHtml}
             </div>
-            <div id="rp-merged-plans-empty-state" style="display:none; padding:20px; border-radius:12px; border:1.5px dashed rgba(124,58,237,0.3); background:rgba(124,58,237,0.04); text-align:center; font-size:13px; color:var(--text-muted); margin-top:8px;">
-              No plans available in this category yet. Switch to <strong>All</strong> to view other published plans.
+            <div id="rp-merged-plans-empty-state" style="display:none; padding:22px; border-radius:12px; border:1px dashed var(--border); background:var(--background); text-align:center; font-size:13px; color:var(--text-muted); margin-top:10px;">
+              No matching plans found. Clear your search or switch to <strong>All</strong> to view all published plans.
             </div>
           ` : `
-            <div style="padding:22px; border-radius:12px; border:1.5px dashed rgba(124,58,237,0.32); background:rgba(124,58,237,0.04); text-align:center; font-size:13px; color:var(--text-muted);">
+            <div style="padding:22px; border-radius:12px; border:1px dashed var(--border); background:var(--background); text-align:center; font-size:13px; color:var(--text-muted);">
               No Member Plans or paid batches published yet. You currently have permanent free access to <strong>RP-Trail</strong>.
             </div>
           `}
@@ -2076,10 +2124,7 @@ export function renderStudentFeeHistoryRowsOnly() {
           </td>
           <td>
             ${normSt === 'Approved'
-              ? `<div style="display:inline-flex; gap:5px; flex-wrap:nowrap; white-space:nowrap;">
-                  <button type="button" class="btn btn-primary btn-sm" style="white-space:nowrap; font-size:11px;" onclick="window.openPrintableFeeReceipt('${safeRid}')"><i class="fa-solid fa-receipt"></i> Receipt</button>
-                  <button type="button" class="btn btn-outline btn-sm" style="white-space:nowrap; font-size:11px; color:#047857; border-color:rgba(5,150,105,0.4);" onclick="downloadFeeReceiptGstInvoicePdf('${safeRid}')" title="Download Automated GST Tax Invoice PDF"><i class="fa-solid fa-file-pdf"></i> GST PDF</button>
-                </div>`
+              ? `<button type="button" class="btn btn-primary btn-sm" style="white-space:nowrap; font-size:11.5px;" onclick="window.openPrintableFeeReceipt('${safeRid}')"><i class="fa-solid fa-receipt"></i> Receipt</button>`
               : `<span style="font-size:11px; color:var(--text-muted); white-space:nowrap;">${normSt === 'Pending' ? 'Awaiting Approval' : '—'}</span>`}
           </td>
         </tr>
@@ -2087,73 +2132,122 @@ export function renderStudentFeeHistoryRowsOnly() {
     }).join('');
   }
 
-export function downloadFeeReceiptGstInvoicePdf(receiptNo) {
+export async function downloadFeeReceiptGstInvoicePdf(receiptNo) {
   const rec = findFeeReceiptRecordById(receiptNo);
   if (!rec) {
     showToast('Fee receipt record not found.', 'error');
     return;
   }
-  const amtPaid = getEffectiveFeeAmountPaid(rec);
-  const gst = computeGstInvoiceBreakdown(amtPaid, 'batch_fee');
-  const rid = String(rec.ReceiptNo || rec.ReceiptID || receiptNo || 'FEE').trim();
-  const pdf = new jsPDF({ unit: 'mm', format: 'a4' });
-  pdf.setFillColor(29, 78, 216);
-  pdf.rect(0, 0, 210, 32, 'F');
-  pdf.setTextColor(255, 255, 255);
-  pdf.setFont('helvetica', 'bold');
-  pdf.setFontSize(16);
-  pdf.text('RP SKILL & RANJAN PATHSHALA', 14, 14);
-  pdf.setFontSize(10);
-  pdf.setFont('helvetica', 'normal');
-  pdf.text('OFFICIAL FEE RECEIPT & GST TAX INVOICE', 14, 21);
-  pdf.text(`Receipt No: ${rid}`, 142, 14);
-  pdf.text(`Date: ${formatReadableFeeDate(rec.Timestamp || rec.PaymentDate || new Date())}`, 142, 21);
+  const amtPaid = Math.max(0, Number(getEffectiveFeeAmountPaid(rec)) || 0);
+  const gst = computeGstInvoiceBreakdown(amtPaid, 'fee_receipt');
+  const taxableVal = Number.isFinite(Number(gst?.taxableValue)) ? Number(gst.taxableValue) : amtPaid;
+  const cgstVal = Number.isFinite(Number(gst?.cgstAmount)) ? Number(gst.cgstAmount) : 0;
+  const sgstVal = Number.isFinite(Number(gst?.sgstAmount)) ? Number(gst.sgstAmount) : 0;
+  const totalTaxVal = Number.isFinite(Number(gst?.totalTax)) ? Number(gst.totalTax) : (cgstVal + sgstVal);
+  const grandTotalVal = Number.isFinite(Number(gst?.grandTotal)) ? Number(gst.grandTotal) : amtPaid;
 
-  pdf.setTextColor(15, 23, 42);
-  pdf.setFont('helvetica', 'bold');
-  pdf.setFontSize(11);
-  pdf.text('Student Details:', 14, 44);
-  pdf.setFont('helvetica', 'normal');
-  pdf.setFontSize(10);
-  pdf.text(`Name: ${rec.UserName || rec.Name || portalState.currentUser?.name || 'Student'}`, 14, 51);
-  pdf.text(`User ID: ${rec.UserID || portalState.currentUser?.userId || '-'}`, 14, 57);
-  pdf.text(`Batch / Plan: ${rec.PlanName || rec.Batch || 'Tuition Fee'}`, 14, 63);
-  pdf.text(`UTR / Ref: ${rec.UTR || '-'} (${rec.PaymentMode || 'UPI'})`, 14, 69);
+  const rid = sanitizePdfText(rec.ReceiptNo || rec.ReceiptID || receiptNo || 'FEE', 'FEE');
+  const isMem = String(rec.FeeType || '').toLowerCase().includes('member');
+  const planDesc = sanitizePdfText(rec.PlanName || (isMem ? 'Member All-Access Pass' : rec.Batch) || 'Institute Batch Fee', 'Institute Fee');
+  const batchLine = sanitizePdfText(isMem ? 'Member Tier All-Access' : (rec.Batch || 'General Batch'), 'General Batch');
+  const studentName = sanitizePdfText(rec.StudentName || rec.UserName || rec.Name || portalState.currentUser?.name || 'Student', 'Student');
+  const studentId = sanitizePdfText(rec.UserID || portalState.currentUser?.userId || '-', '-');
+  const utrRef = sanitizePdfText(rec.UTR || (amtPaid === 0 ? 'FREE-ZERO-FEE' : '-'), '-');
+  const payMode = sanitizePdfText(rec.PaymentMode || (amtPaid === 0 ? 'Coupon / Free Grant' : 'UPI / Online'), 'UPI / Online');
+  const validUntil = sanitizePdfText(rec.ValidityUntil || rec.ValidUntil || '-', '-');
+  const couponCode = sanitizePdfText(rec.CouponCode || '', '');
+  const discAmt = Math.max(0, Number(rec.DiscountAmount || 0) || 0);
+  const receiptDateStr = sanitizePdfText(formatReadableFeeDate(rec.Timestamp || rec.PaymentDate || new Date()), new Date().toISOString().slice(0, 10));
+  const statusStr = sanitizePdfText(normalizeFeeStatusDisplay(rec.Status), 'Approved');
 
-  let y = 82;
-  pdf.setFillColor(241, 245, 249);
-  pdf.rect(14, y, 182, 9, 'F');
-  pdf.setFont('helvetica', 'bold');
-  pdf.text('Course / Fee Description', 17, y + 6);
-  pdf.text('SAC Code', 110, y + 6);
-  pdf.text('GST (18%)', 138, y + 6);
-  pdf.text('Taxable (INR)', 166, y + 6);
-  y += 14;
-  pdf.setFont('helvetica', 'normal');
-  pdf.text(`${String(rec.PlanName || rec.Batch || 'Institute Batch Fee').slice(0, 46)}`, 17, y);
-  pdf.text(gst.hsnOrSac, 110, y);
-  pdf.text(`Rs. ${gst.gstTotalAmount.toFixed(2)}`, 138, y);
-  pdf.text(`Rs. ${gst.taxableAmount.toFixed(2)}`, 166, y);
+  const safePdfText = (pdf, txt, x, yPos, opts) => {
+    const clean = sanitizePdfText(txt, ' ');
+    const sx = Number.isFinite(Number(x)) ? Number(x) : 14;
+    const sy = Number.isFinite(Number(yPos)) ? Number(yPos) : 20;
+    if (opts && typeof opts === 'object') {
+      pdf.text(clean, sx, sy, opts);
+    } else {
+      pdf.text(clean, sx, sy);
+    }
+  };
 
-  y += 14;
-  pdf.line(14, y, 196, y);
-  y += 8;
-  pdf.text(`Taxable Value: Rs. ${gst.taxableAmount.toFixed(2)}`, 130, y);
-  y += 6;
-  pdf.text(`CGST (9%): Rs. ${gst.cgstAmount.toFixed(2)}`, 130, y);
-  y += 6;
-  pdf.text(`SGST (9%): Rs. ${gst.sgstAmount.toFixed(2)}`, 130, y);
-  y += 8;
-  pdf.setFont('helvetica', 'bold');
-  pdf.setFontSize(12);
-  pdf.text(`TOTAL PAID: Rs. ${gst.grossTotal.toFixed(2)}`, 130, y);
-  y += 16;
-  pdf.setFontSize(9);
-  pdf.setFont('helvetica', 'normal');
-  pdf.setTextColor(100, 116, 139);
-  pdf.text(`Valid Until: ${rec.ValidityUntil || rec.ValidUntil || '-'} | Computer-generated official fee tax invoice.`, 14, y);
-  pdf.save(`RP_Fee_GST_Invoice_${rid.replace(/[^a-zA-Z0-9_-]/g, '_')}.pdf`);
-  showToast('📄 Official Fee GST Tax Invoice PDF downloaded!', 'success');
+  try {
+    const { jsPDF } = await import('jspdf');
+    const pdf = new jsPDF({ unit: 'mm', format: 'a4' });
+    pdf.setFillColor(15, 23, 42);
+    pdf.rect(0, 0, 210, 34, 'F');
+    pdf.setTextColor(255, 255, 255);
+    pdf.setFont('helvetica', 'bold');
+    pdf.setFontSize(16);
+    safePdfText(pdf, 'RP SKILL | RANJAN PATHSHALA', 14, 14);
+    pdf.setFontSize(10);
+    pdf.setFont('helvetica', 'normal');
+    safePdfText(pdf, 'OFFICIAL FEE RECEIPT & TAX INVOICE (SAC 999293)', 14, 22);
+    safePdfText(pdf, `Receipt No: ${rid}`, 136, 14);
+    safePdfText(pdf, `Date: ${receiptDateStr}`, 136, 22);
+
+    pdf.setTextColor(15, 23, 42);
+    pdf.setFont('helvetica', 'bold');
+    pdf.setFontSize(11);
+    safePdfText(pdf, 'Student & Enrollment Details:', 14, 46);
+    pdf.setFont('helvetica', 'normal');
+    pdf.setFontSize(10);
+    safePdfText(pdf, `Student Name: ${studentName}`, 14, 53);
+    safePdfText(pdf, `Student ID: ${studentId}`, 14, 59);
+    safePdfText(pdf, `Plan / Course: ${planDesc}`, 14, 65);
+    safePdfText(pdf, `Batch / Scope: ${batchLine}`, 14, 71);
+    safePdfText(pdf, `UTR / Ref: ${utrRef} (${payMode})`, 122, 53);
+    safePdfText(pdf, `Valid Until: ${validUntil}`, 122, 59);
+    safePdfText(pdf, `Status: ${statusStr}`, 122, 65);
+
+    let y = 84;
+    pdf.setFillColor(241, 245, 249);
+    pdf.rect(14, y, 182, 9, 'F');
+    pdf.setFont('helvetica', 'bold');
+    pdf.setFontSize(9.5);
+    safePdfText(pdf, 'Course / Fee Description', 17, y + 6);
+    safePdfText(pdf, 'SAC', 112, y + 6);
+    safePdfText(pdf, 'GST (18%)', 136, y + 6);
+    safePdfText(pdf, 'Taxable (INR)', 166, y + 6);
+    y += 14;
+    pdf.setFont('helvetica', 'normal');
+    pdf.setFontSize(10);
+    safePdfText(pdf, planDesc.slice(0, 48), 17, y);
+    safePdfText(pdf, sanitizePdfText(gst?.hsnSac || '999293', '999293'), 112, y);
+    safePdfText(pdf, `Rs. ${totalTaxVal.toFixed(2)}`, 136, y);
+    safePdfText(pdf, `Rs. ${taxableVal.toFixed(2)}`, 166, y);
+
+    if (discAmt > 0) {
+      y += 8;
+      pdf.setTextColor(4, 120, 87);
+      safePdfText(pdf, `Coupon Applied${couponCode && couponCode !== '-' ? ` (${couponCode})` : ''}: - Rs. ${discAmt.toFixed(2)}`, 17, y);
+      pdf.setTextColor(15, 23, 42);
+    }
+
+    y += 12;
+    pdf.setDrawColor(203, 213, 225);
+    pdf.line(14, y, 196, y);
+    y += 9;
+    safePdfText(pdf, `Taxable Value: Rs. ${taxableVal.toFixed(2)}`, 128, y);
+    y += 6;
+    safePdfText(pdf, `CGST (9%): Rs. ${cgstVal.toFixed(2)}`, 128, y);
+    y += 6;
+    safePdfText(pdf, `SGST (9%): Rs. ${sgstVal.toFixed(2)}`, 128, y);
+    y += 8;
+    pdf.setFont('helvetica', 'bold');
+    pdf.setFontSize(12);
+    safePdfText(pdf, `TOTAL PAID: Rs. ${grandTotalVal.toFixed(2)}`, 128, y);
+    y += 16;
+    pdf.setFontSize(9);
+    pdf.setFont('helvetica', 'normal');
+    pdf.setTextColor(100, 116, 139);
+    safePdfText(pdf, 'Educational Training Services (SAC 999293). Computer-generated official fee GST invoice.', 14, y);
+    pdf.save(`RP_Fee_GST_Invoice_${rid.replace(/[^a-zA-Z0-9_-]/g, '_')}.pdf`);
+    showToast('Official Fee GST Tax Invoice PDF downloaded!', 'success');
+  } catch (err) {
+    console.error('Fee Receipt GST Invoice PDF error:', err);
+    showToast('Could not generate Fee GST Invoice PDF.', 'error');
+  }
 }
 window.downloadFeeReceiptGstInvoicePdf = downloadFeeReceiptGstInvoicePdf;
 
@@ -2210,6 +2304,7 @@ window.renderFeePaymentHistorySubtab = async function (mountId = 'buy-plans-hist
 
     if (forceStream) {
       const streamedReceipts = [];
+      let confirmedTotal = null;
       await window.streamCollectionOneByOne({
         streamKey: 'student_fee_ledger_' + cu.userId,
         collection: 'fee_ledger',
@@ -2219,6 +2314,10 @@ window.renderFeePaymentHistorySubtab = async function (mountId = 'buy-plans-hist
         fallbackAction: 'getFeeLedger',
         fallbackParams: { userId: cu.userId },
         extractFallbackItems: (res) => (res && Array.isArray(res.ledger || res.rows)) ? (res.ledger || res.rows) : [],
+        onMeta: (res) => {
+          if (res && typeof res.total === 'number') confirmedTotal = res.total;
+          else if (res && typeof res.totalCount === 'number') confirmedTotal = res.totalCount;
+        },
         onBatch: (records) => {
           if (!Array.isArray(records) || records.length === 0) return;
           const ownedBatch = filterRecordsForCurrentUser(records, cu);
@@ -2231,7 +2330,10 @@ window.renderFeePaymentHistorySubtab = async function (mountId = 'buy-plans-hist
         },
         onDone: () => {
           portalState.globalData = portalState.globalData || {};
-          portalState.globalData.userFeeReceipts = mergeManualZeroInvoicesForUser(streamedReceipts, cu);
+          const existing = Array.isArray(portalState.globalData.userFeeReceipts) ? portalState.globalData.userFeeReceipts : [];
+          if (streamedReceipts.length > 0 || confirmedTotal === 0 || existing.length === 0) {
+            portalState.globalData.userFeeReceipts = mergeManualZeroInvoicesForUser(streamedReceipts, cu);
+          }
           renderStudentFeeHistoryRowsOnly();
         }
       });
@@ -2353,6 +2455,18 @@ export function buildPrintableFeeReceiptMarkup(rec) {
           <div><span style="color:#64748b;">Verified By:</span> <strong style="color:#0f172a;">${escapeHtml(reviewedBy)}</strong></div>
         </div>
 
+        ${(() => {
+          const gst = computeGstInvoiceBreakdown(amountPaid, 'fee_receipt');
+          return `
+            <div class="rp-receipt-gst-strip">
+              <div><span style="color:#475569;">SAC:</span> <strong class="mono-num">${escapeHtml(gst.hsnSac)}</strong> <span style="color:#64748b;">(${gst.gstRatePercent}% GST Incl.)</span></div>
+              <div><span style="color:#475569;">Taxable:</span> <strong class="mono-num">₹${formatInr(gst?.taxableValue, 2)}</strong></div>
+              <div><span style="color:#475569;">CGST (9%):</span> <strong class="mono-num">₹${formatInr(gst?.cgstAmount, 2)}</strong></div>
+              <div><span style="color:#475569;">SGST (9%):</span> <strong class="mono-num">₹${formatInr(gst?.sgstAmount, 2)}</strong></div>
+            </div>
+          `;
+        })()}
+
         <div class="rp-receipt-footer">
           <div>
             This is a computer-generated official fee receipt issued by <strong>RP Skill | Ranjan Pathshala</strong>. No physical signature is required.
@@ -2398,36 +2512,23 @@ window.printCurrentFeeReceiptPdf = function () {
   };
 
 window.downloadCurrentFeeReceiptHtml = function () {
-    if (!_activePrintableReceiptRecord) return;
+    if (typeof window.downloadCurrentFeeReceiptGstPdf === 'function') {
+      window.downloadCurrentFeeReceiptGstPdf();
+    }
+  };
+
+window.downloadCurrentFeeReceiptGstPdf = function () {
+    if (!_activePrintableReceiptRecord) {
+      safeNotify('Please open a receipt first to download the GST Invoice PDF.');
+      return;
+    }
     const rec = _activePrintableReceiptRecord;
-    const receiptNo = String(rec.ReceiptNo || rec.ReceiptID || 'Receipt').replace(/[^A-Za-z0-9_-]/g, '');
-    const innerHtml = buildPrintableFeeReceiptMarkup(rec);
-    const fullDoc = `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>Fee Receipt ${receiptNo} — RP Skill | Ranjan Pathshala</title><style>
-      body{font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;background:#f8fafc;margin:0;padding:28px;color:#0f172a;}
-      .rp-receipt-sheet{max-width:700px;margin:0 auto;background:#fff;border:1px solid #cbd5e1;border-radius:12px;padding:28px;box-shadow:0 8px 24px rgba(15,23,42,0.06);}
-      .rp-receipt-header{display:flex;justify-content:space-between;align-items:flex-start;gap:16px;padding-bottom:16px;border-bottom:2px solid #e2e8f0;margin-bottom:18px;}
-      .rp-receipt-meta-grid{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin-bottom:18px;}
-      .rp-receipt-meta-box{padding:12px 14px;border-radius:8px;background:#f8fafc;border:1px solid #e2e8f0;}
-      .rp-receipt-meta-label{font-size:10.5px;font-weight:800;text-transform:uppercase;letter-spacing:0.06em;color:#64748b;margin-bottom:4px;}
-      .rp-receipt-table{width:100%;border-collapse:collapse;margin-bottom:16px;}
-      .rp-receipt-table th{background:#f1f5f9;text-align:left;padding:10px 12px;font-size:11.5px;text-transform:uppercase;letter-spacing:0.04em;color:#475569;border-bottom:1px solid #cbd5e1;}
-      .rp-receipt-table td{padding:11px 12px;border-bottom:1px solid #e2e8f0;font-size:13px;}
-      .rp-receipt-total-row td{background:#f8fafc;border-top:2px solid #cbd5e1;border-bottom:2px solid #cbd5e1;}
-      .rp-receipt-tx-strip{display:flex;justify-content:space-between;flex-wrap:wrap;gap:10px;padding:11px 14px;border-radius:8px;background:#f8fafc;border:1px dashed #cbd5e1;font-size:12px;margin-bottom:16px;}
-      .rp-receipt-footer{display:flex;justify-content:space-between;align-items:center;gap:12px;font-size:11px;color:#64748b;padding-top:12px;border-top:1px solid #e2e8f0;}
-      .mono-num{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;}
-      @media print{body{background:#fff;padding:0;}.rp-receipt-sheet{border:none;box-shadow:none;}}
-    </style></head><body>${innerHtml}</body></html>`;
-    const blob = new Blob([fullDoc], { type: 'text/html;charset=utf-8' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `Fee-Receipt-${receiptNo}.html`;
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-    setTimeout(() => URL.revokeObjectURL(url), 1500);
-    safeNotify(`✅ Receipt ${receiptNo} downloaded!`);
+    const rid = String(rec.ReceiptNo || rec.ReceiptID || '').trim();
+    if (!rid) {
+      safeNotify('Receipt ID missing.');
+      return;
+    }
+    downloadFeeReceiptGstInvoicePdf(rid);
   };
 
 window.renderProfileFeesSection = async function (forceRefresh = false) {
@@ -2670,7 +2771,7 @@ export function buildCheckoutAvailableCouponsHtml(cfg, feeType, couponBaseAmt, t
                   <span class="mono-num" style="font-weight:800; color:#047857;">${escapeHtml(cp.code)}</span>
                   <span style="font-weight:800; color:var(--primary);">${escapeHtml(cp.benefitLabel)}</span>
                 </div>
-                <span style="font-size:10.5px; color:var(--text-muted);">${cp.eligibleNow ? `Save ₹${cp.estimatedDiscount.toLocaleString('en-IN')}` : `Min ₹${cp.minAmount.toLocaleString('en-IN')} required`}${batchHint}${remUsesHint}${cp.validUntil ? ` · Till ${escapeHtml(cp.validUntil)}` : ''}</span>
+                <span style="font-size:10.5px; color:var(--text-muted);">${cp.eligibleNow ? `Save ₹${formatInr(cp.estimatedDiscount)}` : `Min ₹${formatInr(cp.minAmount)} required`}${batchHint}${remUsesHint}${cp.validUntil ? ` · Till ${escapeHtml(cp.validUntil)}` : ''}</span>
               </button>
             `;
           }).join('')}
@@ -2939,10 +3040,13 @@ window.openStudentUpiFeeCheckout = function (feeType, batchName, amount, planLab
       </div>
     `;
     recomputeCheckoutPayableAndQr();
-    panel.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    panel.scrollIntoView({ behavior: 'smooth', block: 'start' });
   };
 
+let _submittingStudentFeeUtr = false;
+
 window.submitStudentFeeUtrPayment = async function () {
+    if (_submittingStudentFeeUtr) return;
     if (!_selectedStudentFeePlan || !portalState.currentUser) return;
     const errBox = document.getElementById('student-fee-checkout-error');
     const showCheckoutErr = (msg) => {
@@ -3012,6 +3116,7 @@ window.submitStudentFeeUtrPayment = async function () {
     }
 
     const btn = document.getElementById('student-fee-submit-btn');
+    _submittingStudentFeeUtr = true;
     if (btn) { btn.disabled = true; btn.innerHTML = '<span class="mini-spin"></span> Submitting...'; }
     try {
       const zeroFeeBaseRemarks = remarks
@@ -3109,7 +3214,10 @@ window.submitStudentFeeUtrPayment = async function () {
       } else {
         showCheckoutErr((res && res.message) || 'Could not submit fee request.');
       }
+    } catch (_feeErr) {
+      showCheckoutErr('Network error while submitting fee request. Please check your connection and try again.');
     } finally {
+      _submittingStudentFeeUtr = false;
       if (btn) {
         btn.disabled = false;
         btn.innerHTML = isZeroFeeRequest
@@ -4483,7 +4591,7 @@ window.renderAdminFeesManager = async function (forceFetch = false) {
     );
     if (needsAutoFetch && typeof apiCall === 'function') {
       if (!mount.innerHTML.trim()) {
-        mount.innerHTML = `<div class="card" style="padding: 20px; text-align: center; color: var(--text-muted); font-size: 13px; font-weight: 700;"><i class="fa-solid fa-spinner fa-spin" style="color: var(--primary); margin-right: 6px;"></i> Loading Batch &amp; Member Fee Settings &amp; Ledger...</div>`;
+        mount.innerHTML = `<div class="card" style="padding: 18px; display:flex; flex-direction:column; gap:10px;"><div class="rp-skel rp-skel-line is-title"></div><div class="rp-skel rp-skel-line"></div><div class="rp-skel rp-skel-box" style="height:84px;"></div></div>`;
       }
       try {
         const [cfgRes, ledRes, booksRes] = await Promise.all([

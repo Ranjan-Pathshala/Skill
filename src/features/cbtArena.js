@@ -41,28 +41,131 @@ export let cbtSectionTimersMap = {};
 
 export let activeCbtSectionName = '';
 
+let _cbtRulesFetchInFlight = null;
+let _cbtRulesLastFetchedAt = 0;
+
+function _hasAnyCbtRuleInState() {
+      const rules = portalState.allEvaluationRules || {};
+      return Object.keys(rules).some(k => {
+        const lk = String(k || '').toLowerCase();
+        const r = rules[k];
+        return lk === 'cbttest' || lk.startsWith('cbttest_') || String(r?.tabType || '').toLowerCase() === 'cbttest';
+      });
+}
+
+export async function ensureCbtEvaluationRulesLoaded(force = false) {
+      if (!portalState.allEvaluationRules || typeof portalState.allEvaluationRules !== 'object') {
+        portalState.allEvaluationRules = {};
+      }
+      if (!force && !_hasAnyCbtRuleInState()) {
+        try {
+          const cached = JSON.parse(localStorage.getItem('rp_eval_rules_cache_v1') || 'null');
+          if (cached && typeof cached === 'object' && Object.keys(cached).length > 0) {
+            portalState.allEvaluationRules = { ...cached, ...portalState.allEvaluationRules };
+            window.allEvaluationRules = portalState.allEvaluationRules;
+          }
+        } catch (_cacheErr) {}
+      }
+      const now = Date.now();
+      if (!force && _hasAnyCbtRuleInState()) {
+        return portalState.allEvaluationRules;
+      }
+      if (!force && _cbtRulesLastFetchedAt > 0 && (now - _cbtRulesLastFetchedAt) < 8000 && !_cbtRulesFetchInFlight) {
+        return portalState.allEvaluationRules;
+      }
+      if (_cbtRulesFetchInFlight) {
+        return _cbtRulesFetchInFlight;
+      }
+      _cbtRulesFetchInFlight = (async () => {
+        try {
+          const res = await apiCall('getEvaluationRules', {}, true);
+          const fetched = (res && res.success && res.rules && typeof res.rules === 'object')
+            ? res.rules
+            : ((res && res.data && typeof res.data === 'object' && !Array.isArray(res.data)) ? res.data : null);
+          if (fetched && Object.keys(fetched).length > 0) {
+            portalState.allEvaluationRules = { ...(portalState.allEvaluationRules || {}), ...fetched };
+            window.allEvaluationRules = portalState.allEvaluationRules;
+            try { localStorage.setItem('rp_eval_rules_cache_v1', JSON.stringify(portalState.allEvaluationRules)); } catch (_lsErr) {}
+          }
+        } catch (_err) {
+          // Non-fatal: caller will handle missing rule cleanly
+        } finally {
+          _cbtRulesLastFetchedAt = Date.now();
+          window._rpCbtRulesInitialFetchDone = true;
+          _cbtRulesFetchInFlight = null;
+        }
+        return portalState.allEvaluationRules;
+      })();
+      return _cbtRulesFetchInFlight;
+}
+
+export function getCbtOrderedSections(testObj) {
+      const qs = Array.isArray(testObj?.questions) ? testObj.questions : [];
+      const seen = new Set();
+      const out = [];
+      for (let i = 0; i < qs.length; i++) {
+        const s = String(qs[i]?.section || 'General').trim() || 'General';
+        const k = s.toLowerCase();
+        if (!seen.has(k)) {
+          seen.add(k);
+          out.push(s);
+        }
+      }
+      return out;
+}
+
+export function isCbtStrictSectionalLockActive(testObj, sectionsList = null) {
+      const secs = Array.isArray(sectionsList) ? sectionsList : getCbtOrderedSections(testObj);
+      if (secs.length <= 1) return false;
+      const lockModeRaw = String(testObj?.cbtSectionLockMode || '').toLowerCase().trim();
+      // If Admin explicitly set 'locked', ALWAYS block switching sections without submitting.
+      if (lockModeRaw === 'locked') return true;
+      // If Admin explicitly set 'free' (or legacy 'free_unlocked'), allow switching sections freely.
+      if (lockModeRaw === 'free' || lockModeRaw === 'free_unlocked') return false;
+      // Default when multi-section (including sectional timer): strict lock until section is submitted.
+      return true;
+}
+
 export function getCbtRuleConfigForCategory(examCategoryName, explicitEvalRuleKey = '') {
       const rawKey = String(explicitEvalRuleKey || '').trim();
       const rawCat = String(examCategoryName || '').trim();
       const cleanSub = rawCat.replace(/[^a-zA-Z0-9_]/g, '_');
       const lowerSub = cleanSub.toLowerCase();
+      const lowerCat = rawCat.toLowerCase();
+      const lowerKey = rawKey.toLowerCase();
+      const rulesMap = (portalState.allEvaluationRules && typeof portalState.allEvaluationRules === 'object')
+        ? portalState.allEvaluationRules
+        : {};
       let ruleObj = null;
 
-      if (rawKey && portalState.allEvaluationRules[rawKey]) {
-        ruleObj = portalState.allEvaluationRules[rawKey];
-      } else if (rawCat && portalState.allEvaluationRules[rawCat]) {
-        ruleObj = portalState.allEvaluationRules[rawCat];
-      } else if (cleanSub && portalState.allEvaluationRules[`cbttest_${cleanSub}`]) {
-        ruleObj = portalState.allEvaluationRules[`cbttest_${cleanSub}`];
+      if (rawKey && rulesMap[rawKey]) {
+        ruleObj = rulesMap[rawKey];
+      } else if (rawCat && rulesMap[rawCat]) {
+        ruleObj = rulesMap[rawCat];
+      } else if (cleanSub && rulesMap[`cbttest_${cleanSub}`]) {
+        ruleObj = rulesMap[`cbttest_${cleanSub}`];
+      } else if (rawCat && rulesMap[`cbttest::${rawCat}`]) {
+        ruleObj = rulesMap[`cbttest::${rawCat}`];
+      } else if (cleanSub && rulesMap[`cbttest::${cleanSub}`]) {
+        ruleObj = rulesMap[`cbttest::${cleanSub}`];
       } else {
-        const foundKey = Object.keys(portalState.allEvaluationRules || {}).find(k =>
-          k.toLowerCase() === rawKey.toLowerCase() ||
-          k.toLowerCase() === `cbttest_${lowerSub}`
-        );
-        if (foundKey) ruleObj = portalState.allEvaluationRules[foundKey];
+        const allKeys = Object.keys(rulesMap);
+        const foundKey = allKeys.find(k => {
+          const kl = k.toLowerCase();
+          if (lowerKey && kl === lowerKey) return true;
+          if (lowerSub && (kl === `cbttest_${lowerSub}` || kl === `cbttest::${lowerSub}`)) return true;
+          if (lowerCat && (kl === lowerCat || kl === `cbttest::${lowerCat}` || kl === `cbttest_${lowerCat}`)) return true;
+          const r = rulesMap[k];
+          if (r && (r.tabType === 'cbttest' || kl.startsWith('cbttest'))) {
+            const disp = String(r.examDisplayName || r.examTitle || '').trim().toLowerCase();
+            if (lowerCat && disp && disp === lowerCat) return true;
+          }
+          return false;
+        });
+        if (foundKey) ruleObj = rulesMap[foundKey];
       }
       if (!ruleObj) {
-        ruleObj = portalState.allEvaluationRules['cbttest'] || getEvaluationRulesForTab('cbttest') || null;
+        ruleObj = rulesMap['cbttest'] || getEvaluationRulesForTab('cbttest') || null;
       }
       const secTimingOpt = ruleObj?.cbtSectionTimingOption || ((parseInt(ruleObj?.cbtPerSectionTiming) === 0 || ruleObj?.cbtTimerMode === 'full') ? 'no_section_timing' : 'with_section_timing');
       const effectiveTimerMode = secTimingOpt === 'no_section_timing' ? 'full' : (ruleObj?.cbtTimerMode || 'full');
@@ -80,7 +183,7 @@ export function getCbtRuleConfigForCategory(examCategoryName, explicitEvalRuleKe
           cbtSectionTimingOption: 'no_section_timing',
           cbtTimerMode: 'full',
           cbtDefaultSectionTime: 0,
-          cbtSectionLockMode: 'free',
+          cbtSectionLockMode: 'locked',
           cbtNumSections: 0,
           cbtQuestionsPerSection: 0,
           cbtPerSectionTiming: 0,
@@ -88,6 +191,14 @@ export function getCbtRuleConfigForCategory(examCategoryName, explicitEvalRuleKe
           cbtSectionGroups: []
         };
       }
+      const parsedNumSecs = parseInt(ruleObj.cbtNumSections) || 0;
+      const parsedQPerSec = parseInt(ruleObj.cbtQuestionsPerSection) || 0;
+      const parsedGroups = Array.isArray(ruleObj.cbtSectionGroups) ? ruleObj.cbtSectionGroups : [];
+      const hasExplicitSectionSplit = parsedNumSecs > 1 || parsedQPerSec > 0 || parsedGroups.length > 1;
+      const rawLockMode = String(ruleObj.cbtSectionLockMode || '').toLowerCase().trim();
+      const resolvedLockMode = rawLockMode
+        ? rawLockMode
+        : (hasExplicitSectionSplit || secTimingOpt !== 'no_section_timing' ? 'locked' : 'free');
       return {
         hasValidRule: true,
         ruleDisplayName: ruleObj.examDisplayName || ruleObj.examTitle || rawCat,
@@ -103,12 +214,12 @@ export function getCbtRuleConfigForCategory(examCategoryName, explicitEvalRuleKe
         cbtSectionTimingOption: secTimingOpt,
         cbtTimerMode: effectiveTimerMode,
         cbtDefaultSectionTime: secTimingOpt === 'no_section_timing' ? 0 : (parseInt(ruleObj.cbtDefaultSectionTime) || 0),
-        cbtSectionLockMode: secTimingOpt === 'no_section_timing' ? 'free' : (ruleObj.cbtSectionLockMode || 'locked'),
-        cbtNumSections: parseInt(ruleObj.cbtNumSections) || 0,
-        cbtQuestionsPerSection: parseInt(ruleObj.cbtQuestionsPerSection) || 0,
+        cbtSectionLockMode: resolvedLockMode,
+        cbtNumSections: parsedNumSecs,
+        cbtQuestionsPerSection: parsedQPerSec,
         cbtPerSectionTiming: secTimingOpt === 'no_section_timing' ? 0 : (parseInt(ruleObj.cbtPerSectionTiming) || parseInt(ruleObj.cbtDefaultSectionTime) || 0),
         cbtInterfaceMode: String(ruleObj.cbtInterfaceMode || 'ssc').toLowerCase().trim() === 'tcs' ? 'tcs' : 'ssc',
-        cbtSectionGroups: Array.isArray(ruleObj.cbtSectionGroups) ? ruleObj.cbtSectionGroups : []
+        cbtSectionGroups: parsedGroups
       };
     }
 
@@ -117,25 +228,35 @@ export function getCbtDurationFromEvaluationRules(examCategoryName, explicitEval
     }
 
 export function applyCbtSectionArrangementToQuestions(rawQuestions, ruleCfg) {
+      const list = Array.isArray(rawQuestions) ? rawQuestions : [];
+      const totalQs = Math.max(1, list.length || 1);
       const groups = Array.isArray(ruleCfg?.cbtSectionGroups) ? ruleCfg.cbtSectionGroups : [];
       const configuredQPerSec = parseInt(ruleCfg?.cbtQuestionsPerSection) || 0;
       const configuredMaxSecs = parseInt(ruleCfg?.cbtNumSections) || 0;
-      const qPerSec = configuredQPerSec > 0 ? configuredQPerSec : Math.max(1, (rawQuestions || []).length || 1);
-      const maxSecs = configuredMaxSecs > 0 ? configuredMaxSecs : Math.max(1, groups.length || 1);
+      const inferredSecsFromQ = configuredQPerSec > 0 ? Math.max(1, Math.ceil(totalQs / configuredQPerSec)) : 0;
+      const maxSecs = configuredMaxSecs > 0
+        ? configuredMaxSecs
+        : (inferredSecsFromQ > 0 ? inferredSecsFromQ : Math.max(1, groups.length || 1));
+      const qPerSec = configuredQPerSec > 0
+        ? configuredQPerSec
+        : (configuredMaxSecs > 1 ? Math.max(1, Math.ceil(totalQs / configuredMaxSecs)) : totalQs);
+      const enforceRuleBuckets = (configuredQPerSec > 0 && totalQs > configuredQPerSec) || (configuredMaxSecs > 1 && totalQs > 1);
       const isNoSecTiming = ruleCfg?.cbtSectionTimingOption === 'no_section_timing' || ruleCfg?.cbtTimerMode === 'full';
       const defaultSecTime = isNoSecTiming ? 0 : (parseInt(ruleCfg?.cbtPerSectionTiming) || parseInt(ruleCfg?.cbtDefaultSectionTime) || 0);
 
-      const totalQs = Math.max(1, (rawQuestions || []).length || 1);
-      const cloned = (rawQuestions || []).map((q, idx) => {
+      const cloned = list.map((q, idx) => {
         const autoSecIdx = Math.min(maxSecs - 1, Math.floor(idx / qPerSec));
         const grpCfg = groups[autoSecIdx] || null;
         const rawSec = String(q.section || '').trim();
         const isGenericSec = !rawSec || rawSec.toLowerCase() === 'general' || /^section\s*\d+(?:\s*\([^)]*\))?$/i.test(rawSec);
         const secStartNum = autoSecIdx * qPerSec + 1;
-        const secEndNum = Math.min(totalQs, (autoSecIdx + 1) * qPerSec);
-        const computedSecName = (isGenericSec && (configuredQPerSec > 0 || groups.length > 0))
-          ? (grpCfg?.displayName || grpCfg?.sec1 || `Section ${autoSecIdx + 1} (Q${secStartNum}–Q${secEndNum})`)
-          : (rawSec || `Section ${autoSecIdx + 1}`);
+        const secEndNum = (autoSecIdx === maxSecs - 1) ? totalQs : Math.min(totalQs, (autoSecIdx + 1) * qPerSec);
+        const bucketLabel = grpCfg?.displayName || grpCfg?.sec1 || `Section ${autoSecIdx + 1} (Q${secStartNum}–Q${secEndNum})`;
+        const computedSecName = enforceRuleBuckets
+          ? bucketLabel
+          : ((isGenericSec && (configuredQPerSec > 0 || groups.length > 0))
+              ? bucketLabel
+              : (rawSec || `Section ${autoSecIdx + 1}`));
         const computedSecTime = isNoSecTiming ? 0 : ((grpCfg && parseInt(grpCfg.timeMinutes)) ? parseInt(grpCfg.timeMinutes) : defaultSecTime);
         const normQEn = q.qEn || q.question || `Question ${idx + 1}`;
         const normQHi = q.qHi || q.questionHi || normQEn;
@@ -308,6 +429,13 @@ export function renderCbtTestCatalog() {
       if (!container) return;
       if (container.style.display === 'none') container.style.display = 'grid';
 
+      // Proactively hydrate CBT evaluation rules immediately so catalog never falsely displays "No CBT Evaluation Rule"
+      if (!_hasAnyCbtRuleInState() && !window._rpCbtRulesInitialFetchDone) {
+        ensureCbtEvaluationRulesLoaded(false).then(() => {
+          if (!window.isCbtExamActive) renderCbtTestCatalog();
+        });
+      }
+
       const allTests = getAllAvailableCbtTests();
       const subtabBar = document.getElementById('cbttest-subtabs');
 
@@ -376,11 +504,14 @@ export function renderCbtTestCatalog() {
       streamRenderCardsToContainer(container, tests, (t) => {
         const evalDuration = t.durationMinutes || getCbtDurationFromEvaluationRules(t.examCategory);
         const hasRule = Boolean(t.hasValidRule);
-        const timerBadge = !hasRule
-          ? '⏱️ Rule Not Configured'
-          : (t.cbtTimerMode === 'sectional'
-            ? `⏱️ Sectional Timer (${t.cbtDefaultSectionTime}m/Sec)`
-            : `⏱️ Full Timer (${evalDuration} Mins)`);
+        const isSyncingRules = !hasRule && Boolean(_cbtRulesFetchInFlight || !window._rpCbtRulesInitialFetchDone);
+        const timerBadge = isSyncingRules
+          ? '⏳ Syncing CBT Rule…'
+          : (!hasRule
+            ? '⏱️ Rule Not Configured'
+            : (t.cbtTimerMode === 'sectional'
+              ? `⏱️ Sectional Timer (${t.cbtDefaultSectionTime}m/Sec)`
+              : `⏱️ Full Timer (${evalDuration} Mins)`));
         const uniqueSections = [...new Set((t.questions || []).map(q => q.section))];
         const nowMs = Date.now();
         const startMs = t.scheduledStartTime ? new Date(t.scheduledStartTime).getTime() : 0;
@@ -419,8 +550,8 @@ export function renderCbtTestCatalog() {
             </div>
             <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 4px; flex-wrap: wrap; gap: 3px;">
               ${cbtPerms.targetBatch ? `<span style="background: rgba(2,132,199,0.12); color: #0284c7; padding: 2px 7px; border-radius: 10px; font-size: 10px; font-weight: 800;">${safeCbtBatchHtml}</span>` : '<span></span>'}
-              <span style="font-size: 10px; color: ${hasRule ? '#16a34a' : '#dc2626'}; font-weight: 800;">
-                ${hasRule ? `+${escapeHtml(t.positiveMarks)} / -${escapeHtml(t.negativeMarks)} • Pass: ${escapeHtml(t.passingMarks)}` : '⚠️ No CBT Evaluation Rule'}
+              <span style="font-size: 10px; color: ${hasRule ? '#16a34a' : (isSyncingRules ? '#0284c7' : '#dc2626')}; font-weight: 800;">
+                ${hasRule ? `+${escapeHtml(t.positiveMarks)} / -${escapeHtml(t.negativeMarks)} • Pass: ${escapeHtml(t.passingMarks)}` : (isSyncingRules ? '⏳ Fetching CBT Rule…' : '⚠️ No CBT Evaluation Rule')}
               </span>
             </div>
             <h4 style="margin: 0 0 4px 0; font-size: 13px; line-height: 1.32; font-weight: 800; color: var(--secondary); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;">${safeCbtTitleHtml}</h4>
@@ -493,7 +624,21 @@ window.applyCbtCrashRecoveryDraft = function(savedResponses, savedIdx, savedTime
         });
       }
       if (typeof savedIdx === 'number' && Number.isFinite(savedIdx) && savedIdx >= 0 && savedIdx < totalQ) {
-        activeCbtQIndex = Math.floor(savedIdx);
+        const candidateIdx = Math.floor(savedIdx);
+        const sections = getCbtOrderedSections(portalState.activeCbtTest);
+        const strictLock = isCbtStrictSectionalLockActive(portalState.activeCbtTest, sections);
+        if (strictLock && sections.length > 1) {
+          const activeSec = String(activeCbtSectionName || sections[0] || 'General').trim().toLowerCase();
+          const candSec = String(portalState.activeCbtTest.questions[candidateIdx]?.section || 'General').trim().toLowerCase();
+          if (candSec === activeSec) {
+            activeCbtQIndex = candidateIdx;
+          } else {
+            const firstActiveIdx = portalState.activeCbtTest.questions.findIndex(q => (String(q?.section || 'General').trim() || 'General').toLowerCase() === activeSec);
+            activeCbtQIndex = firstActiveIdx >= 0 ? firstActiveIdx : 0;
+          }
+        } else {
+          activeCbtQIndex = candidateIdx;
+        }
       }
       if (typeof savedTimeSec === 'number' && Number.isFinite(savedTimeSec) && savedTimeSec > 10 && typeof cbtSecondsLeft === 'number') {
         cbtSecondsLeft = Math.min(cbtSecondsLeft, Math.floor(savedTimeSec));
@@ -516,38 +661,16 @@ export function toggleSingleCbtQuestionLanguage() {
 
 export function toggleCbtStrictSectionalLockSimulation() {
       if (!portalState.activeCbtTest) return;
-      const isCurrentlyLocked = portalState.activeCbtTest.cbtTimerMode === 'sectional' && portalState.activeCbtTest.cbtSectionLockMode === 'locked';
-      const sections = [...new Set(portalState.activeCbtTest.questions.map(q => q.section))];
-      if (!isCurrentlyLocked) {
-        const configuredSecTime = Number(portalState.activeCbtTest.cbtPerSectionTiming || portalState.activeCbtTest.cbtDefaultSectionTime || 0);
-        if (configuredSecTime <= 0) {
-          showToast('No per-section timer is configured in this CBT Evaluation Rule. Configure sectional timing under Admin -> Evaluation Rules first.');
-          return;
-        }
-        portalState.activeCbtTest.cbtTimerMode = 'sectional';
-        portalState.activeCbtTest.cbtSectionLockMode = 'locked';
-        portalState.activeCbtTest.cbtDefaultSectionTime = configuredSecTime;
-        const sections = [...new Set(portalState.activeCbtTest.questions.map(q => q.section || 'General'))];
-        sections.forEach(sec => {
-          if (!cbtSectionTimersMap[sec] || cbtSectionTimersMap[sec] <= 0) {
-            cbtSectionTimersMap[sec] = configuredSecTime * 60;
-          }
-        });
-        const curSec = portalState.activeCbtTest.questions[activeCbtQIndex]?.section || sections[0] || 'General';
-        activeCbtSectionName = curSec;
-        cbtSecondsLeft = cbtSectionTimersMap[curSec] || (configuredSecTime * 60);
-        showToast(`Strict Sectional Time-Lock ENABLED (${configuredSecTime}m/Section • Auto-advances on expiry)`);
-      } else {
-        portalState.activeCbtTest.cbtSectionLockMode = 'free';
-        showToast('🔓 Sectional Lock set to Free Navigation (You can switch sections freely)');
-      }
+      const strictLocked = isCbtStrictSectionalLockActive(portalState.activeCbtTest);
       const lbl = document.getElementById('cbt-sectional-lock-sim-label');
       if (lbl) {
-        lbl.innerText = (portalState.activeCbtTest.cbtTimerMode === 'sectional' && portalState.activeCbtTest.cbtSectionLockMode === 'locked')
-          ? 'Sectional Lock: STRICT ON'
-          : 'Sectional Lock: FREE';
+        lbl.innerText = strictLocked ? 'Admin Rule: Section Locked' : 'Admin Rule: Free Switch';
       }
-      renderCbtQuestion();
+      showToast(
+        strictLocked
+          ? '🔒 Section Navigation is LOCKED by Admin Rule. Submit the active section to move to the next section.'
+          : '🔓 Section Navigation is set to FREE by Admin Rule. You may switch sections freely.'
+      );
     }
 
 export function recordCurrentCbtQuestionTimeElapsed() {
@@ -616,7 +739,7 @@ function _openCbtSscInstructionsModal(found, testId, overrideLiveMinutes) {
       const marksLabel = (posMarks !== null && negMarks !== null) ? `+${posMarks}/-${negMarks}` : 'Rule Not Set';
       const durationLabel = mins > 0 ? `${mins}m` : 'Not Set';
       const sections = [...new Set((found.questions || []).map(q => q.section || 'General'))];
-      const isSectionalLock = found.cbtTimerMode === 'sectional' && found.cbtSectionLockMode === 'locked';
+      const isSectionalLock = isCbtStrictSectionalLockActive(found, sections);
       const isLiveCbtDirect = Boolean(window.activeScheduledLiveTestObj);
 
       overlay = document.createElement('div');
@@ -844,25 +967,47 @@ export async function startCbtMockTest(testId, overrideLiveMinutes = null, _skip
         if (activeLiveObj.title) found.title = activeLiveObj.title;
       }
       const liveRuleKey = activeLiveObj ? String(activeLiveObj._resolvedEvalRuleKey || activeLiveObj.evalRuleKey || '').trim() : '';
-      if (liveRuleKey && typeof getCbtRuleConfigForCategory === 'function') {
-        const liveRuleCfg = getCbtRuleConfigForCategory(found.examCategory || '', liveRuleKey);
-        if (liveRuleCfg && liveRuleCfg.hasValidRule !== false) {
-          found.cbtEvalRuleKey = liveRuleKey;
+
+      // ALWAYS ensure evaluation rules are fetched from backend before allowing any non-practice CBT exam to start
+      const isPracticeSession = Boolean(found.isPracticeSession);
+      if (!isPracticeSession && (!found.hasValidRule || !_hasAnyCbtRuleInState())) {
+        if (typeof window.showInstantPortalActionLoader === 'function') {
+          window.showInstantPortalActionLoader('Fetching CBT Evaluation Rules…', found.title || 'Verifying Exam Configuration', 6000);
+        }
+        await ensureCbtEvaluationRulesLoaded(!_hasAnyCbtRuleInState());
+        if (typeof window.hideInstantPortalActionLoader === 'function') {
+          window.hideInstantPortalActionLoader();
+        }
+      }
+
+      const resolvedRuleKey = liveRuleKey || found.cbtEvalRuleKey || found.CbtEvalRule || found.cbtEvalRule || '';
+      const resolvedExamCategory = found.examCategory || found.Subtab || found.subtab || found.Category || found.category || '';
+      if (!isPracticeSession && typeof getCbtRuleConfigForCategory === 'function') {
+        const freshRuleCfg = getCbtRuleConfigForCategory(resolvedExamCategory, resolvedRuleKey);
+        if (freshRuleCfg && freshRuleCfg.hasValidRule === true) {
+          found.cbtEvalRuleKey = resolvedRuleKey || found.cbtEvalRuleKey;
           found.hasValidRule = true;
-          if (liveRuleCfg.durationMinutes > 0) found.durationMinutes = liveRuleCfg.durationMinutes;
-          if (liveRuleCfg.cbtSectionTimingOption) found.cbtSectionTimingOption = liveRuleCfg.cbtSectionTimingOption;
-          if (liveRuleCfg.cbtTimerMode) found.cbtTimerMode = liveRuleCfg.cbtTimerMode;
-          if (liveRuleCfg.cbtSectionLockMode) found.cbtSectionLockMode = liveRuleCfg.cbtSectionLockMode;
-          if (liveRuleCfg.cbtPerSectionTiming !== undefined) found.cbtPerSectionTiming = liveRuleCfg.cbtPerSectionTiming;
-          if (liveRuleCfg.cbtDefaultSectionTime !== undefined) found.cbtDefaultSectionTime = liveRuleCfg.cbtDefaultSectionTime;
-          if (liveRuleCfg.positiveMarks !== undefined) found.positiveMarks = liveRuleCfg.positiveMarks;
-          if (liveRuleCfg.negativeMarks !== undefined) found.negativeMarks = liveRuleCfg.negativeMarks;
-          if (liveRuleCfg.passingMarks !== undefined) found.passingMarks = liveRuleCfg.passingMarks;
-          if (liveRuleCfg.totalMarks !== undefined) found.totalMarks = liveRuleCfg.totalMarks;
-          if (liveRuleCfg.cbtInterfaceMode) found.cbtInterfaceMode = liveRuleCfg.cbtInterfaceMode;
+          found.ruleDisplayName = freshRuleCfg.ruleDisplayName || found.ruleDisplayName;
+          if (freshRuleCfg.timeLimit > 0) found.durationMinutes = freshRuleCfg.timeLimit;
+          if (freshRuleCfg.cbtSectionTimingOption) found.cbtSectionTimingOption = freshRuleCfg.cbtSectionTimingOption;
+          if (freshRuleCfg.cbtTimerMode) found.cbtTimerMode = freshRuleCfg.cbtTimerMode;
+          if (freshRuleCfg.cbtSectionLockMode) found.cbtSectionLockMode = freshRuleCfg.cbtSectionLockMode;
+          if (freshRuleCfg.cbtPerSectionTiming !== undefined) found.cbtPerSectionTiming = freshRuleCfg.cbtPerSectionTiming;
+          if (freshRuleCfg.cbtDefaultSectionTime !== undefined) found.cbtDefaultSectionTime = freshRuleCfg.cbtDefaultSectionTime;
+          if (freshRuleCfg.cbtNumSections !== undefined) found.cbtNumSections = freshRuleCfg.cbtNumSections;
+          if (freshRuleCfg.cbtQuestionsPerSection !== undefined) found.cbtQuestionsPerSection = freshRuleCfg.cbtQuestionsPerSection;
+          if (Array.isArray(freshRuleCfg.cbtSectionGroups)) found.cbtSectionGroups = freshRuleCfg.cbtSectionGroups;
+          if (freshRuleCfg.positiveMarks !== undefined && freshRuleCfg.positiveMarks !== null) found.positiveMarks = freshRuleCfg.positiveMarks;
+          if (freshRuleCfg.negativeMarks !== undefined && freshRuleCfg.negativeMarks !== null) found.negativeMarks = freshRuleCfg.negativeMarks;
+          if (freshRuleCfg.unattemptedMarks !== undefined && freshRuleCfg.unattemptedMarks !== null) found.unattemptedMarks = freshRuleCfg.unattemptedMarks;
+          if (freshRuleCfg.passingMarks !== undefined && freshRuleCfg.passingMarks !== null) found.passingMarks = freshRuleCfg.passingMarks;
+          if (freshRuleCfg.totalMarks !== undefined && freshRuleCfg.totalMarks !== null) found.totalMarks = freshRuleCfg.totalMarks;
+          if (freshRuleCfg.cbtInterfaceMode) found.cbtInterfaceMode = freshRuleCfg.cbtInterfaceMode;
           if (Array.isArray(found.questions) && found.questions.length > 0 && typeof applyCbtSectionArrangementToQuestions === 'function') {
-            found.questions = applyCbtSectionArrangementToQuestions(found.questions, liveRuleCfg);
+            found.questions = applyCbtSectionArrangementToQuestions(found.questions, freshRuleCfg);
           }
+        } else {
+          found.hasValidRule = false;
         }
       }
       const cbtStartPerms = checkMaterialAccessPermissions(found.AccessLevel || found.accessLevel || 'public', found);
@@ -875,8 +1020,8 @@ export async function startCbtMockTest(testId, overrideLiveMinutes = null, _skip
           return;
         }
       }
-      if (found.hasValidRule === false) {
-        showToast('⚠️ No evaluation rule is there! Admin must configure a CBT Evaluation Rule for this category before starting the exam.');
+      if (!isPracticeSession && found.hasValidRule !== true) {
+        showToast('⚠️ No CBT evaluation rule is configured for this exam category! Admin must save a CBT Evaluation Rule before this exam can start.');
         return;
       }
 
@@ -937,6 +1082,7 @@ export async function startCbtMockTest(testId, overrideLiveMinutes = null, _skip
           const remoteParsed = parseCbtQuestionsPayload(remoteText);
           if (remoteParsed.questions.length > 0) {
             const rCfg = getCbtRuleConfigForCategory(found.examCategory, found.cbtEvalRuleKey);
+            if (rCfg && rCfg.cbtSectionLockMode) found.cbtSectionLockMode = rCfg.cbtSectionLockMode;
             found.questions = applyCbtSectionArrangementToQuestions(remoteParsed.questions, rCfg);
           }
         } catch (err) {
@@ -1123,6 +1269,7 @@ export async function startCbtMockTest(testId, overrideLiveMinutes = null, _skip
           pauseOv.setAttribute('aria-hidden', pausedNow ? 'false' : 'true');
         }
         if (pauseBtn) {
+          pauseBtn.classList.toggle('is-paused-state', pausedNow);
           const icon = pauseBtn.querySelector('i');
           if (icon) icon.className = pausedNow ? 'fa-solid fa-play' : 'fa-solid fa-pause';
         }
@@ -1134,6 +1281,11 @@ export async function startCbtMockTest(testId, overrideLiveMinutes = null, _skip
         }
       };
       syncCbtPauseUi(false);
+      const simLbl = document.getElementById('cbt-sectional-lock-sim-label');
+      if (simLbl && portalState.activeCbtTest) {
+        const strictLockedNow = isCbtStrictSectionalLockActive(portalState.activeCbtTest);
+        simLbl.innerText = strictLockedNow ? 'Admin Rule: Section Locked' : 'Admin Rule: Free Switch';
+      }
       window.toggleCbtExamPause = function(forceState) {
         if (!window.isCbtExamActive || !portalState.activeCbtTest) return;
         const nextPaused = typeof forceState === 'boolean' ? forceState : !window.isCbtExamPaused;
@@ -1297,7 +1449,7 @@ export async function startCbtMockTest(testId, overrideLiveMinutes = null, _skip
               clearInterval(portalState.cbtTimerInterval);
               portalState.cbtTimerInterval = null;
               showToast('⏰ Scheduled Live CBT Exam End Time Reached! Auto-submitting...');
-              submitCbtExam();
+              submitCbtExam(true);
             }
             return;
           }
@@ -1320,7 +1472,7 @@ export async function startCbtMockTest(testId, overrideLiveMinutes = null, _skip
             clearInterval(portalState.cbtTimerInterval);
             portalState.cbtTimerInterval = null;
             showToast('⏰ Scheduled Live CBT Exam End Time Reached! Auto-submitting...');
-            submitCbtExam();
+            submitCbtExam(true);
             return;
           }
 
@@ -1343,11 +1495,13 @@ export async function startCbtMockTest(testId, overrideLiveMinutes = null, _skip
             });
 
             if (cbtSecondsLeft <= 0) {
-              const allSecs = [...new Set(portalState.activeCbtTest.questions.map(q => q.section || 'General'))];
-              const nextSec = allSecs.find(sec => sec !== curSec && (cbtSectionTimersMap[sec] || 0) > 0);
+              if (!(window.cbtSubmittedSectionsSet instanceof Set)) window.cbtSubmittedSectionsSet = new Set();
+              window.cbtSubmittedSectionsSet.add(String(curSec || 'General').trim().toLowerCase());
+              const allSecs = getCbtOrderedSections(portalState.activeCbtTest);
+              const nextSec = allSecs.find(sec => !window.cbtSubmittedSectionsSet.has(sec.toLowerCase()) && (cbtSectionTimersMap[sec] || 0) > 0);
               if (nextSec) {
                 recordCurrentCbtQuestionTimeElapsed();
-                const nextIdx = portalState.activeCbtTest.questions.findIndex(q => (q.section || 'General') === nextSec);
+                const nextIdx = portalState.activeCbtTest.questions.findIndex(q => (String(q.section || 'General').trim() || 'General').toLowerCase() === nextSec.toLowerCase());
                 activeCbtSectionName = nextSec;
                 activeCbtQIndex = nextIdx >= 0 ? nextIdx : 0;
                 cbtSecondsLeft = cbtSectionTimersMap[nextSec] || 0;
@@ -1357,7 +1511,7 @@ export async function startCbtMockTest(testId, overrideLiveMinutes = null, _skip
               } else {
                 clearInterval(portalState.cbtTimerInterval);
                 portalState.cbtTimerInterval = null;
-                submitCbtExam();
+                submitCbtExam(true);
               }
             }
           } else {
@@ -1366,7 +1520,7 @@ export async function startCbtMockTest(testId, overrideLiveMinutes = null, _skip
             if (cbtSecondsLeft <= 0) {
               clearInterval(portalState.cbtTimerInterval);
               portalState.cbtTimerInterval = null;
-              submitCbtExam();
+              submitCbtExam(true);
             }
           }
         } catch (tickErr) {
@@ -1664,6 +1818,13 @@ export function initCbtQuestionSwipeAndScrollNavigation() {
     }
 
 export function selectCbtOption(optIdx) {
+      if (!portalState.activeCbtTest) return;
+      if (!(window.cbtSubmittedSectionsSet instanceof Set)) window.cbtSubmittedSectionsSet = new Set();
+      const curSec = String(portalState.activeCbtTest.questions[activeCbtQIndex]?.section || activeCbtSectionName || 'General').trim() || 'General';
+      if (window.cbtSubmittedSectionsSet.has(curSec.toLowerCase())) {
+        showToast('🔒 All sections are submitted! Click "Submit Test" to finish and view your scorecard.');
+        return;
+      }
       cbtUserResponses[activeCbtQIndex] = optIdx;
       if (!cbtQuestionConfidenceMap[activeCbtQIndex]) {
         cbtQuestionConfidenceMap[activeCbtQIndex] = 'sure';
@@ -1675,22 +1836,36 @@ export function selectCbtOption(optIdx) {
 export function cbtNavigatePrev() {
       if (!portalState.activeCbtTest) return;
       if (!(window.cbtSubmittedSectionsSet instanceof Set)) window.cbtSubmittedSectionsSet = new Set();
+      const sections = getCbtOrderedSections(portalState.activeCbtTest);
+      const strictLock = isCbtStrictSectionalLockActive(portalState.activeCbtTest, sections);
+      const curSec = String(portalState.activeCbtTest.questions[activeCbtQIndex]?.section || activeCbtSectionName || 'General').trim() || 'General';
       let prevIdx = activeCbtQIndex - 1;
       while (prevIdx >= 0) {
         const candidateSec = String(portalState.activeCbtTest.questions[prevIdx]?.section || 'General').trim() || 'General';
+        if (strictLock && candidateSec.toLowerCase() !== curSec.toLowerCase()) {
+          prevIdx = -1;
+          break;
+        }
         if (!window.cbtSubmittedSectionsSet.has(candidateSec.toLowerCase())) break;
         prevIdx--;
       }
       if (prevIdx >= 0) {
         jumpToCbtQuestion(prevIdx);
       } else {
-        showToast('ℹ️ No earlier unlocked question in this section.');
+        showToast('ℹ️ You are on the first question of this section.');
       }
 
   try { portalHooks.emit('afterCbtNavigatePrev'); } catch (_hk) {}
 }
 
 export function cbtClearResponse() {
+      if (!portalState.activeCbtTest) return;
+      if (!(window.cbtSubmittedSectionsSet instanceof Set)) window.cbtSubmittedSectionsSet = new Set();
+      const curSec = String(portalState.activeCbtTest.questions[activeCbtQIndex]?.section || activeCbtSectionName || 'General').trim() || 'General';
+      if (window.cbtSubmittedSectionsSet.has(curSec.toLowerCase())) {
+        showToast('🔒 This section is already submitted. Click "Submit Test" to finish.');
+        return;
+      }
       delete cbtUserResponses[activeCbtQIndex];
       delete cbtQuestionConfidenceMap[activeCbtQIndex];
       cbtQuestionStatus[activeCbtQIndex] = 'not_answered';
@@ -1698,8 +1873,21 @@ export function cbtClearResponse() {
       renderCbtQuestion();
     }
 
-export function submitCbtExam() {
+export function submitCbtExam(forceAutoSubmit = false) {
   if (window._rpCbtSubmitting) return;
+  if (!portalState.activeCbtTest) return;
+  if (!(window.cbtSubmittedSectionsSet instanceof Set)) window.cbtSubmittedSectionsSet = new Set();
+  const orderedSections = getCbtOrderedSections(portalState.activeCbtTest);
+  const strictSectionLock = isCbtStrictSectionalLockActive(portalState.activeCbtTest, orderedSections);
+  const isForce = forceAutoSubmit === true;
+  if (!isForce && strictSectionLock && orderedSections.length > 1) {
+    const submittedCount = orderedSections.filter(s => window.cbtSubmittedSectionsSet.has(s.toLowerCase())).length;
+    if (submittedCount < orderedSections.length) {
+      const rem = orderedSections.length - submittedCount;
+      showToast(`🔒 Submit Test is locked until all sections are submitted (${submittedCount}/${orderedSections.length} done, ${rem} remaining). Click "Submit Section" first.`);
+      return;
+    }
+  }
   window._rpCbtSubmitting = true;
   try {
   try { portalHooks.emit('beforeCbtSubmit', ...arguments); } catch (_hk) {}
@@ -3242,60 +3430,111 @@ window.launchCustomCbtMistakeMiniQuiz = function(limitCount, sourceType) {
         }
     };
 
+window.syncCbtSubmitButtonsState = function() {
+    if (!portalState.activeCbtTest) return;
+    if (!(window.cbtSubmittedSectionsSet instanceof Set)) window.cbtSubmittedSectionsSet = new Set();
+    const sections = getCbtOrderedSections(portalState.activeCbtTest);
+    const isMultiSection = sections.length > 1;
+    const strictLock = isCbtStrictSectionalLockActive(portalState.activeCbtTest, sections);
+    const submittedCount = sections.filter(s => window.cbtSubmittedSectionsSet.has(s.toLowerCase())).length;
+    const allSectionsDone = !isMultiSection || !strictLock || submittedCount >= sections.length;
+    const isTcsSecMode = window._rpActiveCbtInterfaceTheme === 'tcs';
+
+    const secSubmitBtn = document.getElementById('cbt-palette-submit-section-btn');
+    const secSubmitLbl = document.getElementById('cbt-palette-submit-section-label');
+    const bottomSecSubmitBtn = document.getElementById('cbt-bottom-submit-section-btn');
+    const mobSecSubmitBtn = document.getElementById('cbt-mobile-submit-section-btn');
+    const showSecSubmit = isMultiSection && strictLock && submittedCount < sections.length;
+    if (secSubmitBtn) {
+      secSubmitBtn.style.setProperty('display', showSecSubmit ? 'inline-flex' : 'none', 'important');
+      secSubmitBtn.disabled = !showSecSubmit;
+    }
+    if (bottomSecSubmitBtn) {
+      bottomSecSubmitBtn.style.setProperty('display', showSecSubmit ? 'inline-flex' : 'none', 'important');
+      bottomSecSubmitBtn.disabled = !showSecSubmit;
+    }
+    if (secSubmitLbl) {
+      secSubmitLbl.textContent = isTcsSecMode ? `SUBMIT SECTION (${submittedCount + 1}/${sections.length})` : `Submit Section (${submittedCount + 1}/${sections.length})`;
+    }
+    if (mobSecSubmitBtn) {
+      mobSecSubmitBtn.classList.toggle('is-multi-sec', showSecSubmit);
+      mobSecSubmitBtn.style.display = showSecSubmit ? '' : 'none';
+    }
+
+    const submitTestBtn = document.getElementById('cbt-palette-submit-btn');
+    const submitTestLbl = document.getElementById('cbt-palette-submit-label');
+    const bottomSubmitTestBtn = document.getElementById('cbt-bottom-submit-test-btn');
+    if (submitTestBtn) {
+      submitTestBtn.style.display = 'inline-flex';
+      submitTestBtn.disabled = !allSectionsDone;
+      submitTestBtn.setAttribute('aria-disabled', allSectionsDone ? 'false' : 'true');
+      submitTestBtn.classList.toggle('is-locked-until-sections-done', !allSectionsDone);
+      submitTestBtn.classList.toggle('is-ready-to-submit', isMultiSection && strictLock && allSectionsDone);
+      submitTestBtn.title = allSectionsDone
+        ? 'Click to submit your CBT exam and view your scorecard'
+        : `Submit all sections first (${submittedCount}/${sections.length} submitted) to unlock Submit Test`;
+    }
+    if (submitTestLbl) {
+      if (!allSectionsDone) {
+        submitTestLbl.textContent = isTcsSecMode
+          ? `SUBMIT TEST (${submittedCount}/${sections.length} SEC)`
+          : `Submit Test (${submittedCount}/${sections.length} Sec)`;
+      } else {
+        submitTestLbl.textContent = isTcsSecMode ? 'SUBMIT TEST' : 'Submit Test';
+      }
+    }
+    if (bottomSubmitTestBtn) {
+      bottomSubmitTestBtn.style.display = (isMultiSection && strictLock) ? 'inline-flex' : 'none';
+      bottomSubmitTestBtn.disabled = !allSectionsDone;
+      bottomSubmitTestBtn.setAttribute('aria-disabled', allSectionsDone ? 'false' : 'true');
+      bottomSubmitTestBtn.classList.toggle('is-locked-until-sections-done', !allSectionsDone);
+      bottomSubmitTestBtn.classList.toggle('is-ready-to-submit', isMultiSection && strictLock && allSectionsDone);
+    }
+
+    const readyBanner = document.getElementById('cbt-all-sections-done-banner');
+    if (readyBanner) {
+      readyBanner.style.display = (isMultiSection && strictLock && allSectionsDone) ? 'flex' : 'none';
+    }
+  };
+
 window.renderCbtSectionsBar = function() {
     const bar = document.getElementById('cbt-section-tabs');
     if (!bar || !portalState.activeCbtTest) return;
     if (!(window.cbtSubmittedSectionsSet instanceof Set)) window.cbtSubmittedSectionsSet = new Set();
-    const seenSecKeys = new Set();
-    const sections = [];
-    portalState.activeCbtTest.questions.forEach(q => {
-      const s = String(q.section || 'General').trim() || 'General';
-      const k = s.toLowerCase();
-      if (!seenSecKeys.has(k)) {
-        seenSecKeys.add(k);
-        sections.push(s);
-      }
-    });
+    const sections = getCbtOrderedSections(portalState.activeCbtTest);
     const currentSec = String(portalState.activeCbtTest.questions[activeCbtQIndex]?.section || sections[0] || 'General').trim() || 'General';
     activeCbtSectionName = currentSec;
-    const lockModeRaw = String(portalState.activeCbtTest.cbtSectionLockMode || '').toLowerCase().trim();
-    const strictLock = portalState.activeCbtTest.cbtTimerMode === 'sectional' && sections.length > 1 && (lockModeRaw === 'locked' || lockModeRaw === 'strict' || lockModeRaw === 'auto_lock');
+    const strictLock = isCbtStrictSectionalLockActive(portalState.activeCbtTest, sections);
 
     const isTcsSecMode = window._rpActiveCbtInterfaceTheme === 'tcs';
     bar.innerHTML = sections.map((sec, sIdx) => {
       const firstIdx = portalState.activeCbtTest.questions.findIndex(q => (String(q.section || 'General').trim() || 'General').toLowerCase() === sec.toLowerCase());
+      const secCount = portalState.activeCbtTest.questions.filter(q => (String(q.section || 'General').trim() || 'General').toLowerCase() === sec.toLowerCase()).length;
       const isActive = sec.toLowerCase() === currentSec.toLowerCase();
       const remSec = cbtSectionTimersMap[sec];
       const isSubmitted = window.cbtSubmittedSectionsSet.has(sec.toLowerCase());
       const isExpired = isSubmitted || (portalState.activeCbtTest.cbtTimerMode === 'sectional' && remSec !== undefined && remSec <= 0);
-      const isLockedOther = strictLock && !isActive && ((cbtSectionTimersMap[currentSec] || 0) > 0 || isExpired);
+      const isLockedOther = isExpired || (strictLock && !isActive);
 
-      const lockIcon = isExpired ? '🔒 Done ' : (isLockedOther ? '🔒 ' : '');
-      const partLabel = `PART-${String.fromCharCode(65 + (sIdx % 26))}`;
-      const displayLabel = isTcsSecMode ? escapeHtml(sec) : `${partLabel}`;
-      return `<button type="button" class="btn btn-sm ${isActive ? 'btn-primary' : 'btn-secondary'}" title="${escapeHtml(sec)}" style="flex:0 0 auto; white-space:nowrap; ${(isLockedOther || isSubmitted) ? 'opacity:0.62; cursor:not-allowed;' : ''}" onclick="jumpToCbtQuestion(${firstIdx})">${lockIcon}${displayLabel}</button>`;
+      const lockIcon = isSubmitted ? '✅ ' : (isLockedOther ? '🔒 ' : '');
+      const partLabel = `PART-${String.fromCharCode(65 + (sIdx % 26))} (${secCount}Q)`;
+      const displayLabel = isTcsSecMode ? escapeHtml(sec) : partLabel;
+      const disabledAttr = (isLockedOther || isSubmitted) ? 'disabled aria-disabled="true"' : '';
+      return `<button type="button" class="btn btn-sm ${isActive && !isSubmitted ? 'btn-primary' : 'btn-secondary'}" ${disabledAttr} title="${escapeHtml(sec)}" style="flex:0 0 auto; white-space:nowrap; ${(isLockedOther || isSubmitted) ? 'opacity:0.58; cursor:not-allowed;' : ''}" onclick="jumpToCbtQuestion(${firstIdx})">${lockIcon}${displayLabel}</button>`;
     }).join('');
 
-    const isMultiSection = sections.length > 1;
-    const secSubmitBtn = document.getElementById('cbt-palette-submit-section-btn');
-    const secSubmitLbl = document.getElementById('cbt-palette-submit-section-label');
-    const mobSecSubmitBtn = document.getElementById('cbt-mobile-submit-section-btn');
-    if (secSubmitBtn) {
-      secSubmitBtn.style.display = isMultiSection ? 'inline-flex' : 'none';
-    }
-    if (secSubmitLbl) {
-      secSubmitLbl.textContent = isTcsSecMode ? 'SUBMIT SECTION' : 'Submit Section';
-    }
-    if (mobSecSubmitBtn) {
-      mobSecSubmitBtn.classList.toggle('is-multi-sec', isMultiSection);
-    }
+    window.syncCbtSubmitButtonsState();
   };
 
 window.submitCbtCurrentSection = function() {
     if (!portalState.activeCbtTest) return;
     if (!(window.cbtSubmittedSectionsSet instanceof Set)) window.cbtSubmittedSectionsSet = new Set();
-    const sections = [...new Set(portalState.activeCbtTest.questions.map(q => String(q.section || 'General').trim() || 'General'))];
+    const sections = getCbtOrderedSections(portalState.activeCbtTest);
     const curSec = String(portalState.activeCbtTest.questions[activeCbtQIndex]?.section || activeCbtSectionName || sections[0] || 'General').trim() || 'General';
+    if (window.cbtSubmittedSectionsSet.has(curSec.toLowerCase())) {
+      showToast('✅ This section is already submitted.');
+      return;
+    }
     const remainingOpenSections = sections.filter(s => s.toLowerCase() !== curSec.toLowerCase() && !window.cbtSubmittedSectionsSet.has(s.toLowerCase()) && !(portalState.activeCbtTest.cbtTimerMode === 'sectional' && cbtSectionTimersMap[s] !== undefined && cbtSectionTimersMap[s] <= 0));
 
     let secTotal = 0, secAns = 0, secRev = 0, secUnans = 0;
@@ -3320,11 +3559,11 @@ window.submitCbtCurrentSection = function() {
     modal.innerHTML = `
       <div class="modal-content" style="max-width:440px; width:100%; border-radius:16px; padding:20px 22px; background:var(--surface, #ffffff); border:1px solid var(--border, #cbd5e1); box-shadow:0 24px 60px rgba(0,0,0,0.4);">
         <h4 style="margin:0 0 6px; font-size:16.5px; font-weight:900; color:var(--secondary, #0f172a);">
-          <i class="fa-solid fa-layer-group" style="color:#0284c7;"></i> ${isFinalSec ? 'Submit Final Section & Finish Test?' : `Submit Section: ${escapeHtml(curSec)}?`}
+          <i class="fa-solid fa-layer-group" style="color:#0284c7;"></i> ${isFinalSec ? `Submit Final Section: ${escapeHtml(curSec)}?` : `Submit Section: ${escapeHtml(curSec)}?`}
         </h4>
         <p style="margin:0 0 12px; font-size:12.5px; color:var(--text-muted, #475569); line-height:1.5;">
           ${isFinalSec
-            ? 'This is the last remaining section. Submitting will finish and evaluate your entire CBT exam.'
+            ? `Once submitted, <strong>${escapeHtml(curSec)}</strong> will be locked and the <strong>Submit Test</strong> button will become active so you can finish your CBT exam.`
             : `Once submitted, questions in <strong>${escapeHtml(curSec)}</strong> will be locked and you will move directly to <strong>${escapeHtml(nextSecName)}</strong>.`}
         </p>
         <div style="display:grid; grid-template-columns:repeat(3, minmax(0,1fr)); gap:8px; margin-bottom:16px;">
@@ -3344,7 +3583,7 @@ window.submitCbtCurrentSection = function() {
         <div style="display:flex; justify-content:flex-end; gap:8px; flex-wrap:wrap;">
           <button type="button" id="rp-cbt-sec-cancel-btn" class="btn btn-secondary btn-sm">Cancel</button>
           <button type="button" id="rp-cbt-sec-confirm-btn" class="btn btn-primary btn-sm" style="background:#0284c7; border-color:#0369a1; font-weight:800;">
-            ${isFinalSec ? 'Submit Entire Test' : `Lock & Move to ${escapeHtml(nextSecName)}`}
+            ${isFinalSec ? 'Lock Final Section & Activate Submit Test' : `Lock & Move to ${escapeHtml(nextSecName)}`}
           </button>
         </div>
       </div>
@@ -3360,7 +3599,13 @@ window.submitCbtCurrentSection = function() {
         cbtSectionTimersMap[curSec] = 0;
       }
       if (isFinalSec) {
-        submitCbtExam();
+        syncGlobalCbtWindowState();
+        renderCbtQuestion();
+        window.syncCbtSubmitButtonsState();
+        if (window.innerWidth < 1024 && typeof window.toggleCbtPaletteDrawer === 'function') {
+          window.toggleCbtPaletteDrawer(true);
+        }
+        showToast('✅ All sections submitted! "Submit Test" is now active — click it to finish your exam.');
         return;
       }
       const nextIdx = portalState.activeCbtTest.questions.findIndex(q => (String(q.section || 'General').trim() || 'General').toLowerCase() === nextSecName.toLowerCase());
@@ -3374,7 +3619,7 @@ window.submitCbtCurrentSection = function() {
       if (window.innerWidth < 1024 && typeof window.toggleCbtPaletteDrawer === 'function') {
         window.toggleCbtPaletteDrawer(false);
       }
-      showToast(`✅ Section "${curSec}" submitted & locked. Switched to "${nextSecName}".`);
+      showToast(`✅ Section "${curSec}" submitted & locked. Unlocked "${nextSecName}".`);
     });
   };
 
@@ -3385,24 +3630,26 @@ window.renderCbtPalette = function() {
 
     let countAns = 0, countNotAns = 0, countNotVis = 0, countRev = 0;
     let secAns = 0, secNotAns = 0, secRev = 0;
+    const sections = getCbtOrderedSections(portalState.activeCbtTest);
     const curSec = String(portalState.activeCbtTest.questions[activeCbtQIndex]?.section || activeCbtSectionName || 'General').trim() || 'General';
-    const lockModeRaw = String(portalState.activeCbtTest.cbtSectionLockMode || '').toLowerCase().trim();
-    const strictLock = portalState.activeCbtTest.cbtTimerMode === 'sectional' && (lockModeRaw === 'locked' || lockModeRaw === 'strict' || lockModeRaw === 'auto_lock');
+    const strictLock = isCbtStrictSectionalLockActive(portalState.activeCbtTest, sections);
     const isTcsTheme = window._rpActiveCbtInterfaceTheme === 'tcs';
 
     const secBarEl = document.getElementById('cbt-palette-section-bar');
     if (secBarEl) {
-      secBarEl.textContent = isTcsTheme ? curSec.toUpperCase() : curSec;
+      const secPos = Math.max(1, sections.findIndex(s => s.toLowerCase() === curSec.toLowerCase()) + 1);
+      const secTitleText = isTcsTheme ? curSec.toUpperCase() : curSec;
+      secBarEl.textContent = (strictLock && sections.length > 1)
+        ? `${secTitleText} (${secPos}/${sections.length} · Locked)`
+        : secTitleText;
     }
 
-    grid.innerHTML = portalState.activeCbtTest.questions.map((qObj, idx) => {
+    const palButtonsHtml = [];
+    portalState.activeCbtTest.questions.forEach((qObj, idx) => {
       const st = cbtQuestionStatus[idx] || 'not_visited';
       const qSec = String(qObj.section || 'General').trim() || 'General';
       const isCurSec = qSec.toLowerCase() === curSec.toLowerCase();
 
-      // Authentic theme colors:
-      // TCS iON: white square with slate border for Not Visited, green house for Answered, red inverted house for Not Answered, purple circle for Review.
-      // SSC Online: crisp royal blue rectangle (#1d4ed8) for Not Visited, green for Answered, red for Skipped, purple for Review.
       let bg = isTcsTheme ? '#ffffff' : '#1d4ed8';
       let txtCol = isTcsTheme ? '#1e293b' : '#ffffff';
       let borderStyle = isTcsTheme ? '1px solid #cbd5e1' : '1px solid #1e40af';
@@ -3420,13 +3667,21 @@ window.renderCbtPalette = function() {
         countNotVis++; if (isCurSec) secNotAns++;
       }
 
+      // In strict sectional lock mode, only expose the active section's questions in the palette (locked sections stay inaccessible until submitted)
+      if (strictLock && sections.length > 1 && !isCurSec) {
+        return;
+      }
+
       const isSecSubmitted = window.cbtSubmittedSectionsSet.has(qSec.toLowerCase());
-      const isOtherSecLocked = isSecSubmitted || (strictLock && !isCurSec && ((cbtSectionTimersMap[curSec] || 0) > 0 || (cbtSectionTimersMap[qSec] !== undefined && cbtSectionTimersMap[qSec] <= 0)));
+      const isSecExpired = portalState.activeCbtTest.cbtTimerMode === 'sectional' && cbtSectionTimersMap[qSec] !== undefined && cbtSectionTimersMap[qSec] <= 0;
+      const isOtherSecLocked = isSecSubmitted || isSecExpired || (strictLock && !isCurSec);
       const confTag = cbtQuestionConfidenceMap[idx];
       const confDot = isOtherSecLocked ? '🔒' : (confTag === 'guess' ? '🤔' : (confTag === 'sure' ? '✓' : ''));
       const activeCls = idx === activeCbtQIndex ? ' rp-pal-current' : '';
-      return `<button type="button" class="rp-cbt-pal-btn ${shapeClass}${activeCls}" onclick="jumpToCbtQuestion(${idx})" title="Q${idx + 1} (${escapeHtml(qSec)})" style="background: ${bg}; color: ${txtCol}; border: ${borderStyle}; font-weight: 800; font-size: 12px; cursor: ${isOtherSecLocked ? 'not-allowed' : 'pointer'}; opacity: ${isOtherSecLocked ? '0.45' : '1'}; position: relative;">${idx + 1}<sup style="font-size:8px;">${confDot}</sup></button>`;
-    }).join('');
+      const disabledAttr = isOtherSecLocked ? 'disabled aria-disabled="true"' : '';
+      palButtonsHtml.push(`<button type="button" class="rp-cbt-pal-btn ${shapeClass}${activeCls}" ${disabledAttr} onclick="jumpToCbtQuestion(${idx})" title="${isOtherSecLocked ? 'Locked — submit current section first' : `Q${idx + 1} (${escapeHtml(qSec)})`}" style="background: ${bg}; color: ${txtCol}; border: ${borderStyle}; font-weight: 800; font-size: 12px; cursor: ${isOtherSecLocked ? 'not-allowed' : 'pointer'}; opacity: ${isOtherSecLocked ? '0.42' : '1'}; position: relative;">${idx + 1}<sup style="font-size:8px;">${confDot}</sup></button>`);
+    });
+    grid.innerHTML = palButtonsHtml.join('');
 
     const elAns = document.getElementById('cbt-count-answered');
     const elNotAns = document.getElementById('cbt-count-not-answered');
@@ -3438,12 +3693,10 @@ window.renderCbtPalette = function() {
     if (elNotVis) elNotVis.innerText = countNotVis;
     if (elRev) elRev.innerText = countRev;
 
-    // Update SSC Institutional Summary Strip + Section Analysis Table
     const sscTotalAnsEl = document.getElementById('cbt-ssc-total-answered-count');
     if (sscTotalAnsEl) sscTotalAnsEl.innerText = countAns;
 
-    const allSecNames = [...new Set(portalState.activeCbtTest.questions.map(item => String(item.section || 'General').trim() || 'General'))];
-    const partIdx = Math.max(0, allSecNames.indexOf(curSec));
+    const partIdx = Math.max(0, sections.indexOf(curSec));
     const partCode = `PART-${String.fromCharCode(65 + (partIdx % 26))}`;
     const sscAnTitle = document.getElementById('cbt-ssc-an-title');
     const sscAnAns = document.getElementById('cbt-ssc-an-ans');
@@ -3453,32 +3706,32 @@ window.renderCbtPalette = function() {
     if (sscAnAns) sscAnAns.innerText = secAns;
     if (sscAnNotAns) sscAnNotAns.innerText = secNotAns;
     if (sscAnRev) sscAnRev.innerText = secRev;
+    window.syncCbtSubmitButtonsState();
   };
 
 window.jumpToCbtQuestion = function(idx) {
     if (!portalState.activeCbtTest || !portalState.activeCbtTest.questions[idx]) return;
     if (!(window.cbtSubmittedSectionsSet instanceof Set)) window.cbtSubmittedSectionsSet = new Set();
+    const sections = getCbtOrderedSections(portalState.activeCbtTest);
+    const strictLock = isCbtStrictSectionalLockActive(portalState.activeCbtTest, sections);
     const targetSec = String(portalState.activeCbtTest.questions[idx].section || 'General').trim() || 'General';
     const curSec = String(portalState.activeCbtTest.questions[activeCbtQIndex]?.section || activeCbtSectionName || 'General').trim() || 'General';
     if (window.cbtSubmittedSectionsSet.has(targetSec.toLowerCase())) {
       showToast(`🔒 Section "${targetSec}" has already been submitted and locked.`);
       return;
     }
-    if (portalState.activeCbtTest.cbtTimerMode === 'sectional' && targetSec !== curSec) {
+    if (strictLock && targetSec.toLowerCase() !== curSec.toLowerCase()) {
+      showToast(`🔒 Section Locked! Complete & click "Submit Section" for "${curSec}" before opening "${targetSec}".`);
+      return;
+    }
+    if (portalState.activeCbtTest.cbtTimerMode === 'sectional' && targetSec.toLowerCase() !== curSec.toLowerCase()) {
       if (cbtSectionTimersMap[targetSec] !== undefined && cbtSectionTimersMap[targetSec] <= 0) {
         showToast('🔒 Section "' + targetSec + '" timer has already expired and is locked!');
         return;
       }
-      const lockModeRaw = String(portalState.activeCbtTest.cbtSectionLockMode || '').toLowerCase().trim();
-      if ((lockModeRaw === 'locked' || lockModeRaw === 'strict' || lockModeRaw === 'auto_lock') && (cbtSectionTimersMap[curSec] || 0) > 0) {
-        const rem = cbtSectionTimersMap[curSec] || 0;
-        const mm = String(Math.floor(rem / 60)).padStart(2, '0');
-        const ss = String(rem % 60).padStart(2, '0');
-        showToast('🔒 Section Locked: "' + curSec + '" will automatically switch when its timer (' + mm + ':' + ss + ') completes.');
-        return;
-      }
+      if (curSec) cbtSectionTimersMap[curSec] = cbtSecondsLeft;
       activeCbtSectionName = targetSec;
-      cbtSecondsLeft = cbtSectionTimersMap[targetSec] || 0;
+      cbtSecondsLeft = cbtSectionTimersMap[targetSec] !== undefined ? cbtSectionTimersMap[targetSec] : cbtSecondsLeft;
     }
     recordCurrentCbtQuestionTimeElapsed();
     activeCbtQIndex = idx;
@@ -3492,12 +3745,18 @@ window.jumpToCbtQuestion = function(idx) {
 window.cbtSaveAndNext = function() {
     if (!portalState.activeCbtTest) return;
     if (!(window.cbtSubmittedSectionsSet instanceof Set)) window.cbtSubmittedSectionsSet = new Set();
+    const sections = getCbtOrderedSections(portalState.activeCbtTest);
+    const strictLock = isCbtStrictSectionalLockActive(portalState.activeCbtTest, sections);
+    const curSec = String(portalState.activeCbtTest.questions[activeCbtQIndex]?.section || activeCbtSectionName || 'General').trim() || 'General';
+    if (window.cbtSubmittedSectionsSet.has(curSec.toLowerCase())) {
+      showToast('✅ All sections are submitted! Click "Submit Test" to finish.');
+      return;
+    }
     if (cbtUserResponses[activeCbtQIndex] !== undefined) {
       cbtQuestionStatus[activeCbtQIndex] = 'answered';
     } else {
       cbtQuestionStatus[activeCbtQIndex] = 'not_answered';
     }
-    const curSec = portalState.activeCbtTest.questions[activeCbtQIndex]?.section || activeCbtSectionName || 'General';
     let nextIdx = activeCbtQIndex + 1;
     while (nextIdx < portalState.activeCbtTest.questions.length) {
       const candidateSec = String(portalState.activeCbtTest.questions[nextIdx]?.section || 'General').trim() || 'General';
@@ -3505,29 +3764,37 @@ window.cbtSaveAndNext = function() {
       nextIdx++;
     }
     if (nextIdx < portalState.activeCbtTest.questions.length) {
-      const nextSec = portalState.activeCbtTest.questions[nextIdx]?.section || 'General';
-      const lockModeRaw = String(portalState.activeCbtTest.cbtSectionLockMode || '').toLowerCase().trim();
-      if (portalState.activeCbtTest.cbtTimerMode === 'sectional' && (lockModeRaw === 'locked' || lockModeRaw === 'strict' || lockModeRaw === 'auto_lock') && nextSec !== curSec && (cbtSectionTimersMap[curSec] || 0) > 0) {
-        const firstIdxOfCurSec = portalState.activeCbtTest.questions.findIndex(q => (q.section || 'General') === curSec);
+      const nextSec = String(portalState.activeCbtTest.questions[nextIdx]?.section || 'General').trim() || 'General';
+      if (strictLock && nextSec.toLowerCase() !== curSec.toLowerCase()) {
+        const firstIdxOfCurSec = portalState.activeCbtTest.questions.findIndex(q => (String(q.section || 'General').trim() || 'General').toLowerCase() === curSec.toLowerCase());
         recordCurrentCbtQuestionTimeElapsed();
         activeCbtQIndex = firstIdxOfCurSec >= 0 ? firstIdxOfCurSec : activeCbtQIndex;
         syncGlobalCbtWindowState();
         renderCbtQuestion();
-        showToast('🔒 End of "' + curSec + '" reached! Review your answers or click Submit Section.');
+        showToast('🔒 End of "' + curSec + '" reached! Review your answers or click "Submit Section" to unlock the next section.');
         return;
       }
       window.jumpToCbtQuestion(nextIdx);
     } else {
       recordCurrentCbtQuestionTimeElapsed();
       renderCbtQuestion();
+      if (sections.length > 1) {
+        showToast('ℹ️ End of "' + curSec + '" reached! Click "Submit Section" when ready.');
+      }
     }
   };
 
 window.cbtMarkForReviewAndNext = function() {
     if (!portalState.activeCbtTest) return;
     if (!(window.cbtSubmittedSectionsSet instanceof Set)) window.cbtSubmittedSectionsSet = new Set();
+    const sections = getCbtOrderedSections(portalState.activeCbtTest);
+    const strictLock = isCbtStrictSectionalLockActive(portalState.activeCbtTest, sections);
+    const curSec = String(portalState.activeCbtTest.questions[activeCbtQIndex]?.section || activeCbtSectionName || 'General').trim() || 'General';
+    if (window.cbtSubmittedSectionsSet.has(curSec.toLowerCase())) {
+      showToast('✅ All sections are submitted! Click "Submit Test" to finish.');
+      return;
+    }
     cbtQuestionStatus[activeCbtQIndex] = cbtUserResponses[activeCbtQIndex] !== undefined ? 'answered_review' : 'review';
-    const curSec = portalState.activeCbtTest.questions[activeCbtQIndex]?.section || activeCbtSectionName || 'General';
     let nextIdx = activeCbtQIndex + 1;
     while (nextIdx < portalState.activeCbtTest.questions.length) {
       const candidateSec = String(portalState.activeCbtTest.questions[nextIdx]?.section || 'General').trim() || 'General';
@@ -3535,15 +3802,14 @@ window.cbtMarkForReviewAndNext = function() {
       nextIdx++;
     }
     if (nextIdx < portalState.activeCbtTest.questions.length) {
-      const nextSec = portalState.activeCbtTest.questions[nextIdx]?.section || 'General';
-      const lockModeRaw = String(portalState.activeCbtTest.cbtSectionLockMode || '').toLowerCase().trim();
-      if (portalState.activeCbtTest.cbtTimerMode === 'sectional' && (lockModeRaw === 'locked' || lockModeRaw === 'strict' || lockModeRaw === 'auto_lock') && nextSec !== curSec && (cbtSectionTimersMap[curSec] || 0) > 0) {
-        const firstIdxOfCurSec = portalState.activeCbtTest.questions.findIndex(q => (q.section || 'General') === curSec);
+      const nextSec = String(portalState.activeCbtTest.questions[nextIdx]?.section || 'General').trim() || 'General';
+      if (strictLock && nextSec.toLowerCase() !== curSec.toLowerCase()) {
+        const firstIdxOfCurSec = portalState.activeCbtTest.questions.findIndex(q => (String(q.section || 'General').trim() || 'General').toLowerCase() === curSec.toLowerCase());
         recordCurrentCbtQuestionTimeElapsed();
         activeCbtQIndex = firstIdxOfCurSec >= 0 ? firstIdxOfCurSec : activeCbtQIndex;
         syncGlobalCbtWindowState();
         renderCbtQuestion();
-        showToast('🔒 Marked for Review! Review or click Submit Section to proceed.');
+        showToast('🔒 Marked for Review! Review or click "Submit Section" to unlock the next section.');
         return;
       }
       window.jumpToCbtQuestion(nextIdx);
@@ -3570,7 +3836,7 @@ export function buildCompleteRuleDetailsGridHtml(key, r) {
       const timerMode = r.cbtTimerMode === 'sectional'
         ? `Sectional Timer (${showVal(perSecTime, 'm/Sec')})`
         : `Overall Exam Timer (${showVal(durVal, ' Mins')})`;
-      const lockMode = r.cbtSectionLockMode === 'locked' ? 'Locked (Auto-Advance)' : 'Free Section Switching';
+      const lockMode = String(r.cbtSectionLockMode || '').toLowerCase() === 'free' ? 'Free Section Switching' : 'Strict Sectional Lock (Submit Section First)';
       const secGroups = Array.isArray(r.cbtSectionGroups) ? r.cbtSectionGroups : [];
       const secSummary = secGroups.length > 0
         ? secGroups.map((g, i) => `${i + 1}. ${escapeHtml(g.displayName || g.sec1 || 'Section')}${g.sec2 ? ` + ${escapeHtml(g.sec2)}` : ''} (${showVal(g.questionCount || r.cbtQuestionsPerSection, 'Q')} · ${showVal(g.timeMinutes || perSecTime, 'm')})`).join(' | ')
@@ -3595,8 +3861,7 @@ export function buildCompleteRuleDetailsGridHtml(key, r) {
         <div style="min-width:0; overflow-wrap:anywhere;"><strong>3. Marking Scheme:</strong> +${showVal(posMarks)} Correct / -${showVal(negMarks)} Wrong</div>
         <div style="min-width:0; overflow-wrap:anywhere;"><strong>4. Total / Passing Marks:</strong> ${showVal(totalM)} / ${showVal(passM)} Marks</div>
         <div style="min-width:0; overflow-wrap:anywhere;"><strong>5. Section Lock Mode:</strong> ${escapeHtml(lockMode)}</div>
-        <div style="min-width:0; overflow-wrap:anywhere;"><strong>6. Min Submit Time:</strong> ${Number(r.minSubmitTimeSec || r.minTimeSeconds || 0)}s</div>
-        <div style="grid-column: 1 / -1; min-width:0; overflow-wrap:anywhere;"><strong>7. Section Arrangement:</strong> ${secSummary}</div>
+        <div style="grid-column: 1 / -1; min-width:0; overflow-wrap:anywhere;"><strong>6. Section Arrangement:</strong> ${secSummary}</div>
       `;
     }
 
@@ -3620,14 +3885,14 @@ export function buildCompleteRuleDetailsGridHtml(key, r) {
         </span>
       </div>
       <div style="min-width:0; overflow-wrap:anywhere;"><strong>1. Exam Name:</strong> ${dispName}</div>
-      <div style="min-width:0; overflow-wrap:anywhere;"><strong>2. Duration &amp; Min Submit:</strong> ${showVal(r.timeLimit, ' Mins')} (Min Submit: ${Number(r.minSubmitTimeSec || r.minTimeSeconds || 0)}s)</div>
+      <div style="min-width:0; overflow-wrap:anywhere;"><strong>2. Duration:</strong> ${showVal(r.timeLimit, ' Mins')}</div>
       <div style="min-width:0; overflow-wrap:anywhere;"><strong>3. Word Count Rule:</strong> ${escapeHtml(wordMode)}</div>
       <div style="min-width:0; overflow-wrap:anywhere;"><strong>4. Total / Passing Marks:</strong> ${showVal(r.totalMarks)} / ${showVal(r.passingMarks)} Marks</div>
       <div style="min-width:0; overflow-wrap:anywhere;"><strong>5. Passing Accuracy:</strong> ${showVal(r.passingAccuracy, '%')} (Ignored Error Grace: ${showVal(r.ignoredErrorPct ?? r.ignoreErrorPct ?? 0, '%')})</div>
       <div style="min-width:0; overflow-wrap:anywhere;"><strong>6. Backspace Rule:</strong> ${escapeHtml(bsInfo)}</div>
       <div style="min-width:0; overflow-wrap:anywhere;"><strong>7. Highlight &amp; Auto-Scroll:</strong> Highlight ${escapeHtml(String(r.highlightMode || 'Not Set').toUpperCase())} • Scroll ${escapeHtml(String(r.autoScrollMode || 'Not Set').toUpperCase())}</div>
       <div style="min-width:0; overflow-wrap:anywhere;"><strong>8. Full / Half Mistake Weight:</strong> Full ${showVal(r.fullMistakeWeight)} / Half ${showVal(r.halfMistakeWeight)} (Wrong -${showVal(r.deductWrong)}, Omit -${showVal(r.deductOmission)})</div>
-      <div style="min-width:0; overflow-wrap:anywhere;"><strong>9. Extra / Verb / Sing-Plural:</strong> -${showVal(r.deductExtraWord)} / -${showVal(r.deductVerb ?? r.deductVerbForm)} / -${showVal(r.deductSingularPlural)}</div>
+      <div style="min-width:0; overflow-wrap:anywhere;"><strong>9. Extra / Sing-Plural:</strong> -${showVal(r.deductExtraWord)} / -${showVal(r.deductSingularPlural)}</div>
       <div style="min-width:0; overflow-wrap:anywhere;"><strong>10. Punctuation Rule:</strong> ${escapeHtml(punctMode)} (-${showVal(r.deductPunctuation)})</div>
       <div style="min-width:0; overflow-wrap:anywhere;"><strong>11. Capital / Para Change:</strong> -${showVal(r.deductCapital)} / -${showVal(r.deductParaChange ?? r.deductParaNotChanged)}</div>
       <div style="min-width:0; overflow-wrap:anywhere;"><strong>12. Min Gross Stroke &amp; View:</strong> ${showVal(r.minGrossStrokePct ?? 0, '%')} • ${escapeHtml(minInitialLabel)}</div>

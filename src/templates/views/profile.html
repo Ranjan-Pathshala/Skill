@@ -257,7 +257,7 @@
             <span class="rp-prof-card-icon"><i class="fa-solid fa-bag-shopping"></i></span>
             <div>
               <h4 style="margin: 0; font-size: 17px; font-weight: 800; color: var(--secondary);">Buy New Batch &amp; Member Plans</h4>
-              <p style="margin: 2px 0 0 0; font-size: 12.5px; color: var(--text-muted);">Enroll in an individual batch or upgrade to an All-Access Member plan via UPI / QR.</p>
+              <p style="margin: 2px 0 0 0; font-size: 12.5px; color: var(--text-muted);">Compare batches and All-Access Member tiers, switch billing cycles, and enroll instantly via UPI / QR.</p>
             </div>
           </div>
           <button type="button" class="btn btn-secondary btn-sm" style="border-radius: 10px;" onclick="if(typeof window.refreshBuyPlansView==='function') window.refreshBuyPlansView(true)">
@@ -266,7 +266,12 @@
         </div>
 
         <div id="buy-plans-subtab-plans" style="display: flex; flex-direction: column; gap: 16px;">
-          <div id="buy-plans-catalog-mount"></div>
+          <div id="buy-plans-catalog-mount">
+            <div style="display:grid; grid-template-columns:repeat(auto-fill,minmax(min(100%,260px),1fr)); gap:13px;" aria-hidden="true">
+              <div class="rp-book-skeleton-card"><div class="rp-skel rp-skel-line is-short"></div><div class="rp-skel rp-skel-line is-title"></div><div class="rp-skel rp-skel-box"></div></div>
+              <div class="rp-book-skeleton-card"><div class="rp-skel rp-skel-line is-short"></div><div class="rp-skel rp-skel-line is-title"></div><div class="rp-skel rp-skel-box"></div></div>
+            </div>
+          </div>
         </div>
       </div>
     </div>
@@ -279,7 +284,7 @@
             <span class="rp-prof-card-icon"><i class="fa-solid fa-receipt"></i></span>
             <div>
               <h4 style="margin: 0; font-size: 17px; font-weight: 800; color: var(--secondary);">Fee Payment History &amp; Receipts</h4>
-              <p style="margin: 2px 0 0 0; font-size: 12.5px; color: var(--text-muted);">View all submitted UPI payments, approval status, remaining installments, and download printable receipts.</p>
+              <p style="margin: 2px 0 0 0; font-size: 12.5px; color: var(--text-muted);">View submitted UPI payments, approval status, remaining installments, and open GST-compliant Receipts.</p>
             </div>
           </div>
           <button type="button" class="btn btn-secondary btn-sm" style="border-radius: 10px;" onclick="if(typeof window.renderFeePaymentHistorySubtab==='function') window.renderFeePaymentHistorySubtab('buy-plans-history-mount', true)">

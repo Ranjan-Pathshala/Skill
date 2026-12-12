@@ -33,9 +33,20 @@ export default defineConfig(() => {
       target: 'es2022',
       sourcemap: false,
       cssCodeSplit: true,
+      chunkSizeWarningLimit: 1200,
       rollupOptions: {
         output: {
           manualChunks(id) {
+            if (
+              id.includes('node_modules/jspdf') ||
+              id.includes('node_modules/html2canvas') ||
+              id.includes('node_modules/dompurify') ||
+              id.includes('node_modules/canvg') ||
+              id.includes('node_modules/fflate')
+            ) {
+              return 'vendor-pdf';
+            }
+            if (id.includes('/src/features/bookStore')) return 'chunk-books';
             if (id.includes('/src/features/adminPanel')) return 'chunk-admin';
             if (id.includes('/src/features/cbtArena')) return 'chunk-cbt';
             if (id.includes('/src/features/mediaAndDictation')) return 'chunk-media-dictation';

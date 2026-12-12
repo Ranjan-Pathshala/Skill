@@ -1484,9 +1484,26 @@ export async function handleSaveScheduledLiveTest() {
           showToast('Please fill in Title, Start Date/Time, and End Date/Time (*).');
           return;
         }
-        if (new Date(endTime).getTime() <= new Date(startTime).getTime()) {
+        const startMsCheck = new Date(startTime).getTime();
+        const endMsCheck = new Date(endTime).getTime();
+        if (!Number.isFinite(startMsCheck) || !Number.isFinite(endMsCheck)) {
+          showToast('Please enter valid Start and End Date/Time values.');
+          return;
+        }
+        if (endMsCheck <= startMsCheck) {
           showToast('End Time must be after Start Time.');
           return;
+        }
+        if (resultDisplayMode === 'custom_time') {
+          const pubMsCheck = resultPublishTime ? new Date(resultPublishTime).getTime() : NaN;
+          if (!Number.isFinite(pubMsCheck)) {
+            showToast('Please select a valid Result Publish Date/Time for Custom Time mode.');
+            return;
+          }
+          if (pubMsCheck < startMsCheck) {
+            showToast('Result Publish Time cannot be earlier than the Test Start Time.');
+            return;
+          }
         }
 
         const sendEmailImmediately = Boolean(document.getElementById('live-test-send-email-now')?.checked);
@@ -1611,8 +1628,7 @@ export function renderAdminLiveTestsTable() {
           <th style="min-width: 210px;">Live Test Title &amp; Rule</th>
           <th style="min-width: 115px;">Words / Strokes</th>
           <th style="min-width: 120px;">Target Batch</th>
-          <th style="min-width: 155px;">Window</th>
-          <th style="min-width: 110px;">Status</th>
+          <th style="min-width: 175px;">Status &amp; Window</th>
           <th style="min-width: 95px;">Result Mode</th>
           <th style="min-width: 255px;">Actions</th>
         </tr></thead><tbody>`;
@@ -1659,10 +1675,15 @@ export function renderAdminLiveTestsTable() {
             <div style="font-size:10.5px; color:#4f46e5; font-weight:700; margin-top:2px;"><i class="fa-solid fa-scale-balanced"></i> ${escapeHtml(meta.evalRuleName)}</div>
             <div style="font-size:10.5px; font-weight:700; margin-top:2px; color:${lt.reattemptScope === 'all' ? '#0284c7' : (lt.allowReattempt ? '#059669' : '#64748b')};">Reattempt: ${lt.reattemptScope === 'all' ? 'ON (All Batches incl. Free Tier)' : (lt.allowReattempt ? 'ON (Paid Batches Only)' : 'OFF (Single Attempt)')}</div>
           </td>
-          <td class="mono-num" style="font-size:11.5px; font-weight:700; white-space:nowrap;">${escapeHtml(metricText)}</td>
+          <td class="mono-num" style="font-size:11.5px; font-weight:700; white-space:nowrap;">
+            <div>${escapeHtml(metricText)}</div>
+            ${meta.rangeLabel ? `<div style="font-size:10.5px; color:#0f766e; font-weight:800; margin-top:3px;"><i class="fa-solid fa-sliders"></i> ${escapeHtml(meta.rangeLabel)}</div>` : ''}
+          </td>
           <td>${escapeHtml(batchLabel)}</td>
-          <td style="font-size:11.5px; white-space:nowrap;">${fmtLtDate(sMs, true)} → ${fmtLtDate(eMs, false)}</td>
-          <td>${statusBadge}</td>
+          <td style="font-size:11.5px; white-space:nowrap;">
+            <div style="margin-bottom:3px;">${statusBadge}</div>
+            <div class="mono-num" style="font-size:11px; color:var(--text-muted);">${fmtLtDate(sMs, true)} → ${fmtLtDate(eMs, false)}</div>
+          </td>
           <td style="font-size:11.5px; white-space:nowrap;">${escapeHtml(modeLabel)}</td>
           <td style="min-width: 280px;">
             <div style="display:flex; gap:6px; flex-wrap:wrap; align-items:center;">
@@ -2203,7 +2224,25 @@ function _resolveLiveTestCardMeta(lt) {
         : 0;
       const totalMarks = (ruleObj && ruleObj.totalMarks) || (foundMat && foundMat.totalMarks) || 100;
 
-      return { thumbUrl, isDefaultLogo, wordCount, strokeCount, questionCount, totalMarks, evalRuleName, evalDuration };
+      // Build human-readable range badge whenever Admin configured a word range and/or media clip range
+      const rangeParts = [];
+      const rawWordFrom = Number(ov.wordFrom ?? lt?.wordFrom ?? 0) || 0;
+      const rawWordTo = Number(ov.wordTo ?? lt?.wordTo ?? 0) || 0;
+      if (rawWordFrom > 0 || rawWordTo > 0) {
+        if (rawWordFrom > 0 && rawWordTo > 0) rangeParts.push(`Words ${rawWordFrom}–${rawWordTo}`);
+        else if (rawWordFrom > 0) rangeParts.push(`Words ${rawWordFrom}–End`);
+        else rangeParts.push(`Words 1–${rawWordTo}`);
+      }
+      const rawStartClip = String(ov.mediaStartTime ?? lt?.mediaStartTime ?? '').trim();
+      const rawEndClip = String(ov.mediaEndTime ?? lt?.mediaEndTime ?? '').trim();
+      if (rawStartClip || rawEndClip) {
+        if (rawStartClip && rawEndClip) rangeParts.push(`Clip ${rawStartClip}–${rawEndClip}`);
+        else if (rawStartClip) rangeParts.push(`Clip from ${rawStartClip}`);
+        else rangeParts.push(`Clip 00:00–${rawEndClip}`);
+      }
+      const rangeLabel = rangeParts.join(' · ');
+
+      return { thumbUrl, isDefaultLogo, wordCount, strokeCount, questionCount, totalMarks, evalRuleName, evalDuration, rangeLabel };
     }
 
 function _updateLiveTestCountdownsInPlace(rootEl, nowMs) {
@@ -2721,14 +2760,14 @@ export function renderLiveTestsEverywhere() {
         .sort((a, b) => new Date(b.endTime).getTime() - new Date(a.endTime).getTime());
 
       const sortedFullList = [...liveNowItems, ...upcomingItems, ...recentEndedItems];
-      const MAX_DASHBOARD_PREVIEW = 3;
+      const MAX_DASHBOARD_PREVIEW = 2;
       const isDashExpanded = Boolean(window._rpDashLiveTestsExpanded);
 
       let dashVisibleItems = [];
       if (isDashExpanded) {
         dashVisibleItems = sortedFullList;
       } else if (liveNowItems.length > 0 || upcomingItems.length > 0) {
-        // Show priority live & soonest upcoming tests only (max 3) so bulk schedules never crowd out the dashboard
+        // Show top 2 priority live/upcoming tests in a sleek compact grid so Dashboard stays uncluttered
         dashVisibleItems = [...liveNowItems, ...upcomingItems].slice(0, MAX_DASHBOARD_PREVIEW);
       } else if (recentEndedItems.length > 0) {
         dashVisibleItems = recentEndedItems.slice(0, 1);
@@ -2738,25 +2777,25 @@ export function renderLiveTestsEverywhere() {
       const buildStripHtml = (items) => {
         if (!items || items.length === 0) return '';
         const summaryParts = [];
-        if (liveNowItems.length > 0) summaryParts.push(`<span class="mono-num" style="color:#dc2626; font-weight:800;">● ${liveNowItems.length} Live Now</span>`);
+        if (liveNowItems.length > 0) summaryParts.push(`<span class="mono-num" style="color:#dc2626; font-weight:800;">● ${liveNowItems.length} Live</span>`);
         if (upcomingItems.length > 0) summaryParts.push(`<span class="mono-num" style="color:#d97706; font-weight:800;">${upcomingItems.length} Upcoming</span>`);
         if (recentEndedItems.length > 0) summaryParts.push(`<span class="mono-num" style="color:var(--text-muted); font-weight:700;">${recentEndedItems.length} Recent</span>`);
 
         const headerBarHtml = `
-          <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:8px; padding:6px 10px; border-radius:10px; background:var(--surface); border:1px solid var(--border);">
-            <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap; font-size:12px;">
-              <strong style="color:var(--secondary);"><i class="fa-solid fa-tower-broadcast" style="color:#dc2626;"></i> Live Contests &amp; Scheduled Tests</strong>
+          <div class="rp-dash-live-strip-hdr">
+            <div style="display:flex; align-items:center; gap:7px; flex-wrap:wrap; font-size:11.5px; min-width:0;">
+              <strong style="color:var(--secondary); white-space:nowrap;"><i class="fa-solid fa-tower-broadcast" style="color:#dc2626;"></i> Live Contests &amp; Scheduled Tests</strong>
               <span style="color:var(--border);">|</span>
               ${summaryParts.join(' <span style="color:var(--text-muted);">·</span> ')}
             </div>
-            <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
+            <div style="display:flex; align-items:center; gap:5px; flex-wrap:nowrap; flex-shrink:0;">
               ${(hiddenCount > 0 || isDashExpanded) && sortedFullList.length > MAX_DASHBOARD_PREVIEW ? `
-                <button type="button" class="btn btn-secondary btn-sm" style="padding:3px 9px; font-size:11px; min-height:26px;" onclick="window._rpDashLiveTestsExpanded = !window._rpDashLiveTestsExpanded; renderLiveTestsEverywhere();">
-                  <i class="fa-solid ${isDashExpanded ? 'fa-chevron-up' : 'fa-chevron-down'}"></i> ${isDashExpanded ? 'Show Compact' : `+${hiddenCount} More`}
+                <button type="button" class="btn btn-secondary btn-sm" style="padding:2px 8px; font-size:10.5px; min-height:24px; white-space:nowrap;" onclick="window._rpDashLiveTestsExpanded = !window._rpDashLiveTestsExpanded; renderLiveTestsEverywhere();">
+                  <i class="fa-solid ${isDashExpanded ? 'fa-chevron-up' : 'fa-chevron-down'}"></i> ${isDashExpanded ? 'Compact' : `+${hiddenCount} More`}
                 </button>
               ` : ''}
-              <button type="button" class="btn btn-primary btn-sm" style="padding:3px 10px; font-size:11px; min-height:26px;" onclick="navigateTo('livetests')">
-                All Live Tests (${sortedFullList.length}) <i class="fa-solid fa-arrow-right"></i>
+              <button type="button" class="btn btn-primary btn-sm" style="padding:2px 9px; font-size:10.5px; min-height:24px; white-space:nowrap;" onclick="navigateTo('livetests')">
+                All (${sortedFullList.length}) <i class="fa-solid fa-arrow-right"></i>
               </button>
             </div>
           </div>
@@ -4921,6 +4960,9 @@ function _createPdfRangeTransport(totalBytes, initialData, proxyUrl) {
             if (this._destroyed) return;
             const ctrl = new AbortController();
             this._controllers.add(ctrl);
+            const chunkTimer = setTimeout(() => {
+              try { ctrl.abort(); } catch (_e) {}
+            }, 26000);
             fetch(this._proxyUrl, {
               credentials: 'same-origin',
               headers: { Range: `bytes=${begin}-${safeEnd}` },
@@ -4930,20 +4972,26 @@ function _createPdfRangeTransport(totalBytes, initialData, proxyUrl) {
                 if (!resp.ok && resp.status !== 206) {
                   throw new Error(`HTTP ${resp.status}`);
                 }
+                const expectedLen = safeEnd - begin + 1;
                 const ab = await resp.arrayBuffer();
-                if (!this._destroyed) {
-                  this.onDataRange(begin, new Uint8Array(ab));
+                if (this._destroyed) return;
+                const u8 = new Uint8Array(ab);
+                if (resp.status === 200 && u8.byteLength > expectedLen && u8.byteLength >= safeEnd + 1) {
+                  this.onDataRange(begin, u8.slice(begin, safeEnd + 1));
+                } else {
+                  this.onDataRange(begin, u8);
                 }
               })
               .catch((err) => {
-                if (this._destroyed || (err && err.name === 'AbortError')) return;
-                if (attempt < 1) {
-                  setTimeout(() => fetchChunk(attempt + 1), 300);
+                if (this._destroyed) return;
+                if (attempt < 2) {
+                  setTimeout(() => fetchChunk(attempt + 1), 350 * (attempt + 1));
                 } else {
                   console.warn('PDF range chunk fetch failed:', begin, safeEnd, err);
                 }
               })
               .finally(() => {
+                clearTimeout(chunkTimer);
                 this._controllers.delete(ctrl);
               });
           };
@@ -5269,6 +5317,7 @@ export async function openPdfModal(pdfUrl, title, accessLevel = 'public', target
       let fetchedPdfBytesForBlobFallback = null;
       let nonPdfFallbackType = ''; // 'html' | 'office' | 'external'
       let proxyLargeStreamReady = false;
+      let knownByteLength = 0;
 
       const buildFallbackEmbedHtml = (safeProxyUrl, customErrMsg = '') => {
         const dlActionHtml = canDownloadDoc
@@ -5367,17 +5416,95 @@ export async function openPdfModal(pdfUrl, title, accessLevel = 'public', target
             } else if (isHttpUrl) {
               const statusMsgEl = document.getElementById('custom-pdf-status-msg');
               const formatMb = (bytes) => (Number(bytes || 0) / (1024 * 1024)).toFixed(1);
-              let knownByteLength = 0;
               let activeRangeTransport = null;
+              let _pdfProgressPct = 6;
+              let _pdfTrickleTimer = null;
 
-              const runProxyFetchOnce = async (useRange) => {
+              const stopPdfProgressTrickle = () => {
+                if (_pdfTrickleTimer) {
+                  clearInterval(_pdfTrickleTimer);
+                  _pdfTrickleTimer = null;
+                }
+              };
+
+              const setPdfProgressUi = (stage, detail, pct, tone = 'indigo', allowDecrease = false) => {
+                if (!statusMsgEl || _rpPdfOpenSessionId !== mySessionId) return;
+                let nextPct = pct;
+                if (typeof pct === 'number' && !Number.isNaN(pct)) {
+                  nextPct = Math.max(2, Math.min(99, Math.round(pct)));
+                  if (!allowDecrease && nextPct < _pdfProgressPct) nextPct = _pdfProgressPct;
+                  _pdfProgressPct = nextPct;
+                }
+                const existingFill = statusMsgEl.querySelector('.rp-pdf-prog-fill');
+                const existingStage = statusMsgEl.querySelector('.rp-pdf-prog-stage');
+                const existingDetail = statusMsgEl.querySelector('.rp-pdf-prog-detail');
+                const existingPct = statusMsgEl.querySelector('.rp-pdf-prog-pct');
+                if (existingFill && existingStage && existingDetail && existingPct && typeof nextPct === 'number') {
+                  existingStage.textContent = String(stage || 'Loading Document');
+                  existingDetail.textContent = String(detail || '');
+                  existingPct.textContent = `${nextPct}%`;
+                  existingFill.style.width = `${nextPct}%`;
+                  return;
+                }
+                const paletteMap = {
+                  indigo: { grad: 'linear-gradient(90deg, #4f46e5, #06b6d4)', badgeBg: '#eef2ff', badgeFg: '#4338ca' },
+                  teal: { grad: 'linear-gradient(90deg, #0d9488, #14b8a6)', badgeBg: '#f0fdfa', badgeFg: '#0f766e' },
+                  violet: { grad: 'linear-gradient(90deg, #7c3aed, #ec4899)', badgeBg: '#f5f3ff', badgeFg: '#6d28d9' }
+                };
+                const pal = paletteMap[tone] || paletteMap.indigo;
+                const displayPct = typeof nextPct === 'number' ? nextPct : _pdfProgressPct;
+                statusMsgEl.style.display = 'flex';
+                statusMsgEl.innerHTML = `
+                  <div style="width:100%; max-width:390px; background:var(--surface, #ffffff); border:1px solid var(--border, #e2e8f0); border-radius:16px; padding:22px 24px; box-shadow:0 16px 40px rgba(15,23,42,0.12); text-align:left;">
+                    <div style="display:flex; align-items:center; justify-content:space-between; gap:10px; margin-bottom:10px;">
+                      <div style="display:flex; align-items:center; gap:9px; min-width:0;">
+                        <i class="fa-solid fa-file-pdf" style="font-size:18px; color:${pal.badgeFg};"></i>
+                        <strong class="rp-pdf-prog-stage" style="font-size:14px; font-weight:800; color:var(--text, #0f172a); white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${escapeHtml(stage || 'Loading Document')}</strong>
+                      </div>
+                      <span class="rp-pdf-prog-pct mono-num" style="font-size:12.5px; font-weight:800; padding:3px 9px; border-radius:999px; background:${pal.badgeBg}; color:${pal.badgeFg}; flex-shrink:0;">${displayPct}%</span>
+                    </div>
+                    <div style="width:100%; height:9px; border-radius:999px; background:var(--background, #e2e8f0); overflow:hidden; margin-bottom:9px;">
+                      <div class="rp-pdf-prog-fill" style="height:100%; width:${displayPct}%; border-radius:999px; background:${pal.grad}; transition:width 240ms ease-out;"></div>
+                    </div>
+                    <div class="rp-pdf-prog-detail" style="font-size:12px; color:var(--text-muted, #475569); line-height:1.45;">${escapeHtml(detail || 'Preparing secure document stream...')}</div>
+                  </div>
+                `;
+              };
+
+              const startPdfProgressTrickle = (targetMaxPct, stage, detail, tone = 'indigo', stepMs = 420) => {
+                stopPdfProgressTrickle();
+                setPdfProgressUi(stage, detail, _pdfProgressPct, tone);
+                _pdfTrickleTimer = setInterval(() => {
+                  if (_rpPdfOpenSessionId !== mySessionId) {
+                    stopPdfProgressTrickle();
+                    return;
+                  }
+                  if (_pdfProgressPct < targetMaxPct) {
+                    const remaining = targetMaxPct - _pdfProgressPct;
+                    const bump = remaining > 18 ? 3 : (remaining > 6 ? 2 : 1);
+                    setPdfProgressUi(stage, detail, Math.min(targetMaxPct, _pdfProgressPct + bump), tone);
+                  }
+                }, stepMs);
+              };
+
+              window.__rpStopActivePdfLoaderTrickle = stopPdfProgressTrickle;
+              window.__rpSetActivePdfProgressUi = setPdfProgressUi;
+              window.__rpStartActivePdfTrickle = startPdfProgressTrickle;
+
+              const runProxyFetchOnce = async (useRange, forcePrepare = false) => {
                 const probeCtrl = new AbortController();
                 _rpActivePdfProbeController = probeCtrl;
-                const probeTimer = setTimeout(() => probeCtrl.abort(), useRange ? 16000 : 24000);
+                const probeTimer = setTimeout(() => probeCtrl.abort(), useRange ? 28000 : 32000);
+                const targetUrl = forcePrepare
+                  ? `${protectedProxyUrl}${protectedProxyUrl.includes('?') ? '&' : '?'}prepare=1`
+                  : protectedProxyUrl;
+                const hdrs = forcePrepare
+                  ? { 'X-RP-Range-Probe': '1' }
+                  : (useRange ? { Range: 'bytes=0-65535', 'X-RP-Range-Probe': '1' } : {});
                 try {
-                  return await fetch(protectedProxyUrl, {
+                  return await fetch(targetUrl, {
                     credentials: 'same-origin',
-                    headers: useRange ? { Range: 'bytes=0-65535', 'X-RP-Range-Probe': '1' } : {},
+                    headers: hdrs,
                     signal: probeCtrl.signal
                   });
                 } finally {
@@ -5386,61 +5513,65 @@ export async function openPdfModal(pdfUrl, title, accessLevel = 'public', target
                 }
               };
 
-              // 1. Primary: 64KB Range Probe (when local/Node media proxy is available) — with automatic plain-GET retry
-              if (protectedProxyUrl.startsWith('/api/media-proxy') && window.__RP_MEDIA_PROXY_AVAILABLE__ !== false) {
-                try {
-                  if (statusMsgEl) statusMsgEl.innerHTML = renderPdfLoaderHtml('Connecting to Document', 'Establishing secure study stream...', 14, 'indigo');
-                  let pResp = await runProxyFetchOnce(true);
-                  if (_rpPdfOpenSessionId !== mySessionId) return;
-
-                // Retry without Range header if upstream rejected Range (common on .gov.in / .nic.in servers)
-                if (!pResp.ok && pResp.status !== 202 && pResp.status !== 206 && pResp.status !== 404) {
+              const pollServerPdfDiskCacheUntilReady = async (initialBytes = 0) => {
+                knownByteLength = Math.max(knownByteLength, Number(initialBytes || 0));
+                const statusUrl = `${protectedProxyUrl}${protectedProxyUrl.includes('?') ? '&' : '?'}status=1`;
+                const deadline = Date.now() + 300000;
+                while (Date.now() < deadline && _rpPdfOpenSessionId === mySessionId) {
+                  await new Promise((r) => setTimeout(r, 700));
+                  if (_rpPdfOpenSessionId !== mySessionId) return false;
                   try {
-                    const plainResp = await runProxyFetchOnce(false);
-                    if (_rpPdfOpenSessionId !== mySessionId) return;
-                    if (plainResp.ok || plainResp.status === 206) pResp = plainResp;
-                  } catch (_plainErr) {}
+                    const sResp = await fetch(statusUrl, { credentials: 'same-origin' });
+                    const sJson = await sResp.json();
+                    if (sJson.status === 'ready') {
+                      if (Number(sJson.totalBytes || 0) > 0) knownByteLength = Number(sJson.totalBytes);
+                      return true;
+                    }
+                    if (sJson.status === 'error') {
+                      lastServerPdfErrorMsg = String(sJson.error || 'Could not prepare large PDF.');
+                      return false;
+                    }
+                    if (sJson.status === 'idle') {
+                      const prepResp = await runProxyFetchOnce(false, true);
+                      if (_rpPdfOpenSessionId !== mySessionId) return false;
+                      if (prepResp.status === 206 || prepResp.status === 200) {
+                        return prepResp;
+                      }
+                    }
+                    if (statusMsgEl) {
+                      stopPdfProgressTrickle();
+                      const rec = Number(sJson.receivedBytes || 0);
+                      const tot = Number(sJson.totalBytes || knownByteLength || 0);
+                      const pctVal = tot > 0
+                        ? Math.min(84, Math.max(15, Math.round(15 + (rec / tot) * 69)))
+                        : Math.min(80, _pdfProgressPct + 2);
+                      setPdfProgressUi(
+                        'Preparing Large PDF',
+                        tot > 0 ? `${formatMb(rec)} / ${formatMb(tot)} MB buffered for instant streaming` : `${formatMb(rec)} MB buffered...`,
+                        pctVal,
+                        'teal'
+                      );
+                    }
+                  } catch (_pollErr) {}
                 }
+                return false;
+              };
 
-                // Handle 202 Accepted: server is preparing local cache for large PDF
+              const processProxyResponse = async (pRespInit) => {
+                let pResp = pRespInit;
+                if (!pResp || _rpPdfOpenSessionId !== mySessionId) return null;
+
+                // Handle 202 Accepted: server is buffering large PDF (up to 550 MB) to disk cache
                 if (pResp.status === 202) {
                   let info = {};
                   try { info = await pResp.json(); } catch (_e) {}
-                  knownByteLength = Number(info.totalBytes || 0);
-                  const statusUrl = `${protectedProxyUrl}${protectedProxyUrl.includes('?') ? '&' : '?'}status=1`;
-                  const deadline = Date.now() + 240000;
-                  let cacheReady = false;
-                  while (Date.now() < deadline && _rpPdfOpenSessionId === mySessionId) {
-                    await new Promise((r) => setTimeout(r, 700));
-                    if (_rpPdfOpenSessionId !== mySessionId) return;
-                    try {
-                      const sResp = await fetch(statusUrl, { credentials: 'same-origin' });
-                      const sJson = await sResp.json();
-                      if (sJson.status === 'ready') {
-                        cacheReady = true;
-                        break;
-                      }
-                      if (sJson.status === 'error') {
-                        lastServerPdfErrorMsg = String(sJson.error || 'Could not prepare large PDF.');
-                        break;
-                      }
-                      if (statusMsgEl) {
-                        const rec = Number(sJson.receivedBytes || 0);
-                        const tot = Number(sJson.totalBytes || knownByteLength || 0);
-                        const pctVal = tot > 0 ? Math.min(99, Math.round((rec / tot) * 100)) : null;
-                        statusMsgEl.innerHTML = renderPdfLoaderHtml(
-                          'Preparing Large PDF',
-                          tot > 0 ? `${formatMb(rec)} / ${formatMb(tot)} MB buffered` : `${formatMb(rec)} MB received...`,
-                          pctVal,
-                          'teal'
-                        );
-                      }
-                    } catch (_pollErr) {}
-                  }
-                  if (_rpPdfOpenSessionId !== mySessionId) return;
-                  if (cacheReady) {
+                  const readyOrResp = await pollServerPdfDiskCacheUntilReady(Number(info.totalBytes || 0));
+                  if (_rpPdfOpenSessionId !== mySessionId) return null;
+                  if (readyOrResp === true) {
                     pResp = await runProxyFetchOnce(true);
-                    if (_rpPdfOpenSessionId !== mySessionId) return;
+                    if (_rpPdfOpenSessionId !== mySessionId) return null;
+                  } else if (readyOrResp && typeof readyOrResp === 'object' && 'status' in readyOrResp) {
+                    pResp = readyOrResp;
                   }
                 }
 
@@ -5452,34 +5583,38 @@ export async function openPdfModal(pdfUrl, title, accessLevel = 'public', target
                   const totalBytes = crMatch ? Number(crMatch[1]) : 0;
                   knownByteLength = totalBytes || knownByteLength;
                   const ab = await pResp.arrayBuffer();
-                  if (_rpPdfOpenSessionId !== mySessionId) return;
+                  if (_rpPdfOpenSessionId !== mySessionId) return null;
                   const firstChunk = new Uint8Array(ab);
                   const detectedImgMime = respContentType.startsWith('image/') ? respContentType : _detectImageMagicBytes(firstChunk);
                   if (detectedImgMime) {
                     showInlineImageInReader(buildProtectedMediaProxyUrl(rawUrl, 'image'));
-                    return;
+                    return 'HANDLED';
                   }
                   if (firstChunk.byteLength > 16 && isPdfMagicHeader(firstChunk)) {
                     if (totalBytes > 0 && firstChunk.byteLength >= totalBytes) {
                       fetchedPdfBytesForBlobFallback = firstChunk;
                       _storePdfBytesInCache(pdfCacheKey, firstChunk);
-                      pdfSource = { data: firstChunk.slice(0) };
-                    } else if (totalBytes > 0) {
+                      return { data: firstChunk.slice(0) };
+                    }
+                    if (totalBytes > 0) {
+                      const firstChunkBackup = firstChunk.slice(0);
                       activeRangeTransport = _createPdfRangeTransport(totalBytes, firstChunk, protectedProxyUrl);
                       if (activeRangeTransport) {
                         _rpActivePdfRangeTransport = activeRangeTransport;
+                        window.__rpActivePdfRangeMeta = { totalLength: totalBytes, firstChunkCopy: firstChunkBackup, fetchUrl: protectedProxyUrl };
                         if (statusMsgEl) {
-                          statusMsgEl.innerHTML = renderPdfLoaderHtml(
-                            'Streaming Page 1',
-                            `${formatMb(totalBytes)} MB PDF · Instant On-Demand Mode`,
-                            78,
+                          stopPdfProgressTrickle();
+                          setPdfProgressUi(
+                            'Streaming Document Structure',
+                            `${formatMb(totalBytes)} MB PDF · Page-by-Page Streaming Active`,
+                            74,
                             'teal'
                           );
                         }
-                        pdfSource = {
+                        return {
                           range: activeRangeTransport,
                           length: totalBytes,
-                          rangeChunkSize: 262144,
+                          rangeChunkSize: totalBytes > 20 * 1024 * 1024 ? 1048576 : 524288,
                           disableAutoFetch: true,
                           disableStream: true
                         };
@@ -5488,82 +5623,133 @@ export async function openPdfModal(pdfUrl, title, accessLevel = 'public', target
                   } else if (respContentType.includes('text/html')) {
                     nonPdfFallbackType = 'html';
                   }
-                } else if (pResp.ok && pResp.status === 200) {
+                  return null;
+                }
+
+                if (pResp.ok && pResp.status === 200) {
                   if (respContentType.startsWith('image/')) {
                     showInlineImageInReader(buildProtectedMediaProxyUrl(rawUrl, 'image'));
-                    return;
+                    return 'HANDLED';
                   }
                   const totalBytes = Number(pResp.headers.get('content-length') || 0);
                   knownByteLength = totalBytes || knownByteLength;
-                  if (totalBytes > 35 * 1024 * 1024) {
-                    proxyLargeStreamReady = true;
+                  if (totalBytes > 25 * 1024 * 1024) {
                     try { await pResp.body?.cancel(); } catch (_c) {}
-                  } else {
-                    let bytes = null;
-                    if (pResp.body && typeof pResp.body.getReader === 'function') {
-                      const reader = pResp.body.getReader();
-                      const chunks = [];
-                      let received = 0;
-                      let lastUiUpdate = 0;
-                      let overflowed = false;
-                      while (true) {
-                        const { done, value } = await reader.read();
-                        if (done) break;
-                        if (_rpPdfOpenSessionId !== mySessionId) {
-                          try { await reader.cancel(); } catch (_rc) {}
-                          return;
-                        }
-                        if (value) {
-                          received += value.byteLength;
-                          if (received > 35 * 1024 * 1024) {
-                            overflowed = true;
-                            try { await reader.cancel(); } catch (_rc) {}
-                            break;
-                          }
-                          chunks.push(value);
-                          const nowTs = Date.now();
-                          if (statusMsgEl && (nowTs - lastUiUpdate > 140 || (totalBytes > 0 && received >= totalBytes))) {
-                            lastUiUpdate = nowTs;
-                            const pctVal = totalBytes > 0 ? Math.min(99, Math.round((received / totalBytes) * 100)) : null;
-                            statusMsgEl.innerHTML = renderPdfLoaderHtml(
-                              'Downloading PDF Pages',
-                              totalBytes > 0 ? `${formatMb(received)} / ${formatMb(totalBytes)} MB loaded` : `${formatMb(received)} MB received...`,
-                              pctVal,
-                              'indigo'
-                            );
-                          }
-                        }
-                      }
-                      if (!overflowed) {
-                        const merged = new Uint8Array(received);
-                        let offset = 0;
-                        for (const c of chunks) {
-                          merged.set(c, offset);
-                          offset += c.byteLength;
-                        }
-                        bytes = merged;
-                      }
-                    } else {
-                      const ab = await pResp.arrayBuffer();
-                      if (ab && ab.byteLength > 16) bytes = new Uint8Array(ab);
+                    if (statusMsgEl) {
+                      stopPdfProgressTrickle();
+                      setPdfProgressUi(
+                        'Preparing Large PDF',
+                        `Buffering ${formatMb(totalBytes)} MB document on server for page-by-page viewing...`,
+                        18,
+                        'teal'
+                      );
                     }
-                    if (bytes && bytes.byteLength > 16) {
-                      const imgMime = _detectImageMagicBytes(bytes);
-                      if (imgMime) {
-                        const imgBlob = new Blob([bytes], { type: imgMime });
-                        window.__rpActivePdfBlobUrl = URL.createObjectURL(imgBlob);
-                        showInlineImageInReader(window.__rpActivePdfBlobUrl);
-                        return;
+                    const readyResult = await pollServerPdfDiskCacheUntilReady(totalBytes);
+                    if (_rpPdfOpenSessionId !== mySessionId) return null;
+                    if (readyResult === true) {
+                      const cachedRangeResp = await runProxyFetchOnce(true);
+                      if (cachedRangeResp.status === 206) {
+                        return await processProxyResponse(cachedRangeResp);
                       }
-                      if (isPdfMagicHeader(bytes)) {
-                        fetchedPdfBytesForBlobFallback = bytes;
-                        if (bytes.byteLength <= 20 * 1024 * 1024) {
-                          _storePdfBytesInCache(pdfCacheKey, bytes);
+                    }
+                    proxyLargeStreamReady = true;
+                    if (!lastServerPdfErrorMsg) {
+                      lastServerPdfErrorMsg = `This large PDF (${formatMb(totalBytes)} MB) is still buffering on the server. Click Retry Stream in a few seconds.`;
+                    }
+                    return null;
+                  }
+
+                  let bytes = null;
+                  let overflowed = false;
+                  if (pResp.body && typeof pResp.body.getReader === 'function') {
+                    const reader = pResp.body.getReader();
+                    const chunks = [];
+                    let received = 0;
+                    let lastUiUpdate = 0;
+                    while (true) {
+                      const { done, value } = await reader.read();
+                      if (done) break;
+                      if (_rpPdfOpenSessionId !== mySessionId) {
+                        try { await reader.cancel(); } catch (_rc) {}
+                        return null;
+                      }
+                      if (value) {
+                        received += value.byteLength;
+                        if (received > 25 * 1024 * 1024) {
+                          overflowed = true;
+                          knownByteLength = Math.max(knownByteLength, received);
+                          try { await reader.cancel(); } catch (_rc) {}
+                          break;
                         }
-                        pdfSource = { data: bytes.slice(0) };
-                      } else if (respContentType.includes('text/html') && !isGoogleDrive) {
-                        nonPdfFallbackType = 'html';
+                        chunks.push(value);
+                        const nowTs = Date.now();
+                        if (statusMsgEl && (nowTs - lastUiUpdate > 120 || (totalBytes > 0 && received >= totalBytes))) {
+                          lastUiUpdate = nowTs;
+                          stopPdfProgressTrickle();
+                          const pctVal = totalBytes > 0
+                            ? Math.min(82, Math.max(20, Math.round(20 + (received / totalBytes) * 62)))
+                            : Math.min(78, _pdfProgressPct + 2);
+                          setPdfProgressUi(
+                            'Downloading PDF Pages',
+                            totalBytes > 0 ? `${formatMb(received)} / ${formatMb(totalBytes)} MB loaded` : `${formatMb(received)} MB received...`,
+                            pctVal,
+                            'indigo'
+                          );
+                        }
                       }
+                    }
+                    if (!overflowed) {
+                      const merged = new Uint8Array(received);
+                      let offset = 0;
+                      for (const c of chunks) {
+                        merged.set(c, offset);
+                        offset += c.byteLength;
+                      }
+                      bytes = merged;
+                    }
+                  } else {
+                    const ab = await pResp.arrayBuffer();
+                    if (ab && ab.byteLength > 16) bytes = new Uint8Array(ab);
+                  }
+
+                  if (overflowed) {
+                    if (statusMsgEl) {
+                      stopPdfProgressTrickle();
+                      setPdfProgressUi(
+                        'Preparing Large PDF',
+                        'Switching large document (>25 MB) to page-by-page streaming...',
+                        24,
+                        'teal'
+                      );
+                    }
+                    const readyResult = await pollServerPdfDiskCacheUntilReady(knownByteLength);
+                    if (_rpPdfOpenSessionId !== mySessionId) return null;
+                    if (readyResult === true) {
+                      const cachedRangeResp = await runProxyFetchOnce(true);
+                      if (cachedRangeResp.status === 206) {
+                        return await processProxyResponse(cachedRangeResp);
+                      }
+                    }
+                    proxyLargeStreamReady = true;
+                    return null;
+                  }
+
+                  if (bytes && bytes.byteLength > 16) {
+                    const imgMime = _detectImageMagicBytes(bytes);
+                    if (imgMime) {
+                      const imgBlob = new Blob([bytes], { type: imgMime });
+                      window.__rpActivePdfBlobUrl = URL.createObjectURL(imgBlob);
+                      showInlineImageInReader(window.__rpActivePdfBlobUrl);
+                      return 'HANDLED';
+                    }
+                    if (isPdfMagicHeader(bytes)) {
+                      fetchedPdfBytesForBlobFallback = bytes;
+                      if (bytes.byteLength <= 20 * 1024 * 1024) {
+                        _storePdfBytesInCache(pdfCacheKey, bytes);
+                      }
+                      return { data: bytes.slice(0) };
+                    } else if (respContentType.includes('text/html') && !isGoogleDrive) {
+                      nonPdfFallbackType = 'html';
                     }
                   }
                 } else if (pResp.status !== 202 && pResp.status !== 404) {
@@ -5572,31 +5758,103 @@ export async function openPdfModal(pdfUrl, title, accessLevel = 'public', target
                     if (errJson && errJson.error) lastServerPdfErrorMsg = String(errJson.error);
                   } catch (_e) {}
                 }
+                return null;
+              };
+
+              // 1. Primary: 64KB Range Probe (when local/Node media proxy is available) — with automatic prepare fallback
+              if (protectedProxyUrl.startsWith('/api/media-proxy') && window.__RP_MEDIA_PROXY_AVAILABLE__ !== false) {
+                try {
+                  if (statusMsgEl) startPdfProgressTrickle(48, 'Connecting to Document', 'Establishing secure study stream...', 'indigo', 380);
+                  let pResp = await runProxyFetchOnce(true);
+                  stopPdfProgressTrickle();
+                  if (_rpPdfOpenSessionId !== mySessionId) return;
+
+                  // Retry using prepare mode if upstream rejected Range (common on .gov.in / .nic.in servers)
+                  if (!pResp.ok && pResp.status !== 202 && pResp.status !== 206 && pResp.status !== 404) {
+                    try {
+                      const prepResp = await runProxyFetchOnce(false, true);
+                      if (_rpPdfOpenSessionId !== mySessionId) return;
+                      if (prepResp.ok || prepResp.status === 206 || prepResp.status === 202) pResp = prepResp;
+                    } catch (_plainErr) {}
+                  }
+
+                  const proxyResult = await processProxyResponse(pResp);
+                  if (proxyResult === 'HANDLED' || _rpPdfOpenSessionId !== mySessionId) return;
+                  if (proxyResult) pdfSource = proxyResult;
                 } catch (_serverProxyErr) {}
               }
 
               if (_rpPdfOpenSessionId !== mySessionId) return;
 
-              // 2. Direct CORS fetch fallback (works immediately for GitHub raw, jsDelivr, and CORS-enabled public PDFs on static hosts)
+              // 2. Direct CORS fetch fallback (try 64KB Range first for up to 400 MB CORS PDFs, then full CORS fetch for <=35MB)
               if (!customPdfDoc && !pdfSource && !nonPdfFallbackType && /^https?:\/\//i.test(rawUrl) && !isGoogleDrive) {
                 try {
-                  const directResp = await fetch(rawUrl, { mode: 'cors' });
-                  if (_rpPdfOpenSessionId !== mySessionId) return;
-                  if (directResp.ok) {
-                    const ab = await directResp.arrayBuffer();
-                    const bytes = new Uint8Array(ab);
-                    const imgMime = _detectImageMagicBytes(bytes);
-                    if (imgMime) {
-                      const imgBlob = new Blob([bytes], { type: imgMime });
-                      window.__rpActivePdfBlobUrl = URL.createObjectURL(imgBlob);
-                      showInlineImageInReader(window.__rpActivePdfBlobUrl);
-                      return;
+                  let directRangeHandled = false;
+                  try {
+                    const rangeResp = await fetch(rawUrl, { mode: 'cors', headers: { Range: 'bytes=0-65535' } });
+                    if (_rpPdfOpenSessionId !== mySessionId) return;
+                    if (rangeResp.status === 206) {
+                      const cr = String(rangeResp.headers.get('content-range') || '');
+                      const crMatch = cr.match(/bytes\s+\d+-\d+\/(\d+)/i);
+                      const tot = crMatch ? Number(crMatch[1]) : 0;
+                      const chunkBuf = new Uint8Array(await rangeResp.arrayBuffer());
+                      if (tot > 0 && isPdfMagicHeader(chunkBuf)) {
+                        if (chunkBuf.byteLength >= tot) {
+                          fetchedPdfBytesForBlobFallback = chunkBuf;
+                          if (chunkBuf.byteLength <= 20 * 1024 * 1024) _storePdfBytesInCache(pdfCacheKey, chunkBuf);
+                          pdfSource = { data: chunkBuf.slice(0) };
+                        } else {
+                          const directFirstBackup = chunkBuf.slice(0);
+                          const directRange = _createPdfRangeTransport(tot, chunkBuf, rawUrl);
+                          if (directRange) {
+                            _rpActivePdfRangeTransport = directRange;
+                            window.__rpActivePdfRangeMeta = { totalLength: tot, firstChunkCopy: directFirstBackup, fetchUrl: rawUrl };
+                            pdfSource = {
+                              range: directRange,
+                              length: tot,
+                              rangeChunkSize: tot > 20 * 1024 * 1024 ? 1048576 : 524288,
+                              disableAutoFetch: true,
+                              disableStream: true
+                            };
+                          }
+                        }
+                        directRangeHandled = true;
+                      }
+                    } else if (rangeResp.ok) {
+                      const cLen = Number(rangeResp.headers.get('content-length') || 0);
+                      if (cLen > 40 * 1024 * 1024) {
+                        try { await rangeResp.body?.cancel(); } catch (_c) {}
+                        lastServerPdfErrorMsg = `Large PDF (${formatMb(cLen)} MB) requires the streaming proxy (Range 206 not supported directly by source host).`;
+                        directRangeHandled = true;
+                      }
                     }
-                    if (isPdfMagicHeader(bytes)) {
-                      lastServerPdfErrorMsg = '';
-                      fetchedPdfBytesForBlobFallback = bytes;
-                      if (bytes.byteLength <= 20 * 1024 * 1024) _storePdfBytesInCache(pdfCacheKey, bytes);
-                      pdfSource = { data: bytes.slice(0) };
+                  } catch (_corsRangeErr) {}
+
+                  if (!directRangeHandled) {
+                    const directResp = await fetch(rawUrl, { mode: 'cors' });
+                    if (_rpPdfOpenSessionId !== mySessionId) return;
+                    if (directResp.ok) {
+                      const cLen = Number(directResp.headers.get('content-length') || 0);
+                      if (cLen > 45 * 1024 * 1024) {
+                        try { await directResp.body?.cancel(); } catch (_c) {}
+                        lastServerPdfErrorMsg = `This large PDF (${formatMb(cLen)} MB) requires server Range streaming to open without downloading.`;
+                      } else {
+                        const ab = await directResp.arrayBuffer();
+                        const bytes = new Uint8Array(ab);
+                        const imgMime = _detectImageMagicBytes(bytes);
+                        if (imgMime) {
+                          const imgBlob = new Blob([bytes], { type: imgMime });
+                          window.__rpActivePdfBlobUrl = URL.createObjectURL(imgBlob);
+                          showInlineImageInReader(window.__rpActivePdfBlobUrl);
+                          return;
+                        }
+                        if (isPdfMagicHeader(bytes)) {
+                          lastServerPdfErrorMsg = '';
+                          fetchedPdfBytesForBlobFallback = bytes;
+                          if (bytes.byteLength <= 20 * 1024 * 1024) _storePdfBytesInCache(pdfCacheKey, bytes);
+                          pdfSource = { data: bytes.slice(0) };
+                        }
+                      }
                     }
                   }
                 } catch (_corsErr) {}
@@ -5605,8 +5863,9 @@ export async function openPdfModal(pdfUrl, title, accessLevel = 'public', target
               // 3. Google Drive Cloud Relay fallback for Drive PDFs/images when server proxy is unavailable or slow
               if (!customPdfDoc && !pdfSource && isGoogleDrive && (!knownByteLength || knownByteLength < 25 * 1024 * 1024)) {
                 try {
-                  if (statusMsgEl) statusMsgEl.innerHTML = renderPdfLoaderHtml('Fetching Study Document', 'Loading via secure cloud relay...', 52, 'violet');
+                  if (statusMsgEl) startPdfProgressTrickle(76, 'Fetching Study Document', 'Loading via secure cloud relay...', 'violet', 400);
                   const proxyRes = await apiCall('getDriveFileBase64', { fileUrl: rawUrl, url: rawUrl }, true);
+                  stopPdfProgressTrickle();
                   if (_rpPdfOpenSessionId !== mySessionId) return;
                   if (proxyRes && proxyRes.success && proxyRes.base64) {
                     const binStr = atob(proxyRes.base64);
@@ -5643,7 +5902,15 @@ export async function openPdfModal(pdfUrl, title, accessLevel = 'public', target
 
           if (!customPdfDoc && pdfSource) {
             const statusMsgEl = document.getElementById('custom-pdf-status-msg');
-            if (statusMsgEl) statusMsgEl.innerHTML = renderPdfLoaderHtml('Rendering Page 1', 'Preparing crisp document view...', 90, 'teal');
+            const setProg = typeof window.__rpSetActivePdfProgressUi === 'function' ? window.__rpSetActivePdfProgressUi : null;
+            const startTrickle = typeof window.__rpStartActivePdfTrickle === 'function' ? window.__rpStartActivePdfTrickle : null;
+            const stopTrickle = typeof window.__rpStopActivePdfLoaderTrickle === 'function' ? window.__rpStopActivePdfLoaderTrickle : null;
+            if (setProg) {
+              setProg('Parsing PDF Pages', 'Reading document index & page layout...', 84, 'teal');
+            } else if (statusMsgEl) {
+              statusMsgEl.innerHTML = renderPdfLoaderHtml('Parsing PDF Pages', 'Reading document index & page layout...', 84, 'teal');
+            }
+            if (startTrickle) startTrickle(95, 'Parsing PDF Pages', 'Reading document index & page layout...', 'teal', 320);
             const loadWithPdfJs = async (disableWorkerFlag) => {
               const task = pdfjsLib.getDocument({
                 ...pdfSource,
@@ -5651,23 +5918,53 @@ export async function openPdfModal(pdfUrl, title, accessLevel = 'public', target
                 cMapUrl: 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/cmaps/',
                 cMapPacked: true
               });
+              task.onProgress = (prog) => {
+                if (_rpPdfOpenSessionId !== mySessionId || !prog) return;
+                const loaded = Number(prog.loaded || 0);
+                const total = Number(prog.total || knownByteLength || 0);
+                if (total > 0 && setProg) {
+                  const pct = Math.min(96, Math.max(82, Math.round(82 + (loaded / total) * 14)));
+                  const loadedMb = (loaded / (1024 * 1024)).toFixed(1);
+                  const totalMb = (total / (1024 * 1024)).toFixed(1);
+                  setProg('Loading Document Index', `${loadedMb} / ${totalMb} MB processed`, pct, 'teal');
+                }
+              };
               if (pdfSource.range && typeof pdfSource.range.transportReady === 'function') {
                 pdfSource.range.transportReady();
               }
               return await Promise.race([
                 task.promise,
-                new Promise((_, reject) => setTimeout(() => reject(new Error('PDF_PARSE_TIMEOUT')), 15000))
+                new Promise((_, reject) => setTimeout(() => reject(new Error('PDF_PARSE_TIMEOUT')), pdfSource.range ? 90000 : 30000))
               ]);
             };
             try {
               customPdfDoc = await loadWithPdfJs(false);
             } catch (_workerErr) {
-              if (_rpPdfOpenSessionId !== mySessionId) return;
-              // Retry without web worker if CDN worker failed/stalled in strict browser/iframe
-              if (pdfSource.data) {
+              if (_rpPdfOpenSessionId !== mySessionId) {
+                if (stopTrickle) stopTrickle();
+                return;
+              }
+              // Retry without web worker with a fresh untransferred buffer / fresh range transport
+              if (pdfSource.range && window.__rpActivePdfRangeMeta) {
+                const rm = window.__rpActivePdfRangeMeta;
+                try { if (_rpActivePdfRangeTransport && typeof _rpActivePdfRangeTransport.abort === 'function') _rpActivePdfRangeTransport.abort(); } catch (_a) {}
+                const freshRange = _createPdfRangeTransport(rm.totalLength, rm.firstChunkCopy.slice(0), rm.fetchUrl);
+                if (freshRange) {
+                  _rpActivePdfRangeTransport = freshRange;
+                  pdfSource = {
+                    range: freshRange,
+                    length: rm.totalLength,
+                    rangeChunkSize: rm.totalLength > 20 * 1024 * 1024 ? 1048576 : 524288,
+                    disableAutoFetch: true,
+                    disableStream: true
+                  };
+                }
+              } else if (pdfSource.data) {
                 pdfSource = { data: fetchedPdfBytesForBlobFallback ? fetchedPdfBytesForBlobFallback.slice(0) : pdfSource.data };
               }
               customPdfDoc = await loadWithPdfJs(true);
+            } finally {
+              if (stopTrickle) stopTrickle();
             }
             if (_rpPdfOpenSessionId !== mySessionId) return;
             _storePdfDocInCache(pdfCacheKey, customPdfDoc);
@@ -5678,9 +5975,12 @@ export async function openPdfModal(pdfUrl, title, accessLevel = 'public', target
             const previewCap = Number(window.__activeReaderDocMeta?.maxPreviewPages || 0);
             customPdfTotalPages = previewCap > 0 ? Math.min(rawNumPages, previewCap) : rawNumPages;
             customPdfPageNum = 1;
+            if (typeof window.__rpSetActivePdfProgressUi === 'function') {
+              window.__rpSetActivePdfProgressUi('Rendering Page 1', `Drawing page 1 of ${customPdfTotalPages}...`, 98, 'teal');
+            }
+            await renderCustomPdfPage(customPdfPageNum);
             const statusMsg = document.getElementById('custom-pdf-status-msg');
             if (statusMsg) statusMsg.style.display = 'none';
-            await renderCustomPdfPage(customPdfPageNum);
             if (customPdfTotalPages > 1) {
               const docRef = customPdfDoc;
               setTimeout(() => {
@@ -5711,7 +6011,7 @@ export async function openPdfModal(pdfUrl, title, accessLevel = 'public', target
           embedTargetUrl = window.__rpActivePdfBlobUrl;
           lastServerPdfErrorMsg = '';
         } catch (_blobErr) {}
-      } else if (proxyLargeStreamReady && protectedProxyUrl.startsWith('/api/media-proxy')) {
+      } else if (proxyLargeStreamReady && !lastServerPdfErrorMsg && knownByteLength <= 25 * 1024 * 1024 && protectedProxyUrl.startsWith('/api/media-proxy')) {
         embedTargetUrl = protectedProxyUrl;
       }
 
@@ -6385,10 +6685,15 @@ function _sendLiveExamProctorBeat(statusVal = 'active') {
   try {
     const u = portalState.currentUser;
     const lt = _rpProctorHbCtx || window.activeScheduledLiveTestObj;
-    if (!u || !u.userId || u.userId === 'GUEST' || !lt) return;
+    if (!u || !u.userId || u.userId === 'GUEST' || !u.sessionToken || !lt) return;
     fetch('/api/proctoring-heartbeat', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      credentials: 'same-origin',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-rp-user-id': String(u.userId),
+        'x-rp-session-token': String(u.sessionToken)
+      },
       body: JSON.stringify({
         userId: u.userId,
         userName: u.name || u.userId,
@@ -6516,14 +6821,13 @@ export function renderAdminEvaluationRulesTable() {
         pageIndicator.innerText = `Page ${portalState.currentEvalRulesPage} of ${totalPages} (${keys.length} total rules)`;
       }
 
-      let html = `<div class="table-responsive" style="overflow-x: auto; -webkit-overflow-scrolling: touch; border-radius: 10px; border: 1px solid var(--border);"><table class="rp-admin-clean-table" style="min-width: 980px; font-size: 12px;">
+      let html = `<div class="table-responsive" style="overflow-x: auto; -webkit-overflow-scrolling: touch; border-radius: 10px; border: 1px solid var(--border);"><table class="rp-admin-clean-table" style="min-width: 840px; font-size: 12px;">
         <thead><tr>
-          <th style="min-width: 180px;">Exam / Rule Key</th>
-          <th style="min-width: 135px;">Word Count / CBT Marking</th>
-          <th style="min-width: 155px;">Min Submit Time / Initial Passage / CBT Timer</th>
-          <th style="min-width: 145px;">Total Marks / Passing (%)</th>
-          <th style="min-width: 115px;">Verb Ded. / Merged Sections</th>
-          <th style="min-width: 120px;">Backspace / Mode</th>
+          <th style="min-width: 185px;">Exam / Rule Key</th>
+          <th style="min-width: 145px;">Word Count / CBT Marking</th>
+          <th style="min-width: 165px;">Initial Passage / CBT Timer</th>
+          <th style="min-width: 150px;">Total Marks / Passing (%)</th>
+          <th style="min-width: 130px;">Backspace / Mode</th>
           <th style="min-width: 235px;">Actions</th>
         </tr></thead><tbody>`;
 
@@ -6536,9 +6840,8 @@ export function renderAdminEvaluationRulesTable() {
               ? `LIMITED (${rule.backspaceLimit || 20})`
               : (rule.backspaceMode === 'until_space' ? 'UNTIL SPACEBAR' : (rule.backspaceMode || 'on').toUpperCase()));
         const wordRuleDisplay = isCbtRule
-          ? `<span style="color:#16a34a;font-weight:800;">+${rule.cbtCorrectMarks ?? 1}</span> / <span style="color:#dc2626;font-weight:800;">-${rule.cbtWrongMarks ?? 0.25}</span>`
+          ? `<span style="color:#16a34a;font-weight:800;">+${rule.cbtCorrectMarks ?? 1}</span> / <span style="color:#dc2626;font-weight:800;">-${rule.cbtWrongMarks ?? 0.25}</span>${Array.isArray(rule.cbtSectionGroups) && rule.cbtSectionGroups.length > 0 ? `<div style="font-size:10.5px;color:var(--text-muted);">${rule.cbtSectionGroups.length} Sec Group(s)</div>` : ''}`
           : (rule.wordCountRule === '5stroke' ? '5 Strokes = 1 Word' : '1 Space = 1 Word');
-        const minTimeSec = parseInt(rule.minTimeSeconds ?? rule.minSubmitTimeSec) || 0;
         const effInitMode = rule.initialWordsMode || rule.minInitialWordsMode || 'all';
         const effInitWords = parseInt(rule.initialWords ?? rule.minInitialWords) || 0;
         const initUnit = rule.wordCountRule === '5stroke' ? 'Strokes' : 'Words';
@@ -6548,9 +6851,6 @@ export function renderAdminEvaluationRulesTable() {
               ? 'Complete Passage'
               : `${effInitWords} ${initUnit}`);
         const unifiedPass = rule.passingAccuracy !== undefined ? rule.passingAccuracy : (rule.passingMarks !== undefined ? rule.passingMarks : 85);
-        const verbDed = isCbtRule
-          ? (Array.isArray(rule.cbtSectionGroups) && rule.cbtSectionGroups.length > 0 ? `${rule.cbtSectionGroups.length} Sec Group(s)` : 'Standard Sections')
-          : `-${rule.deductVerbForm !== undefined ? rule.deductVerbForm : (rule.deductVerb !== undefined ? rule.deductVerb : 0.5)}`;
 
         const safeRowId = `adm-eval-full-row-${String(key || '').replace(/[^a-zA-Z0-9_-]/g, '_')}`;
         const safeKeyArg = String(key || '').replace(/\\/g, '\\\\').replace(/'/g, "\\'");
@@ -6560,9 +6860,8 @@ export function renderAdminEvaluationRulesTable() {
         html += `<tr>
           <td><strong>${escapeHtml(key || '-')}</strong>${rule.examDisplayName ? `<div style="font-size:10.5px;color:var(--text-muted);">${escapeHtml(rule.examDisplayName)}</div>` : ''}</td>
           <td style="white-space:nowrap;">${wordRuleDisplay}</td>
-          <td style="white-space:nowrap;">${minTimeSec}s / ${initWordsLabel}</td>
+          <td style="white-space:nowrap;">${initWordsLabel}</td>
           <td style="white-space:nowrap;">${rule.totalMarks || 100} / <strong>${unifiedPass}%</strong> (Pass: ${rule.passingMarks ?? unifiedPass})</td>
-          <td style="white-space:nowrap;">${verbDed}</td>
           <td><span class="role-badge" style="white-space:nowrap; background:${isCbtRule ? '#0284c7' : (rule.backspaceMode === 'off' ? 'var(--danger)' : (rule.backspaceMode === 'limited' || rule.backspaceMode === 'until_space' ? '#f59e0b' : 'var(--success)'))}">${bsDisplay}</span></td>
           <td style="min-width: 235px;">
             <div style="display:flex; gap:6px; flex-wrap:nowrap; align-items:center; white-space:nowrap;">
@@ -6573,7 +6872,7 @@ export function renderAdminEvaluationRulesTable() {
           </td>
         </tr>
         <tr id="${safeRowId}" style="display:none; background:var(--background);">
-          <td colspan="7" style="padding:12px 14px; white-space: normal; overflow-wrap: anywhere;">
+          <td colspan="6" style="padding:12px 14px; white-space: normal; overflow-wrap: anywhere;">
             <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(220px, 1fr)); gap:8px 14px; font-size:11.5px; color:var(--text); line-height:1.5; white-space: normal;">
               ${fullDetailsHtml}
             </div>
@@ -8161,7 +8460,8 @@ function _syncActiveWordRangeToLiveReadAloudAndClock() {
           const words = window.populateExerciseHardWordsChips(rangeInfo.sliceText || '');
           if (hwBtn) hwBtn.innerHTML = `<i class="fa-solid fa-eye-slash"></i> Hide Words (${Array.isArray(words) ? words.length : 0})`;
         } else if (hwBtn) {
-          hwBtn.innerHTML = `<i class="fa-solid fa-eye"></i> 50 Hard Words`;
+          const words = window.populateExerciseHardWordsChips(rangeInfo.sliceText || '');
+          hwBtn.innerHTML = `<i class="fa-solid fa-eye"></i> Show Words (${Array.isArray(words) ? words.length : 0})`;
         }
       }
       _syncWordPauseStateToUnifiedWindow();
@@ -8746,7 +9046,8 @@ window.__rpLiveReadAloudState = {
       cursor: 0,
       correctCount: 0,
       errors: [],
-      lastAlert: '',
+      lastAlert: null,
+      lastHeardText: '',
       voiceFeedback: true,
       pausedForAlert: false
     };
@@ -8772,6 +9073,28 @@ function _speakReadAloudInstruction(msg, onDone) {
       } catch (e) {
         if (typeof onDone === 'function') onDone();
       }
+    }
+
+function _renderReadAloudAlertHtml(alertObj) {
+      if (!alertObj) return '';
+      if (typeof alertObj === 'string') {
+        const plain = alertObj.replace(/<[^>]*>/g, '').trim();
+        return escapeHtml(plain);
+      }
+      const title = escapeHtml(alertObj.title || 'Check Word');
+      const spoken = escapeHtml(alertObj.spoken || '');
+      const expected = escapeHtml(alertObj.expected || '');
+      const prevWord = escapeHtml(alertObj.prevWord || '');
+      const resumeCue = prevWord
+        ? `Start again from <strong style="color:#059669;">"${expected}"</strong> (right after previous word <strong style="color:#1d4ed8;">"${prevWord}"</strong>).`
+        : `Start again from <strong style="color:#059669;">"${expected}"</strong>.`;
+      if (alertObj.kind === 'omission') {
+        return `<strong>${title}:</strong> You skipped <strong style="color:#059669;">"${expected}"</strong> (heard "${spoken}"). ${resumeCue}`;
+      }
+      if (alertObj.kind === 'extra') {
+        return `<strong>${title}:</strong> You repeated <span style="color:#7c3aed; font-weight:800;">"${spoken}"</span>. ${resumeCue}`;
+      }
+      return `<strong>${title}:</strong> You said <span style="color:#dc2626; font-weight:800;">"${spoken}"</span> instead of <strong style="color:#059669;">"${expected}"</strong>. ${resumeCue}`;
     }
 
 window.renderLiveReadAloudStage = function() {
@@ -8800,12 +9123,24 @@ window.renderLiveReadAloudStage = function() {
       if (alertEl) {
         if (st.lastAlert) {
           alertEl.style.display = 'flex';
-          alertEl.innerHTML = `<i class="fa-solid fa-triangle-exclamation" style="color:#dc2626; font-size:15px; flex-shrink:0;"></i><span>${escapeHtml(st.lastAlert)}</span>`;
+          alertEl.innerHTML = `<i class="fa-solid fa-triangle-exclamation" style="color:#dc2626; font-size:15px; flex-shrink:0; margin-top:2px;"></i><span style="line-height:1.45;">${_renderReadAloudAlertHtml(st.lastAlert)}</span>`;
         } else {
           alertEl.style.display = 'none';
           alertEl.innerHTML = '';
         }
       }
+
+      const prevWordRaw = st.cursor > 0 ? st.words[st.cursor - 1] : '';
+      const curWordRaw = st.cursor < total ? st.words[st.cursor] : '';
+      const cueStripHtml = total > 0
+        ? `<div style="width:100%; display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:8px; margin-bottom:8px; padding:7px 10px; border-radius:8px; background:var(--surface); border:1px solid var(--border); font-size:11.5px;">
+             <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
+               ${prevWordRaw ? `<span style="color:var(--text-muted); font-weight:700;">Previous Word: <strong style="color:#1d4ed8; background:rgba(37,99,235,0.1); padding:1px 6px; border-radius:5px;">${escapeHtml(prevWordRaw)}</strong></span><span style="color:var(--text-muted);">→</span>` : ''}
+               ${curWordRaw ? `<span style="color:var(--secondary); font-weight:800;">Start Reading From: <strong style="color:#ffffff; background:#2563eb; padding:2px 8px; border-radius:6px;">${escapeHtml(curWordRaw)}</strong></span>` : '<span style="color:#059669; font-weight:800;">✅ Passage Completed!</span>'}
+             </div>
+             ${st.active || st.lastHeardText ? `<div style="font-size:11px; color:var(--text-muted); font-weight:700;"><i class="fa-solid fa-microphone" style="color:${st.active ? '#e11d48' : 'var(--text-muted)'};"></i> Heard: <strong style="color:var(--secondary);">${escapeHtml(st.lastHeardText || 'Listening...')}</strong></div>` : ''}
+           </div>`
+        : '';
 
       // Show a focused rolling window around the current word so long passages stay crisp & readable
       const winStart = Math.max(0, st.cursor - 12);
@@ -8813,7 +9148,9 @@ window.renderLiveReadAloudStage = function() {
       const chips = [];
       for (let idx = winStart; idx < winEnd; idx++) {
         const wordTxt = escapeHtml(st.words[idx]);
-        if (idx < st.cursor) {
+        if (idx === st.cursor - 1) {
+          chips.push(`<span title="Previous word (read right after this)" style="padding:2px 7px; border-radius:6px; background:rgba(37,99,235,0.14); border:1px solid rgba(37,99,235,0.35); color:#1d4ed8; font-weight:800;">${wordTxt}</span>`);
+        } else if (idx < st.cursor) {
           chips.push(`<span style="padding:2px 6px; border-radius:5px; background:rgba(16,185,129,0.14); color:#047857; font-weight:700;">${wordTxt}</span>`);
         } else if (idx === st.cursor) {
           chips.push(`<span style="padding:3px 8px; border-radius:6px; background:#2563eb; color:#ffffff; font-weight:900; box-shadow:0 3px 10px rgba(37,99,235,0.35);">${wordTxt}</span>`);
@@ -8822,7 +9159,7 @@ window.renderLiveReadAloudStage = function() {
         }
       }
       stageEl.innerHTML = chips.length > 0
-        ? chips.join(' ')
+        ? `${cueStripHtml}<div style="display:flex; flex-wrap:wrap; gap:5px; align-items:center; width:100%;">${chips.join(' ')}</div>`
         : '<span style="color:var(--text-muted);">No master passage words available for read-aloud checking.</span>';
     };
 
@@ -8830,7 +9167,8 @@ window.jumpReadAloudCursor = function(idx) {
       const st = window.__rpLiveReadAloudState;
       if (!st.words.length) return;
       st.cursor = Math.max(0, Math.min(st.words.length - 1, Number(idx) || 0));
-      st.lastAlert = '';
+      st.lastAlert = null;
+      st.lastHeardText = '';
       window.renderLiveReadAloudStage();
     };
 
@@ -8844,7 +9182,7 @@ window.skipCurrentReadAloudWord = function() {
         spoken: '(Skipped)'
       });
       st.cursor++;
-      st.lastAlert = '';
+      st.lastAlert = null;
       window.renderLiveReadAloudStage();
       if (st.cursor >= st.words.length) window.stopLiveReadAloudChecker(true);
     };
@@ -8889,7 +9227,10 @@ window.renderLiveReadAloudResultCard = function() {
 function _processSpokenWordsForReadAloud(transcriptChunk) {
       const st = window.__rpLiveReadAloudState;
       if (!st.active || st.pausedForAlert) return;
-      const spokenTokens = String(transcriptChunk || '').trim().split(/\s+/).filter(Boolean);
+      const cleanTranscript = String(transcriptChunk || '').trim();
+      if (!cleanTranscript) return;
+      st.lastHeardText = cleanTranscript.slice(-80);
+      const spokenTokens = cleanTranscript.split(/\s+/).filter(Boolean);
       if (spokenTokens.length === 0) return;
 
       for (let i = 0; i < spokenTokens.length; i++) {
@@ -8907,30 +9248,47 @@ function _processSpokenWordsForReadAloud(transcriptChunk) {
         if (spokenNorm === expectedNorm) {
           st.correctCount++;
           st.cursor++;
-          st.lastAlert = '';
+          st.lastAlert = null;
           window.renderLiveReadAloudStage();
           continue;
         }
 
-        // Check if user skipped 1 word (spoken matches next master word)
         const nextExpectedRaw = st.cursor + 1 < st.words.length ? st.words[st.cursor + 1] : '';
         const nextExpectedNorm = _normReadWord(nextExpectedRaw);
-        // Check if user repeated the previous word (extra word)
         const prevExpectedRaw = st.cursor > 0 ? st.words[st.cursor - 1] : '';
         const prevExpectedNorm = _normReadWord(prevExpectedRaw);
+        const afterPrevSpeech = prevExpectedRaw ? `, right after ${prevExpectedRaw}` : '';
 
         let errorType = 'Misread / Wrong Word';
-        let voiceInstruction = `Incorrect! You said ${spokenRaw}. The correct word is ${expectedRaw}. Please continue from ${expectedRaw}.`;
-        let alertHtml = `<strong>Incorrect (Misread):</strong> You said <span style="color:#dc2626;">"${escapeHtml(spokenRaw)}"</span> instead of <strong style="color:#059669;">"${escapeHtml(expectedRaw)}"</strong>. Continue reading from <strong>"${escapeHtml(expectedRaw)}"</strong>.`;
+        let alertObj = {
+          kind: 'misread',
+          title: 'Incorrect (Misread)',
+          spoken: spokenRaw,
+          expected: expectedRaw,
+          prevWord: prevExpectedRaw
+        };
+        let voiceInstruction = `Incorrect! You said ${spokenRaw}. The correct word is ${expectedRaw}. Please start again from ${expectedRaw}${afterPrevSpeech}.`;
 
         if (nextExpectedNorm && spokenNorm === nextExpectedNorm) {
           errorType = 'Omission / Skipped';
-          voiceInstruction = `Wait! You skipped the word ${expectedRaw}. Please read again from ${expectedRaw}.`;
-          alertHtml = `<strong>Word Omitted:</strong> You skipped <strong style="color:#059669;">"${escapeHtml(expectedRaw)}"</strong> (said "${escapeHtml(spokenRaw)}"). Please continue again from <strong>"${escapeHtml(expectedRaw)}"</strong>.`;
+          alertObj = {
+            kind: 'omission',
+            title: 'Word Omitted',
+            spoken: spokenRaw,
+            expected: expectedRaw,
+            prevWord: prevExpectedRaw
+          };
+          voiceInstruction = `Wait! You skipped ${expectedRaw}. Please start again from ${expectedRaw}${afterPrevSpeech}.`;
         } else if (prevExpectedNorm && spokenNorm === prevExpectedNorm) {
           errorType = 'Extra Word';
-          voiceInstruction = `Extra word ${spokenRaw}. Please continue from ${expectedRaw}.`;
-          alertHtml = `<strong>Extra Word Detected:</strong> You repeated <span style="color:#7c3aed;">"${escapeHtml(spokenRaw)}"</span>. Continue from <strong style="color:#059669;">"${escapeHtml(expectedRaw)}"</strong>.`;
+          alertObj = {
+            kind: 'extra',
+            title: 'Extra Word Detected',
+            spoken: spokenRaw,
+            expected: expectedRaw,
+            prevWord: prevExpectedRaw
+          };
+          voiceInstruction = `Extra word ${spokenRaw}. Please continue from ${expectedRaw}${afterPrevSpeech}.`;
         }
 
         st.errors.push({
@@ -8939,7 +9297,7 @@ function _processSpokenWordsForReadAloud(transcriptChunk) {
           expected: expectedRaw,
           spoken: spokenRaw
         });
-        st.lastAlert = alertHtml;
+        st.lastAlert = alertObj;
         st.pausedForAlert = true;
         window.renderLiveReadAloudStage();
         window.renderLiveReadAloudResultCard();
@@ -8983,7 +9341,8 @@ window.startLiveReadAloudChecker = function() {
         st.cursor = 0;
         st.correctCount = 0;
         st.errors = [];
-        st.lastAlert = '';
+        st.lastAlert = null;
+        st.lastHeardText = '';
       }
       st.active = true;
       st.pausedForAlert = false;
@@ -8992,17 +9351,29 @@ window.startLiveReadAloudChecker = function() {
       const hasHindi = /[\u0900-\u097F]/.test(words.join(' '));
       rec.lang = hasHindi ? 'hi-IN' : 'en-IN';
       rec.continuous = true;
-      rec.interimResults = false;
+      rec.interimResults = true;
+      rec.maxAlternatives = 1;
 
       rec.onresult = (event) => {
+        if (!st.active || st.pausedForAlert) return;
+        let interimStr = '';
         for (let r = event.resultIndex; r < event.results.length; r++) {
-          if (event.results[r].isFinal && event.results[r][0]) {
-            _processSpokenWordsForReadAloud(event.results[r][0].transcript);
+          const resItem = event.results[r];
+          const txt = resItem && resItem[0] ? String(resItem[0].transcript || '').trim() : '';
+          if (!txt) continue;
+          if (resItem.isFinal) {
+            _processSpokenWordsForReadAloud(txt);
+          } else {
+            interimStr += (interimStr ? ' ' : '') + txt;
           }
+        }
+        if (interimStr && !st.pausedForAlert) {
+          st.lastHeardText = interimStr.slice(-80);
+          window.renderLiveReadAloudStage();
         }
       };
       rec.onerror = (ev) => {
-        if (ev && ev.error === 'not-allowed') {
+        if (ev && (ev.error === 'not-allowed' || ev.error === 'service-not-allowed')) {
           showToast('🎙️ Microphone permission denied. Please allow mic access to use Live Read-Aloud Checker.');
           window.stopLiveReadAloudChecker(false);
         }
@@ -9962,6 +10333,13 @@ export function openLearningStudioPracticeScreen() {
       }
       if (setupScreen) setupScreen.style.display = 'none';
       if (practiceScreen) {
+        if (practiceScreen.parentElement && practiceScreen.parentElement !== document.body) {
+          window.__rpLearningPracticeHome = {
+            parent: practiceScreen.parentElement,
+            nextSibling: practiceScreen.nextSibling
+          };
+          document.body.appendChild(practiceScreen);
+        }
         practiceScreen.classList.add('rp-practice-fs-on');
         practiceScreen.style.display = 'flex';
         practiceScreen.scrollTop = 0;
@@ -9984,6 +10362,10 @@ export function openLearningStudioPracticeScreen() {
           } catch (_fErr) {
             try { input.focus(); } catch (_f2) {}
           }
+          const splitEl = document.getElementById('learning-studio-workspace-split');
+          if (splitEl && typeof splitEl.scrollIntoView === 'function') {
+            try { splitEl.scrollIntoView({ block: 'nearest', behavior: 'instant' }); } catch (_sErr) {}
+          }
         }, 90);
       }
     }
@@ -9994,6 +10376,14 @@ export function openLearningStudioSetupScreen() {
       if (practiceScreen) {
         practiceScreen.classList.remove('rp-practice-fs-on');
         practiceScreen.style.display = 'none';
+        const home = window.__rpLearningPracticeHome;
+        if (home && home.parent && home.parent.isConnected && practiceScreen.parentElement !== home.parent) {
+          if (home.nextSibling && home.nextSibling.parentElement === home.parent) {
+            home.parent.insertBefore(practiceScreen, home.nextSibling);
+          } else {
+            home.parent.appendChild(practiceScreen);
+          }
+        }
       }
       document.body.classList.remove('rp-learning-practice-active');
       if (typeof exitImmersiveFullscreenLock === 'function') exitImmersiveFullscreenLock('learning-practice');
@@ -10594,7 +10984,7 @@ export function startAudioDictationTestById(id, overrideItemObj = null, isLiveLa
                 </div>
                 <div id="shorthand-pad-preview-strip" style="display: ${(window.__uploadedShorthandPadDataUrl || window.__uploadedShorthandPadPhotoDataUrl) ? 'flex' : 'none'}; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; background: var(--background); padding: 10px; border-radius: 10px; border: 1px solid var(--border);">
                   <div style="display: flex; align-items: center; gap: 10px; flex: 1; min-width: 200px;">
-                    <img id="shorthand-pad-preview-img" src="${window.__uploadedShorthandPadDataUrl || window.__uploadedShorthandPadPhotoDataUrl || ''}" onclick="openShorthandPadLightbox(this.src, 'Attached Shorthand Pad Preview')" style="height: 64px; width: auto; max-width: 100px; border-radius: 8px; border: 1px solid var(--border); object-fit: cover; cursor: zoom-in;" title="Click to zoom">
+                    <img id="shorthand-pad-preview-img" src="${escapeHtml(typeof window.rpSanitizeUrl === 'function' ? window.rpSanitizeUrl(window.__uploadedShorthandPadDataUrl || window.__uploadedShorthandPadPhotoDataUrl || '', 'image') : (window.__uploadedShorthandPadDataUrl || window.__uploadedShorthandPadPhotoDataUrl || ''))}" onclick="openShorthandPadLightbox(this.src, 'Attached Shorthand Pad Preview')" style="height: 64px; width: auto; max-width: 100px; border-radius: 8px; border: 1px solid var(--border); object-fit: cover; cursor: zoom-in;" title="Click to zoom">
                     <div style="display: flex; flex-direction: column; gap: 5px; flex: 1;">
                       <span id="steno-pad-photo-status-text" style="font-size: 11.5px; color: var(--secondary); font-weight: 700;">Shorthand notebook photo ready.</span>
                       <div style="display: flex; gap: 6px; flex-wrap: wrap;">
@@ -10631,8 +11021,10 @@ export function startAudioDictationTestById(id, overrideItemObj = null, isLiveLa
       if (!window.activeScheduledLiveTestObj && typeof populateExerciseHardWordsChips === 'function') {
         try {
           const initialWords = populateExerciseHardWordsChips(portalState.currentReferenceText || '');
+          const hwCard = document.getElementById('stenoshala-exercise-hard-words-card');
           const hwBtn = document.getElementById('dictation-toggle-hard-words-btn');
-          if (hwBtn) hwBtn.innerHTML = `<i class="fa-solid fa-eye-slash"></i> Hide Words (${initialWords.length})`;
+          if (hwCard) hwCard.style.display = 'none';
+          if (hwBtn) hwBtn.innerHTML = `<i class="fa-solid fa-eye"></i> Show Words (${initialWords.length})`;
         } catch (_hwInitErr) {}
       }
 
@@ -13596,7 +13988,9 @@ export function toggleExerciseHardWordsPanel(forceState) {
       if (btn) btn.innerHTML = `<i class="fa-solid fa-eye-slash"></i> Hide Words (${words.length})`;
     } else {
       card.style.display = 'none';
-      if (btn) btn.innerHTML = '<i class="fa-solid fa-eye"></i> 50 Hard Words';
+      const rangeInfo = (typeof _getSelectedDictationRangeInfo === 'function') ? _getSelectedDictationRangeInfo() : null;
+      const words = populateExerciseHardWordsChips(rangeInfo?.sliceText || '');
+      if (btn) btn.innerHTML = `<i class="fa-solid fa-eye"></i> Show Words (${words.length})`;
     }
   }
 window.toggleExerciseHardWordsPanel = toggleExerciseHardWordsPanel;

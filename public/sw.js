@@ -1,18 +1,21 @@
 /**
  * RP Skill | Ranjan Pathshala — Production PWA Service Worker
- * Aggressive static asset caching & preloading with strict API/mutation bypass.
+ * Scope-relative precaching, zero dev-module interference, and resilient navigation fallback.
  */
 
-const CACHE_VERSION = 'rp-skill-v3-2026';
+const CACHE_VERSION = 'rp-skill-v5-2026';
 const SHELL_CACHE = `${CACHE_VERSION}-shell`;
 const ASSET_CACHE = `${CACHE_VERSION}-assets`;
 
-const PRECACHE_URLS = [
-  '/',
-  '/index.html',
-  '/manifest.json',
-  '/logo.png',
-  '/icon.svg',
+const PRECACHE_REL_PATHS = [
+  './',
+  './index.html',
+  './manifest.json',
+  './pwa-192x192.png',
+  './pwa-512x512.png',
+  './pwa-maskable-512x512.png',
+  './apple-touch-icon.png',
+  './logo.png',
 ];
 
 const CACHEABLE_CDN_HOSTS = [
@@ -22,11 +25,29 @@ const CACHEABLE_CDN_HOSTS = [
   'cdn.jsdelivr.net',
 ];
 
+function resolveInScope(relPath) {
+  try {
+    return new URL(relPath, self.registration.scope).toString();
+  } catch {
+    return relPath;
+  }
+}
+
 self.addEventListener('install', (event) => {
   self.skipWaiting();
   event.waitUntil(
     caches.open(SHELL_CACHE).then((cache) =>
-      Promise.allSettled(PRECACHE_URLS.map((u) => cache.add(u)))
+      Promise.allSettled(
+        PRECACHE_REL_PATHS.map((p) => {
+          const target = resolveInScope(p);
+          return fetch(target, { cache: 'no-cache' })
+            .then((res) => {
+              if (res && res.ok) return cache.put(target, res);
+              return null;
+            })
+            .catch(() => null);
+        })
+      )
     )
   );
 });
@@ -54,9 +75,19 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Never cache API endpoints, Apps Script requests, or streaming media proxies
+  // Only handle http/https requests
+  if (url.protocol !== 'http:' && url.protocol !== 'https:') return;
+
+  // Strictly bypass APIs, streaming proxies, Vite dev modules, and external script backends
   if (
-    url.pathname.startsWith('/api/') ||
+    url.pathname.includes('/api/') ||
+    url.pathname.includes('/src/') ||
+    url.pathname.includes('/node_modules/') ||
+    url.pathname.includes('/@') ||
+    url.pathname.endsWith('/sw.js') ||
+    url.pathname.endsWith('.ts') ||
+    url.pathname.endsWith('.tsx') ||
+    url.searchParams.has('t') ||
     url.hostname.includes('script.google.com') ||
     url.hostname.includes('script.googleusercontent.com') ||
     url.hostname.includes('api.telegram.org')
@@ -64,11 +95,38 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Cache-first for immutable hashed assets & CDN fonts/libraries (FontAwesome, PDF.js, Google Fonts)
   const isSameOrigin = url.origin === self.location.origin;
   const isTrustedCdn = CACHEABLE_CDN_HOSTS.some((h) => url.hostname === h || url.hostname.endsWith('.' + h));
+
+  // Network-first with scope-relative cached shell fallback for HTML navigations
+  if (isSameOrigin && req.mode === 'navigate') {
+    event.respondWith(
+      fetch(req)
+        .then((res) => {
+          if (res && res.status === 200) {
+            const copy = res.clone();
+            caches.open(SHELL_CACHE).then((c) => c.put(resolveInScope('./index.html'), copy)).catch(() => {});
+          }
+          return res;
+        })
+        .catch(async () => {
+          const cache = await caches.open(SHELL_CACHE);
+          return (
+            (await cache.match(resolveInScope('./index.html'))) ||
+            (await cache.match(resolveInScope('./'))) ||
+            new Response('<!doctype html><html><body style="font-family:sans-serif;padding:24px;text-align:center;"><h2>Offline</h2><p>Please check your internet connection and reload RP Skill.</p></body></html>', {
+              status: 503,
+              headers: { 'Content-Type': 'text/html; charset=utf-8' }
+            })
+          );
+        })
+    );
+    return;
+  }
+
+  // Cache-first ONLY for immutable hashed production /assets/ bundles, static images/fonts, and trusted CDNs
   const isStaticAsset =
-    (isSameOrigin && (url.pathname.startsWith('/assets/') || /\.(?:png|jpg|jpeg|svg|webp|ico|woff2?|css|js)$/i.test(url.pathname))) ||
+    (isSameOrigin && (url.pathname.includes('/assets/') || /\.(?:png|jpg|jpeg|svg|webp|ico|woff2?)$/i.test(url.pathname))) ||
     isTrustedCdn;
 
   if (isStaticAsset) {
@@ -86,25 +144,6 @@ self.addEventListener('fetch', (event) => {
           return cached || Response.error();
         }
       })
-    );
-    return;
-  }
-
-  // Network-first with cached shell fallback for navigation requests
-  if (isSameOrigin && req.mode === 'navigate') {
-    event.respondWith(
-      fetch(req)
-        .then((res) => {
-          if (res && res.status === 200) {
-            const copy = res.clone();
-            caches.open(SHELL_CACHE).then((c) => c.put('/index.html', copy)).catch(() => {});
-          }
-          return res;
-        })
-        .catch(async () => {
-          const cache = await caches.open(SHELL_CACHE);
-          return (await cache.match('/index.html')) || (await cache.match('/')) || Response.error();
-        })
     );
   }
 });

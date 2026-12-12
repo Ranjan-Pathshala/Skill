@@ -10,7 +10,6 @@ import { Readable } from 'node:stream';
 import { fileURLToPath } from 'node:url';
 import zlib from 'node:zlib';
 import { diagnoseGasNonJsonResponse, normalizeProxyCachePayload } from './src/utils/performanceHelpers.ts';
-import { DEFAULT_APPS_SCRIPT_URL } from './src/core/config.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -19,10 +18,14 @@ const IS_PROD = process.env.NODE_ENV === 'production';
 
 const DRIVE_ID_RE = /^[a-zA-Z0-9_-]{10,120}$/;
 
+// Server-side fallback endpoint (never shipped in client JS bundle; override via APPS_SCRIPT_URL env var)
+const SERVER_DEFAULT_APPS_SCRIPT_URL =
+  'https://script.google.com/macros/s/AKfycbxXal1BoqRmOJpAYUpg6g-wQeFm-vkpbJddk0dhVNB64mA-q_CuROyYTJlyVK__0dRMMw/exec';
+
 function resolveGasEndpoint(): string {
   const envUrl = String(process.env.APPS_SCRIPT_URL || process.env.VITE_APPS_SCRIPT_URL || '').trim();
   if (/^https?:\/\//i.test(envUrl)) return envUrl;
-  return DEFAULT_APPS_SCRIPT_URL;
+  return SERVER_DEFAULT_APPS_SCRIPT_URL;
 }
 
 function validateServerStartupConfig(): void {
@@ -49,7 +52,7 @@ function getRequestHost(req: Request): string {
 
 const SESSION_COOKIE_SECRET =
   process.env.SESSION_COOKIE_SECRET ||
-  crypto.createHash('sha256').update(String(process.env.APPS_SCRIPT_URL || DEFAULT_APPS_SCRIPT_URL || 'rp-skill-portal-secret')).digest('hex');
+  crypto.randomBytes(32).toString('hex');
 
 function getClientIp(req: Request): string {
   const fwd = String(req.headers['x-forwarded-for'] || '').split(',')[0].trim();
@@ -125,21 +128,8 @@ function hasPortalSessionCookie(req: Request): boolean {
 
 function isAuthorizedMediaProxyRequest(req: Request): boolean {
   const secFetchSite = String(req.headers['sec-fetch-site'] || '').trim().toLowerCase();
-  const secFetchMode = String(req.headers['sec-fetch-mode'] || '').trim().toLowerCase();
-  const secFetchDest = String(req.headers['sec-fetch-dest'] || '').trim().toLowerCase();
   if (secFetchSite === 'same-origin' || secFetchSite === 'same-site') return true;
   if (hasPortalSessionCookie(req)) return true;
-
-  // Embedded preview iframes & privacy browsers may strip Referer or send cross-site Fetch metadata
-  // for legitimate subresource fetches (PDF.js fetch, <img>, <audio>, <video>, inline iframe).
-  // Top-level direct tab navigation (mode=navigate, dest=document) is still strictly blocked below.
-  if (
-    secFetchMode &&
-    secFetchMode !== 'navigate' &&
-    ['empty', 'iframe', 'embed', 'object', 'image', 'audio', 'video'].includes(secFetchDest)
-  ) {
-    return true;
-  }
 
   const reqHost = getRequestHost(req);
   if (reqHost) {
@@ -899,26 +889,29 @@ function inferContentType(upstreamType: string | null, kind: string, targetUrl: 
   return ct || 'application/octet-stream';
 }
 
-function buildSafeAttachmentHeader(rawName: string, contentType: string): string {
-  const cleaned = String(rawName || 'RP_Skill_Material')
+function buildSafeAttachmentHeader(rawName: string, contentType: string, kind = ''): string {
+  const cleanedRaw = String(rawName || 'RP_Skill_Material')
     .replace(/[\r\n"\\/:*?<>|]+/g, '_')
     .replace(/\s+/g, '_')
     .replace(/^_+|_+$/g, '')
     .slice(0, 120) || 'RP_Skill_Material';
+  // Never allow a PDF/media download to end with .html or .htm
+  const cleaned = cleanedRaw.replace(/\.(html?|shtml)$/i, '') || 'RP_Skill_Material';
   const hasExt = /\.[a-z0-9]{2,5}$/i.test(cleaned);
   let ext = '';
   if (!hasExt) {
     const ct = String(contentType || '').toLowerCase();
-    if (ct.includes('pdf')) ext = '.pdf';
+    const k = String(kind || '').toLowerCase();
+    if (ct.includes('pdf') || k === 'pdf' || k === 'doc' || k === 'slides' || k === 'sheets') ext = '.pdf';
     else if (ct.includes('png')) ext = '.png';
     else if (ct.includes('webp')) ext = '.webp';
     else if (ct.includes('gif')) ext = '.gif';
     else if (ct.includes('svg')) ext = '.svg';
-    else if (ct.includes('image/')) ext = '.jpg';
+    else if (ct.includes('image/') || k === 'image') ext = '.jpg';
     else if (ct.includes('audio/wav')) ext = '.wav';
     else if (ct.includes('audio/ogg')) ext = '.ogg';
-    else if (ct.includes('audio/')) ext = '.mp3';
-    else if (ct.includes('video/')) ext = '.mp4';
+    else if (ct.includes('audio/') || k === 'audio') ext = '.mp3';
+    else if (ct.includes('video/') || k === 'video') ext = '.mp4';
     else if (ct.includes('wordprocessingml')) ext = '.docx';
     else if (ct.includes('spreadsheetml')) ext = '.xlsx';
     else if (ct.includes('presentationml')) ext = '.pptx';
@@ -1030,7 +1023,8 @@ async function handleMediaProxy(req: Request, res: Response): Promise<void> {
   const isPdfLike = kind === 'pdf' || kind === 'doc' || kind === 'slides' || kind === 'sheets';
   const isStreamCacheable = isPdfLike || kind === 'audio';
   const isStatusPoll = String(req.query.status || '') === '1';
-  const isRangeProbe = String(req.headers['x-rp-range-probe'] || '') === '1';
+  const isPrepareMode = String(req.query.prepare || '') === '1';
+  const isRangeProbe = String(req.headers['x-rp-range-probe'] || '') === '1' || isPrepareMode;
   const cacheKey = (isStreamCacheable || kind === 'image')
     ? `${kind === 'image' && isDownloadMode ? 'image-dl' : kind}::${effectiveDriveId || rawUrl}`
     : '';
@@ -1061,7 +1055,7 @@ async function handleMediaProxy(req: Request, res: Response): Promise<void> {
     if (hit) {
       const total = hit.buffer.byteLength;
       res.setHeader('Content-Type', hit.contentType);
-      res.setHeader('Content-Disposition', isDownloadMode ? buildSafeAttachmentHeader(requestedFilename, hit.contentType) : 'inline');
+      res.setHeader('Content-Disposition', isDownloadMode ? buildSafeAttachmentHeader(requestedFilename, hit.contentType, kind) : 'inline');
       res.setHeader('Referrer-Policy', 'no-referrer');
       res.setHeader('X-Content-Type-Options', 'nosniff');
       res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
@@ -1103,7 +1097,7 @@ async function handleMediaProxy(req: Request, res: Response): Promise<void> {
         kind,
         isHead,
         rangeHeader,
-        isDownloadMode ? buildSafeAttachmentHeader(requestedFilename, diskHit.contentType) : undefined
+        isDownloadMode ? buildSafeAttachmentHeader(requestedFilename, diskHit.contentType, kind) : undefined
       );
       return;
     }
@@ -1252,7 +1246,7 @@ async function handleMediaProxy(req: Request, res: Response): Promise<void> {
             kind,
             isHead,
             rangeHeader,
-            isDownloadMode ? buildSafeAttachmentHeader(requestedFilename, readyEntry.contentType) : undefined,
+            isDownloadMode ? buildSafeAttachmentHeader(requestedFilename, readyEntry.contentType, kind) : undefined,
           );
           return;
         }
@@ -1273,8 +1267,8 @@ async function handleMediaProxy(req: Request, res: Response): Promise<void> {
 
   for (const candidate of candidateUrls) {
     const reqCtrl = new AbortController();
-    // Fast 15s per-candidate timeout so slow/blocked mirrors fail over quickly instead of hanging 60-180s
-    const reqTimer = setTimeout(() => reqCtrl.abort(), 15000);
+    // Generous 25s timeout for large PDFs / Drive virus-scan interstitial resolution, fast 15s for small assets
+    const reqTimer = setTimeout(() => reqCtrl.abort(), (isPdfLike || effectiveDriveId) ? 25000 : 15000);
     try {
       // First contact with Range if requested; if strict govt/external servers reject Range (400/403/405/416/500/501), automatically retry without Range!
       let resp = await fetchAnonymously(candidate, upstreamRangeHeader, reqCtrl.signal);
@@ -1297,7 +1291,18 @@ async function handleMediaProxy(req: Request, res: Response): Promise<void> {
         if (/download-form|confirm=|uc-download-link|virus scan|google drive can't scan|too large for google to scan/i.test(htmlText)) {
           const confirmUrl = extractDriveConfirmUrlFromHtml(htmlText, effectiveDriveId);
           if (confirmUrl) {
-            resp = await fetchAnonymously(confirmUrl, upstreamRangeHeader, reqCtrl.signal, activeCookies);
+            clearTimeout(reqTimer);
+            const confirmCtrl = new AbortController();
+            const confirmTimer = setTimeout(() => confirmCtrl.abort(), 35000);
+            try {
+              resp = await fetchAnonymously(confirmUrl, upstreamRangeHeader, confirmCtrl.signal, activeCookies);
+              if (upstreamRangeHeader && !resp.ok && resp.status !== 206 && [400, 403, 405, 416, 500, 501].includes(resp.status)) {
+                try { await resp.body?.cancel(); } catch {}
+                resp = await fetchAnonymously(confirmUrl, undefined, confirmCtrl.signal, activeCookies);
+              }
+            } finally {
+              clearTimeout(confirmTimer);
+            }
             activeUrl = resp.url || confirmUrl;
             const moreCookies = extractCookieHeader(resp);
             if (moreCookies) {
@@ -1425,10 +1430,18 @@ async function handleMediaProxy(req: Request, res: Response): Promise<void> {
     });
   }
 
-  // If this was a Range probe for a confirmed HUGE PDF (>25MB) and upstream refused Range (returned 200 OK instead of 206):
-  // Download cleanly to /tmp disk cache (up to 550MB) in background and return 202 so the client shows live MB progress and never crashes browser RAM.
-  // IMPORTANT: Never trigger 202 when parsedLen === 0 (chunked transfer encoding on small/medium PDFs); stream those immediately!
-  if (cacheKey && isPdfLike && isRangeProbe && finalResp.status === 200 && parsedLen > 25 * 1024 * 1024 && parsedLen <= MAX_DISK_SINGLE_BYTES) {
+  // If this was a Range probe or explicit ?prepare=1 for a large or chunked PDF and upstream returned 200 OK instead of 206:
+  // Download cleanly to /tmp disk cache (up to 550MB) in background and return 202 so the client shows live MB progress and streams HTTP 206 page-by-page without triggering browser downloads.
+  const shouldTriggerBgDiskCache = Boolean(
+    cacheKey &&
+    isPdfLike &&
+    !isHead &&
+    !isDownloadMode &&
+    finalResp.status === 200 &&
+    (isRangeProbe || isPrepareMode) &&
+    (parsedLen === 0 || (parsedLen > 25 * 1024 * 1024 && parsedLen <= MAX_DISK_SINGLE_BYTES))
+  );
+  if (shouldTriggerBgDiskCache) {
     ensureDiskCacheDir();
     const keyHash = hashCacheKey(cacheKey);
     const bgTmpPath = path.join(DISK_CACHE_DIR, `${keyHash}-${Date.now()}.part`);
@@ -1516,20 +1529,23 @@ async function handleMediaProxy(req: Request, res: Response): Promise<void> {
     return;
   }
 
+  const upstreamContentEncoding = String(finalResp.headers.get('content-encoding') || '').trim().toLowerCase();
+  const isUpstreamEncoded = Boolean(upstreamContentEncoding && upstreamContentEncoding !== 'identity');
+
   if (isHead) {
     res.status(finalResp.status);
     res.setHeader('Content-Type', contentType);
     res.setHeader('Content-Disposition', 'inline');
     res.setHeader('Accept-Ranges', upstreamActuallySupportsRange ? 'bytes' : 'none');
-    if (contentLength) res.setHeader('Content-Length', contentLength);
+    if (contentLength && !isUpstreamEncoded) res.setHeader('Content-Length', contentLength);
     if (contentRangeHeader) res.setHeader('Content-Range', contentRangeHeader);
     try { await finalResp.body.cancel(); } catch {}
     res.end();
     return;
   }
 
-  // Fast memory cache for small/medium PDFs, audio, and images <= 12MB (also handles 200 OK responses to Range probes in one round-trip)
-  if (cacheKey && finalResp.status === 200 && parsedLen > 0 && parsedLen <= MAX_SINGLE_CACHED_BYTES) {
+  // Fast memory cache for small/medium inline previews <= 12MB (skip full RAM buffering in download mode so browser gets instant live byte-by-byte progress)
+  if (!isDownloadMode && cacheKey && finalResp.status === 200 && parsedLen > 0 && parsedLen <= MAX_SINGLE_CACHED_BYTES) {
     try {
       const ab = await finalResp.arrayBuffer();
       const buf = Buffer.from(ab);
@@ -1544,7 +1560,7 @@ async function handleMediaProxy(req: Request, res: Response): Promise<void> {
       putCachedMedia(cacheKey, buf, resolvedCt);
       res.status(200);
       res.setHeader('Content-Type', resolvedCt);
-      res.setHeader('Content-Disposition', isDownloadMode ? buildSafeAttachmentHeader(requestedFilename, resolvedCt) : 'inline');
+      res.setHeader('Content-Disposition', isDownloadMode ? buildSafeAttachmentHeader(requestedFilename, resolvedCt, kind) : 'inline');
       res.setHeader('Referrer-Policy', 'no-referrer');
       res.setHeader('X-Content-Type-Options', 'nosniff');
       res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
@@ -1589,12 +1605,19 @@ async function handleMediaProxy(req: Request, res: Response): Promise<void> {
       tmpFilePath = path.join(DISK_CACHE_DIR, `${keyHash}-${Date.now()}.part`);
       finalFilePath = path.join(DISK_CACHE_DIR, `${keyHash}.bin`);
       diskWriteStream = fs.createWriteStream(tmpFilePath);
+      setDiskDownloadProgress(cacheKey, {
+        receivedBytes: 0,
+        totalBytes: parsedLen > 0 ? parsedLen : 0,
+        status: 'downloading',
+        updatedAt: Date.now(),
+      });
       const inflightPromise = new Promise<DiskCacheEntry | null>((resolve) => {
         resolveInflight = resolve;
       });
       INFLIGHT_DISK_DOWNLOADS.set(cacheKey, inflightPromise);
       diskWriteStream.on('error', () => {
         diskAborted = true;
+        setDiskDownloadProgress(cacheKey, { receivedBytes: writtenBytes, totalBytes: parsedLen, status: 'error', error: 'Disk cache write failed.', updatedAt: Date.now() });
         try { if (tmpFilePath && fs.existsSync(tmpFilePath)) fs.unlinkSync(tmpFilePath); } catch {}
         if (resolveInflight) {
           resolveInflight(null);
@@ -1617,6 +1640,9 @@ async function handleMediaProxy(req: Request, res: Response): Promise<void> {
 
   const abortDiskWrite = () => {
     diskAborted = true;
+    if (cacheKey) {
+      setDiskDownloadProgress(cacheKey, { receivedBytes: writtenBytes, totalBytes: parsedLen, status: 'error', error: 'Stream aborted.', updatedAt: Date.now() });
+    }
     if (diskWriteStream) {
       try { diskWriteStream.destroy(); } catch {}
       diskWriteStream = null;
@@ -1635,27 +1661,31 @@ async function handleMediaProxy(req: Request, res: Response): Promise<void> {
     resolvedStreamContentType = finalHeaderCt;
     res.status(finalResp!.status);
     res.setHeader('Content-Type', finalHeaderCt);
-    res.setHeader('Content-Disposition', isDownloadMode ? buildSafeAttachmentHeader(requestedFilename, finalHeaderCt) : 'inline');
+    res.setHeader('Content-Disposition', isDownloadMode ? buildSafeAttachmentHeader(requestedFilename, finalHeaderCt, kind) : 'inline');
     res.setHeader('Referrer-Policy', 'no-referrer');
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
     applyProxySandboxHeaderIfNeeded(res, finalHeaderCt);
     res.setHeader('Cache-Control', kind === 'image' ? 'public, max-age=3600' : 'private, max-age=900');
     res.setHeader('Accept-Ranges', upstreamActuallySupportsRange ? 'bytes' : 'none');
-    if (contentLength) res.setHeader('Content-Length', contentLength);
+    // Node fetch() transparently decompresses gzip/br/deflate bodies — forwarding upstream compressed Content-Length would truncate & corrupt the file!
+    if (contentLength && !isUpstreamEncoded) res.setHeader('Content-Length', contentLength);
     const contentRange = finalResp!.headers.get('content-range');
     if (contentRange) res.setHeader('Content-Range', contentRange);
   };
 
+  let lastProgressUpdateMs = 0;
   nodeStream.on('data', (chunk: Buffer) => {
-    // Validate first chunk so an HTML error/login page is never streamed or cached as a file
+    // Validate first chunk so an HTML/JSON error or login page is never streamed or cached as a binary file
     if (!headersWritten) {
-      if ((isStreamCacheable || isDownloadMode || Boolean(effectiveDriveId) || kind === 'image') && looksLikeHtmlPrefix(chunk)) {
+      const prefixTrimmed = chunk.subarray(0, Math.min(chunk.length, 64)).toString('utf8').trimStart();
+      const looksLikeErrorJson = isDownloadMode && kind === 'pdf' && prefixTrimmed.startsWith('{') && /"(error|message|status)"\s*:/i.test(prefixTrimmed);
+      if (((isStreamCacheable || isDownloadMode || Boolean(effectiveDriveId) || kind === 'image') && looksLikeHtmlPrefix(chunk)) || looksLikeErrorJson) {
         abortDiskWrite();
         nodeStream.destroy();
         if (!res.headersSent) {
           res.status(502).json({
-            error: 'Upstream returned an HTML page instead of the requested file. Check that the link is public.',
+            error: 'Upstream returned an HTML/error page instead of the requested file. Check that the link is public.',
             reason: 'upstream_html',
           });
         }
@@ -1670,6 +1700,16 @@ async function handleMediaProxy(req: Request, res: Response): Promise<void> {
         abortDiskWrite();
       } else {
         diskWriteStream.write(chunk);
+        const nowProgMs = Date.now();
+        if (cacheKey && nowProgMs - lastProgressUpdateMs > 350) {
+          lastProgressUpdateMs = nowProgMs;
+          setDiskDownloadProgress(cacheKey, {
+            receivedBytes: writtenBytes,
+            totalBytes: parsedLen > 0 ? parsedLen : 0,
+            status: 'downloading',
+            updatedAt: nowProgMs,
+          });
+        }
       }
     }
 
@@ -1699,6 +1739,7 @@ async function handleMediaProxy(req: Request, res: Response): Promise<void> {
           if (fs.existsSync(tmpFilePath)) {
             fs.renameSync(tmpFilePath, finalFilePath);
             registerDiskCacheFile(cacheKey, finalFilePath, writtenBytes, resolvedStreamContentType);
+            setDiskDownloadProgress(cacheKey, { receivedBytes: writtenBytes, totalBytes: writtenBytes, status: 'ready', updatedAt: Date.now() });
             finishInflight(DISK_CACHE_INDEX.get(cacheKey) || null);
           } else {
             finishInflight(null);
@@ -2183,49 +2224,87 @@ async function startServer(): Promise<void> {
   }
   const LIVE_PROCTORING_SESSIONS = new Map<string, ProctoringSession>();
   const PROCTORING_TTL_MS = 45 * 1000;
+  const MAX_PROCTORING_SESSIONS = 500;
 
-  app.post('/api/proctoring-heartbeat', apiAuxLimiter, express.json({ limit: '16kb' }), (req: Request, res: Response) => {
-    const body = (req.body || {}) as Record<string, unknown>;
-    const userId = String(body.userId || '').trim().slice(0, 80);
-    const liveTestId = String(body.liveTestId || body.testId || '').trim().slice(0, 80);
-    if (!userId || !liveTestId) {
-      res.status(400).json({ success: false, message: 'userId and liveTestId required.' });
+  app.post('/api/proctoring-heartbeat', apiAuxLimiter, express.json({ limit: '16kb' }), async (req: Request, res: Response) => {
+    const body = (req.body && typeof req.body === 'object') ? (req.body as Record<string, unknown>) : {};
+    const authUserId = sanitizeShortText(req.header('x-rp-user-id') || body.authUserId || body.userId || '', 80);
+    const authSessionToken = sanitizeShortText(req.header('x-rp-session-token') || body.authSessionToken || '', 180);
+    if (!authUserId || !authSessionToken || authUserId.toUpperCase() === 'GUEST') {
+      res.status(401).json({ success: false, message: 'Authentication required.' });
+      return;
+    }
+    const sessionCheck = await verifySessionWithGas(authUserId, authSessionToken);
+    if (!sessionCheck.valid) {
+      res.status(401).json({ success: false, message: 'Invalid or expired session.' });
+      return;
+    }
+    const userId = authUserId;
+    const liveTestId = sanitizeShortText(body.liveTestId || body.testId || '', 80);
+    if (!liveTestId) {
+      res.status(400).json({ success: false, message: 'liveTestId required.' });
       return;
     }
     const key = `${liveTestId}::${userId}`;
     if (body.status === 'ended' || body.status === 'submitted' || body.ended === true) {
       LIVE_PROCTORING_SESSIONS.delete(key);
+      res.setHeader('Cache-Control', 'no-store');
       res.json({ success: true, active: false });
       return;
     }
     const now = Date.now();
+    if (LIVE_PROCTORING_SESSIONS.size >= MAX_PROCTORING_SESSIONS) {
+      for (const [k, s] of LIVE_PROCTORING_SESSIONS.entries()) {
+        if (now - s.lastSeenMs > PROCTORING_TTL_MS) LIVE_PROCTORING_SESSIONS.delete(k);
+      }
+      if (LIVE_PROCTORING_SESSIONS.size >= MAX_PROCTORING_SESSIONS && !LIVE_PROCTORING_SESSIONS.has(key)) {
+        const oldestKey = LIVE_PROCTORING_SESSIONS.keys().next().value;
+        if (oldestKey) LIVE_PROCTORING_SESSIONS.delete(oldestKey);
+      }
+    }
     const prev = LIVE_PROCTORING_SESSIONS.get(key);
     LIVE_PROCTORING_SESSIONS.set(key, {
       userId,
-      userName: String(body.userName || prev?.userName || 'Student').trim().slice(0, 80),
-      batch: String(body.batch || prev?.batch || 'General').trim().slice(0, 80),
+      userName: sanitizeShortText(body.userName || prev?.userName || 'Student', 80),
+      batch: sanitizeShortText(body.batch || prev?.batch || 'General', 80),
       liveTestId,
-      liveTestTitle: String(body.liveTestTitle || body.testTitle || prev?.liveTestTitle || 'Live Exam').trim().slice(0, 140),
-      examType: String(body.examType || body.examCategory || prev?.examType || 'LIVE').trim().slice(0, 32),
-      tabSwitches: Math.max(0, Number(body.tabSwitches ?? prev?.tabSwitches ?? 0) || 0),
+      liveTestTitle: sanitizeShortText(body.liveTestTitle || body.testTitle || prev?.liveTestTitle || 'Live Exam', 140),
+      examType: sanitizeShortText(body.examType || body.examCategory || prev?.examType || 'LIVE', 32),
+      tabSwitches: Math.max(0, Math.min(999, Number(body.tabSwitches ?? prev?.tabSwitches ?? 0) || 0)),
       lastSeenMs: now,
       startedAtMs: prev?.startedAtMs || now,
-      ip: getClientIp(req),
+      ip: '',
     });
     res.setHeader('Cache-Control', 'no-store');
     res.json({ success: true, active: true, serverTimeMs: now });
   });
 
-  app.get('/api/proctoring-heartbeat', apiAuxLimiter, (req: Request, res: Response) => {
+  app.get('/api/proctoring-heartbeat', apiAuxLimiter, async (req: Request, res: Response) => {
+    const authUserId = sanitizeShortText(req.header('x-rp-user-id') || '', 80);
+    const authSessionToken = sanitizeShortText(req.header('x-rp-session-token') || '', 180);
+    if (!authUserId || !authSessionToken || authUserId.toUpperCase() === 'GUEST') {
+      res.status(401).json({ success: false, message: 'Admin authentication required.' });
+      return;
+    }
+    const sessionCheck = await verifySessionWithGas(authUserId, authSessionToken);
+    if (!sessionCheck.valid || (sessionCheck.role !== 'admin' && sessionCheck.role !== 'superadmin')) {
+      res.status(403).json({ success: false, message: 'Administrator authorization required.' });
+      return;
+    }
     const now = Date.now();
-    const activeCandidates: Array<ProctoringSession & { activeSeconds: number }> = [];
+    const activeCandidates: Array<Omit<ProctoringSession, 'ip'> & { activeSeconds: number; secondsSinceSeen: number }> = [];
     const byTest: Record<string, { liveTestId: string; title: string; count: number; flaggedCount: number }> = {};
     for (const [k, s] of LIVE_PROCTORING_SESSIONS.entries()) {
       if (now - s.lastSeenMs > PROCTORING_TTL_MS) {
         LIVE_PROCTORING_SESSIONS.delete(k);
         continue;
       }
-      activeCandidates.push({ ...s, activeSeconds: Math.max(1, Math.round((now - s.startedAtMs) / 1000)) });
+      const { ip: _omitIp, ...safeSession } = s;
+      activeCandidates.push({
+        ...safeSession,
+        activeSeconds: Math.max(1, Math.round((now - s.startedAtMs) / 1000)),
+        secondsSinceSeen: Math.max(0, Math.round((now - s.lastSeenMs) / 1000)),
+      });
       if (!byTest[s.liveTestId]) {
         byTest[s.liveTestId] = { liveTestId: s.liveTestId, title: s.liveTestTitle, count: 0, flaggedCount: 0 };
       }
@@ -2829,7 +2908,7 @@ async function startServer(): Promise<void> {
     res.redirect(302, '/logo.png');
   });
 
-  app.head('/api/media-proxy', (req: Request, res: Response) => {
+  app.head('/api/media-proxy', apiMediaLimiter, (req: Request, res: Response) => {
     handleMediaProxy(req, res).catch(() => {
       if (!res.headersSent) res.status(500).end();
     });
@@ -2892,7 +2971,9 @@ async function startServer(): Promise<void> {
     app.use(express.static(distDir, {
       index: false,
       setHeaders: (res, filePath) => {
-        if (filePath.includes(`${path.sep}assets${path.sep}`)) {
+        if (filePath.endsWith(`${path.sep}sw.js`)) {
+          res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
+        } else if (filePath.includes(`${path.sep}assets${path.sep}`)) {
           res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
         } else if (/\.(png|jpg|jpeg|webp|svg|ico|woff2?)$/i.test(filePath)) {
           res.setHeader('Cache-Control', 'public, max-age=3600');

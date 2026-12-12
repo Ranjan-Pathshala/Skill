@@ -6,8 +6,7 @@
  * 3. VITE_APPS_SCRIPT_URL environment variable (optional standalone override)
  */
 
-export const DEFAULT_APPS_SCRIPT_URL =
-  'https://script.google.com/macros/s/AKfycbxXal1BoqRmOJpAYUpg6g-wQeFm-vkpbJddk0dhVNB64mA-q_CuROyYTJlyVK__0dRMMw/exec';
+export const DEFAULT_APPS_SCRIPT_URL = '';
 
 export function isKnownStaticHost(): boolean {
   if (typeof window === 'undefined' || !window.location) return false;

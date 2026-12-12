@@ -2998,6 +2998,16 @@ export function refreshVisibleDataLoadFooters() {
       const nodes = document.querySelectorAll('.inline-data-load-status');
       nodes.forEach(node => {
         if (node.dataset && node.dataset.cardStreaming === 'true') return;
+        const parent = node.parentElement;
+        if (parent) {
+          const cardCount = Array.from(parent.children).filter(
+            (ch) => !ch.classList.contains('inline-data-load-status') && !ch.classList.contains('rp-stream-status-footer')
+          ).length;
+          if (cardCount === 0 && !window.isPortalDataLoading && node.dataset.endOfList === 'true') {
+            node.remove();
+            return;
+          }
+        }
         node.className = 'inline-data-load-status ' + (window.isPortalDataLoading ? 'loading' : 'done');
         if (!window.isPortalDataLoading) {
           node.dataset.endOfList = 'true';
@@ -3016,6 +3026,20 @@ export function countMasterPassageStrokes(rawText) {
       const str = String(rawText || '').trim();
       if (!str || str === '-' || /^https?:\/\//i.test(str)) return 0;
       return str.length;
+    }
+
+function _suppressDuplicateStreamFooterNear(container) {
+      if (!container) return;
+      if (container.id) {
+        const linkedFooter = document.getElementById('rp-stream-footer-' + String(container.id).replace(/[^a-zA-Z0-9_-]/g, '_'));
+        if (linkedFooter && linkedFooter.classList.contains('is-done')) {
+          linkedFooter.style.display = 'none';
+        }
+      }
+      const sib = container.nextElementSibling;
+      if (sib && sib.classList && sib.classList.contains('rp-stream-status-footer') && sib.classList.contains('is-done')) {
+        sib.style.display = 'none';
+      }
     }
 
 export function streamRenderCardsToContainer(container, items, buildCardElementFn, _batchSize = 16) {
@@ -3072,8 +3096,13 @@ export function streamRenderCardsToContainer(container, items, buildCardElementF
       if (safeItems.length === 0) {
         container.dataset.renderedSig = '';
         container.dataset.renderedCount = '0';
-        const emptyEl = createInlineDataLoadStatusEl(true, false);
-        container.replaceChildren(emptyEl);
+        // Never print "All Material Loaded" inside empty lists
+        if (window.isPortalDataLoading) {
+          container.replaceChildren(createInlineDataLoadStatusEl(true, true));
+        } else {
+          container.replaceChildren();
+        }
+        _suppressDuplicateStreamFooterNear(container);
         return;
       }
 
@@ -3082,13 +3111,16 @@ export function streamRenderCardsToContainer(container, items, buildCardElementF
         (ch) => !ch.classList.contains('inline-data-load-status')
       ).length;
       if (prevSig && prevSig === newSig && prevCount >= safeItems.length && renderedCardNodesCount >= safeItems.length) {
-        const existingStatus = container.querySelector('.inline-data-load-status');
+        const allStatuses = Array.from(container.querySelectorAll('.inline-data-load-status'));
+        const existingStatus = allStatuses[allStatuses.length - 1] || null;
+        allStatuses.slice(0, -1).forEach((dup) => dup.remove());
         if (existingStatus && !window.isPortalDataLoading) {
           delete existingStatus.dataset.cardStreaming;
           existingStatus.dataset.endOfList = 'true';
           existingStatus.className = 'inline-data-load-status done';
           existingStatus.innerHTML = `<i class="fa-solid fa-circle-check" style="color:var(--success);"></i> <span>All Material Loaded</span>`;
         }
+        _suppressDuplicateStreamFooterNear(container);
         return;
       }
 
@@ -3109,7 +3141,9 @@ export function streamRenderCardsToContainer(container, items, buildCardElementF
 
       if (isPrefixAppend) {
         cursor = prevCount;
-        statusEl = container.querySelector('.inline-data-load-status');
+        const allStatuses = Array.from(container.querySelectorAll('.inline-data-load-status'));
+        statusEl = allStatuses[allStatuses.length - 1] || null;
+        allStatuses.slice(0, -1).forEach((dup) => dup.remove());
         if (!statusEl) {
           statusEl = createInlineDataLoadStatusEl(true, true);
           container.appendChild(statusEl);
@@ -3127,6 +3161,7 @@ export function streamRenderCardsToContainer(container, items, buildCardElementF
         statusEl = createInlineDataLoadStatusEl(true, cursor < safeItems.length);
         container.replaceChildren(initFrag, statusEl);
       }
+      _suppressDuplicateStreamFooterNear(container);
 
       container.dataset.renderedSig = newSig;
       container.dataset.renderedFirstKey = currFirstKey;
@@ -3147,6 +3182,7 @@ export function streamRenderCardsToContainer(container, items, buildCardElementF
             statusEl.dataset.endOfList = 'true';
             statusEl.className = 'inline-data-load-status done';
             statusEl.innerHTML = `<i class="fa-solid fa-circle-check" style="color:var(--success);"></i> <span>All Material Loaded</span>`;
+            _suppressDuplicateStreamFooterNear(container);
           }
         }
       };
@@ -3452,7 +3488,7 @@ export function renderVideoReferences() {
 
         card.innerHTML = `
           <div class="rp-thumb-frame">
-            <img src="${thumbUrl}" class="card-thumb" loading="lazy" decoding="async" referrerpolicy="no-referrer" onerror="window.rpHandleImageError && window.rpHandleImageError(this)">
+            <img src="${escapeHtml(typeof window.rpSanitizeUrl === 'function' ? window.rpSanitizeUrl(thumbUrl, 'image') : thumbUrl)}" class="card-thumb" loading="lazy" decoding="async" referrerpolicy="no-referrer" onerror="window.rpHandleImageError && window.rpHandleImageError(this)">
           </div>
           <strong style="color:var(--secondary); font-size:12.5px; margin: 4px 0; line-height: 1.3; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;">${escapeHtml(vid.Title || '')}</strong>
           <button class="btn btn-primary btn-sm" style="margin-top:auto; width: 100%; font-size: 11px; padding: 5px 8px;" onclick="openReferenceVideoModal('${safeUrl}', '${safeTitle}')"><i class="fa-solid fa-play"></i> Watch</button>
@@ -3780,7 +3816,10 @@ export let currentFeedbackPage = 1;
 
 export const ITEMS_PER_PAGE = 2;
 
+let _feedbackSubmitting = false;
+
 export async function handleFeedbackSubmit() {
+      if (_feedbackSubmitting) return;
       const category = document.getElementById('fb-category')?.value || 'Query';
       const priority = document.getElementById('fb-priority')?.value || 'Normal';
       const rawMessage = document.getElementById('fb-message')?.value || '';
@@ -3794,6 +3833,13 @@ export async function handleFeedbackSubmit() {
       const message = rawMessage.trim();
 
       const msgEl = document.getElementById('fb-message');
+      const submitBtn = document.querySelector('#view-feedback button[onclick*="handleFeedbackSubmit"], #fb-submit-btn');
+      const origBtnHtml = submitBtn ? submitBtn.innerHTML : '';
+      _feedbackSubmitting = true;
+      if (submitBtn) {
+        submitBtn.disabled = true;
+        submitBtn.innerHTML = '<span class="mini-spin"></span> Sending...';
+      }
       try {
         const res = await apiCall('submitFeedback', {
           userId: portalState.currentUser ? portalState.currentUser.userId : 'GUEST',
@@ -3807,16 +3853,23 @@ export async function handleFeedbackSubmit() {
           return;
         }
 
-        showToast(res.message || '✅ Your feedback/query has been saved to the Support Desk!');
-        currentFeedbackPage = 1;
-        loadUserFeedback(true);
-      } finally {
-        // Requirement #1: Always clear textbox & selections on success OR failure
         if (msgEl) msgEl.value = '';
         const catEl = document.getElementById('fb-category');
         if (catEl) catEl.selectedIndex = 0;
         const prioEl = document.getElementById('fb-priority');
         if (prioEl) prioEl.selectedIndex = 0;
+
+        showToast(res.message || '✅ Your feedback/query has been saved to the Support Desk!');
+        currentFeedbackPage = 1;
+        loadUserFeedback(true);
+      } catch (_fbErr) {
+        showToast('Network error while saving feedback. Your message has been kept — please retry.');
+      } finally {
+        _feedbackSubmitting = false;
+        if (submitBtn) {
+          submitBtn.disabled = false;
+          if (origBtnHtml) submitBtn.innerHTML = origBtnHtml;
+        }
       }
     }
 
@@ -4468,12 +4521,12 @@ window.switchHelpTabSection = function(mode, btn) {
 
 export function isCbtSectionAutoLockActive() {
     if (!portalState.activeCbtTest) return false;
-    const sections = [...new Set((portalState.activeCbtTest.questions || []).map(q => q.section))];
+    const sections = [...new Set((portalState.activeCbtTest.questions || []).map(q => String(q?.section || 'General').trim() || 'General'))];
     if (sections.length <= 1) return false;
-    return Boolean(
-      portalState.activeCbtTest.cbtTimerMode === 'sectional' &&
-      portalState.activeCbtTest.cbtSectionLockMode !== 'free_unlocked'
-    );
+    const lockMode = String(portalState.activeCbtTest.cbtSectionLockMode || '').toLowerCase().trim();
+    if (lockMode === 'locked') return true;
+    if (lockMode === 'free' || lockMode === 'free_unlocked') return false;
+    return true;
   }
 
 

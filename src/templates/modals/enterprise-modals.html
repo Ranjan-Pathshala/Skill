@@ -377,10 +377,161 @@
       </div>
       <div style="display: flex; gap: 8px; flex-wrap: wrap;">
         <button type="button" class="btn btn-primary btn-sm" onclick="if(typeof window.printCurrentFeeReceiptPdf==='function') window.printCurrentFeeReceiptPdf()"><i class="fa-solid fa-print"></i> Print / Save PDF</button>
-        <button type="button" class="btn btn-success btn-sm" onclick="if(typeof window.downloadCurrentFeeReceiptHtml==='function') window.downloadCurrentFeeReceiptHtml()"><i class="fa-solid fa-download"></i> Download Receipt</button>
+        <button type="button" class="btn btn-success btn-sm" onclick="if(typeof window.downloadCurrentFeeReceiptGstPdf==='function') window.downloadCurrentFeeReceiptGstPdf()"><i class="fa-solid fa-file-pdf"></i> Download GST Receipt PDF</button>
         <button type="button" class="btn btn-secondary btn-sm" onclick="if(typeof window.closePrintableFeeReceipt==='function') window.closePrintableFeeReceipt()">✕ Close</button>
       </div>
     </div>
     <div id="rp-fee-receipt-printable"></div>
+  </div>
+</div>
+
+<!-- Top-Level RP Book Store Checkout, Reviews & Refund Modals (Outside <main> so sticky header never slices them) -->
+<div class="modal-backdrop rp-bookstore-modal-backdrop" id="book-checkout-modal" style="display: none; z-index: 10750;" role="dialog" aria-modal="true" aria-labelledby="book-checkout-modal-title" onclick="if(event.target===this && typeof window.closeBookCheckoutModal==='function') window.closeBookCheckoutModal();">
+  <div class="modal-content rp-bookstore-modal-card" style="max-width: 580px;" onclick="event.stopPropagation()">
+    <div class="modal-header">
+      <span id="book-checkout-modal-title" style="display: inline-flex; align-items: center; gap: 8px;">
+        <i class="fa-solid fa-cart-shopping" style="color: var(--primary);"></i> Order Book
+      </span>
+      <button type="button" class="btn btn-outline btn-sm" onclick="closeBookCheckoutModal()">
+        <i class="fa-solid fa-xmark"></i> Close
+      </button>
+    </div>
+    <div class="modal-body">
+      <form id="book-checkout-form" onsubmit="event.preventDefault(); submitBookStoreOrder();" style="display: flex; flex-direction: column; gap: 12px;">
+        <input type="hidden" id="book-checkout-id" value="">
+        <div id="book-checkout-summary" style="padding: 10px 12px; border-radius: 10px; background: var(--background); border: 1px solid var(--border);"></div>
+
+        <div>
+          <label style="display: block; font-size: 12px; font-weight: 800; color: var(--secondary); margin-bottom: 6px;">1. Choose Format or Value Combo <span class="required-star">*</span></label>
+          <div id="book-checkout-format-options" style="display: flex; flex-direction: column; gap: 8px;"></div>
+        </div>
+
+        <div id="book-checkout-virtual-info" style="display: none; padding: 10px 12px; border-radius: 9px; background: rgba(13, 148, 136, 0.1); border: 1px solid rgba(13, 148, 136, 0.35); font-size: 12px; color: var(--secondary);">
+          <i class="fa-solid fa-bolt" style="color: #0d9488;"></i> <strong>Instant Portal Access:</strong> Once your payment is verified, this Virtual eBook (PDF) will unlock directly inside <strong>My Orders &amp; eBooks</strong>. No shipping address needed.
+        </div>
+
+        <div id="book-checkout-shipping-fields" style="display: none; flex-direction: column; gap: 9px; padding: 12px; border-radius: 10px; background: var(--background); border: 1px solid var(--border);">
+          <div style="font-size: 12px; font-weight: 800; color: var(--secondary);"><i class="fa-solid fa-truck-fast" style="color: var(--primary);"></i> 2. Physical Delivery Address</div>
+          <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 8px;">
+            <div>
+              <label style="font-size: 11px; font-weight: 700; color: var(--text-muted);">Recipient Name *</label>
+              <input type="text" id="book-ship-name" class="form-control" placeholder="Full Name">
+            </div>
+            <div>
+              <label style="font-size: 11px; font-weight: 700; color: var(--text-muted);">Mobile Number *</label>
+              <input type="tel" id="book-ship-phone" class="form-control" placeholder="10-digit mobile">
+            </div>
+          </div>
+          <div>
+            <label style="font-size: 11px; font-weight: 700; color: var(--text-muted);">House / Street / Landmark *</label>
+            <textarea id="book-ship-address" class="form-control" rows="2" placeholder="Complete postal address with landmark"></textarea>
+          </div>
+          <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px;">
+            <div>
+              <label style="font-size: 11px; font-weight: 700; color: var(--text-muted);">City &amp; State *</label>
+              <input type="text" id="book-ship-city" class="form-control" placeholder="e.g. Patna, Bihar">
+            </div>
+            <div>
+              <label style="font-size: 11px; font-weight: 700; color: var(--text-muted);">PIN Code *</label>
+              <input type="text" id="book-ship-pincode" class="form-control" maxlength="10" placeholder="6-digit PIN">
+            </div>
+          </div>
+        </div>
+
+        <div id="book-checkout-coupon-box" style="padding: 10px 12px; border-radius: 10px; background: var(--background); border: 1px solid var(--border); display: flex; flex-direction: column; gap: 8px;">
+          <label style="display: block; font-size: 12px; font-weight: 800; color: var(--secondary); margin: 0;">
+            <i class="fa-solid fa-ticket" style="color: #0d9488;"></i> Apply Book Coupon Code (Optional)
+          </label>
+          <div style="display: flex; gap: 6px; flex-wrap: wrap;">
+            <input type="text" id="book-checkout-coupon-input" class="form-control" placeholder="Coupon code (e.g. BOOK20)" style="flex: 1 1 160px; text-transform: uppercase;">
+            <button type="button" id="book-checkout-coupon-apply-btn" class="btn btn-secondary btn-sm" onclick="applyBookStoreCoupon()">Apply</button>
+            <button type="button" id="book-checkout-coupon-clear-btn" class="btn btn-outline btn-sm" style="display: none;" onclick="clearBookStoreCoupon()">Remove</button>
+          </div>
+          <div id="book-checkout-coupon-msg" style="font-size: 11.5px; font-weight: 700; display: none;"></div>
+          <div id="book-checkout-eligible-coupons" style="display: flex; flex-wrap: wrap; gap: 6px;"></div>
+        </div>
+
+        <div id="book-checkout-upi-info" style="padding: 10px 12px; border-radius: 10px; background: var(--background); border: 1px dashed var(--border-strong, var(--border)); font-size: 12px; color: var(--secondary);"></div>
+
+        <div id="book-checkout-utr-group">
+          <label style="display: block; font-size: 12px; font-weight: 800; color: var(--secondary); margin-bottom: 4px;">Payment / UPI Transaction Reference (UTR) <span class="required-star">*</span></label>
+          <input type="text" id="book-checkout-utr" class="form-control" placeholder="Enter 12-digit UTR / UPI Ref ID (or FREE for ₹0 books)">
+        </div>
+
+        <div style="display: flex; justify-content: space-between; align-items: center; gap: 10px; padding-top: 8px; border-top: 1px solid var(--border); flex-wrap: wrap;">
+          <div>
+            <span style="font-size: 11px; color: var(--text-muted); display: block;">Total Payable <span id="book-checkout-discount-badge" style="color:#059669; font-weight:800;"></span></span>
+            <strong id="book-checkout-total-price" style="font-size: 18px; color: var(--primary); font-variant-numeric: tabular-nums;">₹0</strong>
+          </div>
+          <button type="submit" id="book-checkout-submit-btn" class="btn btn-primary">
+            <i class="fa-solid fa-check-circle"></i> Place Book Order
+          </button>
+        </div>
+      </form>
+    </div>
+  </div>
+</div>
+
+<div class="modal-backdrop rp-bookstore-modal-backdrop" id="book-reviews-modal" style="display: none; z-index: 10760;" role="dialog" aria-modal="true" aria-labelledby="book-reviews-modal-title" onclick="if(event.target===this && typeof window.closeBookReviewsModal==='function') window.closeBookReviewsModal();">
+  <div class="modal-content rp-bookstore-modal-card" style="max-width: 560px;" onclick="event.stopPropagation()">
+    <div class="modal-header">
+      <span id="book-reviews-modal-title" style="display: inline-flex; align-items: center; gap: 8px;">
+        <i class="fa-solid fa-star" style="color: #f59e0b;"></i> Reader Reviews &amp; Ratings
+      </span>
+      <button type="button" class="btn btn-outline btn-sm" onclick="closeBookReviewsModal()">
+        <i class="fa-solid fa-xmark"></i> Close
+      </button>
+    </div>
+    <div class="modal-body" style="display: flex; flex-direction: column; gap: 14px;">
+      <input type="hidden" id="book-review-target-id" value="">
+      <div id="book-reviews-summary-bar" style="padding: 10px 12px; border-radius: 10px; background: var(--background); border: 1px solid var(--border); display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px;"></div>
+      <form id="book-review-form" onsubmit="event.preventDefault(); submitBookReview();" style="padding: 12px; border-radius: 10px; background: var(--background); border: 1px solid var(--border); display: flex; flex-direction: column; gap: 8px;">
+        <div style="font-size: 12px; font-weight: 800; color: var(--secondary);">Write a Review</div>
+        <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+          <label style="font-size: 11.5px; font-weight: 700; color: var(--text-muted); margin: 0;">Your Rating:</label>
+          <select id="book-review-rating-input" class="form-control" style="width: auto; min-width: 140px; min-height: 34px; padding: 4px 8px; font-size: 12px; font-weight: 700;">
+            <option value="5">★★★★★ (5 - Excellent)</option>
+            <option value="4">★★★★☆ (4 - Very Good)</option>
+            <option value="3">★★★☆☆ (3 - Good)</option>
+            <option value="2">★★☆☆☆ (2 - Fair)</option>
+            <option value="1">★☆☆☆☆ (1 - Needs Work)</option>
+          </select>
+        </div>
+        <textarea id="book-review-text-input" class="form-control" rows="2" maxlength="400" placeholder="Share how this book helped your stenography / typing exam preparation..."></textarea>
+        <div style="display: flex; justify-content: flex-end;">
+          <button type="submit" id="book-review-submit-btn" class="btn btn-primary btn-sm"><i class="fa-solid fa-paper-plane"></i> Submit Review</button>
+        </div>
+      </form>
+      <div id="book-reviews-list" style="display: flex; flex-direction: column; gap: 8px; max-height: 300px; overflow-y: auto;"></div>
+    </div>
+  </div>
+</div>
+
+<div class="modal-backdrop rp-bookstore-modal-backdrop" id="book-refund-modal" style="display: none; z-index: 10770;" role="dialog" aria-modal="true" aria-labelledby="book-refund-modal-title" onclick="if(event.target===this && typeof window.closeBookRefundModal==='function') window.closeBookRefundModal();">
+  <div class="modal-content rp-bookstore-modal-card" style="max-width: 460px;" onclick="event.stopPropagation()">
+    <div class="modal-header">
+      <span id="book-refund-modal-title" style="display: inline-flex; align-items: center; gap: 8px;">
+        <i class="fa-solid fa-rotate-left" style="color: #d97706;"></i> Request Cancellation / Refund
+      </span>
+      <button type="button" class="btn btn-outline btn-sm" onclick="closeBookRefundModal()">
+        <i class="fa-solid fa-xmark"></i> Close
+      </button>
+    </div>
+    <div class="modal-body">
+      <form id="book-refund-form" onsubmit="event.preventDefault(); submitBookRefundRequest();" style="display: flex; flex-direction: column; gap: 12px;">
+        <input type="hidden" id="book-refund-order-id" value="">
+        <div id="book-refund-order-summary" style="padding: 10px 12px; border-radius: 10px; background: var(--background); border: 1px solid var(--border); font-size: 12px; color: var(--secondary);"></div>
+        <div>
+          <label for="book-refund-reason-input" style="display: block; font-size: 12px; font-weight: 800; color: var(--secondary); margin-bottom: 6px;">Reason for Cancellation / Refund <span class="required-star">*</span></label>
+          <textarea id="book-refund-reason-input" class="form-control" rows="3" maxlength="300" required placeholder="e.g. Ordered by mistake / Need format change"></textarea>
+        </div>
+        <div style="display: flex; justify-content: flex-end; gap: 8px;">
+          <button type="button" class="btn btn-outline btn-sm" onclick="closeBookRefundModal()">Cancel</button>
+          <button type="submit" id="book-refund-submit-btn" class="btn btn-primary btn-sm">
+            <i class="fa-solid fa-paper-plane"></i> Submit Request
+          </button>
+        </div>
+      </form>
+    </div>
   </div>
 </div>

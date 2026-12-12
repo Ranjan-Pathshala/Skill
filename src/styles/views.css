@@ -1036,7 +1036,7 @@ body.rp-authenticated #all-device-menu-btn {
 }
 
 .rp-merged-plans-hero {
-  background: linear-gradient(135deg, #4338ca 0%, #7c3aed 48%, #db2777 100%);
+  background: linear-gradient(135deg, #0f172a 0%, #1e293b 54%, #0f4c5c 100%);
   color: #ffffff;
   padding: 20px 22px;
   display: flex;
@@ -1046,17 +1046,18 @@ body.rp-authenticated #all-device-menu-btn {
   gap: 14px;
   position: relative;
   overflow: hidden;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
 }
 
 .rp-merged-plans-hero::after {
   content: '';
   position: absolute;
-  top: -45px;
+  top: -55px;
   right: -35px;
-  width: 190px;
-  height: 190px;
+  width: 210px;
+  height: 210px;
   border-radius: 50%;
-  background: radial-gradient(circle, rgba(255, 255, 255, 0.22) 0%, rgba(255, 255, 255, 0) 70%);
+  background: radial-gradient(circle, rgba(20, 184, 166, 0.24) 0%, rgba(20, 184, 166, 0) 70%);
   pointer-events: none;
 }
 

@@ -1202,7 +1202,7 @@ function isValidMobile(mobile) {
 }
 
 function isValidPassword(password) {
-  return String(password || '').trim().length >= 4;
+  return String(password || '').trim().length >= 6;
 }
 
 // =========================================================================
@@ -3613,6 +3613,7 @@ function readUserCloudStateRow(userId) {
     var prefRows = getSheetData('USER_PREFERENCES');
     var customPrefs = {};
     var pinnedRules = [];
+    var dismissedInvites = [];
     for (var p = 0; p < prefRows.length; p++) {
       if (String(prefRows[p].UserID || '').trim() !== uid) continue;
       var pk = String(prefRows[p].PrefKey || '').trim();
@@ -3626,6 +3627,8 @@ function readUserCloudStateRow(userId) {
         if (!isNaN(sNum) && sNum > 0) out.bestStreak = sNum;
       } else if (pk === 'pinnedRule' || pk.indexOf('pinnedRule::') === 0) {
         pinnedRules.push(String(pv));
+      } else if (pk === 'dismissedInvite' || pk.indexOf('dismissedInvite::') === 0) {
+        dismissedInvites.push(String(pv));
       } else if (pk.indexOf('customPref::') === 0) {
         var subKey = pk.slice(12);
         if (pv === 'Yes') customPrefs[subKey] = true;
@@ -3634,6 +3637,10 @@ function readUserCloudStateRow(userId) {
       } else {
         out[pk] = (pv === 'Yes') ? true : ((pv === 'No') ? false : pv);
       }
+    }
+    if (dismissedInvites.length > 0) {
+      out.dismissedCommunityInvites = dismissedInvites;
+      customPrefs.dismissedCommunityInvites = dismissedInvites;
     }
     if (Object.keys(customPrefs).length > 0) {
       out.customPrefs = Object.assign(out.customPrefs || {}, customPrefs);
@@ -3788,9 +3795,25 @@ function writeUserCloudStateRow(userId, cloudObj) {
         }
       }
     }
+    var dismissedListRaw = [];
+    if (Array.isArray(cloudObj.dismissedCommunityInvites)) {
+      dismissedListRaw = dismissedListRaw.concat(cloudObj.dismissedCommunityInvites);
+    }
+    if (cloudObj.customPrefs && Array.isArray(cloudObj.customPrefs.dismissedCommunityInvites)) {
+      dismissedListRaw = dismissedListRaw.concat(cloudObj.customPrefs.dismissedCommunityInvites);
+    }
+    var seenDismissed = {};
+    var dismissedIdx = 0;
+    for (var di = 0; di < dismissedListRaw.length && dismissedIdx < 120; di++) {
+      var dv = String(dismissedListRaw[di] || '').trim();
+      if (!dv || seenDismissed[dv]) continue;
+      seenDismissed[dv] = true;
+      prefRows.push({ 'UserID': uid, 'PrefKey': 'dismissedInvite::' + dismissedIdx, 'PrefValue': dv.slice(0, 260), 'UpdatedAt': nowIso });
+      dismissedIdx++;
+    }
     for (var mk in cloudObj) {
       if (!cloudObj.hasOwnProperty(mk) || skipPrefKeys[mk]) continue;
-      if (mk === 'dailyGoalTarget' || mk === 'bestStreak') continue;
+      if (mk === 'dailyGoalTarget' || mk === 'bestStreak' || mk === 'dismissedCommunityInvites') continue;
       var mv = cloudObj[mk];
       if (mv === undefined || mv === null || typeof mv === 'object') continue;
       prefRows.push({ 'UserID': uid, 'PrefKey': mk, 'PrefValue': typeof mv === 'boolean' ? (mv ? 'Yes' : 'No') : String(mv), 'UpdatedAt': nowIso });
@@ -10357,6 +10380,15 @@ function normalizeSheetDateYmd_(val) {
     }
   }
   if (/^\d{4}-\d{2}-\d{2}/.test(s)) return s.slice(0, 10);
+  var dmyMatch = s.match(/^(\d{1,2})[\/-](\d{1,2})[\/-](\d{4})$/);
+  if (dmyMatch) {
+    var ddNum = parseInt(dmyMatch[1], 10);
+    var mmNum = parseInt(dmyMatch[2], 10);
+    var yyNum = parseInt(dmyMatch[3], 10);
+    if (mmNum >= 1 && mmNum <= 12 && ddNum >= 1 && ddNum <= 31) {
+      return yyNum + '-' + String(mmNum).padStart(2, '0') + '-' + String(ddNum).padStart(2, '0');
+    }
+  }
   var d = new Date(s);
   if (!isNaN(d.getTime())) {
     try { return Utilities.formatDate(d, DbConnectionManager.getTimeZone(), 'yyyy-MM-dd'); } catch (e2) {}
@@ -21783,8 +21815,12 @@ function handleGetBooks(payload) {
     var rawValMode = String(r.VirtualValidityMode || 'LIFETIME').toUpperCase().trim();
     var virtualValidityMode = (rawValMode === 'DAYS' || rawValMode === 'DATE') ? rawValMode : 'LIFETIME';
     var virtualValidityDays = virtualValidityMode === 'DAYS' ? Math.max(1, parseInt(r.VirtualValidityDays || 365, 10) || 365) : 0;
-    var rawValDate = String(r.VirtualValidityDate || '').trim();
-    var virtualValidityDate = (virtualValidityMode === 'DATE' && rawValDate && rawValDate !== '-') ? normalizeBookCouponDateYmd_(rawValDate) : '';
+    var rawValDateCell = r.VirtualValidityDate;
+    var virtualValidityDate = '';
+    if (virtualValidityMode === 'DATE' && rawValDateCell && String(rawValDateCell).trim() !== '-') {
+      var parsedBookYmd = normalizeSheetDateYmd_(rawValDateCell);
+      if (/^\d{4}-\d{2}-\d{2}$/.test(parsedBookYmd)) virtualValidityDate = parsedBookYmd;
+    }
     books.push({
       id: bid,
       bookId: bid,
@@ -21835,9 +21871,17 @@ function handleSaveBook(payload) {
   var virtualValidityDays = virtualValidityMode === 'DAYS'
     ? Math.max(1, parseInt(payload.virtualValidityDays !== undefined ? payload.virtualValidityDays : 365, 10) || 365)
     : 0;
-  var virtualValidityDate = virtualValidityMode === 'DATE'
-    ? (normalizeBookCouponDateYmd_(payload.virtualValidityDate || payload.VirtualValidityDate || '') || '-')
-    : '-';
+  var normalizedFixedDate = '';
+  if (virtualValidityMode === 'DATE') {
+    normalizedFixedDate = normalizeSheetDateYmd_(payload.virtualValidityDate || payload.VirtualValidityDate || '');
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(normalizedFixedDate)) {
+      if (fmt === 'virtual' || fmt === 'both') {
+        return { success: false, message: 'Please enter a valid Fixed Expiry Date (YYYY-MM-DD) for the Virtual eBook.' };
+      }
+      normalizedFixedDate = '';
+    }
+  }
+  var virtualValidityDate = (virtualValidityMode === 'DATE' && normalizedFixedDate) ? normalizedFixedDate : '-';
 
   var existing = getSheetData('BOOKS');
   if (!Array.isArray(existing)) {
@@ -21849,17 +21893,19 @@ function handleSaveBook(payload) {
   if (rawCoverUrl && rawCoverUrl.indexOf('data:image/') === 0) {
     rawCoverUrl = offloadBase64ImageToDrive_(rawCoverUrl, 'Book_Covers', 'BookCover');
   }
+  var resolvedSaveCover = formatDriveUrl(rawCoverUrl) || '';
+  var resolvedSaveVirt = formatDriveUrl(rawVirtUrl) || '';
   var newRowObj = {
     'BookID': bid,
     'Title': title,
     'Author': sanitizeInput(String(payload.author || 'Ranjan Pathshala').trim()),
     'Category': sanitizeInput(String(payload.category || 'Shorthand & Typing').trim()),
     'Description': safeSheetCellValue(sanitizeInput(String(payload.description || '').trim()), 4000),
-    'CoverUrl': formatDriveUrl(rawCoverUrl) || '-',
+    'CoverUrl': resolvedSaveCover || '-',
     'FormatType': fmt,
     'PhysicalPrice': physPrice,
     'VirtualPrice': virtPrice,
-    'VirtualPdfUrl': formatDriveUrl(rawVirtUrl) || '-',
+    'VirtualPdfUrl': resolvedSaveVirt || '-',
     'VirtualAvailable': isVirtUnavailable ? 'No' : 'Yes',
     'VirtualDownloadable': isVirtDownloadable ? 'Yes' : 'No',
     'VirtualValidityMode': virtualValidityMode,
@@ -21883,7 +21929,35 @@ function handleSaveBook(payload) {
   if (!updated) outRows.unshift(newRowObj);
   replaceSheetTabularRows('BOOKS', outRows);
   invalidateSheetCache('BOOKS');
-  return { success: true, bookId: bid, message: updated ? 'Book updated successfully.' : 'Book published to Book Store.' };
+  return {
+    success: true,
+    bookId: bid,
+    book: {
+      id: bid,
+      bookId: bid,
+      title: newRowObj.Title,
+      author: newRowObj.Author,
+      category: newRowObj.Category,
+      description: newRowObj.Description === '-' ? '' : newRowObj.Description,
+      coverUrl: resolvedSaveCover,
+      formatType: fmt,
+      physicalPrice: physPrice,
+      virtualPrice: virtPrice,
+      virtualPdfUrl: resolvedSaveVirt,
+      virtualFileUrl: resolvedSaveVirt,
+      virtualAvailable: !isVirtUnavailable,
+      virtualDownloadable: isVirtDownloadable,
+      virtualValidityMode: virtualValidityMode,
+      virtualValidityDays: virtualValidityDays,
+      virtualValidityDate: normalizedFixedDate,
+      stockQty: newRowObj.StockQty,
+      active: !isInactive,
+      isActive: isInactive ? 'NO' : 'YES',
+      createdAt: newRowObj.CreatedAt,
+      updatedAt: nowIso
+    },
+    message: updated ? 'Book updated successfully.' : 'Book published to Book Store.'
+  };
 }
 
 function handleDeleteBook(payload) {
@@ -21908,8 +21982,8 @@ function handleSubmitBookOrder(payload) {
   if (!uid) return { success: false, message: 'Authentication required to order a book.' };
   var bid = String(payload.bookId || payload.id || '').trim();
   var fmt = String(payload.formatChosen || payload.formatType || '').toLowerCase().trim();
-  if (!bid || (fmt !== 'physical' && fmt !== 'virtual')) {
-    return { success: false, message: 'Valid Book ID and format (physical/virtual) are required.' };
+  if (!bid || (fmt !== 'physical' && fmt !== 'virtual' && fmt !== 'combo')) {
+    return { success: false, message: 'Valid Book ID and format (physical/virtual/combo) are required.' };
   }
 
   var booksRes = handleGetBooks({ includeInactive: false });
@@ -21918,17 +21992,32 @@ function handleSubmitBookOrder(payload) {
     if (String(booksRes.books[i].id) === bid) { targetBook = booksRes.books[i]; break; }
   }
   if (!targetBook) return { success: false, message: 'Selected book was not found or is unavailable.' };
-  if (targetBook.formatType !== 'both' && targetBook.formatType !== fmt) {
+  if (fmt === 'combo' && targetBook.formatType !== 'both') {
+    return { success: false, message: 'Combo format requires both Physical Copy and Virtual eBook to be active.' };
+  }
+  if (fmt !== 'combo' && targetBook.formatType !== 'both' && targetBook.formatType !== fmt) {
     return { success: false, message: 'Selected format (' + fmt + ') is not available for this book.' };
   }
-  if (fmt === 'physical' && Number(targetBook.stockQty || 0) <= 0) {
+  if ((fmt === 'physical' || fmt === 'combo') && Number(targetBook.stockQty || 0) <= 0) {
     return { success: false, message: 'Physical copy of this book is currently out of stock.' };
   }
-  if (fmt === 'virtual' && targetBook.virtualAvailable === false) {
+  if ((fmt === 'virtual' || fmt === 'combo') && targetBook.virtualAvailable === false) {
     return { success: false, message: 'Virtual eBook format is currently unavailable for this book.' };
   }
 
-  var basePrice = fmt === 'physical' ? targetBook.physicalPrice : targetBook.virtualPrice;
+  var basePrice = 0;
+  if (fmt === 'physical') {
+    basePrice = Math.max(0, Number(targetBook.physicalPrice || 0) || 0);
+  } else if (fmt === 'virtual') {
+    basePrice = Math.max(0, Number(targetBook.virtualPrice || 0) || 0);
+  } else {
+    var physComboP = Math.max(0, Number(targetBook.physicalPrice || 0) || 0);
+    var virtComboP = Math.max(0, Number(targetBook.virtualPrice || 0) || 0);
+    var comboSub = Math.round((physComboP + virtComboP) * 100) / 100;
+    var comboDisc = (physComboP > 0 && virtComboP > 0) ? Math.round(comboSub * 0.15 * 100) / 100 : 0;
+    basePrice = Math.max(0, Math.round((comboSub - comboDisc) * 100) / 100);
+  }
+
   var reqCoupon = String(payload.couponCode || '').trim().toUpperCase();
   var discountAmount = 0;
   var appliedCouponCode = '-';
@@ -21944,6 +22033,7 @@ function handleSubmitBookOrder(payload) {
     appliedCouponCode = couponEval.code || reqCoupon;
   }
 
+  var needsShipping = (fmt === 'physical' || fmt === 'combo');
   var shippingAddr = sanitizeInput(String(payload.shippingAddress || '').trim());
   var city = sanitizeInput(String(payload.city || payload.shippingCity || '').trim());
   if (!city && shippingAddr.indexOf(',') !== -1) {
@@ -21951,7 +22041,7 @@ function handleSubmitBookOrder(payload) {
     city = String(addrParts[addrParts.length - 1] || '').trim();
   }
   var pincode = String(payload.pincode || payload.shippingPincode || '').replace(/\D/g, '').slice(0, 10);
-  if (fmt === 'physical' && (!shippingAddr || pincode.length < 5)) {
+  if (needsShipping && (!shippingAddr || pincode.length < 5)) {
     return { success: false, message: 'Complete shipping address and valid pincode are required for physical book delivery.' };
   }
 
@@ -21964,14 +22054,17 @@ function handleSubmitBookOrder(payload) {
   var nowIso = new Date().toISOString();
   var initialStatus = netPrice === 0 ? 'APPROVED' : 'PENDING';
   var computedValidUntil = '-';
-  if (fmt === 'virtual') {
+  if (fmt === 'virtual' || fmt === 'combo') {
     if (targetBook.virtualValidityMode === 'DATE' && targetBook.virtualValidityDate) {
       computedValidUntil = targetBook.virtualValidityDate;
     } else if (targetBook.virtualValidityMode === 'DAYS' && Number(targetBook.virtualValidityDays || 0) > 0) {
       var expDt = new Date(Date.now() + Number(targetBook.virtualValidityDays) * 86400000);
       computedValidUntil = expDt.getFullYear() + '-' + String(expDt.getMonth() + 1).padStart(2, '0') + '-' + String(expDt.getDate()).padStart(2, '0');
+    } else if (targetBook.virtualValidityMode === 'LIFETIME') {
+      computedValidUntil = 'LIFETIME';
     }
   }
+  var resolvedPayRef = sanitizeInput(String(payload.paymentRef || (netPrice === 0 ? (appliedCouponCode !== '-' ? ('COUPON:' + appliedCouponCode) : 'FREE_UNLOCK') : '')).trim());
   var rowObj = {
     'OrderID': orderId,
     'UserID': uid,
@@ -21982,10 +22075,10 @@ function handleSubmitBookOrder(payload) {
     'BookTitle': targetBook.title,
     'FormatChosen': fmt,
     'AmountPaid': netPrice,
-    'PaymentRef': sanitizeInput(String(payload.paymentRef || (netPrice === 0 ? (appliedCouponCode !== '-' ? ('COUPON:' + appliedCouponCode) : 'FREE_UNLOCK') : '')).trim()),
-    'ShippingAddress': fmt === 'physical' ? shippingAddr : '-',
-    'City': fmt === 'physical' ? (city || '-') : '-',
-    'Pincode': fmt === 'physical' ? pincode : '-',
+    'PaymentRef': resolvedPayRef,
+    'ShippingAddress': needsShipping ? shippingAddr : '-',
+    'City': needsShipping ? (city || '-') : '-',
+    'Pincode': needsShipping ? pincode : '-',
     'Status': initialStatus,
     'AdminNote': '-',
     'CreatedAt': nowIso,
@@ -22022,6 +22115,32 @@ function handleSubmitBookOrder(payload) {
     status: initialStatus,
     netAmount: netPrice,
     discountAmount: discountAmount,
+    order: {
+      orderId: orderId,
+      userId: uid,
+      userName: rowObj.UserName,
+      shippingName: rowObj.UserName,
+      userEmail: rowObj.UserEmail,
+      userMobile: rowObj.UserMobile,
+      shippingPhone: rowObj.UserMobile,
+      bookId: bid,
+      bookTitle: targetBook.title,
+      formatChosen: fmt,
+      formatType: fmt,
+      amountPaid: netPrice,
+      amount: netPrice,
+      couponCode: appliedCouponCode === '-' ? '' : appliedCouponCode,
+      discountAmount: discountAmount,
+      paymentRef: resolvedPayRef,
+      shippingAddress: needsShipping ? shippingAddr : '',
+      city: needsShipping ? city : '',
+      pincode: needsShipping ? pincode : '',
+      shippingPincode: needsShipping ? pincode : '',
+      status: initialStatus,
+      validUntil: computedValidUntil === '-' ? '' : computedValidUntil,
+      createdAt: nowIso,
+      updatedAt: nowIso
+    },
     message: netPrice === 0
       ? 'Book unlocked immediately!'
       : 'Book order placed! Status will update once payment is verified.'
@@ -22046,7 +22165,14 @@ function handleGetBookOrders(payload) {
     var amtVal = Number(r.AmountPaid || r.Amount || 0) || 0;
     var pinVal = String(r.Pincode || '');
     var cCode = String(r.CouponCode || '').trim();
-    var validUntilVal = String(r.ValidUntil || '').trim();
+    var validUntilCell = r.ValidUntil;
+    var validUntilVal = '';
+    if (validUntilCell && String(validUntilCell).trim() !== '-') {
+      var vuRawStr = String(validUntilCell).trim();
+      validUntilVal = vuRawStr.toUpperCase() === 'LIFETIME' ? 'LIFETIME' : (normalizeSheetDateYmd_(validUntilCell) || vuRawStr);
+    }
+    var courierVal = String(r.CourierPartner || r.CourierName || '').trim();
+    if (courierVal === '-') courierVal = '';
     out.push({
       orderId: oid,
       userId: rowUid,
@@ -22064,18 +22190,19 @@ function handleGetBookOrders(payload) {
       couponCode: cCode === '-' ? '' : cCode,
       discountAmount: Number(r.DiscountAmount || 0) || 0,
       paymentRef: String(r.PaymentRef || ''),
-      shippingAddress: String(r.ShippingAddress || ''),
-      city: String(r.City || ''),
-      pincode: pinVal,
-      shippingPincode: pinVal,
+      shippingAddress: String(r.ShippingAddress || '') === '-' ? '' : String(r.ShippingAddress || ''),
+      city: String(r.City || '') === '-' ? '' : String(r.City || ''),
+      pincode: pinVal === '-' ? '' : pinVal,
+      shippingPincode: pinVal === '-' ? '' : pinVal,
       status: String(r.Status || 'PENDING').toUpperCase(),
-      adminNote: String(r.AdminNote || ''),
-      courierPartner: String(r.CourierPartner || '') === '-' ? '' : String(r.CourierPartner || ''),
+      adminNote: String(r.AdminNote || '') === '-' ? '' : String(r.AdminNote || ''),
+      courierPartner: courierVal,
+      courierName: courierVal,
       trackingNumber: String(r.TrackingNumber || '') === '-' ? '' : String(r.TrackingNumber || ''),
       refundStatus: String(r.RefundStatus || '') === '-' ? '' : String(r.RefundStatus || ''),
       refundReason: String(r.RefundReason || '') === '-' ? '' : String(r.RefundReason || ''),
       refundNote: String(r.RefundNote || '') === '-' ? '' : String(r.RefundNote || ''),
-      validUntil: validUntilVal === '-' ? '' : validUntilVal,
+      validUntil: validUntilVal,
       createdAt: String(r.CreatedAt || ''),
       updatedAt: String(r.UpdatedAt || '')
     });
@@ -22111,8 +22238,9 @@ function handleUpdateBookOrderStatus(payload) {
   if (payload.adminNote !== undefined) {
     patch['AdminNote'] = sanitizeInput(String(payload.adminNote || '-').trim());
   }
-  if (payload.courierPartner !== undefined) {
-    patch['CourierPartner'] = sanitizeInput(String(payload.courierPartner || '-').trim());
+  var courierInput = payload.courierPartner !== undefined ? payload.courierPartner : payload.courierName;
+  if (courierInput !== undefined) {
+    patch['CourierPartner'] = sanitizeInput(String(courierInput || '-').trim());
   }
   if (payload.trackingNumber !== undefined) {
     patch['TrackingNumber'] = sanitizeInput(String(payload.trackingNumber || '-').trim());
@@ -22310,17 +22438,19 @@ function handleBulkPromoteBatchUsers(payload) {
 function handleSaveBookOrderTracking(payload) {
   payload = payload || {};
   var oid = String(payload.orderId || '').trim();
-  var courierPartner = sanitizeInput(String(payload.courierPartner || '').trim());
+  var courierPartner = sanitizeInput(String(payload.courierPartner || payload.courierName || '').trim());
   var trackingNumber = sanitizeInput(String(payload.trackingNumber || '').trim());
-  if (!oid || !courierPartner || !trackingNumber) {
-    return { success: false, message: 'Order ID, Courier Partner, and Tracking Number are required.' };
+  if (!oid || (!courierPartner && !trackingNumber)) {
+    return { success: false, message: 'Order ID and Courier Partner or Tracking Number are required.' };
   }
+  var courierDisplay = courierPartner || 'Courier Partner';
+  var trackingDisplay = trackingNumber || '-';
   var res = handleUpdateBookOrderStatus({
     orderId: oid,
     status: String(payload.status || 'SHIPPED').toUpperCase(),
-    courierPartner: courierPartner,
-    trackingNumber: trackingNumber,
-    adminNote: 'Dispatched via ' + courierPartner + ' (Tracking: ' + trackingNumber + ')'
+    courierPartner: courierDisplay,
+    trackingNumber: trackingDisplay,
+    adminNote: 'Dispatched via ' + courierDisplay + (trackingNumber ? (' (Tracking: ' + trackingNumber + ')') : '')
   });
   if (res && res.success) {
     handleLogActivity({
@@ -22329,7 +22459,7 @@ function handleSaveBookOrderTracking(payload) {
       userRole: payload._verifiedRole || 'admin',
       _clientIp: payload._clientIp || '',
       activityType: 'BOOK_COURIER_ASSIGNED',
-      details: 'Order ' + oid + ' assigned to ' + courierPartner + ' | Tracking ID: ' + trackingNumber
+      details: 'Order ' + oid + ' assigned to ' + courierDisplay + ' | Tracking ID: ' + trackingDisplay
     });
   }
   return res;
@@ -22407,7 +22537,8 @@ function handleSaveBookReview(payload) {
   var bid = String(payload.bookId || '').trim();
   var uid = String(payload._verifiedUserId || payload.userId || '').trim();
   var rating = Math.max(1, Math.min(5, Math.round(Number(payload.rating || 5))));
-  var comment = sanitizeInput(String(payload.comment || '').trim()).slice(0, 600);
+  var rawComment = payload.comment !== undefined ? payload.comment : payload.reviewText;
+  var comment = sanitizeInput(String(rawComment || '').trim()).slice(0, 600);
   if (!bid || !uid) return { success: false, message: 'Book ID and user session required.' };
 
   // Verify buyer has a valid order for this book
@@ -22421,12 +22552,23 @@ function handleSaveBookReview(payload) {
     return { success: false, message: 'Only verified buyers of this book can submit a rating and review.' };
   }
 
+  var reviewerName = String(payload.userName || '').trim();
+  if (!reviewerName) {
+    var users = getSheetData('USERS') || [];
+    for (var ui = 0; ui < users.length; ui++) {
+      if (String(users[ui].UserID || '').trim() === uid) {
+        reviewerName = String(users[ui].Name || '').trim();
+        break;
+      }
+    }
+  }
+
   var sheet = getOrCreateSheet('BOOK_REVIEWS', true);
   appendMappedSheetRow(sheet, 'BOOK_REVIEWS', {
     'ReviewID': 'REV-' + Date.now(),
     'BookID': bid,
     'UserID': uid,
-    'UserName': sanitizeInput(String(payload.userName || 'Verified Buyer')),
+    'UserName': sanitizeInput(reviewerName || 'Verified Buyer'),
     'Rating': rating,
     'Comment': comment || '-',
     'VerifiedBuyer': isVerifiedBuyer ? 'YES' : 'ADMIN',
@@ -22442,21 +22584,28 @@ function handleGetBookReviews(payload) {
   var rows = [];
   try { rows = getSheetData('BOOK_REVIEWS') || []; } catch (_rErr) { rows = []; }
   var out = [];
+  var ratingSum = 0;
   for (var i = 0; i < rows.length; i++) {
     var r = rows[i] || {};
     if (bid && String(r.BookID || '').trim() !== bid) continue;
+    var rVal = Math.max(1, Math.min(5, Number(r.Rating || 5)));
+    var txtVal = String(r.Comment || '').trim();
+    if (txtVal === '-') txtVal = '';
+    ratingSum += rVal;
     out.push({
       reviewId: String(r.ReviewID || ''),
       bookId: String(r.BookID || ''),
       userId: String(r.UserID || ''),
       userName: String(r.UserName || 'Verified Buyer'),
-      rating: Math.max(1, Math.min(5, Number(r.Rating || 5))),
-      comment: String(r.Comment || ''),
+      rating: rVal,
+      comment: txtVal,
+      reviewText: txtVal,
       verifiedBuyer: String(r.VerifiedBuyer || 'YES') !== 'NO',
       createdAt: String(r.CreatedAt || '')
     });
   }
-  return { success: true, reviews: out.reverse() };
+  var avgRating = out.length > 0 ? Math.round((ratingSum / out.length) * 10) / 10 : 0;
+  return { success: true, reviews: out.reverse(), avgRating: avgRating, count: out.length };
 }
 
 

@@ -90,7 +90,7 @@
                    alt="Candidate Photo"
                    onerror="this.onerror=null; this.src='./logo.png';" />
             </div>
-            <button type="button" id="cbt-pause-exam-btn" class="btn btn-secondary btn-sm" onclick="window.toggleCbtExamPause && window.toggleCbtExamPause()" style="background: rgba(245,158,11,0.18); color: #fde68a; border: 1px solid rgba(245,158,11,0.5); font-size: 11px; font-weight: 700; padding: 3px 9px; min-height: 26px; white-space: nowrap;" title="Pause / Resume Exam">
+            <button type="button" id="cbt-pause-exam-btn" class="btn btn-sm rp-cbt-pause-btn" onclick="window.toggleCbtExamPause && window.toggleCbtExamPause()" title="Pause / Resume Exam">
               <i class="fa-solid fa-pause"></i> <span id="cbt-pause-exam-label">Pause</span>
             </button>
             <button type="button" id="cbt-header-tools-toggle-btn" class="btn btn-secondary btn-sm" onclick="window.toggleCbtHeaderToolsBar()" style="background: #1e293b; color: #e2e8f0; border: 1px solid #475569; font-size: 11px; font-weight: 700; padding: 3px 9px; min-height: 26px; white-space: nowrap;" title="Show / Hide Hall Noise, Default Language &amp; Fullscreen">
@@ -125,8 +125,8 @@
               <button type="button" class="btn btn-secondary btn-sm" style="background: transparent; color: #e2e8f0; border: none; padding: 1px 6px; min-height: 22px; font-size: 11px; font-weight: 800;" onclick="window.adjustMobileActiveTestFontSize && window.adjustMobileActiveTestFontSize(-1.5)" title="Decrease Question Text Size">A-</button>
               <button type="button" class="btn btn-secondary btn-sm" style="background: transparent; color: #e2e8f0; border: none; padding: 1px 6px; min-height: 22px; font-size: 11px; font-weight: 800;" onclick="window.adjustMobileActiveTestFontSize && window.adjustMobileActiveTestFontSize(1.5)" title="Increase Question Text Size">A+</button>
             </div>
-            <button type="button" id="cbt-sectional-lock-sim-btn" class="btn btn-secondary btn-sm" onclick="toggleCbtStrictSectionalLockSimulation()" style="background: rgba(16,185,129,0.18); color: #6ee7b7; border: 1px solid rgba(16,185,129,0.4); font-size: 10.5px; font-weight: 800; padding: 2px 8px; min-height: 24px;" title="Toggle Strict Sectional Timer &amp; Auto-Switch Simulation">
-              <i class="fa-solid fa-stopwatch"></i> <span id="cbt-sectional-lock-sim-label">Sectional Lock: AUTO</span>
+            <button type="button" id="cbt-sectional-lock-sim-btn" class="btn btn-secondary btn-sm" onclick="toggleCbtStrictSectionalLockSimulation()" style="background: rgba(15,23,42,0.85); color: #cbd5e1; border: 1px solid #475569; font-size: 10.5px; font-weight: 800; padding: 2px 8px; min-height: 24px;" title="Section Navigation Rule configured in Admin Panel">
+              <i class="fa-solid fa-shield-halved"></i> <span id="cbt-sectional-lock-sim-label">Admin Rule: Section Locked</span>
             </button>
             <div id="cbt-hall-noise-toggle-wrap" style="display: inline-flex; align-items: center; gap: 5px; background: rgba(245,158,11,0.16); border: 1px solid rgba(245,158,11,0.42); padding: 2px 8px; border-radius: 999px; font-size: 10.5px; font-weight: 800; color: #fde68a;">
               <label style="display: inline-flex; align-items: center; gap: 4px; cursor: pointer; margin: 0; color: #fde68a;">
@@ -196,15 +196,23 @@
               </div>
             </div>
 
+            <!-- All Sections Submitted Readiness Banner -->
+            <div id="cbt-all-sections-done-banner" style="display: none; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; margin: 6px 0 4px; padding: 10px 14px; border-radius: 10px; background: rgba(22, 163, 74, 0.14); border: 1.5px solid #16a34a; color: #166534; font-size: 12.5px; font-weight: 800;">
+              <span><i class="fa-solid fa-circle-check"></i> All sections have been submitted. Click <strong>Submit Test</strong> to finish and generate your scorecard.</span>
+              <button type="button" class="btn btn-primary btn-sm" style="background: #16a34a; border-color: #15803d; color: #fff; font-weight: 900;" onclick="submitCbtExam()"><i class="fa-solid fa-paper-plane"></i> Submit Test Now</button>
+            </div>
+
             <!-- Single Question Action Bar (Positioned at TOP above Question in SSC Mode; at BOTTOM in TCS iON Mode) -->
             <div id="cbt-bottom-action-bar" class="rp-cbt-bottom-bar">
               <div class="rp-cbt-bar-secondary">
                 <button type="button" id="cbt-review-next-btn" class="btn btn-secondary btn-sm rp-cbt-btn-review" onclick="cbtMarkForReviewAndNext()"><i class="fa-solid fa-bookmark"></i> <span id="cbt-review-next-label">Mark for Review</span></button>
                 <button type="button" id="cbt-clear-response-btn" class="btn btn-secondary btn-sm rp-cbt-btn-clear" onclick="cbtClearResponse()"><i class="fa-solid fa-eraser"></i> <span id="cbt-clear-response-label">Clear Response</span></button>
+                <button type="button" id="cbt-bottom-submit-section-btn" class="btn btn-primary btn-sm rp-cbt-btn-sec-submit" style="display: none;" onclick="window.submitCbtCurrentSection && window.submitCbtCurrentSection()"><i class="fa-solid fa-layer-group"></i> <span>Submit Section</span></button>
               </div>
               <div class="rp-cbt-bar-primary">
                 <button type="button" class="btn btn-secondary btn-sm rp-cbt-btn-prev" onclick="cbtNavigatePrev()"><i class="fa-solid fa-chevron-left"></i> <span>Prev</span></button>
                 <button type="button" id="cbt-save-next-btn" class="btn btn-primary btn-sm rp-cbt-btn-next" onclick="cbtSaveAndNext()"><span id="cbt-save-next-label">Save &amp; Next</span> <i class="fa-solid fa-chevron-right"></i></button>
+                <button type="button" id="cbt-bottom-submit-test-btn" class="btn btn-primary btn-sm rp-cbt-btn-submit" style="display: none;" disabled onclick="submitCbtExam()"><i class="fa-solid fa-paper-plane"></i> <span>Submit Test</span></button>
               </div>
             </div>
           </div>

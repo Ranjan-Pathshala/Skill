@@ -452,7 +452,7 @@ code, pre, .mono-num { font-family: 'JetBrains Mono', monospace; font-variant-nu
           top: 0 !important;
           right: 0 !important;
           bottom: 0 !important;
-          width: min(290px, 84vw) !important;
+          width: var(--rp-cbt-palette-mobile-w, min(290px, 84vw)) !important;
           max-width: 84vw !important;
           height: 100% !important;
           z-index: 40 !important;
@@ -2123,11 +2123,11 @@ input[type="search"]::-ms-reveal {
   max-width: 100%;
   min-width: 0;
   box-sizing: border-box;
-  border-radius: 18px;
+  border-radius: 16px;
   overflow: hidden;
-  border: 1px solid rgba(124, 58, 237, 0.22);
+  border: 1px solid var(--border);
   background: var(--surface);
-  box-shadow: 0 14px 36px -14px rgba(79, 70, 229, 0.2);
+  box-shadow: 0 12px 30px -16px rgba(15, 23, 42, 0.22);
   margin-bottom: 18px;
 }
 
@@ -2136,11 +2136,10 @@ input[type="search"]::-ms-reveal {
   align-items: center;
   flex-wrap: wrap;
   gap: 6px;
-  background: rgba(15, 23, 42, 0.22);
+  background: rgba(15, 23, 42, 0.34);
   padding: 4px;
-  border-radius: 12px;
-  border: 1px solid rgba(255, 255, 255, 0.22);
-  backdrop-filter: blur(8px);
+  border-radius: 10px;
+  border: 1px solid rgba(255, 255, 255, 0.2);
   position: relative;
   z-index: 1;
 }
@@ -2148,24 +2147,24 @@ input[type="search"]::-ms-reveal {
 .rp-merged-plan-filter-btn {
   border: none;
   background: transparent;
-  color: rgba(255, 255, 255, 0.9);
+  color: rgba(248, 250, 252, 0.9);
   padding: 6px 12px;
-  border-radius: 9px;
+  border-radius: 7px;
   font-size: 12px;
   font-weight: 800;
   cursor: pointer;
-  transition: background 160ms ease, color 160ms ease, transform 160ms ease;
+  transition: background 160ms ease, color 160ms ease;
 }
 
 .rp-merged-plan-filter-btn:hover {
-  background: rgba(255, 255, 255, 0.16);
+  background: rgba(255, 255, 255, 0.14);
   color: #ffffff;
 }
 
 .rp-merged-plan-filter-btn.is-active {
   background: #ffffff;
-  color: #4f46e5;
-  box-shadow: 0 4px 12px rgba(15, 23, 42, 0.22);
+  color: #0f172a;
+  box-shadow: 0 3px 10px rgba(15, 23, 42, 0.2);
 }
 
 .rp-merged-plans-body {
@@ -2173,29 +2172,83 @@ input[type="search"]::-ms-reveal {
   max-width: 100%;
   min-width: 0;
   box-sizing: border-box;
-  padding: 14px;
-  background: linear-gradient(180deg, rgba(124, 58, 237, 0.03) 0%, transparent 180px);
+  padding: 16px;
+  background: var(--surface);
+}
+
+.rp-merged-plans-controls {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-bottom: 14px;
+}
+
+.rp-buy-plans-search-wrap {
+  position: relative;
+  flex: 1 1 240px;
+  min-width: 0;
+}
+
+.rp-buy-plans-search-wrap i {
+  position: absolute;
+  left: 12px;
+  top: 50%;
+  transform: translateY(-50%);
+  font-size: 13px;
+  color: var(--text-muted);
+  pointer-events: none;
+}
+
+.rp-buy-plans-search-wrap .form-control {
+  padding-left: 34px;
+  margin: 0;
+  min-height: 38px;
+  font-size: 13px;
+}
+
+.rp-buy-plans-controls-right {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.rp-buy-plans-sort {
+  width: auto !important;
+  min-height: 38px;
+  margin: 0 !important;
+  font-size: 12.5px;
+  font-weight: 700;
+}
+
+.rp-buy-plans-count {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--text-muted);
+  white-space: nowrap;
 }
 
 .rp-merged-plans-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 240px), 1fr));
-  gap: 11px;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 260px), 1fr));
+  gap: 13px;
   min-width: 0;
 }
 
 .rp-plan-card {
   position: relative;
   overflow: hidden;
-  padding: 13px;
+  padding: 15px;
   border-radius: 12px;
-  border: 1.5px solid var(--plan-border, var(--border));
-  background: var(--plan-bg, var(--surface));
+  border: 1px solid var(--plan-border, var(--border));
+  background: var(--surface);
   display: flex;
   flex-direction: column;
   justify-content: space-between;
-  box-shadow: 0 6px 18px -12px rgba(15, 23, 42, 0.14);
-  transition: transform 200ms ease, border-color 200ms ease, box-shadow 200ms ease;
+  box-shadow: 0 4px 14px -10px rgba(15, 23, 42, 0.14);
+  transition: transform 180ms ease, border-color 180ms ease, box-shadow 180ms ease;
 }
 
 .rp-plan-card::before {
@@ -2204,67 +2257,76 @@ input[type="search"]::-ms-reveal {
   top: 0;
   left: 0;
   right: 0;
-  height: 5px;
-  background: var(--plan-gradient, linear-gradient(90deg, #2563eb, #06b6d4));
+  height: 4px;
+  background: var(--plan-gradient, linear-gradient(90deg, #2563eb, #0284c7));
 }
 
 .rp-plan-card:hover {
-  transform: translateY(-4px);
+  transform: translateY(-2px);
   border-color: var(--plan-accent, var(--primary));
-  box-shadow: 0 18px 34px -14px rgba(79, 70, 229, 0.28);
+  box-shadow: 0 12px 26px -14px rgba(15, 23, 42, 0.24);
 }
 
 .rp-plan-card.is-member-tier {
-  --plan-accent: #7c3aed;
-  --plan-border: rgba(124, 58, 237, 0.34);
-  --plan-gradient: linear-gradient(90deg, #7c3aed, #ec4899, #f59e0b);
-  --plan-bg: linear-gradient(165deg, rgba(124, 58, 237, 0.09) 0%, rgba(236, 72, 153, 0.04) 48%, var(--surface) 100%);
+  --plan-accent: #1d4ed8;
+  --plan-border: rgba(37, 99, 235, 0.28);
+  --plan-gradient: linear-gradient(90deg, #1d4ed8, #0d9488);
+  background: var(--surface);
 }
 
 .rp-plan-card.is-enrolled {
-  box-shadow: 0 10px 26px -12px rgba(16, 185, 129, 0.32);
+  box-shadow: 0 8px 22px -12px rgba(16, 185, 129, 0.28);
 }
 
 .rp-plan-type-badge {
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  padding: 4px 10px;
-  border-radius: 999px;
+  padding: 3px 9px;
+  border-radius: 6px;
   font-size: 10.5px;
   font-weight: 800;
   letter-spacing: 0.04em;
   text-transform: uppercase;
-  color: #ffffff;
-  background: var(--plan-gradient, linear-gradient(90deg, #2563eb, #06b6d4));
-  box-shadow: 0 4px 10px -4px rgba(15, 23, 42, 0.3);
+  color: var(--plan-accent, var(--primary));
+  background: rgba(37, 99, 235, 0.1);
+  border: 1px solid rgba(37, 99, 235, 0.22);
+}
+
+.rp-plan-card.is-member-tier .rp-plan-type-badge {
+  color: #1d4ed8;
+  background: rgba(29, 78, 216, 0.1);
+  border-color: rgba(29, 78, 216, 0.24);
+}
+
+[data-theme="dark"] .rp-plan-card.is-member-tier .rp-plan-type-badge {
+  color: #93c5fd;
+  background: rgba(59, 130, 246, 0.16);
+  border-color: rgba(96, 165, 250, 0.3);
 }
 
 .rp-plan-price-highlight {
   font-size: 24px;
   font-weight: 900;
   line-height: 1.1;
-  background: var(--plan-gradient, linear-gradient(90deg, #1d4ed8, #0891b2));
-  -webkit-background-clip: text;
-  background-clip: text;
-  -webkit-text-fill-color: transparent;
+  color: var(--secondary);
+  font-variant-numeric: tabular-nums;
 }
 
 .rp-plan-cta-vibrant {
   border: none !important;
   color: #ffffff !important;
-  background: var(--plan-gradient, linear-gradient(135deg, #2563eb, #0891b2)) !important;
-  box-shadow: 0 8px 18px -6px rgba(79, 70, 229, 0.48);
+  background: var(--plan-accent, var(--primary)) !important;
+  box-shadow: 0 6px 14px -6px rgba(15, 23, 42, 0.36);
   font-weight: 800 !important;
-  border-radius: 10px !important;
+  border-radius: 9px !important;
   padding: 8px 14px !important;
-  transition: transform 160ms ease, filter 160ms ease, box-shadow 160ms ease;
+  transition: transform 150ms ease, filter 150ms ease;
 }
 
 .rp-plan-cta-vibrant:hover {
   transform: translateY(-1px);
-  filter: brightness(1.06);
-  box-shadow: 0 12px 22px -6px rgba(79, 70, 229, 0.58);
+  filter: brightness(1.08);
 }
 
 .rp-plan-chip-selector {
@@ -2274,26 +2336,25 @@ input[type="search"]::-ms-reveal {
 }
 
 .rp-plan-chip-btn {
-  border: 1px solid var(--plan-border, var(--border));
-  background: var(--surface);
+  border: 1px solid var(--border);
+  background: var(--background);
   color: var(--secondary);
-  border-radius: 8px;
+  border-radius: 7px;
   padding: 5px 10px;
   font-size: 11.5px;
   font-weight: 700;
   cursor: pointer;
-  transition: border-color 150ms ease, background 150ms ease, color 150ms ease, transform 150ms ease;
+  transition: border-color 150ms ease, background 150ms ease, color 150ms ease;
 }
 
 .rp-plan-chip-btn:hover {
-  transform: translateY(-1px);
+  border-color: var(--plan-accent, var(--primary));
 }
 
 .rp-plan-chip-btn.is-selected {
-  border-color: transparent;
-  background: var(--plan-gradient, linear-gradient(135deg, #2563eb, #0891b2));
+  border-color: var(--plan-accent, var(--primary));
+  background: var(--plan-accent, var(--primary));
   color: #ffffff;
-  box-shadow: 0 4px 10px -4px rgba(37, 99, 235, 0.5);
 }
 
 .rp-scope-option-card:hover {
@@ -2816,6 +2877,20 @@ input[type="search"]::-ms-reveal {
   background: #f8fafc;
   border: 1px dashed #cbd5e1;
   font-size: 12px;
+  margin-bottom: 10px;
+}
+
+.rp-receipt-gst-strip {
+  display: flex;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding: 9px 12px;
+  border-radius: 8px;
+  background: #f1f5f9;
+  border: 1px solid #e2e8f0;
+  font-size: 11.5px;
+  color: #0f172a;
   margin-bottom: 14px;
 }
 

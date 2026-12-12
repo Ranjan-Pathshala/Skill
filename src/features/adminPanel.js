@@ -1010,11 +1010,12 @@ export function renderAdminPerformanceDashboard() {
     : rawLogs.filter(l => batchUserIds.has(String(l.UserID || l.userId || '').trim()));
 
   if (batchesSummaryEl) {
-    const freeTierCount = allUsers.filter(u => {
-      const bLow = String(u.Batch || u.batch || 'RP-Trail').toLowerCase();
-      return !bLow || bLow === 'rp-trail' || bLow === 'free tier' || bLow === 'general batch';
+    const freeOnlyCount = allUsers.filter(u => {
+      const uid = String(u.UserID || u.userId || '').trim();
+      const bList = userBatchLookup[uid] || getUserAssignedBatchesList(uid, u.Batch || u.batch);
+      return u.AutoSwitchedToFreeTier || (bList.length === 1 && bList[0].toLowerCase() === 'rp-trail');
     }).length;
-    batchesSummaryEl.textContent = `${batchNamesSet.size} / ${freeTierCount} RP-Trail`;
+    batchesSummaryEl.textContent = `${batchNamesSet.size} Batches · ${allUsers.length} RP-Trail (${freeOnlyCount} Free-Only)`;
   }
 
   // Render Batch-Wise Performance Comparison Table
@@ -5221,10 +5222,15 @@ export function renderAdminUsers() {
         const activeU = allUsersRaw.filter(u => String(u.Status || 'active').toLowerCase() === 'active').length;
         const blockedU = allUsersRaw.filter(u => String(u.Status || '').toLowerCase() === 'blocked').length;
         const unverifiedU = allUsersRaw.filter(u => !safeEmailVer(u) || !safeMobVer(u)).length;
-        const freeTierU = allUsersRaw.filter(u => {
-          const bLow = String(u.Batch || u.batch || 'RP-Trail').toLowerCase();
-          return !bLow || bLow === 'rp-trail' || bLow === 'free tier' || bLow === 'general batch' || u.AutoSwitchedToFreeTier;
+        const rpTrailAllU = allUsersRaw.filter(u => {
+          const bList = getUserAssignedBatchesList(u.UserID, u.Batch || u.batch);
+          return bList.some(b => b.toLowerCase() === 'rp-trail');
         }).length;
+        const freeOnlyU = allUsersRaw.filter(u => {
+          const bList = getUserAssignedBatchesList(u.UserID, u.Batch || u.batch);
+          return Boolean(u.AutoSwitchedToFreeTier) || (bList.length === 1 && bList[0].toLowerCase() === 'rp-trail');
+        }).length;
+        const paidBatchU = Math.max(0, totalU - freeOnlyU);
         kpiStrip.innerHTML = `
           <div class="rp-saas-kpi-card" onclick="quickFilterAdminUsersByKpi('ALL', 'ALL')" style="cursor:pointer;">
             <span class="rp-saas-kpi-label">Total Registered</span>
@@ -5246,9 +5252,9 @@ export function renderAdminUsers() {
             <span class="rp-saas-kpi-label">Pending Verify</span>
             <span class="rp-saas-kpi-value mono-num" style="color:#d97706;">${unverifiedU}</span>
           </div>
-          <div class="rp-saas-kpi-card" onclick="quickFilterAdminUsersByBatch('RP-Trail')" style="cursor:pointer;">
-            <span class="rp-saas-kpi-label">RP-Trail (Free)</span>
-            <span class="rp-saas-kpi-value mono-num" style="color:#0284c7;">${freeTierU}</span>
+          <div class="rp-saas-kpi-card" onclick="quickFilterAdminUsersByBatch('RP-Trail')" style="cursor:pointer;" title="All registered users have permanent RP-Trail access (${freeOnlyU} Free-Only, ${paidBatchU} also in Paid Batches)">
+            <span class="rp-saas-kpi-label">RP-Trail (All / Free-Only)</span>
+            <span class="rp-saas-kpi-value mono-num" style="color:#0284c7;">${rpTrailAllU} <span style="font-size:12px; font-weight:700; color:var(--text-muted);">(${freeOnlyU} Free · ${paidBatchU} Paid)</span></span>
           </div>
           <div class="rp-saas-kpi-card" onclick="quickFilterAdminUsersByKpi('ALL', 'blocked')" style="cursor:pointer;">
             <span class="rp-saas-kpi-label">Blocked</span>
@@ -5300,8 +5306,8 @@ export function renderAdminUsers() {
         users = users.filter(u => typeof getUserMonitorBatchesList === 'function' && getUserMonitorBatchesList(u.UserID).length > 0);
       } else if (activeBatch === 'RP-Trail' || activeBatch === 'Free Tier') {
         users = users.filter(u => {
-          const bLow = String(u.Batch || u.batch || 'RP-Trail').toLowerCase();
-          return !bLow || bLow === 'rp-trail' || bLow === 'free tier' || bLow === 'general batch' || u.AutoSwitchedToFreeTier;
+          const bList = getUserAssignedBatchesList(u.UserID, u.Batch || u.batch);
+          return bList.some(b => b.toLowerCase() === 'rp-trail');
         });
       } else if (activeBatch !== 'ALL') {
         users = users.filter(u => typeof userHasBatchAssigned === 'function' ? userHasBatchAssigned(u.UserID, activeBatch, u.Batch || u.batch) : String(u.Batch || '').includes(activeBatch));
@@ -7129,7 +7135,19 @@ export async function refreshAdminLiveProctoringMonitor() {
       const details = document.getElementById('admin-proctor-live-details');
       if (!badge || !details) return;
       try {
-        const resp = await fetch('/api/proctoring-heartbeat', { credentials: 'same-origin' });
+        const u = portalState.currentUser;
+        if (!u || !u.userId || !u.sessionToken) return;
+        const resp = await fetch('/api/proctoring-heartbeat', {
+          credentials: 'same-origin',
+          headers: {
+            'x-rp-user-id': String(u.userId),
+            'x-rp-session-token': String(u.sessionToken)
+          }
+        });
+        if (!resp.ok) {
+          badge.textContent = 'Auth Required';
+          return;
+        }
         const data = await resp.json();
         const total = Number(data?.totalActive || 0);
         badge.textContent = `${total} Active Now`;
@@ -7916,6 +7934,22 @@ export async function handleAdminMaterialUpload() {
         const dt = new Date(nowMs + Number(autoDeleteDaysVal) * 24 * 60 * 60 * 1000);
         autoDeleteAtVal = dt.toISOString();
       }
+      if (publishAtVal && expireAtVal) {
+        const pubMs = new Date(publishAtVal).getTime();
+        const expMs = new Date(expireAtVal).getTime();
+        if (Number.isFinite(pubMs) && Number.isFinite(expMs) && expMs <= pubMs) {
+          showToast('⚠️ Expiry Date/Time must be after the Publish Date/Time.');
+          return;
+        }
+      }
+      if (publishAtVal && autoDeleteAtVal) {
+        const pubMs = new Date(publishAtVal).getTime();
+        const delMs = new Date(autoDeleteAtVal).getTime();
+        if (Number.isFinite(pubMs) && Number.isFinite(delMs) && delMs <= pubMs) {
+          showToast('⚠️ Auto-Delete Date/Time must be after the Publish Date/Time.');
+          return;
+        }
+      }
 
       const mediaStartTimeVal = normalizeMediaClipTimeValue(document.getElementById('adm-upload-media-start')?.value.trim() || '');
       const mediaEndTimeVal = normalizeMediaClipTimeValue(document.getElementById('adm-upload-media-end')?.value.trim() || '');
@@ -7950,6 +7984,12 @@ export async function handleAdminMaterialUpload() {
         (/\.(mp4|webm|mkv|mov|avi|m3u8)(\?.*)?$/i.test(rawThumbInput) || /youtube\.com\/watch|youtu\.be\/|youtube\.com\/shorts/i.test(rawThumbInput))
       ) {
         showToast('⚠️ Please paste an image URL in the Thumbnail field (not a video link).');
+        return;
+      }
+      const _chkStartSec = window.parseMediaClipTimeSec ? window.parseMediaClipTimeSec(mediaStartTimeVal) : null;
+      const _chkEndSec = window.parseMediaClipTimeSec ? window.parseMediaClipTimeSec(mediaEndTimeVal) : null;
+      if (_chkStartSec !== null && _chkEndSec !== null && _chkEndSec <= _chkStartSec) {
+        showToast('⚠️ Clip End Time must be greater than Clip Start Time (or leave End Time blank to play till the end).');
         return;
       }
 
@@ -8832,8 +8872,12 @@ window.formatMediaClipSec = function(sec) {
 
 window.buildYouTubeClipQueryParams = function(startSec, endSec) {
       let q = '';
-      if (startSec !== null && startSec !== undefined && startSec > 0) q += `&start=${Math.floor(startSec)}`;
-      if (endSec !== null && endSec !== undefined && endSec > 0) q += `&end=${Math.floor(endSec)}`;
+      const hasS = startSec !== null && startSec !== undefined && Number(startSec) > 0;
+      const hasE = endSec !== null && endSec !== undefined && Number(endSec) > 0;
+      const sFloor = hasS ? Math.floor(Number(startSec)) : 0;
+      const eFloor = hasE ? Math.floor(Number(endSec)) : 0;
+      if (hasS) q += `&start=${sFloor}`;
+      if (hasE && (!hasS || eFloor > sFloor)) q += `&end=${eFloor}`;
       return q;
     };
 
@@ -8872,9 +8916,10 @@ window.bindHtml5MediaClipBounds = function(mediaEl, startSec, endSec, onClipComp
 
       const seekToStartIfNeeded = () => {
         const effStart = getEffectiveStart();
-        if (effStart <= 0 && !hasStart) return;
         const cur = Number(mediaEl.currentTime || 0);
-        const needsSeek = mediaEl.readyState === 0 || cur < effStart - 0.25 || (hasEnd && cur >= safeEndSec - 0.05);
+        const hitEndBoundary = hasEnd && cur >= safeEndSec - 0.05;
+        if (effStart <= 0 && !hasStart && !hitEndBoundary) return;
+        const needsSeek = mediaEl.readyState === 0 || cur < effStart - 0.25 || hitEndBoundary;
         if (needsSeek) {
           if (cur < effStart - 0.25 && mediaEl.dataset.rpClipSeekMuted !== 'true' && mediaEl.dataset.rpSeekMuted !== 'true') {
             mediaEl.dataset.rpPrevMuted = mediaEl.muted ? 'true' : 'false';
@@ -9024,8 +9069,10 @@ window.resolveMaterialMediaClipConfig = function(rawUrl, title, explicitItem) {
       }
       const rawStart = normalizeMediaClipTimeValue(item && item.MediaStartTime) || normalizeMediaClipTimeValue(extraMeta.MediaStartTime) || '';
       const rawEnd = normalizeMediaClipTimeValue(item && item.MediaEndTime) || normalizeMediaClipTimeValue(extraMeta.MediaEndTime) || '';
-      const startSec = window.parseMediaClipTimeSec(rawStart);
-      const endSec = window.parseMediaClipTimeSec(rawEnd);
+      const rawStartSec = window.parseMediaClipTimeSec(rawStart);
+      const rawEndSec = window.parseMediaClipTimeSec(rawEnd);
+      const startSec = (rawStartSec !== null && rawStartSec > 0) ? rawStartSec : null;
+      const endSec = (rawEndSec !== null && rawEndSec > (startSec || 0)) ? rawEndSec : null;
       const rawTracks = (item && Array.isArray(item.MergedAudioTracks))
         ? item.MergedAudioTracks
         : (Array.isArray(extraMeta.MergedAudioTracks) ? extraMeta.MergedAudioTracks : []);
@@ -9048,8 +9095,10 @@ window.resolveMaterialMediaClipConfig = function(rawUrl, title, explicitItem) {
         if (!u) return;
         const rawTStart = tr.startTime !== undefined && tr.startTime !== '' ? tr.startTime : tr.startSec;
         const rawTEnd = tr.endTime !== undefined && tr.endTime !== '' ? tr.endTime : tr.endSec;
-        const tStart = window.parseMediaClipTimeSec(rawTStart);
-        const tEnd = window.parseMediaClipTimeSec(rawTEnd);
+        const parsedTStart = window.parseMediaClipTimeSec(rawTStart);
+        const parsedTEnd = window.parseMediaClipTimeSec(rawTEnd);
+        const tStart = (parsedTStart !== null && parsedTStart > 0) ? parsedTStart : null;
+        const tEnd = (parsedTEnd !== null && parsedTEnd > (tStart || 0)) ? parsedTEnd : null;
         tracks.push({
           title: String(tr.title || `Part ${tracks.length + 1}`).trim(),
           url: u,
@@ -9561,91 +9610,512 @@ window.resetAdminMaterialsFilters = function () {
 
 window.previewAdminMaterialItem = async function (id) {
       const targetId = String(id || '').trim();
-      const pools = [
+      const allSources = [
         ...(Array.isArray(portalState.adminData?.materials) ? portalState.adminData.materials : []),
-        ...(Array.isArray(portalState.materialsData) ? portalState.materialsData : [])
+        ...(Array.isArray(portalState.materialsData) ? portalState.materialsData : []),
+        ...(Array.isArray(portalState.globalData?.materials) ? portalState.globalData.materials : [])
       ];
-      let item = pools.find(m => String(m.ID || m.id || '').trim() === targetId);
-      if (!item) {
+      const matches = allSources.filter(m => m && String(m.ID || m.id || '').trim() === targetId);
+      if (matches.length === 0) {
         showToast('Material record not found for preview.');
         return;
       }
-      let contentStr = String(item.ContentOrUrl || '').trim();
-      if ((!contentStr || contentStr.startsWith('STREAM_REF:') || contentStr.startsWith('CBT_SHEET:')) && typeof apiCall === 'function') {
+      // Merge all local copies preferring the longest/non-empty value for every field
+      let item = {};
+      matches.forEach(src => {
+        Object.keys(src).forEach(k => {
+          const val = src[k];
+          const cur = item[k];
+          const valStr = (val === null || val === undefined) ? '' : (typeof val === 'string' ? val.trim() : JSON.stringify(val));
+          const curStr = (cur === null || cur === undefined) ? '' : (typeof cur === 'string' ? cur.trim() : JSON.stringify(cur));
+          if (!curStr || curStr === '-' || (valStr && valStr !== '-' && valStr.length > curStr.length)) {
+            item[k] = val;
+          }
+        });
+      });
+
+      const normTypeInitial = String(item.Type || '').toLowerCase().replace(/[-_\s]/g, '').trim();
+      let contentStr = String(item.ContentOrUrl || item.ContentText || item.AudioUrl || item.FileUrl || '').trim();
+      const needsHydrate = Boolean(
+        typeof apiCall === 'function' && (
+          !contentStr ||
+          contentStr.startsWith('STREAM_REF:') ||
+          contentStr.startsWith('CBT_SHEET:') ||
+          normTypeInitial === 'cbttest' ||
+          normTypeInitial === 'audio' ||
+          normTypeInitial === 'dictation' ||
+          !item.ExtraMetaJson
+        )
+      );
+      if (needsHydrate) {
         try {
           const sRes = await apiCall('getStreamRecord', { collection: 'materials', id: targetId, includeScheduled: true }, true);
           const rec = sRes && (sRes.record || sRes.material || sRes.data);
-          if (rec) {
-            item = { ...item, ...rec };
-            contentStr = String(item.ContentOrUrl || '').trim();
+          if (rec && typeof rec === 'object') {
+            Object.keys(rec).forEach(k => {
+              const val = rec[k];
+              const cur = item[k];
+              const valStr = (val === null || val === undefined) ? '' : (typeof val === 'string' ? val.trim() : JSON.stringify(val));
+              const curStr = (cur === null || cur === undefined) ? '' : (typeof cur === 'string' ? cur.trim() : JSON.stringify(cur));
+              if (valStr && valStr !== '-' && (!curStr || curStr === '-' || curStr.startsWith('STREAM_REF:') || curStr.startsWith('CBT_SHEET:') || valStr.length >= curStr.length)) {
+                item[k] = val;
+              }
+            });
+            contentStr = String(item.ContentOrUrl || item.ContentText || item.AudioUrl || item.FileUrl || '').trim();
           }
         } catch (_e) {}
       }
+
+      let meta = {};
+      try {
+        if (item.ExtraMetaJson && item.ExtraMetaJson !== '-') {
+          meta = typeof item.ExtraMetaJson === 'string' ? JSON.parse(item.ExtraMetaJson) : item.ExtraMetaJson;
+        }
+      } catch (_e) {}
+
       const normType = String(item.Type || '').toLowerCase().replace(/[-_\s]/g, '').trim();
+      const isAudioType = normType === 'audio' || normType === 'dictation';
+      const isCbtType = normType === 'cbttest' || normType === 'cbt';
+      const isImageLikeVal = (v) => /^(https?:\/\/|data:image\/|\/api\/|\.?\/)/i.test(String(v || '').trim());
+
       const title = String(item.Title || item.Name || 'Material Preview');
-      const access = String(item.AccessLevel || 'user').toLowerCase();
-      const targetBatch = String(item.TargetBatch || '');
+      const access = String(item.AccessLevel || 'user').toUpperCase();
+      const targetBatch = (item.TargetBatch && String(item.TargetBatch).trim() !== '' && String(item.TargetBatch).trim() !== '-' && String(item.TargetBatch).trim().toUpperCase() !== 'ALL')
+        ? String(item.TargetBatch).trim()
+        : 'All Batches';
+      const categoryVal = String(item.Category || meta.Category || '').trim();
+      const subtabVal = String(item.Subtab || '-').trim() || '-';
+      const mediumVal = String(item.Medium || meta.Medium || meta.medium || '').trim();
+      const difficultyVal = String(item.Difficulty || meta.Difficulty || meta.difficulty || '').trim();
+      const timeLimitVal = String(item.TimeLimit || meta.TimeLimit || meta.timeLimit || '').trim();
+      const examDateVal = String(item.ExamDate || item.TargetDate || meta.ExamDate || meta.TargetDate || '').trim();
+      const cbtEvalRuleVal = String(item.CbtEvalRuleKey || item.cbtEvalRuleKey || meta.CbtEvalRuleKey || '').trim();
+      const rawThumbVal = String(item.ThumbnailUrl || item.ThumbUrl || meta.ThumbnailUrl || '').trim();
+      const logoUrlVal = String(item.LogoUrl || meta.LogoUrl || '').trim();
+      const thumbImageUrl = (rawThumbVal && rawThumbVal !== '-' && (!isAudioType || isImageLikeVal(rawThumbVal))) ? rawThumbVal : '';
+      const attachedPdfUrl = String(item.AttachedPdfUrl || meta.AttachedPdfUrl || '').trim();
+      const descriptionVal = String(item.Description || item.Details || meta.Description || meta.description || '').trim();
+      const hardWordsVal = String(item.HardWords || meta.HardWords || meta.hardWords || '').trim();
+      const publishAtVal = String((item.PublishAt && item.PublishAt !== '-') ? item.PublishAt : (meta.PublishAt || '')).trim();
+      const expireAtVal = String((item.ExpireAt && item.ExpireAt !== '-') ? item.ExpireAt : (meta.ExpireAt || '')).trim();
+      const autoDeleteAtVal = String((item.AutoDeleteAt && item.AutoDeleteAt !== '-') ? item.AutoDeleteAt : (meta.AutoDeleteAt || '')).trim();
+      const autoDeleteDaysVal = Number(item.AutoDeleteDays ?? meta.AutoDeleteDays ?? 0) || 0;
+      const clipStartSec = Number(item.ClipStartSec ?? item.MediaStartTime ?? meta.ClipStartSec ?? meta.clipStartSec ?? meta.MediaStartTime ?? 0) || 0;
+      const clipEndSec = Number(item.ClipEndSec ?? item.MediaEndTime ?? meta.ClipEndSec ?? meta.clipEndSec ?? meta.MediaEndTime ?? 0) || 0;
+      const rawPdfDl = String(item.PdfDownloadable ?? item.pdfDownloadable ?? meta.PdfDownloadable ?? 'No').trim();
+      const parsedDlSpec = parseMaterialDownloadRolesSpec(rawPdfDl || 'No');
+      const dlLabel = parsedDlSpec.mode === 'YES'
+        ? 'Downloadable (All Roles)'
+        : (parsedDlSpec.mode === 'ROLES'
+            ? `Downloadable (${parsedDlSpec.roles.join(', ')})`
+            : 'View-Only (No Download)');
 
-      if (normType === 'pdf' && contentStr && contentStr !== '-') {
-        openPdfModal(contentStr, title, access, targetBatch, { materialId: targetId });
-        return;
+      // Parse structured audio/passage or CBT JSON payloads (including remote CBT JSON links!)
+      let parsedJsonPayload = null;
+      if (contentStr && (contentStr.startsWith('{') || contentStr.startsWith('['))) {
+        try { parsedJsonPayload = JSON.parse(contentStr); } catch (_j) {}
       }
-      if ((normType === 'videocourse' || normType === 'video' || normType === 'videos') && contentStr && contentStr !== '-') {
-        openReferenceVideoModal(contentStr, title, String(item.AttachedPdfUrl || ''));
-        return;
-      }
-      if (normType === 'audio' && contentStr && contentStr !== '-' && typeof window.openUniversalMediaViewer === 'function') {
-        window.openUniversalMediaViewer(contentStr, title, false);
-        return;
+      let mergedTracks = [];
+      try {
+        const rawTracks = item.MergedAudioTracks || meta.MergedAudioTracks || parsedJsonPayload?.tracks || meta.tracks;
+        if (Array.isArray(rawTracks)) mergedTracks = rawTracks;
+        else if (typeof rawTracks === 'string' && rawTracks.trim().startsWith('[')) mergedTracks = JSON.parse(rawTracks);
+      } catch (_trErr) {}
+
+      let cbtQuestions = Array.isArray(item.CbtQuestions) && item.CbtQuestions.length > 0
+        ? item.CbtQuestions
+        : (Array.isArray(item.questions) && item.questions.length > 0
+            ? item.questions
+            : (Array.isArray(parsedJsonPayload)
+                ? parsedJsonPayload
+                : (Array.isArray(parsedJsonPayload?.questions) ? parsedJsonPayload.questions : [])));
+
+      const primaryMediaUrl = typeof parsedJsonPayload?.audioUrl === 'string'
+        ? parsedJsonPayload.audioUrl
+        : (typeof parsedJsonPayload?.url === 'string' ? parsedJsonPayload.url : (/^https?:\/\//i.test(contentStr) ? contentStr : ''));
+
+      // If CBT questions live at a remote JSON URL, fetch & parse them so preview shows the full paper
+      let remoteCbtLoadError = '';
+      if (isCbtType && cbtQuestions.length === 0 && primaryMediaUrl && /^https?:\/\//i.test(primaryMediaUrl)) {
+        try {
+          let fetchUrl = primaryMediaUrl;
+          if (fetchUrl.includes('github.com') && fetchUrl.includes('/blob/')) {
+            fetchUrl = fetchUrl.replace('github.com', 'raw.githubusercontent.com').replace('/blob/', '/');
+          }
+          const driveMatch = fetchUrl.match(/\/d\/([a-zA-Z0-9_-]+)/) || fetchUrl.match(/[?&]id=([a-zA-Z0-9_-]+)/);
+          const proxyUrl = driveMatch && driveMatch[1]
+            ? `/api/media-proxy?driveId=${encodeURIComponent(driveMatch[1])}&kind=file`
+            : `/api/media-proxy?url=${encodeURIComponent(fetchUrl)}&kind=file`;
+          const resp = await fetch(proxyUrl, { credentials: 'same-origin' });
+          if (resp.ok) {
+            const remoteText = await resp.text();
+            if (remoteText && (remoteText.trim().startsWith('[') || remoteText.trim().startsWith('{'))) {
+              const rp = JSON.parse(remoteText);
+              cbtQuestions = Array.isArray(rp) ? rp : (Array.isArray(rp?.questions) ? rp.questions : []);
+              if (cbtQuestions.length === 0) {
+                remoteCbtLoadError = 'The linked CBT JSON file loaded successfully but contains 0 questions.';
+              }
+            } else {
+              remoteCbtLoadError = 'The linked CBT URL did not return valid JSON (check sharing permissions or raw file link).';
+            }
+          } else {
+            remoteCbtLoadError = `Could not fetch linked CBT JSON (HTTP ${resp.status}). Verify the link is publicly readable.`;
+          }
+        } catch (_rcbtErr) {
+          remoteCbtLoadError = 'Network or JSON parsing error while loading remote CBT questions. Verify the file format and link.';
+        }
       }
 
-      // Safe DOM preview modal for text passages, CBT JSON, Pitman plates, Homework, Announcements
+      const dictationText = String(
+        item.MasterPassage ||
+        item.ReferenceText ||
+        item.Passage ||
+        meta.MasterPassage ||
+        meta.masterPassage ||
+        (typeof parsedJsonPayload?.passage === 'string' ? parsedJsonPayload.passage : '') ||
+        (typeof parsedJsonPayload?.text === 'string' ? parsedJsonPayload.text : '') ||
+        (isAudioType && rawThumbVal && rawThumbVal !== '-' && !isImageLikeVal(rawThumbVal) ? rawThumbVal : '')
+      ).trim();
+
+      const textForStats = dictationText || (!primaryMediaUrl && cbtQuestions.length === 0 && !contentStr.startsWith('STREAM_REF:') && !contentStr.startsWith('CBT_SHEET:') ? contentStr : '');
+      const wordCount = textForStats ? textForStats.trim().split(/\s+/).filter(Boolean).length : 0;
+      const strokeCount = textForStats ? textForStats.length : 0;
+
+      // Build comprehensive, responsive Complete Material Preview Modal
       let overlay = document.getElementById('rp-admin-material-preview-overlay');
       if (overlay) overlay.remove();
       overlay = document.createElement('div');
       overlay.id = 'rp-admin-material-preview-overlay';
-      overlay.style.cssText = 'position:fixed; inset:0; z-index:9950; background:rgba(15,23,42,0.72); display:flex; align-items:center; justify-content:center; padding:16px;';
+      overlay.style.cssText = 'position:fixed; inset:0; z-index:9950; background:rgba(15,23,42,0.74); backdrop-filter:blur(4px); display:flex; align-items:center; justify-content:center; padding:14px;';
       overlay.onclick = (e) => { if (e.target === overlay) overlay.remove(); };
 
       const box = document.createElement('div');
-      box.style.cssText = 'width:100%; max-width:680px; max-height:85vh; display:flex; flex-direction:column; background:var(--surface,#fff); color:var(--secondary,#0f172a); border-radius:12px; border:1px solid var(--border,#e2e8f0); overflow:hidden; box-shadow:0 20px 50px rgba(0,0,0,0.35);';
+      box.style.cssText = 'width:100%; max-width:860px; max-height:90vh; display:flex; flex-direction:column; background:var(--surface,#fff); color:var(--secondary,#0f172a); border-radius:14px; border:1px solid var(--border,#e2e8f0); overflow:hidden; box-shadow:0 24px 60px rgba(0,0,0,0.38);';
 
+      // Header
       const hdr = document.createElement('div');
-      hdr.style.cssText = 'display:flex; justify-content:space-between; align-items:center; gap:10px; padding:12px 16px; border-bottom:1px solid var(--border,#e2e8f0); background:var(--background,#f8fafc);';
+      hdr.style.cssText = 'display:flex; justify-content:space-between; align-items:center; gap:10px; padding:13px 18px; border-bottom:1px solid var(--border,#e2e8f0); background:var(--background,#f8fafc); flex-shrink:0;';
+      const hdrLeft = document.createElement('div');
+      hdrLeft.style.cssText = 'display:flex; align-items:center; gap:8px; min-width:0; flex:1;';
+      if (logoUrlVal && logoUrlVal !== '-' && isImageLikeVal(logoUrlVal)) {
+        const logoThumb = document.createElement('img');
+        logoThumb.src = typeof getUniversalUrl === 'function' ? getUniversalUrl(logoUrlVal, 'image') : logoUrlVal;
+        logoThumb.alt = '';
+        logoThumb.style.cssText = 'width:26px; height:26px; border-radius:6px; object-fit:contain; background:#fff; border:1px solid var(--border,#e2e8f0); flex-shrink:0;';
+        logoThumb.onerror = () => { logoThumb.style.display = 'none'; };
+        hdrLeft.appendChild(logoThumb);
+      }
+      const typePill = document.createElement('span');
+      typePill.style.cssText = 'font-size:10.5px; font-weight:800; text-transform:uppercase; padding:3px 8px; border-radius:6px; background:rgba(37,99,235,0.12); color:var(--primary,#2563eb); flex-shrink:0;';
+      typePill.textContent = String(item.Type || 'MATERIAL').toUpperCase();
       const hdrTitle = document.createElement('strong');
-      hdrTitle.style.cssText = 'font-size:14px; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;';
-      hdrTitle.textContent = `${title} (${String(item.Type || '-').toUpperCase()})`;
+      hdrTitle.style.cssText = 'font-size:15px; font-weight:800; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;';
+      hdrTitle.textContent = title;
+      hdrLeft.append(typePill, hdrTitle);
       const closeBtn = document.createElement('button');
       closeBtn.type = 'button';
       closeBtn.className = 'btn btn-secondary btn-sm';
       closeBtn.textContent = 'Close';
       closeBtn.onclick = () => overlay.remove();
-      hdr.append(hdrTitle, closeBtn);
+      hdr.append(hdrLeft, closeBtn);
 
-      const metaBar = document.createElement('div');
-      metaBar.style.cssText = 'padding:10px 16px; font-size:12px; color:var(--text-muted,#475569); border-bottom:1px solid var(--border,#e2e8f0); display:flex; gap:12px; flex-wrap:wrap;';
-      metaBar.textContent = `ID: ${targetId} | Subtab: ${item.Subtab || '-'} | Batch: ${targetBatch || 'ALL'} | Access: ${access.toUpperCase()}`;
-
+      // Scrollable Body
       const body = document.createElement('div');
-      body.style.cssText = 'padding:14px 16px; overflow:auto; flex:1; font-size:13px; line-height:1.55; white-space:pre-wrap; word-break:break-word;';
-      const previewVal = normType === 'pitman' && item.ThumbnailUrl && item.ThumbnailUrl !== '-'
-        ? `Plate Image URL: ${item.ThumbnailUrl}\n\nTranscription Passage:\n${contentStr || '-'}`
-        : (contentStr || item.ThumbnailUrl || 'No preview content stored.');
-      body.textContent = previewVal;
+      body.style.cssText = 'padding:16px 18px; overflow-y:auto; flex:1; display:flex; flex-direction:column; gap:14px; font-size:13px; line-height:1.55;';
 
+      // 1. Complete Metadata Grid (Every configured parameter)
+      const metaGrid = document.createElement('div');
+      metaGrid.style.cssText = 'display:grid; grid-template-columns:repeat(auto-fit, minmax(165px, 1fr)); gap:8px;';
+      const metaEntries = [
+        ['Material Type', String(item.Type || '-').toUpperCase()],
+        ['Subtab', subtabVal],
+        ['Target Batch', targetBatch],
+        ['Access Level', access],
+        ['Download Permission', dlLabel],
+        ['Publish Schedule', publishAtVal || 'Immediate'],
+        ['Expiry / Auto-Delete', autoDeleteAtVal ? `Auto-Del: ${autoDeleteAtVal}` : (expireAtVal ? `Expires: ${expireAtVal}` : (autoDeleteDaysVal > 0 ? `Auto-Del in ${autoDeleteDaysVal} day(s)` : 'Permanent'))]
+      ];
+      if (categoryVal && categoryVal !== '-' && categoryVal.toLowerCase() !== subtabVal.toLowerCase()) {
+        metaEntries.push(['Category', categoryVal]);
+      }
+      if (mediumVal && mediumVal !== '-') metaEntries.push(['Medium / Language', mediumVal]);
+      if (difficultyVal && difficultyVal !== '-') metaEntries.push(['Difficulty', difficultyVal]);
+      if (timeLimitVal && timeLimitVal !== '-' && timeLimitVal !== '0') metaEntries.push(['Time Limit', `${timeLimitVal} min`]);
+      if (examDateVal && examDateVal !== '-') metaEntries.push(['Exam / Target Date', examDateVal]);
+      if (cbtEvalRuleVal && cbtEvalRuleVal !== '-') metaEntries.push(['CBT Evaluation Rule', cbtEvalRuleVal]);
+      if (clipStartSec > 0 || clipEndSec > 0) {
+        metaEntries.push(['Media Clip Range', `${clipStartSec}s to ${clipEndSec > 0 ? clipEndSec + 's' : 'End'}`]);
+      }
+      if (wordCount > 0) {
+        metaEntries.push(['Word / Stroke Count', `${wordCount.toLocaleString()} Words · ${strokeCount.toLocaleString()} Strokes`]);
+      }
+      if (mergedTracks.length > 0) {
+        metaEntries.push(['Audio Tracks', `${mergedTracks.length} Track${mergedTracks.length === 1 ? '' : 's'}`]);
+      }
+      if (cbtQuestions.length > 0) {
+        const secs = [...new Set(cbtQuestions.map(q => String(q?.section || 'General').trim() || 'General'))];
+        metaEntries.push(['CBT Questions & Sections', `${cbtQuestions.length} Questions (${secs.length} Section${secs.length === 1 ? '' : 's'})`]);
+      }
+      metaEntries.forEach(([lbl, val]) => {
+        const cell = document.createElement('div');
+        cell.style.cssText = 'background:var(--background,#f8fafc); border:1px solid var(--border,#e2e8f0); border-radius:9px; padding:8px 10px; min-width:0;';
+        const lEl = document.createElement('div');
+        lEl.style.cssText = 'font-size:10px; font-weight:800; text-transform:uppercase; letter-spacing:0.03em; color:var(--text-muted,#64748b);';
+        lEl.textContent = lbl;
+        const vEl = document.createElement('div');
+        vEl.style.cssText = 'font-size:12.5px; font-weight:700; color:var(--secondary,#0f172a); margin-top:2px; overflow-wrap:anywhere;';
+        vEl.textContent = val;
+        cell.append(lEl, vEl);
+        metaGrid.appendChild(cell);
+      });
+      body.appendChild(metaGrid);
+
+      // 2. Quick Media / Document Launchers (PDF, Video, Audio, Attached Lecture PDF)
+      const launchRow = document.createElement('div');
+      launchRow.style.cssText = 'display:flex; flex-wrap:wrap; gap:8px; align-items:center;';
+      if (normType === 'pdf' && primaryMediaUrl) {
+        const openPdfBtn = document.createElement('button');
+        openPdfBtn.type = 'button';
+        openPdfBtn.className = 'btn btn-primary btn-sm';
+        openPdfBtn.innerHTML = '<i class="fa-solid fa-file-pdf"></i> Open Full PDF Reader';
+        openPdfBtn.onclick = () => {
+          overlay.remove();
+          openPdfModal(primaryMediaUrl, title, access.toLowerCase(), targetBatch === 'All Batches' ? '' : targetBatch, { materialId: targetId });
+        };
+        launchRow.appendChild(openPdfBtn);
+      }
+      if ((normType === 'videocourse' || normType === 'video' || normType === 'videos') && primaryMediaUrl) {
+        const openVidBtn = document.createElement('button');
+        openVidBtn.type = 'button';
+        openVidBtn.className = 'btn btn-primary btn-sm';
+        openVidBtn.innerHTML = '<i class="fa-solid fa-circle-play"></i> Open Video Player';
+        openVidBtn.onclick = () => {
+          overlay.remove();
+          openReferenceVideoModal(primaryMediaUrl, title, attachedPdfUrl);
+        };
+        launchRow.appendChild(openVidBtn);
+      }
+      if (isAudioType && primaryMediaUrl && typeof window.openUniversalMediaViewer === 'function') {
+        const openAudBtn = document.createElement('button');
+        openAudBtn.type = 'button';
+        openAudBtn.className = 'btn btn-primary btn-sm';
+        openAudBtn.innerHTML = '<i class="fa-solid fa-headphones"></i> Open Audio Player';
+        openAudBtn.onclick = () => {
+          overlay.remove();
+          window.openUniversalMediaViewer(primaryMediaUrl, title, false);
+        };
+        launchRow.appendChild(openAudBtn);
+      }
+      if (attachedPdfUrl && attachedPdfUrl !== '-') {
+        const openAttPdfBtn = document.createElement('button');
+        openAttPdfBtn.type = 'button';
+        openAttPdfBtn.className = 'btn btn-secondary btn-sm';
+        openAttPdfBtn.innerHTML = '<i class="fa-solid fa-paperclip"></i> Open Attached Lecture PDF';
+        openAttPdfBtn.onclick = () => {
+          overlay.remove();
+          openPdfModal(attachedPdfUrl, `${title} — Lecture PDF`, access.toLowerCase(), targetBatch === 'All Batches' ? '' : targetBatch, { materialId: targetId });
+        };
+        launchRow.appendChild(openAttPdfBtn);
+      }
+      if (launchRow.childNodes.length > 0) body.appendChild(launchRow);
+
+      // 2b. Inline Audio Preview Player for Audio / Dictation materials
+      if (isAudioType && primaryMediaUrl) {
+        const audioWrap = document.createElement('div');
+        audioWrap.style.cssText = 'border:1px solid rgba(37,99,235,0.28); border-radius:10px; padding:10px 12px; background:rgba(37,99,235,0.04);';
+        const aLbl = document.createElement('div');
+        aLbl.style.cssText = 'font-size:11px; font-weight:800; color:var(--primary,#2563eb); margin-bottom:6px; text-transform:uppercase;';
+        aLbl.textContent = 'Inline Dictation Audio Preview';
+        const audioEl = document.createElement('audio');
+        audioEl.controls = true;
+        audioEl.preload = 'metadata';
+        audioEl.style.cssText = 'width:100%; height:36px;';
+        audioEl.src = typeof getUniversalUrl === 'function' ? getUniversalUrl(primaryMediaUrl, 'audio') : primaryMediaUrl;
+        audioWrap.append(aLbl, audioEl);
+        body.appendChild(audioWrap);
+      }
+
+      // 3. Thumbnail / Pitman Shorthand Plate Image Preview (only when actual image URL)
+      if (thumbImageUrl) {
+        const imgBox = document.createElement('div');
+        imgBox.style.cssText = 'border:1px solid var(--border,#e2e8f0); border-radius:10px; padding:10px; background:var(--background,#f8fafc);';
+        const imgLbl = document.createElement('div');
+        imgLbl.style.cssText = 'font-size:11px; font-weight:800; color:var(--text-muted,#475569); margin-bottom:6px; text-transform:uppercase;';
+        imgLbl.textContent = normType === 'pitman' ? 'Pitman Shorthand Plate Image' : 'Thumbnail / Attached Image';
+        const imgEl = document.createElement('img');
+        imgEl.src = typeof getUniversalUrl === 'function' ? getUniversalUrl(thumbImageUrl, 'image') : thumbImageUrl;
+        imgEl.alt = title;
+        imgEl.style.cssText = 'max-width:100%; max-height:280px; object-fit:contain; border-radius:8px; display:block; background:#fff; border:1px solid var(--border,#e2e8f0);';
+        imgEl.onerror = () => { imgEl.style.display = 'none'; };
+        imgBox.append(imgLbl, imgEl);
+        body.appendChild(imgBox);
+      }
+
+      // 4. Description & Hard Words
+      if (descriptionVal && descriptionVal !== '-') {
+        const descBox = document.createElement('div');
+        descBox.style.cssText = 'border:1px solid var(--border,#e2e8f0); border-radius:10px; padding:10px 12px; background:var(--background,#f8fafc);';
+        const dLbl = document.createElement('div');
+        dLbl.style.cssText = 'font-size:11px; font-weight:800; color:var(--text-muted,#475569); margin-bottom:4px; text-transform:uppercase;';
+        dLbl.textContent = 'Description / Instructions';
+        const dTxt = document.createElement('div');
+        dTxt.style.cssText = 'white-space:pre-wrap; overflow-wrap:anywhere;';
+        dTxt.textContent = descriptionVal;
+        descBox.append(dLbl, dTxt);
+        body.appendChild(descBox);
+      }
+      if (hardWordsVal && hardWordsVal !== '-') {
+        const hwBox = document.createElement('div');
+        hwBox.style.cssText = 'border:1px solid rgba(245,158,11,0.35); border-radius:10px; padding:10px 12px; background:rgba(245,158,11,0.06);';
+        const hLbl = document.createElement('div');
+        hLbl.style.cssText = 'font-size:11px; font-weight:800; color:#b45309; margin-bottom:4px; text-transform:uppercase;';
+        hLbl.textContent = 'Hard Words / Outlines';
+        const hTxt = document.createElement('div');
+        hTxt.style.cssText = 'white-space:pre-wrap; overflow-wrap:anywhere;';
+        hTxt.textContent = hardWordsVal;
+        hwBox.append(hLbl, hTxt);
+        body.appendChild(hwBox);
+      }
+
+      // 5. Audio Tracks / Source URL Summary
+      if (primaryMediaUrl || mergedTracks.length > 0 || (attachedPdfUrl && attachedPdfUrl !== '-') || (logoUrlVal && logoUrlVal !== '-')) {
+        const srcBox = document.createElement('div');
+        srcBox.style.cssText = 'border:1px solid var(--border,#e2e8f0); border-radius:10px; padding:10px 12px; background:var(--background,#f8fafc);';
+        const sLbl = document.createElement('div');
+        sLbl.style.cssText = 'font-size:11px; font-weight:800; color:var(--text-muted,#475569); margin-bottom:6px; text-transform:uppercase;';
+        sLbl.textContent = 'Source Links & Media Tracks';
+        srcBox.appendChild(sLbl);
+        if (primaryMediaUrl) {
+          const uLine = document.createElement('div');
+          uLine.style.cssText = 'font-size:12px; overflow-wrap:anywhere; margin-bottom:4px;';
+          uLine.textContent = `Primary Source: ${primaryMediaUrl}`;
+          srcBox.appendChild(uLine);
+        }
+        if (attachedPdfUrl && attachedPdfUrl !== '-') {
+          const aLine = document.createElement('div');
+          aLine.style.cssText = 'font-size:12px; overflow-wrap:anywhere; margin-bottom:4px;';
+          aLine.textContent = `Attached Lecture PDF: ${attachedPdfUrl}`;
+          srcBox.appendChild(aLine);
+        }
+        if (mergedTracks.length > 0) {
+          mergedTracks.forEach((tr, idx) => {
+            const tLine = document.createElement('div');
+            tLine.style.cssText = 'font-size:12px; overflow-wrap:anywhere; margin-top:4px; padding:5px 8px; border-radius:7px; background:var(--surface,#fff); border:1px solid var(--border,#e2e8f0);';
+            const trUrl = tr.url || tr.audioUrl || '';
+            tLine.textContent = `Track ${idx + 1}: ${tr.label || tr.title || tr.speed || 'Audio'} — ${trUrl || '-'}`;
+            srcBox.appendChild(tLine);
+          });
+        }
+        body.appendChild(srcBox);
+      }
+
+      // 6. Complete Bilingual CBT Question Paper Preview OR Full Master Passage / Dictation Passage
+      if (cbtQuestions.length > 0) {
+        const qBox = document.createElement('div');
+        qBox.style.cssText = 'border:1px solid var(--border,#e2e8f0); border-radius:10px; padding:12px; background:var(--background,#f8fafc); display:flex; flex-direction:column; gap:10px;';
+        const qHdr = document.createElement('div');
+        qHdr.style.cssText = 'font-size:11.5px; font-weight:800; color:var(--primary,#2563eb); text-transform:uppercase;';
+        qHdr.textContent = `Complete CBT Question Paper (${cbtQuestions.length} Questions)`;
+        qBox.appendChild(qHdr);
+        cbtQuestions.forEach((q, qIdx) => {
+          const qCard = document.createElement('div');
+          qCard.style.cssText = 'background:var(--surface,#fff); border:1px solid var(--border,#e2e8f0); border-radius:8px; padding:9px 11px;';
+          const qEnText = String(q?.qEn || q?.question || q?.text || q?.q || '-').trim();
+          const qHiText = String(q?.qHi || q?.questionHi || '').trim();
+          const passageTxt = String(q?.passageEn || q?.passage || q?.context || '').trim();
+          const secTag = q?.section ? `[${q.section}] ` : '';
+          if (passageTxt) {
+            const pEl = document.createElement('div');
+            pEl.style.cssText = 'font-size:11.5px; color:var(--text-muted,#475569); background:var(--background,#f8fafc); border-left:3px solid var(--primary,#2563eb); padding:5px 8px; border-radius:4px; margin-bottom:6px; white-space:pre-wrap; overflow-wrap:anywhere;';
+            pEl.textContent = passageTxt;
+            qCard.appendChild(pEl);
+          }
+          const qTitle = document.createElement('div');
+          qTitle.style.cssText = 'font-weight:700; color:var(--secondary,#0f172a); margin-bottom:4px; overflow-wrap:anywhere; white-space:pre-wrap;';
+          qTitle.textContent = `Q${qIdx + 1}. ${secTag}${qEnText}`;
+          qCard.appendChild(qTitle);
+          if (qHiText && qHiText !== qEnText) {
+            const qHiEl = document.createElement('div');
+            qHiEl.style.cssText = 'font-size:12.5px; color:var(--text-muted,#334155); margin-bottom:5px; overflow-wrap:anywhere; white-space:pre-wrap;';
+            qHiEl.textContent = qHiText;
+            qCard.appendChild(qHiEl);
+          }
+          const optsEn = Array.isArray(q?.optionsEn) ? q.optionsEn : (Array.isArray(q?.options) ? q.options : [q?.optionA, q?.optionB, q?.optionC, q?.optionD].filter(Boolean));
+          const optsHi = Array.isArray(q?.optionsHi) ? q.optionsHi : [];
+          const correctIdx = typeof q?.correctIndex === 'number' ? q.correctIndex : (typeof q?.answer === 'number' ? q.answer : -1);
+          if (optsEn.length > 0) {
+            const optList = document.createElement('div');
+            optList.style.cssText = 'display:grid; grid-template-columns:repeat(auto-fit, minmax(190px, 1fr)); gap:4px 10px; font-size:12px; color:var(--text-muted,#475569); margin-top:4px;';
+            optsEn.forEach((opt, oIdx) => {
+              const oEl = document.createElement('div');
+              const isCorrectOpt = oIdx === correctIdx;
+              oEl.style.cssText = `overflow-wrap:anywhere; padding:3px 6px; border-radius:6px; ${isCorrectOpt ? 'background:rgba(22,163,74,0.12); color:#15803d; font-weight:800; border:1px solid rgba(22,163,74,0.3);' : ''}`;
+              const enTxt = typeof opt === 'object' ? (opt.text || opt.label || JSON.stringify(opt)) : String(opt);
+              const hiTxt = optsHi[oIdx] && String(optsHi[oIdx]).trim() !== enTxt ? ` / ${optsHi[oIdx]}` : '';
+              oEl.textContent = `${String.fromCharCode(65 + oIdx)}) ${enTxt}${hiTxt}`;
+              optList.appendChild(oEl);
+            });
+            qCard.appendChild(optList);
+          }
+          const ansDisplay = correctIdx >= 0
+            ? `Option ${String.fromCharCode(65 + correctIdx)}${optsEn[correctIdx] ? ` — ${typeof optsEn[correctIdx] === 'object' ? (optsEn[correctIdx].text || '') : optsEn[correctIdx]}` : ''}`
+            : String(q?.answer ?? q?.correctAnswer ?? q?.correct ?? '').trim();
+          if (ansDisplay) {
+            const ansEl = document.createElement('div');
+            ansEl.style.cssText = 'font-size:11.5px; font-weight:800; color:#059669; margin-top:5px;';
+            ansEl.textContent = `Correct Answer: ${ansDisplay}`;
+            qCard.appendChild(ansEl);
+          }
+          const expTxt = String(q?.explanation || q?.explanationEn || q?.solution || '').trim();
+          if (expTxt) {
+            const expEl = document.createElement('div');
+            expEl.style.cssText = 'font-size:11.5px; color:var(--text-muted,#475569); margin-top:4px; padding-top:4px; border-top:1px dashed var(--border,#e2e8f0); white-space:pre-wrap; overflow-wrap:anywhere;';
+            expEl.textContent = `Explanation: ${expTxt}`;
+            qCard.appendChild(expEl);
+          }
+          qBox.appendChild(qCard);
+        });
+        body.appendChild(qBox);
+      } else if (remoteCbtLoadError) {
+        const errBox = document.createElement('div');
+        errBox.style.cssText = 'border:1px solid rgba(220,38,38,0.35); border-radius:10px; padding:11px 13px; background:rgba(220,38,38,0.06); color:#b91c1c; font-size:12.5px; font-weight:700;';
+        errBox.textContent = `CBT Question Preview Unavailable: ${remoteCbtLoadError}`;
+        body.appendChild(errBox);
+      }
+      if (textForStats) {
+        const txtBox = document.createElement('div');
+        txtBox.style.cssText = 'border:1px solid var(--border,#e2e8f0); border-radius:10px; padding:12px; background:var(--background,#f8fafc);';
+        const tLbl = document.createElement('div');
+        tLbl.style.cssText = 'font-size:11px; font-weight:800; color:var(--text-muted,#475569); margin-bottom:6px; text-transform:uppercase;';
+        tLbl.textContent = `${isAudioType ? 'Complete Audio Master Dictation Passage' : 'Complete Content / Master Passage'} (${wordCount.toLocaleString()} Words · ${strokeCount.toLocaleString()} Strokes)`;
+        const tBody = document.createElement('div');
+        tBody.style.cssText = 'white-space:pre-wrap; word-break:break-word; font-size:13px; line-height:1.68; color:var(--secondary,#0f172a); max-height:380px; overflow-y:auto;';
+        tBody.textContent = textForStats;
+        txtBox.append(tLbl, tBody);
+        body.appendChild(txtBox);
+      }
+
+      // Footer
       const ftr = document.createElement('div');
-      ftr.style.cssText = 'padding:10px 16px; border-top:1px solid var(--border,#e2e8f0); display:flex; justify-content:flex-end; gap:8px;';
+      ftr.style.cssText = 'padding:11px 18px; border-top:1px solid var(--border,#e2e8f0); background:var(--background,#f8fafc); display:flex; justify-content:flex-end; flex-wrap:wrap; gap:8px; flex-shrink:0;';
+      const dlBtn = document.createElement('button');
+      dlBtn.type = 'button';
+      dlBtn.className = 'btn btn-secondary btn-sm';
+      dlBtn.innerHTML = '<i class="fa-solid fa-download"></i> Download';
+      dlBtn.onclick = () => {
+        if (typeof window.downloadAdminMaterialItem === 'function') window.downloadAdminMaterialItem(targetId);
+      };
       const editBtn = document.createElement('button');
       editBtn.type = 'button';
       editBtn.className = 'btn btn-primary btn-sm';
-      editBtn.textContent = 'Edit Material';
+      editBtn.innerHTML = '<i class="fa-solid fa-pen-to-square"></i> Edit Material';
       editBtn.onclick = () => {
         overlay.remove();
         editMaterialItem(targetId);
       };
-      ftr.appendChild(editBtn);
+      ftr.append(dlBtn, editBtn);
 
-      box.append(hdr, metaBar, body, ftr);
+      box.append(hdr, body, ftr);
       overlay.appendChild(box);
       document.body.appendChild(overlay);
     };
@@ -9684,11 +10154,20 @@ export function renderAdminMaterialsTable() {
       }
 
       const allPageSelected = lastPageAdminMaterialIds.length > 0 && lastPageAdminMaterialIds.every(id => selectedAdminMaterialIds.has(id));
-      let html = `<div class="table-container"><table class="rp-admin-clean-table" border="1" borderColor="var(--border)" cellpadding="8" style="width:100%; min-width:740px; border-collapse:collapse; font-size:12px;">
+      let html = `<div class="table-container rp-admin-materials-scroll-wrap" style="width:100%; max-width:100%; min-width:0; overflow-x:auto; -webkit-overflow-scrolling:touch;"><table class="rp-admin-clean-table rp-admin-materials-table" border="1" borderColor="var(--border)" cellpadding="7" style="width:100%; border-collapse:collapse; font-size:12px;">
+        <colgroup>
+          <col style="width:36px;">
+          <col style="width:9%;">
+          <col style="width:25%;">
+          <col style="width:16%;">
+          <col style="width:12%;">
+          <col style="width:16%;">
+          <col style="width:18%;">
+        </colgroup>
         <thead>
           <tr style="background:var(--background); color:var(--secondary);">
             <th style="width:36px; text-align:center;"><input type="checkbox" id="admin-mat-select-all-page" ${allPageSelected ? 'checked' : ''} onchange="toggleAdminMaterialsSelectAllPage(this.checked)" title="Select all materials on this page" style="width:16px; height:16px; cursor:pointer;"></th>
-            <th>ID</th><th>Type</th><th>Title / Master Passage</th><th>Subtab &amp; Target Batch</th><th>Schedule / Auto-Delete</th><th>Access</th><th>Actions</th>
+            <th>Type</th><th>Title / Master Passage</th><th>Subtab &amp; Batch</th><th>Schedule</th><th>Access</th><th>Actions</th>
           </tr>
         </thead><tbody>`;
 
@@ -9711,11 +10190,11 @@ export function renderAdminMaterialsTable() {
         if (autoDeleteAtVal) {
           const d = new Date(autoDeleteAtVal);
           const isDue = !isNaN(d.getTime()) && Date.now() >= d.getTime();
-          scheduleLabel = `<span style="color:${isDue ? '#dc2626' : '#d97706'}; font-weight:700; white-space:nowrap;">${isDue ? 'Due Now' : ('Auto-Del: ' + escapeHtml(fmtMatDate(autoDeleteAtVal)))}</span>`;
+          scheduleLabel = `<span style="color:${isDue ? '#dc2626' : '#d97706'}; font-weight:700;">${isDue ? 'Due Now' : ('Auto-Del: ' + escapeHtml(fmtMatDate(autoDeleteAtVal)))}</span>`;
         } else if (expireAtVal) {
-          scheduleLabel = `<span style="color:#64748b; font-weight:600; white-space:nowrap;">Expires: ${escapeHtml(fmtMatDate(expireAtVal))}</span>`;
+          scheduleLabel = `<span style="color:#64748b; font-weight:600;">Expires: ${escapeHtml(fmtMatDate(expireAtVal))}</span>`;
         } else if (publishAtVal) {
-          scheduleLabel = `<span style="color:#0284c7; font-weight:600; white-space:nowrap;">Publishes: ${escapeHtml(fmtMatDate(publishAtVal))}</span>`;
+          scheduleLabel = `<span style="color:#0284c7; font-weight:600;">Publishes: ${escapeHtml(fmtMatDate(publishAtVal))}</span>`;
         }
 
         const hasAttachedPdf = Boolean((m.AttachedPdfUrl && String(m.AttachedPdfUrl).trim() !== '' && String(m.AttachedPdfUrl).trim() !== '-') || m.HasAttachedPdf);
@@ -9744,21 +10223,20 @@ export function renderAdminMaterialsTable() {
           : '';
         html += `<tr>
           <td style="text-align:center;"><input type="checkbox" class="admin-mat-row-chk" value="${escapeHtml(mId)}" ${isChecked ? 'checked' : ''} onchange="toggleAdminMaterialRowSelect('${safeMidAttr}', this.checked)" style="width:16px; height:16px; cursor:pointer;"></td>
-          <td class="mono-num">${escapeHtml(mId || '-')}</td>
-          <td><span style="font-weight:700; text-transform:uppercase; font-size:11px; color:var(--primary);">${escapeHtml(m.Type || '-')}</span></td>
-          <td>
-            <div style="font-weight:700; color:var(--secondary);">${escapeHtml(m.Title || '-')}</div>
-            ${hasAttachedPdf ? `<div style="margin-top:3px; font-size:10.5px; font-weight:700; color:${isPdfDl ? '#059669' : '#b91c1c'};"><i class="fa-solid fa-file-pdf"></i> Lecture PDF (${escapeHtml(dlBadgeLabel)})</div>` : ''}
+          <td><span style="font-weight:700; text-transform:uppercase; font-size:10.5px; color:var(--primary); overflow-wrap:anywhere;">${escapeHtml(m.Type || '-')}</span></td>
+          <td style="overflow-wrap:anywhere; word-break:break-word;">
+            <div style="font-weight:700; color:var(--secondary); overflow-wrap:anywhere;">${escapeHtml(m.Title || '-')}</div>
+            ${hasAttachedPdf ? `<div style="margin-top:3px; font-size:10px; font-weight:700; color:${isPdfDl ? '#059669' : '#b91c1c'};"><i class="fa-solid fa-file-pdf"></i> Lecture PDF (${escapeHtml(dlBadgeLabel)})</div>` : ''}
           </td>
-          <td>
+          <td style="overflow-wrap:anywhere;">
             <div>${escapeHtml(m.Subtab || '-')}</div>
             <div style="font-size:10.5px; color:var(--text-muted); margin-top:2px;">Batch: <strong style="color:var(--secondary);">${escapeHtml(targetBatchDisplay)}</strong></div>
           </td>
-          <td class="mono-num">${scheduleLabel}</td>
-          <td style="white-space:nowrap;">
-            <span style="font-weight:700; font-size:11px; text-transform:uppercase;">${escapeHtml(m.AccessLevel || 'user')}</span>
+          <td class="mono-num" style="font-size:11px; overflow-wrap:anywhere;">${scheduleLabel}</td>
+          <td style="min-width:0;">
+            <span style="font-weight:700; font-size:10.5px; text-transform:uppercase;">${escapeHtml(m.AccessLevel || 'user')}</span>
             <div style="margin-top:4px;">
-              <select class="form-control" style="padding:3px 6px; font-size:11px; font-weight:700; height:auto; width:148px; max-width:155px; border-color:${isPdfDl ? 'rgba(5,150,105,0.45)' : 'var(--border)'}; color:${isPdfDl ? '#059669' : 'var(--text-muted)'};" onchange="window.quickUpdateAdminMaterialDownloadPerm('${safeMidAttr}', this.value)" title="1-Click Change Download Permission">
+              <select class="form-control" style="padding:3px 5px; font-size:10.5px; font-weight:700; height:auto; width:100%; max-width:100%; min-width:0; box-sizing:border-box; border-color:${isPdfDl ? 'rgba(5,150,105,0.45)' : 'var(--border)'}; color:${isPdfDl ? '#059669' : 'var(--text-muted)'};" onchange="window.quickUpdateAdminMaterialDownloadPerm('${safeMidAttr}', this.value)" title="1-Click Change Download Permission">
                 <option value="No" ${currentDlSelectVal === 'No' ? 'selected' : ''}>🔒 View-Only</option>
                 <option value="Yes" ${currentDlSelectVal === 'Yes' ? 'selected' : ''}>⬇️ All Roles</option>
                 <option value="ROLES:member,admin" ${currentDlSelectVal === 'ROLES:member,admin' ? 'selected' : ''}>⬇️ Member &amp; Admin</option>
@@ -9769,12 +10247,12 @@ export function renderAdminMaterialsTable() {
               </select>
             </div>
           </td>
-          <td style="white-space:nowrap; vertical-align:middle;">
-            <div class="rp-admin-content-actions" style="display:inline-flex; align-items:center; gap:5px; flex-wrap:nowrap; white-space:nowrap;">
-              <button type="button" class="btn btn-secondary btn-sm" style="padding:4px 8px; font-size:11px; white-space:nowrap;" onclick="window.previewAdminMaterialItem('${safeMidAttr}')" title="Preview material"><i class="fa-solid fa-eye"></i> Preview</button>
-              <button type="button" class="btn btn-secondary btn-sm" style="padding:4px 8px; font-size:11px; white-space:nowrap; color:#059669; border-color:rgba(5,150,105,0.4);" onclick="window.downloadAdminMaterialItem('${safeMidAttr}')" title="Download material directly"><i class="fa-solid fa-download"></i> Download</button>
-              <button type="button" class="btn btn-primary btn-sm" style="padding:4px 8px; font-size:11px; white-space:nowrap;" onclick="editMaterialItem('${safeMidAttr}')">Edit</button>
-              <button type="button" class="btn btn-danger btn-sm" style="padding:4px 8px; font-size:11px; white-space:nowrap;" onclick="deleteMaterialItem('${safeMidAttr}')">Delete</button>
+          <td style="vertical-align:middle; padding:6px;">
+            <div class="rp-admin-content-actions">
+              <button type="button" class="btn btn-secondary btn-sm" onclick="window.previewAdminMaterialItem('${safeMidAttr}')" title="Preview complete material"><i class="fa-solid fa-eye"></i> Preview</button>
+              <button type="button" class="btn btn-secondary btn-sm" style="color:#059669; border-color:rgba(5,150,105,0.4);" onclick="window.downloadAdminMaterialItem('${safeMidAttr}')" title="Download material directly"><i class="fa-solid fa-download"></i> Save</button>
+              <button type="button" class="btn btn-primary btn-sm" onclick="editMaterialItem('${safeMidAttr}')" title="Edit material"><i class="fa-solid fa-pen"></i> Edit</button>
+              <button type="button" class="btn btn-danger btn-sm" onclick="deleteMaterialItem('${safeMidAttr}')" title="Delete material"><i class="fa-solid fa-trash"></i> Del</button>
             </div>
           </td>
         </tr>`;
@@ -12119,7 +12597,7 @@ window.renderAdminOutlineRepliesDesk = async function (fetchServer = false) {
     if (!listEl) return;
 
     if (fetchServer || cachedAdminOutlineRequests.length === 0) {
-      listEl.innerHTML = `<div style="padding: 24px; text-align: center; color: var(--text-muted); font-size: 13px;"><i class="fa-solid fa-spinner fa-spin"></i> Loading student outline requests...</div>`;
+      listEl.innerHTML = `<div style="display:flex; flex-direction:column; gap:8px; padding:12px;"><div class="rp-skel rp-skel-box" style="height:54px;"></div><div class="rp-skel rp-skel-box" style="height:54px;"></div></div>`;
       if (typeof apiCall === 'function') {
         try {
           const res = await apiCall('getWordOutlineRequests', {}, true);

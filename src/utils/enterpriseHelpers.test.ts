@@ -132,6 +132,17 @@ test('computeGstInvoiceBreakdown applies 0% HSN 4901 for physical books and 18% 
   assert.equal(fee.sgstAmount, 90);
   assert.equal(fee.totalTax, 180);
   assert.equal(fee.grandTotal, 1180);
+
+  const virt = computeGstInvoiceBreakdown(236, 'virtual_book');
+  assert.equal(virt.hsnSac, '490199');
+  assert.equal(virt.gstRatePercent, 18);
+  assert.equal(virt.taxableValue, 200);
+  assert.equal(virt.totalTax, 36);
+
+  const combo = computeGstInvoiceBreakdown(590, 'combo_bundle');
+  assert.equal(combo.hsnSac, '490199');
+  assert.equal(combo.taxableValue, 500);
+  assert.equal(combo.totalTax, 90);
 });
 
 test('computeBatchAndAllIndiaPercentile computes both All-India and Batch rank/percentiles', () => {

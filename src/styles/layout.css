@@ -155,6 +155,8 @@ body.dark-mode .wa-free-otp-card strong,
     }
 
 html.rp-scroll-locked,
+html.rp-modal-scroll-locked,
+body.rp-modal-scroll-locked,
 body.immersive-fullscreen-lock,
 body.rp-media-viewer-open,
 body.cbt-exam-fullscreen-lock,
@@ -165,6 +167,11 @@ body.rp-learning-practice-active {
       overscroll-behavior: none !important;
     }
 
+.modal-backdrop,
+.modal-backdrop > .modal-content,
+.modal-overlay,
+#notification-center-drawer,
+#rp-admin-material-preview-overlay,
 #modal-viewport,
 #custom-pdf-scroll-container,
 #embedded-image-scroll-stage {
@@ -358,11 +365,14 @@ body.immersive-fullscreen-lock #reference-video-modal #ref-video-modal-viewport,
 
 #learning-section-studio-card,
 #learning-section-studio-card:hover {
+      animation: none !important;
       transform: none !important;
       overflow: visible !important;
       filter: none !important;
       backdrop-filter: none !important;
       -webkit-backdrop-filter: none !important;
+      contain: none !important;
+      will-change: auto !important;
     }
 
 @media (max-width: 768px) {
@@ -412,7 +422,7 @@ body.immersive-fullscreen-lock #reference-video-modal #ref-video-modal-viewport,
 }
 
 @media (max-width: 960px) and (max-height: 580px) and (orientation: landscape) {
-  #learning-section-studio-card {
+  body:not(.rp-learning-practice-active) #learning-section-studio-card {
     padding: 8px 10px !important;
     overflow-x: hidden !important;
   }

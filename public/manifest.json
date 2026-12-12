@@ -1,18 +1,19 @@
 {
-  "id": "/",
+  "id": "./",
   "name": "RP Skill | Ranjan Pathshala — Stenography, Typing & CBT Portal",
   "short_name": "RP Skill",
   "description": "Stenography, Pitman Shorthand, Keystroke Rhythm & Finger-Latency Heatmap, Touch-Typing, RP Book Store, and CBT Examination Portal.",
-  "start_url": "/",
-  "scope": "/",
+  "start_url": "./",
+  "scope": "./",
   "display": "standalone",
+  "display_override": ["standalone", "minimal-ui"],
   "orientation": "any",
-  "background_color": "#f8fafc",
+  "background_color": "#0f172a",
   "theme_color": "#2563eb",
   "categories": ["education", "productivity"],
   "icons": [
     {
-      "src": "./logo.png",
+      "src": "./pwa-192x192.png",
       "sizes": "192x192",
       "type": "image/png",
       "purpose": "any"
@@ -24,36 +25,36 @@
       "purpose": "any"
     },
     {
-      "src": "./logo.png",
+      "src": "./pwa-512x512.png",
       "sizes": "512x512",
       "type": "image/png",
       "purpose": "any"
     },
     {
-      "src": "./icon.svg",
-      "sizes": "any",
-      "type": "image/svg+xml",
-      "purpose": "any"
+      "src": "./pwa-maskable-512x512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
     }
   ],
   "shortcuts": [
     {
       "name": "Live Exams",
       "short_name": "Live Tests",
-      "url": "/#livetests",
-      "icons": [{ "src": "./logo.png", "sizes": "192x192", "type": "image/png" }]
+      "url": "./#livetests",
+      "icons": [{ "src": "./pwa-192x192.png", "sizes": "192x192", "type": "image/png" }]
     },
     {
       "name": "RP Book Store",
       "short_name": "Books",
-      "url": "/#books",
-      "icons": [{ "src": "./logo.png", "sizes": "192x192", "type": "image/png" }]
+      "url": "./#books",
+      "icons": [{ "src": "./pwa-192x192.png", "sizes": "192x192", "type": "image/png" }]
     },
     {
       "name": "Skill Typing",
       "short_name": "Typing",
-      "url": "/#typingtest",
-      "icons": [{ "src": "./logo.png", "sizes": "192x192", "type": "image/png" }]
+      "url": "./#typingtest",
+      "icons": [{ "src": "./pwa-192x192.png", "sizes": "192x192", "type": "image/png" }]
     }
   ]
 }

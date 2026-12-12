@@ -920,13 +920,23 @@ function resetTransientViewStateOnTabSwitch(previousTab, nextTab) {
       'embedded-image-modal',
       'reference-video-modal',
       'audio-player-modal',
-      'transcribe-exam-selector-modal'
+      'universal-media-modal',
+      'transcribe-exam-select-modal',
+      'book-checkout-modal',
+      'book-reviews-modal',
+      'book-refund-modal',
+      'rp-fee-receipt-modal'
     ].forEach((modalId) => {
       const m = document.getElementById(modalId);
       if (m && m.style.display && m.style.display !== 'none') {
         m.style.display = 'none';
       }
     });
+    const previewOv = document.getElementById('rp-admin-material-preview-overlay');
+    if (previewOv) previewOv.remove();
+    if (typeof window.syncPortalModalScrollLock === 'function') {
+      try { window.syncPortalModalScrollLock(); } catch (_slErr) {}
+    }
 
     // Pause stray inline media playing in the previous tab
     if (previousTab && previousTab !== nextTab) {
@@ -998,8 +1008,20 @@ function resetTransientViewStateOnTabSwitch(previousTab, nextTab) {
       clearInput('history-end-date');
       const timeUsedChk = document.getElementById('toggle-time-used');
       if (timeUsedChk) timeUsedChk.checked = false;
+      const testRes = document.getElementById('test-result-container');
+      if (testRes && previousTab !== nextTab) {
+        testRes.style.display = 'none';
+      }
       portalState.currentHistoryPage = 1;
       window.currentHistoryPage = 1;
+    } else if (nextTab === 'livetests') {
+      if (typeof window.setDedicatedLiveTestsStatusFilter === 'function') {
+        try { window.setDedicatedLiveTestsStatusFilter('all', null); } catch (_ltErr) {}
+      }
+    } else if (nextTab === 'books') {
+      if (typeof window.resetBookStoreFilters === 'function') {
+        try { window.resetBookStoreFilters(); } catch (_bkErr) {}
+      }
     } else if (nextTab === 'batch-leaderboard') {
       clearInput('batch-lb-search-input');
     } else if (nextTab === 'weak-vault') {
@@ -3157,11 +3179,35 @@ export function syncAuthHeaderAndMenuVisibility() {
           document.body.classList.remove('laptop-menu-docked');
           updateMenuTriggerButtonState(false);
         } else {
-          navTabs.style.removeProperty('display');
+          if (document.body.classList.contains('laptop-menu-docked')) {
+            closeAllDeviceNavMenu(true, false);
+          } else {
+            navTabs.style.removeProperty('display');
+          }
         }
       }
     }
   }
+
+if (typeof window !== 'undefined' && !window.__rpSidebarResizeSyncBound) {
+  window.__rpSidebarResizeSyncBound = true;
+  let _rpSidebarResizeRaf = 0;
+  let _rpLastWasDesktopWidth = window.innerWidth >= 1024;
+  const _syncSidebarOnViewportChange = () => {
+    _rpSidebarResizeRaf = 0;
+    const isDesktopNow = window.innerWidth >= 1024;
+    const navTabs = document.getElementById('main-nav-tabs');
+    if (navTabs && !isDesktopNow && (_rpLastWasDesktopWidth || document.body.classList.contains('laptop-menu-docked'))) {
+      closeAllDeviceNavMenu(true, false);
+    }
+    _rpLastWasDesktopWidth = isDesktopNow;
+  };
+  const _scheduleSidebarSync = () => {
+    if (!_rpSidebarResizeRaf) _rpSidebarResizeRaf = window.requestAnimationFrame(_syncSidebarOnViewportChange);
+  };
+  window.addEventListener('resize', _scheduleSidebarSync, { passive: true });
+  window.addEventListener('orientationchange', _scheduleSidebarSync, { passive: true });
+}
 
 document.addEventListener('click', function(e) {
     const brandEl = e.target && e.target.closest ? e.target.closest('.brand') : null;

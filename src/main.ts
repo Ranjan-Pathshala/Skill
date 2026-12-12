@@ -116,13 +116,18 @@ function initScrollRevealAnimations(): void {
       if (timer) window.clearTimeout(timer);
       timer = window.setTimeout(() => {
         timer = undefined;
+        if (pendingRoots.size > 30) {
+          pendingRoots.clear();
+          observeTargets(viewport);
+          return;
+        }
         const batch = Array.from(pendingRoots);
         pendingRoots.clear();
         for (let k = 0; k < batch.length; k++) {
           const el = batch[k];
           if (el.isConnected) observeTargets(el);
         }
-      }, 180);
+      }, 220);
     });
     mo.observe(viewport, { childList: true, subtree: true });
   }
@@ -302,65 +307,10 @@ initGlobalCrashRecoveryBoundary();
 function initPwaAndMobileDateEnhancers(): void {
   if (typeof window === 'undefined' || typeof document === 'undefined') return;
 
-  // 1. Service Worker registration is handled once in apiAndCore.js (registerPwaServiceWorker) using relative ./sw.js
-
-  // 2. Wire In-App PWA Install button (auto-hides in standalone mode; supports Chromium & iOS Safari)
-  const installBtn = document.getElementById('rp-pwa-install-btn');
-  const isStandalone =
-    (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches) ||
-    Boolean((window.navigator as unknown as { standalone?: boolean }).standalone);
-  const isIos = /iphone|ipad|ipod/i.test(navigator.userAgent || '');
-  let deferredInstallEvent: { prompt: () => Promise<void>; userChoice: Promise<{ outcome: string }> } | null = null;
-
-  const updateInstallVisibility = () => {
-    if (!installBtn) return;
-    if (isStandalone) {
-      installBtn.style.display = 'none';
-      return;
-    }
-    if (deferredInstallEvent || isIos) {
-      installBtn.style.display = 'inline-flex';
-    }
-  };
-
-  window.addEventListener('beforeinstallprompt', (e) => {
-    e.preventDefault();
-    deferredInstallEvent = e as unknown as { prompt: () => Promise<void>; userChoice: Promise<{ outcome: string }> };
-    updateInstallVisibility();
-  });
-
-  window.addEventListener('appinstalled', () => {
-    deferredInstallEvent = null;
-    if (installBtn) installBtn.style.display = 'none';
-    const w = window as unknown as Record<string, unknown>;
-    if (typeof w.showToast === 'function') {
-      (w.showToast as (m: string) => void)('RP Skill App installed! Launch anytime from your Home Screen.');
-    }
-  });
-
-  if (installBtn) {
-    updateInstallVisibility();
-    installBtn.addEventListener('click', async () => {
-      if (deferredInstallEvent) {
-        try {
-          await deferredInstallEvent.prompt();
-          const choice = await deferredInstallEvent.userChoice;
-          if (choice && choice.outcome === 'accepted') {
-            deferredInstallEvent = null;
-            installBtn.style.display = 'none';
-          }
-        } catch {
-          // ignore user dismissal
-        }
-        return;
-      }
-      if (isIos) {
-        const w = window as unknown as Record<string, unknown>;
-        if (typeof w.showToast === 'function') {
-          (w.showToast as (m: string) => void)('To install on iPhone/iPad: tap Share (↑) in Safari, then tap "Add to Home Screen".');
-        }
-      }
-    });
+  // 1. Sync Workspace Menu Install App button visibility (#pwa-install-btn)
+  const w = window as unknown as Record<string, unknown>;
+  if (typeof w.syncPwaInstallButtonVisibility === 'function') {
+    (w.syncPwaInstallButtonVisibility as () => void)();
   }
 
   // 3. Offline / Online connectivity indicator sync
@@ -448,9 +398,14 @@ function initPwaAndMobileDateEnhancers(): void {
   syncDateInputs();
   if ('MutationObserver' in window) {
     const pendingRoots = new Set<Element>();
-    let rafId = 0;
+    let debounceTimer: number | undefined;
     const flushPendingDateRoots = () => {
-      rafId = 0;
+      debounceTimer = undefined;
+      if (pendingRoots.size > 30) {
+        pendingRoots.clear();
+        syncDateInputs(document);
+        return;
+      }
       pendingRoots.forEach((el) => {
         if (!el.isConnected) return;
         if (el.matches('input[type="date"], input[type="month"], input[type="datetime-local"]')) {
@@ -471,6 +426,13 @@ function initPwaAndMobileDateEnhancers(): void {
       pendingRoots.clear();
     };
     const dateMo = new MutationObserver((mutations) => {
+      if (
+        document.body.classList.contains('immersive-fullscreen-lock') ||
+        document.body.classList.contains('cbt-exam-fullscreen-lock') ||
+        document.body.classList.contains('rp-learning-practice-active')
+      ) {
+        return;
+      }
       let queued = false;
       for (const m of mutations) {
         if (!m.addedNodes || m.addedNodes.length === 0) continue;
@@ -482,8 +444,8 @@ function initPwaAndMobileDateEnhancers(): void {
           }
         }
       }
-      if (queued && !rafId) {
-        rafId = window.requestAnimationFrame(flushPendingDateRoots);
+      if (queued && !debounceTimer) {
+        debounceTimer = window.setTimeout(flushPendingDateRoots, 220);
       }
     });
     dateMo.observe(document.body, { childList: true, subtree: true });

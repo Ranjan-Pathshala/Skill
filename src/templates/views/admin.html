@@ -611,11 +611,11 @@
       </form>
     </div>
 
-    <div id="admin-content-catalog-card" class="card" style="margin-top: 16px;">
-      <div style="display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 12px;">
+    <div id="admin-content-catalog-card" class="card" style="margin-top: 16px; min-width: 0; max-width: 100%; overflow: hidden; box-sizing: border-box;">
+      <div style="display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 12px; min-width: 0;">
         <h4> Existing Materials </h4>
         <div style="display: flex; gap: 8px; flex-wrap: wrap; align-items: center; flex: 1; justify-content: flex-end; min-width: 0;">
-          <input type="text" id="admin-search-materials" class="form-control" placeholder="Search title, ID, batch..." onclick="autoResetAdminFiltersOnSearch('admin-search-materials')" onfocus="autoResetAdminFiltersOnSearch('admin-search-materials')" oninput="autoResetAdminFiltersOnSearch('admin-search-materials'); currentAdminMaterialPage = 1; renderAdminMaterialsTable();" style="flex: 1 1 min(100%, 190px); max-width: 240px; min-width: 0; margin: 0;">
+          <input type="text" id="admin-search-materials" class="form-control" placeholder="Search title, subtab, batch..." onclick="autoResetAdminFiltersOnSearch('admin-search-materials')" onfocus="autoResetAdminFiltersOnSearch('admin-search-materials')" oninput="autoResetAdminFiltersOnSearch('admin-search-materials'); currentAdminMaterialPage = 1; renderAdminMaterialsTable();" style="flex: 1 1 min(100%, 190px); max-width: 240px; min-width: 0; margin: 0;">
           <select id="admin-filter-material-type" class="form-control" onchange="currentAdminMaterialPage = 1; renderAdminMaterialsTable();" style="flex: 1 1 min(100%, 145px); max-width: 180px; min-width: 0; margin: 0;">
             <option value="ALL">All Types</option>
             <option value="pdf">PDF</option>
@@ -1605,11 +1605,11 @@
               <label style="font-weight: 800;">Default Per-Section Timer (Minutes)</label>
               <input type="number" id="eval-cbt-default-sec-time" class="form-control" value="" placeholder="Enter section mins" min="0" max="180" step="1">
             </div>
-            <div class="form-group" id="group-eval-cbt-sec-nav-mode" style="margin-bottom: 0; display: none;">
-              <label style="font-weight: 800;">🔒 Sectional Navigation Rule</label>
+            <div class="form-group" id="group-eval-cbt-sec-nav-mode" style="margin-bottom: 0; display: block;">
+              <label style="font-weight: 800; color: var(--secondary);">🔒 Sectional Navigation Rule (Admin Controlled)</label>
               <select id="eval-cbt-section-lock-mode" class="form-control">
-                <option value="locked" selected>🔒 Lock to Active Section Until Section Timer Ends (Auto-Next)</option>
-                <option value="free">🔓 Allow Manual Switching &amp; Auto-Advance When Section Timer Ends</option>
+                <option value="locked" selected>🔒 Cannot Move to Another Section Without Submitting (Strict Lock)</option>
+                <option value="free">🔓 Can Move Freely Between Sections Without Submitting</option>
               </select>
             </div>
           </div>

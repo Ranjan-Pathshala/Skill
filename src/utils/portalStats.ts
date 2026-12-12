@@ -69,3 +69,119 @@ export function resolveAuthoritativeFooterStats(input: FooterStatsResolveInput):
 
   return { activeUsers, totalUsers, totalVisits };
 }
+
+export function formatInr(value: unknown, decimals: number = 0): string {
+  const num = Number(value);
+  const safe = Number.isFinite(num) ? Math.max(0, num) : 0;
+  if (decimals > 0) {
+    return safe.toLocaleString('en-IN', {
+      minimumFractionDigits: decimals,
+      maximumFractionDigits: decimals,
+    });
+  }
+  return Math.round(safe).toLocaleString('en-IN');
+}
+
+export function sanitizePdfText(value: unknown, fallback: string = '-'): string {
+  if (value === null || value === undefined) return fallback;
+  const normalized = String(value)
+    .replace(/₹/g, 'Rs. ')
+    .replace(/[—–]/g, '-')
+    .replace(/[•·]/g, '|')
+    .replace(/[“”]/g, '"')
+    .replace(/[‘’]/g, "'")
+    .replace(/[^\x20-\x7E]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  return normalized || fallback;
+}
+
+export function parseDurationMinutesFromLabel(raw: unknown): number {
+  const s = String(raw ?? '').trim().toLowerCase();
+  if (!s || s === '-') return 0;
+  const hhmmss = s.match(/^(\d+):(\d{1,2})(?::(\d{1,2}))?$/);
+  if (hhmmss) {
+    if (hhmmss[3] !== undefined) {
+      return Number(hhmmss[1]) * 60 + Number(hhmmss[2]) + Number(hhmmss[3]) / 60;
+    }
+    return Number(hhmmss[1]) + Number(hhmmss[2]) / 60;
+  }
+  const mMatch = s.match(/(\d+(?:\.\d+)?)\s*(?:m|min|mins|minute|minutes)\b/);
+  const sMatch = s.match(/(\d+(?:\.\d+)?)\s*(?:s|sec|secs|second|seconds)\b/);
+  if (mMatch || sMatch) {
+    return (mMatch ? Number(mMatch[1]) : 0) + (sMatch ? Number(sMatch[1]) / 60 : 0);
+  }
+  const plain = parseFloat(s);
+  return Number.isFinite(plain) && plain > 0 ? plain : 0;
+}
+
+export interface DualTimeSpeedSummary {
+  adminMinutes: number;
+  userMinutes: number;
+  adminGrossWpm: number;
+  adminNetWpm: number;
+  userGrossWpm: number;
+  userNetWpm: number;
+  timeDurationLabel: string;
+  timeTakenLabel: string;
+}
+
+export function computeDualTimeSpeedSummary(row: Record<string, unknown> | null | undefined): DualTimeSpeedSummary {
+  const r = row && typeof row === 'object' ? row : {};
+  const rawDuration = r.TimeDuration ?? r.timeDuration ?? '5 Mins';
+  const rawTaken = r.TimeTaken ?? r.timeTaken ?? r.TimeUsed ?? r.timeUsed ?? '';
+
+  const parsedAdminMins = parseDurationMinutesFromLabel(rawDuration);
+  const adminMinutes = parsedAdminMins > 0 ? parsedAdminMins : 5;
+
+  const parsedUserMins = parseDurationMinutesFromLabel(rawTaken);
+  const userMinutes = parsedUserMins > 0 ? parsedUserMins : adminMinutes;
+
+  const accuracy = Math.max(0, Math.min(100, Number(r.AccuracyPercentage ?? r.accuracyPercentage ?? 0) || 0));
+  const totalWords = Math.max(0, Number(r.TotalWord ?? r.totalWord ?? r.TotalWordsOriginal ?? r.totalWordsOriginal ?? 0) || 0);
+  const totalTyped = Math.max(0, Number(r.TotalTypedWords ?? r.totalTypedWords ?? totalWords) || 0);
+
+  const rawCorrect = r.CorrectWords ?? r.correctWords;
+  const correctWords = (rawCorrect !== undefined && rawCorrect !== null && String(rawCorrect).trim() !== '' && String(rawCorrect).trim() !== '-')
+    ? Math.max(0, Number(rawCorrect) || 0)
+    : Math.round((accuracy / 100) * (totalWords || totalTyped));
+
+  const explicitAdminGross = Number(r.GrossSpeed ?? r.grossSpeed);
+  const explicitAdminNet = Number(r.NetSpeed ?? r.netSpeed);
+  const adminGrossWpm = Number.isFinite(explicitAdminGross) && (r.GrossSpeed !== undefined || r.grossSpeed !== undefined)
+    ? Math.round(explicitAdminGross)
+    : Math.round(totalTyped / adminMinutes);
+  const adminNetWpm = Number.isFinite(explicitAdminNet) && (r.NetSpeed !== undefined || r.netSpeed !== undefined)
+    ? Math.round(explicitAdminNet)
+    : Math.round(correctWords / adminMinutes);
+
+  const safeUserDivisor = Math.max(0.01, userMinutes);
+  const explicitUserGross = Number(r.userTimeGrossSpeed ?? r.GrossSpeedUserTime ?? r.grossSpeedUserTime);
+  const explicitUserNet = Number(r.userTimeNetSpeed ?? r.NetSpeedUserTime ?? r.netSpeedUserTime);
+  const derivedUserGross = totalTyped > 0
+    ? Math.round((totalTyped / safeUserDivisor) * 10) / 10
+    : adminGrossWpm;
+  const derivedUserNet = (parsedUserMins > 0 && correctWords >= 0 && totalTyped > 0)
+    ? Math.round((correctWords / safeUserDivisor) * 10) / 10
+    : (parsedUserMins > 0 && totalTyped > 0 ? Math.max(0, Math.round((derivedUserGross * (accuracy / 100)) * 10) / 10) : adminNetWpm);
+
+  const userGrossWpm = Number.isFinite(explicitUserGross) && explicitUserGross >= 0
+    ? explicitUserGross
+    : derivedUserGross;
+  const userNetWpm = Number.isFinite(explicitUserNet) && explicitUserNet >= 0
+    ? explicitUserNet
+    : derivedUserNet;
+
+  return {
+    adminMinutes,
+    userMinutes,
+    adminGrossWpm,
+    adminNetWpm,
+    userGrossWpm,
+    userNetWpm,
+    timeDurationLabel: String(rawDuration || `${adminMinutes} Mins`).trim() || `${adminMinutes} Mins`,
+    timeTakenLabel: String(rawTaken || '').trim() && String(rawTaken).trim() !== '-'
+      ? String(rawTaken).trim()
+      : `${Math.round(userMinutes * 100) / 100} mins`,
+  };
+}

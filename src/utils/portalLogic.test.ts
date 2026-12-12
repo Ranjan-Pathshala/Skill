@@ -1767,6 +1767,20 @@ test('direct virtual book purchase validity supports LIFETIME, DAYS after purcha
   );
   assert.equal(expiredDateValidity.isValid, false);
   assert.equal(expiredDateValidity.validUntilYmd, '2026-11-15');
+
+  // 4. Catalog DATE mode overrides stale LIFETIME / older date on direct combo or virtual order
+  const updatedCatalogDateBook = { virtualValidityMode: 'DATE', virtualValidityDays: 0, virtualValidityDate: '2026-11-20' };
+  const staleOrderWithLifetime = {
+    orderId: 'BK-06',
+    formatType: 'combo',
+    paymentRef: 'UTR666',
+    validUntil: 'LIFETIME',
+    createdAt: '2026-10-01',
+    status: 'APPROVED',
+  };
+  const liveComboValidity = evaluateVirtualBookOrderValidity(staleOrderWithLifetime, buyer, nowMs, updatedCatalogDateBook);
+  assert.equal(liveComboValidity.isValid, false);
+  assert.equal(liveComboValidity.validUntilYmd, '2026-11-20');
 });
 
 test('canAdminViewMaterialScope supports 7-section blocking for Member-level materials via MAT_MEMBER_SECS', () => {

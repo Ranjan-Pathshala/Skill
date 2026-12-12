@@ -3,7 +3,14 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import vm from 'node:vm';
-import { parseNonNegativeStat, resolveAuthoritativeFooterStats } from './portalStats.ts';
+import {
+  parseNonNegativeStat,
+  resolveAuthoritativeFooterStats,
+  formatInr,
+  sanitizePdfText,
+  parseDurationMinutesFromLabel,
+  computeDualTimeSpeedSummary,
+} from './portalStats.ts';
 
 const ROOT_DIR = path.resolve(import.meta.dirname, '../..');
 const CODE_GS_PATH = path.join(ROOT_DIR, 'backend', 'Code.gs');
@@ -321,3 +328,207 @@ test('backend/Code.gs new-sheet resilience: zero raw appendRow, 1-to-1 CACHEABLE
   DbConnectionManager.close();
 });
 
+test('formatInr safely handles undefined, null, NaN, and formatted numbers without throwing', () => {
+  assert.equal(formatInr(undefined), '0');
+  assert.equal(formatInr(null), '0');
+  assert.equal(formatInr('not-a-number'), '0');
+  assert.equal(formatInr(-50), '0');
+  assert.equal(formatInr(299), '299');
+  assert.equal(formatInr('1250'), '1,250');
+  assert.equal(formatInr(99.5, 2), '99.50');
+});
+
+test('sanitizePdfText normalizes rupee symbols, punctuation, and missing inputs for jsPDF', () => {
+  assert.equal(sanitizePdfText(undefined), '-');
+  assert.equal(sanitizePdfText(null, 'N/A'), 'N/A');
+  assert.equal(sanitizePdfText('  '), '-');
+  assert.equal(sanitizePdfText('₹499 — Combo • Valid'), 'Rs. 499 - Combo | Valid');
+});
+
+test('parseDurationMinutesFromLabel and computeDualTimeSpeedSummary compute both Rule Time and User Time speeds', () => {
+  assert.equal(parseDurationMinutesFromLabel('10 Mins'), 10);
+  assert.equal(parseDurationMinutesFromLabel('02:30'), 2.5);
+  assert.equal(parseDurationMinutesFromLabel('90s'), 1.5);
+  assert.equal(parseDurationMinutesFromLabel('-'), 0);
+
+  const dual = computeDualTimeSpeedSummary({
+    TimeDuration: '10 Mins',
+    TimeTaken: '5 Mins',
+    TotalWord: 400,
+    TotalTypedWords: 400,
+    CorrectWords: 380,
+    AccuracyPercentage: 95,
+    GrossSpeed: 40,
+    NetSpeed: 38,
+  });
+  assert.equal(dual.adminGrossWpm, 40);
+  assert.equal(dual.adminNetWpm, 38);
+  assert.equal(dual.userGrossWpm, 80);
+  assert.equal(dual.userNetWpm, 76);
+  assert.equal(dual.timeDurationLabel, '10 Mins');
+  assert.equal(dual.timeTakenLabel, '5 Mins');
+});
+
+test('Pre-launch regression invariants: PWA icons/manifest, CBT sectional lock, Admin rules table, Read-Aloud & 400MB PDF proxy', () => {
+  // 1. PWA manifest & exact PNG dimensions
+  const manifest = JSON.parse(fs.readFileSync(path.resolve(process.cwd(), 'public/manifest.json'), 'utf8'));
+  assert.equal(manifest.start_url, './');
+  assert.equal(manifest.scope, './');
+  const iconFiles: Array<[string, number, number]> = [
+    ['public/pwa-192x192.png', 192, 192],
+    ['public/pwa-512x512.png', 512, 512],
+    ['public/pwa-maskable-512x512.png', 512, 512],
+    ['public/apple-touch-icon.png', 180, 180],
+  ];
+  for (const [rel, expW, expH] of iconFiles) {
+    const buf = fs.readFileSync(path.resolve(process.cwd(), rel));
+    assert.equal(buf.subarray(0, 8).toString('hex'), '89504e470d0a1a0a', `${rel} must be a valid PNG`);
+    assert.equal(buf.readUInt32BE(16), expW, `${rel} width must be ${expW}`);
+    assert.equal(buf.readUInt32BE(20), expH, `${rel} height must be ${expH}`);
+  }
+  assert.ok(
+    manifest.icons.some((ic: { sizes: string; purpose?: string }) => ic.sizes === '512x512' && ic.purpose === 'maskable'),
+    'manifest.json must include a 512x512 maskable icon'
+  );
+
+  // 2. CBT strict sectional lock & Submit Test gating
+  const cbtSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/features/cbtArena.js'), 'utf8');
+  assert.ok(cbtSrc.includes('ensureCbtEvaluationRulesLoaded'), 'cbtArena.js must proactively hydrate CBT evaluation rules');
+  assert.ok(cbtSrc.includes('syncCbtSubmitButtonsState'), 'cbtArena.js must enforce Submit Test disabled until all sections submitted');
+  assert.ok(cbtSrc.includes('isCbtStrictSectionalLockActive'), 'cbtArena.js must enforce strict sectional question lock');
+  const cbtHtml = fs.readFileSync(path.resolve(process.cwd(), 'src/templates/views/cbttest.html'), 'utf8');
+  assert.ok(cbtHtml.includes('cbt-bottom-submit-section-btn'), 'cbttest.html must render bottom Submit Section button');
+  assert.ok(cbtHtml.includes('cbt-bottom-submit-test-btn'), 'cbttest.html must render bottom Submit Test button');
+
+  // 3. Admin evaluation rules table omits Min Submit Time & Verb Ded.
+  const mediaSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/features/mediaAndDictation.js'), 'utf8');
+  assert.ok(!mediaSrc.includes('Min Submit Time / Initial Passage'), 'Admin eval table must omit Min Submit Time');
+  assert.ok(!mediaSrc.includes('Verb Ded. / Merged Sections'), 'Admin eval table must omit Verb Ded.');
+  assert.ok(mediaSrc.includes('Show Words ('), 'Step 1 of 2 dictation must default to Show Words');
+  assert.ok(mediaSrc.includes('_renderReadAloudAlertHtml'), 'Read-Aloud must render structured escaped alerts instead of raw HTML');
+
+  // 4. 400MB PDF server proxy supports disk-backed Range streaming up to 550MB
+  const serverSrc = fs.readFileSync(path.resolve(process.cwd(), 'server.ts'), 'utf8');
+  assert.ok(serverSrc.includes('550 * 1024 * 1024'), 'server.ts must support PDFs up to 550MB via disk Range cache');
+});
+
+test('18-point pre-launch fixes: CBT lock/Pause/mobile palette, Landscape Studio, Admin tables/preview, zero HTML download & Telegram cloud sync', () => {
+  const adminHtml = fs.readFileSync(path.resolve(process.cwd(), 'src/templates/views/admin.html'), 'utf8');
+  assert.ok(adminHtml.includes('id="group-eval-cbt-sec-nav-mode"'), 'admin.html must expose CBT sectional navigation mode control');
+  assert.ok(!adminHtml.includes('id="group-eval-cbt-sec-nav-mode" style="display: none'), 'CBT sectional navigation mode control must remain visible');
+
+  const examsCss = fs.readFileSync(path.resolve(process.cwd(), 'src/styles/exams.css'), 'utf8');
+  assert.ok(examsCss.includes('#cbt-pause-exam-btn'), 'exams.css must style CBT Pause button with high contrast');
+  assert.ok(examsCss.includes('--rp-cbt-palette-mobile-w'), 'exams.css must unify mobile CBT palette width and edge toggle offset');
+  assert.ok(examsCss.includes('#learning-studio-workspace-split'), 'exams.css must configure landscape side-by-side layout for Touch-Typing Studio');
+
+  const adminJs = fs.readFileSync(path.resolve(process.cwd(), 'src/features/adminPanel.js'), 'utf8');
+  assert.ok(!adminJs.includes('<th class="p-3">ID</th>'), 'Admin Materials table must omit Material ID column');
+  assert.ok(adminJs.includes('Complete CBT Question Paper'), 'Admin Material Preview must include full CBT question paper details');
+  assert.ok(adminJs.includes('Source Links & Media Tracks'), 'Admin Material Preview must include source links and media tracks');
+
+  const feesJs = fs.readFileSync(path.resolve(process.cwd(), 'src/features/feesAndBilling.js'), 'utf8');
+  assert.ok(!feesJs.includes("type: 'text/html"), 'feesAndBilling.js must not generate HTML receipt blobs');
+
+  const serverSrc = fs.readFileSync(path.resolve(process.cwd(), 'server.ts'), 'utf8');
+  assert.ok(serverSrc.includes('buildSafeAttachmentHeader'), 'server.ts must enforce safe non-HTML attachment filenames');
+
+  const gasSrc = fs.readFileSync(path.resolve(process.cwd(), 'backend/Code.gs'), 'utf8');
+  assert.ok(gasSrc.includes('dismissedInvite::'), 'backend/Code.gs must persist dismissed Telegram invites in USER_PREFERENCES');
+});
+
+test('Final 9-point pre-launch checklist invariants', () => {
+  // 1. Header Install App removed completely (lives only in Workspace Menu #pwa-install-btn)
+  const shellHtml = fs.readFileSync(path.resolve(process.cwd(), 'src/templates/shell.html'), 'utf8');
+  const mainTs = fs.readFileSync(path.resolve(process.cwd(), 'src/main.ts'), 'utf8');
+  const apiCore = fs.readFileSync(path.resolve(process.cwd(), 'src/features/apiAndCore.js'), 'utf8');
+  const themeCss = fs.readFileSync(path.resolve(process.cwd(), 'src/styles/theme-polish.css'), 'utf8');
+  assert.ok(!shellHtml.includes('rp-pwa-install-btn'), 'shell.html must not render header Install App button');
+  assert.ok(!mainTs.includes('rp-pwa-install-btn'), 'main.ts must not bind removed header Install App button');
+  assert.ok(!apiCore.includes('rp-pwa-install-btn'), 'apiAndCore.js must not reference removed header Install App button');
+  assert.ok(!themeCss.includes('#rp-pwa-install-btn'), 'theme-polish.css must not include dead header Install App styles');
+  assert.ok(shellHtml.includes('id="pwa-install-btn"'), 'shell.html must retain Install App inside Workspace Menu');
+
+  // 2. Live Test range placed inside Words / Strokes column (not Title & Rule column)
+  const mediaSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/features/mediaAndDictation.js'), 'utf8');
+  assert.ok(!mediaSrc.includes('Range: ${escapeHtml(meta.rangeLabel)}'), 'Admin Live Test Title column must not contain Range label');
+  assert.ok(mediaSrc.includes('<div>${escapeHtml(metricText)}</div>'), 'Admin Live Test Words/Strokes column must host metric + range');
+
+  // 3. CBT sectional lock & free-mode submit consistency
+  const cbtSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/features/cbtArena.js'), 'utf8');
+  assert.ok(cbtSrc.includes('const strictSectionLock = isCbtStrictSectionalLockActive'), 'submitCbtExam must honor strict vs free section lock mode');
+  assert.ok(cbtSrc.includes('if (strictLock && sections.length > 1 && !isCurSec)'), 'Strict lock palette must expose only active section questions');
+
+  // 4. Streaming downloads (no RAM buffering stall, no compressed Content-Length truncation, no ignoreEncryption PDF corruption)
+  const serverSrc = fs.readFileSync(path.resolve(process.cwd(), 'server.ts'), 'utf8');
+  const typingSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/features/typingAndEvaluation.js'), 'utf8');
+  assert.ok(serverSrc.includes('if (!isDownloadMode && cacheKey'), 'server.ts must stream downloads directly instead of buffering in RAM');
+  assert.ok(serverSrc.includes('if (contentLength && !isUpstreamEncoded)'), 'server.ts must not forward compressed Content-Length on auto-decompressed bodies');
+  assert.ok(!typingSrc.includes('ignoreEncryption: true'), 'downloadItem must never pass ignoreEncryption:true to pdf-lib (corrupts encrypted PDFs)');
+  assert.ok(typingSrc.includes('_hasPdfMagicHeader'), 'downloadItem must validate %PDF- magic header before saving PDFs');
+
+  // 5 & 6. Landscape Touch-Typing Studio + Compact Dashboard Live Strip
+  const examsCss = fs.readFileSync(path.resolve(process.cwd(), 'src/styles/exams.css'), 'utf8');
+  assert.ok(examsCss.includes('@media (orientation: landscape) and (max-height: 360px)'), 'exams.css must protect landscape typing boxes when on-screen keyboard shrinks height');
+  assert.ok(mediaSrc.includes('const MAX_DASHBOARD_PREVIEW = 2;'), 'Dashboard Live Contests strip must default to compact 2-item preview');
+  assert.ok(themeCss.includes('max-height: 196px;'), 'Dashboard Live Contests strip must stay vertically compact');
+
+  // 7 & 8. Bounded Admin Materials Actions & Complete Hydrated Material Preview
+  const adminJs = fs.readFileSync(path.resolve(process.cwd(), 'src/features/adminPanel.js'), 'utf8');
+  assert.ok(themeCss.includes('grid-template-columns: repeat(2, minmax(0, 1fr)) !important;'), 'Admin Materials Actions buttons must stay bounded in a 2x2 grid');
+  assert.ok(adminJs.includes('Complete Audio Master Dictation Passage'), 'Admin Material Preview must display Audio Master Dictation Passage');
+  assert.ok(adminJs.includes('Inline Dictation Audio Preview'), 'Admin Material Preview must include inline audio player for audio materials');
+});
+
+test('Pre-launch full audit, UX isolation, security & performance invariants', () => {
+  // 1. Touch-Typing landscape CSS must NEVER force-show #learning-studio-screen-practice outside fullscreen mode
+  const examsCss = fs.readFileSync(path.resolve(process.cwd(), 'src/styles/exams.css'), 'utf8');
+  assert.ok(
+    !examsCss.match(/#learning-studio-screen-practice\s*\{[^}]*display\s*:\s*flex/i),
+    'exams.css must scope landscape practice display:flex to .rp-practice-fs-on so setup screen never leaks'
+  );
+  assert.ok(
+    examsCss.includes('#learning-studio-screen-practice.rp-practice-fs-on'),
+    'exams.css must explicitly scope fullscreen landscape Touch-Typing rules to .rp-practice-fs-on'
+  );
+
+  // 2. Universal modal scroll-lock & Escape close
+  const layoutCss = fs.readFileSync(path.resolve(process.cwd(), 'src/styles/layout.css'), 'utf8');
+  const commJs = fs.readFileSync(path.resolve(process.cwd(), 'src/features/communityAndAnalytics.js'), 'utf8');
+  assert.ok(layoutCss.includes('html.rp-modal-scroll-locked'), 'layout.css must lock root html scroll when any overlay is open');
+  assert.ok(commJs.includes('syncPortalModalScrollLock'), 'communityAndAnalytics.js must expose universal syncPortalModalScrollLock');
+  assert.ok(commJs.includes("ev.key !== 'Escape'"), 'communityAndAnalytics.js must support Escape key dismissal for open modals');
+
+  // 3. Session cache ownership & logout purge + tab state resets
+  const apiCore = fs.readFileSync(path.resolve(process.cwd(), 'src/features/apiAndCore.js'), 'utf8');
+  const authNav = fs.readFileSync(path.resolve(process.cwd(), 'src/features/authAndNavigation.js'), 'utf8');
+  const bookJs = fs.readFileSync(path.resolve(process.cwd(), 'src/features/bookStore.js'), 'utf8');
+  assert.ok(apiCore.includes('ownerUserId'), 'Fast portal cache must bind to ownerUserId to prevent cross-session leakage');
+  assert.ok(apiCore.includes('rp_active_test_autosave_v1'), 'logoutUser must clear active test autosave state');
+  assert.ok(authNav.includes("'transcribe-exam-select-modal'"), 'resetTransientViewStateOnTabSwitch must close transcribe-exam-select-modal');
+  assert.ok(bookJs.includes('window.resetBookStoreFilters = resetBookStoreFilters'), 'bookStore.js must expose resetBookStoreFilters for clean tab switching');
+
+  // 4. Server route hardening & zero client hardcoded GAS URL
+  const configTs = fs.readFileSync(path.resolve(process.cwd(), 'src/core/config.ts'), 'utf8');
+  const serverSrc = fs.readFileSync(path.resolve(process.cwd(), 'server.ts'), 'utf8');
+  const gasSrc = fs.readFileSync(path.resolve(process.cwd(), 'backend/Code.gs'), 'utf8');
+  assert.ok(!configTs.includes('script.google.com/macros/s/'), 'src/core/config.ts must not expose a raw Apps Script deployment URL');
+  assert.ok(serverSrc.includes("app.head('/api/media-proxy', apiMediaLimiter"), 'HEAD /api/media-proxy must be rate-limited');
+  assert.ok(serverSrc.includes('verifySessionWithGas') && serverSrc.includes('LIVE_PROCTORING_SESSIONS'), 'Proctoring heartbeat routes must authenticate caller sessions');
+  assert.ok(gasSrc.includes('trim().length >= 6'), 'backend/Code.gs isValidPassword must enforce at least 6 characters');
+
+  // 5. Validation, error states, double-submit guards & lazy PDF imports
+  const adminJs = fs.readFileSync(path.resolve(process.cwd(), 'src/features/adminPanel.js'), 'utf8');
+  const typingJs = fs.readFileSync(path.resolve(process.cwd(), 'src/features/typingAndEvaluation.js'), 'utf8');
+  const feesJs = fs.readFileSync(path.resolve(process.cwd(), 'src/features/feesAndBilling.js'), 'utf8');
+  const dashJs = fs.readFileSync(path.resolve(process.cwd(), 'src/features/dashboardAndProfile.js'), 'utf8');
+  assert.ok(adminJs.includes('CBT Question Preview Unavailable'), 'Admin Preview must render visible warning when remote CBT JSON fails');
+  assert.ok(adminJs.includes('Expiry Date/Time must be after the Publish Date/Time'), 'Material upload must validate schedule dates');
+  assert.ok(!typingJs.includes("import { jsPDF } from 'jspdf'"), 'typingAndEvaluation.js must lazy-load jspdf instead of static import');
+  assert.ok(!typingJs.includes("import html2canvas from 'html2canvas'"), 'typingAndEvaluation.js must lazy-load html2canvas instead of static import');
+  assert.ok(!feesJs.includes("import { jsPDF } from 'jspdf'"), 'feesAndBilling.js must lazy-load jspdf');
+  assert.ok(!bookJs.includes("import { jsPDF } from 'jspdf'"), 'bookStore.js must lazy-load jspdf');
+  assert.ok(dashJs.includes('_feedbackSubmitting'), 'handleFeedbackSubmit must guard against rapid duplicate submissions');
+  assert.ok(feesJs.includes('_submittingStudentFeeUtr'), 'submitStudentFeeUtrPayment must guard against rapid duplicate submissions');
+  assert.ok(bookJs.includes('_submittingBookOrder'), 'submitBookStoreOrder must guard against rapid duplicate submissions');
+});

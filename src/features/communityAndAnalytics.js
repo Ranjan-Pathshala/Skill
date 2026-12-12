@@ -10,7 +10,7 @@ import { escapeHtml, formatLocalDate, getLocalDateString, rpSanitizeUrl } from '
 import { shouldTriggerAntiScreenshotCurtain } from '../utils/permissions.ts';
 import { resolveAuthoritativeFooterStats } from '../utils/portalStats.ts';
 import { getBatchGroupMessagesMap, getInstituteBatchesList, getUserAssignedBatchesList, getUserBatchAssignmentsMap, getUserMonitorBatchesList, isUserMonitorForBatch, loadAdminData, renderAdminUsers, renderDashboardBatchMonitoringHub, saveBatchGroupMessagesMap, saveUserBatchAssignmentsMap, userHasBatchAssigned } from './adminPanel.js';
-import { apiCall, showToast } from './apiAndCore.js';
+import { apiCall, showToast, syncUserCloudStateToBackend } from './apiAndCore.js';
 import { makeCommandDeckShowAllData, renderD3WeeklyProgressHeatmap, renderDailyPracticeGoalUI, renderDashboardUI, renderUserPerformanceChart, setupDedicatedTabsAndMoveSections, switchAdminInnerSubtab } from './dashboardAndProfile.js';
 import { getScheduledLiveTestsList } from './mediaAndDictation.js';
 import { removeUselessPreTranscribeToolbars, renderCbtQuestion, updateCbtRevisionCountsUI } from './cbtArena.js';
@@ -2060,31 +2060,133 @@ onDomReady(function() {
       'cbt-active-interface',
       ...mediaIds
     ];
+    const isElementVisible = (el) => {
+      if (!el || !el.isConnected) return false;
+      if (el.classList.contains('hidden')) return false;
+      const inlineDisp = el.style ? el.style.display : '';
+      if (inlineDisp === 'none') return false;
+      try {
+        const cs = window.getComputedStyle(el);
+        return cs.display !== 'none' && cs.visibility !== 'hidden';
+      } catch (_e) {
+        return Boolean(inlineDisp && inlineDisp !== 'none');
+      }
+    };
+    let _savedScrollY = null;
+    const isAnyForegroundOverlayOpen = () => {
+      // 1. All standard modal backdrops / dialogs
+      const modalNodes = document.querySelectorAll('.modal-backdrop, .modal-overlay, [role="dialog"], [id$="-modal-overlay"], #rp-admin-material-preview-overlay');
+      for (let i = 0; i < modalNodes.length; i++) {
+        const m = modalNodes[i];
+        if (m.id === 'global-loader' || m.id === 'center-toast') continue;
+        if (isElementVisible(m)) return true;
+      }
+      // 2. Notification drawer & mobile slide-out nav drawer
+      const notifDrawer = document.getElementById('notification-center-drawer');
+      if (isElementVisible(notifDrawer)) return true;
+      const navDrawer = document.getElementById('main-nav-tabs');
+      if (navDrawer && navDrawer.classList.contains('menu-open') && !document.body.classList.contains('laptop-menu-docked')) {
+        return true;
+      }
+      // 3. Any dynamically appended fullscreen fixed overlay directly under body
+      const bodyKids = document.body ? document.body.children : [];
+      for (let j = 0; j < bodyKids.length; j++) {
+        const ch = bodyKids[j];
+        if (!ch || ch.id === 'app-root' || ch.id === 'global-loader' || ch.id === 'center-toast' || ch.id === 'global-live-test-reminder-toast') continue;
+        if (ch.tagName !== 'DIV' && ch.tagName !== 'SECTION') continue;
+        if (!isElementVisible(ch)) continue;
+        const pos = ch.style ? ch.style.position : '';
+        const zIdx = parseInt((ch.style && ch.style.zIndex) || '0', 10) || 0;
+        if (pos === 'fixed' && zIdx >= 8000) return true;
+      }
+      return false;
+    };
+
+    let _syncRaf = 0;
     const syncImmersiveState = () => {
-      const anyMediaOpen = mediaIds.some(id => {
-        const el = document.getElementById(id);
-        return el && el.style.display && el.style.display !== 'none';
-      });
-      const anyOpen = watchedIds.some(id => {
-        const el = document.getElementById(id);
-        return el && el.style.display && el.style.display !== 'none';
-      }) || document.body.classList.contains('cbt-exam-fullscreen-lock');
+      const anyMediaOpen = mediaIds.some(id => isElementVisible(document.getElementById(id)));
+      const anyImmersiveOpen = watchedIds.some(id => isElementVisible(document.getElementById(id))) ||
+        document.body.classList.contains('cbt-exam-fullscreen-lock') ||
+        document.body.classList.contains('rp-learning-practice-active');
+      const anyModalOpen = anyImmersiveOpen || isAnyForegroundOverlayOpen();
+
       document.body.classList.toggle('rp-media-viewer-open', anyMediaOpen);
-      document.documentElement.classList.toggle('rp-scroll-locked', anyOpen);
-      document.documentElement.style.overflow = anyOpen ? 'hidden' : '';
-      if (anyOpen) {
+      document.documentElement.classList.toggle('rp-scroll-locked', anyImmersiveOpen);
+      document.documentElement.classList.toggle('rp-modal-scroll-locked', anyModalOpen);
+      document.body.classList.toggle('rp-modal-scroll-locked', anyModalOpen);
+
+      if (anyModalOpen) {
+        if (_savedScrollY === null) {
+          _savedScrollY = window.scrollY || document.documentElement.scrollTop || 0;
+        }
+        document.documentElement.style.overflow = 'hidden';
+        document.body.style.overflow = 'hidden';
+      } else {
+        document.documentElement.style.overflow = '';
+        document.body.style.overflow = '';
+        _savedScrollY = null;
+      }
+
+      if (anyImmersiveOpen) {
         document.body.classList.add('immersive-fullscreen-lock');
         if (typeof closeAllDeviceNavMenu === 'function') closeAllDeviceNavMenu(true);
       } else {
         document.body.classList.remove('immersive-fullscreen-lock');
       }
     };
-    watchedIds.forEach(id => {
-      const el = document.getElementById(id);
-      if (el && typeof MutationObserver !== 'undefined') {
-        new MutationObserver(syncImmersiveState).observe(el, { attributes: true, attributeFilter: ['style', 'class'] });
+
+    const scheduleSync = () => {
+      if (_syncRaf) return;
+      _syncRaf = requestAnimationFrame(() => {
+        _syncRaf = 0;
+        syncImmersiveState();
+      });
+    };
+
+    window.syncPortalModalScrollLock = syncImmersiveState;
+
+    if (typeof MutationObserver !== 'undefined' && document.body) {
+      new MutationObserver(scheduleSync).observe(document.body, {
+        childList: true,
+        subtree: true,
+        attributes: true,
+        attributeFilter: ['style', 'class']
+      });
+    }
+
+    // Escape key cleanly closes non-exam dismissible overlays/modals/drawers without interrupting active exams
+    document.addEventListener('keydown', (ev) => {
+      if (ev.key !== 'Escape') return;
+      if (window.isCbtExamActive || document.body.classList.contains('cbt-exam-fullscreen-lock') || isElementVisible(document.getElementById('active-test-modal'))) {
+        return;
+      }
+      const previewOv = document.getElementById('rp-admin-material-preview-overlay');
+      if (isElementVisible(previewOv)) { previewOv.remove(); scheduleSync(); return; }
+      const notifDrawer = document.getElementById('notification-center-drawer');
+      if (isElementVisible(notifDrawer)) { notifDrawer.style.display = 'none'; scheduleSync(); return; }
+      const dismissibleIds = [
+        'book-checkout-modal',
+        'book-reviews-modal',
+        'book-refund-modal',
+        'rp-fee-receipt-modal',
+        'transcribe-exam-select-modal',
+        'today-full-leaderboard-modal',
+        'official-certificate-modal',
+        'learning-ephemeral-rule-modal',
+        'shorthand-pad-lightbox-modal',
+        'embedded-image-modal'
+      ];
+      for (let i = 0; i < dismissibleIds.length; i++) {
+        const m = document.getElementById(dismissibleIds[i]);
+        if (isElementVisible(m)) {
+          m.style.display = 'none';
+          scheduleSync();
+          return;
+        }
       }
     });
+
+    syncImmersiveState();
   });
 
 window.syncTelegramConfigInputsFromState = function(cfgObj) {
@@ -3148,6 +3250,9 @@ window.autoDispatchTelegramPortalData = async function(eventCategory, messageTex
       try { addList(JSON.parse(localStorage.getItem(k) || '[]')); } catch (_e) {}
     });
     try {
+      if (Array.isArray(cu.dismissedCommunityInvites)) {
+        addList(cu.dismissedCommunityInvites);
+      }
       const cuPrefs = cu.preferences;
       if (cuPrefs && Array.isArray(cuPrefs.dismissedCommunityInvites)) {
         addList(cuPrefs.dismissedCommunityInvites);
@@ -3215,11 +3320,14 @@ window.autoDispatchTelegramPortalData = async function(eventCategory, messageTex
           portalState.currentUser.preferences = {};
         }
         portalState.currentUser.preferences.dismissedCommunityInvites = mergedDismissed;
+        portalState.currentUser.dismissedCommunityInvites = mergedDismissed;
         try {
           localStorage.setItem('steno_user', JSON.stringify(portalState.currentUser));
         } catch (_ue) {}
       }
-      if (typeof window.syncUserCloudStateToBackend === 'function') {
+      if (typeof syncUserCloudStateToBackend === 'function') {
+        syncUserCloudStateToBackend({ customPrefs: prefsObj, dismissedCommunityInvites: mergedDismissed }, true);
+      } else if (typeof window.syncUserCloudStateToBackend === 'function') {
         window.syncUserCloudStateToBackend({ customPrefs: prefsObj, dismissedCommunityInvites: mergedDismissed }, true);
       }
     } catch (_e) {}
