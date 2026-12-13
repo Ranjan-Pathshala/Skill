@@ -27,17 +27,9 @@
           <i class="fa-solid fa-keyboard"></i>
         </div>
         <h4 style="margin: 0 0 6px 0; font-size: 17px; font-weight: 800; color: var(--secondary);">Select a Practice Section Above to Begin</h4>
-        <p style="margin: 0 auto 18px auto; max-width: 580px; font-size: 13px; color: var(--text-muted); line-height: 1.55;">
-          No section is pre-selected initially. Choose <strong>Section 1 (Interactive Touch-Typing Studio &amp; Finger Guide)</strong> for ergonomic key drills, or <strong>Section 2 (Uploaded Learning Passages)</strong> for custom rule practice. Click an active tab again at any time to unselect it.
+        <p style="margin: 0 auto; max-width: 580px; font-size: 13px; color: var(--text-muted); line-height: 1.55;">
+          No section is pre-selected initially. Use the tabs above to open <strong>1. Touch-Typing Studio &amp; Finger Guide</strong> for ergonomic key drills, or <strong>2. Uploaded Learning Passages</strong> for custom rule practice. Click an active tab again at any time to unselect it.
         </p>
-        <div style="display: flex; justify-content: center; gap: 12px; flex-wrap: wrap;">
-          <button type="button" class="btn btn-primary" onclick="switchLearningTypingSection('studio', document.querySelector('#learning-view-section-tabs [data-learn-sec=\'studio\']'))">
-            <i class="fa-solid fa-keyboard"></i> Open 1. Touch-Typing Studio &amp; Finger Guide
-          </button>
-          <button type="button" class="btn btn-secondary" style="border-color: #10b981; color: #059669;" onclick="switchLearningTypingSection('passages', document.querySelector('#learning-view-section-tabs [data-learn-sec=\'passages\']'))">
-            <i class="fa-solid fa-sliders"></i> Open 2. Uploaded Learning Passages
-          </button>
-        </div>
       </div>
 
       <!-- SECTION 1: Interactive Touch-Typing Studio & Finger Guide (Two-Screen Architecture: Screen 1 Setup & Rules -> Screen 2 Active Practice & Finger Guide) -->

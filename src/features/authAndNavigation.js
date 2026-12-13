@@ -52,11 +52,55 @@ export const TAB_DISPLAY_META = {
 
 window.lastOriginTabBeforeTest = 'dashboard';
 
+export function captureOriginTabForModal(fallbackTab = '') {
+  const active = String(portalState.activeTab || window.currentActiveViewName || fallbackTab || 'dashboard').trim();
+  if (active && active !== 'auth') {
+    window.lastOriginTabBeforeTest = active;
+  }
+  return window.lastOriginTabBeforeTest || 'dashboard';
+}
+
+export function restoreOriginTabAfterModal(explicitTab = '') {
+  const target = String(explicitTab || window.lastOriginTabBeforeTest || window.currentActiveViewName || portalState.activeTab || 'dashboard').trim();
+  if (target && target !== 'auth' && portalState.activeTab !== target && typeof navigateTo === 'function') {
+    navigateTo(target, false, false);
+  }
+  return target;
+}
+
+export function resetViewerAndExamScrollPositions() {
+  const ids = [
+    'modal-viewport',
+    'reader-modal',
+    'active-test-modal',
+    'test-main-body-container',
+    'test-material-passage-text',
+    'test-user-input',
+    'cbt-q-content-layout',
+    'cbt-question-scroll-area',
+    'custom-pdf-scroll-container',
+    'embedded-image-modal',
+    'reference-video-modal'
+  ];
+  ids.forEach((id) => {
+    const el = document.getElementById(id);
+    if (el) {
+      try { el.scrollTop = 0; el.scrollLeft = 0; } catch (_e) {}
+    }
+  });
+}
+
+if (typeof window !== 'undefined') {
+  window.captureOriginTabForModal = captureOriginTabForModal;
+  window.restoreOriginTabAfterModal = restoreOriginTabAfterModal;
+  window.resetViewerAndExamScrollPositions = resetViewerAndExamScrollPositions;
+}
+
 export function getMaterialTimestampScore(item, fallbackIdx = 0) {
   if (!item) return 0;
-  // Check explicit UploadOrder / CreatedAt / UpdatedAt / Timestamp first
-  if (typeof item._uploadTimestamp === 'number') return item._uploadTimestamp;
-  const rawCreated = item.CreatedAt || item.createdAt || item.UpdatedAt || item.PostedDate || item.postedDate || '';
+  // Preserve original upload position even after content is updated (#23)
+  if (typeof item._uploadTimestamp === 'number' && item._uploadTimestamp > 0) return item._uploadTimestamp;
+  const rawCreated = item.CreatedAt || item.createdAt || item.UploadedDate || item.uploadedDate || item.CreatedDate || item.PostedDate || item.postedDate || '';
   if (rawCreated) {
     const t = new Date(rawCreated).getTime();
     if (!isNaN(t) && t > 0) return t;
@@ -752,7 +796,8 @@ export function navigateTo(tabName, pushHistory = true, fromMenu = false, _bypas
   portalState.activeTab = tabName;
   window.currentActiveViewName = tabName;
   try {
-    localStorage.setItem("rp_skill_last_active_tab", tabName);
+    sessionStorage.setItem("rp_skill_last_active_tab", tabName);
+    localStorage.removeItem("rp_skill_last_active_tab");
   } catch (e) {}
   if (pushHistory) {
     history.pushState({ tab: tabName }, "", `#${tabName}`);

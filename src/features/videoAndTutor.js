@@ -397,11 +397,7 @@ export function initLearningTypingTutor() {
         const uploadedOpts = studioCustomDrills.map(c => {
           const wCount = countMasterPassageWords(c.ContentOrUrl);
           const sCount = countMasterPassageStrokes(c.ContentOrUrl);
-          const rawCat = String(c.Category || '');
-          const isStudioUpload = isTouchTypingStudioMaterial(c) || rawCat.includes('studio_');
-          const parts = rawCat.split('::');
-          const zoneLabel = parts[1] || (rawCat.includes('home_row') ? 'Home Row' : (rawCat.includes('top_row') ? 'Top Row' : (rawCat.includes('bottom_row') ? 'Bottom Row' : 'Full Keyboard')));
-          return `<option value="custom_${escapeHtml(String(c.ID || c.id || ''))}">${isStudioUpload ? '[Studio Drill • ' + escapeHtml(zoneLabel) + ']' : '[Uploaded Passage]'} ${escapeHtml(c.Title || 'Lesson')} (${wCount} Words • ${sCount} Strokes)</option>`;
+          return `<option value="custom_${escapeHtml(String(c.ID || c.id || ''))}">${escapeHtml(c.Title || 'Lesson')} (${wCount} Words • ${sCount} Strokes)</option>`;
         }).join('');
         select.innerHTML = uploadedOpts
           ? `<optgroup label="Uploaded Portal Drills (${studioCustomDrills.length})">${uploadedOpts}</optgroup>`
@@ -559,12 +555,12 @@ export function renderLearningUploadedExercisesGrid() {
                 ${escapeHtml(text)}
               </p>
             </div>
-            <div style="display:flex; gap:5px; margin-top:4px; flex-wrap:wrap;">
-              <button type="button" class="btn btn-secondary btn-sm" style="flex:1; font-size:10.5px; padding:4px 6px;" onclick="loadLearningLesson('custom_${safeExIdAttr}'); window._activeLearningSectionMode='none'; switchLearningTypingSection('studio', document.getElementById('learning-tab-btn-studio'));">
+            <div style="display:flex; gap:6px; margin-top:6px; flex-wrap:wrap; align-items:stretch;">
+              <button type="button" class="btn btn-secondary btn-sm" style="flex:1 1 110px; min-width:0; font-size:11.5px; padding:6px 10px; white-space:nowrap; justify-content:center;" onclick="loadLearningLesson('custom_${safeExIdAttr}'); window._activeLearningSectionMode='none'; switchLearningTypingSection('studio', document.getElementById('learning-tab-btn-studio'));">
                 <i class="fa-solid fa-keyboard"></i> Studio
               </button>
-              <button type="button" class="btn btn-primary btn-sm" ${isExSyncing ? 'data-rp-syncing="1"' : ''} style="flex:1; font-size:10.5px; padding:4px 6px;" onclick="openLearningEphemeralRuleModal('${safeExIdAttr}')">
-                ${isExSyncing ? '<i class="fa-solid fa-spinner fa-spin"></i> Syncing…' : '<i class="fa-solid fa-sliders"></i> Custom Test'}
+              <button type="button" class="btn btn-primary btn-sm" style="flex:1 1 120px; min-width:0; font-size:11.5px; padding:6px 10px; white-space:nowrap; justify-content:center;" onclick="openLearningEphemeralRuleModal('${safeExIdAttr}')">
+                <i class="fa-solid fa-sliders"></i> Custom Test
               </button>
             </div>
           </div>

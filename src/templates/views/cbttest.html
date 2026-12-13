@@ -100,6 +100,9 @@
           </div>
         </div>
 
+        <!-- Combined Live Test Multi-Section Switcher Bar (Shown only during Combined Exams) -->
+        <div id="cbt-combined-exam-sections-bar" class="rp-combined-exam-sections-bar" style="display: none; background: var(--surface); border-bottom: 1px solid var(--border); padding: 6px 10px; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: nowrap; overflow-x: auto; flex-shrink: 0;"></div>
+
         <!-- SSC Mock Practice Notice Banner (Displayed ONLY in SSC Online Mode) -->
         <div id="cbt-ssc-notice-bar" class="rp-cbt-ssc-notice-bar">
           Please note that this is only a mock test designed for practice purposes. Some of the questions may be repeated or similar.
@@ -176,9 +179,6 @@
                 <button type="button" id="cbt-bookmark-question-btn" class="btn btn-sm btn-secondary" onclick="toggleCbtCurrentQuestionBookmark()" style="font-size: 10.5px; padding: 2px 7px; min-height: 24px; border-color: #6366f1; color: #4f46e5;" title="Bookmark MCQ"><i class="fa-regular fa-bookmark" id="cbt-bookmark-question-icon"></i> <span id="cbt-bookmark-question-btn-text" class="rp-mobile-hide-label">Save</span></button>
                 <button type="button" id="cbt-conf-btn-sure" class="btn btn-sm btn-secondary" onclick="setCbtQuestionConfidence('sure')" style="font-size: 10.5px; padding: 2px 7px; min-height: 24px;" title="Mark 100% Sure Shot">✅ Sure</button>
                 <button type="button" id="cbt-conf-btn-guess" class="btn btn-sm btn-secondary" onclick="setCbtQuestionConfidence('guess')" style="font-size: 10.5px; padding: 2px 7px; min-height: 24px;" title="Mark 50-50 Guess">🤔 50-50</button>
-                <button type="button" id="cbt-mobile-submit-section-btn" class="btn btn-sm btn-primary rp-cbt-mobile-sec-submit-btn" onclick="window.submitCbtCurrentSection && window.submitCbtCurrentSection()" style="font-size: 10px; padding: 2px 7px; min-height: 24px; background: #0284c7; border-color: #0369a1; color: #fff; font-weight: 800;" title="Submit &amp; Lock Current Section">
-                  <i class="fa-solid fa-layer-group"></i> Submit Section
-                </button>
               </div>
             </div>
 
@@ -198,8 +198,7 @@
 
             <!-- All Sections Submitted Readiness Banner -->
             <div id="cbt-all-sections-done-banner" style="display: none; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; margin: 6px 0 4px; padding: 10px 14px; border-radius: 10px; background: rgba(22, 163, 74, 0.14); border: 1.5px solid #16a34a; color: #166534; font-size: 12.5px; font-weight: 800;">
-              <span><i class="fa-solid fa-circle-check"></i> All sections have been submitted. Click <strong>Submit Test</strong> to finish and generate your scorecard.</span>
-              <button type="button" class="btn btn-primary btn-sm" style="background: #16a34a; border-color: #15803d; color: #fff; font-weight: 900;" onclick="submitCbtExam()"><i class="fa-solid fa-paper-plane"></i> Submit Test Now</button>
+              <span><i class="fa-solid fa-circle-check"></i> All sections have been submitted. Use the <strong>Submit Test</strong> button below to finish and generate your scorecard.</span>
             </div>
 
             <!-- Single Question Action Bar (Positioned at TOP above Question in SSC Mode; at BOTTOM in TCS iON Mode) -->

@@ -14,7 +14,7 @@ import { renderCbtTestCatalog, updateCbtRevisionCountsUI } from './cbtArena.js';
 import { getDateSpecificBannersMap, getWatermarkText, refreshVisibleDataLoadFooters, renderDashboardFreeTierNotice, renderDashboardUI, renderHelpAdminContacts, renderPitmanSubtabs, renderPromoBanner, renderSubtabs, saveDashboardCustomBannerConfig, saveDateSpecificBannersMap, setupAuthenticatedUI, syncProfileTabUI } from './dashboardAndProfile.js';
 import { classifyAndConvertVoiceMediaUrl, deleteEvaluationRuleByKey, populateLiveTestMaterialOptions, renderAdminEvaluationRulesTable, saveScheduledLiveTestsList } from './mediaAndDictation.js';
 import { initTypingTestWizard, mergeHistoryTranscriptsPreservingCache, renderMaterialsList, renderPitmanList, renderTestHistoryTable, renderWords } from './typingAndEvaluation.js';
-import { isKnownStaticHost, resolveStandaloneBackendUrl } from '../core/config.ts';
+import { DEFAULT_APPS_SCRIPT_URL, isKnownStaticHost, resolveStandaloneBackendUrl } from '../core/config.ts';
 import { escapeHtml, formatAlertTitleCase, normalizeMediaClipTimeValue } from '../utils/formatting.ts';
 import { normalizePunctRuleMode } from '../utils/evaluationEngine.ts';
 import { resolveAuthoritativeFooterStats } from '../utils/portalStats.ts';
@@ -328,12 +328,26 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       swapBrokenProxyMediaForStaticHost();
     }
   } else {
-    // Non-blocking startup probe: only permanently disable Express proxies on explicit 404/405 static-host responses
+    // Non-blocking startup probe: auto-detect static hosts (including custom domains) & cookie-blocked embedded iframes
+    const isEmbeddedFrame = (() => {
+      try {
+        return typeof window !== 'undefined' && window.self !== window.top;
+      } catch (_e) {
+        return true;
+      }
+    })();
     window.__RP_MEDIA_PROXY_AVAILABLE__ = true;
     window._rpGasWarmSent = true;
     fetch('/api/gas-warm', { method: 'GET', credentials: 'same-origin', cache: 'no-store' })
       .then((r) => {
-        if (r.status === 404 || r.status === 405) {
+        const ct = String(r.headers.get('content-type') || '').toLowerCase();
+        const isProxyBlockedOrStatic =
+          r.status === 404 ||
+          r.status === 405 ||
+          r.status === 401 ||
+          r.status === 403 ||
+          !ct.includes('application/json');
+        if (isProxyBlockedOrStatic) {
           window.__RP_MEDIA_PROXY_AVAILABLE__ = false;
           window._rpGasProxyUnavailable = true;
           swapBrokenProxyMediaForStaticHost();
@@ -349,7 +363,12 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
         }
       })
       .catch(() => {
-        // Transient network hiccup — keep same-origin proxy enabled for subsequent requests
+        // In an embedded iframe with blocked third-party cookies, cross-origin auth redirects throw TypeError — fall back directly to Apps Script
+        if (isEmbeddedFrame) {
+          window.__RP_MEDIA_PROXY_AVAILABLE__ = false;
+          window._rpGasProxyUnavailable = true;
+          swapBrokenProxyMediaForStaticHost();
+        }
       });
   }
 }
@@ -770,13 +789,13 @@ export function isMaterialPayloadHydrated(item, typeHint = '') {
         );
       }
       if (t === 'pitman' || t === 'pitmanbook') {
-        return Boolean(thumb || cUrl || logo);
+        return Boolean(cUrl || thumb);
       }
       if (t === 'audio' || t === 'audios') {
-        return Boolean(voice || cUrl || thumb);
+        return Boolean(cUrl || (voice && thumb));
       }
       if (t === 'word' || t === 'words') {
-        return Boolean(thumb || cUrl || logo);
+        return Boolean(thumb || cUrl);
       }
       if (t === 'videocourse' || t === 'videocourses' || t === 'video' || t === 'videos' || t === 'referencevideo') {
         return Boolean(cUrl || aPdf || extraUrl);
@@ -784,7 +803,7 @@ export function isMaterialPayloadHydrated(item, typeHint = '') {
       if (t === 'typingtest' || t === 'typing' || t === 'learningtyping' || t === 'learning') {
         return Boolean(cUrl);
       }
-      return Boolean(cUrl || aPdf || extraUrl || thumb);
+      return Boolean(cUrl || aPdf || extraUrl);
     }
 
 let _inFlightEvalRulesHydration = null;
@@ -834,7 +853,7 @@ export async function ensureEvaluationRulesHydrated(requiredRuleKey = '') {
     }
 
 export async function resolveOrHydrateMaterialRecord(idOrItem, opts = {}) {
-      const startEpoch = window._rpTabActionEpoch || 0;
+      const startTab = String(portalState.activeTab || '').trim();
       const ignoreEpoch = Boolean(opts && opts.ignoreEpoch);
       const itemObj = (idOrItem && typeof idOrItem === 'object') ? idOrItem : null;
       const matId = String(
@@ -844,6 +863,13 @@ export async function resolveOrHydrateMaterialRecord(idOrItem, opts = {}) {
         ''
       ).trim();
       const hintType = String(opts.type || (itemObj && (itemObj.Type || itemObj.type)) || '').toLowerCase().trim();
+      const titleHint = String((itemObj && (itemObj.Title || itemObj.Name)) || opts.title || '').trim().toLowerCase();
+
+      const hasSwitchedAwayTab = () => {
+        if (ignoreEpoch || !startTab) return false;
+        const curr = String(portalState.activeTab || '').trim();
+        return Boolean(curr && curr !== startTab);
+      };
 
       const findInState = () => {
         const pools = [
@@ -853,7 +879,17 @@ export async function resolveOrHydrateMaterialRecord(idOrItem, opts = {}) {
         ];
         if (matId) {
           for (const arr of pools) {
-            const hit = arr.find((m) => m && String(m.ID || m.id || '').trim() === matId);
+            const hit = arr.find((m) => m && String(m.ID || m.id || m.MaterialID || '').trim() === matId);
+            if (hit) return hit;
+          }
+        }
+        if (titleHint) {
+          for (const arr of pools) {
+            const hit = arr.find((m) => {
+              if (!m) return false;
+              const tOk = !hintType || isMaterialTypeMatch(m.Type || m.type, hintType);
+              return tOk && String(m.Title || m.Name || '').trim().toLowerCase() === titleHint;
+            });
             if (hit) return hit;
           }
         }
@@ -861,59 +897,125 @@ export async function resolveOrHydrateMaterialRecord(idOrItem, opts = {}) {
         return null;
       };
 
+      const mergeHydratedIntoState = (rec) => {
+        if (!rec || typeof rec !== 'object') return null;
+        const norm = normalizeMaterialRecord({ ...rec });
+        const resolvedId = String(norm.ID || norm.id || matId || '').trim();
+        if (!Array.isArray(portalState.materialsData)) portalState.materialsData = [];
+        if (resolvedId) {
+          const idx = portalState.materialsData.findIndex((m) => m && String(m.ID || m.id || '').trim() === resolvedId);
+          if (idx >= 0) portalState.materialsData[idx] = { ...portalState.materialsData[idx], ...norm };
+          else portalState.materialsData.push(norm);
+        }
+        if (portalState.globalData) portalState.globalData.materials = portalState.materialsData;
+        saveFastPortalCache();
+        return norm;
+      };
+
       let current = findInState();
       if (current && isMaterialPayloadHydrated(current, hintType)) {
         return current;
       }
 
-      if (_inFlightDashboardSyncPromise && !opts.skipSyncWait) {
-        try {
-          await Promise.race([
-            _inFlightDashboardSyncPromise.catch(() => null),
-            new Promise((resolve) => setTimeout(resolve, 4500))
-          ]);
-        } catch (_swErr) {}
-        if (!ignoreEpoch && (window._rpTabActionEpoch || 0) !== startEpoch) return null;
-        current = findInState();
-        if (current && isMaterialPayloadHydrated(current, hintType)) {
-          return current;
-        }
-      }
-
-      if (!matId) return current;
-      if (_inFlightMaterialHydrations.has(matId)) {
-        const shared = await _inFlightMaterialHydrations.get(matId);
-        if (!ignoreEpoch && (window._rpTabActionEpoch || 0) !== startEpoch) return null;
-        return shared;
+      const hydKey = matId || `${hintType}:${titleHint}`;
+      if (hydKey && _inFlightMaterialHydrations.has(hydKey)) {
+        const shared = await _inFlightMaterialHydrations.get(hydKey);
+        if (hasSwitchedAwayTab()) return null;
+        return shared || findInState();
       }
 
       const fetchPromise = (async () => {
         try {
-          const res = await apiCall('getStreamRecord', { collection: 'materials', id: matId }, true, 1, 500);
-          const rec = (res && res.success)
-            ? (res.record || res.item || (Array.isArray(res.items) ? res.items[0] : null))
-            : null;
-          if (rec && typeof rec === 'object') {
-            const norm = normalizeMaterialRecord({ ...rec });
-            if (!Array.isArray(portalState.materialsData)) portalState.materialsData = [];
-            const idx = portalState.materialsData.findIndex((m) => m && String(m.ID || m.id || '').trim() === matId);
-            if (idx >= 0) portalState.materialsData[idx] = norm;
-            else portalState.materialsData.push(norm);
-            if (portalState.globalData) portalState.globalData.materials = portalState.materialsData;
-            saveFastPortalCache();
-            return norm;
+          // 1. Fast single-record hydration via getStreamRecord (no 4.5s wait behind full dashboard sync)
+          if (matId) {
+            const singleRes = await apiCall('getStreamRecord', { collection: 'materials', id: matId }, true, 2, 400).catch(() => null);
+            const rec = (singleRes && singleRes.success)
+              ? (singleRes.record || singleRes.item || (Array.isArray(singleRes.items) ? singleRes.items[0] : null))
+              : null;
+            if (rec && typeof rec === 'object') {
+              const norm = mergeHydratedIntoState(rec);
+              if (norm && isMaterialPayloadHydrated(norm, hintType)) {
+                return norm;
+              }
+            }
+          }
+
+          // 2. If full background sync is in progress, await it briefly to pick up hydrated materials
+          if (_inFlightDashboardSyncPromise && !opts.skipSyncWait) {
+            try {
+              await Promise.race([
+                _inFlightDashboardSyncPromise.catch(() => null),
+                new Promise((resolve) => setTimeout(resolve, 8000))
+              ]);
+            } catch (_swErr) {}
+            const afterSync = findInState();
+            if (afterSync && isMaterialPayloadHydrated(afterSync, hintType)) {
+              return afterSync;
+            }
+          }
+
+          // 3. Fallback: fetch the material list for this type directly so the item opens without requiring a page refresh
+          if (hintType || matId) {
+            const matRes = await apiCall('getMaterials', { type: hintType || '' }, true, 1, 500).catch(() => null);
+            const list = (matRes && matRes.success && Array.isArray(matRes.materials)) ? matRes.materials : [];
+            if (list.length > 0) {
+              if (hintType) {
+                mergeMaterialsByType(hintType, list);
+              } else {
+                list.forEach((rawM) => mergeHydratedIntoState(rawM));
+              }
+              const hit = findInState();
+              if (hit && isMaterialPayloadHydrated(hit, hintType)) {
+                return hit;
+              }
+            }
           }
           return findInState();
         } catch (_err) {
           return findInState();
         } finally {
-          _inFlightMaterialHydrations.delete(matId);
+          if (hydKey) _inFlightMaterialHydrations.delete(hydKey);
         }
       })();
-      _inFlightMaterialHydrations.set(matId, fetchPromise);
+
+      if (hydKey) _inFlightMaterialHydrations.set(hydKey, fetchPromise);
       const resolved = await fetchPromise;
-      if (!ignoreEpoch && (window._rpTabActionEpoch || 0) !== startEpoch) return null;
-      return resolved;
+      if (hasSwitchedAwayTab()) return null;
+      return resolved || findInState();
+    }
+
+export function notifyPortalDownload(title, status = 'started', detail = '') {
+      const cleanTitle = String(title || 'File').trim().slice(0, 90);
+      const cleanDetail = String(detail || '').trim();
+      const st = String(status || 'started').toLowerCase();
+      let toastMsg = '';
+      let notifTitle = '';
+      let notifMsg = '';
+      let notifCat = 'info';
+      if (st === 'done' || st === 'success' || st === 'completed') {
+        toastMsg = `✅ Downloaded: ${cleanTitle}${cleanDetail ? ` (${cleanDetail})` : ''}`;
+        notifTitle = `Download Complete: ${cleanTitle}`;
+        notifMsg = cleanDetail ? `Saved to your device (${cleanDetail}).` : 'File saved to your device.';
+        notifCat = 'success';
+      } else if (st === 'error' || st === 'failed') {
+        toastMsg = `⚠️ Download failed: ${cleanTitle}${cleanDetail ? ` — ${cleanDetail}` : ''}`;
+        notifTitle = `Download Failed: ${cleanTitle}`;
+        notifMsg = cleanDetail || 'Could not download file. Please retry.';
+        notifCat = 'warning';
+      } else {
+        toastMsg = `⬇️ Downloading: ${cleanTitle}${cleanDetail ? ` (${cleanDetail})` : '...'}`;
+        notifTitle = `Downloading: ${cleanTitle}`;
+        notifMsg = cleanDetail || 'Preparing file for download...';
+        notifCat = 'info';
+      }
+      showToast(toastMsg, { allowInViewer: true });
+      if (st !== 'started' || !cleanDetail.includes('silent')) {
+        try {
+          if (typeof window.pushPortalNotification === 'function') {
+            window.pushPortalNotification(notifTitle, notifMsg, notifCat, portalState.activeTab || 'dashboard');
+          }
+        } catch (_nErr) {}
+      }
     }
 
 if (typeof window !== 'undefined') {
@@ -922,6 +1024,7 @@ if (typeof window !== 'undefined') {
   window.isMaterialPayloadHydrated = isMaterialPayloadHydrated;
   window.resolveOrHydrateMaterialRecord = resolveOrHydrateMaterialRecord;
   window.ensureEvaluationRulesHydrated = ensureEvaluationRulesHydrated;
+  window.notifyPortalDownload = notifyPortalDownload;
 }
 
 export function isRecordOwnedByCurrentUser(rec, user = portalState.currentUser) {
@@ -2581,7 +2684,8 @@ export function warmGasProxyOnce() {
       window._rpGasWarmSent = true;
       fetch('/api/gas-warm', { credentials: 'same-origin' })
         .then(r => {
-          if (r.status === 404 || r.status === 405) {
+          const ct = String(r.headers.get('content-type') || '').toLowerCase();
+          if (r.status === 404 || r.status === 405 || r.status === 401 || r.status === 403 || !ct.includes('application/json')) {
             window._rpGasProxyUnavailable = true;
             window.__RP_MEDIA_PROXY_AVAILABLE__ = false;
             return null;
@@ -2618,9 +2722,14 @@ export async function initApp() {
         const availableTabs = Array.from(document.querySelectorAll('.app-view[id^="view-"]')).map(v => v.id.replace(/^view-/, ''));
         const roleLow = String(portalState.currentUser?.role || portalState.currentUser?.Role || '').toLowerCase().trim();
         const isAdminRole = roleLow === 'admin' || roleLow === 'superadmin';
+        let sessionLastTab = '';
+        try {
+          sessionLastTab = sessionStorage.getItem("rp_skill_last_active_tab") || '';
+          localStorage.removeItem("rp_skill_last_active_tab");
+        } catch (_stErr) {}
         const resolvedInit = resolveInitialPortalTab(
           window.location.hash || '',
-          localStorage.getItem("rp_skill_last_active_tab") || '',
+          sessionLastTab,
           availableTabs,
           isAdminRole
         );
@@ -3714,7 +3823,7 @@ export async function _coreApiCall(action, payload = {}, silent = false, retries
           window._activeApiControllers.add(controller);
         }
         const timeoutMs = isReadAction
-          ? (HEAVY_TIMEOUT_ACTIONS[action] ? 26000 : 15000)
+          ? (HEAVY_TIMEOUT_ACTIONS[action] ? 30000 : 24000)
           : 40000;
         const timeoutId = setTimeout(() => {
           controller._rpTimedOut = true;
@@ -3764,9 +3873,20 @@ export async function _coreApiCall(action, payload = {}, silent = false, retries
             clearTimeout(timeoutId);
             if (window._activeApiControllers) window._activeApiControllers.delete(controller);
           } else {
-            const standaloneUrl = typeof resolveStandaloneBackendUrl === 'function' ? resolveStandaloneBackendUrl() : '';
+            const configuredStandaloneUrl = typeof resolveStandaloneBackendUrl === 'function' ? resolveStandaloneBackendUrl() : '';
+            const defaultGasUrl = String(DEFAULT_APPS_SCRIPT_URL || '').trim();
+            const standaloneUrl = (window._rpStandaloneEnvGasBroken && defaultGasUrl)
+              ? defaultGasUrl
+              : (configuredStandaloneUrl || defaultGasUrl);
             const isFileProtocol = Boolean(window.location && window.location.protocol === 'file:');
             const isStaticDeploy = isKnownStaticHost();
+            const isInEmbeddedIframe = (() => {
+              try {
+                return typeof window !== 'undefined' && window.self !== window.top;
+              } catch (_e) {
+                return true;
+              }
+            })();
             if (isStaticDeploy) {
               window._rpGasProxyUnavailable = true;
               window.__RP_MEDIA_PROXY_AVAILABLE__ = false;
@@ -3776,9 +3896,10 @@ export async function _coreApiCall(action, payload = {}, silent = false, retries
               !isStaticDeploy &&
               window.location &&
               /^https?:$/i.test(window.location.protocol) &&
-              !window._rpGasProxyUnavailable
+              !window._rpGasProxyUnavailable &&
+              (!isInEmbeddedIframe || window._rpGasProxyReady === true)
             );
-            // Always prefer same-origin /api/gas-proxy on Node/Express origins unless proxy was confirmed unavailable
+            // Always prefer same-origin /api/gas-proxy on verified Node/Express origins; use direct cookie-free Google Apps Script on GitHub Pages, static hosts, or cookie-restricted embedded iframes
             const preferProxy = isLocalOrHostedOrigin || !standaloneUrl;
             const primaryEndpoint = preferProxy ? '/api/gas-proxy' : standaloneUrl;
 
@@ -3871,13 +3992,7 @@ export async function _coreApiCall(action, payload = {}, silent = false, retries
                 trimmedBody.startsWith('<!doctype') ||
                 trimmedBody.startsWith('<html') ||
                 trimmedBody.startsWith('<HTML');
-              const isInIframe = (() => {
-                try {
-                  return typeof window !== 'undefined' && window.self !== window.top;
-                } catch (_e) {
-                  return true;
-                }
-              })();
+              const isInIframe = isInEmbeddedIframe;
               const isMissingStaticRoute = statusCode === 404 || statusCode === 405;
               const hasExplicitCookieGateMarker = Boolean(
                 urlLower.indexOf('__cookie_check') !== -1 ||
@@ -3898,7 +4013,7 @@ export async function _coreApiCall(action, payload = {}, silent = false, retries
               return 'Non-JSON response from backend server (HTTP ' + (statusCode || 'unknown') + ').';
             };
 
-            const executeHttpPost = async (targetUrl) => {
+            const executeHttpPost = async (targetUrl, overrideSignal) => {
               const isProxyMode = targetUrl === '/api/gas-proxy';
               const response = await fetch(targetUrl, {
                 method: 'POST',
@@ -3907,7 +4022,7 @@ export async function _coreApiCall(action, payload = {}, silent = false, retries
                 cache: 'no-store',
                 headers: { 'Content-Type': isProxyMode ? 'application/json' : 'text/plain;charset=utf-8' },
                 body: JSON.stringify({ action: action, payload: payload }),
-                signal: controller.signal
+                signal: overrideSignal || controller.signal
               });
               const rawText = await response.text();
               return {
@@ -3917,6 +4032,49 @@ export async function _coreApiCall(action, payload = {}, silent = false, retries
                 url: response.url || targetUrl,
                 rawText: rawText
               };
+            };
+
+            const runStandaloneGasFallback = async (overrideGasUrl) => {
+              const targetGas = String(overrideGasUrl || standaloneUrl || defaultGasUrl || '').trim();
+              if (!targetGas) throw new Error('No Apps Script endpoint configured');
+              const fbCtrl = new AbortController();
+              const fbTimeoutMs = isReadAction ? 28000 : 40000;
+              const fbTimer = setTimeout(() => { try { fbCtrl.abort(); } catch (_a) {} }, fbTimeoutMs);
+              const onParentCancel = () => {
+                if (controller._rpUserCancelled) {
+                  try { fbCtrl.abort(); } catch (_a) {}
+                }
+              };
+              controller.signal.addEventListener('abort', onParentCancel, { once: true });
+              try {
+                const firstReply = await executeHttpPost(targetGas, fbCtrl.signal);
+                const firstParsed = firstReply ? parseJsonSafe(firstReply.rawText) : null;
+                if (firstParsed || !defaultGasUrl || targetGas === defaultGasUrl) {
+                  return firstReply;
+                }
+                const defReply = await executeHttpPost(defaultGasUrl, fbCtrl.signal);
+                if (defReply && parseJsonSafe(defReply.rawText)) {
+                  window._rpStandaloneEnvGasBroken = true;
+                  return defReply;
+                }
+                return firstReply;
+              } catch (firstErr) {
+                if (
+                  defaultGasUrl &&
+                  targetGas !== defaultGasUrl &&
+                  !(firstErr && firstErr.name === 'AbortError' && controller._rpUserCancelled)
+                ) {
+                  const defReply = await executeHttpPost(defaultGasUrl, fbCtrl.signal);
+                  if (defReply && parseJsonSafe(defReply.rawText)) {
+                    window._rpStandaloneEnvGasBroken = true;
+                    return defReply;
+                  }
+                }
+                throw firstErr;
+              } finally {
+                clearTimeout(fbTimer);
+                controller.signal.removeEventListener('abort', onParentCancel);
+              }
             };
 
             const parseJsonSafe = (txt) => {
@@ -3936,25 +4094,40 @@ export async function _coreApiCall(action, payload = {}, silent = false, retries
             try {
               replyObj = await executeHttpPost(primaryEndpoint);
               parsedJson = replyObj ? parseJsonSafe(replyObj.rawText) : null;
+              if (!parsedJson && primaryEndpoint !== '/api/gas-proxy' && defaultGasUrl && primaryEndpoint !== defaultGasUrl) {
+                try {
+                  const defReply = await runStandaloneGasFallback(defaultGasUrl);
+                  const defParsed = defReply ? parseJsonSafe(defReply.rawText) : null;
+                  if (defParsed) {
+                    window._rpStandaloneEnvGasBroken = true;
+                    replyObj = defReply;
+                    parsedJson = defParsed;
+                  }
+                } catch (_defErr) {}
+              }
               if (!parsedJson && primaryEndpoint === '/api/gas-proxy' && standaloneUrl) {
                 const proxyReply = replyObj;
-                if (proxyReply.status === 404 || proxyReply.status === 405 || String(proxyReply.contentType || '').toLowerCase().includes('text/html')) {
+                if (
+                  proxyReply.status === 404 ||
+                  proxyReply.status === 405 ||
+                  proxyReply.status === 401 ||
+                  proxyReply.status === 403 ||
+                  String(proxyReply.contentType || '').toLowerCase().includes('text/html')
+                ) {
                   window._rpGasProxyUnavailable = true;
-                  if (proxyReply.status === 404 || proxyReply.status === 405) {
-                    window.__RP_MEDIA_PROXY_AVAILABLE__ = false;
-                  }
+                  window.__RP_MEDIA_PROXY_AVAILABLE__ = false;
                 }
                 try {
-                  const standaloneReply = await executeHttpPost(standaloneUrl);
+                  const standaloneReply = await runStandaloneGasFallback(standaloneUrl);
                   const standaloneParsed = standaloneReply ? parseJsonSafe(standaloneReply.rawText) : null;
                   if (standaloneParsed) {
                     replyObj = standaloneReply;
                     parsedJson = standaloneParsed;
-                  } else if (proxyReply.status === 404 || proxyReply.status === 405) {
+                  } else if (proxyReply.status === 404 || proxyReply.status === 405 || proxyReply.status === 401 || proxyReply.status === 403) {
                     replyObj = standaloneReply;
                   }
                 } catch (standaloneErr) {
-                  if (proxyReply.status === 404 || proxyReply.status === 405) {
+                  if (proxyReply.status === 404 || proxyReply.status === 405 || proxyReply.status === 401 || proxyReply.status === 403) {
                     directErr = standaloneErr;
                     replyObj = null;
                   }
@@ -3962,21 +4135,55 @@ export async function _coreApiCall(action, payload = {}, silent = false, retries
               }
             } catch (fetchErr) {
               directErr = fetchErr;
-              // If direct standalone fetch failed due to CORS/network (e.g. GAS HTML error page), fall back to same-origin /api/gas-proxy on any non-static http(s) origin
-              const canTrySameOriginProxy = Boolean(
-                primaryEndpoint !== '/api/gas-proxy' &&
-                !isFileProtocol &&
-                !isStaticDeploy &&
-                window.location &&
-                /^https?:$/i.test(window.location.protocol) &&
-                !(fetchErr && fetchErr.name === 'AbortError')
-              );
-              if (canTrySameOriginProxy) {
+              const isUserCancelAbort = Boolean(fetchErr && fetchErr.name === 'AbortError' && controller._rpUserCancelled);
+              // If direct configured VITE_APPS_SCRIPT_URL failed (e.g. broken GAS deployment missing doPost -> CORS TypeError), fail over to DEFAULT_APPS_SCRIPT_URL first
+              if (primaryEndpoint !== '/api/gas-proxy' && defaultGasUrl && primaryEndpoint !== defaultGasUrl && !isUserCancelAbort) {
                 try {
-                  replyObj = await executeHttpPost('/api/gas-proxy');
-                  parsedJson = replyObj ? parseJsonSafe(replyObj.rawText) : null;
-                  if (parsedJson) directErr = null;
-                } catch (_proxyFallbackErr) {}
+                  const defReply = await runStandaloneGasFallback(defaultGasUrl);
+                  const defParsed = defReply ? parseJsonSafe(defReply.rawText) : null;
+                  if (defParsed) {
+                    window._rpStandaloneEnvGasBroken = true;
+                    replyObj = defReply;
+                    parsedJson = defParsed;
+                    directErr = null;
+                  }
+                } catch (_defCatchErr) {}
+              }
+              // If /api/gas-proxy failed (e.g. blocked iframe cookie CORS redirect or unavailable route), fall back directly to cookie-free Google Apps Script
+              if (!parsedJson && primaryEndpoint === '/api/gas-proxy' && standaloneUrl && !isUserCancelAbort) {
+                window._rpGasProxyUnavailable = true;
+                window.__RP_MEDIA_PROXY_AVAILABLE__ = false;
+                try {
+                  const standaloneReply = await runStandaloneGasFallback(standaloneUrl);
+                  const standaloneParsed = standaloneReply ? parseJsonSafe(standaloneReply.rawText) : null;
+                  if (standaloneParsed) {
+                    replyObj = standaloneReply;
+                    parsedJson = standaloneParsed;
+                    directErr = null;
+                  } else if (standaloneReply) {
+                    replyObj = standaloneReply;
+                  }
+                } catch (standaloneErr) {
+                  directErr = standaloneErr;
+                }
+              } else if (!parsedJson) {
+                // If direct standalone fetch failed due to CORS/network (e.g. GAS HTML error page), fall back to same-origin /api/gas-proxy on any non-static http(s) origin
+                const canTrySameOriginProxy = Boolean(
+                  primaryEndpoint !== '/api/gas-proxy' &&
+                  !isFileProtocol &&
+                  !isStaticDeploy &&
+                  !window._rpGasProxyUnavailable &&
+                  window.location &&
+                  /^https?:$/i.test(window.location.protocol) &&
+                  !(fetchErr && fetchErr.name === 'AbortError')
+                );
+                if (canTrySameOriginProxy) {
+                  try {
+                    replyObj = await executeHttpPost('/api/gas-proxy');
+                    parsedJson = replyObj ? parseJsonSafe(replyObj.rawText) : null;
+                    if (parsedJson) directErr = null;
+                  } catch (_proxyFallbackErr) {}
+                }
               }
             }
 
@@ -4291,23 +4498,26 @@ window.cancelGlobalLoaderAndRequests = function() {
 export let _toastHideTimer = null;
 
 
-export function showToast(msg) {
+export function showToast(msg, opts = null) {
   const toast = document.getElementById("center-toast");
   if (!toast) return;
-  // Never display toast popups while any test, PDF, Words viewer, CBT exam, or Touch-Typing studio is open
+  const allowInViewer = Boolean(opts && typeof opts === 'object' && opts.allowInViewer === true);
+  // Never display non-download/non-critical toast popups while any test, PDF, Words viewer, CBT exam, or Touch-Typing studio is open
   const isViewerOrExamOpen = (id) => {
     const el = document.getElementById(id);
     return Boolean(el && (el.style.display === 'flex' || el.style.display === 'block') && !el.classList.contains('hidden'));
   };
   if (
-    document.body.classList.contains('immersive-fullscreen-lock') ||
-    document.body.classList.contains('cbt-exam-fullscreen-lock') ||
-    document.body.classList.contains('rp-media-viewer-open') ||
-    document.body.classList.contains('rp-learning-practice-active') ||
-    isViewerOrExamOpen('active-test-modal') ||
-    isViewerOrExamOpen('reader-modal') ||
-    isViewerOrExamOpen('embedded-image-modal') ||
-    isViewerOrExamOpen('cbt-active-interface')
+    !allowInViewer && (
+      document.body.classList.contains('immersive-fullscreen-lock') ||
+      document.body.classList.contains('cbt-exam-fullscreen-lock') ||
+      document.body.classList.contains('rp-media-viewer-open') ||
+      document.body.classList.contains('rp-learning-practice-active') ||
+      isViewerOrExamOpen('active-test-modal') ||
+      isViewerOrExamOpen('reader-modal') ||
+      isViewerOrExamOpen('embedded-image-modal') ||
+      isViewerOrExamOpen('cbt-active-interface')
+    )
   ) {
     toast.style.display = "none";
     return;

@@ -22,6 +22,7 @@ import { canAdminViewMaterialScope, parseBooleanFlag, resolveAttachedPdfDownload
 import { ensurePdfJs, ensurePdfLib } from '../utils/lazyScripts.ts';
 import { normalizeUniversalSourceUrl } from '../utils/enterpriseHelpers.ts';
 import { registerCardBoundaryRetryHandler, renderCardBoundaryHtml, renderSectionBoundary } from '../utils/cardErrorBoundary.ts';
+import { isStrictAudioDictationReport } from '../utils/evaluationEngine.ts';
 
 const enterImmersiveFullscreenLock = (...args) => (typeof window.enterImmersiveFullscreenLock === 'function' ? window.enterImmersiveFullscreenLock(...args) : undefined);
 const exitImmersiveFullscreenLock = (...args) => (typeof window.exitImmersiveFullscreenLock === 'function' ? window.exitImmersiveFullscreenLock(...args) : undefined);
@@ -126,6 +127,10 @@ function normalizeScheduledLiveTestRecord(lt) {
         }))
         .filter(p => p.materialId);
       const effectiveCategory = (combinedParts.length >= 2) ? 'combined' : category;
+      const rawTimingMode = String(lt.combinedTimingMode || (ov && ov.combinedTimingMode) || 'strict_lock').trim().toLowerCase();
+      const combinedTimingMode = ['strict_lock', 'per_stage_free', 'overall_free'].includes(rawTimingMode) ? rawTimingMode : 'strict_lock';
+      const rawOverallMins = Number(lt.combinedOverallMinutes ?? (ov && ov.combinedOverallMinutes) ?? 0);
+      const combinedOverallMinutes = (Number.isFinite(rawOverallMins) && rawOverallMins > 0) ? Math.round(rawOverallMins) : 0;
       return {
         ...lt,
         id: String(lt.id || lt.TestID || ('LIVE-' + Date.now())).trim(),
@@ -133,6 +138,8 @@ function normalizeScheduledLiveTestRecord(lt) {
         category: effectiveCategory,
         type: effectiveCategory,
         combinedParts,
+        combinedTimingMode,
+        combinedOverallMinutes,
         materialId: String(lt.materialId || lt.MaterialID || (combinedParts[0]?.materialId || '')).trim(),
         evalRuleKey: String(lt.evalRuleKey || lt.EvalRuleKey || (combinedParts[0]?.evalRuleKey || '')).trim(),
         targetBatch,
@@ -256,9 +263,15 @@ export function updateCombinedLiveTestSummary() {
         return `<span class="rp-comb-chain-chip" style="border-color:${meta.color};"><strong style="color:${meta.color};">${idx + 1}.</strong> ${escapeHtml(lbl)}${mins > 0 ? ` <span class="mono-num" style="opacity:0.75;">(${mins}m)</span>` : ''} ${isReady ? '<i class="fa-solid fa-circle-check" style="color:#059669;"></i>' : '<i class="fa-solid fa-circle-exclamation" style="color:#d97706;"></i>'}</span>`;
       });
       const allReady = readyCount === rows.length && rows.length >= 2;
+      const timingModeSel = document.getElementById('live-test-combined-timing-mode');
+      const timingModeVal = String(timingModeSel?.value || 'strict_lock').trim().toLowerCase();
+      const overallInputVal = Number(document.getElementById('live-test-combined-overall-mins')?.value || 0);
+      const timingBadgeLabel = timingModeVal === 'overall_free'
+        ? `Overall Timer (${overallInputVal > 0 ? overallInputVal : (totalMins || 20)}m · Free Switch)`
+        : (timingModeVal === 'per_stage_free' ? 'Per-Stage Timers · Free Section Switch' : 'Per-Stage Locked · Sequential');
       summaryEl.innerHTML = `
         <div class="rp-comb-summary-top">
-          <span class="mono-num"><strong>${rows.length}</strong> Stages · <strong>${readyCount}/${rows.length}</strong> Configured${totalMins > 0 ? ` · Est. <strong>${totalMins} min</strong>` : ''}</span>
+          <span class="mono-num"><strong>${rows.length}</strong> Stages · <strong>${readyCount}/${rows.length}</strong> Configured${totalMins > 0 ? ` · Est. <strong>${totalMins} min</strong>` : ''} · <strong style="color:#4f46e5;">${escapeHtml(timingBadgeLabel)}</strong></span>
           <span style="font-weight:800; color:${allReady ? '#059669' : '#d97706'};">
             ${allReady ? '<i class="fa-solid fa-shield-check"></i> Pipeline Ready to Schedule' : '<i class="fa-solid fa-triangle-exclamation"></i> Select material for each stage'}
           </span>
@@ -300,6 +313,16 @@ export function updateCombinedLiveTestSummary() {
       }
     }
 window.updateCombinedLiveTestSummary = updateCombinedLiveTestSummary;
+
+export function syncCombinedTimingModeFields() {
+      const modeSel = document.getElementById('live-test-combined-timing-mode');
+      const overallGroup = document.getElementById('group-live-test-combined-overall-mins');
+      if (modeSel && overallGroup) {
+        overallGroup.style.display = String(modeSel.value || '') === 'overall_free' ? '' : 'none';
+      }
+      updateCombinedLiveTestSummary();
+    }
+window.syncCombinedTimingModeFields = syncCombinedTimingModeFields;
 
 let _rpActiveCombinedStudioStageIdx = 0;
 let _rpCombinedStudioSyncing = false;
@@ -1062,6 +1085,11 @@ export function editScheduledLiveTest(id) {
           rowsHost.innerHTML = '';
           item.combinedParts.forEach((p) => addCombinedLiveTestPartRow(p));
         }
+        const tModeEl = document.getElementById('live-test-combined-timing-mode');
+        const tOverallEl = document.getElementById('live-test-combined-overall-mins');
+        if (tModeEl) tModeEl.value = item.combinedTimingMode || 'strict_lock';
+        if (tOverallEl) tOverallEl.value = item.combinedOverallMinutes > 0 ? String(item.combinedOverallMinutes) : '';
+        syncCombinedTimingModeFields();
       }
       if (matEl && item.materialId) {
         setSelectValueSafe(matEl, item.materialId, item.materialTitle || `Material (${item.materialId})`);
@@ -1182,7 +1210,7 @@ export function editScheduledLiveTest(id) {
 
       const formEl = document.querySelector('#admin-sub-livetests form');
       if (formEl) formEl.scrollIntoView({ behavior: 'smooth', block: 'start' });
-      showToast(`✏️ Loaded all saved settings for "${item.title}" — Update details and save.`);
+      // Focus editor cleanly without open-toast clutter (#3)
     }
 
 window.loadSelectedMaterialAndRuleIntoLiveOverrides = function(forceOverwrite = true, silent = false) {
@@ -1237,7 +1265,7 @@ window.loadSelectedMaterialAndRuleIntoLiveOverrides = function(forceOverwrite = 
 
       if (cat === 'cbttest') {
         // CBT needs no isolated material/override copy studio (#1)
-        if (!silent) showToast('Selected CBT Material & Complete Evaluation Rule Loaded.');
+        // CBT rule loaded silently (#3)
         return;
       }
 
@@ -1408,6 +1436,12 @@ function resetScheduledLiveTestFormBlank() {
       const singleRuleGroup = document.getElementById('group-live-test-single-rule');
       if (combinedBuilder) combinedBuilder.style.display = 'none';
       if (combinedRows) combinedRows.innerHTML = '';
+      const combModeEl = document.getElementById('live-test-combined-timing-mode');
+      const combOverallEl = document.getElementById('live-test-combined-overall-mins');
+      const combOverallGrp = document.getElementById('group-live-test-combined-overall-mins');
+      if (combModeEl) combModeEl.value = 'strict_lock';
+      if (combOverallEl) combOverallEl.value = '';
+      if (combOverallGrp) combOverallGrp.style.display = 'none';
       if (singleMatGroup) singleMatGroup.style.display = '';
       if (singleRuleGroup) singleRuleGroup.style.display = '';
       if (matEl) matEl.required = true;
@@ -1470,6 +1504,13 @@ export async function handleSaveScheduledLiveTest() {
           showToast('Combined Live Test Requires At Least 2 Stages With Materials Selected.');
           return;
         }
+        const combinedTimingModeVal = (cat === 'combined')
+          ? String(document.getElementById('live-test-combined-timing-mode')?.value || 'strict_lock').trim().toLowerCase()
+          : 'strict_lock';
+        const rawCombinedOverall = (cat === 'combined' && combinedTimingModeVal === 'overall_free')
+          ? parseInt(String(document.getElementById('live-test-combined-overall-mins')?.value || '0'), 10)
+          : 0;
+        const combinedOverallMinutesVal = (Number.isFinite(rawCombinedOverall) && rawCombinedOverall > 0) ? rawCombinedOverall : 0;
         if (cat === 'combined') {
           const allAvailRuleKeys = Object.keys(portalState.allEvaluationRules || {}).filter(k => k !== 'default' && k !== 'ephemeral_learning_once');
           if (allAvailRuleKeys.length > 0) {
@@ -1479,7 +1520,12 @@ export async function handleSaveScheduledLiveTest() {
               return;
             }
           }
-          customOverrides = { ...(customOverrides || {}), combinedParts };
+          customOverrides = {
+            ...(customOverrides || {}),
+            combinedParts,
+            combinedTimingMode: combinedTimingModeVal,
+            combinedOverallMinutes: combinedOverallMinutesVal
+          };
         }
         if (!customTitle || !startTime || !endTime) {
           showToast('Please fill in Title, Start Date/Time, and End Date/Time (*).');
@@ -1521,6 +1567,8 @@ export async function handleSaveScheduledLiveTest() {
               category: cat,
               type: cat,
               combinedParts: combinedParts,
+              combinedTimingMode: combinedTimingModeVal,
+              combinedOverallMinutes: combinedOverallMinutesVal,
               materialId: effectiveMatId,
               evalRuleKey: effectiveRuleKey,
               title: customTitle,
@@ -1547,6 +1595,8 @@ export async function handleSaveScheduledLiveTest() {
             category: cat,
             type: cat,
             combinedParts: combinedParts,
+            combinedTimingMode: combinedTimingModeVal,
+            combinedOverallMinutes: combinedOverallMinutesVal,
             materialId: effectiveMatId,
             evalRuleKey: effectiveRuleKey,
             title: customTitle,
@@ -1664,16 +1714,23 @@ export function renderAdminLiveTestsTable() {
             ? (isFinite(pubMs) && pubMs > 0 ? fmtLtDate(pubMs, true) : (lt.resultPublishTime || '-'))
             : 'Immediate');
         const batchLabel = (!lt.targetBatch || lt.targetBatch === 'ALL') ? 'All-India Open' : lt.targetBatch;
-        const catLabel = lt.category === 'pitman' ? 'PITMAN BOOK' : (lt.category || 'TEST').toUpperCase();
+        const catLabel = lt.category === 'pitman' ? 'PITMAN BOOK' : (lt.category === 'combined' ? `COMBINED (${(lt.combinedParts || []).length} STAGES)` : (lt.category || 'TEST').toUpperCase());
         const meta = _resolveLiveTestCardMeta(lt);
         const metricText = String(lt.category || '').toLowerCase() === 'cbttest'
           ? `${meta.questionCount > 0 ? `${meta.questionCount} Qs` : 'CBT Set'} · ${meta.totalMarks || 100}M`
-          : `${meta.wordCount.toLocaleString()} W · ${meta.strokeCount.toLocaleString()} Str`;
+          : (String(lt.category || '').toLowerCase() === 'combined'
+            ? `${meta.evalDuration > 0 ? `${meta.evalDuration}m Total` : `${(lt.combinedParts || []).length} Sections`}${meta.wordCount > 0 ? ` · ${meta.wordCount.toLocaleString()} W` : ''}${meta.questionCount > 0 ? ` · ${meta.questionCount} Qs` : ''}`
+            : `${meta.wordCount.toLocaleString()} W · ${meta.strokeCount.toLocaleString()} Str`);
+        const combinedStagesHtml = (meta.combinedStagesMeta && meta.combinedStagesMeta.length > 0)
+          ? `<div style="display:flex; flex-wrap:wrap; gap:4px; margin-top:4px;">${meta.combinedStagesMeta.map((st, idx) => `<span style="font-size:10px; font-weight:700; padding:1px 6px; border-radius:6px; background:var(--background); border:1px solid var(--border); color:var(--secondary);">${idx + 1}. ${escapeHtml(st.label)} (${escapeHtml(st.categoryLabel)}${st.durationMins > 0 ? ` · ${st.durationMins}m` : ''})</span>`).join('')}</div>
+             <div style="font-size:10px; font-weight:800; color:#0f766e; margin-top:3px;"><i class="fa-solid ${meta.timingMode === 'strict_lock' ? 'fa-lock' : 'fa-lock-open'}"></i> ${escapeHtml(meta.timingModeLabel)}</div>`
+          : '';
         html += `<tr>
           <td><span class="subtab-badge" style="white-space:nowrap;">${escapeHtml(catLabel)}</span></td>
           <td>
             <strong style="display:block; line-height:1.35;">${escapeHtml(lt.title)}</strong>
             <div style="font-size:10.5px; color:#4f46e5; font-weight:700; margin-top:2px;"><i class="fa-solid fa-scale-balanced"></i> ${escapeHtml(meta.evalRuleName)}</div>
+            ${combinedStagesHtml}
             <div style="font-size:10.5px; font-weight:700; margin-top:2px; color:${lt.reattemptScope === 'all' ? '#0284c7' : (lt.allowReattempt ? '#059669' : '#64748b')};">Reattempt: ${lt.reattemptScope === 'all' ? 'ON (All Batches incl. Free Tier)' : (lt.allowReattempt ? 'ON (Paid Batches Only)' : 'OFF (Single Attempt)')}</div>
           </td>
           <td class="mono-num" style="font-size:11.5px; font-weight:700; white-space:nowrap;">
@@ -2177,7 +2234,83 @@ function _resolveLiveTestCardMeta(lt) {
       const allMats = (portalState.materialsData && portalState.materialsData.length > 0)
         ? portalState.materialsData
         : ((portalState.adminData && Array.isArray(portalState.adminData.materials)) ? portalState.adminData.materials : []);
-      const cbtList = (cat === 'cbttest' && typeof getAllAvailableCbtTests === 'function') ? getAllAvailableCbtTests() : [];
+      const cbtList = (typeof getAllAvailableCbtTests === 'function') ? getAllAvailableCbtTests() : [];
+
+      // #33: Full multi-stage details aggregation for Combined Live Tests
+      if (cat === 'combined' && Array.isArray(lt?.combinedParts) && lt.combinedParts.length > 0) {
+        let totalWords = 0;
+        let totalStrokes = 0;
+        let totalQuestions = 0;
+        let totalMarksSum = 0;
+        let totalDurationSum = 0;
+        const combinedStagesMeta = lt.combinedParts.map((part, idx) => {
+          const pCat = normalizeLiveTestCategoryKey(part.category || 'typingtest') || 'typingtest';
+          const pMeta = getCombinedStageMeta(pCat);
+          const pMat = pCat === 'cbttest'
+            ? cbtList.find(m => String(m.ID || m.id) === String(part.materialId))
+            : allMats.find(m => String(m.ID || m.id) === String(part.materialId));
+          const pRule = (part.evalRuleKey && portalState.allEvaluationRules && portalState.allEvaluationRules[part.evalRuleKey])
+            ? portalState.allEvaluationRules[part.evalRuleKey]
+            : null;
+          const pRuleName = (pRule && (pRule.examDisplayName || pRule.examTitle)) || part.evalRuleKey || pMeta.label;
+          const pDur = Number((pRule && (pRule.timeLimit || pRule.durationMinutes)) || 0);
+          totalDurationSum += pDur;
+          const pOv = (part.customOverrides && typeof part.customOverrides === 'object') ? part.customOverrides : {};
+          let pWords = 0;
+          let pStrokes = 0;
+          let pQuestions = 0;
+          if (pCat === 'cbttest') {
+            pQuestions = pMat ? (Array.isArray(pMat.questions) ? pMat.questions.length : (Number(pMat.questionCount || pMat.TotalQuestions || 0) || 0)) : 0;
+            totalQuestions += pQuestions;
+            totalMarksSum += Number((pRule && pRule.totalMarks) || (pMat && pMat.totalMarks) || pQuestions || 100);
+          } else {
+            const basePass = (pOv.passageText && String(pOv.passageText).trim())
+              ? String(pOv.passageText).trim()
+              : (pMat ? _extractLiveMaterialDetails(pMat, pCat).passage : '');
+            pWords = countMasterPassageWords(basePass);
+            pStrokes = countMasterPassageStrokes(basePass);
+            totalWords += pWords;
+            totalStrokes += pStrokes;
+            totalMarksSum += Number((pRule && pRule.totalMarks) || 100);
+          }
+          return {
+            index: idx,
+            label: String(part.label || `Section ${idx + 1}`).trim(),
+            category: pCat,
+            categoryLabel: pMeta.label,
+            color: pMeta.color,
+            icon: pMeta.icon,
+            materialTitle: (pMat && (pMat.Title || pMat.title)) || 'Linked Material',
+            ruleName: pRuleName,
+            durationMins: pDur,
+            wordCount: pWords,
+            strokeCount: pStrokes,
+            questionCount: pQuestions
+          };
+        });
+        const timingMode = lt.combinedTimingMode || 'strict_lock';
+        const effectiveDuration = (timingMode === 'overall_free' && lt.combinedOverallMinutes > 0)
+          ? lt.combinedOverallMinutes
+          : totalDurationSum;
+        const timingModeLabel = timingMode === 'overall_free'
+          ? `Overall Timer (${effectiveDuration || 20}m · Free Switch)`
+          : (timingMode === 'per_stage_free' ? 'Per-Stage Timers · Free Section Switching' : 'Per-Stage Locked · Sequential');
+        return {
+          thumbUrl: './logo.png',
+          isDefaultLogo: true,
+          wordCount: totalWords,
+          strokeCount: totalStrokes,
+          questionCount: totalQuestions,
+          totalMarks: totalMarksSum || 100,
+          evalRuleName: `${combinedStagesMeta.length} Combined Sections`,
+          evalDuration: effectiveDuration,
+          rangeLabel: timingModeLabel,
+          timingMode,
+          timingModeLabel,
+          combinedStagesMeta
+        };
+      }
+
       const foundMat = cat === 'cbttest'
         ? cbtList.find(m => String(m.ID || m.id) === String(lt.materialId))
         : allMats.find(m => String(m.ID || m.id) === String(lt.materialId));
@@ -2189,7 +2322,6 @@ function _resolveLiveTestCardMeta(lt) {
 
       let thumbUrl = '';
       if (cat === 'pitman') {
-        // Pitman Live Test cards must show the uploaded Cover Logo / Portal Logo — NEVER expose the Pitman material shorthand plate photo!
         const pitmanLogoCandidate = (lt && (lt.logoUrl || lt.LogoUrl))
           || (foundMat && (foundMat.LogoUrl || foundMat.logoUrl))
           || '';
@@ -2229,7 +2361,6 @@ function _resolveLiveTestCardMeta(lt) {
         : 0;
       const totalMarks = (ruleObj && ruleObj.totalMarks) || (foundMat && foundMat.totalMarks) || 100;
 
-      // Build human-readable range badge whenever Admin configured a word range and/or media clip range
       const rangeParts = [];
       const rawWordFrom = Number(ov.wordFrom ?? lt?.wordFrom ?? 0) || 0;
       const rawWordTo = Number(ov.wordTo ?? lt?.wordTo ?? 0) || 0;
@@ -2247,7 +2378,7 @@ function _resolveLiveTestCardMeta(lt) {
       }
       const rangeLabel = rangeParts.join(' · ');
 
-      return { thumbUrl, isDefaultLogo, wordCount, strokeCount, questionCount, totalMarks, evalRuleName, evalDuration, rangeLabel };
+      return { thumbUrl, isDefaultLogo, wordCount, strokeCount, questionCount, totalMarks, evalRuleName, evalDuration, rangeLabel, combinedStagesMeta: null, timingMode: '', timingModeLabel: '' };
     }
 
 function _updateLiveTestCountdownsInPlace(rootEl, nowMs) {
@@ -2630,7 +2761,8 @@ export function renderDedicatedLiveTestsTab() {
           audio: { label: 'Audio Dictation', icon: 'fa-microphone-lines', color: '#4f46e5', bg: 'linear-gradient(135deg,#312e81,#0284c7)' },
           pitman: { label: 'Pitman Book', icon: 'fa-feather-pointed', color: '#0d9488', bg: 'linear-gradient(135deg,#134e4a,#7c3aed)' },
           typingtest: { label: 'Skill Typing', icon: 'fa-keyboard', color: '#059669', bg: 'linear-gradient(135deg,#065f46,#0284c7)' },
-          cbttest: { label: 'CBT Mock Exam', icon: 'fa-desktop', color: '#7c3aed', bg: 'linear-gradient(135deg,#4c1d95,#e11d48)' }
+          cbttest: { label: 'CBT Mock Exam', icon: 'fa-desktop', color: '#7c3aed', bg: 'linear-gradient(135deg,#4c1d95,#e11d48)' },
+          combined: { label: 'Combined Multi-Stage', icon: 'fa-layer-group', color: '#4f46e5', bg: 'linear-gradient(135deg,#1e1b4b,#4f46e5,#0d9488)' }
         }[catLow] || { label: 'Live Test', icon: 'fa-tower-broadcast', color: '#2563eb', bg: 'linear-gradient(135deg,#1e3a8a,#0d9488)' };
 
         const meta = _resolveLiveTestCardMeta(lt);
@@ -2690,10 +2822,9 @@ export function renderDedicatedLiveTestsTab() {
         } else if (isLive) {
           const secsLeft = Math.max(0, Math.floor((eMs - nowMs) / 1000));
           const leftLabel = formatLiveTestCountdown(secsLeft);
-          const isMatSyncing = Boolean(window.isPortalDataLoading && !_isLiveTestMaterialHydratedForCard(lt));
           statusHtml = `<span class="mono-num" style="color:#dc2626; font-weight:800; font-size:11.5px;"><i class="fa-solid fa-circle" style="font-size:8px; margin-right:3px;"></i><span data-lt-countdown="${escapeHtml(lt.id)}" data-lt-mode="live" data-lt-target-ms="${eMs}" data-lt-prefix="LIVE • " data-lt-suffix="">LIVE • ${leftLabel}</span></span>`;
           actionHtml = `
-            <button type="button" class="btn btn-danger btn-sm" ${isMatSyncing ? 'data-rp-syncing="1"' : ''} onclick="launchScheduledLiveTest('${lt.id}')"><i class="fa-solid ${isMatSyncing ? 'fa-spinner fa-spin' : 'fa-bolt'}"></i> ${isMatSyncing ? 'Syncing… (Tap to Open)' : 'Start Live Test'}</button>
+            <button type="button" class="btn btn-danger btn-sm" onclick="launchScheduledLiveTest('${lt.id}')"><i class="fa-solid fa-bolt"></i> Start Live Test</button>
           `;
         } else if (isUp) {
           const secsUntil = Math.max(1, Math.floor((sMs - nowMs) / 1000));
@@ -2711,10 +2842,29 @@ export function renderDedicatedLiveTestsTab() {
             <span class="mono-num" style="display:inline-flex; align-items:center; gap:4px; padding:3px 8px; border-radius:7px; background:rgba(124,58,237,0.1); color:#7c3aed; font-size:11px; font-weight:800;"><i class="fa-solid fa-list-ol"></i> ${meta.questionCount > 0 ? `${meta.questionCount} Questions` : 'CBT MCQ Set'}</span>
             <span class="mono-num" style="display:inline-flex; align-items:center; gap:4px; padding:3px 8px; border-radius:7px; background:rgba(5,150,105,0.1); color:#059669; font-size:11px; font-weight:800;"><i class="fa-solid fa-award"></i> ${meta.totalMarks} Marks · ${meta.evalDuration}m</span>
           `
-          : `
-            <span class="mono-num" style="display:inline-flex; align-items:center; gap:4px; padding:3px 8px; border-radius:7px; background:rgba(37,99,235,0.1); color:#2563eb; font-size:11px; font-weight:800;"><i class="fa-solid fa-file-word"></i> ${meta.wordCount.toLocaleString()} Words</span>
-            <span class="mono-num" style="display:inline-flex; align-items:center; gap:4px; padding:3px 8px; border-radius:7px; background:rgba(13,148,136,0.1); color:#0d9488; font-size:11px; font-weight:800;"><i class="fa-solid fa-keyboard"></i> ${meta.strokeCount.toLocaleString()} Strokes</span>
-          `;
+          : (catLow === 'combined'
+            ? `
+              ${meta.evalDuration > 0 ? `<span class="mono-num" style="display:inline-flex; align-items:center; gap:4px; padding:3px 8px; border-radius:7px; background:rgba(5,150,105,0.1); color:#059669; font-size:11px; font-weight:800;"><i class="fa-solid fa-clock"></i> ${meta.evalDuration} Mins</span>` : ''}
+              ${meta.wordCount > 0 ? `<span class="mono-num" style="display:inline-flex; align-items:center; gap:4px; padding:3px 8px; border-radius:7px; background:rgba(37,99,235,0.1); color:#2563eb; font-size:11px; font-weight:800;"><i class="fa-solid fa-file-word"></i> ${meta.wordCount.toLocaleString()} Words</span>` : ''}
+              ${meta.questionCount > 0 ? `<span class="mono-num" style="display:inline-flex; align-items:center; gap:4px; padding:3px 8px; border-radius:7px; background:rgba(124,58,237,0.1); color:#7c3aed; font-size:11px; font-weight:800;"><i class="fa-solid fa-list-ol"></i> ${meta.questionCount} Qs</span>` : ''}
+              <span style="display:inline-flex; align-items:center; gap:4px; padding:3px 8px; border-radius:7px; background:rgba(15,118,110,0.1); color:#0f766e; font-size:10.5px; font-weight:800;"><i class="fa-solid ${meta.timingMode === 'strict_lock' ? 'fa-lock' : 'fa-lock-open'}"></i> ${escapeHtml(meta.timingModeLabel)}</span>
+            `
+            : `
+              <span class="mono-num" style="display:inline-flex; align-items:center; gap:4px; padding:3px 8px; border-radius:7px; background:rgba(37,99,235,0.1); color:#2563eb; font-size:11px; font-weight:800;"><i class="fa-solid fa-file-word"></i> ${meta.wordCount.toLocaleString()} Words</span>
+              <span class="mono-num" style="display:inline-flex; align-items:center; gap:4px; padding:3px 8px; border-radius:7px; background:rgba(13,148,136,0.1); color:#0d9488; font-size:11px; font-weight:800;"><i class="fa-solid fa-keyboard"></i> ${meta.strokeCount.toLocaleString()} Strokes</span>
+            `);
+
+        const combinedStagesDetailHtml = (catLow === 'combined' && Array.isArray(meta.combinedStagesMeta) && meta.combinedStagesMeta.length > 0)
+          ? `<div style="display:flex; flex-direction:column; gap:5px; margin:8px 0; padding:8px 10px; border-radius:9px; background:var(--background); border:1px solid var(--border);">
+              <div style="font-size:10.5px; font-weight:800; color:var(--text-muted); text-transform:uppercase; letter-spacing:0.03em;">Included Sections (${meta.combinedStagesMeta.length})</div>
+              ${meta.combinedStagesMeta.map((st, idx) => `
+                <div style="display:flex; justify-content:space-between; align-items:center; gap:6px; font-size:11.5px; flex-wrap:wrap;">
+                  <span style="font-weight:700; color:var(--secondary);"><strong style="color:${st.color};">S${idx + 1}:</strong> ${escapeHtml(st.label)} <span style="color:var(--text-muted); font-weight:600;">(${escapeHtml(st.materialTitle)})</span></span>
+                  <span class="mono-num" style="font-size:10.5px; font-weight:700; color:#4f46e5;">${escapeHtml(st.ruleName)}${st.durationMins > 0 ? ` · ${st.durationMins}m` : ''}${st.category === 'cbttest' ? (st.questionCount > 0 ? ` · ${st.questionCount}Q` : '') : (st.wordCount > 0 ? ` · ${st.wordCount}W` : '')}</span>
+                </div>
+              `).join('')}
+            </div>`
+          : '';
 
         return `
           <div class="rp-lt-card" style="background:var(--surface); border:1px solid ${batchLocked ? 'var(--border)' : (attemptStatus.attempted ? 'rgba(5,150,105,0.45)' : (isLive ? 'rgba(220,38,38,0.45)' : 'var(--border)'))}; border-top:3px solid ${batchLocked ? '#64748b' : (attemptStatus.attempted ? '#059669' : (isLive ? '#dc2626' : catMeta.color))}; border-radius:14px; overflow:hidden; display:flex; flex-direction:column; justify-content:space-between; box-shadow:var(--shadow-sm);">
@@ -2734,6 +2884,7 @@ export function renderDedicatedLiveTestsTab() {
                   <span style="display:inline-flex; align-items:center; gap:4px; padding:3px 8px; border-radius:7px; background:rgba(79,70,229,0.1); color:#4f46e5; font-size:11px; font-weight:800;"><i class="fa-solid fa-gavel"></i> Exam: ${escapeHtml(meta.evalRuleName)}</span>
                   ${metricsHtml}
                 </div>
+                ${combinedStagesDetailHtml}
                 <div style="font-size:11.5px; color:var(--text-muted); display:flex; align-items:center; gap:6px;">
                   <i class="fa-regular fa-clock"></i> ${new Date(sMs).toLocaleString([], { month:'short', day:'numeric', hour:'2-digit', minute:'2-digit' })} → ${new Date(eMs).toLocaleTimeString([], { hour:'2-digit', minute:'2-digit' })}
                 </div>
@@ -2891,9 +3042,8 @@ export function renderLiveTestsEverywhere() {
             actionBtn = `<button class="btn btn-primary btn-sm" style="background:#d97706; border-color:#d97706;" onclick="openLiveBatchContestLobby('${safeLtIdAttr}')"><i class="fa-solid fa-hourglass-start"></i> Enter Lobby</button>`;
           } else if (isLiveNow) {
             const secsLeft = Math.max(0, Math.floor((eMs - nowMs) / 1000));
-            const isMatSyncingDash = Boolean(window.isPortalDataLoading && !_isLiveTestMaterialHydratedForCard(lt));
             timeBadge = `<span class="mono-num" style="color:#059669; font-size:11.5px; font-weight:800;" data-lt-countdown="${escapeHtml(lt.id)}" data-lt-mode="live" data-lt-target-ms="${eMs}" data-lt-prefix="● LIVE NOW (" data-lt-suffix=" left)">● LIVE NOW (${formatLiveTestCountdown(secsLeft)} left)</span>`;
-            actionBtn = `<div style="display:flex; gap:6px; flex-wrap:wrap;"><button class="btn btn-danger btn-sm" ${isMatSyncingDash ? 'data-rp-syncing="1"' : ''} onclick="launchScheduledLiveTest('${safeLtIdAttr}')"><i class="fa-solid ${isMatSyncingDash ? 'fa-spinner fa-spin' : 'fa-bolt'}"></i> ${isMatSyncingDash ? 'Syncing…' : 'Start Now'}</button></div>`;
+            actionBtn = `<div style="display:flex; gap:6px; flex-wrap:wrap;"><button class="btn btn-danger btn-sm" onclick="launchScheduledLiveTest('${safeLtIdAttr}')"><i class="fa-solid fa-bolt"></i> Start Now</button></div>`;
           } else {
             timeBadge = `<span style="color:var(--text-muted); font-size:11.5px; font-weight:700;">Ended (${new Date(eMs).toLocaleTimeString([], {hour:'2-digit', minute:'2-digit'})})</span>`;
             actionBtn = `<span style="font-size:11px; font-weight:700; color:var(--text-muted); display:inline-flex; align-items:center; gap:4px;"><i class="fa-solid fa-lock"></i> Ranks Locked</span>`;
@@ -2902,8 +3052,10 @@ export function renderLiveTestsEverywhere() {
           const batchText = (!lt.targetBatch || lt.targetBatch === 'ALL') ? 'All-India Open' : `Batch: ${lt.targetBatch}`;
           const statSummary = catLow === 'cbttest'
             ? `${meta.questionCount > 0 ? `${meta.questionCount} Qs` : 'CBT'} · ${meta.totalMarks}M`
-            : `${meta.wordCount.toLocaleString()}W`;
-          const catBadgeLabel = catLow === 'pitman' ? 'PITMAN' : (catLow === 'typingtest' ? 'TYPING' : (catLow ? catLow.toUpperCase() : 'LIVE'));
+            : (catLow === 'combined'
+              ? `${meta.combinedStagesMeta ? meta.combinedStagesMeta.map((s, i) => `${i + 1}.${s.categoryLabel.split(' ')[0]}`).join(' → ') : 'Combined'}${meta.timingModeLabel ? ` · ${meta.timingModeLabel}` : ''}`
+              : `${meta.wordCount.toLocaleString()}W`);
+          const catBadgeLabel = catLow === 'pitman' ? 'PITMAN' : (catLow === 'typingtest' ? 'TYPING' : (catLow === 'combined' ? 'COMBINED' : (catLow ? catLow.toUpperCase() : 'LIVE')));
           const accentColor = attemptStatus.attempted ? '#059669' : (isLiveNow ? '#dc2626' : (isUpcoming ? '#d97706' : '#64748b'));
           const borderColor = attemptStatus.attempted ? 'rgba(5,150,105,0.42)' : (isLiveNow ? 'rgba(220,38,38,0.42)' : 'var(--border)');
           return `
@@ -3170,30 +3322,45 @@ export function checkAndRenderLiveTestAutoReminders(preFilteredList = null) {
         }
       } catch (notifErr) {}
 
-      // Sync reminder dispatch cleanly with backend (each live test & phase uses its own unique server key)
+      // Sync reminder dispatch cleanly with backend (works on both Node proxy and static GitHub Pages + Google Apps Script)
       const serverKey = `${lt.id}::${phase}::${remMins}m`;
-      if (!_RP_SERVER_DISPATCHED_REMINDERS.has(serverKey) && (phase === 'upcoming' || phase === 'live_now') && !window._rpGasProxyUnavailable) {
-        _RP_SERVER_DISPATCHED_REMINDERS.add(serverKey);
-        fetch('/api/live-test-reminders', {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            ...(uid ? { 'x-rp-user-id': uid } : {}),
-            ...(sessionToken ? { 'x-rp-session-token': sessionToken } : {})
-          },
-          body: JSON.stringify({
+      if (!_RP_SERVER_DISPATCHED_REMINDERS.has(serverKey) && (phase === 'upcoming' || phase === 'live_now')) {
+        const startLabel = new Date(sMs).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' });
+        if (!window._rpGasProxyUnavailable && typeof window.isKnownStaticHost === 'function' && !window.isKnownStaticHost()) {
+          _RP_SERVER_DISPATCHED_REMINDERS.add(serverKey);
+          fetch('/api/live-test-reminders', {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              ...(uid ? { 'x-rp-user-id': uid } : {}),
+              ...(sessionToken ? { 'x-rp-session-token': sessionToken } : {})
+            },
+            body: JSON.stringify({
+              liveTestId: lt.id,
+              title: lt.title,
+              category: lt.category,
+              targetBatch: lt.targetBatch || 'ALL',
+              minutesBefore: remMins,
+              statusMode: phase,
+              startTime: startLabel,
+              authUserId: uid,
+              authSessionToken: sessionToken,
+              dispatchTelegram: isAdmin
+            })
+          }).catch(() => {});
+        } else if (isAdmin && typeof apiCall === 'function') {
+          _RP_SERVER_DISPATCHED_REMINDERS.add(serverKey);
+          apiCall('dispatchLiveTestAutoReminder', {
             liveTestId: lt.id,
             title: lt.title,
             category: lt.category,
             targetBatch: lt.targetBatch || 'ALL',
             minutesBefore: remMins,
             statusMode: phase,
-            startTime: new Date(sMs).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' }),
-            authUserId: uid,
-            authSessionToken: sessionToken,
-            dispatchTelegram: isAdmin
-          })
-        }).catch(() => {});
+            startTime: startLabel,
+            deliveryChannel: 'both'
+          }, true).catch(() => {});
+        }
       }
     }
 
@@ -3451,13 +3618,26 @@ export async function launchScheduledLiveTest(liveTestId) {
           await window.ensureEvaluationRulesHydrated(lt.evalRuleKey || '');
         }
 
-        // Item #14: Combined Multi-Type Live Test Orchestrator (2+ sequential test stages inside one live exam)
+        // #33: Combined Multi-Type Live Test Orchestrator with Timing/Lock Modes & Top Section Tabs
         if (ltCat === 'combined' && Array.isArray(lt.combinedParts) && lt.combinedParts.length >= 2) {
+          const timingMode = lt.combinedTimingMode || 'strict_lock';
+          const sumStageMins = lt.combinedParts.reduce((acc, part) => {
+            const r = (part.evalRuleKey && portalState.allEvaluationRules) ? portalState.allEvaluationRules[part.evalRuleKey] : null;
+            return acc + (Number(r?.timeLimit || r?.durationMinutes || 10) || 10);
+          }, 0);
+          const overallMins = (timingMode === 'overall_free')
+            ? (lt.combinedOverallMinutes > 0 ? lt.combinedOverallMinutes : Math.max(5, sumStageMins))
+            : 0;
           window._rpActiveCombinedLiveTestState = {
             liveTest: lt,
             parts: lt.combinedParts.slice(),
             currentIndex: 0,
             results: [],
+            submittedIndices: new Set(),
+            stageDrafts: {},
+            timingMode,
+            overallMinutes: overallMins,
+            overallDeadlineMs: overallMins > 0 ? (Date.now() + overallMins * 60000) : 0,
             originTab: originTabBeforeLive
           };
           await launchCombinedLiveTestStage(0);
@@ -3693,10 +3873,119 @@ export async function launchScheduledLiveTest(liveTestId) {
       }
     }
 
+export function renderCombinedExamSectionsBar() {
+      const state = window._rpActiveCombinedLiveTestState;
+      const modalBar = document.getElementById('combined-exam-sections-bar');
+      const cbtBar = document.getElementById('cbt-combined-exam-sections-bar');
+      const bars = [modalBar, cbtBar].filter(Boolean);
+      if (!state || !Array.isArray(state.parts) || state.parts.length < 2) {
+        bars.forEach((b) => { b.style.display = 'none'; b.innerHTML = ''; });
+        return;
+      }
+      const mode = state.timingMode || 'strict_lock';
+      const allowFreeSwitch = mode === 'per_stage_free' || mode === 'overall_free';
+      const submittedSet = state.submittedIndices instanceof Set ? state.submittedIndices : new Set();
+      const modeLabel = mode === 'overall_free'
+        ? `Overall Timer (${Math.max(1, Math.ceil(((state.overallDeadlineMs || Date.now()) - Date.now()) / 60000))}m left · Free Switch)`
+        : (mode === 'per_stage_free' ? 'Free Section Switch' : 'Section Locked');
+
+      const buttonsHtml = state.parts.map((part, idx) => {
+        const isCurrent = idx === state.currentIndex;
+        const isDone = submittedSet.has(idx);
+        const isLocked = !allowFreeSwitch && !isCurrent && !isDone;
+        const pMeta = getCombinedStageMeta(part.category);
+        const statusIcon = isDone
+          ? '<i class="fa-solid fa-circle-check" style="color:#10b981;"></i>'
+          : (isCurrent
+            ? '<i class="fa-solid fa-circle-play" style="color:#fff;"></i>'
+            : (isLocked ? '<i class="fa-solid fa-lock" style="opacity:0.7;"></i>' : `<i class="fa-solid ${pMeta.icon}" style="color:${pMeta.color};"></i>`));
+        const btnStyle = isCurrent
+          ? 'background: var(--primary); color: #fff; border: 1px solid var(--primary); font-weight: 800;'
+          : (isDone
+            ? 'background: rgba(16,185,129,0.12); color: #047857; border: 1px solid rgba(16,185,129,0.38); font-weight: 700;'
+            : 'background: var(--background); color: var(--secondary); border: 1px solid var(--border); font-weight: 700;');
+        return `<button type="button" class="btn btn-sm" style="padding: 4px 10px; min-height: 28px; font-size: 11.5px; border-radius: 999px; white-space: nowrap; flex-shrink: 0; display: inline-flex; align-items: center; gap: 5px; ${btnStyle}" onclick="window.switchCombinedLiveTestStage && window.switchCombinedLiveTestStage(${idx})">${statusIcon} <span>Section ${idx + 1}: ${escapeHtml(part.label || pMeta.label)}</span></button>`;
+      }).join('');
+
+      const barInner = `
+        <div style="display:flex; align-items:center; gap:6px; flex-wrap:nowrap; min-width:0;">
+          <span style="font-size:10.5px; font-weight:800; color:var(--text-muted); text-transform:uppercase; white-space:nowrap; flex-shrink:0;"><i class="fa-solid fa-layer-group" style="color:#4f46e5;"></i> Combined Sections:</span>
+          ${buttonsHtml}
+        </div>
+        <span style="font-size:10.5px; font-weight:800; color:${allowFreeSwitch ? '#0f766e' : '#b45309'}; background:${allowFreeSwitch ? 'rgba(15,118,110,0.1)' : 'rgba(245,158,11,0.14)'}; padding:2px 8px; border-radius:999px; white-space:nowrap; flex-shrink:0;">
+          <i class="fa-solid ${allowFreeSwitch ? 'fa-lock-open' : 'fa-lock'}"></i> ${escapeHtml(modeLabel)}
+        </span>
+      `;
+      bars.forEach((b) => {
+        b.innerHTML = barInner;
+        b.style.display = 'flex';
+      });
+    }
+window.renderCombinedExamSectionsBar = renderCombinedExamSectionsBar;
+
+function _saveActiveCombinedStageDraft(state) {
+      if (!state || typeof state.currentIndex !== 'number') return;
+      if (!state.stageDrafts) state.stageDrafts = {};
+      const curPart = state.parts[state.currentIndex];
+      if (!curPart) return;
+      const curCat = normalizeLiveTestCategoryKey(curPart.category || 'typingtest') || 'typingtest';
+      if (curCat === 'cbttest') {
+        if (window.activeCbtTestObj) {
+          state.stageDrafts[state.currentIndex] = {
+            cat: 'cbttest',
+            userAnswers: { ...(window.cbtUserAnswers || {}) },
+            reviewMarked: new Set(window.cbtReviewMarked || []),
+            visited: new Set(window.cbtVisitedQuestions || []),
+            remainingSecs: Number(window.cbtTimeLeftSeconds || 0),
+            currentIndex: Number(window.cbtCurrentQuestionIndex || 0)
+          };
+        }
+        if (window.cbtTimerInterval) {
+          clearInterval(window.cbtTimerInterval);
+          window.cbtTimerInterval = null;
+        }
+      } else {
+        const inputEl = document.getElementById('test-user-input');
+        const elapsedSec = portalState.testStartTime > 0 ? Math.max(0, Math.floor((Date.now() - portalState.testStartTime) / 1000)) : 0;
+        const totalAllocSec = Math.max(60, Math.round((portalState.testDurationMinutes || 10) * 60));
+        state.stageDrafts[state.currentIndex] = {
+          cat: curCat,
+          typedText: inputEl ? inputEl.value : '',
+          remainingSecs: Math.max(5, totalAllocSec - elapsedSec)
+        };
+        if (portalState.testTimerInterval) {
+          clearInterval(portalState.testTimerInterval);
+          portalState.testTimerInterval = null;
+        }
+        const activeModal = document.getElementById('active-test-modal');
+        if (activeModal) activeModal.style.display = 'none';
+      }
+    }
+
+export async function switchCombinedLiveTestStage(targetIdx) {
+      const state = window._rpActiveCombinedLiveTestState;
+      if (!state || !Array.isArray(state.parts)) return;
+      if (targetIdx < 0 || targetIdx >= state.parts.length) return;
+      if (targetIdx === state.currentIndex) return;
+      const submittedSet = state.submittedIndices instanceof Set ? state.submittedIndices : new Set();
+      if (submittedSet.has(targetIdx)) {
+        showToast(`Section ${targetIdx + 1} is already submitted.`, 'info');
+        return;
+      }
+      if (state.timingMode === 'strict_lock') {
+        showToast('Section switching is locked by Admin. Submit the current section to move to the next stage.', 'warning');
+        return;
+      }
+      _saveActiveCombinedStageDraft(state);
+      await launchCombinedLiveTestStage(targetIdx);
+    }
+window.switchCombinedLiveTestStage = switchCombinedLiveTestStage;
+
 export async function launchCombinedLiveTestStage(stageIdx) {
       const state = window._rpActiveCombinedLiveTestState;
       if (!state || !Array.isArray(state.parts) || stageIdx < 0 || stageIdx >= state.parts.length) {
         window._rpActiveCombinedLiveTestState = null;
+        renderCombinedExamSectionsBar();
         return;
       }
       const parentLt = state.liveTest;
@@ -3715,7 +4004,7 @@ export async function launchCombinedLiveTestStage(stageIdx) {
         combinedParts: [],
         materialId: stage.materialId,
         evalRuleKey: stage.evalRuleKey || parentLt.evalRuleKey,
-        title: `${parentLt.title} — Stage ${stageIdx + 1}/${total}: ${stage.label || stageCat.toUpperCase()}`,
+        title: `${parentLt.title} — Section ${stageIdx + 1}/${total}: ${stage.label || stageCat.toUpperCase()}`,
         customOverrides: stageOv,
         _isCombinedStage: true,
         _combinedParentId: parentLt.id,
@@ -3730,14 +4019,21 @@ export async function launchCombinedLiveTestStage(stageIdx) {
         await resolveOrHydrateMaterialRecord(stage.materialId, { type: stageCat, materialId: stage.materialId, ignoreEpoch: true });
       }
 
-      showToast(`Launching Stage ${stageIdx + 1} of ${total}: ${stage.label || stageCat.toUpperCase()}`, 'info');
       const eMs = new Date(parentLt.endTime).getTime();
       const resolvedRuleKey = resolveLiveTestEvaluationRuleKey(stageLt);
       const baseRuleObj = (resolvedRuleKey && portalState.allEvaluationRules && portalState.allEvaluationRules[resolvedRuleKey])
         ? portalState.allEvaluationRules[resolvedRuleKey]
         : null;
+      const savedDraft = (state.stageDrafts && state.stageDrafts[stageIdx]) || null;
+      let effectiveStageMinutes = null;
+      if (state.timingMode === 'overall_free' && state.overallDeadlineMs > 0) {
+        effectiveStageMinutes = Math.max(0.25, (state.overallDeadlineMs - Date.now()) / 60000);
+      } else if (state.timingMode === 'per_stage_free' && savedDraft && savedDraft.remainingSecs > 0) {
+        effectiveStageMinutes = Math.max(0.25, savedDraft.remainingSecs / 60);
+      }
       const clonedStageRule = baseRuleObj ? {
         ...baseRuleObj,
+        ...(effectiveStageMinutes !== null ? { timeLimit: effectiveStageMinutes, durationMinutes: effectiveStageMinutes } : {}),
         ...(stageCat === 'audio' && stageOv && stageOv.readingTimeMinutes !== null && stageOv.readingTimeMinutes !== undefined && String(stageOv.readingTimeMinutes) !== ''
           ? { readingTimeMinutes: Number(stageOv.readingTimeMinutes) }
           : {})
@@ -3802,6 +4098,8 @@ export async function launchCombinedLiveTestStage(stageIdx) {
       ];
 
       if (stageCat === 'cbttest') {
+        const activeModal = document.getElementById('active-test-modal');
+        if (activeModal) activeModal.style.display = 'none';
         if (portalState.activeTab !== 'cbttest') {
           navigateTo('cbttest', false, false);
         }
@@ -3811,8 +4109,18 @@ export async function launchCombinedLiveTestStage(stageIdx) {
           : cbtList[0];
         if (targetCbt) {
           await startCbtMockTest(targetCbt.ID || targetCbt.id, null);
+          if (savedDraft && savedDraft.cat === 'cbttest') {
+            if (savedDraft.userAnswers) window.cbtUserAnswers = { ...savedDraft.userAnswers };
+            if (savedDraft.reviewMarked) window.cbtReviewMarked = new Set(savedDraft.reviewMarked);
+            if (savedDraft.visited) window.cbtVisitedQuestions = new Set(savedDraft.visited);
+            if (effectiveStageMinutes !== null) window.cbtTimeLeftSeconds = Math.max(5, Math.round(effectiveStageMinutes * 60));
+            if (typeof window.renderCurrentCbtQuestion === 'function') window.renderCurrentCbtQuestion();
+          } else if (effectiveStageMinutes !== null) {
+            window.cbtTimeLeftSeconds = Math.max(5, Math.round(effectiveStageMinutes * 60));
+          }
+          renderCombinedExamSectionsBar();
         } else {
-          showToast(`Stage ${stageIdx + 1} CBT material missing. Skipping to next stage.`, 'warning');
+          showToast(`Section ${stageIdx + 1} CBT material missing. Skipping to next stage.`, 'warning');
           advanceCombinedLiveTestStage({ stageTitle: stageLt.title, skipped: true });
         }
       } else if (stageCat === 'pitman') {
@@ -3821,8 +4129,13 @@ export async function launchCombinedLiveTestStage(stageIdx) {
           const clonedPit = applyStageOverridesToMaterial(foundPitman, 'pitman');
           window.currentExamRules = { ...clonedStageRule };
           await startPitmanTest({ ...clonedPit, _liveTestId: stageLt.id, _liveTestObj: window.activeScheduledLiveTestObj }, resolvedRuleKey);
+          if (savedDraft && savedDraft.typedText) {
+            const inp = document.getElementById('test-user-input');
+            if (inp) { inp.value = savedDraft.typedText; handleTypingInputProgress(); }
+          }
+          renderCombinedExamSectionsBar();
         } else {
-          showToast(`Stage ${stageIdx + 1} Pitman material/rule missing.`, 'warning');
+          showToast(`Section ${stageIdx + 1} Pitman material/rule missing.`, 'warning');
           advanceCombinedLiveTestStage({ stageTitle: stageLt.title, skipped: true });
         }
       } else if (stageCat === 'audio') {
@@ -3830,8 +4143,13 @@ export async function launchCombinedLiveTestStage(stageIdx) {
         if (foundAudio) {
           const clonedAud = applyStageOverridesToMaterial(foundAudio, 'audio');
           await startAudioDictationTestById(foundAudio.ID || foundAudio.id, { ...clonedAud, _liveTestId: stageLt.id, _liveTestObj: window.activeScheduledLiveTestObj }, true);
+          if (savedDraft && savedDraft.typedText) {
+            const inp = document.getElementById('test-user-input');
+            if (inp) { inp.value = savedDraft.typedText; handleTypingInputProgress(); }
+          }
+          renderCombinedExamSectionsBar();
         } else {
-          showToast(`Stage ${stageIdx + 1} Audio material missing.`, 'warning');
+          showToast(`Section ${stageIdx + 1} Audio material missing.`, 'warning');
           advanceCombinedLiveTestStage({ stageTitle: stageLt.title, skipped: true });
         }
       } else {
@@ -3842,8 +4160,13 @@ export async function launchCombinedLiveTestStage(stageIdx) {
             window.currentExamRules = { ...clonedStageRule };
           }
           await startTypingExam({ ...clonedTyp, _liveTestId: stageLt.id, _liveTestObj: window.activeScheduledLiveTestObj }, resolvedRuleKey, clonedStageRule);
+          if (savedDraft && savedDraft.typedText) {
+            const inp = document.getElementById('test-user-input');
+            if (inp) { inp.value = savedDraft.typedText; handleTypingInputProgress(); }
+          }
+          renderCombinedExamSectionsBar();
         } else {
-          showToast(`Stage ${stageIdx + 1} Typing passage missing.`, 'warning');
+          showToast(`Section ${stageIdx + 1} Typing passage missing.`, 'warning');
           advanceCombinedLiveTestStage({ stageTitle: stageLt.title, skipped: true });
         }
       }
@@ -3853,11 +4176,26 @@ export function advanceCombinedLiveTestStage(stageResult = {}) {
       const state = window._rpActiveCombinedLiveTestState;
       if (!state || !Array.isArray(state.parts)) return false;
       state.results.push(stageResult);
-      const nextIdx = state.currentIndex + 1;
+      if (!(state.submittedIndices instanceof Set)) state.submittedIndices = new Set();
+      state.submittedIndices.add(state.currentIndex);
+      if (state.stageDrafts) delete state.stageDrafts[state.currentIndex];
+
+      // Pick next unsubmitted stage (supports both sequential and free-switch order)
+      let nextIdx = -1;
+      for (let k = state.currentIndex + 1; k < state.parts.length; k++) {
+        if (!state.submittedIndices.has(k)) { nextIdx = k; break; }
+      }
+      if (nextIdx === -1) {
+        for (let k = 0; k < state.parts.length; k++) {
+          if (!state.submittedIndices.has(k)) { nextIdx = k; break; }
+        }
+      }
+
       const endMs = new Date(state.liveTest?.endTime || 0).getTime();
-      if (nextIdx < state.parts.length && (!endMs || Date.now() < endMs)) {
+      const overallExpired = state.timingMode === 'overall_free' && state.overallDeadlineMs > 0 && Date.now() >= state.overallDeadlineMs;
+      if (nextIdx !== -1 && !overallExpired && (!endMs || Date.now() < endMs)) {
         const nextStage = state.parts[nextIdx];
-        showToast(`Stage ${state.currentIndex + 1} of ${state.parts.length} submitted! Starting next stage: ${nextStage.label || nextStage.category.toUpperCase()}...`, 'success');
+        showToast(`Section ${state.currentIndex + 1} of ${state.parts.length} submitted! Starting next section: ${nextStage.label || nextStage.category.toUpperCase()}...`, 'success');
         setTimeout(() => {
           launchCombinedLiveTestStage(nextIdx);
         }, 1200);
@@ -3866,7 +4204,8 @@ export function advanceCombinedLiveTestStage(stageResult = {}) {
       const totalDone = state.parts.length;
       const title = state.liveTest?.title || 'Combined Live Test';
       window._rpActiveCombinedLiveTestState = null;
-      showToast(`All ${totalDone} stages of "${title}" completed and submitted!`, 'success');
+      renderCombinedExamSectionsBar();
+      showToast(`All ${totalDone} sections of "${title}" completed and submitted!`, 'success');
       return false;
     }
 
@@ -5164,7 +5503,15 @@ function _createPdfRangeTransport(totalBytes, initialData, proxyUrl) {
                 if (attempt < 2) {
                   setTimeout(() => fetchChunk(attempt + 1), 350 * (attempt + 1));
                 } else {
-                  console.warn('PDF range chunk fetch failed:', begin, safeEnd, err);
+                  console.warn('PDF range chunk fetch failed — aborting range transport for clean fallback:', begin, safeEnd, err);
+                  this._destroyed = true;
+                  this.abortInflightOnly();
+                  if (typeof this.onDataProgressiveDone === 'function') {
+                    try { this.onDataProgressiveDone(); } catch (_dErr) {}
+                  }
+                  if (typeof this.abort === 'function') {
+                    try { super.abort(); } catch (_aErr) {}
+                  }
                 }
               })
               .finally(() => {
@@ -5478,6 +5825,12 @@ export async function openPdfModal(pdfUrl, title, accessLevel = 'public', target
       if (typeof window.hideInstantPortalActionLoader === 'function') {
         window.hideInstantPortalActionLoader();
       }
+      if (typeof window.captureOriginTabForModal === 'function') {
+        window.captureOriginTabForModal();
+      }
+      if (typeof window.resetViewerAndExamScrollPositions === 'function') {
+        window.resetViewerAndExamScrollPositions();
+      }
       enterImmersiveFullscreenLock('pdf-modal');
       renderGlobalWatermark();
 
@@ -5745,14 +6098,15 @@ export async function openPdfModal(pdfUrl, title, accessLevel = 'public', target
               const pollServerPdfDiskCacheUntilReady = async (initialBytes = 0) => {
                 knownByteLength = Math.max(knownByteLength, Number(initialBytes || 0));
                 const statusUrl = `${protectedProxyUrl}${protectedProxyUrl.includes('?') ? '&' : '?'}status=1`;
-                const deadline = Date.now() + 300000;
+                const deadline = Date.now() + 22000;
+                let consecutivePollErrors = 0;
                 while (Date.now() < deadline && _rpPdfOpenSessionId === mySessionId) {
-                  await new Promise((r) => setTimeout(r, 700));
+                  await new Promise((r) => setTimeout(r, 650));
                   if (_rpPdfOpenSessionId !== mySessionId) return false;
                   try {
                     const sCtrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
                     if (sCtrl) _rpActivePdfProbeController = sCtrl;
-                    const sTimer = sCtrl ? setTimeout(() => { try { sCtrl.abort(); } catch (_a) {} }, 6000) : null;
+                    const sTimer = sCtrl ? setTimeout(() => { try { sCtrl.abort(); } catch (_a) {} }, 5000) : null;
                     let sResp;
                     try {
                       sResp = await fetch(statusUrl, { credentials: 'same-origin', ...(sCtrl ? { signal: sCtrl.signal } : {}) });
@@ -5760,7 +6114,13 @@ export async function openPdfModal(pdfUrl, title, accessLevel = 'public', target
                       if (sTimer) clearTimeout(sTimer);
                       if (sCtrl && _rpActivePdfProbeController === sCtrl) _rpActivePdfProbeController = null;
                     }
-                    if (_rpPdfOpenSessionId !== mySessionId || (window._rpTabActionEpoch || 0) !== startTabEpoch) return false;
+                    if (_rpPdfOpenSessionId !== mySessionId) return false;
+                    if (!sResp || !sResp.ok) {
+                      consecutivePollErrors++;
+                      if (consecutivePollErrors >= 3) return false;
+                      continue;
+                    }
+                    consecutivePollErrors = 0;
                     const sJson = await sResp.json();
                     if (sJson.status === 'ready') {
                       if (Number(sJson.totalBytes || 0) > 0) knownByteLength = Number(sJson.totalBytes);
@@ -10802,18 +11162,18 @@ export async function startAudioDictationTestById(id, overrideItemObj = null, is
       const cleanId = String(id || overrideItemObj?.ID || overrideItemObj?.id || '').trim();
       const lockKey = `audio:${cleanId || 'generic'}`;
       if (!acquireMaterialOpenLock(lockKey, 12000)) return;
-      const startTabEpoch = window._rpTabActionEpoch || 0;
+      const startTab = String(portalState.activeTab || '').trim();
       try {
-      let item = overrideItemObj || portalState.materialsData.find(m => String(m.ID || m.id) === cleanId) || null;
+      let item = overrideItemObj || (portalState.materialsData || []).find(m => m && String(m.ID || m.id) === cleanId) || null;
       if (!item || !isMaterialPayloadHydrated(item, 'audio')) {
         if (typeof window.showInstantPortalActionLoader === 'function') {
-          window.showInstantPortalActionLoader('Loading Audio Dictation…', item?.Title || 'Syncing audio & passage', 12000);
+          window.showInstantPortalActionLoader('Loading Audio Dictation…', item?.Title || 'Preparing audio & passage', 15000);
         }
         item = await resolveOrHydrateMaterialRecord(item || cleanId, { type: 'audio', materialId: cleanId, ignoreEpoch: Boolean(isLiveLaunch || window.activeScheduledLiveTestObj) }) || item;
-        if (!isLiveLaunch && !window.activeScheduledLiveTestObj && (window._rpTabActionEpoch || 0) !== startTabEpoch) return;
+        if (!isLiveLaunch && !window.activeScheduledLiveTestObj && startTab && portalState.activeTab && portalState.activeTab !== startTab) return;
       }
       if (!item || !isMaterialPayloadHydrated(item, 'audio')) {
-        showToast(window.isPortalDataLoading ? 'This dictation material is still syncing. Please try again in a moment.' : 'Audio dictation exercise not found.');
+        showToast(window.isPortalDataLoading ? 'This dictation material is loading. Please try again in a moment.' : 'Audio dictation exercise not found.');
         return;
       }
 
@@ -10832,8 +11192,10 @@ export async function startAudioDictationTestById(id, overrideItemObj = null, is
       portalState.pendingAudioDictationItem = item;
       window.pendingPitmanDirectLaunch = false;
       if (!isLiveLaunch && !window.activeScheduledLiveTestObj) {
-        window.lastOriginTabBeforeTest = portalState.activeTab || 'audio';
+        if (typeof window.captureOriginTabForModal === 'function') window.captureOriginTabForModal('audio');
+        else window.lastOriginTabBeforeTest = portalState.activeTab || 'audio';
       }
+      if (typeof window.resetViewerAndExamScrollPositions === 'function') window.resetViewerAndExamScrollPositions();
       if (typeof window.pushActiveExamHistoryGuard === 'function') window.pushActiveExamHistoryGuard();
       window.isCountUpTimerMode = false;
       portalState.currentExamName = `Audio Dictation: ${item.Title}`;
@@ -10920,8 +11282,9 @@ export async function startAudioDictationTestById(id, overrideItemObj = null, is
       const refStrokesCount = portalState.currentReferenceText.length;
 
       window.detectedSourceAudioBaseWpm = detectBaseWpmFromAudioItem(item, 0);
+      // Always reset dictation WPM cleanly to this material's default so prior test WPM never leaks (#29)
+      currentDictationWpm = window.detectedSourceAudioBaseWpm || 80;
       if (!isLiveLaunch) {
-        currentDictationWpm = window.detectedSourceAudioBaseWpm || 80;
         if (portalState.variableSpeedIntervalId) {
           clearInterval(portalState.variableSpeedIntervalId);
           portalState.variableSpeedIntervalId = null;
@@ -14776,11 +15139,11 @@ export function findMatchingShorthandPadForHistoryItem(historyItem) {
 export function injectSideBySideShorthandAnnotationStudio(historyItem) {
     const body = document.getElementById('modal-viewport');
     if (!body || !historyItem || typeof historyItem !== 'object') return;
-    const rawCbtFlag = historyItem?.isCbtExam ?? historyItem?.IsCbtExam;
-    const isStrictCbt = rawCbtFlag === true || rawCbtFlag === 1 || ['true', 'yes', '1'].includes(String(rawCbtFlag ?? '').trim().toLowerCase());
-    const tabLower = String(historyItem?.evaluationRules?.tabType || historyItem?.tabType || historyItem?.TabType || '').toLowerCase();
-    const liveCatLower = String(historyItem?.liveTestCategory || historyItem?.LiveTestCategory || historyItem?.evaluationRules?.liveTestCategory || '').toLowerCase();
-    if (isStrictCbt || tabLower === 'cbttest' || liveCatLower === 'cbttest') return;
+    const isStrictAudio = isStrictAudioDictationReport(historyItem, historyItem?.evaluationRules || null, String(historyItem?.ExamName || historyItem?.examName || ''));
+    if (!isStrictAudio) {
+      document.getElementById('rp-pad-annotation-studio-card')?.remove();
+      return;
+    }
 
     const pad = findMatchingShorthandPadForHistoryItem(historyItem);
 

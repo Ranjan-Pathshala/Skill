@@ -22,7 +22,10 @@ const DRIVE_ID_RE = /^[a-zA-Z0-9_-]{10,120}$/;
 const SERVER_DEFAULT_APPS_SCRIPT_URL =
   'https://script.google.com/macros/s/AKfycbxXal1BoqRmOJpAYUpg6g-wQeFm-vkpbJddk0dhVNB64mA-q_CuROyYTJlyVK__0dRMMw/exec';
 
+let serverEnvGasEndpointBroken = false;
+
 function resolveGasEndpoint(): string {
+  if (serverEnvGasEndpointBroken) return SERVER_DEFAULT_APPS_SCRIPT_URL;
   const envUrl = String(process.env.APPS_SCRIPT_URL || process.env.VITE_APPS_SCRIPT_URL || '').trim();
   if (/^https?:\/\//i.test(envUrl)) return envUrl;
   return SERVER_DEFAULT_APPS_SCRIPT_URL;
@@ -2062,29 +2065,54 @@ async function handleGasProxy(req: Request, res: Response): Promise<void> {
   }
 
   const fetchUpstream = async (): Promise<{ status: number; text: string; isJson: boolean }> => {
-    const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 40000);
-    try {
-      const upstream = await fetch(gasUrl, {
-        method: 'POST',
-        redirect: 'follow',
-        headers: {
-          'Content-Type': 'text/plain;charset=utf-8',
-          Accept: 'application/json, text/plain, */*',
-        },
-        body: forwardedBody,
-        signal: controller.signal,
-      });
-      const rawText = await upstream.text();
-      clearTimeout(timeout);
-      const trimmed = rawText.trim();
-      const isJson = trimmed.startsWith('{') || trimmed.startsWith('[');
-      const text = isJson ? sanitizeGasProxyResponseText(rawBody, rawText) : rawText;
-      return { status: upstream.status, text, isJson };
-    } catch (err) {
-      clearTimeout(timeout);
-      throw err;
+    const postToGas = async (targetGasUrl: string): Promise<{ status: number; text: string; isJson: boolean }> => {
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), 40000);
+      try {
+        const upstream = await fetch(targetGasUrl, {
+          method: 'POST',
+          redirect: 'follow',
+          headers: {
+            'Content-Type': 'text/plain;charset=utf-8',
+            Accept: 'application/json, text/plain, */*',
+          },
+          body: forwardedBody,
+          signal: controller.signal,
+        });
+        const rawText = await upstream.text();
+        clearTimeout(timeout);
+        const trimmed = rawText.trim();
+        const isJson = trimmed.startsWith('{') || trimmed.startsWith('[');
+        const text = isJson ? sanitizeGasProxyResponseText(rawBody, rawText) : rawText;
+        return { status: upstream.status, text, isJson };
+      } catch (err) {
+        clearTimeout(timeout);
+        throw err;
+      }
+    };
+
+    const primaryRes = await postToGas(gasUrl);
+    if (!primaryRes.isJson && gasUrl !== SERVER_DEFAULT_APPS_SCRIPT_URL) {
+      const lowerBody = primaryRes.text.toLowerCase();
+      const isBrokenDeployment =
+        primaryRes.status === 404 ||
+        lowerBody.includes('script function not found: dopost') ||
+        primaryRes.text.includes('スクリプト関数が見つかりません: doPost') ||
+        lowerBody.includes('sorry, unable to open the file') ||
+        lowerBody.includes('servicelogin');
+      if (isBrokenDeployment) {
+        try {
+          const fallbackRes = await postToGas(SERVER_DEFAULT_APPS_SCRIPT_URL);
+          if (fallbackRes.isJson) {
+            serverEnvGasEndpointBroken = true;
+            return fallbackRes;
+          }
+        } catch {
+          // Keep primary diagnostic response if fallback also fails
+        }
+      }
     }
+    return primaryRes;
   };
 
   const storeCacheResult = (key: string, ttlMs: number, swrMs: number, result: { status: number; text: string; isJson: boolean }): void => {
@@ -2358,27 +2386,55 @@ async function startServer(): Promise<void> {
     const pubCacheKey = `${getGasEndpointCacheTag(gasUrl)}::pub::getPublicStats::{}`;
     if (!gasUrl || GAS_PROXY_INFLIGHT.has(pubCacheKey)) return;
     lastGasWarmTs = Date.now();
-    const warmPromise = fetch(gasUrl, {
-      method: 'POST',
-      redirect: 'follow',
-      headers: {
-        'Content-Type': 'text/plain;charset=utf-8',
-        Accept: 'application/json, text/plain, */*',
-      },
-      body: JSON.stringify({ action: 'getPublicStats', payload: {} }),
-    })
-      .then(async (upstream) => {
-        const rawText = await upstream.text();
-        const trimmed = rawText.trim();
-        const isJson = trimmed.startsWith('{') || trimmed.startsWith('[');
-        const text = isJson ? sanitizeGasProxyResponseText('{"action":"getPublicStats"}', rawText) : rawText;
-        if (upstream.ok && isJson) {
+    const fetchWarmOnce = async (targetUrl: string) => {
+      const upstream = await fetch(targetUrl, {
+        method: 'POST',
+        redirect: 'follow',
+        headers: {
+          'Content-Type': 'text/plain;charset=utf-8',
+          Accept: 'application/json, text/plain, */*',
+        },
+        body: JSON.stringify({ action: 'getPublicStats', payload: {} }),
+      });
+      const rawText = await upstream.text();
+      const trimmed = rawText.trim();
+      const isJson = trimmed.startsWith('{') || trimmed.startsWith('[');
+      const text = isJson ? sanitizeGasProxyResponseText('{"action":"getPublicStats"}', rawText) : rawText;
+      return { ok: upstream.ok, status: upstream.status, text, isJson };
+    };
+    const warmPromise = fetchWarmOnce(gasUrl)
+      .then(async (resObj) => {
+        let finalRes = resObj;
+        let resolvedUrl = gasUrl;
+        if (!finalRes.isJson && gasUrl !== SERVER_DEFAULT_APPS_SCRIPT_URL) {
+          const lowerBody = finalRes.text.toLowerCase();
+          if (
+            finalRes.status === 404 ||
+            lowerBody.includes('script function not found: dopost') ||
+            finalRes.text.includes('スクリプト関数が見つかりません: doPost') ||
+            lowerBody.includes('sorry, unable to open the file') ||
+            lowerBody.includes('servicelogin')
+          ) {
+            try {
+              const fbRes = await fetchWarmOnce(SERVER_DEFAULT_APPS_SCRIPT_URL);
+              if (fbRes.isJson) {
+                serverEnvGasEndpointBroken = true;
+                finalRes = fbRes;
+                resolvedUrl = SERVER_DEFAULT_APPS_SCRIPT_URL;
+              }
+            } catch {
+              // keep initial response
+            }
+          }
+        }
+        if (finalRes.ok && finalRes.isJson) {
           try {
-            const parsed = JSON.parse(text);
+            const parsed = JSON.parse(finalRes.text);
             if (parsed && parsed.success === true) {
-              GAS_PROXY_READ_CACHE.set(pubCacheKey, {
-                status: upstream.status,
-                text,
+              const resolvedKey = `${getGasEndpointCacheTag(resolvedUrl)}::pub::getPublicStats::{}`;
+              GAS_PROXY_READ_CACHE.set(resolvedKey, {
+                status: finalRes.status,
+                text: finalRes.text,
                 cachedAt: Date.now(),
                 ttlMs: GAS_PUBLIC_CACHE_TTL_MS.getPublicStats.ttlMs,
                 swrMs: GAS_PUBLIC_CACHE_TTL_MS.getPublicStats.swrMs,
@@ -2388,7 +2444,7 @@ async function startServer(): Promise<void> {
             // skip caching malformed payload
           }
         }
-        return { status: upstream.status, text, isJson };
+        return { status: finalRes.status, text: finalRes.text, isJson: finalRes.isJson };
       })
       .finally(() => {
         GAS_PROXY_INFLIGHT.delete(pubCacheKey);
@@ -2687,16 +2743,21 @@ async function startServer(): Promise<void> {
       const minutesBeforeRaw = Number(body.minutesBefore ?? 15);
       const minutesBefore = Number.isFinite(minutesBeforeRaw) ? Math.max(1, Math.min(1440, Math.round(minutesBeforeRaw))) : 15;
       const isVerifiedAdmin = sessionCheck.role === 'admin' || sessionCheck.role === 'superadmin';
-      const wantsTelegram = isVerifiedAdmin && body.dispatchTelegram === true;
-      const forceDispatch = wantsTelegram && body.force === true;
-      const requestedChannelRaw = sanitizeShortText(body.deliveryChannel || (wantsTelegram ? 'telegram' : 'both'), 20).toLowerCase();
+      const requestedChannelRaw = sanitizeShortText(body.deliveryChannel || (body.dispatchTelegram === true ? 'telegram' : 'both'), 20).toLowerCase();
       const deliveryChannel = (requestedChannelRaw === 'email' || requestedChannelRaw === 'telegram' || requestedChannelRaw === 'both')
         ? requestedChannelRaw
         : 'telegram';
+      const wantsDispatch = isVerifiedAdmin && (
+        body.dispatchTelegram === true ||
+        body.dispatchEmail === true ||
+        deliveryChannel === 'email' ||
+        deliveryChannel === 'both'
+      );
+      const forceDispatch = wantsDispatch && body.force === true;
       const statusMode = sanitizeShortText(body.statusMode || '', 24).toLowerCase();
       const key = `${liveTestId}::${statusMode || 'upcoming'}::${minutesBefore}m::${deliveryChannel}`;
       const existing = LIVE_TEST_REMINDER_STORE.get(key);
-      if (existing && !forceDispatch && !(wantsTelegram && !existing.dispatchedTelegram)) {
+      if (existing && !forceDispatch && !(wantsDispatch && !existing.dispatchedTelegram)) {
         res.json({ success: true, alreadySent: true, dispatchedTelegram: Boolean(existing.dispatchedTelegram), reminder: existing });
         return;
       }
@@ -2707,7 +2768,7 @@ async function startServer(): Promise<void> {
 
       let dispatchedTelegram = Boolean(existing?.dispatchedTelegram);
       let gasRes: Record<string, unknown> | null = null;
-      if (wantsTelegram) {
+      if (wantsDispatch) {
         gasRes = await forwardGasActionSafe('dispatchLiveTestAutoReminder', {
           authUserId,
           authSessionToken,
@@ -2721,7 +2782,7 @@ async function startServer(): Promise<void> {
           deliveryChannel,
           force: forceDispatch || Boolean(existing && !existing.dispatchedTelegram),
         });
-        dispatchedTelegram = Boolean(gasRes && gasRes.dispatchedTelegram);
+        dispatchedTelegram = Boolean(gasRes && (gasRes.dispatchedTelegram || gasRes.success));
       }
 
       const record: LiveTestReminderRecord = {
@@ -2736,7 +2797,7 @@ async function startServer(): Promise<void> {
         sentAtMs: Date.now(),
         sentAt: new Date().toISOString(),
       };
-      if (!wantsTelegram || dispatchedTelegram) {
+      if (!wantsDispatch || dispatchedTelegram) {
         if (LIVE_TEST_REMINDER_STORE.size >= MAX_REMINDER_RECORDS) {
           const oldestKey = LIVE_TEST_REMINDER_STORE.keys().next().value;
           if (oldestKey) LIVE_TEST_REMINDER_STORE.delete(oldestKey);
@@ -2747,7 +2808,7 @@ async function startServer(): Promise<void> {
       const gasMsg = gasRes && typeof gasRes.message === 'string' ? gasRes.message : '';
       res.setHeader('Cache-Control', 'no-store');
       res.json({
-        success: wantsTelegram ? gasSuccess : true,
+        success: wantsDispatch ? gasSuccess : true,
         alreadySent: false,
         dispatchedTelegram,
         reminder: record,

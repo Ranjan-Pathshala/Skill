@@ -2124,12 +2124,47 @@ function dispatchServerTelegramNotificationSafe(title, bodyText, tagLabel, targe
     if (!requests.length) {
       return { skipped: true, reason: 'No valid Telegram chat targets.' };
     }
-    var responses = UrlFetchApp.fetchAll(requests);
+    var responses = [];
+    try {
+      responses = requests.length > 1
+        ? UrlFetchApp.fetchAll(requests)
+        : [UrlFetchApp.fetch(tgUrl, requests[0])];
+    } catch (_faErr) {
+      for (var fi = 0; fi < requests.length; fi++) {
+        try { responses.push(UrlFetchApp.fetch(tgUrl, requests[fi])); } catch (_se) { responses.push(null); }
+      }
+    }
     var sentCount = 0;
     for (var rIdx = 0; rIdx < responses.length; rIdx++) {
       try {
-        var rCode = responses[rIdx].getResponseCode();
-        if (rCode >= 200 && rCode < 300) sentCount++;
+        var rObj = responses[rIdx];
+        if (!rObj) continue;
+        var rCode = rObj.getResponseCode();
+        var rBody = rObj.getContentText() || '';
+        var rParsed = {};
+        try { rParsed = JSON.parse(rBody); } catch (_jpErr) {}
+        var isOk = (rCode >= 200 && rCode < 300 && rParsed.ok !== false);
+        if (!isOk && requests[rIdx]) {
+          // Retry once as plain text without HTML parse_mode in case Telegram rejected HTML tags/entities
+          try {
+            var origPayload = JSON.parse(requests[rIdx].payload);
+            var retryRes = UrlFetchApp.fetch(tgUrl, {
+              method: 'post',
+              contentType: 'application/json',
+              payload: JSON.stringify({
+                chat_id: origPayload.chat_id,
+                text: String(origPayload.text || '').replace(/<[^>]+>/g, ''),
+                disable_web_page_preview: true
+              }),
+              muteHttpExceptions: true
+            });
+            var retryCode = retryRes.getResponseCode();
+            var retryParsed = {};
+            try { retryParsed = JSON.parse(retryRes.getContentText() || ''); } catch (_jp2) {}
+            isOk = (retryCode >= 200 && retryCode < 300 && retryParsed.ok !== false);
+          } catch (_rtErr) {}
+        }
+        if (isOk) sentCount++;
       } catch (_rErr) {}
     }
     return {
@@ -9459,9 +9494,53 @@ function handleSaveTestHistory(payload) {
   };
 }
 
+function getScheduledResultUnlockMs_(rec) {
+  if (!rec || typeof rec !== 'object') return 0;
+  var nowMs = Date.now();
+  var candidates = [
+    rec.LiveResultPublishTimeMs,
+    rec.liveResultPublishTimeMs,
+    rec.ResultPublishTime,
+    rec.resultPublishTime
+  ];
+  if (rec.ExtraMetaJson && rec.ExtraMetaJson !== '-') {
+    try {
+      var metaObj = typeof rec.ExtraMetaJson === 'string' ? JSON.parse(rec.ExtraMetaJson) : rec.ExtraMetaJson;
+      if (metaObj && typeof metaObj === 'object') {
+        candidates.push(metaObj.liveResultPublishTimeMs, metaObj.LiveResultPublishTimeMs, metaObj.resultPublishTime, metaObj.ResultPublishTime);
+      }
+    } catch (_emErr) {}
+  }
+  for (var i = 0; i < candidates.length; i++) {
+    var raw = candidates[i];
+    if (raw === undefined || raw === null || raw === '' || raw === '-') continue;
+    var num = Number(raw);
+    if (!isNaN(num) && num > 1000000000000) {
+      return num > nowMs ? num : 0;
+    }
+    var parsed = new Date(String(raw)).getTime();
+    if (!isNaN(parsed) && parsed > nowMs) return parsed;
+  }
+  return 0;
+}
+
 function handleGetTestHistory(payload) {
   payload = payload || {};
-  var userId = payload.userId;
+  var verifiedUid = String(payload._verifiedUserId || '').trim();
+  var verifiedRole = String(payload._verifiedUserRole || payload._verifiedRole || 'user').toLowerCase().trim();
+  var isStaff = (verifiedRole === 'admin' || verifiedRole === 'superadmin');
+  var userId = isStaff ? String(payload.userId || verifiedUid || '').trim() : verifiedUid;
+  if (!userId) {
+    return {
+      success: false,
+      message: 'Authentication required to access test history.',
+      historyList: [],
+      totalCount: 0,
+      page: 1,
+      limit: 200,
+      totalPages: 1
+    };
+  }
   var historyList = getSheetData('TEST_HISTORY');
   var daysWindow = Math.max(0, parseInt(payload.daysWindow || 0, 10) || 0);
   var startDateStr = String(payload.startDate || '').trim();
@@ -9500,7 +9579,7 @@ function handleGetTestHistory(payload) {
   };
 
   var userHistory = historyList.filter(function(h) {
-    if (String(h.UserID) !== String(userId)) return false;
+    if (String(h.UserID || '').trim() !== String(userId)) return false;
     var rawDate = h.Date || h.Timestamp || '';
     if (startDateStr || endDateStr) {
       var rowIso = extractHistoryDateIso(rawDate);
@@ -9527,6 +9606,28 @@ function handleGetTestHistory(payload) {
   var start = hasCursor ? Math.max(0, parseInt(payload.cursor, 10) || 0) : ((page - 1) * limit);
   var pagedHistory = userHistory.slice(start, start + limit).map(function(h) {
     var isCbtRec = String(h.IsCbtExam || '').toLowerCase() === 'yes' || String(h.ExamName || '').toLowerCase().indexOf('cbt') !== -1;
+    var lockedUntilMs = !isStaff ? getScheduledResultUnlockMs_(h) : 0;
+    if (lockedUntilMs > 0) {
+      var lockedCopy = {};
+      for (var lk in h) lockedCopy[lk] = h[lk];
+      lockedCopy.MarksObtained = 'Scheduled';
+      lockedCopy.Accuracy = 'Scheduled';
+      lockedCopy.AccuracyPercentage = 'Scheduled';
+      lockedCopy.NetSpeed = 'Scheduled';
+      lockedCopy.GrossSpeed = 'Scheduled';
+      lockedCopy.WPM = 'Scheduled';
+      lockedCopy.ErrorPercentage = 'Scheduled';
+      lockedCopy.Status = 'RESULT_SCHEDULED';
+      lockedCopy.ResultLocked = true;
+      lockedCopy.liveResultPublishTimeMs = lockedUntilMs;
+      lockedCopy.UserTranscription = '';
+      lockedCopy.ReferenceText = '';
+      lockedCopy.MasterPassage = '';
+      lockedCopy.ErrorDetails = '';
+      lockedCopy.ExtraMetaJson = JSON.stringify({ liveResultPublishTimeMs: lockedUntilMs, resultLocked: true });
+      if (isCbtRec) lockedCopy.isCbtExam = true;
+      return lockedCopy;
+    }
     if (isCbtRec && !h.isCbtExam) {
       var c = {};
       for (var hk in h) c[hk] = h[hk];
@@ -11523,11 +11624,20 @@ function parseScheduledLiveTestsSettings(settings) {
           ? 'all'
           : ((allowReattemptRaw === 'paid' || allowReattemptRaw === 'yes' || allowReattemptRaw === 'true' || allowReattemptRaw === 'on' || allowReattemptRaw === '1') ? 'paid' : 'off');
 
+        var parsedCombinedTimingMode = String(customOverrides.combinedTimingMode || 'strict_lock').toLowerCase().trim();
+        if (['strict_lock', 'per_stage_free', 'overall_free'].indexOf(parsedCombinedTimingMode) === -1) {
+          parsedCombinedTimingMode = 'strict_lock';
+        }
+        var parsedCombinedOverallMins = parseInt(customOverrides.combinedOverallMinutes || 0, 10) || 0;
+
         list.push({
           id: tid && tid !== '-' ? tid : ('LT-' + (r + 1)),
           title: title && title !== '-' ? title : 'Live Test',
           category: resolvedCat,
           type: resolvedCat,
+          combinedParts: Array.isArray(customOverrides.combinedParts) ? customOverrides.combinedParts : [],
+          combinedTimingMode: parsedCombinedTimingMode,
+          combinedOverallMinutes: parsedCombinedOverallMins,
           materialId: cleanStr(row.MaterialID, ''),
           evalRuleKey: cleanStr(row.EvalRuleKey, ''),
           targetBatch: targetBatchVal || 'ALL',
@@ -12504,6 +12614,13 @@ function handleSaveScheduledLiveTests(payload) {
     if (Array.isArray(ov.mergedAudioTracks) && ov.mergedAudioTracks.length > 0) outOverrides.mergedAudioTracks = ov.mergedAudioTracks;
     if (Array.isArray(ov.combinedParts) && ov.combinedParts.length > 0) outOverrides.combinedParts = ov.combinedParts;
     if (Array.isArray(lt.combinedParts) && lt.combinedParts.length > 0) outOverrides.combinedParts = lt.combinedParts;
+    var rawCombTiming = String(lt.combinedTimingMode || ov.combinedTimingMode || 'strict_lock').toLowerCase().trim();
+    if (['strict_lock', 'per_stage_free', 'overall_free'].indexOf(rawCombTiming) === -1) rawCombTiming = 'strict_lock';
+    var rawCombOverallMins = parseInt(lt.combinedOverallMinutes || ov.combinedOverallMinutes || 0, 10) || 0;
+    if (normCat === 'combined' || (Array.isArray(outOverrides.combinedParts) && outOverrides.combinedParts.length > 0)) {
+      outOverrides.combinedTimingMode = rawCombTiming;
+      if (rawCombOverallMins > 0) outOverrides.combinedOverallMinutes = rawCombOverallMins;
+    }
     if (pitImgUrl) outOverrides.pitmanImageUrl = formatDriveUrl(pitImgUrl);
     if (customPassageVal) outOverrides.passageText = customPassageVal;
     var extraOvJsonStr = '-';
@@ -12513,6 +12630,8 @@ function handleSaveScheduledLiveTests(payload) {
       if (outOverrides.mediaEndTime) extraOvCompact.mediaEndTime = outOverrides.mediaEndTime;
       if (outOverrides.mergedAudioTracks) extraOvCompact.mergedAudioTracks = outOverrides.mergedAudioTracks;
       if (outOverrides.combinedParts) extraOvCompact.combinedParts = outOverrides.combinedParts;
+      if (outOverrides.combinedTimingMode) extraOvCompact.combinedTimingMode = outOverrides.combinedTimingMode;
+      if (outOverrides.combinedOverallMinutes) extraOvCompact.combinedOverallMinutes = outOverrides.combinedOverallMinutes;
       if (Object.keys(extraOvCompact).length > 0) extraOvJsonStr = safeSheetCellValue(JSON.stringify(extraOvCompact), 48000);
     } catch (_eoErr) {}
 
@@ -12556,6 +12675,8 @@ function handleSaveScheduledLiveTests(payload) {
       category: normCat,
       type: normCat,
       combinedParts: Array.isArray(outOverrides.combinedParts) ? outOverrides.combinedParts : [],
+      combinedTimingMode: outOverrides.combinedTimingMode || 'strict_lock',
+      combinedOverallMinutes: outOverrides.combinedOverallMinutes || 0,
       materialId: String(lt.materialId || ''),
       evalRuleKey: String(lt.evalRuleKey || ''),
       targetBatch: targetBatchClean,
@@ -15363,6 +15484,13 @@ function handleSendTelegramBatchWebhookAlert(payload) {
       var allUsers = getSheetData('USERS') || [];
       var recipientMap = {};
       var recipientEmails = [];
+      var targetBatchTokens = {};
+      if (!isAllTargets) {
+        targetBatchLow.split(/[,;|]+/).forEach(function(tok) {
+          var cleanTok = tok.trim();
+          if (cleanTok) targetBatchTokens[cleanTok] = true;
+        });
+      }
       for (var ui = 0; ui < allUsers.length; ui++) {
         var u = allUsers[ui] || {};
         if (String(u.Status || 'active').toLowerCase() === 'blocked') continue;
@@ -15371,7 +15499,7 @@ function handleSendTelegramBatchWebhookAlert(payload) {
         if (!isAllTargets) {
           var uBatchStr = String(u.Batch || '').toLowerCase();
           var uRoleLow = String(u.Role || '').toLowerCase();
-          var inBatch = uBatchStr.split(/[,;|]+/).some(function(b) { return b.trim() === targetBatchLow; });
+          var inBatch = uBatchStr.split(/[,;|]+/).some(function(b) { return Boolean(targetBatchTokens[b.trim()]); });
           if (!inBatch && uRoleLow !== 'superadmin' && uRoleLow !== 'admin') continue;
         }
         recipientMap[em] = true;
@@ -15391,15 +15519,19 @@ function handleSendTelegramBatchWebhookAlert(payload) {
           + '</div></div>';
         var senderAddr = '';
         try { senderAddr = String(Session.getEffectiveUser().getEmail() || '').trim(); } catch (_seErr) {}
-        var chunkSize = 40;
-        for (var ci = 0; ci < recipientEmails.length; ci += chunkSize) {
+        var ci = 0;
+        while (ci < recipientEmails.length) {
+          var remainingQ = 35;
           try {
-            if (MailApp.getRemainingDailyQuota() <= 5) {
-              emailErrors.push('Paused safely to preserve daily email quota');
+            remainingQ = MailApp.getRemainingDailyQuota();
+            if (remainingQ <= 3) {
+              emailErrors.push('Paused safely — daily Google email quota nearly exhausted (' + remainingQ + ' left)');
               break;
             }
           } catch (_qErr) {}
-          var chunk = recipientEmails.slice(ci, ci + chunkSize);
+          var dynamicChunkSize = Math.min(35, Math.max(1, remainingQ - 3));
+          var chunk = recipientEmails.slice(ci, ci + dynamicChunkSize);
+          ci += chunk.length;
           try {
             if (chunk.length === 1) {
               if (sendPortalEmailNotification(chunk[0], emailSubject, plainAlertBody, htmlBulkEmail)) {
@@ -15421,13 +15553,15 @@ function handleSendTelegramBatchWebhookAlert(payload) {
             emailErrors.push(chunkErr.toString());
           }
         }
+      } else {
+        emailErrors.push('No active recipients found for batch: ' + batchLabelEmail);
       }
     } catch (emErr) {
       emailErrors.push(emErr.toString());
     }
   }
 
-  var overallOk = (sendTelegram && sentList.length > 0) || (sendEmail && (emailedCount > 0 || emailErrors.length === 0));
+  var overallOk = (sendTelegram && sentList.length > 0) || (sendEmail && emailedCount > 0);
   var msgParts = [];
   if (sendTelegram) {
     msgParts.push(sentList.length > 0
@@ -19989,8 +20123,17 @@ function handleGetTestHistoryDetail(payload) {
   if (!matched) {
     return { success: false, message: 'Test record not found.' };
   }
-  if (!isStaff && uid && String(matched.UserID || '').trim() !== uid) {
+  if (!isStaff && (!uid || String(matched.UserID || '').trim() !== uid)) {
     return { success: false, message: 'Unauthorized.' };
+  }
+  var lockedUntilMsDetail = !isStaff ? getScheduledResultUnlockMs_(matched) : 0;
+  if (lockedUntilMsDetail > 0) {
+    return {
+      success: false,
+      locked: true,
+      liveResultPublishTimeMs: lockedUntilMsDetail,
+      message: 'This result is scheduled for later and will unlock automatically at the official publish time.'
+    };
   }
   var recordClone = {};
   for (var rk in matched) recordClone[rk] = matched[rk];
@@ -20009,12 +20152,10 @@ function handleGetTestHistoryDetail(payload) {
   var examLow = String(recordClone.ExamName || '').toLowerCase();
   var tabLow = String(recordClone.TabType || recordClone.tabType || '').toLowerCase();
   var isCbtRec = String(recordClone.IsCbtExam || '').toLowerCase() === 'yes' || examLow.indexOf('cbt') !== -1;
-  var isStenoRec = !isCbtRec && (
-    examLow.indexOf('audio') !== -1 ||
-    examLow.indexOf('steno') !== -1 ||
-    examLow.indexOf('pitman') !== -1 ||
+  var isAudioDictationOnlyRec = !isCbtRec && (
     tabLow === 'audio' ||
-    tabLow === 'pitman'
+    (examLow.indexOf('audio') !== -1 && examLow.indexOf('pitman') === -1 && examLow.indexOf('typing') === -1) ||
+    (examLow.indexOf('dictation') !== -1 && examLow.indexOf('pitman') === -1 && examLow.indexOf('typing') === -1)
   );
   if (isCbtRec && recordClone.HistoryID) {
     var reviewRows = readCbtReviewLogForHistoryId_(recordClone.HistoryID);
@@ -20023,8 +20164,8 @@ function handleGetTestHistoryDetail(payload) {
       recordClone.isCbtExam = true;
     }
   }
-  // Hydrate matching Shorthand Pad photo ONLY for Steno/Audio/Pitman tests when passage title or historyId actually matches
-  if (isStenoRec && (!recordClone.ShorthandPadUrl || recordClone.ShorthandPadUrl === '-')) {
+  // Hydrate matching Shorthand Pad photo STRICTLY for Audio Dictation tests only (never Typing/Skill Typing/Pitman)
+  if (isAudioDictationOnlyRec && (!recordClone.ShorthandPadUrl || recordClone.ShorthandPadUrl === '-')) {
     try {
       var padsRows = getSheetData('SHORTHAND_PADS') || [];
       var targetUid = String(recordClone.UserID || uid || '').trim().toLowerCase();

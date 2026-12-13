@@ -524,9 +524,9 @@
 
         <div class="form-group" id="group-adm-access">
           <label>Access Level <span class="required-star">*</span></label>
-          <select id="adm-upload-access" class="form-control">
+          <select id="adm-upload-access" class="form-control" onchange="syncAdminUploadDownloadPermVisibility()">
             <option value="">-- Select Access Level --</option>
-            <option value="public">Public (Viewable by All Users)</option>
+            <option value="public">Public (Viewable &amp; Downloadable by All)</option>
             <option value="user" selected>User Viewable (View by All Eligible Users)</option>
             <option value="member">Member Viewable (View by Member / Admin / Superadmin)</option>
             <option value="admin">Admin Only (View by Admin / Superadmin)</option>
@@ -570,13 +570,17 @@
           <label>Target Homework Date <span class="required-star">*</span></label>
           <input type="date" id="adm-upload-date" class="form-control">
         </div>
-        <!-- Scheduled Material Auto-Publish, Expiry & Auto-Delete Window -->
-        <div style="grid-column: 1 / -1; background: rgba(37,99,235,0.05); border: 1px dashed rgba(37,99,235,0.35); border-radius: 10px; padding: 12px 14px;">
-          <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; margin-bottom: 8px;">
-            <strong style="font-size: 12px; color: var(--secondary);"><i class="fa-solid fa-calendar-clock" style="color: var(--primary);"></i> Scheduled Auto-Publish, Expiry &amp; Auto-Delete (Optional)</strong>
-            <button type="button" class="btn btn-secondary btn-sm" style="padding: 2px 8px; font-size: 10.5px;" onclick="document.getElementById('adm-upload-publish-at').value='';document.getElementById('adm-upload-expire-at').value='';document.getElementById('adm-upload-autodelete-days').value='';document.getElementById('adm-upload-autodelete-at').value='';">Clear Schedule</button>
+        <!-- Scheduled Material Auto-Publish, Expiry & Auto-Delete Window (Collapsed by default until clicked) -->
+        <div style="grid-column: 1 / -1; background: rgba(37,99,235,0.05); border: 1px dashed rgba(37,99,235,0.35); border-radius: 10px; padding: 10px 14px;">
+          <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px;">
+            <button type="button" id="adm-schedule-toggle-btn" class="btn btn-secondary btn-sm" style="background: transparent; border: none; padding: 4px 2px; font-size: 12px; font-weight: 800; color: var(--secondary); display: inline-flex; align-items: center; gap: 7px;" onclick="toggleAdminScheduleOptions()" aria-expanded="false">
+              <i class="fa-solid fa-calendar-clock" style="color: var(--primary);"></i>
+              <span>Schedule Auto-Publish, Expiry &amp; Auto-Delete (Optional)</span>
+              <i id="adm-schedule-toggle-chevron" class="fa-solid fa-chevron-down" style="font-size: 10.5px; color: var(--primary);"></i>
+            </button>
+            <button type="button" id="adm-schedule-clear-btn" class="btn btn-secondary btn-sm" style="display: none; padding: 2px 8px; font-size: 10.5px;" onclick="document.getElementById('adm-upload-publish-at').value='';document.getElementById('adm-upload-expire-at').value='';document.getElementById('adm-upload-autodelete-days').value='';document.getElementById('adm-upload-autodelete-at').value='';">Clear Schedule</button>
           </div>
-          <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr)); gap: 10px;">
+          <div id="adm-schedule-controls-body" style="display: none; grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr)); gap: 10px; margin-top: 10px; padding-top: 10px; border-top: 1px dashed rgba(37,99,235,0.22);">
             <div>
               <label style="font-size: 11px; font-weight: 700;">Publish At (Auto-Reveal)</label>
               <input type="datetime-local" id="adm-upload-publish-at" class="form-control">
@@ -1952,6 +1956,20 @@
             <button type="button" class="btn btn-primary btn-sm" onclick="if(typeof window.addCombinedLiveTestPartRow==='function') window.addCombinedLiveTestPartRow()">
               <i class="fa-solid fa-plus"></i> Add Stage
             </button>
+          </div>
+          <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 10px; padding: 10px 12px; margin-bottom: 10px; background: var(--background); border: 1px solid var(--border); border-radius: 10px;">
+            <div class="form-group" style="margin: 0;">
+              <label style="font-size: 11.5px; font-weight: 800; color: var(--secondary);"><i class="fa-solid fa-lock-open" style="color: #4f46e5;"></i> Combined Section Timing &amp; Lock Mode</label>
+              <select id="live-test-combined-timing-mode" class="form-control" style="margin-top: 4px; font-size: 12px;" onchange="if(typeof window.syncCombinedTimingModeFields==='function') window.syncCombinedTimingModeFields()">
+                <option value="strict_lock">Locked Per-Stage Timer (Sequential, No Switching)</option>
+                <option value="per_stage_free">Individual Stage Timers (Free Section Switching)</option>
+                <option value="overall_free">Overall Combined Timer (No Stage Lock, Free Switching)</option>
+              </select>
+            </div>
+            <div class="form-group" id="group-live-test-combined-overall-mins" style="margin: 0; display: none;">
+              <label style="font-size: 11.5px; font-weight: 800; color: var(--secondary);"><i class="fa-solid fa-stopwatch" style="color: #059669;"></i> Overall Combined Time (Minutes)</label>
+              <input type="number" id="live-test-combined-overall-mins" class="form-control" min="1" max="360" placeholder="Auto (Sum of all stage rules)" style="margin-top: 4px; font-size: 12px;" oninput="if(typeof window.updateCombinedLiveTestSummary==='function') window.updateCombinedLiveTestSummary()">
+            </div>
           </div>
           <div id="live-test-combined-pipeline-summary" class="rp-combined-pipeline-summary"></div>
           <div id="live-test-combined-parts-rows" style="display: flex; flex-direction: column; gap: 10px;"></div>

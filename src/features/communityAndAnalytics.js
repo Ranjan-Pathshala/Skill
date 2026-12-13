@@ -1992,15 +1992,7 @@ window.enterImmersiveFullscreenLock = function(sourceKey = 'modal') {
       if (toastEl) {
         toastEl.style.display = 'none';
       }
-      // Enter F11 native fullscreen for exams, dictation, typing studio, PDF, and words/image viewers
-      const autoFsKeys = new Set([
-        'active-test-modal', 'cbt-exam', 'live-exam', 'dictation-room',
-        'pdf-modal', 'image-modal', 'reader-modal', 'words-fullscreen',
-        'learning-practice', 'reference-video'
-      ]);
-      if (autoFsKeys.has(sourceKey) && typeof window.requestExamNativeFullscreen === 'function') {
-        window.requestExamNativeFullscreen(true);
-      }
+      // Keep immersive CSS viewport lock without triggering browser native fullscreen exit-alert banners (#3)
       window.__syncRpTaskbarSafePadding?.();
       if (typeof window.__syncRpHeaderBottom === 'function') {
         window.__syncRpHeaderBottom();

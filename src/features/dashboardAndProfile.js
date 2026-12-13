@@ -3381,10 +3381,14 @@ export function paginateAnnouncements(dir) {
 export function renderHomework() {
   const list = document.getElementById('homework-list');
   const dateFilterInput = document.getElementById('homework-date-filter');
+  const hwCountBadge = document.getElementById('homework-count-badge');
   if (!list) return;
   list.innerHTML = '';
   
   let items = sortMaterialsLatestFirst(portalState.globalData.homework || []).filter(hw => isDashboardNoticeOrHomeworkVisible(hw, portalState.currentUser));
+  if (hwCountBadge) {
+    hwCountBadge.textContent = String(items.length);
+  }
   if (items.length === 0) {
     list.appendChild(createInlineDataLoadStatusEl(false));
     return;
@@ -3594,10 +3598,11 @@ export async function loadMaterials(type, silent = true) {
         renderByType();
       }
 
+      const hasUnhydratedItems = existingForType.some((m) => typeof isMaterialPayloadHydrated === 'function' && !isMaterialPayloadHydrated(m, normType));
       // If this tab's data is already loaded, keep it as-is and silently check for newly updated records
       if (alreadyHasLoadedData) {
         const now = Date.now();
-        if (silent && tabState && (now - tabState.checkedAt) < 60000) {
+        if (silent && tabState && !hasUnhydratedItems && (now - tabState.checkedAt) < 60000) {
           return;
         }
         if (_inFlightMaterialChecks[normType]) {

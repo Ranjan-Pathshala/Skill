@@ -3941,7 +3941,6 @@ export function renderAdminPublishedPlansDirectory() {
           <button type="button" class="btn btn-sm ${_adminPublishedPlansFilter === 'all' ? 'btn-primary' : 'btn-secondary'}" onclick="window.filterAdminPublishedPlansDir('all')">All (${rows.length})</button>
           <button type="button" class="btn btn-sm ${_adminPublishedPlansFilter === 'member' ? 'btn-primary' : 'btn-secondary'}" onclick="window.filterAdminPublishedPlansDir('member')">Member (${memberCount})</button>
           <button type="button" class="btn btn-sm ${_adminPublishedPlansFilter === 'batch' ? 'btn-primary' : 'btn-secondary'}" onclick="window.filterAdminPublishedPlansDir('batch')">Batches (${batchCount})</button>
-          <button type="button" class="btn btn-sm btn-success" onclick="window.addAdminMemberPlanRow()"><i class="fa-solid fa-plus"></i> New Member Plan</button>
         </div>
       </div>
       ${filtered.length > 0 ? `
@@ -4705,15 +4704,15 @@ window.renderAdminFeesManager = async function (forceFetch = false) {
               </td>
               <td class="mono-num"><strong>${escapeHtml(r.UTR || '-')}</strong><div style="font-size:11px; color:var(--text-muted);">${escapeHtml(cleanRem)}</div>${shipLineHtml}</td>
               <td class="mono-num" style="font-size:11.5px;">${escapeHtml(formatReadableFeeDate(r.Timestamp || r.PaymentDate || '-'))}</td>
-              <td>
+              <td style="min-width:190px;">
                 <div style="display:flex; flex-direction:column; gap:5px;">
-                  <div style="display:flex; gap:6px; flex-wrap:wrap;">
+                  <div style="display:flex; gap:6px; flex-wrap:nowrap; align-items:center;">
                     ${isMem
-                      ? `<button type="button" class="btn btn-success btn-sm" onclick="window.adminApproveMemberFeeWithScope('${safeRid}', '${safeUid}', '${safeName}', '${safePlan}', ${vDays})"><i class="fa-solid fa-check-double"></i> Approve &amp; Set Batches</button>`
-                      : `<button type="button" class="btn btn-success btn-sm" onclick="window.adminVerifyFeePayment('${safeRid}', 'approve')"><i class="fa-solid fa-check"></i> Approve</button>`}
-                    <button type="button" class="btn btn-danger btn-sm" onclick="window.adminVerifyFeePayment('${safeRid}', 'reject', '${rejectReasonId}')"><i class="fa-solid fa-xmark"></i> Reject</button>
+                      ? `<button type="button" class="btn btn-success btn-sm" style="white-space:nowrap; flex-shrink:0;" onclick="window.adminApproveMemberFeeWithScope('${safeRid}', '${safeUid}', '${safeName}', '${safePlan}', ${vDays})"><i class="fa-solid fa-check-double"></i> Approve &amp; Set Batches</button>`
+                      : `<button type="button" class="btn btn-success btn-sm" style="white-space:nowrap; flex-shrink:0;" onclick="window.adminVerifyFeePayment('${safeRid}', 'approve')"><i class="fa-solid fa-check"></i> Approve</button>`}
+                    <button type="button" class="btn btn-danger btn-sm" style="white-space:nowrap; flex-shrink:0;" onclick="window.adminVerifyFeePayment('${safeRid}', 'reject', '${rejectReasonId}')"><i class="fa-solid fa-xmark"></i> Reject</button>
                   </div>
-                  <input type="text" id="${rejectReasonId}" class="form-control" placeholder="Optional rejection note..." style="min-height:26px; font-size:11px; padding:3px 7px; margin:0;">
+                  <input type="text" id="${rejectReasonId}" class="form-control" placeholder="Optional rejection note..." style="min-height:26px; font-size:11px; padding:3px 7px; margin:0; min-width:160px;">
                 </div>
               </td>
             </tr>
@@ -4789,8 +4788,7 @@ window.renderAdminFeesManager = async function (forceFetch = false) {
             <p style="margin:3px 0 0 0; font-size:12.5px; color:var(--text-muted);">Manage published Member &amp; Batch fee plans, billing cycles, UPI/QR settings, promo coupons, and student payment approvals.</p>
           </div>
           <div style="display:flex; gap:8px; flex-wrap:wrap;">
-            <button type="button" class="btn btn-secondary btn-sm" onclick="window.renderAdminFeesManager(true)"><i class="fa-solid fa-arrows-rotate"></i> Refresh Fee Data</button>
-            <button type="button" id="adm-save-fee-config-btn-top" class="btn btn-primary btn-sm" onclick="window.saveAdminFeeConfiguration()"><i class="fa-solid fa-floppy-disk"></i> Save All Plans &amp; Fees</button>
+            <button type="button" class="btn btn-secondary btn-sm" style="white-space:nowrap;" onclick="window.renderAdminFeesManager(true)"><i class="fa-solid fa-arrows-rotate"></i> Refresh Fee Data</button>
           </div>
         </div>
 

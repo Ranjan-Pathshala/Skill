@@ -1103,7 +1103,8 @@ export async function startCbtMockTest(testId, overrideLiveMinutes = null, _skip
             if (driveMatch && driveMatch[1] && window.__RP_MEDIA_PROXY_AVAILABLE__ !== false) {
               try {
                 const pResp = await timedCbtFetch(`/api/media-proxy?driveId=${encodeURIComponent(driveMatch[1])}&kind=file`, { credentials: 'same-origin' });
-                if (pResp.ok) remoteText = await pResp.text();
+                const pCt = String(pResp.headers.get('content-type') || '').toLowerCase();
+                if (pResp.ok && !pCt.includes('text/html')) remoteText = await pResp.text();
               } catch (_proxyErr) {}
             }
             if (!remoteText && (window._rpTabActionEpoch || 0) === startTabEpoch) {
@@ -1125,7 +1126,8 @@ export async function startCbtMockTest(testId, overrideLiveMinutes = null, _skip
             if (window.__RP_MEDIA_PROXY_AVAILABLE__ !== false) {
               try {
                 const resp = await timedCbtFetch(`/api/media-proxy?url=${encodeURIComponent(fetchUrl)}&kind=file`, { credentials: 'same-origin' });
-                if (resp.ok) remoteText = await resp.text();
+                const rCt = String(resp.headers.get('content-type') || '').toLowerCase();
+                if (resp.ok && !rCt.includes('text/html')) remoteText = await resp.text();
               } catch (_proxyErr) {}
             }
             if (!remoteText && (isLiveCbtLaunch || (window._rpTabActionEpoch || 0) === startTabEpoch)) {
@@ -1191,8 +1193,11 @@ export async function startCbtMockTest(testId, overrideLiveMinutes = null, _skip
           navigateTo('cbttest', false, false);
         }
 
+      if (typeof window.captureOriginTabForModal === 'function') {
+        window.captureOriginTabForModal(activeLiveObj ? (activeLiveObj._originTab || window.lastOriginTabBeforeTest || 'livetests') : portalState.activeTab);
+      }
       if (!activeLiveObj) {
-        window.lastOriginTabBeforeTest = 'cbttest';
+        window.lastOriginTabBeforeTest = window.lastOriginTabBeforeTest || 'cbttest';
       } else {
         window.lastOriginTabBeforeTest = activeLiveObj._originTab || window.lastOriginTabBeforeTest || 'livetests';
       }
@@ -1396,6 +1401,12 @@ export async function startCbtMockTest(testId, overrideLiveMinutes = null, _skip
       }
       const cbtToastEl = document.getElementById('center-toast');
       if (cbtToastEl) cbtToastEl.style.display = 'none';
+      if (typeof window.resetViewerAndExamScrollPositions === 'function') {
+        window.resetViewerAndExamScrollPositions();
+      }
+      if (typeof window.renderCombinedExamSectionsBar === 'function') {
+        window.renderCombinedExamSectionsBar();
+      }
       window.scrollTo(0, 0);
       if (titleEl) titleEl.innerText = found.title || 'Active CBT Examination';
       if (candEl && portalState.currentUser) candEl.innerText = portalState.currentUser.name || 'Candidate';
@@ -2480,8 +2491,14 @@ export function exitCbtExam(preserveDraft = false) {
           window.applyPendingSwUpdateIfReady();
         }
 
+        if (!window._rpCombinedStageSwitching) {
+          window._rpActiveCombinedLiveTestState = null;
+        }
+        if (typeof window.renderCombinedExamSectionsBar === 'function') {
+          window.renderCombinedExamSectionsBar();
+        }
         if (typeof logPortalAction === 'function') {
-          logPortalAction('EXIT_CBT_EXAM', wasLiveCbt ? `Exited Live CBT Exam to ${liveReturnTab}` : 'Exited CBT Exam to CBT Catalog');
+          logPortalAction('EXIT_CBT_EXAM', wasLiveCbt ? `Exited Live CBT Exam to ${liveReturnTab}` : 'Exited CBT Exam to origin tab');
         }
         if (wasLiveCbt) {
           if (portalState.activeTab !== liveReturnTab && typeof navigateTo === 'function') {
@@ -2497,7 +2514,9 @@ export function exitCbtExam(preserveDraft = false) {
           } catch (catErr) {
             console.warn('CBT catalog render warning on exit:', catErr);
           }
-          if (portalState.activeTab !== 'cbttest' && typeof navigateTo === 'function') {
+          if (typeof window.restoreOriginTabAfterModal === 'function') {
+            window.restoreOriginTabAfterModal('cbttest');
+          } else if (portalState.activeTab !== 'cbttest' && typeof navigateTo === 'function') {
             navigateTo('cbttest', false, true);
           }
         }

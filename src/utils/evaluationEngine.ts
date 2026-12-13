@@ -866,3 +866,87 @@ export function areStenoEquivalentExpressions(expectedExpr: string, typedExpr: s
   return a.every((tok, idx) => tok.word === b[idx].word);
 }
 
+/**
+ * Determines whether a Typing / Skill Typing test has an explicit word or stroke target limit
+ * (either set in Admin Evaluation Rules, selected manually by the user, or sliced via Live Test range).
+ */
+export function hasExplicitTypingWordLimit(
+  rules?: Record<string, any> | null,
+  historyItem?: Record<string, any> | null,
+): boolean {
+  const r = rules && typeof rules === 'object' ? rules : {};
+  const h = historyItem && typeof historyItem === 'object' ? historyItem : {};
+  if (h.hasExplicitWordLimit === true || h.HasExplicitWordLimit === true) return true;
+  if (h.hasExplicitWordLimit === false || h.HasExplicitWordLimit === false) return false;
+  if (Number(r._manualUserLimitApplied) > 0 || Number(h.manualUserLimitApplied) > 0) return true;
+  const initVal = parseInt(String(r.initialWords ?? r.minInitialWords ?? 0), 10);
+  const initMode = String(r.initialWordsMode || '').trim().toLowerCase();
+  if (Number.isFinite(initVal) && initVal > 0 && (initMode === 'custom' || !initMode)) return true;
+  const ov = (h.customOverrides && typeof h.customOverrides === 'object') ? h.customOverrides : null;
+  if (ov && (Number(ov.wordFrom) > 0 || Number(ov.wordTo) > 0)) return true;
+  if (Number(h.wordFrom || h.WordFrom) > 0 || Number(h.wordTo || h.WordTo) > 0) return true;
+  return false;
+}
+
+/**
+ * For Typing / Skill Typing tests WITHOUT an explicit word limit, bounds the reference
+ * token window to prevent naive full-passage LCS from latching onto distant repeated words
+ * and returns the bounded lookahead length. Trailing omissions after the user's last typed
+ * word are excluded during backtracking.
+ */
+export function computeTypingLookaheadBound(
+  refLength: number,
+  userLength: number,
+  shouldExcludeUnreached: boolean,
+): number {
+  if (!shouldExcludeUnreached || userLength <= 0 || refLength <= userLength) {
+    return refLength;
+  }
+  const slack = Math.max(25, Math.ceil(userLength * 0.25));
+  return Math.min(refLength, userLength + slack);
+}
+
+/**
+ * Strictly identifies whether a comparison report belongs to an Audio Dictation test.
+ * Returns FALSE for Typing, Skill Typing, Touch Typing, Pitman Shorthand, and CBT exams
+ * so Steno Pad images and audio-sync review widgets only appear on Audio Dictation reports.
+ */
+export function isStrictAudioDictationReport(
+  historyItem?: Record<string, any> | null,
+  rules?: Record<string, any> | null,
+  examNameVal = '',
+  matchedMaterial?: Record<string, any> | null,
+): boolean {
+  const h = historyItem && typeof historyItem === 'object' ? historyItem : {};
+  const r = rules && typeof rules === 'object' ? rules : {};
+  const rawCbtFlag = h.isCbtExam ?? h.IsCbtExam;
+  const isCbt = rawCbtFlag === true || rawCbtFlag === 1 || ['true', 'yes', '1'].includes(String(rawCbtFlag ?? '').trim().toLowerCase());
+  if (isCbt) return false;
+
+  const tabStr = String(h.tabType || h.TabType || r.tabType || h.evaluationRules?.tabType || '').trim().toLowerCase();
+  const liveCatStr = String(h.liveTestCategory || h.LiveTestCategory || r.liveTestCategory || h.evaluationRules?.liveTestCategory || '').trim().toLowerCase();
+  const matType = String(matchedMaterial?.Type || matchedMaterial?.type || '').trim().toLowerCase();
+  const subtabKey = String(h.activeTestSubtabKey || h.subtabKey || '').trim().toLowerCase();
+
+  if (
+    tabStr === 'cbttest' || liveCatStr === 'cbttest' ||
+    tabStr === 'pitman' || liveCatStr === 'pitman' || matType === 'pitman' || subtabKey.startsWith('pitman') ||
+    tabStr === 'typingtest' || tabStr === 'learningtyping' || liveCatStr === 'typingtest' || matType === 'typingtest' || subtabKey.startsWith('typing') || subtabKey.startsWith('learning')
+  ) {
+    return false;
+  }
+
+  if (tabStr === 'audio' || liveCatStr === 'audio' || matType === 'audio' || subtabKey.startsWith('audio')) {
+    return true;
+  }
+
+  const labelLow = String(examNameVal || h.ExamName || h.examName || h.TestTitle || h.Category || h.Type || '').toLowerCase();
+  if (labelLow.includes('pitman') || labelLow.includes('typing') || labelLow.includes('touch-typing') || labelLow.includes('learning') || labelLow.includes('cbt') || labelLow.includes('mcq')) {
+    if (!labelLow.includes('audio') && !labelLow.includes('dictation')) {
+      return false;
+    }
+  }
+  return labelLow.includes('audio') || labelLow.includes('dictation');
+}
+
+

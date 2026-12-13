@@ -33,6 +33,9 @@ import {
   getPunctRuleModeLabel,
   buildEvaluationTokens,
   areStenoEquivalentExpressions,
+  hasExplicitTypingWordLimit,
+  computeTypingLookaheadBound,
+  isStrictAudioDictationReport,
 } from './evaluationEngine.ts';
 import {
   normalizeBatchList,
@@ -1950,5 +1953,32 @@ test('mediaProxy resolves direct CDN/preview/download URLs for all media kinds o
     }
   }
 });
+
+test('hasExplicitTypingWordLimit, computeTypingLookaheadBound, and isStrictAudioDictationReport behave strictly as specified', () => {
+  assert.equal(hasExplicitTypingWordLimit({}), false);
+  assert.equal(hasExplicitTypingWordLimit({ initialWords: 0, initialWordsMode: 'all' }), false);
+  assert.equal(hasExplicitTypingWordLimit({ initialWords: 350, initialWordsMode: 'custom' }), true);
+  assert.equal(hasExplicitTypingWordLimit({ initialWords: 400 }), true);
+  assert.equal(hasExplicitTypingWordLimit({ _manualUserLimitApplied: 250 }), true);
+  assert.equal(hasExplicitTypingWordLimit({}, { hasExplicitWordLimit: true }), true);
+  assert.equal(hasExplicitTypingWordLimit({}, { hasExplicitWordLimit: false }), false);
+  assert.equal(hasExplicitTypingWordLimit({}, { wordFrom: 1, wordTo: 300 }), true);
+
+  assert.equal(computeTypingLookaheadBound(1000, 0, true), 1000);
+  assert.equal(computeTypingLookaheadBound(1000, 200, false), 1000);
+  assert.equal(computeTypingLookaheadBound(1000, 200, true), Math.min(1000, 200 + Math.max(25, Math.ceil(200 * 0.25))));
+  assert.equal(computeTypingLookaheadBound(50, 48, true), 50);
+
+  // Strict Audio Dictation report detection (Steno Pad only on Audio, NEVER on Typing/Skill Typing/Pitman/CBT)
+  assert.equal(isStrictAudioDictationReport({ tabType: 'audio', examName: '80 WPM Audio Dictation' }), true);
+  assert.equal(isStrictAudioDictationReport({ tabType: 'typingtest', examName: 'SSC Skill Typing Test' }), false);
+  assert.equal(isStrictAudioDictationReport({ tabType: 'pitman', examName: 'Pitman Exercise 42' }), false);
+  assert.equal(isStrictAudioDictationReport({ tabType: 'learningtyping', examName: 'Touch Typing Drill' }), false);
+  assert.equal(isStrictAudioDictationReport({ tabType: 'cbttest', examName: 'SSC CBT Mock 1', isCbtExam: true }), false);
+  assert.equal(isStrictAudioDictationReport({ examName: 'Live Skill Typing Exam' }), false);
+  assert.equal(isStrictAudioDictationReport({ examName: 'Live Pitman Shorthand Test' }), false);
+  assert.equal(isStrictAudioDictationReport({ examName: 'Live Audio Dictation Test' }), true);
+});
+
 
 

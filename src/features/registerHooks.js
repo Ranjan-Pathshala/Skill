@@ -36,6 +36,9 @@ import {
   removeUselessPreTranscribeToolbars,
   updateCbtRevisionCountsUI,
 } from './cbtArena.js';
+import {
+  isStrictAudioDictationReport,
+} from '../utils/evaluationEngine.ts';
 
 let _hooksRegistered = false;
 
@@ -321,24 +324,7 @@ export function registerPortalHooks() {
                         const tTokens = typedText ? typedText.split(/\s+/).filter(Boolean) : [];
                         const tLowerSet = new Set(tTokens.map(w => w.toLowerCase().replace(/[^a-z0-9]/g, '')));
 
-                        const examLabelLower = String(item.ExamName || item.examName || item.TestTitle || item.Category || item.Type || '').toLowerCase();
-                        const ruleTabLower = String(item.evaluationRules?.tabType || item.tabType || '').toLowerCase();
-                        const isTypingComparison = (
-                            ruleTabLower === 'typingtest' ||
-                            ruleTabLower === 'learningtyping' ||
-                            examLabelLower.includes('typing') ||
-                            examLabelLower.includes('touch-typing') ||
-                            examLabelLower.includes('learning')
-                        ) && !examLabelLower.includes('audio') && !examLabelLower.includes('transcrib') && !examLabelLower.includes('dictation');
-                        const isAudioOrTranscribeComparison = !isTypingComparison && (
-                            ruleTabLower === 'audio' ||
-                            ruleTabLower === 'pitman' ||
-                            examLabelLower.includes('audio') ||
-                            examLabelLower.includes('dictation') ||
-                            examLabelLower.includes('transcrib') ||
-                            examLabelLower.includes('steno') ||
-                            examLabelLower.includes('pitman')
-                        );
+                        const isAudioOrTranscribeComparison = isStrictAudioDictationReport(item, item?.evaluationRules || null, String(item.ExamName || item.examName || item.TestTitle || ''));
 
                         // Build Interactive Shorthand Outline Hover Dictionary + Synchronized Audio-to-Word Karaoke Replay strip (Audio/Transcribe ONLY)
                         const interactiveWordsHtml = isAudioOrTranscribeComparison ? oTokens.slice(0, 90).map((word, wIdx) => {
@@ -600,11 +586,8 @@ export function registerPortalHooks() {
     setTimeout(() => {
       const compItem = window._currentComparisonItem;
       const existingPadStudio = document.getElementById('rp-pad-annotation-studio-card');
-      const rawCbtFlag = compItem?.isCbtExam ?? compItem?.IsCbtExam;
-      const tabStr = String(compItem?.evaluationRules?.tabType || compItem?.tabType || compItem?.TabType || '').toLowerCase();
-      const liveCatStr = String(compItem?.liveTestCategory || compItem?.LiveTestCategory || compItem?.evaluationRules?.liveTestCategory || '').toLowerCase();
-      const isStrictCbt = rawCbtFlag === true || rawCbtFlag === 1 || ['true', 'yes', '1'].includes(String(rawCbtFlag ?? '').trim().toLowerCase()) || tabStr === 'cbttest' || liveCatStr === 'cbttest';
-      if (isStrictCbt) {
+      const isStrictAudio = isStrictAudioDictationReport(compItem, compItem?.evaluationRules || null, String(compItem?.ExamName || compItem?.examName || ''));
+      if (!isStrictAudio) {
         if (existingPadStudio) existingPadStudio.remove();
         return;
       }

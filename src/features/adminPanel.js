@@ -7559,10 +7559,8 @@ export function adjustAdminUploadForm() {
         const hideAccessForTypes = ['homework', 'announcement', 'announcements', 'video', 'videos'];
         const shouldHide = hideAccessForTypes.includes(normalizedType);
         groupAccess.style.display = shouldHide ? 'none' : 'block';
-        const hideDlPermForTypes = ['homework', 'announcement', 'announcements'];
-        const groupDlPerm = document.getElementById('group-adm-download-perm');
-        if (groupDlPerm) groupDlPerm.style.display = hideDlPermForTypes.includes(normalizedType) ? 'none' : 'block';
       }
+      syncAdminUploadDownloadPermVisibility(normalizedType);
 
       if (autoFetchVideoBtn) autoFetchVideoBtn.style.display = 'none';
       if (groupTimeLimit) groupTimeLimit.style.display = 'none';
@@ -7837,6 +7835,34 @@ export function applyLearningFingerRowTemplatePreset(focusVal) {
       }
     }
 
+export function syncAdminUploadDownloadPermVisibility(explicitType = '') {
+      const rawType = explicitType || document.getElementById('adm-upload-type')?.value || '';
+      const normalizedType = String(rawType).toLowerCase().replace(/[-_\s]/g, '').trim();
+      const groupDlPerm = document.getElementById('group-adm-download-perm');
+      if (!groupDlPerm) return;
+      const hideDlPermForTypes = ['homework', 'announcement', 'announcements'];
+      const accessLevel = String(document.getElementById('adm-upload-access')?.value || 'user').toLowerCase().trim();
+      // Public materials are downloadable by all; only show role-based Download Permission selector for User/Member/Admin/Superadmin
+      const shouldHideDl = hideDlPermForTypes.includes(normalizedType) || accessLevel === 'public';
+      groupDlPerm.style.display = shouldHideDl ? 'none' : 'block';
+    }
+window.syncAdminUploadDownloadPermVisibility = syncAdminUploadDownloadPermVisibility;
+
+export function toggleAdminScheduleOptions(forceOpen) {
+      const body = document.getElementById('adm-schedule-controls-body');
+      const btn = document.getElementById('adm-schedule-toggle-btn');
+      const chev = document.getElementById('adm-schedule-toggle-chevron');
+      const clearBtn = document.getElementById('adm-schedule-clear-btn');
+      if (!body) return;
+      const isOpen = body.style.display !== 'none' && body.style.display !== '';
+      const nextOpen = typeof forceOpen === 'boolean' ? forceOpen : !isOpen;
+      body.style.display = nextOpen ? 'grid' : 'none';
+      if (btn) btn.setAttribute('aria-expanded', nextOpen ? 'true' : 'false');
+      if (chev) chev.className = nextOpen ? 'fa-solid fa-chevron-up' : 'fa-solid fa-chevron-down';
+      if (clearBtn) clearBtn.style.display = nextOpen ? 'inline-flex' : 'none';
+    }
+window.toggleAdminScheduleOptions = toggleAdminScheduleOptions;
+
 export async function handleAdminMaterialUpload() {
       const type = document.getElementById('adm-upload-type')?.value || '';
       const title = (document.getElementById('adm-upload-title')?.value || '').trim();
@@ -8055,9 +8081,18 @@ export async function handleAdminMaterialUpload() {
       const resolvedAttachedPdfUrl = isVideoUploadType ? (rawAttachedPdfInput || '') : '';
       const generalDlSpec = getAdminUploadDownloadableSpec();
       const rawPdfDlInput = String(document.getElementById('adm-upload-attached-pdf-downloadable')?.value || 'No').trim();
-      const resolvedPdfDownloadable = (generalDlSpec && generalDlSpec !== 'No')
-        ? generalDlSpec
-        : ((isVideoUploadType && resolvedAttachedPdfUrl && rawPdfDlInput.toLowerCase() !== 'no') ? rawPdfDlInput : 'No');
+      const resolvedPdfDownloadable = (String(accessVal || '').toLowerCase().trim() === 'public')
+        ? 'Yes'
+        : ((generalDlSpec && generalDlSpec !== 'No')
+            ? generalDlSpec
+            : ((isVideoUploadType && resolvedAttachedPdfUrl && rawPdfDlInput.toLowerCase() !== 'no') ? rawPdfDlInput : 'No'));
+
+      const preservedCreatedAt = (editIdSnapshot && origSnap && (origSnap.CreatedAt || origSnap.UploadedDate || origSnap.CreatedDate || origSnap.PostedDate))
+        ? String(origSnap.CreatedAt || origSnap.UploadedDate || origSnap.CreatedDate || origSnap.PostedDate)
+        : nowIso;
+      const preservedUploadTs = (editIdSnapshot && origSnap && Number(origSnap._uploadTimestamp) > 0)
+        ? Number(origSnap._uploadTimestamp)
+        : (editIdSnapshot ? (Date.parse(preservedCreatedAt) || nowMs) : nowMs);
 
       const payload = {
         id: editIdSnapshot || undefined,
@@ -8085,8 +8120,8 @@ export async function handleAdminMaterialUpload() {
         mediaStartTime: mediaStartTimeVal,
         mediaEndTime: mediaEndTimeVal,
         mergedAudioTracks: mergedAudioTracksVal,
-        createdAt: nowIso,
-        _uploadTimestamp: nowMs
+        createdAt: preservedCreatedAt,
+        _uploadTimestamp: preservedUploadTs
       };
 
       const action = editIdSnapshot ? 'updateMaterial' : 'uploadMaterial';
@@ -8143,16 +8178,28 @@ export async function handleAdminMaterialUpload() {
               MergedAudioTracks: mergedAudioTracksVal,
               PdfDownloadable: finalPdfDownloadable
             }),
-            CreatedAt: nowIso,
-            UploadedDate: nowIso,
-            _uploadTimestamp: nowMs
+            CreatedAt: preservedCreatedAt,
+            UploadedDate: preservedCreatedAt,
+            _uploadTimestamp: preservedUploadTs
           };
           if (editIdSnapshot) {
             const replaceInArr = (arr, itemObj = newMatObj) => {
               if (!Array.isArray(arr)) return;
               const idx = arr.findIndex(x => String(x.ID || x.id || '').trim() === editIdSnapshot || String(x.ID || x.id || '').trim() === resolvedMatId);
-              if (idx !== -1) arr[idx] = { ...arr[idx], ...itemObj };
-              else arr.unshift(itemObj);
+              if (idx !== -1) {
+                const prev = arr[idx] || {};
+                arr[idx] = {
+                  ...prev,
+                  ...itemObj,
+                  CreatedAt: prev.CreatedAt || itemObj.CreatedAt,
+                  UploadedDate: prev.UploadedDate || itemObj.UploadedDate,
+                  CreatedDate: prev.CreatedDate || itemObj.CreatedDate,
+                  PostedDate: prev.PostedDate || itemObj.PostedDate,
+                  _uploadTimestamp: prev._uploadTimestamp || itemObj._uploadTimestamp
+                };
+              } else {
+                arr.unshift(itemObj);
+              }
             };
             replaceInArr(portalState.materialsData);
             if (portalState.globalData) replaceInArr(portalState.globalData.materials);
@@ -8164,7 +8211,7 @@ export async function handleAdminMaterialUpload() {
                 Details: finalContentUrl,
                 TargetDate: payload.targetDate,
                 TargetBatch: payload.targetBatch || 'ALL_BATCHES',
-                CreatedDate: nowIso,
+                CreatedDate: preservedCreatedAt,
                 PublishAt: publishAtVal || '-',
                 ExpireAt: expireAtVal || '-',
                 AutoDeleteDays: autoDeleteDaysVal || '-',
@@ -8176,7 +8223,7 @@ export async function handleAdminMaterialUpload() {
                 ID: resolvedMatId,
                 Title: payload.title,
                 Content: finalContentUrl,
-                PostedDate: nowIso,
+                PostedDate: preservedCreatedAt,
                 TargetBatch: payload.targetBatch || 'ALL_BATCHES',
                 PublishAt: publishAtVal || '-',
                 ExpireAt: expireAtVal || '-',
@@ -8472,6 +8519,7 @@ export function editMaterialItem(id) {
       if (document.getElementById('adm-upload-access')) {
         document.getElementById('adm-upload-access').value = isAccessHidden ? 'public' : (item.AccessLevel || 'user');
       }
+      syncAdminUploadDownloadPermVisibility(normalizedType);
 
       if (document.getElementById('adm-upload-time-limit')) document.getElementById('adm-upload-time-limit').value = item.TimeLimit && item.TimeLimit !== '-' ? item.TimeLimit : '';
       if (document.getElementById('adm-upload-medium')) document.getElementById('adm-upload-medium').value = (item.Medium && item.Medium !== '-') ? item.Medium : 'English';
@@ -8496,10 +8544,15 @@ export function editMaterialItem(id) {
         const pad = n => String(n).padStart(2, '0');
         return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
       };
-      if (document.getElementById('adm-upload-publish-at')) document.getElementById('adm-upload-publish-at').value = toLocalInput(parsedMeta.PublishAt || item.PublishAt);
-      if (document.getElementById('adm-upload-expire-at')) document.getElementById('adm-upload-expire-at').value = toLocalInput(parsedMeta.ExpireAt || item.ExpireAt);
-      if (document.getElementById('adm-upload-autodelete-days')) document.getElementById('adm-upload-autodelete-days').value = (parsedMeta.AutoDeleteDays && parsedMeta.AutoDeleteDays !== '-') ? parsedMeta.AutoDeleteDays : ((item.AutoDeleteDays && item.AutoDeleteDays !== '-') ? item.AutoDeleteDays : (parsedMeta.AutoDeleteAt || item.AutoDeleteAt ? 'custom' : ''));
-      if (document.getElementById('adm-upload-autodelete-at')) document.getElementById('adm-upload-autodelete-at').value = toLocalInput(parsedMeta.AutoDeleteAt || item.AutoDeleteAt);
+      const editPubVal = toLocalInput(parsedMeta.PublishAt || item.PublishAt);
+      const editExpVal = toLocalInput(parsedMeta.ExpireAt || item.ExpireAt);
+      const editAutoDelDays = (parsedMeta.AutoDeleteDays && parsedMeta.AutoDeleteDays !== '-') ? parsedMeta.AutoDeleteDays : ((item.AutoDeleteDays && item.AutoDeleteDays !== '-') ? item.AutoDeleteDays : (parsedMeta.AutoDeleteAt || item.AutoDeleteAt ? 'custom' : ''));
+      const editAutoDelAt = toLocalInput(parsedMeta.AutoDeleteAt || item.AutoDeleteAt);
+      if (document.getElementById('adm-upload-publish-at')) document.getElementById('adm-upload-publish-at').value = editPubVal;
+      if (document.getElementById('adm-upload-expire-at')) document.getElementById('adm-upload-expire-at').value = editExpVal;
+      if (document.getElementById('adm-upload-autodelete-days')) document.getElementById('adm-upload-autodelete-days').value = editAutoDelDays;
+      if (document.getElementById('adm-upload-autodelete-at')) document.getElementById('adm-upload-autodelete-at').value = editAutoDelAt;
+      toggleAdminScheduleOptions(Boolean(editPubVal || editExpVal || editAutoDelDays || editAutoDelAt));
       if (document.getElementById('adm-upload-media-start')) {
         document.getElementById('adm-upload-media-start').value = normalizeMediaClipTimeValue(parsedMeta.MediaStartTime) || normalizeMediaClipTimeValue(item.MediaStartTime) || '';
       }
@@ -8709,6 +8762,7 @@ export function cancelEditingMaterial(silent = false, _bypassUnsavedGuard = fals
       if (submitBtn) submitBtn.innerText = 'Upload Item';
       const cancelBtn = document.getElementById('adm-upload-cancel-btn');
       if (cancelBtn) cancelBtn.innerText = 'Clear / Reset';
+      toggleAdminScheduleOptions(false);
       adjustAdminUploadForm();
       if (typeof autoCalculateWordsAndStrokes === 'function') autoCalculateWordsAndStrokes();
       if (!silent) showToast('Edit cancelled / form reset successfully.');
@@ -9785,9 +9839,12 @@ window.previewAdminMaterialItem = async function (id) {
             const proxyUrl = driveMatch && driveMatch[1]
               ? `/api/media-proxy?driveId=${encodeURIComponent(driveMatch[1])}&kind=file`
               : `/api/media-proxy?url=${encodeURIComponent(fetchUrl)}&kind=file`;
-            const resp = await timedPreviewFetch(proxyUrl, { credentials: 'same-origin' });
-            lastErrStatus = resp.status;
-            if (resp.ok) remoteText = await resp.text();
+            try {
+              const resp = await timedPreviewFetch(proxyUrl, { credentials: 'same-origin' });
+              lastErrStatus = resp.status;
+              const pCt = String(resp.headers.get('content-type') || '').toLowerCase();
+              if (resp.ok && !pCt.includes('text/html')) remoteText = await resp.text();
+            } catch (_previewProxyErr) {}
           }
           if (!remoteText && (window._rpTabActionEpoch || 0) === startTabEpoch && driveMatch && driveMatch[1] && typeof apiCall === 'function') {
             const gasRes = await apiCall('getDriveFileBase64', { fileUrl: primaryMediaUrl, url: primaryMediaUrl, fileId: driveMatch[1] }, true);
@@ -10216,11 +10273,11 @@ export function renderAdminMaterialsTable() {
         <colgroup>
           <col style="width:36px;">
           <col style="width:9%;">
-          <col style="width:25%;">
+          <col style="width:23%;">
+          <col style="width:15%;">
+          <col style="width:11%;">
           <col style="width:16%;">
-          <col style="width:12%;">
-          <col style="width:16%;">
-          <col style="width:18%;">
+          <col style="width:22%; min-width:190px;">
         </colgroup>
         <thead>
           <tr style="background:var(--background); color:var(--secondary);">
