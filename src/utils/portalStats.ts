@@ -185,3 +185,36 @@ export function computeDualTimeSpeedSummary(row: Record<string, unknown> | null 
       : `${Math.round(userMinutes * 100) / 100} mins`,
   };
 }
+
+export interface HomeworkDateSelectionInput {
+  todayDate: string;
+  currentSelectedDate?: string;
+  userExplicitlySelected?: boolean;
+  availableDates: string[];
+}
+
+export interface HomeworkDateSelectionResult {
+  targetDate: string;
+  keepUserSelection: boolean;
+}
+
+/**
+ * Resolves which date the Daily Homework Tracker should display.
+ * Always defaults to today's date automatically on load — even when today has
+ * 0 homeworks — and only switches to another date if the user explicitly picked
+ * an uploaded date from the calendar/shortcut and it still has homework.
+ */
+export function resolveHomeworkDateSelection(input: HomeworkDateSelectionInput): HomeworkDateSelectionResult {
+  const today = String(input?.todayDate || '').trim();
+  const current = String(input?.currentSelectedDate || '').trim();
+  const availSet = new Set(
+    (Array.isArray(input?.availableDates) ? input.availableDates : [])
+      .map((d) => String(d || '').trim())
+      .filter(Boolean)
+  );
+  if (input?.userExplicitlySelected && current && availSet.has(current)) {
+    return { targetDate: current, keepUserSelection: true };
+  }
+  return { targetDate: today, keepUserSelection: false };
+}
+

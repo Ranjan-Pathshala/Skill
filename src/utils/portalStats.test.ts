@@ -10,6 +10,7 @@ import {
   sanitizePdfText,
   parseDurationMinutesFromLabel,
   computeDualTimeSpeedSummary,
+  resolveHomeworkDateSelection,
 } from './portalStats.ts';
 import {
   buildDirectNativeDownloadUrl,
@@ -837,5 +838,62 @@ test('Large PDFs (400MB), large/video/cross-tab downloads, fullscreen alerts, au
   assert.ok(dashJs.includes('function _positionHomeworkCalendarPopover()'), 'Homework calendar popover must clamp cleanly inside viewport bounds');
   assert.ok(!dashJs.includes('Uploaded on Date •'), 'Homework badge must show clean per-date uploaded count without total suffix');
 });
+
+test('Daily Homework Tracker always defaults to todayDate unless user explicitly picked a valid uploaded date', () => {
+  // 1. No homework uploaded anywhere -> still defaults to today
+  assert.deepEqual(
+    resolveHomeworkDateSelection({
+      todayDate: '2026-12-13',
+      currentSelectedDate: '',
+      userExplicitlySelected: false,
+      availableDates: [],
+    }),
+    { targetDate: '2026-12-13', keepUserSelection: false }
+  );
+
+  // 2. Homework exists on older dates only -> still defaults to today automatically on initial render
+  assert.deepEqual(
+    resolveHomeworkDateSelection({
+      todayDate: '2026-12-13',
+      currentSelectedDate: '2026-12-10',
+      userExplicitlySelected: false,
+      availableDates: ['2026-12-10', '2026-12-08'],
+    }),
+    { targetDate: '2026-12-13', keepUserSelection: false }
+  );
+
+  // 3. User explicitly clicked an uploaded date -> preserves user selection while items exist
+  assert.deepEqual(
+    resolveHomeworkDateSelection({
+      todayDate: '2026-12-13',
+      currentSelectedDate: '2026-12-10',
+      userExplicitlySelected: true,
+      availableDates: ['2026-12-10', '2026-12-08'],
+    }),
+    { targetDate: '2026-12-10', keepUserSelection: true }
+  );
+
+  // 4. User had picked a date whose homework was later removed -> resets cleanly back to today
+  assert.deepEqual(
+    resolveHomeworkDateSelection({
+      todayDate: '2026-12-13',
+      currentSelectedDate: '2026-12-10',
+      userExplicitlySelected: true,
+      availableDates: ['2026-12-08'],
+    }),
+    { targetDate: '2026-12-13', keepUserSelection: false }
+  );
+
+  const dashJs = fs.readFileSync(path.resolve(process.cwd(), 'src/features/dashboardAndProfile.js'), 'utf8');
+  const authJs = fs.readFileSync(path.resolve(process.cwd(), 'src/features/authAndNavigation.js'), 'utf8');
+  const apiCore = fs.readFileSync(path.resolve(process.cwd(), 'src/features/apiAndCore.js'), 'utf8');
+
+  assert.ok(!dashJs.includes("pickerLabel.textContent = 'No Homework Dates'"), 'Homework picker must show formatted date instead of "No Homework Dates"');
+  assert.ok(dashJs.includes('resolveHomeworkDateSelection({'), 'renderHomework must use resolveHomeworkDateSelection');
+  assert.ok(dashJs.includes('export function stopDashboardAutoTimers()'), 'dashboardAndProfile.js must export stopDashboardAutoTimers for logout cleanup');
+  assert.ok(apiCore.includes("window.stopDashboardAutoTimers === 'function'"), 'cleanupAllAuthAndSessionResources must invoke stopDashboardAutoTimers');
+  assert.ok(authJs.includes('!isAuthVisible || document.hidden || _showcaseAutoScrollPaused'), 'Showcase marquee RAF loop must stop when auth view is hidden');
+});
+
 
 

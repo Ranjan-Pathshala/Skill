@@ -16,7 +16,7 @@ import { renderAdminEvaluationRulesTable, renderLiveTestsEverywhere } from './me
 import { buildAlphabetBar, checkMaterialAccessPermissions, getUniversalUrl, initTypingTestWizard, populateWordsCategoryDropdown, renderMaterialsList, renderPitmanList, renderWords } from './typingAndEvaluation.js';
 import { renderCbtTestCatalog } from './cbtArena.js';
 import { isGoogleDriveOrDocsUrl } from '../utils/mediaProxy.ts';
-import { resolveAuthoritativeFooterStats } from '../utils/portalStats.ts';
+import { resolveAuthoritativeFooterStats, resolveHomeworkDateSelection } from '../utils/portalStats.ts';
 import { ensureChartJs, ensureD3 } from '../utils/lazyScripts.ts';
 import { computeLeaderboardDualSpeeds } from '../utils/enterpriseHelpers.ts';
 import { registerCardBoundaryRetryHandler, renderCardBoundaryNode } from '../utils/cardErrorBoundary.ts';
@@ -1686,6 +1686,17 @@ export function startToppersCarouselAutoScroll() {
           track.scrollBy({ left: 265, behavior: 'smooth' });
         }
       }, 3200);
+    }
+
+export function stopDashboardAutoTimers() {
+      pauseDashboardCarouselAutoScroll();
+      if (_toppersAutoScrollTimer) {
+        clearInterval(_toppersAutoScrollTimer);
+        _toppersAutoScrollTimer = null;
+      }
+    }
+if (typeof window !== 'undefined') {
+      window.stopDashboardAutoTimers = stopDashboardAutoTimers;
     }
 
 export function buildGlobalUniqueUserRankings(entries) {
@@ -3384,6 +3395,7 @@ export function paginateAnnouncements(dir) {
 let _hwCalViewYear = null;
 let _hwCalViewMonth = null;
 let _hwCalOutsideClickBound = false;
+let _hwUserSelectedDate = false;
 
 function _formatHomeworkDateLabel(isoDateStr) {
   const s = String(isoDateStr || '').trim();
@@ -3419,7 +3431,8 @@ function _renderHomeworkCalendarPopover() {
   const dateFilterInput = document.getElementById('homework-date-filter');
   if (!pop) return;
   const { dateMap, availableDates } = _buildHomeworkDateBuckets();
-  const selectedDate = (dateFilterInput && dateFilterInput.value) ? dateFilterInput.value : (availableDates[0] || getLocalDateString());
+  const todayStr = getLocalDateString();
+  const selectedDate = (dateFilterInput && dateFilterInput.value) ? dateFilterInput.value : todayStr;
 
   if (_hwCalViewYear === null || _hwCalViewMonth === null) {
     const m = String(selectedDate || '').match(/^(\d{4})-(\d{2})-/);
@@ -3438,7 +3451,6 @@ function _renderHomeworkCalendarPopover() {
   const monthTitle = new Date(year, month, 1).toLocaleDateString('en-US', { month: 'long', year: 'numeric' });
   const firstDayOfWeek = new Date(year, month, 1).getDay();
   const daysInMonth = new Date(year, month + 1, 0).getDate();
-  const todayStr = getLocalDateString();
 
   const weekdays = ['Su', 'Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa'];
   let cellsHtml = weekdays.map(d => `<div style="text-align:center; font-size:10px; font-weight:800; color:var(--text-muted); padding:3px 0;">${d}</div>`).join('');
@@ -3462,8 +3474,11 @@ function _renderHomeworkCalendarPopover() {
         </button>
       `;
     } else {
+      const emptyBorder = isToday ? '1px dashed rgba(37, 99, 235, 0.55)' : '1px solid transparent';
+      const emptyOpacity = isToday ? '0.62' : '0.32';
+      const emptyTitle = isToday ? `Today (${iso}) — No homework uploaded` : `No homework uploaded on ${iso}`;
       cellsHtml += `
-        <button type="button" disabled aria-disabled="true" title="No homework uploaded on ${iso}" style="height:32px; border-radius:8px; border:1px solid transparent; background:transparent; color:var(--text-muted); opacity:0.32; font-size:11px; font-weight:600; cursor:not-allowed; pointer-events:none; display:flex; align-items:center; justify-content:center; padding:0;">
+        <button type="button" disabled aria-disabled="true" title="${emptyTitle}" style="height:32px; border-radius:8px; border:${emptyBorder}; background:transparent; color:var(--text-muted); opacity:${emptyOpacity}; font-size:11px; font-weight:${isToday ? '800' : '600'}; cursor:not-allowed; pointer-events:none; display:flex; align-items:center; justify-content:center; padding:0;">
           ${day}
         </button>
       `;
@@ -3575,6 +3590,7 @@ export function shiftHomeworkCalendarMonth(delta, ev) {
 export function selectHomeworkCalendarDate(isoDateStr) {
   const { dateMap } = _buildHomeworkDateBuckets();
   if (!isoDateStr || !dateMap[isoDateStr] || dateMap[isoDateStr].length === 0) return;
+  _hwUserSelectedDate = true;
   const dateFilterInput = document.getElementById('homework-date-filter');
   if (dateFilterInput) dateFilterInput.value = isoDateStr;
   const m = String(isoDateStr).match(/^(\d{4})-(\d{2})-/);
@@ -3603,34 +3619,22 @@ export function renderHomework() {
 
   const { items, dateMap, availableDates } = _buildHomeworkDateBuckets();
   const totalUploaded = items.length;
+  const todayStr = getLocalDateString();
+  const currentSelected = (dateFilterInput && dateFilterInput.value) ? String(dateFilterInput.value).trim() : '';
 
-  if (totalUploaded === 0 || availableDates.length === 0) {
-    if (dateFilterInput) dateFilterInput.value = '';
-    if (pickerLabel) pickerLabel.textContent = 'No Homework Dates';
-    if (pickerBtn) {
-      pickerBtn.disabled = true;
-      pickerBtn.style.opacity = '0.55';
-      pickerBtn.style.cursor = 'not-allowed';
-    }
-    if (hwCountBadge) {
-      hwCountBadge.textContent = '0 Homework Uploaded';
-    }
-    _closeHomeworkCalendarPopover();
-    list.appendChild(createInlineDataLoadStatusEl(false));
-    return;
-  }
+  const resolved = resolveHomeworkDateSelection({
+    todayDate: todayStr,
+    currentSelectedDate: currentSelected,
+    userExplicitlySelected: _hwUserSelectedDate,
+    availableDates,
+  });
+  _hwUserSelectedDate = resolved.keepUserSelection;
+  const targetDate = resolved.targetDate || todayStr;
 
   if (pickerBtn) {
     pickerBtn.disabled = false;
     pickerBtn.style.opacity = '1';
     pickerBtn.style.cursor = 'pointer';
-  }
-
-  const todayStr = getLocalDateString();
-  let targetDate = (dateFilterInput && dateFilterInput.value) ? String(dateFilterInput.value).trim() : '';
-  // Enforce selectable dates only: if current/empty date has no uploaded homework, auto-pick today (if it has homework) or latest uploaded homework date
-  if (!targetDate || !dateMap[targetDate] || dateMap[targetDate].length === 0) {
-    targetDate = (dateMap[todayStr] && dateMap[todayStr].length > 0) ? todayStr : availableDates[0];
   }
   if (dateFilterInput) dateFilterInput.value = targetDate;
   if (pickerLabel) pickerLabel.textContent = _formatHomeworkDateLabel(targetDate);
@@ -3638,6 +3642,32 @@ export function renderHomework() {
   const filteredItems = dateMap[targetDate] || [];
   if (hwCountBadge) {
     hwCountBadge.textContent = `${filteredItems.length} ${filteredItems.length === 1 ? 'Homework' : 'Homeworks'} Uploaded`;
+  }
+
+  if (filteredItems.length === 0) {
+    if (window.isPortalDataLoading && totalUploaded === 0) {
+      list.appendChild(createInlineDataLoadStatusEl(false));
+      return;
+    }
+    const emptyCard = document.createElement('div');
+    emptyCard.style.cssText = 'padding: 16px 14px; background: var(--background); border: 1px dashed var(--border); border-radius: 10px; display: flex; flex-direction: column; align-items: flex-start; gap: 8px;';
+    const latestDate = availableDates[0] || '';
+    const isTodayTarget = targetDate === todayStr;
+    const latestBtnHtml = latestDate
+      ? `<button type="button" class="btn btn-secondary btn-sm" style="font-size: 11.5px; padding: 5px 10px;" onclick="window.selectHomeworkCalendarDate && window.selectHomeworkCalendarDate('${escapeHtml(latestDate)}')"><i class="fa-regular fa-calendar-check"></i> View Latest (${escapeHtml(_formatHomeworkDateLabel(latestDate))})</button>`
+      : '';
+    emptyCard.innerHTML = `
+      <div style="font-size: 13px; font-weight: 700; color: var(--secondary); display: flex; align-items: center; gap: 7px;">
+        <i class="fa-regular fa-calendar-xmark" style="color: var(--text-muted);"></i>
+        <span>No homework uploaded for ${isTodayTarget ? `today (${escapeHtml(_formatHomeworkDateLabel(targetDate))})` : escapeHtml(_formatHomeworkDateLabel(targetDate))}.</span>
+      </div>
+      <div style="font-size: 11.5px; color: var(--text-muted); line-height: 1.45;">
+        ${latestDate ? 'Click the date button above to inspect previous uploaded dates from the calendar.' : 'Any daily homework posted by your instructor will appear here automatically.'}
+      </div>
+      ${latestBtnHtml ? `<div style="margin-top: 2px;">${latestBtnHtml}</div>` : ''}
+    `;
+    list.appendChild(emptyCard);
+    return;
   }
 
   const groupedByDate = { [targetDate]: filteredItems };
@@ -3781,6 +3811,7 @@ export function resetLoadedMaterialTabsCache() {
       Object.keys(_inFlightMaterialChecks).forEach((k) => { delete _inFlightMaterialChecks[k]; });
       _hwCalViewYear = null;
       _hwCalViewMonth = null;
+      _hwUserSelectedDate = false;
       const hwDateInput = document.getElementById('homework-date-filter');
       if (hwDateInput) hwDateInput.value = '';
       _closeHomeworkCalendarPopover();

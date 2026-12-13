@@ -3071,7 +3071,10 @@ export function cleanupAllAuthAndSessionResources() {
           }
         });
       }
-      // 4. Clear dashboard banner & toppers scroll timers
+      // 4. Clear dashboard banner, toppers scroll, live-test countdown, and batch comms poll timers
+      if (typeof window.stopDashboardAutoTimers === 'function') {
+        try { window.stopDashboardAutoTimers(); } catch (_dtErr) {}
+      }
       if (window._dashBannerCycleTimer) {
         clearInterval(window._dashBannerCycleTimer);
         window._dashBannerCycleTimer = null;
@@ -3079,6 +3082,14 @@ export function cleanupAllAuthAndSessionResources() {
       if (window._toppersAutoScrollTimer) {
         clearInterval(window._toppersAutoScrollTimer);
         window._toppersAutoScrollTimer = null;
+      }
+      if (window._rpLiveTestSecondTicker) {
+        clearInterval(window._rpLiveTestSecondTicker);
+        window._rpLiveTestSecondTicker = null;
+      }
+      if (window._batchCommsRealtimePollId) {
+        clearInterval(window._batchCommsRealtimePollId);
+        window._batchCommsRealtimePollId = null;
       }
       // 5. Clear active exam / typing / CBT / dictation timers
       if (typeof portalState.testTimerInterval !== 'undefined' && portalState.testTimerInterval) {

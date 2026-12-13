@@ -3692,15 +3692,35 @@ let _showcaseLastTs = 0;
 let _showcaseSubPixelCarry = 0;
 let _showcaseViewportBound = false;
 
+let _showcaseVisBound = false;
+
 function _ensureShowcaseAutoScrollLoop() {
-  if (_showcaseRafId || typeof window === 'undefined' || typeof window.requestAnimationFrame !== 'function') return;
+  if (typeof window === 'undefined' || typeof window.requestAnimationFrame !== 'function') return;
+  if (!_showcaseVisBound && typeof document !== 'undefined') {
+    _showcaseVisBound = true;
+    document.addEventListener('visibilitychange', () => {
+      if (!document.hidden && !_showcaseAutoScrollPaused) {
+        const authView = document.getElementById('view-auth');
+        if (authView && authView.style.display !== 'none') {
+          _ensureShowcaseAutoScrollLoop();
+        }
+      }
+    });
+  }
+  if (_showcaseRafId || document.hidden || _showcaseAutoScrollPaused) return;
+  const authViewCheck = document.getElementById('view-auth');
+  if (authViewCheck && (authViewCheck.style.display === 'none' || authViewCheck.offsetParent === null)) {
+    return;
+  }
   _showcaseLastTs = 0;
   const SPEED_PX_PER_SEC = 44;
 
   const tick = (ts) => {
     const viewport = document.getElementById('rp-showcase-marquee-viewport');
     const rail = document.getElementById('rp-showcase-marquee-rail');
-    if (!viewport || !rail || !document.body.contains(viewport)) {
+    const authView = document.getElementById('view-auth');
+    const isAuthVisible = !authView || (authView.style.display !== 'none' && authView.offsetParent !== null);
+    if (!viewport || !rail || !document.body.contains(viewport) || !isAuthVisible || document.hidden || _showcaseAutoScrollPaused) {
       _showcaseRafId = 0;
       return;
     }
@@ -3709,17 +3729,8 @@ function _ensureShowcaseAutoScrollLoop() {
     const dtSec = Math.min(0.08, Math.max(0, (ts - _showcaseLastTs) / 1000));
     _showcaseLastTs = ts;
 
-    const authView = document.getElementById('view-auth');
-    const isAuthVisible = !authView || (authView.style.display !== 'none' && authView.offsetParent !== null);
     const nowMs = Date.now();
-
-    if (
-      isAuthVisible &&
-      !document.hidden &&
-      !_showcaseAutoScrollPaused &&
-      !_showcaseHoverPaused &&
-      nowMs >= _showcaseTouchPausedUntil
-    ) {
+    if (!_showcaseHoverPaused && nowMs >= _showcaseTouchPausedUntil) {
       const firstGroup = rail.querySelector('.rp-showcase-marquee-group');
       const loopWidth = firstGroup ? firstGroup.offsetWidth : Math.floor(rail.scrollWidth / 2);
       if (loopWidth > 20 && viewport.scrollWidth > viewport.clientWidth + 4) {
