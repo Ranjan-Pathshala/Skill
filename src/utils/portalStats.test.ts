@@ -699,7 +699,74 @@ test('Deep production hardening: strict postMessage origins, sanitized cover URL
   assert.ok(lazyTs.includes('chart.js@4.4.4') && lazyTs.includes('chartJsMirror') && lazyTs.includes('d3Mirror'), 'lazyScripts.ts must pin Chart.js and provide CDN fallback mirrors');
 });
 
+test('Post-login modal recovery, Live Test loader continuity, Combined card cleanliness, and Homework calendar picker', () => {
+  const apiCore = fs.readFileSync(path.resolve(process.cwd(), 'src/features/apiAndCore.js'), 'utf8');
+  const authJs = fs.readFileSync(path.resolve(process.cwd(), 'src/features/authAndNavigation.js'), 'utf8');
+  const mediaJs = fs.readFileSync(path.resolve(process.cwd(), 'src/features/mediaAndDictation.js'), 'utf8');
+  const dashJs = fs.readFileSync(path.resolve(process.cwd(), 'src/features/dashboardAndProfile.js'), 'utf8');
+  const dashHtml = fs.readFileSync(path.resolve(process.cwd(), 'src/templates/views/dashboard.html'), 'utf8');
 
+  // 1. Post-login modal visibility & session lock reset (prevents invisible .hidden modals after logout/re-login)
+  assert.ok(apiCore.includes('const usesHiddenClassToggle = el.classList.contains(\'rp-pro-modal-backdrop\')'), 'closeAllOpenPortalModalsOnLogout must not add .hidden to display-toggled .modal-backdrop modals');
+  assert.ok(apiCore.includes('export function restorePortalModalsForAuthenticatedSession()'), 'apiAndCore.js must export restorePortalModalsForAuthenticatedSession');
+  assert.ok(apiCore.includes('export function resetMaterialSessionLocksAndSyncState()'), 'apiAndCore.js must export resetMaterialSessionLocksAndSyncState');
+  assert.ok(authJs.includes('restorePortalModalsForAuthenticatedSession') && authJs.includes('resetMaterialSessionLocksAndSyncState'), 'authAndNavigation.js must restore modals and reset locks on login');
+  assert.ok(dashJs.includes('restorePortalModalsForAuthenticatedSession'), 'dashboardAndProfile.js must restore modals in setupAuthenticatedUI');
 
+  // 2. Live Test loader continuity & passage metadata prewarming (no 0 Words / 0 Strokes flicker or premature loader hide)
+  assert.ok(apiCore.includes('Math.min(35000,'), 'showInstantPortalActionLoader must allow loaders up to 35s for cold Apps Script hydrations');
+  assert.ok(apiCore.includes('!window._rpLiveTestLaunchInProgress'), 'cancelPendingTabOpenActions must not hide loader during active Live Test launch');
+  assert.ok(mediaJs.includes('function _prewarmUnhydratedLiveTestMaterials('), 'mediaAndDictation.js must prewarm unhydrated Live Test linked materials');
+  assert.ok(mediaJs.includes('Loading passage info…'), 'Live Test cards must show loading indicator instead of 0 Words / 0 Strokes while hydrating');
 
+  // 3. Combined Live Test cards must not display underlying chapter/material title
+  assert.ok(!mediaJs.includes('(${escapeHtml(st.materialTitle)})'), 'Combined Live Test cards must not display underlying chapter/material name');
+
+  // 4. Homework count below date selector & empty dates unselectable
+  assert.ok(dashHtml.includes('id="homework-count-below-date"') && dashHtml.includes('id="homework-calendar-popover"'), 'dashboard.html must place homework count below date selector with custom calendar popover');
+  assert.ok(!dashHtml.includes('Daily Homework Tracker</span>\n            <span id="homework-count-badge"'), 'Homework count badge must not sit on the top Daily Homework Tracker heading');
+  assert.ok(dashJs.includes('disabled aria-disabled="true"'), 'Empty homework dates must be disabled and unselectable in calendar popover');
+});
+
+test('Deep bug fixes & performance optimizations: role sync, background tab refresh, MutationObserver filtering, live countdown fast-path, and Apps Script speed', () => {
+  const apiCore = fs.readFileSync(path.resolve(process.cwd(), 'src/features/apiAndCore.js'), 'utf8');
+  const commJs = fs.readFileSync(path.resolve(process.cwd(), 'src/features/communityAndAnalytics.js'), 'utf8');
+  const mediaJs = fs.readFileSync(path.resolve(process.cwd(), 'src/features/mediaAndDictation.js'), 'utf8');
+  const adminJs = fs.readFileSync(path.resolve(process.cwd(), 'src/features/adminPanel.js'), 'utf8');
+  const weakJs = fs.readFileSync(path.resolve(process.cwd(), 'src/features/weakVaultAndPlanner.js'), 'utf8');
+  const cbtJs = fs.readFileSync(path.resolve(process.cwd(), 'src/features/cbtArena.js'), 'utf8');
+  const codeGs = fs.readFileSync(path.resolve(process.cwd(), 'backend/Code.gs'), 'utf8');
+
+  // 1. Live role/permission sync uses canonical 'steno_user' key & real applyAdminTabPermissions()
+  assert.ok(!apiCore.includes("localStorage.setItem('rp_skill_user'"), 'Live role sync must persist to steno_user instead of stale rp_skill_user');
+  assert.ok(!apiCore.includes("e.key === 'rp_skill_user'"), 'Cross-tab storage listener must listen to steno_user');
+  assert.ok(!apiCore.includes('applyAdminGranularPermissionsUI'), 'Dead applyAdminGranularPermissionsUI call must be replaced with applyAdminTabPermissions');
+  assert.ok(apiCore.includes('cacheHydrateOnly = false'), 'fetchPublicFooterStats must support cacheHydrateOnly for 0ms logged-in boot');
+  assert.ok(apiCore.includes('_rpAuditLogsMemCache'), 'logPortalAction must cache audit logs in memory to avoid repeated JSON.parse/stringify');
+
+  // 2. Background sync refreshes call real exported tab renderers
+  assert.ok(apiCore.includes("portalState.activeTab === 'weak-vault'") && apiCore.includes('window.renderDashboardWeakOutlinesVault'), 'weak-vault background refresh must call renderDashboardWeakOutlinesVault');
+  assert.ok(apiCore.includes("portalState.activeTab === 'cbt-revision'") && apiCore.includes('window.renderDedicatedCbtRevisionTab'), 'cbt-revision background refresh must call renderDedicatedCbtRevisionTab');
+  assert.ok(apiCore.includes("portalState.activeTab === 'attendance-matrix'") && apiCore.includes('window.renderStudentAttendanceMatrixView'), 'attendance-matrix background refresh must call renderStudentAttendanceMatrixView');
+  assert.ok(apiCore.includes("portalState.activeTab === 'planner-goals'") && apiCore.includes('window.refreshPlannerAndGoalsTab'), 'planner-goals background refresh must call refreshPlannerAndGoalsTab');
+
+  // 3. MutationObserver layout-thrash prevention & overlay-relevant node filtering
+  assert.ok(commJs.includes('NON_LOCKING_POPOVER_IDS') && commJs.includes('isOverlayRelevantNode'), 'syncImmersiveState must filter non-overlay DOM mutations and exclude small popovers from full-page scroll lock');
+  assert.ok(!commJs.includes('window.loadGlobalPortalData'), 'resolveOutlineRequest must use real syncPortalDataInBackground + loadMaterials instead of non-existent loadGlobalPortalData');
+
+  // 4. Live Test second ticker updates countdowns in-place instead of full re-render every second
+  assert.ok(mediaJs.includes('phaseChanged') && mediaJs.includes('const tickRes = _updateLiveTestCountdownsInPlace'), 'Live test 1-second ticker must update countdown text in-place and only full re-render on phase change');
+
+  // 5. Admin batch discussion poll ID, CBT loader dismissal on early returns, and ghost race modal fix
+  assert.ok(adminJs.includes("getElementById('admin-sub-batch-discussion')"), 'Admin batch discussion poll must check real admin-sub-batch-discussion container ID');
+  assert.ok(!adminJs.includes("getElementById('admin-tab-batch-discussion')"), 'Stale admin-tab-batch-discussion ID must be removed');
+  assert.ok(!weakJs.includes('window.startPracticeTest'), 'startBatchmateGhostRace must not call non-existent startPracticeTest');
+  assert.ok(cbtJs.includes("if (typeof window.hideInstantPortalActionLoader === 'function') window.hideInstantPortalActionLoader();"), 'startCbtMockTest must dismiss action loader before draft prompt and early returns');
+
+  // 6. Backend speed & newest-first homework fix
+  assert.ok(codeGs.includes("var homework = getSheetData('HOMEWORK').slice().reverse();"), 'handleGetDashboardData must reverse homework newest-first');
+  assert.ok(codeGs.includes('homework: homework.slice(0, 120)'), 'handleGetDashboardData must return up to 120 newest homeworks instead of oldest 15');
+  assert.ok(codeGs.includes('function attachCbtQuestionCountsOnly_(materialsList)'), 'Code.gs must include lightweight attachCbtQuestionCountsOnly_ helper for fast dashboard payloads');
+  assert.ok(codeGs.includes('var materials = attachCbtQuestionCountsOnly_(rawMaterials);'), 'handleGetDashboardData must use attachCbtQuestionCountsOnly_ instead of serializing full CBT JSONs');
+});
 

@@ -231,11 +231,21 @@
 
       <div id="dashboard-homework-announcements-row" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr)); gap: 16px; margin-bottom: 18px; align-items: stretch;">
         <div class="card" style="margin-bottom: 0; display: flex; flex-direction: column;">
-          <div style="display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid var(--border); padding-bottom: 10px; margin-bottom: 12px; flex-wrap: wrap; gap: 8px;">
-            <h4 style="margin: 0; font-size: 15px; font-weight: 800; color: var(--secondary); display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
-              <i class="fa-solid fa-calendar-check" style="color: var(--primary);"></i> Daily Homework Tracker <span id="homework-count-badge" class="subtab-badge" style="margin: 0;">0</span>
+          <div style="display: flex; justify-content: space-between; align-items: flex-start; border-bottom: 1px solid var(--border); padding-bottom: 10px; margin-bottom: 12px; flex-wrap: wrap; gap: 8px;">
+            <h4 style="margin: 0; font-size: 15px; font-weight: 800; color: var(--secondary); display: flex; align-items: center; gap: 8px; padding-top: 4px;">
+              <i class="fa-solid fa-calendar-check" style="color: var(--primary);"></i> Daily Homework Tracker
             </h4>
-            <input type="date" id="homework-date-filter" class="form-control" style="width: auto; padding: 4px 10px; font-size: 12px; font-weight: 700;" onchange="renderHomework()">
+            <div id="homework-date-control-wrap" style="position: relative; display: flex; flex-direction: column; align-items: flex-end; gap: 4px;">
+              <input type="hidden" id="homework-date-filter" value="">
+              <button type="button" id="homework-date-picker-btn" class="form-control" style="width: auto; min-width: 152px; padding: 5px 10px; font-size: 12px; font-weight: 700; display: inline-flex; align-items: center; justify-content: space-between; gap: 8px; cursor: pointer; background: var(--surface); color: var(--secondary);" onclick="window.toggleHomeworkCalendarPopover && window.toggleHomeworkCalendarPopover(event)" aria-haspopup="dialog" aria-expanded="false">
+                <span style="display: inline-flex; align-items: center; gap: 6px;"><i class="fa-regular fa-calendar" style="color: var(--primary);"></i> <span id="homework-date-picker-label">Select Date</span></span>
+                <i class="fa-solid fa-chevron-down" style="font-size: 10px; color: var(--text-muted);"></i>
+              </button>
+              <div id="homework-count-below-date" style="font-size: 11px; font-weight: 700; color: var(--primary); display: inline-flex; align-items: center; gap: 5px; padding-right: 2px;">
+                <span id="homework-count-badge" class="subtab-badge" style="margin: 0; font-size: 10.5px; padding: 2px 8px;">0 Homework Uploaded</span>
+              </div>
+              <div id="homework-calendar-popover" role="dialog" aria-label="Homework dates calendar" style="display: none; position: absolute; top: calc(100% + 4px); right: 0; z-index: 65; width: 274px; max-width: calc(100vw - 36px); background: var(--surface); border: 1px solid var(--border); border-radius: 12px; box-shadow: 0 14px 36px rgba(15, 23, 42, 0.22); padding: 10px;"></div>
+            </div>
           </div>
           <div id="homework-list" class="watermark-text-container" style="display: flex; flex-direction: column; gap: 10px; flex: 1;"></div>
         </div>

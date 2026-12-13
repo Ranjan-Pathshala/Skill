@@ -7,7 +7,7 @@
 const CACHE_VERSION = 'rp-skill-v7-2026';
 const SHELL_CACHE = `${CACHE_VERSION}-shell`;
 const ASSET_CACHE = `${CACHE_VERSION}-assets`;
-const NAVIGATE_NETWORK_TIMEOUT_MS = 2200;
+const NAVIGATE_NETWORK_TIMEOUT_MS = 1200;
 
 const PRECACHE_REL_PATHS = [
   './',

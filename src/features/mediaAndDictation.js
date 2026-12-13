@@ -2307,7 +2307,8 @@ function _resolveLiveTestCardMeta(lt) {
           rangeLabel: timingModeLabel,
           timingMode,
           timingModeLabel,
-          combinedStagesMeta
+          combinedStagesMeta,
+          isMaterialReady: _isLiveTestMaterialHydratedForCard(lt)
         };
       }
 
@@ -2378,17 +2379,24 @@ function _resolveLiveTestCardMeta(lt) {
       }
       const rangeLabel = rangeParts.join(' · ');
 
-      return { thumbUrl, isDefaultLogo, wordCount, strokeCount, questionCount, totalMarks, evalRuleName, evalDuration, rangeLabel, combinedStagesMeta: null, timingMode: '', timingModeLabel: '' };
+      return { thumbUrl, isDefaultLogo, wordCount, strokeCount, questionCount, totalMarks, evalRuleName, evalDuration, rangeLabel, combinedStagesMeta: null, timingMode: '', timingModeLabel: '', isMaterialReady: _isLiveTestMaterialHydratedForCard(lt) };
     }
 
 function _updateLiveTestCountdownsInPlace(rootEl, nowMs) {
-      if (!rootEl) return;
+      if (!rootEl) return { count: 0, phaseChanged: false };
+      let count = 0;
+      let phaseChanged = false;
       rootEl.querySelectorAll('[data-lt-countdown]').forEach((span) => {
         const mode = span.getAttribute('data-lt-mode') || '';
         const targetMs = Number(span.getAttribute('data-lt-target-ms') || '0');
         const prefix = span.getAttribute('data-lt-prefix') || '';
         const suffix = span.getAttribute('data-lt-suffix') || '';
         if (!targetMs || isNaN(targetMs)) return;
+        count++;
+        if (nowMs >= targetMs) {
+          phaseChanged = true;
+          return;
+        }
         const secs = mode === 'upcoming'
           ? Math.max(1, Math.floor((targetMs - nowMs) / 1000))
           : Math.max(0, Math.floor((targetMs - nowMs) / 1000));
@@ -2397,6 +2405,7 @@ function _updateLiveTestCountdownsInPlace(rootEl, nowMs) {
           span.textContent = nextText;
         }
       });
+      return { count, phaseChanged };
     }
 
 const _RP_LIVE_TEST_ATTEMPTS_KEY = 'rp_live_test_attempts_v1';
@@ -2625,6 +2634,55 @@ function _buildLiveTestListStructuralSig(items, nowMs, extraPrefix = '') {
       }).join('||');
     }
 
+const _liveTestMaterialPrewarmInFlight = new Set();
+
+function _prewarmUnhydratedLiveTestMaterials(items) {
+      if (!Array.isArray(items) || items.length === 0) return;
+      if (typeof resolveOrHydrateMaterialRecord !== 'function') return;
+      const toHydrate = [];
+      items.forEach((lt) => {
+        if (!lt) return;
+        const catLow = normalizeLiveTestCategoryKey(lt.category || lt.type, lt);
+        if (catLow === 'combined' && Array.isArray(lt.combinedParts)) {
+          lt.combinedParts.forEach((part) => {
+            const pMatId = String((part && part.materialId) || '').trim();
+            if (!pMatId || _liveTestMaterialPrewarmInFlight.has(pMatId)) return;
+            const pCat = normalizeLiveTestCategoryKey(part.category || 'typingtest') || 'typingtest';
+            const existing = (portalState.materialsData || []).find((m) => m && String(m.ID || m.id || '').trim() === pMatId);
+            if (!existing || !isMaterialPayloadHydrated(existing, pCat)) {
+              toHydrate.push({ matId: pMatId, type: pCat });
+            }
+          });
+        } else if (lt.materialId && !(lt.customOverrides && lt.customOverrides.passageText && String(lt.customOverrides.passageText).trim())) {
+          const matId = String(lt.materialId).trim();
+          if (!matId || _liveTestMaterialPrewarmInFlight.has(matId)) return;
+          const existing = (portalState.materialsData || []).find((m) => m && String(m.ID || m.id || '').trim() === matId);
+          if (!existing || !isMaterialPayloadHydrated(existing, catLow)) {
+            toHydrate.push({ matId, type: catLow });
+          }
+        }
+      });
+      if (toHydrate.length === 0) return;
+      toHydrate.slice(0, 6).forEach(({ matId, type }) => {
+        _liveTestMaterialPrewarmInFlight.add(matId);
+        resolveOrHydrateMaterialRecord(matId, { type, materialId: matId, ignoreEpoch: true, skipSyncWait: true })
+          .then((hydrated) => {
+            if (hydrated) {
+              const tabGrid = document.getElementById('dedicated-livetests-grid');
+              if (tabGrid) delete tabGrid.dataset.rpRenderSig;
+              const dashStrip = document.getElementById('dashboard-live-tests-strip');
+              if (dashStrip) delete dashStrip.dataset.rpRenderSig;
+              if (portalState.activeTab === 'livetests') renderDedicatedLiveTestsTab();
+              renderLiveTestsEverywhere();
+            }
+          })
+          .catch(() => {})
+          .finally(() => {
+            setTimeout(() => _liveTestMaterialPrewarmInFlight.delete(matId), 15000);
+          });
+      });
+    }
+
 export function renderDedicatedLiveTestsTab() {
       const grid = document.getElementById('dedicated-livetests-grid');
       if (!grid) return;
@@ -2837,29 +2895,36 @@ export function renderDedicatedLiveTestsTab() {
         }
 
         const batchText = (!lt.targetBatch || lt.targetBatch === 'ALL') ? 'All-India Open' : `Batch: ${lt.targetBatch}`;
+        const isMetaStillLoading = !meta.isMaterialReady || (Boolean(window.isPortalDataLoading) && meta.wordCount === 0 && meta.strokeCount === 0);
         const metricsHtml = catLow === 'cbttest'
           ? `
-            <span class="mono-num" style="display:inline-flex; align-items:center; gap:4px; padding:3px 8px; border-radius:7px; background:rgba(124,58,237,0.1); color:#7c3aed; font-size:11px; font-weight:800;"><i class="fa-solid fa-list-ol"></i> ${meta.questionCount > 0 ? `${meta.questionCount} Questions` : 'CBT MCQ Set'}</span>
-            <span class="mono-num" style="display:inline-flex; align-items:center; gap:4px; padding:3px 8px; border-radius:7px; background:rgba(5,150,105,0.1); color:#059669; font-size:11px; font-weight:800;"><i class="fa-solid fa-award"></i> ${meta.totalMarks} Marks · ${meta.evalDuration}m</span>
+            <span class="mono-num" style="display:inline-flex; align-items:center; gap:4px; padding:3px 8px; border-radius:7px; background:rgba(124,58,237,0.1); color:#7c3aed; font-size:11px; font-weight:800;"><i class="fa-solid fa-list-ol"></i> ${meta.questionCount > 0 ? `${meta.questionCount} Questions` : (isMetaStillLoading ? 'Syncing Questions…' : 'CBT MCQ Set')}</span>
+            <span class="mono-num" style="display:inline-flex; align-items:center; gap:4px; padding:3px 8px; border-radius:7px; background:rgba(5,150,105,0.1); color:#059669; font-size:11px; font-weight:800;"><i class="fa-solid fa-award"></i> ${meta.totalMarks} Marks${meta.evalDuration > 0 ? ` · ${meta.evalDuration}m` : ''}</span>
           `
           : (catLow === 'combined'
             ? `
               ${meta.evalDuration > 0 ? `<span class="mono-num" style="display:inline-flex; align-items:center; gap:4px; padding:3px 8px; border-radius:7px; background:rgba(5,150,105,0.1); color:#059669; font-size:11px; font-weight:800;"><i class="fa-solid fa-clock"></i> ${meta.evalDuration} Mins</span>` : ''}
               ${meta.wordCount > 0 ? `<span class="mono-num" style="display:inline-flex; align-items:center; gap:4px; padding:3px 8px; border-radius:7px; background:rgba(37,99,235,0.1); color:#2563eb; font-size:11px; font-weight:800;"><i class="fa-solid fa-file-word"></i> ${meta.wordCount.toLocaleString()} Words</span>` : ''}
               ${meta.questionCount > 0 ? `<span class="mono-num" style="display:inline-flex; align-items:center; gap:4px; padding:3px 8px; border-radius:7px; background:rgba(124,58,237,0.1); color:#7c3aed; font-size:11px; font-weight:800;"><i class="fa-solid fa-list-ol"></i> ${meta.questionCount} Qs</span>` : ''}
+              ${(meta.wordCount === 0 && meta.questionCount === 0 && isMetaStillLoading) ? `<span style="display:inline-flex; align-items:center; gap:4px; padding:3px 8px; border-radius:7px; background:rgba(37,99,235,0.08); color:var(--text-muted); font-size:10.5px; font-weight:700;"><i class="fa-solid fa-spinner fa-spin"></i> Loading details…</span>` : ''}
               <span style="display:inline-flex; align-items:center; gap:4px; padding:3px 8px; border-radius:7px; background:rgba(15,118,110,0.1); color:#0f766e; font-size:10.5px; font-weight:800;"><i class="fa-solid ${meta.timingMode === 'strict_lock' ? 'fa-lock' : 'fa-lock-open'}"></i> ${escapeHtml(meta.timingModeLabel)}</span>
             `
-            : `
-              <span class="mono-num" style="display:inline-flex; align-items:center; gap:4px; padding:3px 8px; border-radius:7px; background:rgba(37,99,235,0.1); color:#2563eb; font-size:11px; font-weight:800;"><i class="fa-solid fa-file-word"></i> ${meta.wordCount.toLocaleString()} Words</span>
-              <span class="mono-num" style="display:inline-flex; align-items:center; gap:4px; padding:3px 8px; border-radius:7px; background:rgba(13,148,136,0.1); color:#0d9488; font-size:11px; font-weight:800;"><i class="fa-solid fa-keyboard"></i> ${meta.strokeCount.toLocaleString()} Strokes</span>
-            `);
+            : (meta.wordCount > 0 || meta.strokeCount > 0
+              ? `
+                <span class="mono-num" style="display:inline-flex; align-items:center; gap:4px; padding:3px 8px; border-radius:7px; background:rgba(37,99,235,0.1); color:#2563eb; font-size:11px; font-weight:800;"><i class="fa-solid fa-file-word"></i> ${meta.wordCount.toLocaleString()} Words</span>
+                <span class="mono-num" style="display:inline-flex; align-items:center; gap:4px; padding:3px 8px; border-radius:7px; background:rgba(13,148,136,0.1); color:#0d9488; font-size:11px; font-weight:800;"><i class="fa-solid fa-keyboard"></i> ${meta.strokeCount.toLocaleString()} Strokes</span>
+              `
+              : `
+                ${meta.evalDuration > 0 ? `<span class="mono-num" style="display:inline-flex; align-items:center; gap:4px; padding:3px 8px; border-radius:7px; background:rgba(5,150,105,0.1); color:#059669; font-size:11px; font-weight:800;"><i class="fa-solid fa-clock"></i> ${meta.evalDuration} Mins</span>` : ''}
+                ${isMetaStillLoading ? `<span style="display:inline-flex; align-items:center; gap:4px; padding:3px 8px; border-radius:7px; background:rgba(37,99,235,0.08); color:var(--text-muted); font-size:10.5px; font-weight:700;"><i class="fa-solid fa-spinner fa-spin"></i> Loading passage info…</span>` : ''}
+              `));
 
         const combinedStagesDetailHtml = (catLow === 'combined' && Array.isArray(meta.combinedStagesMeta) && meta.combinedStagesMeta.length > 0)
           ? `<div style="display:flex; flex-direction:column; gap:5px; margin:8px 0; padding:8px 10px; border-radius:9px; background:var(--background); border:1px solid var(--border);">
               <div style="font-size:10.5px; font-weight:800; color:var(--text-muted); text-transform:uppercase; letter-spacing:0.03em;">Included Sections (${meta.combinedStagesMeta.length})</div>
               ${meta.combinedStagesMeta.map((st, idx) => `
                 <div style="display:flex; justify-content:space-between; align-items:center; gap:6px; font-size:11.5px; flex-wrap:wrap;">
-                  <span style="font-weight:700; color:var(--secondary);"><strong style="color:${st.color};">S${idx + 1}:</strong> ${escapeHtml(st.label)} <span style="color:var(--text-muted); font-weight:600;">(${escapeHtml(st.materialTitle)})</span></span>
+                  <span style="font-weight:700; color:var(--secondary);"><strong style="color:${st.color};">S${idx + 1}:</strong> ${escapeHtml(st.label)}</span>
                   <span class="mono-num" style="font-size:10.5px; font-weight:700; color:#4f46e5;">${escapeHtml(st.ruleName)}${st.durationMins > 0 ? ` · ${st.durationMins}m` : ''}${st.category === 'cbttest' ? (st.questionCount > 0 ? ` · ${st.questionCount}Q` : '') : (st.wordCount > 0 ? ` · ${st.wordCount}W` : '')}</span>
                 </div>
               `).join('')}
@@ -2895,6 +2960,7 @@ export function renderDedicatedLiveTestsTab() {
           </div>
         `;
       })).join('');
+      _prewarmUnhydratedLiveTestMaterials(filtered);
       });
     }
 
@@ -3050,11 +3116,14 @@ export function renderLiveTestsEverywhere() {
           }
 
           const batchText = (!lt.targetBatch || lt.targetBatch === 'ALL') ? 'All-India Open' : `Batch: ${lt.targetBatch}`;
+          const isDashMetaLoading = !meta.isMaterialReady || (Boolean(window.isPortalDataLoading) && meta.wordCount === 0 && meta.strokeCount === 0);
           const statSummary = catLow === 'cbttest'
             ? `${meta.questionCount > 0 ? `${meta.questionCount} Qs` : 'CBT'} · ${meta.totalMarks}M`
             : (catLow === 'combined'
               ? `${meta.combinedStagesMeta ? meta.combinedStagesMeta.map((s, i) => `${i + 1}.${s.categoryLabel.split(' ')[0]}`).join(' → ') : 'Combined'}${meta.timingModeLabel ? ` · ${meta.timingModeLabel}` : ''}`
-              : `${meta.wordCount.toLocaleString()}W`);
+              : (meta.wordCount > 0
+                ? `${meta.wordCount.toLocaleString()}W`
+                : (meta.evalDuration > 0 ? `${meta.evalDuration}m` : (isDashMetaLoading ? 'Loading…' : ''))));
           const catBadgeLabel = catLow === 'pitman' ? 'PITMAN' : (catLow === 'typingtest' ? 'TYPING' : (catLow === 'combined' ? 'COMBINED' : (catLow ? catLow.toUpperCase() : 'LIVE')));
           const accentColor = attemptStatus.attempted ? '#059669' : (isLiveNow ? '#dc2626' : (isUpcoming ? '#d97706' : '#64748b'));
           const borderColor = attemptStatus.attempted ? 'rgba(5,150,105,0.42)' : (isLiveNow ? 'rgba(220,38,38,0.42)' : 'var(--border)');
@@ -3070,7 +3139,7 @@ export function renderLiveTestsEverywhere() {
                   </div>
                   <div class="rp-dash-live-strip-meta">
                     <span style="color:#4f46e5; font-weight:700;"><i class="fa-solid fa-scale-balanced"></i> ${escapeHtml(meta.evalRuleName)}</span>
-                    <span class="mono-num">· ${escapeHtml(statSummary)}</span>
+                    ${statSummary ? `<span class="mono-num">· ${escapeHtml(statSummary)}</span>` : ''}
                     <span>· ${escapeHtml(batchText)}</span>
                     <span>· ${new Date(sMs).toLocaleTimeString([], {hour:'2-digit', minute:'2-digit'})}–${new Date(eMs).toLocaleTimeString([], {hour:'2-digit', minute:'2-digit'})}</span>
                   </div>
@@ -3101,6 +3170,7 @@ export function renderLiveTestsEverywhere() {
               el.dataset.rpRenderSig = sig;
               el.innerHTML = buildStripHtml(items);
             }
+            _prewarmUnhydratedLiveTestMaterials(items);
           } else {
             if (el.dataset.rpRenderSig !== 'EMPTY') {
               el.dataset.rpRenderSig = 'EMPTY';
@@ -3142,6 +3212,7 @@ export function renderLiveTestsEverywhere() {
         return !isNaN(eMs) && nowMs < eMs;
       });
       if (hasTickingTest && !window._rpLiveTestSecondTicker) {
+        let _ltTickCounter = 0;
         window._rpLiveTestSecondTicker = setInterval(() => {
           const floatToast = document.getElementById('global-live-test-reminder-toast');
           if (!portalState.currentUser) {
@@ -3168,10 +3239,19 @@ export function renderLiveTestsEverywhere() {
             }
             return;
           }
+          _ltTickCounter++;
+          const tickNow = Date.now();
           const activeTabs = ['dashboard', 'livetests'];
           if (activeTabs.includes(portalState.activeTab)) {
-            renderLiveTestsEverywhere();
-          } else {
+            const activeRoot = portalState.activeTab === 'livetests'
+              ? document.getElementById('dedicated-livetests-grid')
+              : document.getElementById('dashboard-live-tests-strip');
+            const tickRes = _updateLiveTestCountdownsInPlace(activeRoot, tickNow);
+            // Only do full structural/rank re-evaluation when a countdown crosses 0 (phase change), no countdown spans exist, or every 15s
+            if (tickRes.phaseChanged || tickRes.count === 0 || (_ltTickCounter % 15 === 0)) {
+              renderLiveTestsEverywhere();
+            }
+          } else if (_ltTickCounter % 5 === 0) {
             try { checkAndRenderLiveTestAutoReminders(); } catch (e) {}
           }
         }, 1000);
@@ -3606,9 +3686,10 @@ export async function launchScheduledLiveTest(liveTestId) {
 
         const originTabBeforeLive = portalState.activeTab || 'livetests';
         window.lastOriginTabBeforeTest = originTabBeforeLive;
+        window._rpLiveTestLaunchInProgress = true;
 
         if (typeof window.showInstantPortalActionLoader === 'function') {
-          window.showInstantPortalActionLoader('Launching Live Exam…', lt.title || 'Preparing Live Exam Room', 12000);
+          window.showInstantPortalActionLoader('Opening Live Exam…', lt.title || 'Loading exam content & rules…', 30000);
         }
 
         const ltCat = normalizeLiveTestCategoryKey(lt.category || lt.type, lt) || 'typingtest';
@@ -3866,6 +3947,7 @@ export async function launchScheduledLiveTest(liveTestId) {
         clearStuckLiveTestState();
         showToast('Could not open Live Test right now. Please wait a moment and try again.', 'warning');
       } finally {
+        window._rpLiveTestLaunchInProgress = false;
         releaseMaterialOpenLock(lockKey);
         if (typeof window.hideInstantPortalActionLoader === 'function') {
           window.hideInstantPortalActionLoader();
@@ -4012,6 +4094,12 @@ export async function launchCombinedLiveTestStage(stageIdx) {
         _combinedTotalStages: total
       });
 
+      window._rpLiveTestLaunchInProgress = true;
+      if (typeof window.showInstantPortalActionLoader === 'function') {
+        window.showInstantPortalActionLoader('Opening Exam Section…', stageLt.title || 'Preparing section…', 30000);
+      }
+
+      try {
       if (typeof window.ensureEvaluationRulesHydrated === 'function') {
         await window.ensureEvaluationRulesHydrated(stageLt.evalRuleKey || '');
       }
@@ -4168,6 +4256,12 @@ export async function launchCombinedLiveTestStage(stageIdx) {
         } else {
           showToast(`Section ${stageIdx + 1} Typing passage missing.`, 'warning');
           advanceCombinedLiveTestStage({ stageTitle: stageLt.title, skipped: true });
+        }
+      }
+      } finally {
+        window._rpLiveTestLaunchInProgress = false;
+        if (typeof window.hideInstantPortalActionLoader === 'function') {
+          window.hideInstantPortalActionLoader();
         }
       }
     }
@@ -4399,6 +4493,7 @@ export async function openReferenceVideoModal(rawUrl, title, attachedPdfUrl = ''
       if (toggleJumpBtn) {
         toggleJumpBtn.style.display = document.getElementById('ref-video-jump-toolbar') ? 'inline-flex' : 'none';
       }
+      modal.classList.remove('hidden');
       modal.style.display = 'flex';
 
       // Automatically sync video duration from loaded video metadata & enforce Start/End clip bounds
@@ -5275,6 +5370,7 @@ export async function openEmbeddedImageModal(imgUrl, title, accessLevel = 'publi
       initImageDragAndPan();
       syncEmbeddedImageNavControlsUI();
 
+      modal.classList.remove('hidden');
       if (modal.style.display !== 'flex') {
         modal.style.display = 'flex';
         enterImmersiveFullscreenLock('image-modal');
@@ -5816,6 +5912,7 @@ export async function openPdfModal(pdfUrl, title, accessLevel = 'public', target
       }
 
       if (modal) {
+        modal.classList.remove('hidden');
         modal.style.display = 'flex';
         modal.style.zIndex = '99996';
         modal.style.background = '#ffffff';
@@ -11228,7 +11325,7 @@ export async function startAudioDictationTestById(id, overrideItemObj = null, is
       const titleEl = document.getElementById('test-modal-title');
       if (titleEl) titleEl.innerText = `RP Skill Dictation Room: ${item.Title}`;
       if (typeof window.showInstantPortalActionLoader === 'function') {
-        window.showInstantPortalActionLoader('Preparing Audio Dictation Studio…', item.Title || 'Shorthand Dictation Room', 1200);
+        window.showInstantPortalActionLoader('Preparing Audio Dictation Studio…', item.Title || 'Shorthand Dictation Room', 25000);
       }
 
       // Configure top header for Step 1 Dictation Room: clean header with direct Fullscreen & Exit only
@@ -11668,7 +11765,10 @@ export async function startAudioDictationTestById(id, overrideItemObj = null, is
       `;
 
       const activeTestModalEl = document.getElementById('active-test-modal');
-      if (activeTestModalEl) activeTestModalEl.style.display = 'flex';
+      if (activeTestModalEl) {
+        activeTestModalEl.classList.remove('hidden');
+        activeTestModalEl.style.display = 'flex';
+      }
       if (typeof enterImmersiveFullscreenLock === 'function') enterImmersiveFullscreenLock('dictation-room');
       if (typeof window.hideInstantPortalActionLoader === 'function') {
         requestAnimationFrame(() => setTimeout(() => window.hideInstantPortalActionLoader(), 140));
@@ -13316,6 +13416,7 @@ export function openLiveBatchContestLobby(liveTestId) {
       };
 
       if (_liveLobbyIntervalId) clearInterval(_liveLobbyIntervalId);
+      modal.classList.remove('hidden');
       modal.style.display = 'flex';
       _liveLobbyIntervalId = setInterval(updateLobbyCountdownOnly, 1000);
     }
@@ -13478,6 +13579,7 @@ export function openLiveBatchMeritListModal(liveTestId, fromAdminPanel = false) 
           </div>
         </div>
       `;
+      modal.classList.remove('hidden');
       modal.style.display = 'flex';
     }
 

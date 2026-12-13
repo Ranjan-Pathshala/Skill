@@ -2417,11 +2417,9 @@ function initSheetsOnce() {
   var ssTag = DbConnectionManager.getSpreadsheetCacheTag();
   var initCacheKey = 'RP_SHEETS_INIT_V46_' + ssTag;
   if (cache && cache.get(initCacheKey) === '1') {
-    // Fast sanity verify in 1 RPC: confirm core USERS sheet actually exists on this spreadsheet
-    DbConnectionManager.preloadSheets();
-    if (DbConnectionManager.getSheet('USERS') && DbConnectionManager.getSheet('SETTINGS')) {
-      return;
-    }
+    // Fast cache hit: schema was verified within the last 6 hours; skip eager ss.getSheets() RPC
+    // (DbConnectionManager.getSheet lazily loads sheets only if a cache-miss sheet read occurs)
+    return;
   }
   var needsLocalLock = !DbConnectionManager.isWriteLocked();
   var initLock = null;
@@ -3224,24 +3222,28 @@ function saveCbtQuestionsTabular_(materialId, questionsArr) {
 
 function hydrateCbtMaterialsWithQuestions_(materialsList) {
   if (!Array.isArray(materialsList) || !materialsList.length) return materialsList;
+  var neededIds = {};
   var needsHydrate = false;
   for (var i = 0; i < materialsList.length; i++) {
     var cu = String((materialsList[i] && materialsList[i].ContentOrUrl) || '').trim();
     if (cu.indexOf('CBT_SHEET:') === 0) {
-      needsHydrate = true;
-      break;
+      var targetKeyId = cu.slice(10).trim() || String((materialsList[i] && materialsList[i].ID) || '').trim();
+      if (targetKeyId) {
+        neededIds[targetKeyId] = true;
+        needsHydrate = true;
+      }
     }
   }
   if (!needsHydrate) return materialsList;
   var qRows = [];
   try { qRows = getSheetData('CBT_QUESTIONS') || []; } catch (e) { return materialsList; }
   var byMat = {};
+  var cleanCell = function(v) { var s = String(v === undefined || v === null ? '' : v).trim(); return s === '-' ? '' : s; };
   for (var r = 0; r < qRows.length; r++) {
     var row = qRows[r];
     var mid = String(row.MaterialID || '').trim();
-    if (!mid || mid === '-') continue;
+    if (!mid || mid === '-' || !neededIds[mid]) continue;
     if (!byMat[mid]) byMat[mid] = [];
-    var cleanCell = function(v) { var s = String(v === undefined || v === null ? '' : v).trim(); return s === '-' ? '' : s; };
     var oEn = [cleanCell(row.OptionA_En), cleanCell(row.OptionB_En), cleanCell(row.OptionC_En), cleanCell(row.OptionD_En)];
     var oHi = [cleanCell(row.OptionA_Hi) || oEn[0], cleanCell(row.OptionB_Hi) || oEn[1], cleanCell(row.OptionC_Hi) || oEn[2], cleanCell(row.OptionD_Hi) || oEn[3]];
     byMat[mid].push({
@@ -3269,6 +3271,48 @@ function hydrateCbtMaterialsWithQuestions_(materialsList) {
     for (var k in m) clone[k] = m[k];
     clone.ContentOrUrl = JSON.stringify(qList);
     clone.QuestionsCount = qList.length;
+    return clone;
+  });
+}
+
+function attachCbtQuestionCountsOnly_(materialsList) {
+  if (!Array.isArray(materialsList) || !materialsList.length) return materialsList;
+  var missingCountIds = {};
+  var hasMissingCounts = false;
+  for (var i = 0; i < materialsList.length; i++) {
+    var m = materialsList[i];
+    if (!m) continue;
+    var cu = String(m.ContentOrUrl || '').trim();
+    if (cu.indexOf('CBT_SHEET:') === 0) {
+      var existingCount = Number(m.QuestionsCount || 0);
+      if (!existingCount || isNaN(existingCount) || existingCount <= 0) {
+        var keyId = cu.slice(10).trim() || String(m.ID || '').trim();
+        if (keyId) {
+          missingCountIds[keyId] = true;
+          hasMissingCounts = true;
+        }
+      }
+    }
+  }
+  if (!hasMissingCounts) return materialsList;
+  var qRows = [];
+  try { qRows = getSheetData('CBT_QUESTIONS') || []; } catch (e) { return materialsList; }
+  var countsByMat = {};
+  for (var r = 0; r < qRows.length; r++) {
+    var mid = String((qRows[r] && qRows[r].MaterialID) || '').trim();
+    if (mid && missingCountIds[mid]) {
+      countsByMat[mid] = (countsByMat[mid] || 0) + 1;
+    }
+  }
+  return materialsList.map(function(m) {
+    if (!m) return m;
+    var cu = String(m.ContentOrUrl || '').trim();
+    if (cu.indexOf('CBT_SHEET:') !== 0) return m;
+    var keyId = cu.slice(10).trim() || String(m.ID || '').trim();
+    if (!missingCountIds[keyId] || !countsByMat[keyId]) return m;
+    var clone = {};
+    for (var k in m) clone[k] = m[k];
+    clone.QuestionsCount = countsByMat[keyId];
     return clone;
   });
 }
@@ -6465,10 +6509,12 @@ function projectLightweightHistoryRow(h) {
 
 function handleGetDashboardData(payload) {
   var announcements = getSheetData('ANNOUNCEMENTS').slice().reverse();
-  var homework = getSheetData('HOMEWORK');
+  var homework = getSheetData('HOMEWORK').slice().reverse();
   var callerMatCtx = resolveCallerContextForMaterials_(payload);
   var rawMaterials = getSheetData('MATERIALS');
-  var materials = hydrateCbtMaterialsWithQuestions_(rawMaterials);
+  // Keep dashboard boot compact & fast: attach CBT question counts without serializing multi-MB CBT JSON arrays
+  // (individual CBT tests hydrate on demand via getStreamRecord when opened)
+  var materials = attachCbtQuestionCountsOnly_(rawMaterials);
   var subtabs = getSheetData('SUBTABS');
   var settings = getSheetData('SETTINGS');
   var allHistory = getSheetData('TEST_HISTORY');
@@ -6666,7 +6712,7 @@ function handleGetDashboardData(payload) {
   return {
     success: true,
     announcements: announcements.slice(0, 15),
-    homework: homework.slice(0, 15),
+    homework: homework.slice(0, 120),
     materials: materials,
     subtabs: subtabs,
     evaluationRulesMap: evalRulesRes.rulesMap || {},
@@ -6954,7 +7000,7 @@ function handleGetMaterials(payload) {
   var isStaff = (callerCtx.role === 'admin' || callerCtx.role === 'superadmin');
   var type = String(payload.type || '').toLowerCase().trim();
   var includeScheduled = Boolean(payload.includeScheduled && isStaff);
-  var allMats = hydrateCbtMaterialsWithQuestions_(getSheetData('MATERIALS'));
+  var allMats = getSheetData('MATERIALS');
   if (!includeScheduled) {
     allMats = allMats.filter(isMaterialWithinScheduleWindow);
   }
@@ -6963,6 +7009,10 @@ function handleGetMaterials(payload) {
   var materials = (!type || type === 'all') ? allMats : allMats.filter(function(m) {
     return isTypeMatch(m.Type, type);
   });
+  // Only hydrate CBT_QUESTIONS when CBT materials are actually in the filtered set
+  if (!type || type === 'all' || isTypeMatch('cbttest', type)) {
+    materials = hydrateCbtMaterialsWithQuestions_(materials);
+  }
   // Keep locked material cards visible with safe metadata while stripping protected URLs/passages/CBT keys
   materials = materials.map(function(m) { return redactLockedMaterialForCaller_(m, callerCtx); });
   var subtabs = (!type || type === 'all') ? allSubtabs : allSubtabs.filter(function(s) {
@@ -19862,7 +19912,7 @@ function handleGetStreamRecord(payload) {
     var streamCallerCtx = resolveCallerContextForMaterials_(payload);
     var type = String(payload.type || '').toLowerCase().trim();
     var includeScheduled = Boolean((payload.includeScheduled || targetId) && isAdmin);
-    var allMats = hydrateCbtMaterialsWithQuestions_(getSheetData('MATERIALS'));
+    var allMats = getSheetData('MATERIALS');
     if (!includeScheduled) {
       allMats = allMats.filter(isMaterialWithinScheduleWindow);
     }
@@ -19870,7 +19920,13 @@ function handleGetStreamRecord(payload) {
       var foundMat = null;
       for (var fi = 0; fi < allMats.length; fi++) {
         if (String(allMats[fi].ID || allMats[fi].id || '').trim() === targetId) {
-          foundMat = redactLockedMaterialForCaller_(allMats[fi], streamCallerCtx);
+          var matchedRow = allMats[fi];
+          var matchedCu = String(matchedRow.ContentOrUrl || '').trim();
+          if (matchedCu.indexOf('CBT_SHEET:') === 0) {
+            var hydratedSingle = hydrateCbtMaterialsWithQuestions_([matchedRow]);
+            matchedRow = (hydratedSingle && hydratedSingle[0]) ? hydratedSingle[0] : matchedRow;
+          }
+          foundMat = redactLockedMaterialForCaller_(matchedRow, streamCallerCtx);
           break;
         }
       }
@@ -19935,6 +19991,9 @@ function handleGetStreamRecord(payload) {
       };
     }
     list = (!type || type === 'all') ? allMats : allMats.filter(function(m) { return isTypeMatch(m.Type, type); });
+    if (!type || type === 'all' || isTypeMatch('cbttest', type)) {
+      list = attachCbtQuestionCountsOnly_(list);
+    }
     list = list.map(function(m) { return redactLockedMaterialForCaller_(m, streamCallerCtx); });
     if (offset === 0) {
       var allSubtabs = getSheetData('SUBTABS');

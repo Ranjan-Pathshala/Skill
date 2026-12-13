@@ -2858,13 +2858,9 @@ window.startBatchmateGhostRace = function(opponentName, opponentWpm, testTitle) 
         };
 
         const modal = document.getElementById('active-test-modal');
-        if (modal && modal.classList.contains('hidden')) {
-            const firstTyping = (window.materialsData?.typing || [])[0];
-            if (firstTyping && typeof window.startPracticeTest === 'function') {
-                window.startPracticeTest(firstTyping.id, 'typing');
-            } else if (modal) {
-                modal.classList.remove('hidden');
-            }
+        const isTestModalOpen = Boolean(modal && modal.style.display === 'flex' && !modal.classList.contains('hidden'));
+        if (!isTestModalOpen && typeof window.navigateTo === 'function') {
+            window.navigateTo('typingtest');
         }
         const banner = document.getElementById('ghost-race-live-banner');
         const oppLabel = document.getElementById('ghost-race-opponent-label');
@@ -2872,7 +2868,7 @@ window.startBatchmateGhostRace = function(opponentName, opponentWpm, testTitle) 
         if (banner) banner.classList.remove('hidden');
         if (oppLabel) oppLabel.textContent = `You vs. ${name} (${wpm} WPM Pace)`;
         if (oppWpmEl) oppWpmEl.textContent = String(wpm);
-        if (typeof showToast === 'function') showToast(`Head-to-Head Ghost Race started against ${name} (${wpm} WPM)!`, 'success');
+        if (typeof showToast === 'function') showToast(`Head-to-Head Ghost Race armed against ${name} (${wpm} WPM)! Pick any passage to begin.`, 'success');
     };
 
 window.__tickBatchmateGhostRace = function() {

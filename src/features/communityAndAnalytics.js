@@ -1866,8 +1866,8 @@ window.submitInlineOutlineRequestAnswer = async function(requestId) {
       if (typeof showToast === 'function') showToast(res.message || 'Word outline request answered!');
       window.loadAndRenderOutlineRequestsTracker(false, true);
       if (publishToDictionary) {
-        if (typeof window.loadGlobalPortalData === 'function') window.loadGlobalPortalData(true);
-        else if (typeof window.fetchAllMaterials === 'function') window.fetchAllMaterials();
+        if (typeof window.syncPortalDataInBackground === 'function') window.syncPortalDataInBackground(true);
+        if (typeof window.loadMaterials === 'function') window.loadMaterials('word', true);
       }
     } else if (typeof showToast === 'function') {
       showToast((res && res.message) || 'Could not save answer.');
@@ -2057,6 +2057,11 @@ onDomReady(function() {
       if (el.classList.contains('hidden')) return false;
       const inlineDisp = el.style ? el.style.display : '';
       if (inlineDisp === 'none') return false;
+      if (inlineDisp === 'flex' || inlineDisp === 'block' || inlineDisp === 'grid' || inlineDisp === 'inline-flex') {
+        return true;
+      }
+      // Avoid getComputedStyle forced reflow when element is clearly not rendered
+      if (el.offsetParent === null && (!el.style || el.style.position !== 'fixed')) return false;
       try {
         const cs = window.getComputedStyle(el);
         return cs.display !== 'none' && cs.visibility !== 'hidden';
@@ -2064,13 +2069,22 @@ onDomReady(function() {
         return Boolean(inlineDisp && inlineDisp !== 'none');
       }
     };
+    const NON_LOCKING_POPOVER_IDS = new Set([
+      'global-loader',
+      'center-toast',
+      'homework-calendar-popover',
+      'rp-universal-select-search-overlay'
+    ]);
     let _savedScrollY = null;
+    let _lastAnyModalOpen = false;
+    let _lastAnyMediaOpen = false;
+    let _lastAnyImmersiveOpen = false;
     const isAnyForegroundOverlayOpen = () => {
-      // 1. All standard modal backdrops / dialogs
+      // 1. All standard modal backdrops / dialogs (excluding small inline popovers)
       const modalNodes = document.querySelectorAll('.modal-backdrop, .modal-overlay, [role="dialog"], [id$="-modal-overlay"], #rp-admin-material-preview-overlay');
       for (let i = 0; i < modalNodes.length; i++) {
         const m = modalNodes[i];
-        if (m.id === 'global-loader' || m.id === 'center-toast') continue;
+        if (NON_LOCKING_POPOVER_IDS.has(m.id)) continue;
         if (isElementVisible(m)) return true;
       }
       // 2. Notification drawer & mobile slide-out nav drawer
@@ -2084,12 +2098,13 @@ onDomReady(function() {
       const bodyKids = document.body ? document.body.children : [];
       for (let j = 0; j < bodyKids.length; j++) {
         const ch = bodyKids[j];
-        if (!ch || ch.id === 'app-root' || ch.id === 'global-loader' || ch.id === 'center-toast' || ch.id === 'global-live-test-reminder-toast') continue;
+        if (!ch || ch.id === 'app-root' || NON_LOCKING_POPOVER_IDS.has(ch.id) || ch.id === 'global-live-test-reminder-toast') continue;
         if (ch.tagName !== 'DIV' && ch.tagName !== 'SECTION') continue;
-        if (!isElementVisible(ch)) continue;
         const pos = ch.style ? ch.style.position : '';
+        if (pos !== 'fixed') continue;
         const zIdx = parseInt((ch.style && ch.style.zIndex) || '0', 10) || 0;
-        if (pos === 'fixed' && zIdx >= 8000) return true;
+        if (zIdx < 8000) continue;
+        if (isElementVisible(ch)) return true;
       }
       return false;
     };
@@ -2102,28 +2117,35 @@ onDomReady(function() {
         document.body.classList.contains('rp-learning-practice-active');
       const anyModalOpen = anyImmersiveOpen || isAnyForegroundOverlayOpen();
 
-      document.body.classList.toggle('rp-media-viewer-open', anyMediaOpen);
-      document.documentElement.classList.toggle('rp-scroll-locked', anyImmersiveOpen);
-      document.documentElement.classList.toggle('rp-modal-scroll-locked', anyModalOpen);
-      document.body.classList.toggle('rp-modal-scroll-locked', anyModalOpen);
-
-      if (anyModalOpen) {
-        if (_savedScrollY === null) {
-          _savedScrollY = window.scrollY || document.documentElement.scrollTop || 0;
-        }
-        document.documentElement.style.overflow = 'hidden';
-        document.body.style.overflow = 'hidden';
-      } else {
-        document.documentElement.style.overflow = '';
-        document.body.style.overflow = '';
-        _savedScrollY = null;
+      if (anyMediaOpen !== _lastAnyMediaOpen) {
+        _lastAnyMediaOpen = anyMediaOpen;
+        document.body.classList.toggle('rp-media-viewer-open', anyMediaOpen);
       }
-
-      if (anyImmersiveOpen) {
-        document.body.classList.add('immersive-fullscreen-lock');
-        if (typeof closeAllDeviceNavMenu === 'function') closeAllDeviceNavMenu(true);
-      } else {
-        document.body.classList.remove('immersive-fullscreen-lock');
+      if (anyImmersiveOpen !== _lastAnyImmersiveOpen) {
+        _lastAnyImmersiveOpen = anyImmersiveOpen;
+        document.documentElement.classList.toggle('rp-scroll-locked', anyImmersiveOpen);
+        if (anyImmersiveOpen) {
+          document.body.classList.add('immersive-fullscreen-lock');
+          if (typeof closeAllDeviceNavMenu === 'function') closeAllDeviceNavMenu(true);
+        } else {
+          document.body.classList.remove('immersive-fullscreen-lock');
+        }
+      }
+      if (anyModalOpen !== _lastAnyModalOpen) {
+        _lastAnyModalOpen = anyModalOpen;
+        document.documentElement.classList.toggle('rp-modal-scroll-locked', anyModalOpen);
+        document.body.classList.toggle('rp-modal-scroll-locked', anyModalOpen);
+        if (anyModalOpen) {
+          if (_savedScrollY === null) {
+            _savedScrollY = window.scrollY || document.documentElement.scrollTop || 0;
+          }
+          document.documentElement.style.overflow = 'hidden';
+          document.body.style.overflow = 'hidden';
+        } else {
+          document.documentElement.style.overflow = '';
+          document.body.style.overflow = '';
+          _savedScrollY = null;
+        }
       }
     };
 
@@ -2137,8 +2159,49 @@ onDomReady(function() {
 
     window.syncPortalModalScrollLock = syncImmersiveState;
 
+    const isOverlayRelevantNode = (el) => {
+      if (!el || el.nodeType !== 1) return false;
+      if (el === document.body) return true;
+      const id = el.id || '';
+      if (id === 'notification-center-drawer' || id === 'main-nav-tabs' || id === 'active-test-modal' || id === 'cbt-active-interface' || id === 'reader-modal' || id === 'embedded-image-modal' || id === 'reference-video-modal' || id === 'universal-media-modal' || id === 'rp-admin-material-preview-overlay' || id.endsWith('-modal') || id.endsWith('-modal-overlay')) {
+        return true;
+      }
+      const cls = typeof el.className === 'string' ? el.className : '';
+      if (cls.includes('modal-backdrop') || cls.includes('modal-overlay') || cls.includes('rp-pro-modal-backdrop')) return true;
+      if (el.getAttribute && el.getAttribute('role') === 'dialog' && !NON_LOCKING_POPOVER_IDS.has(id)) return true;
+      if (el.parentNode === document.body && el.style && el.style.position === 'fixed') return true;
+      return false;
+    };
+
     if (typeof MutationObserver !== 'undefined' && document.body) {
-      new MutationObserver(scheduleSync).observe(document.body, {
+      new MutationObserver((mutations) => {
+        for (let i = 0; i < mutations.length; i++) {
+          const m = mutations[i];
+          if (m.type === 'attributes') {
+            if (isOverlayRelevantNode(m.target)) {
+              scheduleSync();
+              return;
+            }
+          } else if (m.type === 'childList') {
+            if (m.target === document.body) {
+              scheduleSync();
+              return;
+            }
+            for (let j = 0; j < m.addedNodes.length; j++) {
+              if (isOverlayRelevantNode(m.addedNodes[j])) {
+                scheduleSync();
+                return;
+              }
+            }
+            for (let j = 0; j < m.removedNodes.length; j++) {
+              if (isOverlayRelevantNode(m.removedNodes[j])) {
+                scheduleSync();
+                return;
+              }
+            }
+          }
+        }
+      }).observe(document.body, {
         childList: true,
         subtree: true,
         attributes: true,
@@ -4955,46 +5018,53 @@ export function initExamCrashRecoveryHooks() {
       }
     });
 
-    // Harden exam typing inputs & mobile date inputs only inside newly added DOM subtrees
-    const hardenRoot = (rootNode) => {
-      if (!rootNode || (rootNode.nodeType !== 1 && rootNode.nodeType !== 9)) return;
-      ['test-user-input', 'learning-user-input', 'learning-typing-input', 'transcribe-input', 'audio-transcription-box'].forEach((id) => {
-        const el = document.getElementById(id);
-        if (el && !el.dataset.rpHardened) {
+    // Harden exam typing inputs once at boot and whenever an exam input is newly mounted (date inputs are already handled by main.ts)
+    const EXAM_INPUT_IDS = ['test-user-input', 'learning-user-input', 'learning-typing-input', 'transcribe-input', 'audio-transcription-box'];
+    const hardenExamInputs = () => {
+      let allBound = true;
+      for (let i = 0; i < EXAM_INPUT_IDS.length; i++) {
+        const el = document.getElementById(EXAM_INPUT_IDS[i]);
+        if (!el) {
+          allBound = false;
+          continue;
+        }
+        if (!el.dataset.rpHardened) {
           el.dataset.rpHardened = '1';
           window.hardenExamInputAgainstMobileAssist(el);
         }
-      });
-      window.enhanceAllDateInputsForMobile(rootNode);
+      }
+      return allBound;
     };
-    hardenRoot(document);
-    try {
-      const pendingRoots = new Set();
-      const mo = new MutationObserver((mutations) => {
-        let added = false;
-        for (const m of mutations) {
-          if (m.addedNodes && m.addedNodes.length > 0) {
-            for (const node of m.addedNodes) {
-              if (node && node.nodeType === 1) {
-                pendingRoots.add(node);
-                added = true;
-              }
+    const alreadyAllHardened = hardenExamInputs();
+    if (!alreadyAllHardened) {
+      try {
+        const mo = new MutationObserver((mutations) => {
+          if (
+            document.body.classList.contains('immersive-fullscreen-lock') ||
+            document.body.classList.contains('cbt-exam-fullscreen-lock') ||
+            document.body.classList.contains('rp-learning-practice-active')
+          ) {
+            return;
+          }
+          let sawNode = false;
+          for (const m of mutations) {
+            if (m.addedNodes && m.addedNodes.length > 0) {
+              sawNode = true;
+              break;
             }
           }
-        }
-        if (!added) return;
-        if (window.__rpDomHardenTimer) clearTimeout(window.__rpDomHardenTimer);
-        window.__rpDomHardenTimer = setTimeout(() => {
-          window.__rpDomHardenTimer = 0;
-          const batch = Array.from(pendingRoots);
-          pendingRoots.clear();
-          batch.forEach((n) => {
-            if (n.isConnected) hardenRoot(n);
-          });
-        }, 180);
-      });
-      mo.observe(document.body, { childList: true, subtree: true });
-    } catch (_e) {}
+          if (!sawNode) return;
+          if (window.__rpDomHardenTimer) clearTimeout(window.__rpDomHardenTimer);
+          window.__rpDomHardenTimer = setTimeout(() => {
+            window.__rpDomHardenTimer = 0;
+            if (hardenExamInputs()) {
+              mo.disconnect();
+            }
+          }, 220);
+        });
+        mo.observe(document.body, { childList: true, subtree: true });
+      } catch (_e) {}
+    }
 
     setTimeout(renderExamCrashRecoveryBannerIfPresent, 1200);
   }

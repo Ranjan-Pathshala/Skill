@@ -2800,7 +2800,7 @@ if (window._batchCommsRealtimePollId) clearInterval(window._batchCommsRealtimePo
 window._batchCommsRealtimePollId = setInterval(() => {
       if (!portalState.currentUser || document.hidden) return;
       const onBatchHub = portalState.activeTab === 'batchhub';
-      const adminDiscussPane = portalState.activeTab === 'admin' ? document.getElementById('admin-tab-batch-discussion') : null;
+      const adminDiscussPane = portalState.activeTab === 'admin' ? document.getElementById('admin-sub-batch-discussion') : null;
       const onAdminDiscuss = Boolean(adminDiscussPane && adminDiscussPane.style.display !== 'none');
       if (onBatchHub || onAdminDiscuss) {
         pollRealtimeBatchDiscussionMessages(false);

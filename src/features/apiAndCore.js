@@ -2049,7 +2049,12 @@ onDomReady(() => {
       safeBoot(() => registerPwaServiceWorker());
       safeBoot(() => hydrateFastPortalCache());
       safeBoot(() => initApp());
-      safeBoot(() => fetchPublicFooterStats());
+      if (!portalState.currentUser || !(portalState.currentUser.sessionToken || portalState.currentUser.token)) {
+        safeBoot(() => fetchPublicFooterStats());
+      } else {
+        // Hydrate cached footer stats immediately for 0ms paint; getDashboardData (already in flight) updates authoritative counts without a redundant Apps Script call
+        safeBoot(() => fetchPublicFooterStats(false, true));
+      }
       requestAnimationFrame(() => {
         setTimeout(() => {
           safeBoot(() => injectClearIconsToInputs());
@@ -2618,13 +2623,13 @@ export async function syncPortalDataInBackground(force = false) {
             } else if (portalState.activeTab === 'test') {
               if (userHistoryChanged && typeof window.renderTestHistoryTable === 'function') window.renderTestHistoryTable();
             } else if (portalState.activeTab === 'weak-vault') {
-              if (userHistoryChanged && typeof window.renderWeakWordsVaultTab === 'function') window.renderWeakWordsVaultTab();
+              if (userHistoryChanged && typeof window.renderDashboardWeakOutlinesVault === 'function') window.renderDashboardWeakOutlinesVault();
             } else if (portalState.activeTab === 'cbt-revision') {
-              if (userHistoryChanged && typeof window.renderCbtSmartRevisionTab === 'function') window.renderCbtSmartRevisionTab();
+              if (userHistoryChanged && typeof window.renderDedicatedCbtRevisionTab === 'function') window.renderDedicatedCbtRevisionTab();
             } else if (portalState.activeTab === 'attendance-matrix') {
-              if (userHistoryChanged && typeof window.renderAttendanceMatrixTab === 'function') window.renderAttendanceMatrixTab();
+              if (userHistoryChanged && typeof window.renderStudentAttendanceMatrixView === 'function') window.renderStudentAttendanceMatrixView();
             } else if (portalState.activeTab === 'planner-goals') {
-              if (userHistoryChanged && typeof window.renderPlannerGoalsTab === 'function') window.renderPlannerGoalsTab();
+              if (userHistoryChanged && typeof window.refreshPlannerAndGoalsTab === 'function') window.refreshPlannerAndGoalsTab();
             } else if (portalState.activeTab === 'batch-leaderboard') {
               if (globalHistoryChanged && typeof window.renderBatchLeaderboardTab === 'function') window.renderBatchLeaderboardTab(false);
             } else if (portalState.activeTab === 'batchhub') {
@@ -2770,7 +2775,7 @@ export async function initApp() {
 let _publicFooterStatsInFlight = null;
 let _lastPublicFooterStatsFetchAt = 0;
 
-export async function fetchPublicFooterStats(force = false) {
+export async function fetchPublicFooterStats(force = false, cacheHydrateOnly = false) {
       const activeElement = document.getElementById('footer-active-users');
       const userElement = document.getElementById('footer-total-users');
       const visitElement = document.getElementById('footer-total-visits');
@@ -2798,6 +2803,11 @@ export async function fetchPublicFooterStats(force = false) {
             }
           }
         } catch (e) {}
+      }
+
+      if (cacheHydrateOnly) {
+        if (typeof renderPromoBanner === 'function') renderPromoBanner();
+        return null;
       }
 
       if (_publicFooterStatsInFlight) {
@@ -3003,7 +3013,7 @@ export function cancelPendingTabOpenActions() {
       if (typeof window.abortActivePdfLoading === 'function') {
         try { window.abortActivePdfLoading(); } catch (_e) {}
       }
-      if (typeof hideInstantPortalActionLoader === 'function') {
+      if (!window._rpLiveTestLaunchInProgress && typeof hideInstantPortalActionLoader === 'function') {
         try { hideInstantPortalActionLoader(); } catch (_e) {}
       }
       // Invalidate any lingering tab material streams from the previous tab before new streams start
@@ -3107,6 +3117,7 @@ export function closeAllOpenPortalModalsOnLogout(preserveSecurityAlert = true) {
         window.activeScheduledLiveTestObj = null;
         window.activeScheduledLiveTestEndTime = null;
         window._rpActiveCombinedLiveTestState = null;
+        window._rpLiveTestLaunchInProgress = false;
 
         // Pause and unload any active audio/video players
         document.querySelectorAll('audio, video').forEach((mediaEl) => {
@@ -3122,11 +3133,17 @@ export function closeAllOpenPortalModalsOnLogout(preserveSecurityAlert = true) {
           try { document.exitFullscreen().catch(() => {}); } catch (_fsErr) {}
         }
 
-        // Hide every open modal backdrop/overlay except the security termination alert when preserved
-        document.querySelectorAll('.modal-backdrop, .modal-overlay, [role="dialog"]').forEach((el) => {
+        // Hide every open modal backdrop/overlay without breaking display-toggled .modal-backdrop modals with .hidden (!important)
+        document.querySelectorAll('.modal-backdrop, .modal-overlay, .rp-pro-modal-backdrop, [role="dialog"]').forEach((el) => {
           if (preserveSecurityAlert && el.id === 'session-termination-alert-modal') return;
-          el.classList.add('hidden');
-          if (el.style && el.style.display && el.style.display !== 'none') {
+          const usesHiddenClassToggle = el.classList.contains('rp-pro-modal-backdrop') || el.id === 'session-termination-alert-modal';
+          if (usesHiddenClassToggle) {
+            el.classList.add('hidden');
+            if (el.style && el.style.display && el.style.display !== 'none') {
+              el.style.display = 'none';
+            }
+          } else {
+            el.classList.remove('hidden');
             el.style.display = 'none';
           }
         });
@@ -3135,23 +3152,33 @@ export function closeAllOpenPortalModalsOnLogout(preserveSecurityAlert = true) {
         const sensitiveModalIds = [
           'comparison-modal',
           'reader-modal',
+          'active-test-modal',
+          'embedded-image-modal',
+          'reference-video-modal',
+          'universal-media-modal',
+          'transcribe-exam-select-modal',
           'test-modal',
           'cbt-exam-modal',
           'video-modal',
           'image-lightbox-modal',
-          'book-checkout-modal'
+          'book-checkout-modal',
+          'live-batch-contest-lobby-modal',
+          'live-batch-merit-list-modal'
         ];
         sensitiveModalIds.forEach((mid) => {
           const m = document.getElementById(mid);
           if (m) {
-            m.classList.add('hidden');
-            m.style.display = '';
+            m.classList.remove('hidden');
+            m.style.display = 'none';
           }
         });
 
         const sensitiveBodyIds = [
           'comparison-modal-body',
           'reader-modal-body',
+          'modal-viewport',
+          'ref-video-modal-viewport',
+          'universal-modal-viewport',
           'test-main-body-container',
           'video-player-container'
         ];
@@ -3160,12 +3187,51 @@ export function closeAllOpenPortalModalsOnLogout(preserveSecurityAlert = true) {
           if (b) b.innerHTML = '';
         });
 
-        document.body.classList.remove('modal-open', 'cbt-fullscreen-active');
+        document.body.classList.remove('modal-open', 'cbt-fullscreen-active', 'immersive-fullscreen-lock', 'cbt-exam-fullscreen-lock', 'rp-learning-practice-active');
         document.body.style.overflow = '';
       } catch (_closeErr) {}
     }
+
+export function restorePortalModalsForAuthenticatedSession() {
+      try {
+        document.querySelectorAll('.modal-backdrop').forEach((el) => {
+          if (el.classList.contains('rp-pro-modal-backdrop') || el.id === 'session-termination-alert-modal') return;
+          el.classList.remove('hidden');
+          if (!el.style.display || el.style.display === '') {
+            el.style.display = 'none';
+          }
+        });
+        document.body.classList.remove('modal-open', 'cbt-fullscreen-active', 'immersive-fullscreen-lock', 'cbt-exam-fullscreen-lock', 'rp-learning-practice-active');
+        document.body.style.overflow = '';
+      } catch (_restoreErr) {}
+    }
+
+export function resetMaterialSessionLocksAndSyncState() {
+      try { _activeMaterialOpenLocks.clear(); } catch (_e) {}
+      try { _inFlightMaterialHydrations.clear(); } catch (_e) {}
+      try { _shortReadCache.clear(); _inFlightReadRequests.clear(); } catch (_e) {}
+      _inFlightDashboardSyncPromise = null;
+      _lastDashboardSyncOkTs = 0;
+      activeBgSyncCount = 0;
+      window.isPortalDataLoading = false;
+      window._rpLiveTestLaunchInProgress = false;
+      window.isCbtExamActive = false;
+      const bar = document.getElementById('top-sync-progress-bar');
+      if (bar) {
+        bar.style.opacity = '0';
+        bar.style.width = '0%';
+      }
+      const pill = document.getElementById('bg-sync-status-pill');
+      if (pill) pill.style.display = 'none';
+      if (typeof window.resetLoadedMaterialTabsCache === 'function') {
+        try { window.resetLoadedMaterialTabsCache(); } catch (_rErr) {}
+      }
+    }
+
 if (typeof window !== 'undefined') {
       window.closeAllOpenPortalModalsOnLogout = closeAllOpenPortalModalsOnLogout;
+      window.restorePortalModalsForAuthenticatedSession = restorePortalModalsForAuthenticatedSession;
+      window.resetMaterialSessionLocksAndSyncState = resetMaterialSessionLocksAndSyncState;
     }
 
 export function clearAllPortalCacheOnLogout() {
@@ -3223,6 +3289,7 @@ export function clearAllPortalCacheOnLogout() {
         });
       } catch (e) {}
       try { sessionStorage.clear(); } catch (e) {}
+      try { resetMaterialSessionLocksAndSyncState(); } catch (e) {}
       try { _shortReadCache.clear(); _inFlightReadRequests.clear(); } catch (e) {}
       try {
         if ('caches' in window && window.caches && typeof window.caches.keys === 'function') {
@@ -3248,6 +3315,30 @@ export function clearAllPortalCacheOnLogout() {
       portalState.materialsData = [];
       portalState.subtabsData = [];
       portalState.allTestHistoryList = [];
+      try {
+        [
+          'dashboard-live-tests-strip',
+          'dedicated-livetests-grid',
+          'pdf-grid',
+          'audio-grid',
+          'pitman-grid',
+          'words-grid',
+          'videocourse-grid',
+          'cbt-catalog-grid',
+          'typing-passage-grid',
+          'homework-list',
+          'announcement-list'
+        ].forEach((gid) => {
+          const el = document.getElementById(gid);
+          if (!el) return;
+          delete el.dataset.rpRenderSig;
+          delete el.dataset.renderedSig;
+          delete el.dataset.renderedCount;
+          delete el.dataset.renderedFirstKey;
+          delete el.dataset.renderedLoadingState;
+          el.innerHTML = '';
+        });
+      } catch (_gridResetErr) {}
       if (window.__selectedWeakVaultWords && typeof window.__selectedWeakVaultWords.clear === 'function') {
         try { window.__selectedWeakVaultWords.clear(); } catch (_e) {}
       }
@@ -3392,8 +3483,8 @@ export async function verifyUserSession(forceRemote = false) {
                 userChanged = true;
               }
               if (userChanged) {
-                try { localStorage.setItem('rp_skill_user', JSON.stringify(portalState.currentUser)); } catch (_uSyncErr) {}
-                if (typeof window.applyAdminGranularPermissionsUI === 'function') window.applyAdminGranularPermissionsUI();
+                try { localStorage.setItem('steno_user', JSON.stringify(portalState.currentUser)); } catch (_uSyncErr) {}
+                if (typeof window.applyAdminTabPermissions === 'function') window.applyAdminTabPermissions();
               }
             }
           } finally {
@@ -3421,7 +3512,7 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden && po
 
 window.addEventListener('storage', (ev) => {
       if (!portalState.currentUser || !portalState.currentUser.userId) return;
-      if (ev.key === 'rp_blocked_users_map' || ev.key === 'rp_global_device_locks_v1' || ev.key === 'rp_skill_user') {
+      if (ev.key === 'rp_blocked_users_map' || ev.key === 'rp_global_device_locks_v1' || ev.key === 'steno_user') {
         verifyUserSession(true);
       }
     });
@@ -3474,17 +3565,28 @@ export function logPortalAction(activityType, details, overrideUserId = null, ov
       if (!portalState.adminData) portalState.adminData = {};
       if (!Array.isArray(portalState.adminData.logs)) portalState.adminData.logs = [];
       portalState.adminData.logs.unshift(entry);
+      if (portalState.adminData.logs.length > 500) portalState.adminData.logs.length = 500;
       try {
-        const localLogs = JSON.parse(localStorage.getItem('rp_skill_audit_logs') || '[]');
-        localLogs.unshift(entry);
-        if (localLogs.length > 500) localLogs.length = 500;
-        localStorage.setItem('rp_skill_audit_logs', JSON.stringify(localLogs));
+        if (!Array.isArray(window._rpAuditLogsMemCache)) {
+          window._rpAuditLogsMemCache = JSON.parse(localStorage.getItem('rp_skill_audit_logs') || '[]');
+          if (!Array.isArray(window._rpAuditLogsMemCache)) window._rpAuditLogsMemCache = [];
+        }
+        window._rpAuditLogsMemCache.unshift(entry);
+        if (window._rpAuditLogsMemCache.length > 500) window._rpAuditLogsMemCache.length = 500;
+        if (!window._rpAuditLogsFlushTimer) {
+          window._rpAuditLogsFlushTimer = setTimeout(() => {
+            window._rpAuditLogsFlushTimer = 0;
+            try {
+              localStorage.setItem('rp_skill_audit_logs', JSON.stringify(window._rpAuditLogsMemCache || []));
+            } catch (_lsErr) {}
+          }, 600);
+        }
       } catch (e) {}
       if (portalState.activeTab === 'admin' && typeof renderAdminLogs === 'function') {
-        renderAdminLogs();
-      }
-      if (typeof renderAdminPerformanceDashboard === 'function' && portalState.activeTab === 'admin') {
-        renderAdminPerformanceDashboard();
+        const logsPane = document.getElementById('admin-sub-logs');
+        if (logsPane && logsPane.style.display !== 'none') {
+          renderAdminLogs();
+        }
       }
       const normType = String(activityType || '').toUpperCase().trim();
       if (
@@ -4365,7 +4467,7 @@ export function showInstantPortalActionLoader(title = 'Opening Workspace…', su
       loader.classList.add('rp-loader-instant-active');
       loader.style.display = 'flex';
       if (_instantActionLoaderTimer) clearTimeout(_instantActionLoaderTimer);
-      const safeMax = Math.max(160, Math.min(6000, Number(maxMs) || 1600));
+      const safeMax = Math.max(160, Math.min(35000, Number(maxMs) || 1600));
       _instantActionLoaderTimer = setTimeout(() => {
         hideInstantPortalActionLoader();
       }, safeMax);

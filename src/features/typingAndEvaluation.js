@@ -1378,7 +1378,10 @@ export async function startTypingExam(item, overrideRuleKey = '', overrideRuleOb
       setActiveExamSplitRatio();
       refreshActiveTestAvailableTotals();
       const testModal = document.getElementById('active-test-modal');
-      if (testModal) testModal.style.display = 'flex';
+      if (testModal) {
+        testModal.classList.remove('hidden');
+        testModal.style.display = 'flex';
+      }
       if (typeof enterImmersiveFullscreenLock === 'function') enterImmersiveFullscreenLock('active-test-modal');
       updateLiveTypingStatusBar('Ready - Press any key');
       } finally {
@@ -1801,7 +1804,7 @@ export async function startPitmanTestById(id) {
       try {
         if (!item || !isMaterialPayloadHydrated(item, 'pitman')) {
           if (typeof window.showInstantPortalActionLoader === 'function') {
-            window.showInstantPortalActionLoader('Loading Shorthand Exercise…', item?.Title || 'Preparing Pitman Exercise', 12000);
+            window.showInstantPortalActionLoader('Loading Shorthand Exercise…', item?.Title || 'Preparing Pitman Exercise', 25000);
           }
           item = await resolveOrHydrateMaterialRecord(item || cleanId, { type: 'pitman', materialId: cleanId }) || item;
           if (startTab && portalState.activeTab && portalState.activeTab !== startTab) return;
@@ -1992,7 +1995,10 @@ export async function startPitmanTest(item, overrideRuleKey) {
       setActiveExamSplitRatio();
       refreshActiveTestAvailableTotals();
       const pitmanModalEl = document.getElementById('active-test-modal');
-      if (pitmanModalEl) pitmanModalEl.style.display = 'flex';
+      if (pitmanModalEl) {
+        pitmanModalEl.classList.remove('hidden');
+        pitmanModalEl.style.display = 'flex';
+      }
       if (typeof enterImmersiveFullscreenLock === 'function') enterImmersiveFullscreenLock('active-test-modal');
       updateLiveTypingStatusBar('Ready to Type');
       if (typeof renderGlobalWatermark === 'function') {

@@ -938,7 +938,7 @@ export async function startCbtMockTest(testId, overrideLiveMinutes = null, _skip
       const needsHydrate = !foundRaw || ((!Array.isArray(foundRaw.questions) || foundRaw.questions.length === 0) && !foundRaw.remoteQuestionsUrl && rawMatId);
       if (needsHydrate && rawMatId) {
         if (typeof window.showInstantPortalActionLoader === 'function') {
-          window.showInstantPortalActionLoader('Loading CBT Exam…', foundRaw?.title || 'Syncing questions…', 10000);
+          window.showInstantPortalActionLoader('Loading CBT Exam…', foundRaw?.title || 'Syncing questions…', 25000);
         }
         await resolveOrHydrateMaterialRecord(rawMatId, { type: 'cbttest', materialId: rawMatId, ignoreEpoch: isLiveCbtLaunch });
         if (!isLiveCbtLaunch && (window._rpTabActionEpoch || 0) !== startTabEpoch) {
@@ -947,7 +947,9 @@ export async function startCbtMockTest(testId, overrideLiveMinutes = null, _skip
         }
         tests = getAllAvailableCbtTests();
         foundRaw = matchTestById(tests) || foundRaw;
-        if (typeof window.hideInstantPortalActionLoader === 'function') window.hideInstantPortalActionLoader();
+        if (!foundRaw && typeof window.hideInstantPortalActionLoader === 'function') {
+          window.hideInstantPortalActionLoader();
+        }
       }
       if (!foundRaw) {
         showToast(window.isPortalDataLoading ? 'This CBT exam is still syncing. Please try again in a moment.' : 'CBT mock exam not found.');
@@ -977,6 +979,7 @@ export async function startCbtMockTest(testId, overrideLiveMinutes = null, _skip
             }
           }
           if (matchedDraft) {
+            if (typeof window.hideInstantPortalActionLoader === 'function') window.hideInstantPortalActionLoader();
             const minsLeft = matchedDraft.timeLeftSec > 0 ? `${Math.ceil(matchedDraft.timeLeftSec / 60)} min(s) left` : 'saved progress';
             const detail = `Saved progress found (${matchedDraft.answeredCount || 0} answer(s), ${minsLeft}). Resume right from Question #${(Number(matchedDraft.currentIdx || 0) + 1)} or start a fresh attempt?`;
             window.promptResumeOrStartFreshDraft(
@@ -1018,13 +1021,13 @@ export async function startCbtMockTest(testId, overrideLiveMinutes = null, _skip
       const isPracticeSession = Boolean(found.isPracticeSession);
       if (!isPracticeSession && (!found.hasValidRule || !_hasAnyCbtRuleInState())) {
         if (typeof window.showInstantPortalActionLoader === 'function') {
-          window.showInstantPortalActionLoader('Fetching CBT Evaluation Rules…', found.title || 'Verifying Exam Configuration', 6000);
+          window.showInstantPortalActionLoader('Fetching CBT Evaluation Rules…', found.title || 'Verifying Exam Configuration', 25000);
         }
         await ensureCbtEvaluationRulesLoaded(!_hasAnyCbtRuleInState());
-        if (typeof window.hideInstantPortalActionLoader === 'function') {
-          window.hideInstantPortalActionLoader();
+        if (!isLiveCbtLaunch && (window._rpTabActionEpoch || 0) !== startTabEpoch) {
+          if (typeof window.hideInstantPortalActionLoader === 'function') window.hideInstantPortalActionLoader();
+          return;
         }
-        if (!isLiveCbtLaunch && (window._rpTabActionEpoch || 0) !== startTabEpoch) return;
       }
 
       const resolvedRuleKey = liveRuleKey || found.cbtEvalRuleKey || found.CbtEvalRule || found.cbtEvalRule || '';
@@ -1059,15 +1062,18 @@ export async function startCbtMockTest(testId, overrideLiveMinutes = null, _skip
       }
       const cbtStartPerms = checkMaterialAccessPermissions(found.AccessLevel || found.accessLevel || 'public', found);
       if (!cbtStartPerms.canView && !activeLiveObj) {
+        if (typeof window.hideInstantPortalActionLoader === 'function') window.hideInstantPortalActionLoader();
         showToast(`Access Denied: Restricted to ${cbtStartPerms.requiredRoleLabel}.`);
         return;
       }
       if (!activeLiveObj && typeof window.canUserStartOrReattemptTest === 'function') {
         if (!window.canUserStartOrReattemptTest({ materialId: found.ID || found.id, title: found.title || found.Title, material: found, moduleType: 'cbttest' })) {
+          if (typeof window.hideInstantPortalActionLoader === 'function') window.hideInstantPortalActionLoader();
           return;
         }
       }
       if (!isPracticeSession && found.hasValidRule !== true) {
+        if (typeof window.hideInstantPortalActionLoader === 'function') window.hideInstantPortalActionLoader();
         showToast('⚠️ No CBT evaluation rule is configured for this exam category! Admin must save a CBT Evaluation Rule before this exam can start.');
         return;
       }
@@ -1076,13 +1082,14 @@ export async function startCbtMockTest(testId, overrideLiveMinutes = null, _skip
       if (found.scheduledStartTime) {
         const startMs = new Date(found.scheduledStartTime).getTime();
         if (startMs > Date.now()) {
+          if (typeof window.hideInstantPortalActionLoader === 'function') window.hideInstantPortalActionLoader();
           showToast(`🔒 Scheduled Live Mock Window opens at ${new Date(startMs).toLocaleString()}.`);
           return;
         }
       }
 
       if (typeof window.showInstantPortalActionLoader === 'function') {
-        window.showInstantPortalActionLoader('Loading CBT Exam…', found.title || 'Preparing Question Paper', 4000);
+        window.showInstantPortalActionLoader('Loading CBT Exam…', found.title || 'Preparing Question Paper', 25000);
       }
       const timedCbtFetch = async (url, init = {}, ms = 12000) => {
         const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
@@ -1107,7 +1114,7 @@ export async function startCbtMockTest(testId, overrideLiveMinutes = null, _skip
                 if (pResp.ok && !pCt.includes('text/html')) remoteText = await pResp.text();
               } catch (_proxyErr) {}
             }
-            if (!remoteText && (window._rpTabActionEpoch || 0) === startTabEpoch) {
+            if (!remoteText && (isLiveCbtLaunch || (window._rpTabActionEpoch || 0) === startTabEpoch)) {
               const proxyRes = await apiCall('getDriveFileBase64', { fileUrl: rUrl, url: rUrl }, true);
               if (proxyRes && proxyRes.success && proxyRes.base64) {
                 const binStr = atob(proxyRes.base64);

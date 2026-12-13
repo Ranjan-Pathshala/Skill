@@ -2119,6 +2119,14 @@ export function completePortalLoginSuccess(userObj, passwordStr, forceMarkVerifi
         const gLoader = document.getElementById('global-loader');
         if (gLoader) gLoader.style.display = 'none';
       } catch (_gl) {}
+      try {
+        if (typeof window.restorePortalModalsForAuthenticatedSession === 'function') {
+          window.restorePortalModalsForAuthenticatedSession();
+        }
+        if (typeof window.resetMaterialSessionLocksAndSyncState === 'function') {
+          window.resetMaterialSessionLocksAndSyncState();
+        }
+      } catch (_modalResetErr) {}
       try { setupAuthenticatedUI(); } catch (e) { console.warn('[RP Skill auth] setupAuthenticatedUI warning:', e); }
       try { navigateTo('dashboard'); } catch (e) { console.warn('[RP Skill auth] navigateTo dashboard warning:', e); }
       // Start streaming fresh dashboard data immediately in the background (non-blocking)
