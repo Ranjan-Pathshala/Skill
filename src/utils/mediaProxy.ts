@@ -120,7 +120,7 @@ export function buildProtectedMediaProxyUrl(rawUrl: string, kind: ProtectedMedia
         if (kind === 'doc') return `https://docs.google.com/document/d/${encodeURIComponent(id)}/preview`;
         if (kind === 'slides') return `https://docs.google.com/presentation/d/${encodeURIComponent(id)}/preview`;
         if (kind === 'sheets') return `https://docs.google.com/spreadsheets/d/${encodeURIComponent(id)}/preview`;
-        return `https://drive.google.com/uc?export=download&id=${encodeURIComponent(id)}`;
+        return `https://drive.usercontent.google.com/download?id=${encodeURIComponent(id)}&export=download&confirm=t`;
       }
       const unwrapped = unwrapProxyAndNormalizeDownloadUrl(s);
       if (unwrapped && /^https?:\/\//i.test(unwrapped)) return unwrapped;
@@ -136,7 +136,7 @@ export function buildProtectedMediaProxyUrl(rawUrl: string, kind: ProtectedMedia
       if (resolvedKind === 'doc') return `https://docs.google.com/document/d/${encodeURIComponent(driveId)}/preview`;
       if (resolvedKind === 'slides') return `https://docs.google.com/presentation/d/${encodeURIComponent(driveId)}/preview`;
       if (resolvedKind === 'sheets') return `https://docs.google.com/spreadsheets/d/${encodeURIComponent(driveId)}/preview`;
-      return `https://drive.google.com/uc?export=download&id=${encodeURIComponent(driveId)}`;
+      return `https://drive.usercontent.google.com/download?id=${encodeURIComponent(driveId)}&export=download&confirm=t`;
     }
     return `/api/media-proxy?driveId=${encodeURIComponent(driveId)}&kind=${encodeURIComponent(resolvedKind)}`;
   }
@@ -169,6 +169,122 @@ export function buildProtectedMediaProxyUrl(rawUrl: string, kind: ProtectedMedia
   }
 
   return normalized;
+}
+
+function isSafeExternalHttpUrl(rawUrl: string): URL | null {
+  const s = String(rawUrl || '').trim();
+  if (!s || !/^https?:\/\//i.test(s)) return null;
+  try {
+    const parsed = new URL(s);
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return null;
+    const host = parsed.hostname.toLowerCase().replace(/^\[|\]$/g, '');
+    if (
+      !host ||
+      host === 'localhost' ||
+      host === '0.0.0.0' ||
+      host === '::1' ||
+      host.startsWith('127.') ||
+      host.startsWith('10.') ||
+      host.startsWith('169.254.') ||
+      host.startsWith('192.168.') ||
+      /^172\.(1[6-9]|2\d|3[0-1])\./.test(host) ||
+      host.endsWith('.local') ||
+      host.endsWith('.internal')
+    ) {
+      return null;
+    }
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+export function buildDirectNativeDownloadUrl(rawInput: string, kindHint: ProtectedMediaKind = 'file'): { url: string; sameTabAttachment: boolean } {
+  const unwrapped = unwrapProxyAndNormalizeDownloadUrl(rawInput);
+  const parsed = isSafeExternalHttpUrl(unwrapped);
+  if (!parsed) return { url: '', sameTabAttachment: false };
+
+  const driveId = extractGoogleDriveFileId(parsed.toString());
+  if (driveId) {
+    const encId = encodeURIComponent(driveId);
+    const detected = detectProtectedDriveKind(parsed.toString(), kindHint);
+    if (detected === 'doc') {
+      return { url: `https://docs.google.com/document/d/${encId}/export?format=pdf`, sameTabAttachment: true };
+    }
+    if (detected === 'slides') {
+      return { url: `https://docs.google.com/presentation/d/${encId}/export/pdf`, sameTabAttachment: true };
+    }
+    if (detected === 'sheets') {
+      return { url: `https://docs.google.com/spreadsheets/d/${encId}/export?format=pdf`, sameTabAttachment: true };
+    }
+    return {
+      url: `https://drive.usercontent.google.com/download?id=${encId}&export=download&confirm=t`,
+      sameTabAttachment: true,
+    };
+  }
+
+  const host = parsed.hostname.toLowerCase();
+  if (isHostOrSubdomain(host, 'youtube.com') || isHostOrSubdomain(host, 'youtu.be')) {
+    return { url: '', sameTabAttachment: false };
+  }
+
+  return { url: parsed.toString(), sameTabAttachment: false };
+}
+
+export function buildStaticHostPdfEmbedCandidates(rawInput: string): {
+  primaryUrl: string;
+  altUrl: string;
+  kind: 'drive' | 'workspace' | 'external' | '';
+  isDrivePreview: boolean;
+} {
+  const unwrapped = unwrapProxyAndNormalizeDownloadUrl(rawInput);
+  const parsed = isSafeExternalHttpUrl(unwrapped);
+  if (!parsed) return { primaryUrl: '', altUrl: '', kind: '', isDrivePreview: false };
+
+  const cleanStr = parsed.toString();
+  const driveId = extractGoogleDriveFileId(cleanStr);
+  if (driveId) {
+    const encId = encodeURIComponent(driveId);
+    const detected = detectProtectedDriveKind(cleanStr, 'pdf');
+    if (detected === 'doc') {
+      return {
+        primaryUrl: `https://docs.google.com/document/d/${encId}/preview`,
+        altUrl: `https://drive.google.com/file/d/${encId}/preview`,
+        kind: 'workspace',
+        isDrivePreview: true,
+      };
+    }
+    if (detected === 'slides') {
+      return {
+        primaryUrl: `https://docs.google.com/presentation/d/${encId}/preview`,
+        altUrl: `https://drive.google.com/file/d/${encId}/preview`,
+        kind: 'workspace',
+        isDrivePreview: true,
+      };
+    }
+    if (detected === 'sheets') {
+      return {
+        primaryUrl: `https://docs.google.com/spreadsheets/d/${encId}/preview`,
+        altUrl: `https://drive.google.com/file/d/${encId}/preview`,
+        kind: 'workspace',
+        isDrivePreview: true,
+      };
+    }
+    return {
+      primaryUrl: `https://drive.google.com/file/d/${encId}/preview`,
+      altUrl: `https://docs.google.com/gview?embedded=true&url=${encodeURIComponent(`https://drive.usercontent.google.com/download?id=${encId}&export=download&confirm=t`)}`,
+      kind: 'drive',
+      isDrivePreview: true,
+    };
+  }
+
+  const gviewUrl = `https://docs.google.com/gview?embedded=true&url=${encodeURIComponent(cleanStr)}`;
+  return {
+    primaryUrl: cleanStr,
+    altUrl: gviewUrl,
+    kind: 'external',
+    isDrivePreview: false,
+  };
 }
 
 const PROTECTED_VIEWER_SELECTOR = [

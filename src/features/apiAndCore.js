@@ -3916,16 +3916,21 @@ export async function _coreApiCall(action, payload = {}, silent = false, retries
         uploadFileToDrive: true
       };
 
+      const keepAliveOnNav = Boolean(payload && payload._keepAliveOnNav);
+      if (payload && Object.prototype.hasOwnProperty.call(payload, '_keepAliveOnNav')) {
+        delete payload._keepAliveOnNav;
+      }
+
       const execPromise = (async () => {
         const controller = new AbortController();
         controller._rpUserCancelled = false;
         controller._rpTimedOut = false;
-        controller._rpCancelOnNav = Boolean(NAV_CANCELLABLE_READ_ACTIONS[action]);
-        if (window._activeApiControllers && action !== 'logout' && action !== 'logActivity') {
+        controller._rpCancelOnNav = !keepAliveOnNav && Boolean(NAV_CANCELLABLE_READ_ACTIONS[action]);
+        if (window._activeApiControllers && action !== 'logout' && action !== 'logActivity' && !keepAliveOnNav) {
           window._activeApiControllers.add(controller);
         }
         const timeoutMs = isReadAction
-          ? (HEAVY_TIMEOUT_ACTIONS[action] ? 30000 : 24000)
+          ? (keepAliveOnNav && action === 'getDriveFileBase64' ? 60000 : (HEAVY_TIMEOUT_ACTIONS[action] ? 30000 : 24000))
           : 40000;
         const timeoutId = setTimeout(() => {
           controller._rpTimedOut = true;

@@ -11,6 +11,10 @@ import {
   parseDurationMinutesFromLabel,
   computeDualTimeSpeedSummary,
 } from './portalStats.ts';
+import {
+  buildDirectNativeDownloadUrl,
+  buildStaticHostPdfEmbedCandidates,
+} from './mediaProxy.ts';
 
 const ROOT_DIR = path.resolve(import.meta.dirname, '../..');
 const CODE_GS_PATH = path.join(ROOT_DIR, 'backend', 'Code.gs');
@@ -769,4 +773,69 @@ test('Deep bug fixes & performance optimizations: role sync, background tab refr
   assert.ok(codeGs.includes('function attachCbtQuestionCountsOnly_(materialsList)'), 'Code.gs must include lightweight attachCbtQuestionCountsOnly_ helper for fast dashboard payloads');
   assert.ok(codeGs.includes('var materials = attachCbtQuestionCountsOnly_(rawMaterials);'), 'handleGetDashboardData must use attachCbtQuestionCountsOnly_ instead of serializing full CBT JSONs');
 });
+
+test('Large PDFs (400MB), large/video/cross-tab downloads, fullscreen alerts, audio autoplay, close navigation, and mobile UI regressions', () => {
+  // 1. Direct native download URL builder (Drive, Docs, GitHub, Gov, YouTube, and unsafe URL blocking)
+  const driveDl = buildDirectNativeDownloadUrl('https://drive.google.com/file/d/1AbCdEfGhIjKlMnOpQrStUvWxYz/view?usp=sharing', 'pdf');
+  assert.equal(driveDl.url, 'https://drive.usercontent.google.com/download?id=1AbCdEfGhIjKlMnOpQrStUvWxYz&export=download&confirm=t');
+  assert.equal(driveDl.sameTabAttachment, true);
+
+  const ghDl = buildDirectNativeDownloadUrl('https://github.com/org/repo/blob/main/books/large_400mb.pdf', 'pdf');
+  assert.equal(ghDl.url, 'https://raw.githubusercontent.com/org/repo/main/books/large_400mb.pdf');
+
+  const govDl = buildDirectNativeDownloadUrl('https://ssc.gov.in/api/attachment/uploads/notice_2026.pdf', 'pdf');
+  assert.equal(govDl.url, 'https://ssc.gov.in/api/attachment/uploads/notice_2026.pdf');
+
+  const ytDl = buildDirectNativeDownloadUrl('https://www.youtube.com/watch?v=dQw4w9WgXcQ', 'video');
+  assert.equal(ytDl.url, '');
+
+  // Unsafe URLs must be rejected
+  assert.equal(buildDirectNativeDownloadUrl('javascript:alert(1)', 'pdf').url, '');
+  assert.equal(buildDirectNativeDownloadUrl('http://127.0.0.1:3000/secret.pdf', 'pdf').url, '');
+  assert.equal(buildDirectNativeDownloadUrl('http://localhost/admin.pdf', 'pdf').url, '');
+
+  // 2. Static-host PDF embed candidates for large Drive / GitHub / Gov PDFs
+  const driveEmbed = buildStaticHostPdfEmbedCandidates('https://drive.google.com/file/d/1AbCdEfGhIjKlMnOpQrStUvWxYz/view');
+  assert.equal(driveEmbed.kind, 'drive');
+  assert.equal(driveEmbed.isDrivePreview, true);
+  assert.equal(driveEmbed.primaryUrl, 'https://drive.google.com/file/d/1AbCdEfGhIjKlMnOpQrStUvWxYz/preview');
+
+  const govEmbed = buildStaticHostPdfEmbedCandidates('https://ssc.gov.in/notice.pdf');
+  assert.equal(govEmbed.kind, 'external');
+  assert.equal(govEmbed.primaryUrl, 'https://ssc.gov.in/notice.pdf');
+  assert.ok(govEmbed.altUrl.startsWith('https://docs.google.com/gview?embedded=true&url='));
+  assert.equal(buildStaticHostPdfEmbedCandidates('javascript:alert(1)').primaryUrl, '');
+
+  // 3. Cross-tab downloads survive navigation, video download buttons exist, and no auto-fullscreen / audio autoplay
+  const apiCore = fs.readFileSync(path.resolve(process.cwd(), 'src/features/apiAndCore.js'), 'utf8');
+  const typingJs = fs.readFileSync(path.resolve(process.cwd(), 'src/features/typingAndEvaluation.js'), 'utf8');
+  const mediaJs = fs.readFileSync(path.resolve(process.cwd(), 'src/features/mediaAndDictation.js'), 'utf8');
+  const videoJs = fs.readFileSync(path.resolve(process.cwd(), 'src/features/videoAndTutor.js'), 'utf8');
+  const commJs = fs.readFileSync(path.resolve(process.cwd(), 'src/features/communityAndAnalytics.js'), 'utf8');
+  const dashJs = fs.readFileSync(path.resolve(process.cwd(), 'src/features/dashboardAndProfile.js'), 'utf8');
+  const modalsHtml = fs.readFileSync(path.resolve(process.cwd(), 'src/templates/modals/core-modals.html'), 'utf8');
+  const themeCss = fs.readFileSync(path.resolve(process.cwd(), 'src/styles/theme-polish.css'), 'utf8');
+
+  assert.ok(apiCore.includes('const keepAliveOnNav = Boolean(payload && payload._keepAliveOnNav)'), 'apiCall must support _keepAliveOnNav for uninterrupted cross-tab downloads');
+  assert.ok(typingJs.includes('_keepAliveOnNav: true'), 'downloadItem cloud relay must set _keepAliveOnNav: true');
+  assert.ok(typingJs.includes('_triggerNativeStreamingDownload'), 'downloadItem must support native streaming downloads for videos and >25MB files');
+  assert.ok(modalsHtml.includes('id="ref-video-download-btn"'), 'Reference Video modal must expose Download Video button');
+  assert.ok(dashJs.includes('title="Download Video"'), 'Dashboard Live Dictation Classes cards must render Download Video button when permitted');
+
+  assert.ok(!videoJs.includes('window.requestExamNativeFullscreen(true)'), 'Learning modals must not auto-trigger native browser fullscreen alert');
+  assert.ok(!typingJs.includes('window.requestExamNativeFullscreen(true)'), 'Typing/Pitman tests must not auto-trigger native browser fullscreen alert');
+  assert.ok(!commJs.includes('Press F11 or Esc to exit browser fullscreen mode.'), 'togglePortalFullscreen must not display F11 exit alert toast');
+
+  assert.ok(!mediaJs.includes('<audio id="universal-audio-player" autoplay'), 'Universal audio player must not auto-play on open');
+  assert.ok(!mediaJs.includes("audioEl.dataset.rpAutoPlayWhenReady === 'true' || forceOnError"), 'Drive audio error fallback must not force auto-play when user never clicked Play');
+
+  assert.ok(!typingJs.includes('if (window._returnToOriginTabOnCloseComparison || window.lastOriginTabBeforeTest)'), 'closeModal must only navigate back when _returnToOriginTabOnCloseComparison is true');
+
+  assert.ok(modalsHtml.includes('class="rp-ephemeral-footer-actions"'), 'Custom rule modal footer must use responsive wrapping actions class');
+  assert.ok(modalsHtml.includes('<span>Select Evaluation Rule</span>'), 'Select Evaluation Rule heading must allow wrapping instead of ellipsis crushing');
+  assert.ok(themeCss.includes('.rp-batchhub-select-slot .rp-batchhub-batch-select'), 'Batch Monitor & Communication select slot must have mobile responsive width rules');
+  assert.ok(dashJs.includes('function _positionHomeworkCalendarPopover()'), 'Homework calendar popover must clamp cleanly inside viewport bounds');
+  assert.ok(!dashJs.includes('Uploaded on Date •'), 'Homework badge must show clean per-date uploaded count without total suffix');
+});
+
 

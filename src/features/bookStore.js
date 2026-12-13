@@ -704,15 +704,32 @@ export async function downloadWatermarkedVirtualBook(bookId) {
   try {
     const norm = normalizeUniversalSourceUrl(rawUrl, 'pdf');
     const fetchUrl = buildProtectedMediaProxyUrl(norm.normalizedUrl || rawUrl, 'pdf');
+    const canFetchInMemory = window.__RP_MEDIA_PROXY_AVAILABLE__ !== false && fetchUrl.startsWith('/api/media-proxy');
+    if (!canFetchInMemory) {
+      showLoader(false, true);
+      if (typeof window.downloadItem === 'function') {
+        await window.downloadItem(rawUrl, `${book?.title || 'RP_Virtual_eBook'}`, 'user', '', 'pdf', { allowDownloadOverride: 'Yes' });
+        return;
+      }
+    }
     const dlCtrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
-    const dlTimer = dlCtrl ? setTimeout(() => { try { dlCtrl.abort(); } catch (_a) {} }, 20000) : null;
+    const dlTimer = dlCtrl ? setTimeout(() => { try { dlCtrl.abort(); } catch (_a) {} }, 25000) : null;
     let resp;
     try {
       resp = await fetch(fetchUrl, { credentials: 'same-origin', ...(dlCtrl ? { signal: dlCtrl.signal } : {}) });
     } finally {
       if (dlTimer) clearTimeout(dlTimer);
     }
-    if (!resp.ok) throw new Error('Could not fetch eBook PDF stream.');
+    const cLen = Number(resp?.headers?.get('content-length') || 0);
+    if (!resp.ok || cLen > 25 * 1024 * 1024) {
+      try { await resp?.body?.cancel(); } catch (_c) {}
+      showLoader(false, true);
+      if (typeof window.downloadItem === 'function') {
+        await window.downloadItem(rawUrl, `${book?.title || 'RP_Virtual_eBook'}`, 'user', '', 'pdf', { allowDownloadOverride: 'Yes' });
+        return;
+      }
+      throw new Error('Could not fetch eBook PDF stream.');
+    }
     const rawBytes = new Uint8Array(await resp.arrayBuffer());
     await ensurePdfLib();
     const pdfLib = window.PDFLib;
@@ -757,6 +774,11 @@ export async function downloadWatermarkedVirtualBook(bookId) {
     showToast('✅ Downloaded watermarked Virtual eBook PDF!', 'success');
   } catch (err) {
     console.warn('Watermarked PDF download error:', err);
+    showLoader(false, true);
+    if (typeof window.downloadItem === 'function') {
+      await window.downloadItem(rawUrl, `${book?.title || 'RP_Virtual_eBook'}`, 'user', '', 'pdf', { allowDownloadOverride: 'Yes' });
+      return;
+    }
     showToast('Could not generate watermarked download. Try opening in the Website Reader.', 'error');
   } finally {
     showLoader(false, true);

@@ -13,7 +13,7 @@ import { DEFAULT_LOGO_URL, SITE_NAME, _inFlightDashboardSyncPromise, apiCall, ap
 import { escapeHtml, formatLocalDate, getLocalDateString, rpSanitizeUrl } from '../utils/formatting.ts';
 import { initLearningTypingTutor, renderVideoCourseView, seedRichDemoDataIfNeeded } from './videoAndTutor.js';
 import { renderAdminEvaluationRulesTable, renderLiveTestsEverywhere } from './mediaAndDictation.js';
-import { buildAlphabetBar, getUniversalUrl, initTypingTestWizard, populateWordsCategoryDropdown, renderMaterialsList, renderPitmanList, renderWords } from './typingAndEvaluation.js';
+import { buildAlphabetBar, checkMaterialAccessPermissions, getUniversalUrl, initTypingTestWizard, populateWordsCategoryDropdown, renderMaterialsList, renderPitmanList, renderWords } from './typingAndEvaluation.js';
 import { renderCbtTestCatalog } from './cbtArena.js';
 import { isGoogleDriveOrDocsUrl } from '../utils/mediaProxy.ts';
 import { resolveAuthoritativeFooterStats } from '../utils/portalStats.ts';
@@ -3490,6 +3490,36 @@ function _renderHomeworkCalendarPopover() {
   `;
 }
 
+function _positionHomeworkCalendarPopover() {
+  const pop = document.getElementById('homework-calendar-popover');
+  const btn = document.getElementById('homework-date-picker-btn');
+  if (!pop || !btn || pop.style.display === 'none') return;
+  const rect = btn.getBoundingClientRect();
+  if (rect.width === 0 && rect.height === 0) {
+    _closeHomeworkCalendarPopover();
+    return;
+  }
+  const vw = window.innerWidth || document.documentElement.clientWidth || 360;
+  const vh = window.innerHeight || document.documentElement.clientHeight || 640;
+  const margin = 12;
+  const popW = Math.min(274, Math.max(220, vw - margin * 2));
+  pop.style.width = `${popW}px`;
+  pop.style.position = 'fixed';
+  pop.style.right = 'auto';
+  let left = rect.right - popW;
+  if (left < margin) left = Math.max(margin, rect.left);
+  if (left + popW > vw - margin) left = Math.max(margin, vw - popW - margin);
+  const popH = pop.offsetHeight || 295;
+  let top = rect.bottom + 6;
+  if (top + popH > vh - margin && rect.top - popH - 6 >= margin) {
+    top = rect.top - popH - 6;
+  } else if (top + popH > vh - margin) {
+    top = Math.max(margin, vh - popH - margin);
+  }
+  pop.style.left = `${Math.round(left)}px`;
+  pop.style.top = `${Math.round(top)}px`;
+}
+
 export function toggleHomeworkCalendarPopover(ev) {
   if (ev && typeof ev.stopPropagation === 'function') ev.stopPropagation();
   const pop = document.getElementById('homework-calendar-popover');
@@ -3497,6 +3527,9 @@ export function toggleHomeworkCalendarPopover(ev) {
   if (!pop || (btn && btn.disabled)) return;
   const isOpening = pop.style.display === 'none' || !pop.style.display;
   if (isOpening) {
+    if (pop.parentElement !== document.body) {
+      document.body.appendChild(pop);
+    }
     const dateFilterInput = document.getElementById('homework-date-filter');
     const curVal = dateFilterInput ? String(dateFilterInput.value || '') : '';
     const m = curVal.match(/^(\d{4})-(\d{2})-/);
@@ -3506,6 +3539,7 @@ export function toggleHomeworkCalendarPopover(ev) {
     }
     _renderHomeworkCalendarPopover();
     pop.style.display = 'block';
+    _positionHomeworkCalendarPopover();
     if (btn) btn.setAttribute('aria-expanded', 'true');
   } else {
     _closeHomeworkCalendarPopover();
@@ -3514,10 +3548,13 @@ export function toggleHomeworkCalendarPopover(ev) {
     _hwCalOutsideClickBound = true;
     document.addEventListener('click', (e) => {
       const wrap = document.getElementById('homework-date-control-wrap');
-      if (wrap && !wrap.contains(e.target)) {
+      const activePop = document.getElementById('homework-calendar-popover');
+      if (wrap && !wrap.contains(e.target) && (!activePop || !activePop.contains(e.target))) {
         _closeHomeworkCalendarPopover();
       }
     });
+    window.addEventListener('resize', _positionHomeworkCalendarPopover, { passive: true });
+    window.addEventListener('scroll', _positionHomeworkCalendarPopover, { passive: true, capture: true });
   }
 }
 
@@ -3532,6 +3569,7 @@ export function shiftHomeworkCalendarMonth(delta, ev) {
   _hwCalViewYear = nextDt.getFullYear();
   _hwCalViewMonth = nextDt.getMonth();
   _renderHomeworkCalendarPopover();
+  _positionHomeworkCalendarPopover();
 }
 
 export function selectHomeworkCalendarDate(isoDateStr) {
@@ -3599,9 +3637,7 @@ export function renderHomework() {
 
   const filteredItems = dateMap[targetDate] || [];
   if (hwCountBadge) {
-    hwCountBadge.textContent = totalUploaded > filteredItems.length
-      ? `${filteredItems.length} Uploaded on Date • ${totalUploaded} Total`
-      : `${filteredItems.length} Homework Uploaded`;
+    hwCountBadge.textContent = `${filteredItems.length} ${filteredItems.length === 1 ? 'Homework' : 'Homeworks'} Uploaded`;
   }
 
   const groupedByDate = { [targetDate]: filteredItems };
@@ -3694,6 +3730,12 @@ export function renderVideoReferences() {
         const safeTitle = escJsVal(vid.Title || '');
         const safeAttachedPdf = escJsVal(vid.AttachedPdfUrl || vid.attachedPdfUrl || '');
         const safeMatId = escJsVal(vid.ID || vid.id || '');
+        const vidAccess = String(vid.AccessLevel || 'public').toLowerCase().trim() || 'public';
+        const vidPerms = typeof checkMaterialAccessPermissions === 'function'
+          ? checkMaterialAccessPermissions(vidAccess, vid)
+          : { canView: true, canDownload: true, targetBatch: String(vid.TargetBatch || '') };
+        const safeAccess = escJsVal(vidAccess);
+        const safeBatch = escJsVal(vidPerms.targetBatch || vid.TargetBatch || '');
         const isVidSyncing = Boolean(window.isPortalDataLoading) && !isMaterialPayloadHydrated(vid, 'video');
 
         card.innerHTML = `
@@ -3701,7 +3743,10 @@ export function renderVideoReferences() {
             <img src="${escapeHtml(typeof window.rpSanitizeUrl === 'function' ? window.rpSanitizeUrl(thumbUrl, 'image') : thumbUrl)}" class="card-thumb" loading="lazy" decoding="async" referrerpolicy="no-referrer" onerror="window.rpHandleImageError && window.rpHandleImageError(this)">
           </div>
           <strong style="color:var(--secondary); font-size:12.5px; margin: 4px 0; line-height: 1.3; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;">${escapeHtml(vid.Title || '')}</strong>
-          <button class="btn btn-primary btn-sm" ${isVidSyncing ? 'data-rp-syncing="1"' : ''} style="margin-top:auto; width: 100%; font-size: 11px; padding: 5px 8px;" onclick="openReferenceVideoModal('${safeUrl}', '${safeTitle}', '${safeAttachedPdf}', '${safeMatId}')">${isVidSyncing ? '<i class="fa-solid fa-spinner fa-spin"></i> Syncing…' : '<i class="fa-solid fa-play"></i> Watch'}</button>
+          <div style="margin-top:auto; display:flex; gap:6px; align-items:center; width:100%;">
+            <button type="button" class="btn btn-primary btn-sm" ${isVidSyncing ? 'data-rp-syncing="1"' : ''} style="flex:1; min-width:0; font-size: 11px; padding: 5px 8px;" onclick="openReferenceVideoModal('${safeUrl}', '${safeTitle}', '${safeAttachedPdf}', '${safeMatId}')">${isVidSyncing ? '<i class="fa-solid fa-spinner fa-spin"></i> Syncing…' : '<i class="fa-solid fa-play"></i> Watch'}</button>
+            ${vidPerms.canDownload ? `<button type="button" class="btn btn-secondary btn-sm" style="font-size: 11px; padding: 5px 8px; flex-shrink:0;" title="Download Video" aria-label="Download Video" onclick="downloadItem('${safeUrl}', '${safeTitle}', '${safeAccess}', '${safeBatch}', 'video', { materialId: '${safeMatId}' })"><i class="fa-solid fa-download"></i></button>` : ''}
+          </div>
         `;
         return card;
       }, 1);

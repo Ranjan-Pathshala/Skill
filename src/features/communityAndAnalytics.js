@@ -1951,9 +1951,6 @@ window.togglePortalFullscreen = function() {
     const isF11Win = Boolean(window.innerHeight && window.screen && window.innerHeight >= window.screen.height - 2 && window.innerWidth >= window.screen.width - 2);
     if (!fsEl && isF11Win) {
       window.exitExamNativeFullscreen?.();
-      if (typeof showToast === 'function') {
-        showToast('Press F11 or Esc to exit browser fullscreen mode.');
-      }
       return;
     }
     window.requestExamNativeFullscreen(!fsEl);

@@ -16,7 +16,7 @@ import { loadLearningLesson, purgeFakeInjectedRules, renderLearningKeyboard, ren
 import { countMasterPassageStrokes, countMasterPassageWords, getThumbnailUrl, getWatermarkText, renderDailyPracticeGoalUI } from './dashboardAndProfile.js';
 import { getActiveDictationAudioElement } from './weakVaultAndPlanner.js';
 import { extractHardWordsFromPassage, extractNonDirectoryWordsFromPassage } from '../utils/pitman.ts';
-import { buildProtectedMediaProxyUrl, extractGoogleDriveFileId, isGoogleDriveOrDocsUrl } from '../utils/mediaProxy.ts';
+import { buildProtectedMediaProxyUrl, buildStaticHostPdfEmbedCandidates, extractGoogleDriveFileId, isGoogleDriveOrDocsUrl } from '../utils/mediaProxy.ts';
 import { computeNormalizedWordRangeTimeline, mapUnifiedOffsetToTrackTarget, normalizeTrackSegments } from '../utils/audioRangeTimeline.ts';
 import { canAdminViewMaterialScope, parseBooleanFlag, resolveAttachedPdfDownloadPermission } from '../utils/permissions.ts';
 import { ensurePdfJs, ensurePdfLib } from '../utils/lazyScripts.ts';
@@ -4403,6 +4403,26 @@ export async function openReferenceVideoModal(rawUrl, title, attachedPdfUrl = ''
           openPdfBtn.style.display = resolvedAttachedPdf ? 'inline-flex' : 'none';
         }
 
+        const vidDownloadBtn = document.getElementById('ref-video-download-btn');
+        const vidAccessLevel = String(matchedMatForPdf?.AccessLevel || 'public').toLowerCase().trim() || 'public';
+        const vidTargetBatch = String(matchedMatForPdf?.TargetBatch || '');
+        const vidPerms = typeof checkMaterialAccessPermissions === 'function'
+          ? checkMaterialAccessPermissions(vidAccessLevel, matchedMatForPdf || { Type: 'video', TargetBatch: vidTargetBatch })
+          : { canView: true, canDownload: true };
+        const isYtVideoSource = /(?:youtube\.com|youtu\.be)\//i.test(cleanRawUrl);
+        window._activeRefVideoDownloadMeta = (!isYtVideoSource && vidPerms.canDownload)
+          ? {
+              url: cleanRawUrl,
+              title: cleanTitle || 'Video Lecture',
+              accessLevel: vidAccessLevel,
+              targetBatch: vidTargetBatch,
+              materialId: cleanMatId || String(matchedMatForPdf?.ID || matchedMatForPdf?.id || '')
+            }
+          : null;
+        if (vidDownloadBtn) {
+          vidDownloadBtn.style.display = window._activeRefVideoDownloadMeta ? 'inline-flex' : 'none';
+        }
+
         const clipCfg = typeof window.resolveMaterialMediaClipConfig === 'function'
           ? window.resolveMaterialMediaClipConfig(cleanRawUrl, cleanTitle)
           : { startSec: null, endSec: null, startLabel: '', endLabel: '' };
@@ -4459,17 +4479,31 @@ export async function openReferenceVideoModal(rawUrl, title, attachedPdfUrl = ''
         }
       } else if (isGoogleDriveOrDocsUrl(url)) {
         const proxiedVideoUrl = buildProtectedMediaProxyUrl(url, 'video');
-        mediaHtml = `
-          <div style="position: relative; width: 100%; height: 100%; background: #000; display: flex; flex-direction: column; min-height: 0;" oncontextmenu="return false;">
-            ${jumpBarHtml}
-            <video id="ref-html5-video-player" controls autoplay playsinline controlsList="nodownload noplaybackrate" disablePictureInPicture oncontextmenu="return false;" style="width:100%; flex:1; min-height:0; object-fit: contain;" src="${escapeHtml(proxiedVideoUrl)}" onerror="const e=document.getElementById('ref-protected-video-err'); if(e) e.style.display='flex';"></video>
-            <div id="ref-protected-video-err" style="display:none; position:absolute; inset:0; align-items:center; justify-content:center; padding:24px; text-align:center; color:#e2e8f0; background:rgba(15,23,42,0.92); font-size:13px; flex-direction:column; gap:10px;">
-              <i class="fa-solid fa-shield-halved" style="font-size:28px; color:#38bdf8;"></i>
-              <strong>Protected video stream unavailable</strong>
-              <span style="color:#94a3b8; max-width:380px;">Ensure the source file is shared as "Anyone with the link" so the portal server can stream it privately without exposing Drive or leaving any sharing footprint.</span>
+        const driveVidId = extractGoogleDriveFileId(url);
+        const drivePreviewEmbed = driveVidId ? `https://drive.google.com/file/d/${encodeURIComponent(driveVidId)}/preview` : '';
+        if (window.__RP_MEDIA_PROXY_AVAILABLE__ === false && drivePreviewEmbed) {
+          mediaHtml = `
+            <div style="position: relative; width: 100%; height: 100%; background: #000; display: flex; flex-direction: column; min-height: 0;" oncontextmenu="return false;">
+              ${jumpBarHtml}
+              <div style="position:relative; width:100%; flex:1; min-height:0;">
+                <iframe id="ref-drive-video-iframe" src="${escapeHtml(drivePreviewEmbed)}" style="width:100%; height:100%; border:none; display:block; background:#000;" allow="autoplay; fullscreen" allowfullscreen></iframe>
+                <div style="position:absolute; top:0; right:0; width:58px; height:56px; background:#000; z-index:20; pointer-events:auto;" aria-hidden="true"></div>
+              </div>
             </div>
-          </div>
-        `;
+          `;
+        } else {
+          mediaHtml = `
+            <div style="position: relative; width: 100%; height: 100%; background: #000; display: flex; flex-direction: column; min-height: 0;" oncontextmenu="return false;">
+              ${jumpBarHtml}
+              <video id="ref-html5-video-player" controls autoplay playsinline controlsList="nodownload noplaybackrate" disablePictureInPicture oncontextmenu="return false;" style="width:100%; flex:1; min-height:0; object-fit: contain;" src="${escapeHtml(proxiedVideoUrl)}" onerror="window.fallbackRefDriveVideoToPreview && window.fallbackRefDriveVideoToPreview('${escapeHtml(drivePreviewEmbed)}')"></video>
+              <div id="ref-protected-video-err" style="display:none; position:absolute; inset:0; align-items:center; justify-content:center; padding:24px; text-align:center; color:#e2e8f0; background:rgba(15,23,42,0.92); font-size:13px; flex-direction:column; gap:10px;">
+                <i class="fa-solid fa-shield-halved" style="font-size:28px; color:#38bdf8;"></i>
+                <strong>Protected video stream unavailable</strong>
+                <span style="color:#94a3b8; max-width:380px;">Ensure the source file is shared as "Anyone with the link" so the portal can stream it smoothly.</span>
+              </div>
+            </div>
+          `;
+        }
       } else if (url.match(/\.(mp4|webm|ogg|mov)(\?.*)?$/i) || normalizedVidInfo.sourceType === 'github' || normalizedVidInfo.sourceType === 'govt' || /^https?:\/\//i.test(url)) {
         const proxiedDirect = buildProtectedMediaProxyUrl(url, 'video');
         mediaHtml = `
@@ -4550,6 +4584,33 @@ window.toggleRefVideoJumpToolbar = function() {
       if (!bar) return;
       const isHidden = bar.style.display === 'none' || !bar.style.display;
       bar.style.display = isHidden ? 'flex' : 'none';
+    };
+
+window.downloadActiveRefVideo = function() {
+      const meta = window._activeRefVideoDownloadMeta;
+      if (!meta || !meta.url) {
+        showToast('Download is not enabled for this video.');
+        return;
+      }
+      if (typeof window.downloadItem === 'function') {
+        window.downloadItem(meta.url, meta.title || 'Video Lecture', meta.accessLevel || 'public', meta.targetBatch || '', 'video', { materialId: meta.materialId || '' });
+      }
+    };
+
+window.fallbackRefDriveVideoToPreview = function(previewUrl) {
+      const safeUrl = String(previewUrl || '').trim();
+      const viewport = document.getElementById('ref-video-modal-viewport');
+      if (safeUrl && /^https:\/\/drive\.google\.com\/file\/d\/[a-zA-Z0-9_-]+\/preview$/i.test(safeUrl) && viewport) {
+        viewport.innerHTML = `
+          <div style="position:relative; width:100%; height:100%; background:#000;">
+            <iframe id="ref-drive-video-iframe" src="${escapeHtml(safeUrl)}" style="width:100%; height:100%; border:none; display:block; background:#000;" allow="autoplay; fullscreen" allowfullscreen></iframe>
+            <div style="position:absolute; top:0; right:0; width:58px; height:56px; background:#000; z-index:20; pointer-events:auto;" aria-hidden="true"></div>
+          </div>
+        `;
+        return;
+      }
+      const errEl = document.getElementById('ref-protected-video-err');
+      if (errEl) errEl.style.display = 'flex';
     };
 
 window.openActiveRefVideoAttachedPdf = function() {
@@ -4686,10 +4747,10 @@ export function formatAudioTimeMmSs(secVal) {
 export function startUniversalAudioTimeBarSync() {
       if (universalAudioTimeSyncInterval) clearInterval(universalAudioTimeSyncInterval);
       universalVirtualElapsedSec = 0;
-      universalVirtualPlaying = true;
+      universalVirtualPlaying = false;
       window.__rpUniversalYtCurrentSec = 0;
       window.__rpUniversalYtDurationSec = 0;
-      window.__rpUniversalYtPlaying = true;
+      window.__rpUniversalYtPlaying = false;
 
       // Bind YouTube postMessage listener once to receive real currentTime, duration & playerState
       if (!window.__rpUniversalYtMsgListenerBound) {
@@ -6014,10 +6075,43 @@ export async function openPdfModal(pdfUrl, title, accessLevel = 'public', target
           `;
         }
 
-        // Strictly avoid direct Google Drive /preview iframes so zero "Shared with me" footprint or "Open in new tab" Drive button ever appears.
+        // Large PDF (up to 400 MB) & Static-Host (GitHub Pages) streaming embed for Google Drive, Google Workspace, GitHub, and Government/External PDFs
+        if (isHttpUrl && !maxPreviewPages) {
+          const embedCand = buildStaticHostPdfEmbedCandidates(rawUrl);
+          if (embedCand && embedCand.primaryUrl) {
+            if (embedCand.isDrivePreview) {
+              return `
+                <div style="position:relative; width:100%; height:100%; display:flex; flex-direction:column; background:#202124;" oncontextmenu="return false;">
+                  <div style="position:relative; width:100%; flex:1; min-height:0;">
+                    <iframe id="custom-pdf-embed-iframe" src="${escapeHtml(embedCand.primaryUrl)}" title="${escapeHtml(docTitle)}" allow="autoplay" style="width:100%; height:100%; border:none; display:block; background:#202124;"></iframe>
+                    <div style="position:absolute; top:0; right:0; width:56px; height:56px; background:#202124; z-index:20; pointer-events:auto;" aria-hidden="true"></div>
+                  </div>
+                </div>
+              `;
+            }
+            const isMobileViewport = typeof window !== 'undefined' && window.innerWidth <= 768;
+            const directFitUrl = embedCand.primaryUrl.includes('#') ? embedCand.primaryUrl : `${embedCand.primaryUrl}#toolbar=0&navpanes=0&view=FitH`;
+            const initialSrc = isMobileViewport && embedCand.altUrl ? embedCand.altUrl : directFitUrl;
+            const directSafeAttr = escapeHtml(directFitUrl);
+            const cloudSafeAttr = escapeHtml(embedCand.altUrl || '');
+            return `
+              <div style="position:relative; width:100%; height:100%; display:flex; flex-direction:column; background:#f8fafc;" oncontextmenu="return false;">
+                <div style="display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:6px; padding:6px 10px; background:#0f172a; color:#f8fafc; border-bottom:1px solid #1e293b; font-size:11.5px; flex-shrink:0;">
+                  <span style="font-weight:700; color:#cbd5e1;"><i class="fa-solid fa-bolt" style="color:#38bdf8; margin-right:5px;"></i> Direct Large-PDF Stream Mode</span>
+                  <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
+                    <button type="button" class="btn btn-sm" style="padding:3px 9px; min-height:26px; font-size:11px; font-weight:700; background:#1e293b; color:#f8fafc; border:1px solid #334155;" onclick="var f=document.getElementById('custom-pdf-embed-iframe'); if(f) f.src='${directSafeAttr}';">Direct PDF</button>
+                    ${embedCand.altUrl ? `<button type="button" class="btn btn-sm" style="padding:3px 9px; min-height:26px; font-size:11px; font-weight:700; background:#2563eb; color:#fff; border:1px solid #3b82f6;" onclick="var f=document.getElementById('custom-pdf-embed-iframe'); if(f) f.src='${cloudSafeAttr}';">Cloud Viewer</button>` : ''}
+                  </div>
+                </div>
+                <iframe id="custom-pdf-embed-iframe" src="${escapeHtml(initialSrc)}" title="${escapeHtml(docTitle)}" style="width:100%; flex:1; min-height:0; border:none; display:block; background:#ffffff;"></iframe>
+              </div>
+            `;
+          }
+        }
+
         const defaultReaderMsg = window.__RP_MEDIA_PROXY_AVAILABLE__ === false
-          ? 'This document could not be loaded directly in the browser (files over 15 MB or private/CORS-restricted links require the streaming server or a CORS-enabled PDF link). You can retry or use Download Material below if enabled.'
-          : 'This PDF is streamed strictly through the private portal proxy (no Google Drive sharing footprint or external tab). Please verify the source link is set to "Anyone with the link" or hosted on GitHub / official website, then retry.';
+          ? 'This document could not be loaded directly in the browser. You can retry or use Download Material below if enabled.'
+          : 'This PDF could not be opened right now. Please verify the source link is set to "Anyone with the link" or hosted on GitHub / official website, then retry.';
         return `
           <div style="display:flex; flex-direction:column; align-items:center; justify-content:center; height:100%; padding:28px; text-align:center; color:#334155; gap:10px;">
             <i class="fa-solid fa-shield-halved" style="font-size:32px; color:#2563eb;"></i>
@@ -6195,7 +6289,9 @@ export async function openPdfModal(pdfUrl, title, accessLevel = 'public', target
               const pollServerPdfDiskCacheUntilReady = async (initialBytes = 0) => {
                 knownByteLength = Math.max(knownByteLength, Number(initialBytes || 0));
                 const statusUrl = `${protectedProxyUrl}${protectedProxyUrl.includes('?') ? '&' : '?'}status=1`;
-                const deadline = Date.now() + 22000;
+                const deadline = Date.now() + 180000;
+                let lastReceivedBytes = -1;
+                let lastProgressAt = Date.now();
                 let consecutivePollErrors = 0;
                 while (Date.now() < deadline && _rpPdfOpenSessionId === mySessionId) {
                   await new Promise((r) => setTimeout(r, 650));
@@ -6203,7 +6299,7 @@ export async function openPdfModal(pdfUrl, title, accessLevel = 'public', target
                   try {
                     const sCtrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
                     if (sCtrl) _rpActivePdfProbeController = sCtrl;
-                    const sTimer = sCtrl ? setTimeout(() => { try { sCtrl.abort(); } catch (_a) {} }, 5000) : null;
+                    const sTimer = sCtrl ? setTimeout(() => { try { sCtrl.abort(); } catch (_a) {} }, 6000) : null;
                     let sResp;
                     try {
                       sResp = await fetch(statusUrl, { credentials: 'same-origin', ...(sCtrl ? { signal: sCtrl.signal } : {}) });
@@ -6214,7 +6310,7 @@ export async function openPdfModal(pdfUrl, title, accessLevel = 'public', target
                     if (_rpPdfOpenSessionId !== mySessionId) return false;
                     if (!sResp || !sResp.ok) {
                       consecutivePollErrors++;
-                      if (consecutivePollErrors >= 3) return false;
+                      if (consecutivePollErrors >= 4) return false;
                       continue;
                     }
                     consecutivePollErrors = 0;
@@ -6234,9 +6330,15 @@ export async function openPdfModal(pdfUrl, title, accessLevel = 'public', target
                         return prepResp;
                       }
                     }
+                    const rec = Number(sJson.receivedBytes || 0);
+                    if (rec > lastReceivedBytes) {
+                      lastReceivedBytes = rec;
+                      lastProgressAt = Date.now();
+                    } else if (Date.now() - lastProgressAt > 35000) {
+                      return false;
+                    }
                     if (statusMsgEl) {
                       stopPdfProgressTrickle();
-                      const rec = Number(sJson.receivedBytes || 0);
                       const tot = Number(sJson.totalBytes || knownByteLength || 0);
                       const pctVal = tot > 0
                         ? Math.min(84, Math.max(15, Math.round(15 + (rec / tot) * 69)))
@@ -6499,7 +6601,7 @@ export async function openPdfModal(pdfUrl, title, accessLevel = 'public', target
                     }
                   };
                   try {
-                    const rangeResp = await runTimedDirectCorsFetch({ mode: 'cors', headers: { Range: 'bytes=0-65535' } }, 5000);
+                    const rangeResp = await runTimedDirectCorsFetch({ mode: 'cors', headers: { Range: 'bytes=0-65535' } }, 15000);
                     if (_rpPdfOpenSessionId !== mySessionId || (window._rpTabActionEpoch || 0) !== startTabEpoch) return;
                     if (rangeResp.status === 206) {
                       const cr = String(rangeResp.headers.get('content-range') || '');
@@ -6530,9 +6632,9 @@ export async function openPdfModal(pdfUrl, title, accessLevel = 'public', target
                       }
                     } else if (rangeResp.ok) {
                       const cLen = Number(rangeResp.headers.get('content-length') || 0);
-                      if (cLen > 40 * 1024 * 1024) {
+                      if (cLen > 25 * 1024 * 1024) {
+                        knownByteLength = Math.max(knownByteLength, cLen);
                         try { await rangeResp.body?.cancel(); } catch (_c) {}
-                        lastServerPdfErrorMsg = `Large PDF (${formatMb(cLen)} MB) requires the streaming proxy (Range 206 not supported directly by source host).`;
                         directRangeHandled = true;
                       }
                     }
@@ -6543,13 +6645,13 @@ export async function openPdfModal(pdfUrl, title, accessLevel = 'public', target
                   }
 
                   if (!directRangeHandled && !corsBlockedOnRange && _rpPdfOpenSessionId === mySessionId && (window._rpTabActionEpoch || 0) === startTabEpoch) {
-                    const directResp = await runTimedDirectCorsFetch({ mode: 'cors' }, 9000);
+                    const directResp = await runTimedDirectCorsFetch({ mode: 'cors' }, 20000);
                     if (_rpPdfOpenSessionId !== mySessionId || (window._rpTabActionEpoch || 0) !== startTabEpoch) return;
                     if (directResp.ok) {
                       const cLen = Number(directResp.headers.get('content-length') || 0);
-                      if (cLen > 45 * 1024 * 1024) {
+                      if (cLen > 25 * 1024 * 1024) {
+                        knownByteLength = Math.max(knownByteLength, cLen);
                         try { await directResp.body?.cancel(); } catch (_c) {}
-                        lastServerPdfErrorMsg = `This large PDF (${formatMb(cLen)} MB) requires server Range streaming to open without downloading.`;
                       } else {
                         const ab = await directResp.arrayBuffer();
                         if (_rpPdfOpenSessionId !== mySessionId || (window._rpTabActionEpoch || 0) !== startTabEpoch) return;
@@ -6725,7 +6827,7 @@ export async function openPdfModal(pdfUrl, title, accessLevel = 'public', target
           embedTargetUrl = window.__rpActivePdfBlobUrl;
           lastServerPdfErrorMsg = '';
         } catch (_blobErr) {}
-      } else if (proxyLargeStreamReady && !lastServerPdfErrorMsg && knownByteLength <= 25 * 1024 * 1024 && protectedProxyUrl.startsWith('/api/media-proxy')) {
+      } else if (proxyLargeStreamReady && !lastServerPdfErrorMsg && protectedProxyUrl.startsWith('/api/media-proxy')) {
         embedTargetUrl = protectedProxyUrl;
       }
 
@@ -10689,7 +10791,9 @@ export async function tryLoadDriveAudioIntoElement(rawUrl, audioElementId, opts 
             if (!forceOnError && alreadyActive) {
               return true;
             }
-            const wasPlaying = (!audioEl.paused && !audioEl.ended) || audioEl.dataset.rpAutoPlayWhenReady === 'true' || forceOnError;
+            const wasPlaying = (!audioEl.paused && !audioEl.ended)
+              || audioEl.dataset.rpAutoPlayWhenReady === 'true'
+              || (audioEl.dataset.rpSessionStarted === 'true' && audioEl.dataset.rpUserPaused !== 'true');
             delete audioEl.dataset.rpAutoPlayWhenReady;
             const prevTime = audioEl.currentTime || 0;
             audioEl.src = dataUrl;
@@ -12208,23 +12312,29 @@ export function handlePassageSynthSourceModeChange(mode, options = {}) {
       if (cloudPanel) cloudPanel.style.display = mode === 'cloud_url' ? 'flex' : 'none';
       if (micPanel) micPanel.style.display = mode === 'record_mic' ? 'flex' : 'none';
       const statusBadge = document.getElementById('tts-live-status-badge');
+      const existingDictAudio = document.getElementById('stenoshala-dictation-audio');
+      const wasAlreadyPlaying = Boolean(
+        (existingDictAudio && !existingDictAudio.paused && !existingDictAudio.ended) ||
+        ('speechSynthesis' in window && window.speechSynthesis.speaking)
+      );
+      const shouldAutoPlayCloud = !skipAutoPlay && wasAlreadyPlaying;
       if (statusBadge) {
         const labels = {
           human: 'Human Voice Ready',
           computer: 'Computer Voice Ready',
-          cloud_url: skipAutoPlay ? 'Admin Cloud Audio Ready' : 'Playing Admin Cloud Audio',
+          cloud_url: shouldAutoPlayCloud ? 'Playing Admin Cloud Audio' : 'Admin Cloud Audio Ready',
           record_mic: 'Mic Recorder Ready'
         };
         statusBadge.innerText = labels[mode] || 'Ready';
       }
-      // When user manually selects Uploaded Cloud Audio, load it and play respecting any configured word range + clip bounds
+      // Load Uploaded Cloud Audio without auto-playing until user clicks Play (unless already actively playing)
       if (mode === 'cloud_url') {
         if ('speechSynthesis' in window) window.speechSynthesis.cancel();
         if (skipReloadIfCloudReady) {
           const existingEl = document.getElementById('stenoshala-dictation-audio') || document.getElementById('stenoshala-youtube-audio');
           if (existingEl) return;
         }
-        loadAndPlayCloudMediaInSynthesizer(!skipAutoPlay, true);
+        loadAndPlayCloudMediaInSynthesizer(shouldAutoPlayCloud, true);
       }
     }
 
@@ -12248,7 +12358,7 @@ export function loadAndPlayCloudMediaInSynthesizer(autoPlayNow = true, preferAdm
           )
         );
         if (hasPlayableEl) {
-          playOrVerifyStenoshalaDictationAudio('play');
+          if (autoPlayNow) playOrVerifyStenoshalaDictationAudio('play');
         } else if (autoPlayNow) {
           startTtsDictationSpeech({ forceSpeechSynthesis: true });
         }
@@ -14879,7 +14989,7 @@ window.openUniversalMediaViewer = async function(rawUrl, title, isVideoCourseAud
               <h3 style="margin:0; font-size:16px; font-weight:800; color:#f8fafc; line-height:1.35;">${escapeHtml(title || 'Video Course Lecture')}</h3>
             </div>
 
-            <div id="vc-audio-eq-visualizer" style="display:flex; align-items:flex-end; justify-content:center; gap:5px; height:24px;">
+            <div id="vc-audio-eq-visualizer" class="rp-eq-paused" style="display:flex; align-items:flex-end; justify-content:center; gap:5px; height:24px;">
               <span class="rp-eq-bar" style="animation-delay:0s;"></span>
               <span class="rp-eq-bar" style="animation-delay:0.15s;"></span>
               <span class="rp-eq-bar" style="animation-delay:0.3s;"></span>
@@ -14888,9 +14998,9 @@ window.openUniversalMediaViewer = async function(rawUrl, title, isVideoCourseAud
             </div>
 
             ${ytId ? `
-              <iframe id="hidden-youtube-audio" src="https://www.youtube.com/embed/${encodeURIComponent(String(ytId).replace(/[^a-zA-Z0-9_-]/g, ''))}?autoplay=1&enablejsapi=1&playsinline=1&vq=tiny&controls=0${ytClipQuery}&origin=${encodeURIComponent(window.location.origin)}" style="width:1px; height:1px; opacity:0; position:absolute; pointer-events:none; border:none;" allow="autoplay; encrypted-media"></iframe>
+              <iframe id="hidden-youtube-audio" src="https://www.youtube.com/embed/${encodeURIComponent(String(ytId).replace(/[^a-zA-Z0-9_-]/g, ''))}?autoplay=0&enablejsapi=1&playsinline=1&vq=tiny&controls=0${ytClipQuery}&origin=${encodeURIComponent(window.location.origin)}" style="width:1px; height:1px; opacity:0; position:absolute; pointer-events:none; border:none;" allow="autoplay; encrypted-media"></iframe>
             ` : `
-              <audio id="universal-audio-player" autoplay controlsList="nodownload" oncontextmenu="return false;" style="display:none;"
+              <audio id="universal-audio-player" preload="metadata" controlsList="nodownload" oncontextmenu="return false;" style="display:none;"
                      onplay="if(typeof window.syncUniversalAudioPlayPauseUI==='function') window.syncUniversalAudioPlayPauseUI(true)"
                      onpause="if(typeof window.syncUniversalAudioPlayPauseUI==='function') window.syncUniversalAudioPlayPauseUI(false)"
                      onended="if(typeof window.syncUniversalAudioPlayPauseUI==='function') window.syncUniversalAudioPlayPauseUI(false)"
@@ -14918,7 +15028,7 @@ window.openUniversalMediaViewer = async function(rawUrl, title, isVideoCourseAud
             <!-- Unified Single Play/Pause Toggle + Skip & Speed Controls -->
             <div style="display:flex; gap:8px; justify-content:center; align-items:center; flex-wrap:wrap; width:100%;">
               <button type="button" class="btn btn-secondary btn-sm" style="padding:6px 11px; border-radius:10px; background:#1e293b; color:#e2e8f0; border:1px solid #334155;" onclick="skipUniversalAudioSeconds(-10)" title="Rewind 10 seconds"><i class="fa-solid fa-backward"></i> -10s</button>
-              <button type="button" id="vc-audio-play-pause-btn" data-playing="1" class="btn btn-warning btn-sm" style="min-width:110px; padding:7px 18px; border-radius:10px; font-weight:800;" onclick="window.toggleUniversalAudioModePlayPause()"><i class="fa-solid fa-pause"></i> Pause</button>
+              <button type="button" id="vc-audio-play-pause-btn" data-playing="0" class="btn btn-success btn-sm" style="min-width:110px; padding:7px 18px; border-radius:10px; font-weight:800;" onclick="window.toggleUniversalAudioModePlayPause()"><i class="fa-solid fa-play"></i> Play</button>
               <button type="button" class="btn btn-secondary btn-sm" style="padding:6px 11px; border-radius:10px; background:#1e293b; color:#e2e8f0; border:1px solid #334155;" onclick="skipUniversalAudioSeconds(10)" title="Forward 10 seconds">+10s <i class="fa-solid fa-forward"></i></button>
               <select onchange="const rate=parseFloat(this.value)||1; const a=document.getElementById('universal-audio-player'); if(a){a.playbackRate=rate;} else {sendYouTubeAudioCommand('setPlaybackRate',[rate]);}" title="Playback Speed" style="width:72px; margin:0; padding:6px 6px; border-radius:8px; background:#1e293b; color:#fff; border:1px solid #475569; font-size:11.5px; font-weight:800; flex-shrink:0;">
                 <option value="0.75">0.75x</option>

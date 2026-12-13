@@ -14,7 +14,7 @@ import { configureActiveTestModalChrome, getActiveEvaluationRules, openPdfModal,
 import { checkAndTriggerHighScoreNotification, getEffectiveAdminRawPermissionsString, pushAdminRealtimeNotification, userHasBatchAssigned } from './adminPanel.js';
 import { applySavedRuleToEphemeralModal, purgeFakeInjectedRules, resetEphemeralRuleModalDefaults } from './videoAndTutor.js';
 import { buildCompleteRuleDetailsGridHtml } from './cbtArena.js';
-import { buildDriveImageCdnUrl, buildProtectedMediaProxyUrl, extractGoogleDriveFileId, isGoogleDriveOrDocsUrl, unwrapProxyAndNormalizeDownloadUrl } from '../utils/mediaProxy.ts';
+import { buildDirectNativeDownloadUrl, buildDriveImageCdnUrl, buildProtectedMediaProxyUrl, extractGoogleDriveFileId, isGoogleDriveOrDocsUrl, unwrapProxyAndNormalizeDownloadUrl } from '../utils/mediaProxy.ts';
 import { canAdminViewMaterialScope, evaluateTestReattemptPermission, getSpecialCourseLabel, isMaterialModuleAllowedForUser, isMemberAllowedForMaterialBatch, normalizeBatchList, resolveAttachedPdfDownloadPermission, resolveMaterialRoleDownloadPermission } from '../utils/permissions.ts';
 import { buildEvaluationTokens, computeTypingLookaheadBound, extractTokenPunctuation, getPunctRuleModeLabel, hasExplicitTypingWordLimit, isStrictAudioDictationReport, normalizePunctRuleMode, stripAllTokenPunctuation, stripTokenEdgePunctuation } from '../utils/evaluationEngine.ts';
 import { computeTypingHighlightSegments, shouldFetchHistoryDetail, shouldRecordProctoringViolation } from '../utils/performanceHelpers.ts';
@@ -1205,7 +1205,6 @@ export async function startTypingExam(item, overrideRuleKey = '', overrideRuleOb
         showToast('No evaluation rule is configured for this exam yet.');
         return;
       }
-      if (typeof window.requestExamNativeFullscreen === 'function') window.requestExamNativeFullscreen(true);
       if (typeof window.pushActiveExamHistoryGuard === 'function') window.pushActiveExamHistoryGuard();
       const rules = { ...baseRules };
 
@@ -1881,7 +1880,6 @@ export async function startPitmanTest(item, overrideRuleKey) {
         showToast('No evaluation rule is configured for this Pitman exercise yet.');
         return;
       }
-      if (typeof window.requestExamNativeFullscreen === 'function') window.requestExamNativeFullscreen(true);
       if (typeof window.pushActiveExamHistoryGuard === 'function') window.pushActiveExamHistoryGuard();
       if (typeof logPortalAction === 'function') {
         logPortalAction('START_PITMAN_TEST', `Started Pitman Test: ${item.Title} [Rule: ${portalState.activeTestSubtabKey}]`);
@@ -2957,7 +2955,7 @@ function _updateDownloadProgressHud({ title = 'Study Material', stage = 'Prepari
     }
     const iconByKind = kind === 'image'
       ? 'fa-image'
-      : (kind === 'audio' ? 'fa-headphones' : 'fa-file-pdf');
+      : (kind === 'audio' ? 'fa-headphones' : (kind === 'video' ? 'fa-film' : 'fa-file-pdf'));
     const finalIcon = status === 'done'
       ? 'fa-circle-check'
       : (status === 'error' ? 'fa-triangle-exclamation' : iconByKind);
@@ -2990,8 +2988,12 @@ function _updateDownloadProgressHud({ title = 'Study Material', stage = 'Prepari
   } catch (_hudErr) {}
 }
 
-async function _readResponseBytesWithProgress(resp, onProgress) {
+async function _readResponseBytesWithProgress(resp, onProgress, maxBytes = 0) {
   const totalBytes = Number(resp.headers.get('content-length') || 0);
+  if (maxBytes > 0 && totalBytes > maxBytes) {
+    try { await resp.body?.cancel(); } catch (_c) {}
+    return { overflowed: true, bytes: null, receivedBytes: totalBytes };
+  }
   if (resp.body && typeof resp.body.getReader === 'function') {
     const reader = resp.body.getReader();
     const chunks = [];
@@ -3001,8 +3003,12 @@ async function _readResponseBytesWithProgress(resp, onProgress) {
       const { done, value } = await reader.read();
       if (done) break;
       if (value) {
-        chunks.push(value);
         received += value.byteLength;
+        if (maxBytes > 0 && received > maxBytes) {
+          try { await reader.cancel(); } catch (_c) {}
+          return { overflowed: true, bytes: null, receivedBytes: received };
+        }
+        chunks.push(value);
         const now = Date.now();
         if (typeof onProgress === 'function' && (now - lastTick > 110 || (totalBytes > 0 && received >= totalBytes))) {
           lastTick = now;
@@ -3016,10 +3022,29 @@ async function _readResponseBytesWithProgress(resp, onProgress) {
       merged.set(c, offset);
       offset += c.byteLength;
     }
-    return merged;
+    return { overflowed: false, bytes: merged, receivedBytes: received };
   }
   const ab = await resp.arrayBuffer();
-  return new Uint8Array(ab);
+  const arr = new Uint8Array(ab);
+  return { overflowed: false, bytes: arr, receivedBytes: arr.byteLength };
+}
+
+function _triggerNativeStreamingDownload(targetUrl, fileName, sameTabAttachment = true) {
+  const cleanHref = String(targetUrl || '').trim();
+  if (!cleanHref) return false;
+  if (!cleanHref.startsWith('/api/media-proxy') && !/^https?:\/\//i.test(cleanHref)) return false;
+  const link = document.createElement('a');
+  link.href = cleanHref;
+  if (fileName) link.download = fileName;
+  link.rel = 'noopener noreferrer';
+  if (!sameTabAttachment) {
+    link.target = '_blank';
+  }
+  link.style.display = 'none';
+  document.body.appendChild(link);
+  link.click();
+  setTimeout(() => { try { link.remove(); } catch (_e) {} }, 150);
+  return true;
 }
 
 export async function downloadItem(url, title, accessLevel = 'public', targetBatch = '', kindHint = '', opts = null) {
@@ -3071,7 +3096,26 @@ export async function downloadItem(url, title, accessLevel = 'public', targetBat
     }
     logPortalAction('DOWNLOAD_MATERIAL', `Downloaded material: ${title} [Access: ${accessLevel}${targetBatch ? ' | Batch: ' + targetBatch : ''}]`);
 
-    const originalInput = String(url || '').trim();
+    let originalInput = String(url || '').trim();
+    if ((!originalInput || originalInput === '-' || originalInput.startsWith('STREAM_REF:')) && (matId || matchedItem)) {
+      try {
+        const hydratedForDl = await resolveOrHydrateMaterialRecord(matchedItem || matId, {
+          type: kindHint || matchedItem?.Type || 'pdf',
+          materialId: matId || String(matchedItem?.ID || matchedItem?.id || '')
+        });
+        if (hydratedForDl) {
+          const picked = String(
+            (opts && opts.preferAttachedPdf
+              ? (hydratedForDl.AttachedPdfUrl || hydratedForDl.attachedPdfUrl || '')
+              : (hydratedForDl.ContentOrUrl || hydratedForDl.Url || hydratedForDl.FileURL || hydratedForDl.AttachedPdfUrl || ''))
+          ).trim();
+          if (picked && picked !== '-' && !picked.startsWith('STREAM_REF:')) {
+            originalInput = picked;
+          }
+        }
+      } catch (_hydrateDlErr) {}
+    }
+
     const rawUrl = unwrapProxyAndNormalizeDownloadUrl(originalInput);
     const baseName = String(title || 'Study_Material')
       .replace(/\.([a-z0-9]{2,5})$/i, '')
@@ -3079,11 +3123,17 @@ export async function downloadItem(url, title, accessLevel = 'public', targetBat
       .replace(/^_+|_+$/g, '')
       .slice(0, 72) || 'Study_Material';
 
-    const inferredKind = kindHint || (
-      /^data:image\/|\.(png|jpe?g|webp|gif|svg)(\?.*)?$|lh\d\.googleusercontent\.com/i.test(rawUrl) || /[?&]kind=image\b/i.test(originalInput)
-        ? 'image'
-        : (/\.(mp3|wav|m4a|ogg|aac)(\?.*)?$/i.test(rawUrl) || /[?&]kind=audio\b/i.test(originalInput) ? 'audio' : 'pdf')
-    );
+    const matchedTypeLow = String(matchedItem?.Type || '').toLowerCase().trim();
+    const rawKindHint = String(kindHint || '').toLowerCase().trim();
+    const inferredKind = (rawKindHint === 'video' || rawKindHint === 'videocourse')
+      ? 'video'
+      : (rawKindHint || (
+          /^data:image\/|\.(png|jpe?g|webp|gif|svg)(\?.*)?$|lh\d\.googleusercontent\.com/i.test(rawUrl) || /[?&]kind=image\b/i.test(originalInput)
+            ? 'image'
+            : (/\.(mp4|webm|mov|mkv|m4v)(\?.*)?$/i.test(rawUrl) || /[?&]kind=video\b/i.test(originalInput) || matchedTypeLow === 'video' || matchedTypeLow === 'videocourse'
+                ? 'video'
+                : (/\.(mp3|wav|m4a|ogg|aac)(\?.*)?$/i.test(rawUrl) || /[?&]kind=audio\b/i.test(originalInput) || matchedTypeLow === 'audio' ? 'audio' : 'pdf'))
+        ));
     const displayLabel = String(title || baseName);
     const formatSizeMb = (b) => b >= 1048576 ? `${(b / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(b / 1024))} KB`;
     const _hasPdfMagicHeader = (bytes) => {
@@ -3099,7 +3149,7 @@ export async function downloadItem(url, title, accessLevel = 'public', targetBat
     const _isValidDownloadedPayload = (bytes, ctStr) => {
       if (!bytes || bytes.byteLength < 32) return false;
       if (_looksLikeHtmlBytes(bytes)) return false;
-      if (inferredKind === 'pdf' && !/^image\/|^audio\//i.test(ctStr || '')) {
+      if (inferredKind === 'pdf' && !/^image\/|^audio\/|^video\//i.test(ctStr || '')) {
         const metaCheck = _detectDownloadMimeAndExt(bytes, ctStr, rawUrl, inferredKind);
         if (metaCheck.ext === 'pdf' && !_hasPdfMagicHeader(bytes)) return false;
       }
@@ -3156,11 +3206,24 @@ export async function downloadItem(url, title, accessLevel = 'public', targetBat
       }
     };
 
+    if (!rawUrl || rawUrl === '-' || rawUrl.startsWith('STREAM_REF:')) {
+      pushHud('Material link is still syncing — please retry in a moment.', 100, 'error');
+      return;
+    }
+
+    if (/(?:^https?:\/\/)?(?:www\.|m\.)?(?:youtube\.com|youtu\.be)\//i.test(rawUrl)) {
+      pushHud('YouTube videos stream online and cannot be saved directly as MP4. Use a Drive, GitHub, or direct MP4 link for downloads.', 100, 'error');
+      showToast('YouTube links cannot be downloaded directly as MP4. Upload a Google Drive, GitHub, or direct MP4 video link to enable downloads.');
+      return;
+    }
+
     pushHud('Connecting to secure study stream...', 8, 'loading');
     startProgressTrickle(36, 3);
     try {
       let downloadedBytes = null;
       let detectedContentType = '';
+      let knownTooLargeForMemory = false;
+      const MAX_IN_MEMORY_DOWNLOAD_BYTES = 25 * 1024 * 1024;
 
       // 1. Handle Data URI directly (image, PDF, audio, etc.)
       if (rawUrl.startsWith('data:')) {
@@ -3190,17 +3253,37 @@ export async function downloadItem(url, title, accessLevel = 'public', targetBat
         }
       }
 
-      // 3. Primary path for HTTP/HTTPS URLs: protected stream proxy with live byte progress
+      // 3. Primary path for HTTP/HTTPS URLs: protected stream proxy or native disk streaming for videos & large files (up to 400 MB+)
       const isHttp = /^https?:\/\//i.test(rawUrl);
       const driveId = isHttp ? extractGoogleDriveFileId(rawUrl) : '';
       const proxyBase = isHttp ? buildProtectedMediaProxyUrl(rawUrl, inferredKind) : '';
-      const defaultFileExt = inferredKind === 'image' ? 'png' : (inferredKind === 'audio' ? 'mp3' : 'pdf');
+      const defaultFileExt = inferredKind === 'image'
+        ? 'png'
+        : (inferredKind === 'audio' ? 'mp3' : (inferredKind === 'video' ? 'mp4' : 'pdf'));
+      const urlExtMatch = rawUrl.split('?')[0].match(/\.([a-z0-9]{2,5})$/i);
+      const safeUrlExt = (urlExtMatch && !/^html?$/i.test(urlExtMatch[1])) ? urlExtMatch[1].toLowerCase() : defaultFileExt;
       const safeFileNameWithExt = /\.[a-z0-9]{2,5}$/i.test(baseName) && !/\.html?$/i.test(baseName)
         ? baseName
-        : `${baseName.replace(/\.html?$/i, '')}.${defaultFileExt}`;
+        : `${baseName.replace(/\.html?$/i, '')}.${safeUrlExt}`;
       const proxyDownloadUrl = (proxyBase && proxyBase.startsWith('/api/media-proxy'))
         ? `${proxyBase}${proxyBase.includes('?') ? '&' : '?'}download=1&filename=${encodeURIComponent(safeFileNameWithExt)}`
         : '';
+      const directNative = isHttp ? buildDirectNativeDownloadUrl(rawUrl, inferredKind) : { url: '', sameTabAttachment: false };
+
+      // 3a. Video files (MP4/WebM/Drive/GitHub/Gov, up to 400 MB+): immediately stream via browser's native disk download manager (0 RAM, survives tab switching)
+      if (!downloadedBytes && isHttp && inferredKind === 'video') {
+        stopProgressTrickle();
+        if (proxyDownloadUrl && window.__RP_MEDIA_PROXY_AVAILABLE__ !== false) {
+          _triggerNativeStreamingDownload(proxyDownloadUrl, safeFileNameWithExt, true);
+          pushHud('Video download started (streaming directly to device)...', 100, 'done', safeFileNameWithExt);
+          return;
+        }
+        if (directNative.url) {
+          _triggerNativeStreamingDownload(directNative.url, safeFileNameWithExt, directNative.sameTabAttachment);
+          pushHud('Video download started in browser download manager...', 100, 'done', safeFileNameWithExt);
+          return;
+        }
+      }
 
       if (!downloadedBytes && isHttp && proxyDownloadUrl && window.__RP_MEDIA_PROXY_AVAILABLE__ !== false) {
         const proxyCtrl = new AbortController();
@@ -3212,23 +3295,17 @@ export async function downloadItem(url, title, accessLevel = 'public', targetBat
             const cLen = Number(resp.headers.get('content-length') || 0);
             const isHtmlOrJson = ct.includes('text/html') || ct.includes('application/json');
             if (!isHtmlOrJson) {
-              // Large PDF/media (>35 MB, up to 400 MB): verified non-HTML binary! Hand off directly to browser disk stream with .pdf filename to avoid RAM crashes.
-              if (cLen > 35 * 1024 * 1024) {
+              // Large PDF/media (>25 MB, up to 400 MB+): verified non-HTML binary! Hand off directly to browser disk stream to avoid RAM crashes & survive tab switches.
+              if (cLen > MAX_IN_MEMORY_DOWNLOAD_BYTES) {
                 stopProgressTrickle();
                 try { await resp.body?.cancel(); } catch (_c) {}
-                const directLink = document.createElement('a');
-                directLink.href = proxyDownloadUrl;
-                directLink.download = safeFileNameWithExt;
-                directLink.style.display = 'none';
-                document.body.appendChild(directLink);
-                directLink.click();
-                directLink.remove();
+                _triggerNativeStreamingDownload(proxyDownloadUrl, safeFileNameWithExt, true);
                 pushHud(`Streaming ${formatSizeMb(cLen)} directly to your device...`, 100, 'done', safeFileNameWithExt);
                 return;
               }
               stopProgressTrickle();
               let unknownChunkStep = Math.max(currentHudPct, 18);
-              const candidateBytes = await _readResponseBytesWithProgress(resp, (rec, tot) => {
+              const readRes = await _readResponseBytesWithProgress(resp, (rec, tot) => {
                 let pctVal;
                 if (tot > 0) {
                   pctVal = Math.min(86, 15 + Math.round((rec / tot) * 71));
@@ -3241,9 +3318,15 @@ export async function downloadItem(url, title, accessLevel = 'public', targetBat
                   pctVal,
                   'loading'
                 );
-              });
-              if (_isValidDownloadedPayload(candidateBytes, ct)) {
-                downloadedBytes = candidateBytes;
+              }, MAX_IN_MEMORY_DOWNLOAD_BYTES);
+              if (readRes.overflowed) {
+                knownTooLargeForMemory = true;
+                _triggerNativeStreamingDownload(proxyDownloadUrl, safeFileNameWithExt, true);
+                pushHud('Large file (>25 MB) streaming directly to your device...', 100, 'done', safeFileNameWithExt);
+                return;
+              }
+              if (readRes.bytes && _isValidDownloadedPayload(readRes.bytes, ct)) {
+                downloadedBytes = readRes.bytes;
                 detectedContentType = ct;
               }
             }
@@ -3253,15 +3336,16 @@ export async function downloadItem(url, title, accessLevel = 'public', targetBat
         }
       }
 
-      // 4. Cloud Relay fallback
-      if (!downloadedBytes && isHttp) {
+      // 4. Cloud Relay fallback (for <=25 MB files; marked _keepAliveOnNav so switching tabs NEVER aborts active download)
+      if (!downloadedBytes && isHttp && !knownTooLargeForMemory) {
         try {
           pushHud('Fetching file via cloud relay...', Math.max(currentHudPct, 42), 'loading');
           startProgressTrickle(76, 3);
           const proxyRes = await apiCall('getDriveFileBase64', {
             fileUrl: rawUrl,
             url: rawUrl,
-            fileId: driveId || ''
+            fileId: driveId || '',
+            _keepAliveOnNav: true
           }, true);
           stopProgressTrickle();
           if (proxyRes && proxyRes.success && proxyRes.base64) {
@@ -3281,8 +3365,8 @@ export async function downloadItem(url, title, accessLevel = 'public', targetBat
         }
       }
 
-      // 5. Fallback: Direct CORS fetch
-      if (!downloadedBytes && isHttp) {
+      // 5. Fallback: Direct CORS fetch (hands off >25 MB files to native disk streaming so up to 400 MB GitHub/CDN files succeed cleanly)
+      if (!downloadedBytes && isHttp && !knownTooLargeForMemory) {
         const corsCandidates = [];
         if (driveId && inferredKind === 'image') {
           const fullCdn = buildDriveImageCdnUrl(driveId, 0);
@@ -3301,24 +3385,37 @@ export async function downloadItem(url, title, accessLevel = 'public', targetBat
         }
         for (const candUrl of corsCandidates) {
           const corsCtrl = new AbortController();
-          const corsTimer = setTimeout(() => { try { corsCtrl.abort(); } catch (_a) {} }, 30000);
+          const corsTimer = setTimeout(() => { try { corsCtrl.abort(); } catch (_a) {} }, 25000);
           try {
             const directResp = await fetch(candUrl, { mode: 'cors', signal: corsCtrl.signal });
             if (directResp.ok) {
               const ct = String(directResp.headers.get('content-type') || '').toLowerCase();
+              const cLen = Number(directResp.headers.get('content-length') || 0);
               if (!ct.includes('text/html')) {
+                if (cLen > MAX_IN_MEMORY_DOWNLOAD_BYTES) {
+                  stopProgressTrickle();
+                  try { await directResp.body?.cancel(); } catch (_c) {}
+                  _triggerNativeStreamingDownload(candUrl, safeFileNameWithExt, false);
+                  pushHud(`Large file (${formatSizeMb(cLen)}) download started...`, 100, 'done', safeFileNameWithExt);
+                  return;
+                }
                 stopProgressTrickle();
                 let directStep = Math.max(currentHudPct, 30);
-                const candidateBytes = await _readResponseBytesWithProgress(directResp, (rec, tot) => {
+                const readRes = await _readResponseBytesWithProgress(directResp, (rec, tot) => {
                   const pctVal = tot > 0 ? Math.min(86, 25 + Math.round((rec / tot) * 61)) : (directStep = Math.min(84, directStep + 3));
                   pushHud(
                     tot > 0 ? `Downloading ${formatSizeMb(rec)} / ${formatSizeMb(tot)}` : `Downloading ${formatSizeMb(rec)}...`,
                     pctVal,
                     'loading'
                   );
-                });
-                if (_isValidDownloadedPayload(candidateBytes, ct)) {
-                  downloadedBytes = candidateBytes;
+                }, MAX_IN_MEMORY_DOWNLOAD_BYTES);
+                if (readRes.overflowed) {
+                  _triggerNativeStreamingDownload(candUrl, safeFileNameWithExt, false);
+                  pushHud('Large file (>25 MB) download started...', 100, 'done', safeFileNameWithExt);
+                  return;
+                }
+                if (readRes.bytes && _isValidDownloadedPayload(readRes.bytes, ct)) {
+                  downloadedBytes = readRes.bytes;
                   detectedContentType = ct;
                   break;
                 }
@@ -3456,7 +3553,7 @@ export async function downloadItem(url, title, accessLevel = 'public', targetBat
         return;
       }
 
-      // 8. Final verified streaming attachment fallback (NEVER save an HTML error/SPA page as a file!)
+      // 8. Final verified streaming attachment fallback (handles up to 400 MB files on both server proxy and GitHub Pages static hosting!)
       if (proxyDownloadUrl && window.__RP_MEDIA_PROXY_AVAILABLE__ !== false) {
         const headCtrl = new AbortController();
         const headTimer = setTimeout(() => { try { headCtrl.abort(); } catch (_a) {} }, 12000);
@@ -3464,19 +3561,20 @@ export async function downloadItem(url, title, accessLevel = 'public', targetBat
           const headCheck = await fetch(proxyDownloadUrl, { method: 'HEAD', credentials: 'same-origin', signal: headCtrl.signal });
           const headCt = String(headCheck.headers.get('content-type') || '').toLowerCase();
           if (headCheck.ok && !headCt.includes('text/html') && !headCt.includes('application/json')) {
-            const directLink = document.createElement('a');
-            directLink.href = proxyDownloadUrl;
-            directLink.download = safeFileNameWithExt;
-            directLink.style.display = 'none';
-            document.body.appendChild(directLink);
-            directLink.click();
-            directLink.remove();
+            _triggerNativeStreamingDownload(proxyDownloadUrl, safeFileNameWithExt, true);
             pushHud('Verified file download started', 100, 'done', safeFileNameWithExt);
             return;
           }
         } catch (_headErr) {} finally {
           clearTimeout(headTimer);
         }
+      }
+
+      // 8b. Static-host / Large-file (>25 MB, up to 400 MB) direct native streaming handoff (Google Drive drive.usercontent.google.com, GitHub, .gov.in, etc.)
+      if (isHttp && directNative.url) {
+        _triggerNativeStreamingDownload(directNative.url, safeFileNameWithExt, directNative.sameTabAttachment);
+        pushHud('Download started in browser download manager...', 100, 'done', safeFileNameWithExt);
+        return;
       }
 
       _updateDownloadProgressHud({
@@ -3595,7 +3693,7 @@ export function closeModal() {
     if (viewportElReset) {
       try { viewportElReset.scrollTop = 0; viewportElReset.scrollLeft = 0; } catch (_sErr) {}
     }
-    if (window._returnToOriginTabOnCloseComparison || window.lastOriginTabBeforeTest) {
+    if (window._returnToOriginTabOnCloseComparison) {
       const originTab = window.lastOriginTabBeforeTest || window.currentActiveViewName || portalState.activeTab || 'dashboard';
       window._returnToOriginTabOnCloseComparison = false;
       if (portalState.activeTab !== originTab && originTab !== 'auth') {
@@ -5253,6 +5351,12 @@ export function openTestComparison(indexOrItem, _isAsyncHydrated = false) {
   hydrateRecordFromTranscriptCache(historyItem);
   if (!_isAsyncHydrated) {
     window._rpComparisonHydrationToken = (window._rpComparisonHydrationToken || 0) + 1;
+    if (!window._returnToOriginTabOnCloseComparison) {
+      const curActiveView = String(portalState.activeTab || window.currentActiveViewName || '').trim();
+      if (curActiveView && curActiveView !== 'auth') {
+        window.lastOriginTabBeforeTest = curActiveView;
+      }
+    }
   }
   const activeHydrationToken = window._rpComparisonHydrationToken;
   const startTabEpoch = window._rpTabActionEpoch || 0;
@@ -8436,7 +8540,7 @@ window.populateEphemeralPresetRulesDropdown = function() {
     purgeFakeInjectedRules();
     const modal = document.getElementById('learning-ephemeral-rule-modal');
     if (modal) {
-      modal.style.cssText = 'position:fixed !important; inset:0 !important; width:100% !important; height:100% !important; z-index:99998 !important; display:flex !important; align-items:center !important; justify-content:center !important; background:rgba(15,23,42,0.62) !important; backdrop-filter:blur(4px) !important; padding:16px !important; margin:0 !important; box-sizing:border-box !important;';
+      modal.style.cssText = 'position:fixed !important; inset:0 !important; width:100% !important; height:100% !important; z-index:99998 !important; display:flex !important; align-items:center !important; justify-content:center !important; background:rgba(15,23,42,0.62) !important; backdrop-filter:blur(4px) !important; padding:0 !important; margin:0 !important; box-sizing:border-box !important;';
     }
     const loaderSel = document.getElementById('ephemeral-preset-rule-loader');
     if (!loaderSel) return;

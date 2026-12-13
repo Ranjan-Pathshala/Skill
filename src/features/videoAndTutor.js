@@ -697,9 +697,6 @@ export async function openLearningEphemeralRuleModal(exId) {
 
         const modal = document.getElementById('learning-ephemeral-rule-modal');
         if (modal) modal.style.display = 'flex';
-        if (typeof window.requestExamNativeFullscreen === 'function') {
-          window.requestExamNativeFullscreen(true);
-        }
         if (typeof enterImmersiveFullscreenLock === 'function') {
           enterImmersiveFullscreenLock('learning-rule-modal');
         }
@@ -719,7 +716,6 @@ export function launchLearningEphemeralExercise() {
           return;
         }
       }
-      if (typeof window.requestExamNativeFullscreen === 'function') window.requestExamNativeFullscreen(true);
       if (typeof window.pushActiveExamHistoryGuard === 'function') window.pushActiveExamHistoryGuard();
 
       const getElVal = (id1, id2) => (document.getElementById(id1) || (id2 ? document.getElementById(id2) : null))?.value;

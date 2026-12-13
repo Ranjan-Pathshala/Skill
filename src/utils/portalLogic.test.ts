@@ -1931,7 +1931,7 @@ test('mediaProxy resolves direct CDN/preview/download URLs for all media kinds o
     );
     assert.equal(
       buildProtectedMediaProxyUrl('https://drive.google.com/file/d/1AbCdEfGhIjKlMnOp/view', 'audio'),
-      'https://drive.google.com/uc?export=download&id=1AbCdEfGhIjKlMnOp',
+      'https://drive.usercontent.google.com/download?id=1AbCdEfGhIjKlMnOp&export=download&confirm=t',
     );
     assert.equal(
       buildProtectedMediaProxyUrl('https://docs.google.com/document/d/1DocId1234567890/edit', 'doc'),
@@ -1943,7 +1943,7 @@ test('mediaProxy resolves direct CDN/preview/download URLs for all media kinds o
     );
     assert.equal(
       buildProtectedMediaProxyUrl('/api/media-proxy?driveId=1AbCdEfGhIjKlMnOp&kind=pdf', 'pdf'),
-      'https://drive.google.com/uc?export=download&id=1AbCdEfGhIjKlMnOp',
+      'https://drive.usercontent.google.com/download?id=1AbCdEfGhIjKlMnOp&export=download&confirm=t',
     );
   } finally {
     if (hadWindow) {

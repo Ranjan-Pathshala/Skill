@@ -1179,12 +1179,16 @@
     align-items: center;
     gap: 10px;
     flex-wrap: wrap;
+    max-width: 100%;
+    min-width: 0;
   }
 
   .rp-batchhub-select-slot {
     display: inline-flex;
     align-items: center;
     gap: 8px;
+    max-width: 100%;
+    min-width: 0;
   }
 
   .rp-batchhub-select-label {
@@ -1194,11 +1198,13 @@
     text-transform: uppercase;
     letter-spacing: 0.04em;
     margin: 0;
+    flex-shrink: 0;
+    white-space: nowrap;
   }
 
   .rp-batchhub-batch-select {
     width: auto !important;
-    min-width: min(100%, 200px);
+    min-width: min(100%, 170px);
     max-width: min(100%, 300px);
     min-height: 36px;
     padding: 6px 12px;
@@ -6182,6 +6188,37 @@ body.dark-mode .rp-sc-err-head {
   .rp-batchhub-segmented {
     flex-wrap: wrap !important;
     width: 100% !important;
+    max-width: 100% !important;
+    overflow: visible !important;
+    box-sizing: border-box !important;
+  }
+  .rp-batchhub-topbar-controls {
+    width: 100% !important;
+    max-width: 100% !important;
+    min-width: 0 !important;
+  }
+  .rp-batchhub-select-slot {
+    display: flex !important;
+    flex: 1 1 100% !important;
+    width: 100% !important;
+    max-width: 100% !important;
+    min-width: 0 !important;
+    align-items: center !important;
+    gap: 8px !important;
+    box-sizing: border-box !important;
+  }
+  .rp-batchhub-select-label {
+    flex-shrink: 0 !important;
+    white-space: nowrap !important;
+    overflow: visible !important;
+  }
+  .rp-batchhub-select-slot .rp-batchhub-batch-select,
+  .rp-batchhub-select-slot .rp-ss-wrapper {
+    flex: 1 1 0 !important;
+    width: 100% !important;
+    min-width: 0 !important;
+    max-width: 100% !important;
+    box-sizing: border-box !important;
   }
   .rp-batchhub-seg-btn {
     flex: 1 1 140px !important;
@@ -6215,6 +6252,31 @@ body.dark-mode .rp-sc-err-head {
   .rp-batch-msg-actions {
     width: 100%;
     justify-content: flex-end;
+  }
+  .rp-ephemeral-footer-actions {
+    width: 100% !important;
+    margin-left: 0 !important;
+    justify-content: stretch !important;
+  }
+  .rp-ephemeral-footer-actions > button {
+    flex: 1 1 auto !important;
+    min-width: 0 !important;
+    max-width: 100% !important;
+    white-space: normal !important;
+    height: auto !important;
+    min-height: 40px !important;
+    padding: 9px 12px !important;
+  }
+  #homework-date-control-wrap {
+    align-items: flex-start !important;
+    max-width: 100% !important;
+  }
+  #homework-date-picker-btn {
+    max-width: 100% !important;
+    height: auto !important;
+    min-height: 36px !important;
+    white-space: nowrap !important;
+    overflow: visible !important;
   }
 }
 
