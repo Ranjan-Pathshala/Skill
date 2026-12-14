@@ -132,7 +132,7 @@ export function normalizeUniversalSourceUrl(
       return {
         provider: 'drive',
         driveFileId: idMatch[1],
-        normalizedUrl: `https://drive.google.com/uc?export=download&id=${idMatch[1]}`,
+        normalizedUrl: `https://drive.usercontent.google.com/download?id=${idMatch[1]}&export=download&confirm=t`,
       };
     }
   }

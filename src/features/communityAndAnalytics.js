@@ -1954,6 +1954,24 @@ if (!window.__rpFsSyncListenerBound) {
   });
 }
 
+function isPortalAlreadyInF11OrDisplayFullscreen() {
+    try {
+      const isF11Win = Boolean(
+        window.innerHeight &&
+        window.screen &&
+        window.innerHeight >= window.screen.height - 2 &&
+        window.innerWidth >= window.screen.width - 2
+      );
+      const isDisplayFs = Boolean(
+        typeof window.matchMedia === 'function' &&
+        window.matchMedia('(display-mode: fullscreen)').matches
+      );
+      return isF11Win || isDisplayFs;
+    } catch (_e) {
+      return false;
+    }
+  }
+
 window.requestExamNativeFullscreen = function(enable = true) {
     try {
       const fsEl = document.fullscreenElement || document.webkitFullscreenElement || document.msFullscreenElement;
@@ -1971,15 +1989,29 @@ window.requestExamNativeFullscreen = function(enable = true) {
         window.__syncRpTaskbarSafePadding?.();
         return;
       }
-      if (fsEl) {
+      // If already in native DOM fullscreen, F11 browser fullscreen, or installed PWA fullscreen,
+      // do NOT re-invoke requestFullscreen() — avoids unnecessary browser exit-fullscreen alerts.
+      if (fsEl || isPortalAlreadyInF11OrDisplayFullscreen()) {
         document.body.classList.add('rp-native-fs-active');
         window.__syncRpTaskbarSafePadding?.();
         return;
       }
+      const nowMs = Date.now();
+      if (window._rpLastFsReqAt && (nowMs - window._rpLastFsReqAt) < 600) {
+        return;
+      }
+      window._rpLastFsReqAt = nowMs;
       const rootEl = document.documentElement;
       const reqFn = rootEl.requestFullscreen || rootEl.webkitRequestFullscreen || rootEl.msRequestFullscreen;
       if (typeof reqFn === 'function') {
-        const res = reqFn.call(rootEl);
+        let res = null;
+        try {
+          res = reqFn === rootEl.requestFullscreen
+            ? reqFn.call(rootEl, { navigationUI: 'hide' })
+            : reqFn.call(rootEl);
+        } catch (_optErr) {
+          res = reqFn.call(rootEl);
+        }
         if (res && typeof res.then === 'function') {
           res.then(() => {
             document.body.classList.add('rp-native-fs-active');
@@ -1995,7 +2027,7 @@ window.requestExamNativeFullscreen = function(enable = true) {
 
 window.togglePortalFullscreen = function() {
     const fsEl = document.fullscreenElement || document.webkitFullscreenElement || document.msFullscreenElement;
-    const isF11Win = Boolean(window.innerHeight && window.screen && window.innerHeight >= window.screen.height - 2 && window.innerWidth >= window.screen.width - 2);
+    const isF11Win = isPortalAlreadyInF11OrDisplayFullscreen();
     if (!fsEl && isF11Win) {
       window.exitExamNativeFullscreen?.();
       return;
@@ -3616,7 +3648,7 @@ onDomReady(function() {
     window.addEventListener('keydown', function(e) {
       const targetEl = e.target && e.target.nodeType === 1 ? e.target : null;
       const isEditableTarget = Boolean(targetEl && targetEl.closest('input, textarea, select, [contenteditable="true"]'));
-      const activeModalIds = ['pdf-viewer-modal', 'reference-video-modal', 'universal-media-modal', 'test-modal', 'cbt-active-interface'];
+      const activeModalIds = ['reader-modal', 'embedded-image-modal', 'reference-video-modal', 'universal-media-modal', 'active-test-modal', 'cbt-active-interface'];
       const inProtectedModal = activeModalIds.some((id) => {
         const el = document.getElementById(id);
         return Boolean(el && window.getComputedStyle(el).display !== 'none');

@@ -36,7 +36,7 @@ button, input, select, textarea { font-family: inherit; }
 code, pre, .mono-num { font-family: 'JetBrains Mono', monospace; font-variant-numeric: tabular-nums; }
 
 .watermark-item {
-      font-size: 15px; font-weight: 800; color: var(--secondary); transform: rotate(-35deg); white-space: nowrap; user-select: none; padding: 45px;
+      font-size: 15px; font-weight: 800; color: inherit; transform: rotate(-35deg); white-space: nowrap; user-select: none; padding: 45px;
     }
 
 .watermark-text-container { position: relative; }

@@ -249,7 +249,7 @@ export function buildStaticHostPdfEmbedCandidates(rawInput: string): {
     if (detected === 'doc') {
       return {
         primaryUrl: `https://docs.google.com/document/d/${encId}/preview`,
-        altUrl: `https://drive.google.com/file/d/${encId}/preview`,
+        altUrl: '',
         kind: 'workspace',
         isDrivePreview: true,
       };
@@ -257,7 +257,7 @@ export function buildStaticHostPdfEmbedCandidates(rawInput: string): {
     if (detected === 'slides') {
       return {
         primaryUrl: `https://docs.google.com/presentation/d/${encId}/preview`,
-        altUrl: `https://drive.google.com/file/d/${encId}/preview`,
+        altUrl: '',
         kind: 'workspace',
         isDrivePreview: true,
       };
@@ -265,14 +265,14 @@ export function buildStaticHostPdfEmbedCandidates(rawInput: string): {
     if (detected === 'sheets') {
       return {
         primaryUrl: `https://docs.google.com/spreadsheets/d/${encId}/preview`,
-        altUrl: `https://drive.google.com/file/d/${encId}/preview`,
+        altUrl: '',
         kind: 'workspace',
         isDrivePreview: true,
       };
     }
     return {
       primaryUrl: `https://drive.google.com/file/d/${encId}/preview`,
-      altUrl: `https://docs.google.com/gview?embedded=true&url=${encodeURIComponent(`https://drive.usercontent.google.com/download?id=${encId}&export=download&confirm=t`)}`,
+      altUrl: '',
       kind: 'drive',
       isDrivePreview: true,
     };

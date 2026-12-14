@@ -52,7 +52,7 @@ test('normalizeUniversalSourceUrl normalizes Google Drive, GitHub, YouTube, and 
   const drive = normalizeUniversalSourceUrl('https://drive.google.com/file/d/1AbCdEfGhIjKlMnOpQrStUv/view?usp=sharing', 'pdf');
   assert.equal(drive.provider, 'drive');
   assert.equal(drive.driveFileId, '1AbCdEfGhIjKlMnOpQrStUv');
-  assert.equal(drive.normalizedUrl, 'https://drive.google.com/uc?export=download&id=1AbCdEfGhIjKlMnOpQrStUv');
+  assert.equal(drive.normalizedUrl, 'https://drive.usercontent.google.com/download?id=1AbCdEfGhIjKlMnOpQrStUv&export=download&confirm=t');
 
   const gh = normalizeUniversalSourceUrl('https://github.com/ranjanpathshala/notes/blob/main/steno-100wpm.pdf', 'pdf');
   assert.equal(gh.provider, 'github');

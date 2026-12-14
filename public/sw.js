@@ -210,9 +210,9 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Cache-first ONLY for immutable hashed production /assets/ bundles, static images/fonts, and trusted CDNs
+  // Cache-first ONLY for immutable hashed production /assets/ bundles, static images/fonts, manifest, and trusted CDNs
   const isStaticAsset =
-    (isSameOrigin && (url.pathname.includes('/assets/') || /\.(?:png|jpg|jpeg|svg|webp|ico|woff2?)$/i.test(url.pathname))) ||
+    (isSameOrigin && (url.pathname.includes('/assets/') || url.pathname.endsWith('/manifest.json') || /\.(?:png|jpg|jpeg|svg|webp|ico|woff2?)$/i.test(url.pathname))) ||
     isTrustedCdn;
 
   if (isStaticAsset) {

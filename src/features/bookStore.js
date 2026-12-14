@@ -55,9 +55,15 @@ export function resetBookStoreFilters() {
   const searchInp = document.getElementById('books-search-input');
   if (searchInp) searchInp.value = '';
   const catSel = document.getElementById('books-category-filter');
-  if (catSel) catSel.value = 'all';
+  if (catSel) {
+    catSel.value = 'all';
+    if (catSel.selectedIndex < 0 && catSel.options.length > 0) catSel.selectedIndex = 0;
+  }
   const sortSel = document.getElementById('books-sort-select');
-  if (sortSel) sortSel.value = 'newest';
+  if (sortSel) {
+    sortSel.value = 'recommended';
+    if (sortSel.selectedIndex < 0 && sortSel.options.length > 0) sortSel.selectedIndex = 0;
+  }
   const allBtn = document.querySelector('#books-format-filter-bar .subtab-btn[data-book-filter="all"]') ||
     document.querySelector('#books-format-filter-bar .subtab-btn');
   document.querySelectorAll('#books-format-filter-bar .subtab-btn').forEach((b) => {
@@ -101,7 +107,7 @@ export function resolveBookCoverUrl(rawUrl) {
     s.match(/\/file\/d\/([a-zA-Z0-9_-]+)/) ||
     s.match(/[?&]id=([a-zA-Z0-9_-]+)/) ||
     s.match(/\/d\/([a-zA-Z0-9_-]+)/);
-  if (/drive\.google\.com/i.test(s) && driveIdMatch && driveIdMatch[1]) {
+  if (/(?:drive\.google\.com|drive\.usercontent\.google\.com|docs\.google\.com)/i.test(s) && driveIdMatch && driveIdMatch[1]) {
     if (typeof window !== 'undefined' && window.__RP_MEDIA_PROXY_AVAILABLE__ !== false && typeof buildProtectedMediaProxyUrl === 'function') {
       return buildProtectedMediaProxyUrl(s, 'image');
     }
@@ -421,6 +427,13 @@ function syncBookStoreMetaControls() {
     } else {
       catSel.value = 'all';
     }
+    if (catSel.selectedIndex < 0 && catSel.options.length > 0) catSel.selectedIndex = 0;
+  }
+
+  const sortSel = document.getElementById('books-sort-select');
+  if (sortSel && (sortSel.selectedIndex < 0 || !sortSel.value)) {
+    sortSel.value = 'recommended';
+    if (sortSel.selectedIndex < 0 && sortSel.options.length > 0) sortSel.selectedIndex = 0;
   }
 }
 
@@ -473,8 +486,18 @@ export function renderBookStoreGrid() {
   const rawQuery = String(searchInputEl?.value || '');
   if (searchClearBtn) searchClearBtn.style.display = rawQuery.trim() ? 'inline-flex' : 'none';
   const query = rawQuery.toLowerCase().trim();
-  const catFilter = String(document.getElementById('books-category-filter')?.value || 'all').trim();
-  const sortMode = String(document.getElementById('books-sort-select')?.value || 'recommended').trim();
+  const catFilterEl = document.getElementById('books-category-filter');
+  if (catFilterEl && catFilterEl.selectedIndex < 0 && catFilterEl.options.length > 0) {
+    catFilterEl.value = 'all';
+    if (catFilterEl.selectedIndex < 0) catFilterEl.selectedIndex = 0;
+  }
+  const sortSelEl = document.getElementById('books-sort-select');
+  if (sortSelEl && (sortSelEl.selectedIndex < 0 || !sortSelEl.value)) {
+    sortSelEl.value = 'recommended';
+    if (sortSelEl.selectedIndex < 0 && sortSelEl.options.length > 0) sortSelEl.selectedIndex = 0;
+  }
+  const catFilter = String(catFilterEl?.value || 'all').trim();
+  const sortMode = String(sortSelEl?.value || 'recommended').trim();
 
   const filtered = _bookStoreCatalogCache.filter((b) => {
     if (_activeBookFilter === 'physical' && b.formatType !== 'physical' && b.formatType !== 'both') return false;
@@ -536,7 +559,7 @@ export function renderBookStoreGrid() {
             <i class="${isWishlisted ? 'fa-solid' : 'fa-regular'} fa-heart"></i>
           </button>
           ${safeCover
-            ? `<img src="${escapeHtml(safeCover)}" alt="${escapeHtml(b.title)}" loading="lazy" referrerpolicy="no-referrer" crossorigin="anonymous" onerror="this.style.display='none'; this.nextElementSibling.style.display='flex';">
+            ? `<img src="${escapeHtml(safeCover)}" alt="${escapeHtml(b.title)}" loading="lazy" decoding="async" referrerpolicy="no-referrer" crossorigin="anonymous" onerror="this.style.display='none'; this.nextElementSibling.style.display='flex';">
                <div class="rp-book-cover-fallback" style="display:none;"><i class="fa-solid fa-book"></i><span>RP Book</span></div>`
             : `<div class="rp-book-cover-fallback"><i class="fa-solid fa-book-bookmark"></i><span>${escapeHtml(b.category)}</span></div>`
           }
@@ -740,32 +763,44 @@ export async function downloadWatermarkedVirtualBook(bookId) {
     const pdfLib = window.PDFLib;
     let outBytes = rawBytes;
     if (pdfLib && pdfLib.PDFDocument) {
-      const pdfDoc = await pdfLib.PDFDocument.load(rawBytes, { ignoreEncryption: true });
-      const font = await pdfDoc.embedFont(pdfLib.StandardFonts.HelveticaBold);
-      const u = portalState.currentUser || {};
-      const stampText = `RP SKILL LICENSED TO: ${u.name || 'Student'} | ${u.email || u.userId || ''} | ${u.mobile || u.phone || ''}`;
-      const pages = pdfDoc.getPages();
-      pages.forEach((p) => {
-        const { width, height } = p.getSize();
-        p.drawText(stampText.slice(0, 95), {
-          x: 24,
-          y: 14,
-          size: 8.5,
-          font,
-          color: pdfLib.rgb(0.82, 0.14, 0.14),
-          opacity: 0.72
-        });
-        p.drawText(stampText.slice(0, 70), {
-          x: Math.max(24, width * 0.12),
-          y: height * 0.48,
-          size: 16,
-          font,
-          color: pdfLib.rgb(0.45, 0.5, 0.6),
-          opacity: 0.16,
-          rotate: pdfLib.degrees(32)
-        });
-      });
-      outBytes = await pdfDoc.save();
+      try {
+        // Strictly load WITHOUT ignoreEncryption:true so encrypted/protected eBook PDFs are never corrupted
+        const pdfDoc = await pdfLib.PDFDocument.load(rawBytes);
+        const pages = pdfDoc.getPages();
+        if (!pdfDoc.isEncrypted && Array.isArray(pages) && pages.length > 0) {
+          const font = await pdfDoc.embedFont(pdfLib.StandardFonts.HelveticaBold);
+          const u = portalState.currentUser || {};
+          const rawStamp = `RP SKILL LICENSED TO: ${u.name || 'Student'} | ${u.email || u.userId || ''} | ${u.mobile || u.phone || ''}`;
+          const stampText = rawStamp.replace(/[^\x20-\x7E]/g, ' ').replace(/\s+/g, ' ').trim() || 'RP SKILL LICENSED EBOOK';
+          pages.forEach((p) => {
+            const { width, height } = p.getSize();
+            p.drawText(stampText.slice(0, 95), {
+              x: 24,
+              y: 14,
+              size: 8.5,
+              font,
+              color: pdfLib.rgb(0.82, 0.14, 0.14),
+              opacity: 0.72
+            });
+            p.drawText(stampText.slice(0, 70), {
+              x: Math.max(24, width * 0.12),
+              y: height * 0.48,
+              size: 16,
+              font,
+              color: pdfLib.rgb(0.45, 0.5, 0.6),
+              opacity: 0.16,
+              rotate: pdfLib.degrees(32)
+            });
+          });
+          const savedBytes = await pdfDoc.save();
+          if (savedBytes && savedBytes.byteLength >= Math.min(256, rawBytes.byteLength)) {
+            outBytes = savedBytes;
+          }
+        }
+      } catch (_wmErr) {
+        // Encrypted or non-standard PDF — preserve exact original untouched PDF bytes
+        outBytes = rawBytes;
+      }
     }
     const blob = new Blob([outBytes], { type: 'application/pdf' });
     const dlUrl = URL.createObjectURL(blob);

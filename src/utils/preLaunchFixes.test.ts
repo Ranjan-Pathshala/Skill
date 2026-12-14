@@ -170,7 +170,8 @@ test('Pre-launch static invariants: Incognito PDFs, 6 F11 Fullscreen modes, 1-10
   assert.ok(codeGs.includes('var isSampleReq = Boolean(payload && payload.isBookSample === true);'), 'Code.gs must authorize RP Store Free 3-Page Book Samples');
   assert.ok(codeGs.includes('tokenMatch(safeM.ExtraMetaJson)'), 'Code.gs must check ExtraMetaJson for Video section attached PDFs');
   assert.ok(codeGs.includes('normalizeUrlForAuthCompare'), 'Code.gs must normalize GitHub/Drive URLs during getDriveFileBase64 authorization');
-  assert.ok(mediaJs.includes('Incognito-Safe Cloud Viewer'), 'PDF viewer must offer Incognito-Safe Cloud Viewer switcher for Drive embeds');
+  assert.ok(!mediaJs.includes('Incognito-Safe Cloud Viewer'), 'PDF viewer must NOT render the broken download-triggering Incognito-Safe Cloud Viewer bar');
+  assert.ok(mediaJs.includes('sandbox="allow-scripts allow-same-origin"'), 'PDF fallback iframe must be sandboxed without allow-downloads/allow-popups');
   assert.ok(mediaJs.includes('preferAttachedPdf: true'), 'Video section attached PDF launcher must pass preferAttachedPdf: true');
   assert.ok(mediaJs.includes('isBookSample: Boolean(maxPreviewPages > 0 || normalizedOpts?.isBookSample)'), 'openPdfModal must pass isBookSample flag to getDriveFileBase64');
   assert.ok(bookJs.includes('isBookSample: true'), 'openBookFreeSamplePreview must pass isBookSample: true');
@@ -189,3 +190,89 @@ test('Pre-launch static invariants: Incognito PDFs, 6 F11 Fullscreen modes, 1-10
   assert.ok(cbtJs.includes("showTestSubmissionProgressOverlay('CBT Scorecard Ready!', 100,"), 'CBT exam submit must reach 100%');
   assert.ok(!mediaJs.includes('if (portalState.currentReferenceText && !hasExplicitWordRangeSelected) {\n        portalState.currentReferenceText = preparePassageForInitialWordsRule'), 'Audio Full Passage must NOT truncate master passage with initialWords');
 });
+
+test('Launch audit: RP Book Store sort dropdown never resets blank and encrypted PDFs stay safe', () => {
+  const booksHtml = fs.readFileSync(path.resolve(process.cwd(), 'src/templates/views/books.html'), 'utf8');
+  const bookJs = fs.readFileSync(path.resolve(process.cwd(), 'src/features/bookStore.js'), 'utf8');
+
+  const sortBlockMatch = booksHtml.match(/<select[^>]*id="books-sort-select"[^>]*>([\s\S]*?)<\/select>/);
+  assert.ok(sortBlockMatch, 'books.html must define #books-sort-select');
+  const optionValues = Array.from(sortBlockMatch[1].matchAll(/<option\s+value="([^"]+)"/g)).map((m) => m[1]);
+  assert.ok(optionValues.includes('recommended'), '#books-sort-select must include recommended option');
+  assert.ok(!bookJs.includes("sortSel.value = 'newest'"), 'resetBookStoreFilters must not set nonexistent value newest');
+  assert.ok(bookJs.includes("sortSel.value = 'recommended'"), 'resetBookStoreFilters must reset sort dropdown to recommended');
+  assert.ok(!bookJs.includes('ignoreEncryption: true'), 'downloadWatermarkedVirtualBook must not save encrypted PDFs with ignoreEncryption: true');
+});
+
+test('Launch audit: F11 fullscreen skips redundant alerts, 400MB zero-footprint streaming & GAS speed caches', () => {
+  const commJs = fs.readFileSync(path.resolve(process.cwd(), 'src/features/communityAndAnalytics.js'), 'utf8');
+  const codeGs = fs.readFileSync(path.resolve(process.cwd(), 'backend/Code.gs'), 'utf8');
+  const mediaJs = fs.readFileSync(path.resolve(process.cwd(), 'src/features/mediaAndDictation.js'), 'utf8');
+  const typingJs = fs.readFileSync(path.resolve(process.cwd(), 'src/features/typingAndEvaluation.js'), 'utf8');
+
+  // 1. F11 fullscreen guard skips re-calling requestFullscreen when already in F11 or display-mode fullscreen
+  assert.ok(commJs.includes('isPortalAlreadyInF11OrDisplayFullscreen'), 'communityAndAnalytics.js must detect existing F11/display-mode fullscreen');
+  assert.ok(commJs.includes("navigationUI: 'hide'"), 'requestExamNativeFullscreen should pass navigationUI: hide');
+
+  // 2. 400 MB fast-bypass in Apps Script + zero Drive footprint headers across PDF & downloads
+  assert.ok(codeGs.includes('file.getSize()'), 'Code.gs must check Drive file.getSize() before calling getBlob()');
+  assert.ok(codeGs.includes("method: 'head'"), 'Code.gs must probe HEAD Content-Length before UrlFetchApp downloading up to 400 MB external files');
+  assert.ok(codeGs.includes('tooLargeForRelay: true'), 'Code.gs must signal tooLargeForRelay for >15 MB files');
+  assert.ok(mediaJs.includes('proxyRes.tooLargeForRelay'), 'openPdfModal must handle tooLargeForRelay cleanly without error banner');
+  assert.ok(typingJs.includes("link.referrerPolicy = 'no-referrer'"), 'Native streaming downloads must set referrerPolicy = no-referrer');
+  assert.ok(typingJs.includes('proxyRes.tooLargeForRelay'), 'downloadItem must fast-handoff tooLargeForRelay files to browser streaming');
+
+  // 3. Apps Script Book Store catalog cache + automatic invalidation
+  assert.ok(codeGs.includes('RP_BOOKS_CATALOG_V1_'), 'Code.gs must cache public active Book Store catalog for GitHub Pages speed');
+  assert.ok(codeGs.includes("sheetName === 'BOOKS' || sheetName === 'BOOK_COUPONS'"), 'invalidateSheetCache must clear Books catalog cache on writes');
+});
+
+test('Launch audit: zero unexpected Drive viewer downloads, full watermark coverage, real DRM modal IDs & clean frontend', () => {
+  const mediaProxyTs = fs.readFileSync(path.resolve(process.cwd(), 'src/utils/mediaProxy.ts'), 'utf8');
+  const mediaJs = fs.readFileSync(path.resolve(process.cwd(), 'src/features/mediaAndDictation.js'), 'utf8');
+  const modalsHtml = fs.readFileSync(path.resolve(process.cwd(), 'src/templates/modals/core-modals.html'), 'utf8');
+  const cbtHtml = fs.readFileSync(path.resolve(process.cwd(), 'src/templates/views/cbttest.html'), 'utf8');
+  const cbtJs = fs.readFileSync(path.resolve(process.cwd(), 'src/features/cbtArena.js'), 'utf8');
+  const commJs = fs.readFileSync(path.resolve(process.cwd(), 'src/features/communityAndAnalytics.js'), 'utf8');
+  const authJs = fs.readFileSync(path.resolve(process.cwd(), 'src/features/authAndNavigation.js'), 'utf8');
+  const compCss = fs.readFileSync(path.resolve(process.cwd(), 'src/styles/components.css'), 'utf8');
+  const codeGs = fs.readFileSync(path.resolve(process.cwd(), 'backend/Code.gs'), 'utf8');
+
+  // 1. No Drive Viewer / Incognito-Safe Cloud Viewer bar and no gview download wrapper around Drive URLs
+  assert.ok(!mediaProxyTs.includes('drive.usercontent.google.com/download?id=${encId}&export=download&confirm=t`)}'), 'Drive embed altUrl must not wrap drive.usercontent download URL inside gview');
+  assert.ok(!mediaJs.includes('If blank in Incognito, tap Cloud Viewer'), 'Must not render confusing Drive/Cloud Viewer switcher bar');
+  assert.ok(mediaJs.includes('id="custom-pdf-embed-iframe" credentialless referrerpolicy="no-referrer" sandbox="allow-scripts allow-same-origin"'), 'PDF embed iframe must strip Drive cookies and block downloads/popouts');
+  assert.ok(mediaJs.includes('id="ref-drive-video-iframe" credentialless referrerpolicy="no-referrer" sandbox="allow-scripts allow-same-origin allow-presentation"'), 'Drive video iframe must strip cookies and block downloads/popouts');
+
+  // 2. Watermark coverage across PDF reader (DOM + diagonal canvas), Video modal, Universal Media modal, Active Exam modal, and CBT Exam interface
+  assert.ok(compCss.includes('.watermark-item') && compCss.includes('color: inherit;'), '.watermark-item must inherit contrast color from light/dark modal watermark layers');
+  assert.ok(modalsHtml.includes('id="reader-modal"') && modalsHtml.includes('color: #0f172a;'), '#reader-modal must use explicit dark ink watermark for light PDF background in dark mode');
+  assert.ok(modalsHtml.includes('rp-video-watermark-layer'), '#reference-video-modal must include visible white watermark layer');
+  assert.ok(cbtHtml.includes('id="cbt-active-interface"') && cbtHtml.includes('global-watermark-layer'), '#cbt-active-interface must include watermark layer');
+  assert.ok(mediaJs.includes('ctx.rotate(-0.55)'), 'PDF.js canvas renderer must bake diagonal watermark directly onto each page canvas');
+  assert.ok(cbtJs.includes('renderGlobalWatermark()'), 'startCbtMockTest must populate CBT watermark layer');
+
+  // 3. Anti-screenshot DRM guard references real modal IDs
+  assert.ok(commJs.includes("'reader-modal', 'embedded-image-modal', 'reference-video-modal', 'universal-media-modal', 'active-test-modal', 'cbt-active-interface'"), 'DRM keydown guard must check real modal DOM IDs');
+  assert.ok(!commJs.includes("'pdf-viewer-modal'"), 'DRM guard must not check nonexistent pdf-viewer-modal ID');
+
+  // 4. Backend authorizes ANNOUNCEMENTS links and frontend contains no hardcoded personal Gmail
+  assert.ok(codeGs.includes("getSheetData('ANNOUNCEMENTS')"), 'handleGetDriveFileBase64 must authorize PDF links posted in ANNOUNCEMENTS');
+  assert.ok(!authJs.includes('ranjanpathshala@gmail.com'), 'Frontend auth validation hint must not embed personal Gmail address');
+});
+
+test('Regression: openTestComparison declares compHasExplicitWordLimit before rendering Evaluation Scope', () => {
+  const typingJs = fs.readFileSync(path.resolve(process.cwd(), 'src/features/typingAndEvaluation.js'), 'utf8');
+  const fnStart = typingJs.indexOf('function openTestComparison(');
+  assert.ok(fnStart > -1, 'openTestComparison must exist');
+  const fnEnd = typingJs.indexOf('\nfunction ', fnStart + 20);
+  const fnBody = typingJs.slice(fnStart, fnEnd > fnStart ? fnEnd : undefined);
+
+  const declIdx = fnBody.indexOf('const compHasExplicitWordLimit =');
+  const useIdx = fnBody.indexOf('compHasExplicitWordLimit ?');
+  assert.ok(declIdx > -1, 'openTestComparison must declare const compHasExplicitWordLimit');
+  assert.ok(useIdx > declIdx, 'compHasExplicitWordLimit must be declared before its template usage in Evaluation Scope');
+});
+
+
+

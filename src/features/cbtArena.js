@@ -6,7 +6,7 @@
 
 import { portalState } from '../core/state.ts';
 import { portalHooks } from '../core/hooks.ts';
-import { DEFAULT_LOGO_URL, apiCall, getEvaluationRulesForTab, isMaterialPayloadHydrated, isMaterialTypeMatch, logPortalAction, resolveOrHydrateMaterialRecord, showToast, syncUserCloudStateToBackend } from './apiAndCore.js';
+import { DEFAULT_LOGO_URL, apiCall, getEvaluationRulesForTab, isMaterialPayloadHydrated, isMaterialTypeMatch, logPortalAction, renderGlobalWatermark, resolveOrHydrateMaterialRecord, showToast, syncUserCloudStateToBackend } from './apiAndCore.js';
 import { closeAllDeviceNavMenu, isActionBlockedByUnverifiedEmail, navigateTo, sortMaterialsLatestFirst } from './authAndNavigation.js';
 import { createInlineDataLoadStatusEl, getThumbnailUrl, isCbtSectionAutoLockActive, streamRenderCardsToContainer } from './dashboardAndProfile.js';
 import { checkMaterialAccessPermissions, getUniversalUrl, renderTestHistoryTable } from './typingAndEvaluation.js';
@@ -1257,6 +1257,7 @@ export async function startCbtMockTest(testId, overrideLiveMinutes = null, _skip
         examSec.style.flexDirection = 'column';
         examSec.classList.add('cbt-fullscreen-active');
       }
+      renderGlobalWatermark();
       // toggleCbtFullScreen & applyCbtCrashRecoveryDraft are unified at module top-level above
       window.applyCbtInterfaceTheme = function(mode) {
         const cleanMode = String(mode || '').toLowerCase().trim() === 'tcs' ? 'tcs' : 'ssc';

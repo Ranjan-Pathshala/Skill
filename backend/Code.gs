@@ -4413,6 +4413,9 @@ function invalidateSheetCache(sheetName) {
       if (sheetName === 'SETTINGS' || sheetName === 'USERS' || sheetName === 'ACTIVITY_LOGS' || sheetName === 'ACTIVITY_LOGS_ARCHIVE') {
         cache.remove('RP_PUBLIC_STATS_V1_' + ssTag);
       }
+      if (sheetName === 'BOOKS' || sheetName === 'BOOK_COUPONS') {
+        cacheRemoveChunked(cache, 'RP_BOOKS_CATALOG_V1_' + ssTag);
+      }
     }
   } catch (e) {}
 }
@@ -6942,7 +6945,7 @@ function handleGetPublicStats(payload) {
     if (pubCache && pubCacheKey) {
       var serializedPub = JSON.stringify(publicStatsResp);
       if (serializedPub && serializedPub.length < 95000) {
-        pubCache.put(pubCacheKey, serializedPub, 45);
+        pubCache.put(pubCacheKey, serializedPub, 90);
       }
     }
   } catch (_pubCacheWriteErr) {}
@@ -10672,6 +10675,13 @@ function handleGetDriveFileBase64(payload) {
           if (tokenMatch(hw.Details) || tokenMatch(hw.FileURL) || tokenMatch(hw.AttachmentURL) || tokenMatch(hw.PDFUrl)) authorizedRef = true;
         }
       }
+      if (!authorizedRef) {
+        var allAnns = getSheetData('ANNOUNCEMENTS') || [];
+        for (var ai = 0; ai < allAnns.length && !authorizedRef; ai++) {
+          var ann = allAnns[ai];
+          if (tokenMatch(ann.Message) || tokenMatch(ann.Details) || tokenMatch(ann.Link) || tokenMatch(ann.FileURL) || tokenMatch(ann.AttachmentURL) || tokenMatch(ann.PDFUrl)) authorizedRef = true;
+        }
+      }
       if (!authorizedRef && callerUid) {
         var monBatches = getMonitoredBatchesForUserId(callerUid).map(function(b) { return String(b || '').toLowerCase(); });
         var pads = getSheetData('SHORTHAND_PADS') || [];
@@ -10769,17 +10779,37 @@ function handleGetDriveFileBase64(payload) {
     }
   }
 
-  // 1. Try DriveApp first when a fileId is present
+  var MAX_GAS_RELAY_BYTES = 15 * 1024 * 1024;
+
+  // 1. Try DriveApp first when a fileId is present (fast size check BEFORE getBlob so 400 MB files never OOM or hang)
   if (fileId) {
     try {
       var file = DriveApp.getFileById(fileId);
       var rawMime = String(file.getMimeType() || 'application/octet-stream');
-      var fileBlob = rawMime.indexOf('application/vnd.google-apps.') === 0
+      var isGoogleWorkspaceDoc = rawMime.indexOf('application/vnd.google-apps.') === 0;
+      if (!isGoogleWorkspaceDoc) {
+        var declaredSize = 0;
+        try { declaredSize = Number(file.getSize() || 0); } catch (_szErr) { declaredSize = 0; }
+        if (declaredSize > MAX_GAS_RELAY_BYTES) {
+          return {
+            success: false,
+            tooLargeForRelay: true,
+            sizeBytes: declaredSize,
+            message: 'Large file ready for direct streaming.'
+          };
+        }
+      }
+      var fileBlob = isGoogleWorkspaceDoc
         ? file.getAs('application/pdf')
         : file.getBlob();
       var bytes = fileBlob.getBytes();
-      if (bytes.length > 15 * 1024 * 1024) {
-        return { success: false, message: 'File exceeds the 15MB direct transfer limit. Please stream via the media viewer.' };
+      if (bytes.length > MAX_GAS_RELAY_BYTES) {
+        return {
+          success: false,
+          tooLargeForRelay: true,
+          sizeBytes: bytes.length,
+          message: 'Large file ready for direct streaming.'
+        };
       }
       var base64Data = Utilities.base64Encode(bytes);
       var mimeType = fileBlob.getContentType() || rawMime || 'application/octet-stream';
@@ -10791,11 +10821,19 @@ function handleGetDriveFileBase64(payload) {
         name: file.getName()
       };
     } catch (driveErr) {
+      var driveErrMsg = String(driveErr && driveErr.message ? driveErr.message : driveErr || '').toLowerCase();
+      if (driveErrMsg.indexOf('exceeded') !== -1 || driveErrMsg.indexOf('too large') !== -1 || driveErrMsg.indexOf('maximum') !== -1) {
+        return {
+          success: false,
+          tooLargeForRelay: true,
+          message: 'Large file ready for direct streaming.'
+        };
+      }
       // Fall through to UrlFetchApp below for public Drive links outside personal Drive scope
     }
   }
 
-  // 2. Fallback to UrlFetchApp for public Drive links, GitHub files, or direct external URLs
+  // 2. Fallback to UrlFetchApp for public Drive links, GitHub files, or Government / external URLs
   try {
     var normalizedRaw = rawUrl;
     if (normalizedRaw.indexOf('github.com/') !== -1 && normalizedRaw.indexOf('/blob/') !== -1) {
@@ -10824,10 +10862,37 @@ function handleGetDriveFileBase64(payload) {
       return { success: false, message: 'Missing valid public Drive File ID or HTTPS document URL.' };
     }
 
+    var getHeaderCaseInsensitive = function(hdrs, targetLower) {
+      if (!hdrs || typeof hdrs !== 'object') return '';
+      for (var hk in hdrs) {
+        if (Object.prototype.hasOwnProperty.call(hdrs, hk) && String(hk).toLowerCase() === targetLower) {
+          return String(hdrs[hk] || '').trim();
+        }
+      }
+      return '';
+    };
+
     var resp = null;
     for (var ci = 0; ci < candidateUrls.length; ci++) {
       var tryUrl = candidateUrls[ci];
       if (!isSafeExternalFetchUrl(tryUrl)) continue;
+      // Fast HEAD probe so 15–400 MB Drive/GitHub/Government files fail-fast in <300ms for direct browser streaming
+      try {
+        var headResp = UrlFetchApp.fetch(tryUrl, { method: 'head', followRedirects: true, muteHttpExceptions: true });
+        if (headResp && headResp.getResponseCode() >= 200 && headResp.getResponseCode() < 300) {
+          var headHdrs = headResp.getAllHeaders ? headResp.getAllHeaders() : headResp.getHeaders();
+          var headLen = parseInt(getHeaderCaseInsensitive(headHdrs, 'content-length'), 10) || 0;
+          if (headLen > MAX_GAS_RELAY_BYTES) {
+            return {
+              success: false,
+              tooLargeForRelay: true,
+              sizeBytes: headLen,
+              message: 'Large file ready for direct streaming.'
+            };
+          }
+        }
+      } catch (_headProbeErr) {}
+
       try {
         var r = UrlFetchApp.fetch(tryUrl, { followRedirects: true, muteHttpExceptions: true });
         if (r && r.getResponseCode() >= 200 && r.getResponseCode() < 300) {
@@ -10837,7 +10902,16 @@ function handleGetDriveFileBase64(payload) {
             break;
           }
         }
-      } catch (fetchStepErr) {}
+      } catch (fetchStepErr) {
+        var stepMsg = String(fetchStepErr && fetchStepErr.message ? fetchStepErr.message : fetchStepErr || '').toLowerCase();
+        if (stepMsg.indexOf('exceeded') !== -1 || stepMsg.indexOf('too large') !== -1 || stepMsg.indexOf('maximum') !== -1) {
+          return {
+            success: false,
+            tooLargeForRelay: true,
+            message: 'Large file ready for direct streaming.'
+          };
+        }
+      }
     }
 
     if (resp && resp.getResponseCode() >= 200 && resp.getResponseCode() < 300) {
@@ -10850,8 +10924,13 @@ function handleGetDriveFileBase64(payload) {
         };
       }
       var fetchedBytes = blob.getBytes();
-      if (fetchedBytes.length > 15 * 1024 * 1024) {
-        return { success: false, message: 'Remote file exceeds the 15MB direct proxy limit.' };
+      if (fetchedBytes.length > MAX_GAS_RELAY_BYTES) {
+        return {
+          success: false,
+          tooLargeForRelay: true,
+          sizeBytes: fetchedBytes.length,
+          message: 'Large file ready for direct streaming.'
+        };
       }
       var fetchedB64 = Utilities.base64Encode(fetchedBytes);
       return {
@@ -22722,9 +22801,27 @@ function handleValidateBookCoupon(payload) {
 }
 
 function handleGetBooks(payload) {
+  var includeInactive = Boolean(payload && payload.includeInactive === true && (payload._verifiedRole === 'admin' || payload._verifiedRole === 'superadmin'));
+  var forceFresh = Boolean(payload && payload.forceFresh === true);
+  var booksCache = null;
+  var booksCacheKey = '';
+  if (!includeInactive && !forceFresh && !DbConnectionManager.isWriteLocked()) {
+    try {
+      booksCache = DbConnectionManager.getCache();
+      if (booksCache) {
+        booksCacheKey = 'RP_BOOKS_CATALOG_V1_' + DbConnectionManager.getSpreadsheetCacheTag();
+        var cachedBooksJson = cacheGetChunked(booksCache, booksCacheKey);
+        if (cachedBooksJson) {
+          var parsedBooksResp = JSON.parse(cachedBooksJson);
+          if (parsedBooksResp && parsedBooksResp.success && Array.isArray(parsedBooksResp.books)) {
+            return parsedBooksResp;
+          }
+        }
+      }
+    } catch (_bkCacheErr) {}
+  }
   var rows = [];
   try { rows = getSheetData('BOOKS') || []; } catch (_bErr) { rows = []; }
-  var includeInactive = Boolean(payload && payload.includeInactive === true && (payload._verifiedRole === 'admin' || payload._verifiedRole === 'superadmin'));
   var books = [];
   for (var i = 0; i < rows.length; i++) {
     var r = rows[i] || {};
@@ -22776,7 +22873,13 @@ function handleGetBooks(payload) {
       updatedAt: String(r.UpdatedAt || '')
     });
   }
-  return { success: true, books: books, bookCoupons: getBookCouponsList_(includeInactive) };
+  var resultObj = { success: true, books: books, bookCoupons: getBookCouponsList_(includeInactive) };
+  if (!includeInactive && booksCache && booksCacheKey && !DbConnectionManager.isWriteLocked()) {
+    try {
+      cachePutChunked(booksCache, booksCacheKey, JSON.stringify(resultObj), 120);
+    } catch (_bkPutErr) {}
+  }
+  return resultObj;
 }
 
 function handleSaveBook(payload) {

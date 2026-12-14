@@ -3094,6 +3094,7 @@ function _triggerNativeStreamingDownload(targetUrl, fileName, sameTabAttachment 
   link.href = cleanHref;
   if (fileName) link.download = fileName;
   link.rel = 'noopener noreferrer';
+  link.referrerPolicy = 'no-referrer';
   if (!sameTabAttachment) {
     link.target = '_blank';
   }
@@ -3493,6 +3494,8 @@ export async function downloadItem(url, title, accessLevel = 'public', targetBat
               detectedContentType = relayCt;
               pushHud(`Received ${formatSizeMb(bytes.byteLength)} from cloud relay`, 84, 'loading');
             }
+          } else if (proxyRes && proxyRes.tooLargeForRelay) {
+            knownTooLargeForMemory = true;
           }
         } catch (_gasErr) {
           stopProgressTrickle();
@@ -5948,6 +5951,7 @@ export function openTestComparison(indexOrItem, _isAsyncHydrated = false, _opts 
     showingCompletePassageOverride: Boolean(historyItem.showingCompletePassageOverride),
     is5StrokeRule,
   });
+  const compHasExplicitWordLimit = !isStenoExam && (compPolicy.adminMinLimit > 0 || hasExplicitTypingWordLimit(rules, historyItem));
   const compShouldExcludeUnreached = compPolicy.shouldExcludeUnreachedTrailing;
   const compMinMasterTokensFloor = compPolicy.minMasterTokens;
   const compBoundedRefLen = compPolicy.lookaheadBound;
@@ -6849,6 +6853,9 @@ export function openTestComparison(indexOrItem, _isAsyncHydrated = false, _opts 
     enterImmersiveFullscreenLock('comparison');
     if (typeof window.resetViewerAndExamScrollPositions === 'function') {
       window.resetViewerAndExamScrollPositions();
+    }
+    if (typeof window.renderGlobalWatermark === 'function') {
+      window.renderGlobalWatermark();
     }
   }
   _prewarmJsPdfModule();

@@ -4587,7 +4587,7 @@ export async function openReferenceVideoModal(rawUrl, title, attachedPdfUrl = ''
             <div style="position: relative; width: 100%; height: 100%; background: #000; display: flex; flex-direction: column; min-height: 0;" oncontextmenu="return false;">
               ${jumpBarHtml}
               <div style="position:relative; width:100%; flex:1; min-height:0;">
-                <iframe id="ref-drive-video-iframe" credentialless referrerpolicy="no-referrer" src="${escapeHtml(drivePreviewEmbed)}" style="width:100%; height:100%; border:none; display:block; background:#000;" allow="autoplay; fullscreen" allowfullscreen></iframe>
+                <iframe id="ref-drive-video-iframe" credentialless referrerpolicy="no-referrer" sandbox="allow-scripts allow-same-origin allow-presentation" src="${escapeHtml(drivePreviewEmbed)}" style="width:100%; height:100%; border:none; display:block; background:#000;" allow="autoplay; fullscreen" allowfullscreen></iframe>
                 <div style="position:absolute; top:0; right:0; width:58px; height:56px; background:#000; z-index:20; pointer-events:auto;" aria-hidden="true"></div>
               </div>
             </div>
@@ -4668,6 +4668,7 @@ export async function openReferenceVideoModal(rawUrl, title, attachedPdfUrl = ''
       }
 
       enterImmersiveFullscreenLock('reference-video');
+      renderGlobalWatermark();
 
       if (portalState.currentUser) {
         apiCall('logActivity', { userId: portalState.currentUser.userId, userName: portalState.currentUser.name, activityType: 'WATCH_VIDEO', details: title });
@@ -4729,10 +4730,11 @@ window.fallbackRefDriveVideoToPreview = function(previewUrl) {
       if (window.__RP_MEDIA_PROXY_AVAILABLE__ === false && safeUrl && /^https:\/\/drive\.google\.com\/file\/d\/[a-zA-Z0-9_-]+\/preview$/i.test(safeUrl) && viewport) {
         viewport.innerHTML = `
           <div style="position:relative; width:100%; height:100%; background:#000;">
-            <iframe id="ref-drive-video-iframe" credentialless referrerpolicy="no-referrer" src="${escapeHtml(safeUrl)}" style="width:100%; height:100%; border:none; display:block; background:#000;" allow="autoplay; fullscreen" allowfullscreen></iframe>
+            <iframe id="ref-drive-video-iframe" credentialless referrerpolicy="no-referrer" sandbox="allow-scripts allow-same-origin allow-presentation" src="${escapeHtml(safeUrl)}" style="width:100%; height:100%; border:none; display:block; background:#000;" allow="autoplay; fullscreen" allowfullscreen></iframe>
             <div style="position:absolute; top:0; right:0; width:58px; height:56px; background:#000; z-index:20; pointer-events:auto;" aria-hidden="true"></div>
           </div>
         `;
+        renderGlobalWatermark();
         return;
       }
       const errEl = document.getElementById('ref-protected-video-err');
@@ -6260,7 +6262,6 @@ export async function openPdfModal(pdfUrl, title, accessLevel = 'public', target
         body.style.overscrollBehavior = 'contain';
         body.innerHTML = `
           <div class="watermark-text-container" style="position: relative; width: 100%; height: 100%; min-height: 0; background: #ffffff !important; color-scheme: light !important; display: flex; flex-direction: column; overflow: hidden; flex: 1;">
-            <div class="global-watermark-layer" style="opacity: 0.12; z-index: 10; pointer-events: none;"></div>
             <div id="custom-pdf-scroll-container" oncontextmenu="return false;" style="width: 100%; flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; touch-action: pan-x pan-y; background: linear-gradient(180deg, #eef2ff 0%, #f1f5f9 36%, #f8fafc 100%) !important; display: block; text-align: center; padding: 8px; position: relative; z-index: 5; -webkit-overflow-scrolling: touch;">
               <div id="custom-pdf-status-msg" class="rp-pdf-loader-host">${renderPdfLoaderHtml('Opening Study Material', docTitle, null, 'indigo')}</div>
               ${maxPreviewPages > 0 ? `<div id="custom-pdf-preview-cap-banner" style="max-width:720px; margin:0 auto 10px auto; padding:10px 14px; border-radius:10px; background:linear-gradient(135deg,#fffbeb,#fef3c7); border:1px solid #f59e0b; color:#92400e; display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:8px; font-size:12px; font-weight:700; text-align:left;"><span><i class="fa-solid fa-eye"></i> Free Sample Preview (First ${maxPreviewPages} Pages) — Pinch to zoom or swipe left/right to turn pages.</span>${previewBookId ? `<button type="button" class="btn btn-primary btn-sm" style="padding:4px 12px; font-size:11.5px;" onclick="closeModal(); window.openBookCheckoutModal && window.openBookCheckoutModal('${escapeHtml(previewBookId)}', 'virtual')"><i class="fa-solid fa-lock-open"></i> Buy Full eBook</button>` : ''}</div>` : ''}
@@ -6333,7 +6334,7 @@ export async function openPdfModal(pdfUrl, title, accessLevel = 'public', target
           fallbackEl.style.display = 'block';
           fallbackEl.innerHTML = `
             <div style="position:relative; width:100%; height:100%; display:flex; flex-direction:column; background:#ffffff;">
-              <iframe id="custom-pdf-embed-iframe" src="${escapeHtml(officeViewerUrl)}" title="${escapeHtml(docTitle)}" style="width:100%; flex:1; border:none; display:block; background:#ffffff;"></iframe>
+              <iframe id="custom-pdf-embed-iframe" credentialless referrerpolicy="no-referrer" src="${escapeHtml(officeViewerUrl)}" title="${escapeHtml(docTitle)}" style="width:100%; flex:1; border:none; display:block; background:#ffffff;"></iframe>
             </div>
           `;
         }
@@ -6363,7 +6364,7 @@ export async function openPdfModal(pdfUrl, title, accessLevel = 'public', target
             : 'allow-scripts allow-forms';
           return `
             <div style="position:relative; width:100%; height:100%; display:flex; flex-direction:column; background:#ffffff;">
-              <iframe id="custom-pdf-embed-iframe" src="${escapeHtml(viewerFrameSrc)}" title="${escapeHtml(docTitle)}" sandbox="${htmlFrameSandbox}" style="width:100%; flex:1; border:none; display:block; background:#ffffff;"></iframe>
+              <iframe id="custom-pdf-embed-iframe" referrerpolicy="no-referrer" src="${escapeHtml(viewerFrameSrc)}" title="${escapeHtml(docTitle)}" sandbox="${htmlFrameSandbox}" style="width:100%; flex:1; border:none; display:block; background:#ffffff;"></iframe>
             </div>
           `;
         }
@@ -6377,25 +6378,16 @@ export async function openPdfModal(pdfUrl, title, accessLevel = 'public', target
           `;
         }
 
-        // Large PDF (up to 400 MB) & Static-Host (GitHub Pages) streaming embed for Google Drive, Google Workspace, GitHub, and Government/External PDFs
+        // Large PDF (up to 400 MB) & Static-Host (GitHub Pages) zero-footprint streaming embed for Google Drive, Google Workspace, GitHub, and Government/External PDFs
+        // Sandboxed without allow-downloads/allow-popups so embedded previews never trigger unwanted downloads or popout tabs.
         if (isHttpUrl && !maxPreviewPages) {
           const embedCand = buildStaticHostPdfEmbedCandidates(rawUrl);
           if (embedCand && embedCand.primaryUrl) {
             if (embedCand.isDrivePreview) {
-              const drivePrimarySafeAttr = escapeHtml(embedCand.primaryUrl);
-              const driveCloudSafeAttr = escapeHtml(embedCand.altUrl || '');
               return `
                 <div style="position:relative; width:100%; height:100%; display:flex; flex-direction:column; background:#202124;" oncontextmenu="return false;">
-                  ${embedCand.altUrl ? `
-                  <div style="display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:6px; padding:5px 10px; background:#0f172a; color:#f8fafc; border-bottom:1px solid #1e293b; font-size:11px; flex-shrink:0;">
-                    <span style="font-weight:700; color:#cbd5e1;"><i class="fa-solid fa-shield-halved" style="color:#38bdf8; margin-right:5px;"></i> If blank in Incognito, tap Cloud Viewer</span>
-                    <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
-                      <button type="button" class="btn btn-sm" style="padding:3px 9px; min-height:26px; font-size:11px; font-weight:700; background:#1e293b; color:#f8fafc; border:1px solid #334155;" onclick="var f=document.getElementById('custom-pdf-embed-iframe'); if(f) f.src='${drivePrimarySafeAttr}';">Drive Viewer</button>
-                      <button type="button" class="btn btn-sm" style="padding:3px 9px; min-height:26px; font-size:11px; font-weight:700; background:#2563eb; color:#fff; border:1px solid #3b82f6;" onclick="var f=document.getElementById('custom-pdf-embed-iframe'); if(f) f.src='${driveCloudSafeAttr}';">Incognito-Safe Cloud Viewer</button>
-                    </div>
-                  </div>` : ''}
                   <div style="position:relative; width:100%; flex:1; min-height:0;">
-                    <iframe id="custom-pdf-embed-iframe" credentialless referrerpolicy="no-referrer" src="${escapeHtml(embedCand.primaryUrl)}" title="${escapeHtml(docTitle)}" allow="autoplay" style="width:100%; height:100%; border:none; display:block; background:#202124;"></iframe>
+                    <iframe id="custom-pdf-embed-iframe" credentialless referrerpolicy="no-referrer" sandbox="allow-scripts allow-same-origin" src="${escapeHtml(embedCand.primaryUrl)}" title="${escapeHtml(docTitle)}" style="width:100%; height:100%; border:none; display:block; background:#202124;"></iframe>
                     <div style="position:absolute; top:0; right:0; width:56px; height:56px; background:#202124; z-index:20; pointer-events:auto;" aria-hidden="true"></div>
                   </div>
                 </div>
@@ -6404,18 +6396,9 @@ export async function openPdfModal(pdfUrl, title, accessLevel = 'public', target
             const isMobileViewport = typeof window !== 'undefined' && window.innerWidth <= 768;
             const directFitUrl = embedCand.primaryUrl.includes('#') ? embedCand.primaryUrl : `${embedCand.primaryUrl}#toolbar=0&navpanes=0&view=FitH`;
             const initialSrc = isMobileViewport && embedCand.altUrl ? embedCand.altUrl : directFitUrl;
-            const directSafeAttr = escapeHtml(directFitUrl);
-            const cloudSafeAttr = escapeHtml(embedCand.altUrl || '');
             return `
-              <div style="position:relative; width:100%; height:100%; display:flex; flex-direction:column; background:#f8fafc;" oncontextmenu="return false;">
-                <div style="display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:6px; padding:6px 10px; background:#0f172a; color:#f8fafc; border-bottom:1px solid #1e293b; font-size:11.5px; flex-shrink:0;">
-                  <span style="font-weight:700; color:#cbd5e1;"><i class="fa-solid fa-bolt" style="color:#38bdf8; margin-right:5px;"></i> Direct Large-PDF Stream Mode</span>
-                  <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
-                    <button type="button" class="btn btn-sm" style="padding:3px 9px; min-height:26px; font-size:11px; font-weight:700; background:#1e293b; color:#f8fafc; border:1px solid #334155;" onclick="var f=document.getElementById('custom-pdf-embed-iframe'); if(f) f.src='${directSafeAttr}';">Direct PDF</button>
-                    ${embedCand.altUrl ? `<button type="button" class="btn btn-sm" style="padding:3px 9px; min-height:26px; font-size:11px; font-weight:700; background:#2563eb; color:#fff; border:1px solid #3b82f6;" onclick="var f=document.getElementById('custom-pdf-embed-iframe'); if(f) f.src='${cloudSafeAttr}';">Cloud Viewer</button>` : ''}
-                  </div>
-                </div>
-                <iframe id="custom-pdf-embed-iframe" src="${escapeHtml(initialSrc)}" title="${escapeHtml(docTitle)}" style="width:100%; flex:1; min-height:0; border:none; display:block; background:#ffffff;"></iframe>
+              <div style="position:relative; width:100%; height:100%; display:flex; flex-direction:column; background:#ffffff;" oncontextmenu="return false;">
+                <iframe id="custom-pdf-embed-iframe" credentialless referrerpolicy="no-referrer" sandbox="allow-scripts allow-same-origin" src="${escapeHtml(initialSrc)}" title="${escapeHtml(docTitle)}" style="width:100%; flex:1; min-height:0; border:none; display:block; background:#ffffff;"></iframe>
               </div>
             `;
           }
@@ -7020,6 +7003,9 @@ export async function openPdfModal(pdfUrl, title, accessLevel = 'public', target
                       _storePdfBytesInCache(pdfCacheKey, bytes);
                       pdfSource = { data: bytes.slice(0) };
                     }
+                  } else if (proxyRes && proxyRes.tooLargeForRelay) {
+                    // File exceeds Apps Script 15MB relay cap (up to 400 MB) — transition directly to zero-footprint streaming viewer without error banner
+                    knownByteLength = Math.max(knownByteLength, Number(proxyRes.sizeBytes || 26 * 1024 * 1024));
                   } else if (proxyRes && proxyRes.message && !lastServerPdfErrorMsg) {
                     lastServerPdfErrorMsg = String(proxyRes.message);
                   }
@@ -7417,11 +7403,29 @@ export async function renderCustomPdfPage(pageNum) {
 
         await page.render({ canvasContext: ctx, viewport: viewport }).promise;
 
+        const wmLabel = getWatermarkText();
         ctx.save();
         ctx.font = 'bold 12px Inter, sans-serif';
         ctx.fillStyle = 'rgba(217, 26, 26, 0.72)';
         ctx.textAlign = 'center';
-        ctx.fillText(getWatermarkText(), viewport.width / 2, 18);
+        ctx.fillText(wmLabel, viewport.width / 2, 18);
+        // Baked diagonal canvas watermark so screenshots/canvas copies always carry the student watermark
+        const diagFontSize = Math.max(14, Math.min(26, Math.round(viewport.width * 0.028)));
+        ctx.font = `800 ${diagFontSize}px Inter, sans-serif`;
+        ctx.fillStyle = 'rgba(15, 23, 42, 0.09)';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        const stepX = Math.max(240, Math.round(viewport.width * 0.55));
+        const stepY = Math.max(180, Math.round(viewport.height * 0.28));
+        for (let wy = stepY * 0.55; wy < viewport.height; wy += stepY) {
+          for (let wx = stepX * 0.5; wx < viewport.width + stepX * 0.25; wx += stepX) {
+            ctx.save();
+            ctx.translate(wx, wy);
+            ctx.rotate(-0.55);
+            ctx.fillText(wmLabel, 0, 0);
+            ctx.restore();
+          }
+        }
         ctx.restore();
 
         updateCustomPdfIndicatorOnly();

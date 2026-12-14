@@ -52,16 +52,16 @@
         <button type="button" class="rp-viewer-ico-btn" onclick="window.toggleCompactViewerChrome('reader', false)" title="Show PDF Controls"><i class="fa-solid fa-sliders"></i></button>
         <button type="button" class="rp-viewer-ico-btn rp-viewer-close-btn" onclick="closeModal()" title="Close"><i class="fa-solid fa-xmark"></i></button>
       </div>
-      <!-- Complete Dynamic Watermark Layer -->
-      <div class="global-watermark-layer" style="opacity: 0.14; z-index: 10; pointer-events: none;"></div>
+      <!-- Complete Dynamic Watermark Layer (explicit dark ink for light PDF surface in both Light & Dark themes) -->
+      <div class="global-watermark-layer" style="position: absolute; inset: 0; opacity: 0.14; z-index: 24; pointer-events: none; color: #0f172a;"></div>
       <div class="modal-body" id="modal-viewport" style="flex: 1; min-height: 0; display: flex; flex-direction: column; padding: 0; position: relative; background: var(--background); overflow: hidden; overscroll-behavior: contain; -webkit-overflow-scrolling: touch;"></div>
     </div>
   </div>
 
 <!-- Dedicated Reference Video Player Modal (Ultra-Slim Header + On-Demand Jump Controls for Maximum Video Screen) -->
   <div class="modal-backdrop" id="reference-video-modal" style="background: rgba(0,0,0,0.95); z-index: 6500; display: none; align-items: center; justify-content: center; padding: 0;">
-    <div class="modal-content" style="background: #000; width: 100%; height: 100%; max-width: 100%; max-height: 100%; border-radius: 0; display: flex; flex-direction: column; overflow: hidden; box-shadow: none; position: relative; box-sizing: border-box;">
-      <div id="ref-video-top-bar" class="modal-header rp-compact-viewer-bar" style="display: flex; justify-content: space-between; align-items: center; padding: 5px 10px; min-height: 38px; border-bottom: 1px solid #1e293b; background: #0f172a; color: #f8fafc; gap: 8px; flex-wrap: nowrap; flex-shrink: 0;">
+    <div class="modal-content watermark-text-container" style="background: #000; width: 100%; height: 100%; max-width: 100%; max-height: 100%; border-radius: 0; display: flex; flex-direction: column; overflow: hidden; box-shadow: none; position: relative; box-sizing: border-box;">
+      <div id="ref-video-top-bar" class="modal-header rp-compact-viewer-bar" style="display: flex; justify-content: space-between; align-items: center; padding: 5px 10px; min-height: 38px; border-bottom: 1px solid #1e293b; background: #0f172a; color: #f8fafc; gap: 8px; flex-wrap: nowrap; flex-shrink: 0; position: relative; z-index: 40;">
         <span id="ref-video-modal-title" style="font-weight: 700; font-size: 12.5px; color: #f8fafc; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; flex: 1;">Reference Video Player</span>
         <div style="display: flex; align-items: center; gap: 8px; flex-shrink: 0;">
           <button type="button" id="ref-video-download-btn" class="btn btn-sm" style="display: none; width: auto; padding: 3px 10px; min-height: 28px; gap: 5px; font-size: 11px; font-weight: 800; white-space: nowrap; flex-shrink: 0; background: #059669; color: #fff; border: 1px solid #10b981;" onclick="if(typeof window.downloadActiveRefVideo==='function') window.downloadActiveRefVideo()" title="Download Video"><i class="fa-solid fa-download"></i> <span>Download</span></button>
@@ -71,17 +71,19 @@
           <button type="button" class="rp-viewer-ico-btn rp-viewer-close-btn" style="flex-shrink: 0;" onclick="closeReferenceVideoModal()" title="Close Video" aria-label="Close"><i class="fa-solid fa-xmark"></i></button>
         </div>
       </div>
+      <div class="global-watermark-layer rp-video-watermark-layer" style="position: absolute; inset: 0; opacity: 0.16; z-index: 30; pointer-events: none; color: #ffffff;"></div>
       <div class="modal-body" id="ref-video-modal-viewport" style="flex: 1; min-height: 0; display: flex; align-items: stretch; justify-content: center; background: #000; position: relative; padding: 0; overflow: hidden;"></div>
     </div>
   </div>
 
   <!-- Universal Media Player Modal (Handles YouTube, Drive, GitHub, and Direct Links) -->
   <div class="modal-backdrop" id="universal-media-modal" style="background: rgba(0,0,0,0.85); z-index: 6000; display: none; align-items: center; justify-content: center; padding: 20px;">
-    <div class="modal-content" style="background: var(--surface); width: 100%; max-width: 900px; height: 80vh; border-radius: var(--radius); display: flex; flex-direction: column; overflow: hidden; box-shadow: 0 20px 40px var(--shadow);">
-      <div class="modal-header" style="display: flex; justify-content: space-between; align-items: center; padding: 14px 18px; border-bottom: 1px solid var(--border);">
+    <div class="modal-content watermark-text-container" style="background: var(--surface); width: 100%; max-width: 900px; height: 80vh; border-radius: var(--radius); display: flex; flex-direction: column; overflow: hidden; position: relative; box-shadow: 0 20px 40px var(--shadow);">
+      <div class="modal-header" style="display: flex; justify-content: space-between; align-items: center; padding: 14px 18px; border-bottom: 1px solid var(--border); position: relative; z-index: 40;">
         <span id="universal-modal-title" style="font-weight: 700; font-size: 15px; color: var(--secondary);">Media Player</span>
         <i class="fa-solid fa-xmark" style="cursor: pointer; font-size: 18px;" onclick="closeUniversalMediaModal()"></i>
       </div>
+      <div class="global-watermark-layer" style="position: absolute; inset: 0; opacity: 0.14; z-index: 30; pointer-events: none; color: #ffffff;"></div>
       <div class="modal-body" id="universal-modal-viewport" style="flex: 1; display: flex; align-items: center; justify-content: center; background: #000; position: relative; padding: 0;"></div>
     </div>
   </div>
@@ -138,7 +140,8 @@
 
 <!-- Active Test / Audio / Pitman / Typing Exam Modal -->
   <div class="modal-backdrop" id="active-test-modal" style="display: none; background: rgba(0,0,0,0.95); z-index: 5000; position: fixed; inset: 0; width: 100%; height: 100%;">
-    <div class="modal-content" style="max-width: 100%; width: 100%; height: 100%; max-height: 100%; border-radius: 0; display: flex; flex-direction: column; background: var(--background); overflow: hidden; box-sizing: border-box;">
+    <div class="modal-content watermark-text-container" style="max-width: 100%; width: 100%; height: 100%; max-height: 100%; border-radius: 0; display: flex; flex-direction: column; background: var(--background); overflow: hidden; position: relative; box-sizing: border-box;">
+      <div class="global-watermark-layer" style="position: absolute; inset: 0; opacity: 0.085; z-index: 30; pointer-events: none;"></div>
       
 <div class="modal-header" id="active-test-modal-header" style="background: var(--surface); color: var(--secondary); border-bottom: 1px solid var(--border); padding: 4px 10px; min-height: 38px; display: flex; align-items: center; justify-content: space-between; flex-wrap: nowrap; gap: 6px; flex-shrink: 0;">
         <div style="display: flex; align-items: center; gap: 6px; flex: 1; min-width: 0;">

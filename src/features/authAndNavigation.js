@@ -1712,7 +1712,7 @@ export async function handleSignupSubmit() {
         return;
       }
       if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
-        showSignupErr('Please Enter A Valid Email Address (e.g. ranjanpathshala@gmail.com).', 'signup-email');
+        showSignupErr('Please Enter A Valid Email Address (e.g. student@example.com).', 'signup-email');
         return;
       }
       if (mobile.length !== 10) {

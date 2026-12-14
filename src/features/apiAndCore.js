@@ -86,7 +86,7 @@ export const AUTH_NON_RETRY_ACTIONS = {
 
 export const _inFlightReadRequests = new Map();
 export const _shortReadCache = new Map();
-export const SHORT_READ_CACHE_TTL_MS = 45000;
+export const SHORT_READ_CACHE_TTL_MS = 60000;
 
 export const QUEUEABLE_WRITE_ACTIONS = {
   'uploadMaterial': true,
