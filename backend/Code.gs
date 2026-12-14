@@ -2563,7 +2563,7 @@ var SHEET_SCHEMAS = {
     'ID', 'Type', 'Subtab', 'Category', 'Title', 'ContentOrUrl', 'ThumbnailUrl', 'LogoUrl',
     'AccessLevel', 'UploadedDate', 'Medium', 'Difficulty', 'ExamDate', 'TimeLimit',
     'TargetBatch', 'Description', 'CbtEvalRule', 'QuestionsCount', 'AudioStartTime',
-    'AudioEndTime', 'MergedTracks', 'PublishAt', 'ExpireAt', 'AutoDeleteDays', 'AutoDeleteAt', 'AdditionalNotes',
+    'AudioEndTime', 'AudioBaseWpm', 'MergedTracks', 'PublishAt', 'ExpireAt', 'AutoDeleteDays', 'AutoDeleteAt', 'AdditionalNotes',
     'AttachedPdfUrl', 'PdfDownloadable'
   ],
   'SUBTABS': ['ID', 'Type', 'SubtabName'],
@@ -2668,6 +2668,7 @@ function parseAutoSendScheduleSettings_(settings) {
   var dailyDigestEmailEnabled = null;
   var liveRankTgEnabled = true;
   var liveRankEmailEnabled = true;
+  var liveTestStudentEmailsEnabled = true;
   var liveRankTgTime = '';
   var liveRankEmailTime = '';
   for (var swi = 0; swi < list.length; swi++) {
@@ -2702,6 +2703,8 @@ function parseAutoSendScheduleSettings_(settings) {
       liveRankTgEnabled = !isFalseSw;
     } else if (swKey === 'AUTO_SEND_LIVETEST_RANK_EMAIL') {
       liveRankEmailEnabled = !isFalseSw;
+    } else if (swKey === 'LIVE_TEST_STUDENT_EMAILS_ENABLED') {
+      liveTestStudentEmailsEnabled = !isFalseSw;
     } else if (swKey === 'LIVETEST_RANK_TELEGRAM_TIME') {
       var parsedLrTg = extractHhMmFromSheetValue_(rawVal, tz);
       if (parsedLrTg) liveRankTgTime = parsedLrTg;
@@ -2742,7 +2745,8 @@ function parseAutoSendScheduleSettings_(settings) {
     liveRankAutoConfig: {
       telegramEnabled: liveRankTgEnabled,
       telegramTime: liveRankTgTime,
-      emailEnabled: liveRankEmailEnabled,
+      emailEnabled: liveRankEmailEnabled && liveTestStudentEmailsEnabled,
+      studentEmailNotificationsEnabled: liveTestStudentEmailsEnabled,
       emailTime: liveRankEmailTime
     }
   };
@@ -3137,6 +3141,25 @@ function appendMappedSheetRow(sheet, sheetName, colMap) {
   DbConnectionManager.markDirty(sheetName);
 }
 
+// Harden Drive file sharing so files stay link-only view without editor reshare or copy/download leakage
+function hardenDriveFileSharing_(file) {
+  if (!file) return;
+  try {
+    file.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW);
+  } catch (_shErr) {}
+  try {
+    if (typeof file.setShareableByEditors === 'function') file.setShareableByEditors(false);
+  } catch (_edErr) {}
+  try {
+    if (typeof file.setDescription === 'function') file.setDescription('');
+  } catch (_descErr) {}
+  try {
+    if (typeof Drive !== 'undefined' && Drive.Files && typeof Drive.Files.update === 'function') {
+      Drive.Files.update({ copyRequiresWriterPermission: true, writersCanShare: false }, file.getId());
+    }
+  } catch (_advErr) {}
+}
+
 // Auto-offload any incoming data:image/... base64 string to Google Drive so ZERO base64 is ever stored in Sheets
 function offloadBase64ImageToDrive_(rawVal, subFolderName, filePrefix) {
   var s = String(rawVal || '').trim();
@@ -3153,9 +3176,7 @@ function offloadBase64ImageToDrive_(rawVal, subFolderName, filePrefix) {
     var blob = Utilities.newBlob(bytes, mimeType, fileName);
     var folder = getOrCreateDriveMediaSubfolder(subFolderName || 'Portal_Images');
     var file = folder.createFile(blob);
-    try {
-      file.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW);
-    } catch (shareErr) {}
+    hardenDriveFileSharing_(file);
     var fileId = file.getId();
     return 'https://lh3.googleusercontent.com/d/' + fileId + '=s1600';
   } catch (err) {
@@ -4614,6 +4635,10 @@ function getSheetData(sheetName) {
         row.AudioEndTime = formatAudioMmSsValue(row.AudioEndTime);
         row.MediaEndTime = row.AudioEndTime;
       }
+      if (row.AudioBaseWpm !== undefined && row.AudioBaseWpm !== '' && row.AudioBaseWpm !== '-') {
+        var parsedColWpm = parseInt(String(row.AudioBaseWpm), 10);
+        if (parsedColWpm >= 40 && parsedColWpm <= 240) row.AudioBaseWpm = parsedColWpm;
+      }
       if (row.ExtraMetaJson && row.ExtraMetaJson !== '-') {
         try {
           var parsedMeta = parseReadableSheetData(row.ExtraMetaJson, {});
@@ -4627,6 +4652,10 @@ function getSheetData(sheetName) {
             if (parsedMeta.AutoDeleteDays && (!row.AutoDeleteDays || row.AutoDeleteDays === '-')) row.AutoDeleteDays = parsedMeta.AutoDeleteDays;
             if (parsedMeta.MediaStartTime !== undefined && parsedMeta.MediaStartTime !== '' && (!row.MediaStartTime || row.MediaStartTime === '-')) row.MediaStartTime = String(parsedMeta.MediaStartTime);
             if (parsedMeta.MediaEndTime !== undefined && parsedMeta.MediaEndTime !== '' && (!row.MediaEndTime || row.MediaEndTime === '-')) row.MediaEndTime = String(parsedMeta.MediaEndTime);
+            if (parsedMeta.AudioBaseWpm !== undefined && parsedMeta.AudioBaseWpm !== '' && (!row.AudioBaseWpm || row.AudioBaseWpm === '-')) {
+              var parsedMetaWpm = parseInt(String(parsedMeta.AudioBaseWpm), 10);
+              if (parsedMetaWpm >= 40 && parsedMetaWpm <= 240) row.AudioBaseWpm = parsedMetaWpm;
+            }
             if (Array.isArray(parsedMeta.MergedAudioTracks) && parsedMeta.MergedAudioTracks.length > 0) row.MergedAudioTracks = parsedMeta.MergedAudioTracks;
           }
         } catch (e) {}
@@ -7196,6 +7225,11 @@ function handleUploadMaterial(payload) {
     if (resolvedSchedule.AutoDeleteDays || payload.autoDeleteDays !== undefined || payload.AutoDeleteDays !== undefined) metaObj.AutoDeleteDays = resolvedSchedule.AutoDeleteDays;
     if (payload.mediaStartTime !== undefined || payload.MediaStartTime !== undefined) metaObj.MediaStartTime = String(payload.mediaStartTime !== undefined ? payload.mediaStartTime : payload.MediaStartTime).trim();
     if (payload.mediaEndTime !== undefined || payload.MediaEndTime !== undefined) metaObj.MediaEndTime = String(payload.mediaEndTime !== undefined ? payload.mediaEndTime : payload.MediaEndTime).trim();
+    var rawAudioBaseWpmUp = payload.audioBaseWpm !== undefined ? payload.audioBaseWpm : (payload.AudioBaseWpm !== undefined ? payload.AudioBaseWpm : metaObj.AudioBaseWpm);
+    var parsedAudioBaseWpmUp = parseInt(String(rawAudioBaseWpmUp || ''), 10);
+    if (parsedAudioBaseWpmUp >= 40 && parsedAudioBaseWpmUp <= 240) {
+      metaObj.AudioBaseWpm = parsedAudioBaseWpmUp;
+    }
     if (Array.isArray(payload.mergedAudioTracks)) {
       metaObj.MergedAudioTracks = payload.mergedAudioTracks.filter(function(t) { return t && t.url; }).map(function(t, idx) {
         return {
@@ -7246,7 +7280,7 @@ function handleUploadMaterial(payload) {
         var bigFolderIter = DriveApp.getFoldersByName('RP_Skill_Large_Payloads');
         var bigFolder = bigFolderIter.hasNext() ? bigFolderIter.next() : DriveApp.createFolder('RP_Skill_Large_Payloads');
         var bigFile = bigFolder.createFile(bigBlob);
-        try { bigFile.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW); } catch (_shErr) {}
+        hardenDriveFileSharing_(bigFile);
         storedContentOrUrl = 'https://drive.google.com/uc?export=download&id=' + bigFile.getId();
       } catch (_offloadErr) {
         storedContentOrUrl = storedContentOrUrl.slice(0, 45000);
@@ -7277,6 +7311,7 @@ function handleUploadMaterial(payload) {
       'QuestionsCount': metaObj.QuestionsCount !== undefined ? metaObj.QuestionsCount : '-',
       'AudioStartTime': formatAudioMmSsForSheetWrite(metaObj.MediaStartTime || '-'),
       'AudioEndTime': formatAudioMmSsForSheetWrite(metaObj.MediaEndTime || '-'),
+      'AudioBaseWpm': metaObj.AudioBaseWpm ? String(metaObj.AudioBaseWpm) : '-',
       'MergedTracks': safeSheetCellValue(mergedTracksReadable, 10000),
       'PublishAt': defaultDash(metaObj.PublishAt || '-'),
       'ExpireAt': defaultDash(metaObj.ExpireAt || '-'),
@@ -7506,6 +7541,10 @@ function handleUpdateMaterial(payload) {
           if (payload.autoDeleteDays !== undefined || payload.AutoDeleteDays !== undefined) existingMeta.AutoDeleteDays = String(payload.autoDeleteDays !== undefined ? payload.autoDeleteDays : payload.AutoDeleteDays).trim();
           if (payload.mediaStartTime !== undefined || payload.MediaStartTime !== undefined) existingMeta.MediaStartTime = String(payload.mediaStartTime !== undefined ? payload.mediaStartTime : payload.MediaStartTime).trim();
           if (payload.mediaEndTime !== undefined || payload.MediaEndTime !== undefined) existingMeta.MediaEndTime = String(payload.mediaEndTime !== undefined ? payload.mediaEndTime : payload.MediaEndTime).trim();
+          if (payload.audioBaseWpm !== undefined || payload.AudioBaseWpm !== undefined) {
+            var updBaseWpm = parseInt(String(payload.audioBaseWpm !== undefined ? payload.audioBaseWpm : payload.AudioBaseWpm || ''), 10);
+            existingMeta.AudioBaseWpm = (updBaseWpm >= 40 && updBaseWpm <= 240) ? updBaseWpm : '';
+          }
           if (Array.isArray(payload.mergedAudioTracks)) {
             existingMeta.MergedAudioTracks = payload.mergedAudioTracks.filter(function(t) { return t && t.url; }).map(function(t, idx) {
               return {
@@ -7532,6 +7571,9 @@ function handleUpdateMaterial(payload) {
           }
           matUpdates['AudioStartTime'] = formatAudioMmSsForSheetWrite(existingMeta.MediaStartTime || '-');
           matUpdates['AudioEndTime'] = formatAudioMmSsForSheetWrite(existingMeta.MediaEndTime || '-');
+          if (payload.audioBaseWpm !== undefined || payload.AudioBaseWpm !== undefined) {
+            matUpdates['AudioBaseWpm'] = existingMeta.AudioBaseWpm ? String(existingMeta.AudioBaseWpm) : '-';
+          }
           matUpdates['PublishAt'] = defaultDash(existingMeta.PublishAt || '-');
           matUpdates['ExpireAt'] = defaultDash(existingMeta.ExpireAt || '-');
           matUpdates['AutoDeleteDays'] = defaultDash(existingMeta.AutoDeleteDays || '-');
@@ -8121,15 +8163,132 @@ function handleGetFeedbackHistory(payload) {
   };
 }
 
+function getRestrictedAdminBatchScopeServer_(callerUser) {
+  if (!callerUser || typeof callerUser !== 'object') {
+    return { isRestricted: false, isBlockedOnly: false, allowedBatches: [], blockedBatches: [] };
+  }
+  var roleLow = String(callerUser.Role || callerUser.role || '').toLowerCase().trim();
+  if (roleLow !== 'admin') {
+    return { isRestricted: false, isBlockedOnly: false, allowedBatches: [], blockedBatches: [] };
+  }
+  var rawPerms = String(callerUser.AdminPermissions || callerUser.adminPermissions || '').trim();
+  if (!rawPerms || rawPerms.toUpperCase() === 'ALL' || rawPerms === '*') {
+    return { isRestricted: false, isBlockedOnly: false, allowedBatches: [], blockedBatches: [] };
+  }
+  var segs = rawPerms.split(';').map(function(s) { return s.trim(); }).filter(Boolean);
+  var matBatchesSeg = '';
+  var uploadBatchesSeg = '';
+  var matBlockedSeg = '';
+  for (var i = 0; i < segs.length; i++) {
+    var seg = segs[i];
+    var up = seg.toUpperCase();
+    if (up.indexOf('MAT_BATCHES=') === 0) matBatchesSeg = seg.slice(12).trim();
+    else if (up.indexOf('BATCHES=') === 0) uploadBatchesSeg = seg.slice(8).trim();
+    else if (up.indexOf('MAT_BLOCKED=') === 0) matBlockedSeg = seg.slice(12).trim();
+  }
+  var parseSegList = function(val) {
+    var t = String(val || '').trim();
+    if (!t || t.toUpperCase() === 'ALL' || t === '*') return 'ALL';
+    if (t.toUpperCase() === 'NONE') return [];
+    var items = t.split(',').map(function(x) { return x.trim(); }).filter(Boolean);
+    for (var k = 0; k < items.length; k++) {
+      if (items[k].toUpperCase() === 'ALL' || items[k] === '*') return 'ALL';
+    }
+    return items;
+  };
+  var matList = parseSegList(matBatchesSeg || 'ALL');
+  var upList = parseSegList(uploadBatchesSeg || 'ALL');
+  var blkParsed = parseSegList(matBlockedSeg || 'NONE');
+  var blocked = Array.isArray(blkParsed) ? blkParsed : [];
+  var hasMatAllow = Array.isArray(matList);
+  var hasUpAllow = Array.isArray(upList);
+  if (!hasMatAllow && !hasUpAllow && blocked.length === 0) {
+    return { isRestricted: false, isBlockedOnly: false, allowedBatches: [], blockedBatches: [] };
+  }
+  var blockedLow = {};
+  for (var b = 0; b < blocked.length; b++) blockedLow[blocked[b].toLowerCase()] = true;
+  if (!hasMatAllow && !hasUpAllow) {
+    return { isRestricted: true, isBlockedOnly: true, allowedBatches: [], blockedBatches: blocked };
+  }
+  var baseList = hasMatAllow ? matList : upList;
+  var cleanAllowed = [];
+  var seenAllow = {};
+  for (var a = 0; a < baseList.length; a++) {
+    var item = String(baseList[a] || '').trim();
+    var low = item.toLowerCase();
+    if (item && !blockedLow[low] && !seenAllow[low]) {
+      seenAllow[low] = true;
+      cleanAllowed.push(item);
+    }
+  }
+  return { isRestricted: true, isBlockedOnly: false, allowedBatches: cleanAllowed, blockedBatches: blocked };
+}
+
+function isBatchAllowedForRestrictedAdminServer_(scope, batchStr) {
+  if (!scope || !scope.isRestricted) return true;
+  var parts = String(batchStr || '').split(/[,;|]/).map(function(s) {
+    var t = s.trim();
+    if (!t || t === '-') return '';
+    var low = t.toLowerCase();
+    if (low === 'general batch' || low === 'free tier') return 'RP-Trail';
+    return t;
+  }).filter(Boolean);
+  var blockedLow = {};
+  for (var b = 0; b < (scope.blockedBatches || []).length; b++) {
+    blockedLow[String(scope.blockedBatches[b] || '').toLowerCase()] = true;
+  }
+  if (scope.isBlockedOnly) {
+    if (parts.length === 0) return true;
+    for (var p = 0; p < parts.length; p++) {
+      if (!blockedLow[parts[p].toLowerCase()]) return true;
+    }
+    return false;
+  }
+  var allowedLow = {};
+  for (var a = 0; a < (scope.allowedBatches || []).length; a++) {
+    allowedLow[String(scope.allowedBatches[a] || '').toLowerCase()] = true;
+  }
+  if (parts.length === 0) return false;
+  for (var m = 0; m < parts.length; m++) {
+    var lowP = parts[m].toLowerCase();
+    if (allowedLow[lowP] && !blockedLow[lowP]) return true;
+  }
+  return false;
+}
+
 function handleAdminReplyFeedback(payload) {
   var feedbackId = payload.feedbackId;
   var adminResponse = sanitizeInput(payload.adminResponse);
-  
+  var callerId = String(payload._verifiedUserId || '').trim();
+  var callerRole = String(payload._verifiedRole || '').toLowerCase().trim();
+  var usersAll = getSheetData('USERS') || [];
+  var callerRec = null;
+  var userBatchByUid = {};
+  var userBatchByName = {};
+  for (var ui = 0; ui < usersAll.length; ui++) {
+    var uRow = usersAll[ui];
+    var uIdStr = String(uRow.UserID || '').trim();
+    var uNmLow = String(uRow.Name || '').trim().toLowerCase();
+    var uBatchStr = String(uRow.Batch || 'RP-Trail').trim();
+    if (uIdStr) userBatchByUid[uIdStr.toLowerCase()] = uBatchStr;
+    if (uNmLow) userBatchByName[uNmLow] = uBatchStr;
+    if (callerId && uIdStr === callerId) callerRec = uRow;
+  }
+  var adminBatchScope = callerRole === 'admin' ? getRestrictedAdminBatchScopeServer_(callerRec) : { isRestricted: false };
+
   var sheet = getOrCreateSheet('FEEDBACK');
   var data = sheet.getDataRange().getValues();
 
   for (var i = 1; i < data.length; i++) {
     if (String(data[i][0]) === String(feedbackId)) {
+      if (adminBatchScope.isRestricted) {
+        var ticketUid = String(data[i][1] || '').trim().toLowerCase();
+        var ticketName = String(data[i][2] || '').trim().toLowerCase();
+        var ticketBatch = userBatchByUid[ticketUid] || userBatchByName[ticketName] || '';
+        if (!isBatchAllowedForRestrictedAdminServer_(adminBatchScope, ticketBatch)) {
+          return { success: false, message: 'Restricted: You can only reply to Help Desk tickets from your allowed batch(es).' };
+        }
+      }
       setRowNamedColumns(sheet, 'FEEDBACK', i + 1, { 'AdminResponse': adminResponse });
       invalidateSheetCache('FEEDBACK');
       return { success: true, message: 'Admin response saved successfully.' };
@@ -8140,7 +8299,19 @@ function handleAdminReplyFeedback(payload) {
 
 function handleGetAdminData(payload) {
   payload = payload || {};
-  var isDefaultAdminSnap = !payload.forceFresh &&
+  var callerAdminId = String(payload._verifiedUserId || '').trim();
+  var callerAdminRole = String(payload._verifiedRole || '').toLowerCase().trim();
+  var callerAdminScope = { isRestricted: false, isBlockedOnly: false, allowedBatches: [], blockedBatches: [] };
+  if (callerAdminRole === 'admin' && callerAdminId) {
+    var checkUsers = getSheetData('USERS') || [];
+    for (var cuIdx = 0; cuIdx < checkUsers.length; cuIdx++) {
+      if (String(checkUsers[cuIdx].UserID || '').trim() === callerAdminId) {
+        callerAdminScope = getRestrictedAdminBatchScopeServer_(checkUsers[cuIdx]);
+        break;
+      }
+    }
+  }
+  var isDefaultAdminSnap = !callerAdminScope.isRestricted && !payload.forceFresh &&
     !payload.startDate && !payload.endDate &&
     !(parseInt(payload.daysWindow || 0, 10) > 0) &&
     (payload.logsCursor === undefined || payload.logsCursor === null || payload.logsCursor === '') &&
@@ -8269,7 +8440,32 @@ function handleGetAdminData(payload) {
   var logsHasMore = (logsStart + logs.length) < totalLogsCount;
   var logsNextCursor = logsHasMore ? (logsStart + logs.length) : null;
 
-  var feedback = getSheetData('FEEDBACK').slice().reverse();
+  var fbUserBatchByUid = {};
+  var fbUserBatchByName = {};
+  var allUsersForFb = getSheetData('USERS') || [];
+  for (var fu = 0; fu < allUsersForFb.length; fu++) {
+    var fUsr = allUsersForFb[fu];
+    var fUid = String(fUsr.UserID || '').trim().toLowerCase();
+    var fNm = String(fUsr.Name || '').trim().toLowerCase();
+    var fBt = String(fUsr.Batch || 'RP-Trail').trim();
+    if (fUid) fbUserBatchByUid[fUid] = fBt;
+    if (fNm) fbUserBatchByName[fNm] = fBt;
+  }
+  var feedback = getSheetData('FEEDBACK').slice().reverse().map(function(f) {
+    var copy = {};
+    for (var fk in f) { if (f.hasOwnProperty(fk)) copy[fk] = f[fk]; }
+    var resolvedB = String(copy.Batch || copy.batch || '').trim();
+    if (!resolvedB || resolvedB === '-') {
+      resolvedB = fbUserBatchByUid[String(copy.UserID || '').trim().toLowerCase()] || fbUserBatchByName[String(copy.UserName || '').trim().toLowerCase()] || 'RP-Trail';
+    }
+    copy.Batch = resolvedB;
+    return copy;
+  });
+  if (callerAdminScope.isRestricted) {
+    feedback = feedback.filter(function(f) {
+      return isBatchAllowedForRestrictedAdminServer_(callerAdminScope, f.Batch || '');
+    });
+  }
   var materials = hydrateCbtMaterialsWithQuestions_(getSheetData('MATERIALS'));
 
   var historyLimit = Math.min(500, Math.max(25, parseInt(payload.historyLimit || 150, 10) || 150));
@@ -13702,6 +13898,20 @@ function _buildDailyCategoryReportArtifacts_(attemptsList, studentsList, userBat
     var avgAcc = cnt > 0 ? Math.round((b.sumAcc / cnt) * 10) / 10 : 0;
     var avgMarks = cnt > 0 ? Math.round((b.sumMarks / cnt) * 100) / 100 : 0;
 
+    // Tag chronological attempt numbers per student+exam inside this category so repeated attempts are always clearly visible
+    var catAttemptCounter = {};
+    var catAttemptTotals = {};
+    for (var ca = 0; ca < b.attempts.length; ca++) {
+      var aKey = String(b.attempts[ca].userId || b.attempts[ca].name || '').toLowerCase() + '::' + String(b.attempts[ca].examName || '').toLowerCase();
+      catAttemptTotals[aKey] = (catAttemptTotals[aKey] || 0) + 1;
+    }
+    for (var cb = 0; cb < b.attempts.length; cb++) {
+      var bKey = String(b.attempts[cb].userId || b.attempts[cb].name || '').toLowerCase() + '::' + String(b.attempts[cb].examName || '').toLowerCase();
+      catAttemptCounter[bKey] = (catAttemptCounter[bKey] || 0) + 1;
+      b.attempts[cb].attemptNumber = catAttemptCounter[bKey];
+      b.attempts[cb].totalSameTestAttempts = catAttemptTotals[bKey] || 1;
+    }
+
     b.attempts.sort(function(x, y) {
       if (def.key === 'cbt' || (def.key === 'live' && x.isCbt && y.isCbt)) {
         if (y.marks !== x.marks) return y.marks - x.marks;
@@ -13711,7 +13921,8 @@ function _buildDailyCategoryReportArtifacts_(attemptsList, studentsList, userBat
       if (y.wpm !== x.wpm) return y.wpm - x.wpm;
       return y.marks - x.marks;
     });
-    var topRows = b.attempts.slice(0, 8);
+    // Include ALL students and ALL their attempts (never truncate to top 8)
+    var allCategoryRows = b.attempts;
 
     categorySummary.push({
       category: def.key,
@@ -13733,13 +13944,16 @@ function _buildDailyCategoryReportArtifacts_(attemptsList, studentsList, userBat
       : (cnt + ' tests · ' + uniqueCnt + ' students · Avg ' + avgWpm + ' WPM (' + avgAcc + '%)');
     tgLines.push(def.icon + ' <b>' + escapeTelegramHtml(def.label) + '</b> — ' + escapeTelegramHtml(metricSummaryTg));
 
-    var rowsHtml = topRows.map(function(row, idx) {
+    var rowsHtml = allCategoryRows.map(function(row, idx) {
       var showMarksMode = (def.key === 'cbt' || row.isCbt);
+      var attBadge = (row.totalSameTestAttempts && row.totalSameTestAttempts > 1)
+        ? ' <span style="display:inline-block;padding:1px 5px;border-radius:4px;background:#e0e7ff;color:#3730a3;font-size:10px;font-weight:800;">Attempt #' + row.attemptNumber + '/' + row.totalSameTestAttempts + '</span>'
+        : '';
       return '<tr>' +
         '<td style="padding:6px 8px;border-bottom:1px solid #e2e8f0;font-weight:700;">#' + (idx + 1) + '</td>' +
-        '<td style="padding:6px 8px;border-bottom:1px solid #e2e8f0;font-weight:700;color:#0f172a;">' + _escapeDailyReportHtml_(row.name) + '</td>' +
+        '<td style="padding:6px 8px;border-bottom:1px solid #e2e8f0;font-weight:700;color:#0f172a;">' + _escapeDailyReportHtml_(row.name) + attBadge + '</td>' +
         '<td style="padding:6px 8px;border-bottom:1px solid #e2e8f0;color:#475569;">' + _escapeDailyReportHtml_(row.batch) + '</td>' +
-        '<td style="padding:6px 8px;border-bottom:1px solid #e2e8f0;color:#334155;">' + _escapeDailyReportHtml_(row.examName.slice(0, 56)) + '</td>' +
+        '<td style="padding:6px 8px;border-bottom:1px solid #e2e8f0;color:#334155;">' + _escapeDailyReportHtml_(row.examName.slice(0, 68)) + '</td>' +
         '<td style="padding:6px 8px;border-bottom:1px solid #e2e8f0;font-weight:700;color:' + def.color + ';">' + (showMarksMode ? (row.marks + ' / ' + row.totalMarks + ' Marks') : (row.wpm + ' WPM')) + '</td>' +
         '<td style="padding:6px 8px;border-bottom:1px solid #e2e8f0;font-weight:700;color:#059669;">' + (def.key === 'cbt' ? (row.marks + ' Marks') : (row.accuracy + '%')) + '</td>' +
       '</tr>';
@@ -13760,6 +13974,98 @@ function _buildDailyCategoryReportArtifacts_(attemptsList, studentsList, userBat
     );
   }
 
+  // Complete Student-Wise Summary Section showing EVERY participating student & ALL their attempts across all categories
+  var periodWord = String(periodLabel || 'Daily').toLowerCase() === 'weekly' ? 'This Week' : 'Today';
+  var byStudentMap = {};
+  for (var stIdx = 0; stIdx < attemptsList.length; stIdx++) {
+    var stAtt = attemptsList[stIdx];
+    var stUidRaw = String(stAtt.UserID || stAtt.UserName || ('STU-' + stIdx)).trim();
+    var stUidKey = stUidRaw.toLowerCase();
+    if (!byStudentMap[stUidKey]) {
+      byStudentMap[stUidKey] = {
+        userId: stUidRaw,
+        name: String(stAtt.UserName || stUidRaw || 'Student').trim(),
+        batch: (stUidRaw && userBatchMap[stUidRaw]) ? userBatchMap[stUidRaw].join(', ') : ((stUidKey && userBatchMap[stUidKey]) ? userBatchMap[stUidKey].join(', ') : String(stAtt.Batch || 'RP-Trail')),
+        attempts: []
+      };
+    }
+    var stIsCbt = Boolean(
+      stAtt.isCbtExam === true ||
+      String(stAtt.IsCbtExam || stAtt.isCbtExam || '').toLowerCase() === 'yes' ||
+      String(stAtt.IsCbtExam || stAtt.isCbtExam || '').toLowerCase() === 'true' ||
+      String(stAtt.SpeedUnit || '').toLowerCase() === 'marks'
+    );
+    var stWpm = Math.round((parseFloat(stAtt.NetSpeed || stAtt.WPM || 0) || 0) * 10) / 10;
+    var stAcc = Math.round((parseFloat(stAtt.AccuracyPercentage !== undefined ? stAtt.AccuracyPercentage : (stAtt.Accuracy || 0)) || 0) * 10) / 10;
+    var stMarks = Math.round((parseFloat(stAtt.MarksObtained !== undefined && stAtt.MarksObtained !== '' && stAtt.MarksObtained !== '-' ? stAtt.MarksObtained : (stAtt.CorrectWords || 0)) || 0) * 100) / 100;
+    var stTotMarks = Math.round((parseFloat(stAtt.TotalMarks !== undefined && stAtt.TotalMarks !== '' && stAtt.TotalMarks !== '-' ? stAtt.TotalMarks : (stAtt.TotalWord || 100)) || 100) * 100) / 100;
+    byStudentMap[stUidKey].attempts.push({
+      date: String(stAtt.Date || stAtt.TypingDate || stAtt.Timestamp || '').slice(0, 10),
+      examName: String(stAtt.ExamName || 'Test').trim(),
+      isCbt: stIsCbt,
+      wpm: stWpm,
+      accuracy: stAcc,
+      marks: stMarks,
+      totalMarks: stTotMarks
+    });
+  }
+  var allStudentSummaries = Object.keys(byStudentMap).map(function(k) { return byStudentMap[k]; });
+  allStudentSummaries.sort(function(a, b) {
+    if (b.attempts.length !== a.attempts.length) return b.attempts.length - a.attempts.length;
+    return String(a.name).localeCompare(String(b.name));
+  });
+  // Email PDF includes ALL tracked students (active with every attempt + 0-attempt enrolled students)
+  var emailStudentSummaries = allStudentSummaries.slice();
+  for (var enIdx = 0; enIdx < studentsList.length; enIdx++) {
+    var enStu = studentsList[enIdx];
+    var enUidRaw = String(enStu.UserID || '').trim();
+    var enUidKey = enUidRaw.toLowerCase();
+    if (!enUidKey || byStudentMap[enUidKey]) continue;
+    emailStudentSummaries.push({
+      userId: enUidRaw,
+      name: String(enStu.Name || enUidRaw || 'Student').trim(),
+      batch: (enUidRaw && userBatchMap[enUidRaw]) ? userBatchMap[enUidRaw].join(', ') : String(enStu.Batch || 'RP-Trail'),
+      attempts: []
+    });
+  }
+  var buildStudentLedgerHtml_ = function(summaryArr, ledgerTitle) {
+    if (!summaryArr || summaryArr.length === 0) return '';
+    var studentSummaryRowsHtml = summaryArr.map(function(stu, sIdx) {
+      var attLines = stu.attempts.length > 0
+        ? stu.attempts.map(function(a, aIdx) {
+            var scoreTxt = a.isCbt
+              ? (a.marks + '/' + a.totalMarks + ' Marks')
+              : (a.wpm + ' WPM · ' + a.accuracy + '%');
+            return '<div style="margin-bottom:2px;"><strong>' + (aIdx + 1) + '.</strong> ' + _escapeDailyReportHtml_(a.examName.slice(0, 62)) + ' <span style="color:#475569;">(' + _escapeDailyReportHtml_(a.date || '-') + ' — ' + _escapeDailyReportHtml_(scoreTxt) + ')</span></div>';
+          }).join('')
+        : '<span style="color:#94a3b8;font-style:italic;">No test submitted ' + periodWord.toLowerCase() + '</span>';
+      return '<tr style="border-bottom:1px solid #e2e8f0;">' +
+        '<td style="padding:6px 8px;vertical-align:top;font-weight:700;">' + (sIdx + 1) + '</td>' +
+        '<td style="padding:6px 8px;vertical-align:top;font-weight:700;color:#0f172a;">' + _escapeDailyReportHtml_(stu.name) + '<div style="font-size:10.5px;color:#64748b;font-weight:600;">' + _escapeDailyReportHtml_(stu.batch) + '</div></td>' +
+        '<td style="padding:6px 8px;vertical-align:top;text-align:center;font-weight:800;color:' + (stu.attempts.length > 0 ? '#1d4ed8' : '#94a3b8') + ';">' + stu.attempts.length + '</td>' +
+        '<td style="padding:6px 8px;vertical-align:top;font-size:11px;line-height:1.45;">' + attLines + '</td>' +
+      '</tr>';
+    }).join('');
+    return '<div style="margin-top:16px;border:1px solid #cbd5e1;border-top:3px solid #0f766e;border-radius:10px;overflow:hidden;">' +
+      '<div style="background:#f0fdfa;padding:9px 12px;display:flex;justify-content:space-between;align-items:center;">' +
+        '<strong style="font-size:13.5px;color:#0f172a;">' + ledgerTitle + '</strong>' +
+      '</div>' +
+      '<table style="width:100%;border-collapse:collapse;font-size:11.5px;">' +
+        '<thead><tr style="background:#f1f5f9;color:#475569;text-align:left;">' +
+          '<th style="padding:6px 8px;">#</th><th style="padding:6px 8px;">Student &amp; Batch</th><th style="padding:6px 8px;text-align:center;">Attempts</th><th style="padding:6px 8px;">All Attempted Tests</th>' +
+        '</tr></thead><tbody>' + studentSummaryRowsHtml + '</tbody>' +
+      '</table>' +
+    '</div>';
+  };
+  var emailLedgerHtml = buildStudentLedgerHtml_(
+    emailStudentSummaries,
+    '📋 Complete Student-Wise Attempt Ledger (All ' + emailStudentSummaries.length + ' Enrolled Students • ' + allStudentSummaries.length + ' Active • ' + attemptsList.length + ' Attempts)'
+  );
+  var telegramLedgerHtml = buildStudentLedgerHtml_(
+    allStudentSummaries,
+    '📋 Complete Student-Wise Attempt Ledger (All ' + allStudentSummaries.length + ' Active Students &amp; All ' + attemptsList.length + ' Attempts)'
+  );
+
   var overviewTableRows = categorySummary.map(function(cs) {
     return '<tr>' +
       '<td style="padding:6px 10px;border-bottom:1px solid #e2e8f0;font-weight:700;">' + _escapeDailyReportHtml_(cs.label) + '</td>' +
@@ -13771,15 +14077,16 @@ function _buildDailyCategoryReportArtifacts_(attemptsList, studentsList, userBat
   }).join('');
 
   var missedHtml = missedList.length === 0
-    ? '<p style="color:#059669;font-weight:700;font-size:12.5px;margin:6px 0 0;">All enrolled students in this scope attempted at least one test today!</p>'
-    : '<p style="font-size:12px;color:#b45309;line-height:1.5;margin:6px 0 0;">' + _escapeDailyReportHtml_(missedList.slice(0, 35).join(', ')) + (missedList.length > 35 ? (' (+' + (missedList.length - 35) + ' more)') : '') + '</p>';
+    ? '<p style="color:#059669;font-weight:700;font-size:12.5px;margin:6px 0 0;">All enrolled students in this scope attempted at least one test ' + periodWord.toLowerCase() + '!</p>'
+    : '<p style="font-size:12px;color:#b45309;line-height:1.5;margin:6px 0 0;">' + _escapeDailyReportHtml_(missedList.join(', ')) + '</p>';
 
-  // For Telegram PDF reports: NEVER include individual student names under "Students Without Submission Today"
+  // For Telegram PDF reports: NEVER include individual student names under "Students Without Submission"
   var missedHtmlTelegram = missedList.length === 0
-    ? '<p style="color:#059669;font-weight:700;font-size:12.5px;margin:6px 0 0;">All enrolled students in this scope attempted at least one test today!</p>'
-    : '<p style="font-size:12px;color:#64748b;line-height:1.5;margin:6px 0 0;"><strong>' + missedList.length + '</strong> student(s) have not submitted a test today. <em>(Student names are hidden in Telegram PDF reports.)</em></p>';
+    ? '<p style="color:#059669;font-weight:700;font-size:12.5px;margin:6px 0 0;">All enrolled students in this scope attempted at least one test ' + periodWord.toLowerCase() + '!</p>'
+    : '<p style="font-size:12px;color:#64748b;line-height:1.5;margin:6px 0 0;"><strong>' + missedList.length + '</strong> student(s) have not submitted a test ' + periodWord.toLowerCase() + '. <em>(Zero-attempt student names are hidden in Telegram PDF reports.)</em></p>';
 
-  var buildReportShellHtml_ = function(missedBlockHtml) {
+  var buildReportShellHtml_ = function(missedBlockHtml, ledgerBlockHtml) {
+    var bodySectionsHtml = (htmlSections.length > 0 ? htmlSections.join('') : '') + (ledgerBlockHtml || '');
     return '<div style="font-family:Segoe UI,Arial,sans-serif;max-width:720px;margin:0 auto;border:1px solid #cbd5e1;border-radius:12px;overflow:hidden;background:#ffffff;">' +
       '<div style="background:linear-gradient(135deg,#1e3a8a 0%,#4f46e5 55%,#0d9488 100%);color:#ffffff;padding:18px 22px;">' +
         '<h2 style="margin:0;font-size:18px;">RP Skill | Ranjan Pathshala — ' + _escapeDailyReportHtml_(periodLabel) + ' Category-Wise Test Report</h2>' +
@@ -13788,7 +14095,7 @@ function _buildDailyCategoryReportArtifacts_(attemptsList, studentsList, userBat
       '<div style="padding:18px 20px;color:#1e293b;">' +
         '<div style="display:flex;gap:12px;flex-wrap:wrap;margin-bottom:14px;font-size:12.5px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:10px 12px;">' +
           '<span><strong>Students Tracked:</strong> ' + studentsList.length + '</span> &nbsp;|&nbsp; ' +
-          '<span><strong>Active Today:</strong> ' + participatingCount + '</span> &nbsp;|&nbsp; ' +
+          '<span><strong>Active ' + periodWord + ':</strong> ' + participatingCount + '</span> &nbsp;|&nbsp; ' +
           '<span><strong>Total Submissions:</strong> ' + attemptsList.length + '</span>' +
         '</div>' +
         '<h3 style="margin:0 0 8px;font-size:14px;color:#1e40af;">Category-Wise Summary</h3>' +
@@ -13797,17 +14104,17 @@ function _buildDailyCategoryReportArtifacts_(attemptsList, studentsList, userBat
             '<th style="padding:7px 10px;text-align:left;">Category</th><th style="padding:7px 10px;text-align:center;">Tests</th><th style="padding:7px 10px;text-align:center;">Students</th><th style="padding:7px 10px;text-align:center;">Avg Speed/Marks</th><th style="padding:7px 10px;text-align:center;">Avg Acc</th>' +
           '</tr></thead><tbody>' + overviewTableRows + '</tbody>' +
         '</table>' +
-        (htmlSections.length > 0 ? htmlSections.join('') : '<p style="margin-top:14px;font-size:12.5px;color:#64748b;">No test submissions recorded for this date &amp; scope yet.</p>') +
+        (bodySectionsHtml ? bodySectionsHtml : '<p style="margin-top:14px;font-size:12.5px;color:#64748b;">No test submissions recorded for this period &amp; scope yet.</p>') +
         '<div style="margin-top:16px;padding-top:12px;border-top:1px dashed #cbd5e1;">' +
-          '<strong style="font-size:13px;color:#b45309;">Students Without Submission Today (' + missedList.length + ')</strong>' +
+          '<strong style="font-size:13px;color:#b45309;">Students Without Submission ' + periodWord + ' (' + missedList.length + ')</strong>' +
           missedBlockHtml +
         '</div>' +
       '</div>' +
     '</div>';
   };
 
-  var htmlBody = buildReportShellHtml_(missedHtml);
-  var telegramHtmlBody = buildReportShellHtml_(missedHtmlTelegram);
+  var htmlBody = buildReportShellHtml_(missedHtml, emailLedgerHtml);
+  var telegramHtmlBody = buildReportShellHtml_(missedHtmlTelegram, telegramLedgerHtml);
 
   var telegramText = tgLines.join('\n');
   if (telegramText.length > 3800) telegramText = telegramText.slice(0, 3780) + '\n...';
@@ -13864,18 +14171,44 @@ function sendAutomatedBatchProgressDigestEmail(periodOpt, batchFilterOpt, payloa
       userBatchMap[uId] = _parseUserBatchesListForReport_(uRow.Batch);
     }
 
+    var _parseReportAttemptTimestampMs_ = function(h) {
+      if (!h) return NaN;
+      var candidates = [h.Timestamp, h.Date, h.TypingDate];
+      for (var ci = 0; ci < candidates.length; ci++) {
+        var raw = candidates[ci];
+        if (!raw) continue;
+        if (raw instanceof Date && !isNaN(raw.getTime())) return raw.getTime();
+        var s = String(raw).trim();
+        if (!s || s === '-') continue;
+        var direct = new Date(s).getTime();
+        if (!isNaN(direct)) return direct;
+        var dm = s.match(/^(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{2,4})/);
+        if (dm) {
+          var yr = dm[3].length === 2 ? Number('20' + dm[3]) : Number(dm[3]);
+          var dObj = new Date(yr, Number(dm[2]) - 1, Number(dm[1]), 12, 0, 0);
+          if (!isNaN(dObj.getTime())) return dObj.getTime();
+        }
+      }
+      return NaN;
+    };
+
+    for (var uiLow = 0; uiLow < users.length; uiLow++) {
+      var uRowL = users[uiLow];
+      var uIdL = String(uRowL.UserID || '').trim().toLowerCase();
+      if (uIdL && !userBatchMap[uIdL]) userBatchMap[uIdL] = _parseUserBatchesListForReport_(uRowL.Batch);
+    }
+
     var allRecentAttempts = history.filter(function(h) {
       var dStr = String(h.Date || h.TypingDate || h.Timestamp || '').slice(0, 10);
+      var parsedMs = _parseReportAttemptTimestampMs_(h);
       if (period === 'daily') {
         if (dStr === targetDateStr) return true;
-        var tsD = new Date(h.Timestamp || h.Date || 0);
-        if (!isNaN(tsD.getTime())) {
-          return Utilities.formatDate(tsD, tz, 'yyyy-MM-dd') === targetDateStr;
+        if (!isNaN(parsedMs)) {
+          return Utilities.formatDate(new Date(parsedMs), tz, 'yyyy-MM-dd') === targetDateStr;
         }
         return false;
       }
-      var ts = new Date(h.Timestamp || h.Date || 0).getTime();
-      return !isNaN(ts) && ts >= cutoffMs;
+      return !isNaN(parsedMs) && parsedMs >= cutoffMs;
     });
 
     var filterStudentsByBatchList = function(allowedBatchesLower) {
@@ -14404,29 +14737,65 @@ function handleSendWeeklyReportToAll(payload) {
     var stoppedEarlyReason = '';
 
     if (doEmailDispatch) {
+      var _parseWeeklyAttemptMs_ = function(h) {
+        if (!h) return NaN;
+        var candidates = [h.Timestamp, h.Date, h.TypingDate];
+        for (var ci = 0; ci < candidates.length; ci++) {
+          var raw = candidates[ci];
+          if (!raw) continue;
+          if (raw instanceof Date && !isNaN(raw.getTime())) return raw.getTime();
+          var s = String(raw).trim();
+          if (!s || s === '-') continue;
+          var direct = new Date(s).getTime();
+          if (!isNaN(direct)) return direct;
+          var dm = s.match(/^(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{2,4})/);
+          if (dm) {
+            var yr = dm[3].length === 2 ? Number('20' + dm[3]) : Number(dm[3]);
+            var dObj = new Date(yr, Number(dm[2]) - 1, Number(dm[1]), 12, 0, 0);
+            if (!isNaN(dObj.getTime())) return dObj.getTime();
+          }
+        }
+        return NaN;
+      };
+
       var weeklyAttempts = history.filter(function(h) {
-        var ts = new Date(h.Timestamp || h.Date || 0).getTime();
+        var ts = _parseWeeklyAttemptMs_(h);
         return !isNaN(ts) && ts >= cutoffMs;
       });
 
       var statsByUser = {};
       for (var i = 0; i < weeklyAttempts.length; i++) {
         var att = weeklyAttempts[i];
-        var uid = String(att.UserID || '').trim();
-        if (!uid) continue;
-        if (!statsByUser[uid]) {
-          statsByUser[uid] = { tests: 0, bestWpm: 0, sumAcc: 0, accCount: 0, daysSet: {} };
+        var uidLow = String(att.UserID || '').trim().toLowerCase();
+        var attEmailLow = String(att.Email || att.UserEmail || '').trim().toLowerCase();
+        var bucketKey = uidLow || attEmailLow;
+        if (!bucketKey) continue;
+        if (!statsByUser[bucketKey]) {
+          statsByUser[bucketKey] = { tests: 0, bestWpm: 0, sumAcc: 0, accCount: 0, daysSet: {}, attempts: [] };
         }
-        statsByUser[uid].tests++;
+        statsByUser[bucketKey].tests++;
         var wpm = parseFloat(att.NetSpeed || 0) || 0;
         var acc = parseFloat(att.AccuracyPercentage || 0) || 0;
-        if (wpm > statsByUser[uid].bestWpm) statsByUser[uid].bestWpm = wpm;
+        var isCbtW = Boolean(att.isCbtExam === true || String(att.IsCbtExam || '').toLowerCase() === 'yes' || String(att.SpeedUnit || '').toLowerCase() === 'marks');
+        var marksW = parseFloat(att.MarksObtained !== undefined && att.MarksObtained !== '' && att.MarksObtained !== '-' ? att.MarksObtained : (att.CorrectWords || 0)) || 0;
+        var totMarksW = parseFloat(att.TotalMarks !== undefined && att.TotalMarks !== '' && att.TotalMarks !== '-' ? att.TotalMarks : 100) || 100;
+        if (wpm > statsByUser[bucketKey].bestWpm) statsByUser[bucketKey].bestWpm = wpm;
         if (acc > 0) {
-          statsByUser[uid].sumAcc += acc;
-          statsByUser[uid].accCount++;
+          statsByUser[bucketKey].sumAcc += acc;
+          statsByUser[bucketKey].accCount++;
         }
-        var dKey = String(att.Date || att.Timestamp || '').slice(0, 10);
-        if (dKey) statsByUser[uid].daysSet[dKey] = true;
+        var dKey = String(att.Date || att.TypingDate || att.Timestamp || '').slice(0, 10);
+        if (dKey) statsByUser[bucketKey].daysSet[dKey] = true;
+        statsByUser[bucketKey].attempts.push({
+          date: dKey || '-',
+          examName: String(att.ExamName || 'Test').trim(),
+          isCbt: isCbtW,
+          wpm: Math.round(wpm * 10) / 10,
+          accuracy: Math.round(acc * 10) / 10,
+          marks: Math.round(marksW * 100) / 100,
+          totalMarks: Math.round(totMarksW * 100) / 100,
+          status: String(att.Status || 'EVALUATED').toUpperCase()
+        });
       }
 
       var runStartMs = Date.now();
@@ -14446,8 +14815,8 @@ function handleSendWeeklyReportToAll(payload) {
         var email = String(usr.Email || '').trim().toLowerCase();
         if (status === 'blocked' || !email || email.indexOf('@') === -1) continue;
 
-        var uidKey = String(usr.UserID || '').trim();
-        var st = statsByUser[uidKey] || { tests: 0, bestWpm: 0, sumAcc: 0, accCount: 0, daysSet: {} };
+        var uidKey = String(usr.UserID || '').trim().toLowerCase();
+        var st = statsByUser[uidKey] || statsByUser[email] || { tests: 0, bestWpm: 0, sumAcc: 0, accCount: 0, daysSet: {}, attempts: [] };
         var presentDays = Object.keys(st.daysSet).length;
         var avgAcc = st.accCount > 0 ? (st.sumAcc / st.accCount).toFixed(1) : '0.0';
         var batchName = String(usr.Batch || 'RP-Trail');
@@ -14455,21 +14824,43 @@ function handleSendWeeklyReportToAll(payload) {
 
         var safeBatchName = escapeTelegramHtml(batchName);
         var safeStudentName = escapeTelegramHtml(studentName);
+        var attemptsDetailTableHtml = '';
+        if (st.attempts && st.attempts.length > 0) {
+          var attRowsHtml = st.attempts.map(function(a, idx) {
+            var resCol = a.isCbt
+              ? (a.marks + ' / ' + a.totalMarks + ' Marks')
+              : (a.wpm + ' WPM · ' + a.accuracy + '%');
+            return '<tr>' +
+              '<td style="padding:6px 8px;border:1px solid #e2e8f0;text-align:center;font-weight:700;">' + (idx + 1) + '</td>' +
+              '<td style="padding:6px 8px;border:1px solid #e2e8f0;white-space:nowrap;">' + escapeTelegramHtml(a.date) + '</td>' +
+              '<td style="padding:6px 8px;border:1px solid #e2e8f0;">' + escapeTelegramHtml(a.examName) + '</td>' +
+              '<td style="padding:6px 8px;border:1px solid #e2e8f0;font-weight:700;color:#1d4ed8;">' + escapeTelegramHtml(resCol) + '</td>' +
+              '<td style="padding:6px 8px;border:1px solid #e2e8f0;font-weight:700;color:' + (a.status.indexOf('PASS') !== -1 ? '#059669' : '#b45309') + ';">' + escapeTelegramHtml(a.status) + '</td>' +
+            '</tr>';
+          }).join('');
+          attemptsDetailTableHtml = '<h3 style="margin:14px 0 6px;font-size:13.5px;color:#1e3a8a;">All Tests Attempted This Week (' + st.attempts.length + ')</h3>' +
+            '<table style="width:100%;border-collapse:collapse;font-size:12px;margin-bottom:10px;">' +
+            '<thead><tr style="background:#f1f5f9;color:#475569;text-align:left;"><th style="padding:6px 8px;border:1px solid #e2e8f0;">#</th><th style="padding:6px 8px;border:1px solid #e2e8f0;">Date</th><th style="padding:6px 8px;border:1px solid #e2e8f0;">Test</th><th style="padding:6px 8px;border:1px solid #e2e8f0;">Result</th><th style="padding:6px 8px;border:1px solid #e2e8f0;">Status</th></tr></thead>' +
+            '<tbody>' + attRowsHtml + '</tbody></table>';
+        } else {
+          attemptsDetailTableHtml = '<p style="font-size:12px;color:#b45309;margin:8px 0;">No tests were attempted during the past 7 days.</p>';
+        }
         var subj = '📈 Weekly Progress Summary — ' + studentName + ' (' + batchName + ') | RP Skill';
-        var htmlMsg = '<div style="font-family:Segoe UI,Arial,sans-serif;max-width:600px;margin:0 auto;border:1px solid #e2e8f0;border-radius:12px;overflow:hidden;">' +
+        var htmlMsg = '<div style="font-family:Segoe UI,Arial,sans-serif;max-width:660px;margin:0 auto;border:1px solid #e2e8f0;border-radius:12px;overflow:hidden;">' +
           '<div style="background:linear-gradient(135deg,#059669,#0284c7);color:#fff;padding:16px 20px;">' +
           '<h2 style="margin:0;font-size:17px;">RP Skill | Ranjan Pathshala — Weekly Progress Report</h2>' +
           '<p style="margin:4px 0 0 0;font-size:12px;opacity:0.9;">Week Ending: ' + todayStr + ' • Batch: ' + safeBatchName + '</p>' +
           '</div>' +
           '<div style="padding:18px 20px;background:#fff;color:#0f172a;font-size:13.5px;line-height:1.7;">' +
           '<p>Dear Parent / Guardian &amp; <strong>' + safeStudentName + '</strong>,</p>' +
-          '<p>Here is the automated 7-day skill &amp; CBT performance summary:</p>' +
+          '<p>Here is the automated 7-day skill &amp; CBT performance summary including all tests attempted this week:</p>' +
           '<table style="width:100%;border-collapse:collapse;margin:10px 0 12px;font-size:13px;">' +
           '<tr><td style="padding:8px 10px;border:1px solid #e2e8f0;background:#f8fafc;"><strong>Weekly Attendance</strong></td><td style="padding:8px 10px;border:1px solid #e2e8f0;font-weight:700;color:#0f766e;">' + presentDays + ' / 7 Days</td></tr>' +
           '<tr><td style="padding:8px 10px;border:1px solid #e2e8f0;background:#f8fafc;"><strong>Tests Completed This Week</strong></td><td style="padding:8px 10px;border:1px solid #e2e8f0;font-weight:700;color:#1d4ed8;">' + st.tests + '</td></tr>' +
           '<tr><td style="padding:8px 10px;border:1px solid #e2e8f0;background:#f8fafc;"><strong>Peak Net Speed</strong></td><td style="padding:8px 10px;border:1px solid #e2e8f0;font-weight:700;color:#2563eb;">' + Math.round(st.bestWpm) + ' WPM</td></tr>' +
           '<tr><td style="padding:8px 10px;border:1px solid #e2e8f0;background:#f8fafc;"><strong>Average Accuracy</strong></td><td style="padding:8px 10px;border:1px solid #e2e8f0;font-weight:700;color:#059669;">' + avgAcc + '%</td></tr>' +
           '</table>' +
+          attemptsDetailTableHtml +
           '<p style="font-size:12px;color:#64748b;margin-top:14px;">— Automated Weekly Reporting Cell, RP Skill | Ranjan Pathshala</p>' +
           '</div></div>';
 
@@ -15784,9 +16175,7 @@ function saveShorthandPadImageToDriveOrSheet(dataUrl, padId, userId, returnMeta)
         file = DriveApp.createFile(blob);
       }
       if (file) {
-        try {
-          file.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW);
-        } catch (shareErr) {}
+        hardenDriveFileSharing_(file);
         var fid = file.getId();
         var driveViewUrl = 'https://drive.google.com/file/d/' + fid + '/view';
         return returnMeta ? { url: driveViewUrl, driveFileId: fid, driveError: '' } : driveViewUrl;
@@ -16320,7 +16709,9 @@ function handleGetAdminLiveTestRanks(payload) {
   var startMs = (selectedTest && selectedTest.startTime) ? new Date(selectedTest.startTime).getTime() : 0;
   var endMs = (selectedTest && selectedTest.endTime) ? (new Date(selectedTest.endTime).getTime() + 1800000) : 0;
 
-  var bestByUser = {};
+  // Preserve EVERY attempt per student (never collapse multiple live test submissions into a single row)
+  var allMatchedAttempts = [];
+  var attemptsCountByUser = {};
   for (var h = 0; h < allHistory.length; h++) {
     var row = allHistory[h];
     var examName = String(row.ExamName || '').toLowerCase().trim();
@@ -16373,7 +16764,9 @@ function handleGetAdminLiveTestRanks(payload) {
     var timeUsedVal = String((row.TimeUsed && row.TimeUsed !== '-') ? row.TimeUsed : ((row.TimeTaken && row.TimeTaken !== '-') ? row.TimeTaken : '-')).trim();
     var resolvedDisplayName = String(userNameMap[rowUid] || row.UserName || rowUid);
     var resolvedTime = formatCleanSheetTimestamp_(row.Timestamp);
+    var rawSortTs = new Date(String(row.Timestamp || row.Date || 0).replace(/^(\d{4}-\d{2}-\d{2})\s+(\d{2}:\d{2})/, '$1T$2')).getTime() || 0;
     var candidateObj = {
+      historyId: String(row.HistoryID || ''),
       userId: rowUid,
       name: resolvedDisplayName,
       userName: resolvedDisplayName,
@@ -16396,25 +16789,25 @@ function handleGetAdminLiveTestRanks(payload) {
       timeUsed: timeUsedVal,
       status: String(row.Status || ''),
       submittedAt: resolvedTime,
-      timestamp: resolvedTime
+      timestamp: resolvedTime,
+      _sortTs: rawSortTs
     };
-
-    var isCbtRankRow = String(row.ExamCategory || row.TestType || '').toLowerCase() === 'cbt' ||
-      String(row.ExamName || '').toLowerCase().indexOf('cbt') !== -1 ||
-      (selectedTest && String(selectedTest.category || selectedTest.type || '').toLowerCase() === 'cbttest');
-    var prev = bestByUser[rowUid];
-    if (!prev ||
-        (isCbtRankRow
-          ? (candidateObj.marksObtained > prev.marksObtained || (candidateObj.marksObtained === prev.marksObtained && candidateObj.accuracy > prev.accuracy))
-          : (candidateObj.accuracy > prev.accuracy || (candidateObj.accuracy === prev.accuracy && candidateObj.speedWpm > prev.speedWpm)))) {
-      bestByUser[rowUid] = candidateObj;
-    }
+    allMatchedAttempts.push(candidateObj);
+    attemptsCountByUser[rowUid] = (attemptsCountByUser[rowUid] || 0) + 1;
   }
 
-  var ranked = [];
-  for (var key in bestByUser) {
-    if (bestByUser.hasOwnProperty(key)) ranked.push(bestByUser[key]);
+  // Assign chronological attempt numbers per user (Attempt #1, #2, #3...)
+  allMatchedAttempts.sort(function(a, b) { return (a._sortTs || 0) - (b._sortTs || 0); });
+  var userSeqCounter = {};
+  for (var seq = 0; seq < allMatchedAttempts.length; seq++) {
+    var seqRow = allMatchedAttempts[seq];
+    var seqUid = seqRow.userId;
+    userSeqCounter[seqUid] = (userSeqCounter[seqUid] || 0) + 1;
+    seqRow.attemptNumber = userSeqCounter[seqUid];
+    seqRow.totalUserAttempts = attemptsCountByUser[seqUid] || 1;
   }
+
+  var ranked = allMatchedAttempts.slice();
   var isCbtContestSort = selectedTest && String(selectedTest.category || selectedTest.type || '').toLowerCase() === 'cbttest';
   ranked.sort(function(a, b) {
     if (isCbtContestSort) {
@@ -16428,12 +16821,15 @@ function handleGetAdminLiveTestRanks(payload) {
   });
   for (var r = 0; r < ranked.length; r++) {
     ranked[r].rank = r + 1;
+    delete ranked[r]._sortTs;
   }
 
   return {
     success: true,
     liveTest: selectedTest,
+    uniqueStudents: Object.keys(attemptsCountByUser).length,
     totalParticipants: ranked.length,
+    totalSubmissions: ranked.length,
     ranks: ranked
   };
 }
@@ -16464,13 +16860,17 @@ function getAllSuperadminEmailsForReports_() {
 function handleSaveLiveRankAutoConfig(payload) {
   payload = payload || {};
   var telegramEnabled = payload.telegramEnabled !== undefined ? Boolean(payload.telegramEnabled) : true;
-  var emailEnabled = payload.emailEnabled !== undefined ? Boolean(payload.emailEnabled) : true;
+  var studentEmailNotificationsEnabled = payload.studentEmailNotificationsEnabled !== undefined
+    ? Boolean(payload.studentEmailNotificationsEnabled)
+    : true;
+  var emailEnabled = studentEmailNotificationsEnabled && (payload.emailEnabled !== undefined ? Boolean(payload.emailEnabled) : true);
   var telegramTime = (payload.telegramTime && /^\d{2}:\d{2}$/.test(String(payload.telegramTime).trim())) ? String(payload.telegramTime).trim() : '';
   var emailTime = (payload.emailTime && /^\d{2}:\d{2}$/.test(String(payload.emailTime).trim())) ? String(payload.emailTime).trim() : '';
 
   upsertSettingsScalarMap({
     'AUTO_SEND_LIVETEST_RANK_TELEGRAM': telegramEnabled ? 'true' : 'false',
     'AUTO_SEND_LIVETEST_RANK_EMAIL': emailEnabled ? 'true' : 'false',
+    'LIVE_TEST_STUDENT_EMAILS_ENABLED': studentEmailNotificationsEnabled ? 'true' : 'false',
     'LIVETEST_RANK_TELEGRAM_TIME': telegramTime || '-',
     'LIVETEST_RANK_EMAIL_TIME': emailTime || '-'
   });
@@ -16482,9 +16882,12 @@ function handleSaveLiveRankAutoConfig(payload) {
       telegramEnabled: telegramEnabled,
       telegramTime: telegramTime,
       emailEnabled: emailEnabled,
+      studentEmailNotificationsEnabled: studentEmailNotificationsEnabled,
       emailTime: emailTime
     },
-    message: 'Live Test Rank Auto-Send updated — Telegram: ' + (telegramEnabled ? (telegramTime || 'Immediate') : 'Paused') + ' | Participant Email: ' + (emailEnabled ? (emailTime || 'Immediate') : 'Paused')
+    message: studentEmailNotificationsEnabled
+      ? ('Live Test Notifications updated — Telegram: ' + (telegramEnabled ? (telegramTime || 'Immediate') : 'Paused') + ' | Student Emails: ' + (emailEnabled ? (emailTime || 'Immediate') : 'Paused'))
+      : 'Live Test email notifications to student email IDs are now STOPPED (Telegram alerts remain active).'
   };
 }
 
@@ -16512,6 +16915,7 @@ function publishSingleEndedLiveTestRankList_(lt, forceRepublish, telegramOnly, d
   var settings = getSheetData('SETTINGS');
   var tgAutoEnabled = true;
   var emailAutoEnabled = true;
+  var studentEmailsGlobalEnabled = true;
   var tgSchedTime = '';
   var emailSchedTime = '';
   for (var si = 0; si < settings.length; si++) {
@@ -16521,6 +16925,7 @@ function publishSingleEndedLiveTestRankList_(lt, forceRepublish, telegramOnly, d
     var isFalseS = (svLow === 'false' || svLow === 'no' || svLow === '0');
     if (sk === 'AUTO_SEND_LIVETEST_RANK_TELEGRAM') tgAutoEnabled = !isFalseS;
     else if (sk === 'AUTO_SEND_LIVETEST_RANK_EMAIL') emailAutoEnabled = !isFalseS;
+    else if (sk === 'LIVE_TEST_STUDENT_EMAILS_ENABLED') studentEmailsGlobalEnabled = !isFalseS;
     else if (sk === 'LIVETEST_RANK_TELEGRAM_TIME') {
       var parsedTgT = extractHhMmFromSheetValue_(settings[si].Value);
       if (parsedTgT) tgSchedTime = parsedTgT;
@@ -16528,6 +16933,10 @@ function publishSingleEndedLiveTestRankList_(lt, forceRepublish, telegramOnly, d
       var parsedEmT = extractHhMmFromSheetValue_(settings[si].Value);
       if (parsedEmT) emailSchedTime = parsedEmT;
     }
+  }
+  if (!studentEmailsGlobalEnabled) {
+    emailAutoEnabled = false;
+    wantEm = false;
   }
 
   var tz = DbConnectionManager.getTimeZone();
@@ -16540,8 +16949,8 @@ function publishSingleEndedLiveTestRankList_(lt, forceRepublish, telegramOnly, d
     ? wantTg
     : Boolean(wantTg && tgAutoEnabled && !props.getProperty(tgPropKey) && !props.getProperty(propKey) && hasReachedLiveRankScheduleTime_(endMs, tgSchedTime, tz));
   var shouldSendEmail = forceRepublish
-    ? wantEm
-    : Boolean(wantEm && emailAutoEnabled && !props.getProperty(emPropKey) && hasReachedLiveRankScheduleTime_(endMs, emailSchedTime, tz));
+    ? Boolean(wantEm && studentEmailsGlobalEnabled)
+    : Boolean(wantEm && emailAutoEnabled && studentEmailsGlobalEnabled && !props.getProperty(emPropKey) && hasReachedLiveRankScheduleTime_(endMs, emailSchedTime, tz));
 
   if (!shouldSendTg && !shouldSendEmail) {
     return {
@@ -16599,10 +17008,13 @@ function publishSingleEndedLiveTestRankList_(lt, forceRepublish, telegramOnly, d
       var rowBg = rankNum === 1 ? '#fef9c3' : (rankNum === 2 ? '#f1f5f9' : (rankNum === 3 ? '#ffedd5' : (k % 2 === 0 ? '#ffffff' : '#f8fafc')));
       var rankBadge = rankNum === 1 ? '🥇 #1' : (rankNum === 2 ? '🥈 #2' : (rankNum === 3 ? '🥉 #3' : ('#' + rankNum)));
       var isPassedRow = String(row.status || '').toUpperCase() === 'PASSED';
+      var attTagHtml = (Number(row.totalUserAttempts || 1) > 1)
+        ? ' <span style="display:inline-block;padding:1px 5px;border-radius:4px;background:#e0e7ff;color:#3730a3;font-size:9.5px;font-weight:800;">Attempt #' + Number(row.attemptNumber || 1) + '/' + Number(row.totalUserAttempts || 1) + '</span>'
+        : '';
       if (isCbtLive) {
         htmlRows += '<tr style="border-bottom:1px solid #e2e8f0; background:' + rowBg + '; page-break-inside:avoid;">'
           + '<td style="padding:8px; font-weight:800; text-align:center; color:#1d4ed8; white-space:nowrap;">' + rankBadge + '</td>'
-          + '<td style="padding:8px; font-weight:700; color:#0f172a;">' + escapeTelegramHtml(row.userName || row.userId) + '</td>'
+          + '<td style="padding:8px; font-weight:700; color:#0f172a;">' + escapeTelegramHtml(row.userName || row.userId) + attTagHtml + '</td>'
           + '<td style="padding:8px; color:#334155;">' + escapeTelegramHtml(row.batch || '-') + '</td>'
           + '<td style="padding:8px; text-align:right; font-weight:800; color:#6d28d9;">' + Number(row.marksObtained || 0).toFixed(2) + ' / ' + Number(row.totalMarks || 100).toFixed(2) + '</td>'
           + '<td style="padding:8px; text-align:right; color:#059669; font-weight:700;">' + Math.round(Number(row.correctWords || 0)) + '</td>'
@@ -16614,7 +17026,7 @@ function publishSingleEndedLiveTestRankList_(lt, forceRepublish, telegramOnly, d
       } else {
         htmlRows += '<tr style="border-bottom:1px solid #e2e8f0; background:' + rowBg + '; page-break-inside:avoid;">'
           + '<td style="padding:8px; font-weight:800; text-align:center; color:#1d4ed8; white-space:nowrap;">' + rankBadge + '</td>'
-          + '<td style="padding:8px; font-weight:700; color:#0f172a;">' + escapeTelegramHtml(row.userName || row.userId) + '</td>'
+          + '<td style="padding:8px; font-weight:700; color:#0f172a;">' + escapeTelegramHtml(row.userName || row.userId) + attTagHtml + '</td>'
           + '<td style="padding:8px; color:#334155;">' + escapeTelegramHtml(row.batch || '-') + '</td>'
           + '<td style="padding:8px; text-align:right; font-weight:800; color:#1d4ed8;">' + Number(row.speedWpm || 0).toFixed(1) + '</td>'
           + '<td style="padding:8px; text-align:right; font-weight:700; color:#059669;">' + Number(row.accuracy || 0).toFixed(2) + '%</td>'
@@ -16778,6 +17190,15 @@ function publishSingleEndedLiveTestRankList_(lt, forceRepublish, telegramOnly, d
         var uidStr = String(uRow.UserID || '').trim();
         if (uidStr) usersByUid[uidStr] = uRow;
       }
+      // Group all attempts per participant so multi-attempt students receive ONE email listing ALL their attempts
+      var attemptsByUid = {};
+      for (var ag = 0; ag < ranks.length; ag++) {
+        var aRow = ranks[ag];
+        var aUid = String(aRow.userId || '').trim();
+        if (!aUid) continue;
+        if (!attemptsByUid[aUid]) attemptsByUid[aUid] = [];
+        attemptsByUid[aUid].push(aRow);
+      }
       var partSentEmails = {};
       var partStartMs = Date.now();
       for (var pk = 0; pk < ranks.length; pk++) {
@@ -16794,33 +17215,41 @@ function publishSingleEndedLiveTestRankList_(lt, forceRepublish, telegramOnly, d
         if (!pEmail || pEmail.indexOf('@') === -1 || partSentEmails[pEmail]) continue;
         partSentEmails[pEmail] = true;
 
+        var myAttList = (attemptsByUid[pUid] && attemptsByUid[pUid].length > 0) ? attemptsByUid[pUid] : [pRow];
         var pName = String(pRow.userName || uRec.Name || 'Student').trim();
         var pGreet = buildRoleTaggedGreetingParts_(pEmail, pName, 'user');
-        var pPassed = String(pRow.status || '').toUpperCase() === 'PASSED';
-        var scoreMetricRows = isCbtLive
-          ? ('<tr><td style="padding:8px 10px;border:1px solid #e2e8f0;background:#f8fafc;"><strong>Marks Obtained</strong></td><td style="padding:8px 10px;border:1px solid #e2e8f0;font-weight:800;color:#6d28d9;">' + Number(pRow.marksObtained || 0).toFixed(2) + ' / ' + Number(pRow.totalMarks || 100).toFixed(2) + '</td></tr>'
-             + '<tr><td style="padding:8px 10px;border:1px solid #e2e8f0;background:#f8fafc;"><strong>Correct / Wrong</strong></td><td style="padding:8px 10px;border:1px solid #e2e8f0;font-weight:700;">' + Math.round(Number(pRow.correctWords || 0)) + ' Correct • ' + Number(pRow.wrongTyped || 0) + ' Wrong</td></tr>')
-          : ('<tr><td style="padding:8px 10px;border:1px solid #e2e8f0;background:#f8fafc;"><strong>Net Speed</strong></td><td style="padding:8px 10px;border:1px solid #e2e8f0;font-weight:800;color:#1d4ed8;">' + Number(pRow.speedWpm || 0).toFixed(1) + ' WPM</td></tr>'
-             + '<tr><td style="padding:8px 10px;border:1px solid #e2e8f0;background:#f8fafc;"><strong>Accuracy</strong></td><td style="padding:8px 10px;border:1px solid #e2e8f0;font-weight:800;color:#059669;">' + Number(pRow.accuracy || 0).toFixed(2) + '%</td></tr>');
-        var partSubj = '🏆 Live Test Official Result & Rank PDF: ' + testTitle + ' (Your Rank: #' + pRow.rank + ' of ' + ranks.length + ')';
-        var partHtml = '<div style="font-family:Segoe UI,Arial,sans-serif; color:#0f172a; max-width:640px;">'
+        var attemptsRowsHtml = myAttList.map(function(ar, aIdx) {
+          var arPass = String(ar.status || '').toUpperCase() === 'PASSED';
+          var attLbl = myAttList.length > 1 ? ('Attempt #' + Number(ar.attemptNumber || (aIdx + 1))) : 'Attempt #1';
+          var metricCell = isCbtLive
+            ? (Number(ar.marksObtained || 0).toFixed(2) + ' / ' + Number(ar.totalMarks || 100).toFixed(2) + ' Marks (' + Math.round(Number(ar.correctWords || 0)) + '✓ / ' + Number(ar.wrongTyped || 0) + '✗)')
+            : (Number(ar.speedWpm || 0).toFixed(1) + ' WPM • ' + Number(ar.accuracy || 0).toFixed(2) + '% Acc • ' + Number(ar.totalErrors || 0) + ' Err');
+          return '<tr>'
+            + '<td style="padding:7px 8px;border:1px solid #e2e8f0;font-weight:700;">' + escapeTelegramHtml(attLbl) + '</td>'
+            + '<td style="padding:7px 8px;border:1px solid #e2e8f0;font-weight:800;color:#1e40af;">#' + ar.rank + ' / ' + ranks.length + '</td>'
+            + '<td style="padding:7px 8px;border:1px solid #e2e8f0;font-weight:700;">' + escapeTelegramHtml(metricCell) + '</td>'
+            + '<td style="padding:7px 8px;border:1px solid #e2e8f0;">' + escapeTelegramHtml(ar.timeUsed || '-') + '</td>'
+            + '<td style="padding:7px 8px;border:1px solid #e2e8f0;font-weight:800;color:' + (arPass ? '#047857' : '#b91c1c') + ';">' + escapeTelegramHtml(ar.status || '-') + '</td>'
+            + '</tr>';
+        }).join('');
+        var partSubj = '🏆 Live Test Official Result & Rank PDF: ' + testTitle + ' (Best Rank: #' + pRow.rank + ' of ' + ranks.length + ')';
+        var partHtml = '<div style="font-family:Segoe UI,Arial,sans-serif; color:#0f172a; max-width:660px;">'
           + pGreet.htmlBanner
           + '<div style="background:linear-gradient(135deg,#1e3a8a,#2563eb);color:#fff;padding:16px 20px;border-radius:10px;margin-bottom:14px;">'
           + '<h2 style="margin:0 0 4px;font-size:17px;">🏆 Official Live Test Scorecard &amp; Rank PDF</h2>'
           + '<div style="font-size:13px;opacity:0.94;">' + escapeTelegramHtml(testTitle) + ' (' + escapeTelegramHtml(catUpper) + ') • Batch: ' + escapeTelegramHtml(batchDisplay) + '</div>'
           + '</div>'
-          + '<p style="font-size:14px;color:#0f172a;margin:0 0 10px;">Your live test evaluation has been finalized. Your individual rank summary is below, and the full <strong>Official Rank List PDF</strong> is attached:</p>'
-          + '<table style="width:100%;border-collapse:collapse;font-size:13.5px;margin-bottom:12px;">'
-          + '<tr><td style="padding:8px 10px;border:1px solid #e2e8f0;background:#eff6ff;"><strong>Your Official Rank</strong></td><td style="padding:8px 10px;border:1px solid #e2e8f0;font-weight:800;color:#1e40af;font-size:15px;">#' + pRow.rank + ' out of ' + ranks.length + '</td></tr>'
-          + scoreMetricRows
-          + '<tr><td style="padding:8px 10px;border:1px solid #e2e8f0;background:#f8fafc;"><strong>Time Used &amp; Status</strong></td><td style="padding:8px 10px;border:1px solid #e2e8f0;">' + escapeTelegramHtml(pRow.timeUsed || '-') + ' • <strong style="color:' + (pPassed ? '#047857' : '#b91c1c') + ';">' + escapeTelegramHtml(pRow.status || '-') + '</strong></td></tr>'
+          + '<p style="font-size:14px;color:#0f172a;margin:0 0 10px;">Your live test evaluation has been finalized (' + myAttList.length + ' attempt' + (myAttList.length > 1 ? 's' : '') + ' recorded). All your attempts are listed below, and the full <strong>Official Rank List PDF</strong> is attached:</p>'
+          + '<table style="width:100%;border-collapse:collapse;font-size:12.5px;margin-bottom:12px;">'
+          + '<thead><tr style="background:#eff6ff;color:#1e3a8a;text-align:left;"><th style="padding:7px 8px;border:1px solid #e2e8f0;">Attempt</th><th style="padding:7px 8px;border:1px solid #e2e8f0;">Rank</th><th style="padding:7px 8px;border:1px solid #e2e8f0;">Performance</th><th style="padding:7px 8px;border:1px solid #e2e8f0;">Time</th><th style="padding:7px 8px;border:1px solid #e2e8f0;">Status</th></tr></thead>'
+          + '<tbody>' + attemptsRowsHtml + '</tbody>'
           + '</table>'
           + '<p style="font-size:12px;color:#64748b;margin-bottom:0;">Keep practicing on RP Skill | Ranjan Pathshala Portal!</p>'
           + '</div>';
         var partMailOpts = {
           to: pEmail,
           subject: partSubj,
-          body: pGreet.plainLine + '\n\nLive Test Result Published: ' + testTitle + '\nYour Rank: #' + pRow.rank + ' / ' + ranks.length + '\n\nPlease see the attached Official Rank List PDF.\n\nRP Skill | Ranjan Pathshala',
+          body: pGreet.plainLine + '\n\nLive Test Result Published: ' + testTitle + '\nBest Rank: #' + pRow.rank + ' / ' + ranks.length + ' (' + myAttList.length + ' attempt(s))\n\nPlease see the attached Official Rank List PDF.\n\nRP Skill | Ranjan Pathshala',
           htmlBody: partHtml
         };
         if (rankPdfBlob) partMailOpts.attachments = [rankPdfBlob];
@@ -17305,9 +17734,7 @@ function handleUploadAudioToDrive(payload) {
     var blob = Utilities.newBlob(bytes, mimeType, fileName);
     var folder = getOrCreateDriveMediaSubfolder('Dictation_Audio');
     var file = folder.createFile(blob);
-    try {
-      file.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW);
-    } catch (shareErr) {}
+    hardenDriveFileSharing_(file);
     var fileId = file.getId();
     var streamUrl = 'https://docs.google.com/uc?export=download&id=' + fileId;
     var previewUrl = 'https://drive.google.com/file/d/' + fileId + '/view';
@@ -17353,9 +17780,7 @@ function handleUploadImageToDrive(payload) {
     var blob = Utilities.newBlob(bytes, mimeType, fileName);
     var folder = getOrCreateDriveMediaSubfolder(folderName);
     var file = folder.createFile(blob);
-    try {
-      file.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW);
-    } catch (shareErr) {}
+    hardenDriveFileSharing_(file);
     var fileId = file.getId();
     var imageUrl = 'https://lh3.googleusercontent.com/d/' + fileId + '=s1600';
     var viewUrl = 'https://drive.google.com/file/d/' + fileId + '/view';
@@ -17401,9 +17826,7 @@ function handleUploadFileToDrive(payload) {
     var blob = Utilities.newBlob(bytes, mimeType, fileName);
     var folder = getOrCreateDriveMediaSubfolder(folderName);
     var file = folder.createFile(blob);
-    try {
-      file.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW);
-    } catch (shareErr) {}
+    hardenDriveFileSharing_(file);
     var fileId = file.getId();
     var isImg = mimeType.toLowerCase().indexOf('image/') === 0;
     var isAud = mimeType.toLowerCase().indexOf('audio/') === 0;
@@ -17483,13 +17906,15 @@ function handleGetBatchLeaderboard(payload) {
   var cutoffMs = Date.now() - (daysWindow * 24 * 60 * 60 * 1000);
   var callerId = String(payload._verifiedUserId || payload.userId || '').trim();
   var callerRole = String(payload._verifiedRole || '').toLowerCase().trim();
-  var isCallerAdmin = (callerRole === 'admin' || callerRole === 'superadmin');
+  // In student-facing Batch Leaderboard, superadmin is scoped to their approved non-expired batches just like students (full view stays in Admin Panel)
+  var isCallerAdmin = (callerRole === 'admin');
 
   var users = getSheetData('USERS');
   var todayYmd = Utilities.formatDate(new Date(), DbConnectionManager.getTimeZone(), 'yyyy-MM-dd');
   var userMap = {};
   var batchesSet = {};
   var callerBatches = [];
+  var callerUserRec = null;
   for (var u = 0; u < users.length; u++) {
     var usr = users[u];
     var uid = String(usr.UserID || '').trim();
@@ -17503,20 +17928,19 @@ function handleGetBatchLeaderboard(payload) {
     }).filter(Boolean);
     if (!uBatchList.length) uBatchList = ['RP-Trail'];
 
-    // Hide expired paid batches from Leaderboard for non-admin accounts whose batch/membership validity has ended
-    if (uRoleLow !== 'admin' && uRoleLow !== 'superadmin') {
-      var batchValidStr = normalizeSheetDateYmd_((usr.BatchValidUntil && usr.BatchValidUntil !== '-') ? usr.BatchValidUntil : (uPrefs.enrollmentValidUntil || ''));
-      var memValidStr = normalizeSheetDateYmd_((usr.MembershipValidUntil && usr.MembershipValidUntil !== '-') ? usr.MembershipValidUntil : (uPrefs.membershipValidUntil || ''));
-      var hasActiveMember = (uRoleLow === 'member') && (!memValidStr || !/^\d{4}-\d{2}-\d{2}$/.test(memValidStr) || memValidStr >= todayYmd);
-      var isBatchExpired = Boolean(batchValidStr && /^\d{4}-\d{2}-\d{2}$/.test(batchValidStr) && batchValidStr < todayYmd);
-      if (isBatchExpired && !hasActiveMember) {
-        uBatchList = ['RP-Trail'];
-      }
+    // Hide expired paid batches from Leaderboard for ALL accounts (including superadmin) whose batch/membership validity has ended
+    var batchValidStr = normalizeSheetDateYmd_((usr.BatchValidUntil && usr.BatchValidUntil !== '-') ? usr.BatchValidUntil : (uPrefs.enrollmentValidUntil || ''));
+    var memValidStr = normalizeSheetDateYmd_((usr.MembershipValidUntil && usr.MembershipValidUntil !== '-') ? usr.MembershipValidUntil : (uPrefs.membershipValidUntil || ''));
+    var hasActiveMember = (uRoleLow === 'member') && (!memValidStr || !/^\d{4}-\d{2}-\d{2}$/.test(memValidStr) || memValidStr >= todayYmd);
+    var isBatchExpired = Boolean(batchValidStr && /^\d{4}-\d{2}-\d{2}$/.test(batchValidStr) && batchValidStr < todayYmd);
+    if (isBatchExpired && !hasActiveMember) {
+      uBatchList = ['RP-Trail'];
     }
 
     uBatchList.forEach(function(b) { batchesSet[b] = true; });
     if (uid === callerId) {
       callerBatches = uBatchList.slice();
+      callerUserRec = usr;
     }
     userMap[uid] = {
       userId: uid,
@@ -17526,14 +17950,35 @@ function handleGetBatchLeaderboard(payload) {
     };
   }
 
-  // Strictly scope non-admin callers to their own active (non-expired) enrolled batch(es),
-  // and for admins restrict dropdown batches strictly to INSTITUTE_BATCHES + RP-Trail
+  // Strictly scope students AND batch-restricted Admins to ONLY their authorized batch(es)
+  var callerAdminScope = callerRole === 'admin' ? getRestrictedAdminBatchScopeServer_(callerUserRec) : { isRestricted: false, isBlockedOnly: false, allowedBatches: [], blockedBatches: [] };
   var allowedBatchesLower = null;
   if (!isCallerAdmin) {
     if (!callerBatches.length) callerBatches = ['RP-Trail'];
     allowedBatchesLower = callerBatches.map(function(b) { return b.toLowerCase(); });
     batchesSet = {};
     callerBatches.forEach(function(b) { batchesSet[b] = true; });
+  } else if (callerAdminScope.isRestricted) {
+    var instOfficial = parseInstituteBatchesSettings(getSheetData('SETTINGS'));
+    var allKnownInst = ['RP-Trail'].concat(instOfficial || []);
+    var scopedList = [];
+    if (!callerAdminScope.isBlockedOnly) {
+      scopedList = callerAdminScope.allowedBatches.length > 0 ? callerAdminScope.allowedBatches.slice() : callerBatches.slice();
+    } else {
+      for (var sc = 0; sc < allKnownInst.length; sc++) {
+        var cand = String(allKnownInst[sc] || '').trim();
+        if (cand && isBatchAllowedForRestrictedAdminServer_(callerAdminScope, cand)) {
+          scopedList.push(cand);
+        }
+      }
+    }
+    if (!scopedList.length) scopedList = ['RP-Trail'];
+    allowedBatchesLower = scopedList.map(function(b) { return b.toLowerCase(); });
+    batchesSet = {};
+    scopedList.forEach(function(b) { batchesSet[b] = true; });
+    if (!requestedBatch || requestedBatch === 'ALL' || allowedBatchesLower.indexOf(requestedBatch.toLowerCase()) === -1) {
+      requestedBatch = scopedList[0];
+    }
   } else {
     batchesSet = { 'RP-Trail': true };
     var officialBatches = parseInstituteBatchesSettings(getSheetData('SETTINGS'));
@@ -17667,7 +18112,7 @@ function handleGetBatchLeaderboard(payload) {
     var avgAcc = Math.round((rec.totalAcc / rec.testsCount) * 10) / 10;
     var score = Math.round(((avgAcc * 0.55) + (Math.min(120, avgWpm) * 0.45)) * 100) / 100;
     rec.tests.sort(function(a, b) { return (b.ts || 0) - (a.ts || 0); });
-    var recentTests = rec.tests.slice(0, 15);
+    var recentTests = rec.tests;
     if (!grouped[rec.batch]) grouped[rec.batch] = [];
     var rowItem = {
       userId: rec.userId,
@@ -20791,6 +21236,32 @@ function handleDispatchLiveTestAutoReminder(payload) {
   var reqChan = String(payload.deliveryChannel || (isAutoTrigger ? 'telegram' : 'both')).toLowerCase().trim();
   if (reqChan !== 'email' && reqChan !== 'telegram' && reqChan !== 'both') {
     reqChan = isAutoTrigger ? 'telegram' : 'both';
+  }
+  // Enforce Admin Panel "Send Live Test Emails to Users" stop toggle on BOTH auto-trigger and manual sends
+  var ltEmailSettingRows = getSheetData('SETTINGS') || [];
+  var liveTestStudentEmailsEnabled = true;
+  for (var emSetI = 0; emSetI < ltEmailSettingRows.length; emSetI++) {
+    if (String(ltEmailSettingRows[emSetI].Key || '').toUpperCase().trim() === 'LIVE_TEST_STUDENT_EMAILS_ENABLED') {
+      var emSetVal = String(ltEmailSettingRows[emSetI].Value || '').toLowerCase().trim();
+      if (emSetVal === 'false' || emSetVal === 'no' || emSetVal === '0') {
+        liveTestStudentEmailsEnabled = false;
+      }
+      break;
+    }
+  }
+  if (!liveTestStudentEmailsEnabled) {
+    if (reqChan === 'email') {
+      return {
+        success: true,
+        skippedEmail: true,
+        deliveryChannel: 'email',
+        dispatchedEmail: false,
+        message: 'Live Test email notifications to student email IDs are STOPPED in Admin Panel.'
+      };
+    }
+    if (reqChan === 'both') {
+      reqChan = 'telegram';
+    }
   }
 
   // When called without a specific liveTestId (e.g. from Admin Maintenance or 15-min Auto Trigger),

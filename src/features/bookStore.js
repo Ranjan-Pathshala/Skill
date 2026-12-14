@@ -102,6 +102,9 @@ export function resolveBookCoverUrl(rawUrl) {
     s.match(/[?&]id=([a-zA-Z0-9_-]+)/) ||
     s.match(/\/d\/([a-zA-Z0-9_-]+)/);
   if (/drive\.google\.com/i.test(s) && driveIdMatch && driveIdMatch[1]) {
+    if (typeof window !== 'undefined' && window.__RP_MEDIA_PROXY_AVAILABLE__ !== false && typeof buildProtectedMediaProxyUrl === 'function') {
+      return buildProtectedMediaProxyUrl(s, 'image');
+    }
     return `https://lh3.googleusercontent.com/d/${driveIdMatch[1]}=s1200`;
   }
   return rpSanitizeUrl(s);
@@ -533,7 +536,7 @@ export function renderBookStoreGrid() {
             <i class="${isWishlisted ? 'fa-solid' : 'fa-regular'} fa-heart"></i>
           </button>
           ${safeCover
-            ? `<img src="${escapeHtml(safeCover)}" alt="${escapeHtml(b.title)}" loading="lazy" referrerpolicy="no-referrer" onerror="this.style.display='none'; this.nextElementSibling.style.display='flex';">
+            ? `<img src="${escapeHtml(safeCover)}" alt="${escapeHtml(b.title)}" loading="lazy" referrerpolicy="no-referrer" crossorigin="anonymous" onerror="this.style.display='none'; this.nextElementSibling.style.display='flex';">
                <div class="rp-book-cover-fallback" style="display:none;"><i class="fa-solid fa-book"></i><span>RP Book</span></div>`
             : `<div class="rp-book-cover-fallback"><i class="fa-solid fa-book-bookmark"></i><span>${escapeHtml(b.category)}</span></div>`
           }
@@ -694,9 +697,8 @@ export async function downloadWatermarkedVirtualBook(bookId) {
   const cleanId = String(bookId || '').trim();
   const book = _bookStoreCatalogCache.find((b) => b.bookId === cleanId);
   const validOrder = getApprovedVirtualOrderForBook(cleanId);
-  const roleLow = String(portalState.currentUser?.role || '').toLowerCase();
-  if (!validOrder && roleLow !== 'admin' && roleLow !== 'superadmin') {
-    return showToast('Purchase & verify this Virtual eBook to download.', 'error');
+  if (!validOrder) {
+    return showToast('Purchase & verify this Virtual eBook order to download.', 'error');
   }
   const rawUrl = String(validOrder?.virtualFileUrl || book?.virtualFileUrl || '').trim();
   if (!rawUrl || rawUrl === '-') return showToast('eBook PDF link missing.', 'error');
@@ -1017,11 +1019,9 @@ export function openPurchasedVirtualBook(bookId, directUrl = '') {
   const cleanBookId = String(bookId || '').trim();
   const book = _bookStoreCatalogCache.find((b) => b.bookId === cleanBookId) ||
     (Array.isArray(portalState.booksCatalog) ? portalState.booksCatalog.find((b) => b.bookId === cleanBookId) : null);
-  const roleLow = String(portalState.currentUser?.role || portalState.currentUser?.Role || 'user').toLowerCase().trim();
-  const isAdminCaller = roleLow === 'admin' || roleLow === 'superadmin';
   const validOrder = getApprovedVirtualOrderForBook(cleanBookId);
 
-  if (!isAdminCaller && !validOrder) {
+  if (!validOrder) {
     showToast('Your Batch / Membership Plan validity for this bundled Virtual eBook has expired (or the eBook is not unlocked). Please renew your plan or purchase the book.', 'error');
     return;
   }

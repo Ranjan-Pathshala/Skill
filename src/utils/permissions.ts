@@ -736,6 +736,88 @@ export function parseAdminPermissionConfig(rawPermsStr: unknown): ParsedAdminPer
   };
 }
 
+export interface RestrictedAdminBatchScope {
+  isRestricted: boolean;
+  isBlockedOnly: boolean;
+  allowedBatches: string[];
+  blockedBatches: string[];
+}
+
+export function getRestrictedAdminBatchScope(user: unknown): RestrictedAdminBatchScope {
+  const u = (user && typeof user === 'object' ? user : {}) as Record<string, unknown>;
+  const roleLow = String(u.role ?? u.Role ?? '').toLowerCase().trim();
+  if (roleLow !== 'admin') {
+    return { isRestricted: false, isBlockedOnly: false, allowedBatches: [], blockedBatches: [] };
+  }
+  const cfg = parseAdminPermissionConfig(u.adminPermissions ?? u.AdminPermissions ?? '');
+  const hasMatAllowList = Array.isArray(cfg.matBatches);
+  const hasUploadAllowList = Array.isArray(cfg.uploadBatches);
+  const blocked = Array.isArray(cfg.matBlockedBatches)
+    ? cfg.matBlockedBatches.map((b) => String(b || '').trim()).filter(Boolean)
+    : [];
+
+  if (!hasMatAllowList && !hasUploadAllowList && blocked.length === 0) {
+    return { isRestricted: false, isBlockedOnly: false, allowedBatches: [], blockedBatches: [] };
+  }
+
+  const blockedSet = new Set(blocked.map((b) => b.toLowerCase()));
+  if (!hasMatAllowList && !hasUploadAllowList) {
+    return {
+      isRestricted: true,
+      isBlockedOnly: true,
+      allowedBatches: [],
+      blockedBatches: blocked,
+    };
+  }
+
+  const rawAllowed = hasMatAllowList
+    ? (cfg.matBatches as string[])
+    : (cfg.uploadBatches as string[]);
+  const allowedClean = Array.from(
+    new Set(
+      rawAllowed
+        .map((b) => String(b || '').trim())
+        .filter((b) => b && !blockedSet.has(b.toLowerCase())),
+    ),
+  );
+  return {
+    isRestricted: true,
+    isBlockedOnly: false,
+    allowedBatches: allowedClean,
+    blockedBatches: blocked,
+  };
+}
+
+export function isBatchAllowedForRestrictedAdmin(
+  scope: RestrictedAdminBatchScope | null | undefined,
+  batchValue: unknown,
+): boolean {
+  if (!scope || !scope.isRestricted) return true;
+  const rawList = Array.isArray(batchValue)
+    ? batchValue.map((x) => String(x || '').trim())
+    : String(batchValue || '')
+        .split(/[,;|]/)
+        .map((s) => s.trim());
+  const normalized = rawList
+    .map((b) => {
+      if (!b || b === '-') return '';
+      const low = b.toLowerCase();
+      if (low === 'general batch' || low === 'free tier') return 'RP-Trail';
+      return b;
+    })
+    .filter(Boolean);
+
+  const blockedSet = new Set((scope.blockedBatches || []).map((b) => b.toLowerCase()));
+  if (scope.isBlockedOnly) {
+    if (normalized.length === 0) return true;
+    return normalized.some((b) => !blockedSet.has(b.toLowerCase()));
+  }
+
+  const allowedSet = new Set((scope.allowedBatches || []).map((b) => b.toLowerCase()));
+  if (allowedSet.size === 0 || normalized.length === 0) return false;
+  return normalized.some((b) => allowedSet.has(b.toLowerCase()) && !blockedSet.has(b.toLowerCase()));
+}
+
 export function encodeAdminPermissionConfig(
   subtabs: 'ALL' | string[],
   uploadTypes: 'ALL' | string[] = 'ALL',

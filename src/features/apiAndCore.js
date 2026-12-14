@@ -237,19 +237,16 @@ window.rpHandleImageError = function(imgEl, allowLogoFallback = true) {
   const driveId = String(imgEl.dataset.driveId || extractAnyDriveFileId(origSrc) || extractAnyDriveFileId(currentSrc) || '').trim();
   imgEl.referrerPolicy = 'no-referrer';
 
-  // Stage 0 -> Stage 1: Zero-footprint Googleusercontent CDN (works on static hosts & never creates Drive "Shared with me" footprint)
+  // Stage 0 -> Stage 1: Zero-footprint Googleusercontent CDN (credential-free, never creates Drive "Shared with me" footprint)
   if (stage < 1 && driveId) {
     imgEl.dataset.rpImgStage = '1';
+    try { imgEl.crossOrigin = 'anonymous'; } catch (_ce) {}
     imgEl.src = `https://lh3.googleusercontent.com/d/${encodeURIComponent(driveId)}=s1600`;
     return;
   }
 
-  // Stage 1 -> Stage 2: Google Drive thumbnail endpoint (with no-referrer)
-  if (stage < 2 && driveId) {
-    imgEl.dataset.rpImgStage = '2';
-    imgEl.src = `https://drive.google.com/thumbnail?id=${encodeURIComponent(driveId)}&sz=w1600`;
-    return;
-  }
+  // Stage 1 -> Stage 2: Skip direct drive.google.com/thumbnail (prevents Google cookie / Drive "Shared with me" footprint)
+  // and proceed directly to external fallback or server-side Apps Script base64 relay below.
 
   // Stage 2 -> Stage 3: If original was an external URL wrapped in /api/media-proxy?url=..., try direct URL
   if (stage < 3 && origSrc.includes('/api/media-proxy') && origSrc.includes('url=')) {
@@ -310,11 +307,17 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       }
     });
     const examAudio = document.getElementById('exam-hall-audio');
-    if (examAudio) {
+    if (examAudio && window.__RP_MEDIA_PROXY_AVAILABLE__ === false) {
       const aSrc = String(examAudio.getAttribute('src') || '');
       const m = aSrc.match(/[?&]driveId=([a-zA-Z0-9_-]{10,120})/);
-      if (m && m[1]) {
-        examAudio.setAttribute('src', `https://docs.google.com/uc?export=download&id=${encodeURIComponent(m[1])}`);
+      if (m && m[1] && typeof apiCall === 'function') {
+        examAudio.removeAttribute('src');
+        apiCall('getDriveFileBase64', { fileId: m[1] }, true).then((res) => {
+          if (res && res.success && res.base64) {
+            const mime = res.mimeType || 'audio/mpeg';
+            examAudio.setAttribute('src', `data:${mime};base64,${res.base64}`);
+          }
+        }).catch(() => {});
       }
     }
   };
@@ -1084,6 +1087,14 @@ export function normalizeMaterialRecord(m) {
       if (extraMeta && typeof extraMeta === 'object') {
         if (m.MediaStartTime) extraMeta.MediaStartTime = m.MediaStartTime;
         if (m.MediaEndTime) extraMeta.MediaEndTime = m.MediaEndTime;
+        const rawBaseWpm = Number(m.AudioBaseWpm || m.audioBaseWpm || m.BaseWpm || 0);
+        const metaBaseWpm = Number(extraMeta.AudioBaseWpm || extraMeta.audioBaseWpm || extraMeta.BaseWpm || 0);
+        if ((!Number.isFinite(rawBaseWpm) || rawBaseWpm < 40) && Number.isFinite(metaBaseWpm) && metaBaseWpm >= 40 && metaBaseWpm <= 250) {
+          m.AudioBaseWpm = Math.round(metaBaseWpm);
+        } else if (Number.isFinite(rawBaseWpm) && rawBaseWpm >= 40 && rawBaseWpm <= 250) {
+          m.AudioBaseWpm = Math.round(rawBaseWpm);
+          extraMeta.AudioBaseWpm = m.AudioBaseWpm;
+        }
         if (Array.isArray(extraMeta.MergedAudioTracks)) {
           extraMeta.MergedAudioTracks = extraMeta.MergedAudioTracks.map((tr) => (
             tr && typeof tr === 'object'
@@ -2301,7 +2312,7 @@ export async function syncPortalDataInBackground(force = false) {
         return `${len}|${parts.join('~')}`;
       };
 
-      const prevMatsSig = buildQuickListSig(portalState.materialsData, m => `${m.ID || ''}:${m.Type || ''}:${m.Title || ''}:${m.Subtab || ''}:${m.AccessLevel || ''}:${m.ContentOrUrl || ''}:${m.AttachedPdfUrl || ''}:${m.ThumbnailUrl || ''}:${m.VoiceUrl || ''}:${m.Locked ? 1 : 0}`);
+      const prevMatsSig = buildQuickListSig(portalState.materialsData, m => `${m.ID || ''}:${m.Type || ''}:${m.Title || ''}:${m.Subtab || ''}:${m.AccessLevel || ''}:${m.ContentOrUrl || ''}:${m.AttachedPdfUrl || ''}:${m.ThumbnailUrl || ''}:${m.VoiceUrl || ''}:${m.AudioBaseWpm || ''}:${m.Locked ? 1 : 0}`);
       const prevSubtabsSig = buildQuickListSig(portalState.subtabsData, s => `${s.ID || ''}:${s.Type || ''}:${s.SubtabName || ''}`);
       const prevUserHistSig = buildQuickListSig(portalState.allTestHistoryList, h => `${h.TestID || h.testId || ''}:${h.Date || h.date || ''}:${h.Accuracy || h.accuracy || ''}:${h.NetWPM || h.netWpm || h.score || ''}`);
       const prevGlobalHistSig = buildQuickListSig(portalState.globalData?.leaderboardHistory || portalState.globalData?.history, h => `${h.TestID || h.testId || ''}:${h.UserID || h.userId || ''}:${h.Accuracy || h.accuracy || ''}`);
@@ -2413,6 +2424,9 @@ export async function syncPortalDataInBackground(force = false) {
                       norm[fld] = prevMat[fld];
                     }
                   });
+                  if (!Number(norm.AudioBaseWpm) && Number(prevMat.AudioBaseWpm) >= 40) {
+                    norm.AudioBaseWpm = Number(prevMat.AudioBaseWpm);
+                  }
                   if ((!Array.isArray(norm.Questions) || !norm.Questions.length) && Array.isArray(prevMat.Questions) && prevMat.Questions.length) {
                     norm.Questions = prevMat.Questions;
                   }
@@ -2561,7 +2575,7 @@ export async function syncPortalDataInBackground(force = false) {
             }
 
             // Compute post-sync signatures so already-loaded tabs only re-render when new/updated data arrives
-            const nextMatsSig = buildQuickListSig(portalState.materialsData, m => `${m.ID || ''}:${m.Type || ''}:${m.Title || ''}:${m.Subtab || ''}:${m.AccessLevel || ''}:${m.ContentOrUrl || ''}:${m.AttachedPdfUrl || ''}:${m.ThumbnailUrl || ''}:${m.VoiceUrl || ''}:${m.Locked ? 1 : 0}`);
+            const nextMatsSig = buildQuickListSig(portalState.materialsData, m => `${m.ID || ''}:${m.Type || ''}:${m.Title || ''}:${m.Subtab || ''}:${m.AccessLevel || ''}:${m.ContentOrUrl || ''}:${m.AttachedPdfUrl || ''}:${m.ThumbnailUrl || ''}:${m.VoiceUrl || ''}:${m.AudioBaseWpm || ''}:${m.Locked ? 1 : 0}`);
             const nextSubtabsSig = buildQuickListSig(portalState.subtabsData, s => `${s.ID || ''}:${s.Type || ''}:${s.SubtabName || ''}`);
             const nextUserHistSig = buildQuickListSig(portalState.allTestHistoryList, h => `${h.TestID || h.testId || ''}:${h.Date || h.date || ''}:${h.Accuracy || h.accuracy || ''}:${h.NetWPM || h.netWpm || h.score || ''}`);
             const nextGlobalHistSig = buildQuickListSig(portalState.globalData?.leaderboardHistory || portalState.globalData?.history, h => `${h.TestID || h.testId || ''}:${h.UserID || h.userId || ''}:${h.Accuracy || h.accuracy || ''}`);
@@ -5209,10 +5223,12 @@ window.hydrateAdminAutoSendSchedulesFromServer = function(res) {
     if (lrAuto && Object.keys(lrAuto).length > 0) {
       const lrTgChk = document.getElementById('admin-live-rank-tg-chk');
       const lrEmChk = document.getElementById('admin-live-rank-email-chk');
+      const lrStuEmChk = document.getElementById('admin-livetest-student-email-toggle');
       const lrTgTm = document.getElementById('admin-live-rank-tg-time-input');
       const lrEmTm = document.getElementById('admin-live-rank-email-time-input');
       if (lrTgChk && lrAuto.telegramEnabled !== undefined) lrTgChk.checked = Boolean(lrAuto.telegramEnabled);
-      if (lrEmChk && lrAuto.emailEnabled !== undefined) lrEmChk.checked = Boolean(lrAuto.emailEnabled);
+      if (lrStuEmChk && lrAuto.studentEmailNotificationsEnabled !== undefined) lrStuEmChk.checked = Boolean(lrAuto.studentEmailNotificationsEnabled);
+      if (lrEmChk && lrAuto.emailEnabled !== undefined) lrEmChk.checked = Boolean(lrAuto.emailEnabled) && (lrAuto.studentEmailNotificationsEnabled !== false);
       if (lrTgTm && typeof lrAuto.telegramTime === 'string') lrTgTm.value = /^\d{2}:\d{2}$/.test(lrAuto.telegramTime) ? lrAuto.telegramTime : '';
       if (lrEmTm && typeof lrAuto.emailTime === 'string') lrEmTm.value = /^\d{2}:\d{2}$/.test(lrAuto.emailTime) ? lrAuto.emailTime : '';
       try { localStorage.setItem('rp_admin_live_rank_auto_cfg', JSON.stringify(lrAuto)); } catch (_s) {}
@@ -5248,7 +5264,7 @@ export function syncInitialWordsOrStrokesFieldUI() {
       : 'q. Min Initial Words Shown to User (1 Space = 1 Word Mode)';
   }
   if (badgeEl) {
-    badgeEl.innerText = is5Stroke ? '⌨️ Counting in STROKES' : '📝 Counting in WORDS';
+    badgeEl.innerText = is5Stroke ? 'Strokes' : 'Words';
     badgeEl.style.background = is5Stroke ? 'rgba(16,185,129,0.14)' : 'rgba(79,70,229,0.12)';
     badgeEl.style.color = is5Stroke ? '#059669' : 'var(--primary)';
   }

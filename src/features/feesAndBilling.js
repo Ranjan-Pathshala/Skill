@@ -952,11 +952,6 @@ window.renderDashboardExpiryRenewalAlert = function () {
       return;
     }
     const roleLow = String(cu.role || '').toLowerCase();
-    if (roleLow === 'admin' || roleLow === 'superadmin') {
-      banner.style.display = 'none';
-      banner.innerHTML = '';
-      return;
-    }
 
     const now = new Date();
     const todayMidnight = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();

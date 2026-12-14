@@ -1069,8 +1069,8 @@ body.mobile-exam-focus-mode #active-test-modal #active-test-footer-bar .btn {
         padding: 10px 10px 24px !important;
         gap: 10px !important;
       }
-      .rp-comparison-inner-shell > div {
-        padding: 10px !important;
+      .rp-comparison-inner-shell > div:not(.rp-sc-kpi-row):not(.rp-sc-overview-grid) {
+        padding: 12px !important;
       }
       .rp-comparison-inner-shell h4 {
         font-size: 13px !important;

@@ -256,3 +256,74 @@ export function shouldFetchHistoryDetail(opts: {
   return false;
 }
 
+export interface DictationWpmBounds {
+  baseWpm: number;
+  minWpm: number;
+  maxWpm: number;
+  defaultWpm: number;
+  isYouTubeCapped: boolean;
+  options: number[];
+}
+
+const STANDARD_DICTATION_WPM_PRESETS: readonly number[] = [
+  40, 50, 60, 65, 70, 75, 80, 85, 90, 95, 100, 105, 110, 115, 120,
+  125, 130, 140, 150, 160, 180, 200, 220, 240, 250, 280, 300, 320,
+];
+
+/**
+ * Computes playable WPM options and bounds for the active dictation source.
+ * When YouTube Official Audio is active (not TTS), YouTube caps playback at 2.0x,
+ * so unplayable WPMs (> 2 * baseWpm) are omitted and defaultWpm auto-selects baseWpm.
+ */
+export function buildAllowedDictationWpmOptions(
+  baseWpm: number,
+  isYouTube: boolean,
+  isTtsMode = false,
+): DictationWpmBounds {
+  const parsedBase = Number(baseWpm);
+  const safeBase = Number.isFinite(parsedBase) && parsedBase >= 40
+    ? Math.min(250, Math.round(parsedBase))
+    : 80;
+  const minWpm = 40;
+  const isYouTubeCapped = Boolean(isYouTube && !isTtsMode);
+  const maxWpm = isYouTubeCapped
+    ? Math.min(320, Math.max(minWpm, Math.round(safeBase * 2)))
+    : (isTtsMode ? 250 : 320);
+
+  const optSet = new Set<number>();
+  for (const w of STANDARD_DICTATION_WPM_PRESETS) {
+    if (w >= minWpm && w <= maxWpm) optSet.add(w);
+  }
+  if (safeBase >= minWpm && safeBase <= maxWpm) {
+    optSet.add(safeBase);
+  }
+  if (maxWpm >= minWpm) {
+    optSet.add(maxWpm);
+  }
+  const options = Array.from(optSet).sort((a, b) => a - b);
+  return {
+    baseWpm: safeBase,
+    minWpm,
+    maxWpm,
+    defaultWpm: Math.max(minWpm, Math.min(maxWpm, safeBase)),
+    isYouTubeCapped,
+    options,
+  };
+}
+
+/**
+ * Clamps any requested WPM into playable bounds for the active source.
+ */
+export function clampDictationWpmForSource(
+  requestedWpm: number,
+  baseWpm: number,
+  isYouTube: boolean,
+  isTtsMode = false,
+): number {
+  const bounds = buildAllowedDictationWpmOptions(baseWpm, isYouTube, isTtsMode);
+  const parsed = Number(requestedWpm);
+  if (!Number.isFinite(parsed) || parsed <= 0) return bounds.defaultWpm;
+  return Math.max(bounds.minWpm, Math.min(bounds.maxWpm, Math.round(parsed)));
+}
+
+

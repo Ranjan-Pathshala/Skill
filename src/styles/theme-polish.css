@@ -6036,12 +6036,90 @@ header {
   }
 }
 
-/* #5 Upgraded Detailed Scorecard Tiles (WCAG AA Light & Dark) */
+/* #5 Upgraded Detailed Scorecard Layout & Tiles (WCAG AA Light & Dark) */
+.rp-sc-overview-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.02fr) minmax(0, 1.38fr);
+  gap: 16px;
+  align-items: stretch;
+}
+.rp-sc-panel-card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  padding: 16px 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+  box-shadow: 0 6px 18px -12px rgba(15, 23, 42, 0.14);
+}
+.rp-sc-panel-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--border);
+}
+.rp-sc-panel-head h4 {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 800;
+  color: var(--secondary);
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.rp-sc-transcript-dock {
+  margin-top: auto;
+  padding-top: 10px;
+  border-top: 1px dashed var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.rp-sc-diff-shell {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  padding: 16px 18px;
+  box-shadow: 0 6px 18px -12px rgba(15, 23, 42, 0.12);
+}
+#comparison-passage-grid.rp-sc-passage-grid {
+  display: grid !important;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+  align-items: stretch;
+}
+.rp-sc-passage-pane {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.rp-sc-passage-pane-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+.rp-sc-passage-pane-head h4 {
+  margin: 0;
+  font-size: 13.5px;
+  font-weight: 800;
+  color: var(--secondary);
+}
 .rp-sc-stat-cell {
   background: var(--background);
   border: 1px solid var(--border);
   border-radius: 10px;
-  padding: 9px 11px;
+  padding: 10px 12px;
   display: flex;
   flex-direction: column;
   gap: 3px;
@@ -6062,17 +6140,31 @@ header {
   line-height: 1.25;
 }
 .rp-sc-err-tile {
+  position: relative;
+  overflow: hidden;
   background: var(--background);
   border: 1px solid var(--border);
   border-radius: 10px;
-  padding: 9px 11px;
+  padding: 10px 11px;
   display: flex;
   flex-direction: column;
   gap: 4px;
   min-width: 0;
 }
+.rp-sc-err-tile::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 3px;
+  background: var(--err-accent, var(--primary));
+}
 .rp-sc-err-tile.is-zero {
-  opacity: 0.72;
+  opacity: 0.68;
+}
+.rp-sc-err-tile.is-zero::before {
+  opacity: 0.4;
 }
 .rp-sc-err-head {
   display: flex;
@@ -6084,7 +6176,7 @@ header {
   color: var(--secondary);
 }
 .rp-sc-err-head strong {
-  font-size: 14px;
+  font-size: 15px;
   font-variant-numeric: tabular-nums;
 }
 .rp-sc-err-meta {
@@ -6092,6 +6184,12 @@ header {
   color: var(--text-muted);
   font-weight: 600;
   font-variant-numeric: tabular-nums;
+}
+@media (max-width: 960px) {
+  .rp-sc-overview-grid,
+  #comparison-passage-grid.rp-sc-passage-grid {
+    grid-template-columns: 1fr !important;
+  }
 }
 [data-theme="dark"] .rp-sc-stat-cell,
 [data-theme="dark"] .rp-sc-err-tile,
@@ -6102,9 +6200,19 @@ body.dark-mode .rp-sc-err-tile {
 }
 [data-theme="dark"] .rp-sc-stat-v,
 [data-theme="dark"] .rp-sc-err-head,
+[data-theme="dark"] .rp-sc-panel-head h4,
+[data-theme="dark"] .rp-sc-passage-pane-head h4,
 body.dark-mode .rp-sc-stat-v,
-body.dark-mode .rp-sc-err-head {
+body.dark-mode .rp-sc-err-head,
+body.dark-mode .rp-sc-panel-head h4,
+body.dark-mode .rp-sc-passage-pane-head h4 {
   color: #f8fafc;
+}
+[data-theme="dark"] .rp-sc-correct-pill,
+body.dark-mode .rp-sc-correct-pill {
+  color: #6ee7b7 !important;
+  background: rgba(16, 185, 129, 0.16) !important;
+  border-color: rgba(52, 211, 153, 0.35) !important;
 }
 
 /* #6 Batch Monitor & Communication Mobile Horizontal Containment & Vertical-Stack Fix */

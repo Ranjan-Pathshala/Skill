@@ -7,7 +7,7 @@
 import { portalState } from '../core/state.ts';
 import { onDomReady, onWindowLoad } from '../core/domReady.ts';
 import { escapeHtml, formatLocalDate, getLocalDateString, rpSanitizeUrl } from '../utils/formatting.ts';
-import { shouldTriggerAntiScreenshotCurtain } from '../utils/permissions.ts';
+import { getRestrictedAdminBatchScope, shouldTriggerAntiScreenshotCurtain } from '../utils/permissions.ts';
 import { resolveAuthoritativeFooterStats } from '../utils/portalStats.ts';
 import { getBatchGroupMessagesMap, getInstituteBatchesList, getUserAssignedBatchesList, getUserBatchAssignmentsMap, getUserMonitorBatchesList, isUserMonitorForBatch, loadAdminData, renderAdminUsers, renderDashboardBatchMonitoringHub, saveBatchGroupMessagesMap, saveUserBatchAssignmentsMap, userHasBatchAssigned } from './adminPanel.js';
 import { apiCall, showToast, syncUserCloudStateToBackend } from './apiAndCore.js';
@@ -729,47 +729,76 @@ window.triggerAdminSetupDailyCategoryReportTrigger = async function() {
 window.syncLiveRankAutoBadgesUI = function() {
         const tgChk = document.getElementById('admin-live-rank-tg-chk');
         const emChk = document.getElementById('admin-live-rank-email-chk');
+        const stuEmChk = document.getElementById('admin-livetest-student-email-toggle');
         const tgBtn = document.getElementById('admin-live-rank-tg-toggle-btn');
         const emBtn = document.getElementById('admin-live-rank-email-toggle-btn');
+        const stuEmBtn = document.getElementById('admin-livetest-student-email-btn');
         const tgBadge = document.getElementById('admin-live-rank-tg-badge');
         const emBadge = document.getElementById('admin-live-rank-email-badge');
+        const stuEmBadge = document.getElementById('admin-livetest-student-email-badge');
         const tgOn = tgChk ? Boolean(tgChk.checked) : true;
-        const emOn = emChk ? Boolean(emChk.checked) : true;
+        const stuEmOn = stuEmChk ? Boolean(stuEmChk.checked) : true;
+        const emOn = stuEmOn && (emChk ? Boolean(emChk.checked) : true);
         if (tgBtn) tgBtn.textContent = tgOn ? 'Pause' : 'Restart';
         if (emBtn) emBtn.textContent = emOn ? 'Pause' : 'Restart';
+        if (stuEmBtn) stuEmBtn.textContent = stuEmOn ? 'Stop Emails' : 'Resume Emails';
         if (tgBadge) {
           tgBadge.textContent = tgOn ? 'ON' : 'PAUSED';
           tgBadge.style.color = tgOn ? '#0284c7' : '#64748b';
         }
         if (emBadge) {
-          emBadge.textContent = emOn ? 'ON' : 'PAUSED';
-          emBadge.style.color = emOn ? '#059669' : '#64748b';
+          emBadge.textContent = emOn ? 'ON' : (stuEmOn ? 'PAUSED' : 'STOPPED');
+          emBadge.style.color = emOn ? '#059669' : '#dc2626';
+        }
+        if (stuEmBadge) {
+          stuEmBadge.textContent = stuEmOn ? 'ON' : 'STOPPED';
+          stuEmBadge.style.color = stuEmOn ? '#059669' : '#dc2626';
+          stuEmBadge.style.background = stuEmOn ? 'rgba(16,185,129,0.14)' : 'rgba(220,38,38,0.14)';
         }
     };
 
 window.saveAdminLiveTestRankAutoSendConfig = async function() {
         const tgChk = document.getElementById('admin-live-rank-tg-chk');
         const emChk = document.getElementById('admin-live-rank-email-chk');
+        const stuEmChk = document.getElementById('admin-livetest-student-email-toggle');
         const tgTimeEl = document.getElementById('admin-live-rank-tg-time-input');
         const emTimeEl = document.getElementById('admin-live-rank-email-time-input');
         const telegramEnabled = tgChk ? Boolean(tgChk.checked) : true;
-        const emailEnabled = emChk ? Boolean(emChk.checked) : true;
+        const studentEmailNotificationsEnabled = stuEmChk ? Boolean(stuEmChk.checked) : true;
+        const emailEnabled = studentEmailNotificationsEnabled && (emChk ? Boolean(emChk.checked) : true);
         const telegramTime = (tgTimeEl && /^\d{2}:\d{2}$/.test(tgTimeEl.value)) ? tgTimeEl.value : '';
         const emailTime = (emTimeEl && /^\d{2}:\d{2}$/.test(emTimeEl.value)) ? emTimeEl.value : '';
         try {
-            localStorage.setItem('rp_admin_live_rank_auto_cfg', JSON.stringify({ telegramEnabled, emailEnabled, telegramTime, emailTime }));
+            localStorage.setItem('rp_admin_live_rank_auto_cfg', JSON.stringify({
+              telegramEnabled,
+              emailEnabled,
+              studentEmailNotificationsEnabled,
+              telegramTime,
+              emailTime
+            }));
         } catch (e) {}
         window.syncLiveRankAutoBadgesUI();
         try {
             if (typeof apiCall === 'function') {
-                const res = await apiCall('saveLiveRankAutoConfig', { telegramEnabled, emailEnabled, telegramTime, emailTime }, true);
+                const res = await apiCall('saveLiveRankAutoConfig', {
+                  telegramEnabled,
+                  emailEnabled,
+                  studentEmailNotificationsEnabled,
+                  telegramTime,
+                  emailTime
+                }, true);
                 if (res && res.success && typeof showToast === 'function') {
-                    showToast(`Live Rank Auto-Send updated (TG: ${telegramEnabled ? (telegramTime || 'Immediate') : 'Paused'} | Participant Email: ${emailEnabled ? (emailTime || 'Immediate') : 'Paused'}).`, 'success');
+                    showToast(
+                      studentEmailNotificationsEnabled
+                        ? `Live Test Notifications saved (TG: ${telegramEnabled ? (telegramTime || 'Immediate') : 'Paused'} | Student Emails: ${emailEnabled ? (emailTime || 'ON') : 'Paused'}).`
+                        : 'Live Test email notifications to student email IDs are now STOPPED (Telegram alerts remain active).',
+                      'success'
+                    );
                     return;
                 }
             }
         } catch (e) {}
-        if (typeof showToast === 'function') showToast('Live Rank Auto-Send preferences saved.');
+        if (typeof showToast === 'function') showToast('Live Test notification preferences saved.');
     };
 
 window.toggleAdminLiveRankAutoChannel = async function(channel, forceVal) {
@@ -777,6 +806,20 @@ window.toggleAdminLiveRankAutoChannel = async function(channel, forceVal) {
         const chk = document.getElementById(isTg ? 'admin-live-rank-tg-chk' : 'admin-live-rank-email-chk');
         const nextVal = typeof forceVal === 'boolean' ? forceVal : !(chk ? chk.checked : true);
         if (chk) chk.checked = nextVal;
+        if (!isTg && nextVal) {
+          const stuEmChk = document.getElementById('admin-livetest-student-email-toggle');
+          if (stuEmChk) stuEmChk.checked = true;
+        }
+        await window.saveAdminLiveTestRankAutoSendConfig();
+    };
+
+window.toggleAdminLiveTestStudentEmails = async function(forceVal) {
+        const stuEmChk = document.getElementById('admin-livetest-student-email-toggle');
+        const emChk = document.getElementById('admin-live-rank-email-chk');
+        const nextVal = typeof forceVal === 'boolean' ? forceVal : !(stuEmChk ? stuEmChk.checked : true);
+        if (stuEmChk) stuEmChk.checked = nextVal;
+        if (emChk && !nextVal) emChk.checked = false;
+        if (emChk && nextVal) emChk.checked = true;
         await window.saveAdminLiveTestRankAutoSendConfig();
     };
 
@@ -5106,7 +5149,6 @@ export function getCurrentUserBatchValidityStatus(cuArg) {
     const cu = cuArg || window.currentUser || (typeof portalState.currentUser !== 'undefined' ? portalState.currentUser : null);
     if (!cu) return { expired: false, validUntil: '' };
     const roleLow = String(cu.role || cu.Role || '').toLowerCase().trim();
-    if (roleLow === 'admin' || roleLow === 'superadmin') return { expired: false, validUntil: '' };
     const todayIso = (typeof getLocalDateString === 'function') ? getLocalDateString() : new Date().toISOString().slice(0, 10);
 
     const checkDateExpired = (rawStr) => {
@@ -5159,7 +5201,7 @@ export function getCurrentUserAssignedBatchesList(includeExpiredPaidBatches = fa
     const uid = String(cu.userId || '').trim();
     const raw = String(cu.batch || cu.Batch || '').trim();
     const roleLow = String(cu.role || cu.Role || '').toLowerCase().trim();
-    const isAdminOrSuper = roleLow === 'admin' || roleLow === 'superadmin';
+    const isSuperAdmin = roleLow === 'superadmin';
     let list = [];
     if (typeof getUserAssignedBatchesList === 'function') {
       list = getUserAssignedBatchesList(uid, raw) || [];
@@ -5171,7 +5213,7 @@ export function getCurrentUserAssignedBatchesList(includeExpiredPaidBatches = fa
         .map((b) => (!b || b === '-' || b.toLowerCase() === 'general batch' || b.toLowerCase() === 'free tier') ? 'RP-Trail' : b)
         .filter(Boolean)
     ));
-    if (!isAdminOrSuper && !includeExpiredPaidBatches) {
+    if (!includeExpiredPaidBatches) {
       const valStatus = getCurrentUserBatchValidityStatus(cu);
       if (valStatus.expired) {
         // Paid batch validity has ended — strip all expired paid batches so expired batch details are never shown
@@ -5261,10 +5303,7 @@ export function computeLocalBatchLeaderboard(targetBatch, daysWindow) {
       if (nm && (!userNameMap[uidKey] || userNameMap[uidKey].toLowerCase() === uidKey)) {
         userNameMap[uidKey] = nm;
       }
-      const roleLow = String(u.Role || u.role || 'user').toLowerCase();
-      const valStatus = roleLow === 'admin' || roleLow === 'superadmin'
-        ? { expired: false }
-        : getCurrentUserBatchValidityStatus(u);
+      const valStatus = getCurrentUserBatchValidityStatus(u);
       userExpiredPaidMap[uidKey] = Boolean(valStatus.expired);
 
       const rawBatch = String(u.Batch || u.batch || '').trim();
@@ -5422,13 +5461,16 @@ window.renderBatchLeaderboardTab = async function (forceServerFetch = false) {
     if (!tableMount) return;
 
     const cuRole = (typeof portalState.currentUser !== 'undefined' && portalState.currentUser) ? String(portalState.currentUser.role || '').toLowerCase() : 'user';
-    const isAdminOrSuper = cuRole === 'admin' || cuRole === 'superadmin';
+    const adminBatchScope = getRestrictedAdminBatchScope(portalState.currentUser);
+    const isRestrictedAdmin = cuRole === 'admin' && adminBatchScope.isRestricted;
+    // Superadmin in student-facing Batch Leaderboard only accesses explicitly approved, non-expired batches (all-batch view stays inside Admin Panel)
+    const isUnrestrictedAdmin = cuRole === 'admin' && !adminBatchScope.isRestricted;
     const validityStatus = getCurrentUserBatchValidityStatus(portalState.currentUser);
     const allAssignedIncludingExpired = getCurrentUserAssignedBatchesList(true);
     const hadPaidBatch = allAssignedIncludingExpired.some(b => b.toLowerCase() !== 'rp-trail');
 
-    // If user's paid batch validity has ended, block expired paid batch leaderboard details immediately
-    if (!isAdminOrSuper && validityStatus.expired && hadPaidBatch) {
+    // If user's, admin's, or superadmin's paid batch validity has ended, block expired paid batch leaderboard details immediately
+    if (validityStatus.expired && hadPaidBatch) {
       if (batchSel) {
         batchSel.innerHTML = '<option value="EXPIRED">Batch Validity Expired</option>';
         batchSel.value = 'EXPIRED';
@@ -5454,19 +5496,37 @@ window.renderBatchLeaderboardTab = async function (forceServerFetch = false) {
     const myBatches = getCurrentUserAssignedBatchesList(false);
     const myBatch = myBatches[0] || 'RP-Trail';
 
-    const daysWindow = Number(winSel ? winSel.value : 30) || 30;
-    let selectedBatch = batchSel ? batchSel.value : 'MY_BATCH';
-    let effectiveBatch = selectedBatch === 'MY_BATCH' ? myBatch : selectedBatch;
+    const instituteBatchesRaw = typeof getInstituteBatchesList === 'function' ? (getInstituteBatchesList() || []) : [];
+    const restrictedAdminBatches = isRestrictedAdmin
+      ? (() => {
+          const blockedLow = new Set((adminBatchScope.blockedBatches || []).map((b) => b.toLowerCase()));
+          if (!adminBatchScope.isBlockedOnly) {
+            return adminBatchScope.allowedBatches.length > 0 ? adminBatchScope.allowedBatches : myBatches;
+          }
+          const filteredInst = Array.from(new Set(['RP-Trail', ...instituteBatchesRaw].filter(Boolean)))
+            .filter((b) => !blockedLow.has(b.toLowerCase()));
+          return filteredInst.length > 0 ? filteredInst : myBatches;
+        })()
+      : [];
 
-    // Strict Batch Isolation (#6): Non-admin users can ONLY view active valid batches they are enrolled in
-    if (!isAdminOrSuper) {
+    const daysWindow = Number(winSel ? winSel.value : 30) || 30;
+    let selectedBatch = batchSel ? batchSel.value : (isUnrestrictedAdmin ? 'MY_BATCH' : (isRestrictedAdmin ? restrictedAdminBatches[0] : 'MY_BATCH'));
+    let effectiveBatch = selectedBatch === 'MY_BATCH' ? (isRestrictedAdmin ? (restrictedAdminBatches[0] || myBatch) : myBatch) : selectedBatch;
+
+    // Strict Batch Isolation: Restricted Admins & Students can ONLY view their allowed batch(es)
+    if (isRestrictedAdmin) {
+      const allowedLower = restrictedAdminBatches.map((b) => b.toLowerCase());
+      if (!effectiveBatch || effectiveBatch === 'ALL' || !allowedLower.includes(effectiveBatch.toLowerCase())) {
+        effectiveBatch = restrictedAdminBatches[0] || myBatch;
+      }
+    } else if (!isUnrestrictedAdmin) {
       const allowedLower = myBatches.map((b) => b.toLowerCase());
       if (!effectiveBatch || effectiveBatch === 'ALL' || !allowedLower.includes(effectiveBatch.toLowerCase())) {
         effectiveBatch = myBatch;
       }
     }
 
-    const fetchKey = `${effectiveBatch}|${daysWindow}|${isAdminOrSuper ? 'adm' : 'usr'}`;
+    const fetchKey = `${effectiveBatch}|${daysWindow}|${isUnrestrictedAdmin ? 'adm_all' : (isRestrictedAdmin ? 'adm_scoped' : 'usr')}`;
     const parseNum = (v) => {
       if (v === undefined || v === null || v === '') return 0;
       const n = parseFloat(String(v).replace(/[%a-zA-Z,\s]+/g, ''));
@@ -5582,10 +5642,9 @@ window.renderBatchLeaderboardTab = async function (forceServerFetch = false) {
     }
 
     if (batchSel) {
-      const prevVal = batchSel.value || (isAdminOrSuper ? 'MY_BATCH' : effectiveBatch);
-      if (isAdminOrSuper) {
-        const instituteBatches = typeof getInstituteBatchesList === 'function' ? (getInstituteBatchesList() || []) : [];
-        const mergedBatches = Array.from(new Set(['RP-Trail', ...instituteBatches].filter(Boolean))).sort();
+      const prevVal = batchSel.value || (isUnrestrictedAdmin ? 'MY_BATCH' : effectiveBatch);
+      if (isUnrestrictedAdmin) {
+        const mergedBatches = Array.from(new Set(['RP-Trail', ...instituteBatchesRaw].filter(Boolean))).sort();
         const optsHtml = [
           `<option value="MY_BATCH">My Batch: ${escapeHtml(myBatch)}</option>`,
           '<option value="ALL">All Batches Combined</option>',
@@ -5593,6 +5652,9 @@ window.renderBatchLeaderboardTab = async function (forceServerFetch = false) {
         ].join('');
         batchSel.innerHTML = optsHtml;
         if ([...batchSel.options].some((o) => o.value === prevVal)) batchSel.value = prevVal;
+      } else if (isRestrictedAdmin) {
+        batchSel.innerHTML = restrictedAdminBatches.map((b) => `<option value="${escapeHtml(b)}">Allowed Batch: ${escapeHtml(b)}</option>`).join('');
+        batchSel.value = effectiveBatch;
       } else {
         batchSel.innerHTML = myBatches.map((b) => `<option value="${escapeHtml(b)}">My Batch: ${escapeHtml(b)}</option>`).join('');
         batchSel.value = effectiveBatch;

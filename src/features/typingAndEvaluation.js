@@ -16,7 +16,7 @@ import { applySavedRuleToEphemeralModal, purgeFakeInjectedRules, resetEphemeralR
 import { buildCompleteRuleDetailsGridHtml } from './cbtArena.js';
 import { buildDirectNativeDownloadUrl, buildDriveImageCdnUrl, buildProtectedMediaProxyUrl, extractGoogleDriveFileId, isGoogleDriveOrDocsUrl, unwrapProxyAndNormalizeDownloadUrl } from '../utils/mediaProxy.ts';
 import { canAdminViewMaterialScope, evaluateTestReattemptPermission, getSpecialCourseLabel, isMaterialModuleAllowedForUser, isMemberAllowedForMaterialBatch, normalizeBatchList, resolveAttachedPdfDownloadPermission, resolveMaterialRoleDownloadPermission } from '../utils/permissions.ts';
-import { buildEvaluationTokens, computeTypingLookaheadBound, extractTokenPunctuation, getPunctRuleModeLabel, hasExplicitTypingWordLimit, isStrictAudioDictationReport, normalizePunctRuleMode, stripAllTokenPunctuation, stripTokenEdgePunctuation } from '../utils/evaluationEngine.ts';
+import { buildEvaluationTokens, computeTypingLookaheadBound, extractTokenPunctuation, getPunctRuleModeLabel, hasExplicitTypingWordLimit, isAudioOrPitmanEquivalenceEnabled, isStrictAudioDictationReport, normalizePunctRuleMode, stripAllTokenPunctuation, stripTokenEdgePunctuation } from '../utils/evaluationEngine.ts';
 import { computeTypingHighlightSegments, shouldFetchHistoryDetail, shouldRecordProctoringViolation } from '../utils/performanceHelpers.ts';
 import { ensurePdfLib } from '../utils/lazyScripts.ts';
 import { computeBatchAndAllIndiaPercentile, formatCleanSubmissionTimestamp, formatTypingPassageOptionLabel, normalizeUniversalSourceUrl, reconcileScorecardErrors } from '../utils/enterpriseHelpers.ts';
@@ -1117,11 +1117,19 @@ export async function startTypingExam(item, overrideRuleKey = '', overrideRuleOb
         }
       }
       if (!String(item.ContentOrUrl || '').trim() || String(item.ContentOrUrl || '').trim() === '-' || String(item.ContentOrUrl || '').trim().startsWith('STREAM_REF:')) {
+        if (isLiveTypingLaunch && typeof clearStuckLiveTestState === 'function') clearStuckLiveTestState();
         if (typeof showToast === 'function') {
-          showToast(window.isPortalDataLoading ? 'This typing passage is still syncing. Please try again in a moment.' : 'Typing passage text is not available yet.');
+          showToast(window.isPortalDataLoading ? 'This typing passage is still syncing. Please try again in a moment.' : 'Master passage is not loaded yet — test launch blocked so your attempt is not wasted at 0%.', 'warning');
         }
         return;
       }
+      const _resetTypingInp = document.getElementById('test-user-input');
+      if (_resetTypingInp) {
+        _resetTypingInp.readOnly = false;
+        _resetTypingInp.disabled = false;
+      }
+      const _oldTypingPauseOv = document.getElementById('test-paused-input-overlay');
+      if (_oldTypingPauseOv) _oldTypingPauseOv.remove();
       if (!window.activeScheduledLiveTestObj) {
         const perms = checkMaterialAccessPermissions(item.AccessLevel, item);
         if (!perms.canView) {
@@ -1210,6 +1218,8 @@ export async function startTypingExam(item, overrideRuleKey = '', overrideRuleOb
 
       // Ensure any prior audio dictation session cannot leak into a Typing Skill Test submission
       portalState.pendingAudioDictationItem = null;
+      portalState.currentAudioId = null;
+      portalState.currentTestMaterialType = 'typingtest';
       window.lastOriginTabBeforeTest = window.activeScheduledLiveTestObj
         ? (window.activeScheduledLiveTestObj._originTab || window.lastOriginTabBeforeTest || 'livetests')
         : (portalState.activeTab || 'typingtest');
@@ -1862,6 +1872,8 @@ export async function startPitmanTest(item, overrideRuleKey) {
       window.isCountUpTimerMode = false;
       window.showingCompletePassageOverride = false;
       portalState.pendingAudioDictationItem = item;
+      portalState.currentAudioId = null;
+      portalState.currentTestMaterialType = 'pitman';
       const cleanPitmanSubtab = item.Subtab ? String(item.Subtab).replace(/[^a-zA-Z0-9_]/g, '_') : 'General';
       portalState.activeTestSubtabKey = overrideRuleKey
         ? overrideRuleKey
@@ -1909,9 +1921,22 @@ export async function startPitmanTest(item, overrideRuleKey) {
       const rawPassageRef = (item.ContentOrUrl && !String(item.ContentOrUrl).startsWith('http'))
         ? item.ContentOrUrl
         : ((item.ThumbnailUrl && item.ThumbnailUrl !== '-' && !String(item.ThumbnailUrl).startsWith('http')) ? item.ThumbnailUrl : '');
-      portalState.currentReferenceText = preparePassageForInitialWordsRule(rawPassageRef, rules);
+      const cleanRawPitmanRef = String(rawPassageRef || '').trim();
+      if (!cleanRawPitmanRef || cleanRawPitmanRef === '-' || /^STREAM_REF:/i.test(cleanRawPitmanRef)) {
+        if (isLivePitmanLaunch && typeof clearStuckLiveTestState === 'function') clearStuckLiveTestState();
+        showToast('Master passage for this Pitman Test is not loaded yet — test launch blocked so your attempt is not wasted at 0%.', 'warning');
+        return;
+      }
+      portalState.currentReferenceText = preparePassageForInitialWordsRule(cleanRawPitmanRef, rules);
 
       portalState.isTestPaused = false;
+      const _resetPitInp = document.getElementById('test-user-input');
+      if (_resetPitInp) {
+        _resetPitInp.readOnly = false;
+        _resetPitInp.disabled = false;
+      }
+      const _oldPitPauseOv = document.getElementById('test-paused-input-overlay');
+      if (_oldPitPauseOv) _oldPitPauseOv.remove();
       portalState.isTypingTimerStarted = true;
 
       const titleEl = document.getElementById('test-modal-title');
@@ -2455,9 +2480,18 @@ export function checkMaterialAccessPermissions(accessLevelRaw, itemOrTargetBatch
         fallbackCanDownload: Boolean(fallbackFlag)
       });
 
-    // 1. SUPERADMIN GLOBAL OVERRIDE: Can view AND download ALL materials regardless of access level, course, or target batch
+    // 1. SUPERADMIN ACCESS: Full access to non-batch-restricted (ALL / RP-Trail / Admin / Superadmin) materials.
+    // For batch-restricted paid materials, Superadmin MUST have approved, non-expired batch assignment from Admin Panel.
     if (role === 'superadmin') {
-      return { canView: true, canDownload: true, requiredRoleLabel: 'Superadmin Full Access', targetBatch: batchTag };
+      if (isBatchRestricted && !isFreeTrailMat && !isInAllottedBatch) {
+        return {
+          canView: false,
+          canDownload: false,
+          requiredRoleLabel: `Batch Approval Required (Admin Panel): ${rawTargetBatch}`,
+          targetBatch: batchTag
+        };
+      }
+      return { canView: true, canDownload: true, requiredRoleLabel: 'Superadmin Access', targetBatch: batchTag };
     }
 
     // 1A. ADMIN MATERIAL VIEWING SCOPE CHECK (Enforce Superadmin restrictions on Free, Member (including 7 sections), Allowed/Blocked Batches)
@@ -4014,19 +4048,31 @@ export async function submitStenoTest(event) {
     return;
   }
 
+  const userInputElem = document.getElementById('test-user-input');
+  const typedText = userInputElem ? userInputElem.value.trim() : '';
+  const referenceText = String(portalState.currentReferenceText || '').trim();
+  if (!referenceText || referenceText === '-' || /^STREAM_REF:/i.test(referenceText)) {
+    showToast('Master passage was not loaded — submission blocked so your attempt is not wasted at 0%. Please reopen the test after it loads.', 'warning');
+    return;
+  }
+
   window._rpStenoSubmitting = true;
   try {
   showTestSubmissionProgressOverlay('Submitting Your Test...', 25, 'Locking your script and preparing commission evaluation...');
   await new Promise((resolve) => setTimeout(resolve, 60));
 
+  portalState.isTestPaused = false;
+  if (userInputElem) {
+    userInputElem.readOnly = false;
+    userInputElem.disabled = false;
+  }
+  const pausedOverlayEl = document.getElementById('test-paused-input-overlay');
+  if (pausedOverlayEl) pausedOverlayEl.remove();
+
   if (portalState.testTimerInterval) clearInterval(portalState.testTimerInterval);
   if (typeof stopExamHallSynth === 'function') stopExamHallSynth();
   if (typeof toggleMobileExamFocusMode === 'function') toggleMobileExamFocusMode(false);
   if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
-
-  const userInputElem = document.getElementById('test-user-input');
-  const typedText = userInputElem ? userInputElem.value.trim() : '';
-  const referenceText = portalState.currentReferenceText.trim() || "The rapid advancement of digital infrastructure across the nation requires skilled stenographers who can maintain high accuracy under pressure.";
 
   const timeElapsedSeconds = portalState.testStartTime > 0 ? Math.max(1, Math.floor((Date.now() - portalState.testStartTime) / 1000)) : 60;
   const timeUsedMinutes = (timeElapsedSeconds / 60).toFixed(2);
@@ -4047,12 +4093,24 @@ export async function submitStenoTest(event) {
   const refTextEval = rules.ignoreParagraphChange === 'yes' ? referenceText.replace(/[\r\n]+/g, ' ') : referenceText;
   const userTextEval = rules.ignoreParagraphChange === 'yes' ? typedText.replace(/[\r\n]+/g, ' ') : typedText;
 
-  const isStenoExam = (portalState.currentExamName || '').toLowerCase().includes('audio') ||
-                      (portalState.currentExamName || '').toLowerCase().includes('steno') ||
-                      (portalState.currentExamName || '').toLowerCase().includes('pitman') ||
-                      (portalState.activeTestSubtabKey || '').startsWith('exam_') ||
-                      (portalState.activeTestSubtabKey || '').startsWith('audio') ||
-                      (portalState.activeTestSubtabKey || '').startsWith('pitman');
+  const liveTestCatLow = String(
+    (window.activeScheduledLiveTestObj && (window.activeScheduledLiveTestObj.category || window.activeScheduledLiveTestObj.type)) || ''
+  ).trim().toLowerCase();
+  const ruleTabTypeLow = String(rules.tabType || '').trim().toLowerCase();
+  const evalActiveTabLow = String(portalState.activeTab || '').trim().toLowerCase();
+  const submitScopeEl = document.getElementById('test-main-body-container') || document.getElementById('active-test-modal');
+  const isStenoExam = isAudioOrPitmanEquivalenceEnabled({
+    examName: portalState.currentExamName || '',
+    subtabKey: portalState.activeTestSubtabKey || '',
+    ruleTabType: ruleTabTypeLow,
+    activeTab: evalActiveTabLow,
+    originTab: window.lastOriginTabBeforeTest || '',
+    liveTestCategory: liveTestCatLow,
+    materialType: portalState.currentTestMaterialType || '',
+    hasAudioId: Boolean(portalState.currentAudioId || portalState.pendingAudioDictationItem),
+    hasPitmanDom: Boolean(submitScopeEl && submitScopeEl.querySelector('#test-pitman-img')),
+    hasAudioDom: Boolean(submitScopeEl && submitScopeEl.querySelector('#stenoshala-dictation-audio, #stenoshala-youtube-audio, #tts-voice-mode-select'))
+  });
   const punctMode = normalizePunctRuleMode(rules.punctRuleMode, isStenoExam);
 
   // 👉 Requirement #14: Global Verb Root helper shared by submitStenoTest() and openTestComparison()
@@ -4326,7 +4384,10 @@ export async function submitStenoTest(event) {
       } else {
         const wordMistakes = [{ type: 'wrong', deduct: deductWrong }];
         if (refTokens[i - 1].punct !== userTokens[j - 1].punct) {
-          wordMistakes.push({ type: 'punct_wrong', deduct: deductPunctuation });
+          const rP = refTokens[i - 1].punct;
+          const uP = userTokens[j - 1].punct;
+          const pType = (!rP && uP) ? 'punct_extra' : ((rP && !uP) ? 'punct_left' : 'punct_wrong');
+          wordMistakes.push({ type: pType, deduct: deductPunctuation });
         }
         applySingleHighestMistakeToCounters(wordMistakes, refTokens[i - 1].cleanRaw, userTokens[j - 1].cleanRaw);
       }
@@ -4369,7 +4430,10 @@ export async function submitStenoTest(event) {
       } else {
         const wordMistakes = [{ type: 'wrong', deduct: deductWrong }];
         if (refTokens[i - 1].punct !== userTokens[j - 1].punct) {
-          wordMistakes.push({ type: 'punct_wrong', deduct: deductPunctuation });
+          const rP = refTokens[i - 1].punct;
+          const uP = userTokens[j - 1].punct;
+          const pType = (!rP && uP) ? 'punct_extra' : ((rP && !uP) ? 'punct_left' : 'punct_wrong');
+          wordMistakes.push({ type: pType, deduct: deductPunctuation });
         }
         applySingleHighestMistakeToCounters(wordMistakes, refTokens[i - 1].cleanRaw, userTokens[j - 1].cleanRaw);
       }
@@ -5215,7 +5279,8 @@ export function renderTestHistoryTable() {
       : '';
 
     const publishMs = Number(h.liveResultPublishTimeMs || 0);
-    const isResultLocked = publishMs > 0 && Date.now() < publishMs && portalState.currentUser?.role !== 'admin' && portalState.currentUser?.role !== 'superadmin';
+    // Strict schedule lock in student-facing Test History tab (admins inspect early from Admin Panel only)
+    const isResultLocked = publishMs > 0 && Date.now() < publishMs;
     if (isResultLocked) {
       const unlockStr = escapeHtml(new Date(publishMs).toLocaleString([], { dateStyle: 'short', timeStyle: 'short' }));
       html += `
@@ -5329,8 +5394,14 @@ export function paginateHistory(direction) {
   renderTestHistoryTable();
 }
 
-export function openTestComparison(indexOrItem, _isAsyncHydrated = false) {
+export function openTestComparison(indexOrItem, _isAsyncHydrated = false, _opts = null) {
   hideTestSubmissionProgressOverlay();
+  let isAsyncHydratedFlag = Boolean(_isAsyncHydrated);
+  let optsObj = (_opts && typeof _opts === 'object') ? _opts : null;
+  if (_isAsyncHydrated && typeof _isAsyncHydrated === 'object') {
+    optsObj = _isAsyncHydrated;
+    isAsyncHydratedFlag = Boolean(optsObj.isAsyncHydrated);
+  }
   if (typeof indexOrItem === 'object' && indexOrItem !== null) {
     window._currentComparisonItem = indexOrItem;
   } else {
@@ -5348,8 +5419,15 @@ export function openTestComparison(indexOrItem, _isAsyncHydrated = false) {
     showToast('Error loading test comparison details.');
     return;
   }
+  const fromAdminPanelBypass = Boolean(
+    ((optsObj && optsObj.fromAdminPanel) || historyItem._fromAdminPanel) &&
+    (portalState.currentUser?.role === 'admin' || portalState.currentUser?.role === 'superadmin')
+  );
+  if (fromAdminPanelBypass) {
+    historyItem._fromAdminPanel = true;
+  }
   hydrateRecordFromTranscriptCache(historyItem);
-  if (!_isAsyncHydrated) {
+  if (!isAsyncHydratedFlag) {
     window._rpComparisonHydrationToken = (window._rpComparisonHydrationToken || 0) + 1;
     if (!window._returnToOriginTabOnCloseComparison) {
       const curActiveView = String(portalState.activeTab || window.currentActiveViewName || '').trim();
@@ -5361,11 +5439,11 @@ export function openTestComparison(indexOrItem, _isAsyncHydrated = false) {
   const activeHydrationToken = window._rpComparisonHydrationToken;
   const startTabEpoch = window._rpTabActionEpoch || 0;
 
-  // 👉 REQUIREMENT #3: Prevent viewing locked Live Test results before publish time
+  // 👉 Strict Live Test Result Lock: early bypass is permitted ONLY when opened from Admin Panel
   const publishMs = Number(historyItem.liveResultPublishTimeMs || 0);
-  if (publishMs > 0 && Date.now() < publishMs && portalState.currentUser?.role !== 'admin' && portalState.currentUser?.role !== 'superadmin') {
+  if (publishMs > 0 && Date.now() < publishMs && !fromAdminPanelBypass) {
     if (typeof window.hideInstantPortalActionLoader === 'function') window.hideInstantPortalActionLoader();
-    showToast(`🔒 Live Test Result will be displayed at ${new Date(publishMs).toLocaleString()}`);
+    showToast(`🔒 Live Test Result will be displayed at ${new Date(publishMs).toLocaleString()} (Admins can preview early from Admin Panel only).`);
     return;
   }
 
@@ -5779,8 +5857,9 @@ export function openTestComparison(indexOrItem, _isAsyncHydrated = false) {
     // Category-only fallback (never bleed an unrelated activeTestSubtabKey from another tab)
     const lowExam = String(examNameVal || '').toLowerCase();
     const catGuess = lowExam.includes('pitman') ? 'pitman'
-      : (lowExam.includes('audio') || lowExam.includes('steno') ? 'audio'
-      : (lowExam.includes('typing') ? 'typingtest' : ''));
+      : ((lowExam.includes('audio') || lowExam.includes('dictation')) ? 'audio'
+      : (lowExam.includes('typing') ? 'typingtest'
+      : (lowExam.includes('steno') ? 'audio' : '')));
     if (catGuess && typeof getEvaluationRulesForTab === 'function') {
       return getEvaluationRulesForTab(catGuess) || {};
     }
@@ -5788,13 +5867,16 @@ export function openTestComparison(indexOrItem, _isAsyncHydrated = false) {
   };
   const rules = resolveMatchedRuleForHistory();
 
-  const isStenoExam = examNameVal.toLowerCase().includes('audio') ||
-                      examNameVal.toLowerCase().includes('steno') ||
-                      examNameVal.toLowerCase().includes('pitman') ||
-                      String(historyItem.tabType || historyItem.TabType || rules.tabType || '').toLowerCase() === 'audio' ||
-                      String(historyItem.tabType || historyItem.TabType || rules.tabType || '').toLowerCase() === 'pitman' ||
-                      String(historyItem.liveTestCategory || historyItem.LiveTestCategory || '').toLowerCase() === 'audio' ||
-                      String(historyItem.liveTestCategory || historyItem.LiveTestCategory || '').toLowerCase() === 'pitman';
+  const matchedMatTypeLow = String((matchedMaterialForReview && (matchedMaterialForReview.Type || matchedMaterialForReview.type)) || '').trim().toLowerCase();
+  const isStenoExam = isAudioOrPitmanEquivalenceEnabled({
+    examName: examNameVal,
+    tabType: historyItem.tabType || historyItem.TabType || '',
+    subtabKey: historyItem.activeTestSubtabKey || historyItem.subtabKey || '',
+    ruleTabType: rules.tabType || '',
+    liveTestCategory: historyItem.liveTestCategory || historyItem.LiveTestCategory || historyItem.ExamCategory || historyItem.TestType || '',
+    materialType: matchedMatTypeLow || historyItem.materialType || '',
+    hasAudioId: Boolean(historyItem.AudioId || historyItem.audioId)
+  });
   const punctMode = normalizePunctRuleMode(historyItem.punctRuleMode || rules.punctRuleMode, isStenoExam);
 
   const isStrictAudioComparison = isStrictAudioDictationReport(historyItem, rules, examNameVal, matchedMaterialForReview);
@@ -5931,7 +6013,35 @@ export function openTestComparison(indexOrItem, _isAsyncHydrated = false) {
     extraWords: [],
     capitalErrors: [],
     punctErrors: [],
+    multiMistakeWords: [],
     correctWords: []
+  };
+  const formatPunctSubLabel = (subType) => (
+    subType === 'left' ? 'Punct Left' : (subType === 'extra' ? 'Punct Extra' : 'Punct Wrong')
+  );
+  const recordSecondarySkippedMistakes = (posVal, userWordRaw, refWordRaw, pickedObj) => {
+    if (!pickedObj || !Array.isArray(pickedObj.skipped) || pickedObj.skipped.length === 0) return;
+    sectionWiseMistakeDetails.multiMistakeWords.push({
+      pos: posVal,
+      userWord: userWordRaw,
+      refWord: refWordRaw,
+      countedLabel: pickedObj.highest.label,
+      skippedLabels: pickedObj.skipped.map(s => s.label),
+      deduct: pickedObj.highest.deduct
+    });
+    pickedObj.skipped.forEach((sk) => {
+      if (sk.type === 'punct') {
+        sectionWiseMistakeDetails.punctErrors.push({
+          pos: posVal,
+          userWord: userWordRaw,
+          refWord: refWordRaw,
+          subType: sk.subType || 'wrong',
+          deduct: 0,
+          isSecondaryOnly: true,
+          countedInstead: pickedObj.highest.label
+        });
+      }
+    });
   };
   const escCompHtml = (val) => String(val ?? '')
     .replace(/&/g, '&amp;')
@@ -5989,7 +6099,7 @@ export function openTestComparison(indexOrItem, _isAsyncHydrated = false) {
       }
       if (isPunctDiff) {
         const pSub = !refT.punct && userT.punct ? 'extra' : (refT.punct && !userT.punct ? 'left' : 'wrong');
-        candidates.push({ type: 'punct', subType: pSub, label: `Punctuation Error (-${deductPunctuation})`, deduct: deductPunctuation });
+        candidates.push({ type: 'punct', subType: pSub, label: `${formatPunctSubLabel(pSub)} (-${deductPunctuation})`, deduct: deductPunctuation });
       }
 
       const picked = selectHighestMistakeForComparison(candidates);
@@ -6001,27 +6111,32 @@ export function openTestComparison(indexOrItem, _isAsyncHydrated = false) {
         annotatedUserHtml.push(`<span ${clickWordAttr} color: inherit; margin: 0 2px;">${safeUserRaw}</span>`);
       } else {
         const chosen = picked.highest;
+        recordSecondarySkippedMistakes(i, userT.raw, refT.raw, picked);
         const skippedNote = picked.skipped.length > 0
-          ? ` | Skipped lower mistake: ${picked.skipped.map(s => s.label).join(', ')}`
+          ? ` | Also detected (not double-counted): ${picked.skipped.map(s => s.label).join(', ')}`
+          : '';
+        const dualInlineTag = picked.skipped.length > 0
+          ? ` • ✅ Counted: ${escCompHtml(chosen.label)} | 🚫 Not Counted (0): ${escCompHtml(picked.skipped.map(s => s.label.replace(/\s*\([^)]*\)$/, '')).join(' + '))}`
           : '';
         if (chosen.type === 'singular_plural') {
           computedSingularPluralErrors++;
-          sectionWiseMistakeDetails.singularPlural.push({ pos: i, userWord: userT.raw, refWord: refT.raw, deduct: deductSingularPlural });
-          annotatedUserHtml.push(`<span ${clickWordAttr} background: rgba(14, 165, 233, 0.22); color: #0369a1; padding: 2px 4px; border-radius: 4px; margin: 0 2px;" title="Singular/Plural Error: Expected '${safeRefClean}' (-${deductSingularPlural})${escCompHtml(skippedNote)}">${safeUserRaw} <small>(Singular/Plural: ${safeRefClean}${picked.skipped.length ? ' • Highest Counted' : ''})</small></span>`);
+          sectionWiseMistakeDetails.singularPlural.push({ pos: i, userWord: userT.raw, refWord: refT.raw, deduct: deductSingularPlural, alsoDetected: picked.skipped.map(s => s.label).join(', ') });
+          annotatedUserHtml.push(`<span ${clickWordAttr} background: rgba(14, 165, 233, 0.22); color: #0369a1; padding: 2px 4px; border-radius: 4px; margin: 0 2px;" title="Singular/Plural Error: Expected '${safeRefClean}' (-${deductSingularPlural})${escCompHtml(skippedNote)}">${safeUserRaw} <small>(Singular/Plural: ${safeRefClean}${dualInlineTag})</small></span>`);
         } else if (chosen.type === 'verb') {
           computedVerbFormErrors++;
-          sectionWiseMistakeDetails.verbErrors.push({ pos: i, userWord: userT.raw, refWord: refT.raw, deduct: deductVerbForm });
-          annotatedUserHtml.push(`<span ${clickWordAttr} background: rgba(236, 72, 153, 0.22); color: #be185d; padding: 2px 4px; border-radius: 4px; margin: 0 2px;" title="Verb Form Error: Expected '${safeRefClean}' (-${deductVerbForm})${escCompHtml(skippedNote)}">${safeUserRaw} <small>(Verb Form: ${safeRefClean}${picked.skipped.length ? ' • Highest Counted' : ''})</small></span>`);
+          sectionWiseMistakeDetails.verbErrors.push({ pos: i, userWord: userT.raw, refWord: refT.raw, deduct: deductVerbForm, alsoDetected: picked.skipped.map(s => s.label).join(', ') });
+          annotatedUserHtml.push(`<span ${clickWordAttr} background: rgba(236, 72, 153, 0.22); color: #be185d; padding: 2px 4px; border-radius: 4px; margin: 0 2px;" title="Verb Form Error: Expected '${safeRefClean}' (-${deductVerbForm})${escCompHtml(skippedNote)}">${safeUserRaw} <small>(Verb Form: ${safeRefClean}${dualInlineTag})</small></span>`);
         } else if (chosen.type === 'capital') {
           computedCapitalErrors++;
-          sectionWiseMistakeDetails.capitalErrors.push({ pos: i, userWord: userT.raw, refWord: refT.raw, deduct: deductCapital });
-          annotatedUserHtml.push(`<span ${clickWordAttr} background: rgba(245, 158, 11, 0.25); color: #b45309; padding: 2px 4px; border-radius: 4px; margin: 0 2px;" title="Capitalization Error: Expected '${safeRefClean}' (-${deductCapital})${escCompHtml(skippedNote)}">${safeUserRaw} <small>(Cap Rule: ${safeRefClean}${picked.skipped.length ? ' • Highest Counted' : ''})</small></span>`);
+          sectionWiseMistakeDetails.capitalErrors.push({ pos: i, userWord: userT.raw, refWord: refT.raw, deduct: deductCapital, alsoDetected: picked.skipped.map(s => s.label).join(', ') });
+          annotatedUserHtml.push(`<span ${clickWordAttr} background: rgba(245, 158, 11, 0.25); color: #b45309; padding: 2px 4px; border-radius: 4px; margin: 0 2px;" title="Capitalization Error: Expected '${safeRefClean}' (-${deductCapital})${escCompHtml(skippedNote)}">${safeUserRaw} <small>(Cap Rule: ${safeRefClean}${dualInlineTag})</small></span>`);
         } else if (chosen.type === 'punct') {
           if (chosen.subType === 'extra') computedPunctuationErrors.extra++;
           else if (chosen.subType === 'left') computedPunctuationErrors.left++;
           else computedPunctuationErrors.wrong++;
-          sectionWiseMistakeDetails.punctErrors.push({ pos: i, userWord: userT.raw, refWord: refT.raw, subType: chosen.subType, deduct: deductPunctuation });
-          annotatedUserHtml.push(`<span ${clickWordAttr} background: rgba(6, 182, 212, 0.2); color: var(--accent); padding: 2px 4px; border-radius: 4px; margin: 0 2px;" title="Punctuation Error (-${deductPunctuation})${escCompHtml(skippedNote)}">${safeUserRaw} <small>(Punct Error${picked.skipped.length ? ' • Highest Counted' : ''})</small></span>`);
+          const pTag = formatPunctSubLabel(chosen.subType);
+          sectionWiseMistakeDetails.punctErrors.push({ pos: i, userWord: userT.raw, refWord: refT.raw, subType: chosen.subType, deduct: deductPunctuation, alsoDetected: picked.skipped.map(s => s.label).join(', ') });
+          annotatedUserHtml.push(`<span ${clickWordAttr} background: rgba(6, 182, 212, 0.2); color: var(--accent); padding: 2px 4px; border-radius: 4px; margin: 0 2px;" title="${pTag}: Expected '${safeRefRaw}' (-${deductPunctuation})${escCompHtml(skippedNote)}">${safeUserRaw} <small>(${pTag}: ${safeRefRaw}${dualInlineTag})</small></span>`);
         }
       }
 
@@ -6034,27 +6149,35 @@ export function openTestComparison(indexOrItem, _isAsyncHydrated = false) {
       const userT = userTokens[j - 1];
       const safeRefRaw = escCompHtml(refT.raw);
       const safeUserRaw = escCompHtml(userT.raw);
-      const safeRefClean = escCompHtml(refT.cleanRaw);
       const clickWordAttr = isStrictAudioComparison
         ? `onclick="seekPostDictationReviewWord(${i - 1}, ${refTokens.length}, '${escCompJs(refT.cleanRaw)}')" style="cursor: pointer;`
         : `style="`;
       const isBothStandalonePunct = refT.isStandalonePunct && userT.isStandalonePunct;
       const candidates = isBothStandalonePunct
-        ? [{ type: 'punct', subType: 'wrong', label: `Punctuation Error (-${deductPunctuation})`, deduct: deductPunctuation }]
+        ? [{ type: 'punct', subType: 'wrong', label: `Punct Wrong (-${deductPunctuation})`, deduct: deductPunctuation }]
         : [{ type: 'wrong', label: `Wrong Word (-${deductWrong})`, deduct: deductWrong }];
       if (!isBothStandalonePunct && refT.punct !== userT.punct) {
-        candidates.push({ type: 'punct', subType: 'wrong', label: `Punctuation Error (-${deductPunctuation})`, deduct: deductPunctuation });
+        const pSub = !refT.punct && userT.punct ? 'extra' : (refT.punct && !userT.punct ? 'left' : 'wrong');
+        candidates.push({ type: 'punct', subType: pSub, label: `${formatPunctSubLabel(pSub)} (-${deductPunctuation})`, deduct: deductPunctuation });
       }
       const picked = selectHighestMistakeForComparison(candidates);
+      recordSecondarySkippedMistakes(i, userT.raw, refT.raw, picked);
+      const skippedNote = picked.skipped.length > 0 ? ` | Also detected (not double-counted): ${picked.skipped.map(s => s.label).join(', ')}` : '';
+      const dualInlineTag = picked.skipped.length > 0
+        ? ` <small style="font-weight:700;">(✅ Counted: ${escCompHtml(picked.highest.label)} | 🚫 Not Counted (0): ${escCompHtml(picked.skipped.map(s => s.label.replace(/\s*\([^)]*\)$/, '')).join(' + '))})</small>`
+        : '';
       if (picked.highest.type === 'punct') {
-        computedPunctuationErrors.wrong++;
-        sectionWiseMistakeDetails.punctErrors.push({ pos: i, userWord: userT.raw, refWord: refT.raw, subType: 'wrong', deduct: deductPunctuation });
-        annotatedUserHtml.push(`<span ${clickWordAttr} background: rgba(6, 182, 212, 0.22); color: var(--accent); padding: 2px 4px; border-radius: 4px; margin: 0 2px;" title="Punctuation / Symbol Error (-${deductPunctuation})"><s>${safeUserRaw}</s> <strong style="color:var(--success);">[${safeRefRaw}]</strong> <small>(Punct Error)</small></span>`);
+        const pSub = picked.highest.subType || 'wrong';
+        if (pSub === 'left') computedPunctuationErrors.left++;
+        else if (pSub === 'extra') computedPunctuationErrors.extra++;
+        else computedPunctuationErrors.wrong++;
+        const pTag = formatPunctSubLabel(pSub);
+        sectionWiseMistakeDetails.punctErrors.push({ pos: i, userWord: userT.raw, refWord: refT.raw, subType: pSub, deduct: deductPunctuation, alsoDetected: picked.skipped.map(s => s.label).join(', ') });
+        annotatedUserHtml.push(`<span ${clickWordAttr} background: rgba(6, 182, 212, 0.22); color: var(--accent); padding: 2px 4px; border-radius: 4px; margin: 0 2px;" title="${pTag} (-${deductPunctuation})${escCompHtml(skippedNote)}"><s>${safeUserRaw}</s> <strong style="color:var(--success);">[${safeRefRaw}]</strong> <small>(${pTag})</small>${dualInlineTag}</span>`);
       } else {
         computedWrongWords++;
-        sectionWiseMistakeDetails.wrongWords.push({ pos: i, userWord: userT.raw, refWord: refT.raw, deduct: deductWrong });
-        const skippedNote = picked.skipped.length > 0 ? ` | Skipped lower mistake: ${picked.skipped.map(s => s.label).join(', ')}` : '';
-        annotatedUserHtml.push(`<span ${clickWordAttr} background: rgba(239, 68, 68, 0.25); color: var(--danger); padding: 2px 4px; border-radius: 4px; margin: 0 2px;" title="Spelling / Wrong Word (-${picked.highest.deduct})${escCompHtml(skippedNote)}"><s>${safeUserRaw}</s> <strong style="color:var(--success);">[${safeRefRaw}]</strong></span>`);
+        sectionWiseMistakeDetails.wrongWords.push({ pos: i, userWord: userT.raw, refWord: refT.raw, deduct: deductWrong, alsoDetected: picked.skipped.map(s => s.label).join(', ') });
+        annotatedUserHtml.push(`<span ${clickWordAttr} background: rgba(239, 68, 68, 0.25); color: var(--danger); padding: 2px 4px; border-radius: 4px; margin: 0 2px;" title="Spelling / Wrong Word (-${picked.highest.deduct})${escCompHtml(skippedNote)}"><s>${safeUserRaw}</s> <strong style="color:var(--success);">[${safeRefRaw}]</strong>${dualInlineTag}</span>`);
       }
       annotatedRefHtml.push(`<span ${clickWordAttr} color: inherit; margin: 0 2px;">${safeRefRaw}</span>`);
       i--;
@@ -6070,21 +6193,25 @@ export function openTestComparison(indexOrItem, _isAsyncHydrated = false) {
       if (uTokCur.isStandalonePunct) {
         computedPunctuationErrors.extra++;
         sectionWiseMistakeDetails.punctErrors.push({ pos: j, userWord: uTokCur.raw, refWord: '(Extra Punctuation)', subType: 'extra', deduct: deductPunctuation });
-        annotatedUserHtml.push(`<span ${clickWordAttr} background: rgba(6, 182, 212, 0.22); color: var(--accent); padding: 2px 4px; border-radius: 4px; margin: 0 2px;" title="Extra Punctuation / Symbol (-${deductPunctuation})"><s>${extraRaw}</s> <small>(Extra Punct)</small></span>`);
+        annotatedUserHtml.push(`<span ${clickWordAttr} background: rgba(6, 182, 212, 0.22); color: var(--accent); padding: 2px 4px; border-radius: 4px; margin: 0 2px;" title="Extra Punctuation / Symbol (-${deductPunctuation})"><s>${extraRaw}</s> <small>(Punct Extra)</small></span>`);
       } else {
         const candidates = [{ type: 'extra', label: `Extra Word (-${deductExtraWord})`, deduct: deductExtraWord }];
         if (uTokCur.punct) {
-          candidates.push({ type: 'punct', subType: 'extra', label: `Punctuation Error (-${deductPunctuation})`, deduct: deductPunctuation });
+          candidates.push({ type: 'punct', subType: 'extra', label: `Punct Extra (-${deductPunctuation})`, deduct: deductPunctuation });
         }
         const picked = selectHighestMistakeForComparison(candidates);
+        recordSecondarySkippedMistakes(j, uTokCur.raw, '(Extra Word Added)', picked);
+        const dualInlineTag = picked.skipped.length > 0
+          ? ` • ✅ Counted: ${escCompHtml(picked.highest.label)} | 🚫 Not Counted (0): ${escCompHtml(picked.skipped.map(s => s.label.replace(/\s*\([^)]*\)$/, '')).join(' + '))}`
+          : '';
         if (picked.highest.type === 'punct') {
           computedPunctuationErrors.extra++;
-          sectionWiseMistakeDetails.punctErrors.push({ pos: j, userWord: uTokCur.raw, refWord: '(Extra Punctuation)', subType: 'extra', deduct: deductPunctuation });
+          sectionWiseMistakeDetails.punctErrors.push({ pos: j, userWord: uTokCur.raw, refWord: '(Extra Punctuation)', subType: 'extra', deduct: deductPunctuation, alsoDetected: picked.skipped.map(s => s.label).join(', ') });
         } else {
           computedExtraWords++;
-          sectionWiseMistakeDetails.extraWords.push({ pos: j, userWord: uTokCur.raw, refWord: '(Extra Word Added)', deduct: deductExtraWord });
+          sectionWiseMistakeDetails.extraWords.push({ pos: j, userWord: uTokCur.raw, refWord: '(Extra Word Added)', deduct: deductExtraWord, alsoDetected: picked.skipped.map(s => s.label).join(', ') });
         }
-        annotatedUserHtml.push(`<span ${clickWordAttr} background: rgba(139, 92, 246, 0.22); color: #7c3aed; padding: 2px 4px; border-radius: 4px; margin: 0 2px;" title="Extra Typed Word"><s>${extraRaw}</s> <small>(Extra)</small></span>`);
+        annotatedUserHtml.push(`<span ${clickWordAttr} background: rgba(139, 92, 246, 0.22); color: #7c3aed; padding: 2px 4px; border-radius: 4px; margin: 0 2px;" title="Extra Typed Word${picked.skipped.length ? ' | Also: ' + escCompHtml(picked.skipped.map(s => s.label).join(', ')) : ''}"><s>${extraRaw}</s> <small>(Extra${dualInlineTag})</small></span>`);
       }
       j--;
     } else if (i > 0 && (j === 0 || (useFastFlatDp && dpGet(i, j - 1) < dpGet(i - 1, j)))) {
@@ -6103,22 +6230,26 @@ export function openTestComparison(indexOrItem, _isAsyncHydrated = false) {
         computedPunctuationErrors.left++;
         sectionWiseMistakeDetails.punctErrors.push({ pos: i, userWord: '(Omitted Punct)', refWord: rTokCur.raw, subType: 'left', deduct: deductPunctuation });
         annotatedRefHtml.push(`<span ${clickWordAttr} color: inherit; margin: 0 2px;" title="Punctuation / Symbol">${leftRaw}</span>`);
-        annotatedUserHtml.push(`<span ${clickWordAttr} background: rgba(6, 182, 212, 0.22); color: var(--accent); padding: 2px 4px; border-radius: 4px; font-weight: bold; margin: 0 2px;" title="Omitted Punctuation / Symbol (-${deductPunctuation})">(Left Punct) <s>${leftRaw}</s></span>`);
+        annotatedUserHtml.push(`<span ${clickWordAttr} background: rgba(6, 182, 212, 0.22); color: var(--accent); padding: 2px 4px; border-radius: 4px; font-weight: bold; margin: 0 2px;" title="Punctuation Left / Omitted (-${deductPunctuation})">(Punct Left) <s>${leftRaw}</s></span>`);
       } else {
         const candidates = [{ type: 'left', label: `Word Left (-${deductOmission})`, deduct: deductOmission }];
         if (rTokCur.punct) {
-          candidates.push({ type: 'punct', subType: 'left', label: `Punctuation Error (-${deductPunctuation})`, deduct: deductPunctuation });
+          candidates.push({ type: 'punct', subType: 'left', label: `Punct Left (-${deductPunctuation})`, deduct: deductPunctuation });
         }
         const picked = selectHighestMistakeForComparison(candidates);
+        recordSecondarySkippedMistakes(i, '(Omitted / Not Typed)', rTokCur.raw, picked);
+        const dualInlineTag = picked.skipped.length > 0
+          ? ` <small style="font-weight:700;">(✅ Counted: ${escCompHtml(picked.highest.label)} | 🚫 Not Counted (0): ${escCompHtml(picked.skipped.map(s => s.label.replace(/\s*\([^)]*\)$/, '')).join(' + '))})</small>`
+          : '';
         if (picked.highest.type === 'punct') {
           computedPunctuationErrors.left++;
-          sectionWiseMistakeDetails.punctErrors.push({ pos: i, userWord: '(Omitted Punct)', refWord: rTokCur.raw, subType: 'left', deduct: deductPunctuation });
+          sectionWiseMistakeDetails.punctErrors.push({ pos: i, userWord: '(Omitted Punct)', refWord: rTokCur.raw, subType: 'left', deduct: deductPunctuation, alsoDetected: picked.skipped.map(s => s.label).join(', ') });
         } else {
           computedWordsLeft++;
-          sectionWiseMistakeDetails.omittedWords.push({ pos: i, userWord: '(Omitted / Not Typed)', refWord: rTokCur.raw, deduct: deductOmission });
+          sectionWiseMistakeDetails.omittedWords.push({ pos: i, userWord: '(Omitted / Not Typed)', refWord: rTokCur.raw, deduct: deductOmission, alsoDetected: picked.skipped.map(s => s.label).join(', ') });
         }
         annotatedRefHtml.push(`<span ${clickWordAttr} color: inherit; margin: 0 2px;">${leftRaw}</span>`);
-        annotatedUserHtml.push(`<span ${clickWordAttr} background: rgba(234, 88, 12, 0.18); color: #9a3412; padding: 2px 4px; border-radius: 4px; font-weight: bold; margin: 0 2px;" title="Word Left / Omission">(Left) <s>${leftRaw}</s></span>`);
+        annotatedUserHtml.push(`<span ${clickWordAttr} background: rgba(234, 88, 12, 0.18); color: #9a3412; padding: 2px 4px; border-radius: 4px; font-weight: bold; margin: 0 2px;" title="Word Left / Omission${picked.skipped.length ? ' | Also: ' + escCompHtml(picked.skipped.map(s => s.label).join(', ')) : ''}">(Left) <s>${leftRaw}</s>${dualInlineTag}</span>`);
       }
       i--;
     } else {
@@ -6132,20 +6263,29 @@ export function openTestComparison(indexOrItem, _isAsyncHydrated = false) {
         : `style="`;
       const isBothStandalonePunct = refT.isStandalonePunct && userT.isStandalonePunct;
       const candidates = isBothStandalonePunct
-        ? [{ type: 'punct', subType: 'wrong', label: `Punctuation Error (-${deductPunctuation})`, deduct: deductPunctuation }]
+        ? [{ type: 'punct', subType: 'wrong', label: `Punct Wrong (-${deductPunctuation})`, deduct: deductPunctuation }]
         : [{ type: 'wrong', label: `Wrong Word (-${deductWrong})`, deduct: deductWrong }];
       if (!isBothStandalonePunct && refT.punct !== userT.punct) {
-        candidates.push({ type: 'punct', subType: 'wrong', label: `Punctuation Error (-${deductPunctuation})`, deduct: deductPunctuation });
+        const pSub = !refT.punct && userT.punct ? 'extra' : (refT.punct && !userT.punct ? 'left' : 'wrong');
+        candidates.push({ type: 'punct', subType: pSub, label: `${formatPunctSubLabel(pSub)} (-${deductPunctuation})`, deduct: deductPunctuation });
       }
       const picked = selectHighestMistakeForComparison(candidates);
+      recordSecondarySkippedMistakes(i, userT.raw, refT.raw, picked);
+      const dualInlineTag = picked.skipped.length > 0
+        ? ` <small style="font-weight:700;">(✅ Counted: ${escCompHtml(picked.highest.label)} | 🚫 Not Counted (0): ${escCompHtml(picked.skipped.map(s => s.label.replace(/\s*\([^)]*\)$/, '')).join(' + '))})</small>`
+        : '';
       if (picked.highest.type === 'punct') {
-        computedPunctuationErrors.wrong++;
-        sectionWiseMistakeDetails.punctErrors.push({ pos: i, userWord: userT.raw, refWord: refT.raw, subType: 'wrong', deduct: deductPunctuation });
-        annotatedUserHtml.push(`<span ${clickWordAttr} background: rgba(6, 182, 212, 0.22); color: var(--accent); padding: 2px 4px; border-radius: 4px; margin: 0 2px;" title="Punctuation / Symbol Error (-${deductPunctuation})"><s>${safeUserRaw}</s> <strong style="color:var(--success);">[${safeRefRaw}]</strong> <small>(Punct Error)</small></span>`);
+        const pSub = picked.highest.subType || 'wrong';
+        if (pSub === 'left') computedPunctuationErrors.left++;
+        else if (pSub === 'extra') computedPunctuationErrors.extra++;
+        else computedPunctuationErrors.wrong++;
+        const pTag = formatPunctSubLabel(pSub);
+        sectionWiseMistakeDetails.punctErrors.push({ pos: i, userWord: userT.raw, refWord: refT.raw, subType: pSub, deduct: deductPunctuation, alsoDetected: picked.skipped.map(s => s.label).join(', ') });
+        annotatedUserHtml.push(`<span ${clickWordAttr} background: rgba(6, 182, 212, 0.22); color: var(--accent); padding: 2px 4px; border-radius: 4px; margin: 0 2px;" title="${pTag} (-${deductPunctuation})"><s>${safeUserRaw}</s> <strong style="color:var(--success);">[${safeRefRaw}]</strong> <small>(${pTag})</small>${dualInlineTag}</span>`);
       } else {
         computedWrongWords++;
-        sectionWiseMistakeDetails.wrongWords.push({ pos: i, userWord: userT.raw, refWord: refT.raw, deduct: deductWrong });
-        annotatedUserHtml.push(`<span ${clickWordAttr} background: rgba(239, 68, 68, 0.25); color: var(--danger); padding: 2px 4px; border-radius: 4px; margin: 0 2px;" title="Spelling / Wrong Word"><s>${safeUserRaw}</s> <strong style="color:var(--success);">[${safeRefRaw}]</strong></span>`);
+        sectionWiseMistakeDetails.wrongWords.push({ pos: i, userWord: userT.raw, refWord: refT.raw, deduct: deductWrong, alsoDetected: picked.skipped.map(s => s.label).join(', ') });
+        annotatedUserHtml.push(`<span ${clickWordAttr} background: rgba(239, 68, 68, 0.25); color: var(--danger); padding: 2px 4px; border-radius: 4px; margin: 0 2px;" title="Spelling / Wrong Word${picked.skipped.length ? ' | Also: ' + escCompHtml(picked.skipped.map(s => s.label).join(', ')) : ''}"><s>${safeUserRaw}</s> <strong style="color:var(--success);">[${safeRefRaw}]</strong>${dualInlineTag}</span>`);
       }
       annotatedRefHtml.push(`<span ${clickWordAttr} color: inherit; margin: 0 2px;">${safeRefRaw}</span>`);
       i--;
@@ -6417,82 +6557,52 @@ export function openTestComparison(indexOrItem, _isAsyncHydrated = false) {
 
     body.scrollTop = 0;
     body.innerHTML = `
-      <div class="rp-comparison-inner-shell" style="display: flex; flex-direction: column; gap: 18px; padding: 20px 22px 42px; width: 100%; max-width: 1380px; margin: 0 auto; box-sizing: border-box; background: var(--background); color: var(--text);">
+      <div class="rp-comparison-inner-shell" style="display: flex; flex-direction: column; gap: 18px; padding: 18px 22px 42px; width: 100%; max-width: 1380px; margin: 0 auto; box-sizing: border-box; background: var(--background); color: var(--text);">
 
-        <!-- EXECUTIVE VIBRANT SCORECARD HERO -->
-        <div class="rp-sc-studio-hero">
-          <div style="display: flex; justify-content: space-between; align-items: flex-start; flex-wrap: wrap; gap: 14px; position: relative; z-index: 1;">
-            <div>
-              <div style="display: inline-flex; align-items: center; gap: 8px; padding: 4px 12px; border-radius: 999px; background: rgba(255,255,255,0.16); font-size: 11px; font-weight: 800; letter-spacing: 0.06em; text-transform: uppercase; margin-bottom: 10px;">
-                <i class="fa-solid fa-award"></i> RP Skill | Ranjan Pathshala — Official Evaluated Scorecard
+        <!-- 1. EXECUTIVE SCORECARD HERO BANNER -->
+        <div class="rp-sc-studio-hero" style="margin-bottom: 0;">
+          <div class="rp-sc-studio-hero-top" style="position: relative; z-index: 1;">
+            <div style="min-width: 0; flex: 1 1 320px;">
+              <div class="rp-sc-studio-kicker">
+                RP Skill | Ranjan Pathshala · Evaluated Scorecard
               </div>
-              <h3 style="margin: 0 0 6px; font-size: clamp(19px, 2.5vw, 26px); font-weight: 900; color: #ffffff; letter-spacing: -0.02em;">
+              <h3 class="rp-sc-studio-title">
                 ${escapeHtml(passageTitle || displayExamTitle)}
               </h3>
-              <div style="font-size: 13px; color: rgba(255,255,255,0.88); font-weight: 600; display: flex; flex-wrap: wrap; gap: 10px;">
-                <span><i class="fa-solid fa-scale-balanced"></i> Rule: ${escapeHtml(displayExamTitle)}</span>
-                <span>•</span>
+              <div class="rp-sc-studio-meta">
+                <span><i class="fa-solid fa-scale-balanced"></i> ${escapeHtml(displayExamTitle)}</span>
+                <span aria-hidden="true">·</span>
                 <span><i class="fa-solid fa-user-graduate"></i> ${escapeHtml(scCandidateName)} (${escapeHtml(scCandidateBatch)})</span>
-                <span>•</span>
+                <span aria-hidden="true">·</span>
                 <span><i class="fa-solid fa-calendar-day"></i> ${escapeHtml(dateVal || '-')}</span>
-                <span>•</span>
+                <span aria-hidden="true">·</span>
                 <span><i class="fa-solid fa-clock"></i> ${escapeHtml(submittedTimeStr)}</span>
               </div>
             </div>
-            <div style="display: flex; flex-direction: column; align-items: flex-end; gap: 8px;">
-              <span style="padding: 8px 18px; border-radius: 999px; font-size: 13px; font-weight: 900; letter-spacing: 0.05em; background: ${scIsPassed ? 'linear-gradient(135deg, #10b981, #059669)' : 'linear-gradient(135deg, #ef4444, #dc2626)'}; color: #ffffff; box-shadow: 0 8px 20px rgba(0,0,0,0.24);">
-                ${scIsPassed ? '🏆 QUALIFIED / PASSED' : '⚠️ NEEDS IMPROVEMENT (' + escapeHtml(status) + ')'}
+            <div style="display: flex; flex-direction: column; align-items: flex-end; gap: 6px; flex-shrink: 0;">
+              <div class="rp-sc-verdict-chip" style="background: ${scIsPassed ? 'linear-gradient(135deg, #10b981, #059669)' : 'linear-gradient(135deg, #ef4444, #dc2626)'}; color: #ffffff;">
+                <i class="fa-solid ${scIsPassed ? 'fa-trophy' : 'fa-triangle-exclamation'}"></i>
+                <span>${scIsPassed ? 'QUALIFIED / PASSED' : 'NEEDS IMPROVEMENT (' + escapeHtml(status) + ')'}</span>
+              </div>
+              <span class="mono-num" style="font-size: 11.5px; color: #cbd5e1; font-weight: 700;">
+                Cutoff: ${passingCutoffPct}% Accuracy · ${is5StrokeRule ? '5 Strokes = 1 Word' : '1 Space = 1 Word'}
               </span>
-              <span style="font-size: 12px; color: rgba(255,255,255,0.86); font-weight: 700;">
-                Passing Cutoff: ${passingCutoffPct}% Accuracy • ${is5StrokeRule ? '5 Strokes = 1 Word' : '1 Space = 1 Word'}
-              </span>
             </div>
           </div>
 
-          <div class="rp-sc-kpi-row" style="position: relative; z-index: 1;">
-            <div class="rp-sc-kpi-tile" style="background: rgba(16,185,129,0.24); border-color: rgba(16,185,129,0.5);">
-              <span class="rp-sc-kpi-label" style="color: #d1fae5;">Net Speed (Rule Time)</span>
-              <span class="rp-sc-kpi-val" style="color: #ffffff;">${netAdmin} <small style="font-size:13px; opacity:0.85;">WPM</small></span>
-              <span style="display:block; font-size:10.5px; color:#d1fae5; font-weight:700; margin-top:2px;">Gross: ${grossAdmin} WPM · ${escapeHtml(timeDuration)}</span>
+          <!-- Precision Progress Meter -->
+          <div style="position: relative; z-index: 1; margin-top: 16px;">
+            <div style="display:flex; justify-content:space-between; font-size:11.5px; font-weight:700; color:#e2e8f0; margin-bottom:6px; flex-wrap:wrap; gap:6px;">
+              <span><i class="fa-solid fa-bullseye" style="color:#38bdf8;"></i> Precision Meter — Matched ${matchingWords} / ${totalWordsMaterial} Evaluated Words${compUnreachedCount > 0 ? ` (${compUnreachedCount} unreached excluded)` : ''}</span>
+              <span class="mono-num">${scAccNum.toFixed(2)}% (Cutoff ${passingCutoffPct}%)</span>
             </div>
-            <div class="rp-sc-kpi-tile" style="background: rgba(14,165,233,0.24); border-color: rgba(56,189,248,0.5);">
-              <span class="rp-sc-kpi-label" style="color: #e0f2fe;">Net Speed (User Time)</span>
-              <span class="rp-sc-kpi-val" style="color: #ffffff;">${netUserTime} <small style="font-size:13px; opacity:0.85;">WPM</small></span>
-              <span style="display:block; font-size:10.5px; color:#e0f2fe; font-weight:700; margin-top:2px;">Gross: ${grossUserTime} WPM · ${escapeHtml(timeTaken)}</span>
-            </div>
-            <div class="rp-sc-kpi-tile" style="background: rgba(255,255,255,0.16); border-color: rgba(255,255,255,0.28);">
-              <span class="rp-sc-kpi-label" style="color: rgba(255,255,255,0.9);">Accuracy Achieved</span>
-              <span class="rp-sc-kpi-val" style="color: #ffffff;">${accuracy}%</span>
-              <span style="display:block; font-size:10.5px; color:rgba(255,255,255,0.85); font-weight:700; margin-top:2px;">Marks: ${escapeHtml(String(marksObtainedVal))} / ${escapeHtml(String(totalMarksVal))}</span>
-            </div>
-            <div class="rp-sc-kpi-tile" style="background: rgba(244,63,94,0.24); border-color: rgba(244,63,94,0.45);">
-              <span class="rp-sc-kpi-label" style="color: #ffe4e6;">Total Mistakes</span>
-              <span class="rp-sc-kpi-val" style="color: #ffffff;">${scTotalMistakesCount}</span>
-              <span style="display:block; font-size:10.5px; color:#ffe4e6; font-weight:700; margin-top:2px;">Full: ${fullMistakesVal} • Half: ${halfMistakesVal}</span>
-            </div>
-            <div class="rp-sc-kpi-tile" style="background: rgba(168,85,247,0.24); border-color: rgba(168,85,247,0.45);">
-              <span class="rp-sc-kpi-label" style="color: #f3e8ff;">Completion Rate</span>
-              <span class="rp-sc-kpi-val" style="color: #ffffff;">${scCompletionPct}%</span>
-            </div>
-            <div class="rp-sc-kpi-tile" style="background: rgba(245,158,11,0.22); border-color: rgba(245,158,11,0.44);">
-              <span class="rp-sc-kpi-label" style="color: #fef3c7;">Backspaces</span>
-              <span class="rp-sc-kpi-val" style="color: #ffffff;">${totalBackspaces}</span>
-              <span style="display:block; font-size:10.5px; color:#fef3c7; font-weight:700; margin-top:2px;">Rule: ${escapeHtml(resolvedBackspaceRuleLabel)}</span>
+            <div style="height: 8px; border-radius: 999px; background: rgba(255,255,255,0.16); overflow: hidden;">
+              <div style="height: 100%; width: ${scAccNum}%; border-radius: 999px; background: ${scIsPassed ? 'linear-gradient(90deg, #34d399, #22d3ee, #fbbf24)' : 'linear-gradient(90deg, #fb7185, #f97316, #fbbf24)'}; transition: width 0.5s ease;"></div>
             </div>
           </div>
 
-          <!-- Accuracy Progress Meter -->
-          <div style="position: relative; z-index: 1; margin-top: 14px;">
-            <div style="display:flex; justify-content:space-between; font-size:11.5px; font-weight:700; color:rgba(255,255,255,0.9); margin-bottom:5px; flex-wrap:wrap; gap:6px;">
-              <span>🎯 Precision Meter — Matched ${matchingWords} / ${totalWordsMaterial} Evaluated Words${compUnreachedCount > 0 ? ` (${compUnreachedCount} unreached excluded)` : ''}</span>
-              <span>${scAccNum.toFixed(2)}% (Cutoff ${passingCutoffPct}%)</span>
-            </div>
-            <div style="height: 9px; border-radius: 999px; background: rgba(255,255,255,0.18); overflow: hidden;">
-              <div style="height: 100%; width: ${scAccNum}%; border-radius: 999px; background: ${scIsPassed ? 'linear-gradient(90deg, #34d399, #22d3ee, #fbbf24)' : 'linear-gradient(90deg, #fb7185, #f97316, #fbbf24)'}; transition: width 0.6s ease;"></div>
-            </div>
-          </div>
-
-          <div class="rp-sc-action-strip" style="position: relative; z-index: 1; margin-top: 14px; display: flex; flex-wrap: wrap; gap: 8px; align-items: center;">
+          <!-- Action Bar -->
+          <div class="rp-sc-action-strip" style="position: relative; z-index: 1; margin-top: 16px; margin-bottom: 0;">
             <button type="button" class="btn btn-sm" style="background: #10b981; color: #fff; border: none; font-weight: 800; padding: 8px 14px; border-radius: 8px;" onclick="downloadOfficialEvaluatedAnswerSheetPdf()">
               <i class="fa-solid fa-file-pdf"></i> Download Official PDF
             </button>
@@ -6510,122 +6620,156 @@ export function openTestComparison(indexOrItem, _isAsyncHydrated = false) {
           </div>
         </div>
 
-        <!-- Volume & Evaluation Rule Specifications (Deduplicated — Speed & Time already shown in Hero KPI strip) -->
-        <div class="rp-sc-summary-panel" style="background: var(--surface); border: 1px solid var(--border); padding: 14px 18px; border-radius: 12px; display: flex; flex-direction: column; gap: 10px;">
-          <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; border-bottom: 1px solid var(--border); padding-bottom: 8px;">
-            <h4 style="color: var(--secondary); display: flex; align-items: center; gap: 8px; margin: 0; font-size: 14px; font-weight: 800;">
-              <i class="fa-solid fa-sliders" style="color: var(--primary);"></i> Passage Volume &amp; Rule Specification
-            </h4>
-            <span class="mono-num" style="font-size: 11.5px; font-weight: 700; color: var(--text-muted);">
-              Error Relaxed: ${escapeHtml(String(errorRelaxed))} (x${escapeHtml(String(penaltyWord))}) · Punctuation: ${escapeHtml(getPunctRuleModeLabel(punctMode, isStenoExam))}
-            </span>
+        <!-- 2. HIGH-CONTRAST PRIMARY KPI DECK (Surface-clean Light & Dark) -->
+        <div class="rp-sc-kpi-row" style="margin-bottom: 0;">
+          <div class="rp-sc-kpi-tile" style="--sc-accent: #10b981;">
+            <div class="rp-sc-kpi-label">Net Speed (Rule Time)</div>
+            <div class="rp-sc-kpi-value">${netAdmin} <small style="font-size:13px; font-weight:700; opacity:0.8;">WPM</small></div>
+            <div class="rp-sc-kpi-sub mono-num">Gross ${grossAdmin} WPM · ${escapeHtml(timeDuration)}</div>
           </div>
-          <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(175px, 1fr)); gap: 10px; font-size: 12.5px;" id="modal-summary-metrics-grid">
-            <div class="rp-sc-stat-cell"><span class="rp-sc-stat-k">Evaluated Master Passage</span><strong class="mono-num rp-sc-stat-v">${totalWordsMaterial}w · ${totalStrokesMaterial} ch</strong></div>
-            <div class="rp-sc-stat-cell"><span class="rp-sc-stat-k">Typed Volume</span><strong class="mono-num rp-sc-stat-v">${totalWordsUser}w · ${totalStrokesUser} ch</strong></div>
-            <div class="rp-sc-stat-cell"><span class="rp-sc-stat-k">Accurate Keystrokes</span><strong class="mono-num rp-sc-stat-v" style="color: #059669;">${correctStrokesUser} / ${totalStrokesUser}</strong></div>
-            <div class="rp-sc-stat-cell"><span class="rp-sc-stat-k">Evaluation Scope</span><strong class="rp-sc-stat-v">${compUnreachedCount > 0 ? 'Up to Last Reached Word' : (compHasExplicitWordLimit ? 'Configured Target Limit' : 'Full Passage')}</strong></div>
+          <div class="rp-sc-kpi-tile" style="--sc-accent: #0284c7;">
+            <div class="rp-sc-kpi-label">Net Speed (User Time)</div>
+            <div class="rp-sc-kpi-value">${netUserTime} <small style="font-size:13px; font-weight:700; opacity:0.8;">WPM</small></div>
+            <div class="rp-sc-kpi-sub mono-num">Gross ${grossUserTime} WPM · ${escapeHtml(timeTaken)}</div>
           </div>
-        </div>
-
-        <!-- Compact Mistake Breakdown Matrix -->
-        <div class="rp-sc-mistakes-panel" style="background: var(--surface); border: 1px solid var(--border); padding: 16px 18px; border-radius: 12px; display: flex; flex-direction: column; gap: 12px;">
-          <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; border-bottom: 1px solid var(--border); padding-bottom: 10px;">
-            <h4 style="color: var(--secondary); display: flex; align-items: center; gap: 8px; margin: 0; font-size: 14px; font-weight: 800;">
-              <i class="fa-solid fa-list-check" style="color: #dc2626;"></i> Category-Wise Mistake Breakdown
-            </h4>
-            <span class="mono-num" style="font-size: 11.5px; font-weight: 700; color: var(--text-muted);">
-              Highest-Mistake Rule Active (${skippedLowerMistakesCount} lower skipped)
-            </span>
+          <div class="rp-sc-kpi-tile" style="--sc-accent: #4f46e5;">
+            <div class="rp-sc-kpi-label">Accuracy &amp; Marks</div>
+            <div class="rp-sc-kpi-value">${accuracy}%</div>
+            <div class="rp-sc-kpi-sub mono-num">Marks ${escapeHtml(String(marksObtainedVal))} / ${escapeHtml(String(totalMarksVal))}</div>
           </div>
-          <div class="rp-scorecard-breakdown-grid" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(175px, 1fr)); gap: 10px;">
-            <div class="rp-sc-err-tile" style="border-left: 3px solid var(--danger);">
-              <div class="rp-sc-err-head"><span>Wrong / Spelling</span><strong class="mono-num" style="color: var(--danger);">${wrongWordsCount}</strong></div>
-              <div class="rp-sc-err-meta">-${deductWrong}/word · Deducted: <strong>-${wrongDeduction}</strong></div>
-            </div>
-            <div class="rp-sc-err-tile" style="border-left: 3px solid var(--warning);">
-              <div class="rp-sc-err-head"><span>Words Left / Omitted</span><strong class="mono-num" style="color: var(--warning);">${wordsLeftCount}</strong></div>
-              <div class="rp-sc-err-meta">-${deductOmission}/word · Deducted: <strong>-${wordLeftDeduction}</strong></div>
-            </div>
-            <div class="rp-sc-err-tile" style="border-left: 3px solid #7c3aed;">
-              <div class="rp-sc-err-head"><span>Extra Words Added</span><strong class="mono-num" style="color: #7c3aed;">${extraWordsCount}</strong></div>
-              <div class="rp-sc-err-meta">-${deductExtraWord}/word · Deducted: <strong>-${extraDeduction}</strong></div>
-            </div>
-            <div class="rp-sc-err-tile" style="border-left: 3px solid #be185d;">
-              <div class="rp-sc-err-head"><span>Verb Form Errors</span><strong class="mono-num" style="color: #be185d;">${verbFormCount}</strong></div>
-              <div class="rp-sc-err-meta">-${deductVerbForm}/word · Deducted: <strong>-${verbFormDeduction}</strong></div>
-            </div>
-            <div class="rp-sc-err-tile" style="border-left: 3px solid #0284c7;">
-              <div class="rp-sc-err-head"><span>Singular / Plural</span><strong class="mono-num" style="color: #0284c7;">${singularPluralCount}</strong></div>
-              <div class="rp-sc-err-meta">-${deductSingularPlural}/word · Deducted: <strong>-${singularPluralDeduction}</strong></div>
-            </div>
-            <div class="rp-sc-err-tile" style="border-left: 3px solid #b45309;">
-              <div class="rp-sc-err-head"><span>Capitalization</span><strong class="mono-num" style="color: #b45309;">${capitalErrorCount}</strong></div>
-              <div class="rp-sc-err-meta">-${deductCapital}/word · Deducted: <strong>-${capitalDeduction}</strong></div>
-            </div>
-            <div class="rp-sc-err-tile" style="border-left: 3px solid #06b6d4;">
-              <div class="rp-sc-err-head"><span>Paragraph Changes</span><strong class="mono-num" style="color: #0891b2;">${paraNotChangedCount}</strong></div>
-              <div class="rp-sc-err-meta">-${deductParaNotChanged}/para · Deducted: <strong>-${paraDeduction}</strong></div>
-            </div>
-            <div class="rp-sc-err-tile" style="border-left: 3px solid var(--accent);">
-              <div class="rp-sc-err-head"><span>Punctuation</span><strong class="mono-num" style="color: var(--accent);">${totalPunctErrorCount}</strong></div>
-              <div class="rp-sc-err-meta">Ext ${computedPunctuationErrors.extra} · Left ${computedPunctuationErrors.left} · Wr ${computedPunctuationErrors.wrong} (-${punctuationDeduction})</div>
-            </div>
+          <div class="rp-sc-kpi-tile" style="--sc-accent: #dc2626;">
+            <div class="rp-sc-kpi-label">Total Mistakes</div>
+            <div class="rp-sc-kpi-value">${scTotalMistakesCount}</div>
+            <div class="rp-sc-kpi-sub mono-num">Full ${fullMistakesVal} · Half ${halfMistakesVal}</div>
+          </div>
+          <div class="rp-sc-kpi-tile" style="--sc-accent: #7c3aed;">
+            <div class="rp-sc-kpi-label">Completion Rate</div>
+            <div class="rp-sc-kpi-value">${scCompletionPct}%</div>
+            <div class="rp-sc-kpi-sub mono-num">${matchingWords} / ${totalWordsMaterial} matched</div>
+          </div>
+          <div class="rp-sc-kpi-tile" style="--sc-accent: #d97706;">
+            <div class="rp-sc-kpi-label">Backspaces</div>
+            <div class="rp-sc-kpi-value">${totalBackspaces}</div>
+            <div class="rp-sc-kpi-sub">Rule: ${escapeHtml(resolvedBackspaceRuleLabel)}</div>
           </div>
         </div>
 
-        <!-- Option to Show Complete User Typed Passage -->
-        <div style="background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 14px 16px; display: flex; flex-direction: column; gap: 10px;">
-          <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px;">
-            <div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap;">
-              <strong style="color: var(--secondary); font-size: 13.5px;">
-                <i class="fa-solid fa-file-signature" style="color: var(--primary);"></i> Complete Typed Transcript
-              </strong>
+        <!-- 3. BALANCED 2-COLUMN OVERVIEW GRID (Volume + Transcript Left | Error Matrix Right) -->
+        <div class="rp-sc-overview-grid">
+          <div class="rp-sc-panel-card rp-sc-summary-panel">
+            <div class="rp-sc-panel-head">
+              <h4><i class="fa-solid fa-sliders" style="color: var(--primary);"></i> Volume &amp; Rule Spec</h4>
+              <span class="mono-num" style="font-size: 11px; font-weight: 700; color: var(--text-muted);">
+                Relaxed ${escapeHtml(String(errorRelaxed))} (x${escapeHtml(String(penaltyWord))}) · ${escapeHtml(getPunctRuleModeLabel(punctMode, isStenoExam))}
+              </span>
             </div>
-            <div style="display: flex; gap: 8px; flex-wrap: wrap;">
-              <button type="button" id="btn-toggle-complete-user-passage" class="btn btn-primary btn-sm" onclick="toggleCompleteUserTypedPassagePanel()">
-                <i class="fa-solid fa-eye"></i> Show Full Typed Text
-              </button>
-              <button type="button" class="btn btn-secondary btn-sm" onclick="copyCompleteUserTypedPassageText()">
-                <i class="fa-solid fa-copy"></i> Copy Text
-              </button>
+            <div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px;" id="modal-summary-metrics-grid">
+              <div class="rp-sc-stat-cell"><span class="rp-sc-stat-k">Evaluated Master</span><strong class="mono-num rp-sc-stat-v">${totalWordsMaterial}w · ${totalStrokesMaterial} ch</strong></div>
+              <div class="rp-sc-stat-cell"><span class="rp-sc-stat-k">Typed Volume</span><strong class="mono-num rp-sc-stat-v">${totalWordsUser}w · ${totalStrokesUser} ch</strong></div>
+              <div class="rp-sc-stat-cell"><span class="rp-sc-stat-k">Accurate Strokes</span><strong class="mono-num rp-sc-stat-v" style="color: #10b981;">${correctStrokesUser} / ${totalStrokesUser}</strong></div>
+              <div class="rp-sc-stat-cell"><span class="rp-sc-stat-k">Evaluation Scope</span><strong class="rp-sc-stat-v">${compUnreachedCount > 0 ? 'Up to Last Reached' : (compHasExplicitWordLimit ? 'Target Limit' : 'Full Passage')}</strong></div>
+            </div>
+            <div class="rp-sc-transcript-dock">
+              <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px;">
+                <strong style="color: var(--secondary); font-size: 12.5px; display: inline-flex; align-items: center; gap: 6px;">
+                  <i class="fa-solid fa-file-signature" style="color: var(--primary);"></i> Complete Typed Transcript
+                </strong>
+                <div style="display: flex; gap: 6px; flex-wrap: wrap;">
+                  <button type="button" id="btn-toggle-complete-user-passage" class="btn btn-primary btn-sm" onclick="toggleCompleteUserTypedPassagePanel()">
+                    <i class="fa-solid fa-eye"></i> Show Full Typed Text
+                  </button>
+                  <button type="button" class="btn btn-secondary btn-sm" onclick="copyCompleteUserTypedPassageText()">
+                    <i class="fa-solid fa-copy"></i> Copy Text
+                  </button>
+                </div>
+              </div>
+              <div id="complete-user-typed-passage-panel" style="display: none; background: var(--background); border: 1px solid var(--border); border-top: 3px solid var(--primary); padding: 12px; border-radius: 8px; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 13px; line-height: 1.7; white-space: pre-wrap; color: var(--text); max-height: 240px; overflow-y: auto;">${(userText || '(No text was typed in this submission)').replace(/</g, '&lt;').replace(/>/g, '&gt;')}</div>
             </div>
           </div>
-          <div id="complete-user-typed-passage-panel" style="display: none; background: var(--background); border: 1px solid var(--border); border-top: 3px solid var(--primary); padding: 14px; border-radius: 8px; font-family: 'Segoe UI', monospace; font-size: 13.5px; line-height: 1.75; white-space: pre-wrap; color: var(--text); max-height: 280px; overflow-y: auto;">${(userText || '(No text was typed in this submission)').replace(/</g, '&lt;').replace(/>/g, '&gt;')}</div>
+
+          <div class="rp-sc-panel-card rp-sc-mistakes-panel">
+            <div class="rp-sc-panel-head">
+              <h4><i class="fa-solid fa-list-check" style="color: #dc2626;"></i> Category-Wise Mistake Breakdown</h4>
+              <span class="mono-num" style="font-size: 11px; font-weight: 700; color: var(--text-muted);">
+                Highest-Mistake Rule (${skippedLowerMistakesCount} lower skipped)
+              </span>
+            </div>
+            <div class="rp-scorecard-breakdown-grid" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px;">
+              <div class="rp-sc-err-tile${wrongWordsCount === 0 ? ' is-zero' : ''}" style="--err-accent: var(--danger);">
+                <div class="rp-sc-err-head"><span>Wrong / Spelling</span><strong class="mono-num" style="color: var(--danger);">${wrongWordsCount}</strong></div>
+                <div class="rp-sc-err-meta">-${deductWrong}/word · -${wrongDeduction}</div>
+              </div>
+              <div class="rp-sc-err-tile${wordsLeftCount === 0 ? ' is-zero' : ''}" style="--err-accent: var(--warning);">
+                <div class="rp-sc-err-head"><span>Words Left</span><strong class="mono-num" style="color: var(--warning);">${wordsLeftCount}</strong></div>
+                <div class="rp-sc-err-meta">-${deductOmission}/word · -${wordLeftDeduction}</div>
+              </div>
+              <div class="rp-sc-err-tile${extraWordsCount === 0 ? ' is-zero' : ''}" style="--err-accent: #7c3aed;">
+                <div class="rp-sc-err-head"><span>Extra Words</span><strong class="mono-num" style="color: #8b5cf6;">${extraWordsCount}</strong></div>
+                <div class="rp-sc-err-meta">-${deductExtraWord}/word · -${extraDeduction}</div>
+              </div>
+              <div class="rp-sc-err-tile${verbFormCount === 0 ? ' is-zero' : ''}" style="--err-accent: #db2777;">
+                <div class="rp-sc-err-head"><span>Verb Form</span><strong class="mono-num" style="color: #ec4899;">${verbFormCount}</strong></div>
+                <div class="rp-sc-err-meta">-${deductVerbForm}/word · -${verbFormDeduction}</div>
+              </div>
+              <div class="rp-sc-err-tile${singularPluralCount === 0 ? ' is-zero' : ''}" style="--err-accent: #0284c7;">
+                <div class="rp-sc-err-head"><span>Singular / Plural</span><strong class="mono-num" style="color: #38bdf8;">${singularPluralCount}</strong></div>
+                <div class="rp-sc-err-meta">-${deductSingularPlural}/word · -${singularPluralDeduction}</div>
+              </div>
+              <div class="rp-sc-err-tile${capitalErrorCount === 0 ? ' is-zero' : ''}" style="--err-accent: #d97706;">
+                <div class="rp-sc-err-head"><span>Capitalization</span><strong class="mono-num" style="color: #f59e0b;">${capitalErrorCount}</strong></div>
+                <div class="rp-sc-err-meta">-${deductCapital}/word · -${capitalDeduction}</div>
+              </div>
+              <div class="rp-sc-err-tile${paraNotChangedCount === 0 ? ' is-zero' : ''}" style="--err-accent: #0891b2;">
+                <div class="rp-sc-err-head"><span>Paragraph</span><strong class="mono-num" style="color: #06b6d4;">${paraNotChangedCount}</strong></div>
+                <div class="rp-sc-err-meta">-${deductParaNotChanged}/para · -${paraDeduction}</div>
+              </div>
+              <div class="rp-sc-err-tile${totalPunctErrorCount === 0 ? ' is-zero' : ''}" style="--err-accent: var(--accent);">
+                <div class="rp-sc-err-head"><span>Punctuation</span><strong class="mono-num" style="color: var(--accent);">${totalPunctErrorCount}</strong></div>
+                <div class="rp-sc-err-meta">Ext ${computedPunctuationErrors.extra} · Left ${computedPunctuationErrors.left} · Wr ${computedPunctuationErrors.wrong} (-${punctuationDeduction})</div>
+              </div>
+            </div>
+          </div>
         </div>
 
-        <!-- CONCISE ERROR COLOR LEGEND BAR (Without duplicating penalty table rates above) -->
-        <div class="error-legend-bar" id="comparison-error-legend-bar">
-          <span style="color: var(--secondary); font-weight: 800;"><i class="fa-solid fa-palette"></i> Highlight Key:</span>
-          <div class="legend-badge"><span class="legend-color-box" style="background: rgba(239, 68, 68, 0.4);"></span> Spelling / Wrong</div>
-          <div class="legend-badge"><span class="legend-color-box" style="background: rgba(236, 72, 153, 0.4);"></span> Verb Form</div>
-          <div class="legend-badge"><span class="legend-color-box" style="background: rgba(14, 165, 233, 0.4);"></span> Singular / Plural</div>
-          <div class="legend-badge"><span class="legend-color-box" style="background: rgba(6, 182, 212, 0.4);"></span> Punctuation</div>
-          <div class="legend-badge"><span class="legend-color-box" style="background: rgba(245, 158, 11, 0.4);"></span> Capitalization</div>
-          <div class="legend-badge"><span class="legend-color-box" style="background: rgba(139, 92, 246, 0.4);"></span> Extra Word</div>
-          <div class="legend-badge"><span class="legend-color-box" style="background: #ef4444;"></span> Word Left</div>
-        </div>
+        <!-- 4. DOCKED HIGHLIGHT KEY + SIDE-BY-SIDE PASSAGE DIFF -->
+        <div class="rp-sc-diff-shell">
+          <div class="error-legend-bar" id="comparison-error-legend-bar" style="margin: 0;">
+            <span style="color: var(--secondary); font-weight: 800;"><i class="fa-solid fa-palette"></i> Highlight Key:</span>
+            <div class="legend-badge"><span class="legend-color-box" style="background: rgba(239, 68, 68, 0.4);"></span> Spelling / Wrong</div>
+            <div class="legend-badge"><span class="legend-color-box" style="background: rgba(236, 72, 153, 0.4);"></span> Verb Form</div>
+            <div class="legend-badge"><span class="legend-color-box" style="background: rgba(14, 165, 233, 0.4);"></span> Singular / Plural</div>
+            <div class="legend-badge"><span class="legend-color-box" style="background: rgba(6, 182, 212, 0.4);"></span> Punctuation</div>
+            <div class="legend-badge"><span class="legend-color-box" style="background: rgba(245, 158, 11, 0.4);"></span> Capitalization</div>
+            <div class="legend-badge"><span class="legend-color-box" style="background: rgba(139, 92, 246, 0.4);"></span> Extra Word</div>
+            <div class="legend-badge"><span class="legend-color-box" style="background: #ef4444;"></span> Word Left</div>
+          </div>
 
-        <!-- PASSAGE COMPARISON (Master Passage vs. User Transcription — Annotated) -->
-        ${(!refText || !userText) && !_isAsyncHydrated ? `
-          <div id="comparison-transcript-loading-banner" style="padding:10px 14px; border-radius:10px; border:1px solid rgba(37,99,235,0.3); background:rgba(37,99,235,0.08); color:var(--primary); font-size:12.5px; font-weight:700; display:flex; align-items:center; gap:8px;">
-            <span class="mini-spin"></span>
-            <span>Restoring saved Master Passage &amp; User Typed Passage from server...</span>
-          </div>
-        ` : ''}
-        <div id="comparison-passage-grid" style="display: flex; flex-direction: column; gap: 16px;">
-          <div style="display: flex; flex-direction: column; min-width: 0;">
-            <h4 style="margin: 0 0 8px 0; color: var(--secondary); font-size: 14px;">⌨️ Your Transcription — Annotated (${userTokens.length} Words • ${totalStrokesUser} Strokes)${isStrictAudioComparison ? ' <small style="font-size:11px; color:var(--primary); font-weight:700;">(Click any mistake to jump to Audio &amp; Outline)</small>' : ''}</h4>
-            <div class="watermark-text-container" style="background: var(--surface); border: 1.5px solid rgba(37,99,235,0.28); padding: 16px; border-radius: 10px; min-height: 200px; max-height: 460px; overflow-y: auto; line-height: 1.85; font-size: var(--master-passage-font-size, 15px); font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; color: var(--text); word-break: break-word; overflow-wrap: anywhere;">${annotatedUserHtml.length ? annotatedUserHtml.join(' ') : '<span style="color:var(--text-muted);">(No typed transcription recorded for this attempt)</span>'}</div>
-          </div>
-          <div style="display: flex; flex-direction: column; min-width: 0;">
-            <h4 style="margin: 0 0 8px 0; color: var(--secondary); font-size: 14px;">📑 Master Passage (${fullRefTokens.length} Words • ${totalStrokesMaterial} Strokes)${isStrictAudioComparison ? ' <small style="font-size:11px; color:var(--primary); font-weight:700;">(Click any word for Audio &amp; Outline)</small>' : ''}</h4>
-            <div class="watermark-text-container" style="background: var(--surface); border: 1px solid var(--border); padding: 16px; border-radius: 10px; min-height: 200px; max-height: 460px; overflow-y: auto; line-height: 1.85; font-size: var(--master-passage-font-size, 15px); color: var(--text); word-break: break-word; overflow-wrap: anywhere;">${annotatedRefHtml.length ? annotatedRefHtml.join(' ') : '<span style="color:var(--text-muted);">(Reference passage text not available for this record)</span>'}</div>
+          ${(!refText || !userText) && !_isAsyncHydrated ? `
+            <div id="comparison-transcript-loading-banner" style="padding:10px 14px; border-radius:10px; border:1px solid rgba(37,99,235,0.3); background:rgba(37,99,235,0.08); color:var(--primary); font-size:12.5px; font-weight:700; display:flex; align-items:center; gap:8px;">
+              <span class="mini-spin"></span>
+              <span>Restoring saved Master Passage &amp; User Typed Passage from server...</span>
+            </div>
+          ` : ''}
+          <div id="comparison-passage-grid" class="rp-sc-passage-grid">
+            <div class="rp-sc-passage-pane">
+              <div class="rp-sc-passage-pane-head">
+                <h4><i class="fa-solid fa-keyboard" style="color: var(--primary);"></i> Your Transcription (Annotated)</h4>
+                <span class="mono-num" style="font-size: 11px; font-weight: 700; color: var(--text-muted);">${userTokens.length} Words · ${totalStrokesUser} Strokes${isStrictAudioComparison ? ' · Click mistake for audio' : ''}</span>
+              </div>
+              <div class="watermark-text-container" style="flex: 1; background: var(--background); border: 1px solid rgba(37,99,235,0.28); border-top: 3px solid var(--primary); padding: 15px 16px; border-radius: 10px; min-height: 210px; max-height: 470px; overflow-y: auto; line-height: 1.85; font-size: var(--master-passage-font-size, 15px); font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; color: var(--text); word-break: break-word; overflow-wrap: anywhere;">${annotatedUserHtml.length ? annotatedUserHtml.join(' ') : '<span style="color:var(--text-muted);">(No typed transcription recorded for this attempt)</span>'}</div>
+            </div>
+            <div class="rp-sc-passage-pane">
+              <div class="rp-sc-passage-pane-head">
+                <h4><i class="fa-solid fa-file-lines" style="color: #10b981;"></i> Official Master Passage</h4>
+                <span class="mono-num" style="font-size: 11px; font-weight: 700; color: var(--text-muted);">${fullRefTokens.length} Words · ${totalStrokesMaterial} Strokes${isStrictAudioComparison ? ' · Click word for audio' : ''}</span>
+              </div>
+              <div class="watermark-text-container" style="flex: 1; background: var(--background); border: 1px solid var(--border); border-top: 3px solid #10b981; padding: 15px 16px; border-radius: 10px; min-height: 210px; max-height: 470px; overflow-y: auto; line-height: 1.85; font-size: var(--master-passage-font-size, 15px); color: var(--text); word-break: break-word; overflow-wrap: anywhere;">${annotatedRefHtml.length ? annotatedRefHtml.join(' ') : '<span style="color:var(--text-muted);">(Reference passage text not available for this record)</span>'}</div>
+            </div>
           </div>
         </div>
         <!-- Shorthand Pad & Annotation Side View mounts ONLY for Audio Dictation immediately after #comparison-passage-grid -->
 
-        <!-- SECTION-WISE MISTAKE & CORRECT WORDS BREAKDOWN -->
+        <!-- 5. SECTION-WISE MISTAKE & CORRECT WORDS BREAKDOWN -->
         ${window._lastEvaluatedSheetExportData.sectionWiseMistakeHtml}
 
         ${isStrictAudioComparison ? `
@@ -6833,42 +6977,61 @@ export function buildSectionWiseMistakeComparisonHtml(details, isPdfMode = false
   ];
 
   const correctList = details.correctWords || [];
-  const totalMistakeItems = sections.reduce((acc, s) => acc + s.items.length, 0);
+  const multiMistakeList = details.multiMistakeWords || [];
+  const totalMistakeItems = sections.reduce((acc, s) => acc + s.items.filter(it => !it.isSecondaryOnly).length, 0);
 
   const sectionCardsHtml = sections.map(sec => {
+    const countedLen = sec.items.filter(it => !it.isSecondaryOnly).length;
+    const secondaryLen = sec.items.length - countedLen;
     if (sec.items.length === 0) {
       return `
-        <div style="border: 1px solid #cbd5e1; border-left: 4px solid ${sec.color}; border-radius: 8px; padding: 10px 12px; background: ${isPdfMode ? '#ffffff' : 'var(--surface)'};">
+        <div style="border: 1px solid ${isPdfMode ? '#cbd5e1' : 'var(--border)'}; border-top: 3px solid ${sec.color}; border-radius: 10px; padding: 10px 12px; background: ${isPdfMode ? '#ffffff' : 'var(--background)'};">
           <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
-            <strong style="font-size: 12px; color: ${sec.color};">${sec.title}</strong>
-            <span style="font-size: 11px; font-weight: 800; color: #059669; background: rgba(16,185,129,0.12); padding: 2px 8px; border-radius: 999px;">✔ 0 Mistakes</span>
+            <strong style="font-size: 12px; color: ${isPdfMode ? sec.color : 'var(--secondary)'};">${sec.title}</strong>
+            <span style="font-size: 11px; font-weight: 800; color: #10b981; background: rgba(16,185,129,0.14); padding: 2px 8px; border-radius: 999px;">✔ 0 Mistakes</span>
           </div>
         </div>
       `;
     }
-    const rowsHtml = sec.items.map((item, idx) => `
-      <tr style="border-bottom: 1px solid rgba(148,163,184,0.22);">
-        <td style="padding: 5px 8px; font-weight: 700; color: #64748b; font-size: 11px;">#${idx + 1} (Word ${item.pos || '-'})</td>
-        <td style="padding: 5px 8px; font-weight: 800; color: #dc2626; background: rgba(239,68,68,0.06); font-family: monospace; font-size: 12px;"><s>${esc(item.userWord)}</s></td>
-        <td style="padding: 5px 8px; font-weight: 800; color: #059669; background: rgba(16,185,129,0.07); font-family: monospace; font-size: 12px;">${esc(item.refWord)}</td>
-        <td style="padding: 5px 8px; font-weight: 800; color: ${sec.color}; font-size: 11px; text-align: right;">-${item.deduct ?? 0}</td>
-      </tr>
-    `).join('');
+    const rowsHtml = sec.items.map((item, idx) => {
+      const subBadge = sec.key === 'punctErrors' && item.subType
+        ? `<span style="display:inline-block; margin-left:4px; padding:1px 5px; border-radius:4px; font-size:9.5px; font-weight:800; background:${item.subType === 'left' ? 'rgba(234,88,12,0.16)' : (item.subType === 'extra' ? 'rgba(139,92,246,0.16)' : 'rgba(2,132,199,0.16)')}; color:${item.subType === 'left' ? '#ea580c' : (item.subType === 'extra' ? '#8b5cf6' : '#0284c7')};">${item.subType === 'left' ? 'Punct Left' : (item.subType === 'extra' ? 'Punct Extra' : 'Punct Wrong')}</span>`
+        : '';
+      const alsoLine = item.isSecondaryOnly
+        ? `<div style="font-size:9.5px; color:${isPdfMode ? '#475569' : 'var(--text-muted)'}; font-weight:700; margin-top:2px;"><span style="display:inline-block; background:${isPdfMode ? '#e2e8f0' : 'rgba(148,163,184,0.22)'}; color:${isPdfMode ? '#334155' : 'var(--secondary)'}; padding:1px 5px; border-radius:4px; font-weight:800; margin-right:4px;">🚫 NOT COUNTED (0)</span> Higher mistake counted instead: <strong>${esc(item.countedInstead || '')}</strong></div>`
+        : (item.alsoDetected
+            ? `<div style="font-size:9.5px; color:${isPdfMode ? '#92400e' : '#f59e0b'}; font-weight:700; margin-top:2px;"><span style="display:inline-block; background:rgba(220,38,38,0.14); color:${isPdfMode ? '#b91c1c' : '#f87171'}; padding:1px 5px; border-radius:4px; font-weight:800; margin-right:4px;">✅ COUNTED</span> Not Counted (0): ${esc(item.alsoDetected)}</div>`
+            : '');
+      const deductCell = item.isSecondaryOnly
+        ? `<span style="display:inline-block; color:${isPdfMode ? '#475569' : 'var(--text-muted)'}; background:${isPdfMode ? '#e2e8f0' : 'rgba(148,163,184,0.18)'}; padding:1px 6px; border-radius:4px; font-weight:800; font-size:10px;">🚫 0 (Not Counted)</span>`
+        : `-${item.deduct ?? 0}`;
+      return `
+      <tr style="border-bottom: 1px solid rgba(148,163,184,0.22);${item.isSecondaryOnly ? ' opacity:0.88; background:rgba(148,163,184,0.06);' : ''}">
+        <td style="padding: 5px 8px; font-weight: 700; color: ${isPdfMode ? '#64748b' : 'var(--text-muted)'}; font-size: 11px;">#${idx + 1} (Word ${item.pos || '-'})${subBadge}</td>
+        <td style="padding: 5px 8px; font-weight: 800; color: ${isPdfMode ? '#dc2626' : '#f87171'}; background: rgba(239,68,68,0.07); font-family: monospace; font-size: 12px;"><s>${esc(item.userWord)}</s>${alsoLine}</td>
+        <td style="padding: 5px 8px; font-weight: 800; color: #10b981; background: rgba(16,185,129,0.08); font-family: monospace; font-size: 12px;">${esc(item.refWord)}</td>
+        <td style="padding: 5px 8px; font-weight: 800; color: ${sec.color}; font-size: 11px; text-align: right;">${deductCell}</td>
+      </tr>`;
+    }).join('');
+
+    const badgeText = secondaryLen > 0
+      ? `${countedLen} Counted + ${secondaryLen} Not Counted`
+      : `${countedLen} Mistake${countedLen > 1 ? 's' : ''}`;
 
     return `
-      <div style="border: 1px solid #cbd5e1; border-left: 4px solid ${sec.color}; border-radius: 8px; padding: 10px 12px; background: ${isPdfMode ? '#ffffff' : 'var(--surface)'};">
+      <div style="border: 1px solid ${isPdfMode ? '#cbd5e1' : 'var(--border)'}; border-top: 3px solid ${sec.color}; border-radius: 10px; padding: 10px 12px; background: ${isPdfMode ? '#ffffff' : 'var(--background)'};">
         <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom: 8px; flex-wrap: wrap;">
-          <strong style="font-size: 12.5px; color: ${sec.color};">${sec.title}</strong>
-          <span style="font-size: 11px; font-weight: 900; color: #fff; background: ${sec.color}; padding: 2px 9px; border-radius: 999px;">${sec.items.length} Mistake${sec.items.length > 1 ? 's' : ''}</span>
+          <strong style="font-size: 12.5px; color: ${isPdfMode ? sec.color : 'var(--secondary)'};">${sec.title}</strong>
+          <span style="font-size: 11px; font-weight: 900; color: #fff; background: ${sec.color}; padding: 2px 9px; border-radius: 999px;">${badgeText}</span>
         </div>
-        <div style="max-height: ${isPdfMode ? 'none' : '210px'}; overflow-y: auto; overflow-x: auto; -webkit-overflow-scrolling: touch; border: 1px solid rgba(148,163,184,0.3); border-radius: 6px;">
+        <div style="max-height: ${isPdfMode ? 'none' : '210px'}; overflow-y: auto; overflow-x: auto; -webkit-overflow-scrolling: touch; border: 1px solid ${isPdfMode ? 'rgba(148,163,184,0.3)' : 'var(--border)'}; border-radius: 8px;">
           <table style="width: 100%; min-width: 360px; border-collapse: collapse; text-align: left;">
             <thead>
-              <tr style="background: ${sec.bg}; font-size: 10.5px; text-transform: uppercase; color: #334155;">
-                <th style="padding: 5px 8px;">Pos #</th>
-                <th style="padding: 5px 8px; color: #b91c1c;">❌ ${sec.wrongLabel}</th>
-                <th style="padding: 5px 8px; color: #047857;">✅ ${sec.rightLabel}</th>
-                <th style="padding: 5px 8px; text-align: right;">Deducted</th>
+              <tr style="background: ${sec.bg}; font-size: 10.5px; text-transform: uppercase; color: ${isPdfMode ? '#334155' : 'var(--secondary)'};">
+                <th style="padding: 6px 8px;">Pos #</th>
+                <th style="padding: 6px 8px; color: ${isPdfMode ? '#b91c1c' : '#f87171'};">❌ ${sec.wrongLabel}</th>
+                <th style="padding: 6px 8px; color: #10b981;">✅ ${sec.rightLabel}</th>
+                <th style="padding: 6px 8px; text-align: right;">Deducted</th>
               </tr>
             </thead>
             <tbody>${rowsHtml}</tbody>
@@ -6878,26 +7041,59 @@ export function buildSectionWiseMistakeComparisonHtml(details, isPdfMode = false
     `;
   }).join('');
 
+  const multiMistakeSectionHtml = multiMistakeList.length > 0
+    ? `
+      <div style="border: 1px solid ${isPdfMode ? '#f59e0b' : 'rgba(245,158,11,0.45)'}; border-top: 3px solid #d97706; border-radius: 10px; padding: 10px 12px; background: ${isPdfMode ? '#fffbeb' : 'rgba(245,158,11,0.06)'};">
+        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; flex-wrap: wrap; gap: 6px;">
+          <strong style="font-size: 12.5px; color: ${isPdfMode ? '#b45309' : '#f59e0b'};">⚖️ Highest-Mistake Words — 2+ Mistakes on Same Word (${multiMistakeList.length} Word${multiMistakeList.length > 1 ? 's' : ''})</strong>
+          <span style="font-size: 10.5px; font-weight: 800; color: ${isPdfMode ? '#92400e' : 'var(--text-muted)'};">Both mistakes shown below • Only the highest deduction is counted</span>
+        </div>
+        <div style="max-height: ${isPdfMode ? 'none' : '210px'}; overflow-y: auto; overflow-x: auto; border: 1px solid rgba(217,119,6,0.28); border-radius: 8px;">
+          <table style="width: 100%; min-width: 420px; border-collapse: collapse; text-align: left;">
+            <thead>
+              <tr style="background: rgba(245,158,11,0.14); font-size: 10.5px; text-transform: uppercase; color: ${isPdfMode ? '#78350f' : 'var(--secondary)'};">
+                <th style="padding: 6px 8px;">Word #</th>
+                <th style="padding: 6px 8px;">Typed vs Master</th>
+                <th style="padding: 6px 8px;">✅ Counted Mistake (Deducted)</th>
+                <th style="padding: 6px 8px;">🚫 Not Counted Mistake(s) (0 Deduction)</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${multiMistakeList.map((mm, idx) => `
+                <tr style="border-bottom: 1px solid rgba(217,119,6,0.18);">
+                  <td style="padding: 5px 8px; font-size: 11px; font-weight: 700; color: ${isPdfMode ? '#64748b' : 'var(--text-muted)'};">#${idx + 1} (Word ${mm.pos || '-'})</td>
+                  <td style="padding: 5px 8px; font-family: monospace; font-size: 12px;"><s style="color:#f87171; font-weight:800;">${esc(mm.userWord)}</s> → <strong style="color:#10b981;">${esc(mm.refWord)}</strong></td>
+                  <td style="padding: 5px 8px; font-size: 11.5px; font-weight: 800; color: ${isPdfMode ? '#b91c1c' : '#f87171'};"><span style="display:inline-block; background:rgba(220,38,38,0.14); color:${isPdfMode ? '#b91c1c' : '#f87171'}; padding:1px 6px; border-radius:4px; font-size:10px; font-weight:800; margin-right:4px;">✅ COUNTED</span> ${esc(mm.countedLabel)}</td>
+                  <td style="padding: 5px 8px; font-size: 11.5px; font-weight: 700; color: ${isPdfMode ? '#475569' : 'var(--text-muted)'};"><span style="display:inline-block; background:${isPdfMode ? '#e2e8f0' : 'rgba(148,163,184,0.2)'}; color:${isPdfMode ? '#334155' : 'var(--secondary)'}; padding:1px 6px; border-radius:4px; font-size:10px; font-weight:800; margin-right:4px;">🚫 NOT COUNTED (0)</span> ${esc((mm.skippedLabels || []).join(', '))}</td>
+                </tr>
+              `).join('')}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    `
+    : '';
+
   const correctPillsHtml = correctList.length > 0
-    ? correctList.map(c => `<span style="display:inline-block; padding: 2px 7px; margin: 2px; border-radius: 5px; background: rgba(16,185,129,0.12); border: 1px solid rgba(16,185,129,0.35); color: #065f46; font-size: 11px; font-family: monospace; font-weight: 700;">#${c.pos}: ${esc(c.refWord)}</span>`).join('')
-    : '<span style="font-size: 11.5px; color: #64748b;">No exact matched words recorded in this attempt.</span>';
+    ? correctList.map(c => `<span class="rp-sc-correct-pill" style="display:inline-block; padding: 2px 7px; margin: 2px; border-radius: 5px; background: rgba(16,185,129,0.12); border: 1px solid rgba(16,185,129,0.35); color: #065f46; font-size: 11px; font-family: monospace; font-weight: 700;">#${c.pos}: ${esc(c.refWord)}</span>`).join('')
+    : `<span style="font-size: 11.5px; color: ${isPdfMode ? '#64748b' : 'var(--text-muted)'};">No exact matched words recorded in this attempt.</span>`;
 
   return `
-    <div style="background: ${isPdfMode ? '#f8fafc' : 'var(--surface)'}; border: 1.5px solid #94a3b8; border-radius: 10px; padding: 14px 16px; display: flex; flex-direction: column; gap: 10px;">
-      <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; border-bottom: 1px solid #cbd5e1; padding-bottom: 8px;">
+    <div style="background: ${isPdfMode ? '#f8fafc' : 'var(--surface)'}; border: 1px solid ${isPdfMode ? '#94a3b8' : 'var(--border)'}; border-radius: 14px; padding: 16px 18px; display: flex; flex-direction: column; gap: 12px;">
+      <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; border-bottom: 1px solid ${isPdfMode ? '#cbd5e1' : 'var(--border)'}; padding-bottom: 10px;">
         <div>
           <strong style="font-size: 14px; color: ${isPdfMode ? '#1e3a8a' : 'var(--secondary)'};">
             🔍 Section-Wise Mistake &amp; Correct Word Breakdown (What You Typed vs. Official Master Word)
           </strong>
-          <div style="font-size: 11.5px; color: #64748b; margin-top: 2px;">
+          <div style="font-size: 11.5px; color: ${isPdfMode ? '#64748b' : 'var(--text-muted)'}; margin-top: 2px;">
             Complete side-by-side table of every mistake made in each category alongside all verified correct words.
           </div>
         </div>
         <div style="display: flex; gap: 6px; flex-wrap: wrap;">
-          <span style="background: rgba(239,68,68,0.14); color: #b91c1c; border: 1px solid rgba(239,68,68,0.35); padding: 3px 10px; border-radius: 999px; font-size: 11px; font-weight: 800;">
+          <span style="background: rgba(239,68,68,0.14); color: ${isPdfMode ? '#b91c1c' : '#f87171'}; border: 1px solid rgba(239,68,68,0.35); padding: 3px 10px; border-radius: 999px; font-size: 11px; font-weight: 800;">
             ❌ Total Section Mistakes: ${totalMistakeItems}
           </span>
-          <span style="background: rgba(16,185,129,0.14); color: #047857; border: 1px solid rgba(16,185,129,0.35); padding: 3px 10px; border-radius: 999px; font-size: 11px; font-weight: 800;">
+          <span style="background: rgba(16,185,129,0.14); color: ${isPdfMode ? '#047857' : '#34d399'}; border: 1px solid rgba(16,185,129,0.35); padding: 3px 10px; border-radius: 999px; font-size: 11px; font-weight: 800;">
             ✅ Total Exact Correct Words: ${correctList.length}
           </span>
         </div>
@@ -6905,10 +7101,11 @@ export function buildSectionWiseMistakeComparisonHtml(details, isPdfMode = false
       <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); gap: 10px;">
         ${sectionCardsHtml}
       </div>
-      <div style="border: 1px solid #86efac; border-left: 4px solid #10b981; border-radius: 8px; padding: 10px 12px; background: ${isPdfMode ? '#ffffff' : 'var(--background)'};">
+      ${multiMistakeSectionHtml}
+      <div style="border: 1px solid ${isPdfMode ? '#86efac' : 'rgba(16,185,129,0.35)'}; border-top: 3px solid #10b981; border-radius: 10px; padding: 10px 12px; background: ${isPdfMode ? '#ffffff' : 'var(--background)'};">
         <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; flex-wrap: wrap; gap: 6px;">
-          <strong style="font-size: 12.5px; color: #059669;">Section H: ✅ Verified Exact Matched Correct Words (${correctList.length} Words)</strong>
-          <span style="font-size: 10.5px; font-weight: 700; color: #047857;">0.00 Deduction • 100% Matched with Master Passage</span>
+          <strong style="font-size: 12.5px; color: #10b981;">Section H: ✅ Verified Exact Matched Correct Words (${correctList.length} Words)</strong>
+          <span style="font-size: 10.5px; font-weight: 700; color: ${isPdfMode ? '#047857' : '#34d399'};">0.00 Deduction • 100% Matched with Master Passage</span>
         </div>
         <div style="max-height: ${isPdfMode ? 'none' : '120px'}; overflow-y: auto; line-height: 1.6;">
           ${correctPillsHtml}

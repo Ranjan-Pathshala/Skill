@@ -2603,16 +2603,18 @@ window.updatePyramidConfigFromInputs = function() {
         const incEl = document.getElementById('pyramid-step-wpm');
         const wpmSelect = document.getElementById('audio-tab-target-wpm-select');
         const startWpm = Math.max(35, Math.min(220, parseInt(wpmSelect?.value || String(st.baseWpm || window.detectedSourceAudioBaseWpm || 80), 10) || 80));
+        const inputCeiling = parseInt(maxEl?.max || '250', 10);
+        const effMaxWpm = (Number.isFinite(inputCeiling) && inputCeiling >= 80 && inputCeiling <= 320) ? inputCeiling : 250;
 
         const direction = dirEl && ['up', 'down', 'pyramid'].includes(dirEl.value) ? dirEl.value : (st.direction || 'up');
-        let targetWpm = Math.max(35, Math.min(250, parseInt(maxEl?.value || String(st.targetWpm || 120), 10) || 120));
+        let targetWpm = Math.max(35, Math.min(effMaxWpm, parseInt(maxEl?.value || String(st.targetWpm || 120), 10) || 120));
         // If user switches to Decrease and target is still above startWpm, snap target below startWpm for immediate clarity
         if (dirEl && st.direction !== direction) {
             if (direction === 'down' && targetWpm >= startWpm) {
                 targetWpm = Math.max(35, startWpm - 20);
                 if (maxEl) maxEl.value = String(targetWpm);
             } else if (direction === 'up' && targetWpm <= startWpm) {
-                targetWpm = Math.min(250, startWpm + 30);
+                targetWpm = Math.min(effMaxWpm, startWpm + 30);
                 if (maxEl) maxEl.value = String(targetWpm);
             }
         }
@@ -2672,12 +2674,15 @@ window.togglePyramidSpeedRampMode = function() {
         const btn = document.getElementById('pyramid-drill-toggle-btn');
         const audio = getActiveDictationAudioElement();
         const wpmSelect = document.getElementById('audio-tab-target-wpm-select');
+        const maxEl = document.getElementById('pyramid-target-max-wpm');
+        const inputCeiling = parseInt(maxEl?.max || '250', 10);
+        const effMaxWpm = (Number.isFinite(inputCeiling) && inputCeiling >= 80 && inputCeiling <= 320) ? inputCeiling : 250;
         const startWpm = Math.max(35, Math.min(220, parseInt(wpmSelect?.value || String(window.detectedSourceAudioBaseWpm || 80), 10) || 80));
 
         if (st.active) {
             st.baseWpm = startWpm;
             const direction = st.direction || 'up';
-            const targetWpm = Math.max(35, Math.min(250, Number(st.targetWpm || st.maxWpm || (direction === 'down' ? startWpm - 20 : startWpm + 30))));
+            const targetWpm = Math.max(35, Math.min(effMaxWpm, Number(st.targetWpm || st.maxWpm || (direction === 'down' ? startWpm - 20 : startWpm + 30))));
             const stepInc = Math.max(2, Math.min(50, Number(st.stepIncrementWpm || 10)));
             const intervalSec = Math.max(10, Math.min(600, Number(st.stepIntervalSec || 60)));
             st.targetWpm = targetWpm;

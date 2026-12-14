@@ -441,6 +441,20 @@
           <label>Audio Master Passage / Transcription Text <span class="required-star">*</span></label>
           <textarea id="adm-upload-audio-passage" class="form-control" rows="3" placeholder="Paste master transcription passage..." oninput="autoCalculateAudioWordsAndStrokes()"></textarea>
           <div id="adm-audio-auto-stats" style="font-size: 11px; color: var(--primary); font-weight: 600; margin-top: 4px;"></div>
+          <div id="group-adm-audio-base-wpm" style="margin-top: 10px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 10px; background: var(--background); display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px;">
+            <div style="flex: 1; min-width: 210px;">
+              <label for="adm-upload-audio-base-wpm" style="margin: 0 0 2px; font-size: 12px; font-weight: 800; color: var(--secondary); display: block;">
+                🎙️ Recorded Audio Speed — Base WPM (1.0x Playback Rate)
+              </label>
+              <small style="font-size: 11px; color: var(--text-muted); display: block;">
+                Enter the exact speed at which this audio was recorded (e.g., 80, 100, 120 WPM). The player treats this WPM as 1.0x and scales all other speeds accurately.
+              </small>
+            </div>
+            <div style="display: inline-flex; align-items: center; gap: 6px;">
+              <input type="number" id="adm-upload-audio-base-wpm" class="form-control" min="40" max="240" step="5" placeholder="80" style="width: 110px; margin: 0; font-weight: 800; text-align: center;">
+              <span style="font-size: 11.5px; font-weight: 800; color: var(--primary); white-space: nowrap;">WPM = 1.0x</span>
+            </div>
+          </div>
         </div>
 
         <!-- Audio / Video Playback Trim Window (Start & End Time) + Multi-Audio Merger -->
@@ -1737,17 +1751,17 @@
             </div>
             <div class="form-group" style="margin-bottom: 0;">
               <label id="eval-initial-words-label">✂️ Initial Words / Strokes Shown to Candidate</label>
-              <div style="display: flex; gap: 6px; align-items: center;">
-                <select id="eval-initial-words-mode" class="form-control" style="flex: 1.25;" onchange="handleEvalInitialWordsModeChange()">
+              <div style="display: flex; gap: 8px; align-items: center; flex-wrap: wrap;">
+                <select id="eval-initial-words-mode" class="form-control" style="flex: 1 1 200px; min-width: 180px; margin: 0;" onchange="handleEvalInitialWordsModeChange()">
                   <option value="all" selected>📖 Show All Complete Passage</option>
                   <option value="custom" id="eval-initial-words-custom-opt">✂️ Show Specific Initial Words (1 Space = 1 Word)</option>
                 </select>
-                <div id="eval-initial-words-input-wrap" style="flex: 0.95; display: none; position: relative; align-items: center;">
-                  <input type="number" id="eval-initial-words" class="form-control" value="" min="0" placeholder="Words count" style="padding-right: 58px;" oninput="const sel=document.getElementById('eval-initial-words-mode'); if(sel){ sel.value = (parseInt(this.value||'0') > 0) ? 'custom' : 'all'; }">
-                  <span id="eval-initial-words-unit-badge" style="position: absolute; right: 8px; font-size: 10px; font-weight: 800; padding: 2px 6px; border-radius: 6px; background: rgba(37,99,235,0.12); color: var(--primary); pointer-events: none;">Words</span>
+                <div id="eval-initial-words-input-wrap" style="flex: 0.9 1 165px; min-width: 155px; display: none; align-items: stretch; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; background: var(--surface);">
+                  <input type="number" id="eval-initial-words" class="form-control" value="" min="0" placeholder="Words" style="border: none; border-radius: 0; margin: 0; flex: 1; min-width: 78px; padding: 8px 10px; box-shadow: none;" oninput="const sel=document.getElementById('eval-initial-words-mode'); if(sel){ sel.value = (parseInt(this.value||'0') > 0) ? 'custom' : 'all'; }">
+                  <span id="eval-initial-words-unit-badge" style="display: inline-flex; align-items: center; justify-content: center; padding: 0 10px; font-size: 11px; font-weight: 800; white-space: nowrap; flex-shrink: 0; border-left: 1px solid var(--border); background: rgba(37,99,235,0.12); color: var(--primary);">Words</span>
                 </div>
               </div>
-              <small id="eval-initial-words-helper" style="font-size: 10.5px; color: var(--text-muted); font-weight: 600; display: block; margin-top: 3px;">
+              <small id="eval-initial-words-helper" style="font-size: 10.5px; color: var(--text-muted); font-weight: 600; display: block; margin-top: 4px;">
                 Mode: 1 Space = 1 Word (Admin enters number of Initial Words to display).
               </small>
             </div>
@@ -2757,6 +2771,16 @@
           </div>
           <p style="margin: 0; font-size: 11.5px; color: var(--text-muted); flex: 1;">Background server job that checks <strong>all</strong> upcoming Live Tests on schedule, sends configured alerts, and auto-publishes finished results.</p>
           <div id="auto-lastrun-liveTestReminders" style="font-size: 10.5px; color: var(--text-muted); font-weight: 600;">Last run: Not yet</div>
+          <div style="display: flex; justify-content: space-between; align-items: center; gap: 6px; flex-wrap: wrap; background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 6px 8px;">
+            <label style="display: inline-flex; align-items: center; gap: 6px; font-size: 11px; font-weight: 800; color: var(--secondary); cursor: pointer; margin: 0;">
+              <input type="checkbox" id="admin-livetest-student-email-toggle" checked onchange="if(typeof window.toggleAdminLiveTestStudentEmails==='function') window.toggleAdminLiveTestStudentEmails(this.checked)" style="width: 14px; height: 14px; accent-color: #059669; margin: 0;">
+              <span><i class="fa-solid fa-envelope-circle-check" style="color: #059669;"></i> Send Live Test Emails to Users</span>
+            </label>
+            <div style="display: inline-flex; align-items: center; gap: 5px;">
+              <button type="button" id="admin-livetest-student-email-btn" class="btn btn-secondary btn-sm" style="min-height: 22px; padding: 2px 7px; font-size: 10px; font-weight: 800;" onclick="if(typeof window.toggleAdminLiveTestStudentEmails==='function') window.toggleAdminLiveTestStudentEmails()">Stop Emails</button>
+              <span id="admin-livetest-student-email-badge" style="font-size: 10px; font-weight: 800; color: #059669; background: rgba(16,185,129,0.14); padding: 2px 6px; border-radius: 6px;">ON</span>
+            </div>
+          </div>
           <div style="display: flex; gap: 6px; align-items: center; flex-wrap: wrap;">
             <select id="admin-livetest-reminder-channel-select" class="form-control" style="flex: 1; min-width: 130px; min-height: 32px; padding: 3px 7px; font-size: 11px; font-weight: 700; margin: 0;" title="Reminder Dispatch Channel">
               <option value="both" selected>Email + Telegram (Both)</option>

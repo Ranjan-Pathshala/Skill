@@ -279,16 +279,28 @@ const STENO_ABBREVIATION_PHRASE_GROUPS: readonly (readonly string[])[] = [
   ['ms', 'miss'],
   ['dr', 'doctor'],
   ['prof', 'professor'],
-  ['govt', 'gov', 'government'],
+  ['govt', 'gov', 'gvt', 'government'],
   ['dept', 'deptt', 'department'],
-  ['hon', 'honble', 'honourable', 'honorable'],
-  ['sh', 'shri'],
-  ['smt', 'shrimati'],
+  ['hon', 'honble', 'hounrable', 'honurable', 'honourable', 'honorable'],
+  ['rt hon', 'rt honble', 'right hon', 'right honble', 'right honourable', 'right honorable'],
+  ['sh', 'shri', 'shree'],
+  ['smt', 'shrimati', 'srimati'],
+  ['madam', 'madame'],
   ['pm', 'prime minister'],
   ['cm', 'chief minister'],
   ['mp', 'member of parliament'],
   ['mla', 'member of legislative assembly'],
   ['mlc', 'member of legislative council'],
+  ['mos', 'minister of state'],
+  ['cji', 'chief justice of india'],
+  ['cag', 'comptroller and auditor general'],
+  ['ag', 'attorney general'],
+  ['cbi', 'central bureau of investigation'],
+  ['dm', 'district magistrate'],
+  ['sdm', 'sub divisional magistrate'],
+  ['dgp', 'director general of police'],
+  ['igp', 'inspector general of police'],
+  ['dsp', 'deputy superintendent of police'],
   ['rs', 'inr', 'rupee', 'rupees'],
   ['no', 'num', 'number'],
   ['nos', 'numbers'],
@@ -341,7 +353,7 @@ const STENO_ABBREVIATION_PHRASE_GROUPS: readonly (readonly string[])[] = [
   ['para', 'paragraph'],
   ['paras', 'paragraphs'],
   ['dist', 'distt', 'district'],
-  ['gen', 'general'],
+  ['gen', 'genl', 'general'],
   ['col', 'colonel'],
   ['capt', 'captain'],
   ['maj', 'major'],
@@ -376,6 +388,7 @@ const STENO_ABBREVIATION_PHRASE_GROUPS: readonly (readonly string[])[] = [
   ['sc', 'supreme court'],
   ['hc', 'high court'],
   ['adv', 'advocate'],
+  ['advt', 'advertisement'],
   ['art', 'article'],
   ['cl', 'clause'],
   ['ch', 'chap', 'chapter'],
@@ -397,7 +410,6 @@ const STENO_ABBREVIATION_PHRASE_GROUPS: readonly (readonly string[])[] = [
   ['ed', 'edition', 'editor'],
   ['ex', 'example'],
   ['hq', 'headquarters'],
-  ['intl', 'international'],
   ['mg', 'milligram', 'milligrams'],
   ['ml', 'milliliter', 'millilitre', 'milliliters', 'millilitres'],
   ['ft', 'foot', 'feet'],
@@ -408,8 +420,136 @@ const STENO_ABBREVIATION_PHRASE_GROUPS: readonly (readonly string[])[] = [
   ['steno', 'stenographer', 'stenography'],
   ['parl', 'parliament', 'parliamentary'],
   ['const', 'constitution', 'constitutional'],
-  ['p.m.', 'pm'],
-  ['a.m.', 'am'],
+  ['amend', 'amendment'],
+  ['amends', 'amendments'],
+  ['notif', 'notification'],
+  ['circ', 'circular'],
+  ['memo', 'memorandum'],
+  ['res', 'resolution'],
+  ['corresp', 'correspondence'],
+  ['comm', 'committee'],
+  ['conf', 'conference'],
+  ['legis', 'legislative', 'legislature'],
+  ['jud', 'judicial', 'judiciary'],
+  ['exec', 'executive'],
+  ['hony', 'honorary'],
+  ['gaz', 'gazette'],
+  ['sch', 'sched', 'schedule'],
+  ['appx', 'appendix'],
+  ['encl', 'enclosed', 'enclosure'],
+  ['vid', 'vide'],
+  ['bona fide', 'bonafide'],
+  ['suo motu', 'suo moto'],
+  ['ex officio', 'exofficio'],
+  ['vice versa', 'viceversa'],
+  ['cent per cent', 'hundred percent', 'hundred per cent'],
+  // UK / US & common steno transcription spelling variants (Audio & Pitman only)
+  ['favour', 'favor'],
+  ['favours', 'favors'],
+  ['favoured', 'favored'],
+  ['favourable', 'favorable'],
+  ['favourite', 'favorite'],
+  ['colour', 'color'],
+  ['colours', 'colors'],
+  ['coloured', 'colored'],
+  ['labour', 'labor'],
+  ['labours', 'labors'],
+  ['laboured', 'labored'],
+  ['behaviour', 'behavior'],
+  ['neighbour', 'neighbor'],
+  ['neighbours', 'neighbors'],
+  ['honour', 'honor'],
+  ['honours', 'honors'],
+  ['honoured', 'honored'],
+  ['endeavour', 'endeavor'],
+  ['endeavours', 'endeavors'],
+  ['endeavoured', 'endeavored'],
+  ['vigour', 'vigor'],
+  ['humour', 'humor'],
+  ['rumour', 'rumor'],
+  ['centre', 'center'],
+  ['centres', 'centers'],
+  ['centred', 'centered'],
+  ['theatre', 'theater'],
+  ['metre', 'meter'],
+  ['metres', 'meters'],
+  ['litre', 'liter'],
+  ['litres', 'liters'],
+  ['programme', 'program'],
+  ['programmes', 'programs'],
+  ['organisation', 'organization'],
+  ['organisations', 'organizations'],
+  ['organise', 'organize'],
+  ['organised', 'organized'],
+  ['organising', 'organizing'],
+  ['realise', 'realize'],
+  ['realised', 'realized'],
+  ['realisation', 'realization'],
+  ['recognise', 'recognize'],
+  ['recognised', 'recognized'],
+  ['recognisation', 'recognition'],
+  ['emphasise', 'emphasize'],
+  ['emphasised', 'emphasized'],
+  ['analyse', 'analyze'],
+  ['analysed', 'analyzed'],
+  ['utilise', 'utilize'],
+  ['utilised', 'utilized'],
+  ['utilisation', 'utilization'],
+  ['modernise', 'modernize'],
+  ['modernisation', 'modernization'],
+  ['globalisation', 'globalization'],
+  ['privatisation', 'privatization'],
+  ['industrialisation', 'industrialization'],
+  ['specialise', 'specialize'],
+  ['specialised', 'specialized'],
+  ['finalise', 'finalize'],
+  ['finalised', 'finalized'],
+  ['prioritise', 'prioritize'],
+  ['prioritised', 'prioritized'],
+  ['authorise', 'authorize'],
+  ['authorised', 'authorized'],
+  ['criticise', 'criticize'],
+  ['criticised', 'criticized'],
+  ['summarise', 'summarize'],
+  ['summarised', 'summarized'],
+  ['defence', 'defense'],
+  ['offence', 'offense'],
+  ['offences', 'offenses'],
+  ['licence', 'license'],
+  ['judgement', 'judgment'],
+  ['acknowledgement', 'acknowledgment'],
+  ['fulfil', 'fulfill'],
+  ['fulfilment', 'fulfillment'],
+  ['enrol', 'enroll'],
+  ['enrolment', 'enrollment'],
+  ['instalment', 'installment'],
+  ['instalments', 'installments'],
+  ['skilful', 'skillful'],
+  ['counsellor', 'counselor'],
+  ['travelling', 'traveling'],
+  ['travelled', 'traveled'],
+  ['cancelled', 'canceled'],
+  ['enquiry', 'inquiry'],
+  ['enquiries', 'inquiries'],
+  ['despatch', 'dispatch'],
+  ['despatched', 'dispatched'],
+  ['alright', 'all right'],
+  ['cooperate', 'co operate'],
+  ['cooperation', 'co operation'],
+  ['coordinate', 'co ordinate'],
+  ['coordination', 'co ordination'],
+  ['subcommittee', 'sub committee'],
+  ['cannot', 'can not'],
+  ['grey', 'gray'],
+  ['practise', 'practice'],
+  ['adviser', 'advisor'],
+  ['medieval', 'mediaeval'],
+  ['encyclopaedia', 'encyclopedia'],
+  ['ageing', 'aging'],
+  ['sceptical', 'skeptical'],
+  ['focused', 'focussed'],
+  ['benefited', 'benefitted'],
+  ['worshipped', 'worshiped'],
 ];
 
 const STENO_SINGLE_ABBR_CANONICAL = new Map<string, string>();
@@ -432,7 +572,7 @@ for (const group of STENO_ABBREVIATION_PHRASE_GROUPS) {
 STENO_MULTI_ABBR_PHRASES.sort((a, b) => b.words.length - a.words.length);
 
 const NUMBER_UNITS: Record<string, number> = {
-  zero: 0, nil: 0, oh: 0,
+  zero: 0, nil: 0, oh: 0, nought: 0, naught: 0,
   one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9,
   ten: 10, eleven: 11, twelve: 12, thirteen: 13, fourteen: 14, fifteen: 15,
   sixteen: 16, seventeen: 17, eighteen: 18, nineteen: 19,
@@ -555,6 +695,19 @@ function consumeNumberSequence(
     const cleaned = cleanStenoLookupWord(rawTok);
     if (!cleaned) break;
 
+    // Allow "a" immediately before a scale word ("a hundred", "a thousand", "a lakh", "a crore")
+    if (cleaned === 'a' && !sawNumber && idx + 1 < rawTokens.length) {
+      const nextScaleKey = cleanStenoLookupWord(rawTokens[idx + 1]);
+      if (Object.prototype.hasOwnProperty.call(NUMBER_SCALES, nextScaleKey)) {
+        current = 1;
+        sawNumber = true;
+        idx++;
+        consumed = idx - startIdx;
+        continue;
+      }
+      break;
+    }
+
     // Allow "and" only in the middle of a number phrase (e.g. "one hundred and five")
     if (cleaned === 'and' && sawNumber && idx + 1 < rawTokens.length) {
       const peekParts = cleanStenoLookupWord(rawTokens[idx + 1]).split('-').filter(Boolean);
@@ -597,7 +750,8 @@ function consumeNumberSequence(
     }
 
     // Avoid merging two independent adjacent unit numbers like "one two" unless part of a compound
-    // (e.g., after a scale or tens is fine, e.g., "twenty five", "two hundred five", "two thousand twenty four")
+    // (e.g., after a scale or tens is fine, e.g., "twenty five", "two hundred five", "two thousand twenty four",
+    // or spoken years like "nineteen ninety five" -> 1995, "twenty twenty four" -> 2024)
     let localAccepted = false;
     for (const part of subParts) {
       if (Object.prototype.hasOwnProperty.call(ORDINAL_WORDS, part)) {
@@ -611,18 +765,36 @@ function consumeNumberSequence(
         sawNumber = true;
         localAccepted = true;
       } else if (Object.prototype.hasOwnProperty.call(NUMBER_UNITS, part)) {
-        // Don't swallow "a" or separate adjacent small numbers like "five six"
+        const unitVal = NUMBER_UNITS[part];
+        // Spoken year pattern: "twenty fourteen" -> 2014, "nineteen oh five" -> 1905
+        if (sawNumber && total === 0 && current >= 11 && current <= 20 && (unitVal >= 10 || part === 'oh')) {
+          current = current * 100 + unitVal;
+          localAccepted = true;
+          continue;
+        }
+        // Don't swallow separate adjacent small numbers like "five six"
         if (sawNumber && current > 0 && current < 20) {
           return { consumed, value: String(total + current) + decimalPart, isOrdinal, hasPercent: false };
         }
-        current += NUMBER_UNITS[part];
+        current += unitVal;
         sawNumber = true;
         localAccepted = true;
       } else if (Object.prototype.hasOwnProperty.call(NUMBER_TENS, part)) {
+        const tensVal = NUMBER_TENS[part];
+        // Spoken year pattern: "nineteen ninety five" -> 1995, "twenty twenty four" -> 2024
+        if (
+          sawNumber &&
+          total === 0 &&
+          ((current >= 11 && current <= 19) || (current === 20 && tensVal >= 20 && tensVal <= 90))
+        ) {
+          current = current * 100 + tensVal;
+          localAccepted = true;
+          continue;
+        }
         if (sawNumber && current > 0 && current < 100) {
           return { consumed, value: String(total + current) + decimalPart, isOrdinal, hasPercent: false };
         }
-        current += NUMBER_TENS[part];
+        current += tensVal;
         sawNumber = true;
         localAccepted = true;
       } else if (Object.prototype.hasOwnProperty.call(NUMBER_SCALES, part)) {
@@ -707,23 +879,43 @@ export function buildEvaluationTokens(
     return stripPct ? p.replace(/%/g, '') : p;
   };
 
+  const extractAbbrClausePunct = (rawStr: string): string => {
+    const trailingOnly = String(rawStr || '').replace(/^[(\[{"'“‘]+/, '').replace(/[)\]”’"']+$/, '');
+    const hasInternalOrAbbrDot =
+      /^[A-Za-z][A-Za-z'’]{0,8}\.$/.test(trailingOnly) ||
+      /^(?:[A-Za-z]{1,4}\.){2,}$/.test(trailingOnly);
+    const abbrClauseMatch = /^(?:[A-Za-z][A-Za-z'’]{0,8}\.|(?:[A-Za-z]{1,4}\.){2,})([,;?!:])$/.exec(trailingOnly);
+    const rawForPunct = hasInternalOrAbbrDot
+      ? ''
+      : (abbrClauseMatch ? abbrClauseMatch[1] : rawStr);
+    return extractTokenPunctuation(rawForPunct, punctMode);
+  };
+
   let idx = 0;
   while (idx < rawTokens.length) {
     if (enableStenoEquivalence) {
-      // 1. Check multi-word abbreviation phrases first (e.g. "prime minister" -> "__ABBR__prime_minister")
+      // 1. Check multi-word abbreviation phrases first (e.g. "prime minister", "Rt. Hon." -> "__ABBR__...")
       let matchedMultiAbbr: { len: number; canonical: string } | null = null;
       for (const phrase of STENO_MULTI_ABBR_PHRASES) {
         if (idx + phrase.words.length > rawTokens.length) continue;
         let allMatch = true;
         for (let k = 0; k < phrase.words.length; k++) {
-          if (cleanStenoLookupWord(rawTokens[idx + k]) !== phrase.words[k]) {
+          const tokTrimmed = rawTokens[idx + k].trim();
+          if (cleanStenoLookupWord(tokTrimmed) !== phrase.words[k]) {
             allMatch = false;
             break;
           }
-          // Don't merge across sentence-ending punctuation before the final word of phrase
-          if (k < phrase.words.length - 1 && /[.?!;]$/.test(rawTokens[idx + k].trim())) {
-            allMatch = false;
-            break;
+          // Don't merge across sentence-ending punctuation before the final word of phrase,
+          // unless the trailing period belongs to a short abbreviation (e.g. "Rt. Hon.", "Pvt. Ltd.", "U.S.A.")
+          if (k < phrase.words.length - 1) {
+            if (/[?!;]$/.test(tokTrimmed)) {
+              allMatch = false;
+              break;
+            }
+            if (tokTrimmed.endsWith('.') && phrase.words[k].length > 5 && !/^(?:[A-Za-z]{1,4}\.){2,}$/.test(tokTrimmed)) {
+              allMatch = false;
+              break;
+            }
           }
         }
         if (allMatch) {
@@ -735,7 +927,14 @@ export function buildEvaluationTokens(
         const slice = rawTokens.slice(idx, idx + matchedMultiAbbr.len);
         const joinedRaw = slice.join(' ');
         const lastRaw = slice[slice.length - 1];
-        const punct = extractTokenPunctuation(lastRaw, punctMode);
+        const isLastShortAbbrev = cleanStenoLookupWord(lastRaw) !== 'honorable' &&
+          cleanStenoLookupWord(lastRaw) !== 'honourable' &&
+          /^(?:[A-Za-z][A-Za-z'’]{0,8}\.|(?:[A-Za-z]{1,4}\.){2,})[,;?!:]?$/.test(
+            lastRaw.replace(/^[(\[{"'“‘]+/, '').replace(/[)\]”’"']+$/, ''),
+          );
+        const punct = isLastShortAbbrev
+          ? extractAbbrClausePunct(lastRaw)
+          : extractTokenPunctuation(lastRaw, punctMode);
         out.push({
           raw: joinedRaw,
           cleanRaw: joinedRaw,
@@ -765,7 +964,8 @@ export function buildEvaluationTokens(
         const slice = rawTokens.slice(idx, idx + totalConsumed);
         const joinedRaw = slice.join(' ');
         const lastRaw = slice[slice.length - 1];
-        const punct = extractNonPercentPunct(lastRaw, hasPct);
+        const boundaryPunctSource = lastRaw.replace(/[A-Za-z0-9]+(?:[-,.'’][A-Za-z0-9]+)*/g, '');
+        const punct = extractNonPercentPunct(boundaryPunctSource, hasPct);
         const canonical = hasPct
           ? `__NUMPCT__${numSeq.value}`
           : (numSeq.isOrdinal ? `__ORD__${numSeq.value}` : `__NUM__${numSeq.value}`);
@@ -804,16 +1004,34 @@ export function buildEvaluationTokens(
         continue;
       }
 
-      // 4. Check single-word abbreviation / long-form canonicalization (e.g. "govt." <-> "government", "mr." <-> "mister")
+      // 4. Check dotted clock suffixes (a.m. / p.m.) without hijacking English verb "am" or "PM" (Prime Minister)
       const singleTok = rawTokens[idx];
+      const trailingOnly = singleTok.replace(/^[(\[{"'“‘]+/, '').replace(/[)\]”’"']+$/, '');
+      const bareTimeToken = trailingOnly.replace(/[,;?!:]+$/, '').toLowerCase();
+      if (bareTimeToken === 'a.m.' || bareTimeToken === 'a.m' || bareTimeToken === 'p.m.' || bareTimeToken === 'p.m') {
+        const timeCanon = bareTimeToken.startsWith('a') ? '__ABBR__time_am' : '__ABBR__time_pm';
+        const clauseMatch = /^(?:a\.m\.?|p\.m\.?)([,;?!:])$/i.exec(trailingOnly);
+        const punct = extractTokenPunctuation(clauseMatch ? clauseMatch[1] : '', punctMode);
+        out.push({
+          raw: singleTok,
+          cleanRaw: stripAllTokenPunctuation(singleTok) || singleTok,
+          word: timeCanon,
+          stem: timeCanon,
+          verbRoot: '',
+          punct,
+          isStandalonePunct: false,
+          isStenoEquivNormalized: true,
+        });
+        idx += 1;
+        continue;
+      }
+
+      // 5. Check single-word abbreviation / long-form canonicalization (e.g. "govt." <-> "government", "hon." <-> "honourable")
       const cleanedSingle = cleanStenoLookupWord(singleTok);
       const singleAbbrCanon = cleanedSingle ? STENO_SINGLE_ABBR_CANONICAL.get(cleanedSingle) : undefined;
       if (singleAbbrCanon) {
-        // Ignore abbreviation period (e.g. "Mr.", "Dr.", "Govt.", "Rs.", "No.", "Ltd.") when comparing against long form
-        const trailingOnly = singleTok.replace(/^[(\[{"'“‘]+/, '');
-        const hasInternalOrAbbrDot = /^[A-Za-z]{1,6}\.$/.test(trailingOnly) || /^([A-Za-z]\.){2,}$/.test(trailingOnly);
-        const rawForPunct = hasInternalOrAbbrDot ? '' : singleTok;
-        const punct = extractTokenPunctuation(rawForPunct, punctMode);
+        // Ignore abbreviation period (e.g. "Mr.", "Dr.", "Govt.", "Hon.", "Hon'ble.", "e.g.", "M.P.") while preserving real clause punctuation (e.g. "Hon.,", "e.g.,")
+        const punct = extractAbbrClausePunct(singleTok);
         out.push({
           raw: singleTok,
           cleanRaw: stripAllTokenPunctuation(singleTok) || singleTok,
@@ -948,5 +1166,91 @@ export function isStrictAudioDictationReport(
   }
   return labelLow.includes('audio') || labelLow.includes('dictation');
 }
+
+export interface StenoEquivalenceContext {
+  examName?: string;
+  tabType?: string;
+  subtabKey?: string;
+  ruleTabType?: string;
+  activeTab?: string;
+  originTab?: string;
+  liveTestCategory?: string;
+  materialType?: string;
+  hasAudioId?: boolean;
+  hasPitmanDom?: boolean;
+  hasAudioDom?: boolean;
+}
+
+/**
+ * Strictly scopes Numbers (digits <-> words), Percent (% <-> per cent),
+ * Abbreviations (Govt. <-> Government), Honorifics (Hon. <-> Honourable), and
+ * Steno spelling variants ONLY to Audio & Dictation and Pitman Shorthand.
+ * Always returns FALSE for Typing Test, Skill Typing, Touch-Typing, and CBT exams.
+ */
+export function isAudioOrPitmanEquivalenceEnabled(ctx: StenoEquivalenceContext): boolean {
+  const norm = (v: unknown) => String(v ?? '').trim().toLowerCase();
+  const tabType = norm(ctx.tabType);
+  const ruleTabType = norm(ctx.ruleTabType);
+  const liveCat = norm(ctx.liveTestCategory);
+  const matType = norm(ctx.materialType);
+  const activeTab = norm(ctx.activeTab);
+  const originTab = norm(ctx.originTab);
+  const subtabKey = norm(ctx.subtabKey);
+  const examName = norm(ctx.examName);
+
+  const nonStenoModules = new Set([
+    'typingtest', 'typing', 'learningtyping', 'learning',
+    'cbttest', 'cbt', 'word', 'words', 'pdf', 'video', 'videocourse', 'books',
+  ]);
+
+  if (
+    nonStenoModules.has(tabType) ||
+    nonStenoModules.has(ruleTabType) ||
+    nonStenoModules.has(liveCat) ||
+    nonStenoModules.has(matType) ||
+    nonStenoModules.has(activeTab) ||
+    nonStenoModules.has(originTab)
+  ) {
+    return false;
+  }
+  if (
+    subtabKey.startsWith('typing') ||
+    subtabKey.startsWith('learning') ||
+    subtabKey.startsWith('cbt')
+  ) {
+    return false;
+  }
+
+  if (
+    tabType === 'audio' || tabType === 'pitman' ||
+    ruleTabType === 'audio' || ruleTabType === 'pitman' ||
+    liveCat === 'audio' || liveCat === 'pitman' ||
+    matType === 'audio' || matType === 'pitman' ||
+    activeTab === 'audio' || activeTab === 'pitman' ||
+    originTab === 'audio' || originTab === 'pitman' ||
+    subtabKey.startsWith('audio') || subtabKey.startsWith('pitman') ||
+    Boolean(ctx.hasAudioId) ||
+    Boolean(ctx.hasPitmanDom) ||
+    Boolean(ctx.hasAudioDom)
+  ) {
+    return true;
+  }
+
+  const hasAudioOrPitmanLabel =
+    examName.includes('audio') ||
+    examName.includes('dictation') ||
+    examName.includes('pitman');
+  const hasTypingLabel =
+    examName.includes('typing') ||
+    examName.includes('touch-typing') ||
+    examName.includes('learning') ||
+    examName.includes('cbt');
+
+  if (hasTypingLabel && !hasAudioOrPitmanLabel) {
+    return false;
+  }
+  return hasAudioOrPitmanLabel;
+}
+
 
 

@@ -12,7 +12,7 @@ import { ALL_STUDENT_PORTAL_TABS, TAB_DISPLAY_META, applyStudentPortalTabPermiss
 import { getDashboardCustomBannerConfig, getDateSpecificBannersMap, renderDailyPracticeGoalUI, renderDashboardCustomBanner, renderHelpAdminContacts, renderPromoBanner, saveDashboardCustomBannerConfig, saveDateSpecificBannersMap, setupAuthenticatedUI, syncProfileTabUI } from './dashboardAndProfile.js';
 import { autoCalculateAudioWordsAndStrokes, extractYouTubeVideoId, openPdfModal, openReferenceVideoModal, populateLiveTestMaterialOptions, renderAdminEvaluationRulesTable, renderAdminLiveTestsTable, saveScheduledLiveTestsList } from './mediaAndDictation.js';
 import { escapeHtml, formatLocalDate, getLocalDateString, normalizeMediaClipTimeValue, rpSanitizeUrl } from '../utils/formatting.ts';
-import { ALL_ADMIN_UPLOAD_TYPES, SPECIAL_COURSE_MODULE_KEYS, buildStudentTabsWithSpecialCourses, canAdminUploadMaterialScope, computeEffectiveTabsForUserFromFeeConfig, encodeAdminPermissionConfig, getBatchAdmissionStateFromMeta, isBatchEnrollmentClosedFromMeta, isMaterialModuleAllowedForUser, normalizeBatchList, normalizeUploadMaterialTypeKey, parseAdminPermissionConfig, parseBooleanFlag, parseMaterialDownloadRolesSpec } from '../utils/permissions.ts';
+import { ALL_ADMIN_UPLOAD_TYPES, SPECIAL_COURSE_MODULE_KEYS, buildStudentTabsWithSpecialCourses, canAdminUploadMaterialScope, computeEffectiveTabsForUserFromFeeConfig, encodeAdminPermissionConfig, getBatchAdmissionStateFromMeta, getRestrictedAdminBatchScope, isBatchAllowedForRestrictedAdmin, isBatchEnrollmentClosedFromMeta, isMaterialModuleAllowedForUser, normalizeBatchList, normalizeUploadMaterialTypeKey, parseAdminPermissionConfig, parseBooleanFlag, parseMaterialDownloadRolesSpec } from '../utils/permissions.ts';
 import { initLearningTypingTutor, renderVideoCourseList } from './videoAndTutor.js';
 import { getUniversalUrl, renderMaterialsList, renderPitmanList, renderWords } from './typingAndEvaluation.js';
 import { parseCbtQuestionsPayload } from '../utils/cbtParser.ts';
@@ -1650,7 +1650,7 @@ export function openAdminLeaderboardRowResultSheet(idx) {
     return;
   }
   if (typeof window.openTestComparison === 'function') {
-    window.openTestComparison(record);
+    window.openTestComparison(record, false, { fromAdminPanel: true });
   } else {
     showToast('⚠️ Scorecard viewer is unavailable right now.');
   }
@@ -7201,11 +7201,38 @@ export function toggleAdminProctoringAutoPoll() {
     }
 window.toggleAdminProctoringAutoPoll = toggleAdminProctoringAutoPoll;
 
+function _resolveFeedbackTicketStudentBatch(ticket) {
+  if (!ticket || typeof ticket !== 'object') return '';
+  const direct = String(ticket.Batch || ticket.batch || ticket.StudentBatch || ticket.studentBatch || '').trim();
+  if (direct && direct !== '-') return direct;
+  const users = Array.isArray(portalState.adminData?.users) ? portalState.adminData.users : [];
+  const tUid = String(ticket.UserID || ticket.userId || '').trim().toLowerCase();
+  const tEmail = String(ticket.Email || ticket.email || ticket.UserEmail || '').trim().toLowerCase();
+  const tName = String(ticket.UserName || ticket.userName || ticket.user || '').trim().toLowerCase();
+  const matched = users.find((u) => {
+    const uId = String(u.UserID || u.userId || '').trim().toLowerCase();
+    const uEm = String(u.Email || u.email || '').trim().toLowerCase();
+    const uNm = String(u.Name || u.name || '').trim().toLowerCase();
+    return (tUid && uId === tUid) || (tEmail && uEm === tEmail) || (tName && uNm === tName);
+  });
+  return matched ? String(matched.Batch || matched.batch || 'RP-Trail').trim() : '';
+}
+
+function getBatchScopedAdminFeedbackList(rawFeedback) {
+  if (!Array.isArray(rawFeedback)) return [];
+  const scope = getRestrictedAdminBatchScope(portalState.currentUser);
+  if (!scope.isRestricted) return [...rawFeedback];
+  return rawFeedback.filter((ticket) => {
+    const ticketBatch = _resolveFeedbackTicketStudentBatch(ticket);
+    return isBatchAllowedForRestrictedAdmin(scope, ticketBatch);
+  });
+}
+
 export function getFilteredAdminFeedbackList() {
   const rawFeedback = portalState.adminData ? (portalState.adminData.feedback || portalState.adminData.feedbackList || []) : [];
   if (!Array.isArray(rawFeedback)) return [];
 
-  let feedbackList = [...rawFeedback];
+  let feedbackList = getBatchScopedAdminFeedbackList(rawFeedback);
   const searchInput = document.getElementById('admin-search-feedback');
   const statusFilterSelect = document.getElementById('admin-filter-feedback-status');
   const catFilterSelect = document.getElementById('admin-filter-feedback-category');
@@ -7250,7 +7277,9 @@ export function renderAdminFeedback() {
   if (!tbody) return;
   tbody.innerHTML = '';
 
-  const rawFeedback = portalState.adminData ? (portalState.adminData.feedback || portalState.adminData.feedbackList || []) : [];
+  const rawFeedbackAll = portalState.adminData ? (portalState.adminData.feedback || portalState.adminData.feedbackList || []) : [];
+  const rawFeedback = getBatchScopedAdminFeedbackList(rawFeedbackAll);
+  const adminBatchScope = getRestrictedAdminBatchScope(portalState.currentUser);
   const totalAll = Array.isArray(rawFeedback) ? rawFeedback.length : 0;
   const repliedAll = Array.isArray(rawFeedback)
     ? rawFeedback.filter(f => {
@@ -7272,7 +7301,10 @@ export function renderAdminFeedback() {
   if (kpiRate) kpiRate.innerText = `${resRate}%`;
 
   if (totalAll === 0) {
-    tbody.innerHTML = `<tr><td colspan="7" style="text-align: center; padding: 24px; color: var(--text-muted);">No student feedback or support tickets submitted yet.</td></tr>`;
+    const scopeHint = adminBatchScope.isRestricted && adminBatchScope.allowedBatches.length > 0
+      ? ` for your allowed batch${adminBatchScope.allowedBatches.length > 1 ? 'es' : ''} (${escapeHtml(adminBatchScope.allowedBatches.join(', '))})`
+      : '';
+    tbody.innerHTML = `<tr><td colspan="7" style="text-align: center; padding: 24px; color: var(--text-muted);">No student feedback or support tickets submitted yet${scopeHint}.</td></tr>`;
     return;
   }
 
@@ -7358,7 +7390,13 @@ export function paginateAdminFeedback(direction) {
 
 export function promptAdminReply(feedbackId) {
       const rawFeedback = portalState.adminData ? (portalState.adminData.feedback || portalState.adminData.feedbackList || []) : [];
-      const item = Array.isArray(rawFeedback) ? rawFeedback.find(f => String(f.ID || f.id) === String(feedbackId)) : null;
+      const scopedFeedback = getBatchScopedAdminFeedbackList(rawFeedback);
+      const item = Array.isArray(scopedFeedback) ? scopedFeedback.find(f => String(f.ID || f.id) === String(feedbackId)) : null;
+      const scope = getRestrictedAdminBatchScope(portalState.currentUser);
+      if (scope.isRestricted && !item) {
+        showToast('🔒 Restricted: You can only view and reply to Help Desk tickets from your allowed batch(es).');
+        return;
+      }
       const drawer = document.getElementById('admin-feedback-reply-drawer');
       const targetIdEl = document.getElementById('adm-fb-reply-id-input') || document.getElementById('admin-feedback-reply-target-id');
       const badgeEl = document.getElementById('adm-fb-reply-target-badge');
@@ -7391,6 +7429,15 @@ export async function submitAdminFeedbackInlineReply() {
         showToast('⚠️ Please enter an official response before sending.');
         if (inputEl) inputEl.focus();
         return;
+      }
+      const scopeCheck = getRestrictedAdminBatchScope(portalState.currentUser);
+      if (scopeCheck.isRestricted) {
+        const rawFb = portalState.adminData ? (portalState.adminData.feedback || portalState.adminData.feedbackList || []) : [];
+        const allowedMatch = getBatchScopedAdminFeedbackList(rawFb).some(f => String(f.ID || f.id) === String(feedbackId));
+        if (!allowedMatch) {
+          showToast('🔒 Restricted: This ticket belongs to a batch outside your allowed Admin batch scope.');
+          return;
+        }
       }
 
       try {
@@ -8094,6 +8141,16 @@ export async function handleAdminMaterialUpload() {
         ? Number(origSnap._uploadTimestamp)
         : (editIdSnapshot ? (Date.parse(preservedCreatedAt) || nowMs) : nowMs);
 
+      const rawAudioBaseWpmInput = Number(document.getElementById('adm-upload-audio-base-wpm')?.value || 0);
+      const origAudioBaseWpm = origSnap
+        ? Number(origSnap.AudioBaseWpm || origSnap.audioBaseWpm || origSnap.BaseWpm || 0)
+        : 0;
+      const audioBaseWpmVal = type.toLowerCase() === 'audio'
+        ? (Number.isFinite(rawAudioBaseWpmInput) && rawAudioBaseWpmInput >= 40 && rawAudioBaseWpmInput <= 240
+            ? Math.round(rawAudioBaseWpmInput)
+            : (Number.isFinite(origAudioBaseWpm) && origAudioBaseWpm >= 40 && origAudioBaseWpm <= 240 ? Math.round(origAudioBaseWpm) : ''))
+        : '';
+
       const payload = {
         id: editIdSnapshot || undefined,
         materialType: type,
@@ -8119,6 +8176,7 @@ export async function handleAdminMaterialUpload() {
         autoDeleteAt: autoDeleteAtVal,
         mediaStartTime: mediaStartTimeVal,
         mediaEndTime: mediaEndTimeVal,
+        audioBaseWpm: audioBaseWpmVal,
         mergedAudioTracks: mergedAudioTracksVal,
         createdAt: preservedCreatedAt,
         _uploadTimestamp: preservedUploadTs
@@ -8165,6 +8223,7 @@ export async function handleAdminMaterialUpload() {
             AutoDeleteAt: autoDeleteAtVal || '-',
             MediaStartTime: mediaStartTimeVal,
             MediaEndTime: mediaEndTimeVal,
+            AudioBaseWpm: audioBaseWpmVal,
             MergedAudioTracks: mergedAudioTracksVal,
             ExtraMetaJson: JSON.stringify({
               TargetBatch: payload.targetBatch,
@@ -8175,6 +8234,7 @@ export async function handleAdminMaterialUpload() {
               AutoDeleteAt: autoDeleteAtVal,
               MediaStartTime: mediaStartTimeVal,
               MediaEndTime: mediaEndTimeVal,
+              AudioBaseWpm: audioBaseWpmVal,
               MergedAudioTracks: mergedAudioTracksVal,
               PdfDownloadable: finalPdfDownloadable
             }),
@@ -8559,6 +8619,11 @@ export function editMaterialItem(id) {
       if (document.getElementById('adm-upload-media-end')) {
         document.getElementById('adm-upload-media-end').value = normalizeMediaClipTimeValue(parsedMeta.MediaEndTime) || normalizeMediaClipTimeValue(item.MediaEndTime) || '';
       }
+      const editAudioBaseWpmEl = document.getElementById('adm-upload-audio-base-wpm');
+      if (editAudioBaseWpmEl) {
+        const wpmRaw = Number(parsedMeta.AudioBaseWpm || item.AudioBaseWpm || item.audioBaseWpm || item.BaseWpm || 0);
+        editAudioBaseWpmEl.value = (Number.isFinite(wpmRaw) && wpmRaw >= 40 && wpmRaw <= 240) ? String(Math.round(wpmRaw)) : '';
+      }
       if (typeof populateAdminMergedAudioTracks === 'function') {
         const tracks = Array.isArray(item.MergedAudioTracks) ? item.MergedAudioTracks : (Array.isArray(parsedMeta.MergedAudioTracks) ? parsedMeta.MergedAudioTracks : []);
         populateAdminMergedAudioTracks(tracks);
@@ -8745,6 +8810,7 @@ export function cancelEditingMaterial(silent = false, _bypassUnsavedGuard = fals
       if (document.getElementById('adm-upload-autodelete-at')) document.getElementById('adm-upload-autodelete-at').value = '';
       if (document.getElementById('adm-upload-media-start')) document.getElementById('adm-upload-media-start').value = '';
       if (document.getElementById('adm-upload-media-end')) document.getElementById('adm-upload-media-end').value = '';
+      if (document.getElementById('adm-upload-audio-base-wpm')) document.getElementById('adm-upload-audio-base-wpm').value = '';
       if (document.getElementById('adm-drive-audio-file-input')) document.getElementById('adm-drive-audio-file-input').value = '';
       if (document.getElementById('adm-drive-audio-upload-status')) document.getElementById('adm-drive-audio-upload-status').innerHTML = '';
       if (document.getElementById('adm-drive-content-file-input')) document.getElementById('adm-drive-content-file-input').value = '';
