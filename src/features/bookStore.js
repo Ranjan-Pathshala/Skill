@@ -716,6 +716,7 @@ export async function downloadWatermarkedVirtualBook(bookId) {
     }
     const dlCtrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
     const dlTimer = dlCtrl ? setTimeout(() => { try { dlCtrl.abort(); } catch (_a) {} }, 25000) : null;
+    const pdfLibWarmPromise = ensurePdfLib().catch(() => false);
     let resp;
     try {
       resp = await fetch(fetchUrl, { credentials: 'same-origin', ...(dlCtrl ? { signal: dlCtrl.signal } : {}) });
@@ -732,8 +733,8 @@ export async function downloadWatermarkedVirtualBook(bookId) {
       }
       throw new Error('Could not fetch eBook PDF stream.');
     }
-    const rawBytes = new Uint8Array(await resp.arrayBuffer());
-    await ensurePdfLib();
+    const [rawBuf] = await Promise.all([resp.arrayBuffer(), pdfLibWarmPromise]);
+    const rawBytes = new Uint8Array(rawBuf);
     const pdfLib = window.PDFLib;
     let outBytes = rawBytes;
     if (pdfLib && pdfLib.PDFDocument) {

@@ -461,7 +461,8 @@ function doPost(e) {
     return ContentService.createTextOutput(JSON.stringify(response))
       .setMimeType(ContentService.MimeType.JSON);
   } catch (error) {
-    return ContentService.createTextOutput(JSON.stringify(normalizeResponseAlertStrings_({ success: false, message: 'Server Exception: ' + error.toString() })))
+    try { console.error('doPost exception:', error); } catch (_logErr) {}
+    return ContentService.createTextOutput(JSON.stringify(normalizeResponseAlertStrings_({ success: false, message: 'An unexpected server error occurred. Please try again.' })))
       .setMimeType(ContentService.MimeType.JSON);
   }
 }
@@ -1181,7 +1182,8 @@ function dispatchPortalAction(action, payload) {
     return response;
 
   } catch (error) {
-    return { success: false, message: 'Server Exception: ' + error.toString() };
+    try { console.error('dispatchPortalAction exception:', error); } catch (_logErr) {}
+    return { success: false, message: 'An unexpected server error occurred. Please try again.' };
   } finally {
     if (inProgCacheKey) {
       try {
@@ -10624,7 +10626,44 @@ function handleGetDriveFileBase64(payload) {
       if (!authorizedRef) {
         var fbs = getSheetData('FEEDBACK') || [];
         for (var fi = 0; fi < fbs.length && !authorizedRef; fi++) {
-          if (tokenMatch(fbs[fi].AdminReply) || tokenMatch(fbs[fi].Message) || tokenMatch(fbs[fi].AttachmentURL)) authorizedRef = true;
+          // Only trust staff-authored AdminReply (never user-submitted Message text) to prevent arbitrary Drive file reads
+          if (tokenMatch(fbs[fi].AdminReply)) authorizedRef = true;
+        }
+      }
+      if (!authorizedRef) {
+        var allBooks = getSheetData('BOOKS') || [];
+        var approvedVirtualBookIds = {};
+        if (callerUid) {
+          var bookOrders = getSheetData('BOOK_ORDERS') || [];
+          var nowMsOrder = Date.now();
+          for (var oi = 0; oi < bookOrders.length; oi++) {
+            var ord = bookOrders[oi];
+            if (String(ord.UserID || '').trim() !== callerUid) continue;
+            var ordStatus = String(ord.Status || '').toUpperCase().trim();
+            if (ordStatus !== 'APPROVED' && ordStatus !== 'SHIPPED' && ordStatus !== 'DELIVERED') continue;
+            var ordFmt = String(ord.FormatChosen || '').toLowerCase().trim();
+            if (ordFmt !== 'virtual' && ordFmt !== 'combo' && ordFmt !== 'ebook' && ordFmt !== 'digital') continue;
+            var validUntilStr = String(ord.ValidUntil || '').trim();
+            if (validUntilStr && validUntilStr !== '-' && validUntilStr.toLowerCase() !== 'lifetime') {
+              var expMs = new Date(validUntilStr.length <= 10 ? (validUntilStr + 'T23:59:59') : validUntilStr).getTime();
+              if (!isNaN(expMs) && expMs < nowMsOrder) continue;
+            }
+            var bidKey = String(ord.BookID || '').trim();
+            if (bidKey) approvedVirtualBookIds[bidKey] = true;
+          }
+        }
+        for (var bi = 0; bi < allBooks.length && !authorizedRef; bi++) {
+          var bk = allBooks[bi];
+          if (String(bk.Active || 'Yes').toLowerCase() === 'no') continue;
+          if (tokenMatch(bk.CoverUrl)) {
+            authorizedRef = true;
+            break;
+          }
+          var bkId = String(bk.BookID || '').trim();
+          if (bkId && approvedVirtualBookIds[bkId] && tokenMatch(bk.VirtualPdfUrl)) {
+            authorizedRef = true;
+            break;
+          }
         }
       }
       if (!authorizedRef) {
@@ -10737,7 +10776,8 @@ function handleGetDriveFileBase64(payload) {
     }
     return { success: false, message: 'HTTP status ' + (resp ? resp.getResponseCode() : 'unknown') };
   } catch (err) {
-    return { success: false, message: 'Unable to fetch PDF bytes: ' + err.toString() };
+    try { console.error('handleGetDriveFileBase64 error:', err); } catch (_logErr) {}
+    return { success: false, message: 'Unable to fetch the requested file right now. Please try again.' };
   }
 }
 
@@ -13660,6 +13700,18 @@ function handleSendBatchDigestEmail(payload) {
           message: 'Please save this guardian email in your Parent Details profile before sending a weekly summary.'
         };
       }
+      try {
+        var digestCache = CacheService.getScriptCache();
+        var digestRlKey = 'rp_rl_digest_' + String(actorId || pEmail).replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 48);
+        var digestCount = parseInt(digestCache.get(digestRlKey) || '0', 10) || 0;
+        if (digestCount >= 5) {
+          return {
+            success: false,
+            message: 'Too many summary emails sent recently. Please wait a few minutes before sending again.'
+          };
+        }
+        digestCache.put(digestRlKey, String(digestCount + 1), 600);
+      } catch (_digestRlErr) {}
     }
     var escEmailHtml = function(val) {
       return String(val === null || val === undefined ? '' : val)
@@ -22065,23 +22117,36 @@ function sendTelegramDocumentPdf_(botToken, chatId, pdfBlob, captionText) {
   }
 }
 
+function sanitizeScorecardPdfHtml_(rawHtml) {
+  var html = String(rawHtml || '').trim();
+  if (!html || html.length > 180000 || html.indexOf('</html>') === -1) return '';
+  return html
+    .replace(/<(script|iframe|object|embed|applet|form|base|link|meta)\b[^>]*>[\s\S]*?<\/\1>/gi, '')
+    .replace(/<(script|iframe|object|embed|applet|form|base|link|meta)\b[^>]*\/?>/gi, '')
+    .replace(/\son[a-z]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, '')
+    .replace(/\b(?:javascript|vbscript)\s*:/gi, 'blocked:')
+    .replace(/data\s*:\s*text\/html/gi, 'blocked:');
+}
+
 function buildScorecardPdfBlob_(data, pdfBase64, htmlOverride, fileName) {
   var safeName = String(fileName || 'RP_Skill_Official_Scorecard.pdf').replace(/[^a-zA-Z0-9._-]/g, '_');
   if (!/\.pdf$/i.test(safeName)) safeName += '.pdf';
 
-  // Fast Path: Decode client-generated vector PDF base64 directly (<5ms, zero HTML-conversion crashes!)
-  var cleanB64 = String(pdfBase64 || '').replace(/^data:application\/pdf;base64,/i, '').trim();
-  if (cleanB64.length > 100) {
+  // Fast Path: Decode client-generated vector PDF base64 directly (<5ms) after enforcing size & %PDF- header checks
+  var cleanB64 = String(pdfBase64 || '').replace(/^data:application\/pdf;base64,/i, '').replace(/\s+/g, '').trim();
+  if (cleanB64.length > 100 && cleanB64.length <= 7000000) {
     try {
       var decoded = Utilities.base64Decode(cleanB64);
-      if (decoded && decoded.length > 100) {
+      var isPdfHeader = decoded && decoded.length > 100 && decoded.length <= 5 * 1024 * 1024
+        && decoded[0] === 37 && decoded[1] === 80 && decoded[2] === 68 && decoded[3] === 70 && decoded[4] === 45;
+      if (isPdfHeader) {
         return Utilities.newBlob(decoded, 'application/pdf', safeName);
       }
     } catch (_b64Err) {}
   }
 
-  var htmlDoc = String(htmlOverride || '').trim();
-  if (htmlDoc.length > 50 && htmlDoc.indexOf('</html>') !== -1) {
+  var htmlDoc = sanitizeScorecardPdfHtml_(htmlOverride);
+  if (htmlDoc.length > 50) {
     try {
       return Utilities.newBlob(htmlDoc, 'text/html', safeName.replace(/\.pdf$/i, '.html'))
         .getAs('application/pdf')
@@ -22128,8 +22193,22 @@ function handleSendScorecardPdf(payload) {
   var scData = (payload.scorecardData && typeof payload.scorecardData === 'object') ? payload.scorecardData : {};
   var userName = String(payload.userName || scData.userName || 'Student').trim();
   var userId = String(payload._verifiedUserId || payload.userId || '').trim();
+  var actorRoleSc = String(payload._verifiedRole || '').toLowerCase().trim();
   var userBatch = String(payload.batch || scData.batch || '').trim();
   var targetEmail = '';
+
+  // Rate limit scorecard emails per user (6 per 10 mins) to protect daily MailApp quota
+  if (actorRoleSc !== 'admin' && actorRoleSc !== 'superadmin') {
+    try {
+      var scCache = CacheService.getScriptCache();
+      var scRlKey = 'rp_rl_scpdf_' + String(userId || 'anon').replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 48);
+      var scRlCount = parseInt(scCache.get(scRlKey) || '0', 10) || 0;
+      if (scRlCount >= 6) {
+        return { success: false, message: 'Too many scorecard emails sent recently. Please wait a few minutes and try again.' };
+      }
+      scCache.put(scRlKey, String(scRlCount + 1), 600);
+    } catch (_scRlErr) {}
+  }
 
   // Strictly resolve the requesting user's registered profile email first
   if (userId) {
@@ -22198,9 +22277,10 @@ function handleSendScorecardPdf(payload) {
       message: 'Official Scorecard PDF emailed to ' + targetEmail + (staffCopies.length > 0 ? (' (and copied to ' + staffCopies.length + ' Batch Monitor/Admin).') : '.')
     };
   } catch (eErr) {
+    try { console.error('handleSendScorecardPdf email error:', eErr); } catch (_logErr) {}
     return {
       success: false,
-      message: 'Email delivery failed: ' + eErr.toString()
+      message: 'Email delivery failed. Please verify your email address and try again.'
     };
   }
 }
@@ -22414,8 +22494,33 @@ function evaluateBookCouponServer_(coupons, rawCode, bookId, baseAmount, formatT
 }
 
 function handleGetBookCoupons(payload) {
-  var includeInactive = Boolean(payload && payload.includeInactive === true && (payload._verifiedRole === 'admin' || payload._verifiedRole === 'superadmin'));
-  return { success: true, coupons: getBookCouponsList_(includeInactive) };
+  var isStaff = Boolean(payload && (payload._verifiedRole === 'admin' || payload._verifiedRole === 'superadmin'));
+  var includeInactive = Boolean(payload && payload.includeInactive === true && isStaff);
+  var list = getBookCouponsList_(includeInactive);
+  if (isStaff) {
+    return { success: true, coupons: list };
+  }
+  var todayYmd = Utilities.formatDate(new Date(), DbConnectionManager.getTimeZone(), 'yyyy-MM-dd');
+  var publicCoupons = [];
+  for (var i = 0; i < list.length; i++) {
+    var c = list[i];
+    if (!c || c.active === false) continue;
+    if (c.validUntil && c.validUntil !== '-' && String(c.validUntil) < todayYmd) continue;
+    if (Number(c.maxUses || 0) > 0 && Number(c.usedCount || 0) >= Number(c.maxUses || 0)) continue;
+    publicCoupons.push({
+      code: c.code,
+      discountType: c.discountType,
+      value: c.value,
+      appliesTo: c.appliesTo,
+      targetBookIds: c.targetBookIds,
+      formatScope: c.formatScope,
+      minAmount: c.minAmount,
+      validUntil: c.validUntil,
+      note: c.note,
+      active: true
+    });
+  }
+  return { success: true, coupons: publicCoupons };
 }
 
 function handleSaveBookCoupons(payload) {

@@ -49,12 +49,16 @@ export default defineConfig(() => {
           manualChunks(id) {
             if (
               id.includes('node_modules/jspdf') ||
-              id.includes('node_modules/html2canvas') ||
-              id.includes('node_modules/dompurify') ||
-              id.includes('node_modules/canvg') ||
               id.includes('node_modules/fflate')
             ) {
-              return 'vendor-pdf';
+              return 'vendor-jspdf';
+            }
+            if (
+              id.includes('node_modules/html2canvas') ||
+              id.includes('node_modules/dompurify') ||
+              id.includes('node_modules/canvg')
+            ) {
+              return 'vendor-html2canvas';
             }
             if (id.includes('/src/features/bookStore')) return 'chunk-books';
             if (id.includes('/src/features/adminPanel')) return 'chunk-admin';

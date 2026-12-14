@@ -2245,7 +2245,7 @@ async function startServer(): Promise<void> {
     if (!req.path.startsWith('/api/')) {
       res.setHeader(
         'Content-Security-Policy',
-        "default-src 'self' https: data: blob:; script-src 'self' 'unsafe-inline' 'unsafe-eval' https://cdnjs.cloudflare.com https://cdn.jsdelivr.net https://d3js.org https://www.youtube.com https://s.ytimg.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://cdnjs.cloudflare.com; img-src 'self' data: blob: https:; font-src 'self' data: https://fonts.gstatic.com https://cdnjs.cloudflare.com; connect-src 'self' https: ws: wss: blob: data:; frame-src 'self' blob: data: https://www.youtube.com https://www.youtube-nocookie.com https://docs.google.com https://drive.google.com; media-src 'self' blob: data: https:; worker-src 'self' blob: https://cdnjs.cloudflare.com;"
+        "default-src 'self' https: data: blob:; object-src 'none'; base-uri 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval' https://cdnjs.cloudflare.com https://cdn.jsdelivr.net https://d3js.org https://www.youtube.com https://s.ytimg.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://cdnjs.cloudflare.com; img-src 'self' data: blob: https:; font-src 'self' data: https://fonts.gstatic.com https://cdnjs.cloudflare.com; connect-src 'self' https: ws: wss: blob: data:; frame-src 'self' blob: data: https://www.youtube.com https://www.youtube-nocookie.com https://docs.google.com https://drive.google.com; media-src 'self' blob: data: https:; worker-src 'self' blob: https://cdnjs.cloudflare.com;"
       );
     }
     next();

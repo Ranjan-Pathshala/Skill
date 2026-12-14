@@ -11,6 +11,9 @@ import {
   diagnoseGasNonJsonResponse,
   resolveInitialPortalTab,
   shouldFetchHistoryDetail,
+  hasUnsupportedPdfScript,
+  cleanPdfAsciiText,
+  shouldTryDirectCorsBeforeGasRelay,
 } from './performanceHelpers.ts';
 
 const ROOT = process.cwd();
@@ -223,4 +226,97 @@ test('shouldFetchHistoryDetail avoids redundant shorthand-pad network calls for 
   }), false);
 });
 
+test('hasUnsupportedPdfScript keeps English scorecards with emojis/symbols on fast vector jsPDF path while detecting Hindi/non-Latin scripts', () => {
+  // Dual-mistake badges, checkmarks, rupee sign, em-dashes, ellipses MUST NOT trigger slow html2canvas
+  assert.equal(
+    hasUnsupportedPdfScript('Hon. Court Judgment — ✅ COUNTED (Wrong: -1) 🚫 NOT COUNTED (0) ₹500 ✓ ✗ … ★'),
+    false,
+  );
+  assert.equal(
+    hasUnsupportedPdfScript('<span>word [✅Wrong] [🚫Case 0]</span>'),
+    false,
+  );
+  // Real Devanagari / Hindi / Arabic / CJK scripts MUST trigger Unicode iframe rasterizer
+  assert.equal(hasUnsupportedPdfScript('माननीय न्यायालय का आदेश'), true);
+  assert.equal(hasUnsupportedPdfScript('English mixed with हिंदी passage'), true);
+  assert.equal(hasUnsupportedPdfScript('مرحبا'), true);
+  assert.equal(hasUnsupportedPdfScript('日本語テスト'), true);
+});
 
+test('cleanPdfAsciiText preserves semantic annotations when normalizing emojis and punctuation for vector PDF', () => {
+  assert.equal(
+    cleanPdfAsciiText('✅ Wrong  🚫 Case • ₹499 — “Hon’ble” … ✓ ✗'),
+    '[Counted] Wrong [Not Counted] Case | Rs.499 - "Hon\'ble" ... [OK] [X]',
+  );
+});
+
+test('shouldTryDirectCorsBeforeGasRelay prioritizes direct browser fetch for non-Drive links on static GitHub Pages', () => {
+  // Static host (proxy unavailable) + GitHub raw / public HTTPS -> direct CORS first
+  assert.equal(
+    shouldTryDirectCorsBeforeGasRelay('https://raw.githubusercontent.com/user/repo/main/file.pdf', false, false),
+    true,
+  );
+  assert.equal(
+    shouldTryDirectCorsBeforeGasRelay('https://ssc.gov.in/notice.pdf', false, false),
+    true,
+  );
+  // Google Drive links block browser CORS -> keep GAS relay primary on static hosts
+  assert.equal(
+    shouldTryDirectCorsBeforeGasRelay('https://drive.google.com/file/d/123456789012/view', true, false),
+    false,
+  );
+  // When local/Express media proxy is available, proxy runs first
+  assert.equal(
+    shouldTryDirectCorsBeforeGasRelay('https://raw.githubusercontent.com/user/repo/main/file.pdf', false, true),
+    false,
+  );
+  // Non-HTTP URLs return false
+  assert.equal(shouldTryDirectCorsBeforeGasRelay('data:application/pdf;base64,AAA', false, false), false);
+});
+
+test('Security, PDF chunk split, and dead-code hygiene invariants hold across backend/Code.gs, vite.config.ts, server.ts, and frontend modules', () => {
+  const gasCode = fs.readFileSync(path.join(ROOT, 'backend/Code.gs'), 'utf8');
+  assert.ok(
+    !gasCode.includes('tokenMatch(fbs[fi].Message)'),
+    'handleGetDriveFileBase64 must never authorize Drive files from user-submitted Feedback Message text',
+  );
+  assert.ok(
+    gasCode.includes("getSheetData('BOOK_ORDERS')") && gasCode.includes('tokenMatch(bk.VirtualPdfUrl)'),
+    'handleGetDriveFileBase64 must authorize approved non-expired Virtual eBooks for GitHub Pages downloads',
+  );
+  assert.ok(
+    gasCode.includes('function sanitizeScorecardPdfHtml_(') &&
+    gasCode.includes('decoded[0] === 37 && decoded[1] === 80 && decoded[2] === 68 && decoded[3] === 70 && decoded[4] === 45'),
+    'buildScorecardPdfBlob_ must sanitize HTML overrides and verify %PDF- header bytes',
+  );
+  assert.ok(
+    gasCode.includes("rp_rl_scpdf_") && gasCode.includes("rp_rl_digest_"),
+    'Email sending endpoints must enforce per-user rate limits to protect daily MailApp quota',
+  );
+  assert.ok(
+    !gasCode.includes("'Server Exception: ' + error.toString()"),
+    'doPost must not leak raw internal exception strings to callers',
+  );
+
+  const viteConfig = fs.readFileSync(path.join(ROOT, 'vite.config.ts'), 'utf8');
+  assert.ok(
+    viteConfig.includes("return 'vendor-jspdf';") && viteConfig.includes("return 'vendor-html2canvas';"),
+    'vite.config.ts must split vendor-jspdf from vendor-html2canvas so fast vector PDFs never download html2canvas',
+  );
+
+  const typingJs = fs.readFileSync(path.join(ROOT, 'src/features/typingAndEvaluation.js'), 'utf8');
+  assert.ok(
+    typingJs.includes('_prewarmJsPdfModule()') && typingJs.includes('{ includeBase64: false }'),
+    'typingAndEvaluation.js must idle-prewarm jsPDF on scorecard open and skip base64 encoding during local downloads',
+  );
+  assert.ok(
+    !typingJs.includes('export const HOMOPHONE_GROUPS = ['),
+    'typingAndEvaluation.js must not duplicate HOMOPHONE_GROUPS from evaluationEngine.ts',
+  );
+
+  const serverTs = fs.readFileSync(path.join(ROOT, 'server.ts'), 'utf8');
+  assert.ok(
+    serverTs.includes("object-src 'none'; base-uri 'self';"),
+    'server.ts CSP must restrict object-src and base-uri',
+  );
+});

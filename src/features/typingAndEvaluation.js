@@ -16,8 +16,8 @@ import { applySavedRuleToEphemeralModal, purgeFakeInjectedRules, resetEphemeralR
 import { buildCompleteRuleDetailsGridHtml } from './cbtArena.js';
 import { buildDirectNativeDownloadUrl, buildDriveImageCdnUrl, buildProtectedMediaProxyUrl, extractGoogleDriveFileId, isGoogleDriveOrDocsUrl, unwrapProxyAndNormalizeDownloadUrl } from '../utils/mediaProxy.ts';
 import { canAdminViewMaterialScope, evaluateTestReattemptPermission, getSpecialCourseLabel, isMaterialModuleAllowedForUser, isMemberAllowedForMaterialBatch, normalizeBatchList, resolveAttachedPdfDownloadPermission, resolveMaterialRoleDownloadPermission } from '../utils/permissions.ts';
-import { buildEvaluationTokens, computeTypingLookaheadBound, extractTokenPunctuation, getPunctRuleModeLabel, hasExplicitTypingWordLimit, isAudioOrPitmanEquivalenceEnabled, isStrictAudioDictationReport, normalizePunctRuleMode, stripAllTokenPunctuation, stripTokenEdgePunctuation } from '../utils/evaluationEngine.ts';
-import { computeTypingHighlightSegments, shouldFetchHistoryDetail, shouldRecordProctoringViolation } from '../utils/performanceHelpers.ts';
+import { areHomophones, buildEvaluationTokens, computeTypingLookaheadBound, extractTokenPunctuation, getPunctRuleModeLabel, hasExplicitTypingWordLimit, isAudioOrPitmanEquivalenceEnabled, isStrictAudioDictationReport, normalizePunctRuleMode, stripAllTokenPunctuation, stripTokenEdgePunctuation } from '../utils/evaluationEngine.ts';
+import { cleanPdfAsciiText, computeTypingHighlightSegments, hasUnsupportedPdfScript, shouldFetchHistoryDetail, shouldRecordProctoringViolation, shouldTryDirectCorsBeforeGasRelay } from '../utils/performanceHelpers.ts';
 import { ensurePdfLib } from '../utils/lazyScripts.ts';
 import { computeBatchAndAllIndiaPercentile, formatCleanSubmissionTimestamp, formatTypingPassageOptionLabel, normalizeUniversalSourceUrl, reconcileScorecardErrors } from '../utils/enterpriseHelpers.ts';
 import { computeDualTimeSpeedSummary } from '../utils/portalStats.ts';
@@ -3253,6 +3253,8 @@ export async function downloadItem(url, title, accessLevel = 'public', targetBat
 
     pushHud('Connecting to secure study stream...', 8, 'loading');
     startProgressTrickle(36, 3);
+    // Prewarm pdf-lib in parallel while PDF bytes download so watermarking has zero extra CDN wait
+    const pdfLibWarmPromise = inferredKind === 'pdf' ? ensurePdfLib().catch(() => false) : null;
     try {
       let downloadedBytes = null;
       let detectedContentType = '';
@@ -3370,37 +3372,8 @@ export async function downloadItem(url, title, accessLevel = 'public', targetBat
         }
       }
 
-      // 4. Cloud Relay fallback (for <=25 MB files; marked _keepAliveOnNav so switching tabs NEVER aborts active download)
-      if (!downloadedBytes && isHttp && !knownTooLargeForMemory) {
-        try {
-          pushHud('Fetching file via cloud relay...', Math.max(currentHudPct, 42), 'loading');
-          startProgressTrickle(76, 3);
-          const proxyRes = await apiCall('getDriveFileBase64', {
-            fileUrl: rawUrl,
-            url: rawUrl,
-            fileId: driveId || '',
-            _keepAliveOnNav: true
-          }, true);
-          stopProgressTrickle();
-          if (proxyRes && proxyRes.success && proxyRes.base64) {
-            const cleanedB64 = String(proxyRes.base64).replace(/^data:[^;]+;base64,/i, '').replace(/\s+/g, '');
-            const bin = atob(cleanedB64);
-            const bytes = new Uint8Array(bin.length);
-            for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
-            const relayCt = String(proxyRes.mimeType || '');
-            if (_isValidDownloadedPayload(bytes, relayCt)) {
-              downloadedBytes = bytes;
-              detectedContentType = relayCt;
-              pushHud(`Received ${formatSizeMb(bytes.byteLength)} from cloud relay`, 84, 'loading');
-            }
-          }
-        } catch (_gasErr) {
-          stopProgressTrickle();
-        }
-      }
-
-      // 5. Fallback: Direct CORS fetch (hands off >25 MB files to native disk streaming so up to 400 MB GitHub/CDN files succeed cleanly)
-      if (!downloadedBytes && isHttp && !knownTooLargeForMemory) {
+      // Helper for direct CORS download (hands off >25 MB files to native disk streaming so up to 400 MB GitHub/CDN files succeed cleanly)
+      const tryDirectCorsDownload = async () => {
         const corsCandidates = [];
         if (driveId && inferredKind === 'image') {
           const fullCdn = buildDriveImageCdnUrl(driveId, 0);
@@ -3431,7 +3404,7 @@ export async function downloadItem(url, title, accessLevel = 'public', targetBat
                   try { await directResp.body?.cancel(); } catch (_c) {}
                   _triggerNativeStreamingDownload(candUrl, safeFileNameWithExt, false);
                   pushHud(`Large file (${formatSizeMb(cLen)}) download started...`, 100, 'done', safeFileNameWithExt);
-                  return;
+                  return 'STREAMED';
                 }
                 stopProgressTrickle();
                 let directStep = Math.max(currentHudPct, 30);
@@ -3446,12 +3419,12 @@ export async function downloadItem(url, title, accessLevel = 'public', targetBat
                 if (readRes.overflowed) {
                   _triggerNativeStreamingDownload(candUrl, safeFileNameWithExt, false);
                   pushHud('Large file (>25 MB) download started...', 100, 'done', safeFileNameWithExt);
-                  return;
+                  return 'STREAMED';
                 }
                 if (readRes.bytes && _isValidDownloadedPayload(readRes.bytes, ct)) {
                   downloadedBytes = readRes.bytes;
                   detectedContentType = ct;
-                  break;
+                  return 'DOWNLOADED';
                 }
               }
             }
@@ -3459,6 +3432,54 @@ export async function downloadItem(url, title, accessLevel = 'public', targetBat
             clearTimeout(corsTimer);
           }
         }
+        return 'NONE';
+      };
+
+      // On static hosts (GitHub Pages), try direct CORS download FIRST for non-Drive public URLs (GitHub/CDNs/govt sites)
+      // to avoid slow Apps Script Base64 relay roundtrips and support >25 MB streaming directly.
+      const directFirst = shouldTryDirectCorsBeforeGasRelay(
+        rawUrl,
+        isGoogleDriveOrDocsUrl(rawUrl),
+        window.__RP_MEDIA_PROXY_AVAILABLE__ !== false
+      );
+      if (!downloadedBytes && isHttp && !knownTooLargeForMemory && directFirst) {
+        const directRes = await tryDirectCorsDownload();
+        if (directRes === 'STREAMED') return;
+      }
+
+      // 4. Cloud Relay fallback (for Drive links or CORS-restricted hosts <=25 MB; _keepAliveOnNav prevents tab-switch abort)
+      if (!downloadedBytes && isHttp && !knownTooLargeForMemory) {
+        try {
+          pushHud('Fetching file via cloud relay...', Math.max(currentHudPct, 42), 'loading');
+          startProgressTrickle(76, 3);
+          const proxyRes = await apiCall('getDriveFileBase64', {
+            fileUrl: rawUrl,
+            url: rawUrl,
+            fileId: driveId || '',
+            _keepAliveOnNav: true
+          }, true);
+          stopProgressTrickle();
+          if (proxyRes && proxyRes.success && proxyRes.base64) {
+            const cleanedB64 = String(proxyRes.base64).replace(/^data:[^;]+;base64,/i, '').replace(/\s+/g, '');
+            const bin = atob(cleanedB64);
+            const bytes = new Uint8Array(bin.length);
+            for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+            const relayCt = String(proxyRes.mimeType || '');
+            if (_isValidDownloadedPayload(bytes, relayCt)) {
+              downloadedBytes = bytes;
+              detectedContentType = relayCt;
+              pushHud(`Received ${formatSizeMb(bytes.byteLength)} from cloud relay`, 84, 'loading');
+            }
+          }
+        } catch (_gasErr) {
+          stopProgressTrickle();
+        }
+      }
+
+      // 5. Fallback: Direct CORS fetch (if not already tried first)
+      if (!downloadedBytes && isHttp && !knownTooLargeForMemory && !directFirst) {
+        const directRes = await tryDirectCorsDownload();
+        if (directRes === 'STREAMED') return;
       }
 
       stopProgressTrickle();
@@ -3479,7 +3500,8 @@ export async function downloadItem(url, title, accessLevel = 'public', targetBat
         const finalFileName = `${baseName}.${meta.ext}`;
 
         if (meta.isPdf && _hasPdfMagicHeader(downloadedBytes)) {
-          await ensurePdfLib();
+          if (pdfLibWarmPromise) await pdfLibWarmPromise;
+          else await ensurePdfLib();
         }
         if (meta.isPdf && _hasPdfMagicHeader(downloadedBytes) && typeof PDFLib !== 'undefined' && PDFLib.PDFDocument) {
           pushHud(`Verifying & finalizing PDF (${formatSizeMb(downloadedBytes.byteLength)})...`, 90, 'securing', finalFileName);
@@ -5757,6 +5779,7 @@ export function openTestComparison(indexOrItem, _isAsyncHydrated = false, _opts 
       modal.style.display = 'flex';
       enterImmersiveFullscreenLock('comparison');
     }
+    _prewarmJsPdfModule();
     if (typeof window.hideInstantPortalActionLoader === 'function') {
       requestAnimationFrame(() => setTimeout(() => window.hideInstantPortalActionLoader(), 80));
     }
@@ -6814,6 +6837,7 @@ export function openTestComparison(indexOrItem, _isAsyncHydrated = false, _opts 
       window.resetViewerAndExamScrollPositions();
     }
   }
+  _prewarmJsPdfModule();
 
   // Mount Shorthand Pad & Annotation Studio STRICTLY for Audio Dictation reports (#18)
   window._currentComparisonItem = historyItem;
@@ -7634,25 +7658,33 @@ export async function dispatchActiveScorecardPdf(_channel = 'email') {
   }
 }
 
+let _jsPdfModulePromise = null;
+function _loadJsPdfModule() {
+  if (!_jsPdfModulePromise) {
+    _jsPdfModulePromise = import('jspdf').catch((err) => {
+      _jsPdfModulePromise = null;
+      throw err;
+    });
+  }
+  return _jsPdfModulePromise;
+}
+
+function _prewarmJsPdfModule() {
+  if (_jsPdfModulePromise) return;
+  const run = () => { _loadJsPdfModule().catch(() => {}); };
+  if (typeof window.requestIdleCallback === 'function') {
+    window.requestIdleCallback(run, { timeout: 900 });
+  } else {
+    setTimeout(run, 120);
+  }
+}
+
 function _rpHasUnsupportedPdfScript(text) {
-  const s = String(text || '');
-  // Standard PDF Helvetica supports ASCII + common Latin-1/punctuation; fall back to iframe rasterizer for Hindi/Devanagari/non-Latin scripts
-  return /[^\u0000-\u00FF\u2013\u2014\u2018\u2019\u201C\u201D\u2022\u20B9\u2192\u2714\u2716]/.test(s);
+  return hasUnsupportedPdfScript(text);
 }
 
 function _rpCleanPdfText(text) {
-  return String(text || '')
-    .replace(/\u20B9/g, 'Rs.')
-    .replace(/[\u2018\u2019]/g, "'")
-    .replace(/[\u201C\u201D]/g, '"')
-    .replace(/[\u2013\u2014]/g, '-')
-    .replace(/\u2022/g, '|')
-    .replace(/\u2192/g, '->')
-    .replace(/\u2714/g, '[OK]')
-    .replace(/\u2716/g, '[X]')
-    .replace(/[^\x20-\x7E\n]/g, ' ')
-    .replace(/[ \t]+/g, ' ')
-    .trim();
+  return cleanPdfAsciiText(text);
 }
 
 function _rpParseCssColorToRgb(colorStr, fallback = [15, 23, 42]) {
@@ -7743,8 +7775,9 @@ function _rpExtractAnnotatedTokens(htmlStr) {
   return tokens.filter((t) => t.newline || t.text);
 }
 
-export async function buildFastVectorScorecardPdfDoc(rawData) {
-  const { jsPDF } = await import('jspdf');
+export async function buildFastVectorScorecardPdfDoc(rawData, opts = {}) {
+  const { jsPDF } = await _loadJsPdfModule();
+  const includeBase64 = opts && typeof opts === 'object' && opts.includeBase64 === false ? false : true;
   const d = rawData && typeof rawData === 'object' ? rawData : {};
   const safeNum = (v, fallback = 0) => {
     const n = Number(v);
@@ -8103,6 +8136,9 @@ export async function buildFastVectorScorecardPdfDoc(rawData) {
         return;
       }
 
+      pdf.setFontSize(fontSize);
+      let lastBold = null;
+      let lastFgKey = '';
       for (const tok of tokens) {
         if (tok.newline) {
           curX = margin;
@@ -8110,12 +8146,15 @@ export async function buildFastVectorScorecardPdfDoc(rawData) {
           ensureSpace(lineH + 2);
           continue;
         }
-        pdf.setFont(fontName, tok.bold ? 'bold' : 'normal');
-        pdf.setFontSize(fontSize);
+        const wantBold = Boolean(tok.bold);
+        if (lastBold !== wantBold) {
+          pdf.setFont(fontName, wantBold ? 'bold' : 'normal');
+          lastBold = wantBold;
+        }
         const padX = tok.bg ? 1.1 : 0;
         const maxTokenW = Math.max(20, contentW - padX * 2);
         const rawWText = String(tok.text || '');
-        const subChunks = pdf.getTextWidth(rawWText) > maxTokenW
+        const subChunks = (rawWText.length > 22 && pdf.getTextWidth(rawWText) > maxTokenW)
           ? pdf.splitTextToSize(rawWText, maxTokenW)
           : [rawWText];
 
@@ -8131,7 +8170,11 @@ export async function buildFastVectorScorecardPdfDoc(rawData) {
             pdf.setFillColor(tok.bg[0], tok.bg[1], tok.bg[2]);
             pdf.roundedRect(curX, y - 3.3, itemW, 4.3, 0.7, 0.7, 'F');
           }
-          pdf.setTextColor(tok.fg[0], tok.fg[1], tok.fg[2]);
+          const fgKey = `${tok.fg[0]},${tok.fg[1]},${tok.fg[2]}`;
+          if (fgKey !== lastFgKey) {
+            pdf.setTextColor(tok.fg[0], tok.fg[1], tok.fg[2]);
+            lastFgKey = fgKey;
+          }
           pdf.text(chunk, curX + padX, y);
           if (tok.strike) {
             pdf.setDrawColor(tok.fg[0], tok.fg[1], tok.fg[2]);
@@ -8164,17 +8207,19 @@ export async function buildFastVectorScorecardPdfDoc(rawData) {
   }
 
   let base64 = '';
-  try {
-    const dataUri = pdf.output('datauristring');
-    const commaIdx = dataUri.indexOf(',');
-    base64 = commaIdx >= 0 ? dataUri.slice(commaIdx + 1) : '';
-  } catch (_b64OutErr) {}
+  if (includeBase64) {
+    try {
+      const dataUri = pdf.output('datauristring');
+      const commaIdx = dataUri.indexOf(',');
+      base64 = commaIdx >= 0 ? dataUri.slice(commaIdx + 1) : '';
+    } catch (_b64OutErr) {}
+  }
   return { pdf, base64 };
 }
 
 export async function generateFastVectorScorecardPdf(d, safeFileName) {
   const cleanFileName = String(safeFileName || 'RP_Scorecard.pdf').endsWith('.pdf') ? safeFileName : `${safeFileName}.pdf`;
-  const built = await buildFastVectorScorecardPdfDoc(d);
+  const built = await buildFastVectorScorecardPdfDoc(d, { includeBase64: false });
   built.pdf.save(cleanFileName);
   return true;
 }
@@ -8184,12 +8229,14 @@ export async function exportHtmlDocumentToPdf(htmlDoc, safeFileName, overlayTitl
   const cleanFileName = String(safeFileName || 'RP_Report.pdf').endsWith('.pdf') ? safeFileName : `${safeFileName}.pdf`;
   showScorecardTransferOverlay('download', overlayTitle, overlaySub || `Preparing ${cleanFileName}`);
   let iframeEl = null;
+  let canvas = null;
+  let sliceCanvas = null;
   try {
     const [{ default: html2canvas }, { jsPDF }] = await Promise.all([
       import('html2canvas'),
-      import('jspdf')
+      _loadJsPdfModule()
     ]);
-    // Render inside an isolated offscreen iframe so html2canvas NEVER parses the 400KB main app stylesheet (3x-5x faster!)
+    // Render inside an isolated offscreen iframe so html2canvas NEVER parses the main app stylesheet
     iframeEl = document.createElement('iframe');
     iframeEl.setAttribute('aria-hidden', 'true');
     iframeEl.style.cssText = 'position:fixed; left:-14000px; top:0; width:860px; height:1200px; border:0; background:#ffffff; pointer-events:none; opacity:0;';
@@ -8201,13 +8248,14 @@ export async function exportHtmlDocumentToPdf(htmlDoc, safeFileName, overlayTitl
     iDoc.write(htmlDoc);
     iDoc.close();
 
-    await new Promise((r) => setTimeout(r, 40));
+    await new Promise((r) => setTimeout(r, 30));
     const renderRoot = iDoc.body;
     const totalH = Math.max(800, renderRoot.scrollHeight + 24);
     iframeEl.style.height = `${totalH}px`;
+    const adaptiveScale = totalH > 6000 ? 1.15 : 1.3;
 
-    const canvas = await html2canvas(renderRoot, {
-      scale: 1.4,
+    canvas = await html2canvas(renderRoot, {
+      scale: adaptiveScale,
       useCORS: true,
       backgroundColor: '#ffffff',
       logging: false,
@@ -8224,21 +8272,23 @@ export async function exportHtmlDocumentToPdf(htmlDoc, safeFileName, overlayTitl
 
     const pxPerMm = canvas.width / usableW;
     const sliceHeightPx = Math.max(1, Math.floor(usableH * pxPerMm));
+    sliceCanvas = document.createElement('canvas');
+    sliceCanvas.width = canvas.width;
+    const ctx = sliceCanvas.getContext('2d', { alpha: false });
     let offsetY = 0;
     let pageIdx = 0;
 
     while (offsetY < canvas.height) {
       const currentSliceH = Math.min(sliceHeightPx, canvas.height - offsetY);
-      const sliceCanvas = document.createElement('canvas');
-      sliceCanvas.width = canvas.width;
-      sliceCanvas.height = currentSliceH;
-      const ctx = sliceCanvas.getContext('2d');
+      if (sliceCanvas.height !== currentSliceH) {
+        sliceCanvas.height = currentSliceH;
+      }
       if (ctx) {
         ctx.fillStyle = '#ffffff';
-        ctx.fillRect(0, 0, sliceCanvas.width, sliceCanvas.height);
+        ctx.fillRect(0, 0, sliceCanvas.width, currentSliceH);
         ctx.drawImage(canvas, 0, offsetY, canvas.width, currentSliceH, 0, 0, canvas.width, currentSliceH);
       }
-      const imgData = sliceCanvas.toDataURL('image/jpeg', 0.86);
+      const imgData = sliceCanvas.toDataURL('image/jpeg', 0.84);
       const renderedH = currentSliceH / pxPerMm;
       if (pageIdx > 0) pdf.addPage();
       pdf.addImage(imgData, 'JPEG', marginMm, marginMm, usableW, renderedH, undefined, 'FAST');
@@ -8248,13 +8298,15 @@ export async function exportHtmlDocumentToPdf(htmlDoc, safeFileName, overlayTitl
 
     pdf.save(cleanFileName);
     updateScorecardTransferOverlayDone(true, 'PDF Downloaded!', cleanFileName);
-    hideScorecardTransferOverlay(850);
+    hideScorecardTransferOverlay(550);
     return true;
   } catch (err) {
     console.warn('HTML-to-PDF export warning:', err);
     hideScorecardTransferOverlay(0);
     return false;
   } finally {
+    if (sliceCanvas) { sliceCanvas.width = 0; sliceCanvas.height = 0; }
+    if (canvas) { canvas.width = 0; canvas.height = 0; }
     if (iframeEl && iframeEl.parentNode) {
       iframeEl.parentNode.removeChild(iframeEl);
     }
@@ -8282,7 +8334,7 @@ export async function downloadOfficialEvaluatedAnswerSheetPdf() {
       const okVector = await generateFastVectorScorecardPdf(d, safeFileName);
       if (okVector) {
         updateScorecardTransferOverlayDone(true, 'PDF Downloaded Instantly!', safeFileName);
-        hideScorecardTransferOverlay(750);
+        hideScorecardTransferOverlay(380);
         if (typeof window.notifyPortalDownload === 'function') {
           window.notifyPortalDownload(safeFileName, 'done', 'Official Scorecard PDF');
         } else {
@@ -8337,54 +8389,7 @@ export async function downloadOfficialEvaluatedAnswerSheetPdf() {
   }
 }
 
-'use strict';
-
-export const HOMOPHONE_GROUPS = [
-        ['their', 'there', 'theyre'],
-        ['principal', 'principle'],
-        ['council', 'counsel'],
-        ['stationary', 'stationery'],
-        ['affect', 'effect'],
-        ['complement', 'compliment'],
-        ['weather', 'whether'],
-        ['peace', 'piece'],
-        ['accept', 'except'],
-        ['advice', 'advise'],
-        ['loose', 'lose'],
-        ['passed', 'past'],
-        ['personal', 'personnel'],
-        ['cite', 'site', 'sight'],
-        ['instant', 'instance'],
-        ['statute', 'statue', 'stature'],
-        ['eminent', 'imminent'],
-        ['discreet', 'discrete'],
-        ['allusion', 'illusion'],
-        ['assent', 'ascent'],
-        ['capital', 'capitol'],
-        ['precede', 'proceed'],
-        ['waive', 'wave'],
-        ['hear', 'here'],
-        ['right', 'write', 'rite'],
-        ['knew', 'new'],
-        ['know', 'no'],
-        ['to', 'too', 'two']
-    ];
-
-export const HOMOPHONE_LOOKUP = {};
-
-HOMOPHONE_GROUPS.forEach(group => {
-        group.forEach(word => {
-            HOMOPHONE_LOOKUP[word.toLowerCase()] = group.map(w => w.toLowerCase());
-        });
-    });
-
-window.isHomophoneConfusionPair = function(w1, w2) {
-        const a = String(w1 || '').toLowerCase().replace(/[^a-z]/g, '');
-        const b = String(w2 || '').toLowerCase().replace(/[^a-z]/g, '');
-        if (!a || !b || a === b) return false;
-        const grp = HOMOPHONE_LOOKUP[a];
-        return Array.isArray(grp) && grp.includes(b);
-    };
+window.isHomophoneConfusionPair = areHomophones;
 
 window.__lastEvalDiagnostics = {
         transpositions: [],

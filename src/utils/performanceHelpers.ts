@@ -326,4 +326,57 @@ export function clampDictationWpmForSource(
   return Math.max(bounds.minWpm, Math.min(bounds.maxWpm, Math.round(parsed)));
 }
 
+// Genuine non-Latin writing scripts that standard PDF Helvetica/Courier cannot render natively
+// (Devanagari/Indic, Arabic/Hebrew, Greek/Cyrillic, Thai/Myanmar/Lao/Khmer, CJK/Kana/Hangul).
+// Emojis and typographic symbols (✅, 🚫, ✓, ✗, …, ★, ₹, —, •) are intentionally excluded so
+// English scorecards ALWAYS take the <60ms pure-vector jsPDF fast path instead of slow html2canvas.
+const NON_LATIN_PDF_SCRIPT_RE =
+  /[\u0370-\u052F\u0590-\u06FF\u0700-\u074F\u0780-\u07BF\u0900-\u109F\u1100-\u11FF\u1780-\u17FF\u3040-\u30FF\u3130-\u318F\u3400-\u9FFF\uA8E0-\uA8FF\uAC00-\uD7AF]/;
 
+/**
+ * Returns true ONLY when text contains genuine non-Latin writing scripts (e.g., Hindi/Devanagari)
+ * that require iframe font rasterization instead of instant pure-vector jsPDF generation.
+ */
+export function hasUnsupportedPdfScript(text: string): boolean {
+  return NON_LATIN_PDF_SCRIPT_RE.test(String(text || ''));
+}
+
+/**
+ * Normalizes UI badges, emojis, and smart punctuation into clean ASCII for crisp
+ * Helvetica/Courier vector PDF rendering without losing semantic annotations.
+ */
+export function cleanPdfAsciiText(text: string): string {
+  return String(text || '')
+    .replace(/\u2705/g, '[Counted]')
+    .replace(/\uD83D\uDEAB/g, '[Not Counted]')
+    .replace(/\u20B9/g, 'Rs.')
+    .replace(/\u2026/g, '...')
+    .replace(/[\u2018\u2019\u2032]/g, "'")
+    .replace(/[\u201C\u201D\u2033]/g, '"')
+    .replace(/[\u2013\u2014\u2212]/g, '-')
+    .replace(/[\u2022\u00B7]/g, '|')
+    .replace(/\u2192/g, '->')
+    .replace(/\u2190/g, '<-')
+    .replace(/[\u2713\u2714]/g, '[OK]')
+    .replace(/[\u2715\u2716\u2717\u2718\u274C]/g, '[X]')
+    .replace(/[\u2605\u2606]/g, '*')
+    .replace(/\u00A0/g, ' ')
+    .replace(/[^\x20-\x7E\n]/g, ' ')
+    .replace(/[ \t]+/g, ' ')
+    .trim();
+}
+
+/**
+ * On static hosts (like GitHub Pages where /api/media-proxy is unavailable), non-Drive
+ * public HTTPS files (GitHub raw, CDNs, govt sites) should attempt direct CORS download
+ * BEFORE falling back to Google Apps Script Base64 relay to avoid GAS latency & 25MB caps.
+ */
+export function shouldTryDirectCorsBeforeGasRelay(
+  rawUrl: string,
+  isDriveOrDocsUrl: boolean,
+  mediaProxyAvailable: boolean,
+): boolean {
+  if (!/^https?:\/\//i.test(String(rawUrl || '').trim())) return false;
+  if (isDriveOrDocsUrl) return false;
+  return !mediaProxyAvailable;
+}
