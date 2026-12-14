@@ -1946,7 +1946,11 @@ window.__syncRpTaskbarSafePadding = function() {
 if (!window.__rpFsSyncListenerBound) {
   window.__rpFsSyncListenerBound = true;
   ['fullscreenchange', 'webkitfullscreenchange', 'msfullscreenchange'].forEach((evName) => {
-    document.addEventListener(evName, () => window.__syncRpTaskbarSafePadding?.());
+    document.addEventListener(evName, () => {
+      const fsEl = document.fullscreenElement || document.webkitFullscreenElement || document.msFullscreenElement;
+      document.body.classList.toggle('rp-native-fs-active', Boolean(fsEl));
+      window.__syncRpTaskbarSafePadding?.();
+    });
   });
 }
 

@@ -800,6 +800,9 @@ function _openCbtSscInstructionsModal(found, testId, overrideLiveMinutes) {
           activeCbtLang = chosen;
           const headerLangSel = document.getElementById('cbt-lang-select');
           if (headerLangSel) headerLangSel.value = chosen === 'HI' ? 'hi' : 'en';
+          if (typeof window.requestExamNativeFullscreen === 'function') {
+            window.requestExamNativeFullscreen(true);
+          }
           closeOverlay(false);
           startCbtMockTest(testId, overrideLiveMinutes, true);
         });
@@ -913,6 +916,9 @@ function _openCbtSscInstructionsModal(found, testId, overrideLiveMinutes) {
         activeCbtLang = chosen;
         const headerLangSel = document.getElementById('cbt-lang-select');
         if (headerLangSel) headerLangSel.value = chosen === 'HI' ? 'hi' : 'en';
+        if (typeof window.requestExamNativeFullscreen === 'function') {
+          window.requestExamNativeFullscreen(true);
+        }
         closeOverlay(false);
         startCbtMockTest(testId, overrideLiveMinutes, true);
       });
@@ -920,6 +926,9 @@ function _openCbtSscInstructionsModal(found, testId, overrideLiveMinutes) {
 
 export async function startCbtMockTest(testId, overrideLiveMinutes = null, _skipInstructions = false, _bypassDraftPrompt = false) {
       if (typeof isActionBlockedByUnverifiedEmail === 'function' && isActionBlockedByUnverifiedEmail('starting a CBT Mock Exam')) return;
+      if (_skipInstructions && typeof window.requestExamNativeFullscreen === 'function') {
+        window.requestExamNativeFullscreen(true);
+      }
       const cleanTargetId = String(testId || '').trim();
       const lockKey = `cbt:${cleanTargetId || 'generic'}:${_skipInstructions ? 'run' : 'init'}`;
       if (typeof window.acquireMaterialOpenLock === 'function' && !window.acquireMaterialOpenLock(lockKey, 12000)) return;
@@ -1972,7 +1981,7 @@ export function cbtClearResponse() {
       renderCbtQuestion();
     }
 
-export function submitCbtExam(forceAutoSubmit = false) {
+export async function submitCbtExam(forceAutoSubmit = false) {
   if (window._rpCbtSubmitting) return;
   if (!portalState.activeCbtTest) return;
   if (!(window.cbtSubmittedSectionsSet instanceof Set)) window.cbtSubmittedSectionsSet = new Set();
@@ -1988,8 +1997,20 @@ export function submitCbtExam(forceAutoSubmit = false) {
     }
   }
   window._rpCbtSubmitting = true;
+  const _yieldCbtFrame = () => new Promise((resolve) => {
+    if (typeof requestAnimationFrame === 'function') {
+      requestAnimationFrame(() => setTimeout(resolve, 0));
+    } else {
+      setTimeout(resolve, 0);
+    }
+  });
   try {
   try { portalHooks.emit('beforeCbtSubmit', ...arguments); } catch (_hk) {}
+
+      if (typeof window.showTestSubmissionProgressOverlay === 'function') {
+        window.showTestSubmissionProgressOverlay('Submitting CBT Exam...', 1, 'Locking your answers & stopping exam timer...');
+      }
+      await _yieldCbtFrame();
 
       if (portalState.cbtTimerInterval) clearInterval(portalState.cbtTimerInterval);
       if (typeof window.stopExamHallSynth === 'function') window.stopExamHallSynth();
@@ -2006,7 +2027,7 @@ export function submitCbtExam(forceAutoSubmit = false) {
       let totalTimeCorrectSec = 0, totalTimeWrongSec = 0;
       let timeTrapCount = 0;
       if (typeof window.showTestSubmissionProgressOverlay === 'function') {
-        window.showTestSubmissionProgressOverlay('Submitting CBT Exam...', 35, 'Evaluating your responses & calculating accuracy...');
+        window.showTestSubmissionProgressOverlay('Submitting CBT Exam...', 22, 'Evaluating your responses & calculating accuracy...');
       }
 
       const isPracticeMode = Boolean(portalState.activeCbtTest.isPracticeSession);
@@ -2019,9 +2040,13 @@ export function submitCbtExam(forceAutoSubmit = false) {
       const neg = isPracticeMode ? (Number(portalState.activeCbtTest.negativeMarks) || 0) : Number(portalState.activeCbtTest.negativeMarks);
       const unattMark = portalState.activeCbtTest.unattemptedMarks !== undefined ? Number(portalState.activeCbtTest.unattemptedMarks) : 0;
 
+      const reviewHtmlParts = [];
       let reviewHtml = '';
       const cbtQuestionsReview = [];
-      portalState.activeCbtTest.questions.forEach((q, idx) => {
+      const cbtQuestionsList = Array.isArray(portalState.activeCbtTest.questions) ? portalState.activeCbtTest.questions : [];
+      const totalCbtQCount = Math.max(1, cbtQuestionsList.length);
+      for (let idx = 0; idx < cbtQuestionsList.length; idx++) {
+        const q = cbtQuestionsList[idx];
         const userAns = cbtUserResponses[idx];
         const qTimeSec = Math.max(1, cbtQuestionTimeSpentSecMap[idx] || 0);
         const confTag = cbtQuestionConfidenceMap[idx] || (userAns !== undefined ? 'sure' : 'none');
@@ -2081,7 +2106,7 @@ export function submitCbtExam(forceAutoSubmit = false) {
         const safeShortcutNote = escapeHtml(shortcutNote);
 
         const qStatusKey = userAns === undefined ? 'unattempted' : (userAns === q.correctIndex ? 'correct' : 'wrong');
-        reviewHtml += `
+        reviewHtmlParts.push(`
           <div class="rp-cbt-scorecard-q-card" data-q-status="${qStatusKey}" data-q-section="${safeSection}" style="padding: 14px; border-radius: 10px; border: 1px solid ${isTimeTrap ? 'rgba(225,29,72,0.45)' : 'var(--border)'}; margin-bottom: 12px; background: var(--background);">
             <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:6px; margin-bottom:8px;">
               <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
@@ -2109,8 +2134,22 @@ export function submitCbtExam(forceAutoSubmit = false) {
               <strong>💡 Concept Solution &amp; Shortcut Trick:</strong> ${safeShortcutNote}
             </div>
           </div>
-        `;
-      });
+        `);
+        if ((idx + 1) % 25 === 0 || idx === cbtQuestionsList.length - 1) {
+          if (typeof window.showTestSubmissionProgressOverlay === 'function') {
+            const evalPct = Math.min(72, 24 + Math.round(((idx + 1) / totalCbtQCount) * 48));
+            window.showTestSubmissionProgressOverlay('Submitting CBT Exam...', evalPct, `Evaluating question ${idx + 1} of ${cbtQuestionsList.length}...`);
+          }
+          if ((idx + 1) % 50 === 0 && idx < cbtQuestionsList.length - 1) {
+            await _yieldCbtFrame();
+          }
+        }
+      }
+      reviewHtml = reviewHtmlParts.join('');
+      if (typeof window.showTestSubmissionProgressOverlay === 'function') {
+        window.showTestSubmissionProgressOverlay('Submitting CBT Exam...', 84, 'Generating section analytics & scorecard...');
+      }
+      await _yieldCbtFrame();
 
       const netScore = Math.max(0, (correct * pos) - (wrong * neg) + (unattempted * unattMark)).toFixed(2);
       const maxMarks = (portalState.activeCbtTest.questions.length * pos).toFixed(2);
@@ -2395,7 +2434,12 @@ export function submitCbtExam(forceAutoSubmit = false) {
         }
       }).catch(() => {});
       logPortalAction('SUBMIT_CBT_EXAM', `Submitted CBT Exam: ${portalState.activeCbtTest.title} | Score: ${netScore}/${maxMarks}`);
-      renderTestHistoryTable();
+      if (typeof window.showTestSubmissionProgressOverlay === 'function') {
+        window.showTestSubmissionProgressOverlay('CBT Scorecard Ready!', 100, 'Evaluation completed successfully.');
+      }
+      setTimeout(() => {
+        try { renderTestHistoryTable(); } catch (_rtErr) {}
+      }, 40);
 
       showToast(
         autoLoggedWrongCount > 0
@@ -2407,7 +2451,7 @@ export function submitCbtExam(forceAutoSubmit = false) {
   } finally {
     window._rpCbtSubmitting = false;
     if (typeof window.hideTestSubmissionProgressOverlay === 'function') {
-      window.hideTestSubmissionProgressOverlay();
+      setTimeout(() => window.hideTestSubmissionProgressOverlay(), 140);
     }
     if (typeof window.hideInstantPortalActionLoader === 'function') {
       window.hideInstantPortalActionLoader();

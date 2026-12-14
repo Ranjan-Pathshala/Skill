@@ -26,8 +26,8 @@ export default defineConfig(() => {
             const buildStamp = Date.now().toString(36);
             const rawSw = fs.readFileSync(distSwPath, 'utf8');
             const stampedSw = rawSw.replace(
-              /const CACHE_VERSION\s*=\s*'rp-skill-v7-2026';/,
-              `const CACHE_VERSION = 'rp-skill-v7-${buildStamp}';`
+              /const CACHE_VERSION\s*=\s*'rp-skill-v\d+-[^']*';/,
+              `const CACHE_VERSION = 'rp-skill-v8-${buildStamp}';`
             );
             fs.writeFileSync(distSwPath, stampedSw, 'utf8');
           }

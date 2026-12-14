@@ -219,20 +219,26 @@ export function renderVideoCourseList(subtab = 'ALL') {
         const safeRoleLabelJs = escJsAttr(vcPerms.requiredRoleLabel || '');
         const safeTitleOnClick = escJsAttr(displayTitle);
         const safeUrlOnClick = escJsAttr(item.ContentOrUrl ?? '');
-        const rawAttachedPdf = String(item.AttachedPdfUrl || item.attachedPdfUrl || '').trim();
-        const hasValidPdf = Boolean(rawAttachedPdf && rawAttachedPdf !== '-');
-        const hasAnyPdfBadge = hasValidPdf || Boolean(item.HasAttachedPdf);
         let parsedVcMeta = {};
         try {
           if (item.ExtraMetaJson && item.ExtraMetaJson !== '-') {
             parsedVcMeta = typeof item.ExtraMetaJson === 'object' ? item.ExtraMetaJson : JSON.parse(String(item.ExtraMetaJson));
           }
         } catch (_e) {}
+        const rawAttachedPdf = String(
+          item.AttachedPdfUrl ||
+          item.attachedPdfUrl ||
+          parsedVcMeta?.AttachedPdfUrl ||
+          parsedVcMeta?.attachedPdfUrl ||
+          ''
+        ).trim();
+        const hasValidPdf = Boolean(rawAttachedPdf && rawAttachedPdf !== '-');
+        const hasAnyPdfBadge = hasValidPdf || Boolean(item.HasAttachedPdf);
         const rawPdfDlSetting = item.PdfDownloadable ?? item.pdfDownloadable ?? parsedVcMeta?.PdfDownloadable ?? parsedVcMeta?.pdfDownloadable ?? '';
         const hasExplicitPdfDl = String(rawPdfDlSetting ?? '').trim() !== '' && String(rawPdfDlSetting ?? '').trim() !== '-';
         const currentUserRole = String(portalState.currentUser?.role || '').toLowerCase().trim();
         const isSuperadminUser = currentUserRole === 'superadmin';
-        const canDownloadAttachedPdf = hasValidPdf && resolveAttachedPdfDownloadPermission({
+        const canDownloadAttachedPdf = hasAnyPdfBadge && resolveAttachedPdfDownloadPermission({
           canView: vcPerms.canView,
           role: currentUserRole,
           isSuperadmin: isSuperadminUser,
@@ -276,7 +282,7 @@ export function renderVideoCourseList(subtab = 'ALL') {
                   <button type="button" class="btn btn-secondary btn-sm rp-vc-btn-audio" style="font-size: 11px; padding: 5px 7px;" title="Audio-Only Mode with Interactive Timeline Seek Bar" onclick="window.openUniversalMediaViewer('${safeUrlOnClick}', '${safeTitleOnClick}', true, '${safeMatIdOnClick}')">
                     <i class="fa-solid fa-headphones"></i> Audio
                   </button>
-                  ${hasValidPdf ? `<button type="button" class="btn btn-secondary btn-sm rp-vc-btn-pdf" style="font-size: 11px; padding: 5px 8px; color: #b91c1c; background: rgba(220,38,38,0.08); border-color: rgba(220,38,38,0.4); font-weight: 800;" title="Open Attached Lecture PDF" onclick="openPdfModal('${safePdfOnClick}', '${safeTitleOnClick} — Lecture PDF', '${escJsAttr(vcAccess)}', '${vcBatchSafe}', ${pdfOptsExpr})"><i class="fa-solid fa-file-pdf"></i> PDF</button>` : ''}
+                  ${hasAnyPdfBadge ? `<button type="button" class="btn btn-secondary btn-sm rp-vc-btn-pdf" style="font-size: 11px; padding: 5px 8px; color: #b91c1c; background: rgba(220,38,38,0.08); border-color: rgba(220,38,38,0.4); font-weight: 800;" title="Open Attached Lecture PDF" onclick="openPdfModal('${safePdfOnClick}', '${safeTitleOnClick} — Lecture PDF', '${escJsAttr(vcAccess)}', '${vcBatchSafe}', ${pdfOptsExpr})"><i class="fa-solid fa-file-pdf"></i> PDF</button>` : ''}
                   ${vcPerms.canDownload ? `<button type="button" class="btn btn-secondary btn-sm rp-vc-btn-dl" style="font-size: 11px; padding: 5px 7px;" title="Download Video" onclick="downloadItem('${safeUrlOnClick}', '${safeTitleOnClick}', '${escJsAttr(vcAccess)}', '${vcBatchSafe}', 'video', { materialId: '${safeMatIdOnClick}' })"><i class="fa-solid fa-download"></i></button>` : ''}`
                 : `<button type="button" class="btn btn-secondary btn-sm" style="flex:1; width:100%; font-size:11px; padding:5px 7px; background:var(--border); color:var(--text-muted);" onclick="showToast('Access Denied: Restricted to ${safeRoleLabelJs}')"><i class="fa-solid fa-lock"></i> Locked${hasAnyPdfBadge ? ' (Video + PDF)' : ''}</button>`}
             </div>
@@ -603,6 +609,13 @@ export function resetEphemeralRuleModalDefaults() {
       setVal('ephemeral-deduct-punct', '');
       setVal('ephemeral-deduct-capital', '');
       setVal('ephemeral-deduct-para', '');
+      ['ephemeral-min-initial-shown', 'ephemeral-initial-words'].forEach((id) => {
+        const el = document.getElementById(id);
+        if (el) {
+          el.dataset.adminMinLimit = '0';
+          el.removeAttribute('min');
+        }
+      });
     }
 
 export function applySavedRuleToEphemeralModal(ruleKey) {
@@ -633,7 +646,17 @@ export function applySavedRuleToEphemeralModal(ruleKey) {
       setVal(['ephemeral-ignored-error-pct', 'ephemeral-ignore-error-pct'], r.ignoreErrorPct ?? r.ignoredErrorPct ?? '');
       setVal(['ephemeral-penalty-multiplier', 'ephemeral-penalty-mult'], r.penaltyValue ?? r.penaltyMultiplier ?? '');
       setVal('ephemeral-min-gross-pct', r.minGrossStrokePct ?? '');
-      setVal(['ephemeral-min-initial-shown', 'ephemeral-initial-words'], r.initialWords ?? r.minInitialWordsShown ?? '');
+      const presetInitMode = String(r.initialWordsMode || '').trim().toLowerCase();
+      const presetInitLimit = presetInitMode === 'all' ? 0 : Math.max(0, parseInt(r.initialWords ?? r.minInitialWordsShown ?? 0, 10) || 0);
+      setVal(['ephemeral-min-initial-shown', 'ephemeral-initial-words'], presetInitLimit > 0 ? presetInitLimit : '');
+      ['ephemeral-min-initial-shown', 'ephemeral-initial-words'].forEach((id) => {
+        const el = document.getElementById(id);
+        if (el) {
+          el.dataset.adminMinLimit = String(presetInitLimit);
+          if (presetInitLimit > 0) el.setAttribute('min', String(presetInitLimit));
+          else el.removeAttribute('min');
+        }
+      });
       const cpLock = (r.copyPasteMode === 'no' || r.copyPasteRestricted === false) ? 'false' : 'true';
       setVal('ephemeral-copypaste-lock', cpLock);
       setVal('ephemeral-deduct-wrong', r.deductWrong ?? '');
@@ -757,7 +780,28 @@ export function launchLearningEphemeralExercise() {
       const ignoreErrPct = numOrZero(getElVal('ephemeral-ignored-error-pct', 'ephemeral-ignore-error-pct'));
       const penaltyMult = numOrZero(getElVal('ephemeral-penalty-multiplier', 'ephemeral-penalty-mult'));
       const minGrossPct = numOrZero(getElVal('ephemeral-min-gross-pct'));
-      const initialWordsVal = Math.max(0, parseInt(getElVal('ephemeral-min-initial-shown', 'ephemeral-initial-words'), 10) || 0);
+      const rawInitialShownStr = String(getElVal('ephemeral-min-initial-shown', 'ephemeral-initial-words') ?? '').trim();
+      const initialWordsVal = Math.max(0, parseInt(rawInitialShownStr, 10) || 0);
+      const selectedPresetKeyPre = String(document.getElementById('ephemeral-preset-rule-loader')?.value || '').trim();
+      const selectedPresetRulePre = selectedPresetKeyPre
+        ? (getEvaluationRulesForTab(selectedPresetKeyPre) || portalState.allEvaluationRules?.[selectedPresetKeyPre] || null)
+        : null;
+      const presetAdminInitMode = String(selectedPresetRulePre?.initialWordsMode || '').trim().toLowerCase();
+      const presetAdminFloor = (selectedPresetRulePre && presetAdminInitMode !== 'all')
+        ? Math.max(0, parseInt(selectedPresetRulePre.initialWords ?? selectedPresetRulePre.minInitialWordsShown ?? 0, 10) || 0)
+        : 0;
+      const is5StrokeCheck = wordCountRule === '5stroke';
+      const unitLabelCheck = is5StrokeCheck ? 'Strokes' : 'Words';
+      if (presetAdminFloor > 0 && initialWordsVal < presetAdminFloor) {
+        const initEl = document.getElementById('ephemeral-min-initial-shown') || document.getElementById('ephemeral-initial-words');
+        if (initEl) {
+          initEl.value = String(presetAdminFloor);
+          initEl.focus();
+        }
+        showToast(`Minimum ${unitLabelCheck} limit cannot be less than the Admin Rule limit (${presetAdminFloor} ${unitLabelCheck}).`);
+        return;
+      }
+      const userModifiedEphemeralLimit = Boolean(presetAdminFloor > 0 && initialWordsVal > presetAdminFloor);
       const rawCpLock = getElVal('ephemeral-copypaste-lock') || 'true';
       const isCpRestricted = rawCpLock === 'true' || rawCpLock === 'yes';
       const copyPasteLock = isCpRestricted ? 'yes' : 'no';
@@ -774,6 +818,10 @@ export function launchLearningEphemeralExercise() {
       const deductCapital = numOrZero(getElVal('ephemeral-deduct-capital'));
       const deductPara = numOrZero(getElVal('ephemeral-deduct-para'));
 
+      if (typeof window.requestExamNativeFullscreen === 'function') {
+        window.requestExamNativeFullscreen(true);
+      }
+
       const epRuleModalEl = document.getElementById('learning-ephemeral-rule-modal');
       if (epRuleModalEl) epRuleModalEl.style.display = 'none';
 
@@ -782,8 +830,8 @@ export function launchLearningEphemeralExercise() {
       window.isCountUpTimerMode = isCountUp;
       window.showingCompletePassageOverride = false;
 
-      const selectedPresetKey = String(document.getElementById('ephemeral-preset-rule-loader')?.value || '').trim();
-      const selectedPresetRule = selectedPresetKey && portalState.allEvaluationRules ? portalState.allEvaluationRules[selectedPresetKey] : null;
+      const selectedPresetKey = selectedPresetKeyPre;
+      const selectedPresetRule = selectedPresetRulePre;
       const selectionMode = window._ephemeralRuleSelectionMode || (selectedPresetKey ? 'preset' : 'none');
       const ephemeralRuleName = (selectionMode === 'preset' && selectedPresetRule)
         ? (selectedPresetRule.examDisplayName || selectedPresetRule.examTitle || selectedPresetKey.replace(/^typingtest_/, '').replace(/_/g, ' '))
@@ -815,6 +863,9 @@ export function launchLearningEphemeralExercise() {
         initialWordsMode: initialWordsVal > 0 ? 'custom' : 'all',
         initialWords: initialWordsVal,
         minInitialWordsShown: initialWordsVal,
+        _adminMinInitialWords: presetAdminFloor > 0 ? presetAdminFloor : initialWordsVal,
+        _userModifiedLimit: userModifiedEphemeralLimit,
+        _manualUserLimitApplied: userModifiedEphemeralLimit ? initialWordsVal : 0,
         copyPasteMode: copyPasteLock,
         funcKeysMode: copyPasteLock,
         copyPasteRestricted: isCpRestricted,

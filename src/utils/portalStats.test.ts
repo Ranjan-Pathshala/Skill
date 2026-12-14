@@ -592,7 +592,7 @@ test('Tab-navigation cancellation, fast open timeouts & installed PWA reliabilit
   // 2. Installed PWA detection, manifest launch_handler, and v7 Service Worker asset precaching & navigate timeout fallback
   assert.ok(apiCore.includes('(display-mode: minimal-ui)') && apiCore.includes('isPwaAlreadyInstalledOnDevice'), 'apiAndCore.js must detect all PWA display modes and already-installed state');
   assert.ok(apiCore.includes("updateViaCache: 'none'"), 'Service Worker registration must use updateViaCache: none');
-  assert.ok(swJs.includes("const CACHE_VERSION = 'rp-skill-v7-2026'"), 'public/sw.js must be bumped to rp-skill-v7-2026');
+  assert.ok(swJs.includes("const CACHE_VERSION = 'rp-skill-v8-2026'"), 'public/sw.js must be bumped to rp-skill-v8-2026');
   assert.ok(swJs.includes('precacheAssetsFromIndexHtml') && swJs.includes('NAVIGATE_NETWORK_TIMEOUT_MS'), 'public/sw.js must precache Vite bundle assets and enforce fast navigate fallback timeout');
   assert.ok(swJs.includes('toCleanResponse'), 'public/sw.js must strip redirected flag cleanly on standalone PWA navigation');
   assert.ok(Array.isArray(manifestJson.launch_handler?.client_mode), 'manifest.json must configure launch_handler.client_mode for reliable app launch');
@@ -823,8 +823,9 @@ test('Large PDFs (400MB), large/video/cross-tab downloads, fullscreen alerts, au
   assert.ok(modalsHtml.includes('id="ref-video-download-btn"'), 'Reference Video modal must expose Download Video button');
   assert.ok(dashJs.includes('title="Download Video"'), 'Dashboard Live Dictation Classes cards must render Download Video button when permitted');
 
-  assert.ok(!videoJs.includes('window.requestExamNativeFullscreen(true)'), 'Learning modals must not auto-trigger native browser fullscreen alert');
-  assert.ok(!typingJs.includes('window.requestExamNativeFullscreen(true)'), 'Typing/Pitman tests must not auto-trigger native browser fullscreen alert');
+  assert.ok(videoJs.includes('window.requestExamNativeFullscreen(true)'), 'Uploaded Learning Passage must request native fullscreen mode on start');
+  assert.ok(typingJs.includes('window.requestExamNativeFullscreen(true)'), 'Skill Typing & Pitman tests must request native fullscreen mode on start');
+  assert.ok(mediaJs.includes('window.requestExamNativeFullscreen(true)'), 'Audio Dictation & Touch Studio tests must request native fullscreen mode on start');
   assert.ok(!commJs.includes('Press F11 or Esc to exit browser fullscreen mode.'), 'togglePortalFullscreen must not display F11 exit alert toast');
 
   assert.ok(!mediaJs.includes('<audio id="universal-audio-player" autoplay'), 'Universal audio player must not auto-play on open');

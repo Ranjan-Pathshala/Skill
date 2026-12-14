@@ -4462,20 +4462,23 @@ export async function openReferenceVideoModal(rawUrl, title, attachedPdfUrl = ''
           (attachedPdfUrl && attachedPdfUrl !== '-' ? attachedPdfUrl : '') ||
           (matchedMatForPdf && matchedMatForPdf.AttachedPdfUrl && matchedMatForPdf.AttachedPdfUrl !== '-' ? matchedMatForPdf.AttachedPdfUrl : '') ||
           (matchedMatForPdf && matchedMatForPdf.attachedPdfUrl && matchedMatForPdf.attachedPdfUrl !== '-' ? matchedMatForPdf.attachedPdfUrl : '') ||
+          (matchedPdfMeta && matchedPdfMeta.AttachedPdfUrl && matchedPdfMeta.AttachedPdfUrl !== '-' ? matchedPdfMeta.AttachedPdfUrl : '') ||
+          (matchedPdfMeta && matchedPdfMeta.attachedPdfUrl && matchedPdfMeta.attachedPdfUrl !== '-' ? matchedPdfMeta.attachedPdfUrl : '') ||
           ''
         ).trim();
-        window._activeRefVideoAttachedPdf = resolvedAttachedPdf
+        const hasAnyAttachedPdf = Boolean(resolvedAttachedPdf || matchedMatForPdf?.HasAttachedPdf);
+        window._activeRefVideoAttachedPdf = hasAnyAttachedPdf
           ? {
               url: resolvedAttachedPdf,
               title: `${cleanTitle || 'Video Lecture'} — Lecture PDF`,
               accessLevel: String(matchedMatForPdf?.AccessLevel || 'user').toLowerCase(),
               targetBatch: String(matchedMatForPdf?.TargetBatch || ''),
-              id: String(matchedMatForPdf?.ID || ''),
+              id: String(matchedMatForPdf?.ID || cleanMatId || ''),
               pdfDownloadable: hasExplicitPdfDl ? String(rawPdfDlVal).trim() : undefined
             }
           : null;
         if (openPdfBtn) {
-          openPdfBtn.style.display = resolvedAttachedPdf ? 'inline-flex' : 'none';
+          openPdfBtn.style.display = hasAnyAttachedPdf ? 'inline-flex' : 'none';
         }
 
         const vidDownloadBtn = document.getElementById('ref-video-download-btn');
@@ -4738,7 +4741,7 @@ window.fallbackRefDriveVideoToPreview = function(previewUrl) {
 
 window.openActiveRefVideoAttachedPdf = function() {
       const pdfInfo = window._activeRefVideoAttachedPdf;
-      if (!pdfInfo || !pdfInfo.url) {
+      if (!pdfInfo || (!pdfInfo.url && !pdfInfo.id)) {
         showToast('No lecture PDF attached to this video.');
         return;
       }
@@ -4758,12 +4761,13 @@ window.openActiveRefVideoAttachedPdf = function() {
       } catch (_pauseErr) {}
       const pdfOpts = {
         materialId: pdfInfo.id || '',
+        preferAttachedPdf: true,
         ...(pdfInfo.pdfDownloadable !== undefined ? { allowDownloadOverride: pdfInfo.pdfDownloadable } : {})
       };
       if (typeof openPdfModal === 'function') {
-        openPdfModal(pdfInfo.url, pdfInfo.title, pdfInfo.accessLevel || 'user', pdfInfo.targetBatch || '', pdfOpts);
+        openPdfModal(pdfInfo.url || '', pdfInfo.title, pdfInfo.accessLevel || 'user', pdfInfo.targetBatch || '', pdfOpts);
       } else if (typeof window.openModal === 'function') {
-        window.openModal(pdfInfo.url, pdfInfo.title, pdfInfo.accessLevel || 'user', pdfInfo.targetBatch || '', pdfOpts);
+        window.openModal(pdfInfo.url || '', pdfInfo.title, pdfInfo.accessLevel || 'user', pdfInfo.targetBatch || '', pdfOpts);
       }
     };
 
@@ -6056,7 +6060,16 @@ export async function openPdfModal(pdfUrl, title, accessLevel = 'public', target
       const preferAttachedPdf = Boolean(normalizedOpts && normalizedOpts.preferAttachedPdf);
       const pickDocUrlFromRecord = (rec) => {
         if (!rec || typeof rec !== 'object') return '';
-        const attached = String(rec.AttachedPdfUrl || rec.attachedPdfUrl || rec.PDFUrl || rec.FileURL || '').trim();
+        let metaPdf = '';
+        try {
+          if (rec.ExtraMetaJson && rec.ExtraMetaJson !== '-') {
+            const parsedMeta = typeof rec.ExtraMetaJson === 'object'
+              ? rec.ExtraMetaJson
+              : JSON.parse(String(rec.ExtraMetaJson));
+            metaPdf = String(parsedMeta?.AttachedPdfUrl || parsedMeta?.attachedPdfUrl || parsedMeta?.PDFUrl || parsedMeta?.FileURL || '').trim();
+          }
+        } catch (_mErr) {}
+        const attached = String(rec.AttachedPdfUrl || rec.attachedPdfUrl || metaPdf || rec.PDFUrl || rec.FileURL || '').trim();
         const primary = String(rec.ContentOrUrl || '').trim();
         const fallback = String(rec.Url || '').trim();
         if (preferAttachedPdf) {
@@ -6159,7 +6172,8 @@ export async function openPdfModal(pdfUrl, title, accessLevel = 'public', target
         canDownloadDoc,
         maxPreviewPages,
         previewBookId,
-        allowDownloadOverride: normalizedOpts?.allowDownloadOverride
+        allowDownloadOverride: normalizedOpts?.allowDownloadOverride,
+        retryOpts: { ...(normalizedOpts || {}) }
       };
       window.downloadActiveReaderDoc = () => {
         const m = window.__activeReaderDocMeta || {};
@@ -6368,10 +6382,20 @@ export async function openPdfModal(pdfUrl, title, accessLevel = 'public', target
           const embedCand = buildStaticHostPdfEmbedCandidates(rawUrl);
           if (embedCand && embedCand.primaryUrl) {
             if (embedCand.isDrivePreview) {
+              const drivePrimarySafeAttr = escapeHtml(embedCand.primaryUrl);
+              const driveCloudSafeAttr = escapeHtml(embedCand.altUrl || '');
               return `
                 <div style="position:relative; width:100%; height:100%; display:flex; flex-direction:column; background:#202124;" oncontextmenu="return false;">
+                  ${embedCand.altUrl ? `
+                  <div style="display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:6px; padding:5px 10px; background:#0f172a; color:#f8fafc; border-bottom:1px solid #1e293b; font-size:11px; flex-shrink:0;">
+                    <span style="font-weight:700; color:#cbd5e1;"><i class="fa-solid fa-shield-halved" style="color:#38bdf8; margin-right:5px;"></i> If blank in Incognito, tap Cloud Viewer</span>
+                    <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
+                      <button type="button" class="btn btn-sm" style="padding:3px 9px; min-height:26px; font-size:11px; font-weight:700; background:#1e293b; color:#f8fafc; border:1px solid #334155;" onclick="var f=document.getElementById('custom-pdf-embed-iframe'); if(f) f.src='${drivePrimarySafeAttr}';">Drive Viewer</button>
+                      <button type="button" class="btn btn-sm" style="padding:3px 9px; min-height:26px; font-size:11px; font-weight:700; background:#2563eb; color:#fff; border:1px solid #3b82f6;" onclick="var f=document.getElementById('custom-pdf-embed-iframe'); if(f) f.src='${driveCloudSafeAttr}';">Incognito-Safe Cloud Viewer</button>
+                    </div>
+                  </div>` : ''}
                   <div style="position:relative; width:100%; flex:1; min-height:0;">
-                    <iframe id="custom-pdf-embed-iframe" src="${escapeHtml(embedCand.primaryUrl)}" title="${escapeHtml(docTitle)}" allow="autoplay" style="width:100%; height:100%; border:none; display:block; background:#202124;"></iframe>
+                    <iframe id="custom-pdf-embed-iframe" credentialless referrerpolicy="no-referrer" src="${escapeHtml(embedCand.primaryUrl)}" title="${escapeHtml(docTitle)}" allow="autoplay" style="width:100%; height:100%; border:none; display:block; background:#202124;"></iframe>
                     <div style="position:absolute; top:0; right:0; width:56px; height:56px; background:#202124; z-index:20; pointer-events:auto;" aria-hidden="true"></div>
                   </div>
                 </div>
@@ -6406,7 +6430,7 @@ export async function openPdfModal(pdfUrl, title, accessLevel = 'public', target
             <strong style="font-size:15px;">Protected Private Document Reader</strong>
             <span style="font-size:13px; color:#475569; max-width:480px; line-height:1.55;">${escapeHtml(customErrMsg || defaultReaderMsg)}</span>
             <div style="display:flex; gap:8px; flex-wrap:wrap; justify-content:center; margin-top:4px;">
-              <button type="button" class="btn btn-secondary btn-sm" onclick="openPdfModal(window.__activeReaderDocMeta?.url || '', window.__activeReaderDocMeta?.title || 'Document', window.__activeReaderDocMeta?.accessLevel || 'public', window.__activeReaderDocMeta?.targetBatch || '')"><i class="fa-solid fa-rotate-right"></i> Retry Stream</button>
+              <button type="button" class="btn btn-secondary btn-sm" onclick="openPdfModal(window.__activeReaderDocMeta?.url || '', window.__activeReaderDocMeta?.title || 'Document', window.__activeReaderDocMeta?.accessLevel || 'public', window.__activeReaderDocMeta?.targetBatch || '', window.__activeReaderDocMeta?.retryOpts || {})"><i class="fa-solid fa-rotate-right"></i> Retry Stream</button>
               ${dlActionHtml}
             </div>
           </div>
@@ -6968,7 +6992,15 @@ export async function openPdfModal(pdfUrl, title, accessLevel = 'public', target
               if (!customPdfDoc && !pdfSource && _rpPdfOpenSessionId === mySessionId && (window._rpTabActionEpoch || 0) === startTabEpoch && canTryCloudRelay && (!knownByteLength || knownByteLength < 25 * 1024 * 1024)) {
                 try {
                   if (statusMsgEl) startPdfProgressTrickle(76, 'Fetching Study Document', 'Loading via secure cloud relay...', 'violet', 400);
-                  const proxyRes = await apiCall('getDriveFileBase64', { fileUrl: rawUrl, url: rawUrl }, true);
+                  const relayPayload = {
+                    fileId: extractGoogleDriveFileId(rawUrl) || '',
+                    fileUrl: rawUrl,
+                    url: rawUrl,
+                    materialId: optMatId || '',
+                    bookId: previewBookId || String(normalizedOpts?.bookId || (normalizedOpts?.strictBookDownloadPolicy ? optMatId : '') || ''),
+                    isBookSample: Boolean(maxPreviewPages > 0 || normalizedOpts?.isBookSample)
+                  };
+                  const proxyRes = await apiCall('getDriveFileBase64', relayPayload, true);
                   stopPdfProgressTrickle();
                   if (_rpPdfOpenSessionId !== mySessionId || (window._rpTabActionEpoch || 0) !== startTabEpoch) return;
                   if (proxyRes && proxyRes.success && proxyRes.base64) {
@@ -6988,6 +7020,8 @@ export async function openPdfModal(pdfUrl, title, accessLevel = 'public', target
                       _storePdfBytesInCache(pdfCacheKey, bytes);
                       pdfSource = { data: bytes.slice(0) };
                     }
+                  } else if (proxyRes && proxyRes.message && !lastServerPdfErrorMsg) {
+                    lastServerPdfErrorMsg = String(proxyRes.message);
                   }
                 } catch (_gasErr) {}
               }
@@ -11540,6 +11574,9 @@ export function openLearningStudioPracticeScreen() {
         showToast('⚠️ No touch-typing lesson uploaded yet. Paste your own practice text or select an uploaded lesson first.');
         return;
       }
+      if (typeof window.requestExamNativeFullscreen === 'function') {
+        window.requestExamNativeFullscreen(true);
+      }
       if (setupScreen) setupScreen.style.display = 'none';
       if (practiceScreen) {
         if (practiceScreen.parentElement && practiceScreen.parentElement !== document.body) {
@@ -11720,17 +11757,32 @@ export async function submitLearningStudioPracticeResult() {
         localStorage.setItem('steno_test_history', JSON.stringify(portalState.allTestHistoryList.slice(0, 150)));
       } catch (_lsErr) {}
 
+      if (typeof window.showTestSubmissionProgressOverlay === 'function') {
+        window.showTestSubmissionProgressOverlay('Saving Practice Result...', 1, 'Preparing Touch-Typing Practice Report…');
+        window.showTestSubmissionProgressOverlay('Saving Practice Result...', 45, 'Saving Performance Metrics…');
+      }
       if (typeof renderDailyPracticeGoalUI === 'function') renderDailyPracticeGoalUI();
       if (typeof window.renderTestHistoryTable === 'function') window.renderTestHistoryTable();
+      if (typeof window.showTestSubmissionProgressOverlay === 'function') {
+        window.showTestSubmissionProgressOverlay('Practice Result Saved!', 100, 'Touch-typing metrics recorded.');
+      }
+      setTimeout(() => {
+        if (typeof window.hideTestSubmissionProgressOverlay === 'function') {
+          window.hideTestSubmissionProgressOverlay();
+        }
+      }, 140);
 
       showToast(`✅ Touch-Typing Studio Result Saved! Net Speed: ${netSpeed} WPM | Accuracy: ${acc}%`);
       try {
-        await apiCall('saveTestHistory', payload, true);
+        apiCall('saveTestHistory', payload, true).catch(() => {});
       } catch (e) {}
     }
 
 export async function startAudioDictationTestById(id, overrideItemObj = null, isLiveLaunch = false) {
       if (typeof isActionBlockedByUnverifiedEmail === 'function' && isActionBlockedByUnverifiedEmail('starting an Audio Dictation Test')) return;
+      if (typeof window.requestExamNativeFullscreen === 'function') {
+        window.requestExamNativeFullscreen(true);
+      }
       if (!isLiveLaunch) {
         window.activeScheduledLiveTestObj = null;
         window.activeScheduledLiveTestEndTime = null;
@@ -13400,6 +13452,9 @@ export function confirmExamAndStartTranscription(overrideRuleKey = '') {
         showToast('No evaluation rule is there');
         return;
       }
+      if (typeof window.requestExamNativeFullscreen === 'function') {
+        window.requestExamNativeFullscreen(true);
+      }
       closeTranscribeExamSelector();
 
       stopTtsDictationSpeech();
@@ -13501,9 +13556,11 @@ export function confirmExamAndStartTranscription(overrideRuleKey = '') {
         }
       }
 
-      if (portalState.currentReferenceText && !hasExplicitWordRangeSelected) {
-        portalState.currentReferenceText = preparePassageForInitialWordsRule(portalState.currentReferenceText, rules);
-      }
+      // Audio Dictation & Pitman always evaluate the full passage (when Full Passage is selected)
+      // or the exact selected word range (when a partial range is selected) without rule initialWords truncation.
+      window._adminMinInitialWords = 0;
+      window._userModifiedLimit = false;
+      window.manualUserLimitApplied = false;
 
       updateTestSubmitMinTimeLockUI(0);
 

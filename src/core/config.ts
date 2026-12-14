@@ -65,6 +65,7 @@ export const ALL_STUDENT_PORTAL_TABS = [
   'batch-leaderboard',
   'attendance-matrix',
   'planner-goals',
+  'books',
   'buy-plans',
   'test',
   'feedback',

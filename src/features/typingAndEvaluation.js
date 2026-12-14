@@ -16,7 +16,7 @@ import { applySavedRuleToEphemeralModal, purgeFakeInjectedRules, resetEphemeralR
 import { buildCompleteRuleDetailsGridHtml } from './cbtArena.js';
 import { buildDirectNativeDownloadUrl, buildDriveImageCdnUrl, buildProtectedMediaProxyUrl, extractGoogleDriveFileId, isGoogleDriveOrDocsUrl, unwrapProxyAndNormalizeDownloadUrl } from '../utils/mediaProxy.ts';
 import { canAdminViewMaterialScope, evaluateTestReattemptPermission, getSpecialCourseLabel, isMaterialModuleAllowedForUser, isMemberAllowedForMaterialBatch, normalizeBatchList, resolveAttachedPdfDownloadPermission, resolveMaterialRoleDownloadPermission } from '../utils/permissions.ts';
-import { areHomophones, buildEvaluationTokens, computeTypingLookaheadBound, extractTokenPunctuation, getPunctRuleModeLabel, hasExplicitTypingWordLimit, isAudioOrPitmanEquivalenceEnabled, isStrictAudioDictationReport, normalizePunctRuleMode, stripAllTokenPunctuation, stripTokenEdgePunctuation } from '../utils/evaluationEngine.ts';
+import { areHomophones, buildEvaluationTokens, computeStenoAlignmentDpAsync, computeStenoAlignmentDpFlat, computeTypingLookaheadBound, extractTokenPunctuation, getPunctRuleModeLabel, hasExplicitTypingWordLimit, isAudioOrPitmanEquivalenceEnabled, isSingularPluralPairFast, isStrictAudioDictationReport, normalizePunctRuleMode, resolveMasterPassageEvaluationPolicy, stripAllTokenPunctuation, stripTokenEdgePunctuation } from '../utils/evaluationEngine.ts';
 import { cleanPdfAsciiText, computeTypingHighlightSegments, hasUnsupportedPdfScript, shouldFetchHistoryDetail, shouldRecordProctoringViolation, shouldTryDirectCorsBeforeGasRelay } from '../utils/performanceHelpers.ts';
 import { ensurePdfLib } from '../utils/lazyScripts.ts';
 import { computeBatchAndAllIndiaPercentile, formatCleanSubmissionTimestamp, formatTypingPassageOptionLabel, normalizeUniversalSourceUrl, reconcileScorecardErrors } from '../utils/enterpriseHelpers.ts';
@@ -772,6 +772,14 @@ export function preparePassageForInitialWordsRule(fullPassage, rules) {
 export function toggleCompletePassageInActiveTest() {
       window.showingCompletePassageOverride = !window.showingCompletePassageOverride;
       const rules = window.currentExamRules || {};
+      if (window.showingCompletePassageOverride) {
+        const initMode = String(rules.initialWordsMode || '').trim().toLowerCase();
+        const ruleInit = (initMode === 'all') ? 0 : (parseInt(rules.initialWords || rules.minInitialWords || 0, 10) || 0);
+        if (!rules._adminMinInitialWords && ruleInit > 0) {
+          rules._adminMinInitialWords = ruleInit;
+        }
+        rules._userModifiedLimit = true;
+      }
       const is5Stroke = rules.wordCountRule === '5stroke';
       portalState.currentReferenceText = preparePassageForInitialWordsRule(window.fullMasterPassageText || portalState.currentReferenceText, rules);
       const passageEl = document.getElementById('test-material-passage-text');
@@ -851,6 +859,11 @@ export function startConfiguredTypingExam() {
   }
 
   const effectiveRules = { ...rules };
+  const adminInitModeLow = String(effectiveRules.initialWordsMode || '').trim().toLowerCase();
+  const adminInitVal = adminInitModeLow === 'all' ? 0 : (Number(effectiveRules.initialWords ?? effectiveRules.minInitialWords) || 0);
+  const adminInitFloor = adminInitVal > 0 ? adminInitVal : 0;
+  effectiveRules._adminMinInitialWords = adminInitFloor;
+  effectiveRules._userModifiedLimit = false;
   let passageToLaunch = { ...portalState.selectedTypingPassage };
   const manualInp = document.getElementById('typing-manual-target-limit');
   const rawManualStr = manualInp ? String(manualInp.value || '').trim() : '';
@@ -860,10 +873,8 @@ export function startConfiguredTypingExam() {
     const is5Stroke = effectiveRules.wordCountRule === '5stroke';
     const unitName = is5Stroke ? 'Strokes' : 'Words';
     const maxAvail = is5Stroke ? rawFull.length : rawFull.split(/\s+/).filter(Boolean).length;
-    const ruleInitVal = Number(effectiveRules.initialWords ?? effectiveRules.minInitialWords) || 0;
-    const ruleInitFloor = ruleInitVal > 0 ? ruleInitVal : 0;
     const datasetFloor = parseInt(manualInp?.dataset?.minAllowed || '0', 10) || 0;
-    const baseMin = ruleInitFloor > 0 ? ruleInitFloor : (datasetFloor > 0 ? datasetFloor : 10);
+    const baseMin = adminInitFloor > 0 ? adminInitFloor : (datasetFloor > 0 ? datasetFloor : 10);
     const minAllowed = Math.min(Math.max(1, maxAvail), baseMin);
     if (!Number.isFinite(manualVal) || manualVal < minAllowed) {
       showToast(`Desired ${unitName} cannot be less than the initial ${minAllowed} ${unitName} limit.`);
@@ -887,6 +898,7 @@ export function startConfiguredTypingExam() {
     effectiveRules.initialWordsMode = 'custom';
     effectiveRules.initialWords = clampedManualVal;
     effectiveRules._manualUserLimitApplied = clampedManualVal;
+    effectiveRules._userModifiedLimit = true;
     if (manualInp) manualInp.value = '';
   }
 
@@ -894,6 +906,9 @@ export function startConfiguredTypingExam() {
   window.isBackspaceAllowed = (effectiveRules.backspaceMode !== 'off');
   window.isCopyPasteBlocked = effectiveRules.copyPasteRestricted !== false;
 
+  if (typeof window.requestExamNativeFullscreen === 'function') {
+    window.requestExamNativeFullscreen(true);
+  }
   startTypingExam(passageToLaunch, '', effectiveRules);
 }
 
@@ -1094,6 +1109,9 @@ export async function startTypingExam(item, overrideRuleKey = '', overrideRuleOb
       if (!item || typeof item !== 'object') {
         if (typeof showToast === 'function') showToast('Typing passage not found.');
         return;
+      }
+      if (typeof window.requestExamNativeFullscreen === 'function') {
+        window.requestExamNativeFullscreen(true);
       }
       const isLiveTypingLaunch = Boolean(window.activeScheduledLiveTestObj);
       const startTabEpoch = window._rpTabActionEpoch || 0;
@@ -1849,6 +1867,9 @@ export async function startPitmanTest(item, overrideRuleKey) {
         if (typeof showToast === 'function') showToast('Pitman exercise not found.');
         return;
       }
+      if (typeof window.requestExamNativeFullscreen === 'function') {
+        window.requestExamNativeFullscreen(true);
+      }
       const isLivePitmanLaunch = Boolean(window.activeScheduledLiveTestObj);
       const pitMatId = String(item.ID || item.id || '').trim();
       if (pitMatId && typeof isMaterialPayloadHydrated === 'function' && !isMaterialPayloadHydrated(item, 'pitman') && typeof resolveOrHydrateMaterialRecord === 'function') {
@@ -1927,7 +1948,9 @@ export async function startPitmanTest(item, overrideRuleKey) {
         showToast('Master passage for this Pitman Test is not loaded yet — test launch blocked so your attempt is not wasted at 0%.', 'warning');
         return;
       }
-      portalState.currentReferenceText = preparePassageForInitialWordsRule(cleanRawPitmanRef, rules);
+      // Pitman Shorthand: Full passage stays full passage; Live Test selected range is already sliced into item
+      window.fullMasterPassageText = cleanRawPitmanRef;
+      portalState.currentReferenceText = cleanRawPitmanRef;
 
       portalState.isTestPaused = false;
       const _resetPitInp = document.getElementById('test-user-input');
@@ -3952,7 +3975,7 @@ export function playWarningBeep() {
 
 let _rpSubmitOverlayFailsafeTimer = null;
 
-export function showTestSubmissionProgressOverlay(stageTitle = 'Submitting Your Test...', pct = 20, subtext = 'Please wait while your response is evaluated and saved.') {
+export function showTestSubmissionProgressOverlay(stageTitle = 'Submitting Your Test...', pct = 1, subtext = 'Please wait while your response is evaluated and saved.') {
   let overlay = document.getElementById('rp-test-submit-progress-overlay');
   if (!overlay) {
     overlay = document.createElement('div');
@@ -3966,11 +3989,11 @@ export function showTestSubmissionProgressOverlay(stageTitle = 'Submitting Your 
         <h3 id="rp-submit-prog-title" style="margin:0 0 6px 0; font-size:17px; font-weight:900; color:var(--secondary, #0f172a);">Submitting Your Test...</h3>
         <p id="rp-submit-prog-sub" style="margin:0 0 16px 0; font-size:12.5px; color:var(--text-muted, #64748b); line-height:1.5;">Please wait while your response is evaluated and saved.</p>
         <div style="width:100%; height:11px; border-radius:999px; background:rgba(148,163,184,0.22); overflow:hidden; margin-bottom:8px; border:1px solid rgba(148,163,184,0.25);">
-          <div id="rp-submit-prog-bar" style="height:100%; width:20%; border-radius:999px; background:linear-gradient(90deg, #2563eb, #06b6d4, #10b981); transition:width 0.35s ease;"></div>
+          <div id="rp-submit-prog-bar" style="height:100%; width:1%; border-radius:999px; background:linear-gradient(90deg, #2563eb, #06b6d4, #10b981); transition:width 0.16s ease-out;"></div>
         </div>
         <div style="display:flex; justify-content:space-between; align-items:center; font-size:11.5px; font-weight:800; color:var(--primary, #2563eb);">
-          <span id="rp-submit-prog-step">Processing...</span>
-          <span id="rp-submit-prog-pct">20%</span>
+          <span id="rp-submit-prog-step">Starting...</span>
+          <span id="rp-submit-prog-pct" class="tabular-nums">1%</span>
         </div>
       </div>
     `;
@@ -3981,7 +4004,7 @@ export function showTestSubmissionProgressOverlay(stageTitle = 'Submitting Your 
   _rpSubmitOverlayFailsafeTimer = setTimeout(() => {
     hideTestSubmissionProgressOverlay();
   }, 15000);
-  const clampedPct = Math.max(5, Math.min(100, Math.round(Number(pct) || 0)));
+  const clampedPct = Math.max(1, Math.min(100, Math.round(Number(pct) || 1)));
   const tEl = document.getElementById('rp-submit-prog-title');
   const sEl = document.getElementById('rp-submit-prog-sub');
   const bEl = document.getElementById('rp-submit-prog-bar');
@@ -3992,7 +4015,15 @@ export function showTestSubmissionProgressOverlay(stageTitle = 'Submitting Your 
   if (sEl) sEl.innerText = subtext;
   if (bEl) bEl.style.width = clampedPct + '%';
   if (pEl) pEl.innerText = clampedPct + '%';
-  if (stEl) stEl.innerText = clampedPct >= 100 ? 'Completed!' : (clampedPct >= 75 ? 'Finalizing result...' : 'Evaluating script...');
+  if (stEl) {
+    stEl.innerText = clampedPct >= 100
+      ? 'Completed!'
+      : (clampedPct >= 85
+          ? 'Opening scorecard...'
+          : (clampedPct >= 65
+              ? 'Calculating accuracy & marks...'
+              : (clampedPct >= 15 ? 'Evaluating script...' : 'Locking script...')));
+  }
   if (icEl) {
     icEl.className = clampedPct >= 100 ? 'fa-solid fa-circle-check' : 'fa-solid fa-paper-plane fa-beat-fade';
   }
@@ -4079,9 +4110,17 @@ export async function submitStenoTest(event) {
   }
 
   window._rpStenoSubmitting = true;
+  const _yieldFrame = () => new Promise((resolve) => {
+    if (typeof requestAnimationFrame === 'function') {
+      requestAnimationFrame(() => setTimeout(resolve, 0));
+    } else {
+      setTimeout(resolve, 0);
+    }
+  });
   try {
-  showTestSubmissionProgressOverlay('Submitting Your Test...', 25, 'Locking your script and preparing commission evaluation...');
-  await new Promise((resolve) => setTimeout(resolve, 60));
+  showTestSubmissionProgressOverlay('Submitting Your Test...', 1, 'Locking your script and preparing commission evaluation...');
+  await _yieldFrame();
+  showTestSubmissionProgressOverlay('Submitting Your Test...', 12, 'Tokenizing master passage & your typed script...');
 
   portalState.isTestPaused = false;
   if (userInputElem) {
@@ -4218,20 +4257,26 @@ export async function submitStenoTest(event) {
   const fullRefTokens = buildEvaluationTokens(refTextEval, punctMode, isStenoExam, getVerbRoot);
   const userTokens = buildEvaluationTokens(userTextEval, punctMode, isStenoExam, getVerbRoot);
 
-  // #22: When Typing / Skill Typing has NO explicit word limit (neither Admin Rule initialWords,
-  // nor user-selected target limit, nor Live Test word range), do NOT penalize unreached trailing
-  // words beyond where the user stopped typing. Audio Dictation, Pitman Shorthand, and explicit
-  // word-limited Typing tests continue to evaluate the full assigned target passage strictly.
-  const hasExplicitWordLimit = hasExplicitTypingWordLimit(rules, window.activeScheduledLiveTestObj || null);
-  const shouldExcludeUnreachedTrailing = !isStenoExam && !hasExplicitWordLimit && userTokens.length > 0 && fullRefTokens.length > userTokens.length;
-  const boundedRefLen = computeTypingLookaheadBound(fullRefTokens.length, userTokens.length, shouldExcludeUnreachedTrailing);
+  const is5StrokeRule = (rules.wordCountRule === '5stroke');
+  const masterPolicy = resolveMasterPassageEvaluationPolicy({
+    isStenoExam,
+    rules,
+    historyItem: window.activeScheduledLiveTestObj || null,
+    fullRefTokens,
+    userTokensLength: userTokens.length,
+    showingCompletePassageOverride: Boolean(window.showingCompletePassageOverride),
+    is5StrokeRule,
+  });
+  const hasExplicitWordLimit = masterPolicy.mode === 'full_strict' || masterPolicy.minMasterTokens > 0;
+  const shouldExcludeUnreachedTrailing = masterPolicy.shouldExcludeUnreachedTrailing;
+  const minMasterTokensFloor = masterPolicy.minMasterTokens;
+  const boundedRefLen = masterPolicy.lookaheadBound;
   const refTokens = boundedRefLen < fullRefTokens.length ? fullRefTokens.slice(0, boundedRefLen) : fullRefTokens;
 
   const totalCharacter = refTextEval.length;
   const totalTypedCharacter = userTextEval.length;
 
   // 👉 Requirement #12: Word Counting Rule — '1word' (1 space = 1 word) vs '5stroke' (5 strokes = 1 word)
-  const is5StrokeRule = (rules.wordCountRule === '5stroke');
   let totalWordsOriginal = is5StrokeRule
     ? Math.max(1, Number((totalCharacter / 5).toFixed(2)))
     : Math.max(1, fullRefTokens.length);
@@ -4243,58 +4288,31 @@ export async function submitStenoTest(event) {
   let requiredGrossStrokes = Math.round((totalCharacter * minGrossStrokePct) / 100);
   let meetsMinGrossStroke = totalTypedCharacter >= requiredGrossStrokes;
 
-  const isSingularPluralPairEval = (w1, w2, s1, s2) => {
-    if (!w1 || !w2 || w1 === w2) return false;
-    if (s1 && s2 && s1 === s2) return true;
-    const irregularPlurals = {
-      'child': 'children', 'children': 'child',
-      'man': 'men', 'men': 'man',
-      'woman': 'women', 'women': 'woman',
-      'person': 'people', 'people': 'person',
-      'foot': 'feet', 'feet': 'foot',
-      'tooth': 'teeth', 'teeth': 'tooth',
-      'mouse': 'mice', 'mice': 'mouse',
-      'datum': 'data', 'data': 'datum',
-      'criterion': 'criteria', 'criteria': 'criterion',
-      'phenomenon': 'phenomena', 'phenomena': 'phenomenon',
-      'analysis': 'analyses', 'analyses': 'analysis',
-      'basis': 'bases', 'bases': 'basis',
-      'crisis': 'crises', 'crises': 'crisis',
-      'index': 'indices', 'indices': 'index',
-      'leaf': 'leaves', 'leaves': 'leaf',
-      'life': 'lives', 'lives': 'life',
-      'wife': 'wives', 'wives': 'wife',
-      'wolf': 'wolves', 'wolves': 'wolf'
-    };
-    if (irregularPlurals[w1] === w2) return true;
-    if (w1 + 's' === w2 || w2 + 's' === w1) return true;
-    if (w1 + 'es' === w2 || w2 + 'es' === w1) return true;
-    if ((w1.endsWith('y') && w1.slice(0, -1) + 'ies' === w2) || (w2.endsWith('y') && w2.slice(0, -1) + 'ies' === w1)) return true;
-    return false;
-  };
+  const isSingularPluralPairEval = isSingularPluralPairFast;
 
-  const m = refTokens.length;
-  const n = userTokens.length;
-  const dp = Array(m + 1).fill(0).map(() => Array(n + 1).fill(0));
+  showTestSubmissionProgressOverlay('Submitting Your Test...', 18, 'Running fast word-by-word commission alignment...');
+  const dpResult = await computeStenoAlignmentDpAsync(refTokens, userTokens, (frac) => {
+    const pctNow = Math.min(68, 18 + Math.round(frac * 50));
+    showTestSubmissionProgressOverlay('Submitting Your Test...', pctNow, 'Aligning words, punctuation & commission error rules...');
+  });
+  const m = dpResult.m;
+  const n = dpResult.n;
+  const dpStride = dpResult.stride;
+  const dpFlat = dpResult.dpFlat;
+  const dpGet = (ri, cj) => (dpFlat ? dpFlat[ri * dpStride + cj] : 0);
+  window.__rpLastSubmittedDpCache = dpFlat ? {
+    refText: refTextEval,
+    userText: userTextEval,
+    punctMode,
+    isStenoExam,
+    m,
+    n,
+    stride: dpStride,
+    dpFlat,
+    ts: Date.now()
+  } : null;
 
-  for (let i = 1; i <= m; i++) {
-    for (let j = 1; j <= n; j++) {
-      const rTok = refTokens[i - 1];
-      const uTok = userTokens[j - 1];
-      const isSingPlur = isSingularPluralPairEval(rTok.word, uTok.word, rTok.stem, uTok.stem);
-      const isVerbMatch = rTok.verbRoot && uTok.verbRoot && (
-        rTok.verbRoot === uTok.verbRoot ||
-        rTok.verbRoot + 'e' === uTok.verbRoot ||
-        uTok.verbRoot + 'e' === rTok.verbRoot
-      );
-      if (rTok.word === uTok.word || isSingPlur || rTok.stem === uTok.stem || isVerbMatch) {
-        dp[i][j] = dp[i - 1][j - 1] + 1;
-      } else {
-        dp[i][j] = Math.max(dp[i - 1][j], dp[i][j - 1]);
-      }
-    }
-  }
-
+  showTestSubmissionProgressOverlay('Submitting Your Test...', 74, 'Classifying errors, accuracy & speed metrics...');
   let i = m, j = n;
   let wrongTypedCount = 0;
   let verbFormErrorCount = 0;
@@ -4358,6 +4376,7 @@ export async function submitStenoTest(event) {
 
   let seenAnyUserToken = false;
   let reachedRefTokenCount = refTokens.length;
+  const matchedCorrectWordsInTest = [];
 
   while (i > 0 || j > 0) {
     const rTok = i > 0 ? refTokens[i - 1] : null;
@@ -4379,6 +4398,8 @@ export async function submitStenoTest(event) {
           } else {
             wordMistakes.push({ type: 'verb', deduct: deductVerbForm });
           }
+        } else if (rTok.cleanRaw && rTok.cleanRaw.length >= 2) {
+          matchedCorrectWordsInTest.push(rTok.cleanRaw);
         }
         const isEquivMatch = Boolean(rTok.isStenoEquivNormalized || uTok.isStenoEquivNormalized);
         if (!isEquivMatch) {
@@ -4397,7 +4418,7 @@ export async function submitStenoTest(event) {
       applySingleHighestMistakeToCounters(wordMistakes, rTok.cleanRaw, uTok.cleanRaw);
       i--;
       j--;
-    } else if (i > 0 && j > 0 && dp[i][j] === dp[i - 1][j - 1]) {
+    } else if (i > 0 && j > 0 && (!dpFlat || dpGet(i, j) === dpGet(i - 1, j - 1))) {
       seenAnyUserToken = true;
       if (refTokens[i - 1].isStandalonePunct && userTokens[j - 1].isStandalonePunct) {
         if (refTokens[i - 1].punct !== userTokens[j - 1].punct) {
@@ -4415,7 +4436,7 @@ export async function submitStenoTest(event) {
       }
       i--;
       j--;
-    } else if (j > 0 && (i === 0 || dp[i][j - 1] >= dp[i - 1][j])) {
+    } else if (j > 0 && (i === 0 || (dpFlat && dpGet(i, j - 1) >= dpGet(i - 1, j)))) {
       seenAnyUserToken = true;
       if (userTokens[j - 1].isStandalonePunct) {
         applySingleHighestMistakeToCounters([{ type: 'punct_extra', deduct: deductPunctuation }], '', userTokens[j - 1].cleanRaw);
@@ -4427,8 +4448,8 @@ export async function submitStenoTest(event) {
         applySingleHighestMistakeToCounters(wordMistakes, '', userTokens[j - 1].cleanRaw);
       }
       j--;
-    } else if (i > 0 && (j === 0 || dp[i][j - 1] < dp[i - 1][j])) {
-      if (shouldExcludeUnreachedTrailing && !seenAnyUserToken) {
+    } else if (i > 0 && (j === 0 || (dpFlat && dpGet(i, j - 1) < dpGet(i - 1, j)))) {
+      if (shouldExcludeUnreachedTrailing && !seenAnyUserToken && i > minMasterTokensFloor) {
         reachedRefTokenCount = i - 1;
         i--;
         continue;
@@ -4465,7 +4486,7 @@ export async function submitStenoTest(event) {
   }
 
   const effectiveReachedCount = shouldExcludeUnreachedTrailing
-    ? Math.max(1, reachedRefTokenCount)
+    ? Math.max(1, Math.max(minMasterTokensFloor, reachedRefTokenCount))
     : Math.max(1, fullRefTokens.length);
   const unreachedTrailingWordsExcluded = shouldExcludeUnreachedTrailing
     ? Math.max(0, fullRefTokens.length - effectiveReachedCount)
@@ -4482,7 +4503,8 @@ export async function submitStenoTest(event) {
     showToast(`Warning: Minimum gross stroke required is ${requiredGrossStrokes} (${minGrossStrokePct}%). You typed ${totalTypedCharacter}.`);
   }
 
-  const matchingTokenWords = Math.max(0, dp[m][n] - verbFormErrorCount - singularPluralErrorCount);
+  const lcsScoreTotal = dpFlat ? dpResult.lcsLength : matchedCorrectWordsInTest.length;
+  const matchingTokenWords = Math.max(0, lcsScoreTotal - verbFormErrorCount - singularPluralErrorCount);
   const totalPunctuationErrors = punctuationLeftCount + punctuationExtraCount + punctuationWrongCount;
 
   const wrongTypedDeduction = (wrongTypedCount * deductWrong).toFixed(2);
@@ -4679,6 +4701,11 @@ export async function submitStenoTest(event) {
     evaluationRules: rules,
     ruleKey: portalState.activeTestSubtabKey || '',
     hasExplicitWordLimit: Boolean(hasExplicitWordLimit),
+    adminMinInitialWords: masterPolicy.adminMinLimit,
+    userModifiedLimit: Boolean(masterPolicy.userModifiedLimit),
+    manualUserLimitApplied: Number(rules._manualUserLimitApplied || 0) || 0,
+    minMasterTokens: minMasterTokensFloor,
+    showingCompletePassageOverride: Boolean(window.showingCompletePassageOverride),
     unreachedTrailingWordsExcluded: unreachedTrailingWordsExcluded,
     evaluatedRefWordCount: effectiveReachedCount,
     ruleName: rules.examDisplayName || window.currentActiveExamRuleTitle || resolvedExamTitle,
@@ -4783,53 +4810,20 @@ export async function submitStenoTest(event) {
   }
   try { localStorage.setItem('steno_pending_submission', JSON.stringify(payload)); } catch (_lsErr) {}
 
-  // Auto-capture ALL omitted/mistyped words accurately via LCS alignment into Weak Outlines Vault (never shifted positional words)
-  try {
-    if (referenceText) {
-      const sourcePrefix = weakSourceType === 'pitman'
-        ? 'Pitman Test'
-        : (weakSourceType === 'audio' ? 'Audio Test' : 'Typing Test');
-      const sourceLabel = portalState.currentExamName
-        ? `${sourcePrefix} · ${portalState.currentExamName}`
-        : sourcePrefix;
-
-      const diffResult = typeof window.extractAccurateWeakWordsFromDiff === 'function'
-        ? window.extractAccurateWeakWordsFromDiff(referenceText, typedText)
-        : { missed: [], correct: [] };
-
-      const autoCaptured = (diffResult.missed || []).map(m => ({
-        word: m.word,
-        typed: m.typed || 'Omitted',
-        category: sourceLabel,
-        sourceType: weakSourceType
-      }));
-      const correctWords = diffResult.correct || [];
-
-      if (typeof window.markWeakVaultHistoryRecordSynced === 'function') {
-        window.markWeakVaultHistoryRecordSynced(payload);
-      }
-      if (autoCaptured.length > 0 && typeof window.recordWordsIntoWeakOutlinesVault === 'function') {
-        window.recordWordsIntoWeakOutlinesVault(autoCaptured, sourceLabel, weakSourceType);
-      }
-      if (correctWords.length > 0 && typeof window.recordCorrectWordsInWeakOutlinesVault === 'function') {
-        window.recordCorrectWordsInWeakOutlinesVault(correctWords, weakSourceType);
-      }
-      if (typeof window.renderDashboardWeakOutlinesVault === 'function') {
-        window.renderDashboardWeakOutlinesVault();
-      }
-    }
-    // Prevent a finished audio dictation from leaking into subsequent typing/pitman submissions
-    portalState.pendingAudioDictationItem = null;
-  } catch (e) {}
+  // Single-pass Weak Outlines Vault extraction (reuses already-aligned mistakes & correct words — zero duplicate O(m*n) DP!)
+  showTestSubmissionProgressOverlay('Submitting Your Test...', 86, 'Finalizing scorecard & syncing weak outlines...');
+  const _deferredWeakVaultData = {
+    referenceText,
+    weakSourceType,
+    examName: portalState.currentExamName || '',
+    missed: detectedMistakeWordsInTest.slice(),
+    correct: matchedCorrectWordsInTest.slice()
+  };
+  // Prevent a finished audio dictation from leaking into subsequent typing/pitman submissions
+  portalState.pendingAudioDictationItem = null;
 
   if (typeof logPortalAction === 'function') {
     logPortalAction('SUBMIT_TEST', `Submitted ${portalState.currentExamName || 'Skill Test'} | Net Speed: ${netSpeed} WPM | Accuracy: ${accuracyPercentage}% | Marks: ${marksObtained}/${totalMarks} (${payload.status})`);
-  }
-  if (typeof renderDailyPracticeGoalUI === 'function') {
-    renderDailyPracticeGoalUI();
-  }
-  if (typeof renderDashboardUI === 'function') {
-    renderDashboardUI();
   }
 
   const modalElem = document.getElementById('active-test-modal');
@@ -4909,16 +4903,13 @@ export async function submitStenoTest(event) {
   if (portalState.activeTab !== originTab) {
     navigateTo(originTab, false, !activeLiveTestObj);
   }
-  renderTestHistoryTable();
-  if (activeLiveTestObj) {
-    const ltGrid = document.getElementById('dedicated-livetests-grid');
-    if (ltGrid && ltGrid.dataset) ltGrid.dataset.rpRenderSig = '';
-    if (typeof window.renderLiveTestsEverywhere === 'function') window.renderLiveTestsEverywhere();
-    if (typeof window.renderDedicatedLiveTestsTab === 'function') window.renderDedicatedLiveTestsTab();
-  }
+
+  showTestSubmissionProgressOverlay('Submitting Your Test...', 95, 'Rendering your detailed scorecard...');
+  await _yieldFrame();
 
   if (liveResultPublishTimeMs > 0 && Date.now() < liveResultPublishTimeMs) {
-    hideTestSubmissionProgressOverlay();
+    showTestSubmissionProgressOverlay('Submitted!', 100, 'Live test response recorded safely.');
+    setTimeout(() => hideTestSubmissionProgressOverlay(), 140);
     const pubStr = new Date(liveResultPublishTimeMs).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' });
     showToast(`✅ Live Test Submitted! Result will be displayed at ${pubStr}.`);
     const rModal = document.getElementById('reader-modal');
@@ -4946,10 +4937,52 @@ export async function submitStenoTest(event) {
       rModal.style.display = 'flex';
     }
   } else {
-    hideTestSubmissionProgressOverlay();
     window._returnToOriginTabOnCloseComparison = true;
     openTestComparison(payload);
+    showTestSubmissionProgressOverlay('Scorecard Ready!', 100, 'Your evaluation is complete.');
+    setTimeout(() => hideTestSubmissionProgressOverlay(), 140);
   }
+
+  // Defer background dashboard, history, and weak-vault DOM updates so scorecard paints immediately
+  setTimeout(() => {
+    try {
+      if (_deferredWeakVaultData.referenceText) {
+        const sourcePrefix = _deferredWeakVaultData.weakSourceType === 'pitman'
+          ? 'Pitman Test'
+          : (_deferredWeakVaultData.weakSourceType === 'audio' ? 'Audio Test' : 'Typing Test');
+        const sourceLabel = _deferredWeakVaultData.examName
+          ? `${sourcePrefix} · ${_deferredWeakVaultData.examName}`
+          : sourcePrefix;
+        const autoCaptured = (_deferredWeakVaultData.missed || []).map((mk) => ({
+          word: mk.word,
+          typed: mk.typed === '(Omitted)' ? 'Omitted' : (mk.typed || 'Omitted'),
+          category: sourceLabel,
+          sourceType: _deferredWeakVaultData.weakSourceType
+        }));
+        if (typeof window.markWeakVaultHistoryRecordSynced === 'function') {
+          window.markWeakVaultHistoryRecordSynced(payload);
+        }
+        if (autoCaptured.length > 0 && typeof window.recordWordsIntoWeakOutlinesVault === 'function') {
+          window.recordWordsIntoWeakOutlinesVault(autoCaptured, sourceLabel, _deferredWeakVaultData.weakSourceType);
+        }
+        if (_deferredWeakVaultData.correct.length > 0 && typeof window.recordCorrectWordsInWeakOutlinesVault === 'function') {
+          window.recordCorrectWordsInWeakOutlinesVault(_deferredWeakVaultData.correct, _deferredWeakVaultData.weakSourceType);
+        }
+        if (typeof window.renderDashboardWeakOutlinesVault === 'function') {
+          window.renderDashboardWeakOutlinesVault();
+        }
+      }
+    } catch (_wvErr) {}
+    try { if (typeof renderDailyPracticeGoalUI === 'function') renderDailyPracticeGoalUI(); } catch (_dgErr) {}
+    try { if (typeof renderDashboardUI === 'function') renderDashboardUI(); } catch (_dbErr) {}
+    try { if (typeof renderTestHistoryTable === 'function') renderTestHistoryTable(); } catch (_htErr) {}
+    if (activeLiveTestObj) {
+      const ltGrid = document.getElementById('dedicated-livetests-grid');
+      if (ltGrid && ltGrid.dataset) ltGrid.dataset.rpRenderSig = '';
+      if (typeof window.renderLiveTestsEverywhere === 'function') window.renderLiveTestsEverywhere();
+      if (typeof window.renderDedicatedLiveTestsTab === 'function') window.renderDedicatedLiveTestsTab();
+    }
+  }, 40);
 
   const safeSheetPayload = {
     ...payload,
@@ -5905,9 +5938,19 @@ export function openTestComparison(indexOrItem, _isAsyncHydrated = false, _opts 
   const isStrictAudioComparison = isStrictAudioDictationReport(historyItem, rules, examNameVal, matchedMaterialForReview);
   const fullRefTokens = buildEvaluationTokens(refText, punctMode, isStenoExam, typeof window.getVerbRoot === 'function' ? window.getVerbRoot : undefined);
   const userTokens = buildEvaluationTokens(userText, punctMode, isStenoExam, typeof window.getVerbRoot === 'function' ? window.getVerbRoot : undefined);
-  const compHasExplicitWordLimit = hasExplicitTypingWordLimit(rules, historyItem);
-  const compShouldExcludeUnreached = !isStenoExam && !compHasExplicitWordLimit && userTokens.length > 0 && fullRefTokens.length > userTokens.length;
-  const compBoundedRefLen = computeTypingLookaheadBound(fullRefTokens.length, userTokens.length, compShouldExcludeUnreached);
+  const is5StrokeRule = (historyItem.wordCountRule || rules.wordCountRule) === '5stroke';
+  const compPolicy = resolveMasterPassageEvaluationPolicy({
+    isStenoExam,
+    rules,
+    historyItem,
+    fullRefTokens,
+    userTokensLength: userTokens.length,
+    showingCompletePassageOverride: Boolean(historyItem.showingCompletePassageOverride),
+    is5StrokeRule,
+  });
+  const compShouldExcludeUnreached = compPolicy.shouldExcludeUnreachedTrailing;
+  const compMinMasterTokensFloor = compPolicy.minMasterTokens;
+  const compBoundedRefLen = compPolicy.lookaheadBound;
   const refTokens = compBoundedRefLen < fullRefTokens.length ? fullRefTokens.slice(0, compBoundedRefLen) : fullRefTokens;
 
   const pickSheetNum = (...vals) => {
@@ -5919,7 +5962,6 @@ export function openTestComparison(indexOrItem, _isAsyncHydrated = false, _opts 
     }
     return null;
   };
-  const is5StrokeRule = (historyItem.wordCountRule || rules.wordCountRule) === '5stroke';
   const totalStrokesMaterial = refText.length > 0
     ? refText.length
     : (pickSheetNum(historyItem.TotalCharacter, historyItem.totalCharacter, historyItem.TotalStrokesMaterial) ?? 0);
@@ -5933,66 +5975,29 @@ export function openTestComparison(indexOrItem, _isAsyncHydrated = false, _opts 
     ? (is5StrokeRule ? Math.round(totalStrokesUser / 5) : userTokens.length)
     : (pickSheetNum(historyItem.TotalTypedWords, historyItem.totalTypedWords, historyItem.TypedWords) ?? (is5StrokeRule ? Math.round(totalStrokesUser / 5) : 0));
 
-  const isCompSingularPluralPair = (w1, w2, s1, s2) => {
-    if (!w1 || !w2 || w1 === w2) return false;
-    if (s1 && s2 && s1 === s2) return true;
-    const irregularPlurals = {
-      'child': 'children', 'children': 'child',
-      'man': 'men', 'men': 'man',
-      'woman': 'women', 'women': 'woman',
-      'person': 'people', 'people': 'person',
-      'foot': 'feet', 'feet': 'foot',
-      'tooth': 'teeth', 'teeth': 'tooth',
-      'mouse': 'mice', 'mice': 'mouse',
-      'datum': 'data', 'data': 'datum',
-      'criterion': 'criteria', 'criteria': 'criterion',
-      'phenomenon': 'phenomena', 'phenomena': 'phenomenon',
-      'analysis': 'analyses', 'analyses': 'analysis',
-      'basis': 'bases', 'bases': 'basis',
-      'crisis': 'crises', 'crises': 'crisis',
-      'index': 'indices', 'indices': 'index',
-      'leaf': 'leaves', 'leaves': 'leaf',
-      'life': 'lives', 'lives': 'life',
-      'wife': 'wives', 'wives': 'wife',
-      'wolf': 'wolves', 'wolves': 'wolf'
-    };
-    if (irregularPlurals[w1] === w2) return true;
-    if (w1 + 's' === w2 || w2 + 's' === w1) return true;
-    if (w1 + 'es' === w2 || w2 + 'es' === w1) return true;
-    if ((w1.endsWith('y') && w1.slice(0, -1) + 'ies' === w2) || (w2.endsWith('y') && w2.slice(0, -1) + 'ies' === w1)) return true;
-    return false;
-  };
+  const isCompSingularPluralPair = isSingularPluralPairFast;
 
   const m = refTokens.length;
   const n = userTokens.length;
-  const dpStride = n + 1;
-  const useFastFlatDp = (m * n) <= 2500000;
-  const dpFlat = useFastFlatDp ? new Int32Array((m + 1) * dpStride) : null;
+  const cachedDp = window.__rpLastSubmittedDpCache;
+  const canReuseCachedDp = Boolean(
+    cachedDp &&
+    cachedDp.dpFlat &&
+    cachedDp.m === m &&
+    cachedDp.n === n &&
+    cachedDp.punctMode === punctMode &&
+    cachedDp.isStenoExam === isStenoExam &&
+    cachedDp.refText === refText &&
+    cachedDp.userText === userText &&
+    (Date.now() - cachedDp.ts) < 15000
+  );
+  const compDpRes = canReuseCachedDp
+    ? cachedDp
+    : computeStenoAlignmentDpFlat(refTokens, userTokens);
+  const dpStride = compDpRes.stride;
+  const dpFlat = compDpRes.dpFlat;
+  const useFastFlatDp = Boolean(dpFlat);
   const dpGet = (ri, cj) => (dpFlat ? dpFlat[ri * dpStride + cj] : 0);
-
-  if (dpFlat) {
-    for (let ri = 1; ri <= m; ri++) {
-      const rTok = refTokens[ri - 1];
-      const rowOff = ri * dpStride;
-      const prevOff = (ri - 1) * dpStride;
-      for (let cj = 1; cj <= n; cj++) {
-        const uTok = userTokens[cj - 1];
-        const isSingPlur = isCompSingularPluralPair(rTok.word, uTok.word, rTok.stem, uTok.stem);
-        const isVerbMatch = rTok.verbRoot && uTok.verbRoot && (
-          rTok.verbRoot === uTok.verbRoot ||
-          rTok.verbRoot + 'e' === uTok.verbRoot ||
-          uTok.verbRoot + 'e' === rTok.verbRoot
-        );
-        if (rTok.word === uTok.word || isSingPlur || rTok.stem === uTok.stem || isVerbMatch) {
-          dpFlat[rowOff + cj] = dpFlat[prevOff + (cj - 1)] + 1;
-        } else {
-          const upVal = dpFlat[prevOff + cj];
-          const leftVal = dpFlat[rowOff + (cj - 1)];
-          dpFlat[rowOff + cj] = upVal >= leftVal ? upVal : leftVal;
-        }
-      }
-    }
-  }
 
   let i = m, j = n;
   let annotatedUserHtml = [];
@@ -6238,7 +6243,7 @@ export function openTestComparison(indexOrItem, _isAsyncHydrated = false, _opts 
       }
       j--;
     } else if (i > 0 && (j === 0 || (useFastFlatDp && dpGet(i, j - 1) < dpGet(i - 1, j)))) {
-      if (compShouldExcludeUnreached && !compSeenAnyUserToken) {
+      if (compShouldExcludeUnreached && !compSeenAnyUserToken && i > compMinMasterTokensFloor) {
         compReachedRefTokenCount = i - 1;
         i--;
         continue;
@@ -6318,14 +6323,18 @@ export function openTestComparison(indexOrItem, _isAsyncHydrated = false, _opts 
 
   annotatedUserHtml.reverse();
   annotatedRefHtml.reverse();
-  const compUnreachedCount = compShouldExcludeUnreached ? Math.max(0, fullRefTokens.length - Math.max(1, compReachedRefTokenCount)) : 0;
+  const compEffectiveReached = Math.max(1, Math.max(compMinMasterTokensFloor, compReachedRefTokenCount));
+  const compUnreachedCount = compShouldExcludeUnreached ? Math.max(0, fullRefTokens.length - compEffectiveReached) : 0;
   if (compShouldExcludeUnreached && compUnreachedCount > 0) {
-    const reachedRefSlice = fullRefTokens.slice(0, Math.max(1, compReachedRefTokenCount));
+    const reachedRefSlice = fullRefTokens.slice(0, compEffectiveReached);
     totalWordsMaterial = is5StrokeRule
       ? Math.max(1, Math.round(reachedRefSlice.map((t) => t.raw).join(' ').length / 5))
       : reachedRefSlice.length;
-    const unreachedSnippet = fullRefTokens.slice(Math.max(1, compReachedRefTokenCount)).map((t) => escCompHtml(t.raw)).join(' ');
-    annotatedRefHtml.push(`<span style="display:inline-block; margin: 0 6px; padding: 1px 7px; border-radius: 6px; background: rgba(100,116,139,0.14); color: var(--text-muted); font-size: 11px; font-weight: 800;">Unreached (${compUnreachedCount} words excluded — No Word Limit Rule)</span><span style="opacity: 0.48;">${unreachedSnippet}</span>`);
+    const unreachedSnippet = fullRefTokens.slice(compEffectiveReached).map((t) => escCompHtml(t.raw)).join(' ');
+    const excludeReasonLabel = compMinMasterTokensFloor > 0
+      ? `Unreached (${compUnreachedCount} words excluded beyond last typed word; Min Floor: ${compPolicy.adminMinLimit})`
+      : `Unreached (${compUnreachedCount} words excluded — Show Full Passage Rule)`;
+    annotatedRefHtml.push(`<span style="display:inline-block; margin: 0 6px; padding: 1px 7px; border-radius: 6px; background: rgba(100,116,139,0.14); color: var(--text-muted); font-size: 11px; font-weight: 800;">${excludeReasonLabel}</span><span style="opacity: 0.48;">${unreachedSnippet}</span>`);
   }
   Object.keys(sectionWiseMistakeDetails).forEach((k) => {
     if (Array.isArray(sectionWiseMistakeDetails[k])) sectionWiseMistakeDetails[k].reverse();

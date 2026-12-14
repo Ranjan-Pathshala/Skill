@@ -63,6 +63,7 @@ export const READ_ONLY_ACTIONS = {
 
 export const NON_CACHEABLE_READ_ACTIONS = {
   'getStreamRecord': true,
+  'getDriveFileBase64': true,
   'logActivity': true,
   'verifySessionToken': true,
   'getBatchGroupMessages': true,
@@ -340,9 +341,12 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       }
     })();
     window.__RP_MEDIA_PROXY_AVAILABLE__ = true;
+    const warmBootCtrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    const warmBootTimer = warmBootCtrl ? setTimeout(() => { try { warmBootCtrl.abort(); } catch (_a) {} }, 2500) : null;
     window._rpGasWarmSent = true;
-    fetch('/api/gas-warm', { method: 'GET', credentials: 'same-origin', cache: 'no-store' })
+    fetch('/api/gas-warm', { method: 'GET', credentials: 'same-origin', cache: 'no-store', ...(warmBootCtrl ? { signal: warmBootCtrl.signal } : {}) })
       .then((r) => {
+        if (warmBootTimer) clearTimeout(warmBootTimer);
         const ct = String(r.headers.get('content-type') || '').toLowerCase();
         const isProxyBlockedOrStatic =
           r.status === 404 ||
@@ -366,6 +370,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
         }
       })
       .catch(() => {
+        if (warmBootTimer) clearTimeout(warmBootTimer);
         // In an embedded iframe with blocked third-party cookies, cross-origin auth redirects throw TypeError — fall back directly to Apps Script
         if (isEmbeddedFrame) {
           window.__RP_MEDIA_PROXY_AVAILABLE__ = false;
@@ -2701,8 +2706,11 @@ export function warmGasProxyOnce() {
       if (window._rpGasWarmSent || window._rpGasProxyUnavailable || isKnownStaticHost()) return;
       if (!window.location || !/^https?:$/i.test(window.location.protocol)) return;
       window._rpGasWarmSent = true;
-      fetch('/api/gas-warm', { credentials: 'same-origin' })
+      const warmCtrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+      const warmTimer = warmCtrl ? setTimeout(() => { try { warmCtrl.abort(); } catch (_a) {} }, 2500) : null;
+      fetch('/api/gas-warm', { credentials: 'same-origin', ...(warmCtrl ? { signal: warmCtrl.signal } : {}) })
         .then(r => {
+          if (warmTimer) clearTimeout(warmTimer);
           const ct = String(r.headers.get('content-type') || '').toLowerCase();
           if (r.status === 404 || r.status === 405 || r.status === 401 || r.status === 403 || !ct.includes('application/json')) {
             window._rpGasProxyUnavailable = true;
@@ -2717,6 +2725,7 @@ export function warmGasProxyOnce() {
           }
         })
         .catch(() => {
+          if (warmTimer) clearTimeout(warmTimer);
           // Transient network error — do not permanently disable same-origin /api/gas-proxy
         });
     }

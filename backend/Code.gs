@@ -685,7 +685,29 @@ function dispatchPortalAction(action, payload) {
     };
 
     var isGuestSafeStream = (action === 'getStreamRecord' && String((payload && payload.collection) || '').toLowerCase().trim() === 'materials');
-    if (!PUBLIC_OR_AUTH_ACTIONS[action] && !isGuestSafeStream) {
+    var isOptionalAuthFileRead = (action === 'getDriveFileBase64');
+    if (isOptionalAuthFileRead) {
+      var optUid = String((payload && (payload.authUserId || payload.requesterId || payload.userId)) || '').trim();
+      var optTok = String((payload && (payload.authSessionToken || payload.sessionToken)) || '').trim();
+      payload._verifiedUserId = '';
+      payload._verifiedRole = 'guest';
+      if (optUid && optTok && optUid !== 'GUEST' && optUid !== 'ADMIN' && optUid !== 'SUPERADMIN') {
+        try {
+          var optLockCheck = handleVerifySessionToken({
+            userId: optUid,
+            sessionToken: optTok,
+            deviceId: payload.deviceId || payload.authDeviceId || '',
+            strictAuth: true
+          });
+          if (optLockCheck && optLockCheck.valid === true) {
+            payload._verifiedUserId = optUid;
+            payload._verifiedRole = String(optLockCheck.userRole || 'user').toLowerCase().trim();
+            payload.requesterId = optUid;
+            payload.authUserId = optUid;
+          }
+        } catch (_optAuthErr) {}
+      }
+    } else if (!PUBLIC_OR_AUTH_ACTIONS[action] && !isGuestSafeStream) {
       var checkUid = String((payload && (payload.authUserId || payload.requesterId || payload.userId)) || '').trim();
       var checkTok = String((payload && (payload.authSessionToken || payload.sessionToken)) || '').trim();
       if (!checkUid || !checkTok || checkUid === 'GUEST' || checkUid === 'ADMIN' || checkUid === 'SUPERADMIN') {
@@ -10568,18 +10590,43 @@ function handleGetDriveFileBase64(payload) {
   } catch (_ssCheckErr) {}
 
   // Enforce authorization for non-admin callers: fileId/rawUrl must belong to an authorized portal resource
-  var callerRole = String(payload._verifiedRole || 'user').toLowerCase().trim();
+  var callerRole = String(payload._verifiedRole || 'guest').toLowerCase().trim();
   var callerUid = String(payload._verifiedUserId || '').trim();
   var isStaffCaller = (callerRole === 'admin' || callerRole === 'superadmin');
   if (!isStaffCaller) {
+    var extractDriveIdHelper = function(u) {
+      var str = String(u || '').trim();
+      if (!str) return '';
+      var m = str.match(/\/d\/([a-zA-Z0-9_-]{10,120})/) || str.match(/[?&]id=([a-zA-Z0-9_-]{10,120})/);
+      return (m && m[1]) ? m[1] : '';
+    };
+    var normalizeUrlForAuthCompare = function(u) {
+      var str = String(u || '').trim();
+      if (!str || str === '-') return '';
+      if (str.indexOf('github.com/') !== -1 && str.indexOf('/blob/') !== -1) {
+        str = str.replace('github.com/', 'raw.githubusercontent.com/').replace('/blob/', '/');
+      } else if (str.indexOf('github.com/') !== -1 && str.indexOf('/raw/') !== -1) {
+        str = str.replace('github.com/', 'raw.githubusercontent.com/').replace('/raw/', '/');
+      }
+      str = str.replace(/#.*$/, '');
+      str = str.replace(/[?&](?:usp|resourcekey)=[^&]*/gi, '').replace(/[?&]$/, '');
+      return str;
+    };
+    var normalizedReqUrl = normalizeUrlForAuthCompare(rawUrl);
+    var reqDriveId = fileId || extractDriveIdHelper(rawUrl);
     var tokenMatch = function(strVal) {
       var s = String(strVal || '').trim();
       if (!s || s === '-') return false;
-      if (fileId && s.indexOf(fileId) !== -1) return true;
+      if (reqDriveId && s.indexOf(reqDriveId) !== -1) return true;
+      var sDriveId = extractDriveIdHelper(s);
+      if (reqDriveId && sDriveId && sDriveId === reqDriveId) return true;
       if (rawUrl && s === rawUrl) return true;
+      var normS = normalizeUrlForAuthCompare(s);
+      if (normalizedReqUrl && normS && normS === normalizedReqUrl) return true;
+      if (normalizedReqUrl && s.indexOf(normalizedReqUrl) !== -1) return true;
       return false;
     };
-    var authorizedRef = (fileId === '1NuRUWqMk9uP8FsUCYGsf5Qq9ersIigv_');
+    var authorizedRef = (reqDriveId === '1NuRUWqMk9uP8FsUCYGsf5Qq9ersIigv_');
     try {
       var callerMatCtx = resolveCallerContextForMaterials_(payload);
       var allMats = getSheetData('MATERIALS') || [];
@@ -10591,15 +10638,31 @@ function handleGetDriveFileBase64(payload) {
         if (
           tokenMatch(safeM.ContentOrUrl) ||
           tokenMatch(safeM.AttachedPdfUrl) ||
+          tokenMatch(safeM.attachedPdfUrl) ||
           tokenMatch(safeM.ThumbnailUrl) ||
           tokenMatch(safeM.LogoUrl) ||
           tokenMatch(safeM.FileURL) ||
           tokenMatch(safeM.ThumbnailURL) ||
           tokenMatch(safeM.PDFUrl) ||
           tokenMatch(safeM.AudioURL) ||
-          tokenMatch(safeM.LogoURL)
+          tokenMatch(safeM.LogoURL) ||
+          tokenMatch(safeM.ExtraMetaJson)
         ) {
           authorizedRef = true;
+        } else if (safeM.ExtraMetaJson && String(safeM.ExtraMetaJson).trim() !== '-') {
+          try {
+            var parsedMatMeta = typeof safeM.ExtraMetaJson === 'object'
+              ? safeM.ExtraMetaJson
+              : JSON.parse(String(safeM.ExtraMetaJson));
+            if (parsedMatMeta && (
+              tokenMatch(parsedMatMeta.AttachedPdfUrl) ||
+              tokenMatch(parsedMatMeta.attachedPdfUrl) ||
+              tokenMatch(parsedMatMeta.PDFUrl) ||
+              tokenMatch(parsedMatMeta.FileURL)
+            )) {
+              authorizedRef = true;
+            }
+          } catch (_metaParseErr) {}
         }
       }
       if (!authorizedRef) {
@@ -10632,36 +10695,62 @@ function handleGetDriveFileBase64(payload) {
       if (!authorizedRef) {
         var allBooks = getSheetData('BOOKS') || [];
         var approvedVirtualBookIds = {};
+        var isSampleReq = Boolean(payload && payload.isBookSample === true);
+        var reqBookId = String((payload && payload.bookId) || '').trim().toLowerCase();
         if (callerUid) {
+          var callerEmailLower = '';
+          try {
+            var uRows = getSheetData('USERS') || [];
+            for (var ui = 0; ui < uRows.length; ui++) {
+              if (String(uRows[ui].UserID || '').trim() === callerUid) {
+                callerEmailLower = String(uRows[ui].Email || '').trim().toLowerCase();
+                break;
+              }
+            }
+          } catch (_uEmailErr) {}
           var bookOrders = getSheetData('BOOK_ORDERS') || [];
           var nowMsOrder = Date.now();
           for (var oi = 0; oi < bookOrders.length; oi++) {
             var ord = bookOrders[oi];
-            if (String(ord.UserID || '').trim() !== callerUid) continue;
+            var ordUid = String(ord.UserID || '').trim();
+            var ordEmail = String(ord.UserEmail || '').trim().toLowerCase();
+            var matchesOwner = (ordUid && ordUid === callerUid) || (callerEmailLower && ordEmail && ordEmail === callerEmailLower);
+            if (!matchesOwner) continue;
             var ordStatus = String(ord.Status || '').toUpperCase().trim();
             if (ordStatus !== 'APPROVED' && ordStatus !== 'SHIPPED' && ordStatus !== 'DELIVERED') continue;
-            var ordFmt = String(ord.FormatChosen || '').toLowerCase().trim();
+            var ordFmt = String(ord.FormatChosen || ord.FormatType || '').toLowerCase().trim();
             if (ordFmt !== 'virtual' && ordFmt !== 'combo' && ordFmt !== 'ebook' && ordFmt !== 'digital') continue;
             var validUntilStr = String(ord.ValidUntil || '').trim();
             if (validUntilStr && validUntilStr !== '-' && validUntilStr.toLowerCase() !== 'lifetime') {
               var expMs = new Date(validUntilStr.length <= 10 ? (validUntilStr + 'T23:59:59') : validUntilStr).getTime();
               if (!isNaN(expMs) && expMs < nowMsOrder) continue;
             }
-            var bidKey = String(ord.BookID || '').trim();
+            var bidKey = String(ord.BookID || '').trim().toLowerCase();
             if (bidKey) approvedVirtualBookIds[bidKey] = true;
           }
         }
         for (var bi = 0; bi < allBooks.length && !authorizedRef; bi++) {
           var bk = allBooks[bi];
-          if (String(bk.Active || 'Yes').toLowerCase() === 'no') continue;
+          if (String(bk.Active || 'Yes').toLowerCase().trim() === 'no') continue;
           if (tokenMatch(bk.CoverUrl)) {
             authorizedRef = true;
             break;
           }
-          var bkId = String(bk.BookID || '').trim();
-          if (bkId && approvedVirtualBookIds[bkId] && tokenMatch(bk.VirtualPdfUrl)) {
-            authorizedRef = true;
-            break;
+          var bkIdLower = String(bk.BookID || '').trim().toLowerCase();
+          var bkVirtUrl = String(bk.VirtualPdfUrl || bk.VirtualFileUrl || '').trim();
+          var bkVirtAvailable = String(bk.VirtualAvailable || 'Yes').toLowerCase().trim() !== 'no';
+          var isFreeVirtualBook = bkVirtAvailable && (Number(bk.VirtualPrice || 0) <= 0);
+          var matchesBkPdf = tokenMatch(bk.VirtualPdfUrl) || tokenMatch(bk.VirtualFileUrl) || (bkVirtUrl && tokenMatch(formatDriveUrl(bkVirtUrl)));
+          if (matchesBkPdf) {
+            if ((bkIdLower && approvedVirtualBookIds[bkIdLower]) || isFreeVirtualBook) {
+              authorizedRef = true;
+              break;
+            }
+            // Authorize active RP Store Books for Free 3-Page Sample Preview (including Incognito/Guest readers)
+            if (isSampleReq && bkVirtAvailable && (!reqBookId || reqBookId === bkIdLower)) {
+              authorizedRef = true;
+              break;
+            }
           }
         }
       }

@@ -684,6 +684,8 @@ export function openBookFreeSamplePreview(bookId) {
   if (typeof window.openPdfModal === 'function') {
     window.openPdfModal(book.virtualFileUrl, `${book.title} (Free 3-Page Sample)`, 'public', 'BOOK_SAMPLE', {
       materialId: book.bookId,
+      bookId: book.bookId,
+      isBookSample: true,
       downloadable: false,
       strictBookDownloadPolicy: true,
       maxPreviewPages: 3,
@@ -1038,6 +1040,7 @@ export function openPurchasedVirtualBook(bookId, directUrl = '') {
   if (typeof window.openPdfModal === 'function') {
     window.openPdfModal(url, title, allowDl ? 'public' : 'user_viewable', 'BOOK', {
       materialId: book?.bookId || cleanBookId,
+      bookId: book?.bookId || cleanBookId,
       downloadable: allowDl,
       allowDownloadOverride: allowDl ? 'Yes' : 'No',
       strictBookDownloadPolicy: true

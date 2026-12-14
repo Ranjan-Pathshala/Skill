@@ -1085,6 +1085,181 @@ export function areStenoEquivalentExpressions(expectedExpr: string, typedExpr: s
 }
 
 /**
+ * Hoisted irregular singular/plural lookup map (zero per-cell allocations during O(m*n) DP).
+ */
+export const IRREGULAR_PLURALS_MAP: Record<string, string> = {
+  child: 'children', children: 'child',
+  man: 'men', men: 'man',
+  woman: 'women', women: 'woman',
+  person: 'people', people: 'person',
+  foot: 'feet', feet: 'foot',
+  tooth: 'teeth', teeth: 'tooth',
+  mouse: 'mice', mice: 'mouse',
+  datum: 'data', data: 'datum',
+  criterion: 'criteria', criteria: 'criterion',
+  phenomenon: 'phenomena', phenomena: 'phenomenon',
+  analysis: 'analyses', analyses: 'analysis',
+  basis: 'bases', bases: 'basis',
+  crisis: 'crises', crises: 'crisis',
+  index: 'indices', indices: 'index',
+  leaf: 'leaves', leaves: 'leaf',
+  life: 'lives', lives: 'life',
+  wife: 'wives', wives: 'wife',
+  wolf: 'wolves', wolves: 'wolf',
+};
+
+/**
+ * Allocation-free singular/plural pair detector used inside evaluation DP and backtracking.
+ */
+export function isSingularPluralPairFast(
+  w1: string,
+  w2: string,
+  s1?: string,
+  s2?: string,
+): boolean {
+  if (!w1 || !w2 || w1 === w2) return false;
+  if (s1 && s2 && s1 === s2) return true;
+  if (IRREGULAR_PLURALS_MAP[w1] === w2) return true;
+  const lenDiff = w1.length - w2.length;
+  if (lenDiff === -1 && w2.charCodeAt(w2.length - 1) === 115 && w2.startsWith(w1)) return true;
+  if (lenDiff === 1 && w1.charCodeAt(w1.length - 1) === 115 && w1.startsWith(w2)) return true;
+  if (lenDiff === -2 && w2.endsWith('es') && w2.startsWith(w1)) return true;
+  if (lenDiff === 2 && w1.endsWith('es') && w1.startsWith(w2)) return true;
+  if (lenDiff === -2 && w1.endsWith('y') && w2.endsWith('ies') && w2.startsWith(w1.slice(0, -1))) return true;
+  if (lenDiff === 2 && w2.endsWith('y') && w1.endsWith('ies') && w1.startsWith(w2.slice(0, -1))) return true;
+  return false;
+}
+
+/**
+ * Checks if two evaluation tokens align (exact word, stem, singular/plural, or verb root).
+ */
+export function doEvaluationTokensAlign(rTok: StenoNormalizedToken, uTok: StenoNormalizedToken): boolean {
+  const rw = rTok.word;
+  const uw = uTok.word;
+  if (rw === uw) return true;
+  if (rTok.isStandalonePunct || uTok.isStandalonePunct) return false;
+  if (rTok.stem && rTok.stem === uTok.stem) return true;
+  if (isSingularPluralPairFast(rw, uw, rTok.stem, uTok.stem)) return true;
+  const rv = rTok.verbRoot;
+  const uv = uTok.verbRoot;
+  if (rv && uv) {
+    if (rv === uv) return true;
+    const d = rv.length - uv.length;
+    if (d === -1 && uv.charCodeAt(uv.length - 1) === 101 && uv.startsWith(rv)) return true;
+    if (d === 1 && rv.charCodeAt(rv.length - 1) === 101 && rv.startsWith(uv)) return true;
+  }
+  return false;
+}
+
+export interface FlatDpAlignmentResult {
+  dpFlat: Int32Array | null;
+  stride: number;
+  m: number;
+  n: number;
+  lcsLength: number;
+}
+
+/**
+ * Synchronous flat Int32Array LCS DP (zero 2D array allocations, fast exact-match short-circuit).
+ */
+export function computeStenoAlignmentDpFlat(
+  refTokens: StenoNormalizedToken[],
+  userTokens: StenoNormalizedToken[],
+): FlatDpAlignmentResult {
+  const m = refTokens.length;
+  const n = userTokens.length;
+  const stride = n + 1;
+  if (m === 0 || n === 0 || (m * n) > 4000000) {
+    return { dpFlat: null, stride, m, n, lcsLength: 0 };
+  }
+  const dpFlat = new Int32Array((m + 1) * stride);
+  for (let ri = 1; ri <= m; ri++) {
+    const rTok = refTokens[ri - 1];
+    const rowOff = ri * stride;
+    const prevOff = (ri - 1) * stride;
+    for (let cj = 1; cj <= n; cj++) {
+      if (doEvaluationTokensAlign(rTok, userTokens[cj - 1])) {
+        dpFlat[rowOff + cj] = dpFlat[prevOff + (cj - 1)] + 1;
+      } else {
+        const upVal = dpFlat[prevOff + cj];
+        const leftVal = dpFlat[rowOff + (cj - 1)];
+        dpFlat[rowOff + cj] = upVal >= leftVal ? upVal : leftVal;
+      }
+    }
+  }
+  return { dpFlat, stride, m, n, lcsLength: dpFlat[m * stride + n] };
+}
+
+/**
+ * Chunked async flat Int32Array LCS DP that yields only when a slice exceeds 14ms so the UI
+ * stays responsive and renders smooth 1% -> 100% progress even on huge passages.
+ */
+export async function computeStenoAlignmentDpAsync(
+  refTokens: StenoNormalizedToken[],
+  userTokens: StenoNormalizedToken[],
+  onProgress?: (fraction: number) => void,
+): Promise<FlatDpAlignmentResult> {
+  const m = refTokens.length;
+  const n = userTokens.length;
+  const stride = n + 1;
+  if (m === 0 || n === 0 || (m * n) > 4000000) {
+    if (onProgress) onProgress(1);
+    return { dpFlat: null, stride, m, n, lcsLength: 0 };
+  }
+  const dpFlat = new Int32Array((m + 1) * stride);
+  const chunkRows = Math.max(24, Math.min(160, Math.ceil(m / 12)));
+  const nowFn = () => (typeof performance !== 'undefined' && typeof performance.now === 'function' ? performance.now() : Date.now());
+  let lastYieldMs = nowFn();
+
+  for (let ri = 1; ri <= m; ri++) {
+    const rTok = refTokens[ri - 1];
+    const rowOff = ri * stride;
+    const prevOff = (ri - 1) * stride;
+    for (let cj = 1; cj <= n; cj++) {
+      if (doEvaluationTokensAlign(rTok, userTokens[cj - 1])) {
+        dpFlat[rowOff + cj] = dpFlat[prevOff + (cj - 1)] + 1;
+      } else {
+        const upVal = dpFlat[prevOff + cj];
+        const leftVal = dpFlat[rowOff + (cj - 1)];
+        dpFlat[rowOff + cj] = upVal >= leftVal ? upVal : leftVal;
+      }
+    }
+    if (ri % chunkRows === 0 || ri === m) {
+      if (onProgress) onProgress(ri / m);
+      if (ri < m && (nowFn() - lastYieldMs) >= 14) {
+        await new Promise((resolve) => setTimeout(resolve, 0));
+        lastYieldMs = nowFn();
+      }
+    }
+  }
+  return { dpFlat, stride, m, n, lcsLength: dpFlat[m * stride + n] };
+}
+
+/**
+ * Computes the number of reference tokens covered by a word or 5-stroke character limit.
+ */
+export function computeTokenCountForLimit(
+  tokens: StenoNormalizedToken[],
+  limitVal: number,
+  is5StrokeRule: boolean,
+): number {
+  const safeLimit = Math.max(0, Math.floor(Number(limitVal) || 0));
+  if (safeLimit <= 0 || !Array.isArray(tokens) || tokens.length === 0) return 0;
+  if (!is5StrokeRule) {
+    return Math.min(tokens.length, safeLimit);
+  }
+  let accChars = 0;
+  for (let idx = 0; idx < tokens.length; idx++) {
+    const rawLen = String(tokens[idx]?.raw || '').length;
+    accChars += (idx > 0 ? 1 : 0) + rawLen;
+    if (accChars >= safeLimit) {
+      return idx + 1;
+    }
+  }
+  return tokens.length;
+}
+
+/**
  * Determines whether a Typing / Skill Typing test has an explicit word or stroke target limit
  * (either set in Admin Evaluation Rules, selected manually by the user, or sliced via Live Test range).
  */
@@ -1122,6 +1297,150 @@ export function computeTypingLookaheadBound(
   }
   const slack = Math.max(25, Math.ceil(userLength * 0.25));
   return Math.min(refLength, userLength + slack);
+}
+
+export interface MasterPassagePolicyInput {
+  isStenoExam: boolean;
+  rules?: Record<string, any> | null;
+  historyItem?: Record<string, any> | null;
+  fullRefTokens: StenoNormalizedToken[];
+  userTokensLength: number;
+  showingCompletePassageOverride?: boolean;
+  is5StrokeRule?: boolean;
+}
+
+export interface MasterPassagePolicyResult {
+  mode: 'full_strict' | 'last_typed_only' | 'last_typed_with_min_floor';
+  shouldExcludeUnreachedTrailing: boolean;
+  minMasterTokens: number;
+  adminMinLimit: number;
+  userModifiedLimit: boolean;
+  lookaheadBound: number;
+}
+
+/**
+ * Authoritative master passage evaluation policy across all test modes:
+ * - Audio & Pitman (isStenoExam === true): ALWAYS evaluate the complete full passage (or selected range slice) strictly.
+ * - Skill Typing & Uploaded Learning Passage (isStenoExam === false):
+ *   1) Admin set "Show Full Passage" (adminMinLimit === 0) and user did NOT set a custom limit:
+ *      -> Master passage = only till the last word user typed (trailing untyped words excluded).
+ *   2) Admin set word/stroke limit A > 0 and user did NOT modify it:
+ *      -> Master passage = exact set limit A (evaluated strictly).
+ *   3) User modified the limit (entered U >= A, or clicked "Show Complete Passage"):
+ *      -> Master passage = user's last typed word, WITH A HARD FLOOR of the set minimum limit A
+ *         (if user typed less than A, master passage = A; neither limit nor master passage can drop below A).
+ */
+export function resolveMasterPassageEvaluationPolicy(
+  input: MasterPassagePolicyInput,
+): MasterPassagePolicyResult {
+  const fullLen = Array.isArray(input.fullRefTokens) ? input.fullRefTokens.length : 0;
+  const userLen = Math.max(0, Math.floor(Number(input.userTokensLength) || 0));
+  const r = input.rules && typeof input.rules === 'object' ? input.rules : {};
+  const h = input.historyItem && typeof input.historyItem === 'object' ? input.historyItem : {};
+  const is5Stroke = Boolean(
+    input.is5StrokeRule !== undefined
+      ? input.is5StrokeRule
+      : ((h.wordCountRule || r.wordCountRule) === '5stroke'),
+  );
+
+  // Audio & Pitman: full passage -> full; selected range -> exact range (never truncated to last typed word)
+  if (input.isStenoExam) {
+    return {
+      mode: 'full_strict',
+      shouldExcludeUnreachedTrailing: false,
+      minMasterTokens: fullLen,
+      adminMinLimit: 0,
+      userModifiedLimit: false,
+      lookaheadBound: fullLen,
+    };
+  }
+
+  const parsePosInt = (v: unknown) => {
+    const n = parseInt(String(v ?? 0), 10);
+    return Number.isFinite(n) && n > 0 ? n : 0;
+  };
+
+  const explicitUserModified = Boolean(
+    input.showingCompletePassageOverride ||
+    r._userModifiedLimit === true ||
+    h.userModifiedLimit === true ||
+    h.UserModifiedLimit === true ||
+    h.showingCompletePassageOverride === true ||
+    parsePosInt(r._manualUserLimitApplied) > 0 ||
+    parsePosInt(h.manualUserLimitApplied) > 0,
+  );
+
+  const initMode = String(r.initialWordsMode || '').trim().toLowerCase();
+  const ruleInitialVal = (initMode === 'all') ? 0 : parsePosInt(r.initialWords ?? r.minInitialWords ?? r.minInitialWordsShown);
+  const storedAdminFloor = parsePosInt(
+    h.adminMinInitialWords ?? h.AdminMinInitialWords ?? r._adminMinInitialWords,
+  );
+  // If user modified the limit, adminMinLimit comes from storedAdminFloor (0 if admin had Show Full Passage)
+  const adminMinLimit = explicitUserModified
+    ? storedAdminFloor
+    : (storedAdminFloor > 0 ? storedAdminFloor : ruleInitialVal);
+
+  const explicitManualLimit = parsePosInt(r._manualUserLimitApplied ?? h.manualUserLimitApplied);
+  const storedMinTokens = parsePosInt(h.minMasterTokens ?? h.MinMasterTokens);
+
+  const ov = (h.customOverrides && typeof h.customOverrides === 'object') ? h.customOverrides : null;
+  const hasLiveWordRange = Boolean(
+    (ov && (parsePosInt(ov.wordFrom) > 0 || parsePosInt(ov.wordTo) > 0)) ||
+    parsePosInt(h.wordFrom ?? h.WordFrom) > 0 ||
+    parsePosInt(h.wordTo ?? h.WordTo) > 0,
+  );
+
+  // Case A: User modified the limit (increased above admin limit OR toggled "Show Complete Passage")
+  if (explicitUserModified) {
+    const floorLimitUnits = adminMinLimit > 0 ? adminMinLimit : 0;
+    const minTokens = storedMinTokens > 0
+      ? Math.min(fullLen, storedMinTokens)
+      : (floorLimitUnits > 0
+          ? computeTokenCountForLimit(input.fullRefTokens, floorLimitUnits, is5Stroke)
+          : 0);
+    const canExclude = userLen > 0 && fullLen > Math.max(userLen, minTokens);
+    const lookahead = canExclude
+      ? Math.min(fullLen, Math.max(minTokens, computeTypingLookaheadBound(fullLen, userLen, true)))
+      : fullLen;
+    return {
+      mode: minTokens > 0 ? 'last_typed_with_min_floor' : 'last_typed_only',
+      shouldExcludeUnreachedTrailing: canExclude,
+      minMasterTokens: minTokens,
+      adminMinLimit: floorLimitUnits,
+      userModifiedLimit: true,
+      lookaheadBound: lookahead,
+    };
+  }
+
+  // Case B: Explicit untouched limit (Admin set initialWords OR Live Test range OR explicit history flag)
+  const hasUntouchedExplicitLimit =
+    adminMinLimit > 0 ||
+    explicitManualLimit > 0 ||
+    hasLiveWordRange ||
+    h.hasExplicitWordLimit === true ||
+    h.HasExplicitWordLimit === true;
+
+  if (hasUntouchedExplicitLimit && h.hasExplicitWordLimit !== false && h.HasExplicitWordLimit !== false) {
+    return {
+      mode: 'full_strict',
+      shouldExcludeUnreachedTrailing: false,
+      minMasterTokens: fullLen,
+      adminMinLimit,
+      userModifiedLimit: false,
+      lookaheadBound: fullLen,
+    };
+  }
+
+  // Case C: Admin set "Show Full Passage" (no word/stroke limit) and user did not modify it
+  const shouldExclude = userLen > 0 && fullLen > userLen;
+  return {
+    mode: 'last_typed_only',
+    shouldExcludeUnreachedTrailing: shouldExclude,
+    minMasterTokens: 0,
+    adminMinLimit: 0,
+    userModifiedLimit: false,
+    lookaheadBound: computeTypingLookaheadBound(fullLen, userLen, shouldExclude),
+  };
 }
 
 /**
