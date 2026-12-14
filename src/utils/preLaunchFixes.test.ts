@@ -274,5 +274,83 @@ test('Regression: openTestComparison declares compHasExplicitWordLimit before re
   assert.ok(useIdx > declIdx, 'compHasExplicitWordLimit must be declared before its template usage in Evaluation Scope');
 });
 
+test('Live-launch speed & stability: lock-free signup/OTP, batch CacheService preload, warm login cache, non-invalidating client telemetry & clearStuckLiveTestState export', () => {
+  const codeGs = fs.readFileSync(path.resolve(process.cwd(), 'backend/Code.gs'), 'utf8');
+  const apiJs = fs.readFileSync(path.resolve(process.cwd(), 'src/features/apiAndCore.js'), 'utf8');
+  const authJs = fs.readFileSync(path.resolve(process.cwd(), 'src/features/authAndNavigation.js'), 'utf8');
+  const mediaJs = fs.readFileSync(path.resolve(process.cwd(), 'src/features/mediaAndDictation.js'), 'utf8');
+  const typingJs = fs.readFileSync(path.resolve(process.cwd(), 'src/features/typingAndEvaluation.js'), 'utf8');
+
+  // 1. Signup & forgot-password step 1 OTP send do not block behind ScriptLock
+  const writeActionsMatch = codeGs.match(/var\s+WRITE_ACTIONS\s*=\s*\{([\s\S]*?)\};/);
+  assert.ok(writeActionsMatch, 'WRITE_ACTIONS must exist');
+  assert.ok(!/['"]signup['"]\s*:\s*true/.test(writeActionsMatch[1]), 'signup must not hold global ScriptLock because it only stages in CacheService');
+  assert.ok(codeGs.includes("if (action === 'forgetPassword' && !String((payload && (payload.otpCode || payload.code)) || '').trim())"), 'forgetPassword sendOtp step must bypass ScriptLock');
+
+  // 2. Batch CacheService preloading is defined and invoked on dashboard, materials, and public stats
+  assert.ok(codeGs.includes('function preloadCachedSheetsBatch_(sheetNames)'), 'preloadCachedSheetsBatch_ must exist in backend/Code.gs');
+  assert.ok(codeGs.includes("preloadCachedSheetsBatch_([\n    'ANNOUNCEMENTS'"), 'handleGetDashboardData must batch-prefetch sheets');
+  assert.ok(codeGs.includes("preloadCachedSheetsBatch_(['MATERIALS', 'SUBTABS', 'USERS', 'SETTINGS', 'CBT_QUESTIONS'])"), 'handleGetMaterials must batch-prefetch sheets');
+  assert.ok(codeGs.includes("cache.getAll([baseKey + '_CNT', baseKey + '_0'])"), 'cacheGetChunked must fetch count and first chunk in a single RPC');
+
+  // 3. Frontend telemetry writes must not wipe short read cache; post-login sync fires immediately
+  assert.ok(apiJs.includes('NON_CATALOG_INVALIDATING_WRITES') && apiJs.includes('logActivity: true'), 'logActivity and background writes must not wipe _shortReadCache');
+  assert.ok(authJs.includes('queueMicrotask(() => {') && authJs.includes('syncPortalDataInBackground(true)'), 'completePortalLoginSuccess must launch dashboard sync immediately via queueMicrotask');
+
+  // 4. clearStuckLiveTestState is exported at module scope & exposed on window for Live Typing/Pitman/Audio recovery
+  assert.ok(mediaJs.includes('export function clearStuckLiveTestState()'), 'mediaAndDictation.js must export clearStuckLiveTestState at module scope');
+  assert.ok(mediaJs.includes('window.clearStuckLiveTestState = clearStuckLiveTestState;'), 'mediaAndDictation.js must attach clearStuckLiveTestState to window');
+  assert.ok(typingJs.includes('typeof window.clearStuckLiveTestState === \'function\''), 'typingAndEvaluation.js must call window.clearStuckLiveTestState on aborted live launches');
+});
+
+test('Live-launch security: empty session rejection, uniform failed-login response, OTP cooldown & PII masking, HTML email escaping & stream record uid enforcement', () => {
+  const codeGs = fs.readFileSync(path.resolve(process.cwd(), 'backend/Code.gs'), 'utf8');
+
+  // 1. Runtime execution test of handleVerifySessionToken rejecting missing userId or token
+  const verifyStart = codeGs.indexOf('function handleVerifySessionToken(payload)');
+  assert.ok(verifyStart > -1, 'handleVerifySessionToken must exist');
+  const verifySnippet = codeGs.slice(verifyStart, verifyStart + 600);
+  const runVerify = new Function(`
+    var DbConnectionManager = { getCache: function() { return null; } };
+    function getSheetData() { return []; }
+    ${verifySnippet.slice(0, verifySnippet.indexOf('var cache ='))}
+    return { success: true, valid: true };
+  }
+  return handleVerifySessionToken;
+  `)();
+
+  const emptyBoth = runVerify({});
+  assert.equal(emptyBoth.valid, false, 'Empty userId and token must be rejected');
+  assert.equal(emptyBoth.sessionInvalid, true, 'Empty session must mark sessionInvalid: true');
+
+  const emptyToken = runVerify({ userId: 'USR_123' });
+  assert.equal(emptyToken.valid, false, 'Missing sessionToken must be rejected');
+
+  const emptyUser = runVerify({ sessionToken: 'TOK_123' });
+  assert.equal(emptyUser.valid, false, 'Missing userId must be rejected');
+
+  // 2. Failed login never exposes alertEmail or victim email in response message and throttles alert emails
+  assert.ok(!codeGs.includes('alertEmail: targetAlertEmail'), 'Failed login response must never leak alertEmail');
+  assert.ok(codeGs.includes("var failAlertThrottleKey = 'FAIL_ALERT_SENT_'"), 'Failed login alert emails must be throttled per user');
+
+  // 3. OTP dispatch cooldown & masked PII in sendMfaOtp and forgetPassword
+  assert.ok(codeGs.includes("var forgetCooldownKey = 'OTP_COOLDOWN_FORGET_'"), 'handleForgetPassword must enforce OTP resend cooldown');
+  assert.ok(codeGs.includes("var mfaCooldownKey = 'OTP_COOLDOWN_MFA_'"), 'handleSendMfaOtp must enforce OTP resend cooldown');
+  assert.ok(codeGs.includes('maskEmailForDisplay_(u.Email)'), 'handleSendMfaOtp must mask email addresses in responses');
+  assert.ok(codeGs.includes('maskMobileForDisplay_(u.Mobile)'), 'handleSendMfaOtp must mask mobile numbers in responses');
+
+  // 4. HTML email templates escape user-controlled fields
+  assert.ok(codeGs.includes("'<div><strong>Full Name:</strong> ' + escapeTelegramHtml(name)"), 'Signup/profile HTML emails must escape name');
+  assert.ok(codeGs.includes("Hello <strong>' + escapeTelegramHtml(userName) + '</strong>"), 'Forgot-password HTML emails must escape userName');
+
+  // 5. handleGetStreamRecord never trusts unverified payload.userId
+  const streamStart = codeGs.indexOf('function handleGetStreamRecord(payload)');
+  assert.ok(streamStart > -1, 'handleGetStreamRecord must exist');
+  const streamHead = codeGs.slice(streamStart, streamStart + 1200);
+  assert.ok(streamHead.includes("var uid = String(payload._verifiedUserId || '').trim();"), 'handleGetStreamRecord must only trust _verifiedUserId');
+  assert.ok(streamHead.includes("if (collection !== 'materials' && !uid && !isAdmin)"), 'handleGetStreamRecord must reject unauthenticated non-material queries');
+});
+
+
 
 

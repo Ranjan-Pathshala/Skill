@@ -316,7 +316,6 @@ var WRITE_ACTIONS = {
   'login': true,
   'logActivity': true,
   'sendCommunityJoinInvites': true,
-  'signup': true,
   'logout': true,
   'forgetPassword': true,
   'verifyMfaOtp': true,
@@ -516,8 +515,12 @@ function dispatchPortalAction(action, payload) {
       } catch (_dcErr) {}
     }
 
-    // Acquire lock ONLY for write operations so concurrent student reads never block or timeout
-    if (WRITE_ACTIONS[action]) {
+    // Acquire lock ONLY for write operations so concurrent student reads & OTP dispatches never block or timeout
+    var needsScriptLock = Boolean(WRITE_ACTIONS[action]);
+    if (action === 'forgetPassword' && !String((payload && (payload.otpCode || payload.code)) || '').trim()) {
+      needsScriptLock = false;
+    }
+    if (needsScriptLock) {
       lock = LockService.getScriptLock();
       if (!lock.tryLock(12000)) {
         return { success: false, message: 'Server Busy Now... Please Try Again Shortly.' };
@@ -4346,8 +4349,15 @@ function cachePutChunked(cache, baseKey, strVal, ttlSec) {
   try {
     var chunkSize = 85000;
     if (strVal.length <= chunkSize) {
-      cache.put(baseKey + '_CNT', '1', ttlSec);
-      cache.put(baseKey + '_0', strVal, ttlSec);
+      if (typeof cache.putAll === 'function') {
+        var singleMap = {};
+        singleMap[baseKey + '_CNT'] = '1';
+        singleMap[baseKey + '_0'] = strVal;
+        cache.putAll(singleMap, ttlSec);
+      } else {
+        cache.put(baseKey + '_CNT', '1', ttlSec);
+        cache.put(baseKey + '_0', strVal, ttlSec);
+      }
       return;
     }
     var count = Math.ceil(strVal.length / chunkSize);
@@ -4357,30 +4367,126 @@ function cachePutChunked(cache, baseKey, strVal, ttlSec) {
     for (var i = 0; i < count; i++) {
       batchMap[baseKey + '_' + i] = strVal.slice(i * chunkSize, (i + 1) * chunkSize);
     }
-    cache.putAll(batchMap, ttlSec);
+    if (typeof cache.putAll === 'function') {
+      cache.putAll(batchMap, ttlSec);
+    } else {
+      for (var bk in batchMap) {
+        if (batchMap.hasOwnProperty(bk)) cache.put(bk, batchMap[bk], ttlSec);
+      }
+    }
   } catch (e) {}
 }
 
 function cacheGetChunked(cache, baseKey) {
   if (!cache) return null;
   try {
-    var cntRaw = cache.get(baseKey + '_CNT');
+    var cntRaw = null;
+    var firstChunk = null;
+    if (typeof cache.getAll === 'function') {
+      var firstMap = cache.getAll([baseKey + '_CNT', baseKey + '_0']);
+      cntRaw = firstMap ? firstMap[baseKey + '_CNT'] : null;
+      firstChunk = firstMap ? firstMap[baseKey + '_0'] : null;
+    } else {
+      cntRaw = cache.get(baseKey + '_CNT');
+      if (cntRaw) firstChunk = cache.get(baseKey + '_0');
+    }
     if (!cntRaw) return null;
     var count = parseInt(cntRaw, 10) || 0;
     if (count <= 0 || count > 8) return null;
-    if (count === 1) return cache.get(baseKey + '_0');
+    if (count === 1) return firstChunk || null;
+    if (!firstChunk) return null;
     var keys = [];
-    for (var i = 0; i < count; i++) keys.push(baseKey + '_' + i);
-    var map = cache.getAll(keys);
-    var parts = [];
+    for (var i = 1; i < count; i++) keys.push(baseKey + '_' + i);
+    var map = (typeof cache.getAll === 'function') ? cache.getAll(keys) : {};
+    var parts = [firstChunk];
     for (var j = 0; j < keys.length; j++) {
-      if (!map[keys[j]]) return null;
-      parts.push(map[keys[j]]);
+      var part = (typeof cache.getAll === 'function') ? map[keys[j]] : cache.get(keys[j]);
+      if (!part) return null;
+      parts.push(part);
     }
     return parts.join('');
   } catch (e) {
     return null;
   }
+}
+
+// Batch-prefetch multiple cacheable sheets in 1-2 CacheService.getAll RPCs instead of 20+ sequential lookups
+function preloadCachedSheetsBatch_(sheetNames) {
+  if (!Array.isArray(sheetNames) || sheetNames.length === 0) return;
+  if (DbConnectionManager.isWriteLocked()) return;
+  try {
+    var cache = DbConnectionManager.getCache();
+    if (!cache) return;
+    var ssTag = DbConnectionManager.getSpreadsheetCacheTag();
+    var pending = [];
+    var initialKeys = [];
+    for (var i = 0; i < sheetNames.length; i++) {
+      var sName = sheetNames[i];
+      if (!sName || !CACHEABLE_SHEETS[sName]) continue;
+      if (DbConnectionManager.getRequestRows(sName) !== null) continue;
+      var baseKey = 'SHEET_CACHE_V38_' + ssTag + '_' + sName;
+      pending.push({ name: sName, baseKey: baseKey });
+      initialKeys.push(baseKey + '_CNT');
+      initialKeys.push(baseKey + '_0');
+    }
+    if (initialKeys.length === 0) return;
+    var firstBatch = cache.getAll(initialKeys) || {};
+    var multiChunkSheets = [];
+    var extraKeys = [];
+    for (var p = 0; p < pending.length; p++) {
+      var item = pending[p];
+      var cntRaw = firstBatch[item.baseKey + '_CNT'];
+      if (!cntRaw) continue;
+      var cnt = parseInt(cntRaw, 10) || 0;
+      if (cnt <= 0 || cnt > 8) continue;
+      var firstChunk = firstBatch[item.baseKey + '_0'];
+      if (!firstChunk) continue;
+      if (cnt === 1) {
+        try {
+          DbConnectionManager.setRequestRows(item.name, JSON.parse(firstChunk));
+        } catch (_pErr) {}
+      } else {
+        multiChunkSheets.push({ name: item.name, baseKey: item.baseKey, count: cnt, firstChunk: firstChunk });
+        for (var c = 1; c < cnt; c++) {
+          extraKeys.push(item.baseKey + '_' + c);
+        }
+      }
+    }
+    if (extraKeys.length > 0) {
+      var extraBatch = cache.getAll(extraKeys) || {};
+      for (var m = 0; m < multiChunkSheets.length; m++) {
+        var mc = multiChunkSheets[m];
+        var parts = [mc.firstChunk];
+        var ok = true;
+        for (var ci = 1; ci < mc.count; ci++) {
+          var partVal = extraBatch[mc.baseKey + '_' + ci];
+          if (!partVal) { ok = false; break; }
+          parts.push(partVal);
+        }
+        if (ok) {
+          try {
+            DbConnectionManager.setRequestRows(mc.name, JSON.parse(parts.join('')));
+          } catch (_mpErr) {}
+        }
+      }
+    }
+  } catch (_batchErr) {}
+}
+
+function maskEmailForDisplay_(rawEmail) {
+  var em = String(rawEmail || '').trim();
+  var at = em.indexOf('@');
+  if (at <= 0) return 'your registered email';
+  var local = em.slice(0, at);
+  var domain = em.slice(at + 1);
+  var lead = local.slice(0, Math.min(2, local.length));
+  return lead + '***@' + domain;
+}
+
+function maskMobileForDisplay_(rawMobile) {
+  var digits = String(rawMobile || '').replace(/\D/g, '').slice(-10);
+  if (digits.length < 4) return 'your registered mobile';
+  return '******' + digits.slice(-4);
 }
 
 function cacheRemoveChunked(cache, baseKey) {
@@ -4600,7 +4706,7 @@ function getSheetData(sheetName) {
     'ValidityDate': true, 'ValidUntil': true, 'MembershipValidUntil': true,
     'BatchValidUntil': true, 'EnrollmentValidUntil': true, 'MemberJoinDate': true,
     'BannerDate': true, 'DueDate': true, 'StartDate': true, 'EndDate': true,
-    'ValidityUntil': true, 'AdmissionCloseDate': true, 'LastActiveDate': true,
+    'AdmissionCloseDate': true, 'LastActiveDate': true,
     'CreatedAt': true
   };
 
@@ -5500,16 +5606,16 @@ function handleSignup(payload) {
     'Best Regards,\nRP Skill | Ranjan Pathshala Team',
     '<div style="font-family:Segoe UI,Arial,sans-serif;max-width:560px;margin:0 auto;padding:24px;border:1px solid #e2e8f0;border-radius:12px;background:#ffffff;color:#0f172a;">' +
       '<h2 style="margin:0 0 12px 0;color:#4f46e5;">Verify Your Email — RP Skill | Ranjan Pathshala</h2>' +
-      '<p style="font-size:14px;line-height:1.6;">Hello <strong>' + name + '</strong>, please enter the compulsory <strong>6-digit 2FA Verification OTP</strong> below on the portal screen to verify your email address and complete your registration:</p>' +
+      '<p style="font-size:14px;line-height:1.6;">Hello <strong>' + escapeTelegramHtml(name) + '</strong>, please enter the compulsory <strong>6-digit 2FA Verification OTP</strong> below on the portal screen to verify your email address and complete your registration:</p>' +
       '<div style="background:#eef2ff;border:2px dashed #4f46e5;border-radius:10px;padding:16px;text-align:center;margin:16px 0;">' +
         '<div style="font-size:11px;font-weight:800;color:#4f46e5;text-transform:uppercase;letter-spacing:1px;margin-bottom:4px;">Compulsory Sign-Up 2FA OTP</div>' +
-        '<span style="font-size:28px;font-weight:900;letter-spacing:6px;color:#312e81;">' + signupOtpCode + '</span>' +
+        '<span style="font-size:28px;font-weight:900;letter-spacing:6px;color:#312e81;">' + escapeTelegramHtml(signupOtpCode) + '</span>' +
       '</div>' +
       '<div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:14px;margin:16px 0;font-size:13.5px;line-height:1.7;">' +
-        '<div><strong>User ID:</strong> ' + userId + '</div>' +
-        '<div><strong>Full Name:</strong> ' + name + '</div>' +
-        '<div><strong>Email ID:</strong> ' + email + '</div>' +
-        '<div><strong>Mobile Number:</strong> ' + mobile + '</div>' +
+        '<div><strong>User ID:</strong> ' + escapeTelegramHtml(userId) + '</div>' +
+        '<div><strong>Full Name:</strong> ' + escapeTelegramHtml(name) + '</div>' +
+        '<div><strong>Email ID:</strong> ' + escapeTelegramHtml(email) + '</div>' +
+        '<div><strong>Mobile Number:</strong> ' + escapeTelegramHtml(mobile) + '</div>' +
         '<div><strong>Password Security:</strong> Your Preferred Password</div>' +
       '</div>' +
       '<p style="font-size:12px;color:#64748b;margin-top:20px;">Best Regards,<br><strong>RP Skill | Ranjan Pathshala</strong></p>' +
@@ -5748,11 +5854,13 @@ function handleLogin(payload, isInternalTrustedCall) {
             deviceBindingStrict: Boolean(userPrefs.deviceBindingStrict)
           });
           loginCache.putAll(sessPutBatch, 600);
-          loginCache.put('ACTIVE_SESS_' + user.UserID, sessionToken, 21600);
-          if (incomingDeviceId) loginCache.put('ACTIVE_DEV_' + user.UserID, incomingDeviceId, 21600);
+          var longSessBatch = {};
+          longSessBatch['ACTIVE_SESS_' + user.UserID] = sessionToken;
+          if (incomingDeviceId) longSessBatch['ACTIVE_DEV_' + user.UserID] = incomingDeviceId;
+          loginCache.putAll(longSessBatch, 21600);
         } catch (_sessCacheErr) {}
       }
-      // Script lock is already held via WRITE_ACTIONS['login']; persist session cleanly & keep USERS cache consistent
+      // Script lock is already held via WRITE_ACTIONS['login']; persist session cleanly & keep USERS cache warm for instant post-login dashboard load
       try {
         if (needsFullRowSync) {
           syncUserReadableColumns(userSheet, rowIndex, user, userPrefs, true, extraLoginCols);
@@ -5762,7 +5870,17 @@ function handleLogin(payload, isInternalTrustedCall) {
             'SessionToken': sessionToken,
             'LastLoginAt': userPrefs.lastLoginAt
           });
-          invalidateSheetCache('USERS');
+          user.SessionToken = sessionToken;
+          user.LastLoginAt = userPrefs.lastLoginAt;
+          DbConnectionManager.markDirty('USERS');
+          if (loginCache) {
+            try {
+              var usersCacheKeyWarm = 'SHEET_CACHE_V38_' + DbConnectionManager.getSpreadsheetCacheTag() + '_USERS';
+              cachePutChunked(loginCache, usersCacheKeyWarm, JSON.stringify(users), 300);
+            } catch (_warmUsrErr) {
+              invalidateSheetCache('USERS');
+            }
+          }
         }
       } catch (prefSaveErr) {
         try {
@@ -5783,9 +5901,9 @@ function handleLogin(payload, isInternalTrustedCall) {
             'Hello ' + user.Name + ',\n\nYour email ID (' + user.Email + ') is not yet verified on RP Skill | Ranjan Pathshala.\n\nUse this 6-digit verification OTP to verify your Email ID during Login:\n\nOTP: ' + loginVerifyOtp + '\n\nValid for 10 minutes.\n\nRP Skill Security Cell',
             '<div style="font-family:Segoe UI,Arial,sans-serif;max-width:520px;margin:0 auto;padding:24px;border:1px solid #e2e8f0;border-top:4px solid #f59e0b;border-radius:12px;background:#ffffff;color:#0f172a;">' +
               '<h2 style="margin:0 0 10px 0;color:#d97706;font-size:18px;">Verify Your Email ID — Login Verification Code</h2>' +
-              '<p style="font-size:14px;color:#334155;line-height:1.5;">Hello <strong>' + user.Name + '</strong>, we noticed your Email ID (<strong>' + user.Email + '</strong>) is not verified yet. Enter this 6-digit OTP on the Login verification prompt to verify your Email ID immediately:</p>' +
+              '<p style="font-size:14px;color:#334155;line-height:1.5;">Hello <strong>' + escapeTelegramHtml(user.Name) + '</strong>, we noticed your Email ID (<strong>' + escapeTelegramHtml(user.Email) + '</strong>) is not verified yet. Enter this 6-digit OTP on the Login verification prompt to verify your Email ID immediately:</p>' +
               '<div style="background:#fffbeb;border:1px dashed #f59e0b;border-radius:10px;padding:16px;text-align:center;margin:16px 0;">' +
-                '<span style="font-size:26px;font-weight:800;letter-spacing:6px;color:#b45309;">' + loginVerifyOtp + '</span>' +
+                '<span style="font-size:26px;font-weight:800;letter-spacing:6px;color:#b45309;">' + escapeTelegramHtml(loginVerifyOtp) + '</span>' +
               '</div>' +
               '<p style="font-size:12px;color:#64748b;">Valid for 10 minutes. Once verified, you will have full unrestricted access to all exams and study materials.</p>' +
             '</div>'
@@ -5885,40 +6003,48 @@ function handleLogin(payload, isInternalTrustedCall) {
     }
   }
 
-  // Requirement #14: If login attempt fails, send a security alert email to the registered email ID
-  var targetAlertEmail = matchedUserForAlert ? String(matchedUserForAlert.Email || '').toLowerCase().trim() : (identifier.indexOf('@') !== -1 ? identifier : '');
+  // Send a throttled security alert ONLY to registered accounts (prevents unsolicited email spam & email enumeration)
+  var targetAlertEmail = matchedUserForAlert ? String(matchedUserForAlert.Email || '').toLowerCase().trim() : '';
   var targetUserName = matchedUserForAlert ? String(matchedUserForAlert.Name || 'Candidate') : 'Candidate';
   var failTimestamp = Utilities.formatDate(new Date(), DbConnectionManager.getTimeZone(), 'dd MMM yyyy, hh:mm:ss a');
   var failDevice = String(payload.deviceName || payload.authDeviceName || '').trim() || 'Web Browser';
   var alertEmailSent = false;
 
-  if (targetAlertEmail && targetAlertEmail.indexOf('@') !== -1 && !isSilentVerify) {
-    alertEmailSent = sendPortalEmailNotification(
-      targetAlertEmail,
-      'Security Alert: Failed Login Attempt on RP Skill | Ranjan Pathshala',
-      'Dear ' + targetUserName + ',\n\n' +
-      'We detected an unsuccessful login attempt on your RP Skill | Ranjan Pathshala account.\n\n' +
-      '--- SECURITY EVENT DETAILS ---\n' +
-      'Account Identifier: ' + identifier + '\n' +
-      'Date & Time: ' + failTimestamp + '\n' +
-      'Device Name: ' + failDevice + '\n' +
-      'Status: Failed Authentication (Invalid Password / Credentials)\n\n' +
-      'If this was you, you may recover your password anytime using the "Forgot Password" option on the login screen.\n' +
-      'If you did not initiate this attempt, please update your password immediately.\n\n' +
-      'Best Regards,\nSecurity Cell\nRP Skill | Ranjan Pathshala',
-      '<div style="font-family:Segoe UI,Arial,sans-serif;max-width:560px;margin:0 auto;padding:24px;border:1px solid #fecaca;border-top:4px solid #dc2626;border-radius:12px;background:#ffffff;color:#0f172a;">' +
-        '<h2 style="margin:0 0 10px 0;color:#dc2626;font-size:18px;">⚠️ Security Alert: Failed Login Attempt Detected</h2>' +
-        '<p style="font-size:13.5px;line-height:1.6;color:#334155;">Dear <strong>' + escapeTelegramHtml(targetUserName) + '</strong>, an unsuccessful sign-in attempt was recorded for your <strong>RP Skill | Ranjan Pathshala</strong> account.</p>' +
-        '<div style="background:#fef2f2;border:1px solid #fecaca;border-radius:8px;padding:14px;margin:14px 0;font-size:13px;line-height:1.7;color:#7f1d1d;">' +
-          '<div><strong>Login Identifier:</strong> ' + escapeTelegramHtml(identifier) + '</div>' +
-          '<div><strong>Attempt Timestamp:</strong> ' + escapeTelegramHtml(failTimestamp) + '</div>' +
-          '<div><strong>Device Name:</strong> ' + escapeTelegramHtml(failDevice) + '</div>' +
-          '<div><strong>Action Taken:</strong> Access Denied &amp; Security Alert Dispatched</div>' +
-        '</div>' +
-        '<p style="font-size:12.5px;color:#475569;line-height:1.5;">If you forgot your password, please use the <strong>Forgot Password</strong> option on the portal login screen to receive your credentials via email.</p>' +
-        '<p style="font-size:12px;color:#64748b;margin-top:18px;">Best Regards,<br><strong>Security &amp; Examination Cell — RP Skill | Ranjan Pathshala</strong></p>' +
-      '</div>'
-    );
+  if (matchedUserForAlert && targetAlertEmail && targetAlertEmail.indexOf('@') !== -1 && !isSilentVerify) {
+    var failAlertCache = DbConnectionManager.getCache();
+    var failAlertThrottleKey = 'FAIL_ALERT_SENT_' + String(matchedUserForAlert.UserID || targetAlertEmail);
+    var alreadyAlertedRecently = failAlertCache ? Boolean(failAlertCache.get(failAlertThrottleKey)) : false;
+    if (!alreadyAlertedRecently) {
+      alertEmailSent = sendPortalEmailNotification(
+        targetAlertEmail,
+        'Security Alert: Failed Login Attempt on RP Skill | Ranjan Pathshala',
+        'Dear ' + targetUserName + ',\n\n' +
+        'We detected an unsuccessful login attempt on your RP Skill | Ranjan Pathshala account.\n\n' +
+        '--- SECURITY EVENT DETAILS ---\n' +
+        'Account Identifier: ' + identifier + '\n' +
+        'Date & Time: ' + failTimestamp + '\n' +
+        'Device Name: ' + failDevice + '\n' +
+        'Status: Failed Authentication (Invalid Password / Credentials)\n\n' +
+        'If this was you, you may recover your password anytime using the "Forgot Password" option on the login screen.\n' +
+        'If you did not initiate this attempt, please update your password immediately.\n\n' +
+        'Best Regards,\nSecurity Cell\nRP Skill | Ranjan Pathshala',
+        '<div style="font-family:Segoe UI,Arial,sans-serif;max-width:560px;margin:0 auto;padding:24px;border:1px solid #fecaca;border-top:4px solid #dc2626;border-radius:12px;background:#ffffff;color:#0f172a;">' +
+          '<h2 style="margin:0 0 10px 0;color:#dc2626;font-size:18px;">⚠️ Security Alert: Failed Login Attempt Detected</h2>' +
+          '<p style="font-size:13.5px;line-height:1.6;color:#334155;">Dear <strong>' + escapeTelegramHtml(targetUserName) + '</strong>, an unsuccessful sign-in attempt was recorded for your <strong>RP Skill | Ranjan Pathshala</strong> account.</p>' +
+          '<div style="background:#fef2f2;border:1px solid #fecaca;border-radius:8px;padding:14px;margin:14px 0;font-size:13px;line-height:1.7;color:#7f1d1d;">' +
+            '<div><strong>Login Identifier:</strong> ' + escapeTelegramHtml(identifier) + '</div>' +
+            '<div><strong>Attempt Timestamp:</strong> ' + escapeTelegramHtml(failTimestamp) + '</div>' +
+            '<div><strong>Device Name:</strong> ' + escapeTelegramHtml(failDevice) + '</div>' +
+            '<div><strong>Action Taken:</strong> Access Denied &amp; Security Alert Dispatched</div>' +
+          '</div>' +
+          '<p style="font-size:12.5px;color:#475569;line-height:1.5;">If you forgot your password, please use the <strong>Forgot Password</strong> option on the portal login screen to receive your credentials via email.</p>' +
+          '<p style="font-size:12px;color:#64748b;margin-top:18px;">Best Regards,<br><strong>Security &amp; Examination Cell — RP Skill | Ranjan Pathshala</strong></p>' +
+        '</div>'
+      );
+      if (alertEmailSent && failAlertCache) {
+        try { failAlertCache.put(failAlertThrottleKey, '1', 900); } catch (_faErr) {}
+      }
+    }
   }
 
   if (!isSilentVerify) {
@@ -5926,26 +6052,29 @@ function handleLogin(payload, isInternalTrustedCall) {
       userId: matchedUserForAlert ? matchedUserForAlert.UserID : 'UNAUTH',
       userName: matchedUserForAlert ? (matchedUserForAlert.Name + ' (' + identifier + ')') : identifier,
       activityType: 'SECURITY_VIOLATION',
-      details: 'Failed login attempt for identifier: ' + identifier + ' | Security Alert Email Sent: ' + (alertEmailSent ? ('YES (' + targetAlertEmail + ')') : 'NO')
+      details: 'Failed login attempt for identifier: ' + identifier + ' | Security Alert Email Sent: ' + (alertEmailSent ? 'YES' : 'NO')
     });
   }
 
+  // Always return a uniform message without disclosing whether an account exists or exposing private email addresses
   return {
     success: false,
-    emailAlertSent: alertEmailSent,
-    alertEmail: targetAlertEmail || null,
-    message: alertEmailSent
-      ? ('Invalid login credentials. A security alert email has been sent to ' + targetAlertEmail + '.')
-      : 'Invalid credentials. Please verify your registered Email/Mobile and Password.'
+    message: 'Invalid credentials. Please verify your registered Email/Mobile and Password.'
   };
 }
 
 function handleVerifySessionToken(payload) {
-  var userId = String(payload.userId || '').trim();
-  var token = String(payload.sessionToken || payload.token || '').trim();
-  var deviceId = String(payload.deviceId || '').trim();
-  if (!userId) {
-    return { success: true, valid: true };
+  var userId = String((payload && payload.userId) || '').trim();
+  var token = String((payload && (payload.sessionToken || payload.token)) || '').trim();
+  var deviceId = String((payload && payload.deviceId) || '').trim();
+  if (!userId || !token) {
+    return {
+      success: false,
+      valid: false,
+      sessionInvalid: true,
+      reason: 'MISSING_SESSION',
+      message: 'Authentication required. Please sign in again.'
+    };
   }
   var cache = DbConnectionManager.getCache();
   if (cache) {
@@ -6179,6 +6308,10 @@ function handleForgetPassword(payload) {
 
       // Step 1: Send 6-Digit Email OTP + 6-Digit Free WhatsApp Mobile OTP before resetting password
       if (step === 'sendOtp' && !otpCodeInput) {
+        var forgetCooldownKey = 'OTP_COOLDOWN_FORGET_' + user.UserID;
+        if (cache && cache.get(forgetCooldownKey)) {
+          return { success: false, rateLimited: true, message: 'Please wait 45 seconds before requesting another password reset OTP.' };
+        }
         var generatedOtp = String(Math.floor(100000 + Math.random() * 900000));
         var generatedWaOtp = String(Math.floor(100000 + Math.random() * 900000));
         if (cache) {
@@ -6188,6 +6321,7 @@ function handleForgetPassword(payload) {
           forgetCacheBatch['FORGET_WA_OTP_' + user.UserID] = generatedWaOtp;
           forgetCacheBatch['WA_OTP_' + user.UserID] = generatedWaOtp;
           cache.putAll(forgetCacheBatch, 600);
+          try { cache.put(forgetCooldownKey, '1', 45); } catch (_fcErr) {}
         }
         var otpEmailSent = sendPortalEmailNotification(
           email,
@@ -6200,9 +6334,9 @@ function handleForgetPassword(payload) {
           'Best Regards,\nRP Skill Security Cell',
           '<div style="font-family:Segoe UI,Arial,sans-serif;max-width:560px;margin:0 auto;padding:24px;border:1px solid #e2e8f0;border-radius:12px;background:#ffffff;color:#0f172a;">' +
             '<h2 style="margin:0 0 12px 0;color:#4f46e5;">🔐 Password Reset 2FA Verification Code</h2>' +
-            '<p style="font-size:14px;line-height:1.6;">Hello <strong>' + userName + '</strong>, please enter this 6-digit Email OTP on the Forgot Password screen:</p>' +
+            '<p style="font-size:14px;line-height:1.6;">Hello <strong>' + escapeTelegramHtml(userName) + '</strong>, please enter this 6-digit Email OTP on the Forgot Password screen:</p>' +
             '<div style="background:#eef2ff;border:2px dashed #4f46e5;border-radius:10px;padding:16px;text-align:center;margin:16px 0;">' +
-              '<span style="font-size:28px;font-weight:900;letter-spacing:6px;color:#312e81;">' + generatedOtp + '</span>' +
+              '<span style="font-size:28px;font-weight:900;letter-spacing:6px;color:#312e81;">' + escapeTelegramHtml(generatedOtp) + '</span>' +
             '</div>' +
             '<p style="font-size:12px;color:#64748b;margin-top:20px;">Best Regards,<br><strong>RP Skill | Ranjan Pathshala</strong></p>' +
           '</div>',
@@ -6298,10 +6432,10 @@ function handleForgetPassword(payload) {
         'Best Regards,\nRP Skill | Ranjan Pathshala Team',
         '<div style="font-family:Segoe UI,Arial,sans-serif;max-width:560px;margin:0 auto;padding:24px;border:1px solid #e2e8f0;border-radius:12px;background:#ffffff;color:#0f172a;">' +
           '<h2 style="margin:0 0 12px 0;color:#4f46e5;">Password Updated Successfully - RP Skill</h2>' +
-          '<p style="font-size:14px;line-height:1.6;">Hello <strong>' + userName + '</strong>, your 2FA verification succeeded and your password has been securely updated:</p>' +
+          '<p style="font-size:14px;line-height:1.6;">Hello <strong>' + escapeTelegramHtml(userName) + '</strong>, your 2FA verification succeeded and your password has been securely updated:</p>' +
           '<div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:14px;margin:16px 0;font-size:13.5px;line-height:1.7;">' +
-            '<div><strong>Email ID:</strong> ' + email + '</div>' +
-            '<div><strong>Mobile Number:</strong> ' + normInputMobile + '</div>' +
+            '<div><strong>Email ID:</strong> ' + escapeTelegramHtml(email) + '</div>' +
+            '<div><strong>Mobile Number:</strong> ' + escapeTelegramHtml(normInputMobile) + '</div>' +
             '<div><strong>Password Security:</strong> Your Preferred Password (all prior sessions revoked)</div>' +
           '</div>' +
           '<p style="font-size:12px;color:#64748b;margin-top:20px;">If you did not request this reset, contact the Administrator immediately.<br><strong>RP Skill | Ranjan Pathshala</strong></p>' +
@@ -6482,11 +6616,11 @@ function handleUpdateProfile(payload) {
       var htmlContent =
         '<div style="font-family:Segoe UI,Arial,sans-serif;max-width:560px;margin:0 auto;padding:24px;border:1px solid #e2e8f0;border-radius:12px;background:#ffffff;color:#0f172a;">' +
           '<h2 style="margin:0 0 12px 0;color:#4f46e5;">Profile Updated Successfully (2FA Verified)</h2>' +
-          '<p style="font-size:14px;line-height:1.6;">Hello <strong>' + name + '</strong>, your RP Skill | Ranjan Pathshala profile details have been updated:</p>' +
+          '<p style="font-size:14px;line-height:1.6;">Hello <strong>' + escapeTelegramHtml(name) + '</strong>, your RP Skill | Ranjan Pathshala profile details have been updated:</p>' +
           '<div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:14px;margin:16px 0;font-size:13.5px;line-height:1.7;">' +
-            '<div><strong>Full Name:</strong> ' + name + '</div>' +
-            '<div><strong>Email ID:</strong> ' + email + '</div>' +
-            '<div><strong>Mobile Number:</strong> ' + mobile + '</div>' +
+            '<div><strong>Full Name:</strong> ' + escapeTelegramHtml(name) + '</div>' +
+            '<div><strong>Email ID:</strong> ' + escapeTelegramHtml(email) + '</div>' +
+            '<div><strong>Mobile Number:</strong> ' + escapeTelegramHtml(mobile) + '</div>' +
             '<div><strong>Password:</strong> ' + (passwordChanged ? 'Your Preferred Password (Updated)' : 'Your Preferred Password (Unchanged)') + '</div>' +
             '<div><strong>Email 2FA Status:</strong> Verified</div>' +
           '</div>' +
@@ -6563,6 +6697,11 @@ function projectLightweightHistoryRow(h) {
 }
 
 function handleGetDashboardData(payload) {
+  preloadCachedSheetsBatch_([
+    'ANNOUNCEMENTS', 'HOMEWORK', 'MATERIALS', 'SUBTABS', 'SETTINGS',
+    'TEST_HISTORY', 'USERS', 'FEE_LEDGER', 'EVALUATION_RULES',
+    'DAILY_GOALS', 'EXAM_DRAFTS', 'CBT_QUESTIONS', 'INSTITUTE_BATCHES'
+  ]);
   var announcements = getSheetData('ANNOUNCEMENTS').slice().reverse();
   var homework = getSheetData('HOMEWORK').slice().reverse();
   var callerMatCtx = resolveCallerContextForMaterials_(payload);
@@ -6877,6 +7016,7 @@ function handleGetPublicStats(payload) {
     }
   } catch (_pubCacheReadErr) {}
 
+  preloadCachedSheetsBatch_(['USERS', 'SETTINGS']);
   var usersList = getSheetData('USERS');
   var settings = getSheetData('SETTINGS');
   var totalVisitsCount = getFastTotalVisitsCount();
@@ -7051,9 +7191,10 @@ function resolveIncomingMaterialSchedule_(payload, nowMs) {
 
 function handleGetMaterials(payload) {
   payload = payload || {};
+  var type = String(payload.type || '').toLowerCase().trim();
+  preloadCachedSheetsBatch_(['MATERIALS', 'SUBTABS', 'USERS', 'SETTINGS', 'CBT_QUESTIONS']);
   var callerCtx = resolveCallerContextForMaterials_(payload);
   var isStaff = (callerCtx.role === 'admin' || callerCtx.role === 'superadmin');
-  var type = String(payload.type || '').toLowerCase().trim();
   var includeScheduled = Boolean(payload.includeScheduled && isStaff);
   var allMats = getSheetData('MATERIALS');
   if (!includeScheduled) {
@@ -7064,9 +7205,12 @@ function handleGetMaterials(payload) {
   var materials = (!type || type === 'all') ? allMats : allMats.filter(function(m) {
     return isTypeMatch(m.Type, type);
   });
-  // Only hydrate CBT_QUESTIONS when CBT materials are actually in the filtered set
-  if (!type || type === 'all' || isTypeMatch('cbttest', type)) {
+  // Hydrate full CBT_QUESTIONS only when specifically requesting CBT tests or includeQuestions=true;
+  // for broad catalog fetches, attach lightweight question counts so payloads stay fast & compact
+  if (isTypeMatch('cbttest', type) || payload.includeQuestions === true) {
     materials = hydrateCbtMaterialsWithQuestions_(materials);
+  } else if (!type || type === 'all') {
+    materials = attachCbtQuestionCountsOnly_(materials);
   }
   // Keep locked material cards visible with safe metadata while stripping protected URLs/passages/CBT keys
   materials = materials.map(function(m) { return redactLockedMaterialForCaller_(m, callerCtx); });
@@ -11383,26 +11527,31 @@ function handleSendMfaOtp(payload) {
     if (pendingRaw) {
       try {
         var pending = JSON.parse(pendingRaw);
+        var pendCooldownKey = 'OTP_COOLDOWN_MFA_' + pending.userId;
+        if (cache.get(pendCooldownKey)) {
+          return { success: false, rateLimited: true, message: 'Please wait 45 seconds before requesting another verification OTP.' };
+        }
         var newOtp = String(Math.floor(100000 + Math.random() * 900000));
         var newWaOtp = waWebhookEnabled ? String(Math.floor(100000 + Math.random() * 900000)) : '';
         pending.otpCode = newOtp;
         pending.waOtpCode = newWaOtp;
         var updatedJson = JSON.stringify(pending);
-        cache.put('PENDING_SIGNUP_' + pending.userId, updatedJson, 600);
-        cache.put('PENDING_SIGNUP_EMAIL_' + pending.email, updatedJson, 600);
-        cache.put('MFA_OTP_' + pending.userId, newOtp, 600);
-        if (newWaOtp) {
-          cache.put('WA_OTP_' + pending.userId, newWaOtp, 600);
-        }
+        var pendBatch = {};
+        pendBatch['PENDING_SIGNUP_' + pending.userId] = updatedJson;
+        pendBatch['PENDING_SIGNUP_EMAIL_' + pending.email] = updatedJson;
+        pendBatch['MFA_OTP_' + pending.userId] = newOtp;
+        if (newWaOtp) pendBatch['WA_OTP_' + pending.userId] = newWaOtp;
+        cache.putAll(pendBatch, 600);
+        try { cache.put(pendCooldownKey, '1', 45); } catch (_pcErr) {}
         var sentPending = sendPortalEmailNotification(
           pending.email,
           '2FA Verification Code - RP Skill | Ranjan Pathshala',
           'Hello ' + pending.name + ',\n\nYour 6-digit verification code to complete registration is: ' + newOtp + '\n\nValid for 10 minutes.\n\nRP Skill Security Cell',
           '<div style="font-family:Segoe UI,Arial,sans-serif;max-width:520px;margin:0 auto;padding:24px;border:1px solid #e2e8f0;border-radius:12px;background:#ffffff;color:#0f172a;">' +
             '<h2 style="margin:0 0 10px 0;color:#4f46e5;">🔐 2FA Registration Verification Code</h2>' +
-            '<p style="font-size:14px;color:#334155;">Hello <strong>' + pending.name + '</strong>, enter this 6-digit OTP to verify your email and complete registration:</p>' +
+            '<p style="font-size:14px;color:#334155;">Hello <strong>' + escapeTelegramHtml(pending.name) + '</strong>, enter this 6-digit OTP to verify your email and complete registration:</p>' +
             '<div style="background:#eef2ff;border:1px dashed #6366f1;border-radius:10px;padding:16px;text-align:center;margin:16px 0;">' +
-              '<span style="font-size:26px;font-weight:800;letter-spacing:6px;color:#312e81;">' + newOtp + '</span>' +
+              '<span style="font-size:26px;font-weight:800;letter-spacing:6px;color:#312e81;">' + escapeTelegramHtml(newOtp) + '</span>' +
             '</div>' +
           '</div>'
         );
@@ -11414,8 +11563,8 @@ function handleSendMfaOtp(payload) {
           emailSent: sentPending,
           whatsappOtpRequired: waWebhookEnabled,
           message: waWebhookEnabled
-            ? ('Fresh 6-digit Email OTP (' + pending.email + ') & WhatsApp OTP (+91-' + pending.mobile + ') dispatched!')
-            : ('Fresh 6-digit verification OTP sent to ' + pending.email + '. Please check your inbox.')
+            ? ('Fresh 6-digit Email OTP (' + maskEmailForDisplay_(pending.email) + ') & WhatsApp OTP (+91-' + maskMobileForDisplay_(pending.mobile) + ') dispatched!')
+            : ('Fresh 6-digit verification OTP sent to ' + maskEmailForDisplay_(pending.email) + '. Please check your inbox.')
         };
       } catch (e) {}
     }
@@ -11425,11 +11574,18 @@ function handleSendMfaOtp(payload) {
   for (var i = 0; i < users.length; i++) {
     if ((userId && String(users[i].UserID) === userId) || (email && (String(users[i].Email).toLowerCase().trim() === email || String(users[i].Mobile).trim() === email))) {
       var u = users[i];
+      var mfaCooldownKey = 'OTP_COOLDOWN_MFA_' + u.UserID;
+      if (cache && cache.get(mfaCooldownKey)) {
+        return { success: false, rateLimited: true, message: 'Please wait 45 seconds before requesting another verification OTP.' };
+      }
       var otpCode = String(Math.floor(100000 + Math.random() * 900000));
       var waOtpCode = waWebhookEnabled ? String(Math.floor(100000 + Math.random() * 900000)) : '';
       if (cache) {
-        cache.put('MFA_OTP_' + u.UserID, otpCode, 600);
-        if (waOtpCode) cache.put('WA_OTP_' + u.UserID, waOtpCode, 600);
+        var mfaBatch = {};
+        mfaBatch['MFA_OTP_' + u.UserID] = otpCode;
+        if (waOtpCode) mfaBatch['WA_OTP_' + u.UserID] = waOtpCode;
+        cache.putAll(mfaBatch, 600);
+        try { cache.put(mfaCooldownKey, '1', 45); } catch (_mcErr) {}
       }
       var sent = sendPortalEmailNotification(
         u.Email,
@@ -11437,9 +11593,9 @@ function handleSendMfaOtp(payload) {
         'Hello ' + u.Name + ',\n\nYour 6-digit verification code is: ' + otpCode + '\n\nValid for 10 minutes.\n\nRP Skill Security Cell',
         '<div style="font-family:Segoe UI,Arial,sans-serif;max-width:520px;margin:0 auto;padding:24px;border:1px solid #e2e8f0;border-radius:12px;background:#ffffff;color:#0f172a;">' +
           '<h2 style="margin:0 0 10px 0;color:#4f46e5;">🔐 2FA Security Verification Code</h2>' +
-          '<p style="font-size:14px;color:#334155;">Hello <strong>' + u.Name + '</strong>, use this code to verify your identity:</p>' +
+          '<p style="font-size:14px;color:#334155;">Hello <strong>' + escapeTelegramHtml(u.Name) + '</strong>, use this code to verify your identity:</p>' +
           '<div style="background:#eef2ff;border:1px dashed #6366f1;border-radius:10px;padding:16px;text-align:center;margin:16px 0;">' +
-            '<span style="font-size:26px;font-weight:800;letter-spacing:6px;color:#312e81;">' + otpCode + '</span>' +
+            '<span style="font-size:26px;font-weight:800;letter-spacing:6px;color:#312e81;">' + escapeTelegramHtml(otpCode) + '</span>' +
           '</div>' +
         '</div>'
       );
@@ -11451,8 +11607,8 @@ function handleSendMfaOtp(payload) {
         emailSent: sent,
         whatsappOtpRequired: waWebhookEnabled,
         message: waWebhookEnabled
-          ? ('6-digit Email OTP (' + u.Email + ') & WhatsApp OTP (+91-' + u.Mobile + ') dispatched!')
-          : ('6-digit verification OTP sent to ' + u.Email + '. Please check your email inbox.')
+          ? ('6-digit Email OTP (' + maskEmailForDisplay_(u.Email) + ') & WhatsApp OTP (+91-' + maskMobileForDisplay_(u.Mobile) + ') dispatched!')
+          : ('6-digit verification OTP sent to ' + maskEmailForDisplay_(u.Email) + '. Please check your email inbox.')
       };
     }
   }
@@ -20562,11 +20718,14 @@ function handleGetStreamRecord(payload) {
   var targetId = String(payload.id || payload.materialId || '').trim();
   var offset = Math.max(0, parseInt(payload.offset || 0, 10) || 0);
   var role = String(payload._verifiedRole || 'guest').toLowerCase().trim();
-  var uid = String(payload._verifiedUserId || payload.userId || '').trim();
+  var uid = String(payload._verifiedUserId || '').trim();
   var isAdmin = (role === 'admin' || role === 'superadmin');
 
   if (collection.indexOf('admin_') === 0 && !isAdmin) {
     return { success: false, unauthorized: true, message: 'Administrator authorization required.' };
+  }
+  if (collection !== 'materials' && !uid && !isAdmin) {
+    return { success: false, unauthorized: true, message: 'Authentication required.' };
   }
 
   var list = [];

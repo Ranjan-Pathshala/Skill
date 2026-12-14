@@ -1135,7 +1135,7 @@ export async function startTypingExam(item, overrideRuleKey = '', overrideRuleOb
         }
       }
       if (!String(item.ContentOrUrl || '').trim() || String(item.ContentOrUrl || '').trim() === '-' || String(item.ContentOrUrl || '').trim().startsWith('STREAM_REF:')) {
-        if (isLiveTypingLaunch && typeof clearStuckLiveTestState === 'function') clearStuckLiveTestState();
+        if (isLiveTypingLaunch && typeof window.clearStuckLiveTestState === 'function') window.clearStuckLiveTestState();
         if (typeof showToast === 'function') {
           showToast(window.isPortalDataLoading ? 'This typing passage is still syncing. Please try again in a moment.' : 'Master passage is not loaded yet — test launch blocked so your attempt is not wasted at 0%.', 'warning');
         }
@@ -1944,7 +1944,7 @@ export async function startPitmanTest(item, overrideRuleKey) {
         : ((item.ThumbnailUrl && item.ThumbnailUrl !== '-' && !String(item.ThumbnailUrl).startsWith('http')) ? item.ThumbnailUrl : '');
       const cleanRawPitmanRef = String(rawPassageRef || '').trim();
       if (!cleanRawPitmanRef || cleanRawPitmanRef === '-' || /^STREAM_REF:/i.test(cleanRawPitmanRef)) {
-        if (isLivePitmanLaunch && typeof clearStuckLiveTestState === 'function') clearStuckLiveTestState();
+        if (isLivePitmanLaunch && typeof window.clearStuckLiveTestState === 'function') window.clearStuckLiveTestState();
         showToast('Master passage for this Pitman Test is not loaded yet — test launch blocked so your attempt is not wasted at 0%.', 'warning');
         return;
       }

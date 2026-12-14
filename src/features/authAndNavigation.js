@@ -2130,11 +2130,11 @@ export function completePortalLoginSuccess(userObj, passwordStr, forceMarkVerifi
       try { setupAuthenticatedUI(); } catch (e) { console.warn('[RP Skill auth] setupAuthenticatedUI warning:', e); }
       try { navigateTo('dashboard'); } catch (e) { console.warn('[RP Skill auth] navigateTo dashboard warning:', e); }
       // Start streaming fresh dashboard data immediately in the background (non-blocking)
-      setTimeout(() => {
+      queueMicrotask(() => {
         try {
           if (typeof syncPortalDataInBackground === 'function') syncPortalDataInBackground(true);
         } catch (_syncErr) {}
-      }, 60);
+      });
       // Pre-mount & pre-warm Admin Control Center silently for Admin/Superadmin so opening Admin is instant
       const loginRoleLow = String(portalState.currentUser?.role || portalState.currentUser?.Role || '').toLowerCase().trim();
       if (loginRoleLow === 'admin' || loginRoleLow === 'superadmin') {

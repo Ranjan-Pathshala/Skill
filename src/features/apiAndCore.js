@@ -3825,10 +3825,27 @@ const NON_IDEMPOTENT_NO_RETRY_ACTIONS = {
   deleteUser: true
 };
 
+const NON_CATALOG_INVALIDATING_WRITES = {
+  logActivity: true,
+  saveExamDraft: true,
+  clearExamDraft: true,
+  saveUserEngagementSession: true,
+  syncUserCloudState: true,
+  saveDailyGoalProgress: true,
+  saveWeeklyStudyPlanner: true,
+  saveWeeklyErrorTrend: true,
+  sendScorecardPdf: true,
+  sendMfaOtp: true,
+  sendWhatsAppOtp: true,
+  sendMobileVerificationOtp: true
+};
+
 export async function _coreApiCall(action, payload = {}, silent = false, retries = null, delay = 750, skipQueue = false) {
       const isReadAction = !!READ_ONLY_ACTIONS[action];
       if (!isReadAction) {
-        clearShortReadApiCache();
+        if (!NON_CATALOG_INVALIDATING_WRITES[action]) {
+          clearShortReadApiCache();
+        }
         if (payload && typeof payload === 'object' && !payload._requestId) {
           payload._requestId = 'req_' + Date.now() + '_' + Math.random().toString(36).slice(2, 10);
         }

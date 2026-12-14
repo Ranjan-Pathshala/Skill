@@ -3696,18 +3696,22 @@ function resolveLiveTestEvaluationRuleKey(lt) {
       return fallbackKey || '';
     }
 
+export function clearStuckLiveTestState() {
+      window.activeScheduledLiveTestObj = null;
+      window.activeScheduledLiveTestEndTime = null;
+      if (typeof window.stopLiveExamProctoringHeartbeat === 'function') {
+        try { window.stopLiveExamProctoringHeartbeat('ended'); } catch (_hbErr) {}
+      }
+    }
+
+if (typeof window !== 'undefined') {
+  window.clearStuckLiveTestState = clearStuckLiveTestState;
+}
+
 export async function launchScheduledLiveTest(liveTestId) {
       const targetId = String(liveTestId || '').trim();
       const lockKey = `livetest:${targetId || 'generic'}`;
       if (!acquireMaterialOpenLock(lockKey, 15000)) return;
-
-      const clearStuckLiveTestState = () => {
-        window.activeScheduledLiveTestObj = null;
-        window.activeScheduledLiveTestEndTime = null;
-        if (typeof window.stopLiveExamProctoringHeartbeat === 'function') {
-          try { window.stopLiveExamProctoringHeartbeat('ended'); } catch (_hbErr) {}
-        }
-      };
 
       try {
         const list = getScheduledLiveTestsList();
@@ -11840,7 +11844,7 @@ export async function startAudioDictationTestById(id, overrideItemObj = null, is
         ? String(item.ThumbnailUrl).trim()
         : (_isUsableDictationText(item.ContentOrUrl) ? String(item.ContentOrUrl).trim() : '');
       if ((isLiveLaunch || window.activeScheduledLiveTestObj) && !portalState.currentReferenceText) {
-        if (typeof clearStuckLiveTestState === 'function') clearStuckLiveTestState();
+        clearStuckLiveTestState();
         if (typeof window.hideInstantPortalActionLoader === 'function') window.hideInstantPortalActionLoader();
         showToast('Master passage for this Live Audio Test is not loaded yet — test launch blocked so your attempt is not wasted at 0%.', 'warning');
         return;
