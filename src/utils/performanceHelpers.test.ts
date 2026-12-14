@@ -320,3 +320,58 @@ test('Security, PDF chunk split, and dead-code hygiene invariants hold across ba
     'server.ts CSP must restrict object-src and base-uri',
   );
 });
+
+test('Total Mistakes never blanks in PDF, Email PDF skips global write lock & caches staff BCC, no duplicate buttons, and Dark Mode visibility holds', () => {
+  const typingJs = fs.readFileSync(path.join(ROOT, 'src/features/typingAndEvaluation.js'), 'utf8');
+  assert.ok(
+    typingJs.includes('reconcileScorecardErrors({\n      fullMistakes: rawFullMistakes,'),
+    'buildFastVectorScorecardPdfDoc must pass an object argument to reconcileScorecardErrors',
+  );
+  assert.ok(
+    !typingJs.includes('reconciledErrors.display,') && !typingJs.includes('reconciledErrors.total;'),
+    'buildFastVectorScorecardPdfDoc must read totalWeightedMistakes/fullMistakes/halfMistakes instead of undefined .display/.total',
+  );
+
+  const gasCode = fs.readFileSync(path.join(ROOT, 'backend/Code.gs'), 'utf8');
+  const writeActionsMatch = gasCode.match(/var WRITE_ACTIONS\s*=\s*\{[\s\S]*?\};/);
+  assert.ok(writeActionsMatch, 'WRITE_ACTIONS block must exist in backend/Code.gs');
+  assert.ok(
+    !writeActionsMatch[0].includes("'sendScorecardPdf'"),
+    'sendScorecardPdf must NOT be in WRITE_ACTIONS so emailing a PDF never blocks behind the global script lock',
+  );
+  assert.ok(
+    gasCode.includes("var SELF_SCOPED_USER_ACTIONS = {") && gasCode.includes("'sendScorecardPdf': true,"),
+    'sendScorecardPdf must remain protected in SELF_SCOPED_USER_ACTIONS',
+  );
+  assert.ok(
+    gasCode.includes("var cacheKey = 'rp_staff_emails_v1_'"),
+    'getStaffAndBatchMonitorEmails_ must cache staff/monitor BCC lists in CacheService',
+  );
+
+  const coreModals = fs.readFileSync(path.join(ROOT, 'src/templates/modals/core-modals.html'), 'utf8');
+  assert.ok(
+    !coreModals.includes('embedded-image-floating-prev') && !coreModals.includes('embedded-image-floating-next'),
+    'Outline Viewer must not duplicate prev/next buttons as floating arrows alongside top-bar navigation',
+  );
+  assert.ok(
+    coreModals.includes('id="embedded-image-top-bar"') && !coreModals.includes('id="embedded-image-top-bar" class="modal-header rp-compact-viewer-bar rp-outline-viewer-bar" style="display: flex; justify-content: space-between; align-items: center; padding: 6px 10px; min-height: 44px; border-bottom: 1px solid var(--border); z-index: 25; background: #ffffff;'),
+    'Outline Viewer top bar must use var(--surface) instead of hardcoded #ffffff so Dark Mode title is never invisible',
+  );
+
+  const cbtArena = fs.readFileSync(path.join(ROOT, 'src/features/cbtArena.js'), 'utf8');
+  assert.ok(
+    cbtArena.includes('(showSecSubmit && !paletteCollapsed)') && cbtArena.includes('(showSecSubmit && paletteCollapsed)'),
+    'CBT Submit Section buttons must be strictly mutually exclusive between palette and bottom bar',
+  );
+  assert.ok(
+    cbtArena.includes("!paletteCollapsed ? 'inline-flex' : 'none'") && cbtArena.includes("paletteCollapsed ? 'inline-flex' : 'none'"),
+    'CBT Submit Test buttons must be strictly mutually exclusive between palette and bottom bar',
+  );
+
+  const cbtHtml = fs.readFileSync(path.join(ROOT, 'src/templates/views/cbttest.html'), 'utf8');
+  assert.ok(
+    !cbtHtml.includes('id="cbt-subview-btn-notebook"'),
+    'CBT Catalog must not duplicate the Saved MCQs Notebook button beneath the Smart CBT Revision toolbar',
+  );
+});
+

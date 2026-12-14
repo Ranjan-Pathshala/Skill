@@ -108,12 +108,12 @@
                     </div>
                 </div>
                 <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
-                    <select id="cbt-notebook-mode-select" onchange="window.__cbtNotebookMode = this.value; renderCbtSavedMcqsNotebookList()" style="font-size: 12px; font-weight: 800; background: rgba(255,255,255,0.14); color: #fff; border: 1px solid rgba(255,255,255,0.3); border-radius: 10px; padding: 6px 12px; width: auto; margin: 0;">
-                        <option value="bookmarks" style="color:#0f172a;">🔖 Bookmarked MCQs Notebook</option>
-                        <option value="flashcards" style="color:#0f172a;">🧠 Spaced-Repetition Error Flashcards (1d/3d/7d/14d)</option>
+                    <select id="cbt-notebook-mode-select" class="rp-header-dark-select" onchange="window.__cbtNotebookMode = this.value; renderCbtSavedMcqsNotebookList()" style="font-size: 12px; font-weight: 800; background: rgba(255,255,255,0.14); color: #fff; border: 1px solid rgba(255,255,255,0.3); border-radius: 10px; padding: 6px 12px; width: auto; margin: 0;">
+                        <option value="bookmarks">🔖 Bookmarked MCQs Notebook</option>
+                        <option value="flashcards">🧠 Spaced-Repetition Error Flashcards (1d/3d/7d/14d)</option>
                     </select>
-                    <select id="cbt-notebook-topic-filter" onchange="renderCbtSavedMcqsNotebookList()" style="font-size: 12px; font-weight: 800; background: rgba(255,255,255,0.14); color: #fff; border: 1px solid rgba(255,255,255,0.3); border-radius: 10px; padding: 6px 12px; width: auto; margin: 0;">
-                        <option value="ALL" style="color:#0f172a;">All Sub-Topics</option>
+                    <select id="cbt-notebook-topic-filter" class="rp-header-dark-select" onchange="renderCbtSavedMcqsNotebookList()" style="font-size: 12px; font-weight: 800; background: rgba(255,255,255,0.14); color: #fff; border: 1px solid rgba(255,255,255,0.3); border-radius: 10px; padding: 6px 12px; width: auto; margin: 0;">
+                        <option value="ALL">All Sub-Topics</option>
                     </select>
                     <button type="button" onclick="launchCustomCbtMistakeMiniQuiz(15, 'bookmarks')" class="btn btn-sm" style="background: #fbbf24; color: #0f172a; font-size: 12px; font-weight: 900; padding: 7px 14px; border-radius: 10px; border: none; cursor: pointer;">
                         <i class="fas fa-play"></i> Practice Saved MCQs Quiz

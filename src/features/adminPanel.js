@@ -3386,7 +3386,7 @@ export function renderDashboardBatchMonitoringHub() {
             <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px;">
               <div style="flex: 1 1 220px; min-width: min(100%, 220px);">
                 <div style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-bottom: 3px;">
-                  <strong style="font-size: 12px; color: #991b1b;">
+                  <strong style="font-size: 12px; color: var(--danger);">
                     ${pendingTargetStudents.length} Student${pendingTargetStudents.length === 1 ? '' : 's'} Pending Active Batch Target (${window.escapeHtml(deadlineWindowInfo.remainingLabel)})
                   </strong>
                 </div>
@@ -3411,16 +3411,16 @@ export function renderDashboardBatchMonitoringHub() {
           radarEl.style.display = 'block';
           radarEl.innerHTML = `
             <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:6px;">
-              <div style="font-size:11.5px; font-weight:800; color:#b91c1c; display:flex; align-items:center; gap:6px;">
+              <div style="font-size:11.5px; font-weight:800; color:var(--danger); display:flex; align-items:center; gap:6px;">
                 <i class="fa-solid fa-triangle-exclamation"></i> At-Risk Students (${atRiskStudents.length} with &lt;90% Rolling Accuracy)
               </div>
             </div>
             <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(min(100%, 230px), 1fr)); gap:8px;">
               ${atRiskStudents.map(st => `
-                <div style="background:var(--surface); border:1px solid rgba(239,68,68,0.3); border-radius:8px; padding:7px 10px; display:flex; justify-content:space-between; align-items:center; gap:8px;">
+                <div style="background:var(--surface); border:1px solid rgba(239,68,68,0.35); border-radius:8px; padding:7px 10px; display:flex; justify-content:space-between; align-items:center; gap:8px;">
                   <div>
                     <div style="font-size:11.5px; font-weight:800; color:var(--secondary);">${window.escapeHtml(st.name)} <span style="font-size:10px; color:var(--text-muted);">(${window.escapeHtml(st.userId)})</span></div>
-                    <div style="font-size:10.5px; color:#dc2626; font-weight:700;">Rolling Accuracy ${st.avgAcc}% (${st.testsCount} tests)</div>
+                    <div style="font-size:10.5px; color:var(--danger); font-weight:700;">Rolling Accuracy ${st.avgAcc}% (${st.testsCount} tests)</div>
                   </div>
                   <button type="button" class="btn btn-sm" style="background:#ef4444; color:#fff; border:none; font-size:10px; font-weight:800; padding:4px 8px; border-radius:6px;" data-nudge-uid="${window.escapeHtml(st.userId)}" data-nudge-name="${window.escapeHtml(st.name)}" onclick="sendSingleClickPrivateAutoNudge(this.dataset.nudgeUid, this.dataset.nudgeName)">
                     Intervene
@@ -3463,16 +3463,16 @@ export function renderDashboardBatchMonitoringHub() {
           const overallWpm = studentsWithTests > 0 ? (batchWpmSum / studentsWithTests).toFixed(1) : '0.0';
           const overallAcc = studentsWithTests > 0 ? (batchAccSum / studentsWithTests).toFixed(1) : '0.0';
           kpiStrip.innerHTML = `
-            <div style="background: var(--surface); border: 1px solid #fde68a; border-radius: 10px; padding: 8px 10px;">
-              <div style="font-size: 10px; font-weight: 800; color: #92400e; text-transform: uppercase;">Batch Students</div>
+            <div style="background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 8px 10px;">
+              <div style="font-size: 10px; font-weight: 800; color: var(--warning); text-transform: uppercase;">Batch Students</div>
               <div style="font-size: 17px; font-weight: 900; color: var(--secondary);">${studentRows.length}</div>
             </div>
-            <div style="background: var(--surface); border: 1px solid #fde68a; border-radius: 10px; padding: 8px 10px;">
-              <div style="font-size: 10px; font-weight: 800; color: #059669; text-transform: uppercase;">Practiced Today</div>
-              <div style="font-size: 17px; font-weight: 900; color: #059669;">${activeTodayCount} / ${studentRows.length}</div>
+            <div style="background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 8px 10px;">
+              <div style="font-size: 10px; font-weight: 800; color: var(--success); text-transform: uppercase;">Practiced Today</div>
+              <div style="font-size: 17px; font-weight: 900; color: var(--success);">${activeTodayCount} / ${studentRows.length}</div>
             </div>
-            <div style="background: var(--surface); border: 1px solid #fde68a; border-radius: 10px; padding: 8px 10px;">
-              <div style="font-size: 10px; font-weight: 800; color: #2563eb; text-transform: uppercase;">Batch Avg Speed</div>
+            <div style="background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 8px 10px;">
+              <div style="font-size: 10px; font-weight: 800; color: var(--primary); text-transform: uppercase;">Batch Avg Speed</div>
               <div style="font-size: 17px; font-weight: 900; color: #2563eb;">${overallWpm} WPM</div>
             </div>
             <div style="background: var(--surface); border: 1px solid #fde68a; border-radius: 10px; padding: 8px 10px;">

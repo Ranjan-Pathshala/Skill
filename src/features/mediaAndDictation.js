@@ -5485,15 +5485,11 @@ function syncEmbeddedImageNavControlsUI() {
       const prevBtn = document.getElementById('embedded-image-prev-btn');
       const nextBtn = document.getElementById('embedded-image-next-btn');
       const counterEl = document.getElementById('embedded-image-nav-counter');
-      const floatPrev = document.getElementById('embedded-image-floating-prev');
-      const floatNext = document.getElementById('embedded-image-floating-next');
 
       if (meta.playlistSource !== 'words') {
         if (prevBtn) prevBtn.style.display = 'none';
         if (nextBtn) nextBtn.style.display = 'none';
         if (counterEl) counterEl.style.display = 'none';
-        if (floatPrev) floatPrev.style.display = 'none';
-        if (floatNext) floatNext.style.display = 'none';
         return;
       }
 
@@ -5514,8 +5510,6 @@ function syncEmbeddedImageNavControlsUI() {
             counterEl.style.display = 'none';
           }
         }
-        if (floatPrev) floatPrev.style.display = 'none';
-        if (floatNext) floatNext.style.display = 'none';
         return;
       }
 
@@ -5534,12 +5528,6 @@ function syncEmbeddedImageNavControlsUI() {
       if (counterEl) {
         counterEl.innerText = `${activeIdx + 1} / ${entitledList.length}`;
         counterEl.style.display = 'inline-block';
-      }
-      if (floatPrev) {
-        floatPrev.style.display = hasPrev ? 'inline-flex' : 'none';
-      }
-      if (floatNext) {
-        floatNext.style.display = hasNext ? 'inline-flex' : 'none';
       }
     }
 
@@ -11391,7 +11379,7 @@ export function configureActiveTestModalChrome(mode) {
         // Keep available words/strokes, typed words, layout controls & Exit Fullscreen cleanly inside the collapsible Tools bar
         if (zoomWrap) zoomWrap.style.display = (isDictationRoom || isSplitTypingMode) ? 'none' : 'inline-flex';
         if (exitBtn) exitBtn.style.display = 'none';
-        if (headerFsBtn) headerFsBtn.style.display = 'none';
+        if (headerFsBtn) headerFsBtn.style.display = 'inline-flex';
         if (footerPauseBtn) {
           footerPauseBtn.innerHTML = portalState.isTestPaused
             ? '<i class="fa-solid fa-play"></i> Resume'

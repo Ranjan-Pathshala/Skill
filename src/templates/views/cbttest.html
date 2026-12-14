@@ -32,22 +32,6 @@
 
             </div>
           </div>
-          
-      <!-- Requirement #7: CBT Sub-View Switcher to Unmix Exam Catalog, Saved MCQs/Mistakes & Score Normalizer -->
-      <div id="cbttest-subview-switcher-bar" style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; margin-bottom: 16px; padding: 10px 14px; background: var(--surface); border: 1px solid var(--border); border-radius: 12px;">
-        <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
-          <button type="button" id="cbt-subview-btn-catalog" class="btn btn-primary btn-sm" onclick="switchCbtWorkspaceSubView('catalog')" style="border-radius: 999px; font-size: 12px; font-weight: 800; padding: 6px 14px;">
-            <i class="fa-solid fa-rectangle-list"></i> 1. Mock Exam Catalog
-          </button>
-          <button type="button" id="cbt-subview-btn-notebook" class="btn btn-secondary btn-sm" onclick="switchCbtWorkspaceSubView('notebook')" style="border-radius: 999px; font-size: 12px; font-weight: 800; padding: 6px 14px;">
-            <i class="fa-solid fa-bookmark" style="color: #7c3aed;"></i> 2. Saved MCQs &amp; Mistake Mini-Quiz
-          </button>
-
-        </div>
-        <span style="font-size: 11px; color: var(--text-muted); font-weight: 700;">
-          <i class="fa-solid fa-scale-balanced" style="color: var(--primary);"></i> Strict Admin Rule Enforcement (No Default Marking)
-        </span>
-      </div>
 
           <div class="subtab-bar" id="cbttest-subtabs" style="margin-bottom: 0;"></div>
         </div>
@@ -197,8 +181,8 @@
             </div>
 
             <!-- All Sections Submitted Readiness Banner -->
-            <div id="cbt-all-sections-done-banner" style="display: none; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; margin: 6px 0 4px; padding: 10px 14px; border-radius: 10px; background: rgba(22, 163, 74, 0.14); border: 1.5px solid #16a34a; color: #166534; font-size: 12.5px; font-weight: 800;">
-              <span><i class="fa-solid fa-circle-check"></i> All sections have been submitted. Use the <strong>Submit Test</strong> button below to finish and generate your scorecard.</span>
+            <div id="cbt-all-sections-done-banner" style="display: none; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; margin: 6px 0 4px; padding: 10px 14px; border-radius: 10px; background: rgba(22, 163, 74, 0.14); border: 1.5px solid #16a34a; color: var(--success); font-size: 12.5px; font-weight: 800;">
+              <span><i class="fa-solid fa-circle-check"></i> All sections have been submitted. Use the <strong>Submit Test</strong> button to finish and generate your scorecard.</span>
             </div>
 
             <!-- Single Question Action Bar (Positioned at TOP above Question in SSC Mode; at BOTTOM in TCS iON Mode) -->

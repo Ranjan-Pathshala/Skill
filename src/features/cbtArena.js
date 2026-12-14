@@ -1341,6 +1341,9 @@ export async function startCbtMockTest(testId, overrideLiveMinutes = null, _skip
             ? '<i class="fa-solid fa-chevron-right"></i>'
             : '<i class="fa-solid fa-chevron-left"></i>';
         }
+        if (typeof window.syncCbtSubmitButtonsState === 'function') {
+          window.syncCbtSubmitButtonsState();
+        }
       };
       window.isCbtExamPaused = false;
       const syncCbtPauseUi = (pausedNow) => {
@@ -3352,8 +3355,8 @@ window.renderCbtSavedMcqsNotebookList = function() {
         const topics = Array.from(new Set(list.map(i => i.subTopic || 'General')));
         const currentTopic = filterEl?.value || 'ALL';
         if (filterEl) {
-            filterEl.innerHTML = `<option value="ALL" style="color:#0f172a;">All Sub-Topics (${list.length})</option>` +
-                topics.map(t => `<option value="${escapeHtml(t)}" style="color:#0f172a;" ${t === currentTopic ? 'selected' : ''}>${escapeHtml(t)}</option>`).join('');
+            filterEl.innerHTML = `<option value="ALL">All Sub-Topics (${list.length})</option>` +
+                topics.map(t => `<option value="${escapeHtml(t)}" ${t === currentTopic ? 'selected' : ''}>${escapeHtml(t)}</option>`).join('');
         }
         const selectedTopic = filterEl?.value || 'ALL';
         const filtered = list.filter(i => selectedTopic === 'ALL' || (i.subTopic || 'General') === selectedTopic);
@@ -3594,13 +3597,22 @@ window.syncCbtSubmitButtonsState = function() {
     const secSubmitLbl = document.getElementById('cbt-palette-submit-section-label');
     const bottomSecSubmitBtn = document.getElementById('cbt-bottom-submit-section-btn');
     const mobSecSubmitBtn = document.getElementById('cbt-mobile-submit-section-btn');
+    const paletteAside = document.getElementById('cbt-palette-aside');
+    const paletteCollapsed = Boolean(
+      paletteAside && (
+        paletteAside.classList.contains('is-collapsed') ||
+        paletteAside.classList.contains('rp-mobile-palette-collapsed') ||
+        (typeof window !== 'undefined' && window.getComputedStyle(paletteAside).display === 'none')
+      )
+    );
     const showSecSubmit = isMultiSection && strictLock && submittedCount < sections.length;
+    // Strictly show ONLY ONE Submit Section button at a time (Palette when open, Bottom Bar only when Palette is collapsed)
     if (secSubmitBtn) {
-      secSubmitBtn.style.setProperty('display', showSecSubmit ? 'inline-flex' : 'none', 'important');
+      secSubmitBtn.style.setProperty('display', (showSecSubmit && !paletteCollapsed) ? 'inline-flex' : 'none', 'important');
       secSubmitBtn.disabled = !showSecSubmit;
     }
     if (bottomSecSubmitBtn) {
-      bottomSecSubmitBtn.style.setProperty('display', showSecSubmit ? 'inline-flex' : 'none', 'important');
+      bottomSecSubmitBtn.style.setProperty('display', (showSecSubmit && paletteCollapsed) ? 'inline-flex' : 'none', 'important');
       bottomSecSubmitBtn.disabled = !showSecSubmit;
     }
     if (secSubmitLbl) {
@@ -3608,14 +3620,15 @@ window.syncCbtSubmitButtonsState = function() {
     }
     if (mobSecSubmitBtn) {
       mobSecSubmitBtn.classList.toggle('is-multi-sec', showSecSubmit);
-      mobSecSubmitBtn.style.display = showSecSubmit ? '' : 'none';
+      mobSecSubmitBtn.style.display = 'none';
     }
 
     const submitTestBtn = document.getElementById('cbt-palette-submit-btn');
     const submitTestLbl = document.getElementById('cbt-palette-submit-label');
     const bottomSubmitTestBtn = document.getElementById('cbt-bottom-submit-test-btn');
+    // Strictly show ONLY ONE Submit Test button at a time (Palette when open, Bottom Bar only when Palette is collapsed)
     if (submitTestBtn) {
-      submitTestBtn.style.display = 'inline-flex';
+      submitTestBtn.style.setProperty('display', !paletteCollapsed ? 'inline-flex' : 'none', 'important');
       submitTestBtn.disabled = !allSectionsDone;
       submitTestBtn.setAttribute('aria-disabled', allSectionsDone ? 'false' : 'true');
       submitTestBtn.classList.toggle('is-locked-until-sections-done', !allSectionsDone);
@@ -3634,7 +3647,7 @@ window.syncCbtSubmitButtonsState = function() {
       }
     }
     if (bottomSubmitTestBtn) {
-      bottomSubmitTestBtn.style.display = (isMultiSection && strictLock) ? 'inline-flex' : 'none';
+      bottomSubmitTestBtn.style.setProperty('display', paletteCollapsed ? 'inline-flex' : 'none', 'important');
       bottomSubmitTestBtn.disabled = !allSectionsDone;
       bottomSubmitTestBtn.setAttribute('aria-disabled', allSectionsDone ? 'false' : 'true');
       bottomSubmitTestBtn.classList.toggle('is-locked-until-sections-done', !allSectionsDone);
@@ -3717,17 +3730,17 @@ window.submitCbtCurrentSection = function() {
             : `Once submitted, questions in <strong>${escapeHtml(curSec)}</strong> will be locked and you will move directly to <strong>${escapeHtml(nextSecName)}</strong>.`}
         </p>
         <div style="display:grid; grid-template-columns:repeat(3, minmax(0,1fr)); gap:8px; margin-bottom:16px;">
-          <div style="padding:8px; border-radius:9px; background:rgba(22,163,74,0.1); border:1px solid rgba(22,163,74,0.3); text-align:center;">
-            <div style="font-size:16px; font-weight:900; color:#15803d;" class="mono-num">${secAns}/${secTotal}</div>
-            <div style="font-size:10.5px; font-weight:700; color:#166534;">Answered</div>
+          <div style="padding:8px; border-radius:9px; background:rgba(22,163,74,0.12); border:1px solid rgba(22,163,74,0.35); text-align:center;">
+            <div style="font-size:16px; font-weight:900; color:var(--success);" class="mono-num">${secAns}/${secTotal}</div>
+            <div style="font-size:10.5px; font-weight:700; color:var(--success);">Answered</div>
           </div>
-          <div style="padding:8px; border-radius:9px; background:rgba(124,58,237,0.1); border:1px solid rgba(124,58,237,0.3); text-align:center;">
-            <div style="font-size:16px; font-weight:900; color:#6d28d9;" class="mono-num">${secRev}</div>
-            <div style="font-size:10.5px; font-weight:700; color:#5b21b6;">Review</div>
+          <div style="padding:8px; border-radius:9px; background:rgba(124,58,237,0.12); border:1px solid rgba(124,58,237,0.35); text-align:center;">
+            <div style="font-size:16px; font-weight:900; color:var(--accent);" class="mono-num">${secRev}</div>
+            <div style="font-size:10.5px; font-weight:700; color:var(--accent);">Review</div>
           </div>
-          <div style="padding:8px; border-radius:9px; background:rgba(220,38,38,0.1); border:1px solid rgba(220,38,38,0.3); text-align:center;">
-            <div style="font-size:16px; font-weight:900; color:#b91c1c;" class="mono-num">${secUnans}</div>
-            <div style="font-size:10.5px; font-weight:700; color:#991b1b;">Unanswered</div>
+          <div style="padding:8px; border-radius:9px; background:rgba(220,38,38,0.12); border:1px solid rgba(220,38,38,0.35); text-align:center;">
+            <div style="font-size:16px; font-weight:900; color:var(--danger);" class="mono-num">${secUnans}</div>
+            <div style="font-size:10.5px; font-weight:700; color:var(--danger);">Unanswered</div>
           </div>
         </div>
         <div style="display:flex; justify-content:flex-end; gap:8px; flex-wrap:wrap;">

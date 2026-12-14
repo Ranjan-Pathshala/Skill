@@ -44,24 +44,24 @@
         <div class="auth-form-box rp-vibrant-auth-card">
           <div class="rp-auth-card-accent-bar" aria-hidden="true"></div>
           <!-- Immediate Block / Different-Device Logout Security Warning Banner -->
-          <div id="auth-security-termination-banner" class="hidden" style="margin-bottom: 16px; padding: 14px 16px; border-radius: 12px; background: linear-gradient(135deg, #fef2f2 0%, #fff1f2 100%); border: 2px solid #ef4444; color: #991b1b; box-shadow: 0 8px 20px rgba(239, 68, 68, 0.15);">
+          <div id="auth-security-termination-banner" class="hidden rp-auth-alert-danger" style="margin-bottom: 16px; padding: 14px 16px; border-radius: 12px; border: 2px solid #ef4444; box-shadow: 0 8px 20px rgba(239, 68, 68, 0.15);">
             <div style="display: flex; align-items: flex-start; gap: 10px;">
               <span id="auth-security-termination-icon" style="font-size: 22px; line-height: 1;">⚠️</span>
               <div style="flex: 1;">
-                <div id="auth-security-termination-title" style="font-size: 13.5px; font-weight: 900; color: #991b1b; margin-bottom: 3px;">Session Terminated</div>
-                <div id="auth-security-termination-msg" style="font-size: 12px; font-weight: 600; color: #7f1d1d; line-height: 1.45;">Your session was logged out for security reasons.</div>
+                <div id="auth-security-termination-title" style="font-size: 13.5px; font-weight: 900; color: var(--danger); margin-bottom: 3px;">Session Terminated</div>
+                <div id="auth-security-termination-msg" style="font-size: 12px; font-weight: 600; color: var(--text); line-height: 1.45;">Your session was logged out for security reasons.</div>
               </div>
-              <button type="button" onclick="document.getElementById('auth-security-termination-banner').classList.add('hidden')" style="background: transparent; border: none; color: #991b1b; font-weight: 900; cursor: pointer; font-size: 15px; padding: 0 4px;">✕</button>
+              <button type="button" onclick="document.getElementById('auth-security-termination-banner').classList.add('hidden')" style="background: transparent; border: none; color: var(--danger); font-weight: 900; cursor: pointer; font-size: 15px; padding: 0 4px;">✕</button>
             </div>
           </div>
           <!-- Maintenance Mode Notice Banner on Login Page (Admins & Staff can still sign in below) -->
-          <div id="auth-maintenance-banner" style="display: none; margin-bottom: 16px; padding: 14px 16px; border-radius: 12px; background: linear-gradient(135deg, rgba(245, 158, 11, 0.14) 0%, rgba(251, 191, 36, 0.1) 100%); border: 1.5px solid #f59e0b; color: #92400e;">
+          <div id="auth-maintenance-banner" class="rp-auth-alert-warning" style="display: none; margin-bottom: 16px; padding: 14px 16px; border-radius: 12px; background: rgba(245, 158, 11, 0.14); border: 1.5px solid #f59e0b; color: var(--text);">
             <div style="display: flex; align-items: flex-start; gap: 10px;">
-              <i class="fa-solid fa-screwdriver-wrench" style="font-size: 18px; color: #d97706; margin-top: 2px;"></i>
+              <i class="fa-solid fa-screwdriver-wrench" style="font-size: 18px; color: var(--warning); margin-top: 2px;"></i>
               <div style="flex: 1;">
-                <div style="font-size: 12.5px; font-weight: 800; color: #b45309; margin-bottom: 3px;">Portal Maintenance Notice</div>
+                <div style="font-size: 12.5px; font-weight: 800; color: var(--warning); margin-bottom: 3px;">Portal Maintenance Notice</div>
                 <div id="auth-maintenance-banner-msg" style="font-size: 12px; font-weight: 600; line-height: 1.45;"></div>
-                <div style="font-size: 11px; margin-top: 5px; opacity: 0.85; font-weight: 600;">
+                <div style="font-size: 11px; margin-top: 5px; opacity: 0.88; font-weight: 600;">
                   <i class="fa-solid fa-shield-halved"></i> Only Admins &amp; Superadmins can log in below to manage Maintenance Mode.
                 </div>
               </div>
@@ -418,7 +418,7 @@
               </div>
               <div class="auth-user-feature-card">
                 <div class="auth-user-feature-card-top">
-                  <span class="auth-user-feature-icon" style="background: rgba(71,85,105,0.14); color: #334155;"><i class="fa-solid fa-file-award"></i></span>
+                  <span class="auth-user-feature-icon" style="background: rgba(59,130,246,0.14); color: var(--primary);"><i class="fa-solid fa-file-award"></i></span>
                   <span class="auth-user-feature-meta">14 · Scorecards</span>
                 </div>
                 <h4>Official Scorecards, Word Diff &amp; Branded PDFs</h4>
@@ -466,7 +466,7 @@
               </div>
               <div class="auth-user-feature-card">
                 <div class="auth-user-feature-card-top">
-                  <span class="auth-user-feature-icon" style="background: rgba(71,85,105,0.14); color: #334155;"><i class="fa-solid fa-headset"></i></span>
+                  <span class="auth-user-feature-icon" style="background: rgba(8,145,178,0.14); color: var(--accent);"><i class="fa-solid fa-headset"></i></span>
                   <span class="auth-user-feature-meta">18 · Support Desk</span>
                 </div>
                 <h4>Student Helpdesk &amp; Batch-Matched Official Contacts</h4>

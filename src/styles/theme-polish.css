@@ -8759,6 +8759,90 @@ body.dark-mode .form-control:focus {
   word-break: break-word;
 }
 
+/* ==========================================================================
+   UNIVERSAL LIGHT & DARK MODE VISIBILITY PARITY
+   ========================================================================== */
+.rp-verify-lock-banner {
+  background: linear-gradient(135deg, #fffbeb 0%, #fef2f2 100%);
+}
+[data-theme="dark"] .rp-verify-lock-banner,
+body.dark-mode .rp-verify-lock-banner {
+  background: linear-gradient(135deg, rgba(120, 53, 15, 0.32) 0%, rgba(127, 29, 29, 0.3) 100%) !important;
+}
+
+.rp-auth-alert-danger {
+  background: linear-gradient(135deg, #fef2f2 0%, #fff1f2 100%);
+}
+[data-theme="dark"] .rp-auth-alert-danger,
+body.dark-mode .rp-auth-alert-danger {
+  background: linear-gradient(135deg, rgba(127, 29, 29, 0.36) 0%, rgba(153, 27, 27, 0.24) 100%) !important;
+}
+
+.rp-header-dark-select option {
+  background-color: var(--surface, #ffffff);
+  color: var(--text, #0f172a);
+}
+
+[data-theme="dark"] select option,
+body.dark-mode select option {
+  background-color: #0f172a;
+  color: #f8fafc;
+}
+
+[data-theme="dark"] input::placeholder,
+[data-theme="dark"] textarea::placeholder,
+body.dark-mode input::placeholder,
+body.dark-mode textarea::placeholder {
+  color: #94a3b8;
+  opacity: 0.92;
+}
+
+[data-theme="dark"] #test-timer-pill-wrap,
+body.dark-mode #test-timer-pill-wrap {
+  background: linear-gradient(135deg, rgba(30, 58, 138, 0.45), rgba(37, 99, 235, 0.28)) !important;
+  border-color: rgba(96, 165, 250, 0.45) !important;
+}
+
+[data-theme="dark"] #live-typing-indicator,
+body.dark-mode #live-typing-indicator {
+  background: rgba(59, 130, 246, 0.22) !important;
+  color: #93c5fd !important;
+}
+
+[data-theme="dark"] #embedded-image-modal .rp-viewer-ico-btn,
+body.dark-mode #embedded-image-modal .rp-viewer-ico-btn {
+  background: var(--surface-subtle);
+  color: var(--secondary);
+  border-color: var(--border-strong);
+}
+
+[data-theme="dark"] .rp-sc-kpi-tile,
+body.dark-mode .rp-sc-kpi-tile {
+  background: var(--surface);
+  border-color: var(--border-strong);
+  box-shadow: 0 8px 20px -10px rgba(0, 0, 0, 0.65);
+}
+
+[data-theme="dark"] .rp-sc-panel-card,
+[data-theme="dark"] .rp-sc-stat-cell,
+body.dark-mode .rp-sc-panel-card,
+body.dark-mode .rp-sc-stat-cell {
+  background: var(--surface);
+  border-color: var(--border);
+  color: var(--text);
+}
+
+[data-theme="dark"] .rp-sc-stat-v,
+body.dark-mode .rp-sc-stat-v {
+  color: var(--secondary);
+}
+
+[data-theme="dark"] .btn-secondary,
+body.dark-mode .btn-secondary {
+  color: var(--secondary);
+  border-color: var(--border-strong);
+}
+
 
 
 

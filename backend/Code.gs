@@ -396,7 +396,6 @@ var WRITE_ACTIONS = {
   'dispatchLiveTestAutoReminder': true,
   'publishLiveTestRankList': true,
   'saveWeeklyErrorTrend': true,
-  'sendScorecardPdf': true,
   'configureSystemAutomationTriggers': true,
   'saveLiveRankAutoConfig': true,
   'saveExamDraft': true,
@@ -22167,11 +22166,12 @@ function buildScorecardPdfBlob_(data, pdfBase64, htmlOverride, fileName) {
       + '<div style="font-size:12px;margin-top:6px;">Candidate: <strong>' + escapeTelegramHtml(d.userName || 'Student') + ' (' + escapeTelegramHtml(d.userId || '-') + ')</strong> &nbsp;|&nbsp; Batch: <strong>' + escapeTelegramHtml(d.batch || 'General') + '</strong><br>'
       + 'Exercise: <strong>' + escapeTelegramHtml(d.passageTitle || d.examName || '-') + '</strong> &nbsp;|&nbsp; Rule: <strong>' + escapeTelegramHtml(d.examName || '-') + '</strong> &nbsp;|&nbsp; Date: <strong>' + escapeTelegramHtml(d.dateVal || '-') + '</strong></div>'
       + '</div>'
-      + '<table><thead><tr><th>Status</th><th>Accuracy</th><th>Net Speed</th><th>Gross Speed</th><th>Allotted / Used</th></tr></thead><tbody><tr>'
+      + '<table><thead><tr><th>Status</th><th>Accuracy</th><th>Net Speed</th><th>Gross Speed</th><th>Total Mistakes</th><th>Allotted / Used</th></tr></thead><tbody><tr>'
       + '<td style="font-weight:900;color:' + badgeCol + ';">' + escapeTelegramHtml(d.status || '-') + '</td>'
       + '<td style="font-weight:800;color:#2563eb;">' + escapeTelegramHtml(String(d.accuracy || 0)) + '%</td>'
       + '<td style="font-weight:800;color:#059669;">' + escapeTelegramHtml(String(d.netSpeed || 0)) + ' WPM</td>'
       + '<td>' + escapeTelegramHtml(String(d.grossSpeed || 0)) + ' WPM</td>'
+      + '<td style="font-weight:800;color:#dc2626;">' + escapeTelegramHtml(String(d.mistakesDisplay || d.totalMistakes || 0)) + '</td>'
       + '<td>' + escapeTelegramHtml(String(d.timeDuration || '-') + ' / ' + String(d.timeTaken || '-')) + '</td>'
       + '</tr></tbody></table>'
       + (userSnip ? ('<h3 style="color:#0f766e;font-size:13px;margin:14px 0 6px;">Candidate Typed Transcription (User Passage)</h3><div style="border:1px solid #cbd5e1;border-top:3px solid #0d9488;border-radius:8px;padding:10px;font-size:11px;background:#ffffff;white-space:pre-wrap;">' + userSnip + '</div>') : '')
@@ -22210,7 +22210,8 @@ function handleSendScorecardPdf(payload) {
     } catch (_scRlErr) {}
   }
 
-  // Strictly resolve the requesting user's registered profile email first
+  // Strictly resolve the requesting user's registered profile email & role in one single sheet read
+  var resolvedUserRole = actorRoleSc || '';
   if (userId) {
     var allUsers = getSheetData('USERS');
     for (var i = 0; i < allUsers.length; i++) {
@@ -22218,6 +22219,7 @@ function handleSendScorecardPdf(payload) {
         targetEmail = String(allUsers[i].Email || '').trim();
         if (!userBatch) userBatch = String(allUsers[i].Batch || '').trim();
         if (!userName || userName === 'Student') userName = String(allUsers[i].Name || 'Student').trim();
+        if (!resolvedUserRole) resolvedUserRole = String(allUsers[i].Role || 'student').toLowerCase().trim();
         break;
       }
     }
@@ -22225,6 +22227,11 @@ function handleSendScorecardPdf(payload) {
   if (!targetEmail) {
     targetEmail = String(payload.email || '').trim();
   }
+
+  var totalMistakesNum = (scData.totalMistakes !== undefined && scData.totalMistakes !== null && scData.totalMistakes !== '') ? scData.totalMistakes : 0;
+  var fullMistakesNum = (scData.fullMistakes !== undefined && scData.fullMistakes !== null && scData.fullMistakes !== '') ? scData.fullMistakes : 0;
+  var halfMistakesNum = (scData.halfMistakes !== undefined && scData.halfMistakes !== null && scData.halfMistakes !== '') ? scData.halfMistakes : 0;
+  var mistakesLabel = String(scData.mistakesDisplay || (totalMistakesNum + ' (F:' + fullMistakesNum + ' / H:' + halfMistakesNum + ')'));
 
   var mergedData = {
     userName: userName,
@@ -22236,7 +22243,14 @@ function handleSendScorecardPdf(payload) {
     status: scData.status || '-',
     accuracy: scData.accuracy || 0,
     netSpeed: scData.netSpeed || 0,
-    grossSpeed: scData.grossSpeed || 0
+    grossSpeed: scData.grossSpeed || 0,
+    netUserSpeed: scData.netUserSpeed || 0,
+    totalMistakes: totalMistakesNum,
+    fullMistakes: fullMistakesNum,
+    halfMistakes: halfMistakesNum,
+    mistakesDisplay: mistakesLabel,
+    timeDuration: scData.timeDuration || '-',
+    timeTaken: scData.timeTaken || '-'
   };
   var pdfBlob = buildScorecardPdfBlob_(mergedData, payload.pdfBase64, payload.scorecardHtml, payload.pdfFileName);
   if (!pdfBlob) {
@@ -22248,7 +22262,7 @@ function handleSendScorecardPdf(payload) {
     return { success: false, message: 'No valid email address found on your profile.' };
   }
   try {
-    var scGreet = buildRoleTaggedGreetingParts_(targetEmail, userName, '');
+    var scGreet = buildRoleTaggedGreetingParts_(targetEmail, userName, resolvedUserRole || 'student');
     var staffCopies = [];
     try {
       var staffList = getStaffAndBatchMonitorEmails_(mergedData.batch);
@@ -22260,11 +22274,34 @@ function handleSendScorecardPdf(payload) {
       }
     } catch (_stCopyErr) {}
 
+    var isPassEmail = String(mergedData.status || '').toUpperCase() === 'PASSED' || String(mergedData.status || '').toUpperCase() === 'COMPLETED';
+    var badgeBgEmail = isPassEmail ? '#059669' : '#dc2626';
+    var emailHtml = '<div style="font-family:Segoe UI,Arial,sans-serif;color:#0f172a;max-width:620px;margin:0 auto;background:#ffffff;border:1px solid #e2e8f0;border-radius:12px;overflow:hidden;">'
+      + scGreet.htmlBanner
+      + '<div style="background:linear-gradient(135deg,#172554,#1d4ed8,#0d9488);color:#ffffff;padding:18px 22px;">'
+      + '<div style="font-size:11px;font-weight:700;letter-spacing:0.06em;text-transform:uppercase;color:#bfdbfe;">RP Skill | Ranjan Pathshala</div>'
+      + '<h2 style="margin:4px 0 6px;font-size:19px;color:#ffffff;">Official Color-Coded Scorecard PDF</h2>'
+      + '<div style="font-size:12.5px;color:#e2e8f0;">' + escapeTelegramHtml(mergedData.passageTitle) + ' &bull; ' + escapeTelegramHtml(mergedData.dateVal) + '</div>'
+      + '</div>'
+      + '<div style="padding:18px 22px;">'
+      + '<p style="margin:0 0 14px;font-size:13.5px;color:#334155;line-height:1.6;">Attached is the verified official scorecard PDF for <strong>' + escapeTelegramHtml(mergedData.userName) + '</strong> (' + escapeTelegramHtml(mergedData.userId || '-') + ', Batch: <strong>' + escapeTelegramHtml(mergedData.batch) + '</strong>).</p>'
+      + '<table role="presentation" style="width:100%;border-collapse:separate;border-spacing:6px;margin:0 -6px 14px;">'
+      + '<tr>'
+      + '<td style="background:#f8fafc;border:1px solid #cbd5e1;border-top:3px solid ' + badgeBgEmail + ';border-radius:8px;padding:10px;text-align:center;width:25%;"><div style="font-size:10px;font-weight:700;color:#64748b;text-transform:uppercase;">Status</div><div style="font-size:14px;font-weight:900;color:' + badgeBgEmail + ';margin-top:3px;">' + escapeTelegramHtml(mergedData.status) + '</div></td>'
+      + '<td style="background:#f8fafc;border:1px solid #cbd5e1;border-top:3px solid #4f46e5;border-radius:8px;padding:10px;text-align:center;width:25%;"><div style="font-size:10px;font-weight:700;color:#64748b;text-transform:uppercase;">Accuracy</div><div style="font-size:14px;font-weight:900;color:#4f46e5;margin-top:3px;">' + escapeTelegramHtml(String(mergedData.accuracy)) + '%</div></td>'
+      + '<td style="background:#f8fafc;border:1px solid #cbd5e1;border-top:3px solid #059669;border-radius:8px;padding:10px;text-align:center;width:25%;"><div style="font-size:10px;font-weight:700;color:#64748b;text-transform:uppercase;">Net Speed</div><div style="font-size:14px;font-weight:900;color:#059669;margin-top:3px;">' + escapeTelegramHtml(String(mergedData.netSpeed)) + ' WPM</div></td>'
+      + '<td style="background:#f8fafc;border:1px solid #cbd5e1;border-top:3px solid #dc2626;border-radius:8px;padding:10px;text-align:center;width:25%;"><div style="font-size:10px;font-weight:700;color:#64748b;text-transform:uppercase;">Total Mistakes</div><div style="font-size:14px;font-weight:900;color:#dc2626;margin-top:3px;">' + escapeTelegramHtml(String(mergedData.totalMistakes)) + '</div><div style="font-size:10px;color:#64748b;">F:' + escapeTelegramHtml(String(mergedData.fullMistakes)) + ' / H:' + escapeTelegramHtml(String(mergedData.halfMistakes)) + '</div></td>'
+      + '</tr>'
+      + '</table>'
+      + '<div style="font-size:12px;color:#475569;background:#f1f5f9;padding:10px 12px;border-radius:8px;"><strong>Rule:</strong> ' + escapeTelegramHtml(mergedData.examName) + ' &nbsp;|&nbsp; <strong>Gross Speed:</strong> ' + escapeTelegramHtml(String(mergedData.grossSpeed)) + ' WPM &nbsp;|&nbsp; <strong>Time:</strong> ' + escapeTelegramHtml(mergedData.timeTaken) + ' / ' + escapeTelegramHtml(mergedData.timeDuration) + '</div>'
+      + '<p style="margin:14px 0 0;font-size:11.5px;color:#64748b;">Open the attached PDF for the full color-coded passage comparison and mistake breakdown.</p>'
+      + '</div></div>';
+
     var mailPayload = {
       to: targetEmail,
       subject: 'RP Skill Official Scorecard PDF — ' + mergedData.passageTitle + ' (' + mergedData.accuracy + '% Accuracy)',
-      body: scGreet.plainLine + '\n\nAttached is the official color-coded Detailed Scorecard PDF from RP Skill | Ranjan Pathshala.\n\nCandidate: ' + mergedData.userName + ' (' + mergedData.userId + ')\nBatch: ' + mergedData.batch + '\nExercise: ' + mergedData.passageTitle + '\nRule: ' + mergedData.examName + '\nAccuracy: ' + mergedData.accuracy + '%\nNet Speed: ' + mergedData.netSpeed + ' WPM\nStatus: ' + mergedData.status + '\n\nBest Regards,\nRP Skill | Ranjan Pathshala',
-      htmlBody: '<div style="font-family:Arial,sans-serif;color:#0f172a;max-width:600px;">' + scGreet.htmlBanner + '<div style="background:linear-gradient(135deg,#1e1b4b,#2563eb,#0d9488);color:#fff;padding:16px 20px;border-radius:10px;"><h2 style="margin:0;font-size:18px;">RP Skill | Ranjan Pathshala</h2><p style="margin:4px 0 0;font-size:13px;opacity:0.9;">Official Color-Coded Scorecard PDF</p></div><p style="margin-top:14px;">Official color-coded Detailed Scorecard PDF for <strong>' + escapeTelegramHtml(mergedData.userName) + '</strong> — <strong>' + escapeTelegramHtml(mergedData.passageTitle) + '</strong> (Batch: ' + escapeTelegramHtml(mergedData.batch) + ') is attached.</p><p><strong>Status:</strong> ' + escapeTelegramHtml(mergedData.status) + ' | <strong>Accuracy:</strong> ' + mergedData.accuracy + '% | <strong>Net Speed:</strong> ' + mergedData.netSpeed + ' WPM</p></div>',
+      body: scGreet.plainLine + '\n\nAttached is the official color-coded Detailed Scorecard PDF from RP Skill | Ranjan Pathshala.\n\nCandidate: ' + mergedData.userName + ' (' + mergedData.userId + ')\nBatch: ' + mergedData.batch + '\nExercise: ' + mergedData.passageTitle + '\nRule: ' + mergedData.examName + '\nAccuracy: ' + mergedData.accuracy + '%\nNet Speed: ' + mergedData.netSpeed + ' WPM\nTotal Mistakes: ' + mergedData.mistakesDisplay + '\nStatus: ' + mergedData.status + '\n\nBest Regards,\nRP Skill | Ranjan Pathshala',
+      htmlBody: emailHtml,
       attachments: [pdfBlob]
     };
     if (staffCopies.length > 0 && payload.includeStaffCopy !== false) {
@@ -23070,6 +23107,16 @@ function formatCleanSheetTimestamp_(rawVal) {
 }
 
 function getStaffAndBatchMonitorEmails_(targetBatch) {
+  var targetBatchLow = String(targetBatch || '').toLowerCase().trim();
+  var cacheKey = 'rp_staff_emails_v1_' + (targetBatchLow || 'all').replace(/[^a-z0-9_-]/g, '_').slice(0, 48);
+  try {
+    var cachedRaw = CacheService.getScriptCache().get(cacheKey);
+    if (cachedRaw) {
+      var parsedCache = JSON.parse(cachedRaw);
+      if (Array.isArray(parsedCache)) return parsedCache;
+    }
+  } catch (_scCacheReadErr) {}
+
   var list = [];
   var seen = {};
   var addEmail = function(e) {
@@ -23081,7 +23128,6 @@ function getStaffAndBatchMonitorEmails_(targetBatch) {
   var saList = getAllSuperadminEmailsForReports_();
   for (var s = 0; s < saList.length; s++) addEmail(saList[s]);
 
-  var targetBatchLow = String(targetBatch || '').toLowerCase().trim();
   var isAll = (!targetBatchLow || targetBatchLow === 'all' || targetBatchLow === 'all_batches' || targetBatchLow === '-' || targetBatchLow === 'general');
   try {
     var users = getSheetData('USERS') || [];
@@ -23125,6 +23171,9 @@ function getStaffAndBatchMonitorEmails_(targetBatch) {
       }
     }
   } catch (_staffErr) {}
+  try {
+    CacheService.getScriptCache().put(cacheKey, JSON.stringify(list), 300);
+  } catch (_scCacheWriteErr) {}
   return list;
 }
 

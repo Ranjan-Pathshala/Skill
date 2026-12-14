@@ -6574,7 +6574,12 @@ export function openTestComparison(indexOrItem, _isAsyncHydrated = false, _opts 
       : '';
 
     const scCompletionPct = totalWordsMaterial > 0 ? Math.min(100, Math.round((totalWordsUser / totalWordsMaterial) * 100)) : 0;
-    const scTotalMistakesCount = totalWeightedMistakesVal;
+    const scReconciled = reconcileScorecardErrors({
+      fullMistakes: fullMistakesVal,
+      halfMistakes: halfMistakesVal,
+      totalWeightedMistakes: totalWeightedMistakesVal
+    });
+    const scTotalMistakesCount = scReconciled.totalWeightedMistakes;
     const scAccNum = Math.max(0, Math.min(100, parseFloat(accuracy) || 0));
     const scIsPassed = status === 'PASSED';
 
@@ -6645,32 +6650,32 @@ export function openTestComparison(indexOrItem, _isAsyncHydrated = false, _opts 
 
         <!-- 2. HIGH-CONTRAST PRIMARY KPI DECK (Surface-clean Light & Dark) -->
         <div class="rp-sc-kpi-row" style="margin-bottom: 0;">
-          <div class="rp-sc-kpi-tile" style="--sc-accent: #10b981;">
+          <div class="rp-sc-kpi-tile" style="--sc-accent: var(--accent-emerald);">
             <div class="rp-sc-kpi-label">Net Speed (Rule Time)</div>
             <div class="rp-sc-kpi-value">${netAdmin} <small style="font-size:13px; font-weight:700; opacity:0.8;">WPM</small></div>
             <div class="rp-sc-kpi-sub mono-num">Gross ${grossAdmin} WPM · ${escapeHtml(timeDuration)}</div>
           </div>
-          <div class="rp-sc-kpi-tile" style="--sc-accent: #0284c7;">
+          <div class="rp-sc-kpi-tile" style="--sc-accent: var(--accent-sky);">
             <div class="rp-sc-kpi-label">Net Speed (User Time)</div>
             <div class="rp-sc-kpi-value">${netUserTime} <small style="font-size:13px; font-weight:700; opacity:0.8;">WPM</small></div>
             <div class="rp-sc-kpi-sub mono-num">Gross ${grossUserTime} WPM · ${escapeHtml(timeTaken)}</div>
           </div>
-          <div class="rp-sc-kpi-tile" style="--sc-accent: #4f46e5;">
+          <div class="rp-sc-kpi-tile" style="--sc-accent: var(--accent-indigo);">
             <div class="rp-sc-kpi-label">Accuracy &amp; Marks</div>
             <div class="rp-sc-kpi-value">${accuracy}%</div>
             <div class="rp-sc-kpi-sub mono-num">Marks ${escapeHtml(String(marksObtainedVal))} / ${escapeHtml(String(totalMarksVal))}</div>
           </div>
-          <div class="rp-sc-kpi-tile" style="--sc-accent: #dc2626;">
+          <div class="rp-sc-kpi-tile" style="--sc-accent: var(--accent-rose);">
             <div class="rp-sc-kpi-label">Total Mistakes</div>
             <div class="rp-sc-kpi-value">${scTotalMistakesCount}</div>
-            <div class="rp-sc-kpi-sub mono-num">Full ${fullMistakesVal} · Half ${halfMistakesVal}</div>
+            <div class="rp-sc-kpi-sub mono-num">Full ${scReconciled.fullMistakes} · Half ${scReconciled.halfMistakes}</div>
           </div>
-          <div class="rp-sc-kpi-tile" style="--sc-accent: #7c3aed;">
+          <div class="rp-sc-kpi-tile" style="--sc-accent: var(--accent-violet);">
             <div class="rp-sc-kpi-label">Completion Rate</div>
             <div class="rp-sc-kpi-value">${scCompletionPct}%</div>
             <div class="rp-sc-kpi-sub mono-num">${matchingWords} / ${totalWordsMaterial} matched</div>
           </div>
-          <div class="rp-sc-kpi-tile" style="--sc-accent: #d97706;">
+          <div class="rp-sc-kpi-tile" style="--sc-accent: var(--accent-amber);">
             <div class="rp-sc-kpi-label">Backspaces</div>
             <div class="rp-sc-kpi-value">${totalBackspaces}</div>
             <div class="rp-sc-kpi-sub">Rule: ${escapeHtml(resolvedBackspaceRuleLabel)}</div>
@@ -7270,13 +7275,21 @@ export function buildOfficialEvaluatedScorecardHtml(d) {
       deductPunctuation: d.deductPunctuation
     }
   );
-  const scFullMistakes = d.fullMistakes !== undefined ? Number(d.fullMistakes) : pdfMistakeTotals.fullMistakes;
-  const scHalfMistakes = d.halfMistakes !== undefined ? Number(d.halfMistakes) : pdfMistakeTotals.halfMistakes;
-  const scTotalMistakes = d.totalWeightedMistakes !== undefined
+  const rawHtmlFull = d.fullMistakes !== undefined ? Number(d.fullMistakes) : pdfMistakeTotals.fullMistakes;
+  const rawHtmlHalf = d.halfMistakes !== undefined ? Number(d.halfMistakes) : pdfMistakeTotals.halfMistakes;
+  const rawHtmlTotal = d.totalWeightedMistakes !== undefined
     ? Number(d.totalWeightedMistakes)
     : (d.totalPointsDeducted !== undefined && isFinite(Number(d.totalPointsDeducted))
       ? Number(d.totalPointsDeducted)
       : pdfMistakeTotals.totalWeightedMistakes);
+  const htmlReconciled = reconcileScorecardErrors({
+    fullMistakes: rawHtmlFull,
+    halfMistakes: rawHtmlHalf,
+    totalWeightedMistakes: rawHtmlTotal
+  });
+  const scFullMistakes = htmlReconciled.fullMistakes;
+  const scHalfMistakes = htmlReconciled.halfMistakes;
+  const scTotalMistakes = htmlReconciled.totalWeightedMistakes;
   const scResolvedRuleName = d.ruleName || d.examNameVal || 'Standard Evaluation Rule';
 
   const safeRefHtml = resolvePdfColorVars(d.annotatedRefHtmlStr || '<span style="color:#64748b;">(Reference passage not available)</span>');
@@ -7572,6 +7585,64 @@ function hideScorecardTransferOverlay(delayMs = 0) {
   else removeNow();
 }
 
+function _getScorecardPdfCacheKey(d) {
+  if (!d || typeof d !== 'object') return '';
+  return [
+    d.isCbt || d.isCbtExam ? 'cbt' : 'steno',
+    d.passageTitle || '',
+    d.examNameVal || '',
+    d.dateVal || '',
+    d.submittedTimeStr || '',
+    d.accuracy ?? '',
+    d.netAdmin ?? '',
+    d.totalWordsUser ?? '',
+    d.fullMistakes ?? '',
+    d.halfMistakes ?? '',
+    d.totalWeightedMistakes ?? '',
+    d.marksObtained ?? ''
+  ].join('|');
+}
+
+function _getReconciledMistakesForExport(d) {
+  if (!d || typeof d !== 'object') {
+    return reconcileScorecardErrors({ fullMistakes: 0, halfMistakes: 0, totalWeightedMistakes: 0 });
+  }
+  const totals = computeRuleMistakeTotals(
+    {
+      wrong: d.wrongWordsCount,
+      omission: d.wordsLeftCount,
+      extra: d.extraWordsCount,
+      verbForm: d.verbFormCount,
+      singularPlural: d.singularPluralCount,
+      capital: d.capitalErrorCount,
+      para: d.paraNotChangedCount,
+      punct: d.totalPunctErrorCount
+    },
+    {
+      deductWrong: d.deductWrong,
+      deductOmission: d.deductOmission,
+      deductExtraWord: d.deductExtraWord,
+      deductVerbForm: d.deductVerbForm,
+      deductSingularPlural: d.deductSingularPlural,
+      deductCapital: d.deductCapital,
+      deductParaNotChanged: d.deductParaNotChanged,
+      deductPunctuation: d.deductPunctuation
+    }
+  );
+  const rawFull = d.fullMistakes !== undefined ? Number(d.fullMistakes) : totals.fullMistakes;
+  const rawHalf = d.halfMistakes !== undefined ? Number(d.halfMistakes) : totals.halfMistakes;
+  const rawTotal = d.totalWeightedMistakes !== undefined
+    ? Number(d.totalWeightedMistakes)
+    : (d.totalPointsDeducted !== undefined && isFinite(Number(d.totalPointsDeducted))
+      ? Number(d.totalPointsDeducted)
+      : totals.totalWeightedMistakes);
+  return reconcileScorecardErrors({
+    fullMistakes: rawFull,
+    halfMistakes: rawHalf,
+    totalWeightedMistakes: rawTotal
+  });
+}
+
 export async function dispatchActiveScorecardPdf(_channel = 'email') {
   const d = window._lastEvaluatedSheetExportData;
   if (!d) {
@@ -7585,27 +7656,56 @@ export async function dispatchActiveScorecardPdf(_channel = 'email') {
     return;
   }
 
-  showScorecardTransferOverlay('email', 'Emailing PDF Scorecard...', `Generating & sending Official Scorecard PDF to ${userEmail}`);
+  showScorecardTransferOverlay('email', 'Emailing PDF Scorecard...', `Preparing & sending Official Scorecard PDF to ${userEmail}`);
   const safeFileName = `RP_Skill_Scorecard_${String(d.passageTitle || d.examNameVal || 'Exam').replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 48)}.pdf`;
+  const cacheKey = _getScorecardPdfCacheKey(d);
+  const reconciled = _getReconciledMistakesForExport(d);
 
   let pdfBase64 = '';
   let fallbackHtml = '';
-  try {
-    const sampleText = `${d.passageTitle || ''} ${d.examNameVal || ''} ${d.annotatedUserHtmlStr || ''} ${d.annotatedRefHtmlStr || ''}`;
-    if (!_rpHasUnsupportedPdfScript(sampleText)) {
-      const built = await buildFastVectorScorecardPdfDoc(d);
-      if (built && built.base64) {
-        pdfBase64 = built.base64;
+  if (window._rpCachedScorecardPdf && window._rpCachedScorecardPdf.key === cacheKey) {
+    if (window._rpCachedScorecardPdf.base64) {
+      pdfBase64 = window._rpCachedScorecardPdf.base64;
+    } else if (window._rpCachedScorecardPdf.pdf) {
+      try {
+        const dataUri = window._rpCachedScorecardPdf.pdf.output('datauristring');
+        const commaIdx = dataUri.indexOf(',');
+        pdfBase64 = commaIdx >= 0 ? dataUri.slice(commaIdx + 1) : '';
+        if (pdfBase64) window._rpCachedScorecardPdf.base64 = pdfBase64;
+      } catch (_cachedOutErr) {
+        pdfBase64 = '';
       }
     }
-  } catch (_vecEmailErr) {
-    pdfBase64 = '';
   }
 
   if (!pdfBase64) {
     try {
+      const sampleText = `${d.passageTitle || ''} ${d.examNameVal || ''} ${d.annotatedUserHtmlStr || ''} ${d.annotatedRefHtmlStr || ''}`;
+      if (!_rpHasUnsupportedPdfScript(sampleText)) {
+        const built = await buildFastVectorScorecardPdfDoc(d, { includeBase64: true });
+        if (built && built.base64) {
+          pdfBase64 = built.base64;
+          window._rpCachedScorecardPdf = { key: cacheKey, pdf: built.pdf, base64: pdfBase64 };
+        }
+      } else {
+        // Fast client-side PDF for Hindi/non-Latin scorecards (avoids slow 15-25s GAS Drive HTML conversion)
+        const htmlDoc = String(buildOfficialEvaluatedScorecardHtml(d) || '');
+        const clientB64 = await exportHtmlDocumentToPdf(htmlDoc, safeFileName, '', '', { returnBase64Only: true, silent: true });
+        if (typeof clientB64 === 'string' && clientB64.length > 100 && clientB64.length <= 4500000) {
+          pdfBase64 = clientB64;
+          window._rpCachedScorecardPdf = { key: cacheKey, pdf: null, base64: pdfBase64 };
+        } else if (htmlDoc.length <= 160000) {
+          fallbackHtml = htmlDoc;
+        }
+      }
+    } catch (_vecEmailErr) {
+      pdfBase64 = '';
+    }
+  }
+
+  if (!pdfBase64 && !fallbackHtml) {
+    try {
       const fullHtml = String(buildOfficialEvaluatedScorecardHtml(d) || '');
-      // Only send compact valid HTML if not exceeding GAS payload ceiling (never slice mid-tag)
       if (fullHtml.length <= 160000) {
         fallbackHtml = fullHtml;
       }
@@ -7633,6 +7733,12 @@ export async function dispatchActiveScorecardPdf(_channel = 'email') {
         accuracy: d.accuracy || 0,
         netSpeed: d.netAdmin || 0,
         grossSpeed: d.grossAdmin || 0,
+        netUserSpeed: d.netUserTime || 0,
+        grossUserSpeed: d.grossUserTime || 0,
+        totalMistakes: reconciled.totalWeightedMistakes,
+        fullMistakes: reconciled.fullMistakes,
+        halfMistakes: reconciled.halfMistakes,
+        mistakesDisplay: reconciled.displayLabel,
         timeDuration: d.timeDuration || '-',
         timeTaken: d.timeTaken || '-',
         isCbtExam: Boolean(d.isCbt || d.isCbtExam),
@@ -7645,11 +7751,11 @@ export async function dispatchActiveScorecardPdf(_channel = 'email') {
 
     if (res && res.success) {
       updateScorecardTransferOverlayDone(true, 'Scorecard PDF Emailed!', `Sent successfully to ${userEmail}`);
-      hideScorecardTransferOverlay(1100);
+      hideScorecardTransferOverlay(950);
       showToast(`✅ ${res.message || ('Official Color-Coded Scorecard PDF sent to ' + userEmail + '!')}`);
     } else {
       updateScorecardTransferOverlayDone(false, 'Email Failed', (res && res.message) || 'Could not send PDF email.');
-      hideScorecardTransferOverlay(1300);
+      hideScorecardTransferOverlay(1200);
       showToast(`⚠️ ${(res && res.message) || 'Could not send PDF email. Please try again.'}`);
     }
   } catch (err) {
@@ -7910,12 +8016,16 @@ export async function buildFastVectorScorecardPdfDoc(rawData, opts = {}) {
       : (d.totalPointsDeducted !== undefined && isFinite(Number(d.totalPointsDeducted))
         ? Number(d.totalPointsDeducted)
         : pdfMistakeTotals.totalWeightedMistakes);
-    const reconciledErrors = reconcileScorecardErrors(rawFullMistakes, rawHalfMistakes, rawTotalMistakes);
-    const scFullMistakes = reconciledErrors.full;
-    const scHalfMistakes = reconciledErrors.half;
-    const scTotalMistakes = reconciledErrors.total;
+    const reconciledErrors = reconcileScorecardErrors({
+      fullMistakes: rawFullMistakes,
+      halfMistakes: rawHalfMistakes,
+      totalWeightedMistakes: rawTotalMistakes
+    });
+    const scFullMistakes = reconciledErrors.fullMistakes;
+    const scHalfMistakes = reconciledErrors.halfMistakes;
+    const scTotalMistakes = reconciledErrors.totalWeightedMistakes;
     const scResolvedRuleName = d.ruleName || d.examNameVal || 'Standard Evaluation Rule';
-    const scSubmittedClean = formatCleanSubmissionTimestamp(d.submissionTime || d.timestamp || d.Timestamp || new Date().toISOString());
+    const scSubmittedClean = formatCleanSubmissionTimestamp(d.submissionTime || d.timestamp || d.Timestamp || d.submittedTimeStr || d.dateVal || new Date().toISOString());
 
     // Compute Batch vs All-India Percentile from cached global test history
     const scRankStats = (() => {
@@ -7939,92 +8049,104 @@ export async function buildFastVectorScorecardPdfDoc(rawData, opts = {}) {
       } catch (_e) { return null; }
     })();
 
-    // Branded Hero Banner
-    pdf.setFillColor(29, 78, 216);
-    pdf.roundedRect(margin, y, contentW, 43, 3, 3, 'F');
-    pdf.setFillColor(30, 27, 75);
-    pdf.roundedRect(margin, y, contentW, 19, 3, 3, 'F');
-    pdf.setTextColor(191, 219, 254);
+    // Executive Branded Hero Banner (Clean Navy-to-Royal Split with Accent KPI Cards)
+    pdf.setFillColor(23, 37, 84);
+    pdf.roundedRect(margin, y, contentW, 49, 3, 3, 'F');
+    pdf.setFillColor(30, 58, 138);
+    pdf.roundedRect(margin, y + 19, contentW, 30, 3, 3, 'F');
+    // Subtle cyan/emerald top accent line
+    pdf.setFillColor(scIsPassed ? 16 : 244, scIsPassed ? 185 : 63, scIsPassed ? 129 : 94);
+    pdf.rect(margin + 3, y, contentW - 6, 1.3, 'F');
+
+    pdf.setTextColor(147, 197, 253);
     pdf.setFont('helvetica', 'bold');
-    pdf.setFontSize(7.5);
-    pdf.text('RP SKILL | RANJAN PATHSHALA - OFFICIAL EVALUATED SCORECARD', margin + 4, y + 5.2);
+    pdf.setFontSize(7.2);
+    pdf.text('RP SKILL | RANJAN PATHSHALA - OFFICIAL EVALUATED SCORECARD', margin + 4, y + 5.6);
 
     const statusLabel = scIsPassed ? 'QUALIFIED / PASSED' : `NEEDS IMPROVEMENT (${String(d.status || 'FAILED')})`;
     pdf.setFillColor(scIsPassed ? 5 : 220, scIsPassed ? 150 : 38, scIsPassed ? 105 : 38);
-    pdf.roundedRect(pageW - margin - 46, y + 2.5, 42, 6.5, 3, 3, 'F');
+    pdf.roundedRect(pageW - margin - 48, y + 2.8, 44, 6.6, 3, 3, 'F');
     pdf.setTextColor(255, 255, 255);
-    pdf.setFontSize(7);
-    pdf.text(_rpCleanPdfText(statusLabel).slice(0, 26), pageW - margin - 25, y + 6.8, { align: 'center' });
+    pdf.setFontSize(6.9);
+    pdf.text(_rpCleanPdfText(statusLabel).slice(0, 27), pageW - margin - 26, y + 7.1, { align: 'center' });
 
     pdf.setFont('helvetica', 'bold');
-    pdf.setFontSize(11.5);
+    pdf.setFontSize(11.6);
     pdf.setTextColor(255, 255, 255);
-    pdf.text(_rpCleanPdfText(d.passageTitle || scResolvedRuleName).slice(0, 68), margin + 4, y + 11.2);
+    pdf.text(_rpCleanPdfText(d.passageTitle || scResolvedRuleName).slice(0, 66), margin + 4, y + 11.8);
     pdf.setFont('helvetica', 'normal');
-    pdf.setFontSize(7.4);
+    pdf.setFontSize(7.3);
     pdf.setTextColor(226, 232, 240);
     const rankBannerPart = scRankStats && scRankStats.allIndiaTotal > 1
-      ? ` | Batch: #${scRankStats.batchRank}/${scRankStats.batchTotal} (${scRankStats.batchPercentile}%ile) · All-India: #${scRankStats.allIndiaRank}/${scRankStats.allIndiaTotal} (${scRankStats.allIndiaPercentile}%ile)`
+      ? ` | Batch #${scRankStats.batchRank}/${scRankStats.batchTotal} (${scRankStats.batchPercentile}%ile) | All-India #${scRankStats.allIndiaRank}/${scRankStats.allIndiaTotal}`
       : '';
-    pdf.text(_rpCleanPdfText(`Candidate: ${candidateName} (${candidateId}) | Batch: ${candidateBatch} | Submitted: ${scSubmittedClean}${rankBannerPart}`).slice(0, 125), margin + 4, y + 16);
+    pdf.text(_rpCleanPdfText(`Candidate: ${candidateName} (${candidateId}) | Batch: ${candidateBatch} | Rule: ${scResolvedRuleName} | ${scSubmittedClean}${rankBannerPart}`).slice(0, 128), margin + 4, y + 16.6);
 
-    // 6 KPI boxes inside hero
+    // 6 High-Contrast Executive KPI Cards (Bold Main Value + Clear Sub-Metric)
     const kpis = [
-      { k: 'NET SPEED', v: `${safeNum(d.netAdmin, 0)} WPM` },
-      { k: 'GROSS SPEED', v: `${safeNum(d.grossAdmin, 0)} WPM` },
-      { k: 'ACCURACY', v: `${safeNum(d.accuracy, 0)}%` },
-      { k: 'MISTAKES', v: reconciledErrors.display },
-      { k: 'COMPLETION', v: `${safeNum(scCompletionPct, 0)}%` },
-      { k: 'BACKSPACES', v: `${safeNum(d.totalBackspaces, 0)}` }
+      { k: 'NET (RULE)', v: `${safeNum(d.netAdmin, 0)} WPM`, s: `Gross ${safeNum(d.grossAdmin, 0)} WPM`, c: [5, 150, 105] },
+      { k: 'NET (USER)', v: `${safeNum(d.netUserTime, 0)} WPM`, s: `Gross ${safeNum(d.grossUserTime, 0)} WPM`, c: [2, 132, 199] },
+      { k: 'ACCURACY', v: `${safeNum(d.accuracy, 0)}%`, s: `Cutoff ${safeNum(d.passingCutoffPct, 95)}%`, c: [79, 70, 229] },
+      { k: 'TOTAL MISTAKES', v: `${scTotalMistakes}`, s: `Full ${scFullMistakes} | Half ${scHalfMistakes}`, c: [220, 38, 38] },
+      { k: 'COMPLETION', v: `${safeNum(scCompletionPct, 0)}%`, s: `${safeNum(d.matchingWords, 0)}/${safeNum(d.totalWordsMaterial, 0)} Words`, c: [124, 58, 237] },
+      { k: 'BACKSPACES', v: `${safeNum(d.totalBackspaces, 0)}`, s: _rpCleanPdfText(d.backspaceRuleLabel || 'Unlimited').slice(0, 16), c: [217, 119, 6] }
     ];
     const kw = (contentW - 14) / 6;
     kpis.forEach((kp, idx) => {
       const kx = margin + 4 + idx * (kw + 1.2);
       pdf.setFillColor(255, 255, 255);
-      pdf.roundedRect(kx, y + 21, kw, 12.5, 1.5, 1.5, 'F');
+      pdf.roundedRect(kx, y + 21.2, kw, 16.2, 1.8, 1.8, 'F');
+      pdf.setFillColor(kp.c[0], kp.c[1], kp.c[2]);
+      pdf.rect(kx, y + 21.2, kw, 1.3, 'F');
       pdf.setFont('helvetica', 'bold');
-      pdf.setFontSize(6.2);
+      pdf.setFontSize(5.9);
+      pdf.setTextColor(100, 116, 139);
+      pdf.text(kp.k, kx + kw / 2, y + 25.4, { align: 'center' });
+      pdf.setFontSize(10.2);
+      pdf.setTextColor(kp.c[0], kp.c[1], kp.c[2]);
+      pdf.text(_rpCleanPdfText(kp.v), kx + kw / 2, y + 31.3, { align: 'center' });
+      pdf.setFont('helvetica', 'normal');
+      pdf.setFontSize(5.8);
       pdf.setTextColor(71, 85, 105);
-      pdf.text(kp.k, kx + kw / 2, y + 25.2, { align: 'center' });
-      pdf.setFontSize(idx === 3 ? 7.4 : 9.2);
-      pdf.setTextColor(15, 23, 42);
-      pdf.text(_rpCleanPdfText(kp.v), kx + kw / 2, y + 30.8, { align: 'center' });
+      pdf.text(_rpCleanPdfText(kp.s).slice(0, 20), kx + kw / 2, y + 35.4, { align: 'center' });
     });
 
     // Precision Meter bar
     pdf.setFont('helvetica', 'bold');
     pdf.setFontSize(7);
     pdf.setTextColor(241, 245, 249);
-    pdf.text(_rpCleanPdfText(`Precision Meter: Matched ${safeNum(d.matchingWords, 0)} / ${safeNum(d.totalWordsMaterial, 0)} Words`), margin + 4, y + 37.5);
-    pdf.text(`${scAccNum.toFixed(2)}% (Cutoff ${safeNum(d.passingCutoffPct, 95)}%)`, pageW - margin - 4, y + 37.5, { align: 'right' });
-    pdf.setFillColor(30, 58, 138);
-    pdf.roundedRect(margin + 4, y + 39, contentW - 8, 2.2, 1, 1, 'F');
+    pdf.text(_rpCleanPdfText(`Precision Meter: Matched ${safeNum(d.matchingWords, 0)} / ${safeNum(d.totalWordsMaterial, 0)} Evaluated Words`), margin + 4, y + 42.3);
+    pdf.text(`${scAccNum.toFixed(2)}% (Cutoff ${safeNum(d.passingCutoffPct, 95)}%)`, pageW - margin - 4, y + 42.3, { align: 'right' });
+    pdf.setFillColor(15, 23, 42);
+    pdf.roundedRect(margin + 4, y + 44, contentW - 8, 2.3, 1, 1, 'F');
     pdf.setFillColor(scIsPassed ? 52 : 251, scIsPassed ? 211 : 113, scIsPassed ? 153 : 133);
-    pdf.roundedRect(margin + 4, y + 39, Math.max(2, ((contentW - 8) * scAccNum) / 100), 2.2, 1, 1, 'F');
-    y += 46;
+    pdf.roundedRect(margin + 4, y + 44, Math.max(2, ((contentW - 8) * scAccNum) / 100), 2.3, 1, 1, 'F');
+    y += 52;
 
     // Executive Summary box
     const execText = scIsPassed
-      ? `Executive Summary: Candidate qualified under ${scResolvedRuleName} with ${d.accuracy}% accuracy and ${d.netAdmin} WPM net speed (${scTotalMistakes} total error penalty across ${d.totalWordsUser} typed words).`
-      : `Executive Summary: Candidate scored ${d.accuracy}% accuracy (required: ${d.passingCutoffPct || 95}%) with ${scTotalMistakes} error penalty (Full: ${scFullMistakes}, Half: ${scHalfMistakes}). Review the color-coded passage diff below to target high-impact mistakes.`;
-    const execLines = pdf.splitTextToSize(_rpCleanPdfText(execText), contentW - 8);
+      ? `Executive Summary: Candidate qualified under ${scResolvedRuleName} with ${safeNum(d.accuracy, 0)}% accuracy, ${safeNum(d.netAdmin, 0)} WPM (Rule Time) & ${safeNum(d.netUserTime, 0)} WPM (User Time) net speed (${reconciledErrors.displayLabel} across ${safeNum(d.totalWordsUser, 0)} typed words).`
+      : `Executive Summary: Candidate scored ${safeNum(d.accuracy, 0)}% accuracy (required: ${safeNum(d.passingCutoffPct, 95)}%) with ${scTotalMistakes} total mistakes (Full: ${scFullMistakes}, Half: ${scHalfMistakes}). Review the color-coded passage comparison below to fix high-impact errors.`;
+    const execLines = pdf.splitTextToSize(_rpCleanPdfText(execText), contentW - 10);
     const execH = execLines.length * 3.8 + 5;
     pdf.setFillColor(scIsPassed ? 240 : 254, scIsPassed ? 253 : 242, scIsPassed ? 244 : 242);
     pdf.setDrawColor(scIsPassed ? 134 : 252, scIsPassed ? 239 : 165, scIsPassed ? 172 : 165);
     pdf.roundedRect(margin, y, contentW, execH, 2, 2, 'FD');
+    pdf.setFillColor(scIsPassed ? 5 : 220, scIsPassed ? 150 : 38, scIsPassed ? 105 : 38);
+    pdf.rect(margin, y, 2, execH, 'F');
     pdf.setFont('helvetica', 'normal');
     pdf.setFontSize(8);
     pdf.setTextColor(30, 41, 59);
-    pdf.text(execLines, margin + 4, y + 4.3);
+    pdf.text(execLines, margin + 5, y + 4.3);
     y += execH + 3.5;
 
-    // 1. Timing & Speed Telemetry
-    drawSectionBar('1. Timing, Speed & Evaluation Telemetry');
+    // 1. Timing & Dual Speed Telemetry
+    drawSectionBar('1. Timing, Dual Speed & Evaluation Telemetry');
     const telCells = [
       { k: 'ALLOTTED DURATION', v: d.timeDuration || '-' },
       { k: 'ACTUAL TIME TAKEN', v: d.timeTaken || '-' },
-      { k: 'GROSS / NET (USER)', v: `${d.grossUserTime} / ${d.netUserTime} WPM` },
-      { k: 'BACKSPACE RULE', v: d.backspaceRuleLabel || 'Unlimited' }
+      { k: 'RULE SPEED (NET/GROSS)', v: `${safeNum(d.netAdmin, 0)} / ${safeNum(d.grossAdmin, 0)} WPM` },
+      { k: 'USER SPEED (NET/GROSS)', v: `${safeNum(d.netUserTime, 0)} / ${safeNum(d.grossUserTime, 0)} WPM` }
     ];
     const tw = (contentW - 6) / 4;
     telCells.forEach((tc, i) => {
@@ -8033,7 +8155,7 @@ export async function buildFastVectorScorecardPdfDoc(rawData, opts = {}) {
       pdf.setDrawColor(203, 213, 225);
       pdf.roundedRect(tx, y, tw, 11.5, 1.5, 1.5, 'FD');
       pdf.setFont('helvetica', 'bold');
-      pdf.setFontSize(6.4);
+      pdf.setFontSize(6.2);
       pdf.setTextColor(100, 116, 139);
       pdf.text(tc.k, tx + 2.5, y + 4.2);
       pdf.setFontSize(8.2);
@@ -8042,8 +8164,23 @@ export async function buildFastVectorScorecardPdfDoc(rawData, opts = {}) {
     });
     y += 14;
 
-    // 2. Detailed Mistake Breakdown (2x4 grid)
+    // 2. Detailed Mistake Breakdown (Summary Ribbon + 2x4 grid)
     drawSectionBar('2. Detailed Mistake Classification & Volume Breakdown');
+    ensureSpace(10);
+    pdf.setFillColor(254, 242, 242);
+    pdf.setDrawColor(252, 165, 165);
+    pdf.roundedRect(margin, y, contentW, 7.6, 1.5, 1.5, 'FD');
+    pdf.setFont('helvetica', 'bold');
+    pdf.setFontSize(7.6);
+    pdf.setTextColor(153, 27, 27);
+    pdf.text(
+      _rpCleanPdfText(`Total Weighted Mistakes: ${scTotalMistakes}   |   Full Mistakes: ${scFullMistakes}   |   Half Mistakes: ${scHalfMistakes}   |   Passing Cutoff: ${safeNum(d.passingCutoffPct, 95)}%   |   Backspace Rule: ${d.backspaceRuleLabel || 'Unlimited'}`),
+      margin + contentW / 2,
+      y + 4.9,
+      { align: 'center' }
+    );
+    y += 9.8;
+
     const mistakeCards = [
       { t: 'MASTER PASSAGE', l1: `Words: ${safeNum(d.totalWordsMaterial, 0)}`, l2: `Strokes: ${safeNum(d.totalStrokesMaterial, 0)}`, c: [29, 78, 216] },
       { t: 'TYPED VOLUME', l1: `Words: ${safeNum(d.totalWordsUser, 0)}`, l2: `Matched: ${safeNum(d.matchingWords, 0)}`, c: [21, 128, 61] },
@@ -8219,15 +8356,23 @@ export async function buildFastVectorScorecardPdfDoc(rawData, opts = {}) {
 
 export async function generateFastVectorScorecardPdf(d, safeFileName) {
   const cleanFileName = String(safeFileName || 'RP_Scorecard.pdf').endsWith('.pdf') ? safeFileName : `${safeFileName}.pdf`;
+  const cacheKey = _getScorecardPdfCacheKey(d);
   const built = await buildFastVectorScorecardPdfDoc(d, { includeBase64: false });
+  if (built && built.pdf && cacheKey) {
+    window._rpCachedScorecardPdf = { key: cacheKey, pdf: built.pdf, base64: '' };
+  }
   built.pdf.save(cleanFileName);
   return true;
 }
 window.generateFastVectorScorecardPdf = generateFastVectorScorecardPdf;
 
-export async function exportHtmlDocumentToPdf(htmlDoc, safeFileName, overlayTitle = 'Downloading PDF...', overlaySub = '') {
+export async function exportHtmlDocumentToPdf(htmlDoc, safeFileName, overlayTitle = 'Downloading PDF...', overlaySub = '', opts = {}) {
   const cleanFileName = String(safeFileName || 'RP_Report.pdf').endsWith('.pdf') ? safeFileName : `${safeFileName}.pdf`;
-  showScorecardTransferOverlay('download', overlayTitle, overlaySub || `Preparing ${cleanFileName}`);
+  const returnBase64Only = Boolean(opts && opts.returnBase64Only);
+  const silent = Boolean(opts && opts.silent);
+  if (!silent) {
+    showScorecardTransferOverlay('download', overlayTitle, overlaySub || `Preparing ${cleanFileName}`);
+  }
   let iframeEl = null;
   let canvas = null;
   let sliceCanvas = null;
@@ -8248,11 +8393,11 @@ export async function exportHtmlDocumentToPdf(htmlDoc, safeFileName, overlayTitl
     iDoc.write(htmlDoc);
     iDoc.close();
 
-    await new Promise((r) => setTimeout(r, 30));
+    await new Promise((r) => setTimeout(r, 25));
     const renderRoot = iDoc.body;
     const totalH = Math.max(800, renderRoot.scrollHeight + 24);
     iframeEl.style.height = `${totalH}px`;
-    const adaptiveScale = totalH > 6000 ? 1.15 : 1.3;
+    const adaptiveScale = returnBase64Only ? (totalH > 4500 ? 1.0 : 1.15) : (totalH > 6000 ? 1.15 : 1.3);
 
     canvas = await html2canvas(renderRoot, {
       scale: adaptiveScale,
@@ -8288,7 +8433,7 @@ export async function exportHtmlDocumentToPdf(htmlDoc, safeFileName, overlayTitl
         ctx.fillRect(0, 0, sliceCanvas.width, currentSliceH);
         ctx.drawImage(canvas, 0, offsetY, canvas.width, currentSliceH, 0, 0, canvas.width, currentSliceH);
       }
-      const imgData = sliceCanvas.toDataURL('image/jpeg', 0.84);
+      const imgData = sliceCanvas.toDataURL('image/jpeg', returnBase64Only ? 0.78 : 0.84);
       const renderedH = currentSliceH / pxPerMm;
       if (pageIdx > 0) pdf.addPage();
       pdf.addImage(imgData, 'JPEG', marginMm, marginMm, usableW, renderedH, undefined, 'FAST');
@@ -8296,14 +8441,22 @@ export async function exportHtmlDocumentToPdf(htmlDoc, safeFileName, overlayTitl
       pageIdx++;
     }
 
+    if (returnBase64Only) {
+      const dataUri = pdf.output('datauristring');
+      const commaIdx = dataUri.indexOf(',');
+      return commaIdx >= 0 ? dataUri.slice(commaIdx + 1) : '';
+    }
+
     pdf.save(cleanFileName);
-    updateScorecardTransferOverlayDone(true, 'PDF Downloaded!', cleanFileName);
-    hideScorecardTransferOverlay(550);
+    if (!silent) {
+      updateScorecardTransferOverlayDone(true, 'PDF Downloaded!', cleanFileName);
+      hideScorecardTransferOverlay(500);
+    }
     return true;
   } catch (err) {
     console.warn('HTML-to-PDF export warning:', err);
-    hideScorecardTransferOverlay(0);
-    return false;
+    if (!silent) hideScorecardTransferOverlay(0);
+    return returnBase64Only ? '' : false;
   } finally {
     if (sliceCanvas) { sliceCanvas.width = 0; sliceCanvas.height = 0; }
     if (canvas) { canvas.width = 0; canvas.height = 0; }
