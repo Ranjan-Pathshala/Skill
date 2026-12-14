@@ -6105,7 +6105,13 @@ function handleVerifySessionToken(payload) {
       var activeSessRam = String(fastMap['ACTIVE_SESS_' + userId] || '').trim();
       var activeDevRam = String(fastMap['ACTIVE_DEV_' + userId] || '').trim();
       if (metaRaw && token) {
-        var meta = JSON.parse(metaRaw);
+        var meta = null;
+        try {
+          meta = JSON.parse(metaRaw);
+        } catch (_metaParseErr) {
+          try { cache.remove('SESS_META_' + userId); } catch (_rmMetaErr) {}
+          meta = null;
+        }
         var expectedTok = activeSessRam || String((meta && meta.token) || '').trim();
         var expectedDev = activeDevRam || String((meta && meta.deviceId) || '').trim();
         if (meta && meta.status === 'active' && !meta.allDevicesLocked && expectedTok && expectedTok === token) {
@@ -6700,7 +6706,12 @@ function handleGetDashboardData(payload) {
   preloadCachedSheetsBatch_([
     'ANNOUNCEMENTS', 'HOMEWORK', 'MATERIALS', 'SUBTABS', 'SETTINGS',
     'TEST_HISTORY', 'USERS', 'FEE_LEDGER', 'EVALUATION_RULES',
-    'DAILY_GOALS', 'EXAM_DRAFTS', 'CBT_QUESTIONS', 'INSTITUTE_BATCHES'
+    'DAILY_GOALS', 'EXAM_DRAFTS', 'CBT_QUESTIONS', 'INSTITUTE_BATCHES',
+    'DASHBOARD_BANNERS', 'DATE_BANNERS', 'SCHEDULED_LIVE_TESTS',
+    'BATCH_MONITORS', 'BATCH_MESSAGES', 'BATCH_MESSAGE_REPLIES',
+    'BATCH_POLL_OPTIONS', 'BATCH_POLL_VOTES', 'FEE_PLANS', 'FEE_COUPONS',
+    'TELEGRAM_CHANNELS', 'USER_CLOUD_STATE', 'USER_WEAK_VAULT',
+    'USER_CBT_SAVED_MCQS', 'USER_CBT_MISTAKES', 'USER_PREFERENCES'
   ]);
   var announcements = getSheetData('ANNOUNCEMENTS').slice().reverse();
   var homework = getSheetData('HOMEWORK').slice().reverse();
@@ -7192,7 +7203,7 @@ function resolveIncomingMaterialSchedule_(payload, nowMs) {
 function handleGetMaterials(payload) {
   payload = payload || {};
   var type = String(payload.type || '').toLowerCase().trim();
-  preloadCachedSheetsBatch_(['MATERIALS', 'SUBTABS', 'USERS', 'SETTINGS', 'CBT_QUESTIONS']);
+  preloadCachedSheetsBatch_(['MATERIALS', 'SUBTABS', 'USERS', 'SETTINGS', 'CBT_QUESTIONS', 'INSTITUTE_BATCHES']);
   var callerCtx = resolveCallerContextForMaterials_(payload);
   var isStaff = (callerCtx.role === 'admin' || callerCtx.role === 'superadmin');
   var includeScheduled = Boolean(payload.includeScheduled && isStaff);
@@ -8504,6 +8515,17 @@ function handleGetAdminData(payload) {
       }
     } catch (_snapReadErr) {}
   }
+  // Preload all Admin Control Center sheets from CacheService in a single batch RPC on snapshot miss
+  preloadCachedSheetsBatch_([
+    'USERS', 'ACTIVITY_LOGS', 'FEEDBACK', 'MATERIALS', 'TEST_HISTORY',
+    'HOMEWORK', 'ANNOUNCEMENTS', 'SUBTABS', 'SETTINGS', 'FEE_LEDGER',
+    'DAILY_GOALS', 'EVALUATION_RULES', 'CBT_QUESTIONS', 'INSTITUTE_BATCHES',
+    'BATCH_MONITORS', 'BATCH_MESSAGES', 'BATCH_MESSAGE_REPLIES',
+    'BATCH_POLL_OPTIONS', 'BATCH_POLL_VOTES', 'SCHEDULED_LIVE_TESTS',
+    'DASHBOARD_BANNERS', 'DATE_BANNERS', 'FEE_PLANS', 'FEE_COUPONS',
+    'FRANCHISE_BRANCHES', 'BOOKS', 'BOOK_ORDERS', 'BOOK_COUPONS',
+    'SHORTHAND_PADS', 'SHORTHAND_ANNOTATIONS', 'TELEGRAM_CHANNELS'
+  ]);
   // Automatically sweep expired batch enrollments into Free Tier at most once every 30 minutes (keeps Admin Panel load fast)
   try {
     var sweepCache = CacheService.getScriptCache();
@@ -10741,6 +10763,10 @@ function handleGetDriveFileBase64(payload) {
   var callerUid = String(payload._verifiedUserId || '').trim();
   var isStaffCaller = (callerRole === 'admin' || callerRole === 'superadmin');
   if (!isStaffCaller) {
+    preloadCachedSheetsBatch_([
+      'MATERIALS', 'HOMEWORK', 'ANNOUNCEMENTS', 'SHORTHAND_PADS',
+      'FEEDBACK', 'BOOKS', 'USERS', 'BOOK_ORDERS', 'SETTINGS', 'INSTITUTE_BATCHES'
+    ]);
     var extractDriveIdHelper = function(u) {
       var str = String(u || '').trim();
       if (!str) return '';
@@ -13682,21 +13708,25 @@ function handleRenameInstituteBatch(payload) {
     var colIdx = hdrs.indexOf(String(colName).toLowerCase());
     if (colIdx === -1) return 0;
     var count = 0;
+    var colVals = new Array(data.length - 1);
     for (var r = 1; r < data.length; r++) {
-      var cellVal = String(data[r][colIdx] || '').trim();
+      var origVal = data[r][colIdx];
+      var cellVal = String(origVal || '').trim();
+      colVals[r - 1] = [origVal];
       if (!cellVal || cellVal === '-') continue;
       if (isCommaList) {
         var nextVal = replaceCommaBatch(cellVal);
         if (nextVal !== null) {
-          sh.getRange(r + 1, colIdx + 1).setValue(nextVal);
+          colVals[r - 1] = [nextVal];
           count++;
         }
       } else if (cellVal.toLowerCase() === oldLow) {
-        sh.getRange(r + 1, colIdx + 1).setValue(newName);
+        colVals[r - 1] = [newName];
         count++;
       }
     }
     if (count > 0) {
+      sh.getRange(2, colIdx + 1, colVals.length, 1).setValues(colVals);
       DbConnectionManager.markDirty(sheetName);
       invalidateSheetCache(sheetName);
     }
@@ -13848,14 +13878,18 @@ function handleBulkUpdateUserBatches(payload) {
 
   var updatedCount = 0;
   var generatedInvoices = [];
+  var batchColVals = new Array(Math.max(0, data.length - 1));
+  var validUntilColVals = (validityDate && validUntilColIdx > 0) ? new Array(Math.max(0, data.length - 1)) : null;
   for (var i = 1; i < data.length; i++) {
+    batchColVals[i - 1] = [data[i][batchColIdx - 1]];
+    if (validUntilColVals) validUntilColVals[i - 1] = [data[i][validUntilColIdx - 1]];
     var uid = String(data[i][0]).trim();
     if (idLookup[uid]) {
       var curBatchVal = String(data[i][batchColIdx - 1] || '');
       var mergedVal = normalizeUserBatchesWithFreeTier(targetBatch + (curBatchVal ? (', ' + curBatchVal) : ''));
-      sheet.getRange(i + 1, batchColIdx).setValue(mergedVal);
-      if (validityDate && validUntilColIdx > 0) {
-        sheet.getRange(i + 1, validUntilColIdx).setValue(validityDate);
+      batchColVals[i - 1] = [mergedVal];
+      if (validUntilColVals) {
+        validUntilColVals[i - 1] = [validityDate];
       }
       if (payload.skipAutoZeroInvoice !== true) {
         var inv = appendApprovedManualZeroFeeInvoiceServer({
@@ -13883,6 +13917,13 @@ function handleBulkUpdateUserBatches(payload) {
       } catch (_bulkMailErr) {}
       updatedCount++;
     }
+  }
+  if (updatedCount > 0 && batchColVals.length > 0) {
+    sheet.getRange(2, batchColIdx, batchColVals.length, 1).setValues(batchColVals);
+    if (validUntilColVals && validUntilColIdx > 0) {
+      sheet.getRange(2, validUntilColIdx, validUntilColVals.length, 1).setValues(validUntilColVals);
+    }
+    DbConnectionManager.markDirty('USERS');
   }
   try {
     var bulkCache = DbConnectionManager.getCache();
@@ -17057,6 +17098,7 @@ function handleApplyEnrollmentValidity(payload) {
 function handleGetAdminLiveTestRanks(payload) {
   var liveTestId = String(payload.liveTestId || '').trim();
   var batchFilter = String(payload.batch || 'ALL').trim().toLowerCase();
+  preloadCachedSheetsBatch_(['SETTINGS', 'SCHEDULED_LIVE_TESTS', 'TEST_HISTORY', 'USERS']);
   var settings = getSheetData('SETTINGS');
   var liveTests = parseScheduledLiveTestsSettings(settings);
   var selectedTest = null;
@@ -18283,6 +18325,7 @@ function handleGetBatchLeaderboard(payload) {
   var callerRole = String(payload._verifiedRole || '').toLowerCase().trim();
   // In student-facing Batch Leaderboard, superadmin is scoped to their approved non-expired batches just like students (full view stays in Admin Panel)
   var isCallerAdmin = (callerRole === 'admin');
+  preloadCachedSheetsBatch_(['USERS', 'SETTINGS', 'TEST_HISTORY', 'INSTITUTE_BATCHES', 'BATCH_MONITORS', 'FEE_PLANS']);
 
   var users = getSheetData('USERS');
   var todayYmd = Utilities.formatDate(new Date(), DbConnectionManager.getTimeZone(), 'yyyy-MM-dd');
@@ -20732,6 +20775,7 @@ function handleGetStreamRecord(payload) {
   var meta = {};
 
   if (collection === 'materials') {
+    preloadCachedSheetsBatch_(['MATERIALS', 'USERS', 'SETTINGS', 'CBT_QUESTIONS', 'INSTITUTE_BATCHES']);
     var streamCallerCtx = resolveCallerContextForMaterials_(payload);
     var type = String(payload.type || '').toLowerCase().trim();
     var includeScheduled = Boolean((payload.includeScheduled || targetId) && isAdmin);
@@ -20979,6 +21023,7 @@ function handleGetTestHistoryDetail(payload) {
     return s;
   };
   var fallbackDateIso = normalizeMatchDateIso(fallbackDate);
+  preloadCachedSheetsBatch_(['TEST_HISTORY', 'SHORTHAND_PADS', 'SHORTHAND_ANNOTATIONS', 'SETTINGS']);
 
   var searchSheetRows = function(sheetName) {
     var rows = getSheetData(sheetName);
@@ -22025,6 +22070,7 @@ function handleGetWeeklyErrorTrend(payload) {
   // Strictly scope "My Repeated Mistakes" to the authenticated caller's own UserID
   var uid = verifiedUid;
   var uidLow = uid.toLowerCase();
+  preloadCachedSheetsBatch_(['USER_WEAK_VAULT', 'TEST_HISTORY', 'USER_CLOUD_STATE', 'USERS', 'BATCH_MONITORS', 'SETTINGS']);
   var staffOrMonitorSet = _buildStaffAndMonitorUidSet_();
   var isStaffOrMonitorAcc = Boolean(
     isStaff ||
@@ -22979,6 +23025,7 @@ function handleGetBooks(payload) {
       }
     } catch (_bkCacheErr) {}
   }
+  preloadCachedSheetsBatch_(['BOOKS', 'BOOK_COUPONS']);
   var rows = [];
   try { rows = getSheetData('BOOKS') || []; } catch (_bErr) { rows = []; }
   var books = [];
@@ -23550,20 +23597,34 @@ function propagateUserIdentityAcrossSheets_(userId, newName, newBatch) {
       var nameIdx = spec.nameCol ? hdrs.indexOf(spec.nameCol) : -1;
       var batchIdx = spec.batchCol ? hdrs.indexOf(spec.batchCol) : -1;
       if (idIdx === -1 || (nameIdx === -1 && batchIdx === -1)) continue;
-      var changed = false;
+      var nameChanged = false;
+      var batchChanged = false;
+      var nameColVals = nameIdx !== -1 ? new Array(data.length - 1) : null;
+      var batchColVals = batchIdx !== -1 ? new Array(data.length - 1) : null;
       for (var r = 1; r < data.length; r++) {
+        if (nameColVals) nameColVals[r - 1] = [data[r][nameIdx]];
+        if (batchColVals) batchColVals[r - 1] = [data[r][batchIdx]];
         if (String(data[r][idIdx] || '').trim() === uid) {
           if (newName && nameIdx !== -1 && String(data[r][nameIdx] || '') !== newName) {
-            sh.getRange(r + 1, nameIdx + 1).setValue(newName);
-            changed = true;
+            nameColVals[r - 1] = [newName];
+            nameChanged = true;
           }
           if (newBatch && batchIdx !== -1 && String(data[r][batchIdx] || '') !== newBatch) {
-            sh.getRange(r + 1, batchIdx + 1).setValue(newBatch);
-            changed = true;
+            batchColVals[r - 1] = [newBatch];
+            batchChanged = true;
           }
         }
       }
-      if (changed) invalidateSheetCache(spec.sheetName);
+      if (nameChanged && nameColVals) {
+        sh.getRange(2, nameIdx + 1, nameColVals.length, 1).setValues(nameColVals);
+      }
+      if (batchChanged && batchColVals) {
+        sh.getRange(2, batchIdx + 1, batchColVals.length, 1).setValues(batchColVals);
+      }
+      if (nameChanged || batchChanged) {
+        DbConnectionManager.markDirty(spec.sheetName);
+        invalidateSheetCache(spec.sheetName);
+      }
     } catch (_propSheetErr) {}
   }
 }
@@ -23582,12 +23643,22 @@ function handleBulkPromoteBatchUsers(payload) {
     return { success: false, message: 'Source batch and target batch are required.' };
   }
   var userSheet = getOrCreateSheet('USERS');
+  var userRawData = userSheet.getDataRange().getValues();
   var users = getSheetData('USERS') || [];
   var headers = ensureSheetHeadersCached(userSheet, 'USERS');
   var batchCol = headers.indexOf('Batch') + 1;
   var roleCol = headers.indexOf('Role') + 1;
   var srcLow = sourceBatch.toLowerCase();
   var promotedCount = 0;
+  var promotedUserIds = [];
+  var validUntilUpdates = [];
+  var numUserRows = Math.max(0, userRawData.length - 1);
+  var batchColVals = (batchCol > 0 && numUserRows > 0) ? new Array(numUserRows) : null;
+  var roleColVals = (nextRole && (nextRole === 'user' || nextRole === 'member') && roleCol > 0 && numUserRows > 0) ? new Array(numUserRows) : null;
+  for (var initIdx = 0; initIdx < numUserRows; initIdx++) {
+    if (batchColVals) batchColVals[initIdx] = [userRawData[initIdx + 1][batchCol - 1]];
+    if (roleColVals) roleColVals[initIdx] = [userRawData[initIdx + 1][roleCol - 1]];
+  }
 
   for (var i = 0; i < users.length; i++) {
     var u = users[i] || {};
@@ -23605,23 +23676,42 @@ function handleBulkPromoteBatchUsers(payload) {
     }
     var finalBatchStr = normalizeUserBatchesWithFreeTier(nextBatches.join(', '));
     var rowIdx = i + 2;
-    if (batchCol > 0) userSheet.getRange(rowIdx, batchCol).setValue(finalBatchStr);
-    if (nextRole && (nextRole === 'user' || nextRole === 'member') && roleCol > 0) {
-      userSheet.getRange(rowIdx, roleCol).setValue(nextRole);
-    }
+    if (batchColVals && i < batchColVals.length) batchColVals[i] = [finalBatchStr];
+    if (roleColVals && i < roleColVals.length) roleColVals[i] = [nextRole];
+    if (u.UserID) promotedUserIds.push(String(u.UserID).trim());
     if (validUntil) {
-      var prefs = readUserSettingsFromRow(u, false);
-      prefs.enrollmentValidUntil = validUntil;
-      if (nextRole === 'member') prefs.membershipValidUntil = validUntil;
-      syncUserReadableColumns(userSheet, rowIdx, {
-        UserID: u.UserID,
-        Name: u.Name,
-        Email: u.Email,
-        Mobile: u.Mobile,
-        Role: (nextRole === 'user' || nextRole === 'member') ? nextRole : u.Role
-      }, prefs);
+      validUntilUpdates.push({ rowIdx: rowIdx, user: u });
     }
     promotedCount++;
+  }
+  if (promotedCount > 0) {
+    if (batchColVals && batchCol > 0) {
+      userSheet.getRange(2, batchCol, batchColVals.length, 1).setValues(batchColVals);
+    }
+    if (roleColVals && roleCol > 0) {
+      userSheet.getRange(2, roleCol, roleColVals.length, 1).setValues(roleColVals);
+    }
+    for (var vuIdx = 0; vuIdx < validUntilUpdates.length; vuIdx++) {
+      var vuRec = validUntilUpdates[vuIdx];
+      var uRec = vuRec.user;
+      var prefs = readUserSettingsFromRow(uRec, false);
+      prefs.enrollmentValidUntil = validUntil;
+      if (nextRole === 'member') prefs.membershipValidUntil = validUntil;
+      syncUserReadableColumns(userSheet, vuRec.rowIdx, {
+        UserID: uRec.UserID,
+        Name: uRec.Name,
+        Email: uRec.Email,
+        Mobile: uRec.Mobile,
+        Role: (nextRole === 'user' || nextRole === 'member') ? nextRole : uRec.Role
+      }, prefs);
+    }
+    DbConnectionManager.markDirty('USERS');
+    try {
+      var promoCache = DbConnectionManager.getCache();
+      if (promoCache && promotedUserIds.length > 0) {
+        promoCache.removeAll(promotedUserIds.map(function(id) { return 'SESS_META_' + id; }));
+      }
+    } catch (_promoCacheErr) {}
   }
   invalidateSheetCache('USERS');
   handleLogActivity({

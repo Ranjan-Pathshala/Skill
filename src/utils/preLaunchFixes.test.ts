@@ -290,7 +290,7 @@ test('Live-launch speed & stability: lock-free signup/OTP, batch CacheService pr
   // 2. Batch CacheService preloading is defined and invoked on dashboard, materials, and public stats
   assert.ok(codeGs.includes('function preloadCachedSheetsBatch_(sheetNames)'), 'preloadCachedSheetsBatch_ must exist in backend/Code.gs');
   assert.ok(codeGs.includes("preloadCachedSheetsBatch_([\n    'ANNOUNCEMENTS'"), 'handleGetDashboardData must batch-prefetch sheets');
-  assert.ok(codeGs.includes("preloadCachedSheetsBatch_(['MATERIALS', 'SUBTABS', 'USERS', 'SETTINGS', 'CBT_QUESTIONS'])"), 'handleGetMaterials must batch-prefetch sheets');
+  assert.ok(codeGs.includes("preloadCachedSheetsBatch_(['MATERIALS', 'SUBTABS', 'USERS', 'SETTINGS', 'CBT_QUESTIONS', 'INSTITUTE_BATCHES'])"), 'handleGetMaterials must batch-prefetch sheets including INSTITUTE_BATCHES');
   assert.ok(codeGs.includes("cache.getAll([baseKey + '_CNT', baseKey + '_0'])"), 'cacheGetChunked must fetch count and first chunk in a single RPC');
 
   // 3. Frontend telemetry writes must not wipe short read cache; post-login sync fires immediately
@@ -350,6 +350,57 @@ test('Live-launch security: empty session rejection, uniform failed-login respon
   assert.ok(streamHead.includes("var uid = String(payload._verifiedUserId || '').trim();"), 'handleGetStreamRecord must only trust _verifiedUserId');
   assert.ok(streamHead.includes("if (collection !== 'materials' && !uid && !isAdmin)"), 'handleGetStreamRecord must reject unauthenticated non-material queries');
 });
+
+test('Deep bug fixes & performance pass: safe Sheet string coercion, safe JSON.parse, batch Sheet setValues, promoted SESS_META eviction, multi-handler CacheService preloads & scoped proxy cache invalidation', () => {
+  const codeGs = fs.readFileSync(path.resolve(process.cwd(), 'backend/Code.gs'), 'utf8');
+  const adminJs = fs.readFileSync(path.resolve(process.cwd(), 'src/features/adminPanel.js'), 'utf8');
+  const mediaJs = fs.readFileSync(path.resolve(process.cwd(), 'src/features/mediaAndDictation.js'), 'utf8');
+  const commJs = fs.readFileSync(path.resolve(process.cwd(), 'src/features/communityAndAnalytics.js'), 'utf8');
+  const serverTs = fs.readFileSync(path.resolve(process.cwd(), 'server.ts'), 'utf8');
+
+  // 1. Non-string Sheet values cannot throw TypeError in adminPanel / mediaAndDictation
+  assert.ok(adminJs.includes('String(stb.Type).toLowerCase() === lowerType'), 'Admin subtabs filter must coerce stb.Type to string');
+  assert.ok(adminJs.includes("String(item.Type).toLowerCase().replace(/[-_\\s]/g, '').trim()"), 'Admin edit material form must coerce item.Type to string');
+  assert.ok(mediaJs.includes("const rawContent = item.ContentOrUrl !== undefined && item.ContentOrUrl !== null ? String(item.ContentOrUrl) : '';"), 'Audio WPM estimator must coerce item.ContentOrUrl to string');
+
+  // 2. Corrupted localStorage Telegram config cannot crash auto community join invites
+  assert.ok(commJs.includes('catch (_tgParseErr)'), 'dispatchAutoCommunityJoinInvites must guard JSON.parse on rp_telegram_channel_config_v1');
+
+  // 3. Corrupt SESS_META cache entry cannot throw out of handleVerifySessionToken fast path
+  assert.ok(codeGs.includes('catch (_metaParseErr)') && codeGs.includes("cache.remove('SESS_META_' + userId)"), 'handleVerifySessionToken must catch corrupt SESS_META JSON and evict the bad key');
+
+  // 4. Bulk sheet mutations use batched column setValues() and markDirty() + SESS_META eviction
+  const promoteStart = codeGs.indexOf('function handleBulkPromoteBatchUsers(payload)');
+  const promoteBody = codeGs.slice(promoteStart, promoteStart + 5000);
+  assert.ok(promoteBody.includes('userSheet.getRange(2, batchCol, batchColVals.length, 1).setValues(batchColVals)'), 'handleBulkPromoteBatchUsers must write Batch column in a single batched setValues() call');
+  assert.ok(promoteBody.includes("DbConnectionManager.markDirty('USERS')"), 'handleBulkPromoteBatchUsers must mark USERS dirty');
+  assert.ok(promoteBody.includes("promoCache.removeAll(promotedUserIds.map(function(id) { return 'SESS_META_' + id; }))"), 'handleBulkPromoteBatchUsers must evict SESS_META cache for promoted users');
+
+  const propStart = codeGs.indexOf('function propagateUserIdentityAcrossSheets_(');
+  assert.ok(propStart > -1, 'propagateUserIdentityAcrossSheets_ must exist');
+  const propBody = codeGs.slice(propStart, propStart + 2600);
+  assert.ok(propBody.includes('sh.getRange(2, nameIdx + 1, nameColVals.length, 1).setValues(nameColVals)'), 'propagateUserIdentityAcrossSheets_ must batch column writes with setValues()');
+  assert.ok(propBody.includes('DbConnectionManager.markDirty(spec.sheetName)'), 'propagateUserIdentityAcrossSheets_ must call markDirty before invalidating cache');
+
+  // 5. All major read handlers batch-preload CacheService sheets
+  assert.ok(codeGs.includes("'DASHBOARD_BANNERS', 'DATE_BANNERS', 'SCHEDULED_LIVE_TESTS'"), 'handleGetDashboardData must preload banner/live-test/batch/cloud-state sheets');
+  const adminStart = codeGs.indexOf('function handleGetAdminData(payload)');
+  const adminHead = codeGs.slice(adminStart, adminStart + 2800);
+  assert.ok(adminHead.includes('preloadCachedSheetsBatch_(['), 'handleGetAdminData must batch-preload Admin Control Center sheets');
+  const driveStart = codeGs.indexOf('function handleGetDriveFileBase64(payload)');
+  const driveHead = codeGs.slice(driveStart, driveStart + 1800);
+  assert.ok(driveHead.includes('preloadCachedSheetsBatch_(['), 'handleGetDriveFileBase64 must batch-preload authorization sheets for non-staff callers');
+  const lbStart = codeGs.indexOf('function handleGetBatchLeaderboard(payload)');
+  assert.ok(codeGs.slice(lbStart, lbStart + 900).includes('preloadCachedSheetsBatch_(['), 'handleGetBatchLeaderboard must batch-preload sheets');
+  const booksStart = codeGs.indexOf('function handleGetBooks(payload)');
+  assert.ok(codeGs.slice(booksStart, booksStart + 1400).includes("preloadCachedSheetsBatch_(['BOOKS', 'BOOK_COUPONS'])"), 'handleGetBooks must batch-preload BOOKS and BOOK_COUPONS');
+
+  // 6. Express GAS proxy does not flush getPublicStats on every logActivity and scopes student book/wishlist/OTP mutations
+  assert.ok(!serverTs.includes("action === 'logActivity' || action === 'verifyMfaOtp'"), 'logActivity must not evict getPublicStats cache on every page view');
+  assert.ok(serverTs.includes("'forgetPassword'") && serverTs.includes("'saveStudentWishlist'"), 'server.ts must scope forgetPassword and wishlist saves as user_private mutations');
+  assert.ok(serverTs.includes("'submitBookOrder'") && serverTs.includes("'saveBookReview'"), 'server.ts must scope student book orders and reviews as user_shared mutations');
+});
+
 
 
 

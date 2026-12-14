@@ -7854,7 +7854,7 @@ export function populateAdminSubtabsDropdown() {
       }
 
       const sourceSubtabs = (portalState.adminData && Array.isArray(portalState.adminData.subtabs) && portalState.adminData.subtabs.length > 0) ? portalState.adminData.subtabs : (portalState.subtabsData || []);
-      sourceSubtabs.filter(stb => stb.Type && stb.Type.toLowerCase() === lowerType).forEach(stb => {
+      sourceSubtabs.filter(stb => stb && stb.Type !== undefined && stb.Type !== null && String(stb.Type).toLowerCase() === lowerType).forEach(stb => {
         if ([...select.options].some(o => o.value === stb.SubtabName)) return;
         const opt = document.createElement('option');
         opt.value = stb.SubtabName;
@@ -8445,7 +8445,7 @@ export function editMaterialItem(id) {
         if (item.ExtraMetaJson && item.ExtraMetaJson !== '-') parsedMetaEarly = JSON.parse(String(item.ExtraMetaJson));
       } catch (_e) {}
 
-      const normalizedType = item.Type ? item.Type.toLowerCase().replace(/[-_\s]/g, '').trim() : '';
+      const normalizedType = (item && item.Type !== undefined && item.Type !== null) ? String(item.Type).toLowerCase().replace(/[-_\s]/g, '').trim() : '';
       const titleEl = document.getElementById('adm-upload-title');
       const urlEl = document.getElementById('adm-upload-url');
       if (titleEl) titleEl.value = item.Title || '';

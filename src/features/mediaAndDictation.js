@@ -5167,9 +5167,11 @@ export function detectBaseWpmFromAudioItem(item, audioDurationSeconds = 0) {
         return Math.round(explicitBase);
       }
 
-      const passage = (item.ThumbnailUrl && item.ThumbnailUrl !== '-' && !item.ThumbnailUrl.startsWith('http'))
-        ? item.ThumbnailUrl
-        : (item.ContentOrUrl && !item.ContentOrUrl.startsWith('http') ? item.ContentOrUrl : '');
+      const rawThumb = item.ThumbnailUrl !== undefined && item.ThumbnailUrl !== null ? String(item.ThumbnailUrl) : '';
+      const rawContent = item.ContentOrUrl !== undefined && item.ContentOrUrl !== null ? String(item.ContentOrUrl) : '';
+      const passage = (rawThumb && rawThumb !== '-' && !rawThumb.startsWith('http'))
+        ? rawThumb
+        : (rawContent && !rawContent.startsWith('http') ? rawContent : '');
       const wordCount = passage ? passage.trim().split(/\s+/).filter(Boolean).length : 0;
 
       if (audioDurationSeconds > 8 && wordCount >= 15) {

@@ -58,6 +58,10 @@ export const READ_ONLY_ACTIONS = {
   'getBookCoupons': true,
   'validateBookCoupon': true,
   'getBookOrders': true,
+  'getBookReviews': true,
+  'getWeeklyErrorTrend': true,
+  'getLiveTestReminders': true,
+  'getStudentWishlist': true,
   'getMandatoryMobileVerificationSetting': true
 };
 
@@ -3837,7 +3841,10 @@ const NON_CATALOG_INVALIDATING_WRITES = {
   sendScorecardPdf: true,
   sendMfaOtp: true,
   sendWhatsAppOtp: true,
-  sendMobileVerificationOtp: true
+  sendMobileVerificationOtp: true,
+  forgetPassword: true,
+  saveStudentWishlist: true,
+  toggleStudentWishlist: true
 };
 
 export async function _coreApiCall(action, payload = {}, silent = false, retries = null, delay = 750, skipQueue = false) {

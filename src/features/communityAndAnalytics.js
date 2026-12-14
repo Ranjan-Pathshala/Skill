@@ -3239,7 +3239,14 @@ window.autoDispatchTelegramPortalData = async function(eventCategory, messageTex
         .map(b => String(b || '').trim())
         .filter(b => b && b.toLowerCase() !== 'rp-trail' && b.toLowerCase() !== 'free tier' && b.toLowerCase() !== 'all');
 
-      const tgCfg = window._rpTelegramChannelConfig || JSON.parse(localStorage.getItem('rp_telegram_channel_config_v1') || '{}') || {};
+      let tgCfg = window._rpTelegramChannelConfig || null;
+      if (!tgCfg || typeof tgCfg !== 'object') {
+        try {
+          tgCfg = JSON.parse(localStorage.getItem('rp_telegram_channel_config_v1') || '{}') || {};
+        } catch (_tgParseErr) {
+          tgCfg = {};
+        }
+      }
       const waCfg = window.getWhatsAppGroupConfig();
 
       if (reason === 'new_user' && waCfg.autoInviteNewUsers === false) return { dispatched: 0 };

@@ -1817,6 +1817,8 @@ const GAS_USER_CACHE_TTL_MS: Record<string, { ttlMs: number; swrMs: number }> = 
   getSystemAutomationStatus: { ttlMs: 30000, swrMs: 180000 },
   getBookOrders: { ttlMs: 30000, swrMs: 240000 },
   getBookCoupons: { ttlMs: 45000, swrMs: 300000 },
+  getBookReviews: { ttlMs: 45000, swrMs: 300000 },
+  getAdminLiveTestRanks: { ttlMs: 20000, swrMs: 120000 },
   getAdminAuditLogs: { ttlMs: 30000, swrMs: 180000 },
   getStudentWishlist: { ttlMs: 30000, swrMs: 240000 },
 };
@@ -1840,6 +1842,9 @@ const GAS_USER_PRIVATE_MUTATIONS = new Set<string>([
   'verifyMobileOtp',
   'sendWhatsAppOtp',
   'verifyWhatsAppOtp',
+  'forgetPassword',
+  'saveStudentWishlist',
+  'toggleStudentWishlist',
   'sendScorecardPdf',
   'sendCommunityJoinInvites',
 ]);
@@ -1857,6 +1862,9 @@ const GAS_USER_SHARED_MUTATIONS = new Set<string>([
   'replyBatchGroupMessage',
   'deleteBatchGroupMessage',
   'submitStudentFeePayment',
+  'submitBookOrder',
+  'requestBookRefund',
+  'saveBookReview',
 ]);
 
 const GAS_PROXY_READ_CACHE = new Map<string, GasProxyCacheEntry>();
@@ -1964,7 +1972,7 @@ function invalidateGasCacheForScope(scope: 'none' | 'user_private' | 'user_share
   if (action === 'logout' || action === 'login' || action === 'verifyMfaOtp' || action === 'signup' || action === 'blockUser' || action === 'lockUserDevices' || action === 'deleteUser' || action === 'updateUser' || scope === 'global') {
     SESSION_VERIFY_CACHE.clear();
   }
-  if (action === 'login' || action === 'logActivity' || action === 'verifyMfaOtp' || action === 'signup') {
+  if (action === 'signup') {
     for (const key of Array.from(GAS_PROXY_READ_CACHE.keys())) {
       if (key.includes('::pub::getPublicStats::')) {
         GAS_PROXY_READ_CACHE.delete(key);
@@ -1986,12 +1994,15 @@ function invalidateGasCacheForScope(scope: 'none' | 'user_private' | 'user_share
       if (
         key.includes('::getAdminData::') ||
         key.includes('::getBatchLeaderboard::') ||
+        key.includes('::getAdminLiveTestRanks::') ||
         key.includes('::getBatchGroupMessages::') ||
         key.includes('::getShorthandPads::') ||
         key.includes('::getOutlineRequests::') ||
         key.includes('::getWordOutlineRequests::') ||
         key.includes('::getFeeLedger::') ||
-        key.includes('::getFeedbackHistory::')
+        key.includes('::getFeedbackHistory::') ||
+        key.includes('::getBookOrders::') ||
+        key.includes('::getBookReviews::')
       ) {
         GAS_PROXY_READ_CACHE.delete(key);
       }
