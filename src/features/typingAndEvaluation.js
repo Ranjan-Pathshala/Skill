@@ -53,38 +53,22 @@ function buildHistoryRecordSignatureKeys(rec) {
   return keys;
 }
 
-export function cacheTestAttemptTranscripts(rec) {
-  try {
-    if (!rec || typeof rec !== 'object') return;
-    const refText = cleanCachedTranscriptValue(rec.ReferenceText ?? rec.referenceText ?? rec.OriginalText ?? rec.originalText);
-    const userText = cleanCachedTranscriptValue(rec.UserTranscription ?? rec.userTranscription ?? rec.TypedText ?? rec.typedText);
-    const padUrl = cleanCachedTranscriptValue(rec.shorthandPadUrl ?? rec.ShorthandPadUrl ?? rec.padImageUrl ?? rec.PhotoUrl ?? rec.photoUrl);
-    const hasCbtReview = Array.isArray(rec.cbtQuestionsReview) && rec.cbtQuestionsReview.length > 0;
-    if (!refText && !userText && !padUrl && !hasCbtReview) return;
-    const keys = buildHistoryRecordSignatureKeys(rec);
-    if (keys.length === 0) return;
+let _transcriptCacheMem = null;
+let _transcriptCacheFlushTimer = null;
 
-    const cache = JSON.parse(localStorage.getItem(TEST_TRANSCRIPT_CACHE_KEY) || '{}') || {};
-    const safePadForCache = padUrl && !padUrl.startsWith('data:') ? padUrl : (padUrl && padUrl.length <= 180000 ? padUrl : '');
-    const entry = {
-      historyId: cleanCachedTranscriptValue(rec.HistoryID || rec.historyId || rec.TestID || rec.testId),
-      referenceText: refText.slice(0, 44000),
-      userTranscription: userText.slice(0, 44000),
-      passageTitle: cleanCachedTranscriptValue(rec.PassageTitle || rec.passageTitle),
-      examName: cleanCachedTranscriptValue(rec.ExamName || rec.examName),
-      shorthandPadUrl: safePadForCache,
-      shorthandPadId: cleanCachedTranscriptValue(rec.shorthandPadId || rec.ShorthandPadId),
-      audioUrl: cleanCachedTranscriptValue(rec.audioUrl || rec.AudioUrl),
-      tabType: cleanCachedTranscriptValue(rec.tabType || rec.TabType || (rec.evaluationRules && rec.evaluationRules.tabType)),
-      liveTestCategory: cleanCachedTranscriptValue(rec.liveTestCategory || rec.LiveTestCategory),
-      evaluationRules: (rec.evaluationRules && typeof rec.evaluationRules === 'object') ? rec.evaluationRules : null,
-      cbtAnalytics: (rec.cbtAnalytics && typeof rec.cbtAnalytics === 'object') ? rec.cbtAnalytics : null,
-      cbtQuestionsReview: hasCbtReview ? rec.cbtQuestionsReview.slice(0, 220) : null,
-      savedAt: Date.now()
-    };
-    keys.forEach((k) => {
-      cache[k] = entry;
-    });
+function _getTranscriptCacheObject() {
+  if (_transcriptCacheMem && typeof _transcriptCacheMem === 'object') return _transcriptCacheMem;
+  try {
+    const parsed = JSON.parse(localStorage.getItem(TEST_TRANSCRIPT_CACHE_KEY) || '{}');
+    _transcriptCacheMem = (parsed && typeof parsed === 'object') ? parsed : {};
+  } catch (_e) {
+    _transcriptCacheMem = {};
+  }
+  return _transcriptCacheMem;
+}
+
+function _flushTranscriptCacheToStorage(cache) {
+  try {
     const allKeys = Object.keys(cache);
     if (allKeys.length > 120) {
       allKeys
@@ -92,10 +76,15 @@ export function cacheTestAttemptTranscripts(rec) {
         .slice(0, allKeys.length - 120)
         .forEach((k) => delete cache[k]);
     }
+    const serialized = JSON.stringify(cache);
+    if (serialized.length > 650000) {
+      // Keep most recent 40 entries compact so localStorage never stalls or hits quota
+      const keysByAge = Object.keys(cache).sort((a, b) => (cache[b]?.savedAt || 0) - (cache[a]?.savedAt || 0));
+      keysByAge.slice(40).forEach((k) => delete cache[k]);
+    }
     try {
       localStorage.setItem(TEST_TRANSCRIPT_CACHE_KEY, JSON.stringify(cache));
     } catch (_quotaErr) {
-      // Strip inline base64 pad data and retry if localStorage is tight
       Object.keys(cache).forEach((k) => {
         if (cache[k] && typeof cache[k].shorthandPadUrl === 'string' && cache[k].shorthandPadUrl.startsWith('data:')) {
           cache[k].shorthandPadUrl = '';
@@ -103,68 +92,136 @@ export function cacheTestAttemptTranscripts(rec) {
       });
       localStorage.setItem(TEST_TRANSCRIPT_CACHE_KEY, JSON.stringify(cache));
     }
+  } catch (_e) {}
+}
+
+function _scheduleTranscriptCacheFlush() {
+  if (_transcriptCacheFlushTimer) clearTimeout(_transcriptCacheFlushTimer);
+  _transcriptCacheFlushTimer = setTimeout(() => {
+    _transcriptCacheFlushTimer = null;
+    if (_transcriptCacheMem) _flushTranscriptCacheToStorage(_transcriptCacheMem);
+  }, 450);
+}
+
+function _upsertTranscriptCacheEntry(cache, rec) {
+  if (!rec || typeof rec !== 'object') return false;
+  const refText = cleanCachedTranscriptValue(rec.ReferenceText ?? rec.referenceText ?? rec.OriginalText ?? rec.originalText);
+  const userText = cleanCachedTranscriptValue(rec.UserTranscription ?? rec.userTranscription ?? rec.TypedText ?? rec.typedText);
+  const padUrl = cleanCachedTranscriptValue(rec.shorthandPadUrl ?? rec.ShorthandPadUrl ?? rec.padImageUrl ?? rec.PhotoUrl ?? rec.photoUrl);
+  const hasCbtReview = Array.isArray(rec.cbtQuestionsReview) && rec.cbtQuestionsReview.length > 0;
+  if (!refText && !userText && !padUrl && !hasCbtReview) return false;
+  const keys = buildHistoryRecordSignatureKeys(rec);
+  if (keys.length === 0) return false;
+
+  const safePadForCache = padUrl && !padUrl.startsWith('data:') ? padUrl : (padUrl && padUrl.length <= 180000 ? padUrl : '');
+  const trimmedRef = refText.slice(0, 44000);
+  const trimmedUser = userText.slice(0, 44000);
+  const existingFirst = cache[keys[0]];
+  if (
+    existingFirst &&
+    existingFirst.referenceText === trimmedRef &&
+    existingFirst.userTranscription === trimmedUser &&
+    existingFirst.shorthandPadUrl === safePadForCache &&
+    !hasCbtReview
+  ) {
+    return false;
+  }
+  const entry = {
+    historyId: cleanCachedTranscriptValue(rec.HistoryID || rec.historyId || rec.TestID || rec.testId),
+    referenceText: trimmedRef,
+    userTranscription: trimmedUser,
+    passageTitle: cleanCachedTranscriptValue(rec.PassageTitle || rec.passageTitle),
+    examName: cleanCachedTranscriptValue(rec.ExamName || rec.examName),
+    shorthandPadUrl: safePadForCache,
+    shorthandPadId: cleanCachedTranscriptValue(rec.shorthandPadId || rec.ShorthandPadId),
+    audioUrl: cleanCachedTranscriptValue(rec.audioUrl || rec.AudioUrl),
+    tabType: cleanCachedTranscriptValue(rec.tabType || rec.TabType || (rec.evaluationRules && rec.evaluationRules.tabType)),
+    liveTestCategory: cleanCachedTranscriptValue(rec.liveTestCategory || rec.LiveTestCategory),
+    evaluationRules: (rec.evaluationRules && typeof rec.evaluationRules === 'object') ? rec.evaluationRules : null,
+    cbtAnalytics: (rec.cbtAnalytics && typeof rec.cbtAnalytics === 'object') ? rec.cbtAnalytics : null,
+    cbtQuestionsReview: hasCbtReview ? rec.cbtQuestionsReview.slice(0, 220) : null,
+    savedAt: Date.now()
+  };
+  keys.forEach((k) => {
+    cache[k] = entry;
+  });
+  return true;
+}
+
+export function cacheTestAttemptTranscripts(rec) {
+  try {
+    const cache = _getTranscriptCacheObject();
+    if (_upsertTranscriptCacheEntry(cache, rec)) {
+      _flushTranscriptCacheToStorage(cache);
+    }
   } catch (e) {}
 }
 window.cacheTestAttemptTranscripts = cacheTestAttemptTranscripts;
 
+function _applyTranscriptCacheHit(rec, cache) {
+  if (!rec || typeof rec !== 'object' || !cache) return rec;
+  const existingRef = cleanCachedTranscriptValue(rec.ReferenceText ?? rec.referenceText ?? rec.OriginalText ?? rec.originalText);
+  const existingUser = cleanCachedTranscriptValue(rec.UserTranscription ?? rec.userTranscription ?? rec.TypedText ?? rec.typedText);
+  const existingPad = cleanCachedTranscriptValue(rec.shorthandPadUrl ?? rec.ShorthandPadUrl ?? rec.padImageUrl ?? rec.PhotoUrl);
+  const keys = buildHistoryRecordSignatureKeys(rec);
+  for (let i = 0; i < keys.length; i++) {
+    const hit = cache[keys[i]];
+    if (hit) {
+      if (!existingRef && hit.referenceText) {
+        rec.ReferenceText = hit.referenceText;
+        rec.referenceText = hit.referenceText;
+      }
+      if (!existingUser && hit.userTranscription) {
+        rec.UserTranscription = hit.userTranscription;
+        rec.userTranscription = hit.userTranscription;
+      }
+      if (!existingPad && hit.shorthandPadUrl) {
+        rec.shorthandPadUrl = hit.shorthandPadUrl;
+        rec.ShorthandPadUrl = hit.shorthandPadUrl;
+      }
+      if (!rec.shorthandPadId && hit.shorthandPadId) {
+        rec.shorthandPadId = hit.shorthandPadId;
+      }
+      if (!rec.audioUrl && !rec.AudioUrl && hit.audioUrl) {
+        rec.audioUrl = hit.audioUrl;
+        rec.AudioUrl = hit.audioUrl;
+      }
+      if (!rec.tabType && !rec.TabType && hit.tabType) {
+        rec.tabType = hit.tabType;
+        rec.TabType = hit.tabType;
+      }
+      if (!rec.liveTestCategory && !rec.LiveTestCategory && hit.liveTestCategory) {
+        rec.liveTestCategory = hit.liveTestCategory;
+        rec.LiveTestCategory = hit.liveTestCategory;
+      }
+      if (!rec.evaluationRules && hit.evaluationRules && typeof hit.evaluationRules === 'object') {
+        rec.evaluationRules = hit.evaluationRules;
+      }
+      if (!rec.cbtAnalytics && hit.cbtAnalytics && typeof hit.cbtAnalytics === 'object') {
+        rec.cbtAnalytics = hit.cbtAnalytics;
+      }
+      if ((!Array.isArray(rec.cbtQuestionsReview) || rec.cbtQuestionsReview.length === 0) && Array.isArray(hit.cbtQuestionsReview) && hit.cbtQuestionsReview.length > 0) {
+        rec.cbtQuestionsReview = hit.cbtQuestionsReview;
+      }
+      if (!rec.HistoryID && !rec.historyId && hit.historyId) {
+        rec.HistoryID = hit.historyId;
+        rec.historyId = hit.historyId;
+      }
+      if ((!rec.PassageTitle || rec.PassageTitle === '-') && (!rec.passageTitle || rec.passageTitle === '-') && hit.passageTitle && hit.passageTitle !== '-') {
+        rec.PassageTitle = hit.passageTitle;
+        rec.passageTitle = hit.passageTitle;
+      }
+      break;
+    }
+  }
+  return rec;
+}
+
 export function hydrateRecordFromTranscriptCache(rec) {
   if (!rec || typeof rec !== 'object') return rec;
   try {
-    const existingRef = cleanCachedTranscriptValue(rec.ReferenceText ?? rec.referenceText ?? rec.OriginalText ?? rec.originalText);
-    const existingUser = cleanCachedTranscriptValue(rec.UserTranscription ?? rec.userTranscription ?? rec.TypedText ?? rec.typedText);
-    const existingPad = cleanCachedTranscriptValue(rec.shorthandPadUrl ?? rec.ShorthandPadUrl ?? rec.padImageUrl ?? rec.PhotoUrl);
-    const cache = JSON.parse(localStorage.getItem(TEST_TRANSCRIPT_CACHE_KEY) || '{}') || {};
-    const keys = buildHistoryRecordSignatureKeys(rec);
-    for (let i = 0; i < keys.length; i++) {
-      const hit = cache[keys[i]];
-      if (hit) {
-        if (!existingRef && hit.referenceText) {
-          rec.ReferenceText = hit.referenceText;
-          rec.referenceText = hit.referenceText;
-        }
-        if (!existingUser && hit.userTranscription) {
-          rec.UserTranscription = hit.userTranscription;
-          rec.userTranscription = hit.userTranscription;
-        }
-        if (!existingPad && hit.shorthandPadUrl) {
-          rec.shorthandPadUrl = hit.shorthandPadUrl;
-          rec.ShorthandPadUrl = hit.shorthandPadUrl;
-        }
-        if (!rec.shorthandPadId && hit.shorthandPadId) {
-          rec.shorthandPadId = hit.shorthandPadId;
-        }
-        if (!rec.audioUrl && !rec.AudioUrl && hit.audioUrl) {
-          rec.audioUrl = hit.audioUrl;
-          rec.AudioUrl = hit.audioUrl;
-        }
-        if (!rec.tabType && !rec.TabType && hit.tabType) {
-          rec.tabType = hit.tabType;
-          rec.TabType = hit.tabType;
-        }
-        if (!rec.liveTestCategory && !rec.LiveTestCategory && hit.liveTestCategory) {
-          rec.liveTestCategory = hit.liveTestCategory;
-          rec.LiveTestCategory = hit.liveTestCategory;
-        }
-        if (!rec.evaluationRules && hit.evaluationRules && typeof hit.evaluationRules === 'object') {
-          rec.evaluationRules = hit.evaluationRules;
-        }
-        if (!rec.cbtAnalytics && hit.cbtAnalytics && typeof hit.cbtAnalytics === 'object') {
-          rec.cbtAnalytics = hit.cbtAnalytics;
-        }
-        if ((!Array.isArray(rec.cbtQuestionsReview) || rec.cbtQuestionsReview.length === 0) && Array.isArray(hit.cbtQuestionsReview) && hit.cbtQuestionsReview.length > 0) {
-          rec.cbtQuestionsReview = hit.cbtQuestionsReview;
-        }
-        if (!rec.HistoryID && !rec.historyId && hit.historyId) {
-          rec.HistoryID = hit.historyId;
-          rec.historyId = hit.historyId;
-        }
-        if ((!rec.PassageTitle || rec.PassageTitle === '-') && (!rec.passageTitle || rec.passageTitle === '-') && hit.passageTitle && hit.passageTitle !== '-') {
-          rec.PassageTitle = hit.passageTitle;
-          rec.passageTitle = hit.passageTitle;
-        }
-        break;
-      }
-    }
+    const cache = _getTranscriptCacheObject();
+    return _applyTranscriptCacheHit(rec, cache);
   } catch (e) {}
   return rec;
 }
@@ -178,7 +235,11 @@ export function mergeHistoryTranscriptsPreservingCache(incomingList, existingLis
     });
   });
 
-  return (Array.isArray(incomingList) ? incomingList : []).map((rawRec) => {
+  // Read transcript cache ONCE for the entire batch and defer a single write if anything changed (prevents O(N^2) localStorage freeze)
+  const cache = _getTranscriptCacheObject();
+  let cacheMutated = false;
+
+  const merged = (Array.isArray(incomingList) ? incomingList : []).map((rawRec) => {
     if (!rawRec || typeof rawRec !== 'object') return rawRec;
     const rec = { ...rawRec };
     const keys = buildHistoryRecordSignatureKeys(rec);
@@ -222,12 +283,15 @@ export function mergeHistoryTranscriptsPreservingCache(incomingList, existingLis
         rec.cbtQuestionsReview = old.cbtQuestionsReview;
       }
     }
-    hydrateRecordFromTranscriptCache(rec);
+    _applyTranscriptCacheHit(rec, cache);
     if (cleanCachedTranscriptValue(rec.ReferenceText ?? rec.referenceText) || cleanCachedTranscriptValue(rec.UserTranscription ?? rec.userTranscription)) {
-      cacheTestAttemptTranscripts(rec);
+      if (_upsertTranscriptCacheEntry(cache, rec)) cacheMutated = true;
     }
     return rec;
   });
+
+  if (cacheMutated) _scheduleTranscriptCacheFlush();
+  return merged;
 }
 
 export function filterTypingWizardPassagesDropdown() {
@@ -255,7 +319,7 @@ export function filterTypingWizardPassagesDropdown() {
 
 export async function initTypingTestWizard() {
       if (portalState.materialsData.filter(m => isMaterialTypeMatch(m.Type || m.type, 'typingtest')).length === 0) {
-        const res = await apiCall('getMaterials', { type: 'typingtest' });
+        const res = await apiCall('getMaterials', { type: 'typingtest' }, true);
         if (res && res.success) {
           mergeMaterialsByType('typingtest', res.materials, res.subtabs);
         }
@@ -2249,24 +2313,28 @@ export function renderWords(debounced = false, preserveWindow = false) {
     const isImgCandidate = (u) => Boolean(u && u !== '-' && (/^https?:\/\/|^data:image\/|^\/|^\./i.test(u)) && !isVidUrl(u));
 
     if (typeof window !== 'undefined') {
+      // Build lightweight candidate shells with lazy URL resolution so opening Words with 1,000+ entries never blocks the main thread
       window.__rpWordsViewerCandidates = orderedEntries.map((entry, idx) => {
         const wItem = entry.item;
         const dTitle = wItem.Title || wItem.Word || '-';
-        const aLevel = entry.accessLevel;
-        const rawThumb = String(wItem.ThumbnailUrl || '').trim();
-        const rawLogo = String(wItem.LogoUrl || '').trim();
-        const rawContent = String(wItem.ContentOrUrl || '').trim();
-        const tTarget = isImgCandidate(rawThumb)
-          ? rawThumb
-          : (isImgCandidate(rawLogo) ? rawLogo : (isImgCandidate(rawContent) ? rawContent : DEFAULT_LOGO_URL));
-        const fTarget = isImgCandidate(rawContent) ? rawContent : tTarget;
-        const fUrl = getUniversalUrl(fTarget, 'image') || DEFAULT_LOGO_URL;
+        let cachedResolvedUrl = null;
         return {
           serialIndex: idx,
           item: wItem,
-          url: fUrl,
+          get url() {
+            if (cachedResolvedUrl !== null) return cachedResolvedUrl;
+            const rawThumb = String(wItem.ThumbnailUrl || '').trim();
+            const rawLogo = String(wItem.LogoUrl || '').trim();
+            const rawContent = String(wItem.ContentOrUrl || '').trim();
+            const tTarget = isImgCandidate(rawThumb)
+              ? rawThumb
+              : (isImgCandidate(rawLogo) ? rawLogo : (isImgCandidate(rawContent) ? rawContent : DEFAULT_LOGO_URL));
+            const fTarget = isImgCandidate(rawContent) ? rawContent : tTarget;
+            cachedResolvedUrl = getUniversalUrl(fTarget, 'image') || DEFAULT_LOGO_URL;
+            return cachedResolvedUrl;
+          },
           title: `Sl. No. ${idx + 1} - ${dTitle}`,
-          accessLevel: aLevel,
+          accessLevel: entry.accessLevel,
           targetBatch: String(wItem.TargetBatch || wItem.Batch || '')
         };
       });
@@ -2368,7 +2436,7 @@ export function renderWords(debounced = false, preserveWindow = false) {
           ${canView ? `<span style="font-size: 9.5px; font-weight: 800; color: #059669;"><i class="fa-solid fa-lock-open"></i> Unlocked</span>` : `<span style="font-size: 9.5px; font-weight: 800; color: #dc2626;"><i class="fa-solid fa-lock"></i> Locked</span>`}
         </div>
         <strong style="font-size: 13px; margin-bottom: 2px; line-height: 1.3; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; position: relative; z-index: 1; color: var(--secondary);">${safeTitle}</strong>
-        <span class="subtab-badge" style="position:relative; z-index:1; font-size: 10px; padding: 2px 7px;">📁 ${w.Category || 'General'}</span>
+        <span class="subtab-badge" style="position:relative; z-index:1; font-size: 10px; padding: 2px 7px;">📁 ${escapeHtml(w.Category || 'General')}</span>
         ${actionBtnHtml}
       `;
       return card;

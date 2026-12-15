@@ -21,6 +21,7 @@ import { ALL_STUDENT_PORTAL_TABS as CORE_STUDENT_PORTAL_TABS, isKnownStaticHost 
 import { computeTotalActiveStudySeconds } from '../utils/performanceHelpers.ts';
 import { prewarmPdfJs } from '../utils/lazyScripts.ts';
 import { ensureAdminViewMounted, isAdminViewMounted } from '../templates/mountShell.ts';
+import { invalidateMemoizedJsonStorage, readMemoizedJsonStorage } from '../utils/loadingStability.ts';
 
 const switchHelpTabSection = (...args) => (typeof window.switchHelpTabSection === 'function' ? window.switchHelpTabSection(...args) : undefined);
 
@@ -393,18 +394,11 @@ export function evaluateMaintenanceWindowClient(cfg, nowMs = Date.now()) {
 }
 
 export function getMaintenanceConfig() {
-  let baseCfg = null;
-  try {
-    const raw = localStorage.getItem(MAINTENANCE_STORAGE_KEY);
-    if (raw) {
-      const parsed = JSON.parse(raw);
-      if (parsed && typeof parsed === 'object') {
-        baseCfg = parsed;
-      }
-    }
-  } catch (e) {}
-  if (!baseCfg && portalState.globalData && portalState.globalData.maintenance && typeof portalState.globalData.maintenance === 'object') {
-    baseCfg = portalState.globalData.maintenance;
+  let baseCfg = readMemoizedJsonStorage(MAINTENANCE_STORAGE_KEY, null);
+  if (!baseCfg || typeof baseCfg !== 'object') {
+    baseCfg = (portalState.globalData && portalState.globalData.maintenance && typeof portalState.globalData.maintenance === 'object')
+      ? portalState.globalData.maintenance
+      : null;
   }
   const normalized = {
     manualEnabled: parseBooleanFlag(baseCfg && (baseCfg.manualEnabled !== undefined ? baseCfg.manualEnabled : baseCfg.enabled)),
@@ -870,30 +864,22 @@ export function navigateTo(tabName, pushHistory = true, fromMenu = false, _bypas
       if (typeof renderDedicatedLiveTestsTab === 'function') renderDedicatedLiveTestsTab();
       syncPortalDataInBackground();
     } else if (tabName === 'videocourse') {
-      if (typeof renderVideoCourseView === 'function') renderVideoCourseView();
       loadMaterials('videocourse', true);
     } else if (tabName === 'words') {
-      buildAlphabetBar();
-      populateWordsCategoryDropdown();
       loadMaterials('word', true);
     } else if (tabName === 'pdf') {
-      renderSubtabs('pdf');
       loadMaterials('pdf', true);
     } else if (tabName === 'audio') {
-      renderSubtabs('audio');
       loadMaterials('audio', true);
     } else if (tabName === 'pitman') {
-      renderPitmanSubtabs();
       loadMaterials('pitman', true);
     } else if (tabName === 'learningtyping') {
       if (typeof initLearningTypingTutor === 'function') initLearningTypingTutor();
       if (typeof switchLearningTypingSection === 'function') switchLearningTypingSection('none', null);
       loadMaterials('learningtyping', true);
     } else if (tabName === 'typingtest') {
-      initTypingTestWizard();
       loadMaterials('typingtest', true);
     } else if (tabName === 'cbttest') {
-      if (typeof renderCbtTestCatalog === 'function') renderCbtTestCatalog();
       loadMaterials('cbttest', true);
     } else if (tabName === 'test') {
       renderTestHistoryTable();
@@ -1195,14 +1181,8 @@ export function togglePasswordVisibility(fieldId, iconElem) {
 export const VERIFIED_EMAILS_STORAGE_KEY = 'rp_verified_emails_v1';
 
 export function getVerifiedEmailsMap() {
-      try {
-        const raw = localStorage.getItem(VERIFIED_EMAILS_STORAGE_KEY);
-        if (raw) {
-          const parsed = JSON.parse(raw);
-          if (parsed && typeof parsed === 'object') return parsed;
-        }
-      } catch (e) {}
-      return {};
+      const parsed = readMemoizedJsonStorage(VERIFIED_EMAILS_STORAGE_KEY, {});
+      return (parsed && typeof parsed === 'object') ? parsed : {};
     }
 
 export function isUserEmailAlreadyVerified(userOrRes) {
@@ -1229,14 +1209,8 @@ export function isUserEmailAlreadyVerified(userOrRes) {
 export const VERIFIED_MOBILES_STORAGE_KEY = 'rp_verified_mobiles_v1';
 
 export function getVerifiedMobilesMap() {
-      try {
-        const raw = localStorage.getItem(VERIFIED_MOBILES_STORAGE_KEY);
-        if (raw) {
-          const parsed = JSON.parse(raw);
-          if (parsed && typeof parsed === 'object') return parsed;
-        }
-      } catch (e) {}
-      return {};
+      const parsed = readMemoizedJsonStorage(VERIFIED_MOBILES_STORAGE_KEY, {});
+      return (parsed && typeof parsed === 'object') ? parsed : {};
     }
 
 export function isUserMobileAlreadyVerified(userOrRes) {
@@ -1261,13 +1235,14 @@ export function isUserMobileAlreadyVerified(userOrRes) {
     }
 
 export function markUserEmailVerified(email, userId) {
-      const map = getVerifiedEmailsMap();
+      const map = { ...getVerifiedEmailsMap() };
       const cleanEmail = String(email || '').toLowerCase().trim();
       const cleanUid = String(userId || '').trim();
       if (cleanEmail) map[cleanEmail] = true;
       if (cleanUid) map[cleanUid] = true;
       try {
         localStorage.setItem(VERIFIED_EMAILS_STORAGE_KEY, JSON.stringify(map));
+        invalidateMemoizedJsonStorage(VERIFIED_EMAILS_STORAGE_KEY);
       } catch (e) {}
       if (portalState.currentUser) {
         portalState.currentUser.emailVerified = true;
@@ -1277,13 +1252,14 @@ export function markUserEmailVerified(email, userId) {
     }
 
 export function markUserMobileVerified(mobile, userId) {
-      const map = getVerifiedMobilesMap();
+      const map = { ...getVerifiedMobilesMap() };
       const cleanMob = String(mobile || '').replace(/\D/g, '').slice(-10);
       const cleanUid = String(userId || '').trim();
       if (cleanMob) map[cleanMob] = true;
       if (cleanUid) map['uid_' + cleanUid] = true;
       try {
         localStorage.setItem(VERIFIED_MOBILES_STORAGE_KEY, JSON.stringify(map));
+        invalidateMemoizedJsonStorage(VERIFIED_MOBILES_STORAGE_KEY);
       } catch (e) {}
       if (portalState.currentUser) {
         portalState.currentUser.mobileVerified = true;
@@ -2098,13 +2074,19 @@ export function completePortalLoginSuccess(userObj, passwordStr, forceMarkVerifi
           if (typeof syncPortalDataInBackground === 'function') syncPortalDataInBackground(true);
         } catch (_syncErr) {}
       });
-      // Pre-mount & pre-warm Admin Control Center silently for Admin/Superadmin so opening Admin is instant
+      // Pre-warm Admin data silently in idle time after Dashboard finishes initial paint (without mounting hidden DOM early)
       const loginRoleLow = String(portalState.currentUser?.role || portalState.currentUser?.Role || '').toLowerCase().trim();
       if (loginRoleLow === 'admin' || loginRoleLow === 'superadmin') {
         setTimeout(() => {
-          try { ensureAdminViewMounted(); } catch (_amErr) {}
-          try { loadAdminData(true); } catch (_adErr) {}
-        }, 350);
+          const prewarm = () => {
+            try { loadAdminData(true); } catch (_adErr) {}
+          };
+          if (typeof window.requestIdleCallback === 'function') {
+            window.requestIdleCallback(prewarm, { timeout: 2500 });
+          } else {
+            prewarm();
+          }
+        }, 1200);
       }
       const mobileMandatory = Boolean(window._rpMandatoryMobileVerification || (portalState.globalData && portalState.globalData.mandatoryMobileVerification));
       const needsMobileBlock = mobileMandatory && !wasMobileVerified;

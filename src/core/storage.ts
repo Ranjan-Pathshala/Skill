@@ -4,6 +4,8 @@
  */
 
 const EVICTABLE_CACHE_KEYS = [
+  'steno_fast_cache_v3',
+  'rp_admin_fast_cache_v1',
   'rp_portal_fast_cache_v1',
   'rp_keystroke_latency_cache_v1',
   'rp_cbt_question_cache_v1',
@@ -24,7 +26,12 @@ function evictNonCriticalCaches(protectedKey: string): void {
     for (let i = window.localStorage.length - 1; i >= 0; i--) {
       const key = window.localStorage.key(i);
       if (!key || key === protectedKey) continue;
-      if (key.startsWith('rp_fast_cache_') || key.startsWith('rp_portal_fast_cache_')) {
+      if (
+        key.startsWith('rp_fast_cache_') ||
+        key.startsWith('rp_portal_fast_cache_') ||
+        key.startsWith('rp_portal_mat_swr_v1_') ||
+        key.startsWith('steno_fast_cache_')
+      ) {
         window.localStorage.removeItem(key);
       }
     }

@@ -20,6 +20,7 @@ import { resolveAuthoritativeFooterStats, resolveHomeworkDateSelection } from '.
 import { ensureChartJs, ensureD3 } from '../utils/lazyScripts.ts';
 import { computeLeaderboardDualSpeeds } from '../utils/enterpriseHelpers.ts';
 import { registerCardBoundaryRetryHandler, renderCardBoundaryNode } from '../utils/cardErrorBoundary.ts';
+import { buildCompactSwrMaterialsPayload, buildCompactTypeMaterialsSignature } from '../utils/loadingStability.ts';
 
 const populateAdminValidityTargetDropdown = (...args) => (typeof window.populateAdminValidityTargetDropdown === 'function' ? window.populateAdminValidityTargetDropdown(...args) : undefined);
 const switchDashboardFocusTab = (...args) => (typeof window.switchDashboardFocusTab === 'function' ? window.switchDashboardFocusTab(...args) : undefined);
@@ -1035,10 +1036,10 @@ export function renderDashboardUI() {
       if (typeof window.renderDashboardExpiryRenewalAlert === 'function') window.renderDashboardExpiryRenewalAlert();
       if (typeof renderLiveTestsEverywhere === 'function') renderLiveTestsEverywhere();
 
-      // Heavy below-the-fold widgets render across animation frames to keep scrolling responsive (Planner & Analytics removed)
+      // Heavy below-the-fold widgets render across animation frames to keep scrolling responsive
       scheduleFrameTasks('dashboard-render', [
         () => { if (typeof window.renderDashboardWeeklyErrorTrendSummary === 'function') window.renderDashboardWeeklyErrorTrendSummary(); },
-        () => { if (typeof renderDashboardBatchMonitoringHub === 'function') renderDashboardBatchMonitoringHub(); },
+        () => { if (portalState.activeTab === 'batchhub' && typeof renderDashboardBatchMonitoringHub === 'function') renderDashboardBatchMonitoringHub(); },
         () => renderAnnouncements(),
         () => renderHomework(),
         () => renderVideoReferences(),
@@ -3824,19 +3825,17 @@ if (typeof window !== 'undefined') {
     }
 
 function buildMaterialsTypeSignature(normType, matsList, subtabsList) {
-      const mArr = (Array.isArray(matsList) ? matsList : [])
-        .filter(m => m && (typeof isMaterialTypeMatch === 'function' ? isMaterialTypeMatch(m.Type || m.type, normType) : String(m.Type || m.type || '').toLowerCase().trim() === normType))
-        .map(m => `${m.ID || m.MaterialID || ''}|${m.Title || ''}|${m.Subtab || ''}|${m.Category || ''}|${m.AccessLevel || ''}|${m.ContentOrUrl || ''}|${m.ThumbnailUrl || ''}`)
-        .sort();
-      const sArr = (Array.isArray(subtabsList) ? subtabsList : [])
-        .filter(s => s && (!s.Type || String(s.Type).toLowerCase().trim() === normType))
-        .map(s => `${s.ID || ''}|${s.SubtabName || ''}`)
-        .sort();
-      return `${mArr.length}::${mArr.join('||')}##${sArr.length}::${sArr.join('||')}`;
+      return buildCompactTypeMaterialsSignature(
+        normType,
+        matsList,
+        subtabsList,
+        typeof isMaterialTypeMatch === 'function' ? isMaterialTypeMatch : undefined
+      );
     }
 
 const MAT_SWR_CACHE_TTL_MS = 24 * 60 * 60 * 1000;
 const MAT_SWR_KEY_PREFIX = 'rp_portal_mat_swr_v1_';
+const _matSwrWriteTimers = {};
 
 function _getMatSwrUserScopeSig() {
       const u = portalState.currentUser || {};
@@ -3862,18 +3861,32 @@ function _readMatSwrCache(normType) {
 
 function _writeMatSwrCache(normType, materialsList, subtabsList) {
       if (!normType || !Array.isArray(materialsList)) return;
-      try {
-        const typeMats = materialsList.filter(m => m && (typeof isMaterialTypeMatch === 'function' ? isMaterialTypeMatch(m.Type || m.type, normType) : String(m.Type || m.type || '').toLowerCase().trim() === normType));
-        const typeSubs = (Array.isArray(subtabsList) ? subtabsList : []).filter(s => s && (!s.Type || String(s.Type).toLowerCase().trim() === normType));
-        const payload = JSON.stringify({
-          savedAt: Date.now(),
-          materials: typeMats,
-          subtabs: typeSubs
-        });
-        if (payload.length <= 450000) {
-          localStorage.setItem(`${MAT_SWR_KEY_PREFIX}${_getMatSwrUserScopeSig()}_${normType}`, payload);
+      const scopeSig = _getMatSwrUserScopeSig();
+      const cacheKey = `${MAT_SWR_KEY_PREFIX}${scopeSig}_${normType}`;
+      if (_matSwrWriteTimers[cacheKey]) {
+        clearTimeout(_matSwrWriteTimers[cacheKey]);
+      }
+      const matsSnapshot = materialsList;
+      const subsSnapshot = Array.isArray(subtabsList) ? subtabsList : [];
+      // Defer compact sanitized SWR serialization to idle so tab clicks & data renders never block the main thread
+      _matSwrWriteTimers[cacheKey] = setTimeout(() => {
+        delete _matSwrWriteTimers[cacheKey];
+        const flush = () => {
+          try {
+            const typeMats = matsSnapshot.filter(m => m && (typeof isMaterialTypeMatch === 'function' ? isMaterialTypeMatch(m.Type || m.type, normType) : String(m.Type || m.type || '').toLowerCase().trim() === normType));
+            const typeSubs = subsSnapshot.filter(s => s && (!s.Type || String(s.Type).toLowerCase().trim() === normType));
+            const payload = buildCompactSwrMaterialsPayload(typeMats, typeSubs, 180000);
+            if (payload) {
+              localStorage.setItem(cacheKey, payload);
+            }
+          } catch (_quotaErr) {}
+        };
+        if (typeof window !== 'undefined' && typeof window.requestIdleCallback === 'function') {
+          window.requestIdleCallback(flush, { timeout: 1800 });
+        } else {
+          flush();
         }
-      } catch (_quotaErr) {}
+      }, 220);
     }
 
 let _idleMaterialPrefetchStartedForSig = '';

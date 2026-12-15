@@ -1382,7 +1382,14 @@ window.renderAdminMonthlyAttendanceMatrix = function() {
         }
 
         const escSafe = typeof window.escapeHtml === 'function' ? window.escapeHtml : (s => String(s || ''));
-        const rowsHtml = studentList.slice(0, 150).map(u => {
+        const ATT_PAGE_SIZE = 50;
+        const attTotalPages = Math.max(1, Math.ceil(studentList.length / ATT_PAGE_SIZE));
+        let attPage = Math.max(1, Math.min(attTotalPages, Number(window._rpAdminAttMatrixPage || 1)));
+        window._rpAdminAttMatrixPage = attPage;
+        const attStartIdx = (attPage - 1) * ATT_PAGE_SIZE;
+        const pageStudents = studentList.slice(attStartIdx, attStartIdx + ATT_PAGE_SIZE);
+
+        const rowsHtml = pageStudents.map(u => {
             const uname = u.Name || u.Username || u.UserID || 'Student';
             const uKey = String(uname).toLowerCase().trim();
             const uidKey = String(u.UserID || u.userId || '').toLowerCase().trim();
@@ -1444,7 +1451,16 @@ window.renderAdminMonthlyAttendanceMatrix = function() {
             `;
         }).join('');
 
-        const avgPresentDays = (totalPresentCells / Math.max(1, studentList.length)).toFixed(1);
+        const avgPresentDays = (totalPresentCells / Math.max(1, pageStudents.length)).toFixed(1);
+        const attPagerHtml = attTotalPages > 1
+            ? `<div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-top:10px; font-size:12px;">
+                <span style="color:var(--text-muted); font-weight:700;">Showing ${attStartIdx + 1}–${Math.min(studentList.length, attStartIdx + pageStudents.length)} of ${studentList.length} students (Page ${attPage}/${attTotalPages})</span>
+                <div style="display:inline-flex; gap:6px;">
+                    <button type="button" class="btn btn-secondary btn-sm" ${attPage <= 1 ? 'disabled' : ''} onclick="window._rpAdminAttMatrixPage=Math.max(1,(window._rpAdminAttMatrixPage||1)-1); window.renderAdminMonthlyAttendanceMatrix();">← Prev</button>
+                    <button type="button" class="btn btn-secondary btn-sm" ${attPage >= attTotalPages ? 'disabled' : ''} onclick="window._rpAdminAttMatrixPage=(window._rpAdminAttMatrixPage||1)+1; window.renderAdminMonthlyAttendanceMatrix();">Next →</button>
+                </div>
+               </div>`
+            : '';
 
         container.innerHTML = `
             <div class="rp-att-kpi-strip">
@@ -1487,6 +1503,7 @@ window.renderAdminMonthlyAttendanceMatrix = function() {
                     <tbody>${rowsHtml}</tbody>
                 </table>
             </div>
+            ${attPagerHtml}
         `;
         const scrollWrap = document.getElementById('admin-att-matrix-scroll-wrap');
         if (scrollWrap && !scrollWrap.dataset.hWheelBound) {
@@ -1596,13 +1613,22 @@ window.exportAdminMonthlyAttendanceMatrixCSV = function() {
 
 onWindowLoad(() => {
         setTimeout(() => {
-            window.renderWeeklyStudyPlanner();
-            window.renderDashboardWeakOutlinesVault();
+            const activeTab = String(portalState.activeTab || '').toLowerCase();
+            // Only render hidden dedicated-tab widgets when their view is actually active (prevents building 10,000+ hidden DOM nodes during initial boot)
+            if (activeTab === 'planner-goals' && typeof window.renderWeeklyStudyPlanner === 'function') {
+                window.renderWeeklyStudyPlanner();
+            }
+            if (activeTab === 'weak-vault' && typeof window.renderDashboardWeakOutlinesVault === 'function') {
+                window.renderDashboardWeakOutlinesVault();
+            }
             updateCbtRevisionCountsUI();
-            window.updateAdminTelemetryKpiStrip();
-            const __bootRole = String((window.currentUser && (window.currentUser.role || window.currentUser.Role)) || '').toLowerCase().trim();
-            if (window.currentUser && (__bootRole === 'admin' || __bootRole === 'superadmin')) {
-                window.renderAdminMonthlyAttendanceMatrix();
+            if (activeTab === 'admin') {
+                window.updateAdminTelemetryKpiStrip();
+                const activeAdminSub = document.querySelector('#admin-main-subtab-bar .subtab-btn.active')?.getAttribute('data-admin-subtab');
+                const __bootRole = String((window.currentUser && (window.currentUser.role || window.currentUser.Role)) || '').toLowerCase().trim();
+                if (activeAdminSub === 'attendance-matrix' && window.currentUser && (__bootRole === 'admin' || __bootRole === 'superadmin')) {
+                    window.renderAdminMonthlyAttendanceMatrix();
+                }
             }
             if (typeof window.checkAndRenderSubscriptionExpiryAutomation === 'function') {
                 window.checkAndRenderSubscriptionExpiryAutomation();
@@ -1611,8 +1637,6 @@ onWindowLoad(() => {
                 window.renderScheduledLiveMockWindowBanner();
             }
         }, 350);
-
-        
     });
 
 window.__enterpriseSuiteState = {
@@ -2208,6 +2232,7 @@ onDomReady(function() {
     };
 
     if (typeof MutationObserver !== 'undefined' && document.body) {
+      const appViewportEl = document.getElementById('app-viewport');
       new MutationObserver((mutations) => {
         for (let i = 0; i < mutations.length; i++) {
           const m = mutations[i];
@@ -2220,6 +2245,10 @@ onDomReady(function() {
             if (m.target === document.body) {
               scheduleSync();
               return;
+            }
+            // Fast-path: bulk card/table renders inside #app-viewport views are never top-level modals
+            if (appViewportEl && appViewportEl.contains(m.target) && !isOverlayRelevantNode(m.target)) {
+              continue;
             }
             for (let j = 0; j < m.addedNodes.length; j++) {
               if (isOverlayRelevantNode(m.addedNodes[j])) {
@@ -5098,7 +5127,7 @@ export function initExamCrashRecoveryHooks() {
     });
 
     // Harden exam typing inputs once at boot and whenever an exam input is newly mounted (date inputs are already handled by main.ts)
-    const EXAM_INPUT_IDS = ['test-user-input', 'learning-user-input', 'learning-typing-input', 'transcribe-input', 'audio-transcription-box'];
+    const EXAM_INPUT_IDS = ['test-user-input', 'learning-user-input', 'transcribe-input', 'audio-transcription-box'];
     const hardenExamInputs = () => {
       let allBound = true;
       for (let i = 0; i < EXAM_INPUT_IDS.length; i++) {

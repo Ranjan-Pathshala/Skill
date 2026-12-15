@@ -25,6 +25,7 @@ import {
   computeApiTimeoutBudget,
   computeLoaderWatchdogConfig,
   sanitizeFastCacheValue,
+  sanitizeMaterialForStorage,
   shouldMarkGasProxyUnavailable,
   shouldRetryFailedApiRequest
 } from '../utils/loadingStability.ts';
@@ -1313,28 +1314,42 @@ function flushFastPortalCacheNow() {
       _fastCacheSaveTimer = null;
       _fastCacheIdleId = null;
       try {
-        // Avoid duplicating heavy arrays (materials, subtabs, history) inside globalData
+        // Avoid duplicating heavy arrays (materials, subtabs, history, leaderboardHistory, batchStudentRoster) inside globalData
         const slimGlobal = portalState.globalData ? { ...portalState.globalData } : {};
         delete slimGlobal.materials;
         delete slimGlobal.subtabs;
         delete slimGlobal.history;
         delete slimGlobal.userHistory;
+        delete slimGlobal.leaderboardHistory;
+        delete slimGlobal.batchStudentRoster;
+        delete slimGlobal.users;
+        if (Array.isArray(slimGlobal.announcements) && slimGlobal.announcements.length > 30) {
+          slimGlobal.announcements = slimGlobal.announcements.slice(0, 30);
+        }
+        if (Array.isArray(slimGlobal.homework) && slimGlobal.homework.length > 40) {
+          slimGlobal.homework = slimGlobal.homework.slice(0, 40);
+        }
 
         const currentUid = String(portalState.currentUser?.userId || '').trim();
         if (!currentUid) return;
+        const compactMaterials = (Array.isArray(portalState.materialsData) ? portalState.materialsData : [])
+          .slice(0, 650)
+          .map(sanitizeMaterialForStorage)
+          .filter(Boolean);
         const payload = {
           ownerUserId: currentUid,
           globalData: slimGlobal,
-          materialsData: portalState.materialsData || [],
-          subtabsData: portalState.subtabsData || [],
-          allTestHistoryList: (portalState.allTestHistoryList || []).slice(0, 120),
-          adminUsers: (portalState.adminData && Array.isArray(portalState.adminData.users)) ? portalState.adminData.users : [],
+          materialsData: compactMaterials,
+          subtabsData: (portalState.subtabsData || []).slice(0, 150),
+          allTestHistoryList: (portalState.allTestHistoryList || []).slice(0, 60),
           savedAt: Date.now()
         };
 
         // Strip oversized inline base64 data URIs & multi-KB raw passage blobs from localStorage cache so mobile devices never stutter on stringify/write
         const serialized = JSON.stringify(payload, sanitizeFastCacheValue);
-        localStorage.setItem(FAST_CACHE_KEY, serialized);
+        if (serialized.length <= 550000) {
+          localStorage.setItem(FAST_CACHE_KEY, serialized);
+        }
       } catch (e) {}
     }
 
@@ -2539,10 +2554,7 @@ export async function syncPortalDataInBackground(force = false) {
               portalState.globalData.overallTopWords = dashRes.overallTopWords;
             }
             portalState.globalData._dashboardDataLoadedAtMs = Date.now();
-            if (typeof window.seedWeakVaultFromHistoryOrMaterials === 'function') {
-              try { window.seedWeakVaultFromHistoryOrMaterials(); } catch (e) {}
-            }
-            if (typeof window.renderDashboardWeeklyErrorTrendSummary === 'function') {
+            if (portalState.activeTab === 'dashboard' && typeof window.renderDashboardWeeklyErrorTrendSummary === 'function') {
               try { window.renderDashboardWeeklyErrorTrendSummary(); } catch (e) {}
             }
             if (dashRes.telegramConfig && typeof dashRes.telegramConfig === 'object' && typeof window.hydrateTelegramConfigFromServer === 'function') {
@@ -2587,16 +2599,30 @@ export async function syncPortalDataInBackground(force = false) {
               if (bs.parentEmail) portalState.currentUser.parentEmail = bs.parentEmail;
               try { localStorage.setItem('steno_user', JSON.stringify(portalState.currentUser)); } catch (e) {}
               if (typeof renderDashboardFreeTierNotice === 'function') renderDashboardFreeTierNotice();
-              if (typeof syncProfileTabUI === 'function') syncProfileTabUI();
-            }
-            scanAndNotifyRecentUploads24h(dashRes);
-            if (typeof pruneExpiredNotifications24h === 'function') {
-              pruneExpiredNotifications24h();
+              if (portalState.activeTab === 'profile' && typeof syncProfileTabUI === 'function') syncProfileTabUI();
             }
             saveFastPortalCache();
             updateNavTabsMaintenanceBadges();
-            if (typeof window.populateAllBatchSelectDropdowns === 'function') {
+            if (portalState.activeTab === 'admin' && typeof window.populateAllBatchSelectDropdowns === 'function') {
               try { window.populateAllBatchSelectDropdowns(); } catch (_bErr) {}
+            }
+            // Defer non-critical background scans (Weak Vault diffing & 24h notification scan) until after active view paints
+            const _postSyncDashRef = dashRes;
+            const _runPostSyncBackgroundChores = () => {
+              try {
+                if (typeof window.seedWeakVaultFromHistoryOrMaterials === 'function') {
+                  window.seedWeakVaultFromHistoryOrMaterials();
+                }
+              } catch (_e1) {}
+              try { scanAndNotifyRecentUploads24h(_postSyncDashRef); } catch (_e2) {}
+              try {
+                if (typeof pruneExpiredNotifications24h === 'function') pruneExpiredNotifications24h();
+              } catch (_e3) {}
+            };
+            if (typeof window !== 'undefined' && typeof window.requestIdleCallback === 'function') {
+              window.requestIdleCallback(_runPostSyncBackgroundChores, { timeout: 1500 });
+            } else {
+              setTimeout(_runPostSyncBackgroundChores, 180);
             }
 
             // Compute post-sync signatures so already-loaded tabs only re-render when new/updated data arrives
@@ -2794,16 +2820,21 @@ export async function initApp() {
           requestAnimationFrame(() => renderDashboardUI());
         }
         if (isAdminRole && initialRestoreTab !== 'admin') {
-          setTimeout(() => {
+          // Defer silent admin data pre-warm until browser is idle — do not mount heavy hidden Admin DOM while on Dashboard
+          const _warmAdminDataIdle = () => {
             try {
-              if (typeof window.ensureAdminViewMounted === 'function') {
-                window.ensureAdminViewMounted();
-              }
-              if (typeof window.loadAdminData === 'function') {
+              if (portalState.currentUser && typeof window.loadAdminData === 'function') {
                 window.loadAdminData(true);
               }
             } catch (_admWarmErr) {}
-          }, 250);
+          };
+          setTimeout(() => {
+            if (typeof window.requestIdleCallback === 'function') {
+              window.requestIdleCallback(_warmAdminDataIdle, { timeout: 2500 });
+            } else {
+              _warmAdminDataIdle();
+            }
+          }, 1200);
         }
       } else {
         const notifBtn = document.getElementById('header-notification-bell-btn');
@@ -6809,14 +6840,15 @@ if (portalHooks && typeof portalHooks.on === 'function' && !window._rpCrossPorta
     // Debounce cross-portal refresh so rapid edits coalesce cleanly
     if (window._rpCrossPortalSyncTimer) clearTimeout(window._rpCrossPortalSyncTimer);
     window._rpCrossPortalSyncTimer = setTimeout(() => {
-      try { if (typeof window.renderLiveTestsEverywhere === 'function') window.renderLiveTestsEverywhere(); } catch (_e) {}
-      try { if (typeof window.renderDedicatedLiveTestsTab === 'function') window.renderDedicatedLiveTestsTab(); } catch (_e) {}
-      try { if (typeof renderCbtTestCatalog === 'function' && !window.isCbtExamActive) renderCbtTestCatalog(); } catch (_e) {}
-      try { if (typeof renderPitmanList === 'function') renderPitmanList(portalState.currentSubtabFilter?.pitman || 'ALL'); } catch (_e) {}
-      try { if (typeof renderMaterialsList === 'function') {
-        ['pdf', 'audio', 'words'].forEach(t => renderMaterialsList(t, portalState.currentSubtabFilter?.[t] || 'ALL'));
-      } } catch (_e) {}
-      try { if (typeof renderVideoCourseView === 'function' && portalState.activeTab === 'videocourse') renderVideoCourseView(); } catch (_e) {}
+      const curTab = String(portalState.activeTab || '').toLowerCase();
+      try { if (typeof window.resetLoadedMaterialTabsCache === 'function') window.resetLoadedMaterialTabsCache(); } catch (_e) {}
+      try { if (curTab === 'dashboard' && typeof window.renderLiveTestsEverywhere === 'function') window.renderLiveTestsEverywhere(); } catch (_e) {}
+      try { if (curTab === 'livetests' && typeof window.renderDedicatedLiveTestsTab === 'function') window.renderDedicatedLiveTestsTab(); } catch (_e) {}
+      try { if (curTab === 'cbttest' && typeof renderCbtTestCatalog === 'function' && !window.isCbtExamActive) renderCbtTestCatalog(); } catch (_e) {}
+      try { if (curTab === 'pitman' && typeof renderPitmanList === 'function') renderPitmanList(portalState.currentSubtabFilter?.pitman || 'ALL'); } catch (_e) {}
+      try { if ((curTab === 'pdf' || curTab === 'audio') && typeof renderMaterialsList === 'function') renderMaterialsList(curTab, portalState.currentSubtabFilter?.[curTab] || 'ALL'); } catch (_e) {}
+      try { if (curTab === 'words' && typeof renderWords === 'function') renderWords(); } catch (_e) {}
+      try { if (curTab === 'videocourse' && typeof renderVideoCourseView === 'function') renderVideoCourseView(); } catch (_e) {}
       try { syncPortalDataInBackground(true); } catch (_e) {}
     }, 350);
   });

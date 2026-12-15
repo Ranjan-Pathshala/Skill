@@ -103,6 +103,13 @@ function initScrollRevealAnimations(): void {
       }
       let hasElementAdds = false;
       for (let i = 0; i < mutations.length; i++) {
+        const tgt = mutations[i].target as Element | null;
+        if (tgt && tgt.nodeType === 1) {
+          const hostView = tgt.closest ? tgt.closest('.app-view') : null;
+          if (hostView && !hostView.classList.contains('active') && !hostView.classList.contains('active-view')) {
+            continue;
+          }
+        }
         const added = mutations[i].addedNodes;
         for (let j = 0; j < added.length; j++) {
           const node = added[j];
@@ -118,7 +125,8 @@ function initScrollRevealAnimations(): void {
         timer = undefined;
         if (pendingRoots.size > 30) {
           pendingRoots.clear();
-          observeTargets(viewport);
+          const activeView = viewport.querySelector('.app-view.active, .app-view.active-view');
+          observeTargets(activeView || viewport);
           return;
         }
         const batch = Array.from(pendingRoots);
@@ -127,7 +135,7 @@ function initScrollRevealAnimations(): void {
           const el = batch[k];
           if (el.isConnected) observeTargets(el);
         }
-      }, 220);
+      }, 260);
     });
     mo.observe(viewport, { childList: true, subtree: true });
   }
@@ -403,7 +411,8 @@ function initPwaAndMobileDateEnhancers(): void {
       debounceTimer = undefined;
       if (pendingRoots.size > 30) {
         pendingRoots.clear();
-        syncDateInputs(document);
+        const activeView = document.querySelector('.app-view.active, .app-view.active-view');
+        syncDateInputs(activeView || document);
         return;
       }
       pendingRoots.forEach((el) => {
@@ -436,16 +445,29 @@ function initPwaAndMobileDateEnhancers(): void {
       let queued = false;
       for (const m of mutations) {
         if (!m.addedNodes || m.addedNodes.length === 0) continue;
+        const tgt = m.target as Element | null;
+        if (tgt && tgt.nodeType === 1) {
+          const hostView = tgt.closest ? tgt.closest('.app-view') : null;
+          if (hostView && !hostView.classList.contains('active') && !hostView.classList.contains('active-view')) {
+            continue;
+          }
+        }
         for (let i = 0; i < m.addedNodes.length; i++) {
           const node = m.addedNodes[i];
           if (node.nodeType === 1) {
-            pendingRoots.add(node as Element);
+            const el = node as Element;
+            const tag = el.tagName;
+            // Skip plain text/badge/row elements that cannot contain date inputs unless they are containers/inputs
+            if (tag === 'SPAN' || tag === 'I' || tag === 'IMG' || tag === 'STRONG' || tag === 'BUTTON' || tag === 'OPTION') {
+              continue;
+            }
+            pendingRoots.add(el);
             queued = true;
           }
         }
       }
       if (queued && !debounceTimer) {
-        debounceTimer = window.setTimeout(flushPendingDateRoots, 220);
+        debounceTimer = window.setTimeout(flushPendingDateRoots, 280);
       }
     });
     dateMo.observe(document.body, { childList: true, subtree: true });

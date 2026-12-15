@@ -17,6 +17,7 @@ import { initLearningTypingTutor, renderVideoCourseList } from './videoAndTutor.
 import { getUniversalUrl, renderMaterialsList, renderPitmanList, renderWords } from './typingAndEvaluation.js';
 import { parseCbtQuestionsPayload } from '../utils/cbtParser.ts';
 import { computeLeaderboardDualSpeeds } from '../utils/enterpriseHelpers.ts';
+import { invalidateMemoizedJsonStorage, readMemoizedJsonStorage, sanitizeFastCacheValue, sanitizeMaterialForStorage } from '../utils/loadingStability.ts';
 
 const loadShorthandPadsFromServer = (...args) => (typeof window.loadShorthandPadsFromServer === 'function' ? window.loadShorthandPadsFromServer(...args) : undefined);
 
@@ -102,25 +103,42 @@ function hydrateAdminDataFromFastCache() {
   }
 }
 
+let _adminFastCacheTimer = null;
+
 function saveAdminDataToFastCache(dataObj) {
-  try {
-    if (!dataObj || typeof dataObj !== 'object') return;
-    const uid = String(portalState.currentUser?.userId || portalState.currentUser?.UserID || '').trim().toLowerCase();
-    // Keep cache compact (<1.5MB) so localStorage stays super fast
-    const compactSnap = {
-      ...dataObj,
-      users: Array.isArray(dataObj.users) ? dataObj.users.slice(0, 600) : [],
-      materials: Array.isArray(dataObj.materials) ? dataObj.materials.slice(0, 500) : [],
-      logs: Array.isArray(dataObj.logs) ? dataObj.logs.slice(0, 120) : [],
-      history: Array.isArray(dataObj.history) ? dataObj.history.slice(0, 150) : [],
-      feedback: Array.isArray(dataObj.feedback) ? dataObj.feedback.slice(0, 120) : [],
-      feeLedger: Array.isArray(dataObj.feeLedger) ? dataObj.feeLedger.slice(0, 150) : []
+  if (!dataObj || typeof dataObj !== 'object') return;
+  if (_adminFastCacheTimer) clearTimeout(_adminFastCacheTimer);
+  const dataRef = dataObj;
+  // Defer compact sanitized Admin cache serialization to idle so data loads never freeze the main thread
+  _adminFastCacheTimer = setTimeout(() => {
+    _adminFastCacheTimer = null;
+    const flush = () => {
+      try {
+        const uid = String(portalState.currentUser?.userId || portalState.currentUser?.UserID || '').trim().toLowerCase();
+        const compactMaterials = Array.isArray(dataRef.materials)
+          ? dataRef.materials.slice(0, 400).map(sanitizeMaterialForStorage).filter(Boolean)
+          : [];
+        const compactSnap = {
+          ...dataRef,
+          users: Array.isArray(dataRef.users) ? dataRef.users.slice(0, 400) : [],
+          materials: compactMaterials,
+          logs: Array.isArray(dataRef.logs) ? dataRef.logs.slice(0, 100) : [],
+          history: Array.isArray(dataRef.history) ? dataRef.history.slice(0, 100) : [],
+          feedback: Array.isArray(dataRef.feedback) ? dataRef.feedback.slice(0, 100) : [],
+          feeLedger: Array.isArray(dataRef.feeLedger) ? dataRef.feeLedger.slice(0, 100) : []
+        };
+        const serialized = JSON.stringify({ savedAt: Date.now(), ownerId: uid, data: compactSnap }, sanitizeFastCacheValue);
+        if (serialized.length <= 550000) {
+          localStorage.setItem(ADMIN_FAST_CACHE_KEY, serialized);
+        }
+      } catch (_e) {}
     };
-    const serialized = JSON.stringify({ savedAt: Date.now(), ownerId: uid, data: compactSnap });
-    if (serialized.length <= 1800000) {
-      localStorage.setItem(ADMIN_FAST_CACHE_KEY, serialized);
+    if (typeof window !== 'undefined' && typeof window.requestIdleCallback === 'function') {
+      window.requestIdleCallback(flush, { timeout: 2000 });
+    } else {
+      flush();
     }
-  } catch (_e) {}
+  }, 450);
 }
 
 export async function loadAdminData(silentOrForce = false, options = {}) {
@@ -133,11 +151,12 @@ export async function loadAdminData(silentOrForce = false, options = {}) {
   // Seed immediately from fast local cache and already-loaded globalData so Admin paints in 0ms
   const hydratedNow = hydrateAdminDataFromFastCache();
   seedAdminDataFromGlobalDataIfEmpty();
-  if (hydratedNow && !window._rpAdminFastPaintedOnce) {
+  if (hydratedNow && !window._rpAdminFastPaintedOnce && portalState.activeTab === 'admin') {
     window._rpAdminFastPaintedOnce = true;
     const activeSubBtn0 = document.querySelector('#admin-main-subtab-bar .subtab-btn.active');
     const activeSubKey0 = activeSubBtn0?.getAttribute('data-admin-subtab') || 'content';
     requestAnimationFrame(() => {
+      if (portalState.activeTab !== 'admin') return;
       try {
         if (activeSubKey0 === 'content') {
           populateAdminSubtabsDropdown();
@@ -294,22 +313,24 @@ export async function loadAdminData(silentOrForce = false, options = {}) {
     saveFastPortalCache();
     saveAdminDataToFastCache(portalState.adminData);
 
-    applyAdminTabPermissions();
-
-    const activeSubBtn = document.querySelector('#admin-main-subtab-bar .subtab-btn.active');
-    const activeSubKey = activeSubBtn?.getAttribute('data-admin-subtab') || 'content';
-    // Render ONLY the currently active admin subtab to prevent freezing the main thread on data load
-    requestAnimationFrame(() => {
-      try {
-        if (activeSubKey === 'content') {
-          populateAdminSubtabsDropdown();
-          hydrateAdminAutoDeletePolicyUI();
-          renderAdminMaterialsTable();
+    if (portalState.activeTab === 'admin') {
+      applyAdminTabPermissions();
+      const activeSubBtn = document.querySelector('#admin-main-subtab-bar .subtab-btn.active');
+      const activeSubKey = activeSubBtn?.getAttribute('data-admin-subtab') || 'content';
+      // Render ONLY the currently active admin subtab while Admin view is actually open
+      requestAnimationFrame(() => {
+        if (portalState.activeTab !== 'admin') return;
+        try {
+          if (activeSubKey === 'content') {
+            populateAdminSubtabsDropdown();
+            hydrateAdminAutoDeletePolicyUI();
+            renderAdminMaterialsTable();
           } else {
             triggerAdminRenderer(activeSubKey);
           }
         } catch (e) {}
       });
+    }
     }
     return res;
   } finally {
@@ -2075,19 +2096,14 @@ export function saveInstituteBatchesList(list, syncToServer = true) {
     }
 
 export function getUserBatchAssignmentsMap() {
-      try {
-        const raw = localStorage.getItem(USER_BATCH_ASSIGNMENTS_KEY);
-        if (raw) {
-          const parsed = JSON.parse(raw);
-          if (parsed && typeof parsed === 'object') return parsed;
-        }
-      } catch (e) {}
-      return {};
+      const parsed = readMemoizedJsonStorage(USER_BATCH_ASSIGNMENTS_KEY, {});
+      return (parsed && typeof parsed === 'object') ? parsed : {};
     }
 
 export function saveUserBatchAssignmentsMap(map) {
       try {
         localStorage.setItem(USER_BATCH_ASSIGNMENTS_KEY, JSON.stringify(map || {}));
+        invalidateMemoizedJsonStorage(USER_BATCH_ASSIGNMENTS_KEY);
       } catch (e) {}
     }
 
@@ -2202,6 +2218,26 @@ export function evaluateClientMemberBatchAccess(userObj, targetBatch) {
       return true;
     }
 
+const _adminUsersByIdCache = new WeakMap();
+
+function _findAdminUserByIdFast(userId) {
+      const usersArr = portalState.adminData && Array.isArray(portalState.adminData.users) ? portalState.adminData.users : null;
+      if (!usersArr || usersArr.length === 0) return null;
+      let idxMap = _adminUsersByIdCache.get(usersArr);
+      if (!idxMap || idxMap._len !== usersArr.length) {
+        idxMap = new Map();
+        for (let i = 0; i < usersArr.length; i++) {
+          const u = usersArr[i];
+          if (!u) continue;
+          const idKey = String(u.UserID || u.userId || '');
+          if (idKey && !idxMap.has(idKey)) idxMap.set(idKey, u);
+        }
+        idxMap._len = usersArr.length;
+        _adminUsersByIdCache.set(usersArr, idxMap);
+      }
+      return idxMap.get(String(userId)) || null;
+    }
+
 export function userHasBatchAssigned(userId, targetBatch, fallbackFromRecord = '') {
       const targetList = normalizeBatchList(targetBatch);
       if (
@@ -2213,9 +2249,7 @@ export function userHasBatchAssigned(userId, targetBatch, fallbackFromRecord = '
       // Evaluate granular Member Batch Access Scope (Past / Current / Upcoming / Custom) across ANY of the target batches
       const matchedUser = (portalState.currentUser && String(portalState.currentUser.userId) === String(userId))
         ? portalState.currentUser
-        : ((portalState.adminData && Array.isArray(portalState.adminData.users))
-            ? portalState.adminData.users.find(u => String(u.UserID || u.userId) === String(userId))
-            : null);
+        : _findAdminUserByIdFast(userId);
 
       if (matchedUser && targetList.some(tb => evaluateClientMemberBatchAccess(matchedUser, tb))) {
         return true;
@@ -2311,17 +2345,14 @@ export function getBatchMonitorsMap() {
       let localMap = {};
       let localExplicitEmpty = new Set();
       try {
-        const raw = localStorage.getItem(BATCH_MONITORS_STORAGE_KEY);
-        if (raw) {
-          const parsed = JSON.parse(raw);
-          if (parsed && typeof parsed === 'object') {
-            localMap = parsed;
-            Object.keys(parsed).forEach(k => {
-              if (Array.isArray(parsed[k]) && parsed[k].length === 0) {
-                localExplicitEmpty.add(k);
-              }
-            });
-          }
+        const parsed = readMemoizedJsonStorage(BATCH_MONITORS_STORAGE_KEY, null);
+        if (parsed && typeof parsed === 'object') {
+          localMap = parsed;
+          Object.keys(parsed).forEach(k => {
+            if (Array.isArray(parsed[k]) && parsed[k].length === 0) {
+              localExplicitEmpty.add(k);
+            }
+          });
         }
       } catch (e) {}
       const serverGlobalMap = (portalState.globalData && (portalState.globalData.batchMonitorsMap || portalState.globalData.batchMonitors) && typeof (portalState.globalData.batchMonitorsMap || portalState.globalData.batchMonitors) === 'object')
@@ -2366,6 +2397,7 @@ export function saveBatchMonitorsMap(mapObj) {
       }
       try {
         localStorage.setItem(BATCH_MONITORS_STORAGE_KEY, JSON.stringify(normalized));
+        invalidateMemoizedJsonStorage(BATCH_MONITORS_STORAGE_KEY);
       } catch (e) {}
       const cleanForMemory = {};
       Object.keys(normalized).forEach(k => {
@@ -4347,8 +4379,26 @@ export function populateAllBatchSelectDropdowns() {
         if (visibleBatches.length === 0) {
           chipsBar.innerHTML = `<span style="font-size:12px; color:var(--text-muted); padding:8px;">No batches match "${escapeHtml(chipQuery)}".</span>`;
         } else {
+          // Precompute per-batch student counts in O(users + batches) instead of O(batches * users^2)
+          const batchUserCounts = new Map();
+          const allBatchLowerList = visibleBatches.map((b) => String(b || '').trim().toLowerCase());
+          for (let ui = 0; ui < allUsersRaw.length; ui++) {
+            const u = allUsersRaw[ui];
+            if (!u) continue;
+            const uid = u.UserID || u.userId;
+            const assignedList = getUserAssignedBatchesList(uid, u.Batch || u.batch);
+            const hasAll = assignedList.includes('ALL_BATCHES');
+            const assignedSet = hasAll ? null : new Set(assignedList.map((x) => x.toLowerCase()));
+            const isMemberRole = String(u.Role || u.role || '').toLowerCase() === 'member' || Boolean(u.IsMemberAllAccess || u.isMemberAllAccess);
+            for (let bi = 0; bi < visibleBatches.length; bi++) {
+              const bKey = allBatchLowerList[bi];
+              if (hasAll || (assignedSet && assignedSet.has(bKey)) || (isMemberRole && evaluateClientMemberBatchAccess(u, visibleBatches[bi]))) {
+                batchUserCounts.set(bKey, (batchUserCounts.get(bKey) || 0) + 1);
+              }
+            }
+          }
           chipsBar.innerHTML = visibleBatches.map(b => {
-            const count = allUsersRaw.filter(u => userHasBatchAssigned(u.UserID || u.userId, b, u.Batch || u.batch)).length;
+            const count = batchUserCounts.get(String(b || '').trim().toLowerCase()) || 0;
             const safeB = escJsAttr(b);
             const canDelete = b !== 'RP-Trail';
             const admState = getBatchAdmissionState(b);

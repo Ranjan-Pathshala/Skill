@@ -24,6 +24,7 @@ import { normalizeUniversalSourceUrl } from '../utils/enterpriseHelpers.ts';
 import { registerCardBoundaryRetryHandler, renderCardBoundaryHtml, renderSectionBoundary } from '../utils/cardErrorBoundary.ts';
 import { isStrictAudioDictationReport } from '../utils/evaluationEngine.ts';
 import { buildAllowedDictationWpmOptions, clampDictationWpmForSource } from '../utils/performanceHelpers.ts';
+import { invalidateMemoizedJsonStorage, readMemoizedJsonStorage } from '../utils/loadingStability.ts';
 
 const enterImmersiveFullscreenLock = (...args) => (typeof window.enterImmersiveFullscreenLock === 'function' ? window.enterImmersiveFullscreenLock(...args) : undefined);
 const exitImmersiveFullscreenLock = (...args) => (typeof window.exitImmersiveFullscreenLock === 'function' ? window.exitImmersiveFullscreenLock(...args) : undefined);
@@ -1983,7 +1984,7 @@ export async function loadAdminLiveTestRanks(forceServer = true) {
             category: ltObj.category || '',
             startTime: ltObj.startTime || '',
             endTime: ltObj.endTime || ''
-          });
+          }, true);
           if ((window._rpTabActionEpoch || 0) !== startTabEpoch) return;
           if (res && res.aborted) return;
           if (res && res.success && Array.isArray(res.ranks)) {
@@ -2462,13 +2463,8 @@ function _getLiveAttemptUserScopeKey() {
 function _readLocalLiveTestAttemptsMap() {
       const scope = _getLiveAttemptUserScopeKey();
       if (!scope) return {};
-      try {
-        const raw = localStorage.getItem(`${_RP_LIVE_TEST_ATTEMPTS_KEY}::${scope}`);
-        const parsed = raw ? JSON.parse(raw) : {};
-        return (parsed && typeof parsed === 'object') ? parsed : {};
-      } catch (e) {
-        return {};
-      }
+      const parsed = readMemoizedJsonStorage(`${_RP_LIVE_TEST_ATTEMPTS_KEY}::${scope}`, {});
+      return (parsed && typeof parsed === 'object') ? parsed : {};
     }
 
 export function recordUserLiveTestAttempt(liveTestObj, recordPayload) {
@@ -2476,7 +2472,8 @@ export function recordUserLiveTestAttempt(liveTestObj, recordPayload) {
       const scope = _getLiveAttemptUserScopeKey();
       if (!scope) return;
       try {
-        const map = _readLocalLiveTestAttemptsMap();
+        const storageKey = `${_RP_LIVE_TEST_ATTEMPTS_KEY}::${scope}`;
+        const map = { ..._readLocalLiveTestAttemptsMap() };
         const ltId = String(liveTestObj.id).trim();
         const cu = portalState.currentUser || {};
         map[ltId] = {
@@ -2497,7 +2494,8 @@ export function recordUserLiveTestAttempt(liveTestObj, recordPayload) {
           })(),
           submittedAtMs: Date.now()
         };
-        localStorage.setItem(`${_RP_LIVE_TEST_ATTEMPTS_KEY}::${scope}`, JSON.stringify(map));
+        localStorage.setItem(storageKey, JSON.stringify(map));
+        invalidateMemoizedJsonStorage(storageKey);
       } catch (e) {}
       try {
         const dashStrip = document.getElementById('dashboard-live-tests-strip');
@@ -14967,7 +14965,7 @@ window.loadShorthandPadsFromServer = async function(targetContext = 'batchhub', 
             listEl.innerHTML = '<div style="grid-column: 1 / -1; text-align: center; padding: 20px; color: var(--text-muted); font-size: 12.5px;"><i class="fa-solid fa-spinner fa-spin"></i> Loading shorthand pad submissions from server...</div>';
         }
         try {
-            const res = await apiCall('getShorthandPads', {});
+            const res = await apiCall('getShorthandPads', {}, true);
             if (res && res.success) {
                 window.__serverShorthandPadsCache = Array.isArray(res.pads) ? res.pads : [];
                 window.__canReviewShorthandPads = Boolean(res.canReview);

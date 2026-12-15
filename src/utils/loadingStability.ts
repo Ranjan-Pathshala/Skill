@@ -157,18 +157,169 @@ export function buildCompactMaterialSignature(materials: unknown): string {
   return `${len}|${parts.join('~')}`;
 }
 
-export function sanitizeFastCacheValue(_key: string, value: unknown): unknown {
+export function sanitizeFastCacheValue(key: string, value: unknown): unknown {
   if (typeof value !== 'string') return value;
   const len = value.length;
   if (len > 12288 && value.startsWith('data:')) {
     return '';
   }
-  // Avoid serializing huge multi-KB raw passage/JSON blobs into synchronous localStorage on mobile;
-  // HTTP(S) URLs are short and always preserved intact so cards & links load instantly.
-  if (len > 12288 && !/^https?:\/\//i.test(value)) {
-    return '';
+  // Never serialize multi-KB raw passages, CBT question JSON arrays, or transcripts into synchronous localStorage;
+  // HTTP(S) URLs and short metadata strings are always preserved intact so cards & links load instantly.
+  if (len > 2500 && !/^https?:\/\//i.test(value)) {
+    const k = String(key || '').toLowerCase();
+    if (
+      len > 12288 ||
+      k === 'contentorurl' ||
+      k === 'passage' ||
+      k === 'originalpassage' ||
+      k === 'referencetext' ||
+      k === 'usertranscription' ||
+      k === 'typedtext' ||
+      k === 'extrametajson' ||
+      k === 'thumbnailurl' ||
+      k === 'questionsjson'
+    ) {
+      return '';
+    }
   }
   return value;
+}
+
+const COMPACT_MATERIAL_STRIP_KEYS = new Set([
+  'Questions',
+  'CbtQuestions',
+  'questions',
+  'cbtQuestions',
+  'ParsedQuestions',
+]);
+
+export function sanitizeMaterialForStorage(raw: unknown): Record<string, unknown> | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const src = raw as Record<string, unknown>;
+  const out: Record<string, unknown> = {};
+  const keys = Object.keys(src);
+  for (let i = 0; i < keys.length; i++) {
+    const k = keys[i];
+    if (COMPACT_MATERIAL_STRIP_KEYS.has(k)) continue;
+    const v = src[k];
+    if (typeof v === 'string') {
+      const len = v.length;
+      if (len > 4096 && v.startsWith('data:')) {
+        out[k] = '';
+        continue;
+      }
+      if (len > 1500 && !/^https?:\/\//i.test(v)) {
+        // Keep short preview or defer full text hydration from server on open
+        out[k] = '';
+        continue;
+      }
+    }
+    out[k] = v;
+  }
+  return out;
+}
+
+export function buildCompactSwrMaterialsPayload(
+  materials: unknown,
+  subtabs: unknown,
+  maxBytes = 180000
+): string | null {
+  if (!Array.isArray(materials)) return null;
+  const compactMats: Record<string, unknown>[] = [];
+  const cap = Math.min(materials.length, 400);
+  for (let i = 0; i < cap; i++) {
+    const cleaned = sanitizeMaterialForStorage(materials[i]);
+    if (cleaned) compactMats.push(cleaned);
+  }
+  const compactSubtabs = Array.isArray(subtabs) ? subtabs.slice(0, 120) : [];
+  try {
+    const serialized = JSON.stringify({
+      savedAt: Date.now(),
+      materials: compactMats,
+      subtabs: compactSubtabs,
+    });
+    if (serialized.length <= maxBytes) return serialized;
+    // If still above budget (e.g. very large word list), trim to first 160 items so SWR stays fast
+    const trimmed = JSON.stringify({
+      savedAt: Date.now(),
+      materials: compactMats.slice(0, 160),
+      subtabs: compactSubtabs,
+    });
+    return trimmed.length <= maxBytes ? trimmed : null;
+  } catch {
+    return null;
+  }
+}
+
+export function buildCompactTypeMaterialsSignature(
+  normType: string,
+  matsList: unknown,
+  subtabsList: unknown,
+  typeMatcher?: (rawType: unknown, targetType: string) => boolean
+): string {
+  const t = String(normType || '').toLowerCase().trim();
+  const matchFn = typeof typeMatcher === 'function'
+    ? typeMatcher
+    : (rawType: unknown, target: string) => String(rawType || '').toLowerCase().trim() === target;
+
+  const mArr: string[] = [];
+  if (Array.isArray(matsList)) {
+    for (let i = 0; i < matsList.length; i++) {
+      const m = matsList[i] as Record<string, unknown> | null;
+      if (!m || typeof m !== 'object') continue;
+      if (t && !matchFn(m.Type ?? m.type, t)) continue;
+      mArr.push(
+        `${m.ID || m.MaterialID || ''}|${compactFieldFingerprint(m.Title)}|` +
+        `${m.Subtab || ''}|${m.Category || ''}|${m.AccessLevel || ''}|` +
+        `${compactFieldFingerprint(m.ContentOrUrl)}|${compactFieldFingerprint(m.ThumbnailUrl)}|` +
+        `${m.Locked ? 1 : 0}`
+      );
+    }
+  }
+  mArr.sort();
+
+  const sArr: string[] = [];
+  if (Array.isArray(subtabsList)) {
+    for (let i = 0; i < subtabsList.length; i++) {
+      const s = subtabsList[i] as Record<string, unknown> | null;
+      if (!s || typeof s !== 'object') continue;
+      if (s.Type && String(s.Type).toLowerCase().trim() !== t) continue;
+      sArr.push(`${s.ID || ''}|${s.SubtabName || ''}`);
+    }
+  }
+  sArr.sort();
+
+  return `${mArr.length}::${mArr.join('||')}##${sArr.length}::${sArr.join('||')}`;
+}
+
+const _memoJsonRawByKey = new Map<string, string | null>();
+const _memoJsonValByKey = new Map<string, unknown>();
+
+export function readMemoizedJsonStorage<T>(key: string, fallback: T): T {
+  if (typeof window === 'undefined' || !window.localStorage) return fallback;
+  try {
+    const raw = window.localStorage.getItem(key);
+    if (_memoJsonRawByKey.has(key) && _memoJsonRawByKey.get(key) === raw) {
+      return _memoJsonValByKey.get(key) as T;
+    }
+    if (!raw) {
+      _memoJsonRawByKey.delete(key);
+      _memoJsonValByKey.delete(key);
+      return fallback;
+    }
+    const parsed = JSON.parse(raw);
+    const resolved = (parsed !== null && parsed !== undefined) ? (parsed as T) : fallback;
+    _memoJsonRawByKey.set(key, raw);
+    _memoJsonValByKey.set(key, resolved);
+    return resolved;
+  } catch {
+    return fallback;
+  }
+}
+
+export function invalidateMemoizedJsonStorage(key: string): void {
+  _memoJsonRawByKey.delete(key);
+  _memoJsonValByKey.delete(key);
 }
 
 export function isSafeOverlayAssetUrl(rawUrl: unknown): boolean {
