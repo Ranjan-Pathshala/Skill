@@ -17,7 +17,7 @@ import { buildAlphabetBar, initTypingTestWizard, loadTestHistory, populateWordsC
 import { renderCbtTestCatalog } from './cbtArena.js';
 import { parseBooleanFlag, resolveAllowedStudentPortalTabs } from '../utils/permissions.ts';
 import { canUserAccessRouteTab, isAdminOrAboveUser } from '../utils/rbac.ts';
-import { isKnownStaticHost } from '../core/config.ts';
+import { ALL_STUDENT_PORTAL_TABS as CORE_STUDENT_PORTAL_TABS, isKnownStaticHost } from '../core/config.ts';
 import { computeTotalActiveStudySeconds } from '../utils/performanceHelpers.ts';
 import { prewarmPdfJs } from '../utils/lazyScripts.ts';
 import { ensureAdminViewMounted, isAdminViewMounted } from '../templates/mountShell.ts';
@@ -308,12 +308,7 @@ window.currentActiveViewName = 'dashboard';
 
 export const MAINTENANCE_STORAGE_KEY = 'rp_skill_maintenance_config_v1';
 
-export const ALL_STUDENT_PORTAL_TABS = [
-  'auth', 'dashboard', 'profile', 'buy-plans', 'books', 'batch-leaderboard', 'attendance-matrix', 'planner-goals',
-  'batchhub', 'weak-vault', 'cbt-revision',
-  'livetests', 'videocourse', 'words', 'pdf', 'audio',
-  'pitman', 'learningtyping', 'typingtest', 'cbttest', 'test', 'feedback'
-];
+export const ALL_STUDENT_PORTAL_TABS = ['auth', ...CORE_STUDENT_PORTAL_TABS];
 
 export function getAllowedStudentPortalTabsForUser(userObj) {
   if (!userObj) return ALL_STUDENT_PORTAL_TABS.slice();
@@ -1184,38 +1179,6 @@ export function switchAuthTab(type) {
   document.getElementById('btn-show-login')?.classList.toggle('active', type === 'login');
   document.getElementById('btn-show-signup')?.classList.toggle('active', type === 'signup');
 }
-
-document.addEventListener('keydown', (ev) => {
-  if (ev.ctrlKey && ev.altKey && ev.shiftKey && (ev.code === 'KeyD' || ev.key === 'D' || ev.key === 'd')) {
-    ev.preventDefault();
-    try {
-      if (window.parent && window.parent !== window) {
-        window.parent.postMessage({ type: 'RP_HIDDEN_DOWNLOAD_CODE', target: 'all' }, window.location.origin);
-        return;
-      }
-    } catch (e) {}
-    const triggerDirect = async (endpoint, filename) => {
-      try {
-        const resp = await fetch(endpoint, { credentials: 'same-origin', cache: 'no-store' });
-        if (!resp.ok) return;
-        const blob = await resp.blob();
-        const url = URL.createObjectURL(blob);
-        const a = document.createElement('a');
-        a.href = url;
-        a.download = filename;
-        a.style.display = 'none';
-        document.body.appendChild(a);
-        a.click();
-        setTimeout(() => { URL.revokeObjectURL(url); a.remove(); }, 1500);
-      } catch (err) {}
-    };
-    if (window._rpGasProxyUnavailable || (typeof window.isKnownStaticHost === 'function' && window.isKnownStaticHost())) {
-      if (typeof showToast === 'function') showToast('Source bundle download is available when running the Node server.');
-      return;
-    }
-    triggerDirect('/api/download/indexa', 'Indexa.html').then(() => setTimeout(() => triggerDirect('/api/download/code-gs', 'Code.gs'), 450));
-  }
-});
 
 export function togglePasswordVisibility(fieldId, iconElem) {
   const field = document.getElementById(fieldId);

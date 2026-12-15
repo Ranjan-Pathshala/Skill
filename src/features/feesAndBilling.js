@@ -4668,7 +4668,7 @@ window.renderAdminFeesManager = async function (forceFetch = false) {
           const cleanRem = cleanFeeRemarksForDisplay(r.Remarks);
           const pendingIncludedBooks = normalizePlanIncludedBooks(r.IncludedBooks || r.includedBooks);
           const pendingBooksHtml = pendingIncludedBooks.length > 0
-            ? `<div style="margin-top:4px; display:flex; flex-wrap:wrap; gap:4px;">${renderIncludedBooksBadgesHtml(pendingIncludedBooks, cfg)}</div>`
+            ? `<div style="margin-top:4px; display:flex; flex-wrap:wrap; gap:4px;">${renderIncludedBooksBadgesHtml(pendingIncludedBooks)}</div>`
             : '';
           const shipAddr = String(r.ShippingAddress || r.shippingAddress || '').trim();
           const shipCity = String(r.City || r.city || '').trim();

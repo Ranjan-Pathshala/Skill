@@ -6276,8 +6276,40 @@ export function mountServerPaginationToolbar() {
 
 window.rpAudioCacheManager = (function () {
     const CACHE_NAME = 'rp-skill-dictation-audio-v1';
+    const MAX_BLOB_URLS = 8;
     const blobUrlMap = new Map();
     const inFlightMap = new Map();
+
+    function setBoundedBlobUrl(key, objUrl) {
+      if (blobUrlMap.has(key)) {
+        const prev = blobUrlMap.get(key);
+        blobUrlMap.delete(key);
+        if (prev && prev !== objUrl) {
+          try { URL.revokeObjectURL(prev); } catch (_r) {}
+        }
+      }
+      while (blobUrlMap.size >= MAX_BLOB_URLS) {
+        const oldestKey = blobUrlMap.keys().next().value;
+        if (!oldestKey) break;
+        const oldestUrl = blobUrlMap.get(oldestKey);
+        blobUrlMap.delete(oldestKey);
+        if (oldestUrl) {
+          try { URL.revokeObjectURL(oldestUrl); } catch (_r) {}
+        }
+      }
+      blobUrlMap.set(key, objUrl);
+    }
+
+    function clearBlobUrls() {
+      for (const objUrl of blobUrlMap.values()) {
+        try { URL.revokeObjectURL(objUrl); } catch (_r) {}
+      }
+      blobUrlMap.clear();
+    }
+
+    if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+      window.addEventListener('pagehide', clearBlobUrls);
+    }
 
     function isCacheableHttpAudio(url) {
       const s = String(url || '').trim();
@@ -6289,7 +6321,12 @@ window.rpAudioCacheManager = (function () {
     async function prebufferUrl(url) {
       if (!isCacheableHttpAudio(url)) return null;
       if (String(url).startsWith('/api/media-proxy') && window.__RP_MEDIA_PROXY_AVAILABLE__ === false) return null;
-      if (blobUrlMap.has(url)) return blobUrlMap.get(url);
+      if (blobUrlMap.has(url)) {
+        const hitUrl = blobUrlMap.get(url);
+        blobUrlMap.delete(url);
+        blobUrlMap.set(url, hitUrl);
+        return hitUrl;
+      }
       if (inFlightMap.has(url)) return inFlightMap.get(url);
 
       const job = (async () => {
@@ -6319,7 +6356,7 @@ window.rpAudioCacheManager = (function () {
             const blob = await cachedResp.blob();
             if (blob && blob.size > 0) {
               const objUrl = URL.createObjectURL(blob);
-              blobUrlMap.set(url, objUrl);
+              setBoundedBlobUrl(url, objUrl);
               return objUrl;
             }
           }
@@ -6353,6 +6390,7 @@ window.rpAudioCacheManager = (function () {
     }
 
     return {
+      clearBlobUrls,
       CACHE_NAME,
       getCachedBlobUrl: (url) => blobUrlMap.get(url) || null,
       prebufferUrl,

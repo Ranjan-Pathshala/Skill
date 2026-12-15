@@ -1601,6 +1601,14 @@ async function handleMediaProxy(req: Request, res: Response): Promise<void> {
   let headersWritten = false;
   let clientClosed = false;
 
+  let waitingDiskDrain = false;
+  let waitingResDrain = false;
+  const resumeStreamIfReady = () => {
+    if (!waitingDiskDrain && !waitingResDrain && !nodeStream.destroyed) {
+      nodeStream.resume();
+    }
+  };
+
   if (shouldTeeToDisk) {
     try {
       ensureDiskCacheDir();
@@ -1620,6 +1628,10 @@ async function handleMediaProxy(req: Request, res: Response): Promise<void> {
       INFLIGHT_DISK_DOWNLOADS.set(cacheKey, inflightPromise);
       diskWriteStream.on('error', () => {
         diskAborted = true;
+        if (waitingDiskDrain) {
+          waitingDiskDrain = false;
+          resumeStreamIfReady();
+        }
         setDiskDownloadProgress(cacheKey, { receivedBytes: writtenBytes, totalBytes: parsedLen, status: 'error', error: 'Disk cache write failed.', updatedAt: Date.now() });
         try { if (tmpFilePath && fs.existsSync(tmpFilePath)) fs.unlinkSync(tmpFilePath); } catch {}
         if (resolveInflight) {
@@ -1643,6 +1655,10 @@ async function handleMediaProxy(req: Request, res: Response): Promise<void> {
 
   const abortDiskWrite = () => {
     diskAborted = true;
+    if (waitingDiskDrain) {
+      waitingDiskDrain = false;
+      resumeStreamIfReady();
+    }
     if (cacheKey) {
       setDiskDownloadProgress(cacheKey, { receivedBytes: writtenBytes, totalBytes: parsedLen, status: 'error', error: 'Stream aborted.', updatedAt: Date.now() });
     }
@@ -1702,7 +1718,16 @@ async function handleMediaProxy(req: Request, res: Response): Promise<void> {
       if (writtenBytes > MAX_DISK_SINGLE_BYTES) {
         abortDiskWrite();
       } else {
-        diskWriteStream.write(chunk);
+        const diskOk = diskWriteStream.write(chunk);
+        if (!diskOk && !waitingDiskDrain) {
+          waitingDiskDrain = true;
+          nodeStream.pause();
+          const wsRef = diskWriteStream;
+          wsRef.once('drain', () => {
+            waitingDiskDrain = false;
+            resumeStreamIfReady();
+          });
+        }
         const nowProgMs = Date.now();
         if (cacheKey && nowProgMs - lastProgressUpdateMs > 350) {
           lastProgressUpdateMs = nowProgMs;
@@ -1718,10 +1743,12 @@ async function handleMediaProxy(req: Request, res: Response): Promise<void> {
 
     if (!clientClosed && !res.writableEnded) {
       const ok = res.write(chunk);
-      if (!ok) {
+      if (!ok && !waitingResDrain) {
+        waitingResDrain = true;
         nodeStream.pause();
         res.once('drain', () => {
-          if (!nodeStream.destroyed) nodeStream.resume();
+          waitingResDrain = false;
+          resumeStreamIfReady();
         });
       }
     }
@@ -1770,6 +1797,10 @@ async function handleMediaProxy(req: Request, res: Response): Promise<void> {
 
   res.on('close', () => {
     clientClosed = true;
+    if (waitingResDrain) {
+      waitingResDrain = false;
+      resumeStreamIfReady();
+    }
     // If we aren't teeing a valid PDF to disk cache, abort upstream immediately to save bandwidth.
     // If we ARE teeing a large PDF to disk cache, let it finish cleanly in background so reopens are <2ms!
     if (!diskWriteStream || diskAborted) {
@@ -1817,7 +1848,6 @@ const GAS_USER_CACHE_TTL_MS: Record<string, { ttlMs: number; swrMs: number }> = 
   getSystemAutomationStatus: { ttlMs: 30000, swrMs: 180000 },
   getBookOrders: { ttlMs: 30000, swrMs: 240000 },
   getBookCoupons: { ttlMs: 45000, swrMs: 300000 },
-  getBookReviews: { ttlMs: 45000, swrMs: 300000 },
   getAdminLiveTestRanks: { ttlMs: 20000, swrMs: 120000 },
   getAdminAuditLogs: { ttlMs: 30000, swrMs: 180000 },
   getStudentWishlist: { ttlMs: 30000, swrMs: 240000 },
@@ -1834,12 +1864,8 @@ const GAS_USER_PRIVATE_MUTATIONS = new Set<string>([
   'saveWeeklyErrorTrend',
   'syncUserCloudState',
   'saveUserEngagementSession',
-  'updateProfile',
-  'saveParentDetails',
-  'updateOwnContactBeforeVerify',
   'sendMfaOtp',
   'sendMobileVerificationOtp',
-  'verifyMobileOtp',
   'sendWhatsAppOtp',
   'verifyWhatsAppOtp',
   'forgetPassword',
@@ -1852,6 +1878,10 @@ const GAS_USER_PRIVATE_MUTATIONS = new Set<string>([
 // Student actions that affect leaderboard/admin views but not static public rules/materials
 const GAS_USER_SHARED_MUTATIONS = new Set<string>([
   'verifyMfaOtp',
+  'updateProfile',
+  'saveParentDetails',
+  'updateOwnContactBeforeVerify',
+  'verifyMobileOtp',
   'saveTestHistory',
   'submitFeedback',
   'uploadShorthandPad',
@@ -1935,12 +1965,8 @@ function buildGasProxyCacheInfo(rawBody: string, gasUrl: string): {
       action === 'verifySession' ||
       action === 'getStreamRecord' ||
       action === 'getTestHistoryDetail' ||
-      action === 'getUserHistory' ||
-      action === 'getTestHistory' ||
-      action === 'getBookReviews' ||
       action === 'validateBookCoupon' ||
       action === 'validateFeeCoupon' ||
-      action === 'getAdminLiveTestRanks' ||
       action === 'getDriveFileBase64' ||
       action === 'getExamDraft' ||
       action === 'getWhatsAppGatewayConfig' ||
@@ -2154,11 +2180,17 @@ async function handleGasProxy(req: Request, res: Response): Promise<void> {
     if (cached) {
       const age = Date.now() - cached.cachedAt;
       if (age < cached.ttlMs) {
+        if (!hasPortalSessionCookie(req)) {
+          syncPortalSessionCookieFromGas(req, res, rawBody, cached.text);
+        }
         sendJsonWithOptionalGzip(req, res, cached.status, cached.text);
         return;
       }
       if (age < cached.swrMs) {
         // Instant SWR response (< 5ms) + refresh quietly in background
+        if (!hasPortalSessionCookie(req)) {
+          syncPortalSessionCookieFromGas(req, res, rawBody, cached.text);
+        }
         sendJsonWithOptionalGzip(req, res, cached.status, cached.text);
         if (!GAS_PROXY_INFLIGHT.has(cacheInfo.cacheKey)) {
           const bgKey = cacheInfo.cacheKey;
@@ -2168,7 +2200,9 @@ async function handleGasProxy(req: Request, res: Response): Promise<void> {
               return r;
             })
             .finally(() => {
-              GAS_PROXY_INFLIGHT.delete(bgKey);
+              if (GAS_PROXY_INFLIGHT.get(bgKey) === bgPromise) {
+                GAS_PROXY_INFLIGHT.delete(bgKey);
+              }
             });
           GAS_PROXY_INFLIGHT.set(bgKey, bgPromise);
           bgPromise.catch(() => {});
@@ -2191,6 +2225,9 @@ async function handleGasProxy(req: Request, res: Response): Promise<void> {
         });
         return;
       }
+      if (!hasPortalSessionCookie(req)) {
+        syncPortalSessionCookieFromGas(req, res, rawBody, shared.text);
+      }
       sendJsonWithOptionalGzip(req, res, shared.status, shared.text);
       return;
     } catch (err) {
@@ -2205,13 +2242,16 @@ async function handleGasProxy(req: Request, res: Response): Promise<void> {
   }
 
   const upstreamPromise = fetchUpstream();
-  if (cacheInfo.cacheKey) {
+  const trackInflight = Boolean(cacheInfo.cacheKey && !cacheInfo.forceFresh);
+  if (trackInflight && cacheInfo.cacheKey) {
     GAS_PROXY_INFLIGHT.set(cacheInfo.cacheKey, upstreamPromise);
   }
 
   try {
     const result = await upstreamPromise;
-    if (cacheInfo.cacheKey) GAS_PROXY_INFLIGHT.delete(cacheInfo.cacheKey);
+    if (trackInflight && cacheInfo.cacheKey && GAS_PROXY_INFLIGHT.get(cacheInfo.cacheKey) === upstreamPromise) {
+      GAS_PROXY_INFLIGHT.delete(cacheInfo.cacheKey);
+    }
 
     if (!result.isJson) {
       res.status(result.status >= 200 && result.status < 300 ? 502 : result.status).json({
@@ -2231,7 +2271,9 @@ async function handleGasProxy(req: Request, res: Response): Promise<void> {
     syncPortalSessionCookieFromGas(req, res, rawBody, result.text);
     sendJsonWithOptionalGzip(req, res, result.status, result.text);
   } catch (err) {
-    if (cacheInfo.cacheKey) GAS_PROXY_INFLIGHT.delete(cacheInfo.cacheKey);
+    if (trackInflight && cacheInfo.cacheKey && GAS_PROXY_INFLIGHT.get(cacheInfo.cacheKey) === upstreamPromise) {
+      GAS_PROXY_INFLIGHT.delete(cacheInfo.cacheKey);
+    }
     const isAbort = err instanceof Error && err.name === 'AbortError';
     res.status(isAbort ? 504 : 502).json({
       success: false,

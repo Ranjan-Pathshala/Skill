@@ -115,7 +115,31 @@ async function resolveFastPdfWorkerSrc(): Promise<string> {
   return pdfWorkerBlobPromise;
 }
 
+let localPdfLibPromise: Promise<boolean> | null = null;
+
 export async function ensurePdfLib(): Promise<boolean> {
+  if (typeof window !== 'undefined' && (window as unknown as Record<string, unknown>).PDFLib) {
+    return true;
+  }
+  if (!localPdfLibPromise) {
+    localPdfLibPromise = (async () => {
+      try {
+        const mod = await import('pdf-lib');
+        if (mod && mod.PDFDocument) {
+          if (typeof window !== 'undefined') {
+            (window as unknown as Record<string, unknown>).PDFLib = mod;
+          }
+          return true;
+        }
+      } catch {
+        // Fall through to CDN mirror fallback below
+      }
+      localPdfLibPromise = null;
+      return false;
+    })();
+  }
+  const localOk = await localPdfLibPromise;
+  if (localOk) return true;
   return loadExternalScriptOnce(
     'pdfLib',
     CDN_SCRIPTS.pdfLib,

@@ -21,6 +21,7 @@ import { cleanPdfAsciiText, computeTypingHighlightSegments, hasUnsupportedPdfScr
 import { ensurePdfLib } from '../utils/lazyScripts.ts';
 import { computeBatchAndAllIndiaPercentile, formatCleanSubmissionTimestamp, formatTypingPassageOptionLabel, normalizeUniversalSourceUrl, reconcileScorecardErrors } from '../utils/enterpriseHelpers.ts';
 import { computeDualTimeSpeedSummary } from '../utils/portalStats.ts';
+import { hasPdfMagic, stampTopWatermarkOnImageBytes, stampTopWatermarkOnPdfBytes } from '../utils/pdfWatermark.ts';
 
 const openTranscribeExamSelector = (...args) => (typeof window.openTranscribeExamSelector === 'function' ? window.openTranscribeExamSelector(...args) : undefined);
 const enterImmersiveFullscreenLock = (...args) => (typeof window.enterImmersiveFullscreenLock === 'function' ? window.enterImmersiveFullscreenLock(...args) : undefined);
@@ -3194,16 +3195,7 @@ export async function downloadItem(url, title, accessLevel = 'public', targetBat
         ));
     const displayLabel = String(title || baseName);
     const formatSizeMb = (b) => b >= 1048576 ? `${(b / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(b / 1024))} KB`;
-    const _hasPdfMagicHeader = (bytes) => {
-      if (!bytes || bytes.byteLength < 8) return false;
-      const limit = Math.min(bytes.byteLength - 4, 1024);
-      for (let i = 0; i <= limit; i++) {
-        if (bytes[i] === 0x25 && bytes[i + 1] === 0x50 && bytes[i + 2] === 0x44 && bytes[i + 3] === 0x46 && bytes[i + 4] === 0x2D) {
-          return true;
-        }
-      }
-      return false;
-    };
+    const _hasPdfMagicHeader = hasPdfMagic;
     const _isValidDownloadedPayload = (bytes, ctStr) => {
       if (!bytes || bytes.byteLength < 32) return false;
       if (_looksLikeHtmlBytes(bytes)) return false;
@@ -3283,25 +3275,96 @@ export async function downloadItem(url, title, accessLevel = 'public', targetBat
       let downloadedBytes = null;
       let detectedContentType = '';
       let knownTooLargeForMemory = false;
-      const MAX_IN_MEMORY_DOWNLOAD_BYTES = 25 * 1024 * 1024;
+      const MAX_MEDIA_STREAM_BYTES = 25 * 1024 * 1024;
+      const MAX_PDF_IN_MEMORY_BYTES = 420 * 1024 * 1024;
+      const MAX_IN_MEMORY_DOWNLOAD_BYTES = inferredKind === 'pdf' ? MAX_PDF_IN_MEMORY_BYTES : MAX_MEDIA_STREAM_BYTES;
+
+      const _decodeBase64ToUint8 = (b64Raw) => {
+        const cleaned = String(b64Raw || '').replace(/^data:[^;]+;base64,/i, '').replace(/\s+/g, '');
+        const bin = atob(cleaned);
+        const out = new Uint8Array(bin.length);
+        for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+        return out;
+      };
+
+      const _downloadLargePdfViaGasRangeChunks = async (totalBytesExpected, preferredChunkSize) => {
+        const totalSize = Number(totalBytesExpected || 0);
+        if (!Number.isFinite(totalSize) || totalSize <= 0 || totalSize > MAX_PDF_IN_MEMORY_BYTES) return null;
+        const chunkLen = Math.max(2 * 1024 * 1024, Math.min(8 * 1024 * 1024, Number(preferredChunkSize) || (8 * 1024 * 1024)));
+        const tasks = [];
+        for (let start = 0; start < totalSize; start += chunkLen) {
+          tasks.push({ start, end: Math.min(totalSize - 1, start + chunkLen - 1) });
+        }
+        const assembled = new Uint8Array(totalSize);
+        let completedBytes = 0;
+        let nextIdx = 0;
+        let failed = false;
+        let detectedChunkMime = 'application/pdf';
+        const concurrency = Math.min(3, tasks.length);
+
+        const fetchOneRangeWithRetry = async (task) => {
+          for (let attempt = 0; attempt < 2; attempt++) {
+            const res = await apiCall('getDriveFileBase64', {
+              fileUrl: rawUrl,
+              url: rawUrl,
+              fileId: driveId || '',
+              rangeStart: task.start,
+              rangeEnd: task.end,
+              _keepAliveOnNav: true,
+              _bypassCache: true
+            }, true);
+            if (res && res.success && res.base64) {
+              const part = _decodeBase64ToUint8(res.base64);
+              if (part.byteLength > 0) {
+                if (res.mimeType) detectedChunkMime = String(res.mimeType);
+                return part;
+              }
+            }
+            if (res && res.rangeUnsupported) return null;
+          }
+          return null;
+        };
+
+        const worker = async () => {
+          while (!failed) {
+            const idx = nextIdx++;
+            if (idx >= tasks.length) break;
+            const task = tasks[idx];
+            const partBytes = await fetchOneRangeWithRetry(task);
+            if (!partBytes) {
+              failed = true;
+              return;
+            }
+            const copyLen = Math.min(partBytes.byteLength, totalSize - task.start);
+            assembled.set(partBytes.subarray(0, copyLen), task.start);
+            completedBytes += copyLen;
+            const pctVal = Math.min(86, 16 + Math.round((completedBytes / totalSize) * 70));
+            pushHud(
+              `Downloading PDF ${formatSizeMb(completedBytes)} / ${formatSizeMb(totalSize)}...`,
+              pctVal,
+              'loading'
+            );
+          }
+        };
+
+        await Promise.all(Array.from({ length: concurrency }, () => worker()));
+        if (failed || completedBytes < Math.min(totalSize, 64)) return null;
+        return { bytes: assembled.subarray(0, completedBytes), mimeType: detectedChunkMime };
+      };
 
       // 1. Handle Data URI directly (image, PDF, audio, etc.)
       if (rawUrl.startsWith('data:')) {
         const match = rawUrl.match(/^data:([^;]+);base64,(.*)$/i);
         if (match) {
           detectedContentType = match[1] || '';
-          const cleanedB64 = String(match[2] || '').replace(/\s+/g, '');
-          const bin = atob(cleanedB64);
-          const bytes = new Uint8Array(bin.length);
-          for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
-          downloadedBytes = bytes;
+          downloadedBytes = _decodeBase64ToUint8(match[2] || '');
         }
       }
 
       // 2. Handle Blob URI directly
       if (!downloadedBytes && rawUrl.startsWith('blob:')) {
         const blobCtrl = new AbortController();
-        const blobTimer = setTimeout(() => { try { blobCtrl.abort(); } catch (_a) {} }, 15000);
+        const blobTimer = setTimeout(() => { try { blobCtrl.abort(); } catch (_a) {} }, 25000);
         try {
           const resp = await fetch(rawUrl, { signal: blobCtrl.signal });
           if (resp.ok) {
@@ -3347,16 +3410,22 @@ export async function downloadItem(url, title, accessLevel = 'public', targetBat
 
       if (!downloadedBytes && isHttp && proxyDownloadUrl && window.__RP_MEDIA_PROXY_AVAILABLE__ !== false) {
         const proxyCtrl = new AbortController();
-        const proxyTimer = setTimeout(() => { try { proxyCtrl.abort(); } catch (_a) {} }, 45000);
+        let proxyTimer = setTimeout(() => { try { proxyCtrl.abort(); } catch (_a) {} }, 60000);
+        const bumpProxyWatchdog = () => {
+          clearTimeout(proxyTimer);
+          proxyTimer = setTimeout(() => { try { proxyCtrl.abort(); } catch (_a) {} }, 60000);
+        };
         try {
           const resp = await fetch(proxyDownloadUrl, { credentials: 'same-origin', signal: proxyCtrl.signal });
           if (resp.ok) {
+            bumpProxyWatchdog();
             const ct = String(resp.headers.get('content-type') || '').toLowerCase();
             const cLen = Number(resp.headers.get('content-length') || 0);
             const isHtmlOrJson = ct.includes('text/html') || ct.includes('application/json');
             if (!isHtmlOrJson) {
-              // Large PDF/media (>25 MB, up to 400 MB+): verified non-HTML binary! Hand off directly to browser disk stream to avoid RAM crashes & survive tab switches.
-              if (cLen > MAX_IN_MEMORY_DOWNLOAD_BYTES) {
+              const isPdfResp = inferredKind === 'pdf' || ct.includes('application/pdf');
+              const activeByteCap = isPdfResp ? MAX_PDF_IN_MEMORY_BYTES : MAX_MEDIA_STREAM_BYTES;
+              if (cLen > activeByteCap) {
                 stopProgressTrickle();
                 try { await resp.body?.cancel(); } catch (_c) {}
                 _triggerNativeStreamingDownload(proxyDownloadUrl, safeFileNameWithExt, true);
@@ -3366,6 +3435,7 @@ export async function downloadItem(url, title, accessLevel = 'public', targetBat
               stopProgressTrickle();
               let unknownChunkStep = Math.max(currentHudPct, 18);
               const readRes = await _readResponseBytesWithProgress(resp, (rec, tot) => {
+                bumpProxyWatchdog();
                 let pctVal;
                 if (tot > 0) {
                   pctVal = Math.min(86, 15 + Math.round((rec / tot) * 71));
@@ -3378,11 +3448,11 @@ export async function downloadItem(url, title, accessLevel = 'public', targetBat
                   pctVal,
                   'loading'
                 );
-              }, MAX_IN_MEMORY_DOWNLOAD_BYTES);
+              }, activeByteCap);
               if (readRes.overflowed) {
                 knownTooLargeForMemory = true;
                 _triggerNativeStreamingDownload(proxyDownloadUrl, safeFileNameWithExt, true);
-                pushHud('Large file (>25 MB) streaming directly to your device...', 100, 'done', safeFileNameWithExt);
+                pushHud('Large file streaming directly to your device...', 100, 'done', safeFileNameWithExt);
                 return;
               }
               if (readRes.bytes && _isValidDownloadedPayload(readRes.bytes, ct)) {
@@ -3396,7 +3466,7 @@ export async function downloadItem(url, title, accessLevel = 'public', targetBat
         }
       }
 
-      // Helper for direct CORS download (hands off >25 MB files to native disk streaming so up to 400 MB GitHub/CDN files succeed cleanly)
+      // Helper for direct CORS download (handles up to 420 MB PDFs in memory for watermarking; streams non-PDF media >25 MB directly)
       const tryDirectCorsDownload = async () => {
         const corsCandidates = [];
         if (driveId && inferredKind === 'image') {
@@ -3416,14 +3486,21 @@ export async function downloadItem(url, title, accessLevel = 'public', targetBat
         }
         for (const candUrl of corsCandidates) {
           const corsCtrl = new AbortController();
-          const corsTimer = setTimeout(() => { try { corsCtrl.abort(); } catch (_a) {} }, 25000);
+          let corsTimer = setTimeout(() => { try { corsCtrl.abort(); } catch (_a) {} }, 45000);
+          const bumpCorsWatchdog = () => {
+            clearTimeout(corsTimer);
+            corsTimer = setTimeout(() => { try { corsCtrl.abort(); } catch (_a) {} }, 60000);
+          };
           try {
             const directResp = await fetch(candUrl, { mode: 'cors', signal: corsCtrl.signal });
             if (directResp.ok) {
+              bumpCorsWatchdog();
               const ct = String(directResp.headers.get('content-type') || '').toLowerCase();
               const cLen = Number(directResp.headers.get('content-length') || 0);
               if (!ct.includes('text/html')) {
-                if (cLen > MAX_IN_MEMORY_DOWNLOAD_BYTES) {
+                const isPdfCors = inferredKind === 'pdf' || ct.includes('application/pdf');
+                const activeByteCap = isPdfCors ? MAX_PDF_IN_MEMORY_BYTES : MAX_MEDIA_STREAM_BYTES;
+                if (cLen > activeByteCap) {
                   stopProgressTrickle();
                   try { await directResp.body?.cancel(); } catch (_c) {}
                   _triggerNativeStreamingDownload(candUrl, safeFileNameWithExt, false);
@@ -3433,16 +3510,17 @@ export async function downloadItem(url, title, accessLevel = 'public', targetBat
                 stopProgressTrickle();
                 let directStep = Math.max(currentHudPct, 30);
                 const readRes = await _readResponseBytesWithProgress(directResp, (rec, tot) => {
+                  bumpCorsWatchdog();
                   const pctVal = tot > 0 ? Math.min(86, 25 + Math.round((rec / tot) * 61)) : (directStep = Math.min(84, directStep + 3));
                   pushHud(
                     tot > 0 ? `Downloading ${formatSizeMb(rec)} / ${formatSizeMb(tot)}` : `Downloading ${formatSizeMb(rec)}...`,
                     pctVal,
                     'loading'
                   );
-                }, MAX_IN_MEMORY_DOWNLOAD_BYTES);
+                }, activeByteCap);
                 if (readRes.overflowed) {
                   _triggerNativeStreamingDownload(candUrl, safeFileNameWithExt, false);
-                  pushHud('Large file (>25 MB) download started...', 100, 'done', safeFileNameWithExt);
+                  pushHud('Large file download started...', 100, 'done', safeFileNameWithExt);
                   return 'STREAMED';
                 }
                 if (readRes.bytes && _isValidDownloadedPayload(readRes.bytes, ct)) {
@@ -3460,7 +3538,7 @@ export async function downloadItem(url, title, accessLevel = 'public', targetBat
       };
 
       // On static hosts (GitHub Pages), try direct CORS download FIRST for non-Drive public URLs (GitHub/CDNs/govt sites)
-      // to avoid slow Apps Script Base64 relay roundtrips and support >25 MB streaming directly.
+      // so public PDFs up to 400 MB download at full browser bandwidth and receive top-of-every-page watermarks!
       const directFirst = shouldTryDirectCorsBeforeGasRelay(
         rawUrl,
         isGoogleDriveOrDocsUrl(rawUrl),
@@ -3471,7 +3549,7 @@ export async function downloadItem(url, title, accessLevel = 'public', targetBat
         if (directRes === 'STREAMED') return;
       }
 
-      // 4. Cloud Relay fallback (for Drive links or CORS-restricted hosts <=25 MB; _keepAliveOnNav prevents tab-switch abort)
+      // 4. Cloud Relay fallback (handles Drive & CORS-restricted .gov.in PDFs <=18 MB in 1 shot, and 18-400 MB PDFs via parallel Range chunks!)
       if (!downloadedBytes && isHttp && !knownTooLargeForMemory) {
         try {
           pushHud('Fetching file via cloud relay...', Math.max(currentHudPct, 42), 'loading');
@@ -3484,10 +3562,7 @@ export async function downloadItem(url, title, accessLevel = 'public', targetBat
           }, true);
           stopProgressTrickle();
           if (proxyRes && proxyRes.success && proxyRes.base64) {
-            const cleanedB64 = String(proxyRes.base64).replace(/^data:[^;]+;base64,/i, '').replace(/\s+/g, '');
-            const bin = atob(cleanedB64);
-            const bytes = new Uint8Array(bin.length);
-            for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+            const bytes = _decodeBase64ToUint8(proxyRes.base64);
             const relayCt = String(proxyRes.mimeType || '');
             if (_isValidDownloadedPayload(bytes, relayCt)) {
               downloadedBytes = bytes;
@@ -3495,7 +3570,20 @@ export async function downloadItem(url, title, accessLevel = 'public', targetBat
               pushHud(`Received ${formatSizeMb(bytes.byteLength)} from cloud relay`, 84, 'loading');
             }
           } else if (proxyRes && proxyRes.tooLargeForRelay) {
-            knownTooLargeForMemory = true;
+            const declaredTotal = Number(proxyRes.sizeBytes || 0);
+            const isPdfLarge = inferredKind === 'pdf' || String(proxyRes.mimeType || '').toLowerCase().includes('pdf');
+            if (isPdfLarge && proxyRes.supportsRangeChunks && declaredTotal > 0 && declaredTotal <= MAX_PDF_IN_MEMORY_BYTES) {
+              pushHud(`Preparing watermarked download (${formatSizeMb(declaredTotal)})...`, 16, 'loading');
+              const chunked = await _downloadLargePdfViaGasRangeChunks(declaredTotal, proxyRes.chunkSizeBytes);
+              if (chunked && chunked.bytes && _isValidDownloadedPayload(chunked.bytes, chunked.mimeType)) {
+                downloadedBytes = chunked.bytes;
+                detectedContentType = chunked.mimeType || 'application/pdf';
+              } else {
+                knownTooLargeForMemory = true;
+              }
+            } else {
+              knownTooLargeForMemory = true;
+            }
           }
         } catch (_gasErr) {
           stopProgressTrickle();
@@ -3510,61 +3598,56 @@ export async function downloadItem(url, title, accessLevel = 'public', targetBat
 
       stopProgressTrickle();
 
-      // 5b. In-DOM rendered <img> canvas fallback
+      // 5b. In-DOM rendered <img> canvas fallback (stamped with top-of-page watermark)
       if (!downloadedBytes && inferredKind === 'image') {
         const renderedBlob = await _tryExportRenderedImageToBlob(rawUrl);
         if (renderedBlob) {
-          _triggerBrowserBlobDownload(renderedBlob, `${baseName}.png`);
-          pushHud('Saved to your device', 100, 'done', `${baseName}.png`);
+          let finalImgBlob = renderedBlob;
+          try {
+            const rawImgBytes = new Uint8Array(await renderedBlob.arrayBuffer());
+            const wmImg = await stampTopWatermarkOnImageBytes(rawImgBytes, renderedBlob.type || 'image/png', String(getWatermarkText() || 'RP Skill Portal'));
+            if (wmImg && wmImg.bytes && wmImg.bytes.byteLength > 0) {
+              finalImgBlob = new Blob([wmImg.bytes], { type: wmImg.mime || 'image/png' });
+            }
+          } catch (_imgFallbackWmErr) {}
+          _triggerBrowserBlobDownload(finalImgBlob, `${baseName}.png`);
+          pushHud('Saved with watermark to your device', 100, 'done', `${baseName}.png`);
           return;
         }
       }
 
-      // 6. Save downloaded bytes cleanly with accurate extension (NEVER corrupt encrypted or complex PDFs!)
+      // 6. Save downloaded bytes cleanly with top-of-every-page watermark (NEVER corrupt encrypted or complex PDFs!)
       if (downloadedBytes && downloadedBytes.byteLength > 0) {
-        const meta = _detectDownloadMimeAndExt(downloadedBytes, detectedContentType, rawUrl, inferredKind);
-        const finalFileName = `${baseName}.${meta.ext}`;
+        const isActualPdfBytes = _hasPdfMagicHeader(downloadedBytes);
+        const meta = _detectDownloadMimeAndExt(downloadedBytes, detectedContentType, rawUrl, isActualPdfBytes ? 'pdf' : inferredKind);
+        const finalFileName = `${baseName}.${isActualPdfBytes ? 'pdf' : meta.ext}`;
+        const rawWatermarkStr = String(getWatermarkText() || 'RP Skill Portal');
 
-        if (meta.isPdf && _hasPdfMagicHeader(downloadedBytes)) {
+        if (isActualPdfBytes) {
           if (pdfLibWarmPromise) await pdfLibWarmPromise;
           else await ensurePdfLib();
-        }
-        if (meta.isPdf && _hasPdfMagicHeader(downloadedBytes) && typeof PDFLib !== 'undefined' && PDFLib.PDFDocument) {
-          pushHud(`Verifying & finalizing PDF (${formatSizeMb(downloadedBytes.byteLength)})...`, 90, 'securing', finalFileName);
-          try {
-            // Strictly load WITHOUT ignoreEncryption:true — saving with ignoreEncryption:true corrupts encrypted/protected PDFs!
-            const pdfDoc = await PDFLib.PDFDocument.load(downloadedBytes);
-            const pages = pdfDoc.getPages();
-            if (!pdfDoc.isEncrypted && Array.isArray(pages) && pages.length > 0) {
-              const helveticaFont = await pdfDoc.embedFont(PDFLib.StandardFonts.HelveticaBold);
-              const rawWm = String(getWatermarkText() || 'RP Skill Portal');
-              const safeAsciiWm = rawWm.replace(/[^\x20-\x7E]/g, ' ').replace(/\s+/g, ' ').trim() || 'RP Skill Portal';
-              pages.forEach(page => {
-                const { width, height } = page.getSize();
-                const fontSize = 10.5;
-                const textWidth = helveticaFont.widthOfTextAtSize(safeAsciiWm, fontSize);
-                page.drawText(safeAsciiWm, {
-                  x: Math.max(18, (width - textWidth) / 2),
-                  y: Math.max(14, height - 20),
-                  size: fontSize,
-                  font: helveticaFont,
-                  color: PDFLib.rgb(0.85, 0.1, 0.1),
-                  opacity: 0.85
-                });
-              });
-              pushHud('Saving verified PDF to your device...', 96, 'securing', finalFileName);
-              const watermarkedBytes = await pdfDoc.save();
-              if (watermarkedBytes && watermarkedBytes.byteLength >= Math.min(256, downloadedBytes.byteLength) && _hasPdfMagicHeader(watermarkedBytes)) {
-                _triggerBrowserBlobDownload(new Blob([watermarkedBytes], { type: 'application/pdf' }), finalFileName);
-                pushHud(`PDF saved (${pages.length} page${pages.length === 1 ? '' : 's'})`, 100, 'done', finalFileName);
-                return;
-              }
-            }
-          } catch (_watermarkErr) {
-            // Encrypted or non-standard PDF — fall back cleanly to the exact original untouched PDF bytes!
+          pushHud(`Applying top watermark (${formatSizeMb(downloadedBytes.byteLength)})...`, 88, 'securing', finalFileName);
+          const wmResult = await stampTopWatermarkOnPdfBytes(downloadedBytes, rawWatermarkStr, {
+            includeDiagonal: false,
+            onProgress: (stage, pct) => pushHud(stage, pct, 'securing', finalFileName)
+          });
+          const outPdfBytes = (wmResult && wmResult.bytes && wmResult.bytes.byteLength > 0) ? wmResult.bytes : downloadedBytes;
+          _triggerBrowserBlobDownload(new Blob([outPdfBytes], { type: 'application/pdf' }), finalFileName);
+          if (wmResult && wmResult.watermarked && wmResult.pageCount > 0) {
+            pushHud(`Watermarked PDF saved (${wmResult.pageCount} page${wmResult.pageCount === 1 ? '' : 's'})`, 100, 'done', finalFileName);
+          } else {
+            pushHud(`PDF saved (${formatSizeMb(outPdfBytes.byteLength)})`, 100, 'done', finalFileName);
           }
-          _triggerBrowserBlobDownload(new Blob([downloadedBytes], { type: 'application/pdf' }), finalFileName);
-          pushHud(`PDF saved (${formatSizeMb(downloadedBytes.byteLength)})`, 100, 'done', finalFileName);
+          return;
+        }
+
+        if (meta.mime && /^image\/(png|jpeg|jpg|webp)$/i.test(meta.mime)) {
+          pushHud('Applying top watermark to image...', 92, 'securing', finalFileName);
+          const imgWm = await stampTopWatermarkOnImageBytes(downloadedBytes, meta.mime, rawWatermarkStr);
+          const outImgBytes = (imgWm && imgWm.bytes && imgWm.bytes.byteLength > 0) ? imgWm.bytes : downloadedBytes;
+          const outImgMime = (imgWm && imgWm.mime) ? imgWm.mime : meta.mime;
+          _triggerBrowserBlobDownload(new Blob([outImgBytes], { type: outImgMime }), finalFileName);
+          pushHud(imgWm && imgWm.watermarked ? 'Watermarked image saved' : `Saved (${formatSizeMb(outImgBytes.byteLength)})`, 100, 'done', finalFileName);
           return;
         }
 
@@ -3578,7 +3661,8 @@ export async function downloadItem(url, title, accessLevel = 'public', targetBat
       if (rawUrl && !isHttp && !looksLikePathOrUrl) {
         await ensurePdfLib();
       }
-      if (rawUrl && !isHttp && !looksLikePathOrUrl && typeof PDFLib !== 'undefined' && PDFLib.PDFDocument) {
+      const pdfLibRef = window.PDFLib;
+      if (rawUrl && !isHttp && !looksLikePathOrUrl && pdfLibRef && pdfLibRef.PDFDocument) {
         _updateDownloadProgressHud({
           title: `${baseName}.pdf`,
           stage: 'Generating formatted study PDF...',
@@ -3586,9 +3670,9 @@ export async function downloadItem(url, title, accessLevel = 'public', targetBat
           kind: 'pdf',
           status: 'securing'
         });
-        const pdfDoc = await PDFLib.PDFDocument.create();
-        const fontBold = await pdfDoc.embedFont(PDFLib.StandardFonts.HelveticaBold);
-        const fontReg = await pdfDoc.embedFont(PDFLib.StandardFonts.Helvetica);
+        const pdfDoc = await pdfLibRef.PDFDocument.create();
+        const fontBold = await pdfDoc.embedFont(pdfLibRef.StandardFonts.HelveticaBold);
+        const fontReg = await pdfDoc.embedFont(pdfLibRef.StandardFonts.Helvetica);
         const words = rawUrl.split(/\s+/);
         const lines = [];
         let curLine = '';
@@ -3615,16 +3699,16 @@ export async function downloadItem(url, title, accessLevel = 'public', targetBat
             y: 822,
             size: wmSize,
             font: fontBold,
-            color: PDFLib.rgb(0.85, 0.1, 0.1),
-            opacity: 0.85
+            color: pdfLibRef.rgb(0.85, 0.1, 0.1),
+            opacity: 0.9
           });
-          page.drawText(safeAscii(`${title || 'Study Material'} (Page ${p + 1} of ${totalPages})`), { x: 45, y: 795, size: 13, font: fontBold, color: PDFLib.rgb(0.1, 0.15, 0.35) });
+          page.drawText(safeAscii(`${title || 'Study Material'} (Page ${p + 1} of ${totalPages})`), { x: 45, y: 795, size: 13, font: fontBold, color: pdfLibRef.rgb(0.1, 0.15, 0.35) });
           const slice = lines.slice(p * linesPerPage, (p + 1) * linesPerPage);
           let y = 760;
           slice.forEach(ln => {
             const cleanLn = safeAscii(ln);
             if (cleanLn) {
-              page.drawText(cleanLn, { x: 45, y, size: 10.5, font: fontReg, color: PDFLib.rgb(0.1, 0.1, 0.1) });
+              page.drawText(cleanLn, { x: 45, y, size: 10.5, font: fontReg, color: pdfLibRef.rgb(0.1, 0.1, 0.1) });
             }
             y -= 19;
           });
@@ -4135,7 +4219,7 @@ export async function submitStenoTest(event) {
 
   if (portalState.testTimerInterval) clearInterval(portalState.testTimerInterval);
   if (typeof stopExamHallSynth === 'function') stopExamHallSynth();
-  if (typeof toggleMobileExamFocusMode === 'function') toggleMobileExamFocusMode(false);
+  if (typeof toggleMobileExamFocusMode === 'function') toggleMobileExamFocusMode();
   if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
 
   const timeElapsedSeconds = portalState.testStartTime > 0 ? Math.max(1, Math.floor((Date.now() - portalState.testStartTime) / 1000)) : 60;
@@ -4740,56 +4824,68 @@ export async function submitStenoTest(event) {
   const originTabLow = String(window.lastOriginTabBeforeTest || '').toLowerCase().trim();
 
   let weakSourceType = '';
-  if (
+  const isExplicitPitman = (
     liveCatLow === 'pitman' ||
     ruleTabLow === 'pitman' ||
-    subKeyLow.includes('pitman') ||
-    examNameLow.includes('pitman') ||
+    originTabLow === 'pitman' ||
+    activeTabLow === 'pitman' ||
     hasPitmanImg
-  ) {
-    weakSourceType = 'pitman';
-  } else if (
+  );
+  const isExplicitLearning = (
+    liveCatLow === 'learningtyping' ||
+    ruleTabLow === 'learningtyping' ||
+    originTabLow === 'learningtyping' ||
+    activeTabLow === 'learningtyping'
+  );
+  const isExplicitTyping = (
+    !hasAudioControls && (
+      liveCatLow === 'typingtest' ||
+      liveCatLow === 'typing' ||
+      ruleTabLow === 'typingtest' ||
+      ruleTabLow === 'typing' ||
+      originTabLow === 'typingtest' ||
+      activeTabLow === 'typingtest'
+    )
+  );
+  const isExplicitAudio = (
     liveCatLow === 'audio' ||
     ruleTabLow === 'audio' ||
+    originTabLow === 'audio' ||
+    activeTabLow === 'audio' ||
+    hasAudioControls
+  );
+
+  if (isExplicitPitman) {
+    weakSourceType = 'pitman';
+  } else if (isExplicitLearning || isExplicitTyping) {
+    weakSourceType = 'typing';
+  } else if (isExplicitAudio) {
+    weakSourceType = 'audio';
+  } else if (subKeyLow.includes('pitman') || examNameLow.includes('pitman')) {
+    weakSourceType = 'pitman';
+  } else if (
+    subKeyLow.includes('typing') ||
+    subKeyLow.includes('learning') ||
+    examNameLow.includes('typing') ||
+    examNameLow.includes('learning')
+  ) {
+    weakSourceType = 'typing';
+  } else if (
     subKeyLow.includes('audio') ||
     examNameLow.includes('audio') ||
     examNameLow.includes('dictation') ||
     examNameLow.includes('transcription') ||
-    hasAudioControls ||
     Boolean(portalState.pendingAudioDictationItem)
   ) {
-    weakSourceType = 'audio';
-  } else if (
-    liveCatLow === 'typingtest' ||
-    liveCatLow === 'typing' ||
-    liveCatLow === 'learningtyping' ||
-    ruleTabLow === 'typing' ||
-    ruleTabLow === 'typingtest' ||
-    ruleTabLow === 'learningtyping' ||
-    subKeyLow.includes('typing') ||
-    subKeyLow.includes('learning') ||
-    examNameLow.includes('typing') ||
-    examNameLow.includes('learning') ||
-    originTabLow === 'typingtest' ||
-    originTabLow === 'learningtyping' ||
-    activeTabLow === 'typingtest' ||
-    activeTabLow === 'learningtyping'
-  ) {
-    weakSourceType = 'typing';
-  } else if (originTabLow === 'pitman' || activeTabLow === 'pitman') {
-    weakSourceType = 'pitman';
-  } else if (originTabLow === 'audio' || activeTabLow === 'audio') {
     weakSourceType = 'audio';
   } else {
     weakSourceType = 'typing';
   }
 
   const canonicalCategory = (
-    liveCatLow === 'learningtyping' ||
-    ruleTabLow === 'learningtyping' ||
+    isExplicitLearning ||
     subKeyLow.includes('learning') ||
-    examNameLow.includes('learning') ||
-    originTabLow === 'learningtyping'
+    examNameLow.includes('learning')
   ) ? 'learning' : weakSourceType;
 
   payload.sourceType = weakSourceType;

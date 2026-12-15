@@ -6898,10 +6898,14 @@ export async function updateUserRole(userId, role, status, adminPermissions = 'A
         } else {
           delete blockedMap[String(userId)];
           localStorage.setItem('rp_blocked_users_map', JSON.stringify(blockedMap));
-          const locksMap = JSON.parse(localStorage.getItem('rp_global_device_locks_v1') || '{}');
-          if (locksMap[String(userId)]) {
-            delete locksMap[String(userId)];
-            localStorage.setItem('rp_global_device_locks_v1', JSON.stringify(locksMap));
+          try {
+            const locksMap = JSON.parse(localStorage.getItem('rp_global_device_locks_v1') || '{}');
+            if (locksMap && typeof locksMap === 'object' && locksMap[String(userId)]) {
+              delete locksMap[String(userId)];
+              localStorage.setItem('rp_global_device_locks_v1', JSON.stringify(locksMap));
+            }
+          } catch (_lockParseErr) {
+            localStorage.removeItem('rp_global_device_locks_v1');
           }
         }
       } catch (e) {}
@@ -8324,6 +8328,7 @@ export async function handleAdminMaterialUpload() {
             }
           }
           saveFastPortalCache();
+          saveAdminDataToFastCache(portalState.adminData);
           if (typeof renderAdminMaterialsTable === 'function') renderAdminMaterialsTable();
           if (normalizedType === 'homework' && typeof window.renderHomework === 'function') window.renderHomework();
           if ((normalizedType === 'announcement' || normalizedType === 'announcements') && typeof window.renderAnnouncements === 'function') window.renderAnnouncements();
@@ -8382,7 +8387,7 @@ export async function handleAdminMaterialUpload() {
               payload.targetBatch || ''
             );
           }
-          loadAdminData(true);
+          setTimeout(() => { try { loadAdminData(true); } catch (_adReloadErr) {} }, 1500);
         }
       } finally {
         // Requirement #1: Always clear ALL form fields & selections after posting/uploading (success OR failure)

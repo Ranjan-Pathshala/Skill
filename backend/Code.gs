@@ -626,7 +626,6 @@ function dispatchPortalAction(action, payload) {
       'saveBook': true,
       'saveBookCoupons': true,
       'deleteBook': true,
-      'getBookOrders': true,
       'updateBookOrderStatus': true,
       'bulkPromoteBatchUsers': true,
       'saveBookOrderTracking': true,
@@ -756,7 +755,7 @@ function dispatchPortalAction(action, payload) {
           message: 'Forbidden: Superadmin Authorization Is Required For This Operation.'
         };
       }
-      var requiresAdmin = Boolean(ADMIN_ONLY_ACTIONS[action] && action !== 'getBookOrders') || (action === 'sendBatchDigestEmail' && !(payload && payload.parentEmail));
+      var requiresAdmin = Boolean(ADMIN_ONLY_ACTIONS[action]) || (action === 'sendBatchDigestEmail' && !(payload && payload.parentEmail));
       if (requiresAdmin && !isVerifiedAdmin) {
         handleLogActivity({
           userId: checkUid,
@@ -1008,10 +1007,10 @@ function dispatchPortalAction(action, payload) {
         response = handleSaveFeeInstallmentRecord(payload);
         break;
       case 'getFeeInstallmentLedger':
-        response = handleGetFeeInstallmentLedger(payload);
+        response = handleGetFeeInstallmentLedger();
         break;
       case 'getGranularAuditDiffs':
-        response = handleGetGranularAuditDiffs(payload);
+        response = handleGetGranularAuditDiffs();
         break;
       case 'bulkOnboardStudentsCsv':
         response = handleBulkOnboardStudentsCsv(payload);
@@ -1032,7 +1031,7 @@ function dispatchPortalAction(action, payload) {
         response = handleSaveFranchiseBranches(payload);
         break;
       case 'getFranchiseBranches':
-        response = handleGetFranchiseBranches(payload);
+        response = handleGetFranchiseBranches();
         break;
       case 'saveSettings':
         response = handleSaveSettings(payload);
@@ -1098,7 +1097,7 @@ function dispatchPortalAction(action, payload) {
         response = handleSaveFeeConfig(payload);
         break;
       case 'getFeeConfig':
-        response = handleGetFeeConfig(payload);
+        response = handleGetFeeConfig();
         break;
       case 'submitStudentFeePayment':
         response = handleSubmitStudentFeePayment(payload);
@@ -5515,6 +5514,7 @@ function handleSignup(payload) {
     return { success: false, message: 'Password must be at least 4 characters long.' };
   }
 
+  preloadCachedSheetsBatch_(['USERS', 'SETTINGS']);
   var users = getSheetData('USERS');
   for (var i = 0; i < users.length; i++) {
     if (String(users[i].Email || '').toLowerCase().trim() === email) {
@@ -5734,6 +5734,7 @@ function handleLogin(payload, isInternalTrustedCall) {
     cache.put(rateKey, String(attempts + 1), 60);
   }
 
+  preloadCachedSheetsBatch_(['USERS', 'SETTINGS', 'USER_PREFERENCES']);
   var users = getSheetData('USERS');
   var userSheet = null;
   var matchedUserForAlert = null;
@@ -7330,14 +7331,16 @@ function handleUploadMaterial(payload) {
   var materialType = payload.materialType;
   var normalizedType = materialType ? materialType.toLowerCase().replace(/[-_]/g, '').trim() : '';
 
+  var sheetName = 'MATERIALS';
+  if (normalizedType === 'homework') sheetName = 'HOMEWORK';
+  else if (normalizedType === 'announcement') sheetName = 'ANNOUNCEMENTS';
+
+  preloadCachedSheetsBatch_(['USERS', sheetName, 'SETTINGS']);
+
   var uploadScopeCheck = checkServerAdminUploadScope(payload, materialType, payload.targetBatch || 'ALL_BATCHES');
   if (!uploadScopeCheck.allowed) {
     return { success: false, message: uploadScopeCheck.reason };
   }
-  
-  var sheetName = 'MATERIALS';
-  if (normalizedType === 'homework') sheetName = 'HOMEWORK';
-  else if (normalizedType === 'announcement') sheetName = 'ANNOUNCEMENTS';
 
   var sheet = getOrCreateSheet(sheetName);
   var id = 'MAT-' + Date.now();
@@ -10762,7 +10765,18 @@ function handleGetDriveFileBase64(payload) {
   var callerRole = String(payload._verifiedRole || 'guest').toLowerCase().trim();
   var callerUid = String(payload._verifiedUserId || '').trim();
   var isStaffCaller = (callerRole === 'admin' || callerRole === 'superadmin');
+  var authCacheKey = '';
+  var authCacheRef = null;
   if (!isStaffCaller) {
+    try {
+      authCacheRef = DbConnectionManager.getCache();
+      var rawAuthSig = String(callerUid || 'anon') + '|' + String(fileId || rawUrl).slice(0, 180) + '|' + String((payload && payload.bookId) || '') + '|' + (payload && payload.isBookSample ? '1' : '0');
+      var digestBytes = Utilities.computeDigest(Utilities.DigestAlgorithm.MD5, rawAuthSig);
+      authCacheKey = 'FILE_AUTH_OK_' + Utilities.base64EncodeWebSafe(digestBytes).replace(/=+$/, '');
+    } catch (_acErr) { authCacheKey = ''; }
+  }
+  var authAlreadyCached = Boolean(authCacheRef && authCacheKey && authCacheRef.get(authCacheKey) === '1');
+  if (!isStaffCaller && !authAlreadyCached) {
     preloadCachedSheetsBatch_([
       'MATERIALS', 'HOMEWORK', 'ANNOUNCEMENTS', 'SHORTHAND_PADS',
       'FEEDBACK', 'BOOKS', 'USERS', 'BOOK_ORDERS', 'SETTINGS', 'INSTITUTE_BATCHES'
@@ -10947,9 +10961,126 @@ function handleGetDriveFileBase64(payload) {
     if (!authorizedRef) {
       return { success: false, unauthorized: true, message: 'Forbidden: Requested file is not an authorized portal material.' };
     }
+    if (authCacheRef && authCacheKey) {
+      try { authCacheRef.put(authCacheKey, '1', 600); } catch (_acPutErr) {}
+    }
   }
 
-  var MAX_GAS_RELAY_BYTES = 15 * 1024 * 1024;
+  var MAX_GAS_RELAY_BYTES = 18 * 1024 * 1024;
+  var GAS_RANGE_CHUNK_BYTES = 8 * 1024 * 1024;
+  var MAX_GAS_RANGE_CHUNK_BYTES = 12 * 1024 * 1024;
+  var rawRangeStart = payload && payload.rangeStart !== undefined && payload.rangeStart !== null && payload.rangeStart !== '' ? parseInt(payload.rangeStart, 10) : -1;
+  var rawRangeEnd = payload && payload.rangeEnd !== undefined && payload.rangeEnd !== null && payload.rangeEnd !== '' ? parseInt(payload.rangeEnd, 10) : -1;
+  var isRangeChunkRequest = !isNaN(rawRangeStart) && rawRangeStart >= 0 && !isNaN(rawRangeEnd) && rawRangeEnd >= rawRangeStart;
+
+  var getHeaderCaseInsensitive = function(hdrs, targetLower) {
+    if (!hdrs || typeof hdrs !== 'object') return '';
+    for (var hk in hdrs) {
+      if (Object.prototype.hasOwnProperty.call(hdrs, hk) && String(hk).toLowerCase() === targetLower) {
+        return String(hdrs[hk] || '').trim();
+      }
+    }
+    return '';
+  };
+
+  var parseTotalFromContentRange = function(crHeader) {
+    var m = String(crHeader || '').match(/bytes\s+\d+-\d+\/(\d+)/i);
+    return m ? (parseInt(m[1], 10) || 0) : 0;
+  };
+
+  var normalizedRaw = rawUrl;
+  if (normalizedRaw.indexOf('github.com/') !== -1 && normalizedRaw.indexOf('/blob/') !== -1) {
+    normalizedRaw = normalizedRaw.replace('github.com/', 'raw.githubusercontent.com/').replace('/blob/', '/');
+  } else if (normalizedRaw.indexOf('github.com/') !== -1 && normalizedRaw.indexOf('/raw/') !== -1) {
+    normalizedRaw = normalizedRaw.replace('github.com/', 'raw.githubusercontent.com/').replace('/raw/', '/');
+  }
+
+  var buildCandidateUrls = function() {
+    var list = [];
+    if (fileId) {
+      if (rawUrl.indexOf('docs.google.com/document/') !== -1) {
+        list.push('https://docs.google.com/document/d/' + fileId + '/export?format=pdf');
+      } else if (rawUrl.indexOf('docs.google.com/presentation/') !== -1) {
+        list.push('https://docs.google.com/presentation/d/' + fileId + '/export/pdf');
+      } else if (rawUrl.indexOf('docs.google.com/spreadsheets/') !== -1) {
+        list.push('https://docs.google.com/spreadsheets/d/' + fileId + '/export?format=pdf');
+      }
+      list.push('https://drive.usercontent.google.com/download?id=' + fileId + '&export=download&confirm=t');
+      list.push('https://drive.google.com/uc?export=download&confirm=t&id=' + fileId);
+      list.push('https://lh3.googleusercontent.com/d/' + fileId + '=s0');
+    } else if (normalizedRaw && isSafeExternalFetchUrl(normalizedRaw)) {
+      list.push(normalizedRaw);
+    }
+    return list;
+  };
+
+  // 0. HTTP Range chunked relay for large PDFs (18 MB - 400 MB) from Drive, GitHub, or .gov.in websites
+  if (isRangeChunkRequest) {
+    try {
+      var clampedEnd = Math.min(rawRangeEnd, rawRangeStart + MAX_GAS_RANGE_CHUNK_BYTES - 1);
+      var rangeHeaderVal = 'bytes=' + rawRangeStart + '-' + clampedEnd;
+      var rangeTargets = [];
+      if (fileId) {
+        try {
+          var oauthTok = ScriptApp.getOAuthToken();
+          if (oauthTok) {
+            rangeTargets.push({
+              url: 'https://www.googleapis.com/drive/v3/files/' + encodeURIComponent(fileId) + '?alt=media',
+              headers: { 'Authorization': 'Bearer ' + oauthTok, 'Range': rangeHeaderVal }
+            });
+          }
+        } catch (_tokErr) {}
+      }
+      var rangeCands = buildCandidateUrls();
+      for (var rci = 0; rci < rangeCands.length; rci++) {
+        if (isSafeExternalFetchUrl(rangeCands[rci])) {
+          rangeTargets.push({
+            url: rangeCands[rci],
+            headers: {
+              'Range': rangeHeaderVal,
+              'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36'
+            }
+          });
+        }
+      }
+      for (var rti = 0; rti < rangeTargets.length; rti++) {
+        try {
+          var rt = rangeTargets[rti];
+          var rr = UrlFetchApp.fetch(rt.url, {
+            method: 'get',
+            headers: rt.headers,
+            followRedirects: true,
+            muteHttpExceptions: true
+          });
+          var rCode = rr.getResponseCode();
+          if (rCode === 206 || rCode === 200) {
+            var rHdrs = rr.getAllHeaders ? rr.getAllHeaders() : rr.getHeaders();
+            var rCt = String(getHeaderCaseInsensitive(rHdrs, 'content-type') || rr.getBlob().getContentType() || 'application/octet-stream').toLowerCase();
+            if (rCt.indexOf('text/html') !== -1) continue;
+            var rBytes = rr.getBlob().getBytes();
+            if (rCode === 200 && rawRangeStart > 0 && rBytes.length > MAX_GAS_RANGE_CHUNK_BYTES) {
+              return { success: false, rangeUnsupported: true, message: 'Origin ignored Range request.' };
+            }
+            var totalSz = parseTotalFromContentRange(getHeaderCaseInsensitive(rHdrs, 'content-range'));
+            if (!totalSz && rCode === 200) totalSz = rBytes.length;
+            return {
+              success: true,
+              chunk: true,
+              statusCode: rCode,
+              rangeStart: rawRangeStart,
+              rangeEnd: rawRangeStart + rBytes.length - 1,
+              totalSize: totalSz || 0,
+              mimeType: rCt,
+              base64: Utilities.base64Encode(rBytes)
+            };
+          }
+        } catch (_rangeTryErr) {}
+      }
+      return { success: false, rangeUnsupported: true, message: 'Could not fetch requested file range.' };
+    } catch (rangeFatalErr) {
+      return { success: false, rangeUnsupported: true, message: 'Range chunk fetch error.' };
+    }
+  }
 
   // 1. Try DriveApp first when a fileId is present (fast size check BEFORE getBlob so 400 MB files never OOM or hang)
   if (fileId) {
@@ -10964,8 +11095,11 @@ function handleGetDriveFileBase64(payload) {
           return {
             success: false,
             tooLargeForRelay: true,
+            supportsRangeChunks: true,
+            chunkSizeBytes: GAS_RANGE_CHUNK_BYTES,
             sizeBytes: declaredSize,
-            message: 'Large file ready for direct streaming.'
+            mimeType: rawMime,
+            message: 'Large file ready for chunked watermarked download or direct streaming.'
           };
         }
       }
@@ -10977,7 +11111,10 @@ function handleGetDriveFileBase64(payload) {
         return {
           success: false,
           tooLargeForRelay: true,
+          supportsRangeChunks: !isGoogleWorkspaceDoc,
+          chunkSizeBytes: GAS_RANGE_CHUNK_BYTES,
           sizeBytes: bytes.length,
+          mimeType: fileBlob.getContentType() || rawMime,
           message: 'Large file ready for direct streaming.'
         };
       }
@@ -10996,6 +11133,8 @@ function handleGetDriveFileBase64(payload) {
         return {
           success: false,
           tooLargeForRelay: true,
+          supportsRangeChunks: true,
+          chunkSizeBytes: GAS_RANGE_CHUNK_BYTES,
           message: 'Large file ready for direct streaming.'
         };
       }
@@ -11005,66 +11144,65 @@ function handleGetDriveFileBase64(payload) {
 
   // 2. Fallback to UrlFetchApp for public Drive links, GitHub files, or Government / external URLs
   try {
-    var normalizedRaw = rawUrl;
-    if (normalizedRaw.indexOf('github.com/') !== -1 && normalizedRaw.indexOf('/blob/') !== -1) {
-      normalizedRaw = normalizedRaw.replace('github.com/', 'raw.githubusercontent.com/').replace('/blob/', '/');
-    } else if (normalizedRaw.indexOf('github.com/') !== -1 && normalizedRaw.indexOf('/raw/') !== -1) {
-      normalizedRaw = normalizedRaw.replace('github.com/', 'raw.githubusercontent.com/').replace('/raw/', '/');
-    }
-
-    var candidateUrls = [];
-    if (fileId) {
-      if (rawUrl.indexOf('docs.google.com/document/') !== -1) {
-        candidateUrls.push('https://docs.google.com/document/d/' + fileId + '/export?format=pdf');
-      } else if (rawUrl.indexOf('docs.google.com/presentation/') !== -1) {
-        candidateUrls.push('https://docs.google.com/presentation/d/' + fileId + '/export/pdf');
-      } else if (rawUrl.indexOf('docs.google.com/spreadsheets/') !== -1) {
-        candidateUrls.push('https://docs.google.com/spreadsheets/d/' + fileId + '/export?format=pdf');
-      }
-      candidateUrls.push('https://drive.usercontent.google.com/download?id=' + fileId + '&export=download&confirm=t');
-      candidateUrls.push('https://drive.google.com/uc?export=download&confirm=t&id=' + fileId);
-      candidateUrls.push('https://lh3.googleusercontent.com/d/' + fileId + '=s0');
-    } else if (normalizedRaw && isSafeExternalFetchUrl(normalizedRaw)) {
-      candidateUrls.push(normalizedRaw);
-    }
-
+    var candidateUrls = buildCandidateUrls();
     if (candidateUrls.length === 0) {
       return { success: false, message: 'Missing valid public Drive File ID or HTTPS document URL.' };
     }
 
-    var getHeaderCaseInsensitive = function(hdrs, targetLower) {
-      if (!hdrs || typeof hdrs !== 'object') return '';
-      for (var hk in hdrs) {
-        if (Object.prototype.hasOwnProperty.call(hdrs, hk) && String(hk).toLowerCase() === targetLower) {
-          return String(hdrs[hk] || '').trim();
-        }
-      }
-      return '';
+    var stdHeaders = {
+      'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36'
     };
 
     var resp = null;
     for (var ci = 0; ci < candidateUrls.length; ci++) {
       var tryUrl = candidateUrls[ci];
       if (!isSafeExternalFetchUrl(tryUrl)) continue;
-      // Fast HEAD probe so 15–400 MB Drive/GitHub/Government files fail-fast in <300ms for direct browser streaming
+      // Fast HEAD probe (with 1-byte Range fallback for .gov.in servers that disallow HEAD) so 18-400 MB files report size & Range capability in <300ms
+      var probedSize = 0;
+      var probedRangeOk = false;
+      var probedMime = '';
       try {
-        var headResp = UrlFetchApp.fetch(tryUrl, { method: 'head', followRedirects: true, muteHttpExceptions: true });
+        var headResp = UrlFetchApp.fetch(tryUrl, { method: 'head', headers: stdHeaders, followRedirects: true, muteHttpExceptions: true });
         if (headResp && headResp.getResponseCode() >= 200 && headResp.getResponseCode() < 300) {
           var headHdrs = headResp.getAllHeaders ? headResp.getAllHeaders() : headResp.getHeaders();
-          var headLen = parseInt(getHeaderCaseInsensitive(headHdrs, 'content-length'), 10) || 0;
-          if (headLen > MAX_GAS_RELAY_BYTES) {
-            return {
-              success: false,
-              tooLargeForRelay: true,
-              sizeBytes: headLen,
-              message: 'Large file ready for direct streaming.'
-            };
-          }
+          probedSize = parseInt(getHeaderCaseInsensitive(headHdrs, 'content-length'), 10) || 0;
+          probedMime = getHeaderCaseInsensitive(headHdrs, 'content-type').toLowerCase();
+          var acceptRanges = getHeaderCaseInsensitive(headHdrs, 'accept-ranges').toLowerCase();
+          probedRangeOk = (acceptRanges === 'bytes') || Boolean(fileId) || tryUrl.indexOf('raw.githubusercontent.com') !== -1;
         }
       } catch (_headProbeErr) {}
 
+      if (probedSize <= 0) {
+        try {
+          var probe1 = UrlFetchApp.fetch(tryUrl, {
+            method: 'get',
+            headers: { 'Range': 'bytes=0-0', 'User-Agent': stdHeaders['User-Agent'] },
+            followRedirects: true,
+            muteHttpExceptions: true
+          });
+          if (probe1 && probe1.getResponseCode() === 206) {
+            var p1Hdrs = probe1.getAllHeaders ? probe1.getAllHeaders() : probe1.getHeaders();
+            probedSize = parseTotalFromContentRange(getHeaderCaseInsensitive(p1Hdrs, 'content-range'));
+            probedMime = getHeaderCaseInsensitive(p1Hdrs, 'content-type').toLowerCase();
+            probedRangeOk = probedSize > 0;
+          }
+        } catch (_p1Err) {}
+      }
+
+      if (probedSize > MAX_GAS_RELAY_BYTES) {
+        return {
+          success: false,
+          tooLargeForRelay: true,
+          supportsRangeChunks: probedRangeOk,
+          chunkSizeBytes: GAS_RANGE_CHUNK_BYTES,
+          sizeBytes: probedSize,
+          mimeType: probedMime || 'application/pdf',
+          message: 'Large file ready for direct streaming.'
+        };
+      }
+
       try {
-        var r = UrlFetchApp.fetch(tryUrl, { followRedirects: true, muteHttpExceptions: true });
+        var r = UrlFetchApp.fetch(tryUrl, { headers: stdHeaders, followRedirects: true, muteHttpExceptions: true });
         if (r && r.getResponseCode() >= 200 && r.getResponseCode() < 300) {
           var ctLow = String(r.getBlob().getContentType() || '').toLowerCase();
           if (ctLow.indexOf('text/html') === -1) {
@@ -11078,6 +11216,9 @@ function handleGetDriveFileBase64(payload) {
           return {
             success: false,
             tooLargeForRelay: true,
+            supportsRangeChunks: true,
+            chunkSizeBytes: GAS_RANGE_CHUNK_BYTES,
+            sizeBytes: probedSize || 0,
             message: 'Large file ready for direct streaming.'
           };
         }
@@ -11098,7 +11239,10 @@ function handleGetDriveFileBase64(payload) {
         return {
           success: false,
           tooLargeForRelay: true,
+          supportsRangeChunks: true,
+          chunkSizeBytes: GAS_RANGE_CHUNK_BYTES,
           sizeBytes: fetchedBytes.length,
+          mimeType: fetchedMime,
           message: 'Large file ready for direct streaming.'
         };
       }
@@ -14149,21 +14293,58 @@ function _parseUserBatchesListForReport_(rawBatch) {
 }
 
 function _classifyDailyReportCategory_(att, scheduledLiveTests) {
-  var name = String((att && (att.ExamName || att.Title)) || '').toLowerCase();
-  var passageTitle = String((att && (att.PassageTitle || att.passageTitle)) || '').toLowerCase();
-  var cat = String((att && (att.ExamCategory || att.TestType || att.TabType || att.Category || att.Type || att.sourceType)) || '').toLowerCase();
-  var ruleKey = String((att && (att.ExamRuleKey || att.RuleKey || att.ExamRule || att.ruleKey)) || '').toLowerCase();
-  var notes = String((att && att.AdditionalNotes) || '').toLowerCase();
-  var rawLiveId = String((att && (att.LiveTestID || att.liveTestId || att.LiveTestId)) || '').trim();
+  if (!att) return 'typing';
+  var meta = {};
+  try {
+    if (att.ExtraMetaJson && typeof att.ExtraMetaJson === 'object') {
+      meta = att.ExtraMetaJson;
+    } else if (typeof att.ExtraMetaJson === 'string' && att.ExtraMetaJson.trim().charAt(0) === '{') {
+      meta = JSON.parse(att.ExtraMetaJson) || {};
+    }
+  } catch (_metaErr) {
+    meta = {};
+  }
+
+  var name = String(att.ExamName || att.Title || '').toLowerCase();
+  var passageTitle = String(att.PassageTitle || att.passageTitle || '').toLowerCase();
+  var explicitParts = [
+    att.ExamCategory,
+    att.examCategory,
+    att.TabType,
+    att.tabType,
+    att.TestType,
+    att.testType,
+    att.sourceType,
+    att.Category,
+    att.Type,
+    meta.examCategory,
+    meta.tabType,
+    meta.sourceType,
+    meta.ruleTabType
+  ];
+  var cleanExplicit = [];
+  for (var ei = 0; ei < explicitParts.length; ei++) {
+    var ev = String(explicitParts[ei] || '').trim().toLowerCase();
+    if (ev && ev !== '-' && ev !== 'general' && ev !== 'skill / typing test' && ev !== 'test') {
+      cleanExplicit.push(ev);
+    }
+  }
+  var cat = cleanExplicit.join(' ');
+  var techRuleKey = String(att.ExamRuleKey || att.RuleKey || att.ruleKey || meta.ruleKey || '').toLowerCase();
+  var displayRule = String(att.ExamRule || att.examRule || '').toLowerCase();
+  var notes = String(att.AdditionalNotes || '').toLowerCase();
+  var rawLiveId = String(att.LiveTestID || att.liveTestId || att.LiveTestId || meta.liveTestId || '').trim();
   var hasValidLiveId = Boolean(rawLiveId && rawLiveId !== '-' && rawLiveId.toLowerCase() !== 'none' && rawLiveId.toLowerCase() !== 'null' && rawLiveId.toLowerCase() !== 'false');
-  if ((att && (att.IsLiveTest === true || att.isLiveTest === true || String(att.IsLiveTest || att.isLiveTest || '').toLowerCase() === 'true' || hasValidLiveId)) ||
+
+  // 1. Scheduled Live Test
+  if ((att.IsLiveTest === true || att.isLiveTest === true || String(att.IsLiveTest || att.isLiveTest || '').toLowerCase() === 'true' || hasValidLiveId) ||
       notes.indexOf('livetestid:') !== -1 ||
       name.indexOf('[live test]') !== -1 || name.indexOf('live test') !== -1 ||
       passageTitle.indexOf('[live test]') !== -1 || passageTitle.indexOf('live test') !== -1 ||
       cat.indexOf('live') !== -1) {
     return 'live';
   }
-  if (Array.isArray(scheduledLiveTests) && scheduledLiveTests.length > 0 && att) {
+  if (Array.isArray(scheduledLiveTests) && scheduledLiveTests.length > 0) {
     var attMatId = String(att.materialId || att.MaterialID || '').trim();
     var tsNorm = String(att.Timestamp || att.Date || '').trim().replace(/^(\d{4}-\d{2}-\d{2})\s+(\d{2}:\d{2})/, '$1T$2');
     var attMs = new Date(tsNorm).getTime();
@@ -14185,23 +14366,49 @@ function _classifyDailyReportCategory_(att, scheduledLiveTests) {
       }
     }
   }
-  if ((att && (att.isCbtExam === true || String(att.IsCbtExam || att.isCbtExam || '').toLowerCase() === 'true' || String(att.IsCbtExam || '').toLowerCase() === 'yes')) ||
-      cat.indexOf('cbt') !== -1 || cat.indexOf('mcq') !== -1 || ruleKey.indexOf('cbt') !== -1 ||
+
+  // 2. CBT MCQ Exam
+  if ((att.isCbtExam === true || String(att.IsCbtExam || att.isCbtExam || '').toLowerCase() === 'true' || String(att.IsCbtExam || '').toLowerCase() === 'yes') ||
+      cat.indexOf('cbt') !== -1 || cat.indexOf('mcq') !== -1 || techRuleKey.indexOf('cbt') !== -1 ||
       /\bcbt\b|\bmcq\b|computer\s*based/.test(name)) {
     return 'cbt';
   }
-  if (cat.indexOf('pitman') !== -1 || cat.indexOf('shorthand') !== -1 || ruleKey.indexOf('pitman') !== -1 ||
-      /\bpitman\b|shorthand\s*(plate|book|test|drill)|outline\s*test/.test(name)) {
+
+  // 3. Explicit stored ExamCategory / TabType / SourceType (always overrides free-text rule/exam names)
+  if (cat.indexOf('pitman') !== -1 || cat.indexOf('shorthand') !== -1) {
     return 'pitman';
   }
-  if (cat.indexOf('audio') !== -1 || cat.indexOf('dictation') !== -1 || cat.indexOf('steno') !== -1 ||
-      ruleKey.indexOf('audio') !== -1 || ruleKey.indexOf('steno') !== -1 ||
-      /\baudio\b|dictation|transcri|\bsteno\b|shorthand/.test(name)) {
+  if (cat.indexOf('learningtyping') !== -1 || cat.indexOf('learning') !== -1 || cat.indexOf('studio') !== -1) {
+    return 'learning';
+  }
+  if ((cat.indexOf('typingtest') !== -1 || cat.indexOf('typing') !== -1) &&
+      cat.indexOf('audio') === -1 && cat.indexOf('dictation') === -1) {
+    return 'typing';
+  }
+  if (cat.indexOf('audio') !== -1 || cat.indexOf('dictation') !== -1) {
     return 'audio';
   }
-  if (cat.indexOf('learning') !== -1 || cat.indexOf('studio') !== -1 ||
-      name.indexOf('learning exercise') !== -1 || name.indexOf('learning typing') !== -1 || name.indexOf('touch-typing') !== -1) {
+
+  // 4. Technical Rule Key prefix (e.g. typingtest_*, typing_*, audio_*, pitman_*)
+  if (techRuleKey.indexOf('pitman') !== -1) return 'pitman';
+  if (techRuleKey.indexOf('learning') !== -1) return 'learning';
+  if (/(^|[_\-\s])(typingtest|typing)([_\-\s]|$)/.test(techRuleKey)) return 'typing';
+  if (/(^|[_\-\s])(audio|dictation)([_\-\s]|$)/.test(techRuleKey)) return 'audio';
+
+  // 5. Fallback keyword matching on ExamName / Display Rule (Typing checked before loose "steno"!)
+  if (/\bpitman\b|shorthand\s*(plate|book|test|drill)|outline\s*test/.test(name)) {
+    return 'pitman';
+  }
+  if (name.indexOf('learning exercise') !== -1 || name.indexOf('learning typing') !== -1 || name.indexOf('touch-typing') !== -1) {
     return 'learning';
+  }
+  var hasExplicitAudioKeyword = /\baudio\b|dictation|transcri/.test(name) || /\baudio\b|dictation/.test(displayRule);
+  var hasExplicitTypingKeyword = /\btyping\b|\bskill\s*typing\b/.test(name) || /\btyping\b/.test(displayRule);
+  if (hasExplicitTypingKeyword && !hasExplicitAudioKeyword) {
+    return 'typing';
+  }
+  if (hasExplicitAudioKeyword || cat.indexOf('steno') !== -1 || /\bsteno\b|shorthand/.test(name)) {
+    return 'audio';
   }
   return 'typing';
 }

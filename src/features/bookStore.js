@@ -27,6 +27,7 @@ import {
 } from '../utils/enterpriseHelpers.ts';
 import { buildProtectedMediaProxyUrl } from '../utils/mediaProxy.ts';
 import { ensurePdfLib } from '../utils/lazyScripts.ts';
+import { stampTopWatermarkOnPdfBytes } from '../utils/pdfWatermark.ts';
 import { registerCardBoundaryRetryHandler, renderCardBoundaryHtml, renderSectionBoundary } from '../utils/cardErrorBoundary.ts';
 
 const BOOK_WISHLIST_STORAGE_KEY = 'rp_book_wishlist_v1';
@@ -727,20 +728,26 @@ export async function downloadWatermarkedVirtualBook(bookId) {
   }
   const rawUrl = String(validOrder?.virtualFileUrl || book?.virtualFileUrl || '').trim();
   if (!rawUrl || rawUrl === '-') return showToast('eBook PDF link missing.', 'error');
+
+  const delegateToUniversalDownloader = async () => {
+    showLoader(false, true);
+    if (typeof window.downloadItem === 'function') {
+      await window.downloadItem(rawUrl, `${book?.title || 'RP_Virtual_eBook'}`, 'user', '', 'pdf', { allowDownloadOverride: 'Yes' });
+      return true;
+    }
+    return false;
+  };
+
   showLoader(true, false, 'Stamping your digital watermark onto eBook PDF…');
   try {
     const norm = normalizeUniversalSourceUrl(rawUrl, 'pdf');
     const fetchUrl = buildProtectedMediaProxyUrl(norm.normalizedUrl || rawUrl, 'pdf');
     const canFetchInMemory = window.__RP_MEDIA_PROXY_AVAILABLE__ !== false && fetchUrl.startsWith('/api/media-proxy');
     if (!canFetchInMemory) {
-      showLoader(false, true);
-      if (typeof window.downloadItem === 'function') {
-        await window.downloadItem(rawUrl, `${book?.title || 'RP_Virtual_eBook'}`, 'user', '', 'pdf', { allowDownloadOverride: 'Yes' });
-        return;
-      }
+      if (await delegateToUniversalDownloader()) return;
     }
     const dlCtrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
-    const dlTimer = dlCtrl ? setTimeout(() => { try { dlCtrl.abort(); } catch (_a) {} }, 25000) : null;
+    const dlTimer = dlCtrl ? setTimeout(() => { try { dlCtrl.abort(); } catch (_a) {} }, 60000) : null;
     const pdfLibWarmPromise = ensurePdfLib().catch(() => false);
     let resp;
     try {
@@ -749,59 +756,17 @@ export async function downloadWatermarkedVirtualBook(bookId) {
       if (dlTimer) clearTimeout(dlTimer);
     }
     const cLen = Number(resp?.headers?.get('content-length') || 0);
-    if (!resp.ok || cLen > 25 * 1024 * 1024) {
+    if (!resp.ok || cLen > 420 * 1024 * 1024) {
       try { await resp?.body?.cancel(); } catch (_c) {}
-      showLoader(false, true);
-      if (typeof window.downloadItem === 'function') {
-        await window.downloadItem(rawUrl, `${book?.title || 'RP_Virtual_eBook'}`, 'user', '', 'pdf', { allowDownloadOverride: 'Yes' });
-        return;
-      }
+      if (await delegateToUniversalDownloader()) return;
       throw new Error('Could not fetch eBook PDF stream.');
     }
     const [rawBuf] = await Promise.all([resp.arrayBuffer(), pdfLibWarmPromise]);
     const rawBytes = new Uint8Array(rawBuf);
-    const pdfLib = window.PDFLib;
-    let outBytes = rawBytes;
-    if (pdfLib && pdfLib.PDFDocument) {
-      try {
-        // Strictly load WITHOUT ignoreEncryption:true so encrypted/protected eBook PDFs are never corrupted
-        const pdfDoc = await pdfLib.PDFDocument.load(rawBytes);
-        const pages = pdfDoc.getPages();
-        if (!pdfDoc.isEncrypted && Array.isArray(pages) && pages.length > 0) {
-          const font = await pdfDoc.embedFont(pdfLib.StandardFonts.HelveticaBold);
-          const u = portalState.currentUser || {};
-          const rawStamp = `RP SKILL LICENSED TO: ${u.name || 'Student'} | ${u.email || u.userId || ''} | ${u.mobile || u.phone || ''}`;
-          const stampText = rawStamp.replace(/[^\x20-\x7E]/g, ' ').replace(/\s+/g, ' ').trim() || 'RP SKILL LICENSED EBOOK';
-          pages.forEach((p) => {
-            const { width, height } = p.getSize();
-            p.drawText(stampText.slice(0, 95), {
-              x: 24,
-              y: 14,
-              size: 8.5,
-              font,
-              color: pdfLib.rgb(0.82, 0.14, 0.14),
-              opacity: 0.72
-            });
-            p.drawText(stampText.slice(0, 70), {
-              x: Math.max(24, width * 0.12),
-              y: height * 0.48,
-              size: 16,
-              font,
-              color: pdfLib.rgb(0.45, 0.5, 0.6),
-              opacity: 0.16,
-              rotate: pdfLib.degrees(32)
-            });
-          });
-          const savedBytes = await pdfDoc.save();
-          if (savedBytes && savedBytes.byteLength >= Math.min(256, rawBytes.byteLength)) {
-            outBytes = savedBytes;
-          }
-        }
-      } catch (_wmErr) {
-        // Encrypted or non-standard PDF — preserve exact original untouched PDF bytes
-        outBytes = rawBytes;
-      }
-    }
+    const u = portalState.currentUser || {};
+    const rawStamp = `RP SKILL LICENSED TO: ${u.name || 'Student'} | ${u.email || u.userId || ''} | ${u.mobile || u.phone || ''}`;
+    const wmResult = await stampTopWatermarkOnPdfBytes(rawBytes, rawStamp, { includeDiagonal: true });
+    const outBytes = (wmResult && wmResult.bytes && wmResult.bytes.byteLength > 0) ? wmResult.bytes : rawBytes;
     const blob = new Blob([outBytes], { type: 'application/pdf' });
     const dlUrl = URL.createObjectURL(blob);
     const a = document.createElement('a');
@@ -814,11 +779,7 @@ export async function downloadWatermarkedVirtualBook(bookId) {
     showToast('✅ Downloaded watermarked Virtual eBook PDF!', 'success');
   } catch (err) {
     console.warn('Watermarked PDF download error:', err);
-    showLoader(false, true);
-    if (typeof window.downloadItem === 'function') {
-      await window.downloadItem(rawUrl, `${book?.title || 'RP_Virtual_eBook'}`, 'user', '', 'pdf', { allowDownloadOverride: 'Yes' });
-      return;
-    }
+    if (await delegateToUniversalDownloader()) return;
     showToast('Could not generate watermarked download. Try opening in the Website Reader.', 'error');
   } finally {
     showLoader(false, true);
@@ -1165,8 +1126,9 @@ function renderBookCheckoutUpiCard(book, netPrice) {
   const note = `RP Book: ${book?.title || 'Book Store'}`.slice(0, 60);
   const upiLink = upiId ? buildUpiPaymentLink(upiId, payeeName, amount, note) : '';
   const qrSrc = (upiId || cfg.qrImageUrl) ? buildQrCodeImgSrc(cfg, upiLink) : '';
-  const safeQr = qrSrc ? rpSanitizeUrl(qrSrc, { allowDrive: true }) : '';
+  const safeQr = qrSrc ? rpSanitizeUrl(qrSrc) : '';
   const safeUpiLink = upiLink ? rpSanitizeUrl(upiLink) : '';
+  const safeUpiJsArg = escapeHtml(String(upiId || '').replace(/\\/g, '\\\\').replace(/'/g, "\\'"));
 
   if (upiId || safeQr) {
     upiInfo.innerHTML = `
@@ -1184,7 +1146,7 @@ function renderBookCheckoutUpiCard(book, netPrice) {
             <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
               <span style="font-size:11.5px; color:var(--text-muted);">UPI ID:</span>
               <code style="font-size:12px; font-weight:800; color:var(--primary); background:var(--surface); padding:2px 8px; border-radius:6px; border:1px solid var(--border); user-select:all;">${escapeHtml(upiId)}</code>
-              <button type="button" class="btn btn-secondary btn-sm" style="padding:2px 8px; font-size:10.5px;" onclick="copyBookCheckoutUpiId('${escapeHtml(upiId)}')">
+              <button type="button" class="btn btn-secondary btn-sm" style="padding:2px 8px; font-size:10.5px;" onclick="copyBookCheckoutUpiId('${safeUpiJsArg}')">
                 <i class="fa-regular fa-copy"></i> Copy UPI ID
               </button>
             </div>` : ''}
@@ -1429,7 +1391,7 @@ export function openBookCheckoutModal(bookId, preferredFormat = '') {
     const fPrice = Math.max(0, Number(f.price ?? 0) || 0);
     const fMrp = Math.max(0, Number(f.mrpPrice ?? fPrice) || 0);
     return `
-      <label class="rp-book-format-option ${isSel ? 'is-selected' : ''} ${isUnavailable ? 'is-disabled' : ''}" data-fmt="${f.key}" ${isUnavailable ? '' : `onclick="onBookCheckoutFormatChange('${f.key}', '${escapeHtml(book.bookId)}')"`} style="${isUnavailable ? 'opacity:0.55; cursor:not-allowed;' : ''}">
+      <label class="rp-book-format-option ${isSel ? 'is-selected' : ''} ${isUnavailable ? 'is-disabled' : ''}" data-fmt="${f.key}" ${isUnavailable ? '' : `onclick="onBookCheckoutFormatChange('${f.key}', '${escapeHtml(String(book.bookId || '').replace(/\\/g, '\\\\').replace(/'/g, "\\'"))}')"`} style="${isUnavailable ? 'opacity:0.55; cursor:not-allowed;' : ''}">
         <span style="display:flex; align-items:center; gap:8px;">
           <input type="radio" name="book-checkout-fmt" value="${f.key}" ${isSel ? 'checked' : ''} ${isUnavailable ? 'disabled' : ''}>
           <span>

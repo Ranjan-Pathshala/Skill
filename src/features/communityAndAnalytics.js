@@ -18,6 +18,7 @@ import { renderWords } from './typingAndEvaluation.js';
 import { closeAllDeviceNavMenu, syncAuthHeaderAndMenuVisibility } from './authAndNavigation.js';
 import { purgeFakeInjectedRules } from './videoAndTutor.js';
 import { computeLeaderboardDualSpeeds } from '../utils/enterpriseHelpers.ts';
+import { classifyDailyReportCategory } from '../utils/dailyReportClassifier.ts';
 
 const getActiveViewName = () => (typeof window.currentActiveViewName === 'string' && window.currentActiveViewName ? window.currentActiveViewName : (portalState.activeTab || ''));
 const renderWeeklyStudyPlanner = (...args) => (typeof window.renderWeeklyStudyPlanner === 'function' ? window.renderWeeklyStudyPlanner(...args) : undefined);
@@ -856,50 +857,7 @@ window.exportAdminDailyAllTestResultPdf = function() {
             ? window.getScheduledLiveTestsList()
             : (Array.isArray(portalState.globalData?.scheduledLiveTests) ? portalState.globalData.scheduledLiveTests : []);
 
-        const classifyRow = (att) => {
-            const name = String(att.ExamName || att.examName || att.Title || att.title || '').toLowerCase();
-            const passageTitle = String(att.PassageTitle || att.passageTitle || '').toLowerCase();
-            const cat = String(att.ExamCategory || att.examCategory || att.TestType || att.testType || att.TabType || att.tabType || att.Category || att.Type || '').toLowerCase();
-            const notes = String(att.AdditionalNotes || '').toLowerCase();
-            const rawLiveId = String(att.LiveTestID || att.liveTestId || att.LiveTestId || '').trim();
-            const hasValidLiveId = Boolean(rawLiveId && rawLiveId !== '-' && !['none', 'null', 'false', 'undefined'].includes(rawLiveId.toLowerCase()));
-            if (
-                att.IsLiveTest === true ||
-                att.isLiveTest === true ||
-                String(att.IsLiveTest || att.isLiveTest || '').toLowerCase() === 'true' ||
-                hasValidLiveId ||
-                notes.includes('livetestid:') ||
-                name.includes('[live test]') ||
-                name.includes('live test') ||
-                passageTitle.includes('[live test]') ||
-                passageTitle.includes('live test') ||
-                cat.includes('live')
-            ) {
-                return 'live';
-            }
-            if (Array.isArray(scheduledLiveTests) && scheduledLiveTests.length > 0) {
-                const attMatId = String(att.materialId || att.MaterialID || '').trim();
-                const attMs = new Date(String(att.Timestamp || att.Date || '').trim().replace(/^(\d{4}-\d{2}-\d{2})\s+(\d{2}:\d{2})/, '$1T$2')).getTime();
-                for (let i = 0; i < scheduledLiveTests.length; i++) {
-                    const lt = scheduledLiveTests[i];
-                    if (!lt) continue;
-                    const ltId = String(lt.id || '').trim().toLowerCase();
-                    const ltTitle = String(lt.title || '').trim().toLowerCase();
-                    const ltMatId = String(lt.materialId || '').trim();
-                    const sMs = lt.startTime ? new Date(lt.startTime).getTime() : 0;
-                    const eMs = lt.endTime ? (new Date(lt.endTime).getTime() + 1800000) : 0;
-                    const withinWindow = (!sMs || isNaN(sMs) || isNaN(attMs)) ? true : (attMs >= (sMs - 600000) && (!eMs || attMs <= eMs));
-                    if (ltId && (name.includes(ltId) || passageTitle.includes(ltId))) return 'live';
-                    if (withinWindow && ltTitle && ltTitle.length >= 3 && (name.includes(ltTitle) || passageTitle === ltTitle || passageTitle.includes(ltTitle))) return 'live';
-                    if (withinWindow && ltMatId && attMatId && ltMatId === attMatId && !isNaN(attMs) && sMs > 0) return 'live';
-                }
-            }
-            if (att.isCbtExam === true || String(att.IsCbtExam || att.isCbtExam || '').toLowerCase() === 'true' || String(att.IsCbtExam || '').toLowerCase() === 'yes' || cat.includes('cbt') || cat.includes('mcq') || /\bcbt\b|\bmcq\b/.test(name)) return 'cbt';
-            if (cat.includes('pitman') || cat.includes('shorthand') || /\bpitman\b/.test(name)) return 'pitman';
-            if (cat.includes('audio') || cat.includes('dictation') || cat.includes('steno') || /\baudio\b|dictation/.test(name)) return 'audio';
-            if (cat.includes('learning') || cat.includes('studio') || name.includes('learning')) return 'learning';
-            return 'typing';
-        };
+        const classifyRow = (att) => classifyDailyReportCategory(att, scheduledLiveTests);
 
         const catDefs = [
             { key: 'audio', label: 'Audio Dictation', color: '#0284c7' },
@@ -4853,7 +4811,17 @@ window.restoreExamCrashRecoveryDraft = function(kind) {
       if (kind === 'typing') {
         const raw = localStorage.getItem(AUTOSAVE_TYPING_KEY);
         if (!raw) return;
-        const draft = JSON.parse(raw);
+        let draft = null;
+        try {
+          draft = JSON.parse(raw);
+        } catch (_parseErr) {
+          localStorage.removeItem(AUTOSAVE_TYPING_KEY);
+          return;
+        }
+        if (!draft || typeof draft !== 'object') {
+          localStorage.removeItem(AUTOSAVE_TYPING_KEY);
+          return;
+        }
 
         const applyDraftIntoActiveInput = () => {
           const typingInput = document.getElementById('test-user-input');
@@ -4951,7 +4919,17 @@ window.restoreExamCrashRecoveryDraft = function(kind) {
       } else if (kind === 'cbt') {
         const raw = localStorage.getItem(AUTOSAVE_CBT_KEY);
         if (!raw) return;
-        const draft = JSON.parse(raw);
+        let draft = null;
+        try {
+          draft = JSON.parse(raw);
+        } catch (_parseErr) {
+          localStorage.removeItem(AUTOSAVE_CBT_KEY);
+          return;
+        }
+        if (!draft || typeof draft !== 'object') {
+          localStorage.removeItem(AUTOSAVE_CBT_KEY);
+          return;
+        }
 
         const applyCbtNow = () => {
           if (typeof window.applyCbtCrashRecoveryDraft === 'function') {
@@ -5000,19 +4978,27 @@ export function renderExamCrashRecoveryBannerIfPresent() {
       let cbtDraft = null;
       const rawT = localStorage.getItem(AUTOSAVE_TYPING_KEY);
       if (rawT) {
-        const parsed = JSON.parse(rawT);
-        if (parsed && (parsed.typedText || parsed.referenceText) && (Date.now() - Number(parsed.updatedAt || 0)) < AUTOSAVE_MAX_AGE_MS) {
-          typingDraft = parsed;
-        } else {
+        try {
+          const parsed = JSON.parse(rawT);
+          if (parsed && typeof parsed === 'object' && (parsed.typedText || parsed.referenceText) && (Date.now() - Number(parsed.updatedAt || 0)) < AUTOSAVE_MAX_AGE_MS) {
+            typingDraft = parsed;
+          } else {
+            localStorage.removeItem(AUTOSAVE_TYPING_KEY);
+          }
+        } catch (_tErr) {
           localStorage.removeItem(AUTOSAVE_TYPING_KEY);
         }
       }
       const rawC = localStorage.getItem(AUTOSAVE_CBT_KEY);
       if (rawC) {
-        const parsed = JSON.parse(rawC);
-        if (parsed && parsed.testId && (Date.now() - Number(parsed.updatedAt || 0)) < AUTOSAVE_MAX_AGE_MS) {
-          cbtDraft = parsed;
-        } else {
+        try {
+          const parsed = JSON.parse(rawC);
+          if (parsed && typeof parsed === 'object' && parsed.testId && (Date.now() - Number(parsed.updatedAt || 0)) < AUTOSAVE_MAX_AGE_MS) {
+            cbtDraft = parsed;
+          } else {
+            localStorage.removeItem(AUTOSAVE_CBT_KEY);
+          }
+        } catch (_cErr) {
           localStorage.removeItem(AUTOSAVE_CBT_KEY);
         }
       }

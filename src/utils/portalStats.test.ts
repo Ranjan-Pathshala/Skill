@@ -544,7 +544,7 @@ test('Pre-launch full audit, UX isolation, security & performance invariants', (
   assert.ok(mountShellTs.includes("isKnownStaticHost()") && mountShellTs.includes('./logo.png'), 'mountShell.ts must avoid 404 /api/media-proxy calls for #app-logo on static hosts');
   assert.ok(mediaSrc.includes('_rpGasProxyUnavailable') && mediaSrc.includes('canTryCloudRelay'), 'mediaAndDictation.js must guard proctoring /api/ calls and enable Apps Script PDF relay fallback on static hosts');
   assert.ok(adminJs.includes("Apps Script Mode"), 'adminPanel.js proctoring monitor must gracefully report Apps Script Mode on static hosts');
-  assert.ok(authNav.includes("isKnownStaticHost()"), 'authAndNavigation.js must guard /api/download routes on static hosts');
+  assert.ok(!authNav.includes('/api/download/'), 'authAndNavigation.js must not reference nonexistent /api/download routes');
   assert.ok(apiCore.includes("DEFAULT_LOGO_CDN_URL"), 'apiAndCore.js must provide CDN logo fallback on static hosts');
 });
 
@@ -592,7 +592,7 @@ test('Tab-navigation cancellation, fast open timeouts & installed PWA reliabilit
   // 2. Installed PWA detection, manifest launch_handler, and v7 Service Worker asset precaching & navigate timeout fallback
   assert.ok(apiCore.includes('(display-mode: minimal-ui)') && apiCore.includes('isPwaAlreadyInstalledOnDevice'), 'apiAndCore.js must detect all PWA display modes and already-installed state');
   assert.ok(apiCore.includes("updateViaCache: 'none'"), 'Service Worker registration must use updateViaCache: none');
-  assert.ok(swJs.includes("const CACHE_VERSION = 'rp-skill-v8-2026'"), 'public/sw.js must be bumped to rp-skill-v8-2026');
+  assert.ok(/const CACHE_VERSION = 'rp-skill-v(?:[89]|\d{2,})-2026'/.test(swJs), 'public/sw.js must be at least rp-skill-v8-2026');
   assert.ok(swJs.includes('precacheAssetsFromIndexHtml') && swJs.includes('NAVIGATE_NETWORK_TIMEOUT_MS'), 'public/sw.js must precache Vite bundle assets and enforce fast navigate fallback timeout');
   assert.ok(swJs.includes('toCleanResponse'), 'public/sw.js must strip redirected flag cleanly on standalone PWA navigation');
   assert.ok(Array.isArray(manifestJson.launch_handler?.client_mode), 'manifest.json must configure launch_handler.client_mode for reliable app launch');

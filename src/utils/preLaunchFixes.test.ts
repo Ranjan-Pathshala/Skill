@@ -388,7 +388,7 @@ test('Deep bug fixes & performance pass: safe Sheet string coercion, safe JSON.p
   const adminHead = codeGs.slice(adminStart, adminStart + 2800);
   assert.ok(adminHead.includes('preloadCachedSheetsBatch_(['), 'handleGetAdminData must batch-preload Admin Control Center sheets');
   const driveStart = codeGs.indexOf('function handleGetDriveFileBase64(payload)');
-  const driveHead = codeGs.slice(driveStart, driveStart + 1800);
+  const driveHead = codeGs.slice(driveStart, driveStart + 2600);
   assert.ok(driveHead.includes('preloadCachedSheetsBatch_(['), 'handleGetDriveFileBase64 must batch-preload authorization sheets for non-staff callers');
   const lbStart = codeGs.indexOf('function handleGetBatchLeaderboard(payload)');
   assert.ok(codeGs.slice(lbStart, lbStart + 900).includes('preloadCachedSheetsBatch_(['), 'handleGetBatchLeaderboard must batch-preload sheets');

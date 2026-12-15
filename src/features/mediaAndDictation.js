@@ -5906,6 +5906,19 @@ let _rpPdfOpenSessionId = 0;
 let _rpActivePdfProbeController = null;
 let _rpActivePdfRangeTransport = null;
 
+function _revokeActivePdfBlobUrl() {
+      if (window.__rpActivePdfBlobUrl) {
+        try { URL.revokeObjectURL(window.__rpActivePdfBlobUrl); } catch (_e) {}
+        window.__rpActivePdfBlobUrl = '';
+      }
+    }
+
+function _replaceActivePdfBlobUrl(blob) {
+      _revokeActivePdfBlobUrl();
+      window.__rpActivePdfBlobUrl = URL.createObjectURL(blob);
+      return window.__rpActivePdfBlobUrl;
+    }
+
 export function abortActivePdfLoading() {
       _rpPdfOpenSessionId += 1;
       if (_rpActivePdfProbeController) {
@@ -5915,6 +5928,7 @@ export function abortActivePdfLoading() {
       if (_rpActivePdfRangeTransport && typeof _rpActivePdfRangeTransport.abortInflightOnly === 'function') {
         try { _rpActivePdfRangeTransport.abortInflightOnly(); } catch (e) {}
       }
+      _revokeActivePdfBlobUrl();
     }
 
 function _createPdfRangeTransport(totalBytes, initialData, proxyUrl) {
@@ -6837,8 +6851,7 @@ export async function openPdfModal(pdfUrl, title, accessLevel = 'public', target
                     const imgMime = _detectImageMagicBytes(bytes);
                     if (imgMime) {
                       const imgBlob = new Blob([bytes], { type: imgMime });
-                      window.__rpActivePdfBlobUrl = URL.createObjectURL(imgBlob);
-                      showInlineImageInReader(window.__rpActivePdfBlobUrl);
+                      showInlineImageInReader(_replaceActivePdfBlobUrl(imgBlob));
                       return 'HANDLED';
                     }
                     if (isPdfMagicHeader(bytes)) {
@@ -6960,8 +6973,7 @@ export async function openPdfModal(pdfUrl, title, accessLevel = 'public', target
                         const imgMime = _detectImageMagicBytes(bytes);
                         if (imgMime) {
                           const imgBlob = new Blob([bytes], { type: imgMime });
-                          window.__rpActivePdfBlobUrl = URL.createObjectURL(imgBlob);
-                          showInlineImageInReader(window.__rpActivePdfBlobUrl);
+                          showInlineImageInReader(_replaceActivePdfBlobUrl(imgBlob));
                           return;
                         }
                         if (isPdfMagicHeader(bytes)) {
@@ -6999,8 +7011,7 @@ export async function openPdfModal(pdfUrl, title, accessLevel = 'public', target
                     const imgMime = _detectImageMagicBytes(bytes);
                     if (imgMime) {
                       const imgBlob = new Blob([bytes], { type: imgMime });
-                      window.__rpActivePdfBlobUrl = URL.createObjectURL(imgBlob);
-                      showInlineImageInReader(window.__rpActivePdfBlobUrl);
+                      showInlineImageInReader(_replaceActivePdfBlobUrl(imgBlob));
                       return;
                     }
                     if (isPdfMagicHeader(bytes)) {
@@ -7137,8 +7148,7 @@ export async function openPdfModal(pdfUrl, title, accessLevel = 'public', target
       if (fetchedPdfBytesForBlobFallback && fetchedPdfBytesForBlobFallback.byteLength > 64) {
         try {
           const blob = new Blob([fetchedPdfBytesForBlobFallback], { type: 'application/pdf' });
-          window.__rpActivePdfBlobUrl = URL.createObjectURL(blob);
-          embedTargetUrl = window.__rpActivePdfBlobUrl;
+          embedTargetUrl = _replaceActivePdfBlobUrl(blob);
           lastServerPdfErrorMsg = '';
         } catch (_blobErr) {}
       } else if (proxyLargeStreamReady && !lastServerPdfErrorMsg && protectedProxyUrl.startsWith('/api/media-proxy')) {
@@ -8836,9 +8846,10 @@ function startWordPauseYouTubeTimer() {
           stopWordPauseYouTubeTimer();
           playOrVerifyStenoshalaDictationAudio('pause');
           const endW = st.toWord || chunkWords;
-          updateDictationWordPauseStatusUI(`⏸ Paused at Word ${endW} — click Play for next`, true);
+          const startW = st.fromWord || 1;
+          updateDictationWordPauseStatusUI(`⏸ Completed Words ${startW}–${endW} — click Play/Replay to repeat`, true);
           if (typeof showToast === 'function' && !window.activeScheduledLiveTestObj) {
-            showToast(`⏸️ Auto-paused at Word ${endW}. Click Play to continue.`);
+            showToast(`⏸️ Completed Words ${startW}–${endW}. Click Play/Replay to repeat, or change range manually.`);
           }
         } else {
           updateDictationWordPauseStatusUI();
@@ -8982,14 +8993,17 @@ function bindWordPauseToHtml5Audio(audioEl) {
             st.totalUnifiedSec = win.totalUnifiedSec;
 
             if (curTrackIdx === win.startTrackIdx) {
-              const pendingSec = audioEl.dataset.pendingWordRangeSeekSec ? Number(audioEl.dataset.pendingWordRangeSeekSec) : win.startAbsSec;
-              const targetStart = isFinite(pendingSec) && pendingSec > 0.2 ? Math.max(win.startAbsSec, pendingSec) : win.startAbsSec;
+              const hasPending = audioEl.dataset.pendingWordRangeSeekSec !== undefined && audioEl.dataset.pendingWordRangeSeekSec !== '';
+              const pendingSec = hasPending ? Number(audioEl.dataset.pendingWordRangeSeekSec) : win.startAbsSec;
+              const targetStart = isFinite(pendingSec) && pendingSec >= 0 ? pendingSec : win.startAbsSec;
               const maxAllowedOnStartTrack = (curTrackIdx === win.stopTrackIdx)
                 ? (win.stopAbsSec + 0.5)
                 : ((win.segments[curTrackIdx] && win.segments[curTrackIdx].rawEndSec) || Infinity);
-              if (forceIfBeforeStart && targetStart > 0.2 && audioEl.readyState >= 1 && (audioEl.currentTime < targetStart - 0.6 || audioEl.currentTime > maxAllowedOnStartTrack)) {
+              const beforeStart = targetStart > 0.2 && audioEl.currentTime < targetStart - 0.6;
+              const pastEnd = audioEl.currentTime > maxAllowedOnStartTrack;
+              if (forceIfBeforeStart && audioEl.readyState >= 1 && (beforeStart || pastEnd)) {
                 try { audioEl.currentTime = targetStart; } catch (_seekErr) {}
-              } else if (audioEl.currentTime >= targetStart - 0.65) {
+              } else if (audioEl.currentTime >= Math.max(0, targetStart - 0.65) && audioEl.currentTime <= maxAllowedOnStartTrack) {
                 unmuteAfterSeek();
               }
             } else {
@@ -9069,26 +9083,20 @@ function bindWordPauseToHtml5Audio(audioEl) {
             st.pausedAtLimit = true;
             audioEl.dataset.rpUserPaused = 'true';
             try { audioEl.pause(); } catch (e) {}
-            const nextStep = st.targetWords > 0 ? st.targetWords : spanWords;
-            const hasMore = total > 0 && st.toWord > 0 && st.toWord < total;
-            const nextFrom = hasMore ? st.toWord + 1 : 1;
-            const nextTo = hasMore ? Math.min(total, nextFrom + nextStep - 1) : st.toWord;
             const statusBadge = document.getElementById('stenoshala-audio-verify-status');
             if (statusBadge) {
               statusBadge.style.color = '#d97706';
               statusBadge.innerHTML = window.activeScheduledLiveTestObj
                 ? `<i class="fa-solid fa-check"></i> Completed (${currentDictationWpm || 80} WPM)`
-                : `<i class="fa-solid fa-pause"></i> Paused at Word ${st.toWord}`;
+                : `<i class="fa-solid fa-pause"></i> Completed Words ${st.fromWord}–${st.toWord}`;
             }
             updateDictationWordPauseStatusUI(
-              hasMore ? `⏸ Paused at Word ${st.toWord} — click Play for ${nextFrom}–${nextTo}` : `✅ Finished Words ${st.fromWord}–${st.toWord}`,
+              `✅ Completed Words ${st.fromWord}–${st.toWord} — click Play/Replay to repeat`,
               true
             );
             if (typeof window.syncStenoshalaPlayPauseButtonUI === 'function') window.syncStenoshalaPlayPauseButtonUI(false);
             if (typeof showToast === 'function' && !window.activeScheduledLiveTestObj) {
-              showToast(hasMore
-                ? `⏸️ Auto-paused at Word ${st.toWord}. Click Play to continue (${nextFrom}–${nextTo}).`
-                : `✅ Finished playing Words ${st.fromWord}–${st.toWord}.`);
+              showToast(`✅ Completed Words ${st.fromWord}–${st.toWord}. Press Play/Replay to repeat this range, or change Start/Stop words manually.`);
             }
           } else {
             updateDictationWordPauseStatusUI();
@@ -9761,11 +9769,14 @@ window.onDictationWordControlInput = function(changedField) {
           if (toInp && total > 0) toInp.value = String(total);
         }
       } else if (changedField === 'from') {
-        if (count > 0) {
+        if (isFinite(rawTo) && rawTo >= fromW) {
+          toW = total > 0 ? Math.min(total, rawTo) : rawTo;
+          const span = toW - fromW + 1;
+          count = (fromW === 1 && total > 0 && toW >= total) ? 0 : span;
+          if (countInp) countInp.value = count > 0 ? String(count) : '';
+        } else if (count > 0) {
           toW = total > 0 ? Math.min(total, fromW + count - 1) : (fromW + count - 1);
           if (toInp) toInp.value = String(toW);
-        } else if (isFinite(rawTo) && rawTo >= fromW) {
-          toW = total > 0 ? Math.min(total, rawTo) : rawTo;
         }
       } else if (changedField === 'to') {
         if (isFinite(rawTo) && rawTo >= fromW) {
@@ -9785,11 +9796,14 @@ window.onDictationWordControlInput = function(changedField) {
         st.startAtSec = null;
         st.stopAtSec = null;
       }
+      const preAudio = document.getElementById('stenoshala-dictation-audio');
+      if (preAudio) {
+        delete preAudio.dataset.pendingWordRangeSeekSec;
+      }
       updateDictationWordPauseStatusUI();
       window.updateDictationTranscriptionPreview(true);
       _syncActiveWordRangeToLiveReadAloudAndClock();
       if (typeof window.syncStenoshalaPlayPauseButtonUI === 'function') window.syncStenoshalaPlayPauseButtonUI();
-      const preAudio = document.getElementById('stenoshala-dictation-audio');
       if (preAudio && preAudio.readyState === 0 && (preAudio.src || preAudio.querySelector('source'))) {
         try { preAudio.load(); } catch (_plErr) {}
       }
@@ -9801,9 +9815,11 @@ window.normalizeDictationWordInputs = function() {
       const toInp = document.getElementById('dict-trans-to-word');
       const countInp = document.getElementById('dictation-pause-after-words-input');
       const st = window.__rpWordPauseState;
+      const audioEl = document.getElementById('stenoshala-dictation-audio');
+      if (audioEl) delete audioEl.dataset.pendingWordRangeSeekSec;
       if (total <= 0) {
         const c = Math.max(0, Math.min(10000, parseInt(String(countInp?.value || '0'), 10) || 0));
-        if (st) { st.targetWords = c; st.fromWord = 1; st.toWord = c; }
+        if (st) { st.targetWords = c; st.fromWord = 1; st.toWord = c; st.pausedAtLimit = false; }
         updateDictationWordPauseStatusUI();
         return;
       }
@@ -9817,6 +9833,7 @@ window.normalizeDictationWordInputs = function() {
         st.fromWord = fromW;
         st.toWord = toW;
         st.targetWords = count;
+        st.pausedAtLimit = false;
       }
       updateDictationWordPauseStatusUI();
       window.updateDictationTranscriptionPreview(true);
@@ -9831,6 +9848,9 @@ window.applyDictationWordPreset = function(chunkSize) {
       const countInp = document.getElementById('dictation-pause-after-words-input');
       const st = window.__rpWordPauseState;
       const n = Math.max(0, parseInt(String(chunkSize || '0'), 10) || 0);
+
+      const audioElPreset = document.getElementById('stenoshala-dictation-audio');
+      if (audioElPreset) delete audioElPreset.dataset.pendingWordRangeSeekSec;
 
       if (n === 0) {
         if (fromInp) fromInp.value = '1';
@@ -9871,7 +9891,7 @@ window.applyDictationWordPreset = function(chunkSize) {
       window.updateDictationTranscriptionPreview(true);
       _syncActiveWordRangeToLiveReadAloudAndClock();
       if (typeof window.syncStenoshalaPlayPauseButtonUI === 'function') window.syncStenoshalaPlayPauseButtonUI();
-      showToast(`⏸️ Set Words ${curFrom}–${newTo} (auto-pauses every ${n} words). Press Play at top to start.`);
+      showToast(`⏸️ Set Words ${curFrom}–${newTo} (locked until you change the range). Press Play to start.`);
     };
 
 window.setDictationTranscriptionMode = function(mode) {
@@ -9954,8 +9974,9 @@ window.playDictationWordRange = function(advanceToNextChunk = false) {
         chunkSize = Math.max(1, toW - fromW + 1);
       }
 
-      // If continuing after auto-pause (or clicking Next Chunk), automatically step to the next N words!
-      if ((advanceToNextChunk || st.pausedAtLimit) && chunkSize > 0) {
+      // Never auto-change the user's selected word range after completion or on Replay;
+      // only advance if the caller explicitly requests advanceToNextChunk === true.
+      if (advanceToNextChunk === true && chunkSize > 0) {
         if (toW < total) {
           fromW = toW + 1;
           toW = Math.min(total, fromW + chunkSize - 1);
@@ -10051,21 +10072,23 @@ window.playDictationWordRange = function(advanceToNextChunk = false) {
 
           const startAtExactOffset = () => {
             if (myPlayToken !== window.__rpAudioPlaybackToken || !audioEl.isConnected) return;
-            const needsOffsetSeek = win.startAbsSec > 0.25;
+            const targetStartSec = Math.max(0, Number(win.startAbsSec || 0));
+            const needsOffsetSeek = targetStartSec > 0.25;
             if (needsOffsetSeek) {
-              audioEl.dataset.pendingWordRangeSeekSec = String(win.startAbsSec);
+              audioEl.dataset.pendingWordRangeSeekSec = String(targetStartSec);
             } else {
               delete audioEl.dataset.pendingWordRangeSeekSec;
             }
             const applySeek = () => {
               try {
-                if (win.startAbsSec > 0.05 && Math.abs((audioEl.currentTime || 0) - win.startAbsSec) > 0.25) {
-                  audioEl.currentTime = win.startAbsSec;
+                // Always reset currentTime cleanly — including when targetStartSec === 0 (e.g. replaying Words 1–50 mid-way or after completion)!
+                if (Math.abs((audioEl.currentTime || 0) - targetStartSec) > 0.15) {
+                  audioEl.currentTime = targetStartSec;
                 }
               } catch (e) {}
             };
             // Mute briefly while jumping to a non-zero Start Word so user never hears 00:00 bleed through
-            if (needsOffsetSeek && (audioEl.currentTime || 0) < win.startAbsSec - 0.5) {
+            if (needsOffsetSeek && (audioEl.currentTime || 0) < targetStartSec - 0.5) {
               audioEl.muted = true;
               audioEl.dataset.rpSeekMuted = 'true';
             }
@@ -10095,14 +10118,14 @@ window.playDictationWordRange = function(advanceToNextChunk = false) {
                 try { audioEl.pause(); } catch (_p) {}
                 return;
               }
-              if (needsOffsetSeek && audioEl.currentTime < win.startAbsSec - 0.5) {
+              if (Math.abs((audioEl.currentTime || 0) - targetStartSec) > 0.5) {
                 applySeek();
                 [180, 480, 900].forEach(delayMs => {
                   setTimeout(() => {
                     if (myPlayToken !== window.__rpAudioPlaybackToken) return;
-                    if (!audioEl.paused && win.startAbsSec > 0.25 && audioEl.currentTime < win.startAbsSec - 0.65) {
+                    if (!audioEl.paused && needsOffsetSeek && audioEl.currentTime < targetStartSec - 0.65) {
                       applySeek();
-                    } else if (audioEl.currentTime >= win.startAbsSec - 0.65) {
+                    } else if (audioEl.currentTime >= Math.max(0, targetStartSec - 0.65)) {
                       unmuteSafe();
                       delete audioEl.dataset.pendingWordRangeSeekSec;
                     }
@@ -10259,9 +10282,6 @@ window.playDictationWordRange = function(advanceToNextChunk = false) {
         }
         const sliceTextStr = sliceWords.join(' ');
         const wpm = Math.max(40, Math.min(250, Number(currentDictationWpm || 80)));
-        const hasMore = toW < total;
-        const nextFrom = hasMore ? toW + 1 : 1;
-        const nextTo = hasMore ? Math.min(total, nextFrom + Math.max(1, st.targetWords || sliceWords.length) - 1) : toW;
         updateDictationWordPauseStatusUI(`Speaking Words ${fromW}–${toW} (${sliceWords.length}w)`);
         if (!isLiveModeNow) showToast(`🔊 Playing Words ${fromW} to ${toW} (${sliceWords.length} words).`);
         _speakPassageInSafeChunks(sliceTextStr, {
@@ -10274,13 +10294,11 @@ window.playDictationWordRange = function(advanceToNextChunk = false) {
           onRangeComplete: () => {
             st.pausedAtLimit = isPartialRange;
             updateDictationWordPauseStatusUI(
-              hasMore ? `⏸ Paused at Word ${toW} — click Play for ${nextFrom}–${nextTo}` : `✅ Finished Words ${fromW}–${toW}`,
+              `✅ Completed Words ${fromW}–${toW} — click Play/Replay to repeat`,
               true
             );
             if (!isLiveModeNow) {
-              showToast(hasMore
-                ? `⏸️ Auto-paused at Word ${toW}. Click Play for ${nextFrom}–${nextTo}.`
-                : `✅ Finished speaking Words ${fromW} to ${toW}.`);
+              showToast(`✅ Completed speaking Words ${fromW} to ${toW}. Press Play/Replay to repeat this range, or change it manually.`);
             }
           }
         });
@@ -10893,7 +10911,8 @@ export function playOrVerifyStenoshalaDictationAudio(action = 'play', options = 
             return;
           }
           if (!isHtml5MidResume && !isYtMidResume) {
-            const shouldAdvance = action === 'play' && Boolean(window.__rpWordPauseState.pausedAtLimit);
+            // Keep the user's selected word range locked on both Play and Replay — never auto-advance!
+            const shouldAdvance = false;
             if (dictAudio && dictAudio.readyState === 0 && (dictAudio.src || dictAudio.querySelector('source'))) {
               try { dictAudio.load(); } catch (_loadErr) {}
             }
@@ -10960,8 +10979,14 @@ export function playOrVerifyStenoshalaDictationAudio(action = 'play', options = 
       window.ensureDictationProgressTicker();
 
       if (action === 'replay') {
+        const wReplayBounds = _getWordControlBounds();
+        if (wReplayBounds && wReplayBounds.total > 0 && wReplayBounds.hasRangeRestriction && !fromWordEngine && typeof window.playDictationWordRange === 'function') {
+          window.playDictationWordRange(false);
+          return;
+        }
         if (dictAudio) {
           delete dictAudio.dataset.rpSessionStarted;
+          delete dictAudio.dataset.pendingWordRangeSeekSec;
           dictAudio.dataset.rpUserPaused = 'false';
         }
         if (Array.isArray(window.activeDictationTrackQueue) && window.activeDictationTrackQueue.length > 1 && Number(window.activeDictationTrackIndex || 0) > 0 && typeof window.switchDictationMergedTrack === 'function') {
