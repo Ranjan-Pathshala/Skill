@@ -4531,7 +4531,7 @@ export async function openReferenceVideoModal(rawUrl, title, attachedPdfUrl = ''
       );
 
       const jumpBarHtml = `
-        <div id="ref-video-jump-toolbar" style="display: flex; background: #0f172a; color: #f8fafc; padding: 6px 10px; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 6px; border-bottom: 1px solid #334155; z-index: 30; flex-shrink: 0;">
+        <div id="ref-video-jump-toolbar" style="display: none; background: #0f172a; color: #f8fafc; padding: 6px 10px; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 6px; border-bottom: 1px solid #334155; z-index: 30; flex-shrink: 0;">
           <div style="display: flex; align-items: center; gap: 5px; flex-wrap: wrap;">
             <input type="text" id="ref-video-jump-time-input" placeholder="MM:SS" style="width: 82px; padding: 3px 7px; border-radius: 6px; border: 1px solid #475569; background: #1e293b; color: #fff; font-size: 11.5px; font-weight: 700; margin: 0; min-height: 28px;">
             <button type="button" class="btn btn-primary btn-sm" style="padding: 3px 9px; font-size: 11px; min-height: 28px;" onclick="window.seekActiveMediaPlayerToInput('ref-video-jump-time-input')">Go</button>
@@ -4630,7 +4630,10 @@ export async function openReferenceVideoModal(rawUrl, title, attachedPdfUrl = ''
       viewport.innerHTML = mediaHtml;
       const toggleJumpBtn = document.getElementById('ref-video-toggle-jump-btn');
       if (toggleJumpBtn) {
-        toggleJumpBtn.style.display = document.getElementById('ref-video-jump-toolbar') ? 'inline-flex' : 'none';
+        const hasJumpBar = Boolean(document.getElementById('ref-video-jump-toolbar'));
+        toggleJumpBtn.style.display = hasJumpBar ? 'inline-flex' : 'none';
+        toggleJumpBtn.innerHTML = '<i class="fa-solid fa-clock"></i> <span>Jump</span>';
+        toggleJumpBtn.setAttribute('aria-expanded', 'false');
       }
       modal.classList.remove('hidden');
       modal.style.display = 'flex';
@@ -4687,9 +4690,16 @@ export async function openReferenceVideoModal(rawUrl, title, attachedPdfUrl = ''
 
 window.toggleRefVideoJumpToolbar = function() {
       const bar = document.getElementById('ref-video-jump-toolbar');
+      const btn = document.getElementById('ref-video-toggle-jump-btn');
       if (!bar) return;
       const isHidden = bar.style.display === 'none' || !bar.style.display;
       bar.style.display = isHidden ? 'flex' : 'none';
+      if (btn) {
+        btn.innerHTML = isHidden
+          ? '<i class="fa-solid fa-chevron-up"></i> <span>Hide Jump</span>'
+          : '<i class="fa-solid fa-clock"></i> <span>Jump</span>';
+        btn.setAttribute('aria-expanded', isHidden ? 'true' : 'false');
+      }
     };
 
 window.downloadActiveRefVideo = function() {
@@ -5787,6 +5797,10 @@ export let customPdfRendering = false;
 
 export let customPdfRawEmbedUrl = '';
 
+export let customPdfFallbackUnbounded = false;
+
+let customPdfFallbackIsDrivePreview = false;
+
 export async function buildInteractiveStudyPdfBytes(docTitle, sourceUrl) {
       await ensurePdfLib();
       if (typeof PDFLib === 'undefined' || !PDFLib.PDFDocument) return null;
@@ -6050,6 +6064,8 @@ export async function openPdfModal(pdfUrl, title, accessLevel = 'public', target
       customPdfDoc = null;
       customPdfPageNum = 1;
       customPdfTotalPages = 1;
+      customPdfFallbackUnbounded = false;
+      customPdfFallbackIsDrivePreview = false;
 
       const normalizedOpts = (opts && typeof opts === 'object')
         ? opts
@@ -6370,7 +6386,12 @@ export async function openPdfModal(pdfUrl, title, accessLevel = 'public', target
       let proxyLargeStreamReady = false;
       let knownByteLength = 0;
 
+      let resolvedFallbackEmbedBaseUrl = '';
+      let resolvedFallbackEmbedIsDrive = false;
+
       const buildFallbackEmbedHtml = (safeProxyUrl, customErrMsg = '') => {
+        resolvedFallbackEmbedBaseUrl = '';
+        resolvedFallbackEmbedIsDrive = false;
         const dlActionHtml = canDownloadDoc
           ? `<button type="button" class="btn btn-primary btn-sm" onclick="window.downloadActiveReaderDoc && window.downloadActiveReaderDoc()" style="margin-top:6px;"><i class="fa-solid fa-download"></i> Download Material</button>`
           : '';
@@ -6390,10 +6411,12 @@ export async function openPdfModal(pdfUrl, title, accessLevel = 'public', target
         }
 
         if (safeProxyUrl && (safeProxyUrl.startsWith('/api/media-proxy') || safeProxyUrl.startsWith('blob:'))) {
-          const fitUrl = safeProxyUrl.includes('#') ? safeProxyUrl : `${safeProxyUrl}#toolbar=0&navpanes=0&view=FitH`;
+          resolvedFallbackEmbedBaseUrl = String(safeProxyUrl).split('#')[0];
+          resolvedFallbackEmbedIsDrive = false;
+          const fitUrl = safeProxyUrl.includes('#') ? safeProxyUrl : `${resolvedFallbackEmbedBaseUrl}#page=1&toolbar=0&navpanes=0&view=FitH`;
           return `
-            <div style="position:relative; width:100%; height:100%; background:#ffffff;" oncontextmenu="return false;">
-              <iframe id="custom-pdf-embed-iframe" src="${escapeHtml(fitUrl)}" title="Protected PDF Viewer" style="width:100%; height:100%; border:none; display:block; background:#ffffff;"></iframe>
+            <div style="position:relative; width:100%; height:100%; background:#ffffff; touch-action:pan-x pan-y pinch-zoom;" oncontextmenu="return false;">
+              <iframe id="custom-pdf-embed-iframe" src="${escapeHtml(fitUrl)}" title="Protected PDF Viewer" style="width:100%; height:100%; border:none; display:block; background:#ffffff; touch-action:pan-x pan-y pinch-zoom;"></iframe>
             </div>
           `;
         }
@@ -6404,21 +6427,26 @@ export async function openPdfModal(pdfUrl, title, accessLevel = 'public', target
           const embedCand = buildStaticHostPdfEmbedCandidates(rawUrl);
           if (embedCand && embedCand.primaryUrl) {
             if (embedCand.isDrivePreview) {
+              resolvedFallbackEmbedBaseUrl = String(embedCand.primaryUrl).split('#')[0];
+              resolvedFallbackEmbedIsDrive = true;
               return `
-                <div style="position:relative; width:100%; height:100%; display:flex; flex-direction:column; background:#202124;" oncontextmenu="return false;">
+                <div style="position:relative; width:100%; height:100%; display:flex; flex-direction:column; background:#202124; touch-action:pan-x pan-y pinch-zoom;" oncontextmenu="return false;">
                   <div style="position:relative; width:100%; flex:1; min-height:0;">
-                    <iframe id="custom-pdf-embed-iframe" credentialless referrerpolicy="no-referrer" sandbox="allow-scripts allow-same-origin" src="${escapeHtml(embedCand.primaryUrl)}" title="${escapeHtml(docTitle)}" style="width:100%; height:100%; border:none; display:block; background:#202124;"></iframe>
+                    <iframe id="custom-pdf-embed-iframe" credentialless referrerpolicy="no-referrer" sandbox="allow-scripts allow-same-origin" src="${escapeHtml(embedCand.primaryUrl)}" title="${escapeHtml(docTitle)}" style="width:100%; height:100%; border:none; display:block; background:#202124; touch-action:pan-x pan-y pinch-zoom;"></iframe>
                     <div style="position:absolute; top:0; right:0; width:56px; height:56px; background:#202124; z-index:20; pointer-events:auto;" aria-hidden="true"></div>
                   </div>
                 </div>
               `;
             }
             const isMobileViewport = typeof window !== 'undefined' && window.innerWidth <= 768;
-            const directFitUrl = embedCand.primaryUrl.includes('#') ? embedCand.primaryUrl : `${embedCand.primaryUrl}#toolbar=0&navpanes=0&view=FitH`;
+            const directBase = String(embedCand.primaryUrl).split('#')[0];
+            resolvedFallbackEmbedBaseUrl = directBase;
+            resolvedFallbackEmbedIsDrive = false;
+            const directFitUrl = embedCand.primaryUrl.includes('#') ? embedCand.primaryUrl : `${directBase}#page=1&toolbar=0&navpanes=0&view=FitH`;
             const initialSrc = isMobileViewport && embedCand.altUrl ? embedCand.altUrl : directFitUrl;
             return `
-              <div style="position:relative; width:100%; height:100%; display:flex; flex-direction:column; background:#ffffff;" oncontextmenu="return false;">
-                <iframe id="custom-pdf-embed-iframe" credentialless referrerpolicy="no-referrer" sandbox="allow-scripts allow-same-origin" src="${escapeHtml(initialSrc)}" title="${escapeHtml(docTitle)}" style="width:100%; flex:1; min-height:0; border:none; display:block; background:#ffffff;"></iframe>
+              <div style="position:relative; width:100%; height:100%; display:flex; flex-direction:column; background:#ffffff; touch-action:pan-x pan-y pinch-zoom;" oncontextmenu="return false;">
+                <iframe id="custom-pdf-embed-iframe" credentialless referrerpolicy="no-referrer" sandbox="allow-scripts allow-same-origin" src="${escapeHtml(initialSrc)}" title="${escapeHtml(docTitle)}" style="width:100%; flex:1; min-height:0; border:none; display:block; background:#ffffff; touch-action:pan-x pan-y pinch-zoom;"></iframe>
               </div>
             `;
           }
@@ -7116,6 +7144,8 @@ export async function openPdfModal(pdfUrl, title, accessLevel = 'public', target
             const previewCap = Number(window.__activeReaderDocMeta?.maxPreviewPages || 0);
             customPdfTotalPages = previewCap > 0 ? Math.min(rawNumPages, previewCap) : rawNumPages;
             customPdfPageNum = 1;
+            customPdfFallbackUnbounded = false;
+            customPdfFallbackIsDrivePreview = false;
             if (typeof window.__rpSetActivePdfProgressUi === 'function') {
               window.__rpSetActivePdfProgressUi('Rendering Page 1', `Drawing page 1 of ${customPdfTotalPages}...`, 98, 'teal');
             }
@@ -7160,15 +7190,54 @@ export async function openPdfModal(pdfUrl, title, accessLevel = 'public', target
         fallbackEl.innerHTML = buildFallbackEmbedHtml(embedTargetUrl, lastServerPdfErrorMsg);
         applyFallbackPdfZoomLayout();
       }
-      customPdfTotalPages = 1;
+      if (resolvedFallbackEmbedBaseUrl) {
+        customPdfRawEmbedUrl = resolvedFallbackEmbedBaseUrl;
+      }
+      customPdfFallbackIsDrivePreview = Boolean(resolvedFallbackEmbedIsDrive);
+      customPdfFallbackUnbounded = Boolean(resolvedFallbackEmbedBaseUrl && nonPdfFallbackType !== 'html');
+      customPdfTotalPages = customPdfFallbackUnbounded ? (maxPreviewPages || 9999) : 1;
       customPdfPageNum = 1;
       updateCustomPdfIndicatorOnly();
+    }
+
+function _navigateFallbackPdfIframe(pageNum) {
+      const targetPage = Math.max(1, parseInt(String(pageNum || '1'), 10) || 1);
+      const iframe = document.getElementById('custom-pdf-embed-iframe');
+      if (!iframe) return;
+      if (customPdfFallbackIsDrivePreview) {
+        // Google Drive preview owns internal scrolling; scroll outer reader container when zoomed, or step via hash hint
+        const scrollContainer = document.getElementById('custom-pdf-scroll-container');
+        if (scrollContainer && scrollContainer.scrollHeight > scrollContainer.clientHeight + 20) {
+          const stepH = Math.max(260, Math.round(scrollContainer.clientHeight * 0.85));
+          scrollContainer.scrollTo({ top: Math.max(0, (targetPage - 1) * stepH), behavior: 'smooth' });
+        }
+        return;
+      }
+      const baseUrl = String(customPdfRawEmbedUrl || iframe.getAttribute('src') || '').split('#')[0].trim();
+      if (!baseUrl) return;
+      const nextUrl = `${baseUrl}#page=${targetPage}&toolbar=0&navpanes=0&view=FitH`;
+      // Replace the iframe element cleanly so Chrome, Edge, Android WebView & Safari actually jump pages
+      // (browsers often ignore hash-only src updates on already-loaded PDF frames)
+      try {
+        const clone = iframe.cloneNode(false);
+        clone.setAttribute('src', nextUrl);
+        if (iframe.parentNode) {
+          iframe.parentNode.replaceChild(clone, iframe);
+          return;
+        }
+      } catch (_replaceErr) {}
+      iframe.src = 'about:blank';
+      setTimeout(() => {
+        const liveFrame = document.getElementById('custom-pdf-embed-iframe');
+        if (liveFrame) liveFrame.src = nextUrl;
+      }, 20);
     }
 
 function bindPdfTouchGestures() {
       const container = document.getElementById('custom-pdf-scroll-container');
       if (!container || container.dataset.rpPdfGesturesBound === '1') return;
       container.dataset.rpPdfGesturesBound = '1';
+      container.style.touchAction = 'pan-x pan-y';
 
       let pinchStartDist = 0;
       let pinchStartZoom = 1;
@@ -7182,14 +7251,36 @@ function bindPdfTouchGestures() {
       let panScrollLeft = 0;
       let panScrollTop = 0;
       let lastTapTime = 0;
+      let wheelZoomCommitTimer = null;
 
       const calcDist = (t1, t2) => Math.hypot(t2.clientX - t1.clientX, t2.clientY - t1.clientY);
+      const getActiveZoomTarget = () => {
+        const canvasWrap = document.getElementById('pdf-zoomable-wrapper');
+        if (canvasWrap && canvasWrap.style.display !== 'none' && customPdfDoc) return canvasWrap;
+        const fallbackEl = document.getElementById('custom-pdf-fallback-frame');
+        if (fallbackEl && fallbackEl.style.display !== 'none') return fallbackEl;
+        return canvasWrap || fallbackEl;
+      };
+      const setFallbackIframePointerEvents = (val) => {
+        const frame = document.getElementById('custom-pdf-embed-iframe');
+        if (frame) frame.style.pointerEvents = val;
+      };
+      const commitPdfZoomValue = (nextZoomVal) => {
+        const clamped = Math.max(0.5, Math.min(3.5, +Number(nextZoomVal || 1).toFixed(2)));
+        if (Math.abs(clamped - pdfZoomLevel) < 0.02) return;
+        pdfZoomLevel = clamped;
+        if (customPdfDoc) renderCustomPdfPage(customPdfPageNum);
+        else applyFallbackPdfZoomLayout();
+        updateCustomPdfIndicatorOnly();
+      };
 
       container.addEventListener('touchstart', (e) => {
         if (!e.touches) return;
         if (e.touches.length === 2) {
+          e.preventDefault();
           isPinching = true;
           isPanDragging = false;
+          setFallbackIframePointerEvents('none');
           pinchStartDist = Math.max(10, calcDist(e.touches[0], e.touches[1]));
           pinchStartZoom = pdfZoomLevel || 1;
           return;
@@ -7209,7 +7300,7 @@ function bindPdfTouchGestures() {
             isPanDragging = false;
           }
         }
-      }, { passive: true });
+      }, { passive: false });
 
       container.addEventListener('touchmove', (e) => {
         if (!e.touches) return;
@@ -7218,10 +7309,10 @@ function bindPdfTouchGestures() {
           const dist = calcDist(e.touches[0], e.touches[1]);
           const ratio = dist / Math.max(10, pinchStartDist);
           const nextZoom = Math.max(0.5, Math.min(3.5, +(pinchStartZoom * ratio).toFixed(2)));
-          const wrap = document.getElementById('pdf-zoomable-wrapper');
-          if (wrap) {
-            wrap.style.transformOrigin = 'top center';
-            wrap.style.transform = `scale(${(nextZoom / Math.max(0.5, pdfZoomLevel || 1)).toFixed(3)})`;
+          const target = getActiveZoomTarget();
+          if (target) {
+            target.style.transformOrigin = 'top center';
+            target.style.transform = `scale(${(nextZoom / Math.max(0.5, pdfZoomLevel || 1)).toFixed(3)})`;
           }
           container.dataset.rpPendingPinchZoom = String(nextZoom);
           return;
@@ -7234,19 +7325,23 @@ function bindPdfTouchGestures() {
         }
       }, { passive: false });
 
+      const finishPinchGesture = () => {
+        isPinching = false;
+        setFallbackIframePointerEvents('auto');
+        const canvasWrap = document.getElementById('pdf-zoomable-wrapper');
+        if (canvasWrap) canvasWrap.style.transform = '';
+        const fallbackEl = document.getElementById('custom-pdf-fallback-frame');
+        if (fallbackEl) fallbackEl.style.transform = '';
+        const pendingZoom = parseFloat(container.dataset.rpPendingPinchZoom || '');
+        delete container.dataset.rpPendingPinchZoom;
+        if (Number.isFinite(pendingZoom) && Math.abs(pendingZoom - pdfZoomLevel) >= 0.03) {
+          commitPdfZoomValue(pendingZoom);
+        }
+      };
+
       container.addEventListener('touchend', (e) => {
         if (isPinching && (!e.touches || e.touches.length < 2)) {
-          isPinching = false;
-          const wrap = document.getElementById('pdf-zoomable-wrapper');
-          if (wrap) wrap.style.transform = '';
-          const pendingZoom = parseFloat(container.dataset.rpPendingPinchZoom || '');
-          delete container.dataset.rpPendingPinchZoom;
-          if (Number.isFinite(pendingZoom) && Math.abs(pendingZoom - pdfZoomLevel) >= 0.04) {
-            pdfZoomLevel = Math.max(0.5, Math.min(3.5, +pendingZoom.toFixed(2)));
-            if (customPdfDoc) renderCustomPdfPage(customPdfPageNum);
-            else applyFallbackPdfZoomLayout();
-            updateCustomPdfIndicatorOnly();
-          }
+          finishPinchGesture();
           return;
         }
         isPanDragging = false;
@@ -7260,10 +7355,7 @@ function bindPdfTouchGestures() {
           const now = Date.now();
           if (now - lastTapTime < 300) {
             lastTapTime = 0;
-            pdfZoomLevel = pdfZoomLevel > 1.15 ? 1.0 : 1.75;
-            if (customPdfDoc) renderCustomPdfPage(customPdfPageNum);
-            else applyFallbackPdfZoomLayout();
-            updateCustomPdfIndicatorOnly();
+            commitPdfZoomValue(pdfZoomLevel > 1.15 ? 1.0 : 1.75);
             return;
           }
           lastTapTime = now;
@@ -7279,27 +7371,86 @@ function bindPdfTouchGestures() {
           }
         }
       }, { passive: true });
+
+      container.addEventListener('touchcancel', () => {
+        if (isPinching) finishPinchGesture();
+        isPanDragging = false;
+      }, { passive: true });
+
+      // iOS / Safari two-finger gesture events fallback
+      let safariGestureBaseZoom = 1;
+      container.addEventListener('gesturestart', (e) => {
+        e.preventDefault();
+        safariGestureBaseZoom = pdfZoomLevel || 1;
+        setFallbackIframePointerEvents('none');
+      }, { passive: false });
+      container.addEventListener('gesturechange', (e) => {
+        e.preventDefault();
+        const scale = Number(e.scale || 1);
+        const nextZoom = Math.max(0.5, Math.min(3.5, +(safariGestureBaseZoom * scale).toFixed(2)));
+        const target = getActiveZoomTarget();
+        if (target) {
+          target.style.transformOrigin = 'top center';
+          target.style.transform = `scale(${(nextZoom / Math.max(0.5, pdfZoomLevel || 1)).toFixed(3)})`;
+        }
+        container.dataset.rpPendingPinchZoom = String(nextZoom);
+      }, { passive: false });
+      container.addEventListener('gestureend', () => {
+        finishPinchGesture();
+      }, { passive: true });
+
+      // Trackpad two-finger pinch zoom (Ctrl + wheel on desktop/laptop browsers)
+      container.addEventListener('wheel', (e) => {
+        if (!e.ctrlKey) return;
+        e.preventDefault();
+        const deltaScale = e.deltaY < 0 ? 0.12 : -0.12;
+        const targetZoom = Math.max(0.5, Math.min(3.5, +(pdfZoomLevel + deltaScale).toFixed(2)));
+        clearTimeout(wheelZoomCommitTimer);
+        const target = getActiveZoomTarget();
+        if (target) {
+          target.style.transformOrigin = 'top center';
+          target.style.transform = `scale(${(targetZoom / Math.max(0.5, pdfZoomLevel || 1)).toFixed(3)})`;
+        }
+        wheelZoomCommitTimer = setTimeout(() => {
+          if (target) target.style.transform = '';
+          commitPdfZoomValue(targetZoom);
+        }, 70);
+      }, { passive: false });
     }
 
 export function updateCustomPdfIndicatorOnly() {
+      const previewCap = Number(window.__activeReaderDocMeta?.maxPreviewPages || 0);
+      const isUnboundedFallback = !customPdfDoc && customPdfFallbackUnbounded;
       const pageInput = document.getElementById('custom-pdf-page-input');
       if (pageInput) {
-        pageInput.max = String(customPdfTotalPages || 1);
+        pageInput.max = isUnboundedFallback ? String(previewCap || 9999) : String(customPdfTotalPages || 1);
         pageInput.value = String(customPdfPageNum || 1);
       }
       const indicator = document.getElementById('custom-pdf-page-indicator');
       if (indicator) {
-        indicator.innerText = `/ ${customPdfTotalPages} · ${Math.round(pdfZoomLevel * 100)}%`;
+        if (isUnboundedFallback && !previewCap) {
+          indicator.innerText = `· ${Math.round(pdfZoomLevel * 100)}%`;
+        } else {
+          const shownTotal = isUnboundedFallback && previewCap > 0 ? previewCap : (customPdfTotalPages || 1);
+          indicator.innerText = `/ ${shownTotal} · ${Math.round(pdfZoomLevel * 100)}%`;
+        }
       }
       const prevBtn = document.getElementById('pdf-prev-page-btn');
       const nextBtn = document.getElementById('pdf-next-page-btn');
       if (prevBtn) prevBtn.disabled = customPdfPageNum <= 1;
-      if (nextBtn) nextBtn.disabled = customPdfPageNum >= customPdfTotalPages;
+      if (nextBtn) {
+        nextBtn.disabled = isUnboundedFallback
+          ? (previewCap > 0 && customPdfPageNum >= previewCap)
+          : (customPdfPageNum >= customPdfTotalPages);
+      }
     }
 
 export function jumpToCustomPdfPage(rawPage) {
       const previewCap = Number(window.__activeReaderDocMeta?.maxPreviewPages || 0);
-      const rawTotal = customPdfDoc ? (customPdfDoc.numPages || 1) : (customPdfTotalPages || 1);
+      const isUnboundedFallback = !customPdfDoc && customPdfFallbackUnbounded;
+      const rawTotal = customPdfDoc
+        ? (customPdfDoc.numPages || 1)
+        : (isUnboundedFallback ? (previewCap || 9999) : (customPdfTotalPages || 1));
       const total = previewCap > 0 ? Math.min(rawTotal, previewCap) : rawTotal;
       customPdfTotalPages = total;
       const requested = parseInt(String(rawPage || '1'), 10) || 1;
@@ -7311,14 +7462,11 @@ export function jumpToCustomPdfPage(rawPage) {
       if (customPdfDoc) {
         renderCustomPdfPage(customPdfPageNum);
       } else {
-        const iframe = document.getElementById('custom-pdf-embed-iframe');
-        if (iframe && customPdfRawEmbedUrl) {
-          iframe.src = `${customPdfRawEmbedUrl}#page=${customPdfPageNum}`;
-        }
+        _navigateFallbackPdfIframe(customPdfPageNum);
         updateCustomPdfIndicatorOnly();
       }
       const scrollContainer = document.getElementById('custom-pdf-scroll-container');
-      if (scrollContainer) scrollContainer.scrollTo({ top: 0, behavior: 'smooth' });
+      if (scrollContainer && !customPdfFallbackIsDrivePreview) scrollContainer.scrollTo({ top: 0, behavior: 'smooth' });
     }
 
 let _customPdfPendingPage = null;
@@ -7419,31 +7567,8 @@ export async function renderCustomPdfPage(pageNum) {
 
         await page.render({ canvasContext: ctx, viewport: viewport }).promise;
 
-        const wmLabel = getWatermarkText();
-        ctx.save();
-        ctx.font = 'bold 12px Inter, sans-serif';
-        ctx.fillStyle = 'rgba(217, 26, 26, 0.72)';
-        ctx.textAlign = 'center';
-        ctx.fillText(wmLabel, viewport.width / 2, 18);
-        // Baked diagonal canvas watermark so screenshots/canvas copies always carry the student watermark
-        const diagFontSize = Math.max(14, Math.min(26, Math.round(viewport.width * 0.028)));
-        ctx.font = `800 ${diagFontSize}px Inter, sans-serif`;
-        ctx.fillStyle = 'rgba(15, 23, 42, 0.09)';
-        ctx.textAlign = 'center';
-        ctx.textBaseline = 'middle';
-        const stepX = Math.max(240, Math.round(viewport.width * 0.55));
-        const stepY = Math.max(180, Math.round(viewport.height * 0.28));
-        for (let wy = stepY * 0.55; wy < viewport.height; wy += stepY) {
-          for (let wx = stepX * 0.5; wx < viewport.width + stepX * 0.25; wx += stepX) {
-            ctx.save();
-            ctx.translate(wx, wy);
-            ctx.rotate(-0.55);
-            ctx.fillText(wmLabel, 0, 0);
-            ctx.restore();
-          }
-        }
-        ctx.restore();
-
+        // In-website viewer relies solely on the portal's .global-watermark-layer overlay (no baked canvas watermark).
+        // Downloaded PDFs still receive per-page PDF watermarks via downloadItem / applyWatermarkToPdfBytes.
         updateCustomPdfIndicatorOnly();
       } finally {
         customPdfRendering = false;
@@ -7457,7 +7582,10 @@ export async function renderCustomPdfPage(pageNum) {
 
 export function changeCustomPdfPage(delta) {
       const previewCap = Number(window.__activeReaderDocMeta?.maxPreviewPages || 0);
-      const rawTotal = customPdfDoc ? (customPdfDoc.numPages || 1) : (customPdfTotalPages || 1);
+      const isUnboundedFallback = !customPdfDoc && customPdfFallbackUnbounded;
+      const rawTotal = customPdfDoc
+        ? (customPdfDoc.numPages || 1)
+        : (isUnboundedFallback ? (previewCap || 9999) : (customPdfTotalPages || 1));
       const total = previewCap > 0 ? Math.min(rawTotal, previewCap) : rawTotal;
       customPdfTotalPages = total;
       const next = customPdfPageNum + delta;
@@ -7476,14 +7604,11 @@ export function changeCustomPdfPage(delta) {
       if (customPdfDoc) {
         renderCustomPdfPage(customPdfPageNum);
       } else {
-        const iframe = document.getElementById('custom-pdf-embed-iframe');
-        if (iframe && customPdfRawEmbedUrl) {
-          iframe.src = `${customPdfRawEmbedUrl}#page=${customPdfPageNum}`;
-        }
+        _navigateFallbackPdfIframe(customPdfPageNum);
         updateCustomPdfIndicatorOnly();
       }
       const scrollContainer = document.getElementById('custom-pdf-scroll-container');
-      if (scrollContainer) scrollContainer.scrollTo({ top: 0, behavior: 'smooth' });
+      if (scrollContainer && !customPdfFallbackIsDrivePreview) scrollContainer.scrollTo({ top: 0, behavior: 'smooth' });
     }
 
 export function adjustPdfZoom(amount) {
@@ -12038,7 +12163,6 @@ export async function startAudioDictationTestById(id, overrideItemObj = null, is
               <div>
                 <strong style="font-size: 13px; color: var(--secondary);"><i class="fa-solid fa-spell-check" style="color: #059669;"></i> Top 50 Hard Words + Non-Directory Words <span id="stenoshala-hard-words-range-badge" class="mono-num" style="font-size: 11px; font-weight: 800; color: #0284c7; background: rgba(2,132,199,0.1); padding: 2px 7px; border-radius: 6px; margin-left: 4px;"></span></strong>
               </div>
-              <button type="button" class="btn btn-sm btn-secondary" onclick="toggleExerciseHardWordsPanel(false)">Hide</button>
             </div>
             <div id="stenoshala-exercise-hard-words-chips" style="display: flex; flex-wrap: wrap; gap: 6px;"></div>
             <div id="stenoshala-exercise-non-directory-wrap" style="display: none; margin-top: 10px; padding-top: 10px; border-top: 1px dashed var(--border);">
@@ -15363,12 +15487,11 @@ export function populateExerciseHardWordsChips(passageText) {
   }
 window.populateExerciseHardWordsChips = populateExerciseHardWordsChips;
 
-export function toggleExerciseHardWordsPanel(forceState) {
+export function toggleExerciseHardWordsPanel() {
     const card = document.getElementById('stenoshala-exercise-hard-words-card');
     const btn = document.getElementById('dictation-toggle-hard-words-btn');
     if (!card) return;
-    const isHidden = card.style.display === 'none' || card.classList.contains('hidden');
-    const shouldShow = typeof forceState === 'boolean' ? forceState : isHidden;
+    const shouldShow = card.style.display === 'none' || card.classList.contains('hidden');
 
     if (shouldShow) {
       const rangeInfo = (typeof _getSelectedDictationRangeInfo === 'function') ? _getSelectedDictationRangeInfo() : null;

@@ -20,7 +20,7 @@
       <div class="rp-admin-bar-title-group">
         <span class="rp-admin-bar-title-ico" aria-hidden="true"><i class="fa-solid fa-table-cells-large"></i></span>
         <span class="rp-admin-bar-kicker">Admin Workspace Modules</span>
-        <span class="rp-admin-bar-count" id="admin-main-subtab-count">15 Modules</span>
+        <span class="rp-admin-bar-count" id="admin-main-subtab-count">16 Modules</span>
       </div>
     </div>
     <div class="rp-admin-scroll-shell">
@@ -75,6 +75,10 @@
           <span class="rp-atab-ico" aria-hidden="true"><i class="fa-solid fa-headset"></i></span>
           <span class="rp-atab-label">Feedbacks</span>
         </button>
+        <button type="button" class="subtab-btn" data-admin-subtab="scheduled-alerts" onclick="switchAdminTab('scheduled-alerts', this)">
+          <span class="rp-atab-ico" aria-hidden="true"><i class="fa-solid fa-bell"></i></span>
+          <span class="rp-atab-label">Scheduled Alerts</span>
+        </button>
         <!-- 4. Portal Configuration & Governance -->
         <button type="button" class="subtab-btn" data-admin-subtab="banner" onclick="switchAdminTab('banner', this)">
           <span class="rp-atab-ico" aria-hidden="true"><i class="fa-solid fa-bullhorn"></i></span>
@@ -96,6 +100,311 @@
       <button type="button" id="admin-subtabs-scroll-right" class="rp-admin-scroll-btn" onclick="scrollAdminSubtabsBy(1)" title="Scroll Right" aria-label="Scroll admin modules right">
         <i class="fa-solid fa-chevron-right" aria-hidden="true"></i>
       </button>
+    </div>
+  </div>
+
+  <!-- DEDICATED ADMIN SUBTAB: UNIFIED SCHEDULED ALERTS, AUTO-REPORTS & BROADCAST CENTER -->
+  <div id="admin-sub-scheduled-alerts" class="admin-tab-body" style="display: none;">
+    <div class="card" style="border-top: 4px solid #0284c7; padding: 18px 20px; margin-bottom: 16px;">
+      <div style="display: flex; justify-content: space-between; align-items: flex-start; flex-wrap: wrap; gap: 12px; padding-bottom: 12px; margin-bottom: 16px; border-bottom: 1px solid var(--border);">
+        <div>
+          <div style="font-size: 11px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.06em; color: #0284c7; margin-bottom: 3px;">
+            <i class="fa-solid fa-bell"></i> Centralized Alert &amp; Auto-Dispatch Command
+          </div>
+          <h4 style="margin: 0; font-size: 16.5px; font-weight: 800; color: var(--secondary);">
+            Scheduled Alerts, Auto-Reports &amp; Channel Broadcasts
+          </h4>
+          <p style="margin: 3px 0 0 0; font-size: 12px; color: var(--text-muted);">
+            Manage every automated Email &amp; Telegram alert, Daily &amp; Weekly report schedule, Live Test reminder, and instant broadcast from one place. (Channel links &amp; Bot Tokens remain in <strong>Enterprise &amp; Branch Ops</strong>.)
+          </p>
+        </div>
+        <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+          <span id="suite-telegram-auto-badge" style="font-size: 10.5px; font-weight: 900; padding: 4px 10px; border-radius: 999px; background: rgba(16,185,129,0.15); color: #059669; border: 1px solid rgba(16,185,129,0.35);">
+            ⚡ AUTO-DISPATCH ACTIVE
+          </span>
+          <button type="button" class="btn btn-secondary btn-sm" onclick="switchAdminTab('enterprise-ops')">
+            <i class="fa-solid fa-link"></i> Channel &amp; Bot Setup
+          </button>
+        </div>
+      </div>
+
+      <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 360px), 1fr)); gap: 16px; align-items: start;">
+        <!-- 1. Master Telegram & Email Auto-Alert + Auto-Invites + Instant Broadcast -->
+        <div id="admin-alerts-master-dispatch-card" style="background: var(--background); border: 1px solid var(--border); border-top: 3px solid #0284c7; border-radius: 12px; padding: 15px;">
+          <div style="margin-bottom: 10px;">
+            <div style="font-size: 11px; font-weight: 800; text-transform: uppercase; color: #0284c7;">1. Master Channel &amp; Auto-Alert Switches</div>
+            <h5 style="margin: 2px 0 3px 0; font-size: 14.5px; font-weight: 800; color: var(--secondary);">
+              <i class="fa-brands fa-telegram" style="color: #0284c7;"></i> Telegram &amp; Email Auto-Alerts + Instant Broadcast
+            </h5>
+            <p style="margin: 0; font-size: 11.5px; color: var(--text-muted);">Control global upload/exam/notice auto-alerts, auto-join invites, or send an instant announcement.</p>
+          </div>
+
+          <div style="display: flex; flex-direction: column; gap: 7px; margin-bottom: 10px; padding: 9px 11px; border-radius: 9px; background: var(--surface); border: 1px solid var(--border);">
+            <div style="display: flex; justify-content: space-between; align-items: center; gap: 6px; flex-wrap: wrap;">
+              <label style="display: flex; align-items: center; gap: 6px; font-size: 11.5px; font-weight: 700; color: var(--secondary); cursor: pointer; margin: 0;">
+                <input type="checkbox" id="suite-telegram-auto-send-toggle" checked onchange="saveAdminTelegramChannelConfig(true)">
+                <span><i class="fa-brands fa-telegram" style="color: #0284c7;"></i> Telegram Auto-Send (Uploads, Live Exams &amp; Notices)</span>
+              </label>
+              <div style="display: inline-flex; align-items: center; gap: 5px; flex-wrap: wrap;">
+                <input type="time" id="suite-telegram-auto-time-input" class="form-control" title="Scheduled Telegram Broadcast Time (optional)" onchange="saveAdminTelegramChannelConfig(true)" style="width: auto; min-width: 90px; min-height: 26px; padding: 2px 5px; font-size: 11px; margin: 0;">
+                <button type="button" id="suite-telegram-auto-stop-btn" class="btn btn-secondary btn-sm" style="min-height: 24px; padding: 2px 8px; font-size: 10.5px; font-weight: 800;" onclick="if(typeof window.toggleSuiteChannelAutoSend==='function') window.toggleSuiteChannelAutoSend('telegram')">Pause</button>
+              </div>
+            </div>
+            <div style="display: flex; justify-content: space-between; align-items: center; gap: 6px; flex-wrap: wrap; padding-top: 7px; border-top: 1px dashed var(--border);">
+              <label style="display: flex; align-items: center; gap: 6px; font-size: 11.5px; font-weight: 700; color: var(--secondary); cursor: pointer; margin: 0;">
+                <input type="checkbox" id="suite-email-auto-send-toggle" checked onchange="saveAdminTelegramChannelConfig(true)">
+                <span><i class="fa-solid fa-envelope" style="color: #059669;"></i> Email Auto-Alert (Live Exams, Notices &amp; Batch Alerts)</span>
+              </label>
+              <div style="display: inline-flex; align-items: center; gap: 5px; flex-wrap: wrap;">
+                <input type="time" id="suite-email-auto-time-input" class="form-control" title="Scheduled Email Alert Time (optional)" onchange="saveAdminTelegramChannelConfig(true)" style="width: auto; min-width: 90px; min-height: 26px; padding: 2px 5px; font-size: 11px; margin: 0;">
+                <button type="button" id="suite-email-auto-stop-btn" class="btn btn-secondary btn-sm" style="min-height: 24px; padding: 2px 8px; font-size: 10.5px; font-weight: 800;" onclick="if(typeof window.toggleSuiteChannelAutoSend==='function') window.toggleSuiteChannelAutoSend('email')">Pause</button>
+              </div>
+            </div>
+          </div>
+
+          <div style="display: flex; flex-direction: column; gap: 5px; margin-bottom: 10px; padding: 8px 10px; border-radius: 9px; background: rgba(2,132,199,0.06); border: 1px solid rgba(2,132,199,0.2);">
+            <label style="display: flex; align-items: center; gap: 6px; font-size: 11px; font-weight: 700; color: var(--secondary); cursor: pointer;">
+              <input type="checkbox" id="suite-auto-invite-new-user-chk" checked onchange="if(typeof window.saveAdminWhatsAppGroupConfig==='function') window.saveAdminWhatsAppGroupConfig(true)" style="accent-color: #0284c7;">
+              <span>Auto-send Telegram &amp; WhatsApp join invites to every new user on registration</span>
+            </label>
+            <label style="display: flex; align-items: center; gap: 6px; font-size: 11px; font-weight: 700; color: var(--secondary); cursor: pointer;">
+              <input type="checkbox" id="suite-auto-invite-batch-join-chk" checked onchange="if(typeof window.saveAdminWhatsAppGroupConfig==='function') window.saveAdminWhatsAppGroupConfig(true)" style="accent-color: #059669;">
+              <span>Auto-send Batch Telegram &amp; WhatsApp invite links when a student joins a batch</span>
+            </label>
+          </div>
+
+          <div style="display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 6px;">
+            <select id="suite-telegram-broadcast-target" class="form-control" style="max-width: min(100%, 210px); font-size: 11.5px; font-weight: 700; margin: 0;">
+              <option value="COMMON">🌐 Common Channel</option>
+              <option value="ALL_CHANNELS">📡 All Channels (Common + Batches)</option>
+            </select>
+            <input type="text" id="suite-telegram-msg" class="form-control" style="flex: 1; min-width: min(100%, 170px); font-size: 12px; padding: 6px 10px; margin: 0;" placeholder="📢 Live Shorthand Dictation starts at 7:00 PM!">
+            <button type="button" class="btn btn-primary btn-sm" style="background: #0284c7; border-color: #0284c7; white-space: nowrap;" onclick="dispatchTelegramBatchAlert()">
+              <i class="fa-solid fa-paper-plane"></i> Broadcast Now
+            </button>
+          </div>
+          <div id="suite-telegram-status" style="font-size: 11px; color: #0284c7; font-weight: 700;"></div>
+        </div>
+
+        <!-- 2. Daily All-Test Category-Wise Report Automation -->
+        <div id="admin-alerts-daily-report-card" style="background: var(--background); border: 1px solid var(--border); border-top: 3px solid #4f46e5; border-radius: 12px; padding: 15px;">
+          <div style="display: flex; flex-direction: column; gap: 10px;">
+            <div>
+              <div style="font-size: 11px; font-weight: 800; text-transform: uppercase; color: #4f46e5;">2. Daily Category-Wise Report Automation</div>
+              <h5 style="margin: 2px 0 3px 0; font-size: 14.5px; font-weight: 800; color: var(--secondary);">
+                <i class="fa-solid fa-chart-pie" style="color: #4f46e5;"></i> Daily All-Test Report (Telegram + Admin + Batch Monitors)
+              </h5>
+              <p style="margin: 0; font-size: 11.5px; color: var(--text-muted); line-height: 1.45;">
+                Dispatches category-wise daily test PDF reports to Telegram channels, Admin/Superadmin emails, and Batch Monitors on independent schedules.
+              </p>
+            </div>
+
+            <div style="display: flex; flex-direction: column; gap: 8px; background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px;">
+              <div style="display: flex; justify-content: space-between; align-items: center; gap: 6px; flex-wrap: wrap;">
+                <label style="display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 700; color: var(--secondary); cursor: pointer; margin: 0;">
+                  <input type="checkbox" id="admin-daily-report-tg-chk" onchange="if(typeof window.toggleAdminDailyAutoChannel==='function') window.toggleAdminDailyAutoChannel('telegram', this.checked)" style="width: 15px; height: 15px; accent-color: #0284c7; margin: 0;">
+                  <span><i class="fa-brands fa-telegram" style="color: #0284c7;"></i> Telegram Auto</span>
+                </label>
+                <div style="display: inline-flex; align-items: center; gap: 5px; flex-wrap: wrap;">
+                  <input type="time" id="admin-daily-report-time-input" class="form-control" value="" onchange="if(typeof window.saveAdminDailyReportPrefsLocal==='function') window.saveAdminDailyReportPrefsLocal()" style="width: auto; min-width: 95px; min-height: 28px; padding: 2px 5px; font-size: 11.5px; font-weight: 700; margin: 0;">
+                  <button type="button" id="admin-daily-tg-toggle-btn" class="btn btn-secondary btn-sm" style="min-height: 26px; padding: 2px 8px; font-size: 10.5px; font-weight: 800;" onclick="if(typeof window.toggleAdminDailyAutoChannel==='function') window.toggleAdminDailyAutoChannel('telegram')">Enable</button>
+                  <span id="admin-daily-tg-badge" style="font-size: 10.5px; font-weight: 800; color: var(--text-muted); background: var(--background); padding: 2px 6px; border-radius: 6px;">OFF</span>
+                </div>
+              </div>
+              <div style="display: flex; justify-content: space-between; align-items: center; gap: 6px; flex-wrap: wrap; padding-top: 7px; border-top: 1px dashed var(--border);">
+                <label style="display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 700; color: var(--secondary); cursor: pointer; margin: 0;">
+                  <input type="checkbox" id="admin-daily-report-email-chk" onchange="if(typeof window.toggleAdminDailyAutoChannel==='function') window.toggleAdminDailyAutoChannel('email', this.checked)" style="width: 15px; height: 15px; accent-color: #059669; margin: 0;">
+                  <span><i class="fa-solid fa-envelope" style="color: #059669;"></i> Email Auto</span>
+                </label>
+                <div style="display: inline-flex; align-items: center; gap: 5px; flex-wrap: wrap;">
+                  <input type="time" id="admin-daily-report-email-time-input" class="form-control" value="" onchange="if(typeof window.saveAdminDailyReportPrefsLocal==='function') window.saveAdminDailyReportPrefsLocal()" style="width: auto; min-width: 95px; min-height: 28px; padding: 2px 5px; font-size: 11.5px; font-weight: 700; margin: 0;">
+                  <button type="button" id="admin-daily-email-toggle-btn" class="btn btn-secondary btn-sm" style="min-height: 26px; padding: 2px 8px; font-size: 10.5px; font-weight: 800;" onclick="if(typeof window.toggleAdminDailyAutoChannel==='function') window.toggleAdminDailyAutoChannel('email')">Enable</button>
+                  <span id="admin-daily-email-badge" style="font-size: 10.5px; font-weight: 800; color: var(--text-muted); background: var(--background); padding: 2px 6px; border-radius: 6px;">OFF</span>
+                </div>
+              </div>
+            </div>
+
+            <div style="display: flex; gap: 6px; flex-wrap: wrap; align-items: center;">
+              <select id="admin-daily-report-channel-select" class="form-control" onchange="if(typeof window.saveAdminDailyReportPrefsLocal==='function') window.saveAdminDailyReportPrefsLocal()" style="width: auto; min-width: 150px; min-height: 32px; padding: 4px 8px; font-size: 11.5px; font-weight: 700; margin: 0;" title="Manual Dispatch Channel">
+                <option value="both" selected>Manual: Telegram + Email</option>
+                <option value="telegram">Manual: Telegram Only</option>
+                <option value="email">Manual: Email Only</option>
+              </select>
+              <button type="button" class="btn btn-secondary btn-sm" style="font-weight: 800;" onclick="triggerAdminSetupDailyCategoryReportTrigger()">
+                <i class="fa-regular fa-clock"></i> Save Schedule
+              </button>
+              <button type="button" class="btn btn-primary btn-sm" onclick="triggerAdminSendDailyCategoryReportNow()">
+                <i class="fa-solid fa-paper-plane"></i> Send Now
+              </button>
+              <button type="button" class="btn btn-secondary btn-sm" style="border-color: rgba(220,38,38,0.35); color: #dc2626;" onclick="if(typeof window.exportAdminDailyAllTestResultPdf==='function') window.exportAdminDailyAllTestResultPdf()">
+                <i class="fa-solid fa-file-pdf"></i> Export PDF
+              </button>
+            </div>
+          </div>
+          <div id="admin-daily-category-report-status-msg" style="font-size: 11.5px; color: var(--text-muted); margin-top: 8px;"></div>
+        </div>
+
+        <!-- 3. Parent & Student Weekly Progress Report Automation -->
+        <div id="admin-alerts-weekly-report-card" style="background: var(--background); border: 1px solid var(--border); border-top: 3px solid #059669; border-radius: 12px; padding: 15px;">
+          <div style="margin-bottom: 10px;">
+            <div style="font-size: 11px; font-weight: 800; text-transform: uppercase; color: #059669;">3. Guardian Report Automation</div>
+            <h5 style="margin: 2px 0 3px 0; font-size: 14.5px; font-weight: 800; color: var(--secondary);">
+              <i class="fa-brands fa-whatsapp" style="color: #059669;"></i> Parent &amp; Student Weekly Progress Report
+            </h5>
+            <p style="margin: 0; font-size: 11.5px; color: var(--text-muted);">Dispatch weekly attendance, tests completed, net WPM, and batch rank reports to all students/parents.</p>
+          </div>
+          <div style="background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; margin-bottom: 10px; display: flex; flex-direction: column; gap: 8px;">
+            <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap;">
+              <label style="display: inline-flex; align-items: center; gap: 7px; font-size: 12px; font-weight: 700; color: var(--secondary); cursor: pointer; margin: 0;">
+                <input type="checkbox" id="admin-auto-weekly-report-all-chk" onchange="toggleAdminAutoWeeklyReportToAll(this.checked)" style="width: 15px; height: 15px; accent-color: #059669; margin: 0;">
+                <span><i class="fa-solid fa-envelope" style="color: #059669;"></i> Email (Every Sunday)</span>
+              </label>
+              <div style="display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap;">
+                <input type="time" id="admin-weekly-report-time-input" class="form-control" value="" onchange="if(typeof window.saveAdminWeeklyReportScheduleTime==='function') window.saveAdminWeeklyReportScheduleTime(this.value)" style="width: auto; min-width: 95px; min-height: 28px; padding: 2px 6px; font-size: 11.5px; font-weight: 700; margin: 0;">
+                <button type="button" id="admin-weekly-email-toggle-btn" class="btn btn-secondary btn-sm" style="min-height: 26px; padding: 2px 8px; font-size: 10.5px; font-weight: 800;" onclick="if(typeof window.toggleAdminAutoWeeklyChannel==='function') window.toggleAdminAutoWeeklyChannel('email')">Enable</button>
+                <span id="admin-weekly-report-auto-badge" style="font-size: 10.5px; font-weight: 800; color: var(--text-muted); padding: 2px 7px; border-radius: 6px; background: var(--background);">EMAIL: OFF</span>
+              </div>
+            </div>
+            <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; padding-top: 7px; border-top: 1px dashed var(--border);">
+              <label style="display: inline-flex; align-items: center; gap: 7px; font-size: 12px; font-weight: 700; color: var(--secondary); cursor: pointer; margin: 0;">
+                <input type="checkbox" id="admin-auto-weekly-report-tg-chk" onchange="if(typeof window.toggleAdminAutoWeeklyChannel==='function') window.toggleAdminAutoWeeklyChannel('telegram', this.checked)" style="width: 15px; height: 15px; accent-color: #0284c7; margin: 0;">
+                <span><i class="fa-brands fa-telegram" style="color: #0284c7;"></i> Telegram (Every Sunday)</span>
+              </label>
+              <div style="display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap;">
+                <input type="time" id="admin-weekly-report-tg-time-input" class="form-control" value="" onchange="if(typeof window.saveAdminWeeklyAutoConfig==='function') window.saveAdminWeeklyAutoConfig()" style="width: auto; min-width: 95px; min-height: 28px; padding: 2px 6px; font-size: 11.5px; font-weight: 700; margin: 0;">
+                <button type="button" id="admin-weekly-tg-toggle-btn" class="btn btn-secondary btn-sm" style="min-height: 26px; padding: 2px 8px; font-size: 10.5px; font-weight: 800;" onclick="if(typeof window.toggleAdminAutoWeeklyChannel==='function') window.toggleAdminAutoWeeklyChannel('telegram')">Enable</button>
+                <span id="admin-weekly-tg-auto-badge" style="font-size: 10.5px; font-weight: 800; color: var(--text-muted); padding: 2px 7px; border-radius: 6px; background: var(--background);">TG: OFF</span>
+              </div>
+            </div>
+          </div>
+          <div style="display: flex; gap: 6px; flex-wrap: wrap; align-items: center;">
+            <select id="admin-weekly-report-channel-select" class="form-control" style="width: auto; min-width: 150px; min-height: 32px; padding: 4px 8px; font-size: 11.5px; font-weight: 700; margin: 0;" title="Choose Manual Weekly Report Delivery Channel">
+              <option value="both" selected>Manual: Email + Telegram</option>
+              <option value="email">Manual: Email Only</option>
+              <option value="telegram">Manual: Telegram Only</option>
+            </select>
+            <button type="button" class="btn btn-secondary btn-sm" onclick="if(typeof window.saveAdminWeeklyAutoConfig==='function') window.saveAdminWeeklyAutoConfig()">
+              <i class="fa-regular fa-clock"></i> Save Schedule
+            </button>
+            <button type="button" class="btn btn-success btn-sm" onclick="triggerAdminSendWeeklyReportToAllNow()">
+              <i class="fa-solid fa-paper-plane"></i> Send Weekly Now
+            </button>
+            <button type="button" class="btn btn-secondary btn-sm" onclick="openParentWeeklySummaryModal()">
+              <i class="fa-brands fa-whatsapp"></i> Individual
+            </button>
+          </div>
+          <div id="admin-weekly-report-status-msg" style="font-size: 11.5px; color: var(--text-muted); margin-top: 8px;"></div>
+        </div>
+
+        <!-- 4. Global Live Test Reminder Runner -->
+        <div id="admin-alerts-livetest-reminder-card" style="background: var(--background); border: 1px solid var(--border); border-top: 3px solid #d97706; border-radius: 12px; padding: 15px; display: flex; flex-direction: column; gap: 9px;">
+          <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap;">
+            <div>
+              <div style="font-size: 11px; font-weight: 800; text-transform: uppercase; color: #d97706;">4. Live Exam Reminder Automation</div>
+              <h5 style="margin: 2px 0 0 0; font-size: 14.5px; font-weight: 800; color: var(--secondary);"><i class="fa-solid fa-bell" style="color: #d97706;"></i> Global Live Test Reminder Runner</h5>
+            </div>
+            <span id="auto-status-liveTestReminders" style="font-size: 10.5px; font-weight: 800; padding: 2px 8px; border-radius: 999px; background: rgba(148,163,184,0.18); color: var(--text-muted);">Auto: OFF</span>
+          </div>
+          <p style="margin: 0; font-size: 11.5px; color: var(--text-muted);">Checks <strong>all</strong> upcoming Live Tests on schedule, sends reminder alerts to eligible students/channels, and auto-publishes finished results.</p>
+          <div id="auto-lastrun-liveTestReminders" style="font-size: 11px; color: var(--text-muted); font-weight: 600;">Last run: Not yet</div>
+          <div style="display: flex; justify-content: space-between; align-items: center; gap: 6px; flex-wrap: wrap; background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 7px 10px;">
+            <label style="display: inline-flex; align-items: center; gap: 6px; font-size: 11.5px; font-weight: 800; color: var(--secondary); cursor: pointer; margin: 0;">
+              <input type="checkbox" id="admin-livetest-student-email-toggle" checked onchange="if(typeof window.toggleAdminLiveTestStudentEmails==='function') window.toggleAdminLiveTestStudentEmails(this.checked)" style="width: 14px; height: 14px; accent-color: #059669; margin: 0;">
+              <span><i class="fa-solid fa-envelope-circle-check" style="color: #059669;"></i> Send Live Test Emails to Users</span>
+            </label>
+            <div style="display: inline-flex; align-items: center; gap: 5px;">
+              <button type="button" id="admin-livetest-student-email-btn" class="btn btn-secondary btn-sm" style="min-height: 24px; padding: 2px 8px; font-size: 10.5px; font-weight: 800;" onclick="if(typeof window.toggleAdminLiveTestStudentEmails==='function') window.toggleAdminLiveTestStudentEmails()">Stop Emails</button>
+              <span id="admin-livetest-student-email-badge" style="font-size: 10px; font-weight: 800; color: #059669; background: rgba(16,185,129,0.14); padding: 2px 6px; border-radius: 6px;">ON</span>
+            </div>
+          </div>
+          <div style="display: flex; gap: 6px; align-items: center; flex-wrap: wrap;">
+            <select id="admin-livetest-reminder-channel-select" class="form-control" style="flex: 1; min-width: 140px; min-height: 32px; padding: 3px 7px; font-size: 11.5px; font-weight: 700; margin: 0;" title="Reminder Dispatch Channel">
+              <option value="both" selected>Email + Telegram (Both)</option>
+              <option value="telegram">Telegram Only</option>
+              <option value="email">Email Only</option>
+            </select>
+            <button type="button" class="btn btn-primary btn-sm" style="background: #d97706; border-color: #d97706; font-weight: 800;" onclick="window.dispatchLiveTestAutoReminderNow && window.dispatchLiveTestAutoReminderNow('')">
+              <i class="fa-solid fa-paper-plane"></i> Send Reminders Now
+            </button>
+          </div>
+          <div style="display: flex; flex-direction: column; gap: 5px; padding-top: 7px; border-top: 1px dashed var(--border);">
+            <div style="display: flex; gap: 5px; align-items: center;">
+              <select id="auto-freq-liveTestReminders" class="form-control" onchange="if(typeof window.toggleSystemAutomationManualDatetimeUI==='function') window.toggleSystemAutomationManualDatetimeUI('liveTestReminders')" style="flex: 1; min-height: 30px; padding: 3px 6px; font-size: 11.5px; font-weight: 700; margin: 0;">
+                <option value="off">Auto: Disabled</option>
+                <option value="every_15m">Auto: Every 15 Mins</option>
+                <option value="every_30m">Auto: Every 30 Mins</option>
+                <option value="manual_datetime">Manual Date &amp; Time</option>
+              </select>
+              <button type="button" class="btn btn-secondary btn-sm" style="min-height: 30px; padding: 3px 10px; font-size: 11px; font-weight: 800;" onclick="saveAdminSystemAutomationSelect('liveTestReminders')">Set</button>
+            </div>
+            <div id="auto-manual-dt-wrap-liveTestReminders" style="display: none; gap: 5px; align-items: center; flex-wrap: wrap;">
+              <input type="date" id="auto-manual-date-liveTestReminders" class="form-control" style="flex: 1; min-width: 112px; min-height: 28px; padding: 2px 6px; font-size: 11px; margin: 0;">
+              <input type="time" id="auto-manual-time-liveTestReminders" class="form-control" style="width: auto; min-width: 92px; min-height: 28px; padding: 2px 6px; font-size: 11px; margin: 0;">
+            </div>
+          </div>
+        </div>
+
+        <!-- 5. Ended Live Test Rank PDF Auto-Send -->
+        <div id="admin-livetest-ranks-autosend-bar" style="background: var(--background); border: 1px solid var(--border); border-top: 3px solid #2563eb; border-radius: 12px; padding: 15px; display: flex; flex-direction: column; gap: 9px;">
+          <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px;">
+            <div>
+              <div style="font-size: 11px; font-weight: 800; text-transform: uppercase; color: #2563eb;">5. Post-Exam Merit PDF Automation</div>
+              <h5 style="margin: 2px 0 0 0; font-size: 14.5px; font-weight: 800; color: var(--secondary);">
+                <i class="fa-solid fa-robot" style="color: var(--primary);"></i> Ended Live Test Rank PDF Auto-Send
+              </h5>
+            </div>
+            <button type="button" class="btn btn-primary btn-sm" style="min-height: 28px; font-size: 11px; font-weight: 800;" onclick="if(typeof window.saveAdminLiveTestRankAutoSendConfig==='function') window.saveAdminLiveTestRankAutoSendConfig()">
+              <i class="fa-solid fa-floppy-disk"></i> Save Live Auto-Send
+            </button>
+          </div>
+          <p style="margin: 0; font-size: 11.5px; color: var(--text-muted);">Automatically sends the Merit Rank PDF to Participants, Telegram Channels, and Superadmin when a Live Test ends (leave time blank for immediate dispatch).</p>
+          <div style="display: flex; flex-direction: column; gap: 8px;">
+            <div style="display: flex; justify-content: space-between; align-items: center; gap: 6px; flex-wrap: wrap; background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px;">
+              <label style="display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 700; color: var(--secondary); cursor: pointer; margin: 0;">
+                <input type="checkbox" id="admin-live-rank-tg-chk" checked onchange="if(typeof window.toggleAdminLiveRankAutoChannel==='function') window.toggleAdminLiveRankAutoChannel('telegram', this.checked)" style="width: 15px; height: 15px; accent-color: #0284c7; margin: 0;">
+                <span><i class="fa-brands fa-telegram" style="color: #0284c7;"></i> Telegram Auto</span>
+              </label>
+              <div style="display: inline-flex; align-items: center; gap: 5px; flex-wrap: wrap;">
+                <input type="time" id="admin-live-rank-tg-time-input" class="form-control" onchange="if(typeof window.saveAdminLiveTestRankAutoSendConfig==='function') window.saveAdminLiveTestRankAutoSendConfig()" title="Optional scheduled Telegram dispatch time (blank = Immediate on Live Test end)" style="width: auto; min-width: 92px; min-height: 26px; padding: 2px 5px; font-size: 11px; font-weight: 700; margin: 0;">
+                <button type="button" id="admin-live-rank-tg-toggle-btn" class="btn btn-secondary btn-sm" style="min-height: 24px; padding: 2px 7px; font-size: 10.5px; font-weight: 800;" onclick="if(typeof window.toggleAdminLiveRankAutoChannel==='function') window.toggleAdminLiveRankAutoChannel('telegram')">Pause</button>
+                <span id="admin-live-rank-tg-badge" style="font-size: 10px; font-weight: 800; color: #0284c7; background: rgba(2,132,199,0.12); padding: 2px 6px; border-radius: 6px;">ON</span>
+              </div>
+            </div>
+            <div style="display: flex; justify-content: space-between; align-items: center; gap: 6px; flex-wrap: wrap; background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px;">
+              <label style="display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 700; color: var(--secondary); cursor: pointer; margin: 0;">
+                <input type="checkbox" id="admin-live-rank-email-chk" checked onchange="if(typeof window.toggleAdminLiveRankAutoChannel==='function') window.toggleAdminLiveRankAutoChannel('email', this.checked)" style="width: 15px; height: 15px; accent-color: #059669; margin: 0;">
+                <span><i class="fa-solid fa-envelope" style="color: #059669;"></i> Email to Participants</span>
+              </label>
+              <div style="display: inline-flex; align-items: center; gap: 5px; flex-wrap: wrap;">
+                <input type="time" id="admin-live-rank-email-time-input" class="form-control" onchange="if(typeof window.saveAdminLiveTestRankAutoSendConfig==='function') window.saveAdminLiveTestRankAutoSendConfig()" title="Optional scheduled Participant Email dispatch time (blank = Immediate on Live Test end)" style="width: auto; min-width: 92px; min-height: 26px; padding: 2px 5px; font-size: 11px; font-weight: 700; margin: 0;">
+                <button type="button" id="admin-live-rank-email-toggle-btn" class="btn btn-secondary btn-sm" style="min-height: 24px; padding: 2px 7px; font-size: 10.5px; font-weight: 800;" onclick="if(typeof window.toggleAdminLiveRankAutoChannel==='function') window.toggleAdminLiveRankAutoChannel('email')">Pause</button>
+                <span id="admin-live-rank-email-badge" style="font-size: 10px; font-weight: 800; color: #059669; background: rgba(16,185,129,0.12); padding: 2px 6px; border-radius: 6px;">ON</span>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- 6. Bulk Student Verification Reminders -->
+        <div id="admin-alerts-verification-reminders-card" style="background: var(--background); border: 1px solid var(--border); border-top: 3px solid #7c3aed; border-radius: 12px; padding: 15px; display: flex; flex-direction: column; justify-content: space-between; gap: 10px;">
+          <div>
+            <div style="font-size: 11px; font-weight: 800; text-transform: uppercase; color: #7c3aed;">6. Account Hygiene Reminders</div>
+            <h5 style="margin: 2px 0 4px 0; font-size: 14.5px; font-weight: 800; color: var(--secondary);">
+              <i class="fa-solid fa-user-check" style="color: #7c3aed;"></i> Bulk Email &amp; Mobile Verification Reminders
+            </h5>
+            <p style="margin: 0; font-size: 11.5px; color: var(--text-muted); line-height: 1.5;">
+              Send a one-click verification reminder email to all students who have not yet verified their registered email address or mobile number.
+            </p>
+          </div>
+          <div style="display: flex; gap: 8px; flex-wrap: wrap; align-items: center;">
+            <button type="button" class="btn btn-primary btn-sm" style="background: #7c3aed; border-color: #7c3aed; font-weight: 800;" onclick="if(typeof window.sendBulkVerificationRemindersNow==='function') window.sendBulkVerificationRemindersNow()">
+              <i class="fa-solid fa-paper-plane"></i> Send Verification Reminders Now
+            </button>
+            <button type="button" class="btn btn-secondary btn-sm" onclick="switchAdminTab('livetests')">
+              <i class="fa-solid fa-tower-broadcast"></i> Open Live Tests
+            </button>
+          </div>
+        </div>
+      </div>
     </div>
   </div>
 
@@ -936,129 +1245,16 @@
           </label>
           <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap;">
             <span id="admin-validity-status-note" style="font-size: 11.5px; font-weight: 700; color: #059669;">Server-enforced Free Tier auto-switch active.</span>
-            <button type="button" class="btn btn-primary btn-sm" onclick="adminApplyEnrollmentValidity()">
-              <i class="fa-solid fa-calendar-check"></i> Save Validity to Server
-            </button>
-          </div>
-        </div>
-
-        <!-- Right Column: Parent Weekly Progress Report -->
-        <div style="background: var(--background); border: 1px solid var(--border); border-radius: 12px; padding: 16px;">
-          <div style="margin-bottom: 10px;">
-            <div style="font-size: 11px; font-weight: 700; text-transform: uppercase; color: #059669;">Guardian Report Automation</div>
-            <h4 style="margin: 2px 0 4px 0; font-size: 15px; font-weight: 800; color: var(--secondary);">
-              <i class="fa-brands fa-whatsapp" style="color: #059669;"></i> Parent &amp; Student Weekly Progress Report
-            </h4>
-            <p style="margin: 0; font-size: 12px; color: var(--text-muted);">Dispatch weekly attendance, tests completed, net WPM, and batch rank reports to all students/parents.</p>
-          </div>
-          <div style="background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; margin-bottom: 12px; display: flex; flex-direction: column; gap: 8px;">
-            <!-- Email Auto-Send (Sunday) -->
-            <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap;">
-              <label style="display: inline-flex; align-items: center; gap: 7px; font-size: 12px; font-weight: 700; color: var(--secondary); cursor: pointer; margin: 0;">
-                <input type="checkbox" id="admin-auto-weekly-report-all-chk" onchange="toggleAdminAutoWeeklyReportToAll(this.checked)" style="width: 15px; height: 15px; accent-color: #059669; margin: 0;">
-                <span><i class="fa-solid fa-envelope" style="color: #059669;"></i> Email (Every Sunday)</span>
-              </label>
-              <div style="display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap;">
-                <input type="time" id="admin-weekly-report-time-input" class="form-control" value="" onchange="if(typeof window.saveAdminWeeklyReportScheduleTime==='function') window.saveAdminWeeklyReportScheduleTime(this.value)" style="width: auto; min-width: 98px; min-height: 28px; padding: 2px 6px; font-size: 11.5px; font-weight: 700; margin: 0;">
-                <button type="button" id="admin-weekly-email-toggle-btn" class="btn btn-secondary btn-sm" style="min-height: 26px; padding: 2px 8px; font-size: 10.5px; font-weight: 800;" onclick="if(typeof window.toggleAdminAutoWeeklyChannel==='function') window.toggleAdminAutoWeeklyChannel('email')">Enable</button>
-                <span id="admin-weekly-report-auto-badge" style="font-size: 10.5px; font-weight: 800; color: var(--text-muted); padding: 2px 7px; border-radius: 6px; background: var(--background);">EMAIL: OFF</span>
-              </div>
-            </div>
-            <!-- Telegram Auto-Send (Sunday) -->
-            <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; padding-top: 7px; border-top: 1px dashed var(--border);">
-              <label style="display: inline-flex; align-items: center; gap: 7px; font-size: 12px; font-weight: 700; color: var(--secondary); cursor: pointer; margin: 0;">
-                <input type="checkbox" id="admin-auto-weekly-report-tg-chk" onchange="if(typeof window.toggleAdminAutoWeeklyChannel==='function') window.toggleAdminAutoWeeklyChannel('telegram', this.checked)" style="width: 15px; height: 15px; accent-color: #0284c7; margin: 0;">
-                <span><i class="fa-brands fa-telegram" style="color: #0284c7;"></i> Telegram (Every Sunday)</span>
-              </label>
-              <div style="display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap;">
-                <input type="time" id="admin-weekly-report-tg-time-input" class="form-control" value="" onchange="if(typeof window.saveAdminWeeklyAutoConfig==='function') window.saveAdminWeeklyAutoConfig()" style="width: auto; min-width: 98px; min-height: 28px; padding: 2px 6px; font-size: 11.5px; font-weight: 700; margin: 0;">
-                <button type="button" id="admin-weekly-tg-toggle-btn" class="btn btn-secondary btn-sm" style="min-height: 26px; padding: 2px 8px; font-size: 10.5px; font-weight: 800;" onclick="if(typeof window.toggleAdminAutoWeeklyChannel==='function') window.toggleAdminAutoWeeklyChannel('telegram')">Enable</button>
-                <span id="admin-weekly-tg-auto-badge" style="font-size: 10.5px; font-weight: 800; color: var(--text-muted); padding: 2px 7px; border-radius: 6px; background: var(--background);">TG: OFF</span>
-              </div>
-            </div>
-          </div>
-          <div style="display: flex; gap: 8px; flex-wrap: wrap; align-items: center;">
-            <select id="admin-weekly-report-channel-select" class="form-control" style="width: auto; min-width: 155px; min-height: 34px; padding: 4px 8px; font-size: 11.5px; font-weight: 700; margin: 0;" title="Choose Manual Weekly Report Delivery Channel">
-              <option value="both" selected>Manual: Email + Telegram</option>
-              <option value="email">Manual: Email Only</option>
-              <option value="telegram">Manual: Telegram Only</option>
-            </select>
-            <button type="button" class="btn btn-secondary btn-sm" onclick="if(typeof window.saveAdminWeeklyAutoConfig==='function') window.saveAdminWeeklyAutoConfig()">
-              <i class="fa-regular fa-clock"></i> Save Schedule
-            </button>
-            <button type="button" class="btn btn-success btn-sm" style="flex: 1;" onclick="triggerAdminSendWeeklyReportToAllNow()">
-              <i class="fa-solid fa-paper-plane"></i> Send Weekly Report Now
-            </button>
-            <button type="button" class="btn btn-secondary btn-sm" onclick="openParentWeeklySummaryModal()">
-              <i class="fa-brands fa-whatsapp"></i> Individual Report
-            </button>
-          </div>
-          <div id="admin-weekly-report-status-msg" style="font-size: 11.5px; color: var(--text-muted); margin-top: 8px;"></div>
-        </div>
-      </div>
-
-      <!-- Daily All-Test Category-Wise Report (Telegram + Admin/Superadmin + Strictly Batch-Scoped Monitors) (#14) -->
-      <div style="margin-top: 14px; background: var(--background); border: 1px solid var(--border); border-top: 3px solid #4f46e5; border-radius: 12px; padding: 14px 16px;">
-        <div style="display: flex; flex-direction: column; gap: 10px;">
-          <div style="display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; flex-wrap: wrap;">
-            <div style="flex: 1 1 260px; min-width: 0;">
-              <div style="font-size: 11px; font-weight: 800; text-transform: uppercase; color: #4f46e5;">Daily Category-Wise Report Automation</div>
-              <h4 style="margin: 2px 0 4px 0; font-size: 14.5px; font-weight: 800; color: var(--secondary);">
-                <i class="fa-solid fa-chart-pie" style="color: #4f46e5;"></i> Daily All-Test Report (Telegram + Admin + Batch Monitors)
-              </h4>
-              <p style="margin: 0; font-size: 12px; color: var(--text-muted); line-height: 1.45;">
-                Dispatches category-wise daily test PDF reports to Telegram channels, Admin/Superadmin emails, and Batch Monitors with independent Telegram &amp; Email auto-send schedules.
-              </p>
-            </div>
-            <div style="display: flex; gap: 6px; flex-wrap: wrap; align-items: center;">
-              <select id="admin-daily-report-channel-select" class="form-control" onchange="if(typeof window.saveAdminDailyReportPrefsLocal==='function') window.saveAdminDailyReportPrefsLocal()" style="width: auto; min-width: 150px; min-height: 32px; padding: 4px 8px; font-size: 11.5px; font-weight: 700; margin: 0;" title="Manual Dispatch Channel">
-                <option value="both" selected>Manual: Telegram + Email</option>
-                <option value="telegram">Manual: Telegram Only</option>
-                <option value="email">Manual: Email Only</option>
-              </select>
-              <button type="button" class="btn btn-primary btn-sm" onclick="triggerAdminSendDailyCategoryReportNow()">
-                <i class="fa-solid fa-paper-plane"></i> Send Today&rsquo;s Report Now
+            <div style="display: flex; gap: 8px; flex-wrap: wrap; align-items: center;">
+              <button type="button" class="btn btn-secondary btn-sm" onclick="switchAdminTab('scheduled-alerts')">
+                <i class="fa-solid fa-bell"></i> Daily &amp; Weekly Report Schedules
               </button>
-              <button type="button" class="btn btn-secondary btn-sm" style="border-color: rgba(220,38,38,0.35); color: #dc2626;" onclick="if(typeof window.exportAdminDailyAllTestResultPdf==='function') window.exportAdminDailyAllTestResultPdf()">
-                <i class="fa-solid fa-file-pdf"></i> Export Today&rsquo;s Result PDF
+              <button type="button" class="btn btn-primary btn-sm" onclick="adminApplyEnrollmentValidity()">
+                <i class="fa-solid fa-calendar-check"></i> Save Validity to Server
               </button>
             </div>
           </div>
-
-          <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr)); gap: 8px; background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px;">
-            <!-- Daily Telegram Auto-Send -->
-            <div style="display: flex; justify-content: space-between; align-items: center; gap: 6px; flex-wrap: wrap;">
-              <label style="display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 700; color: var(--secondary); cursor: pointer; margin: 0;">
-                <input type="checkbox" id="admin-daily-report-tg-chk" onchange="if(typeof window.toggleAdminDailyAutoChannel==='function') window.toggleAdminDailyAutoChannel('telegram', this.checked)" style="width: 15px; height: 15px; accent-color: #0284c7; margin: 0;">
-                <span><i class="fa-brands fa-telegram" style="color: #0284c7;"></i> Telegram Auto</span>
-              </label>
-              <div style="display: inline-flex; align-items: center; gap: 5px; flex-wrap: wrap;">
-                <input type="time" id="admin-daily-report-time-input" class="form-control" value="" onchange="if(typeof window.saveAdminDailyReportPrefsLocal==='function') window.saveAdminDailyReportPrefsLocal()" style="width: auto; min-width: 95px; min-height: 28px; padding: 2px 5px; font-size: 11.5px; font-weight: 700; margin: 0;">
-                <button type="button" id="admin-daily-tg-toggle-btn" class="btn btn-secondary btn-sm" style="min-height: 26px; padding: 2px 8px; font-size: 10.5px; font-weight: 800;" onclick="if(typeof window.toggleAdminDailyAutoChannel==='function') window.toggleAdminDailyAutoChannel('telegram')">Enable</button>
-                <span id="admin-daily-tg-badge" style="font-size: 10.5px; font-weight: 800; color: var(--text-muted); background: var(--background); padding: 2px 6px; border-radius: 6px;">OFF</span>
-              </div>
-            </div>
-            <!-- Daily Email Auto-Send -->
-            <div style="display: flex; justify-content: space-between; align-items: center; gap: 6px; flex-wrap: wrap;">
-              <label style="display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 700; color: var(--secondary); cursor: pointer; margin: 0;">
-                <input type="checkbox" id="admin-daily-report-email-chk" onchange="if(typeof window.toggleAdminDailyAutoChannel==='function') window.toggleAdminDailyAutoChannel('email', this.checked)" style="width: 15px; height: 15px; accent-color: #059669; margin: 0;">
-                <span><i class="fa-solid fa-envelope" style="color: #059669;"></i> Email Auto</span>
-              </label>
-              <div style="display: inline-flex; align-items: center; gap: 5px; flex-wrap: wrap;">
-                <input type="time" id="admin-daily-report-email-time-input" class="form-control" value="" onchange="if(typeof window.saveAdminDailyReportPrefsLocal==='function') window.saveAdminDailyReportPrefsLocal()" style="width: auto; min-width: 95px; min-height: 28px; padding: 2px 5px; font-size: 11.5px; font-weight: 700; margin: 0;">
-                <button type="button" id="admin-daily-email-toggle-btn" class="btn btn-secondary btn-sm" style="min-height: 26px; padding: 2px 8px; font-size: 10.5px; font-weight: 800;" onclick="if(typeof window.toggleAdminDailyAutoChannel==='function') window.toggleAdminDailyAutoChannel('email')">Enable</button>
-                <span id="admin-daily-email-badge" style="font-size: 10.5px; font-weight: 800; color: var(--text-muted); background: var(--background); padding: 2px 6px; border-radius: 6px;">OFF</span>
-              </div>
-            </div>
-          </div>
-
-          <div style="display: flex; justify-content: flex-end; gap: 8px; flex-wrap: wrap;">
-            <button type="button" class="btn btn-secondary btn-sm" style="font-weight: 800;" onclick="triggerAdminSetupDailyCategoryReportTrigger()">
-              <i class="fa-regular fa-clock"></i> Save &amp; Schedule Daily Auto-Send (Telegram + Email)
-            </button>
-          </div>
         </div>
-        <div id="admin-daily-category-report-status-msg" style="font-size: 11.5px; color: var(--text-muted); margin-top: 8px;"></div>
       </div>
     </div>
 
@@ -2227,41 +2423,7 @@
         </div>
       </div>
 
-      <!-- Live Test Rank List Auto-Send Controls (Independent Telegram & Email Stop/Restart + Times) -->
-      <div id="admin-livetest-ranks-autosend-bar" style="background: var(--background); border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; margin-bottom: 12px; display: flex; flex-direction: column; gap: 8px;">
-        <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px;">
-          <span style="font-size: 11.5px; font-weight: 800; color: var(--secondary);">
-            <i class="fa-solid fa-robot" style="color: var(--primary);"></i> Ended Live Test Rank PDF Auto-Send (Participants + Telegram + Superadmin)
-          </span>
-          <button type="button" class="btn btn-primary btn-sm" style="min-height: 26px; font-size: 11px; font-weight: 800;" onclick="if(typeof window.saveAdminLiveTestRankAutoSendConfig==='function') window.saveAdminLiveTestRankAutoSendConfig()">
-            <i class="fa-solid fa-floppy-disk"></i> Save Live Auto-Send
-          </button>
-        </div>
-        <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr)); gap: 8px;">
-          <div style="display: flex; justify-content: space-between; align-items: center; gap: 6px; flex-wrap: wrap; background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 6px 10px;">
-            <label style="display: inline-flex; align-items: center; gap: 6px; font-size: 11.5px; font-weight: 700; color: var(--secondary); cursor: pointer; margin: 0;">
-              <input type="checkbox" id="admin-live-rank-tg-chk" checked onchange="if(typeof window.toggleAdminLiveRankAutoChannel==='function') window.toggleAdminLiveRankAutoChannel('telegram', this.checked)" style="width: 15px; height: 15px; accent-color: #0284c7; margin: 0;">
-              <span><i class="fa-brands fa-telegram" style="color: #0284c7;"></i> Telegram Auto</span>
-            </label>
-            <div style="display: inline-flex; align-items: center; gap: 5px; flex-wrap: wrap;">
-              <input type="time" id="admin-live-rank-tg-time-input" class="form-control" onchange="if(typeof window.saveAdminLiveTestRankAutoSendConfig==='function') window.saveAdminLiveTestRankAutoSendConfig()" title="Optional scheduled Telegram dispatch time (blank = Immediate on Live Test end)" style="width: auto; min-width: 92px; min-height: 26px; padding: 2px 5px; font-size: 11px; font-weight: 700; margin: 0;">
-              <button type="button" id="admin-live-rank-tg-toggle-btn" class="btn btn-secondary btn-sm" style="min-height: 24px; padding: 2px 7px; font-size: 10.5px; font-weight: 800;" onclick="if(typeof window.toggleAdminLiveRankAutoChannel==='function') window.toggleAdminLiveRankAutoChannel('telegram')">Pause</button>
-              <span id="admin-live-rank-tg-badge" style="font-size: 10px; font-weight: 800; color: #0284c7; background: rgba(2,132,199,0.12); padding: 2px 6px; border-radius: 6px;">ON</span>
-            </div>
-          </div>
-          <div style="display: flex; justify-content: space-between; align-items: center; gap: 6px; flex-wrap: wrap; background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 6px 10px;">
-            <label style="display: inline-flex; align-items: center; gap: 6px; font-size: 11.5px; font-weight: 700; color: var(--secondary); cursor: pointer; margin: 0;">
-              <input type="checkbox" id="admin-live-rank-email-chk" checked onchange="if(typeof window.toggleAdminLiveRankAutoChannel==='function') window.toggleAdminLiveRankAutoChannel('email', this.checked)" style="width: 15px; height: 15px; accent-color: #059669; margin: 0;">
-              <span><i class="fa-solid fa-envelope" style="color: #059669;"></i> Email to Participants</span>
-            </label>
-            <div style="display: inline-flex; align-items: center; gap: 5px; flex-wrap: wrap;">
-              <input type="time" id="admin-live-rank-email-time-input" class="form-control" onchange="if(typeof window.saveAdminLiveTestRankAutoSendConfig==='function') window.saveAdminLiveTestRankAutoSendConfig()" title="Optional scheduled Participant Email dispatch time (blank = Immediate on Live Test end)" style="width: auto; min-width: 92px; min-height: 26px; padding: 2px 5px; font-size: 11px; font-weight: 700; margin: 0;">
-              <button type="button" id="admin-live-rank-email-toggle-btn" class="btn btn-secondary btn-sm" style="min-height: 24px; padding: 2px 7px; font-size: 10.5px; font-weight: 800;" onclick="if(typeof window.toggleAdminLiveRankAutoChannel==='function') window.toggleAdminLiveRankAutoChannel('email')">Pause</button>
-              <span id="admin-live-rank-email-badge" style="font-size: 10px; font-weight: 800; color: #059669; background: rgba(16,185,129,0.12); padding: 2px 6px; border-radius: 6px;">ON</span>
-            </div>
-          </div>
-        </div>
-      </div>
+      <!-- Ended Live Test Rank PDF Auto-Send controls are centralized in Admin -> Scheduled Alerts -->
 
       <div style="display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; align-items: center;">
         <select id="admin-livetest-rank-select" class="form-control" style="flex: 1.4; min-width: min(100%, 220px); min-height: 34px; font-size: 12px; font-weight: 700;" onchange="if(typeof loadAdminLiveTestRanks==='function') loadAdminLiveTestRanks(false)">
@@ -2763,50 +2925,7 @@
           </div>
         </div>
 
-        <!-- 4. Global Live Test Reminder Scheduler -->
-        <div style="background: var(--background); border: 1px solid var(--border); border-radius: 12px; padding: 14px; display: flex; flex-direction: column; gap: 8px;">
-          <div style="display: flex; justify-content: space-between; align-items: center; gap: 6px;">
-            <div style="font-size: 13px; font-weight: 800; color: var(--secondary);"><i class="fa-solid fa-bell" style="color: #d97706;"></i> Global Reminder Runner</div>
-            <span id="auto-status-liveTestReminders" style="font-size: 10px; font-weight: 800; padding: 2px 7px; border-radius: 999px; background: rgba(148,163,184,0.18); color: var(--text-muted);">Auto: OFF</span>
-          </div>
-          <p style="margin: 0; font-size: 11.5px; color: var(--text-muted); flex: 1;">Background server job that checks <strong>all</strong> upcoming Live Tests on schedule, sends configured alerts, and auto-publishes finished results.</p>
-          <div id="auto-lastrun-liveTestReminders" style="font-size: 10.5px; color: var(--text-muted); font-weight: 600;">Last run: Not yet</div>
-          <div style="display: flex; justify-content: space-between; align-items: center; gap: 6px; flex-wrap: wrap; background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 6px 8px;">
-            <label style="display: inline-flex; align-items: center; gap: 6px; font-size: 11px; font-weight: 800; color: var(--secondary); cursor: pointer; margin: 0;">
-              <input type="checkbox" id="admin-livetest-student-email-toggle" checked onchange="if(typeof window.toggleAdminLiveTestStudentEmails==='function') window.toggleAdminLiveTestStudentEmails(this.checked)" style="width: 14px; height: 14px; accent-color: #059669; margin: 0;">
-              <span><i class="fa-solid fa-envelope-circle-check" style="color: #059669;"></i> Send Live Test Emails to Users</span>
-            </label>
-            <div style="display: inline-flex; align-items: center; gap: 5px;">
-              <button type="button" id="admin-livetest-student-email-btn" class="btn btn-secondary btn-sm" style="min-height: 22px; padding: 2px 7px; font-size: 10px; font-weight: 800;" onclick="if(typeof window.toggleAdminLiveTestStudentEmails==='function') window.toggleAdminLiveTestStudentEmails()">Stop Emails</button>
-              <span id="admin-livetest-student-email-badge" style="font-size: 10px; font-weight: 800; color: #059669; background: rgba(16,185,129,0.14); padding: 2px 6px; border-radius: 6px;">ON</span>
-            </div>
-          </div>
-          <div style="display: flex; gap: 6px; align-items: center; flex-wrap: wrap;">
-            <select id="admin-livetest-reminder-channel-select" class="form-control" style="flex: 1; min-width: 130px; min-height: 32px; padding: 3px 7px; font-size: 11px; font-weight: 700; margin: 0;" title="Reminder Dispatch Channel">
-              <option value="both" selected>Email + Telegram (Both)</option>
-              <option value="telegram">Telegram Only</option>
-              <option value="email">Email Only</option>
-            </select>
-            <button type="button" class="btn btn-primary btn-sm" style="background: #d97706; border-color: #d97706; font-weight: 800;" onclick="window.dispatchLiveTestAutoReminderNow && window.dispatchLiveTestAutoReminderNow('')">
-              <i class="fa-solid fa-paper-plane"></i> Send Reminders
-            </button>
-          </div>
-          <div style="display: flex; flex-direction: column; gap: 5px; padding-top: 6px; border-top: 1px dashed var(--border);">
-            <div style="display: flex; gap: 5px; align-items: center;">
-              <select id="auto-freq-liveTestReminders" class="form-control" onchange="if(typeof window.toggleSystemAutomationManualDatetimeUI==='function') window.toggleSystemAutomationManualDatetimeUI('liveTestReminders')" style="flex: 1; min-height: 30px; padding: 3px 6px; font-size: 11px; font-weight: 700; margin: 0;">
-                <option value="off">Auto: Disabled</option>
-                <option value="every_15m">Auto: Every 15 Mins</option>
-                <option value="every_30m">Auto: Every 30 Mins</option>
-                <option value="manual_datetime">Manual Date &amp; Time</option>
-              </select>
-              <button type="button" class="btn btn-secondary btn-sm" style="min-height: 30px; padding: 3px 9px; font-size: 11px; font-weight: 800;" onclick="saveAdminSystemAutomationSelect('liveTestReminders')">Set</button>
-            </div>
-            <div id="auto-manual-dt-wrap-liveTestReminders" style="display: none; gap: 5px; align-items: center; flex-wrap: wrap;">
-              <input type="date" id="auto-manual-date-liveTestReminders" class="form-control" style="flex: 1; min-width: 112px; min-height: 28px; padding: 2px 6px; font-size: 11px; margin: 0;">
-              <input type="time" id="auto-manual-time-liveTestReminders" class="form-control" style="width: auto; min-width: 92px; min-height: 28px; padding: 2px 6px; font-size: 11px; margin: 0;">
-            </div>
-          </div>
-        </div>
+        <!-- Live Test Reminder Runner is centralized in Admin -> Scheduled Alerts -->
       </div>
 
       <div id="admin-system-health-status" style="display: none; padding: 11px 14px; border-radius: 10px; font-size: 12.5px; font-weight: 700; line-height: 1.5;"></div>
@@ -3085,15 +3204,15 @@
               </div>
             </div>
 
-            <!-- 2. Telegram Channels (Common + Per-Batch) & Auto-Data Broadcaster -->
+            <!-- 2. Official Telegram & WhatsApp Channel Links Setup -->
             <div id="admin-enterprise-webhook-panel" style="background: var(--background); border: 1px solid var(--border); border-radius: 12px; padding: 14px;">
               <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 10px;">
                 <div style="font-size: 13.5px; font-weight: 900; color: var(--secondary);">
-                  <i class="fa-brands fa-telegram" style="color: #0284c7;"></i> 2. Official Telegram Channels (Common + Per-Batch) &amp; Auto-Broadcaster
+                  <i class="fa-brands fa-telegram" style="color: #0284c7;"></i> 2. Official Telegram &amp; WhatsApp Channel Links Setup
                 </div>
-                <span id="suite-telegram-auto-badge" style="font-size: 10px; font-weight: 900; padding: 2px 8px; border-radius: 999px; background: rgba(16,185,129,0.15); color: #059669; border: 1px solid rgba(16,185,129,0.35);">
-                  ⚡ AUTO-DISPATCH ACTIVE
-                </span>
+                <button type="button" class="btn btn-secondary btn-sm" style="min-height: 26px; font-size: 11px; font-weight: 800;" onclick="switchAdminTab('scheduled-alerts')">
+                  <i class="fa-solid fa-bell"></i> Manage Auto-Alerts &amp; Broadcasts
+                </button>
               </div>
 
               <!-- Common Channel + Bot Token Config -->
@@ -3144,39 +3263,7 @@
                 <div id="suite-telegram-batch-channels-list" style="margin-top: 8px; display: flex; flex-direction: column; gap: 6px;"></div>
               </div>
 
-              <div style="display: flex; flex-direction: column; gap: 6px; margin-bottom: 8px; padding: 8px 10px; border-radius: 9px; background: var(--background); border: 1px solid var(--border);">
-                <div style="display: flex; justify-content: space-between; align-items: center; gap: 6px; flex-wrap: wrap;">
-                  <label style="display: flex; align-items: center; gap: 6px; font-size: 11px; font-weight: 700; color: var(--secondary); cursor: pointer; margin: 0;">
-                    <input type="checkbox" id="suite-telegram-auto-send-toggle" checked onchange="saveAdminTelegramChannelConfig(true)">
-                    <span><i class="fa-brands fa-telegram" style="color: #0284c7;"></i> Telegram Auto-Send (Uploads, Live Exams, Notices &amp; Receipts)</span>
-                  </label>
-                  <div style="display: inline-flex; align-items: center; gap: 5px; flex-wrap: wrap;">
-                    <input type="time" id="suite-telegram-auto-time-input" class="form-control" title="Scheduled Telegram Broadcast Time (optional)" onchange="saveAdminTelegramChannelConfig(true)" style="width: auto; min-width: 88px; min-height: 26px; padding: 2px 5px; font-size: 11px; margin: 0;">
-                    <button type="button" id="suite-telegram-auto-stop-btn" class="btn btn-secondary btn-sm" style="min-height: 24px; padding: 2px 7px; font-size: 10.5px; font-weight: 800;" onclick="if(typeof window.toggleSuiteChannelAutoSend==='function') window.toggleSuiteChannelAutoSend('telegram')">Pause</button>
-                  </div>
-                </div>
-                <div style="display: flex; justify-content: space-between; align-items: center; gap: 6px; flex-wrap: wrap; padding-top: 6px; border-top: 1px dashed var(--border);">
-                  <label style="display: flex; align-items: center; gap: 6px; font-size: 11px; font-weight: 700; color: var(--secondary); cursor: pointer; margin: 0;">
-                    <input type="checkbox" id="suite-email-auto-send-toggle" checked onchange="saveAdminTelegramChannelConfig(true)">
-                    <span><i class="fa-solid fa-envelope" style="color: #059669;"></i> Email Auto-Alert (Live Exams, Notices &amp; Batch Alerts)</span>
-                  </label>
-                  <div style="display: inline-flex; align-items: center; gap: 5px; flex-wrap: wrap;">
-                    <input type="time" id="suite-email-auto-time-input" class="form-control" title="Scheduled Email Alert Time (optional)" onchange="saveAdminTelegramChannelConfig(true)" style="width: auto; min-width: 88px; min-height: 26px; padding: 2px 5px; font-size: 11px; margin: 0;">
-                    <button type="button" id="suite-email-auto-stop-btn" class="btn btn-secondary btn-sm" style="min-height: 24px; padding: 2px 7px; font-size: 10.5px; font-weight: 800;" onclick="if(typeof window.toggleSuiteChannelAutoSend==='function') window.toggleSuiteChannelAutoSend('email')">Pause</button>
-                  </div>
-                </div>
-              </div>
-
-              <div style="display: flex; flex-direction: column; gap: 5px; margin-bottom: 10px; padding: 8px 10px; border-radius: 9px; background: rgba(2,132,199,0.06); border: 1px solid rgba(2,132,199,0.2);">
-                <label style="display: flex; align-items: center; gap: 6px; font-size: 11px; font-weight: 700; color: var(--secondary); cursor: pointer;">
-                  <input type="checkbox" id="suite-auto-invite-new-user-chk" checked onchange="if(typeof window.saveAdminWhatsAppGroupConfig==='function') window.saveAdminWhatsAppGroupConfig(true)" style="accent-color: #0284c7;">
-                  <span>Automatically send Telegram &amp; WhatsApp join invite requests to every new user upon registration</span>
-                </label>
-                <label style="display: flex; align-items: center; gap: 6px; font-size: 11px; font-weight: 700; color: var(--secondary); cursor: pointer;">
-                  <input type="checkbox" id="suite-auto-invite-batch-join-chk" checked onchange="if(typeof window.saveAdminWhatsAppGroupConfig==='function') window.saveAdminWhatsAppGroupConfig(true)" style="accent-color: #059669;">
-                  <span>Automatically send Batch Telegram &amp; Batch WhatsApp group invite links whenever a student joins / is added to a batch</span>
-                </label>
-              </div>
+              <!-- Telegram/Email Auto-Alert toggles & Auto-Invites are centralized in Admin -> Scheduled Alerts -->
 
               <!-- Official WhatsApp Group Auto-Invite Links (Common + Per-Batch) -->
               <div style="background: var(--surface); border: 1px solid rgba(16,185,129,0.3); border-radius: 10px; padding: 10px; margin-bottom: 10px;">
@@ -3218,17 +3305,7 @@
                 <div id="suite-whatsapp-group-status" style="font-size: 11px; color: #059669; font-weight: 700; margin-top: 6px;"></div>
               </div>
 
-              <div style="display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 8px;">
-                <select id="suite-telegram-broadcast-target" class="form-control" style="max-width: min(100%, 210px); font-size: 11.5px; font-weight: 700;">
-                  <option value="COMMON">🌐 Common Channel</option>
-                  <option value="ALL_CHANNELS">📡 All Channels (Common + Batches)</option>
-                </select>
-                <input type="text" id="suite-telegram-msg" class="form-control" style="flex: 1; min-width: min(100%, 180px); font-size: 12px; padding: 6px 10px;" placeholder="📢 Live Shorthand Dictation starts at 7:00 PM!">
-                <button type="button" class="btn btn-primary btn-sm" style="background: #0284c7; border-color: #0284c7; white-space: nowrap;" onclick="dispatchTelegramBatchAlert()">
-                  <i class="fa-solid fa-paper-plane"></i> Broadcast Now
-                </button>
-              </div>
-              <div id="suite-telegram-status" style="font-size: 11px; color: #0284c7; font-weight: 700; margin-bottom: 8px;"></div>
+              <!-- Instant Channel Broadcast is centralized in Admin -> Scheduled Alerts -->
               <div style="margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--border);">
                 <div style="font-size: 13px; font-weight: 800; color: var(--secondary); margin-bottom: 4px;">
                   <i class="fa-brands fa-whatsapp" style="color: #059669;"></i> WhatsApp OTP Gateway Webhook (Sign-Up &amp; Mobile Verification)

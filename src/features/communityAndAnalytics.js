@@ -2357,6 +2357,9 @@ window.renderSavedTelegramConfigSummary = function() {
         chatId: String(srv.chatId ?? (cfg && cfg.chatId) ?? '').trim(),
         hasBotToken: Boolean(srv.hasBotToken || srv.botTokenConfigured || (cfg && cfg.hasBotToken)),
         autoSendEnabled: srv.autoSendEnabled !== undefined ? Boolean(srv.autoSendEnabled) : (cfg ? cfg.autoSendEnabled !== false : true),
+        telegramAutoTime: String(srv.telegramAutoTime ?? (cfg && cfg.telegramAutoTime) ?? '').trim(),
+        emailAutoSendEnabled: srv.emailAutoSendEnabled !== undefined ? Boolean(srv.emailAutoSendEnabled) : (cfg ? cfg.emailAutoSendEnabled !== false : true),
+        emailAutoTime: String(srv.emailAutoTime ?? (cfg && cfg.emailAutoTime) ?? '').trim(),
         batchChannels: Array.isArray(srv.batchChannels) ? srv.batchChannels : (cfg && Array.isArray(cfg.batchChannels) ? cfg.batchChannels : []),
         updatedAt: srv.updatedAt || (cfg && cfg.updatedAt) || ''
       };
@@ -2369,7 +2372,14 @@ window.renderSavedTelegramConfigSummary = function() {
     }
 
     const autoEnabled = cfg ? (cfg.autoSendEnabled !== false) : true;
+    const emailAutoEnabled = cfg ? (cfg.emailAutoSendEnabled !== false) : true;
     if (autoEl) autoEl.checked = autoEnabled;
+    const emailAutoEl = document.getElementById('suite-email-auto-send-toggle');
+    if (emailAutoEl) emailAutoEl.checked = emailAutoEnabled;
+    const tgStopBtn = document.getElementById('suite-telegram-auto-stop-btn');
+    if (tgStopBtn) tgStopBtn.textContent = autoEnabled ? 'Pause' : 'Restart';
+    const emStopBtn = document.getElementById('suite-email-auto-stop-btn');
+    if (emStopBtn) emStopBtn.textContent = emailAutoEnabled ? 'Pause' : 'Restart';
     if (badgeEl) {
       badgeEl.innerText = autoEnabled ? '⚡ AUTO-DISPATCH ACTIVE' : '⏸️ AUTO-DISPATCH PAUSED';
       badgeEl.style.background = autoEnabled ? 'rgba(16,185,129,0.15)' : 'rgba(148,163,184,0.2)';

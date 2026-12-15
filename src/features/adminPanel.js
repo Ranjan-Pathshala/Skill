@@ -420,7 +420,7 @@ export function getAllowedAdminUploadBatchesForCurrentUser() {
 export function getAllowedAdminSubtabsForCurrentUser() {
   if (!portalState.currentUser) return [];
   const role = String(portalState.currentUser.role || '').toLowerCase();
-  const allTabs = ['batch-discussion', 'content', 'livetests', 'books', 'users', 'fees', 'attendance-matrix', 'outline-replies', 'logs', 'subtabs', 'evaluation', 'banner', 'leaderboard', 'feedback-admin', 'enterprise-ops'];
+  const allTabs = ['batch-discussion', 'content', 'livetests', 'books', 'users', 'fees', 'attendance-matrix', 'outline-replies', 'logs', 'subtabs', 'evaluation', 'banner', 'leaderboard', 'feedback-admin', 'scheduled-alerts', 'enterprise-ops'];
   if (role === 'superadmin') return allTabs;
   if (role !== 'admin') return [];
 
@@ -704,6 +704,7 @@ export function switchAdminTab(subTab, btn, _bypassUnsavedGuard = false) {
   if (normalizedSub === 'subtabs') targetId = 'admin-sub-subtabs';
   if (normalizedSub === 'evaluation') targetId = 'admin-sub-evaluation';
   if (normalizedSub === 'books') targetId = 'admin-sub-books';
+  if (normalizedSub === 'scheduled-alerts') targetId = 'admin-sub-scheduled-alerts';
   if (normalizedSub === 'enterprise-ops') targetId = 'admin-sub-enterprise-ops';
 
   if (!_bypassUnsavedGuard && typeof window.confirmDiscardUnsavedChanges === 'function') {
@@ -815,6 +816,26 @@ export function triggerAdminRenderer(subTab) {
       loadSelectedEvaluationRulesIntoForm();
     }
     renderAdminEvaluationRulesTable();
+  }
+  if (subTab === 'scheduled-alerts') {
+    if (typeof window.loadAdminTelegramChannelConfig === 'function') {
+      try { window.loadAdminTelegramChannelConfig(); } catch (_e) {}
+    }
+    if (typeof window.renderSavedWhatsAppGroupConfigSummary === 'function') {
+      try { window.renderSavedWhatsAppGroupConfigSummary(); } catch (_e) {}
+    }
+    if (typeof window.syncWeeklyAutoBadgesUI === 'function') {
+      try { window.syncWeeklyAutoBadgesUI(); } catch (_e) {}
+    }
+    if (typeof window.syncAdminDailyReportBadgesOnly === 'function') {
+      try { window.syncAdminDailyReportBadgesOnly(); } catch (_e) {}
+    }
+    if (typeof window.syncAdminLiveTestRankAutoSendUI === 'function') {
+      try { window.syncAdminLiveTestRankAutoSendUI(); } catch (_e) {}
+    }
+    if (typeof loadAdminSystemAutomationStatus === 'function') {
+      try { loadAdminSystemAutomationStatus(true); } catch (_e) {}
+    }
   }
   if (subTab === 'enterprise-ops') {
     if (typeof window.renderAdminEnterpriseOpsSubtab === 'function') {
@@ -6555,7 +6576,7 @@ export function openSuperadminPermissionsModal(userId, userName, role, status, p
       const parsedPerms = parseAdminPermissionConfig(mergedRawPerms);
 
       // 2. Populate all Admin Panel Subtabs — completely hide Admin sections for non-admin (student/member) users
-      const allAdminTabs = ['batch-discussion', 'content', 'livetests', 'books', 'users', 'fees', 'attendance-matrix', 'outline-replies', 'logs', 'subtabs', 'evaluation', 'banner', 'leaderboard', 'feedback-admin', 'enterprise-ops'];
+      const allAdminTabs = ['batch-discussion', 'content', 'livetests', 'books', 'users', 'fees', 'attendance-matrix', 'outline-replies', 'logs', 'subtabs', 'evaluation', 'banner', 'leaderboard', 'feedback-admin', 'scheduled-alerts', 'enterprise-ops'];
       const adminList = parsedPerms.subtabs === 'ALL' ? allAdminTabs : parsedPerms.subtabs;
 
       ['superadmin-admin-subtabs-perm-box', 'superadmin-admin-upload-types-perm-box', 'superadmin-admin-upload-batches-perm-box', 'superadmin-admin-material-access-perm-box'].forEach(boxId => {

@@ -22740,20 +22740,31 @@ function buildScorecardPdfBlob_(data, pdfBase64, htmlOverride, fileName) {
     var badgeCol = isPass ? '#059669' : '#dc2626';
     var refSnip = escapeTelegramHtml(String(d.referenceText || '').slice(0, 4000));
     var userSnip = escapeTelegramHtml(String(d.userTranscription || '').slice(0, 4000));
-    htmlDoc = '<!doctype html><html><head><meta charset="utf-8"><style>@page{size:A4 portrait;margin:12mm;}body{font-family:Arial,Helvetica,sans-serif;color:#0f172a;margin:0;padding:8px;line-height:1.5;}h1{margin:0;font-size:17px;}table{width:100%;border-collapse:collapse;margin:12px 0;font-size:11.5px;}th,td{border:1px solid #cbd5e1;padding:7px 9px;text-align:left;}th{background:#eff6ff;color:#1e3a8a;}</style></head><body>'
+    var safePitImg = /^https?:\/\//i.test(String(d.pitmanImageUrl || '').trim()) ? String(d.pitmanImageUrl).trim() : '';
+    var metricsTableHtml = d.isCbtExam
+      ? ('<table><thead><tr><th>Status</th><th>Marks Obtained</th><th>Correct / Total</th><th>Wrong / Skipped</th><th>Duration</th></tr></thead><tbody><tr>'
+        + '<td style="font-weight:900;color:' + badgeCol + ';">' + escapeTelegramHtml(d.status || '-') + '</td>'
+        + '<td style="font-weight:800;color:#7c3aed;">' + escapeTelegramHtml(String(d.marksObtained || 0)) + ' / ' + escapeTelegramHtml(String(d.totalMarks || 0)) + '</td>'
+        + '<td style="font-weight:800;color:#059669;">' + escapeTelegramHtml(String(d.cbtCorrect || 0)) + ' / ' + escapeTelegramHtml(String(d.cbtTotalQ || 0)) + '</td>'
+        + '<td style="font-weight:800;color:#dc2626;">' + escapeTelegramHtml(String(d.cbtWrong || 0)) + ' / ' + escapeTelegramHtml(String(d.cbtSkipped || 0)) + '</td>'
+        + '<td>' + escapeTelegramHtml(String(d.timeDuration || '-')) + '</td>'
+        + '</tr></tbody></table>')
+      : ('<table><thead><tr><th>Status</th><th>Accuracy</th><th>Net Speed (Rule / User)</th><th>Gross Speed</th><th>Total Mistakes</th><th>Duration / Used</th></tr></thead><tbody><tr>'
+        + '<td style="font-weight:900;color:' + badgeCol + ';">' + escapeTelegramHtml(d.status || '-') + '</td>'
+        + '<td style="font-weight:800;color:#2563eb;">' + escapeTelegramHtml(String(d.accuracy || 0)) + '%</td>'
+        + '<td style="font-weight:800;color:#059669;">' + escapeTelegramHtml(String(d.netSpeed || 0)) + ' / ' + escapeTelegramHtml(String(d.netUserSpeed || 0)) + ' WPM</td>'
+        + '<td>' + escapeTelegramHtml(String(d.grossSpeed || 0)) + ' WPM</td>'
+        + '<td style="font-weight:800;color:#dc2626;">' + escapeTelegramHtml(String(d.mistakesDisplay || d.totalMistakes || 0)) + '</td>'
+        + '<td>' + escapeTelegramHtml(String(d.timeDuration || '-') + ' / ' + String(d.timeTaken || '-')) + '</td>'
+        + '</tr></tbody></table>');
+    htmlDoc = '<!doctype html><html><head><meta charset="utf-8"><style>@page{size:A4 portrait;margin:12mm;}body{font-family:Arial,Helvetica,sans-serif;color:#0f172a;margin:0;padding:8px;line-height:1.5;}h1{margin:0;font-size:17px;}table{width:100%;border-collapse:collapse;margin:12px 0;font-size:11px;table-layout:fixed;}th,td{border:1px solid #cbd5e1;padding:6px 8px;text-align:left;word-break:break-word;}th{background:#eff6ff;color:#1e3a8a;}</style></head><body>'
       + '<div style="background:#1e3a8a;color:#fff;padding:16px 18px;border-radius:10px;margin-bottom:14px;">'
       + '<h1>RP SKILL | RANJAN PATHSHALA — OFFICIAL SCORECARD</h1>'
       + '<div style="font-size:12px;margin-top:6px;">Candidate: <strong>' + escapeTelegramHtml(d.userName || 'Student') + ' (' + escapeTelegramHtml(d.userId || '-') + ')</strong> &nbsp;|&nbsp; Batch: <strong>' + escapeTelegramHtml(d.batch || 'General') + '</strong><br>'
       + 'Exercise: <strong>' + escapeTelegramHtml(d.passageTitle || d.examName || '-') + '</strong> &nbsp;|&nbsp; Rule: <strong>' + escapeTelegramHtml(d.examName || '-') + '</strong> &nbsp;|&nbsp; Date: <strong>' + escapeTelegramHtml(d.dateVal || '-') + '</strong></div>'
       + '</div>'
-      + '<table><thead><tr><th>Status</th><th>Accuracy</th><th>Net Speed</th><th>Gross Speed</th><th>Total Mistakes</th><th>Allotted / Used</th></tr></thead><tbody><tr>'
-      + '<td style="font-weight:900;color:' + badgeCol + ';">' + escapeTelegramHtml(d.status || '-') + '</td>'
-      + '<td style="font-weight:800;color:#2563eb;">' + escapeTelegramHtml(String(d.accuracy || 0)) + '%</td>'
-      + '<td style="font-weight:800;color:#059669;">' + escapeTelegramHtml(String(d.netSpeed || 0)) + ' WPM</td>'
-      + '<td>' + escapeTelegramHtml(String(d.grossSpeed || 0)) + ' WPM</td>'
-      + '<td style="font-weight:800;color:#dc2626;">' + escapeTelegramHtml(String(d.mistakesDisplay || d.totalMistakes || 0)) + '</td>'
-      + '<td>' + escapeTelegramHtml(String(d.timeDuration || '-') + ' / ' + String(d.timeTaken || '-')) + '</td>'
-      + '</tr></tbody></table>'
+      + metricsTableHtml
+      + (safePitImg ? ('<h3 style="color:#1e3a8a;font-size:13px;margin:12px 0 6px;">Pitman Shorthand Plate (Exam Image)</h3><div style="border:1px solid #cbd5e1;border-radius:8px;padding:8px;text-align:center;background:#fff;"><img src="' + escapeTelegramHtml(safePitImg) + '" style="max-width:100%;max-height:340px;object-fit:contain;" alt="Pitman Shorthand Plate"></div>') : '')
       + (userSnip ? ('<h3 style="color:#0f766e;font-size:13px;margin:14px 0 6px;">Candidate Typed Transcription (User Passage)</h3><div style="border:1px solid #cbd5e1;border-top:3px solid #0d9488;border-radius:8px;padding:10px;font-size:11px;background:#ffffff;white-space:pre-wrap;">' + userSnip + '</div>') : '')
       + (refSnip ? ('<h3 style="color:#1e3a8a;font-size:13px;margin:14px 0 6px;">Master Reference Passage</h3><div style="border:1px solid #cbd5e1;border-top:3px solid #2563eb;border-radius:8px;padding:10px;font-size:11px;background:#f8fafc;white-space:pre-wrap;">' + refSnip + '</div>') : '')
       + '<p style="margin-top:14px;font-size:10px;color:#64748b;">Verified Official Document — RP Skill | Ranjan Pathshala</p></body></html>';
@@ -22812,6 +22823,8 @@ function handleSendScorecardPdf(payload) {
   var fullMistakesNum = (scData.fullMistakes !== undefined && scData.fullMistakes !== null && scData.fullMistakes !== '') ? scData.fullMistakes : 0;
   var halfMistakesNum = (scData.halfMistakes !== undefined && scData.halfMistakes !== null && scData.halfMistakes !== '') ? scData.halfMistakes : 0;
   var mistakesLabel = String(scData.mistakesDisplay || (totalMistakesNum + ' (F:' + fullMistakesNum + ' / H:' + halfMistakesNum + ')'));
+  var isCbtScorecard = Boolean(scData.isCbtExam || scData.isCbt);
+  var safePitmanEmailImg = /^https?:\/\//i.test(String(scData.pitmanImageUrl || '').trim()) ? String(scData.pitmanImageUrl).trim() : '';
 
   var mergedData = {
     userName: userName,
@@ -22825,12 +22838,21 @@ function handleSendScorecardPdf(payload) {
     netSpeed: scData.netSpeed || 0,
     grossSpeed: scData.grossSpeed || 0,
     netUserSpeed: scData.netUserSpeed || 0,
+    grossUserSpeed: scData.grossUserSpeed || 0,
     totalMistakes: totalMistakesNum,
     fullMistakes: fullMistakesNum,
     halfMistakes: halfMistakesNum,
     mistakesDisplay: mistakesLabel,
     timeDuration: scData.timeDuration || '-',
-    timeTaken: scData.timeTaken || '-'
+    timeTaken: scData.timeTaken || '-',
+    isCbtExam: isCbtScorecard,
+    marksObtained: scData.marksObtained !== undefined ? scData.marksObtained : (scData.cbtCorrect || 0),
+    totalMarks: scData.totalMarks !== undefined ? scData.totalMarks : (scData.cbtTotalQ || 0),
+    cbtCorrect: scData.cbtCorrect || 0,
+    cbtWrong: scData.cbtWrong || 0,
+    cbtSkipped: scData.cbtSkipped || 0,
+    cbtTotalQ: scData.cbtTotalQ || 0,
+    pitmanImageUrl: safePitmanEmailImg
   };
   var pdfBlob = buildScorecardPdfBlob_(mergedData, payload.pdfBase64, payload.scorecardHtml, payload.pdfFileName);
   if (!pdfBlob) {
@@ -22856,31 +22878,63 @@ function handleSendScorecardPdf(payload) {
 
     var isPassEmail = String(mergedData.status || '').toUpperCase() === 'PASSED' || String(mergedData.status || '').toUpperCase() === 'COMPLETED';
     var badgeBgEmail = isPassEmail ? '#059669' : '#dc2626';
-    var emailHtml = '<div style="font-family:Segoe UI,Arial,sans-serif;color:#0f172a;max-width:620px;margin:0 auto;background:#ffffff;border:1px solid #e2e8f0;border-radius:12px;overflow:hidden;">'
+
+    // Clean 2x2 responsive KPI grid with zero negative margins so nothing ever clips on mobile or desktop email clients
+    var kpiGridHtml = '';
+    if (isCbtScorecard) {
+      kpiGridHtml = '<table role="presentation" cellpadding="0" cellspacing="8" style="width:100%;border-collapse:separate;table-layout:fixed;margin:0 0 12px 0;">'
+        + '<tr>'
+        + '<td style="background:#f8fafc;border:1px solid #cbd5e1;border-top:3px solid ' + badgeBgEmail + ';border-radius:8px;padding:10px 8px;text-align:center;width:50%;"><div style="font-size:10px;font-weight:700;color:#64748b;text-transform:uppercase;">Status</div><div style="font-size:15px;font-weight:900;color:' + badgeBgEmail + ';margin-top:3px;">' + escapeTelegramHtml(mergedData.status) + '</div></td>'
+        + '<td style="background:#f8fafc;border:1px solid #cbd5e1;border-top:3px solid #7c3aed;border-radius:8px;padding:10px 8px;text-align:center;width:50%;"><div style="font-size:10px;font-weight:700;color:#64748b;text-transform:uppercase;">Marks Obtained</div><div style="font-size:15px;font-weight:900;color:#7c3aed;margin-top:3px;">' + escapeTelegramHtml(String(mergedData.marksObtained)) + ' / ' + escapeTelegramHtml(String(mergedData.totalMarks)) + '</div></td>'
+        + '</tr><tr>'
+        + '<td style="background:#f8fafc;border:1px solid #cbd5e1;border-top:3px solid #059669;border-radius:8px;padding:10px 8px;text-align:center;width:50%;"><div style="font-size:10px;font-weight:700;color:#64748b;text-transform:uppercase;">Correct Answers</div><div style="font-size:15px;font-weight:900;color:#059669;margin-top:3px;">' + escapeTelegramHtml(String(mergedData.cbtCorrect)) + ' / ' + escapeTelegramHtml(String(mergedData.cbtTotalQ)) + '</div></td>'
+        + '<td style="background:#f8fafc;border:1px solid #cbd5e1;border-top:3px solid #dc2626;border-radius:8px;padding:10px 8px;text-align:center;width:50%;"><div style="font-size:10px;font-weight:700;color:#64748b;text-transform:uppercase;">Wrong / Skipped</div><div style="font-size:15px;font-weight:900;color:#dc2626;margin-top:3px;">' + escapeTelegramHtml(String(mergedData.cbtWrong)) + ' / ' + escapeTelegramHtml(String(mergedData.cbtSkipped)) + '</div></td>'
+        + '</tr></table>';
+    } else {
+      kpiGridHtml = '<table role="presentation" cellpadding="0" cellspacing="8" style="width:100%;border-collapse:separate;table-layout:fixed;margin:0 0 12px 0;">'
+        + '<tr>'
+        + '<td style="background:#f8fafc;border:1px solid #cbd5e1;border-top:3px solid ' + badgeBgEmail + ';border-radius:8px;padding:10px 8px;text-align:center;width:50%;"><div style="font-size:10px;font-weight:700;color:#64748b;text-transform:uppercase;">Status</div><div style="font-size:15px;font-weight:900;color:' + badgeBgEmail + ';margin-top:3px;">' + escapeTelegramHtml(mergedData.status) + '</div></td>'
+        + '<td style="background:#f8fafc;border:1px solid #cbd5e1;border-top:3px solid #4f46e5;border-radius:8px;padding:10px 8px;text-align:center;width:50%;"><div style="font-size:10px;font-weight:700;color:#64748b;text-transform:uppercase;">Accuracy</div><div style="font-size:15px;font-weight:900;color:#4f46e5;margin-top:3px;">' + escapeTelegramHtml(String(mergedData.accuracy)) + '%</div></td>'
+        + '</tr><tr>'
+        + '<td style="background:#f8fafc;border:1px solid #cbd5e1;border-top:3px solid #059669;border-radius:8px;padding:10px 8px;text-align:center;width:50%;"><div style="font-size:10px;font-weight:700;color:#64748b;text-transform:uppercase;">Net Speed (Rule / User)</div><div style="font-size:14px;font-weight:900;color:#059669;margin-top:3px;">' + escapeTelegramHtml(String(mergedData.netSpeed)) + ' / ' + escapeTelegramHtml(String(mergedData.netUserSpeed)) + ' WPM</div><div style="font-size:10px;color:#64748b;margin-top:2px;">Gross: ' + escapeTelegramHtml(String(mergedData.grossSpeed)) + ' WPM</div></td>'
+        + '<td style="background:#f8fafc;border:1px solid #cbd5e1;border-top:3px solid #dc2626;border-radius:8px;padding:10px 8px;text-align:center;width:50%;"><div style="font-size:10px;font-weight:700;color:#64748b;text-transform:uppercase;">Total Mistakes</div><div style="font-size:15px;font-weight:900;color:#dc2626;margin-top:3px;">' + escapeTelegramHtml(String(mergedData.totalMistakes)) + '</div><div style="font-size:10px;color:#64748b;margin-top:2px;">Full: ' + escapeTelegramHtml(String(mergedData.fullMistakes)) + ' &bull; Half: ' + escapeTelegramHtml(String(mergedData.halfMistakes)) + '</div></td>'
+        + '</tr></table>';
+    }
+
+    var metaFooterHtml = isCbtScorecard
+      ? ('<div style="font-size:12px;color:#334155;background:#f1f5f9;padding:10px 12px;border-radius:8px;line-height:1.55;"><strong>Exam:</strong> ' + escapeTelegramHtml(mergedData.examName) + ' &nbsp;|&nbsp; <strong>Duration:</strong> ' + escapeTelegramHtml(mergedData.timeDuration) + '</div>')
+      : ('<div style="font-size:12px;color:#334155;background:#f1f5f9;padding:10px 12px;border-radius:8px;line-height:1.55;"><strong>Evaluation Rule:</strong> ' + escapeTelegramHtml(mergedData.examName) + '<br><strong>Time Used / Allotted:</strong> ' + escapeTelegramHtml(mergedData.timeTaken) + ' / ' + escapeTelegramHtml(mergedData.timeDuration) + '</div>');
+
+    var pitmanEmailPlateHtml = safePitmanEmailImg
+      ? ('<div style="margin:14px 0 0;border:1px solid #cbd5e1;border-radius:10px;padding:10px;background:#f8fafc;text-align:center;"><div style="font-size:11px;font-weight:800;color:#1e3a8a;text-transform:uppercase;margin-bottom:6px;">Pitman Shorthand Plate (Exam Image)</div><img src="' + escapeTelegramHtml(safePitmanEmailImg) + '" alt="Pitman Shorthand Plate" style="max-width:100%;height:auto;max-height:320px;border-radius:6px;display:block;margin:0 auto;"></div>')
+      : '';
+
+    var emailHtml = '<div style="font-family:Segoe UI,Arial,sans-serif;color:#0f172a;max-width:600px;margin:0 auto;background:#ffffff;border:1px solid #e2e8f0;border-radius:12px;overflow:hidden;">'
       + scGreet.htmlBanner
-      + '<div style="background:linear-gradient(135deg,#172554,#1d4ed8,#0d9488);color:#ffffff;padding:18px 22px;">'
-      + '<div style="font-size:11px;font-weight:700;letter-spacing:0.06em;text-transform:uppercase;color:#bfdbfe;">RP Skill | Ranjan Pathshala</div>'
-      + '<h2 style="margin:4px 0 6px;font-size:19px;color:#ffffff;">Official Color-Coded Scorecard PDF</h2>'
-      + '<div style="font-size:12.5px;color:#e2e8f0;">' + escapeTelegramHtml(mergedData.passageTitle) + ' &bull; ' + escapeTelegramHtml(mergedData.dateVal) + '</div>'
+      + '<div style="background:linear-gradient(135deg,#172554,#1d4ed8,#0d9488);color:#ffffff;padding:18px 20px;">'
+      + '<div style="font-size:10.5px;font-weight:700;letter-spacing:0.06em;text-transform:uppercase;color:#bfdbfe;">RP Skill | Ranjan Pathshala</div>'
+      + '<h2 style="margin:4px 0 6px;font-size:18px;color:#ffffff;line-height:1.3;">' + (isCbtScorecard ? 'Official CBT Examination Scorecard PDF' : 'Official Color-Coded Scorecard PDF') + '</h2>'
+      + '<div style="font-size:12px;color:#e2e8f0;line-height:1.45;">' + escapeTelegramHtml(mergedData.passageTitle) + ' &bull; ' + escapeTelegramHtml(mergedData.dateVal) + '</div>'
       + '</div>'
-      + '<div style="padding:18px 22px;">'
-      + '<p style="margin:0 0 14px;font-size:13.5px;color:#334155;line-height:1.6;">Attached is the verified official scorecard PDF for <strong>' + escapeTelegramHtml(mergedData.userName) + '</strong> (' + escapeTelegramHtml(mergedData.userId || '-') + ', Batch: <strong>' + escapeTelegramHtml(mergedData.batch) + '</strong>).</p>'
-      + '<table role="presentation" style="width:100%;border-collapse:separate;border-spacing:6px;margin:0 -6px 14px;">'
-      + '<tr>'
-      + '<td style="background:#f8fafc;border:1px solid #cbd5e1;border-top:3px solid ' + badgeBgEmail + ';border-radius:8px;padding:10px;text-align:center;width:25%;"><div style="font-size:10px;font-weight:700;color:#64748b;text-transform:uppercase;">Status</div><div style="font-size:14px;font-weight:900;color:' + badgeBgEmail + ';margin-top:3px;">' + escapeTelegramHtml(mergedData.status) + '</div></td>'
-      + '<td style="background:#f8fafc;border:1px solid #cbd5e1;border-top:3px solid #4f46e5;border-radius:8px;padding:10px;text-align:center;width:25%;"><div style="font-size:10px;font-weight:700;color:#64748b;text-transform:uppercase;">Accuracy</div><div style="font-size:14px;font-weight:900;color:#4f46e5;margin-top:3px;">' + escapeTelegramHtml(String(mergedData.accuracy)) + '%</div></td>'
-      + '<td style="background:#f8fafc;border:1px solid #cbd5e1;border-top:3px solid #059669;border-radius:8px;padding:10px;text-align:center;width:25%;"><div style="font-size:10px;font-weight:700;color:#64748b;text-transform:uppercase;">Net Speed</div><div style="font-size:14px;font-weight:900;color:#059669;margin-top:3px;">' + escapeTelegramHtml(String(mergedData.netSpeed)) + ' WPM</div></td>'
-      + '<td style="background:#f8fafc;border:1px solid #cbd5e1;border-top:3px solid #dc2626;border-radius:8px;padding:10px;text-align:center;width:25%;"><div style="font-size:10px;font-weight:700;color:#64748b;text-transform:uppercase;">Total Mistakes</div><div style="font-size:14px;font-weight:900;color:#dc2626;margin-top:3px;">' + escapeTelegramHtml(String(mergedData.totalMistakes)) + '</div><div style="font-size:10px;color:#64748b;">F:' + escapeTelegramHtml(String(mergedData.fullMistakes)) + ' / H:' + escapeTelegramHtml(String(mergedData.halfMistakes)) + '</div></td>'
-      + '</tr>'
-      + '</table>'
-      + '<div style="font-size:12px;color:#475569;background:#f1f5f9;padding:10px 12px;border-radius:8px;"><strong>Rule:</strong> ' + escapeTelegramHtml(mergedData.examName) + ' &nbsp;|&nbsp; <strong>Gross Speed:</strong> ' + escapeTelegramHtml(String(mergedData.grossSpeed)) + ' WPM &nbsp;|&nbsp; <strong>Time:</strong> ' + escapeTelegramHtml(mergedData.timeTaken) + ' / ' + escapeTelegramHtml(mergedData.timeDuration) + '</div>'
-      + '<p style="margin:14px 0 0;font-size:11.5px;color:#64748b;">Open the attached PDF for the full color-coded passage comparison and mistake breakdown.</p>'
+      + '<div style="padding:16px 18px;">'
+      + '<p style="margin:0 0 12px;font-size:13px;color:#334155;line-height:1.55;">Attached is the verified official scorecard PDF for <strong>' + escapeTelegramHtml(mergedData.userName) + '</strong> (' + escapeTelegramHtml(mergedData.userId || '-') + ', Batch: <strong>' + escapeTelegramHtml(mergedData.batch) + '</strong>).</p>'
+      + kpiGridHtml
+      + metaFooterHtml
+      + pitmanEmailPlateHtml
+      + '<p style="margin:12px 0 0;font-size:11.5px;color:#64748b;line-height:1.5;">' + (isCbtScorecard ? 'Open the attached PDF for every question, all options, your chosen answers, correct answers, and detailed explanations.' : 'Open the attached PDF for the full color-coded passage comparison and mistake breakdown.') + '</p>'
       + '</div></div>';
+
+    var emailSubject = isCbtScorecard
+      ? ('RP Skill Official CBT Scorecard PDF — ' + mergedData.examName + ' (' + mergedData.marksObtained + '/' + mergedData.totalMarks + ' Marks)')
+      : ('RP Skill Official Scorecard PDF — ' + mergedData.passageTitle + ' (' + mergedData.accuracy + '% Accuracy)');
+    var emailPlain = isCbtScorecard
+      ? (scGreet.plainLine + '\n\nAttached is your Official CBT Scorecard PDF (with all questions, options, answers, and explanations).\n\nCandidate: ' + mergedData.userName + ' (' + mergedData.userId + ')\nBatch: ' + mergedData.batch + '\nExam: ' + mergedData.examName + '\nMarks Obtained: ' + mergedData.marksObtained + ' / ' + mergedData.totalMarks + '\nCorrect: ' + mergedData.cbtCorrect + ' / ' + mergedData.cbtTotalQ + '\nWrong: ' + mergedData.cbtWrong + ' | Skipped: ' + mergedData.cbtSkipped + '\nStatus: ' + mergedData.status + '\n\nBest Regards,\nRP Skill | Ranjan Pathshala')
+      : (scGreet.plainLine + '\n\nAttached is the official color-coded Detailed Scorecard PDF from RP Skill | Ranjan Pathshala.\n\nCandidate: ' + mergedData.userName + ' (' + mergedData.userId + ')\nBatch: ' + mergedData.batch + '\nExercise: ' + mergedData.passageTitle + '\nRule: ' + mergedData.examName + '\nAccuracy: ' + mergedData.accuracy + '%\nNet Speed (Rule / User): ' + mergedData.netSpeed + ' / ' + mergedData.netUserSpeed + ' WPM\nGross Speed: ' + mergedData.grossSpeed + ' WPM\nTotal Mistakes: ' + mergedData.mistakesDisplay + '\nStatus: ' + mergedData.status + '\n\nBest Regards,\nRP Skill | Ranjan Pathshala');
 
     var mailPayload = {
       to: targetEmail,
-      subject: 'RP Skill Official Scorecard PDF — ' + mergedData.passageTitle + ' (' + mergedData.accuracy + '% Accuracy)',
-      body: scGreet.plainLine + '\n\nAttached is the official color-coded Detailed Scorecard PDF from RP Skill | Ranjan Pathshala.\n\nCandidate: ' + mergedData.userName + ' (' + mergedData.userId + ')\nBatch: ' + mergedData.batch + '\nExercise: ' + mergedData.passageTitle + '\nRule: ' + mergedData.examName + '\nAccuracy: ' + mergedData.accuracy + '%\nNet Speed: ' + mergedData.netSpeed + ' WPM\nTotal Mistakes: ' + mergedData.mistakesDisplay + '\nStatus: ' + mergedData.status + '\n\nBest Regards,\nRP Skill | Ranjan Pathshala',
+      subject: emailSubject,
+      body: emailPlain,
       htmlBody: emailHtml,
       attachments: [pdfBlob]
     };

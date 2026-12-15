@@ -1980,6 +1980,8 @@ export async function startPitmanTest(item, overrideRuleKey) {
             : (isUrlStr(item.ContentOrUrl) ? String(item.ContentOrUrl).trim() : DEFAULT_LOGO_URL));
       
       const pitmanThumbUrl = getUniversalUrl(photoTarget, 'image');
+      portalState.currentPitmanImageUrl = photoTarget;
+      portalState.currentPitmanThumbUrl = pitmanThumbUrl;
 
       // Compact Responsive Pitman Split-Screen Workspace: full-height side-by-side in landscape/desktop, balanced stack in portrait
       mainBody.classList.add('rp-pitman-exam-body');
@@ -4824,68 +4826,80 @@ export async function submitStenoTest(event) {
   const originTabLow = String(window.lastOriginTabBeforeTest || '').toLowerCase().trim();
 
   let weakSourceType = '';
-  const isExplicitPitman = (
+  const isOriginPitman = (
     liveCatLow === 'pitman' ||
-    ruleTabLow === 'pitman' ||
     originTabLow === 'pitman' ||
     activeTabLow === 'pitman' ||
-    hasPitmanImg
+    hasPitmanImg ||
+    /^pitman\b/.test(examNameLow)
   );
-  const isExplicitLearning = (
-    liveCatLow === 'learningtyping' ||
-    ruleTabLow === 'learningtyping' ||
-    originTabLow === 'learningtyping' ||
-    activeTabLow === 'learningtyping'
-  );
-  const isExplicitTyping = (
-    !hasAudioControls && (
-      liveCatLow === 'typingtest' ||
-      liveCatLow === 'typing' ||
-      ruleTabLow === 'typingtest' ||
-      ruleTabLow === 'typing' ||
-      originTabLow === 'typingtest' ||
-      activeTabLow === 'typingtest'
+  const isOriginAudio = (
+    !isOriginPitman && (
+      liveCatLow === 'audio' ||
+      originTabLow === 'audio' ||
+      activeTabLow === 'audio' ||
+      hasAudioControls ||
+      Boolean(portalState.pendingAudioDictationItem) ||
+      /^(audio|dictation|steno)\b/.test(examNameLow)
     )
   );
-  const isExplicitAudio = (
-    liveCatLow === 'audio' ||
-    ruleTabLow === 'audio' ||
-    originTabLow === 'audio' ||
-    activeTabLow === 'audio' ||
-    hasAudioControls
+  const isOriginLearning = (
+    !isOriginPitman && !isOriginAudio && (
+      liveCatLow === 'learningtyping' ||
+      originTabLow === 'learningtyping' ||
+      activeTabLow === 'learningtyping' ||
+      /^learning\b/.test(examNameLow)
+    )
+  );
+  const isOriginTyping = (
+    !isOriginPitman && !isOriginAudio && !isOriginLearning && (
+      liveCatLow === 'typingtest' ||
+      liveCatLow === 'typing' ||
+      originTabLow === 'typingtest' ||
+      activeTabLow === 'typingtest' ||
+      /^(typing|skill\s*typing)\b/.test(examNameLow)
+    )
   );
 
-  if (isExplicitPitman) {
+  // Origin / launch tab ALWAYS takes precedence over evaluation rule tabType
+  // (e.g., an Audio Dictation evaluated with a Typing rule MUST remain 'audio' in Weak Outlines & Leaderboards).
+  if (isOriginPitman) {
     weakSourceType = 'pitman';
-  } else if (isExplicitLearning || isExplicitTyping) {
-    weakSourceType = 'typing';
-  } else if (isExplicitAudio) {
+  } else if (isOriginAudio) {
     weakSourceType = 'audio';
-  } else if (subKeyLow.includes('pitman') || examNameLow.includes('pitman')) {
+  } else if (isOriginLearning || isOriginTyping) {
+    weakSourceType = 'typing';
+  } else if (ruleTabLow === 'pitman' || subKeyLow.includes('pitman') || examNameLow.includes('pitman')) {
     weakSourceType = 'pitman';
   } else if (
+    ruleTabLow === 'audio' ||
+    subKeyLow.includes('audio') ||
+    examNameLow.includes('audio') ||
+    examNameLow.includes('dictation') ||
+    examNameLow.includes('transcription')
+  ) {
+    weakSourceType = 'audio';
+  } else if (
+    ruleTabLow === 'learningtyping' ||
+    ruleTabLow === 'typingtest' ||
+    ruleTabLow === 'typing' ||
     subKeyLow.includes('typing') ||
     subKeyLow.includes('learning') ||
     examNameLow.includes('typing') ||
     examNameLow.includes('learning')
   ) {
     weakSourceType = 'typing';
-  } else if (
-    subKeyLow.includes('audio') ||
-    examNameLow.includes('audio') ||
-    examNameLow.includes('dictation') ||
-    examNameLow.includes('transcription') ||
-    Boolean(portalState.pendingAudioDictationItem)
-  ) {
-    weakSourceType = 'audio';
   } else {
     weakSourceType = 'typing';
   }
 
   const canonicalCategory = (
-    isExplicitLearning ||
-    subKeyLow.includes('learning') ||
-    examNameLow.includes('learning')
+    !isOriginAudio && !isOriginPitman && (
+      isOriginLearning ||
+      ruleTabLow === 'learningtyping' ||
+      subKeyLow.includes('learning') ||
+      examNameLow.includes('learning')
+    )
   ) ? 'learning' : weakSourceType;
 
   payload.sourceType = weakSourceType;
@@ -4894,6 +4908,23 @@ export async function submitStenoTest(event) {
   payload.materialType = canonicalCategory;
   payload.testType = canonicalCategory;
   payload.tabType = canonicalCategory;
+
+  // Preserve Pitman shorthand plate image URL on Pitman results for scorecard, PDF download & email
+  if (weakSourceType === 'pitman') {
+    const activePitmanImgEl = activeModalScope ? activeModalScope.querySelector('#test-pitman-img') : null;
+    const rawPitmanUrl = String(
+      portalState.currentPitmanImageUrl ||
+      portalState.currentPitmanThumbUrl ||
+      (activePitmanImgEl && activePitmanImgEl.getAttribute('src')) ||
+      ''
+    ).trim();
+    if (rawPitmanUrl && rawPitmanUrl !== '-' && rawPitmanUrl !== DEFAULT_LOGO_URL) {
+      payload.pitmanImageUrl = rawPitmanUrl;
+      payload.PitmanImageUrl = rawPitmanUrl;
+    }
+  }
+  portalState.currentPitmanImageUrl = '';
+  portalState.currentPitmanThumbUrl = '';
 
   if (typeof checkAndTriggerHighScoreNotification === 'function') {
     checkAndTriggerHighScoreNotification(payload, false);
@@ -6588,6 +6619,51 @@ export function openTestComparison(indexOrItem, _isAsyncHydrated = false, _opts 
       historyItem.Batch || historyItem.batch || historyItem.TargetBatch
     ) || (portalState.currentUser ? (portalState.currentUser.batch || 'RP-Trail') : 'RP-Trail');
 
+    const isPitmanUrlStr = (v) => Boolean(v && v !== '-' && (/^https?:\/\/|^data:image\/|^\/|^\./i.test(String(v).trim())));
+    const compClassifiedCat = typeof window.classifyLeaderboardCategory === 'function'
+      ? window.classifyLeaderboardCategory(historyItem)
+      : '';
+    const isPitmanComparison = Boolean(
+      compClassifiedCat === 'pitman' ||
+      String(historyItem.sourceType || historyItem.ExamCategory || historyItem.examCategory || historyItem.TabType || historyItem.tabType || '').toLowerCase().includes('pitman') ||
+      String(displayExamTitle || '').toLowerCase().includes('pitman') ||
+      (matchedMaterialForReview && String(matchedMaterialForReview.Type || '').toLowerCase() === 'pitman')
+    );
+    let resolvedPitmanImageUrl = '';
+    if (isPitmanComparison || isPitmanUrlStr(historyItem.pitmanImageUrl || historyItem.PitmanImageUrl)) {
+      const explicitPitImg = String(historyItem.pitmanImageUrl || historyItem.PitmanImageUrl || '').trim();
+      if (isPitmanUrlStr(explicitPitImg) && explicitPitImg !== DEFAULT_LOGO_URL) {
+        resolvedPitmanImageUrl = explicitPitImg;
+      } else {
+        let pitMat = (matchedMaterialForReview && String(matchedMaterialForReview.Type || '').toLowerCase() === 'pitman')
+          ? matchedMaterialForReview
+          : null;
+        if (!pitMat && Array.isArray(portalState.materialsData)) {
+          const cleanPitTitle = String(passageTitle || displayExamTitle || '')
+            .replace(/^pitman\s*(?:test|shorthand)?\s*[:·\-–—]?\s*/i, '')
+            .replace(/\s*\[[^\]]*\]\s*$/g, '')
+            .trim()
+            .toLowerCase();
+          const recMatId = String(historyItem.MaterialID || historyItem.materialId || '').trim();
+          pitMat = portalState.materialsData.find((m) => {
+            if (!m || String(m.Type || '').toLowerCase() !== 'pitman') return false;
+            if (recMatId && String(m.ID || '') === recMatId) return true;
+            const mt = String(m.Title || '').trim().toLowerCase();
+            return Boolean(cleanPitTitle && mt && (mt === cleanPitTitle || mt.includes(cleanPitTitle) || cleanPitTitle.includes(mt)));
+          }) || null;
+        }
+        if (pitMat) {
+          const cand = isPitmanUrlStr(pitMat.ThumbnailUrl)
+            ? String(pitMat.ThumbnailUrl).trim()
+            : (isPitmanUrlStr(pitMat.LogoUrl)
+                ? String(pitMat.LogoUrl).trim()
+                : (isPitmanUrlStr(pitMat.ContentOrUrl) ? String(pitMat.ContentOrUrl).trim() : ''));
+          if (cand && cand !== DEFAULT_LOGO_URL) resolvedPitmanImageUrl = cand;
+        }
+      }
+    }
+    const resolvedPitmanDisplaySrc = resolvedPitmanImageUrl ? getUniversalUrl(resolvedPitmanImageUrl, 'image') : '';
+
     window._lastCompleteUserTypedPassageText = userText || '';
     window._lastEvaluatedSheetExportData = {
       candidateName: scCandidateName,
@@ -6660,6 +6736,8 @@ export function openTestComparison(indexOrItem, _isAsyncHydrated = false, _opts 
       skippedLowerMistakesCount,
       refText,
       userText,
+      isPitmanExam: isPitmanComparison,
+      pitmanImageUrl: resolvedPitmanDisplaySrc || resolvedPitmanImageUrl || '',
       annotatedRefHtmlStr: annotatedRefHtml.join(' '),
       annotatedUserHtmlStr: annotatedUserHtml.join(' '),
       sectionWiseMistakeDetails: sectionWiseMistakeDetails,
@@ -6867,6 +6945,19 @@ export function openTestComparison(indexOrItem, _isAsyncHydrated = false, _opts 
             </div>
           </div>
         </div>
+
+        ${resolvedPitmanDisplaySrc ? `
+        <!-- PITMAN SHORTHAND PLATE IMAGE (SHOWN DURING EXAM) -->
+        <div id="pitman-result-plate-card" class="rp-sc-panel-card" style="padding: 14px 16px;">
+          <div class="rp-sc-panel-head" style="margin-bottom: 10px;">
+            <h4><i class="fa-solid fa-image" style="color: var(--primary);"></i> Pitman Shorthand Plate (Exam Image)</h4>
+            <span style="font-size: 11px; font-weight: 700; color: var(--text-muted);">Included in Downloaded &amp; Emailed PDF</span>
+          </div>
+          <div style="position: relative; background: #ffffff; border: 1px solid var(--border); border-radius: 10px; padding: 10px; text-align: center; overflow: hidden;">
+            <img id="pitman-result-plate-img" src="${escapeHtml(typeof window.rpSanitizeUrl === 'function' ? window.rpSanitizeUrl(resolvedPitmanDisplaySrc, 'image') : resolvedPitmanDisplaySrc)}" referrerpolicy="no-referrer" alt="Pitman Shorthand Plate" style="max-width: 100%; max-height: 460px; width: auto; height: auto; object-fit: contain; border-radius: 6px; display: inline-block;" onerror="window.rpHandleImageError && window.rpHandleImageError(this)">
+          </div>
+        </div>
+        ` : ''}
 
         <!-- 4. DOCKED HIGHLIGHT KEY + SIDE-BY-SIDE PASSAGE DIFF -->
         <div class="rp-sc-diff-shell">
@@ -7333,31 +7424,149 @@ function resolvePdfColorVars(rawHtml) {
     .replace(/var\(--background[^)]*\)/gi, '#f8fafc');
 }
 
+function _normalizeCbtReviewRowsForPdf(d) {
+  const rawList = Array.isArray(d?.reviewItems) && d.reviewItems.length > 0
+    ? d.reviewItems
+    : (Array.isArray(d?.cbtReviewRows) ? d.cbtReviewRows : []);
+  return rawList.map((item, idx) => {
+    const qNo = item?.qNo || (idx + 1);
+    const qText = String(item?.q || item?.qText || item?.question || '-').trim();
+    const rawOpts = Array.isArray(item?.options) ? item.options : [];
+    const hasIndexedChoice = item?.correctAnswer !== undefined && item?.correctAnswer !== null;
+    const correctIdx = hasIndexedChoice ? Number(item.correctAnswer) : -1;
+    const userIdx = (item?.userChoice !== undefined && item?.userChoice !== null && typeof item.userChoice === 'number')
+      ? Number(item.userChoice)
+      : -1;
+    const isUnanswered = hasIndexedChoice
+      ? (item.userChoice === undefined || item.userChoice === null || item.userChoice === -1 || item.userChoice === '')
+      : (!item?.userChoice || String(item.userChoice).toLowerCase() === 'skipped' || String(item.userChoice).toLowerCase() === 'not attempted');
+    const isCorrect = hasIndexedChoice
+      ? (!isUnanswered && userIdx === correctIdx)
+      : Boolean(item?.isCorrect);
+    const status = isUnanswered ? 'Skipped' : (isCorrect ? 'Correct' : 'Wrong');
+    const options = rawOpts.map((optText, oIdx) => ({
+      label: String.fromCharCode(65 + oIdx),
+      text: String(optText ?? '').trim(),
+      isCorrect: oIdx === correctIdx,
+      isSelected: !isUnanswered && oIdx === userIdx
+    }));
+    const correctChoiceText = (correctIdx >= 0 && rawOpts[correctIdx] !== undefined)
+      ? `(${String.fromCharCode(65 + correctIdx)}) ${String(rawOpts[correctIdx])}`
+      : String(item?.correctChoice || '-');
+    const userChoiceText = isUnanswered
+      ? 'Not Attempted'
+      : ((userIdx >= 0 && rawOpts[userIdx] !== undefined)
+          ? `(${String.fromCharCode(65 + userIdx)}) ${String(rawOpts[userIdx])}`
+          : String(item?.userChoice || 'Not Attempted'));
+    const explanation = String(item?.explanation || item?.shortcutTrick || '').trim();
+    const section = String(item?.section || '').trim();
+    return { qNo, qText, section, options, userChoiceText, correctChoiceText, status, isCorrect, isUnanswered, explanation };
+  });
+}
+
+async function _loadImageDataUrlForPdf(rawUrl) {
+  const cleanUrl = String(rawUrl || '').trim();
+  if (!cleanUrl || cleanUrl === '-' || cleanUrl === DEFAULT_LOGO_URL) return null;
+  if (cleanUrl.startsWith('data:image/')) {
+    return await new Promise((resolve) => {
+      const img = new Image();
+      img.onload = () => {
+        try {
+          const c = document.createElement('canvas');
+          const maxDim = 1400;
+          const scale = Math.min(1, maxDim / Math.max(img.naturalWidth || 1, img.naturalHeight || 1));
+          c.width = Math.max(1, Math.round((img.naturalWidth || 600) * scale));
+          c.height = Math.max(1, Math.round((img.naturalHeight || 400) * scale));
+          const ctx = c.getContext('2d');
+          if (!ctx) return resolve(null);
+          ctx.fillStyle = '#ffffff';
+          ctx.fillRect(0, 0, c.width, c.height);
+          ctx.drawImage(img, 0, 0, c.width, c.height);
+          resolve({ dataUrl: c.toDataURL('image/jpeg', 0.86), width: c.width, height: c.height, format: 'JPEG' });
+        } catch (_e) { resolve(null); }
+      };
+      img.onerror = () => resolve(null);
+      img.src = cleanUrl;
+    });
+  }
+  const candidates = [];
+  if (isGoogleDriveOrDocsUrl(cleanUrl) && window.__RP_MEDIA_PROXY_AVAILABLE__ !== false) {
+    candidates.push(buildProtectedMediaProxyUrl(cleanUrl, 'image'));
+  }
+  const universal = getUniversalUrl(cleanUrl, 'image');
+  if (universal && !candidates.includes(universal)) candidates.push(universal);
+  if (cleanUrl.startsWith('http') && !candidates.includes(cleanUrl)) candidates.push(cleanUrl);
+  if (cleanUrl.startsWith('http') && window.__RP_MEDIA_PROXY_AVAILABLE__ !== false) {
+    const proxied = buildProtectedMediaProxyUrl(cleanUrl, 'image');
+    if (proxied && !candidates.includes(proxied)) candidates.push(proxied);
+  }
+  for (const srcUrl of candidates) {
+    const loaded = await new Promise((resolve) => {
+      let settled = false;
+      const done = (val) => { if (!settled) { settled = true; clearTimeout(timer); resolve(val); } };
+      const timer = setTimeout(() => done(null), 5000);
+      const img = new Image();
+      img.crossOrigin = 'anonymous';
+      img.referrerPolicy = 'no-referrer';
+      img.onload = () => {
+        try {
+          const c = document.createElement('canvas');
+          const maxDim = 1400;
+          const scale = Math.min(1, maxDim / Math.max(img.naturalWidth || 1, img.naturalHeight || 1));
+          c.width = Math.max(1, Math.round((img.naturalWidth || 600) * scale));
+          c.height = Math.max(1, Math.round((img.naturalHeight || 400) * scale));
+          const ctx = c.getContext('2d');
+          if (!ctx) return done(null);
+          ctx.fillStyle = '#ffffff';
+          ctx.fillRect(0, 0, c.width, c.height);
+          ctx.drawImage(img, 0, 0, c.width, c.height);
+          done({ dataUrl: c.toDataURL('image/jpeg', 0.86), width: c.width, height: c.height, format: 'JPEG' });
+        } catch (_e) { done(null); }
+      };
+      img.onerror = () => done(null);
+      img.src = srcUrl;
+    });
+    if (loaded && loaded.dataUrl) return loaded;
+  }
+  return null;
+}
+
 export function buildOfficialEvaluatedScorecardHtml(d) {
   if (!d) return '';
   const candidateName = d.candidateName || (portalState.currentUser ? (portalState.currentUser.name || 'Candidate') : 'Registered Candidate');
   const candidateId = d.candidateId || (portalState.currentUser ? (portalState.currentUser.userId || 'RP-STD') : 'RP-STD');
   const candidateBatch = d.candidateBatch || (portalState.currentUser ? (portalState.currentUser.batch || 'RP-Trail') : 'RP-Trail');
 
-  if (d.isCbtExam) {
-    const revRows = Array.isArray(d.reviewItems) ? d.reviewItems.map((qItem, idx) => {
-      const isUnanswered = qItem.userChoice === undefined || qItem.userChoice === null || qItem.userChoice === -1;
-      const isCorrect = !isUnanswered && qItem.userChoice === qItem.correctAnswer;
-      const statusTxt = isUnanswered ? 'Skipped' : (isCorrect ? 'Correct' : 'Wrong');
-      const statusCol = isUnanswered ? '#64748b' : (isCorrect ? '#059669' : '#dc2626');
-      const corrOpt = Array.isArray(qItem.options) && qItem.options[qItem.correctAnswer] !== undefined ? `(${String.fromCharCode(65 + qItem.correctAnswer)}) ${qItem.options[qItem.correctAnswer]}` : '-';
-      const userOpt = !isUnanswered && Array.isArray(qItem.options) && qItem.options[qItem.userChoice] !== undefined ? `(${String.fromCharCode(65 + qItem.userChoice)}) ${qItem.options[qItem.userChoice]}` : 'Not Attempted';
-      return `<tr style="border-bottom:1px solid #e2e8f0;">
-        <td style="padding:7px;font-weight:700;">Q${idx + 1}</td>
-        <td style="padding:7px;">${escapeHtml(String(qItem.q || '').slice(0, 180))}</td>
-        <td style="padding:7px;">${escapeHtml(userOpt)}</td>
-        <td style="padding:7px;color:#059669;font-weight:700;">${escapeHtml(corrOpt)}</td>
-        <td style="padding:7px;font-weight:800;color:${statusCol};">${statusTxt}</td>
-      </tr>`;
-    }).join('') : '';
+  if (d.isCbtExam || d.isCbt) {
+    const cbtItems = _normalizeCbtReviewRowsForPdf(d);
+    const revCardsHtml = cbtItems.map((qItem) => {
+      const statusCol = qItem.isUnanswered ? '#64748b' : (qItem.isCorrect ? '#059669' : '#dc2626');
+      const statusBg = qItem.isUnanswered ? '#f1f5f9' : (qItem.isCorrect ? '#ecfdf5' : '#fef2f2');
+      const optsHtml = qItem.options.length > 0
+        ? `<div class="opt-grid">${qItem.options.map((o) => {
+            const cls = o.isCorrect ? 'opt-item opt-correct' : (o.isSelected ? 'opt-item opt-wrong' : 'opt-item');
+            const badge = o.isCorrect && o.isSelected
+              ? ' [Correct &amp; Selected]'
+              : (o.isCorrect ? ' [Correct Answer]' : (o.isSelected ? ' [Your Choice]' : ''));
+            return `<div class="${cls}"><strong>(${escapeHtml(o.label)})</strong> ${escapeHtml(o.text)}${badge ? `<span class="opt-tag">${badge}</span>` : ''}</div>`;
+          }).join('')}</div>`
+        : '';
+      const expHtml = qItem.explanation
+        ? `<div class="exp-box"><strong>Explanation:</strong> ${escapeHtml(qItem.explanation)}</div>`
+        : '';
+      return `<div class="q-card">
+        <div class="q-head">
+          <div class="q-title">Q${escapeHtml(qItem.qNo)}. ${escapeHtml(qItem.qText)}${qItem.section ? ` <span class="sec-chip">${escapeHtml(qItem.section)}</span>` : ''}</div>
+          <span class="st-pill" style="color:${statusCol};background:${statusBg};border:1px solid ${statusCol};">${escapeHtml(qItem.status.toUpperCase())}</span>
+        </div>
+        ${optsHtml}
+        <div class="ans-meta"><strong>Your Choice:</strong> ${escapeHtml(qItem.userChoiceText)} &nbsp;|&nbsp; <strong style="color:#059669;">Correct Answer:</strong> ${escapeHtml(qItem.correctChoiceText)}</div>
+        ${expHtml}
+      </div>`;
+    }).join('');
     const cbtMarksVal = d.marksObtained ?? d.cbtCorrect ?? 0;
     const cbtTotalMarksVal = d.totalMarks ?? d.cbtTotalQ ?? 0;
-    return `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>CBT Official Scorecard - ${escapeHtml(d.examNameVal || 'Exam')}</title><style>*{box-sizing:border-box;-webkit-print-color-adjust:exact !important;print-color-adjust:exact !important}body{font-family:'Segoe UI',Arial,Helvetica,sans-serif;color:#0f172a;margin:16px;line-height:1.5;background:#fff}.hdr{background:linear-gradient(135deg,#1e1b4b,#1d4ed8,#7c3aed);color:#fff;padding:18px 20px;border-radius:12px;margin-bottom:14px}.kpi-tbl{width:100%;border-collapse:separate;border-spacing:8px 0;margin:0 -8px 14px}.kpi-tbl td{width:25%;padding:10px;background:#f8fafc;border:1px solid #cbd5e1;border-top:3px solid #2563eb;border-radius:8px;text-align:center}table.q-tbl{width:100%;border-collapse:collapse;font-size:11.5px}table.q-tbl th{background:#eff6ff;color:#1e3a8a;padding:8px;text-align:left;border:1px solid #cbd5e1}table.q-tbl td{border:1px solid #e2e8f0}@media print{@page{size:A4 portrait;margin:10mm}}</style></head><body><div class="hdr"><h1 style="margin:0;font-size:18px;">RP SKILL | RANJAN PATHSHALA — OFFICIAL CBT SCORECARD</h1><div style="font-size:12px;margin-top:6px;">Candidate: <strong>${escapeHtml(candidateName)} (${escapeHtml(candidateId)})</strong> | Batch: <strong>${escapeHtml(candidateBatch)}</strong><br>Exam: <strong>${escapeHtml(d.examNameVal || '-')}</strong> | Category: <strong>${escapeHtml(d.passageTitle || '-')}</strong> | Date: <strong>${escapeHtml(d.submittedTimeStr || d.dateVal || '-')}</strong></div></div><table class="kpi-tbl"><tr><td><div style="font-size:10px;color:#64748b;font-weight:700;">STATUS</div><div style="font-size:16px;font-weight:900;color:${d.status === 'PASSED' || d.status === 'COMPLETED' ? '#059669' : '#dc2626'};">${escapeHtml(d.status || '-')}</div></td><td><div style="font-size:10px;color:#64748b;font-weight:700;">MARKS OBTAINED</div><div style="font-size:16px;font-weight:900;color:#7c3aed;">${escapeHtml(cbtMarksVal)} / ${escapeHtml(cbtTotalMarksVal)}</div></td><td><div style="font-size:10px;color:#64748b;font-weight:700;">CORRECT / TOTAL</div><div style="font-size:16px;font-weight:900;color:#059669;">${escapeHtml(d.cbtCorrect || 0)} / ${escapeHtml(d.cbtTotalQ || 0)}</div></td><td><div style="font-size:10px;color:#64748b;font-weight:700;">WRONG / SKIPPED</div><div style="font-size:16px;font-weight:900;color:#dc2626;">${escapeHtml(d.cbtWrong || 0)} / ${escapeHtml(d.cbtSkipped || 0)}</div></td></tr></table>${revRows ? `<h3 style="color:#1e3a8a;margin:14px 0 8px;">Question-by-Question Answer Key</h3><table class="q-tbl"><thead><tr><th>#</th><th>Question</th><th>Your Choice</th><th>Correct Option</th><th>Result</th></tr></thead><tbody>${revRows}</tbody></table>` : ''}</body></html>`;
+    return `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>CBT Official Scorecard - ${escapeHtml(d.examNameVal || 'Exam')}</title><style>*{box-sizing:border-box;-webkit-print-color-adjust:exact !important;print-color-adjust:exact !important}body{font-family:'Segoe UI',Arial,Helvetica,sans-serif;color:#0f172a;margin:0;padding:16px;line-height:1.5;background:#fff}.hdr{background:linear-gradient(135deg,#1e1b4b,#1d4ed8,#7c3aed);color:#fff;padding:16px 18px;border-radius:12px;margin-bottom:12px}.kpi-tbl{width:100%;border-collapse:separate;border-spacing:6px;table-layout:fixed;margin:0 0 14px}.kpi-tbl td{width:25%;padding:9px 6px;background:#f8fafc;border:1px solid #cbd5e1;border-top:3px solid #2563eb;border-radius:8px;text-align:center}.q-card{border:1px solid #cbd5e1;border-radius:9px;padding:10px 12px;margin-bottom:10px;background:#fff;break-inside:avoid;page-break-inside:avoid}.q-head{display:flex;justify-content:space-between;align-items:flex-start;gap:10px;margin-bottom:7px}.q-title{font-size:12px;font-weight:800;color:#0f172a;flex:1;word-break:break-word}.sec-chip{display:inline-block;font-size:9.5px;font-weight:700;padding:1px 6px;border-radius:4px;background:#eef2ff;color:#4338ca;margin-left:5px}.st-pill{font-size:9.5px;font-weight:900;padding:2px 8px;border-radius:999px;white-space:nowrap}.opt-grid{display:grid;grid-template-columns:1fr 1fr;gap:5px;margin-bottom:7px}.opt-item{font-size:11px;padding:5px 8px;border-radius:6px;border:1px solid #e2e8f0;background:#f8fafc;color:#1e293b;word-break:break-word}.opt-correct{background:#ecfdf5;border-color:#10b981;color:#065f46;font-weight:700}.opt-wrong{background:#fef2f2;border-color:#ef4444;color:#991b1b;font-weight:700}.opt-tag{font-size:9.5px;font-weight:800}.ans-meta{font-size:10.8px;color:#334155;padding-top:4px;border-top:1px dashed #e2e8f0}.exp-box{margin-top:6px;padding:6px 9px;background:#eff6ff;border-left:3px solid #2563eb;border-radius:5px;font-size:10.8px;color:#1e3a8a;word-break:break-word}@media print{@page{size:A4 portrait;margin:10mm}body{padding:0}}</style></head><body><div class="hdr"><h1 style="margin:0;font-size:17px;">RP SKILL | RANJAN PATHSHALA — OFFICIAL CBT SCORECARD</h1><div style="font-size:11.5px;margin-top:6px;">Candidate: <strong>${escapeHtml(candidateName)} (${escapeHtml(candidateId)})</strong> | Batch: <strong>${escapeHtml(candidateBatch)}</strong><br>Exam: <strong>${escapeHtml(d.examNameVal || '-')}</strong> | Category: <strong>${escapeHtml(d.passageTitle || '-')}</strong> | Date: <strong>${escapeHtml(d.submittedTimeStr || d.dateVal || '-')}</strong></div></div><table class="kpi-tbl"><tr><td><div style="font-size:9.5px;color:#64748b;font-weight:700;">STATUS</div><div style="font-size:14.5px;font-weight:900;color:${d.status === 'PASSED' || d.status === 'COMPLETED' ? '#059669' : '#dc2626'};">${escapeHtml(d.status || '-')}</div></td><td><div style="font-size:9.5px;color:#64748b;font-weight:700;">MARKS OBTAINED</div><div style="font-size:14.5px;font-weight:900;color:#7c3aed;">${escapeHtml(cbtMarksVal)} / ${escapeHtml(cbtTotalMarksVal)}</div></td><td><div style="font-size:9.5px;color:#64748b;font-weight:700;">CORRECT / TOTAL</div><div style="font-size:14.5px;font-weight:900;color:#059669;">${escapeHtml(d.cbtCorrect || 0)} / ${escapeHtml(d.cbtTotalQ || 0)}</div></td><td><div style="font-size:9.5px;color:#64748b;font-weight:700;">WRONG / SKIPPED</div><div style="font-size:14.5px;font-weight:900;color:#dc2626;">${escapeHtml(d.cbtWrong || 0)} / ${escapeHtml(d.cbtSkipped || 0)}</div></td></tr></table>${revCardsHtml ? `<h3 style="color:#1e3a8a;margin:10px 0 8px;font-size:13px;">Complete Question-by-Question Answer Key, Options &amp; Explanations (${cbtItems.length} Questions)</h3>${revCardsHtml}` : ''}</body></html>`;
   }
 
   const scAccNum = Math.max(0, Math.min(100, parseFloat(d.accuracy) || 0));
@@ -7403,6 +7612,7 @@ export function buildOfficialEvaluatedScorecardHtml(d) {
   const scHalfMistakes = htmlReconciled.halfMistakes;
   const scTotalMistakes = htmlReconciled.totalWeightedMistakes;
   const scResolvedRuleName = d.ruleName || d.examNameVal || 'Standard Evaluation Rule';
+  const safePitmanHtmlImg = d.pitmanImageUrl ? (typeof window.rpSanitizeUrl === 'function' ? window.rpSanitizeUrl(d.pitmanImageUrl, 'image') : d.pitmanImageUrl) : '';
 
   const safeRefHtml = resolvePdfColorVars(d.annotatedRefHtmlStr || '<span style="color:#64748b;">(Reference passage not available)</span>');
   const safeUserHtml = resolvePdfColorVars(d.annotatedUserHtmlStr || '<span style="color:#64748b;">(No text typed during this test)</span>');
@@ -7414,39 +7624,40 @@ export function buildOfficialEvaluatedScorecardHtml(d) {
   <title>Official Evaluated Scorecard - ${escapeHtml(d.passageTitle || scResolvedRuleName)}</title>
   <style>
     * { box-sizing: border-box; -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }
-    body { font-family: 'Segoe UI', Arial, Helvetica, sans-serif; color: #0f172a; margin: 0; padding: 18px; line-height: 1.5; background: #ffffff; }
-    .hero-card { background: linear-gradient(135deg, #1e1b4b 0%, #1d4ed8 55%, #0d9488 100%); color: #ffffff; padding: 20px 22px; border-radius: 14px; margin-bottom: 14px; }
-    .hero-top-tbl { width: 100%; border-collapse: collapse; margin-bottom: 12px; }
-    .hero-top-tbl td { vertical-align: top; border: none; padding: 0; }
-    .hero-kicker { display: inline-block; padding: 3px 10px; border-radius: 999px; background: rgba(255,255,255,0.18); font-size: 10px; font-weight: 800; letter-spacing: 0.06em; text-transform: uppercase; margin-bottom: 6px; color: #ffffff; }
-    .hero-title { font-size: 19px; font-weight: 900; color: #ffffff; margin: 0 0 5px 0; letter-spacing: -0.02em; }
-    .hero-meta { font-size: 11.5px; color: #e2e8f0; font-weight: 600; line-height: 1.5; }
-    .status-badge { display: inline-block; padding: 7px 14px; border-radius: 999px; font-size: 11.5px; font-weight: 900; color: #ffffff; background: ${scIsPassed ? '#059669' : '#dc2626'}; letter-spacing: 0.04em; }
-    .hero-kpi-tbl { width: 100%; border-collapse: separate; border-spacing: 8px 0; margin: 8px -8px 0; }
-    .hero-kpi-tbl td { width: 16.66%; padding: 9px 8px; border-radius: 10px; text-align: center; border: 1px solid rgba(255,255,255,0.28); }
-    .hero-kpi-label { display: block; font-size: 9px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.04em; margin-bottom: 3px; }
-    .hero-kpi-val { display: block; font-size: 16px; font-weight: 900; color: #ffffff; }
-    .meter-wrap { margin-top: 12px; }
-    .meter-label-tbl { width: 100%; border-collapse: collapse; margin-bottom: 4px; font-size: 10.5px; font-weight: 700; color: #f8fafc; }
+    body { font-family: 'Segoe UI', Arial, Helvetica, sans-serif; color: #0f172a; margin: 0; padding: 16px; line-height: 1.5; background: #ffffff; }
+    .hero-card { background: linear-gradient(135deg, #1e1b4b 0%, #1d4ed8 55%, #0d9488 100%); color: #ffffff; padding: 18px 20px; border-radius: 14px; margin-bottom: 12px; }
+    .hero-top-tbl { width: 100%; border-collapse: collapse; margin-bottom: 10px; table-layout: fixed; }
+    .hero-top-tbl td { vertical-align: top; border: none; padding: 0; word-break: break-word; }
+    .hero-kicker { display: inline-block; padding: 3px 10px; border-radius: 999px; background: rgba(255,255,255,0.18); font-size: 9.5px; font-weight: 800; letter-spacing: 0.05em; text-transform: uppercase; margin-bottom: 5px; color: #ffffff; }
+    .hero-title { font-size: 17px; font-weight: 900; color: #ffffff; margin: 0 0 5px 0; }
+    .hero-meta { font-size: 11px; color: #e2e8f0; font-weight: 600; line-height: 1.5; }
+    .status-badge { display: inline-block; padding: 6px 12px; border-radius: 999px; font-size: 10.5px; font-weight: 900; color: #ffffff; background: ${scIsPassed ? '#059669' : '#dc2626'}; }
+    .hero-kpi-tbl { width: 100%; border-collapse: separate; border-spacing: 6px; table-layout: fixed; margin: 6px 0 0; }
+    .hero-kpi-tbl td { width: 33.33%; padding: 8px 6px; border-radius: 9px; text-align: center; border: 1px solid rgba(255,255,255,0.28); }
+    .hero-kpi-label { display: block; font-size: 9px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.04em; margin-bottom: 2px; }
+    .hero-kpi-val { display: block; font-size: 15px; font-weight: 900; color: #ffffff; }
+    .meter-wrap { margin-top: 10px; }
+    .meter-label-tbl { width: 100%; border-collapse: collapse; margin-bottom: 4px; font-size: 10px; font-weight: 700; color: #f8fafc; }
     .meter-label-tbl td { border: none; padding: 0; }
-    .meter-track { width: 100%; height: 8px; border-radius: 999px; background: rgba(255,255,255,0.22); overflow: hidden; }
-    .meter-fill { height: 8px; width: ${scAccNum}%; border-radius: 999px; background: ${scIsPassed ? 'linear-gradient(90deg,#34d399,#22d3ee,#fbbf24)' : 'linear-gradient(90deg,#fb7185,#f97316,#fbbf24)'}; }
-    .sec-title { font-size: 11.5px; font-weight: 900; text-transform: uppercase; letter-spacing: 0.05em; color: #1e3a8a; background: #eff6ff; border: 1px solid #bfdbfe; border-left: 4px solid #2563eb; padding: 6px 10px; margin: 12px 0 8px 0; border-radius: 6px; }
-    .grid-tbl { width: 100%; border-collapse: separate; border-spacing: 8px 6px; margin: 0 -8px 6px; }
-    .grid-tbl td { background: #f8fafc; border: 1px solid #cbd5e1; padding: 8px 10px; border-radius: 8px; font-size: 11px; vertical-align: top; }
-    .cell-label { font-size: 9px; font-weight: 800; text-transform: uppercase; color: #64748b; display: block; margin-bottom: 2px; }
-    .cell-val { font-size: 12px; font-weight: 800; color: #0f172a; }
-    .m-card-title { font-size: 9.5px; font-weight: 900; text-transform: uppercase; margin-bottom: 4px; display: block; }
-    .m-line { font-size: 10.5px; color: #334155; margin-bottom: 2px; }
-    .legend-bar { padding: 8px 10px; background: #f8fafc; border: 1px solid #cbd5e1; border-radius: 8px; margin: 10px 0; font-size: 10px; font-weight: 700; line-height: 1.9; break-inside: avoid; page-break-inside: avoid; }
-    .legend-pill { display: inline-block; padding: 2px 7px; border-radius: 4px; margin: 2px 4px 2px 0; }
-    .diff-stack-card { width: 100%; border: 1.5px solid #94a3b8; border-radius: 10px; padding: 12px 14px; background: #ffffff; margin: 8px 0 12px 0; word-break: normal; overflow-wrap: break-word; }
-    .passage-head { margin: 0 0 8px 0; padding-bottom: 6px; border-bottom: 1.5px solid #e2e8f0; font-size: 12px; font-weight: 900; color: #0f172a; }
-    .passage-body { font-size: 11.8px; line-height: 1.9; color: #0f172a; }
-    .passage-body-user { font-size: 11.6px; line-height: 1.9; color: #0f172a; font-family: 'Consolas', 'Courier New', monospace; }
+    .meter-track { width: 100%; height: 7px; border-radius: 999px; background: rgba(255,255,255,0.22); overflow: hidden; }
+    .meter-fill { height: 7px; width: ${scAccNum}%; border-radius: 999px; background: ${scIsPassed ? '#34d399' : '#fb7185'}; }
+    .sec-title { font-size: 11px; font-weight: 900; text-transform: uppercase; letter-spacing: 0.04em; color: #1e3a8a; background: #eff6ff; border: 1px solid #bfdbfe; border-left: 4px solid #2563eb; padding: 6px 10px; margin: 11px 0 7px 0; border-radius: 6px; }
+    .grid-tbl { width: 100%; border-collapse: separate; border-spacing: 6px; table-layout: fixed; margin: 0 0 6px; }
+    .grid-tbl td { background: #f8fafc; border: 1px solid #cbd5e1; padding: 8px 9px; border-radius: 8px; font-size: 10.8px; vertical-align: top; word-break: break-word; }
+    .cell-label { font-size: 8.8px; font-weight: 800; text-transform: uppercase; color: #64748b; display: block; margin-bottom: 2px; }
+    .cell-val { font-size: 11.5px; font-weight: 800; color: #0f172a; }
+    .m-card-title { font-size: 9px; font-weight: 900; text-transform: uppercase; margin-bottom: 3px; display: block; }
+    .m-line { font-size: 10.2px; color: #334155; margin-bottom: 2px; }
+    .pitman-plate-box { border: 1px solid #cbd5e1; border-radius: 10px; padding: 10px; background: #ffffff; text-align: center; margin: 6px 0 12px; break-inside: avoid; page-break-inside: avoid; }
+    .pitman-plate-box img { max-width: 100%; max-height: 360px; width: auto; height: auto; object-fit: contain; border-radius: 6px; }
+    .legend-bar { padding: 7px 10px; background: #f8fafc; border: 1px solid #cbd5e1; border-radius: 8px; margin: 8px 0; font-size: 9.8px; font-weight: 700; line-height: 1.8; break-inside: avoid; page-break-inside: avoid; }
+    .legend-pill { display: inline-block; padding: 2px 6px; border-radius: 4px; margin: 2px 4px 2px 0; }
+    .diff-stack-card { width: 100%; border: 1.5px solid #94a3b8; border-radius: 10px; padding: 11px 13px; background: #ffffff; margin: 8px 0 11px 0; word-break: normal; overflow-wrap: break-word; }
+    .passage-head { margin: 0 0 7px 0; padding-bottom: 5px; border-bottom: 1.5px solid #e2e8f0; font-size: 11.5px; font-weight: 900; color: #0f172a; }
+    .passage-body { font-size: 11.5px; line-height: 1.85; color: #0f172a; }
+    .passage-body-user { font-size: 11.3px; line-height: 1.85; color: #0f172a; font-family: 'Consolas', 'Courier New', monospace; }
     .hero-card, .grid-tbl { break-inside: avoid; page-break-inside: avoid; }
-    .exec-note-box { background: ${scIsPassed ? '#f0fdf4' : '#fef2f2'}; border: 1px solid ${scIsPassed ? '#86efac' : '#fca5a5'}; border-left: 4px solid ${scIsPassed ? '#059669' : '#dc2626'}; border-radius: 8px; padding: 9px 12px; margin: 10px 0; font-size: 11px; color: #1e293b; break-inside: avoid; page-break-inside: avoid; }
-    .pdf-footer { margin-top: 14px; padding-top: 8px; border-top: 1px solid #cbd5e1; text-align: center; font-size: 10px; color: #475569; font-weight: 700; }
+    .pdf-footer { margin-top: 12px; padding-top: 7px; border-top: 1px solid #cbd5e1; text-align: center; font-size: 9.8px; color: #475569; font-weight: 700; }
     @media print { @page { size: A4 portrait; margin: 10mm; } body { padding: 0; } }
   </style>
 </head>
@@ -7454,20 +7665,19 @@ export function buildOfficialEvaluatedScorecardHtml(d) {
   <div class="hero-card">
     <table class="hero-top-tbl">
       <tr>
-        <td style="width: 72%;">
+        <td style="width: 68%; padding-right: 8px;">
           <div class="hero-kicker">RP Skill | Ranjan Pathshala — Official Evaluated Scorecard</div>
           <h1 class="hero-title">${escapeHtml(d.passageTitle || scResolvedRuleName)}</h1>
           <div class="hero-meta">
             Rule: <strong>${escapeHtml(scResolvedRuleName)}</strong> &nbsp;•&nbsp;
-            Candidate: <strong>${escapeHtml(candidateName)} (${escapeHtml(candidateId)})</strong> &nbsp;•&nbsp;
-            Batch: <strong>${escapeHtml(candidateBatch)}</strong><br>
-            Date: <strong>${escapeHtml(d.dateVal || '-')}</strong> &nbsp;•&nbsp;
+            Candidate: <strong>${escapeHtml(candidateName)} (${escapeHtml(candidateId)})</strong><br>
+            Batch: <strong>${escapeHtml(candidateBatch)}</strong> &nbsp;•&nbsp;
             Submitted: <strong>${escapeHtml(d.submittedTimeStr || d.dateVal || '-')}</strong>
           </div>
         </td>
-        <td style="width: 28%; text-align: right;">
+        <td style="width: 32%; text-align: right;">
           <span class="status-badge">${scIsPassed ? 'QUALIFIED / PASSED' : ('NEEDS IMPROVEMENT (' + escapeHtml(d.status || 'FAILED') + ')')}</span>
-          <div style="font-size: 10.5px; color: #e2e8f0; font-weight: 700; margin-top: 6px;">Cutoff: ${escapeHtml(d.passingCutoffPct || 95)}% Accuracy</div>
+          <div style="font-size: 10px; color: #e2e8f0; font-weight: 700; margin-top: 6px;">Cutoff: ${escapeHtml(d.passingCutoffPct || 95)}% Accuracy</div>
         </td>
       </tr>
     </table>
@@ -7475,38 +7685,32 @@ export function buildOfficialEvaluatedScorecardHtml(d) {
       <tr>
         <td style="background: rgba(16,185,129,0.28);"><span class="hero-kpi-label" style="color: #d1fae5;">Net Speed (Rule)</span><span class="hero-kpi-val">${escapeHtml(d.netAdmin)} WPM</span><span style="display:block;font-size:9px;color:#d1fae5;font-weight:700;margin-top:2px;">Gross: ${escapeHtml(d.grossAdmin)} WPM</span></td>
         <td style="background: rgba(14,165,233,0.28);"><span class="hero-kpi-label" style="color: #e0f2fe;">Net Speed (User)</span><span class="hero-kpi-val">${escapeHtml(d.netUserTime)} WPM</span><span style="display:block;font-size:9px;color:#e0f2fe;font-weight:700;margin-top:2px;">Gross: ${escapeHtml(d.grossUserTime)} WPM</span></td>
-        <td style="background: rgba(255,255,255,0.18);"><span class="hero-kpi-label" style="color: #f1f5f9;">Accuracy</span><span class="hero-kpi-val">${escapeHtml(d.accuracy)}%</span></td>
+        <td style="background: rgba(255,255,255,0.18);"><span class="hero-kpi-label" style="color: #f1f5f9;">Accuracy</span><span class="hero-kpi-val">${escapeHtml(d.accuracy)}%</span><span style="display:block;font-size:9px;color:#e2e8f0;font-weight:700;margin-top:2px;">Cutoff: ${escapeHtml(d.passingCutoffPct || 95)}%</span></td>
+      </tr>
+      <tr>
         <td style="background: rgba(244,63,94,0.28);"><span class="hero-kpi-label" style="color: #ffe4e6;">Total Mistakes</span><span class="hero-kpi-val">${scTotalMistakes}</span><span style="display:block;font-size:9px;color:#ffe4e6;font-weight:700;margin-top:2px;">Full: ${scFullMistakes} • Half: ${scHalfMistakes}</span></td>
-        <td style="background: rgba(168,85,247,0.28);"><span class="hero-kpi-label" style="color: #f3e8ff;">Completion</span><span class="hero-kpi-val">${scCompletionPct}%</span></td>
-        <td style="background: rgba(245,158,11,0.28);"><span class="hero-kpi-label" style="color: #fef3c7;">Backspaces</span><span class="hero-kpi-val">${escapeHtml(d.totalBackspaces || 0)}</span></td>
+        <td style="background: rgba(168,85,247,0.28);"><span class="hero-kpi-label" style="color: #f3e8ff;">Completion</span><span class="hero-kpi-val">${scCompletionPct}%</span><span style="display:block;font-size:9px;color:#f3e8ff;font-weight:700;margin-top:2px;">${escapeHtml(d.matchingWords)} / ${escapeHtml(d.totalWordsMaterial)} Matched</span></td>
+        <td style="background: rgba(245,158,11,0.28);"><span class="hero-kpi-label" style="color: #fef3c7;">Backspaces</span><span class="hero-kpi-val">${escapeHtml(d.totalBackspaces || 0)}</span><span style="display:block;font-size:9px;color:#fef3c7;font-weight:700;margin-top:2px;">${escapeHtml(d.backspaceRuleLabel || 'Unlimited')}</span></td>
       </tr>
     </table>
     <div class="meter-wrap">
       <table class="meter-label-tbl">
         <tr>
           <td>Precision Meter — Matched ${escapeHtml(d.matchingWords)} / ${escapeHtml(d.totalWordsMaterial)} Words</td>
-          <td style="text-align: right;">${scAccNum.toFixed(2)}% (Cutoff ${escapeHtml(d.passingCutoffPct || 95)}%)</td>
+          <td style="text-align: right;">${scAccNum.toFixed(2)}%</td>
         </tr>
       </table>
       <div class="meter-track"><div class="meter-fill"></div></div>
     </div>
   </div>
 
-  <div class="exec-note-box">
-    <strong>Executive Summary:</strong>
-    ${scIsPassed
-      ? `Candidate qualified under <strong>${escapeHtml(scResolvedRuleName)}</strong> with <strong>${escapeHtml(d.accuracy)}% accuracy</strong>, <strong>${escapeHtml(d.netAdmin)} WPM</strong> (Rule Time) and <strong>${escapeHtml(d.netUserTime)} WPM</strong> (User Time) net speed (${scTotalMistakes} total error penalty across ${escapeHtml(d.totalWordsUser)} typed words).`
-      : `Candidate scored <strong>${escapeHtml(d.accuracy)}% accuracy</strong> (required: <strong>${escapeHtml(d.passingCutoffPct || 95)}%</strong>), <strong>${escapeHtml(d.netAdmin)} WPM</strong> (Rule Time) &amp; <strong>${escapeHtml(d.netUserTime)} WPM</strong> (User Time) with <strong>${scTotalMistakes} error penalty</strong> (Full: ${scFullMistakes}, Half: ${scHalfMistakes}). Review the color-coded passage diff below to target high-impact mistakes.`}
-  </div>
-
-  <div class="sec-title">1. Timing, Dual Speed &amp; Evaluation Telemetry</div>
+  <div class="sec-title">1. Timing &amp; Evaluation Rule Parameters</div>
   <table class="grid-tbl">
     <tr>
-      <td style="width:20%;"><span class="cell-label">Rule Duration</span><span class="cell-val">${escapeHtml(d.timeDuration || '-')}</span></td>
-      <td style="width:20%;"><span class="cell-label">User Time Taken</span><span class="cell-val">${escapeHtml(d.timeTaken || '-')}</span></td>
-      <td style="width:22%;"><span class="cell-label">Rule Speed (Net / Gross)</span><span class="cell-val" style="color:#1d4ed8;">${escapeHtml(d.netAdmin)} / ${escapeHtml(d.grossAdmin)} WPM</span></td>
-      <td style="width:22%;"><span class="cell-label">User Speed (Net / Gross)</span><span class="cell-val" style="color:#0d9488;">${escapeHtml(d.netUserTime)} / ${escapeHtml(d.grossUserTime)} WPM</span></td>
-      <td style="width:16%;"><span class="cell-label">Backspace Rule</span><span class="cell-val">${escapeHtml(d.backspaceRuleLabel || 'Unlimited')}</span></td>
+      <td style="width:25%;"><span class="cell-label">Allotted Duration</span><span class="cell-val">${escapeHtml(d.timeDuration || '-')}</span></td>
+      <td style="width:25%;"><span class="cell-label">Actual Time Taken</span><span class="cell-val">${escapeHtml(d.timeTaken || '-')}</span></td>
+      <td style="width:25%;"><span class="cell-label">Word Count Formula</span><span class="cell-val">${escapeHtml(d.wordCountFormula || '1 Space = 1 Word')}</span></td>
+      <td style="width:25%;"><span class="cell-label">Error Relaxation</span><span class="cell-val">${escapeHtml(d.errorRelaxed || '0%')}</span></td>
     </tr>
   </table>
 
@@ -7526,6 +7730,13 @@ export function buildOfficialEvaluatedScorecardHtml(d) {
     </tr>
   </table>
 
+  ${safePitmanHtmlImg ? `
+  <div class="sec-title">3. Pitman Shorthand Plate (Exam Image)</div>
+  <div class="pitman-plate-box">
+    <img src="${escapeHtml(safePitmanHtmlImg)}" crossorigin="anonymous" referrerpolicy="no-referrer" alt="Pitman Shorthand Plate">
+  </div>
+  ` : ''}
+
   <div class="legend-bar">
     <strong>Color-Coded Evaluation Key:</strong>&nbsp;
     <span class="legend-pill" style="background:rgba(16,185,129,0.16);color:#065f46;border:1px solid #10b981;">✔ Exact Match</span>
@@ -7538,13 +7749,13 @@ export function buildOfficialEvaluatedScorecardHtml(d) {
     <span class="legend-pill" style="background:rgba(6,182,212,0.2);color:#0891b2;border:1px solid #06b6d4;">.,! Punctuation</span>
   </div>
 
-  <div class="sec-title">3. Passage Comparison — Your Transcription (Top) &amp; Master Passage (Below)</div>
+  <div class="sec-title">${safePitmanHtmlImg ? '4' : '3'}. Passage Comparison — Your Transcription (Top) &amp; Master Passage (Below)</div>
   <div class="diff-stack-card" style="border-top: 4px solid #0d9488;">
-    <div class="passage-head" style="color:#0f766e;">✍️ Your Transcription — User Passage (${escapeHtml(d.totalWordsUser)} Words)</div>
+    <div class="passage-head" style="color:#0f766e;">Your Transcription — User Passage (${escapeHtml(d.totalWordsUser)} Words)</div>
     <div class="passage-body-user">${safeUserHtml}</div>
   </div>
   <div class="diff-stack-card" style="border-top: 4px solid #2563eb;">
-    <div class="passage-head" style="color:#1e3a8a;">📄 Master Passage (${escapeHtml(d.totalWordsMaterial)} Words)</div>
+    <div class="passage-head" style="color:#1e3a8a;">Master Passage (${escapeHtml(d.totalWordsMaterial)} Words)</div>
     <div class="passage-body">${safeRefHtml}</div>
   </div>
   <div class="pdf-footer">Officially Verified Evaluation Sheet • RP Skill | Ranjan Pathshala Portal • Generated ${escapeHtml(new Date().toLocaleString())}</div>
@@ -7606,19 +7817,26 @@ export async function generateDetailedScorecardPdfBase64(d) {
     page.drawText(cleanAscii(`Exercise: ${d.passageTitle || d.examNameVal || '-'}  |  Rule: ${d.examNameVal || '-'}  |  Date: ${d.submittedTimeStr || d.dateVal || '-'}`), { x: margin + 14, y: y - 46, size: 8.8, font: fontRegular, color: PDFLib.rgb(0.82, 0.9, 1) });
     y -= 74;
 
-    if (d.isCbtExam) {
+    if (d.isCbtExam || d.isCbt) {
       const cbtM = d.marksObtained ?? d.cbtCorrect ?? 0;
       const cbtTM = d.totalMarks ?? d.cbtTotalQ ?? 0;
       drawWrapped(`STATUS: ${d.status || '-'}   |   MARKS: ${cbtM}/${cbtTM}   |   CORRECT: ${d.cbtCorrect || 0}/${d.cbtTotalQ || 0}   |   WRONG: ${d.cbtWrong || 0}   |   SKIPPED: ${d.cbtSkipped || 0}`, 10.5, true, PDFLib.rgb(0.05, 0.36, 0.25));
       y -= 8;
-      if (Array.isArray(d.reviewItems) && d.reviewItems.length > 0) {
-        drawWrapped('QUESTION-BY-QUESTION REVIEW', 11, true, PDFLib.rgb(0.12, 0.25, 0.65));
-        d.reviewItems.slice(0, 60).forEach((qItem, idx) => {
-          const isUnanswered = qItem.userChoice === undefined || qItem.userChoice === null || qItem.userChoice === -1;
-          const isCorrect = !isUnanswered && qItem.userChoice === qItem.correctAnswer;
-          const st = isUnanswered ? 'SKIPPED' : (isCorrect ? 'CORRECT' : 'WRONG');
-          const corrOpt = Array.isArray(qItem.options) && qItem.options[qItem.correctAnswer] !== undefined ? qItem.options[qItem.correctAnswer] : '-';
-          drawWrapped(`Q${idx + 1} [${st}]: ${String(qItem.q || '').slice(0, 160)} | Correct: ${corrOpt}`, 8.8, false);
+      const cbtItems = _normalizeCbtReviewRowsForPdf(d);
+      if (cbtItems.length > 0) {
+        drawWrapped(`COMPLETE QUESTION-BY-QUESTION REVIEW (${cbtItems.length} QUESTIONS)`, 11, true, PDFLib.rgb(0.12, 0.25, 0.65));
+        cbtItems.forEach((qItem) => {
+          drawWrapped(`Q${qItem.qNo} [${qItem.status.toUpperCase()}]: ${qItem.qText}`, 9.2, true, PDFLib.rgb(0.08, 0.11, 0.18));
+          qItem.options.forEach((o) => {
+            const tag = o.isCorrect && o.isSelected ? ' [CORRECT & SELECTED]' : (o.isCorrect ? ' [CORRECT]' : (o.isSelected ? ' [YOUR CHOICE]' : ''));
+            const col = o.isCorrect ? PDFLib.rgb(0.02, 0.48, 0.32) : (o.isSelected ? PDFLib.rgb(0.75, 0.12, 0.16) : PDFLib.rgb(0.22, 0.27, 0.35));
+            drawWrapped(`(${o.label}) ${o.text}${tag}`, 8.6, o.isCorrect || o.isSelected, col, 12);
+          });
+          drawWrapped(`Your Choice: ${qItem.userChoiceText}  |  Correct Answer: ${qItem.correctChoiceText}`, 8.5, true, qItem.isCorrect ? PDFLib.rgb(0.02, 0.48, 0.32) : PDFLib.rgb(0.75, 0.12, 0.16), 8);
+          if (qItem.explanation) {
+            drawWrapped(`Explanation: ${qItem.explanation}`, 8.5, false, PDFLib.rgb(0.12, 0.25, 0.58), 8);
+          }
+          y -= 5;
         });
       }
     } else {
@@ -7629,6 +7847,27 @@ export async function generateDetailedScorecardPdfBase64(d) {
       drawWrapped(`Master Words: ${d.totalWordsMaterial} | Typed Words: ${d.totalWordsUser} | Exact Matched: ${d.matchingWords} | Backspaces: ${d.totalBackspaces}`, 9, false);
       drawWrapped(`Spelling/Wrong: ${d.wrongWordsCount} (-${d.wrongDeduction}) | Omitted: ${d.wordsLeftCount} (-${d.wordLeftDeduction}) | Extra: ${d.extraWordsCount} (-${d.extraDeduction})`, 9, false);
       drawWrapped(`Verb Form: ${d.verbFormCount} (-${d.verbFormDeduction}) | Singular/Plural: ${d.singularPluralCount} (-${d.singularPluralDeduction}) | Case: ${d.capitalErrorCount} | Para: ${d.paraNotChangedCount} | Punct: ${d.totalPunctErrorCount}`, 9, false);
+      if (d.pitmanImageUrl) {
+        try {
+          const pitImg = await _loadImageDataUrlForPdf(d.pitmanImageUrl);
+          if (pitImg && pitImg.dataUrl) {
+            const b64Part = pitImg.dataUrl.split(',')[1] || '';
+            const bin = atob(b64Part);
+            const imgBytes = new Uint8Array(bin.length);
+            for (let bi = 0; bi < bin.length; bi++) imgBytes[bi] = bin.charCodeAt(bi);
+            const embedded = await pdfDoc.embedJpg(imgBytes);
+            const maxImgH = 220;
+            const scale = Math.min(maxW / Math.max(1, pitImg.width), maxImgH / Math.max(1, pitImg.height));
+            const drawW = Math.max(40, pitImg.width * scale);
+            const drawH = Math.max(30, pitImg.height * scale);
+            y -= 6;
+            drawWrapped('PITMAN SHORTHAND PLATE (EXAM IMAGE)', 10.5, true, PDFLib.rgb(0.12, 0.25, 0.65));
+            ensureSpace(drawH + 14);
+            page.drawImage(embedded, { x: margin + (maxW - drawW) / 2, y: y - drawH, width: drawW, height: drawH });
+            y -= (drawH + 10);
+          }
+        } catch (_pitEmbedErr) {}
+      }
       y -= 8;
       drawWrapped('CANDIDATE TYPED TRANSCRIPTION (USER PASSAGE)', 11, true, PDFLib.rgb(0.05, 0.42, 0.35));
       drawWrapped(String(d.userText || '(No text typed)').slice(0, 3500), 8.8, false, PDFLib.rgb(0.1, 0.14, 0.22));
@@ -7792,7 +8031,10 @@ export async function dispatchActiveScorecardPdf(_channel = 'email') {
 
   if (!pdfBase64) {
     try {
-      const sampleText = `${d.passageTitle || ''} ${d.examNameVal || ''} ${d.annotatedUserHtmlStr || ''} ${d.annotatedRefHtmlStr || ''}`;
+      const cbtSample = _normalizeCbtReviewRowsForPdf(d)
+        .map((r) => `${r.qText} ${r.options.map((o) => o.text).join(' ')} ${r.explanation}`)
+        .join(' ');
+      const sampleText = `${d.passageTitle || ''} ${d.examNameVal || ''} ${d.annotatedUserHtmlStr || ''} ${d.annotatedRefHtmlStr || ''} ${cbtSample}`;
       if (!_rpHasUnsupportedPdfScript(sampleText)) {
         const built = await buildFastVectorScorecardPdfDoc(d, { includeBase64: true });
         if (built && built.base64) {
@@ -7857,7 +8099,10 @@ export async function dispatchActiveScorecardPdf(_channel = 'email') {
         marksObtained: d.marksObtained ?? d.cbtCorrect ?? 0,
         totalMarks: d.totalMarks ?? d.cbtTotalQ ?? 0,
         cbtCorrect: d.cbtCorrect || 0,
-        cbtTotalQ: d.cbtTotalQ || 0
+        cbtWrong: d.cbtWrong || 0,
+        cbtSkipped: d.cbtSkipped || 0,
+        cbtTotalQ: d.cbtTotalQ || 0,
+        pitmanImageUrl: d.pitmanImageUrl || ''
       }
     }, true);
 
@@ -8033,20 +8278,32 @@ export async function buildFastVectorScorecardPdfDoc(rawData, opts = {}) {
   const candidateId = d.candidateId || (portalState.currentUser ? (portalState.currentUser.userId || '-') : '-');
   const candidateBatch = d.candidateBatch || (portalState.currentUser ? (portalState.currentUser.batch || 'General') : 'General');
 
-  if (d.isCbt) {
+  if (d.isCbt || d.isCbtExam) {
     const isPassed = d.status === 'PASSED' || d.status === 'COMPLETED';
+    const cbtItems = _normalizeCbtReviewRowsForPdf(d);
+    const titleLines = pdf.splitTextToSize(_rpCleanPdfText(d.examNameVal || 'CBT Examination'), contentW - 8);
+    const metaLine1 = pdf.splitTextToSize(_rpCleanPdfText(`Candidate: ${candidateName} (${candidateId}) | Batch: ${candidateBatch}`), contentW - 8);
+    const metaLine2 = pdf.splitTextToSize(_rpCleanPdfText(`Category: ${d.passageTitle || '-'} | Duration: ${d.timeDuration || '-'} | Date: ${d.submittedTimeStr || d.dateVal || '-'}`), contentW - 8);
+    const hdrH = 12 + titleLines.length * 5.2 + metaLine1.length * 4 + metaLine2.length * 4 + 4;
     pdf.setFillColor(30, 27, 75);
-    pdf.roundedRect(margin, y, contentW, 25, 3, 3, 'F');
-    pdf.setTextColor(255, 255, 255);
+    pdf.roundedRect(margin, y, contentW, hdrH, 3, 3, 'F');
+    pdf.setFillColor(isPassed ? 16 : 244, isPassed ? 185 : 63, isPassed ? 129 : 94);
+    pdf.rect(margin + 3, y, contentW - 6, 1.3, 'F');
+    pdf.setTextColor(191, 219, 254);
     pdf.setFont('helvetica', 'bold');
-    pdf.setFontSize(12);
-    pdf.text('RP SKILL | RANJAN PATHSHALA - OFFICIAL CBT SCORECARD', margin + 4, y + 7.5);
+    pdf.setFontSize(7.5);
+    pdf.text('RP SKILL | RANJAN PATHSHALA - OFFICIAL CBT SCORECARD', margin + 4, y + 6);
+    pdf.setTextColor(255, 255, 255);
+    pdf.setFontSize(11.5);
+    pdf.text(titleLines, margin + 4, y + 11.5);
+    let my = y + 11.5 + titleLines.length * 5.2;
     pdf.setFont('helvetica', 'normal');
-    pdf.setFontSize(8.5);
+    pdf.setFontSize(8);
     pdf.setTextColor(226, 232, 240);
-    pdf.text(_rpCleanPdfText(`Candidate: ${candidateName} (${candidateId}) | Batch: ${candidateBatch}`), margin + 4, y + 14);
-    pdf.text(_rpCleanPdfText(`Exam: ${d.examNameVal || '-'} | Category: ${d.passageTitle || '-'} | Date: ${d.submittedTimeStr || d.dateVal || '-'}`), margin + 4, y + 19.5);
-    y += 28;
+    pdf.text(metaLine1, margin + 4, my);
+    my += metaLine1.length * 4;
+    pdf.text(metaLine2, margin + 4, my);
+    y += hdrH + 4;
 
     const cbtMarksVal = d.marksObtained ?? d.cbtCorrect ?? 0;
     const cbtTotalMarksVal = d.totalMarks ?? d.cbtTotalQ ?? 0;
@@ -8061,36 +8318,147 @@ export async function buildFastVectorScorecardPdfDoc(rawData, opts = {}) {
       const cx = margin + i * (cw + 2);
       pdf.setFillColor(248, 250, 252);
       pdf.setDrawColor(203, 213, 225);
-      pdf.roundedRect(cx, y, cw, 14, 2, 2, 'FD');
+      pdf.roundedRect(cx, y, cw, 15, 2, 2, 'FD');
+      pdf.setFillColor(card.c[0], card.c[1], card.c[2]);
+      pdf.rect(cx, y, cw, 1.3, 'F');
       pdf.setFont('helvetica', 'bold');
-      pdf.setFontSize(7);
+      pdf.setFontSize(6.8);
       pdf.setTextColor(100, 116, 139);
-      pdf.text(card.k, cx + cw / 2, y + 4.8, { align: 'center' });
-      pdf.setFontSize(10.5);
+      pdf.text(card.k, cx + cw / 2, y + 5.2, { align: 'center' });
+      pdf.setFontSize(10);
       pdf.setTextColor(card.c[0], card.c[1], card.c[2]);
-      pdf.text(_rpCleanPdfText(card.v), cx + cw / 2, y + 11, { align: 'center' });
+      pdf.text(_rpCleanPdfText(card.v), cx + cw / 2, y + 11.6, { align: 'center' });
     });
-    y += 18;
+    y += 19;
 
-    if (Array.isArray(d.cbtReviewRows) && d.cbtReviewRows.length > 0) {
-      drawSectionBar('Question-by-Question Answer Key');
-      d.cbtReviewRows.forEach((r, idx) => {
-        const qLines = pdf.splitTextToSize(_rpCleanPdfText(`Q${r.qNo || (idx + 1)}. ${r.qText || '-'}`), contentW - 6);
-        const ansLine = _rpCleanPdfText(`Your Choice: ${r.userChoice || 'Skipped'}   |   Correct: ${r.correctChoice || '-'}   |   Result: ${r.isCorrect ? 'Correct' : (r.userChoice ? 'Wrong' : 'Skipped')}`);
-        const blockH = qLines.length * 4 + 7.5;
-        ensureSpace(blockH + 2);
-        pdf.setFillColor(idx % 2 === 0 ? 255 : 248, idx % 2 === 0 ? 255 : 250, idx % 2 === 0 ? 255 : 252);
-        pdf.setDrawColor(226, 232, 240);
-        pdf.roundedRect(margin, y, contentW, blockH, 1.5, 1.5, 'FD');
+    if (cbtItems.length > 0) {
+      drawSectionBar(`Complete Question-by-Question Answer Key, Options & Explanations (${cbtItems.length} Questions)`);
+      cbtItems.forEach((r) => {
+        const qHeader = `Q${r.qNo}. ${r.qText}${r.section ? ` [${r.section}]` : ''}`;
         pdf.setFont('helvetica', 'bold');
-        pdf.setFontSize(8.2);
-        pdf.setTextColor(15, 23, 42);
-        pdf.text(qLines, margin + 3, y + 4.2);
+        pdf.setFontSize(8.4);
+        const qLines = pdf.splitTextToSize(_rpCleanPdfText(qHeader), contentW - 26);
+
         pdf.setFont('helvetica', 'normal');
-        pdf.setFontSize(7.6);
-        pdf.setTextColor(r.isCorrect ? 5 : (r.userChoice ? 220 : 100), r.isCorrect ? 150 : (r.userChoice ? 38 : 116), r.isCorrect ? 105 : (r.userChoice ? 38 : 139));
-        pdf.text(ansLine, margin + 3, y + blockH - 2.2);
-        y += blockH + 1.5;
+        pdf.setFontSize(7.8);
+        const optBlocks = r.options.map((o) => {
+          const tag = o.isCorrect && o.isSelected
+            ? ' [Correct & Your Choice]'
+            : (o.isCorrect ? ' [Correct Answer]' : (o.isSelected ? ' [Your Choice]' : ''));
+          const lines = pdf.splitTextToSize(_rpCleanPdfText(`(${o.label}) ${o.text}${tag}`), contentW - 12);
+          return { o, lines };
+        });
+
+        const ansSummary = _rpCleanPdfText(`Your Choice: ${r.userChoiceText}   |   Correct Answer: ${r.correctChoiceText}`);
+        const ansLines = pdf.splitTextToSize(ansSummary, contentW - 8);
+
+        const expLines = r.explanation
+          ? pdf.splitTextToSize(_rpCleanPdfText(`Explanation: ${r.explanation}`), contentW - 10)
+          : [];
+
+        const qH = qLines.length * 4.1;
+        const optH = optBlocks.reduce((acc, ob) => acc + ob.lines.length * 3.7 + 1.2, 0);
+        const ansH = ansLines.length * 3.7 + 2;
+        const expH = expLines.length > 0 ? (expLines.length * 3.7 + 4.5) : 0;
+        const blockH = Math.max(14, 4.5 + qH + (optH > 0 ? optH + 1.5 : 0) + ansH + expH + 2.5);
+
+        ensureSpace(Math.min(blockH + 3, pageH - 30));
+        const cardTopY = y;
+        const stCol = r.isCorrect ? [5, 150, 105] : (r.isUnanswered ? [100, 116, 139] : [220, 38, 38]);
+
+        // If a single question with long explanation fits on one page, draw framed box; otherwise flow cleanly
+        if (cardTopY + blockH <= pageH - 14) {
+          pdf.setFillColor(255, 255, 255);
+          pdf.setDrawColor(203, 213, 225);
+          pdf.roundedRect(margin, cardTopY, contentW, blockH, 1.8, 1.8, 'FD');
+          pdf.setFillColor(stCol[0], stCol[1], stCol[2]);
+          pdf.rect(margin, cardTopY, 1.8, blockH, 'F');
+        }
+
+        // Status pill top-right
+        pdf.setFillColor(stCol[0], stCol[1], stCol[2]);
+        pdf.roundedRect(pageW - margin - 21, cardTopY + 2.2, 18.5, 5, 1.5, 1.5, 'F');
+        pdf.setFont('helvetica', 'bold');
+        pdf.setFontSize(6.5);
+        pdf.setTextColor(255, 255, 255);
+        pdf.text(r.status.toUpperCase(), pageW - margin - 11.75, cardTopY + 5.6, { align: 'center' });
+
+        // Question text
+        let cy = cardTopY + 5.2;
+        pdf.setFont('helvetica', 'bold');
+        pdf.setFontSize(8.4);
+        pdf.setTextColor(15, 23, 42);
+        qLines.forEach((ln) => {
+          ensureSpace(5);
+          pdf.text(ln, margin + 4, cy);
+          cy += 4.1;
+        });
+        cy += 1;
+
+        // Options (A/B/C/D)
+        optBlocks.forEach(({ o, lines }) => {
+          const oh = lines.length * 3.7 + 1.2;
+          if (cy + oh > pageH - 14) {
+            pdf.addPage();
+            cy = 16;
+          }
+          if (o.isCorrect) {
+            pdf.setFillColor(236, 253, 245);
+            pdf.roundedRect(margin + 4, cy - 2.9, contentW - 8, oh, 1, 1, 'F');
+            pdf.setFont('helvetica', 'bold');
+            pdf.setTextColor(6, 95, 70);
+          } else if (o.isSelected) {
+            pdf.setFillColor(254, 242, 242);
+            pdf.roundedRect(margin + 4, cy - 2.9, contentW - 8, oh, 1, 1, 'F');
+            pdf.setFont('helvetica', 'bold');
+            pdf.setTextColor(185, 28, 28);
+          } else {
+            pdf.setFont('helvetica', 'normal');
+            pdf.setTextColor(51, 65, 85);
+          }
+          pdf.setFontSize(7.8);
+          lines.forEach((ol) => {
+            pdf.text(ol, margin + 6, cy);
+            cy += 3.7;
+          });
+          cy += 1.2;
+        });
+
+        // Answer summary line
+        if (cy + ansH > pageH - 14) {
+          pdf.addPage();
+          cy = 16;
+        }
+        cy += 0.8;
+        pdf.setFont('helvetica', 'bold');
+        pdf.setFontSize(7.5);
+        pdf.setTextColor(stCol[0], stCol[1], stCol[2]);
+        ansLines.forEach((al) => {
+          pdf.text(al, margin + 4, cy);
+          cy += 3.7;
+        });
+
+        // Explanation box
+        if (expLines.length > 0) {
+          const eh = expLines.length * 3.7 + 3.2;
+          if (cy + eh > pageH - 14) {
+            pdf.addPage();
+            cy = 16;
+          }
+          pdf.setFillColor(239, 246, 255);
+          pdf.setDrawColor(191, 219, 254);
+          pdf.roundedRect(margin + 4, cy - 2.4, contentW - 8, eh, 1.2, 1.2, 'FD');
+          pdf.setFont('helvetica', 'normal');
+          pdf.setFontSize(7.6);
+          pdf.setTextColor(30, 58, 138);
+          expLines.forEach((el) => {
+            pdf.text(el, margin + 6, cy + 0.6);
+            cy += 3.7;
+          });
+          cy += 2.5;
+        }
+
+        y = Math.max(cardTopY + blockH + 2.5, cy + 2);
       });
     }
   } else {
@@ -8139,7 +8507,6 @@ export async function buildFastVectorScorecardPdfDoc(rawData, opts = {}) {
     const scResolvedRuleName = d.ruleName || d.examNameVal || 'Standard Evaluation Rule';
     const scSubmittedClean = formatCleanSubmissionTimestamp(d.submissionTime || d.timestamp || d.Timestamp || d.submittedTimeStr || d.dateVal || new Date().toISOString());
 
-    // Compute Batch vs All-India Percentile from cached global test history
     const scRankStats = (() => {
       try {
         const allHist = Array.isArray(portalState.globalData?.testHistory) ? portalState.globalData.testHistory : (Array.isArray(portalState.testHistoryData) ? portalState.testHistoryData : []);
@@ -8161,12 +8528,32 @@ export async function buildFastVectorScorecardPdfDoc(rawData, opts = {}) {
       } catch (_e) { return null; }
     })();
 
-    // Executive Branded Hero Banner (Clean Navy-to-Royal Split with Accent KPI Cards)
+    // Dynamic-height Branded Hero Header (zero text clipping or status-pill overlap)
+    const statusLabel = scIsPassed ? 'QUALIFIED / PASSED' : `NEEDS IMPROVEMENT`;
+    const badgeW = 46;
+    const leftTextW = contentW - badgeW - 10;
+    pdf.setFont('helvetica', 'bold');
+    pdf.setFontSize(11.2);
+    const heroTitleLines = pdf.splitTextToSize(_rpCleanPdfText(d.passageTitle || scResolvedRuleName), leftTextW);
+    pdf.setFont('helvetica', 'normal');
+    pdf.setFontSize(7.6);
+    const rankBannerPart = scRankStats && scRankStats.allIndiaTotal > 1
+      ? ` | Batch #${scRankStats.batchRank}/${scRankStats.batchTotal} | All-India #${scRankStats.allIndiaRank}/${scRankStats.allIndiaTotal}`
+      : '';
+    const heroMetaLines = pdf.splitTextToSize(
+      _rpCleanPdfText(`Candidate: ${candidateName} (${candidateId}) | Batch: ${candidateBatch} | Rule: ${scResolvedRuleName} | ${scSubmittedClean}${rankBannerPart}`),
+      contentW - 8
+    );
+
+    const headerTopH = Math.max(17, 7.5 + heroTitleLines.length * 4.9) + heroMetaLines.length * 3.8 + 4;
+    const kpiGridH = 34; // 2 rows of 3 roomy KPI cards
+    const meterH = 10.5;
+    const heroTotalH = headerTopH + kpiGridH + meterH + 3;
+
     pdf.setFillColor(23, 37, 84);
-    pdf.roundedRect(margin, y, contentW, 49, 3, 3, 'F');
+    pdf.roundedRect(margin, y, contentW, heroTotalH, 3, 3, 'F');
     pdf.setFillColor(30, 58, 138);
-    pdf.roundedRect(margin, y + 19, contentW, 30, 3, 3, 'F');
-    // Subtle cyan/emerald top accent line
+    pdf.roundedRect(margin, y + headerTopH, contentW, kpiGridH + meterH + 3, 3, 3, 'F');
     pdf.setFillColor(scIsPassed ? 16 : 244, scIsPassed ? 185 : 63, scIsPassed ? 129 : 94);
     pdf.rect(margin + 3, y, contentW - 6, 1.3, 'F');
 
@@ -8175,90 +8562,76 @@ export async function buildFastVectorScorecardPdfDoc(rawData, opts = {}) {
     pdf.setFontSize(7.2);
     pdf.text('RP SKILL | RANJAN PATHSHALA - OFFICIAL EVALUATED SCORECARD', margin + 4, y + 5.6);
 
-    const statusLabel = scIsPassed ? 'QUALIFIED / PASSED' : `NEEDS IMPROVEMENT (${String(d.status || 'FAILED')})`;
     pdf.setFillColor(scIsPassed ? 5 : 220, scIsPassed ? 150 : 38, scIsPassed ? 105 : 38);
-    pdf.roundedRect(pageW - margin - 48, y + 2.8, 44, 6.6, 3, 3, 'F');
+    pdf.roundedRect(pageW - margin - badgeW - 3, y + 3.2, badgeW, 6.8, 3, 3, 'F');
     pdf.setTextColor(255, 255, 255);
-    pdf.setFontSize(6.9);
-    pdf.text(_rpCleanPdfText(statusLabel).slice(0, 27), pageW - margin - 26, y + 7.1, { align: 'center' });
+    pdf.setFontSize(7);
+    pdf.text(statusLabel, pageW - margin - 3 - badgeW / 2, y + 7.6, { align: 'center' });
 
     pdf.setFont('helvetica', 'bold');
-    pdf.setFontSize(11.6);
+    pdf.setFontSize(11.2);
     pdf.setTextColor(255, 255, 255);
-    pdf.text(_rpCleanPdfText(d.passageTitle || scResolvedRuleName).slice(0, 66), margin + 4, y + 11.8);
-    pdf.setFont('helvetica', 'normal');
-    pdf.setFontSize(7.3);
-    pdf.setTextColor(226, 232, 240);
-    const rankBannerPart = scRankStats && scRankStats.allIndiaTotal > 1
-      ? ` | Batch #${scRankStats.batchRank}/${scRankStats.batchTotal} (${scRankStats.batchPercentile}%ile) | All-India #${scRankStats.allIndiaRank}/${scRankStats.allIndiaTotal}`
-      : '';
-    pdf.text(_rpCleanPdfText(`Candidate: ${candidateName} (${candidateId}) | Batch: ${candidateBatch} | Rule: ${scResolvedRuleName} | ${scSubmittedClean}${rankBannerPart}`).slice(0, 128), margin + 4, y + 16.6);
+    pdf.text(heroTitleLines, margin + 4, y + 11.4);
 
-    // 6 High-Contrast Executive KPI Cards (Bold Main Value + Clear Sub-Metric)
+    const metaY = y + 11.4 + heroTitleLines.length * 4.9 + 0.5;
+    pdf.setFont('helvetica', 'normal');
+    pdf.setFontSize(7.6);
+    pdf.setTextColor(226, 232, 240);
+    pdf.text(heroMetaLines, margin + 4, metaY);
+
+    // 2x3 High-Contrast Executive KPI Cards (roomy 58mm width each, zero clipping)
     const kpis = [
-      { k: 'NET (RULE)', v: `${safeNum(d.netAdmin, 0)} WPM`, s: `Gross ${safeNum(d.grossAdmin, 0)} WPM`, c: [5, 150, 105] },
-      { k: 'NET (USER)', v: `${safeNum(d.netUserTime, 0)} WPM`, s: `Gross ${safeNum(d.grossUserTime, 0)} WPM`, c: [2, 132, 199] },
-      { k: 'ACCURACY', v: `${safeNum(d.accuracy, 0)}%`, s: `Cutoff ${safeNum(d.passingCutoffPct, 95)}%`, c: [79, 70, 229] },
-      { k: 'TOTAL MISTAKES', v: `${scTotalMistakes}`, s: `Full ${scFullMistakes} | Half ${scHalfMistakes}`, c: [220, 38, 38] },
-      { k: 'COMPLETION', v: `${safeNum(scCompletionPct, 0)}%`, s: `${safeNum(d.matchingWords, 0)}/${safeNum(d.totalWordsMaterial, 0)} Words`, c: [124, 58, 237] },
-      { k: 'BACKSPACES', v: `${safeNum(d.totalBackspaces, 0)}`, s: _rpCleanPdfText(d.backspaceRuleLabel || 'Unlimited').slice(0, 16), c: [217, 119, 6] }
+      { k: 'NET SPEED (RULE)', v: `${safeNum(d.netAdmin, 0)} WPM`, s: `Gross ${safeNum(d.grossAdmin, 0)} WPM | ${d.timeDuration || '-'}`, c: [5, 150, 105] },
+      { k: 'NET SPEED (USER)', v: `${safeNum(d.netUserTime, 0)} WPM`, s: `Gross ${safeNum(d.grossUserTime, 0)} WPM | ${d.timeTaken || '-'}`, c: [2, 132, 199] },
+      { k: 'ACCURACY', v: `${safeNum(d.accuracy, 0)}%`, s: `Passing Cutoff: ${safeNum(d.passingCutoffPct, 95)}%`, c: [79, 70, 229] },
+      { k: 'TOTAL MISTAKES', v: `${scTotalMistakes}`, s: `Full: ${scFullMistakes} | Half: ${scHalfMistakes}`, c: [220, 38, 38] },
+      { k: 'COMPLETION', v: `${safeNum(scCompletionPct, 0)}%`, s: `${safeNum(d.matchingWords, 0)} / ${safeNum(d.totalWordsMaterial, 0)} Words Matched`, c: [124, 58, 237] },
+      { k: 'BACKSPACES', v: `${safeNum(d.totalBackspaces, 0)}`, s: `Rule: ${d.backspaceRuleLabel || 'Unlimited'}`, c: [217, 119, 6] }
     ];
-    const kw = (contentW - 14) / 6;
+    const kpiStartY = y + headerTopH + 2.2;
+    const kw = (contentW - 12) / 3;
     kpis.forEach((kp, idx) => {
-      const kx = margin + 4 + idx * (kw + 1.2);
+      const rIdx = Math.floor(idx / 3);
+      const cIdx = idx % 3;
+      const kx = margin + 4 + cIdx * (kw + 2);
+      const ky = kpiStartY + rIdx * 16.5;
       pdf.setFillColor(255, 255, 255);
-      pdf.roundedRect(kx, y + 21.2, kw, 16.2, 1.8, 1.8, 'F');
+      pdf.roundedRect(kx, ky, kw, 14.8, 1.8, 1.8, 'F');
       pdf.setFillColor(kp.c[0], kp.c[1], kp.c[2]);
-      pdf.rect(kx, y + 21.2, kw, 1.3, 'F');
+      pdf.rect(kx, ky, kw, 1.3, 'F');
       pdf.setFont('helvetica', 'bold');
-      pdf.setFontSize(5.9);
+      pdf.setFontSize(6.4);
       pdf.setTextColor(100, 116, 139);
-      pdf.text(kp.k, kx + kw / 2, y + 25.4, { align: 'center' });
-      pdf.setFontSize(10.2);
+      pdf.text(kp.k, kx + kw / 2, ky + 4.8, { align: 'center' });
+      pdf.setFontSize(10.4);
       pdf.setTextColor(kp.c[0], kp.c[1], kp.c[2]);
-      pdf.text(_rpCleanPdfText(kp.v), kx + kw / 2, y + 31.3, { align: 'center' });
+      pdf.text(_rpCleanPdfText(kp.v), kx + kw / 2, ky + 9.8, { align: 'center' });
       pdf.setFont('helvetica', 'normal');
-      pdf.setFontSize(5.8);
+      pdf.setFontSize(6.4);
       pdf.setTextColor(71, 85, 105);
-      pdf.text(_rpCleanPdfText(kp.s).slice(0, 20), kx + kw / 2, y + 35.4, { align: 'center' });
+      pdf.text(_rpCleanPdfText(kp.s).slice(0, 34), kx + kw / 2, ky + 13.4, { align: 'center' });
     });
 
     // Precision Meter bar
+    const meterY = kpiStartY + 34.5;
     pdf.setFont('helvetica', 'bold');
-    pdf.setFontSize(7);
+    pdf.setFontSize(7.1);
     pdf.setTextColor(241, 245, 249);
-    pdf.text(_rpCleanPdfText(`Precision Meter: Matched ${safeNum(d.matchingWords, 0)} / ${safeNum(d.totalWordsMaterial, 0)} Evaluated Words`), margin + 4, y + 42.3);
-    pdf.text(`${scAccNum.toFixed(2)}% (Cutoff ${safeNum(d.passingCutoffPct, 95)}%)`, pageW - margin - 4, y + 42.3, { align: 'right' });
+    pdf.text(_rpCleanPdfText(`Precision Meter: Matched ${safeNum(d.matchingWords, 0)} / ${safeNum(d.totalWordsMaterial, 0)} Evaluated Words`), margin + 4, meterY + 2.5);
+    pdf.text(`${scAccNum.toFixed(2)}% (Cutoff ${safeNum(d.passingCutoffPct, 95)}%)`, pageW - margin - 4, meterY + 2.5, { align: 'right' });
     pdf.setFillColor(15, 23, 42);
-    pdf.roundedRect(margin + 4, y + 44, contentW - 8, 2.3, 1, 1, 'F');
+    pdf.roundedRect(margin + 4, meterY + 4.2, contentW - 8, 2.3, 1, 1, 'F');
     pdf.setFillColor(scIsPassed ? 52 : 251, scIsPassed ? 211 : 113, scIsPassed ? 153 : 133);
-    pdf.roundedRect(margin + 4, y + 44, Math.max(2, ((contentW - 8) * scAccNum) / 100), 2.3, 1, 1, 'F');
-    y += 52;
+    pdf.roundedRect(margin + 4, meterY + 4.2, Math.max(2, ((contentW - 8) * scAccNum) / 100), 2.3, 1, 1, 'F');
+    y += heroTotalH + 4;
 
-    // Executive Summary box
-    const execText = scIsPassed
-      ? `Executive Summary: Candidate qualified under ${scResolvedRuleName} with ${safeNum(d.accuracy, 0)}% accuracy, ${safeNum(d.netAdmin, 0)} WPM (Rule Time) & ${safeNum(d.netUserTime, 0)} WPM (User Time) net speed (${reconciledErrors.displayLabel} across ${safeNum(d.totalWordsUser, 0)} typed words).`
-      : `Executive Summary: Candidate scored ${safeNum(d.accuracy, 0)}% accuracy (required: ${safeNum(d.passingCutoffPct, 95)}%) with ${scTotalMistakes} total mistakes (Full: ${scFullMistakes}, Half: ${scHalfMistakes}). Review the color-coded passage comparison below to fix high-impact errors.`;
-    const execLines = pdf.splitTextToSize(_rpCleanPdfText(execText), contentW - 10);
-    const execH = execLines.length * 3.8 + 5;
-    pdf.setFillColor(scIsPassed ? 240 : 254, scIsPassed ? 253 : 242, scIsPassed ? 244 : 242);
-    pdf.setDrawColor(scIsPassed ? 134 : 252, scIsPassed ? 239 : 165, scIsPassed ? 172 : 165);
-    pdf.roundedRect(margin, y, contentW, execH, 2, 2, 'FD');
-    pdf.setFillColor(scIsPassed ? 5 : 220, scIsPassed ? 150 : 38, scIsPassed ? 105 : 38);
-    pdf.rect(margin, y, 2, execH, 'F');
-    pdf.setFont('helvetica', 'normal');
-    pdf.setFontSize(8);
-    pdf.setTextColor(30, 41, 59);
-    pdf.text(execLines, margin + 5, y + 4.3);
-    y += execH + 3.5;
-
-    // 1. Timing & Dual Speed Telemetry
-    drawSectionBar('1. Timing, Dual Speed & Evaluation Telemetry');
+    // 1. Evaluation Rule & Timing Specs (concise — no duplicated speeds or mistakes)
+    drawSectionBar('1. Timing & Evaluation Rule Parameters');
     const telCells = [
       { k: 'ALLOTTED DURATION', v: d.timeDuration || '-' },
       { k: 'ACTUAL TIME TAKEN', v: d.timeTaken || '-' },
-      { k: 'RULE SPEED (NET/GROSS)', v: `${safeNum(d.netAdmin, 0)} / ${safeNum(d.grossAdmin, 0)} WPM` },
-      { k: 'USER SPEED (NET/GROSS)', v: `${safeNum(d.netUserTime, 0)} / ${safeNum(d.grossUserTime, 0)} WPM` }
+      { k: 'WORD COUNT FORMULA', v: d.wordCountFormula || '1 Space = 1 Word' },
+      { k: 'ERROR RELAXATION', v: `${d.errorRelaxed || '0%'} (x${d.penaltyWord || '1.0'})` }
     ];
     const tw = (contentW - 6) / 4;
     telCells.forEach((tc, i) => {
@@ -8270,29 +8643,14 @@ export async function buildFastVectorScorecardPdfDoc(rawData, opts = {}) {
       pdf.setFontSize(6.2);
       pdf.setTextColor(100, 116, 139);
       pdf.text(tc.k, tx + 2.5, y + 4.2);
-      pdf.setFontSize(8.2);
+      pdf.setFontSize(8);
       pdf.setTextColor(15, 23, 42);
       pdf.text(_rpCleanPdfText(tc.v).slice(0, 24), tx + 2.5, y + 9.2);
     });
-    y += 14;
+    y += 14.5;
 
-    // 2. Detailed Mistake Breakdown (Summary Ribbon + 2x4 grid)
+    // 2. Detailed Mistake Breakdown (2x4 grid — clean, zero overflow)
     drawSectionBar('2. Detailed Mistake Classification & Volume Breakdown');
-    ensureSpace(10);
-    pdf.setFillColor(254, 242, 242);
-    pdf.setDrawColor(252, 165, 165);
-    pdf.roundedRect(margin, y, contentW, 7.6, 1.5, 1.5, 'FD');
-    pdf.setFont('helvetica', 'bold');
-    pdf.setFontSize(7.6);
-    pdf.setTextColor(153, 27, 27);
-    pdf.text(
-      _rpCleanPdfText(`Total Weighted Mistakes: ${scTotalMistakes}   |   Full Mistakes: ${scFullMistakes}   |   Half Mistakes: ${scHalfMistakes}   |   Passing Cutoff: ${safeNum(d.passingCutoffPct, 95)}%   |   Backspace Rule: ${d.backspaceRuleLabel || 'Unlimited'}`),
-      margin + contentW / 2,
-      y + 4.9,
-      { align: 'center' }
-    );
-    y += 9.8;
-
     const mistakeCards = [
       { t: 'MASTER PASSAGE', l1: `Words: ${safeNum(d.totalWordsMaterial, 0)}`, l2: `Strokes: ${safeNum(d.totalStrokesMaterial, 0)}`, c: [29, 78, 216] },
       { t: 'TYPED VOLUME', l1: `Words: ${safeNum(d.totalWordsUser, 0)}`, l2: `Matched: ${safeNum(d.matchingWords, 0)}`, c: [21, 128, 61] },
@@ -8326,37 +8684,75 @@ export async function buildFastVectorScorecardPdfDoc(rawData, opts = {}) {
       y += 15.2;
     }
 
-    // Color Legend
-    ensureSpace(10);
-    pdf.setFillColor(248, 250, 252);
-    pdf.setDrawColor(203, 213, 225);
-    pdf.roundedRect(margin, y, contentW, 8.5, 1.5, 1.5, 'FD');
+    // Optional Pitman Shorthand Plate Image Section
+    let nextSecIdx = 3;
+    if (d.pitmanImageUrl) {
+      const pitImg = await _loadImageDataUrlForPdf(d.pitmanImageUrl);
+      if (pitImg && pitImg.dataUrl) {
+        const maxImgW = contentW - 8;
+        const maxImgH = 88;
+        const ratio = Math.min(maxImgW / Math.max(1, pitImg.width), maxImgH / Math.max(1, pitImg.height));
+        const drawW = Math.max(24, pitImg.width * ratio);
+        const drawH = Math.max(18, pitImg.height * ratio);
+        drawSectionBar(`${nextSecIdx}. Pitman Shorthand Plate (Exam Image)`);
+        nextSecIdx++;
+        ensureSpace(drawH + 8);
+        pdf.setFillColor(255, 255, 255);
+        pdf.setDrawColor(203, 213, 225);
+        pdf.roundedRect(margin, y, contentW, drawH + 5, 2, 2, 'FD');
+        pdf.addImage(pitImg.dataUrl, pitImg.format || 'JPEG', margin + (contentW - drawW) / 2, y + 2.5, drawW, drawH, undefined, 'FAST');
+        y += drawH + 8;
+      }
+    }
+
+    // Wrapped Color Legend (never overflows right margin)
     const legendItems = [
       { label: 'Exact Match', c: [6, 95, 70] },
       { label: 'Wrong/Spell', c: [220, 38, 38] },
       { label: 'Omitted', c: [154, 52, 18] },
       { label: 'Extra', c: [124, 58, 237] },
-      { label: 'Verb', c: [190, 24, 93] },
+      { label: 'Verb Form', c: [190, 24, 93] },
       { label: 'Sing/Pl', c: [3, 105, 161] },
       { label: 'Case/Punct', c: [180, 83, 9] }
     ];
-    let lx = margin + 3;
     pdf.setFont('helvetica', 'bold');
     pdf.setFontSize(6.8);
+    let legendRows = 1;
+    let simX = margin + 12;
+    legendItems.forEach((li) => {
+      const iw = pdf.getTextWidth(li.label) + 7.5;
+      if (simX + iw > pageW - margin - 3) {
+        legendRows++;
+        simX = margin + 4;
+      }
+      simX += iw;
+    });
+    const legendH = legendRows === 1 ? 8.5 : (5.5 + legendRows * 5);
+    ensureSpace(legendH + 3);
+    pdf.setFillColor(248, 250, 252);
+    pdf.setDrawColor(203, 213, 225);
+    pdf.roundedRect(margin, y, contentW, legendH, 1.5, 1.5, 'FD');
+    let lx = margin + 3;
+    let ly = y + 5.2;
     pdf.setTextColor(51, 65, 85);
-    pdf.text('KEY:', lx, y + 5.3);
+    pdf.text('KEY:', lx, ly);
     lx += 9;
     legendItems.forEach((li) => {
+      const iw = pdf.getTextWidth(li.label) + 7.5;
+      if (lx + iw > pageW - margin - 3) {
+        lx = margin + 4;
+        ly += 5;
+      }
       pdf.setFillColor(li.c[0], li.c[1], li.c[2]);
-      pdf.circle(lx + 1, y + 4.4, 1.1, 'F');
+      pdf.circle(lx + 1, ly - 0.9, 1.05, 'F');
       pdf.setTextColor(li.c[0], li.c[1], li.c[2]);
-      pdf.text(li.label, lx + 3, y + 5.3);
-      lx += pdf.getTextWidth(li.label) + 6.5;
+      pdf.text(li.label, lx + 3, ly);
+      lx += iw;
     });
-    y += 11;
+    y += legendH + 3;
 
-    // 3. Color-Coded Passage Comparison (Fast Vector Word Flow)
-    drawSectionBar('3. Passage Comparison - Your Transcription (Top) & Master Passage (Below)');
+    // Color-Coded Passage Comparison
+    drawSectionBar(`${nextSecIdx}. Passage Comparison - Your Transcription (Top) & Master Passage (Below)`);
 
     const drawAnnotatedPassage = (title, accentRgb, htmlStr, isMono = false) => {
       ensureSpace(16);
@@ -8591,7 +8987,10 @@ export async function downloadOfficialEvaluatedAnswerSheetPdf() {
     window.notifyPortalDownload(safeFileName, 'starting', 'Preparing Official Scorecard PDF');
   }
   // Fast Path (<120ms): Use pure vector jsPDF for English/Latin scorecards (no slow html2canvas DOM rasterization!)
-  const sampleText = `${d.passageTitle || ''} ${d.examNameVal || ''} ${d.annotatedRefHtmlStr || ''} ${d.annotatedUserHtmlStr || ''} ${Array.isArray(d.cbtReviewRows) ? d.cbtReviewRows.map((r) => `${r.qText || ''} ${r.userChoice || ''} ${r.correctChoice || ''}`).join(' ') : ''}`;
+  const cbtSampleForDl = _normalizeCbtReviewRowsForPdf(d)
+    .map((r) => `${r.qText} ${r.options.map((o) => o.text).join(' ')} ${r.explanation}`)
+    .join(' ');
+  const sampleText = `${d.passageTitle || ''} ${d.examNameVal || ''} ${d.annotatedRefHtmlStr || ''} ${d.annotatedUserHtmlStr || ''} ${cbtSampleForDl}`;
   if (!_rpHasUnsupportedPdfScript(sampleText)) {
     try {
       showScorecardTransferOverlay('download', 'Generating Official PDF...', safeFileName);

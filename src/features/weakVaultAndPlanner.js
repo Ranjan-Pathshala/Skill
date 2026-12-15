@@ -128,20 +128,77 @@ export function isLegacySeededWeakWordEntry(item) {
         return false;
     }
 
+function _matchMaterialTypeForWeakTitle(catText) {
+        const raw = String(catText || '').trim();
+        if (!raw) return '';
+        const cleanedTitle = raw.replace(/^(pitman|audio|typing|skill\s+typing|learning)\s+(test|dictation|exercise|lookup|shorthand)\s*[·:\-–]\s*/i, '').trim().toLowerCase();
+        if (!cleanedTitle) return '';
+        const mats = Array.isArray(portalState.materialsData) ? portalState.materialsData : [];
+        for (let i = 0; i < mats.length; i++) {
+            const m = mats[i];
+            if (!m) continue;
+            const mt = String(m.Title || m.Name || '').trim().toLowerCase();
+            if (!mt) continue;
+            if (mt === cleanedTitle || (mt.length >= 6 && cleanedTitle.includes(mt))) {
+                const mType = String(m.Type || '').toLowerCase().trim();
+                if (mType === 'audio') return 'audio';
+                if (mType === 'pitman') return 'pitman';
+                if (mType === 'typingtest' || mType === 'learningtyping') return 'typing';
+            }
+        }
+        return '';
+    }
+
+function _userHasOnlyNonTypingHistory() {
+        const hist = [
+            ...(Array.isArray(portalState.allTestHistoryList) ? portalState.allTestHistoryList : []),
+            ...(Array.isArray(portalState.globalData?.history) ? portalState.globalData.history : [])
+        ];
+        if (hist.length === 0) return false;
+        let hasAudioOrPitman = false;
+        let hasConfirmedTyping = false;
+        for (let i = 0; i < hist.length; i++) {
+            const rec = hist[i];
+            if (!rec || typeof rec !== 'object') continue;
+            const examLow = String(rec.examName || rec.ExamName || rec.Title || '').toLowerCase();
+            const matType = _matchMaterialTypeForWeakTitle(examLow);
+            const rawType = String(rec.sourceType || rec.TabType || rec.TestType || rec.ExamCategory || rec.examCategory || rec.Type || '').toLowerCase();
+            const isCbt = rec.isCbtExam === true || examLow.includes('cbt') || rawType.includes('cbt');
+            if (isCbt) continue;
+            if (matType === 'audio' || matType === 'pitman' || examLow.includes('dictation') || examLow.includes('audio') || examLow.includes('pitman') || /\b\d{2,3}\s*wpm\b/.test(examLow) || rawType.includes('audio') || rawType.includes('dictation') || rawType.includes('pitman')) {
+                hasAudioOrPitman = true;
+                continue;
+            }
+            if (matType === 'typing' || rawType === 'typing' || rawType === 'typingtest' || rawType === 'learningtyping' || examLow.includes('typing test') || examLow.includes('touch-typing') || examLow.includes('learning exercise')) {
+                hasConfirmedTyping = true;
+            }
+        }
+        return hasAudioOrPitman && !hasConfirmedTyping;
+    }
+
 function _deriveSingleCanonicalWeakSource(item) {
         if (!item || typeof item !== 'object') return 'audio';
         const catLow = String(item.category || '').toLowerCase().trim();
-        // 1. Authoritative prefix on category label (immune to passage titles containing unrelated keywords)
-        if (catLow.startsWith('pitman test') || catLow.startsWith('pitman lookup') || catLow.startsWith('pitman shorthand')) {
+        // 1. Authoritative Pitman or Audio prefix/markers
+        if (catLow.startsWith('pitman test') || catLow.startsWith('pitman lookup') || catLow.startsWith('pitman shorthand') || catLow.includes('pitman')) {
             return 'pitman';
         }
         if (catLow.startsWith('audio test') || catLow.startsWith('audio dictation')) {
             return 'audio';
         }
+        // 2. Cross-reference actual Material Type in portal library (auto-heals Audio Dictations that were evaluated using a Typing Rule!)
+        const matchedMatType = _matchMaterialTypeForWeakTitle(catLow);
+        if (matchedMatType === 'audio' || matchedMatType === 'pitman' || matchedMatType === 'typing') {
+            return matchedMatType;
+        }
+        // 3. Dictation / WPM passage hints beat stale 'typing' tags from older Audio-with-Typing-Rule submissions
+        if (catLow.includes('dictation') || catLow.includes('transcription') || catLow.includes('audio') || /\b\d{2,3}\s*wpm\b/i.test(catLow)) {
+            return 'audio';
+        }
         if (catLow.startsWith('typing test') || catLow.startsWith('skill typing') || catLow.startsWith('learning exercise')) {
             return 'typing';
         }
-        // 2. Explicit sourceType saved at test submission
+        // 4. Explicit sourceType saved at test submission
         const explicit = String(item.sourceType || '').toLowerCase().trim();
         if (explicit === 'pitman' || explicit === 'typing' || explicit === 'audio') {
             return explicit;
@@ -150,9 +207,7 @@ function _deriveSingleCanonicalWeakSource(item) {
             const single = String(item.sourceTypes[0] || '').toLowerCase().trim();
             if (single === 'pitman' || single === 'typing' || single === 'audio') return single;
         }
-        // 3. Fallback keyword & leaderboard classifier for legacy records
-        if (catLow.includes('pitman')) return 'pitman';
-        if (catLow.includes('dictation') || catLow.includes('transcription') || catLow.includes('audio')) return 'audio';
+        // 5. Fallback keyword & leaderboard classifier for legacy records
         if (catLow.includes('typing') || catLow.includes('learning')) return 'typing';
         if (typeof window.classifyLeaderboardCategory === 'function' && catLow) {
             const cls = window.classifyLeaderboardCategory(catLow);
@@ -167,6 +222,7 @@ function _normalizeAndSplitWeakVaultEntries(list, uid) {
         const out = [];
         const dedup = new Map();
         let mutated = false;
+        const healMisclassifiedTypingToAudio = _userHasOnlyNonTypingHistory();
 
         (Array.isArray(list) ? list : []).forEach(v => {
             if (!v || typeof v !== 'object' || isLegacySeededWeakWordEntry(v)) {
@@ -187,8 +243,16 @@ function _normalizeAndSplitWeakVaultEntries(list, uid) {
             const rawMulti = Array.isArray(v.sourceTypes)
                 ? Array.from(new Set(v.sourceTypes.map(s => String(s || '').toLowerCase().trim()).filter(s => s === 'audio' || s === 'pitman' || s === 'typing')))
                 : [];
-            const targetSources = rawMulti.length > 1 ? rawMulti : [_deriveSingleCanonicalWeakSource(v)];
-            if (rawMulti.length > 1 || v.sourceType !== targetSources[0] || !Array.isArray(v.sourceTypes) || v.sourceTypes.length !== 1 || v.sourceTypes[0] !== targetSources[0]) {
+            let targetSources = rawMulti.length > 1 ? rawMulti : [_deriveSingleCanonicalWeakSource(v)];
+            // Auto-heal existing misclassified Audio-with-Typing-Rule words when the student has never taken a Typing test
+            if (healMisclassifiedTypingToAudio) {
+                targetSources = Array.from(new Set(targetSources.map(s => (s === 'typing' ? 'audio' : s))));
+            }
+            const healedCat = (healMisclassifiedTypingToAudio && targetSources[0] === 'audio' && /^typing\s+test\s*·/i.test(String(v.category || '')))
+                ? String(v.category).replace(/^typing\s+test\s*·/i, 'Audio Test ·')
+                : v.category;
+
+            if (rawMulti.length > 1 || v.sourceType !== targetSources[0] || !Array.isArray(v.sourceTypes) || v.sourceTypes.length !== 1 || v.sourceTypes[0] !== targetSources[0] || healedCat !== v.category) {
                 mutated = true;
             }
 
@@ -205,6 +269,7 @@ function _normalizeAndSplitWeakVaultEntries(list, uid) {
                 } else {
                     const clone = {
                         ...v,
+                        category: healedCat,
                         word: cleanWord,
                         sourceType: src,
                         sourceTypes: [src],
@@ -1415,18 +1480,21 @@ window.syncWeakVaultFromAudioAndPitmanHistory = function() {
                 if (isCbt) continue;
 
                 let srcTag = '';
-                if (explicitSrc === 'pitman' || explicitSrc === 'typing' || explicitSrc === 'audio') {
+                const matchedMatTypeForRec = _matchMaterialTypeForWeakTitle(examName);
+                if (matchedMatTypeForRec === 'pitman' || matchedMatTypeForRec === 'audio' || matchedMatTypeForRec === 'typing') {
+                    srcTag = matchedMatTypeForRec;
+                } else if (explicitSrc === 'pitman' || explicitSrc === 'typing' || explicitSrc === 'audio') {
                     srcTag = explicitSrc;
+                } else if (ruleTabLow.includes('pitman') || examLow.includes('pitman')) {
+                    srcTag = 'pitman';
+                } else if (ruleTabLow.includes('audio') || ruleTabLow.includes('dictation') || examLow.includes('audio') || examLow.includes('dictation') || examLow.includes('transcription') || /\b\d{2,3}\s*wpm\b/i.test(examLow)) {
+                    srcTag = 'audio';
                 } else if (typeof window.classifyLeaderboardCategory === 'function') {
                     const cls = window.classifyLeaderboardCategory(rec);
                     if (cls === 'cbt') continue;
                     srcTag = cls === 'pitman' ? 'pitman' : (cls === 'audio' ? 'audio' : 'typing');
-                } else if (ruleTabLow.includes('pitman') || examLow.includes('pitman')) {
-                    srcTag = 'pitman';
-                } else if (ruleTabLow.includes('audio') || ruleTabLow.includes('dictation') || examLow.includes('audio') || examLow.includes('dictation') || examLow.includes('transcription')) {
-                    srcTag = 'audio';
                 } else {
-                    srcTag = 'typing';
+                    srcTag = 'audio';
                 }
                 const isPitman = srcTag === 'pitman';
                 const isTyping = srcTag === 'typing';
