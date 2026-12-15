@@ -4,7 +4,7 @@
  * safe redirect normalization for standalone WebAPK launches, and zero dev-module interference.
  */
 
-const CACHE_VERSION = 'rp-skill-v9-2026';
+const CACHE_VERSION = 'rp-skill-v10-2026';
 const SHELL_CACHE = `${CACHE_VERSION}-shell`;
 const ASSET_CACHE = `${CACHE_VERSION}-assets`;
 const NAVIGATE_NETWORK_TIMEOUT_MS = 650;

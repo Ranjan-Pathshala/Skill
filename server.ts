@@ -2102,9 +2102,11 @@ async function handleGasProxy(req: Request, res: Response): Promise<void> {
   }
 
   const fetchUpstream = async (): Promise<{ status: number; text: string; isJson: boolean }> => {
+    const isHeavyOrWrite = cacheInfo.mutationScope !== 'none' || cacheInfo.action === 'getDriveFileBase64' || cacheInfo.action === 'getAdminData';
+    const upstreamTimeoutMs = isHeavyOrWrite ? 36000 : 22000;
     const postToGas = async (targetGasUrl: string): Promise<{ status: number; text: string; isJson: boolean }> => {
       const controller = new AbortController();
-      const timeout = setTimeout(() => controller.abort(), 40000);
+      const timeout = setTimeout(() => controller.abort(), upstreamTimeoutMs);
       try {
         const upstream = await fetch(targetGasUrl, {
           method: 'POST',

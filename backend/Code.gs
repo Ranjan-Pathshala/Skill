@@ -13172,10 +13172,27 @@ function handleGetBatchGroupMessages(payload) {
 
 function handleSaveSettings(payload) {
   payload = payload || {};
+  var BLOCKED_META_KEYS = {
+    actorId: true,
+    actorName: true,
+    action: true,
+    payload: true,
+    authUserId: true,
+    authSessionToken: true,
+    sessionToken: true,
+    authDeviceId: true,
+    authDeviceName: true,
+    deviceId: true,
+    deviceName: true,
+    requesterId: true,
+    requesterName: true,
+    _requestId: true,
+    _clientIp: true
+  };
   var updatedKeys = [];
   for (var k in payload) {
     if (!Object.prototype.hasOwnProperty.call(payload, k)) continue;
-    if (k === 'actorId' || k === 'actorName' || k.indexOf('_verified') === 0) continue;
+    if (BLOCKED_META_KEYS[k] || k.indexOf('_verified') === 0 || k.indexOf('_') === 0) continue;
     var val = payload[k];
     if (val !== null && typeof val === 'object') {
       upsertSettingsJsonKey(k, val);
@@ -18968,10 +18985,17 @@ function handleSaveShorthandPadAnnotation(payload) {
     return { success: false, unauthorized: true, message: 'Forbidden: Only Admins, the assigned Batch Monitor, or the verified pad owner can annotate this shorthand pad.' };
   }
   var overlayUrl = '';
-  if (payload.overlayDataUrl && String(payload.overlayDataUrl).indexOf('data:image/') === 0) {
-    overlayUrl = saveShorthandPadImageToDriveOrSheet(payload.overlayDataUrl, 'ANN_' + padKey, actorId);
+  if (payload.overlayDataUrl && /^data:image\/(?:png|jpeg|jpg|webp);base64,[a-zA-Z0-9+/=]+$/i.test(String(payload.overlayDataUrl).trim())) {
+    overlayUrl = saveShorthandPadImageToDriveOrSheet(String(payload.overlayDataUrl).trim(), 'ANN_' + padKey, actorId);
   } else if (payload.overlayUrl) {
-    overlayUrl = String(payload.overlayUrl).trim();
+    var candidateOverlayUrl = String(payload.overlayUrl).trim();
+    var isSafeOverlayUrl = candidateOverlayUrl.length <= 2048 && (
+      (/^https?:\/\/[^\s<>"]+$/i.test(candidateOverlayUrl) && isSafeExternalFetchUrl(candidateOverlayUrl)) ||
+      /^data:image\/(?:png|jpeg|jpg|webp);base64,[a-zA-Z0-9+/=]+$/i.test(candidateOverlayUrl)
+    );
+    if (isSafeOverlayUrl) {
+      overlayUrl = candidateOverlayUrl;
+    }
   }
   var cleanRemarks = sanitizeInput(String(payload.feedbackNote || payload.remarks || '').trim()).slice(0, 1000);
   var reviewerLabel = sanitizeInput(String(payload.annotatedBy || payload.reviewerName || payload.requesterName || actorId));

@@ -19,6 +19,15 @@ import { escapeHtml, formatAlertTitleCase, normalizeMediaClipTimeValue } from '.
 import { normalizePunctRuleMode } from '../utils/evaluationEngine.ts';
 import { resolveAuthoritativeFooterStats } from '../utils/portalStats.ts';
 import { resolveInitialPortalTab } from '../utils/performanceHelpers.ts';
+import {
+  buildCompactMaterialSignature,
+  canReuseInFlightReadEntry,
+  computeApiTimeoutBudget,
+  computeLoaderWatchdogConfig,
+  sanitizeFastCacheValue,
+  shouldMarkGasProxyUnavailable,
+  shouldRetryFailedApiRequest
+} from '../utils/loadingStability.ts';
 if (typeof window !== 'undefined') window.formatAlertTitleCase = formatAlertTitleCase;
 
 export const READ_ONLY_ACTIONS = {
@@ -1323,13 +1332,8 @@ function flushFastPortalCacheNow() {
           savedAt: Date.now()
         };
 
-        // Strip oversized inline base64 data URIs (>16KB) from cached copy so localStorage stays tiny and fast on mobile
-        const serialized = JSON.stringify(payload, (_k, v) => {
-          if (typeof v === 'string' && v.length > 16384 && v.startsWith('data:')) {
-            return '';
-          }
-          return v;
-        });
+        // Strip oversized inline base64 data URIs & multi-KB raw passage blobs from localStorage cache so mobile devices never stutter on stringify/write
+        const serialized = JSON.stringify(payload, sanitizeFastCacheValue);
         localStorage.setItem(FAST_CACHE_KEY, serialized);
       } catch (e) {}
     }
@@ -2228,15 +2232,16 @@ export function renderGlobalWatermark() {
     }
 
 export let activeBgSyncCount = 0;
+let _bgSyncWatchdogTimer = null;
 
 window.isPortalDataLoading = false;
 
-export function setBackgroundSyncIndicator(active, labelText = 'Syncing latest data in background...') {
+export function setBackgroundSyncIndicator(active, labelText = 'Syncing latest data in background...', forceReset = false) {
       const bar = document.getElementById('top-sync-progress-bar');
       const pill = document.getElementById('bg-sync-status-pill');
       const txt = document.getElementById('bg-sync-status-text');
       if (active) {
-        activeBgSyncCount++;
+        activeBgSyncCount = Math.min(25, activeBgSyncCount + 1);
         window.isPortalDataLoading = true;
         if (txt) txt.innerText = labelText;
         if (bar) {
@@ -2244,9 +2249,20 @@ export function setBackgroundSyncIndicator(active, labelText = 'Syncing latest d
           bar.style.width = '72%';
         }
         if (pill) pill.style.display = portalState.currentUser ? 'inline-flex' : 'none';
+        if (_bgSyncWatchdogTimer) clearTimeout(_bgSyncWatchdogTimer);
+        _bgSyncWatchdogTimer = setTimeout(() => {
+          _bgSyncWatchdogTimer = null;
+          if (activeBgSyncCount > 0) {
+            setBackgroundSyncIndicator(false, '', true);
+          }
+        }, 20000);
       } else {
-        activeBgSyncCount = Math.max(0, activeBgSyncCount - 1);
+        activeBgSyncCount = forceReset ? 0 : Math.max(0, activeBgSyncCount - 1);
         if (activeBgSyncCount === 0) {
+          if (_bgSyncWatchdogTimer) {
+            clearTimeout(_bgSyncWatchdogTimer);
+            _bgSyncWatchdogTimer = null;
+          }
           window.isPortalDataLoading = false;
           if (bar) {
             bar.style.width = '100%';
@@ -2321,7 +2337,7 @@ export async function syncPortalDataInBackground(force = false) {
         return `${len}|${parts.join('~')}`;
       };
 
-      const prevMatsSig = buildQuickListSig(portalState.materialsData, m => `${m.ID || ''}:${m.Type || ''}:${m.Title || ''}:${m.Subtab || ''}:${m.AccessLevel || ''}:${m.ContentOrUrl || ''}:${m.AttachedPdfUrl || ''}:${m.ThumbnailUrl || ''}:${m.VoiceUrl || ''}:${m.AudioBaseWpm || ''}:${m.Locked ? 1 : 0}`);
+      const prevMatsSig = buildCompactMaterialSignature(portalState.materialsData);
       const prevSubtabsSig = buildQuickListSig(portalState.subtabsData, s => `${s.ID || ''}:${s.Type || ''}:${s.SubtabName || ''}`);
       const prevUserHistSig = buildQuickListSig(portalState.allTestHistoryList, h => `${h.TestID || h.testId || ''}:${h.Date || h.date || ''}:${h.Accuracy || h.accuracy || ''}:${h.NetWPM || h.netWpm || h.score || ''}`);
       const prevGlobalHistSig = buildQuickListSig(portalState.globalData?.leaderboardHistory || portalState.globalData?.history, h => `${h.TestID || h.testId || ''}:${h.UserID || h.userId || ''}:${h.Accuracy || h.accuracy || ''}`);
@@ -2584,7 +2600,7 @@ export async function syncPortalDataInBackground(force = false) {
             }
 
             // Compute post-sync signatures so already-loaded tabs only re-render when new/updated data arrives
-            const nextMatsSig = buildQuickListSig(portalState.materialsData, m => `${m.ID || ''}:${m.Type || ''}:${m.Title || ''}:${m.Subtab || ''}:${m.AccessLevel || ''}:${m.ContentOrUrl || ''}:${m.AttachedPdfUrl || ''}:${m.ThumbnailUrl || ''}:${m.VoiceUrl || ''}:${m.AudioBaseWpm || ''}:${m.Locked ? 1 : 0}`);
+            const nextMatsSig = buildCompactMaterialSignature(portalState.materialsData);
             const nextSubtabsSig = buildQuickListSig(portalState.subtabsData, s => `${s.ID || ''}:${s.Type || ''}:${s.SubtabName || ''}`);
             const nextUserHistSig = buildQuickListSig(portalState.allTestHistoryList, h => `${h.TestID || h.testId || ''}:${h.Date || h.date || ''}:${h.Accuracy || h.accuracy || ''}:${h.NetWPM || h.netWpm || h.score || ''}`);
             const nextGlobalHistSig = buildQuickListSig(portalState.globalData?.leaderboardHistory || portalState.globalData?.history, h => `${h.TestID || h.testId || ''}:${h.UserID || h.userId || ''}:${h.Accuracy || h.accuracy || ''}`);
@@ -3060,12 +3076,22 @@ export function cancelPendingTabOpenActions() {
           if (ctrl && ctrl._rpCancelOnNav === true) {
             try {
               ctrl._rpUserCancelled = true;
+              ctrl._rpNavAborted = true;
               ctrl.abort();
             } catch (_e) {}
             window._activeApiControllers.delete(ctrl);
           }
         });
       }
+      // Immediately evict any aborted/nav-cancelled entries from _inFlightReadRequests so the new tab never inherits a dead promise
+      try {
+        for (const [rk, entry] of _inFlightReadRequests.entries()) {
+          if (!canReuseInFlightReadEntry(entry, true)) {
+            if (entry && typeof entry === 'object') entry.aborted = true;
+            _inFlightReadRequests.delete(rk);
+          }
+        }
+      } catch (_evErr) {}
     }
 
 window.cancelPendingTabOpenActions = cancelPendingTabOpenActions;
@@ -3862,14 +3888,19 @@ export async function _coreApiCall(action, payload = {}, silent = false, retries
       }
 
       const canShortCache = isReadAction && !NON_CACHEABLE_READ_ACTIONS[action] && !payload._bypassCache;
+      const keepAliveEarly = Boolean(payload && payload._keepAliveOnNav);
       const cacheKey = canShortCache ? buildReadCacheKey(action, payload) : '';
       if (canShortCache) {
         const cached = _shortReadCache.get(cacheKey);
         if (cached && (Date.now() - cached.ts) < SHORT_READ_CACHE_TTL_MS) {
           return cached.data;
         }
-        if (_inFlightReadRequests.has(cacheKey)) {
-          return _inFlightReadRequests.get(cacheKey);
+        const existingInFlight = _inFlightReadRequests.get(cacheKey);
+        if (existingInFlight) {
+          if (canReuseInFlightReadEntry(existingInFlight, !keepAliveEarly)) {
+            return existingInFlight.promise;
+          }
+          _inFlightReadRequests.delete(cacheKey);
         }
       }
 
@@ -3979,17 +4010,23 @@ export async function _coreApiCall(action, payload = {}, silent = false, retries
         delete payload._keepAliveOnNav;
       }
 
+      const controller = new AbortController();
+      controller._rpUserCancelled = false;
+      controller._rpNavAborted = false;
+      controller._rpTimedOut = false;
+      controller._rpCancelOnNav = !keepAliveOnNav && Boolean(NAV_CANCELLABLE_READ_ACTIONS[action]);
+      const timeoutBudget = computeApiTimeoutBudget({
+        action,
+        isReadAction,
+        isHeavyAction: Boolean(HEAVY_TIMEOUT_ACTIONS[action]),
+        keepAliveOnNav
+      });
+
       const execPromise = (async () => {
-        const controller = new AbortController();
-        controller._rpUserCancelled = false;
-        controller._rpTimedOut = false;
-        controller._rpCancelOnNav = !keepAliveOnNav && Boolean(NAV_CANCELLABLE_READ_ACTIONS[action]);
         if (window._activeApiControllers && action !== 'logout' && action !== 'logActivity' && !keepAliveOnNav) {
           window._activeApiControllers.add(controller);
         }
-        const timeoutMs = isReadAction
-          ? (keepAliveOnNav && action === 'getDriveFileBase64' ? 60000 : (HEAVY_TIMEOUT_ACTIONS[action] ? 30000 : 24000))
-          : 40000;
+        const timeoutMs = timeoutBudget.primaryTimeoutMs;
         const timeoutId = setTimeout(() => {
           controller._rpTimedOut = true;
           controller.abort();
@@ -4203,7 +4240,7 @@ export async function _coreApiCall(action, payload = {}, silent = false, retries
               const targetGas = String(overrideGasUrl || standaloneUrl || defaultGasUrl || '').trim();
               if (!targetGas) throw new Error('No Apps Script endpoint configured');
               const fbCtrl = new AbortController();
-              const fbTimeoutMs = isReadAction ? 28000 : 40000;
+              const fbTimeoutMs = timeoutBudget.fallbackTimeoutMs;
               const fbTimer = setTimeout(() => { try { fbCtrl.abort(); } catch (_a) {} }, fbTimeoutMs);
               const onParentCancel = () => {
                 if (controller._rpUserCancelled) {
@@ -4315,9 +4352,12 @@ export async function _coreApiCall(action, payload = {}, silent = false, retries
                 } catch (_defCatchErr) {}
               }
               // If /api/gas-proxy failed (e.g. blocked iframe cookie CORS redirect or unavailable route), fall back directly to cookie-free Google Apps Script
-              if (!parsedJson && primaryEndpoint === '/api/gas-proxy' && standaloneUrl && !isUserCancelAbort) {
-                window._rpGasProxyUnavailable = true;
-                window.__RP_MEDIA_PROXY_AVAILABLE__ = false;
+              const isProxyAbortOrTimeout = Boolean(fetchErr && fetchErr.name === 'AbortError');
+              if (!parsedJson && primaryEndpoint === '/api/gas-proxy' && standaloneUrl && !isUserCancelAbort && !controller._rpTimedOut) {
+                if (shouldMarkGasProxyUnavailable({ isStaticHost: isStaticDeploy, isAbortOrTimeout: isProxyAbortOrTimeout })) {
+                  window._rpGasProxyUnavailable = true;
+                  window.__RP_MEDIA_PROXY_AVAILABLE__ = false;
+                }
                 try {
                   const standaloneReply = await runStandaloneGasFallback(standaloneUrl);
                   const standaloneParsed = standaloneReply ? parseJsonSafe(standaloneReply.rawText) : null;
@@ -4450,7 +4490,16 @@ export async function _coreApiCall(action, payload = {}, silent = false, retries
           if (err && err.name === 'AbortError' && !portalState.currentUser && action !== 'login' && action !== 'signup' && action !== 'verifyMfaOtp') {
             return { success: false, aborted: true, message: 'Request cancelled after session logout.' };
           }
-          if (retries > 0 && !NON_IDEMPOTENT_NO_RETRY_ACTIONS[action]) {
+          const shouldRetry = shouldRetryFailedApiRequest({
+            retriesLeft: retries,
+            isNonIdempotent: Boolean(NON_IDEMPOTENT_NO_RETRY_ACTIONS[action]),
+            userCancelled: Boolean(controller._rpUserCancelled),
+            navAborted: Boolean(controller._rpNavAborted),
+            timedOut: Boolean(controller._rpTimedOut),
+            useSilent,
+            isReadAction
+          });
+          if (shouldRetry) {
             willRetry = true;
             if (!useSilent) showLoader(false);
             else if (action !== 'logActivity' && action !== 'verifySessionToken' && action !== 'getStreamRecord') setBackgroundSyncIndicator(false);
@@ -4484,18 +4533,23 @@ export async function _coreApiCall(action, payload = {}, silent = false, retries
               : ((err && err.message) ? ('Unable to reach server: ' + err.message) : 'Unable to reach server. Please check your internet connection and try again.');
             return { success: false, networkError: true, message: detail };
           }
-          return { success: false, networkError: true, message: 'Working in fast local/cached mode.' };
+          return { success: false, networkError: true, timedOut: Boolean(controller._rpTimedOut), message: controller._rpTimedOut ? 'Connection timed out — working in fast cached mode.' : 'Working in fast local/cached mode.' };
         } finally {
           if (!willRetry) {
             if (!useSilent) showLoader(false);
             else if (action !== 'logActivity' && action !== 'verifySessionToken' && action !== 'getStreamRecord') setBackgroundSyncIndicator(false);
           }
-          if (canShortCache) _inFlightReadRequests.delete(cacheKey);
+          if (canShortCache) {
+            const curEntry = _inFlightReadRequests.get(cacheKey);
+            if (!curEntry || curEntry.promise === execPromise) {
+              _inFlightReadRequests.delete(cacheKey);
+            }
+          }
         }
       })();
 
       if (canShortCache) {
-        _inFlightReadRequests.set(cacheKey, execPromise);
+        _inFlightReadRequests.set(cacheKey, { promise: execPromise, controller, aborted: false });
       }
       return execPromise;
     }
@@ -4515,14 +4569,52 @@ let _activeLoaderCount = 0;
 let _loaderStageTimer = null;
 
 let _instantActionLoaderTimer = null;
+let _instantActionCancelTimer = null;
 let _instantActionLoaderActive = false;
+let _loaderEscapeBound = false;
+
+function _ensureGlobalLoaderEscapeHandlers() {
+      if (_loaderEscapeBound || typeof document === 'undefined') return;
+      _loaderEscapeBound = true;
+      document.addEventListener('keydown', (ev) => {
+        if (ev.key !== 'Escape') return;
+        const loader = document.getElementById('global-loader');
+        if (loader && loader.style.display === 'flex') {
+          ev.preventDefault();
+          if (typeof window.cancelGlobalLoaderAndRequests === 'function') {
+            window.cancelGlobalLoaderAndRequests();
+          } else {
+            showLoader(false, true);
+          }
+        }
+      });
+      document.addEventListener('click', (ev) => {
+        const loader = document.getElementById('global-loader');
+        if (!loader || loader.style.display !== 'flex' || ev.target !== loader) return;
+        const cancelBtn = document.getElementById('global-loader-cancel-btn');
+        if (cancelBtn && cancelBtn.style.display !== 'none') {
+          if (typeof window.cancelGlobalLoaderAndRequests === 'function') {
+            window.cancelGlobalLoaderAndRequests();
+          } else {
+            showLoader(false, true);
+          }
+        }
+      });
+    }
 
 export function showInstantPortalActionLoader(title = 'Opening Workspace…', subtitle = 'RP Skill & Ranjan Pathshala Studio', maxMs = 1600) {
+      _ensureGlobalLoaderEscapeHandlers();
       const loader = document.getElementById('global-loader');
       const textEl = document.getElementById('global-loader-text');
       const subEl = document.getElementById('global-loader-subtext');
       const cancelBtn = document.getElementById('global-loader-cancel-btn');
       if (!loader) return;
+      const clampedRequestedMs = Math.max(160, Math.min(35000, Number(maxMs) || 1600));
+      const watchdog = computeLoaderWatchdogConfig({
+        mode: 'instant',
+        requestedMaxMs: clampedRequestedMs,
+        allowLongOperation: clampedRequestedMs >= 20000
+      });
       _instantActionLoaderActive = true;
       if (textEl) textEl.textContent = String(title || 'Opening Workspace…');
       if (subEl) subEl.textContent = String(subtitle || 'RP Skill & Ranjan Pathshala Studio');
@@ -4530,10 +4622,17 @@ export function showInstantPortalActionLoader(title = 'Opening Workspace…', su
       loader.classList.add('rp-loader-instant-active');
       loader.style.display = 'flex';
       if (_instantActionLoaderTimer) clearTimeout(_instantActionLoaderTimer);
-      const safeMax = Math.max(160, Math.min(35000, Number(maxMs) || 1600));
+      if (_instantActionCancelTimer) clearTimeout(_instantActionCancelTimer);
+      // Always reveal Cancel promptly if the action takes >1.5s so the user is NEVER trapped
+      _instantActionCancelTimer = setTimeout(() => {
+        _instantActionCancelTimer = null;
+        if (!_instantActionLoaderActive && _activeLoaderCount <= 0) return;
+        const btn = document.getElementById('global-loader-cancel-btn');
+        if (btn) btn.style.display = 'inline-flex';
+      }, watchdog.cancelRevealMs);
       _instantActionLoaderTimer = setTimeout(() => {
         hideInstantPortalActionLoader();
-      }, safeMax);
+      }, watchdog.hardFailsafeMs);
     }
 
 export function hideInstantPortalActionLoader() {
@@ -4542,7 +4641,13 @@ export function hideInstantPortalActionLoader() {
         clearTimeout(_instantActionLoaderTimer);
         _instantActionLoaderTimer = null;
       }
+      if (_instantActionCancelTimer) {
+        clearTimeout(_instantActionCancelTimer);
+        _instantActionCancelTimer = null;
+      }
       if (_activeLoaderCount > 0) return;
+      const cancelBtn = document.getElementById('global-loader-cancel-btn');
+      if (cancelBtn) cancelBtn.style.display = 'none';
       const loader = document.getElementById('global-loader');
       if (loader) {
         loader.classList.remove('rp-loader-instant-active');
@@ -4554,12 +4659,14 @@ window.showInstantPortalActionLoader = showInstantPortalActionLoader;
 window.hideInstantPortalActionLoader = hideInstantPortalActionLoader;
 
 export function showLoader(show, forceReset = false, customLabel = '', instant = true) {
+      _ensureGlobalLoaderEscapeHandlers();
       const loader = document.getElementById('global-loader');
       const cancelBtn = document.getElementById('global-loader-cancel-btn');
       const textEl = document.getElementById('global-loader-text');
       const subEl = document.getElementById('global-loader-subtext');
 
       if (show) {
+        const watchdog = computeLoaderWatchdogConfig({ mode: 'standard' });
         const resolvedLabel = (typeof customLabel === 'string' && customLabel.trim())
           ? customLabel.trim()
           : ((typeof forceReset === 'string' && forceReset.trim()) ? forceReset.trim() : 'Working on your request…');
@@ -4573,8 +4680,19 @@ export function showLoader(show, forceReset = false, customLabel = '', instant =
         if (_loaderFailsafeTimer) { clearTimeout(_loaderFailsafeTimer); _loaderFailsafeTimer = null; }
         _loaderFailsafeTimer = setTimeout(() => {
           showLoader(false, true);
-        }, 12000);
-        if (loader && loader.style.display === 'flex' && !_instantActionLoaderActive) return;
+        }, watchdog.hardFailsafeMs);
+        if (loader && loader.style.display === 'flex' && !_instantActionLoaderActive) {
+          // Ensure cancel button is ALWAYS scheduled even when loader was already visible
+          if (!_loaderCancelBtnTimer && (!cancelBtn || cancelBtn.style.display === 'none')) {
+            _loaderCancelBtnTimer = setTimeout(() => {
+              _loaderCancelBtnTimer = null;
+              if (_activeLoaderCount <= 0 && !_instantActionLoaderActive) return;
+              const btn = document.getElementById('global-loader-cancel-btn');
+              if (btn) btn.style.display = 'inline-flex';
+            }, watchdog.cancelRevealMs);
+          }
+          return;
+        }
         if (_loaderShowDelayTimer) { clearTimeout(_loaderShowDelayTimer); _loaderShowDelayTimer = null; }
         if (_loaderCancelBtnTimer) { clearTimeout(_loaderCancelBtnTimer); _loaderCancelBtnTimer = null; }
         if (_loaderStageTimer) { clearInterval(_loaderStageTimer); _loaderStageTimer = null; }
@@ -4588,7 +4706,7 @@ export function showLoader(show, forceReset = false, customLabel = '', instant =
           const stageNotes = [
             'Connecting securely to portal cloud…',
             'Synchronizing your workspace data…',
-            'Almost ready — thank you for your patience…'
+            'Press Esc or Cancel anytime to return immediately'
           ];
           let stageIdx = 0;
           if (_loaderStageTimer) { clearInterval(_loaderStageTimer); _loaderStageTimer = null; }
@@ -4601,12 +4719,13 @@ export function showLoader(show, forceReset = false, customLabel = '', instant =
             const sEl = document.getElementById('global-loader-subtext');
             if (sEl) sEl.textContent = stageNotes[stageIdx % stageNotes.length];
             stageIdx++;
-          }, 1800);
+          }, 1600);
           _loaderCancelBtnTimer = setTimeout(() => {
-            if (_activeLoaderCount <= 0) return;
+            _loaderCancelBtnTimer = null;
+            if (_activeLoaderCount <= 0 && !_instantActionLoaderActive) return;
             const btn = document.getElementById('global-loader-cancel-btn');
             if (btn) btn.style.display = 'inline-flex';
-          }, 3200);
+          }, watchdog.cancelRevealMs);
         };
 
         if (instant !== false) {
@@ -4620,6 +4739,7 @@ export function showLoader(show, forceReset = false, customLabel = '', instant =
         if (_activeLoaderCount > 0 && !isForce) return;
         _instantActionLoaderActive = false;
         if (_instantActionLoaderTimer) { clearTimeout(_instantActionLoaderTimer); _instantActionLoaderTimer = null; }
+        if (_instantActionCancelTimer) { clearTimeout(_instantActionCancelTimer); _instantActionCancelTimer = null; }
         if (_loaderShowDelayTimer) { clearTimeout(_loaderShowDelayTimer); _loaderShowDelayTimer = null; }
         if (_loaderCancelBtnTimer) { clearTimeout(_loaderCancelBtnTimer); _loaderCancelBtnTimer = null; }
         if (_loaderFailsafeTimer) { clearTimeout(_loaderFailsafeTimer); _loaderFailsafeTimer = null; }
@@ -4644,6 +4764,17 @@ window.cancelGlobalLoaderAndRequests = function() {
           window._activeApiControllers.clear();
         }
       } catch (e) {}
+      try {
+        for (const [, entry] of _inFlightReadRequests.entries()) {
+          if (entry && typeof entry === 'object') entry.aborted = true;
+        }
+        _inFlightReadRequests.clear();
+      } catch (_rfErr) {}
+      if (typeof window.abortActivePdfLoading === 'function') {
+        try { window.abortActivePdfLoading(); } catch (_pdfAbortErr) {}
+      }
+      window._rpLiveTestLaunchInProgress = false;
+      setBackgroundSyncIndicator(false, '', true);
       portalState._signupInProgress = false;
       portalState._loginInProgress = false;
       portalState._mfaVerifyInProgress = false;
@@ -4657,7 +4788,7 @@ window.cancelGlobalLoaderAndRequests = function() {
       const forgetBtn = document.getElementById('btn-forget-submit');
       if (forgetBtn) { forgetBtn.disabled = false; }
       showLoader(false, true);
-      if (typeof showToast === 'function') showToast('Request cancelled. You can try again.');
+      if (typeof showToast === 'function') showToast('Loading cancelled — workspace unlocked.');
     };
 
 export let _toastHideTimer = null;

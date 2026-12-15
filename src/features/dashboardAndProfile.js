@@ -3882,46 +3882,70 @@ export function prefetchCoreMaterialTabsIdle() {
       if (!portalState.currentUser || _idleMaterialPrefetchStartedForSig === scopeSig) return;
       _idleMaterialPrefetchStartedForSig = scopeSig;
       const coreTypes = ['pdf', 'audio', 'pitman', 'typingtest', 'cbttest'];
-      const schedule = (fn, delayMs) => {
-        if (typeof window !== 'undefined' && typeof window.requestIdleCallback === 'function') {
-          setTimeout(() => window.requestIdleCallback(fn, { timeout: 3000 }), delayMs);
-        } else {
-          setTimeout(fn, delayMs);
-        }
-      };
-      coreTypes.forEach((t, idx) => {
-        schedule(() => {
+      let cursor = 0;
+
+      const scheduleNext = (delayMs) => {
+        const runStep = async () => {
           if (!portalState.currentUser || _getMatSwrUserScopeSig() !== scopeSig) return;
+          if (cursor >= coreTypes.length) return;
+          // Pause idle prefetch whenever a foreground request, global loader, or dashboard sync is active so user clicks stay instant
+          const hasForegroundLoad = Boolean(
+            _inFlightDashboardSyncPromise ||
+            (window._activeApiControllers && window._activeApiControllers.size > 0) ||
+            document.getElementById('global-loader')?.style.display === 'flex'
+          );
+          if (hasForegroundLoad) {
+            scheduleNext(2200);
+            return;
+          }
+          const t = coreTypes[cursor++];
           const alreadyMem = (Array.isArray(portalState.materialsData) ? portalState.materialsData : [])
             .some(m => m && (typeof isMaterialTypeMatch === 'function' ? isMaterialTypeMatch(m.Type || m.type, t) : String(m.Type || m.type || '').toLowerCase().trim() === t));
           if (alreadyMem) {
             _writeMatSwrCache(t, portalState.materialsData, portalState.subtabsData);
+            scheduleNext(350);
             return;
           }
           const swr = _readMatSwrCache(t);
           if (swr && swr.materials.length > 0) {
             mergeMaterialsByType(t, swr.materials, swr.subtabs, { skipCache: true });
+            scheduleNext(350);
             return;
           }
-          if (_inFlightMaterialChecks[t]) return;
-          _inFlightMaterialChecks[t] = apiCall('getMaterials', { type: t }, true)
-            .then((res) => {
-              if (res && res.success && Array.isArray(res.materials)) {
-                const normMats = res.materials.map(r => (typeof normalizeMaterialRecord === 'function' ? normalizeMaterialRecord(r) : r));
-                mergeMaterialsByType(t, normMats, res.subtabs);
-                _writeMatSwrCache(t, normMats, res.subtabs);
-                _loadedMaterialTabsState[t] = {
-                  checkedAt: Date.now(),
-                  sig: buildMaterialsTypeSignature(t, portalState.materialsData, portalState.subtabsData)
-                };
-              }
-            })
-            .catch(() => {})
-            .finally(() => {
-              delete _inFlightMaterialChecks[t];
-            });
-        }, 1200 + idx * 900);
-      });
+          if (!_inFlightMaterialChecks[t]) {
+            const p = apiCall('getMaterials', { type: t }, true)
+              .then((res) => {
+                if (res && res.success && Array.isArray(res.materials)) {
+                  const normMats = res.materials.map(r => (typeof normalizeMaterialRecord === 'function' ? normalizeMaterialRecord(r) : r));
+                  mergeMaterialsByType(t, normMats, res.subtabs);
+                  _writeMatSwrCache(t, normMats, res.subtabs);
+                  _loadedMaterialTabsState[t] = {
+                    checkedAt: Date.now(),
+                    sig: buildMaterialsTypeSignature(t, portalState.materialsData, portalState.subtabsData)
+                  };
+                }
+              })
+              .catch(() => {})
+              .finally(() => {
+                if (_inFlightMaterialChecks[t] === p) delete _inFlightMaterialChecks[t];
+              });
+            _inFlightMaterialChecks[t] = p;
+            try { await p; } catch (_e) {}
+          }
+          scheduleNext(1100);
+        };
+
+        setTimeout(() => {
+          if (typeof window !== 'undefined' && typeof window.requestIdleCallback === 'function') {
+            window.requestIdleCallback(() => { runStep(); }, { timeout: 3500 });
+          } else {
+            runStep();
+          }
+        }, delayMs);
+      };
+
+      // Wait briefly after initial dashboard paint so initial render & user interactions never compete with prefetch
+      scheduleNext(2600);
     }
 if (typeof window !== 'undefined') {
       window.prefetchCoreMaterialTabsIdle = prefetchCoreMaterialTabsIdle;
@@ -3982,11 +4006,12 @@ export async function loadMaterials(type, silent = true) {
         if (silent && !hydratedFromSwr && tabState && !hasUnhydratedItems && (now - tabState.checkedAt) < 60000) {
           return;
         }
-        if (_inFlightMaterialChecks[normType]) {
+        if (_inFlightMaterialChecks[normType] && _inFlightMaterialChecks[normType]._rpEpoch === (window._rpTabActionEpoch || 0)) {
           return _inFlightMaterialChecks[normType];
         }
         const prevSig = buildMaterialsTypeSignature(normType, portalState.materialsData, portalState.subtabsData);
-        _inFlightMaterialChecks[normType] = (async () => {
+        const curEpoch = window._rpTabActionEpoch || 0;
+        const bgCheckPromise = (async () => {
           try {
             const res = await apiCall('getMaterials', { type: normType }, true);
             if (res && res.success) {
@@ -4003,18 +4028,22 @@ export async function loadMaterials(type, silent = true) {
               }
             }
           } finally {
-            delete _inFlightMaterialChecks[normType];
+            if (_inFlightMaterialChecks[normType] === bgCheckPromise) {
+              delete _inFlightMaterialChecks[normType];
+            }
           }
         })();
-        return _inFlightMaterialChecks[normType];
+        bgCheckPromise._rpEpoch = curEpoch;
+        _inFlightMaterialChecks[normType] = bgCheckPromise;
+        return bgCheckPromise;
       }
 
-      // Coalesce briefly (max 1.2s) with in-flight getDashboardData so tab switch avoids redundant duplicate network calls
+      // Coalesce briefly (max 1.0s) with in-flight getDashboardData so tab switch avoids redundant duplicate network calls
       if (!alreadyHasLoadedData && _inFlightDashboardSyncPromise) {
         const startEpoch = window._rpTabActionEpoch || 0;
         await Promise.race([
           _inFlightDashboardSyncPromise.catch(() => null),
-          new Promise((resolve) => setTimeout(resolve, 1200))
+          new Promise((resolve) => setTimeout(resolve, 1000))
         ]);
         if ((window._rpTabActionEpoch || 0) !== startEpoch) return;
         const syncedForType = (Array.isArray(portalState.materialsData) ? portalState.materialsData : [])
@@ -4031,10 +4060,11 @@ export async function loadMaterials(type, silent = true) {
       }
 
       // Fast single-shot cached getMaterials call (eliminates slow multi-roundtrip GAS streaming on first load!)
-      if (_inFlightMaterialChecks[normType]) {
+      const activeEpoch = window._rpTabActionEpoch || 0;
+      if (_inFlightMaterialChecks[normType] && _inFlightMaterialChecks[normType]._rpEpoch === activeEpoch) {
         return _inFlightMaterialChecks[normType];
       }
-      _inFlightMaterialChecks[normType] = (async () => {
+      const firstLoadPromise = (async () => {
         try {
           const res = await apiCall('getMaterials', { type: normType }, true);
           if (res && res.success) {
@@ -4053,10 +4083,14 @@ export async function loadMaterials(type, silent = true) {
             }
           }
         } finally {
-          delete _inFlightMaterialChecks[normType];
+          if (_inFlightMaterialChecks[normType] === firstLoadPromise) {
+            delete _inFlightMaterialChecks[normType];
+          }
         }
       })();
-      return _inFlightMaterialChecks[normType];
+      firstLoadPromise._rpEpoch = activeEpoch;
+      _inFlightMaterialChecks[normType] = firstLoadPromise;
+      return firstLoadPromise;
     }
 
 export function renderSubtabs(type) {

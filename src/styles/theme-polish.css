@@ -4755,12 +4755,11 @@
   inset: 0;
   z-index: 999999;
   background: rgba(15, 23, 42, 0.56);
-  backdrop-filter: blur(10px);
-  -webkit-backdrop-filter: blur(10px);
   display: none;
   align-items: center;
   justify-content: center;
   padding: 20px;
+  contain: layout style;
 }
 
 .rp-studio-loader-card {
@@ -4775,9 +4774,10 @@
   flex-direction: column;
   align-items: center;
   gap: 16px;
-  box-shadow: 0 30px 70px -16px rgba(15, 23, 42, 0.48), 0 0 0 1px rgba(255, 255, 255, 0.1) inset;
-  animation: rpSoftCardPop 0.14s cubic-bezier(0.16, 1, 0.3, 1);
+  box-shadow: 0 24px 56px -16px rgba(15, 23, 42, 0.44), 0 0 0 1px rgba(255, 255, 255, 0.1) inset;
+  animation: rpSoftCardPop 0.12s cubic-bezier(0.16, 1, 0.3, 1);
   text-align: center;
+  contain: layout style paint;
 }
 
 .rp-studio-loader-card::before {
@@ -4790,6 +4790,7 @@
   background: linear-gradient(90deg, #2563eb, #06b6d4, #10b981, #f59e0b, #8b5cf6, #ec4899);
   background-size: 200% 100%;
   animation: rpLoaderBarSweep 1.25s linear infinite;
+  will-change: transform;
 }
 
 [data-theme="dark"] .rp-studio-loader-card,
@@ -4812,6 +4813,7 @@ body.dark-mode .rp-studio-loader-card {
   inset: 0;
   border-radius: 50%;
   border: 3px solid transparent;
+  will-change: transform;
 }
 
 .rp-orbit-ring-1 {
@@ -4846,11 +4848,12 @@ body.dark-mode .rp-studio-loader-card {
   font-size: 14px;
   box-shadow: 0 0 0 6px rgba(37, 99, 235, 0.14), 0 8px 20px rgba(37, 99, 235, 0.38);
   animation: rpCoreGlowPulse 1.8s ease-in-out infinite;
+  will-change: transform, opacity;
 }
 
 @keyframes rpCoreGlowPulse {
-  0%, 100% { transform: scale(1); box-shadow: 0 0 0 5px rgba(37, 99, 235, 0.14), 0 8px 20px rgba(37, 99, 235, 0.35); }
-  50% { transform: scale(1.08); box-shadow: 0 0 0 11px rgba(124, 58, 237, 0.18), 0 10px 26px rgba(124, 58, 237, 0.45); }
+  0%, 100% { transform: scale(1); opacity: 0.96; }
+  50% { transform: scale(1.07); opacity: 1; }
 }
 
 .rp-studio-loader-copy {
