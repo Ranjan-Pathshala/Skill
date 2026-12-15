@@ -15968,7 +15968,60 @@ window.seekActiveMediaPlayerToInput = function(inputId) {
     window.seekActiveMediaPlayerToSeconds(sec);
   };
 
+const _rpActiveDriveUploads = new Set();
+
+async function _compressImageForFastDriveUpload(fileObj) {
+    if (!fileObj || !/^image\/(jpeg|jpg|png|webp)$/i.test(String(fileObj.type || ''))) {
+      return null;
+    }
+    if (fileObj.size <= 650 * 1024) return null;
+    try {
+      const objUrl = URL.createObjectURL(fileObj);
+      try {
+        const img = await new Promise((resolve, reject) => {
+          const el = new Image();
+          el.onload = () => resolve(el);
+          el.onerror = () => reject(new Error('Image decode failed'));
+          el.src = objUrl;
+        });
+        const maxDim = 1920;
+        let w = img.naturalWidth || img.width || 1280;
+        let h = img.naturalHeight || img.height || 720;
+        if (w > maxDim || h > maxDim) {
+          const ratio = Math.min(maxDim / w, maxDim / h);
+          w = Math.max(1, Math.round(w * ratio));
+          h = Math.max(1, Math.round(h * ratio));
+        }
+        const canvas = document.createElement('canvas');
+        canvas.width = w;
+        canvas.height = h;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) return null;
+        const isPng = /png/i.test(fileObj.type || '');
+        if (!isPng) {
+          ctx.fillStyle = '#ffffff';
+          ctx.fillRect(0, 0, w, h);
+        }
+        ctx.drawImage(img, 0, 0, w, h);
+        const outMime = isPng ? 'image/webp' : 'image/jpeg';
+        const dataUrl = canvas.toDataURL(outMime, 0.84);
+        if (dataUrl && dataUrl.startsWith('data:image/') && dataUrl.length < fileObj.size * 1.25) {
+          return { dataUrl, mimeType: outMime };
+        }
+      } finally {
+        URL.revokeObjectURL(objUrl);
+      }
+    } catch (_cmpErr) {
+      return null;
+    }
+    return null;
+  }
+
 window.uploadSelectedAudioToDriveVault = async function (customBlob, customFileName) {
+    if (_rpActiveDriveUploads.has('__audio__')) {
+      safeNotify('An audio upload is already in progress. Please wait a moment.');
+      return;
+    }
     const fileInput = document.getElementById('adm-drive-audio-file-input');
     const statusEl = document.getElementById('adm-drive-audio-upload-status');
     const btn = document.getElementById('adm-drive-audio-upload-btn');
@@ -15980,17 +16033,18 @@ window.uploadSelectedAudioToDriveVault = async function (customBlob, customFileN
       return;
     }
 
-    const maxBytes = 24 * 1024 * 1024;
+    const maxBytes = Math.round(10.5 * 1024 * 1024);
     if (fileObj.size > maxBytes) {
-      safeNotify('Audio file exceeds the 24 MB direct upload limit. Please compress or paste a cloud share link.');
+      safeNotify('Audio file exceeds the 10.5 MB direct upload limit. Please compress to MP3 or paste a Google Drive share link.');
       return;
     }
 
     const fileName = customFileName || fileObj.name || `dictation_${Date.now()}.mp3`;
     const mimeType = fileObj.type || 'audio/mpeg';
 
+    _rpActiveDriveUploads.add('__audio__');
     if (btn) btn.disabled = true;
-    if (statusEl) statusEl.innerHTML = `<span style="color: var(--primary); font-weight: 700;"><i class="fa-solid fa-spinner fa-spin"></i> Uploading "${escapeHtml(fileName)}" to Google Drive Vault...</span>`;
+    if (statusEl) statusEl.innerHTML = `<span style="color: var(--primary); font-weight: 700;"><i class="fa-solid fa-spinner fa-spin"></i> Uploading "${escapeHtml(fileName)}" (${(fileObj.size / (1024 * 1024)).toFixed(1)} MB) to Google Drive Vault...</span>`;
 
     try {
       const base64Data = await new Promise((resolve, reject) => {
@@ -16023,12 +16077,18 @@ window.uploadSelectedAudioToDriveVault = async function (customBlob, customFileN
       }
       safeNotify('Google Drive audio upload failed: ' + (err.message || err));
     } finally {
+      _rpActiveDriveUploads.delete('__audio__');
       if (btn) btn.disabled = false;
       if (fileInput) fileInput.value = '';
     }
   };
 
 window.uploadFileToDriveVault = async function (fileInputId, targetUrlInputId, statusElId, folderName = 'Portal_Materials') {
+    const uploadLockKey = String(fileInputId || targetUrlInputId || 'default');
+    if (_rpActiveDriveUploads.has(uploadLockKey)) {
+      safeNotify('Upload already in progress — please wait a moment.');
+      return;
+    }
     const fileInput = document.getElementById(fileInputId);
     const targetField = document.getElementById(targetUrlInputId);
     const statusEl = document.getElementById(statusElId);
@@ -16037,24 +16097,39 @@ window.uploadFileToDriveVault = async function (fileInputId, targetUrlInputId, s
       safeNotify('Please select a file first.');
       return;
     }
-    const maxBytes = 24 * 1024 * 1024;
-    if (fileObj.size > maxBytes) {
-      safeNotify('File exceeds the 24 MB direct upload limit. Please compress or paste a cloud share link.');
+    let fileName = fileObj.name || `material_${Date.now()}`;
+    let mimeType = fileObj.type || 'application/octet-stream';
+    const isImageFile = /^image\/(jpeg|jpg|png|webp)$/i.test(mimeType);
+    const maxBytes = Math.round(10.5 * 1024 * 1024);
+    if (!isImageFile && fileObj.size > maxBytes) {
+      safeNotify('File exceeds the 10.5 MB direct upload limit. For larger PDFs/videos, upload directly to Google Drive and paste the share link.');
       if (fileInput) fileInput.value = '';
       return;
     }
-    const fileName = fileObj.name || `material_${Date.now()}`;
-    const mimeType = fileObj.type || 'application/octet-stream';
+    _rpActiveDriveUploads.add(uploadLockKey);
     if (statusEl) {
-      statusEl.innerHTML = `<span style="color: var(--primary); font-weight: 700;"><i class="fa-solid fa-spinner fa-spin"></i> Uploading "${escapeHtml(fileName)}" to Google Drive Vault...</span>`;
+      statusEl.innerHTML = `<span style="color: var(--primary); font-weight: 700;"><i class="fa-solid fa-spinner fa-spin"></i> ${isImageFile && fileObj.size > 650 * 1024 ? 'Optimizing & uploading' : 'Uploading'} "${escapeHtml(fileName)}" to Google Drive Vault...</span>`;
     }
     try {
-      const base64Data = await new Promise((resolve, reject) => {
-        const reader = new FileReader();
-        reader.onload = () => resolve(String(reader.result || ''));
-        reader.onerror = () => reject(new Error('Failed to read selected file'));
-        reader.readAsDataURL(fileObj);
-      });
+      let base64Data = '';
+      if (isImageFile && fileObj.size > 650 * 1024) {
+        const compressed = await _compressImageForFastDriveUpload(fileObj);
+        if (compressed && compressed.dataUrl) {
+          base64Data = compressed.dataUrl;
+          mimeType = compressed.mimeType;
+        }
+      }
+      if (!base64Data) {
+        if (fileObj.size > maxBytes) {
+          throw new Error('File exceeds 10.5 MB direct upload limit. Please compress or paste a Google Drive link.');
+        }
+        base64Data = await new Promise((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onload = () => resolve(String(reader.result || ''));
+          reader.onerror = () => reject(new Error('Failed to read selected file'));
+          reader.readAsDataURL(fileObj);
+        });
+      }
       const res = await apiCall('uploadFileToDrive', {
         fileDataUrl: base64Data,
         fileName: fileName,
@@ -16080,6 +16155,7 @@ window.uploadFileToDriveVault = async function (fileInputId, targetUrlInputId, s
       }
       safeNotify('Cloud upload failed: ' + (err.message || err));
     } finally {
+      _rpActiveDriveUploads.delete(uploadLockKey);
       if (fileInput) fileInput.value = '';
     }
   };

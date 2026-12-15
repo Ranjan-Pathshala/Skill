@@ -6025,7 +6025,7 @@ export async function saveAdminEditedUserDetails() {
         if (!/^\d{10}$/.test(mobile)) return showToast('Please enter a valid 10-digit Mobile Number.');
         if (parentMobile && !/^\d{10}$/.test(parentMobile)) return showToast('Parent Mobile must be 10 digits (or leave blank to use student mobile).');
         if (parentEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(parentEmail)) return showToast('Please enter a valid Parent Email ID (or leave blank).');
-        if (newPassword && newPassword.length < 4) return showToast('New password must be at least 4 characters long.');
+        if (newPassword && newPassword.length < 6) return showToast('New password must be at least 6 characters long.');
 
         if (btn) { btn.disabled = true; btn.innerHTML = '<span class="mini-spin"></span> Saving...'; }
         const res = await apiCall('adminUpdateUserDetails', {

@@ -3898,7 +3898,6 @@ const NON_CATALOG_INVALIDATING_WRITES = {
   logActivity: true,
   saveExamDraft: true,
   clearExamDraft: true,
-  saveUserEngagementSession: true,
   syncUserCloudState: true,
   saveDailyGoalProgress: true,
   saveWeeklyStudyPlanner: true,
@@ -4045,8 +4044,12 @@ export async function _coreApiCall(action, payload = {}, silent = false, retries
         getAdminData: true,
         getDriveFileBase64: true,
         saveTestHistory: true,
+        uploadMaterial: true,
         uploadAudioToDrive: true,
-        uploadFileToDrive: true
+        uploadImageToDrive: true,
+        uploadFileToDrive: true,
+        uploadShorthandPad: true,
+        sendScorecardPdf: true
       };
 
       const keepAliveOnNav = Boolean(payload && payload._keepAliveOnNav);

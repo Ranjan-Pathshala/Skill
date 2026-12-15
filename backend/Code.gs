@@ -311,7 +311,7 @@ function rpClientApiBridge(action, payload) {
   return dispatchPortalAction(action, payload || {});
 }
 
-// Write mutations acquire a script lock; read requests run lock-free in parallel!
+// Write mutations acquire a script lock; read requests, Drive uploads & long broadcasts run lock-free in parallel!
 var WRITE_ACTIONS = {
   'login': true,
   'logActivity': true,
@@ -343,17 +343,11 @@ var WRITE_ACTIONS = {
   'saveTestHistory': true,
   'saveEvaluationRules': true,
   'saveDailyGoalProgress': true,
-  'saveUserEngagementSession': true,
   'syncUserCloudState': true,
-  'createSpreadsheetBackup': true,
-  'sendBatchDigestEmail': true,
-  'sendDailyCategoryTestReport': true,
   'setupDailyDigestTrigger': true,
   'archiveOldTestHistoryRows': true,
   'saveFeeInstallmentRecord': true,
-  'recordGranularAuditDiff': true,
   'bulkOnboardStudentsCsv': true,
-  'sendTelegramBatchWebhookAlert': true,
   'saveTelegramWebhookConfig': true,
   'saveFranchiseBranches': true,
   'saveSettings': true,
@@ -361,16 +355,12 @@ var WRITE_ACTIONS = {
   'lockUserDevices': true,
   'submitOutlineRequest': true,
   'applyEnrollmentValidity': true,
-  'sendBulkVerificationReminders': true,
   'updateOwnContactBeforeVerify': true,
   'sendMobileVerificationOtp': true,
   'verifyMobileOtp': true,
   'resolveOutlineRequest': true,
   'replyWordOutlineRequest': true,
   'saveWhatsAppGatewayConfig': true,
-  'uploadAudioToDrive': true,
-  'uploadImageToDrive': true,
-  'uploadFileToDrive': true,
   'uploadShorthandPad': true,
   'reviewShorthandPad': true,
   'deleteShorthandPad': true,
@@ -386,14 +376,11 @@ var WRITE_ACTIONS = {
   'purgeExpiredMaterials': true,
   'saveContentAutoDeletePolicy': true,
   'setupAutoDeleteMaterialsTrigger': true,
-  'sendWeeklyReportToAll': true,
   'archiveOldActivityLogs': true,
   'setupMonthlyActivityArchivalTrigger': true,
   'renameInstituteBatch': true,
   'toggleBatchEnrollment': true,
   'saveWeeklyStudyPlanner': true,
-  'dispatchLiveTestAutoReminder': true,
-  'publishLiveTestRankList': true,
   'saveWeeklyErrorTrend': true,
   'configureSystemAutomationTriggers': true,
   'saveLiveRankAutoConfig': true,
@@ -411,6 +398,18 @@ var WRITE_ACTIONS = {
   'reviewBookRefund': true,
   'saveBookReview': true
 };
+
+var _rpPostLockTasks = [];
+var _rpCurrentRequestUserId = '';
+
+function enqueuePostLockTask_(fn) {
+  if (typeof fn !== 'function') return;
+  if (_rpPostLockTasks) {
+    _rpPostLockTasks.push(fn);
+  } else {
+    try { fn(); } catch (_plErr) {}
+  }
+}
 
 function formatAlertTitleCase_(rawText) {
   var raw = String(rawText === undefined || rawText === null ? '' : rawText);
@@ -467,10 +466,13 @@ function doPost(e) {
 
 function dispatchPortalAction(action, payload) {
   var lock = null;
+  _rpPostLockTasks = [];
+  _rpCurrentRequestUserId = '';
   DbConnectionManager.open();
   try {
     action = String(action || '').trim();
     payload = (payload && typeof payload === 'object' && !Array.isArray(payload)) ? payload : {};
+    _rpCurrentRequestUserId = String(payload.authUserId || payload.requesterId || payload.userId || '').trim();
     var response = {};
 
     // Deduplicate non-read, non-auth actions carrying a client _requestId.
@@ -585,7 +587,6 @@ function dispatchPortalAction(action, payload) {
       'getFeeInstallmentLedger': true,
       'saveFeeConfig': true,
       'verifyFeePayment': true,
-      'recordGranularAuditDiff': true,
       'getGranularAuditDiffs': true,
       'bulkOnboardStudentsCsv': true,
       'sendTelegramBatchWebhookAlert': true,
@@ -660,7 +661,6 @@ function dispatchPortalAction(action, payload) {
       'getUserHistory': true,
       'getTestHistoryDetail': true,
       'getFeedbackHistory': true,
-      'saveUserEngagementSession': true,
       'uploadShorthandPad': true,
       'updateOwnContactBeforeVerify': true,
       'sendMobileVerificationOtp': true,
@@ -1218,6 +1218,19 @@ function dispatchPortalAction(action, payload) {
     try { DbConnectionManager.close(); } catch (closeErr) {}
     if (lock) {
       try { lock.releaseLock(); } catch (e) {}
+    }
+    var deferredTasks = _rpPostLockTasks;
+    _rpPostLockTasks = [];
+    _rpCurrentRequestUserId = '';
+    if (deferredTasks && deferredTasks.length > 0) {
+      DbConnectionManager.open();
+      try {
+        for (var ptIdx = 0; ptIdx < deferredTasks.length; ptIdx++) {
+          try { deferredTasks[ptIdx](); } catch (_postTaskErr) {}
+        }
+      } finally {
+        try { DbConnectionManager.close(); } catch (_postCloseErr) {}
+      }
     }
   }
 }
@@ -4499,14 +4512,25 @@ function cacheRemoveChunked(cache, baseKey) {
   } catch (e) {}
 }
 
-function invalidateSheetCache(sheetName) {
+function invalidateSheetCache(sheetName, scopedUserId) {
   DbConnectionManager.markDirty(sheetName);
   try {
     var cache = DbConnectionManager.getCache();
     if (cache) {
       var ssTag = DbConnectionManager.getSpreadsheetCacheTag();
       cacheRemoveChunked(cache, 'SHEET_CACHE_V38_' + ssTag + '_' + sheetName);
-      if (sheetName !== 'USER_PREFERENCES' && sheetName !== 'EXAM_DRAFTS') {
+      var isUserPrivateSheet = (
+        sheetName === 'USER_PREFERENCES' ||
+        sheetName === 'EXAM_DRAFTS' ||
+        sheetName === 'USER_CLOUD_STATE' ||
+        sheetName === 'USER_WEAK_VAULT' ||
+        sheetName === 'USER_STUDY_PLANNER' ||
+        sheetName === 'USER_CBT_SAVED_MCQS' ||
+        sheetName === 'USER_CBT_MISTAKES' ||
+        sheetName === 'DAILY_GOALS' ||
+        sheetName === 'SHORTHAND_ANNOTATIONS'
+      );
+      if (!isUserPrivateSheet) {
         cacheRemoveChunked(cache, 'RP_ADMIN_DATA_SNAP_V2_' + ssTag);
       }
       if (sheetName === 'ACTIVITY_LOGS' || sheetName === 'ACTIVITY_LOGS_ARCHIVE' || sheetName === 'TEST_HISTORY' || sheetName === 'DAILY_GOALS') {
@@ -4524,8 +4548,13 @@ function invalidateSheetCache(sheetName) {
       if (sheetName === 'MATERIALS' || sheetName === 'SUBTABS' || sheetName === 'CBT_QUESTIONS' || sheetName === 'INSTITUTE_BATCHES' || sheetName === 'SETTINGS') {
         try { cache.put('RP_MAT_CACHE_VER_' + ssTag, String(Date.now()), 21600); } catch (_mvErr) {}
       }
-      // Bump lightweight dashboard response cache version on any relevant sheet mutation so data stays fresh
-      if (sheetName !== 'ACTIVITY_LOGS' && sheetName !== 'SITE_VISITS') {
+      // Per-user sheets only invalidate that caller's own dashboard cache instead of thrashing every student
+      if (isUserPrivateSheet) {
+        var targetDashUid = String(scopedUserId || _rpCurrentRequestUserId || '').trim().slice(0, 24);
+        if (targetDashUid) {
+          try { cache.put('RP_USER_DASH_VER_' + ssTag + '_' + targetDashUid, String(Date.now()), 21600); } catch (_udvErr) {}
+        }
+      } else if (sheetName !== 'ACTIVITY_LOGS' && sheetName !== 'SITE_VISITS') {
         try { cache.put('RP_DASH_CACHE_VER_' + ssTag, String(Date.now()), 21600); } catch (_dvErr) {}
       }
     }
@@ -5518,7 +5547,7 @@ function handleSignup(payload) {
   }
 
   if (!isValidPassword(password)) {
-    return { success: false, message: 'Password must be at least 4 characters long.' };
+    return { success: false, message: 'Password must be at least 6 characters long.' };
   }
 
   preloadCachedSheetsBatch_(['USERS', 'SETTINGS']);
@@ -6023,35 +6052,40 @@ function handleLogin(payload, isInternalTrustedCall) {
     var failAlertThrottleKey = 'FAIL_ALERT_SENT_' + String(matchedUserForAlert.UserID || targetAlertEmail);
     var alreadyAlertedRecently = failAlertCache ? Boolean(failAlertCache.get(failAlertThrottleKey)) : false;
     if (!alreadyAlertedRecently) {
-      alertEmailSent = sendPortalEmailNotification(
-        targetAlertEmail,
-        'Security Alert: Failed Login Attempt on RP Skill | Ranjan Pathshala',
-        'Dear ' + targetUserName + ',\n\n' +
-        'We detected an unsuccessful login attempt on your RP Skill | Ranjan Pathshala account.\n\n' +
-        '--- SECURITY EVENT DETAILS ---\n' +
-        'Account Identifier: ' + identifier + '\n' +
-        'Date & Time: ' + failTimestamp + '\n' +
-        'Device Name: ' + failDevice + '\n' +
-        'Status: Failed Authentication (Invalid Password / Credentials)\n\n' +
-        'If this was you, you may recover your password anytime using the "Forgot Password" option on the login screen.\n' +
-        'If you did not initiate this attempt, please update your password immediately.\n\n' +
-        'Best Regards,\nSecurity Cell\nRP Skill | Ranjan Pathshala',
-        '<div style="font-family:Segoe UI,Arial,sans-serif;max-width:560px;margin:0 auto;padding:24px;border:1px solid #fecaca;border-top:4px solid #dc2626;border-radius:12px;background:#ffffff;color:#0f172a;">' +
-          '<h2 style="margin:0 0 10px 0;color:#dc2626;font-size:18px;">⚠️ Security Alert: Failed Login Attempt Detected</h2>' +
-          '<p style="font-size:13.5px;line-height:1.6;color:#334155;">Dear <strong>' + escapeTelegramHtml(targetUserName) + '</strong>, an unsuccessful sign-in attempt was recorded for your <strong>RP Skill | Ranjan Pathshala</strong> account.</p>' +
-          '<div style="background:#fef2f2;border:1px solid #fecaca;border-radius:8px;padding:14px;margin:14px 0;font-size:13px;line-height:1.7;color:#7f1d1d;">' +
-            '<div><strong>Login Identifier:</strong> ' + escapeTelegramHtml(identifier) + '</div>' +
-            '<div><strong>Attempt Timestamp:</strong> ' + escapeTelegramHtml(failTimestamp) + '</div>' +
-            '<div><strong>Device Name:</strong> ' + escapeTelegramHtml(failDevice) + '</div>' +
-            '<div><strong>Action Taken:</strong> Access Denied &amp; Security Alert Dispatched</div>' +
-          '</div>' +
-          '<p style="font-size:12.5px;color:#475569;line-height:1.5;">If you forgot your password, please use the <strong>Forgot Password</strong> option on the portal login screen to receive your credentials via email.</p>' +
-          '<p style="font-size:12px;color:#64748b;margin-top:18px;">Best Regards,<br><strong>Security &amp; Examination Cell — RP Skill | Ranjan Pathshala</strong></p>' +
-        '</div>'
-      );
-      if (alertEmailSent && failAlertCache) {
+      if (failAlertCache) {
         try { failAlertCache.put(failAlertThrottleKey, '1', 900); } catch (_faErr) {}
       }
+      alertEmailSent = true;
+      (function(toEmail, uName, idText, tsText, devText) {
+        enqueuePostLockTask_(function() {
+          sendPortalEmailNotification(
+            toEmail,
+            'Security Alert: Failed Login Attempt on RP Skill | Ranjan Pathshala',
+            'Dear ' + uName + ',\n\n' +
+            'We detected an unsuccessful login attempt on your RP Skill | Ranjan Pathshala account.\n\n' +
+            '--- SECURITY EVENT DETAILS ---\n' +
+            'Account Identifier: ' + idText + '\n' +
+            'Date & Time: ' + tsText + '\n' +
+            'Device Name: ' + devText + '\n' +
+            'Status: Failed Authentication (Invalid Password / Credentials)\n\n' +
+            'If this was you, you may recover your password anytime using the "Forgot Password" option on the login screen.\n' +
+            'If you did not initiate this attempt, please update your password immediately.\n\n' +
+            'Best Regards,\nSecurity Cell\nRP Skill | Ranjan Pathshala',
+            '<div style="font-family:Segoe UI,Arial,sans-serif;max-width:560px;margin:0 auto;padding:24px;border:1px solid #fecaca;border-top:4px solid #dc2626;border-radius:12px;background:#ffffff;color:#0f172a;">' +
+              '<h2 style="margin:0 0 10px 0;color:#dc2626;font-size:18px;">⚠️ Security Alert: Failed Login Attempt Detected</h2>' +
+              '<p style="font-size:13.5px;line-height:1.6;color:#334155;">Dear <strong>' + escapeTelegramHtml(uName) + '</strong>, an unsuccessful sign-in attempt was recorded for your <strong>RP Skill | Ranjan Pathshala</strong> account.</p>' +
+              '<div style="background:#fef2f2;border:1px solid #fecaca;border-radius:8px;padding:14px;margin:14px 0;font-size:13px;line-height:1.7;color:#7f1d1d;">' +
+                '<div><strong>Login Identifier:</strong> ' + escapeTelegramHtml(idText) + '</div>' +
+                '<div><strong>Attempt Timestamp:</strong> ' + escapeTelegramHtml(tsText) + '</div>' +
+                '<div><strong>Device Name:</strong> ' + escapeTelegramHtml(devText) + '</div>' +
+                '<div><strong>Action Taken:</strong> Access Denied &amp; Security Alert Dispatched</div>' +
+              '</div>' +
+              '<p style="font-size:12.5px;color:#475569;line-height:1.5;">If you forgot your password, please use the <strong>Forgot Password</strong> option on the portal login screen to receive your credentials via email.</p>' +
+              '<p style="font-size:12px;color:#64748b;margin-top:18px;">Best Regards,<br><strong>Security &amp; Examination Cell — RP Skill | Ranjan Pathshala</strong></p>' +
+            '</div>'
+          );
+        });
+      })(targetAlertEmail, targetUserName, identifier, failTimestamp, failDevice);
     }
   }
 
@@ -6404,8 +6438,8 @@ function handleForgetPassword(payload) {
         return { success: false, verified: false, message: 'Invalid or expired 6-digit WhatsApp Mobile OTP. Please verify your mobile OTP.' };
       }
 
-      if (!newPassword || newPassword.length < 4) {
-        return { success: false, verified: false, message: 'Please enter a new password of at least 4 characters.' };
+      if (!isValidPassword(newPassword)) {
+        return { success: false, verified: false, message: 'Please enter a new password of at least 6 characters.' };
       }
 
       if (cache) {
@@ -6764,9 +6798,11 @@ function handleGetDashboardData(payload) {
     dashCache = DbConnectionManager.getCache();
     if (dashCache && requestUidFast) {
       var ssTagDash = DbConnectionManager.getSpreadsheetCacheTag();
+      var uidDashKeyPart = requestUidFast.slice(0, 24);
       var dashVer = dashCache.get('RP_DASH_CACHE_VER_' + ssTagDash) || '0';
       var matVerDash = dashCache.get('RP_MAT_CACHE_VER_' + ssTagDash) || '0';
-      dashCacheKey = 'RP_DASH_RESP_V1_' + ssTagDash + '_' + dashVer + '_' + matVerDash + '_' + verifiedRoleFast + '_' + requestUidFast.slice(0, 24);
+      var userDashVer = dashCache.get('RP_USER_DASH_VER_' + ssTagDash + '_' + uidDashKeyPart) || '0';
+      dashCacheKey = 'RP_DASH_RESP_V1_' + ssTagDash + '_' + dashVer + '_' + matVerDash + '_' + userDashVer + '_' + verifiedRoleFast + '_' + uidDashKeyPart;
       var cachedDashRaw = cacheGetChunked(dashCache, dashCacheKey);
       if (cachedDashRaw) {
         var parsedDashCached = JSON.parse(cachedDashRaw);
@@ -6861,6 +6897,17 @@ function handleGetDashboardData(payload) {
   var batchMetaMap = parseInstituteBatchesMetaSettings(settings);
   var telegramConfig = parseTelegramConfigSettings(settings);
 
+  var isCallerMonitor = false;
+  if (!isStaffCaller && requestUserId && batchMonitors && typeof batchMonitors === 'object') {
+    for (var cmKey = 0, bmKeysArr = Object.keys(batchMonitors); cmKey < bmKeysArr.length; cmKey++) {
+      if (isUserInBatchMonitorsList(batchMonitors[bmKeysArr[cmKey]], requestUserId)) {
+        isCallerMonitor = true;
+        break;
+      }
+    }
+  }
+  var needsFullRoster = isStaffCaller || isCallerMonitor;
+
   var userCloudState = null;
   var currentUserBatchStatus = null;
   var initUserSheet = null;
@@ -6868,6 +6915,8 @@ function handleGetDashboardData(payload) {
   for (var uIdx = 0; uIdx < usersList.length; uIdx++) {
     var uRow = usersList[uIdx];
     var isCurrentUserRow = Boolean(requestUserId && String(uRow.UserID) === requestUserId);
+    // Fast-path for standard students: never parse preferences or build full roster for other students!
+    if (!needsFullRoster && !isCurrentUserRow) continue;
     var uPrefs = readUserSettingsFromRow(uRow, isCurrentUserRow);
     var uRole = String(uRow.Role || 'user').toLowerCase().trim();
     if (isPrimarySuperadminEmail(uRow.Email)) uRole = 'superadmin';
@@ -6911,8 +6960,9 @@ function handleGetDashboardData(payload) {
         onboardedViaCsv: Boolean(uPrefs.onboardedViaCsv),
         requiresContactVerification: Boolean(uPrefs.requiresContactVerification)
       };
+      if (!needsFullRoster) break;
     }
-    if (String(uRow.Status || 'active').toLowerCase() !== 'blocked') {
+    if (needsFullRoster && String(uRow.Status || 'active').toLowerCase() !== 'blocked') {
       batchStudentRoster.push({
         UserID: String(uRow.UserID || ''),
         userId: String(uRow.UserID || ''),
@@ -6994,15 +7044,7 @@ function handleGetDashboardData(payload) {
     else if (isTypeMatch(mt, 'cbttest')) matCounts.cbttest++;
   }
 
-  var isCallerMonitor = false;
-  if (!isStaffCaller && requestUserId && batchMonitors && typeof batchMonitors === 'object') {
-    for (var cmKey in batchMonitors) {
-      if (batchMonitors.hasOwnProperty(cmKey) && isUserInBatchMonitorsList(batchMonitors[cmKey], requestUserId)) {
-        isCallerMonitor = true;
-        break;
-      }
-    }
-  }
+  // isCallerMonitor already computed above before roster loop
 
   var dashRespObj = {
     success: true,
@@ -7318,7 +7360,7 @@ function handleGetMaterials(payload) {
   var page = hasPagination ? Math.max(1, parseInt(payload.page || 1, 10) || 1) : 0;
   var pageSize = hasPagination ? Math.min(500, Math.max(10, parseInt(payload.pageSize || payload.limit || 100, 10) || 100)) : 0;
 
-  // Fast 90s versioned CacheService snapshot for standard non-search material loads (auto-invalidated on writes)
+  // Fast 90s versioned CacheService snapshot strictly isolated by caller's real access profile (role, batches, modules, member scope, admin permissions)
   var matCache = null;
   var matCacheKey = '';
   if (!searchQ) {
@@ -7327,11 +7369,28 @@ function handleGetMaterials(payload) {
       if (matCache) {
         var ssTagMat = DbConnectionManager.getSpreadsheetCacheTag();
         var matVer = matCache.get('RP_MAT_CACHE_VER_' + ssTagMat) || '0';
-        var batchSig = String(callerCtx.batch || 'guest').toLowerCase().replace(/[^a-z0-9_-]/g, '_').slice(0, 24);
-        var roleSig = isStaff ? callerCtx.role : (callerCtx.isPaid ? 'paid' : 'free');
-        var paidTypesSig = Array.isArray(callerCtx.unlockedTypes) ? callerCtx.unlockedTypes.slice().sort().join(',').slice(0, 32) : '';
-        var uidSig = (!isStaff && callerCtx.userId && callerCtx.hasCustomGrants) ? String(callerCtx.userId).slice(0, 16) : '';
-        matCacheKey = 'RP_MAT_RESP_V2_' + ssTagMat + '_' + matVer + '_' + (type || 'all') + '_' + roleSig + '_' + batchSig + '_' + (includeScheduled ? '1' : '0') + '_' + (payload.includeQuestions ? '1' : '0') + '_' + page + '_' + pageSize + '_' + paidTypesSig + '_' + uidSig;
+        var realBatchesSig = Array.isArray(callerCtx.batchesLower)
+          ? callerCtx.batchesLower.slice().sort().join(',')
+          : '';
+        var realModsSig = callerCtx.hasAllModules
+          ? 'ALL'
+          : (Array.isArray(callerCtx.allowedModulesLower) ? callerCtx.allowedModulesLower.slice().sort().join(',') : '');
+        var realMemberSig = callerCtx.role === 'member'
+          ? [callerCtx.memberAccessScope || '', callerCtx.memberIncludeUpcoming ? '1' : '0', callerCtx.memberJoinDate || ''].join(':')
+          : '';
+        var realAdminPermSig = callerCtx.role === 'admin'
+          ? String(callerCtx.adminPermissionsRaw || 'ALL').trim()
+          : '';
+        var accessProfileRaw = [
+          callerCtx.role || 'guest',
+          realBatchesSig,
+          realModsSig,
+          realMemberSig,
+          realAdminPermSig
+        ].join('|');
+        var accessHashBytes = Utilities.computeDigest(Utilities.DigestAlgorithm.MD5, accessProfileRaw);
+        var accessHash = Utilities.base64EncodeWebSafe(accessHashBytes).replace(/=+$/, '');
+        matCacheKey = 'RP_MAT_RESP_V2_' + ssTagMat + '_' + matVer + '_' + (type || 'all') + '_' + (includeScheduled ? '1' : '0') + '_' + (payload.includeQuestions ? '1' : '0') + '_' + page + '_' + pageSize + '_' + accessHash;
         var cachedRaw = cacheGetChunked(matCache, matCacheKey);
         if (cachedRaw) {
           var parsedCached = JSON.parse(cachedRaw);
@@ -7677,45 +7736,54 @@ function handleUploadMaterial(payload) {
 
   if (payload.skipTelegramPing !== true) {
     var targetBatchForTg = String(payload.targetBatch || 'ALL_BATCHES').trim() || 'ALL_BATCHES';
-    if (normalizedType === 'announcement') {
-      dispatchServerTelegramNotificationSafe('📢 New Official Announcement: ' + (payload.title || 'Notice'), payload.contentOrUrl || payload.content || '', 'ANNOUNCEMENT', targetBatchForTg);
-    } else if (normalizedType === 'homework') {
-      var hwSettings = getSheetData('SETTINGS');
-      var hwTg = parseTelegramConfigSettings(hwSettings);
-      if (hwTg.autoPingHomework !== false) {
-        dispatchServerTelegramNotificationSafe('📝 New Daily Homework (' + defaultDash(payload.targetDate) + '): ' + (payload.title || 'Homework'), payload.details || payload.contentOrUrl || '', 'HOMEWORK • ' + targetBatchForTg, targetBatchForTg);
+    var tgTitleSnap = String(payload.title || '');
+    var tgContentSnap = String(payload.contentOrUrl || payload.content || '');
+    var tgDetailsSnap = String(payload.details || payload.contentOrUrl || '');
+    var tgTargetDateSnap = defaultDash(payload.targetDate);
+    var tgSubtabSnap = String(payload.subtab || payload.category || 'General');
+    var tgAccessSnap = String(payload.accessLevel || 'user').toUpperCase();
+    var tgDiffSnap = String(payload.difficulty || '');
+    var tgExamDateSnap = String(payload.examDate || '');
+    enqueuePostLockTask_(function() {
+      if (normalizedType === 'announcement') {
+        dispatchServerTelegramNotificationSafe('📢 New Official Announcement: ' + (tgTitleSnap || 'Notice'), tgContentSnap, 'ANNOUNCEMENT', targetBatchForTg);
+      } else if (normalizedType === 'homework') {
+        var hwSettings = getSheetData('SETTINGS');
+        var hwTg = parseTelegramConfigSettings(hwSettings);
+        if (hwTg.autoPingHomework !== false) {
+          dispatchServerTelegramNotificationSafe('📝 New Daily Homework (' + tgTargetDateSnap + '): ' + (tgTitleSnap || 'Homework'), tgDetailsSnap, 'HOMEWORK • ' + targetBatchForTg, targetBatchForTg);
+        }
+      } else if (normalizedType === 'audio' || normalizedType === 'typingtest' || normalizedType === 'cbttest' || normalizedType === 'pitman' || normalizedType === 'pdf' || normalizedType === 'video' || normalizedType === 'learningtyping' || normalizedType === 'word') {
+        var matTypeIcon = normalizedType === 'audio' ? '🎧'
+          : (normalizedType === 'cbttest' ? '💻'
+          : (normalizedType === 'typingtest' ? '⌨️'
+          : (normalizedType === 'pitman' ? '✍️'
+          : (normalizedType === 'pdf' ? '📄'
+          : (normalizedType === 'video' ? '🎬'
+          : (normalizedType === 'learningtyping' ? '🎓' : '📖'))))));
+        var matTypeLabel = normalizedType === 'audio' ? 'Audio Dictation'
+          : (normalizedType === 'cbttest' ? 'CBT Mock Test'
+          : (normalizedType === 'typingtest' ? 'Skill Typing Passage'
+          : (normalizedType === 'pitman' ? 'Pitman Shorthand'
+          : (normalizedType === 'pdf' ? 'PDF / Study Notes'
+          : (normalizedType === 'video' ? 'Video Lecture'
+          : (normalizedType === 'learningtyping' ? 'Learning Typing Lesson' : 'Hard Words & Outlines'))))));
+        var batchNice = (targetBatchForTg === 'ALL_BATCHES' || targetBatchForTg === 'ALL') ? 'All Batches' : targetBatchForTg;
+        var richLines = [
+          '📂 Section: ' + tgSubtabSnap,
+          '🎯 Batch: ' + batchNice + ' | 🔐 Access: ' + tgAccessSnap
+        ];
+        if (tgDiffSnap && tgDiffSnap !== '-') richLines.push('⚡ Difficulty: ' + tgDiffSnap);
+        if (tgExamDateSnap && tgExamDateSnap !== '-') richLines.push('📅 Exam Date: ' + tgExamDateSnap);
+        richLines.push('🚀 Open RP Skill | Ranjan Pathshala Portal to access it now!');
+        dispatchServerTelegramNotificationSafe(
+          matTypeIcon + ' New ' + matTypeLabel + ': ' + (tgTitleSnap || 'Study Material'),
+          richLines.join('\n'),
+          'NEW UPLOAD • ' + batchNice,
+          targetBatchForTg
+        );
       }
-    } else if (normalizedType === 'audio' || normalizedType === 'typingtest' || normalizedType === 'cbttest' || normalizedType === 'pitman' || normalizedType === 'pdf' || normalizedType === 'video' || normalizedType === 'learningtyping' || normalizedType === 'word') {
-      var matTypeIcon = normalizedType === 'audio' ? '🎧'
-        : (normalizedType === 'cbttest' ? '💻'
-        : (normalizedType === 'typingtest' ? '⌨️'
-        : (normalizedType === 'pitman' ? '✍️'
-        : (normalizedType === 'pdf' ? '📄'
-        : (normalizedType === 'video' ? '🎬'
-        : (normalizedType === 'learningtyping' ? '🎓' : '📖'))))));
-      var matTypeLabel = normalizedType === 'audio' ? 'Audio Dictation'
-        : (normalizedType === 'cbttest' ? 'CBT Mock Test'
-        : (normalizedType === 'typingtest' ? 'Skill Typing Passage'
-        : (normalizedType === 'pitman' ? 'Pitman Shorthand'
-        : (normalizedType === 'pdf' ? 'PDF / Study Notes'
-        : (normalizedType === 'video' ? 'Video Lecture'
-        : (normalizedType === 'learningtyping' ? 'Learning Typing Lesson' : 'Hard Words & Outlines'))))));
-      var batchNice = (targetBatchForTg === 'ALL_BATCHES' || targetBatchForTg === 'ALL') ? 'All Batches' : targetBatchForTg;
-      var accessNice = String(payload.accessLevel || 'user').toUpperCase();
-      var richLines = [
-        '📂 Section: ' + (payload.subtab || payload.category || 'General'),
-        '🎯 Batch: ' + batchNice + ' | 🔐 Access: ' + accessNice
-      ];
-      if (payload.difficulty && payload.difficulty !== '-') richLines.push('⚡ Difficulty: ' + payload.difficulty);
-      if (payload.examDate && payload.examDate !== '-') richLines.push('📅 Exam Date: ' + payload.examDate);
-      richLines.push('🚀 Open RP Skill | Ranjan Pathshala Portal to access it now!');
-      dispatchServerTelegramNotificationSafe(
-        matTypeIcon + ' New ' + matTypeLabel + ': ' + (payload.title || 'Study Material'),
-        richLines.join('\n'),
-        'NEW UPLOAD • ' + batchNice,
-        targetBatchForTg
-      );
-    }
+    });
   }
 
   return { success: true, id: id, materialId: id, message: 'Material uploaded successfully.' };
@@ -9100,7 +9168,7 @@ function handleAdminUpdateUserDetails(payload) {
     newMobile = String(targetUser.Mobile || newMobile || '').replace(/[^0-9]/g, '').slice(-10) || String(targetUser.Mobile || '').trim();
   }
   if (newPassword && !isValidPassword(newPassword)) {
-    return { success: false, message: 'New password must be at least 4 characters long.' };
+    return { success: false, message: 'New password must be at least 6 characters long.' };
   }
 
   if (!isPasswordOnlyReset) {
@@ -10020,57 +10088,59 @@ function handleSaveTestHistory(payload) {
     details: 'Submitted "' + (payload.examName || '-') + '" | Net Speed: ' + (payload.netSpeed || 0) + ' WPM | Accuracy: ' + accuracy + '% | Marks: ' + marksObtained + '/' + totalMarks + ' | Status: ' + (payload.status || '-') + highScoreSuffix
   });
   
-  // Official Scorecard PDF Email is dispatched strictly on user demand via handleSendScorecardPdf (never automatically on submit)
-  try {
-    if (payload.explicitUserEmailRequest === true && payload.sendResultPdf === true) {
-      var autoUsers = getSheetData('USERS');
-      var matchedUser = null;
-      for (var ui = 0; ui < autoUsers.length; ui++) {
-        if (String(autoUsers[ui].UserID || '') === String(payload.userId || '')) {
-          matchedUser = autoUsers[ui];
-          break;
+  // Official Scorecard PDF Email is dispatched strictly on user demand (and deferred post-lock so ScriptLock releases immediately)
+  if (payload.explicitUserEmailRequest === true && payload.sendResultPdf === true) {
+    enqueuePostLockTask_(function() {
+      try {
+        var autoUsers = getSheetData('USERS');
+        var matchedUser = null;
+        for (var ui = 0; ui < autoUsers.length; ui++) {
+          if (String(autoUsers[ui].UserID || '') === String(payload.userId || '')) {
+            matchedUser = autoUsers[ui];
+            break;
+          }
         }
-      }
-      var studentEmailAuto = String(payload.userEmail || (matchedUser && matchedUser.Email) || '').trim();
-      var studentBatchAuto = String(payload.batch || (matchedUser && matchedUser.Batch) || '').trim();
-      var shouldSendEmailPdf = Boolean(studentEmailAuto && studentEmailAuto.indexOf('@') > 0);
-      if (shouldSendEmailPdf) {
-        var autoPdfName = 'RP_Skill_Scorecard_' + String(payload.passageTitle || payload.examName || 'Exam').replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 42) + '.pdf';
-        var autoPdfBlob = buildScorecardPdfBlob_({
-          userName: payload.userName || (matchedUser && matchedUser.Name) || 'Student',
-          userId: payload.userId || '',
-          batch: studentBatchAuto || 'General',
-          examName: payload.examName || '-',
-          passageTitle: payload.passageTitle || payload.examName || '-',
-          dateVal: Utilities.formatDate(new Date(), DbConnectionManager.getTimeZone(), 'dd MMM yyyy, hh:mm a'),
-          status: payload.status || '-',
-          accuracy: accuracy,
-          netSpeed: payload.netSpeed || 0,
-          grossSpeed: payload.grossSpeed || 0,
-          timeDuration: payload.timeDuration || '-',
-          timeTaken: payload.timeTaken || '-',
-          isCbtExam: isCbt,
-          marksObtained: marksObtained,
-          totalMarks: totalMarks,
-          referenceText: payload.referenceText || '',
-          userTranscription: payload.userTranscription || ''
-        }, '', String(payload.scorecardHtml || ''), autoPdfName);
+        var studentEmailAuto = String((matchedUser && matchedUser.Email) || '').trim();
+        var studentBatchAuto = String(payload.batch || (matchedUser && matchedUser.Batch) || '').trim();
+        var shouldSendEmailPdf = Boolean(studentEmailAuto && studentEmailAuto.indexOf('@') > 0);
+        if (shouldSendEmailPdf) {
+          var autoPdfName = 'RP_Skill_Scorecard_' + String(payload.passageTitle || payload.examName || 'Exam').replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 42) + '.pdf';
+          var autoPdfBlob = buildScorecardPdfBlob_({
+            userName: payload.userName || (matchedUser && matchedUser.Name) || 'Student',
+            userId: payload.userId || '',
+            batch: studentBatchAuto || 'General',
+            examName: payload.examName || '-',
+            passageTitle: payload.passageTitle || payload.examName || '-',
+            dateVal: Utilities.formatDate(new Date(), DbConnectionManager.getTimeZone(), 'dd MMM yyyy, hh:mm a'),
+            status: payload.status || '-',
+            accuracy: accuracy,
+            netSpeed: payload.netSpeed || 0,
+            grossSpeed: payload.grossSpeed || 0,
+            timeDuration: payload.timeDuration || '-',
+            timeTaken: payload.timeTaken || '-',
+            isCbtExam: isCbt,
+            marksObtained: marksObtained,
+            totalMarks: totalMarks,
+            referenceText: payload.referenceText || '',
+            userTranscription: payload.userTranscription || ''
+          }, '', String(payload.scorecardHtml || ''), autoPdfName);
 
-        if (autoPdfBlob) {
-          try {
-            var autoGreet = buildRoleTaggedGreetingParts_(studentEmailAuto, payload.userName || 'Student', '');
-            MailApp.sendEmail({
-              to: studentEmailAuto,
-              subject: 'RP Skill Official Scorecard PDF: ' + (payload.passageTitle || payload.examName || 'Exam') + ' (' + accuracy + '% Accuracy)',
-              body: autoGreet.plainLine + '\n\nPlease find attached your official color-coded RP Skill | Ranjan Pathshala Detailed Scorecard PDF.\n\nExercise: ' + (payload.passageTitle || payload.examName || '-') + '\nRule: ' + (payload.examName || '-') + '\nAccuracy: ' + accuracy + '%\nNet Speed: ' + (payload.netSpeed || 0) + ' WPM\nStatus: ' + (payload.status || '-') + '\n\nBest Regards,\nRP Skill | Ranjan Pathshala',
-              htmlBody: '<div style="font-family:Arial,sans-serif;color:#0f172a;max-width:600px;">' + autoGreet.htmlBanner + '<div style="background:linear-gradient(135deg,#1e1b4b,#2563eb,#0d9488);color:#fff;padding:16px 20px;border-radius:10px;"><h2 style="margin:0;font-size:18px;">RP Skill | Ranjan Pathshala</h2><p style="margin:4px 0 0;font-size:13px;opacity:0.9;">Official Color-Coded Scorecard PDF Attached</p></div><p style="margin-top:14px;">Your test <strong>' + escapeTelegramHtml(payload.passageTitle || payload.examName || '-') + '</strong> has been evaluated. Your official color-coded Detailed Scorecard PDF is attached to this email.</p><p><strong>Status:</strong> ' + escapeTelegramHtml(payload.status || '-') + ' | <strong>Accuracy:</strong> ' + accuracy + '% | <strong>Net Speed:</strong> ' + (payload.netSpeed || 0) + ' WPM</p></div>',
-              attachments: [autoPdfBlob]
-            });
-          } catch (_autoMailErr) {}
+          if (autoPdfBlob) {
+            try {
+              var autoGreet = buildRoleTaggedGreetingParts_(studentEmailAuto, payload.userName || 'Student', '');
+              MailApp.sendEmail({
+                to: studentEmailAuto,
+                subject: 'RP Skill Official Scorecard PDF: ' + (payload.passageTitle || payload.examName || 'Exam') + ' (' + accuracy + '% Accuracy)',
+                body: autoGreet.plainLine + '\n\nPlease find attached your official color-coded RP Skill | Ranjan Pathshala Detailed Scorecard PDF.\n\nExercise: ' + (payload.passageTitle || payload.examName || '-') + '\nRule: ' + (payload.examName || '-') + '\nAccuracy: ' + accuracy + '%\nNet Speed: ' + (payload.netSpeed || 0) + ' WPM\nStatus: ' + (payload.status || '-') + '\n\nBest Regards,\nRP Skill | Ranjan Pathshala',
+                htmlBody: '<div style="font-family:Arial,sans-serif;color:#0f172a;max-width:600px;">' + autoGreet.htmlBanner + '<div style="background:linear-gradient(135deg,#1e1b4b,#2563eb,#0d9488);color:#fff;padding:16px 20px;border-radius:10px;"><h2 style="margin:0;font-size:18px;">RP Skill | Ranjan Pathshala</h2><p style="margin:4px 0 0;font-size:13px;opacity:0.9;">Official Color-Coded Scorecard PDF Attached</p></div><p style="margin-top:14px;">Your test <strong>' + escapeTelegramHtml(payload.passageTitle || payload.examName || '-') + '</strong> has been evaluated. Your official color-coded Detailed Scorecard PDF is attached to this email.</p><p><strong>Status:</strong> ' + escapeTelegramHtml(payload.status || '-') + ' | <strong>Accuracy:</strong> ' + accuracy + '% | <strong>Net Speed:</strong> ' + (payload.netSpeed || 0) + ' WPM</p></div>',
+                attachments: [autoPdfBlob]
+              });
+            } catch (_autoMailErr) {}
+          }
         }
-      }
-    }
-  } catch (_pdfDispatchErr) {}
+      } catch (_pdfDispatchErr) {}
+    });
+  }
 
   return {
     success: true,
@@ -11021,7 +11091,7 @@ function handleGetDriveFileBase64(payload) {
           var pOwner = String(p.UserID || '').trim();
           var pBatches = String(p.Batch || '').split(',').map(function(b) { return b.trim().toLowerCase(); });
           var isOwnerOrMon = (pOwner === callerUid) || pBatches.some(function(b) { return monBatches.indexOf(b) !== -1; });
-          if (isOwnerOrMon && (tokenMatch(p.ImageURL) || tokenMatch(p.FileURL) || tokenMatch(p.PadImageURL))) {
+          if (isOwnerOrMon && (tokenMatch(p.ImageDataOrUrl) || tokenMatch(p.ImageURL) || tokenMatch(p.FileURL) || tokenMatch(p.PadImageURL))) {
             authorizedRef = true;
           }
         }
@@ -18327,7 +18397,7 @@ function handleSendMobileVerificationOtp(payload) {
     mobile: targetMobile,
     message: channel === 'whatsapp'
       ? ('6-digit Mobile OTP sent via WhatsApp to +91-' + targetMobile + '.')
-      : ('6-digit Mobile Verification OTP for +91-' + targetMobile + ' has been sent to your registered email (' + String(userRow[2] || '') + ') because WhatsApp gateway is not configured or unreachable.')
+      : ('6-digit Mobile Verification OTP for +91-' + targetMobile + ' has been sent to your registered email (' + String(userRow[emailColIdx] || '') + ') because WhatsApp gateway is not configured or unreachable.')
   };
 }
 
@@ -21511,7 +21581,7 @@ function handleGetTestHistoryDetail(payload) {
       for (var pi = padsRows.length - 1; pi >= 0; pi--) {
         var pr = padsRows[pi];
         var pUid = String(pr.UserID || '').trim().toLowerCase();
-        var pUrl = String(pr.ImageUrl || pr.PhotoUrl || pr.FileUrl || '').trim();
+        var pUrl = String(pr.ImageDataOrUrl || pr.ImageUrl || pr.PhotoUrl || pr.FileUrl || '').trim();
         if (!pUrl || pUrl === '-') continue;
         if (targetUid && pUid && pUid !== targetUid) continue;
         if (targetHid && String(pr.HistoryID || pr.TestResultID || '').trim() === targetHid) {
@@ -23086,6 +23156,7 @@ function buildScorecardPdfBlob_(data, pdfBase64, htmlOverride, fileName, pitmanI
 
 function handleSendScorecardPdf(payload) {
   payload = payload || {};
+  preloadCachedSheetsBatch_(['USERS', 'SETTINGS', 'BATCH_MONITORS']);
   var scData = (payload.scorecardData && typeof payload.scorecardData === 'object') ? payload.scorecardData : {};
   var userName = String(payload.userName || scData.userName || 'Student').trim();
   var userId = String(payload._verifiedUserId || payload.userId || '').trim();
@@ -24106,24 +24177,19 @@ function getStaffAndBatchMonitorEmails_(targetBatch) {
     var users = getSheetData('USERS') || [];
     var settings = getSheetData('SETTINGS') || [];
     var monitorIdSet = {};
-    for (var st = 0; st < settings.length; st++) {
-      var k = String(settings[st].Key || '').trim();
-      if (k === 'BATCH_MONITORS_JSON' || k === 'BATCH_MONITOR_MAP') {
-        try {
-          var parsedMon = JSON.parse(String(settings[st].Value || '{}'));
-          for (var bKey in parsedMon) {
-            if (!parsedMon.hasOwnProperty(bKey)) continue;
-            if (!isAll && String(bKey).toLowerCase().trim() !== targetBatchLow) continue;
-            var entries = Array.isArray(parsedMon[bKey]) ? parsedMon[bKey] : [parsedMon[bKey]];
-            for (var ei = 0; ei < entries.length; ei++) {
-              var mVal = entries[ei];
-              var mUid = (typeof mVal === 'object' && mVal) ? String(mVal.userId || mVal.UserID || '') : String(mVal || '');
-              if (mUid) monitorIdSet[mUid.trim()] = true;
-            }
-          }
-        } catch (_mParseErr) {}
+    try {
+      var parsedMon = parseBatchMonitorsSettings(settings) || {};
+      for (var bKey in parsedMon) {
+        if (!parsedMon.hasOwnProperty(bKey)) continue;
+        if (!isAll && String(bKey).toLowerCase().trim() !== targetBatchLow) continue;
+        var entries = Array.isArray(parsedMon[bKey]) ? parsedMon[bKey] : [parsedMon[bKey]];
+        for (var ei = 0; ei < entries.length; ei++) {
+          var mVal = entries[ei];
+          var mUid = (typeof mVal === 'object' && mVal) ? String(mVal.userId || mVal.UserID || '') : String(mVal || '');
+          if (mUid) monitorIdSet[mUid.trim()] = true;
+        }
       }
-    }
+    } catch (_mParseErr) {}
     for (var i = 0; i < users.length; i++) {
       var u = users[i] || {};
       var statusLow = String(u.Status || '').toLowerCase().trim();
@@ -24155,9 +24221,10 @@ function propagateUserIdentityAcrossSheets_(userId, newName, newBatch) {
   if (!uid || (!newName && !newBatch)) return;
   var targets = [
     { sheetName: 'TEST_HISTORY', idCol: 'UserID', nameCol: 'UserName', batchCol: 'Batch' },
-    { sheetName: 'FEE_LEDGER', idCol: 'UserID', nameCol: 'UserName', batchCol: 'Batch' },
+    { sheetName: 'FEE_LEDGER', idCol: 'UserID', nameCol: 'StudentName', batchCol: 'Batch' },
     { sheetName: 'BOOK_ORDERS', idCol: 'UserID', nameCol: 'UserName', batchCol: '' },
-    { sheetName: 'BATCH_MESSAGES', idCol: 'UserID', nameCol: 'UserName', batchCol: '' },
+    { sheetName: 'BATCH_MESSAGES', idCol: 'AuthorID', nameCol: 'AuthorName', batchCol: '' },
+    { sheetName: 'BATCH_MESSAGES', idCol: 'StudentUserID', nameCol: 'StudentUserName', batchCol: '' },
     { sheetName: 'FEEDBACK', idCol: 'UserID', nameCol: 'UserName', batchCol: '' }
   ];
   for (var t = 0; t < targets.length; t++) {

@@ -584,3 +584,10 @@ header .brand-title {
   text-overflow: ellipsis;
 }
 
+@media (max-width: 520px) {
+  header:has(#active-tab-header-badge:not([style*="display: none"])) .brand-title {
+    display: none;
+  }
+}
+
+

@@ -1863,7 +1863,6 @@ const GAS_USER_PRIVATE_MUTATIONS = new Set<string>([
   'saveWeeklyStudyPlanner',
   'saveWeeklyErrorTrend',
   'syncUserCloudState',
-  'saveUserEngagementSession',
   'sendMfaOtp',
   'sendMobileVerificationOtp',
   'sendWhatsAppOtp',
@@ -1975,7 +1974,10 @@ function buildGasProxyCacheInfo(rawBody: string, gasUrl: string): {
       action === 'getFeeInstallmentLedger' ||
       action === 'getGranularAuditDiffs' ||
       action === 'getActivityArchivalStatus' ||
-      action === 'logActivity';
+      action === 'logActivity' ||
+      action === 'uploadAudioToDrive' ||
+      action === 'uploadImageToDrive' ||
+      action === 'uploadFileToDrive';
 
     if (isReadOnlyNonCached) {
       return { action, cacheKey: null, tokHash, ttlMs: 0, swrMs: 0, forceFresh: false, mutationScope: 'none' };

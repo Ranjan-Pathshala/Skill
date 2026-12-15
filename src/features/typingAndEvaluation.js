@@ -8037,10 +8037,12 @@ export async function generateDetailedScorecardPdfBase64(d) {
   }
 }
 
+let _rpTransferOverlayAutoTimer = null;
+let _rpTransferOverlayEscHandler = null;
+
 function showScorecardTransferOverlay(mode = 'download', titleText = '', subtitleText = '') {
   try {
-    const existing = document.getElementById('rp-scorecard-transfer-overlay');
-    if (existing) existing.remove();
+    hideScorecardTransferOverlay(0);
     const isEmail = mode === 'email';
     const overlay = document.createElement('div');
     overlay.id = 'rp-scorecard-transfer-overlay';
@@ -8054,9 +8056,15 @@ function showScorecardTransferOverlay(mode = 'download', titleText = '', subtitl
         <div class="rp-transfer-progress-track">
           <div class="rp-transfer-progress-bar"></div>
         </div>
+        <button type="button" id="rp-transfer-bg-btn" class="btn btn-secondary btn-sm" style="margin-top:14px; font-size:11.5px; padding:6px 14px;" onclick="const ov=document.getElementById('rp-scorecard-transfer-overlay'); if(ov) ov.remove();">${isEmail ? 'Send in Background' : 'Hide'}</button>
       </div>
     `;
     document.body.appendChild(overlay);
+    _rpTransferOverlayEscHandler = (ev) => {
+      if (ev.key === 'Escape') hideScorecardTransferOverlay(0);
+    };
+    document.addEventListener('keydown', _rpTransferOverlayEscHandler);
+    _rpTransferOverlayAutoTimer = setTimeout(() => hideScorecardTransferOverlay(0), 28000);
   } catch (_e) {}
 }
 
@@ -8066,6 +8074,7 @@ function updateScorecardTransferOverlayDone(isSuccess, doneTitle, doneSub) {
     const titleEl = document.getElementById('rp-transfer-title');
     const subEl = document.getElementById('rp-transfer-sub');
     const track = document.querySelector('#rp-scorecard-transfer-overlay .rp-transfer-progress-track');
+    const bgBtn = document.getElementById('rp-transfer-bg-btn');
     if (ring) {
       ring.style.background = isSuccess ? 'linear-gradient(135deg,#10b981,#059669)' : 'linear-gradient(135deg,#ef4444,#dc2626)';
       ring.innerHTML = `<i class="fa-solid ${isSuccess ? 'fa-circle-check' : 'fa-circle-exclamation'}" style="animation:none;"></i>`;
@@ -8073,11 +8082,20 @@ function updateScorecardTransferOverlayDone(isSuccess, doneTitle, doneSub) {
     if (titleEl) titleEl.textContent = doneTitle || (isSuccess ? 'Completed!' : 'Could Not Complete');
     if (subEl) subEl.textContent = doneSub || '';
     if (track) track.style.display = 'none';
+    if (bgBtn) bgBtn.style.display = 'none';
   } catch (_e) {}
 }
 
 function hideScorecardTransferOverlay(delayMs = 0) {
   const removeNow = () => {
+    if (_rpTransferOverlayAutoTimer) {
+      clearTimeout(_rpTransferOverlayAutoTimer);
+      _rpTransferOverlayAutoTimer = null;
+    }
+    if (_rpTransferOverlayEscHandler) {
+      document.removeEventListener('keydown', _rpTransferOverlayEscHandler);
+      _rpTransferOverlayEscHandler = null;
+    }
     const el = document.getElementById('rp-scorecard-transfer-overlay');
     if (el) el.remove();
   };
@@ -8144,6 +8162,10 @@ function _getReconciledMistakesForExport(d) {
 }
 
 export async function dispatchActiveScorecardPdf(_channel = 'email') {
+  if (window._rpScorecardEmailInFlight) {
+    showToast('Emailing your PDF scorecard in background — please wait a moment.');
+    return;
+  }
   const d = window._lastEvaluatedSheetExportData;
   if (!d) {
     showToast('⚠️ Open a Detailed Scorecard first to email its PDF.');
@@ -8156,7 +8178,9 @@ export async function dispatchActiveScorecardPdf(_channel = 'email') {
     return;
   }
 
+  window._rpScorecardEmailInFlight = true;
   showScorecardTransferOverlay('email', 'Emailing PDF Scorecard...', `Preparing & sending Official Scorecard PDF to ${userEmail}`);
+  await new Promise((resolve) => requestAnimationFrame(() => resolve()));
   const safeFileName = `RP_Skill_Scorecard_${String(d.passageTitle || d.examNameVal || 'Exam').replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 48)}.pdf`;
   const cacheKey = _getScorecardPdfCacheKey(d);
   const reconciled = _getReconciledMistakesForExport(d);
@@ -8304,6 +8328,8 @@ export async function dispatchActiveScorecardPdf(_channel = 'email') {
   } catch (err) {
     hideScorecardTransferOverlay(0);
     showToast('⚠️ Could not send PDF email. Please try again.');
+  } finally {
+    window._rpScorecardEmailInFlight = false;
   }
 }
 
