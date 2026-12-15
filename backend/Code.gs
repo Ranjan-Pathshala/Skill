@@ -4524,6 +4524,10 @@ function invalidateSheetCache(sheetName) {
       if (sheetName === 'MATERIALS' || sheetName === 'SUBTABS' || sheetName === 'CBT_QUESTIONS' || sheetName === 'INSTITUTE_BATCHES' || sheetName === 'SETTINGS') {
         try { cache.put('RP_MAT_CACHE_VER_' + ssTag, String(Date.now()), 21600); } catch (_mvErr) {}
       }
+      // Bump lightweight dashboard response cache version on any relevant sheet mutation so data stays fresh
+      if (sheetName !== 'ACTIVITY_LOGS' && sheetName !== 'SITE_VISITS') {
+        try { cache.put('RP_DASH_CACHE_VER_' + ssTag, String(Date.now()), 21600); } catch (_dvErr) {}
+      }
     }
   } catch (e) {}
 }
@@ -6675,8 +6679,16 @@ function projectLightweightHistoryRow(h) {
   var out = {};
   for (var k in h) {
     if (!h.hasOwnProperty(k)) continue;
-    if (k === 'ExtraMetaJson') continue;
-    if ((k === 'UserTranscription' || k === 'ReferenceText') && h[k] && String(h[k]).length > 12000) continue;
+    // Always omit bulky transcript & JSON blobs from lightweight history projections so dashboard boot never downloads megabytes of other users' passages
+    if (
+      k === 'ExtraMetaJson' ||
+      k === 'UserTranscription' ||
+      k === 'ReferenceText' ||
+      k === 'OriginalText' ||
+      k === 'TypedText' ||
+      k === 'MistakeDetailsJson' ||
+      k === 'CbtAnswersJson'
+    ) continue;
     out[k] = h[k];
   }
   if (h.ExtraMetaJson && h.ExtraMetaJson !== '-') {
@@ -6710,7 +6722,61 @@ function projectLightweightHistoryRow(h) {
   return out;
 }
 
+function attachCompactDashboardMaterialMeta_(mat) {
+  if (!mat || typeof mat !== 'object') return mat;
+  var t = String(mat.Type || '').toLowerCase().trim();
+  var out = {};
+  for (var k in mat) {
+    if (!mat.hasOwnProperty(k)) continue;
+    var val = mat[k];
+    // Strip oversized inline base64 data URIs from dashboard boot (keep normal URLs & passages intact)
+    if (typeof val === 'string' && val.length > 12288 && val.indexOf('data:') === 0) {
+      out[k] = '';
+      continue;
+    }
+    out[k] = val;
+  }
+  // Precompute lightweight WordCount / StrokeCount for Live Test cards so word badges & readiness show instantly
+  if ((t === 'audio' || t === 'pitman' || t === 'typingtest') && !out.WordCount) {
+    var passageCandidate = (t === 'typingtest')
+      ? String(mat.ContentOrUrl || '')
+      : String(mat.ThumbnailUrl || '');
+    if (passageCandidate && passageCandidate.indexOf('http') !== 0 && passageCandidate.indexOf('STREAM_REF:') !== 0 && passageCandidate.indexOf('data:') !== 0) {
+      var trimmedP = passageCandidate.trim();
+      if (trimmedP) {
+        var wordsArr = trimmedP.split(/\s+/).filter(Boolean);
+        out.WordCount = wordsArr.length;
+        out.StrokeCount = trimmedP.length;
+      }
+    }
+  }
+  return out;
+}
+
 function handleGetDashboardData(payload) {
+  payload = payload || {};
+  var dashCache = null;
+  var dashCacheKey = '';
+  var verifiedRoleFast = String(payload._verifiedRole || 'user').toLowerCase().trim();
+  var verifiedOwnUidFast = String(payload._verifiedUserId || '').trim();
+  var requestUidFast = verifiedOwnUidFast || ((verifiedRoleFast === 'admin' || verifiedRoleFast === 'superadmin') ? String(payload.userId || '').trim() : '');
+  try {
+    dashCache = DbConnectionManager.getCache();
+    if (dashCache && requestUidFast) {
+      var ssTagDash = DbConnectionManager.getSpreadsheetCacheTag();
+      var dashVer = dashCache.get('RP_DASH_CACHE_VER_' + ssTagDash) || '0';
+      var matVerDash = dashCache.get('RP_MAT_CACHE_VER_' + ssTagDash) || '0';
+      dashCacheKey = 'RP_DASH_RESP_V1_' + ssTagDash + '_' + dashVer + '_' + matVerDash + '_' + verifiedRoleFast + '_' + requestUidFast.slice(0, 24);
+      var cachedDashRaw = cacheGetChunked(dashCache, dashCacheKey);
+      if (cachedDashRaw) {
+        var parsedDashCached = JSON.parse(cachedDashRaw);
+        if (parsedDashCached && parsedDashCached.success) {
+          return parsedDashCached;
+        }
+      }
+    }
+  } catch (_dcReadErr) {}
+
   preloadCachedSheetsBatch_([
     'ANNOUNCEMENTS', 'HOMEWORK', 'MATERIALS', 'SUBTABS', 'SETTINGS',
     'TEST_HISTORY', 'USERS', 'FEE_LEDGER', 'EVALUATION_RULES',
@@ -6747,19 +6813,25 @@ function handleGetDashboardData(payload) {
     homework = homework.filter(function(h) { return isMaterialWithinScheduleWindow(h); });
   }
   // Keep locked material cards visible with safe metadata while redacting sensitive URLs/passages/CBT keys
-  materials = materials.map(function(m) { return redactLockedMaterialForCaller_(m, callerMatCtx); });
+  materials = materials.map(function(m) {
+    return attachCompactDashboardMaterialMeta_(redactLockedMaterialForCaller_(m, callerMatCtx));
+  });
   var effectiveOwnUid = verifiedOwnUid || requestUserId;
   var userHistoryFull = effectiveOwnUid
     ? allHistory.filter(function(h) { return String(h.UserID || '').trim() === effectiveOwnUid; })
     : [];
-  // Keep payload compact so dashboard always loads fast while retaining full transcripts for comparison reopen
-  var userHistory = userHistoryFull.slice(-80).map(function(h) {
+  // Keep payload compact: include inline transcripts only for the user's most recent 20 attempts (older rows hydrate on demand)
+  var recentOwnSlice = userHistoryFull.slice(-80);
+  var recentTranscriptCutoff = Math.max(0, recentOwnSlice.length - 20);
+  var userHistory = recentOwnSlice.map(function(h, idx) {
     var clone = projectLightweightHistoryRow(h);
-    if (h.UserTranscription && String(h.UserTranscription).length <= 12000) clone.UserTranscription = h.UserTranscription;
-    if (h.ReferenceText && String(h.ReferenceText).length <= 12000) clone.ReferenceText = h.ReferenceText;
+    if (idx >= recentTranscriptCutoff) {
+      if (h.UserTranscription && String(h.UserTranscription).length <= 8000) clone.UserTranscription = h.UserTranscription;
+      if (h.ReferenceText && String(h.ReferenceText).length <= 8000) clone.ReferenceText = h.ReferenceText;
+    }
     return clone;
   });
-  var lightRecentHistory = allHistory.slice(-1000).map(projectLightweightHistoryRow);
+  var lightRecentHistory = allHistory.slice(-300).map(projectLightweightHistoryRow);
   var dailyGoalForUser = requestUserId ? (handleGetDailyGoalProgress({ userId: requestUserId }).goal || null) : null;
   var autoSched = parseAutoSendScheduleSettings_(settings);
   var autoWeeklyReportAll = autoSched.autoWeeklyReportAll;
@@ -6922,7 +6994,17 @@ function handleGetDashboardData(payload) {
     else if (isTypeMatch(mt, 'cbttest')) matCounts.cbttest++;
   }
 
-  return {
+  var isCallerMonitor = false;
+  if (!isStaffCaller && requestUserId && batchMonitors && typeof batchMonitors === 'object') {
+    for (var cmKey in batchMonitors) {
+      if (batchMonitors.hasOwnProperty(cmKey) && isUserInBatchMonitorsList(batchMonitors[cmKey], requestUserId)) {
+        isCallerMonitor = true;
+        break;
+      }
+    }
+  }
+
+  var dashRespObj = {
     success: true,
     announcements: announcements.slice(0, 15),
     homework: homework.slice(0, 120),
@@ -6958,7 +7040,7 @@ function handleGetDashboardData(payload) {
     },
     userCloudState: userCloudState,
     currentUserBatchStatus: currentUserBatchStatus,
-    users: batchStudentRoster,
+    users: (isStaffCaller || isCallerMonitor) ? batchStudentRoster : [],
     adminContacts: adminContacts,
     batchMonitors: batchMonitors,
     batchGroupMessages: batchGroupMessages,
@@ -7016,6 +7098,17 @@ function handleGetDashboardData(payload) {
       } catch (_oErr) { return []; }
     })()
   };
+
+  try {
+    if (dashCache && dashCacheKey && dashRespObj && dashRespObj.success) {
+      var dashJson = JSON.stringify(dashRespObj);
+      if (dashJson && dashJson.length <= 450000) {
+        cachePutChunked(dashCache, dashCacheKey, dashJson, 45);
+      }
+    }
+  } catch (_dcWriteErr) {}
+
+  return dashRespObj;
 }
 
 function handleGetPublicStats(payload) {

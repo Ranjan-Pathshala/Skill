@@ -15,6 +15,7 @@ import {
   detectConfirmedUserHistoryStreams,
   reconcileSourceWithUserHistory
 } from '../utils/weakVaultClassifier.ts';
+import { shouldResetWeakVaultSyncedKeys } from '../utils/loadingStability.ts';
 
 const getActiveViewName = () => (typeof window.currentActiveViewName === 'string' && window.currentActiveViewName ? window.currentActiveViewName : (portalState.activeTab || ''));
 
@@ -872,9 +873,8 @@ export function renderDashboardWeeklyErrorTrendSummary(skipRemoteFetch = false) 
         ? window.escapeHtml(String(s ?? ''))
         : String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'));
 
-    const rawLocalVault = typeof window.seedWeakVaultFromHistoryOrMaterials === 'function'
-        ? window.seedWeakVaultFromHistoryOrMaterials()
-        : (typeof window.getWeakOutlinesVault === 'function' ? window.getWeakOutlinesVault() : []);
+    // Read-only vault snapshot during Dashboard paint — heavy LCS diff backfill runs gently in idle background slices
+    const rawLocalVault = typeof window.getWeakOutlinesVault === 'function' ? window.getWeakOutlinesVault() : [];
 
     // Strict ownership guard: only logged-in user's own entries
     const localVault = (Array.isArray(rawLocalVault) ? rawLocalVault : []).filter(item => {
@@ -1432,7 +1432,9 @@ window.syncWeakVaultFromAudioAndPitmanHistory = function() {
             const vault = window.getWeakOutlinesVault();
             let vaultChanged = false;
             let keysChanged = false;
-            if (vault.length === 0 && syncedSet.size > 0) {
+            // Never reset syncedSet when vault is empty — doing so causes an infinite 80ms CPU-locking LCS diff loop
+            // for users with 100%-accuracy tests or manually cleared vaults.
+            if (shouldResetWeakVaultSyncedKeys(vault.length, syncedSet.size)) {
                 syncedSet.clear();
                 keysChanged = true;
             }
@@ -1450,7 +1452,11 @@ window.syncWeakVaultFromAudioAndPitmanHistory = function() {
             const seenRecKey = new Set();
             let processedInThisTick = 0;
             let hasRemainingUnprocessed = false;
-            const MAX_DIFFS_PER_TICK = 6;
+            const MAX_DIFFS_PER_TICK = 2;
+            const FRAME_BUDGET_MS = 12;
+            const tickStartMs = (typeof performance !== 'undefined' && typeof performance.now === 'function')
+                ? performance.now()
+                : Date.now();
             for (let i = 0; i < ownPool.length; i++) {
                 const rec = ownPool[i];
                 if (!rec || typeof rec !== 'object') continue;
@@ -1493,8 +1499,11 @@ window.syncWeakVaultFromAudioAndPitmanHistory = function() {
                 });
                 if (recKeys.length === 0 || recKeys.some(k => seenRecKey.has(k) || syncedSet.has(k))) continue;
 
-                // Chunk heavy LCS diffs across frames so Weak Vault never freezes UI (#11)
-                if (processedInThisTick >= MAX_DIFFS_PER_TICK) {
+                // Strict frame-budgeted chunking so Weak Vault backfill NEVER freezes taps, clicks, or menus on mobile/desktop
+                const elapsedMs = ((typeof performance !== 'undefined' && typeof performance.now === 'function')
+                    ? performance.now()
+                    : Date.now()) - tickStartMs;
+                if (processedInThisTick >= MAX_DIFFS_PER_TICK || (processedInThisTick >= 1 && elapsedMs >= FRAME_BUDGET_MS)) {
                     hasRemainingUnprocessed = true;
                     break;
                 }
@@ -1558,18 +1567,6 @@ window.syncWeakVaultFromAudioAndPitmanHistory = function() {
                 });
             }
 
-            if (hasRemainingUnprocessed && !window.__rpWeakVaultBackfillTimer) {
-                window.__rpWeakVaultBackfillTimer = setTimeout(() => {
-                    window.__rpWeakVaultBackfillTimer = null;
-                    if (typeof window.syncWeakVaultFromAudioAndPitmanHistory === 'function') {
-                        window.syncWeakVaultFromAudioAndPitmanHistory();
-                        if (portalState.activeTab === 'weak-vault' && typeof window.renderDashboardWeakOutlinesVault === 'function') {
-                            window.renderDashboardWeakOutlinesVault();
-                        }
-                    }
-                }, 80);
-            }
-
             if (keysChanged) {
                 try {
                     localStorage.setItem(scopedSyncedKey, JSON.stringify(Array.from(syncedSet).slice(-800)));
@@ -1580,8 +1577,37 @@ window.syncWeakVaultFromAudioAndPitmanHistory = function() {
                     const scopedVaultKey = `${WEAK_VAULT_STORAGE_KEY}::${currentUid}`;
                     const taggedVault = vault.slice(0, 1000).map(item => (item && typeof item === 'object' ? { ...item, ownerUserId: currentUid } : item));
                     localStorage.setItem(scopedVaultKey, JSON.stringify(taggedVault));
-                    if (typeof syncUserCloudStateToBackend === 'function') syncUserCloudStateToBackend();
+                    window.__rpWeakVaultPendingCloudSync = true;
                 } catch (e) {}
+            }
+
+            if (hasRemainingUnprocessed && !window.__rpWeakVaultBackfillTimer) {
+                const runNextSlice = () => {
+                    window.__rpWeakVaultBackfillTimer = null;
+                    if (!portalState.currentUser) return;
+                    if (document.body && (document.body.classList.contains('immersive-fullscreen-lock') || document.body.classList.contains('cbt-exam-fullscreen-lock'))) {
+                        window.__rpWeakVaultBackfillTimer = setTimeout(runNextSlice, 2000);
+                        return;
+                    }
+                    if (typeof window.syncWeakVaultFromAudioAndPitmanHistory === 'function') {
+                        window.syncWeakVaultFromAudioAndPitmanHistory();
+                    }
+                };
+                window.__rpWeakVaultBackfillTimer = setTimeout(() => {
+                    if (typeof window.requestIdleCallback === 'function') {
+                        window.requestIdleCallback(runNextSlice, { timeout: 1500 });
+                    } else {
+                        runNextSlice();
+                    }
+                }, 260);
+            } else if (!hasRemainingUnprocessed && window.__rpWeakVaultPendingCloudSync) {
+                window.__rpWeakVaultPendingCloudSync = false;
+                if (typeof syncUserCloudStateToBackend === 'function') syncUserCloudStateToBackend();
+                if (portalState.activeTab === 'weak-vault' && typeof window.renderDashboardWeakOutlinesVault === 'function') {
+                    window.renderDashboardWeakOutlinesVault();
+                } else if (portalState.activeTab === 'dashboard' && typeof window.renderDashboardWeeklyErrorTrendSummary === 'function') {
+                    window.renderDashboardWeeklyErrorTrendSummary(true);
+                }
             }
             return vault;
         } catch (e) {

@@ -307,4 +307,136 @@ test('anti-freeze architectural invariants hold across storage, loaders, and bac
     /apiCall\('getAdminLiveTestRanks',\s*\{[\s\S]*?\},\s*true\)/.test(mediaSrc),
     'loadAdminLiveTestRanks must use silent=true since it has an inline loading state'
   );
+  assert.ok(
+    mediaSrc.includes('isLiveTestCardPassageLoading') && mediaSrc.includes('data-rp-lt-loading-btn="1"'),
+    'Live Test cards must gate Start buttons behind disabled Loading passage state until ready'
+  );
 });
+
+test('isLiveTestCardPassageLoading keeps Start button disabled until material and metadata are ready', async () => {
+  const { isLiveTestCardPassageLoading } = await import('./loadingStability.ts');
+  // Unhydrated material must always be loading regardless of portal loading flag
+  assert.equal(
+    isLiveTestCardPassageLoading({ category: 'audio', isMaterialReady: false, isPortalDataLoading: false, wordCount: 0 }),
+    true
+  );
+  assert.equal(
+    isLiveTestCardPassageLoading({ category: 'cbttest', isMaterialReady: false, isPortalDataLoading: true, questionCount: 0 }),
+    true
+  );
+  // While portal data is still loading and counts are 0, keep button disabled
+  assert.equal(
+    isLiveTestCardPassageLoading({ category: 'audio', isMaterialReady: true, isPortalDataLoading: true, wordCount: 0, strokeCount: 0 }),
+    true
+  );
+  assert.equal(
+    isLiveTestCardPassageLoading({ category: 'pitman', isMaterialReady: true, isPortalDataLoading: true, wordCount: 0, strokeCount: 0 }),
+    true
+  );
+  assert.equal(
+    isLiveTestCardPassageLoading({ category: 'typingtest', isMaterialReady: true, isPortalDataLoading: true, wordCount: 0, strokeCount: 0 }),
+    true
+  );
+  assert.equal(
+    isLiveTestCardPassageLoading({ category: 'cbttest', isMaterialReady: true, isPortalDataLoading: true, questionCount: 0 }),
+    true
+  );
+  assert.equal(
+    isLiveTestCardPassageLoading({ category: 'combined', isMaterialReady: true, isPortalDataLoading: true, wordCount: 0, questionCount: 0 }),
+    true
+  );
+  // Once counts or portal data settle with hydrated material, enable Start button
+  assert.equal(
+    isLiveTestCardPassageLoading({ category: 'audio', isMaterialReady: true, isPortalDataLoading: true, wordCount: 400 }),
+    false
+  );
+  assert.equal(
+    isLiveTestCardPassageLoading({ category: 'typingtest', isMaterialReady: true, isPortalDataLoading: true, strokeCount: 1750 }),
+    false
+  );
+  assert.equal(
+    isLiveTestCardPassageLoading({ category: 'cbttest', isMaterialReady: true, isPortalDataLoading: true, questionCount: 50 }),
+    false
+  );
+  assert.equal(
+    isLiveTestCardPassageLoading({ category: 'combined', isMaterialReady: true, isPortalDataLoading: true, wordCount: 800, questionCount: 0 }),
+    false
+  );
+  assert.equal(
+    isLiveTestCardPassageLoading({ category: 'audio', isMaterialReady: true, isPortalDataLoading: false, wordCount: 0 }),
+    false
+  );
+});
+
+test('shouldResetWeakVaultSyncedKeys never clears synced keys on empty vault (prevents 10s post-login freeze loop)', async () => {
+  const { shouldResetWeakVaultSyncedKeys } = await import('./loadingStability.ts');
+  assert.equal(shouldResetWeakVaultSyncedKeys(0, 20), false);
+  assert.equal(shouldResetWeakVaultSyncedKeys(0, 1), false);
+  assert.equal(shouldResetWeakVaultSyncedKeys(0, 0), false);
+  assert.equal(shouldResetWeakVaultSyncedKeys(15, 20), false);
+});
+
+test('isNonLockingFloatingOverlayId exempts banners/toasts but still locks real modals', async () => {
+  const { isNonLockingFloatingOverlayId } = await import('./loadingStability.ts');
+  for (const id of [
+    'global-loader',
+    'center-toast',
+    'global-live-test-reminder-toast',
+    'rp-load-retry-banner',
+    'rp-unsynced-test-retry-bar',
+    'rp-exam-crash-recovery-banner',
+    'pwa-install-banner',
+    'bg-sync-status-pill',
+    'top-sync-progress-bar',
+    'floating-whatsapp-help-btn',
+    'shorthand-outline-hover-tooltip',
+  ]) {
+    assert.equal(isNonLockingFloatingOverlayId(id), true, `expected ${id} to be non-locking`);
+  }
+  for (const modalId of ['active-test-modal', 'reader-modal', 'pdf-reader-modal', 'result-modal', '']) {
+    assert.equal(isNonLockingFloatingOverlayId(modalId), false, `expected ${modalId} NOT to be exempted`);
+  }
+});
+
+test('post-login anti-freeze and compact dashboard payload regressions remain enforced', () => {
+  const weakVaultSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/features/weakVaultAndPlanner.js'), 'utf8');
+  assert.ok(
+    weakVaultSrc.includes('shouldResetWeakVaultSyncedKeys'),
+    'syncWeakVaultFromAudioAndPitmanHistory must guard syncedSet reset via shouldResetWeakVaultSyncedKeys'
+  );
+  assert.ok(
+    weakVaultSrc.includes('FRAME_BUDGET_MS'),
+    'syncWeakVaultFromAudioAndPitmanHistory must enforce per-tick wall-clock frame budget'
+  );
+  const trendFnStart = weakVaultSrc.indexOf('function renderDashboardWeeklyErrorTrendSummary');
+  assert.ok(trendFnStart > 0);
+  const trendFnBody = weakVaultSrc.slice(trendFnStart, trendFnStart + 2200);
+  assert.ok(
+    !trendFnBody.includes('seedWeakVaultFromHistoryOrMaterials('),
+    'renderDashboardWeeklyErrorTrendSummary must stay read-only and never run synchronous weak-vault backfill'
+  );
+
+  const commSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/features/communityAndAnalytics.js'), 'utf8');
+  assert.ok(
+    commSrc.includes('isNonLockingFloatingOverlayId'),
+    'overlay scroll-lock monitor must ignore non-locking floating banners/toasts'
+  );
+
+  const codeGs = fs.readFileSync(path.resolve(process.cwd(), 'backend/Code.gs'), 'utf8');
+  const projIdx = codeGs.indexOf('function projectLightweightHistoryRow(');
+  assert.ok(projIdx > 0);
+  const projBody = codeGs.slice(projIdx, projIdx + 1800);
+  assert.ok(
+    projBody.includes("k === 'UserTranscription'") && projBody.includes("k === 'ReferenceText'"),
+    'projectLightweightHistoryRow must strip heavy transcript fields unconditionally'
+  );
+  const dashIdx = codeGs.indexOf('function handleGetDashboardData(');
+  const pubIdx = codeGs.indexOf('function handleGetPublicStats(', dashIdx);
+  assert.ok(dashIdx > 0 && pubIdx > dashIdx);
+  const dashBody = codeGs.slice(dashIdx, pubIdx);
+  assert.ok(
+    dashBody.includes('RP_DASH_RESP_V1_') && dashBody.includes('return dashRespObj;'),
+    'handleGetDashboardData must use versioned CacheService caching and return dashRespObj'
+  );
+});
+

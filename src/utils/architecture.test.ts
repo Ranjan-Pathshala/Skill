@@ -289,9 +289,9 @@ test('Portal upgrades: F11 native fullscreen, CBT candidate card & palette submi
 
   const weakJs = fs.readFileSync(path.join(ROOT, 'src/features/weakVaultAndPlanner.js'), 'utf8');
   assert.ok(
-    weakJs.includes('if (vault.length === 0 && syncedSet.size > 0)') &&
+    weakJs.includes('shouldResetWeakVaultSyncedKeys') &&
     weakJs.includes('const filterByStream = (arr) =>'),
-    'weakVaultAndPlanner.js must self-heal empty vault syncedSet and apply 7-day priority with all-time fallback in filterByStream',
+    'weakVaultAndPlanner.js must guard empty vault syncedSet against infinite loops via shouldResetWeakVaultSyncedKeys and apply 7-day priority with all-time fallback in filterByStream',
   );
 });
 

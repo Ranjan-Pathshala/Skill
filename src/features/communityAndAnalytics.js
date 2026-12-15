@@ -19,6 +19,7 @@ import { closeAllDeviceNavMenu, syncAuthHeaderAndMenuVisibility } from './authAn
 import { purgeFakeInjectedRules } from './videoAndTutor.js';
 import { computeLeaderboardDualSpeeds } from '../utils/enterpriseHelpers.ts';
 import { classifyDailyReportCategory } from '../utils/dailyReportClassifier.ts';
+import { isNonLockingFloatingOverlayId } from '../utils/loadingStability.ts';
 
 const getActiveViewName = () => (typeof window.currentActiveViewName === 'string' && window.currentActiveViewName ? window.currentActiveViewName : (portalState.activeTab || ''));
 const renderWeeklyStudyPlanner = (...args) => (typeof window.renderWeeklyStudyPlanner === 'function' ? window.renderWeeklyStudyPlanner(...args) : undefined);
@@ -2127,22 +2128,16 @@ onDomReady(function() {
         return Boolean(inlineDisp && inlineDisp !== 'none');
       }
     };
-    const NON_LOCKING_POPOVER_IDS = new Set([
-      'global-loader',
-      'center-toast',
-      'homework-calendar-popover',
-      'rp-universal-select-search-overlay'
-    ]);
     let _savedScrollY = null;
     let _lastAnyModalOpen = false;
     let _lastAnyMediaOpen = false;
     let _lastAnyImmersiveOpen = false;
     const isAnyForegroundOverlayOpen = () => {
-      // 1. All standard modal backdrops / dialogs (excluding small inline popovers)
+      // 1. All standard modal backdrops / dialogs (excluding small inline popovers & floating banners)
       const modalNodes = document.querySelectorAll('.modal-backdrop, .modal-overlay, [role="dialog"], [id$="-modal-overlay"], #rp-admin-material-preview-overlay');
       for (let i = 0; i < modalNodes.length; i++) {
         const m = modalNodes[i];
-        if (NON_LOCKING_POPOVER_IDS.has(m.id)) continue;
+        if (isNonLockingFloatingOverlayId(m.id)) continue;
         if (isElementVisible(m)) return true;
       }
       // 2. Notification drawer & mobile slide-out nav drawer
@@ -2152,16 +2147,19 @@ onDomReady(function() {
       if (navDrawer && navDrawer.classList.contains('menu-open') && !document.body.classList.contains('laptop-menu-docked')) {
         return true;
       }
-      // 3. Any dynamically appended fullscreen fixed overlay directly under body
+      // 3. Any dynamically appended fullscreen fixed overlay directly under body (ignore non-locking floating toasts/banners)
       const bodyKids = document.body ? document.body.children : [];
       for (let j = 0; j < bodyKids.length; j++) {
         const ch = bodyKids[j];
-        if (!ch || ch.id === 'app-root' || NON_LOCKING_POPOVER_IDS.has(ch.id) || ch.id === 'global-live-test-reminder-toast') continue;
+        if (!ch || ch.id === 'app-root' || isNonLockingFloatingOverlayId(ch.id)) continue;
         if (ch.tagName !== 'DIV' && ch.tagName !== 'SECTION') continue;
         const pos = ch.style ? ch.style.position : '';
         if (pos !== 'fixed') continue;
         const zIdx = parseInt((ch.style && ch.style.zIndex) || '0', 10) || 0;
         if (zIdx < 8000) continue;
+        // Only treat full-viewport overlays (inset: 0 / covering >= 60% of viewport) as blocking modals
+        const rect = ch.getBoundingClientRect ? ch.getBoundingClientRect() : null;
+        if (rect && (rect.width < window.innerWidth * 0.6 || rect.height < window.innerHeight * 0.6)) continue;
         if (isElementVisible(ch)) return true;
       }
       return false;
@@ -2226,8 +2224,8 @@ onDomReady(function() {
       }
       const cls = typeof el.className === 'string' ? el.className : '';
       if (cls.includes('modal-backdrop') || cls.includes('modal-overlay') || cls.includes('rp-pro-modal-backdrop')) return true;
-      if (el.getAttribute && el.getAttribute('role') === 'dialog' && !NON_LOCKING_POPOVER_IDS.has(id)) return true;
-      if (el.parentNode === document.body && el.style && el.style.position === 'fixed') return true;
+      if (el.getAttribute && el.getAttribute('role') === 'dialog' && !isNonLockingFloatingOverlayId(id)) return true;
+      if (el.parentNode === document.body && el.style && el.style.position === 'fixed' && !isNonLockingFloatingOverlayId(id)) return true;
       return false;
     };
 

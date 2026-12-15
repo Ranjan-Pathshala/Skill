@@ -1684,8 +1684,12 @@ export function applyUserCloudStateFromBackend(cloudState) {
             }
           });
           localStorage.setItem(weakKey, JSON.stringify(Array.from(mergedMap.values()).slice(0, 250)));
-          if (typeof window.renderDashboardWeakOutlinesVault === 'function') window.renderDashboardWeakOutlinesVault();
-          if (typeof window.renderDashboardWeeklyErrorTrendSummary === 'function') window.renderDashboardWeeklyErrorTrendSummary(true);
+          if (portalState.activeTab === 'weak-vault' && typeof window.renderDashboardWeakOutlinesVault === 'function') {
+            window.renderDashboardWeakOutlinesVault();
+          }
+          if (portalState.activeTab === 'dashboard' && !_inFlightDashboardSyncPromise && typeof window.renderDashboardWeeklyErrorTrendSummary === 'function') {
+            window.renderDashboardWeeklyErrorTrendSummary(true);
+          }
         }
         if (Array.isArray(cloudState.cbtBookmarkedMcqs)) {
           const bmKey = `rp_skill_cbt_saved_mcqs_v1::${scopeUid}`;
@@ -2554,9 +2558,6 @@ export async function syncPortalDataInBackground(force = false) {
               portalState.globalData.overallTopWords = dashRes.overallTopWords;
             }
             portalState.globalData._dashboardDataLoadedAtMs = Date.now();
-            if (portalState.activeTab === 'dashboard' && typeof window.renderDashboardWeeklyErrorTrendSummary === 'function') {
-              try { window.renderDashboardWeeklyErrorTrendSummary(); } catch (e) {}
-            }
             if (dashRes.telegramConfig && typeof dashRes.telegramConfig === 'object' && typeof window.hydrateTelegramConfigFromServer === 'function') {
               try { window.hydrateTelegramConfigFromServer(dashRes.telegramConfig); } catch (e) {}
             }
@@ -2646,8 +2647,15 @@ export async function syncPortalDataInBackground(force = false) {
             const dashChanged = force || materialsChanged || liveChanged || userHistoryChanged || nextAnnSig !== prevAnnSig || nextBatchStr !== prevBatchStr;
             const profileChanged = force || nextBatchStr !== prevBatchStr || nextReceiptsSig !== prevReceiptsSig;
 
+            // Yield a frame before re-rendering the active view so taps, scrolling, and menu clicks never stall when cloud data arrives
+            await yieldToMainFrame();
+
             if (portalState.activeTab === 'dashboard') {
-              if (dashChanged) renderDashboardUI();
+              if (dashChanged) {
+                renderDashboardUI();
+              } else if (typeof window.renderDashboardWeeklyErrorTrendSummary === 'function') {
+                try { window.renderDashboardWeeklyErrorTrendSummary(true); } catch (_wtErr) {}
+              }
             } else if (portalState.activeTab === 'profile') {
               if (profileChanged) {
                 if (typeof syncProfileTabUI === 'function') syncProfileTabUI();
@@ -3949,6 +3957,11 @@ export async function _coreApiCall(action, payload = {}, silent = false, retries
         ALWAYS_SILENT_ACTIONS[action]
       );
       const useSilent = isExplicitSilent;
+      const quietBackground = Boolean(payload && payload._quietBackground);
+      if (payload && Object.prototype.hasOwnProperty.call(payload, '_quietBackground')) {
+        delete payload._quietBackground;
+      }
+      const didShowBgSync = Boolean(useSilent && portalState.currentUser && !ALWAYS_SILENT_ACTIONS[action] && !quietBackground);
       if (!useSilent) {
         const friendlyApiLabels = {
           login: 'Signing you in…',
@@ -3989,7 +4002,7 @@ export async function _coreApiCall(action, payload = {}, silent = false, retries
           reviewBookRefund: 'Updating refund decision…'
         };
         showLoader(true, false, friendlyApiLabels[action] || 'Working on your request…', false);
-      } else if (portalState.currentUser && !ALWAYS_SILENT_ACTIONS[action]) {
+      } else if (didShowBgSync) {
         setBackgroundSyncIndicator(true, 'Syncing portal data...');
       }
 
@@ -4568,7 +4581,7 @@ export async function _coreApiCall(action, payload = {}, silent = false, retries
         } finally {
           if (!willRetry) {
             if (!useSilent) showLoader(false);
-            else if (action !== 'logActivity' && action !== 'verifySessionToken' && action !== 'getStreamRecord') setBackgroundSyncIndicator(false);
+            else if (didShowBgSync) setBackgroundSyncIndicator(false);
           }
           if (canShortCache) {
             const curEntry = _inFlightReadRequests.get(cacheKey);

@@ -756,7 +756,7 @@ test('Deep bug fixes & performance optimizations: role sync, background tab refr
   assert.ok(apiCore.includes("portalState.activeTab === 'planner-goals'") && apiCore.includes('window.refreshPlannerAndGoalsTab'), 'planner-goals background refresh must call refreshPlannerAndGoalsTab');
 
   // 3. MutationObserver layout-thrash prevention & overlay-relevant node filtering
-  assert.ok(commJs.includes('NON_LOCKING_POPOVER_IDS') && commJs.includes('isOverlayRelevantNode'), 'syncImmersiveState must filter non-overlay DOM mutations and exclude small popovers from full-page scroll lock');
+  assert.ok((commJs.includes('isNonLockingFloatingOverlayId') || commJs.includes('NON_LOCKING_POPOVER_IDS')) && commJs.includes('isOverlayRelevantNode'), 'syncImmersiveState must filter non-overlay DOM mutations and exclude small popovers from full-page scroll lock');
   assert.ok(!commJs.includes('window.loadGlobalPortalData'), 'resolveOutlineRequest must use real syncPortalDataInBackground + loadMaterials instead of non-existent loadGlobalPortalData');
 
   // 4. Live Test second ticker updates countdowns in-place instead of full re-render every second

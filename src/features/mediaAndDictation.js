@@ -24,7 +24,7 @@ import { normalizeUniversalSourceUrl } from '../utils/enterpriseHelpers.ts';
 import { registerCardBoundaryRetryHandler, renderCardBoundaryHtml, renderSectionBoundary } from '../utils/cardErrorBoundary.ts';
 import { isStrictAudioDictationReport } from '../utils/evaluationEngine.ts';
 import { buildAllowedDictationWpmOptions, clampDictationWpmForSource } from '../utils/performanceHelpers.ts';
-import { invalidateMemoizedJsonStorage, readMemoizedJsonStorage } from '../utils/loadingStability.ts';
+import { invalidateMemoizedJsonStorage, isLiveTestCardPassageLoading, readMemoizedJsonStorage } from '../utils/loadingStability.ts';
 
 const enterImmersiveFullscreenLock = (...args) => (typeof window.enterImmersiveFullscreenLock === 'function' ? window.enterImmersiveFullscreenLock(...args) : undefined);
 const exitImmersiveFullscreenLock = (...args) => (typeof window.exitImmersiveFullscreenLock === 'function' ? window.exitImmersiveFullscreenLock(...args) : undefined);
@@ -2311,8 +2311,8 @@ function _resolveLiveTestCardMeta(lt) {
             const basePass = (pOv.passageText && String(pOv.passageText).trim())
               ? String(pOv.passageText).trim()
               : (pMat ? _extractLiveMaterialDetails(pMat, pCat).passage : '');
-            pWords = countMasterPassageWords(basePass);
-            pStrokes = countMasterPassageStrokes(basePass);
+            pWords = countMasterPassageWords(basePass) || Number(pMat?.WordCount ?? pMat?.wordCount ?? 0) || 0;
+            pStrokes = countMasterPassageStrokes(basePass) || Number(pMat?.StrokeCount ?? pMat?.strokeCount ?? 0) || 0;
             totalWords += pWords;
             totalStrokes += pStrokes;
             totalMarksSum += Number((pRule && pRule.totalMarks) || 100);
@@ -2399,8 +2399,8 @@ function _resolveLiveTestCardMeta(lt) {
         }
       }
 
-      const wordCount = countMasterPassageWords(activePassage);
-      const strokeCount = countMasterPassageStrokes(activePassage);
+      const wordCount = countMasterPassageWords(activePassage) || Number(foundMat?.WordCount ?? foundMat?.wordCount ?? 0) || 0;
+      const strokeCount = countMasterPassageStrokes(activePassage) || Number(foundMat?.StrokeCount ?? foundMat?.strokeCount ?? 0) || 0;
       const questionCount = (cat === 'cbttest' && foundMat)
         ? (Array.isArray(foundMat.questions) ? foundMat.questions.length : (Number(foundMat.questionCount || foundMat.TotalQuestions || 0) || 0))
         : 0;
@@ -2897,6 +2897,15 @@ export function renderDedicatedLiveTestsTab() {
         }[catLow] || { label: 'Live Test', icon: 'fa-tower-broadcast', color: '#2563eb', bg: 'linear-gradient(135deg,#1e3a8a,#0d9488)' };
 
         const meta = _resolveLiveTestCardMeta(lt);
+        const isMetaStillLoading = isLiveTestCardPassageLoading({
+          category: catLow,
+          isMaterialReady: meta.isMaterialReady,
+          isPortalDataLoading: Boolean(window.isPortalDataLoading),
+          wordCount: meta.wordCount,
+          strokeCount: meta.strokeCount,
+          questionCount: meta.questionCount
+        });
+        const disabledLoadingLiveBtnHtml = `<button type="button" class="btn btn-secondary btn-sm" disabled aria-disabled="true" data-rp-lt-loading-btn="1" style="opacity:0.76; cursor:not-allowed; background:var(--border); color:var(--text-muted);" title="Loading passage info… Please wait"><i class="fa-solid fa-spinner fa-spin"></i> Loading passage…</button>`;
         const announceState = getLiveTestResultAnnouncementState(lt);
         const attemptStatus = _collectLiveTestParticipantsAndUserStatus(lt);
         const batchLocked = isBatchLockedForUser(lt);
@@ -2918,7 +2927,9 @@ export function renderDedicatedLiveTestsTab() {
           statusHtml = `<span style="color:#059669; font-weight:800; font-size:11.5px;"><i class="fa-solid fa-circle-check"></i> ${canPaidReattempt ? 'Submitted (Reattempt Enabled)' : 'Submitted (1/1 Attempt Used)'}</span>`;
           const ur = attemptStatus.userRecord || {};
           const reattemptBtnHtml = canPaidReattempt
-            ? `<button type="button" class="btn btn-danger btn-sm" onclick="launchScheduledLiveTest('${lt.id}')"><i class="fa-solid fa-rotate-right"></i> Reattempt Live Test</button>`
+            ? (isMetaStillLoading
+              ? disabledLoadingLiveBtnHtml
+              : `<button type="button" class="btn btn-danger btn-sm" onclick="launchScheduledLiveTest('${lt.id}')"><i class="fa-solid fa-rotate-right"></i> Reattempt Live Test</button>`)
             : '';
           if (announceState.announced) {
             const myAcc = Number(ur._a ?? ur.AccuracyPercentage ?? ur.accuracyPercentage ?? 0).toFixed(1);
@@ -2954,7 +2965,9 @@ export function renderDedicatedLiveTestsTab() {
           const secsLeft = Math.max(0, Math.floor((eMs - nowMs) / 1000));
           const leftLabel = formatLiveTestCountdown(secsLeft);
           statusHtml = `<span class="mono-num" style="color:#dc2626; font-weight:800; font-size:11.5px;"><i class="fa-solid fa-circle" style="font-size:8px; margin-right:3px;"></i><span data-lt-countdown="${escapeHtml(lt.id)}" data-lt-mode="live" data-lt-target-ms="${eMs}" data-lt-prefix="LIVE • " data-lt-suffix="">LIVE • ${leftLabel}</span></span>`;
-          actionHtml = `
+          actionHtml = isMetaStillLoading
+            ? disabledLoadingLiveBtnHtml
+            : `
             <button type="button" class="btn btn-danger btn-sm" onclick="launchScheduledLiveTest('${lt.id}')"><i class="fa-solid fa-bolt"></i> Start Live Test</button>
           `;
         } else if (isUp) {
@@ -2968,7 +2981,6 @@ export function renderDedicatedLiveTestsTab() {
         }
 
         const batchText = (!lt.targetBatch || lt.targetBatch === 'ALL') ? 'All-India Open' : `Batch: ${lt.targetBatch}`;
-        const isMetaStillLoading = !meta.isMaterialReady || (Boolean(window.isPortalDataLoading) && meta.wordCount === 0 && meta.strokeCount === 0);
         const metricsHtml = catLow === 'cbttest'
           ? `
             <span class="mono-num" style="display:inline-flex; align-items:center; gap:4px; padding:3px 8px; border-radius:7px; background:rgba(124,58,237,0.1); color:#7c3aed; font-size:11px; font-weight:800;"><i class="fa-solid fa-list-ol"></i> ${meta.questionCount > 0 ? `${meta.questionCount} Questions` : (isMetaStillLoading ? 'Syncing Questions…' : 'CBT MCQ Set')}</span>
@@ -3141,6 +3153,15 @@ export function renderLiveTestsEverywhere() {
           const isLiveNow = nowMs >= sMs && nowMs < eMs;
           const meta = _resolveLiveTestCardMeta(lt);
           const catLow = normalizeLiveTestCategoryKey(lt.category || lt.type, lt);
+          const isDashMetaLoading = isLiveTestCardPassageLoading({
+            category: catLow,
+            isMaterialReady: meta.isMaterialReady,
+            isPortalDataLoading: Boolean(window.isPortalDataLoading),
+            wordCount: meta.wordCount,
+            strokeCount: meta.strokeCount,
+            questionCount: meta.questionCount
+          });
+          const disabledLoadingDashBtn = `<button type="button" class="btn btn-secondary btn-sm" disabled aria-disabled="true" data-rp-lt-loading-btn="1" style="opacity:0.76; cursor:not-allowed; background:var(--border); color:var(--text-muted);" title="Loading passage info… Please wait"><i class="fa-solid fa-spinner fa-spin"></i> Loading passage…</button>`;
 
           const announceState = getLiveTestResultAnnouncementState(lt);
           const attemptStatus = _collectLiveTestParticipantsAndUserStatus(lt);
@@ -3160,7 +3181,9 @@ export function renderLiveTestsEverywhere() {
             actionBtn = `<button class="btn btn-secondary btn-sm" style="background:var(--border); color:var(--text-muted);" onclick="showToast('🔒 Locked: Assigned to Batch: ${safeLockedBatchJs}')"><i class="fa-solid fa-lock"></i> Locked (${escapeHtml(lt.targetBatch || 'Batch')})</button>`;
           } else if (attemptStatus.attempted) {
             const reattemptBtnDash = canPaidReattemptDash
-              ? `<button class="btn btn-danger btn-sm" onclick="launchScheduledLiveTest('${safeLtIdAttr}')"><i class="fa-solid fa-rotate-right"></i> Reattempt</button>`
+              ? (isDashMetaLoading
+                ? disabledLoadingDashBtn
+                : `<button class="btn btn-danger btn-sm" onclick="launchScheduledLiveTest('${safeLtIdAttr}')"><i class="fa-solid fa-rotate-right"></i> Reattempt</button>`)
               : '';
             if (announceState.announced) {
               const ur = attemptStatus.userRecord || {};
@@ -3182,14 +3205,15 @@ export function renderLiveTestsEverywhere() {
           } else if (isLiveNow) {
             const secsLeft = Math.max(0, Math.floor((eMs - nowMs) / 1000));
             timeBadge = `<span class="mono-num" style="color:#059669; font-size:11.5px; font-weight:800;" data-lt-countdown="${escapeHtml(lt.id)}" data-lt-mode="live" data-lt-target-ms="${eMs}" data-lt-prefix="● LIVE NOW (" data-lt-suffix=" left)">● LIVE NOW (${formatLiveTestCountdown(secsLeft)} left)</span>`;
-            actionBtn = `<div style="display:flex; gap:6px; flex-wrap:wrap;"><button class="btn btn-danger btn-sm" onclick="launchScheduledLiveTest('${safeLtIdAttr}')"><i class="fa-solid fa-bolt"></i> Start Now</button></div>`;
+            actionBtn = isDashMetaLoading
+              ? `<div style="display:flex; gap:6px; flex-wrap:wrap;">${disabledLoadingDashBtn}</div>`
+              : `<div style="display:flex; gap:6px; flex-wrap:wrap;"><button class="btn btn-danger btn-sm" onclick="launchScheduledLiveTest('${safeLtIdAttr}')"><i class="fa-solid fa-bolt"></i> Start Now</button></div>`;
           } else {
             timeBadge = `<span style="color:var(--text-muted); font-size:11.5px; font-weight:700;">Ended (${new Date(eMs).toLocaleTimeString([], {hour:'2-digit', minute:'2-digit'})})</span>`;
             actionBtn = `<span style="font-size:11px; font-weight:700; color:var(--text-muted); display:inline-flex; align-items:center; gap:4px;"><i class="fa-solid fa-lock"></i> Ranks Locked</span>`;
           }
 
           const batchText = (!lt.targetBatch || lt.targetBatch === 'ALL') ? 'All-India Open' : `Batch: ${lt.targetBatch}`;
-          const isDashMetaLoading = !meta.isMaterialReady || (Boolean(window.isPortalDataLoading) && meta.wordCount === 0 && meta.strokeCount === 0);
           const statSummary = catLow === 'cbttest'
             ? `${meta.questionCount > 0 ? `${meta.questionCount} Qs` : 'CBT'} · ${meta.totalMarks}M`
             : (catLow === 'combined'
@@ -3555,14 +3579,24 @@ export function checkAndRenderLiveTestAutoReminders(preFilteredList = null) {
     const safeId = escapeHtml(lt.id).replace(/'/g, "\\'");
     const safeTitle = escapeHtml(lt.title || 'Live Test');
     const safeCat = escapeHtml((lt.category === 'pitman' ? 'PITMAN' : (lt.category || 'LIVE TEST')).toUpperCase());
-    const meta = typeof _resolveLiveTestCardMeta === 'function' ? _resolveLiveTestCardMeta(lt) : { evalRuleName: '' };
+    const meta = typeof _resolveLiveTestCardMeta === 'function' ? _resolveLiveTestCardMeta(lt) : { evalRuleName: '', isMaterialReady: true };
     const safeRule = meta && meta.evalRuleName ? escapeHtml(meta.evalRuleName) : '';
+    const isReminderMetaLoading = isLiveTestCardPassageLoading({
+      category: normalizeLiveTestCategoryKey(lt.category || lt.type, lt),
+      isMaterialReady: meta ? meta.isMaterialReady : true,
+      isPortalDataLoading: Boolean(window.isPortalDataLoading),
+      wordCount: meta?.wordCount,
+      strokeCount: meta?.strokeCount,
+      questionCount: meta?.questionCount
+    });
     const countdownText = isLive
       ? `LIVE NOW · ${formatLiveTestCountdown(secsLeftInExam)} left`
       : `Starts in ${formatLiveTestCountdown(secsUntilStart)}`;
     const startClock = new Date(sMs).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
     const primaryBtn = isLive
-      ? `<button type="button" class="btn btn-danger btn-sm rp-reminder-cta-btn" onclick="launchScheduledLiveTest('${safeId}')"><i class="fa-solid fa-bolt"></i> Start Exam Now</button>`
+      ? (isReminderMetaLoading
+        ? `<button type="button" class="btn btn-secondary btn-sm rp-reminder-cta-btn" disabled aria-disabled="true" data-rp-lt-loading-btn="1" style="opacity:0.76; cursor:not-allowed;" title="Loading passage info… Please wait"><i class="fa-solid fa-spinner fa-spin"></i> Loading passage…</button>`
+        : `<button type="button" class="btn btn-danger btn-sm rp-reminder-cta-btn" onclick="launchScheduledLiveTest('${safeId}')"><i class="fa-solid fa-bolt"></i> Start Exam Now</button>`)
       : `<button type="button" class="btn btn-primary btn-sm rp-reminder-cta-btn" onclick="openLiveBatchContestLobby('${safeId}')"><i class="fa-solid fa-hourglass-start"></i> Enter Countdown Lobby</button>`;
 
     return `
@@ -3594,7 +3628,7 @@ export function checkAndRenderLiveTestAutoReminders(preFilteredList = null) {
     `;
   };
 
-  const alertsSig = urgentAlerts.map(a => `${a.lt.id}:${a.phase}:${a.lt.title}`).join('||');
+  const alertsSig = urgentAlerts.map(a => `${a.lt.id}:${a.phase}:${a.lt.title}:${_isLiveTestMaterialHydratedForCard(a.lt) ? 1 : 0}:${window.isPortalDataLoading ? 1 : 0}`).join('||');
   const dashStripEl = document.getElementById('dashboard-live-tests-strip');
   const dashStripAlreadyShowing = Boolean(dashStripEl && dashStripEl.style.display !== 'none' && dashStripEl.innerHTML.trim() !== '');
   if (dashBanner) {
@@ -3758,6 +3792,11 @@ export async function launchScheduledLiveTest(liveTestId) {
         }
         if (nowMs >= eMs) {
           showToast('🛑 This Live Test window has already ended.');
+          return;
+        }
+        if (!_isLiveTestMaterialHydratedForCard(lt) && window.isPortalDataLoading) {
+          _prewarmUnhydratedLiveTestMaterials([lt]);
+          showToast('⏳ Loading passage info… Please wait a moment for the test to be ready.');
           return;
         }
 

@@ -3890,25 +3890,34 @@ function _writeMatSwrCache(normType, materialsList, subtabsList) {
     }
 
 let _idleMaterialPrefetchStartedForSig = '';
+let _rpLastUserInteractionAtMs = 0;
+if (typeof window !== 'undefined' && !window.__rpIdlePrefetchInteractionBound) {
+      window.__rpIdlePrefetchInteractionBound = true;
+      const _markInteract = () => { _rpLastUserInteractionAtMs = Date.now(); };
+      window.addEventListener('pointerdown', _markInteract, { passive: true, capture: true });
+      window.addEventListener('keydown', _markInteract, { passive: true, capture: true });
+    }
 export function prefetchCoreMaterialTabsIdle() {
       const scopeSig = _getMatSwrUserScopeSig();
       if (!portalState.currentUser || _idleMaterialPrefetchStartedForSig === scopeSig) return;
       _idleMaterialPrefetchStartedForSig = scopeSig;
-      const coreTypes = ['pdf', 'audio', 'pitman', 'typingtest', 'cbttest'];
+      const coreTypes = ['audio', 'pitman', 'typingtest', 'cbttest', 'pdf'];
       let cursor = 0;
 
       const scheduleNext = (delayMs) => {
         const runStep = async () => {
           if (!portalState.currentUser || _getMatSwrUserScopeSig() !== scopeSig) return;
           if (cursor >= coreTypes.length) return;
-          // Pause idle prefetch whenever a foreground request, global loader, or dashboard sync is active so user clicks stay instant
+          // Pause idle prefetch whenever user is actively interacting or a foreground load is running
+          const recentlyInteracted = _rpLastUserInteractionAtMs > 0 && (Date.now() - _rpLastUserInteractionAtMs) < 1800;
           const hasForegroundLoad = Boolean(
+            recentlyInteracted ||
             _inFlightDashboardSyncPromise ||
             (window._activeApiControllers && window._activeApiControllers.size > 0) ||
             document.getElementById('global-loader')?.style.display === 'flex'
           );
           if (hasForegroundLoad) {
-            scheduleNext(2200);
+            scheduleNext(2000);
             return;
           }
           const t = coreTypes[cursor++];
@@ -3926,7 +3935,7 @@ export function prefetchCoreMaterialTabsIdle() {
             return;
           }
           if (!_inFlightMaterialChecks[t]) {
-            const p = apiCall('getMaterials', { type: t }, true)
+            const p = apiCall('getMaterials', { type: t, _quietBackground: true }, true)
               .then((res) => {
                 if (res && res.success && Array.isArray(res.materials)) {
                   const normMats = res.materials.map(r => (typeof normalizeMaterialRecord === 'function' ? normalizeMaterialRecord(r) : r));
@@ -3936,6 +3945,9 @@ export function prefetchCoreMaterialTabsIdle() {
                     checkedAt: Date.now(),
                     sig: buildMaterialsTypeSignature(t, portalState.materialsData, portalState.subtabsData)
                   };
+                  if ((t === 'audio' || t === 'pitman' || t === 'typingtest' || t === 'cbttest') && typeof renderLiveTestsEverywhere === 'function') {
+                    renderLiveTestsEverywhere();
+                  }
                 }
               })
               .catch(() => {})

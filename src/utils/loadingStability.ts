@@ -329,3 +329,65 @@ export function isSafeOverlayAssetUrl(rawUrl: unknown): boolean {
   if (/^data:image\/(?:png|jpeg|jpg|webp);base64,[a-zA-Z0-9+/=]+$/i.test(s)) return true;
   return false;
 }
+
+export interface LiveTestReadinessInput {
+  category?: string;
+  isMaterialReady?: boolean;
+  isPortalDataLoading?: boolean;
+  wordCount?: number;
+  strokeCount?: number;
+  questionCount?: number;
+}
+
+/**
+ * Single source of truth for whether a scheduled Live Test card is still
+ * loading its passage/question metadata and must show a disabled Loading button
+ * instead of an active Start / Reattempt button.
+ */
+export function isLiveTestCardPassageLoading(input: LiveTestReadinessInput): boolean {
+  if (!input) return false;
+  if (!input.isMaterialReady) return true;
+  if (!input.isPortalDataLoading) return false;
+  const cat = String(input.category || '').toLowerCase().trim();
+  const wc = Number(input.wordCount || 0) || 0;
+  const sc = Number(input.strokeCount || 0) || 0;
+  const qc = Number(input.questionCount || 0) || 0;
+  if (cat === 'cbttest') return qc <= 0;
+  if (cat === 'combined') return wc <= 0 && qc <= 0;
+  return wc <= 0 && sc <= 0;
+}
+
+/**
+ * Floating toasts, retry bars, and sync indicators that sit directly under
+ * document.body with high z-index must NEVER trigger modal scroll-locking.
+ */
+export const NON_LOCKING_FLOATING_OVERLAY_IDS = [
+  'global-loader',
+  'center-toast',
+  'homework-calendar-popover',
+  'rp-universal-select-search-overlay',
+  'global-live-test-reminder-toast',
+  'rp-load-retry-banner',
+  'rp-unsynced-test-retry-bar',
+  'rp-exam-crash-recovery-banner',
+  'pwa-install-banner',
+  'bg-sync-status-pill',
+  'top-sync-progress-bar',
+  'floating-whatsapp-help-btn',
+  'shorthand-outline-hover-tooltip',
+] as const;
+
+const _nonLockingOverlaySet = new Set<string>(NON_LOCKING_FLOATING_OVERLAY_IDS);
+
+export function isNonLockingFloatingOverlayId(id: unknown): boolean {
+  return _nonLockingOverlaySet.has(String(id || '').trim());
+}
+
+/**
+ * History backfill must NEVER clear its processed-history set solely because
+ * the weak-outlines vault is empty (e.g., 100%-accuracy tests or cleared vault),
+ * otherwise backfill enters an infinite 80ms CPU-locking LCS diff loop.
+ */
+export function shouldResetWeakVaultSyncedKeys(_vaultLength: number, _syncedKeysSize: number): boolean {
+  return false;
+}
